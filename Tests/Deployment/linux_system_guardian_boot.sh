@@ -1,7 +1,7 @@
 #!/bin/bash
 # Requires root on Ubuntu. Run only the supplied release in a disposable private boot.
 set -euo pipefail
-[[ $# == 3 || ( $# == 5 && ( $4 == --component-center || $4 == --component-cancel ) ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --guardian-mismatch ) ) ]] || exit 64
+[[ $# == 3 || ( $# == 5 && ( $4 == --component-center || $4 == --component-cancel || $4 == --samba ) ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --guardian-mismatch ) ) ]] || exit 64
 nspawn=$(realpath -- "$1")
 bundle=$(realpath -- "$2")
 [[ $(id -u) == 0 && -x $nspawn && -f $bundle && $3 =~ ^[0-9a-f]{64}$ ]]
@@ -34,6 +34,32 @@ done
 unzip -qq "$bundle" -d "$root/opt/bundle"
 capabilities=()
 success='PASS independent system Guardian'
+usr=/usr
+if [[ ${4:-} == --samba ]]; then
+    success='PASS isolated Samba uninstall'
+    # Only the private mount namespace may combine the extracted files and read-only system libraries.
+    test "$(readlink /proc/self/ns/mnt)" != "$(readlink /proc/1/ns/mnt)"
+    packages=$(realpath -e -- "$5")
+    test -x "$packages/usr/sbin/smbd"
+    test -x "$packages/usr/bin/smbclient"
+    usr=$work/overlay
+    mkdir -p "$usr"
+    mount -t overlay overlay -o "lowerdir=$packages/usr:/usr" "$usr"
+    trap 'umount -- "$usr" && rm -rf -- "$work"' EXIT
+    mkdir -p "$root"/{etc/samba,etc/systemd/system/smbd.service.d,var/{log/samba,cache/samba,lib/samba/{private,usershares},spool/samba},srv/fixture,home/rktest}
+    chown 1100:1100 "$root"/{srv/fixture,home/rktest}
+    chmod 0700 "$root/var/lib/samba/private"
+    cp "$(dirname "$0")/linux_system_samba_live.py" "$root/opt/"
+    cat >"$root/etc/systemd/system/smbd.service.d/private.conf" <<'UNIT'
+[Unit]
+DefaultDependencies=no
+[Service]
+ExecStart=
+ExecStart=/usr/sbin/smbd --foreground --no-process-group --configfile=/etc/samba/smb.conf
+ExecReload=
+ExecReload=/usr/bin/kill -HUP $MAINPID
+UNIT
+fi
 if [[ ${4:-} == --component-center || ${4:-} == --component-cancel ]]; then
     if [[ $4 == --component-cancel ]]; then touch "$root/opt/check-cancellation"; fi
     capabilities=(--capability=CAP_SYS_PTRACE,CAP_NET_ADMIN)
@@ -72,7 +98,7 @@ StandardError=inherit
 UNIT
 timeout -k 10 420 "$nspawn" --quiet --settings=no --machine="rk-guardian-$RANDOM-$$" \
     --register=no --link-journal=no --resolv-conf=off --timezone=off --private-network --console=pipe \
-    "${capabilities[@]}" --directory="$root" --bind-ro=/usr --bind="$root/opt/local:/usr/local" --boot \
-    -- --unit=rkguardian.service --show-status=no >"$work/boot.log" 2>&1 || { tail -6 "$work/boot.log"; exit 1; }
+    "${capabilities[@]}" --directory="$root" --bind-ro="$usr:/usr" --bind="$root/opt/local:/usr/local" --boot \
+    -- --unit=rkguardian.service --show-status=no >"$work/boot.log" 2>&1 || { tail -6 "$work/boot.log"; if [[ ${4:-} == --samba ]]; then tail -15 "$root/opt/verify.log"; fi; exit 1; }
 tail -25 "$root/opt/verify.log"
 grep -qx "$success" "$root/opt/verify.log"
