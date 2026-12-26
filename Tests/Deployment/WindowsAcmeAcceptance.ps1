@@ -50,7 +50,7 @@ function Assert-ManagedListener {
         (Sql "SELECT count(*) FROM certificate_deployment_records WHERE target_type IN ('kestrel','kestrel-default') AND target_name='relaxkonos' AND certificate_id='$certificate' AND current_version='$($index.version)' AND last_successful_version=current_version") -ne 2) {
         throw 'Deployment did not follow the current version.'
     }
-    & "$run\RelaxKonOS.ModuleHost.Windows.Tests.exe" --acme-handshake ([uri]$record.listenUrl).Port ($index.fingerprintSha256.Replace(':',''))
+    & "$tools\RelaxKonOS.ModuleHost.Windows.Tests.exe" --acme-handshake ([uri]$record.listenUrl).Port ($index.fingerprintSha256.Replace(':',''))
     if ($LASTEXITCODE) { throw 'SNI or default listener presented the wrong certificate.' }
     Write-Output "PASS SNI and default HTTPS listeners served version $($index.version)"
 }
@@ -69,11 +69,18 @@ if ($VerifyNginx) {
     try { $listener.Start(); $nginxPort = $listener.LocalEndpoint.Port } finally { $listener.Stop() }
 }
 function Assert-NginxListener($index) {
+    $service = @(Get-CimInstance Win32_Service -Filter "Name LIKE 'RelaxKonOSComponent-Nginx-%'")
+    $child = Get-CimInstance Win32_Process -Filter "ProcessId=$($nginxMaster.Id)"
+    if ($service.Count -ne 1 -or $service[0].State -ne 'Running' -or $service[0].StartName -ne 'LocalSystem' -or
+        $service[0].ProcessId -ne $child.ParentProcessId -or
+        (Get-FileHash -LiteralPath (Get-Process -Id $child.ParentProcessId).Path).Hash -ne (Get-FileHash -LiteralPath "$tools\RelaxKonOS.PrivilegedHelper.exe").Hash) {
+        throw 'Unexpected component service.'
+    }
     $master = Get-Process -Id ([int](Get-Content -LiteralPath "$nginxRoot\logs\nginx.pid"))
     if ($master.Path -ne "$nginxRoot\nginx.exe" -or $master.Id -ne $nginxMaster.Id -or $nginxMaster.HasExited) {
         throw 'Nginx master was replaced.'
     }
-    & "$run\RelaxKonOS.ModuleHost.Windows.Tests.exe" --acme-handshake $nginxPort ($index.fingerprintSha256.Replace(':',''))
+    & "$tools\RelaxKonOS.ModuleHost.Windows.Tests.exe" --acme-handshake $nginxPort ($index.fingerprintSha256.Replace(':',''))
     if ($LASTEXITCODE) { throw 'Unexpected Nginx handshake.' }
     Write-Output "PASS Nginx PID $($master.Id) served version $($index.version)"
 }
@@ -101,10 +108,14 @@ $archives = @{
     'pebble-challtestsrv-windows-amd64' = '93897b6358008957733603dda67add163c9e02414ddfab6128d56bc6d8507850'
     'stateless-cert' = $FixtureSha256
 }
+# The component service snapshots the helper's application directory. Keep keys, test
+# receipts and Pebble processes outside it. Only the verified fixture zip belongs here.
+$tools = Join-Path $run 'tools'
 foreach ($name in $archives.Keys) {
     $zip = Join-Path $PSScriptRoot "$name.zip"
     if ((Get-FileHash $zip).Hash -ne $archives[$name]) { throw "Unexpected $name digest." }
-    [IO.Compression.ZipFile]::ExtractToDirectory($zip, $run)
+    $destination = if ($name -eq 'stateless-cert') { $tools } else { $run }
+    [IO.Compression.ZipFile]::ExtractToDirectory($zip, $destination)
 }
 $processes = @()
 $fixtureKey = "$run\server.key"
@@ -177,7 +188,7 @@ try {
     New-Item -ItemType Directory -Path $challenge | Out-Null
     & icacls $challenge /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' "NT SERVICE\${core}:(OI)(CI)M" "NT SERVICE\${worker}:(OI)(CI)M" | Out-Null
     if ($LASTEXITCODE) { throw 'Cannot protect challenge directory.' }
-    $fixture = Start-Process "$run\RelaxKonOS.ModuleHost.Windows.Tests.exe" -WindowStyle Hidden -WorkingDirectory $run -PassThru -RedirectStandardError "$run\fixture.err" -RedirectStandardOutput "$run\fixture.out" -ArgumentList @('--acme-fixture',$ExpectedInstallationId,$certificate,$anchor,$nginxPort)
+    $fixture = Start-Process "$tools\RelaxKonOS.ModuleHost.Windows.Tests.exe" -WindowStyle Hidden -WorkingDirectory $run -PassThru -RedirectStandardError "$run\fixture.err" -RedirectStandardOutput "$run\fixture.out" -ArgumentList @('--acme-fixture',$ExpectedInstallationId,$certificate,$anchor,$nginxPort)
     $processes += $fixture
     $until = [datetime]::UtcNow.AddMinutes(1)
     while (!(Select-String -Quiet -Path "$run\fixture.out" -Pattern '^READY [a-f0-9]{32}$')) {
@@ -268,7 +279,8 @@ try {
     }
     $caKey.Dispose()
     $tlsKey.Dispose()
-    if ($VerifyNginx -and $fixture -and (!$finished -or (Test-Path $nginxRoot) -or (Sql 'SELECT count(*) FROM nginx_certificate_bindings'))) {
+    if ($VerifyNginx -and $fixture -and (!$finished -or (Test-Path $nginxRoot) -or
+        (Get-Service 'RelaxKonOSComponent-Nginx-*' -ErrorAction SilentlyContinue) -or (Sql 'SELECT count(*) FROM nginx_certificate_bindings'))) {
         Write-Warning 'Check fixture exit and Nginx cleanup.'
         $cleanupFailed = $true
     }

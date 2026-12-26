@@ -9,12 +9,11 @@ using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.WebServer;
 using RelaxKonOS.Server.WebServer.Native;
 
-// Uses the production extractor and a foreground master. Only the installed Core may trigger reload.
+// Uses the production extractor and the detached SCM component host. Only the installed Core may trigger reload.
 internal sealed class WindowsNginxFixture(WindowsManagedRuntimePolicy policy, WebServerMetadataRepository metadata,
-    string instance, string executable) : IAsyncDisposable
+    string instance) : IAsyncDisposable
 {
     private const string Site = "renewal";
-    private Process? _master;
     private bool _bound;
 
     internal static async Task<WindowsNginxFixture> StartAsync(WebServerMetadataRepository metadata, Guid certificate,
@@ -35,7 +34,7 @@ internal sealed class WindowsNginxFixture(WindowsManagedRuntimePolicy policy, We
             throw new InvalidDataException("Wrong Nginx archive.");
         var executable = Path.Combine(root, "nginx.exe");
         var instance = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(executable)))[..32];
-        var fixture = new WindowsNginxFixture(policy, metadata, instance, executable);
+        var fixture = new WindowsNginxFixture(policy, metadata, instance);
         await fixture.RequireAsync(new(ManagedRuntime.Nginx, ManagedRuntimeAction.Install, Version: pin.Version, ArchivePath: archive));
         try
         {
@@ -60,15 +59,11 @@ internal sealed class WindowsNginxFixture(WindowsManagedRuntimePolicy policy, We
                 ?? throw new InvalidDataException("Nginx site write failed.");
             await metadata.SetBindingAsync(instance, Site, new(instance, Site, certificate, stamp), ct);
             fixture._bound = true;
-            fixture._master = fixture.Launch();
-            var pidFile = Path.Combine(root, "logs", "nginx.pid");
-            for (var i = 0; i < 80 && !fixture._master.HasExited; i++)
-            {
-                if (File.Exists(pidFile) && (await File.ReadAllTextAsync(pidFile, ct)).Trim() == fixture._master.Id.ToString())
-                    return fixture;
-                await Task.Delay(100, ct);
-            }
-            throw new InvalidOperationException("Nginx did not publish its PID.");
+            await fixture.RequireAsync(new(ManagedRuntime.Nginx, ManagedRuntimeAction.Start));
+            var status = await WindowsManagedRuntimeHost.ExecuteAsync(new(ManagedRuntime.Nginx, ManagedRuntimeAction.Status), policy);
+            if (!status.Success || status.NginxRunning != true)
+                throw new InvalidOperationException("Nginx SCM master did not become ready.");
+            return fixture;
         }
         catch
         {
@@ -95,14 +90,6 @@ internal sealed class WindowsNginxFixture(WindowsManagedRuntimePolicy policy, We
         RequireReader(file, sid, FileSystemRights.Read);
     }
 
-    private Process Launch(params string[] args)
-    {
-        var info = new ProcessStartInfo(executable) { WorkingDirectory = policy.NginxRoot, UseShellExecute = false,
-            CreateNoWindow = true, ArgumentList = { "-p", policy.NginxRoot.Replace('\\', '/') + "/", "-c", "conf/nginx.conf" } };
-        foreach (var arg in args) info.ArgumentList.Add(arg);
-        return Process.Start(info) ?? throw new InvalidOperationException();
-    }
-
     private async Task RequireAsync(ManagedRuntimeRequest request)
     {
         var result = await WindowsManagedRuntimeHost.ExecuteAsync(request, policy);
@@ -111,15 +98,6 @@ internal sealed class WindowsNginxFixture(WindowsManagedRuntimePolicy policy, We
 
     public async ValueTask DisposeAsync()
     {
-        using var master = _master;
-        if (master is { HasExited: false })
-        {
-            var pid = Path.Combine(policy.NginxRoot, "logs", "nginx.pid");
-            if (File.ReadAllText(pid).Trim() != master.Id.ToString()) throw new InvalidOperationException("Master changed.");
-            using var quit = Launch("-s", "quit");
-            if (!quit.WaitForExit(8000) || quit.ExitCode != 0 || !master.WaitForExit(10000))
-                throw new InvalidOperationException("Nginx did not stop.");
-        }
         if (_bound) await metadata.SetBindingAsync(instance, Site, null, CancellationToken.None);
         await RequireAsync(new(ManagedRuntime.Nginx, ManagedRuntimeAction.Uninstall));
     }
