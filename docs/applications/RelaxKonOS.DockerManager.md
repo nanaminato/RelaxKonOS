@@ -196,14 +196,19 @@ IDockerEngineService ── IDockerRuntimeInstaller ── IDockerComposeService
 - Linux socket、Windows named pipe、CLI 路径和平台判断全部封装在 Provider 内；Endpoint、Client 和 ViewModel 不出现平台分支或 Docker CLI 命令。
 - Docker 原始错误转为稳定问题码，例如 `docker.not_installed`、`docker.permission_denied`、`docker.api_incompatible`、`docker.conflict`，细节仅写入管理员审计。
 
-### 3.2 协议与端点（拟定）
+### 3.2 协议与端点
 
-在 `Shared/RelaxKonOS.Protocol/Docker/` 放置零依赖 `sealed record` DTO、路由常量和枚举；Client/Server 都只能依赖此项目。
+`DockerModule.MapEndpoints` 注册 13 条普通读取、19 条受管理权限保护的读取和 28 条 POST。下表中 manage 同时需要读取和管理权限。完整清单由 [DockerComposeHttpChecks](../../Tests/Server/RelaxKonOS.Server.Tests/DockerComposeHttpChecks.cs) 直接枚举正式模块注册结果，检查 HTTP 方法、路径、重复项、匿名访问和授权策略。已安装且未隔离的模块使用相同的路由注册。检查范围仅限 Docker 管理模块，不包括其他领域经宿主内部接口执行的部署、镜像构建或软件安装。
+
+请求和响应类型、枚举与路由常量见 `Shared/RelaxKonOS.Protocol/Docker/`。
 
 | 方法 | 路由 | 权限 | 说明 |
 |---|---|---|---|
 | GET | `/api/v1.0/docker/status` | `server.docker.read` | 状态、能力、安装建议，不含密钥 |
+| GET | `/api/v1.0/docker/inventory` | read | 原生资源清单和修订 |
 | GET | `/api/v1.0/docker/containers` | read | 容器列表 |
+| GET | `/api/v1.0/docker/containers/{id}` | manage | 容器详情，托管容器不返回环境变量 |
+| GET | `/api/v1.0/docker/containers/{id}/stats` | read | 容器资源使用情况 |
 | POST | `/api/v1.0/docker/container-creations/review` | manage | 评审本地镜像、网络和卷，不回显命令或环境变量 |
 | POST | `/api/v1.0/docker/container-creations/apply` | manage | 原始草稿、评审及显式确认 |
 | GET | `/api/v1.0/docker/container-creations/operations/{operationId}` | manage | 同设备按原号查询，核验创建 ID |
@@ -212,12 +217,19 @@ IDockerEngineService ── IDockerRuntimeInstaller ── IDockerComposeService
 | GET | `/api/v1.0/docker/container-changes/operations/{operationId}` | manage | 按原操作号查询回执 |
 | GET | `/api/v1.0/docker/containers/{id}/logs` | manage | 读取有限尾部，禁止读取应用托管容器日志 |
 | GET | `/api/v1.0/docker/stacks` | read | Compose 项目列表；`stacks/{name}/services` 读取项目服务 |
+| GET | `/api/v1.0/docker/stacks/{name}/definition` | manage | 读取项目定义 |
+| POST | `/api/v1.0/docker/compose/source` | manage | 选择源文件并核对预期修订 |
+| POST | `/api/v1.0/docker/compose/review` | manage | 核对来源引用和服务影响 |
+| POST | `/api/v1.0/docker/compose/apply` | manage | 提交已评审的变更 |
+| GET | `/api/v1.0/docker/compose/operations/{operationId}` | manage | 查询原回执 |
 | POST | `/api/v1.0/docker/compose/drafts/review` | manage | 用服务端的 `docker compose config --format json` 解析定义，返回服务/命名卷/网络与 `definitionVersion`。**不落地任何改动**，是操作者批准的对象 |
 | POST | `/api/v1.0/docker/compose/drafts/apply` | manage | 提交部署（携带 `definitionVersion` 与 `Idempotency-Key`），返回 `202` + 持久操作记录 |
 | POST | `/api/v1.0/docker/compose/projects/{name}/{action}/review` | manage | start/stop/restart/delete 返回项目修订、资源计数和五分钟评审凭据 |
 | POST | `/api/v1.0/docker/compose/projects/{name}/{action}/apply` | manage | 提交评审、明确确认与 `Idempotency-Key`，返回 `202` 和持久操作记录 |
 | GET | `/api/v1.0/docker/stacks/{name}/operations`、`.../operations/active` | read | 项目操作历史（最新在前）与当前活动操作 |
-| GET | `/api/v1.0/docker/stack-operations/{id}`、`.../diagnostics` | read | 单次操作的权威记录，以及该步已脱敏、限长、可标记截断的输出 |
+| GET | `/api/v1.0/docker/stack-operations/{id}` | read | 单次操作记录 |
+| GET | `/api/v1.0/docker/stack-operations/by-request` | read | 按当前发起者及请求键查询 |
+| GET | `/api/v1.0/docker/stack-operations/{id}/diagnostics` | manage | 脱敏、限长并标记截断的诊断输出 |
 | POST | `/api/v1.0/docker/stack-operations/{id}/cancel` | manage | 请求取消；仅仍在活动的操作可取消 |
 | GET | `/api/v1.0/docker/images` | read | 镜像列表 |
 | GET | `/api/v1.0/docker/image-exports/{imageId}` | manage | 以完整镜像 ID 导出可评审的无标签归档 |
@@ -243,7 +255,6 @@ IDockerEngineService ── IDockerRuntimeInstaller ── IDockerComposeService
 | POST | `/api/v1.0/docker/volume-changes/review` | manage | 核对卷和容器引用，签发五分钟评审 |
 | POST | `/api/v1.0/docker/volume-changes/apply` | manage | 确认后创建或删除本地独立卷 |
 | GET | `/api/v1.0/docker/volume-changes/operations/{operationId}` | manage | 同设备按原操作号回查 |
-| GET | `/api/v1.0/docker/events` | `server.docker.read` | 过滤后的事件和审计只读流 |
 | GET | `/api/v1.0/docker/proxy` | read/manage | DockerProxyStatusDto，含偏好 revision，禁止缓存 |
 | POST | `/api/v1.0/docker/proxy/review` | read/manage | DockerProxyReview，仅 operationId、revision、expiresAt、reviewId |
 | POST | `/api/v1.0/docker/proxy/apply` | read/manage | DockerChangeReceipt，成功后重新读取状态 |

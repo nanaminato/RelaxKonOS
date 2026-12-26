@@ -2,6 +2,11 @@ using RelaxKonOS.ServerModule.Docker.Contracts;
 using System.Net.Http.Json;
 using System.Reflection;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Routing;
+using RelaxKonOS.Server.Observations;
+using RelaxKonOS.Server.Startup;
+using RelaxKonOS.Server.Startup.Modules;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -17,6 +22,64 @@ internal static class DockerComposeHttpChecks
     {
         internal DateTimeOffset Time = DateTimeOffset.UtcNow;
         public override DateTimeOffset GetUtcNow() => Time;
+    }
+
+    // Enumerate the module itself. A new registration outside the reviewed
+    // resources must be examined even if no client or retired-route test uses it.
+    private static void CheckProductionRoutes(IEndpointRouteBuilder routes)
+    {
+        static string Operation(string route) => route.Replace("{operationId}", "{operationId:guid}");
+        var reads = new HashSet<string>(StringComparer.Ordinal)
+        {
+            DockerApiRoutes.Inventory, DockerApiRoutes.Status, DockerApiRoutes.Containers,
+            DockerApiRoutes.ContainerStats, DockerApiRoutes.Images, DockerApiRoutes.Networks,
+            DockerApiRoutes.Volumes, DockerApiRoutes.Stacks, DockerApiRoutes.StackServices,
+            DockerApiRoutes.StackOperations, DockerApiRoutes.StackActiveOperation,
+            Operation(DockerApiRoutes.StackOperationById), DockerApiRoutes.StackOperationByRequest
+        };
+        var privilegedReads = new HashSet<string>(StringComparer.Ordinal)
+        {
+            DockerApiRoutes.ContainerById, DockerApiRoutes.ContainerLogs, DockerApiRoutes.ImageExport,
+            DockerApiRoutes.NetworkById, DockerApiRoutes.VolumeByName, DockerApiRoutes.StackDefinition,
+            Operation(DockerApiRoutes.StackOperationDiagnostics), DockerApiRoutes.ComposeOperation,
+            DockerApiRoutes.ContainerCreationOperation, DockerApiRoutes.ContainerOperation,
+            DockerApiRoutes.ImagePullOperation, DockerApiRoutes.ImageOperation, DockerApiRoutes.ImageImportOperation,
+            DockerApiRoutes.NetworkCreationOperation, DockerApiRoutes.NetworkOperation, DockerApiRoutes.VolumeOperation,
+            DockerApiRoutes.EngineOperation, DockerProxyApiRoutes.Proxy + "/", DockerProxyApiRoutes.Operation
+        };
+        var posts = new HashSet<string>(StringComparer.Ordinal)
+        {
+            DockerApiRoutes.ContainerCreationReview, DockerApiRoutes.ContainerCreationApply,
+            DockerApiRoutes.ContainerReview, DockerApiRoutes.ContainerApply,
+            DockerApiRoutes.ImagePullReview, DockerApiRoutes.ImagePullApply,
+            DockerApiRoutes.ImageReview, DockerApiRoutes.ImageApply,
+            DockerApiRoutes.ImageImportReview, DockerApiRoutes.ImageImportApply,
+            DockerApiRoutes.NetworkCreationReview, DockerApiRoutes.NetworkCreationApply,
+            DockerApiRoutes.NetworkReview, DockerApiRoutes.NetworkApply,
+            DockerApiRoutes.VolumeReview, DockerApiRoutes.VolumeApply,
+            DockerApiRoutes.EngineReview, DockerApiRoutes.EngineApply,
+            DockerProxyApiRoutes.Review, DockerProxyApiRoutes.Apply,
+            DockerApiRoutes.ComposeSource, DockerApiRoutes.ComposeReview, DockerApiRoutes.ComposeApply,
+            DockerApiRoutes.StackPreview, DockerApiRoutes.StackDeploy,
+            DockerApiRoutes.StackActionReview, DockerApiRoutes.StackAction,
+            Operation(DockerApiRoutes.StackOperationCancel)
+        };
+        foreach (var endpoint in routes.DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>())
+        {
+            var methods = endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods;
+            var path = endpoint.RoutePattern.RawText;
+            var readOnly = methods is ["GET"] && path != null && reads.Remove(path);
+            var control = path != null && (methods is ["POST"] && posts.Remove(path)
+                || methods is ["GET"] && privilegedReads.Remove(path));
+            TestAssert.Assert(readOnly || control, $"Unexpected, unrestricted or duplicate Docker route {path}.");
+            var policies = endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().Select(item => item.Policy).ToArray();
+            TestAssert.Assert(endpoint.Metadata.GetMetadata<IAllowAnonymous>() == null &&
+                policies.Contains(ObservationPolicy.Docker.ReadPolicy) &&
+                policies.Contains(DockerInventoryEndpoints.ManagePolicy) == control,
+                $"Incorrect Docker scope or manage policy on {path}.");
+        }
+        var missing = reads.Concat(privilegedReads).Concat(posts).ToArray();
+        TestAssert.Assert(missing.Length == 0, "Missing Docker routes " + string.Join(", ", missing));
     }
 
     private static void CheckReviews()
@@ -64,6 +127,8 @@ internal static class DockerComposeHttpChecks
         engineFixture.Container = new("fixture-id", "relaxkonos-ca-fixture-db-1", "", "", "running", "", "", "", "",
             [], [], [], ["POSTGRES_PASSWORD=managed-fixture-secret"], new Dictionary<string, string>());
         builder.Services.AddSingleton(engine);
+        builder.Services.AddSingleton<ObservationScopeFactory>(_ =>
+            throw new InvalidOperationException("Unauthorized Docker request reached inventory scope resolution."));
         builder.Services.AddSingleton<IDockerProxyService>(_ => throw new NotSupportedException());
         builder.Services.AddSingleton<IDockerEngineControlService>(_ => throw new NotSupportedException());
         builder.Services.AddSingleton<IDockerImageMirrorResolver>(_ => throw new NotSupportedException());
@@ -85,12 +150,8 @@ internal static class DockerComposeHttpChecks
         });
         app.UseAuthentication();
         app.UseAuthorization();
-        app.MapDockerEndpoints();
-        app.MapDockerProxyEndpoints();
-        app.MapDockerProxyChanges();
-        app.MapDockerImageExport((_, _) => throw new InvalidOperationException("Unauthorized image export"));
-        app.MapDockerEngineChanges((_, _) => throw new InvalidOperationException("Unauthorized service observation"));
-        app.MapDockerChanges((_, _) => throw new InvalidOperationException("Unauthorized container inspection"));
+        new DockerModule().MapEndpoints(app, ServerModuleContext.Create(app.Configuration, app.Environment, "sqlite"));
+        CheckProductionRoutes(app);
         await app.StartAsync(ct);
         using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { BaseAddress = new Uri(app.Services.GetRequiredService<IServer>()
             .Features.Get<IServerAddressesFeature>()!.Addresses.Single() + "/api/v1.0/docker/") };
@@ -105,6 +166,8 @@ internal static class DockerComposeHttpChecks
         http.DefaultRequestHeaders.Remove("X-Test-Role");
         http.DefaultRequestHeaders.Add("X-Test-Role", "observer");
         foreach (var route in new[] {
+            "POST compose/source", "POST compose/review", "POST compose/apply",
+            "GET compose/operations/" + Guid.NewGuid(),
             "POST engine-changes/review", "POST engine-changes/apply", "GET engine-changes/operations/" + Guid.NewGuid(),
             "POST container-creations/review", "POST container-creations/apply",
             "GET container-creations/operations/" + Guid.NewGuid(), "POST container-changes/review", "POST container-changes/apply",
