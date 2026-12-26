@@ -14,7 +14,8 @@ public sealed record ProxyQueuedSubscriptionRefresh(Guid OperationId, MihomoSubs
 public sealed record ProxyQueuedSubscriptionActivation(Guid OperationId, Guid SubscriptionId);
 public sealed record ProxyQueuedDraftRefresh(Guid SubscriptionId, Guid OperationId, DateTimeOffset RetrievedAt)
 {
-    internal (string Identity, bool Offline)? Schedule { get; init; }
+    internal ScheduledDraft? Schedule { get; init; }
+    internal sealed record ScheduledDraft(string Identity, bool Offline, Func<CancellationToken, Task<bool>> StillEligibleAsync);
 }
 
 /// <summary>Serializes raw-YAML application. Raw configuration is never returned through public contracts.</summary>
@@ -103,9 +104,13 @@ public sealed class ProxyConfigurationTransactionService(
                     intent = new ProxyDraftRefreshIntent(draft.SubscriptionId, profileId, draft.OperationId,
                         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(validationYaml))), draft.RetrievedAt,
                         await ProxyDraftRefreshRecovery.ReadIdentityAsync(target, cancellationToken));
-                    // A scheduled fetch may have overlapped a manual edit or activation.
-                    // Compare under the publication gate before reserving the draft.
-                    if (draft.Schedule is { } expected && expected.Identity != intent.PreviousIdentity)
+                    // A fetch or native validation can overlap an edit, activation or
+                    // grant withdrawal. Recheck under the gate before promoting the
+                    // fetch to a writer. Rejected fetches have no durable draft intent.
+                    if (draft.Schedule is { } expected &&
+                        (expected.Identity != intent.PreviousIdentity ||
+                         await ProxyDraftRefreshRecovery.ReadIdentityAsync(temporary, cancellationToken, draft.OperationId) != intent.Identity ||
+                         !await expected.StillEligibleAsync(cancellationToken)))
                         return ProxyProblemCodes.RecoveryRequired;
                     preparingDraft = true;
                     if (!await subscriptions.PrepareDraftRefreshAsync(intent, draft.Schedule?.Offline, cancellationToken))

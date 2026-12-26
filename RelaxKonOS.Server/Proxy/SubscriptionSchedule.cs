@@ -196,9 +196,14 @@ internal sealed class SubscriptionDraftExecutor(RelaxKonOsDbContext db, IProxySu
         {
             if (!SubscriptionSchedule.Read().Contains(id)) return await Finish(false);
             var download = await downloader.DownloadAsync(record.Url, record.DownloadRoute, ct);
-            if (!SubscriptionSchedule.Read().Contains(id) || await subscriptions.GetAsync(id, ct) != record || await profiles.GetAsync(profile.Id, ct) != profile)
-                return await Finish(false);
-            var draft = new ProxyQueuedDraftRefresh(id, operation, DateTimeOffset.UtcNow) { Schedule = (previous, offline) };
+            async Task<bool> StillEligibleAsync(CancellationToken token) =>
+                await subscriptions.GetAsync(id, token) == record && await profiles.GetAsync(profile.Id, token) == profile &&
+                SubscriptionSchedule.Read().Contains(id);
+            if (!await StillEligibleAsync(ct)) return await Finish(false);
+            var draft = new ProxyQueuedDraftRefresh(id, operation, DateTimeOffset.UtcNow)
+            {
+                Schedule = new(previous, offline, StillEligibleAsync)
+            };
             var problem = await drafts.StoreAsync(profile.Id, download.Content, ct, draft);
             if (problem != null) return await Finish(false);
             var receipt = await subscriptions.ReadDraftRefreshReceiptAsync(operation, id, ct);

@@ -1074,3 +1074,9 @@ Windows x64 Server ZIP SHA-256 为 9256a9cf3095e6fbc0211228833c7f212a0a574d71e44
 | WindowsSystem，158 升至 159 | 独立扫描验收后原地升级，安装 ID、回执摘要和原监听地址不变，Guardian 仍关闭。按原安装 ID 明确清空后无服务、进程、平台程序和平台数据残留。本轮虚拟机暂存目录已核验并删除 |
 
 两个 PowerShell 版本各通过 94 项激活模拟和 73 项服务程序模拟。证书升级 10 项通过。上述跨进程拒绝未模拟宿主断电。
+
+## 160 版 LinuxSystem 订阅在校验期间撤权
+
+Ubuntu 私有 systemd 使用 Linux x64 Server ZIP 7a3b4fd2fdff06ab2449e30d85285a3947390ee3521ac0a306198909c73548dc。此次修改 Core 内的订阅调度和写入事务，按 151 版方法加载完整候选包。宿主继续运行原服务，PID 未变。
+
+[实测](../../Tests/Server/subscription-systemd-live.py)用 inotify 等待真实 HTTPS 下载结果写完暂存文件后撤权。执行程序返回 75，原草稿逐字节不变，无暂存残留、写入意图或刷新回执。原时段仍归 mihomo.fetch.offline，状态为 Failed。其余下载中撤权、中断结案、回执提交失败与重启接回场景通过。主机存储测试另行断言在校验返回后持有发布锁时复查授权，授权有效时正常完成。已登记的写入意图不因后续撤权自动取消。

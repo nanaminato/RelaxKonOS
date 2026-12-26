@@ -608,6 +608,38 @@ internal static async Task VerifyProxySubscriptionRepositoryAsync(string root)
                 == new ProxyDraftRefreshReceipt(true, revoked.RetrievedAt)
             && await File.ReadAllTextAsync(path) == published,
             "Only the original published writer may settle once, with its original time and bytes.");
+
+        var engine = new TransactionTestEngine();
+        var drafts = new ProxyConfigurationTransactionService(paths, new ProxyEngineRegistry([engine]), profiles,
+            new StaticProxySecretStore(), new MihomoControllerOptions(), publication, subscriptions: repository);
+        foreach (var granted in new[] { false, true })
+        {
+            var op = Guid.NewGuid();
+            var checkedAfterValidation = false;
+            var draft = new ProxyQueuedDraftRefresh(created.Id, op, timestamp)
+            {
+                Schedule = new(revoked.Identity, true, token =>
+                {
+                    checkedAfterValidation = engine.LastValidatedConfiguration?.Contains(op.ToString("N")) == true &&
+                        publication.Gate.CurrentCount == 0;
+                    return Task.FromResult(granted);
+                })
+            };
+            next = next.AddHours(1);
+            TestAssert.Assert(await claims.TryClaimSlotAsync(created.Id, next, fetch, op, default), "Missing scheduled slot.");
+            var problem = await drafts.StoreAsync(profile.Id, "mode: rule\n", default, draft);
+            TestAssert.Assert(checkedAfterValidation && !File.Exists(ProxyDraftRefreshRecovery.StagedPath(paths, op))
+                && await repository.ReadDraftRefreshIntentAsync(op, default) == null, "Final grant check or stage cleanup missing.");
+            if (granted)
+                TestAssert.Assert(problem == null && (await claims.InspectSlotAsync(created.Id, next, default))?.State == "Completed"
+                    && (await repository.ReadDraftRefreshReceiptAsync(op, created.Id, default))?.Applied == true,
+                    "An unchanged grant should allow the scheduled draft.");
+            else
+                TestAssert.Assert(problem == ProxyProblemCodes.RecoveryRequired && await File.ReadAllTextAsync(path) == published
+                    && await repository.ReadDraftRefreshReceiptAsync(op, created.Id, default) == null
+                    && await SubscriptionSchedule.FailFetchAsync(context, created.Id, op, fetch, default),
+                    "Withdrawal during validation must leave the previous draft and no writer claim.");
+        }
     }
 
     var downloadFactory = new FixtureHttpClientFactory(Encoding.UTF8.GetBytes("proxies: []\n"));

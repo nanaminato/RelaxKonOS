@@ -1,5 +1,8 @@
 """Run inside squid-systemd-live.py on a disposable private systemd boot only."""
+import ctypes
 import http.server
+import select
+import struct
 import re
 import sqlite3
 import ssl
@@ -88,6 +91,7 @@ def offline():
 first, second, race, revoked = [create(name) for name in ('first', 'second', 'race', 'revoked')]
 withdrawn = create('withdraw')
 published = create('published')
+validating = create('validating')
 interrupted = create('interrupt')
 untouched = target(interrupted).read_bytes()
 race_file = target(race)
@@ -121,7 +125,7 @@ assert hits == initial
 check('real TLS import, inactive Mihomo drafts, absent/unsafe grants, Core ownership and due checks')
 # Only advance fixture subscriptions, while the fixture Core is stopped.
 with closing(sqlite3.connect(data/'identity.db')) as db:
-    assert db.execute("UPDATE proxy_subscriptions SET last_updated_at='2024-01-01T00:00:00.0000000+00:00'").rowcount == 7
+    assert db.execute("UPDATE proxy_subscriptions SET last_updated_at='2024-01-01T00:00:00.0000000+00:00'").rowcount == 8
     db.commit()
 
 
@@ -165,6 +169,36 @@ with closing(sqlite3.connect(data/'identity.db')) as db:
     assert db.execute('SELECT State FROM p4_task_claims WHERE OperationId=?', (aborted,)).fetchone() == ('Failed',)
 assert not policy.exists() and hits['/withdraw'] == 2 and target(withdrawn).read_bytes() == prior
 check('revoked interrupted fetch closed by exact ID pair only, no reauthorization, download or file change')
+# The final check must see revocation after downloading and staging the YAML.
+# Watch only this private profile directory. No validator or service is mocked.
+stream_fd = ctypes.CDLL(None, use_errno=True)
+watch = stream_fd.inotify_init1(os.O_CLOEXEC)
+assert watch >= 0
+try:
+    directory = target(validating).parent
+    assert stream_fd.inotify_add_watch(watch, os.fsencode(directory), 0x8) >= 0  # IN_CLOSE_WRITE
+    prior = target(validating).read_bytes()
+    grant(validating)
+    with subprocess.Popen([server/'RelaxKonOS.Server', 'subscription-refresh-once'], cwd=server,
+                          env=env, user=1101, group=1101, extra_groups=[], stdout=log, stderr=log) as worker:
+        assert select.select([watch], [], [], 25)[0]
+        event = os.read(watch, 4096)
+        _, mask, _, length = struct.unpack_from('iIII', event)
+        stage_name = event[16:16+length].rstrip(b'\0')
+        assert mask & 0x8 and re.fullmatch(b'[.]draft-[a-f0-9]{32}', stage_name)
+        policy.unlink()
+        assert worker.wait(timeout=25) == 75
+    assert not (directory/os.fsdecode(stage_name)).exists()
+    assert hits['/validating'] == 2 and target(validating).read_bytes() == prior
+    with closing(sqlite3.connect(data/'identity.db')) as db:
+        assert db.execute('SELECT ExecutorId, State FROM p4_task_claims WHERE TaskId=?',
+                          (validating['id'].upper(),)).fetchall() == [('mihomo.fetch.offline', 'Failed')]
+        assert db.execute('SELECT pending_draft_operation_id, last_draft_refresh_operation_id FROM proxy_subscriptions '
+                          'WHERE subscription_id=?', (validating['id'],)).fetchall() == [(None, None)]
+    check('withdrawal after HTTPS staging prevented writer promotion and preserved the previous draft')
+finally:
+    os.close(watch)
+
 # Fail the state transition after the real rename. The receipt and slot must
 # both roll back. Restart through the service without a third HTTPS request.
 with closing(sqlite3.connect(data/'identity.db')) as db:
@@ -267,6 +301,7 @@ with closing(sqlite3.connect(data/'identity.db')) as db:
                       second['id']: ('mihomo.draft.core', 'Completed'),
                       race['id']: ('mihomo.fetch.offline', 'Failed'),
                       revoked['id']: ('mihomo.fetch.offline', 'Failed'),
+                      validating['id']: ('mihomo.fetch.offline', 'Failed'),
                       withdrawn['id']: ('mihomo.fetch.offline', 'Failed'),
                       interrupted['id']: ('mihomo.fetch.offline', 'Failed')}, list(claims.values())
 run('already_completed')

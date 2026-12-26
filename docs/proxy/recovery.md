@@ -44,7 +44,7 @@ Linux 直连设置的宿主策略变更在收到运行时确认后，可按原 I
 
 管理员把最多四个不同的订阅 ID 写入 `/etc/relaxkonos/subscription-refresh.json`，格式为 JSON 字符串数组。可从 `GET /api/v1.0/proxy/subscriptions` 取 `id`。文件上限 4096 字节，使用 root 所有、0644 的普通文件，父目录归 root 且不可由组或其他人写入。禁止链接。不要写入 URL、令牌或密钥。原子替换后运行 `systemctl restart relaxkonos-subscription-refresh.timer`。仅在管理员希望停服期间也继续下载时启用此授权。
 
-Core 启动后及每 15 分钟检查一次。定时器启用 5 分钟后首次触发，随后每 15 分钟尝试运行一次。停服执行器先核对安装和模块状态并取得宿主锁。两者共用 UTC 整点时段记录，每个 ID 每小时最多领取一次。下载前后复查授权，发布前在锁内复查原草稿摘要。通过验证只替换停用草稿，不启动引擎或切换代理。通过 `journalctl -u relaxkonos-subscription-refresh.service -u relaxkonos-server.service` 查看 `proxy.subscription_schedule_` 结果。
+Core 启动后及每 15 分钟检查一次。定时器启用 5 分钟后首次触发，随后每 15 分钟尝试运行一次。停服执行器先核对安装和模块状态并取得宿主锁。两者共用 UTC 整点时段记录，每个 ID 每小时最多领取一次。下载前后复查授权。验证后仍在发布锁内，复核原草稿、暂存文件的操作标记与摘要、订阅和配置记录及当前授权，再登记写入意图。此时已经撤权会以下载失败结案。登记后撤权不能撤销已经受理的写入。通过验证只替换停用草稿，不启动引擎或切换代理。通过 `journalctl -u relaxkonos-subscription-refresh.service -u relaxkonos-server.service` 查看 `proxy.subscription_schedule_` 结果。
 
 89 版起，在线和停服执行器分别以 mihomo.fetch.core 与 mihomo.fetch.offline 领取下载。在一个 SQLite 事务中登记写入意图并改为 mihomo.draft.core 或 mihomo.draft.offline，事务提交后才可替换草稿。下载期间进程退出时，下次检查该授权会核对订阅、操作号和执行器。仅在仍为下载阶段且没有冲突的草稿意图或回执时，将原时段记为失败。同一时段不再下载，下一时段按授权重新判断。如果验证时留下临时文件，此步骤不删除文件。
 
