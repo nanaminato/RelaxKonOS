@@ -90,8 +90,8 @@ internal static class UninstallImpactEvaluator
             !rules.Known ? Failure.None :
             mode == ServerInstallMode.LinuxSystem && evidence.Payload == Finding.Absent ? Failure.UnrecognizedPayload :
             user && evidence.ManifestInScope == Finding.Absent ? Failure.ScopeRejected :
-            system && plan.Engine.HasFlag(Removal.Smb) ?
-                evidence.ShareConflict == Finding.Present ? Failure.ShareConflict : Failure.ShareReferencesUnknown :
+            system && evidence.ShareConflict == Finding.Present ? Failure.ShareConflict :
+            system && plan.Engine.HasFlag(Removal.Smb) ? Failure.ShareReferencesUnknown :
             system && evidence.OfflineJobBlocked == Finding.Present ? Failure.OfflineJobBlocked :
             system && evidence.ProxyServerRegistered == Finding.Present ? Failure.ProxyServerRegistered :
             checksGuardian && !keepGuardian && evidence.GuardianBusy == Finding.Present ? Failure.GuardianBusy :
@@ -110,7 +110,8 @@ internal static class UninstallImpactEvaluator
         if (!user)
         {
             var smb = (plan.Engine & ~plan.Skipped).HasFlag(Removal.Smb);
-            if (smb && !rules.Known && evidence.ShareConflict == Finding.Unknown) Gap("uninstall.share.unknown");
+            if (system && (!smb || !rules.Known) && evidence.ShareConflict == Finding.Unknown)
+                Gap("uninstall.share.unknown", true);
             Step(ActionStep.Smb, skip: !smb);
             Step(ActionStep.Nginx, skip: !plan.Engine.HasFlag(Removal.Nginx));
             Step(ActionStep.Frp, skip: !plan.Engine.HasFlag(Removal.Frp));

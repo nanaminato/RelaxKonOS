@@ -46,7 +46,7 @@ internal static class UninstallImpactChecks
              new(ResourceKind.Certificate, Path("/var/lib/relaxkonos/cert"), ResourceKind.Site, UsePhase.Reload),
              new(ResourceKind.Job, Path("/srv/tasks"), null, UsePhase.Schedule, PlatformExecutor: true)],
             "2D2C5D704F6971835144050294A166ACB8DADACEEE232FD49CADEC0F406C001F",
-            "099C91ADF2796BBF5B85512D405B9AF00AA8F26F225BAB2040F66797E20E5FB7",
+            "6ECF40B651A101D55B3022835DB7A3E0370ED37A3BAE841828EC250736E82C5A",
             EngineSource.Installed, Finding.Present, Finding.Present, Finding.Present, Finding.Absent, Finding.Present,
             ReferenceInventoryComplete: true, CleanupPending: Finding.Absent, GuardianBusy: Finding.Absent, DataBlocked: Finding.Absent, NestedMihomo: Finding.Absent,
             ProxyServerRegistered: Finding.Absent, OfflineJobBlocked: Finding.Absent);
@@ -155,7 +155,7 @@ internal static class UninstallImpactChecks
         {
             Target = target with { Mode = ServerInstallMode.WindowsUser }, Mode = ServerInstallMode.WindowsUser,
             LauncherHash = "9394CF7CB01D0815DF4DE73F3DC643C6FED0BDE289E83644C4B68FCD997C8B0A",
-            EngineHash = "6E78AA90D8CB9A3FE57E9F0CCCA0292E12316389BEF1C7BBE010D1F05E3B624F",
+            EngineHash = "9A4ED077F0321D7C249ED6E2BBE142A0B81F1AA9B639A0BA3B6093D9C503AAC9",
             Roots = [Root(RootRole.Data, "C:/Data"), Root(RootRole.Program, "C:/App")],
             Resources = [Ref(ResourceKind.PlatformDatabase, "c:/data/server/file")],
             PersonalIdentityMatches = Finding.Present, MihomoRemnants = Finding.Absent, Junction = LinkState.Expected
@@ -184,6 +184,16 @@ internal static class UninstallImpactChecks
         foreach (var sample in new[] { facts, system })
         foreach (var purge in new[] { true, false })
         {
+            var unverified = Evaluate(sample with { ShareConflict = Finding.Unknown }, purge);
+            Check(unverified.Disposition == Disposition.Indeterminate &&
+                  unverified.Issues.Any(i => i.Code == "uninstall.share.unknown"));
+            var conflict = Evaluate(sample with { ShareConflict = Finding.Present }, purge);
+            Check(conflict.Steps.First().Failure == Failure.ShareConflict &&
+                  conflict.Steps.Single(s => s.Action == ActionStep.StopPlatform).Reach == Reach.Blocked);
+            Check(!Evaluate(sample with { ShareConflict = Finding.Absent }, purge)
+                .Issues.Any(i => i.Code == "uninstall.share.unknown"));
+            foreach (var personalMode in new[] { user, windows })
+                Check(!Evaluate(personalMode with { ShareConflict = Finding.Unknown }, purge).Issues.Any(i => i.Code == "uninstall.share.unknown"));
             var blocked = Evaluate(sample, purge, Removal.All);
             Check(blocked.Disposition == Disposition.ExpectedRefusal &&
                   blocked.Steps.First() is { Action: ActionStep.Preflight, Failure: Failure.ShareReferencesUnknown } &&

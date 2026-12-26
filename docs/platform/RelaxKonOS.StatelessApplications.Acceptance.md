@@ -1418,3 +1418,5 @@ Windows 11 家庭版，在与[外部备注](#windows-外部共享备注)相同�
 范围限于单个 systemd 管理的静态 Samba 实例和当前挂载命名空间。未验证其他启动方式、额外实例、删除进行中的并发共享变更或显式清理 SMB 组件。该组使用原生 SMB 客户端，不覆盖 RelaxKonOS 登录与共享修改链路。
 
 同一发布包在不传 `--samba` 的独立启动环境复验。保留数据、清空数据并保留 Guardian 的计划分别为 `uplan-90198ad5dba14789b7e49a665fefe4bd` 和 `uplan-278ed6c86fa44272830c5d0ca64075d0`，进程连续并可重新接管。维护进程强停后未决意图阻止再次移除。晚到事务阻止清空，原安装身份与密钥恢复后以 `uplan-a3be189adf2b49fd89e5a546ad61f5b7` 完成六步清空。Ubuntu 另通过 26 项保留组件、6 项选择校验、5 项挂载保护和 6 项共享检查。以上自动检查中的 systemd 替身仅用于保留组件测试，不能替代完整包验收。
+
+桌面端同步了当前 Linux 和 Windows 卸载脚本摘要。`dotnet run --project Tests/Client/RelaxKonOS.ServerCenter.Tests --no-restore -- --uninstall-preview-only` 通过四模式脚本核对、128 种组件选择组合、本机与 SSH 证据检查。系统版未选择 SMB 时也区分引用冲突与证据缺失，后者在详情中提示复核。冲突分支由合成证据覆盖，实际删除范围以卸载器在目标机上的复核为准。
