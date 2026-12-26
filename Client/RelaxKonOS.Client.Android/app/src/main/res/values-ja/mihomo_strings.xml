@@ -85,6 +85,8 @@
     <string name="mihomo_problem_port">ホストのポートは使用中です。</string>
     <string name="mihomo_problem_recovery">ホストのネットワーク復元が必要か失敗しました。ネットワークを確認してください。</string>
     <string name="mihomo_problem_runtime">ランタイムを利用できないか検証に失敗しました。固定バージョンとホストのインストールを確認してください。</string>
+    <string name="mihomo_subscription_audit_unavailable">監査ログに書き込めないため、バックアップや取り込みは完了していません。管理者に監査ディレクトリの確認を依頼してください。</string>
+    <string name="mihomo_subscription_restore_audit_incomplete">購読は無効な状態で取り込まれましたが、完了記録の書き込みに失敗しました。再度取り込まず、一覧を更新して確認してください。</string>
     <string name="mihomo_problem_subscription">購読の取り込みまたは更新に失敗しました。取得元とホストの経路を確認してください。</string>
     <string name="mihomo_problem_unknown">プロキシ操作に失敗しました。ホストの状態と診断を確認してください。</string>
     <string name="mihomo_profile_tab">ランタイム、設定とノード</string>

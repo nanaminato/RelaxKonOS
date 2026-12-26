@@ -91,6 +91,7 @@ internal static class SubscriptionRecoveryChecks
         var subject = Guid.NewGuid();
         var key = RandomNumberGenerator.GetBytes(32);
         var reviewId = Guid.NewGuid().ToString("N");
+        var failAuditOn = 0;
         var exports = 0;
         var imports = 0;
         var platform = OperatingSystem.IsWindows() ? RelaxKonOS.Protocol.Common.HostPlatformKind.Windows
@@ -211,7 +212,16 @@ internal static class SubscriptionRecoveryChecks
             await Restore(request, HttpStatusCode.Conflict);
             fresh.Configuration[binding + "KeyFile"] = keyFile;
             Check((await store.ListAsync(default)).Count == 0 && (await drafts.ListAsync(default)).Count == 1, "rejected import left data");
-            await Restore(request, HttpStatusCode.Created);
+            Volatile.Write(ref failAuditOn, 1);
+            await Restore(request, HttpStatusCode.ServiceUnavailable, ProxyProblemCodes.SubscriptionAuditUnavailable);
+            Check((await store.ListAsync(default)).Count == 0 && (await drafts.ListAsync(default)).Count == 1,
+                "Unavailable audit sink allowed an import.");
+            if (crossHost)
+            {
+                Volatile.Write(ref failAuditOn, 2);
+                await Restore(request, HttpStatusCode.ServiceUnavailable, ProxyProblemCodes.SubscriptionRestoreAuditIncomplete);
+            }
+            else await Restore(request, HttpStatusCode.Created);
             var item = (await store.ListAsync(default)).Single();
             Check(item is { IsActive: false, LastUpdatedAt: null, Name: "Feed" } && item.Id != before.Id
                 && item.ProfileId != before.ProfileId && (await drafts.GetAsync(item.ProfileId, default))?.Name == "Draft"
@@ -231,11 +241,17 @@ internal static class SubscriptionRecoveryChecks
             }
             Console.WriteLine("PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.");
 
-            async Task Restore(RestoreProxySubscriptionRequest body, HttpStatusCode expected)
+            async Task Restore(RestoreProxySubscriptionRequest body, HttpStatusCode expected, string? code = null)
             {
                 using var response = await client.PostAsJsonAsync(ProxyApiRoutes.SubscriptionRestore, body);
                 Check(response.StatusCode == expected, $"restore {response.StatusCode} expected {expected}");
-                Check(!(await response.Content.ReadAsStringAsync()).Contains("secret-"), "token in response");
+                var text = await response.Content.ReadAsStringAsync();
+                Check(!text.Contains("secret-"), "token in response");
+                if (code != null)
+                {
+                    using var problem = JsonDocument.Parse(text);
+                    Check(problem.RootElement.GetProperty("problemCode").GetString() == code, "Wrong audit outcome.");
+                }
             }
         }
         finally
@@ -272,7 +288,10 @@ internal static class SubscriptionRecoveryChecks
             await HostGlobalMigrationRunner.MigrateAsync($"Data Source={db}", default);
             builder.Services.AddSingleton(Options.Create(new StorageOptions { DatabasePath = db }));
             builder.Services.AddDataProtection().PersistKeysToFileSystem(directory.CreateSubdirectory("keys"));
-            builder.Services.AddSingleton<IProxyPlatformPaths>(new TestProxyPaths(directory.FullName));
+            builder.Services.AddSingleton<IProxyPlatformPaths>(new TestProxyPaths(directory.FullName, () =>
+                Volatile.Read(ref failAuditOn) > 0 && Interlocked.Decrement(ref failAuditOn) == 0
+                    ? Path.Combine(directory.FullName, "subscriptions.db", "blocked")
+                    : Path.Combine(directory.FullName, "state")));
             builder.Services.AddSingleton<IProxyProfileRepository, SqliteProxyProfileRepository>();
             builder.Services.AddSingleton<IProxySubscriptionRepository, SqliteProxySubscriptionRepository>();
             builder.Services.AddScoped<ProxySubscriptionRecovery>();

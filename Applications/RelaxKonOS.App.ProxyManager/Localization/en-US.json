@@ -59,6 +59,8 @@
     "proxy.subscription_restore_hint": "Enter a new HTTPS link for the original host and port. The backup excludes the link and downloaded content. The new subscription stays inactive until you refresh and activate it.",
     "proxy.subscription_saved": "Encrypted subscription definition saved.",
     "proxy.subscription_restored": "Subscription restored. Refresh it before activation.",
+    "proxy.problem.subscription_audit_unavailable": "The server could not write the audit log. No backup or import was completed. Ask an administrator to check the audit directory.",
+    "proxy.problem.subscription_restore_audit_incomplete": "The inactive subscription was imported, but the final audit entry failed. Refresh the list to verify it. Do not import it again.",
     "proxy.problem.subscription_recovery_unavailable": "Subscription recovery is unavailable. Check the server recovery key.",
     "proxy.subscription_file_error": "Could not read or save the subscription backup.",
     "proxy.subscription_unknown": "No valid receipt. Refresh the list before trying again.",

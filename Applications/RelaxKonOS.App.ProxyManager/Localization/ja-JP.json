@@ -92,6 +92,8 @@
     "proxy.subscription_restore_hint": "元のホストとポートに対応する新しい HTTPS リンクを入力してください。リンクと取得済みの内容は保存されません。復元後は更新してから有効にしてください。",
     "proxy.subscription_saved": "暗号化した購読設定を保存しました。",
     "proxy.subscription_restored": "購読を復元しました。更新してから有効にしてください。",
+    "proxy.problem.subscription_audit_unavailable": "監査ログに書き込めないため、バックアップや取り込みは完了していません。管理者に監査ディレクトリの確認を依頼してください。",
+    "proxy.problem.subscription_restore_audit_incomplete": "購読は無効な状態で取り込まれましたが、完了記録の書き込みに失敗しました。再度取り込まず、一覧を更新して確認してください。",
     "proxy.problem.subscription_recovery_unavailable": "サーバーの復元キーを確認してください。",
     "proxy.subscription_file_error": "バックアップを読み取りまたは保存できません。",
     "proxy.subscription_unknown": "結果を確認できません。まず一覧を更新してください。",

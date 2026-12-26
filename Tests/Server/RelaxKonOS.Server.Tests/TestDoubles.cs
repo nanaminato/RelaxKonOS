@@ -95,12 +95,12 @@ sealed class StaticProxySecretStore : IProxyControllerSecretStore
     public Task<string?> ReadExistingAsync(CancellationToken cancellationToken) => Task.FromResult<string?>("controller-secret");
 }
 
-sealed class TestProxyPaths(string root) : IProxyPlatformPaths
+sealed class TestProxyPaths(string root, Func<string>? state = null) : IProxyPlatformPaths
 {
     public string GetEngineVersionsDirectory(string engineId) => Path.Combine(root, "engines", engineId, "versions");
     public string GetEngineDataDirectory(string engineId) => Path.Combine(root, "engines", engineId, "data");
     public string GetProtectedConfigurationDirectory() => Path.Combine(root, "config");
-    public string GetStateDirectory() => Path.Combine(root, "state");
+    public string GetStateDirectory() => state?.Invoke() ?? Path.Combine(root, "state");
     public string GetSanitizedLogDirectory() => Path.Combine(root, "logs");
 }
 

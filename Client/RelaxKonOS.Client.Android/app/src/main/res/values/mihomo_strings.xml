@@ -85,6 +85,8 @@
     <string name="mihomo_problem_port">The host port is already in use.</string>
     <string name="mihomo_problem_recovery">Host network recovery is required or failed. Inspect host networking before retrying.</string>
     <string name="mihomo_problem_runtime">Runtime unavailable or verification failed. Check the pinned release and host installation.</string>
+    <string name="mihomo_subscription_audit_unavailable">The server could not write the audit log. No backup or import was completed. Ask an administrator to check the audit directory.</string>
+    <string name="mihomo_subscription_restore_audit_incomplete">The inactive subscription was imported, but the final audit entry failed. Refresh the list to verify it. Do not import it again.</string>
     <string name="mihomo_problem_subscription">Subscription import or refresh failed. Check the source and host download route.</string>
     <string name="mihomo_problem_unknown">Proxy operation failed. Refresh host facts and inspect diagnostics.</string>
     <string name="mihomo_profile_tab">Runtime, profiles and nodes</string>

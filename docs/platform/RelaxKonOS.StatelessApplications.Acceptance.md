@@ -1455,3 +1455,11 @@ Windows 11 家庭版，在与[外部备注](#windows-外部共享备注)相同�
 - 接收端使用上一节 195 版 Linux x64 包内的 Core 和 Helper。[隔离启动](../../Tests/Server/run-squid-systemd-linux.sh)参数为 `<systemd-nspawn> <payload/linux> transfer <夹具文件>`。通过单独的标准输入提供 32 字节转交密钥原始值。私有 systemd 网络只有回环，Core 非 root，真实 PAM 账号通过 Helper 登录。首次夹具缺少系统安装器为代理服务账号准备的可写目录，拒绝请求时写审计失败，返回 500。按正式安装目录和权限补齐后重跑通过。
 - [实机用例](../../Tests/Server/transfer-systemd-live.py)验证错误转交密钥、直接导入原备份或中间文件、未确认、不同 HTTPS 主机和端口均被拒，未新增配置。新 URL 绑定成功后记录为停用且无下载时间，重复导入为 409。重启 Core 和 Helper、重新登录后读取同一记录，重新导出的定义摘要与转交前一致，宿主、主体和密钥指纹均为接收方。宿主已有服务 PID 未变。
 - 本轮未运行 Mihomo 或外部下载，未使用 Windows 系统服务身份，未验证客户端文件选择。目录异常时的 500 未按成功处理。
+
+## 197 版订阅审计故障与恢复边界
+
+本次修改内置 Proxy HTTP 端点和共享问题码。Ubuntu 私有 systemd 启动环境重新加载了完整 Linux x64 包内的 Core 和 Helper，未替换宿主安装。`0.3.0-dev.stateless197` 的 Server ZIP SHA-256 为 `b1ec4c10ad139f3405652153308deff9df3ff89561a7e11fc1dafb6339f1da77`。沿用 196 轮 Windows 测试端重新导出，转交文件 SHA-256 为 `a13d77530b81dcaa265fe690d89d0cebf046f7b072b841f933590dec9abc639e`。
+
+- [系统版接收脚本](../../Tests/Server/transfer-systemd-live.py)暂时将隔离环境的审计文件位置替换为空目录。合法导入返回 503 和 `proxy.subscription_audit_unavailable`，没有创建订阅或配置。恢复真实文件后同一请求返回 201，重复请求返回 409。重启 Core、Helper 和重新登录后记录仍停用，导出内容摘要匹配。成功恢复、重复拒绝、重新备份均写入开始与结果记录，审计不含测试域名或 URL 凭据。宿主服务 PID 未变，Windows 发送程序及临时目录已清理。
+- 在本机回环 HTTP 和 SQLite 上另用 [SubscriptionRecoveryChecks](../../Tests/Server/RelaxKonOS.Server.Tests/SubscriptionRecoveryChecks.cs) 注入结束审计故障，收到 503 和 `proxy.subscription_restore_audit_incomplete`。库中只有一条新停用订阅，原活动配置未动。该阶段的故障注入未在系统服务实机重复。
+- `--proxy-only` 桌面测试验证两类反馈。Android 编译与 55 项代理相关单元测试通过，其中新增检查区分明确拒绝和已提交后的未决核对，保留标记时二次提交被阻止。未在 Android 实机上注入审计故障。

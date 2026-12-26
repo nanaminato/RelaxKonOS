@@ -36,6 +36,18 @@ api(restore, dict(body, sourceUrl='https://other.example.test/new'), 400)
 api(restore, dict(body, sourceUrl='https://feed.example.test:444/new'), 400)
 assert not api(subscriptions) and api(profiles) == initial
 check('invalid transfer key, foreign backup, transit envelope, missing consent and changed origin rejected')
+audit = Path('/var/lib/relaxkonos/proxy/state/proxy-audit.jsonl')
+held = audit.with_suffix('.held')
+assert audit.is_file() and not held.exists()
+audit.rename(held)
+try:
+    audit.mkdir()
+    api(restore, body, 503)
+    assert not api(subscriptions) and api(profiles) == initial
+finally:
+    audit.rmdir()
+    held.rename(audit)
+check('unwritable audit refused a valid restore before profile or subscription creation')
 feed = api(restore, body, 201)
 assert feed['name'] == 'Feed' and not feed['isActive'] and not feed.get('lastUpdatedAt')
 assert 'secret-' not in json.dumps(feed) and 'feed.example.test' not in json.dumps(feed)
@@ -56,4 +68,11 @@ for file in data.rglob('*'):
     if file.is_file() and file.stat().st_size < 67108864:
         raw = file.read_bytes()
         assert b'secret-original' not in raw and b'secret-renewed' not in raw
+audit_rows = [json.loads(line) for line in audit.read_text().splitlines()]
+assert [(r['action'], r['result']) for r in audit_rows[-6:]] == [
+    ('subscription.restore', 'started'), ('subscription.restore', 'succeeded'),
+    ('subscription.restore', 'started'), ('subscription.restore', 'failed'),
+    ('subscription.backup', 'started'), ('subscription.backup', 'succeeded')]
+assert 'secret-' not in audit.read_text() and 'feed.example.test' not in audit.read_text()
+check('paired restore, conflict and backup audit without source URLs')
 check('Core and Helper restart, new PAM session and matching descriptor under destination key')

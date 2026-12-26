@@ -281,6 +281,22 @@ public static class ProxyEndpoints
             if (!Guid.TryParse(actor, out var userId)) return Results.Unauthorized();
             var action = subscriptionId.HasValue ? "subscription.backup" : "subscription.restore";
             var audit = services.GetRequiredService<ProxyAuditStore>();
+            async Task<bool> Record(string result, string? problem, CancellationToken token)
+            {
+                try
+                {
+                    await audit.RecordAsync(actor, action, result, problem, token);
+                    return true;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+                {
+                    return false;
+                }
+            }
+            // Never commit an import when the audit sink is already unavailable.
+            // A later audit failure cannot turn a committed subscription into a retryable import.
+            if (!await Record("started", null, ct))
+                return Problem(ProxyProblemCodes.SubscriptionAuditUnavailable, 503);
             try
             {
                 using var scope = BusinessRecovery.Open(context.RequestServices.GetRequiredService<IConfiguration>(),
@@ -294,7 +310,8 @@ public static class ProxyEndpoints
                     var backup = await recovery.ExportAsync(id, scope, ct);
                     if (backup is null)
                     {
-                        await audit.RecordAsync(actor, action, "failed", ProxyProblemCodes.SubscriptionInvalid, ct);
+                        if (!await Record("failed", ProxyProblemCodes.SubscriptionInvalid, ct))
+                            return Problem(ProxyProblemCodes.SubscriptionAuditUnavailable, 503);
                         return Results.NotFound();
                     }
                     result = Results.Ok(backup);
@@ -304,12 +321,16 @@ public static class ProxyEndpoints
                     var subscription = await recovery.RestoreAsync(request!, scope, ct);
                     result = Results.Created(ProxyApiRoutes.Subscriptions + "/" + subscription.Id, subscription);
                 }
-                await audit.RecordAsync(actor, action, "succeeded", null, CancellationToken.None);
+                if (!await Record("succeeded", null, CancellationToken.None))
+                    return Problem(subscriptionId.HasValue
+                        ? ProxyProblemCodes.SubscriptionAuditUnavailable
+                        : ProxyProblemCodes.SubscriptionRestoreAuditIncomplete, 503);
                 return result;
             }
             catch (ProxySubscriptionException error)
             {
-                await audit.RecordAsync(actor, action, "failed", error.ProblemCode, ct);
+                if (!await Record("failed", error.ProblemCode, ct))
+                    return Problem(ProxyProblemCodes.SubscriptionAuditUnavailable, 503);
                 return Problem(error.ProblemCode, error.ProblemCode == ProxyProblemCodes.SubscriptionInvalid ? 400 : 409);
             }
         });

@@ -73,6 +73,8 @@ public sealed partial class ProxyManagerViewModel
         // The link can contain credentials. Never display a transport exception or echo an unknown problem.
         StatusText = error is ProxyRequestException request ? request.ProblemCode switch
         {
+            ProxyProblemCodes.SubscriptionAuditUnavailable => Label("proxy.problem.subscription_audit_unavailable"),
+            ProxyProblemCodes.SubscriptionRestoreAuditIncomplete when dispatched => Label("proxy.problem.subscription_restore_audit_incomplete"),
             ProxyProblemCodes.SubscriptionRecoveryUnavailable => Label("proxy.problem.subscription_recovery_unavailable"),
             ProxyProblemCodes.SubscriptionInvalid => Label("proxy.problem.subscription_invalid"),
             _ => Label(dispatched ? "proxy.subscription_unknown" : "proxy.subscription_file_error")

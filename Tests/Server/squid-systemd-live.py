@@ -92,6 +92,8 @@ def api(path, payload=None, expected=200, method=None):
             stack = Path('/opt/private.log').read_text(errors='replace')
             print('exceptions', re.findall(r'[A-Za-z.]+Exception\b',stack)[-8:])
             print('frames',re.findall(r'at (RelaxKonOS\.[\w.+<>]+)\(',stack)[-14:])
+        if transfer and expected == 503 and response.status == 503:
+            assert json.load(response)['problemCode'] == 'proxy.subscription_audit_unavailable'
         if subscription and response.status == 400 and expected != 400:
             print('subscription problem', json.load(response).get('title'))
         assert response.status == expected, (path, response.status, expected)

@@ -55,6 +55,20 @@ class ProxyRepositoryTest {
         assertEquals(listOf(pending.key, pending.key), keys); assertTrue(journal.pending(owner).isEmpty())
         assertEquals(id, index.forOwner(owner).single().operationId)
     }
+    @Test fun restoreAuditFailureRespectsCommitBoundary() = runTest {
+        val owner = signIn(); facts()
+        val request = SubscriptionRestore(byteArrayOf(1), "https://example.test/secret")
+        val refused = ApiResult.Problem(503, "proxy.subscription_audit_unavailable", null)
+        gateway.onRestoreSubscription = { refused }
+        assertEquals(refused, repository.restore(owner, request))
+        assertTrue(journal.pending(owner).isEmpty())
+        val committed = ApiResult.Problem(503, "proxy.subscription_restore_audit_incomplete", null)
+        gateway.onRestoreSubscription = { committed }
+        assertEquals(committed, repository.restore(owner, request))
+        assertEquals(ProxyWrite.Restore, journal.pending(owner).single().write)
+        assertTrue(runCatching { repository.restore(owner, request) }.isFailure)
+        assertFalse(storage.bytes!!.decodeToString().contains("secret"))
+    }
     @Test fun subscriptionBackupAndLostRestore() = runTest {
         val owner = signIn(); facts()
         gateway.onBackupSubscription = { ApiResult.Success(byteArrayOf(1, 2)) }

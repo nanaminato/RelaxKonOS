@@ -45,6 +45,8 @@ public static class ProxyProblemCodes
     public const string PermissionDenied = "proxy.permission_denied";
     public const string NotSupported = "proxy.not_supported";
     public const string SystemProxyConflict = "proxy.system_proxy_conflict";
+    public const string SubscriptionAuditUnavailable = "proxy.subscription_audit_unavailable";
+    public const string SubscriptionRestoreAuditIncomplete = "proxy.subscription_restore_audit_incomplete";
     public const string SubscriptionRecoveryUnavailable = "proxy.subscription_recovery_unavailable";
     public const string SubscriptionRecoveryConflict = "proxy.subscription_recovery_conflict";
     public const string SubscriptionInvalid = "proxy.subscription_invalid";

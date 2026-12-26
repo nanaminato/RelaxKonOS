@@ -371,9 +371,17 @@ internal static class ProxyWorkspaceChecks
         Restore();
         Check(repository.RestoreCalls == 1 && model.Subscriptions.Count == 4 && model.ActiveSubscription == active
             && model.Subscriptions.Last() is { IsActive: false, LastUpdatedAt: null }, "Restore creates an inactive subscription.");
+        foreach (var code in new[] { ProxyProblemCodes.SubscriptionAuditUnavailable, ProxyProblemCodes.SubscriptionRestoreAuditIncomplete })
+        {
+            repository.RestoreProblem = code;
+            Restore();
+            Check(model.StatusText.Resolve() == model.Labels(code.Replace("proxy.", "proxy.problem.")) &&
+                model.Subscriptions.Count == 4 && !model.IsBusy, "Audit status must distinguish an already committed import.");
+        }
+        repository.RestoreProblem = null;
         model.ConfirmSubscriptionRestoreAsync = () => { model.SetPermissions(false, false); return Task.FromResult<string?>("https://example.test/new"); };
         Restore();
-        Check(repository.RestoreCalls == 1 && !model.BackupSubscriptionCommand.CanExecute(active), "Revocation stops restore.");
+        Check(repository.RestoreCalls == 3 && !model.BackupSubscriptionCommand.CanExecute(active), "Revocation stops restore.");
         model.SetPermissions(true, true);
         model.Subscriptions.Remove(active);
         Check(!model.ViewRuntimeSubscriptionsCommand.CanExecute(null), "The viewer never substitutes an inactive subscription.");
@@ -740,12 +748,14 @@ internal static class ProxyWorkspaceChecks
         }
 
         public int RestoreCalls { get; private set; }
+        public string? RestoreProblem { get; set; }
         public Task<ProxySubscriptionBackup> BackupSubscriptionAsync(Guid subscriptionId, CancellationToken cancellationToken = default) =>
             Task.FromResult(new ProxySubscriptionBackup([3, 1, 4]));
 
         public Task<ProxySubscriptionDto> RestoreSubscriptionAsync(RestoreProxySubscriptionRequest request, CancellationToken cancellationToken = default)
         {
             RestoreCalls++;
+            if (RestoreProblem != null) throw new RelaxKonOS.AppSDK.ProxyRequestException(RestoreProblem, 503);
             if (!request.Confirmed || request.SourceUrl != "https://example.test/new" || !request.Data.SequenceEqual(new byte[]{3,1,4}))
                 throw new InvalidDataException();
             return Task.FromResult(SubscriptionList[1] with { Id = Guid.NewGuid(), ProfileId = Guid.NewGuid(), LastUpdatedAt = null });

@@ -124,7 +124,12 @@ class ProxyRepository(private val gateway: RelaxKonGateway, private val session:
         }
         val pending = journal.begin(owner, null, target?.let(InstallationRoutes::canonicalId), write)
         read(owner, call).also { result ->
-            if (result is ApiResult.Success || result is ApiResult.Problem && result.status in setOf(400, 401, 403, 404, 409)) journal.complete(pending)
+            // Only this explicit pre-commit refusal proves the restore was not applied.
+            // A missing final audit entry keeps the marker until the user checks the new subscription.
+            val auditRefused = write == ProxyWrite.Restore && result is ApiResult.Problem &&
+                result.status == 503 && result.code == "proxy.subscription_audit_unavailable"
+            if (auditRefused || result is ApiResult.Success ||
+                result is ApiResult.Problem && result.status in setOf(400, 401, 403, 404, 409)) journal.complete(pending)
         }
     }
     private suspend fun <T> read(owner: SessionState.Active, call: suspend (String, String) -> ApiResult<T>): ApiResult<T> {
