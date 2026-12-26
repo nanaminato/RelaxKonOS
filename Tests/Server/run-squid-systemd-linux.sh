@@ -145,7 +145,7 @@ if [[ $fixture == subscription ]]; then
     binary=$root/var/lib/relaxkonos/proxy/engines/mihomo/versions/v1.19.30-linux-x64/mihomo
     gzip -dc "$archive" >"$binary"
     chmod 0755 "$binary"
-    printf '{"ActiveVersion":"v1.19.30","PreviousVersion":null,"ActivatedAt":"2026-01-01T00:00:00Z","ExecutableSha256":"%s"}\n' "$(sha256sum "$binary" | cut -d' ' -f1)" >"$root/var/lib/relaxkonos/proxy/state/mihomo-runtime.json"
+    printf '{"ActiveVersion":"v1.19.30","PreviousVersion":null,"ActivatedAt":"2026-01-01T00:00:00Z","ExecutableSha256":"%s"}\n' "$(sha256sum "$binary" | cut -d' ' -f1 | tr 'a-f' 'A-F')" >"$root/var/lib/relaxkonos/proxy/state/mihomo-runtime.json"
     printf '192.0.2.9 feed.example.test\n' >>"$root/etc/hosts"
     openssl req -x509 -newkey rsa:2048 -nodes -keyout "$root/opt/feed.key" -out "$root/opt/feed.crt" \
         -days 1 -subj /CN=feed.example.test -addext subjectAltName=DNS:feed.example.test 2>/dev/null

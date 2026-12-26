@@ -642,7 +642,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Unable to protect managed certificate storage.
 # The Server owns the verified Mihomo runtime, controller configuration, GEO data, state, and
 # diagnostics below this fixed root.  The LocalSystem Helper retains service-management rights;
 # the Server service SID needs Modify so first installation does not fail before that boundary.
-& icacls $proxyData /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' ("*" + $serverServiceSid + ':(OI)(CI)M') | Out-Null
+# Pinned file reads verify the attributes of each ancestor without listing its contents.
+& icacls $proxyData /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' ("*" + $serverServiceSid + ':(OI)(CI)M') ("*" + $subscriptionSid + ':(RA)') | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Cannot protect proxy root.' }
 foreach ($relative in @('state','config','state\inbound','config\inbound','expiry-audit')) {
     $path = Join-Path $proxyData $relative

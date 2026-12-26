@@ -15,3 +15,9 @@ Original proxy keys and pending writes are recorded in a root-only journal befor
 Server, Helper and clients must be updated together. Deterministic transaction and capability checks pass; live Linux desktop/terminal networking remains unverified.
 
 The Server samples Mihomo NDJSON with `ResponseHeadersRead`: traffic and memory each return their first complete record; logs observe at most one second, with a 64 KiB line bound. Quiet logs return an empty list and caller cancellation propagates. Connection protocol comes from `metadata.network`; endpoints include ports and prefer the destination hostname. Mihomo `connections: null` means zero trackers. Failed controller reads return a problem-coded 503 from `GET /api/v1.0/proxy/connections`, rather than a successful empty list. The desktop connections page refreshes independently every three seconds, preserves a still-active selection, reports counts, empty state or read failure, and stops its timer when detached.
+
+## Draft validation with the official runtime
+
+When an import or scheduled refresh uses the native official-archive checker, the host checks the installed version against the release rules of the installer and compares the executable SHA-256 with its installation record. It rejects linked and aliased files. The host rechecks the executable identity and the identity and contents of the record before launch and after successful validation. Failure leaves the draft unchanged.
+
+For proxy.runtime_integrity_failed, investigate installation ownership, the release directory and the original archive. Do not rewrite the record to match an unknown executable. This check depends on a protected installation record. It does not establish publisher identity or take ownership of an external runtime.

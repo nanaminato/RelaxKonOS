@@ -46,7 +46,11 @@ internal static class MihomoDirectSubscriptionAcceptance
         File.Copy(guard.RuntimeExecutable, executable);
         File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserExecute | UnixFileMode.GroupRead |
             UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
-        await File.WriteAllTextAsync(runtimePath, JsonSerializer.Serialize(new { ActiveVersion = version, ActivatedAt = DateTimeOffset.UtcNow }), ct);
+        await File.WriteAllTextAsync(runtimePath, JsonSerializer.Serialize(new
+        {
+            ActiveVersion = version, ActivatedAt = DateTimeOffset.UtcNow,
+            ExecutableSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(executable, ct)))
+        }), ct);
         var settings = await new ProxySettingsReader(paths).GetAsync(ct);
         await File.WriteAllTextAsync(settingsPath, JsonSerializer.Serialize(settings with { AllowInsecureSubscriptionSources = true }), ct);
         var owner = Environment.GetEnvironmentVariable("RELAXKONOS_TEST_SERVER_UID") + ":" +

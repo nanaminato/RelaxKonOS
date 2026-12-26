@@ -180,6 +180,12 @@ internal static class MihomoRegistrationChecks
             File.WriteAllText(binary, "fixture");
             File.WriteAllText(pointer,
                 System.Text.Json.JsonSerializer.Serialize(new { ActiveVersion = version, ActivatedAt = DateTimeOffset.UtcNow }));
+            await using var validationScope = tunServices.CreateAsyncScope();
+            var checker = validationScope.ServiceProvider.GetRequiredService<IMihomoConfigurationValidator>();
+            var yaml = System.IO.Path.Combine(temporary.Path, "inactive.yaml");
+            File.WriteAllText(yaml, "mode: rule");
+            Check(await checker.ValidateAsync(yaml, default) == ProxyProblemCodes.RuntimeIntegrityFailed,
+                "A pointer without an executable digest is insufficient for native validation.");
             var unverified = await reader.ObserveOfficialComponentAsync(default);
             Check(unverified is { Ownership: RelaxKonOS.Protocol.ManagedRuntimes.RuntimeOwnership.Unknown, Version: version },
                 "An unverified official pointer cannot establish management ownership.");
@@ -188,7 +194,13 @@ internal static class MihomoRegistrationChecks
             File.WriteAllText(pointer, evidence);
             Check((await reader.ObserveOfficialComponentAsync(default)).Ownership == RelaxKonOS.Protocol.ManagedRuntimes.RuntimeOwnership.Managed,
                 "A matching official executable is observed without querying the controller.");
+            File.WriteAllText(pointer, evidence.Replace(version, "../outside"));
+            Check(await checker.ValidateAsync(yaml, default) == ProxyProblemCodes.RuntimeIntegrityFailed,
+                "A version outside the official grammar cannot select a checker.");
+            File.WriteAllText(pointer, evidence);
             File.WriteAllText(binary, "changed");
+            Check(await checker.ValidateAsync(yaml, default) == ProxyProblemCodes.RuntimeIntegrityFailed,
+                "A replaced checker is rejected before launch.");
             Check((await reader.ObserveOfficialComponentAsync(default)).Ownership == RelaxKonOS.Protocol.ManagedRuntimes.RuntimeOwnership.Unknown
                 && File.ReadAllText(pointer) == evidence, "A changed executable never repairs its own evidence.");
             File.WriteAllText(binary, "fixture");

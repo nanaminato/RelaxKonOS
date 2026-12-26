@@ -40,17 +40,27 @@ internal static class MihomoServerPublicationAcceptance
             Directory.CreateDirectory(official.VersionDirectory(version));
             Directory.CreateDirectory(paths.GetEngineDataDirectory(MihomoEngine.Id));
             Directory.CreateDirectory(paths.GetStateDirectory());
-            var pointer = System.Text.Json.JsonSerializer.Serialize(new MihomoOfficialRuntimeState.RuntimeState(version, null, DateTimeOffset.UtcNow));
-            await File.WriteAllTextAsync(official.PointerPath, pointer, ct);
+            async Task<string> RecordFixtureAsync()
+            {
+                var bytes = await official.MeasureExecutableAsync(version, ct);
+                var record = System.Text.Json.JsonSerializer.Serialize(
+                    new MihomoOfficialRuntimeState.RuntimeState(version, null, DateTimeOffset.UtcNow, bytes));
+                await File.WriteAllTextAsync(official.PointerPath, record, ct);
+                return record;
+            }
             var executable = official.ExecutablePath(version);
             File.Copy(binary, executable);
             File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            await RecordFixtureAsync();
             var configuration = Path.Combine(fixture.FullName, "candidate.yaml");
             await File.WriteAllTextAsync(configuration, "mixed-port: 7890\nmode: rule\nrules:\n  - MATCH,DIRECT\n", ct);
             if (await validator.ValidateAsync(configuration, ct) is not null)
                 throw new InvalidOperationException("The scoped validator did not run the real Mihomo configuration checker.");
             await File.WriteAllTextAsync(configuration, "", ct);
             await File.WriteAllTextAsync(executable, "#!/bin/sh\nprintf '%s' \"$$\" > \"$5\"\nexec /usr/bin/sleep 30\n", ct);
+            if (await validator.ValidateAsync(configuration, ct) != RelaxKonOS.Protocol.Proxy.ProxyProblemCodes.RuntimeIntegrityFailed ||
+                new FileInfo(configuration).Length != 0) throw new InvalidOperationException("Replaced checker was executed.");
+            var pointer = await RecordFixtureAsync();
             using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(ct);
             var validation = validator.ValidateAsync(configuration, cancelled.Token);
             int pid;

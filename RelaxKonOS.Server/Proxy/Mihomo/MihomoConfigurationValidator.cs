@@ -1,4 +1,9 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text.Json;
+using RelaxKonOS.ManagedRuntimes;
+using RelaxKonOS.ManagedRuntimes.ComponentPackages;
+using RelaxKonOS.Server.Files;
 using RelaxKonOS.Protocol.Proxy;
 
 namespace RelaxKonOS.Server.Proxy.Mihomo;
@@ -20,9 +25,30 @@ internal sealed class MihomoConfigurationValidator(IProxyPlatformPaths paths, Mi
         await official.Gate.WaitAsync(cancellationToken);
         try
         {
-            var state = await official.ReadAsync(cancellationToken);
-            var executable = state?.ActiveVersion is { Length: > 0 } active ? official.ExecutablePath(active) : null;
-            if (executable is null || !File.Exists(executable)) return ProxyProblemCodes.RuntimeNotInstalled;
+            if (!File.Exists(official.PointerPath)) return ProxyProblemCodes.RuntimeNotInstalled;
+            var ledger = new PinnedDirectoryReader([paths.GetStateDirectory()]);
+            var pointer = await ledger.ReadPinnedAsync(official.PointerPath, 16 * 1024, cancellationToken);
+            var state = JsonSerializer.Deserialize<MihomoOfficialRuntimeState.RuntimeState>(pointer.Bytes.Span);
+            if (state?.ActiveVersion is not { Length: > 0 and <= 64 } version || state.ExecutableSha256 is not { Length: 64 })
+                return ProxyProblemCodes.RuntimeIntegrityFailed;
+            // Enforce the same version grammar as the official archive installer before deriving a path.
+            _ = OfficialComponentReleases.Describe(MihomoEngine.Id, MihomoRuntimeManifest.CurrentRid(), version);
+            var executable = official.ExecutablePath(version);
+            var release = new PinnedDirectoryReader([official.VersionDirectory(version)]);
+            var stamp = release.IdentifySharedFile(executable);
+            await using var binary = new FileStream(executable, FileMode.Open, FileAccess.Read, FileShare.Read);
+            release.VerifySharedFile(executable, binary.SafeFileHandle, stamp);
+            if (binary.Length is <= 0 or > MihomoRuntimeManifest.MaximumArchiveBytes ||
+                Convert.ToHexString(await SHA256.HashDataAsync(binary, cancellationToken)) != state.ExecutableSha256)
+                return ProxyProblemCodes.RuntimeIntegrityFailed;
+
+            void VerifyRelease()
+            {
+                release.VerifySharedFile(executable, binary.SafeFileHandle, stamp);
+                var current = ledger.ReadPinned(official.PointerPath, 16 * 1024);
+                if (current.PathStamp != pointer.PathStamp || !current.Bytes.Span.SequenceEqual(pointer.Bytes.Span))
+                    throw new InvalidDataException("Mihomo release changed during validation.");
+            }
 
             using var process = new Process
             {
@@ -41,6 +67,8 @@ internal sealed class MihomoConfigurationValidator(IProxyPlatformPaths paths, Mi
             process.StartInfo.ArgumentList.Add(paths.GetEngineDataDirectory(MihomoEngine.Id));
             process.StartInfo.ArgumentList.Add("-f");
             process.StartInfo.ArgumentList.Add(configurationPath);
+            cancellationToken.ThrowIfCancellationRequested();
+            VerifyRelease();
             try
             {
                 if (!process.Start()) return ProxyProblemCodes.RuntimeHealthCheckFailed;
@@ -65,7 +93,11 @@ internal sealed class MihomoConfigurationValidator(IProxyPlatformPaths paths, Mi
                 }
 
                 await Task.WhenAll(standardOut, standardError);
-                if (process.ExitCode == 0) return null;
+                if (process.ExitCode == 0)
+                {
+                    VerifyRelease();
+                    return null;
+                }
                 var failure = ClassifyConfigurationValidationFailure((await standardOut) + "\n" + (await standardError), timedOut: false);
                 await WriteWarningAsync(ConfigurationValidationDiagnostic(failure, timedOut: false), cancellationToken);
                 return failure;
@@ -75,6 +107,11 @@ internal sealed class MihomoConfigurationValidator(IProxyPlatformPaths paths, Mi
                 await WriteWarningAsync("Mihomo configuration validation could not be started: " + exception.GetType().Name, cancellationToken);
                 return ProxyProblemCodes.RuntimeHealthCheckFailed;
             }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException
+            or InvalidDataException or RuntimePolicyException)
+        {
+            return ProxyProblemCodes.RuntimeIntegrityFailed;
         }
         finally { official.Gate.Release(); }
     }

@@ -53,6 +53,14 @@ function Assert-Health {
 }
 function Assert-SubscriptionPermissions([string]$Server, [string]$Root) {
     $sid = ([Security.Principal.NTAccount]::new('NT SERVICE','RelaxKonOSSubscriptionRefresh')).Translate([Security.Principal.SecurityIdentifier])
+    $ancestor = Get-Acl -LiteralPath (Join-Path $Root 'Proxy')
+    $top = @($ancestor.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) |
+        Where-Object { $_.IdentityReference -eq $sid })
+    if ($top.Count -ne 1 -or $top[0].AccessControlType -ne 'Allow' -or $top[0].InheritanceFlags -ne 'None' -or
+        $top[0].FileSystemRights -notin @([Security.AccessControl.FileSystemRights]'ReadAttributes',
+            [Security.AccessControl.FileSystemRights]'ReadAttributes, Synchronize')) {
+        throw 'Subscription SID must only inspect the proxy root attributes.'
+    }
     $expected = @{
         'server\relaxkonos.db' = 'Modify'
         'Proxy\config\profiles' = 'Modify'
