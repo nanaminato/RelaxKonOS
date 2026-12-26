@@ -370,6 +370,85 @@ function Get-ListenUrl([string] $Network, [string] $Certificate, [int] $Port) {
     return "${listenScheme}://${listenHost}:$Port"
 }
 
+# Capture the live installation's settings before publishing any replacement.
+# Certificate passwords remain in memory. Never print recovery objects.
+function Get-ActivationRecovery($State, [string] $OriginalRootsFile) {
+    $version = Get-StateValue $State 'version'
+    $url = Get-StateValue $State 'listenUrl'
+    $access = Get-StateValue $State 'fileAccess'
+    $tls = Get-StateValue $State 'certificateMode'
+    $network = Get-StateValue $State 'networkProfile'
+    $guardian = Get-StateValue $State 'guardianEnabled'
+    $automatic = Get-StateValue $State 'autoStart'
+    if (-not $version -or $guardian -isnot [bool] -or $automatic -isnot [bool] -or
+        $access -notin @('restricted','full','whitelist') -or ($access -eq 'whitelist' -and -not $OriginalRootsFile) -or
+        $network -notin @('local','lan') -or $tls -notin @('none','custom','self-signed') -or
+        -not $url -or ([uri]$url).Port -lt 1 -or $url -cne (Get-ListenUrl $network $tls ([uri]$url).Port)) {
+        throw 'Cannot verify the recorded Windows activation settings.'
+    }
+    if ($access -ne 'whitelist') { $OriginalRootsFile = $null }
+    $result = @{
+        Version = $version; ListenUrl = $url; Guardian = $guardian; Automatic = $automatic
+        Access = $access; Roots = $OriginalRootsFile; Pfx = $null; Password = $null; Digest = $null
+    }
+    if ($tls -ne 'none') {
+        $config = Join-Path (Get-VersionRoot $version) 'server\appsettings.host.json'
+        $current = (Get-Content -LiteralPath $config -Raw -ErrorAction Stop | ConvertFrom-Json).Kestrel.Certificates.Default
+        $result.Pfx = Join-Path $DataRoot 'server\certificates\bootstrap.pfx'
+        if ($current.Path -ne $result.Pfx -or -not (Test-UsablePfxCertificate $result.Pfx $current.Password)) {
+            throw 'Cannot verify the installed TLS identity for recovery.'
+        }
+        $result.Password = $current.Password
+        $result.Digest = (Get-FileHash -LiteralPath $result.Pfx -Algorithm SHA256 -ErrorAction Stop).Hash
+    }
+    return $result
+}
+
+function Restore-PreviousActivation($Recovery) {
+    # These local variables are consumed by Invoke-ServicesInstaller, in place
+    # of the failed request's listener, access policy and service selection.
+    $GuardianSelected = $Recovery.Guardian
+    $AutoStartSelected = $Recovery.Automatic
+    $ServerPort = ([uri]$Recovery.ListenUrl).Port
+    $FileAccess = $Recovery.Access
+    $FileRootsFile = $Recovery.Roots
+    $AddFirewallRule = $false
+    $CertificateMode = 'none'
+    $CertificatePath = $Recovery.Pfx
+    $CertificatePassword = $Recovery.Password
+    if ($CertificatePath) {
+        $CertificateMode = 'custom'
+        if ((Get-FileHash -LiteralPath $CertificatePath -Algorithm SHA256 -ErrorAction Stop).Hash -cne $Recovery.Digest) {
+            throw 'The installed TLS identity changed during activation.'
+        }
+    }
+    Set-CurrentVersion $Recovery.Version
+    Invoke-ServicesInstaller $Recovery.Version $Recovery.ListenUrl
+    if (-not (Test-LoopbackHealth $Recovery.ListenUrl $Recovery.Version)) {
+        throw 'Previous service payload or listener failed verification.'
+    }
+}
+
+function Switch-InstalledVersion([string] $Candidate, [string] $ListenUrl, $Recovery) {
+    try {
+        Stop-RelaxKonOSServices
+        Set-CurrentVersion $Candidate
+        Invoke-ServicesInstaller $Candidate $ListenUrl
+        if (-not (Test-LoopbackHealth $ListenUrl $Candidate)) {
+            throw 'Candidate service payload or listener failed verification.'
+        }
+    } catch {
+        $failure = $_.Exception.Message
+        try {
+            Stop-RelaxKonOSServices
+            Restore-PreviousActivation $Recovery
+        } catch {
+            throw "Activation of $Candidate failed. Recovery of $($Recovery.Version) was not verified. $($_.Exception.Message)"
+        }
+        throw "Activation of $Candidate failed. Version $($Recovery.Version) passed recovery checks. $failure"
+    }
+}
+
 if ($Mode -notin @('windowsSystem', 'windowsUser')) { throw 'Unsupported Windows installation mode.' }
 if ($Mode -eq 'windowsUser') {
     if (Test-Administrator) { throw 'Personal mode must be installed without elevation.' }
@@ -521,7 +600,10 @@ if ($Action -ne 'install' -and $CertificateMode -ne 'none' -and -not $PSBoundPar
 $temporaryDirectory = $null
 $maintenancePolicyDirectory = $null
 try {
-    if ($Action -ne 'install' -and $FileAccess -eq 'whitelist' -and -not $FileRootsFile) {
+    $originalRootsFile = $null
+    $reuseRoots = $Action -ne 'install' -and $FileAccess -eq 'whitelist' -and -not $FileRootsFile
+    $switching = $Action -in @('upgrade', 'rollback')
+    if ($reuseRoots -or ($switching -and (Get-StateValue $existingState 'fileAccess') -eq 'whitelist')) {
         $policyPath = if ($Mode -eq 'windowsUser') {
             $ownerSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
             Join-Path $env:ProgramFiles ('RelaxKonOS-Personal\' + $ownerSid + '\helper.json')
@@ -530,9 +612,11 @@ try {
         if (-not $policy.fileAllowedRoots -or $policy.fileAllowedRoots.Count -eq 0) { throw 'The installed whitelist is missing; repair it before configuring.' }
         $maintenancePolicyDirectory = Join-Path $DataRoot ('maintenance-' + [guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Path $maintenancePolicyDirectory | Out-Null
-        $FileRootsFile = Join-Path $maintenancePolicyDirectory 'file-roots.json'
-        [IO.File]::WriteAllText($FileRootsFile, (ConvertTo-Json -InputObject @($policy.fileAllowedRoots)), [Text.UTF8Encoding]::new($false))
+        $originalRootsFile = Join-Path $maintenancePolicyDirectory 'file-roots.json'
+        [IO.File]::WriteAllText($originalRootsFile, (ConvertTo-Json -InputObject @($policy.fileAllowedRoots)), [Text.UTF8Encoding]::new($false))
+        if ($reuseRoots) { $FileRootsFile = $originalRootsFile }
     }
+    if ($switching) { $recovery = Get-ActivationRecovery $existingState $originalRootsFile }
     # --- resolve the release payload -----------------------------------------------------------------
     $manifest = $null
     $targetVersion = $null
@@ -656,23 +740,7 @@ try {
             # Carry the production token key and TLS material forward before the services installer
             # can regenerate them, which would invalidate every active client session.
             Copy-HostConfig $previousVersion $targetVersion
-            Stop-RelaxKonOSServices
-            Set-CurrentVersion $targetVersion
-            try {
-                Invoke-ServicesInstaller $targetVersion $effectiveListenUrl
-            } catch {
-                # A failed activation must not leave the host on a half-published version.
-                Write-Warning "Activation of version $targetVersion failed; restoring version $previousVersion."
-                if ($previousVersion) { Set-CurrentVersion $previousVersion }
-                if ($previousVersion) { Invoke-ServicesInstaller $previousVersion (Get-ListenUrl $NetworkProfile $CertificateMode $ServerPort) }
-                throw "Activation failed and version $previousVersion was restored: $($_.Exception.Message)"
-            }
-            if (-not (Test-LoopbackHealth $effectiveListenUrl $targetVersion)) {
-                Write-Warning "Version $targetVersion did not pass its health check; restoring version $previousVersion."
-                if ($previousVersion) { Set-CurrentVersion $previousVersion }
-                if ($previousVersion) { Invoke-ServicesInstaller $previousVersion (Get-ListenUrl $NetworkProfile $CertificateMode $ServerPort) }
-                throw "Version $targetVersion did not pass its health check and version $previousVersion was restored."
-            }
+            Switch-InstalledVersion $targetVersion $effectiveListenUrl $recovery
             Write-InstallState ([ordered]@{
                 schemaVersion = 1; installed = $true; mode = $Mode; installationId = $installationId
                 version = $targetVersion; previousVersion = $previousVersion; installedAtUtc = [DateTime]::UtcNow.ToString('O')
@@ -745,20 +813,7 @@ try {
         # The target version directory still holds the host config it was installed with, so the
         # token key has to be overwritten with the live one to keep active sessions valid.
         Copy-HostConfig $fromVersion $targetVersion -Force
-        Stop-RelaxKonOSServices
-        Set-CurrentVersion $targetVersion
-        try {
-            Invoke-ServicesInstaller $targetVersion $effectiveListenUrl
-        } catch {
-            if ($fromVersion) { Set-CurrentVersion $fromVersion }
-            if ($fromVersion) { Invoke-ServicesInstaller $fromVersion $effectiveListenUrl }
-            throw "Rollback to version $targetVersion failed and version $fromVersion was restored: $($_.Exception.Message)"
-        }
-        if (-not (Test-LoopbackHealth $effectiveListenUrl $targetVersion)) {
-            if ($fromVersion) { Set-CurrentVersion $fromVersion }
-            if ($fromVersion) { Invoke-ServicesInstaller $fromVersion $effectiveListenUrl }
-            throw "Version $targetVersion did not pass its health check; version $fromVersion was restored."
-        }
+        Switch-InstalledVersion $targetVersion $effectiveListenUrl $recovery
         Write-InstallState ([ordered]@{
             schemaVersion = 1; installed = $true; mode = $Mode; installationId = $installationId
             version = $targetVersion; previousVersion = $fromVersion; installedAtUtc = [DateTime]::UtcNow.ToString('O')

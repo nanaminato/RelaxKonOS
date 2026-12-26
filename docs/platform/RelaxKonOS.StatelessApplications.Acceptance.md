@@ -989,3 +989,7 @@ Linux x64 完整发行包 SHA256 为 7a2bab882eca271a28197e4fd3cd29f8f4aeacc055c
 - 系统版在 Ubuntu 私有 systemd 中重测完整安装、保留与清空时独立 Guardian 接回、离线续期、Compose 链接与源文件、十一类 Docker 未决操作和组件维护强制终止。宿主进程未变化。
 - 宿主存在 Compose 账本，升级前用原程序及候选程序按 Server 身份分别核验通过。按原安装 ID 从 143 版升级到 148 版后再次通过预检。未删除宿主数据。Docker、Squid 和 Nginx 主进程不变，订阅定时器启用且活动，代理到期服务观察期内无重启。登录核对 Docker、Nginx、Squid、Tailscale、数据库、Guardian、旧入口拒绝与双会话交接及 11 项注销撤权。防火墙未启用，SMB 未运行。
 - 后端十组和模块专项 244 项通过，覆盖禁用主机不解析 Compose 存储、不领取恢复任务。未重新执行 Windows 服务安装或 Android 实机操作。
+
+## Windows 升级与回退的离线检查
+
+两版 PowerShell（5.1 和 7）分别运行 WindowsServicePayloadChecks.ps1 的 73 项断言和 WindowsActivationChecks.ps1 的 94 项断言。CertificateUpgradeChecks.ps1 的 10 种策略通过。新旧版本必须都能运行独立续期服务，系统版拒绝缺少布尔能力标记的切换。覆盖候选版本连接点失败、服务注册失败、健康失败、原配置恢复、原服务无法重新激活、证书被替换和错误版本进程。脚本用模拟服务与模拟 PFX，未改动本机服务或证书库。nanami 的 SSH 超时，SCM 实际回退与续期未复测。
