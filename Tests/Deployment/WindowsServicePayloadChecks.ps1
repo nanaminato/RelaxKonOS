@@ -57,6 +57,7 @@ $tokens = $errors = $null
 $installerPath = Join-Path $repository 'deployment/windows/Install-RelaxKonOSServices.ps1'
 $installer = [Management.Automation.Language.Parser]::ParseFile($installerPath, [ref]$tokens, [ref]$errors)
 Check ($errors.Count -eq 0) 'Service installer syntax.'
+Check ($installer.Extent.Text.Contains('$subscriptionSid + '':(RA,S)''')) 'Pinned subscription reads need synchronous root handles.'
 Check ($installer.Extent.Text -notmatch "'engines\\mihomo(?:\\|')") 'Installer must not manufacture retained runtime evidence.'
 $compose = $installer.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'New-ComposeDirectoryAcl' }, $true)
 . ([scriptblock]::Create($compose.Extent.Text))

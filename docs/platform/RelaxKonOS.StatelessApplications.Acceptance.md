@@ -1123,3 +1123,5 @@ Windows x64 Server ZIP SHA-256 为 27bc2a7887bb57e9bd4328f3df7a6bed4270c2790965c
 使用清单固定的 Windows x64 归档 mihomo-windows-amd64-v1.19.30.zip，SHA-256 为 22c09fd67673895ef7cd6b1820563918275c3d316f2462b306208675118db3c0。[托管运行时测试项目](../../Tests/ManagedRuntimes/MihomoRegistrationChecks.cs)新增 runtime-mihomo-windows-validator 参数，后接归档路径。在本机临时目录通过真实进程核验有效配置、无效出站和安装记录摘要不匹配。未操作本机已有 Server。
 
 WindowsSystem 166 初次实测使用 ZIP 8f8fa90401421adfa4aaf4bb7b5b12bcb9c583db2e921fe3000a29ff8ac1f104，固定诊断分类确认已下载有效响应，草稿阶段返回 proxy.runtime_integrity_failed。通过宿主存储、代理驻留、代理配置、订阅边界和恢复测试，附带的测试异常地址未进入诊断分类。
+
+同一 166 包重新安装后，仅把订阅 SID 的 Proxy 根目录非继承授权由 ReadAttributes 改为 ReadAttributes 加 Synchronize，其他路径与原生文件不变。Core 停服期间 HTTPS 获取和有效草稿写入成功，无效路由由原生校验拒绝。将安装记录摘要临时置为全零后返回 proxy.runtime_integrity_failed，原文件与回执保持不变。恢复测试记录后 Core 独立写入另一份未激活草稿。通过安装 ID 卸载，未将手工授权作为安装包通过证据。

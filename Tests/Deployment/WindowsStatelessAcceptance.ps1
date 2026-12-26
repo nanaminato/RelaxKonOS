@@ -57,9 +57,8 @@ function Assert-SubscriptionPermissions([string]$Server, [string]$Root) {
     $top = @($ancestor.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) |
         Where-Object { $_.IdentityReference -eq $sid })
     if ($top.Count -ne 1 -or $top[0].AccessControlType -ne 'Allow' -or $top[0].InheritanceFlags -ne 'None' -or
-        $top[0].FileSystemRights -notin @([Security.AccessControl.FileSystemRights]'ReadAttributes',
-            [Security.AccessControl.FileSystemRights]'ReadAttributes, Synchronize')) {
-        throw 'Subscription SID must only inspect the proxy root attributes.'
+        $top[0].FileSystemRights -ne [Security.AccessControl.FileSystemRights]'ReadAttributes, Synchronize') {
+        throw 'Subscription SID requires read attributes and synchronize only on the proxy root.'
     }
     $expected = @{
         'server\relaxkonos.db' = 'Modify'
