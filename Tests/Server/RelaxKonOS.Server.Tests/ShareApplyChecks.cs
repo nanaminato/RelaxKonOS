@@ -216,6 +216,16 @@ public static partial class FileServiceChecks
                 (await fixture.ReadAsync(user, (await reads.CaptureAsync(user, default))!, "/fixture", default))!,
                 initial, new(fixture.Revision, new string('F', 64), new string('C', 64)),
                 SharePermissionPlan.Expected(fixture.Observe().Resource.Value, permissions)!);
+            foreach (var rejected in new[]
+            {
+                wirePlan with { Ownership = initial with { PathHash = new string('B', 64) } },
+                wirePlan with { Ownership = initial with { PendingOperation = Guid.NewGuid() } },
+                wirePlan with { Ownership = initial with { ReconciliationRequired = true } },
+                wirePlan with { Target = wirePlan.Target with { Ownership = ShareOwnershipEvidence.NoRecord } },
+                wirePlan with { ExpectedGrants = [] }
+            })
+                Check(await publisher.PublishAsync(rejected, Guid.NewGuid()) == ShareWriteOutcome.Rejected &&
+                    wireTransport.RequestIds.Count == 0, "Unsafe permission dispatch reached the Helper.");
             foreach (var (native, expected) in new[]
             {
                 (PermissionOutcome.Committed, ShareWriteOutcome.Committed),

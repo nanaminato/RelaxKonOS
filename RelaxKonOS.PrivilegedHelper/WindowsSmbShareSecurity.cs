@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
@@ -16,7 +17,9 @@ internal static class WindowsSmbShareSecurity
         {
             var sid = new SecurityIdentifier(permission.Principal);
             var write = permission.Access == "ReadWrite" && !readOnly;
-            acl.AddAccess(AccessControlType.Allow, sid, write ? 0x001F01FF : 0x00120089, InheritanceFlags.None, PropagationFlags.None);
+            // A data writer must not receive WRITE_DAC or WRITE_OWNER.
+            var rights = (write ? FileSystemRights.Modify : FileSystemRights.Read) | FileSystemRights.Synchronize;
+            acl.AddAccess(AccessControlType.Allow, sid, (int)rights, InheritanceFlags.None, PropagationFlags.None);
         }
         if (guest)
         {
@@ -28,7 +31,22 @@ internal static class WindowsSmbShareSecurity
                 acl.AddAccess(AccessControlType.Allow, sid, 0x00120089, InheritanceFlags.None, PropagationFlags.None);
             }
         }
-        var descriptor = new CommonSecurityDescriptor(false, false, ControlFlags.DiscretionaryAclPresent | ControlFlags.SelfRelative, administrators, administrators, null, acl);
-        var bytes = new byte[descriptor.BinaryLength]; descriptor.GetBinaryForm(bytes, 0); return bytes;
+        // NetShareGetInfo(502) packs the DACL before the owner and group. The .NET
+        // serializer puts the SIDs first. Predict the native byte layout so the full
+        // descriptor digest remains meaningful without normalizing observed evidence.
+        const int daclOffset = 20; // SECURITY_DESCRIPTOR_RELATIVE header
+        var ownerOffset = daclOffset + acl.BinaryLength;
+        var groupOffset = ownerOffset + administrators.BinaryLength;
+        var bytes = new byte[groupOffset + administrators.BinaryLength];
+        bytes[0] = GenericSecurityDescriptor.Revision;
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(2),
+            (ushort)(ControlFlags.DiscretionaryAclPresent | ControlFlags.SelfRelative));
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(4), ownerOffset);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(8), groupOffset);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(16), daclOffset);
+        acl.GetBinaryForm(bytes, daclOffset);
+        administrators.GetBinaryForm(bytes, ownerOffset);
+        administrators.GetBinaryForm(bytes, groupOffset);
+        return bytes;
     }
 }

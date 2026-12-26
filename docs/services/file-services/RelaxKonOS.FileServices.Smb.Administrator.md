@@ -110,3 +110,9 @@ JSON 对象必须恰有以下六个大小写敏感的字符串字段，禁止重
 共享名、目录末段和账号均以 ASCII 字母开头，最多 64 位，只含 ASCII 字母、数字、下划线和连字符。主配置的 global 段需有 `security = user`、`server role = standalone server` 和一次静态 include，可另设 workgroup、netbios name、interfaces、bind interfaces only、smb ports。被包含文件只定义此共享，显式设置 path、valid users、read only、guest ok 为 no、available 为 yes，可另设 comment、browseable 和 create mask。参数不得重复或续行。额外的读写列表、继承和动态配置均不在授权范围。
 
 每次仅改只读标志，须重新预览、确认访问影响并通过主机提权。修改备注或任何受约束字节后，需要管理员重新审查并更新摘要。请用新建 SMB 会话核对真实访问。该操作不会改目录 ACL、管理 Samba 密码或断开已有连接。
+
+## Windows 共享权限
+
+只允许有创建凭据、目录和共享证据完整且未发生漂移的共享。按 SID 评审增删和读写变化。读写允许修改文件，不含更改权限和取得所有权。带完全控制、拒绝、继承、重复 SID 或非标准掩码的既有描述符不会被转换后覆盖。修改共享 ACL 不会修改目录 ACL。
+
+提交后检查台账、审计与配置回读，使用实际账号新建 SMB 连接验证访问。仅有 configurationOnly 回执不能推断已有连接或其他账号的访问。待核对时应先查原操作号，不可删除重建共享来消除告警。

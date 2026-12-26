@@ -459,9 +459,9 @@ internal static class SmbNativeSamples
         var unresolved = false;
         Func<int, WindowsShareSnapshot, WindowsShareSnapshot> alter = (_, state) => state;
         var transaction = new WindowsPermissionTransaction(_ => alter(++reads, current),
-            sid => !unresolved || sid != extra, (name, bytes) =>
+            sid => !unresolved || sid != extra, (row, bytes) =>
             {
-                TestAssert.Assert(name == original.Name, "Wrong permission target.");
+                TestAssert.Assert(row == current.Row && row.Name == original.Name, "Wrong native row for permission change.");
                 writes++;
                 current = current with { Row = current.Row with { Descriptor = bytes }, Healthy = !failedHealth || writes == 2 };
                 if (lost) throw new IOException();
@@ -553,6 +553,16 @@ internal static class SmbNativeSamples
         var revoke = new WindowsGrantChange(extra, FileShareAccess.Read, null);
         var reduced = WindowsSharePermissionPlan.Prepare(staged, plan.ResultFingerprint, [revoke])!;
         var retained = WindowsSmbInventory.Describe(staged with { Descriptor = reduced.Descriptor });
+        var native = new RawSecurityDescriptor(reduced.Descriptor, 0);
+        TestAssert.Assert(BitConverter.ToInt32(reduced.Descriptor, 16) == 20 &&
+            BitConverter.ToInt32(reduced.Descriptor, 4) == 20 + native.DiscretionaryAcl!.BinaryLength &&
+            BitConverter.ToInt32(reduced.Descriptor, 8) == 20 + native.DiscretionaryAcl.BinaryLength + native.Owner!.BinaryLength &&
+            native.Owner.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid) && native.Group == native.Owner &&
+            native.SystemAcl == null, "Share creation must predict the native 502 descriptor layout.");
+        var writer = (CommonAce)native.DiscretionaryAcl![0];
+        TestAssert.Assert(writer.AccessMask == (int)(FileSystemRights.Modify | FileSystemRights.Synchronize)
+            && (writer.AccessMask & (int)(FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership)) == 0,
+            "A read/write share grant must not include permission or ownership changes.");
         TestAssert.Assert(plan.Descriptor.SequenceEqual(reversed.Descriptor) &&
             retained.Share.Permissions.Single() == new FileSharePermissionDto(reader, FileShareAccess.ReadWrite) &&
             WindowsSmbInventory.Describe(canonical).Fingerprint() == revision,
@@ -578,6 +588,8 @@ internal static class SmbNativeSamples
             TestAssert.Assert(!evidence.PermissionProjectionLossless && evidence.Dacl == SmbDaclState.Present &&
                 evidence.Share.Permissions.Count > 0, reason);
         }
+        entry.AccessMask = (int)FileSystemRights.FullControl;
+        RequireReadOnly("Full control was silently treated as an editable data-only writer.");
         entry.AccessMask = 1;
         RequireReadOnly("A custom mask was collapsed into a writable Read grant.");
         entry.AccessMask = originalMask;

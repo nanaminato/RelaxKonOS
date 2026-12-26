@@ -9,7 +9,7 @@ namespace RelaxKonOS.PrivilegedHelper;
 // with the Server's impersonated reader, never a LocalSystem ACL fallback.
 [SupportedOSPlatform("windows")]
 internal sealed class WindowsPermissionTransaction(Func<string, WindowsShareSnapshot?> observe,
-    Func<string, bool> resolves, Func<string, byte[], bool> set)
+    Func<string, bool> resolves, Func<WindowsShareRow, byte[], bool> set)
 {
     private sealed record Candidate(WindowsShareSnapshot Source, WindowsSharePermissionPlan Plan,
         SmbWindowsPermissionsEvidence Evidence);
@@ -61,7 +61,7 @@ internal sealed class WindowsPermissionTransaction(Func<string, WindowsShareSnap
             var before = observe(query.Name);
             if (!Matches(before, expected.Before) || !before!.Healthy) return PermissionOutcome.Conflict;
             dispatched = true;
-            if (!set(query.Name, candidate.Plan.Descriptor)) return PermissionOutcome.Unknown;
+            if (!set(before.Row, candidate.Plan.Descriptor)) return PermissionOutcome.Unknown;
             acknowledged = true;
             var after = observe(query.Name);
             if (!Matches(after, expected.After)) return PermissionOutcome.ReconciliationRequired;
@@ -71,7 +71,7 @@ internal sealed class WindowsPermissionTransaction(Func<string, WindowsShareSnap
             var confirm = observe(query.Name);
             if (!Matches(confirm, expected.After)) return PermissionOutcome.ReconciliationRequired;
             if (confirm!.Healthy) return PermissionOutcome.Committed;
-            if (!set(query.Name, original.Row.Descriptor!)) return PermissionOutcome.ReconciliationRequired;
+            if (!set(confirm.Row, original.Row.Descriptor!)) return PermissionOutcome.ReconciliationRequired;
             var restored = observe(query.Name);
             return Matches(restored, expected.Before) && restored!.Healthy
                 ? PermissionOutcome.Compensated : PermissionOutcome.ReconciliationRequired;

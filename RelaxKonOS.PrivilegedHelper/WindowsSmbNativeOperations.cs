@@ -107,26 +107,24 @@ internal static class WindowsSmbNativeOperations
         catch (IdentityNotMappedException) { return false; }
     }
 
-    private static bool SetPermissions(string name, byte[] descriptor)
+    private static bool SetPermissions(WindowsShareRow source, byte[] descriptor)
     {
+        // Level 1501 cleared the existing remark on a live Windows host. At level 502
+        // every non-ACL field comes from the just-verified row, never from the client.
+        if (source.Type != 0 || source.Name == null || source.Path == null || IsDefaultShare(source.Name))
+            return false;
         var pinned = GCHandle.Alloc(descriptor, GCHandleType.Pinned);
         try
         {
-            var value = new ShareInfo1501 { Reserved = 0, SecurityDescriptor = pinned.AddrOfPinnedObject() };
-            return SetSharePermissions(null, name, 1501, ref value, out _) == 0;
+            var value = new ShareInfo502(source.Name, source.Type, source.Remark, source.Path, null, 0,
+                pinned.AddrOfPinnedObject()) { MaxUses = source.MaxUses, Permissions = source.NativePermissions };
+            return SetSharePermissions(null, source.Name, 502, ref value, out _) == 0;
         }
         finally { pinned.Free(); }
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct ShareInfo1501
-    {
-        public uint Reserved;
-        public IntPtr SecurityDescriptor;
-    }
-
     [DllImport("Netapi32.dll", EntryPoint = "NetShareSetInfo", ExactSpelling = true, CharSet = CharSet.Unicode)]
-    private static extern int SetSharePermissions(string? server, string name, int level, ref ShareInfo1501 value, out uint error);
+    private static extern int SetSharePermissions(string? server, string name, int level, ref ShareInfo502 value, out uint error);
 
     private static bool SetRemark(string name, string remark)
     {
