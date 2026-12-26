@@ -360,7 +360,7 @@ def check_mount_scope(lines, roots, verify):
             verify(not inside(origin, physical) and not inside(physical, origin))
 with open("/proc/self/mountinfo", encoding="utf-8") as mounts:
     check_mount_scope(mounts, roots, require)
-if installed and retention == "delete":
+if installed and retention == "delete" and not previous:
     result = subprocess.run([executable, "check-data-purge", state+"/server"], timeout=20, capture_output=True)
     require(result.returncode == 0 and result.stdout.strip() == b"purge-check-ok")
 require((not installed or revision(True) == before) and revision(False) == after_programs)
@@ -701,12 +701,22 @@ rollback() {
   fi
 }
 
+# Recheck settled transactions in the still-running coordinator, even
+# after the installed CLI has been removed. Never treat EOF as approval.
+confirm_purge_step() {
+  local response
+  [[ $retention == delete ]] || return 0
+  printf '%s ready\n' "$1" >&"$writer" || return 1
+  IFS= read -r -t 30 -u "$reader" response && [[ $response == "$1 approved" ]]
+}
+
 # The coordinator cannot add a target. Match its requests against this
 # invocation's selection before dispatching one of these fixed local actions.
 user_uninstall_step() {
   case "$1" in
     freeze)
       [[ $lifecycle_lock_held == true && /proc/self/fd/9 -ef "$state_root/run/launcher.lock" ]] || return 1
+      assert_manifest_scope "$retention"
       stop "$stopping" >/dev/null || return 1
       ;;
     revision)
@@ -720,11 +730,14 @@ user_uninstall_step() {
       ;;
     guardian)
       [[ $choice == remove ]] && guardian_owned || return 1
+      assert_manifest_scope "$retention"
+      confirm_purge_step guardian || return 1
       rm -rf -- "$data_root/guardian/program" || return 1
       [[ ! -e $data_root/guardian/program && ! -L $data_root/guardian/program ]] || return 1
       ;;
     programs)
       assert_manifest_scope "$retention"
+      confirm_purge_step programs || return 1
       rm -rf -- "$data_root/server" "$data_root/bin" || return 1
       assert_manifest_scope "$retention" remaining
       if [[ $retention == retain ]]; then
@@ -735,6 +748,7 @@ user_uninstall_step() {
     data)
       [[ $retention == delete && $confirmed == true ]] || return 1
       assert_manifest_scope "$retention" remaining
+      confirm_purge_step data || return 1
       if [[ $choice == remove ]]; then
         guardian_owned && rm -rf -- "$data_root/guardian" || return 1
       fi
@@ -782,7 +796,15 @@ print(identifier)
 PY
   ) || exit 66
   for step in "${steps[@]}"; do
-    IFS= read -r -t 30 -u "$reader" line && [[ $line == "$step" ]] || exit 66
+    IFS= read -r -t 30 -u "$reader" line || exit 66
+    # A blocked post-stop ledger inspection fails revision even when the
+    # engine confirmed the XDG roots. No independence request follows.
+    if [[ $step == independence && $retention == delete && $line == "receipt "* ]]; then
+      result=66
+      step=revision
+      break
+    fi
+    [[ $line == "$step" ]] || exit 66
     if (user_uninstall_step "$step"); then
       if [[ $step == revision ]]; then
         printf 'revision %s\n' "$removal_revision" >&"$writer"
@@ -795,7 +817,9 @@ PY
       break
     fi
   done
-  IFS= read -r -t 30 -u "$reader" line && [[ $line == "receipt "* ]] || exit 66
+  if [[ $line != "receipt "* ]]; then
+    IFS= read -r -t 30 -u "$reader" line && [[ $line == "receipt "* ]] || exit 66
+  fi
   wait "$coordinator" || status=$?
   [[ $status == "$result" ]] || exit 66
   python3 -I - "$plan_id" "$removal_revision" "$choice" "$retention" "$result" "$step" "${line#receipt }" <<'PY' || exit 66

@@ -52,6 +52,16 @@ for step, stage, target in [('freeze','FreezeConflictingWrites',plan),('revision
         copy.replace(path)
     print(step, flush=True)
     reply = input()
+    if step in ('programs','data'):
+        if reply != step+' ready':
+            sys.exit(66)
+        if step == 'programs' and (home/'other-step').exists():
+            print('data approved', flush=True)
+            if input() == 'programs failed':
+                (home/'refused').touch()
+            sys.exit(66)
+        print(step+' approved', flush=True)
+        reply = input()
     if reply != step+' '+(revision if step == 'revision' else 'ok'):
         sys.exit(66)
     completed.append(dict(stage=stage,targetId=target,status='Completed'))
@@ -121,6 +131,11 @@ echo purge-check-ok
     def test_coordinator_cannot_skip_program_removal(self):
         (self.home / "wrong").touch()
         self.purge(66)
+
+    def test_data_approval_cannot_authorize_program_removal(self):
+        (self.home / "other-step").touch()
+        self.purge(66)
+        self.assertTrue((self.home / "refused").exists())
 
     def test_clean_private_installation(self):
         self.purge(0)

@@ -475,5 +475,54 @@ finally:
     if saved.exists():
         saved.replace(manifest)
 PY
+    # After the real engine has removed its own CLI, commit a pending
+    # operation in this fixture, before the final data request is sent.
+    before=$(installation_id)
+    before_keys=$(identity_digest)
+    mkdir -m 700 "$work/commands"
+    cat > "$work/commands/rm" <<'HOOK'
+#!/bin/bash
+set -eu
+data="$XDG_DATA_HOME/relaxkonos"
+state="$XDG_STATE_HOME/relaxkonos"
+[[ $PWD == /var/tmp/rk-user-check.???????? && $data == "$PWD/data/relaxkonos" && $state == "$PWD/state/relaxkonos" ]]
+if [[ $# == 4 && $1 == -rf && $2 == -- && $3 == "$data/server" && $4 == "$data/bin" ]]; then
+    /usr/bin/rm -rf -- "$data/server" "$data/bin"
+    python3 -I - "$state/server/relaxkonos.db" <<'PY'
+import sqlite3,sys,uuid
+with sqlite3.connect("file:"+sys.argv[1]+"?mode=rw",uri=True) as db:
+    operation = uuid.uuid4().hex
+    db.execute("INSERT INTO docker_container_operations VALUES (?,'test','target',1,randomblob(32))",(operation,))
+    db.commit()
+    with open("pending-id","x") as output:
+        print(operation,file=output)
+PY
+else
+    exec /usr/bin/rm "$@"
+fi
+HOOK
+    chmod 700 "$work/commands/rm"
+    if PATH="$work/commands:$PATH" "$engine" uninstall --delete-data --confirm-delete-data > "$work/late.out"; then
+        exit 1
+    else
+        test "$?" = 66
+    fi
+    [[ ! -e "$data/server" && ! -e "$data/bin" && $(installation_id) == "$before" && $(identity_digest) == "$before_keys" ]]
+    python3 -I - "$state/server/relaxkonos.db" <<'PY'
+import json,pathlib,sqlite3,sys
+rows = pathlib.Path("late.out").read_text().splitlines()
+receipt, = [json.loads(row.removeprefix("uninstall-execution ")) for row in rows if row.startswith("uninstall-execution ")]
+assert not receipt["succeeded"] and not receipt["notExecuted"]
+assert receipt["completed"][-1]["targetId"] == "platform.binaries"
+failed, = receipt["failed"]
+assert failed["stage"] == "CleanPlatformData" and failed["errorCode"] == "uninstall.user_purge_drift"
+with sqlite3.connect("file:"+sys.argv[1]+"?mode=rw",uri=True) as db:
+    operation = pathlib.Path("pending-id").read_text().strip()
+    assert db.execute("DELETE FROM docker_container_operations WHERE operation_id=? AND pending=1",(operation,)).rowcount == 1
+print("PASS pending Docker operation after program removal prevented data purge",receipt["planId"])
+PY
+    install_candidate
+    [[ $(installation_id) == "$before" && $(identity_digest) == "$before_keys" ]]
+    echo "PASS repaired installation after incomplete purge preserved identity"
 fi
 "$engine" uninstall --delete-data --confirm-delete-data

@@ -14,17 +14,22 @@ internal sealed class LinuxUserUninstallDriver : IUninstallExecutionDriver
     private readonly TextWriter output;
     private readonly DecoupledUninstallPlan plan;
     private readonly string guardian;
+    private readonly Func<string?> inspectPurge;
+    private string? stoppedRevision;
     private bool frozen;
 
-    private LinuxUserUninstallDriver(DecoupledUninstallPlan plan, string guardian, TextReader input, TextWriter output)
+    private LinuxUserUninstallDriver(DecoupledUninstallPlan plan, string guardian, TextReader input, TextWriter output,
+        Func<string?> inspectPurge)
     {
         this.plan = plan;
         this.guardian = guardian;
+        this.inspectPurge = inspectPurge;
         this.input = input;
         this.output = output;
     }
 
-    internal static async Task<int> RunAsync(string[] args, TextReader input, TextWriter output)
+    internal static async Task<int> RunAsync(string[] args, TextReader input, TextWriter output,
+        Func<string, string?>? review = null)
     {
         if (args is not [var revision, var retention, var guardian, var data, var state]
             || revision.Length != 64 || !revision.All(char.IsAsciiHexDigitLower)
@@ -41,7 +46,8 @@ internal sealed class LinuxUserUninstallDriver : IUninstallExecutionDriver
             [], [], [], []);
         var plan = coordinator.BuildPlan(selection, inventory);
         if (!plan.CanExecute) return 66;
-        var driver = new LinuxUserUninstallDriver(plan, guardian, input, output);
+        var driver = new LinuxUserUninstallDriver(plan, guardian, input, output,
+            () => (review ?? InspectPurge)(state + "/server"));
         // Bind the pipe to the selection before the first stop. Serialize here,
         // while the release directory is still present.
         await output.WriteLineAsync("plan " + JsonSerializer.Serialize(new
@@ -56,6 +62,28 @@ internal sealed class LinuxUserUninstallDriver : IUninstallExecutionDriver
 
         static bool Root(string path) => path.StartsWith('/') && !path.Contains('\\') && !path.Any(char.IsControl)
             && path[1..].Split('/').All(part => part is not ("" or "." or ".."));
+    }
+
+    private static string? InspectPurge(string directory)
+    {
+        var review = UninstallPlanCoordinator.ReviewPlatformPurge(directory);
+        return review.CanExecute ? review.PlanRevision : null;
+    }
+
+    // Core can checkpoint SQLite as it exits. Compare the quiescent snapshot,
+    // and keep the loaded inspector available after its own files are gone.
+    private async Task<Step> RemoveAsync(string step, CancellationToken ct)
+    {
+        if (!plan.Selection.RemovePlatformData) return await ApplyAsync(step, ct);
+        if (await RequestAsync(step, ct) != step + " ready")
+            return (false, "uninstall.user_" + step + "_failed", "The local engine did not confirm the removal scope.");
+        if (stoppedRevision == null || inspectPurge() != stoppedRevision)
+        {
+            await RequestAsync(step + " denied", ct);
+            return (false, "uninstall.user_purge_drift", "Data changed or purge is no longer safe.");
+        }
+        return await RequestAsync(step + " approved", ct) == step + " ok" ? (true, null, null)
+            : (false, "uninstall.user_" + step + "_failed", "The local engine did not confirm removal.");
     }
 
     private async Task<string?> RequestAsync(string step, CancellationToken ct)
@@ -81,19 +109,23 @@ internal sealed class LinuxUserUninstallDriver : IUninstallExecutionDriver
         UninstallExecutionReceipt? prior, CancellationToken ct) =>
         Task.FromResult(frozen && ReferenceEquals(plan, current) && prior == null);
 
-    async Task<string> IUninstallExecutionDriver.ReadCurrentHostRevisionAsync(CancellationToken ct) =>
-        await RequestAsync("revision", ct) == "revision " + plan.PlanRevision ? plan.PlanRevision : "unverified";
+    async Task<string> IUninstallExecutionDriver.ReadCurrentHostRevisionAsync(CancellationToken ct)
+    {
+        if (await RequestAsync("revision", ct) != "revision " + plan.PlanRevision) return "unverified";
+        if (plan.Selection.RemovePlatformData && (stoppedRevision = inspectPurge()) == null) return "unverified";
+        return plan.PlanRevision;
+    }
 
     Task<Step> IUninstallExecutionDriver.VerifyRetainedIndependenceAsync(DecoupledUninstallPlan current, CancellationToken ct) =>
         ReferenceEquals(current, plan) ? ApplyAsync("independence", ct) : throw new InvalidDataException();
 
     Task<Step> IUninstallExecutionDriver.RemoveIndependentExecutorAsync(string id, CancellationToken ct) =>
-        guardian == "remove" && id == "guardian" ? ApplyAsync("guardian", ct) : throw new InvalidDataException();
+        guardian == "remove" && id == "guardian" ? RemoveAsync("guardian", ct) : throw new InvalidDataException();
 
-    Task<Step> IUninstallExecutionDriver.RemovePlatformBinariesAsync(CancellationToken ct) => ApplyAsync("programs", ct);
+    Task<Step> IUninstallExecutionDriver.RemovePlatformBinariesAsync(CancellationToken ct) => RemoveAsync("programs", ct);
 
     Task<Step> IUninstallExecutionDriver.CleanPlatformDataAsync(CancellationToken ct) =>
-        plan.Selection.RemovePlatformData ? ApplyAsync("data", ct) : throw new InvalidDataException();
+        plan.Selection.RemovePlatformData ? RemoveAsync("data", ct) : throw new InvalidDataException();
 
     Task<Step> IUninstallExecutionDriver.RemoveComponentAsync(string id, CancellationToken ct) => throw new InvalidOperationException();
     Task<Step> IUninstallExecutionDriver.VerifyComponentReceiptAsync(string id, CancellationToken ct) => throw new InvalidOperationException();

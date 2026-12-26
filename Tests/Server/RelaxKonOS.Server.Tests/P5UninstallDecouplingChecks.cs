@@ -330,12 +330,17 @@ internal static class P5UninstallDecouplingChecks
     private static async Task VerifyLinuxUserDriverAsync()
     {
         var revision = new string('a', 64);
-        async Task<UninstallExecutionReceipt> Check(string retention, string guardian, string[] replies, string[] expected, bool success)
+        async Task<UninstallExecutionReceipt> Check(string retention, string guardian, string[] replies, string[] expected, bool success,
+            Func<string, string?>? review = null)
         {
             using var output = new StringWriter();
             var rc = await RelaxKonOS.Server.Installations.LinuxUserUninstallDriver.RunAsync(
                 [revision, retention, guardian, "/home/u/data", "/home/u/state"],
-                new StringReader(string.Join('\n', replies)), output);
+                new StringReader(string.Join('\n', replies)), output, path =>
+                {
+                    TestAssert.Assert(retention == "delete" && path == "/home/u/state/server", "Wrong purge review scope.");
+                    return review == null ? "stable" : review(path);
+                });
             var lines = output.ToString().Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
             TestAssert.Assert(rc == (success ? 0 : 66) && lines[0].StartsWith("plan ") &&
                 lines[^1].StartsWith("receipt ") && lines[1..^1].SequenceEqual(expected),
@@ -350,10 +355,21 @@ internal static class P5UninstallDecouplingChecks
         var retain = await Check("retain", "keep", [.. verified, "programs ok"], [.. prefix, "programs"], true);
         TestAssert.Assert(retain.Completed.Count == 4 && retain.Completed[^1].TargetId == "platform.binaries",
             "Retain mode removed an unselected executor or data.");
-        var purge = await Check("delete", "remove", [.. verified, "guardian ok", "programs ok", "data ok"],
-            [.. prefix, "guardian", "programs", "data"], true);
+        var purge = await Check("delete", "remove", [.. verified, "guardian ready", "guardian ok",
+            "programs ready", "programs ok", "data ready", "data ok"],
+            [.. prefix, "guardian", "guardian approved", "programs", "programs approved", "data", "data approved"], true);
         TestAssert.Assert(purge.Completed.TakeLast(3).Select(r => r.TargetId)
             .SequenceEqual(["executor.guardian", "platform.binaries", "platform.data"]), "Wrong removal order.");
+        var snapshots = new Queue<string?>(["initial", "initial", null]);
+        var blocked = await Check("delete", "absent", [.. verified, "programs ready", "programs ok", "data ready", "data ok"],
+            [.. prefix, "programs", "programs approved", "data", "data denied"], false, _ => snapshots.Dequeue());
+        TestAssert.Assert(blocked.Failed.Single().ErrorCode == "uninstall.user_purge_drift" &&
+            blocked.Completed[^1].TargetId == "platform.binaries", "New pending work permitted data removal.");
+        snapshots = new(["initial", "other"]);
+        var changed = await Check("delete", "remove", [.. verified, "guardian ready", "guardian failed"],
+            [.. prefix, "guardian", "guardian denied"], false, _ => snapshots.Dequeue());
+        TestAssert.Assert(changed.NotExecuted.Count == 2, "Changed ledger identity permitted program removal.");
+        await Check("delete", "keep", verified[..2], prefix[..2], false, _ => null);
         var drift = await Check("delete", "absent", ["freeze ok", "revision " + new string('b', 64)],
             ["freeze", "revision"], false);
         TestAssert.Assert(drift.Failed.Single().Stage == UninstallExecutionStage.ReverifyPlanRevision
