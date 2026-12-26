@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory)][string] $Bundle,
     [ValidatePattern('^[a-fA-F0-9]{64}$')][string] $ExpiryFixtureSha256,
     [switch] $ExerciseCleanupRetry,
+    [switch] $ExerciseLatePurgeRefusal,
     [switch] $ConfirmMachineChanges
 )
 $ErrorActionPreference = 'Stop'
@@ -12,6 +13,7 @@ if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows 
 $personal = $Mode -eq 'windowsUser'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $admin = ([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if ($personal -and $ExerciseLatePurgeRefusal) { throw 'Late purge test requires the system VM.' }
 if ($admin -eq $personal) { throw 'System requires elevation. Personal requires an interactive standard token.' }
 $install = Join-Path $Bundle 'deployment\bootstrap\Install-RelaxKonOS.ps1'
 $uninstall = Join-Path $Bundle 'deployment\bootstrap\Uninstall-RelaxKonOS.ps1'
@@ -357,6 +359,39 @@ function Assert-IndependentGuardian([bool] $Purge) {
     }
     Write-Output "PASS independent Windows Guardian retained and reattached, purge=$Purge"
 }
+function Assert-LatePurgeRefusal {
+    $before = Read-Identity
+    $pending = Join-Path $data 'server\module-management\package-startup.json'
+    if (Test-Path -LiteralPath $pending) { throw 'Expected empty module startup state.' }
+    $seen = [Collections.Generic.List[string]]::new()
+    # Inject only after programs have been removed, before the final data approval.
+    $pause = Set-PSBreakpoint -Script $uninstall -Command Write-InstallationFile -Action {
+        if (-not [IO.Directory]::Exists($program) -and -not [IO.File]::Exists($pending)) {
+            [IO.File]::WriteAllText($pending,'late-transaction')
+        }
+    }
+    try {
+        & $uninstall @options -ExpectedInstallationId $before[0] -RemoveData -ConfirmRemoveData | ForEach-Object {
+            if ("$_".StartsWith('uninstall-execution ')) { $seen.Add("$_") }
+            Write-Output $_
+        }
+        throw 'A new incomplete module operation did not block purge.'
+    } catch {
+        if ($_.Exception.Message -ne 'Platform purge safety changed.') { throw }
+    } finally { Remove-PSBreakpoint $pause }
+    if ($seen.Count -ne 1) { throw 'Missing late refusal receipt.' }
+    $receipt = $seen[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+    if ($receipt.succeeded -or $receipt.completed[-1].targetId -ne 'platform.binaries' -or
+        $receipt.failed[0].errorCode -ne 'uninstall.system_purge_drift' -or $receipt.failed[0].targetId -ne 'platform.data' -or
+        (Read-Record).installed -ne $false -or [IO.File]::ReadAllText($pending) -cne 'late-transaction' -or
+        [IO.File]::ReadAllText($marker) -cne 'retained') { throw 'Late purge did not preserve recovery state.' }
+    Assert-Removed
+    [IO.File]::Delete($pending)
+    Install-Candidate
+    $after = Read-Identity
+    for ($i=0; $i -lt $before.Count; $i++) { if ($before[$i] -cne $after[$i]) { throw 'Identity lost after late refusal.' } }
+    Write-Output 'PASS late pending module operation refused data purge after program removal, original identity reinstalled'
+}
 function Assert-Removed {
     if ((Test-Path -LiteralPath $program) -or (Test-PersonalStartup)) { throw 'Program or startup survived uninstall.' }
     foreach ($service in $services) {
@@ -422,6 +457,7 @@ $again = Read-Identity
 for ($i=0; $i -lt $original.Count; $i++) { if ($original[$i] -cne $again[$i]) { throw "Retained identity mismatch at $i." } }
 if ([IO.File]::ReadAllText($marker) -ne 'retained') { throw 'Data lost on reinstall.' }
 Write-Output "PASS $Mode retained reinstall, stable installation ID, JWT and audit identity"
+if ($ExerciseLatePurgeRefusal) { Assert-LatePurgeRefusal }
 if ($ExerciseCleanupRetry) { Assert-CleanupRetry }
 else { & $uninstall @options -ExpectedInstallationId $original[0] -RemoveData -ConfirmRemoveData }
 Assert-Removed
