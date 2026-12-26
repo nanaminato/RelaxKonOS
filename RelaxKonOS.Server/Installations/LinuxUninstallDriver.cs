@@ -5,10 +5,10 @@ using Step = (bool Succeeded, string? ErrorCode, string? Message);
 
 namespace RelaxKonOS.Server.Installations;
 
-// Private pipes to the Linux user engine holding launcher.lock. Only the engine
+// Private pipes to the Linux engine holding the deployment lock. Only the engine
 // knows the manifest, process identities and exact deletion roots. Neither side
 // interprets the other side's output as a path or a command to run.
-internal sealed class LinuxUserUninstallDriver : IUninstallExecutionDriver
+internal sealed class LinuxUninstallDriver : IUninstallExecutionDriver
 {
     private readonly TextReader input;
     private readonly TextWriter output;
@@ -16,11 +16,13 @@ internal sealed class LinuxUserUninstallDriver : IUninstallExecutionDriver
     private readonly string guardian;
     private readonly Func<string?> inspectPurge;
     private string? stoppedRevision;
+    private readonly string errorPrefix;
     private bool frozen;
 
-    private LinuxUserUninstallDriver(DecoupledUninstallPlan plan, string guardian, TextReader input, TextWriter output,
-        Func<string?> inspectPurge)
+    private LinuxUninstallDriver(DecoupledUninstallPlan plan, string guardian, TextReader input, TextWriter output,
+        Func<string?> inspectPurge, bool system)
     {
+        errorPrefix = system ? "uninstall.system_" : "uninstall.user_";
         this.plan = plan;
         this.guardian = guardian;
         this.inspectPurge = inspectPurge;
@@ -28,7 +30,7 @@ internal sealed class LinuxUserUninstallDriver : IUninstallExecutionDriver
         this.output = output;
     }
 
-    internal static async Task<int> RunAsync(string[] args, TextReader input, TextWriter output,
+    internal static async Task<int> RunAsync(string[] args, TextReader input, TextWriter output, bool system,
         Func<string, string?>? review = null)
     {
         if (args is not [var revision, var retention, var guardian, var data, var state]
@@ -41,13 +43,13 @@ internal sealed class LinuxUserUninstallDriver : IUninstallExecutionDriver
         var coordinator = new UninstallPlanCoordinator();
         var selection = new DecoupledUninstallSelection(true, retention == "delete",
             guardian == "remove" ? ["guardian"] : [], [], [], []);
-        var inventory = new UninstallHostInventory(revision, false, data + "/server", state,
-            guardian == "absent" ? [] : [new("guardian", data + "/guardian/program", "relaxkonos.guardian", false, [])],
+        var inventory = new UninstallHostInventory(revision, false, system ? data : data + "/server", state,
+            guardian == "absent" ? [] : [new("guardian", system ? "relaxkonos-guardian.service" : data + "/guardian/program", "relaxkonos.guardian", false, [])],
             [], [], [], []);
         var plan = coordinator.BuildPlan(selection, inventory);
         if (!plan.CanExecute) return 66;
-        var driver = new LinuxUserUninstallDriver(plan, guardian, input, output,
-            () => (review ?? InspectPurge)(state + "/server"));
+        var driver = new LinuxUninstallDriver(plan, guardian, input, output,
+            () => (review ?? InspectPurge)(state + "/server"), system);
         // Bind the pipe to the selection before the first stop. Serialize here,
         // while the release directory is still present.
         await output.WriteLineAsync("plan " + JsonSerializer.Serialize(new
@@ -76,14 +78,14 @@ internal sealed class LinuxUserUninstallDriver : IUninstallExecutionDriver
     {
         if (!plan.Selection.RemovePlatformData) return await ApplyAsync(step, ct);
         if (await RequestAsync(step, ct) != step + " ready")
-            return (false, "uninstall.user_" + step + "_failed", "The local engine did not confirm the removal scope.");
+            return (false, errorPrefix + step + "_failed", "The local engine did not confirm the removal scope.");
         if (stoppedRevision == null || inspectPurge() != stoppedRevision)
         {
             await RequestAsync(step + " denied", ct);
-            return (false, "uninstall.user_purge_drift", "Data changed or purge is no longer safe.");
+            return (false, errorPrefix + "purge_drift", "Data changed or purge is no longer safe.");
         }
         return await RequestAsync(step + " approved", ct) == step + " ok" ? (true, null, null)
-            : (false, "uninstall.user_" + step + "_failed", "The local engine did not confirm removal.");
+            : (false, errorPrefix + step + "_failed", "The local engine did not confirm removal.");
     }
 
     private async Task<string?> RequestAsync(string step, CancellationToken ct)
@@ -95,7 +97,7 @@ internal sealed class LinuxUserUninstallDriver : IUninstallExecutionDriver
 
     private async Task<Step> ApplyAsync(string step, CancellationToken ct) =>
         await RequestAsync(step, ct) == step + " ok" ? (true, null, null)
-            : (false, "uninstall.user_" + step + "_failed", "The local engine did not confirm this step.");
+            : (false, errorPrefix + step + "_failed", "The local engine did not confirm this step.");
 
     async Task<Step> IUninstallExecutionDriver.FreezeConflictingWritesAsync(string planId, CancellationToken ct)
     {

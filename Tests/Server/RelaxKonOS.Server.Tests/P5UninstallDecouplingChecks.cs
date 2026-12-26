@@ -5,7 +5,7 @@ internal static class P5UninstallDecouplingChecks
 {
     public static async Task RunAsync()
     {
-        await VerifyLinuxUserDriverAsync();
+        await VerifyLinuxDriverAsync();
         var fixedNow = new DateTimeOffset(2026, 12, 17, 14, 0, 0, TimeSpan.Zero);
         var coordinator = new UninstallPlanCoordinator(() => fixedNow);
 
@@ -327,16 +327,16 @@ internal static class P5UninstallDecouplingChecks
         Console.WriteLine("PASS: P5 decoupled uninstall planning, mandatory blockers, fail-stop execution, and retry receipt reconciliation.");
     }
 
-    private static async Task VerifyLinuxUserDriverAsync()
+    private static async Task VerifyLinuxDriverAsync()
     {
         var revision = new string('a', 64);
         async Task<UninstallExecutionReceipt> Check(string retention, string guardian, string[] replies, string[] expected, bool success,
-            Func<string, string?>? review = null)
+            Func<string, string?>? review = null, bool system = false)
         {
             using var output = new StringWriter();
-            var rc = await RelaxKonOS.Server.Installations.LinuxUserUninstallDriver.RunAsync(
+            var rc = await RelaxKonOS.Server.Installations.LinuxUninstallDriver.RunAsync(
                 [revision, retention, guardian, "/home/u/data", "/home/u/state"],
-                new StringReader(string.Join('\n', replies)), output, path =>
+                new StringReader(string.Join('\n', replies)), output, system, path =>
                 {
                     TestAssert.Assert(retention == "delete" && path == "/home/u/state/server", "Wrong purge review scope.");
                     return review == null ? "stable" : review(path);
@@ -370,6 +370,15 @@ internal static class P5UninstallDecouplingChecks
             [.. prefix, "guardian", "guardian denied"], false, _ => snapshots.Dequeue());
         TestAssert.Assert(changed.NotExecuted.Count == 2, "Changed ledger identity permitted program removal.");
         await Check("delete", "keep", verified[..2], prefix[..2], false, _ => null);
+        var systemKeep = await Check("delete", "keep", [.. verified, "programs ready", "programs ok", "data ready", "data ok"],
+            [.. prefix, "programs", "programs approved", "data", "data approved"], true, system: true);
+        TestAssert.Assert(systemKeep.Completed.Count == 5 && systemKeep.Completed[^1].TargetId == "platform.data",
+            "System purge selected the independent Guardian.");
+        snapshots = new(["initial", "initial", "late"]);
+        var systemDrift = await Check("delete", "absent", [.. verified, "programs ready", "programs ok", "data ready", "data failed"],
+            [.. prefix, "programs", "programs approved", "data", "data denied"], false, _ => snapshots.Dequeue(), true);
+        TestAssert.Assert(systemDrift.Failed.Single().ErrorCode == "uninstall.system_purge_drift",
+            "System purge missed replacement after deleting binaries.");
         var drift = await Check("delete", "absent", ["freeze ok", "revision " + new string('b', 64)],
             ["freeze", "revision"], false);
         TestAssert.Assert(drift.Failed.Single().Stage == UninstallExecutionStage.ReverifyPlanRevision
@@ -390,8 +399,8 @@ internal static class P5UninstallDecouplingChecks
         })
         {
             using var output = new StringWriter();
-            TestAssert.Assert(await RelaxKonOS.Server.Installations.LinuxUserUninstallDriver.RunAsync(
-                args, TextReader.Null, output) == 64 && output.ToString().Length == 0,
+            TestAssert.Assert(await RelaxKonOS.Server.Installations.LinuxUninstallDriver.RunAsync(
+                args, TextReader.Null, output, false) == 64 && output.ToString().Length == 0,
                 "Invalid engine selection initiated a stop.");
         }
     }
