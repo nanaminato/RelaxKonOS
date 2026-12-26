@@ -51,6 +51,36 @@ function Assert-Health {
     }
     if ($personal -and -not (Test-PersonalStartup)) { throw 'Missing startup registration.' }
 }
+function Assert-SubscriptionPermissions([string]$Server, [string]$Root) {
+    $sid = ([Security.Principal.NTAccount]::new('NT SERVICE','RelaxKonOSSubscriptionRefresh')).Translate([Security.Principal.SecurityIdentifier])
+    $expected = @{
+        'server\relaxkonos.db' = 'Modify'
+        'Proxy\config\profiles' = 'Modify'
+        'Proxy\logs' = 'Modify'
+        'Proxy\engines' = 'ReadAndExecute'
+        'Proxy\state' = 'Read'
+        'Proxy\config' = 'Read'
+    }
+    foreach ($entry in $expected.GetEnumerator()) {
+        $acl = Get-Acl -LiteralPath (Join-Path $Root $entry.Key)
+        $rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) |
+            Where-Object { $_.IdentityReference -eq $sid })
+        if ($rules.Count -ne 1 -or $rules[0].AccessControlType -ne 'Allow' -or
+            $rules[0].FileSystemRights -ne [Security.AccessControl.FileSystemRights]($entry.Value + ', Synchronize')) {
+            throw "Unexpected subscription SID rights for $($entry.Key)."
+        }
+    }
+    foreach ($file in @('appsettings.host.json','appsettings.proxy-expiry.json','appsettings.renewal.json')) {
+        $acl = Get-Acl -LiteralPath (Join-Path $Server $file)
+        if (!$acl.AreAccessRulesProtected -or ($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) |
+            Where-Object { $_.IdentityReference -eq $sid })) { throw "Unexpected worker grant for $file." }
+    }
+    foreach ($entry in @('server\managed-certificates','docker-compose','guardian','Proxy\config\inbound','Proxy\state\inbound','Proxy\expiry-audit')) {
+        $acl = Get-Acl -LiteralPath (Join-Path $Root $entry)
+        if ($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) |
+            Where-Object { $_.IdentityReference -eq $sid }) { throw "Unexpected subscription SID rule for $entry." }
+    }
+}
 function Read-Identity {
     $record = Read-Record
     if ($record.installed -ne $true -or $record.installationId -cnotmatch '^rki-[0-9a-f]{32}$' -or
@@ -74,6 +104,7 @@ function Install-Candidate {
     & $install @options -BundlePath $Bundle -ServerPort $port -NetworkProfile local -CertificateMode none
     Assert-Health
     if (-not $personal) {
+        Assert-SubscriptionPermissions (Join-Path $program ('versions\' + (Read-Record).version + '\server')) $data
         $agentJournal = Join-Path $data 'guardian\workload-events.db'
         $coreJournal = Join-Path $data 'server\event-alerts.db'
         $until = [DateTime]::UtcNow.AddSeconds(30)
