@@ -105,8 +105,8 @@ public sealed partial class NativeSiteEditor(ISystemLanguage language, INativeWe
             foreach (var item in snapshot.Items)
             {
                 number++;
-                var renameOnly = item.Actions.Any(a => a.Action == "previewName" && a.Availability == ActionAvailability.Allowed);
-                if (!renameOnly && !item.Actions.Any(a => a.Action == "preview" && a.Availability == ActionAvailability.Allowed)) continue;
+                bool Allowed(string action) => item.Actions.Any(a => a.Action == action && a.Availability == ActionAvailability.Allowed);
+                var full = Allowed("preview") && !item.Actions.Any(a => a.Action is "previewName" or "previewPort");
                 var label = $"#{number} {item.Names.FirstOrDefault()?.Value ?? Text("unnamed")}";
                 void Fields(IEnumerable<WebServerSiteField> fields, SiteFieldKind kind)
                 {
@@ -122,9 +122,9 @@ public sealed partial class NativeSiteEditor(ISystemLanguage language, INativeWe
                             SiteChangeKind.Update, item.SiteRef, kind, field.FieldRef));
                     }
                 }
-                Fields(item.Names, SiteFieldKind.ServerName);
-                if (renameOnly) continue;
-                Fields(item.Listeners, SiteFieldKind.ListenPort);
+                if (full || Allowed("previewName")) Fields(item.Names, SiteFieldKind.ServerName);
+                if (full || Allowed("previewPort")) Fields(item.Listeners, SiteFieldKind.ListenPort);
+                if (!full) continue;
                 Fields(item.Roots, SiteFieldKind.Root);
                 Fields(item.Locations, SiteFieldKind.ProxyPass);
                 options.Add(new($"{label} · {Text("Delete")}", SiteChangeKind.Delete, item.SiteRef, null, null));
@@ -181,6 +181,20 @@ public sealed partial class NativeSiteEditor(ISystemLanguage language, INativeWe
         if (version == _version && !_disposed && canManage()) _directory = reference;
     });
 
+    private bool MatchesField(SiteChangeIntent intent, SiteChangePreview preview)
+    {
+        if (intent.Changes is not [{ Kind: SiteFieldKind.ListenPort or SiteFieldKind.ServerName } change]) return true;
+        var site = _snapshot?.Items.SingleOrDefault(row => row.SiteRef == intent.SiteRef);
+        if (site == null || preview.Differences is not [{ Redacted: false } diff]
+            || diff.Field != change.Kind.ToString()) return false;
+        var fields = change.Kind == SiteFieldKind.ListenPort ? site.Listeners : site.Names;
+        var before = fields.SingleOrDefault(field => field.FieldRef == change.FieldRef)?.Value;
+        if (before == null || before != diff.Before) return false;
+        var after = change.Kind == SiteFieldKind.ServerName ? change.Name
+            : before[..(before.LastIndexOf(':') + 1)] + change.Port!.Value.ToString(CultureInfo.InvariantCulture);
+        return after == diff.After;
+    }
+
     [RelayCommand]
     private Task PreviewAsync() => RunAsync(async ct =>
     {
@@ -200,6 +214,7 @@ public sealed partial class NativeSiteEditor(ISystemLanguage language, INativeWe
             if (_disposed || version != _version || !canManage()) return;
             if (preview.ExpectedRevision != intent.ExpectedRevision || preview.ExpiresAtUtc <= clock.GetUtcNow())
             { State("expired"); return; }
+            if (!MatchesField(intent, preview)) { State("invalid"); return; }
             _review = (intent, preview);
             Render(preview);
         }

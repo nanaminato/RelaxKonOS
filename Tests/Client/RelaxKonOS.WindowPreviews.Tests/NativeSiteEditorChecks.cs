@@ -33,6 +33,10 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
         if (instanceRef == "rename-only")
             snapshot = snapshot with { CreateTargetRef = null, Items = [snapshot.Items.Single() with
                 { Actions = [new("previewName", ActionAvailability.Allowed, null)] }] };
+        if (instanceRef == "port-only")
+            snapshot = snapshot with { CreateTargetRef = null, Items = [snapshot.Items.Single() with
+                { Listeners = [new("nf_" + new string('b', 64), "127.0.0.1:18084", false, false)],
+                    Actions = [new("previewPort", ActionAvailability.Allowed, null)] }] };
         return Task.FromResult(snapshot);
     }
 
@@ -50,11 +54,14 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
         Task.FromResult<SiteDirectoryReference?>(new(RootReference, _clock.Now.AddMinutes(10)));
 
     private SiteChangePreview Preview() => new("nr_" + new string('a', 80), _clock.Now.AddMinutes(5),
-        _revision, 3, 5, [new("ServerName", "old.example", "new.example", false)], true);
+        _revision, 3, 5, [new("ServerName", "demo.example", "new.example", false)], true);
 
     public Task<SiteChangePreview> PreviewSiteChangeAsync(string instanceRef, SiteChangeIntent intent, CancellationToken ct)
     {
         _draft = intent;
+        if (intent.Changes is [{ Kind: SiteFieldKind.ListenPort, Port: 18085 }])
+            return Task.FromResult(Preview() with
+                { Differences = [new("ListenPort", "127.0.0.1:18084", "127.0.0.1:18085", false)] });
         return _delayed?.Task ?? Task.FromResult(Preview());
     }
 
@@ -93,6 +100,21 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
         }
         var allowed = true;
         var language = CurrentNginxChecks.Language;
+        var restricted = new NativeSiteEditorChecks();
+        using (var ports = new NativeSitesViewModel(language, () => true, () => allowed, restricted, _clock))
+        {
+            ports.SelectAsync("port-only").GetAwaiter().GetResult();
+            var portEditor = ports.Editor!;
+            Assert(portEditor.Options is [{ Field: SiteFieldKind.ListenPort }], "Port scope exposed other controls.");
+            portEditor.Selected = portEditor.Options.Single();
+            portEditor.Value = "18086";
+            portEditor.PreviewCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Assert(!portEditor.HasReview, "Unrelated name difference accepted for a port change.");
+            portEditor.Value = "18085";
+            portEditor.PreviewCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Assert(portEditor.HasReview && portEditor.Summary.Contains("127.0.0.1:18085") && restricted._draft?.Changes is [{ Kind: SiteFieldKind.ListenPort, Port: 18085, Name: null } patch]
+                && patch.FieldRef == "nf_" + new string('b', 64), "Port preview lost its exact listener reference.");
+        }
         using var model = new NativeSitesViewModel(language, () => true, () => allowed, this, _clock);
         model.SelectAsync("rename-only").GetAwaiter().GetResult();
         Assert(model.Editor!.Options is [{ Field: SiteFieldKind.ServerName }], "A rename grant exposed unrelated writes.");
