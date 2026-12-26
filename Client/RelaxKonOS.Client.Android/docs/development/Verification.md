@@ -489,6 +489,10 @@ SSH 终端确认检查覆盖 CR、LF、CRLF 与 Ctrl/Alt 组合、完整长文�
 
 真实 IME 组件验收须等待 Activity 窗口取得焦点，并让 Compose 接收完整窗口 Insets；不能把系统已提前消费的边距与 Compose 的布局预算混用。带硬件键盘的模拟器需显式允许软键盘显示，并在验收后恢复原系统设置。等待键盘首帧须有界，同时核对真实屏幕、平台可见性/高度及 Compose 边距，只有编辑区可见且 IME 发送仍归属原会话才能通过。
 
+在已有客户端的平板上使用 `-PrelaxkonIsolatedReview=true` 构建独立 Debug 客户端和测试 APK。检查输出包名为 `app.relaxkonos.mobile.statelesscheck` 和对应的 `.test` 后再安装。运行脚本时指定 `-IsolatedReview`。窗口归属使用目标应用包名，测试不得清空或覆盖原有客户端。此选项不改变 Release 包名。
+
+维护进程恢复专项须另外启用 `-PrelaxkonProcessReview=true`，确认测试 APK 包含 `MaintenanceProcessRecoveryTest`。使用 `tools/Run-MaintenanceProcessReview.ps1 -Device <序列号> -IsolatedReview`。准备进程写完检查点后会被刻意终止。只计入新进程的恢复结果，核对原操作、零重复提交和测试文件清理。请勿对日常客户端执行中断测试。
+
 设备测试使用 `tools/Run-Instrumentation.ps1` 运行已安装的测试 APK。脚本必须同时看到正数 JUnit 完成数量、`OK` 和正常 instrumentation 终态，且实际数量与 `-ExpectedTests` 一致；失败、崩溃、忽略/假设跳过、零用例或不完整输出均返回失败。ADB 退出码 0 本身不代表测试通过。脚本不安装或编译 APK，运行前须单独核对最终构建与安装版本。
 
 ```powershell

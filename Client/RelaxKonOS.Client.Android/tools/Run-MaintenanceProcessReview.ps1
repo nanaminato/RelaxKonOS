@@ -2,10 +2,11 @@
 param(
     [ValidatePattern('^[A-Za-z0-9_.:-]+$')][string]$Device = 'emulator-5554',
     [string]$AdbPath = 'adb',
+    [switch]$IsolatedReview,
     [string]$OutputDirectory = (Join-Path $PSScriptRoot '../.tmp/maintenance-process-review')
 )
 $ErrorActionPreference = 'Stop'
-$package = 'app.relaxkonos.mobile'
+$package = if ($IsolatedReview) { 'app.relaxkonos.mobile.statelesscheck' } else { 'app.relaxkonos.mobile' }
 $fixture = 'no_backup/maintenance-process-review-v1'
 $testClass = 'app.relaxkonos.mobile.testing.MaintenanceProcessRecoveryTest'
 $outputRoot = [IO.Path]::GetFullPath($OutputDirectory)
@@ -19,7 +20,7 @@ function Invoke-ReviewAdb {
 }
 $existing = Invoke-ReviewAdb -Arguments @('shell', 'run-as', $package, 'test', '-e', $fixture) -AllowMissing
 if ($existing.Status -eq 0) { throw 'A previous process-review fixture exists. Preserve it and run the recovery method or inspect it before preparing again.' }
-$adbExecutable = (Get-Command $AdbPath -CommandType Application).Source
+$adbExecutable = (Get-Command $AdbPath -CommandType Application | Select-Object -First 1).Source
 $info = [Diagnostics.ProcessStartInfo]::new($adbExecutable)
 $info.UseShellExecute = $false; $info.CreateNoWindow = $true
 $info.RedirectStandardOutput = $true; $info.RedirectStandardError = $true
@@ -50,7 +51,7 @@ try {
         throw 'The preparation did not end with the expected deliberate process termination.'
     }
     Write-Host 'Preparation was deliberately terminated after its checkpoint; it is not a completed JUnit test.'
-    & (Join-Path $PSScriptRoot 'Run-Instrumentation.ps1') -Classes "$testClass#recoverInNewProcessWithoutReplaying" -ExpectedTests 1 -Device $Device -AdbPath $AdbPath *> (Join-Path $outputRoot 'recover.log')
+    & (Join-Path $PSScriptRoot 'Run-Instrumentation.ps1') -Classes "$testClass#recoverInNewProcessWithoutReplaying" -ExpectedTests 1 -Device $Device -AdbPath $AdbPath -IsolatedReview:$IsolatedReview *> (Join-Path $outputRoot 'recover.log')
     $remaining = Invoke-ReviewAdb -Arguments @('shell', 'run-as', $package, 'test', '-e', $fixture) -AllowMissing
     if ($remaining.Status -eq 0) { throw 'The successful recovery did not clean its own fixture.' }
     Write-Host 'Recovery passed its one JUnit test in a new process; fixture cleaned.'

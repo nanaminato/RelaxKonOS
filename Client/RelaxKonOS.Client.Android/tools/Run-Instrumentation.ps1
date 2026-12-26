@@ -10,6 +10,7 @@ param(
     [ValidatePattern('^[A-Za-z0-9_.]+$')]
     [string]$Runner = 'androidx.test.runner.AndroidJUnitRunner',
     [string]$AdbPath = 'adb',
+    [switch]$IsolatedReview,
     [switch]$ShowSoftwareKeyboard
 )
 
@@ -35,8 +36,16 @@ try {
     }
 
     $lines = [System.Collections.Generic.List[string]]::new()
-    & $AdbPath -s $Device shell am instrument -w -r -e class $Classes `
-        "app.relaxkonos.mobile.test/$Runner" 2>&1 | ForEach-Object {
+    $package = if ($IsolatedReview) { 'app.relaxkonos.mobile.statelesscheck' } else { 'app.relaxkonos.mobile' }
+    $extra = @()
+    if ($Classes -eq 'app.relaxkonos.mobile.testing.DescriptorPickerReviewTest') {
+        if (!$IsolatedReview -or $ExpectedTests -ne 1) { throw 'Run the document picker separately in the isolated application.' }
+        $reviewId = [guid]::NewGuid().ToString('D')
+        Write-Host "Local Downloads fixture $reviewId.rkdeploy"
+        $extra = @('-e', 'reviewId', $reviewId)
+    }
+    & $AdbPath -s $Device shell am instrument -w -r -e class $Classes @extra `
+        "$package.test/$Runner" 2>&1 | ForEach-Object {
         $line = "$_"
         $lines.Add($line)
         Write-Host $line

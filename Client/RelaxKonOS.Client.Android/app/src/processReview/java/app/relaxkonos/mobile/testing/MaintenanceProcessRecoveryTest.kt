@@ -98,7 +98,7 @@ class MaintenanceProcessRecoveryTest {
         show(allowOneMutation = false)
         rule.onNodeWithText(reference.operationId).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText(text(R.string.server_maintenance_repair)).performScrollTo().assertIsNotEnabled()
-        rule.onNodeWithText(text(R.string.installation_kind_upgrade)).performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithText(text(R.string.server_maintenance_upgrade_title)).performScrollTo().assertIsNotEnabled()
         rule.onNodeWithText(text(R.string.server_maintenance_reconcile)).performScrollTo().performClick()
         rule.waitUntil(10_000) { model.state.value.pending == null && !model.state.value.busy }
         rule.onNodeWithText(text(R.string.server_maintenance_reconciled)).performScrollTo().assertIsDisplayed()

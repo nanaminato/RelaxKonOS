@@ -8,6 +8,9 @@ plugins {
 val componentReview = providers.gradleProperty("relaxkonComponentReview")
     .map { it.toBooleanStrict() }.getOrElse(false)
 
+val isolatedReview = providers.gradleProperty("relaxkonIsolatedReview")
+    .map { it.toBooleanStrict() }.getOrElse(false)
+
 val processReview = providers.gradleProperty("relaxkonProcessReview")
     .map { it.toBooleanStrict() }.getOrElse(false)
 require(!processReview || !componentReview) { "Process recovery review requires the full application runner." }
@@ -68,7 +71,7 @@ val generateDeploymentAssets = tasks.register("generateDeploymentAssets") {
 android {
     namespace = "app.relaxkonos.mobile"
     // Manual, separately orchestrated process-death checks are excluded from ordinary connected tests.
-    if (processReview) sourceSets.getByName("androidTest").java.srcDir("src/processReview/java")
+    if (processReview) sourceSets.getByName("androidTest").kotlin.srcDir("src/processReview/java")
     sourceSets.getByName("test").resources.srcDir("../../../Tests/Protocol/Fixtures/Components")
     compileSdk = 36
 
@@ -93,6 +96,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            if (isolatedReview) applicationIdSuffix = ".statelesscheck"
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

@@ -584,7 +584,7 @@ class ProxyTaskFlowTest {
             rule.waitForIdle()
             automation.waitForIdle(500, 5_000)
             val focused = automation.windows.single { it.isFocused }
-            assertEquals("app.relaxkonos.mobile", focused.root.packageName.toString())
+            assertEquals(InstrumentationRegistry.getInstrumentation().targetContext.packageName, focused.root.packageName.toString())
             captureRecoveryForm("proxy-resource-preparation-form.png")
         } finally { automation.serviceInfo = automation.serviceInfo.apply { this.flags = flags } }
         dialogButton(R.string.common_cancel).performClick()
@@ -712,7 +712,7 @@ class ProxyTaskFlowTest {
                 this.flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
             }
             rule.waitForIdle(); automation.waitForIdle(500, 5_000)
-            assertEquals("app.relaxkonos.mobile", automation.windows.single { it.isFocused }.root.packageName.toString())
+            assertEquals(InstrumentationRegistry.getInstrumentation().targetContext.packageName, automation.windows.single { it.isFocused }.root.packageName.toString())
             captureRecoveryForm(name)
         } finally { automation.serviceInfo = automation.serviceInfo.apply { this.flags = flags } }
     }
