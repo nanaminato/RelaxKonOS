@@ -1212,3 +1212,14 @@ Core 的证书部署仓库改为在同一事务内推进当前默认选择的版
 Server 与 Helper 使用完整包 `83c4ff778c7ab35c0f9a5e907046ab246010705aaa867d958bddaaf37f6318f8`，测试工具 `668be33c244a6145424d974f28a1a8f609101374399ca45d88af8f716bb60a3e`。这轮沿用前台 Nginx。Helper 新解包与原子替换后，实际 Server 服务 SID 在 nginx.exe 上为 ReadAndExecute，主配置、mime.types、站点配置均为 Read。复查完整性文件未授予该 SID 访问权。八组本地回归通过，包括 Windows 权限、Nginx 原生、WebServer、ACME 执行、独立续期、续期回执、绑定和重放。
 
 初始 Nginx PID 3960 与 Kestrel 均提供 `3bb8f215dc464ff5aad4759d6ac62a06`。独立服务 PID 4124，计划 `80481a9d-b45d-4221-85e5-ebb085dd0efe`，续期 `cb158bfb-6376-4ad1-8e99-3506403eb980`。重连后 Kestrel 切换为 `b22a35aaf87141b0badbc3b8a27c1694`，Nginx 操作 `270a2d1c-4075-47d6-81ba-40d1423aa704` 返回 `webserver.operation_failed`，未通过新证书握手。该错误没有保留可定位到具体调用的异常，不能据此认定失败点。173、174 两次均退出测试进程、移除绑定和临时 Nginx，按测试证书标识退役后按安装标识清空，核实无系统服务和临时目录残留。
+
+## 175 版 WindowsSystem 受管 Nginx 续期接回
+
+Windows 11 Home x64 隔离虚拟机，Guardian 关闭，回环 HTTPS，内置 Certificates 与 WebServer 启用。Core 的运行状态查询和 Helper 的文件权限都已变化，所以使用完整包 `a1b5e84a4ecce3e7fd74ecbf26c542c7502618c8a7c24ac1db1c1cfb8f74f0ad`。测试归档 `bee4ba497d51e2b67a7f09453866b71a5a3b0b327c78f34eeb6e430b5099da67`。使用与 173 版相同的 Nginx 官方包，按 [WindowsAcmeAcceptance.ps1](../../Tests/Deployment/WindowsAcmeAcceptance.ps1) 传入 Bundle、ExpectedInstallationId、FixtureSha256、ConfirmMachineChanges 和 VerifyNginx。另通过组件生命周期与安装来源回归。本地锁定 1.30.6 的回环重载试验通过一次探测失败回滚和两次正常发布，控制站点始终提供预期证书。
+
+1. 测试程序调用 Helper 的解包、原子配置写入与服务启动逻辑。组件服务从单独的测试工具目录复制同源编译的宿主，目录不含 CA 密钥及挑战文件。实机检查 LocalSystem 服务 `RelaxKonOSComponent-Nginx-1FCCF67C9260` 的进程 4260 为 nginx 主进程 3772 的父进程，初始工作进程为 4640。Nginx 与 Kestrel 均提供版本 `cfe7a47150b3473eb010460e26d10b00`。
+2. 停止 Core。LocalService 续期服务 PID 4328 在计划 `cfb1b987-7e2a-4609-ba39-c1276129bcc1` 中完成唯一续期 `59c4ed28-96a1-4d3b-8798-d585600d0ae8`。Pebble 共两个订单，两次完成请求，包含首次签发。待部署版本与新证书一致，尚无 Nginx 操作。此时通过原主进程握手仍取得旧证书。
+3. 启动 Core 后，安装的 Core 和 Helper 完成一次重载 `1a685b43-ee34-412d-9751-63d96b947bd9`，幂等键包含实例、证书 `7c9514a1-4a85-4ab2-bd12-b54c28ec87fb` 和版本。主进程仍为 3772，工作进程改为 4636。只读复查 SQLite，kestrel、kestrel-default 和 nginx 的当前与上次成功版本均为 `f222a6f4abe244df85a53bff18e05c93`，修订均为 2。Nginx 记录关联上述两条操作，待部署项已清除。
+4. 接回 75 秒后两个监听器的 SNI 和无 SNI 握手均核对新叶指纹、有效期和 HTTPS 200 响应。日计划摘要和独立服务进程未变，仍只有一次续期，Core 健康。测试移除站点绑定和独立组件，核对残余宿主 469 个文件与测试工具逐项一致后移入保护目录。退役合成账户及证书后，正式卸载器按安装 ID 清空。复查无安装、组件宿主、运行进程及临时目录残留。
+
+此轮覆盖 WindowsSystem 新安装、私有 CA 及预置站点绑定。初次申请与挑战端点由测试程序提供。未覆盖客户端首次发布、已有实例权限修复、WindowsUser、公网 CA、离线时立即重载、跨机密钥恢复或重载失败后人工恢复。
