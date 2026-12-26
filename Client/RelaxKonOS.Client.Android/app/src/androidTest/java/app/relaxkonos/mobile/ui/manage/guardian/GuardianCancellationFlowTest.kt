@@ -1,6 +1,7 @@
 package app.relaxkonos.mobile.ui.manage.guardian
 
 import androidx.activity.ComponentActivity
+import app.relaxkonos.mobile.testing.finishReviewHost
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.Lifecycle
 import androidx.compose.foundation.layout.Column
@@ -48,7 +49,7 @@ class GuardianCancellationFlowTest {
     private val definition = GuardianDefinition("job", "Job", "/bin/job", emptyList(), "/tmp", false, 15, 3, null, "review", "uid:1000")
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private fun text(id: Int) = context.getString(id)
-    @After fun cleanup() { rule.runOnUiThread { store.clear() } }
+    @After fun cleanup() = rule.activityRule.scenario.finishReviewHost(store)
     private fun show(withWorkload: Boolean = false, jobs: Int = 0, wide: Boolean = false) {
         val rows = when {
             jobs > 0 -> (1..jobs).map {

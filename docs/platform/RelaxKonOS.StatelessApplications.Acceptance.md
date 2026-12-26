@@ -1533,3 +1533,7 @@ SM-X510 通过局域网直连 Windows 上的两个临时 Kestrel 实例，未做
 - 在仓库根目录构建 Server 测试后运行 `dotnet run --project Tests/Server/RelaxKonOS.Server.Tests --no-build -- --guardian-recovery-review RelaxKonOS.Guardian.Agent/bin/Debug/net10.0/RelaxKonOS.Guardian.Agent.exe`。回环验证缺失测试授权时拒绝，首次恢复成功，重复恢复返回 409。
 - 按 [设备验收说明](../../Client/RelaxKonOS.Client.Android/docs/development/Verification.md) 执行 Guardian 直连，JUnit 单项 6.9 秒，宿主输出 `PASS device guardian recovery`。导出和恢复各一次，文件逐字节相同，生产接口回读并由目标 Agent 复核唯一工作负载、完整定义、停止状态、无 PID、开机禁用、重启次数为零。Agent DLL SHA-256 为 `a62948e0bd510372ff28b6719ac1a6c805efc5babb8186232e2ebacb353c226a`。
 - 同一测试包复验订阅直连 5.248 秒和选择器组合 3 项 17.384 秒，全部通过。部署定义仍缺直连密文恢复证据。
+
+### 204 轮 Guardian 平板交互
+
+SM-X510 独立包初跑在第七项的 Activity 退出阶段停滞，未计通过。与文件选择器共用显式等待销毁的清理逻辑后，`GuardianCancellationFlowTest` 全部 16 项通过（47.067 秒），覆盖暂停和恢复、目标变化、取消、日志撤权与重复确认。再次执行文件选择器组合 3 项通过（18.141 秒）。均使用模拟网关。

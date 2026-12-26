@@ -111,20 +111,7 @@ class DescriptorPickerReviewTest {
 
     private val id = UUID.randomUUID().toString()
     private val store = ViewModelStore()
-    @After fun clear() {
-        // Finish our own host directly. ActivityScenario's intermediate EmptyActivity
-        // can remain in front of DocumentsUI on tablets and stall test teardown.
-        val destroyed = java.util.concurrent.CountDownLatch(1)
-        rule.activityRule.scenario.onActivity {
-            store.clear()
-            it.lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
-                override fun onDestroy(owner: androidx.lifecycle.LifecycleOwner) = destroyed.countDown()
-            })
-            it.finish()
-        }
-        check(destroyed.await(15, java.util.concurrent.TimeUnit.SECONDS))
-        instrumentation.waitForIdleSync()
-    }
+    @After fun clear() = rule.activityRule.scenario.finishReviewHost(store)
 
     @Test fun localDocumentRoundTripRequiresConfirmation() {
         val fileName = "$id.rkdeploy"
