@@ -1,10 +1,11 @@
 #Requires -Version 7.6
 #Requires -RunAsAdministrator
-# Disposable loopback VM only. No live subscriptions, downloads or keys.
+# Disposable loopback VM only. The optional native pass downloads fixed public test vectors.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidatePattern('^rki-[a-f0-9]{32}$')][string]$ExpectedInstallationId,
     [Parameter(Mandatory)][string]$Bundle,
+    [ValidatePattern('^[a-fA-F0-9]{64}$')][string]$NativeFixtureSha256,
     [switch]$ConfirmMachineChanges
 )
 $ErrorActionPreference = 'Stop'
@@ -133,6 +134,10 @@ try {
     'PASS retain and purge refused before stopping Core or worker'
     Stop-Service $core
     Stop-Service $worker
+    if ($NativeFixtureSha256) {
+        . (Join-Path $PSScriptRoot 'WindowsSubscriptionNative.ps1')
+        return
+    }
     # Simulate three interrupted fetches without a network address.
     Sql @"
 BEGIN IMMEDIATE;

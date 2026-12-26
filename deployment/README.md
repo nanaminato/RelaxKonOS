@@ -324,3 +324,13 @@ Linux SSH 提权支持 sudo 和 su：先验证当前账号的 sudo 授权，失�
 161 起安装 RelaxKonOSSubscriptionRefresh，使用 LocalService、单独的服务 SID 和 appsettings.subscription.json。服务与 Core 共用 SQLite，允许写 Server 数据目录的直接文件、代理配置的 profiles 子目录和代理日志。服务不具备 Helper 管道权限。仅在管理员[授权订阅](../docs/proxy/recovery.md#windows-系统版定时更新草稿)后运行任务。卸载前须撤回授权。
 
 升级和回滚前同时检查当前和目标程序的 RelaxKonOS.CertificateRenewalService 与 RelaxKonOS.SubscriptionRefreshService 布尔标记。缺少其中任一能力时拒绝切换，旧预览包无法直接升级或作为回滚目标。Windows 个人版不安装这两个服务。
+
+### 在隔离 Windows 上验收原生订阅刷新
+
+使用 Windows 11 x64、PowerShell 7.6 管理员会话和空白虚拟机。全新安装 Windows 系统版，使用回环 HTTP、内置 Proxy 和 SQLite，关闭 Guardian。验收脚本要求指定安装 ID，不要在已有业务数据、代理程序或订阅授权的机器上运行。
+
+1. 将 [Windows 测试项目](../Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests/RelaxKonOS.ModuleHost.Windows.Tests.csproj)按 win-x64 自包含发布，压缩输出目录内的文件为 stateless-feed.zip。在构建机上取得该文件的 SHA-256。
+2. 下载[仓库清单](../Shared/RelaxKonOS.Protocol/Proxy/MihomoRuntimeManifest.cs)指定的官方 mihomo-windows-amd64-v1.19.30.zip。使用文件名 stateless-mihomo-windows-amd64-v1.19.30.zip。与上述测试归档和 [WindowsSubscriptionAcceptance.ps1](../Tests/Deployment/WindowsSubscriptionAcceptance.ps1)、[WindowsSubscriptionNative.ps1](../Tests/Deployment/WindowsSubscriptionNative.ps1) 一同放到虚拟机上仅管理员和 SYSTEM 可写的目录。
+3. 运行 WindowsSubscriptionAcceptance.ps1，传入 -Bundle 解压后的 Server 包目录、-ExpectedInstallationId 本次安装 ID、-NativeFixtureSha256 构建机上的测试归档摘要和 -ConfirmMachineChanges。省略 -NativeFixtureSha256 会选择独立的中断恢复用例。两次测试需要各自全新的安装。
+4. 脚本使用临时 LocalService 和已有密钥环加密两条公开测试来源，随后退出并删除测试服务。订阅测试仅请求 httpbingo.org 的固定 HTTPS 测试内容，路由示例不含账号与凭据。脚本校验官方包摘要后放置临时版本文件和合成安装记录，直接写入测试数据库，使用实际服务验证离线和在线刷新。没有通过安装 API 安装或激活 Mihomo 服务。
+5. 核对测试策略、临时服务和版本目录均已移除。脚本会启动 Core 并保留测试记录，复核后按本次安装 ID 卸载并清空平台数据。若运行时目录出现意外内容，应先核实来源。

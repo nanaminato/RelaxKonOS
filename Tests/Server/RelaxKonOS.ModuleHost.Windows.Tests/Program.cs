@@ -16,6 +16,11 @@ using RelaxKonOS.Protocol.Privileged;
 using Microsoft.Extensions.Logging.Abstractions;
 
 if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Windows native acceptance requires Windows.");
+if (args is ["--subscription-fixture-service"])
+{
+    ServiceBase.Run(new WindowsSubscriptionFixture { ServiceName = "RelaxKonOSAcceptanceFeed", AutoLog = false });
+    return;
+}
 if (args is ["--expiry-fixture-service"])
 {
     ServiceBase.Run(new WindowsExpiryFixture { ServiceName = "RelaxKonOSAcceptanceExpiry", AutoLog = false });
