@@ -53,7 +53,24 @@ def install(port=5000, expect=0, source=bundle):
 
 
 def remove(*options, expect=0):
-    run('uninstall-relaxkonos.sh', '--expected-installation-id', identity, *options, expect=expect)
+    output = run('uninstall-relaxkonos.sh', '--expected-installation-id', identity, *options, expect=expect)
+    if expect:
+        return output
+    receipt, = [json.loads(line.removeprefix("uninstall-execution ")) for line in output.splitlines()
+                if line.startswith("uninstall-execution ")]
+    plan, revision = receipt["planId"], receipt["planRevision"]
+    assert re.fullmatch("uplan-[0-9a-f]{32}", plan) and re.fullmatch("[0-9a-f]{64}", revision)
+    expected = [("FreezeConflictingWrites",plan),("ReverifyPlanRevision",revision),("VerifyRetainedIndependence",plan)]
+    if "--keep-guardian" not in options:
+        expected.append(("RemovePrograms","executor.guardian"))
+    expected.append(("RemovePrograms","platform.binaries"))
+    if "--remove-data" in options:
+        expected.append(("CleanPlatformData","platform.data"))
+    assert receipt["succeeded"] and not receipt["failed"] and not receipt["notExecuted"]
+    assert [(s["stage"], s["targetId"], s["status"]) for s in receipt["completed"]] == [
+        (stage,target,"Completed") for stage,target in expected]
+    print("PASS system uninstall", plan, "steps", len(expected), "keep", "--keep-guardian" in options,
+          "purge", "--remove-data" in options)
 
 
 def request(command, **fields):
@@ -595,4 +612,47 @@ assert uuid.UUID(receipt['OperationId']).int and receipt['OperationId'] != json.
 assert receipt['Succeeded'] and item['Component'] == 'mihomo' and item['Succeeded'] and not outside.exists()
 print('PASS explicit Mihomo footprint check only, no ambient FRP or data root override')
 assert not data.exists() and not program.exists() and not marker.exists()
+# The actual programs are already gone when the last platform-data approval
+# is requested. Inject one pending operation in this private boot only.
+identity = install()
+before = {line for line in env_file.read_text().splitlines() if line.startswith(
+    ("Jwt__Secret=", "Observability__InstanceId=", "Observability__AuditHmacKey="))}
+assert len(before) == 3
+hook = Path('/opt/late-transaction')
+hook.mkdir(mode=0o700)
+(hook/'rm').write_text("""#!/bin/bash
+set -eu
+[[ $(cat /run/systemd/container) == systemd-nspawn ]]
+if [[ $# == 3 && $1 == -rf && $2 == -- && $3 == /opt/relaxkonos ]]; then
+    /usr/bin/rm -rf -- /opt/relaxkonos
+    /usr/bin/python3 -I - <<'PY'
+import sqlite3
+with sqlite3.connect('file:/var/lib/relaxkonos/server/relaxkonos.db?mode=rw',uri=True) as db:
+    db.execute("INSERT INTO docker_container_operations VALUES ('late-test','test','target',1,randomblob(32))")
+PY
+else
+    exec /usr/bin/rm "$@"
+fi
+""")
+(hook/'rm').chmod(0o700)
+result = subprocess.run(['bash',bundle/'deployment/bootstrap/uninstall-relaxkonos.sh',
+                         '--expected-installation-id', identity, '--non-interactive', '--remove-data'],
+                        env=dict(os.environ,PATH=str(hook)+':'+os.environ['PATH']),
+                        capture_output=True, text=True, timeout=100)
+assert result.returncode == 66 and not program.exists(), result.returncode
+late, = [json.loads(row.removeprefix('uninstall-execution ')) for row in result.stdout.splitlines()
+         if row.startswith('uninstall-execution ')]
+assert not late['succeeded'] and late['completed'][-1]['targetId'] == 'platform.binaries'
+failed, = late['failed']
+assert failed['targetId'] == 'platform.data' and failed['errorCode'] == 'uninstall.system_purge_drift'
+assert json.loads((data/'install-state.json').read_bytes())['installed'] is False
+retained = data/'deployment/server.env'
+assert set(retained.read_text().splitlines()) == before and retained.stat().st_mode & 0o777 == 0o600
+with sqlite3.connect('file:/var/lib/relaxkonos/server/relaxkonos.db?mode=rw',uri=True) as db:
+    assert db.execute("DELETE FROM docker_container_operations WHERE operation_id='late-test' AND pending=1").rowcount == 1
+db.close()
+assert install() == identity and before.issubset(env_file.read_text().splitlines())
+print('PASS late system purge refused and identity recovered',late['planId'])
+remove('--remove-data')
+assert not data.exists() and not program.exists()
 print('PASS independent system Guardian')

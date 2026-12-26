@@ -1275,3 +1275,25 @@ Ubuntu 26.04 LTS x64 普通用户运行 [LinuxUser 验收脚本](../../Tests/Dep
 - 清空前将访问令牌、工作区、语言和 Git 引用暂存于已解除目录链接的私有 tmpfs 文件。重装后原访问令牌返回 401，新会话对原工作区和 Git 引用均得到 404。按同一路径重新解析后，工作树引用更新，原文件内容和仓库仍可读取。
 - 以设备 A、设备 B、设备 A 顺序登录相同工作区。读取告警列表验证活动会话读权限。对随机不存在的告警请求解决，当前控制会话进入业务处理并返回 404，旧会话在鉴权时得到 403，未修改任何告警。A 再次登录仍沿用原设备 ID，只有新会话获得控制权。两端互用 Git 引用均得到 404，原会话可读取自己的引用。B 注销后读取告警返回 403，原引用返回 404，A 新会话仍可管理。该测试使用真实登录和 Unix 套接字，不涉及两台物理设备。
 - 使用 `false --desktop-files` 和 [Windows 控制器](../../Tests/Deployment/desktop_file_sessions.py) 通过 SSH 只读桥接执行两轮 [原生文件窗口](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/LinuxFileSessionChecks.cs)。清空后重登，目录从 first.txt 切换到 fresh.txt，图片查看器读取的 SVG 宽度从 120 变为 180，关闭后释放图像，记事本和代码编辑器均显示第二版内容。仅桥接测试目录、文件和图像响应，未验证桌面直接网络登录、选取文件或跨设备保存。
+
+### 179 至 181 版 Linux 卸载协调与挂载检查
+
+本轮涉及 Server 协调子命令、系统卸载引擎和桌面预览，使用完整 Linux x64 Server 发布包。179 版在隔离检查中出现 Python 变量重名，未部署。180 版 SHA-256 为 `1cfe53a11545f6469e39ebc23a880ee36d3e837a100745a62a5e8f1f54b9c713`，私有启动中第一次保留 Guardian 返回 66。诊断副本定位到挂载来源解析，systemd-nspawn 给 /proc/kmsg 和 /proc/sys/kernel/random/boot_id 使用的 tmpfs 来源带内核 `//deleted` 标记。180 版的预检拒绝可能由该误判触发，不作为各项保护通过的证据。
+
+181 版 SHA-256 为 `5e7aa2cfb35d31834acee1a11c10322f58e81a7bc6e8a9f4558dfc9e40dccee6`。系统卸载器的 LF 文件摘要为 `099c91adf2796bbf5b85512d405b9af00aa8f26f225bab2040f66797e20e5fb7`。核对 ZIP 中脚本与工作区一致。原挂载来源仍参与设备与目标核对。五项挂载测试覆盖同设备拒绝、嵌套目标拒绝、歧义来源拒绝和反向绑定。
+
+- Ubuntu 26.04 LTS x64 普通账户通过 26 项 [私有文件系统检查](../../Tests/Deployment/retained_component_checks.py)，使用模拟 systemd 和协调子进程，覆盖 Guardian 拒绝、越序请求、清空拒绝后身份保留、重定向恢复目录和组件回执。另通过 8 项个人版范围检查、23 项桌面 Linux 预览脚本检查。Windows 本地增量构建曾载入旧客户端摘要，重新编译后桌面四模式预览、128 种选择及六组启动器选项测试通过。Server 的 P5、宿主存储和清空命令测试通过。
+- LinuxUser 在临时 XDG 目录、Guardian 关闭时通过 15 项。保留计划 `uplan-847aa343254e4d04881d0e44c8d40c3c`，清空计划 `uplan-18e332a7d6ee4f11903dd34ee25d2dcb`。停服替换清单和移除程序后新增未决操作两项阻断及原身份重装再次通过。
+
+### 181 版 Ubuntu 隔离 systemd 与独立 Guardian
+
+[启动脚本](../../Tests/Deployment/linux_system_guardian_boot.sh) 在独立根目录、进程和仅有回环接口的网络中使用 Ubuntu 的 systemd-container 259.5-0ubuntu3.4，工具包 SHA-256 为 `b61524b292ff3784df6dfb4f2fded6e708efc2f4631c879c1b0951a63e5f8a32`。运行 [系统版实测](../../Tests/Deployment/linux_system_guardian_live.py)，使用 181 版完整 Server 包。宿主 Core 在隔离测试前后仍为 PID 2627。
+
+| 选择 | 保留平台数据 | 确认清空平台数据 |
+| --- | --- | --- |
+| 独立 Guardian 保持运行 | `uplan-4125de228f9649eca94a44d52654f574`，4 步 | `uplan-75081500478e4d3488895a6656f9a557`，5 步 |
+| 移除 Guardian，显式选择 Mihomo | `uplan-4281824b980a460b9bda4e1e32a3532d`，5 步 | `uplan-4944de4175814dd99a362e9ace7918dc`，6 步 |
+
+- 通过真实服务和三个定时器的归属及停止检查。保留 Guardian 时，原进程和受监护进程心跳持续，平台程序缺席三个看门狗周期，确认 Core 没有被重新拉起。两种重装均接回原负载，修改端点被拒。停服期间独立证书服务完成一次受保护扫描，没有发起真实 CA 申请。
+- 显式选择 Mihomo 仅检查无残留，未卸载真实代理。组件回执在平台计划之外单独核对。相同内容替换组件检查点、终止实际维护进程后的未决意图、部署环境混入额外组件均未导致继续清理。模块状态和归属保留。
+- 计划 `uplan-9fc48ca7da1640d2bdc3c622ee3a5376` 通过测试包装命令在删除程序后写入一条未决容器操作。平台程序完成、平台数据失败，错误码 `uninstall.system_purge_drift`。确认安装记录标为已卸载，原三个身份字段保存在 0600 文件中。撤销测试行后直接重装，安装 ID 和三个字段不变。最终计划 `uplan-c98a92db134d49c9a90d408a21aa2b33` 清空成功。没有在宿主制造未决事务或中断维护进程。
