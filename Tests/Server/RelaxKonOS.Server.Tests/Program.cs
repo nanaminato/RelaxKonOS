@@ -982,6 +982,13 @@ if (args is ["--subscription-device-review", var reviewServer, var reviewDevice]
     await SubscriptionRecoveryChecks.RunDeviceAsync(reviewServer, reviewDevice);
     return;
 }
+if (args is ["--send-bookmarks", var transferHost, var transferSubject])
+{
+    var source = Directory.CreateTempSubdirectory("rk-transfer-");
+    try { await OptimizationChecks.VerifyBrowserHttpAsync(source.FullName, Guid.Parse(transferHost), Guid.Parse(transferSubject)); }
+    finally { source.Delete(recursive: true); }
+    return;
+}
 if (args is ["--business-transfer-only"])
 {
     BusinessTransferChecks.Run();

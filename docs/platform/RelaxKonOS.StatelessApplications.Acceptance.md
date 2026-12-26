@@ -192,13 +192,13 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | B | Databases | 系统版 PostgreSQL 未发现实例，MySQL 发现一个运行中的原生实例，缺凭据未测连接。结果与 systemd 一致。28 版已在隔离的 PostgreSQL 18.7 实例验证停服自动备份、独立恢复、行和权限对照。112 版在同宿主第二个干净容器恢复数据和授权，跨机恢复待验 |
 | B | Squid | Ubuntu [隔离解析与真实流量](../../Tests/Server/run-squid-isolated-linux.sh) 200、403、407。LinuxUser 未登录 401，登录后 403。隔离进程重载、补偿和两处中断已验。34 版真实 PAM、Helper、systemd 重载、密钥缺失与三种回执重开通过。断电恢复待验 |
 | B | Tunnels | Ubuntu systemd 临时实例的真实 Helper IPC、服务换代与 A/B 流量切换通过。44 版已验真实 FRP 独立流量、显式卸载、保留配置和中断重试。46 版已验按实例授权、绑定和撤销。48 版验回环端口受审切换、补偿及 Core 强停回查。Windows SCM、外部后端与 Helper 掉电恢复待验 |
-| C | ProxyManager | 26 版系统服务已验缺密钥拒绝，双宿主已验加密订阅定义恢复与同源凭据重绑。桌面和 Android 已接入加密文件备份和恢复，43 版已验 Linux 系统版停服定时任务、在线接回及去重，原生文件选择器待验 |
+| C | ProxyManager | 26 版系统服务已验缺密钥拒绝，双宿主已验加密订阅定义恢复与同源凭据重绑。195 版两组独立身份及密钥通过离线转交和回环 HTTP 导入，真实跨机订阅待验。桌面和 Android 已接入加密文件备份和恢复，43 版已验 Linux 系统版停服定时任务、在线接回及去重，原生文件选择器待验 |
 | C | ProxyServer | 19 版 LinuxSystem 独立执行器和回环流量通过，20 版旧业务状态回放被拒。21、22 版 WindowsSystem 独立执行器持续运行、解密重建索引、Helper 读取与卸载保护通过。65 版 LinuxSystem 已通过真实 Helper、受管到期发布及 Core 接回。Windows 受管到期发布及跨机恢复待验 |
 | C | Certificates | 18 版材料校验和私有 CA 续期中断恢复通过。27 版 Linux 系统版内置模块已验停服独立续期和重复触发。Windows 和密钥恢复待验 |
 | C | ApplicationDeployments | Ubuntu 已验独立加密描述符、空目录重建、原端口回滚和误删保护。25 版安装服务已验授权与缺密钥拒绝。桌面和 Android 已接入文件恢复。含卷、秘密及外部站点的接回待验 |
 | C | ProcessGuardian | LinuxUser 的 HTTP 提交与重复任务 ID、IPC 心跳、跨停服脚本完成、重启复用同一执行者通过。09 和 Windows 临时 Agent 还通过了断开后并发读取。WindowsSystem 已验证服务生命周期和 Server 自动重启。15 实测 LinuxUser 加密定义恢复，桌面权限撤回、取消、超限与回查通过。Android 通过本地 HTTP 契约、文件上限、切换登录和回执丢失保护测试。两端原生文件选择器待验 |
 | C | ComponentCenter | Windows 目录重建、签名部署恢复、来源停用和 3 语言 × 2 主题通过。76 版 Ubuntu 已验 sing-box 七步变更、传输取消、Core 重启后新进程只读复核。Windows SCM 和其他运行时仍待验 |
-| C | Browser | LinuxUser 05 经两次真实登录验证关闭历史后 409、缺失和错误密钥、元数据篡改、同网址冲突、清空重装后仅恢复书签。桌面 24 组布局及模拟文件选择、取消通过。原生文件选择器与 Windows 恢复待验 |
+| C | Browser | LinuxUser 05 经两次真实登录验证关闭历史后 409、缺失和错误密钥、元数据篡改、同网址冲突、清空重装后仅恢复书签。桌面 24 组布局及模拟文件选择、取消通过。195 版从 Windows 临时 HTTP 测试端向 Ubuntu 个人版转交 549 条书签通过。原生文件选择器与 Windows 接收待验 |
 | C | EventAlerts | LinuxUser 11 关闭 Core 后由 Guardian 记录故障和健康恢复。重启后确认序号 2，HTTP 时间线恰有两条，单一告警已恢复、计数 1。13 实测 Agent 自身失联、恢复与重装。受保护 Server 的重启拒绝及恢复通过隔离检查。WindowsSystem 14 已验受控停服后自动恢复，其他来源待验 |
 | D | Registry | LinuxUser 11 真实读写语言字段，和工作区偏好共享修订，过期写入 409。清空后恢复默认，同时外部文件和仓库仍可用。桌面注册表能力测试通过 |
 | D | Settings | LinuxUser 11 偏好旧修订 409，清空后原访问令牌 401、原工作区 404，重新登录偏好重置。桌面设置、设备设置、环境及桌面动作测试通过。未验证全部高权限授权 |
@@ -1434,3 +1434,17 @@ Windows 11 家庭版，在与[外部备注](#windows-外部共享备注)相同�
 - 在共享目录外单独迁移临时 HostGlobal SQLite 库。用真实台账预留创建操作，Helper 创建仅测试账号可读的共享。每次变更都重新打开台账，核对原始创建操作、原始快照、路径及当前指纹。错误完成号、重复预留、缺失创建记录的备注请求和已被取代的指纹均未获接受。
 - 只读时改备注，经 UNC 读回探针且写入被拒绝。切换到读写后恢复原备注，UNC 新建、回读和删除文件通过。恢复只读后可读、不可写。回读校验目录安全证据与精确共享权限，最终指纹与创建时相同。外层脚本独立核对读权限掩码、原始描述与探针摘要。
 - 测试结束后复查普通共享为零，测试目录、临时台账与本轮程序包均已清理。该测试直接调用发布器和一次性 Helper，台账预留、回读与完成由测试程序串联。未经过生产登录、服务管道和 HTTP 操作回执。测试清理由夹具核对路径和说明后执行，不构成产品共享删除验收。
+
+## 195 版加密书签从 Windows 转交到 Ubuntu
+
+本轮增加了 Core 的离线命令，须用新 Server 验证启动分派。Windows 源端未安装服务，Ubuntu 使用隔离 HOME 和 XDG 目录安装 Linux 个人版。旧系统服务未参与接收。
+
+| 步骤 | 环境与证据 |
+| --- | --- |
+| 发送 | Windows 11 家庭版虚拟机使用自包含 win-x64 测试发布物，Server 程序集 SHA-256 为 `d468f685abcf8e8161e63844f4c68174a54280df62360aa40973d144de1ca71d`。回环 ASP.NET Core 书签端点、临时 JWT 身份与内存仓库导出 549 条书签。独立进程执行正式 `business-transfer send`，中间文件 37,819 字节，SHA-256 为 `b0dd7a71ad436e198fb2a35fe41dcf5418ee22b6762521c22cd9d863475fc020` |
+| 接收 | Ubuntu 上 `0.3.0-dev.stateless195` Linux x64 完整安装包 SHA-256 为 `d1ef46688cb7fd729b83f8e5d0bcdd85aafeb212a757828a7044038b78753b58`。另设宿主、主体及长期密钥，通过真实 PAM 登录，校验 Unix 套接字对端。接收时使用错误转交密钥返回 66，标准输出为空。原主机文件与中间文件直接提交恢复接口均为 409，列表仍为空 |
+| 导入 | 已安装的 Server 执行 `business-transfer receive`，按正常书签恢复请求导入目标密文。预置一个同网址条目，首次增加 548 条、保留 1 条。重复提交新增 0 条、保留 549 条。分页读回 549 个不同网址，本地标题保留，历史为空。完成后清空个人版测试安装，复查 Windows 发送程序、临时密钥目录均已移除 |
+
+复验时使用 [发送端夹具](../../Tests/Server/RelaxKonOS.Server.Tests/BusinessTransferChecks.cs) 的 `--send-bookmarks <目标宿主 UUID> <目标主体 UUID>`，仅通过重定向的标准输入提供本轮专用 32 字节转交密钥的 Base64 单行。测试程序的标准输出是含原密文、转交密文与测试身份的 JSON 夹具。接收端在独立测试账号运行 `bash Tests/Deployment/linux_user_stateless_acceptance.sh <zip> <sha256> false --receive-bookmarks <夹具文件>`。按[接收端脚本](../../Tests/Deployment/linux_user_authenticated.py)提示经私有标准输入依次提供 PAM 认证和同一转交密钥。不要将测试夹具当作真实用户的配置来源。实际使用请按[操作说明](RelaxKonOS.BusinessTransfer.md)独立核对两端身份。本轮未验证 Windows 系统登录及服务、Windows 接收、移动端文件选择和生产密钥交付。
+
+另在本机执行 `--business-transfer-only`、`--subscription-recovery-only`、`--optimization-only`。错误宿主和账号、同机、错密钥、输出密钥指纹不符、修改认证标签、过大或重复书签、跨域及非零撤销水位均拒绝。订阅用两个回环 HTTP 实例和不同的宿主、主体、密钥及 SQLite 库验证。错误来源和直接导入中间文件均未写入数据。转交后重绑同源 URL，生成新停用记录，原活动配置未变更。订阅测试未在两台机器之间传输。

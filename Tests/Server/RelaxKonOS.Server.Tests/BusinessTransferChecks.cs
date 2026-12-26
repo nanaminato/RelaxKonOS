@@ -19,6 +19,46 @@ internal static class BusinessTransferChecks
         return output.ToArray();
     }
 
+    internal static async Task SendAsync(byte[] backup, string keyFile, Guid destination, Guid recipient)
+    {
+        if (!Console.IsInputRedirected || !Console.IsOutputRedirected) throw new InvalidOperationException();
+        var manifest = EncryptedBusinessStateVault.Decode(backup).Manifest;
+        var next = Convert.FromBase64String(Console.ReadLine() ?? "");
+        var key = await File.ReadAllBytesAsync(keyFile);
+        try
+        {
+            if (next.Length != 32 || key.Length != 32) throw new InvalidOperationException();
+            var executable = Path.Combine(AppContext.BaseDirectory,
+                OperatingSystem.IsWindows() ? "RelaxKonOS.Server.exe" : "RelaxKonOS.Server");
+            using var sender = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(executable)
+            {
+                ArgumentList = { "business-transfer", "send", "bookmarks", manifest.HostId, manifest.SubjectId.ToString("D"),
+                    destination.ToString("D"), recipient.ToString("D"), EncryptedBusinessStateVault.KeyFingerprint(next) },
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true
+            }) ?? throw new InvalidOperationException();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            await using (var input = sender.StandardInput.BaseStream)
+            {
+                await input.WriteAsync(key, timeout.Token);
+                await input.WriteAsync(next, timeout.Token);
+                await input.WriteAsync(backup, timeout.Token);
+            }
+            using var wire = new MemoryStream();
+            await sender.StandardOutput.BaseStream.CopyToAsync(wire, timeout.Token);
+            await sender.WaitForExitAsync(timeout.Token);
+            if (sender.ExitCode != 0 || wire.Length == 0) throw new InvalidOperationException("Sender failed.");
+            Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new
+            {
+                source = manifest.HostId, owner = manifest.SubjectId, destination, recipient, backup, transfer = wire.ToArray()
+            }));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(next);
+            CryptographicOperations.ZeroMemory(key);
+        }
+    }
+
     internal static void Run()
     {
         var source = Guid.NewGuid();

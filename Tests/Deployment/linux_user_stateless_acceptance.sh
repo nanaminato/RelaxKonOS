@@ -15,7 +15,10 @@ guardian=${3:-false}
 auth_check=$(dirname "$(realpath -e -- "$0")")/linux_user_authenticated.py
 [[ $guardian == true || $guardian == false ]]
 mkdir "$HOME"
-if [[ -n ${5:-} ]]; then
+if [[ ${4:-} == --receive-bookmarks ]]; then
+    [[ $# == 5 && $guardian == false ]]
+    cp -- "$(realpath -e -- "$5")" "$work/transfer.json"
+elif [[ -n ${5:-} ]]; then
     mkdir -m 700 "$work/launcher"
     cp -- "$(realpath -e -- "$5")" "$work/launcher/relaxkonos-deploy.sh"
 fi
@@ -62,13 +65,32 @@ install_candidate() {
     done
 }
 printf 'keep\n' > "$work/business.txt"
-if [[ ${4:-} == --authenticated ]]; then
-    export BusinessRecovery__HostId="$(cat /proc/sys/kernel/random/uuid)"
+if [[ ${4:-} == --authenticated || ${4:-} == --receive-bookmarks ]]; then
+    if [[ ${4:-} == --receive-bookmarks ]]; then
+        read -r host_id subject_id < <(python3 -I - "$work/transfer.json" <<'PY'
+import json, sys, uuid
+with open(sys.argv[1]) as stream:
+    fixture = json.load(stream)
+print(uuid.UUID(fixture["destination"]), uuid.UUID(fixture["recipient"]))
+PY
+)
+    else
+        host_id=$(cat /proc/sys/kernel/random/uuid)
+        subject_id=$(cat /proc/sys/kernel/random/uuid)
+    fi
+    export BusinessRecovery__HostId="$host_id"
     binding="BusinessRecovery__Subjects__Linux__${EUID}__"
-    export "${binding}Username=$(id -un)" "${binding}SubjectId=$(cat /proc/sys/kernel/random/uuid)" "${binding}KeyFile=$work/recovery.key"
+    export "${binding}Username=$(id -un)" "${binding}SubjectId=$subject_id" "${binding}KeyFile=$work/recovery.key"
     (umask 077; head -c 32 /dev/urandom > "$work/recovery.key")
 fi
 install_candidate
+if [[ ${4:-} == --receive-bookmarks ]]; then
+    python3 -I -B "$auth_check" "$state" "$data" "$work" transfer
+    "$engine" uninstall --delete-data --confirm-delete-data
+    [[ ! -e "$state" && ! -e "$work/config/relaxkonos" && ! -e "$work/cache/relaxkonos" && ! -e "$data/server" ]]
+    echo "PASS transfer target purged"
+    exit 0
+fi
 first=$(installation_id)
 first_identity=$(identity_digest)
 python3 -I - "$engine" "$data" "$state" <<'PY'

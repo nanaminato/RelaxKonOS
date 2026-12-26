@@ -163,6 +163,39 @@ if desktop:
 del login
 assert token and api("auth/me")
 print("PASS authenticated User Mode session", flush=True)
+if sys.argv[4] == "transfer":
+    fixture = json.loads((work / "transfer.json").read_bytes())
+    print("Ready for private transfer input", flush=True)
+    transit = base64.b64decode(sys.stdin.readline().strip(), validate=True)
+    target = (work / "recovery.key").read_bytes()
+    assert len(transit) == len(target) == 32 and transit != target
+    ids = [str(uuid.UUID(fixture[k])) for k in ("source", "owner", "destination", "recipient")]
+    executable = data / "server/current/server/RelaxKonOS.Server"
+    command = [str(executable), "business-transfer", "receive", "bookmarks", *ids, hashlib.sha256(target).hexdigest().upper()]
+    packet = base64.b64decode(fixture["transfer"], validate=True)
+    rejected = subprocess.run(command, input=os.urandom(32) + target + packet,
+                              capture_output=True, timeout=30)
+    assert rejected.returncode == 66 and not rejected.stdout
+    result = subprocess.run(command, input=transit + target + packet, capture_output=True, timeout=30)
+    assert not result.returncode and result.stdout and b"http.test" not in result.stdout
+    del target, transit
+    bookmarks = "browser/bookmarks"
+    restore = bookmarks + "/restore"
+    for field in ("backup", "transfer"):
+        api(restore, "POST", dict(data=fixture[field]), 409)
+    assert not api(bookmarks)
+    print("PASS foreign host backup, transit file and wrong transfer key refused", flush=True)
+    keep = "https://http.test/230"
+    api(bookmarks, "POST", dict(title="Keep mine", url=keep), 201)
+    body = dict(data=base64.b64encode(result.stdout).decode())
+    assert api(restore, "POST", body) == dict(added=548, preserved=1)
+    assert api(restore, "POST", body) == dict(added=0, preserved=549)
+    rows = api(bookmarks + "?limit=500") + api(bookmarks + "?limit=500&offset=500")
+    assert len(rows) == len({r["url"] for r in rows}) == 549
+    assert next(r for r in rows if r["url"] == keep)["title"] == "Keep mine"
+    assert not api("browser/history")
+    print("PASS transferred 549 bookmarks across hosts, conflict preserved, replay and history isolation", flush=True)
+    sys.exit(0)
 if desktop:
     signal.alarm(100)
     folder = work / "home/native"

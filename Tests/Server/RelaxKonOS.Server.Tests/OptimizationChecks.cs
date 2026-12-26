@@ -188,7 +188,7 @@ internal static class OptimizationChecks
         TestAssert.Equal(1, (await store.ListEventsAsync(10, null, null, null, null, CancellationToken.None)).Items.Count, "Retention preserves recent events");
     }
 
-    private static async Task VerifyBrowserHttpAsync(string root)
+    internal static async Task VerifyBrowserHttpAsync(string root, Guid? destination = null, Guid? recipient = null)
     {
         var owner = Guid.NewGuid(); var other = Guid.NewGuid();
         var repo = new InMemoryBrowserRepository();
@@ -209,7 +209,11 @@ internal static class OptimizationChecks
         builder.Configuration["BusinessRecovery:HostId"] = Guid.NewGuid().ToString();
         foreach (var id in new[] { owner, other })
         {
-            var user = users.Add(new() { Id = id, Username = id.ToString(), PlatformIdentity = id.ToString() });
+            var user = users.Add(new()
+            {
+                Id = id, Username = id.ToString(), PlatformIdentity = id.ToString(),
+                Platform = OperatingSystem.IsWindows() ? HostPlatformKind.Windows : HostPlatformKind.Linux
+            });
             workspaces.Add(new() { Id = Guid.NewGuid(), UserId = id });
             var prefix = $"BusinessRecovery:Subjects:{user.Platform}:{user.PlatformIdentity}:";
             builder.Configuration[prefix + "Username"] = user.Username;
@@ -259,6 +263,8 @@ internal static class OptimizationChecks
         backup.EnsureSuccessStatusCode();
         var file = (await backup.Content.ReadFromJsonAsync<BrowserBackup>())!;
         TestAssert.True(!System.Text.Encoding.UTF8.GetString(file.Data).Contains("http.test"), "No plain URLs in backup");
+        if (destination.HasValue && recipient.HasValue)
+            await BusinessTransferChecks.SendAsync(file.Data, recoveryFile, destination.Value, recipient.Value);
         repo.ClearBookmarks(owner);
         http.DefaultRequestHeaders.Authorization = new("Bearer", Token(other));
         using var foreign = await http.PostAsJsonAsync(BrowserApiRoutes.Restore, file);
