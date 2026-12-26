@@ -144,6 +144,22 @@ exit 0
     initial = (state.read_bytes(), state.stat().st_mtime_ns)
     component_check(0)
     component_check(66, 'recovery')
+    ledger = modules/'package-operations.json'
+    ledger.write_text('{"schemaVersion":1,"operations":[]}')
+    component_check(0)
+    for source in (state, modules/'host.lock', ledger):
+        alias = modules/'fixture-alias'
+        os.link(source, alias)
+        try:
+            component_check(66)
+            assert alias.samefile(source)
+        finally:
+            alias.unlink()
+    ledger.write_text('{"schemaVersion":1,"operations":[null],"operations":[]}')
+    component_check(66)
+    ledger.unlink()
+    component_check(0)
+    print('PASS component preflight refused aliased lock, policy, package ledger and duplicate fields')
     for folder in (root/'data', server):
         path = folder/'managed-mihomo'
         path.write_bytes(b'retained')

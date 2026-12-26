@@ -411,6 +411,59 @@ renewal = 'relaxkonos-certificate-renewal'
 subprocess.run(['systemctl', 'is-active', '--quiet', renewal + '.timer'], check=True)
 schedule = data/'server/certificate-renewal-runs.json'
 assert not schedule.exists() and (program/'current/server/data').samefile(data/'server')
+ledger = modules/'package-operations.json'
+assert not ledger.exists() and not ledger.is_symlink()
+offline_state = state.read_bytes()
+
+
+def refused_offline(unit):
+    result = subprocess.run(['systemctl', 'start', unit + '.service'], capture_output=True, timeout=25)
+    assert result.returncode != 0, unit
+    code = subprocess.check_output(['systemctl', 'show', '-p', 'ExecMainStatus', '--value',
+                                    unit + '.service'], text=True).strip()
+    assert code == '78', (unit, code)
+    assert not schedule.exists() and not pid('server') and pid('guardian') == agent
+    assert state.read_bytes() == offline_state
+    subprocess.run(['systemctl', 'reset-failed', unit + '.service'], check=True)
+
+
+grants = Path('/etc/relaxkonos/subscription-refresh.json')
+assert not os.path.lexists(grants)
+grants.write_text(json.dumps([str(uuid.uuid4())]))
+grants.chmod(0o644)
+pending = dict(operationId=str(uuid.uuid4()), action='install', moduleId='example', version='1.0.0',
+               releaseId='release', artifactSha256='a'*64, state='Applying',
+               createdAt='2026-01-01T00:00:00Z', updatedAt='2026-01-01T00:00:00Z')
+intent_bytes = json.dumps(dict(schemaVersion=1, operations=[pending])).encode()
+ledger.write_bytes(intent_bytes)
+ledger.chmod(0o644)
+try:
+    for unit_name in (renewal, 'relaxkonos-postgresql-backup', 'relaxkonos-subscription-refresh'):
+        refused_offline(unit_name)
+        assert ledger.read_bytes() == intent_bytes
+    key_env = dict(line.split('=', 1) for line in env_file.read_text().splitlines() if '=' in line)
+    key_env.update(PATH='/usr/bin:/bin', DOTNET_ENVIRONMENT='Production', ASPNETCORE_ENVIRONMENT='Production')
+    for command in (['acme-account-key', 'export'], ['certificate-key', 'export', str(uuid.uuid4())]):
+        denied = subprocess.run([health_cli, *command], cwd=health_cli.parent, env=key_env, input=os.urandom(32),
+                                capture_output=True, timeout=20)
+        assert denied.returncode == 66 and not denied.stdout, (command[0], denied.returncode)
+        assert ledger.read_bytes() == intent_bytes and state.read_bytes() == offline_state
+finally:
+    ledger.unlink()
+    grants.unlink()
+print('PASS pending package blocked renewal, PostgreSQL backup, subscription refresh and both key commands')
+for blocker, source in [(startup, None), (ledger, None), (modules/'lock-alias', modules/'host.lock'),
+                        (modules/'state-alias', state)]:
+    if source:
+        os.link(source, blocker)
+    else:
+        blocker.symlink_to('absent')
+    try:
+        refused_offline(renewal)
+        assert blocker.samefile(source) if source else blocker.is_symlink()
+    finally:
+        blocker.unlink()
+print('PASS unprivileged offline renewal rejected dangling package files and aliased lock and policy without a scan')
 for attempt in range(2):
     subprocess.run(['systemctl', 'start', renewal + '.service'], check=True, timeout=25)
     assert not pid('server') and pid('guardian') == agent
