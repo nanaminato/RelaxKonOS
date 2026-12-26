@@ -87,7 +87,7 @@ if (args is ["--deployment-runtime-live", var desktopImageId, var deploymentRunn
     await DeploymentRuntimeLiveChecks.RunAsync(desktopImageId, deploymentRunner, deploymentPackage);
     return;
 }
-if (args is ["--postgresql-only"]) { await PostgreSqlChecks.RunAsync(); await PostgreSqlBackupAutomationChecks.RunAsync(); return; }
+if (args is ["--postgresql-only"]) { PostgreSqlTransferChecks.Run(); await PostgreSqlChecks.RunAsync(); await PostgreSqlBackupAutomationChecks.RunAsync(); return; }
 if (args is ["--firewall-boundary-only"])
 {
     await FirewallBoundaryChecks.RunAsync();
@@ -992,6 +992,11 @@ if (args is ["--send-bookmarks", var transferHost, var transferSubject])
     var source = Directory.CreateTempSubdirectory("rk-transfer-");
     try { await OptimizationChecks.VerifyBrowserHttpAsync(source.FullName, Guid.Parse(transferHost), Guid.Parse(transferSubject)); }
     finally { source.Delete(recursive: true); }
+    return;
+}
+if (args is ["--postgresql-transfer-only"])
+{
+    PostgreSqlTransferChecks.Run();
     return;
 }
 if (args is ["--business-transfer-only"])
