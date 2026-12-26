@@ -30,8 +30,24 @@ internal sealed class WindowsRenewalService(ILogger<WindowsRenewalService> logge
     {
         if (config["Server:Mode"] != "system" || config["Storage:Provider"] != "sqlite" ||
             config["PrivilegedHelper:UserExecutionBackend"] != "disabled" ||
-            config["PrivilegedHelper:SharedSecret"] != null || config["Jwt:Secret"] != null ||
-            config["GuardianAgent:SharedSecret"] != null) return false;
+            !Uri.TryCreate(config["Certificate:DirectoryUrl"], UriKind.Absolute, out var directory) ||
+            directory.Scheme != Uri.UriSchemeHttps || directory.UserInfo.Length != 0 ||
+            directory.Query.Length != 0 || directory.Fragment.Length != 0 || !directory.IsWellFormedOriginalString() ||
+            config.AsEnumerable().Any(pair => pair.Value != null && !Allowed(pair.Key, pair.Value))) return false;
+
+        static bool Allowed(string key, string value) => key switch
+        {
+            "Server:Mode" or "Storage:Provider" or "Storage:DatabasePath" or "Certificate:DirectoryUrl" or
+            "Certificate:StorageRoot" or "PrivilegedHelper:UserExecutionBackend" or "ModuleManagement:Authority" or
+            "ModuleManagement:Mode" => true,
+            "Certificate:ChallengeRoot" => Path.IsPathFullyQualified(value) &&
+                !value.StartsWith(@"\\", StringComparison.Ordinal) &&
+                Path.GetFullPath(value).Equals(value, StringComparison.OrdinalIgnoreCase),
+            "Certificate:RenewalFallbackDays" or "Certificate:RenewalRetryMaxAttempts" or
+            "Certificate:RenewalRetryBaseDelayMinutes" or "Certificate:VersionRetentionCount"
+                => int.TryParse(value, out var number) && number > 0,
+            _ => key.Split(':') is ["Modules", { Length: > 0 }, "Enabled"] && bool.TryParse(value, out _)
+        };
         var data = new DirectoryInfo(Path.Combine(root, "data"));
         if (!data.Exists) return false;
         var target = data.LinkTarget == null ? data.FullName : data.ResolveLinkTarget(true)!.FullName;
@@ -43,8 +59,10 @@ internal sealed class WindowsRenewalService(ILogger<WindowsRenewalService> logge
     {
         // Allow the automatic Server service to win at boot. Every pass reopens
         // the same durable daily slot as Core, never a second timer-owned ledger.
+        // Stagger the first pass from subscription refresh, which uses the same host lock.
+        await Task.Delay(TimeSpan.FromMinutes(2), stoppingToken);
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(15));
-        while (await timer.WaitForNextTickAsync(stoppingToken))
+        do
         {
             try
             {
@@ -63,6 +81,6 @@ internal sealed class WindowsRenewalService(ILogger<WindowsRenewalService> logge
                 // particularly while the installer is waiting to take Core offline.
                 Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             }
-        }
+        } while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 }

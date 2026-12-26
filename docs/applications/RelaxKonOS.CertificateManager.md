@@ -1598,10 +1598,12 @@ ACME SDK 在签发、撤销、订单观察或 ARI 工作开始时按需加载。
 
 ## Windows 系统版的独立续期入口
 
-certificate-renewal-worker 只接受 Windows 服务管理器以 LocalService 和 RelaxKonOSCertificateRenewal 服务 SID 启动的无附加参数进程。每 15 分钟尝试取得 Core 的宿主锁，未取得时不加载证书模块。执行时读取程序目录内独立的 appsettings.renewal.json，核实系统模式、数据目录、SQLite 文件和证书目录，不加载 Core 的专属 Helper 和登录密钥。仅运行内置证书模块的到期扫描，复用在线服务的日计划和操作回执，不启动管理监听器。已安装替代模块、有未决操作或恢复模式时不签发。Windows 系统安装器注册此服务。Windows 11 Home 实机已经验证服务身份、Core 停止时按原定时周期完成一次空扫描、Core 接回时不重复扫描。[验收脚本](../../Tests/Deployment/WindowsOfflineRenewalAcceptance.ps1) 要求全新回环安装、关闭 Guardian、首次扫描前停止 Core。真实证书到期、CA 签发与新证书部署仍需单独核验。
+certificate-renewal-worker 只接受 Windows 服务管理器以 LocalService 和 RelaxKonOSCertificateRenewal 服务 SID 启动的无附加参数进程。启动两分钟后首次尝试取得 Core 的宿主锁，之后每 15 分钟重试，未取得时不加载证书模块。执行时读取程序目录内独立的 appsettings.renewal.json，核实系统模式、数据目录、SQLite 文件和证书目录，不加载 Core 的专属 Helper 和登录密钥。仅运行内置证书模块的到期扫描，复用在线服务的日计划和操作回执，不启动管理监听器。已安装替代模块、有未决操作或恢复模式时不签发。Windows 系统安装器注册此服务。Windows 11 Home 实机已经验证服务身份、Core 停止时按原定时周期完成一次空扫描、Core 接回时不重复扫描。[验收脚本](../../Tests/Deployment/WindowsOfflineRenewalAcceptance.ps1) 要求全新回环安装、关闭 Guardian、首次扫描前停止 Core。真实证书到期、CA 签发与新证书部署仍需单独核验。
 
 Windows 系统安装器在复制或切换版本、停止服务之前读取目标程序的 runtimeconfig.json。升级及回滚还要核对原版本能否由同一个服务安装器重新激活。两端的 RelaxKonOS.CertificateRenewalService 必须都是布尔值 true。缺少该标记的系统版不能参与本次原地切换。使用完整包修复时检查包内的目标配置，个人版不启用这一服务。能力核对不能代替 SCM 与运行进程健康检查。
 
 Windows 系统版维护时先验证 PFX 文件。复用已安装的同一路径不再复制到自身。激活健康检查明确传入预期版本，分别核验服务注册路径、实际进程路径和 Guardian。启用 Guardian 时还要调用该版本的健康命令。
 
 升级和回滚共用版本切换过程。激活失败后，安装器以切换前的监听地址、文件策略、白名单、Guardian 和自启动设置重新安装原服务。原来启用 TLS 时还要核对原 PFX 摘要。只有原版本健康检查通过时才能声明已恢复，原操作仍报告失败。原 PFX 被替换、服务无法启动或验证不通过时需要人工处理。该过程没有跨断电的版本事务日志，也不还原被外部改写的密钥。
+
+Windows 系统安装器从 appsettings.host.json 的 Certificate 节生成 Core 与续期服务的配置。切换版本时保留 HTTPS DirectoryUrl、本地绝对路径 ChallengeRoot、续期提前天数、失败上限、重试间隔与版本保留数。目录 URL 不能带凭据、查询或片段。未指定时安装器写入默认 Let's Encrypt 生产地址。修改私有 CA 策略前先停止两个服务，通过安装器重新生成配置并核对两份 Certificate 一致后再运行。自定义挑战目录需预先授予两个服务 SID 写入权限及前端只读权限。离线服务不接受缺少 DirectoryUrl 的配置，遇到未知字段或非法地址时不会建立日计划。

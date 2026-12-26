@@ -112,7 +112,38 @@ function New-OfflineWorkerSettings([string] $Data, $HostSettings) {
         Server = @{ Mode = 'system' }
         PrivilegedHelper = @{ UserExecutionBackend = 'disabled' }
         Storage = @{ Provider = 'sqlite'; DatabasePath = (Join-Path $Data 'relaxkonos.db') }
-        Certificate = @{ StorageRoot = (Join-Path $Data 'managed-certificates') }
+        Certificate = @{
+            StorageRoot = (Join-Path $Data 'managed-certificates')
+            DirectoryUrl = 'https://acme-v02.api.letsencrypt.org/directory'
+        }
+    }
+    # Both owners must renew against the same CA, including after a version switch.
+    $policy = $HostSettings.Certificate
+    if ($null -ne $policy) {
+        if ($policy -isnot [pscustomobject]) { throw 'Invalid certificate policy.' }
+        if ($policy.PSObject.Properties['DirectoryUrl']) {
+            $url = $policy.DirectoryUrl
+            $uri = $null
+            if ($url -isnot [string] -or -not [Uri]::TryCreate($url, [UriKind]::Absolute, [ref]$uri) -or
+                $uri.Scheme -ne 'https' -or $uri.UserInfo -or $uri.Query -or $uri.Fragment -or
+                -not $uri.IsWellFormedOriginalString()) { throw 'Invalid ACME directory URL.' }
+            $settings.Certificate.DirectoryUrl = $url
+        }
+        foreach ($key in @('RenewalFallbackDays','RenewalRetryMaxAttempts','RenewalRetryBaseDelayMinutes','VersionRetentionCount')) {
+            if ($policy.PSObject.Properties[$key]) {
+                $number = $policy.$key
+                if (($number -isnot [int] -and $number -isnot [long]) -or $number -lt 1 -or $number -gt [int]::MaxValue) {
+                    throw 'Invalid certificate renewal setting.'
+                }
+                $settings.Certificate[$key] = $number
+            }
+        }
+        if ($policy.PSObject.Properties['ChallengeRoot']) {
+            $path = $policy.ChallengeRoot
+            if ($path -isnot [string] -or $path -notmatch '^[A-Za-z]:\\' -or
+                [IO.Path]::GetFullPath($path) -ne $path) { throw 'Invalid challenge directory.' }
+            $settings.Certificate.ChallengeRoot = $path
+        }
     }
     if ($HostSettings -and $HostSettings.ModuleManagement) {
         $settings.ModuleManagement = @{}
@@ -424,6 +455,7 @@ $agentSettings = [ordered]@{
         failureThreshold = 3
     }
 }
+$renewalSettings = New-OfflineWorkerSettings $serverData $existingServerSettings
 $serverSettings = [ordered]@{
     Jwt = [ordered]@{
         Secret = $jwtSecret
@@ -433,7 +465,7 @@ $serverSettings = [ordered]@{
         PipeName = 'relaxkonos-guardian'
         SharedSecret = $sharedSecret
     }
-    Certificate = [ordered]@{ StorageRoot = $managedCertificateData }
+    Certificate = $renewalSettings.Certificate
     DockerCompose = [ordered]@{
         DataDirectory = $composeData
     }
@@ -592,7 +624,6 @@ function Install-OfflineWorker($workerName, $workerCommand, $Kind, $workerSettin
     [IO.File]::Move($workerTemp, $workerConfig)
     return $workerSid
 }
-$renewalSettings = New-OfflineWorkerSettings $serverData $existingServerSettings
 $renewalSid = Install-OfflineWorker $renewalName $renewalCommand 'renewal' $renewalSettings
 $subscriptionSettings = New-OfflineWorkerSettings $serverData $existingServerSettings
 $subscriptionSettings.Remove('Certificate')

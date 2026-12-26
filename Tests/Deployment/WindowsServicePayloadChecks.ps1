@@ -98,6 +98,22 @@ Check ($settings.ModuleManagement.Mode -eq 'recovery' -and $settings.ModuleManag
     $settings.Modules.Certificates.Enabled -eq $false -and ($settings | ConvertTo-Json -Depth 8) -notmatch 'private') 'Worker configuration only carries module selection.'
 Check ($settings.Storage.DatabasePath -eq 'C:\Data\server\relaxkonos.db' -and
     $settings.Certificate.StorageRoot -eq 'C:\Data\server\managed-certificates') 'Wrong worker storage.'
+$policy = '{"Certificate":{"DirectoryUrl":"https://ca.example.test:4433/dir","ChallengeRoot":"C:\\Data\\challenge","RenewalFallbackDays":7,"RenewalRetryMaxAttempts":2,"RenewalRetryBaseDelayMinutes":15,"VersionRetentionCount":4,"Password":"private","StorageRoot":"private"}}' | ConvertFrom-Json
+$copied = (New-OfflineWorkerSettings 'C:\Data\server' $policy).Certificate
+Check ($copied.Count -eq 7 -and $copied.DirectoryUrl -ceq $policy.Certificate.DirectoryUrl -and
+    $copied.ChallengeRoot -eq 'C:\Data\challenge' -and $copied.RenewalFallbackDays -eq 7 -and
+    $copied.RenewalRetryMaxAttempts -eq 2 -and $copied.RenewalRetryBaseDelayMinutes -eq 15 -and
+    $copied.VersionRetentionCount -eq 4 -and ($copied | ConvertTo-Json) -notmatch 'private') 'Certificate policy changed.'
+foreach ($bad in @($null, '', 'http://ca.test/', 'https://user@ca.test/', 'https://ca.test/dir?k=v','https://ca.test/#fragment',42)) {
+    $policy.Certificate.DirectoryUrl = $bad
+    Reject { New-OfflineWorkerSettings 'C:\Data\server' $policy } 'Unsafe CA accepted.'
+}
+$policy.Certificate.DirectoryUrl = $copied.DirectoryUrl
+$policy.Certificate.RenewalFallbackDays = $false
+Reject { New-OfflineWorkerSettings 'C:\Data\server' $policy } 'Invalid renewal schedule accepted.'
+$policy.Certificate.RenewalFallbackDays = 10
+$policy.Certificate.ChallengeRoot = '..\challenge'
+Reject { New-OfflineWorkerSettings 'C:\Data\server' $policy } 'Relative challenge root accepted.'
 $previous.Modules.Certificates.Enabled = 'false'
 Reject { New-OfflineWorkerSettings 'C:\Data\server' $previous } 'Ambiguous module selection accepted.'
 $fresh = New-OfflineWorkerSettings 'C:\Data\server' $null

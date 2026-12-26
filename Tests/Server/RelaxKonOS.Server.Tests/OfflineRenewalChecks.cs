@@ -22,7 +22,7 @@ internal static class OfflineRenewalChecks
             {
                 Server = new { Mode = mode },
                 Storage = new { Provider = "sqlite", DatabasePath = path },
-                Certificate = new { StorageRoot = Path.Combine(data, "managed-certificates") },
+                Certificate = new { StorageRoot = Path.Combine(data, "managed-certificates"), DirectoryUrl = "https://issuer.invalid/dir", RenewalFallbackDays = 7 },
                 PrivilegedHelper = new { UserExecutionBackend = "disabled" },
                 Modules = new { Certificates = new { Enabled = enabled }, WebServer = new { Enabled = enabled } }
             }));
@@ -42,6 +42,21 @@ internal static class OfflineRenewalChecks
             Configure(db, enabled: false);
             TestAssert.Assert(await Scan() == 0 && !File.Exists(schedule), "Disabled renewal still ran.");
             Configure(db);
+            var valid = File.ReadAllText(settings);
+            foreach (var invalid in new[] {
+                valid.Replace("DirectoryUrl", "Other"),
+                valid.Replace("https://issuer.invalid/dir", ""),
+                valid.Replace("https://", "http://"),
+                valid.Replace("https://", "https://user@"),
+                valid.Replace("/dir", "/dir?token=secret"),
+                valid.Replace("RenewalFallbackDays", "Secret"),
+                valid.Replace("Days\":7", "Days\":0")
+            })
+            {
+                File.WriteAllText(settings, invalid);
+                TestAssert.Assert(await Scan() == 64 && !File.Exists(schedule), "Unsafe certificate policy admitted.");
+            }
+            File.WriteAllText(settings, valid);
             var marker = ModulePackageStartupGuard.PathFor(root);
             File.WriteAllText(marker, "pending");
             TestAssert.Assert(await Scan() == 78 && File.ReadAllText(marker) == "pending", "Startup intent ignored.");
