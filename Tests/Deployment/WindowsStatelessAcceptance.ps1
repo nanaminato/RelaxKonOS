@@ -361,10 +361,12 @@ function Assert-IndependentGuardian([bool] $Purge) {
     }
     Write-Output "PASS independent Windows Guardian retained and reattached, purge=$Purge"
 }
-function Assert-LatePurgeRefusal([bool] $ReplaceDirectory) {
+function Assert-LatePurgeRefusal([ValidateSet('operation','directory','content')][string] $LateChangeKind) {
+    $lateLedger = Join-Path $data 'server\module-management\state.json'
+    $observedLedgerHashes = [Collections.Generic.List[string]]::new()
     $materials = Join-Path $data 'server\managed-certificates'
     $originalDirectory = Join-Path $data 'server\original-certificates'
-    if ($ReplaceDirectory -and ((Test-Path -LiteralPath $originalDirectory) -or
+    if ($LateChangeKind -eq 'directory' -and ((Test-Path -LiteralPath $originalDirectory) -or
         -not (Test-Path -LiteralPath $materials -PathType Container) -or
         (Get-ChildItem -Force -LiteralPath $materials))) { throw 'Expected empty certificate storage.' }
     $before = Read-Identity
@@ -374,10 +376,18 @@ function Assert-LatePurgeRefusal([bool] $ReplaceDirectory) {
     # Inject only after programs have been removed, before the final data approval.
     $pause = Set-PSBreakpoint -Script $uninstall -Command Write-InstallationFile -Action {
         if (-not [IO.Directory]::Exists($program) -and -not [IO.File]::Exists($pending)) {
-            if ($ReplaceDirectory) {
+            if ($LateChangeKind -eq 'directory') {
                 if (-not [IO.Directory]::Exists($originalDirectory)) {
                     [IO.Directory]::Move($materials, $originalDirectory)
                     [IO.Directory]::CreateDirectory($materials) | Out-Null
+                }
+            } elseif ($LateChangeKind -eq 'content') {
+                if (!$observedLedgerHashes.Count) {
+                    if ((Get-Item -LiteralPath $lateLedger).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                        throw 'Unexpected module ledger link.'
+                    }
+                    $observedLedgerHashes.Add((Get-FileHash -LiteralPath $lateLedger).Hash)
+                    [IO.File]::AppendAllText($lateLedger, ' ')
                 }
             } else { [IO.File]::WriteAllText($pending,'late-transaction') }
         }
@@ -399,12 +409,23 @@ function Assert-LatePurgeRefusal([bool] $ReplaceDirectory) {
         (Read-Record).installed -ne $false -or
         [IO.File]::ReadAllText($marker) -cne 'retained') { throw 'Late purge did not preserve recovery state.' }
     Assert-Removed
-    if ($ReplaceDirectory) {
+    if ($LateChangeKind -eq 'directory') {
         if (-not [IO.Directory]::Exists($originalDirectory) -or (Test-Path -LiteralPath $pending)) {
             throw 'Unexpected certificate directory state.'
         }
         [IO.Directory]::Delete($materials, $false)
         [IO.Directory]::Move($originalDirectory, $materials)
+    } elseif ($LateChangeKind -eq 'content') {
+        if ($observedLedgerHashes.Count -ne 1 -or (Test-Path -LiteralPath $pending)) { throw 'Unexpected content fixture.' }
+        $stream = [IO.File]::Open($lateLedger, 'Open', 'ReadWrite', 'None')
+        try {
+            $bytes = [byte[]]::new($stream.Length - 1)
+            $stream.ReadExactly($bytes, 0, $bytes.Length)
+            if ($stream.ReadByte() -ne 32 -or [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)) -cne $observedLedgerHashes[0]) {
+                throw 'Unexpected ledger mutation.'
+            }
+            $stream.SetLength($bytes.Length)
+        } finally { $stream.Dispose() }
     } else {
         if ([IO.File]::ReadAllText($pending) -cne 'late-transaction') { throw 'Lost pending transaction.' }
         [IO.File]::Delete($pending)
@@ -412,7 +433,7 @@ function Assert-LatePurgeRefusal([bool] $ReplaceDirectory) {
     Install-Candidate
     $after = Read-Identity
     for ($i=0; $i -lt $before.Count; $i++) { if ($before[$i] -cne $after[$i]) { throw 'Identity lost after late refusal.' } }
-    Write-Output "PASS late data change refused after program removal, original identity reinstalled, directory replacement $ReplaceDirectory"
+    Write-Output "PASS late data change refused after program removal, original identity reinstalled, change $LateChangeKind"
 }
 function Assert-Removed {
     if ((Test-Path -LiteralPath $program) -or (Test-PersonalStartup)) { throw 'Program or startup survived uninstall.' }
@@ -480,8 +501,9 @@ for ($i=0; $i -lt $original.Count; $i++) { if ($original[$i] -cne $again[$i]) { 
 if ([IO.File]::ReadAllText($marker) -ne 'retained') { throw 'Data lost on reinstall.' }
 Write-Output "PASS $Mode retained reinstall, stable installation ID, JWT and audit identity"
 if ($ExerciseLatePurgeRefusal) {
-    Assert-LatePurgeRefusal $false
-    Assert-LatePurgeRefusal $true
+    Assert-LatePurgeRefusal operation
+    Assert-LatePurgeRefusal directory
+    Assert-LatePurgeRefusal content
 }
 if ($ExerciseCleanupRetry) { Assert-CleanupRetry }
 else { & $uninstall @options -ExpectedInstallationId $original[0] -RemoveData -ConfirmRemoveData }

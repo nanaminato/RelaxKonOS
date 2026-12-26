@@ -86,6 +86,7 @@ function Remove-PlatformPrograms {
     $calls.Add('programs')
     if ($case -eq 'cancel') { throw 'Fixture declined authorization.' }
     if ($case -eq 'late') { [IO.File]::WriteAllText($marker, 'fixture') }
+    if ($case -eq 'content') { [IO.File]::AppendAllText((Join-Path $dir 'data\server\module-management\state.json'), ' ') }
     if ($case -eq 'replaced') {
         [IO.Directory]::Move($materials, (Join-Path $dir 'original-materials'))
         [IO.Directory]::CreateDirectory($materials) | Out-Null
@@ -94,7 +95,7 @@ function Remove-PlatformPrograms {
 function Remove-PlatformData { $calls.Add('data') }
 $materials = Join-Path $dir 'data\server\managed-certificates'
 [IO.Directory]::CreateDirectory($materials) | Out-Null
-foreach ($case in @('retain','cancel','delete','replaced','late','blocked')) {
+foreach ($case in @('retain','cancel','delete','replaced','content','late','blocked')) {
     $RemoveData = $case -ne 'retain'
     $retention = if ($RemoveData) { 'delete' } else { 'retain' }
     $calls = [Collections.Generic.List[string]]::new()
@@ -130,7 +131,7 @@ foreach ($case in @('retain','cancel','delete','replaced','late','blocked')) {
             if ($failure -ne 'Fixture declined authorization.' -or $r.failed[0].targetId -ne 'platform.binaries' -or
                 $r.notExecuted[0].targetId -ne 'platform.data') { throw 'Cancellation did not stop data cleanup.' }
         }
-        { $_ -in @('late', 'replaced') } {
+        { $_ -in @('late', 'replaced', 'content') } {
             if ($failure -ne 'Platform purge safety changed.' -or $r.failed[0].errorCode -ne 'uninstall.user_purge_drift') {
                 throw 'Missing personal purge drift receipt.'
             }
@@ -146,13 +147,18 @@ foreach ($case in @('retain','cancel','delete','replaced','late','blocked')) {
     env = dict(os.environ, RK_TEST_BOOTSTRAP=str(bootstrap))
     marker = root/'data/server/module-management/package-startup.json'
     assert not marker.exists()
+    state = marker.with_name('state.json')
+    original = state.read_bytes()
+    stamp = state.stat()
     result = subprocess.run(['powershell.exe', '-NonInteractive', '-NoProfile', '-Command', exercise],
                             cwd=root, env=env, timeout=60)
     assert result.returncode == 0 and marker.read_bytes() == b'fixture'
+    assert os.path.samestat(stamp, state.stat()) and state.read_bytes() == original + b' '
+    state.write_bytes(original)
     marker.unlink()
     (root/'original-materials').rmdir()
     (root/'data/server/managed-certificates').rmdir()
-    print('PASS personal coordinator pipe with simulated actions: retain, cancellation, purge, late and post-stop refusal')
+    print('PASS personal coordinator pipe with simulated actions: retain, cancellation, purge, in-place ledger update, late and post-stop refusal')
 
 
 @contextmanager
