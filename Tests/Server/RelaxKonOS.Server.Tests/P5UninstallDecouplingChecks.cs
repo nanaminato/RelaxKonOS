@@ -5,6 +5,7 @@ internal static class P5UninstallDecouplingChecks
 {
     public static async Task RunAsync()
     {
+        await VerifyLinuxUserDriverAsync();
         var fixedNow = new DateTimeOffset(2026, 12, 17, 14, 0, 0, TimeSpan.Zero);
         var coordinator = new UninstallPlanCoordinator(() => fixedNow);
 
@@ -324,6 +325,59 @@ internal static class P5UninstallDecouplingChecks
             "Platform binaries must be removed before platform data is cleaned.");
 
         Console.WriteLine("PASS: P5 decoupled uninstall planning, mandatory blockers, fail-stop execution, and retry receipt reconciliation.");
+    }
+
+    private static async Task VerifyLinuxUserDriverAsync()
+    {
+        var revision = new string('a', 64);
+        async Task<UninstallExecutionReceipt> Check(string retention, string guardian, string[] replies, string[] expected, bool success)
+        {
+            using var output = new StringWriter();
+            var rc = await RelaxKonOS.Server.Installations.LinuxUserUninstallDriver.RunAsync(
+                [revision, retention, guardian, "/home/u/data", "/home/u/state"],
+                new StringReader(string.Join('\n', replies)), output);
+            var lines = output.ToString().Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+            TestAssert.Assert(rc == (success ? 0 : 66) && lines[0].StartsWith("plan ") &&
+                lines[^1].StartsWith("receipt ") && lines[1..^1].SequenceEqual(expected),
+                "Linux user uninstall sent actions outside the selected scope or after failure.");
+            var receipt = System.Text.Json.JsonSerializer.Deserialize<UninstallExecutionReceipt>(lines[^1][8..])!;
+            TestAssert.Assert(receipt.PlanRevision == revision && receipt.Succeeded == success &&
+                lines[0].Contains(receipt.PlanId, StringComparison.Ordinal), "Incorrect user uninstall receipt.");
+            return receipt;
+        }
+        string[] verified = ["freeze ok", "revision " + revision, "independence ok"];
+        string[] prefix = ["freeze", "revision", "independence"];
+        var retain = await Check("retain", "keep", [.. verified, "programs ok"], [.. prefix, "programs"], true);
+        TestAssert.Assert(retain.Completed.Count == 4 && retain.Completed[^1].TargetId == "platform.binaries",
+            "Retain mode removed an unselected executor or data.");
+        var purge = await Check("delete", "remove", [.. verified, "guardian ok", "programs ok", "data ok"],
+            [.. prefix, "guardian", "programs", "data"], true);
+        TestAssert.Assert(purge.Completed.TakeLast(3).Select(r => r.TargetId)
+            .SequenceEqual(["executor.guardian", "platform.binaries", "platform.data"]), "Wrong removal order.");
+        var drift = await Check("delete", "absent", ["freeze ok", "revision " + new string('b', 64)],
+            ["freeze", "revision"], false);
+        TestAssert.Assert(drift.Failed.Single().Stage == UninstallExecutionStage.ReverifyPlanRevision
+            && drift.NotExecuted.Count == 3, "A different post-stop revision approved deletion.");
+        var agent = await Check("delete", "remove", [.. verified, "programs ok"], [.. prefix, "guardian"], false);
+        TestAssert.Assert(agent.Failed.Single().TargetId == "executor.guardian" && agent.NotExecuted.Count == 2,
+            "Out-of-order confirmation advanced beyond Guardian.");
+        var failed = await Check("delete", "absent", verified, [.. prefix, "programs"], false);
+        TestAssert.Assert(failed.NotExecuted.Single().TargetId == "platform.data", "Pipe closure permitted data cleanup.");
+        await Check("delete", "keep", ["freeze failed"], ["freeze"], false);
+        await Check("delete", "remove", ["freeze ok", "revision " + revision, "independence failed"], prefix, false);
+        foreach (var args in new string[][]
+        {
+            [revision, "delete", "unknown", "/data", "/state"],
+            [revision, "delete", "keep", "/data", "/data/state"],
+            [revision, "delete", "keep", "/data", "/state", "extra"],
+            ["abc", "delete", "keep", "/data", "/state"]
+        })
+        {
+            using var output = new StringWriter();
+            TestAssert.Assert(await RelaxKonOS.Server.Installations.LinuxUserUninstallDriver.RunAsync(
+                args, TextReader.Null, output) == 64 && output.ToString().Length == 0,
+                "Invalid engine selection initiated a stop.");
+        }
     }
 
     private static UninstallHostInventory CreateCleanLinuxInventory() => new(

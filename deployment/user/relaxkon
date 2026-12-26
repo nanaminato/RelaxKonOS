@@ -217,10 +217,10 @@ write_install_manifest() {
 # Every managed root recorded in the manifest must be inside the roots this invocation uses,
 # so a tampered manifest can never redirect deletion outside the XDG tree.
 assert_manifest_scope() {
-  local observed
-  observed=$(python3 -I - "$data_root" "$config_root" "$state_root" "$cache_root" "$1" "$keep_guardian" "$version" "$removal_revision" <<'PY'
+  local observed phase=${2:-installed}
+  observed=$(python3 -I - "$data_root" "$config_root" "$state_root" "$cache_root" "$1" "$keep_guardian" "$version" "$removal_revision" "$remaining_revision" "$phase" <<'PY'
 import hashlib, json, os, re, stat, subprocess, sys
-data, config, state, cache, retention, keep, version, previous = sys.argv[1:]
+data, config, state, cache, retention, keep, version, previous, remaining, phase = sys.argv[1:]
 def require(ok):
     if not ok:
         sys.exit("Unsafe uninstall scope, unresolved transaction or retained dependency.")
@@ -236,11 +236,14 @@ def read(name):
         document = json.load(file, object_pairs_hook=unique)
     require(type(document["schemaVersion"]) is int and document["schemaVersion"] == 1 and document["mode"] == "user")
     return document
-def revision():
+def revision(programs):
     snapshot = [retention, keep]
-    for path in [data, config, state, cache, state+"/install-state.json", state+"/install-manifest.json",
-                 data+"/bin", data+"/server", data+"/server/current", data+"/server/versions",
-                 data+"/server/current/server/RelaxKonOS.Server"]:
+    paths = [data, config, state, cache, state+"/install-state.json", state+"/install-manifest.json",
+             data+"/guardian", data+"/guardian/owner", data+"/guardian/ipc.secret", data+"/guardian/state"]
+    if programs:
+        paths.extend([data+"/bin", data+"/server", data+"/server/current", data+"/server/versions",
+                      data+"/server/current/server/RelaxKonOS.Server"])
+    for path in paths:
         try:
             info = os.lstat(path)
         except FileNotFoundError:
@@ -251,16 +254,22 @@ def revision():
             item.extend([info.st_ctime_ns, info.st_mtime_ns, info.st_size])
         snapshot.append(item)
     return hashlib.sha256(json.dumps(snapshot, separators=(",",":")).encode()).hexdigest()
-before = revision()
-require(not previous or previous == before)
+installed = phase == "installed"
+require(installed or phase == "remaining" and previous and remaining)
+before = revision(True) if installed else previous
+after_programs = revision(False)
+require((not previous or previous == before) and (not remaining or remaining == after_programs))
 record = read("install-state.json")
 require(record["installed"] is True and version == record["version"] and re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z._-]{0,63}", version))
 current = data+"/server/current"
-require(os.readlink(current) == "versions/"+record["version"])
-executable = current+"/server/RelaxKonOS.Server"
-require(os.path.realpath(executable) == data+"/server/versions/"+record["version"]+"/server/RelaxKonOS.Server")
-binary = os.lstat(executable)
-require(stat.S_ISREG(binary.st_mode) and binary.st_uid == os.getuid() and os.access(executable, os.X_OK))
+if installed:
+    require(os.readlink(current) == "versions/"+record["version"])
+    executable = current+"/server/RelaxKonOS.Server"
+    require(os.path.realpath(executable) == data+"/server/versions/"+record["version"]+"/server/RelaxKonOS.Server")
+    binary = os.lstat(executable)
+    require(stat.S_ISREG(binary.st_mode) and binary.st_uid == os.getuid() and os.access(executable, os.X_OK))
+else:
+    require(not os.path.lexists(data+"/bin") and not os.path.lexists(data+"/server"))
 manifest = read("install-manifest.json")
 require(re.fullmatch("rki-[0-9a-f]{32}", record["installationId"]))
 require(record["installationId"] == manifest["installationId"] and record["version"] == manifest["version"])
@@ -351,21 +360,22 @@ def check_mount_scope(lines, roots, verify):
             verify(not inside(origin, physical) and not inside(physical, origin))
 with open("/proc/self/mountinfo", encoding="utf-8") as mounts:
     check_mount_scope(mounts, roots, require)
-if retention == "delete":
+if installed and retention == "delete":
     result = subprocess.run([executable, "check-data-purge", state+"/server"], timeout=20, capture_output=True)
     require(result.returncode == 0 and result.stdout.strip() == b"purge-check-ok")
-require(revision() == before)
-print(before)
+require((not installed or revision(True) == before) and revision(False) == after_programs)
+print(before, after_programs)
 PY
   ) || exit 66
-  [[ $observed =~ ^[0-9a-f]{64}$ && ( -z $removal_revision || $removal_revision == "$observed" ) ]] || exit 66
-  removal_revision=$observed
+  [[ $observed =~ ^[0-9a-f]{64}\ [0-9a-f]{64}$ ]] || exit 66
+  read -r removal_revision remaining_revision <<< "$observed"
   if [[ -e $data_root/guardian || -L $data_root/guardian ]]; then
     guardian_owned || exit 66
   fi
   if [[ $keep_guardian == true ]]; then
     [[ $(read_state_flag guardianEnabled) == true ]] || exit 66
     guardian_pid_if_live >/dev/null || exit 66
+    [[ $phase == installed ]] || return 0
     diff -qr --no-dereference -- "$data_root/server/current/guardian" "$data_root/guardian/program" >/dev/null || exit 66
     local hash
     hash=$(printf '%s' "$state_root" | sha256sum)
@@ -691,32 +701,134 @@ rollback() {
   fi
 }
 
-# Uninstall defaults to keeping data: only program files are removed, and the installation id and
-# configuration/database/secrets/logs/state roots stay so a reinstall can recognise and reuse them.
+# The coordinator cannot add a target. Match its requests against this
+# invocation's selection before dispatching one of these fixed local actions.
+user_uninstall_step() {
+  case "$1" in
+    freeze)
+      [[ $lifecycle_lock_held == true && /proc/self/fd/9 -ef "$state_root/run/launcher.lock" ]] || return 1
+      stop "$stopping" >/dev/null || return 1
+      ;;
+    revision)
+      assert_manifest_scope "$retention"
+      ;;
+    independence)
+      if read_pid >/dev/null; then return 1; else [[ $? == 1 ]] || return 1; fi
+      if [[ $choice == keep ]]; then
+        guardian_pid_if_live >/dev/null || return 1
+      elif guardian_pid_if_live >/dev/null; then return 1; else [[ $? == 1 ]] || return 1; fi
+      ;;
+    guardian)
+      [[ $choice == remove ]] && guardian_owned || return 1
+      rm -rf -- "$data_root/guardian/program" || return 1
+      [[ ! -e $data_root/guardian/program && ! -L $data_root/guardian/program ]] || return 1
+      ;;
+    programs)
+      assert_manifest_scope "$retention"
+      rm -rf -- "$data_root/server" "$data_root/bin" || return 1
+      assert_manifest_scope "$retention" remaining
+      if [[ $retention == retain ]]; then
+        write_install_state "$version" "" false || return 1
+        [[ $(read_state_flag installed) == false ]] || return 1
+      fi
+      ;;
+    data)
+      [[ $retention == delete && $confirmed == true ]] || return 1
+      assert_manifest_scope "$retention" remaining
+      if [[ $choice == remove ]]; then
+        guardian_owned && rm -rf -- "$data_root/guardian" || return 1
+      fi
+      rm -rf -- "$config_root" "$cache_root" "$state_root" || return 1
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+# Uninstall defaults to keeping data. The launcher lock spans the complete
+# request/acknowledgement sequence, including the last data-root verification.
 uninstall() {
-  local retention=$1 confirmed=$2 version removal_revision=
+  local retention=$1 confirmed=$2 version removal_revision= remaining_revision=
   canonicalize_roots
   acquire_lifecycle_lock
   [[ -f $state_root/install-state.json ]] || fail "install state is missing"
-  local stopping=all
-  if [[ $keep_guardian == true ]]; then stopping=server; fi
+  local stopping=all choice=absent
+  if [[ $keep_guardian == true ]]; then stopping=server; choice=keep
+  elif [[ -d $data_root/guardian ]]; then choice=remove; fi
   version=$(read_state_field version)
   if [[ $retention == delete ]]; then
     [[ $confirmed == true ]] || fail "deleting data requires explicit confirmation"
   fi
   assert_manifest_scope "$retention"
-  stop "$stopping" >/dev/null || fail "could not stop selected processes; installation retained"
-  assert_manifest_scope "$retention"
-  rm -rf -- "$data_root/server" "$data_root/bin"
-  if [[ $keep_guardian == false && -d $data_root/guardian ]]; then
-    if [[ $retention == delete ]]; then rm -rf -- "$data_root/guardian"
-    else rm -rf -- "$data_root/guardian/program"; fi
-  fi
+  local -a steps=(freeze revision independence)
+  if [[ $choice == remove ]]; then steps+=(guardian); fi
+  steps+=(programs)
+  if [[ $retention == delete ]]; then steps+=(data); fi
+  local coordinator reader writer line step plan_id result=0 status=0 binary
+  binary=$(server_binary) || exit 66
+  coproc USER_PLAN { exec "$binary" coordinate-user-uninstall "$removal_revision" "$retention" "$choice" "$data_root" "$state_root" 9>&-; }
+  coordinator=$USER_PLAN_PID
+  exec {reader}<&"${USER_PLAN[0]}" {writer}>&"${USER_PLAN[1]}"
+  IFS= read -r -t 30 -u "$reader" line || exit 66
+  [[ $line == "plan "* ]] || exit 66
+  plan_id=$(python3 -I - "$removal_revision" "$retention" "$choice" "${line#plan }" <<'PY'
+import json, re, sys
+revision, retention, guardian, line = sys.argv[1:]
+plan = json.loads(line)
+identifier = plan["planId"]
+if not re.fullmatch("uplan-[0-9a-f]{32}", identifier) or plan != dict(
+        planId=identifier, revision=revision, retention=retention, guardian=guardian):
+    sys.exit(66)
+print(identifier)
+PY
+  ) || exit 66
+  for step in "${steps[@]}"; do
+    IFS= read -r -t 30 -u "$reader" line && [[ $line == "$step" ]] || exit 66
+    if (user_uninstall_step "$step"); then
+      if [[ $step == revision ]]; then
+        printf 'revision %s\n' "$removal_revision" >&"$writer"
+      else
+        printf '%s ok\n' "$step" >&"$writer"
+      fi
+    else
+      result=66
+      printf '%s failed\n' "$step" >&"$writer"
+      break
+    fi
+  done
+  IFS= read -r -t 30 -u "$reader" line && [[ $line == "receipt "* ]] || exit 66
+  wait "$coordinator" || status=$?
+  [[ $status == "$result" ]] || exit 66
+  python3 -I - "$plan_id" "$removal_revision" "$choice" "$retention" "$result" "$step" "${line#receipt }" <<'PY' || exit 66
+import json, sys
+plan, revision, guardian, retention, result, last, line = sys.argv[1:]
+receipt = json.loads(line)
+expected = [("freeze","FreezeConflictingWrites",plan), ("revision","ReverifyPlanRevision",revision),
+            ("independence","VerifyRetainedIndependence",plan)]
+if guardian == "remove":
+    expected.append(("guardian","RemovePrograms","executor.guardian"))
+expected.append(("programs","RemovePrograms","platform.binaries"))
+if retention == "delete":
+    expected.append(("data","CleanPlatformData","platform.data"))
+def require(ok):
+    if not ok:
+        sys.exit(66)
+require(receipt["planId"] == plan and receipt["planRevision"] == revision and receipt["succeeded"] is (result == "0"))
+groups = {"Completed":[], "Failed":[], "NotExecuted":[]}
+status = "Completed"
+for name, stage, target in expected:
+    if result != "0" and name == last:
+        status = "Failed"
+    groups[status].append((stage, target, status))
+    if status == "Failed":
+        status = "NotExecuted"
+for key, group in (("completed","Completed"),("failed","Failed"),("notExecuted","NotExecuted")):
+    require([(row["stage"], row["targetId"], row["status"]) for row in receipt[key]] == groups[group])
+print("uninstall-execution " + line)
+PY
+  if (( result != 0 )); then exit 66; fi
   if [[ $retention == delete ]]; then
-    rm -rf -- "$config_root" "$cache_root" "$state_root"
     echo "Uninstalled RelaxKonOS User Mode and removed its data."
   else
-    write_install_state "$version" "" false
     echo "Uninstalled RelaxKonOS User Mode. Data was retained and can be reused by a reinstall."
   fi
 }

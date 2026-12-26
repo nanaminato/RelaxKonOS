@@ -33,8 +33,36 @@ class UserRootChecks(unittest.TestCase):
         self.server = self.home / "data/server/versions/1/server/RelaxKonOS.Server"
         self.server.parent.mkdir(parents=True)
         (self.home / "data/server/current").symlink_to("versions/1")
+        (self.home / "driver.py").write_text("""import json, pathlib, sys
+revision, retention, guardian, data, state = sys.argv[1:]
+home = pathlib.Path(state).parent
+plan = 'uplan-' + 'a'*32
+print('plan', json.dumps(dict(planId=plan, revision=revision, retention=retention, guardian=guardian)), flush=True)
+completed = []
+for step, stage, target in [('freeze','FreezeConflictingWrites',plan),('revision','ReverifyPlanRevision',revision),
+                            ('independence','VerifyRetainedIndependence',plan),('programs','RemovePrograms','platform.binaries'),
+                            ('data','CleanPlatformData','platform.data')]:
+    if step == 'programs' and (home/'wrong').exists():
+        print('data', flush=True)
+        sys.exit(0)
+    if step == 'revision' and (home/'drift').exists():
+        path = pathlib.Path(state)/'install-manifest.json'
+        copy = path.with_suffix('.copy')
+        copy.write_bytes(path.read_bytes())
+        copy.replace(path)
+    print(step, flush=True)
+    reply = input()
+    if reply != step+' '+(revision if step == 'revision' else 'ok'):
+        sys.exit(66)
+    completed.append(dict(stage=stage,targetId=target,status='Completed'))
+print('receipt', json.dumps(dict(planId=plan,planRevision=revision,succeeded=True,completed=completed,failed=[],notExecuted=[])))
+""")
         self.server.write_text("""#!/bin/bash
 set -eu
+if [[ $1 == coordinate-user-uninstall ]]; then
+    shift
+    exec python3 -I "$HOME/driver.py" "$@"
+fi
 test "$1" == check-data-purge
 touch "$HOME/called"
 if [[ -f "$HOME/replace" ]]; then
@@ -85,6 +113,14 @@ echo purge-check-ok
         (self.home / "state/server/proxy").symlink_to("missing")
         self.purge(66)
         self.assertFalse((self.home / "called").exists())
+
+    def test_post_stop_revision_change(self):
+        (self.home / "drift").touch()
+        self.purge(66)
+
+    def test_coordinator_cannot_skip_program_removal(self):
+        (self.home / "wrong").touch()
+        self.purge(66)
 
     def test_clean_private_installation(self):
         self.purge(0)

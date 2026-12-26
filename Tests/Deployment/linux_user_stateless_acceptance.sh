@@ -379,7 +379,29 @@ with sqlite3.connect(sys.argv[1]) as db:
 db.close()
 print("PASS all eleven pending Docker operations blocked user purge before shutdown")
 PY
-"$engine" uninstall --retain-data
+verify_execution() {
+    python3 -I - "$work/execution.out" "$guardian" "$1" <<'PY'
+import json, pathlib, re, sys
+output, guardian, retention = sys.argv[1:]
+records = [json.loads(row.removeprefix("uninstall-execution ")) for row in pathlib.Path(output).read_text().splitlines()
+           if row.startswith("uninstall-execution ")]
+execution, = records
+plan, revision = execution["planId"], execution["planRevision"]
+assert re.fullmatch("uplan-[0-9a-f]{32}", plan) and re.fullmatch("[0-9a-f]{64}", revision)
+assert execution["succeeded"] and not execution["failed"] and not execution["notExecuted"]
+expected = [("FreezeConflictingWrites",plan),("ReverifyPlanRevision",revision),("VerifyRetainedIndependence",plan)]
+if guardian == "true":
+    expected.append(("RemovePrograms","executor.guardian"))
+expected.append(("RemovePrograms","platform.binaries"))
+if retention == "delete":
+    expected.append(("CleanPlatformData","platform.data"))
+assert [(row["stage"],row["targetId"],row["status"]) for row in execution["completed"]] == [
+    (stage,target,"Completed") for stage,target in expected]
+print("PASS user uninstall receipt", plan, retention, "guardian", guardian, len(expected))
+PY
+}
+"$engine" uninstall --retain-data > "$work/execution.out"
+verify_execution retain
 [[ ! -e "$data/server" && ! -e "$data/bin" && $(installation_id) == "$first" ]]
 cmp "$work/business.txt" "$state/server/retention-test"
 install_candidate
@@ -393,7 +415,8 @@ fi
 if [[ $guardian == true ]]; then
     python3 -I -B "$work/check-agent.py" "$state" "$engine" "$work" "$data" "$port" purge
 fi
-"$engine" uninstall --delete-data --confirm-delete-data
+"$engine" uninstall --delete-data --confirm-delete-data > "$work/execution.out"
+verify_execution delete
 [[ ! -e "$state" && ! -e "$work/config/relaxkonos" && ! -e "$work/cache/relaxkonos" && ! -e "$data/server" ]]
 [[ ! -e "$data/guardian" ]]
 install_candidate
@@ -403,5 +426,54 @@ echo "PASS fresh identity after explicit purge and independent data retained"
 if [[ ${4:-} == --authenticated ]]; then
     python3 -I -B "$auth_check" "$state" "$data" "$work" restore
     exec 8>&-
+fi
+if [[ $guardian == false && $# == 3 ]]; then
+    # Hold only this fixture's Core until the real stop signal is pending.
+    # Replace the manifest with identical bytes on a different inode before
+    # the coordinator can reverify the host. Keep the original for cleanup.
+    python3 -I - "$engine" "$state" "$data" <<'PY'
+import json, os, pathlib, signal, subprocess, sys, time
+engine, state, data = map(pathlib.Path, sys.argv[1:])
+pid = int((state/"run/server.pid").read_text())
+handle = os.pidfd_open(pid)
+proc = pathlib.Path("/proc", str(pid))
+binary = data/"server/current/server/RelaxKonOS.Server"
+assert proc.owner() == binary.owner() and (proc/"exe").samefile(binary)
+assert (proc/"stat").read_text().rsplit(") ",1)[1].split()[19] == (state/"run/server.starttime").read_text().strip()
+manifest = state/"install-manifest.json"
+saved = manifest.with_suffix(".original")
+copy = manifest.with_suffix(".replacement")
+with copy.open("xb") as target:
+    target.write(manifest.read_bytes())
+copy.chmod(0o600)
+try:
+    signal.pidfd_send_signal(handle,signal.SIGSTOP)
+    try:
+        command = subprocess.Popen([engine,"uninstall","--delete-data","--confirm-delete-data"],stdout=subprocess.PIPE)
+        for _ in range(1500):
+            if any(int(line.split()[1],16) & (1 << (signal.SIGTERM-1))
+                   for line in (proc/"status").read_text().splitlines() if line.startswith(("SigPnd:", "ShdPnd:"))):
+                break
+            assert command.poll() is None, "uninstall ended before stopping Core"
+            time.sleep(.01)
+        else:
+            raise AssertionError("missing stop signal")
+        manifest.rename(saved)
+        copy.rename(manifest)
+    finally:
+        signal.pidfd_send_signal(handle,signal.SIGCONT)
+    out, _ = command.communicate(timeout=50)
+    assert command.returncode == 66 and not (state/"run/server.pid").exists()
+    receipt, = [json.loads(row.removeprefix(b"uninstall-execution ")) for row in out.splitlines() if row.startswith(b"uninstall-execution ")]
+    assert not receipt["succeeded"] and [item["stage"] for item in receipt["completed"]] == ["FreezeConflictingWrites"]
+    assert [item["stage"] for item in receipt["failed"]] == ["ReverifyPlanRevision"]
+    assert [item["stage"] for item in receipt["notExecuted"]] == ["VerifyRetainedIndependence","RemovePrograms","CleanPlatformData"]
+    assert binary.is_file() and (state/"server/relaxkonos.db").is_file() and manifest.read_bytes() == saved.read_bytes()
+    print("PASS manifest replacement during stop prevented removal",receipt["planId"])
+finally:
+    os.close(handle)
+    if saved.exists():
+        saved.replace(manifest)
+PY
 fi
 "$engine" uninstall --delete-data --confirm-delete-data

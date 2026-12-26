@@ -104,7 +104,7 @@ internal static class UninstallImpactChecks
         var user = facts with
         {
             Target = target with { Mode = ServerInstallMode.LinuxUser }, Mode = ServerInstallMode.LinuxUser,
-            EngineHash = "8A174C41612978E33CA23F9A85C24998B104E29A6C025B1D83F6D1F27D616601",
+            EngineHash = "3197EAEFCCBF0C35EA72C627AD0E6579D542DE9433D8DDC4D284A08706DD01E9",
             PersonalIdentityMatches = Finding.Present, ManifestInScope = Finding.Present,
             GuardianBusy = Finding.Absent, DataBlocked = Finding.Absent,
             Roots = [Root(RootRole.Data, "/d"), Root(RootRole.Config, "/cfg"), Root(RootRole.State, "/state"), Root(RootRole.Cache, "/cache")],
