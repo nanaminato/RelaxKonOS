@@ -23,8 +23,8 @@ internal sealed record UninstallRules(string Id, bool LauncherKnown, bool Engine
         var engineKnown = source is EngineSource.Bundled or EngineSource.Installed &&
             (mode, engine?.ToUpperInvariant()) switch
             {
-                (ServerInstallMode.LinuxSystem, "B24D9C22E3C07292126FC61ECB203EE19CE0726E5B32A970D6FF19B6C6EA0E27") => true,
-                (ServerInstallMode.LinuxUser, "05818485988DCD9A831F4AB5D9794E690FFA2B5BE59F37EBD792035E811DB025") => true,
+                (ServerInstallMode.LinuxSystem, "099C91ADF2796BBF5B85512D405B9AF00AA8F26F225BAB2040F66797E20E5FB7") => true,
+                (ServerInstallMode.LinuxUser, "8597783DF2E63C2E5C26315A9C742B25AB4688BD4396C1425AE0200C4A8CEEAA") => true,
                 (ServerInstallMode.WindowsSystem or ServerInstallMode.WindowsUser,
                     "8FD10ED9ECAE4CAB5A9409FE4078EEEE64E4AA2B1E564FAA64F192607A00F413" or
                     "2707A8F830DC54770A8C9619D2317D4D621F2AA7BB9D1A2C500C339C7DBFD2EA") => true,

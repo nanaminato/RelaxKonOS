@@ -43,6 +43,9 @@ esac
 """
 MAINTENANCE = r"""#!/bin/bash
 set -eu
+if [[ $1 == coordinate-system-uninstall ]]; then
+    exec python3 -I /case/coordinator.py "$@"
+fi
 if [[ ${3:-} == --maintenance=check-component-state ]]; then
     [[ $1 == --contentRoot && $2 == /case/program/versions/1/server && ! -f /case/recovery ]] || exit 66
     [[ $4 == --maintenanceDataRoot && $5 == /case/data && $6 == --maintenanceComponents && -n $7 && $# == 7 ]] || exit 64
@@ -78,6 +81,48 @@ if ok:
     print('cleanup-ok ' + hashlib.sha256(content).hexdigest().upper())
 sys.exit(0 if ok else 70)
 PY
+"""
+
+
+COORDINATOR = r"""
+import json, pathlib, sys
+_, command, revision, retention, choice, program, data = sys.argv
+assert (command,program,data)==("coordinate-system-uninstall","/case/program","/case/data")
+root = pathlib.Path("/case")
+plan = "uplan-" + "a"*32
+print("plan",json.dumps(dict(planId=plan,revision=revision,retention=retention,guardian=choice)),flush=True)
+steps = [("freeze","FreezeConflictingWrites",plan),("revision","ReverifyPlanRevision",revision),
+         ("independence","VerifyRetainedIndependence",plan)]
+if choice=="remove":
+    steps.append(("guardian","RemovePrograms","executor.guardian"))
+steps.append(("programs","RemovePrograms","platform.binaries"))
+if retention=="delete":
+    steps.append(("data","CleanPlatformData","platform.data"))
+done,failed,pending=[],[],[]
+for name,stage,target in steps:
+    if failed:
+        pending.append(dict(stage=stage,targetId=target,status="NotExecuted"))
+        continue
+    if name=="freeze" and (root/"wrong-step").exists():
+        print("data",flush=True)
+        sys.exit(66)
+    print(name,flush=True)
+    result = input()
+    if result == name+" ready":
+        assert name in ("guardian","programs","data") and retention=="delete"
+        allow = not (root/("block-"+name)).exists()
+        print(name+(" approved" if allow else " denied"),flush=True)
+        result = input()
+        if not allow:
+            assert result==name+" failed"
+    if result == name+" failed":
+        failed.append(dict(stage=stage,targetId=target,status="Failed"))
+    else:
+        assert result == name+" "+(revision if name=="revision" else "ok")
+        done.append(dict(stage=stage,targetId=target,status="Completed"))
+print("receipt",json.dumps(dict(planId=plan,planRevision=revision,succeeded=not failed,
+                                 completed=done,failed=failed,notExecuted=pending)))
+sys.exit(66 if failed else 0)
 """
 
 
@@ -129,6 +174,7 @@ class RetainedComponentChecks(unittest.TestCase):
             (directory / "RelaxKonOS.Guardian.Agent").chmod(0o755)
         (self.data / "guardian/program.sha256").chmod(0o600)
         server = self.program / "versions/1/server/RelaxKonOS.Server"
+        (root / "coordinator.py").write_text(COORDINATOR)
         server.write_text(MAINTENANCE)
         server.chmod(0o755)
         self.database = self.data / "server/relaxkonos.db"
@@ -138,6 +184,7 @@ class RetainedComponentChecks(unittest.TestCase):
         self.identity = "".join(f"{key}={value}\n" for key, value in zip(
             ["Jwt__Secret", "Observability__InstanceId", "Observability__AuditHmacKey"], self.keys))
         (root / "etc/relaxkonos/server.env").write_text(self.identity + "Transient=omit\n")
+        (root / "etc/relaxkonos/server.env").chmod(0o600)
         (root / "etc/relaxkonos/guardian.env").write_text("fixture")
         (root / "systemctl").write_text(SYSTEMCTL)
         (root / "systemctl").chmod(0o755)
@@ -237,6 +284,41 @@ class RetainedComponentChecks(unittest.TestCase):
             "--data-root", "/case/data", "--expected-installation-id", self.installation, "--non-interactive", *args],
             capture_output=True, text=True, timeout=25)
         self.assertEqual(result.returncode, expected, result.stderr)
+        if expected == 0 or "uninstall-execution " in result.stdout:
+            receipt, = [json.loads(line.removeprefix("uninstall-execution ")) for line in result.stdout.splitlines()
+                        if line.startswith("uninstall-execution ")]
+            self.assertEqual(receipt["succeeded"], expected == 0)
+            return receipt
+
+    def test_coordinator_cannot_request_data_before_freeze(self):
+        (self.root / "wrong-step").touch()
+        self.uninstall("--remove-data", expected=66)
+        self.assertNotIn("stop ", (self.root / "calls").read_text())
+        self.assertTrue(self.program.exists() and self.database.exists())
+
+    def test_guardian_denial_preserves_binaries_and_database(self):
+        (self.root / "block-guardian").touch()
+        receipt = self.uninstall("--remove-data", expected=66)
+        self.assertEqual(receipt["failed"][0]["targetId"], "executor.guardian")
+        self.assertEqual(len(receipt["notExecuted"]), 2)
+        self.assertTrue(self.program.exists() and self.database.exists() and (self.data/"guardian/program").exists())
+
+    def test_purge_denial_after_program_removal(self):
+        (self.root / "block-data").touch()
+        receipt = self.uninstall("--remove-data", expected=66)
+        self.assertEqual(receipt["failed"][0]["targetId"], "platform.data")
+        self.assertEqual(receipt["completed"][-1]["targetId"], "platform.binaries")
+        self.assertFalse(self.program.exists())
+        self.assertEqual(self.database.read_text(), "ownership")
+        self.assertTrue((self.data/"deployment/server.env").read_text() == self.identity)
+        self.assertFalse(json.loads(self.record.read_text())["installed"])
+
+    def test_redirected_recovery_directory_stops_before_freeze(self):
+        (self.data/"deployment").symlink_to(self.data/"server", target_is_directory=True)
+        for flags in ([], ["--remove-data"]):
+            self.uninstall(*flags, expected=66)
+        self.assertFalse((self.data/"server/server.env").exists())
+        self.assertFalse((self.root/"calls").exists())
 
     def test_unapproved_override_or_stale_unit_blocks_before_stop(self):
         for flag in ("reload", "override"):
@@ -325,7 +407,7 @@ class RetainedComponentChecks(unittest.TestCase):
     def test_interrupted_component_cleanup_blocks_before_stop(self):
         for base in (self.data, self.data / "server"):
             transaction = base / "deployment/pending-transaction.json"
-            transaction.parent.mkdir(exist_ok=True)
+            transaction.parent.mkdir(mode=0o700, exist_ok=True)
             transaction.write_bytes(b"pending")
             self.uninstall("--remove-components", "frp", expected=66)
             self.uninstall("--remove-data", "--remove-components", "mihomo", expected=66)

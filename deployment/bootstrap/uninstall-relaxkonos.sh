@@ -64,14 +64,16 @@ DATA_ROOT="$(realpath -m -- "$DATA_ROOT")"
 
 state_file="$DATA_ROOT/install-state.json"
 removal_revision=
+platform_revision=
+remaining_revision=
 # Only an active system installation can own the units below.
 
 # Compare both roots, the active payload and every managed unit before stopping anything.
 check_removal() {
   local observed
-  observed=$(python3 -I - "$INSTALL_ROOT" "$DATA_ROOT" "$EXPECTED_INSTALLATION_ID" "$REMOVE_DATA" "$KEEP_GUARDIAN" "$REMOVE_COMPONENTS" "${1:-verify}" "$removal_revision" <<'PY'
+  observed=$(python3 -I - "$INSTALL_ROOT" "$DATA_ROOT" "$EXPECTED_INSTALLATION_ID" "$REMOVE_DATA" "$KEEP_GUARDIAN" "$REMOVE_COMPONENTS" "${1:-verify}" "$removal_revision" "$platform_revision" "$remaining_revision" <<'PY'
 import hashlib, json, os, re, stat, subprocess, sys
-program, data, expected, purge, keep, selected, phase, previous = sys.argv[1:]
+program, data, expected, purge, keep, selected, phase, previous, platform_revision, remaining_revision = sys.argv[1:]
 def require(ok, message="Installation identity or ownership could not be verified.", code=65):
     if not ok:
         sys.exit(fail(message, code))
@@ -91,15 +93,23 @@ def read(path):
 def guard(condition):
     require(condition, "Unresolved transaction, workload, mount or retained component dependency.", 66)
 try:
-    for path in (program, data, program+"/versions"):
+    installed = phase != "remaining"
+    detached = phase in ("platform", "remaining") and keep == "false"
+    guard(phase in ("verify", "detach", "platform", "remaining"))
+    guard(phase == "verify" or (previous and platform_revision and remaining_revision))
+    if not installed:
+        guard(not os.path.lexists(program) and not os.path.lexists("/usr/local/lib/relaxkonos"))
+    for path in ((program, data, program+"/versions") if installed else (data,)):
         st = os.lstat(path)
         require(path != "/" and stat.S_ISDIR(st.st_mode) and st.st_uid == 0 and not st.st_mode & 0o022)
     # Bind stable identities only. Logs, live database contents and unit state
     # legitimately change during shutdown and are checked separately.
-    def revision():
-        evidence = [program, data, purge, keep, selected]
+    def revision(removed=()):
+        evidence = [program, data, purge, keep, selected, recovery_identity]
         for path in sorted(paths):
             try:
+                if path in removed:
+                    raise FileNotFoundError()
                 info = os.lstat(path)
             except FileNotFoundError:
                 evidence.append([path, None])
@@ -121,35 +131,64 @@ try:
     record = read(data+"/install-state.json")
     require(record["schemaVersion"] == 2 and record["installed"] is True and record["mode"] == "linuxSystem")
     require(record["installRoot"] == program and record["dataRoot"] == data)
-    if purge != "true":
+    # Keep a recovery identity until the data step is actually approved.
+    # Its directory must never redirect a privileged write.
+    deployment = data+"/deployment"
+    if os.path.lexists(deployment):
+        folder = os.lstat(deployment)
+        guard(stat.S_ISDIR(folder.st_mode) and not folder.st_uid and not folder.st_mode & 0o022)
+    def identity_digest(path):
         import base64, uuid
-        with open("/etc/relaxkonos/server.env", encoding="utf-8") as env:
+        info = os.lstat(path)
+        guard(stat.S_ISREG(info.st_mode) and not info.st_uid and not info.st_mode & 0o077 and info.st_nlink == 1)
+        with open(path, encoding="utf-8") as env:
             items = [line.rstrip("\n").split("=", 1) for line in env if "=" in line]
         keys = unique(items)
         guard(len(base64.b64decode(keys["Jwt__Secret"], validate=True)) >= 32)
         guard(len(base64.b64decode(keys["Observability__AuditHmacKey"], validate=True)) >= 32)
         guard(uuid.UUID(keys["Observability__InstanceId"]).int != 0)
+        return hashlib.sha256(json.dumps([keys[n] for n in ("Jwt__Secret","Observability__InstanceId","Observability__AuditHmacKey")]).encode()).hexdigest()
+    recovery_identity = identity_digest("/etc/relaxkonos/server.env" if installed else deployment+"/server.env")
     require(re.fullmatch(r"rki-[0-9a-f]{32}", record["installationId"]) and (not expected or expected == record["installationId"]))
     # The installed maintenance host has no complete SMB ownership and physical
     # reference provider. Do not stop any unit for a cleanup it cannot verify.
     require("smb" not in selected.split(","), "deployment.smb_references_unknown", 66)
     version = record["version"]
     require(re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z._-]{0,63}", version))
-    require(os.readlink(program+"/current") == "versions/"+version)
+    if installed:
+        require(os.readlink(program+"/current") == "versions/"+version)
     active = program+"/versions/"+version
     require(os.path.realpath(active) == active)
     paths.update([active, active+"/server", active+"/server/RelaxKonOS.Server",
                   active+"/server/RelaxKonOS.Server.dll", data+"/guardian/program/RelaxKonOS.Guardian.Agent",
                   "/usr/local/lib/relaxkonos/privileged-helper/RelaxKonOS.PrivilegedHelper"])
+    agent_paths = {"/etc/systemd/system/relaxkonos-guardian.service", "/etc/relaxkonos/guardian.env",
+                   data+"/guardian/program", data+"/guardian/program.sha256", data+"/guardian/registration.sha256",
+                   data+"/guardian/program/RelaxKonOS.Guardian.Agent"}
+    paths.update(agent_paths)
+    # Precompute the only two allowed changes. The data root, active
+    # installation record and any retained Agent keep their original identity.
+    removed = agent_paths if keep == "false" else set()
+    preserved = {data, data+"/server", data+"/install-state.json", data+"/guardian"}
+    if keep == "true":
+        preserved.update(agent_paths)
     observed = revision()
+    platform = revision(removed)
+    remaining = revision(paths - preserved)
     guard(record == read(data+"/install-state.json"))
-    require(not previous or observed == previous, "Deployment changed since uninstall review.", 66)
+    expected_revision = remaining_revision if not installed else platform_revision if phase == "platform" else previous
+    require(not expected_revision or observed == expected_revision, "Deployment changed since uninstall review.", 66)
+    guard(not platform_revision or not installed or platform_revision == platform)
+    guard(not remaining_revision or remaining_revision == remaining)
     for unit, binary in (("server", active+"/server/RelaxKonOS.Server"),
                          ("proxy-expiry", active+"/server/RelaxKonOS.Server"),
                          ("guardian", data+"/guardian/program/RelaxKonOS.Guardian.Agent"),
                          ("privileged-helper", "/usr/local/lib/relaxkonos/privileged-helper/RelaxKonOS.PrivilegedHelper")):
         name = "relaxkonos-"+unit+".service"
         fragment = "/etc/systemd/system/"+name
+        if (unit == "guardian" and detached) or (not installed and unit != "guardian"):
+            guard(not os.path.lexists(fragment))
+            continue
         actual = subprocess.check_output(["systemctl", "show", name, "-p", "FragmentPath", "--value"], text=True).strip()
         if unit == "guardian" and record["guardianEnabled"] is False and not actual:
             require(not os.path.lexists(fragment))
@@ -168,6 +207,9 @@ try:
         for suffix in ("timer", "service"):
             name = f"relaxkonos-{job}." + suffix
             fragment = "/etc/systemd/system/"+name
+            if not installed:
+                guard(not os.path.lexists(fragment))
+                continue
             def prop(key):
                 return subprocess.check_output(["systemctl", "show", name, "-p", key, "--value"], text=True).strip()
             require(prop("FragmentPath") == fragment and not os.path.islink(fragment) and not prop("DropInPaths"))
@@ -212,7 +254,7 @@ try:
     marker = "/etc/relaxkonos/guardian.detached"
     guardian = data+"/guardian"
     import tempfile
-    if record["guardianEnabled"] or os.path.lexists(guardian+"/program"):
+    if not detached and (record["guardianEnabled"] or os.path.lexists(guardian+"/program")):
         def trusted(path, directory=False):
             st = os.lstat(path)
             guard((stat.S_ISDIR if directory else stat.S_ISREG)(st.st_mode) and st.st_uid == 0
@@ -240,7 +282,7 @@ try:
         trusted(guardian+"/program.sha256")
         with open(guardian+"/program.sha256") as f:
             guard(image == f.read().strip())
-        if record["guardianEnabled"]:
+        if installed and record["guardianEnabled"]:
             guard(image == digest(active+"/guardian"))
     if keep != "true":
         guard(not os.path.lexists(marker))
@@ -267,9 +309,11 @@ try:
         guard(values["RELAXKONOS_GUARDIAN_DATA_DIR"] == guardian)
         guard(values["RELAXKONOS_GUARDIAN_PIPE"] == "relaxkonos-guardian" and
               values["RELAXKONOS_GUARDIAN_SERVER_SERVICE"] == "relaxkonos-server.service")
-        guard(subprocess.run([active+"/server/RelaxKonOS.Server","guardian-health","--environment-file",
+        guard(not installed or subprocess.run([active+"/server/RelaxKonOS.Server","guardian-health","--environment-file",
                               "/etc/relaxkonos/server.env"],stdout=subprocess.DEVNULL,timeout=15).returncode == 0)
         guard(prop("MainPID") == pid)
+        if not installed:
+            guard(os.path.lexists(marker))
         if os.path.lexists(marker):
             guard(read(marker) == config)
     if os.path.lexists(guardian):
@@ -296,12 +340,12 @@ try:
             else:
                 guard(all(t["state"] in ("cancelled","succeeded","failed","timedOut","interrupted") for t in tasks))
     targets = [program, "/usr/local/lib/relaxkonos", guardian]
-    if selected or purge == "true":
+    if installed and (selected or purge == "true"):
         import pwd
         account = subprocess.check_output(["systemctl","show","relaxkonos-server.service","-p","User","--value"],
                                           text=True).strip()
         owner = pwd.getpwnam(account)
-    if selected:
+    if installed and selected:
         # An interrupted removal must be reconciled before another selection is attempted.
         for base in (data, data+"/server"):
             directory = base+"/deployment"
@@ -326,11 +370,12 @@ try:
                 "Module recovery, unreadable state or retained runtime files prevent component cleanup.", 66)
     if purge == "true":
         targets.append(data)
-        result = subprocess.run([active+"/server/RelaxKonOS.Server", "check-data-purge", data+"/server"],
-                                cwd="/", env={"PATH":"/usr/bin:/bin"}, user=owner.pw_uid, group=owner.pw_gid,
-                                extra_groups=[] if owner.pw_uid else None, capture_output=True, timeout=20)
-        require(result.returncode == 0 and result.stdout.strip() == b"purge-check-ok",
-                "Pending operations or unreadable host database. Data was preserved.", 66)
+        if installed:
+            result = subprocess.run([active+"/server/RelaxKonOS.Server", "check-data-purge", data+"/server"],
+                                    cwd="/", env={"PATH":"/usr/bin:/bin"}, user=owner.pw_uid, group=owner.pw_gid,
+                                    extra_groups=[] if owner.pw_uid else None, capture_output=True, timeout=20)
+            require(result.returncode == 0 and result.stdout.strip() == b"purge-check-ok",
+                    "Pending operations or unreadable host database. Data was preserved.", 66)
         for base in (data, data+"/server"):
             # A query may leave an empty lock. Every other control artifact
             # (including additional instance ledgers) belongs to the database.
@@ -389,7 +434,14 @@ try:
             separator = fields.index("-", 6)
             verify(separator + 3 < len(fields))
             namespace = fields[separator + 1] == "nsfs" and re.fullmatch(r"[a-z]+:\[[0-9]+\]", fields[3])
-            table.append((fields[2], None if namespace else decode(fields[3]), decode(fields[4])))
+            # systemd-nspawn binds unlinked tmpfs files over proc entries.
+            # Preserve that uncertainty for the whole device and the destination.
+            origin = fields[3]
+            if fields[separator + 1] == "tmpfs" and origin.endswith("//deleted"):
+                source = decode(origin[:-len("//deleted")]) + "//deleted"
+            else:
+                source = None if namespace else decode(origin)
+            table.append((fields[2], source, decode(fields[4])))
         verify(any(point == "/" for _, _, point in table))
         for target in roots:
             verify(target.startswith("/") and target != "/" and os.path.normpath(target) == target)
@@ -397,7 +449,8 @@ try:
             parents = [row for row in table if inside(target, row[2])]
             device, source, point = max(parents, key=lambda row: len(row[2]))
             verify(sum(row[2] == point for row in parents) == 1)
-            verify(source is not None)
+            verify(source is not None and not any(other == device and origin is not None and origin.endswith("//deleted")
+                                                  for other, origin, _ in table))
             physical = os.path.join(source, os.path.relpath(target, point))
             for other, origin, destination in table:
                 if origin is None or device != other or inside(target, destination):
@@ -406,7 +459,7 @@ try:
     with open("/proc/self/mountinfo", encoding="utf-8") as mounts:
         check_mount_scope(mounts, targets, guard)
     guard(observed == revision())
-    print(observed)
+    print(observed, platform, remaining)
     if phase == "detach" and keep == "true" and not os.path.lexists(marker):
         with tempfile.NamedTemporaryFile(mode="w", dir="/etc/relaxkonos", delete=False) as f:
             json.dump(config, f)
@@ -422,8 +475,10 @@ except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError):
     sys.exit(fail("Installation or retained resource state is unreadable.", 65))
 PY
   ) || return $?
-  [[ $observed =~ ^[0-9a-f]{64}$ ]] || return 66
-  removal_revision=$observed
+  [[ $observed =~ ^[0-9a-f]{64}\ [0-9a-f]{64}\ [0-9a-f]{64}$ ]] || return 66
+  if [[ -z $removal_revision ]]; then
+    read -r removal_revision platform_revision remaining_revision <<< "$observed"
+  fi
 }
 check_removal
 
@@ -436,16 +491,9 @@ if [[ "$NON_INTERACTIVE" == false ]]; then
   [[ "$confirmation" =~ ^([yY]|[yY][eE][sS])$ ]] || exit 0
 fi
 
-# Keep independent services running. Recheck workload state after submission has stopped.
-units=(relaxkonos-server.service relaxkonos-proxy-expiry.service relaxkonos-certificate-renewal.timer relaxkonos-postgresql-backup.timer relaxkonos-subscription-refresh.timer)
-if [[ "$KEEP_GUARDIAN" != true && -f /etc/systemd/system/relaxkonos-guardian.service ]]; then units+=(relaxkonos-guardian.service); fi
-units+=(relaxkonos-privileged-helper.service)
-check_removal detach
-systemctl stop relaxkonos-certificate-renewal.timer relaxkonos-postgresql-backup.timer relaxkonos-subscription-refresh.timer || exit 70
-check_removal
-systemctl stop relaxkonos-server.service || exit 70
-check_removal
-if [[ -n "$REMOVE_COMPONENTS" ]]; then
+# The component operation has its own plan, Helper lease and durable receipt.
+# Require its verified outcome before removing any platform executors.
+cleanup_selected_components() {
   # Keep Helper and ownership records available until every cleanup step succeeds.
   for unit in relaxkonos-server.service relaxkonos-guardian.service; do
     if systemctl is-active --quiet "$unit" && ! systemctl stop "$unit"; then
@@ -513,61 +561,96 @@ try:
 except (OSError, ValueError, KeyError, TypeError, AttributeError):
     sys.exit(70)
 PY
+}
+
+units=(relaxkonos-server.service relaxkonos-proxy-expiry.service relaxkonos-certificate-renewal.timer relaxkonos-postgresql-backup.timer relaxkonos-subscription-refresh.timer relaxkonos-privileged-helper.service)
+choice=absent
+if [[ $KEEP_GUARDIAN == true ]]; then
+  choice=keep
+elif [[ -f /etc/systemd/system/relaxkonos-guardian.service || -d $DATA_ROOT/guardian/program ]]; then
+  choice=remove
 fi
-systemctl stop "${units[@]}" || exit 70
-for unit in "${units[@]}"; do
-  [[ $(systemctl show "$unit" -p ActiveState --value) == inactive ]] || exit 70
-done
-check_removal
-if [[ "$REMOVE_DATA" == false ]]; then
+stopping=("${units[@]}")
+if [[ $choice == remove && -f /etc/systemd/system/relaxkonos-guardian.service ]]; then
+  stopping+=(relaxkonos-guardian.service)
+fi
+
+freeze_system() {
+  check_removal detach
+  systemctl stop relaxkonos-certificate-renewal.timer relaxkonos-postgresql-backup.timer relaxkonos-subscription-refresh.timer || exit 70
+  check_removal
+  systemctl stop relaxkonos-server.service || exit 70
+  check_removal
+  if [[ -n $REMOVE_COMPONENTS ]]; then cleanup_selected_components; fi
+  systemctl stop "${stopping[@]}" || exit 70
+}
+
+require_stopped() {
+  local unit
+  for unit in "$@"; do
+    [[ $(systemctl show "$unit" -p ActiveState --value) == inactive ]] || exit 70
+  done
+}
+
+confirm_purge_step() {
+  local response
+  [[ $REMOVE_DATA == true ]] || return 0
+  printf '%s ready\n' "$1" >&"$writer"
+  IFS= read -r -t 30 -n 64 -u "$reader" response && [[ $response == "$1 approved" ]] || exit 66
+}
+
+remove_system_guardian() {
+  [[ $choice == remove ]] || exit 66
+  check_removal
+  require_stopped "${stopping[@]}"
+  confirm_purge_step guardian
+  if [[ -f /etc/systemd/system/relaxkonos-guardian.service ]]; then
+    systemctl disable relaxkonos-guardian.service || exit 70
+    rm -f -- /etc/systemd/system/relaxkonos-guardian.service
+    systemctl daemon-reload
+  fi
+  rm -f -- /etc/relaxkonos/guardian.env
+  rm -rf -- "$DATA_ROOT/guardian/program"
+  rm -f -- "$DATA_ROOT/guardian/program.sha256" "$DATA_ROOT/guardian/registration.sha256"
+}
+
+remove_system_programs() {
+  check_removal platform
+  require_stopped "${units[@]}"
+  confirm_purge_step programs
+  # A refused data step must still allow reinstall with the original keys.
   install -d -o root -g root -m 0700 "$DATA_ROOT/deployment"
   retained="$(mktemp "$DATA_ROOT/deployment/server.env.XXXXXXXX")"
   grep -E '^(Jwt__Secret|Observability__InstanceId|Observability__AuditHmacKey)=' /etc/relaxkonos/server.env > "$retained"
   [[ $(wc -l < "$retained") == 3 ]] || exit 70
   mv -fT -- "$retained" "$DATA_ROOT/deployment/server.env"
-fi
-systemctl disable "${units[@]}" || exit 70
-rm -f -- /etc/systemd/system/relaxkonos-certificate-renewal.service /etc/systemd/system/relaxkonos-postgresql-backup.service /etc/systemd/system/relaxkonos-subscription-refresh.service
-for unit in "${units[@]}"; do rm -f -- "/etc/systemd/system/$unit"; done
-systemctl daemon-reload
+  systemctl disable "${units[@]}" || exit 70
+  rm -f -- /etc/systemd/system/relaxkonos-certificate-renewal.service /etc/systemd/system/relaxkonos-postgresql-backup.service /etc/systemd/system/relaxkonos-subscription-refresh.service
+  for unit in "${units[@]}"; do rm -f -- "/etc/systemd/system/$unit"; done
+  systemctl daemon-reload
 
-[[ ! -e "$INSTALL_ROOT" ]] || rm -rf -- "$INSTALL_ROOT"
+  [[ ! -e "$INSTALL_ROOT" ]] || rm -rf -- "$INSTALL_ROOT"
 
-rm -rf -- /usr/local/lib/relaxkonos
-rm -f -- /etc/sudoers.d/relaxkonos-helpers
-if [[ -f /etc/pam.d/relaxkonos ]]; then
-  if grep -Fqx '# Managed by RelaxKonOS PAM authentication service.' /etc/pam.d/relaxkonos; then
-    rm -f -- /etc/pam.d/relaxkonos
-  else
-    echo 'Preserving unmanaged /etc/pam.d/relaxkonos.' >&2
+  rm -rf -- /usr/local/lib/relaxkonos
+  rm -f -- /etc/sudoers.d/relaxkonos-helpers
+  if [[ -f /etc/pam.d/relaxkonos ]]; then
+    if grep -Fqx '# Managed by RelaxKonOS PAM authentication service.' /etc/pam.d/relaxkonos; then
+      rm -f -- /etc/pam.d/relaxkonos
+    else
+      echo 'Preserving unmanaged /etc/pam.d/relaxkonos.' >&2
+    fi
   fi
-fi
-if [[ "$KEEP_GUARDIAN" != true ]]; then
-  rm -f -- /etc/relaxkonos/guardian.env
-  if [[ "$REMOVE_DATA" != true && -d "$DATA_ROOT/guardian/program" ]]; then
-    rm -rf -- "$DATA_ROOT/guardian/program"
-    rm -f -- "$DATA_ROOT/guardian/program.sha256" "$DATA_ROOT/guardian/registration.sha256"
-  fi
-fi
-rm -f -- /etc/relaxkonos/{server.env,privileged-helper.json,module-host.json,privileged-services,frp-archive-root,docker-access-user}
-rm -f -- /etc/relaxkonos/privileged-helper-roots{,-administrator,-root}
-# /etc/relaxkonos/proxy is component data, not a Server deployment file.
-# Do not erase it when removing the Server.
-rmdir -- /etc/relaxkonos 2>/dev/null || true
+  rm -f -- /etc/relaxkonos/{server.env,privileged-helper.json,module-host.json,privileged-services,frp-archive-root,docker-access-user}
+  rm -f -- /etc/relaxkonos/privileged-helper-roots{,-administrator,-root}
+  # /etc/relaxkonos/proxy is component data, not a Server deployment file.
+  # Do not erase it when removing the Server.
+  rmdir -- /etc/relaxkonos 2>/dev/null || true
 
-if [[ "$REMOVE_DATA" == true ]]; then
-  # Delete only the data root recorded by the installation; a caller-supplied path is never trusted.
-  if [[ "$KEEP_GUARDIAN" == true ]]; then
-    # The root itself and the independent Guardian subtree are not deletion targets.
-    find "$DATA_ROOT" -mindepth 1 -maxdepth 1 ! -name guardian -exec rm -rf -- {} +
-    [[ -f "$DATA_ROOT/guardian/program/RelaxKonOS.Guardian.Agent" ]] &&
-      systemctl is-active --quiet relaxkonos-guardian.service || exit 70
-    echo 'Removed platform data. Independent Guardian and its state remain active.'
-  else
-    [[ ! -e "$DATA_ROOT" ]] || rm -rf -- "$DATA_ROOT"
-    echo 'RelaxKonOS services, program files, and data were removed.'
-  fi
-else
+  check_removal remaining
+  if [[ $REMOVE_DATA == false ]]; then mark_uninstalled; fi
+}
+
+mark_uninstalled() {
   python3 -I - "$state_file" <<'PY'
 import json, os, sys, tempfile
 path = sys.argv[1]
@@ -581,5 +664,145 @@ with tempfile.NamedTemporaryFile(mode="w", dir=os.path.dirname(path), delete=Fal
     os.fsync(out.fileno())
 os.replace(out.name, path)
 PY
+}
+
+remove_system_data() {
+  [[ $REMOVE_DATA == true ]] || exit 66
+  check_removal remaining
+  # If the last ledger check refuses deletion, the verified binaries
+  # are already gone. A normal reinstall must be able to reuse this data.
+  mark_uninstalled
+  confirm_purge_step data
+  # Delete only the data root recorded by the installation; a caller-supplied path is never trusted.
+  if [[ "$KEEP_GUARDIAN" == true ]]; then
+    # The root itself and the independent Guardian subtree are not deletion targets.
+    find "$DATA_ROOT" -mindepth 1 -maxdepth 1 ! -name guardian -exec rm -rf -- {} +
+    [[ -f "$DATA_ROOT/guardian/program/RelaxKonOS.Guardian.Agent" ]] &&
+      systemctl is-active --quiet relaxkonos-guardian.service || exit 70
+    [[ -z $(find "$DATA_ROOT" -mindepth 1 -maxdepth 1 ! -name guardian -print -quit) ]] || exit 70
+  else
+    [[ ! -e "$DATA_ROOT" ]] || rm -rf -- "$DATA_ROOT"
+    [[ ! -e "$DATA_ROOT" && ! -L "$DATA_ROOT" ]] || exit 70
+  fi
+}
+
+system_uninstall_step() {
+  case "$1" in
+    freeze) freeze_system ;;
+    revision) check_removal ;;
+    independence) require_stopped "${stopping[@]}"; check_removal ;;
+    guardian) remove_system_guardian ;;
+    programs) remove_system_programs ;;
+    data) remove_system_data ;;
+    *) exit 66 ;;
+  esac
+}
+
+# Recheck before executing the installed coordinator. Drop to the service
+# account with no inherited descriptors, deployment environment or secrets.
+check_removal
+retention=retain
+if [[ $REMOVE_DATA == true ]]; then retention=delete; fi
+steps=(freeze revision independence)
+if [[ $choice == remove ]]; then steps+=(guardian); fi
+steps+=(programs)
+if [[ $REMOVE_DATA == true ]]; then steps+=(data); fi
+coproc SYSTEM_PLAN {
+  exec python3 -I -c '
+import os,pwd,subprocess,sys
+account = subprocess.check_output(["systemctl","show","relaxkonos-server.service","-p","User","--value"], text=True).strip()
+owner = pwd.getpwnam(account)
+os.chdir("/")
+os.closerange(3, 1048576)
+if owner.pw_uid:
+    os.setgroups([])
+os.setgid(owner.pw_gid)
+os.setuid(owner.pw_uid)
+binary = os.path.realpath(sys.argv[4]+"/current/server/RelaxKonOS.Server")
+os.execve(binary, [binary,"coordinate-system-uninstall",*sys.argv[1:]], {"PATH":"/usr/bin:/bin"})
+' "$removal_revision" "$retention" "$choice" "$INSTALL_ROOT" "$DATA_ROOT"
+}
+coordinator=$SYSTEM_PLAN_PID
+exec {reader}<&"${SYSTEM_PLAN[0]}" {writer}>&"${SYSTEM_PLAN[1]}"
+status=0
+result=0
+IFS= read -r -t 30 -n 16384 -u "$reader" line || exit 66
+[[ $line == "plan "* ]] || exit 66
+plan_id=$(python3 -I - "$removal_revision" "$retention" "$choice" "${line#plan }" <<'PY'
+import json, re, sys
+revision, retention, guardian, line = sys.argv[1:]
+plan = json.loads(line)
+identifier = plan["planId"]
+if not re.fullmatch("uplan-[0-9a-f]{32}", identifier) or plan != dict(
+        planId=identifier, revision=revision, retention=retention, guardian=guardian):
+    sys.exit(66)
+print(identifier)
+PY
+) || exit 66
+for step in "${steps[@]}"; do
+  IFS= read -r -t 30 -n 16384 -u "$reader" line || exit 66
+  # A blocked post-stop ledger inspection fails revision even when the
+  # engine confirmed the system installation. No independence request follows.
+  if [[ $step == independence && $retention == delete && $line == "receipt "* ]]; then
+    result=66
+    step=revision
+    break
+  fi
+  [[ $line == "$step" ]] || exit 66
+  # Keep errexit inside the action. An if-condition around a shell
+  # function would suppress errexit even inside nested calls.
+  set +e
+  (set -e; system_uninstall_step "$step")
+  result=$?
+  set -e
+  if (( result == 0 )); then
+    if [[ $step == revision ]]; then
+      printf 'revision %s\n' "$removal_revision" >&"$writer"
+    else
+      printf '%s ok\n' "$step" >&"$writer"
+    fi
+  else
+    printf '%s failed\n' "$step" >&"$writer"
+    break
+  fi
+done
+if [[ $line != "receipt "* ]]; then
+  IFS= read -r -t 30 -n 16384 -u "$reader" line && [[ $line == "receipt "* ]] || exit 66
+fi
+wait "$coordinator" || status=$?
+(( (result == 0 && status == 0) || (result != 0 && status == 66) )) || exit 66
+python3 -I - "$plan_id" "$removal_revision" "$choice" "$retention" "$result" "$step" "${line#receipt }" <<'PY' || exit 66
+import json, sys
+plan, revision, guardian, retention, result, last, line = sys.argv[1:]
+receipt = json.loads(line)
+expected = [("freeze","FreezeConflictingWrites",plan), ("revision","ReverifyPlanRevision",revision),
+            ("independence","VerifyRetainedIndependence",plan)]
+if guardian == "remove":
+    expected.append(("guardian","RemovePrograms","executor.guardian"))
+expected.append(("programs","RemovePrograms","platform.binaries"))
+if retention == "delete":
+    expected.append(("data","CleanPlatformData","platform.data"))
+def require(ok):
+    if not ok:
+        sys.exit(66)
+require(receipt["planId"] == plan and receipt["planRevision"] == revision and receipt["succeeded"] is (result == "0"))
+groups = {"Completed":[], "Failed":[], "NotExecuted":[]}
+status = "Completed"
+for name, stage, target in expected:
+    if result != "0" and name == last:
+        status = "Failed"
+    groups[status].append((stage, target, status))
+    if status == "Failed":
+        status = "NotExecuted"
+for key, group in (("completed","Completed"),("failed","Failed"),("notExecuted","NotExecuted")):
+    require([(row["stage"], row["targetId"], row["status"]) for row in receipt[key]] == groups[group])
+print("uninstall-execution " + json.dumps(receipt,separators=(",",":")))
+PY
+if (( result != 0 )); then exit "$result"; fi
+if [[ $REMOVE_DATA == false ]]; then
   echo "RelaxKonOS services and program files were removed. Data was kept at: $DATA_ROOT"
+elif [[ $choice == keep ]]; then
+  echo 'Removed platform data. Independent Guardian and its state remain active.'
+else
+  echo 'RelaxKonOS services, program files, and data were removed.'
 fi

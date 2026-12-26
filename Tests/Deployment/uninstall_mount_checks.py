@@ -67,6 +67,16 @@ class MountScope(unittest.TestCase):
         self.check([root, ns.replace("net:[123]", "invalid")])
         self.check([root, ns.replace("- nsfs", "- ext4")])
 
+    def test_unlinked_tmpfs_bind_in_private_boot(self):
+        root = mount("/", "/")
+        overlay = "5 2 0:68 /.#proc-kmsgabc//deleted /proc/kmsg ro - tmpfs tmpfs rw"
+        self.check([root, overlay], True)
+        self.check([root, overlay.replace("/proc/kmsg", "/var/data/test")])
+        self.check([root, overlay.replace("0:68", "8:2")])
+        self.check([root, overlay.replace("tmpfs", "ext4")])
+        self.check([root, overlay.replace("/.#proc", "/../.#proc")])
+        self.check([root, overlay.replace("/proc/kmsg", "/proc/kmsg//deleted")])
+
     def test_unknown_namespace(self):
         self.check([])
         self.check([mount("/", "/"), "malformed"])

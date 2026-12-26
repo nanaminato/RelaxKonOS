@@ -47,7 +47,14 @@ def mount_boundaries():
         separator = fields.index("-", 6)
         require(separator + 3 < len(fields))
         namespace = fields[separator + 1] == "nsfs" and re.fullmatch(r"[a-z]+:\[[0-9]+\]", fields[3])
-        rows.append((fields[2], None if namespace else path(fields[3]), path(fields[4])))
+        # systemd-nspawn binds unlinked tmpfs files over proc entries.
+        # Preserve that uncertainty for the whole device and the destination.
+        origin = fields[3]
+        if fields[separator + 1] == "tmpfs" and origin.endswith("//deleted"):
+            source = path(origin[:-len("//deleted")]) + "//deleted"
+        else:
+            source = None if namespace else path(origin)
+        rows.append((fields[2], source, path(fields[4])))
     require(any(point == "/" for _, _, point in rows))
     return sorted(rows, key=lambda row: (row[2], row[0], row[1] or ""))
 
@@ -61,6 +68,8 @@ def mounted_scope(rows, target):
     parents = [row for row in rows if inside(target, row[2])]
     device, source, point = max(parents, key=lambda row: len(row[2]))
     if source is None or sum(row[2] == point for row in parents) != 1:
+        return True
+    if any(other == device and origin is not None and origin.endswith("//deleted") for other, origin, _ in rows):
         return True
     physical = posixpath.join(source, posixpath.relpath(target, point))
     return any(other == device and origin is not None and not inside(target, destination) and
