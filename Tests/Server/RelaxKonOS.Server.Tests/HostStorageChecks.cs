@@ -520,6 +520,63 @@ internal static async Task VerifyProxySubscriptionRepositoryAsync(string root)
         await command.ExecuteNonQueryAsync();
         TestAssert.Assert(!await SubscriptionSchedule.FailFetchAsync(context, created.Id, scheduled.OperationId, fetch, default),
             "Conflicting intent evidence must block interrupted fetch recovery.");
+        TestAssert.Assert(!await repository.CommitPreparedDraftRefreshAsync(scheduled, default)
+            && await repository.ReadDraftRefreshIntentAsync(scheduled.OperationId, default) == scheduled,
+            "A conflicting fetch claim must roll back the receipt.");
+        command.CommandText = """
+            UPDATE p4_task_claims SET ExecutorId='mihomo.draft.offline' WHERE State='Pending';
+            CREATE TRIGGER reject_slot_commit BEFORE UPDATE OF State ON p4_task_claims
+            BEGIN SELECT RAISE(ABORT, 'injected slot failure'); END;
+            """;
+        await command.ExecuteNonQueryAsync();
+        try
+        {
+            await repository.CommitPreparedDraftRefreshAsync(scheduled, default);
+            throw new Exception("Expected the scheduled receipt transaction to fail.");
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException e) when (e.SqliteErrorCode == 19) { }
+        TestAssert.Assert(await repository.ReadDraftRefreshIntentAsync(scheduled.OperationId, default) == scheduled
+            && await repository.ReadDraftRefreshReceiptAsync(scheduled.OperationId, created.Id, default) == null
+            && (await claims.InspectSlotAsync(created.Id, next, default))?.State == "Pending",
+            "A failed slot update must preserve the draft intent and leave no receipt.");
+        command.CommandText = "DROP TRIGGER reject_slot_commit";
+        await command.ExecuteNonQueryAsync();
+        TestAssert.Assert(await repository.CommitPreparedDraftRefreshAsync(scheduled, default)
+            && (await claims.InspectSlotAsync(created.Id, next, default))?.State == "Completed"
+            && await repository.ReadDraftRefreshReceiptAsync(scheduled.OperationId, created.Id, default)
+                == new ProxyDraftRefreshReceipt(true, scheduled.RetrievedAt)
+            && !await repository.CommitPreparedDraftRefreshAsync(scheduled, default),
+            "The original applied receipt and offline slot must commit exactly once.");
+
+        command.CommandText = "UPDATE p4_task_claims SET State='Pending' WHERE State='Completed'";
+        await command.ExecuteNonQueryAsync();
+        var writer = SubscriptionSchedule.DraftExecutor(true);
+        TestAssert.Assert(!await SubscriptionSchedule.VerifyDraftSlotAsync(context, created.Id, scheduled.OperationId,
+                next, writer, false, default)
+            && !await SubscriptionSchedule.VerifyDraftSlotAsync(context, created.Id, scheduled.OperationId,
+                next, fetch, true, default)
+            && await SubscriptionSchedule.VerifyDraftSlotAsync(context, created.Id, scheduled.OperationId,
+                next, writer, true, default)
+            && (await claims.InspectSlotAsync(created.Id, next, default))?.State == "Completed",
+            "Only the matching receipt and writer may settle a pending claim after restart.");
+
+        var abandoned = unappliedIntent with { OperationId = Guid.NewGuid() };
+        next = next.AddHours(1);
+        TestAssert.Assert(await claims.TryClaimSlotAsync(created.Id, next, SubscriptionSchedule.FetchExecutor(false),
+                abandoned.OperationId, default)
+            && !await repository.PrepareDraftRefreshAsync(abandoned, null, default)
+            && await repository.PrepareDraftRefreshAsync(abandoned, false, default)
+            && await repository.BeginDraftAbandonmentAsync(abandoned, default)
+            && await repository.CompleteDraftAbandonmentAsync(abandoned, next, default)
+            && (await claims.InspectSlotAsync(created.Id, next, default))?.State == "Failed"
+            && await repository.ReadDraftRefreshReceiptAsync(abandoned.OperationId, created.Id, default)
+                == new ProxyDraftRefreshReceipt(false, next),
+            "A manual draft must not appropriate a scheduler ID. Abandonment must fail the original online slot.");
+        var manual = intent with { OperationId = Guid.NewGuid() };
+        TestAssert.Assert(await repository.PrepareDraftRefreshAsync(manual, null, default)
+            && await repository.CommitPreparedDraftRefreshAsync(manual, default)
+            && (await claims.InspectSlotAsync(created.Id, next, default))?.State == "Failed",
+            "A later manual receipt must not reopen or change the scheduled slot.");
     }
 
     var downloadFactory = new FixtureHttpClientFactory(Encoding.UTF8.GetBytes("proxies: []\n"));

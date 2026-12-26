@@ -48,6 +48,10 @@ Core checks at startup and every 15 minutes. The timer first fires after five mi
 
 Check `journalctl -u relaxkonos-subscription-refresh.service -u relaxkonos-server.service` for `proxy.subscription_schedule_` outcomes. Remove the grant file and wait for in-flight work to finish before uninstalling. Check the draft and receipt for changes already being committed. Recovery checks publication intent and receipt by operation ID. If evidence is insufficient, the claim remains pending and blocks further scheduled downloads for that subscription. Revoke the grant and investigate before resuming. Preserve claim records.
 
+## Scheduled draft receipts
+
+Starting with build 151, the scheduled draft receipt and the final slot state commit in one SQLite transaction. An applied draft completes the slot. Confirmed abandonment fails it. A manual refresh cannot reuse a scheduler operation ID. File replacement is separate from the database commit. If that commit fails after a rename, keep the original pending slot and draft intent. The next authorized worker checks the operation marker, content digest and staging file before closing the same operation. Keep unresolved evidence intact and avoid forced retries.
+
 ## Reconcile an interrupted fetch after revocation
 
 Linux system installations record a fetch claim before downloading. Reserving a draft and promoting the claim to a writer share a SQLite transaction. If the process dies during a fetch, the next authorized check can fail the original slot without downloading again in that hour. Revoked subscriptions no longer receive scheduled checks.

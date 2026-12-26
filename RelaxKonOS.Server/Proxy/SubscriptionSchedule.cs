@@ -54,6 +54,30 @@ internal static class SubscriptionSchedule
             """, ct) == 1;
     }
 
+    internal static async Task<bool> VerifyDraftSlotAsync(RelaxKonOsDbContext db, Guid id, Guid op,
+        DateTimeOffset time, string writer, bool applied, CancellationToken token)
+    {
+        if (writer != DraftExecutor(true) && writer != DraftExecutor(false)) return false;
+        var row = await new ContinuousTaskClaims(db).InspectSlotAsync(id, time, token);
+        if (row?.OperationId != op || row.ExecutorId != writer) return false;
+        var terminal = applied ? "Completed" : "Failed";
+        if (row.State != "Pending") return row.State == terminal;
+
+        // A restart may find a durable receipt with the original claim still
+        // pending. Recheck both records together, never replay the download.
+        var subscriptionKey = id.ToString("D");
+        var receiptKey = op.ToString("D");
+        return await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE p4_task_claims SET State={terminal}
+            WHERE TaskId={id} AND OperationId={op} AND SlotUtc={row.SlotUtc}
+              AND ExecutorId={writer} AND State='Pending'
+              AND EXISTS (SELECT 1 FROM proxy_subscriptions
+                  WHERE subscription_id={subscriptionKey} AND last_draft_refresh_operation_id={receiptKey}
+                    AND pending_draft_operation_id IS NULL AND pending_draft_abandoning=0
+                    AND (last_draft_not_applied_at IS NULL)={applied})
+            """, token) == 1;
+    }
+
     internal static Guid[] Read()
     {
         if (!OperatingSystem.IsLinux()) return [];
@@ -141,7 +165,8 @@ internal sealed class SubscriptionDraftExecutor(RelaxKonOsDbContext db, IProxySu
                 var recovered = await new ProxyDraftRefreshRecovery(paths, subscriptions, publication)
                     .ReconcileAsync(prior.OperationId, id, ct);
                 if (recovered.Pending || recovered.Receipt == null ||
-                    !await claims.CompleteSlotAsync(prior.OperationId, recovered.Receipt.Applied, ct)) return "pending";
+                    !await SubscriptionSchedule.VerifyDraftSlotAsync(db, id, prior.OperationId, DateTimeOffset.FromUnixTimeSeconds(prior.SlotUtc),
+                        prior.ExecutorId, recovered.Receipt.Applied, ct)) return "pending";
             }
             else if (!await SubscriptionSchedule.FailFetchAsync(db, id, prior.OperationId, prior.ExecutorId, ct))
                 return "pending";
@@ -188,7 +213,7 @@ internal sealed class SubscriptionDraftExecutor(RelaxKonOsDbContext db, IProxySu
         async Task<string> Finish(bool ok)
         {
             var closed = ok
-                ? await claims.CompleteSlotAsync(operation, true, CancellationToken.None)
+                ? await SubscriptionSchedule.VerifyDraftSlotAsync(db, id, operation, slot, SubscriptionSchedule.DraftExecutor(offline), true, CancellationToken.None)
                 : await SubscriptionSchedule.FailFetchAsync(db, id, operation, fetch, CancellationToken.None);
             return !closed ? "pending" : ok ? "completed" : "failed";
         }

@@ -132,7 +132,7 @@ public sealed class SqliteProxySubscriptionRepository(
                 pending_draft_previous_identity=$previous,pending_draft_abandoning=0
             WHERE subscription_id=$id AND profile_id=$profile AND pending_draft_operation_id IS NULL
               AND EXISTS (SELECT 1 FROM proxy_profiles WHERE profile_id=$profile AND is_active=0);
-            """, ct, scheduledOffline: scheduledOffline);
+            """, ct, preparing: true, scheduledOffline: scheduledOffline);
 
     public Task<bool> CommitPreparedDraftRefreshAsync(ProxyDraftRefreshIntent intent, CancellationToken ct) =>
         WriteDraftRefreshAsync(intent, """
@@ -143,7 +143,7 @@ public sealed class SqliteProxySubscriptionRepository(
               AND pending_draft_identity=$identity AND pending_draft_retrieved_at=$retrieved
               AND pending_draft_previous_identity IS $previous AND pending_draft_abandoning=0
               AND EXISTS (SELECT 1 FROM proxy_profiles WHERE profile_id=$profile AND is_active=0);
-            """, ct);
+            """, ct, applied: true);
 
     public Task<bool> BeginDraftAbandonmentAsync(ProxyDraftRefreshIntent intent, CancellationToken ct) =>
         WriteDraftRefreshAsync(intent, """
@@ -164,16 +164,16 @@ public sealed class SqliteProxySubscriptionRepository(
               AND pending_draft_identity=$identity AND pending_draft_retrieved_at=$retrieved
               AND pending_draft_previous_identity=$previous AND pending_draft_abandoning=1
               AND EXISTS (SELECT 1 FROM proxy_profiles WHERE profile_id=$profile AND is_active=0);
-            """, ct, completedAt);
+            """, ct, completedAt, applied: false);
 
     private async Task<bool> WriteDraftRefreshAsync(ProxyDraftRefreshIntent intent, string sql, CancellationToken ct,
-        DateTimeOffset? abandoned = null, bool? scheduledOffline = null)
+        DateTimeOffset? abandoned = null, bool preparing = false, bool? scheduledOffline = null, bool? applied = null)
     {
         await using var connection = await OpenAsync(ct);
         // A scheduled writer must promote its own fetch and reserve the draft in
         // the same commit. An interrupted fetch can then be failed without guessing
         // whether a replacement may have started. Manual drafts need no task table.
-        using var transaction = scheduledOffline.HasValue ? connection.BeginTransaction() : null;
+        using var transaction = connection.BeginTransaction();
         if (scheduledOffline is { } offline)
         {
             await using var claim = connection.CreateCommand();
@@ -199,8 +199,48 @@ public sealed class SqliteProxySubscriptionRepository(
         command.Parameters.AddWithValue("$previous", (object?)intent.PreviousIdentity ?? DBNull.Value);
         if (abandoned is { } completedAt) command.Parameters.AddWithValue("$abandoned", completedAt.ToString("O"));
         if (await command.ExecuteNonQueryAsync(ct) != 1) return false;
-        transaction?.Commit();
+        if (!await CheckDraftClaimAsync(connection, transaction, intent, preparing, scheduledOffline, applied, ct))
+            return false;
+        transaction.Commit();
         return true;
+    }
+
+    // A receipt can be superseded by the next manual edit. Close its scheduled
+    // slot in the receipt transaction, including when recovering an interrupted write.
+    private static async Task<bool> CheckDraftClaimAsync(SqliteConnection connection, SqliteTransaction transaction,
+        ProxyDraftRefreshIntent intent, bool preparing, bool? scheduledOffline, bool? applied, CancellationToken ct)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='p4_task_claims' COLLATE NOCASE)";
+        if (await command.ExecuteScalarAsync(ct) is 0L) return true; // Manual drafts before first scheduled run.
+
+        command.Parameters.AddWithValue("$op", intent.OperationId);
+        command.Parameters.AddWithValue("$task", intent.SubscriptionId);
+        command.CommandText = """
+            SELECT COUNT(*) FROM p4_task_claims
+            WHERE OperationId=$op COLLATE NOCASE OR (TaskId=$task COLLATE NOCASE AND State='Pending'
+                AND ExecutorId IN ($offline,$online))
+            """;
+        command.Parameters.AddWithValue("$offline", SubscriptionSchedule.DraftExecutor(true));
+        command.Parameters.AddWithValue("$online", SubscriptionSchedule.DraftExecutor(false));
+        var matches = (long)(await command.ExecuteScalarAsync(ct))!;
+        if (matches == 0) return !scheduledOffline.HasValue; // Manual draft.
+        if (matches != 1 || preparing && !scheduledOffline.HasValue) return false;
+        if (!applied.HasValue)
+        {
+            command.CommandText = """
+                SELECT EXISTS(SELECT 1 FROM p4_task_claims
+                    WHERE TaskId=$task AND OperationId=$op AND State='Pending' AND ExecutorId IN ($offline,$online))
+                """;
+            return await command.ExecuteScalarAsync(ct) is 1L;
+        }
+        command.CommandText = """
+            UPDATE p4_task_claims SET State=$state
+            WHERE TaskId=$task AND OperationId=$op AND State='Pending' AND ExecutorId IN ($offline,$online)
+            """;
+        command.Parameters.AddWithValue("$state", applied.Value ? "Completed" : "Failed");
+        return await command.ExecuteNonQueryAsync(ct) == 1;
     }
 
     public async Task<ProxyDraftRefreshIntent?> ReadDraftRefreshIntentAsync(Guid operationId, CancellationToken ct)
