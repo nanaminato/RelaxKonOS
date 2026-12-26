@@ -162,6 +162,24 @@ with closing(sqlite3.connect(data/'identity.db')) as db:
 assert not policy.exists() and hits['/withdraw'] == 2 and target(withdrawn).read_bytes() == prior
 check('revoked interrupted fetch closed by exact ID pair only, no reauthorization, download or file change')
 grant(first)
+# Fail the state transition after the real rename. The receipt and slot must
+# both roll back. Restart through the service without a third HTTPS request.
+with closing(sqlite3.connect(data/'identity.db')) as db:
+    db.executescript("""
+        CREATE TRIGGER reject_slot_commit BEFORE UPDATE OF State ON p4_task_claims
+        WHEN NEW.State='Completed' BEGIN SELECT RAISE(ABORT, 'private slot failure'); END;
+    """)
+run('pending', 75)
+replaced = target(first).read_bytes()
+assert b'test-2' in replaced and hits['/first'] == 2
+proof = """SELECT c.OperationId,c.State,s.pending_draft_operation_id,s.last_draft_refresh_operation_id
+           FROM p4_task_claims c JOIN proxy_subscriptions s ON s.subscription_id=c.TaskId COLLATE NOCASE
+           WHERE c.TaskId=? COLLATE NOCASE"""
+with closing(sqlite3.connect(data/'identity.db')) as db:
+    (operation, state, intent, receipt), = db.execute(proof, (first['id'],)).fetchall()
+    assert state == 'Pending' and intent == operation.lower() and receipt is None
+    db.execute('DROP TRIGGER reject_slot_commit')
+    db.commit()
 with open('/etc/relaxkonos/server.env', 'x') as stream:
     os.fchmod(stream.fileno(), 0o600)
     for key, value in env.items():
@@ -177,6 +195,10 @@ assert hits['/first'] == 2, result
 assert set(result.splitlines()) == {'Result=success', 'ConditionResult=yes', 'ExecMainStatus=0'}, result
 offline()
 updated = target(first).read_bytes()
+assert updated == replaced
+with closing(sqlite3.connect(data/'identity.db')) as db:
+    assert db.execute(proof, (first['id'],)).fetchall() == [(operation, 'Completed', None, operation.lower())]
+check('slot failure rolled back the receipt, service settled the original operation without another fetch')
 assert hits['/first'] == 2 and b'test-2' in updated and b'test-1' not in updated
 run('already_completed')
 assert hits['/first'] == 2 and updated == target(first).read_bytes()

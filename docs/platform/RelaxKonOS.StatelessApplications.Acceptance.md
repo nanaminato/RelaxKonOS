@@ -1003,3 +1003,11 @@ Linux x64 完整发行包 SHA256 为 7a2bab882eca271a28197e4fd3cd29f8f4aeacc055c
 - LinuxUser 在独立临时目录运行 linux_user_stateless_acceptance.sh，开启 Guardian 与认证并传入发行包启动器。四次 PAM 登录，跨停服、保留及清空重装的 Guardian 连续性，旧令牌失效，加密书签与 Guardian 定义恢复，原生 Git 及文件回读均通过。
 - Windows x64 Server ZIP SHA-256 为 `6fedcab3df9ac58bd9b013a404fb87550359b21f85a90003bfc101c1d3170252`。windows_purge_checks.py 在独立临时目录使用发布程序通过 14 组检查，包含三个文件的硬链接和重复包字段。未在 Windows 服务管理器下实测。
 - 本地通过 Server 的 offline-renewal、managed-component-cleanup、host-storage、certificate-renewal-records、acme-code、certificate-replay 及 ServerModules 的 module-package-transaction、module-residency、module-background-work 专项。
+
+## 151 版 LinuxSystem 订阅刷新
+
+Linux x64 Server ZIP SHA-256 为 1227379a7a4f8631cdce221de4866f097f01e2767138958b32d182780292b9c3。修改涉及 Core 的宿主 SQLite 仓储和停服执行器，使用完整候选包。Ubuntu 宿主仍运行 148 版。Tests/Server/run-squid-systemd-linux.sh 接收 nspawn、已安装的当前版本、subscription、Mihomo v1.19.30 压缩包、候选 ZIP 与 SHA-256。保留宿主已安装的定时服务定义，在私有网络与文件系统中替换路径、账户和执行程序。验证明细见 [订阅实测脚本](../../Tests/Server/subscription-systemd-live.py)。
+
+- 真实 HTTPS 下载并替换未激活的草稿后，SQLite 触发器拒绝时段结案。执行器退出 75，原操作号仍为 Pending，写入意图保留且没有成功回执。撤去故障后通过 systemd 启动服务，用同一操作号结束时段并核对回执。文件字节不变，源站累计仅有导入和刷新共两次请求。
+- 验证下载中强停、撤权后指定原任务号及操作号结案、外部修改保护、在线执行者接回、重启无重复下载。宿主服务主进程不变。
+- 本地通过主机存储、订阅恢复、订阅后台边界和代理配置回滚专项。文件系统与 SQLite 分开提交，无法确认原文件身份时仍需保留未决状态。

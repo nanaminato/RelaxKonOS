@@ -31,9 +31,23 @@ printf 'root:x:0:0:root:/root:/bin/bash\nproxy:x:13:13:proxy:/var/spool/squid:/u
 printf 'root:x:0:\nproxy:x:13:\nsudo:x:27:rktest\nnogroup:x:65534:\nrktest:x:1100:\nrkserver:x:1101:\n' >"$root/etc/group"
 chown 13:13 "$root"/var/{log/squid,spool/squid}
 cp "$(dirname "$0")/squid-systemd-live.py" "$root/opt/"
+payload=$release
+# Optional candidate ZIP and digest for subscription checks. Keep the installed
+# unit and version check below, but execute the candidate only in the private boot.
+if [[ $fixture == subscription && $# != 4 ]]; then
+    [[ $# == 6 && $6 =~ ^[0-9a-f]{64}$ ]] || exit 64
+    candidate=$(realpath -e -- "$5")
+    printf '%s  %s\n' "$6" "$candidate" | sha256sum -c --status
+    unzip -qq "$candidate" -d "$work/candidate"
+    mapfile -t sources < <(find "$work/candidate" -type d -path '*/payload/linux')
+    [[ ${#sources[@]} == 1 ]]
+    payload=${sources[0]}
+    test -x "$payload/server/RelaxKonOS.Server"
+    test -x "$payload/privileged-helper/RelaxKonOS.PrivilegedHelper"
+fi
 for dir in server privileged-helper; do
     mkdir "$root/opt/$dir"
-    tar -C "$release/$dir" --exclude='./data' -cf - . | tar --warning=no-timestamp -C "$root/opt/$dir" -xf -
+    tar -C "$payload/$dir" --exclude='./data' -cf - . | tar --warning=no-timestamp -C "$root/opt/$dir" -xf -
 done
 cat >"$root/etc/squid/squid.conf" <<'CONF'
 http_port 127.0.0.1:12345
