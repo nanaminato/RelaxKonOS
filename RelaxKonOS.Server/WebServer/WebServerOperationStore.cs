@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.WebServers;
 using RelaxKonOS.Server.Certificate;
+using RelaxKonOS.Server.Files;
 using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Server.Startup;
 using RelaxKonOS.ServerModule.WebServer.Contracts;
@@ -474,6 +475,22 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
             .Where(operation => operation.NativeReceiptRetirementPending
                 || operation.State is WebServerOperationState.Queued or WebServerOperationState.Running)
             .Select(operation => operation.ToDto()).ToArray();
+
+    internal static bool SettledForPurge(string path, out string? stamp)
+    {
+        var options = new JsonSerializerOptions(Json) { AllowDuplicateProperties = false };
+        var entries = PinnedJsonLedger.Read<PersistedOperation[]>(path, options, out stamp) ?? [];
+        var ids = new HashSet<Guid>();
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        return entries.All(item => item != null && item.OperationId != Guid.Empty && ids.Add(item.OperationId)
+            && !string.IsNullOrWhiteSpace(item.IdempotencyKey) && keys.Add(item.IdempotencyKey)
+            && !string.IsNullOrWhiteSpace(item.InstanceId) && !string.IsNullOrWhiteSpace(item.Kind)
+            && item.State is WebServerOperationState.Succeeded or WebServerOperationState.Failed or WebServerOperationState.Cancelled
+            && item.CompletedAt != null && !item.NativeReceiptRetirementPending
+            && item.ProblemCode is not (NativeRecoveryRequired or IntegrationCleanupRequired or "nginx.recovery_required")
+            && item.Integration == null && item.WebRoot == null
+            && (item.SiteChange == null || SiteState(item.SiteChange.Stage) == item.State));
+    }
 
     private static PersistedOperation[] ReadLedger(string path)
     {

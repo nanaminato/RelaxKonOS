@@ -1,6 +1,8 @@
 using RelaxKonOS.Protocol.Stateless;
 using RelaxKonOS.Server.Startup;
 using RelaxKonOS.Server.Files;
+using RelaxKonOS.Server.Certificate;
+using RelaxKonOS.Server.WebServer;
 using RelaxKonOS.Server.Docker;
 using RelaxKonOS.Server.Storage.Sqlite;
 
@@ -120,6 +122,25 @@ public sealed class UninstallPlanCoordinator
             var packages = Path.Combine(modules, ModulePackageOperationStore.LedgerName);
             files[packages] = OptionalFile(pinned, packages);
             if (!ModuleManagementStore.ModuleTransactionsSettled(dataDirectory)) unresolved.Add(inspecting);
+
+            // SQLite journals do not contain the deployment, scan or native cleanup checkpoints.
+            inspecting = "certificates.operations";
+            var operations = Path.Combine(dataDirectory, "certificate-operations.json");
+            var renewals = CertificateOperationStore.SettledRenewalsForPurge(operations, out var operationStamp);
+            files[operations] = operationStamp;
+            if (renewals == null) unresolved.Add(inspecting);
+            else
+            {
+                inspecting = "certificates.scans";
+                var scans = Path.Combine(dataDirectory, "certificate-renewal-runs.json");
+                if (!CertificateRenewalRunRepository.SettledForPurge(scans, renewals, out var scanStamp))
+                    unresolved.Add(inspecting);
+                files[scans] = scanStamp;
+            }
+            inspecting = "webserver.operations";
+            var web = Path.Combine(dataDirectory, "webserver-operations.json");
+            if (!WebServerOperationStore.SettledForPurge(web, out var webStamp)) unresolved.Add(inspecting);
+            files[web] = webStamp;
 
             inspecting = "certificates.material";
             var materials = Path.Combine(dataDirectory, "managed-certificates");

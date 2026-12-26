@@ -88,7 +88,24 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
     { if (!_ready) throw new ModuleUnavailableException("module-load-failed", 30, "Certificate operation startup recovery is not complete."); }
     private static PersistedOperation[] ReadLedger(string path)
     {
-        var records = PinnedJsonLedger.Read<PersistedOperation[]>(path, Json, out _, allowDataLink: true) ?? [];
+        return ValidateLedger(PinnedJsonLedger.Read<PersistedOperation[]>(path, Json, out _, allowDataLink: true) ?? []);
+    }
+
+    // Offline purge must not follow the host's data link or start recovery. A completed
+    // renewal may still own the only durable instruction to deploy the new leaf.
+    internal static HashSet<Guid>? SettledRenewalsForPurge(string path, out string? stamp)
+    {
+        var options = new JsonSerializerOptions(Json) { AllowDuplicateProperties = false };
+        var records = ValidateLedger(PinnedJsonLedger.Read<PersistedOperation[]>(path, options, out stamp) ?? []);
+        if (records.Any(item => Pending(item) || item.NginxRenewal != null || item.Challenges is { Length: > 0 }
+            || item.ProblemCode == ChallengeOwnershipProblem || item.Order != null && item.KestrelRecovery is not { Completed: true }
+            || item.ProtectedOrderKey != null
+            || item.ProtectedRenewalBaseline != null)) return null;
+        return records.Where(item => item.Kind == "renew").Select(item => item.OperationId).ToHashSet();
+    }
+
+    private static PersistedOperation[] ValidateLedger(PersistedOperation[] records)
+    {
         var ids = new HashSet<Guid>();
         var keys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in records)

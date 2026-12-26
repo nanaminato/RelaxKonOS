@@ -43,14 +43,16 @@ internal sealed partial class WebServerOperationStore
         _ => WithSiteStage(op, NativeSiteStage.RecoveryRequired)
     };
 
+    private static WebServerOperationState SiteState(NativeSiteStage stage) => stage switch
+    {
+        NativeSiteStage.DiskVerified or NativeSiteStage.Verified => WebServerOperationState.Succeeded,
+        NativeSiteStage.Rejected or NativeSiteStage.ValidationFailed or NativeSiteStage.Conflict or NativeSiteStage.Restored => WebServerOperationState.Failed,
+        _ => WebServerOperationState.Running
+    };
+
     private static PersistedOperation WithSiteStage(PersistedOperation op, NativeSiteStage stage)
     {
-        var state = stage switch
-        {
-            NativeSiteStage.DiskVerified or NativeSiteStage.Verified => WebServerOperationState.Succeeded,
-            NativeSiteStage.Rejected or NativeSiteStage.ValidationFailed or NativeSiteStage.Conflict or NativeSiteStage.Restored => WebServerOperationState.Failed,
-            _ => WebServerOperationState.Running
-        };
+        var state = SiteState(stage);
         var code = stage switch
         {
             NativeSiteStage.Rejected => "nginx.rejected",

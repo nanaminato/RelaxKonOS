@@ -5,6 +5,65 @@ using RelaxKonOS.ServerModule.Docker.Contracts;
 
 internal static class HostStorageChecks
 {
+private static void VerifyPurgeLedgers(string root)
+{
+    var certificate = Path.Combine(root, "certificate-operations.json");
+    var scans = Path.Combine(root, "certificate-renewal-runs.json");
+    var web = Path.Combine(root, "webserver-operations.json");
+    var renewal = Guid.NewGuid();
+    var stamp = DateTimeOffset.UtcNow;
+    var cert = new { operationId = renewal, certificateId = Guid.NewGuid(), kind = "renew", state = "succeeded",
+        idempotencyKey = "private-request", completedAt = stamp, stage = "succeeded", problemCode = "" };
+    var scan = new { Id = Guid.NewGuid(), Scheduled = true, StartedAt = stamp, CompletedAt = (DateTimeOffset?)stamp,
+        Operations = new[] { renewal }, Rejected = 0 };
+    var reload = new { operationId = Guid.NewGuid(), instanceId = "nginx", kind = "reload", state = "succeeded",
+        idempotencyKey = "private-reload", completedAt = (DateTimeOffset?)stamp, stage = "succeeded", problemCode = "",
+        nativeReceiptRetirementPending = false };
+    var history = JsonSerializer.Serialize(new[] { cert });
+    var completed = JsonSerializer.Serialize(new[] { scan });
+    var receipt = JsonSerializer.Serialize(new[] { reload });
+    void Reject(string file, string content, string resource)
+    {
+        File.WriteAllText(file, content);
+        var review = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+        TestAssert.Assert(!review.CanExecute && review.Blockers.Any(b => b.ResourceId == resource)
+            && File.ReadAllText(file) == content && !JsonSerializer.Serialize(review).Contains("private-"),
+            "Offline review lost, disclosed or modified pending " + resource);
+    }
+
+    var before = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+    Reject(certificate, history.Replace("}]", ""","nginxRenewal":{"version":"pending"}}]"""), "certificates.operations");
+    Reject(certificate, history.Replace("}]", ""","revocation":{"version":"pending","sha256":"pending"}}]"""), "certificates.operations");
+    Reject(certificate, JsonSerializer.Serialize(new[] { cert, cert }), "certificates.operations");
+    Reject(certificate, history.Replace("}]", ""","state":"succeeded"}]"""), "certificates.operations");
+    Reject(certificate, "[null]", "certificates.operations");
+    File.WriteAllText(certificate, history);
+    Reject(scans, JsonSerializer.Serialize(new[] { scan with { CompletedAt = null } }), "certificates.scans");
+    Reject(scans, JsonSerializer.Serialize(new[] { scan with { Operations = new[] { Guid.NewGuid() } } }), "certificates.scans");
+    Reject(scans, "{", "certificates.scans");
+    File.WriteAllText(scans, completed);
+    Reject(web, JsonSerializer.Serialize(new[] { reload with { nativeReceiptRetirementPending = true } }), "webserver.operations");
+    Reject(web, JsonSerializer.Serialize(new[] { reload with { state = "running", completedAt = null } }), "webserver.operations");
+    Reject(web, JsonSerializer.Serialize(new[] { reload, reload }), "webserver.operations");
+    Reject(web, "null", "webserver.operations");
+    Reject(web, receipt.Replace("}]", ""","siteChange":{"stage":"restoringService","requestHash":"private-ref"}}]"""),
+        "webserver.operations");
+    File.WriteAllText(web, receipt);
+    var ready = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+    TestAssert.Assert(ready.CanExecute && ready.PlanRevision != before.PlanRevision,
+        "Terminal certificate and web receipts must allow review and participate in the plan revision.");
+    File.WriteAllText(web + ".swap", receipt);
+    File.Move(web + ".swap", web, true);
+    TestAssert.Assert(ready.PlanRevision != UninstallPlanCoordinator.ReviewPlatformPurge(root).PlanRevision,
+        "Replacement of a web ledger did not invalidate the review.");
+    File.Delete(web);
+    Directory.CreateDirectory(web);
+    TestAssert.Assert(!UninstallPlanCoordinator.ReviewPlatformPurge(root).CanExecute, "A directory masquerading as a web ledger allowed purge.");
+    Directory.Delete(web);
+    File.Delete(scans);
+    File.Delete(certificate);
+}
+
 internal static async Task VerifyRenewalRetryAsync(string root)
 {
     var environment = new TestHostEnvironment(root);
@@ -47,6 +106,7 @@ private static async Task VerifyPurgeSafetyAsync(string root)
     File.WriteAllText(Path.Combine(modules, "state.json"), JsonSerializer.Serialize(state, json));
     File.WriteAllText(Path.Combine(modules, "host.lock"), "");
     TestAssert.Assert(Inspect().Count == 0, "Clean module and database state blocked purge.");
+    VerifyPurgeLedgers(root);
     foreach (var name in new[] { "compose", "docker-compose" })
     {
         var stacks = Path.Combine(Path.GetDirectoryName(root)!, name);

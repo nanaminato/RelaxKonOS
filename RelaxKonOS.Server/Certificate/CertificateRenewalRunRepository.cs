@@ -79,9 +79,18 @@ internal sealed class CertificateRenewalRunRepository(IHostEnvironment environme
         }
         return result.OrderByDescending(r => r.StartedAt).ToArray();
     }
-    private List<Run> Read()
+    private List<Run> Read() =>
+        Validate(PinnedJsonLedger.Read<List<Run>>(_path, null, out _, allowDataLink: true) ?? []);
+
+    internal static bool SettledForPurge(string path, IReadOnlySet<Guid> renewals, out string? stamp)
     {
-        var runs = PinnedJsonLedger.Read<List<Run>>(_path, null, out _, allowDataLink: true) ?? [];
+        var options = new System.Text.Json.JsonSerializerOptions { AllowDuplicateProperties = false };
+        var runs = Validate(PinnedJsonLedger.Read<List<Run>>(path, options, out stamp) ?? []);
+        return runs.All(run => run.CompletedAt != null && run.Operations.All(renewals.Contains));
+    }
+
+    private static List<Run> Validate(List<Run> runs)
+    {
         var ids = new HashSet<Guid>();
         var pending = false;
         foreach (var run in runs)
