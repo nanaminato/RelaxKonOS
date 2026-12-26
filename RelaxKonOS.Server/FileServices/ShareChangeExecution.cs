@@ -172,8 +172,7 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
             else
             {
                 // The durable ownership reservation may have waited on SQLite.
-                var stillAuthorized = (plan.Ownership == null && plan.Samba == null) ||
-                    scope == await reads.CaptureAsync(context.User, ct) && await ManageAsync(context) &&
+                var stillAuthorized = scope == await reads.CaptureAsync(context.User, ct) && await ManageAsync(context) &&
                     Elevated(context.User) && references.Valid(scope, plan.ShareRef) &&
                     await directories.ReadAsync(context.User, scope, plan.Target.Resource.Value.Path, ct) == plan.Directory &&
                     scope == await reads.CaptureAsync(context.User, ct) && await ManageAsync(context) &&

@@ -395,6 +395,15 @@ internal static class SmbNativeSamples
         var plan = transaction.Prepare(query)!;
         TestAssert.Assert(plan != null && writes.Count == 0 &&
             transaction.Prepare(query with { Name = "Hidden$" }) == null, "Invalid preview.");
+        var evidence = new SmbWindowsRemarkEvidence(plan!.After, plan.Proof);
+        var request = new PrivilegedOperationRequest(PrivilegedOperationKind.SmbApplyWindowsRemark,
+            OperationId: Guid.NewGuid(), SmbWindowsRemarkWrite: new(query, evidence));
+        TestAssert.Assert(transaction.Dispatch(request with { OperationId = Guid.Empty }) == null &&
+            transaction.Dispatch(request with { SmbWindowsRemark = query }) == null &&
+            transaction.Dispatch(request with { SmbWindowsRemarkWrite = new(query, evidence with { Proof = "wrong" }) }) == null &&
+            transaction.Dispatch(request with { SmbWindowsRemarkWrite = new(query, evidence with
+                { ExpectedAfterRevision = new string('F', 64) }) })?.Outcome == RemarkOutcome.Conflict &&
+            writes.Count == 0, "Malformed or unbound remark write reached setter.");
         foreach (var changed in new[] {
             baseline with { Flags = 1 }, baseline with { Flags = 16 }, baseline with { Healthy = false },
             baseline with { SecurityPolicy = new string('B', 64) },
@@ -404,11 +413,11 @@ internal static class SmbNativeSamples
         })
         {
             current = changed;
-            TestAssert.Assert(transaction.Apply(query, plan!.Proof) == RemarkOutcome.Conflict &&
+            TestAssert.Assert(transaction.Apply(query, evidence) == RemarkOutcome.Conflict &&
                 writes.Count == 0, "Changed share accepted.");
         }
         current = baseline;
-        TestAssert.Assert(transaction.Apply(query, plan!.Proof) == RemarkOutcome.Committed &&
+        TestAssert.Assert(transaction.Dispatch(request) == new SmbWindowsRemarkReceipt(request.OperationId!.Value, evidence, RemarkOutcome.Committed) &&
             writes.SequenceEqual(["updated"]) && current.Row == (original with { Remark = "updated" }),
             "Remark mutation touched other fields.");
 
@@ -417,7 +426,7 @@ internal static class SmbNativeSamples
             current = baseline;
             writes.Clear();
             int count = 0;
-            return new WindowsRemarkTransaction(_ => read(++count), Write).Apply(query, plan.Proof);
+            return new WindowsRemarkTransaction(_ => read(++count), Write).Apply(query, evidence);
         }
         TestAssert.Assert(Run(n => current with { Healthy = n is not (3 or 4) }) == RemarkOutcome.Compensated &&
             writes.SequenceEqual(["updated", original.Remark!]) && current == baseline, "Rollback failed.");
@@ -431,7 +440,7 @@ internal static class SmbNativeSamples
             : current) == RemarkOutcome.ReconciliationRequired && writes.Count == 1, "Ignored ACL drift.");
         TestAssert.Assert(Run(n => n == 3 ? throw new IOException() : current) ==
             RemarkOutcome.ReconciliationRequired && writes.Count == 1, "Lost acknowledged write.");
-        TestAssert.Assert(new WindowsRemarkTransaction(_ => baseline, (_, _) => false).Apply(query, plan.Proof)
+        TestAssert.Assert(new WindowsRemarkTransaction(_ => baseline, (_, _) => false).Apply(query, evidence)
             == RemarkOutcome.Unknown, "Ambiguous write incorrectly reported success.");
     }
 

@@ -50,7 +50,7 @@ Linux 已撤销私有共享列表创建指令。读取旧配置不会触发写�
 
 ## 受控集成测试
 
-CI 的无 root/Linux Samba、无 LocalSystem/Windows Server 环境不执行真实安装、TCP 445、`testparm`、Samba password backend、Windows SMB API/ACL 回滚或第三方 SMB 客户端传输测试。Ubuntu 隔离 systemd 下的实测范围见[无状态验收](../../platform/RelaxKonOS.StatelessApplications.Acceptance.md#samba-外部共享备注)。Windows 实测待补。自动化单元测试覆盖契约、授权、验证、锁、Helper allowlist 与 fake transport 的失败路径。
+CI 的无 root/Linux Samba、无 LocalSystem/Windows Server 环境不执行真实安装、TCP 445、`testparm`、Samba password backend、Windows SMB API/ACL 回滚或第三方 SMB 客户端传输测试。Ubuntu 隔离 systemd 下的实测范围见[无状态验收](../../platform/RelaxKonOS.StatelessApplications.Acceptance.md#samba-外部共享备注)。Windows 11 隔离虚拟机的[外部备注实测](../../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-外部共享备注)仅覆盖一次性 Helper。Windows Server 及服务管道仍待验。自动化单元测试覆盖契约、授权、验证、锁、Helper allowlist 与 fake transport 的失败路径。
 
 `Tests/Server/RelaxKonOS.Server.Tests/FileServiceChecks.cs` 不要求 Samba、root、LocalSystem 或 TCP 445，验证 SMB-only provider resolver、未注册 provider 的 fail-closed 状态、连接信息以及 Manager→Provider 生命周期派发。
 可单独执行它和 SMB 契约验证：`dotnet run --project Tests/Server/RelaxKonOS.Server.Tests/RelaxKonOS.Server.Tests.csproj -c Debug --no-build --no-restore /p:UsePrebuiltServerAssembly=true -- --file-services-only`。

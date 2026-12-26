@@ -100,6 +100,9 @@ internal static class IdentityServiceRegistration
         if (OperatingSystem.IsLinux())
             builder.Services.AddScoped<RelaxKonOS.Server.FileServices.ISharePatchPublisher,
                 RelaxKonOS.Server.FileServices.SambaPatchPublisher>();
+        else if (OperatingSystem.IsWindows())
+            builder.Services.AddScoped<RelaxKonOS.Server.FileServices.ISharePatchPublisher,
+                RelaxKonOS.Server.FileServices.WindowsRemarkPublisher>();
         builder.Services.AddSingleton<RelaxKonOS.Server.FileServices.ShareOperationJournal>();
         builder.Services.AddScoped<RelaxKonOS.Server.FileServices.IShareDirectoryReader, RelaxKonOS.Server.FileServices.ShareDirectoryReader>();
         builder.Services.AddSingleton<RelaxKonOS.Server.FileServices.IFileServiceManager, RelaxKonOS.Server.FileServices.FileServiceManager>();

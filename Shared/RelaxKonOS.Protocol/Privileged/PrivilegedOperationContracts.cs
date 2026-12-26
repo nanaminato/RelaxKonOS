@@ -235,6 +235,7 @@ public enum PrivilegedOperationKind
     SmbObserveLinuxShares,
     SmbPreviewLinuxPatch,
     SmbPreviewWindowsRemark,
+    SmbApplyWindowsRemark,
     SmbPreviewWindowsPermissions,
     SmbApplyWindowsPermissions,
     SmbCreateWindowsShare,
@@ -388,7 +389,24 @@ public sealed record SmbWindowsRemarkQuery(string Name, string ExpectedRevision,
         !Description.Any(char.IsControl);
 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SmbWindowsRemarkEvidence(string ExpectedAfterRevision, string Proof);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SmbWindowsRemarkWrite(SmbWindowsRemarkQuery Query, SmbWindowsRemarkEvidence Evidence)
+{
+    public bool IsValid() => Query != null && Query.IsValid()
+        && Evidence is { ExpectedAfterRevision.Length: 64, Proof.Length: 64 }
+        && Evidence.ExpectedAfterRevision.All(Uri.IsHexDigit) && Evidence.Proof.All(Uri.IsHexDigit)
+        && Query.ExpectedRevision != Evidence.ExpectedAfterRevision;
+}
+
+public enum RemarkOutcome { Conflict = 1, Committed, Compensated, ReconciliationRequired, Unknown }
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SmbWindowsRemarkReceipt([property: JsonRequired] Guid OperationId,
+    [property: JsonRequired] SmbWindowsRemarkEvidence Evidence, [property: JsonRequired] RemarkOutcome Outcome);
+
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SmbWindowsCreationEvidence([property: JsonRequired] string Fingerprint, [property: JsonRequired] string Proof)
 {
@@ -534,6 +552,7 @@ public sealed record PrivilegedOperationRequest(
     [property: JsonPropertyName("smbUserEnabled")] bool? SmbUserEnabled = null,
     [property: JsonPropertyName("smbWindowsPermissionWrite")] SmbWindowsPermissionWrite? SmbWindowsPermissionWrite = null,
     [property: JsonPropertyName("smbWindowsPermissions")] SmbWindowsPermissionsQuery? SmbWindowsPermissions = null,
+    [property: JsonPropertyName("smbWindowsRemarkWrite")] SmbWindowsRemarkWrite? SmbWindowsRemarkWrite = null,
     [property: JsonPropertyName("smbWindowsRemark")] SmbWindowsRemarkQuery? SmbWindowsRemark = null,
     [property: JsonPropertyName("smbLinuxPatch")] SmbLinuxPatchQuery? SmbLinuxPatch = null,
     [property: JsonPropertyName("smbCreationEvidence")] SmbWindowsCreationEvidence? SmbCreationEvidence = null,

@@ -9,8 +9,6 @@ internal sealed record WindowsShareSnapshot(WindowsShareRow Row, uint Flags, str
 internal sealed record WindowsRemarkPlan(string Name, string Before, string After, string Desired,
     string Policy, uint Flags, string Proof);
 
-internal enum RemarkOutcome { Conflict, Committed, Compensated, ReconciliationRequired, Unknown }
-
 // The setter accepts only a name and a remark. There is no path, ACL, create or delete callback.
 // The Server independently checks directory evidence under the requesting user's identity.
 [SupportedOSPlatform("windows")]
@@ -35,10 +33,21 @@ internal sealed class WindowsRemarkTransaction(Func<string, WindowsShareSnapshot
         return new(query.Name, before, after, query.Description, state.SecurityPolicy, state.Flags, proof);
     }
 
-    internal RemarkOutcome Apply(SmbWindowsRemarkQuery query, string expectedProof)
+    internal SmbWindowsRemarkReceipt? Dispatch(PrivilegedOperationRequest request)
+    {
+        if (request.Operation != PrivilegedOperationKind.SmbApplyWindowsRemark ||
+            request.OperationId is not { } id || id == Guid.Empty ||
+            request.SmbWindowsRemarkWrite is not { } write || !write.IsValid() ||
+            request != new PrivilegedOperationRequest(request.Operation, OperationId: id,
+                Version: request.Version, Correlation: request.Correlation, SmbWindowsRemarkWrite: write))
+            return null;
+        return new(id, write.Evidence, Apply(write.Query, write.Evidence));
+    }
+
+    internal RemarkOutcome Apply(SmbWindowsRemarkQuery query, SmbWindowsRemarkEvidence expected)
     {
         var plan = Prepare(query);
-        if (plan == null || plan.Proof != expectedProof) return RemarkOutcome.Conflict;
+        if (plan == null || plan.Proof != expected.Proof || plan.After != expected.ExpectedAfterRevision) return RemarkOutcome.Conflict;
         var current = observe(plan.Name);
         if (!Matches(current, plan, plan.Before) || !current!.Healthy) return RemarkOutcome.Conflict;
         var prior = current.Row.Remark!;

@@ -168,7 +168,7 @@ GET    /api/v1.0/file-services/smb/connection
 
 评审标识绑定短期共享引用、意图、目录证据、候选摘要、差异与阻断原因，过期时间不超过列表引用。返回字段级差异、目录保留、访问影响和重载提示。Linux 的非空备注或只读标志可以单独提交。后者还要求运行中的 smbd 和[本机授权](RelaxKonOS.FileServices.Smb.Administrator.md#只读标志授权)。评审本身不授予执行权限。
 
-条件提交通过 ApplyShareChangeAsync 发送 operationId、reviewId 和原 intent。只有读取及管理授权均有效时才查询同号操作。相同请求返回已有回执，同号不同意图返回 409。新请求在 SMB 互斥锁内重新检查登录、提升、目标、修订、目录和候选。未放行的候选返回 409，不写入操作记录。该通道覆盖 Windows 创建、外部共享属性和具备创建凭据的 Windows 共享备注。属性及备注的生产发布器尚未注册。
+条件提交通过 ApplyShareChangeAsync 发送 operationId、reviewId 和原 intent。只有读取及管理授权均有效时才查询同号操作。相同请求返回已有回执，同号不同意图返回 409。新请求在 SMB 互斥锁内重新检查登录、提升、目标、修订、目录和候选。未放行的候选返回 409，不写入操作记录。该通道覆盖 Windows 创建、外部共享属性和具备创建凭据的 Windows 共享备注。Linux 与 Windows 分别注册 Samba 属性和 Windows 备注发布器。
 
 Windows 备注变更统一走字段评审。权限编辑器锁定备注，Server 与 Helper 已移除全量更新，权限更新保留原生备注。托管备注评审号绑定创建操作、初始摘要和当前快照。执行前先条件标记台账，再复核权限、目录与操作范围。只有独立回读符合预期、发布器验证通过且原生结果已审计时才条件完成台账。最终记录另行审计。托管成功回执要求 ledgerState 为 recorded，外部成功回执要求 notRequired。原生提交后任何核验、台账或审计缺口都不能报告完整成功。
 
@@ -203,6 +203,7 @@ SmbPreviewLinuxPatch(targetId, expectedRevision, description?, readOnly?) # Linu
 SmbPublishLinuxPatch(operationId, smbPublication) # one field and reviewed evidence
 SmbObserveWindowsShares                     # Windows only, SmbWindowsInventory(Complete, Items)
 SmbPreviewWindowsRemark(name, expectedRevision, description) # Windows only, read-only
+SmbApplyWindowsRemark(query, evidence, operationId) # Windows only, 1004 setter with bound receipt
 SmbPreviewWindowsPermissions(name, expectedRevision, changes) # Windows only, before/after fingerprints and policy proof
 SmbApplyWindowsPermissions(query, evidence, operationId) # Windows only, operation- and proof-bound receipt
 SmbPreviewWindowsCreation(managedShare, operationId) # Windows only, candidate fingerprint and policy proof
@@ -235,7 +236,7 @@ Windows 使用独立的 `SmbObserveWindowsShares` 读取本机 NetShareEnum 502 
 
 Windows 外部备注预览通过 [NetShareGetInfo](https://learn.microsoft.com/en-us/windows/win32/api/lmshare/nf-lmshare-netsharegetinfo) 复核 502 原始描述符和 1005 标志，排除 DFS、隐藏共享及不可逆的空备注。评审绑定目标修订、预期修订、标志及服务器安全策略摘要。Helper 只返回预期修订和证明摘要。任一证据变化均需重新预览。
 
-隔离事务只向 [NetShareSetInfo 1004](https://learn.microsoft.com/en-us/windows/win32/api/lmshare/nf-lmshare-netsharesetinfo) 传递备注。健康检查失败时仅在现场仍精确匹配预期结果时恢复旧备注，随后再次核对。写入已确认但回读失败或出现第三方变更时保留待核对状态。生产 Helper 未开放此事务写入，仍需隔离 Windows Server 实测描述符、目录和策略保真。
+Windows 备注事务只向 [NetShareSetInfo 1004](https://learn.microsoft.com/en-us/windows/win32/api/lmshare/nf-lmshare-netsharesetinfo) 传递备注。健康检查失败时仅在现场仍精确匹配预期结果时恢复旧备注，随后再次核对。写入已确认但回读失败或出现第三方变更时保留待核对状态。Helper 接收单独的 SmbWindowsRemarkWrite，按操作号、预期写后修订和策略证明核对回执。Core 在派发前复查普通用户的目录证据，之后独立核对修订和目录。该 API 没有原子条件写入保证。Windows 11 隔离实测覆盖外部共享与一次性 Helper，Windows Server、服务管道与托管共享仍需分别验证。
 
 `ObserveSharesAsync` 通过 SDK 和 HTTP 返回 `Observation<FileShareItem>`，不接受旧数组。每项包含 `ObservedResource<FileShareDto>`、归属证据及共享权限可读性。Windows 将原生枚举与台账分列，区分未登记、待核对、已记录和未知。台账失败不隐藏原生行，孤立记录不补造共享。只读主体的管理动作由端点拒绝。当前修订不证明物理目录和同名共享的身份连续性。
 
