@@ -192,7 +192,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | B | Databases | 系统版 PostgreSQL 未发现实例，MySQL 发现一个运行中的原生实例，缺凭据未测连接。结果与 systemd 一致。28 版已在隔离的 PostgreSQL 18.7 实例验证停服自动备份、独立恢复、行和权限对照。112 版在同宿主第二个干净容器恢复数据和授权，跨机恢复待验 |
 | B | Squid | Ubuntu [隔离解析与真实流量](../../Tests/Server/run-squid-isolated-linux.sh) 200、403、407。LinuxUser 未登录 401，登录后 403。隔离进程重载、补偿和两处中断已验。34 版真实 PAM、Helper、systemd 重载、密钥缺失与三种回执重开通过。断电恢复待验 |
 | B | Tunnels | Ubuntu systemd 临时实例的真实 Helper IPC、服务换代与 A/B 流量切换通过。44 版已验真实 FRP 独立流量、显式卸载、保留配置和中断重试。46 版已验按实例授权、绑定和撤销。48 版验回环端口受审切换、补偿及 Core 强停回查。Windows SCM、外部后端与 Helper 掉电恢复待验 |
-| C | ProxyManager | 26 版系统服务已验缺密钥拒绝，双宿主已验加密订阅定义恢复与同源凭据重绑。195 版两组独立身份及密钥通过离线转交和回环 HTTP 导入，真实跨机订阅待验。桌面和 Android 已接入加密文件备份和恢复，43 版已验 Linux 系统版停服定时任务、在线接回及去重，原生文件选择器待验 |
+| C | ProxyManager | 26 版系统服务已验缺密钥拒绝，双宿主已验加密订阅定义恢复与同源凭据重绑。195 版两组独立身份及密钥通过离线转交和回环 HTTP 导入。196 轮 Windows 到 Ubuntu 系统版跨机实测通过，重启后重新登录并导出相同定义。桌面和 Android 已接入加密文件备份和恢复，43 版已验 Linux 系统版停服定时任务、在线接回及去重，原生文件选择器待验 |
 | C | ProxyServer | 19 版 LinuxSystem 独立执行器和回环流量通过，20 版旧业务状态回放被拒。21、22 版 WindowsSystem 独立执行器持续运行、解密重建索引、Helper 读取与卸载保护通过。65 版 LinuxSystem 已通过真实 Helper、受管到期发布及 Core 接回。Windows 受管到期发布及跨机恢复待验 |
 | C | Certificates | 18 版材料校验和私有 CA 续期中断恢复通过。27 版 Linux 系统版内置模块已验停服独立续期和重复触发。Windows 和密钥恢复待验 |
 | C | ApplicationDeployments | Ubuntu 已验独立加密描述符、空目录重建、原端口回滚和误删保护。25 版安装服务已验授权与缺密钥拒绝。桌面和 Android 已接入文件恢复。含卷、秘密及外部站点的接回待验 |
@@ -1448,3 +1448,10 @@ Windows 11 家庭版，在与[外部备注](#windows-外部共享备注)相同�
 复验时使用 [发送端夹具](../../Tests/Server/RelaxKonOS.Server.Tests/BusinessTransferChecks.cs) 的 `--send-bookmarks <目标宿主 UUID> <目标主体 UUID>`，仅通过重定向的标准输入提供本轮专用 32 字节转交密钥的 Base64 单行。测试程序的标准输出是含原密文、转交密文与测试身份的 JSON 夹具。接收端在独立测试账号运行 `bash Tests/Deployment/linux_user_stateless_acceptance.sh <zip> <sha256> false --receive-bookmarks <夹具文件>`。按[接收端脚本](../../Tests/Deployment/linux_user_authenticated.py)提示经私有标准输入依次提供 PAM 认证和同一转交密钥。不要将测试夹具当作真实用户的配置来源。实际使用请按[操作说明](RelaxKonOS.BusinessTransfer.md)独立核对两端身份。本轮未验证 Windows 系统登录及服务、Windows 接收、移动端文件选择和生产密钥交付。
 
 另在本机执行 `--business-transfer-only`、`--subscription-recovery-only`、`--optimization-only`。错误宿主和账号、同机、错密钥、输出密钥指纹不符、修改认证标签、过大或重复书签、跨域及非零撤销水位均拒绝。订阅用两个回环 HTTP 实例和不同的宿主、主体、密钥及 SQLite 库验证。错误来源和直接导入中间文件均未写入数据。转交后重绑同源 URL，生成新停用记录，原活动配置未变更。订阅测试未在两台机器之间传输。
+
+## 196 轮订阅定义从 Windows 转交到 Ubuntu 系统版
+
+- 发送端使用 Windows 11 家庭版上的独立回环 HTTP 实例，临时测试身份、SQLite 订阅库和测试专用来源。调用 [SubscriptionRecoveryChecks](../../Tests/Server/RelaxKonOS.Server.Tests/SubscriptionRecoveryChecks.cs) 的 `--send-subscription <目标宿主 UUID> <目标主体 UUID>`，经重定向的标准输入提供一次性转交密钥的 Base64 单行。Windows Server 程序集 SHA-256 为 `d4639e3d07e5cf700c9b20016e5d5b28f0d80768bec7c1e551e6995c831273a9`。输出 JSON 夹具内的转交密文为 729 字节，摘要为 `fda509cb461b995e0703afa032bbfd2b3e12b419575e10b3d9ba3ed3d27b858f`。
+- 接收端使用上一节 195 版 Linux x64 包内的 Core 和 Helper。[隔离启动](../../Tests/Server/run-squid-systemd-linux.sh)参数为 `<systemd-nspawn> <payload/linux> transfer <夹具文件>`。通过单独的标准输入提供 32 字节转交密钥原始值。私有 systemd 网络只有回环，Core 非 root，真实 PAM 账号通过 Helper 登录。首次夹具缺少系统安装器为代理服务账号准备的可写目录，拒绝请求时写审计失败，返回 500。按正式安装目录和权限补齐后重跑通过。
+- [实机用例](../../Tests/Server/transfer-systemd-live.py)验证错误转交密钥、直接导入原备份或中间文件、未确认、不同 HTTPS 主机和端口均被拒，未新增配置。新 URL 绑定成功后记录为停用且无下载时间，重复导入为 409。重启 Core 和 Helper、重新登录后读取同一记录，重新导出的定义摘要与转交前一致，宿主、主体和密钥指纹均为接收方。宿主已有服务 PID 未变。
+- 本轮未运行 Mihomo 或外部下载，未使用 Windows 系统服务身份，未验证客户端文件选择。目录异常时的 500 未按成功处理。

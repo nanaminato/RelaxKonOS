@@ -6,7 +6,7 @@ test "$(id -u)" = 0
 nspawn=$(realpath -- "$1")
 release=$(realpath -- "$2")
 fixture=${3:-squid}
-[[ $fixture == squid || $fixture == nginx || $fixture == samba || $fixture == ufw || $fixture == subscription || $fixture == frp ]]
+[[ $fixture == squid || $fixture == nginx || $fixture == samba || $fixture == ufw || $fixture == subscription || $fixture == frp || $fixture == transfer ]]
 test -x "$nspawn"
 test -x "$release/server/RelaxKonOS.Server"
 test -x "$release/privileged-helper/RelaxKonOS.PrivilegedHelper"
@@ -136,6 +136,17 @@ if [[ $fixture == frp ]]; then
         cp "/etc/systemd/system/$unit" "$root/etc/systemd/system/"
     done
     printf '%s\n' "$release" >"$root/opt/release"
+fi
+if [[ $fixture == transfer ]]; then
+    [[ $# == 4 && -f $4 && ! -L $4 ]]
+    # The system installer provisions these writable roots before starting non-root Core.
+    install -d -o 1101 -g 1101 -m 0700 "$root"/{etc/relaxkonos/proxy,var/lib/relaxkonos/proxy,var/log/relaxkonos/proxy}
+    install -m 0600 "$4" "$root/opt/transfer.json"
+    cp "$(dirname "$0")/transfer-systemd-live.py" "$root/opt/"
+    echo 'Ready for private transfer input'
+    # Read the one-time test key separately. Do not expose it to the test service environment.
+    (umask 077; head -c 32 > "$root/opt/transit.key")
+    [[ $(stat --format=%s "$root/opt/transit.key") == 32 ]]
 fi
 if [[ $fixture == subscription ]]; then
     archive=$(realpath -- "$4")

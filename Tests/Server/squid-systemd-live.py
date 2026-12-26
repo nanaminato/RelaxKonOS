@@ -37,6 +37,18 @@ env = dict(PATH='/usr/sbin:/usr/bin:/sbin:/bin', HOME=str(data), DOTNET_ENVIRONM
            Observability__InstanceId=str(uuid.uuid4()), Observability__AuditHmacKey=base64.b64encode(secrets.token_bytes(32)).decode(),
            GuardianAgent__Enabled='false', ASPNETCORE_URLS='http://127.0.0.1:15514', Jwt__Secret=secrets.token_hex(48),
            Jwt__Issuer='RelaxKonOS.Server', Jwt__Audience='RelaxKonOS.Client', Certificate__StorageRoot=str(data/'certificates'))
+transfer = Path('/opt/transfer-systemd-live.py').is_file()
+if transfer:
+    fixture = json.loads(Path('/opt/transfer.json').read_bytes())
+    binding = 'BusinessRecovery__Subjects__Linux__1100__'
+    destination_key = Path('/opt/receiver.key')
+    with destination_key.open('xb') as handle:
+        os.fchmod(handle.fileno(), 0o600)
+        handle.write(secrets.token_bytes(32))
+    os.chown(destination_key, 1101, 1101)
+    env.update({'BusinessRecovery__HostId':str(uuid.UUID(fixture['destination'])),
+                binding+'Username':'rktest', binding+'SubjectId':str(uuid.UUID(fixture['recipient'])),
+                binding+'KeyFile':str(destination_key)})
 subscription = Path('/opt/subscription-systemd-live.py').exists()
 if subscription:
     env['SSL_CERT_FILE'] = '/opt/feed.crt'
@@ -48,7 +60,7 @@ for module in ('Terminal', 'Firewall', 'SystemPerformance', 'Git', 'Tailscale', 
         continue
     env[f'Modules__{module}__Enabled'] = 'false'
 route = 'webservers/native' if nginx else 'gateway-proxy/squid/native/'
-if subscription:
+if subscription or transfer:
     route = 'proxy/'
 if ufw:
     route = 'firewall/'
@@ -84,7 +96,7 @@ def api(path, payload=None, expected=200, method=None):
             print('subscription problem', json.load(response).get('title'))
         assert response.status == expected, (path, response.status, expected)
         if expected in (200,201):
-            if path.startswith(route) and not samba and not subscription:
+            if path.startswith(route) and not samba and not subscription and not transfer:
                 assert 'no-store' in response.getheader('Cache-Control', '').lower()
             return json.load(response)
     finally:
@@ -105,7 +117,7 @@ def start():
     for _ in range(180):
         assert core.poll() is None, ('Core', core.returncode)
         try:
-            probe = 'proxy/subscriptions' if subscription else route if nginx else route + ('policy' if ufw else 'status')
+            probe = 'proxy/subscriptions' if subscription or transfer else route if nginx else route + ('policy' if ufw else 'status')
             api(probe, expected=401)
             break
         except OSError:
@@ -580,6 +592,11 @@ with open('/opt/private.log', 'xb') as log:
     os.fchmod(log.fileno(), 0o600)
     processes = start()
     check('private system boot, non-root Core, PAM and Helper socket')
+    if transfer:
+        exec(compile(Path('/opt/transfer-systemd-live.py').read_bytes(), 'transfer-systemd-live.py', 'exec'))
+        stop()
+        check('systemd transfer acceptance')
+        raise SystemExit(0)
     if Path('/opt/frp-systemd-live.py').is_file():
         exec(compile(Path('/opt/frp-systemd-live.py').read_bytes(), '/opt/frp-systemd-live.py', 'exec'))
         stop()

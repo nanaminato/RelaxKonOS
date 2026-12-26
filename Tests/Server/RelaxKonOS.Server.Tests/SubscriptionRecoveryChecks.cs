@@ -61,7 +61,11 @@ internal static class SubscriptionRecoveryChecks
         return RunAsync(PrivateAddress(server), PrivateAddress(device));
     }
 
-    private static async Task RunAsync(IPAddress? listen, IPAddress? peer, bool crossHost = false)
+    internal static Task SendAsync(Guid destination, Guid recipient) =>
+        RunAsync(null, null, sendTo: (destination, recipient));
+
+    private static async Task RunAsync(IPAddress? listen, IPAddress? peer, bool crossHost = false,
+        (Guid Host, Guid Subject)? sendTo = null)
     {
         Check(SubscriptionDraftExecutor.FailureCategory("https://example.test/?token=private") == "unavailable" &&
             SubscriptionDraftExecutor.FailureCategory(ProxyProblemCodes.RuntimeIntegrityFailed) == ProxyProblemCodes.RuntimeIntegrityFailed,
@@ -89,7 +93,10 @@ internal static class SubscriptionRecoveryChecks
         var reviewId = Guid.NewGuid().ToString("N");
         var exports = 0;
         var imports = 0;
-        const string binding = "BusinessRecovery:Subjects:Linux:10001:";
+        var platform = OperatingSystem.IsWindows() ? RelaxKonOS.Protocol.Common.HostPlatformKind.Windows
+            : RelaxKonOS.Protocol.Common.HostPlatformKind.Linux;
+        var identity = OperatingSystem.IsWindows() ? "S-1-5-21-1-2-3-10001" : "10001";
+        var binding = $"BusinessRecovery:Subjects:{platform}:{identity}:";
         const string source = "https://feed.example.test/private?token=secret-original";
         const string renewed = "https://feed.example.test/new?token=secret-renewed";
         try
@@ -150,6 +157,11 @@ internal static class SubscriptionRecoveryChecks
                 Check(document is not null && !document.RootElement.GetRawText().Contains("secret-original")
                     && !document.RootElement.GetRawText().Contains("/private"), "backup includes URL");
                 await original.StopAsync();
+                if (sendTo is { } target)
+                {
+                    await BusinessTransferChecks.SendAsync("subscription", backup.Data, keyFile, target.Host, target.Subject);
+                    return;
+                }
             }
 
             await using var fresh = await StartAsync("fresh");
@@ -242,8 +254,7 @@ internal static class SubscriptionRecoveryChecks
             if (deviceReview) builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 64 * 1024);
             var user = Guid.NewGuid();
             var users = new InMemoryUserRepository();
-            users.Add(new() { Id = user, Username = "fixture", Platform = RelaxKonOS.Protocol.Common.HostPlatformKind.Linux,
-                PlatformIdentity = "10001" });
+            users.Add(new() { Id = user, Username = "fixture", Platform = platform, PlatformIdentity = identity });
             builder.Services.AddSingleton<IUserRepository>(users);
             builder.Configuration["BusinessRecovery:HostId"] = host;
             builder.Configuration[binding + "Username"] = "fixture";

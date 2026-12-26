@@ -19,7 +19,7 @@ internal static class BusinessTransferChecks
         return output.ToArray();
     }
 
-    internal static async Task SendAsync(byte[] backup, string keyFile, Guid destination, Guid recipient)
+    internal static async Task SendAsync(string kind, byte[] backup, string keyFile, Guid destination, Guid recipient)
     {
         if (!Console.IsInputRedirected || !Console.IsOutputRedirected) throw new InvalidOperationException();
         var manifest = EncryptedBusinessStateVault.Decode(backup).Manifest;
@@ -32,7 +32,7 @@ internal static class BusinessTransferChecks
                 OperatingSystem.IsWindows() ? "RelaxKonOS.Server.exe" : "RelaxKonOS.Server");
             using var sender = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(executable)
             {
-                ArgumentList = { "business-transfer", "send", "bookmarks", manifest.HostId, manifest.SubjectId.ToString("D"),
+                ArgumentList = { "business-transfer", "send", kind, manifest.HostId, manifest.SubjectId.ToString("D"),
                     destination.ToString("D"), recipient.ToString("D"), EncryptedBusinessStateVault.KeyFingerprint(next) },
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true
             }) ?? throw new InvalidOperationException();

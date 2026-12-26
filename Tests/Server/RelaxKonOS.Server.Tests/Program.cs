@@ -982,6 +982,11 @@ if (args is ["--subscription-device-review", var reviewServer, var reviewDevice]
     await SubscriptionRecoveryChecks.RunDeviceAsync(reviewServer, reviewDevice);
     return;
 }
+if (args is ["--send-subscription", var feedHost, var feedSubject])
+{
+    await SubscriptionRecoveryChecks.SendAsync(Guid.Parse(feedHost), Guid.Parse(feedSubject));
+    return;
+}
 if (args is ["--send-bookmarks", var transferHost, var transferSubject])
 {
     var source = Directory.CreateTempSubdirectory("rk-transfer-");

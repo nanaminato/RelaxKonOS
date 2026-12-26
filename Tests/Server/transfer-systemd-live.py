@@ -1,0 +1,59 @@
+"""Run only inside run-squid-systemd-linux.sh's private transfer boot."""
+import hashlib
+
+assert transfer and Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
+assert {i[1] for i in socket.if_nameindex()} == {'lo'}
+transit_file = Path('/opt/transit.key')
+transit = transit_file.read_bytes()
+transit_file.unlink()
+target = destination_key.read_bytes()
+ids = [str(uuid.UUID(fixture[k])) for k in ("source", "owner", "destination", "recipient")]
+assert len(transit) == len(target) == 32 and transit != target
+packet = base64.b64decode(fixture['transfer'], validate=True)
+command = [server/'RelaxKonOS.Server', 'business-transfer', 'receive', 'subscription',
+           *ids, hashlib.sha256(target).hexdigest().upper()]
+def receive(key):
+    return subprocess.run(command, input=key+target+packet, user=1101, group=1101, extra_groups=[],
+                          cwd=server, env={'PATH':'/usr/bin:/bin','HOME':str(data)},
+                          capture_output=True, timeout=30)
+
+bad = receive(secrets.token_bytes(32))
+assert bad.returncode == 66 and not bad.stdout
+result = receive(transit)
+assert not result.returncode and result.stdout
+del transit, target
+body = dict(data=base64.b64encode(result.stdout).decode(), sourceUrl='https://feed.example.test/new?token=secret-renewed',
+            confirmed=True)
+subscriptions = 'proxy/subscriptions'
+profiles = 'proxy/profiles'
+restore = subscriptions + '/restore'
+assert not api(subscriptions)
+initial = api(profiles)
+for field in ('backup', 'transfer'):
+    api(restore, dict(body, data=fixture[field]), 400)
+api(restore, dict(body, confirmed=False), 400)
+api(restore, dict(body, sourceUrl='https://other.example.test/new'), 400)
+api(restore, dict(body, sourceUrl='https://feed.example.test:444/new'), 400)
+assert not api(subscriptions) and api(profiles) == initial
+check('invalid transfer key, foreign backup, transit envelope, missing consent and changed origin rejected')
+feed = api(restore, body, 201)
+assert feed['name'] == 'Feed' and not feed['isActive'] and not feed.get('lastUpdatedAt')
+assert 'secret-' not in json.dumps(feed) and 'feed.example.test' not in json.dumps(feed)
+api(restore, body, 409)
+assert api(subscriptions) == [feed]
+draft, = [row for row in api(profiles) if row['id'] == feed['profileId']]
+assert draft['name'] == 'Draft' and not draft['isActive']
+check('rebound subscription inactive, no download timestamp, duplicate refused')
+stop()
+processes = start()
+assert api(subscriptions) == [feed] and draft in api(profiles)
+reexport = api(subscriptions + '/' + feed['id'] + '/backup', method='POST')
+manifest = json.loads(base64.b64decode(reexport['data'], validate=True))['Manifest']
+assert (manifest['Domain'],manifest['HostId'],manifest['SubjectId']) == ('mihomo.subscription',ids[2],ids[3])
+assert manifest['KeyFingerprint'] == hashlib.sha256(destination_key.read_bytes()).hexdigest().upper()
+assert manifest['PayloadDigest'] == json.loads(packet)['Manifest']['PayloadDigest']
+for file in data.rglob('*'):
+    if file.is_file() and file.stat().st_size < 67108864:
+        raw = file.read_bytes()
+        assert b'secret-original' not in raw and b'secret-renewed' not in raw
+check('Core and Helper restart, new PAM session and matching descriptor under destination key')

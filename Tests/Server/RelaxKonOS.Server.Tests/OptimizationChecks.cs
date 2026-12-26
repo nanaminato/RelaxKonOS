@@ -264,7 +264,7 @@ internal static class OptimizationChecks
         var file = (await backup.Content.ReadFromJsonAsync<BrowserBackup>())!;
         TestAssert.True(!System.Text.Encoding.UTF8.GetString(file.Data).Contains("http.test"), "No plain URLs in backup");
         if (destination.HasValue && recipient.HasValue)
-            await BusinessTransferChecks.SendAsync(file.Data, recoveryFile, destination.Value, recipient.Value);
+            await BusinessTransferChecks.SendAsync("bookmarks", file.Data, recoveryFile, destination.Value, recipient.Value);
         repo.ClearBookmarks(owner);
         http.DefaultRequestHeaders.Authorization = new("Bearer", Token(other));
         using var foreign = await http.PostAsJsonAsync(BrowserApiRoutes.Restore, file);
