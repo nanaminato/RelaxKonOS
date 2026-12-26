@@ -251,7 +251,8 @@ if sys.argv[3:] == ["--docker-handover"]:
     sys.exit(0)
 
 restart_core = sys.argv[3:] == ["--container-live", "--confirm-restart-core"]
-token = sign_in("System acceptance")["accessToken"]
+acceptance_session = sign_in("System acceptance")
+token = acceptance_session["accessToken"]
 if not restart_core:
     del password
 
@@ -733,5 +734,9 @@ for route in ("auth/me", "guardian/status", "event-alerts/alerts", "docker/inven
             finally:
                 db.close()
         print("PASS system Guardian journal and Core heartbeat checkpoint", flush=True)
+if not sys.argv[3:]:
+    api("auth/logout", dict(refreshToken=acceptance_session["refreshToken"]), expected=204)
+    api("event-alerts/alerts", expected=(401, 403))
+    print("PASS system acceptance logout revoked observation", flush=True)
 if failures:
     sys.exit("Failed: " + ", ".join(failures))

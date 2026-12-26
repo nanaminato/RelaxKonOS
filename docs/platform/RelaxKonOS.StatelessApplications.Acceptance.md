@@ -1309,3 +1309,17 @@ Ubuntu 26.04 LTS x64 普通用户运行 [LinuxUser 验收脚本](../../Tests/Dep
 | `uplan-6971c95b90554263bb62b505d6205f5e` | 6 | 再次清空并重装，原测试文件消失，四项身份再次更新 |
 
 未决事务与内嵌 Mihomo 目录均在停服前阻止清空。每次清空核对四个系统服务和三组定时器及关联服务文件已移除。每次重装核对四个系统服务和三组定时器处于活动及启用状态，回环健康检查成功。Nginx、Squid、Docker、Mihomo、sing-box 的 MainPID、ActiveState 与 UnitFileState 在验收检查点均与初始快照相同。最终保留已安装的 181 版，Core PID 282790，LAN 5000、Guardian 和 Docker 访问已启用，文件权限为 restricted。
+
+### 181 版 Ubuntu 宿主重装后的生产接口
+
+[系统版认证脚本](../../Tests/Deployment/linux_system_authenticated.py) 对已安装的 181 版执行 `--docker-handover` 与默认检查，两次退出码均为 0。PAM 输入经 SSH 标准输入传递，登录前在宿主核对 TCP 对端套接字和服务可执行文件。测试使用普通账户的两个设备身份。默认组现在也在结束时注销并核对告警读取撤权。
+
+| 应用或范围 | 核验结果 |
+| --- | --- |
+| Docker 与控制权 | 接管后旧控制端仍能读取 11 个授权入口，管理动作被拒。刷新为观察者后仍无管理权，两个会话分别注销后观察与管理被拒。引擎重启仅评审，未确认的停止请求未执行。资源清单与本机 CLI 数量一致，旧引擎安装、镜像导入导出及构建、卷、网络和 Compose 草稿直写路由下线。 |
+| Nginx 与 Squid | Nginx 原生服务发现、站点图、修订与路径隐藏通过，未提权只提供读取。旧站点路由及 Squid 整份配置写入已下线，未确认发布被拒、未知操作没有成功回执。 |
+| 防火墙与 Tailscale | 防火墙读取与宿主状态核对、旧接口拒绝、缺失回执检查通过。Tailscale 读取与宿主状态一致，控制评审和无控制台操作拒绝通过。未执行防火墙断连恢复、Tailscale 登录或退出。 |
+| Guardian 与其他读取 | 监护状态、事件日志和 Core 心跳检查点通过。SMB、隧道、PostgreSQL 和 MySQL 观察入口可访问，未由此推断底层实例已登录或可变更。 |
+| 业务恢复 | 未提供外部恢复密钥的系统版按预期拒绝订阅及部署描述恢复，未下载订阅。未验证跨机成功恢复。 |
+
+Windows 侧使用 Ubuntu 实际 LAN 地址直连 5000，先核对 SSH 主机密钥与已有会话一致，未使用端口映射。匿名 GET `/api/v1.0/server/host-operating-system` 返回 200 且仅有 kind=ubuntu。server/capabilities、auth/me、docker/inventory 和 webservers/native 返回 401。外部访问 /healthz 与 /ready 返回 404，符合 [回环限制](../../RelaxKonOS.Server/Endpoints/HealthEndpoints.cs)，宿主回环 /healthz 返回 200。该直连验证没有传递登录凭据。回收本轮临时工具、脚本和测试归档后复查当前链接为 181 版，Core 仍为 PID 282790。
