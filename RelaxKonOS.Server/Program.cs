@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.ServerCenter;
 using RelaxKonOS.Server.HostMode;
 using RelaxKonOS.Server.Identity;
 using RelaxKonOS.Server.Installations;
@@ -11,8 +12,12 @@ using RelaxKonOS.ServerModule.Terminal;
 switch (args)
 {
     case ["coordinate-user-uninstall" or "coordinate-system-uninstall", ..]:
-        Environment.ExitCode = OperatingSystem.IsLinux() && Console.IsInputRedirected && Console.IsOutputRedirected
-            ? await LinuxUninstallDriver.RunAsync(args[1..], Console.In, Console.Out, args[0] == "coordinate-system-uninstall") : 64;
+        var systemUninstall = args[0] == "coordinate-system-uninstall";
+        ServerInstallMode? uninstallMode = OperatingSystem.IsWindows()
+            ? systemUninstall ? ServerInstallMode.WindowsSystem : ServerInstallMode.WindowsUser
+            : OperatingSystem.IsLinux() ? systemUninstall ? ServerInstallMode.LinuxSystem : ServerInstallMode.LinuxUser : null;
+        Environment.ExitCode = uninstallMode.HasValue && Console.IsInputRedirected && Console.IsOutputRedirected
+            ? await PlatformUninstallDriver.RunAsync(args[1..], Console.In, Console.Out, uninstallMode.Value) : 64;
         return;
     case ["check-data-purge", var directory]:
         if (RelaxKonOS.Server.Stateless.UninstallPlanCoordinator.ReviewPlatformPurge(directory).CanExecute)

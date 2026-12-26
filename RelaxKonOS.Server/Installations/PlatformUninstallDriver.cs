@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.ServerCenter;
 using System.Text.Json;
 using RelaxKonOS.Protocol.Stateless;
 using RelaxKonOS.Server.Stateless;
@@ -5,10 +6,10 @@ using Step = (bool Succeeded, string? ErrorCode, string? Message);
 
 namespace RelaxKonOS.Server.Installations;
 
-// Private pipes to the Linux engine holding the deployment lock. Only the engine
+// Private pipes to the platform engine holding the deployment lock. Only the engine
 // knows the manifest, process identities and exact deletion roots. Neither side
 // interprets the other side's output as a path or a command to run.
-internal sealed class LinuxUninstallDriver : IUninstallExecutionDriver
+internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
 {
     private readonly TextReader input;
     private readonly TextWriter output;
@@ -19,7 +20,7 @@ internal sealed class LinuxUninstallDriver : IUninstallExecutionDriver
     private readonly string errorPrefix;
     private bool frozen;
 
-    private LinuxUninstallDriver(DecoupledUninstallPlan plan, string guardian, TextReader input, TextWriter output,
+    private PlatformUninstallDriver(DecoupledUninstallPlan plan, string guardian, TextReader input, TextWriter output,
         Func<string?> inspectPurge, bool system)
     {
         errorPrefix = system ? "uninstall.system_" : "uninstall.user_";
@@ -30,26 +31,29 @@ internal sealed class LinuxUninstallDriver : IUninstallExecutionDriver
         this.output = output;
     }
 
-    internal static async Task<int> RunAsync(string[] args, TextReader input, TextWriter output, bool system,
+    internal static async Task<int> RunAsync(string[] args, TextReader input, TextWriter output, ServerInstallMode mode,
         Func<string, string?>? review = null)
     {
-        if (args is not [var revision, var retention, var guardian, var data, var state]
+        var windows = mode is ServerInstallMode.WindowsSystem or ServerInstallMode.WindowsUser;
+        var system = mode is ServerInstallMode.LinuxSystem or ServerInstallMode.WindowsSystem;
+        if (!Enum.IsDefined(mode) || args is not [var revision, var retention, var guardian, var data, var state]
             || revision.Length != 64 || !revision.All(char.IsAsciiHexDigitLower)
             || retention is not ("retain" or "delete") || guardian is not ("absent" or "remove" or "keep")
-            || !Root(data) || !Root(state) || data == state
-            || data.StartsWith(state + "/", StringComparison.Ordinal)
-            || state.StartsWith(data + "/", StringComparison.Ordinal)) return 64;
+            || (mode == ServerInstallMode.WindowsUser && guardian != "absent")
+            || UninstallPlanCoordinator.MayOverlap(data, state, windows)) return 64;
 
         var coordinator = new UninstallPlanCoordinator();
         var selection = new DecoupledUninstallSelection(true, retention == "delete",
             guardian == "remove" ? ["guardian"] : [], [], [], []);
-        var inventory = new UninstallHostInventory(revision, false, system ? data : data + "/server", state,
-            guardian == "absent" ? [] : [new("guardian", system ? "relaxkonos-guardian.service" : data + "/guardian/program", "relaxkonos.guardian", false, [])],
+        var guardianService = windows ? "RelaxKonOSGuardian"
+            : system ? "relaxkonos-guardian.service" : data + "/guardian/program";
+        var inventory = new UninstallHostInventory(revision, windows, mode == ServerInstallMode.LinuxUser ? data + "/server" : data, state,
+            guardian == "absent" ? [] : [new("guardian", guardianService, "relaxkonos.guardian", false, [])],
             [], [], [], []);
         var plan = coordinator.BuildPlan(selection, inventory);
         if (!plan.CanExecute) return 66;
-        var driver = new LinuxUninstallDriver(plan, guardian, input, output,
-            () => (review ?? InspectPurge)(state + "/server"), system);
+        var driver = new PlatformUninstallDriver(plan, guardian, input, output,
+            () => (review ?? InspectPurge)(state + (windows ? @"\server" : "/server")), system);
         // Bind the pipe to the selection before the first stop. Serialize here,
         // while the release directory is still present.
         await output.WriteLineAsync("plan " + JsonSerializer.Serialize(new
@@ -61,9 +65,6 @@ internal sealed class LinuxUninstallDriver : IUninstallExecutionDriver
         await output.WriteLineAsync("receipt " + JsonSerializer.Serialize(receipt));
         await output.FlushAsync();
         return receipt.Succeeded ? 0 : 66;
-
-        static bool Root(string path) => path.StartsWith('/') && !path.Contains('\\') && !path.Any(char.IsControl)
-            && path[1..].Split('/').All(part => part is not ("" or "." or ".."));
     }
 
     private static string? InspectPurge(string directory)

@@ -888,7 +888,7 @@ public sealed class UninstallPlanCoordinator
             path[1..].Split('/').All(part => part is not ("" or "." or ".."));
     }
 
-    private static bool MayOverlap(string first, string second, bool windows) =>
+    internal static bool MayOverlap(string first, string second, bool windows) =>
         !Canonical(first, windows) || !Canonical(second, windows) ||
         IsNestedUnderRoot(first, second, windows) || IsNestedUnderRoot(second, first, windows);
 

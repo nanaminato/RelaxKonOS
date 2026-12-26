@@ -365,3 +365,5 @@ Linux SSH 提权支持 sudo 和 su：先验证当前账号的 sudo 授权，失�
 必须从新的 PowerShell 进程启动保留重装验收。签发脚本加载了安装目录中的 SQLite 原生库，同一进程继续卸载会占用 DLL。
 
 Windows 正式卸载入口在提权和停服之前核对当前 PowerShell 进程已经映射的模块路径。如果模块来自安装根或本次要清空的数据根，先退出占用文件的进程，再从新进程运行卸载。该检查覆盖调用者自身已映射的 DLL，不能检测其他进程的全部文件锁。
+
+Windows 和 Linux 的平台卸载共用私有管道命令 `coordinate-system-uninstall` 和 `coordinate-user-uninstall`。Server 依据运行系统选择路径规则，拒绝重叠的程序与数据目录。Windows 个人版不接受系统 Guardian 选项。调用端负责核对实际文件身份和服务归属。

@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.ServerCenter;
 using RelaxKonOS.Protocol.Stateless;
 using RelaxKonOS.Server.Stateless;
 
@@ -5,7 +6,7 @@ internal static class P5UninstallDecouplingChecks
 {
     public static async Task RunAsync()
     {
-        await VerifyLinuxDriverAsync();
+        await VerifyPlatformDriverAsync();
         var fixedNow = new DateTimeOffset(2026, 12, 17, 14, 0, 0, TimeSpan.Zero);
         var coordinator = new UninstallPlanCoordinator(() => fixedNow);
 
@@ -327,24 +328,26 @@ internal static class P5UninstallDecouplingChecks
         Console.WriteLine("PASS: P5 decoupled uninstall planning, mandatory blockers, fail-stop execution, and retry receipt reconciliation.");
     }
 
-    private static async Task VerifyLinuxDriverAsync()
+    private static async Task VerifyPlatformDriverAsync()
     {
         var revision = new string('a', 64);
         async Task<UninstallExecutionReceipt> Check(string retention, string guardian, string[] replies, string[] expected, bool success,
-            Func<string, string?>? review = null, bool system = false)
+            Func<string, string?>? review = null, bool system = false, bool windows = false)
         {
+            var mode = windows ? system ? ServerInstallMode.WindowsSystem : ServerInstallMode.WindowsUser
+                : system ? ServerInstallMode.LinuxSystem : ServerInstallMode.LinuxUser;
             using var output = new StringWriter();
-            var rc = await RelaxKonOS.Server.Installations.LinuxUninstallDriver.RunAsync(
-                [revision, retention, guardian, "/home/u/data", "/home/u/state"],
-                new StringReader(string.Join('\n', replies)), output, system, path =>
+            var rc = await RelaxKonOS.Server.Installations.PlatformUninstallDriver.RunAsync(
+                [revision, retention, guardian, windows ? @"C:\Program Files\RK" : "/home/u/data", windows ? @"C:\State" : "/home/u/state"],
+                new StringReader(string.Join('\n', replies)), output, mode, path =>
                 {
-                    TestAssert.Assert(retention == "delete" && path == "/home/u/state/server", "Wrong purge review scope.");
+                    TestAssert.Assert(retention == "delete" && path == (windows ? @"C:\State\server" : "/home/u/state/server"), "Wrong purge review scope.");
                     return review == null ? "stable" : review(path);
                 });
             var lines = output.ToString().Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
             TestAssert.Assert(rc == (success ? 0 : 66) && lines[0].StartsWith("plan ") &&
                 lines[^1].StartsWith("receipt ") && lines[1..^1].SequenceEqual(expected),
-                "Linux user uninstall sent actions outside the selected scope or after failure.");
+                "Platform uninstall sent actions outside the selected scope or after failure.");
             var receipt = System.Text.Json.JsonSerializer.Deserialize<UninstallExecutionReceipt>(lines[^1][8..])!;
             TestAssert.Assert(receipt.PlanRevision == revision && receipt.Succeeded == success &&
                 lines[0].Contains(receipt.PlanId, StringComparison.Ordinal), "Incorrect user uninstall receipt.");
@@ -379,6 +382,29 @@ internal static class P5UninstallDecouplingChecks
             [.. prefix, "programs", "programs approved", "data", "data denied"], false, _ => snapshots.Dequeue(), true);
         TestAssert.Assert(systemDrift.Failed.Single().ErrorCode == "uninstall.system_purge_drift",
             "System purge missed replacement after deleting binaries.");
+        await Check("retain", "absent", [.. verified, "programs ok"], [.. prefix, "programs"], true, windows: true);
+        await Check("delete", "remove", [.. verified, "guardian ready", "guardian ok",
+            "programs ready", "programs ok", "data ready", "data ok"],
+            [.. prefix, "guardian", "guardian approved", "programs", "programs approved", "data", "data approved"],
+            true, system: true, windows: true);
+        snapshots = new(["initial", "initial", "late"]);
+        var winDrift = await Check("delete", "keep", [.. verified, "programs ready", "programs ok", "data ready", "data failed"],
+            [.. prefix, "programs", "programs approved", "data", "data denied"], false, _ => snapshots.Dequeue(), true, true);
+        TestAssert.Assert(winDrift.Failed.Single().ErrorCode == "uninstall.system_purge_drift",
+            "Windows purge missed replacement after deleting binaries.");
+        foreach (var args in new string[][]
+        {
+            [revision, "delete", "absent", @"C:\Program", @"c:\PROGRAM\state"],
+            [revision, "delete", "absent", @"C:\Program", @"C:\State\..\Other"],
+            [revision, "delete", "absent", @"\\share\Program", @"C:\State"],
+            [revision, "delete", "remove", @"C:\Program", @"C:\State"]
+        })
+        {
+            using var output = new StringWriter();
+            TestAssert.Assert(await RelaxKonOS.Server.Installations.PlatformUninstallDriver.RunAsync(
+                args, TextReader.Null, output, ServerInstallMode.WindowsUser) == 64 && output.ToString().Length == 0,
+                "Invalid personal uninstall selection initiated a stop.");
+        }
         var drift = await Check("delete", "absent", ["freeze ok", "revision " + new string('b', 64)],
             ["freeze", "revision"], false);
         TestAssert.Assert(drift.Failed.Single().Stage == UninstallExecutionStage.ReverifyPlanRevision
@@ -399,8 +425,8 @@ internal static class P5UninstallDecouplingChecks
         })
         {
             using var output = new StringWriter();
-            TestAssert.Assert(await RelaxKonOS.Server.Installations.LinuxUninstallDriver.RunAsync(
-                args, TextReader.Null, output, false) == 64 && output.ToString().Length == 0,
+            TestAssert.Assert(await RelaxKonOS.Server.Installations.PlatformUninstallDriver.RunAsync(
+                args, TextReader.Null, output, ServerInstallMode.LinuxUser) == 64 && output.ToString().Length == 0,
                 "Invalid engine selection initiated a stop.");
         }
     }
