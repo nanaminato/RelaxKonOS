@@ -48,14 +48,15 @@ internal sealed record UninstallEvidence(PreviewTargetBinding Target, Observatio
     IReadOnlyList<RootEvidence> Roots, IReadOnlyList<ResourceReference> Resources,
     string? LauncherHash = null, string? EngineHash = null, EngineSource Source = EngineSource.Unknown,
     Finding Engine = Finding.Unknown, Finding Payload = Finding.Unknown, Finding CleanupProgram = Finding.Unknown,
-    Finding ShareConflict = Finding.Unknown, Finding MihomoRemnants = Finding.Unknown,
+    Finding ProgramShareConflict = Finding.Unknown, Finding MihomoRemnants = Finding.Unknown,
     Finding ManifestInScope = Finding.Unknown, LinkState Junction = LinkState.Unknown,
     Finding PersonalIdentityMatches = Finding.Unknown, bool ReferenceInventoryComplete = false,
     IReadOnlyList<IntegrationFact>? Integrations = null, IReadOnlySet<RootRole>? MountedScopes = null,
     LinuxDeploymentFacts? Deployment = null, WindowsConfigurationFacts? WindowsConfiguration = null,
     IReadOnlySet<ResourceKind>? UnverifiedResources = null, bool ReferencesTruncated = false,
     Finding GuardianBusy = Finding.Unknown, Finding DataBlocked = Finding.Unknown, Finding NestedMihomo = Finding.Unknown,
-    Finding ProxyServerRegistered = Finding.Unknown, Finding OfflineJobBlocked = Finding.Unknown, Finding CleanupPending = Finding.Unknown);
+    Finding ProxyServerRegistered = Finding.Unknown, Finding OfflineJobBlocked = Finding.Unknown, Finding CleanupPending = Finding.Unknown,
+    Finding DataShareConflict = Finding.Unknown);
 
 internal interface IUninstallEvidenceReader
 {

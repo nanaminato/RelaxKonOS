@@ -48,7 +48,7 @@ internal static class UninstallImpactChecks
             "2D2C5D704F6971835144050294A166ACB8DADACEEE232FD49CADEC0F406C001F",
             "6ECF40B651A101D55B3022835DB7A3E0370ED37A3BAE841828EC250736E82C5A",
             EngineSource.Installed, Finding.Present, Finding.Present, Finding.Present, Finding.Absent, Finding.Present,
-            ReferenceInventoryComplete: true, CleanupPending: Finding.Absent, GuardianBusy: Finding.Absent, DataBlocked: Finding.Absent, NestedMihomo: Finding.Absent,
+            ReferenceInventoryComplete: true, DataShareConflict: Finding.Absent, CleanupPending: Finding.Absent, GuardianBusy: Finding.Absent, DataBlocked: Finding.Absent, NestedMihomo: Finding.Absent,
             ProxyServerRegistered: Finding.Absent, OfflineJobBlocked: Finding.Absent);
         UninstallReport Evaluate(UninstallEvidence sample, bool delete = true, Removal? components = null) => UninstallImpactEvaluator.Evaluate(
             new(sample.Target, new(delete ? ServerDataRetention.Delete : ServerDataRetention.Retain, components ?? Removal.None, SelectionOrigin.Retention), 1), sample);
@@ -97,7 +97,7 @@ internal static class UninstallImpactChecks
         Check(result.Impacts.Any(i => i.Consumer == ResourceKind.Site && i.Effect == ImpactKind.LostReference && i.Phase == UsePhase.Reload));
         Check(result.Impacts.Count(i => i.Resource == ResourceKind.Job && i.Effect is ImpactKind.Retain or ImpactKind.Stop) == 2);
         Check(result.Impacts.SequenceEqual(Evaluate(facts with { Resources = facts.Resources.Reverse().ToArray() }, delete: true, Removal.All & ~Removal.Smb).Impacts));
-        Check(Evaluate(facts with { ShareConflict = Finding.Present }, delete: true, Removal.All).Steps.Single(s => s.Failure != Failure.None).Failure == Failure.ShareConflict);
+        Check(Evaluate(facts with { ProgramShareConflict = Finding.Present }, delete: true, Removal.All).Steps.Single(s => s.Failure != Failure.None).Failure == Failure.ShareConflict);
         Check(Evaluate(facts with { CleanupProgram = Finding.Absent, MihomoRemnants = Finding.Absent }, delete: true, Removal.All & ~Removal.Smb).Steps.Single(s => s.Failure != Failure.None).Action == ActionStep.StopPlatform);
         Check(Evaluate(facts with { EngineHash = null }).Disposition == Disposition.Indeterminate);
         Check(Evaluate(facts with { InstallationId = ServerInstallationId.NewId() }).Impacts.Count == 0);
@@ -184,16 +184,20 @@ internal static class UninstallImpactChecks
         foreach (var sample in new[] { facts, system })
         foreach (var purge in new[] { true, false })
         {
-            var unverified = Evaluate(sample with { ShareConflict = Finding.Unknown }, purge);
+            var unverified = Evaluate(sample with { ProgramShareConflict = Finding.Unknown }, purge);
             Check(unverified.Disposition == Disposition.Indeterminate &&
                   unverified.Issues.Any(i => i.Code == "uninstall.share.unknown"));
-            var conflict = Evaluate(sample with { ShareConflict = Finding.Present }, purge);
+            var dataConflict = Evaluate(sample with { DataShareConflict = Finding.Present }, purge);
+            Check((dataConflict.Steps.First().Failure == Failure.ShareConflict) == purge);
+            var dataUnknown = Evaluate(sample with { DataShareConflict = Finding.Unknown }, purge);
+            Check(dataUnknown.Issues.Any(i => i.Code == "uninstall.share.unknown") == purge);
+            var conflict = Evaluate(sample with { ProgramShareConflict = Finding.Present }, purge);
             Check(conflict.Steps.First().Failure == Failure.ShareConflict &&
                   conflict.Steps.Single(s => s.Action == ActionStep.StopPlatform).Reach == Reach.Blocked);
-            Check(!Evaluate(sample with { ShareConflict = Finding.Absent }, purge)
+            Check(!Evaluate(sample with { ProgramShareConflict = Finding.Absent }, purge)
                 .Issues.Any(i => i.Code == "uninstall.share.unknown"));
             foreach (var personalMode in new[] { user, windows })
-                Check(!Evaluate(personalMode with { ShareConflict = Finding.Unknown }, purge).Issues.Any(i => i.Code == "uninstall.share.unknown"));
+                Check(!Evaluate(personalMode with { ProgramShareConflict = Finding.Unknown }, purge).Issues.Any(i => i.Code == "uninstall.share.unknown"));
             var blocked = Evaluate(sample, purge, Removal.All);
             Check(blocked.Disposition == Disposition.ExpectedRefusal &&
                   blocked.Steps.First() is { Action: ActionStep.Preflight, Failure: Failure.ShareReferencesUnknown } &&

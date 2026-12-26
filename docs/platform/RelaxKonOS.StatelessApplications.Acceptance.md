@@ -1420,3 +1420,9 @@ Windows 11 家庭版，在与[外部备注](#windows-外部共享备注)相同�
 同一发布包在不传 `--samba` 的独立启动环境复验。保留数据、清空数据并保留 Guardian 的计划分别为 `uplan-90198ad5dba14789b7e49a665fefe4bd` 和 `uplan-278ed6c86fa44272830c5d0ca64075d0`，进程连续并可重新接管。维护进程强停后未决意图阻止再次移除。晚到事务阻止清空，原安装身份与密钥恢复后以 `uplan-a3be189adf2b49fd89e5a546ad61f5b7` 完成六步清空。Ubuntu 另通过 26 项保留组件、6 项选择校验、5 项挂载保护和 6 项共享检查。以上自动检查中的 systemd 替身仅用于保留组件测试，不能替代完整包验收。
 
 桌面端同步了当前 Linux 和 Windows 卸载脚本摘要。`dotnet run --project Tests/Client/RelaxKonOS.ServerCenter.Tests --no-restore -- --uninstall-preview-only` 通过四模式脚本核对、128 种组件选择组合、本机与 SSH 证据检查。系统版未选择 SMB 时也区分引用冲突与证据缺失，后者在详情中提示复核。冲突分支由合成证据覆盖，实际删除范围以卸载器在目标机上的复核为准。
+
+### 桌面卸载预览的共享证据
+
+- Windows 11 家庭版隔离机通过 [WindowsSharePreviewLiveChecks.ps1](../../Tests/Deployment/WindowsSharePreviewLiveChecks.ps1)。在没有 RelaxKonOS 安装、没有普通共享的环境中，Windows PowerShell 5.1 加载当前 [SSH 探针](../../Client/RelaxKonOS.Client/Services/ServerCenter/UninstallPreview/WindowsUninstallFacts.ps1)。逐一创建仅供测试账号读取的隐藏持久共享。程序子目录与数据根分别命中各自范围，同名前缀的相邻目录保持未知。个人版均跳过。探针返回两个可空布尔值，未返回共享名称和路径。删除夹具后复查普通共享数为零。实际注册表命中由 SSH 探针验证，本机 C# 路径比较另由测试覆盖。
+- Ubuntu 普通账号按正式探针初始化挂载表，连续两次观察到 smbd 服务与程序均缺失。Linux 预览 24 项全部通过，涵盖服务存在、仅程序存在、无权读取、证据变化和个人版跳过。桌面四模式预览套件复跑通过，拒绝缺失字段和与平台能力不符的值。仅数据根冲突时保留数据不因此拒绝，清空数据时预告停服前拒绝。
+- 实机仅执行新增的观察函数，未从桌面界面发起实际卸载。临时共享、物理别名和存在 Samba 实例时的配置分析仍由系统版卸载器复核。

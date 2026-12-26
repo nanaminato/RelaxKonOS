@@ -118,7 +118,8 @@ public sealed partial class SshNetServerCenterTransport
     private sealed record ProbeResponse(string Mode, string Id, string Version, PathRow[] Roots, PathRow[] Resources,
         string? Engine, bool? Cleanup, bool? Manifest, bool? Remnants, bool Payload, string Junction, IntegrationRow[] Integrations,
         string[]? Mounted, LinuxDeploymentFacts? Deployment, WindowsConfigurationFacts? WindowsConfiguration,
-        string[] Unverified, bool Truncated, bool? GuardianBusy, bool? DataBlocked, bool? NestedMihomo, bool? ProxyServerRegistered, bool? OfflineJobBlocked, bool? CleanupPending);
+        string[] Unverified, bool Truncated, bool? GuardianBusy, bool? DataBlocked, bool? NestedMihomo, bool? ProxyServerRegistered, bool? OfflineJobBlocked, bool? CleanupPending,
+        bool? ProgramShareConflict, bool? DataShareConflict);
 
     internal static UninstallEvidence ParsePreview(byte[] bytes, PreviewTargetBinding binding, string launcher)
     {
@@ -134,6 +135,16 @@ public sealed partial class SshNetServerCenterTransport
             || binding.Mode is not (ServerInstallMode.LinuxSystem or ServerInstallMode.WindowsSystem) && result.OfflineJobBlocked is not null
             || binding.Mode == ServerInstallMode.WindowsUser && result.GuardianBusy is not null
             || binding.Mode == ServerInstallMode.LinuxUser && result.NestedMihomo is not null)
+            throw new InvalidDataException();
+        // Linux can verify absence only. A Windows registry match proves overlap,
+        // but no registry match cannot exclude a transient share or alias.
+        if (binding.Mode switch
+            {
+                ServerInstallMode.LinuxSystem => result.ProgramShareConflict != result.DataShareConflict ||
+                                                 result.ProgramShareConflict is true,
+                ServerInstallMode.WindowsSystem => result.ProgramShareConflict is false || result.DataShareConflict is false,
+                _ => result.ProgramShareConflict is not null || result.DataShareConflict is not null
+            })
             throw new InvalidDataException();
         if (result.Mode != binding.Mode.ToString() || result.Id != binding.InstallationId || result.Version != binding.Version ||
             !ServerInstallationId.IsValid(result.Id) || result.Resources.Length > 256 ||
@@ -206,6 +217,7 @@ public sealed partial class SshNetServerCenterTransport
             UnverifiedResources: unverified, ReferencesTruncated: result.Truncated,
             CleanupPending: FindingOf(result.CleanupPending), GuardianBusy: FindingOf(result.GuardianBusy), DataBlocked: FindingOf(result.DataBlocked),
             NestedMihomo: FindingOf(result.NestedMihomo), ProxyServerRegistered: FindingOf(result.ProxyServerRegistered),
-            OfflineJobBlocked: FindingOf(result.OfflineJobBlocked));
+            OfflineJobBlocked: FindingOf(result.OfflineJobBlocked),
+            ProgramShareConflict: FindingOf(result.ProgramShareConflict), DataShareConflict: FindingOf(result.DataShareConflict));
     }
 }

@@ -21,7 +21,7 @@ class PreviewTests(unittest.TestCase):
                 drift=False, state_fields=None, pam=b"local", private=False, database_error=None, count=1,
                 guardian=None, pending=False, db_control=None, sing_box=None, proxy_state=False, pg=None, running=None, ledger=None,
                 subscription_policy=False, override=None, missing_active=False, runtime_path=None, certificates=False,
-                changed_job=None, compose=False):
+                changed_job=None, compose=False, samba=None):
         main = runpy.run_path(str(SOURCE))["main"]
         world = main.__globals__
         request = dict(mode="LinuxUser" if user else "LinuxSystem", id="rki-" + "1" * 32, version="v1")
@@ -41,6 +41,11 @@ class PreviewTests(unittest.TestCase):
 
         def inspect(path, operation="stat", *, owner=None, limit=262144):
             observed.append((path, operation))
+            if path == "/usr/sbin/smbd":
+                if samba == "denied":
+                    raise PermissionError()
+                if samba != "binary":
+                    raise FileNotFoundError()
             if operation == "nonempty" and path.endswith("/server/managed-certificates"):
                 if certificates is None:
                     raise PermissionError()
@@ -136,6 +141,12 @@ class PreviewTests(unittest.TestCase):
         table = [("8:1", "/", "/")] + [("8:2", "/", m) for m in mounts] + [
             ("8:1", name, "/private-export-" + str(i)) for i, name in enumerate(aliases)]
         def status(unit):
+            if unit == "smbd.service":
+                if user:
+                    raise AssertionError("Personal preview inspected system Samba")
+                observed.append((unit, "status"))
+                if samba == "running" or samba == "changed" and observed.count((unit, "status")) > 1:
+                    return dict(LoadState="loaded", ActiveState="active", MainPID="51")
             if unit == "relaxkonos-sing-box.service" and sing_box is not None:
                 return sing_box
             if unit.split(".")[0] in ("relaxkonos-certificate-renewal", "relaxkonos-postgresql-backup",
@@ -155,6 +166,19 @@ class PreviewTests(unittest.TestCase):
                 patch.object(sys, "stdin", io.StringIO(json.dumps(request))), contextlib.redirect_stdout(result):
             main()
         return json.loads(result.getvalue()), observed
+
+    def test_samba_absence_needs_both_sources(self):
+        for scenario, expected in [(None, False), ("binary", None), ("running", None), ("denied", None)]:
+            result, _ = self.collect(samba=scenario)
+            self.assertIs(result["programShareConflict"], expected)
+            self.assertIs(result["dataShareConflict"], expected)
+            self.assertNotIn("/usr/sbin/smbd", json.dumps(result))
+        with self.assertRaises(ValueError):
+            self.collect(samba="changed")
+        result, observed = self.collect(True)
+        self.assertIsNone(result["programShareConflict"])
+        self.assertIsNone(result["dataShareConflict"])
+        self.assertNotIn(("/usr/sbin/smbd", "stat"), observed)
 
     def test_certificate_material_without_reading_keys(self):
         for user in (True, False):

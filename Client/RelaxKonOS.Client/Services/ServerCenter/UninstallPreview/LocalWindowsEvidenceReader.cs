@@ -332,6 +332,7 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
                 DirectoryAt(Path.Combine(proxy, @"engines\mihomo")) ||
                 DirectoryAt(Path.Combine(Path.GetDirectoryName(proxy)!, "managed-mihomo"));
         });
+        var shares = ReadShares(personal, program, data, ct);
         IReadOnlyList<IntegrationFact> integrations = [];
         try { integrations = _integrations(personal, program, target.Version!); }
         catch (Exception e) when (ReadError(e) || e is System.Security.SecurityException)
@@ -342,7 +343,8 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
             integrations = [.. integrations, ReadPersonalServer(program, data, target.Version!, ct)];
         Gap("uninstall.references.partial");
         ct.ThrowIfCancellationRequested();
-        if (_identity() != identity || !DirectoryAt(program) || !DirectoryAt(data) || configuration != Configuration() ||
+        if (shares != ReadShares(personal, program, data, ct) ||
+            _identity() != identity || !DirectoryAt(program) || !DirectoryAt(data) || configuration != Configuration() ||
             ResolveActive() != active || registered != ProxyServerRegistration() || offlineBlocked != SubscriptionPolicy() || guardianBusy != GuardianWork() || dataBlocked != DataBlocker() || cleanupPending != CleanupTransaction() || nested != NestedProxy() ||
             links.Any(pair => Attributes(pair.Key, true)?.HasFlag(FileAttributes.ReparsePoint) != true ||
                 LinkTarget(pair.Key) != pair.Value) ||
@@ -354,7 +356,54 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
             EngineSource.Installed, engine, payload, cleanup, MihomoRemnants: remnants, Junction: junction,
             PersonalIdentityMatches: Finding.Present, Integrations: integrations, WindowsConfiguration: configuration,
             UnverifiedResources: unverified, GuardianBusy: guardianBusy, DataBlocked: dataBlocked, CleanupPending: cleanupPending, NestedMihomo: nested,
-            ProxyServerRegistered: registered, OfflineJobBlocked: offlineBlocked);
+            ProxyServerRegistered: registered, OfflineJobBlocked: offlineBlocked,
+            ProgramShareConflict: shares.Program, DataShareConflict: shares.Data);
+    }
+
+    // A persistent logical path can prove an overlap even if LanmanServer
+    // is stopped. Active-only shares and physical aliases need the elevated check.
+    private static (Finding Program, Finding Data) ReadShares(bool personal, string program, string data, CancellationToken ct)
+    {
+        var programHit = Finding.Unknown;
+        var dataHit = Finding.Unknown;
+        if (!personal)
+        {
+            try
+            {
+                using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+                    @"SYSTEM\CurrentControlSet\Services\LanmanServer\Shares");
+                if (key is { ValueCount: <= 256 })
+                {
+                    foreach (var name in key.GetValueNames())
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        if (key.GetValue(name, null, Microsoft.Win32.RegistryValueOptions.DoNotExpandEnvironmentNames)
+                            is not string[] values) continue;
+                        var paths = values.Where(v => v.StartsWith("Path=", StringComparison.OrdinalIgnoreCase)).ToArray();
+                        if (paths.Length != 1) continue;
+                        var path = paths[0][5..];
+                        if (ShareOverlaps(path, program)) programHit = Finding.Present;
+                        if (ShareOverlaps(path, data)) dataHit = Finding.Present;
+                    }
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException
+                                          or ArgumentException or NotSupportedException)
+            {
+                return (Finding.Unknown, Finding.Unknown);
+            }
+        }
+        return (programHit, dataHit);
+    }
+
+    internal static bool ShareOverlaps(string path, string root)
+    {
+        if (path.Length is < 3 or > 4096 || !char.IsAsciiLetter(path[0]) || path[1] != ':' || path[2] != '\\'
+            || path.AsSpan(2).Contains(':')) return false;
+        var folder = Path.GetFullPath(path).TrimEnd('\\') + "\\";
+        var target = Path.GetFullPath(root).TrimEnd('\\') + "\\";
+        return folder.StartsWith(target, StringComparison.OrdinalIgnoreCase) ||
+               target.StartsWith(folder, StringComparison.OrdinalIgnoreCase);
     }
 
     private static IntegrationFact ReadPersonalServer(string program, string data, string version, CancellationToken ct)

@@ -140,6 +140,34 @@ function Test-ComposeMaterial([string] $path) {
     return $false
 }
 
+function Test-ShareOverlap([string] $folder, [string] $root) {
+    if ($folder.Length -gt 4096 -or $folder -notmatch '^[a-z]:\\' -or $folder.Substring(2).Contains(':')) { return $false }
+    $left = [IO.Path]::GetFullPath($folder).TrimEnd('\') + '\'
+    $right = [IO.Path]::GetFullPath($root).TrimEnd('\') + '\'
+    return $left.StartsWith($right, [StringComparison]::OrdinalIgnoreCase) -or $right.StartsWith($left, [StringComparison]::OrdinalIgnoreCase)
+}
+
+function Get-ShareConflicts {
+    $hits = @{ program = $null; data = $null }
+    if ($personal) { return $hits }
+    try {
+        $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Services\LanmanServer\Shares')
+        if (!$key) { return $hits }
+        try {
+            if ($key.ValueCount -gt 256) { return $hits }
+            foreach ($name in $key.GetValueNames()) {
+                if ($key.GetValueKind($name) -ne 'MultiString') { continue }
+                $paths = @($key.GetValue($name) | Where-Object { $_ -match '^Path=' })
+                if ($paths.Count -ne 1) { continue }
+                $folder = $paths[0].Substring(5)
+                if (Test-ShareOverlap $folder $program) { $hits.program = $true }
+                if (Test-ShareOverlap $folder $data) { $hits.data = $true }
+            }
+        } finally { $key.Dispose() }
+    } catch { return @{ program = $null; data = $null } }
+    return $hits
+}
+
 function Get-Blockers {
     $offlineJobBlocked = $null
     if (-not $personal) {
@@ -212,7 +240,9 @@ function Get-Blockers {
         $cleanupPending = $null -ne (Get-Entry "$data\server\deployment\pending-transaction.json") -or
             $null -ne (Get-Entry "$data\deployment\pending-transaction.json")
     } catch { $cleanupPending = $null }
-    return @{ offlineJobBlocked = $offlineJobBlocked; cleanupPending = $cleanupPending; proxyServerRegistered = $registered; guardianBusy = $busy; dataBlocked = $blocked; nestedMihomo = $nested }
+    $shares = Get-ShareConflicts
+    return @{ programShareConflict = $shares.program; dataShareConflict = $shares.data
+        offlineJobBlocked = $offlineJobBlocked; cleanupPending = $cleanupPending; proxyServerRegistered = $registered; guardianBusy = $busy; dataBlocked = $blocked; nestedMihomo = $nested }
 }
 
 function Get-Active {
@@ -393,6 +423,7 @@ function Read-WindowsFacts {
     return @{ mode = $expected.mode; id = $expected.id; version = $expected.version
         windowsConfiguration = $configuration
         unverified = @($unverified | Sort-Object -Unique); truncated = $false
+        programShareConflict = $blockers.programShareConflict; dataShareConflict = $blockers.dataShareConflict
         cleanupPending = $blockers.cleanupPending
         offlineJobBlocked = $blockers.offlineJobBlocked
         proxyServerRegistered = $blockers.proxyServerRegistered

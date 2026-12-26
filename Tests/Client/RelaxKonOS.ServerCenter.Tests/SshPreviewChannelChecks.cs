@@ -22,6 +22,7 @@ internal static class SshPreviewChannelChecks
             integrations = new[] { "Server", "Guardian", "ProxyExpiry", "Helper", "CertificateRenewal", "PostgreSqlSchedule", "SubscriptionRefresh" }.Select(kind =>
                 new { kind, installed = true, associated = true, running = kind is "Server" or "CertificateRenewal" }),
             windowsConfiguration = (object?)null, unverified = new[] { "MySql" }, truncated = true,
+            programShareConflict = false, dataShareConflict = false,
             cleanupPending = (bool?)null, guardianBusy = (bool?)null, dataBlocked = (bool?)null, nestedMihomo = (bool?)null, proxyServerRegistered = (bool?)null, offlineJobBlocked = (bool?)null,
             deployment = new { server = true, guardian = true, helper = true, tools = true, policy = true,
                 pam = true, pamManaged = false, retained = true },
@@ -29,6 +30,7 @@ internal static class SshPreviewChannelChecks
         });
         UninstallEvidence Parse(string json) => SshNetServerCenterTransport.ParsePreview(Encoding.UTF8.GetBytes(json), binding, "unknown");
         Check(Parse(body).Resources.Single().Resource == ResourceKind.PostgreSql);
+        Check(Parse(body) is { ProgramShareConflict: Finding.Absent, DataShareConflict: Finding.Absent });
         var report = UninstallImpactEvaluator.Evaluate(new(binding, new(ServerDataRetention.Retain,
             Removal.None, SelectionOrigin.Initial), 1), Parse(body));
         Check(report.Impacts.Count(i => i.Effect == ImpactKind.Stop) == 2);
@@ -61,7 +63,9 @@ internal static class SshPreviewChannelChecks
         Check(deleting.Issues.Any(i => i.Code == "uninstall.root.mount"));
         Check(!deleting.Impacts.Any(i => i.Effect is ImpactKind.CopyToData or ImpactKind.Replace));
         Check(deleting.Impacts.Single(i => i.Resource == ResourceKind.RetainedEnvironment).Step == ActionStep.Data);
-        foreach (var bad in new[] { "{}", body.Replace("Helper", "Server"), body.Replace("SubscriptionRefresh", "CertificateRenewal"), body.Replace("/data/pg", "/data/../escape"), body.Replace("PostgreSql", "123"),
+        foreach (var bad in new[] { "{}", body.Replace("Helper", "Server"),
+                     body.Replace("programShareConflict", "missing"), body.Replace("dataShareConflict", "missing"),
+                     body.Replace("\"dataShareConflict\":false", "\"dataShareConflict\":true"), body.Replace("SubscriptionRefresh", "CertificateRenewal"), body.Replace("/data/pg", "/data/../escape"), body.Replace("PostgreSql", "123"),
                      body.Replace("[\"Data\"]", "null"), body.Replace("[\"Data\"]", "[\"UserBin\"]"),
                      body.Replace("[\"Data\"]", "[\"Data\",\"Data\"]"), body.Replace("\"mounted\":", "\"missing\":"),
                      body.Replace("PostgreSql", "NestedMount"), body.Replace("\"pam\":true", "\"pam\":false"),

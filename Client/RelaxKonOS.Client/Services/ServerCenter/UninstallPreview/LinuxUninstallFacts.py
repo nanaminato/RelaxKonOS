@@ -272,6 +272,16 @@ def unit_status(unit):
                 child.kill()
 
 
+def share_conflict():
+    # Without trusted access to config, only a missing service AND binary
+    # establish absence. Never import Samba tools into this read-only probe.
+    state = unit_status("smbd.service")
+    if (state["LoadState"] == "not-found" and state["ActiveState"] == "inactive"
+            and state["MainPID"] == "0" and not exists("/usr/sbin/smbd")):
+        return False
+    return None
+
+
 def system_service(unit, binary):
     status = unit_status(unit)
     if status["LoadState"] == "not-found":
@@ -621,7 +631,8 @@ def main():
         path = active + "/server/RelaxKonOS.Server"
         return exists(path) and stat.S_ISREG(inspect(path).st_mode) and os.access(path, os.X_OK, follow_symlinks=False)
 
-    output = dict(mode=request["mode"], id=doc["installationId"], version=version, roots=root_facts,
+    shares = None if personal else optional(share_conflict)
+    output = dict(programShareConflict=shares, dataShareConflict=shares, mode=request["mode"], id=doc["installationId"], version=version, roots=root_facts,
                   mounted=sorted(mounted), integrations=integrations(personal, state, active, uid, data),
                   proxyServerRegistered=optional(proxy_server_registered), offlineJobBlocked=optional(offline_job_blocked),
                   cleanupPending=None if personal else optional(cleanup_pending),
@@ -643,6 +654,7 @@ def main():
     if personal:
         require(output["manifest"] == optional(manifest))
     else:
+        require(shares == optional(share_conflict))
         require(output["cleanupPending"] == optional(cleanup_pending))
         require(output["nestedMihomo"] == optional(nested_mihomo))
         require(output["deployment"] == deployment_files())
