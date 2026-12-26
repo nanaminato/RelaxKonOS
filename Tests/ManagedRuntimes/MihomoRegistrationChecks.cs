@@ -17,6 +17,42 @@ using RelaxKonOS.Server.Startup;
 
 internal static class MihomoRegistrationChecks
 {
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    internal static async Task VerifyWindowsValidatorAsync(string archive)
+    {
+        using var temporary = new TemporaryDirectory();
+        var paths = new ProbePaths(temporary.Path);
+        var official = new MihomoOfficialRuntimeState(paths);
+        var release = new MihomoRuntimeManifest().Find(MihomoRuntimeManifest.SupportedVersion)
+            ?? throw new InvalidOperationException("Missing archive trust record.");
+        await using var source = File.OpenRead(archive);
+        if (source.Length > MihomoRuntimeManifest.MaximumArchiveBytes ||
+            !string.Equals(Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(source)),
+                release.Sha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Wrong archive digest.");
+        source.Position = 0;
+        using var zip = new System.IO.Compression.ZipArchive(source);
+        var entry = zip.Entries.Single();
+        if (entry.Length is <= 0 or > MihomoRuntimeManifest.MaximumArchiveBytes) throw new InvalidDataException();
+        Directory.CreateDirectory(official.VersionDirectory(release.Version));
+        var binary = official.ExecutablePath(release.Version);
+        System.IO.Compression.ZipFileExtensions.ExtractToFile(entry, binary);
+        var record = new MihomoOfficialRuntimeState.RuntimeState(release.Version, null, DateTimeOffset.UtcNow,
+            await official.MeasureExecutableAsync(release.Version, default));
+        var config = System.IO.Path.Combine(temporary.Path, "draft.yaml");
+        var validator = new MihomoConfigurationValidator(paths, official, new ProxyDiagnosticLogStore(paths));
+        File.WriteAllText(official.PointerPath, JsonSerializer.Serialize(record));
+        File.WriteAllText(config, "mode: rule\nrules:\n  - MATCH,DIRECT\n");
+        if (await validator.ValidateAsync(config, default) is { } problem)
+            throw new InvalidOperationException("Unexpected rejection: " + problem);
+        File.WriteAllText(config, "mode: rule\nrules:\n  - MATCH,NONEXISTENT\n");
+        if (await validator.ValidateAsync(config, default) != ProxyProblemCodes.ConfigInvalid)
+            throw new InvalidOperationException("Unknown outbound should fail native validation.");
+        File.WriteAllText(official.PointerPath, JsonSerializer.Serialize(record with { ExecutableSha256 = new string('0', 64) }));
+        if (await validator.ValidateAsync(config, default) != ProxyProblemCodes.RuntimeIntegrityFailed)
+            throw new InvalidOperationException("Mismatched digest was not rejected before YAML parsing.");
+        Console.WriteLine("PASS official Windows checker accepted valid YAML, rejected invalid routing and refused a mismatched digest.");
+    }
+
     internal static async Task<int> RunAsync()
     {
         using var temporary = new TemporaryDirectory();

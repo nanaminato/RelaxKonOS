@@ -1,6 +1,12 @@
 using System.Text.Json;
 using RelaxKonOS.Protocol.ManagedRuntimes;
 
+if (args is ["runtime-mihomo-windows-validator", var archivePath] && OperatingSystem.IsWindows())
+{
+    await MihomoRegistrationChecks.VerifyWindowsValidatorAsync(archivePath);
+    return;
+}
+
 if (args is ["runtime-mihomo-native-validator", var validationBinary] && OperatingSystem.IsLinux())
 {
     await MihomoServerPublicationAcceptance.VerifyNativeValidatorAsync(validationBinary);

@@ -1117,3 +1117,9 @@ Windows x64 Server ZIP SHA-256 为 27bc2a7887bb57e9bd4328f3df7a6bed4270c2790965c
 
 - LinuxSystem，Linux x64 ZIP c811fad192970a21796b219bd2e20fb73a08ff5c19a2cc30cc3d498036cb16af。Ubuntu 私有 systemd 容器首次导入返回 400。将夹具中 sha256sum 的小写摘要改为安装器写入的大写格式后，用同一包重新验收通过。覆盖真实 HTTPS 导入、独立刷新、在途与校验后撤权、手工编辑冲突、进程中断和接回。宿主服务 PID 未变。
 - WindowsSystem，Windows x64 ZIP 9f66b7ee4b2703f92d70feb23fcdd4906b5a12118a62d26cb4756ef091467c14。虚拟机确认订阅 SID 在代理根目录仅有非继承的 ReadAttributes。正式服务可解密 LocalService 生成的固定测试来源并领取时段。两条任务均在下载阶段记录为 Failed，未产生草稿写入回执，暂未定位具体失败步骤。管理员直接 HTTPS 读取两份固定测试内容成功，不能证明服务身份下载成功。
+
+### 166 版 Windows 原生校验分层复核
+
+使用清单固定的 Windows x64 归档 mihomo-windows-amd64-v1.19.30.zip，SHA-256 为 22c09fd67673895ef7cd6b1820563918275c3d316f2462b306208675118db3c0。[托管运行时测试项目](../../Tests/ManagedRuntimes/MihomoRegistrationChecks.cs)新增 runtime-mihomo-windows-validator 参数，后接归档路径。在本机临时目录通过真实进程核验有效配置、无效出站和安装记录摘要不匹配。未操作本机已有 Server。
+
+WindowsSystem 166 初次实测使用 ZIP 8f8fa90401421adfa4aaf4bb7b5b12bcb9c583db2e921fe3000a29ff8ac1f104，固定诊断分类确认已下载有效响应，草稿阶段返回 proxy.runtime_integrity_failed。通过宿主存储、代理驻留、代理配置、订阅边界和恢复测试，附带的测试异常地址未进入诊断分类。
