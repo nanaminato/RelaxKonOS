@@ -16,6 +16,8 @@ import app.relaxkonos.mobile.core.net.GuardianBackupLimit
 import app.relaxkonos.mobile.core.net.GuardianWorkload
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.InputStream
@@ -44,24 +46,33 @@ internal fun GuardianRestoreButton(model: GuardianViewModel, owner: SessionState
     var picking by remember { mutableStateOf(false) }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (!picking) return@rememberLauncherForActivityResult
-        picking = false
-        if (uri != null && model.owns(owner)) scope.launch {
+        if (uri == null || !model.canTransfer(owner)) {
+            picking = false
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
             try {
                 require(uri.scheme == "content")
                 val data = withContext(Dispatchers.IO) {
+                    currentCoroutineContext().ensureActive()
                     requireNotNull(context.contentResolver.openInputStream(uri)).use(::readGuardianFile)
                 }
-                if (model.owns(owner)) pending = data
+                if (model.canTransfer(owner)) pending = data
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 if (model.owns(owner)) Toast.makeText(context, R.string.guardian_transfer_import_error, Toast.LENGTH_LONG).show()
-            }
+            } finally { picking = false }
         }
     }
     TextButton(enabled = state.transferEnabled && !picking && pending == null, onClick = {
+        if (picking || pending != null || !model.canTransfer(owner)) return@TextButton
         picking = true
-        open.launch(arrayOf("*/*"))
+        try { open.launch(arrayOf("*/*")) }
+        catch (_: android.content.ActivityNotFoundException) {
+            picking = false
+            Toast.makeText(context, R.string.guardian_transfer_import_error, Toast.LENGTH_LONG).show()
+        }
     }) { Text(stringResource(R.string.guardian_transfer_import)) }
     pending?.let { data ->
         AlertDialog(onDismissRequest = { pending = null },
@@ -69,6 +80,7 @@ internal fun GuardianRestoreButton(model: GuardianViewModel, owner: SessionState
             text = { Text(stringResource(R.string.guardian_transfer_import_text)) },
             confirmButton = {
                 TextButton(enabled = state.transferEnabled, onClick = {
+                    if (pending !== data || !model.canTransfer(owner)) return@TextButton
                     pending = null
                     model.restore(owner, data)
                 }) { Text(stringResource(R.string.guardian_transfer_import)) }
@@ -86,11 +98,13 @@ internal fun GuardianBackupButton(model: GuardianViewModel, owner: SessionState.
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val data = pending ?: return@rememberLauncherForActivityResult
         pending = null
-        if (uri != null && model.owns(owner)) scope.launch {
-            busy = true
+        if (uri == null || !model.canTransfer(owner, row)) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
             try {
                 require(uri.scheme == "content")
                 withContext(Dispatchers.IO) {
+                    currentCoroutineContext().ensureActive()
                     requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(data) }
                 }
                 if (model.owns(owner)) Toast.makeText(context, R.string.guardian_transfer_exported, Toast.LENGTH_SHORT).show()
@@ -102,12 +116,18 @@ internal fun GuardianBackupButton(model: GuardianViewModel, owner: SessionState.
         }
     }
     OutlinedButton(enabled = state.transferEnabled && !busy && pending == null, onClick = {
+        if (busy || pending != null || !model.canTransfer(owner, row)) return@OutlinedButton
         busy = true
         scope.launch {
             try {
                 pending = model.backup(owner, row)
                 if (pending != null) save.launch("workload.rkguardian")
                 else if (model.owns(owner)) Toast.makeText(context, R.string.guardian_transfer_export_error, Toast.LENGTH_LONG).show()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                pending = null
+                if (model.owns(owner)) Toast.makeText(context, R.string.guardian_transfer_export_error, Toast.LENGTH_LONG).show()
             } finally { busy = false }
         }
     }) { Text(stringResource(R.string.guardian_transfer_export)) }

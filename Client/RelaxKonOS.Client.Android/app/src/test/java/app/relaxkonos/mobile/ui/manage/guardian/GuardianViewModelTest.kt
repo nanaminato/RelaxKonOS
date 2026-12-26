@@ -135,6 +135,30 @@ class GuardianViewModelTest {
         assertThrows(IllegalArgumentException::class.java) { readGuardianFile((full + 1.toByte()).inputStream()) }
         assertThrows(IllegalArgumentException::class.java) { readGuardianFile(byteArrayOf().inputStream()) }
     }
+    @Test fun `picker result requires the same observed workload and a running Guardian`() = runTest {
+        val pending = review()
+        assertFalse(model.canTransfer(owner, workload))
+        model.dismissAction(pending)
+        assertTrue(model.canTransfer(owner, workload))
+        assertFalse(model.canTransfer(owner))
+        var restores = 0
+        gateway.onGuardianRestore = { restores++; ApiResult.Success("job") }
+        model.restore(owner, byteArrayOf(1)); advanceUntilIdle()
+        assertEquals(0, restores)
+        val changed = workload.copy(name = "Changed")
+        gateway.onGuardianWorkloads = { ApiResult.Success(listOf(changed)) }
+        model.load(owner); advanceUntilIdle()
+        assertFalse(model.canTransfer(owner, workload))
+        assertTrue(model.canTransfer(owner, changed))
+        model.select(null); advanceUntilIdle()
+        assertTrue(model.canTransfer(owner))
+        gateway.onGuardianStatus = { ApiResult.Success(GuardianStatus(false, false, "", "offline")) }
+        model.load(owner); advanceUntilIdle()
+        assertFalse(model.canTransfer(owner))
+        model.restore(owner, byteArrayOf(1)); advanceUntilIdle()
+        assertEquals(0, restores)
+    }
+
     @Test fun `restore requires stopped readback and never repeats an uncertain submission`() = runTest {
         login(); runCurrent()
         var count = 0
