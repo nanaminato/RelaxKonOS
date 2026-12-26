@@ -5,7 +5,54 @@ using RelaxKonOS.ServerModule.Docker.Contracts;
 
 internal static class HostStorageChecks
 {
-private static void VerifyPurgeLedgers(string root)
+internal static async Task VerifyPurgeCliAsync()
+{
+    var temporary = Directory.CreateTempSubdirectory("relaxkonos-purge-cli-");
+    try
+    {
+        var root = temporary.CreateSubdirectory("server").FullName;
+        var connection = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+            { DataSource = Path.Combine(root, "relaxkonos.db"), Pooling = false };
+        await HostGlobalMigrationRunner.MigrateAsync(connection.ToString(), default);
+        SeedModuleState(root);
+        VerifyPurgeLedgers(root, expected => CheckPurgeCli(root, expected));
+    }
+    finally { temporary.Delete(recursive: true); }
+}
+
+private static void CheckPurgeCli(string root, bool allowed)
+{
+    var app = Path.Combine(AppContext.BaseDirectory, "RelaxKonOS.Server.Tests");
+    var command = new System.Diagnostics.ProcessStartInfo("dotnet")
+    {
+        WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
+        RedirectStandardOutput = true, RedirectStandardError = true,
+        ArgumentList = { "exec", "--runtimeconfig", app + ".runtimeconfig.json", "--depsfile", app + ".deps.json",
+            Path.Combine(AppContext.BaseDirectory, "RelaxKonOS.Server.dll"), "check-data-purge", root }
+    };
+    using var process = System.Diagnostics.Process.Start(command) ?? throw new InvalidOperationException();
+    var stdout = process.StandardOutput.ReadToEndAsync();
+    var stderr = process.StandardError.ReadToEndAsync();
+    if (!process.WaitForExit(20000))
+    {
+        process.Kill(entireProcessTree: true);
+        process.WaitForExit();
+        throw new TimeoutException("Offline purge command timed out.");
+    }
+    TestAssert.Assert(process.ExitCode == (allowed ? 0 : 66) && stderr.GetAwaiter().GetResult() == ""
+        && stdout.GetAwaiter().GetResult().Trim() == (allowed ? "purge-check-ok" : ""),
+        $"Unexpected purge command response (exit {process.ExitCode}, expected approval {allowed}).");
+}
+
+private static void SeedModuleState(string root)
+{
+    var modules = Directory.CreateDirectory(Path.Combine(root, "module-management")).FullName;
+    var state = new ModuleManagementStore.Document(Guid.NewGuid().ToString("N"), "test", [], new(), [], []);
+    File.WriteAllText(Path.Combine(modules, "state.json"), JsonSerializer.Serialize(state, RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default));
+    File.WriteAllText(Path.Combine(modules, "host.lock"), "");
+}
+
+private static void VerifyPurgeLedgers(string root, Action<bool>? checkCli = null)
 {
     var certificate = Path.Combine(root, "certificate-operations.json");
     var scans = Path.Combine(root, "certificate-renewal-runs.json");
@@ -25,12 +72,14 @@ private static void VerifyPurgeLedgers(string root)
     void Reject(string file, string content, string resource)
     {
         File.WriteAllText(file, content);
+        checkCli?.Invoke(false);
         var review = UninstallPlanCoordinator.ReviewPlatformPurge(root);
         TestAssert.Assert(!review.CanExecute && review.Blockers.Any(b => b.ResourceId == resource)
             && File.ReadAllText(file) == content && !JsonSerializer.Serialize(review).Contains("private-"),
             "Offline review lost, disclosed or modified pending " + resource);
     }
 
+    checkCli?.Invoke(true);
     var before = UninstallPlanCoordinator.ReviewPlatformPurge(root);
     Reject(certificate, history.Replace("}]", ""","nginxRenewal":{"version":"pending"}}]"""), "certificates.operations");
     Reject(certificate, history.Replace("}]", ""","revocation":{"version":"pending","sha256":"pending"}}]"""), "certificates.operations");
@@ -49,6 +98,7 @@ private static void VerifyPurgeLedgers(string root)
     Reject(web, receipt.Replace("}]", ""","siteChange":{"stage":"restoringService","requestHash":"private-ref"}}]"""),
         "webserver.operations");
     File.WriteAllText(web, receipt);
+    checkCli?.Invoke(true);
     var ready = UninstallPlanCoordinator.ReviewPlatformPurge(root);
     TestAssert.Assert(ready.CanExecute && ready.PlanRevision != before.PlanRevision,
         "Terminal certificate and web receipts must allow review and participate in the plan revision.");
@@ -58,6 +108,7 @@ private static void VerifyPurgeLedgers(string root)
         "Replacement of a web ledger did not invalidate the review.");
     File.Delete(web);
     Directory.CreateDirectory(web);
+    checkCli?.Invoke(false);
     TestAssert.Assert(!UninstallPlanCoordinator.ReviewPlatformPurge(root).CanExecute, "A directory masquerading as a web ledger allowed purge.");
     Directory.Delete(web);
     File.Delete(scans);
@@ -100,11 +151,8 @@ private static async Task VerifyPurgeSafetyAsync(string root)
     var modules = Path.Combine(root, "module-management");
     TestAssert.Assert(Inspect() is [{ ResourceId: "platform.modules" }] && !Directory.Exists(modules),
         "A missing module ledger must block a clean database without creating files.");
-    Directory.CreateDirectory(modules);
-    var state = new ModuleManagementStore.Document(Guid.NewGuid().ToString("N"), "test", [], new(), [], []);
+    SeedModuleState(root);
     var json = RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default;
-    File.WriteAllText(Path.Combine(modules, "state.json"), JsonSerializer.Serialize(state, json));
-    File.WriteAllText(Path.Combine(modules, "host.lock"), "");
     TestAssert.Assert(Inspect().Count == 0, "Clean module and database state blocked purge.");
     VerifyPurgeLedgers(root);
     foreach (var name in new[] { "compose", "docker-compose" })

@@ -1231,3 +1231,11 @@ Windows 11 Home x64 隔离虚拟机，Guardian 关闭，回环 HTTPS，内置 Ce
 - 已成功续期但有 Nginx 待部署项时，安装目录中的 check-data-purge 无标准输出并退出 66。原包卸载器在确认提示前拒绝清空，已运行的 Helper 进程与安装记录摘要未变。三个业务写入者此时已停止，未测正在执行的扫描竞态。
 - 扫描引用的续期操作缺失、扫描未结束、原生回执待退役分别被拒绝。完整关联的终态三份记录和从未创建记录均返回 0 及唯一输出 purge-check-ok。该结果仅表示允许进入后续卸载步骤。
 - P5 协调器、宿主存储、Windows 权限、Nginx 原生、WebServer、ACME 执行、独立续期、续期记录、绑定、重放十组测试通过。新增断言还覆盖重复操作、重复字段、无效 JSON、目录冒充文件、未决撤销、站点恢复状态矛盾与替换同内容文件后计划修订变化。
+
+### 176 版真实台账与跨平台 CLI 对照
+
+同一 WindowsSystem 安装接着用 175 版测试归档再次运行真实 ACME 与受管 Nginx 验收。Core 停止，独立服务 PID 1512 完成计划 `fa72adbb-ca5d-48c2-8e9b-7786ff2347ae` 与唯一续期 `41cddb29-dc56-4fc3-817f-ee62a8f993a0`。Core 接回后操作 `eca28a2a-e9b2-447f-acda-aa028d05668d` 成功。Nginx 主进程 9124 未换，实际握手从 `9925510dc6504e62a9ae322d3d02b523` 切到 `299b99be509f46deb8374fb62f0218a0`。Kestrel 和默认绑定与 Nginx 三条部署记录均为新版本，修订 2。接回 75 秒无重复。
+
+移除验收组件后，仍有证书数据时 check-data-purge 返回 66。停写后仅退役测试证书、私有 CA 账户和三条部署记录，证书、续期扫描及 WebServer 操作文件逐项 SHA-256 均未变化，复查得到 0 和 purge-check-ok。正式系统版卸载清空成功。复查无服务、组件副本或本轮临时目录。此处退役由受控验收脚本完成，不代表已接入通用逐项业务销毁。
+
+[Server 测试程序](../../Tests/Server/RelaxKonOS.Server.Tests/HostStorageChecks.cs) 新增 `--purge-ledger-cli-only`，通过 dotnet exec 调用同构建的 Server 命令行入口，使用测试项目运行时清单和新迁移的临时 SQLite 库。Windows 本机及 Ubuntu 26.04 LTS x64 普通用户各验证 14 次退出 66、2 次退出 0，拒绝时无输出。Ubuntu .NET 10.0.16，临时依赖归档 SHA-256 为 `8bfefb948a6d416ed6453bab5c3e7bf3949bd618b321f67f4b0add69beb94b7f`。核对临时目录已清理，安装中的 Core PID 2627 未变。Linux 本轮只执行 CLI，未运行安装器或卸载。

@@ -977,6 +977,12 @@ if (args is ["--subscription-recovery-only"])
     await SubscriptionRecoveryChecks.RunAsync();
     return;
 }
+if (args is ["--purge-ledger-cli-only"])
+{
+    await HostStorageChecks.VerifyPurgeCliAsync();
+    Console.WriteLine("PASS isolated purge CLI, certificate scans, deployment handoff and web receipts.");
+    return;
+}
 if (args.Contains("--host-storage-only"))
 {
     var storageRoot = Path.Combine(Path.GetTempPath(), $"relaxkonos-host-storage-{Guid.NewGuid():N}");
