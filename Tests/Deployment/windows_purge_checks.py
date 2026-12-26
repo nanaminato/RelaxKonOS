@@ -1,4 +1,4 @@
-"""Windows PowerShell + built apphost. Exercise preflight and invalid CLI arguments only, never the uninstaller."""
+"""Windows PowerShell + built apphost. Exercise preflight and pipes only, never run the uninstaller."""
 import argparse
 import json
 import uuid
@@ -57,6 +57,94 @@ def verify(delete, expected):
     check = subprocess.run(['powershell.exe', '-NonInteractive', '-NoProfile', '-Command', script],
                            env=env, cwd=root, timeout=25)
     assert check.returncode == expected, (delete, expected, check.returncode)
+
+
+def verify_personal_pipe():
+    # Extract just the wire protocol. All platform actions are local fixture
+    # functions, including the late write between programs and data.
+    exercise = r"""
+$ErrorActionPreference = 'Stop'
+$tokens = $errors = $null
+$ast = [Management.Automation.Language.Parser]::ParseFile($env:RK_TEST_BOOTSTRAP,[ref]$tokens,[ref]$errors)
+if ($errors.Count) { throw 'Invalid bootstrap.' }
+foreach ($name in @('Read-PlanLine','Assert-PlanReceipt','Invoke-RemovalPlan')) {
+    $definition = $ast.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
+        $node.Name -eq $name}, $true)
+    . ([scriptblock]::Create($definition.Extent.Text))
+}
+$dir = (Get-Location).Path
+$marker = Join-Path $dir 'data\server\module-management\package-startup.json'
+$revision = 'b' * 64
+$choice = 'absent'
+function Stop-PlatformWrites { $calls.Add('freeze') }
+function Get-RemovalRevision { $calls.Add('revision'); return $revision }
+function Assert-IndependentRemoval { $calls.Add('independence') }
+function Assert-RemovalScope([string] $Step) {
+    if ($Step -notin @('data','programs')) { throw 'Out of scope.' }
+}
+function Remove-PlatformPrograms {
+    $calls.Add('programs')
+    if ($case -eq 'cancel') { throw 'Fixture declined authorization.' }
+    if ($case -eq 'late') { [IO.File]::WriteAllText($marker, 'fixture') }
+}
+function Remove-PlatformData { $calls.Add('data') }
+foreach ($case in @('retain','cancel','delete','late','blocked')) {
+    $RemoveData = $case -ne 'retain'
+    $retention = if ($RemoveData) { 'delete' } else { 'retain' }
+    $calls = [Collections.Generic.List[string]]::new()
+    $records = [Collections.Generic.List[string]]::new()
+    $driver = [Diagnostics.Process]::new()
+    $start = $driver.StartInfo
+    $start.FileName = Join-Path $dir 'server\RelaxKonOS.Server.exe'
+    $start.WorkingDirectory = $dir
+    $start.Arguments = 'coordinate-user-uninstall ' + $revision + ' ' + $retention + ' absent "' + $dir + '\server" "' + $dir + '\data"'
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardInput = $true
+    $start.RedirectStandardOutput = $true
+    if (-not $driver.Start()) { throw 'Could not start fixture.' }
+    $failure = $null
+    try {
+        Invoke-RemovalPlan $driver | ForEach-Object { $records.Add($_) }
+    } catch { $failure = $_.Exception.Message }
+    finally {
+        if (-not $driver.HasExited) { $driver.Kill(); $driver.WaitForExit() }
+        $driver.Dispose()
+    }
+    if ($records.Count -ne 1 -or -not $records[0].StartsWith('uninstall-execution ')) {
+        throw "Missing receipt for $case ($failure)"
+    }
+    $r = $records[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+    $expected = 'freeze revision independence programs'
+    if ($case -eq 'delete') { $expected += ' data' }
+    if ($case -eq 'blocked') { $expected = 'freeze revision' }
+    if (($calls -join ' ') -cne $expected) { throw "Unexpected actions for $case" }
+    switch ($case) {
+        'cancel' {
+            if ($failure -ne 'Fixture declined authorization.' -or $r.failed[0].targetId -ne 'platform.binaries' -or
+                $r.notExecuted[0].targetId -ne 'platform.data') { throw 'Cancellation did not stop data cleanup.' }
+        }
+        'late' {
+            if ($failure -ne 'Platform purge safety changed.' -or $r.failed[0].errorCode -ne 'uninstall.user_purge_drift') {
+                throw 'Missing personal purge drift receipt.'
+            }
+        }
+        'blocked' {
+            if ($failure -ne 'Stopped platform data failed verification.' -or
+                $r.failed[0].stage -ne 'ReverifyPlanRevision') { throw 'Missing post-stop refusal.' }
+        }
+        default { if ($failure -or -not $r.succeeded) { throw "Incomplete fixture $case" } }
+    }
+}
+"""
+    env = dict(os.environ, RK_TEST_BOOTSTRAP=str(bootstrap))
+    marker = root/'data/server/module-management/package-startup.json'
+    assert not marker.exists()
+    result = subprocess.run(['powershell.exe', '-NonInteractive', '-NoProfile', '-Command', exercise],
+                            cwd=root, env=env, timeout=60)
+    assert result.returncode == 0 and marker.read_bytes() == b'fixture'
+    marker.unlink()
+    print('PASS personal coordinator pipe with simulated actions: retain, cancellation, purge, late and post-stop refusal')
 
 
 @contextmanager
@@ -229,6 +317,7 @@ exit 0
         (ledger/'host.lock').touch()
         (ledger/'state.json').write_bytes(initial[0])
         verify(True, 0)
+        verify_personal_pipe()
         for source in (database, ledger/'state.json', ledger/'host.lock'):
             alias = root/'ledger-alias'
             os.link(source, alias)

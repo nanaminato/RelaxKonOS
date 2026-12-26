@@ -1338,3 +1338,9 @@ Windows 11 Home 虚拟机，系统版本 10.0.26300，PowerShell 7。Windows x64
 | `uplan-973ce796c5ff4e84a3fb80bda2d75e5b` | 6 | 最终移除含 Guardian 的测试实例，独立文件未变。复查服务、进程、程序和数据根、组件回执测试目录和临时协调器均已清理。 |
 
 每份回执前三步分别为停写、修订复核和独立性检查。故障注入使用 PowerShell 断点，生产路径没有测试开关。测试未移除真实第三方 Mihomo 实例，未模拟断电。完整流程使用 PowerShell 7，Windows PowerShell 5.1 另测两类回执和发布包预检。两种 PowerShell 均通过组件及平台回执合计 18 项篡改拒绝测试。Server 的 P5、存储、清空账本和客户端四模式预览检查通过。
+
+### 182 版 Windows 个人版协调管道
+
+在 Windows 上运行 `python Tests/Deployment/windows_purge_checks.py --bundle <182 版完整解包目录>`。Windows PowerShell 5.1 从引导脚本中只加载管道读写、步骤分派和回执核对三个函数，在临时目录启动发布包中的真实 `coordinate-user-uninstall`。停服、UAC 和删除用本地测试函数记录，台账复核使用临时 SQLite 和模块文件。
+
+保留数据及正常清空的步骤顺序正确。模拟取消授权时平台程序步骤失败，数据步骤记为未执行。在程序步骤写入未决标记后，清空返回 `uninstall.user_purge_drift`，未调用数据动作。带着未决标记再试，停写后的修订核对失败，未进入独立性与删除步骤。本项没有在交互桌面安装或移除专属 Helper。
