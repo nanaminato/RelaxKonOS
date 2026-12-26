@@ -6,10 +6,10 @@
 
 | 模式 | 发行包与环境 | 已复核 | 未覆盖 |
 | --- | --- | --- | --- |
-| LinuxSystem | Ubuntu 26.04，Linux x64 06、50、53、55、56、58、59、62、64、65、76、77、79、80、83、84、86、88、89、90、91、92、93、95、96、98、99、100、106、107、108、111、113、117、118、120、122、124、125、126、127、128、129、130、131、132、133、134、135、136、138、139、143、146、148、150（含隔离验收） | 已清空 p5accept，三次重装健康。核对错误 ID、保留依赖 Guardian、嵌套组件及未决事务均在停服前拒绝。保留重装四项身份值一致，清空重装四项均改变。第三方服务状态及主进程连续 | 宿主未选第三方组件。44 版在私有 systemd 中选择移除 FRP 并核对保留与重试，未重启整机 |
-| LinuxUser | Ubuntu 26.04，Linux x64 02 至 05、08 至 15、53、55、62、65、77、84、93、95、99、107、121、122、127、128、132、135、148、150 | 02 和 15 关闭 Guardian，03 至 05 开启。保留重装沿用身份与密钥，显式清空后重装得到新身份。未确认、嵌套组件、未决事务、保留内置执行器与未交接负载均在停服前拒绝 | 仅支持用户目录内平台卸载，不接管系统组件。14、55、62、77、84、93、107、121、122、127、128、132、135、148 和 150 已验证同版本独立 Guardian 保留与接回。77 版已验拒绝 76 版程序，跨版本交接与整机重启待测 |
-| WindowsSystem | Windows 11 Home VMware，Windows x64 04、14、21、22、24、158、161–163、165–167 | 167 版订阅独立运行及真实下载通过。163 版六服务、自动拉起、保留与清空重装通过。两种卸载均可保留独立 Guardian 并在同版本接回 | 24 版验证显式选择 Mihomo 时的拒绝、修复重试与回执。未删除真实第三方组件 |
-| WindowsUser | 同一虚拟机，全新普通权限交互会话，Windows x64 04 | 用户确认专属 Helper 的 UAC。启动项、服务、健康检查、两项停服前拒绝、保留重装和清空重装通过。此模式不提供 Guardian | 未选第三方组件，未验证跨账号提权 |
+| LinuxSystem | Ubuntu 26.04，Linux x64 06、50、53、55、56、58、59、62、64、65、76、77、79、80、83、84、86、88、89、90、91、92、93、95、96、98、99、100、106、107、108、111、113、117、118、120、122、124、125、126、127、128、129、130、131、132、133、134、135、136、138、139、143、146、148、150、181、193、196、197、200（含隔离验收） | 200 版核对清空前残留草稿及删除途中两次范围变化，重装保留身份。已清空 p5accept，三次重装健康。核对错误 ID、保留依赖 Guardian、嵌套组件及未决事务均在停服前拒绝。保留重装四项身份值一致，清空重装四项均改变。第三方服务状态及主进程连续 | 宿主未选第三方组件。44 版在私有 systemd 中选择移除 FRP 并核对保留与重试，未重启整机 |
+| LinuxUser | Ubuntu 26.04，Linux x64 02 至 05、08 至 15、53、55、62、65、77、84、93、95、99、107、121、122、127、128、132、135、148、150、178、195、200 | 200 版程序已移除后，未决操作和空证书目录替换均阻止数据清空。02 和 15 关闭 Guardian，03 至 05 开启。保留重装沿用身份与密钥，显式清空后重装得到新身份。未确认、嵌套组件、未决事务、保留内置执行器与未交接负载均在停服前拒绝 | 仅支持用户目录内平台卸载，不接管系统组件。14、55、62、77、84、93、107、121、122、127、128、132、135、148 和 150 已验证同版本独立 Guardian 保留与接回。77 版已验拒绝 76 版程序，跨版本交接与整机重启待测 |
+| WindowsSystem | Windows 11 Home VMware，Windows x64 04、14、21、22、24、158、161–163、165–167、168、170–176、182、200 | 200 版已验晚到未决事务、空证书目录替换、原身份重装和显式组件失败重试。167 版订阅独立运行及真实下载通过。163 版六服务、自动拉起、保留与清空重装通过。两种卸载均可保留独立 Guardian 并在同版本接回 | 24 版验证显式选择 Mihomo 时的拒绝、修复重试与回执。未删除真实第三方组件 |
+| WindowsUser | 同一虚拟机，全新普通权限交互会话，Windows x64 04 | 用户确认专属 Helper 的 UAC。启动项、服务、健康检查、两项停服前拒绝、保留重装和清空重装通过。此模式不提供 Guardian | 04 版未选第三方组件，200 版新增验收分支尚未在非管理员交互会话复测，未验证跨账号提权 |
 
 04 版两种 Windows 模式各安装三次，比较安装 ID、JWT 密钥、审计实例 ID 和审计 HMAC 密钥。保留后四项一致，显式清空后四项均改变。独立文件内容不变。末次卸载后复核无测试服务、进程、自启动项、程序和数据目录。临时验收任务已注销。
 
@@ -25,7 +25,7 @@
 复验使用独立账号或可恢复的空白虚拟机。涉及 Core、共享协议、部署引擎及 Guardian，使用整包覆盖它们的组合行为。04 包生成后新增的 FRPC 代码不在该包实机结论内。
 
 - 在 Ubuntu 使用非 root 测试账号运行 [Linux 验收脚本](../../Tests/Deployment/linux_user_stateless_acceptance.sh)。参数依次为发行包 ZIP、可信摘要、`true` 和可选的 `--authenticated`。每次出现 `Ready for private PAM input` 时从标准输入读取同一测试账号的一行密码。请求发送前核对 Unix 套接字的对端 PID、UID 和可执行文件。当前脚本在清空后还会以第二个设备身份登录并切回首个设备，启用 Guardian 时共六次登录，关闭时共四次。勿在参数或日志里传递口令。脚本只清理本次生成的临时 XDG 根。
-- 在空白 Windows 虚拟机上使用 [Windows 验收脚本](../../Tests/Deployment/WindowsStatelessAcceptance.ps1)，以 `-Bundle` 指向完整解包目录，指定 `-Mode windowsSystem` 或 `-Mode windowsUser` 和 `-ConfirmMachineChanges`。分别使用管理员与普通权限，个人版由交互用户确认 UAC。测试会删除本次创建的实例及数据，检测到已有安装时拒绝运行。
+- 在空白 Windows 虚拟机上使用 [Windows 验收脚本](../../Tests/Deployment/WindowsStatelessAcceptance.ps1)，以 `-Bundle` 指向完整解包目录，指定 `-Mode windowsSystem` 或 `-Mode windowsUser` 和 `-ConfirmMachineChanges`。分别使用管理员与普通权限，个人版由交互用户确认 UAC。测试会删除本次创建的实例及数据，检测到已有安装时拒绝运行。可附加 `-ExerciseLatePurgeRefusal` 测试两次晚到变更与原身份重装，并用 `-ExerciseCleanupRetry` 检查有争议的 Mihomo 记录、移除测试记录后重试和外部回执。要求本安装模式的外部回执目录不存在。个人版同时启用两个选项预计需在桌面确认 10 次 UAC。
 
 - [Linux 系统版验收脚本](../../Tests/Deployment/linux_system_stateless_acceptance.sh) 仅用于明确允许删除现有安装及数据的测试机。使用已核验的解包目录、预期当前版本、`--confirm-purge-and-reinstall`。脚本要求现有测试机采用 LAN 5000、已开启 Docker 和 Guardian，重装文件权限改用 restricted。当前验收包与安装版本不同时，先按原安装 ID 执行系统升级并核对原身份，再使用同版本卸载器。06 包实测 Nginx、Squid、Docker 主进程未变，Mihomo 与 sing-box 维持原停用状态。未向外部服务写入业务配置。
 - [系统版 HTTP 验收](../../Tests/Deployment/linux_system_authenticated.py) 在测试机本地核实 Core 可执行文件和回环 TCP 对端后登录。06 包下 13 个读取接口返回 200。以下按实际观察结果判定。
@@ -192,11 +192,11 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | B | Databases | 系统版 PostgreSQL 未发现实例，MySQL 发现一个运行中的原生实例，缺凭据未测连接。结果与 systemd 一致。28 版已在隔离的 PostgreSQL 18.7 实例验证停服自动备份、独立恢复、行和权限对照。112 版在同宿主第二个干净容器恢复数据和授权。199 轮已实测跨机离线恢复 PostgreSQL 普通表，未转移账号和授权。完整实例异机恢复待验 |
 | B | Squid | Ubuntu [隔离解析与真实流量](../../Tests/Server/run-squid-isolated-linux.sh) 200、403、407。LinuxUser 未登录 401，登录后 403。隔离进程重载、补偿和两处中断已验。34 版真实 PAM、Helper、systemd 重载、密钥缺失与三种回执重开通过。断电恢复待验 |
 | B | Tunnels | Ubuntu systemd 临时实例的真实 Helper IPC、服务换代与 A/B 流量切换通过。44 版已验真实 FRP 独立流量、显式卸载、保留配置和中断重试。46 版已验按实例授权、绑定和撤销。48 版验回环端口受审切换、补偿及 Core 强停回查。Windows SCM、外部后端与 Helper 掉电恢复待验 |
-| C | ProxyManager | 26 版系统服务已验缺密钥拒绝，双宿主已验加密订阅定义恢复与同源凭据重绑。195 版两组独立身份及密钥通过离线转交和回环 HTTP 导入。196 轮 Windows 到 Ubuntu 系统版跨机实测通过，重启后重新登录并导出相同定义。桌面和 Android 已接入加密文件备份和恢复，43 版已验 Linux 系统版停服定时任务、在线接回及去重，原生文件选择器待验 |
+| C | ProxyManager | 26 版系统服务已验缺密钥拒绝，双宿主已验加密订阅定义恢复与同源凭据重绑。195 版两组独立身份及密钥通过离线转交和回环 HTTP 导入。196 轮 Windows 到 Ubuntu 系统版跨机实测通过，重启后重新登录并导出相同定义。桌面和 Android 已接入加密文件备份和恢复，43 版已验 Linux 系统版停服定时任务、在线接回及去重。平板已通过系统选择器和直连恢复，使用合成登录，桌面原生选择器待验 |
 | C | ProxyServer | 19 版 LinuxSystem 独立执行器和回环流量通过，20 版旧业务状态回放被拒。21、22 版 WindowsSystem 独立执行器持续运行、解密重建索引、Helper 读取与卸载保护通过。65 版 LinuxSystem 已通过真实 Helper、受管到期发布及 Core 接回。Windows 受管到期发布及跨机恢复待验 |
-| C | Certificates | 18 版材料校验和私有 CA 续期中断恢复通过。27 版 Linux 系统版内置模块已验停服独立续期和重复触发。Windows 和密钥恢复待验 |
+| C | Certificates | 18 版材料校验和私有 CA 续期中断恢复通过。27 版 Linux 系统版内置模块已验停服独立续期和重复触发。130、136 版 Linux 系统版已验叶证书与 ACME 账户密钥恢复，Windows 系统版已验停服续期和 Kestrel、受管 Nginx 接回。跨宿主恢复待验 |
 | C | ApplicationDeployments | Ubuntu 已验独立加密描述符、空目录重建、原端口回滚和误删保护。25 版安装服务已验授权与缺密钥拒绝。桌面和 Android 已接入文件恢复。含卷、秘密及外部站点的接回待验 |
-| C | ProcessGuardian | LinuxUser 的 HTTP 提交与重复任务 ID、IPC 心跳、跨停服脚本完成、重启复用同一执行者通过。09 和 Windows 临时 Agent 还通过了断开后并发读取。WindowsSystem 已验证服务生命周期和 Server 自动重启。15 实测 LinuxUser 加密定义恢复，桌面权限撤回、取消、超限与回查通过。Android 通过本地 HTTP 契约、文件上限、切换登录和回执丢失保护测试。两端原生文件选择器待验 |
+| C | ProcessGuardian | LinuxUser 的 HTTP 提交与重复任务 ID、IPC 心跳、跨停服脚本完成、重启复用同一执行者通过。09 和 Windows 临时 Agent 还通过了断开后并发读取。WindowsSystem 已验证服务生命周期和 Server 自动重启。15 实测 LinuxUser 加密定义恢复，桌面权限撤回、取消、超限与回查通过。Android 通过本地 HTTP 契约、文件上限、切换登录和回执丢失保护测试。平板已用模拟网关通过系统文件选择器往返。桌面原生文件选择器和跨机身份待验 |
 | C | ComponentCenter | Windows 目录重建、签名部署恢复、来源停用和 3 语言 × 2 主题通过。76 版 Ubuntu 已验 sing-box 七步变更、传输取消、Core 重启后新进程只读复核。Windows SCM 和其他运行时仍待验 |
 | C | Browser | LinuxUser 05 经两次真实登录验证关闭历史后 409、缺失和错误密钥、元数据篡改、同网址冲突、清空重装后仅恢复书签。桌面 24 组布局及模拟文件选择、取消通过。195 版从 Windows 临时 HTTP 测试端向 Ubuntu 个人版转交 549 条书签通过。原生文件选择器与 Windows 接收待验 |
 | C | EventAlerts | LinuxUser 11 关闭 Core 后由 Guardian 记录故障和健康恢复。重启后确认序号 2，HTTP 时间线恰有两条，单一告警已恢复、计数 1。13 实测 Agent 自身失联、恢复与重装。受保护 Server 的重启拒绝及恢复通过隔离检查。WindowsSystem 14 已验受控停服后自动恢复，其他来源待验 |
@@ -1493,3 +1493,17 @@ Windows 11 家庭版，在与[外部备注](#windows-外部共享备注)相同�
 - 仅保留订阅草稿下载时间，或写入未决的订阅、PostgreSQL 任务占用，均在停服前拒绝清空，原 Core 与 Guardian PID 保持不变。
 - 计划 `uplan-0157ceaae69844cb8f44c64094414999` 保留平台数据，`uplan-bd00fe5dd6e24386aab0da9e61743447` 清空。两次均显式保留 Guardian，监护任务与 Agent 在重装时接回。另测已安装证书服务在 Core 停止时完成一次受保护扫描，未签发新证书。
 - 程序移除后分别在临时系统内注入新的容器事务、替换空证书目录。计划 `uplan-33ac43c052fa44529c5ca450bc5e19d7` 和 `uplan-66480c26a1d34a07af273c9ca338d87c` 均在数据阶段返回 `uninstall.system_purge_drift`。两次均核实原安装 ID 和仅 root 可读文件内三个身份字段，修复后重新安装一致。最后计划 `uplan-d1a78106aef446beb24379c6df4034eb` 清空并移除程序。未模拟断电。
+
+### 200 版 Windows 系统版复验
+
+Windows 11 Home 隔离虚拟机，Windows x64 Server ZIP SHA-256 为 `015df7ff6f8b7e340d250703eb2f77bf5d13e782a5357b728666dffb9a4103f9`。本轮 Core 清空检查与卸载协调器同时变更，使用完整安装包和回环监听。Windows PowerShell 5.1 的默认策略拒绝脚本，未开始安装。保持系统策略不变，改用已安装的 PowerShell 7 执行[验收脚本](../../Tests/Deployment/WindowsStatelessAcceptance.ps1)，指定 `-Mode windowsSystem -ExerciseLatePurgeRefusal -ExerciseCleanupRetry -ConfirmMachineChanges`。执行时脚本 SHA-256 为 `65615e5eaf64b9a65fe780f9d1f2b0723ebb486969238c44ab7c6e74bbae0436`。之后扩展了个人版测试选项，个人版未在本轮交互桌面复验。
+
+| 计划 | 验收结果 |
+| --- | --- |
+| `uplan-53017c84c6c441f78b04429fdf07b847` | 保留数据后重装。安装 ID、JWT、审计实例与密钥一致。受控停 Core 后 Guardian 自动拉起新进程，Guardian、到期执行器和 Helper 身份保持。 |
+| `uplan-7b1960fbba814f909928a3374ec12334`、`uplan-78250c6c461d4eec9cbbb326e3d74623` | 程序删除后分别注入未决模块启动标记、替换空证书目录。两次均在平台数据阶段返回 `uninstall.system_purge_drift`，卸载状态和数据标记保留，撤回注入后原身份重装。 |
+| `uplan-d3e20e4d56d24edaab587619d2d389f5` | 模拟的 Mihomo 记录阻止混合组件清理，原服务没有重启。移除测试记录后显式选择 Mihomo 再试，外部回执只含该项和五个完成步骤。未移除真实第三方组件。 |
+| `uplan-00a343aa67204a959624090de6e3a241`、`uplan-7fea47cedc414254b819ea3a79cf4986` | 保留和清空时均保留 Guardian，重装接回同一进程和配置。清空重装获得新身份。 |
+| `uplan-b6b71a761ad8490abf5a1e77dcebca5a` | 最后六步卸载完成，独立文件未改动。另查测试产品服务和进程均为零，程序、数据、外部回执目录均不存在。临时目录已清理。 |
+
+更新后的双模式测试脚本通过 109 项 Windows 部署载荷检查、模拟 Guardian 交接及启动器一致性检查。个人版需要非管理员交互用户在隔离机确认 UAC。

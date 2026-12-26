@@ -13,7 +13,6 @@ if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows 
 $personal = $Mode -eq 'windowsUser'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $admin = ([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-if ($personal -and $ExerciseLatePurgeRefusal) { throw 'Late purge test requires the system VM.' }
 if ($admin -eq $personal) { throw 'System requires elevation. Personal requires an interactive standard token.' }
 $install = Join-Path $Bundle 'deployment\bootstrap\Install-RelaxKonOS.ps1'
 $uninstall = Join-Path $Bundle 'deployment\bootstrap\Uninstall-RelaxKonOS.ps1'
@@ -41,9 +40,10 @@ $listener.Start()
 $port = $listener.LocalEndpoint.Port
 $listener.Stop()
 $options = @{Mode=$Mode; Language='en-US'; InstallRoot=$program; DataRoot=$data; NonInteractive=$true}
-$receiptRoot = Join-Path $env:ProgramData 'RelaxKonOS-Deployment'
-if ($ExerciseCleanupRetry -and ($personal -or (Test-Path -LiteralPath $receiptRoot))) {
-    throw 'The cleanup retry requires a clean system VM without existing external receipts.'
+$receiptBase = if ($personal) { $env:LOCALAPPDATA } else { $env:ProgramData }
+$receiptRoot = Join-Path $receiptBase 'RelaxKonOS-Deployment'
+if ($ExerciseCleanupRetry -and (Test-Path -LiteralPath $receiptRoot)) {
+    throw 'The cleanup retry requires a clean VM without existing external receipts.'
 }
 function Read-Record { return ([IO.File]::ReadAllText($stateFile) | ConvertFrom-Json) }
 function Assert-Health {
@@ -297,12 +297,14 @@ function Assert-ProxyPurgeBlockers {
     Write-Output 'PASS Windows protected inbound ledger, staging and authorization head blocked purge before stop'
 }
 function Assert-CleanupRetry {
-    $file = Join-Path $data 'Proxy\state\mihomo-runtime.json'
+    $fixtureState = Join-Path $data 'Proxy\state'
+    $file = Join-Path $fixtureState 'mihomo-runtime.json'
     $receipt = Join-Path $data 'server\deployment\component-cleanup.json'
     $external = Join-Path $receiptRoot 'component-cleanup.json'
     if ((Test-Path -LiteralPath $file) -or (Test-Path -LiteralPath $receipt) -or (Test-Path -LiteralPath $receiptRoot)) {
         throw 'This test requires an empty component inventory and no existing cleanup receipts.'
     }
+    if ($personal) { [IO.Directory]::CreateDirectory($fixtureState) | Out-Null }
     [IO.File]::WriteAllText($file,'fixture')
     Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*retained Mihomo files*'
     Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true;RemoveComponents='mihomo'} '*Module recovery, unreadable state*'
@@ -359,7 +361,12 @@ function Assert-IndependentGuardian([bool] $Purge) {
     }
     Write-Output "PASS independent Windows Guardian retained and reattached, purge=$Purge"
 }
-function Assert-LatePurgeRefusal {
+function Assert-LatePurgeRefusal([bool] $ReplaceDirectory) {
+    $materials = Join-Path $data 'server\managed-certificates'
+    $originalDirectory = Join-Path $data 'server\original-certificates'
+    if ($ReplaceDirectory -and ((Test-Path -LiteralPath $originalDirectory) -or
+        -not (Test-Path -LiteralPath $materials -PathType Container) -or
+        (Get-ChildItem -Force -LiteralPath $materials))) { throw 'Expected empty certificate storage.' }
     $before = Read-Identity
     $pending = Join-Path $data 'server\module-management\package-startup.json'
     if (Test-Path -LiteralPath $pending) { throw 'Expected empty module startup state.' }
@@ -367,7 +374,12 @@ function Assert-LatePurgeRefusal {
     # Inject only after programs have been removed, before the final data approval.
     $pause = Set-PSBreakpoint -Script $uninstall -Command Write-InstallationFile -Action {
         if (-not [IO.Directory]::Exists($program) -and -not [IO.File]::Exists($pending)) {
-            [IO.File]::WriteAllText($pending,'late-transaction')
+            if ($ReplaceDirectory) {
+                if (-not [IO.Directory]::Exists($originalDirectory)) {
+                    [IO.Directory]::Move($materials, $originalDirectory)
+                    [IO.Directory]::CreateDirectory($materials) | Out-Null
+                }
+            } else { [IO.File]::WriteAllText($pending,'late-transaction') }
         }
     }
     try {
@@ -375,22 +387,32 @@ function Assert-LatePurgeRefusal {
             if ("$_".StartsWith('uninstall-execution ')) { $seen.Add("$_") }
             Write-Output $_
         }
-        throw 'A new incomplete module operation did not block purge.'
+        throw 'Changed stopped state did not block purge.'
     } catch {
         if ($_.Exception.Message -ne 'Platform purge safety changed.') { throw }
     } finally { Remove-PSBreakpoint $pause }
     if ($seen.Count -ne 1) { throw 'Missing late refusal receipt.' }
     $receipt = $seen[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+    $expectedCode = if ($personal) { 'uninstall.user_purge_drift' } else { 'uninstall.system_purge_drift' }
     if ($receipt.succeeded -or $receipt.completed[-1].targetId -ne 'platform.binaries' -or
-        $receipt.failed[0].errorCode -ne 'uninstall.system_purge_drift' -or $receipt.failed[0].targetId -ne 'platform.data' -or
-        (Read-Record).installed -ne $false -or [IO.File]::ReadAllText($pending) -cne 'late-transaction' -or
+        $receipt.failed[0].errorCode -ne $expectedCode -or $receipt.failed[0].targetId -ne 'platform.data' -or
+        (Read-Record).installed -ne $false -or
         [IO.File]::ReadAllText($marker) -cne 'retained') { throw 'Late purge did not preserve recovery state.' }
     Assert-Removed
-    [IO.File]::Delete($pending)
+    if ($ReplaceDirectory) {
+        if (-not [IO.Directory]::Exists($originalDirectory) -or (Test-Path -LiteralPath $pending)) {
+            throw 'Unexpected certificate directory state.'
+        }
+        [IO.Directory]::Delete($materials, $false)
+        [IO.Directory]::Move($originalDirectory, $materials)
+    } else {
+        if ([IO.File]::ReadAllText($pending) -cne 'late-transaction') { throw 'Lost pending transaction.' }
+        [IO.File]::Delete($pending)
+    }
     Install-Candidate
     $after = Read-Identity
     for ($i=0; $i -lt $before.Count; $i++) { if ($before[$i] -cne $after[$i]) { throw 'Identity lost after late refusal.' } }
-    Write-Output 'PASS late pending module operation refused data purge after program removal, original identity reinstalled'
+    Write-Output "PASS late data change refused after program removal, original identity reinstalled, directory replacement $ReplaceDirectory"
 }
 function Assert-Removed {
     if ((Test-Path -LiteralPath $program) -or (Test-PersonalStartup)) { throw 'Program or startup survived uninstall.' }
@@ -457,7 +479,10 @@ $again = Read-Identity
 for ($i=0; $i -lt $original.Count; $i++) { if ($original[$i] -cne $again[$i]) { throw "Retained identity mismatch at $i." } }
 if ([IO.File]::ReadAllText($marker) -ne 'retained') { throw 'Data lost on reinstall.' }
 Write-Output "PASS $Mode retained reinstall, stable installation ID, JWT and audit identity"
-if ($ExerciseLatePurgeRefusal) { Assert-LatePurgeRefusal }
+if ($ExerciseLatePurgeRefusal) {
+    Assert-LatePurgeRefusal $false
+    Assert-LatePurgeRefusal $true
+}
 if ($ExerciseCleanupRetry) { Assert-CleanupRetry }
 else { & $uninstall @options -ExpectedInstallationId $original[0] -RemoveData -ConfirmRemoveData }
 Assert-Removed
