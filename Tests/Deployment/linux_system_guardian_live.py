@@ -646,6 +646,14 @@ if [[ $# == 3 && $1 == -rf && $2 == -- && $3 == /opt/relaxkonos ]]; then
         chown --reference=original-certificates managed-certificates
         exit 0
     fi
+    if [[ $RK_TEST_CHANGE == content ]]; then
+        cd /var/lib/relaxkonos/server/module-management
+        [[ -f state.json && ! -L state.json && $(stat -c %h state.json) == 1 ]]
+        stat -c '%d:%i' state.json > /opt/late-transaction/id
+        sha256sum state.json > /opt/late-transaction/sha
+        printf ' ' >> state.json
+        exit 0
+    fi
     [[ $RK_TEST_CHANGE == operation ]]
     /usr/bin/python3 -I - <<'PY'
 import sqlite3
@@ -657,7 +665,7 @@ else
 fi
 """)
 (hook/'rm').chmod(0o700)
-for change in ('operation', 'directory'):
+for change in ('operation', 'directory', 'content'):
     result = subprocess.run(['bash',bundle/'deployment/bootstrap/uninstall-relaxkonos.sh',
                              '--expected-installation-id', identity, '--non-interactive', '--remove-data'],
                             env=dict(os.environ,PATH=str(hook)+':'+os.environ['PATH'],RK_TEST_CHANGE=change),
@@ -675,6 +683,16 @@ for change in ('operation', 'directory'):
         old = data/'server/original-certificates'
         assert not old.samefile(certificates) and not any(certificates.iterdir())
         old.rmdir()
+    elif change == 'content':
+        import hashlib
+        state = data/'server/module-management/state.json'
+        with os.fdopen(os.open(state, os.O_RDWR | os.O_NOFOLLOW), 'r+b') as f:
+            info = os.fstat(f.fileno())
+            assert info.st_nlink == 1 and (hook/'id').read_text().strip() == f'{info.st_dev}:{info.st_ino}'
+            updated = f.read()
+            assert isinstance(json.loads(updated), dict) and updated.endswith(b' ')
+            assert hashlib.sha256(updated[:-1]).hexdigest() == (hook/'sha').read_text().split()[0]
+            f.truncate(len(updated)-1)
     else:
         with sqlite3.connect('file:/var/lib/relaxkonos/server/relaxkonos.db?mode=rw',uri=True) as db:
             assert db.execute("DELETE FROM docker_container_operations WHERE operation_id='late-test' AND pending=1").rowcount == 1

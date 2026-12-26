@@ -508,7 +508,7 @@ finally:
         saved.replace(manifest)
 PY
     # After the real engine has removed its own CLI, change the stopped snapshot
-    # before the final data request. Exercise transaction and directory identity separately.
+    # before the final data request. Exercise transaction, identity and in-place changes separately.
     before=$(installation_id)
     before_keys=$(identity_digest)
     mkdir -m 700 "$work/commands"
@@ -523,6 +523,22 @@ if [[ $# == 4 && $1 == -rf && $2 == -- && $3 == "$data/server" && $4 == "$data/b
     if [[ $RK_TEST_CHANGE == directory ]]; then
         mv -- "$state/server/managed-certificates" "$PWD/original-certificates"
         mkdir -m 700 "$state/server/managed-certificates"
+        exit 0
+    fi
+    if [[ $RK_TEST_CHANGE == content ]]; then
+        python3 -I - "$state/server/module-management/state.json" <<'PY'
+import hashlib,json,os,pathlib,stat,sys
+path = pathlib.Path(sys.argv[1])
+with os.fdopen(os.open(path, os.O_RDWR | os.O_NOFOLLOW), "r+b") as f:
+    original = f.read()
+    info = os.fstat(f.fileno())
+    assert stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and isinstance(json.loads(original), dict)
+    with open("ledger-before", "x") as record:
+        print(info.st_dev, info.st_ino, hashlib.sha256(original).hexdigest(), file=record)
+    f.write(b" ")
+    f.flush()
+    os.fsync(f.fileno())
+PY
         exit 0
     fi
     [[ $RK_TEST_CHANGE == operation ]]
@@ -540,7 +556,7 @@ else
 fi
 HOOK
     chmod 700 "$work/commands/rm"
-    for change in operation directory; do
+    for change in operation directory content; do
         mkdir -p "$state/server/managed-certificates"
         if RK_TEST_CHANGE=$change PATH="$work/commands:$PATH" "$engine" uninstall --delete-data --confirm-delete-data > "$work/late.out"; then
             exit 1
@@ -561,6 +577,17 @@ if sys.argv[2] == "directory":
     current = pathlib.Path(sys.argv[1]).parent / "managed-certificates"
     assert not original.samefile(current) and not any(current.iterdir())
     original.rmdir()
+elif sys.argv[2] == "content":
+    import hashlib,os
+    path = pathlib.Path(sys.argv[1]).parent / "module-management/state.json"
+    device, inode, digest = pathlib.Path("ledger-before").read_text().split()
+    with os.fdopen(os.open(path, os.O_RDWR | os.O_NOFOLLOW), "r+b") as f:
+        info = os.fstat(f.fileno())
+        assert (info.st_dev, info.st_ino, info.st_nlink) == (int(device), int(inode), 1)
+        data = f.read()
+        assert data.endswith(b" ") and hashlib.sha256(data[:-1]).hexdigest() == digest
+        assert isinstance(json.loads(data), dict)
+        f.truncate(len(data)-1)
 else:
     with sqlite3.connect("file:"+sys.argv[1]+"?mode=rw",uri=True) as db:
         operation = pathlib.Path("pending-id").read_text().strip()

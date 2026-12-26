@@ -1555,3 +1555,10 @@ Android 生产入口和请求层均要求当前登录为控制端。观察端即
 ### 207 轮桌面部署 SDK 撤权
 
 `--deployments-only` 通过 SDK 专项和 134 条工作区断言。在应用已取得读写授权时，模拟导出请求发出后切换观察端，再交付成功响应，SDK 拒绝将旧响应交给应用。列表仍可读取，新的导出、恢复、归档上传和目录模板安装被拒绝，导出请求数未增加，恢复请求数保持为零。恢复控制端后导出和安装调用通过，更换连接时原作用域失效。本专项采用模拟传输与无头工作区，未验证真实桌面文件选择器及跨设备角色切换。
+
+### 208 版停服后 JSON 台账原地改写
+
+此次修改涉及 Core 的离线清空检查与卸载协调进程，需使用新 Server 包验证删除本体之后的复查。运行 `--purge-ledger-cli-only`、`--host-storage-only` 及 `--p5-uninstall-only` 通过。对模块状态、已成功和已失败的模块包操作、证书操作、续期扫描、WebServer 及两个 Compose 安装位置的台账，在同一文件末尾用等长的空格和制表符互换。两轮 JSON 都合法，修订不同，恢复原字节后修订与原值一致。SQLite 仍按同一快照检查事务，未做整库内容比较。批准与删除之间的并发写入风险仍存在。
+
+- Linux 个人版使用 SHA-256 为 `0a004f04a70fc3b623f5bbc37180dbc5dfde373fdecc95803587ce0fa1cc57b9` 的 linux-x64 包。Ubuntu 隔离 HOME/XDG 运行 [个人版验收](../../Tests/Deployment/linux_user_stateless_acceptance.sh)，第三个参数为 `false`。已删除程序后在原模块状态文件追加空格，设备号、inode 与链接数复核一致。计划 `uplan-d68c5dfa709c4fa69ef9de833f25f420` 的最终清空被拒，保留安装身份，修复后原身份重装通过。新增未决事务和空目录替换两项同时回归通过。
+- Linux 系统版使用同一发行包，在单独启动的 [systemd-nspawn 验收环境](../../Tests/Deployment/linux_system_guardian_live.py) 复验未决事务、空目录替换、原地追加三种阻断。原地写入对应 `uplan-33327f4d69594c01b8cffc868b57afeb`，已移除程序，`platform.data` 返回 `uninstall.system_purge_drift`。核对原文件编号和摘要并恢复后，保留三项安装身份重装通过。最终清空六步通过，独立 Guardian、显式组件范围验证通过。Ubuntu 宿主原有服务 PID 未变。

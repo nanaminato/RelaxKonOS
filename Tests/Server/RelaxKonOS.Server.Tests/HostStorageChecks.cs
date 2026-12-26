@@ -98,6 +98,28 @@ private static void SeedModuleState(string root)
     File.WriteAllText(Path.Combine(modules, "host.lock"), "");
 }
 
+private static void CheckInPlaceChange(string root, string path)
+{
+    var bytes = File.ReadAllBytes(path);
+    var before = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+    var reader = new RelaxKonOS.Server.Files.PinnedDirectoryReader([Path.GetDirectoryName(path)!]);
+    var stamp = reader.Identify(path);
+    try
+    {
+        // Equal lengths and identical JSON values. Only the bytes change.
+        File.WriteAllBytes(path, [.. bytes, 0x20]);
+        var first = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+        File.WriteAllBytes(path, [.. bytes, 0x09]);
+        var second = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+        TestAssert.Assert(before.CanExecute && first.CanExecute && second.CanExecute && reader.Identify(path) == stamp
+            && first.PlanRevision != second.PlanRevision && second.PlanRevision != before.PlanRevision,
+            "Same-file ledger update did not change purge review: " + Path.GetFileName(path));
+    }
+    finally { File.WriteAllBytes(path, bytes); }
+    TestAssert.Assert(before.PlanRevision == UninstallPlanCoordinator.ReviewPlatformPurge(root).PlanRevision,
+        "Restored ledger bytes did not reproduce the reviewed revision.");
+}
+
 private static void VerifyPurgeLedgers(string root, Action<bool>? checkCli = null)
 {
     var certificate = Path.Combine(root, "certificate-operations.json");
@@ -148,6 +170,8 @@ private static void VerifyPurgeLedgers(string root, Action<bool>? checkCli = nul
     var ready = UninstallPlanCoordinator.ReviewPlatformPurge(root);
     TestAssert.Assert(ready.CanExecute && ready.PlanRevision != before.PlanRevision,
         "Terminal certificate and web receipts must allow review and participate in the plan revision.");
+    foreach (var path in new[] { certificate, scans, web, Path.Combine(root, "module-management", "state.json") })
+        CheckInPlaceChange(root, path);
     File.WriteAllText(web + ".swap", receipt);
     File.Move(web + ".swap", web, true);
     TestAssert.Assert(ready.PlanRevision != UninstallPlanCoordinator.ReviewPlatformPurge(root).PlanRevision,
@@ -250,6 +274,7 @@ private static async Task VerifyPurgeSafetyAsync(string root)
         }, "completed");
         var settled = UninstallPlanCoordinator.ReviewPlatformPurge(root);
         TestAssert.Assert(settled.CanExecute, "Settled stack history alone blocked platform purge.");
+        CheckInPlaceChange(root, path);
         var original = File.ReadAllText(path);
         File.Move(path, path + ".previous");
         File.WriteAllText(path, original);
@@ -324,6 +349,7 @@ private static async Task VerifyPurgeSafetyAsync(string root)
         File.WriteAllText(package, payload);
         TestAssert.Assert((Inspect().Count == 0) == (status is "Succeeded" or "Failed") &&
             File.ReadAllText(package) == payload, "Package operation settlement or immutability failed: " + status);
+        if (status is "Succeeded" or "Failed") CheckInPlaceChange(root, package);
     }
     File.WriteAllText(package, "invalid");
     TestAssert.Assert(Inspect() is [{ ResourceId: "platform.modules" }], "Corrupt package ledger allowed purge.");

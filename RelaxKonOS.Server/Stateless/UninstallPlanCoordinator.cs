@@ -96,6 +96,7 @@ public sealed class UninstallPlanCoordinator
         var compose = new Dictionary<string, ComposeInspection>();
         (string? Stamp, bool HasData) materials = default;
         var files = new Dictionary<string, string?>(StringComparer.Ordinal);
+        var contents = new Dictionary<string, LedgerContent>(StringComparer.Ordinal);
         var inspecting = "platform.path";
         try
         {
@@ -113,35 +114,44 @@ public sealed class UninstallPlanCoordinator
             if (!database.Settled) unresolved.Add(inspecting);
             if (database.CertificateState) Retain("certificates.metadata", db);
 
+            // The pre-validation read and the validated ledger must agree on presence
+            // as well as bytes. Missing ledgers may not appear during inspection.
+            void Capture(string path, long limit = long.MaxValue, bool required = false)
+            {
+                var stamp = required ? pinned.IdentifySharedFile(path) : OptionalFile(pinned, path);
+                if (stamp != null) contents.Add(path, new(pinned.Digest(path, stamp, limit), limit));
+                files[path] = stamp;
+            }
+
             inspecting = "platform.modules";
             var modules = Path.Combine(dataDirectory, "module-management");
-            foreach (var name in new[] { "state.json", "host.lock" })
-            {
-                var path = Path.Combine(modules, name);
-                files[path] = pinned.IdentifySharedFile(path);
-            }
-            var packages = Path.Combine(modules, ModulePackageOperationStore.LedgerName);
-            files[packages] = OptionalFile(pinned, packages);
+            var hostLock = Path.Combine(modules, "host.lock");
+            files[hostLock] = pinned.IdentifySharedFile(hostLock);
+            Capture(Path.Combine(modules, "state.json"), ModuleManagementStore.StateCapacity, required: true);
+            Capture(Path.Combine(modules, ModulePackageOperationStore.LedgerName), ModulePackageOperationStore.Limit);
             if (!ModuleManagementStore.ModuleTransactionsSettled(dataDirectory)) unresolved.Add(inspecting);
 
             // SQLite journals do not contain the deployment, scan or native cleanup checkpoints.
             inspecting = "certificates.operations";
             var operations = Path.Combine(dataDirectory, "certificate-operations.json");
+            Capture(operations);
             var renewals = CertificateOperationStore.SettledRenewalsForPurge(operations, out var operationStamp);
-            files[operations] = operationStamp;
+            if (files[operations] != operationStamp) unresolved.Add(inspecting);
             if (renewals == null) unresolved.Add(inspecting);
             else
             {
                 inspecting = "certificates.scans";
                 var scans = Path.Combine(dataDirectory, "certificate-renewal-runs.json");
+                Capture(scans);
                 if (!CertificateRenewalRunRepository.SettledForPurge(scans, renewals, out var scanStamp))
                     unresolved.Add(inspecting);
-                files[scans] = scanStamp;
+                if (files[scans] != scanStamp) unresolved.Add(inspecting);
             }
             inspecting = "webserver.operations";
             var web = Path.Combine(dataDirectory, "webserver-operations.json");
+            Capture(web);
             if (!WebServerOperationStore.SettledForPurge(web, out var webStamp)) unresolved.Add(inspecting);
-            files[web] = webStamp;
+            if (files[web] != webStamp) unresolved.Add(inspecting);
 
             inspecting = "certificates.material";
             var certificateRoot = Path.Combine(dataDirectory, "managed-certificates");
@@ -161,7 +171,8 @@ public sealed class UninstallPlanCoordinator
             inspecting = "platform.path";
             foreach (var (path, stamp) in files)
             {
-                if (stamp != null ? pinned.IdentifySharedFile(path) != stamp : OptionalFile(pinned, path) != null)
+                if ((stamp != null ? pinned.IdentifySharedFile(path) != stamp : OptionalFile(pinned, path) != null) ||
+                    (contents.TryGetValue(path, out var digest) && (stamp == null || pinned.Digest(path, stamp, digest.Limit) != digest.Hash)))
                 {
                     unresolved.Add(inspecting);
                     break;
@@ -182,7 +193,7 @@ public sealed class UninstallPlanCoordinator
 
         var facts = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
         {
-            dataDirectory, rootStamp, files, compose, certificateRootStamp = materials.Stamp, unresolved, retained = retained.Select(r => r.DataId)
+            dataDirectory, rootStamp, files, contents, compose, certificateRootStamp = materials.Stamp, unresolved, retained = retained.Select(r => r.DataId)
         });
         var revision = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(facts));
         return new UninstallPlanCoordinator().BuildPlan(
@@ -202,6 +213,8 @@ public sealed class UninstallPlanCoordinator
             retained.Add(new(id, path, owner, "", "", false, false, []));
     }
 
+    private sealed record LedgerContent(string Hash, long Limit);
+
     private sealed record ComposeInspection(string? Root, string? Ledger, string? Managed, string? Preview,
         bool HasSources, bool Settled);
 
@@ -219,7 +232,8 @@ public sealed class UninstallPlanCoordinator
             {
                 case DockerComposePaths.LedgerName:
                     settled = DockerStackOperationStore.SettledForPurge(entry, out ledger);
-                    if (ledger == null || ledger != parent.Identify(entry)) throw new IOException();
+                    if (ledger == null) throw new IOException();
+                    ledger += ":" + parent.Digest(entry, ledger);
                     break;
                 case "managed" or "preview":
                     var (stamp, populated) = InspectDirectory(parent, entry);

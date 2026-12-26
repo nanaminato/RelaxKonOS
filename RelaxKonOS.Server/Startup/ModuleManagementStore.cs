@@ -424,7 +424,7 @@ internal sealed partial class ModuleManagementStore : IDisposable
         return ParseDocument(File.ReadAllText(path));
     }
 
-    private const int StateCapacity = 32 * 1024 * 1024;
+    internal const int StateCapacity = 32 * 1024 * 1024;
     private static Document ParseDocument(string contents)
     {
         var result = JsonSerializer.Deserialize<Document>(contents, new JsonSerializerOptions(RelaxKonOsJsonOptions.Default)

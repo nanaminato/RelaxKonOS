@@ -61,6 +61,19 @@ internal class PinnedDirectoryReader
         return opened.Stamp;
     }
 
+    // Hash the verified handle, never reopen a plain path after checking its identity.
+    internal string Digest(string path, string expectedStamp, long maximumBytes = long.MaxValue)
+    {
+        using var opened = Authorized(path, false);
+        if (opened.Stamp != expectedStamp) throw new IOException("Ledger identity changed.");
+        using var input = new FileStream(opened.Handle, FileAccess.Read);
+        var length = input.Length;
+        if (length > maximumBytes) throw new IOException("Ledger exceeds capacity.");
+        var digest = SHA256.HashData(input);
+        if (input.Position != length || input.Length != length) throw new IOException("Ledger size changed.");
+        return Convert.ToHexString(digest);
+    }
+
     // A maintenance probe runs alongside Core and must not prevent SQLite from
     // writing. This only observes file identity and does not lock its contents.
     internal string IdentifySharedFile(string path)
