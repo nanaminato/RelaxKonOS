@@ -494,6 +494,15 @@ if ($CertificatePasswordFile) {
     $CertificatePassword = [IO.File]::ReadAllText($CertificatePasswordFile, [Text.UTF8Encoding]::new($false))
 }
 
+# The bootstrap scripts must also run before an installation exists. Hold
+# the named handle across preflight, confirmation, service changes and cleanup.
+# Do not wait on a stale plan or admit a reentrant invocation on this thread.
+$leaseScope = if ($Mode -eq 'windowsSystem') { 'System' } else { [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }
+$createdLease = $false
+$deploymentLease = [Threading.Mutex]::new($false, "Global\RelaxKonOS.Deployment.$leaseScope", [ref]$createdLease)
+try {
+if (-not $createdLease) { throw 'Another RelaxKonOS deployment is in progress.' }
+
 $InstallRoot = [IO.Path]::GetFullPath($InstallRoot)
 $DataRoot = [IO.Path]::GetFullPath($DataRoot)
 $existingState = Read-InstallState
@@ -842,3 +851,4 @@ finally {
     }
     if ($temporaryDirectory -and (Test-Path -LiteralPath $temporaryDirectory)) { Remove-Item -LiteralPath $temporaryDirectory -Recurse -Force }
 }
+} finally { $deploymentLease.Dispose() }

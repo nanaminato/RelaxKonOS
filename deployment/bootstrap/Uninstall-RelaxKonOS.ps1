@@ -60,6 +60,15 @@ if ($Mode -eq 'windowsSystem' -and -not (Test-Administrator)) {
     exit $process.ExitCode
 }
 
+# The bootstrap scripts must also run before an installation exists. Hold
+# the named handle across preflight, confirmation, service changes and cleanup.
+# Do not wait on a stale plan or admit a reentrant invocation on this thread.
+$leaseScope = if ($Mode -eq 'windowsSystem') { 'System' } else { [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }
+$createdLease = $false
+$deploymentLease = [Threading.Mutex]::new($false, "Global\RelaxKonOS.Deployment.$leaseScope", [ref]$createdLease)
+try {
+if (-not $createdLease) { throw 'Another RelaxKonOS deployment is in progress.' }
+
 $InstallRoot = [IO.Path]::GetFullPath($InstallRoot)
 $DataRoot = [IO.Path]::GetFullPath($DataRoot)
 if ($InstallRoot.TrimEnd('\') -eq $DataRoot.TrimEnd('\') -or
@@ -578,3 +587,4 @@ if ($KeepGuardian) {
     Write-Host 'Independent Guardian and its state were retained.'
 }
 Write-Host $Text.removed -ForegroundColor Green
+} finally { $deploymentLease.Dispose() }
