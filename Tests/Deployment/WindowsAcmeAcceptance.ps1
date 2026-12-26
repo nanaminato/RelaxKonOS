@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^rki-[a-f0-9]{32}$')][string]$ExpectedInstallationId,
     [Parameter(Mandatory)][string]$Bundle,
     [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$FixtureSha256,
+    [switch]$VerifyNginx,
     [switch]$ConfirmMachineChanges
 )
 $ErrorActionPreference = 'Stop'
@@ -52,6 +53,29 @@ function Assert-ManagedListener {
     & "$run\RelaxKonOS.ModuleHost.Windows.Tests.exe" --acme-handshake ([uri]$record.listenUrl).Port ($index.fingerprintSha256.Replace(':',''))
     if ($LASTEXITCODE) { throw 'SNI or default listener presented the wrong certificate.' }
     Write-Output "PASS SNI and default HTTPS listeners served version $($index.version)"
+}
+$webLedger = "$data\server\webserver-operations.json"
+$nginxPort = 0
+$nginxRoot = "$data\webserver\nginx"
+if ($VerifyNginx) {
+    if (!$https -or (Get-Content -Raw -LiteralPath $module | ConvertFrom-Json).enabledIds -notcontains 'relaxkonos.webserver' -or
+        (Test-Path -LiteralPath $nginxRoot) -or (Test-Path "$env:ProgramData\RelaxKonOS-Components") -or
+        ((Test-Path $webLedger) -and (Get-Content -LiteralPath $webLedger -Raw | ConvertFrom-Json)) -or
+        (Get-Process nginx -ErrorAction SilentlyContinue) -or (Sql 'SELECT count(*) FROM nginx_certificate_bindings') -or
+        (Get-FileHash -LiteralPath "$PSScriptRoot\nginx-1.30.6.zip").Hash -ne 'c6ee35edb0a861063323f709192ae50d1eefaf2ea7d00678bd2b22d8542dc61e') {
+        throw 'Expected a new HTTPS installation, webserver module and pinned archive without existing Nginx state.'
+    }
+    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
+    try { $listener.Start(); $nginxPort = $listener.LocalEndpoint.Port } finally { $listener.Stop() }
+}
+function Assert-NginxListener($index) {
+    $master = Get-Process -Id ([int](Get-Content -LiteralPath "$nginxRoot\logs\nginx.pid"))
+    if ($master.Path -ne "$nginxRoot\nginx.exe" -or $master.Id -ne $nginxMaster.Id -or $nginxMaster.HasExited) {
+        throw 'Nginx master was replaced.'
+    }
+    & "$run\RelaxKonOS.ModuleHost.Windows.Tests.exe" --acme-handshake $nginxPort ($index.fingerprintSha256.Replace(':',''))
+    if ($LASTEXITCODE) { throw 'Unexpected Nginx handshake.' }
+    Write-Output "PASS Nginx PID $($master.Id) served version $($index.version)"
 }
 $storage = "$data\server\managed-certificates"
 $challenge = "$data\acme-challenge"
@@ -110,7 +134,7 @@ try {
         listenAddress = '127.0.0.1:14000'; managementListenAddress = '127.0.0.1:15000'
         certificate = 'server.pem'; privateKey = 'server.key'; httpPort = 5002; tlsPort = 5001
         retryAfter = @{authz=1; order=1}
-        profiles = @{default=@{description='Short-lived test certificate'; validityPeriod=$(if ($https) { 160 } else { 110 })}}
+        profiles = @{default=@{description='Short-lived test certificate'; validityPeriod=$(if ($VerifyNginx) { 190 } elseif ($https) { 160 } else { 110 })}}
     }}
     $settings | ConvertTo-Json -Depth 6 | Set-Content "$run\pebble.json"
     $processes += Start-Process "$run\pebble-challtestsrv-windows-amd64\windows\amd64\pebble-challtestsrv.exe" -WindowStyle Hidden -PassThru -WorkingDirectory $run -RedirectStandardError "$run\dns.err" -RedirectStandardOutput "$run\dns.out" -ArgumentList '-dnsserver 127.0.0.1:8053 -defaultIPv4 127.0.0.1 -defaultIPv6= -http01= -https01= -tlsalpn01= -doh= -management 127.0.0.1:8055'
@@ -153,7 +177,7 @@ try {
     New-Item -ItemType Directory -Path $challenge | Out-Null
     & icacls $challenge /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' "NT SERVICE\${core}:(OI)(CI)M" "NT SERVICE\${worker}:(OI)(CI)M" | Out-Null
     if ($LASTEXITCODE) { throw 'Cannot protect challenge directory.' }
-    $fixture = Start-Process "$run\RelaxKonOS.ModuleHost.Windows.Tests.exe" -WindowStyle Hidden -WorkingDirectory $run -PassThru -RedirectStandardError "$run\fixture.err" -RedirectStandardOutput "$run\fixture.out" -ArgumentList @('--acme-fixture',$ExpectedInstallationId,$certificate,$anchor)
+    $fixture = Start-Process "$run\RelaxKonOS.ModuleHost.Windows.Tests.exe" -WindowStyle Hidden -WorkingDirectory $run -PassThru -RedirectStandardError "$run\fixture.err" -RedirectStandardOutput "$run\fixture.out" -ArgumentList @('--acme-fixture',$ExpectedInstallationId,$certificate,$anchor,$nginxPort)
     $processes += $fixture
     $until = [datetime]::UtcNow.AddMinutes(1)
     while (!(Select-String -Quiet -Path "$run\fixture.out" -Pattern '^READY [a-f0-9]{32}$')) {
@@ -163,6 +187,11 @@ try {
     $account = Sql 'SELECT key_reference FROM acme_account_records'
     $modulesBefore = (Get-FileHash $module).Hash
     Write-Output "PASS first HTTP-01 issuance for $certificate"
+    if ($VerifyNginx) {
+        $nginxMaster = Get-Process -Id ([int](Get-Content -LiteralPath "$nginxRoot\logs\nginx.pid"))
+        $initial = Get-Content -Raw -LiteralPath "$storage\$certificate\current.json" | ConvertFrom-Json
+        Assert-NginxListener $initial
+    }
     if ($https) {
         Start-Service $core
         Wait-CoreReady
@@ -193,7 +222,15 @@ try {
         (Sql 'SELECT operation_id FROM certificate_renewal_attempts WHERE problem_code IS NULL') -ne $entry.operationId -or
         !$account -or (Sql 'SELECT key_reference FROM acme_account_records WHERE revision=1') -cne $account -or
         (Get-ChildItem $challenge -Force) -or (Get-FileHash $module).Hash -ne $modulesBefore) { throw 'Inconsistent receipt.' }
-    if (!$fixture.WaitForExit(15000) -or $fixture.ExitCode -ne 0 -or !(Select-String -Quiet -Path "$run\fixture.out" -Pattern '^RENEWED [a-f0-9]{32}$')) { throw 'Replacement not verified.' }
+    if ($VerifyNginx) {
+        $replacement = Get-Content -Raw -LiteralPath "$storage\$certificate\current.json" | ConvertFrom-Json
+        if ($replacement.version -ceq $initial.version -or $replacement.version -cne $entry.nginxRenewal.version -or
+            $entry.nginxRenewal.targets -or ((Test-Path $webLedger) -and (Get-Content -LiteralPath $webLedger -Raw | ConvertFrom-Json)) -or
+            (Sql "SELECT count(*) FROM certificate_deployment_records WHERE target_type='nginx'")) {
+            throw 'Missing or premature Nginx checkpoint.'
+        }
+        Assert-NginxListener $initial
+    } elseif (!$fixture.WaitForExit(15000) -or $fixture.ExitCode -ne 0 -or !(Select-String -Quiet -Path "$run\fixture.out" -Pattern '^RENEWED [a-f0-9]{32}$')) { throw 'Replacement not verified.' }
     Write-Output "PASS offline renewal scan $($scans[0].Id) operation $($entry.operationId) PID $($service.ProcessId)"
     $before = (Get-FileHash $schedule).Hash
     Start-Service $core,RelaxKonOSSubscriptionRefresh
@@ -204,13 +241,38 @@ try {
         throw 'Failed handback.'
     }
     if ($https) { Assert-ManagedListener }
+    if ($VerifyNginx) {
+        Assert-NginxListener $replacement
+        $reload = Sql "SELECT d.webserver_operation_id FROM certificate_deployment_records d JOIN nginx_certificate_bindings b ON b.certificate_id=d.certificate_id AND b.instance_id=d.target_name WHERE d.target_type='nginx' AND d.certificate_id='$certificate' AND d.current_version='$($replacement.version)' AND d.last_successful_version=d.current_version AND d.problem_code IS NULL AND d.renewal_operation_id='$($entry.operationId)'"
+        $after = @(Get-Content $ledger -Raw | ConvertFrom-Json)
+        $operations = @(Get-Content -LiteralPath $webLedger -Raw | ConvertFrom-Json)
+        $operation = $operations[0]
+        if ($operations.Count -ne 1 -or $operation.state -ne 'succeeded' -or $operation.kind -ne 'reload' -or
+            $operation.operationId -ne $reload -or $operation.instanceId -cnotmatch '^[a-f0-9]{32}$' -or
+            $operation.idempotencyKey -cne "reload:$($operation.instanceId):certificate-renew:$($certificate):$($replacement.version)" -or
+            !$reload -or $after.Count -ne 1 -or $after[0].operationId -ne $entry.operationId -or $after[0].nginxRenewal -or
+            !(Select-String -Quiet -Path "$run\fixture.out" -Pattern "^RENEWED $($replacement.version)$")) {
+            throw 'Missing Nginx handback receipt.'
+        }
+        Write-Output "PASS Nginx reload operation $reload"
+    }
     Write-Output 'PASS healthy Core without duplicate renewal'
 } finally {
+    if ($VerifyNginx -and $fixture) {
+        New-Item -ItemType File -Path "$run\finish-nginx" | Out-Null
+        $finished = $fixture.WaitForExit(25000) -and $fixture.ExitCode -eq 0
+    }
     foreach ($process in $processes) {
         if (!$process.HasExited) { $process.Kill(); $process.WaitForExit(10000) | Out-Null }
         $process.Dispose()
     }
     $caKey.Dispose()
     $tlsKey.Dispose()
+    if ($VerifyNginx -and $fixture -and (!$finished -or (Test-Path $nginxRoot) -or (Sql 'SELECT count(*) FROM nginx_certificate_bindings'))) {
+        Write-Warning 'Check fixture exit and Nginx cleanup.'
+        $cleanupFailed = $true
+    }
     if (Test-Path -LiteralPath $fixtureKey) { Remove-Item -LiteralPath $fixtureKey -Force }
 }
+
+if ($cleanupFailed) { throw 'Nginx cleanup failed.' }

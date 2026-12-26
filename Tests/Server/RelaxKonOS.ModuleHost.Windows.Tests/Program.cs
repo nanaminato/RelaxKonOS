@@ -21,9 +21,9 @@ if (args is ["--acme-handshake", var acmePort, var acmeFingerprint])
     await WindowsAcmeFixture.VerifyHandshakesAsync(int.Parse(acmePort), acmeFingerprint);
     return;
 }
-if (args is ["--acme-fixture", var acmeInstallation, var certificate, var anchor])
+if (args is ["--acme-fixture", var acmeInstallation, var certificate, var anchor, var listener])
 {
-    await WindowsAcmeFixture.RunAsync(acmeInstallation, Guid.ParseExact(certificate, "D"), anchor);
+    await WindowsAcmeFixture.RunAsync(acmeInstallation, Guid.ParseExact(certificate, "D"), anchor, int.Parse(listener));
     return;
 }
 if (args is ["--subscription-fixture-service"])

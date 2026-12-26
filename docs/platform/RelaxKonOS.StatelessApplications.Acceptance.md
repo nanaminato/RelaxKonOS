@@ -1199,3 +1199,10 @@ Core 的证书部署仓库改为在同一事务内推进当前默认选择的版
 - 退役仅本次生成的绑定、证书与账户。另起独立进程，使用上节记录的新版卸载器和实际安装标识执行正式清空，通过。172 版归档自身未包含后续的调用进程 DLL 占用检查。复查无安装服务、进程、程序根和数据根，移除已核对目录清单的 168 至 172 版虚拟机验收文件。未修改开发机已有个人版安装。
 
 以上为 WindowsSystem 内置证书模块、私有 CA 与 Kestrel 实测。未验证公网 CA、Windows Nginx 自动重载、跨机恢复、已过期绑定的自动接回、强制终止后的密钥容器清理，未在此轮重跑 WindowsUser、Linux 或真实客户端首次绑定。
+
+## 173 版 WindowsSystem 独立续期与 Nginx 接回失败
+
+在隔离 Windows 11 Home 的空白 HTTPS 系统版执行 [WindowsAcmeAcceptance.ps1](../../Tests/Deployment/WindowsAcmeAcceptance.ps1)，增加 `-VerifyNginx`。脚本同目录放置 SHA-256 为 `c6ee35edb0a861063323f709192ae50d1eefaf2ea7d00678bd2b22d8542dc61e` 的 nginx-1.30.6.zip。完整发布包 `824e47b2b453e8275f83638ee890a8d7d13ddadf51ebb7842cf4bf1542aaf274`，测试程序 `5dbc112173e200d5779686607966c602188304ca999c56e5c8811ff38990b862`。为验证安装服务的身份和权限，使用真实 Server 与 Helper。测试进程调用 Helper 解包逻辑，预置站点和绑定，直接启动回环 Nginx。此项不覆盖 Nginx 的 SCM 托管安装或客户端发布。
+
+- PID 2236 的 Nginx 和 Kestrel 首先都通过 SNI 和无 SNI 握手。停 Core 后，独立服务 PID 7544 完成计划 `c528a706-989a-4fac-8f8c-400cffec3f9e`，唯一续期 `85274bdd-061c-4c62-b2c5-b83dbdd96a44` 成功。Core 恢复前 Nginx 仍提供 `8eba6dff90844f738340b8c7861092d4`。
+- Core 恢复后 Kestrel 两个选择均换为 `b4de864817bd44288c6c7e4c816577c5`。Nginx 操作 `faa7e5a2-fb05-43db-94f5-8e0fff8ec3dd` 返回 `webserver.reload_not_permitted`，部署记录保留失败且无成功版，握手未通过。实测 PID 文件授予 Server 服务 SID 读取权限，但归档中的 nginx.exe 仅允许系统和管理员访问，Core 无法执行发现所需的 -V。已将重载台账唯一性和幂等键检查加入验收脚本。

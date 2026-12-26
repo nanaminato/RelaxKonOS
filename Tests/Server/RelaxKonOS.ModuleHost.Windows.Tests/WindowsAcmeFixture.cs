@@ -14,6 +14,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using RelaxKonOS.Protocol.Certificates;
 using RelaxKonOS.Server.Certificate;
 using RelaxKonOS.Server.Startup;
+using RelaxKonOS.Server.WebServer;
 using RelaxKonOS.ServerModule.Certificates.Contracts;
 
 // Seed one short-lived Pebble certificate. The second issuance belongs to the installed SCM worker.
@@ -40,7 +41,7 @@ internal static class WindowsAcmeFixture
         }
     }
 
-    internal static async Task RunAsync(string installation, Guid certificate, string anchor)
+    internal static async Task RunAsync(string installation, Guid certificate, string anchor, int nginxPort)
     {
         var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "RelaxKonOS");
         var state = JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(Path.Combine(data, "install-state.json")));
@@ -93,6 +94,9 @@ internal static class WindowsAcmeFixture
         if (baseline < 1 || first.NotAfter <= DateTimeOffset.UtcNow) throw new InvalidDataException("No initial challenge.");
         if (https)
             await new CertificateDeploymentRepository(app.Environment, config).RecordKestrelAsync(first, true, null, ct, makeDefault: true);
+        await using var nginx = nginxPort == 0 ? null : await WindowsNginxFixture.StartAsync(
+            new WebServerMetadataRepository(app.Environment, config), certificate,
+            await store.GetNginxPathsAsync(certificate, ct) ?? throw new InvalidDataException(), nginxPort, ct);
         Console.WriteLine("READY " + first.Version);
         while ((await store.GetAsync(certificate, ct))?.Version == first.Version) await Task.Delay(500, ct);
         var next = await store.GetAsync(certificate, ct) ?? throw new InvalidDataException();
@@ -102,5 +106,7 @@ internal static class WindowsAcmeFixture
             !await store.MatchesMaterialIndexAsync(next, ct)) throw new InvalidDataException("Unverified replacement.");
         Console.WriteLine("RENEWED " + next.Version);
         await app.StopAsync(ct);
+        if (nginx != null)
+            while (!File.Exists("finish-nginx")) await Task.Delay(250, ct);
     }
 }
