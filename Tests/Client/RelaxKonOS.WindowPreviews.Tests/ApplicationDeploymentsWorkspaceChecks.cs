@@ -34,12 +34,14 @@ internal static class ApplicationDeploymentsWorkspaceChecks
     {
         var id = new RelaxKonOS.Core.Applications.AppId("relaxkonos.application-deployments");
         var permissions = new CertificateCapabilityChecks.Permission(id.Value);
-        var auth = DispatchProxy.Create<IAuthSession, EventAlertsAuthFixture>();
+        var auth = DispatchProxy.Create<IAuthSession, ProxyServerScopeAuthFixture>();
+        var session = (ProxyServerScopeAuthFixture)(object)auth;
         var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "deployment-sdk-memory.json"));
         using var lifetime = new CancellationTokenSource();
+        var transport = DispatchProxy.Create<IServerApplicationDeployments, DeploymentHostStub>();
+        var stub = (DeploymentHostStub)(object)transport;
         IServerApplicationDeployments sdk = new ServerApplicationDeploymentsCapability(id, permissions,
-            new ExternalServerConnection(memory.Capture(auth)), DispatchProxy.Create<IServerApplicationDeployments, DeploymentHostStub>(),
-            lifetime.Token);
+            new ExternalServerConnection(memory.Capture(auth)), transport, lifetime.Token);
 
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ListApplicationsAsync());
         permissions.Granted.Add(AppPermissions.ServerApplicationDeploymentsRead);
@@ -51,7 +53,23 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         permissions.Granted.Add(AppPermissions.ServerApplicationDeploymentsManage);
         await sdk.InstallCatalogAsync(null!, "fixture");
 
-        ((EventAlertsAuthFixture)(object)auth).ServiceId = "http://replacement.invalid";
+        var export = new TaskCompletionSource<DeploymentDescriptorBackup>(TaskCreationOptions.RunContinuationsAsynchronously);
+        stub.PendingExport = export.Task;
+        var pending = sdk.ExportDescriptorAsync(Guid.NewGuid());
+        if (pending.IsCompleted || stub.Exports != 1) throw new InvalidOperationException("Expected a pending export.");
+        session.Role = RelaxKonOS.Protocol.Workspace.DeviceRole.Observer;
+        export.SetResult(new([1]));
+        await RejectAsync<UnauthorizedAccessException>(() => pending);
+        await sdk.ListApplicationsAsync();
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.ExportDescriptorAsync(Guid.NewGuid()));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.RestoreDescriptorAsync(Guid.NewGuid(), new([1], true), "fixture"));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.UploadArchiveAsync("fixture.zip", Stream.Null));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.InstallCatalogAsync(null!, "fixture"));
+        if (stub.Exports != 1 || stub.Rebinds != 0) throw new InvalidOperationException("Observer request reached transport.");
+        session.Role = RelaxKonOS.Protocol.Workspace.DeviceRole.Controller;
+        await sdk.ExportDescriptorAsync(Guid.NewGuid());
+        await sdk.InstallCatalogAsync(null!, "fixture");
+        session.ServiceId = "http://replacement.invalid";
         await RejectAsync<InvalidOperationException>(() => sdk.ListApplicationsAsync());
         lifetime.Cancel();
         await RejectAsync<OperationCanceledException>(() => sdk.ListApplicationsAsync());
@@ -824,6 +842,13 @@ public class DeploymentHostStub : DispatchProxy
     public List<ApplicationDto> Applications { get; } = [];
     public byte[] Descriptor { get; set; } = [];
     public ApplicationDto? Original { get; set; }
+    public Task<DeploymentDescriptorBackup>? PendingExport { get; set; }
+    public int Exports { get; private set; }
+    private Task<DeploymentDescriptorBackup> Export()
+    {
+        Exports++;
+        return PendingExport ?? Task.FromResult(new DeploymentDescriptorBackup(Descriptor));
+    }
     public int Rebinds { get; private set; }
     public string? RebindKey { get; private set; }
     private Task<ApplicationDto> Rebind(Guid id, RestoreDeploymentDescriptorRequest request, string key)
@@ -931,7 +956,7 @@ public class DeploymentHostStub : DispatchProxy
         "ListCatalogAsync" => Task.FromResult(Catalog),
         "PreviewCatalogTopologyAsync" => PreviewTopology((string)args![0]!, (string)args[1]!, (int)args[2]!),
         "InstallCatalogAsync" => Install((InstallCatalogApplicationRequest)args![0]!),
-        "ExportDescriptorAsync" => Task.FromResult(new DeploymentDescriptorBackup(Descriptor)),
+        "ExportDescriptorAsync" => Export(),
         "RestoreDescriptorAsync" => Rebind((Guid)args![0]!, (RestoreDeploymentDescriptorRequest)args[1]!, (string)args[2]!),
         "ListApplicationsAsync" => Task.FromResult<IReadOnlyList<ApplicationDto>>([.. Applications]),
         "DeployAsync" => RejectDeployment((Guid)args![0]!, (DeployApplicationRequest)args[1]!),

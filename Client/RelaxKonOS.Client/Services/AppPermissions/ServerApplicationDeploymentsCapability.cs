@@ -137,7 +137,8 @@ internal sealed class ServerApplicationDeploymentsCapability(AppId appId, IAppPe
     {
         token.ThrowIfCancellationRequested();
         if (!connection.IsCurrent) throw new InvalidOperationException("The application's deployment connection has changed.");
-        if (!CanRead(token) || manage && !permissions.IsGranted(appId, CoreAppPermissions.ServerApplicationDeploymentsManage))
+        if (!CanRead(token) || manage &&
+            (!connection.IsController || !permissions.IsGranted(appId, CoreAppPermissions.ServerApplicationDeploymentsManage)))
             throw new UnauthorizedAccessException();
     }
 
