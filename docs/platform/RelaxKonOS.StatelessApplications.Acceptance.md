@@ -1062,3 +1062,15 @@ Windows 11 Home 隔离虚拟机。Windows x64 发行包 SHA-256 为 acd4e8e7408e
 - 虚拟机本地时间 00:02:53 启动独立服务，PID 736。00:03:19 确认 Server 已停止且尚无扫描记录。未调整时钟、服务周期或手工创建回执。00:17:53 唯一计划扫描开始并完成。操作和拒绝均为零，模块状态文件摘要未变化。
 - 重新启动 Core，等待健康后再观察 75 秒，覆盖首轮调度。扫描回执文件摘要未变，原续期进程仍在，Core 健康。
 - 此轮只核验 Windows 独立调度、写入权限和接回，无真实待续期证书。Ubuntu 隔离 CA 的签发证据不能代替 Windows 证书签发与部署。
+
+## 159 版 Windows 部署互斥与卸载
+
+Windows x64 Server ZIP SHA-256 为 9256a9cf3095e6fbc0211228833c7f212a0a574d71e4419260f6a06fc5c8674c。完整包用于验证变更后的安装和卸载脚本。运行[并发测试](../../Tests/Deployment/WindowsLifecycleLockChecks.ps1)时指定 windowsSystem 或 windowsUser 和包内 deployment/bootstrap 目录。父进程持有相同名称的对象，子进程使用不存在的临时安装路径与随机安装 ID 测试修复和卸载，两个入口都在读取安装状态前拒绝。释放后到达安装身份检查，异常退出也释放句柄，未创建这些临时目录。
+
+| 环境 | 结果 |
+| --- | --- |
+| WindowsSystem，Windows 11 Home 虚拟机 | PowerShell 7 跨进程检查通过。Windows PowerShell 5.1 被虚拟机执行策略阻止，未更改策略 |
+| WindowsUser，普通令牌 | 本地 PowerShell 7 和 Windows PowerShell 5.1 空目录用例通过。未操作现有安装，未复测 UAC |
+| WindowsSystem，158 升至 159 | 独立扫描验收后原地升级，安装 ID、回执摘要和原监听地址不变，Guardian 仍关闭。按原安装 ID 明确清空后无服务、进程、平台程序和平台数据残留。本轮虚拟机暂存目录已核验并删除 |
+
+两个 PowerShell 版本各通过 94 项激活模拟和 73 项服务程序模拟。证书升级 10 项通过。上述跨进程拒绝未模拟宿主断电。
