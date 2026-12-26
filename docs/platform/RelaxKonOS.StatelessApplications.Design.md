@@ -8,7 +8,7 @@
 
 | 阶段 | 已进入实际执行路径 | 仍需核实或补齐 |
 | --- | --- | --- |
-| P1 公共边界 | 工作区权限、观察作用域、文件条件写入、平台偏好和四模式卸载预览，Linux 个人版同一账户两个设备身份交接时的告警权限与 Git 引用隔离 | 各客户端在真实设备上更换主机、撤权和重新连接时的行为 |
+| P1 公共边界 | 工作区权限、观察作用域、文件条件写入、平台偏好和四模式卸载预览，Linux 个人版同一账户两个设备身份交接时的 Guardian、告警权限与 Git 引用隔离 | 各客户端在真实设备上更换主机、撤权和重新连接时的行为 |
 | P2 原生试点 | Git 工作树解析，Linux Nginx 域名、回环监听端口和 SMB 备注、只读标志的条件变更，Windows 共享备注与有创建凭据的权限变更 | Nginx 其他字段与 TLS，SMB 组件清理归属和服务模式验收 |
 | P3 其他原生资源 | Docker 分项评审，防火墙读取与评审，Tailscale 原生状态和控制计划，Squid、FRPC 受限发布，数据库实例观察和 PostgreSQL 18 普通表跨机恢复 | Docker 独立构建、非本地卷和未确认操作核实，防火墙执行与自动恢复，Tailscale 实际登录，数据库完整实例跨机恢复 |
 | P4 持续任务与恢复 | 各领域独立执行器，书签、Guardian 定义、订阅和普通镜像部署的加密恢复，书签和订阅定义跨宿主转交，Linux 系统版叶证书和 ACME 账户私钥离线修复，Windows 系统版私有 ACME 停服换发及恢复后 Kestrel 和受管 Nginx 接回 | 通用任务交接、移动端生产身份及证书和数据库完整实例跨机恢复 |
@@ -60,7 +60,7 @@ flowchart LR
 ### 2.1 服务端 `ObservationScope` 与统一观察契约
 
 - **`ObservationScope`**：仅由服务端内部创建，绑定 `HostId`、`ActorId`、`EffectiveUser`、`AuthorizationScope`、`SessionGeneration`、`ProviderId`；客户端不可覆盖身份、权限或任意扫描根。
-- **工作区当前授权**。具名的 Docker、防火墙、Tailscale、隧道、数据库、SMB、代理、运行时、应用部署及事件告警策略通过 AddWorkspacePolicies 注册。读取要求活动会话、账号安全版本、工作区归属与设备身份一致。管理动作另核对控制端令牌、当前控制设备、签发对应的登录时刻和租约有效期。接管后旧设备仍可在会话内读取已授权的投影，不能凭旧角色管理。Tailscale 对端明细还要核对当前控制权及提权。会话注销或 Core 重启后，具名策略拒绝旧会话。单独使用认证或文件能力的入口遵循各自契约。
+- **工作区当前授权**。具名的 Docker、防火墙、Tailscale、隧道、数据库、SMB、代理、运行时、应用部署、Guardian 及事件告警策略通过 AddWorkspacePolicies 注册。Guardian 的日志订阅及更新使用工作区读取权，定义导出与恢复均使用管理权。读取要求活动会话、账号安全版本、工作区归属与设备身份一致。管理动作另核对控制端令牌、当前控制设备、签发对应的登录时刻和租约有效期。接管后旧设备仍可在会话内读取已授权的投影，不能凭旧角色管理。Tailscale 对端明细还要核对当前控制权及提权。会话注销或 Core 重启后，具名策略拒绝旧会话。单独使用认证或文件能力的入口遵循各自契约。
 - **统一返回模型**：
   - `Observation<TItem>`：包含 `Outcome`（`Complete` / `Partial` / `Unavailable` / `Unsupported`）、`Items`、`Sources`、`ObservedAtUtc`。
   - `ObservedResource<T>`：包含 `ProviderId`、`ResourceKey`、`Origin`、`Revision`、`Value`、`Actions`。

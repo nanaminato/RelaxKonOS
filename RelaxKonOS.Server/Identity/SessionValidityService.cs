@@ -145,7 +145,7 @@ public sealed class SessionValidityHubFilter(SessionValidityService validity, Au
         sessions.UserRevoked += Revoke;
         sessions.DeviceRevoked += RevokeDevice;
         Action<Guid>? login = null;
-        if (context.Hub is Hubs.TerminalHub && Guid.TryParse(context.Context.User.FindFirstValue("sid"), out var sid))
+        if (context.Hub is Hubs.TerminalHub or Hubs.GuardianLogsHub && Guid.TryParse(context.Context.User.FindFirstValue("sid"), out var sid))
         {
             login = expired => { if (expired == sid) context.Context.Abort(); };
             validity.LoginExpired += login;

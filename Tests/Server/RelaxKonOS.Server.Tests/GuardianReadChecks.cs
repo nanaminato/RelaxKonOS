@@ -141,7 +141,8 @@ public static class GuardianReadChecks
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = contentRoot });
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", _ => { });
-        builder.Services.AddAuthorization();
+        builder.Services.AddAuthorization(options =>
+            RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
         builder.Services.AddSingleton(service);
         builder.Services.AddSingleton<RelaxKonOS.Server.UserExecution.IUserExecutionContextResolver>(_ => throw new NotSupportedException());
         builder.Services.AddSingleton<IRunAsAuthorizationService>(_ => throw new NotSupportedException());

@@ -30,8 +30,10 @@ public sealed class GuardianLogBroadcastService(
                     var logs = await guardian.ListLogsAsync(workloadId, stoppingToken);
                     var fingerprint = CreateFingerprint(logs);
                     if (_lastSnapshots.TryGetValue(workloadId, out var prior) && prior == fingerprint) continue;
+                    var recipients = subscriptions.Recipients(workloadId);
+                    if (recipients.Count == 0) continue;
+                    await hub.Clients.Clients(recipients).OnLogSnapshot(logs);
                     _lastSnapshots[workloadId] = fingerprint;
-                    await hub.Clients.Group(GuardianLogsHub.GroupName(workloadId)).OnLogSnapshot(logs);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
                 catch

@@ -276,7 +276,7 @@ internal static class OfficialRoappChecks
             ?? throw new InvalidOperationException("Missing live Guardian version.");
         var guardianWorkload = guardianPort is null ? null : Environment.GetEnvironmentVariable("RK_TEST_GUARDIAN_WORKLOAD")
             ?? throw new InvalidOperationException("Missing live Guardian workload name.");
-        if (guardianPort is not null) http.DefaultRequestHeaders.Add("X-Test-Role", "reader");
+        if (guardianPort is not null) http.DefaultRequestHeaders.Add("X-Test-Role", "observer");
         var alertPort = isEventAlerts ? Environment.GetEnvironmentVariable("RK_TEST_EVENT_ALERTS_PORT") : null;
         Uri? alertEndpoint = alertPort is null ? null : new Uri($"http://127.0.0.1:{int.Parse(alertPort)}/");
         var alertFixture = isEventAlerts && alertEndpoint is null ? new EventAlertsCapabilityChecks.AlertTransport() : null;
@@ -1640,6 +1640,7 @@ internal static class OfficialRoappChecks
             var apps = new ApplicationManager(windows, services);
             var permissions = new RoappCatalogChecks.Permissions();
             var auth = isApplicationDeployments || isWebServers || isTunnels || isGit || isCertificates ? DispatchProxy.Create<IAuthSession, DesktopDistributionAuth>()
+                : isGuardian ? DispatchProxy.Create<IAuthSession, ProxyServerScopeAuthFixture>()
                 : isDatabase ? DispatchProxy.Create<IAuthSession, DatabasePackageAuthFixture>()
                 : isTailscale ? DispatchProxy.Create<IAuthSession, TailscaleScopeAuthFixture>() : isProxyServer || isProxyManager
                 ? DispatchProxy.Create<IAuthSession, ProxyServerScopeAuthFixture>()
@@ -1698,6 +1699,8 @@ internal static class OfficialRoappChecks
             }
             appPermissions.Granted.Add(AppPermissions.ServerFirewallRead);
             appPermissions.Granted.Add(AppPermissions.ServerGuardianRead);
+            if (isGuardian)
+                ((ProxyServerScopeAuthFixture)(object)auth).Role = RelaxKonOS.Protocol.Workspace.DeviceRole.Observer;
             IServerGuardian? guardian = isGuardian ? DispatchProxy.Create<IServerGuardian, GuardianCapabilityClient>() : null;
             if (guardianPort is not null)
             {

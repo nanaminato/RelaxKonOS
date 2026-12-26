@@ -15,23 +15,27 @@ namespace RelaxKonOS.Server.Endpoints;
 
 public static class ProcessGuardianEndpoints
 {
+    internal const string ReadPolicy = "GuardianRead";
+    internal const string ManagePolicy = "GuardianManage";
     private const string DefinitionDomain = "guardian.workload";
 
     public static IEndpointRouteBuilder MapProcessGuardianEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup($"/{RelaxKonOS.Protocol.Common.RelaxKonOsEndpoints.ApiVersionPrefix}/guardian").RequireAuthorization().WithTags("Process Guardian");
+        var prefix = $"/{RelaxKonOS.Protocol.Common.RelaxKonOsEndpoints.ApiVersionPrefix}/guardian";
+        var read = app.MapGroup(prefix).RequireAuthorization(ReadPolicy).WithTags("Process Guardian");
+        var manage = app.MapGroup(prefix).RequireAuthorization(ManagePolicy).WithTags("Process Guardian");
         app.MapPost(ProcessGuardianApiRoutes.Backup, (string id, HttpContext http,
             IUserExecutionContextResolver contexts, IRunAsAuthorizationService runAs, IProcessGuardianService service,
             CancellationToken ct) => TransferDefinitionAsync(http, contexts, runAs, service, id, null, ct))
-            .RequireAuthorization().WithTags("Process Guardian");
+            .RequireAuthorization(ManagePolicy).WithTags("Process Guardian");
         app.MapPost(ProcessGuardianApiRoutes.Restore, (GuardianBackup backup, HttpContext http,
             IUserExecutionContextResolver contexts, IRunAsAuthorizationService runAs, IProcessGuardianService service,
             CancellationToken ct) => TransferDefinitionAsync(http, contexts, runAs, service, null, backup, ct))
-            .WithMetadata(new RequestSizeLimitAttribute(384 * 1024)).RequireAuthorization().WithTags("Process Guardian");
-        group.MapGet("/status", (RelaxKonOS.Server.ProcessGuardian.IProcessGuardianService service, CancellationToken ct) => service.GetStatusAsync(ct));
-        group.MapGet("/workloads", (RelaxKonOS.Server.ProcessGuardian.IProcessGuardianService service, CancellationToken ct) => ReadAsync(() => service.ListWorkloadsAsync(ct)));
-        group.MapGet("/workloads/{id}", (string id, RelaxKonOS.Server.ProcessGuardian.IProcessGuardianService service, CancellationToken ct) => service.GetDefinitionAsync(id, ct));
-        group.MapPost("/workloads", (
+            .WithMetadata(new RequestSizeLimitAttribute(384 * 1024)).RequireAuthorization(ManagePolicy).WithTags("Process Guardian");
+        read.MapGet("/status", (RelaxKonOS.Server.ProcessGuardian.IProcessGuardianService service, CancellationToken ct) => service.GetStatusAsync(ct));
+        read.MapGet("/workloads", (RelaxKonOS.Server.ProcessGuardian.IProcessGuardianService service, CancellationToken ct) => ReadAsync(() => service.ListWorkloadsAsync(ct)));
+        read.MapGet("/workloads/{id}", (string id, RelaxKonOS.Server.ProcessGuardian.IProcessGuardianService service, CancellationToken ct) => service.GetDefinitionAsync(id, ct));
+        manage.MapPost("/workloads", (
             UpsertGuardianWorkloadRequest request,
             HttpContext http,
             IUserExecutionContextResolver executionContexts,
@@ -52,25 +56,25 @@ public static class ProcessGuardianEndpoints
                 RunAsIdentity = authorization.StableIdentity,
             }, ct);
         });
-        group.MapDelete("/workloads/{id}", (string id, RelaxKonOS.Server.ProcessGuardian.IProcessGuardianService service, CancellationToken ct) => service.DeleteAsync(id, ct));
-        group.MapPost("/workloads/{id}/{action}", (string id, string action, RelaxKonOS.Server.ProcessGuardian.IProcessGuardianService service, CancellationToken ct) => service.ApplyActionAsync(id, action, ct));
-        group.MapGet("/workloads/{id}/logs", (string id, RelaxKonOS.Server.ProcessGuardian.IProcessGuardianService service, CancellationToken ct) => ReadAsync(() => service.ListLogsAsync(id, ct)));
-        group.MapGet("/audit", (RelaxKonOS.Server.ProcessGuardian.IProcessGuardianService service, CancellationToken ct) => ReadAsync(() => service.ListAuditAsync(ct)));
-        group.MapGet("/scripts", (HttpContext http, IUserExecutionContextResolver contexts,
+        manage.MapDelete("/workloads/{id}", (string id, RelaxKonOS.Server.ProcessGuardian.IProcessGuardianService service, CancellationToken ct) => service.DeleteAsync(id, ct));
+        manage.MapPost("/workloads/{id}/{action}", (string id, string action, RelaxKonOS.Server.ProcessGuardian.IProcessGuardianService service, CancellationToken ct) => service.ApplyActionAsync(id, action, ct));
+        read.MapGet("/workloads/{id}/logs", (string id, RelaxKonOS.Server.ProcessGuardian.IProcessGuardianService service, CancellationToken ct) => ReadAsync(() => service.ListLogsAsync(id, ct)));
+        read.MapGet("/audit", (RelaxKonOS.Server.ProcessGuardian.IProcessGuardianService service, CancellationToken ct) => ReadAsync(() => service.ListAuditAsync(ct)));
+        read.MapGet("/scripts", (HttpContext http, IUserExecutionContextResolver contexts,
             RelaxKonOS.Server.ProcessGuardian.IProcessGuardianService service, CancellationToken ct) =>
         {
             var identity = ResolveScriptIdentity(http, contexts);
             return identity is null ? Task.FromResult(new GuardianAgentResponse(false, "guardian.script_identity_unavailable"))
                 : service.ListScriptsAsync(identity.Value.Stable, ct);
         });
-        group.MapGet("/scripts/{id}", (string id, HttpContext http, IUserExecutionContextResolver contexts,
+        read.MapGet("/scripts/{id}", (string id, HttpContext http, IUserExecutionContextResolver contexts,
             RelaxKonOS.Server.ProcessGuardian.IProcessGuardianService service, CancellationToken ct) =>
         {
             var identity = ResolveScriptIdentity(http, contexts);
             return identity is null ? Task.FromResult(new GuardianAgentResponse(false, "guardian.script_identity_unavailable"))
                 : service.GetScriptAsync(identity.Value.Stable, id, ct);
         });
-        group.MapPost("/scripts", (SubmitScriptTaskRequest request, HttpContext http, IUserExecutionContextResolver contexts,
+        manage.MapPost("/scripts", (SubmitScriptTaskRequest request, HttpContext http, IUserExecutionContextResolver contexts,
             RelaxKonOS.Server.ProcessGuardian.IRunAsAuthorizationService runAs,
             RelaxKonOS.Server.ProcessGuardian.IProcessGuardianService service, CancellationToken ct) =>
         {
@@ -88,16 +92,16 @@ public static class ProcessGuardianEndpoints
                 request.ExecutablePath, request.Arguments, request.WorkingDirectory, request.Environment,
                 request.TimeoutSeconds, approval.RunAs!, approval.StableIdentity!), ct);
         });
-        group.MapPost("/scripts/{id}/cancel", (string id, HttpContext http, IUserExecutionContextResolver contexts,
+        manage.MapPost("/scripts/{id}/cancel", (string id, HttpContext http, IUserExecutionContextResolver contexts,
             RelaxKonOS.Server.ProcessGuardian.IProcessGuardianService service, CancellationToken ct) =>
         {
             var identity = ResolveScriptIdentity(http, contexts);
             return identity is null ? Task.FromResult(new GuardianAgentResponse(false, "guardian.script_identity_unavailable"))
                 : service.CancelScriptAsync(identity.Value.Stable, id, ct);
         });
-        group.MapGet("/services", (RelaxKonOS.Server.ProcessGuardian.INativeServiceAdapter services, CancellationToken ct) => services.ListAsync(ct))
+        read.MapGet("/services", (RelaxKonOS.Server.ProcessGuardian.INativeServiceAdapter services, CancellationToken ct) => services.ListAsync(ct))
             .AddEndpointFilter(new ServerModeEndpointFilter(ServerHostFeature.NativeServices));
-        group.MapPost("/services/{id}/{action}", async (string id, string action, NativeServiceActionRequest request, HttpContext http,
+        manage.MapPost("/services/{id}/{action}", async (string id, string action, NativeServiceActionRequest request, HttpContext http,
             IHostElevationSessionStore elevations, RelaxKonOS.Server.ProcessGuardian.INativeServiceAdapter services, CancellationToken ct) =>
         {
             if (RelaxKonOS.Server.ProcessGuardian.NativeServiceAdapter.IsIisStop(id, action)
@@ -108,7 +112,7 @@ public static class ProcessGuardianEndpoints
                     type: "https://relaxkonos.app/problems/elevation-required");
             return Results.Ok(await services.ApplyActionAsync(id, action, request, ct));
         }).AddEndpointFilter(new ServerModeEndpointFilter(ServerHostFeature.NativeServices));
-        group.MapPost("/agent/installation/plan", (RelaxKonOS.Server.ProcessGuardian.IGuardianAgentInstaller installer, CancellationToken ct) => installer.CreatePlanAsync(ct))
+        manage.MapPost("/agent/installation/plan", (RelaxKonOS.Server.ProcessGuardian.IGuardianAgentInstaller installer, CancellationToken ct) => installer.CreatePlanAsync(ct))
             .AddEndpointFilter(new ServerModeEndpointFilter(ServerHostFeature.AgentInstallation));
         return app;
     }

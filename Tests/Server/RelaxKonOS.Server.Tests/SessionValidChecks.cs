@@ -101,11 +101,11 @@ internal static class SessionValidChecks
         string[] reads = [ObservationPolicy.Docker.ReadPolicy, ObservationPolicy.Firewall.ReadPolicy,
             ObservationPolicy.Tailscale.ReadPolicy, ObservationPolicy.Tunnels.ReadPolicy, ObservationPolicy.Databases.ReadPolicy,
             ObservationPolicy.Smb.ReadPolicy, ObservationPolicy.Squid.ReadPolicy, RuntimeCatalogEndpoints.ReadPolicy,
-            ApplicationDeploymentEndpoints.ReadPolicy, "EventsRead"];
+            ApplicationDeploymentEndpoints.ReadPolicy, ProcessGuardianEndpoints.ReadPolicy, "EventsRead"];
         string[] writes = [DockerInventoryEndpoints.ManagePolicy, FirewallObservationEndpoints.ManagePolicy,
             TailscaleObservationEndpoints.ManagePolicy, "TunnelsManage", "DatabasesManage", "FileServicesManage", "ProxyManage",
             "ProxyDangerous", "ProxyServerExport", RuntimeCatalogEndpoints.ManagePolicy, ApplicationDeploymentEndpoints.ManagePolicy,
-            "EventsManage", "EventsCriticalSuppress"];
+            ProcessGuardianEndpoints.ManagePolicy, "EventsManage", "EventsCriticalSuppress"];
         void VerifyPolicies(string claim, string role, bool read, bool write)
         {
             var actor = new ClaimsIdentity(subject);
@@ -120,11 +120,16 @@ internal static class SessionValidChecks
         VerifyPolicies(ClaimTypes.Role, "observer", true, false);
         VerifyPolicies("app_id", "controller", false, false);
         Verify(validity.HasWorkspaceAccess(controller, true), "current device holds a live grant");
+        var viewers = new RelaxKonOS.Server.Hubs.GuardianLogSubscriptionRegistry(validity);
+        Verify(viewers.Subscribe("first", "test", controller) && viewers.Subscribe("second", "test", controller),
+            "live workspace can subscribe to guardian logs");
+        viewers.Unsubscribe("second", "test");
         workspace.ControllerDeviceId = Guid.NewGuid();
         workspaces.Update(workspace);
         VerifyPolicies("role", "controller", true, false);
         Verify(!validity.HasWorkspaceAccess(controller, true) && validity.HasWorkspaceAccess(controller, false),
             "handed-over device can still observe but cannot control");
+        Verify(viewers.Recipients("test").SequenceEqual(["first"]), "takeover preserves existing log observation");
         workspace.ControllerDeviceId = login.DeviceId;
         workspace.ControllerGrantedAt = login.AuthenticatedAt.AddSeconds(-1);
         workspaces.Update(workspace);
@@ -147,6 +152,8 @@ internal static class SessionValidChecks
         VerifyPolicies("role", "controller", false, false);
         VerifyPolicies("role", "observer", false, false);
         Verify(!validity.HasWorkspaceAccess(controller, false), "expired sessions lose observation access");
+        Verify(!viewers.Subscribe("third", "test", controller) && viewers.Recipients("test").Count == 0 &&
+            viewers.WorkloadIds.Count == 0, "revoked log viewers cannot receive changed snapshots or resubscribe");
         Verify(!checkedStore.IsGranted(principal, other, target) && !checkedStore.IsGranted(principal, original, "host/processes"),
             "persisted session revocation blocks remembered and scoped authorization");
         login.Status = RelaxKonOS.Protocol.Workspace.SessionStatus.Active;

@@ -3,11 +3,12 @@ using Microsoft.AspNetCore.SignalR;
 using RelaxKonOS.Protocol.Hubs;
 using RelaxKonOS.Protocol.ProcessGuardian;
 using RelaxKonOS.Server.ProcessGuardian;
+using RelaxKonOS.Server.Endpoints;
 
 namespace RelaxKonOS.Server.Hubs;
 
 /// <summary>Authenticated subscriptions for sanitized Guardian workload logs.</summary>
-[Authorize]
+[Authorize(Policy = ProcessGuardianEndpoints.ReadPolicy)]
 public sealed class GuardianLogsHub(
     IProcessGuardianService guardian,
     GuardianLogSubscriptionRegistry subscriptions) : Hub<IGuardianLogsHubClient>
@@ -18,16 +19,16 @@ public sealed class GuardianLogsHub(
         IReadOnlyList<GuardianLogEntryDto> logs;
         try { logs = await guardian.ListLogsAsync(workloadId, Context.ConnectionAborted); }
         catch (GuardianReadException exception) { throw new HubException(exception.ProblemCode); }
-        await Groups.AddToGroupAsync(Context.ConnectionId, GroupName(workloadId), Context.ConnectionAborted);
-        subscriptions.Subscribe(Context.ConnectionId, workloadId);
+        Context.ConnectionAborted.ThrowIfCancellationRequested();
+        if (Context.User is not { } viewer || !subscriptions.Subscribe(Context.ConnectionId, workloadId, viewer))
+            throw new HubException("Workspace session expired.");
         return logs;
     }
 
-    public async Task Unsubscribe(string workloadId)
+    public Task Unsubscribe(string workloadId)
     {
-        if (string.IsNullOrWhiteSpace(workloadId)) return;
-        subscriptions.Unsubscribe(Context.ConnectionId, workloadId);
-        await Groups.RemoveFromGroupAsync(Context.ConnectionId, GroupName(workloadId), Context.ConnectionAborted);
+        if (!string.IsNullOrWhiteSpace(workloadId)) subscriptions.Unsubscribe(Context.ConnectionId, workloadId);
+        return Task.CompletedTask;
     }
 
     public override Task OnDisconnectedAsync(Exception? exception)
@@ -35,6 +36,4 @@ public sealed class GuardianLogsHub(
         subscriptions.RemoveConnection(Context.ConnectionId);
         return base.OnDisconnectedAsync(exception);
     }
-
-    internal static string GroupName(string workloadId) => $"guardian-logs:{workloadId}";
 }

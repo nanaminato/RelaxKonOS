@@ -53,8 +53,7 @@ def api(route, method="GET", body=None, expected=200, headers=None, raw=False):
 
 class Terminal:
     """SignalR JSON over long polling. All requests use the verified local socket."""
-    def __init__(self):
-        root = "/hubs/terminals"
+    def __init__(self, root="/hubs/terminals"):
         negotiation = request(root + "/negotiate?negotiateVersion=1", "POST")
         self.path = root + "?" + urllib.parse.urlencode({"id": negotiation["connectionToken"]})
         self.output = bytearray()
@@ -330,6 +329,9 @@ if restoring:
         assert api("guardian/workloads/" + job_id + "/start", "POST")["success"]
         row, = api("guardian/workloads")
         assert Path(f'/proc/{row["processId"]}/exe').samefile("/usr/bin/sleep")
+        with Terminal("/hubs/guardian-logs") as logs:
+            assert isinstance(logs.invoke("Subscribe", job_id), list)
+            logs.invoke("Unsubscribe", job_id)
         assert api("guardian/workloads/" + job_id, "DELETE")["success"]
         assert not api("guardian/workloads")
         print("PASS encrypted Guardian definition restored disabled across purge, conflict and domain isolation, explicit start", flush=True)
@@ -349,6 +351,15 @@ if restoring:
     def check_control(expected):
         assert "items" in api(alerts)
         api(action, "POST", {"reason": "Session verification"}, expected)
+        if workload_file.exists():
+            assert api("guardian/status")["isRunning"]
+            assert not api("guardian/workloads")
+            api("guardian/backups/" + str(uuid.uuid4()), "POST", expected=expected)
+            api("guardian/restore", "POST", saved, 403 if expected == 403 else 409)
+            if expected == 403:
+                api("guardian/workloads/" + str(uuid.uuid4()), "DELETE", expected=403)
+                api("guardian/scripts", "POST", {}, 403)
+                api("guardian/services/example/stop", "POST", {}, 403)
 
     first_token = token
     first_route = "git/worktrees/" + fresh["worktreeRef"]
@@ -383,6 +394,11 @@ if restoring:
     check_control(403)
     api("auth/logout", "POST", dict(refreshToken=second["tokens"]["refreshToken"]), expected=204)
     api(alerts, expected=403)
+    if workload_file.exists():
+        api("guardian/status", expected=403)
+        api("guardian/workloads", expected=403)
+        request("/hubs/guardian-logs/negotiate?negotiateVersion=1", "POST", expected=403)
+        print("PASS Guardian logs, observer reads, takeover write denial and session revocation", flush=True)
     api(peer_route, expected=404)
     token = again["tokens"]["accessToken"]
     check_control(404)

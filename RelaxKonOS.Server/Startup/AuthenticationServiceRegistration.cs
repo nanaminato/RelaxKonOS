@@ -254,6 +254,8 @@ internal static class AuthenticationServiceRegistration
         Register(RuntimeCatalogEndpoints.ManagePolicy, true);
         Register(ApplicationDeploymentEndpoints.ReadPolicy, false);
         Register(ApplicationDeploymentEndpoints.ManagePolicy, true);
+        Register(ProcessGuardianEndpoints.ReadPolicy, false);
+        Register(ProcessGuardianEndpoints.ManagePolicy, true);
         Register("EventsRead", false);
         Register("EventsManage", true);
         Register("EventsCriticalSuppress", true);
