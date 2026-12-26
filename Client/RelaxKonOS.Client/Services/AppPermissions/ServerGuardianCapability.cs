@@ -72,5 +72,6 @@ internal sealed class ServerGuardianCapability(AppId appId, IAppPermissionManage
             throw new UnauthorizedAccessException();
         if (!connection.IsCurrent)
             throw new InvalidOperationException("The application's Guardian connection has changed.");
+        if (manage && !connection.IsController) throw new UnauthorizedAccessException();
     }
 }

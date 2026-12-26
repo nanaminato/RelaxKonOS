@@ -38,7 +38,7 @@ public sealed class ProcessGuardianPackageApp : IExternalRemoteApplication
         var permissions = context.Permissions;
         if (permissions.GetStatus(AppPermissions.ServerGuardianRead) == AppPermissionStatus.Undecided)
             await permissions.RequestAsync(AppPermissions.ServerGuardianRead, cancellationToken);
-        if (permissions.IsGranted(AppPermissions.ServerGuardianRead)
+        if (connection.IsController && permissions.IsGranted(AppPermissions.ServerGuardianRead)
             && permissions.GetStatus(AppPermissions.ServerGuardianManage) == AppPermissionStatus.Undecided)
             await permissions.RequestAsync(AppPermissions.ServerGuardianManage, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
@@ -52,7 +52,7 @@ public sealed class ProcessGuardianPackageApp : IExternalRemoteApplication
         var model = new ProcessGuardianViewModel(context.Guardian, () => host.CurrentUsername,
             () => connection.Platform == HostPlatformKind.Windows, Label,
             code => IsHelperProblem(code) ? Label(HelperKey) : null,
-            () => connection.IsCurrent && permissions.IsGranted(AppPermissions.ServerGuardianManage));
+            () => connection.IsCurrent && connection.IsController && permissions.IsGranted(AppPermissions.ServerGuardianManage));
         var window = context.Windows.ShowWindow(Label(TitleKey), views.CreateWorkspace(model),
             new Rect(80, 60, 1240, 700), Manifest.IconGlyph);
         model.OpenApplication = id => context.Activations.Activate(

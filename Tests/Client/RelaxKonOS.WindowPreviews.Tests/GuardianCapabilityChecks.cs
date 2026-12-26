@@ -379,7 +379,8 @@ internal static class GuardianCapabilityChecks
     {
         var id = new AppId("relaxkonos.processguardian");
         var grants = new CertificateCapabilityChecks.Permission(id.Value);
-        var auth = DispatchProxy.Create<IAuthSession, EventAlertsAuthFixture>();
+        var auth = DispatchProxy.Create<IAuthSession, ProxyServerScopeAuthFixture>();
+        var role = (ProxyServerScopeAuthFixture)(object)auth;
         var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "guardian-memory.json"));
         var client = DispatchProxy.Create<IServerGuardian, GuardianCapabilityClient>();
         var calls = (GuardianCapabilityClient)(object)client;
@@ -402,6 +403,13 @@ internal static class GuardianCapabilityChecks
         if (calls.Reads != 1 || calls.Writes != 0) throw new InvalidOperationException("Guardian grant check failed.");
 
         grants.Granted.Add(AppPermissions.ServerGuardianManage);
+        role.Role = RelaxKonOS.Protocol.Workspace.DeviceRole.Observer;
+        await guardian.ListWorkloadsAsync();
+        await RejectAsync<UnauthorizedAccessException>(() => guardian.BackupAsync("worker"));
+        await RejectAsync<UnauthorizedAccessException>(() => guardian.RestoreAsync(new([1])));
+        await RejectAsync<UnauthorizedAccessException>(() => guardian.ApplyActionAsync("worker", "stop"));
+        if (calls.Reads != 2 || calls.Writes != 0) throw new InvalidOperationException("Guardian observer wrote data.");
+        role.Role = RelaxKonOS.Protocol.Workspace.DeviceRole.Controller;
         await guardian.ApplyActionAsync("worker", "stop");
         if (calls.Writes != 1) throw new InvalidOperationException("Guardian management call was not delegated.");
 
@@ -417,7 +425,7 @@ internal static class GuardianCapabilityChecks
         await RejectAsync<OperationCanceledException>(async () => await nextSnapshot.WaitAsync(TimeSpan.FromSeconds(5)));
         lifetime.Cancel();
         await RejectAsync<OperationCanceledException>(() => guardian.ListWorkloadsAsync());
-        if (calls.Reads != 1) throw new InvalidOperationException("Guardian read reached an invalidated connection.");
+        if (calls.Reads != 2) throw new InvalidOperationException("Guardian read reached an invalidated connection.");
         var editor = new ProcessGuardianViewModel(client, () => "fixture", () => true, key => key, _ => null)
         {
             DefinitionId = "worker",

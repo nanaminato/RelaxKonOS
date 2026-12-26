@@ -714,7 +714,7 @@ public sealed class ExternalAppContextFactory
         private bool CanManage(IExternalAppWindowHandle owner) =>
             owner is ExternalAppWindowHandle && owner.Window.Info.OwnerAppId == appId
             && windows.Windows.Contains(owner.Window) && !owner.Closed.IsCancellationRequested
-            && HasReadAccess() && permissions.IsGranted(appId, CoreAppPermissions.ServerGuardianManage);
+            && HasReadAccess() && connection.IsController && permissions.IsGranted(appId, CoreAppPermissions.ServerGuardianManage);
 
         private bool HasReadAccess() => !lifetime.IsCancellationRequested && connection.IsCurrent
             && permissions.IsGranted(appId, CoreAppPermissions.ServerGuardianRead);
