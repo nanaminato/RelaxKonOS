@@ -111,7 +111,20 @@ class DescriptorPickerReviewTest {
 
     private val id = UUID.randomUUID().toString()
     private val store = ViewModelStore()
-    @After fun clear() = rule.runOnUiThread { store.clear() }
+    @After fun clear() {
+        // Finish our own host directly. ActivityScenario's intermediate EmptyActivity
+        // can remain in front of DocumentsUI on tablets and stall test teardown.
+        val destroyed = java.util.concurrent.CountDownLatch(1)
+        rule.activityRule.scenario.onActivity {
+            store.clear()
+            it.lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+                override fun onDestroy(owner: androidx.lifecycle.LifecycleOwner) = destroyed.countDown()
+            })
+            it.finish()
+        }
+        check(destroyed.await(15, java.util.concurrent.TimeUnit.SECONDS))
+        instrumentation.waitForIdleSync()
+    }
 
     @Test fun localDocumentRoundTripRequiresConfirmation() {
         val fileName = "$id.rkdeploy"
@@ -333,7 +346,34 @@ class DescriptorPickerReviewTest {
         rule.waitUntil(8_000) { rule.onAllNodes(hasText(label(saveLabel)) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         afterSaving()
         rule.onNode(restore).performClick()
-        picker { root -> click(root.findAccessibilityNodeInfosByText(fileName).firstOrNull { it.text?.toString() == fileName }) }
+        // The new file can be below the fold in a populated, name-sorted Downloads folder.
+        // Search only for our generated name. Never select a partial or positional match.
+        val opened = SystemClock.elapsedRealtime()
+        var searching = false
+        var submitted = false
+        picker { root ->
+            if (click(root.findAccessibilityNodeInfosByText(fileName).firstOrNull {
+                    it.text?.toString() == fileName && it.isVisibleToUser
+                })) return@picker true
+            if (SystemClock.elapsedRealtime() - opened < 1_500) return@picker false
+            if (!searching) {
+                searching = click(root.findAccessibilityNodeInfosByViewId(
+                    root.packageName.toString() + ":id/option_menu_search").firstOrNull())
+            } else if (!submitted) {
+                val field = root.findAccessibilityNodeInfosByViewId(
+                    root.packageName.toString() + ":id/search_src_text")
+                    .firstOrNull { it.isEditable && it.isFocused && it.isVisibleToUser } ?: return@picker false
+                if (field.text?.toString() != id) {
+                    field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply {
+                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, id)
+                    })
+                } else {
+                    submitted = true
+                    instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_ENTER)
+                }
+            }
+            false
+        }
         val confirm = restore and hasAnyAncestor(isDialog())
         rule.waitUntil(10_000) { rule.onAllNodes(confirm).fetchSemanticsNodes().size == 1 }
         beforeConfirm()
