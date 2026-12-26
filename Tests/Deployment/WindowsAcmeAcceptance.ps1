@@ -1,0 +1,188 @@
+#Requires -Version 7.6
+#Requires -RunAsAdministrator
+# Disposable loopback VM only. Requires a fresh VM, protected staging directory and verified fixture archives.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][ValidatePattern('^rki-[a-f0-9]{32}$')][string]$ExpectedInstallationId,
+    [Parameter(Mandatory)][string]$Bundle,
+    [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$FixtureSha256,
+    [switch]$ConfirmMachineChanges
+)
+$ErrorActionPreference = 'Stop'
+$worker = 'RelaxKonOSCertificateRenewal'
+$core = 'RelaxKonOSServer'
+$data = Join-Path $env:ProgramData 'RelaxKonOS'
+$record = Get-Content -Raw -LiteralPath "$data\install-state.json" | ConvertFrom-Json
+$module = "$data\server\module-management\state.json"
+$policyPath = 'HKLM:\SOFTWARE\Policies\RelaxKonOS'
+$dbFile = "$data\server\relaxkonos.db"
+if (!$ConfirmMachineChanges -or ![Environment]::Is64BitProcess -or $record.installationId -cne $ExpectedInstallationId -or
+    !$record.installed -or $record.mode -ne 'windowsSystem' -or $record.guardianEnabled -ne $false -or
+    $record.dataRoot -ne $data -or $record.listenUrl -notmatch '^http://127\.0\.0\.1:[0-9]+$' -or
+    $record.version -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$' -or
+    (Get-Content -Raw -LiteralPath $module | ConvertFrom-Json).enabledIds -notcontains 'relaxkonos.certificates' -or
+    (Test-Path -LiteralPath $policyPath) -or ([IO.File]::GetAttributes($dbFile) -band [IO.FileAttributes]::ReparsePoint)) {
+    throw 'Expected a fresh system installation with bundled certificates and no machine policy or Guardian.'
+}
+$server = Join-Path $env:ProgramFiles "RelaxKonOS\versions\$($record.version)\server"
+$exe = Join-Path $server 'RelaxKonOS.Server.exe'
+if ((Get-FileHash -LiteralPath $exe).Hash -ne (Get-FileHash -LiteralPath "$Bundle\payload\windows\server\RelaxKonOS.Server.exe").Hash) {
+    throw 'Wrong bundle.'
+}
+foreach ($name in 'SQLitePCLRaw.core','SQLitePCLRaw.provider.e_sqlite3','SQLitePCLRaw.batteries_v2','Microsoft.Data.Sqlite') {
+    [void][Reflection.Assembly]::LoadFrom("$server\$name.dll")
+}
+[SQLitePCL.Batteries_V2]::Init()
+function Sql([string]$sql) {
+    $connection = [Microsoft.Data.Sqlite.SqliteConnection]::new("Data Source=$dbFile;Mode=ReadWrite;Pooling=False")
+    try {
+        $connection.Open()
+        $cmd = $connection.CreateCommand()
+        $cmd.CommandText = $sql
+        $cmd.ExecuteScalar()
+    } finally { $connection.Dispose() }
+}
+$storage = "$data\server\managed-certificates"
+$challenge = "$data\acme-challenge"
+$schedule = "$data\server\certificate-renewal-runs.json"
+$ledger = "$data\server\certificate-operations.json"
+foreach ($folder in @($PSScriptRoot, $data, "$data\server", $storage, $server)) {
+    $item = Get-Item -Force -LiteralPath $folder
+    if (!$item.PSIsContainer -or $item.LinkType) { throw 'Unsafe fixture directory.' }
+}
+if ((Get-Service $core).Status -ne 'Stopped' -or (Get-Service $worker).Status -ne 'Stopped' -or
+    (Test-Path $schedule) -or (Test-Path $challenge) -or (Get-ChildItem -LiteralPath $storage -Force) -or
+    ((Test-Path $ledger) -and (Get-Content -Raw $ledger | ConvertFrom-Json)) -or
+    (Sql 'SELECT COUNT(*) FROM certificate_records') -or (Sql 'SELECT COUNT(*) FROM acme_account_records') -or
+    (Sql 'SELECT COUNT(*) FROM certificate_deployment_records') -or (Sql 'SELECT COUNT(*) FROM certificate_renewal_attempts')) {
+    throw 'Expected stopped services and no existing certificate state.'
+}
+$run = Join-Path $PSScriptRoot ('acme-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $run -ErrorAction Stop | Out-Null
+& icacls $run /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+if ($LASTEXITCODE) { throw 'Cannot protect fixture.' }
+$archives = @{
+    'pebble-windows-amd64' = '1c1daa3fc386cef5e37ad25e8fbb08d0b5d90a39d07aa23543a2d713fc2a2f1a'
+    'pebble-challtestsrv-windows-amd64' = '93897b6358008957733603dda67add163c9e02414ddfab6128d56bc6d8507850'
+    'stateless-cert' = $FixtureSha256
+}
+foreach ($name in $archives.Keys) {
+    $zip = Join-Path $PSScriptRoot "$name.zip"
+    if ((Get-FileHash $zip).Hash -ne $archives[$name]) { throw "Unexpected $name digest." }
+    [IO.Compression.ZipFile]::ExtractToDirectory($zip, $run)
+}
+$processes = @()
+$fixtureKey = "$run\server.key"
+$certificate = [guid]::NewGuid().ToString('D')
+Set-Content "$run\certificate.id" $certificate
+$uri = 'https://127.0.0.1:14000/dir'
+$caKey = [Security.Cryptography.RSA]::Create(2048)
+$tlsKey = [Security.Cryptography.RSA]::Create(2048)
+try {
+    $now = [DateTimeOffset]::UtcNow
+    $issuer = [Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=Disposable ACME Fixture', $caKey, 'SHA256', [Security.Cryptography.RSASignaturePadding]::Pkcs1)
+    $issuer.CertificateExtensions.Add([Security.Cryptography.X509Certificates.X509BasicConstraintsExtension]::new($true,$true,0,$true))
+    $ca = $issuer.CreateSelfSigned($now.AddMinutes(-1), $now.AddHours(1))
+    $anchor = [Convert]::ToBase64String($ca.RawData)
+    $tls = [Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=localhost', $tlsKey, 'SHA256', [Security.Cryptography.RSASignaturePadding]::Pkcs1)
+    $san = [Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder]::new()
+    $san.AddIpAddress([Net.IPAddress]::Loopback)
+    $tls.CertificateExtensions.Add($san.Build())
+    $leaf = $tls.Create($ca, $now.AddSeconds(-20), $now.AddMinutes(30), [Security.Cryptography.RandomNumberGenerator]::GetBytes(16))
+    [IO.File]::WriteAllText("$run\server.pem", $leaf.ExportCertificatePem())
+    [IO.File]::WriteAllText($fixtureKey, $tlsKey.ExportPkcs8PrivateKeyPem())
+    $leaf.Dispose()
+    $ca.Dispose()
+    $caKey.Dispose()
+    $tlsKey.Dispose()
+    $settings = @{ pebble = @{
+        listenAddress = '127.0.0.1:14000'; managementListenAddress = '127.0.0.1:15000'
+        certificate = 'server.pem'; privateKey = 'server.key'; httpPort = 5002; tlsPort = 5001
+        retryAfter = @{authz=1; order=1}
+        profiles = @{default=@{description='Short-lived test certificate'; validityPeriod=110}}
+    }}
+    $settings | ConvertTo-Json -Depth 6 | Set-Content "$run\pebble.json"
+    $processes += Start-Process "$run\pebble-challtestsrv-windows-amd64\windows\amd64\pebble-challtestsrv.exe" -WindowStyle Hidden -PassThru -WorkingDirectory $run -RedirectStandardError "$run\dns.err" -RedirectStandardOutput "$run\dns.out" -ArgumentList '-dnsserver 127.0.0.1:8053 -defaultIPv4 127.0.0.1 -defaultIPv6= -http01= -https01= -tlsalpn01= -doh= -management 127.0.0.1:8055'
+    $processes += Start-Process "$run\pebble-windows-amd64\windows\amd64\pebble.exe" -WindowStyle Hidden -PassThru -WorkingDirectory $run -RedirectStandardError "$run\ca.err" -RedirectStandardOutput "$run\ca.out" -ArgumentList '-config pebble.json -dnsserver 127.0.0.1:8053 -strict=false' -Environment @{PEBBLE_VA_NOSLEEP='1';PEBBLE_WFE_NONCEREJECT='0';PEBBLE_AUTHZREUSE='0'}
+    Start-Sleep -Seconds 2
+    if ($processes.HasExited -contains $true) { throw 'Private CA or test DNS exited.' }
+
+    $path = "$server\appsettings.host.json"
+    $config = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable
+    $config.Certificate = @{StorageRoot=$storage; DirectoryUrl=$uri; DirectoryRootDer=$anchor; ChallengeRoot=$challenge}
+    [IO.File]::WriteAllText($path, ($config | ConvertTo-Json -Depth 32))
+    $versionRoot = Split-Path -Parent $server
+    & "$Bundle\deployment\windows\Install-RelaxKonOSServices.ps1" -ServerExecutable $exe -GuardianEnabled $false -GuardianVersion $record.version -PrivilegedHelperExecutable "$versionRoot\privileged-helper\RelaxKonOS.PrivilegedHelper.exe" -ServerListenUrl $record.listenUrl -ServerPort ([uri]$record.listenUrl).Port -EnableWindowsUserExecution *> "$run\activate.log"
+    $until = [datetime]::UtcNow.AddSeconds(40)
+    do {
+        try {
+            if ((Invoke-RestMethod -NoProxy -Uri ($record.listenUrl + '/healthz') -TimeoutSec 3).status -eq 'healthy' -and
+                !(Test-Path "$data\server\module-management\package-startup.json")) { break }
+        } catch { }
+        if ([datetime]::UtcNow -ge $until) { throw 'Core did not finish startup.' }
+        Start-Sleep -Seconds 1
+    } while ($true)
+    Stop-Service $worker,$core,RelaxKonOSSubscriptionRefresh
+    foreach ($file in @($path, "$server\appsettings.renewal.json")) {
+        $policy = (Get-Content -Raw $file | ConvertFrom-Json).Certificate
+        if ($policy.DirectoryUrl -cne $uri -or $policy.DirectoryRootDer -cne $anchor -or
+            $policy.StorageRoot -ne $storage -or $policy.ChallengeRoot -ne $challenge) { throw 'CA policy changed.' }
+    }
+    if (Test-Path $schedule) { throw 'Premature initial scan.' }
+    Write-Output 'PASS installer retained ACME settings for both owners'
+    New-Item -ItemType Directory -Path $challenge | Out-Null
+    & icacls $challenge /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' "NT SERVICE\${core}:(OI)(CI)M" "NT SERVICE\${worker}:(OI)(CI)M" | Out-Null
+    if ($LASTEXITCODE) { throw 'Cannot protect challenge directory.' }
+    $fixture = Start-Process "$run\RelaxKonOS.ModuleHost.Windows.Tests.exe" -WindowStyle Hidden -WorkingDirectory $run -PassThru -RedirectStandardError "$run\fixture.err" -RedirectStandardOutput "$run\fixture.out" -ArgumentList @('--acme-fixture',$ExpectedInstallationId,$certificate,$anchor)
+    $processes += $fixture
+    $until = [datetime]::UtcNow.AddMinutes(1)
+    while (!(Select-String -Quiet -Path "$run\fixture.out" -Pattern '^READY [a-f0-9]{32}$')) {
+        if ($fixture.HasExited -or [datetime]::UtcNow -ge $until) { throw 'Initial issuance failed.' }
+        Start-Sleep -Seconds 1
+    }
+    $account = Sql 'SELECT key_reference FROM acme_account_records'
+    $modulesBefore = (Get-FileHash $module).Hash
+    Write-Output "PASS first HTTP-01 issuance for $certificate"
+    Start-Service $worker
+    $service = Get-CimInstance Win32_Service -Filter "Name='$worker'"
+    if (!$service.ProcessId -or $service.StartName -ne 'NT AUTHORITY\LocalService' -or
+        $service.PathName -cne ('"' + $exe + '" certificate-renewal-worker')) { throw 'Wrong worker.' }
+    $original = Get-Process -Id $service.ProcessId
+    $until = [datetime]::UtcNow.AddMinutes(4)
+    do {
+        Start-Sleep -Seconds 2
+        if ($original.HasExited -or (Get-Service $core).Status -ne 'Stopped') { throw 'Unexpected service transition.' }
+        if (Test-Path $schedule) {
+            $scans = @(Get-Content $schedule -Raw | ConvertFrom-Json)
+            if ($scans[0].CompletedAt -and !$scans[0].Operations) { throw 'Empty scan.' }
+        }
+        if ([datetime]::UtcNow -ge $until) { throw 'No offline outcome.' }
+    } until ((Sql 'SELECT COUNT(*) FROM certificate_renewal_attempts') -eq 1)
+    $entries = @(Get-Content $ledger -Raw | ConvertFrom-Json)
+    $entry = $entries[0]
+    if ($entries.Count -ne 1 -or $entry.state -ne 'succeeded' -or $entry.kind -ne 'renew' -or $entry.certificateId -ne $certificate -or
+        $scans.Count -ne 1 -or !$scans[0].CompletedAt -or !$scans[0].Scheduled -or $scans[0].Rejected -or
+        $scans[0].Operations.Count -ne 1 -or $scans[0].Operations[0] -ne $entry.operationId -or
+        (Sql 'SELECT operation_id FROM certificate_renewal_attempts WHERE problem_code IS NULL') -ne $entry.operationId -or
+        !$account -or (Sql 'SELECT key_reference FROM acme_account_records WHERE revision=1') -cne $account -or
+        (Get-ChildItem $challenge -Force) -or (Get-FileHash $module).Hash -ne $modulesBefore) { throw 'Inconsistent receipt.' }
+    if (!$fixture.WaitForExit(15000) -or $fixture.ExitCode -ne 0 -or !(Select-String -Quiet -Path "$run\fixture.out" -Pattern '^RENEWED [a-f0-9]{32}$')) { throw 'Replacement not verified.' }
+    Write-Output "PASS offline renewal scan $($scans[0].Id) operation $($entry.operationId) PID $($service.ProcessId)"
+    $before = (Get-FileHash $schedule).Hash
+    Start-Service $core,RelaxKonOSSubscriptionRefresh
+    Start-Sleep -Seconds 75
+    if ($original.HasExited -or (Get-FileHash $schedule).Hash -ne $before -or
+        (Sql 'SELECT COUNT(*) FROM certificate_renewal_attempts') -ne 1 -or
+        (Invoke-RestMethod -NoProxy -Uri ($record.listenUrl + '/healthz') -TimeoutSec 5).status -ne 'healthy') {
+        throw 'Failed handback.'
+    }
+    Write-Output 'PASS healthy Core without duplicate renewal'
+} finally {
+    foreach ($process in $processes) {
+        if (!$process.HasExited) { $process.Kill(); $process.WaitForExit(10000) | Out-Null }
+        $process.Dispose()
+    }
+    $caKey.Dispose()
+    $tlsKey.Dispose()
+    if (Test-Path -LiteralPath $fixtureKey) { Remove-Item -LiteralPath $fixtureKey -Force }
+}

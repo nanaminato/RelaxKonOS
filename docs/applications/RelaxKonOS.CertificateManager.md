@@ -1598,7 +1598,7 @@ ACME SDK 在签发、撤销、订单观察或 ARI 工作开始时按需加载。
 
 ## Windows 系统版的独立续期入口
 
-certificate-renewal-worker 只接受 Windows 服务管理器以 LocalService 和 RelaxKonOSCertificateRenewal 服务 SID 启动的无附加参数进程。启动两分钟后首次尝试取得 Core 的宿主锁，之后每 15 分钟重试，未取得时不加载证书模块。执行时读取程序目录内独立的 appsettings.renewal.json，核实系统模式、数据目录、SQLite 文件和证书目录，不加载 Core 的专属 Helper 和登录密钥。仅运行内置证书模块的到期扫描，复用在线服务的日计划和操作回执，不启动管理监听器。已安装替代模块、有未决操作或恢复模式时不签发。Windows 系统安装器注册此服务。Windows 11 Home 实机已经验证服务身份、Core 停止时按原定时周期完成一次空扫描、Core 接回时不重复扫描。[验收脚本](../../Tests/Deployment/WindowsOfflineRenewalAcceptance.ps1) 要求全新回环安装、关闭 Guardian、首次扫描前停止 Core。真实证书到期、CA 签发与新证书部署仍需单独核验。
+certificate-renewal-worker 只接受 Windows 服务管理器以 LocalService 和 RelaxKonOSCertificateRenewal 服务 SID 启动的无附加参数进程。启动两分钟后首次尝试取得 Core 的宿主锁，之后每 15 分钟重试，未取得时不加载证书模块。执行时读取程序目录内独立的 appsettings.renewal.json，核实系统模式、数据目录、SQLite 文件和证书目录，不加载 Core 的专属 Helper 和登录密钥。仅运行内置证书模块的到期扫描，复用在线服务的日计划和操作回执，不启动管理监听器。已安装替代模块、有未决操作或恢复模式时不签发。Windows 系统安装器注册此服务。Windows 11 Home 实机已经验证服务身份、Core 停止时按原定时周期完成一次空扫描、Core 接回时不重复扫描。[验收脚本](../../Tests/Deployment/WindowsOfflineRenewalAcceptance.ps1) 要求全新回环安装、关闭 Guardian、首次扫描前停止 Core。168 版另通过[私有 CA 实机验收](../../Tests/Deployment/WindowsAcmeAcceptance.ps1)，使用专用测试程序首次申请 110 秒有效的证书，由正式服务在 Core 停止期间完成 WebRoot HTTP-01 复验与换发。测试程序提供挑战文件端点，未验证 Windows 上真实 Nginx 或 Kestrel 监听器切换。
 
 Windows 系统安装器在复制或切换版本、停止服务之前读取目标程序的 runtimeconfig.json。升级及回滚还要核对原版本能否由同一个服务安装器重新激活。两端的 RelaxKonOS.CertificateRenewalService 必须都是布尔值 true。缺少该标记的系统版不能参与本次原地切换。使用完整包修复时检查包内的目标配置，个人版不启用这一服务。能力核对不能代替 SCM 与运行进程健康检查。
 

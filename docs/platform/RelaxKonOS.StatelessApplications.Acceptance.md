@@ -1147,3 +1147,16 @@ Windows x64 Server ZIP SHA-256 为 0448d5e20c150b7af717dffdcac26ff6aad9b685816f3
 Core 接回健康。运行结束后核对临时服务、策略、程序与运行时记录均已撤回，再按安装 ID 清空测试实例。未留下 RelaxKonOS 服务、进程、程序目录或数据目录，三版验收暂存目录均已核验清除。
 
 测试使用官方归档内的真实校验程序，临时安装记录、原始非活动草稿和加密来源数据由测试代码准备。未验收 Windows 上从管理客户端创建订阅、安装第三方服务或启用代理流量。WindowsUser 不安装该执行器，本轮未做 UAC 重装。
+
+## 168 版 WindowsSystem 私有 ACME 离线续期
+
+本轮涉及 Core 传输、内置证书执行程序集、独立服务和系统安装器，采用完整 Windows x64 发布包。ZIP SHA-256 为 `0a2f0b62cae94ff85a3bebe950d585719a7fb60a16035d02496e9591455afa14`。独立验收程序 ZIP 为 `6a36feeb448bf7819bf4f05d8e1cb238c4bff5cd2d5f15aad76442c5956c6ffa`。[复验步骤](../../deployment/README.md#在隔离-windows-上验收私有-acme-离线续期)使用 Windows 11 Home、仅回环监听、关闭 Guardian 和独立 Pebble v2.10.3。测试根证书仅在 ACME HTTP 客户端信任，不注册到 Windows。
+
+- 本机 PowerShell 7 和 5.1 各通过 101 项服务配置检查，另通过 10 项证书升级检查。服务端通过 acme-code、offline-renewal、certificate-renewal-records、certificate-binding、certificate-replay、host-storage、module-domain-boundaries、resident-module-catalog。私有 CA 回环 HTTPS 验证覆盖错误名称、系统默认不信任、跨源、明文与重定向。
+- 首轮脚本在 SCM 显示运行时提前停止 Core，遗留 package-startup.json。四分钟后未生成日计划，仅有首次签发的一单，续期未通过。退役该轮专用测试证书与账户，在同一安装重新生成测试 CA。修订后的脚本等待健康和启动标记由 Core 自行清除。
+
+- 第二轮证书 `b5cef031-be53-4dee-a952-ddcae2e10e68`。独立测试程序使用内置 ACME 执行程序集、元数据仓库与证书存储首次签发，提供 HTTP-01 回环文件端点。测试挑战目录显式授予 Core、续期服务 SID 修改权限。账户与有效期 110 秒的测试叶证书均在虚拟机生成。
+- 仅启动 SCM 的 RelaxKonOSCertificateRenewal，LocalService，PID 7596。Core 与订阅服务停止。两分钟后自然完成扫描 `fca3a9de-2a42-4080-a701-ed86bc07d633`，零拒绝，唯一续期操作 `fef62d20-0d16-4ec7-9d3f-66a41bc4c680` 成功。Pebble 日志共两次下单、两次完成。新版本从 `b2da56f1022a4e329fb2788e85d689eb` 切到 `9646d0f83a9941bba6f8883326be32b8`。测试程序核对新旧指纹不同、到期时间延长、创建时间不变、私钥可用、文件索引与数据库一致。账户公钥引用和修订保持不变，挑战目录清空，模块选择未变。
+
+- Core 接回后 75 秒健康，续期工作进程保持同一 PID，SQLite 仍只有一次成功尝试。日计划 SHA-256 为 `7097e279496864e988f11d0a28f08fba37467d88de71d4cabbc060e6f79204f4`。独立调用 check-data-purge 返回 66，服务 PID 未变。
+- 仅覆盖 WindowsSystem 内置模块。首次申请由测试程序发起，未走管理客户端。未验证公共 CA、真实 Nginx 或 Kestrel 监听器换证、Windows 跨机密钥恢复。WindowsUser 不部署此服务。本轮未重跑 Linux 私有 CA 实机测试。
