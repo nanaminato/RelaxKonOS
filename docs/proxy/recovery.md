@@ -75,3 +75,7 @@ Linux 系统版 156 起，按上节停服、撤权并核对安装身份。若原
 管理员在 64 位 `HKLM\SOFTWARE\Policies\RelaxKonOS` 设置 REG_SZ 值 SubscriptionRefresh，内容为最多四个不同的非空订阅 UUID 组成的 JSON 数组，UTF-8 编码后不超过 4096 字节。禁止填写 URL 或令牌。键的所有者和可写主体限管理员组、SYSTEM 和 TrustedInstaller，给 Core 和订阅服务读取权限。恢复订阅后须重新授权。撤权时删除该值，等待在途写入结束并核对回执。卸载前须删除该值，空数组仍阻止卸载。
 
 停服核对沿用上文两条命令和原操作 ID。先撤权并停止 Core 和独立服务，用提升权限的管理员从当前安装目录运行 RelaxKonOS.Server.exe。仅处理证据充分的原操作，核对后恢复服务。
+
+### 定时订阅失败诊断
+
+领取时段后发生的失败会在代理诊断中留下阶段和固定分类。grant 表示授权复查，download 包括连接、TLS 与内容转换，eligibility 是下载后的配置复核，draft 包括原生校验与准备写入，receipt 是回执核对。failed 表示下载时段已经结案，pending 需要核实原操作。分类无法确定时记录 unavailable。日志不包含订阅地址、原始异常或响应正文。

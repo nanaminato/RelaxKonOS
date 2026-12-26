@@ -77,3 +77,7 @@ From build 161 with bundled Proxy and SQLite, Core and RelaxKonOSSubscriptionRef
 Administrators can set SubscriptionRefresh as REG_SZ under 64-bit `HKLM\SOFTWARE\Policies\RelaxKonOS`. Use a JSON array of up to four distinct nonzero subscription UUIDs, at most 4096 UTF-8 bytes. Never include URLs or tokens. Only Administrators, SYSTEM and TrustedInstaller may own or write the key. Grant Core and the worker read access. Restored subscriptions require new grants. To revoke, remove the value, wait for admitted writes and verify receipts. Even an empty array blocks uninstall until the value is removed.
 
 For offline reconciliation, revoke first and stop both services. Run the commands above with the original IDs from the installed RelaxKonOS.Server.exe as an elevated administrator. Verify the result before restoring service policy.
+
+### Scheduled refresh diagnostics
+
+After a slot is claimed, failed work records a stage and a fixed category in proxy diagnostics. The stages cover authorization (grant), retrieval and conversion (download), post-download checks (eligibility), validation and preparation (draft), and receipt checks (receipt). A failed slot is closed. A pending result needs reconciliation of the original operation. Unknown errors use unavailable. Diagnostics omit source URLs, raw exceptions and response bodies.

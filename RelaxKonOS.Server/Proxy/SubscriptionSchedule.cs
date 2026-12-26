@@ -148,8 +148,19 @@ internal static class SubscriptionSchedule
 
 internal sealed class SubscriptionDraftExecutor(RelaxKonOsDbContext db, IProxySubscriptionRepository subscriptions,
     IProxyProfileRepository profiles, IProxyPlatformPaths paths, MihomoPublicationStore publication,
-    IProxyConfigurationTransactionService drafts, ProxySubscriptionDownloader downloader)
+    IProxyConfigurationTransactionService drafts, ProxySubscriptionDownloader downloader, IProxyDiagnosticLogStore diagnostics)
 {
+    // Only protocol constants may pass into diagnostics. Exceptions can contain the entire source URL.
+    internal static string FailureCategory(string? problem) => problem switch
+    {
+        ProxyProblemCodes.SubscriptionFetchFailed or ProxyProblemCodes.SubscriptionInvalid or
+        ProxyProblemCodes.RuntimeIntegrityFailed or ProxyProblemCodes.RuntimeNotInstalled or
+        ProxyProblemCodes.RuntimeHealthCheckFailed or ProxyProblemCodes.GeodataUnavailable or
+        ProxyProblemCodes.PrivilegedOperationUnavailable or ProxyProblemCodes.ConfigInvalid or
+        ProxyProblemCodes.ConfigApplyFailed or ProxyProblemCodes.RecoveryRequired => problem,
+        _ => "unavailable"
+    };
+
     internal async Task<string> RefreshAsync(Guid id, bool offline, DateTimeOffset now, CancellationToken ct)
     {
         var claims = new ContinuousTaskClaims(db);
@@ -193,27 +204,44 @@ internal sealed class SubscriptionDraftExecutor(RelaxKonOsDbContext db, IProxySu
         var fetch = SubscriptionSchedule.FetchExecutor(offline);
         if (!await claims.TryClaimSlotAsync(id, slot, fetch, operation, ct)) return "pending";
 
+        var phase = "grant";
         try
         {
-            if (!SubscriptionSchedule.Read().Contains(id)) return await Finish(false);
+            if (!SubscriptionSchedule.Read().Contains(id)) return await FailAsync();
+            phase = "download";
             var download = await downloader.DownloadAsync(record.Url, record.DownloadRoute, ct);
             async Task<bool> StillEligibleAsync(CancellationToken token) =>
                 await subscriptions.GetAsync(id, token) == record && await profiles.GetAsync(profile.Id, token) == profile &&
                 SubscriptionSchedule.Read().Contains(id);
-            if (!await StillEligibleAsync(ct)) return await Finish(false);
+            phase = "eligibility";
+            if (!await StillEligibleAsync(ct)) return await FailAsync();
+            phase = "draft";
             var draft = new ProxyQueuedDraftRefresh(id, operation, DateTimeOffset.UtcNow)
             {
                 Schedule = new(previous, offline, StillEligibleAsync)
             };
             var problem = await drafts.StoreAsync(profile.Id, download.Content, ct, draft);
-            if (problem != null) return await Finish(false);
+            if (problem != null) return await FailAsync(problem);
+            phase = "receipt";
             var receipt = await subscriptions.ReadDraftRefreshReceiptAsync(operation, id, ct);
             return receipt is { Applied: true } ? await Finish(true) : "pending";
         }
-        catch (Exception)
+        catch (Exception error)
+        {
+            return await FailAsync((error as ProxySubscriptionException)?.ProblemCode);
+        }
+
+        async Task<string> FailAsync(string? problem = null)
         {
             // Only a fetch that never acquired the draft is safe to close here.
-            return await Finish(false);
+            var outcome = await Finish(false);
+            try
+            {
+                await diagnostics.WriteAsync("warning",
+                    $"Scheduled subscription {phase} {outcome} ({FailureCategory(problem)}).", CancellationToken.None);
+            }
+            catch (Exception) { /* A diagnostic must not affect the claim outcome or trigger a retry. */ }
+            return outcome;
         }
 
         async Task<string> Finish(bool ok)

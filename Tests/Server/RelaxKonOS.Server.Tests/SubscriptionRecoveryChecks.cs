@@ -63,6 +63,9 @@ internal static class SubscriptionRecoveryChecks
 
     private static async Task RunAsync(IPAddress? listen, IPAddress? peer)
     {
+        Check(SubscriptionDraftExecutor.FailureCategory("https://example.test/?token=private") == "unavailable" &&
+            SubscriptionDraftExecutor.FailureCategory(ProxyProblemCodes.RuntimeIntegrityFailed) == ProxyProblemCodes.RuntimeIntegrityFailed,
+            "subscription diagnostics allow only fixed categories");
         var deviceReview = peer != null;
         var allowed = Enumerable.Range(0, 4).Select(_ => Guid.NewGuid()).ToArray();
         Check(SubscriptionSchedule.Parse(JsonSerializer.SerializeToUtf8Bytes(allowed)).SequenceEqual(allowed),
