@@ -1239,3 +1239,17 @@ Windows 11 Home x64 隔离虚拟机，Guardian 关闭，回环 HTTPS，内置 Ce
 移除验收组件后，仍有证书数据时 check-data-purge 返回 66。停写后仅退役测试证书、私有 CA 账户和三条部署记录，证书、续期扫描及 WebServer 操作文件逐项 SHA-256 均未变化，复查得到 0 和 purge-check-ok。正式系统版卸载清空成功。复查无服务、组件副本或本轮临时目录。此处退役由受控验收脚本完成，不代表已接入通用逐项业务销毁。
 
 [Server 测试程序](../../Tests/Server/RelaxKonOS.Server.Tests/HostStorageChecks.cs) 新增 `--purge-ledger-cli-only`，通过 dotnet exec 调用同构建的 Server 命令行入口，使用测试项目运行时清单和新迁移的临时 SQLite 库。Windows 本机及 Ubuntu 26.04 LTS x64 普通用户各验证 14 次退出 66、2 次退出 0，拒绝时无输出。Ubuntu .NET 10.0.16，临时依赖归档 SHA-256 为 `8bfefb948a6d416ed6453bab5c3e7bf3949bd618b321f67f4b0add69beb94b7f`。核对临时目录已清理，安装中的 Core PID 2627 未变。Linux 本轮只执行 CLI，未运行安装器或卸载。
+
+### 177 版 Linux 个人版分步卸载与停服竞态
+
+Ubuntu 26.04 LTS x64 普通用户运行 [LinuxUser 验收脚本](../../Tests/Deployment/linux_user_stateless_acceptance.sh)。本次改动涉及 Server 子命令和安装引擎，使用完整 `0.3.0-dev.stateless177` 发布包，SHA-256 为 `bdca1d489e1a8f47dc634890c1800600af5cb65c943e8483fa1a3f106f427f0c`。每轮使用独立 HOME、四个 XDG 根和回环端口。脚本前两项参数为 ZIP 和摘要。下表记录引擎回执中的计划号。Guardian 开启行对应移除其程序，额外核对 executor.guardian 在 platform.binaries 之前。
+
+| 选择 | 保留数据 | 确认清空 |
+| --- | --- | --- |
+| false | `uplan-c976336a9a574aafbb6593e1b93fa50c`，4 步 | `uplan-85cede795136459ab9d8efbcbdae94a0`，5 步 |
+| true | `uplan-39973be0adaf4bba9b9e72767e401f01`，5 步 | `uplan-5017c0cd10504302928475fc2db3a14b`，6 步 |
+
+- 四轮分别通过 12、19、13、21 项检查。两次 false 中，后一次增加停服竞态。两次 true 中，后一次增加 `--fixture deployment/launcher/relaxkonos-deploy.sh`，通过正式启动器执行保留独立 Guardian 的两种卸载，重装后查询原操作均未触发第二次卸载。引擎的阶段回执与启动器操作结果分别核验。
+- 保留重装核对安装 ID、密钥摘要和测试数据，清空重装核对新身份及外部文件。11 类未决 Docker 操作、两个 Compose 根的隐藏源文件和悬空台账、未决模块启动、Mihomo 与 ACME 保留材料均在停服前阻断清空。保留 Guardian 时确认独立 IPC 密钥、Agent 和子进程连续，停服期间负载故障和恢复事件由 Core 接回。
+- `uplan-069f949cf13f42869957fa9a459f7c74` 使用 pidfd 暂停本轮临时 Core，待其收到停止信号后换入字节相同、文件身份不同的安装清单。恢复进程后卸载退出 66。停写已完成，修订复核失败，独立性检查、程序移除与数据清空均未执行。确认程序和数据库仍在，恢复清单后正常清空。
+- Ubuntu 7 项个人版范围检查与 4 项挂载检查、Server 的 P5、宿主存储与清空命令测试、桌面四模式摘要检查通过。临时发布包和日志已清理，宿主系统版 Core PID 2627 未变。未覆盖断电、跨进程恢复、真实业务逐项销毁和其他三个模式的协调器接入。
