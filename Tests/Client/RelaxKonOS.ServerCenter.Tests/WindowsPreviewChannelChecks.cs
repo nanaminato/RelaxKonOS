@@ -120,8 +120,9 @@ internal static class WindowsPreviewChannelChecks
         var result = await Probe(binding);
         Check(result is { DataBlocked: Finding.Absent, NestedMihomo: Finding.Absent });
         Check(result is { CleanupProgram: Finding.Present, Payload: Finding.Present, Engine: Finding.Absent });
-        Check(result!.Integrations is { Count: 5 } && result.Integrations.Any(i => i.Kind == ResourceKind.ProxyExpiry)
+        Check(result!.Integrations is { Count: 6 } && result.Integrations.Any(i => i.Kind == ResourceKind.ProxyExpiry)
             && result.Integrations.Any(i => i.Kind == ResourceKind.CertificateRenewalService)
+            && result.Integrations.Any(i => i.Kind == ResourceKind.SubscriptionRefreshService)
             && result.Integrations.All(i => i.Associated != Finding.Present));
         Check(result.Resources.Any(r => r.Resource == ResourceKind.PlatformDatabase));
         Check(result.WindowsConfiguration is { Source: true, Retained: true });

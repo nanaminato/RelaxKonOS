@@ -18,6 +18,7 @@ class ServerInstallationOptionsWireTest {
         ), ServerDeploymentModeMatrix.linuxSystem.serviceNames)
         assertTrue(ServerDeploymentModeMatrix.linuxUser.serviceNames.isEmpty())
         assertTrue("RelaxKonOSCertificateRenewal" in ServerDeploymentModeMatrix.windowsSystem.serviceNames)
+        assertTrue("RelaxKonOSSubscriptionRefresh" in ServerDeploymentModeMatrix.windowsSystem.serviceNames)
     }
 
     @Test

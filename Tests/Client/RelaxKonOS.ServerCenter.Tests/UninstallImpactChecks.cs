@@ -19,6 +19,7 @@ internal static class UninstallImpactChecks
         ]));
         Check(ServerDeploymentModeMatrix.LinuxUser.ServiceNames.Count == 0);
         Check(ServerDeploymentModeMatrix.WindowsSystem.ServiceNames.Contains("RelaxKonOSCertificateRenewal"));
+        Check(ServerDeploymentModeMatrix.WindowsSystem.ServiceNames.Contains("RelaxKonOSSubscriptionRefresh"));
         Check(ServerDeploymentModeMatrix.WindowsUser.ServiceNames.Count == 0);
         Check(ImpactPaths.CompareNames("/srv/rk-data", "/srv/rk-data-old", false) == PathRelation.Separate);
         Check(ImpactPaths.CompareNames("/srv/rk-data", "/srv", false) == PathRelation.Inside);
@@ -44,7 +45,7 @@ internal static class UninstallImpactChecks
              Ref(ResourceKind.Share, "/var/lib"),
              new(ResourceKind.Certificate, Path("/var/lib/relaxkonos/cert"), ResourceKind.Site, UsePhase.Reload),
              new(ResourceKind.Job, Path("/srv/tasks"), null, UsePhase.Schedule, PlatformExecutor: true)],
-            "F4B064E6B0AA4BB17D1DA565A772D017119C6A04AC4B2891531212AB00E8DBDE",
+            "2D2C5D704F6971835144050294A166ACB8DADACEEE232FD49CADEC0F406C001F",
             "B24D9C22E3C07292126FC61ECB203EE19CE0726E5B32A970D6FF19B6C6EA0E27",
             EngineSource.Installed, Finding.Present, Finding.Present, Finding.Present, Finding.Absent, Finding.Present,
             ReferenceInventoryComplete: true, CleanupPending: Finding.Absent, GuardianBusy: Finding.Absent, DataBlocked: Finding.Absent, NestedMihomo: Finding.Absent,
@@ -153,8 +154,8 @@ internal static class UninstallImpactChecks
         var windows = facts with
         {
             Target = target with { Mode = ServerInstallMode.WindowsUser }, Mode = ServerInstallMode.WindowsUser,
-            LauncherHash = "F4FAC6858DF86A9F43B128D6BDF853AFFB7383E52588B26BDDF5378F3E0DB6FF",
-            EngineHash = "12A301DB74E688EC738EB5988579ED14FC37D583BDEF3F84E702B86931DAA308",
+            LauncherHash = "9394CF7CB01D0815DF4DE73F3DC643C6FED0BDE289E83644C4B68FCD997C8B0A",
+            EngineHash = "930249C1058A315A3AA5130A8F38E04D53835261569DA6183AF825B2C5E2B09C",
             Roots = [Root(RootRole.Data, "C:/Data"), Root(RootRole.Program, "C:/App")],
             Resources = [Ref(ResourceKind.PlatformDatabase, "c:/data/server/file")],
             PersonalIdentityMatches = Finding.Present, MihomoRemnants = Finding.Absent, Junction = LinkState.Expected
@@ -178,6 +179,8 @@ internal static class UninstallImpactChecks
             && i.Effect == ImpactKind.Delete && i.Location == RootRole.Program));
         var system = configured with { Target = configured.Target with { Mode = ServerInstallMode.WindowsSystem },
             Mode = ServerInstallMode.WindowsSystem };
+        foreach (var purge in new[] { false, true })
+            Check(Evaluate(system with { OfflineJobBlocked = Finding.Present }, purge).Steps.First().Failure == Failure.OfflineJobBlocked);
         foreach (var sample in new[] { facts, system })
         foreach (var purge in new[] { true, false })
         {

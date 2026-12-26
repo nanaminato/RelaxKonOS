@@ -299,6 +299,14 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
             return services.GetSubKeyNames().Any(name =>
                 name.StartsWith("RelaxKonOSComponent-SingBox-", StringComparison.OrdinalIgnoreCase));
         });
+        Finding SubscriptionPolicy() => personal ? Finding.Unknown : Observe("uninstall.service.unknown", () =>
+        {
+            using var machine = Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.LocalMachine,
+                Microsoft.Win32.RegistryView.Registry64);
+            using var policy = machine.OpenSubKey(@"SOFTWARE\Policies\RelaxKonOS");
+            return policy?.GetValueNames().Contains("SubscriptionRefresh", StringComparer.OrdinalIgnoreCase) == true;
+        });
+        var offlineBlocked = SubscriptionPolicy();
         var registered = ProxyServerRegistration();
         var guardianBusy = GuardianWork();
         Finding CleanupTransaction() => Observe("uninstall.ownership.unknown", () =>
@@ -335,7 +343,7 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
         Gap("uninstall.references.partial");
         ct.ThrowIfCancellationRequested();
         if (_identity() != identity || !DirectoryAt(program) || !DirectoryAt(data) || configuration != Configuration() ||
-            ResolveActive() != active || registered != ProxyServerRegistration() || guardianBusy != GuardianWork() || dataBlocked != DataBlocker() || cleanupPending != CleanupTransaction() || nested != NestedProxy() ||
+            ResolveActive() != active || registered != ProxyServerRegistration() || offlineBlocked != SubscriptionPolicy() || guardianBusy != GuardianWork() || dataBlocked != DataBlocker() || cleanupPending != CleanupTransaction() || nested != NestedProxy() ||
             links.Any(pair => Attributes(pair.Key, true)?.HasFlag(FileAttributes.ReparsePoint) != true ||
                 LinkTarget(pair.Key) != pair.Value) ||
             !state.SequenceEqual(ReadBounded(statePath, ct)) ||
@@ -346,7 +354,7 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
             EngineSource.Installed, engine, payload, cleanup, MihomoRemnants: remnants, Junction: junction,
             PersonalIdentityMatches: Finding.Present, Integrations: integrations, WindowsConfiguration: configuration,
             UnverifiedResources: unverified, GuardianBusy: guardianBusy, DataBlocked: dataBlocked, CleanupPending: cleanupPending, NestedMihomo: nested,
-            ProxyServerRegistered: registered);
+            ProxyServerRegistered: registered, OfflineJobBlocked: offlineBlocked);
     }
 
     private static IntegrationFact ReadPersonalServer(string program, string data, string version, CancellationToken ct)

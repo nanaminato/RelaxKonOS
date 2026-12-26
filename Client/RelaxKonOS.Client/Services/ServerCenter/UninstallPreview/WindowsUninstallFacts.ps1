@@ -141,6 +141,17 @@ function Test-ComposeMaterial([string] $path) {
 }
 
 function Get-Blockers {
+    $offlineJobBlocked = $null
+    if (-not $personal) {
+        try {
+            $machine = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry64')
+            try {
+                $policy = $machine.OpenSubKey('SOFTWARE\Policies\RelaxKonOS')
+                try { $offlineJobBlocked = $null -ne $policy -and $policy.GetValueNames() -contains 'SubscriptionRefresh' }
+                finally { if ($policy) { $policy.Dispose() } }
+            } finally { $machine.Dispose() }
+        } catch { $offlineJobBlocked = $null }
+    }
     $busy = $null
     if (-not $personal) {
         try {
@@ -201,7 +212,7 @@ function Get-Blockers {
         $cleanupPending = $null -ne (Get-Entry "$data\server\deployment\pending-transaction.json") -or
             $null -ne (Get-Entry "$data\deployment\pending-transaction.json")
     } catch { $cleanupPending = $null }
-    return @{ cleanupPending = $cleanupPending; proxyServerRegistered = $registered; guardianBusy = $busy; dataBlocked = $blocked; nestedMihomo = $nested }
+    return @{ offlineJobBlocked = $offlineJobBlocked; cleanupPending = $cleanupPending; proxyServerRegistered = $registered; guardianBusy = $busy; dataBlocked = $blocked; nestedMihomo = $nested }
 }
 
 function Get-Active {
@@ -267,7 +278,7 @@ function Read-Integration([string] $kind, [string] $name, [string] $suffix) {
             if ($null -eq $key) { $row.installed = $false; return $row }
             try {
                 $cmd = $key.GetValue('ImagePath', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-                if ($kind -eq 'CertificateRenewalService') { $account = $key.GetValue('ObjectName') }
+                if ($kind -in @('CertificateRenewalService','SubscriptionRefreshService')) { $account = $key.GetValue('ObjectName') }
             }
             finally { $key.Dispose() }
             $service = Get-Service -Name $name -ErrorAction Stop
@@ -280,9 +291,10 @@ function Read-Integration([string] $kind, [string] $name, [string] $suffix) {
                 $exe = Get-LocalPath $Matches[1]
                 $allowed = if ($kind -eq 'Guardian') { "$program\guardian-service\$($expected.version)\$suffix" }
                     else { @("$program\$suffix", "$active\$suffix", "$program\versions\$($expected.version)\$suffix", "$program\runtime\$suffix") }
-                if ($kind -eq 'CertificateRenewalService') {
+                if ($kind -in @('CertificateRenewalService','SubscriptionRefreshService')) {
                     $payload = "$program\versions\$($expected.version)\$suffix"
-                    if ($account -ne 'NT AUTHORITY\LocalService' -or $cmd -cne ('"' + $payload + '" certificate-renewal-worker')) {
+                    $argument = if ($kind -eq 'CertificateRenewalService') { 'certificate-renewal-worker' } else { 'subscription-refresh-worker' }
+                    if ($account -ne 'NT AUTHORITY\LocalService' -or $cmd -cne ('"' + $payload + '" ' + $argument)) {
                         return $row
                     }
                 }
@@ -365,6 +377,7 @@ function Read-WindowsFacts {
             Read-Integration 'Startup' '' ''
         } else {
             Read-Integration 'CertificateRenewalService' 'RelaxKonOSCertificateRenewal' 'server\RelaxKonOS.Server.exe'
+            Read-Integration 'SubscriptionRefreshService' 'RelaxKonOSSubscriptionRefresh' 'server\RelaxKonOS.Server.exe'
             Read-Integration 'ProxyExpiry' 'RelaxKonOSProxyExpiry' 'server\RelaxKonOS.Server.exe'
             Read-Integration 'Guardian' 'RelaxKonOSGuardian' 'RelaxKonOS.Guardian.Agent.exe'
             Read-Integration 'Helper' 'RelaxKonOSPrivilegedHelper' 'privileged-helper\RelaxKonOS.PrivilegedHelper.exe'
@@ -381,7 +394,7 @@ function Read-WindowsFacts {
         windowsConfiguration = $configuration
         unverified = @($unverified | Sort-Object -Unique); truncated = $false
         cleanupPending = $blockers.cleanupPending
-        offlineJobBlocked = $null
+        offlineJobBlocked = $blockers.offlineJobBlocked
         proxyServerRegistered = $blockers.proxyServerRegistered
         guardianBusy = $blockers.guardianBusy; dataBlocked = $blockers.dataBlocked; nestedMihomo = $blockers.nestedMihomo
         mounted = $null; deployment = $null; integrations = $integrations

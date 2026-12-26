@@ -70,7 +70,7 @@ internal static class UninstallImpactEvaluator
         if (user && evidence.ManifestInScope == Finding.Unknown) Gap("uninstall.manifest.unknown", true);
         var system = !user && !personal;
         if (system && evidence.ProxyServerRegistered == Finding.Unknown) Gap("uninstall.service.unknown", true);
-        if (mode == ServerInstallMode.LinuxSystem && evidence.OfflineJobBlocked == Finding.Unknown) Gap("uninstall.service.unknown", true);
+        if (system && evidence.OfflineJobBlocked == Finding.Unknown) Gap("uninstall.service.unknown", true);
         var checksGuardian = mode != ServerInstallMode.WindowsUser;
         if (keepGuardian) Gap("uninstall.guardian.independence", true);
         if (checksGuardian && evidence.GuardianBusy == Finding.Unknown) Gap("uninstall.service.unknown", true);
@@ -92,7 +92,7 @@ internal static class UninstallImpactEvaluator
             user && evidence.ManifestInScope == Finding.Absent ? Failure.ScopeRejected :
             system && plan.Engine.HasFlag(Removal.Smb) ?
                 evidence.ShareConflict == Finding.Present ? Failure.ShareConflict : Failure.ShareReferencesUnknown :
-            mode == ServerInstallMode.LinuxSystem && evidence.OfflineJobBlocked == Finding.Present ? Failure.OfflineJobBlocked :
+            system && evidence.OfflineJobBlocked == Finding.Present ? Failure.OfflineJobBlocked :
             system && evidence.ProxyServerRegistered == Finding.Present ? Failure.ProxyServerRegistered :
             checksGuardian && !keepGuardian && evidence.GuardianBusy == Finding.Present ? Failure.GuardianBusy :
             cleanComponents && evidence.CleanupPending == Finding.Present ? Failure.DataBlocked :
@@ -138,7 +138,7 @@ internal static class UninstallImpactEvaluator
                 continue;
             }
             var scheduled = integration.Kind is ResourceKind.CertificateRenewal or ResourceKind.PostgreSqlSchedule or ResourceKind.SubscriptionRefresh
-                or ResourceKind.CertificateRenewalService;
+                or ResourceKind.CertificateRenewalService or ResourceKind.SubscriptionRefreshService;
             if (integration.Running == Finding.Present)
                 impacts.Add(new(integration.Kind, null, null, ImpactKind.Stop, Severity.High,
                     integration.Kind is ResourceKind.Helper or ResourceKind.ProxyExpiry || !scheduled && !cleanup && !user && !personal

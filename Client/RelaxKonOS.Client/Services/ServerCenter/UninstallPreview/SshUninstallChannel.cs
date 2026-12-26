@@ -131,7 +131,7 @@ public sealed partial class SshNetServerCenterTransport
         }) ?? throw new InvalidDataException();
         var user = binding.Mode == ServerInstallMode.LinuxUser;
         if ((user || binding.Mode == ServerInstallMode.WindowsUser) && result.ProxyServerRegistered is not null
-            || binding.Mode != ServerInstallMode.LinuxSystem && result.OfflineJobBlocked is not null
+            || binding.Mode is not (ServerInstallMode.LinuxSystem or ServerInstallMode.WindowsSystem) && result.OfflineJobBlocked is not null
             || binding.Mode == ServerInstallMode.WindowsUser && result.GuardianBusy is not null
             || binding.Mode == ServerInstallMode.LinuxUser && result.NestedMihomo is not null)
             throw new InvalidDataException();
@@ -161,7 +161,7 @@ public sealed partial class SshNetServerCenterTransport
             ServerInstallMode.WindowsUser => [ResourceKind.Server, ResourceKind.Startup],
             ServerInstallMode.LinuxSystem => [ResourceKind.Server, ResourceKind.Guardian, ResourceKind.ProxyExpiry, ResourceKind.Helper,
                 ResourceKind.CertificateRenewal, ResourceKind.PostgreSqlSchedule, ResourceKind.SubscriptionRefresh],
-            ServerInstallMode.WindowsSystem => [ResourceKind.Server, ResourceKind.Guardian, ResourceKind.ProxyExpiry, ResourceKind.Helper, ResourceKind.CertificateRenewalService],
+            ServerInstallMode.WindowsSystem => [ResourceKind.Server, ResourceKind.Guardian, ResourceKind.ProxyExpiry, ResourceKind.Helper, ResourceKind.CertificateRenewalService, ResourceKind.SubscriptionRefreshService],
             _ => throw new InvalidDataException()
         };
         if (result.Integrations.Length != expected.Length) throw new InvalidDataException();
