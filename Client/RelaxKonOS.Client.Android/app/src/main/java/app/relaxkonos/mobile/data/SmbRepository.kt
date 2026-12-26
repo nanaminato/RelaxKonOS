@@ -32,7 +32,7 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
         val users = if (manageable && caps.value.sambaCredentialsSupported) call(owner, gateway::smbUsers) else null
         if (users is ApiResult.Problem && users.status < 500) return failure(users)
         verify(owner)
-        return ApiResult.Success(SmbFacts(caps.value, status.value, shares?.value?.items, (users as? ApiResult.Success)?.value, connection.value, shares?.value?.outcome, shares?.value?.descriptionOnly == true))
+        return ApiResult.Success(SmbFacts(caps.value, status.value, shares?.value?.items, (users as? ApiResult.Success)?.value, connection.value, shares?.value?.outcome, shares?.value?.diskPropertiesCovered == true))
     }
     suspend fun previewPatch(owner: SessionState.Active, snapshot: SmbFacts, patch: SmbPatch): ApiResult<SmbPatchReview> {
         verify(owner)

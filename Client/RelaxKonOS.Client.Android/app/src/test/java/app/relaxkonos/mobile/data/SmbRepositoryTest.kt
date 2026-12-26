@@ -182,15 +182,51 @@ class SmbRepositoryTest {
             System.currentTimeMillis() + 60000, true, emptyList())
     }
 
-    @Test fun `only independently attested Samba descriptions may use partial coverage`() {
+    @Test fun `only isolated Samba properties may use partial coverage`() {
         val review = patchReview()
-        val snapshot = facts.copy(shares = listOf(review.target), shareOutcome = "partial", descriptionOnly = true)
+        val snapshot = facts.copy(shares = listOf(review.target), shareOutcome = "partial", diskPropertiesCovered = true)
         assertTrue(snapshot.covers(review))
-        assertFalse(snapshot.copy(descriptionOnly = false).covers(review))
+        assertFalse(snapshot.copy(diskPropertiesCovered = false).covers(review))
         val target = review.target.copy(diskFlags = SmbDiskFlags(true, true, false))
-        assertFalse(snapshot.copy(shares = listOf(target)).covers(review.copy(patch = SmbPatch(target, null, false))))
+        val access = review.copy(patch = SmbPatch(target, null, false))
+        val eligible = snapshot.copy(shares = listOf(target))
+        assertTrue(eligible.covers(access))
+        assertFalse(snapshot.covers(access))
+        assertFalse(eligible.copy(diskPropertiesCovered = false).covers(access))
+        assertFalse(eligible.covers(access.copy(reload = false)))
+        assertFalse(eligible.covers(access.copy(patch = SmbPatch(target, "mixed", false))))
+        for (flags in listOf(SmbDiskFlags(true, true, true), SmbDiskFlags(true, true, null), SmbDiskFlags(true, false, false))) {
+            val unsafe = target.copy(diskFlags = flags)
+            assertFalse(snapshot.copy(shares = listOf(unsafe)).covers(review.copy(patch = SmbPatch(unsafe, null, false))))
+        }
         val other = review.target.copy(providerId = "windows.netshare")
         assertFalse(snapshot.copy(shares = listOf(other)).covers(review.copy(patch = SmbPatch(other, "changed", null))))
+    }
+
+    @Test fun `Samba access review must still match after elevation before recording or sending`() = runTest {
+        val owner = signIn()
+        val original = patchReview()
+        val target = original.target.copy(diskFlags = SmbDiskFlags(true, true, false))
+        val review = original.copy(patch = SmbPatch(target, null, false))
+        val snapshot = facts.copy(shares = listOf(target), shareOutcome = "partial", diskPropertiesCovered = true)
+        val provider = ElevationAnswerProvider { _, _ -> ElevationAnswer("root", "secret".toCharArray()) }
+        gateway.onElevation = { _, _, _, _, _, _ -> ApiResult.Success(ElevationGrant(true, null)) }
+        var sends = 0
+        gateway.onApplyPatch = { id, submitted ->
+            sends++
+            assertEquals(review, submitted)
+            assertEquals(id, journal.pending(owner).single().markerId)
+            ApiResult.Success(SmbPatchReceipt(id, "verified", true, "notRequired", "recorded", "verified", "none"))
+        }
+        gateway.onPreviewPatch = { ApiResult.Success(review.copy(id = "sr_" + "z".repeat(43))) }
+        val stale = repository.applyPatch(owner, snapshot, review, provider) { true }
+        assertEquals(409, (stale as ApiResult.Problem).status)
+        assertTrue(journal.pending(owner).isEmpty())
+        assertEquals(0, sends)
+        gateway.onPreviewPatch = { assertEquals(review.patch, it); ApiResult.Success(review) }
+        assertTrue(repository.applyPatch(owner, snapshot, review, provider) { true } is ApiResult.Success)
+        assertTrue(journal.pending(owner).isEmpty())
+        assertEquals(1, sends)
     }
 
     @Test fun `reviewed patch survives lost receipt and repository restart without replay or adoption`() = runTest {
