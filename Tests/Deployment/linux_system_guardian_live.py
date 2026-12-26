@@ -327,6 +327,17 @@ with sqlite3.connect(data/'server/relaxkonos.db') as db:
         assert db.execute(f"DELETE FROM {table} WHERE operation_id=? AND pending=1", (operation,)).rowcount == 1
         db.commit()
     print("PASS all eleven pending Docker operations blocked system purge before shutdown")
+    record = uuid.uuid4().hex
+    db.execute("""INSERT INTO proxy_subscriptions(subscription_id,name,profile_id,protected_url,created_at,
+                updated_at,pending_draft_retrieved_at)
+                VALUES(?,?,?,'fixture',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""", (record, record, record))
+    db.commit()
+    remove('--remove-data', '--keep-guardian', expect=66)
+    assert pid('server') == core and pid('guardian') == agent and not marker.exists()
+    assert db.execute("DELETE FROM proxy_subscriptions WHERE subscription_id=? AND pending_draft_retrieved_at IS NOT NULL",
+                      (record,)).rowcount == 1
+    db.commit()
+    print("PASS orphan subscription draft time blocked before either service stopped")
     # Isolated, no scheduled work. Leave existing scheduler tables in place.
     for table, columns, values in (
         ("p4_task_claims", "TaskId TEXT,SlotUtc INTEGER,ExecutorId TEXT,OperationId TEXT,State TEXT",
@@ -616,7 +627,7 @@ assert receipt['Succeeded'] and item['Component'] == 'mihomo' and item['Succeede
 print('PASS explicit Mihomo footprint check only, no ambient FRP or data root override')
 assert not data.exists() and not program.exists() and not marker.exists()
 # The actual programs are already gone when the last platform-data approval
-# is requested. Inject one pending operation in this private boot only.
+# is requested. Change the ledger and directory identity in separate private runs.
 identity = install()
 before = {line for line in env_file.read_text().splitlines() if line.startswith(
     ("Jwt__Secret=", "Observability__InstanceId=", "Observability__AuditHmacKey="))}
@@ -628,6 +639,14 @@ set -eu
 [[ $(cat /run/systemd/container) == systemd-nspawn ]]
 if [[ $# == 3 && $1 == -rf && $2 == -- && $3 == /opt/relaxkonos ]]; then
     /usr/bin/rm -rf -- /opt/relaxkonos
+    if [[ $RK_TEST_CHANGE == directory ]]; then
+        cd /var/lib/relaxkonos/server
+        mv -- managed-certificates original-certificates
+        mkdir -m 700 managed-certificates
+        chown --reference=original-certificates managed-certificates
+        exit 0
+    fi
+    [[ $RK_TEST_CHANGE == operation ]]
     /usr/bin/python3 -I - <<'PY'
 import sqlite3
 with sqlite3.connect('file:/var/lib/relaxkonos/server/relaxkonos.db?mode=rw',uri=True) as db:
@@ -638,24 +657,30 @@ else
 fi
 """)
 (hook/'rm').chmod(0o700)
-result = subprocess.run(['bash',bundle/'deployment/bootstrap/uninstall-relaxkonos.sh',
-                         '--expected-installation-id', identity, '--non-interactive', '--remove-data'],
-                        env=dict(os.environ,PATH=str(hook)+':'+os.environ['PATH']),
-                        capture_output=True, text=True, timeout=100)
-assert result.returncode == 66 and not program.exists(), result.returncode
-late, = [json.loads(row.removeprefix('uninstall-execution ')) for row in result.stdout.splitlines()
-         if row.startswith('uninstall-execution ')]
-assert not late['succeeded'] and late['completed'][-1]['targetId'] == 'platform.binaries'
-failed, = late['failed']
-assert failed['targetId'] == 'platform.data' and failed['errorCode'] == 'uninstall.system_purge_drift'
-assert json.loads((data/'install-state.json').read_bytes())['installed'] is False
-retained = data/'deployment/server.env'
-assert set(retained.read_text().splitlines()) == before and retained.stat().st_mode & 0o777 == 0o600
-with sqlite3.connect('file:/var/lib/relaxkonos/server/relaxkonos.db?mode=rw',uri=True) as db:
-    assert db.execute("DELETE FROM docker_container_operations WHERE operation_id='late-test' AND pending=1").rowcount == 1
-db.close()
-assert install() == identity and before.issubset(env_file.read_text().splitlines())
-print('PASS late system purge refused and identity recovered',late['planId'])
+for change in ('operation', 'directory'):
+    result = subprocess.run(['bash',bundle/'deployment/bootstrap/uninstall-relaxkonos.sh',
+                             '--expected-installation-id', identity, '--non-interactive', '--remove-data'],
+                            env=dict(os.environ,PATH=str(hook)+':'+os.environ['PATH'],RK_TEST_CHANGE=change),
+                            capture_output=True, text=True, timeout=100)
+    assert result.returncode == 66 and not program.exists(), result.returncode
+    late, = [json.loads(row.removeprefix('uninstall-execution ')) for row in result.stdout.splitlines()
+             if row.startswith('uninstall-execution ')]
+    assert not late['succeeded'] and late['completed'][-1]['targetId'] == 'platform.binaries'
+    failed, = late['failed']
+    assert failed['targetId'] == 'platform.data' and failed['errorCode'] == 'uninstall.system_purge_drift'
+    assert json.loads((data/'install-state.json').read_bytes())['installed'] is False
+    retained = data/'deployment/server.env'
+    assert set(retained.read_text().splitlines()) == before and retained.stat().st_mode & 0o777 == 0o600
+    if change == 'directory':
+        old = data/'server/original-certificates'
+        assert not old.samefile(certificates) and not any(certificates.iterdir())
+        old.rmdir()
+    else:
+        with sqlite3.connect('file:/var/lib/relaxkonos/server/relaxkonos.db?mode=rw',uri=True) as db:
+            assert db.execute("DELETE FROM docker_container_operations WHERE operation_id='late-test' AND pending=1").rowcount == 1
+        db.close()
+    assert install() == identity and before.issubset(env_file.read_text().splitlines())
+    print('PASS late system purge refused and identity recovered',change,late['planId'])
 remove('--remove-data')
 assert not data.exists() and not program.exists()
 print('PASS independent system Guardian')

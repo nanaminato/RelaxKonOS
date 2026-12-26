@@ -1484,4 +1484,12 @@ Windows 11 家庭版，在与[外部备注](#windows-外部共享备注)相同�
 | Windows 本地预检 | [预检与管道脚本](../../Tests/Deployment/windows_purge_checks.py) 调用实际 PowerShell 函数和 Debug Server。仅剩订阅草稿身份、SMB 台账被视图替代均阻止清空。个人版模拟程序删除后更换空证书目录，数据删除函数未调用。未卸载本机服务。 |
 | 本地回归 | `--host-storage-only`、`--purge-ledger-cli-only` 和 `--p5-uninstall-only` 通过。替换两处 Compose 的 managed 或 preview 空目录使清空基准失效。对四个草稿字段和六种同名视图逐一核对拒绝及修复。 |
 
-本轮没有重跑 Linux 系统版和 Windows 两种安装模式的整机卸载。目录身份复核仍受最后批准与删除之间的时间差限制。未授权或执行独立业务数据销毁。
+此处的个人版结果不代表 Windows 整机卸载。目录身份复核仍受最后批准与删除之间的时间差限制。未授权或执行独立业务数据销毁。
+
+### 200 版 Linux 系统版复验
+
+同一 Linux x64 发行包在 Ubuntu [隔离 systemd 环境](../../Tests/Deployment/linux_system_guardian_boot.sh) 执行[系统版脚本](../../Tests/Deployment/linux_system_guardian_live.py)，未修改宿主安装。只有回环接口。核对宿主 smbd、Squid、Nginx、Docker、Server 和 Guardian 服务主 PID 前后一致。
+
+- 仅保留订阅草稿下载时间，或写入未决的订阅、PostgreSQL 任务占用，均在停服前拒绝清空，原 Core 与 Guardian PID 保持不变。
+- 计划 `uplan-0157ceaae69844cb8f44c64094414999` 保留平台数据，`uplan-bd00fe5dd6e24386aab0da9e61743447` 清空。两次均显式保留 Guardian，监护任务与 Agent 在重装时接回。另测已安装证书服务在 Core 停止时完成一次受保护扫描，未签发新证书。
+- 程序移除后分别在临时系统内注入新的容器事务、替换空证书目录。计划 `uplan-33ac43c052fa44529c5ca450bc5e19d7` 和 `uplan-66480c26a1d34a07af273c9ca338d87c` 均在数据阶段返回 `uninstall.system_purge_drift`。两次均核实原安装 ID 和仅 root 可读文件内三个身份字段，修复后重新安装一致。最后计划 `uplan-d1a78106aef446beb24379c6df4034eb` 清空并移除程序。未模拟断电。
