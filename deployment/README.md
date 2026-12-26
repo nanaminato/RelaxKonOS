@@ -318,3 +318,9 @@ Linux SSH 提权支持 sudo 和 su：先验证当前账号的 sudo 授权，失�
 ## Linux 系统版服务名称核验
 
 启动器在读取已安装实例的状态和结果时，按固定名称查询 systemd 的 FragmentPath。仅列出配置路径位于 /etc/systemd/system 且名称匹配的 Server、Helper、代理凭据到期服务、证书续期、PostgreSQL 备份及订阅刷新的三组定时器和一次性服务。Guardian 还需安装记录标记启用。服务名称只说明查询到相应单元，不表示单元健康、任务完成或可授权卸载。未安装的实例和 Linux 个人版返回空清单。
+
+### Windows 系统版订阅刷新
+
+161 起安装 RelaxKonOSSubscriptionRefresh，使用 LocalService、单独的服务 SID 和 appsettings.subscription.json。服务与 Core 共用 SQLite，允许写 Server 数据目录的直接文件、代理配置的 profiles 子目录和代理日志。服务不具备 Helper 管道权限。仅在管理员[授权订阅](../docs/proxy/recovery.md#windows-系统版定时更新草稿)后运行任务。卸载前须撤回授权。
+
+升级和回滚前同时检查当前和目标程序的 RelaxKonOS.CertificateRenewalService 与 RelaxKonOS.SubscriptionRefreshService 布尔标记。缺少其中任一能力时拒绝切换，旧预览包无法直接升级或作为回滚目标。Windows 个人版不安装这两个服务。

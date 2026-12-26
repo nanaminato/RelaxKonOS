@@ -63,11 +63,17 @@ $DataRoot = [IO.Path]::GetFullPath($DataRoot)
 
 $renewalName = 'RelaxKonOSCertificateRenewal'
 $renewalCommand = '"' + $ServerExecutable + '" certificate-renewal-worker'
+$subscriptionName = 'RelaxKonOSSubscriptionRefresh'
+$subscriptionCommand = '"' + $ServerExecutable + '" subscription-refresh-worker'
 $runtimeFile = Join-Path (Split-Path -Parent $ServerExecutable) 'RelaxKonOS.Server.runtimeconfig.json'
 $runtime = Get-Content -LiteralPath $runtimeFile -Raw -ErrorAction Stop | ConvertFrom-Json
 $support = $runtime.runtimeOptions.configProperties.'RelaxKonOS.CertificateRenewalService'
 if ($support -isnot [bool] -or -not $support) {
     throw 'Payload does not support certificate renewal services.'
+}
+$support = $runtime.runtimeOptions.configProperties.'RelaxKonOS.SubscriptionRefreshService'
+if ($support -isnot [bool] -or -not $support) {
+    throw 'Payload does not support subscription refresh services.'
 }
 $previousWorker = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSCertificateRenewal'" -ErrorAction Stop
 if ($previousWorker) {
@@ -77,6 +83,15 @@ if ($previousWorker) {
         throw 'Certificate renewal service ownership mismatch.'
     }
     if ($previousWorker.State -ne 'Stopped') { Stop-Service -Name $renewalName -ErrorAction Stop }
+}
+$previousWorker = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSSubscriptionRefresh'" -ErrorAction Stop
+if ($previousWorker) {
+    $prefix = [regex]::Escape($InstallRoot.TrimEnd('\') + '\versions\')
+    if ($previousWorker.StartName -ne 'NT AUTHORITY\LocalService' -or
+        $previousWorker.PathName -notmatch ('^"' + $prefix + '[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\server\\RelaxKonOS\.Server\.exe" subscription-refresh-worker$')) {
+        throw 'Subscription refresh service ownership mismatch.'
+    }
+    if ($previousWorker.State -ne 'Stopped') { Stop-Service -Name $subscriptionName -ErrorAction Stop }
 }
 
 function New-ComposeDirectoryAcl([string] $ServiceSid) {
@@ -92,7 +107,7 @@ function New-ComposeDirectoryAcl([string] $ServiceSid) {
     return $acl
 }
 
-function New-RenewalSettings([string] $Data, $HostSettings) {
+function New-OfflineWorkerSettings([string] $Data, $HostSettings) {
     $settings = [ordered]@{
         Server = @{ Mode = 'system' }
         PrivilegedHelper = @{ UserExecutionBackend = 'disabled' }
@@ -555,26 +570,34 @@ if ((Get-Item -LiteralPath $expiryConfig -Force).Attributes -band [IO.FileAttrib
 if ($LASTEXITCODE -ne 0) { throw 'Cannot protect proxy expiry configuration.' }
 [IO.File]::WriteAllText($expiryConfig, ($expirySettings | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
 
-Install-OrUpdateService $renewalName $renewalCommand
-& sc.exe sidtype $renewalName unrestricted | Out-Null
-if ($LASTEXITCODE -ne 0) { throw 'Cannot enable certificate renewal SID.' }
-$renewalSid = [regex]::Match(((& sc.exe showsid $renewalName) -join " "), 'S-1-5-80-(?:\d+-){4}\d+').Value
-if (-not $renewalSid -or $renewalSid -in @($expirySid, $serverServiceSid)) { throw 'Invalid renewal service SID.' }
-& sc.exe config $renewalName obj= 'NT AUTHORITY\LocalService' | Out-Null
-if ($LASTEXITCODE -ne 0) { throw 'Cannot set certificate renewal identity.' }
-$renewalConfig = Join-Path (Split-Path -Parent $ServerExecutable) 'appsettings.renewal.json'
-$renewalSettings = New-RenewalSettings $serverData $existingServerSettings
-$renewalTemp = $renewalConfig + '.' + [guid]::NewGuid().ToString('N')
-$body = [Text.UTF8Encoding]::new($false).GetBytes(($renewalSettings | ConvertTo-Json -Depth 8))
-$outFile = [IO.File]::Open($renewalTemp, 'CreateNew', 'Write', 'None')
-try { $outFile.Write($body, 0, $body.Length); $outFile.Flush($true) } finally { $outFile.Dispose() }
-& icacls $renewalTemp /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' ("*" + $renewalSid + ':R') | Out-Null
-if ($LASTEXITCODE -ne 0) { throw 'Cannot protect certificate renewal settings.' }
-if ([IO.File]::Exists($renewalConfig)) {
-    if ([IO.File]::GetAttributes($renewalConfig) -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe renewal settings path.' }
-    [IO.File]::Delete($renewalConfig)
+function Install-OfflineWorker($workerName, $workerCommand, $Kind, $workerSettings) {
+    Install-OrUpdateService $workerName $workerCommand
+    & sc.exe sidtype $workerName unrestricted | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot enable offline worker SID.' }
+    $workerSid = [regex]::Match(((& sc.exe showsid $workerName) -join " "), 'S-1-5-80-(?:\d+-){4}\d+').Value
+    if (-not $workerSid -or $workerSid -in @($expirySid, $serverServiceSid)) { throw 'Invalid worker service SID.' }
+    & sc.exe config $workerName obj= 'NT AUTHORITY\LocalService' | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot set offline worker identity.' }
+    $workerConfig = Join-Path (Split-Path -Parent $ServerExecutable) ("appsettings." + $Kind + ".json")
+    $workerTemp = $workerConfig + '.' + [guid]::NewGuid().ToString('N')
+    $body = [Text.UTF8Encoding]::new($false).GetBytes(($workerSettings | ConvertTo-Json -Depth 8))
+    $outFile = [IO.File]::Open($workerTemp, 'CreateNew', 'Write', 'None')
+    try { $outFile.Write($body, 0, $body.Length); $outFile.Flush($true) } finally { $outFile.Dispose() }
+    & icacls $workerTemp /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' ("*" + $workerSid + ':R') | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot protect offline worker settings.' }
+    if ([IO.File]::Exists($workerConfig)) {
+        if ([IO.File]::GetAttributes($workerConfig) -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe worker settings path.' }
+        [IO.File]::Delete($workerConfig)
+    }
+    [IO.File]::Move($workerTemp, $workerConfig)
+    return $workerSid
 }
-[IO.File]::Move($renewalTemp, $renewalConfig)
+$renewalSettings = New-OfflineWorkerSettings $serverData $existingServerSettings
+$renewalSid = Install-OfflineWorker $renewalName $renewalCommand 'renewal' $renewalSettings
+$subscriptionSettings = New-OfflineWorkerSettings $serverData $existingServerSettings
+$subscriptionSettings.Remove('Certificate')
+$subscriptionSid = Install-OfflineWorker $subscriptionName $subscriptionCommand 'subscription' $subscriptionSettings
+if ($subscriptionSid -eq $renewalSid) { throw 'Offline service SID collision.' }
 
 . (Join-Path $PSScriptRoot 'RelaxKonOSModuleHostRuntime.ps1')
 $moduleHostPolicy = Install-RelaxKonOSModuleHostRuntime (Join-Path (Split-Path -Parent $ServerExecutable) 'module-host') (Join-Path $privilegedData 'module-host') (Join-Path $serverData 'module-management\packages')
@@ -603,13 +626,15 @@ if ($bootstrapCertificate) {
 if ($LASTEXITCODE -ne 0) { throw 'Cannot protect server data.' }
 # SQLite sidecars and atomic ledgers are created directly inside serverData.
 # Do not propagate the worker grant to unrelated trees or the bootstrap PFX.
-$renewalIdentity = [Security.Principal.SecurityIdentifier]::new($renewalSid)
 $acl = Get-Acl -LiteralPath $serverData -ErrorAction Stop
-$acl.PurgeAccessRules($renewalIdentity)
-$acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
-    $renewalIdentity, 'ReadAndExecute, CreateFiles', 'None', 'None', 'Allow'))
-$acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
-    $renewalIdentity, 'Modify', 'ObjectInherit', 'InheritOnly, NoPropagateInherit', 'Allow'))
+foreach ($sid in @($renewalSid, $subscriptionSid)) {
+    $identity = [Security.Principal.SecurityIdentifier]::new($sid)
+    $acl.PurgeAccessRules($identity)
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+        $identity, 'ReadAndExecute, CreateFiles', 'None', 'None', 'Allow'))
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+        $identity, 'Modify', 'ObjectInherit', 'InheritOnly, NoPropagateInherit', 'Allow'))
+}
 Set-Acl -LiteralPath $serverData -AclObject $acl -ErrorAction Stop
 & icacls $managedCertificateData /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' ("*" + $serverServiceSid + ':(OI)(CI)M') ("*" + $renewalSid + ':(OI)(CI)M') | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Unable to protect managed certificate storage.' }
@@ -628,6 +653,25 @@ foreach ($relative in @('state','config','state\inbound','config\inbound','expir
     & icacls $path /grant:r ("*" + $expirySid + ':(OI)(CI)M') | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Cannot grant access to proxy expiry storage.' }
 }
+# Keep controller and inbound data out of the worker's write scope.
+foreach ($relative in @('state','config','config\profiles','engines','logs')) {
+    $path = Join-Path $proxyData $relative
+    if (-not (Test-Path -LiteralPath $path)) { New-Item -ItemType Directory -Path $path | Out-Null }
+    $item = Get-Item -LiteralPath $path -Force
+    if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unsafe subscription directory.' }
+    $rights = switch ($relative) {
+        'config\profiles' { '(OI)(CI)M' }
+        'logs' { '(OI)(CI)M' }
+        # An engines\mihomo directory is evidence of a retained installation.
+        # Let the runtime create it with inherited read and execute rights.
+        'engines' { '(OI)(CI)RX' }
+        'state' { '(OI)(NP)R' }
+        'config' { '(OI)(NP)R' }
+        default { 'RX' }
+    }
+    & icacls $path /grant:r ("*" + $subscriptionSid + ':' + $rights) | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot grant access to subscription storage.' }
+}
 & icacls $privilegedConfig /inheritance:r /grant:r 'SYSTEM:F' 'Administrators:F' | Out-Null
 Install-OrUpdateService $PrivilegedHelperServiceName ('"' + $PrivilegedHelperExecutable + '" --windows-service --config "' + $privilegedConfig + '"') -Automatic $true
 
@@ -637,13 +681,15 @@ if ($PSCmdlet.ShouldProcess('RelaxKonOS services', 'Start or restart')) {
     Restart-Service -Name $ServerServiceName -Force
     Restart-Service -Name $expiryServiceName -Force
     Restart-Service -Name $renewalName -Force
-    $startedServices = @($PrivilegedHelperServiceName, $ServerServiceName, $expiryServiceName, $renewalName)
+    Restart-Service -Name $subscriptionName -Force
+    $startedServices = @($PrivilegedHelperServiceName, $ServerServiceName, $expiryServiceName, $renewalName, $subscriptionName)
     if ($GuardianEnabled) { $startedServices += $GuardianServiceName }
     foreach ($startedService in $startedServices) { (Get-Service -Name $startedService).WaitForStatus('Running', [TimeSpan]::FromSeconds(30)) }
     Assert-WindowsServicePayload $PrivilegedHelperServiceName $PrivilegedHelperExecutable
     Assert-WindowsServicePayload $ServerServiceName $ServerExecutable
     Assert-WindowsServicePayload $expiryServiceName $ServerExecutable
     Assert-WindowsServicePayload $renewalName $ServerExecutable
+    Assert-WindowsServicePayload $subscriptionName $ServerExecutable
     if ($GuardianEnabled) {
         Assert-WindowsServicePayload $GuardianServiceName $GuardianExecutable
         if ($reattach) {
@@ -654,4 +700,4 @@ if ($PSCmdlet.ShouldProcess('RelaxKonOS services', 'Start or restart')) {
     }
 }
 
-Write-Host "Installed $GuardianServiceName, $PrivilegedHelperServiceName (LocalSystem), $ServerServiceName, $renewalName and $expiryServiceName (LocalService). Listening on $($serverListenUri.AbsoluteUri.TrimEnd('/'))."
+Write-Host "Installed $GuardianServiceName, $PrivilegedHelperServiceName (LocalSystem), $ServerServiceName, $renewalName, $subscriptionName and $expiryServiceName (LocalService). Listening on $($serverListenUri.AbsoluteUri.TrimEnd('/'))."

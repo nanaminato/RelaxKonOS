@@ -32,12 +32,12 @@ function Reject([scriptblock] $CheckAction, [string] $Message) {
         if ($Name -ne $missing) { [IO.MemoryStream]::new() }
     }
     $missing = ''
-    $expected = @('RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSCertificateRenewal',
+    $expected = @('RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSCertificateRenewal', 'RelaxKonOSSubscriptionRefresh',
         'RelaxKonOSPrivilegedHelper', 'RelaxKonOSGuardian')
     Check ((@(Get-ModeServiceNames 'windowsSystem') -join ',') -ceq ($expected -join ',')) 'Windows service inventory mismatch.'
     $missing = 'RelaxKonOSCertificateRenewal'
     $fixture.guardianEnabled = $false
-    Check ((@(Get-ModeServiceNames 'windowsSystem') -join ',') -ceq ($expected[0,1,3] -join ',')) 'Missing or disabled services reported.'
+    Check ((@(Get-ModeServiceNames 'windowsSystem') -join ',') -ceq ($expected[0,1,3,4] -join ',')) 'Missing or disabled services reported.'
     $fixture.installed = $false
     Check (@(Get-ModeServiceNames 'windowsSystem').Count -eq 0) 'Uninstalled service names reported.'
     $fixture.installed = $true
@@ -49,6 +49,7 @@ $tokens = $errors = $null
 $installerPath = Join-Path $repository 'deployment/windows/Install-RelaxKonOSServices.ps1'
 $installer = [Management.Automation.Language.Parser]::ParseFile($installerPath, [ref]$tokens, [ref]$errors)
 Check ($errors.Count -eq 0) 'Service installer syntax.'
+Check ($installer.Extent.Text -notmatch "'engines\\mihomo(?:\\|')") 'Installer must not manufacture retained runtime evidence.'
 $compose = $installer.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'New-ComposeDirectoryAcl' }, $true)
 . ([scriptblock]::Create($compose.Extent.Text))
 $testSid = 'S-1-5-80-100-200-300-400-500'
@@ -80,17 +81,17 @@ Reject { New-ComposeDirectoryAcl 'S-1-5-19' } 'Shared LocalService granted Compo
     . $copy
     Check ($calls.Count -eq 1 -and $calls[0] -eq $CertificatePath) 'A replacement PFX must still be copied.'
 }
-$project = $installer.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'New-RenewalSettings' }, $true)
+$project = $installer.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'New-OfflineWorkerSettings' }, $true)
 . ([scriptblock]::Create($project.Extent.Text))
 $previous = '{"Jwt":{"Secret":"private"},"ModuleManagement":{"Authority":"managed","Mode":"recovery","Secret":"private"},"Modules":{"Certificates":{"Enabled":false,"Secret":"private"}}}' | ConvertFrom-Json
-$settings = New-RenewalSettings 'C:\Data\server' $previous
+$settings = New-OfflineWorkerSettings 'C:\Data\server' $previous
 Check ($settings.ModuleManagement.Mode -eq 'recovery' -and $settings.ModuleManagement.Authority -eq 'managed' -and
     $settings.Modules.Certificates.Enabled -eq $false -and ($settings | ConvertTo-Json -Depth 8) -notmatch 'private') 'Worker configuration only carries module selection.'
 Check ($settings.Storage.DatabasePath -eq 'C:\Data\server\relaxkonos.db' -and
     $settings.Certificate.StorageRoot -eq 'C:\Data\server\managed-certificates') 'Wrong worker storage.'
 $previous.Modules.Certificates.Enabled = 'false'
-Reject { New-RenewalSettings 'C:\Data\server' $previous } 'Ambiguous module selection accepted.'
-$fresh = New-RenewalSettings 'C:\Data\server' $null
+Reject { New-OfflineWorkerSettings 'C:\Data\server' $previous } 'Ambiguous module selection accepted.'
+$fresh = New-OfflineWorkerSettings 'C:\Data\server' $null
 Check ($fresh.Server.Mode -eq 'system' -and $fresh.PrivilegedHelper.UserExecutionBackend -eq 'disabled' -and
     -not $fresh.PrivilegedHelper.SharedSecret) 'Fresh worker received authority.'
 $root = 'C:\Program Files\RelaxKonOS\versions\0.1.5'
@@ -129,13 +130,22 @@ $renewal.StartName = 'NT AUTHORITY\LocalService'
 $renewal.PathName += ' --urls http://localhost'
 Reject { Assert-WindowsServicePayload RelaxKonOSCertificateRenewal $server } 'Unexpected worker arguments accepted.'
 $renewal.PathName = '"' + $server + '" certificate-renewal-worker'
+Set-Fixture RelaxKonOSSubscriptionRefresh $server 106
+$subscription = $script:services.RelaxKonOSSubscriptionRefresh
+$subscription.PathName = '"' + $server + '" subscription-refresh-worker'
+$subscription.StartName = 'LocalSystem'
+Reject { Assert-WindowsServicePayload RelaxKonOSSubscriptionRefresh $server } 'Wrong worker identity accepted.'
+$subscription.StartName = 'NT AUTHORITY\LocalService'
+$subscription.PathName += ' --urls http://localhost'
+Reject { Assert-WindowsServicePayload RelaxKonOSSubscriptionRefresh $server } 'Unexpected worker arguments accepted.'
+$subscription.PathName = '"' + $server + '" subscription-refresh-worker'
 Set-Fixture RelaxKonOSProxyExpiry $server 104
 $script:services.RelaxKonOSProxyExpiry.PathName = '"' + $server + '" proxy-expiry-worker'
 Set-Fixture RelaxKonOSPrivilegedHelper $helper 102
 Set-Fixture RelaxKonOSGuardian $guardian 103
 Assert-WindowsDeploymentPayload $root windowsSystem 'C:\Data' $true
 Check $true 'Current system services pass.'
-foreach ($component in @('RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSCertificateRenewal', 'RelaxKonOSPrivilegedHelper', 'RelaxKonOSGuardian')) {
+foreach ($component in @('RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSCertificateRenewal', 'RelaxKonOSSubscriptionRefresh', 'RelaxKonOSPrivilegedHelper', 'RelaxKonOSGuardian')) {
     $service = $script:services[$component]
     $original = $service.PathName
     $service.PathName = $original.Replace('0.1.5', 'gitfix')
@@ -187,7 +197,7 @@ $tokens = $null; $errors = $null
 $bootstrap = [Management.Automation.Language.Parser]::ParseFile((Join-Path $repository 'deployment/bootstrap/Install-RelaxKonOS.ps1'), [ref]$tokens, [ref]$errors)
 Check ($errors.Count -eq 0) 'Bootstrap parses.'
 & {
-    foreach ($name in @('Get-StateValue','Assert-RenewalPayload','Assert-ActivationPayloads')) {
+    foreach ($name in @('Get-StateValue','Assert-OfflineWorkerPayload','Assert-ActivationPayloads')) {
         $node = $bootstrap.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
         . ([scriptblock]::Create($node.Extent.Text))
     }
@@ -201,13 +211,17 @@ Check ($errors.Count -eq 0) 'Bootstrap parses.'
             'C:\versions\active\server\RelaxKonOS.Server.runtimeconfig.json' { $activeMarker }
             default { throw 'Unexpected runtime path.' }
         }
-        return '{"runtimeOptions":{"configProperties":{"RelaxKonOS.CertificateRenewalService":' + $value + '}}}'
+        return '{"runtimeOptions":{"configProperties":{"RelaxKonOS.SubscriptionRefreshService":' + $subscriptionMarker + ',"RelaxKonOS.CertificateRenewalService":' + $value + '}}}'
     }
+    $subscriptionMarker = 'true'
     foreach ($Action in @('upgrade', 'rollback')) {
         $targetMarker = 'true'
         $activeMarker = 'true'
         Assert-ActivationPayloads 'C:\candidate'
         foreach ($bad in @('false','null','1','"true"','[true]')) {
+            $subscriptionMarker = $bad
+            Reject { Assert-ActivationPayloads 'C:\candidate' } 'Invalid subscription capability accepted.'
+            $subscriptionMarker = 'true'
             $activeMarker = $bad
             Reject { Assert-ActivationPayloads 'C:\candidate' } 'Cannot restore current version.'
             $activeMarker = 'true'

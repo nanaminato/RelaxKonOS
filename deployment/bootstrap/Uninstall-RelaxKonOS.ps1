@@ -105,6 +105,17 @@ if (-not (Test-Path -LiteralPath (Join-Path $activePayload 'server\RelaxKonOS.Se
 }
 function Assert-ProxyServerIndependent {
     if ($Mode -ne 'windowsSystem') { return }
+    $machine = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry64')
+    try {
+        $policy = $machine.OpenSubKey('SOFTWARE\Policies\RelaxKonOS')
+        if ($policy) {
+            try {
+                if ($policy.GetValueNames() -contains 'SubscriptionRefresh') {
+                    throw 'Remove the SubscriptionRefresh policy value and verify pending draft writes before uninstalling.'
+                }
+            } finally { $policy.Dispose() }
+        }
+    } finally { $machine.Dispose() }
     $services = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Services')
     if (-not $services) { throw 'Cannot verify service registrations.' }
     try {
@@ -210,6 +221,7 @@ if ($KeepGuardian) {
 if ($Mode -eq 'windowsSystem') {
     $ownedServices = @{
         RelaxKonOSCertificateRenewal = 'server\RelaxKonOS.Server.exe'
+        RelaxKonOSSubscriptionRefresh = 'server\RelaxKonOS.Server.exe'
         RelaxKonOSProxyExpiry = 'server\RelaxKonOS.Server.exe'
         RelaxKonOSServer = 'server\RelaxKonOS.Server.exe'
         RelaxKonOSGuardian = $null
@@ -228,6 +240,11 @@ if ($Mode -eq 'windowsSystem') {
             $service.StartName -ne 'NT AUTHORITY\LocalService' -or
             $service.PathName -cne ('"' + $binary + '" certificate-renewal-worker'))) {
             throw 'Certificate renewal identity or command mismatch.'
+        }
+        if ($name -eq 'RelaxKonOSSubscriptionRefresh' -and (
+            $service.StartName -ne 'NT AUTHORITY\LocalService' -or
+            $service.PathName -cne ('"' + $binary + '" subscription-refresh-worker'))) {
+            throw 'Subscription refresh identity or command mismatch.'
         }
         if ($name -eq 'RelaxKonOSProxyExpiry' -and $service.PathName -ne ('"' + $binary + '" proxy-expiry-worker')) {
             throw 'Proxy expiry service arguments do not match the installed worker.'
@@ -404,7 +421,7 @@ function Invoke-ManagedComponentCleanup {
 }
 if ($RemoveComponents -and $Mode -eq 'windowsSystem') {
     if (-not ($NonInteractive -or $PSCmdlet.ShouldProcess($DataRoot, 'Clean up managed components before removing data'))) { return }
-    foreach ($name in @('RelaxKonOSCertificateRenewal', 'RelaxKonOSGuardian', 'RelaxKonOSServer')) {
+    foreach ($name in @('RelaxKonOSCertificateRenewal', 'RelaxKonOSSubscriptionRefresh', 'RelaxKonOSGuardian', 'RelaxKonOSServer')) {
         if (Get-Service -Name $name -ErrorAction SilentlyContinue) { Stop-Service -Name $name -Force -ErrorAction Stop }
     }
     Assert-ProxyServerIndependent
@@ -429,6 +446,9 @@ if ($KeepGuardian) {
     if (-not ($NonInteractive -or $PSCmdlet.ShouldProcess($InstallRoot, 'Detach Guardian and remove the platform'))) { return }
     $NonInteractive = $true
     $guardianDirectory = Join-Path $DataRoot 'guardian'
+    if (Get-Service -Name RelaxKonOSSubscriptionRefresh -ErrorAction SilentlyContinue) {
+        Stop-Service -Name RelaxKonOSSubscriptionRefresh -Force -ErrorAction Stop
+    }
     if (Get-Service -Name RelaxKonOSCertificateRenewal -ErrorAction SilentlyContinue) {
         Stop-Service -Name RelaxKonOSCertificateRenewal -Force -ErrorAction Stop
     }
@@ -454,7 +474,7 @@ if ($KeepGuardian) {
         } finally { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }
     }
 }
-$serviceNames = if ($Mode -eq 'windowsUser') { @() } elseif ($KeepGuardian) { @('RelaxKonOSCertificateRenewal', 'RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSPrivilegedHelper') } else { @('RelaxKonOSCertificateRenewal', 'RelaxKonOSGuardian', 'RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSPrivilegedHelper') }
+$serviceNames = if ($Mode -eq 'windowsUser') { @() } elseif ($KeepGuardian) { @('RelaxKonOSCertificateRenewal', 'RelaxKonOSSubscriptionRefresh', 'RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSPrivilegedHelper') } else { @('RelaxKonOSCertificateRenewal', 'RelaxKonOSSubscriptionRefresh', 'RelaxKonOSGuardian', 'RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSPrivilegedHelper') }
 foreach ($serviceName in $serviceNames) {
     $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
     if (-not $service) { continue }

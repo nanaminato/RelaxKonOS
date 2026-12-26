@@ -18,7 +18,7 @@ $uninstall = Join-Path $Bundle 'deployment\bootstrap\Uninstall-RelaxKonOS.ps1'
 $program = if ($personal) { Join-Path $env:LOCALAPPDATA 'RelaxKonOS-Personal\program' } else { Join-Path $env:ProgramFiles 'RelaxKonOS' }
 $data = if ($personal) { Join-Path $env:LOCALAPPDATA 'RelaxKonOS-Personal\data' } else { Join-Path $env:ProgramData 'RelaxKonOS' }
 $services = if ($personal) { @('RelaxKonOSPersonalHelper-' + $identity.User.Value) } else {
-    @('RelaxKonOSGuardian','RelaxKonOSPrivilegedHelper','RelaxKonOSProxyExpiry','RelaxKonOSCertificateRenewal','RelaxKonOSServer')
+    @('RelaxKonOSGuardian','RelaxKonOSPrivilegedHelper','RelaxKonOSProxyExpiry','RelaxKonOSCertificateRenewal', 'RelaxKonOSSubscriptionRefresh','RelaxKonOSServer')
 }
 $startup = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 function Test-PersonalStartup {
@@ -163,6 +163,15 @@ function Assert-GuardianRestart {
         $renewalSettings.Certificate.StorageRoot -ne (Join-Path $data 'server\managed-certificates')) {
         throw 'Certificate renewal service configuration or identity differs from the installed release.'
     }
+    $subscription = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSSubscriptionRefresh'"
+    $subscriptionSettings = [IO.File]::ReadAllText((Join-Path $versionRoot 'server\appsettings.subscription.json')) | ConvertFrom-Json
+    if (-not $subscription.ProcessId -or $subscription.StartName -ne 'NT AUTHORITY\LocalService' -or
+        $subscription.PathName -cne ('"' + (Join-Path $versionRoot 'server\RelaxKonOS.Server.exe') + '" subscription-refresh-worker') -or
+        $subscriptionSettings.Jwt -or $subscriptionSettings.GuardianAgent -or $subscriptionSettings.PrivilegedHelper.SharedSecret -or
+        $subscriptionSettings.Storage.DatabasePath -ne (Join-Path $data 'server\relaxkonos.db') -or
+        $subscriptionSettings.Certificate) {
+        throw 'Subscription refresh service configuration or identity differs from the installed release.'
+    }
     $workerConfig = [IO.File]::ReadAllText((Join-Path $versionRoot 'server\appsettings.proxy-expiry.json')) | ConvertFrom-Json
     $coreConfig = [IO.File]::ReadAllText((Join-Path $versionRoot 'server\appsettings.host.json')) | ConvertFrom-Json
     if ($workerConfig.Jwt -or $workerConfig.GuardianAgent -or
@@ -210,6 +219,7 @@ function Assert-GuardianRestart {
         if ($after -and $after -ne $before) {
             try { Assert-Health } catch { continue }
             if ((Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSCertificateRenewal'").ProcessId -ne $renewal.ProcessId -or
+                (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSSubscriptionRefresh'").ProcessId -ne $subscription.ProcessId -or
                 (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSProxyExpiry'").ProcessId -ne $worker.ProcessId -or
                 (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'").ProcessId -ne $guardian -or
                 (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSPrivilegedHelper'").ProcessId -ne $helper) {

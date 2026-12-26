@@ -184,24 +184,28 @@ function Set-CurrentVersion([string] $Version) {
     New-Item -ItemType Junction -Path $link -Target $target | Out-Null
 }
 
-function Assert-RenewalPayload([string] $ServerDirectory) {
+function Assert-OfflineWorkerPayload([string] $ServerDirectory) {
     $runtimeFile = Join-Path $ServerDirectory 'RelaxKonOS.Server.runtimeconfig.json'
     $runtime = Get-Content -LiteralPath $runtimeFile -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
     $support = $runtime.runtimeOptions.configProperties.'RelaxKonOS.CertificateRenewalService'
     if ($support -isnot [bool] -or -not $support) {
         throw 'This Windows system payload cannot run the dedicated renewal service.'
     }
+    $support = $runtime.runtimeOptions.configProperties.'RelaxKonOS.SubscriptionRefreshService'
+    if ($support -isnot [bool] -or -not $support) {
+        throw 'This Windows system payload cannot run the dedicated subscription service.'
+    }
 }
 
 function Assert-ActivationPayloads([string] $CandidateDirectory) {
     if ($Mode -ne 'windowsSystem') { return }
-    Assert-RenewalPayload $CandidateDirectory
+    Assert-OfflineWorkerPayload $CandidateDirectory
     if ($Action -in @('upgrade', 'rollback')) {
         # The same service installer must also be able to re-activate the
         # running version if the candidate fails its SCM or health checks.
         $currentVersion = Get-StateValue $existingState 'version'
         if (-not $currentVersion) { throw 'Missing recovery version.' }
-        Assert-RenewalPayload (Join-Path (Get-VersionRoot $currentVersion) 'server')
+        Assert-OfflineWorkerPayload (Join-Path (Get-VersionRoot $currentVersion) 'server')
     }
 }
 
@@ -304,7 +308,7 @@ function Stop-RelaxKonOSServices {
         Stop-PersonalServer $InstallRoot $DataRoot
         return
     }
-    foreach ($serviceName in @('RelaxKonOSCertificateRenewal', 'RelaxKonOSGuardian', 'RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSPrivilegedHelper')) {
+    foreach ($serviceName in @('RelaxKonOSCertificateRenewal', 'RelaxKonOSSubscriptionRefresh', 'RelaxKonOSGuardian', 'RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSPrivilegedHelper')) {
         $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
         if ($service -and $service.Status -ne 'Stopped') { Stop-Service -Name $serviceName -Force }
     }
@@ -515,6 +519,16 @@ if ($Mode -eq 'windowsSystem') {
         $installedServer = Join-Path (Get-VersionRoot (Get-StateValue $existingState 'version')) 'server\RelaxKonOS.Server.exe'
         if ($renewal.PathName -cne ('"' + $installedServer + '" certificate-renewal-worker')) {
             throw 'Certificate renewal service belongs to a different payload.'
+        }
+    }
+    $subscription = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSSubscriptionRefresh'" -ErrorAction Stop
+    if ($subscription) {
+        if ($Action -eq 'install' -or -not $existingState -or $subscription.StartName -ne 'NT AUTHORITY\LocalService') {
+            throw 'Unexpected subscription refresh service.'
+        }
+        $installedServer = Join-Path (Get-VersionRoot (Get-StateValue $existingState 'version')) 'server\RelaxKonOS.Server.exe'
+        if ($subscription.PathName -cne ('"' + $installedServer + '" subscription-refresh-worker')) {
+            throw 'Subscription refresh service belongs to a different payload.'
         }
     }
 }
