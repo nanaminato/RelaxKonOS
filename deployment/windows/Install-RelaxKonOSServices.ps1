@@ -314,7 +314,9 @@ function Install-BootstrapCertificate {
                 throw 'The PFX does not contain a valid private key certificate.'
             }
         } catch { throw "The supplied PFX certificate is invalid, expired, missing a private key, or its password is incorrect: $($_.Exception.Message)" }
-        Copy-Item -LiteralPath $CertificatePath -Destination $destination -Force
+        if ([IO.Path]::GetFullPath($CertificatePath) -ne [IO.Path]::GetFullPath($destination)) {
+            Copy-Item -LiteralPath $CertificatePath -Destination $destination -Force
+        }
         return [ordered]@{ Path = $destination; Password = $CertificatePassword }
     }
 

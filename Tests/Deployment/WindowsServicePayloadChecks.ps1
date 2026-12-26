@@ -61,6 +61,25 @@ $writer = $rules | Where-Object { $_.IdentityReference.Value -eq $testSid }
 Check ($writer.AccessControlType -eq 'Allow' -and $writer.InheritanceFlags -eq 'ContainerInherit, ObjectInherit' -and
     $writer.FileSystemRights -eq 'Modify, Synchronize') 'Unexpected Compose service rights.'
 Reject { New-ComposeDirectoryAcl 'S-1-5-19' } 'Shared LocalService granted Compose access.'
+# Isolate the copy decision after PFX validation. No certificate store or files are touched.
+& {
+    $pfx = $installer.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and
+        $n.Name -eq 'Install-BootstrapCertificate' }, $true)
+    $decision = $pfx.FindAll({ param($n) $n -is [Management.Automation.Language.IfStatementAst] -and
+        $n.Extent.Text.Contains('Copy-Item -LiteralPath $CertificatePath') }, $true) |
+        Sort-Object { $_.Extent.Text.Length } | Select-Object -First 1
+    $copy = [scriptblock]::Create($decision.Extent.Text)
+    $destination = 'C:\Data\server\certificates\bootstrap.pfx'
+    $calls = [Collections.Generic.List[string]]::new()
+    function Copy-Item([string]$LiteralPath,[string]$Destination,[switch]$Force) { $calls.Add($LiteralPath) }
+    foreach ($CertificatePath in @($destination, 'c:\data\server\certificates\.\bootstrap.pfx')) {
+        . $copy
+        Check ($calls.Count -eq 0) 'Ordinary maintenance attempted to overwrite the installed PFX with itself.'
+    }
+    $CertificatePath = 'C:\other.pfx'
+    . $copy
+    Check ($calls.Count -eq 1 -and $calls[0] -eq $CertificatePath) 'A replacement PFX must still be copied.'
+}
 $project = $installer.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'New-RenewalSettings' }, $true)
 . ([scriptblock]::Create($project.Extent.Text))
 $previous = '{"Jwt":{"Secret":"private"},"ModuleManagement":{"Authority":"managed","Mode":"recovery","Secret":"private"},"Modules":{"Certificates":{"Enabled":false,"Secret":"private"}}}' | ConvertFrom-Json
@@ -215,14 +234,15 @@ function Invoke-WebRequest {
     return [pscustomobject]@{ StatusCode = 200 }
 }
 function Get-InstalledEnginePath { $verification }
-function Get-VersionRoot { $root }
+function Get-VersionRoot([string] $v) { $root.Replace('0.1.5', $v) }
 $Mode = 'windowsSystem'; $GuardianSelected = $false; $DataRoot = 'C:\Data'; $targetVersion = '0.1.5'
 Set-Fixture RelaxKonOSServer $server 101
 $script:processes[101].ExecutablePath = $server.Replace('0.1.5', 'gitfix')
 $WarningPreference = 'SilentlyContinue'
-Check (-not (Test-LoopbackHealth 'http://localhost:5000')) 'Healthy HTTP cannot mask an old Server process.'
+Check (-not (Test-LoopbackHealth 'http://localhost:5000' $targetVersion)) 'Healthy HTTP cannot mask an old Server process.'
 Set-Fixture RelaxKonOSServer $server 101
-Check (Test-LoopbackHealth 'http://localhost:5000') 'Healthy HTTP and current payload pass.'
+Check (Test-LoopbackHealth 'http://localhost:5000' $targetVersion) 'Healthy HTTP and current payload pass.'
+Check (-not (Test-LoopbackHealth 'http://localhost:5000' '0.1.4')) 'Health must verify the restored version, not the candidate.'
 Remove-Item Function:\Invoke-WebRequest
 
 $runtimeAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path $repository 'deployment/windows/RelaxKonOSPersonalRuntime.ps1'), [ref]$tokens, [ref]$errors)

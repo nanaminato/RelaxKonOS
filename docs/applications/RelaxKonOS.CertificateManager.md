@@ -1601,3 +1601,5 @@ ACME SDK 在签发、撤销、订单观察或 ARI 工作开始时按需加载。
 certificate-renewal-worker 只接受 Windows 服务管理器以 LocalService 和 RelaxKonOSCertificateRenewal 服务 SID 启动的无附加参数进程。每 15 分钟尝试取得 Core 的宿主锁，未取得时不加载证书模块。执行时读取程序目录内独立的 appsettings.renewal.json，核实系统模式、数据目录、SQLite 文件和证书目录，不加载 Core 的专属 Helper 和登录密钥。仅运行内置证书模块的到期扫描，复用在线服务的日计划和操作回执，不启动管理监听器。已安装替代模块、有未决操作或恢复模式时不签发。Windows 系统安装器注册此服务。当前已通过独立执行入口及部署脚本模拟检查，尚无 SCM 下的续期实测结论。
 
 Windows 系统安装器在复制或切换版本、停止服务之前读取目标程序的 runtimeconfig.json。升级及回滚还要核对原版本能否由同一个服务安装器重新激活。两端的 RelaxKonOS.CertificateRenewalService 必须都是布尔值 true。缺少该标记的系统版不能参与本次原地切换。使用完整包修复时检查包内的目标配置，个人版不启用这一服务。能力核对不能代替 SCM 与运行进程健康检查。
+
+Windows 系统版维护时先验证 PFX 文件。复用已安装的同一路径不再复制到自身。激活健康检查明确传入预期版本，分别核验服务注册路径、实际进程路径和 Guardian。启用 Guardian 时还要调用该版本的健康命令。

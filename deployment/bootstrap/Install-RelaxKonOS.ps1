@@ -310,7 +310,8 @@ function Stop-RelaxKonOSServices {
     }
 }
 
-function Test-LoopbackHealth([string] $ListenUrl) {
+function Test-LoopbackHealth([string] $ListenUrl, [string] $ExpectedVersion) {
+    if (-not $ExpectedVersion) { throw 'Missing health check version.' }
     if ($PSVersionTable.PSEdition -eq 'Desktop' -and -not ('RelaxKonOSDeploymentHealthProbe' -as [type])) {
         Add-Type -TypeDefinition @"
 using System;
@@ -347,13 +348,13 @@ public static class RelaxKonOSDeploymentHealthProbe {
         if ($healthy) {
             try {
                 . (Get-InstalledEnginePath 'deployment\windows\RelaxKonOSDeploymentVerification.ps1')
-                Assert-WindowsDeploymentPayload (Get-VersionRoot $targetVersion) $Mode $DataRoot $GuardianSelected
+                Assert-WindowsDeploymentPayload (Get-VersionRoot $ExpectedVersion) $Mode $DataRoot $GuardianSelected
             } catch {
                 Write-Warning ('Deployment runtime verification failed: ' + $_.Exception.Message)
                 return $false
             }
             if (-not $GuardianSelected) { return $true }
-            $guardianCheckServer = Join-Path (Get-VersionRoot $targetVersion) 'server\RelaxKonOS.Server.exe'
+            $guardianCheckServer = Join-Path (Get-VersionRoot $ExpectedVersion) 'server\RelaxKonOS.Server.exe'
             $guardianCheckConfig = Join-Path (Split-Path -Parent $guardianCheckServer) 'appsettings.host.json'
             & $guardianCheckServer guardian-health --host-config $guardianCheckConfig | Out-Null
             if ($LASTEXITCODE -eq 0) { return $true }
@@ -666,7 +667,7 @@ try {
                 if ($previousVersion) { Invoke-ServicesInstaller $previousVersion (Get-ListenUrl $NetworkProfile $CertificateMode $ServerPort) }
                 throw "Activation failed and version $previousVersion was restored: $($_.Exception.Message)"
             }
-            if (-not (Test-LoopbackHealth $effectiveListenUrl)) {
+            if (-not (Test-LoopbackHealth $effectiveListenUrl $targetVersion)) {
                 Write-Warning "Version $targetVersion did not pass its health check; restoring version $previousVersion."
                 if ($previousVersion) { Set-CurrentVersion $previousVersion }
                 if ($previousVersion) { Invoke-ServicesInstaller $previousVersion (Get-ListenUrl $NetworkProfile $CertificateMode $ServerPort) }
@@ -691,7 +692,7 @@ try {
         try {
             Stop-RelaxKonOSServices
             Invoke-ServicesInstaller $targetVersion $effectiveListenUrl
-            if (-not (Test-LoopbackHealth $effectiveListenUrl)) { throw 'Configured Server is unhealthy.' }
+            if (-not (Test-LoopbackHealth $effectiveListenUrl $targetVersion)) { throw 'Configured Server is unhealthy.' }
         } catch {
             $configurationError = $_
             $GuardianSelected = (Get-StateValue $existingState 'guardianEnabled') -eq $true
@@ -709,7 +710,7 @@ try {
             $ServerPort = ([Uri](Get-StateValue $existingState 'listenUrl')).Port
             Stop-RelaxKonOSServices
             Invoke-ServicesInstaller $targetVersion (Get-StateValue $existingState 'listenUrl')
-            if (-not (Test-LoopbackHealth (Get-StateValue $existingState 'listenUrl'))) { throw "Configuration failed and recovery requires attention: $configurationError" }
+            if (-not (Test-LoopbackHealth (Get-StateValue $existingState 'listenUrl') $targetVersion)) { throw "Configuration failed and recovery requires attention: $configurationError" }
             throw "Configuration failed; previous settings restored: $configurationError"
         }
     } elseif ($Action -eq 'repair') {
@@ -753,7 +754,7 @@ try {
             if ($fromVersion) { Invoke-ServicesInstaller $fromVersion $effectiveListenUrl }
             throw "Rollback to version $targetVersion failed and version $fromVersion was restored: $($_.Exception.Message)"
         }
-        if (-not (Test-LoopbackHealth $effectiveListenUrl)) {
+        if (-not (Test-LoopbackHealth $effectiveListenUrl $targetVersion)) {
             if ($fromVersion) { Set-CurrentVersion $fromVersion }
             if ($fromVersion) { Invoke-ServicesInstaller $fromVersion $effectiveListenUrl }
             throw "Version $targetVersion did not pass its health check; version $fromVersion was restored."
@@ -768,7 +769,7 @@ try {
         exit 0
     }
 
-    if (-not (Test-LoopbackHealth $effectiveListenUrl)) { throw 'The server did not pass its health check.' }
+    if (-not (Test-LoopbackHealth $effectiveListenUrl $targetVersion)) { throw 'The server did not pass its health check.' }
     Write-InstallState ([ordered]@{
         schemaVersion = 1; installed = $true; mode = $Mode; installationId = $installationId
         version = $targetVersion; previousVersion = (Get-StateValue $existingState 'previousVersion'); installedAtUtc = [DateTime]::UtcNow.ToString('O')
