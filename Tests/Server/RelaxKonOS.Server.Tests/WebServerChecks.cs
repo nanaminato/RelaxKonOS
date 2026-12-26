@@ -117,6 +117,22 @@ internal static async Task VerifyCurrentNginxAsync(string root)
 internal static async Task VerifyDeploymentAndNginxSnapshotsAsync(string root)
 {
     await VerifyCurrentNginxAsync(root);
+    foreach (var (response, expected) in new (PrivilegedOperationResult, bool?)[]
+    {
+        (new(true, NginxRunning: true), true), (new(true, NginxRunning: false), false),
+        (new(true), null), (new(false, NginxRunning: true), null)
+    })
+    {
+        var helper = new PrivilegedNginxOperations(new RetirementTransport((request, _) =>
+        {
+            TestAssert.Assert(request.Operation == PrivilegedOperationKind.ManagedRuntime &&
+                request.ManagedRuntime == new ManagedRuntimeRequest(ManagedRuntime.Nginx, ManagedRuntimeAction.Status),
+                "Windows Nginx status requires the closed Helper status request.");
+            return Task.FromResult(response);
+        }));
+        TestAssert.Assert(await NginxWebServerManager.WindowsRunningAsync(helper, default) == expected,
+            "Missing or rejected Helper evidence must remain unknown.");
+    }
     var databasePath = Path.Combine(root, "deployment-and-snapshots.db");
     await HostGlobalMigrationRunner.MigrateAsync($"Data Source={databasePath}", CancellationToken.None);
     var environment = new TestHostEnvironment(root);

@@ -62,10 +62,7 @@ internal sealed partial class NginxWebServerManager
             NginxConfigPath(paths.Value.PrivateKeyPath), domain => CertificateUsagePolicy.Covers(certificate.Domains, domain), ct);
         var reviewed = await VerifyAsync();
         if (reviewed == null) return "webserver.configuration_changed";
-        var running = UsesSystemPackageNginx(instance) ? await IsSystemdNginxActiveAsync(ct)
-            : instance.ManagementMode == WebServerManagementMode.Managed
-                ? IsManagedNginxRunning(GetManagedLayout()) : IsNginxRunning(instance.ExecutablePath);
-        if (!running) return "webserver.reload_not_permitted";
+        if (await RunningAsync(instance, ct) != true) return "webserver.reload_not_permitted";
         var problem = await TestConfigurationAsync(instance, ct);
         if (problem != null) return problem;
         if ((await certificates.GetAsync(renewal.CertificateId, ct))?.Version != renewal.Version

@@ -1206,3 +1206,9 @@ Core 的证书部署仓库改为在同一事务内推进当前默认选择的版
 
 - PID 2236 的 Nginx 和 Kestrel 首先都通过 SNI 和无 SNI 握手。停 Core 后，独立服务 PID 7544 完成计划 `c528a706-989a-4fac-8f8c-400cffec3f9e`，唯一续期 `85274bdd-061c-4c62-b2c5-b83dbdd96a44` 成功。Core 恢复前 Nginx 仍提供 `8eba6dff90844f738340b8c7861092d4`。
 - Core 恢复后 Kestrel 两个选择均换为 `b4de864817bd44288c6c7e4c816577c5`。Nginx 操作 `faa7e5a2-fb05-43db-94f5-8e0fff8ec3dd` 返回 `webserver.reload_not_permitted`，部署记录保留失败且无成功版，握手未通过。实测 PID 文件授予 Server 服务 SID 读取权限，但归档中的 nginx.exe 仅允许系统和管理员访问，Core 无法执行发现所需的 -V。已将重载台账唯一性和幂等键检查加入验收脚本。
+
+## 174 版 WindowsSystem 文件授权复测
+
+Server 与 Helper 使用完整包 `83c4ff778c7ab35c0f9a5e907046ab246010705aaa867d958bddaaf37f6318f8`，测试工具 `668be33c244a6145424d974f28a1a8f609101374399ca45d88af8f716bb60a3e`。这轮沿用前台 Nginx。Helper 新解包与原子替换后，实际 Server 服务 SID 在 nginx.exe 上为 ReadAndExecute，主配置、mime.types、站点配置均为 Read。复查完整性文件未授予该 SID 访问权。八组本地回归通过，包括 Windows 权限、Nginx 原生、WebServer、ACME 执行、独立续期、续期回执、绑定和重放。
+
+初始 Nginx PID 3960 与 Kestrel 均提供 `3bb8f215dc464ff5aad4759d6ac62a06`。独立服务 PID 4124，计划 `80481a9d-b45d-4221-85e5-ebb085dd0efe`，续期 `cb158bfb-6376-4ad1-8e99-3506403eb980`。重连后 Kestrel 切换为 `b22a35aaf87141b0badbc3b8a27c1694`，Nginx 操作 `270a2d1c-4075-47d6-81ba-40d1423aa704` 返回 `webserver.operation_failed`，未通过新证书握手。该错误没有保留可定位到具体调用的异常，不能据此认定失败点。173、174 两次均退出测试进程、移除绑定和临时 Nginx，按测试证书标识退役后按安装标识清空，核实无系统服务和临时目录残留。

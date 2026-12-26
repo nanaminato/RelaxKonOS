@@ -36,6 +36,26 @@ internal sealed partial class NginxWebServerManager
         return false;
     }
 
+    private async Task<bool?> RunningAsync(WebServerDto instance, CancellationToken ct)
+    {
+        if (UsesSystemPackageNginx(instance)) return await IsSystemdNginxActiveAsync(ct);
+        return instance.ManagementMode == WebServerManagementMode.Managed
+            ? await ManagedRunningAsync(GetManagedLayout(), ct)
+            : IsNginxRunning(instance.ExecutablePath);
+    }
+
+    private Task<bool?> ManagedRunningAsync(ManagedLayout layout, CancellationToken ct) =>
+        OperatingSystem.IsWindows() ? WindowsRunningAsync(privilegedNginx, ct)
+            : Task.FromResult<bool?>(IsManagedNginxRunning(layout));
+
+    // LocalService cannot reliably inspect a LocalSystem child. The Helper validates
+    // the detached service, start time and image path before reporting it running.
+    internal static async Task<bool?> WindowsRunningAsync(IPrivilegedNginxOperations helper, CancellationToken ct)
+    {
+        var result = await helper.ApplyWindowsRuntimeAsync(ManagedRuntimeAction.Status, cancellationToken: ct);
+        return result.Success ? result.NginxRunning : null;
+    }
+
     /// <summary>Uses the PID written by the RelaxKonOS-owned configuration instead of a host-wide
     /// process-name scan. This keeps the managed instance independent from other host Nginx processes.</summary>
     private static bool IsManagedNginxRunning(ManagedLayout layout)
@@ -130,11 +150,12 @@ internal sealed partial class NginxWebServerManager
         return Path.GetFullPath(file.ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? file.FullName);
     }
 
-    private static async Task<bool> WaitForManagedNginxAsync(ManagedLayout layout, CancellationToken cancellationToken)
+    private async Task<bool> WaitForManagedNginxAsync(ManagedLayout layout, CancellationToken cancellationToken)
     {
         for (var attempt = 0; attempt < 20; attempt++)
         {
-            if (IsManagedNginxRunning(layout)) return true;
+            var running = await ManagedRunningAsync(layout, cancellationToken);
+            if (running != false) return running == true;
             await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken);
         }
         return false;

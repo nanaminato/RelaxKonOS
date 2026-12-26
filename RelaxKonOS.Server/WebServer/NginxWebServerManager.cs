@@ -155,12 +155,13 @@ internal sealed partial class NginxWebServerManager(
     {
         var instance = (await DiscoverAsync(cancellationToken)).FirstOrDefault(candidate => candidate.Id == instanceId);
         if (instance is null || instance.Id != instanceId) return null;
-        var running = UsesSystemPackageNginx(instance)
-            ? await IsSystemdNginxActiveAsync(cancellationToken)
-            : instance.ManagementMode == WebServerManagementMode.Managed
-                ? IsManagedNginxRunning(GetManagedLayout())
-                : IsNginxRunning(instance.ExecutablePath);
-        return new WebServerStatusDto(instanceId, running ? WebServerRuntimeState.Running : WebServerRuntimeState.Stopped);
+        var running = await RunningAsync(instance, cancellationToken);
+        return new WebServerStatusDto(instanceId, running switch
+        {
+            true => WebServerRuntimeState.Running,
+            false => WebServerRuntimeState.Stopped,
+            null => WebServerRuntimeState.Unknown
+        });
     }
 
     public async Task<WebServerConfigTestResultDto?> TestConfigurationAsync(string instanceId, CancellationToken cancellationToken)

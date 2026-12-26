@@ -186,7 +186,9 @@ internal sealed partial class NginxWebServerManager
 
     private async Task<CommandResult> StartManagedAsync(ManagedLayout layout, CancellationToken cancellationToken)
     {
-        if (IsManagedNginxRunning(layout)) return new CommandResult(true, "");
+        var running = await ManagedRunningAsync(layout, cancellationToken);
+        if (running is null) return new CommandResult(false, "Nginx runtime status unavailable.");
+        if (running.Value) return new CommandResult(true, "");
         var test = await RunNginxAsync(layout.ExecutablePath, ManagedArguments(layout, ["-t"]), cancellationToken);
         if (!test.Success) return test;
         var start = await RunNginxAsync(layout.ExecutablePath, ManagedArguments(layout, []), cancellationToken);

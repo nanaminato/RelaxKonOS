@@ -174,12 +174,9 @@ internal sealed partial class NginxWebServerManager
     {
         var testProblem = await TestConfigurationAsync(instance, cancellationToken);
         if (testProblem is not null) return testProblem;
-        var running = UsesSystemPackageNginx(instance)
-            ? await IsSystemdNginxActiveAsync(cancellationToken)
-            : instance.ManagementMode == WebServerManagementMode.Managed
-                ? IsManagedNginxRunning(GetManagedLayout())
-                : IsNginxRunning(instance.ExecutablePath);
-        if (!running) return null;
+        var running = await RunningAsync(instance, cancellationToken);
+        if (running is null) return "webserver.site_reload_failed";
+        if (!running.Value) return null;
         if (UsesSystemPackageNginx(instance))
         {
             var helper = await RunSystemdNginxOperationAsync("reload", cancellationToken);
