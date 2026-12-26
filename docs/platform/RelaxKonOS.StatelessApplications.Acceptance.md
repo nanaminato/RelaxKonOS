@@ -1080,3 +1080,16 @@ Windows x64 Server ZIP SHA-256 为 9256a9cf3095e6fbc0211228833c7f212a0a574d71e44
 Ubuntu 私有 systemd 使用 Linux x64 Server ZIP 7a3b4fd2fdff06ab2449e30d85285a3947390ee3521ac0a306198909c73548dc。此次修改 Core 内的订阅调度和写入事务，按 151 版方法加载完整候选包。宿主继续运行原服务，PID 未变。
 
 [实测](../../Tests/Server/subscription-systemd-live.py)用 inotify 等待真实 HTTPS 下载结果写完暂存文件后撤权。执行程序返回 75，原草稿逐字节不变，无暂存残留、写入意图或刷新回执。原时段仍归 mihomo.fetch.offline，状态为 Failed。其余下载中撤权、中断结案、回执提交失败与重启接回场景通过。主机存储测试另行断言在校验返回后持有发布锁时复查授权，授权有效时正常完成。已登记的写入意图不因后续撤权自动取消。
+
+## 161–162 版 WindowsSystem 订阅刷新
+
+本次改动涉及 Core、独立服务入口和部署权限，需要完整 Windows x64 Server 包。Windows 11 Home 隔离虚拟机使用 PowerShell 7。桌面卸载预览四模式、Android 服务名称契约、代理驻留、宿主存储、代理配置、订阅恢复及订阅边界测试通过。
+
+| 版本和模式 | 实测结果 |
+| --- | --- |
+| 161 WindowsSystem | 已复现安装器创建空 engines\mihomo 后卸载器按保留运行时拒绝清空。核实无运行时后只删除本轮创建的三个空目录，按 ID 清理。162 起只在 engines 上设置继承权限 |
+| 162 WindowsSystem，启用 Guardian | 六服务运行和 Core 恢复、保留重装及身份稳定通过。保留 Guardian 时因卸载器仍绑定旧脚本摘要而拒绝。未放宽检查，163 同步更新摘要并增加发布前回归 |
+| 162 WindowsSystem，关闭 Guardian | [订阅独立运行验收](../../Tests/Deployment/WindowsSubscriptionAcceptance.ps1)通过。使用空白回环安装、内置 Proxy、无现有策略，指定包目录、安装 ID 和 ConfirmMachineChanges。策略存在时保留和清空两项卸载均拒绝，Core 和订阅服务进程未变。停服期间独立服务只将授权的原 Core 下载标为 Failed，未改变模块选择。管理员核对有效授权返回 78，撤权后返回 0。Core 接回后将原离线下载标为 Failed，原三条操作保持唯一，健康检查通过 |
+| WindowsUser | 本轮仅运行契约、拒绝交互启动和安装脚本模拟。个人版不注册订阅服务，未重复 UAC 整机验收 |
+
+162 包 ZIP SHA-256 为 8d1e85122a0432eb2958285259e2b50aa1b12b98f74c48c9dca2cf00a0ea349b。三条独立测试记录用于模拟下载中断，无关联订阅、URL 或私密材料。上述结果仅证明实际服务和 Core 在授权范围内接管既有时段，未覆盖 Windows 真实 HTTPS 下载、原生校验或写入草稿。
