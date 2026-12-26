@@ -57,14 +57,34 @@ class NativeNginxHttpTest {
         assertThrows(IllegalArgumentException::class.java) { NativeNginxWire.instances(list.toString()) }
     }
     @Test fun scopedReviewAndImmutableReceipt() = runTest {
-        val target = NginxNameTarget(id, "ns_$id", "nf_$id", "original.example.test")
-        val intent = NginxNameIntent("ni_$id", target, "changed.example.test")
+        val target = NginxFieldTarget(id, "ns_$id", "nf_$id", NginxField.ServerName, "original.example.test")
+        val intent = NginxFieldIntent("ni_$id", target, "changed.example.test")
+        roundTrip(intent, "serverName", "ServerName")
+    }
+
+    @Test fun scopedPortReviewAndReceipt() = runTest {
+        val payload = sites.replace(read, read.dropLast(1) + """,{"action":"previewPort","availability":"allowed","reasonCode":null}]""")
+            .replace("[::]:443", "127.0.0.1:18084").replace(""""explicitTls":true""", """"explicitTls":false""")
+        val target = NativeNginxWire.sites(payload).rows.single().targets.single()
+        assertEquals(NginxField.ListenPort, target.kind)
+        for (bad in listOf("18084", "01805", "1023", "65536", "-1080", "0.0.0.0:18085", "１２３４")) {
+            assertFalse(target.valid(bad))
+        }
+        for (malformed in listOf(payload.replace("127.0.0.1:", "0.0.0.0:"),
+                payload.replace(""""isIncluded":false""", """"isIncluded":true"""),
+                payload.replace(""""explicitTls":false""", """"explicitTls":true"""))) {
+            assertThrows(IllegalArgumentException::class.java) { NativeNginxWire.sites(malformed) }
+        }
+        roundTrip(NginxFieldIntent("ni_$id", target, "18085"), "listenPort", "ListenPort")
+    }
+
+    private suspend fun roundTrip(intent: NginxFieldIntent, kind: String, label: String) {
         val operation = "12345678-1234-1234-1234-123456789abc"
         val expires = java.time.Instant.parse("2030-10-29T12:00:00Z")
         val review = "nr_" + expires.epochSecond.toString(16).padStart(16,'0') + id
         val diff = """{"reviewId":"$review","expectedRevision":"$id","expiresAtUtc":"$expires","firstLine":2,"lastLine":2,
-            "requiresReload":true,"differences":[{"field":"ServerName","redacted":false,
-            "before":"original.example.test","after":"changed.example.test"}]}"""
+            "requiresReload":true,"differences":[{"field":"$label","redacted":false,
+            "before":"${intent.target.before}","after":"${intent.after}"}]}"""
         val receipt = """{"operationId":"$operation","outcome":"verified","stage":"Verified","switched":true,
             "validationPassed":true,"reloadConfirmed":true,"probePassed":true,"refreshRequired":true}"""
         val requests = mutableListOf<Pair<String,String>>()
@@ -81,9 +101,9 @@ class NativeNginxHttpTest {
         try {
             val api = RelaxKonApi("test", "test")
             val url = "http://127.0.0.1:${server.address.port}"
-            val plan = (api.previewNativeName(url, "test", intent) as ApiResult.Success).value
-            val result = (api.applyNativeName(url, "test", plan, operation) as ApiResult.Success).value
-            assertEquals(result, (api.nativeNameReceipt(url,"test",operation) as ApiResult.Success).value)
+            val plan = (api.previewNativeField(url, "test", intent) as ApiResult.Success).value
+            val result = (api.applyNativeField(url, "test", plan, operation) as ApiResult.Success).value
+            assertEquals(result, (api.nativeFieldReceipt(url,"test",operation) as ApiResult.Success).value)
             assertFalse(result.pending)
             val path = "$root/ni_$id/sites"
             assertEquals(listOf("POST $path/preview Bearer test", "POST $path Bearer test",
@@ -91,9 +111,15 @@ class NativeNginxHttpTest {
             val applied = JSONObject(requests[1].second)
             assertEquals(review, applied.getString("reviewId"))
             assertEquals(JSONObject(requests[0].second).toString(), applied.getJSONObject("intent").toString())
-            assertEquals("serverName", applied.getJSONObject("intent").getJSONArray("changes").getJSONObject(0).getString("kind"))
+            val field = applied.getJSONObject("intent").getJSONArray("changes").getJSONObject(0)
+            assertEquals(kind, field.getString("kind"))
+            assertEquals(intent.target.field, field.getString("fieldRef"))
+            if (kind == "listenPort") {
+                assertEquals(18085, field.get("port"))
+                assertFalse(field.has("name"))
+            }
             assertTrue(requests[2].second.isEmpty())
-            assertThrows(IllegalArgumentException::class.java) { NativeNginxWire.review(intent, diff.replace("changed.", "bad.")) }
+            assertThrows(IllegalArgumentException::class.java) { NativeNginxWire.review(intent, diff.replace(intent.after, "bad.example")) }
             assertThrows(IllegalArgumentException::class.java) { NativeNginxWire.receipt(operation, receipt.replace("true", "false")) }
         } finally { server.stop(0) }
     }

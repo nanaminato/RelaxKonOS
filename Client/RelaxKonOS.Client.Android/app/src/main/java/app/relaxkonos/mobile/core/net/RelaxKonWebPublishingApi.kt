@@ -8,9 +8,9 @@ import app.relaxkonos.mobile.core.net.RelaxKonHttpTransport.webPublishingRead
 interface RelaxKonWebPublishingGateway {
     suspend fun previewPublication(serverUrl: String, accessToken: String, intent: PublicationIntent): ApiResult<PublicationReview>
     suspend fun commitPublication(serverUrl: String, accessToken: String, review: PublicationReview): ApiResult<WebServerSite?>
-    suspend fun previewNativeName(serverUrl: String, accessToken: String, intent: NginxNameIntent): ApiResult<NginxNameReview>
-    suspend fun applyNativeName(serverUrl: String, accessToken: String, review: NginxNameReview, id: String): ApiResult<NginxNameReceipt>
-    suspend fun nativeNameReceipt(serverUrl: String, accessToken: String, id: String): ApiResult<NginxNameReceipt>
+    suspend fun previewNativeField(serverUrl: String, accessToken: String, intent: NginxFieldIntent): ApiResult<NginxFieldReview>
+    suspend fun applyNativeField(serverUrl: String, accessToken: String, review: NginxFieldReview, id: String): ApiResult<NginxFieldReceipt>
+    suspend fun nativeFieldReceipt(serverUrl: String, accessToken: String, id: String): ApiResult<NginxFieldReceipt>
     suspend fun nativeNginx(serverUrl: String, accessToken: String): ApiResult<NginxObservation<NginxInstance>>
     suspend fun nativeNginxSites(serverUrl: String, accessToken: String, ref: String): ApiResult<NginxObservation<NginxSite>>
     suspend fun discoverWebServers(serverUrl: String, accessToken: String): ApiResult<List<WebServer>>
@@ -84,14 +84,14 @@ internal object RelaxKonWebPublishingApi : RelaxKonWebPublishingGateway {
     override suspend fun commitPublication(serverUrl: String, accessToken: String, review: PublicationReview) =
         webPublishingCall("POST", serverUrl, WebPublishingRoutes.publications(review.intent.instance) + "/commit",
             accessToken, review.commit()) { PublicationWire.result(review.intent, it) }
-    override suspend fun previewNativeName(serverUrl: String, accessToken: String, intent: NginxNameIntent) =
+    override suspend fun previewNativeField(serverUrl: String, accessToken: String, intent: NginxFieldIntent) =
         webPublishingCall("POST", serverUrl, WebPublishingRoutes.nativeNginxSites(intent.instance) + "/preview",
             accessToken, intent.body()) { NativeNginxWire.review(intent,it) }
-    override suspend fun applyNativeName(serverUrl: String, accessToken: String, review: NginxNameReview, id: String) =
+    override suspend fun applyNativeField(serverUrl: String, accessToken: String, review: NginxFieldReview, id: String) =
         webPublishingCall("POST", serverUrl, WebPublishingRoutes.nativeNginxSites(review.intent.instance), accessToken,
             JsonBody().string("operationId", InstallationRoutes.canonicalId(id)).string("reviewId", review.reviewId)
                 .objectField("intent", review.intent.body())) { NativeNginxWire.receipt(id,it) }
-    override suspend fun nativeNameReceipt(serverUrl: String, accessToken: String, id: String) =
+    override suspend fun nativeFieldReceipt(serverUrl: String, accessToken: String, id: String) =
         webPublishingRead(serverUrl, accessToken, WebPublishingRoutes.nativeNginx() + "/operations/" +
             InstallationRoutes.canonicalId(id)) { NativeNginxWire.receipt(id,it) }
     override suspend fun nativeNginx(serverUrl: String, accessToken: String) =

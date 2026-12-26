@@ -68,7 +68,7 @@ fun WebsitesScreen(onBack: (() -> Unit)?, modifier: Modifier = Modifier, initial
         }
         if (section == "native") {
             androidx.compose.runtime.key(container.activeSession, viewModel.sessionEpoch) {
-                container.activeSession?.let { NativeNginxScreen(it, container.webServers) }
+                container.activeSession?.let { NativeNginxScreen(it, container.webServers, container.nativeNginx, container.elevationAnswers) }
             }
             return@WorkspaceColumn
         }

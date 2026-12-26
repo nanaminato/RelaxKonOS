@@ -6,22 +6,41 @@ import org.json.JSONObject
 data class NginxObservation<T>(val coverage: String, val rows: List<T>)
 data class NginxInstance(val ref: String, val processState: String)
 data class NginxSite(val names: List<String?>, val listeners: List<String?>, val explicitTls: Boolean,
-    val rename: NginxNameTarget? = null)
-data class NginxNameTarget(val revision: String, val site: String, val field: String, val before: String)
-data class NginxNameIntent(val instance: String, val target: NginxNameTarget, val after: String) {
+    val targets: List<NginxFieldTarget> = emptyList())
+enum class NginxField { ServerName, ListenPort }
+data class NginxFieldTarget(val revision: String, val site: String, val field: String, val kind: NginxField, val before: String) {
+    fun valid(value: String): Boolean = when (kind) {
+        NginxField.ServerName -> value != before && value.length in 1..253 &&
+            value.all { it in "abcdefghijklmnopqrstuvwxyz0123456789.-" }
+        NginxField.ListenPort -> validPort(value) && before != "127.0.0.1:$value"
+    }
+    companion object {
+        fun validPort(value: String) = value.length in 4..5 && value.first() != '0' &&
+            value.all { it in '0'..'9' } && value.toInt() in 1024..65535
+    }
+}
+data class NginxFieldIntent(val instance: String, val target: NginxFieldTarget, val value: String) {
+    val after get() = when (target.kind) {
+        NginxField.ServerName -> value
+        NginxField.ListenPort -> "127.0.0.1:$value"
+    }
     fun body(): JsonBody {
-        require(after != target.before && after.length in 1..253 && after.all { it in "abcdefghijklmnopqrstuvwxyz0123456789.-" })
-        val change = JSONObject().put("kind", "serverName").put("fieldRef", target.field).put("name", after)
+        require(target.valid(value))
+        val change = JSONObject().put("fieldRef", target.field)
+        when (target.kind) {
+            NginxField.ServerName -> change.put("kind", "serverName").put("name", value)
+            NginxField.ListenPort -> change.put("kind", "listenPort").put("port", value.toInt())
+        }
         return JsonBody().string("kind", "update").string("expectedRevision", target.revision)
             .string("siteRef", target.site).raw("changes", org.json.JSONArray().put(change).toString())
     }
-    override fun toString() = "NginxNameIntent"
+    override fun toString() = "NginxFieldIntent"
 }
-data class NginxNameReview(val intent: NginxNameIntent, val reviewId: String, val expires: Instant,
+data class NginxFieldReview(val intent: NginxFieldIntent, val reviewId: String, val expires: Instant,
     val reload: Boolean, val first: Int, val last: Int) {
-    override fun toString() = "NginxNameReview"
+    override fun toString() = "NginxFieldReview"
 }
-data class NginxNameReceipt(val id: String, val outcome: String) {
+data class NginxFieldReceipt(val id: String, val outcome: String) {
     val pending get() = outcome in setOf("inProgress", "recoveryRequired", "unconfirmed")
 }
 
@@ -63,22 +82,22 @@ internal object NativeNginxWire {
         return NginxObservation(coverage, result)
     }
 
-    fun review(intent: NginxNameIntent, payload: String): NginxNameReview {
+    fun review(intent: NginxFieldIntent, payload: String): NginxFieldReview {
         val json = JSONObject(payload)
         val id = (json.get("reviewId") as String).also { require(it.matches(Regex("nr_[a-f0-9]{80}"))) }
         val expiry = Instant.parse(json.get("expiresAtUtc") as String)
         require(expiry.epochSecond == id.substring(3, 19).toLong(16))
         val change = json.rows("differences").single()
-        require(change.get("field") == "ServerName" && change.get("redacted") == false
+        require(change.get("field") == intent.target.kind.name && change.get("redacted") == false
             && change.get("before") == intent.target.before && change.get("after") == intent.after
             && json.get("expectedRevision") == intent.target.revision)
         val first = json.get("firstLine") as Int
         val last = json.get("lastLine") as Int
         require(first > 0 && last >= first)
-        return NginxNameReview(intent, id, expiry, json.get("requiresReload") as Boolean, first, last)
+        return NginxFieldReview(intent, id, expiry, json.get("requiresReload") as Boolean, first, last)
     }
 
-    fun receipt(id: String, payload: String): NginxNameReceipt {
+    fun receipt(id: String, payload: String): NginxFieldReceipt {
         val json = JSONObject(payload)
         require(json.get("operationId") == id)
         val outcome = json.get("outcome") as String
@@ -97,7 +116,7 @@ internal object NativeNginxWire {
             "inProgress", "recoveryRequired", "unconfirmed" -> true
             else -> false
         })
-        return NginxNameReceipt(id, outcome)
+        return NginxFieldReceipt(id, outcome)
     }
 
     fun sites(payload: String): NginxObservation<NginxSite> {
@@ -129,13 +148,23 @@ internal object NativeNginxWire {
             values("roots")
             values("locations")
             val names = values("names")
-            val rename = if (row.rows("actions").any { it.get("action") == "previewName" && it.get("availability") == "allowed" }) {
-                val field = row.rows("names").single()
+            val listeners = values("listeners")
+            val tls = row.get("explicitTls") as Boolean
+            val targets = mutableListOf<NginxFieldTarget>()
+            fun offer(action: String, key: String, kind: NginxField, displayed: List<String?>) {
+                if (row.rows("actions").none { it.get("action") == action && it.get("availability") == "allowed" }) return
+                val field = row.rows(key).single()
                 require(field.get("isIncluded") == false && field.get("isInherited") == false)
-                NginxNameTarget(requireNotNull(revision), row.ref("siteRef","ns_"), field.ref("fieldRef","nf_"),
-                    requireNotNull(names.single()))
-            } else null
-            NginxSite(names, values("listeners"), row.get("explicitTls") as Boolean, rename)
+                val before = requireNotNull(displayed.single())
+                if (kind == NginxField.ListenPort) {
+                    require(!tls && before.startsWith("127.0.0.1:") && NginxFieldTarget.validPort(before.substringAfter(':')))
+                }
+                targets += NginxFieldTarget(requireNotNull(revision), row.ref("siteRef","ns_"),
+                    field.ref("fieldRef","nf_"), kind, before)
+            }
+            offer("previewName", "names", NginxField.ServerName, names)
+            offer("previewPort", "listeners", NginxField.ListenPort, listeners)
+            NginxSite(names, listeners, tls, targets)
         }
         require(rows.isEmpty() || coverage in setOf("complete", "partial"))
         return NginxObservation(coverage, rows)

@@ -55,16 +55,16 @@ class NativeNginxRepository(
             .also { verify(owner) }
     }
 
-    suspend fun preview(owner: SessionState.Active, intent: NginxNameIntent): ApiResult<NginxNameReview> {
+    suspend fun preview(owner: SessionState.Active, intent: NginxFieldIntent): ApiResult<NginxFieldReview> {
         verify(owner)
         check(pending(owner) == null)
         return session.authenticated { url, token ->
             verify(owner)
-            gateway.previewNativeName(url, token, intent)
+            gateway.previewNativeField(url, token, intent)
         }.also { verify(owner) }
     }
 
-    suspend fun confirm(owner: SessionState.Active, review: NginxNameReview, provider: ElevationAnswerProvider) = mutex.withLock {
+    suspend fun confirm(owner: SessionState.Active, review: NginxFieldReview, provider: ElevationAnswerProvider) = mutex.withLock {
         verify(owner)
         check(pending(owner) == null && review.expires > Instant.now())
         if (elevations.elevateHost("nginxConfigurationWrite", review.intent.instance, provider, tryAutomatic = true)
@@ -89,7 +89,7 @@ class NativeNginxRepository(
             }
             verify(owner)
             dispatched = true
-            gateway.applyNativeName(url, token, review, id)
+            gateway.applyNativeField(url, token, review, id)
         }
         verify(owner)
         if (response is ApiResult.Success) finish(owner, id, response) else if (dispatched) lookup(owner, id) else response
@@ -97,16 +97,16 @@ class NativeNginxRepository(
 
     suspend fun query(owner: SessionState.Active) = mutex.withLock { lookup(owner, requireNotNull(pending(owner))) }
 
-    private suspend fun lookup(owner: SessionState.Active, id: String): ApiResult<NginxNameReceipt> {
+    private suspend fun lookup(owner: SessionState.Active, id: String): ApiResult<NginxFieldReceipt> {
         verify(owner)
         val result = session.authenticated { url, token ->
             verify(owner)
-            gateway.nativeNameReceipt(url, token, id)
+            gateway.nativeFieldReceipt(url, token, id)
         }
         return finish(owner, id, result)
     }
 
-    private suspend fun finish(owner: SessionState.Active, id: String, result: ApiResult<NginxNameReceipt>): ApiResult<NginxNameReceipt> {
+    private suspend fun finish(owner: SessionState.Active, id: String, result: ApiResult<NginxFieldReceipt>): ApiResult<NginxFieldReceipt> {
         verify(owner)
         if (result is ApiResult.Success) {
             require(result.value.id == id)

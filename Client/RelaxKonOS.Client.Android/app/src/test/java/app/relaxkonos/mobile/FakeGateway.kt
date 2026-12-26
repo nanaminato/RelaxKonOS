@@ -9,9 +9,9 @@ import app.relaxkonos.mobile.core.net.DeploymentSnapshot
 import app.relaxkonos.mobile.core.net.DeploymentRuntime
 import app.relaxkonos.mobile.core.net.DeploymentTemplate
 import app.relaxkonos.mobile.core.net.AuthTokens
-import app.relaxkonos.mobile.core.net.NginxNameReceipt
-import app.relaxkonos.mobile.core.net.NginxNameReview
-import app.relaxkonos.mobile.core.net.NginxNameIntent
+import app.relaxkonos.mobile.core.net.NginxFieldReceipt
+import app.relaxkonos.mobile.core.net.NginxFieldReview
+import app.relaxkonos.mobile.core.net.NginxFieldIntent
 import app.relaxkonos.mobile.core.net.NginxObservation
 import app.relaxkonos.mobile.core.net.NginxInstance
 import app.relaxkonos.mobile.core.net.NginxSite
@@ -432,9 +432,9 @@ class FakeGateway : RelaxKonGateway {
     override suspend fun webServerStatus(serverUrl: String, accessToken: String, instanceId: String) = onWebStatus(instanceId)
     var onWebLifecycle: (String, WebServerAction, String) -> ApiResult<WebServerOperation> = { _, _, _ -> ApiResult.Transport(null) }
     var onWebOperation: (String) -> ApiResult<WebServerOperation> = { ApiResult.Transport(null) }
-    override suspend fun previewNativeName(serverUrl: String, accessToken: String, intent: NginxNameIntent): ApiResult<NginxNameReview> = ApiResult.Transport(null)
-    override suspend fun applyNativeName(serverUrl: String, accessToken: String, review: NginxNameReview, id: String): ApiResult<NginxNameReceipt> = ApiResult.Transport(null)
-    override suspend fun nativeNameReceipt(serverUrl: String, accessToken: String, id: String): ApiResult<NginxNameReceipt> = ApiResult.Transport(null)
+    override suspend fun previewNativeField(serverUrl: String, accessToken: String, intent: NginxFieldIntent): ApiResult<NginxFieldReview> = ApiResult.Transport(null)
+    override suspend fun applyNativeField(serverUrl: String, accessToken: String, review: NginxFieldReview, id: String): ApiResult<NginxFieldReceipt> = ApiResult.Transport(null)
+    override suspend fun nativeFieldReceipt(serverUrl: String, accessToken: String, id: String): ApiResult<NginxFieldReceipt> = ApiResult.Transport(null)
     override suspend fun nativeNginx(serverUrl: String, accessToken: String): ApiResult<NginxObservation<NginxInstance>> =
         ApiResult.Transport(null)
     override suspend fun nativeNginxSites(serverUrl: String, accessToken: String, ref: String): ApiResult<NginxObservation<NginxSite>> =

@@ -1,7 +1,8 @@
 package app.relaxkonos.mobile.ui.manage.websites
 
 import androidx.compose.material3.*
-import app.relaxkonos.mobile.ui.common.appContainer
+import app.relaxkonos.mobile.data.NativeNginxRepository
+import app.relaxkonos.mobile.data.ElevationAnswerProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.*
@@ -13,15 +14,14 @@ import app.relaxkonos.mobile.data.WebServerRepository
 import app.relaxkonos.mobile.ui.common.SectionCard
 
 @Composable
-internal fun NativeNginxScreen(owner: SessionState.Active, repository: WebServerRepository) {
+internal fun NativeNginxScreen(owner: SessionState.Active, repository: WebServerRepository,
+    changes: NativeNginxRepository, answers: ElevationAnswerProvider) {
     var refresh by remember { mutableIntStateOf(0) }
-    val dependencies = appContainer()
-    val changes = dependencies.nativeNginx
     val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(owner.privilegedOperations) }
     var message by remember { mutableIntStateOf(0) }
-    var review by remember { mutableStateOf<NginxNameReview?>(null) }
+    var review by remember { mutableStateOf<NginxFieldReview?>(null) }
     var locked by remember { mutableStateOf(false) }
     suspend fun observePending() {
         try { pending = changes.pending(owner); locked = false }
@@ -48,7 +48,7 @@ internal fun NativeNginxScreen(owner: SessionState.Active, repository: WebServer
             }
         }
     }
-    fun complete(result: ApiResult<NginxNameReceipt>) {
+    fun complete(result: ApiResult<NginxFieldReceipt>) {
         val receipt = (result as? ApiResult.Success)?.value
         message = when (receipt?.outcome) {
             "verified" -> R.string.nginx_native_verified
@@ -68,7 +68,7 @@ internal fun NativeNginxScreen(owner: SessionState.Active, repository: WebServer
             confirmButton = {
                 Button(onClick = {
                     review = null
-                    perform { complete(changes.confirm(owner, plan, dependencies.elevationAnswers)) }
+                    perform { complete(changes.confirm(owner, plan, answers)) }
                 }) { Text(stringResource(R.string.nginx_native_confirm)) }
             })
     }
@@ -108,12 +108,15 @@ internal fun NativeNginxScreen(owner: SessionState.Active, repository: WebServer
                                 style = MaterialTheme.typography.titleSmall)
                             Text(row.listeners.joinToString { it ?: hidden }.ifEmpty { stringResource(R.string.nginx_native_implicit) })
                             if (row.explicitTls) Text(stringResource(R.string.nginx_native_tls))
-                            if (owner.privilegedOperations && !locked && pending == null) row.rename?.let { target ->
+                            if (owner.privilegedOperations && !locked && pending == null) for (target in row.targets) {
                                 var value by remember(target) { mutableStateOf("") }
                                 OutlinedTextField(value, { value = it.trim() }, singleLine = true, enabled = !busy,
-                                    label = { Text(stringResource(R.string.nginx_native_name)) })
-                                Button(enabled = !busy && value.isNotBlank() && value != target.before, onClick = {
-                                    val intent = NginxNameIntent(selected, target, value)
+                                    label = { Text(stringResource(when (target.kind) {
+                                        NginxField.ServerName -> R.string.nginx_native_name
+                                        NginxField.ListenPort -> R.string.nginx_native_port
+                                    })) })
+                                Button(enabled = !busy && target.valid(value), onClick = {
+                                    val intent = NginxFieldIntent(selected, target, value)
                                     perform {
                                         review = (changes.preview(owner, intent) as? ApiResult.Success)?.value
                                         if (review == null) message = R.string.nginx_native_failed
