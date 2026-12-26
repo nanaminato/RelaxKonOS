@@ -27,7 +27,7 @@
 - 在 Ubuntu 使用非 root 测试账号运行 [Linux 验收脚本](../../Tests/Deployment/linux_user_stateless_acceptance.sh)。参数依次为发行包 ZIP、可信摘要、`true` 和可选的 `--authenticated`。每次出现 `Ready for private PAM input` 时从标准输入读取同一测试账号的一行密码。请求发送前核对 Unix 套接字的对端 PID、UID 和可执行文件。当前脚本在清空后还会以第二个设备身份登录并切回首个设备，启用 Guardian 时共六次登录，关闭时共四次。勿在参数或日志里传递口令。脚本只清理本次生成的临时 XDG 根。
 - 在空白 Windows 虚拟机上使用 [Windows 验收脚本](../../Tests/Deployment/WindowsStatelessAcceptance.ps1)，以 `-Bundle` 指向完整解包目录，指定 `-Mode windowsSystem` 或 `-Mode windowsUser` 和 `-ConfirmMachineChanges`。分别使用管理员与普通权限，个人版由交互用户确认 UAC。测试会删除本次创建的实例及数据，检测到已有安装时拒绝运行。
 
-- [Linux 系统版验收脚本](../../Tests/Deployment/linux_system_stateless_acceptance.sh) 仅用于明确允许删除现有安装及数据的测试机。使用已核验的解包目录、预期当前版本、`--confirm-purge-and-reinstall`。脚本要求现有测试机采用 LAN 5000、已开启 Docker 和 Guardian，重装文件权限改用 restricted。06 包实测 Nginx、Squid、Docker 主进程未变，Mihomo 与 sing-box 维持原停用状态。未向外部服务写入业务配置。
+- [Linux 系统版验收脚本](../../Tests/Deployment/linux_system_stateless_acceptance.sh) 仅用于明确允许删除现有安装及数据的测试机。使用已核验的解包目录、预期当前版本、`--confirm-purge-and-reinstall`。脚本要求现有测试机采用 LAN 5000、已开启 Docker 和 Guardian，重装文件权限改用 restricted。当前验收包与安装版本不同时，先按原安装 ID 执行系统升级并核对原身份，再使用同版本卸载器。06 包实测 Nginx、Squid、Docker 主进程未变，Mihomo 与 sing-box 维持原停用状态。未向外部服务写入业务配置。
 - [系统版 HTTP 验收](../../Tests/Deployment/linux_system_authenticated.py) 在测试机本地核实 Core 可执行文件和回环 TCP 对端后登录。06 包下 13 个读取接口返回 200。以下按实际观察结果判定。
 
 ### 系统版升级与专项实测
@@ -1297,3 +1297,15 @@ Ubuntu 26.04 LTS x64 普通用户运行 [LinuxUser 验收脚本](../../Tests/Dep
 - 通过真实服务和三个定时器的归属及停止检查。保留 Guardian 时，原进程和受监护进程心跳持续，平台程序缺席三个看门狗周期，确认 Core 没有被重新拉起。两种重装均接回原负载，修改端点被拒。停服期间独立证书服务完成一次受保护扫描，没有发起真实 CA 申请。
 - 显式选择 Mihomo 仅检查无残留，未卸载真实代理。组件回执在平台计划之外单独核对。相同内容替换组件检查点、终止实际维护进程后的未决意图、部署环境混入额外组件均未导致继续清理。模块状态和归属保留。
 - 计划 `uplan-9fc48ca7da1640d2bdc3c622ee3a5376` 通过测试包装命令在删除程序后写入一条未决容器操作。平台程序完成、平台数据失败，错误码 `uninstall.system_purge_drift`。确认安装记录标为已卸载，原三个身份字段保存在 0600 文件中。撤销测试行后直接重装，安装 ID 和三个字段不变。最终计划 `uplan-c98a92db134d49c9a90d408a21aa2b33` 清空成功。没有在宿主制造未决事务或中断维护进程。
+
+### 181 版 Ubuntu 测试宿主升级、清空与保留重装
+
+在授权清空的 Ubuntu 26.04 LTS x64 测试宿主上运行 [系统版验收脚本](../../Tests/Deployment/linux_system_stateless_acceptance.sh)。传入核验后的 181 版发布目录、`0.3.0-dev.stateless148` 和 `--confirm-purge-and-reinstall`。旧版受管证书目录为空，初始清空预检通过。升级后复核原安装 ID、JWT、审计密钥及实例标识的摘要，均未变化。核对实际安装的卸载器与包内文件相同。安装 ID 不匹配与保留 Guardian 同时选择 FRP 卸载均在停服前拒绝。
+
+| 系统版计划 | 阶段 | 结果 |
+| --- | --- | --- |
+| `uplan-c495010c8ff540c08a00a07e830695cc` | 6 | 移除 Guardian 和平台，清空后重装，四项身份全部更新 |
+| `uplan-8243bd95da4a460b82f04c33adff3451` | 5 | 保留数据，重装后原测试文件和四项身份均未变 |
+| `uplan-6971c95b90554263bb62b505d6205f5e` | 6 | 再次清空并重装，原测试文件消失，四项身份再次更新 |
+
+未决事务与内嵌 Mihomo 目录均在停服前阻止清空。每次清空核对四个系统服务和三组定时器及关联服务文件已移除。每次重装核对四个系统服务和三组定时器处于活动及启用状态，回环健康检查成功。Nginx、Squid、Docker、Mihomo、sing-box 的 MainPID、ActiveState 与 UnitFileState 在验收检查点均与初始快照相同。最终保留已安装的 181 版，Core PID 282790，LAN 5000、Guardian 和 Docker 访问已启用，文件权限为 restricted。

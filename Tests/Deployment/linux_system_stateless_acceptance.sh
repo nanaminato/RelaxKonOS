@@ -34,7 +34,10 @@ print(state["installationId"], *(hashlib.sha256(keys[n].encode()).hexdigest()
 PY
 }
 healthy() {
-    systemctl is-active --quiet relaxkonos-certificate-renewal.timer
+    for job in certificate-renewal postgresql-backup subscription-refresh; do
+        systemctl is-active --quiet "relaxkonos-$job.timer"
+        systemctl is-enabled --quiet "relaxkonos-$job.timer"
+    done
     for name in "${units[@]}"; do
         systemctl is-active --quiet "$name"
         systemctl is-enabled --quiet "$name"
@@ -57,10 +60,27 @@ refuse() {
     [[ $(systemctl show "${units[@]}" -p MainPID) == "$pids" ]]
     healthy
 }
+verify_removal() {
+    python3 -I -c '
+import json,re,sys
+r, = [json.loads(row.removeprefix("uninstall-execution ")) for row in sys.stdin if row.startswith("uninstall-execution ")]
+plan, revision = r["planId"], r["planRevision"]
+assert re.fullmatch("uplan-[0-9a-f]{32}",plan) and re.fullmatch("[0-9a-f]{64}",revision)
+assert r["succeeded"] and not r["failed"] and not r["notExecuted"]
+expected = [("FreezeConflictingWrites",plan),("ReverifyPlanRevision",revision),("VerifyRetainedIndependence",plan),
+            ("RemovePrograms","executor.guardian"),("RemovePrograms","platform.binaries")]
+if sys.argv[1]=="delete":
+    expected.append(("CleanPlatformData","platform.data"))
+assert [(s["stage"],s["targetId"],s["status"]) for s in r["completed"]] == [(stage,t,"Completed") for stage,t in expected]
+print("PASS system receipt",plan,sys.argv[1],len(expected))
+' "$1"
+}
 purge() {
-    bash "$remove" --non-interactive --remove-data --expected-installation-id "$1"
+    bash "$remove" --non-interactive --remove-data --expected-installation-id "$1" | verify_removal delete
     [[ ! -e $program && ! -e $data && ! -e /etc/relaxkonos/server.env && ! -e /etc/relaxkonos/guardian.env ]]
-    [[ ! -e /etc/systemd/system/relaxkonos-certificate-renewal.timer && ! -e /etc/systemd/system/relaxkonos-certificate-renewal.service ]]
+    for job in certificate-renewal postgresql-backup subscription-refresh; do
+        [[ ! -e /etc/systemd/system/relaxkonos-$job.timer && ! -e /etc/systemd/system/relaxkonos-$job.service ]]
+    done
     for name in "${units[@]}"; do
         [[ ! -e /etc/systemd/system/$name.service ]]
         [[ $(systemctl show "$name" -p LoadState --value) == not-found ]]
@@ -74,6 +94,13 @@ different() {
 healthy
 initial=$(identity "$expected")
 read -ra old <<< "$initial"
+if [[ $expected != "$version" ]]; then
+    bash "$install" --mode system --action upgrade --non-interactive --bundle "$bundle" --expected-installation-id "${old[0]}"
+    healthy
+    [[ $(identity "$version") == "$initial" ]]
+    echo "PASS upgraded active release and retained installation identity before coordinated removal"
+fi
+cmp "$remove" "$program/current/deployment/bootstrap/uninstall-relaxkonos.sh"
 refuse 65 --expected-installation-id rki-00000000000000000000000000000000 --remove-data
 refuse 66 --keep-guardian --remove-components frp --expected-installation-id "${old[0]}"
 echo 'PASS identity mismatch and dependent Guardian refused before stop'
@@ -96,7 +123,7 @@ refuse 66 --remove-data --expected-installation-id "${current[0]}"
 rmdir "$data/managed-mihomo"
 echo 'PASS pending transaction and nested component refused before stop'
 printf 'retained\n' > "$data/acceptance-sentinel"
-bash "$remove" --non-interactive --expected-installation-id "${current[0]}"
+bash "$remove" --non-interactive --expected-installation-id "${current[0]}" | verify_removal retain
 [[ ! -e $program && $(wc -l < "$data/deployment/server.env") == 3 && $(stat -c %a "$data/deployment/server.env") == 600 ]]
 reinstall
 [[ $(identity "$version") == "$fresh" && $(<"$data/acceptance-sentinel") == retained ]]
