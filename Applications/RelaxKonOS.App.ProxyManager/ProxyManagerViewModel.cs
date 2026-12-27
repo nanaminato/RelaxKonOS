@@ -101,6 +101,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
     {
         HasManagePermission = canManage;
         HasTunManagePermission = canManageTun;
+        if (!canManage) OrphanedSubscriptions.Clear();
         NotifyCommands();
     }
 
@@ -276,6 +277,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         SelectedProxy = "";
         Profiles.Clear();
         Subscriptions.Clear();
+        OrphanedSubscriptions.Clear();
         Groups.Clear();
         Connections.Clear();
         Logs.Clear();
@@ -315,6 +317,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
             Runtime = Overview.Runtime;
             Replace(Profiles, await profilesTask);
             Replace(Subscriptions, await subscriptionsTask);
+            OrphanedSubscriptions.Clear();
             RefreshSettings(await settingsTask);
             // A stopped/not-yet-installed runtime cannot answer controller requests. The shell
             // must still show its install and profile pages rather than fail the entire refresh.
@@ -913,6 +916,9 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowEmptySubscriptions));
         BackupSubscriptionCommand.NotifyCanExecuteChanged();
         RestoreSubscriptionCommand.NotifyCanExecuteChanged();
+        CheckOrphansCommand.NotifyCanExecuteChanged();
+        RemoveSubscriptionCommand.NotifyCanExecuteChanged();
+        RemoveOrphanCommand.NotifyCanExecuteChanged();
         UpdateAllSubscriptionsCommand.NotifyCanExecuteChanged();
         ImportSubscriptionCommand.NotifyCanExecuteChanged(); ViewRuntimeSubscriptionsCommand.NotifyCanExecuteChanged(); ActivateSubscriptionCommand.NotifyCanExecuteChanged();
         ApplyGroupSelectionCommand.NotifyCanExecuteChanged(); SelectProxyNodeCommand.NotifyCanExecuteChanged(); SetRoutingModeCommand.NotifyCanExecuteChanged();

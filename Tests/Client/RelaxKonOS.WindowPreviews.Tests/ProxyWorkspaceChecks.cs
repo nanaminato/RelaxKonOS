@@ -383,6 +383,35 @@ internal static class ProxyWorkspaceChecks
         Restore();
         Check(repository.RestoreCalls == 3 && !model.BackupSubscriptionCommand.CanExecute(active), "Revocation stops restore.");
         model.SetPermissions(true, true);
+        var restored = model.Subscriptions.Last();
+        void Remove() => model.RemoveSubscriptionCommand.ExecuteAsync(restored).GetAwaiter().GetResult();
+        Check(!model.RemoveSubscriptionCommand.CanExecute(active), "active removal enabled");
+        model.ConfirmSubscriptionRemovalAsync = _ => Task.FromResult(true);
+        Remove();
+        Check(repository.ApplyCalls == 0, "wrong profile permitted");
+        repository.RestoredProfile = restored.ProfileId;
+        model.ConfirmSubscriptionRemovalAsync = _ => Task.FromResult(false);
+        Remove();
+        model.ConfirmSubscriptionRemovalAsync = _ => { model.SetPermissions(false, false); return Task.FromResult(true); };
+        Remove();
+        Check(repository.ApplyCalls == 0, "cancel or revocation allowed dispatch");
+        model.SetPermissions(true, true);
+        model.ConfirmSubscriptionRemovalAsync = plan => Task.FromResult(!plan.ProfileMissing);
+        repository.LoseResponse = true;
+        repository.WrongReceipt = true;
+        Remove();
+        Check(repository.ApplyCalls == 1 && model.Subscriptions.Contains(restored) &&
+            !model.StatusText.Resolve().Contains("sensitive"), "unverified receipt, leaked error or replay");
+        repository.WrongReceipt = false;
+        Remove();
+        Check(repository.ApplyCalls == 2 && !model.Subscriptions.Contains(restored) && model.ActiveSubscription == active,
+            "lost response must use the receipt without resubmission");
+        repository.LoseResponse = false;
+        model.CheckOrphansCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        model.ConfirmSubscriptionRemovalAsync = plan => Task.FromResult(plan.ProfileMissing);
+        model.RemoveOrphanCommand.ExecuteAsync(model.OrphanedSubscriptions.Single()).GetAwaiter().GetResult();
+        Check(repository.ApplyCalls == 3 && model.OrphanedSubscriptions.Count == 0 &&
+            model.Subscriptions.Count == 3 && model.ActiveSubscription == active, "orphan removal affected linked profiles");
         model.Subscriptions.Remove(active);
         Check(!model.ViewRuntimeSubscriptionsCommand.CanExecute(null), "The viewer never substitutes an inactive subscription.");
     }
@@ -759,6 +788,41 @@ internal static class ProxyWorkspaceChecks
             if (!request.Confirmed || request.SourceUrl != "https://example.test/new" || !request.Data.SequenceEqual(new byte[]{3,1,4}))
                 throw new InvalidDataException();
             return Task.FromResult(SubscriptionList[1] with { Id = Guid.NewGuid(), ProfileId = Guid.NewGuid(), LastUpdatedAt = null });
+        }
+
+        public OrphanedProxySubscription Orphan { get; } = new(Guid.NewGuid(), Guid.NewGuid());
+        public Guid RestoredProfile { get; set; }
+        public int ApplyCalls { get; private set; }
+        public bool LoseResponse { get; set; }
+        public bool WrongReceipt { get; set; }
+        private SubscriptionRemovalReceipt? _receipt;
+
+        public Task<IReadOnlyList<OrphanedProxySubscription>> ListOrphanedSubscriptionsAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<OrphanedProxySubscription>>([Orphan]);
+
+        public Task<SubscriptionRemovalReview> ReviewSubscriptionRemovalAsync(Guid subscriptionId, CancellationToken cancellationToken = default)
+        {
+            var missing = subscriptionId == Orphan.SubscriptionId;
+            return Task.FromResult(new SubscriptionRemovalReview("uplan-" + Guid.NewGuid().ToString("N"), subscriptionId,
+                missing ? Orphan.ProfileId : RestoredProfile, missing, DateTimeOffset.UtcNow.AddMinutes(2), "proof"));
+        }
+
+        public Task<SubscriptionRemovalReceipt> RemoveSubscriptionAsync(Guid subscriptionId, SubscriptionRemovalRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            ApplyCalls++;
+            Check(request.ConfirmedSubscriptionId == subscriptionId && request.Review.SubscriptionId == subscriptionId,
+                "wrong confirmation");
+            _receipt = new(request.Review.PlanId, subscriptionId, request.Review.ProfileId,
+                request.Review.ProfileMissing, DateTimeOffset.UtcNow);
+            if (LoseResponse) throw new IOException("sensitive transport detail");
+            return Task.FromResult(_receipt);
+        }
+
+        public Task<SubscriptionRemovalReceipt> GetSubscriptionRemovalReceiptAsync(string planId, CancellationToken cancellationToken = default)
+        {
+            Check(_receipt?.PlanId == planId, "queried another plan");
+            return Task.FromResult(WrongReceipt ? _receipt! with { ProfileId = Guid.NewGuid() } : _receipt!);
         }
 
         public Task<ProxySubscriptionContentDto> GetSubscriptionContentAsync(Guid subscriptionId, CancellationToken cancellationToken = default)

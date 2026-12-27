@@ -126,6 +126,10 @@ public sealed class ProxyManagerPackageApp : IExternalRemoteApplication
                 }
             };
         }, new Size(490, 270));
+        model.ConfirmSubscriptionRemovalAsync = async plan => CanTransfer() && await window.ConfirmAsync(
+            Label("proxy.subscription_remove"),
+            string.Format(Label(plan.ProfileMissing ? "proxy.remove_missing_hint" : "proxy.remove_hint"),
+                plan.SubscriptionId, plan.ProfileId, plan.PlanId), Label("proxy.subscription_remove")) && CanTransfer();
         model.RequestSystemProxySubscriptionDownloadAsync = () => window.ConfirmAsync(
             Label("proxy.subscription_system_proxy.title"), Label("proxy.subscription_system_proxy.message"),
             Label("proxy.subscription_system_proxy.confirm"));

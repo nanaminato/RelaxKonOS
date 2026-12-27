@@ -33,6 +33,14 @@ internal sealed class ServerProxyCapability(AppId appId, IAppPermissionManager p
     public Task<ProxySubscriptionDto> RestoreSubscriptionAsync(RestoreProxySubscriptionRequest request, CancellationToken cancellationToken = default) =>
         InvokeAsync((client, token) => client.RestoreSubscriptionAsync(request, token), CoreAppPermissions.ServerProxyManage, cancellationToken);
 
+    public Task<IReadOnlyList<OrphanedProxySubscription>> ListOrphanedSubscriptionsAsync(CancellationToken cancellationToken = default) =>
+        InvokeAsync((client, token) => client.ListOrphanedSubscriptionsAsync(token), CoreAppPermissions.ServerProxyManage, cancellationToken);
+    public Task<SubscriptionRemovalReview> ReviewSubscriptionRemovalAsync(Guid subscriptionId, CancellationToken cancellationToken = default) =>
+        InvokeAsync((client, token) => client.ReviewSubscriptionRemovalAsync(subscriptionId, token), CoreAppPermissions.ServerProxyManage, cancellationToken);
+    public Task<SubscriptionRemovalReceipt> RemoveSubscriptionAsync(Guid subscriptionId, SubscriptionRemovalRequest request, CancellationToken cancellationToken = default) =>
+        InvokeAsync((client, token) => client.RemoveSubscriptionAsync(subscriptionId, request, token), CoreAppPermissions.ServerProxyManage, cancellationToken);
+    public Task<SubscriptionRemovalReceipt> GetSubscriptionRemovalReceiptAsync(string planId, CancellationToken cancellationToken = default) =>
+        InvokeAsync((client, token) => client.GetSubscriptionRemovalReceiptAsync(planId, token), CoreAppPermissions.ServerProxyManage, cancellationToken);
     public Task<ProxySubscriptionContentDto> GetSubscriptionContentAsync(Guid subscriptionId, CancellationToken cancellationToken = default) =>
         InvokeAsync((client, token) => client.GetSubscriptionContentAsync(subscriptionId, token), CoreAppPermissions.ServerProxyManage, cancellationToken);
 

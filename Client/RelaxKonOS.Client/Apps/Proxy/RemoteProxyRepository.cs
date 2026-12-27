@@ -22,6 +22,14 @@ public sealed class RemoteProxyRepository(HttpClient http, IAuthSession session,
         SendAsync<ProxySubscriptionBackup>(HttpMethod.Post, SubscriptionRoute(subscriptionId) + "/backup", null, cancellationToken);
     public Task<ProxySubscriptionDto> RestoreSubscriptionAsync(RestoreProxySubscriptionRequest request, CancellationToken cancellationToken = default) =>
         SendAsync<ProxySubscriptionDto>(HttpMethod.Post, ProxyApiRoutes.SubscriptionRestore, request, cancellationToken);
+    public Task<IReadOnlyList<OrphanedProxySubscription>> ListOrphanedSubscriptionsAsync(CancellationToken cancellationToken = default) =>
+        SendAsync<IReadOnlyList<OrphanedProxySubscription>>(HttpMethod.Get, ProxyApiRoutes.SubscriptionOrphans, null, cancellationToken);
+    public Task<SubscriptionRemovalReview> ReviewSubscriptionRemovalAsync(Guid subscriptionId, CancellationToken cancellationToken = default) =>
+        SendAsync<SubscriptionRemovalReview>(HttpMethod.Post, SubscriptionRoute(subscriptionId) + "/removal/review", null, cancellationToken);
+    public Task<SubscriptionRemovalReceipt> RemoveSubscriptionAsync(Guid subscriptionId, SubscriptionRemovalRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync<SubscriptionRemovalReceipt>(HttpMethod.Post, SubscriptionRoute(subscriptionId) + "/removal/apply", request, cancellationToken);
+    public Task<SubscriptionRemovalReceipt> GetSubscriptionRemovalReceiptAsync(string planId, CancellationToken cancellationToken = default) =>
+        SendAsync<SubscriptionRemovalReceipt>(HttpMethod.Get, ProxyApiRoutes.SubscriptionRemovalReceipts + "/" + Uri.EscapeDataString(planId), null, cancellationToken);
     public Task<ProxySubscriptionContentDto> GetSubscriptionContentAsync(Guid subscriptionId, CancellationToken cancellationToken = default) => SendAsync<ProxySubscriptionContentDto>(HttpMethod.Get, SubscriptionRoute(subscriptionId) + "/content", null, cancellationToken);
     public Task<ProxyOperationAcceptedDto> RefreshAllSubscriptionsAsync(CancellationToken cancellationToken = default) => SendAsync<ProxyOperationAcceptedDto>(HttpMethod.Post, ProxyApiRoutes.SubscriptionsRefresh, null, cancellationToken, idempotent: true);
     public Task<ProxyOperationAcceptedDto> ActivateSubscriptionAsync(Guid subscriptionId, CancellationToken cancellationToken = default) => SendAsync<ProxyOperationAcceptedDto>(HttpMethod.Post, SubscriptionRoute(subscriptionId) + "/activate", null, cancellationToken, idempotent: true);
