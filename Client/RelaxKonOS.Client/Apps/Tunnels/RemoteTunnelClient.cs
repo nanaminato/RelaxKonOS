@@ -77,7 +77,9 @@ public sealed class RemoteTunnelClient(HttpClient http, IAuthSession session, IH
     {
         if (session.State != AuthSessionState.Authenticated || session.EffectiveBaseUrl is null)
             throw new InvalidOperationException("RelaxKonOS session is not authenticated.");
-        using var request = new HttpRequestMessage(method, new Uri(new Uri(session.EffectiveBaseUrl), path.TrimStart('/')));
+        using var request = new HttpRequestMessage(method, (Uri?)null);
+        AuthenticatedHttpHandler.BindLogin(request, session);
+        request.RequestUri = new Uri(new Uri(session.EffectiveBaseUrl), path.TrimStart('/'));
         if (payload is not null) request.Content = JsonContent.Create(payload, options: RelaxKonOsJsonOptions.Default);
         return await http.SendAsync(request, ct);
     }

@@ -242,6 +242,7 @@ public static class Bootstrapper
             .AddHttpMessageHandler<AcceptLanguageHandler>()
             .AddRelaxKonOsAuthentication();
         services.AddHttpClient<RelaxKonOS.AppSDK.IServerTunnels, RelaxKonOS.Client.Apps.Tunnels.RemoteTunnelClient>()
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
             .AddHttpMessageHandler(sp => new NetworkDiagnosticsHandler(sp.GetRequiredService<NetworkDiagnosticsService>(), "tunnels"))
             .AddHttpMessageHandler<AcceptLanguageHandler>()
             .AddRelaxKonOsAuthentication();
