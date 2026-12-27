@@ -397,6 +397,79 @@ function Assert-CleanupRetry {
     [IO.Directory]::Delete($receiptRoot, $false)
     Write-Output 'PASS retry after retiring fixture confirmed exactly one component outside the purged data root'
 }
+function Invoke-GuardianScriptCheck([hashtable]$Job, [switch]$Read, [switch]$Conflict) {
+    $service = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'"
+    if ($service.State -ne 'Running' -or $service.StartName -ne 'LocalSystem') { throw 'Unexpected Guardian identity.' }
+    $config = [IO.File]::ReadAllText((Join-Path $data 'guardian\guardian.json')) | ConvertFrom-Json
+    if ($config.pipeName -cne 'relaxkonos-guardian' -or -not $config.sharedSecret) { throw 'Missing Guardian IPC binding.' }
+    $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', $config.pipeName, 'InOut', 'Asynchronous', 'Identification')
+    try {
+        $pipe.Connect(15000)
+        [uint32]$peer = 0
+        if (-not [GuardianAcceptancePipe]::GetNamedPipeServerProcessId($pipe.SafePipeHandle, [ref]$peer) -or
+            $peer -ne $service.ProcessId) { throw 'Guardian pipe does not belong to the installed service.' }
+        $request = @{
+            sharedSecret=$config.sharedSecret; command='script-submit'; ownerIdentity=$Job.ownerIdentity
+            correlation=@{correlationId=[guid]::NewGuid().ToString('D')}
+        }
+        if ($Read) { $request.command='script-get'; $request.workloadId=$Job.id } else { $request.script=$Job }
+        $bytes = [Text.Encoding]::UTF8.GetBytes(($request | ConvertTo-Json -Depth 6 -Compress) + [char]10)
+        $pipe.Write($bytes, 0, $bytes.Length)
+        $reader = [IO.StreamReader]::new($pipe)
+        $line = $reader.ReadLineAsync()
+        if (-not $line.Wait(15000)) { throw 'Guardian script response timed out.' }
+        $response = $line.Result | ConvertFrom-Json
+        if ($Conflict) {
+            if ($response.success -or $response.problemCode -cne 'guardian.script_conflict') { throw 'Changed script was accepted.' }
+            return
+        }
+        if (-not $response.success -or $response.scriptTask.id -cne $Job.id -or
+            $response.scriptTask.ownerIdentity -cne $Job.ownerIdentity) { throw "Guardian script failed $($response.problemCode)" }
+        return $response.scriptTask
+    } finally { $pipe.Dispose() }
+}
+function Assert-GuardianReceipt([hashtable]$Job, $Receipt) {
+    $replay = Invoke-GuardianScriptCheck $Job
+    if ($replay.state -cne 'succeeded' -or $replay.exitCode -ne 0 -or $replay.createdAt -ne $Receipt.createdAt -or
+        $replay.finishedAt -ne $Receipt.finishedAt -or
+        ($replay.output | ConvertTo-Json -Compress) -cne ($Receipt.output | ConvertTo-Json -Compress)) {
+        throw 'Replayed script lost its original outcome.'
+    }
+    $changed = $Job.Clone()
+    $changed.timeoutSeconds++
+    Invoke-GuardianScriptCheck $changed -Conflict
+}
+function Test-GuardianScriptRestart([hashtable]$Job) {
+    if (-not ('GuardianAcceptancePipe' -as [type])) {
+        Add-Type -TypeDefinition @'
+using Microsoft.Win32.SafeHandles;
+using System.Runtime.InteropServices;
+public static class GuardianAcceptancePipe {
+    [DllImport("kernel32.dll")]
+    public static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint processId);
+}
+'@
+    }
+    $before = (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'").ProcessId
+    $core = (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'").ProcessId
+    $result = Invoke-GuardianScriptCheck $Job
+    $until = [DateTime]::UtcNow.AddSeconds(20)
+    while ($result.state -in @('queued','running') -and [DateTime]::UtcNow -lt $until) {
+        Start-Sleep -Milliseconds 200
+        $result = Invoke-GuardianScriptCheck $Job -Read
+    }
+    if ($result.state -cne 'succeeded' -or -not $result.finishedAt -or
+        ($result.output.text -join ' ') -notmatch '\bS-1-5-18\b') { throw 'LocalSystem script did not complete.' }
+    Restart-Service -Name RelaxKonOSGuardian -ErrorAction Stop
+    $after = (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'").ProcessId
+    if ($after -eq $before -or $core -ne (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'").ProcessId) {
+        throw 'Guardian did not restart independently.'
+    }
+    Assert-GuardianReceipt $Job $result
+    Assert-Health
+    Write-Host "PASS Windows system script $($Job.id) after Guardian restart $before -> $after with Core $core"
+    return $result
+}
 function Assert-IndependentGuardian([bool] $Purge) {
     $before = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'"
     $guardianRoot = Join-Path $data 'guardian'
@@ -426,6 +499,8 @@ function Assert-IndependentGuardian([bool] $Purge) {
             (Get-FileHash -LiteralPath (Join-Path $guardianRoot 'guardian.json')).Hash -ne $savedHash) {
             throw 'Guardian continuity lost.'
         }
+        Assert-GuardianReceipt $scriptJob $scriptReceipt
+        Write-Output "PASS Windows system script $($scriptJob.id) $stage purge=$Purge retained receipt and rejected changed timeout"
     }
     Write-Output "PASS independent Windows Guardian retained and reattached, purge=$Purge"
 }
@@ -645,6 +720,12 @@ $fresh = Read-Identity
 for ($i=0; $i -lt $original.Count; $i++) { if ($original[$i] -ceq $fresh[$i]) { throw "Fresh identity was reused at $i." } }
 if (Test-Path -LiteralPath $marker) { throw 'Old data reappeared.' }
 if (-not $personal) {
+    $scriptJob = @{
+        id=[guid]::NewGuid().ToString('D'); ownerIdentity=$identity.User.Value
+        workingDirectory=[Environment]::SystemDirectory; executablePath=(Join-Path ([Environment]::SystemDirectory) 'whoami.exe')
+        arguments=@('/user'); environment=@{}; timeoutSeconds=15; runAs='SYSTEM'; runAsIdentity='S-1-5-18'
+    }
+    $scriptReceipt = Test-GuardianScriptRestart $scriptJob
     Assert-IndependentGuardian $false
     Assert-IndependentGuardian $true
     $fresh = Read-Identity

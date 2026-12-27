@@ -3100,7 +3100,8 @@ Linux x64 完整 Server 发布包 SHA-256 `b4ba298b186acd3b5c0a44fb45188c77da68d
 | Linux 系统版 | 通过 [启动脚本](../../Tests/Deployment/linux_system_guardian_boot.sh) 和 [实机检查](../../Tests/Deployment/linux_system_guardian_live.py) 以 UID 1100 写入 x 后强停整个 Agent 单元。队列 `27043171-9c5b-41ee-add3-9024d5a83b30` 从第 1 代转至第 2 代，前任身份吻合。脚本 `4d4bc919-7166-4179-a145-5b711f584a26` 原号查询为中断，重交仅取回中断结果，改命令被拒。新号追加 y，文件内容恰为 xy。 | 通过。保留数据和清除平台数据两次卸载均保留独立 Guardian，重装后接回同一工作负载。宿主原有服务 PID 不变。 |
 | Linux 个人版 | [认证接口](../../Tests/Deployment/linux_user_authenticated.py) 拒绝空 GUID 和相同键下的参数、环境及超时变化。[独立运行检查](../../Tests/Deployment/linux_user_stateless_acceptance.sh) 启用 Guardian 和 `--authenticated`，脚本 `c02402b9-0305-471b-8977-eb00f0ed941c` 在 Core 中断期间完成。另执行 201 次 true 后只保留 200 条结果，查询旧号失败，同请求返回 `guardian.script_result_unavailable`，改环境返回冲突。原标记仍仅一份，领取库保留已结算记录和 32 字节签名。 | 通过。八次 PAM 登录，保留和清除平台数据后接回，清除后加密定义恢复为禁用并显式启动，观察者读权限和撤销检查通过。 |
 | Windows 独立 Agent 进程 | [实进程测试](../../Tests/Server/RelaxKonOS.Server.Tests/GuardianReadChecks.cs) 以 `--guardian-agent-live` 指定同次构建的 Agent。更换进程后重排环境键仍得到原回执，改所有者或意图被拒。停机后移走领取库，再启动时新旧脚本均被拒，未重建库，仍能读取工作负载。 | 通过。另跑 `--observations-only`、`--proxy-core-safety-only`、`--guardian-read-only`。 |
-| Windows 系统版、个人版 | 本轮尚未验证安装后的脚本队列换代。个人版待桌面 UAC 确认。 | 未验收。 |
+| Windows 系统版 | 追加实测时当前服务令牌 SID 通过，账户名核对失败。见 266 版修复和复验。 | 265 版安装后未通过。 |
+| Windows 个人版 | 不安装独立 Guardian，个人版安装与 Helper 验收仍需桌面 UAC。 | 脚本换代不适用。 |
 
 系统版首轮在重启后连接旧套接字时失败。复验仅在发送前重试连接，仍检查对端 PID 和 UID。个人版首轮外层工具按七次登录设限，在第八次前退出。核对安装身份与引擎摘要后停服清理，修正上限并完整重跑。
 
@@ -3116,3 +3117,42 @@ Linux x64 完整 Server 发布包 SHA-256 `b4ba298b186acd3b5c0a44fb45188c77da68d
 | guardian265-user2.log | `2a83f090f9e9753e4eb187ed96c31d2cca4aa47912b8b35dc4d0b0c7a9c90622` |
 | guardian265-system1.log | `18de55fe57c6cab787b3fef9f8f190267d388edc52fbc41f028dd6f7052d6679` |
 | guardian265-system2.log | `bc88a2505d6df1c2a74a9c7e1249944ab7d07bb004bddbba53b6ef61c7f2c409` |
+
+### Guardian · 266 版服务身份、负载冲突与卸载接回 · 2026-12-27
+
+独立 Agent 的工作负载恢复和 Windows 进程启动校验有改动。通过正式安装引擎部署整包以覆盖系统服务令牌、独立目录、Core 监护绑定、卸载和重装。两端均为 x64 Release，版本 `0.3.0-dev.stateless266`。以下 SHA-256 和本地 `artifacts/` 日志对应这次运行。
+
+- Windows 版 Server 包 `df7cb4f832e1a04293ab7f1e4ab6d5a867e38fc23eafda94159a8fb93f52e1dc`。265 版对照包 `d33b6b2a109936f32d04411cafb1654e898a132ebaa234b5a4902902b3d5a338`。两次上机均核对包与 [Windows 验收脚本](../../Tests/Deployment/WindowsStatelessAcceptance.ps1) 摘要，脚本为 `ede82886d4b8c039aba4303ab166f6d7bd4fcc39750dcceff30bf326f19ade84`。
+- Linux 版 Server 包 `80d3e1e837d923528bfab03f2b1fe4798c11b3b3d398c7efe6019f4ab45439f2`。在 Ubuntu 上使用 [systemd 隔离启动](../../Tests/Deployment/linux_system_guardian_boot.sh) 和 [普通用户临时 HOME](../../Tests/Deployment/linux_user_stateless_acceptance.sh)，个人版启用 Guardian 和认证检查。
+
+| 安装模式 | 本次证据 | 结果 |
+| --- | --- | --- |
+| Windows 系统版 | Windows 11 Home 隔离虚拟机运行 `-Mode windowsSystem -Bundle <解压目录> -ConfirmMachineChanges`。管理员本地 IPC 在发出请求前核对管道服务 PID。脚本 `3446f98d-774e-4461-92a6-c500f62bc7fc` 运行系统自带 whoami /user，检查输出含 LocalSystem SID。Guardian 进程从 4992 换为 6000，Core 保持 4760。 | 通过。保留与清除平台数据各执行一次保留 Guardian 的卸载和重装。脱离与接回四个阶段都取到相同创建时间、结束时间、退出码及逐条输出，改超时均被拒绝。最终卸载并清理。 |
+| Linux 系统版 | [实机脚本](../../Tests/Deployment/linux_system_guardian_live.py) 强停单元，队列 `b0fad01f-8c2e-4d5f-9a39-f553d92c5ba6` 从第 1 代转至第 2 代。脚本 `152adade-e23f-4a90-81e2-9cefc56d42d8` 中断。将同一负载 `a8b6cd9c-030e-406a-baba-00eda552a43f` 分别用带与不带连字符的 GUID 写成两条自启动定义。 | 通过。未生成执行标记，拒绝列表和覆盖，文件不变。停服撤下冲突测试文件后恢复空列表，原中断回执可读，Core PID 保持 564。独立卸载、接回及最后清理通过。 |
+| Linux 个人版 | 脚本 `e983f410-268f-416a-9fd6-74abea2ca2b7` 在 Core 停服期间完成，201 次后淘汰输出仍拒绝重跑。 | 通过。八次 PAM 登录，卸载保留、清空后重装、定义加密恢复与控制权切换通过。 |
+| Windows 独立进程 | [Agent 实进程回归](../../Tests/Server/RelaxKonOS.Server.Tests/GuardianReadChecks.cs) 检查错误账户名、错误 SID、重复 ID、同一 GUID 两种写法、截断定义文件、领取库丢失。 | 通过。损坏定义只阻断负载管理，脚本原回执可读。领取库丢失只阻断脚本，负载仍可读。 |
+| Windows 个人版 | 无独立 Guardian 服务。 | 此服务用例不适用。需要桌面 UAC 的个人版安装与专属 Helper 复验仍待执行。 |
+
+265 版 Windows 系统服务首次提交返回 `guardian.run_as_platform_not_supported`。核对服务账户和进程 SID 后按原安装 ID 卸载。266 版以实际令牌的账户名和 SID 同时校验。独立进程用例也先复现了重复定义被当作健康列表的问题。Linux 系统版首轮已通过脚本和冲突用例，后续卸载检查的 inotify_add_watch 返回 ENOSPC。事后只读检查时 /var/tmp 有 27,224,768 KiB 可用、3,611,335 个空闲 inode，inotify 每用户实例和监视上限分别为 128 和 42,805，不能据此还原失败时用量。未调整宿主配置。测试在启动维护进程前仅对该监视申请错误最多等待十秒，未重复执行维护命令。同包单独复跑后核对替换回执、维护进程强停和卸载前后保护均通过。最后清空计划 `uplan-a4d40c1800504ff0a94d3b3b52d0d4f2` 完成六步，宿主现有服务 PID 没有变化。
+
+Linux 个人版首次外层启动器未取得预期包摘要，传输前中止，补入发布摘要才开始复验。
+
+Windows 系统版验证的是服务同身份的本地 IPC、正常重启和脱离接回。未验证普通桌面账户经 HTTP 跨身份启动，未开放该能力。Linux 系统版强停整个服务单元。仅父进程死亡时遗留子进程的归属核对、工作负载与事件观察的统一交接、断电恢复仍待完成。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| guardian266-sys266a.log | `3f9dcb1979c58d52076aea4b9ba93a9e32966106831d5126737bc554264a10cd` |
+| guardian266-watch.log | `e279b45c961e4a03f8e8e6318d627eedfdd6389a79d32faab9f4f0390964fd83` |
+| guardian265-win-upload.log | `075691abbb076fe26b2d00072d5b3837628c4e4f4bb0f1d859d0f3287324b48f` |
+| guardian265-win-system1.log | `30f076adeaeb97a358bb3c07d10291da0dc4f68fc1fc0667e3df1d43ea7de985` |
+| guardian266-win-upload.log | `5486ac886a6ed128d43da0ae5297c31d260b49e0792c03fc0b855d170d06b49c` |
+| guardian266-win-system1.log | `4910bc48b8a3fd7f71ad0a5316928508bc44b62342cc0ba0aedf8e51eda911d0` |
+| guardian266-win-clean.log | `61d52ab227a4c468055cbdea7bdd3bc84c2a4d117301cc296a438e6bc3e386ef` |
+| guardian266-sys266b.log | `ad54ffd53e8aaf8311958d18f8478a2caab47a28e73652ed87f0fe040973c812` |
+| guardian266-personal266a.log | `e55822311fc41a9b05a469f79e82dec4dcc75e96ce95698351d261fc65a680c0` |
+| guardian266-personal266b.log | `8d8a5f65be481c20e768d76e4bd458ed99a52479d211765d5e8282693b85adfb` |
+| guardian266-live1.log | `e97770826ff5b04e1c480c51394474218e453036aa154f207d8f3efe875e22c7` |
+| guardian266-live3.log | `ff68a0f4ee79afab07c5bd010c47646ea3a6910030f57482bbc6abaa3dc0b9f4` |
+| guardian266-guardian-read-only.log | `6cae1130e4805e2cb6810b55129070844097903412fb360e5d2c862ae7bf0df2` |
+| guardian266-observations-only.log | `4e9a06ee9717860b2ad785aec23966853cdf6b3e3afa5cbb5a4e0ff413dbb64a` |
+| guardian266-proxy-core-safety-only.log | `0f8ecc458e658f474c7d7b1f9a7abb6e19b168e36d98b609f89574902e7af28a` |

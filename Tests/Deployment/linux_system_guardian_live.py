@@ -1,4 +1,5 @@
 """Only run inside the disposable boot created by linux_system_guardian_boot.sh."""
+import errno
 import fcntl
 import json
 import os
@@ -605,6 +606,34 @@ def check_script_takeover():
     print('PASS script queue SIGKILL takeover, one interrupted execution, changed command refused, successor ran once',
           current[0], original[3], current[3], identity, flush=True)
 
+    # An ambiguous snapshot must not dispatch even the first auto-start entry.
+    definitions = guardian/'workloads.json'
+    proof = home/'ambiguous-runs'
+    assert not definitions.exists() and not proof.exists()
+    candidate = dict(id=str(uuid.uuid4()), name='Ambiguous', enabledOnBoot=True,
+                     arguments=['-c', 'open("ambiguous-runs","a").write("x")'], **launch)
+    payload = json.dumps([candidate, dict(candidate, id=uuid.UUID(candidate['id']).hex)])
+    subprocess.run(['systemctl', 'stop', unit], check=True, timeout=30)
+    with definitions.open('x') as out:
+        os.fchmod(out.fileno(), 0o600)
+        out.write(payload)
+    subprocess.run(['systemctl', 'start', unit], check=True, timeout=30)
+    agent = pid('guardian')
+    request('list', expected='guardian.definition_conflict')
+    request('upsert', expected='guardian.definition_conflict', definition=candidate)
+    assert submit(job)['scriptTask'] == item and definitions.read_text() == payload
+    time.sleep(1)
+    assert not proof.exists() and pid('server') == core
+    subprocess.run(['systemctl', 'stop', unit], check=True, timeout=30)
+    assert definitions.read_text() == payload and not proof.exists()
+    definitions.unlink()
+    subprocess.run(['systemctl', 'start', unit], check=True, timeout=30)
+    agent = pid('guardian')
+    assert agent and pid('server') == core and not request('list')['workloads']
+    assert submit(job)['scriptTask'] == item and path.read_text() == 'xy'
+    print('PASS equivalent workload IDs blocked before launch, same script receipt and Core through repair',
+          candidate['id'], core, flush=True)
+
 check_script_takeover()
 request('upsert', definition=dict(id='dependent', name='Dependent', arguments=[str(program/'current')], **launch))
 remove('--keep-guardian', expect=66)
@@ -771,10 +800,15 @@ def receipt_watch(mask):
     if watch < 0:
         error = ctypes.get_errno()
         raise OSError(error, 'inotify_init1: ' + os.strerror(error))
-    if libc.inotify_add_watch(watch, os.fsencode(receipt_path.parent), mask) < 0:
+    # Reserve a watch before spawning maintenance. Never run an unobserved mutation
+    # or retry a maintenance command if the shared kernel cannot allocate a watch.
+    deadline = time.monotonic() + 10
+    while libc.inotify_add_watch(watch, os.fsencode(receipt_path.parent), mask) < 0:
         error = ctypes.get_errno()
-        os.close(watch)
-        raise OSError(error, 'inotify_add_watch: ' + os.strerror(error))
+        if error != errno.ENOSPC or time.monotonic() >= deadline:
+            os.close(watch)
+            raise OSError(error, 'inotify_add_watch: ' + os.strerror(error))
+        time.sleep(.25)
     return watch
 
 
