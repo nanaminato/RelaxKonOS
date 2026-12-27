@@ -188,7 +188,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | B | Firewall | LinuxUser 403。系统版 08 原生读取和旧直写路由退役通过。42 版私有 UFW 已验外部重排失效、同条件异动作拒绝、合成管理连接断开及外部恢复。79 版已退役独立状态读取。80 版已拒绝 12 个旧 Helper 指令，97–98 验证回执查询和无执行器时的拒绝，产品条件执行器和自动恢复待验 |
 | B | Tailscale | 23 版 LinuxSystem 已切换原生状态契约，本机和 2 个对端与 CLI 一致。Windows 独立进程的真实管道读取通过。30 版已切换生产评审，31 版移除旧模块方法并修复回执重开，在 Ubuntu 验证缺独立控制台拒绝与旧请求退役。真实写入和挑战待验 |
 | B | FileServices | 系统版 SMB 服务未运行、445 未监听，共享观察为 unavailable，不能判为零共享。39–40 版另在私有 systemd 下通过外部共享备注发布、回执恢复、重载失败补偿和 SMB3 实际读写核对。185 版在相同隔离方式下通过授权读写切换、实际 SMB3 传输及失败补偿。91 版拒绝显式移除 SMB。Windows 11 另通过一次性 Helper 外部备注、共享创建和 ACL 切换实测，194 轮增加了真实 SQLite 台账与托管备注恢复。Windows 系统版另验证了删除范围重叠拒绝与无关共享保留。Linux 系统版 193 已核对静态共享重叠、配置替换拒绝及独立共享清空后读写。Windows 登录后的服务管道与共享删除待验 |
-| B | WebServers | 35 版 LinuxSystem 已通过 PAM 与 Helper 原生配置读取。私有 systemd 验证未登记站点、越界链接拒绝、外部编辑与重载前后实际流量。37 版通过限定域名发布、重复提交与中断回查。38 版验证旧站点路由退役、受管发布与漂移保护。184 版已测回环端口在线切换与失败恢复。213 版 LinuxSystem 静态 HTTPS 域名和端口变更、SNI 指纹、错误响应回滚通过。215 版 LinuxSystem 完成在线候选、回滚与停服候选的中断核对、同内容文件替换拒绝和独立冲突回执复验。216 版 LinuxSystem 完成桌面与 Android 模拟器双向端口变更、回执读取和旧控制端撤权复验。217 版在上述跨端复验之外通过 LinuxSystem 受管实例八项操作和受管发布的交接撤权检查。外部监听和证书替换未验 |
+| B | WebServers | 35 版 LinuxSystem 已通过 PAM 与 Helper 原生配置读取。私有 systemd 验证未登记站点、越界链接拒绝、外部编辑与重载前后实际流量。37 版通过限定域名发布、重复提交与中断回查。38 版验证旧站点路由退役、受管发布与漂移保护。184 版已测回环端口在线切换与失败恢复。213 版 LinuxSystem 静态 HTTPS 域名和端口变更、SNI 指纹、错误响应回滚通过。215 版 LinuxSystem 完成在线候选、回滚与停服候选的中断核对、同内容文件替换拒绝和独立冲突回执复验。216 版 LinuxSystem 完成桌面与 Android 模拟器双向端口变更、回执读取和旧控制端撤权复验。217 版在上述跨端复验之外通过 LinuxSystem 受管实例八项操作和受管发布的交接撤权检查。安装后刷新旧令牌和注销复验通过。外部监听和证书替换未验 |
 | B | Databases | 系统版 PostgreSQL 未发现实例，MySQL 发现一个运行中的原生实例，缺凭据未测连接。结果与 systemd 一致。28 版已在隔离的 PostgreSQL 18.7 实例验证停服自动备份、独立恢复、行和权限对照。112 版在同宿主第二个干净容器恢复数据和授权。199 轮已实测跨机离线恢复 PostgreSQL 普通表，未转移账号和授权。完整实例异机恢复待验 |
 | B | Squid | Ubuntu [隔离解析与真实流量](../../Tests/Server/run-squid-isolated-linux.sh) 200、403、407。LinuxUser 未登录 401，登录后 403。隔离进程重载、补偿和两处中断已验。34 版真实 PAM、Helper、systemd 重载、密钥缺失与三种回执重开通过。断电恢复待验 |
 | B | Tunnels | Ubuntu systemd 临时实例的真实 Helper IPC、服务换代与 A/B 流量切换通过。44 版已验真实 FRP 独立流量、显式卸载、保留配置和中断重试。46 版已验按实例授权、绑定和撤销。48 版验回环端口受审切换、补偿及 Core 强停回查。Windows SCM、外部后端与 Helper 掉电恢复待验 |
@@ -1710,3 +1710,11 @@ Server 的 `--nginx-native-only` 和 `--observations-only`、桌面 `--nginx-nat
 - 新设备可选择实例、通过真实配置测试，取消未知任务返回 404。提交前一会话的发布评审得到 409，重新评审后发布成功。两轮继续通过站点退役接口检查、配置漂移、流量回滚、Helper 强停、未决核对与同内容文件替换拒绝。宿主服务进程号未变。
 - Windows 本地 Server 测试 `--session-valid-only`、`--host-operation-authorization-only`、`--observations-only`、`--current-nginx-only`、`--webserver-only` 与 `--nginx-native-only` 均通过。路由测试检查实际注册的九个读取或发现入口和八个管理入口。未验证控制权交接与管理请求执行同时发生的竞态、受管发布失联后的持久回执或 Windows 安装模式。
 - 使用 216 轮相同桌面程序集与两份 APK 在 217 版上再次执行 clients 模式。桌面改到 18085、Android 读取桌面回执并改回 18084、原设备观察和两项撤权、注销均通过。三个阶段的文件字节、主进程和六条 HTTPS 路由均通过独立核对。已移除两个隔离包并确认模拟器退出。
+
+### 217 轮 LinuxSystem 安装后交接、令牌刷新及清空
+
+使用上表 217 版发行包和 209 轮的 [隔离启动器](../../Tests/Deployment/linux_system_guardian_boot.sh) 执行 `--recovery-roles`。安装脚本启用实际 Core、Helper、Guardian 和受限文件访问。私有账户两次 PAM 登录，测试进程按已安装版本和进程所持套接字核对服务身份。日志 artifacts/nginx217-installed.log 的 SHA-256 为 `c2d967a3d4783aa7244fda3482fcff10ef7fb32c393a3260f6ed2c6889f61dcd`。
+
+- [登录检查](../../Tests/Deployment/linux_system_authenticated.py) 在交接后和刷新旧令牌后均可读取当前 Nginx 选择及原生清单，选择实例、取消任务、受管发布评审与原生端口评审均返回 403。未登录返回 401。两次注销后读写都被拒。使用不存在的目标，仅核验路由权限。Guardian、部署定义、代理订阅的六条恢复路由也通过控制权和注销检查。
+- [安装后验证](../../Tests/Deployment/linux_system_guardian_live.py) 核对卸载计划 `uplan-6df7c3b6fc144ee29c4b2b3490caa298`、修订格式、六步顺序及每步目标。冻结写入、复核修订、检查保留项、移除 Guardian、移除平台程序及清空平台数据均完成。失败和未执行列表为空，平台程序及数据根均不存在。宿主原有服务进程号保持不变。
+- 同步将两条读取和四条控制端检查接到 `--docker-handover`，本轮未运行该分支。独立业务数据逐项销毁、保留 Guardian 和其他安装模式不在本次卸载范围内。

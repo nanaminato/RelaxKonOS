@@ -276,6 +276,19 @@ if sys.argv[3:] == ["--certificate-transfer"]:
     raise SystemExit(0)
 
 
+def check_webserver_observer(denied=403):
+    # Never address a real instance or operation, even if access control regresses.
+    missing = "rkabsent" + uuid.uuid4().hex
+    api("webservers/current-nginx", dict(serverId=missing), expected=denied, method="PUT")
+    api("webservers/operations/" + str(uuid.uuid4()) + "/cancel", method="POST", expected=denied)
+    api("webservers/" + missing + "/publication-records/preview",
+        dict(expectedRevision="0" * 64, withdrawId=missing, withdrawUpdatedAt="2000-01-01T00:00:00Z"),
+        expected=denied)
+    api("webservers/native/ni_" + "0" * 64 + "/sites/preview",
+        dict(kind="update", expectedRevision="0" * 64, siteRef="ns_" + "0" * 64,
+             changes=[dict(kind="listenPort", fieldRef="nf_" + "0" * 64, port=18085)]), expected=denied)
+
+
 if sys.argv[3:] == ["--recovery-roles"]:
     # The isolated host has no business recovery binding. A controller reaches
     # the missing-key check. Observers must be rejected before it.
@@ -293,7 +306,10 @@ if sys.argv[3:] == ["--recovery-roles"]:
     def observe(expected=200):
         api("guardian/workloads", expected=expected)
         api("application-deployments/catalog", expected=expected)
+        api("webservers/current-nginx", expected=expected)
+        api("webservers/native", expected=expected)
 
+    check_webserver_observer(401)
     transfers(401)
     first = sign_in("Recovery first")
     token = first["accessToken"]
@@ -304,14 +320,17 @@ if sys.argv[3:] == ["--recovery-roles"]:
     del password
     token = first["accessToken"]
     observe()
+    check_webserver_observer()
     transfers(403)
     print("PASS six recovery routes rejected a superseded controller while reads survived")
     refreshed = api("auth/refresh", dict(refreshToken=first["refreshToken"]))["tokens"]
     token = refreshed["accessToken"]
     observe()
+    check_webserver_observer()
     transfers(403)
     api("auth/logout", dict(refreshToken=refreshed["refreshToken"]), expected=204)
     observe((401, 403))
+    check_webserver_observer((401, 403))
     transfers((401, 403))
     print("PASS refreshed observer denied all six transfers, logout revoked reads")
     token = second["accessToken"]
@@ -319,8 +338,10 @@ if sys.argv[3:] == ["--recovery-roles"]:
     transfers(409)
     api("auth/logout", dict(refreshToken=second["refreshToken"]), expected=204)
     observe((401, 403))
+    check_webserver_observer((401, 403))
     transfers((401, 403))
     print("PASS active controller reached recovery key checks and lost access after logout")
+    print("PASS Web Server observations survived handoff and refresh, management and both previews forbidden, both logouts revoked access")
     sys.exit(0)
 
 
@@ -354,9 +375,10 @@ if sys.argv[3:] == ["--docker-handover"]:
     observations = ("docker/inventory", "firewall/rules", "firewall/policy", "tailscale/status",
                     "gateway-proxy/squid/native/status", "tunnels/instances", "file-services/smb/status",
                     "databases/mysql/instances", "event-alerts/alerts", "application-deployments/catalog",
-                    "components/sing-box/state")
+                    "components/sing-box/state", "webservers/current-nginx", "webservers/native")
 
     def denied_control():
+        check_webserver_observer()
         api(engine_path + "review", restart, expected=403)
         api(engine_path + "apply", dict(review=offered, confirmed=False), expected=403)
         api(engine_receipt, expected=403)
