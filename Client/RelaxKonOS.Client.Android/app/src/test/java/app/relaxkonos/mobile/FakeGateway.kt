@@ -179,6 +179,14 @@ class FakeGateway : RelaxKonGateway {
     var onDockerDeleteMirror: (String) -> ApiResult<Unit> = { error("Unexpected mirror delete") }
     var onDockerSelectMirror: (String?) -> ApiResult<Unit> = { error("Unexpected mirror select") }
     var onDockerInventory: suspend () -> ApiResult<DockerInventory> = { ApiResult.Transport(null) }
+    var onSelectSource: suspend (DockerSourceTarget, DockerSourceSelection) -> ApiResult<DockerSourceTicket> =
+        { _, _ -> error("Unexpected Docker source selection") }
+    var onSourceReview: suspend (DockerSourceTarget, DockerSourceTicket) -> ApiResult<DockerSourceReport> =
+        { _, _ -> error("Unexpected Docker source review") }
+    override suspend fun dockerSelectSource(serverUrl: String, accessToken: String, target: DockerSourceTarget,
+        selection: DockerSourceSelection) = onSelectSource(target, selection)
+    override suspend fun dockerSourceReview(serverUrl: String, accessToken: String, target: DockerSourceTarget,
+        ticket: DockerSourceTicket) = onSourceReview(target, ticket)
     override suspend fun dockerInventory(serverUrl: String, accessToken: String) = onDockerInventory()
     override suspend fun dockerStatus(serverUrl: String, accessToken: String) = onDockerStatus()
     override suspend fun dockerEngineReview(serverUrl: String, accessToken: String, action: DockerEngineAction) = onDockerEngineReview(action)

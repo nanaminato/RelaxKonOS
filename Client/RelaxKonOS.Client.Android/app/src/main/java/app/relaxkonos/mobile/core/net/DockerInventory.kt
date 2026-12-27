@@ -10,7 +10,8 @@ data class DockerInventory(
     val projects: List<Project>,
 ) {
     data class Resource(val kind: String, val name: String, val state: String, val consumers: List<String>, val compose: Boolean)
-    data class Project(val name: String?, val conflict: Boolean, val missing: List<String>, val members: List<Member>)
+    data class Project(val name: String?, val conflict: Boolean, val missing: List<String>, val members: List<Member>,
+        val sourceTarget: DockerSourceTarget?)
     data class Member(val container: String, val service: String?)
 }
 
@@ -27,7 +28,7 @@ internal object DockerInventoryWire {
         val root = JSONObject(body)
         val keys = mutableSetOf<String>()
         var observed: OffsetDateTime? = null
-        fun projection(name: String, provider: String, accept: (String, JSONObject) -> Unit): String {
+        fun projection(name: String, provider: String, accept: (String, JSONObject, String?) -> Unit): String {
             val part = root.getJSONObject(name)
             val summary = part.getJSONObject("summary")
             val date = OffsetDateTime.parse(summary.text("observedAtUtc"))
@@ -50,12 +51,12 @@ internal object DockerInventoryWire {
                         else -> error("Unknown action availability")
                     }
                 }
-                accept(key, row.getJSONObject("value"))
+                accept(key, row.getJSONObject("value"), row.nullable("revision"))
             }
             return result
         }
         val resources = linkedMapOf<String, DockerInventory.Resource>()
-        val resourceCoverage = projection("resources", "docker.engine") { key, item ->
+        val resourceCoverage = projection("resources", "docker.engine") { key, item, _ ->
             val kind = item.id("kind")
             require(kind in setOf("container", "image", "volume", "network"))
             val consumers = item.strings("volumeConsumers")
@@ -69,7 +70,7 @@ internal object DockerInventoryWire {
         }
         val projects = mutableListOf<DockerInventory.Project>()
         val assigned = mutableSetOf<String>()
-        val projectCoverage = projection("projects", "docker.compose") { _, item ->
+        val projectCoverage = projection("projects", "docker.compose") { ref, item, revision ->
             val conflict = item.get("associationConflict") as Boolean
             val project = item.nullable("name")
             require(conflict || !project.isNullOrBlank())
@@ -84,9 +85,12 @@ internal object DockerInventoryWire {
                 DockerInventory.Member(key, service)
             }
             require(members.isNotEmpty())
-            projects.add(DockerInventory.Project(project, conflict, missing, members))
+            val target = if (resourceCoverage == "complete" && !conflict && revision != null)
+                DockerSourceTarget(ref, revision) else null
+            projects.add(DockerInventory.Project(project, conflict, missing, members, target))
         }
         require(assigned.size == resources.values.count { it.compose })
-        return DockerInventory(resourceCoverage, projectCoverage, resources, projects)
+        return DockerInventory(resourceCoverage, projectCoverage, resources,
+            if (projectCoverage == "complete") projects else projects.map { it.copy(sourceTarget = null) })
     }
 }

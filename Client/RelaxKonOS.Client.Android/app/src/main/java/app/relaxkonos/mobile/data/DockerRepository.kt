@@ -15,6 +15,11 @@ import app.relaxkonos.mobile.core.net.DockerStackPreview
 import app.relaxkonos.mobile.core.net.DockerStackService
 import app.relaxkonos.mobile.core.net.DockerStatus
 import app.relaxkonos.mobile.core.net.RelaxKonGateway
+import app.relaxkonos.mobile.core.net.DockerSourceSelection
+import app.relaxkonos.mobile.core.net.DockerSourceTarget
+import app.relaxkonos.mobile.core.net.DockerSourceReport
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -36,6 +41,23 @@ class DockerRepository(
     suspend fun proxyReceipt(owner: SessionState.Active, id: String) =
         read(owner) { url, token -> gateway.outboundProxyReceipt(url, token, id) }
     suspend fun status(owner: SessionState.Active) = read(owner) { url, token -> gateway.dockerStatus(url, token) }
+    suspend fun reviewSource(owner: SessionState.Active, target: DockerSourceTarget,
+        selection: DockerSourceSelection): ApiResult<DockerSourceReport> {
+        if (!owner.controller || !selection.valid()) return ApiResult.Transport(null)
+        val ticket = when (val result = read(owner) { url, token ->
+            gateway.dockerSelectSource(url, token, target, selection)
+        }) {
+            is ApiResult.Success -> result.value
+            is ApiResult.Problem -> return result
+            is ApiResult.Transport -> return result
+        }
+        currentCoroutineContext().ensureActive()
+        return read(owner) { url, token ->
+            if (ticket.expiresAt <= System.currentTimeMillis() / 1000) ApiResult.Problem(409, "docker.source_conflict", null)
+            else gateway.dockerSourceReview(url, token, target, ticket)
+        }
+    }
+
     suspend fun inventory(owner: SessionState.Active) = read(owner) { url, token -> gateway.dockerInventory(url, token) }
     /** The reference list the operator has to see before deciding to release a volume's data. */
     suspend fun volumeDetails(owner: SessionState.Active, name: String) = read(owner) { url, token -> gateway.dockerVolumeDetails(url, token, name) }

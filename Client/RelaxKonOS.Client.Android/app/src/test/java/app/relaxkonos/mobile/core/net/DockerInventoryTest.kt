@@ -59,4 +59,69 @@ class DockerInventoryTest {
         assertEquals("unavailable", DockerInventoryWire.parse(empty).resourceCoverage)
         assertTrue(runCatching { DockerInventoryWire.parse(empty.replace("unavailable", "complete")) }.isFailure)
     }
+
+    @Test fun projectReviewRequiresCompleteCoverageAndUnambiguousRevision() {
+        val reference = "A".repeat(64)
+        val revision = "B".repeat(64)
+        val identified = project.replace("\"p\"", "\"$reference\"").replace("\"revision\":null", "\"revision\":\"$revision\"")
+        val sample = payload.replace(project, identified)
+        fun target(body: String) = DockerInventoryWire.parse(body).projects.single().sourceTarget
+        assertEquals(DockerSourceTarget(reference, revision), target(sample))
+        assertNull(target(payload))
+        assertNull(target(sample.replace("\"associationConflict\":false", "\"associationConflict\":true")))
+        val partial = summary.replace("complete", "partial")
+            .replace("\"issues\":[]", """"issues":[{"sourceId":"engine","code":"offline","retryable":true}]""")
+        assertNull(target(sample.replaceFirst(summary, partial)))
+        assertNull(target(sample.replace("\"projects\":{\"summary\":$summary", "\"projects\":{\"summary\":$partial")))
+        assertTrue(runCatching { target(sample.replace(revision, "bad")) }.isFailure)
+    }
+
+    @Test fun selectedInputsStayOrderedAndOnlyTheTicketIsReviewed() = runTest {
+        val target = DockerSourceTarget("A".repeat(64), "B".repeat(64))
+        val choice = DockerSourceSelection("/tmp/test", listOf("z.yaml", "a.yaml"), listOf("env/test"), listOf("web"))
+        val sourceRevision = "C".repeat(64)
+        val ticket = """{"sourceRef":"ticket","sourceRevision":"$sourceRevision","expiresAt":"2099-02-03T00:00:00Z"}"""
+        val report = """{"sourceRevision":"$sourceRevision","reviewId":"review","expiresAt":"2099-01-01T00:00:00Z","issues":[],
+            "services":[{"service":"app","change":"possible_replacement","existingContainers":1,"namedMounts":2,"publishedPorts":3}]}"""
+        val requests = java.util.concurrent.CopyOnWriteArrayList<Pair<String, org.json.JSONObject>>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/v1.0/docker/compose/") { exchange ->
+            val path = exchange.requestURI.path
+            val valid = exchange.requestMethod == "POST" && exchange.requestHeaders.getFirst("Authorization") == "Bearer token"
+            requests += path to org.json.JSONObject(exchange.requestBody.bufferedReader().use { it.readText() })
+            val bytes = (if (path.endsWith("/source")) ticket else report).encodeToByteArray()
+            exchange.sendResponseHeaders(if (valid) 200 else 403, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+            exchange.close()
+        }
+        server.start()
+        try {
+            val url = "http://127.0.0.1:" + server.address.port
+            val api = RelaxKonApi("test", "test")
+            val selected = (api.dockerSelectSource(url, "token", target, choice) as ApiResult.Success).value
+            val result = (api.dockerSourceReview(url, "token", target, selected) as ApiResult.Success).value
+            assertEquals(DockerSourceImpact("app", "possible_replacement", 1, 2, 3), result.services.single())
+            assertEquals(listOf(DockerRoutes.SOURCE, DockerRoutes.SOURCE_REVIEW), requests.map { it.first })
+            requests.forEach { (_, body) ->
+                assertEquals(target.revision, body.getJSONObject("target").getString("expectedRevision"))
+                assertEquals(target.projectRef, body.getJSONObject("target").getString("projectRef"))
+            }
+            val files = requests.first().second.getJSONObject("selection")
+            assertEquals(choice.files, List(2) { files.getJSONArray("files").getString(it) })
+            assertEquals("env/test", files.getJSONArray("environmentFiles").getString(0))
+            assertEquals("web", files.getJSONArray("profiles").getString(0))
+            assertEquals(2, requests.last().second.length())
+            assertEquals("ticket", requests.last().second.getString("sourceRef"))
+            for (bad in listOf(report.replace(sourceRevision, "D".repeat(64)), report.replace("2099", "2001"),
+                report.replace("possible_replacement", "delete"), report.replace(":3}", ":-1}"),
+                report.replace("\"issues\":[]", "\"issues\":[\"blocked\"]"))) {
+                assertTrue(runCatching { DockerSourceWire.report(bad, selected) }.isFailure)
+            }
+            val blocked = """{"sourceRevision":"$sourceRevision","reviewId":null,"expiresAt":null,"services":[],"issues":["blocked"]}"""
+            assertEquals(listOf("blocked"), DockerSourceWire.report(blocked, selected).issues)
+            for (bad in listOf("../escape", "C:\\dir", "/other", "env/test", "a//b")) {
+                assertFalse(choice.copy(files = listOf(bad)).valid())
+            }
+        } finally { server.stop(0) }
+    }
 }

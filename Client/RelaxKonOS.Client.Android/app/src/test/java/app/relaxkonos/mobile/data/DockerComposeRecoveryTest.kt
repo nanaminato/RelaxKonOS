@@ -48,11 +48,43 @@ class DockerComposeRecoveryTest {
     })
     private lateinit var owner: SessionState.Active
     private fun repository(journal: DockerComposeJournal = this.journal) = DockerRepository(gateway, session, index, testDockerGate(compose = journal))
-    private suspend fun login() {
-        base.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let { it.copy(server = it.server.copy(capabilities = setOf(ServerCapabilities.DOCKER), privilegedOperations = true)) }) }
+    private suspend fun login(controller: Boolean = false) {
+        base.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let { it.copy(controller = controller, server = it.server.copy(capabilities = setOf(ServerCapabilities.DOCKER), privilegedOperations = true)) }) }
         session.login(ServerConnectionIdentityRules.direct("https://compose-review.invalid"), "review", "test".toCharArray()) {}
         owner = session.state.value as SessionState.Active
     }
+    @Test fun reviewRequiresControllerAndDiscardsTicketsAndReportsAfterRelogin() = runTest {
+        val target = DockerSourceTarget("A".repeat(64), "B".repeat(64))
+        val selection = DockerSourceSelection("/tmp/project", listOf("compose.yaml"), emptyList(), emptyList())
+        val ticket = DockerSourceTicket("fixture", "C".repeat(64), System.currentTimeMillis() / 1000 + 30)
+        val repo = repository()
+        login(controller = false)
+        assertFalse(repo.reviewSource(owner, target, selection) is ApiResult.Success)
+        login(controller = true)
+        var reviews = 0
+        base.onSelectSource = { _, _ -> login(controller = true); ApiResult.Success(ticket) }
+        base.onSourceReview = { _, _ -> reviews++; ApiResult.Transport(null) }
+        suspend fun expectInvalidated() {
+            val prior = owner
+            try {
+                repo.reviewSource(prior, target, selection)
+                fail("A replacement login must invalidate an in-flight review")
+            } catch (_: CancellationException) { assertNotSame(prior, owner) }
+        }
+        expectInvalidated()
+        assertEquals(0, reviews)
+        base.onSelectSource = { _, _ -> ApiResult.Success(ticket) }
+        base.onSourceReview = { _, _ ->
+            reviews++
+            login(controller = true)
+            ApiResult.Success(DockerSourceReport(emptyList(), listOf("blocked"), null))
+        }
+        expectInvalidated()
+        assertEquals(1, reviews)
+        assertEquals(0, writes)
+        assertNull(storage.bytes)
+    }
+
     private val operation = DockerStackOperation("11111111-1111-1111-1111-111111111111", "review", DockerStackOperationKind.DEPLOY,
         DockerStackOperationState.SUCCEEDED, "completed", null, null, "2026-10-14T00:00:00Z", false, emptyList())
     @Test fun `response loss persists original identity and blocks a new submission`() = runTest {

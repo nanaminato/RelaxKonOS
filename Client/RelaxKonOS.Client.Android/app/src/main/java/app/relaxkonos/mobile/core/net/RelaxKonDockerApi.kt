@@ -29,6 +29,10 @@ interface RelaxKonDockerGateway {
     suspend fun dockerUpdateMirror(serverUrl: String, accessToken: String, id: String, request: DockerMirrorRequest): ApiResult<DockerImageMirror>
     suspend fun dockerDeleteMirror(serverUrl: String, accessToken: String, id: String): ApiResult<Unit>
     suspend fun dockerSelectMirror(serverUrl: String, accessToken: String, id: String?): ApiResult<Unit>
+    suspend fun dockerSelectSource(serverUrl: String, accessToken: String, target: DockerSourceTarget,
+        selection: DockerSourceSelection): ApiResult<DockerSourceTicket>
+    suspend fun dockerSourceReview(serverUrl: String, accessToken: String, target: DockerSourceTarget,
+        ticket: DockerSourceTicket): ApiResult<DockerSourceReport>
     suspend fun dockerInventory(serverUrl: String, accessToken: String): ApiResult<DockerInventory>
     suspend fun dockerStatus(serverUrl: String, accessToken: String): ApiResult<DockerStatus> = ApiResult.Transport("Docker is unavailable.")
     suspend fun dockerContainers(serverUrl: String, accessToken: String): ApiResult<List<DockerContainer>> = ApiResult.Transport("Docker is unavailable.")
@@ -134,6 +138,14 @@ internal object RelaxKonDockerApi : RelaxKonDockerGateway {
         requestEmptyResponse("PUT", serverUrl, accessToken, DockerControlRoutes.MIRRORS + "/selection", JsonBody().apply {
             if (id == null) raw("mirrorId", "null") else string("mirrorId", InstallationRoutes.canonicalId(id))
         })
+    override suspend fun dockerSelectSource(serverUrl: String, accessToken: String, target: DockerSourceTarget,
+        selection: DockerSourceSelection) = webPublishingCall("POST", serverUrl, DockerRoutes.SOURCE, accessToken,
+        JsonBody().objectField("target", target.body()).objectField("selection", selection.body()), DockerSourceWire::ticket)
+
+    override suspend fun dockerSourceReview(serverUrl: String, accessToken: String, target: DockerSourceTarget,
+        ticket: DockerSourceTicket) = webPublishingCall("POST", serverUrl, DockerRoutes.SOURCE_REVIEW, accessToken,
+        JsonBody().objectField("target", target.body()).string("sourceRef", ticket.sourceRef)) { DockerSourceWire.report(it, ticket) }
+
     override suspend fun dockerInventory(serverUrl: String, accessToken: String) =
         dockerRead(serverUrl, accessToken, DockerRoutes.INVENTORY, DockerInventoryWire::parse)
 

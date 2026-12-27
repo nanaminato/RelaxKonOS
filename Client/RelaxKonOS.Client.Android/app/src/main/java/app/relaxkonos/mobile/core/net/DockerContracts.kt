@@ -102,6 +102,8 @@ object DockerRoutes {
     const val NETWORKS = "$ROOT/networks"
     const val VOLUMES = "$ROOT/volumes"
     const val STACKS = "$ROOT/stacks"
+    const val SOURCE = "$ROOT/compose/source"
+    const val SOURCE_REVIEW = "$ROOT/compose/review"
     const val DRAFT_APPLY = "$ROOT/compose/drafts/apply"
     const val DRAFT_REVIEW = "$ROOT/compose/drafts/review"
     const val STACK_OPERATION_BY_REQUEST = "$ROOT/stack-operations/by-request"
