@@ -130,11 +130,11 @@ sequenceDiagram
 
 - **ProcessGuardian** 已接入[工作负载定义的加密导出和停止态恢复](../applications/RelaxKonOS.ProcessGuardian.md#加密导出与恢复)。独立 Agent 通过数据目录的排他锁控制并发。卸载与接回由各安装引擎核对服务、程序、配置和工作负载依赖。GuardianHandoffBoundary 只有测试调用。
 - **ComponentCenter** 按组件使用发现结果、安装台账、版本与归属检查。实际覆盖见[受管运行时跟踪表](RelaxKonOS.ManagedRuntimes.Design.md)。[受管归档提交证明](../../Shared/RelaxKonOS.ManagedRuntimes/RuntimeArchiveCommitWitness.cs)只对应本机同一安装、组件、目标与成功回执。历史证明不能替代当前原生版本、活动修订及配置核对。[组件中心操作判断](../../RelaxKonOS.Server/Components/ComponentObservationService.cs)分别核对安装来源、身份、权限和进行中的事务。可进入评审并不授权自动清理或执行回滚。
-- **Certificates** 已接入[Linux 系统版停服续期](../applications/RelaxKonOS.CertificateManager.md#linux-系统版停服期间续期)。同一安装可[修复当前叶证书私钥](../applications/RelaxKonOS.CertificateManager.md#linux-系统版离线修复当前叶证书私钥)，须保留 SQLite 和证书链。CertificateStore 调用 CanRenew 拒绝缺私钥或外部续期的证书。唯一站点引用的删除判定只有测试调用，未接入站点联动删除。
+- **Certificates** 已接入[Linux 系统版停服续期](../applications/RelaxKonOS.CertificateManager.md#linux-系统版停服期间续期)。同一安装可[修复当前叶证书私钥](../applications/RelaxKonOS.CertificateManager.md#linux-系统版离线修复当前叶证书私钥)，须保留 SQLite 和证书链。CertificateStore 对照当前 ACME 记录与所请求的版本、状态、域名、指纹及版本私钥决定能否续期。解绑 Kestrel 不删除共享材料，未接入按站点引用联动删除证书。
 - **ProxyManager (Mihomo) & ProxyServer (sing-box)**：外部 Mihomo 仅有运行 YAML 与控制 API 时只展示运行态，禁止虚构订阅定义。已登记的订阅可[独立备份定义并重新绑定来源](../proxy/recovery.md#跨安装恢复订阅定义)，Linux 系统版支持[按 ID 授权的停用草稿更新](../proxy/recovery.md#linux-系统版定时更新草稿)。sing-box 的生产保护由独立到期服务、Helper 与卸载脚本承担。269 版 P4 直接调用 [ProxyServerPublicationService](../../RelaxKonOS.Server/ProxyServer/ProxyServerPublicationService.cs) 核对授权有效期、凭据唯一性、值与入站范围。平台清空由 [ProxyPurgeEvidence](../../RelaxKonOS.Server/Stateless/ProxyPurgeEvidence.cs) 检查入站台账、预备文件与授权头。269 版 Linux 系统版在 [外部 Mihomo 实机检查](../../Tests/Deployment/linux_system_mihomo_boot.py) 中核对独立进程、控制接口与 YAML，Core 重启前后以及外部进程退出后，平台的配置档案和订阅仍为空。入站授权跨机恢复后的撤销保护仍待验。
 - **ApplicationDeployments**：普通镜像实例可凭[独立加密描述符](../applications/RelaxKonOS.BackupRecovery.Contract.md#独立部署描述符)恢复目录和修订。只接回原容器，核验完整 ID、规范名、修订标签和镜像 ID。发现进程、名称前缀或复制标签都不足以回滚或删除。含卷、秘密、站点或受管模板的实例仍须单独恢复。
 - **Browser** 的读取和管理逐次核对当前工作区角色。交接后，旧控制端可读取本用户的数据，不能再变更、备份或恢复。关闭历史后客户端停止上报，服务端拒绝新历史写入。独立加密备份仅含 HTTP(S) 书签，不导出或恢复历史、会话和 Cookie。见[宿主配置与恢复步骤](../applications/RelaxKonOS.Browser.md#独立书签恢复)。
-- **EventAlerts**：`EventAlertBoundary` 的 `CanProject` 已接入事件存储。空库持久化投影基线，早于基线或已有告警最新时间的信号仅进入时间线。Guardian 在 Core 停机时保存工作负载故障和恢复信号，Core 将来源游标、事件与告警变更放在同一个事务中，提交后才回传确认。
+- **EventAlerts**：`EventAlertBoundary` 的 `CanProject` 已接入事件存储。空库持久化投影基线，早于基线或已有告警最新时间的信号仅进入时间线。Guardian 在 Core 停机时保存工作负载故障和恢复信号，Core 将来源游标、事件与告警变更放在同一个事务中，提交后才回传确认。已通过重开持久库后倒序重放故障与恢复的回归，时间线和通知数均保持不变。
 
 ---
 

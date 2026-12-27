@@ -88,6 +88,31 @@ internal static class CertificateBindingChecks
             TestAssert.Assert(first!.TargetCertificate.Handle == IntPtr.Zero && second!.TargetCertificate.Handle == IntPtr.Zero &&
                 lifecycle.Select("one.example.test") == null, "TLS keys remained open after host shutdown.");
         }
+        var paths = await certificates.GetNginxPathsAsync(id, default)
+            ?? throw new InvalidOperationException("Missing shared certificate material.");
+        using (var bindings = new KestrelCertificateRegistry())
+        {
+            var context = await certificates.LoadKestrelVersionAsync(id, metadata.Version, default);
+            TestAssert.Assert(context != null && bindings.Activate(id, context, metadata.Domains) && bindings.Deactivate(id),
+                "An individual Kestrel deployment could not be removed.");
+        }
+        using (var retained = await certificates.LoadRenewalMaterialAsync(metadata, default))
+            TestAssert.Assert(retained?.HasPrivateKey == true && File.Exists(paths.FullChainPath) && File.Exists(paths.PrivateKeyPath) &&
+                (await certificates.GetAsync(id, default))?.Version == metadata.Version,
+                "Removing a deployment changed shared Nginx paths or destroyed the certificate.");
+        foreach (var renewalCandidate in new[]
+        {
+            metadata with { Kind = CertificateKind.Imported },
+            metadata with { Kind = CertificateKind.SelfSigned },
+            metadata with { Status = CertificateStatus.Revoked },
+            metadata with { Domains = ["other.example.test"] },
+            metadata with { Version = Guid.NewGuid().ToString("N") }
+        })
+        {
+            using var invalidMaterial = await certificates.LoadRenewalMaterialAsync(renewalCandidate, default);
+            TestAssert.Assert(invalidMaterial == null, "Non-ACME or stale record supplied renewal material.");
+        }
+        Console.WriteLine("PASS detached TLS binding preserved shared material, non-ACME and stale renewal denied.");
         var registry = new KestrelCertificateRegistry();
         using var wildcard = CertificateChecks.CreateX509("*.example.test");
         using var exact = CertificateChecks.CreateX509("one.example.test");

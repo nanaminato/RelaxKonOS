@@ -3,7 +3,6 @@ using System.Security.Cryptography.X509Certificates;
 using System.Security.Cryptography;
 using System.Text.Json;
 using RelaxKonOS.Protocol.Certificates;
-using RelaxKonOS.Server.Stateless;
 using RelaxKonOS.ServerModule.Certificates.Contracts;
 
 namespace RelaxKonOS.Server.Certificate;
@@ -190,9 +189,8 @@ internal sealed partial class FileCertificateStore : ICertificateStore
             certificate = await LoadVersionAsync(expected.Id, expected.Version, cancellationToken);
             if (certificate == null) return null;
             var fingerprint = FormatSha256Fingerprint(certificate.RawData);
-            var asset = new CertificateAssetState(fingerprint, expected.Domains, certificate.HasPrivateKey,
-                new HashSet<string>(), current.Kind != CertificateKind.Acme);
-            if (!CertificateIndependenceBoundary.CanRenew(asset) ||
+            // Both the requested and current records must already identify the same ACME version.
+            if (!certificate.HasPrivateKey ||
                 !string.Equals(fingerprint, expected.FingerprintSha256, StringComparison.OrdinalIgnoreCase))
                 return null;
             var result = certificate;

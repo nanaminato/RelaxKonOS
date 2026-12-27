@@ -186,15 +186,7 @@ internal sealed class P4StatelessChecks : ITaskHandoffHost
             // C06 exercises actual ownership decisions in ObservationAuthorizationChecks
             // and persisted commit evidence in ManagedRuntimes/SwitchChecks.
 
-            // 4. C03 Certificates (+ B06 WebServers): public-only cannot renew; shared cert cannot be deleted by one site
-            var sharedCert = new CertificateAssetState("fp-1", ["a.example.test", "b.example.test"], HasPrivateKey: true,
-                new HashSet<string> { "site-a", "site-b" }, ExternallyRenewed: false);
-            var publicOnlyCert = sharedCert with { HasPrivateKey = false };
-            if (!CertificateIndependenceBoundary.CanRenew(sharedCert) ||
-                CertificateIndependenceBoundary.CanRenew(publicOnlyCert) ||
-                CertificateIndependenceBoundary.CanDeleteForSiteRemoval(sharedCert, "site-a"))
-                throw new Exception("C03 certificate independence boundary violated");
-
+            // C03 is covered by CertificateBindingChecks with a real certificate store.
             // C01 is exercised against the real catalog by ProxyConfigurationChecks.
             // C02 uses the publication decision shared by Core and the standalone worker.
             var now = new DateTimeOffset(2026, 12, 17, 12, 0, 0, TimeSpan.Zero);
@@ -214,14 +206,10 @@ internal sealed class P4StatelessChecks : ITaskHandoffHost
                 new("Bad", "https://"), new("Bad", "https://user:password@example.org")])).Bookmarks.Count != 1)
                 throw new Exception("C07 browser state boundary violated");
 
-            var baseline = EventAlertBoundary.EstablishBaseline(now);
-            var alerts = EventAlertBoundary.FilterNotifiable([
-                new("old-1", now.AddMinutes(-5), "historical"),
-                new("new-1", now.AddSeconds(1), "fresh"),
-                new("new-1", now.AddSeconds(2), "duplicate")
-            ], baseline);
-            if (alerts.Count != 1 || alerts[0].DedupKey != "new-1")
-                throw new Exception("C08 event alert baseline/dedup boundary violated");
+            if (EventAlertBoundary.CanProject(now.AddTicks(-1), now, null) ||
+                EventAlertBoundary.CanProject(now, now.AddTicks(-1), now.AddTicks(1)) ||
+                !EventAlertBoundary.CanProject(now, now, now))
+                throw new Exception("C08 persisted baseline or latest transition boundary violated");
 
             Console.WriteLine("PASS P4 continuous task handoff, encrypted state vault, business state boundaries and cross-app invariants.");
         }

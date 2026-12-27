@@ -407,7 +407,9 @@ if sys.argv[3:] == ["--certificate-transfer"]:
         assert state in ("running", "queued"), state
         time.sleep(.25)
     assert state == "succeeded"
-    print("PASS PAM and real self-signed issuance", flush=True)
+    public = api("certificates/" + cid)
+    assert public["kind"] == "selfSigned" and public["renewal"]["automaticEnabled"] is False
+    print("PASS PAM and real self-signed issuance without automatic ACME renewal", flush=True)
     index = json.loads((data / "managed-certificates" / cid / "current.json").read_bytes())
     folder = data / "managed-certificates" / cid / "versions" / index["version"]
     chain = (folder / "fullchain.pem").read_bytes()

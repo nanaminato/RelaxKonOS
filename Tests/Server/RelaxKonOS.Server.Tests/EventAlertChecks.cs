@@ -208,7 +208,18 @@ internal static class EventAlertChecks
             (await replay.ListEventsAsync(10, null, null, null, null, default)).Items.Count == 4 &&
             (await replay.ListAlertsAsync(10, null, null, null, default)).Items.Single().Status == OperationalAlertStatus.Resolved,
             "A restart lost an outage event, duplicated its notification or let a late signal reopen a resolved alert.");
-        Console.WriteLine("PASS persistent event baseline, retained history, outage replay, deduplication and late delivery.");
+        // Reopen after both transitions. Neither event may notify a new subscriber
+        // again, even when the recovery is the first input after restart.
+        replay = new EventAlertStore(new TestHostEnvironment(root), replayOptions, sanitizer);
+        replay.AlertChanged += _ => { notifications++; return Task.CompletedTask; };
+        replayPublisher = new OperationalEventPublisher(replay, sanitizer);
+        await replayPublisher.PublishAsync(Signal("recovery", duringOutage.AddSeconds(2), true));
+        await replayPublisher.PublishAsync(Signal("outage", duringOutage));
+        TestAssert.Assert(notifications == 2 &&
+            (await replay.ListEventsAsync(10, null, null, null, null, default)).Items.Count == 4 &&
+            (await replay.ListAlertsAsync(10, null, null, null, default)).Items.Single().Status == OperationalAlertStatus.Resolved,
+            "Replaying the durable source in reverse order duplicated an alert or a timeline entry.");
+        Console.WriteLine("PASS persistent event baseline, retained history, reverse replay after reopening, deduplication and late delivery.");
 
         var collectorOptions = new EventAlertsOptions { DatabasePath = "event-alerts-guardian.db" };
         var core = new EventAlertStore(new TestHostEnvironment(root), collectorOptions, sanitizer);
