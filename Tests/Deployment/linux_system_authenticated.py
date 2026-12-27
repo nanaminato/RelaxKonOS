@@ -51,7 +51,7 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
                        json.dumps(payload) if payload else None, headers)
         resp = client.getresponse()
         raw = resp.read(8388608)
-        if (route in ("tailscale/status", "tailscale/control") or route.startswith(("docker/image-imports/", "webservers/native", "docker/compose/projects/", "docker/container-changes/", "docker/network-removals/", "docker/network-creations/", "docker/volume-changes/", "docker/image-removals/", "docker/image-pulls/", "docker/container-creations/"))) and resp.status == 200:
+        if (route in ("tailscale/status", "tailscale/control", "tunnels/profiles", "tunnels/frps") or route.startswith(("docker/image-imports/", "webservers/native", "docker/compose/projects/", "docker/container-changes/", "docker/network-removals/", "docker/network-creations/", "docker/volume-changes/", "docker/image-removals/", "docker/image-pulls/", "docker/container-creations/"))) and resp.status == 200:
             assert "no-store" in resp.getheader("Cache-Control", "").lower()
         if resp.status not in (expected if isinstance(expected, tuple) else (expected,)):
             if route == "privileged/elevation":
@@ -299,6 +299,72 @@ def check_webserver_observer(denied=403):
     api("webservers/native/ni_" + "0" * 64 + "/sites/preview",
         dict(kind="update", expectedRevision="0" * 64, siteRef="ns_" + "0" * 64,
              changes=[dict(kind="listenPort", fieldRef="nf_" + "0" * 64, port=18085)]), expected=denied)
+
+
+if sys.argv[3:] == ["--tunnel-roles"]:
+    # Only run on a system installation that already passes the read-only purge probe.
+    def purge_check(code):
+        cli = f"/opt/relaxkonos/versions/{version}/server/RelaxKonOS.Server"
+        result = subprocess.run([cli, "check-data-purge", "/var/lib/relaxkonos/server"],
+                                cwd="/", env={"PATH": "/usr/bin:/bin"}, capture_output=True, timeout=25)
+        assert result.returncode == code, (result.returncode, code)
+        assert (result.stdout.strip() == b"purge-check-ok") == (code == 0)
+
+    route = "tunnels/profiles"
+    def check_role(controller):
+        status, body = api(route, return_wire=True)
+        row, = json.loads(body)
+        assert row["id"] == identity and row["tokenConfigured"] is True
+        if controller:
+            assert row["token"] == value and api(profile)["token"] == value
+        else:
+            assert row.get("token") is None and value.encode() not in body
+            api(profile, expected=403)
+            api(profile + "/secret", dict(token=uuid.uuid4().hex), 403, "PUT")
+            api("tunnels/frps/editor", expected=403)
+            status, body = api("tunnels/frps", return_wire=True)
+            assert all(json.loads(body).get(k) is None for k in ("token", "dashboardPassword"))
+        assert value.encode() not in api("tunnels/drafts", return_wire=True)[1]
+
+    first = sign_in("Tunnel first")
+    owner = first
+    token = first["accessToken"]
+    assert not api(route)
+    purge_check(0)
+    name = "Retention-" + uuid.uuid4().hex[:12]
+    _, body = api(route, dict(name=name, host="127.0.0.1", port=17099, authKind="token", tlsMode="default",
+                              runtimeMode="managed", externalExecutablePath=None), 201, return_wire=True)
+    identity = str(uuid.UUID(json.loads(body)["id"]))
+    profile = route + "/" + identity
+    try:
+        purge_check(66)
+        value = uuid.uuid4().hex
+        api(profile + "/secret", dict(token=value), 204, "PUT")
+        check_role(True)
+        purge_check(66)
+        token = None
+        owner = sign_in("Tunnel second")
+        del password
+        token = first["accessToken"]
+        check_role(False)
+        refreshed = api("auth/refresh", dict(refreshToken=first["refreshToken"]))["tokens"]
+        token = refreshed["accessToken"]
+        check_role(False)
+        api("auth/logout", dict(refreshToken=refreshed["refreshToken"]), expected=204)
+        api(route, expected=(401, 403))
+        token = owner["accessToken"]
+        check_role(True)
+        print("PASS FRPC configured state without token after handover and refresh, logout revoked reads, successor retained access")
+    finally:
+        token = owner["accessToken"]
+        current = api(profile)
+        assert current["name"] == name and current["id"] == identity and current["revision"] == 1
+        api(profile, method="DELETE", expected=204)
+        assert not api(route)
+        purge_check(0)
+        api("auth/logout", dict(refreshToken=owner["refreshToken"]), expected=204)
+    print("PASS tunnel profile and encrypted credential blocked real purge probe, API removal released it")
+    sys.exit(0)
 
 
 if sys.argv[3:] == ["--recovery-roles"]:

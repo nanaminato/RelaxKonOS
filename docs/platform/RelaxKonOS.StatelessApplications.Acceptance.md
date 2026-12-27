@@ -2242,3 +2242,21 @@ WindowsSystem 的运行中 SCM 服务、进程与 ACL 核实、真实配置读�
 | guardian235.log | `54a9d0cc1d56458c898dd472561d2da6d583b4082857b9c65a65adb6db0c8fc7` |
 | user235.log | `ad0115ef451d053aab60417bc0be8d88610492a1eb8f91f94896b3eb672cce56` |
 | winsystem235.log | `2943035ac967f28018fab8377e596b50d19fde7e9f234497b994828577fb774c` |
+
+## 236 版 · 隧道凭据与控制权交接（2026-12-27）
+
+Ubuntu LinuxSystem 从 235 升级。Core 的 Tunnels 路由、会话复核与共享存储服务均变更，使用完整 linux-x64 Server，SHA-256 为 `0ab0aba2afff2a0e335212df030c8768cad13422d395797cd6cb9acb154bc321`。生产提交为 `49c067561` 和 `41bc60a29`。
+
+- [系统版认证脚本](../../Tests/Deployment/linux_system_authenticated.py)以版本、账号和 `--tunnel-roles` 运行，密码从标准输入接收。仅用于清空预检通过且没有配置的测试主机。PAM 登录后创建回环草稿，设置随机 Token。通过实际维护程序核对清空预检依次为 0、66、66，分别对应初始、仅配置、配置加凭据。仅通过 API 删除该测试配置，预检恢复到 0。
+- 第二次登录接管控制权。原会话和刷新后的会话仍看到已配置标志，列表与草稿均不含测试值，单项读取、修改凭据和 FRPS 编辑器返回 403。注销后列表读取被拒。新控制端两种读取均保留原值。列表与 FRPS 状态响应含 no-store。恢复路由、工作区、Docker、Nginx 交接回归通过。
+- 本机配置测试在轮换、删除和更换认证方式时强制审计失败，重新读取均保留原配置和原凭据。已配置 FRPS 的 Token 与面板密码隔离由本机夹具验证。实机只读了未配置的 FRPS 状态，未启动 FRP 或外发流量。两种 Windows 模式、LinuxUser、实体移动设备均未在本版重测。
+
+| 本机 artifacts 日志 | SHA-256 |
+| --- | --- |
+| upgrade236.log | `1bcee1478292b5a6572c5ef5106e06aee4c053806d43b47b8f07f56343095ec5` |
+| tunnel236.log | `456203a3ac4c52c9013cf0074942a51114a0d76dec0b0a4d119afd294e846e13` |
+| auth236.log | `bdfc9bedc6a5e5355bb248f90b27119d8cbb30792dc83a4f5ce8c2a6a4b0c63c` |
+| configuration-values-236.log | `dcd0c8677f19239db7fe75b9e75a31ec37cf69f20f2eb00d3a1e21a3df0f40d1` |
+| frps-236.log | `b49f70bdf1af1f630b4f4b517e9715f138de67b191893ccda39667b4f26c55ed` |
+| frpc-lifecycle-236.log | `5dc18251c470c395b0283e243136987d67a73d721b248d36873320173117b0c1` |
+| purge-ledger-cli-236.log | `46815c55f73c67673010d378517d66b9f7594ff80f5af472cb1669274fffbb4f` |
