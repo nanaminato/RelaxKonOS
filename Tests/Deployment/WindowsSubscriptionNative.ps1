@@ -95,10 +95,12 @@ INSERT INTO proxy_subscriptions(subscription_id,name,profile_id,protected_url,do
 COMMIT;
 "@
 }
-function Wait-Native([int]$index, [string]$executor, [string]$state) {
+function Wait-Native([int]$index, [string]$executor, [string]$state, [string]$previous = '') {
+    $where = "TaskId='$($ids[$index])'"
+    if ($previous) { $where += " AND OperationId<>'$([guid]::Parse($previous).ToString('D').ToUpperInvariant())'" }
     $until = [DateTime]::UtcNow.AddSeconds(145)
     do {
-        $result = Sql "SELECT ExecutorId || ':' || State FROM p4_task_claims WHERE TaskId='$($ids[$index])'"
+        $result = Sql "SELECT ExecutorId || ':' || State FROM p4_task_claims WHERE $where"
         if ($result -and $result -notlike '*:Pending') { break }
         if ([DateTime]::UtcNow -gt $until) { throw "No terminal native claim for $index." }
         Start-Sleep -Seconds 2
@@ -110,7 +112,7 @@ function Wait-Native([int]$index, [string]$executor, [string]$state) {
             throw 'A scheduled diagnostic included a protected source.'
         }
     }
-    $operation = Sql "SELECT OperationId FROM p4_task_claims WHERE TaskId='$($ids[$index])'"
+    $operation = Sql "SELECT OperationId FROM p4_task_claims WHERE $where"
     $id = $ids[$index].ToLowerInvariant()
     $path = $drafts[$index].Path
     $receipt = Sql "SELECT COALESCE(last_draft_refresh_operation_id,'') FROM proxy_subscriptions WHERE subscription_id='$id' AND pending_draft_operation_id IS NULL"
@@ -175,6 +177,41 @@ try {
         Start-Sleep -Seconds 2
     } while ($true)
     'PASS Core healthy after importing a separate draft and preserving the original slot and inactive configuration'
+    # Advance just the two disposable subscriptions by one interval, preserving the
+    # real operation IDs, receipts and files. Do not change the machine clock.
+    Stop-Service $core
+    Stop-Service $worker
+    $prior = @{}
+    foreach ($i in 0,3) {
+        $task = $ids[$i]
+        $prior[$i] = Sql "SELECT OperationId FROM p4_task_claims WHERE TaskId='$task' AND State='Completed'"
+        if (!$prior[$i]) { throw 'Missing original receipt.' }
+        Sql @"
+BEGIN IMMEDIATE;
+UPDATE p4_task_claims SET SlotUtc=SlotUtc-3600 WHERE OperationId='$($prior[$i])';
+UPDATE proxy_subscriptions SET last_updated_at='2024-01-01T00:00:00.0000000+00:00' WHERE subscription_id=lower('$task');
+COMMIT;
+"@
+    }
+    Set-TestPolicy @(3)
+    Start-Service $worker
+    Wait-Native 3 'mihomo.draft.offline' 'Completed' $prior[3]
+    Stop-Service $worker
+    Set-TestPolicy @(0)
+    Start-Service $core
+    Wait-Native 0 'mihomo.draft.core' 'Completed' $prior[0]
+    foreach ($i in 0,3) {
+        $old = $prior[$i]
+        $task = $ids[$i]
+        if ((Sql "SELECT COUNT(*) FROM p4_task_claims a JOIN p4_task_claims b ON a.TaskId=b.TaskId WHERE a.TaskId='$task' AND a.OperationId='$old' AND a.State='Completed' AND b.State='Completed' AND b.SlotUtc>a.SlotUtc AND a.ExecutorId<>b.ExecutorId") -ne 1) {
+            throw 'Expected one terminal handoff with an intact prior operation.'
+        }
+    }
+    if ((Sql 'SELECT COUNT(*) FROM p4_task_claims') -ne 6 -or (Sql 'SELECT COUNT(*) FROM proxy_profiles WHERE is_active=1') -ne 0 -or
+        (Test-Path -LiteralPath $active) -or (Get-ChildItem -LiteralPath $profiles -Filter '.draft-*' -Force)) {
+        throw 'Handoff left extra slots, staged files or an active profile.'
+    }
+    'PASS offline-to-Core and Core-to-offline handoff, two verified drafts and intact prior claims'
 } finally {
     Stop-Service $core
     Stop-Service $worker

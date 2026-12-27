@@ -346,8 +346,9 @@ Linux SSH 提权支持 sudo 和 su：先验证当前账号的 sudo 授权，失�
 1. 将 [Windows 测试项目](../Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests/RelaxKonOS.ModuleHost.Windows.Tests.csproj)按 win-x64 自包含发布，压缩输出目录内的文件为 stateless-feed.zip。在构建机上取得该文件的 SHA-256。
 2. 下载[仓库清单](../Shared/RelaxKonOS.Protocol/Proxy/MihomoRuntimeManifest.cs)指定的官方 mihomo-windows-amd64-v1.19.30.zip。使用文件名 stateless-mihomo-windows-amd64-v1.19.30.zip。与上述测试归档和 [WindowsSubscriptionAcceptance.ps1](../Tests/Deployment/WindowsSubscriptionAcceptance.ps1)、[WindowsSubscriptionNative.ps1](../Tests/Deployment/WindowsSubscriptionNative.ps1) 一同放到虚拟机上仅管理员和 SYSTEM 可写的目录。
 3. 运行 WindowsSubscriptionAcceptance.ps1，传入 -Bundle 解压后的 Server 包目录、-ExpectedInstallationId 本次安装 ID、-NativeFixtureSha256 构建机上的测试归档摘要和 -ConfirmMachineChanges。省略 -NativeFixtureSha256 会选择独立的中断恢复用例。两次测试需要各自全新的安装。
-4. 脚本使用临时 LocalService 和已有密钥环加密两条公开测试来源，随后退出并删除测试服务。订阅测试仅请求 httpbingo.org 的固定 HTTPS 测试内容，路由示例不含账号与凭据。脚本校验官方包摘要后放置临时版本文件和合成安装记录，直接写入测试数据库，使用实际服务验证离线和在线刷新。没有通过安装 API 安装或激活 Mihomo 服务。
-5. 核对测试策略、临时服务和版本目录均已移除。脚本会启动 Core 并保留测试记录，复核后按本次安装 ID 卸载并清空平台数据。若运行时目录出现意外内容，应先核实来源。
+4. 发行包解压位置必须在安装与数据目录之外。脚本核对 SQLite 组件摘要后从发行包加载，避免当前 PowerShell 锁住安装目录。存在订阅策略时，保留和清空两种卸载都要被策略检查拒绝，且服务进程不变。脚本使用临时 LocalService 和已有密钥环加密两条公开测试来源，随后退出并删除测试服务。订阅测试仅请求 httpbingo.org 的固定 HTTPS 测试内容，路由示例不含账号与凭据。脚本校验官方包摘要后放置临时版本文件和合成安装记录，直接写入测试数据库，使用实际服务验证离线和在线刷新。没有通过安装 API 安装或激活 Mihomo 服务。
+5. 在 Core 和订阅服务停止后，脚本只对两条已完成的测试记录回拨一个时段并调整测试订阅更新时间。分别由停服执行器和 Core 接回，核对新旧操作号、回执及草稿内容，确保配置保持停用。全程不调整系统时间。
+6. 核对测试策略、临时服务和版本目录均已移除。脚本会启动 Core 并保留测试记录，复核后按本次安装 ID 卸载并清空平台数据。若运行时目录出现意外内容，应先核实来源。
 
 ### 在隔离 Windows 上验收私有 ACME 离线续期
 

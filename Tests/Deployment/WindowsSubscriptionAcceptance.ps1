@@ -38,8 +38,17 @@ function ServiceId($name) {
 }
 $originalCore = ServiceId $core
 $originalWorker = ServiceId $worker
-foreach ($name in 'SQLitePCLRaw.core','SQLitePCLRaw.provider.e_sqlite3','SQLitePCLRaw.batteries_v2','Microsoft.Data.Sqlite') {
-    [void][Reflection.Assembly]::LoadFrom("$server\$name.dll")
+# Load test dependencies from the verified external bundle. Loading the installed
+# copies would trip the uninstaller's process check before it can inspect the grant.
+$tools = Join-Path $Bundle 'payload\windows\server'
+$assemblies = 'SQLitePCLRaw.core','SQLitePCLRaw.provider.e_sqlite3','SQLitePCLRaw.batteries_v2','Microsoft.Data.Sqlite'
+foreach ($name in ($assemblies + 'e_sqlite3')) {
+    if ((Get-FileHash -LiteralPath "$tools\$name.dll").Hash -cne (Get-FileHash -LiteralPath "$server\$name.dll").Hash) {
+        throw 'SQLite test dependency differs from installation.'
+    }
+}
+foreach ($name in $assemblies) {
+    [void][Reflection.Assembly]::LoadFrom("$tools\$name.dll")
 }
 [SQLitePCL.Batteries_V2]::Init()
 function Sql([string]$sql) {
