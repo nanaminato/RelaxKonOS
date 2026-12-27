@@ -2937,3 +2937,18 @@ Server Docker 资源组、桌面清单与三语确认框通过。Android DockerR
 - [测试脚本](../../Tests/Server/ufw-systemd-live.py)验证无执行器时阻断、混入额外字段和十二个旧指令拒绝、旧状态路径下线、外部重排使旧修订失效。首轮隔离根文件系统缺少 sudo 配置，提权返回 500。复用已有的 sudo 与 PAM 测试配置后，重跑通过。不提供控制台时无评审票，未专属提权返回 403。对单一 IPv4 源的 TCP 18185 先新增 allow，再改 deny，最后删除，三次均 Verified。同号重放与 GET 返回相同回执。
 - 真实删除 TCP 18183 的 allow 后独立对端发现模拟管理端口中断，guard 自动恢复，UFW 两份规则文件与原始字节一致。三项复查通过，重启 Core 与 Helper、重新登录仍能查到相同 Restored。合成未决行阻止停用模块启动，结清后路由消失。该端口是隔离监听器，未切断 SSH 或实际 Core 端口。未覆盖 Windows、Linux 用户版、全局策略、IPv6 写入及客户端联调。
 - 本地 Server.Tests 的 firewall-read-only、firewall-reviewed-recovery-only、firewall-boundary-only 通过。中断矩阵使用测试执行器。设备记录 `artifacts/ufw261-two.log` 的 SHA-256 为 `5ea9efc631f2112ec65081f71fb40b3627a55db16c86030f4be846a06cbf0d06`。
+
+### 261 版复验 · Firewall · Linux 系统版 · 真实 Core 监听和双进程退出
+
+同一发布包。仅修改 [ufw 场景](../../Tests/Server/ufw-systemd-live.py)，保留回环 API 作为验收控制端，另将 Core 的真实 Kestrel 监听绑定到隔离 veth 的 192.0.2.1 端口 18183。独立网络命名空间回查 GET /api/v1.0/firewall/rules 返回 401。未接宿主网卡或变更物理机防火墙。
+
+1. 安装器仍引用目标端口时不发票。独立控制台批准移除 18183 时，评审另一条 18181 规则得到 409。完整重跑三次 Verified、真实 Core 监听断连自动恢复及重启后查回执。
+2. 再次移除 18183。在原生文件已经移除规则且独立回执仍为 Unknown 时强制终止 Core 和 Helper，原调用断开。两进程均未重启时，独立控制台已记录同号 Restored，规则文件还原，三端口探测为 100。此时 Core 已退出。
+3. 关闭独立控制台并重启 Core 与 Helper，真实 API 恢复 401，操作查询仍为 Unconfirmed。用相同配置新启控制台后，只读查询核对持久回执并通过新探测，得到 Restored。同号提交只返回原回执，三端口探测为 101。宿主原有服务 PID 未变。
+4. 先使用模拟监听器验证双进程中断，再换成上述真实监听。未模拟整机掉电、控制台本身在变更中崩溃或管理客户端通过断开的 TCP 会话提交。另通过 Server.Tests --observations-only 的权限、评审和 HTTP 恢复回归。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| artifacts/ufw261-loss.log | `dac6ef60027add9a5cf0231798bf31d546cea321da25d0aecaddbe048555a98c` |
+| artifacts/ufw261-listener.log | `eb675c1f886acd3805c88da27754c0532e378da08c3dd1131d33446f7ec8a6f9` |
+| artifacts/fw261-obs.log | `982d3bf24d40012493dfe5c170ab37df54e399d904baa5c37ea1b68870cfd852` |

@@ -133,8 +133,9 @@ try:
     other('ip','link','set','client0','up')
     import contextlib
     with contextlib.ExitStack() as stack:
-        for port in (18181,18182,18183):
+        for port in (18181,18182):
             stack.enter_context(socket.create_server(('192.0.2.1', port)))
+        synthetic = stack.enter_context(socket.create_server(('192.0.2.1', 18183)))
         def probe():
             return other('python3','-I','-c', """
 import socket
@@ -217,12 +218,31 @@ for port in (18181,18182,18183):
                                             source='192.0.2.2', destination='any', port=str(port)))
             return request
 
+        def check_core():
+            result = other('python3', '-I', '-c', """
+import http.client
+client = http.client.HTTPConnection('192.0.2.1', 18183, timeout=2)
+client.request('GET', '/api/v1.0/firewall/rules')
+print(client.getresponse().status)
+""")
+            assert result.strip() == '401', result
+
         stop()
+        synthetic.close()
+        env['ASPNETCORE_URLS'] += ';http://192.0.2.1:18183'
         env['Firewall__UfwGuard__Enabled'] = 'true'
         processes = start()
+        check_core()
         assert not api('firewall/rules/preview', intent(rules()))['reviewId']
         stack.enter_context(socket.create_server(('192.0.2.1', 18185)))
         with approval(18185, 'absent', 'allow'):
+            installation = Path('/etc/relaxkonos/ufw-server.json')
+            with installation.open('x') as stream:
+                os.fchmod(stream.fileno(), 0o600)
+                json.dump({'18185': dict(creator=None, witness=None, dual=True, revision='a' * 64,
+                                         references=['rki-' + uuid.uuid4().hex], phase='held')}, stream)
+            assert not api('firewall/rules/preview', edit_port(18185, 'allow'))['reviewId']
+            installation.unlink()
             assert not api('firewall/rules/preview', edit_port(18185, 'deny'))['reviewId']
             execute(edit_port(18185, 'allow'), 'verified')
         assert '18185/tcp' in firewall('status')
@@ -238,7 +258,54 @@ for port in (18181,18182,18183):
         stop()
         processes = start()
         assert api('firewall/operations/' + restored['operationId']) == restored
-        check('independent management probe failed, guarded rollback restored rule order and three checks across restart')
+        check_core()
+        check('independent Core listener probe failed, guarded rollback restored rule order and three checks across restart')
+        # The guard remains on an out-of-band channel when the caller, Core and Helper vanish.
+        import concurrent.futures
+        with approval(18183, 'allow', 'absent'):
+            api('firewall/rules/preview', edit_port(18181, None), 409)
+            interrupted = approve(edit_port(18183, None))
+            receipt_path = Path('/var/lib/relaxkonos-ufw') / interrupted['operationId']
+            with concurrent.futures.ThreadPoolExecutor(1) as pool:
+                response = pool.submit(api, 'firewall/rules/apply', interrupted)
+                for _ in range(1200):
+                    if response.done():
+                        raise AssertionError(('missed disconnect', response.result()['phase']))
+                    if receipt_path.exists() and b'18183' not in native()[0]:
+                        break
+                    time.sleep(.015)
+                else:
+                    raise RuntimeError('did not see a native edit')
+                assert json.loads(receipt_path.read_bytes())['outcome'] == 'Unknown'
+                for child in processes:
+                    child.kill()
+                    child.wait(timeout=6)
+                try:
+                    response.result(timeout=6)
+                    raise AssertionError('caller received an acknowledgement')
+                except (http.client.RemoteDisconnected, ConnectionResetError):
+                    pass
+            for _ in range(160):
+                durable = json.loads(receipt_path.read_bytes())
+                if durable['outcome'] == 'Restored':
+                    break
+                time.sleep(.05)
+            assert durable['outcome'] == 'Restored' and durable['operationId'] == interrupted['operationId']
+            assert native() == before and probe() == '100'
+        # With the guard down, the GET must preserve uncertainty. Reopening the console
+        # with the same approved profile permits readback from the durable guard receipt.
+        processes = start()
+        check_core()
+        lookup = 'firewall/operations/' + interrupted['operationId']
+        assert api(lookup)['phase'] == 'unconfirmed'
+        with approval(18183, 'allow', 'absent'):
+            resolved = api(lookup)
+            assert resolved['phase'] == 'restored' and all(resolved['checks'].values()), resolved
+            assert api('firewall/rules/apply', interrupted) == resolved
+        assert native() == before and probe() == '101'
+        check_core()
+        check('killed Core and Helper after native removal, independent restore, missing guard kept uncertainty, durable receipt resolved GET')
+    env['ASPNETCORE_URLS'] = 'http://127.0.0.1:15514'
     check('separate peer allowed and denied TCP probes, synthetic control disconnect, external restoration and rule file identity')
 finally:
     peer.terminate()
