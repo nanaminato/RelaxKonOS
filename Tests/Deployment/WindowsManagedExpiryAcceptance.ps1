@@ -30,6 +30,32 @@ $listener.Start()
 $port = $listener.LocalEndpoint.Port
 $listener.Stop()
 $options = @{ Mode='windowsSystem'; Language='en-US'; InstallRoot=$program; DataRoot=$data; NonInteractive=$true }
+# Route the documentation address to the software loopback only for the
+# duration of this probe. Keep the production private-destination policy.
+function Invoke-ExpiryTraffic([string]$phase) {
+    $address = '192.0.2.147'
+    $loops = @([Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() |
+        Where-Object NetworkInterfaceType -eq 'Loopback')
+    if ($loops.Count -ne 1 -or
+        (Get-NetIPAddress -AddressFamily IPv4 | Where-Object IPAddress -eq $address) -or
+        (Get-NetRoute -AddressFamily IPv4 | Where-Object DestinationPrefix -eq "$address/32")) {
+        throw 'Expected a free test origin and one loopback interface.'
+    }
+    $index = $loops[0].GetIPProperties().GetIPv4Properties().Index
+    $null = New-NetIPAddress -IPAddress $address -InterfaceIndex $index -PrefixLength 32 -SkipAsSource $true -PolicyStore ActiveStore
+    try {
+        $item = Get-NetIPAddress -IPAddress $address -InterfaceIndex $index -PolicyStore ActiveStore
+        if ($item.PrefixLength -ne 32 -or !$item.SkipAsSource) { throw 'Unexpected loopback address.' }
+        Invoke-ExpiryPhase $phase
+    } finally {
+        $owned = Get-NetIPAddress -IPAddress $address -InterfaceIndex $index -PolicyStore ActiveStore
+        if ($owned.PrefixLength -ne 32 -or !$owned.SkipAsSource) { throw 'Loopback address changed.' }
+        Remove-NetIPAddress -IPAddress $address -InterfaceIndex $index -PolicyStore ActiveStore -Confirm:$false
+        if (Get-NetIPAddress -AddressFamily IPv4 | Where-Object IPAddress -eq $address) {
+            throw 'Loopback test address remains.'
+        }
+    }
+}
 function Invoke-ExpiryPhase([string]$phase) {
     & $exe --managed-expiry $phase $archive
     if ($LASTEXITCODE) { throw "Expiry check failed at $phase" }
@@ -120,7 +146,7 @@ try {
     [IO.File]::Copy((Join-Path $fixture 'config\inbound\proxy-server.head'),$head)
     Start-Service -Name $worker
     $workerPid = Get-ServicePid $worker
-    Invoke-ExpiryPhase start
+    Invoke-ExpiryTraffic start
     if ((Get-ServicePid $server) -or !$workerPid -or (Get-ServicePid $worker) -ne $workerPid) {
         throw 'Expected the independent worker without Core after the first publication.'
     }
@@ -128,12 +154,12 @@ try {
     Assert-ExpiryClaim 1
     Start-Service -Name $server
     Assert-CoreHealth
-    Invoke-ExpiryPhase core
+    Invoke-ExpiryTraffic core
     if ((Get-ServicePid $worker) -or !(Get-ServicePid $server)) { throw 'Expected Core alone during the second expiry.' }
     Stop-Service -Name $server
     Assert-ExpiryClaim 2
     Start-Service -Name $worker
-    Invoke-ExpiryPhase verify
+    Invoke-ExpiryTraffic verify
     if ((Get-ServicePid $server) -or !(Test-Path -LiteralPath ($state+'.expiry'))) {
         throw 'Expected offline publication and repaired expiry index.'
     }
@@ -144,7 +170,7 @@ try {
     Start-Service -Name $server
     Assert-CoreHealth
     Start-Sleep -Seconds 4
-    Invoke-ExpiryPhase rejoin
+    Invoke-ExpiryTraffic rejoin
     if (!$workerPid -or (Get-ServicePid $worker) -ne $workerPid -or (Get-ServicePid 'RelaxKonOSPrivilegedHelper') -ne $helper) {
         throw 'Unexpected service replacement.'
     }

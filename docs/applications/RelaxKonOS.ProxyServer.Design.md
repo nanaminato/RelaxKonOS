@@ -20,7 +20,7 @@ Linux 系统版的 `relaxkonos-proxy-expiry.service` 和 Windows 系统版的 `R
 
 授权目录中的 `proxy-server.head` 使用宿主密钥环和保留的安装实例 ID 保护，记录最近提交的密文摘要，独立于状态目录中的 `proxy-server.protected` 与到期索引。写入先同步暂存文件，再更新授权记录，最后替换主文件。中断后只接受匹配授权记录的主文件或暂存文件。旧状态、缺少授权记录或缺少密钥时不能导出或使用原凭据。不把授权目录随业务文件回退，整机同步回滚不在此保护范围内。清空 Linux 平台数据前还会检查嵌套的代理状态文件。
 
-命中到期时间到运行时重载完成之间存在调度与执行延迟。密钥、审计或 Helper 不可用时无法保证立即断开连接。当前系统版卸载仍会移除该执行器，存在受管 sing-box 服务注册时必须先解决依赖。Windows 到期服务使用 LocalService 和独立服务 SID。安装器向该 SID 授予两个 inbound 子目录及专用审计目录的修改权。专用管道另用随机密钥，仅接受状态、原发布回执和结构化应用请求。到期服务不接收管理管道密钥或 JWT。Core 仍会检查到期，两者共用发布锁。237 版 Windows 系统版已通过[正式 Helper 注册和运行中重载](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#237-版-windows-系统版入站代理到期发布)，测试使用预置归档和回环 TLS。Linux 系统版的真实授权转发见[独立执行实测](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#19-版-linux-系统凭据到期)。
+命中到期时间到运行时重载完成之间存在调度与执行延迟。密钥、审计或 Helper 不可用时无法保证立即断开连接。当前系统版卸载仍会移除该执行器，存在受管 sing-box 服务注册时必须先解决依赖。Windows 到期服务使用 LocalService 和独立服务 SID。安装器向该 SID 授予两个 inbound 子目录及专用审计目录的修改权。专用管道另用随机密钥，仅接受状态、原发布回执和结构化应用请求。到期服务不接收管理管道密钥或 JWT。Core 仍会检查到期，两者共用发布锁。237 版 Windows 系统版已通过[正式 Helper 注册和运行中重载](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#237-版-windows-系统版入站代理到期发布)，测试使用预置归档和回环 TLS。[第 307 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-expiry-307)在 Windows 系统版核对三次到期后的 VLESS/TLS 新连接。独立执行器、Core、独立执行器依次续接后，剩余授权均能转发，过期授权均被拒。测试仅将文档地址临时绑定在软件回环接口，不改动生产路由策略。未核对 Windows 上跨过到期时刻的存量连接。Linux 系统版的真实授权转发见[独立执行实测](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#19-版-linux-系统凭据到期)。
 
 组件中心通过安装操作号回查 sing-box 回执。76 版起，Linux 套接字与 Windows 管道均允许 SingBoxRuntimeQuery 使用已执行的原操作号读取台账。执行、恢复与关闭恢复命令仍受通信层防重放保护。Ubuntu 私有 systemd 环境已验证 1.13.21 与 1.14.3 的安装、更新、修复、回退、保留数据重装、清空卸载及传输阶段取消。Windows 管道尚未复测。
 

@@ -1,7 +1,7 @@
 extern alias modulehelper;
 using System.IO.Compression;
 using System.Net;
-using System.Net.Security;
+using System.Text.Json;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -134,15 +134,25 @@ internal static class WindowsManagedExpiry
             ?? throw new InvalidDataException("Missing managed process.");
         if (process.AppliedIdentity != expected[index]) throw new InvalidDataException("Wrong running configuration.");
         var listener = File.ReadAllLines(Path.Combine(Fixture, "listener"));
-        using var socket = new TcpClient();
-        await socket.ConnectAsync(IPAddress.Loopback, int.Parse(listener[0]), timeout.Token);
-        using var tls = new SslStream(socket.GetStream(), false, (_, peer, _, errors) =>
-            peer?.GetCertHashString(HashAlgorithmName.SHA256) == listener[1] &&
-            (errors & ~SslPolicyErrors.RemoteCertificateChainErrors) == 0);
-        await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = "expiry.example" }, timeout.Token);
+        var bytes = File.ReadAllBytes(Path.Combine(Fixture, "initial.json"));
+        if (Hash(bytes) != expected[0]) throw new InvalidDataException("Initial publication changed.");
+        using var config = JsonDocument.Parse(bytes);
+        var grants = config.RootElement.GetProperty("inbounds").EnumerateArray().Single().GetProperty("users")
+            .EnumerateArray().Select(row => row.GetProperty("uuid").GetGuid().ToString("D")).ToArray();
+        if (grants.Distinct().Count() != 4 || grants.Length != 4) throw new InvalidDataException("Unexpected fixture grants.");
+
+        using var traffic = new ProxyFullServerTrafficProbe(int.Parse(listener[0]), listener[1]);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(15));
+        // Bracket rejection checks with positive traffic on the same listener.
+        using var control = await traffic.ForwardAsync(grants[^1], deadline.Token);
+        foreach (var revoked in grants.Take(index))
+            await traffic.DeniedAsync(revoked, deadline.Token);
+        foreach (var valid in grants.Skip(index))
+            using (await traffic.ForwardAsync(valid, deadline.Token)) { }
         var current = WindowsComponentService.ReadVerifiedProcess(ComponentKind.SingBox, root);
         if (current?.ProcessId != process.ProcessId || current.StartedAt != process.StartedAt)
-            throw new InvalidDataException("Process replaced during TLS handshake.");
+            throw new InvalidDataException("Process replaced during forwarding checks.");
         var proof = $"{receipt.OperationId:D} {process.ProcessId} {process.StartedAt:O}";
         var file = Path.Combine(Fixture, $"proof-{index}");
         if (phase == "rejoin")
@@ -156,6 +166,6 @@ internal static class WindowsManagedExpiry
                     throw new InvalidDataException("Receipt reused.");
             File.WriteAllText(file, proof);
         }
-        Console.WriteLine($"PASS managed expiry TLS {phase} revision={index + 1} operation={receipt.OperationId:D} pid={process.ProcessId}");
+        Console.WriteLine($"PASS managed expiry TLS {phase} forwarded={grants.Length - index} rejected={index} revision={index + 1} operation={receipt.OperationId:D} pid={process.ProcessId}");
     }
 }
