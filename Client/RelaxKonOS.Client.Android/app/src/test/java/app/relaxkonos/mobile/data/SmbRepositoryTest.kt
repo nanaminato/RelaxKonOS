@@ -194,7 +194,7 @@ class SmbRepositoryTest {
         assertFalse(snapshot.covers(access))
         assertFalse(eligible.copy(diskPropertiesCovered = false).covers(access))
         assertFalse(eligible.covers(access.copy(reload = false)))
-        assertFalse(eligible.covers(access.copy(patch = SmbPatch(target, "mixed", false))))
+        assertTrue(runCatching { SmbPatch(target, "mixed", false) }.isFailure)
         for (flags in listOf(SmbDiskFlags(true, true, true), SmbDiskFlags(true, true, null), SmbDiskFlags(true, false, false))) {
             val unsafe = target.copy(diskFlags = flags)
             assertFalse(snapshot.copy(shares = listOf(unsafe)).covers(review.copy(patch = SmbPatch(unsafe, null, false))))

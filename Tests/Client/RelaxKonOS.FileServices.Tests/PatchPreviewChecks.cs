@@ -21,6 +21,7 @@ internal static class PatchPreviewChecks
         vm.SelectedShare = external;
         Check(vm.ShareOriginText.Contains("origin.external") && vm.ShareOriginText.Contains("origin.source_windows"),
             "Native source and ownership were conflated");
+        Check(vm.ShareOriginText.Contains("remove_identity"), "Deletion continuity denial missing");
         Check(vm.ShowPatch && !vm.ShowPatchReadOnly && !vm.PreviewPatchCommand.CanExecute(null), "Unchanged share");
         vm.PatchDescription = "after";
         vm.PatchReadOnly = true;
@@ -50,7 +51,15 @@ internal static class PatchPreviewChecks
         client.ShareData = [external with { Path = "/srv/team", DiskFlags = new(false, null, null) }];
         await vm.RefreshCommand.ExecuteAsync(null);
         vm.SelectedShare = vm.Shares.Single();
+        Check(vm.ShareOriginText.Contains("remove_evidence") && !vm.ShareOriginText.Contains("remove_identity"),
+            "Stale removal reason");
         vm.PatchReadOnly = true;
+        vm.PatchDescription = "mixed";
+        Check(!vm.PreviewPatchCommand.CanExecute(null) && vm.PatchSummary.Contains("patch_separate"),
+            "A mixed Samba draft must be split before review");
+        vm.PatchDescription = "before";
+        Check(vm.PatchReadOnly && vm.PreviewPatchCommand.CanExecute(null) && vm.PatchSummary.Length == 0,
+            "Reverting the description should preserve the access change");
         await vm.PreviewPatchCommand.ExecuteAsync(null);
         Check(received?.Patch == new SharePropertyPatch(ReadOnly: true) && vm.PatchSummary == "file_services.preview_failed",
             "Samba preview must reject substituted fields");

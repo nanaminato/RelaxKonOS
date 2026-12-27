@@ -287,6 +287,12 @@ WorkspaceSection(section == "overview") {
                                 if (!chosen.permissionsReadable) Text(stringResource(R.string.smb_acl_unknown))
                                 if (chosen.permissionsReadable) chosen.permissions.forEach { Text(it.principal + " · " + smbAccessLabel(it.access)) }
                                 Text(smbOriginLabel(chosen), style = MaterialTheme.typography.bodySmall)
+                                chosen.removalBlock?.let {
+                                    Text(stringResource(when (it) {
+                                        SmbRemovalBlock.Identity -> R.string.smb_remove_identity
+                                        SmbRemovalBlock.Evidence -> R.string.smb_remove_evidence
+                                    }), style = MaterialTheme.typography.bodySmall)
+                                }
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                                     Button(enabled = canManageShares && facts.canEditPermissions(chosen), onClick = {
                                         if (currentInteraction() && !model.state.busy && draft == null && model.state.facts == facts) {

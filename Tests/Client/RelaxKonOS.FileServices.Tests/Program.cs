@@ -395,7 +395,8 @@ sealed class FakeClient : IServerFileServices
          PartialShares ? [new(source, "partial", true)] : [])]);
      return Task.FromResult(new Observation<FileShareItem>(summary, ShareData.Select(x =>
          new FileShareItem(new(ProviderId, ShareReference ?? x.Id, "fixture", ShareRevision, x,
-             [new("edit", ActionAvailability.RequiresConfirmation, "test"), new("remove", ActionAvailability.RequiresConfirmation, "test")]),
+             [new("edit", ActionAvailability.RequiresConfirmation, "test"), new("remove", PartialShares ? ActionAvailability.Unknown : ActionAvailability.Denied,
+                 PartialShares ? "evidence_incomplete" : "creation_continuity_unverified")]),
              x.Managed ? ShareOwnershipEvidence.Recorded : ShareOwnershipEvidence.NoRecord, true)).ToArray()));
  }
  public Task<IReadOnlyList<FileServiceUserDto>> ListUsersAsync(CancellationToken ct = default) { Read("users"); UserReads++; return Task.FromResult<IReadOnlyList<FileServiceUserDto>>(Linux ? [new("nanami", false, true)] : []); }

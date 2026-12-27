@@ -146,6 +146,11 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
             }));
             if (item.Resource.Value.Drifted) parts.Add(T("origin.source_drift"));
             if (!item.SharePermissionsReadable) parts.Add(T("origin.acl_unverified"));
+            var remove = item.Resource.Actions.FirstOrDefault(a => a.Action == "remove");
+            if (remove is { Availability: ActionAvailability.Denied, ReasonCode: "creation_continuity_unverified" })
+                parts.Add(T("remove_identity"));
+            if (remove is { Availability: ActionAvailability.Unknown, ReasonCode: "evidence_incomplete" })
+                parts.Add(T("remove_evidence"));
             return string.Join(" · ", parts);
         }
     }

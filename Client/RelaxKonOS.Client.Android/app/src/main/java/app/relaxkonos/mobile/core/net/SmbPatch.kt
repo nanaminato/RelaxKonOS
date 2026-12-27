@@ -11,7 +11,7 @@ data class SmbPatch(val target: SmbShare, val description: String?, val readOnly
         SmbRoutes.permissions(target.shareRef)
         require(target.patchEligible)
         require(!target.revision.isNullOrBlank() && target.revision.length <= 128)
-        require(description != null || readOnly != null)
+        require((description != null) != (readOnly != null))
         require(description == null || description != target.description.orEmpty() && description.length <= 255 &&
             description.trim() == description && description.none(Char::isISOControl))
         require(readOnly == null || target.providerId == "samba.disk" && target.diskFlags?.readOnly == !readOnly)

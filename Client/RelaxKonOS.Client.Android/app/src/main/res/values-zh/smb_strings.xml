@@ -130,6 +130,9 @@
     <string name="smb_patch_impact">保留目录和文件。</string>
     <string name="smb_patch_access">访问权限可能变化。</string>
     <string name="smb_patch_reload">需要重新加载服务</string>
+    <string name="smb_patch_separate">请分别提交备注和只读设置。先将其中一项改回原值。</string>
+    <string name="smb_remove_identity">无法确认这仍是原来的共享，不能移除。</string>
+    <string name="smb_remove_evidence">共享信息不完整，无法判断能否移除。</string>
     <string name="smb_patch_blocked">无法提交，请核对当前证据。</string>
     <string name="smb_permission_delta_invalid">请修改有效且不重复的 SID 或其权限，并保留至少一项授权。</string>
     <string name="smb_patch_failed">预览失败，请刷新并核对共享。</string>

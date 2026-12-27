@@ -36,6 +36,8 @@ import kotlinx.coroutines.launch
     if (share.providerId == "samba.disk" && original != null) {
         SmbCheck(readOnly == true, enabled, R.string.smb_read_only) { readOnly = it; review = null; failed = false }
     }
+    if (description != share.description.orEmpty() && readOnly != original)
+        Text(stringResource(R.string.smb_patch_separate), style = MaterialTheme.typography.bodySmall)
     OutlinedButton(enabled = enabled && patch != null, onClick = {
         if (!loading && current() && patch != null) {
             loading = true

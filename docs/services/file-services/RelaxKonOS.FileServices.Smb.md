@@ -54,7 +54,7 @@ V1 不包括：
 | 平台 | Linux：Debian/Ubuntu 系 + systemd + Samba 4。Windows：Windows Server 2019+、`LanmanServer` 与 Windows `SmbShare` 管理能力。其他平台/发行版返回明确“不受支持”，不猜测其 service/package 命令。 |
 | 服务后端 | Linux 为 `smbd`；Windows 为 `LanmanServer`。`nmbd`/WS-Discovery、域控制器/AD 管理、打印服务和 cluster/Scale-Out File Server 不在范围。 |
 | 安装 | Linux 仅由平台适配器选择固定受信任包与固定包管理器，Helper 接受 `SmbPackageInstall`，不接受包名、版本、仓库、参数或 shell 文本。Windows Server 的同一封闭操作仅安装固定 `FS-FileServer` role；不支持客户端 Windows，也不接受 role/feature 名、源、参数或 shell 文本。 |
-| 管理模式 | 两平台按原生清单展示共享，权限和归属分别判断。Linux 未放行共享写入，私有配置不再提供独立读写入口。Windows 创建须经条件提交，历史台账不能授权覆盖外部共享。 |
+| 管理模式 | 两平台按原生清单展示共享，权限和归属分别判断。Linux 允许条件修改外部共享备注和经单独授权的只读标志，私有配置不再提供独立读写入口。Windows 创建须经条件提交，历史台账不能授权覆盖外部共享。 |
 | 配置数据来源 | Linux 为已解析、已验证的 Samba 实际配置；Windows 为 SMB 系统 API 返回的实际 service、share、share ACL 与 server configuration。数据库只保存 ownership、审计和操作记录，不能成为 shares 的第二个 Desired State。 |
 | 身份 | Linux 的 Samba user 关联现有本地系统账户；Windows share ACL 使用现有 local/domain account 或 group SID。它们都不是 RelaxKonOS 登录账户；本轮不管理任何宿主账户或密码，Linux 的 Samba password backend 设置是唯一例外。 |
 | 默认安全策略 | 建议禁用 SMB1，最低协议 SMB2，Windows 仅检测全机策略，guest 默认关闭，匿名写入禁止；SMB3 encryption 只在后端与 Windows Server 版本明确支持时声明/配置，不能伪造“已加密”。 |
@@ -156,7 +156,7 @@ GET    /api/v1.0/file-services/smb/connection
 
 共享属性与移除预览要求 FileServicesRead 和 FileServicesManage，不触发主机提升。SDK 方法为 PreviewShareChangeAsync。请求使用当前观察返回的 shareRef 与 expectedRevision。kind 为 patch 时 patch 对象仅接受 description 和 Linux 的 readOnly，省略表示保持原值，空字符串表示清空备注。kind 为 removeDefinition 时不得附带 patch。拒绝重复键、大小写变体、路径、账号、权限和空补丁。缺失修订返回 428，旧修订或目标变化返回 409，无效引用返回 404。
 
-桌面端在 SMB 受支持、运行或停止且 `nativeSharesSupported` 为真时独立读取共享。`shareCreationSupported` 和 `sharePermissionChangeSupported` 分别控制创建和授权变更，均须完整列表。`configurationValidationSupported` 仅表示可评审，不能证明可发布。`sharePermissionReadSupported` 控制详情，`serviceControlSupported` 控制启停。服务端在互斥区内复核直接写入能力。Linux 暂停旧共享写入。两平台 `shareRemovalSupported` 均为假，已移除按 ID 删除的路由。RemoveDefinition 只允许评审，缺少身份连续性证据时阻断。
+桌面端在 SMB 受支持、运行或停止且 `nativeSharesSupported` 为真时独立读取共享。`shareCreationSupported` 和 `sharePermissionChangeSupported` 分别控制创建和授权变更，均须完整列表。`configurationValidationSupported` 仅表示可评审，不能证明可发布。`sharePermissionReadSupported` 控制详情，`serviceControlSupported` 控制启停。服务端在互斥区内复核直接写入能力。桌面端要求 Samba 备注和只读设置分开评审。混合草稿保留两个字段，恢复任一字段后方可重新评审。共享详情区分无法证明创建连续性和证据不完整的移除限制。两平台 `shareRemovalSupported` 均为假，已移除按 ID 删除的路由。RemoveDefinition 只允许评审，缺少身份连续性证据时阻断。
 
 桌面端为有修订且无漂移的外部共享以及具备创建凭据的 Windows 共享提供变更预览。只发送改动的备注及 Samba 已知的只读标记。返回差异必须与原值和草稿一致。界面显示目录保留、访问影响、重载需求及阻断原因。切换行、修改草稿、刷新或结束会话使旧预览失效。遇到 409 或 404 时，窗口单独保留原值与修改字段并自动刷新。刷新失败时保留草稿，禁止恢复。只有新列表的提供方、标识、名称、路径均一致且所需字段可读时，才允许用户对照原值、现场值、草稿后显式恢复。匹配不能证明创建连续性。恢复只复制修改字段，不复用旧评审。窗口会话结束立即清除草稿。
 

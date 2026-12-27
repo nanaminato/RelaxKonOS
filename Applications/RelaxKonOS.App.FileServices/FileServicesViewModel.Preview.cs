@@ -94,6 +94,9 @@ public sealed partial class FileServicesViewModel
     public bool ShowPatchReadOnly => PermissionTarget()?.Resource is
         { ProviderId: "samba.disk", Value.DiskFlags.ReadOnly: not null };
 
+    private bool MixedPatch => ShowPatchReadOnly && SelectedShare is { } share &&
+        PatchDescription != (share.Description ?? "") && PatchReadOnly != share.DiskFlags?.ReadOnly;
+
     partial void OnPatchDescriptionChanged(string value) => InvalidatePatch();
     partial void OnPatchReadOnlyChanged(bool value) => InvalidatePatch();
 
@@ -118,7 +121,7 @@ public sealed partial class FileServicesViewModel
 
     private ShareChangeIntent? PatchIntent()
     {
-        if (!ShowPatch || PermissionTarget() is not { } item) return null;
+        if (!ShowPatch || MixedPatch || PermissionTarget() is not { } item) return null;
         var resource = item.Resource;
         var share = resource.Value;
         var description = PatchDescription == (share.Description ?? "") ? null : PatchDescription;
@@ -181,6 +184,7 @@ public sealed partial class FileServicesViewModel
     {
         get
         {
+            if (ShowPatch && MixedPatch) return T("patch_separate");
             if (_patchFailure != null) return T(_patchFailure);
             if (_patchPreview is not { } preview) return "";
             var lines = preview.Differences.Select(d => T(d.Field == "description" ? "share_description" : "share_read_only")

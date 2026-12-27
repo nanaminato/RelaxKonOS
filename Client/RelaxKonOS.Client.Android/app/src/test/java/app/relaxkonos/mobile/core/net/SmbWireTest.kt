@@ -84,7 +84,16 @@ class SmbWireTest {
         val payload = observation(row(writable))
         val complete = SmbWire.shares(payload).items.single()
         assertTrue(complete.canEdit)
-        assertFalse(complete.canRemove)
+        assertNull(complete.removalBlock)
+        fun removal(status: String, reason: String): SmbRemovalBlock? {
+            val json = JSONObject(payload)
+            json.getJSONArray("items").getJSONObject(0).getJSONObject("resource").getJSONArray("actions")
+                .put(JSONObject().put("action", "remove").put("availability", status).put("reasonCode", reason))
+            return SmbWire.shares(json.toString()).items.single().removalBlock
+        }
+        assertEquals(SmbRemovalBlock.Identity, removal("denied", "creation_continuity_unverified"))
+        assertEquals(SmbRemovalBlock.Evidence, removal("unknown", "evidence_incomplete"))
+        assertNull(removal("unknown", "creation_continuity_unverified"))
         val partial = payload.replace("complete", "partial").replace("[]",
             """[{"sourceId":"windows.netshare","code":"enumeration_incomplete","retryable":true}]""")
         assertFalse(SmbWire.shares(partial).items.single().canEdit)

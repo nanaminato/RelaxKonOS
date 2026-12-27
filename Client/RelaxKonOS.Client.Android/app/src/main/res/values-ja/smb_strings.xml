@@ -130,6 +130,9 @@
     <string name="smb_patch_impact">ディレクトリとファイルは保持されます。</string>
     <string name="smb_patch_access">アクセス権が変わる可能性があります。</string>
     <string name="smb_patch_reload">サービスの再読み込みが必要</string>
+    <string name="smb_patch_separate">コメントと読み取り専用設定は個別に送信してください。先に一方を元の値に戻してください。</string>
+    <string name="smb_remove_identity">元の共有と同一であることを確認できないため、削除できません。</string>
+    <string name="smb_remove_evidence">共有情報が不足しているため、削除の可否を判断できません。</string>
     <string name="smb_patch_blocked">送信できません。現在の情報を確認してください。</string>
     <string name="smb_permission_delta_invalid">重複のない有効な SID または権限を変更し、少なくとも 1 件の許可を残してください。</string>
     <string name="smb_patch_failed">プレビューに失敗しました。更新して共有を確認してください。</string>

@@ -27,8 +27,9 @@ data class SmbPermission(val principal: String, val access: SmbAccess)
 data class SmbShare(val id: String, val name: String, val path: String, val description: String?, val readOnly: Boolean,
     val enabled: Boolean, val guestAllowed: Boolean, val permissions: List<SmbPermission>, val managed: Boolean, val drifted: Boolean,
     val shareRef: String = "", val revision: String? = null, val ownership: String = "unknown",
-    val canEdit: Boolean = false, val canRemove: Boolean = false, val permissionsReadable: Boolean = false,
+    val canEdit: Boolean = false, val removalBlock: SmbRemovalBlock? = null, val permissionsReadable: Boolean = false,
     val diskFlags: SmbDiskFlags? = null, val providerId: String = "")
+enum class SmbRemovalBlock { Identity, Evidence }
 data class SmbDiskFlags(val readOnly: Boolean?, val available: Boolean?, val guestAllowed: Boolean?)
 data class SmbShareObservation(val outcome: String, val items: List<SmbShare>, val diskPropertiesCovered: Boolean = false)
 data class SmbAcl(val kind: String, val hasDeny: Boolean, val hasInherited: Boolean)
@@ -194,6 +195,7 @@ internal object SmbWire {
         require(ownership in setOf("unknown", "noRecord", "recorded", "pending", "dedicatedFile"))
         val readable = item.get("sharePermissionsReadable") as Boolean
         val actions = resource.getJSONArray("actions")
+        var removalBlock: SmbRemovalBlock? = null
         val allowed = mutableMapOf<String, Boolean>()
         for (i in 0 until actions.length()) {
             val action = actions.getJSONObject(i)
@@ -202,6 +204,11 @@ internal object SmbWire {
             require(name.isNotBlank() && name !in allowed && status in setOf("allowed", "requiresConfirmation", "denied", "unknown"))
             val reason = nullable(action, "reasonCode")
             require(if (status == "allowed") reason == null else !reason.isNullOrBlank())
+            if (name == "remove") removalBlock = when {
+                status == "denied" && reason == "creation_continuity_unverified" -> SmbRemovalBlock.Identity
+                status == "unknown" && reason == "evidence_incomplete" -> SmbRemovalBlock.Evidence
+                else -> null
+            }
             allowed[name] = status == "allowed" || status == "requiresConfirmation"
         }
         val json = resource.getJSONObject("value")
@@ -215,7 +222,7 @@ internal object SmbWire {
             json.getBoolean("readOnly"), json.getBoolean("enabled"), json.getBoolean("guestAllowed"), (0 until permissions.length()).map { i ->
                 permissions.getJSONObject(i).let { SmbPermission(it.getString("principal"), SmbAccess.entries.single { access -> access.wire == it.getString("access") }) }
             }, json.get("managed") as Boolean, json.get("drifted") as Boolean, ref, revision, ownership,
-            known && allowed["edit"] == true, known && allowed["remove"] == true, readable, flags, resource.getString("providerId"))
+            known && allowed["edit"] == true, removalBlock, readable, flags, resource.getString("providerId"))
     }
     fun users(payload: String): List<SmbUser> = array(payload) { SmbUser(it.getString("username"), it.getBoolean("enabled"), it.getBoolean("eligible")) }
         .also { require(it.map(SmbUser::username).distinct().size == it.size) }

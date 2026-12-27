@@ -130,6 +130,9 @@
     <string name="smb_patch_impact">Directory and files will be preserved.</string>
     <string name="smb_patch_access">Access may change.</string>
     <string name="smb_patch_reload">Service reload required</string>
+    <string name="smb_patch_separate">Submit the comment and read-only setting separately. Revert one field first.</string>
+    <string name="smb_remove_identity">Removal is blocked because the original share may have been replaced.</string>
+    <string name="smb_remove_evidence">Share details are incomplete. Removal eligibility is unknown.</string>
     <string name="smb_patch_blocked">Submission unavailable. Review the current evidence.</string>
     <string name="smb_permission_delta_invalid">Change a unique SID or its access level. Keep at least one valid grant.</string>
     <string name="smb_patch_failed">Preview failed. Refresh and check the share.</string>
