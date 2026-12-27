@@ -56,6 +56,7 @@ SKIP = {"debug-grid"}
 # Keep Android resource names stable when the desktop artwork is owned by its package.
 PACKAGE_APP_ICONS = {
     "certificates": ("Certificates", "certificates.png"),
+    "component_center": ("ComponentCenter", "component-center.png"),
     "database": ("Databases", "database.png"),
     "docker": ("Docker", "docker.png"),
     "imageviewer": ("ImageViewer", "imageviewer.png"),
