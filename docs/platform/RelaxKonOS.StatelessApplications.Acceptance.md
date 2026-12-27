@@ -194,7 +194,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | B | Tunnels | Ubuntu systemd 临时实例的真实 Helper IPC、服务换代与 A/B 流量切换通过。44 版已验真实 FRP 独立流量、显式卸载、保留配置和中断重试。46 版已验按实例授权、绑定和撤销。48 版验回环端口受审切换、补偿及 Core 强停回查。Windows SCM、外部后端与 Helper 掉电恢复待验 |
 | C | ProxyManager | 26 版系统服务已验缺密钥拒绝，双宿主已验加密订阅定义恢复与同源凭据重绑。195 版两组独立身份及密钥通过离线转交和回环 HTTP 导入。196 轮 Windows 到 Ubuntu 系统版跨机实测通过，重启后重新登录并导出相同定义。桌面和 Android 已接入加密文件备份和恢复，43 版已验 Linux 系统版停服定时任务、在线接回及去重。平板已通过系统选择器和直连恢复，使用合成登录，桌面原生选择器待验 |
 | C | ProxyServer | 19 版 LinuxSystem 独立执行器和回环流量通过，20 版旧业务状态回放被拒。21、22 版 WindowsSystem 独立执行器持续运行、解密重建索引、Helper 读取与卸载保护通过。65 版 LinuxSystem 已通过真实 Helper、受管到期发布及 Core 接回。Windows 受管到期发布及跨机恢复待验 |
-| C | Certificates | 18 版材料校验和私有 CA 续期中断恢复通过。27 版 Linux 系统版内置模块已验停服独立续期和重复触发。130、136 版 Linux 系统版已验叶证书与 ACME 账户密钥恢复，Windows 系统版已验停服续期和 Kestrel、受管 Nginx 接回。跨宿主恢复待验 |
+| C | Certificates | 18 版材料校验和私有 CA 续期中断恢复通过。27 版 Linux 系统版内置模块已验停服独立续期和重复触发。130、136 版 Linux 系统版已验叶证书与 ACME 账户密钥恢复，Windows 系统版已验停服续期和 Kestrel、受管 Nginx 接回。210 版 LinuxSystem → WindowsSystem 自签证书加密转交和删除后重放保护通过。ACME 链跨机待验 |
 | C | ApplicationDeployments | Ubuntu 已验独立加密描述符、空目录重建、原端口回滚和误删保护。25 版安装服务已验授权与缺密钥拒绝。桌面和 Android 已接入文件恢复。205 轮平板直连 Ubuntu 已验同宿主密文恢复与容器接回。含卷、秘密及外部站点的接回待验 |
 | C | ProcessGuardian | LinuxUser 的 HTTP 提交与重复任务 ID、IPC 心跳、跨停服脚本完成、重启复用同一执行者通过。09 和 Windows 临时 Agent 还通过了断开后并发读取。WindowsSystem 已验证服务生命周期和 Server 自动重启。201 版 Ubuntu 个人版验证控制权交接后的管理拒绝和注销后日志协商拒绝。15 实测 LinuxUser 加密定义恢复，桌面权限撤回、取消、超限与回查通过。Android 通过本地 HTTP 契约、文件上限、切换登录和回执丢失保护测试。203 轮平板直连两套 Windows Agent 已验密文恢复和停用回读。桌面原生文件选择器和跨机身份待验 |
 | C | ComponentCenter | Windows 目录重建、签名部署恢复、来源停用和 3 语言 × 2 主题通过。76 版 Ubuntu 已验 sing-box 七步变更、传输取消、Core 重启后新进程只读复核。Windows SCM 和其他运行时仍待验 |
@@ -1578,3 +1578,18 @@ Android 生产入口和请求层均要求当前登录为控制端。观察端即
 | 两个会话分别注销后 | 拒绝 | 均拒绝，断言接受 401 或 403 |
 
 卸载计划 `uplan-f81df727c693415f9d7fbb1cc24c0dee` 六步清空通过，宿主服务 PID 未变。此项使用两个测试设备身份访问同一系统，未在两台物理客户端上执行，也未用真实业务密钥进行导入。
+
+## 210 版证书跨机转交与卸载保护
+
+生产变更 `d8b78e2a6`、`bdf1d5d1b` 涉及 Core 离线命令、SQLite 读写、证书工作进程和共享协议，两端均需完整 Server 包。Linux x64 ZIP 的 SHA-256 为 `772AABF83BE2FA5419A03B618266CB606D60D0447D6E7621EDF10A42D0779841`，Windows x64 为 `BAAC9D26C5C4FC3EE51052969CB15F5F8125674BACE5DC86A0E382FDB127193E`。
+
+| 应用与模式 | 实际结果 |
+| --- | --- |
+| Certificates，Ubuntu 26.04 LinuxSystem | 私有 systemd 启动中使用临时 PAM 账号和安装后的 Helper，在真实 HTTP 入口申请 ECDSA 自签证书。Core 在运行时退出 75，停服后错密钥、错实例、版本、修订、叶摘要或链摘要均返回 66。服务账号导出成功。清空被拒且 Core PID 与证书索引未变。保留卸载五步通过，索引一致。两次跨机运行的保留计划分别为 `uplan-c789b93279eb480d8c9a4a724c2c6cd6` 和 `uplan-f70baf8b860d4c55a150b63b09b178c7`。Ubuntu 宿主既有服务 PID 未变。 |
+| Certificates，Windows 11 Home WindowsSystem | 两次导入均验证忙锁、八种核对参数错误、错密钥、密文损坏时无材料落盘。导入后重放被拒且索引不变。首次没有默认部署、续期材料或联系人。测试工具显式调用部署仓库写入绑定，真实 SCM 启动和重启各核验 localhost SNI 与默认入口，四次均匹配源叶指纹且健康检查返回 200。第二次移除测试绑定和材料后重放仍返回 66，证书目录保持空。 |
+| WindowsSystem 卸载 | 带证书时清空被拒，原进程和索引不变。移除测试证书和绑定后清空成功，回执 `uplan-c868666f3a7e4df384dfdc348a5f4398`。程序、数据目录和服务均已移除。 |
+| 个人版与客户端 | 转交命令只面向系统版。桌面证书应用编译、Android 证书协议单测及 Server 绑定、重放、续期记录、清空台账回归通过。未验证客户端交互换证或个人版 UAC。 |
+
+第二次转交证书 `5e0da056-aa4c-46ea-a967-41c6b77d6d23`，叶 DER 的 SHA-256 为 `48692DDF7B39C41541E3F3B5CA268D211EF5C836283260EBAC3793775628B2D6`。测试使用一次性密钥和临时证书。未验证跨机 ACME 账户、签发方撤销联动、目录发布中断或 Windows 交互部署入口。
+
+复核时先在空白 Windows 系统版以回环 HTTPS、关闭 Guardian 安装。生成 32 字节随机测试密钥，Linux 私有启动外的 root 专用 0700 目录中将目标实例的 UUID 网络序 16 字节与密钥依次写入 0600 的 `input.bin`。执行 [Linux 启动脚本](../../Tests/Deployment/linux_system_guardian_boot.sh) 并传入 nspawn 路径、ZIP、其小写 SHA-256、`--certificate-transfer` 和该目录。核对 `pins.json` 与 [PAM 检查](../../Tests/Deployment/linux_system_authenticated.py) 的输出。以管理员运行 [Windows 验收脚本](../../Tests/Deployment/WindowsCertificateTransfer.ps1)，传入预期安装 ID、核对过的 pins.json 的 Base64、已发布的 [Windows 测试程序](../../Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests/WindowsAcmeFixture.cs) 路径和 `-ConfirmMachineChanges`。二进制标准输入依次为测试密钥与 `transfer.bin`，测试后清理临时材料。

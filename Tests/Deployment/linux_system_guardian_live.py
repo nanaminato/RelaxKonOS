@@ -103,12 +103,30 @@ if Path('/opt/recovery-roles.py').is_file():
     password = secrets.token_urlsafe(32)
     subprocess.run(['chpasswd'], input='rktest:' + password + '\n', text=True, check=True, timeout=15)
     version = Path(f'/proc/{pid("server")}/exe').resolve(strict=True).parent.parent.name
-    subprocess.run(['python3', '-IBu', '/opt/recovery-roles.py', version, 'rktest', '--recovery-roles'],
+    transferring = Path('/opt/input.bin').is_file()
+    if transferring:
+        helper = Path(f'/proc/{pid("privileged-helper")}/exe').resolve(strict=True)
+        assert helper.samefile('/usr/local/lib/relaxkonos/privileged-helper/RelaxKonOS.PrivilegedHelper')
+        Path('/etc/sudoers').write_text(f'root ALL=(ALL) ALL\nrktest ALL=(root) {helper}\n@includedir /etc/sudoers.d\n')
+        Path('/etc/sudoers').chmod(0o440)
+    action = '--certificate-transfer' if transferring else '--recovery-roles'
+    subprocess.run(['python3', '-IBu', '/opt/recovery-roles.py', version, 'rktest', action],
                    input=password + '\n', text=True, check=True, timeout=100)
     del password
-    remove('--remove-data')
-    assert not data.exists() and not program.exists()
-    print('PASS isolated recovery roles')
+    if transferring:
+        cid = str(uuid.UUID(json.loads(Path('/opt/pins.json').read_bytes())[2]))
+        index = data/'server/managed-certificates'/cid/'current.json'
+        before = index.read_bytes()
+        original_pid = pid('server')
+        remove('--remove-data', expect=66)
+        assert original_pid and pid('server') == original_pid and index.read_bytes() == before
+        remove()
+        assert index.read_bytes() == before and not program.exists()
+        print('PASS isolated certificate export')
+    else:
+        remove('--remove-data')
+        assert not data.exists() and not program.exists()
+        print('PASS isolated recovery roles')
     raise SystemExit(0)
 if Path('/opt/linux_system_samba_live.py').is_file():
     exec(compile(Path('/opt/linux_system_samba_live.py').read_bytes(), 'linux_system_samba_live.py', 'exec'))

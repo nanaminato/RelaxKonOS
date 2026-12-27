@@ -16,6 +16,12 @@ using RelaxKonOS.Protocol.Privileged;
 using Microsoft.Extensions.Logging.Abstractions;
 
 if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Windows native acceptance requires Windows.");
+if (args is ["--bind-imported-fixture" or "--remove-imported-fixture", var expectedInstall, var importedId, var importedLeaf])
+{
+    await WindowsAcmeFixture.UseImportedAsync(expectedInstall, Guid.ParseExact(importedId, "D"), importedLeaf,
+        remove: args[0] == "--remove-imported-fixture");
+    return;
+}
 if (args is ["--acme-handshake", var acmePort, var acmeFingerprint])
 {
     await WindowsAcmeFixture.VerifyHandshakesAsync(int.Parse(acmePort), acmeFingerprint);

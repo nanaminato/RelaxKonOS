@@ -52,6 +52,8 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None):
         if (route in ("tailscale/status", "tailscale/control") or route.startswith(("docker/image-imports/", "webservers/native", "docker/compose/projects/", "docker/container-changes/", "docker/network-removals/", "docker/network-creations/", "docker/volume-changes/", "docker/image-removals/", "docker/image-pulls/", "docker/container-creations/"))) and resp.status == 200:
             assert "no-store" in resp.getheader("Cache-Control", "").lower()
         if resp.status not in (expected if isinstance(expected, tuple) else (expected,)):
+            if route == "privileged/elevation":
+                raise RuntimeError(f"Elevation failed: {json.loads(raw).get('problemCode')}")
             raise RuntimeError(f"{route} status {resp.status}, expected {expected}")
         if expected_problem:
             assert json.loads(raw)["problemCode"] == expected_problem
@@ -91,6 +93,73 @@ password = sys.stdin.readline().rstrip("\r\n")
 def sign_in(device):
     return api("auth/login", dict(identifier=user, password=password, clientPlatform="linux",
                                   deviceName=device, clientVersion="1.0"))["tokens"]
+
+
+if sys.argv[3:] == ["--certificate-transfer"]:
+    import hashlib
+    import sqlite3
+    import ssl
+    import time
+
+    assert Path("/run/systemd/container").read_text().strip() == "systemd-nspawn"
+    data = Path("/var/lib/relaxkonos/server")
+    cli = Path(f"/proc/{pid}/exe").resolve(strict=True)
+    cfg = dict(line.split("=", 1) for line in Path("/etc/relaxkonos/server.env").read_text().splitlines() if "=" in line)
+    cfg.update(PATH="/usr/bin:/bin", DOTNET_ENVIRONMENT="Production", ASPNETCORE_ENVIRONMENT="Production")
+    transfer = Path("/opt/input.bin").read_bytes()
+    assert len(transfer) == 48
+    destination = str(uuid.UUID(bytes=transfer[:16]))
+    secret = transfer[16:]
+    token = sign_in("Certificate transfer")["accessToken"]
+    grant = api("privileged/elevation", dict(capability="CertificateCreateSelfSigned",
+                target="certificates/self-signed", password=password))
+    assert grant["elevated"]
+    del password
+    draft_key = str(uuid.uuid4())
+    issued = api("certificates/self-signed", dict(domains=["localhost", "127.0.0.1"], validityDays=7), 202)
+    cid = str(uuid.UUID(issued["certificateId"]))
+    for attempt in range(60):
+        state = api("certificates/operations/" + issued["operationId"])["state"]
+        if state == "succeeded":
+            break
+        assert state in ("running", "queued"), state
+        time.sleep(.25)
+    assert state == "succeeded"
+    print("PASS PAM and real self-signed issuance", flush=True)
+    index = json.loads((data / "managed-certificates" / cid / "current.json").read_bytes())
+    folder = data / "managed-certificates" / cid / "versions" / index["version"]
+    chain = (folder / "fullchain.pem").read_bytes()
+    with sqlite3.connect(f"file:{data}/relaxkonos.db?mode=ro", uri=True) as db:
+        revision, = db.execute("SELECT revision FROM certificate_records WHERE certificate_id=?", (cid,)).fetchone()
+    db.close()
+    def digest(value):
+        return hashlib.sha256(value).hexdigest().upper()
+
+    pins = [cfg["Observability__InstanceId"], destination, cid, index["version"], str(revision),
+            digest(ssl.PEM_cert_to_DER_cert(chain.decode())), digest(chain), digest(secret)]
+
+    def export(expected, args=pins, key=secret):
+        result = subprocess.run([cli, "certificate-transfer", "export", *args], cwd=cli.parent,
+                                user=991, group=991, extra_groups=[], env=cfg, input=key, capture_output=True, timeout=15)
+        assert result.returncode == expected, (result.returncode, expected)
+        if expected:
+            assert not result.stdout
+        return result.stdout
+
+    export(75)
+    subprocess.run(["systemctl", "stop", "relaxkonos-server.service"], check=True, timeout=35)
+    export(66, key=os.urandom(32))
+    for index, invalid in [(0, str(uuid.uuid4())), (3, uuid.uuid4().hex), (4, str(revision + 1)),
+                           (5, "0" * 64), (6, "0" * 64)]:
+        export(66, pins[:index] + [invalid] + pins[index+1:])
+    sealed = export(0)
+    assert (folder / "private.key").read_bytes() not in sealed and b"PRIVATE KEY" not in sealed
+    assert json.loads(sealed)["Manifest"]["RevocationWatermark"] == revision
+    Path("/opt/transfer.bin").write_bytes(sealed)
+    Path("/opt/pins.json").write_text(json.dumps(pins))
+    print("PASS busy, wrong key, host, version, revision, leaf and chain refused before encrypted export", flush=True)
+    subprocess.run(["systemctl", "start", "relaxkonos-server.service"], check=True, timeout=35)
+    raise SystemExit(0)
 
 
 if sys.argv[3:] == ["--recovery-roles"]:

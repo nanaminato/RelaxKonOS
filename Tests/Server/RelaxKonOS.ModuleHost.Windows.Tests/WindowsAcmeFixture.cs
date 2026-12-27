@@ -41,7 +41,47 @@ internal static class WindowsAcmeFixture
         }
     }
 
-    internal static async Task RunAsync(string installation, Guid certificate, string anchor, int nginxPort)
+    // Only the disposable HTTPS fixture supplies a binding. Import itself must not select it.
+    internal static async Task UseImportedAsync(string installation, Guid id, string leaf, bool remove)
+    {
+        var (server, data, https) = Locate(installation);
+        if (!https || !Regex.IsMatch(leaf, @"\A[0-9A-F]{64}\z")) throw new InvalidDataException();
+        using var owner = ModuleManagementStore.AcquireOfflineOwnership(server) ?? throw new InvalidDataException();
+        var config = new ConfigurationBuilder().SetBasePath(server).AddJsonFile("appsettings.renewal.json").Build();
+        if (!WindowsRenewalService.ValidConfiguration(server, config) ||
+            config["Certificate:StorageRoot"] != Path.Combine(data, "server", "managed-certificates"))
+            throw new InvalidDataException();
+        var environment = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = server }).Environment;
+        var store = new FileCertificateStore(environment, config.GetSection("Certificate").Get<CertificateOptions>()!,
+            new CertificateMetadataRepository(environment, config));
+        var deployment = new CertificateDeploymentRepository(environment, config);
+        var metadata = (await store.ListAsync(default)).Single();
+        if (metadata.Id != id || metadata.Kind != CertificateKind.Imported || metadata.ContactEmail != null ||
+            metadata.FingerprintSha256?.Replace(":", "") != leaf ||
+            !metadata.Domains.SequenceEqual(["localhost", "127.0.0.1"]) ||
+            !await store.MatchesMaterialIndexAsync(metadata, default) ||
+            await store.LoadRenewalMaterialAsync(metadata, default) != null) throw new InvalidDataException();
+        using var material = await store.LoadCurrentAsync(id, default);
+        if (material?.HasPrivateKey != true || material.GetCertHashString(HashAlgorithmName.SHA256) != leaf)
+            throw new InvalidDataException();
+        var bindings = await deployment.ListKestrelAsync(default);
+        if (remove)
+        {
+            if (bindings is not [{ IsDefault: true } binding] || binding.CertificateId != id ||
+                binding.CurrentVersion != metadata.Version) throw new InvalidDataException();
+            await deployment.RemoveKestrelAsync(id, default);
+            await store.DeleteAsync(id, default);
+            if (await store.GetAsync(id, default) != null || (await deployment.ListKestrelAsync(default)).Count != 0)
+                throw new InvalidDataException();
+            Console.WriteLine("PASS test binding and imported material removed");
+            return;
+        }
+        if (bindings.Count != 0) throw new InvalidDataException();
+        await deployment.RecordKestrelAsync(metadata, true, null, default, makeDefault: true);
+        Console.WriteLine("PASS imported metadata, private key, no renewal authority or prior selection, fixture bound");
+    }
+
+    private static (string Server, string Data, bool Https) Locate(string installation)
     {
         var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "RelaxKonOS");
         var state = JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(Path.Combine(data, "install-state.json")));
@@ -54,6 +94,12 @@ internal static class WindowsAcmeFixture
             throw new InvalidDataException("Wrong installation.");
         var server = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
             "RelaxKonOS", "versions", version, "server");
+        return (server, data, https);
+    }
+
+    internal static async Task RunAsync(string installation, Guid certificate, string anchor, int nginxPort)
+    {
+        var (server, data, https) = Locate(installation);
         var config = new ConfigurationBuilder().SetBasePath(server).AddJsonFile("appsettings.renewal.json").Build();
         var options = config.GetSection("Certificate").Get<CertificateOptions>()!;
         if (!WindowsRenewalService.ValidConfiguration(server, config) ||
