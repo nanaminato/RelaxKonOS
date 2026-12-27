@@ -67,11 +67,12 @@ class FirewallChoiceChecks(unittest.TestCase):
             self.assertEqual(status, 'notRequested')
             self.assertFalse(any('--add-port=5100/tcp' in c or 'allow' in c or '-I' in c or 'save' in c for c in calls))
 
-    def test_ufw(self):
-        status, calls = self.exercise('ufw')
-        self.assertEqual(status, 'ruleAdded')
-        self.assertIn(('ufw', 'allow', '5100/tcp', 'comment', 'RelaxKonOS'), calls)
-        self.assertFalse(any('enable' in c for c in calls))
+    def test_ufw_requires_native_lock_api(self):
+        with patch.dict(sys.modules, {'ufw.frontend': None}):
+            with self.assertRaises(ImportError):
+                self.exercise('ufw')
+        self.assertNotIn("'ufw','--force','delete'", CODE)
+        self.assertNotIn("'ufw','allow'", CODE)
 
     def test_existing_firewalld_rich_rules_are_not_adopted_or_rewritten(self):
         status, calls = self.exercise('firewalld')

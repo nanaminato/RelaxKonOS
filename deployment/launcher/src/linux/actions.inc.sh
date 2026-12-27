@@ -44,8 +44,8 @@ apply_firewall_choice() { # authoritative installation state
   url=$(state_field "$1" listenUrl)
   case "$url" in *://127.0.0.1:*|*://localhost:*) [[ ${options_remove_firewall:-null} == true ]] || { firewall_status='"notApplicable"'; return; };; esac
   port=$(python3 -c 'import sys,urllib.parse; print(urllib.parse.urlparse(sys.argv[1]).port)' "$url")
-  local -a firewall_command=(python3)
-  [[ $sudo_requested != true ]] || firewall_command=(run_privileged python3)
+  local -a firewall_command=(/usr/bin/python3 -I)
+  [[ $sudo_requested != true ]] || firewall_command=(run_privileged /usr/bin/python3 -I)
   # sudo consumes stdin for authentication; pass the Python source as an argument.
   if ! result=$("${firewall_command[@]}" -c "$(cat <<'FIREWALL_PY'
 import json, os, pathlib, re, shutil, subprocess, sys
@@ -76,7 +76,170 @@ def save_owned(entries):
         os.replace(name,ownership)
     finally:
         if os.path.exists(name): os.unlink(name)
+ufw_record=pathlib.Path('/etc/relaxkonos/ufw-server.json')
+
+def manage_ufw():
+    import gettext, hashlib, secrets, stat, tempfile
+    from ufw.frontend import UFWFrontend
+    from ufw.common import UFWRule
+    from ufw.util import create_lock, release_lock, hex_encode
+    os.environ['LC_ALL']='C'
+    gettext.install('ufw')
+    # The frontend checks the running executable. Python -c supplies a non-path.
+    sys.argv[0]=sys.executable
+
+    def require(condition):
+        if not condition:
+            raise RuntimeError('UFW reference or native rule is ambiguous. Inspect the installation record and both rule families.')
+
+    def installation(value):
+        return isinstance(value,str) and re.fullmatch('rki-[0-9a-f]{32}',value)
+    owner=sys.argv[4]
+    require(installation(owner) and os.geteuid()==0)
+    directory=ufw_record.parent
+    directory.mkdir(mode=0o755,exist_ok=True)
+    info=directory.lstat()
+    require(stat.S_ISDIR(info.st_mode) and info.st_uid==0 and not info.st_mode & 0o022)
+
+    def unique(pairs):
+        require(len(pairs)==len(dict(pairs)))
+        return dict(pairs)
+
+    def load():
+        if not os.path.lexists(ufw_record): return {}
+        info=ufw_record.lstat()
+        require(stat.S_ISREG(info.st_mode) and info.st_nlink==1 and info.st_uid==0 and not info.st_mode & 0o077)
+        entries=json.loads(ufw_record.read_text(),object_pairs_hook=unique)
+        require(type(entries) is dict)
+        for key,item in entries.items():
+            require(re.fullmatch('[1-9][0-9]{0,4}',key) and int(key)<=65535)
+            require(set(item)=={'creator','witness','dual','revision','references','phase'})
+            refs=item['references']
+            require(type(refs) is list and refs and all(installation(r) for r in refs) and len(refs)==len(set(refs)))
+            require(type(item['dual']) is bool and re.fullmatch('[0-9a-f]{64}',item['revision']))
+            if item['creator'] is None:
+                require(item['witness'] is None and item['phase']=='held')
+            else:
+                require(installation(item['creator']) and re.fullmatch('[0-9a-f]{32}',item['witness']))
+                require(item['phase'] in ('adding','held','removing'))
+                if item['phase']=='adding': require(refs==[item['creator']])
+                if item['phase']=='removing': require(len(refs)==1)
+        return entries
+
+    def save():
+        fd,name=tempfile.mkstemp(prefix='.ufw-',dir=directory)
+        try:
+            with os.fdopen(fd,'w') as stream:
+                json.dump(entries,stream,sort_keys=True)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(name,ufw_record)
+            parent=os.open(directory,os.O_DIRECTORY)
+            try: os.fsync(parent)
+            finally: os.close(parent)
+        finally:
+            if os.path.exists(name): os.unlink(name)
+
+    def snapshot():
+        backend=UFWFrontend(False).backend
+        require(backend.get_status().splitlines()[0]=='Status: active')
+        return backend
+
+    def rule(key,v6,comment):
+        value=UFWRule('allow','tcp',key,comment=hex_encode(comment))
+        value.set_v6(v6)
+        value.normalize()
+        return value
+
+    def revision(key,comments):
+        return hashlib.sha256(json.dumps([key,comments]).encode()).hexdigest()
+
+    def inspect(backend,key,item):
+        dual=backend.use_ipv6()
+        if item: require(item['dual']==dual)
+        marker='RelaxKonOS-'+item['witness'] if item and item['witness'] else None
+        comments=[]
+        for v6 in ([False,True] if dual else [False]):
+            desired=rule(key,v6,marker or '')
+            rows=backend.get_rules_ipv6() if v6 else backend.get_rules_ipv4()
+            matches=[]
+            for row in rows:
+                row.normalize()
+                comparison=UFWRule.match(row,desired)
+                # UFW would update an existing deny, logged rule or comment in place.
+                require(comparison!=-1)
+                if comparison in (0,-2): matches.append(row.get_comment())
+                if marker and row.get_comment()==marker: require(comparison==0)
+            require(len(matches)<=1)
+            if marker and matches: require(matches==[marker])
+            chain='ufw6-user-input' if v6 else 'ufw-user-input'
+            lines=run('ip6tables' if v6 else 'iptables','-S',chain).stdout.splitlines()
+            require(lines.count(f'-A {chain} -p tcp -m tcp --dport {key} -j ACCEPT')==len(matches))
+            comments.append(matches[0] if matches else None)
+        if all(c is None for c in comments): return None
+        require(None not in comments)
+        observed=revision(key,comments)
+        if item: require(item['revision']==observed)
+        return observed
+
+    def change(key,item,deleting):
+        backend=snapshot()
+        require(inspect(backend,key,item)==(item['revision'] if deleting else None))
+        for v6 in ([False,True] if item['dual'] else [False]):
+            target=rule(key,v6,'RelaxKonOS-'+item['witness'])
+            target.remove=deleting
+            backend.set_rule(target)
+        require(inspect(snapshot(),key,item)==(None if deleting else item['revision']))
+
+    # Share the native CLI lock, including re-read, both address families and receipt publication.
+    lock=create_lock(lockfile='/run/ufw.lock')
+    try:
+        entries=load()
+        backend=snapshot()
+        keys=[key for key,item in entries.items() if owner in item['references']] if remove else [str(port)]
+        observed={key:inspect(backend,key,entries.get(key)) for key in keys}
+        for key in keys:
+            item=entries.get(key)
+            if item and item['phase']=='held': require(observed[key] is not None)
+            if item and item['phase']!='held':
+                # Interrupted operations can only settle from a complete native postcondition.
+                require((item['phase']=='adding')==(observed[key] is not None))
+                if item['phase']=='removing':
+                    del entries[key]
+                    item=None
+                else: item['phase']='held'
+                save()
+            if remove:
+                if not item: continue
+                refs=item['references']
+                if len(refs)>1: refs.remove(owner)
+                else:
+                    if item['creator']:
+                        item['phase']='removing'
+                        save()
+                        change(key,item,True)
+                    del entries[key]
+            elif item:
+                if owner not in item['references']: item['references'].append(owner)
+            else:
+                dual=backend.use_ipv6()
+                witness=None if observed[key] else secrets.token_hex(16)
+                entries[key]=item=dict(creator=owner if witness else None,witness=witness,dual=dual,
+                    revision=observed[key] or revision(key,['RelaxKonOS-'+witness]*(2 if dual else 1)),
+                    references=[owner],phase='adding' if witness else 'held')
+                if witness:
+                    save()
+                    change(key,item,False)
+                    item['phase']='held'
+            save()
+    finally:
+        release_lock(lock)
+
 if remove:
+    if os.path.lexists(ufw_record) or (shutil.which('ufw') and 'Status: active' in run('ufw','status').stdout.splitlines()):
+        manage_ufw()
+        print('rulesRemoved')
+        sys.exit(0)
     entries=owned_rules()
     if entries:
         if not shutil.which('firewall-cmd'): raise RuntimeError('Managed firewalld rules cannot be removed without firewalld')
@@ -85,14 +248,6 @@ if remove:
             if item['permanent']: args.append('--permanent')
             if run(*args,'--query-rich-rule='+item['rule'],check=False).returncode==0: run(*args,'--remove-rich-rule='+item['rule'])
         save_owned([])
-    # Delete only rules carrying our exact product marker; never delete an unlabelled port allowance.
-    if shutil.which('ufw'):
-        lines=run('ufw','status','numbered').stdout.splitlines()
-        owned=[]
-        for line in lines:
-            match=re.match(r'^\[\s*(\d+)\] .*# RelaxKonOS\s*$',line.strip())
-            if match: owned.append(int(match[1]))
-        for index in sorted(owned,reverse=True): run('ufw','--force','delete',str(index))
     if shutil.which('nft'):
         rules=json.loads(run('nft','-j','list','ruleset').stdout)['nftables']
         for entry in rules:
@@ -126,7 +281,7 @@ if backend is None and shutil.which('iptables'):
 if backend is None:
     print('disabled'); print('The host firewall is disabled; no firewall rule was added.',file=sys.stderr);sys.exit(0)
 if not requested: print('notRequested');sys.exit(0)
-if backend=='ufw': run('ufw','allow',f'{port}/tcp','comment','RelaxKonOS')
+if backend=='ufw': manage_ufw()
 elif backend=='firewalld':
     zones=[line.strip() for line in run('firewall-cmd','--get-active-zones').stdout.splitlines() if line and not line[0].isspace()]
     if not zones: zones=[run('firewall-cmd','--get-default-zone').stdout.strip()]
@@ -184,8 +339,8 @@ elif backend=='iptables':
     run('netfilter-persistent','save')
 print('ruleAdded')
 FIREWALL_PY
-  )" "$port" "$options_add_firewall" "${options_remove_firewall:-false}" 2>>"$(diagnostics_path)"); then
-    launcher_fail firewall_rule_failed 'The server is installed, but the requested firewall rule could not be added; inspect the host firewall configuration.'
+  )" "$port" "$options_add_firewall" "${options_remove_firewall:-false}" "$installation_id" 2>>"$(diagnostics_path)"); then
+    launcher_fail firewall_rule_failed 'Could not verify the requested firewall operation. Inspect the host firewall and ownership records.'
   fi
   case "$result" in disabled|ruleAdded|notRequested|rulesRemoved) firewall_status=$(json_string_or_null "$result");; *) launcher_fail firewall_rule_failed 'Invalid firewall result';; esac
 }

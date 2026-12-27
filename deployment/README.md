@@ -275,6 +275,8 @@ System Mode 安装会自动创建 `/var/log/relaxkonos/runtime` 和审计数据�
 
 规则持久化；nftables 需要活动的 nftables 服务和 `/etc/nftables.conf`，iptables 需要 `netfilter-persistent`，不满足时操作明确失败，不自动安装防火墙工具。防火墙未开启时提示用户且不添加规则、不启用防火墙。普通服务器检查不修改防火墙。公网部署请选择反向代理模式（默认本机监听），并由反向代理终结 HTTPS。
 
+Linux 系统版通过 UFW 添加规则时，要求发行版的 Python UFW 前端支持原生锁。安装器在 `/etc/relaxkonos/ufw-server.json` 保存 root 专有的安装引用，复用现有放行不会改注释。显式移除会释放当前安装在各端口的引用，保留外部规则和仍被引用的规则。请在卸载前按需执行移除。发现漂移、部分写入或不可信记录时，核对 UFW、内核链及该文件后再操作。丢失记录无法凭规则名自动找回归属。切换防火墙后端前请先处理原后端规则。详见[防火墙应用说明](../docs/applications/RelaxKonOS.Firewall.md)。
+
 Docker 管理默认关闭，因为 Docker socket 等同高权限主机控制。只有需要 Docker Manager 时，才在 System Mode 命令末尾明确追加 `--docker-access`；安装器会授权 Server 服务账户并重启 Server。Docker 尚未安装时也会先创建系统组并添加成员，使后续安装 Docker 能被运行中的 Server 直接访问。旧部署在后续安装时才添加组权限的，需要重启 `relaxkonos-server.service` 后刷新验证连接。
 
 ### Linux User Mode（无 sudo）
