@@ -3641,3 +3641,29 @@ Windows 11 Home 隔离虚拟机 nanami。通过已核对主机指纹的 SSH 直�
 | database286-live2.log | `636ceb33c4a7c392ce3fe65f01002c1a6798616aede8cd0b4141213fc370d7b1` |
 | database286-live3.log | `396177cd3fd487c369a0f1aa24e2c7b6db46c3608b124d3da4055891a55c274c` |
 | database286-desktop.log | `9a749352e20bb81d1b3a4fa002bfff866cf73032f875fac08f8f8dd296174f24` |
+
+<a id="database-personal-287"></a>
+
+### 数据库 · 第 287 轮 Linux 个人版与桌面重装核验 · 2026-12-28
+
+沿用 [284 版发布物](#database-sql-284)。[运行方法](../../Tests/PostgreSql/README.md#linux-personal-installation-with-native-sql)和[个人版脚本](../../Tests/Server/database-user-live.py)提交于 `6110f2b83`。Ubuntu 24.04 临时 systemd 环境完成系统版 SQL 检查后停止测试 Core 和 Helper，保留两套 PostgreSQL 16 和两套 MySQL 8.0 实例。以无附加组的 UID 1100 安装完整个人版，使用独立 XDG 目录，关闭 Guardian。每次核对进程可执行路径、属主、真实 PAM 登录和系统管理请求拒绝。
+
+| 检查 | 回执与结果 |
+| --- | --- |
+| 首次登录 | 首次精简启动返回 401。在临时系统内启动 `systemd-user-sessions.service` 后复验通过，沿用发布物的 login PAM 栈。 |
+| 原生读取 | 未配置时每个引擎发现两个实例，无凭据引用。普通用户运行密封命令，Server 使用当前工作区配置。篡改名称的配置不可解密。Windows 桌面 SDK 经个人版读取两种授权表清单，撤权清除结果。 |
+| 保留并重装 | `uplan-482145eb833643c5bff2ef883801f1dc` 完成到程序移除，安装标识、用户和工作区相同。旧 PostgreSQL 连接返回 409，原加密配置重新测试连接后可读取两种表清单。 |
+| 清空并重装 | `uplan-611d13720d584dd3af2c88f1bae276bd` 完成到平台数据清理。安装标识和登录作用域已变化。旧令牌收到 401，新登录仍发现四个实例，均无凭据引用，旧 PostgreSQL 连接收到 409。重新密封后两种表清单可读。 |
+| 结束清空 | `uplan-8d18d4ba513f48508c4470d5e7cd4666` 完成。三次卸载均独立核对四个数据库主进程 PID 及各自的 SQL 标记值。 |
+
+测试驱动每次启动都重新提供环境中的密文，包括清空后首次启动，证明旧作用域无法自动接回。未验证安装器自动保存数据库配置、宿主密钥销毁或受管维护接管。桌面检查发生在首次个人版安装，重装后由 API 和原生 SQL 客户端核对。 同一版脚本复跑第 286 轮系统版流程通过，1.0.2 的失败回执为 `614b33a0-eb70-4969-aad2-d12791532a1f`，回退后成功查回两个引擎的表。受监测宿主服务 PID 不变，临时系统根及两个传输包副本已清理。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| database286-curl.log | `8279ac7a122bf32b834722014ddbedb5e5e5f41fc0edfaec37232b08b4315f55` |
+| database286-pam.log | `191b05a52cadc753bf6bdafbc10f466cb0eba43a5766ab7b6c7219f81de762c7` |
+| database286-personal1.log | `9e19cd2ddb36b275c5feb4992c07cf0bb159e1f0aff0a59e35de3872ee63daae` |
+| database286-personal2.log | `696e49e5c8aca9ae497e0bb411965e4324441398a9b31de6d1e48910a365e1f0` |
+| database286-personal3.log | `d09b9b3043e8a5fe47244855d3dc3143a7db9e4d7a87cd07ae11f30e6507353f` |
+| database286-regression.log | `3525568fe3b17444ec249b2896228c22d70cfd5775615c719e638e8cf960e659` |
+| database286-cleanup.log | `f28e29cddc30d96d1c0292f1eaf3d6f73ce0514971c1d1009b31c3f977fdbf1d` |
