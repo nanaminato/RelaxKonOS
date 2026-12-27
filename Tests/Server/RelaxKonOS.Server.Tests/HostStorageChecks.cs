@@ -30,6 +30,7 @@ internal static async Task VerifyPurgeCliAsync()
             stopped.PlanRevision == UninstallPlanCoordinator.ReviewPlatformPurge(root).PlanRevision,
             "A cold WAL database failed its first inspection or returned an unstable revision.");
         VerifyPurgeLedgers(root, expected => CheckPurgeCli(root, expected));
+        ProxyPurgeChecks.Run(root, expected => CheckPurgeCli(root, expected));
         await VerifyDeploymentRootsAsync(root, connection.ToString());
     }
     finally { temporary.Delete(recursive: true); }

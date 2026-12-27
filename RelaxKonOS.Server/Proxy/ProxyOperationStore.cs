@@ -555,23 +555,33 @@ public sealed partial class ProxyOperationStore(IProxyPlatformPaths paths, ILogg
         || operation.State == ProxyOperationState.Failed && (operation.ProblemCode == ProxyProblemCodes.OperationInterrupted
             || operation.Kind == SquidGatewayService.PublicationKind && SquidGatewayService.IsPublicationUnconfirmed(operation.ProblemCode));
 
+    internal const int MaximumLedgerBytes = 32 * 1024 * 1024;
+    internal const string LedgerFileName = "proxy-operations.json";
+
+    internal static bool SettledForPurge(ReadOnlyMemory<byte> bytes) => !DecodeEntries(bytes).Any(IsUnresolved);
+
     private static async Task<Entry[]> ReadEntriesAsync(IProxyPlatformPaths paths, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var path = Path.Combine(paths.GetStateDirectory(), "proxy-operations.json");
+        var path = Path.Combine(paths.GetStateDirectory(), LedgerFileName);
         RelaxKonOS.ManagedRuntimes.RuntimeSourceStore.RequireNoLinks(path);
         byte[] bytes;
         try
         {
             await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-            if (stream.Length is 0 or > 32 * 1024 * 1024) throw new InvalidDataException("Invalid Proxy operation ledger size.");
+            if (stream.Length is 0 or > MaximumLedgerBytes) throw new InvalidDataException("Invalid Proxy operation ledger size.");
             bytes = new byte[checked((int)stream.Length)]; await stream.ReadExactlyAsync(bytes, ct);
         }
         catch (FileNotFoundException) { return []; }
         catch (DirectoryNotFoundException) { return []; }
+        return DecodeEntries(bytes);
+    }
+
+    private static Entry[] DecodeEntries(ReadOnlyMemory<byte> bytes)
+    {
         using var document = JsonDocument.Parse(bytes);
         RejectDuplicates(document.RootElement);
-        var entries = JsonSerializer.Deserialize<Entry[]>(bytes, Json)
+        var entries = JsonSerializer.Deserialize<Entry[]>(bytes.Span, Json)
             ?? throw new InvalidDataException("Invalid Proxy operation ledger.");
         var keys = new HashSet<string>(StringComparer.Ordinal); var ids = new HashSet<Guid>();
         foreach (var entry in entries)
@@ -614,11 +624,11 @@ public sealed partial class ProxyOperationStore(IProxyPlatformPaths paths, ILogg
     private async Task SaveAsync(Entry[] entries, CancellationToken cancellationToken)
     {
         var dir = paths.GetStateDirectory(); Directory.CreateDirectory(dir); SetPrivateDirectory(dir);
-        var path = Path.Combine(dir, "proxy-operations.json"); var temporary = path + ".new";
+        var path = Path.Combine(dir, LedgerFileName); var temporary = path + ".new";
         await using (var stream = File.Create(temporary))
         {
             await JsonSerializer.SerializeAsync(stream, entries, cancellationToken: cancellationToken);
-            if (stream.Length > 32 * 1024 * 1024) throw new InvalidDataException("Proxy operation ledger requires retention maintenance.");
+            if (stream.Length > MaximumLedgerBytes) throw new InvalidDataException("Proxy operation ledger requires retention maintenance.");
         }
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         File.Move(temporary, path, overwrite: true);

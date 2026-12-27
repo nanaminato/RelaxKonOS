@@ -98,6 +98,7 @@ public sealed class UninstallPlanCoordinator
         (string? Stamp, bool HasData) materials = default;
         var deployments = new List<DeploymentStorageRoots.Snapshot>();
         var tunnels = new List<DeploymentStorageRoots.Snapshot>();
+        ProxyPurgeEvidence? proxy = null;
         var files = new Dictionary<string, string?>(StringComparer.Ordinal);
         var contents = new Dictionary<string, LedgerContent>(StringComparer.Ordinal);
         var inspecting = "platform.path";
@@ -195,6 +196,12 @@ public sealed class UninstallPlanCoordinator
                 tunnels.Add(DeploymentStorageRoots.Inspect(parent, platformRoot, path));
             if (tunnels.Any(d => d.Populated)) Retain(inspecting, platformRoot, "relaxkonos.tunnels");
 
+            inspecting = "proxy.operations";
+            proxy = ProxyPurgeEvidence.Inspect(parent, platformRoot);
+            if (proxy.Pending) unresolved.Add(inspecting);
+            if (proxy.HasInbound) Retain("proxy.inbound", platformRoot, "relaxkonos.proxy-server");
+            if (proxy.HasConfiguration) Retain("proxy.configuration", platformRoot, "relaxkonos.proxy");
+
             inspecting = "certificates.material";
             var certificateRoot = Path.Combine(dataDirectory, "managed-certificates");
             materials = InspectDirectory(pinned, certificateRoot);
@@ -223,6 +230,8 @@ public sealed class UninstallPlanCoordinator
             if (parent.IdentifyDirectory(dataDirectory) != rootStamp) unresolved.Add(inspecting);
             inspecting = "certificates.material";
             if (materials != InspectDirectory(pinned, certificateRoot)) unresolved.Add(inspecting);
+            inspecting = "proxy.operations";
+            if (proxy != ProxyPurgeEvidence.Inspect(parent, platformRoot)) unresolved.Add(inspecting);
             inspecting = "tunnels.storage";
             if (tunnels.Any(d => d != DeploymentStorageRoots.Inspect(parent, platformRoot, d.RelativePath)))
                 unresolved.Add(inspecting);
@@ -242,7 +251,7 @@ public sealed class UninstallPlanCoordinator
         var facts = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
         {
             dataDirectory, rootStamp, files, contents, compose, certificateRootStamp = materials.Stamp,
-            deployments, tunnels, unresolved, retained = retained.Select(r => r.DataId)
+            deployments, tunnels, proxy, unresolved, retained = retained.Select(r => r.DataId)
         });
         var revision = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(facts));
         return new UninstallPlanCoordinator().BuildPlan(
