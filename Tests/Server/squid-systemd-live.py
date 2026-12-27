@@ -1231,5 +1231,50 @@ with open('/opt/private.log', 'xb') as log:
     assert api(route + 'listener/receipt',dict(operationId=receipt['operationId'])) == receipt
     check('missing key prevents positive receipt or silent reinitialization')
     check('receipt lookup across Core and Helper restart and new login')
+
+    # Stop the isolated writer only after the new configuration is visible,
+    # before validation/reload. A fresh session must never infer a successful
+    # publication from the on-disk candidate alone.
+    from concurrent.futures import ThreadPoolExecutor
+    entry = Path('/etc/squid/squid.conf')
+    pending = ledger/'pending'
+    assert not pending.exists()
+    next_change = prepare(12345, 12347, True)
+    interrupted_id = str(uuid.UUID(next_change['report']['validationId'][:32]))
+    original = entry.read_bytes()
+    candidate = original.replace(b':12345\n', b':12347\n', 1)
+    assert candidate != original
+    core, daemon = processes
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        reply = worker.submit(api, route + 'listener/apply', next_change, 503)
+        until = time.monotonic() + 25
+        while not reply.done() and time.monotonic() < until and entry.read_bytes() != candidate:
+            time.sleep(.001)
+        assert not reply.done() and entry.read_bytes() == candidate
+        daemon.kill()
+        daemon.wait(timeout=8)
+        reply.result(timeout=42)
+    image = pending.read_bytes()
+    assert image and b'http_port' not in image and b'squid.conf' not in image
+    assert pending.stat().st_mode & 0o777 == 0o600
+    core.terminate()
+    core.wait(timeout=15)
+    ipc.unlink(missing_ok=True)
+    processes = start()
+    assert api(route + 'status')['recovery']['listener'] == 'present'
+    uncertain = api(route + 'listener/receipt', dict(operationId=interrupted_id))
+    assert uncertain['result']['outcome'] == 'reconcile' and uncertain['operationId'] == interrupted_id
+    assert controller('show', '-p', 'MainPID', '--value') == pid
+    with socket.create_connection(('127.0.0.1', 12345), 2):
+        pass
+    with socket.socket() as inactive:
+        assert inactive.connect_ex(('127.0.0.1', 12347)) != 0
+    check('Squid Helper SIGKILL after switch: protected pending image, old listener alive, no false receipt')
+    other = prepare(12347, 12348, True)
+    apply(other, 'reconcile')
+    assert pending.read_bytes() == image and entry.read_bytes() == candidate
+    assert api(route + 'listener/receipt', dict(operationId=interrupted_id)) == uncertain
+    assert api(route + 'listener/receipt', dict(operationId=receipt['operationId'])) == receipt
+    check('Squid restart: pending listener blocks another publication and preserves both receipts')
     stop()
     check('systemd squid acceptance')

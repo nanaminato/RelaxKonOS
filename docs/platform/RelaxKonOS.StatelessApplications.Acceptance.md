@@ -2351,3 +2351,11 @@ Windows 本机运行 `dotnet run --project Tests/Client/RelaxKonOS.WindowPreview
 - 随后继续运行登录、幂等启停、刷新与注销检查和真实 VLESS/TLS 流量验证。两份失效授权均不能访问测试源，另一份仍可转发。桌面使用 SDK 与传输客户端，未操作用户窗口。没有在此场景验证 Windows 服务端或个人版。
 
 首轮 `proxycross238-2.log`、复验 `proxycross238-3.log`、桌面专项回归 `proxy-desktop248.log` 的 SHA-256 分别为 `4f3419e4ff43d7881b9ed08c00177d1913f5919f94cc921aa6f789ca16940567`、`b2fa07e68bc4db035366832e096780f79cf04582c84985f660bff7a342a1d0eb`、`5cc44ff00f60b4f4729a819c48b3d01471b657a3be75dd8c6e5b98442897c0b6`。
+
+## 239 版 Squid 原生端口写入中断
+
+使用 Ubuntu 26.04 私有 systemd 启动和独立回环网络。运行 [Squid 验收脚本](../../Tests/Server/run-squid-systemd-linux.sh) 的 `squid` 分支，加载 Linux 239 版发布包的 Core 和 Helper。脚本先确认 PAM 登录、服务停用时的写入、缺少探测授权时拒绝重载、在线重载后 200 和 403 流量、密钥缺失时拒绝返回成功。
+
+[中断场景](../../Tests/Server/squid-systemd-live.py) 在主文件端口由 12345 变为 12347 后强停隔离 Helper。提交返回 503。待核对文件权限为 0600，未检出配置指令及文件名明文。Core 与 Helper 重启并重新登录后，原编号返回 `reconcile`，Squid 主进程号不变，12345 仍可连接，12347 未监听。再申请 12348 也返回 `reconcile`，待核对文件和主文件逐字节不变，前一次成功回执仍可查。宿主六项服务主进程号未变。
+
+仅验证 LinuxSystem 进程中断和重启后的阻断，未模拟机器断电或自动恢复。Linux 包 SHA-256 为 `5c2fe96761f0ddb18860457e6028afe4d84c1dd7f8232167a56cd7124652169e`，本机 `artifacts/squid239.log` 为 `50ba51a05d3146b49bc068bb238b3e8cc3ce08ec0e888429a121a342d0a11ae4`。

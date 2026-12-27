@@ -51,3 +51,7 @@ The Helper stores salted SHA-512 crypt hashes (100000 rounds) in root-only `/etc
 The isolated Ubuntu 26.04 acceptance matrix also interrupted the first recovery query for both initial installation and removal with data retained. Startup queried the same original installation ID and published the same successful receipt for that ID and idempotency key. Each package change was dispatched once. [Recovery evidence](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)
 
 The desktop Squid workspace requests separate read and management grants. Users with existing Proxy grants will be prompted for Squid-specific access when opening the workspace.
+
+## Interrupted native listener publication
+
+The Ubuntu 239 test stopped Helper after replacing the configuration and before reload. The old port remained reachable. After a fresh login the original operation required reconciliation and a second publication could not overwrite the pending image. Check the file, live listener and original operation ID together. Preserve the independent recovery directory and its key.
