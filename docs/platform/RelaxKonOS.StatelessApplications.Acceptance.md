@@ -2626,3 +2626,29 @@ LinuxSystem 在 Ubuntu 隔离 systemd 环境使用私有 Docker Engine 和回环
 | certificate-replay-only-246.log | `79c176cf88c1bb3d4161d5048b158512e5e59bfc0f8408a09a4c44b97c216918` |
 | certificate-renewal-records-only-246.log | `aa0c4202a69a4bde62cd36bc342003f53a33a2456e9c172dca175d89313d10bc` |
 | purge-ledger-cli-only-246.log | `46815c55f73c67673010d378517d66b9f7594ff80f5af472cb1669274fffbb4f` |
+
+### 246 版 LinuxSystem 到 WindowsSystem 的吊销通知与卸载保护
+
+同一 Linux 包与完整 Windows x64 发行包（SHA-256 `68acfaa2913f3a00a147f4ccbd643e4b0fd3b4e2dba3c36d2b208d03250388c5`）运行更新后的 Core 命令。Windows 11 Home 虚拟机系统版安装 `rki-5086916c9f53ddea9557b4d1097462b7`，只监听 HTTPS 回环。没有改动开发机已安装的服务。
+
+| 阶段 | 证据与结果 |
+| --- | --- |
+| Ubuntu 私有 Pebble | `revocation-configured` 模式。续期 `c6b00f24-370c-4966-a85e-15e1c009281e`，证书 `cf0cf40f-be5e-404b-9927-a4e96cd67468`。目标 Windows 实例确认绑定后才调用 CA。已确认的吊销 `907d78e0-b376-4d05-a897-21d074dd939d` 仅派发一次。另一操作 `420ca0ba-1b28-4a69-bf79-387838fa17f6` 丢失 CA 响应，保留原回执且不再派发。未决期间离线通知导出返回 78 |
+| Windows 接收与绑定 | [WindowsCertificateRevocation.ps1](../../Tests/Deployment/WindowsCertificateRevocation.ps1) 调用安装目录中的导入命令。仅测试绑定使用 WindowsAcmeFixture。重启后 `baseline.mb05.test` 与默认入口均提供叶指纹 `A0E976783A322788F83047DA62F4FF8D6B40471BF233C4C0BC6E7902041EA946` |
+| Windows 接收吊销 | 使用独立通知密钥和原转交参数。导入后重启，两个入口的指纹都恢复为绑定前的 `473F28C5733448F1BF08A067F2B29AEF2B903B50FE7C4866DC0788FA1A5AE070`。握手仅核对专用回环服务上的精确指纹 |
+| 首次请求清空 | Windows 引擎以 `certificates.material` 和 `certificates.metadata` 阻止清空，数据保留。吊销不等于删除 |
+| 单独删除 | [WindowsCertificateRevocationRemoval.ps1](../../Tests/Deployment/WindowsCertificateRevocationRemoval.ps1) 使用临时管理员和固定启动证书指纹的 HTTPS 登录。核对 ID、域名、指纹、Imported、Revoked 与未绑定后取得 CertificateDelete 授权。操作 `f27dd6f2-e3d0-4571-99b1-4b4907661ec1` 成功，原号 GET 返回 404。已清理测试账户和配置文件 |
+| 再次清空 | `uplan-ca89be774be4468e93d4d8e05c1e5857` 的五个阶段均完成。服务、安装根、进程和两端临时验收目录均已清理 |
+
+复验时为 [run-authenticated-acme-live.py](../../Tests/Server/RelaxKonOS.Server.Tests/run-authenticated-acme-live.py) 提供可选的 `RK_TEST_CERTIFICATE_RECIPIENT`，取 Windows 的实例 GUID。驱动通过私有描述符 4 逐轮发送新生成的 32 字节密钥的十六进制行，通过描述符 3 接收包含动作、八项参数和 Base64 密文的 JSON 行。核对目标及密钥指纹后，把八项参数数组的 UTF-8 JSON 转成 Base64 传给 Windows 脚本。标准输入为原始密钥紧接密文。先运行 `import`，再用第一轮记录的启动指纹运行 `import-revocation`。每轮均在远端握手匹配后才通过描述符 4 回复 `accepted` 行。密钥不进入命令行或日志。未设置接收实例时仍执行独立 Linux 目标测试。
+
+LinuxPersonal、WindowsPersonal 不适用系统版离线命令。本轮未测 Windows 向 Linux 发送吊销通知、外部站点接管或实体移动端。
+
+| 本地 artifacts 日志 | SHA-256 |
+| --- | --- |
+| cert246-win3.log | `f12000f0651367c24ddf362efb6d1a79e42c9599261bdc7b92a1dbe6946965c8` |
+| win-docker-uninstall246.log | `41b7a8b340acc1d051838cbeb8744b7fe1b7472002d0756949941c90e58a3762` |
+| win-docker-removal246.log | `50c80c9d25b0dbc916d1b0fc5a1cc809e4901ac9f3bd73d30dff44a3c39eb5f0` |
+| win-docker-uninstall246b.log | `c1b5f7eaf319810f75c079cb71e081c4fcfabf2ac7cecb640ad5efcdf601e012` |
+| win-docker-cleanup246.log | `356763aef8dd3f00227c3c860002caa05cab742592e217ec1ee9dba5be75ccec` |
+| cert246-clean.log | `35913c72b2ba8becff815f3f52360d802c533bab16abe919ead82c8de5387969` |

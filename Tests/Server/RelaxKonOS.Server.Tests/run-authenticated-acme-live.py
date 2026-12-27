@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+import base64
 import hashlib
 import http.client
 import json
@@ -10,6 +11,8 @@ import os
 from pathlib import Path
 import re
 import secrets
+import select
+import uuid
 import shutil
 import socket
 import sqlite3
@@ -490,6 +493,26 @@ def run(root, server, tests, mode):
             assert bool(result.stdout) == (not importing and not expected)
             return result.stdout
 
+        # An opt-in driver can coordinate an additional installed recipient over two inherited
+        # private pipes. The driver supplies fresh keys. Only encrypted bundles leave this process.
+        peer = os.getenv("RK_TEST_CERTIFICATE_RECIPIENT")
+        if peer:
+            peer = str(uuid.UUID(peer))
+            assert peer not in pins[:2]
+            control = os.fdopen(4, "rb", buffering=0, closefd=False)
+            sealed = os.fdopen(3, "wb", buffering=0, closefd=False)
+            def deliver(action):
+                assert select.select([control], [], [], 180)[0]
+                key = bytes.fromhex(control.readline(66).decode("ascii").strip())
+                assert len(key) == 32
+                recipient_pins = [pins[0], peer, *pins[2:]]
+                envelope = exchange(action, 0, review=recipient_pins, key=key)
+                packet = dict(action=action, pins=recipient_pins + [digest(key)],
+                              envelope=base64.b64encode(envelope).decode("ascii"))
+                sealed.write((json.dumps(packet) + "\n").encode("ascii"))
+                assert select.select([control], [], [], 180)[0] and control.readline(10) == b"accepted\n"
+            deliver("export")
+
         exchange("export-revocation", 66)
         bundle = exchange("export", 0)
         exchange("import", 0, bundle)
@@ -581,6 +604,8 @@ def run(root, server, tests, mode):
 
         reject_key_repair(known_id, 66)
         notice = exchange("export-revocation", 0)
+        if peer:
+            deliver("export-revocation")
         assert json.loads(notice)["Manifest"]["RevocationWatermark"] > revision
         exchange("import-revocation", 66, notice, key=secrets.token_bytes(32))
         exchange("import-revocation", 66, notice, pins[:4] + [str(revision+1)] + pins[5:])
@@ -632,6 +657,7 @@ def run(root, server, tests, mode):
             stop(recovered)
 
         reject_key_repair(unknown_id, 78)
+        exchange("export-revocation", 78)
         print("PASS key repair denied during cleanup, after verified revocation and after lost CA response", flush=True)
         with process([server], "revocation-unknown") as restarted:
             wait_for(restarted, healthy, "revocation-unknown")

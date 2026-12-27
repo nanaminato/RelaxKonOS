@@ -58,7 +58,7 @@ internal static class WindowsAcmeFixture
         var metadata = (await store.ListAsync(default)).Single();
         if (metadata.Id != id || metadata.Kind != CertificateKind.Imported || metadata.ContactEmail != null ||
             metadata.FingerprintSha256?.Replace(":", "") != leaf ||
-            !metadata.Domains.SequenceEqual(["localhost", "127.0.0.1"]) ||
+            !(metadata.Domains.SequenceEqual(["localhost", "127.0.0.1"]) || metadata.Domains.SequenceEqual(["baseline.mb05.test"])) ||
             !await store.MatchesMaterialIndexAsync(metadata, default) ||
             await store.LoadRenewalMaterialAsync(metadata, default) != null) throw new InvalidDataException();
         using var material = await store.LoadCurrentAsync(id, default);
