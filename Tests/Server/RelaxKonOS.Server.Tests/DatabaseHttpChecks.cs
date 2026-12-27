@@ -35,6 +35,8 @@ internal static class DatabaseHttpChecks
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", _ => { });
         builder.Services.AddAuthorization(options => AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
         builder.Services.AddSingleton(scopes);
+        builder.Services.AddSingleton(new ModuleHostSupervisor(builder.Environment, builder.Configuration,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<ModuleHostSupervisor>.Instance, null!));
         builder.Services.AddSingleton(new DatabaseObserver(source));
         await using var app = builder.Build();
         app.UseAuthentication();
@@ -51,6 +53,7 @@ internal static class DatabaseHttpChecks
         });
         app.UseAuthorization();
         app.MapDatabaseObservation();
+        app.MapGroup("/supervised").MapDatabaseObservation(supervised: true);
         await app.StartAsync();
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
 
@@ -75,6 +78,9 @@ internal static class DatabaseHttpChecks
         await Send(pgRoute, HttpStatusCode.Forbidden, "guest");
         await Send(pgRoute + "?host=127.0.0.1", HttpStatusCode.BadRequest);
         await Send(DatabaseObservationRoutes.Instances.Replace("{engine}", "sqlite"), HttpStatusCode.BadRequest);
+        await Send("/supervised" + pgRoute, HttpStatusCode.ServiceUnavailable);
+        await Send("/supervised" + pgTest, HttpStatusCode.ServiceUnavailable, payload: new { });
+        await Send("/supervised" + pgObjects, HttpStatusCode.ServiceUnavailable, payload: new { });
         if (source.DiscoveryCalls != 0) throw new Exception("Denied HTTP requests reached database provider");
 
         var observerList = JsonSerializer.Deserialize<Observation<DatabaseInstanceItem>>(

@@ -34,6 +34,7 @@ internal sealed class InstalledIsolatedModule(InstalledModuleRecord record, stri
         {
             endpoints.MapDatabaseCredentialEndpoints();
             endpoints.MapDatabaseObservationRelay();
+            endpoints.MapDatabaseObservation(supervised: true);
         }
     }
 

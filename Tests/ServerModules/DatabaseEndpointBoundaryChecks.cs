@@ -24,6 +24,7 @@ using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.Installations;
 using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.Server.Startup;
+using RelaxKonOS.Server.Observations;
 
 internal static class DatabaseEndpointBoundaryChecks
 {
@@ -54,6 +55,8 @@ internal static class DatabaseEndpointBoundaryChecks
         var context = ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory");
         var module = new DatabaseModule();
         module.ConfigureServices(builder, context);
+        builder.Services.AddAuthorization();
+        builder.Services.AddSingleton<ObservationScopeFactory>(_ => throw new NotSupportedException());
         builder.Services.AddSingleton<IPrivilegedOperationTransport>(_ => throw new NotSupportedException());
         builder.Services.AddSingleton<IHostElevationSessionStore>(_ => throw new NotSupportedException());
         var services = builder.Services;
@@ -74,7 +77,10 @@ internal static class DatabaseEndpointBoundaryChecks
         Check(MySqlRoutes.State, "GET", RuntimeCatalogEndpoints.ReadPolicy);
         Check(PostgreSqlRoutes.Credentials, "POST", null);
         Check(MySqlRoutes.Credentials, "POST", null);
-        if (endpoints.Count != 6)
+        Check(DatabaseObservationRoutes.Instances, "GET", "DatabasesRead");
+        Check(DatabaseObservationRoutes.TestConnection, "POST", "DatabasesRead");
+        Check(DatabaseObservationRoutes.Objects, "POST", "DatabasesRead");
+        if (endpoints.Count != 9)
             throw new InvalidOperationException("Unexpected routes were added to the database endpoint surface.");
 
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -110,6 +116,8 @@ internal static class DatabaseEndpointBoundaryChecks
             throw new InvalidOperationException("An installed database ModuleHost must share the database module switch and capability.");
 
         var packagedBuilder = WebApplication.CreateBuilder();
+        packagedBuilder.Services.AddAuthorization();
+        packagedBuilder.Services.AddSingleton<ObservationScopeFactory>(_ => throw new NotSupportedException());
         // Exercise isolated registration without supplying an executable package to this endpoint fixture.
         new InstalledIsolatedModule(packageRecord with { Quarantined = true }, packageRoot)
             .ConfigureServices(packagedBuilder, context);
@@ -125,8 +133,10 @@ internal static class DatabaseEndpointBoundaryChecks
                 .OfType<RouteEndpoint>().ToDictionary(endpoint => endpoint.RoutePattern.RawText!);
             if (packagedRoutes.Count != endpoints.Count || endpoints.Keys.Any(path => !packagedRoutes.ContainsKey(path))
                 || packagedRoutes.Values.Count(endpoint => endpoint.Metadata.GetMetadata<IAuthorizeData>()?.Policy
-                    == RuntimeCatalogEndpoints.ReadPolicy) != 4)
-                throw new InvalidOperationException("The packaged database must keep its four authorized reads and two credential routes.");
+                    == RuntimeCatalogEndpoints.ReadPolicy) != 4
+                || packagedRoutes.Values.Count(endpoint => endpoint.Metadata.GetMetadata<IAuthorizeData>()?.Policy
+                    == "DatabasesRead") != 3)
+                throw new InvalidOperationException("The packaged database must keep its four catalog reads, three native observations and two credential routes.");
         }
 
         using var native = new ServiceCollection().AddSingleton<IPrivilegedOperationTransport, IdleDatabaseHelper>().BuildServiceProvider();

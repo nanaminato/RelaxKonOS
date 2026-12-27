@@ -87,6 +87,19 @@ internal sealed class DatabaseObservationChecks : IDatabaseObservationSource
 
         // Scoped connection test & object observation
         var cred = Guid.NewGuid();
+        var generation = Guid.NewGuid();
+        var scoped = await observer.ObserveInstancesAsync(scope, DatabaseEngineKind.PostgreSql, true, Allow, default, generation);
+        var scopedPg = scoped.Items.Single(item => item.Source == DatabaseInstanceSource.NativeService);
+        var nextGeneration = Guid.NewGuid();
+        var scopedConnection = await observer.TestConnectionAsync(scope, DatabaseEngineKind.PostgreSql,
+            scopedPg.InstanceRef, cred, Allow, default, generation);
+        if (scopedPg.InstanceRef == nativePg.InstanceRef || scopedConnection?.ConnectionRef is not { } connectionRef ||
+            await observer.TestConnectionAsync(scope, DatabaseEngineKind.PostgreSql, scopedPg.InstanceRef, cred,
+                Allow, default, nextGeneration) != null ||
+            await observer.ObserveObjectsAsync(scope, DatabaseEngineKind.PostgreSql, scopedPg.InstanceRef,
+                connectionRef, cred, null, Allow, default, nextGeneration) != null)
+            throw new Exception("Old database generation retained its native references");
+        Console.WriteLine("PASS database observation generation isolation.");
         var conn = await observer.TestConnectionAsync(scope, DatabaseEngineKind.PostgreSql, nativePg.InstanceRef, cred, Allow, default)
             ?? throw new Exception("Connection test failed");
         if (conn.State != DatabaseConnectionState.Verified || conn.ConnectionRef == null)

@@ -50,7 +50,7 @@ internal sealed class DatabaseObserver(IDatabaseObservationSource source, TimePr
 
     private static string Hex(byte[] data) => Convert.ToHexString(data);
 
-    private byte[] ScopeKey(ObservationScope scope, DatabaseEngineKind engine)
+    private byte[] ScopeKey(ObservationScope scope, DatabaseEngineKind engine, Guid? generation)
     {
         if (scope.Policy != ObservationPolicy.Databases || string.IsNullOrWhiteSpace(scope.HostId) ||
             scope.SubjectId == Guid.Empty || scope.WorkspaceId == Guid.Empty || scope.DeviceId == Guid.Empty ||
@@ -59,7 +59,7 @@ internal sealed class DatabaseObserver(IDatabaseObservationSource source, TimePr
         return HMACSHA256.HashData(secret, JsonSerializer.SerializeToUtf8Bytes(new
         {
             Domain = "database/scope/v1", scope.HostId, scope.SubjectId, scope.WorkspaceId, scope.DeviceId,
-            session, scope.AppId, engine
+            session, scope.AppId, engine, generation
         }));
     }
 
@@ -98,10 +98,10 @@ internal sealed class DatabaseObserver(IDatabaseObservationSource source, TimePr
 
     internal async Task<Observation<DatabaseInstanceItem>> ObserveInstancesAsync(
         ObservationScope scope, DatabaseEngineKind engine, bool canMaintain,
-        Func<CancellationToken, Task<bool>> permitted, CancellationToken ct)
+        Func<CancellationToken, Task<bool>> permitted, CancellationToken ct, Guid? generation = null)
     {
         if (!Enum.IsDefined(engine) || !await permitted(ct)) throw new UnauthorizedAccessException();
-        var key = ScopeKey(scope, engine);
+        var key = ScopeKey(scope, engine, generation);
         try
         {
             var discovery = await source.DiscoverAsync(engine, ct);
@@ -149,11 +149,11 @@ internal sealed class DatabaseObserver(IDatabaseObservationSource source, TimePr
 
     internal async Task<DatabaseConnectionTestResult?> TestConnectionAsync(
         ObservationScope scope, DatabaseEngineKind engine, string instanceRef, Guid credentialRef,
-        Func<CancellationToken, Task<bool>> permitted, CancellationToken ct)
+        Func<CancellationToken, Task<bool>> permitted, CancellationToken ct, Guid? generation = null)
     {
         if (!DatabaseInstanceItem.ValidReference(instanceRef) || credentialRef == Guid.Empty || !await permitted(ct))
             throw new UnauthorizedAccessException();
-        var key = ScopeKey(scope, engine);
+        var key = ScopeKey(scope, engine, generation);
         try
         {
             var discovery = await source.DiscoverAsync(engine, ct);
@@ -178,12 +178,12 @@ internal sealed class DatabaseObserver(IDatabaseObservationSource source, TimePr
 
     internal async Task<DatabaseObjectObservation?> ObserveObjectsAsync(
         ObservationScope scope, DatabaseEngineKind engine, string instanceRef, string connectionRef,
-        Guid credentialRef, string? parentRef, Func<CancellationToken, Task<bool>> permitted, CancellationToken ct)
+        Guid credentialRef, string? parentRef, Func<CancellationToken, Task<bool>> permitted, CancellationToken ct, Guid? generation = null)
     {
         if (!DatabaseInstanceItem.ValidReference(instanceRef) || !DatabaseInstanceItem.ValidReference(connectionRef) ||
             credentialRef == Guid.Empty || !await permitted(ct))
             throw new UnauthorizedAccessException();
-        var key = ScopeKey(scope, engine);
+        var key = ScopeKey(scope, engine, generation);
         try
         {
             var discovery = await source.DiscoverAsync(engine, ct);

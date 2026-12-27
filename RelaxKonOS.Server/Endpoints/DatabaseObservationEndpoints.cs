@@ -5,10 +5,11 @@ using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Databases;
 using RelaxKonOS.Server.Databases;
 using RelaxKonOS.Server.Observations;
+using RelaxKonOS.Server.Startup;
 
 namespace RelaxKonOS.Server.Endpoints;
 
-// Isolated pilot host only. Not mapped to production routes.
+// Core owns native discovery and credentials for both bundled and supervised database modules.
 internal static class DatabaseObservationEndpoints
 {
     private static readonly JsonSerializerOptions Wire = new(RelaxKonOsJsonOptions.Default)
@@ -27,7 +28,7 @@ internal static class DatabaseObservationEndpoints
         _ => null
     };
 
-    internal static void MapDatabaseObservation(this IEndpointRouteBuilder app)
+    internal static void MapDatabaseObservation(this IEndpointRouteBuilder app, bool supervised = false)
     {
         foreach (var path in new[] { DatabaseObservationRoutes.Instances, DatabaseObservationRoutes.TestConnection, DatabaseObservationRoutes.Objects })
         {
@@ -39,26 +40,37 @@ internal static class DatabaseObservationEndpoints
                 if (http.Request.Query.Count != 0 || post && !http.Request.HasJsonContentType()) return Results.BadRequest();
                 var engine = ParseEngine(http.Request.RouteValues["engine"] as string);
                 if (engine == null) return Results.BadRequest();
+                var hosts = supervised ? http.RequestServices.GetRequiredService<ModuleHostSupervisor>() : null;
+                using var lease = hosts?.AcquireConnection(Startup.ServerModules.DatabaseId, trustedProvider: true);
+                if (supervised && lease == null) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                bool CurrentModule()
+                {
+                    if (hosts == null) return true;
+                    using var active = hosts.AcquireConnection(Startup.ServerModules.DatabaseId, trustedProvider: true);
+                    return active != null && active.GenerationId == lease!.GenerationId &&
+                        !lease.Stopping.IsCancellationRequested && hosts.CanAccessDatabaseObservation(http.User);
+                }
+                if (!CurrentModule()) return Results.Forbid();
                 var policy = ObservationPolicy.Databases;
                 var scope = await scopes.CreateAsync(http.User, policy, ct);
                 if (scope?.SessionId == null) return Results.Forbid();
                 async Task<bool> Manage() => (await authorization.AuthorizeAsync(http.User, null, "DatabasesManage")).Succeeded;
                 var manage = await Manage();
                 async Task<bool> Current(CancellationToken _) =>
-                    await scopes.CreateAsync(http.User, policy, ct) == scope && await Manage() == manage;
+                    await scopes.CreateAsync(http.User, policy, ct) == scope && await Manage() == manage && CurrentModule();
                 try
                 {
                     object? result;
                     if (path == DatabaseObservationRoutes.Instances)
                     {
-                        result = await observer.ObserveInstancesAsync(scope, engine.Value, manage, Current, ct);
+                        result = await observer.ObserveInstancesAsync(scope, engine.Value, manage, Current, ct, lease?.GenerationId);
                     }
                     else if (path == DatabaseObservationRoutes.TestConnection)
                     {
                         var req = await http.Request.ReadFromJsonAsync<TestDatabaseConnectionRequest>(Wire, ct);
                         if (req == null || !DatabaseInstanceItem.ValidReference(req.InstanceRef) || req.CredentialRef == Guid.Empty)
                             return Results.BadRequest();
-                        result = await observer.TestConnectionAsync(scope, engine.Value, req.InstanceRef, req.CredentialRef, Current, ct);
+                        result = await observer.TestConnectionAsync(scope, engine.Value, req.InstanceRef, req.CredentialRef, Current, ct, lease?.GenerationId);
                     }
                     else
                     {
@@ -68,7 +80,7 @@ internal static class DatabaseObservationEndpoints
                             req.ParentRef != null && !DatabaseInstanceItem.ValidDigest(req.ParentRef))
                             return Results.BadRequest();
                         result = await observer.ObserveObjectsAsync(scope, engine.Value, req.InstanceRef, req.ConnectionRef,
-                            req.CredentialRef, req.ParentRef, Current, ct);
+                            req.CredentialRef, req.ParentRef, Current, ct, lease?.GenerationId);
                     }
                     if (!await Current(ct)) return Results.Forbid();
                     ct.ThrowIfCancellationRequested();
