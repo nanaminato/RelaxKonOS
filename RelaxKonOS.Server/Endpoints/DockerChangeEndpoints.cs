@@ -143,7 +143,7 @@ internal static class DockerChangeEndpoints
                         return Results.Ok(new DockerProxyReview(proof.OperationId, proof.Revision, proof.ExpiresAt, proof.ReviewId));
                     if (engine.BuildContext is { } contextArchive && change is DockerImageBuild draft)
                         return Results.Ok(new DockerImageBuildReview(proof.OperationId, draft.ContextDigest, draft.Reference,
-                            contextArchive.BaseImage, contextArchive.FileCount, contextArchive.RunsCommands,
+                            contextArchive.StageBases, contextArchive.FileCount, contextArchive.RunsCommands,
                             proof.Revision, proof.ExpiresAt, proof.ReviewId));
                     if (engine.ImportArchive is { } archive)
                         return Results.Ok(new DockerImageImportReview(proof.OperationId, archive.ImageId, archive.Digest,

@@ -565,11 +565,25 @@ COPY demo /demo
 ENTRYPOINT ["/demo"]
 ```
 
-确认上传前检查整个归档，移除密钥、私密文件与仓库元数据。归档内容和构建指令可能进入引擎缓存和镜像层。评审核对 SHA-256、文件数、基础镜像和输出标签。只对可信内容确认构建，`RUN` 将执行代码。客户端可取消上传或最终确认。构建不启动成品容器。
+确认上传前检查整个归档，移除密钥、私密文件与仓库元数据。归档内容和构建指令可能进入引擎缓存和镜像层。评审核对 SHA-256、文件数、按阶段排列的基础镜像和输出标签。只对可信内容确认构建，`RUN` 将执行代码。客户端可取消上传或最终确认。构建不启动成品容器。
 
-服务端在内存中重建普通文件归档。最多 1024 项，路径仅含 ASCII 字母、数字、点、下划线、短横线和分隔符，长度至多 100。拒绝链接、越界、重复路径、`.git` 与 `.dockerignore`。仅支持单阶段、本机 `sha256:` 完整镜像 ID 或 `scratch`，基础镜像不能受管或带 ONBUILD 指令。Dockerfile 最大 64 KiB，逐行支持 COPY、RUN、WORKDIR、ENV、EXPOSE、USER、CMD、ENTRYPOINT 和 STOPSIGNAL。拒绝远程 ADD、其他阶段、指令选项、续行与语法指令。引擎使用 `networkmode=none`，不传代理、构建参数或宿主路径。应用部署的模板构建另有执行路径。
+服务端在内存中重建普通文件归档。最多 1024 项，路径仅含 ASCII 字母、数字、点、下划线、短横线和分隔符，长度至多 100。拒绝链接、越界、重复路径、`.git` 与 `.dockerignore`。每个 FROM 可使用本机 `sha256:` 完整镜像 ID、`scratch` 或已经声明的阶段名。最多 32 个阶段，名称以 ASCII 小写字母开头，其余可含小写字母、数字、短横线、下划线，总长最多 63，禁止重名或取名 scratch。任何阶段的本地基础镜像均须存在，不能受管或带 ONBUILD 指令。Dockerfile 最大 64 KiB，逐行支持 COPY、RUN、WORKDIR、ENV、EXPOSE、USER、CMD、ENTRYPOINT 和 STOPSIGNAL。跨阶段复制只允许 `COPY --from=名称` 或 `COPY --from=序号` 引用之前的阶段，序号从 0 开始，不带前导零。拒绝远程 ADD、外部镜像复制源、其他指令选项、续行与语法指令。引擎使用 `networkmode=none`，不传代理、构建参数或宿主路径。应用部署的模板构建另有执行路径。
 
-输出固定为 `rk-build:<归档 SHA-256 小写十六进制>`。已存在同名输出时拒绝新评审，提交前重读。引擎 API 不提供标签的原子条件写入，需避免外部工具同时写该标签。只接受唯一完整的引擎确认 ID，再核对原生标签、ID 与 `io.relaxkonos.build-context`。不确定结果按原操作号核实。第 40 版宿主库用 `docker_image_build_operations` 存放受保护记录，去除上传内容。未决构建阻止镜像拉取、导入、删除、模块停用和清空。构建中断不自动重放。
+多阶段示例只把指定文件复制进成品，前面阶段的文件仍可能进入构建缓存。
+
+```dockerfile
+FROM scratch AS source
+COPY demo /staged
+FROM source AS prepared
+ENV BUILD_ONLY=yes
+FROM scratch
+COPY --from=prepared /staged /demo
+ENTRYPOINT ["/demo"]
+```
+
+评审的 `stageBases` 按 Dockerfile 顺序列出每个阶段最终引用的本地完整镜像 ID 或 scratch。上例返回三个 scratch。客户端逐项与本地归档对照。任何阶段出现 RUN 都要显示执行提示。
+
+输出固定为 `rk-build:<归档 SHA-256 小写十六进制>`。已存在同名输出时拒绝新评审，提交前重读。引擎 API 不提供标签的原子条件写入，需避免外部工具同时写该标签。经典引擎必须为每个阶段按顺序提供一个完整确认 ID，数量与评审的阶段数一致。只用最后一个 ID 核对原生标签、ID 与 `io.relaxkonos.build-context`。只有中间阶段成功不能证明成品存在。缺少、多出、格式错误或相互矛盾的确认不得标记成功。不确定结果按原操作号核实。第 40 版宿主库用 `docker_image_build_operations` 存放受保护记录，去除上传内容。未决构建阻止镜像拉取、导入、删除、模块停用和清空。构建中断不自动重放。
 
 ## 单镜像归档导出与导入
 

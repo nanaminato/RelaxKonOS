@@ -361,7 +361,7 @@ internal static class DockerSubmissionChecks
         using var context = new MemoryStream();
         using (var tar = new System.Formats.Tar.TarWriter(context, System.Formats.Tar.TarEntryFormat.Ustar, true))
             tar.WriteEntry(new System.Formats.Tar.UstarTarEntry(System.Formats.Tar.TarEntryType.RegularFile, "Dockerfile")
-            { DataStream = new MemoryStream("FROM scratch\nRUN echo test-secret\n"u8.ToArray()) });
+            { DataStream = new MemoryStream("FROM scratch AS build\nRUN echo test-secret\nFROM scratch\nCOPY --from=build /demo /demo\n"u8.ToArray()) });
         model.IsDockerAvailable = true;
         model.PickArchive = _ => Task.FromResult<byte[]?>(context.ToArray());
         model.ConfirmArchive = (_, _) => Task.FromResult(false);
@@ -371,6 +371,7 @@ internal static class DockerSubmissionChecks
         model.ConfirmArchive = (message, _) => { prompts.Add(message); return Task.FromResult(prompts.Count == 1); };
         await model.BuildImageCommand.ExecuteAsync(null);
         Check(prompts.Count == 2 && prompts.Last().Contains(stub.BuildReview!.Change.Reference) &&
+            prompts.Last().Contains("[0] scratch") && prompts.Last().Contains("[1] scratch") &&
             prompts.Last().Contains(text.Get("docker.build.run")) && !prompts.Last().Contains("test-secret") &&
             stub.BuildWrites == 0, "Build confirmation missed the target, command warning or cancellation.");
         model.ConfirmArchive = (_, _) => Task.FromResult(true);
@@ -821,7 +822,7 @@ public class DockerSubmissionStub : DispatchProxy
         {
             var change = (DockerImageBuild)args![0]!;
             var archive = DockerBuildContext.Read(Convert.FromBase64String(change.ContentBase64))!;
-            var review = new DockerImageBuildReview(Guid.NewGuid(), archive.Digest, change.Reference, archive.BaseImage, archive.FileCount, archive.RunsCommands,
+            var review = new DockerImageBuildReview(Guid.NewGuid(), archive.Digest, change.Reference, archive.StageBases, archive.FileCount, archive.RunsCommands,
                 new string('B', 64), DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds(), new string('C', 64));
             BuildReview = review.Bind(change);
             return Task.FromResult(review);

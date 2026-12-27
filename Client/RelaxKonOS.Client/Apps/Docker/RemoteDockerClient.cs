@@ -118,7 +118,8 @@ public sealed class RemoteDockerClient(HttpClient http, IAuthSession session) : 
     {
         var proof = await SendAsync<DockerImageBuildReview>(HttpMethod.Post, DockerApiRoutes.ImageBuildReview, request, cancellationToken);
         return proof.ContextDigest == request.ContextDigest && proof.Reference == request.Reference &&
-            (proof.BaseImage == "scratch" || DockerImageRemoval.FullId(proof.BaseImage)) && proof.FileCount is > 0 and <= 1024 &&
+            proof.StageBases is { Count: > 0 and <= DockerBuildContext.MaxStages } &&
+            proof.StageBases.All(b => b == "scratch" || DockerImageRemoval.FullId(b)) && proof.FileCount is > 0 and <= 1024 &&
             proof.OperationId != Guid.Empty && proof.Revision is { Length: 64 } && proof.ReviewId is { Length: 64 } &&
             proof.ExpiresAt > DateTimeOffset.UtcNow.ToUnixTimeSeconds()
             ? proof : throw new JsonException("Unexpected Docker build review.");

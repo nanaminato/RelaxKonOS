@@ -192,7 +192,7 @@
     "docker.image.placeholder": "nginx:latest",
     "docker.build.action": "イメージをビルド",
     "docker.build.upload": "ビルド tar 全体をこのサーバーに送信しますか？認証情報や個人ファイルを先に取り除いてください。\nSHA-256 {0}",
-    "docker.build.confirm": "{2} ファイルから {0} をビルドします。\nベースイメージ {1}",
+    "docker.build.confirm": "{2} ファイルから {0} をビルドします。\n各ステージのベースイメージ\n{1}",
     "docker.build.run": "RUN はビルドコンテナ内でコマンドを実行します。信頼できるファイルのみ使用してください。",
     "docker.build.done": "{0} をビルドしました。",
     "docker.build.invalid": "ルートに Dockerfile がある 16 MiB 以下の非圧縮 tar を選択してください。scratch またはローカルの完全な SHA-256 ID を使用します。",

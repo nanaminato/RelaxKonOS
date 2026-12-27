@@ -24,8 +24,13 @@ internal sealed record ImageBuildSnapshot(string Id, string? ImageId, bool Conte
     public static Task<DockerDispatch> DispatchAsync(LocalDockerInventoryReader engine, DockerImageBuild change,
         CancellationToken ct) => engine.BuildImageAsync(change, ct);
 
-    internal static async Task<DockerDispatch> AcknowledgementAsync(Stream body, CancellationToken ct)
+    internal static async Task<DockerDispatch> AcknowledgementAsync(Stream body, int stageCount, CancellationToken ct)
     {
+        if (stageCount is < 1 or > DockerBuildContext.MaxStages) throw new InvalidDataException();
+        // The classic Engine emits an aux.ID for each completed stage. Only the
+        // last acknowledgement can identify the tagged result. Validate it again
+        // against the independent tag lookup and context label before completing.
+        var acknowledged = 0;
         string? id = null;
         var failed = false;
         var options = new JsonSerializerOptions { MaxDepth = 12, AllowDuplicateProperties = false };
@@ -35,12 +40,12 @@ internal sealed record ImageBuildSnapshot(string Id, string? ImageId, bool Conte
             if (frame.ValueKind != JsonValueKind.Object) throw new InvalidDataException();
             if (frame.TryGetProperty("error", out _) || frame.TryGetProperty("errorDetail", out _)) failed = true;
             if (!frame.TryGetProperty("aux", out var aux)) continue;
-            if (id != null || aux.ValueKind != JsonValueKind.Object ||
+            if (failed || ++acknowledged > stageCount || aux.ValueKind != JsonValueKind.Object ||
                 !aux.TryGetProperty("ID", out var value) || value.ValueKind != JsonValueKind.String ||
                 !DockerImageRemoval.FullId(id = value.GetString())) throw new InvalidDataException();
         }
-        if (failed && id == null) return new(HttpStatusCode.Conflict);
-        if (failed || id == null) throw new InvalidDataException();
+        if (failed && acknowledged < stageCount) return new(HttpStatusCode.Conflict);
+        if (failed || id == null || acknowledged != stageCount) throw new InvalidDataException();
         return new(HttpStatusCode.OK, id);
     }
 }
@@ -68,16 +73,19 @@ internal sealed partial class LocalDockerInventoryReader
                 labels.TryGetProperty(DockerBuildContext.Label, out var digest) &&
                 digest.ValueKind == JsonValueKind.String && digest.GetString() == change.ContextDigest;
         }
-        else if (BuildContext is { BaseImage: not "scratch" } context)
+        else if (BuildContext is { } context)
         {
             // A recovery query needs only the result. A new dispatch must also prove that the
             // exact base is local and cannot inject instructions via ONBUILD.
-            using var basis = await OptionalInspectAsync("images/" + context.BaseImage + "/json", ct);
-            if (basis == null || Text(basis.RootElement, "Id") != context.BaseImage) throw Changed();
-            var config = Field(basis.RootElement, "Config");
-            CheckCreationOwner(config);
-            if (config.TryGetProperty("OnBuild", out var triggers) && triggers.ValueKind != JsonValueKind.Null &&
-                (triggers.ValueKind != JsonValueKind.Array || triggers.GetArrayLength() > 0)) throw Changed();
+            foreach (var idToCheck in context.StageBases.Where(b => b != "scratch").Distinct(StringComparer.Ordinal))
+            {
+                using var basis = await OptionalInspectAsync("images/" + idToCheck + "/json", ct);
+                if (basis == null || Text(basis.RootElement, "Id") != idToCheck) throw Changed();
+                var config = Field(basis.RootElement, "Config");
+                CheckCreationOwner(config);
+                if (config.TryGetProperty("OnBuild", out var triggers) && triggers.ValueKind != JsonValueKind.Null &&
+                    (triggers.ValueKind != JsonValueKind.Array || triggers.GetArrayLength() > 0)) throw Changed();
+            }
         }
         return new(change.Reference, id, matches, DockerChangeProof<DockerImageBuild>.Hash(
             new { grant.EngineId, change.Reference, id, matches }));
@@ -96,6 +104,6 @@ internal sealed partial class LocalDockerInventoryReader
         if (response.StatusCode != HttpStatusCode.OK) throw Invalid();
         await response.Content.LoadIntoBufferAsync(4 * 1024 * 1024, ct);
         await using var body = await response.Content.ReadAsStreamAsync(ct);
-        return await ImageBuildSnapshot.AcknowledgementAsync(body, ct);
+        return await ImageBuildSnapshot.AcknowledgementAsync(body, BuildContext.StageBases.Count, ct);
     }
 }

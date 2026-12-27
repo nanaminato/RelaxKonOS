@@ -51,26 +51,28 @@ class DockerImageArchiveTest {
         write(100, "0000644")
         write(108, "0000000")
         write(116, "0000000")
-        write(124, "00000000015")
+        val recipe = "FROM scratch AS first\nRUN /bin/true\nFROM first\nFROM scratch\nCOPY --from=0 /demo /demo\n"
+        write(124, recipe.length.toString(8).padStart(11, '0'))
         write(136, "00000000000")
         write(148, "        ")
         write(156, "0")
         write(257, "ustar")
         write(263, "00")
         write(148, tar.sumOf { it.toInt() and 255 }.toString(8).padStart(6, '0') + "\u0000 ")
-        write(512, "FROM scratch\n")
+        write(512, recipe)
         val context = DockerBuildContext.read(tar.inputStream())
         val original = Base64.getEncoder().encodeToString(tar)
         tar.fill(0)
         assertTrue(runCatching { DockerBuildContext.read(tar.inputStream()) }.isFailure)
         assertTrue(runCatching { DockerBuildContext.read(bytes.inputStream()) }.isFailure)
         val build = DockerResourceChange(DockerResourceAction.BuildImage, build = context)
-        fun proof() = JSONObject().put("operationId", id).put("baseImage", "scratch")
+        fun proof() = JSONObject().put("operationId", id).put("stageBases", org.json.JSONArray(listOf("scratch", "scratch", "scratch")))
             .put("contextDigest", context.digest).put("reference", context.reference)
-            .put("fileCount", 1).put("runsCommands", false).put("revision", "A".repeat(64))
+            .put("fileCount", 1).put("runsCommands", true).put("revision", "A".repeat(64))
             .put("reviewId", "B".repeat(64)).put("expiresAt", System.currentTimeMillis() / 1000 + 300)
         for ((key, value) in listOf("contextDigest" to "0".repeat(64), "reference" to "other", "fileCount" to 0,
-            "baseImage" to "latest", "runsCommands" to "true", "contentBase64" to original)) {
+            "stageBases" to org.json.JSONArray(listOf("scratch")), "stageBases" to org.json.JSONArray(listOf("scratch", "sha256:" + "a".repeat(64), "scratch")),
+            "runsCommands" to false, "runsCommands" to "true", "contentBase64" to original)) {
             assertTrue(runCatching { DockerResourceWire.buildReview(proof().put(key, value).toString(), build) }.isFailure)
         }
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)

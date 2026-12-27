@@ -206,7 +206,8 @@ private class ResourceLeaveReview(val editor: Any, val draft: DockerResourceDraf
                             style = MaterialTheme.typography.bodySmall)
                     }
                     (change.review as? DockerBuildReview)?.let { proof ->
-                        Text(stringResource(R.string.docker_build_review, proof.fileCount, proof.baseImage,
+                        Text(stringResource(R.string.docker_build_review, proof.fileCount,
+                            proof.stageBases.mapIndexed { index, basis -> "[$index] $basis" }.joinToString("\n"),
                             java.text.DateFormat.getDateTimeInstance().format(java.util.Date(proof.expiresAt * 1000))))
                         if (proof.runsCommands) Text(stringResource(R.string.docker_build_run))
                     }

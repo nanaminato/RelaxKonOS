@@ -336,8 +336,10 @@ internal object DockerResourceWire {
     fun buildReview(body: String, change: DockerResourceChange): DockerBuildReview {
         val json = JSONObject(body)
         require(!json.has("change") && !json.has("contentBase64"))
+        val stages = json.getJSONArray("stageBases")
+        require(stages.length() in 1..32)
         val review = DockerBuildReview(InstallationRoutes.canonicalId(json.getString("operationId")),
-            json.getString("contextDigest"), json.getString("reference"), json.getString("baseImage"),
+            json.getString("contextDigest"), json.getString("reference"), List(stages.length()) { stages.get(it) as String },
             json.get("fileCount") as Int, json.get("runsCommands") as Boolean,
             json.getString("revision"), json.getLong("expiresAt"), json.getString("reviewId"))
         requireFresh(review, change)

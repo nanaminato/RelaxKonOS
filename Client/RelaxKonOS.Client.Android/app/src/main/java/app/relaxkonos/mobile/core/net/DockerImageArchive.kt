@@ -156,7 +156,8 @@ data class DockerImportReview(override val operationId: String, val imageId: Str
     override fun toString() = "DockerImportReview($operationId)"
 }
 
-class DockerBuildContext private constructor(private val payload: ByteArray, val digest: String) {
+class DockerBuildContext private constructor(private val payload: ByteArray, val digest: String,
+    val stageBases: List<String>, val fileCount: Int, val runsCommands: Boolean) {
     val size get() = payload.size
     val reference get() = "rk-build:$digest"
     internal fun body() = JsonBody().string("contextDigest", digest).base64("contentBase64", payload)
@@ -168,7 +169,8 @@ class DockerBuildContext private constructor(private val payload: ByteArray, val
             // The server validates and repacks every entry. Reject unrelated documents
             // before offering to disclose a context to this workspace.
             var offset = 0
-            var recipe = false
+            var recipe: String? = null
+            var files = 0
             var entries = 0
             while (offset < bytes.size && bytes[offset] != 0.toByte()) {
                 fun field(start: Int, length: Int) =
@@ -176,25 +178,50 @@ class DockerBuildContext private constructor(private val payload: ByteArray, val
                 require(++entries <= 1025 && field(156, 1) in setOf("", "0", "5"))
                 val size = field(124, 12).trimStart().toInt(8)
                 require(size in 0..bytes.size - offset - 512)
-                if (field(0, 100).removePrefix("./") == "Dockerfile") {
-                    require(!recipe && size in 1..65536)
-                    recipe = true
+                if (field(156, 1) != "5") files++
+                if (field(345, 155).isEmpty() && field(0, 100).removePrefix("./") == "Dockerfile") {
+                    require(recipe == null && size in 1..65536 && field(156, 1) != "5")
+                    recipe = bytes.decodeToString(offset + 512, offset + 512 + size, throwOnInvalidSequence = true)
                 }
                 offset += 512 + ((size + 511) / 512) * 512
             }
-            require(recipe && bytes.size - offset >= 1024 && (offset until bytes.size).all { bytes[it] == 0.toByte() })
-            return DockerBuildContext(bytes, MessageDigest.getInstance("SHA-256").digest(bytes).toHexString())
+            require(bytes.size - offset >= 1024 && (offset until bytes.size).all { bytes[it] == 0.toByte() })
+            // Independently bind every reviewed base and the command warning to local input.
+            // The server additionally validates all copy sources and rebuilds the tar.
+            val stages = mutableListOf<String>()
+            val aliases = mutableMapOf<String, String>()
+            val separator = Regex("[ \t]+")
+            var runs = false
+            for (line in requireNotNull(recipe).lineSequence()) {
+                val parts = line.trim().split(separator)
+                when (parts.first().uppercase()) {
+                    "RUN" -> runs = true
+                    "FROM" -> {
+                        require(stages.size < 32 && parts.size in setOf(2, 4))
+                        val basis = aliases[parts[1]] ?: parts[1]
+                        require(basis == "scratch" || basis.matches(Regex("sha256:[0-9a-f]{64}")))
+                        if (parts.size == 4) {
+                            require(parts[2].equals("as", ignoreCase = true) && parts[3] != "scratch" &&
+                                parts[3].matches(Regex("[a-z][a-z0-9_-]{0,62}")) && aliases.put(parts[3], basis) == null)
+                        }
+                        stages.add(basis)
+                    }
+                }
+            }
+            require(stages.isNotEmpty() && files in 1..1024)
+            return DockerBuildContext(bytes, MessageDigest.getInstance("SHA-256").digest(bytes).toHexString(),
+                stages.toList(), files, runs)
         }
     }
 }
 
 data class DockerBuildReview(override val operationId: String, val digest: String, val reference: String,
-    val baseImage: String, val fileCount: Int, val runsCommands: Boolean, override val revision: String,
+    val stageBases: List<String>, val fileCount: Int, val runsCommands: Boolean, override val revision: String,
     override val expiresAt: Long, override val reviewId: String) : DockerChangeReview {
     override fun matches(change: DockerResourceChange) = change.action == DockerResourceAction.BuildImage &&
         change.target == null && change.value == null && !change.force && change.driver == null && change.labels.isEmpty() &&
         change.container == null && change.build?.digest == digest && change.build.reference == reference &&
-        fileCount in 1..1024 && (baseImage == "scratch" || baseImage.matches(Regex("sha256:[0-9a-f]{64}")))
+        stageBases == change.build.stageBases && fileCount == change.build.fileCount && runsCommands == change.build.runsCommands
     override fun proposal(change: DockerResourceChange) = requireNotNull(change.build).body()
     override fun toString() = "DockerBuildReview($operationId)"
 }

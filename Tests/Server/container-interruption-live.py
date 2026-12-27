@@ -586,12 +586,32 @@ def image_build():
 
     def review(draft, base, files=2, runs=False):
         proof = api(path+'review', draft)
-        assert proof.pop('baseImage') == base and proof.pop('fileCount') == files and proof.pop('runsCommands') is runs
+        assert proof.pop('stageBases') == (base if isinstance(base, list) else [base]) and proof.pop('fileCount') == files and proof.pop('runsCommands') is runs
         assert proof.pop('contextDigest') == draft['contextDigest']
         assert proof.pop('reference') == 'rk-build:'+draft['contextDigest']
         assert 'contentBase64' not in json.dumps(proof) and 'private-build-payload' not in json.dumps(proof)
         return dict(proof, change=draft)
 
+    # Independent stream shape check on a distinct, throwaway context in the private daemon.
+    class EngineConnection(http.client.HTTPConnection):
+        def connect(self):
+            self.sock = socket.socket(socket.AF_UNIX)
+            self.sock.settimeout(20)
+            self.sock.connect('/run/docker.sock')
+    sample = context('FROM scratch AS src\nCOPY demo /source\nFROM src AS next\nENV SAMPLE=1\n'
+                     'FROM scratch\nCOPY --from=1 /source /final\nLABEL io.relaxkonos.sample=yes\n')
+    engine = EngineConnection('localhost')
+    engine.request('POST', '/build?networkmode=none&pull=0&forcerm=1&t=rk-test:stream',
+                   base64.b64decode(sample['contentBase64']), {'Content-Type':'application/x-tar'})
+    response = engine.getresponse()
+    frames = [json.loads(line) for line in response.read().splitlines()]
+    engine.close()
+    stages = [frame['aux']['ID'] for frame in frames if 'aux' in frame]
+    assert response.status == 200 and not any('error' in f or 'errorDetail' in f for f in frames)
+    assert len(stages) == 3 and all(re.fullmatch('sha256:[0-9a-f]{64}', s) for s in stages), len(stages)
+    assert docker('image','inspect','--format','{{.Id}}','rk-test:stream') == stages[-1]
+    docker('image','rm','rk-test:stream')
+    print('PASS private daemon emitted three ordered full stage confirmations and tagged the last', flush=True)
     source = 'FROM scratch\nCOPY demo /demo\nENTRYPOINT ["/demo"]\n'
     draft = context(source)
     tag = 'rk-build:'+draft['contextDigest']
@@ -634,6 +654,39 @@ def image_build():
     assert result['success'] and api(path+'apply', original) == result and purge_status() == 0
     api(path+'review', draft, 409)
     print('PASS real image build, encrypted pending, removal and purge guards, readback after Core kill', flush=True)
+    # Every FROM must be available and unmanaged even when the final stage is scratch.
+    api(path+'review', context('FROM scratch AS first\nFROM sha256:'+'6'*64+'\nFROM scratch'), 409)
+    api(path+'review', context('FROM scratch AS src\nFROM scratch\nCOPY --from=other /in /out'), 400)
+    api(path+'review', context('FROM scratch AS src\nFROM scratch\nCOPY --from=src --from=remote /in /out'), 400)
+    inherited = subprocess.check_output(['docker', 'import', '-c', 'ONBUILD ENV INJECTED=yes', '-', 'rk-test:onbuild'],
+                                        input=bytes(10240), timeout=20).decode().strip()
+    assert docker('image', 'inspect', inherited, '--format', '{{json .Config.OnBuild}}') != 'null'
+    api(path+'review', context('FROM scratch\nFROM '+inherited+' AS unsafe\nFROM scratch'), 409)
+    docker('image', 'rm', 'rk-test:onbuild')
+    print('PASS missing intermediate base, unknown copy source, repeated flags and intermediate ONBUILD refused', flush=True)
+    multi = context('FROM '+image+' AS seed\nENV RK_BUILD_ONLY=true\nFROM seed AS prepared\n'
+                    'COPY demo /private-stage\nFROM scratch\nCOPY --from=prepared /private-stage /final\n'
+                    'COPY --from=0 /demo /original\nCMD ["/final"]\n')
+    staged = review(multi, [image, image, 'scratch'])
+    approved = dict(review=staged, confirmed=True)
+    built = api(path+'apply', approved)
+    tag_multi = 'rk-build:'+multi['contextDigest']
+    assert built['success'] and api(path+'apply', approved) == built, built['phase']
+    output, = json.loads(docker('image', 'inspect', tag_multi))
+    assert output['RepoTags'] == [tag_multi] and output['Id'] != image and output['Config']['Cmd'] == ['/final']
+    assert 'RK_BUILD_ONLY=true' not in (output['Config']['Env'] or [])
+    assert output['Config']['Labels']['io.relaxkonos.build-context'] == multi['contextDigest']
+    cid = docker('create', '--network=none', '--pull=never', tag_multi)
+    try:
+        exported = subprocess.check_output(['docker', 'export', cid], timeout=20)
+        with tarfile.open(fileobj=io.BytesIO(exported), mode='r:') as archive:
+            for filename in ('final', 'original'):
+                assert archive.extractfile(filename).read() == b'private-build-payload'
+            assert 'private-stage' not in archive.getnames() and 'demo' not in archive.getnames()
+    finally:
+        docker('rm', cid)
+    docker('image', 'rm', tag_multi)
+    print('PASS three-stage build, inherited pinned base, named and numeric COPY, final layer isolation and replay', flush=True)
     second = context('FROM '+image+'\nCOPY demo /second\n')
     observed = accept_current('image_build', path, review(second, image))
     assert observed['observedId'] == docker('image', 'inspect', 'rk-build:'+second['contextDigest'], '--format', '{{.Id}}')
@@ -642,8 +695,8 @@ def image_build():
     docker('image', 'rm', tag)
     print('PASS exact local base, lost build acknowledgement and original receipt with no re-dispatch', flush=True)
     # A successful HTTP stream is not a successful build.
-    failed = context('FROM scratch\nCOPY missing /demo\n')
-    rejected = dict(confirmed=True, review=review(failed, 'scratch'))
+    failed = context('FROM scratch AS first\nCOPY demo /ok\nFROM scratch\nCOPY missing /demo\n')
+    rejected = dict(confirmed=True, review=review(failed, ['scratch', 'scratch']))
     refusal = api(path+'apply', rejected)
     assert refusal['phase'] == 'refused' and not refusal['success'] and api(path+'apply', rejected) == refusal
     assert purge_status() == 0

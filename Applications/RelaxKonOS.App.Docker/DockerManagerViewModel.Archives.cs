@@ -50,11 +50,11 @@ public sealed partial class DockerManagerViewModel
             if (!HasManagementAccess || !await ConfirmArchive(text.Format("docker.build.upload", archive.Digest),
                 text.Get("docker.archive.review")) || !HasManagementAccess) return;
             var proof = await resources.ReviewImageBuildAsync(request, WorkspaceLifetime);
-            if (proof.ContextDigest != archive.Digest || proof.Reference != request.Reference || proof.BaseImage != archive.BaseImage ||
+            if (proof.ContextDigest != archive.Digest || proof.Reference != request.Reference || !archive.StageBases.SequenceEqual(proof.StageBases, StringComparer.Ordinal) ||
                 proof.FileCount != archive.FileCount || proof.RunsCommands != archive.RunsCommands ||
                 proof.Revision is not { Length: 64 } || proof.OperationId == Guid.Empty || proof.ReviewId is not { Length: 64 })
                 throw new InvalidDataException();
-            var message = text.Format("docker.build.confirm", request.Reference, archive.BaseImage, archive.FileCount)
+            var message = text.Format("docker.build.confirm", request.Reference, string.Join("\n", archive.StageBases.Select((basis, index) => $"[{index}] {basis}")), archive.FileCount)
                 + (archive.RunsCommands ? "\n" + text.Get("docker.build.run") : "")
                 + "\n" + text.Format("docker.container.review", proof.Revision[..12], proof.OperationId);
             if (!HasManagementAccess || !await ConfirmArchive(message, text.Get("docker.build.action")) || !HasManagementAccess)

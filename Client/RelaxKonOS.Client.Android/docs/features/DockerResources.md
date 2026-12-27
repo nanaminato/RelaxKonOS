@@ -72,7 +72,7 @@ Docker 工作区保留用户选中的栏目和 Compose 目标，配置变化或�
 
 ## 独立镜像构建
 
-镜像页的“构建镜像”通过系统文档选择器读取含根目录 Dockerfile 的未压缩 tar，最大 16 MiB。先核对目标服务器、字节数及 SHA-256，明确同意后才上传完整文件。服务器按[构建规则](../../../../docs/applications/RelaxKonOS.DockerManager.md#独立镜像构建)评审。第二次确认显示输出标签、基础镜像、文件数和有效期，含 RUN 时提示执行风险。切换会话、失去控制权或评审过期均不得提交。未知结果只查 `image-builds/operations/{operationId}`，本机记录不保存源码。原设备可对 `image_build` 未决项发起人工核实。
+镜像页的“构建镜像”通过系统文档选择器读取含根目录 Dockerfile 的未压缩 tar，最大 16 MiB。先核对目标服务器、字节数及 SHA-256，明确同意后才上传完整文件。服务器按[构建规则](../../../../docs/applications/RelaxKonOS.DockerManager.md#独立镜像构建)评审。客户端从本地 Dockerfile 按顺序解析各阶段的基础镜像，继承的阶段名解析到原始基础镜像。服务器评审的 `stageBases`、文件数或执行标记与本地不符时拒绝继续。第二次确认显示输出标签、各阶段序号和基础镜像、文件数及有效期，任意阶段含 RUN 时提示执行风险。切换会话、失去控制权或评审过期均不得提交。未知结果只查 `image-builds/operations/{operationId}`，本机记录不保存源码。原设备可对 `image_build` 未决项发起人工核实。
 
 ## 镜像归档协议
 

@@ -13,7 +13,7 @@ public sealed record DockerImageBuild(string ContextDigest, string ContentBase64
 }
 
 public sealed record DockerImageBuildReview(Guid OperationId, string ContextDigest, string Reference,
-    string BaseImage, int FileCount, bool RunsCommands, string Revision, long ExpiresAt, string ReviewId)
+    IReadOnlyList<string> StageBases, int FileCount, bool RunsCommands, string Revision, long ExpiresAt, string ReviewId)
 {
     public DockerChangeReview<DockerImageBuild> Bind(DockerImageBuild draft) =>
         new(OperationId, draft, Revision, ExpiresAt, ReviewId);
@@ -21,7 +21,7 @@ public sealed record DockerImageBuildReview(Guid OperationId, string ContextDige
 
 // Never forward the uploaded archive verbatim. The only filesystem the builder can
 // copy from is the canonical set of regular files below. No links or remote sources.
-public sealed record DockerBuildContext(string Digest, string BaseImage, int FileCount, bool RunsCommands, byte[] Payload)
+public sealed record DockerBuildContext(string Digest, IReadOnlyList<string> StageBases, int FileCount, bool RunsCommands, byte[] Payload)
 {
     public const string Label = "io.relaxkonos.build-context";
     private static readonly UTF8Encoding Utf8 = new(false, true);
@@ -37,7 +37,7 @@ public sealed record DockerBuildContext(string Digest, string BaseImage, int Fil
             using var reader = new TarReader(input);
             using var output = new MemoryStream();
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            string? basis = null;
+            var bases = new List<string>();
             var runs = false;
             var files = 0;
             using (var writer = new TarWriter(output, TarEntryFormat.Ustar, leaveOpen: true))
@@ -62,7 +62,7 @@ public sealed record DockerBuildContext(string Digest, string BaseImage, int Fil
                     {
                         if (data.Length is 0 or > 65536) return null;
                         var source = Utf8.GetString(data).Replace("\r\n", "\n");
-                        if (!Validate(source, out basis, out runs)) return null;
+                        if (!Validate(source, bases, out runs)) return null;
                         data = Utf8.GetBytes(source + "\nLABEL " + Label + "=" + digest + "\n");
                     }
                     writer.WriteEntry(new UstarTarEntry(TarEntryType.RegularFile, name)
@@ -73,39 +73,66 @@ public sealed record DockerBuildContext(string Digest, string BaseImage, int Fil
                     });
                 }
             }
-            return basis == null || output.Length > DockerImportArchive.MaxBytes ? null :
-                new(digest, basis, files, runs, output.ToArray());
+            return bases.Count == 0 || output.Length > DockerImportArchive.MaxBytes ? null :
+                new(digest, bases.ToArray(), files, runs, output.ToArray());
         }
         catch (Exception e) when (e is IOException or InvalidDataException or ArgumentException or FormatException or OverflowException)
         { return null; }
     }
 
-    private static bool Validate(string source, out string? basis, out bool runs)
+    public const int MaxStages = 32;
+
+    private static bool StageName(string name) =>
+        name.Length is > 0 and <= 63 && name[0] is >= 'a' and <= 'z' && name != "scratch" &&
+        name.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-' or '_');
+
+    private static bool Validate(string source, List<string> bases, out bool runs)
     {
-        basis = null;
         runs = false;
         if (source.Any(c => char.IsControl(c) && c is not ('\n' or '\t'))) return false;
+        var names = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var raw in source.Split('\n'))
         {
-            var line = raw.Trim();
+            var line = raw.Trim(' ', '\t');
             if (line.Length == 0 || line.StartsWith('#') && !line.Contains('=')) continue;
             if (line.EndsWith('\\') || line.Contains("<<", StringComparison.Ordinal)) return false;
-            var space = line.IndexOf(' ');
+            var space = line.IndexOfAny([' ', '\t']);
             if (space < 1) return false;
             var verb = line[..space].ToUpperInvariant();
-            var value = line[(space + 1)..].TrimStart();
-            if (value.Length == 0 || value.StartsWith("--", StringComparison.Ordinal)) return false;
-            if (basis == null)
+            var value = line[(space + 1)..].TrimStart(' ', '\t');
+            if (value.Length == 0) return false;
+            if (verb == "FROM")
             {
-                if (verb != "FROM" || value != "scratch" && !DockerImageRemoval.FullId(value)) return false;
-                basis = value;
+                var parts = value.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+                if (bases.Count >= MaxStages || parts.Length is not (1 or 3)) return false;
+                var basis = parts[0];
+                if (names.TryGetValue(basis, out var sourceIndex)) basis = bases[sourceIndex];
+                if (basis != "scratch" && !DockerImageRemoval.FullId(basis)) return false;
+                if (parts.Length == 3 && (!parts[1].Equals("AS", StringComparison.OrdinalIgnoreCase) ||
+                    !StageName(parts[2]) || !names.TryAdd(parts[2], bases.Count))) return false;
+                bases.Add(basis);
                 continue;
             }
-            // No additional stages, ARG, parser directives, ADD, ONBUILD or caller-supplied labels.
+            if (bases.Count == 0) return false;
+            if (verb == "COPY" && value.StartsWith("--from=", StringComparison.Ordinal))
+            {
+                // Docker treats unknown stage names as image references. Only a completed
+                // stage in this exact context may supply files. No second flag is allowed.
+                var end = value.IndexOfAny([' ', '\t']);
+                if (end <= 7) return false;
+                var selector = value[7..end];
+                if (!names.TryGetValue(selector, out var index) &&
+                    (!selector.All(char.IsAsciiDigit) || !int.TryParse(selector, out index) ||
+                     index.ToString(System.Globalization.CultureInfo.InvariantCulture) != selector)) return false;
+                if (index < 0 || index >= bases.Count - 1) return false;
+                value = value[end..].TrimStart(' ', '\t');
+                if (value.Length == 0) return false;
+            }
+            if (value.TrimStart().StartsWith("--", StringComparison.Ordinal)) return false;
             if (verb == "RUN") runs = true;
             else if (verb is not ("COPY" or "WORKDIR" or "ENV" or "EXPOSE" or "USER" or "CMD" or "ENTRYPOINT" or "STOPSIGNAL"))
                 return false;
         }
-        return basis != null;
+        return bases.Count > 0;
     }
 }
