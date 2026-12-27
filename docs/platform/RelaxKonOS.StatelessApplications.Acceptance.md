@@ -3523,3 +3523,33 @@ Linux 系统版使用独立 PID 和网络命名空间内的 systemd，软件包 
 | smb280-dialog.log | `ca1e372eda33ff21bc55d7ba2aed8743f8e890dd7d053c90723a9f3e7250c1d8` |
 | smb280-cross1.log | `0867f7e13abf485bcfba7705afdb361657fe78d3b35872430922edc72880fbbb` |
 | smb280-cross2.log | `1fc082e9ce644f180b059d9d286c3c63075a897c9a4cc4f613d5ff1d3475429b` |
+
+### 数据库 · 第 281–282 轮 Linux 系统版多实例与控制目录 · 2026-12-28
+
+原生发现与 MySQL 查询修复 `db652d074`，独立模块观察入口 `67a04ba6a`，复核脚本 `ff3396e70`。实机使用 282 版 Linux x64 Server ZIP，SHA-256 为 `d6fbdc3c87fe1d6fb5f36bc901e2af3b03f7e8a662040d44e8c3958cc3e35f2c`。改动涉及 Core 注册、原生观察及 Helper 查询，因此在独立系统根部署完整 Core 和 Helper。宿主的 Server、Guardian、MySQL、PostgreSQL、Samba、Squid、Nginx、Docker 主进程号未变。
+
+[私有系统启动方法](../../Tests/PostgreSql/README.md#native-discovery-with-a-fresh-platform-identity)使用 Ubuntu 26.04 宿主上的 Ubuntu 24.04 amd64 独立系统根，Ubuntu 软件源签名校验通过。仅回环网络，PAM 登录，非特权 Core 与独立 Helper 通过本地套接字通信。[实机断言](../../Tests/Server/database-systemd-live.py)通过后删除临时根及发布包副本。外层脚本记录的 `PAM checks 0` 为个人版交互式输入计数，系统版登录在实例内完成。
+
+| 应用、模式与现场 | 核对结果 |
+| --- | --- |
+| PostgreSQL 16.16，Linux 系统版 | 启动两个同版本真实集群，其中一个使用形似受管实例的名称。两个都可见且为运行状态，均无维护授权或备份计划。没有补建 PostgreSQL 控制根。 |
+| MySQL 8.0.46，Linux 系统版 | 启动默认单元和带实例标识的单元，各有独立数据与本机套接字。模拟旧版本台账后，对应单元显示漂移，默认单元未继承版本或维护权。损坏台账时保留两行且报告部分覆盖，移除台账后两行仍可见。 |
+| MySQL 只读查询，Linux 系统版 | 控制目录缺失、已有空目录、已具备锁和台账三种正常查询均未改变目录及文件快照。缺锁、占锁、权限过宽、台账为符号链接时返回 503，未自动修复。 |
+| 数据库可用性与重建，Linux 系统版 | 单停 Helper 后两种引擎的四行仍可见，均为部分覆盖。双停期间和新签名身份、空数据目录启动后，四个独立 SQL 标记值分别保持 5432、5544、41、42，四个数据库进程号不变。旧 MySQL 引用返回 409，两种引擎均拒绝用不存在的凭据签发连接引用。 |
+| 独立数据库模块，本机专项 | 两种注册形式均核对四条目录查询、两条凭据入口和三条原生观察路由。无运行代次时三条观察均返回 503。跨代实例和连接引用由观察器测试验证失效。受管主、附加实例的正确维护标记与备份计划隔离用受控 Helper 响应验证。 |
+| 未通过或未覆盖 | 未用已签名运行中的独立数据库包在线切换。实机是内置模块，使用原生 SQL 客户端核对真实数据，未通过平台凭据建立 SQL 连接或枚举对象。未验证完整受管数据库正向接回、硬件断电、安装器整机卸载、Linux 个人版及 Windows 两种模式。 |
+
+首次隔离启动遇到 PostgreSQL 空监听参数引号和最小根缺失系统总线的问题，修正后以 Core 账号独立检查服务状态。MySQL 在自定义运行目录无法创建套接字锁，改用各自独立数据目录内的本机套接字。第八次运行通过基础检查，第九次加入独立停 Helper、四套数据独立回读和缺少凭据验证后通过。
+
+回归入口为 `dotnet run --project Tests/ServerModules -- --database-endpoint-boundary` 及 `dotnet run --project Tests/Server/RelaxKonOS.Server.Tests -- --observations-only`。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| database281-module2.log | `2ee30c72e896c5232b9afade528254c68b5aebe834ba41a60e267699814cf2a3` |
+| database281-obs2.log | `1bc74bd94aed5bcebc742e6dc2bccf54e5e3296990678dcc4c25816c9866f36b` |
+| database281-publish282.log | `e2e239e102de1b7d85496034872e5960449804ce420facdd7eecf3872cec395d` |
+| database281-base1.log | `b44ee9db125724af9dbc1fbcfa2f9fa78b143ec24255d88f78d840f2d4cac787` |
+| database281-bus.log | `7a83804ebfa2164a9a1413741e4e4c0818fe39bd399b3752397dd62f47f5ac5c` |
+| database281-live8.log | `6d68e6a0326ae4d867a3f207aba932002bf808353b695d8800fc9408f65bf423` |
+| database281-live9.log | `b828bc91cae660175ef444c39d2a4b4de35ac7bf08da97517d8b4d7ba0b45e9e` |
+| database281-cleanup.log | `f28e29cddc30d96d1c0292f1eaf3d6f73ce0514971c1d1009b31c3f977fdbf1d` |
