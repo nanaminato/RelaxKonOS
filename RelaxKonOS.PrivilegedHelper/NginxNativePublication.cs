@@ -188,19 +188,11 @@ internal sealed partial class NginxNativePublication
     internal static async Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request)
     {
         static PrivilegedOperationResult Invalid() => new(false, 64, ProblemCode: PrivilegedProblemCode.InvalidRequest);
-        if (!OperatingSystem.IsLinux() || request.OperationId is not Guid id || id == Guid.Empty
-            || request.Correlation?.IsValid() != true || request.Correlation.OperationId != id
-            || request.Correlation.Action != "privileged.operation" || request.NginxChange is not { } command
-            || !IsDigest(command.Actor) || request != new PrivilegedOperationRequest(request.Operation,
-                OperationId: id, Correlation: request.Correlation, NginxChange: command, NginxScope: request.NginxScope))
-            return Invalid();
+        if (!OperatingSystem.IsLinux() || !NginxPublicationRequest.Valid(request)) return Invalid();
+        var id = request.OperationId!.Value;
+        var command = request.NginxChange!;
         var query = request.Operation == NginxSiteReceipt;
         var preview = request.Operation == NginxReviewSite;
-        if (query ? request.NginxScope != null || command != new NginxNativeCommand(command.Actor)
-            : !IsDigest(request.NginxScope) || command.InstanceRef is not { Length: 67 } instance
-                || !instance.StartsWith("ni_", StringComparison.Ordinal) || !IsDigest(instance[3..])
-                || command.Intent?.IsValid() != true || (preview ? command.ReviewId != null
-                    : request.Operation != NginxPublishSite || command.ReviewId is not { Length: 83 })) return Invalid();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         try
         {
@@ -226,5 +218,27 @@ internal sealed partial class NginxNativePublication
         {
             return preview ? Invalid() : new(true, NginxChangeResult: new(id, Unconfirmed, "Unconfirmed", null, null, null, null, true));
         }
+    }
+}
+
+internal static class NginxPublicationRequest
+{
+    internal static bool Valid(PrivilegedOperationRequest request)
+    {
+        static bool IsDigest(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigitLower);
+        if (request.OperationId is not Guid id || id == Guid.Empty
+            || request.Correlation?.IsValid() != true || request.Correlation.OperationId != id
+            || request.Correlation.Action != "privileged.operation" || request.NginxChange is not { } command
+            || !IsDigest(command.Actor) || request != new PrivilegedOperationRequest(request.Operation,
+                OperationId: id, Correlation: request.Correlation, NginxChange: command, NginxScope: request.NginxScope))
+            return false;
+        var query = request.Operation == NginxSiteReceipt;
+        var preview = request.Operation == NginxReviewSite;
+        if (query ? request.NginxScope != null || command != new NginxNativeCommand(command.Actor)
+            : !IsDigest(request.NginxScope) || command.InstanceRef is not { Length: 67 } instance
+                || !instance.StartsWith("ni_", StringComparison.Ordinal) || !IsDigest(instance[3..])
+                || command.Intent?.IsValid() != true || (preview ? command.ReviewId != null
+                    : request.Operation != NginxPublishSite || command.ReviewId is not { Length: 83 })) return false;
+        return true;
     }
 }

@@ -9,6 +9,7 @@ public sealed record WindowsManagedRuntimePolicy(string NginxRoot, string Privat
     IReadOnlyList<string> ArchiveRoots, IReadOnlyList<string> ReaderSids,
     IReadOnlyList<WindowsFrpRelease> FrpReleases)
 {
+    internal bool NativeNginxPublication { get; init; }
     public IReadOnlyList<WindowsNginxRelease> NginxReleases { get; init; } = [];
 
     public static WindowsManagedRuntimePolicy Create(string? nginxRoot, string? privateRoot,

@@ -14,11 +14,47 @@ Linux 系统版 Helper 仅检查系统 nginx.service、/usr/sbin/nginx 与 /etc/
 
 ### Windows 系统版原生读取
 
-Core 与登录用户身份不同时，Core 通过专属管道让 Helper 读取实例和站点。Helper 仅检查本机策略指定的 Nginx 目录、`%ProgramFiles%\nginx` 和 `C:\nginx`。每个实例各自限定在自己的 `conf` 目录内。程序、安装根和配置根要求受管理员或 SYSTEM 保护。固定目录以外的进程路径不会扩展权限。接口始终只读，不开放证书选择、写入或重载。
+Core 与登录用户身份不同时，Core 通过专属管道让 Helper 读取实例和站点。Helper 仅检查本机策略指定的 Nginx 目录、`%ProgramFiles%\nginx` 和 `C:\nginx`。每个实例各自限定在自己的 `conf` 目录内。程序、安装根和配置根要求受管理员或 SYSTEM 保护。固定目录以外的进程路径不会扩展权限。默认只读。下文列出的停服实例可在本机授权后作有限变更。Windows 原生路径不开放证书选择或服务重载。
 
 - 对名为 `nginx` 的直接 SCM 服务，读取服务定义、参数和运行状态，运行时核对服务 PID、映像路径、进程创建时间和命令行。已停止的服务可按声明的配置入口读取磁盘，仍报告已停止。
 - 对直接启动的实例，核对受保护的 `logs\nginx.pid`、进程映像、创建时间与实参。`-p` 和 `-c` 须解析为该安装根与 `conf\nginx.conf`。平台目录另核对受管标记和程序完整性，只有布局证据时进程状态为未知。
 - 读取配置前后复核实例身份。发现未能关联的同名进程时撤下全量修订。无法核实任何实例时报告不可用，按引用读取返回 503。完整清单中不存在的引用返回 404。越界 include 只能得到不完整的站点观察。主进程存在不能证明磁盘改动已被加载。
+
+### Windows 系统版停服站点变更
+
+仅系统服务的 Helper 接受此操作。Windows 个人版、控制台调试宿主、运行中的实例、受管目录以及多实例或覆盖不完整的观察均保持只读。当前支持名为 `nginx`、已停止且启动类型为禁用的直接 SCM 服务。程序须为 `C:\nginx\nginx.exe` 或 `%ProgramFiles%\nginx\nginx.exe`，参数为 `-p <安装根> -c conf/nginx.conf`。进程、服务与配置来源须一致。
+
+本机管理员在实例的 `conf\relaxkonos-publish.json` 放置下列策略。路径、配置和程序须由管理员或 SYSTEM 控制，不接受链接。将示例中的程序摘要替换为本机已核验的 `nginx.exe` 的小写 SHA-256，压缩包摘要不能代替程序摘要。第二个端口可填 `null`，所有字段都必须存在。
+
+```json
+{
+  "First": "first.example.test",
+  "Second": "second.example.test",
+  "DefaultHost": "fallback.example.test",
+  "Port": 18280,
+  "AlternatePort": 18281,
+  "ExecutableSha256": "fb41500aa2508f3d9f791e0888c75cacdbf21cd904826ae42a577e762e5858f5"
+}
+```
+
+配置入口限 256 KiB 内的独立静态 HTTP 配置。第一站点为每个批准的端口提供默认响应，第二站点只能使用其中一个端口及一个目标域名。只允许下列指令，站点根目录是相对安装前缀的单段名称。注释和排版原样保留。
+
+```nginx
+worker_processes 1;
+events {}
+http {
+    server { listen 127.0.0.1:18280; listen 127.0.0.1:18281; server_name fallback.example.test; root fallback; }
+    server { listen 127.0.0.1:18280; server_name first.example.test; root site; }
+}
+```
+
+本机管理员另行创建 `%ProgramData%\RelaxKonOS-NginxNative`，禁用权限继承，仅允许 SYSTEM 和 Administrators 完全控制。此目录独立于平台安装与数据目录，保存受 ACL 保护的本地密钥、加密的待处理快照和按操作号索引的加密回执。保留整个目录才能回查，不要单独删除密钥或未结案记录。
+
+通过现有原生站点预览、提交及操作回执接口每次改一个字段。提交要求当前控制权、文件写权限和针对实例的 `NginxConfigurationWrite` 提权。Helper 在私有临时前缀内使用经摘要核验的程序对候选和实际写入的配置副本运行 `nginx -t`。提交前重新评审，使用 NTFS 事务复查文件身份、安全描述符和原始内容。事务能力不可用时拒绝写入。磁盘验证通过仅返回 `DiskVerified`，不会启动服务或声称已验证流量。若写入后校验明确失败，在身份和内容仍一致时按原字节回滚。无法确定结果时保留证据，阻止后续写入。
+
+在本机提升权限后用已安装的 Helper 运行 `--nginx-reconcile pending` 查询待核对操作号。现场确认当前文件应为原内容或候选内容后，运行 `--nginx-reconcile <操作号> original` 或 `--nginx-reconcile <操作号> candidate`。此命令核对本机安装配置、程序、服务状态、策略及文件内容，再验证磁盘副本，只登记核查结果，不写入 Nginx 配置或重载服务。
+
+[302 版实测记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-native-302)覆盖 Windows 11 家庭版系统安装的普通账号拒绝、管理员往返修改和磁盘回执重放。只读查询在空目录中不会生成密钥，未知操作返回 404。目录有历史但缺失密钥时返回 503。本机中断核对尚未实测。
 
 ## Linux 系统版域名、端口和证书切换
 

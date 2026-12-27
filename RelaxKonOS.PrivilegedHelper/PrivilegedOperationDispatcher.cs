@@ -197,6 +197,8 @@ public static partial class PrivilegedOperationExecutor
                     : Fail(64, PrivilegedProblemCode.UnsupportedOperation, "nginx archive host unsupported");
             case PrivilegedOperationKind.NginxReviewSite or PrivilegedOperationKind.NginxPublishSite
                 or PrivilegedOperationKind.NginxSiteReceipt:
+                if (OperatingSystem.IsWindows() && policy.WindowsRuntimes is { NativeNginxPublication: true } publicationPolicy)
+                    return await NginxWindowsPublication.ExecuteAsync(request, publicationPolicy);
                 return OperatingSystem.IsLinux() ? await NginxNativePublication.ExecuteAsync(request)
                     : Fail(64, PrivilegedProblemCode.UnsupportedOperation, "nginx system publishing unavailable");
             case PrivilegedOperationKind.NginxObserveSites:

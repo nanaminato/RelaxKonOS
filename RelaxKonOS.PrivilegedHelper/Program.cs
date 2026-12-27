@@ -10,6 +10,9 @@ using RelaxKonOS.Protocol.Privileged;
 if (OperatingSystem.IsLinux() && args.FirstOrDefault() == "--squid-reconcile")
     return await SquidListenerReconciliation.RunAsync(args[1..]);
 
+if (OperatingSystem.IsWindows() && args.FirstOrDefault() == "--nginx-reconcile")
+    return await NginxWindowsPublication.ReconcileAsync(args[1..]);
+
 if (OperatingSystem.IsLinux() && args.FirstOrDefault() == "--nginx-reconcile")
     return await NginxNativePublication.ReconcileAsync(args[1..]);
 

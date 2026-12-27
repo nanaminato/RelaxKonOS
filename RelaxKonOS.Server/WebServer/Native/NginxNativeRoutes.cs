@@ -31,7 +31,7 @@ internal static class NginxNativeRoutes
     {
         NginxPublicationApi.Map(app);
         var group = app.MapNativeNginxReads();
-        if (!OperatingSystem.IsLinux()) return;
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsWindows()) return;
         group.MapPost(WebServerApiRoutes.SitePreviewPattern, (string id, SiteChangeIntent request,
             [FromServices] NginxSystemChanges api, ClaimsPrincipal user, CancellationToken ct) =>
             api.SubmitAsync(id, request, null, user, ct));

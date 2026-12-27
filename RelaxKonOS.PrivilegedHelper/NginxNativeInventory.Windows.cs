@@ -12,7 +12,7 @@ namespace RelaxKonOS.PrivilegedHelper;
 
 internal static partial class NginxNativeInventory
 {
-    private sealed record WindowsCandidate(NginxInstance Instance, NginxDirectorySource Configs);
+    internal sealed record WindowsCandidate(NginxInstance Instance, NginxDirectorySource Configs);
 
     [SupportedOSPlatform("windows")]
     private static async Task<NginxNativeSample> ObserveWindowsAsync(byte[] key, WindowsManagedRuntimePolicy? policy, CancellationToken ct)
@@ -33,11 +33,16 @@ internal static partial class NginxNativeInventory
         var after = await WindowsCandidatesAsync(policy, issues, ct);
         if (!before.Select(x => x.Instance.Stamp).SequenceEqual(after.Select(x => x.Instance.Stamp)))
             return Result(ObservationSourceStatus.Failed, ["nginx.changed"]);
-        return Project(key, issues, before.Select(x => x.Instance).ToArray(), graphs, ct);
+        var sample = Project(key, issues, before.Select(x => x.Instance).ToArray(), graphs, ct);
+        if (!policy.NativeNginxPublication || before.Count != 1 || issues.Count != 0) return sample;
+        var id = sample.Instances.Items.Single().InstanceRef;
+        var projection = await NginxWindowsPublication.OfferAsync(before[0], graphs[before[0].Instance.Stamp],
+            policy, sample.Sites[id], ct);
+        return sample with { Sites = new Dictionary<string, WebServerSiteObservation> { [id] = projection } };
     }
 
     [SupportedOSPlatform("windows")]
-    private static async Task<List<WindowsCandidate>> WindowsCandidatesAsync(WindowsManagedRuntimePolicy policy,
+    internal static async Task<List<WindowsCandidate>> WindowsCandidatesAsync(WindowsManagedRuntimePolicy policy,
         HashSet<string> issues, CancellationToken ct)
     {
         var roots = new[] { Path.TrimEndingDirectorySeparator(policy.NginxRoot),

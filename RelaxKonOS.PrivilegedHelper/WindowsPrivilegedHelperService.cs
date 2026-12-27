@@ -150,7 +150,8 @@ public sealed record WindowsHelperServiceConfiguration(string PipeName, string S
     internal WindowsHelperPipeConfiguration ToPipeConfiguration()
         => new(PipeName, SharedSecret, FileAllowedRoots, AllowedServiceIds, ServerServiceSid,
             UserExecutionTimeoutSeconds: UserExecutionTimeoutSeconds,
-            WindowsRuntimes: WindowsManagedRuntimePolicy.Create(NginxRoot, RuntimePrivateRoot, RuntimeArchiveRoots, [ServerServiceSid], FrpReleases, NginxReleases),
+            WindowsRuntimes: WindowsManagedRuntimePolicy.Create(NginxRoot, RuntimePrivateRoot, RuntimeArchiveRoots, [ServerServiceSid], FrpReleases, NginxReleases)
+                with { NativeNginxPublication = PersonalOwnerSid == null && ServiceName == "RelaxKonOSPrivilegedHelper" },
             PersonalOwnerSid: PersonalOwnerSid, ModuleHosts: ModuleHosts);
 
     public void VerifyCurrentExecutable()
