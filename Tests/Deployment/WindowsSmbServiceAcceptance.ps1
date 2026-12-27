@@ -307,12 +307,15 @@ function Invoke-MissingDockerChecks([pscredential]$Credential) {
     try {
         $target = @{resource='container'; operationId=[guid]::NewGuid().ToString('D')}
         $facts = @{target=$target; action='rename'; identity='a'*64; observedState='created'; observedName='fixture'
-            observedId='a'*64; beforeRevision='b'*64; currentRevision='c'*64}
+            observedId='a'*64; effect='diverged'; beforeRevision='b'*64; currentRevision='c'*64}
         $review = @{operationId=$target.operationId; change=$facts; revision='d'*64; expiresAt=1; reviewId='e'*64}
         $denied = 'docker.operation_unavailable'
         Invoke-FixtureRequest 'docker/resolutions/pending' $null 503 $denied
         Invoke-FixtureRequest 'docker/resolutions/review' $target 503 $denied
         Invoke-FixtureRequest 'docker/resolutions/apply' @{review=$review; confirmed=$true} 503 $denied
+        $facts.Remove('effect')
+        Invoke-FixtureRequest 'docker/resolutions/apply' @{review=$review; confirmed=$true} 400
+        Write-Output 'PASS WindowsSystem rejected resolution without effect.'
         if ($initialPid -ne (Assert-FixtureServer)) { throw 'Unexpected Core restart.' }
         Write-Output 'PASS WindowsSystem missing Engine returned 503 for pending, review and apply with Core and Helper still running.'
     } finally {

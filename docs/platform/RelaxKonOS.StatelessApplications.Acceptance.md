@@ -2824,3 +2824,31 @@ LinuxPersonal、WindowsPersonal 不适用系统版离线命令。本轮未测 Wi
 | Linux 两种模式 | 本轮仅变更 Windows 启动器。Linux 系统版见 254–255 版，用户版没有部署防火墙操作。 |
 
 每次结束均清理了测试规则、临时注册表键及上传脚本。日志 `artifacts/fw256-final1.log`、`artifacts/fw256-final2.log` 的 SHA-256 均为 `c00cf0c218338aaa7cefee019cf6f2bf3ef914e1c0b4316c8a2435ccb3dcbbd3`。本机 [Windows 选择分支](../../Tests/Deployment/FirewallChoiceChecks.ps1)及启动器生成一致性检查通过。以上结果不涵盖应用内条件写入、管理路径断连或整机卸载复装。
+
+### 257 版 · Docker 引擎退出后人工核实与卸载解锁
+
+生产代码 `395855c0c`，私有引擎与双端复验 `bc176e486`。本轮涉及 Core 操作台账、原生连接、HTTP 端点与共享协议，使用匹配的 Server 和 Helper 全包。Linux x64 包 SHA-256 为 `ac2fc1253a3d6761848abcdd1377ffdcc69effff0a0824efddf4eedfe0050e25`，Windows x64 包为 `c3d145046a75dd7e24df2b32657d782d7703d947472836b9e2bc41d7821416a7`。
+
+| 模式 | 验收范围和结果 |
+| --- | --- |
+| LinuxSystem | Ubuntu 私有 systemd-nspawn，独立网络、存储及 Docker。分别运行[直接监听和 systemd 激活](../../Tests/Server/run-container-interruption-linux.sh)的 `--private-resources`、`--private-engine`。两种方式都验证引擎仍存活时拒绝、原进程退出后核实、再次更换引擎后拒绝旧评审、当前状态改变后拒绝旧评审及伪造结果拒绝。宿主受监测服务主进程号未变。 |
+| LinuxPersonal | [临时 HOME 的认证安装](../../Tests/Deployment/linux_user_stateless_acceptance.sh)通过 6 次 PAM 检查。[列表、评审、提交](../../Tests/Deployment/linux_user_authenticated.py)均为 403。11 类 Docker 未决记录逐项阻止清空。保留重装后原身份不变，确认清空再装后身份变更。 |
+| WindowsSystem | Windows 11 Home 虚拟机 nanami，回环安装 `rki-59c5e65563217753345a7a86538cd003`。[一次性普通账号测试](../../Tests/Deployment/WindowsSmbServiceAcceptance.ps1)使用 `-ExerciseMissingDocker`。未登录列表 401。登录后没有本机引擎，三个接口均返回 503 与 docker.operation_unavailable。缺失 effect 的请求被拒绝为 400。Core PID 不变，Helper 在运行。已移除账号与配置文件，按安装 ID 和程序摘要核对后清空卸载，无残留进程、服务、安装根或上传目录。未验 Windows 引擎实际变更。 |
+| WindowsPersonal | 仍需非管理员桌面和专属 Helper 的 UAC。未执行本版整机验收。 |
+
+[原生断点](../../Tests/Server/container-interruption-live.py)通过 SQLite 触发器阻断引擎确认落盘。容器改名后再被外部改名，返回 diverged。新建卷被外部删除，返回 unchanged 和 absent，前后修订相同。核实前离线清空检查退出 66。拒绝未确认提交。原设备确认后只结案，原操作号回查与重复提交均返回 resolved、success=false。外部容器名不变，卷未被重建，全部结案后清空检查退出 0。原效果吻合时仍按 expected 核实。未覆盖物理主机掉电、原生资源不可读、权限受限的进程证据或已保存引擎确认但无法完成回读的情形。
+
+[桌面应用模型及 SDK](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/DockerResolutionLiveChecks.cs)的操作号为 `9bbe7df4-bd04-40ef-976f-ffac07a53a9a`，[Android 模拟器](../../Client/RelaxKonOS.Client.Android/app/src/androidTest/java/app/relaxkonos/mobile/ui/manage/docker/DockerResolutionLiveTest.kt)为 `787354ed-26f0-4cd7-afba-bc6171edeafd`。两端分别经临时隔离测试通道登录。各自提交改名后由独立测试进程改成第三个名称并重启私有引擎，核对差异警告和现场名称后确认。检查原生容器 ID、外部名称、每次仅增加一条操作记录及无未决项。Android 接管后桌面查对方回执被拒。模拟器已结束。未测实体平板。服务端 `--docker-resources-only`、桌面 `--docker-inventory-only`、Android DockerResource 系列 49 个单元测试及隔离仪器测试均通过。
+
+| artifacts 下的复验日志 | SHA-256 |
+| --- | --- |
+| dock257-turn1.log | `03dd9870ddcb2dcedc589a08c57192126e6320f720849402cca74cd04bcbf24e` |
+| dock257-system1.log | `f1b78392b69559ebf108b43c5c072329c292ee6e597fcc1edefd1ff1a67d1dd2` |
+| dock257-cross1.log | `50d041799306d10c33954a3c26ce692f883c6afec6842e5bd3c78fa4c2e1a0bd` |
+| dock257-user2.log | `d669c162e1bd0abd9610df68028c97f397ea3e6f8986889f947d3e50d5ba2a92` |
+| dock257-win.log | `e10fb745da9b57db5eebde8aa0aaaa02942efc622131100f358634e9a938ed55` |
+| dock257-win-clean.log | `8a12d35ddfae6089697352ae504bad1b399a81eacc3096a87beb8b6567530823` |
+| dock257-tests.log | `321a97eb1f48ed388dd39a5fe955d5e49373b42b4257214744a846f139a40a37` |
+| desktop257cross.log | `2c3f8c18107f29bb75cf1f3b3278194ca5de60505564879e19875f50a88d0b1f` |
+| and257.log | `16057de72794cda0c6af66ee302838a996ba10fcb0578e0c3f73fb3d90d2a9dd` |
+| and257-apk.log | `b776636cbf4d867a09f4fce350e6a5cbafc9214bf2b82e6ac4629bd601a48eb8` |
