@@ -421,6 +421,34 @@ with sqlite3.connect(sys.argv[1]) as db:
                       (record, record)).rowcount == 1
     db.commit()
     print("PASS orphan tunnel credential blocked purge before shutdown")
+    def refused_proxy_purge():
+        assert subprocess.run([sys.argv[2], "uninstall", "--delete-data", "--confirm-delete-data"], timeout=75).returncode == 66
+        subprocess.run([sys.argv[2], "status"], check=True, timeout=30)
+
+    import json
+    from pathlib import Path
+    data = Path(sys.argv[1]).parents[1]
+    db.execute("INSERT INTO proxy_profiles VALUES (?,?,'mihomo',0,1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", (record, record))
+    db.commit()
+    refused_proxy_purge()
+    assert db.execute("DELETE FROM proxy_profiles WHERE profile_id=? AND name=? AND is_active=0 AND revision=1",
+                      (record, record)).rowcount == 1
+    db.commit()
+    proxy_state = data/'proxy/state'
+    assert not (data/'proxy').is_symlink() and not proxy_state.is_symlink()
+    proxy_state.mkdir(parents=True, exist_ok=True)
+    operation = dict(OperationId=str(uuid.uuid4()), Kind="proxy_server.runtime.action.start", State=1,
+                     Stage="running", ProblemCode="", StartedAt=None, CompletedAt=None)
+    running = json.dumps([dict(IdempotencyKey=record, Operation=operation)])
+    for name, content in (("proxy-operations.json", running), ("proxy-tun-recovery.json.new", record),
+                          ("mihomo-publication.protected", record)):
+        probe = proxy_state/name
+        with probe.open("x") as output:
+            output.write(content)
+        refused_proxy_purge()
+        assert not probe.is_symlink() and probe.read_text() == content
+        probe.unlink()
+    print("PASS proxy profile, running operation, TUN staging and publication independently blocked purge before shutdown")
     for kind in ("compose", "container", "network", "network_creation", "volume", "image", "image_pull", "container_creation", "image_import", "engine", "proxy"):
         operation = uuid.uuid4().hex
         table = f"docker_{kind}_operations"

@@ -284,7 +284,7 @@ function Assert-Blocked([hashtable] $flags,[string] $expected) {
     $after = @(foreach ($service in $services) { (Get-CimInstance Win32_Service -Filter "Name='$service'").ProcessId })
     if (Compare-Object $before $after) { throw 'Service restarted during preflight.' }
 }
-function Invoke-RetainedRowFixture([ValidateSet('seed','check','release')][string]$Action, [switch]$Subscription, [switch]$Tunnel) {
+function Invoke-RetainedRowFixture([ValidateSet('seed','check','release')][string]$Action, [switch]$Subscription, [switch]$Tunnel, [switch]$ProxyProfile) {
     $record = Read-Record
     if (!$record.installed -or $record.installationId -cne $original[0] -or $record.dataRoot -ne $data -or
         $record.mode -ne $Mode -or $record.version -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$') {
@@ -296,7 +296,7 @@ function Invoke-RetainedRowFixture([ValidateSet('seed','check','release')][strin
             throw 'Unsafe retention fixture path.'
         }
     }
-    if ($Action -eq 'seed' -and !$Subscription -and !$Tunnel) {
+    if ($Action -eq 'seed' -and !$Subscription -and !$Tunnel -and !$ProxyProfile) {
         # Keep all test DLLs outside the installed program tree during removal.
         $tools = Join-Path $Bundle 'payload\windows\server'
         $server = Join-Path $program ('versions\' + $record.version + '\server')
@@ -315,7 +315,12 @@ function Invoke-RetainedRowFixture([ValidateSet('seed','check','release')][strin
         $transaction = $connection.BeginTransaction()
         $command = $connection.CreateCommand()
         $command.Transaction = $transaction
-        if ($Tunnel) {
+        if ($ProxyProfile) {
+            $stamp = '2026-01-01 00:00:00+00:00'
+            $table = 'proxy_profiles'
+            $row = "profile_id='$profileId' AND name='$profileId' AND engine_id='mihomo' AND is_active=0 AND revision=1 AND created_at='$stamp' AND updated_at='$stamp'"
+            $insert = "INSERT INTO proxy_profiles VALUES('$profileId','$profileId','mihomo',0,1,'$stamp','$stamp')"
+        } elseif ($Tunnel) {
             $stamp = '2026-01-01 00:00:00+00:00'
             $table = 'tunnel_secrets'
             $row = "Id='$tunnelId' AND ServerProfileId='$fixtureUser' AND Purpose='token' AND ProtectedValue='fixture' AND CreatedAt='$stamp' AND UpdatedAt='$stamp'"
@@ -581,6 +586,27 @@ if ($ExerciseBusinessDataRetention) {
     Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*Pending operations or unreadable host database*'
     Invoke-RetainedRowFixture release -Subscription
     Write-Output "PASS $Mode settled subscription retained across reinstall and blocked purge without bookmarks"
+    $profileId = [guid]::NewGuid().ToString('D')
+    Invoke-RetainedRowFixture seed -ProxyProfile
+    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*Pending operations or unreadable host database*'
+    Invoke-RetainedRowFixture release -ProxyProfile
+    $proxyState = Join-Path $data 'Proxy\state'
+    foreach ($part in @((Join-Path $data 'Proxy'),$proxyState)) {
+        if (-not (Test-Path -LiteralPath $part)) { New-Item -ItemType Directory -Path $part | Out-Null }
+        if ((Get-Item -LiteralPath $part).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe proxy directory.' }
+    }
+    $operation = @{OperationId=$profileId; Kind='proxy_server.runtime.action.start'; State=1
+        Stage='running'; ProblemCode=''; StartedAt=$null; CompletedAt=$null}
+    $running = ConvertTo-Json -InputObject @(@{IdempotencyKey=$profileId; Operation=$operation}) -Depth 4 -Compress
+    foreach ($name in @('proxy-operations.json','proxy-tun-recovery.json.new','mihomo-publication.protected')) {
+        $path = Join-Path $proxyState $name
+        $content = if ($name -eq 'proxy-operations.json') { $running } else { $profileId }
+        New-Item -ItemType File -Path $path -Value $content -ErrorAction Stop | Out-Null
+        Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*Pending operations or unreadable host database*'
+        if ([IO.File]::ReadAllText($path) -cne $content) { throw 'Proxy fixture changed.' }
+        [IO.File]::Delete($path)
+    }
+    Write-Output "PASS $Mode proxy profile, running operation, TUN staging and publication independently blocked purge before shutdown"
     $tunnelId = [guid]::NewGuid().ToString('D')
     Invoke-RetainedRowFixture seed -Tunnel
     Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*Pending operations or unreadable host database*'
