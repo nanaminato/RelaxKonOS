@@ -1,5 +1,7 @@
 """Run inside an isolated DB-02 fixture with a running managed instance and a fresh release payload."""
 import base64
+from contextlib import closing
+from datetime import datetime
 import json
 import hashlib
 import tempfile
@@ -165,11 +167,11 @@ def check():
         stop(process)
         raise RuntimeError('Core readiness failed')
 
-    def once(expected):
+    def once(expected, code=0):
         result = subprocess.run([executable, 'postgresql-backup-once'], env=environment, **settings,
                                 stdout=subprocess.PIPE, stderr=log, timeout=180)
         log.write(result.stdout)
-        assert result.returncode == 0 and expected.encode() in result.stdout.splitlines(), (expected, result.returncode)
+        assert result.returncode == code and expected.encode() in result.stdout.splitlines(), (expected, result.returncode)
         print('PASS', expected, flush=True)
 
     core = None
@@ -191,8 +193,33 @@ def check():
             assert not healthy()
             sql(initial, 'CREATE TABLE db07_offline_sample(value int); INSERT INTO db07_offline_sample VALUES (28); '
                          'GRANT SELECT ON db07_offline_sample TO pg_monitor;')
+            # Let the released worker provision its own claim table without a due backup.
+            disabled = configure(False)['BackupSchedule']
+            assert not disabled['Enabled']
+            once('database.backup_not_due')
             before = configure(True)
             granted = True
+            schedule = before['BackupSchedule']
+            due = int(datetime.fromisoformat(schedule['NextDueAt'].replace('Z', '+00:00')).timestamp())
+            source = before['InstanceId'].upper()
+            database = 'file:' + str(data/'identity.db') + '?mode=rw'
+            columns = 'ScheduleId, InstanceId, DueAtUtc, OperationId, State, ManifestDigest'
+            for policy_id, state, digest in [(schedule['Id'], 'Pending', None), (disabled['Id'], 'Completed', 'Z' * 64)]:
+                op = str(uuid.uuid4()).upper()
+                synthetic = (policy_id.upper(), source, due - 3600, op, state, digest)
+                with closing(sqlite3.connect(database, uri=True)) as db, db:
+                    assert db.execute('SELECT count(*) FROM db_backup_claims').fetchone() == (0,)
+                    db.execute(f'INSERT INTO db_backup_claims ({columns}) VALUES (?,?,?,?,?,?)', synthetic)
+                once('database.backup_unverified', 75)
+                held = request()
+                assert not healthy() and held['Revision'] == before['Revision'] and held['Running']
+                assert held['BackupSchedule'] == schedule and held['Backups'] == before['Backups']
+                assert held['PendingOperationId'] is None
+                with closing(sqlite3.connect(database, uri=True)) as db, db:
+                    assert db.execute(f'SELECT {columns} FROM db_backup_claims').fetchall() == [synthetic]
+                    deleted = db.execute('DELETE FROM db_backup_claims WHERE OperationId=?', (op,))
+                    assert deleted.rowcount == 1
+                print('PASS earlier ' + state + ' claim blocked dispatch without changing grant, database or claims')
             once('database.backup_verified')
             assert not healthy()
             after = request()
