@@ -193,7 +193,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | B | Squid | Ubuntu [隔离解析与真实流量](../../Tests/Server/run-squid-isolated-linux.sh) 200、403、407。LinuxUser 未登录 401，登录后 403。隔离进程重载、补偿和两处中断已验。34 版真实 PAM、Helper、systemd 重载、密钥缺失与三种回执重开通过。239 至 240 版已验主配置替换后强停 Helper、两种管理员结案和[桌面与 Android 交接](#240-版-squid-跨端控制权交接)。断电恢复待验 |
 | B | Tunnels | Ubuntu systemd 临时实例的真实 Helper IPC、服务换代与 A/B 流量切换通过。44 版已验真实 FRP 独立流量、显式卸载、保留配置和中断重试。46 版已验按实例授权、绑定和撤销。48 版验回环端口受审切换、补偿及 Core 强停回查。Windows SCM、外部后端与 Helper 掉电恢复待验 |
 | C | ProxyManager | [306 版](#proxy-profiles-306)两种系统版已验停用档案移除与持久回执，Linux 系统版另验桌面和 Android 模拟器交接，Linux 个人版验证模式拒绝。243 版[订阅与档案引用保护](#243-版订阅与档案引用保护)通过。Ubuntu 系统版重启前后拒绝删除关联档案，个人版拒绝代理请求并保留已有两类数据。226 版 Linux 两模式和 Windows 系统版均验证无待处理草稿时仍保留订阅行。222 版 LinuxSystem 与 WindowsSystem 均通过两份停用草稿跨时段双向交接。26 版系统服务已验缺密钥拒绝，双宿主已验加密订阅定义恢复与同源凭据重绑。195 版两组独立身份及密钥通过离线转交和回环 HTTP 导入。196 轮 Windows 到 Ubuntu 系统版跨机实测通过，重启后重新登录并导出相同定义。桌面和 Android 已接入加密文件备份和恢复，43 版已验 Linux 系统版停服定时任务、在线接回及去重。平板已通过系统选择器和直连恢复，使用合成登录，桌面原生选择器待验 |
-| C | ProxyServer | 19 版 LinuxSystem 独立执行器和回环流量通过，20 版旧业务状态回放被拒。21、22 版 WindowsSystem 独立执行器持续运行、解密重建索引、Helper 读取与卸载保护通过。65、237 版 LinuxSystem 已通过真实 Helper、受管到期发布及 Core 接回。237 版另验双调度停机跨过期限、索引丢失后独立补执行。237 版 WindowsSystem 通过受管到期发布、三次回环 TLS 握手及 Core 接回。238 版 LinuxSystem 通过两次登录及桌面 SDK 与 Android 模拟器的控制权交接、回执互查、导出和手动重启后授权转发。Windows 按凭据转发和跨机恢复待验 |
+| C | ProxyServer | 19 版 LinuxSystem 独立执行器和回环流量通过，20 版旧业务状态回放被拒。21、22 版 WindowsSystem 独立执行器持续运行、解密重建索引、Helper 读取与卸载保护通过。65、237 版 LinuxSystem 已通过真实 Helper、受管到期发布及 Core 接回。237 版另验双调度停机跨过期限、索引丢失后独立补执行。237 版 WindowsSystem 通过受管到期发布、三次回环 TLS 握手及 Core 接回。238 版 LinuxSystem 通过两次登录及桌面 SDK 与 Android 模拟器的控制权交接、回执互查、导出和手动重启后授权转发。[第 307 轮](#windows-expiry-307)Windows 系统版通过三次到期及接回后的逐凭据转发验证。跨机恢复待验 |
 | C | Certificates | 229 版 Linux 系统版已验同一扫描双向交接、缺回执阻断与私有 CA 换发。Windows 系统版 229 已验空扫描双向交接。18 版材料校验和私有 CA 续期中断恢复通过。27 版 Linux 系统版内置模块已验停服独立续期和重复触发。130、136 版 Linux 系统版已验叶证书与 ACME 账户密钥恢复，Windows 系统版已验停服续期和 Kestrel、受管 Nginx 接回。210 版 LinuxSystem → WindowsSystem 自签证书加密转交和删除后重放保护通过。211 轮 WindowsSystem → LinuxSystem 私有 ACME 链转交、PAM 授权换证、重启握手通过。未转交账户，跨机撤销需人工复核 |
 | C | ApplicationDeployments | 230 版 Linux 两模式和 Windows 系统版已验已登记的自定义部署根在清空前受保护。226 版 Linux 两模式和 Windows 系统版验证默认部署目录单独阻止清空。Ubuntu 已验独立加密描述符、空目录重建、原端口回滚和误删保护。25 版安装服务已验授权与缺密钥拒绝。桌面和 Android 已接入文件恢复。205 轮平板直连 Ubuntu 已验同宿主密文恢复与容器接回。含卷、秘密及外部站点的接回待验 |
 | C | ProcessGuardian | LinuxUser 的 HTTP 提交与重复任务 ID、IPC 心跳、跨停服脚本完成、重启复用同一执行者通过。09 和 Windows 临时 Agent 还通过了断开后并发读取。WindowsSystem 已验证服务生命周期和 Server 自动重启。201 版 Ubuntu 个人版验证控制权交接后的管理拒绝和注销后日志协商拒绝。15 实测 LinuxUser 加密定义恢复，桌面权限撤回、取消、超限与回查通过。Android 通过本地 HTTP 契约、文件上限、切换登录和回执丢失保护测试。203 轮平板直连两套 Windows Agent 已验密文恢复和停用回读。桌面原生文件选择器和跨机身份待验 |
@@ -4182,3 +4182,34 @@ Linux 包 SHA-256 为 `1f4f5c15b04218eaa5d89c459db61c1d2381c9295831893cfaf53b7c9
 | profile306-system.log | `6b8b5c1882cc778824fc184e38a9213b6d15dab9147d53614fa91c8a7186aa46` |
 | profile306-uninstall.log | `ecf680098ccaa4cf7606a41e4ccfa8ac97d932c86e6dc82412bab733fa305fe6` |
 | profile306-clean.log | `a2824e8d2fa8baea75da3f9ba482f718b6efc85ed071575f7dc2c62488d13b80` |
+
+<a id="windows-expiry-307"></a>
+
+### 第 307 轮 · Windows 系统版入站代理按凭据转发
+
+Windows 11 Home x64 隔离虚拟机，使用第 306 版完整发布包。此次只修改测试。验证依赖全新安装登记、系统 Helper、Core、独立到期服务和真实 SCM 组件，单独更换应用模块无法复现。
+
+按 [237 版测试步骤](#237-版-windows-系统版入站代理到期发布)构建 `6d750951d` 的 [Windows 验收程序](../../Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests/WindowsManagedExpiry.cs)和[安装测试脚本](../../Tests/Deployment/WindowsManagedExpiryAcceptance.ps1)。使用已核对的 sing-box 1.14.3 固定归档。测试预置受管修订和四份独立授权，未走组件中心下载。每阶段将未占用的文档地址 `192.0.2.147/32` 临时绑定到本机软件回环，限制为 ActiveStore 和 SkipAsSource。探测器核对接口归属、证书摘要、主机名及已加载配置。先用长期授权验证双向收发，再核对每个过期授权关闭连接且接收端没有新连接，最后逐项确认有效授权均能收发。超时不计为拒绝。
+
+| 此轮执行者 | 可转发 / 被拒凭据数 | 修订 | 发布操作号 | sing-box PID |
+| --- | --- | --- | --- | --- |
+| 独立服务，Core 停止 | 3 / 1 | 2 | `b7401f3c-fec0-4fc2-9812-77554b380535` | 2808 |
+| Core，独立服务停止 | 2 / 2 | 3 | `4e95f97f-2ab8-45e7-9174-1416f80848b7` | 8136 |
+| 独立服务，Core 再次停止 | 1 / 3 | 4 | `9ac867d5-c6f2-474f-9ad8-331c9cf8cfcf` | 2708 |
+| Core 接回，两者在线 | 1 / 3 | 4 | `9ac867d5-c6f2-474f-9ad8-331c9cf8cfcf` | 2708 |
+
+三次密封交接的任务号均为 `23c0b17a8c9a46b1b4224ae17d5348d6`，核对前序操作号和执行者，更换安装身份后读取和调度均被拒。Core 接回没有替换原进程、发布回执、Helper 或到期工作进程。卸载回执 `uplan-94f314d6d8a14bc185fb409d9fb72364`，已核对组件、服务、地址、测试路由和临时目录清理。未测试跨越到期时刻的存量连接、跨机恢复及 Windows 个人版。
+
+| 上传文件 | SHA-256 |
+| --- | --- |
+| Windows Server 306 | `334fab55f96b6162085ed2284a34a9c70d90f058e5f849c64f5df1cd2d227345` |
+| fixture.zip | `272432c9f65399049c99a2c3672ab50b61aaf1f9ce64dcc17cbe5926db917faa` |
+| sing-box.zip | `d8b86ef58936dba9230ec6a57ffa4243933f3c14ef4809828b6c553440ed1518` |
+| WindowsManagedExpiryAcceptance.ps1 | `739a6df71c212144e320d724c6d35e8763011e5900194bd6f6746b38f913a1b6` |
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| expiry307-publish.log | `0c27578f90156a5bc328a080c95ce7c369ace3be2454a151d77e45183352d90e` |
+| expiry307-probe.log | `6ac1e7791f92c8d8b1e7ca26b4e75b23f08a4ff8b8688f08ad836a7ad6edd150` |
+| expiry307-live.log | `e7e9b3211e812d343b842dfd5c9a48993641ad2b5f5a3304dbd71105cd4455e1` |
+| expiry307-clean.log | `f07a5ef6dd74efd9872ab2fc9528dfde58af00e318d2b154e68e15016c96323a` |
