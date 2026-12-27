@@ -3,6 +3,7 @@
     "Strings": {
         "browser.settings.open_built_in": "Built-in browser",
         "browser.settings.open_host": "Host browser",
+        "browser.error.control_required": "Take control of this workspace to change or back up browser data.",
         "browser.error.not_signed_in": "Not signed in; browser services are unavailable."
     }
 }

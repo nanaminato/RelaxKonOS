@@ -3,6 +3,7 @@
     "Strings": {
         "browser.settings.open_built_in": "内置浏览器",
         "browser.settings.open_host": "本机浏览器",
+        "browser.error.control_required": "请先取得工作区控制权，再修改或备份浏览器数据。",
         "browser.error.not_signed_in": "未登录；浏览器服务不可用。"
     }
 }

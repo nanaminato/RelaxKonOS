@@ -3,6 +3,7 @@
     "Strings": {
         "browser.settings.open_built_in": "内蔵ブラウザー",
         "browser.settings.open_host": "ホストのブラウザー",
+        "browser.error.control_required": "ブラウザーのデータを変更またはバックアップするには、ワークスペースの制御権を取得してください。",
         "browser.error.not_signed_in": "サインインしていないため、ブラウザーサービスを利用できません。"
     }
 }

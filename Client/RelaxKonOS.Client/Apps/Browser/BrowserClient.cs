@@ -1,5 +1,5 @@
 using IBrowserData = RelaxKonOS.AppSDK.IBrowserData;
-using System.Net.Http.Headers;
+using RelaxKonOS.Protocol.Workspace;
 using System.Net.Http.Json;
 using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Client.Services.Auth;
@@ -10,7 +10,7 @@ namespace RelaxKonOS.Client.Apps.Browser;
 
 /// <summary>IBrowserData 的 typed HttpClient 实现。
 /// 不 mutate HttpClient.BaseAddress，每个请求用 <see cref="IAuthSession.EffectiveBaseUrl"/> 构造绝对 URI（避免共享实例并发竞态）。
-/// Authorization 头从 <see cref="IAuthSession.Tokens"/> 取；未登录抛 <see cref="InvalidOperationException"/>。
+/// 请求及刷新重试绑定到同一登录和传输地址，切换后丢弃旧结果。
 /// 失败读 ProblemDetails 抛 <see cref="RelaxKonOsAuthException"/>（与 <see cref="RelaxKonOsClient"/> / ExplorerClient 同源）。</summary>
 public sealed class BrowserClient : IBrowserData
 {
@@ -36,12 +36,8 @@ public sealed class BrowserClient : IBrowserData
         => SendAsync<BookmarkDto>(HttpMethod.Post, BrowserApiRoutes.BookmarksCreate,
             body: new CreateBookmarkRequest(title, url), ct: ct);
 
-    public async Task DeleteBookmarkAsync(Guid id, CancellationToken ct = default)
-    {
-        using var resp = await SendRawAsync(HttpMethod.Delete,
-            BrowserApiRoutes.BookmarksDelete.Replace("{id}", id.ToString("D")), ct: ct);
-        await EnsureSuccessAsync(resp, ct);
-    }
+    public Task DeleteBookmarkAsync(Guid id, CancellationToken ct = default) =>
+        DeleteAsync(BrowserApiRoutes.BookmarksDelete.Replace("{id}", id.ToString("D")), ct);
 
     public Task<BrowserBackup> BackupBookmarksAsync(CancellationToken ct = default) =>
         SendAsync<BrowserBackup>(HttpMethod.Post, BrowserApiRoutes.Backup, ct: ct);
@@ -49,11 +45,8 @@ public sealed class BrowserClient : IBrowserData
     public Task<BrowserRestoreResult> RestoreBookmarksAsync(BrowserBackup backup, CancellationToken ct = default) =>
         SendAsync<BrowserRestoreResult>(HttpMethod.Post, BrowserApiRoutes.Restore, body: backup, ct: ct);
 
-    public async Task ClearBookmarksAsync(CancellationToken ct = default)
-    {
-        using var resp = await SendRawAsync(HttpMethod.Delete, BrowserApiRoutes.BookmarksClear, ct: ct);
-        await EnsureSuccessAsync(resp, ct);
-    }
+    public Task ClearBookmarksAsync(CancellationToken ct = default) =>
+        DeleteAsync(BrowserApiRoutes.BookmarksClear, ct);
 
     public Task<IReadOnlyList<HistoryEntryDto>> ListHistoryAsync(int offset = 0, int limit = BrowserQueryLimits.DefaultPageSize, CancellationToken ct = default)
         => SendAsync<IReadOnlyList<HistoryEntryDto>>(HttpMethod.Get, BrowserApiRoutes.History + $"?offset={BrowserQueryLimits.Offset(offset)}&limit={BrowserQueryLimits.PageSize(limit)}", ct: ct);
@@ -62,37 +55,54 @@ public sealed class BrowserClient : IBrowserData
         => SendAsync<HistoryEntryDto>(HttpMethod.Post, BrowserApiRoutes.HistoryCreate,
             body: new CreateHistoryEntryRequest(title, url), ct: ct);
 
-    public async Task DeleteHistoryAsync(Guid id, CancellationToken ct = default)
-    {
-        using var resp = await SendRawAsync(HttpMethod.Delete,
-            BrowserApiRoutes.HistoryDelete.Replace("{id}", id.ToString("D")), ct: ct);
-        await EnsureSuccessAsync(resp, ct);
-    }
+    public Task DeleteHistoryAsync(Guid id, CancellationToken ct = default) =>
+        DeleteAsync(BrowserApiRoutes.HistoryDelete.Replace("{id}", id.ToString("D")), ct);
 
-    public async Task ClearHistoryAsync(CancellationToken ct = default)
-    {
-        using var resp = await SendRawAsync(HttpMethod.Delete, BrowserApiRoutes.HistoryClear, ct: ct);
-        await EnsureSuccessAsync(resp, ct);
-    }
+    public Task ClearHistoryAsync(CancellationToken ct = default) =>
+        DeleteAsync(BrowserApiRoutes.HistoryClear, ct);
 
-    // ---- helpers（与 ExplorerClient 同模式，保持一致的错误处理与 query 拼接）----
+    private Task DeleteAsync(string route, CancellationToken ct) =>
+        SendBoundAsync(HttpMethod.Delete, route, null, async (response, token) =>
+        {
+            await EnsureSuccessAsync(response, token);
+            return true;
+        }, ct);
 
-    private async Task<T> SendAsync<T>(HttpMethod method, string route,
-        (string Key, string? Value)? query = null, object? body = null, CancellationToken ct = default)
-    {
-        using var resp = await SendRawAsync(method, route, query, body, ct);
-        return await ReadAsync<T>(resp, ct);
-    }
+    private Task<T> SendAsync<T>(HttpMethod method, string route, object? body = null, CancellationToken ct = default) =>
+        SendBoundAsync(method, route, body, ReadAsync<T>, ct);
 
-    private async Task<HttpResponseMessage> SendRawAsync(HttpMethod method, string route,
-        (string Key, string? Value)? query = null, object? body = null, CancellationToken ct = default)
+    private async Task<T> SendBoundAsync<T>(HttpMethod method, string route, object? body,
+        Func<HttpResponseMessage, CancellationToken, Task<T>> read, CancellationToken ct)
     {
-        var serverUrl = RequireSession();
-        using var req = new HttpRequestMessage(method, BuildUri(serverUrl, route, query));
-        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _session.Tokens!.AccessToken);
-        if (body is not null)
-            req.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
-        return await _http.SendAsync(req, ct);
+        var login = _session.CurrentSession;
+        var service = _session.ServiceId;
+        var origin = _session.EffectiveBaseUrl;
+        bool Current() => login is not null && _session.State == AuthSessionState.Authenticated &&
+            ReferenceEquals(_session.CurrentSession, login) && _session.ServiceId == service &&
+            _session.EffectiveBaseUrl == origin && _session.CurrentUser?.Id == login.UserId &&
+            _session.CurrentDevice?.Id == login.DeviceId && _session.CurrentWorkspace?.Id == login.WorkspaceId &&
+            (method == HttpMethod.Get || _session.AssignedRole == DeviceRole.Controller);
+        void Check()
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!Current()) throw new InvalidOperationException(LocalizedText.Get("browser.error.not_signed_in"));
+        }
+
+        if (method != HttpMethod.Get && _session.State == AuthSessionState.Authenticated &&
+            _session.AssignedRole != DeviceRole.Controller)
+            throw new InvalidOperationException(LocalizedText.Get("browser.error.control_required"));
+        Check();
+        if (string.IsNullOrWhiteSpace(service) || string.IsNullOrWhiteSpace(origin))
+            throw new InvalidOperationException(LocalizedText.Get("browser.error.not_signed_in"));
+        using var request = new HttpRequestMessage(method, new Uri(new Uri(origin, UriKind.Absolute), route.TrimStart('/')));
+        AuthenticatedHttpHandler.BindLogin(request, _session, Current);
+        if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
+        Check();
+        using var response = await _http.SendAsync(request, ct);
+        Check();
+        var result = await read(response, ct);
+        Check();
+        return result;
     }
 
     private static async Task<T> ReadAsync<T>(HttpResponseMessage resp, CancellationToken ct)
@@ -100,22 +110,6 @@ public sealed class BrowserClient : IBrowserData
         if (!resp.IsSuccessStatusCode) await EnsureSuccessAsync(resp, ct);
         return await resp.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, ct)
             ?? throw new RelaxKonOsAuthException(NoBodyProblem());
-    }
-
-    private string RequireSession()
-    {
-        if (_session.State != AuthSessionState.Authenticated || _session.Tokens is null || _session.EffectiveBaseUrl is null)
-            throw new InvalidOperationException(LocalizedText.Get("browser.error.not_signed_in"));
-        return _session.EffectiveBaseUrl;
-    }
-
-    private static Uri BuildUri(string serverUrl, string route, (string Key, string? Value)? query = null)
-    {
-        var baseUri = new Uri(serverUrl, UriKind.Absolute);
-        var uri = new Uri(baseUri, route.TrimStart('/'));
-        if (query is null || string.IsNullOrEmpty(query.Value.Value)) return uri;
-        var qb = Uri.EscapeDataString(query.Value.Key) + "=" + Uri.EscapeDataString(query.Value.Value!);
-        return new UriBuilder(uri) { Query = qb }.Uri;
     }
 
     private static async Task EnsureSuccessAsync(HttpResponseMessage resp, CancellationToken ct)
