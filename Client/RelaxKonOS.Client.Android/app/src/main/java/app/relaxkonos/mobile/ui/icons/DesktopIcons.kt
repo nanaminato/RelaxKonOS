@@ -96,6 +96,9 @@ object DesktopIcons {
     val tunnels = R.drawable.ic_fluent_tunnels
 
     @DrawableRes
+    val database = R.drawable.ic_app_database
+
+    @DrawableRes
     val smb = R.drawable.ic_fluent_smb
 
     @DrawableRes

@@ -144,6 +144,7 @@ private val serverFeatureLabels = listOf(
     ServerCapabilities.EVENT_ALERTS to R.string.server_feature_alerts,
     ServerCapabilities.BACKUP_RECOVERY to R.string.server_feature_backup_recovery,
     ServerCapabilities.POSIX_PERMISSIONS to R.string.server_feature_posix_permissions,
+    ServerCapabilities.DATABASE to R.string.database_title,
     ServerCapabilities.FILE_SERVICES to R.string.server_feature_file_services,
     ServerCapabilities.FIREWALL to R.string.server_feature_firewall,
     ServerCapabilities.PROXY to R.string.server_feature_proxy,

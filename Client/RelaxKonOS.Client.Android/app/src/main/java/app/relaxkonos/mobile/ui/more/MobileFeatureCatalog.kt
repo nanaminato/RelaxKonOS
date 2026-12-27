@@ -29,6 +29,7 @@ object MobileFeatureCatalog {
         MobileFeature(R.string.squid_title, R.string.squid_intro, DesktopIcons.proxy, Routes.MANAGE_SQUID, setOf(ServerCapabilities.GATEWAY_PROXY)),
         MobileFeature(R.string.mihomo_title, R.string.mihomo_intro, DesktopIcons.proxy, Routes.MANAGE_PROXY, setOf(ServerCapabilities.PROXY)),
         MobileFeature(R.string.proxy_server_title, R.string.proxy_server_intro, DesktopIcons.proxyServer, Routes.MANAGE_PROXY_SERVER, setOf(ServerCapabilities.PROXY_SERVER)),
+        MobileFeature(R.string.database_title, R.string.database_intro, DesktopIcons.database, Routes.MANAGE_DATABASE, setOf(ServerCapabilities.DATABASE)),
         MobileFeature(R.string.smb_title, R.string.smb_intro, DesktopIcons.smb, Routes.MANAGE_SMB, setOf(ServerCapabilities.FILE_SERVICES)),
         MobileFeature(R.string.firewall_title, R.string.firewall_intro, DesktopIcons.firewall, Routes.MANAGE_FIREWALL, setOf(ServerCapabilities.FIREWALL)),
         MobileFeature(R.string.tailscale_title, R.string.tailscale_intro, DesktopIcons.tunnels, Routes.MANAGE_TAILSCALE, setOf(ServerCapabilities.TAILSCALE)),

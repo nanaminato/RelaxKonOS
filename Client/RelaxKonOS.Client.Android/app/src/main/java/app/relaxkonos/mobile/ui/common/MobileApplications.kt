@@ -51,6 +51,9 @@ internal fun mobileApplications(capabilities: Set<String>, privilegedOperations:
         if (discoverable.contains(ServerCapabilities.TUNNELS)) {
             add(entry(R.string.tunnels_title, R.string.tunnels_subtitle, DesktopIcons.tunnels, { openRoute(Routes.MANAGE_TUNNELS) }))
         }
+        if (ServerCapabilities.DATABASE in discoverable) {
+            add(entry(R.string.database_title, R.string.database_intro, DesktopIcons.database, { openRoute(Routes.MANAGE_DATABASE) }))
+        }
         if (discoverable.contains(ServerCapabilities.FILE_SERVICES)) {
             add(entry(R.string.smb_title, R.string.smb_intro, DesktopIcons.smb, { openRoute(Routes.MANAGE_SMB) }))
         }

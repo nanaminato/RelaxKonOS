@@ -39,6 +39,7 @@
 | [Squid HTTP 代理网关](features/Squid.md) | 监听、ACL、HTTP parent、代理账号、软件包安装／卸载、校验发布与操作恢复 |
 | [代理服务端](features/ProxyServer.md) | sing-box 入站、签名版本目录与计划、事务恢复、发布与回滚、凭据、二维码与订阅 |
 | [Mihomo 代理管理器](features/Proxy.md) | 运行时安装、配置、订阅、节点与操作恢复 |
+| [数据库](features/Databases.md) | PostgreSQL 与 MySQL 实例、连接测试和授权对象 |
 | [SMB 文件服务](features/Smb.md) | 安装、共享、权限、凭据与操作结果核实 |
 | [宿主防火墙](features/Firewall.md) | 状态、默认策略、规则、提权与变更结果核实 |
 | [Tailscale](features/Tailscale.md) | 远端宿主状态、设备列表、连接配置、首次登录与原操作恢复 |

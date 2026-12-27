@@ -43,6 +43,7 @@ internal fun missingModuleForRoute(route: String, capabilities: Set<String>, mod
         Routes.MANAGE_MONITOR -> ServerCapabilities.METRICS
         Routes.MANAGE_DEPLOYMENTS -> ServerCapabilities.APPLICATION_DEPLOYMENTS
         Routes.MANAGE_TUNNELS -> ServerCapabilities.TUNNELS
+        Routes.MANAGE_DATABASE -> ServerCapabilities.DATABASE
         Routes.MANAGE_SMB -> ServerCapabilities.FILE_SERVICES
         Routes.MANAGE_SQUID -> ServerCapabilities.GATEWAY_PROXY
         else -> return null

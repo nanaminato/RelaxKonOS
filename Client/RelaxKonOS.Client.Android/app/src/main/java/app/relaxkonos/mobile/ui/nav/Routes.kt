@@ -29,6 +29,7 @@ object Routes {
     const val MANAGE_TUNNELS = "manage/tunnels"
     const val MANAGE_DOCKER_RESOURCES = "manage/docker/resources"
     const val MANAGE_DOCKER_CONTROL = "manage/docker/control"
+    const val MANAGE_DATABASE = "manage/database"
     const val MANAGE_SMB = "manage/smb"
     const val MANAGE_FIREWALL = "manage/firewall"
     const val MANAGE_TAILSCALE = "manage/tailscale"
