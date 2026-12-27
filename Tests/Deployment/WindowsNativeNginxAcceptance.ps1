@@ -12,6 +12,101 @@ if (!(Get-Command Invoke-FixtureRequest -CommandType Function -ErrorAction Silen
     !$ConfirmMachineChanges -or !$headers.Authorization -or
     (Test-Path -LiteralPath $homePath) -or (Get-Process nginx -ErrorAction SilentlyContinue) -or
     (Get-Service nginx -ErrorAction SilentlyContinue)) { throw 'Expected the clean, authenticated fixture.' }
+function Test-DisabledNginxEdits([string]$Instance) {
+    $recovery = Join-Path $env:ProgramData 'RelaxKonOS-NginxNative'
+    if (Test-Path -LiteralPath $recovery) { throw 'Existing Nginx journal.' }
+    $policy = "$homePath\conf\relaxkonos-publish.json"
+    $endpoint = "$native/$Instance/sites"
+    $rules = @{ First='first.example.test'; Second='second.example.test'; DefaultHost='fallback.example.test'
+        Port=18280; AlternatePort=18281; ExecutableSha256=(Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant() }
+    $original = @'
+worker_processes 1;
+events {}
+http {
+    server { listen 127.0.0.1:18280; listen 127.0.0.1:18281; server_name fallback.example.test; root fallback; }
+    # keep spacing and comments
+    server { listen 127.0.0.1:18280; server_name first.example.test; root site; }
+}
+'@
+    function Read-Offer([bool]$Allowed) {
+        $projection = Invoke-FixtureRequest $endpoint
+        $row = $projection.items[1]
+        $offers = @($row.actions | Where-Object { $_.action -in 'previewName','previewPort' -and $_.availability -eq 'allowed' })
+        if ($projection.summary.outcome -ne 'complete' -or !$projection.revision -or $projection.items.Count -ne 2 -or
+            $offers.Count -ne (2 * [int]$Allowed) -or $projection.items[0].actions.action -contains 'previewName' -or
+            ($projection | ConvertTo-Json -Depth 12) -match 'nginx\.conf\b|ExecutableSha256|keep spacing') { throw "Unexpected edit offer $($offers.Count)." }
+        return $row
+    }
+    function New-Review([string]$Name, [int]$Port) {
+        $row = Read-Offer $true
+        $patch = if ($Name) { @{kind='serverName';fieldRef=$row.names[0].fieldRef;name=$Name} }
+                 else { @{kind='listenPort';fieldRef=$row.listeners[0].fieldRef;port=$Port} }
+        $intent = @{kind='update';siteRef=$row.siteRef;expectedRevision=$row.revision;changes=@($patch)}
+        $preview = Invoke-FixtureRequest "$endpoint/preview" $intent
+        if ($preview.requiresReload -or !$preview.reviewId -or $preview.expectedRevision -cne $row.revision) { throw 'Unexpected review.' }
+        return @{intent=$intent;reviewId=$preview.reviewId;operationId=[guid]::NewGuid().ToString('D')}
+    }
+    function Confirm-Edit($Request, [string]$Expected) {
+        $result = Invoke-FixtureRequest $endpoint $Request
+        if ($result.outcome -cne 'diskVerified' -or $result.operationId -ne $Request.operationId -or
+            !$result.switched -or !$result.validationPassed -or $null -ne $result.reloadConfirmed -or
+            $null -ne $result.probePassed) { throw "Unexpected apply outcome $($result.outcome)" }
+        $again = Invoke-FixtureRequest $endpoint $Request
+        $read = Invoke-FixtureRequest "$native/operations/$($Request.operationId)"
+        if (($result | ConvertTo-Json) -cne ($again | ConvertTo-Json) -or ($result | ConvertTo-Json) -cne ($read | ConvertTo-Json) -or
+            ![Linq.Enumerable]::SequenceEqual([IO.File]::ReadAllBytes($config),[Text.Encoding]::UTF8.GetBytes($Expected)) -or
+            (Get-Acl -LiteralPath $config).Sddl -cne $rights -or (Get-Service nginx).Status -ne 'Stopped' -or
+            (Get-Process nginx -ErrorAction SilentlyContinue)) { throw 'Receipt, config, ACL or service drift.' }
+        Write-Output "PASS Windows diskVerified $($Request.intent.changes[0].kind) $($Request.operationId) replay, readback, exact bytes, ACL and stopped service"
+    }
+    [IO.File]::WriteAllText($config, $original)
+    $rights = (Get-Acl -LiteralPath $config).Sddl
+    $null = Read-Offer $false
+    $journal = New-Item -Path $recovery -ItemType Directory
+    try {
+        Set-Acl -LiteralPath $recovery -AclObject $acl
+        [IO.File]::WriteAllText($policy, ($rules | ConvertTo-Json -Compress))
+        $stale = New-Review $rules.Second
+        if (!$ExerciseManagement) {
+            Invoke-FixtureRequest $endpoint $stale 403 'webserver.elevation_required'
+            Invoke-FixtureRequest "$native/operations/$($stale.operationId)" $null 404
+            if ((Get-ChildItem -LiteralPath $recovery -Force) -or [IO.File]::ReadAllText($config) -cne $original) {
+                throw 'Ordinary user reached the writer.'
+            }
+            $sentinel = New-Item -Path "$recovery\fixture" -ItemType File
+            try {
+                Invoke-FixtureRequest "$native/operations/$([guid]::NewGuid().ToString('D'))" $null 503
+                if (Test-Path -LiteralPath "$recovery\.journal.key") { throw 'Read created a replacement key.' }
+            } finally { Remove-Item -LiteralPath $sentinel.FullName }
+            Write-Output 'PASS ordinary account denied before any journal or configuration write, empty history 404 and unreadable history 503'
+            return
+        }
+        [IO.File]::AppendAllText($config, "`n# changed")
+        Invoke-FixtureRequest $endpoint $stale 409
+        if (![IO.File]::ReadAllText($config).EndsWith('# changed')) { throw 'External edit overwritten.' }
+        [IO.File]::WriteAllText($config, $original)
+        $change = New-Review $rules.Second
+        $rules.ExecutableSha256 = '0' * 64
+        [IO.File]::WriteAllText($policy, ($rules | ConvertTo-Json -Compress))
+        $null = Read-Offer $false
+        Invoke-FixtureRequest $endpoint $change 403
+        $rules.ExecutableSha256 = (Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant()
+        [IO.File]::WriteAllText($policy, ($rules | ConvertTo-Json -Compress))
+        Write-Output 'PASS no-policy read-only, stale config conflict and changed binary pin denied'
+        $renamed = $original.Replace($rules.First,$rules.Second)
+        Confirm-Edit (New-Review $rules.Second) $renamed
+        $moved = $renamed.Replace("18280; server_name $($rules.Second)", "18281; server_name $($rules.Second)")
+        Confirm-Edit (New-Review '' 18281) $moved
+        Confirm-Edit (New-Review '' 18280) $renamed
+        Confirm-Edit (New-Review $rules.First) $original
+        if ((Test-Path "$recovery\pending") -or (Get-ChildItem $recovery -Directory)) { throw 'Operation still pending.' }
+    } finally {
+        if ($journal.FullName -cne $recovery -or (Test-Path "$recovery\pending") -or
+            ((Get-Item -LiteralPath $recovery).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            (Get-ChildItem -LiteralPath $recovery -Recurse -Force -Attributes ReparsePoint)) { throw 'Inspect journal before cleanup.' }
+        Remove-Item -LiteralPath $recovery -Force -Recurse
+    }
+}
 function Assert-EmptyNginx {
     $inventory = Invoke-FixtureRequest $native
     if ($inventory.summary.outcome -cne 'complete' -or $null -eq $inventory.items -or $inventory.items.Count) {
@@ -230,6 +325,7 @@ try {
         if ($disk.items.Count -ne 2 -or !$disk.revision -or $disk.items[1].names[0].value -cne 'next.example.test' -or
             (Get-Process nginx -ErrorAction SilentlyContinue)) { throw 'Stopped definition did not resolve from disk.' }
         Write-Output 'PASS absent launch evidence unavailable, stopped SCM definition verified, stale running reference refused.'
+        if ($ExerciseNativeNginxWrites) { Test-DisabledNginxEdits $stopped.items[0].instanceRef }
     } finally {
         $currentService = Get-CimInstance Win32_Service -Filter "Name='nginx'"
         if ($currentService.PathName -cne $definition -or $currentService.State -ne 'Stopped') { throw 'Test registration changed.' }

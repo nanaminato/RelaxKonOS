@@ -15,6 +15,7 @@ param(
     [switch]$ReceiveBookmarkTransfer,
     [switch]$ReceiveSubscriptionTransfer,
     [string]$NativeNginxArchive,
+    [switch]$ExerciseNativeNginxWrites,
     [switch]$ConfirmNativePurgeAndReinstall,
     [switch]$ConfirmPurgeAndReinstall,
     [string]$BundlePath,
@@ -46,6 +47,9 @@ function Assert-FixtureServer {
     return $server.ProcessId
 }
 $initialPid = Assert-FixtureServer
+if ($ExerciseNativeNginxWrites -and (!$NativeNginxArchive -or ($PSBoundParameters.Keys | Where-Object {
+    $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseNativeNginxWrites','NativeNginxArchive','ExerciseManagement'
+}))) { throw 'Use a separate system Nginx edit fixture.' }
 if ($ExerciseIdentityRestart -and ($PSBoundParameters.Keys | Where-Object {
     $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseIdentityRestart'
 })) { throw 'Use an independent account restart fixture.' }
@@ -516,7 +520,7 @@ function Invoke-FrpcAccessChecks([pscredential]$Credential) {
 function Invoke-ShareChecks([pscredential]$Credential) {
     if ($NativeNginxArchive) { Invoke-FixtureRequest 'webservers/native' $null 401 }
     $refresh = Connect-FixtureUser
-    if ($ConfirmNativePurgeAndReinstall) {
+    if ($ConfirmNativePurgeAndReinstall -or $ExerciseNativeNginxWrites) {
         try {
             & "$PSScriptRoot\WindowsNativeNginxAcceptance.ps1" -Archive $NativeNginxArchive
         } finally {

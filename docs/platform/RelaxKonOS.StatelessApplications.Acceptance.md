@@ -4005,3 +4005,34 @@ Windows 11 Home 隔离虚拟机，WindowsSystem，`0.3.0-dev.stateless300`。验
 | certificate-replay-300.log | `79c176cf88c1bb3d4161d5048b158512e5e59bfc0f8408a09a4c44b97c216918` |
 | purge-ledger-cli-300.log | `46815c55f73c67673010d378517d66b9f7594ff80f5af472cb1669274fffbb4f` |
 | host-storage-300.log | `9fa4ae6632a2f3a9685e268b03aeeb0045a8562228d0d781357c2435512e4834` |
+
+<a id="nginx-native-302"></a>
+### 2026-12-28 · 301–302 · Windows 系统版独立 Nginx 停服变更
+
+Windows 11 Home 隔离虚拟机，`windowsSystem`，正式 Core、系统 Helper 与本机回环 HTTP。Core 路由、事务代码和系统 Helper 授权均有变更，且初始无安装，两轮分别全新安装并按安装号清空。302 生产代码见 `d35d1727c`。301 与 302 安装包 SHA-256 分别为 `2fb14759ffefdb2f8fac2903b333480356e3b36a0d4279cfdda6032ae4271b39` 和 `b7dde4ce733c90b84c97543e5184cfb491df864db0430151334de45ad23b267c`。Nginx 1.30.6 压缩包为 `c6ee35edb0a861063323f709192ae50d1eefaf2ea7d00678bd2b22d8542dc61e`，程序为 `fb41500aa2508f3d9f791e0888c75cacdbf21cd904826ae42a577e762e5858f5`。
+
+用 `Tests/Deployment/WindowsSmbServiceAcceptance.ps1` 指定 `-NativeNginxArchive`、`-ExerciseNativeNginxWrites -ConfirmMachineChanges`，普通临时用户跑一次，增加 `-ExerciseManagement` 以管理员再跑一次。均经真实登录与管道操作。
+
+- 301 首轮把权限名中的 `nginx.config` 误判为配置路径泄露。收紧断言后又发现宿主管理员已有写权限，拒绝用例改用普通账号。此时写入确实返回 403，空历史却误报 200。管理员往返变更通过。
+- 302 普通账号写入返回 403，配置和空目录不变。空目录查询返回 404，模拟目录有历史但无密钥时返回 503，查询未生成密钥。管理员验证无策略只读、预览后外改冲突、程序摘要不符时拒绝。
+- 两种身份均复查未登记双站点外部改名、重载前后真实流量、错误 PID、越界 include、第二主进程、停服 SCM 来源、禁缓存及三条旧接口 404。写入只对已停止且禁用的独立服务进行。下表每一项均为 `diskVerified`，按原号读取和重放成功，逐次检查文件字节、ACL 及停服状态。
+
+| 版次 | 域名切换 | 端口切换 | 端口恢复 | 域名恢复 |
+| --- | --- | --- | --- | --- |
+| 301 | `e21d3f04-216d-4b1d-aa3a-41f58093134e` | `c1f1db61-2a88-4162-a5d7-52ec9c78e528` | `1425270d-b296-4820-8974-5d28ad6e68b4` | `093c22de-ec3d-41c9-8f86-b503f531bbd7` |
+| 302 | `5e07261c-3693-4fe3-bfb6-6bb7a31b32ef` | `f701eb7f-0cc8-4ca6-a30c-f501d657183f` | `436edc9b-5f6c-42f1-825d-55cc3dc7ca08` | `81505922-dc34-4275-b666-85c12ee5d330` |
+
+临时用户、配置文件、外部 Nginx 和专用日志目录在卸载前由测试清理。301 和 302 清空计划分别为 `uplan-a37450ceae33443e83adf21ca131ce3e`、`uplan-079d1f67d24d4aa2971d4c144d4f153b`，均复查无平台服务、安装目录和测试暂存。开发机 Helper 构建和 `--nginx-native-only` 通过。本轮未覆盖外部日志跨卸载保留、中断核对、断电、客户端 UI、在线变更、Windows 个人版或 Windows Server。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| nginx301-run.log | `644380f14c508e948b98ac890ccb0796cce003264b79c71ec155f1a95186530b` |
+| nginx301-retry.log | `3dd20d42436876d3582767315942826515a9ba5043ba7af4ed31c6d3267c50fc` |
+| nginx301-ordinary.log | `e273e922b888ea9c46337003d4cbbb537b135be7bed8d3ae3bb53759c451fa92` |
+| nginx301-admin.log | `b8ec2e4acd3245557bfb3748b97c394757d01be7917441a837cd4eec63057831` |
+| nginx301-uninstall.log | `b906e39b098f6f4b7773a326497c5d117d9a758ff22a7dddc48c8baffab4af03` |
+| nginx301-clean.log | `a2824e8d2fa8baea75da3f9ba482f718b6efc85ed071575f7dc2c62488d13b80` |
+| nginx302-both.log | `d70f245439f31b28734396df58fb41544d9bfb173070f80cda6d52836ba012bd` |
+| nginx302-uninstall.log | `a7351e3da39751e7425168814204ccd90648042a8e5ec3157c943c73d6adcb81` |
+| nginx302-clean.log | `a2824e8d2fa8baea75da3f9ba482f718b6efc85ed071575f7dc2c62488d13b80` |
+| nginx301final.log | `d4f9b38a532a4a92aac0a5eccffc87c42e58b83454b9446cf1abbe743eb46519` |
