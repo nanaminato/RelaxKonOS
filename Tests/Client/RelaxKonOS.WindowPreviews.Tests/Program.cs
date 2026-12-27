@@ -165,6 +165,11 @@ var localization = new LocalizationService(settings, new SshDesktopSession(null!
 using var services = new ServiceCollection().AddSingleton(localization).AddSingleton(new SshDesktopSession(null!, new RelaxKonOS.Client.Services.ShellSettings(null!))).BuildServiceProvider();
 // The XAML localization extension resolves the host application's singleton provider.
 typeof(RelaxKonOS.Client.App).GetProperty(nameof(RelaxKonOS.Client.App.Services))!.SetValue(null, services);
+if (args is ["--nginx-live-handoff", var handoffServer])
+{
+    Environment.ExitCode = NativeSiteHandoffChecks.Run(handoffServer);
+    return;
+}
 if (args is ["--catalog-live-desktop", var liveCatalogServer, var liveCatalogPackage, var liveCatalogPhase]
     && liveCatalogPhase is "absent" or "install")
 {
