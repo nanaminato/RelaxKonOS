@@ -5,6 +5,7 @@
 param(
     [Parameter(Mandatory)][ValidatePattern('^rki-[0-9a-f]{32}$')][string]$ExpectedInstallationId,
     [switch]$ExerciseManagement,
+    [switch]$ExerciseFrpcAccess,
     [string]$NativeNginxArchive,
     [switch]$ConfirmNativePurgeAndReinstall,
     [switch]$ConfirmPurgeAndReinstall,
@@ -38,6 +39,9 @@ function Assert-FixtureServer {
 }
 $initialPid = Assert-FixtureServer
 if (Get-SmbShare | Where-Object { -not $_.Special }) { throw 'Expected no ordinary shares.' }
+if ($ExerciseFrpcAccess -and ($ExerciseManagement -or $NativeNginxArchive -or $ConfirmPurgeAndReinstall -or $ConfirmNativePurgeAndReinstall)) {
+    throw 'Use the dedicated FRPC access scenario on an empty host.'
+}
 if ($ConfirmNativePurgeAndReinstall -and (!$NativeNginxArchive -or $ExerciseManagement -or $ConfirmPurgeAndReinstall)) {
     throw 'Independent Nginx purge requires the archive and a separate ordinary-account run.'
 }
@@ -74,7 +78,7 @@ function Invoke-FixtureRequest([string]$Route, $Body = $null, [int]$Expected = 2
         if ($reason -cnotmatch '^[a-z0-9._-]{1,90}$') { throw "Missing denial reason at HTTP $Expected." }
         if ($reason -cne $Problem) { throw "Unexpected denial reason $reason." }
     }
-    if ($Expected -eq 200 -and ($Route.StartsWith("$smb/") -or $Route.StartsWith("webservers/native")) -and
+    if ($Expected -eq 200 -and ($Route.StartsWith("$smb/") -or $Route.StartsWith("webservers/native") -or $Route.StartsWith("tunnels/")) -and
         ($response.Headers['Cache-Control'] -join ',') -notmatch 'no-store') { throw 'Missing cache protection.' }
     if ($Expected -eq 200) { return ConvertFrom-Json -InputObject $json }
 }
@@ -263,6 +267,69 @@ function Assert-DetachedShare {
     }
 }
 
+function Invoke-FrpcAccessChecks([pscredential]$Credential) {
+    $route = 'tunnels/instance-access'
+    function Assert-Inventory([bool]$Missing) {
+        $view = Invoke-FixtureRequest 'tunnels/instances'
+        $issues = @($view.summary.sources | ForEach-Object { $_.issues } | Where-Object code -eq 'frpc.instanceUnavailable')
+        if ($view.items.Count -ne 0 -or $issues.Count -ne [int]$Missing -or
+            (($view.summary.outcome -eq 'complete') -eq $Missing)) {
+            throw "Unexpected FRPC inventory $($view.summary.outcome) issues $($issues.Count) for missing=$Missing"
+        }
+    }
+    function Get-ExactGrant([string]$Target) {
+        $result = Invoke-FixtureRequest 'privileged/elevation' @{capability='FrpcInstanceAccess';target=$Target}
+        if (!$result.elevated) { throw 'Expected exact elevation.' }
+    }
+    if (Get-Service -Name '*frpc*','*frps*') { throw 'Expected no FRP service.' }
+    $refresh = Connect-FixtureUser 'FRPC access'
+    try {
+        Assert-Inventory $false
+        $service = [guid]::NewGuid()
+        $request = [guid]::NewGuid()
+        $expires = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 300
+        $grant = @{serviceId=$service;requestId=$request;access='bind';expires=$expires;confirmed=$true}
+        Invoke-FixtureRequest "$route/grant" $grant 403
+        $changed = $grant.Clone()
+        $changed.access = 'publish'
+        Invoke-FixtureRequest "$route/grant" $changed 400
+        Get-ExactGrant "frpc/grant/$($service.ToString('N'))/$($request.ToString('N'))/bind/$expires"
+        $changed.access = 'read'
+        Invoke-FixtureRequest "$route/grant" $changed 403
+        $changed = $grant.Clone()
+        $changed.serviceId = [guid]::NewGuid()
+        Invoke-FixtureRequest "$route/grant" $changed 403
+        $issued = Invoke-FixtureRequest "$route/grant" $grant
+        if (!$issued.generation -or $issued.revoked -or (Invoke-FixtureRequest "$route/grant" $grant).generation -ne $issued.generation) {
+            throw 'Grant generation mismatch.'
+        }
+        Assert-Inventory $true
+        Write-Output "PASS Windows FRPC grant $($issued.generation), no publication, exact service and rights, missing instance withheld."
+        $revoke = @{serviceId=$service;generation=$issued.generation;confirmed=$true}
+        Invoke-FixtureRequest "$route/revoke" $revoke 403
+        Get-ExactGrant "frpc/revoke/$($service.ToString('N'))/$(([guid]$issued.generation).ToString('N'))"
+        if (!(Invoke-FixtureRequest "$route/revoke" $revoke).revoked) { throw 'Expected revocation.' }
+        Invoke-FixtureRequest "$route/grant" $grant 409
+        Assert-Inventory $false
+        Write-Output 'PASS Windows FRPC revocation removed pending observation and refused grant replay.'
+        $first = $headers.Authorization
+        $secondRefresh = Connect-FixtureUser 'FRPC successor'
+        $second = $headers.Authorization
+        try {
+            Assert-Inventory $false
+            $headers.Authorization = $first
+            Assert-Inventory $false
+            Invoke-FixtureRequest "$route/grant" $grant 403
+            Invoke-FixtureRequest "$route/revoke" $revoke 403
+            Write-Output 'PASS prior Windows controller can still observe but cannot grant or revoke.'
+        } finally {
+            $headers.Authorization = $second
+            Invoke-FixtureRequest 'auth/logout' @{refreshToken=$secondRefresh} 204
+            $headers.Authorization = $first
+        }
+    } finally { Invoke-FixtureRequest 'auth/logout' @{refreshToken=$refresh} 204 }
+}
+
 function Invoke-ShareChecks([pscredential]$Credential) {
     if ($NativeNginxArchive) { Invoke-FixtureRequest 'webservers/native' $null 401 }
     $refresh = Connect-FixtureUser
@@ -405,6 +472,11 @@ function Remove-TestIdentity($Account) {
     Disable-LocalUser -SID $id
     try {
         $profile = Get-CimInstance Win32_UserProfile -Filter "SID='$($id.Value)'"
+        # The host can still be releasing the last logon handle after logout.
+        for ($i = 0; $profile.Loaded -and $i -lt 60; $i++) {
+            Start-Sleep -Milliseconds 250
+            $profile = Get-CimInstance Win32_UserProfile -Filter "SID='$($id.Value)'"
+        }
         if ($profile) {
             $expected = Join-Path "$env:SystemDrive\Users" $Account.Name
             if ($profile.Special -or $profile.Loaded -or $profile.LocalPath -ne $expected -or
@@ -435,8 +507,9 @@ try {
     $profile = Get-CimInstance Win32_UserProfile -Filter "SID='$($testUser.SID.Value)'"
     if ($process.ExitCode -notin @(0, -1073741502) -or !$profile -or $profile.Special -or
         $profile.LocalPath -ne "$env:SystemDrive\Users\$testName") { throw 'Profile registration failed.' }
-    if ($ExerciseManagement) { Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $testUser }
-    Invoke-ShareChecks $credential
+    if ($ExerciseManagement -or $ExerciseFrpcAccess) { Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $testUser }
+    if ($ExerciseFrpcAccess) { Invoke-FrpcAccessChecks $credential }
+    else { Invoke-ShareChecks $credential }
 } finally {
     $headers.Clear()
     $secure.Dispose()

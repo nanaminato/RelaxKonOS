@@ -2192,3 +2192,26 @@ Windows 11 Home 虚拟机，从没有预装服务、Nginx 和普通共享的环�
 | apk233.log | `c835a2500f942c19a3db0d6a9211360abf69333d5596e838f67b696c2f557806` |
 | app-debug.apk | `4ae80c9e13e23e96547e7d32017780ee1d3bdf07d61e9cf338dc6493d059397a` |
 | app-debug-androidTest.apk | `c2a0151fc10fee202bbcf68af9d2648ede59cacaf8a156fb4127fc663d6e89ff` |
+
+## 234 版 Windows 系统版 FRPC 服务授权
+
+Windows 11 Home 隔离虚拟机使用 Windows x64 `0.3.0-dev.stateless234`，Server 包 SHA-256 为 `4934219244af0617a9def860735958d12011b4600c92569a494b56b64431d1f4`。改动位于 Core 注册的 FRPC 管理路由，虚拟机原先没有安装平台服务。完整安装后回环健康检查通过，安装编号 `rki-a112da9523a865e69a1e2005019af5b5`。实现提交 `535dba07f`。
+
+### WindowsSystem 通过项
+
+- [测试驱动](../../Tests/Deployment/WindowsSmbServiceAcceptance.ps1)使用 `-ExerciseFrpcAccess -ExpectedInstallationId <本次安装编号> -ConfirmMachineChanges` 独立场景。正式 Windows 登录创建控制会话。未按服务、请求、权限和到期时间提权时拒绝授权。Windows 拒绝独立发布权限。绑定权限申请不能换成读取权限或其他服务。以同一请求再次提交返回原代次。缺失服务返回 `frpc.instanceUnavailable`，清单没有虚构实例。按原代次提权后撤销访问，清单恢复完整且为空，原请求重放返回 409。新控制端登录后，旧会话可读，授予和撤销均返回 403。
+- 首次授权代次 `21e07242-5ce6-4365-87e5-1703056a49e4`，退出时配置文件仍在使用，测试因清理失败退出。核实该配置文件的 SID、路径、创建时间、卸载状态及账号已移除后单独清理。测试增加最多 15 秒等待，保留原目录与身份检查。复验授权代次 `9979f65b-8f9e-4609-a0f8-3f5c26246327`，账号和配置文件自动清理通过。
+- 清空回执 `uplan-352f854ffebd422e9b246de551902164` 完成六步。验证程序和数据根目录、平台服务、测试账号及配置文件均不存在。本轮临时工作目录已移除。本机 `--frpc-lifecycle-only` 通过，含服务归属与权限矩阵、状态、绑定竞态、事务补偿和回执重查。
+
+### 未通过及未测项
+
+[独立服务驱动](../../Tests/Deployment/IndependentServices.Acceptance/README.md)通过生产 Helper 请求 `setup-frp`，安装返回 `ManagedRuntime/Frpc/Install: InternalError`。Windows x64 FRP v0.71.0 归档与官方发布页 SHA-256 一致，值为 `9e5062e3e5cf07e67144a3a4acf175ef6a2486f3605dd6cf288bae34ab39819f`。虚拟机 Defender 在 2026-12-27 06:31:38 UTC 和 06:31:41 UTC 对安装临时目录中的 `frps.exe` 记录事件 1116 和 1117，检测名称为 `Trojan:Win32/Kepavll!rfn`，处置事件错误码为 0。未判定是否误报。停止使用该包，未调整防护策略，已移除本机和虚拟机测试副本。未注册 FRP 服务，未发现 FRP 进程或对应监听。
+
+WindowsSystem 的运行中 SCM 服务、进程与 ACL 核实、真实配置读取、实际绑定和隧道流量均未通过实机验收。WindowsUser、LinuxSystem 和 LinuxUser 未在本版重测。WindowsUser 仍需在非管理员桌面确认 UAC。
+
+| 本机 artifacts 日志 | SHA-256 |
+| --- | --- |
+| frpc234.log | `5dc18251c470c395b0283e243136987d67a73d721b248d36873320173117b0c1` |
+| frp-access234-1.log | `26c44c4c0edb90365918b7fe1472291d67d71fdb312296e2cfc0533b158108b8` |
+| frp-access234-2.log | `35cdbbaf88577b7aa8634a3bbb809093272cdf8fc0a19bb7c614d1fb3b8bfb4e` |
+| purge234.log | `8edc1f9a6ef55681d6fde23fdbaca140daf6a8ae2c2c003bfaef0ba3d305a5a0` |
