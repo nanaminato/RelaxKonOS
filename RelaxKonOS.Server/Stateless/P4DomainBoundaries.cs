@@ -59,19 +59,6 @@ internal sealed record ExternalMihomoView(string ActiveYamlDigest, bool ControlA
     internal static ExternalMihomoView FromRuntimeOnly(string yamlDigest, bool apiReachable) => new(yamlDigest, apiReachable, []);
 }
 
-internal sealed record ProxyServerCredentialState(Guid CredentialId, DateTimeOffset ExpiresAtUtc, bool Revoked);
-
-internal static class ProxyServerIndependenceBoundary
-{
-    // Crossing expiry while Server is stopped still denies access; old backup never revives revoked credentials.
-    internal static bool IsAccessPermitted(ProxyServerCredentialState credential, DateTimeOffset nowUtc,
-        IReadOnlySet<Guid> durableRevocations) =>
-        !credential.Revoked && !durableRevocations.Contains(credential.CredentialId) && credential.ExpiresAtUtc > nowUtc;
-
-    internal static bool CanSafelyUninstallPlatform(bool hasExpiringCredentials, bool independentExpiryEnforcerActive) =>
-        !hasExpiringCredentials || independentExpiryEnforcerActive;
-}
-
 // --- C07 Browser & C08 EventAlerts ---
 internal sealed record BrowserBookmark(string Title, string Url);
 internal sealed record BrowserExportBundle(IReadOnlyList<BrowserBookmark> Bookmarks);

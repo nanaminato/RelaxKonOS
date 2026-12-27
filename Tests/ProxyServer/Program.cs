@@ -201,6 +201,14 @@ try
     var receiptBefore = helper.Receipt;
     try
     {
+        await store.WriteAsync(timedState, default);
+        Check((await timed.ReadAsync(default)).Credentials.Single().Applied, "Grant is active before its deadline");
+        clock.Now = deadline;
+        Check(!(await timed.ReadAsync(default)).Credentials.Single().Applied, "Grant is inactive at its exact deadline");
+        clock.Now = start;
+        var duplicate = timedState.Credentials.Single();
+        await store.WriteAsync(timedState with { Credentials = [duplicate, duplicate] }, default);
+        Check((await timed.ReadAsync(default)).Credentials.All(c => !c.Applied), "Ambiguous grant is never shown as applied");
         await store.WriteAsync(authorized with
         {
             Subscriptions = [authorized.Subscriptions.Single() with { ExpiresAt = deadline }]

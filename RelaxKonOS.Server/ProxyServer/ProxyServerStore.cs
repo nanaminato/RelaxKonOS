@@ -13,7 +13,10 @@ public sealed record StoredPrincipal(Guid Id, string DisplayName, string? RelaxK
 
 /// <summary>A principal's secret and every inbound it may use. The value never leaves the Server except as an export.</summary>
 public sealed record StoredCredential(
-    Guid Id, Guid PrincipalId, string Name, Guid[] InboundIds, string Value, bool Enabled, DateTimeOffset? ExpiresAt);
+    Guid Id, Guid PrincipalId, string Name, Guid[] InboundIds, string Value, bool Enabled, DateTimeOffset? ExpiresAt)
+{
+    internal bool IsActiveAt(DateTimeOffset now) => Enabled && (ExpiresAt is null || ExpiresAt > now);
+}
 
 /// <summary>Only the hash of a subscription bearer token is persisted.</summary>
 public sealed record StoredSubscription(

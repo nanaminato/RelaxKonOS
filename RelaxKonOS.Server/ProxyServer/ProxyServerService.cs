@@ -47,9 +47,11 @@ public sealed class ProxyServerService(
             var state = await _publication.ReadStateAsync(ct);
             var status = await StatusAsync(ct);
             var hash = state.Published is null ? null : Hash(SingBoxConfiguration.Render(state.Published, false));
-            var applied = status.Applied && status.ConfigurationHash == hash;
+            var applied = state.Published != null && status.Applied && status.ConfigurationHash == hash;
+            var now = _clock.GetUtcNow();
+            var duplicateIds = state.Credentials.GroupBy(c => c.Id).Where(g => g.Skip(1).Any()).Select(g => g.Key).ToHashSet();
             var credentials = state.Credentials.Select(c => new ProxyServerCredential(c.Id, c.PrincipalId, c.Name,
-                c.InboundIds, c.Enabled, c.ExpiresAt, applied && c.Enabled && (c.ExpiresAt is null || c.ExpiresAt > _clock.GetUtcNow())
+                c.InboundIds, c.Enabled, c.ExpiresAt, applied && !duplicateIds.Contains(c.Id) && c.IsActiveAt(now)
                     && state.Published!.Credentials.Any(p => p.Id == c.Id && p.Value == c.Value
                         && p.InboundIds.Order().SequenceEqual(c.InboundIds.Order())))).ToArray();
             var principals = state.Principals.Select(p => new ProxyServerPrincipal(p.Id, p.DisplayName, p.RelaxKonOSUserId,
@@ -493,7 +495,7 @@ public sealed class ProxyServerService(
             if (!subscription.Formats.Contains(format)) throw new ProxyServerException("proxy_server.subscription_invalid");
             var credential = state.Credentials.SingleOrDefault(c => c.Id == subscription.CredentialId)
                 ?? throw new ProxyServerException("proxy_server.subscription_invalid");
-            if (!credential.Enabled || credential.ExpiresAt is { } credentialExpiry && credentialExpiry <= now)
+            if (!credential.IsActiveAt(now))
                 throw new ProxyServerException("proxy_server.credential_unavailable");
             var material = state.Published ?? throw new ProxyServerException("proxy_server.subscription_invalid");
             _ = PublishedSecret(state, material, credential.Id);
@@ -518,7 +520,7 @@ public sealed class ProxyServerService(
         var credential = state.Credentials.SingleOrDefault(c => c.Id == credentialId)
             ?? throw new ProxyServerException("proxy_server.credential_not_found");
         var now = _clock.GetUtcNow();
-        if (!credential.Enabled || credential.ExpiresAt is { } expires && expires <= now)
+        if (!credential.IsActiveAt(now))
             throw new ProxyServerException("proxy_server.credential_unavailable");
         // The applied grant set wins: editing a draft must not widen what a client can download.
         var grant = material.Credentials.SingleOrDefault(s => s.Id == credentialId);
@@ -534,7 +536,7 @@ public sealed class ProxyServerService(
             tls.Add(await (certificates ?? throw new ProxyServerException("proxy_server.certificate_invalid")).ReadAsync(inbound, ct));
         var now = _clock.GetUtcNow();
         return new ProxyServerMaterial(state.Configuration, state.Credentials
-            .Where(c => c.Enabled && (c.ExpiresAt is null || c.ExpiresAt > now))
+            .Where(c => c.IsActiveAt(now))
             .Select(c => new ProxyServerSecret(c.Id, c.InboundIds, c.Value)).ToArray(), state.Keys, tls);
     }
 

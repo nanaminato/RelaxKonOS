@@ -23,9 +23,8 @@ public sealed class ProxyServerPublicationService(ProxyServerStore store,
         return material.Credentials.All(grant => IsAuthorized(state, grant, now));
     }
 
-    private static bool IsAuthorized(ProxyServerState state, ProxyServerSecret grant, DateTimeOffset now) =>
-        ProxyServerStore.FindEnabledCredential(state, grant) is { } credential &&
-        (credential.ExpiresAt is null || credential.ExpiresAt > now);
+    internal static bool IsAuthorized(ProxyServerState state, ProxyServerSecret grant, DateTimeOffset now) =>
+        ProxyServerStore.FindEnabledCredential(state, grant)?.IsActiveAt(now) == true;
 
     public async Task<ProxyServerStatus> StatusAsync(CancellationToken ct)
     {

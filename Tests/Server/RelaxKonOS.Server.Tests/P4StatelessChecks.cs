@@ -4,6 +4,8 @@ using Microsoft.EntityFrameworkCore;
 using RelaxKonOS.Protocol.Stateless;
 using RelaxKonOS.Guardian.Agent;
 using RelaxKonOS.Server.Stateless;
+using RelaxKonOS.Server.ProxyServer;
+using RelaxKonOS.Protocol.ProxyServer;
 using RelaxKonOS.Server.Storage.Sqlite;
 
 internal sealed class P4StatelessChecks : ITaskHandoffHost
@@ -204,12 +206,16 @@ internal sealed class P4StatelessChecks : ITaskHandoffHost
             var extMihomo = ExternalMihomoView.FromRuntimeOnly("yaml-sha", true);
             if (extMihomo.Subscriptions.Count != 0) throw new Exception("C01 fabricated subscriptions");
             var now = new DateTimeOffset(2026, 12, 17, 12, 0, 0, TimeSpan.Zero);
-            var activeCred = new ProxyServerCredentialState(credId, now.AddHours(1), Revoked: false);
-            var expiredCred = new ProxyServerCredentialState(Guid.NewGuid(), now.AddMinutes(-1), Revoked: false);
-            if (ProxyServerIndependenceBoundary.IsAccessPermitted(activeCred, now, new HashSet<Guid> { credId }) ||
-                ProxyServerIndependenceBoundary.IsAccessPermitted(expiredCred, now, new HashSet<Guid>()) ||
-                ProxyServerIndependenceBoundary.CanSafelyUninstallPlatform(hasExpiringCredentials: true, independentExpiryEnforcerActive: false))
-                throw new Exception("C02 revocation or downtime expiry boundary violated");
+            var inbound = Guid.NewGuid();
+            var credential = new StoredCredential(credId, Guid.NewGuid(), "test", [inbound], "current", true, now.AddHours(1));
+            var grant = new ProxyServerSecret(credId, [inbound], credential.Value);
+            bool Authorized(params StoredCredential[] credentials) => ProxyServerPublicationService.IsAuthorized(
+                ProxyServerState.Empty with { Credentials = credentials }, grant, now);
+            if (!Authorized(credential) || !Authorized(credential with { ExpiresAt = null }) ||
+                Authorized() || Authorized(credential, credential) || Authorized(credential with { ExpiresAt = now }) ||
+                Authorized(credential with { ExpiresAt = now.AddTicks(-1) }) || Authorized(credential with { Enabled = false }) ||
+                Authorized(credential with { Value = "rotated" }) || Authorized(credential with { InboundIds = [Guid.NewGuid()] }))
+                throw new Exception("C02 published grant authorization does not match the protected credential");
 
             // 7. C07 Browser + C08 EventAlerts: history off persists nothing, bookmark import strips non-http, alert baseline stops storm
             if (BrowserStateBoundary.SanitizeImport(new([new("Ok", "https://example.com"), new("Bad", "javascript:alert(1)"),
