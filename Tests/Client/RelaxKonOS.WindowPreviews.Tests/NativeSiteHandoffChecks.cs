@@ -40,6 +40,7 @@ internal static class NativeSiteHandoffChecks
             using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
             var session = new AuthSession(new RelaxKonOsClient(http), null!, null!);
             phase = "login";
+            var database = scenario == "--database-live";
             var docker = scenario == "--docker-live-resolution";
             var subscription = scenario == "--subscription-live-handoff";
             var smb = scenario == "--smb-live-handoff";
@@ -49,7 +50,12 @@ internal static class NativeSiteHandoffChecks
             var tunnels = scenario == "--tunnels-live-handoff";
             var publication = scenario == "--nginx-live-publication";
             await session.LoginAsync(ServerConnectionIdentityRules.Direct(address),
-                new("rktest", secret, ClientPlatformKind.Windows, docker ? "docker-desktop" : subscription ? "subscription-desktop" : smb ? "smb-desktop" : firewall ? "firewall-desktop" : squid ? "squid-desktop" : proxy ? "proxy-desktop" : tunnels ? "tunnels-desktop" : "nginx-desktop", "1.0"), false, false, ct);
+                new("rktest", secret, ClientPlatformKind.Windows, database ? "database-desktop" : docker ? "docker-desktop" : subscription ? "subscription-desktop" : smb ? "smb-desktop" : firewall ? "firewall-desktop" : squid ? "squid-desktop" : proxy ? "proxy-desktop" : tunnels ? "tunnels-desktop" : "nginx-desktop", "1.0"), false, false, ct);
+            if (database)
+            {
+                phase = "database observation";
+                return await DatabaseLiveChecks.RunAsync(http, session, language, ct);
+            }
             if (docker)
             {
                 phase = "docker resolution";

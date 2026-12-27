@@ -15,11 +15,11 @@ def run(*args, **kwargs):
     result = subprocess.run(args, capture_output=True, text=True, timeout=60, **kwargs)
     if result.returncode:
         print('fixture command failed', args[0], result.returncode, result.stderr[-1200:])
-        if args[:2] == ('systemctl', 'start'):
+        if args[0] == 'systemctl' and args[1] in ('start', 'restart'):
             print(subprocess.run(['systemctl', '--no-pager', 'status', args[-1]], capture_output=True,
                                  text=True, timeout=10).stdout[-700:])
             for path in Path('/var/log/postgresql').glob('postgresql-16-*.log'):
-                print(path.read_text()[-450:])
+                print('\n'.join(line for line in path.read_text().splitlines() if 'FATAL:' in line or 'ERROR:' in line and 'password' not in line.lower())[-450:])
         raise RuntimeError(args[0])
     return result.stdout.strip()
 
@@ -196,3 +196,250 @@ for engine, row in [('mysql', fresh[native]), ('postgresql', next(iter(inventory
 verify_data()
 check('four native PIDs and distinct SQL rows survived Core and Helper downtime and fresh platform identity')
 check('old reference rejected, neither engine issued a connection reference without credentials')
+
+# The private namespace has only loopback. Trust the disposable CA only in this Core.
+stop()
+certs = Path('/opt/sql-test')
+certs.mkdir(mode=0o755)
+ca = certs/'ca.pem'
+leaf = certs/'server.pem'
+run('openssl', 'req', '-new', '-x509', '-nodes', '-newkey', 'rsa:2048', '-days', '2',
+    '-subj', '/CN=Private acceptance CA', '-addext', 'keyUsage=critical,keyCertSign,cRLSign', '-keyout', certs/'ca.key', '-out', ca)
+run('openssl', 'req', '-new', '-nodes', '-newkey', 'rsa:2048', '-subj', '/CN=localhost',
+    '-keyout', certs/'server.key', '-out', certs/'server.csr')
+(certs/'extensions').write_text('subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n'
+                                  'crlDistributionPoints=URI:http://127.0.0.1:18937/sql.crl\n')
+# VerifyFull in MySqlConnector checks online revocation. Serve a signed empty CRL over loopback.
+import http.server
+import threading
+
+(certs/'index').touch()
+(certs/'ca.conf').write_text(f'''[ca]
+default_ca=fixture
+[fixture]
+database={certs}/index
+private_key={certs}/ca.key
+certificate={ca}
+default_md=sha256
+default_crl_days=1
+''')
+run('openssl', 'ca', '-config', certs/'ca.conf', '-gencrl', '-out', certs/'list.pem')
+run('openssl', 'crl', '-in', certs/'list.pem', '-outform', 'DER', '-out', certs/'sql.crl')
+
+
+class TestCrl(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path != '/sql.crl':
+            return self.send_error(404)
+        body = (certs/'sql.crl').read_bytes()
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/pkix-crl')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+        self.server.reads += 1
+
+    def log_message(self, *args):
+        pass
+
+
+crl_server = http.server.HTTPServer(('127.0.0.1', 18937), TestCrl)
+crl_server.reads = 0
+threading.Thread(target=crl_server.serve_forever, daemon=True).start()
+run('openssl', 'x509', '-req', '-in', certs/'server.csr', '-CA', ca, '-CAkey', certs/'ca.key',
+    '-CAcreateserial', '-days', '2', '-extfile', certs/'extensions', '-out', leaf)
+for file, owner in [('pg.key', postgres.pw_uid), ('my.key', uid)]:
+    with (certs/file).open('xb') as handle:
+        os.fchmod(handle.fileno(), 0o600)
+        handle.write((certs/'server.key').read_bytes())
+    os.chown(certs/file, owner, -1)
+env['SSL_CERT_FILE'] = str(ca)
+secret = secrets.token_hex(24)
+
+
+def provision(args, sql):
+    # Credential-bearing statements stay off the command line and out of test output.
+    p = subprocess.run(args, input=sql, capture_output=True, text=True, timeout=15)
+    assert p.returncode == 0, ('fixture role setup', args[0], p.returncode)
+
+
+for cluster, port in [('main', '5432'), (pg_suffix, '5544')]:
+    provision(['runuser', '-u', 'postgres', '--', 'psql', '-p', port, '-v', 'ON_ERROR_STOP=1'],
+              f"CREATE ROLE rkreader LOGIN PASSWORD '{secret}'; GRANT SELECT ON acceptance TO rkreader;"
+              "GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system() TO rkreader;")
+    for key, value in [('listen_addresses', '127.0.0.1'), ('ssl', 'on'), ('ssl_cert_file', str(leaf)),
+                       ('ssl_key_file', str(certs/'pg.key'))]:
+        run('pg_conftool', '16', cluster, 'set', key, value)
+    conf = Path('/etc/postgresql/16', cluster, 'postgresql.conf')
+    text = conf.read_text()
+    # IP literals and absolute paths need string quoting in postgresql.conf.
+    for value in ('127.0.0.1', str(leaf), str(certs/'pg.key')):
+        text = text.replace('= ' + value, "= '" + value + "'")
+    conf.write_text(text)
+    run('systemctl', 'restart', f'postgresql@16-{cluster}.service')
+
+
+def pg_identity(port):
+    return run('runuser', '-u', 'postgres', '--', 'psql', '-p', port, '-Atc',
+               'SELECT system_identifier FROM pg_catalog.pg_control_system()')
+
+
+pgid = pg_identity('5432')
+other = pg_identity('5544')
+assert pgid != other
+myid = mysql_sql('native', 'SELECT @@server_uuid')
+provision(['/usr/bin/mysql', '--no-defaults', '--protocol=socket', '-uroot',
+           '--socket=/var/lib/mysql/native/mysql.sock'],
+          f"CREATE USER 'rkreader'@'127.0.0.1' IDENTIFIED BY '{secret}' REQUIRE SSL;"
+          "GRANT SELECT ON acceptance.sample TO 'rkreader'@'127.0.0.1';")
+unit = units/'mysql.service'
+run('systemctl', 'stop', unit.name)
+mysql_dir = Path('/var/lib/mysql/native')
+for src, dst in [(ca, 'ca.pem'), (leaf, 'server-cert.pem'), (certs/'my.key', 'server-key.pem')]:
+    path = mysql_dir/dst
+    path.write_bytes(src.read_bytes())
+    path.chmod(0o600)
+    os.chown(path, uid, gid)
+unit.write_text(unit.read_text().replace('--skip-networking',
+    '--bind-address=127.0.0.1 --port=3306 --ssl-ca=ca.pem --ssl-cert=server-cert.pem --ssl-key=server-key.pem'))
+run('systemctl', 'daemon-reload')
+run('systemctl', 'restart', unit.name)
+claims = json.loads(base64.urlsafe_b64decode(token.split('.')[1] + '=='))
+orphan = Path('/opt/orphan')
+orphan.mkdir(mode=0o700)
+os.chown(orphan, 1101, 1101)
+profiles = []
+
+
+def seal(engine, name, identity, service=None, bad=False, missing=False, foreign=False):
+    pg = engine == 'postgresql'
+    binding = dict(SubjectId=str(uuid.uuid4()) if foreign else claims['sub'], WorkspaceId=claims['workspace_id'],
+                   Name=name, Engine=engine, NativeIdentity=service)
+    login = dict(Host='127.0.0.1', Port=5432 if pg else 3306, Database='postgres' if pg else 'acceptance',
+                 Username='rkreader', Password=secrets.token_hex(24) if bad else secret, ServerIdentity=identity)
+    sealed = subprocess.run([server/'RelaxKonOS.Server', 'database-observation-seal'], cwd=server,
+                            env=dict(env, HOME=str(orphan if missing else data)), user=1101, group=1101, extra_groups=[],
+                            input=json.dumps(dict(Binding=binding, Login=login)), text=True, capture_output=True, timeout=20)
+    assert sealed.returncode == 0 and secret not in sealed.stdout + sealed.stderr, ('seal', name, sealed.returncode)
+    profile = json.loads(sealed.stdout)
+    assert 'Password' not in profile and profile.get('Protected')
+    profiles.append(profile)
+
+
+seal('postgresql', 'local-pg', pgid, 'linux/postgresql/16/main')
+seal('postgresql', 'pinned', pgid)
+seal('postgresql', 'other-cluster', other)
+seal('postgresql', 'foreign', pgid, foreign=True)
+seal('postgresql', 'locked', pgid, missing=True)
+seal('postgresql', 'wrong-password', pgid, bad=True)
+seal('mysql', 'local-my', myid, 'linux/mysql/mysql.service')
+seal('mysql', 'wrong-password', myid, bad=True)
+seal('mysql', 'other-server', mysql_sql('candidate', 'SELECT @@server_uuid'))
+seal('mysql', 'renamed', myid)
+profiles[-1]['Name'] = 'tampered'
+for i, profile in enumerate(profiles):
+    for field, value in profile.items():
+        if value is not None:
+            env[f'DatabaseObservation__Profiles__{i}__{field}'] = value
+processes = start()
+
+
+def profiles_for(engine):
+    result = api(f'databases/{engine}/instances')
+    assert result['summary']['outcome'] == 'partial'
+    assert secret not in json.dumps(result) and 'rkreader' not in json.dumps(result)
+    for item in result['items']:
+        assert item['maintenance']['availability'] == 'denied'
+    return {item['displayName']: item for item in result['items']}
+
+
+def test_sql(engine, row, expected):
+    path = f'databases/{engine}/connections/test'
+    request = dict(instanceRef=row['instanceRef'], credentialRef=row['credentialRef'])
+    api(path, dict(request, credentialRef=str(uuid.uuid4())), 409)
+    reply = api(path, request)
+    assert secret not in json.dumps(reply) and 'rkreader' not in json.dumps(reply)
+    assert reply['state'] == expected, (engine, row['displayName'], reply['state'], expected)
+    assert bool(reply['connectionRef']) == reply['identityVerified'] == (expected == 'verified')
+    return dict(request, connectionRef=reply['connectionRef'])
+
+
+def catalog(engine, row, name):
+    request = test_sql(engine, row, 'verified')
+    reply = api(f'databases/{engine}/objects', request)['objects']
+    assert reply['summary']['outcome'] == 'complete'
+    assert [(i['kind'], i['name']) for i in reply['items']] == [('table', name)]
+    return request
+
+
+pp = profiles_for('postgresql')
+mm = profiles_for('mysql')
+assert 'foreign' not in pp and len(pp) == 6 and len(mm) == 5, (len(pp), len(mm))
+for row in (pp['locked'], mm['tampered']):
+    assert row['credentialState'] == 'keyUnavailable' and row['credentialRef'] is None
+    assert row['testConnection']['availability'] == 'denied'
+ssl_state = mysql_sql('native', 'SELECT @@have_ssl')
+if ssl_state != 'YES':
+    journal = run('journalctl', '-u', unit.name, '--no-pager', '-n', '30')
+    print([line[-210:] for line in journal.splitlines() if any(s in line for s in ['SSL', 'TLS', 'certificate'])][-6:])
+    raise RuntimeError('MySQL TLS state ' + ssl_state)
+catalog('postgresql', pp['pinned'], 'public.acceptance')
+catalog('mysql', mm[native], 'sample')
+assert crl_server.reads > 0
+check('both engines passed first catalog read with a signed private CRL')
+for engine, rows, mismatch in [('postgresql', pp, 'other-cluster'), ('mysql', mm, 'other-server')]:
+    test_sql(engine, rows['wrong-password'], 'authRequired')
+    test_sql(engine, rows[mismatch], 'failed')
+check('SQL profiles ignored another user; missing key, header tampering, wrong passwords and wrong server IDs denied')
+local_pg, = [r for r in pp.values() if r['source'] == 'nativeService' and r['credentialRef']]
+catalog('postgresql', local_pg, 'public.acceptance')
+catalog('mysql', mm[native], 'sample')
+request = catalog('postgresql', pp['pinned'], 'public.acceptance')
+verify_data()
+check('TLS PostgreSQL and MySQL native profiles and explicit PostgreSQL endpoint returned only granted table metadata')
+
+if Path('/opt/nginx-clients').is_dir():
+    import runpy
+
+    def verify_desktop(stage):
+        assert stage == 'desktop'
+        verify_data()
+        check('desktop PAM client read both catalogs, native data unchanged')
+
+    runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients'](
+        password, verify_desktop, by_stage=True, desktop_only=True)
+
+# Same TLS certificate, address, role and password. Only the database identity changes.
+run('systemctl', 'stop', 'postgresql@16-main.service', f'postgresql@16-{pg_suffix}.service')
+run('pg_conftool', '16', pg_suffix, 'set', 'port', '5432')
+run('systemctl', 'start', f'postgresql@16-{pg_suffix}.service')
+assert pg_identity('5432') == other
+api('databases/postgresql/objects', request, 409)
+test_sql('postgresql', pp['pinned'], 'failed')
+replacement = catalog('postgresql', pp['other-cluster'], 'public.acceptance')
+assert not control.exists() and not pg_control.exists()
+check('same-port PostgreSQL swap rejected stale objects and original pin, verified the replacement independently')
+
+# 257 granted tables and a separate ungranted table test visibility and the hard limit.
+provision(['runuser', '-u', 'postgres', '--', 'psql', '-p', '5432', '-v', 'ON_ERROR_STOP=1'],
+          'CREATE TABLE aaa_hidden(n int);' +
+          ''.join(f'CREATE TABLE t{i:03d}(n int);GRANT SELECT ON t{i:03d} TO rkreader;' for i in range(256)))
+limited = api('databases/postgresql/objects', replacement)['objects']
+assert limited['summary']['outcome'] == 'partial'
+assert [issue['code'] for src in limited['summary']['sources'] for issue in src['issues']] == ['database.truncated']
+assert len({entry['objectRef'] for entry in limited['items']}) == len(limited['items']) == 256
+assert all('aaa_hidden' not in entry['name'] for entry in limited['items'])
+child = api('databases/postgresql/objects', dict(replacement, parentRef=limited['items'][0]['objectRef']))['objects']
+assert not child['items'] and child['summary']['outcome'] == 'unavailable'
+check('257 granted tables were capped at 256 with partial coverage; hidden table excluded, child lookup unavailable')
+
+# Drop the private CA from the Core environment while keeping the servers running.
+stop()
+del env['SSL_CERT_FILE']
+processes = start()
+untrusted_pg = profiles_for('postgresql')['other-cluster']
+untrusted_my = profiles_for('mysql')[native]
+test_sql('postgresql', untrusted_pg, 'failed')
+test_sql('mysql', untrusted_my, 'failed')
+api('databases/postgresql/objects', request, 409)
+check('both drivers refused untrusted TLS chains; old platform connection still rejected')

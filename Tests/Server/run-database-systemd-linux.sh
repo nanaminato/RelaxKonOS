@@ -3,7 +3,7 @@
 # debootstrap root with systemd-sysv, python3, openssl, procps, libicu74, libkrb5-3, dbus,
 # postgresql-16, mysql-server-core-8.0 and mysql-client-core-8.0. Do not bind host data.
 set -euo pipefail
-[[ $# == 3 && $(id -u) == 0 ]]
+[[ ( $# == 3 || $# == 4 ) && $(id -u) == 0 ]]
 nspawn=$(realpath -e "$1")
 release=$(realpath -e "$2")
 base=$(realpath -e "$3")
@@ -28,6 +28,14 @@ done
 chroot "$root" usermod -aG sudo rktest
 printf 'auth required pam_unix.so\naccount required pam_unix.so\n' >"$root/etc/pam.d/relaxkonos"
 cp "$(dirname "$0")"/{squid-systemd-live.py,database-systemd-live.py} "$root/opt/"
+mounts=()
+if [[ $# == 4 ]]; then
+    clients=$(realpath -e -- "$4")
+    [[ $clients =~ ^/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+$ ]]
+    [[ $(stat -c '%u:%a' "$clients") == "$SUDO_UID:700" ]]
+    cp "$(dirname "$0")/nginx_client_handoff.py" "$root/opt/"
+    mounts+=(--bind="$clients:/opt/nginx-clients")
+fi
 cat >"$root/etc/systemd/system/rkverify.service" <<'UNIT'
 [Unit]
 DefaultDependencies=no
@@ -42,7 +50,7 @@ StandardError=inherit
 UNIT
 timeout -k 10 360 "$nspawn" --quiet --settings=no --machine="rk-database-$RANDOM-$$" \
     --register=no --link-journal=no --resolv-conf=off --timezone=off --private-network --console=pipe \
-    --directory="$root" --boot -- --unit=rkverify.service --show-status=no >"$work/boot.log" 2>&1 || {
+    "${mounts[@]}" --directory="$root" --boot -- --unit=rkverify.service --show-status=no >"$work/boot.log" 2>&1 || {
         tail -8 "$work/boot.log"
         tail -20 "$root/opt/verify.log"
         exit 1

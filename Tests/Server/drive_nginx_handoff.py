@@ -29,12 +29,12 @@ with socket.socket(socket.AF_UNIX) as stream:
 """
 
 
-def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=False, proxy=False, squid=False, subscription=False, docker=False, firewall=False, smb=False):
-    if sum((publication, tunnels, proxy, squid, subscription, docker, firewall, smb)) > 1:
+def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=False, proxy=False, squid=False, subscription=False, docker=False, firewall=False, smb=False, database=False):
+    if sum((publication, tunnels, proxy, squid, subscription, docker, firewall, smb, database)) > 1:
         raise ValueError("Select one handoff scenario")
     if not re.fullmatch(r'/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+', root):
         raise ValueError('Invalid private fixture directory')
-    if not re.fullmatch(r'emulator-[0-9]+', device):
+    if not database and not re.fullmatch(r'emulator-[0-9]+', device):
         raise ValueError('Use the dedicated emulator')
     package = 'app.relaxkonos.mobile.statelesscheck'
 
@@ -76,6 +76,15 @@ def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=Fals
                 secret = login.read()
             sftp.remove(root + '/login')
             assert re.fullmatch(b'[0-9a-f]{64}', secret)
+            if database:
+                test = subprocess.run([str(desktop), '--database-live', 'http://127.0.0.1:' + port + '/'],
+                                      input=secret + b'\n', capture_output=True, timeout=85)
+                del secret
+                if test.returncode or not test.stdout.startswith(b'PASS desktop observed both native SQL catalogs'):
+                    raise RuntimeError('Desktop SQL observation failed, exit ' + str(test.returncode))
+                verify('desktop')
+                print(test.stdout.decode().strip(), flush=True)
+                return
             scenario = '--smb-live-handoff' if smb else '--firewall-live-handoff' if firewall else '--docker-live-resolution' if docker else '--subscription-live-handoff' if subscription else '--squid-live-handoff' if squid else '--proxy-live-handoff' if proxy else '--tunnels-live-handoff' if tunnels else (
                 '--nginx-live-publication' if publication else '--nginx-live-handoff')
             with subprocess.Popen([str(desktop), scenario, 'http://127.0.0.1:' + port + '/'],
