@@ -106,7 +106,7 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
         val result = read(owner) { url, token -> gateway.dockerChangeReceipt(url, token, marker.action, marker.markerId) }
         when (result) {
             is ApiResult.Success -> if (result.value.operationId != marker.markerId ||
-                result.value.phase !in setOf("verified", "refused"))
+                result.value.phase !in setOf("verified", "refused", "resolved"))
                 return@withLock ApiResult.Problem(409, "docker.control.unverified", null)
             // A review can be withdrawn before dispatch. There is no server reservation in that case.
             is ApiResult.Problem -> if (result.status != 404) return@withLock result

@@ -30,9 +30,13 @@ internal static class DockerChangeProof<TChange>
     internal static string Owner(DockerReadGrant grant) => Hash(new { grant.Scope.HostId, grant.Scope.SubjectId,
         grant.Scope.WorkspaceId, grant.Scope.DeviceId, grant.Scope.AppId, grant.Endpoint, grant.EngineId });
 
-    internal static DockerChangeReview<TChange> Issue(DockerReadGrant grant, TChange change, string revision, long now)
+    internal static DockerChangeReview<TChange> Issue(DockerReadGrant grant, TChange change, string revision, long now) =>
+        IssueForOperation(grant, Guid.NewGuid(), change, revision, now);
+
+    internal static DockerChangeReview<TChange> IssueForOperation(DockerReadGrant grant, Guid operationId,
+        TChange change, string revision, long now)
     {
-        var review = new DockerChangeReview<TChange>(Guid.NewGuid(), change, revision, now + 300, "");
+        var review = new DockerChangeReview<TChange>(operationId, change, revision, now + 300, "");
         return review with { ReviewId = Convert.ToHexString(Sign(grant, review)) };
     }
 

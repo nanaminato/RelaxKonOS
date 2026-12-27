@@ -352,7 +352,8 @@ internal object DockerResourceWire {
     fun receipt(body: String, operationId: String): DockerChangeReceipt {
         val json = JSONObject(body)
         val phase = json.getString("phase")
-        require(json.getString("operationId") == operationId && phase in setOf("verified", "refused", "dispatching", "reconcile") &&
+        require(json.getString("operationId") == operationId && phase in setOf("verified", "refused", "dispatching", "reconcile", "resolved") &&
+            (phase == "resolved") == (json.getString("problemCode") == "docker.current_state_accepted") &&
             json.getBoolean("success") == (phase == "verified"))
         return DockerChangeReceipt(operationId, phase,
             DockerOperation(phase == "verified", json.getString("problemCode"), emptyList(), false))

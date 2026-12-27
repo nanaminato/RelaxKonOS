@@ -66,7 +66,7 @@ def api(path, payload=None, expected=200, method=None):
                            json.dumps(payload) if payload else None, headers)
         response = connection.getresponse()
         assert response.status == expected, (path, response.status, expected)
-        if (path.startswith('docker/image-exports/') or path.startswith('docker/proxy')) and expected == 200:
+        if (path.startswith('docker/image-exports/') or path.startswith('docker/proxy') or path.startswith('docker/resolutions/')) and expected == 200:
             assert 'no-store' in response.getheader('Cache-Control', '').lower()
         if expected == 200:
             return json.load(response)
@@ -493,6 +493,9 @@ def image_pull():
         result = api(path+'apply', dict(confirmed=True, review=fresh))
         assert result['success'] and result['operationId'] == fresh['operationId']
         assert api(path+'operations/'+fresh['operationId']) == result and purge_status() == 0
+        manual = api(path+'review', target)
+        observed = accept_current('image_pull', path, manual)
+        assert observed['observedId'] == image['Id']
         registry.shutdown()
         print('PASS removed tag invalidated review, digest-only pull confirmed against native repository identity')
 
@@ -577,6 +580,13 @@ def image_import():
     assert api(path+'apply', dict(confirmed=True, review=dict(reopened, change=safe)))['success']
     assert api(export+image) == safe
     docker('image', 'rm', image)
+    manual = api(path+'review', safe)
+    for field in ('imageId', 'layerCount', 'archiveDigest'):
+        manual.pop(field)
+    observed = accept_current('image_import', path, dict(manual, change=safe))
+    assert observed['observedId'] == image
+    delete = api(remove+'review', dict(imageId=image, reference='<none>:<none>'))
+    assert accept_current('image', remove, delete)['observedState'] == 'absent'
     managed = subprocess.check_output(['docker', 'import', '-c', 'LABEL com.docker.compose.project=fixture', '-', tag],
                                       input=bytes(10240), timeout=20).decode().strip()
     api(export+managed, expected=409)
@@ -653,7 +663,123 @@ def container_creation(network):
     assert receipt['success'] and receipt['phase'] == 'verified' and purge_status() == 0
     assert api(route+'apply', dict(confirmed=True, review=removal))['success']
     assert api(path+'apply', original) == receipt and not docker('ps', '-aq')
+    created = accept_current('container_creation', path, proposal()['review'])
+    assert created['observedId'] == docker('inspect', '--format', '{{.Id}}', target['name'])
+    docker('rm', created['observedId'])
     print('PASS container creation retirement, ownership, tag drift, secret binding, native ID, guarded recovery and no replay')
+
+
+def accept_current(resource, path, proof):
+    assert private and resource in {'image_import', 'image_pull', 'image', 'container_creation',
+                                   'network_creation', 'network', 'volume'}
+    base = 'docker/resolutions/'
+    original = dict(confirmed=True, review=proof)
+    target = dict(resource=resource, operationId=proof['operationId'])
+    query = path+'operations/'+target['operationId']
+    # Fail the acknowledgement checkpoint, not the Engine operation itself.
+    with sqlite3.connect(data/'relaxkonos.db') as db:
+        db.execute(f"""CREATE TRIGGER lose_ack BEFORE UPDATE ON docker_{resource}_operations
+                       BEGIN SELECT RAISE(ABORT, 'fixture lost acknowledgement'); END""")
+    db.close()
+    try:
+        api(path+'apply', original, 503)
+    finally:
+        with sqlite3.connect(data/'relaxkonos.db') as db:
+            db.execute('DROP TRIGGER lose_ack')
+        db.close()
+    assert api(query)['phase'] == 'dispatching' and api(base+'pending') == [target]
+    review = api(base+'review', target)
+    assert review['change']['target'] == target
+    assert not any(key in json.dumps(review) for key in ('contentBase64', 'environment', 'arguments', 'labels'))
+    result = api(base+'apply', dict(review=review, confirmed=True))
+    assert result == dict(operationId=target['operationId'], phase='resolved', success=False,
+                          problemCode='docker.current_state_accepted')
+    assert api(query) == api(path+'apply', original) == result and not api(base+'pending')
+    print('PASS unconfirmed', resource, review['change']['action'], 'resolved without asserting success', target['operationId'])
+    return review['change']
+
+
+def manual_resolution():
+    global core
+    assert private and daemon.poll() is None
+    base = 'docker/resolutions/'
+    assert not api(base + 'pending')
+    api(base + 'review', dict(resource='engine', operationId=str(uuid.uuid4())), 400)
+    subject = docker('create', '--pull=never', '--network=none', '--name', 'before-rename',
+                     'rk-network-fixture:local', '/unused')
+    change = dict(containerId=subject, name='before-rename', state='created', action='rename', newName='after-rename')
+    original = dict(review=api(route + 'review', change), confirmed=True)
+    operation = original['review']['operationId']
+    query = route + 'operations/' + operation
+    target = dict(resource='container', operationId=operation)
+    # Keep the reservation but reject even the first checkpoint after dispatch.
+    with sqlite3.connect(data/'relaxkonos.db') as db:
+        db.execute("""CREATE TRIGGER lose_ack BEFORE UPDATE ON docker_container_operations
+                      BEGIN SELECT RAISE(ABORT, 'fixture acknowledgement fault'); END""")
+    db.close()
+    api(route + 'apply', original, 503)
+    assert docker('inspect', '--format', '{{.Id}}', 'after-rename') == subject
+    core.kill()
+    core.wait(timeout=10)
+    with sqlite3.connect(data/'relaxkonos.db') as db:
+        db.execute('DROP TRIGGER lose_ack')
+    db.close()
+    assert purge_status() == 66
+    check_disabled_blocked()
+    core = launch()
+    assert api(query)['phase'] == 'dispatching' and api(base + 'pending') == [target]
+    stale = api(base + 'review', target)
+    assert stale['operationId'] == operation and stale['change']['target'] == target
+    assert stale['change']['observedId'] == subject and stale['change']['observedName'] == 'after-rename'
+    assert stale['change']['observedState'] == 'created' and stale['change']['identity'] == subject
+    api(base + 'apply', dict(review=stale, confirmed=False), 400)
+    api(base + 'apply', dict(review=dict(stale, change=dict(stale['change'], identity='other')), confirmed=True), 409)
+    docker('rename', subject, 'external-rename')
+    api(base + 'apply', dict(review=stale, confirmed=True), 409)
+    api(base + 'review', target, 409)
+    assert api(base + 'pending') == [target] and purge_status() == 66
+    docker('rename', subject, 'after-rename')
+    login_as('Other device')
+    assert not api(base + 'pending')
+    api(base + 'review', target, 403)
+    login_as('Container recovery')
+    api(base + 'apply', dict(review=stale, confirmed=True), 409)
+    review = api(base + 'review', target)
+    accepted = dict(review=review, confirmed=True)
+    result = api(base + 'apply', accepted)
+    assert result == dict(operationId=operation, phase='resolved', success=False, problemCode='docker.current_state_accepted')
+    assert not api(base + 'pending') and purge_status() == 0
+    api(base + 'apply', accepted, 409)
+    docker('rename', subject, 'after-acceptance')
+    assert api(query) == api(route + 'apply', original) == result
+    assert docker('inspect', '--format', '{{.Id}}', 'after-acceptance') == subject
+    core.terminate()
+    core.wait(timeout=15)
+    with sqlite3.connect(data/'relaxkonos.db') as db:
+        pending, blob = db.execute('SELECT pending,protected_record FROM docker_container_operations WHERE operation_id=?',
+                                   (uuid.UUID(operation).hex,)).fetchone()
+        assert pending == 0 and all(value.encode() not in blob for value in (subject, 'after-rename', review['reviewId']))
+    db.close()
+    core = launch(False)
+    api(base + 'pending', expected=404)
+    core.terminate()
+    core.wait(timeout=15)
+    core = launch()
+    assert api(query) == result and purge_status() == 0
+    docker('rm', subject)
+    path = 'docker/network-creations/'
+    manual = api(path+'review', dict(name='rk-manual', driver='bridge'))
+    network = accept_current('network_creation', path, manual)['observedId']
+    assert docker('network', 'inspect', 'rk-manual', '--format', '{{.Id}}') == network
+    path = 'docker/network-removals/'
+    manual = api(path+'review', dict(networkId=network, name='rk-manual', driver='bridge', scope='local'))
+    assert accept_current('network', path, manual)['observedState'] == 'absent'
+    path = 'docker/volume-changes/'
+    for action, state in (('create', 'present'), ('remove', 'absent')):
+        manual = api(path+'review', dict(name='rk-manual-data', driver='local', action=action))
+        assert accept_current('volume', path, manual)['observedState'] == state
+    assert purge_status() == 0
+    print('PASS missing Engine acknowledgement, Core kill, owner and session checks, drift, resolution, encrypted receipt, no replay', operation)
 
 
 def private_resources():
@@ -678,6 +804,7 @@ def private_resources():
     api('docker/volume-changes/review', dict(name='external-data', driver='local', action='remove'), expected=409)
     subprocess.run(['docker', 'import', '-', 'rk-network-fixture:local'], input=bytes(10240),
                    stdout=subprocess.DEVNULL, timeout=30, check=True)
+    manual_resolution()
     container_creation(free)
     api('docker/volumes', dict(name='claim', driver='local', confirmed=True), expected=405)
     for key in (free[:12], 'standalone'):

@@ -39,6 +39,7 @@ internal static class DockerComposeHttpChecks
         };
         var privilegedReads = new HashSet<string>(StringComparer.Ordinal)
         {
+            DockerApiRoutes.PendingResolutions,
             DockerApiRoutes.ContainerById, DockerApiRoutes.ContainerLogs, DockerApiRoutes.ImageExport,
             DockerApiRoutes.NetworkById, DockerApiRoutes.VolumeByName, DockerApiRoutes.StackDefinition,
             Operation(DockerApiRoutes.StackOperationDiagnostics), DockerApiRoutes.ComposeOperation,
@@ -49,6 +50,7 @@ internal static class DockerComposeHttpChecks
         };
         var posts = new HashSet<string>(StringComparer.Ordinal)
         {
+            DockerApiRoutes.ResolutionReview, DockerApiRoutes.ResolutionApply,
             DockerApiRoutes.ContainerCreationReview, DockerApiRoutes.ContainerCreationApply,
             DockerApiRoutes.ContainerReview, DockerApiRoutes.ContainerApply,
             DockerApiRoutes.ImagePullReview, DockerApiRoutes.ImagePullApply,

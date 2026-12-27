@@ -13,6 +13,8 @@ internal sealed record DockerChangeRecord<TChange, TSnapshot>(Guid OperationId, 
     where TSnapshot : class, IDockerChangeSnapshot<TChange, TSnapshot>
 {
     internal string? CreationTarget { get; init; }
+    public DockerResolution? Resolution { get; init; }
+    internal bool RequiresResolution => Phase is "dispatching" or "reconcile";
     internal bool Pending => Phase is "dispatching" or "reconcile" or "acknowledged";
     // Engine acceptance is durable evidence, not a successful client receipt until native readback.
     internal bool CanVerify(TSnapshot? after) =>
@@ -26,6 +28,7 @@ internal sealed record DockerChangeRecord<TChange, TSnapshot>(Guid OperationId, 
     internal DockerChangeReceipt Receipt => new(OperationId, Phase == "acknowledged" ? "reconcile" : Phase, Phase == "verified", Phase switch
     {
         "verified" => "",
+        "resolved" => "docker.current_state_accepted",
         "refused" when Before is ImagePullSnapshot => "docker.image_pull_refused",
         "refused" => "docker.resources.facts_changed",
         _ => "docker.operation_unavailable"
@@ -87,14 +90,38 @@ internal sealed class DockerChangeJournal<TChange, TSnapshot>(IConfiguration con
         command.CommandText = $"SELECT owner_hash,target_hash,pending,protected_record FROM {Table} WHERE operation_id=$id";
         command.Parameters.AddWithValue("$id", id.ToString("N"));
         using var row = await command.ExecuteReaderAsync(ct);
-        if (!await row.ReadAsync(ct)) return null;
+        return await row.ReadAsync(ct) ? Read(row, grant, id) : null;
+    }
+
+    private DockerChangeRecord<TChange, TSnapshot> Read(SqliteDataReader row, DockerReadGrant grant, Guid id)
+    {
         var owner = DockerChangeProof<TChange>.Owner(grant);
         if (row.GetString(0) != owner) throw new UnauthorizedAccessException();
         var record = JsonSerializer.Deserialize<DockerChangeRecord<TChange, TSnapshot>>(Protector(id, owner).Unprotect((byte[])row[3]));
         if (record == null || record.OperationId != id || record.Owner != owner || record.Target != row.GetString(1) ||
-            record.Pending != row.GetBoolean(2) || record.Phase is not ("dispatching" or "reconcile" or "acknowledged" or "verified" or "refused"))
+            record.Pending != row.GetBoolean(2) || record.Phase is not ("dispatching" or "reconcile" or "acknowledged" or "verified" or "refused" or "resolved") ||
+            (record.Phase == "resolved") != (record.Resolution != null) ||
+            record.Resolution is { } resolution && (resolution.Target != new DockerResolutionTarget(TSnapshot.Kind, id) ||
+                resolution.BeforeRevision != record.Before.Revision || record.Finished == null))
             throw new InvalidDataException();
         return record;
+    }
+
+    internal async Task<List<DockerResolutionTarget>> UnconfirmedAsync(DockerReadGrant grant, CancellationToken ct)
+    {
+        using var db = Open(false);
+        using var command = db.CreateCommand();
+        command.CommandText = $"SELECT owner_hash,target_hash,pending,protected_record,operation_id FROM {Table} WHERE pending=1 AND owner_hash=$owner ORDER BY operation_id";
+        command.Parameters.AddWithValue("$owner", DockerChangeProof<TChange>.Owner(grant));
+        var targets = new List<DockerResolutionTarget>();
+        using var rows = await command.ExecuteReaderAsync(ct);
+        while (await rows.ReadAsync(ct))
+        {
+            var id = Guid.ParseExact(rows.GetString(4), "N");
+            if (Read(rows, grant, id).RequiresResolution)
+                targets.Add(new(TSnapshot.Kind, id));
+        }
+        return targets;
     }
 
     internal async Task<bool> SaveAsync(DockerChangeRecord<TChange, TSnapshot> record, CancellationToken ct)

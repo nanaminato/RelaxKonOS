@@ -2547,3 +2547,23 @@ Windows 11 家庭版隔离虚拟机全新安装，Core 路由、共享协议及�
 | android-proxy-handoff244.log | `1058ff56e24218723b133c61b1feee1594e7c40a0f09e70d727385be51812221` |
 | transfer-cross244.log | `c39b249acfe9f1985f23f38ae6b865e8ccc6e6708226a1fc821cf9d84c4fb4d9` |
 | transfer244r.log 无客户端分支复跑通过 | `08a38b114472db0b6223cecab0aafc1a7e32222c545d2bd0cb3ad45936cca5cf` |
+
+## 245 版 Docker 未确认操作的人工核实
+
+LinuxSystem 在 Ubuntu 隔离 systemd 环境使用私有 Docker Engine 和回环仓库。因新增 Core 路由、共享协议及加密账本处理，部署完整 linux-x64 包，SHA-256 为 `7a63862eadcad91244ecc35dbb1c30a8541a5319349af8d119bf221a4091bcba`。执行 `Tests/Server/run-container-interruption-linux.sh` 与 `container-interruption-live.py`，退出码 0。LinuxPersonal、WindowsSystem、WindowsPersonal 和两端 UI 未在本轮覆盖。
+
+| 故障注入 | 原操作号 | 结果 |
+| --- | --- | --- |
+| 容器改名 | `eed02736-2447-494e-8e41-5da8d9094cd2` | 强停、清空与停用拦截、跨设备隔离、会话变化、外部改名、显式接受、加密回查和重放均通过 |
+| 容器创建 | `bb378bb4-ad8b-4969-adc3-43933f50f9d5` | 核对当前 ID 通过 |
+| 镜像导入、删除、拉取 | `0e4504d3-7508-4413-b4a0-50bf4f2a1f24`、`d5ecf44b-90fc-43c3-a7dc-c2faf6cff60e`、`b68cd6d9-cf70-4008-9436-03371e39285f` | 当前镜像或缺失状态核对通过 |
+| 网络创建、删除 | `821b9ecb-4096-46ed-8117-ad5915e3e82d`、`23aa5675-5188-48c2-bb2e-34421c8b1a9d` | 当前网络或缺失状态核对通过 |
+| 本地卷创建、删除 | `6bc11dee-1e6b-4c81-92b2-a60af1cf7075`、`59c93206-a7ca-4b29-b502-fe2986e36e34` | 在场和缺失核对通过 |
+
+上述操作在原生写入后阻断确认落盘，最终回执均保留原号且不声称执行成功。事实不符、无法读取、引擎服务、代理与 Compose 不在本次人工结案范围内。
+
+| 本地 artifacts 日志 | SHA-256 |
+| --- | --- |
+| docker245.log | `bfca4f05c7ec9ef65707377ca8ac6668b78e9826271f0e2076b8b746ee32ccf8` |
+| docker-resources-only-245.log | `9c9e132930321207eb8479d5e0ed837e947bbf78779a0f03e4ccc05fe74ee8f8` |
+| docker-live245b.log | `e817850c4e8620b11ba4921517d528e7a6caf52ada7167bc739a3278aea93a6e` |

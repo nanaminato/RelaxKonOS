@@ -10,6 +10,9 @@ public static class DockerApiRoutes
     public const string ComposeOperation = $"/{V1}/docker/compose/operations/{{operationId:guid}}";
     public const string ComposeSource = $"/{V1}/docker/compose/source";
     public const string ComposeReview = $"/{V1}/docker/compose/review";
+    public const string PendingResolutions = $"/{V1}/docker/resolutions/pending";
+    public const string ResolutionReview = $"/{V1}/docker/resolutions/review";
+    public const string ResolutionApply = $"/{V1}/docker/resolutions/apply";
     public const string Inventory = $"/{V1}/docker/inventory";
     public const string Status = $"/{V1}/docker/status";
     public const string EngineReview = $"/{V1}/docker/engine-changes/review";

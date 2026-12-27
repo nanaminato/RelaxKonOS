@@ -13,6 +13,7 @@ internal static class DockerChangeEndpoints
     internal static void MapDockerChanges(this IEndpointRouteBuilder routes,
         Func<ObservationScope, CancellationToken, Task<DockerReadGrant?>> authorize)
     {
+        routes.MapDockerResolutions(authorize);
         MapChanges<DockerContainerChange, ContainerSnapshot>(routes, authorize, DockerApiRoutes.ContainerReview,
             DockerApiRoutes.ContainerApply, DockerApiRoutes.ContainerOperation);
         MapChanges<DockerImageImport, ImageImportSnapshot>(routes, authorize, DockerApiRoutes.ImageImportReview,

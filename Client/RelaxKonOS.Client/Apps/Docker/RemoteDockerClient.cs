@@ -59,7 +59,8 @@ public sealed class RemoteDockerClient(HttpClient http, IAuthSession session) : 
         CheckReceipt(operationId, await SendAsync<DockerChangeReceipt>(DockerApiRoutes.ContainerOperation.Replace("{operationId:guid}", operationId.ToString("D")), cancellationToken));
 
     private static DockerChangeReceipt CheckReceipt(Guid operationId, DockerChangeReceipt receipt) =>
-        operationId != Guid.Empty && receipt.OperationId == operationId && receipt.Phase is "verified" or "refused" or "reconcile" or "dispatching"
+        operationId != Guid.Empty && receipt.OperationId == operationId && receipt.Phase is "verified" or "refused" or "reconcile" or "dispatching" or "resolved"
+        && (receipt.Phase == "resolved") == (receipt.ProblemCode == "docker.current_state_accepted")
         && receipt.Success == (receipt.Phase == "verified") ? receipt : throw new JsonException("Unexpected Docker change receipt.");
     /// <summary>Parses a definition without applying it. The answer is what the operator approves.</summary>
     public Task<DockerStackPreviewDto> PreviewStackAsync(DockerStackDefinitionDto definition, CancellationToken cancellationToken = default) =>

@@ -166,6 +166,19 @@ internal static class DockerResourceChecks
             beforeRename, rename, DateTimeOffset.UtcNow, "dispatching", null);
         var acknowledged = interrupted with { Phase = "acknowledged" };
         var renamed = beforeRename with { Name = "occupied" };
+        var acceptedFacts = DockerResolutionEndpoints.Describe(interrupted, renamed);
+        TestAssert.Assert(acceptedFacts is { Action: "rename", ObservedName: "occupied", ObservedState: "running" } &&
+            acceptedFacts.Target.OperationId == interrupted.OperationId && acceptedFacts.ObservedId == id &&
+            DockerResolutionEndpoints.Describe(interrupted, beforeRename) == null &&
+            DockerResolutionEndpoints.Describe(interrupted, null) == null &&
+            DockerResolutionEndpoints.Describe(acknowledged, renamed) == null &&
+            DockerResolutionEndpoints.Describe(interrupted with { Phase = "reconcile" }, renamed) == acceptedFacts,
+            "Only an unconfirmed operation with the reviewed effect can be closed manually.");
+        var resolved = interrupted with { Phase = "resolved", Finished = DateTimeOffset.UtcNow, Resolution = acceptedFacts };
+        TestAssert.Assert(!resolved.Pending && !resolved.CanVerify(renamed) &&
+            resolved.Receipt is { Phase: "resolved", Success: false, ProblemCode: "docker.current_state_accepted" } &&
+            DockerResolutionEndpoints.Describe(resolved, renamed) == null,
+            "Manual acceptance must release the reservation without claiming an Engine acknowledgement.");
         TestAssert.Assert(!interrupted.CanVerify(renamed) &&
             !(interrupted with { Phase = "reconcile" }).CanVerify(renamed) &&
             acknowledged is { Pending: true, Receipt: { Phase: "reconcile", Success: false } } &&
