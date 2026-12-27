@@ -3,6 +3,7 @@
 # and an installed release directory containing server/ and privileged-helper/.
 # Fixture tunnels takes the private handoff directory as its fourth argument.
 # For Squid, pass squid clients and the private handoff directory.
+# For a transfer handoff, pass transfer, the transfer JSON and the private handoff directory.
 # For fixture nginx, use a fresh boot per interruption transport (fourth argument http, https, certificate, publication, clients or publication-clients).
 set -euo pipefail
 test "$(id -u)" = 0
@@ -114,7 +115,7 @@ if [[ $fixture == nginx || $fixture == samba ]]; then
 fi
 usr=/usr
 mounts=()
-if [[ $fixture == tunnels || ( $fixture == squid && ${4:-} == clients ) ]]; then
+if [[ $fixture == tunnels || ( $fixture == squid && ${4:-} == clients ) || ( $fixture == transfer && $# == 5 ) ]]; then
     if [[ $fixture == tunnels ]]; then
         clients=$(realpath -e -- "$4")
         touch "$root/opt/tunnel-clients"
@@ -125,7 +126,7 @@ if [[ $fixture == tunnels || ( $fixture == squid && ${4:-} == clients ) ]]; then
     [[ $(stat -c '%u:%a' "$clients") == "$SUDO_UID:700" ]]
     cp "$(dirname "$0")/nginx_client_handoff.py" "$root/opt/"
 fi
-if [[ $fixture == tunnels || ( $fixture == squid && ${4:-} == clients ) ||
+if [[ $fixture == tunnels || ( $fixture == squid && ${4:-} == clients ) || ( $fixture == transfer && $# == 5 ) ||
       ( $fixture == nginx && ( ${4:-} == clients || ${4:-} == publication-clients ) ) ]]; then
     mounts+=(--bind="$clients:/opt/nginx-clients")
 fi
@@ -180,7 +181,7 @@ if [[ $fixture == frp ]]; then
     printf '%s\n' "$release" >"$root/opt/release"
 fi
 if [[ $fixture == transfer ]]; then
-    [[ $# == 4 && -f $4 && ! -L $4 ]]
+    [[ ( $# == 4 || $# == 5 ) && -f $4 && ! -L $4 ]]
     # The system installer provisions these writable roots before starting non-root Core.
     install -d -o 1101 -g 1101 -m 0700 "$root"/{etc/relaxkonos/proxy,var/lib/relaxkonos/proxy,var/log/relaxkonos/proxy}
     install -m 0600 "$4" "$root/opt/transfer.json"
@@ -246,7 +247,7 @@ StandardError=inherit
 UNIT
 # Start only our fixture. The distribution squid.service is started inside the private boot.
 deadline=160
-if [[ $fixture == squid && ${4:-} == clients ]]; then deadline=450; fi
+if [[ ( $fixture == squid && ${4:-} == clients ) || ( $fixture == transfer && $# == 5 ) ]]; then deadline=450; fi
 if [[ $fixture == nginx ]]; then deadline=260; fi
 if [[ $fixture == nginx && ( ${4:-} == clients || ${4:-} == publication-clients || ${4:-} == certificate ) ]]; then deadline=450; fi
 if ! timeout -k 10 "$deadline" "$nspawn" --quiet --settings=no --machine="rk-squid-$RANDOM-$$" \

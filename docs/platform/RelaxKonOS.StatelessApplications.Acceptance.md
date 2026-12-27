@@ -2526,3 +2526,24 @@ Windows 11 家庭版隔离虚拟机全新安装，Core 路由、共享协议及�
 - 重启 Core 后重新登录，旧计划和错误确认均拒绝。新计划成功一次，重复提交被拒绝，预检只剩 `proxy.profiles`。再次重启登录后订阅为空，档案 ID、回执和移除时间一致。单独删除测试档案后预检通过。未演练跨设备撤销或移除下载文件。
 - 已清除临时系统账号、用户目录、恢复绑定和测试密钥，恢复 Core 健康。本地 `artifacts/win-transfer244.log` SHA-256 为 `1558cb322a6a40b26ad504a87dfe5e4e1cc3a53509ee0af3ff1d0a6ee5a851af`。后续正式卸载清空计划 `uplan-f7833b4ba92443238e52eba804d42b6d` 成功，复核无服务、进程、程序及数据目录，已清理暂存包。
 - 桌面客户端提交 `97d2a7fd0` 使用测试仓储完成三语预览及权限、确认和回执验证。上述实机使用真实登录和 HTTP 接口，未通过桌面窗口操作。
+
+## 244 版 Linux 系统版订阅跨端交接
+
+沿用 244 版 Linux x64 发布包。在 Ubuntu 独立 systemd 启动中用非 root Core、Helper 和真实 PAM 运行[转交验收](../../Tests/Server/transfer-systemd-live.py)。第四个参数为测试密文包，第五个参数为 SSH 操作员所有的私有交接目录。一次性测试密钥通过标准输入传入。[驱动](../../Tests/Server/drive_nginx_handoff.py) 选择 `subscription=True`，通过 SSH 连接私有回环服务。中间密文 SHA-256 为 `590f382cdf1543ef4472ac26dc27fc52dffa045e6d2a598fd7a29c926c99fc4d`。
+
+| 操作端 | 通过项 |
+| --- | --- |
+| [Windows 桌面 SDK](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/SubscriptionHandoffChecks.cs) | 通过正式登录、权限层及 HTTP 仓储读取停用订阅 `e79bbe5a-5e70-4495-ab99-756b1a5c0864`，取得关联档案一致的评审，尚未提交 |
+| [Android 模拟器](../../Client/RelaxKonOS.Client.Android/app/src/androidTest/java/app/relaxkonos/mobile/ui/manage/proxy/SubscriptionHandoffTest.kt) | 独立包生产网关登录接管，同一订阅重新评审并移除，按计划 `uplan-f6dc8f9bccbd43caa69a9171131e8423` 查得一致回执，未决标记为空，档案仍停用 |
+| 桌面原会话 | 旧确认、重新评审、管理回执请求全部为 HTTP 403。可见订阅为空、档案仍在，随后注销 |
+| Ubuntu 接收端 | 三阶段以 SQLite 及观察会话分别复核订阅数 1、0、0，档案未变，后两个阶段只有同一张回执。重启 Core 和 Helper 后新会话按原编号读取成功。宿主服务 PID 未变 |
+
+客户端使用真实仓库、身份和网络请求。没有通过窗口点击，没有验证物理 Android 设备、Windows 个人版或跨主机副本撤销。只读模拟器已退出。独立应用、仪器测试 APK 和桌面验收 DLL 的 SHA-256 依次为 `90fb784ae4b30363bca408f192bba0c7189f8ae40a04f70f9418e581c8b18968`、`98a133f3030e09c4c747d22c1a357b46b000675a32a1d38ba434a843ba921b09` 和 `352c0bb861d715414e9827f092ef334120b2d2057af321f913668c5d0ab2749f`。
+
+| 本地 artifacts 日志 | SHA-256 |
+| --- | --- |
+| desktop-handoff244.log | `afc1d9476e554dcd65367dd81ed3ffd84f24203cbe3e8caa6b6c4ac67bec8b96` |
+| android-proxy244d.log | `e95ebeef30818beff25229121baacd5fb51bf83811430d33989c18af4d81430f` |
+| android-proxy-handoff244.log | `1058ff56e24218723b133c61b1feee1594e7c40a0f09e70d727385be51812221` |
+| transfer-cross244.log | `c39b249acfe9f1985f23f38ae6b865e8ccc6e6708226a1fc821cf9d84c4fb4d9` |
+| transfer244r.log 无客户端分支复跑通过 | `08a38b114472db0b6223cecab0aafc1a7e32222c545d2bd0cb3ad45936cca5cf` |

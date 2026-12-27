@@ -23,7 +23,7 @@ class CoreStream(socketserver.BaseRequestHandler):
                     (core if source is self.request else self.request).sendall(data)
 
 
-def verify_clients(secret, verify, *, core_port=15514):
+def verify_clients(secret, verify, *, core_port=15514, by_stage=False):
     assert core_port in (15514, 5000)
     # Only the SSH operator can reach this directory. Never listen on a host network interface.
     root = Path('/opt/nginx-clients')
@@ -54,7 +54,7 @@ def verify_clients(secret, verify, *, core_port=15514):
                     assert not (root/'abort').exists(), 'client aborted'
                     assert time.monotonic() < deadline, client
                     time.sleep(.1)
-                verify(port)
+                verify(client if by_stage else port)
                 (root/(client + '.verified')).touch(mode=0o600, exist_ok=False)
         finally:
             relay.shutdown()

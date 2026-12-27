@@ -116,19 +116,50 @@ try:
 finally:
     policy.unlink()
 check('prior session, wrong confirmation and renewed scheduled grant blocked subscription removal')
-receipt_path = subscriptions + '/removal/receipts/' + plan['planId']
-api(receipt_path, expected=404)
-receipt = api(apply, confirmation)
-assert receipt['planId'] == plan['planId'] and receipt['subscriptionId'] == feed['id']
-assert receipt['profileId'] == draft['id'] and not receipt['profileMissing']
-api(apply, confirmation, 409)
-assert api(receipt_path) == receipt and not api(subscriptions) and draft in api(profiles)
-assert [(r['action'], r['result']) for r in map(json.loads, audit.read_text().splitlines())][-4:] == [
-    ('subscription.remove', 'started'), ('subscription.remove', 'succeeded'),
-    ('subscription.remove', 'started'), ('subscription.remove', 'failed')]
-assert 'secret-' not in audit.read_text() and plan['proof'] not in audit.read_text()
-check('single subscription removed once, profile retained, paired audit and no proof or URL in audit')
+if Path('/opt/nginx-clients').is_dir():
+    import runpy
+    import sqlite3
+
+    removed = []
+
+    def verify_subscription(stage):
+        assert draft in api(profiles)
+        assert api(subscriptions) == ([feed] if stage == 'desktop' else [])
+        with sqlite3.connect('file:' + str(data/'identity.db') + '?mode=ro', uri=True) as database:
+            assert database.execute('SELECT count(*) FROM proxy_subscriptions').fetchone() == (int(stage == 'desktop'),)
+            if stage != 'desktop':
+                row, = database.execute('SELECT plan_id, subscription_id, profile_id, profile_missing FROM proxy_subscription_removal_receipts')
+                assert row[1:] == (feed['id'], draft['id'], 0)
+                removed.append(row[0])
+        check('subscription handoff verified in SQLite and observer API after ' + stage)
+
+    runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients'](password, verify_subscription, by_stage=True)
+    assert len(removed) == 2 and removed[0] == removed[1]
+    assert [(r['action'], r['result']) for r in map(json.loads, audit.read_text().splitlines())][-2:] == [
+        ('subscription.remove', 'started'), ('subscription.remove', 'succeeded')]
+    receipt_path = subscriptions + '/removal/receipts/' + removed[0]
+    api(receipt_path, expected=403)
+    receipt = None
+else:
+    receipt_path = subscriptions + '/removal/receipts/' + plan['planId']
+    api(receipt_path, expected=404)
+    receipt = api(apply, confirmation)
+    assert receipt['planId'] == plan['planId'] and receipt['subscriptionId'] == feed['id']
+    assert receipt['profileId'] == draft['id'] and not receipt['profileMissing']
+    api(apply, confirmation, 409)
+    assert api(receipt_path) == receipt and not api(subscriptions) and draft in api(profiles)
+    assert [(r['action'], r['result']) for r in map(json.loads, audit.read_text().splitlines())][-4:] == [
+        ('subscription.remove', 'started'), ('subscription.remove', 'succeeded'),
+        ('subscription.remove', 'started'), ('subscription.remove', 'failed')]
+    assert 'secret-' not in audit.read_text() and plan['proof'] not in audit.read_text()
+    check('single subscription removed once, profile retained, paired audit and no proof or URL in audit')
 stop()
 processes = start()
-assert api(receipt_path) == receipt and not api(subscriptions) and draft in api(profiles)
+persisted = api(receipt_path)
+if receipt is not None:
+    assert persisted == receipt
+else:
+    assert persisted['planId'] == removed[0] and persisted['subscriptionId'] == feed['id']
+    assert persisted['profileId'] == draft['id'] and not persisted['profileMissing']
+assert not api(subscriptions) and draft in api(profiles)
 check('subscription removal receipt and retained profile survived new PAM session after Core and Helper restart')
