@@ -299,7 +299,8 @@ exit 0
         db.executescript("""
             PRAGMA journal_mode=WAL;
             CREATE TABLE relaxkonos_host_schema_migrations(version);
-            INSERT INTO relaxkonos_host_schema_migrations VALUES(38);
+            INSERT INTO relaxkonos_host_schema_migrations VALUES(39);
+            CREATE TABLE application_deployment_roots(relative_path TEXT PRIMARY KEY NOT NULL) STRICT;
             CREATE TABLE docker_container_operations(pending);
             CREATE TABLE docker_network_operations(pending);
             CREATE TABLE docker_network_creation_operations(pending);
@@ -363,6 +364,21 @@ exit 0
         verify(True, 0)
         deployments.rmdir()
         print('PASS settled subscriptions and deployment state each required retention on Windows')
+        custom = server/'private'/'nested'
+        custom.mkdir(parents=True)
+        db.execute("INSERT INTO application_deployment_roots VALUES(?)", (str(custom.relative_to(server.parent)),))
+        db.commit()
+        verify(True, 0)
+        catalog = custom/'catalog.json'
+        catalog.write_bytes(b'fixture')
+        verify(True, 66)
+        verify(False, 0)
+        assert catalog.read_bytes() == b'fixture'
+        catalog.unlink()
+        custom.rmdir()
+        custom.parent.rmdir()
+        verify(True, 0)
+        print('PASS custom deployment catalog blocked data purge only, absence rechecked')
         db.executescript("""
             ALTER TABLE smb_share_operations RENAME TO hidden_smb;
             CREATE VIEW smb_share_operations AS SELECT * FROM hidden_smb;

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using RelaxKonOS.Server.Identity;
+using RelaxKonOS.Server.ApplicationDeployments;
 using RelaxKonOS.Server.Registry;
 using RelaxKonOS.Server.Storage;
 using RelaxKonOS.Server.Storage.Sqlite;
@@ -255,7 +256,14 @@ internal static class StorageStartup
             // Host-global certificate/WebServer state uses independently versioned migrations. This
             // is deliberately not an ad-hoc ALTER/CREATE compatibility patch: operations must remain
             // durable and recoverable independently from user/workspace schema evolution.
-            await HostGlobalMigrationRunner.MigrateAsync(db.Database.GetDbConnection().ConnectionString, app.Lifetime.ApplicationStopping);
+            // Resolve the same singleton used by the deployment stores. The identity-only
+            // recovery host has no deployment services, but can also advance the schema.
+            var configuredRoot = scope.ServiceProvider.GetService<ApplicationDeploymentOptions>()?.RootDirectory
+                ?? app.Configuration["ApplicationDeployments:RootDirectory"];
+            var deploymentRoot = configuredRoot is null ? null :
+                DeploymentStorageRoots.Capture(app.Environment.ContentRootPath, configuredRoot);
+            await HostGlobalMigrationRunner.MigrateAsync(db.Database.GetDbConnection().ConnectionString,
+                app.Lifetime.ApplicationStopping, deploymentRoot);
             IdentityMigrationRunner.Migrate(db, scope.ServiceProvider.GetRequiredService<IIdentityProvider>());
             if (scope.ServiceProvider.GetService<RelaxKonOS.Server.Tunnels.FrpcAccessStore>() is { } frpc)
                 await frpc.ProvisionAsync(app.Lifetime.ApplicationStopping);

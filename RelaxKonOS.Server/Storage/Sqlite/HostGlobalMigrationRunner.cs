@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using RelaxKonOS.Server.ApplicationDeployments;
 
 namespace RelaxKonOS.Server.Storage.Sqlite;
 
@@ -6,7 +7,7 @@ namespace RelaxKonOS.Server.Storage.Sqlite;
 /// user/workspace DbContext: certificates and web servers are machine resources, not tenants.</summary>
 internal static class HostGlobalMigrationRunner
 {
-    public static async Task MigrateAsync(string connectionString, CancellationToken cancellationToken)
+    public static async Task MigrateAsync(string connectionString, CancellationToken cancellationToken, string? deploymentRoot = null)
     {
         await using var connection = new SqliteConnection(connectionString);
         await connection.OpenAsync(cancellationToken);
@@ -611,6 +612,32 @@ internal static class HostGlobalMigrationRunner
                 CREATE UNIQUE INDEX ix_docker_proxy_pending ON docker_proxy_operations(pending) WHERE pending=1;
                 INSERT INTO relaxkonos_host_schema_migrations(version, applied_at) VALUES (38, CURRENT_TIMESTAMP);
                 """, cancellationToken);
+        }
+        if (!await IsAppliedAsync(connection, transaction, 39, cancellationToken))
+        {
+            await ExecuteAsync(connection, transaction, """
+                CREATE TABLE application_deployment_roots (
+                    relative_path TEXT NOT NULL PRIMARY KEY
+                ) STRICT;
+                INSERT INTO relaxkonos_host_schema_migrations(version, applied_at) VALUES (39, CURRENT_TIMESTAMP);
+                """, cancellationToken);
+        }
+        // Record before a writer can start. Configuration changes never relinquish
+        // protection of a previous location, including when the module is disabled.
+        if (deploymentRoot != null)
+        {
+            DeploymentStorageRoots.Validate(deploymentRoot);
+            await using var record = connection.CreateCommand();
+            record.Transaction = transaction;
+            record.CommandText = """
+                INSERT INTO application_deployment_roots(relative_path) VALUES ($root)
+                ON CONFLICT(relative_path) DO NOTHING;
+                """;
+            record.Parameters.AddWithValue("$root", deploymentRoot);
+            await record.ExecuteNonQueryAsync(cancellationToken);
+            record.CommandText = "SELECT COUNT(*) FROM application_deployment_roots";
+            if (Convert.ToInt64(await record.ExecuteScalarAsync(cancellationToken)) > DeploymentStorageRoots.Limit)
+                throw new InvalidDataException("Too many recorded deployment directories.");
         }
         transaction.Commit();
     }

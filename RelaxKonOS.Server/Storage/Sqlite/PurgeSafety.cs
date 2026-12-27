@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using RelaxKonOS.Server.ApplicationDeployments;
 
 namespace RelaxKonOS.Server.Storage.Sqlite;
 
@@ -143,7 +144,7 @@ internal static class PurgeSafety
             35L => NoPendingCreations,
             36L => NoPendingResources,
             37L => NoPendingResources + " AND " + NoPendingLifecycle,
-            38L => NoPendingDocker,
+            38L or 39L => NoPendingDocker,
             _ => null
         };
         if (settled == null) return false;
@@ -175,7 +176,7 @@ internal static class PurgeSafety
         var tables = ReadTables(check);
         string[] required =
         [
-            Migrations, Firewall,
+            Migrations, Firewall, "application_deployment_roots",
             "smb_share_operations", "smb_windows_ownership_ledger", "smb_windows_server_security_ledger",
             "bookmarks", "proxy_subscriptions", "certificate_operations", "webserver_operations",
             "certificate_records", "certificate_deployment_records", "acme_account_records"
@@ -204,7 +205,7 @@ internal static class PurgeSafety
         return check.ExecuteScalar() is 1L;
     }
 
-    internal static (bool Settled, bool CertificateState, bool Bookmarks, bool Subscriptions) InspectDatabase(string directory)
+    internal static (bool Settled, bool CertificateState, bool Bookmarks, bool Subscriptions, string? DeploymentRoots) InspectDatabase(string directory)
     {
         try
         {
@@ -219,7 +220,7 @@ internal static class PurgeSafety
             check.Transaction = snapshot;
             if (!LedgersPresentAndSchedulesSettled(check)) return default;
             check.CommandText = $"""
-                SELECT (SELECT MAX(version) FROM relaxkonos_host_schema_migrations) = 38
+                SELECT (SELECT MAX(version) FROM relaxkonos_host_schema_migrations) = 39
                   AND {NoPendingDocker}
                   AND {NoPendingFirewall}
                   AND NOT EXISTS (SELECT 1 FROM smb_share_operations WHERE pending IS NOT 0)
@@ -233,7 +234,26 @@ internal static class PurgeSafety
                   AND NOT EXISTS (SELECT 1 FROM webserver_operations WHERE completed_at IS NULL)
                 """;
             var settled = check.ExecuteScalar() is 1L;
-            // Only existence is needed. Never project subjects, paths, key references or payloads.
+            // Read bounded relative names in the same snapshot. A stable string also
+            // permits value comparison when the first cold SQLite read creates a WAL.
+            check.CommandText = """
+                SELECT relative_path, typeof(relative_path), length(CAST(relative_path AS BLOB))
+                FROM application_deployment_roots ORDER BY relative_path COLLATE BINARY
+                """;
+            var roots = new List<string>();
+            using (var rows = check.ExecuteReader())
+            {
+                while (rows.Read())
+                {
+                    if (roots.Count >= DeploymentStorageRoots.Limit || rows.GetString(1) != "text" ||
+                        rows.GetInt64(2) is < 1 or > 16384) return default;
+                    var relative = rows.GetString(0);
+                    DeploymentStorageRoots.Validate(relative);
+                    if (roots.LastOrDefault() == relative) return default;
+                    roots.Add(relative);
+                }
+            }
+            // Only existence is needed for the retained records below.
             check.CommandText = """
                 SELECT EXISTS(SELECT 1 FROM certificate_records)
                     OR EXISTS(SELECT 1 FROM certificate_deployment_records)
@@ -242,7 +262,8 @@ internal static class PurgeSafety
                     EXISTS(SELECT 1 FROM proxy_subscriptions)
                 """;
             using var retained = check.ExecuteReader();
-            return retained.Read() ? (settled, retained.GetBoolean(0), retained.GetBoolean(1), retained.GetBoolean(2)) : default;
+            return retained.Read() ? (settled, retained.GetBoolean(0), retained.GetBoolean(1), retained.GetBoolean(2),
+                string.Join('\n', roots)) : default;
         }
         catch (Exception e) when (e is SqliteException or IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
         {

@@ -1,4 +1,5 @@
 using RelaxKonOS.Server.Databases;
+using RelaxKonOS.Server.ApplicationDeployments;
 using RelaxKonOS.Server.Stateless;
 using RelaxKonOS.Server.Startup;
 using RelaxKonOS.ServerModule.Docker.Contracts;
@@ -28,6 +29,7 @@ internal static async Task VerifyPurgeCliAsync()
             stopped.PlanRevision == UninstallPlanCoordinator.ReviewPlatformPurge(root).PlanRevision,
             "A cold WAL database failed its first inspection or returned an unstable revision.");
         VerifyPurgeLedgers(root, expected => CheckPurgeCli(root, expected));
+        await VerifyDeploymentRootsAsync(root, connection.ToString());
     }
     finally { temporary.Delete(recursive: true); }
 }
@@ -78,7 +80,7 @@ private static void CheckIncompleteLedgerEvidence(Microsoft.Data.Sqlite.SqliteCo
     }
     checkCli?.Invoke(true);
     foreach (var name in new[] { "bookmarks", "docker_volume_operations", "smb_share_operations", "proxy_subscriptions",
-        "webserver_operations", "certificate_operations", "relaxkonos_host_schema_migrations" })
+        "webserver_operations", "certificate_operations", "application_deployment_roots", "relaxkonos_host_schema_migrations" })
     {
         Run($"ALTER TABLE {name} RENAME TO original; CREATE VIEW {name} AS SELECT * FROM original;");
         Deny(name);
@@ -115,6 +117,87 @@ private static void CheckIncompleteLedgerEvidence(Microsoft.Data.Sqlite.SqliteCo
     Directory.Delete(deployments);
     TestAssert.Assert(UninstallPlanCoordinator.ReviewPlatformPurge(root).CanExecute, "Repair did not clear purge block.");
     checkCli?.Invoke(true);
+}
+
+private static async Task VerifyDeploymentRootsAsync(string root, string connection)
+{
+    var platform = Path.GetDirectoryName(root)!;
+    var content = Directory.CreateDirectory(Path.Combine(platform, "version")).FullName;
+    // The Windows CLI fixture uses an absolute store path. The installed hosts
+    // also exercise real data junctions and symbolic links.
+    if (!OperatingSystem.IsWindows()) Directory.CreateSymbolicLink(Path.Combine(content, "data"), root);
+    else content = platform;
+    var first = Path.Combine(root, "private-location", "nested");
+    var second = Path.Combine(platform, "private-sibling");
+    string? Capture(string configured) => DeploymentStorageRoots.Capture(content, configured);
+    var a = Capture(OperatingSystem.IsWindows() ? first : "data/private-location/nested");
+    var b = Capture(second);
+    TestAssert.Assert(a == Path.GetRelativePath(platform, first) && b == "private-sibling" &&
+        Capture("data/application-deployments") == null && Capture(Path.GetDirectoryName(platform)!) == null,
+        "Unexpected deployment root classification.");
+    var before = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+    foreach (var path in new[] { a, a, b, null })
+        await HostGlobalMigrationRunner.MigrateAsync(connection, default, path);
+    var missing = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+    TestAssert.Assert(before.CanExecute && missing.CanExecute && before.PlanRevision != missing.PlanRevision &&
+        !Directory.Exists(first) && !Directory.Exists(second), "Registration lost, or review created absent directories.");
+    foreach (var path in new[] { first, second })
+    {
+        Directory.CreateDirectory(path);
+        var empty = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+        TestAssert.Assert(empty.CanExecute && empty.PlanRevision != missing.PlanRevision, "Unbound empty custom root.");
+        var catalog = Path.Combine(path, "catalog.json");
+        File.WriteAllText(catalog, "private-catalog");
+        var plan = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+        TestAssert.Assert(!plan.CanExecute && plan.Blockers is [{ ResourceId: "application-deployments.state" }] &&
+            !JsonSerializer.Serialize(plan).Contains("private-") && plan.Selection.DestroyBusinessDataIds.Count == 0,
+            "Retained custom deployment state was disclosed or lost after changing configuration.");
+        CheckPurgeCli(root, false);
+        TestAssert.Assert(File.ReadAllText(catalog) == "private-catalog", "CLI changed retained state.");
+        File.Delete(catalog);
+        Directory.Move(path, path + ".previous");
+        Directory.CreateDirectory(path);
+        var changed = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+        TestAssert.Assert(changed.CanExecute && changed.PlanRevision != empty.PlanRevision, "Empty root substitution ignored.");
+        Directory.Delete(path);
+        Directory.Delete(path + ".previous");
+    }
+    if (!OperatingSystem.IsWindows())
+    {
+        var parent = Path.GetDirectoryName(first)!;
+        Directory.Delete(parent);
+        Directory.CreateSymbolicLink(parent, platform);
+        CheckPurgeCli(root, false);
+        Directory.Delete(parent);
+        var external = Directory.CreateTempSubdirectory("rk-deployment-alias-");
+        var alias = Path.Combine(external.FullName, "alias");
+        try
+        {
+            Directory.CreateSymbolicLink(alias, root);
+            TestAssert.Assert(Capture(Path.Combine(alias, "private-location", "nested")) == a,
+                "External alias hid a custom deployment root inside platform data.");
+        }
+        finally
+        {
+            if (new DirectoryInfo(alias).LinkTarget != null) Directory.Delete(alias);
+            external.Delete();
+        }
+        Directory.Delete(Path.Combine(content, "data"));
+    }
+    using var db = new Microsoft.Data.Sqlite.SqliteConnection(connection);
+    db.Open();
+    using var sql = db.CreateCommand();
+    foreach (var invalid in new[] { "../outside", ".", "", Path.GetFullPath(root), "a\nb", "a/../b", "a//b" })
+    {
+        sql.CommandText = "INSERT INTO application_deployment_roots VALUES($path)";
+        sql.Parameters.Clear();
+        sql.Parameters.AddWithValue("$path", invalid);
+        sql.ExecuteNonQuery();
+        TestAssert.Assert(!UninstallPlanCoordinator.ReviewPlatformPurge(root).CanExecute, "Unsafe registered directory allowed purge.");
+        sql.CommandText = "DELETE FROM application_deployment_roots WHERE relative_path=$path";
+        sql.ExecuteNonQuery();
+    }
+    CheckPurgeCli(root, true);
 }
 
 private static void CheckPurgeCli(string root, bool allowed)
@@ -480,6 +563,9 @@ private static async Task VerifyPurgeSafetyAsync(string root)
         && !PurgeSafety.InspectDatabase(root).Settled, "Migration evidence must come from the host table.");
     Run("BEGIN; DROP VIEW relaxkonos_host_schema_migrations; " +
         "ALTER TABLE held RENAME TO relaxkonos_host_schema_migrations; COMMIT");
+    Run("DELETE FROM relaxkonos_host_schema_migrations WHERE version=39; DROP TABLE application_deployment_roots");
+    TestAssert.Assert(PurgeSafety.DockerSettled(file) && !PurgeSafety.InspectDatabase(root).Settled,
+        "Pre-inventory schema can start migration but cannot purge.");
     Run("DELETE FROM relaxkonos_host_schema_migrations WHERE version=38");
     TestAssert.Assert(!PurgeSafety.DockerSettled(file), "Unexpected proxy ledger must block deactivation.");
     Run("DROP TABLE docker_proxy_operations");
@@ -566,7 +652,7 @@ internal static async Task VerifyHostGlobalMigrationAsync(string root)
     await connection.OpenAsync();
     await using var command = connection.CreateCommand();
     command.CommandText = "SELECT MAX(version) FROM relaxkonos_host_schema_migrations;";
-    TestAssert.Assert(Convert.ToInt32(await command.ExecuteScalarAsync()) == 38, "HostGlobal migrations did not reach the expected version.");
+    TestAssert.Assert(Convert.ToInt32(await command.ExecuteScalarAsync()) == 39, "HostGlobal migrations did not reach the expected version.");
     command.CommandText = "SELECT EXISTS(SELECT 1 FROM pragma_table_info('certificate_deployment_records') WHERE name='kestrel_chain_sha256');";
     TestAssert.Assert(Convert.ToInt64(await command.ExecuteScalarAsync()) == 1, "Kestrel deployment chain digest was not migrated.");
     command.CommandText = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='docker_proxy_settings');";
