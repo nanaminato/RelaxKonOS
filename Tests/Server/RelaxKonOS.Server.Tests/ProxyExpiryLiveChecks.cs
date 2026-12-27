@@ -48,7 +48,7 @@ internal static partial class ProxyExpiryLiveChecks
                 [new(inboundId, certificate.ExportCertificatePem(), key.ExportPkcs8PrivateKeyPem(), "fixture")]);
             var paths = new TestProxyPaths(directory.FullName);
             var protection = OpenProtection(directory.FullName);
-            var store = new ProxyServerStore(paths, protection);
+            var store = new ProxyServerStore(paths, protection, FixtureInstance);
             var credentials = new StoredCredential[]
             {
                 new(expiredId, Guid.NewGuid(), "expiring", [inboundId], expiring.ToString("D"), true, null),
@@ -157,7 +157,7 @@ internal static partial class ProxyExpiryLiveChecks
 
             TestAssert.Assert(!origin.Pending(), "The expired UUID reached the origin.");
             File.Delete(Path.Combine(paths.GetStateDirectory(), "proxy-server.protected.expiry"));
-            var reopened = new ProxyServerStore(paths, OpenProtection(directory.FullName));
+            var reopened = new ProxyServerStore(paths, OpenProtection(directory.FullName), FixtureInstance);
             TestAssert.Assert((await reopened.ReadExpiryScheduleAsync(default)).PendingPublication,
                 "The recovery process must discover the pending publication without its index.");
             transport.HideConfigurationHash = false;
@@ -218,12 +218,13 @@ internal static partial class ProxyExpiryLiveChecks
         await stream.WriteAsync(packet, ct);
     }
 
+    private static readonly Guid FixtureInstance = new("88cb464d-66e4-4ff4-b2f2-555b8847d416");
     private static IDataProtectionProvider OpenProtection(string root) =>
         DataProtectionProvider.Create(Directory.CreateDirectory(Path.Combine(root, "fixture-keys")));
 
     internal static async Task RunCrashWorkerAsync(string root)
     {
-        var store = new ProxyServerStore(new TestProxyPaths(root), OpenProtection(root));
+        var store = new ProxyServerStore(new TestProxyPaths(root), OpenProtection(root), FixtureInstance);
         var published = (await store.ReadAsync(default)).Published!;
         var hash = ProxyServerPublicationService.Hash(SingBoxConfiguration.Render(published, false));
         await new ProxyServerPublicationService(store, new CrashTransport(hash), new SystemMode()).ReconcileExpiryAsync(default);

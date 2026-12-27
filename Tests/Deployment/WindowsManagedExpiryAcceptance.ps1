@@ -77,7 +77,7 @@ function Assert-ExpiryClaim([int]$index) {
         $service.WaitForStatus([ServiceProcess.ServiceControllerStatus]::Running,[TimeSpan]::FromSeconds(20))
         $task = [IO.File]::ReadAllText((Join-Path $fixture "task-$index"))
         if ($task -notmatch '^[a-f0-9]{32}$') { throw 'Expected verified expiry identity.' }
-        Write-Output "PASS sealed expiry claim $index task=$task"
+        Write-Output "PASS sealed expiry claim $index task=$task, foreign identity denied read and scheduling"
     } finally {
         $service.Dispose()
         Stop-Service -Name $fixtureName
@@ -90,6 +90,14 @@ try {
         if (Test-Path -LiteralPath $file) { throw "Unexpected state $file" }
     }
     [IO.Compression.ZipFile]::ExtractToDirectory($test,$dir)
+    $serverDir = Join-Path $program ('versions\' + $record.version + '\server')
+    $core = Get-Content -Raw -LiteralPath (Join-Path $serverDir 'appsettings.host.json') | ConvertFrom-Json
+    $workerSettings = Get-Content -Raw -LiteralPath (Join-Path $serverDir 'appsettings.proxy-expiry.json') | ConvertFrom-Json
+    $instance = [guid]::ParseExact($core.Observability.InstanceId, 'D')
+    if ($instance -eq [guid]::Empty -or $instance -ne [guid]$workerSettings.Observability.InstanceId) {
+        throw 'Core and the expiry worker need a shared installation identity.'
+    }
+    [IO.File]::WriteAllText((Join-Path $dir 'instance-id'), $instance.ToString('D'))
     $fixtureName = 'RelaxKonOSAcceptanceExpiry'
     New-Service -Name $fixtureName -BinaryPathName ('"' + $exe + '" --managed-expiry-service') -StartupType Manual | Out-Null
     $fixtureRegistered = $true

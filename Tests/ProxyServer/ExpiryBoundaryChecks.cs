@@ -7,7 +7,7 @@ internal static class ExpiryBoundaryChecks
 {
     public static async Task RunAsync(string root)
     {
-        var store = new ProxyServerStore(new Paths(Path.Combine(root, "expiry-boundary")), new EphemeralDataProtectionProvider());
+        var store = new ProxyServerStore(new Paths(Path.Combine(root, "expiry-boundary")), new EphemeralDataProtectionProvider(), Guid.NewGuid());
         // A pending publication requires reconciliation on every pass until its durable outcome is known.
         await store.WriteAsync(ProxyServerState.Empty with { PendingPublication = new(new(0, []), [], [], []) }, default);
         var state = new State();

@@ -12,6 +12,10 @@ internal static class ProxyOperationResponsibilityChecks
         var file = Path.Combine(paths.GetStateDirectory(), "proxy-operations.json");
         var services = new ServiceCollection(); services.AddSingleton<IProxyPlatformPaths>(paths);
         services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider()); services.AddSingleton<MihomoPublicationStore>();
+        var instance = Guid.NewGuid();
+        var config = new Microsoft.Extensions.Configuration.ConfigurationManager();
+        config["Observability:InstanceId"] = instance.ToString("D");
+        services.AddSingleton<Microsoft.Extensions.Configuration.IConfiguration>(config);
         using var provider = services.BuildServiceProvider();
         var guard = new ProxyModule();
         var builder = Microsoft.AspNetCore.Builder.WebApplication.CreateBuilder();
@@ -97,7 +101,7 @@ internal static class ProxyOperationResponsibilityChecks
                 Check(await Blocked(), "Unreadable persistent safety responsibility blocks deactivation without constructing management: " + name);
                 File.Delete(duty);
             }
-            var inboundStore = new RelaxKonOS.Server.ProxyServer.ProxyServerStore(paths, provider.GetRequiredService<IDataProtectionProvider>());
+            var inboundStore = new RelaxKonOS.Server.ProxyServer.ProxyServerStore(paths, provider.GetRequiredService<IDataProtectionProvider>(), instance);
             await inboundStore.WriteAsync(RelaxKonOS.Server.ProxyServer.ProxyServerState.Empty with
                 { PendingPublication = new(new(1, []), [], []) }, default);
             Check(await Blocked(), "Unconfirmed inbound publication remains visible to the combined deactivation gate");

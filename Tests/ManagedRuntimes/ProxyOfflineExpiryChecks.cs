@@ -29,13 +29,37 @@ internal static class ProxyOfflineExpiryChecks
             throw new InvalidOperationException("Requires the private expiry boot with a local test origin.");
         using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(135));
         var ct = budget.Token;
-        if (phase is "seed" or "verify" or "schedule" or "caught-up" or "core-schedule" or "core-verified")
+        if (phase is "seed" or "verify" or "schedule" or "caught-up" or "core-schedule" or "core-verified" or "verify-recipient")
         {
             if (Environment.IsPrivilegedProcess || Environment.GetEnvironmentVariable("HOME") != Home)
                 throw new InvalidOperationException("Domain state must be accessed as the installed service user.");
             var provider = DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(Home, ".aspnet/DataProtection-Keys")),
                 options => options.SetApplicationName(HostDataProtection.ApplicationName));
-            var store = new ProxyServerStore(new ProxyPlatformPaths(), provider);
+            var instance = Guid.ParseExact(File.ReadAllText("/opt/proxy-instance"), "D");
+            if (instance == Guid.Empty) throw new InvalidDataException();
+            var store = new ProxyServerStore(new ProxyPlatformPaths(), provider, instance);
+            if (phase == "verify-recipient")
+            {
+                // Both schedulers are stopped. The positive control must read the
+                // actual old snapshot using this recipient's restored key ring.
+                var original = Guid.ParseExact(File.ReadAllText("/opt/source-instance"), "D");
+                if (original == instance || original == Guid.Empty) throw new InvalidDataException();
+                var control = new ProxyServerStore(new ProxyPlatformPaths(), provider, original);
+                var prior = await control.ReadAsync(ct);
+                if (prior.Credentials.Length != 4 || prior.Published?.Credentials.Count != 4 ||
+                    prior.LastExpiryClaim != null || !(await control.ReadExpiryScheduleAsync(ct)).RequiresPass(DateTimeOffset.UtcNow))
+                    throw new InvalidDataException("Expected the source pre-expiry snapshot.");
+                async Task RequireRejection(Func<Task> operation)
+                {
+                    try { await operation(); }
+                    catch (ProxyServerStore.ProtectionFailure) { return; }
+                    throw new InvalidDataException("The recipient accepted another installation's grant.");
+                }
+                await RequireRejection(() => store.ReadAsync(ct));
+                await RequireRejection(() => store.ReadExpiryScheduleAsync(ct));
+                Console.WriteLine("recipient-verified");
+                return;
+            }
             var input = await JsonSerializer.DeserializeAsync<ProxyServerMaterial>(Console.OpenStandardInput(), cancellationToken: ct)
                 ?? throw new InvalidDataException();
             await store.Gate.WaitAsync(ct);

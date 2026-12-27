@@ -28,7 +28,9 @@ internal sealed class WindowsExpiryFixture(bool managed = false) : ServiceBase, 
         services.AddLogging();
         services.AddHostDataProtection().DisableAutomaticKeyGeneration();
         using var provider = services.BuildServiceProvider();
-        var store = new ProxyServerStore(this, provider.GetRequiredService<IDataProtectionProvider>());
+        var instance = Guid.ParseExact(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "instance-id")), "D");
+        if (instance == Guid.Empty) throw new InvalidDataException();
+        var store = new ProxyServerStore(this, provider.GetRequiredService<IDataProtectionProvider>(), instance);
         if (verification)
         {
             // Read only a sealed copy inside the test service directory. No grant material is returned.
@@ -44,6 +46,21 @@ internal sealed class WindowsExpiryFixture(bool managed = false) : ServiceBase, 
                 claim.PreviousOperationId != (index == 1 ? (Guid?)null : Operation(index - 1)) ||
                 index > 1 && File.ReadAllText(Path.Combine(Fixture, "task-1")) != claim.TaskId.ToString("N"))
                 throw new InvalidDataException("Unexpected expiry task, owner, grants or predecessor.");
+            // The LocalService key ring and all sealed bytes are unchanged.
+            // Only the installation identity differs from the positive read.
+            var foreign = new ProxyServerStore(this, provider.GetRequiredService<IDataProtectionProvider>(), Guid.NewGuid());
+            try
+            {
+                foreign.ReadAsync(default).GetAwaiter().GetResult();
+                throw new InvalidDataException("Unexpected foreign installation read.");
+            }
+            catch (ProxyServerStore.ProtectionFailure) { }
+            try
+            {
+                foreign.ReadExpiryScheduleAsync(default).GetAwaiter().GetResult();
+                throw new InvalidDataException("Unexpected foreign installation schedule.");
+            }
+            catch (ProxyServerStore.ProtectionFailure) { }
             File.WriteAllText(Path.Combine(Fixture, $"task-{index}"), claim.TaskId.ToString("N"));
             return;
         }

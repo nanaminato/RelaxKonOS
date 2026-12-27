@@ -146,6 +146,14 @@ function Assert-ExpiryRead([string] $auditFile) {
     [IO.Compression.ZipFile]::ExtractToDirectory($archive, $dir)
     try {
         New-Item -ItemType Directory -Path $output | Out-Null
+        $serverDir = Join-Path $program ('versions\' + (Read-Record).version + '\server')
+        $core = Get-Content -Raw -LiteralPath (Join-Path $serverDir 'appsettings.host.json') | ConvertFrom-Json
+        $workerSettings = Get-Content -Raw -LiteralPath (Join-Path $serverDir 'appsettings.proxy-expiry.json') | ConvertFrom-Json
+        $instance = [guid]::ParseExact($core.Observability.InstanceId, 'D')
+        if ($instance -eq [guid]::Empty -or $instance -ne [guid]$workerSettings.Observability.InstanceId) {
+            throw 'Core and the expiry worker need a shared installation identity.'
+        }
+        [IO.File]::WriteAllText((Join-Path $dir 'instance-id'), $instance.ToString('D'))
         $binary = '"' + $exe + '" --expiry-fixture-service'
         New-Service -Name $fixtureName -BinaryPathName $binary -StartupType Manual | Out-Null
         try {

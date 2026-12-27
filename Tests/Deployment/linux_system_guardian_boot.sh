@@ -169,10 +169,22 @@ if [[ ${4:-} == --expiry-replay ]]; then
     grep -qx "$success" "$root/opt/verify.log" || { tail -20 "$root/opt/verify.log"; exit 1; }
     grep '^PASS ' "$root/opt/verify.log"
     source_id="$root/opt/source-id"
+    source_instance="$root/opt/proxy-instance"
+    # Only keys created in this run's throwaway private boot. They stay
+    # under the root-only temporary directory and never enter test output.
+    source_keys="$root/var/lib/relaxkonos/server-home/.aspnet/DataProtection-Keys"
+    [[ $(realpath -e "$source_keys") == "$source_keys" && $(stat -c %u "$source_keys") == 991 ]]
+    [[ -f $source_instance && ! -L $source_instance ]]
     source_dir="$root/var/lib/relaxkonos/server-home/replay-source"
     root="$work/destination"
     install -d -m 0700 "$root/opt/foreign"
     install -m 0600 "$source_id" "$root/opt/foreign/source-id"
+    install -m 0644 "$source_instance" "$root/opt/source-instance"
+    install -d -m 0700 "$root/opt/foreign/keys"
+    for key in "$source_keys"/key-*.xml; do
+        [[ -f $key && ! -L $key && $(stat -c '%u:%h' "$key") == 991:1 ]]
+        install -m 0600 "$key" "$root/opt/foreign/keys/"
+    done
     for file in proxy-server.protected proxy-server.protected.expiry proxy-server.head grant-id; do
         [[ -s "$source_dir/$file" && ! -L "$source_dir/$file" ]]
         install -m 0600 "$source_dir/$file" "$root/opt/foreign/$file"

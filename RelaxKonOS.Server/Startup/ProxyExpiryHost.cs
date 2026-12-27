@@ -41,7 +41,7 @@ internal static class ProxyExpiryHost
             builder.Services.AddSingleton<IPrivilegedOperationTransport, WindowsNamedPipePrivilegedOperationTransport>();
         else builder.Services.AddSingleton<IPrivilegedOperationTransport, UnixSocketPrivilegedOperationTransport>();
         builder.Services.AddSingleton<IProxyPlatformPaths, ProxyPlatformPaths>();
-        builder.Services.AddSingleton<ProxyServerStore>();
+        builder.Services.AddSingleton(ProxyServerStore.ForHost);
         builder.Services.AddTransient<IProxyServerExpiryExecutor>(services => new ProxyServerPublicationService(
             services.GetRequiredService<ProxyServerStore>(), services.GetRequiredService<IPrivilegedOperationTransport>(),
             services.GetRequiredService<IServerModeResolver>()) { Standalone = true });

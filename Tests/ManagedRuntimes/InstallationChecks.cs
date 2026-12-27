@@ -54,7 +54,7 @@ internal static class InstallationChecks
         Directory.CreateDirectory(root);
         try
         {
-            var store = new ProxyServerStore(new Paths(root), DataProtectionProvider.Create(new DirectoryInfo(root + "/keys")));
+            var store = new ProxyServerStore(new Paths(root), DataProtectionProvider.Create(new DirectoryInfo(root + "/keys")), Guid.NewGuid());
             var authorization = new ProxyServerRuntimeAuthorizationProvider(store, new NoCertificates());
             var target = new RuntimeTarget("linux", "amd64", null, null, RuntimeInstallMode.Archive, "systemd");
             var installation = new RuntimeInstallation(Guid.NewGuid(), "fixture-host", "sing-box", 0, RuntimeOwnership.Absent, target, null, false);

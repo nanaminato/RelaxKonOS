@@ -117,7 +117,8 @@ internal static class QueueRecoveryChecks
         builder.Services.AddSingleton<IDataProtectionProvider>(DataProtectionProvider.Create(Directory.CreateDirectory(Path.Combine(root, "keys"))));
         builder.Services.AddSingleton<IPrivilegedOperationTransport>(new FixtureHelper(root, stage));
         builder.Services.AddSingleton<IServerModeResolver, TestMode>();
-        builder.Services.AddSingleton<ProxyServerStore>(); builder.Services.AddScoped<ProxyServerOperationQueue>();
+        builder.Configuration["Observability:InstanceId"] = "9d6220ed-c3b4-46ec-bfa4-975a391c595e";
+        builder.Services.AddSingleton(ProxyServerStore.ForHost); builder.Services.AddScoped<ProxyServerOperationQueue>();
         builder.Services.AddSingleton<ProxyOperationStore>(); builder.Services.AddSingleton<ProxyAuditStore>();
         builder.Services.AddSingleton<IProxyWorkLeaseSource, TestProxyWorkLeases>();
         builder.Services.AddSingleton<IResidentModuleWorkLeaseSource, TestProxyWorkLeases>();

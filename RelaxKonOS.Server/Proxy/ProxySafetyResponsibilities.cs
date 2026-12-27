@@ -25,8 +25,7 @@ internal static class ProxySafetyResponsibilities
         catch (Exception error) when (Unreadable(error)) { facts.Add("Inbound published-state responsibility cannot be verified."); }
         async Task InspectPublicationAsync()
         {
-            var store = services.GetService<ProxyServerStore>() ?? new ProxyServerStore(paths,
-                services.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>());
+            var store = services.GetService<ProxyServerStore>() ?? ProxyServerStore.ForHost(services);
             await store.Gate.WaitAsync(ct);
             try
             {

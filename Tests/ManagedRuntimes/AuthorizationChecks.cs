@@ -31,7 +31,7 @@ internal static class AuthorizationChecks
         Directory.CreateDirectory(root);
         try
         {
-            var store = new ProxyServerStore(new Paths(root), DataProtectionProvider.Create(new DirectoryInfo(root + "/keys")));
+            var store = new ProxyServerStore(new Paths(root), DataProtectionProvider.Create(new DirectoryInfo(root + "/keys")), Guid.NewGuid());
             var source = new Certificates();
             var provider = new ProxyServerRuntimeAuthorizationProvider(store, source);
             var empty = await provider.ReadAsync(default);

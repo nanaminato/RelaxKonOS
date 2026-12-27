@@ -28,7 +28,7 @@ internal static partial class ProxyExpiryLiveChecks
         listener.Listen(4);
         var keys = Directory.CreateDirectory(Path.Combine(root, ".aspnet", "DataProtection-Keys"));
         var provider = DataProtectionProvider.Create(keys, options => options.SetApplicationName(HostDataProtection.ApplicationName));
-        var store = new ProxyServerStore(new ProxyPlatformPaths(), provider);
+        var store = new ProxyServerStore(new ProxyPlatformPaths(), provider, FixtureInstance);
         var due = DateTimeOffset.UtcNow.AddSeconds(4);
         await store.WriteAsync(ProxyServerState.Empty with
         {
@@ -46,7 +46,7 @@ internal static partial class ProxyExpiryLiveChecks
         start.Environment["PrivilegedHelper__SocketPath"] = socket;
         start.Environment["Observability__AuditDatabasePath"] = Path.Combine(root, "audit.db");
         start.Environment["Observability__LogDirectory"] = Path.Combine(root, "logs");
-        start.Environment["Observability__InstanceId"] = Guid.NewGuid().ToString();
+        start.Environment["Observability__InstanceId"] = FixtureInstance.ToString("D");
         start.Environment["Observability__AuditHmacKey"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
         using var process = Process.Start(start) ?? throw new InvalidOperationException();
         try

@@ -25,6 +25,17 @@ using RelaxKonOS.Protocol.ManagedRuntimes;
 
 internal static class TaskPlanningHttpChecks
 {
+    private sealed class PlanningPaths : RelaxKonOS.Server.Proxy.IProxyPlatformPaths, IDisposable
+    {
+        private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("proxy-planning-");
+        public string GetStateDirectory() => _root.FullName;
+        public string GetEngineVersionsDirectory(string engineId) => throw new NotSupportedException();
+        public string GetProtectedConfigurationDirectory() => throw new NotSupportedException();
+        public string GetEngineDataDirectory(string engineId) => throw new NotSupportedException();
+        public string GetSanitizedLogDirectory() => throw new NotSupportedException();
+        public void Dispose() => _root.Delete(recursive: true);
+    }
+
     public static async Task<int> RunAsync(TaskPlanIntent intent)
     {
         var count = 0;
@@ -46,7 +57,8 @@ internal static class TaskPlanningHttpChecks
         catch (TaskPlanningException)
         { Check(transport.Commands.Count == beforeInvalid, "Production adapter rejects unknown actions before even reading host identity"); }
         var changeTransport = new ChangeTransport();
-        var runtimeStore = new ProxyServerStore(null!, new EphemeralDataProtectionProvider());
+        using var paths = new PlanningPaths();
+        var runtimeStore = new ProxyServerStore(paths, new EphemeralDataProtectionProvider(), Guid.NewGuid());
         var productionChanges = new RuntimeTaskChangePlanningService(
             new SingBoxRuntimeService(changeTransport, runtimeStore, null!, mode, null!), new RuntimeCatalogService(changeTransport, null!));
         var productionChangePlan = await productionChanges.PlanAsync("production-subject", RuntimeChangePlanningChecks.Intent(RuntimeChange.Update), default);

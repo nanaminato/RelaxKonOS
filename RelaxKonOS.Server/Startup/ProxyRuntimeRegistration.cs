@@ -100,7 +100,7 @@ internal static class ProxyRuntimeRegistration
         // Task orchestration's sing-box observer, reconciliation and recovery domains, plus the
         // component adapter and runtime catalog, resolve these. The store holds the inbound
         // configuration the runtime authorization is derived from.
-        builder.Services.AddSingleton<RelaxKonOS.Server.ProxyServer.ProxyServerStore>();
+        builder.Services.AddSingleton(RelaxKonOS.Server.ProxyServer.ProxyServerStore.ForHost);
         builder.Services.AddSingleton<RelaxKonOS.Server.ProxyServer.ProxyServerRuntimeAuthorizationProvider>();
         builder.Services.AddSingleton<RelaxKonOS.Server.ProxyServer.IProxyServerCertificateSource, RelaxKonOS.Server.ProxyServer.ProxyServerCertificateSource>();
         builder.Services.AddSingleton<RelaxKonOS.Server.ManagedRuntimes.SingBoxRuntimeService>();

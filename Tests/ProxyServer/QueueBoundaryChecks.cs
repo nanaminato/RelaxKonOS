@@ -32,7 +32,8 @@ internal static class QueueBoundaryChecks
         { foreach (var name in new[] { "ProxyRead", "ProxyManage", "ProxyServerExport" }) options.AddPolicy(name, policy => policy.RequireAssertion(_ => true)); });
         builder.Services.AddSingleton<IProxyPlatformPaths>(new Paths(root)); builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
         builder.Services.AddSingleton<IPrivilegedOperationTransport>(new Helper()); builder.Services.AddSingleton<IServerModeResolver>(new TestMode());
-        builder.Services.AddSingleton<ProxyServerStore>(); builder.Services.AddSingleton<IProxyWorkLeaseSource, TestProxyWorkLeases>(); builder.Services.AddSingleton<ProxyOperationStore>(); builder.Services.AddSingleton<ProxyAuditStore>();
+        builder.Configuration["Observability:InstanceId"] = "9d6220ed-c3b4-46ec-bfa4-975a391c595e";
+        builder.Services.AddSingleton(ProxyServerStore.ForHost); builder.Services.AddSingleton<IProxyWorkLeaseSource, TestProxyWorkLeases>(); builder.Services.AddSingleton<ProxyOperationStore>(); builder.Services.AddSingleton<ProxyAuditStore>();
         var responseLeases = new TestProxyWorkLeases();
         builder.Services.AddSingleton<RelaxKonOS.Server.Residency.IResidentModuleWorkLeaseSource>(responseLeases);
         RegisterProxyGeneration(builder);

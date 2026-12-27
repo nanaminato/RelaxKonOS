@@ -2,6 +2,7 @@
 from pathlib import Path
 import re
 import json
+import uuid
 import http.client
 import time
 import socket
@@ -49,6 +50,11 @@ assert helper and worker
 assert not Path('/etc/relaxkonos/guardian.env').exists()
 assert not Path('/etc/systemd/system/relaxkonos-guardian.service').exists()
 assert 'GuardianAgent__SharedSecret=\n' in Path('/etc/relaxkonos/server.env').read_text()
+instance, = [line.split('=', 1)[1] for line in Path('/etc/relaxkonos/server.env').read_text().splitlines()
+             if line.startswith('Observability__InstanceId=')]
+assert str(uuid.UUID(instance)) == instance and uuid.UUID(instance).int
+Path('/opt/proxy-instance').write_text(instance)
+Path('/opt/proxy-instance').chmod(0o644)
 foreign = Path('/opt/foreign')
 if foreign.is_dir():
     installation = json.loads(Path('/var/lib/relaxkonos/install-state.json').read_bytes())['installationId']
@@ -108,6 +114,32 @@ if foreign.is_dir():
         for path in files if head in batch else (state, index):
             assert path.is_file() and not path.is_symlink() and path.read_bytes() == (foreign/path.name).read_bytes()
         print('PASS HTTP read, export, issue and restart refused without rewriting', 'foreign head' if head in batch else 'missing head')
+    # No Core or worker is running. Restore only the source fixture's
+    # ephemeral key files. Never replace the recipient's configuration.
+    assert Path('/opt/source-instance').read_text() != instance
+    home = Path('/var/lib/relaxkonos/server-home')
+    ring = home/'.aspnet/DataProtection-Keys'
+    assert ring.resolve(strict=True) == ring and ring.is_dir()
+    restored = []
+    for key in (foreign/'keys').iterdir():
+        assert re.fullmatch(r'key-[0-9a-f-]{36}\.xml', key.name) and key.is_file() and not key.is_symlink()
+        target = ring/key.name
+        assert not target.exists() and not target.is_symlink()
+        run('install', '-o', 'relaxkonos-server', '-g', 'relaxkonos-server', '-m', '0600', key, target)
+        restored.append(target)
+    assert restored
+    assert run('setpriv', '--reuid=relaxkonos-server', '--regid=relaxkonos-server', '--clear-groups',
+               '--no-new-privs', 'env', 'HOME='+str(home), fixture, 'runtime-proxy-offline-expiry',
+               'verify-recipient') == 'recipient-verified'
+    print('PASS original scope verified all four pre-expiry grants with restored keys, target denied ledger and schedule')
+    start()
+    check_http('--foreign-ledger')
+    stop()
+    assert not staged.exists() and not Path('/etc/systemd/system/relaxkonos-sing-box.service').exists()
+    print('PASS HTTP read, export, issue and restart refused even with original keys')
+    for key in restored:
+        assert not key.is_symlink() and key.read_bytes() == (foreign/'keys'/key.name).read_bytes()
+        key.unlink()
     for path in files:
         assert not path.is_symlink() and path.read_bytes() == (foreign/path.name).read_bytes()
         path.unlink()

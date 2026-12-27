@@ -31,7 +31,8 @@ Directory.CreateDirectory(root);
 try
 {
     var protection = new EphemeralDataProtectionProvider();
-    var store = new ProxyServerStore(new Paths(root), protection);
+    var instance = Guid.NewGuid();
+    var store = new ProxyServerStore(new Paths(root), protection, instance);
     var helper = new Helper();
     var service = new ProxyServerService(store, helper, new TestMode(), new Engines());
     var queue = new ProxyServerOperationQueue(store);
@@ -260,10 +261,11 @@ try
     var head = Path.Combine(Path.GetDirectoryName(ledger)!, "proxy-server.head");
     var original = await File.ReadAllBytesAsync(ledger);
     var priorIndex = await File.ReadAllBytesAsync(ledger + ".expiry");
+    var priorHead = await File.ReadAllBytesAsync(head);
     Check(await service.RevokeSubscriptionAsync(issued.Subscription.Id, default) is null, "Revoke subscription");
     var committed = await File.ReadAllBytesAsync(ledger);
     var savedHead = await File.ReadAllBytesAsync(head);
-    var otherStore = new ProxyServerStore(new Paths(root), new EphemeralDataProtectionProvider());
+    var otherStore = new ProxyServerStore(new Paths(root), new EphemeralDataProtectionProvider(), instance);
     try
     {
         await otherStore.ReadAsync(default);
@@ -277,6 +279,29 @@ try
     Console.WriteLine("PASS foreign key ring refused without replacing the authorization head or ledger");
     await File.WriteAllBytesAsync(ledger, original);
     await File.WriteAllBytesAsync(ledger + ".expiry", priorIndex);
+    await File.WriteAllBytesAsync(head, priorHead);
+    // The entire old backup is authentic and its key ring is available.
+    // A different installation must reject even the matching expiry sidecar.
+    foreach (var targetId in new[] { Guid.NewGuid(), Guid.Empty })
+    {
+        var destination = new ProxyServerStore(new Paths(root), protection, targetId);
+        async Task RejectAsync(Func<Task> operation)
+        {
+            try { await operation(); throw new Exception("Accepted another installation's authorization."); }
+            catch (Exception error) when (ProxyServerStore.RequiresRecovery(error)) { }
+        }
+        await RejectAsync(() => destination.ReadAsync(default));
+        await RejectAsync(() => destination.ReadExpiryScheduleAsync(default));
+        await RejectAsync(() => destination.WriteAsync(ProxyServerState.Empty, default));
+        Check(!File.Exists(ledger + ".staged") && (await File.ReadAllBytesAsync(head)).SequenceEqual(priorHead)
+            && (await File.ReadAllBytesAsync(ledger)).SequenceEqual(original)
+            && (await File.ReadAllBytesAsync(ledger + ".expiry")).SequenceEqual(priorIndex),
+            "Rejected backup was modified");
+    }
+    Check(!(await store.ReadAsync(default)).Subscriptions.Single(t => t.Id == issued.Subscription.Id).Revoked,
+        "Wrong test snapshot: original host must recognize the pre-revocation state");
+    await File.WriteAllBytesAsync(head, savedHead);
+    Console.WriteLine("PASS foreign or missing installation identity refused a complete prior snapshot with its original keys");
     async Task RefuseRollbackAsync(Func<Task> action)
     {
         try { await action(); throw new Exception("Replayed proxy authorization was accepted."); }
@@ -354,7 +379,7 @@ try
     Check(await service.SaveCredentialAsync(new(phone.Id, alice, "Phone", [realityId], ExpiresAt: DateTimeOffset.UtcNow.AddMinutes(-1)), default) is null,
         "Expire credential");
     // Independent store instances model Core and the standalone worker sharing the same ledger.
-    var workerStore = new ProxyServerStore(new Paths(root), protection);
+    var workerStore = new ProxyServerStore(new Paths(root), protection, instance);
     using var expiryTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
     var beforeExpiry = helper.ApplyCalls;
     Task corePass, workerPass;
@@ -380,7 +405,7 @@ try
     var firstClaim = afterExpiry.LastExpiryClaim ?? throw new InvalidDataException();
     Check(firstClaim.OperationId == helper.Receipt!.OperationId && firstClaim.TaskId != Guid.Empty,
         "First expiry claim must identify the Helper operation");
-    var trial = new ProxyServerStore(new Paths(Path.Combine(root, "handoff")), protection);
+    var trial = new ProxyServerStore(new Paths(Path.Combine(root, "handoff")), protection, instance);
     var detached = new Helper();
     var previous = afterExpiry.PreviousPublished!;
     await detached.ExecuteAsync(new(PrivilegedOperationKind.ProxyServerApply,

@@ -34,7 +34,10 @@ internal static class ProxyCoreSafetyChecks
         {
             var root = Path.Combine(Path.GetTempPath(), "proxy-core-safety-" + Guid.NewGuid().ToString("N"));
             var paths = new TestProxyPaths(root);
-            var builder = WebApplication.CreateBuilder(); builder.Logging.ClearProviders(); builder.AddProxyRuntimeServices();
+            var builder = WebApplication.CreateBuilder(); builder.Logging.ClearProviders();
+            var instance = Guid.NewGuid();
+            builder.Configuration["Observability:InstanceId"] = instance.ToString("D");
+            builder.AddProxyRuntimeServices();
             if (enabled) new ProxyModule().ConfigureServices(builder, ServerModuleContext.Create(builder.Configuration, builder.Environment, "sqlite"));
             Check(builder.Services.Any(item => item.ServiceType == typeof(IProxyEngineRegistry)) == enabled,
                 "Core safety registration does not register the optional engine management graph");
@@ -133,7 +136,7 @@ internal static class ProxyCoreSafetyChecks
                 await store.WriteAsync(saved, default);
                 var expiryIndex = Path.Combine(ProxyServerStore.StateDirectory(paths), "proxy-server.protected.expiry");
                 var staleIndex = await File.ReadAllBytesAsync(expiryIndex);
-                var reopened = new ProxyServerStore(paths, services.GetRequiredService<IDataProtectionProvider>());
+                var reopened = new ProxyServerStore(paths, services.GetRequiredService<IDataProtectionProvider>(), instance);
                 var reads = protection.StateReads;
                 var schedule = await reopened.ReadExpiryScheduleAsync(default);
                 Check(protection.StateReads == reads, "A matching protected index avoids decrypting the original state");
@@ -203,8 +206,20 @@ internal static class ProxyCoreSafetyChecks
                     await recovery.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(5));
                     await host.Applied.Task.WaitAsync(TimeSpan.FromSeconds(5));
                     await helper.Applied.Task.WaitAsync(TimeSpan.FromSeconds(5));
-                    var deadline = DateTimeOffset.UtcNow.AddSeconds(5);
-                    while ((await store.ReadAsync(default)).PendingPublication is not null && DateTimeOffset.UtcNow < deadline) await Task.Delay(20);
+                    // The lost-reply case must reach the actual receipt query. Do not
+                    // infer the expiry worker's timer from the independent TUN retry.
+                    if (!enabled) await helper.ReceiptRequested.Task.WaitAsync(TimeSpan.FromSeconds(35));
+                    using (var settle = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+                    {
+                        await store.Gate.WaitAsync(settle.Token);
+                        try
+                        {
+                            var committed = await store.ReadAsync(settle.Token);
+                            Check(committed.PendingPublication is null && committed.Published?.Credentials.Count == 0,
+                                $"Expiry finalized under the publication gate: enabled={enabled}, passes={expiryActivations}, applies={helper.ApplyCalls}");
+                        }
+                        finally { store.Gate.Release(); }
+                    }
                     await expiry.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(5)); await guard.StopAsync(default).WaitAsync(TimeSpan.FromSeconds(5));
                     Check(!(await safety.GetStatusAsync(default)).HasRecoveryMarker && runtime.DisableCount == (enabled ? 1 : 2) && network.RestoreCount == (enabled ? 1 : 2),
                         "Core startup restores TUN without loading management services: " + enabled);
@@ -304,6 +319,7 @@ internal static class ProxyCoreSafetyChecks
         public bool LoseReply;
         public RuntimeInstallationSnapshot? ManagedTun;
         private ProxyServerPublicationReceipt? receipt;
+        public TaskCompletionSource ReceiptRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Applied = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request, CancellationToken ct = default)
         {
@@ -318,7 +334,10 @@ internal static class ProxyCoreSafetyChecks
                 if (LoseReply) { LoseReply = false; return Task.FromResult(new PrivilegedOperationResult(false, Error: "proxy_server.helper_unavailable")); }
             }
             else if (request.Operation == PrivilegedOperationKind.ProxyServerPublicationReceipt && receipt?.OperationId == request.OperationId)
+            {
+                ReceiptRequested.TrySetResult();
                 return Task.FromResult(new PrivilegedOperationResult(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(receipt))));
+            }
             else if (request.Operation != PrivilegedOperationKind.ProxyServerStatus) throw new Exception("Unexpected Core Helper action");
             var status = new ProxyServerStatus(true, true, true, false, "test", Hash, true, null);
             return Task.FromResult(new PrivilegedOperationResult(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(status))));

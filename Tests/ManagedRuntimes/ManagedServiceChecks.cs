@@ -414,7 +414,10 @@ internal static class ManagedServiceChecks
 
     internal const string FullServerState = "/var/lib/relaxkonos/proxy/state";
 
-    internal static ProxyServerStore OpenFullServerStore(string root) => new(new RelaxKonOS.Server.Proxy.Platform.ProxyPlatformPaths(), OpenProtection(root));
+    // Child processes must use the fixture installation identity across restarts.
+    private static readonly Guid ProxyInstanceId = new("453ed595-32f6-4721-85f6-52e68aa3095f");
+
+    internal static ProxyServerStore OpenFullServerStore(string root) => new(new RelaxKonOS.Server.Proxy.Platform.ProxyPlatformPaths(), OpenProtection(root), ProxyInstanceId);
 
     internal static async Task<bool> RunFullServerAsync(string assembly, string socketPath, string root,
         ProxyServerSecret nextGrant, ProxyServerSecret retainedGrant, ProxyFullServerTrafficProbe traffic,
@@ -500,7 +503,7 @@ internal static class ManagedServiceChecks
             start.Environment[$"Modules__{module}__Enabled"] = "false";
         start.Environment["Jwt__Issuer"] = "RelaxKonOS.Server";
         start.Environment["Jwt__Audience"] = "RelaxKonOS.Client";
-        start.Environment["Observability__InstanceId"] = Guid.NewGuid().ToString("D");
+        start.Environment["Observability__InstanceId"] = ProxyInstanceId.ToString("D");
         start.Environment["Observability__LogDirectory"] = Path.Combine(contentRoot, "logs");
         start.Environment["Observability__AuditDatabasePath"] = Path.Combine(contentRoot, "audit.db");
         start.Environment["Observability__AuditHmacKey"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
@@ -583,7 +586,7 @@ internal static class ManagedServiceChecks
     }
 
     internal static ProxyServerStore OpenServerStore(string root) => new(new FixturePaths(Path.Combine(root, "server")),
-        OpenProtection(root));
+        OpenProtection(root), ProxyInstanceId);
 
     internal static IDataProtectionProvider OpenProtection(string root) =>
         DataProtectionProvider.Create(Directory.CreateDirectory(Path.Combine(root, "fixture-keys")),

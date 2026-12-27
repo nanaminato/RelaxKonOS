@@ -50,8 +50,17 @@ internal readonly record struct ProxyServerExpirySchedule(bool PendingPublicatio
     internal bool RequiresPass(DateTimeOffset now) => PendingPublication || DueAt <= now;
 }
 
-public sealed class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionProvider protection)
+public sealed class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionProvider protection, Guid instanceId)
 {
+    internal static ProxyServerStore ForHost(IServiceProvider services)
+    {
+        // Use the same retained installation identity in Core, the expiry service
+        // and the orphaned-work inspector. Never derive it from the backup.
+        Guid.TryParseExact(services.GetService<IConfiguration>()?["Observability:InstanceId"], "D", out var instance);
+        return new(services.GetRequiredService<IProxyPlatformPaths>(),
+            services.GetRequiredService<IDataProtectionProvider>(), instance);
+    }
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
@@ -72,7 +81,12 @@ public sealed class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionP
     private string PathName => Path.Combine(StateDirectory(paths), "proxy-server.protected");
     private string ExpiryPath => PathName + ".expiry";
 
-    private readonly IDataProtector _authority = protection.CreateProtector("RelaxKonOS.ProxyServer.AuthorizationHead.v1");
+    // The key ring can be recovered independently of the installation. A
+    // restored head must not grant this host authority over another host's ledger.
+    private readonly IDataProtector? _authority = instanceId == Guid.Empty ? null :
+        protection.CreateProtector("RelaxKonOS.ProxyServer.AuthorizationHead.v2", instanceId.ToString("N"));
+    private IDataProtector Authority => _authority ??
+        throw new ProtectionFailure(new InvalidDataException("Missing proxy installation identity."));
     private string HeadPath => Path.Combine(AuthorityDirectory(paths), "proxy-server.head");
     private string StagedPath => PathName + ".staged";
 
@@ -112,7 +126,7 @@ public sealed class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionP
             using var reader = new StreamReader(stream, Encoding.UTF8);
             return Decode(await reader.ReadToEndAsync(ct));
         }
-        catch (Exception error) when (error is CryptographicException or JsonException or FormatException)
+        catch (Exception error) when (error is not ProtectionFailure && error is (CryptographicException or JsonException or FormatException))
         {
             throw new ProtectionFailure(error);
         }
@@ -140,7 +154,10 @@ public sealed class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionP
         if (head.Length is <= 0 or > MaximumIndexBytes) throw new InvalidDataException("proxy_server.authorization_head_invalid");
         var sealedDigest = new byte[head.Length];
         await head.ReadExactlyAsync(sealedDigest, ct);
-        var expected = _authority.Unprotect(sealedDigest);
+        var authority = Authority;
+        byte[] expected;
+        try { expected = authority.Unprotect(sealedDigest); }
+        catch (CryptographicException error) { throw new ProtectionFailure(error); }
         if (expected.Length != 32) throw new InvalidDataException("proxy_server.authorization_head_invalid");
         foreach (var path in new[] { PathName, StagedPath })
         {
@@ -251,6 +268,11 @@ public sealed class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionP
 
     public async Task WriteAsync(ProxyServerState state, CancellationToken ct)
     {
+        var authority = Authority;
+        // Even a direct writer must not replace a foreign or unverifiable
+        // generation. The caller holds the cross-process publication gate.
+        if (await OpenCurrentAsync(ct) is { } current)
+            await current.Stream.DisposeAsync();
         var protectedState = Encoding.UTF8.GetBytes(_protector.Protect(JsonSerializer.Serialize(state, Json)));
         RuntimeSourceStore.RequireNoLinks(PathName);
         RuntimeSourceStore.RequireNoLinks(HeadPath);
@@ -260,7 +282,7 @@ public sealed class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionP
         // Afterwards a crash is repaired only from staging with the exact committed digest.
         await WriteAtomicAsync(StagedPath, protectedState, ct);
         var digest = SHA256.HashData(protectedState);
-        await WriteAtomicAsync(HeadPath, _authority.Protect(digest), ct);
+        await WriteAtomicAsync(HeadPath, authority.Protect(digest), ct);
         Promote();
         await TryWriteIndexAsync(new ExpiryIndex(Convert.ToHexString(digest), BuildExpirySchedule(state)), CancellationToken.None);
     }
