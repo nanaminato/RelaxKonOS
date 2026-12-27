@@ -240,6 +240,17 @@ class PreviewTests(unittest.TestCase):
             check(True)
             database.touch(mode=0)
             check(False)
+            guardian = Path(roots["Data"]) / "guardian/state"
+            guardian.mkdir(parents=True)
+            files = [database.parent / "event-alerts.db", guardian / "workload-events.db", guardian / "script-claims.db"]
+            for file in files:
+                file.touch(mode=0)
+            result = io.StringIO()
+            with patch.object(sys, "stdin", io.StringIO(json.dumps(request))), contextlib.redirect_stdout(result):
+                main()
+            resources = json.loads(result.getvalue())["resources"]
+            self.assertEqual({x["path"] for x in resources if x["kind"] == "PlatformDatabase"},
+                             {str(path) for path in [database, *files]})
             compose = state / "compose"
             working = compose / "preview"
             working.mkdir(parents=True)
@@ -459,6 +470,20 @@ class PreviewTests(unittest.TestCase):
         result, _ = self.collect(mounts=["/data-shadow", "/program/other", "/data/a", "/data/b"])
         self.assertEqual(result["mounted"], ["Data", "Program"])
         self.assertEqual(self.collect(mounts=["/data2", "/program-old"])[0]["mounted"], [])
+
+    def test_agent_and_core_journals_are_distinct_metadata_only(self):
+        for user in (False, True):
+            root = "/data/guardian/state/" if user else "/data/guardian/"
+            server = "/state/server/" if user else "/data/server/"
+            files = {name: SimpleNamespace(st_dev=1, st_mode=stat.S_IFREG | 0o600)
+                     for name in ("script-claims.db", "workload-events.db")}
+            result, observed = self.collect(user, guardian=files)
+            actual = {row["path"] for row in result["resources"] if row["kind"] == "PlatformDatabase"}
+            self.assertEqual(actual, {server+"relaxkonos.db", server+"event-alerts.db", *(root+n for n in files)})
+            self.assertFalse(any(path in actual and op == "read" for path, op in observed))
+            files["script-claims.db"].st_mode = stat.S_IFDIR
+            result, _ = self.collect(user, guardian=files)
+            self.assertIn("PlatformDatabase", result["unverified"])
 
     def test_system(self):
         result, observed = self.collect()

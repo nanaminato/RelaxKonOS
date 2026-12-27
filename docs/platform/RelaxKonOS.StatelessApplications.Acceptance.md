@@ -3192,3 +3192,22 @@ Windows 系统版验证的是服务同身份的本地 IPC、正常重启和脱�
 | guardian267-a-guardian-monitor-live.log | `56225c69352e62e2b575861f90bd35aa80cbf209daaec934aa9211d5591d1634` |
 | guardian267-a-guardian-read-only.log | `6cae1130e4805e2cb6810b55129070844097903412fb360e5d2c862ae7bf0df2` |
 | guardian267-a-observations-only.log | `e724b1bd32f55841e34a4296e66c0fb2b8b9d8c294459395cb7e8ad08ff4a9fb` |
+
+### 卸载预览 · 267 版平台与独立数据库 · 2026-12-27
+
+[卸载影响](RelaxKonOS.InstallationManagement.Design.md)覆盖四种安装模式。检查之前发现两个问题。保留 Guardian 时，预览把独立性待核实扩展到了排除目录内已知文件，无法区分保留的数据库。四种安装模式登记的启动器和引擎摘要也已过期。核对变更涉及防火墙动作和清空被拒的错误报告。已核对 267 版实际发布目录内两个启动器、安装包内三个引擎与源码一致，Linux 个人版按发布流程使用 LF。当前规则只匹配本次脚本摘要，Windows 脚本允许同一内容的两种换行。未知引擎仍不确认数据库保留。
+
+- [桌面预览回归](../../Tests/Client/RelaxKonOS.ServerCenter.Tests/UninstallImpactChecks.cs) 使用 `--uninstall-preview-only`，首轮命中独立库保留判定，第二轮命中过期的启动器摘要。修正后通过 128 种卸载选择组合及四模式源码摘要。Linux 两种模式分别核对平台清空和独立库保留归属，整体仍提示需要核实 Guardian 独立性。
+- [本机 Windows](../../Tests/Client/RelaxKonOS.ServerCenter.Tests/LocalUninstallEvidenceChecks.cs) 个人版夹具锁住平台数据库与告警库并放置同名独立目录，只盘点两份平台数据库。[Windows SSH 通道](../../Tests/Client/RelaxKonOS.ServerCenter.Tests/WindowsPreviewChannelChecks.cs) 将生产探针送入本地 Windows PowerShell，系统版夹具四个文件独占锁定仍能取得元数据。
+- [Linux 探针](../../Tests/Deployment/uninstall_preview_linux_checks.py) 在 Ubuntu 普通账号独立临时目录运行 25 项全部通过。含实际无读取权限的数据库、两种模式的目录选择、错误文件类型和禁止读取数据库内容等检查。
+
+本节的预览证据来自测试目录和生产探针，未通过真实桌面界面点击卸载。前一节记录了安装引擎实测。Windows 个人版专属 Helper 仍待 UAC 复验。
+
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| guardian267-preview-client1.log | `30a67bf31a8e8f7b52e946ec14bbef2d4f55094cddc75cabc74ebdcf3b71475e` |
+| guardian267-preview-client2.log | `c7030602f83621f417828d7898b0f3c23d23d02730513324b33d63915a120355` |
+| guardian267-preview-client4.log | `e6957b2a99171dd36d32de21df16f3077b5e20f7d53d91d4d0be088b1ebf2f24` |
+| guardian267-preview-ubuntu1.log | `823f99178966e5df2a407db3cb76bd3299342aad4fbdb741dacbc10db3e1004f` |
+| guardian267-preview-packages.log | `8787d060f9e8215d3a99fa90eef514420184fc3991dfeb5cff6c76674f9d752d` |

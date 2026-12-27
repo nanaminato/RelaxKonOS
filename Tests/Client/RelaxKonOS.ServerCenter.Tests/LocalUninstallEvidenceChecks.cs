@@ -43,6 +43,10 @@ internal static class LocalUninstallEvidenceChecks
         var server = Directory.CreateDirectory(Path.Combine(data, "server"));
         var db = Path.Combine(server.FullName, "relaxkonos.db");
         File.WriteAllText(db, "not a database");
+        var events = Path.Combine(server.FullName, "event-alerts.db");
+        File.WriteAllText(events, "opaque");
+        var unexpected = Directory.CreateDirectory(Path.Combine(data, "guardian"));
+        File.WriteAllText(Path.Combine(unexpected.FullName, "script-claims.db"), "not a personal component");
         var version = Directory.CreateDirectory(Path.Combine(program, @"versions\1.0\server"));
         var config = Path.Combine(version.FullName, "appsettings.host.json");
         File.WriteAllText(config, "private");
@@ -119,13 +123,14 @@ internal static class LocalUninstallEvidenceChecks
         File.WriteAllText(Path.Combine(proxy.FullName, "mihomo-runtime.json"), "private marker");
         var original = Snapshot();
         using (File.Open(config, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        using (File.Open(events, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         using (File.Open(db, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         {
             for (var i = 0; i < 3; i++)
             {
                 var result = await reader.ReadAsync(target, default);
                 Check(result.Observation.Outcome == ObservationOutcome.Partial && result.Installed == Finding.Present);
-                Check(result.Resources.Any(r => r.Resource == ResourceKind.PlatformDatabase) &&
+                Check(result.Resources.Count(r => r.Resource == ResourceKind.PlatformDatabase) == 2 &&
                     result.Resources.Any(r => r.Resource == ResourceKind.Deployment));
                 Check(result.WindowsConfiguration is { Source: true, Retained: false });
                 Check(result.Resources.Any(r => r.Resource == ResourceKind.Certificate) &&

@@ -563,6 +563,8 @@ def main():
             info = inspect(path)
             if directory:
                 require(stat.S_ISDIR(info.st_mode))
+            elif kind == "PlatformDatabase":
+                require(stat.S_ISREG(info.st_mode))
             resources.append(dict(kind=kind, path=path, volume=str(info.st_dev)))
         except FileNotFoundError:
             pass
@@ -571,6 +573,10 @@ def main():
 
     add("Program", active)
     add("PlatformDatabase", state + "/server/relaxkonos.db")
+    add("PlatformDatabase", state + "/server/event-alerts.db")
+    guardian_state = data + ("/guardian/state" if personal else "/guardian")
+    for database in ("workload-events.db", "script-claims.db"):
+        add("PlatformDatabase", guardian_state + "/" + database)
     add("Credentials", state + "/server/database-secrets")
     if personal:
         add("Credentials", locations["Config"] + "/secrets")
@@ -578,7 +584,6 @@ def main():
         add("Program", data + "/guardian/program")
         add("Credentials", data + "/guardian/ipc.secret")
         add("Audit", data + "/guardian/state/audit.jsonl")
-        add("PlatformDatabase", data + "/guardian/state/workload-events.db")
         add("Cache", locations["Cache"])
         add("Certificate", state + "/server/managed-certificates", True)
         add("Audit", state + "/logs")
@@ -586,7 +591,6 @@ def main():
     else:
         add("Program", data + "/guardian/program")
         add("Audit", data + "/guardian/audit.jsonl")
-        add("PlatformDatabase", data + "/guardian/workload-events.db")
         add("Deployment", data + "/docker-compose")
         add("Frp", "/var/lib/relaxkonos-components/frp")
         add("Proxy", "/var/lib/relaxkonos/proxy")

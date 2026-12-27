@@ -316,6 +316,12 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
         var dataBlocked = DataBlocker();
         var nested = NestedProxy();
         Resource(ResourceKind.PlatformDatabase, Path.Combine(data, @"server\relaxkonos.db"), true);
+        Resource(ResourceKind.PlatformDatabase, Path.Combine(data, @"server\event-alerts.db"), true);
+        if (!personal)
+        {
+            Resource(ResourceKind.PlatformDatabase, Path.Combine(data, @"guardian\workload-events.db"), true);
+            Resource(ResourceKind.PlatformDatabase, Path.Combine(data, @"guardian\script-claims.db"), true);
+        }
         Resource(ResourceKind.Certificate, Path.Combine(data, @"server\certificates\bootstrap.pfx"), true);
         Resource(ResourceKind.Certificate, Path.Combine(data, @"server\managed-certificates"));
         Resource(ResourceKind.Audit, Path.Combine(data, @"server\security-audit.db"), true);

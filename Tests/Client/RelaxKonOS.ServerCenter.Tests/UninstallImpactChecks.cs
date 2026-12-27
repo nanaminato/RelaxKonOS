@@ -45,8 +45,8 @@ internal static class UninstallImpactChecks
              Ref(ResourceKind.Share, "/var/lib"),
              new(ResourceKind.Certificate, Path("/var/lib/relaxkonos/cert"), ResourceKind.Site, UsePhase.Reload),
              new(ResourceKind.Job, Path("/srv/tasks"), null, UsePhase.Schedule, PlatformExecutor: true)],
-            "2D2C5D704F6971835144050294A166ACB8DADACEEE232FD49CADEC0F406C001F",
-            "6ECF40B651A101D55B3022835DB7A3E0370ED37A3BAE841828EC250736E82C5A",
+            "4A3E5E605A33842BCE055A8C4CFDC167AA6E02CA5EE062F7E1F51A402365453C",
+            "55D19A56595A8065949B4134A4F7D65B428962DC06D0E133132C6AE259B26A5D",
             EngineSource.Installed, Finding.Present, Finding.Present, Finding.Present, Finding.Absent, Finding.Present,
             ReferenceInventoryComplete: true, DataShareConflict: Finding.Absent, CleanupPending: Finding.Absent, GuardianBusy: Finding.Absent, DataBlocked: Finding.Absent, NestedMihomo: Finding.Absent,
             ProxyServerRegistered: Finding.Absent, OfflineJobBlocked: Finding.Absent);
@@ -64,6 +64,18 @@ internal static class UninstallImpactChecks
         Check(keepSystem.Disposition == Disposition.Indeterminate &&
             keepSystem.Impacts.Any(i => i.Resource == ResourceKind.Guardian && i.Effect == ImpactKind.Retain) &&
             !keepSystem.Impacts.Any(i => i.Effect is ImpactKind.Stop or ImpactKind.Delete));
+        var journalImpact = UninstallImpactEvaluator.Evaluate(new(target,
+            new(ServerDataRetention.Delete, Removal.None, SelectionOrigin.Guardian, true), 1), systemAgent with
+        {
+            Resources = [Ref(ResourceKind.PlatformDatabase, "/var/lib/relaxkonos/server/event-alerts.db"),
+                Ref(ResourceKind.PlatformDatabase, "/var/lib/relaxkonos/guardian/script-claims.db"),
+                Ref(ResourceKind.PlatformDatabase, "/var/lib/relaxkonos/guardian/workload-events.db")]
+        });
+        Check(journalImpact.Disposition == Disposition.Indeterminate &&
+            journalImpact.Issues.Any(i => i.Code == "uninstall.guardian.independence") &&
+            journalImpact.Impacts.Count(i => i.Resource == ResourceKind.PlatformDatabase && i.Effect == ImpactKind.Retain &&
+                i.Consumer == ResourceKind.Guardian && i.Location == RootRole.UserGuardian) == 2 &&
+            journalImpact.Impacts.Count(i => i.Resource == ResourceKind.PlatformDatabase && i.Effect == ImpactKind.Delete) == 1);
         Check(UninstallImpactEvaluator.Evaluate(new(target,
             new(ServerDataRetention.Delete, Removal.Frp, SelectionOrigin.Guardian, true), 1), systemAgent)
             .Steps.First().Failure == Failure.InvalidSelection);
@@ -104,7 +116,7 @@ internal static class UninstallImpactChecks
         var user = facts with
         {
             Target = target with { Mode = ServerInstallMode.LinuxUser }, Mode = ServerInstallMode.LinuxUser,
-            EngineHash = "8597783DF2E63C2E5C26315A9C742B25AB4688BD4396C1425AE0200C4A8CEEAA",
+            EngineHash = "451CAD585D735F6DD375244CE93FFB0AD4E8D59CBE0B17B9149B61F8EB0EF936",
             PersonalIdentityMatches = Finding.Present, ManifestInScope = Finding.Present,
             GuardianBusy = Finding.Absent, DataBlocked = Finding.Absent,
             Roots = [Root(RootRole.Data, "/d"), Root(RootRole.Config, "/cfg"), Root(RootRole.State, "/state"), Root(RootRole.Cache, "/cache")],
@@ -123,6 +135,18 @@ internal static class UninstallImpactChecks
             Integrations = [new(ResourceKind.Guardian, Finding.Present, Finding.Present, Finding.Present)],
             Resources = [Ref(ResourceKind.Program, "/d/guardian/program"), Ref(ResourceKind.Credentials, "/d/guardian/ipc.secret")]
         };
+        var journals = withAgent with { Resources = [
+            Ref(ResourceKind.PlatformDatabase, "/d/guardian/state/script-claims.db"),
+            Ref(ResourceKind.PlatformDatabase, "/state/server/event-alerts.db")] };
+        var keepJournals = new UninstallPreviewRequest(user.Target,
+            new(ServerDataRetention.Delete, Removal.None, SelectionOrigin.Guardian, true), 1);
+        var kept = UninstallImpactEvaluator.Evaluate(keepJournals, journals);
+        Check(kept.Impacts.Any(i => i.Consumer == ResourceKind.Guardian && i.Resource == ResourceKind.PlatformDatabase &&
+            i.Effect == ImpactKind.Retain && i.Location == RootRole.UserGuardian));
+        Check(kept.Impacts.Any(i => i.Resource == ResourceKind.PlatformDatabase && i.Location == RootRole.State &&
+            i.Effect == ImpactKind.Delete));
+        Check(!UninstallImpactEvaluator.Evaluate(keepJournals, journals with { EngineHash = "unrecognized" })
+            .Impacts.Any(i => i.Resource == ResourceKind.PlatformDatabase && i.Effect == ImpactKind.Retain));
         var retainedAgent = UninstallImpactEvaluator.Evaluate(new(user.Target,
             new(ServerDataRetention.Delete, Removal.None, SelectionOrigin.Guardian, true), 1), withAgent);
         Check(retainedAgent.Disposition == Disposition.Indeterminate &&
@@ -154,8 +178,8 @@ internal static class UninstallImpactChecks
         var windows = facts with
         {
             Target = target with { Mode = ServerInstallMode.WindowsUser }, Mode = ServerInstallMode.WindowsUser,
-            LauncherHash = "9394CF7CB01D0815DF4DE73F3DC643C6FED0BDE289E83644C4B68FCD997C8B0A",
-            EngineHash = "9A4ED077F0321D7C249ED6E2BBE142A0B81F1AA9B639A0BA3B6093D9C503AAC9",
+            LauncherHash = "1AD4F811BA8B75053595C856E389F47E181FF302955D7D450F2DF294C329FDE1",
+            EngineHash = "F6E919BA886AD405E25BAA677F6603B0C0F1F496F0B9B355A1E7F0C3ABC9072E",
             Roots = [Root(RootRole.Data, "C:/Data"), Root(RootRole.Program, "C:/App")],
             Resources = [Ref(ResourceKind.PlatformDatabase, "c:/data/server/file")],
             PersonalIdentityMatches = Finding.Present, MihomoRemnants = Finding.Absent, Junction = LinkState.Expected

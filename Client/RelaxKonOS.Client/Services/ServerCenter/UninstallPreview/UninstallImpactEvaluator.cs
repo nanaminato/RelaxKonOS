@@ -40,7 +40,7 @@ internal static class UninstallImpactEvaluator
         }
         UninstallReport Result() => new(plan,
             coverage == ObservationOutcome.Complete && issues.Any(i => i.Retryable) ? ObservationOutcome.Partial : coverage,
-            blocked ? Disposition.ExpectedRefusal : unknown ? Disposition.Indeterminate : Disposition.Conditional,
+            blocked ? Disposition.ExpectedRefusal : unknown || keepGuardian ? Disposition.Indeterminate : Disposition.Conditional,
             steps, impacts.OrderBy(i => i.Step).ThenBy(i => i.Resource).ThenBy(i => i.Consumer).ThenBy(i => i.Phase)
                 .ThenBy(i => i.Location).ThenBy(i => i.Effect).ThenBy(i => i.Basis).ThenBy(i => i.Severity).ToArray(),
             issues.OrderBy(i => i.SourceId, StringComparer.Ordinal).ThenBy(i => i.Code, StringComparer.Ordinal)
@@ -75,7 +75,9 @@ internal static class UninstallImpactEvaluator
         if (system && evidence.ProxyServerRegistered == Finding.Unknown) Gap("uninstall.service.unknown", true);
         if (system && evidence.OfflineJobBlocked == Finding.Unknown) Gap("uninstall.service.unknown", true);
         var checksGuardian = mode != ServerInstallMode.WindowsUser;
-        if (keepGuardian) Gap("uninstall.guardian.independence", true);
+        // Independence remains a preflight question. It does not change which
+        // verified files the keep selection excludes from a successful purge.
+        if (keepGuardian) Gap("uninstall.guardian.independence");
         if (checksGuardian && evidence.GuardianBusy == Finding.Unknown) Gap("uninstall.service.unknown", true);
         var cleanComponents = !user && plan.Engine != Removal.None;
         if (cleanComponents && evidence.CleanupPending == Finding.Unknown) Gap("uninstall.ownership.unknown", true);
@@ -332,9 +334,15 @@ internal static class UninstallImpactEvaluator
                 uncertain = true;
                 Gap("uninstall.ownership.unknown");
             }
-            if (uncertain || !hit && (unknown || !rules.Known ||
+            var retainedAgentData = keepGuardian && roots.TryGetValue(RootRole.Data, out var dataRoot) &&
+                ImpactPaths.Compare(dataRoot.Child("guardian"), reference.Target, windows).Relation
+                    is PathRelation.Same or PathRelation.Contains;
+            if (uncertain || !hit && (unknown || keepGuardian && !retainedAgentData || !rules.Known ||
                 !user && evidence.Payload == Finding.Unknown))
                 Add(ImpactKind.Unknown, Severity.Unknown, ActionStep.Data, null, Basis.Unverified);
+            else if (!hit && retainedAgentData && reference.Resource == ResourceKind.PlatformDatabase)
+                impacts.Add(new(reference.Resource, reference.Consumer ?? ResourceKind.Guardian, RootRole.UserGuardian,
+                    ImpactKind.Retain, Severity.Information, ActionStep.Data, reference.Phase, Basis.Rule));
             else if (!hit) Add(ImpactKind.Retain, Severity.Information, ActionStep.Data, null);
         }
         foreach (var removal in removals)

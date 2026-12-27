@@ -368,6 +368,8 @@ function Read-WindowsFacts {
     $blockers = Get-Blockers
     $resources = @()
     $unverified = @()
+    $locations.PlatformDatabase = @($locations.PlatformDatabase, "$data\server\event-alerts.db")
+    if (!$personal) { $locations.PlatformDatabase += @("$data\guardian\workload-events.db", "$data\guardian\script-claims.db") }
     $logs = if ($personal) { "$data\logs" } else { "$data\logs\runtime" }
     foreach ($item in @(
         @{ kind = 'Certificate'; path = "$data\server\certificates\bootstrap.pfx"; type = 'file' },
@@ -382,12 +384,14 @@ function Read-WindowsFacts {
         } catch { $unverified += $item.kind }
     }
     foreach ($key in $locations.Keys) {
-        try {
-            $entry = Get-Entry $locations[$key]
-            $type = if ($key -in @('PlatformDatabase', 'Helper')) { 'file' } else { 'directory' }
-            if ($entry -eq $type) { $resources += New-Row $key $locations[$key] }
-            elseif ($entry) { $unverified += $key }
-        } catch { $unverified += $key }
+        foreach ($location in @($locations[$key])) {
+            try {
+                $entry = Get-Entry $location
+                $type = if ($key -in @('PlatformDatabase', 'Helper')) { 'file' } else { 'directory' }
+                if ($entry -eq $type) { $resources += New-Row $key $location }
+                elseif ($entry) { $unverified += $key }
+            } catch { $unverified += $key }
+        }
     }
     $proxy = $locations.Proxy
     try {
