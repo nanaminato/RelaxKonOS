@@ -83,14 +83,17 @@ def exercise(ssh, root, desktop, adb, device):
                         # The client only reports the failed step and exception type.
                         error = proc.stderr.read(200).decode(errors='replace')
                         raise RuntimeError(error if re.fullmatch(r'Failed at [a-z ]+ \([A-Za-z]+\)\s*', error) else 'Desktop failed')
-                    operation = str(uuid.UUID(line.split()[1].decode())).encode()
+                    _, operation_id, certificate_id = line.split()
+                    operation = str(uuid.UUID(operation_id.decode())).encode()
+                    certificate = str(uuid.UUID(certificate_id.decode())).encode()
+                    assert certificate != operation
                     verify('desktop')
-                    print('PASS real desktop login, review, apply, receipt and TLS checks', flush=True)
+                    print('PASS desktop verified port', operation.decode(), 'and certificate', certificate.decode(), flush=True)
                     def shell(command, data=None):
                         return subprocess.run([str(adb), '-s', device, 'shell', '-T', command], input=data,
                                               capture_output=True, check=True, timeout=115).stdout
                     shell("run-as " + package + " sh -c 'umask 077; mkdir -p files; cat > files/nginx-handoff'",
-                          secret + b'\n' + operation + b'\n')
+                          secret + b'\n' + operation + b'\n' + certificate + b'\n')
                     del secret
                     result = shell('am instrument -w -e class app.relaxkonos.mobile.ui.manage.websites.NativeNginxHandoffTest'
                                    ' -e nginxHandoffPort ' + port + ' ' + package + '.test/androidx.test.runner.AndroidJUnitRunner')
@@ -102,7 +105,7 @@ def exercise(ssh, root, desktop, adb, device):
                                 print(row[:160], flush=True)
                         raise RuntimeError('Android handoff failed')
                     verify('android')
-                    print('PASS Android PAM, desktop receipt, Compose HTTPS change and TLS checks', flush=True)
+                    print('PASS Android PAM, both desktop receipts, Compose certificate and port changes and TLS checks', flush=True)
                     output, error = proc.communicate(b'handoff\n', timeout=45)
                     if proc.returncode or not output.startswith(b'PASS desktop observed'):
                         raise RuntimeError('Desktop observer check failed, exit ' + str(proc.returncode))

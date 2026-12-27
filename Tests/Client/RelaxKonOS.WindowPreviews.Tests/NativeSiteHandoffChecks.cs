@@ -50,7 +50,7 @@ internal static class NativeSiteHandoffChecks
                 http, new HostElevationBroker(http, session, null!, memory),
                 DispatchProxy.Create<IServerFiles, NativeSitePickerFixture>(),
                 DispatchProxy.Create<IExternalAppWindowHandle, NativeSitePickerFixture>());
-            async Task<(string, SiteChangeIntent)> Observe(int current, bool controller)
+            async Task<(string, SiteChangeIntent, SiteChangeIntent?)> Observe(int current, string? slot)
             {
                 var service = (await api.ListInstancesAsync(ct)).Items.Single();
                 var graph = await api.ListSitesAsync(service.InstanceRef, ct);
@@ -58,14 +58,30 @@ internal static class NativeSiteHandoffChecks
                 var listener = row.Listeners.Single();
                 if (service.ProcessState != WebServerProcessState.Running || graph.Summary.Outcome != ObservationOutcome.Complete
                     || !row.ExplicitTls || listener.Value != $"127.0.0.1:{current}") throw new InvalidDataException();
-                foreach (var action in new[] { "previewName", "previewPort" })
+                if (row.Certificate?.Value != slot) throw new InvalidDataException();
+                var controller = slot != null;
+                foreach (var action in new[] { "previewName", "previewPort", "previewCertificate" })
                     if (row.Actions.Any(a => a.Action == action && a.Availability == ActionAvailability.Allowed) != controller)
                         throw new InvalidOperationException("Unexpected preview authority.");
                 return (service.InstanceRef, new(SiteChangeKind.Update, graph.Revision, row.SiteRef,
-                    Changes: [new(listener.FieldRef, SiteFieldKind.ListenPort, Port: current == 18084 ? 18085 : 18084)]));
+                    Changes: [new(listener.FieldRef, SiteFieldKind.ListenPort, Port: current == 18084 ? 18085 : 18084)]),
+                    row.Certificate is { } certificate ? new SiteChangeIntent(SiteChangeKind.Update, graph.Revision, row.SiteRef,
+                        Changes: [new(certificate.FieldRef, SiteFieldKind.Certificate,
+                            CertificateSlot: slot == "primary" ? "alternate" : "primary")]) : null);
             }
             phase = "initial observation";
-            var (instance, intent) = await Observe(18084, true);
+            var (initial, _, certificate) = await Observe(18084, "primary");
+            phase = "certificate preview";
+            var plan = await api.PreviewSiteChangeAsync(initial, certificate!, ct);
+            if (!plan.RequiresReload || plan.Differences is not
+                [{ Field: "Certificate", Before: "primary", After: "alternate", Redacted: false }])
+                throw new InvalidDataException();
+            phase = "certificate commit";
+            var certificateId = Guid.NewGuid();
+            var proof = await api.ApplySiteChangeAsync(initial, new(certificateId, plan.ReviewId, certificate!), ct);
+            if (proof.Outcome != SiteChangeOutcome.Verified || await api.GetSiteChangeAsync(certificateId, ct) != proof)
+                throw new InvalidDataException();
+            var (instance, intent, _) = await Observe(18084, "alternate");
             phase = "preview";
             var preview = await api.PreviewSiteChangeAsync(instance, intent, ct);
             if (!preview.RequiresReload || preview.Differences is not
@@ -77,16 +93,25 @@ internal static class NativeSiteHandoffChecks
             if (result.Outcome != SiteChangeOutcome.Verified || await api.GetSiteChangeAsync(id, ct) != result)
                 throw new InvalidDataException();
             phase = "prepare review before handoff";
-            var (prior, priorIntent) = await Observe(18085, true);
+            var (prior, priorIntent, restore) = await Observe(18085, "alternate");
+            var priorCertificate = await api.PreviewSiteChangeAsync(prior, restore!, ct);
             var priorReview = await api.PreviewSiteChangeAsync(prior, priorIntent, ct);
-            Console.WriteLine($"verified {id:D}");
+            Console.WriteLine($"verified {id:D} {certificateId:D}");
             Console.Out.Flush();
             phase = "wait for controller handoff";
             if (await Console.In.ReadLineAsync(ct) != "handoff") return 65;
             phase = "observe after handoff";
-            var (next, update) = await Observe(18084, false);
+            var (next, update, _) = await Observe(18084, null);
+            if (await api.GetSiteChangeAsync(certificateId, ct) != proof) throw new InvalidDataException();
             if (await api.GetSiteChangeAsync(id, ct) != result) throw new InvalidDataException();
             phase = "pre-handoff approval";
+            if (priorCertificate.ExpiresAtUtc <= DateTimeOffset.UtcNow) return 70;
+            try
+            {
+                await api.ApplySiteChangeAsync(prior, new(Guid.NewGuid(), priorCertificate.ReviewId, restore!), ct);
+                return 71;
+            }
+            catch (WebServerApiException error) when (error.StatusCode == HttpStatusCode.Forbidden) { }
             if (priorReview.ExpiresAtUtc <= DateTimeOffset.UtcNow) return 68;
             try
             {
@@ -101,7 +126,7 @@ internal static class NativeSiteHandoffChecks
             await session.LogoutAsync(ct);
             try { await api.ListInstancesAsync(ct); return 67; }
             catch (UnauthorizedAccessException) { }
-            Console.WriteLine("PASS desktop observed restored port, no edit actions, old review and fresh preview forbidden after handoff, logout invalidated capability");
+            Console.WriteLine("PASS desktop observed restored port, no certificate grant or edit actions, both old reviews and fresh preview forbidden after handoff, logout invalidated capability");
             return 0;
         }
         catch (Exception error)

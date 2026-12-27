@@ -34,7 +34,7 @@ class NativeNginxHandoffTest {
         val app = rule.activity.application as RelaxKonApplication
         require(app.packageName == "app.relaxkonos.mobile.statelesscheck")
         val input = File(app.filesDir, "nginx-handoff")
-        val (secret, operation) = input.readLines()
+        val (secret, operation, certificateOperation) = input.readLines()
         val password = secret.toCharArray()
         check(input.delete())
         val container = app.container
@@ -46,7 +46,7 @@ class NativeNginxHandoffTest {
             }
         } finally { password.fill('0') }
 
-        fun observe(expected: String) = runBlocking {
+        fun observe(expected: String, slot: String) = runBlocking {
             val services = container.webServers.nativeNginx(owner)
             check(services is ApiResult.Success) { "Instance observation failed" }
             val nginx = services.value.rows.single()
@@ -55,15 +55,18 @@ class NativeNginxHandoffTest {
             val site = sites.value.rows.single { "original.example.test" in it.names }
             check(site.explicitTls && site.listeners.single() == "127.0.0.1:$expected")
             check(site.targets.any { it.kind == NginxField.ListenPort })
+            check(site.targets.single { it.kind == NginxField.Certificate }.before == slot)
             check(container.nativeNginx.pending(owner) == null)
         }
-        observe("18085")
+        observe("18085", "alternate")
         runBlocking {
-            val proof = container.session.authenticated { url, token ->
-                container.gateway.nativeFieldReceipt(url, token, operation)
-            }
-            check(proof is ApiResult.Success && proof.value == NginxFieldReceipt(operation, "verified")) {
-                "Same workspace could not verify the desktop receipt"
+            for (id in listOf(operation, certificateOperation)) {
+                val proof = container.session.authenticated { url, token ->
+                    container.gateway.nativeFieldReceipt(url, token, id)
+                }
+                check(proof is ApiResult.Success && proof.value == NginxFieldReceipt(id, "verified")) {
+                    "Same workspace could not verify the desktop receipt"
+                }
             }
         }
         rule.setContent {
@@ -77,9 +80,22 @@ class NativeNginxHandoffTest {
         fun click(label: Int) {
             val matcher = hasText(app.getString(label)) and hasClickAction() and isEnabled()
             rule.waitUntil(30_000) { rule.onAllNodes(matcher).fetchSemanticsNodes().size == 1 }
-            if (label == R.string.nginx_native_review) rule.onNode(matcher).performScrollTo()
+            if (label != R.string.nginx_native_confirm) rule.onNode(matcher).performScrollTo()
             rule.onNode(matcher).performClick()
         }
+        val primary = app.getString(R.string.nginx_native_primary)
+        val alternate = app.getString(R.string.nginx_native_alternate)
+        click(R.string.nginx_native_certificate_review)
+        val certificate = hasAnyAncestor(isDialog()) and hasText(alternate, substring = true) and
+            hasText(primary, substring = true)
+        rule.waitUntil(20_000) { rule.onAllNodes(certificate).fetchSemanticsNodes().size == 1 }
+        rule.onNode(certificate).assertIsDisplayed()
+        click(R.string.nginx_native_confirm)
+        rule.waitUntil(45_000) {
+            rule.onAllNodesWithText(app.getString(R.string.nginx_native_verified)).fetchSemanticsNodes().size == 1 &&
+                rule.onAllNodesWithText("$primary → $alternate").fetchSemanticsNodes().size == 1
+        }
+        observe("18085", "primary")
         val edit = hasSetTextAction() and hasText(app.getString(R.string.nginx_native_port))
         rule.waitUntil(20_000) { rule.onAllNodes(edit).fetchSemanticsNodes().size == 1 }
         rule.onNode(edit).performScrollTo().performTextReplacement("18084")
@@ -98,6 +114,6 @@ class NativeNginxHandoffTest {
         rule.waitUntil(45_000) {
             rule.onAllNodesWithText(app.getString(R.string.nginx_native_verified)).fetchSemanticsNodes().size == 1
         }
-        observe("18084")
+        observe("18084", "primary")
     }
 }

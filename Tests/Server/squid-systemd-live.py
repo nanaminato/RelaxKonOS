@@ -668,8 +668,8 @@ with open('/opt/reload-phases', 'a') as f:
     assert len(handshakes) >= 36 and set(handshakes) == {'.'}, 'expected fresh TLS handshakes'
     assert not any(Path('/run').glob('nginx-check-*'))
     check('HTTPS both port changes preserved TLS directives, same master, six SNI leaf and body checks, replay')
-    def certificate_review(slot, offered=True):
-        endpoint = discover('running')
+    def certificate_review(slot, offered=True, state='running'):
+        endpoint = discover(state)
         snapshot = api(endpoint)
         fallback, row = snapshot['items']
         def allows(item):
@@ -690,7 +690,7 @@ with open('/opt/reload-phases', 'a') as f:
             api(preview_url, dict(change, changes=[bad]), 409)
         api(preview_url, dict(change, siteRef=fallback['siteRef']), 409)
         review = api(preview_url, change)
-        assert review['requiresReload'] and review['differences'] == [
+        assert review['requiresReload'] == (state == 'running') and review['differences'] == [
             dict(field='Certificate', before=field['value'], after=slot, redacted=False)]
         wire = json.dumps([snapshot, review])
         for x in ('/etc/nginx/tls/', 'PRIVATE KEY', 'alternate.key', pair('alternate')['LeafSha256'], pair('site')['LeafSha256']):
@@ -741,9 +741,16 @@ with open('/opt/reload-phases', 'a') as f:
         check('TLS replacement preserved all key and chain files, fresh handshakes only')
     if Path('/opt/nginx-clients').is_dir():
         import runpy
+        policy['Tls']['Alternate'] = pair('alternate')
+        rules.write_text(json.dumps(policy))
         def verify_client(port):
+            nonlocal selected_pair
+            selected_pair = 'Alternate' if port == 18085 else 'Site'
             assert service('show','-p','MainPID','--value') == pid
-            assert target.read_bytes() == original.replace(b'127.0.0.1:18084', f'127.0.0.1:{port}'.encode())
+            expected = original.replace(b'127.0.0.1:18084', f'127.0.0.1:{port}'.encode())
+            if port == 18085:
+                expected = expected.replace(b'/tls/site.', b'/tls/alternate.')
+            assert target.read_bytes() == expected
             for listener in (18084, 18085):
                 https(policy['First'], site if port == listener else control, listener)
                 https(policy['Second'], control, listener)
@@ -870,8 +877,9 @@ if not changed:
         assert len(workers) == 2 and workers.issubset(daemon_workers)
         assert api(route + '/operations/' + request['operationId']) == uncertain
         if secure_interrupt:
-            assert all(value not in (ledger/'pending').read_bytes()
-                       for value in (b'/etc/nginx/tls/', b'PRIVATE KEY', policy['Tls']['Site']['LeafSha256'].encode()))
+            pending = (ledger/'pending').read_bytes()
+            assert b'/etc/nginx/tls/' not in pending and b'PRIVATE KEY' not in pending
+            assert all(pair['LeafSha256'].encode() not in pending for pair in policy['Tls'].values() if pair)
             assert tls_files == {p: (p.stat().st_ino, hashlib.sha256(p.read_bytes()).digest()) for p in material.iterdir()}
             check('HTTPS Helper SIGKILL: pending encrypted, six SNI routes and key files intact, new change blocked')
         else:
@@ -930,14 +938,19 @@ if not changed:
                 publish('running', policy['First'])
         assert api(route + '/operations/' + operation) == result
         assert api(blocked_url) == blocked
-        check(f'{expected} confirmed only with durable evidence and matching routes, no redispatch, fresh publication allowed')
+        check(f'{expected} confirmed only with durable evidence and matching routes, no redispatch, fresh publication allowed, operation {operation}')
         check('blocked operation retained its separate conflict receipt across reconciliation and fresh publication')
 
     # The exchange record is closed before a second sandbox validation. Kill the
     # disposable daemon in this window, with the actual service still stopped.
     service('stop')
     for drift in (False, True):
-        url, request = review('stopped', policy['Second'])
+        if certificate_interrupt:
+            url, request = certificate_review('alternate', state='stopped')
+            stopped_candidate = original.replace(b'/tls/site.', b'/tls/alternate.')
+        else:
+            url, request = review('stopped', policy['Second'])
+            stopped_candidate = original.replace(policy['First'].encode(), policy['Second'].encode())
         operation = request['operationId']
         evidence = ledger/(uuid.UUID(operation).hex + '.candidate')
         thread = begin_publish(url, request)
@@ -957,7 +970,7 @@ if not changed:
         assert reconcile('pending') == operation
         assert api(route + '/operations/' + operation)['outcome'] == 'recoveryRequired'
         assert service('show','-p','ActiveState','--value') == 'inactive'
-        assert target.read_bytes() == original.replace(policy['First'].encode(), policy['Second'].encode())
+        assert target.read_bytes() == stopped_candidate
         if drift:
             # Substitute a byte-identical, mode-identical file. The proof of the old inode cannot authorize this one.
             old = target.stat().st_ino
@@ -977,7 +990,17 @@ if not changed:
             assert all(result[key] is None for key in ('switched','reloadConfirmed','probePassed'))
             assert not (ledger/'pending').exists() and not evidence.exists()
             assert service('show','-p','ActiveState','--value') == 'inactive'
-            publish('stopped', policy['First'])
+            if certificate_interrupt:
+                url, restore = certificate_review('primary', state='stopped')
+                restored = api(url, restore)
+                assert restored['outcome'] == 'diskVerified' and restored['validationPassed'] is True
+                assert restored['probePassed'] is None and restored['reloadConfirmed'] is None
+                assert api(route + '/operations/' + restore['operationId']) == restored
+                assert api(route + '/operations/' + operation) == result and target.read_bytes() == original
+                assert service('show','-p','ActiveState','--value') == 'inactive'
+                check('stopped certificate reconciled and primary restored without reload, pending operation ' + operation)
+            else:
+                publish('stopped', policy['First'])
             check('stopped exchange confirmed from disk, no traffic or reload claim, subsequent edit allowed')
 
 
