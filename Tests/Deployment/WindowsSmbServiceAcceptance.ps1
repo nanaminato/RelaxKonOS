@@ -52,7 +52,7 @@ if ($ExerciseNativeNginxRecovery -and (!$ExerciseNativeNginxWrites -or !$Exercis
     throw 'Use a dedicated administrator edit fixture for Helper restarts.'
 }
 if ($ExerciseNativeNginxWrites -and (!$NativeNginxArchive -or ($PSBoundParameters.Keys | Where-Object {
-    $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseNativeNginxWrites','ExerciseNativeNginxRecovery','NativeNginxArchive','ExerciseManagement'
+    $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseNativeNginxWrites','ExerciseNativeNginxRecovery','NativeNginxArchive','ExerciseManagement','ConfirmNativePurgeAndReinstall','BundlePath'
 }))) { throw 'Use a separate system Nginx edit fixture.' }
 if ($ExerciseIdentityRestart -and ($PSBoundParameters.Keys | Where-Object {
     $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseIdentityRestart'
@@ -82,8 +82,9 @@ if (!$ExerciseMissingDocker -and !$ExerciseBookmarkRemoval -and !$ReceiveSubscri
 if ($ExerciseFrpcAccess -and ($ExerciseManagement -or $NativeNginxArchive -or $ConfirmPurgeAndReinstall -or $ConfirmNativePurgeAndReinstall)) {
     throw 'Use the dedicated FRPC access scenario on an empty host.'
 }
-if ($ConfirmNativePurgeAndReinstall -and (!$NativeNginxArchive -or $ExerciseManagement -or $ConfirmPurgeAndReinstall)) {
-    throw 'Independent Nginx purge requires the archive and a separate ordinary-account run.'
+if ($ConfirmNativePurgeAndReinstall -and (!$NativeNginxArchive -or $ConfirmPurgeAndReinstall -or
+    (($ExerciseManagement -or $ExerciseNativeNginxWrites) -and !$ExerciseNativeNginxRecovery))) {
+    throw 'Use an ordinary Nginx inventory or dedicated administrator recovery fixture for purge.'
 }
 if ($ConfirmPurgeAndReinstall -or $ConfirmNativePurgeAndReinstall -or $ConfirmDatabasePurgeAndReinstall) {
     if (($ConfirmPurgeAndReinstall -and !$ExerciseManagement) -or !$BundlePath -or $record.installRoot -ne "$env:ProgramFiles\RelaxKonOS") {

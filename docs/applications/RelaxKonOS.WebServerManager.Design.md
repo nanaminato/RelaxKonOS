@@ -56,6 +56,8 @@ http {
 
 [302 版实测记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-native-302)覆盖 Windows 11 家庭版系统安装的普通账号拒绝、管理员往返修改和磁盘回执重放。只读查询在空目录中不会生成密钥，未知操作返回 404。目录有历史但缺失密钥时返回 503。[同版恢复测试](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-recovery-302)已验证最终回执创建失败、Helper 重启后查询、核对原配置和候选配置。未模拟整机断电。
 
+[平台清空重装复验](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-retention-302)确认外部日志和配置随主机保留。重装不会解除未决写入的阻塞。新平台身份不能读取原操作的回执，须由本机管理员用新安装的 Helper 核对现有配置，再重新发现站点并提交新评审。
+
 ## Linux 系统版域名、端口和证书切换
 
 管理员可为独占的静态站点配置本地策略。默认只读。每次只允许切换同一站点的域名、监听端口或证书中的一项。当前 `nginx.conf` 的 http 块须仅通过 `include /etc/nginx/conf.d/*.conf` 引入两个文件，每个文件有一个静态 server 块、一个明确 root、一个单值 server_name，无 location。目标只有一个 127.0.0.1 监听，对照站点必须在每个授权端口上各有一个 127.0.0.1 监听。链接只用于观察。对照站点文件名须按序排在目标之前。

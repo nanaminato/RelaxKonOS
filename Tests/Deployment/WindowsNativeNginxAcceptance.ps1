@@ -13,6 +13,29 @@ if (!(Get-Command Invoke-FixtureRequest -CommandType Function -ErrorAction Silen
     !$ConfirmMachineChanges -or !$headers.Authorization -or
     (Test-Path -LiteralPath $homePath) -or (Get-Process nginx -ErrorAction SilentlyContinue) -or
     (Get-Service nginx -ErrorAction SilentlyContinue)) { throw 'Expected the clean, authenticated fixture.' }
+function Remove-FixturePlatform {
+    $beforeInstall = Get-Content -Raw -LiteralPath "$env:ProgramData\RelaxKonOS\install-state.json" | ConvertFrom-Json
+    if ($beforeInstall.installationId -cne $ExpectedInstallationId) { throw 'Installation changed.' }
+    $options = @{ Mode='windowsSystem'; Language='en-US'; NonInteractive=$true; InstallRoot=$record.installRoot
+        DataRoot=$record.dataRoot; ExpectedInstallationId=$ExpectedInstallationId }
+    $lines = @(& $uninstaller @options -RemoveData -ConfirmRemoveData *>&1 |
+        Where-Object { "$_".StartsWith('uninstall-execution ') })
+    if ($lines.Count -ne 1) { throw 'Missing purge receipt.' }
+    $receipt = "$($lines[0])".Substring('uninstall-execution '.Length) | ConvertFrom-Json
+    if (!$receipt.succeeded -or $receipt.failed.Count -or $receipt.notExecuted.Count -or
+        $receipt.completed[-1].targetId -ne 'platform.data' -or (Test-Path -LiteralPath $record.installRoot) -or
+        (Test-Path -LiteralPath $record.dataRoot) -or (Get-Service -Name 'RelaxKonOS*')) { throw 'Incomplete purge.' }
+    return $receipt
+}
+function Install-FixturePlatform {
+    & $installer -Mode windowsSystem -Language en-US -NonInteractive -BundlePath $BundlePath -ServerPort $port -NetworkProfile local -CertificateMode none -GuardianEnabled $(if ($ExerciseNativeNginxRecovery) { "false" } else { "true" }) -AutoStart true *> $null
+    $fresh = Get-Content -Raw -LiteralPath "$env:ProgramData\RelaxKonOS\install-state.json" | ConvertFrom-Json
+    if (!$fresh.installed -or $fresh.mode -cne 'windowsSystem' -or $fresh.version -cne $record.version -or
+        $fresh.installationId -cnotmatch '^rki-[0-9a-f]{32}$' -or $fresh.installationId -eq $ExpectedInstallationId -or
+        $fresh.listenUrl -cne $record.listenUrl) { throw 'Unexpected fresh installation.' }
+    $null = Assert-FixtureServer
+    return $fresh.installationId
+}
 function Test-DisabledNginxEdits([string]$Instance) {
     $recovery = Join-Path $env:ProgramData 'RelaxKonOS-NginxNative'
     if (Test-Path -LiteralPath $recovery) { throw 'Existing Nginx journal.' }
@@ -59,6 +82,57 @@ http {
             (Get-Acl -LiteralPath $config).Sddl -cne $rights -or (Get-Service nginx).Status -ne 'Stopped' -or
             (Get-Process nginx -ErrorAction SilentlyContinue)) { throw 'Receipt, config, ACL or service drift.' }
         Write-Output "PASS Windows diskVerified $($Request.intent.changes[0].kind) $($Request.operationId) replay, readback, exact bytes, ACL and stopped service"
+    }
+    function Test-PendingReinstall([string]$Operation, [string]$Verifier) {
+        $marker = "$recovery\pending"
+        $key = "$recovery\.journal.key"
+        $files = @($config,$exe,$policy,$marker,$key)
+        $hashes = (Get-FileHash -LiteralPath $files).Hash
+        $directoryAcl = (Get-Acl -LiteralPath $recovery).Sddl
+        $servicePath = (Get-CimInstance Win32_Service -Filter "Name='nginx'").PathName
+        function Assert-PendingFixture {
+            $service = Get-CimInstance Win32_Service -Filter "Name='nginx'"
+            if ($service.PathName -cne $servicePath -or $service.StartMode -ne 'Disabled' -or
+                $service.State -ne 'Stopped' -or (Get-Process nginx -ErrorAction SilentlyContinue) -or
+                (Get-Acl -LiteralPath $recovery).Sddl -cne $directoryAcl -or
+                (Get-Acl -LiteralPath $config).Sddl -cne $rights -or
+                ((Get-FileHash -LiteralPath $files).Hash -join ',') -cne ($hashes -join ',')) {
+                throw 'Pending external site or recovery material changed.'
+            }
+        }
+        Assert-PendingFixture
+        $purge = Remove-FixturePlatform
+        Assert-PendingFixture
+        Write-Output "PASS $($purge.planId) purged $($purge.completed.Count) steps, stopped service, configuration, program, policy, key and pending snapshot intact"
+        $newId = Install-FixturePlatform
+        Assert-PendingFixture
+        Write-Output "PASS reinstalled $newId, independent pending journal unchanged"
+        Invoke-FixtureRequest $native $null 401
+        $newRefresh = Connect-FixtureUser 'Nginx pending recovery after platform purge'
+        try {
+            $inventory = Invoke-FixtureRequest $native
+            $ref = $inventory.items[0].instanceRef
+            if (!$ref -or $ref -ceq $Instance -or $inventory.items.Count -ne 1 -or
+                $inventory.items[0].processState -ne 'stopped') { throw 'Expected a new stopped reference.' }
+            Invoke-FixtureRequest $endpoint $null 404
+            $endpoint = "$native/$ref/sites"
+            $uri = "$native/operations/$Operation"
+            Invoke-FixtureRequest $uri $null 404
+            Invoke-FixtureRequest $endpoint (New-Review $rules.First) 409
+            Assert-PendingFixture
+            $pendingId = & $Verifier --nginx-reconcile pending
+            if ($LASTEXITCODE -or $pendingId -cne $Operation) { throw 'Pending record lost after reinstall.' }
+            & $Verifier --nginx-reconcile $Operation candidate
+            if ($LASTEXITCODE -or (Test-Path -LiteralPath $marker) -or [IO.File]::ReadAllText($config) -cne $renamed) {
+                throw 'Reinstalled Helper could not confirm candidate.'
+            }
+            Invoke-FixtureRequest $uri $null 404
+            Write-Output "PASS old session, reference and receipt isolated, blocked competing request, local confirmation $Operation"
+            Confirm-Edit (New-Review $rules.First) $original
+        } finally {
+            Invoke-FixtureRequest 'auth/logout' @{refreshToken=$newRefresh} 204
+            $headers.Clear()
+        }
     }
     function Test-InterruptedEdit([ValidateSet('original','candidate')][string]$Decision) {
         $service = 'RelaxKonOSPrivilegedHelper'
@@ -113,6 +187,10 @@ http {
         Invoke-FixtureRequest $endpoint (New-Review $rules.First) 409
         if ([IO.File]::ReadAllText($config) -cne $renamed) { throw 'Second edit changed configuration.' }
         Write-Output "PASS Helper restart $before to $after, Core $initialPid, pending lookup, replay and competing edit blocked"
+        if ($ConfirmNativePurgeAndReinstall -and $Decision -eq 'candidate') {
+            Test-PendingReinstall $id $helperPath
+            return
+        }
         $wrong = 'original'
         $expected = $renamed
         if ($Decision -eq 'original') {
@@ -178,7 +256,7 @@ http {
         if ($ExerciseNativeNginxRecovery) {
             Test-InterruptedEdit original
             Test-InterruptedEdit candidate
-            Confirm-Edit (New-Review $rules.First) $original
+            if (!$ConfirmNativePurgeAndReinstall) { Confirm-Edit (New-Review $rules.First) $original }
         }
         if ((Test-Path "$recovery\pending") -or (Get-ChildItem $recovery -Directory)) { throw 'Operation still pending.' }
     } finally {
@@ -315,22 +393,12 @@ try {
     if ((Read-NativeSites 'next.example.test').Revision -cne $changed.Revision) { throw 'Restored config changed.' }
     Assert-Route 'next.example.test' 'probe-body'
     Write-Output 'PASS mismatched PID denied, out-of-root include partial without revision, restored original view and traffic.'
-    if ($ConfirmNativePurgeAndReinstall) {
+    if ($ConfirmNativePurgeAndReinstall -and !$ExerciseNativeNginxRecovery) {
         if ($initialPid -ne (Assert-FixtureServer) -or $master.HasExited) { throw 'Unexpected process change.' }
         $files = @($exe, $site, $snippet, $config, $pidFile)
         $hashes = (Get-FileHash -LiteralPath $files).Hash
         $rights = (Get-Acl -LiteralPath $homePath).Sddl
-        $beforeInstall = Get-Content -Raw -LiteralPath "$env:ProgramData\RelaxKonOS\install-state.json" | ConvertFrom-Json
-        if ($beforeInstall.installationId -cne $ExpectedInstallationId) { throw 'Installation changed.' }
-        $options = @{ Mode='windowsSystem'; Language='en-US'; NonInteractive=$true; InstallRoot=$record.installRoot
-            DataRoot=$record.dataRoot; ExpectedInstallationId=$ExpectedInstallationId }
-        $lines = @(& $uninstaller @options -RemoveData -ConfirmRemoveData *>&1 |
-            Where-Object { "$_".StartsWith('uninstall-execution ') })
-        if ($lines.Count -ne 1) { throw 'Missing purge receipt.' }
-        $receipt = "$($lines[0])".Substring('uninstall-execution '.Length) | ConvertFrom-Json
-        if (!$receipt.succeeded -or $receipt.failed.Count -or $receipt.notExecuted.Count -or
-            $receipt.completed[-1].targetId -ne 'platform.data' -or (Test-Path -LiteralPath $record.installRoot) -or
-            (Test-Path -LiteralPath $record.dataRoot) -or (Get-Service -Name 'RelaxKonOS*')) { throw 'Incomplete purge.' }
+        $receipt = Remove-FixturePlatform
         function Assert-IndependentNginx {
             if ($master.HasExited -or $master.Id -ne [int](Get-Content -LiteralPath $pidFile) -or
                 (Get-Acl -LiteralPath $homePath).Sddl -cne $rights -or
@@ -342,14 +410,9 @@ try {
         }
         Assert-IndependentNginx
         Write-Output "PASS $($receipt.planId) purged $($receipt.completed.Count) steps, independent master $($master.Id), ACL, five files and both routes intact."
-        & $installer -Mode windowsSystem -Language en-US -NonInteractive -BundlePath $BundlePath -ServerPort $port -NetworkProfile local -CertificateMode none -GuardianEnabled true -AutoStart true *> $null
-        $fresh = Get-Content -Raw -LiteralPath "$env:ProgramData\RelaxKonOS\install-state.json" | ConvertFrom-Json
-        if (!$fresh.installed -or $fresh.mode -cne 'windowsSystem' -or $fresh.version -cne $record.version -or
-            $fresh.installationId -cnotmatch '^rki-[0-9a-f]{32}$' -or $fresh.installationId -eq $ExpectedInstallationId -or
-            $fresh.listenUrl -cne $record.listenUrl) { throw 'Unexpected fresh installation.' }
-        $null = Assert-FixtureServer
+        $newId = Install-FixturePlatform
         Assert-IndependentNginx
-        Write-Output "PASS new installation $($fresh.installationId), independent Nginx unchanged."
+        Write-Output "PASS new installation $newId, independent Nginx unchanged."
         Invoke-FixtureRequest $native $null 401
         $newRefresh = Connect-FixtureUser 'Nginx after platform purge'
         try {
@@ -434,5 +497,12 @@ try {
         Remove-Item -LiteralPath $actual -Recurse -Force
     }
 }
-Assert-EmptyNginx
+if ($ConfirmNativePurgeAndReinstall -and $ExerciseNativeNginxRecovery) {
+    $cleanupRefresh = Connect-FixtureUser 'Nginx cleanup after platform purge'
+    try { Assert-EmptyNginx }
+    finally {
+        Invoke-FixtureRequest 'auth/logout' @{refreshToken=$cleanupRefresh} 204
+        $headers.Clear()
+    }
+} else { Assert-EmptyNginx }
 Write-Output 'PASS independent test Nginx stopped and removed, inventory empty again.'

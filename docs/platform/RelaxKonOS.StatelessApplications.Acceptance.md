@@ -4055,3 +4055,24 @@ Windows 11 Home 隔离虚拟机，`windowsSystem`，正式 Core、系统 Helper 
 | --- | --- |
 | nginx302-recovery.log | `7324ccbacf4caa3b9c3d156957634141cf8c1d5c506c695f0fa33cffe857fcb0` |
 | nginx302-recovery2.log | `47dce899d77bfd41ece18f85cc26764bcc03582cdef7f0a507ebd9b5971ead01` |
+
+<a id="nginx-retention-302"></a>
+### 2026-12-28 · 302 · Windows 系统版清空平台后核对 Nginx 未决写入
+
+沿用同版恢复环境。Windows 11 Home 系统安装，Guardian 关闭。在管理员恢复场景增加 `-ConfirmNativePurgeAndReinstall -BundlePath <同版解压目录>`。先完成原配置核对，再保留候选配置的未决快照。每次均按当前安装号执行正式清空和全新安装。首轮 `uplan-54ec7c81036848c196f6821ae3640fc0` 已完成跨安装核对和新写入。脚本注销后直接检查空清单，得到 401，判整轮未通过。修正为重新登录后检查清单，重跑全程。
+
+| 复验步骤 | 实测结果 |
+| --- | --- |
+| 形成未决记录 | 原配置核对 `e47b26a6-501e-4e57-9408-7e15f4059368` 通过。操作 `26a12157-287c-4be7-8fc1-0954f468df3b` 写入域名后回执创建失败。Helper 从 8812 换为 8220，Core 仍为 2340，查询和重放保留待核对状态。 |
+| 正式清空和重装 | `uplan-bd22a86c3c05493193ea71eae7fb0d5a` 五步清空。重装为 `rki-41136ef8f6d99d1a679e3d41c15b50d4`。卸载后和重装后均比对外部程序、配置、策略、密钥、待核对快照五项文件摘要，复查日志目录及配置 ACL、独立服务命令、禁用和停止状态。 |
+| 重新登录与本机核对 | 旧会话 401。原 Windows 账号重新登录后收到新站点引用，旧引用返回 404。新提交被未决记录阻止，返回 409。新 Helper 在本机查到原编号并核准候选配置，前后新平台身份查询原号都返回 404。 |
+| 新写入和清理 | 新评审 `5d603fbb-297e-479c-ab95-690c3d7b9291` 改回域名，磁盘验证、重放和回查一致。移除测试 Nginx 和专属日志后重新登录确认空清单，已移除临时用户和配置文件。 |
+
+最后按新安装号清空，计划 `uplan-48a69232370c4fe9b6033ee2ace8bb81`。复查无平台服务、安装目录或暂存。本轮验证独立日志在同一系统、同一二进制版本下跨平台重装保留，不覆盖跨机密钥迁移、整机断电、Windows 个人版或 Windows Server。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| nginx302-retention.log | `7f401477391f3d46cf46f5e91f57bbf4989c4e0a555b5bcfa6cbbb14ac06f55f` |
+| nginx302-retention2.log | `438fc16e63e82dd1b88a6f9bae31c207021ae7099d3c7e65865e9a793a98d982` |
+| nginx302-retention-uninstall.log | `0ebb888bbfb8454c9f3818ffb6117938d94987b948430024e172118bf27f4a34` |
+| nginx302-retention-clean.log | `a2824e8d2fa8baea75da3f9ba482f718b6efc85ed071575f7dc2c62488d13b80` |
