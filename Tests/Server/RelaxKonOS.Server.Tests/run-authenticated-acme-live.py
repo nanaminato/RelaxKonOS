@@ -57,6 +57,8 @@ def run(root, server, tests, mode):
         "Certificate__DirectoryUrl": "https://localhost:14000/dir",
         "Certificate__StorageRoot": str(material_root), "Certificate__ChallengeRoot": str(root / "challenge"),
     })
+    if mode == "renewal-alerts":
+        env["Certificate__RenewalRetryMaxAttempts"] = "1"
     scheduled = mode in ("schedule", "schedule-cancel", "schedule-ownership")
     collectible = mode == "acme-execution"
     if scheduled or mode == "ari-fallback":
@@ -906,6 +908,68 @@ def run(root, server, tests, mode):
             if recovery:
                 terminal(token, request(certificate + "/deployments/kestrel", token, {}, "original-deploy", 202), "succeeded")
                 assert request(certificate + "/deployments/kestrel", token)["registered"]
+            if mode == "renewal-alerts":
+                center = "/api/v1.0/event-alerts"
+                types = {"certificate.renewal_failed", "certificate.renewal_exhausted"}
+
+                def rows(route):
+                    result = request(center + "/" + route, token)
+                    assert "synthetic-sensitive" not in json.dumps(result) and "baseline.mb05.test" not in json.dumps(result)
+                    return [item for item in result["items"] if item["type"] in types]
+
+                def verify(child, status, operations):
+                    wait_for(child, lambda: len(rows("events")) == 2 * len(operations), "certificate-events")
+                    alerts = rows("alerts")
+                    assert len(alerts) == 2 and {item["type"] for item in alerts} == types
+                    for item in alerts:
+                        assert item["status"] == status and item["occurrenceCount"] == 1
+                        assert item["remediationTarget"]["resourceId"] == original["certificateId"]
+                    events = rows("events")
+                    for op, outcome in operations.items():
+                        pair = [item for item in events if item["operationId"] == op]
+                        assert {item["type"] for item in pair} == types
+                        assert all(item["outcome"] == outcome and not item.get("evidence") for item in pair)
+                    latest = next(reversed(operations))
+                    for item in alerts:
+                        assert any(e["eventId"] == item["lastEventId"] and e["operationId"] == latest
+                                   and e["type"] == item["type"] for e in events)
+                        if status == "resolved":
+                            assert item["resolutionReason"] == "source-recovered"
+                    return {item["type"]: (item["alertId"], item["lastEventId"]) for item in alerts}
+
+                assert not rows("alerts")
+                initial.terminate()
+                assert initial.wait(timeout=15) == 0 and not healthy()
+                fault = root / "response-fault"
+                fault.write_text("reject-renewal")
+                with process([server, "certificate-renewal-once"], "offline-alerts") as worker:
+                    assert worker.wait(timeout=65) == 0
+                assert not healthy() and (root / "order-rejected").exists()
+                fault.write_text("")
+                scan, = json.loads((root / "data/certificate-renewal-runs.json").read_bytes())
+                assert scan["ExecutorId"] == "certificate.offline" and scan["CompletedAt"]
+                failed, = scan["Operations"]
+                outcomes = {failed: "failed"}
+                # Replay must honor the budget in force when the independent
+                # worker failed, even if the operator changed it before restart.
+                env["Certificate__RenewalRetryMaxAttempts"] = "3"
+                with process([server], "replay") as replay:
+                    wait_for(replay, healthy, "replay")
+                    token = login()
+                    assert request(f"{certificates}/operations/{failed}", token)["state"] == "failed"
+                    opened = verify(replay, "open", outcomes)
+                    print(f"PASS offline renewal {failed} projected both incidents after retry limit changed from 1 to 3", flush=True)
+                    success = terminal(token, request(certificate + "/renew", token, {}, "alerts-recovery", 202), "succeeded")
+                    assert request(certificate, token)["fingerprintSha256"] != fingerprint
+                    outcomes[success["operationId"]] = "recovered"
+                    closed = verify(replay, "resolved", outcomes)
+                    assert all(closed[k][0] == opened[k][0] and closed[k][1] != opened[k][1] for k in types)
+                with process([server], "repeat") as repeat:
+                    wait_for(repeat, healthy, "repeat")
+                    token = login()
+                    assert verify(repeat, "resolved", outcomes) == closed
+                print(f"PASS manual renewal {success['operationId']} resolved both, no duplicates after restart", flush=True)
+                return
             if mode == "offline-renewal":
                 schedule = root / "data" / "certificate-renewal-runs.json"
 

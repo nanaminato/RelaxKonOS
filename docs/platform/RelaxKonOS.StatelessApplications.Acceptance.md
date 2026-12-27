@@ -3906,3 +3906,36 @@ Android 代理和订阅相关单元测试 103 项通过。记录不包含转交�
 | purge295-system.log | `ccba335c168b985a3c04905594dc19561a935306e2ee68564cacbb7fc6c4348e` |
 | purge295-win.log | `d9df34053483190e470ec7eaa8ad8735aa4b7ab87c633f9e39bedb4c12cfd524` |
 | purge295-cleanup.log | `a2824e8d2fa8baea75da3f9ba482f718b6efc85ed071575f7dc2c62488d13b80` |
+
+<a id="renewal-alerts-297"></a>
+### 证书与事件中心 · 第 296–297 轮独立续期失败与重启补报 · 2026-12-28
+
+生产提交 `b8ae3d72c`。变更涉及 Core 事件中心、证书服务注册和宿主迁移 41。使用完整 Linux x64 Server 包，在 Ubuntu 私有网络、挂载和进程命名空间中运行解包的生产 Server 与 `certificate-renewal-once`，不替换现有安装。域名、Nginx、Pebble 测试 CA 和 PAM 账号均为隔离测试专用。PAM 经测试 Helper 连接，HTTP 请求需重新登录。
+
+| 模式和包 | 实际证据 |
+| --- | --- |
+| LinuxSystem，296 版 | 首轮脚本读取了列表未提供的版本字段，中止于告警核对。改按契约核对 `alertId` 和 `lastEventId` 后，停服失败 `43cf8d2d-f6d3-42f2-8c19-6949e40a6f89` 与手工成功 `601b0808-f4f2-43f8-b6cd-65ac8d4d4381` 通过。该版没有保留失败时的重试策略，后续以 297 版为准。 |
+| LinuxSystem，297 版 | 原证书签发后终止 Core，确认健康端点离线。私有 CA 前的测试代理拒绝新订单。独立执行器在重试上限 1 时登记失败 `60b98883-ea90-48b9-9fe6-476f014e539d`。将上限改为 3 后启动 Core，经正式 API 核对原回执和两条各计一次的开放告警。手工续期 `0abde4f0-9bfd-4ef7-a2e5-286ae48e1bd9` 成功，指纹改变，两条原告警均由来源恢复。再次重启仍为同一对告警、相同最后事件、四条事件。CA 只受理并完成初次签发和手工续期两笔订单。 |
+| WindowsSystem | 本轮只在本机临时目录核对迁移 41 下的 PowerShell 清空预检。未复验 Windows 独立续期服务与告警交接。 |
+| LinuxUser、WindowsPersonal | 本轮不涉及个人版停服调度，未做个人版实机告警演练。 |
+
+复验使用 [run-acme-live.sh](../../Tests/Server/RelaxKonOS.Server.Tests/run-acme-live.sh) 的第七个参数 `renewal-alerts`。脚本要求隔离启动，调用[认证场景](../../Tests/Server/RelaxKonOS.Server.Tests/run-authenticated-acme-live.py)核对操作、事件及告警，拒绝响应中的测试域名与 CA 原文。此轮没有操作图形客户端或公共 CA，未测到期提醒、吊销和删除后的告警处理。离线期间的事实由续期尝试表保存，事件中心在 Core 恢复后才投递。
+
+296 版包 SHA-256 为 `97d62be331d60111c73310dd2e33e00a52bdd361a7517d95d021fe0eea52f158`，297 版为 `924fcb7060336895dd18281704493a9acc8e2568ed1c6beb6e3945dfa2ec5ab4`。两轮测试目录均已移除。本地另验旧表升级、跨页回补、两条告警之间中断后重试、调高与调低重试上限、宿主存储、卸载及证书回归。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| acme296-test2.log | `d1afc665b641b7ec3caf195e4c1d8a3c0d9a12df4f48666a851b637bf6b28c73` |
+| acme296-clean.log | `35913c72b2ba8becff815f3f52360d802c533bab16abe919ead82c8de5387969` |
+| acme297-stage.log | `977b94d594bcb3b6a75658ec289586a6db67953d14d6583625157ace0c2c52b0` |
+| acme297-run.log | `e6804214d232fefb01738ae8991467aef9c436f8df4604676b8449c5420239ba` |
+| acme297-clean.log | `35913c72b2ba8becff815f3f52360d802c533bab16abe919ead82c8de5387969` |
+| events297b.log | `c9730b2ba06d410f9a7f2e0dee858bf58e580a46e991c37b484340d458a13355` |
+| host-storage-297b.log | `9fa4ae6632a2f3a9685e268b03aeeb0045a8562228d0d781357c2435512e4834` |
+| purge-ledger-cli-297b.log | `46815c55f73c67673010d378517d66b9f7594ff80f5af472cb1669274fffbb4f` |
+| p5-uninstall-297b.log | `b0da0a24c2668b9a775c56ae2749a28871399eca5a4d65cfdba28dcb73a8c343` |
+| windows-purge297.log | `9b2945983468ec1e625824f1da31f93babfdba45950e5f391bfe11062d81a820` |
+| offline-renewal-297b.log | `6b02e876f0c72188079953d0040b829d276f9ba360e46c19cb27c4c17aa215d2` |
+| certificate-replay-297b.log | `79c176cf88c1bb3d4161d5048b158512e5e59bfc0f8408a09a4c44b97c216918` |
+| certificate-renewal-records-297b.log | `aa0c4202a69a4bde62cd36bc342003f53a33a2456e9c172dca175d89313d10bc` |
+| certificate-binding-297b.log | `4a7b66f292f77eeda15ecc84cf85e9b5fffeec03c8df4d1b4b76676aa7d91068` |

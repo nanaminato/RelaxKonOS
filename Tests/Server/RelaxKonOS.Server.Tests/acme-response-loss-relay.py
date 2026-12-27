@@ -25,6 +25,19 @@ class Relay(BaseHTTPRequestHandler):
     def relay(self):
         global revocation_path, renewal_info_path
         length = int(self.headers.get("Content-Length", "0"))
+        if (schedule and self.command == "POST" and self.path == "/order-plz"
+                and (root / "response-fault").read_text().strip() == "reject-renewal"):
+            self.rfile.read(length)
+            body = json.dumps({"type": "urn:ietf:params:acme:error:rejectedIdentifier",
+                               "detail": "synthetic-sensitive-provider-text", "status": 400}).encode()
+            self.send_response(400)
+            self.send_header("Content-Type", "application/problem+json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(body)
+            (root / "order-rejected").touch()
+            return
         headers = {name: self.headers[name] for name in ("Host", "Content-Type", "User-Agent")
                    if name in self.headers}
         upstream = http.client.HTTPSConnection("127.0.0.2" if full_server else "localhost",
