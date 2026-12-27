@@ -192,7 +192,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | B | Databases | 228 版隔离 LinuxSystem 通过实际 Core 与停服执行器切换、强停后按原操作核对和防重放。223 版隔离 LinuxSystem 验证 PostgreSQL 18.7 跨时段和替换策略拒绝、停服备份、恢复及在线接回。宿主系统版 PostgreSQL 未发现实例，MySQL 发现一个运行中的原生实例，缺凭据未测连接。结果与 systemd 一致。28 版已在隔离的 PostgreSQL 18.7 实例验证停服自动备份、独立恢复、行和权限对照。112 版在同宿主第二个干净容器恢复数据和授权。199 轮已实测跨机离线恢复 PostgreSQL 普通表，未转移账号和授权。完整实例异机恢复待验 |
 | B | Squid | Ubuntu [隔离解析与真实流量](../../Tests/Server/run-squid-isolated-linux.sh) 200、403、407。LinuxUser 未登录 401，登录后 403。隔离进程重载、补偿和两处中断已验。34 版真实 PAM、Helper、systemd 重载、密钥缺失与三种回执重开通过。239 至 240 版已验主配置替换后强停 Helper、两种管理员结案和[桌面与 Android 交接](#240-版-squid-跨端控制权交接)。断电恢复待验 |
 | B | Tunnels | Ubuntu systemd 临时实例的真实 Helper IPC、服务换代与 A/B 流量切换通过。44 版已验真实 FRP 独立流量、显式卸载、保留配置和中断重试。46 版已验按实例授权、绑定和撤销。48 版验回环端口受审切换、补偿及 Core 强停回查。Windows SCM、外部后端与 Helper 掉电恢复待验 |
-| C | ProxyManager | 243 版[订阅与档案引用保护](#243-版订阅与档案引用保护)通过。Ubuntu 系统版重启前后拒绝删除关联档案，个人版拒绝代理请求并保留已有两类数据。226 版 Linux 两模式和 Windows 系统版均验证无待处理草稿时仍保留订阅行。222 版 LinuxSystem 与 WindowsSystem 均通过两份停用草稿跨时段双向交接。26 版系统服务已验缺密钥拒绝，双宿主已验加密订阅定义恢复与同源凭据重绑。195 版两组独立身份及密钥通过离线转交和回环 HTTP 导入。196 轮 Windows 到 Ubuntu 系统版跨机实测通过，重启后重新登录并导出相同定义。桌面和 Android 已接入加密文件备份和恢复，43 版已验 Linux 系统版停服定时任务、在线接回及去重。平板已通过系统选择器和直连恢复，使用合成登录，桌面原生选择器待验 |
+| C | ProxyManager | [306 版](#proxy-profiles-306)两种系统版已验停用档案移除与持久回执，Linux 系统版另验桌面和 Android 模拟器交接，Linux 个人版验证模式拒绝。243 版[订阅与档案引用保护](#243-版订阅与档案引用保护)通过。Ubuntu 系统版重启前后拒绝删除关联档案，个人版拒绝代理请求并保留已有两类数据。226 版 Linux 两模式和 Windows 系统版均验证无待处理草稿时仍保留订阅行。222 版 LinuxSystem 与 WindowsSystem 均通过两份停用草稿跨时段双向交接。26 版系统服务已验缺密钥拒绝，双宿主已验加密订阅定义恢复与同源凭据重绑。195 版两组独立身份及密钥通过离线转交和回环 HTTP 导入。196 轮 Windows 到 Ubuntu 系统版跨机实测通过，重启后重新登录并导出相同定义。桌面和 Android 已接入加密文件备份和恢复，43 版已验 Linux 系统版停服定时任务、在线接回及去重。平板已通过系统选择器和直连恢复，使用合成登录，桌面原生选择器待验 |
 | C | ProxyServer | 19 版 LinuxSystem 独立执行器和回环流量通过，20 版旧业务状态回放被拒。21、22 版 WindowsSystem 独立执行器持续运行、解密重建索引、Helper 读取与卸载保护通过。65、237 版 LinuxSystem 已通过真实 Helper、受管到期发布及 Core 接回。237 版另验双调度停机跨过期限、索引丢失后独立补执行。237 版 WindowsSystem 通过受管到期发布、三次回环 TLS 握手及 Core 接回。238 版 LinuxSystem 通过两次登录及桌面 SDK 与 Android 模拟器的控制权交接、回执互查、导出和手动重启后授权转发。Windows 按凭据转发和跨机恢复待验 |
 | C | Certificates | 229 版 Linux 系统版已验同一扫描双向交接、缺回执阻断与私有 CA 换发。Windows 系统版 229 已验空扫描双向交接。18 版材料校验和私有 CA 续期中断恢复通过。27 版 Linux 系统版内置模块已验停服独立续期和重复触发。130、136 版 Linux 系统版已验叶证书与 ACME 账户密钥恢复，Windows 系统版已验停服续期和 Kestrel、受管 Nginx 接回。210 版 LinuxSystem → WindowsSystem 自签证书加密转交和删除后重放保护通过。211 轮 WindowsSystem → LinuxSystem 私有 ACME 链转交、PAM 授权换证、重启握手通过。未转交账户，跨机撤销需人工复核 |
 | C | ApplicationDeployments | 230 版 Linux 两模式和 Windows 系统版已验已登记的自定义部署根在清空前受保护。226 版 Linux 两模式和 Windows 系统版验证默认部署目录单独阻止清空。Ubuntu 已验独立加密描述符、空目录重建、原端口回滚和误删保护。25 版安装服务已验授权与缺密钥拒绝。桌面和 Android 已接入文件恢复。205 轮平板直连 Ubuntu 已验同宿主密文恢复与容器接回。含卷、秘密及外部站点的接回待验 |
@@ -4145,3 +4145,40 @@ Linux 包 SHA-256 为 `d53dd35c821388bd19970655ecf7091f51b4d7a48fbbd09d7635c65f8
 | bookmarks305-restart.log | `3d33c96756c23213eb9d0d0c1db85a6a1e4b0dfaef48054212a0c9e44e2f71f8` |
 | bookmarks305-uninstall.log | `1c95cc25e975e7808cabd1df6b5aa0c21f059335df2dc440cfbeae3ed7878259` |
 | bookmarks305-clean.log | `a2824e8d2fa8baea75da3f9ba482f718b6efc85ed071575f7dc2c62488d13b80` |
+
+<a id="proxy-profiles-306"></a>
+
+### 306 版 · ProxyManager 停用档案的独立移除
+
+服务端事务与导入补偿见 `e95cab3fb`，接口、桌面和 Android 切换见 `b65943f90`。改动涉及 Core 注册、共享协议、主机数据库和捆绑的代理端点，隔离实例采用完整 Server 包。测试不安装或移除 Mihomo 引擎。
+
+| 环境 | 结果与复核方法 |
+| --- | --- |
+| Linux 系统版 | Ubuntu 私有 systemd 启动，非 root Core、Helper 和 PAM。运行 `Tests/Server/run-squid-systemd-linux.sh` 的 `identity` 场景。首次新建档案返回 500，补齐隔离根内服务账号的代理目录后重跑通过。无订阅的停用记录单独阻断清空，旧 DELETE 返回 405，改名后旧审阅及重启前审阅均返回 409。错误 ID、重放和旧 PUT 均被拒。重启后查询到 `uplan-ab1ad2f247f64b7f9e8051f0dfc6de62`，清空预检通过。宿主 Nginx、Squid 的 PID 均未改变。 |
+| Windows 系统版 | Windows 11 Home 隔离虚拟机全新安装。`Tests/Deployment/WindowsSmbServiceAcceptance.ps1` 的 `-ExerciseBookmarkRemoval -RestartAfterBookmarkRemoval` 同时核对档案。观察端审阅、执行、查询均为 403。旧 DELETE、修订变化、确认错误、重放与旧 PUT 均被拒。移除后清空检查通过。Core 从 2728 切换到 6972，Helper 保持 1208，回执 `uplan-417a45064ace46e0acef4d4d4a5f6e9e` 仍与原结果一致。卸载并清空回执 `uplan-af3a0104a6eb4c6b9d0db519ff6607cb`，已核对服务、安装根、测试账号和暂存目录清理。 |
+| 开发机 | `--subscription-recovery-only`、`--host-storage-only`、`--proxy-configuration-only`、`--proxy-subscription-boundary-only`、受管运行时 `mihomo-profile-only` 和桌面 `--proxy-only` 通过。覆盖撤权时回滚、异常触发器、并发重放、订阅引用、导入补偿、发布锁和客户端回执不符。Android 代理相关单测 104 项通过。 |
+| Linux 个人版 | `0582b0948` 的 `linux_user_stateless_acceptance.sh` 参数为发布压缩包、SHA-256、`false --proxy-profile`。独立 HOME、非特权账号、Unix socket 核对进程和 UID 后登录。档案审阅、确认和回执均为 403 且问题类型为 `privileged-feature-unavailable`。该模式不支持代理管理。清空回执 `uplan-76ec4cf4330848d3b38c57e2b94f7a85`，已清理。 |
+| 跨端接管 | `124621949` 的 Linux 系统版 `identity clients` 用例与 `drive_nginx_handoff.py` 的 `profile=True` 连用。首次启动早于桌面构建完成，旧程序锁住输出，已终止该轮。重新构建、确认新入口后重跑。桌面生产 SDK 创建并审阅档案 `dd6c3a7a-2ebf-45f9-a99b-087cee554a3b`，Android 36 只读模拟器的独立测试包以同一 PAM 账号接管，重新审阅、移除并查回执。旧桌面会话读取空列表，执行旧确认、发起评审和查回执均为 403。三阶段均核对观察端及 SQLite。重启后新控制端读到原回执 `uplan-2d9b5aaaea36437782bf1df926d9ccb9`。连接经过本机回环和 SSH 私有通道。 |
+
+Windows 个人版等待非管理员桌面确认 UAC。未测试实体移动设备和两个客户端的人工点击流程。此次独立移除仅针对档案记录，不证明 YAML 销毁、在用档案或发布标记移除，也不代表平台卸载引擎可合并执行五维选择。
+
+Linux 包 SHA-256 为 `1f4f5c15b04218eaa5d89c459db61c1d2381c9295831893cfaf53b7c91984043`，Windows 包为 `334fab55f96b6162085ed2284a34a9c70d90f058e5f849c64f5df1cd2d227345`。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| profile306-guard.log | `0061fe61b865c5ce895ae2d4c1588961fda157d55c8f56ce39d74a4466543277` |
+| profile306-server.log | `09026ac49dd41cec181883008e03c2145c2167b9f1d2a5fdd55931eb1f448375` |
+| profile306-managed.log | `7fc733863541eb73b64ed2171688ec9e13227b12542c4cc55115e12433cb104a` |
+| profile306-client.log | `6072ce9cbc38b60fd93818d811c3b0bcfe639a2d989a5ac26b2aeb00ce26903d` |
+| profile306-android.log | `5838709b6c60c57ac609dd0b3616298bd39964d5af13ad4e169d724c574752e5` |
+| profile306-apk.log | `0733db2a16d98f602dacaee1640a19670073a32a7831339e3e255fd231d1a79d` |
+| build-linux306.log | `efe227370d82dda79bc902e41a20a822db7a36a2cf29671656a7e382e9ff6b9b` |
+| build-win306.log | `db076cb853a2f4d9c4a15ede593cc6ed8cb1b7c453eeca7ebc37d8011f4b3f6b` |
+| journal306-identity.log | `af831c1f9f977fef0088800e8d52bd68c1b3f8b1d39043991167af44033ed301` |
+| journal306-identity2.log | `35686afe1f8a3805477e7bf69b99d4e8855ed3ecfcc5612852574c37f792228f` |
+| journal306-cross.log | `128641c92a1e5a728c5d15198d581f64f6fb10cc8fc606f91ad194fb4c532c42` |
+| journal306-cross2.log | `5a92aa14c565b34c515539ee5d4f5b390342ef75de59958ed9743d6f157cc863` |
+| profile306-user.log | `60b6dca90a8ea1b6b56fa0f3c5da673428bbd1f19d4ca9579c602a3fff9765f9` |
+| profile306-system.log | `6b8b5c1882cc778824fc184e38a9213b6d15dab9147d53614fa91c8a7186aa46` |
+| profile306-uninstall.log | `ecf680098ccaa4cf7606a41e4ccfa8ac97d932c86e6dc82412bab733fa305fe6` |
+| profile306-clean.log | `a2824e8d2fa8baea75da3f9ba482f718b6efc85ed071575f7dc2c62488d13b80` |
