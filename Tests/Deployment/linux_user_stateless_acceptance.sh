@@ -411,6 +411,16 @@ echo "PASS both Compose paths preserved hidden sources and dangling ledgers befo
 python3 -IB - "$state/server/relaxkonos.db" "$engine" <<'PY'
 import sqlite3, subprocess, sys, uuid
 with sqlite3.connect(sys.argv[1]) as db:
+    record = uuid.uuid4().hex
+    db.execute("INSERT INTO tunnel_secrets(Id,ServerProfileId,Purpose,ProtectedValue,CreatedAt,UpdatedAt) "
+               "VALUES(?,?,'token','fixture',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", (record, record))
+    db.commit()
+    assert subprocess.run([sys.argv[2], "uninstall", "--delete-data", "--confirm-delete-data"], timeout=75).returncode == 66
+    subprocess.run([sys.argv[2], "status"], check=True, timeout=30)
+    assert db.execute("DELETE FROM tunnel_secrets WHERE Id=? AND ServerProfileId=? AND ProtectedValue='fixture'",
+                      (record, record)).rowcount == 1
+    db.commit()
+    print("PASS orphan tunnel credential blocked purge before shutdown")
     for kind in ("compose", "container", "network", "network_creation", "volume", "image", "image_pull", "container_creation", "image_import", "engine", "proxy"):
         operation = uuid.uuid4().hex
         table = f"docker_{kind}_operations"
@@ -471,6 +481,9 @@ if [[ ${4:-} == --authenticated ]]; then
     curl -fsS --max-time 5 "http://127.0.0.1:$port/healthz" >/dev/null
     echo "PASS bookmark blocked platform data removal before stopping Core"
 fi
+recovery="$state/server/tunnels/recovery"
+mkdir -p -- "$recovery"
+( set -C; cat "$work/business.txt" > "$recovery/retention-test" )
 "$engine" uninstall --retain-data > "$work/execution.out"
 verify_execution retain
 [[ ! -e "$data/server" && ! -e "$data/bin" && $(installation_id) == "$first" ]]
@@ -482,6 +495,14 @@ echo "PASS retained identity and state after reinstall"
 if [[ ${4:-} == --authenticated ]]; then
     python3 -I -B "$auth_check" "$state" "$data" "$work" bookmark-release
 fi
+cmp "$work/business.txt" "$recovery/retention-test"
+pid=$(cat "$state/run/server.pid")
+if "$engine" uninstall --delete-data --confirm-delete-data; then exit 1; else test "$?" = 66; fi
+[[ $(cat "$state/run/server.pid") == "$pid" && $(installation_id) == "$first" ]]
+kill -0 "$pid"
+cmp "$work/business.txt" "$recovery/retention-test"
+rm -- "$recovery/retention-test"
+echo "PASS FRPC recovery file survived retain and reinstall and blocked user purge before shutdown"
 if [[ $guardian == true && ${4:-} == --authenticated ]]; then
     python3 -I -B "$auth_check" "$state" "$data" "$work" alerts
     echo "PASS Guardian alert projection retained after reinstall"

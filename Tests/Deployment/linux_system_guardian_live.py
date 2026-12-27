@@ -422,6 +422,31 @@ purge_probe(data/'server', 0)
 print('PASS published purge check rejected redirected ancestor and database, module state and lock aliases')
 # Seed a pending reservation only in the disposable boot's fresh database.
 with sqlite3.connect(data/'server/relaxkonos.db') as db:
+    record = uuid.uuid4().hex
+    db.execute("INSERT INTO tunnel_secrets(Id,ServerProfileId,Purpose,ProtectedValue,CreatedAt,UpdatedAt) "
+               "VALUES(?,?,'token','fixture',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", (record, record))
+    db.commit()
+    remove('--remove-data', '--keep-guardian', expect=66)
+    assert pid('server') == core and pid('guardian') == agent and not marker.exists()
+    assert db.execute("DELETE FROM tunnel_secrets WHERE Id=? AND ServerProfileId=? AND ProtectedValue='fixture'",
+                      (record, record)).rowcount == 1
+    db.commit()
+    print("PASS orphan tunnel credential blocked purge before shutdown")
+    purge_probe(data/'server', 0)
+    db.execute("INSERT INTO frpc_publications(Id,Principal,Generation,Owner,Service,ProfileId,ReviewHash,Expires,State) "
+               "VALUES(?,'fixture',?,0,'fixture',?,'fixture',0,'Pending')", (record, record, record))
+    db.commit()
+    purge_probe(data/'server', 66)
+    remove('--remove-components', 'frp', expect=66)
+    remove('--remove-data', '--keep-guardian', expect=66)
+    assert pid('server') == core and pid('guardian') == agent and not marker.exists()
+    assert db.execute("UPDATE frpc_publications SET State='Restored' WHERE Id=? AND State='Pending'",
+                      (record,)).rowcount == 1
+    db.commit()
+    purge_probe(data/'server', 0)
+    assert db.execute("DELETE FROM frpc_publications WHERE Id=? AND State='Restored'", (record,)).rowcount == 1
+    db.commit()
+    print('PASS expired FRPC publication blocked component and data removal until restored')
     for kind in ("compose", "container", "network", "network_creation", "volume", "image", "image_pull", "container_creation", "image_import", "engine", "proxy"):
         operation = uuid.uuid4().hex
         table = f"docker_{kind}_operations"

@@ -284,7 +284,7 @@ function Assert-Blocked([hashtable] $flags,[string] $expected) {
     $after = @(foreach ($service in $services) { (Get-CimInstance Win32_Service -Filter "Name='$service'").ProcessId })
     if (Compare-Object $before $after) { throw 'Service restarted during preflight.' }
 }
-function Invoke-RetainedRowFixture([ValidateSet('seed','check','release')][string]$Action, [switch]$Subscription) {
+function Invoke-RetainedRowFixture([ValidateSet('seed','check','release')][string]$Action, [switch]$Subscription, [switch]$Tunnel) {
     $record = Read-Record
     if (!$record.installed -or $record.installationId -cne $original[0] -or $record.dataRoot -ne $data -or
         $record.mode -ne $Mode -or $record.version -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$') {
@@ -296,7 +296,7 @@ function Invoke-RetainedRowFixture([ValidateSet('seed','check','release')][strin
             throw 'Unsafe retention fixture path.'
         }
     }
-    if ($Action -eq 'seed' -and !$Subscription) {
+    if ($Action -eq 'seed' -and !$Subscription -and !$Tunnel) {
         # Keep all test DLLs outside the installed program tree during removal.
         $tools = Join-Path $Bundle 'payload\windows\server'
         $server = Join-Path $program ('versions\' + $record.version + '\server')
@@ -315,7 +315,12 @@ function Invoke-RetainedRowFixture([ValidateSet('seed','check','release')][strin
         $transaction = $connection.BeginTransaction()
         $command = $connection.CreateCommand()
         $command.Transaction = $transaction
-        if ($Subscription) {
+        if ($Tunnel) {
+            $stamp = '2026-01-01 00:00:00+00:00'
+            $table = 'tunnel_secrets'
+            $row = "Id='$tunnelId' AND ServerProfileId='$fixtureUser' AND Purpose='token' AND ProtectedValue='fixture' AND CreatedAt='$stamp' AND UpdatedAt='$stamp'"
+            $insert = "INSERT INTO tunnel_secrets(Id,ServerProfileId,Purpose,ProtectedValue,CreatedAt,UpdatedAt) VALUES('$tunnelId','$fixtureUser','token','fixture','$stamp','$stamp')"
+        } elseif ($Subscription) {
             $table = 'proxy_subscriptions'
             $stamp = '2026-01-01T00:00:00.0000000+00:00'
             $row = "subscription_id='$subscriptionId' AND name='$subscriptionId' AND profile_id='$subscriptionId' AND protected_url='fixture' AND created_at='$stamp' AND updated_at='$stamp' AND download_route=0 AND last_updated_at IS NULL AND last_draft_refresh_operation_id IS NULL AND pending_draft_operation_id IS NULL AND pending_draft_identity IS NULL AND pending_draft_previous_identity IS NULL AND pending_draft_retrieved_at IS NULL AND pending_draft_abandoning=0 AND last_draft_not_applied_at IS NULL"
@@ -576,6 +581,19 @@ if ($ExerciseBusinessDataRetention) {
     Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*Pending operations or unreadable host database*'
     Invoke-RetainedRowFixture release -Subscription
     Write-Output "PASS $Mode settled subscription retained across reinstall and blocked purge without bookmarks"
+    $tunnelId = [guid]::NewGuid().ToString('D')
+    Invoke-RetainedRowFixture seed -Tunnel
+    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*Pending operations or unreadable host database*'
+    Invoke-RetainedRowFixture release -Tunnel
+    $recovery = Join-Path $data 'server\tunnels\recovery'
+    if (!(Test-Path -LiteralPath $recovery)) { New-Item -ItemType Directory -Path $recovery -ErrorAction Stop | Out-Null }
+    if ((Get-Item -LiteralPath $recovery).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe recovery directory.' }
+    $probe = Join-Path $recovery $tunnelId
+    New-Item -ItemType File -Path $probe -Value $tunnelId -ErrorAction Stop | Out-Null
+    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*Pending operations or unreadable host database*'
+    if ([IO.File]::ReadAllText($probe) -cne $tunnelId) { throw 'FRPC recovery fixture changed.' }
+    [IO.File]::Delete($probe)
+    Write-Output "PASS $Mode tunnel credential and FRPC recovery file independently blocked purge before shutdown"
     $directory = Join-Path $data 'server\application-deployments'
     New-Item -ItemType Directory -Path $directory -ErrorAction Stop | Out-Null
     $catalog = Join-Path $directory 'catalog.json'

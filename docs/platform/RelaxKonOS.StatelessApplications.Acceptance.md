@@ -2215,3 +2215,30 @@ WindowsSystem 的运行中 SCM 服务、进程与 ACL 核实、真实配置读�
 | frp-access234-1.log | `26c44c4c0edb90365918b7fe1472291d67d71fdb312296e2cfc0533b158108b8` |
 | frp-access234-2.log | `35cdbbaf88577b7aa8634a3bbb809093272cdf8fc0a19bb7c614d1fb3b8bfb4e` |
 | purge234.log | `8edc1f9a6ef55681d6fde23fdbaca140daf6a8ae2c2c003bfaef0ba3d305a5a0` |
+
+## 235 版 · 隧道发布回执与卸载保留（2026-12-27）
+
+生产提交 `01ead3460`。变更涉及 Core 的模块停用检查、维护命令和清空计划，使用完整 Server 包。Linux x64 SHA-256 为 `c3c1419bf19eddbb20817d65ade8442706b9adde561eaf9f1b430a4ca875e9bb`，Windows x64 为 `3afb2b634b8a63233f24e37f85c314862f3037d6cf3fabe1a21de5e85233dfed`。Windows 与 Linux 并发构建曾因共享还原目录丢失 linux-x64 目标，改为分开打包。两端均未安装 FRP 可执行文件。
+
+| 环境 | 实际操作与结果 |
+| --- | --- |
+| Ubuntu LinuxSystem | 233 升至 235，安装身份与密钥保持。定时器、独立服务、清空预检、PAM 登录、八条恢复路由、工作区权限、Docker 交接、Nginx 回执和三条已下线路由通过。未在现役系统上清空。 |
+| 同机隔离 systemd LinuxSystem | [检查脚本](../../Tests/Deployment/linux_system_guardian_live.py)在真实表插入无关联凭据，清空被拒。另插入已过期的 Pending 发布，显式移除 FRP 与清空均返回 66，Core 与 Guardian 进程不变。把测试行改为 Restored 后独立清空预检返回 0。保留 Guardian 卸载和清空分别完成 4、5 步，最终清空 `uplan-a23f07251dbf42dd8b9103e182146c54` 完成 6 步。宿主现役服务 PID 未变。 |
+| Ubuntu LinuxUser | [个人版](../../Tests/Deployment/linux_user_stateless_acceptance.sh)无 Guardian，6 次 PAM 验证。孤立凭据阻止清空。保留卸载 `uplan-0a5d25b921fb4889885d2f4eabfa8736` 后重装，移除书签后恢复文件仍独立阻止清空，文件和 Server PID 未变。移除测试文件后清空 `uplan-f950cbfaf7b54e5ea2b9b7b02268c67a` 完成 5 步，重装获得新身份。 |
+| Windows 11 Home WindowsSystem | [系统版](../../Tests/Deployment/WindowsStatelessAcceptance.ps1)使用 `-ExerciseBusinessDataRetention`。保留卸载 `uplan-4c206507246f43298733ecf0e33918f5` 后身份不变。清除书签和订阅测试行后，单条凭据与单份 FRPC 恢复文件分别阻止清空。移除样本后清空 `uplan-ba4ccf43e2504b3abd0dc6d82b37cf9e`。保留 Guardian 的两条路径均能重接，最终清空 `uplan-152f737d72d74ab0adbf146dfe41b881` 完成 6 步。已确认无平台服务、程序和数据根，测试包已清理。 |
+| WindowsUser | 本机临时目录的发布命令与模拟协调器通过。非管理员桌面和专属 Helper 的 UAC 整机复验待办。 |
+
+以上是卸载保护测试。凭据和恢复文件使用合成内容，未以此证明解密、实际发布或 FRP 流量。LinuxUser 不开放隧道管理。Windows 的真实 FRP 安装仍受 234 版所记问题阻断。四表全部缺失按未启用处理，无法据此排除整组被外部删除。Windows 本机首次测试受前序模拟启动标记干扰，隔离后在 Pending 前后分别验证预检通过，确认状态变化生效。
+
+| 本机 artifacts 日志 | SHA-256 |
+| --- | --- |
+| purge235.log | `46815c55f73c67673010d378517d66b9f7594ff80f5af472cb1669274fffbb4f` |
+| managed-component-cleanup-235.log | `57fa308cf0bdbd0a2a252062d54bfde4639748079371e896958550b4f32b2aa4` |
+| host-storage-235.log | `9fa4ae6632a2f3a9685e268b03aeeb0045a8562228d0d781357c2435512e4834` |
+| frpc-lifecycle-235.log | `5dc18251c470c395b0283e243136987d67a73d721b248d36873320173117b0c1` |
+| windows-purge235.log | `5036418d7c9aae26cbf0c128efef0254f5d6619ed6c627bc7c888b5a3eb3fda7` |
+| upgrade235.log | `f20c348090bc68b447864cf8af40bd5caf314fc1c562626d5e65ca26c0efcd88` |
+| auth235.log | `bdfc9bedc6a5e5355bb248f90b27119d8cbb30792dc83a4f5ce8c2a6a4b0c63c` |
+| guardian235.log | `54a9d0cc1d56458c898dd472561d2da6d583b4082857b9c65a65adb6db0c8fc7` |
+| user235.log | `ad0115ef451d053aab60417bc0be8d88610492a1eb8f91f94896b3eb672cce56` |
+| winsystem235.log | `2943035ac967f28018fab8377e596b50d19fde7e9f234497b994828577fb774c` |
