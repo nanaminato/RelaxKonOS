@@ -282,6 +282,21 @@ if phase:
 
 receiving = Path("/opt/exchange").is_dir()
 identity = install(tls=receiving)
+if Path('/opt/task-fixtures').is_dir():
+    import runpy
+    core, agent = pid('server'), pid('guardian')
+
+    def refuse_system():
+        result = remove('--remove-data', '--keep-guardian', expect=66)
+        assert 'purge-blocked unresolved=tasks.runs. Data was preserved.' in result.splitlines()
+        assert pid('server') == core and pid('guardian') == agent and not marker.exists()
+
+    runpy.run_path('/opt/linux_task_purge.py')['verify'](
+        Path('/opt/task-fixtures'), data/'server', program/'current/server/RelaxKonOS.Server', refuse_system)
+    remove('--remove-data')
+    assert not program.exists() and not data.exists()
+    print('PASS LinuxSystem cancelled run allowed final purge')
+    raise SystemExit(0)
 if Path('/opt/recovery-roles.py').is_file():
     import secrets
     assert os.getuid() == 0 and home.stat().st_uid == 1100

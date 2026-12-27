@@ -1,7 +1,7 @@
 #!/bin/bash
 # Requires root on Ubuntu. Run only the supplied release in a disposable private boot.
 set -euo pipefail
-[[ $# == 3 || ( $# == 4 && ( $4 == --recovery-roles || $4 == --guardian-reboot ) ) || ( $# == 5 && ( $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --external-mihomo || $4 == --samba ) ) || ( $# == 7 && $4 == --managed-expiry ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --expiry-replay || $4 == --guardian-mismatch ) ) ]] || exit 64
+[[ $# == 3 || ( $# == 4 && ( $4 == --recovery-roles || $4 == --guardian-reboot ) ) || ( $# == 5 && ( $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --external-mihomo || $4 == --samba || $4 == --task-purge ) ) || ( $# == 7 && $4 == --managed-expiry ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --expiry-replay || $4 == --guardian-mismatch ) ) ]] || exit 64
 nspawn=$(realpath -- "$1")
 bundle=$(realpath -- "$2")
 [[ $(id -u) == 0 && -x $nspawn && -f $bundle && $3 =~ ^[0-9a-f]{64}$ ]]
@@ -34,6 +34,12 @@ done
 unzip -qq "$bundle" -d "$root/opt/bundle"
 capabilities=()
 success='PASS independent system Guardian'
+if [[ ${4:-} == --task-purge ]]; then
+    mkdir "$root/opt/task-fixtures"
+    cp -- "$5"/{Queued,Running,Cancelling,NeedsRecovery,Cancelled}.db "$root/opt/task-fixtures/"
+    cp -- "$(dirname "$0")/linux_task_purge.py" "$root/opt/"
+    success='PASS LinuxSystem cancelled run allowed final purge'
+fi
 usr=/usr
 if [[ ${4:-} == --samba ]]; then
     success='PASS isolated Samba uninstall'

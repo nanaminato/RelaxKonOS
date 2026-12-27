@@ -16,7 +16,10 @@ auth_check=$(dirname "$(realpath -e -- "$0")")/linux_user_authenticated.py
 [[ $guardian == true || $guardian == false ]]
 mkdir "$HOME"
 receive=false
-if [[ ${4:-} == --receive-bookmarks || ${4:-} == --receive-subscription ]]; then
+if [[ ${4:-} == --task-purge ]]; then
+    [[ $# == 5 && $guardian == false ]]
+    fixtures=$(realpath -e -- "$5")
+elif [[ ${4:-} == --receive-bookmarks || ${4:-} == --receive-subscription ]]; then
     receive=true
     [[ $# == 5 && $guardian == false ]]
     cp -- "$(realpath -e -- "$5")" "$work/transfer.json"
@@ -89,6 +92,13 @@ PY
 fi
 ApplicationDeployments__RootDirectory=data/custom/history BackupRecovery__RootDirectory=data/custom/backups install_candidate
 unset ApplicationDeployments__RootDirectory BackupRecovery__RootDirectory
+if [[ ${4:-} == --task-purge ]]; then
+    python3 -I "$(dirname "$auth_check")/linux_task_purge.py" "$fixtures" "$engine" "$data" "$state"
+    "$engine" uninstall --delete-data --confirm-delete-data
+    [[ ! -e "$state" && ! -e "$data/server" ]]
+    echo "PASS LinuxUser cancelled run allowed final purge"
+    exit 0
+fi
 if [[ $receive == true || ${4:-} == --send-bookmarks ]]; then
     phase=transfer
     [[ $4 != --send-bookmarks ]] || phase=send

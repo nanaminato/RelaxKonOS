@@ -3876,3 +3876,33 @@ Android 代理和订阅相关单元测试 103 项通过。记录不包含转交�
 | purge294-cleanup.log | `a2824e8d2fa8baea75da3f9ba482f718b6efc85ed071575f7dc2c62488d13b80` |
 | purge294-system.log | `3e4962562a129c26729a4f9aeb8de7f87eea2aa4687d8c854b37d6613ce0f938` |
 | purge294-user.log | `74da2e13dad165df688832cca6a941bc168110452bd1c2fcdd92e0d1fccaaba6` |
+
+<a id="task-purge-295"></a>
+### 任务编排 · 第 295 轮未结案运行阻止平台清空 · 2026-12-28
+
+生产提交 `c05c684a0`。本轮同时改动 Core 的任务存储、离线清空检查和共享文件读取，因此部署完整 Server 包 `0.3.0-dev.stateless295`。Linux x64 SHA-256 为 `ef62480a7c4b5ce4a37e7a7327ce099f92d7b3177333431c6e73f5e50468bb50`，Windows x64 为 `9154c12f811729d495d1d38985f031460833c25b894ccbabccc5b52ccbe50679`。
+
+`dotnet run --project Tests/TaskOrchestration -- --purge-fixtures <新目录>` 用生产存储和临时密钥写出五份独立的格式 8 台账。每份在重开后核对加密记录和未结案标记，确认 WAL 已写回。四份未结案样本各只有一个阻断运行，覆盖 Queued、Running、Cancelling 和 NeedsRecovery。第五份只有 Cancelled。每次将单份样本放入全新安装的空任务存储位置，目标机不持有生成样本的解密密钥。
+
+| 模式 | 正式检查和卸载结果 |
+| --- | --- |
+| LinuxUser | Ubuntu 私有 XDG 目录，使用[个人版脚本](../../Tests/Deployment/linux_user_stateless_acceptance.sh)参数 `<zip> <sha256> false --task-purge <样本目录>`。四次清空均在停服前退出 66，服务 PID 与台账内容保持。已取消样本允许清空，程序和状态目录已移除。 |
+| LinuxSystem | Ubuntu 私有 systemd 启动，[系统版脚本](../../Tests/Deployment/linux_system_guardian_boot.sh)参数 `<nspawn> <zip> <sha256> --task-purge <样本目录>`。四次均拒绝，Core 和 Guardian 主进程未变，独立服务未拆离。保留已取消样本执行清空，六步回执 `uplan-51c7b0dc228d4d3aa7b8049a5abf103b`，宿主受检服务 PID 不变。 |
+| WindowsSystem | Windows 11 Home 虚拟机，回环安装，Guardian 关闭。[系统版脚本](../../Tests/Deployment/WindowsDeploymentRootAcceptance.ps1)传入 `-TaskFixtures <样本目录>`。四次拒绝时 Core 4104、Helper 3064 及台账摘要保持。已取消样本允许清空，回执 `uplan-e8c61d506cdd44228d57093a129298d9`，无安装或暂存残留。 |
+| WindowsPersonal | 未运行。仍待交互式桌面确认 UAC。 |
+
+三种模式都核对了 CLI 与卸载器的 `unresolved=tasks.runs`。Windows CLI 回归初次发现打开的写句柄会误拦已结案台账，修正后复验在线 WAL、冷启动、内容变化、缺表、视图替换、旧版本、孤立日志和损坏文件。任务编排专项 470 项通过，宿主存储及 P5 卸载回归通过。
+
+[升级影响与信任边界](RelaxKonOS.TaskOrchestration.Design.md#to-03-未结案任务与平台清空2026-12-28)涉及旧格式拒绝和离线标记。格式 7 及更早台账不会自动迁移，需在升级前用原环境处理未完成运行。本轮核验正式卸载路径。实际领域操作使用测试观察结果，未实测真实软件更新中断、断电或跨主机解密执行。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| fixtures295.log | `a44d7e649770d6c3fc06602d70ccd6a0a56e06bcdbd552284474c6f1e4ed2dc6` |
+| tasks295b.log | `24b99ee8a393d0164a75de87ea8d4fdf15fd0da14b8419409530e11740554566` |
+| cli295b.log | `103e46f6314840642b749b3098e95b5a0e3dca1104bed6694df38b6d1d100bc3` |
+| storage295.log | `9fa4ae6632a2f3a9685e268b03aeeb0045a8562228d0d781357c2435512e4834` |
+| uninstall295.log | `b0da0a24c2668b9a775c56ae2749a28871399eca5a4d65cfdba28dcb73a8c343` |
+| purge295-user.log | `b5222ad39447ba82b95ef8ed18dd6507167961cf933c103b6060a76fefd9f663` |
+| purge295-system.log | `ccba335c168b985a3c04905594dc19561a935306e2ee68564cacbb7fc6c4348e` |
+| purge295-win.log | `d9df34053483190e470ec7eaa8ad8735aa4b7ab87c633f9e39bedb4c12cfd524` |
+| purge295-cleanup.log | `a2824e8d2fa8baea75da3f9ba482f718b6efc85ed071575f7dc2c62488d13b80` |
