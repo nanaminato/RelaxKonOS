@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Net.Sockets;
@@ -20,9 +19,11 @@ internal sealed partial class WorkloadSupervisor
     private string AuditPath => Path.Combine(_options.DataDirectory, "audit.jsonl");
 
     private readonly GuardianEventJournal _events;
-    public WorkloadSupervisor(GuardianAgentOptions options, GuardianEventJournal events)
+    private readonly WorkloadJournal _journal;
+    public WorkloadSupervisor(GuardianAgentOptions options, GuardianEventJournal events, GuardianControllerLease lease)
     {
         _options = options;
+        _journal = new(options, lease);
         _events = events;
     }
 
@@ -59,7 +60,7 @@ internal sealed partial class WorkloadSupervisor
                 await File.ReadAllTextAsync(DefinitionsPath, cancellationToken), RelaxKonOsJsonOptions.Default)
                 ?? throw new JsonException();
         }
-        catch (FileNotFoundException) { return; }
+        catch (FileNotFoundException) { definitions = []; }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
             _definitionProblem = "guardian.definitions_unavailable";
@@ -92,9 +93,27 @@ internal sealed partial class WorkloadSupervisor
             var workload = new ManagedWorkload(normalizedDefinition) { DesiredState = normalizedDefinition.EnabledOnBoot ? "Running" : "Stopped" };
             _workloads[normalizedDefinition.Id] = workload;
             requiresPersist |= !string.Equals(normalizedDefinition.ExecutablePath, definition.ExecutablePath, StringComparison.Ordinal);
-            if (normalizedDefinition.EnabledOnBoot) await StartAsync(workload, cancellationToken);
         }
-        if (requiresPersist) await PersistAsync(cancellationToken);
+        try
+        {
+            await _journal.TakeOverAsync(_workloads.ToDictionary(x => x.Key, x => x.Value.Definition), cancellationToken);
+            var deadline = Environment.TickCount64 + 4000;
+            foreach (var workload in _workloads.Values)
+            {
+                if (_journal.Read(workload.Definition) is not { } snapshot) continue;
+                workload.Run = snapshot.Run;
+                workload.DesiredState = snapshot.Stop ? "Stopped" : "Running";
+                await WaitForReportAsync(workload, deadline, cancellationToken);
+            }
+            if (requiresPersist) await PersistAsync(cancellationToken);
+            foreach (var workload in _workloads.Values)
+                if (workload.Definition.EnabledOnBoot && workload.Run == null && workload.ExitCode == null)
+                    await StartAsync(workload, cancellationToken);
+        }
+        catch (Exception ex) when (WorkloadJournal.Failed(ex))
+        {
+            _definitionProblem = "guardian.workload_ledger_unavailable";
+        }
     }
 
     /// <summary>Stops children started by this Agent before an intentional development or service shutdown.</summary>
@@ -104,7 +123,10 @@ internal sealed partial class WorkloadSupervisor
         try
         {
             foreach (var workload in _workloads.Values.ToArray())
-                await StopAsync(workload, CancellationToken.None);
+            {
+                try { await StopAsync(workload, CancellationToken.None); }
+                catch (Exception e) when (WorkloadJournal.Failed(e)) { MarkUnverified(workload); }
+            }
         }
         finally
         {
@@ -138,6 +160,10 @@ internal sealed partial class WorkloadSupervisor
                 await WriteAuditAsync(request.Command, request.WorkloadId ?? request.Definition?.Id, response, cancellationToken);
             return response;
         }
+        catch (Exception ex) when (WorkloadJournal.Failed(ex))
+        {
+            return new(false, "guardian.workload_ledger_unavailable");
+        }
         finally { _gate.Release(); }
     }
 
@@ -161,7 +187,7 @@ internal sealed partial class WorkloadSupervisor
         if (!TryNormalizeExecutablePath(definition, out var normalizedDefinition, out var problem)
             || !Validate(normalizedDefinition, out problem))
             return new GuardianAgentResponse(false, problem ?? "guardian.validation_failed");
-        if (_workloads.TryGetValue(normalizedDefinition.Id, out var existing) && existing.Process is { HasExited: false })
+        if (_workloads.TryGetValue(normalizedDefinition.Id, out var existing) && existing.Run != null)
             return new GuardianAgentResponse(false, "guardian.workload_running");
         var next = new ManagedWorkload(normalizedDefinition) { DesiredState = normalizedDefinition.EnabledOnBoot ? "Running" : "Stopped" };
         await PersistAsync(cancellationToken, _workloads.Values.Where(item => item.Definition.Id != normalizedDefinition.Id)
@@ -182,7 +208,9 @@ internal sealed partial class WorkloadSupervisor
     private async Task<GuardianAgentResponse> RestartAsync(string? workloadId, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(workloadId) || !_workloads.TryGetValue(workloadId, out var workload)) return new GuardianAgentResponse(false, "guardian.workload_not_found");
-        await StopAsync(workload, cancellationToken); await StartAsync(workload, cancellationToken);
+        await StopAsync(workload, cancellationToken);
+        if (workload.Run != null) return new(false, Unverified);
+        await StartAsync(workload, cancellationToken);
         return string.IsNullOrEmpty(workload.LastProblemCode)
             ? new GuardianAgentResponse(true, string.Empty)
             : new GuardianAgentResponse(false, workload.LastProblemCode);
@@ -191,7 +219,7 @@ internal sealed partial class WorkloadSupervisor
     private GuardianAgentResponse Logs(string? workloadId)
     {
         if (string.IsNullOrWhiteSpace(workloadId) || !_workloads.TryGetValue(workloadId, out var workload)) return new GuardianAgentResponse(false, "guardian.workload_not_found");
-        return new GuardianAgentResponse(true, string.Empty, Logs: workload.Logs.ToArray());
+        return new GuardianAgentResponse(true, string.Empty, Logs: workload.Run == null ? workload.Logs : _journal.Read(workload.Definition, includeLogs: true)?.Logs ?? []);
     }
 
     private GuardianAgentResponse Definition(string? workloadId)
@@ -206,39 +234,146 @@ internal sealed partial class WorkloadSupervisor
         if (string.IsNullOrWhiteSpace(workloadId) || !_workloads.TryGetValue(workloadId, out var workload))
             return new GuardianAgentResponse(false, "guardian.workload_not_found");
         await StopAsync(workload, cancellationToken);
+        if (workload.Run != null) return new(false, Unverified);
         await PersistAsync(cancellationToken, _workloads.Values.Where(item => item != workload).Select(item => item.Definition));
         _workloads.Remove(workloadId);
         return new GuardianAgentResponse(true, string.Empty);
     }
 
+    private const string Unverified = "guardian.workload_unverified";
+
     private async Task StartAsync(ManagedWorkload workload, CancellationToken cancellationToken)
     {
-        if (workload.Process is { HasExited: false }) return;
+        if (workload.Run != null)
+        {
+            Refresh(workload, _journal.Read(workload.Definition));
+            if (workload.Run != null)
+            {
+                if (workload.ActualState == "Stopping") workload.LastProblemCode = "guardian.workload_running";
+                return;
+            }
+        }
         workload.LastProblemCode = null;
-        workload.DesiredState = "Running"; workload.ActualState = "Starting"; workload.Generation++;
-        if (!ValidateStableRunAsIdentity(workload.Definition, out var identityProblem))
+        workload.RestartAfter = null;
+        workload.DesiredState = "Running";
+        workload.ActualState = "Starting";
+        workload.ExitCode = null;
+        if (!ValidateStableRunAsIdentity(workload.Definition, out var problem) ||
+            CreateStartInfo(workload.Definition, out problem) is null)
         {
-            workload.LastProblemCode = identityProblem;
+            workload.LastProblemCode = problem ?? "guardian.run_as_launch_failed";
             workload.ActualState = "Failed";
             return;
         }
-        var start = CreateStartInfo(workload.Definition, out var launchProblem);
-        if (start is null)
+        var ticket = _journal.Reserve(workload.Definition, workload.RestartCount);
+        workload.Run = ticket.Run;
+        try
         {
-            workload.LastProblemCode = launchProblem ?? "guardian.run_as_launch_failed";
-            workload.ActualState = "Failed";
+            await WorkloadHost.LaunchAsync(ticket, cancellationToken);
+            await WaitForReportAsync(workload, Environment.TickCount64 + 2000, cancellationToken);
+        }
+        catch (Exception ex) when (WorkloadJournal.Failed(ex) || ex is InvalidOperationException)
+        {
+            MarkUnverified(workload);
+            if (_journal.RequestStop(ticket.Run))
+            {
+                workload.Run = null;
+                workload.LastProblemCode = "guardian.run_as_launch_failed";
+            }
+        }
+    }
+
+    private async Task WaitForReportAsync(ManagedWorkload workload, long deadline, CancellationToken ct)
+    {
+        while (true)
+        {
+            var snapshot = _journal.Read(workload.Definition);
+            if (snapshot?.Run != workload.Run || snapshot?.State is "running" or "finished" ||
+                Environment.TickCount64 >= deadline)
+            {
+                Refresh(workload, snapshot);
+                return;
+            }
+            await Task.Delay(60, ct);
+        }
+    }
+
+    private static void MarkUnverified(ManagedWorkload workload)
+    {
+        workload.ProcessId = null;
+        workload.ActualState = "Failed";
+        workload.LastProblemCode = Unverified;
+    }
+
+    private void Refresh(ManagedWorkload workload, WorkloadJournal.Snapshot? snapshot)
+    {
+        if (snapshot == null || snapshot.Run != workload.Run || snapshot.State is not ("running" or "finished"))
+        {
+            MarkUnverified(workload);
             return;
         }
-        Process? process;
-        try { process = Process.Start(start); }
-        catch (Exception) { workload.LastProblemCode = "guardian.run_as_launch_failed"; workload.ActualState = "Failed"; return; }
-        if (process is null) { workload.LastProblemCode = "guardian.run_as_launch_failed"; workload.ActualState = "Failed"; return; }
-        workload.Process = process; workload.ActualState = "Running";
-        _ = CaptureOutputAsync(process.StandardOutput, workload, "stdout");
-        _ = CaptureOutputAsync(process.StandardError, workload, "stderr");
-        process.Exited += (_, _) => _ = HandleExitAsync(workload, process);
-        process.EnableRaisingEvents = true;
-        await Task.CompletedTask;
+        workload.LastProblemCode = null;
+        workload.RestartCount = snapshot.Restarts;
+        if (snapshot.Stop) workload.DesiredState = "Stopped";
+        if (snapshot.State == "running")
+        {
+            workload.ProcessId = snapshot.Pid;
+            if (snapshot.Stop) workload.ActualState = "Stopping";
+            else if (workload.ActualState != "Degraded") workload.ActualState = "Running";
+            return;
+        }
+
+        workload.Logs = _journal.Read(workload.Definition, includeLogs: true)?.Logs ?? [];
+        _journal.Release(snapshot.Run);
+        workload.Run = null;
+        workload.ProcessId = null;
+        workload.ExitCode = snapshot.Exit;
+        if (workload.DesiredState != "Running" || snapshot.Exit == 0)
+            workload.ActualState = "Stopped";
+        else if (snapshot.Pid == null)
+        {
+            workload.ActualState = "Failed";
+            workload.LastProblemCode = "guardian.run_as_launch_failed";
+        }
+        else if (workload.RestartCount >= workload.Definition.MaxRestartAttempts)
+        {
+            workload.ActualState = "CrashLoop";
+            ObserveHealth(workload, false);
+        }
+        else
+        {
+            workload.RestartCount++;
+            workload.ActualState = "Backoff";
+            workload.RestartAfter = DateTimeOffset.UtcNow.AddSeconds(Math.Min(30, workload.RestartCount));
+        }
+    }
+
+    private async Task StopAsync(ManagedWorkload workload, CancellationToken cancellationToken)
+    {
+        workload.DesiredState = "Stopped";
+        workload.RestartAfter = null;
+        if (workload.Run is { } run)
+        {
+            if (!_journal.RequestStop(run))
+            {
+                var deadline = Environment.TickCount64 + workload.Definition.StopTimeoutSeconds * 1000L + 3000;
+                do
+                {
+                    Refresh(workload, _journal.Read(workload.Definition));
+                    if (workload.Run == null) break;
+                    if (workload.LastProblemCode == Unverified || Environment.TickCount64 >= deadline)
+                    {
+                        MarkUnverified(workload);
+                        return;
+                    }
+                    await Task.Delay(80, cancellationToken);
+                } while (true);
+            }
+            workload.Run = null;
+        }
+        workload.ProcessId = null;
+        workload.LastProblemCode = null;
+        workload.ActualState = "Stopped";
     }
 
     /// <summary>
@@ -312,7 +447,7 @@ internal sealed partial class WorkloadSupervisor
         && !string.IsNullOrWhiteSpace(runAs)
         && string.Equals(runAs.Trim(), Environment.UserName, StringComparison.Ordinal);
 
-    private static ProcessStartInfo CreateBaseStartInfo(string fileName, string workingDirectory)
+    internal static ProcessStartInfo CreateBaseStartInfo(string fileName, string workingDirectory)
     {
         var start = new ProcessStartInfo(fileName)
         {
@@ -331,53 +466,6 @@ internal sealed partial class WorkloadSupervisor
         return start;
     }
 
-    private static async Task StopAsync(ManagedWorkload workload, CancellationToken cancellationToken)
-    {
-        workload.DesiredState = "Stopped"; workload.ActualState = "Stopping";
-        var process = workload.Process;
-        if (process is null || process.HasExited) { workload.ActualState = "Stopped"; return; }
-        if (OperatingSystem.IsWindows() && process.CloseMainWindow()) await Task.Delay(TimeSpan.FromSeconds(workload.Definition.StopTimeoutSeconds), cancellationToken);
-        if (!process.HasExited) process.Kill(entireProcessTree: true);
-        await process.WaitForExitAsync(cancellationToken); workload.ActualState = "Stopped";
-    }
-
-    private async Task HandleExitAsync(ManagedWorkload workload, Process process)
-    {
-        await _gate.WaitAsync();
-        try
-        {
-            if (workload.Process != process) return;
-            workload.ExitCode = process.ExitCode;
-            if (workload.DesiredState != "Running" || process.ExitCode == 0)
-            {
-                workload.ActualState = "Stopped";
-                return;
-            }
-            if (workload.RestartCount >= workload.Definition.MaxRestartAttempts)
-            {
-                workload.ActualState = "CrashLoop";
-                ObserveHealth(workload, false);
-                return;
-            }
-            workload.RestartCount++;
-            workload.ActualState = "Backoff";
-        }
-        finally { _gate.Release(); }
-        await Task.Delay(TimeSpan.FromSeconds(Math.Min(30, workload.RestartCount)), CancellationToken.None);
-        await _gate.WaitAsync();
-        try
-        {
-            if (workload.DesiredState == "Running" && workload.Process == process &&
-                _workloads.GetValueOrDefault(workload.Definition.Id) == workload)
-                await StartAsync(workload, CancellationToken.None);
-        }
-        catch
-        {
-            workload.ActualState = "Failed";
-        }
-        finally { _gate.Release(); }
-    }
-
     /// <summary>Runs independently of HTTP availability and only changes actual state from observed checks.</summary>
     public async Task RunHealthChecksAsync(CancellationToken cancellationToken)
     {
@@ -389,7 +477,18 @@ internal sealed partial class WorkloadSupervisor
                 await _gate.WaitAsync(cancellationToken);
                 try
                 {
-                    foreach (var workload in _workloads.Values.Where(item => item.Process is { HasExited: false } && item.Definition.HealthCheck is not null && DateTimeOffset.UtcNow >= item.NextHealthCheckAt))
+                    if (_definitionProblem != null) continue;
+                    foreach (var workload in _workloads.Values)
+                    {
+                        try
+                        {
+                            if (workload.Run != null) Refresh(workload, _journal.Read(workload.Definition));
+                            if (workload.RestartAfter <= DateTimeOffset.UtcNow)
+                                await StartAsync(workload, cancellationToken);
+                        }
+                        catch (Exception e) when (WorkloadJournal.Failed(e)) { MarkUnverified(workload); }
+                    }
+                    foreach (var workload in _workloads.Values.Where(item => item.ProcessId != null && item.Definition.HealthCheck is not null && DateTimeOffset.UtcNow >= item.NextHealthCheckAt))
                     {
                         var check = workload.Definition.HealthCheck!;
                         workload.NextHealthCheckAt = DateTimeOffset.UtcNow.AddSeconds(check.IntervalSeconds);
@@ -441,20 +540,7 @@ internal sealed partial class WorkloadSupervisor
         return false;
     }
 
-    private static async Task CaptureOutputAsync(StreamReader reader, ManagedWorkload workload, string stream)
-    {
-        try
-        {
-            while (await reader.ReadLineAsync() is { } line)
-            {
-                workload.Logs.Enqueue(new GuardianLogEntryDto(DateTimeOffset.UtcNow, stream, SanitizeLogLine(line)));
-                while (workload.Logs.Count > 500) workload.Logs.TryDequeue(out _);
-            }
-        }
-        catch { /* The process exit path owns final state; logging must not affect supervision. */ }
-    }
-
-    private static string SanitizeLogLine(string line)
+    internal static string SanitizeLogLine(string line)
     {
         var bounded = line.Length <= 4096 ? line : line[..4096];
         return SensitiveValuePattern().Replace(bounded, "${key}=[REDACTED]");
@@ -700,7 +786,7 @@ internal sealed partial class WorkloadSupervisor
         workload.Definition.Name,
         workload.DesiredState,
         workload.ActualState,
-        workload.Process is { HasExited: false } process ? process.Id : null,
+        workload.ProcessId,
         workload.RestartCount,
         workload.HealthStatus,
         workload.HealthFailureCount,
@@ -714,17 +800,18 @@ internal sealed partial class WorkloadSupervisor
     private sealed class ManagedWorkload(ProcessDefinitionDto definition)
     {
         public ProcessDefinitionDto Definition { get; } = definition;
-        public Process? Process { get; set; }
+        public int? ProcessId { get; set; }
         public string DesiredState { get; set; } = "Stopped";
         public string ActualState { get; set; } = "Stopped";
         public int? ExitCode { get; set; }
-        public int Generation { get; set; }
+        public string? Run { get; set; }
+        public DateTimeOffset? RestartAfter { get; set; }
         public int RestartCount { get; set; }
         public bool? ReportedHealthy { get; set; }
         public string HealthStatus { get; set; } = definition.HealthCheck is null ? "NotConfigured" : "Unknown";
         public int HealthFailureCount { get; set; }
         public DateTimeOffset NextHealthCheckAt { get; set; } = DateTimeOffset.UtcNow;
         public string? LastProblemCode { get; set; }
-        public ConcurrentQueue<GuardianLogEntryDto> Logs { get; } = new();
+        public GuardianLogEntryDto[] Logs { get; set; } = [];
     }
 }

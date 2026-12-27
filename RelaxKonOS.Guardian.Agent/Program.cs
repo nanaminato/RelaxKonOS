@@ -2,6 +2,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using RelaxKonOS.Guardian.Agent;
 
+if (args is ["--workload-host"])
+{
+    await WorkloadHost.RunAsync();
+    return;
+}
+
 var options = GuardianAgentOptions.Load(args);
 if (string.IsNullOrWhiteSpace(options.SharedSecret))
     throw new InvalidOperationException("RELAXKONOS_GUARDIAN_SHARED_SECRET must be configured for the Guardian Agent.");
@@ -18,6 +24,7 @@ var builder = Host.CreateApplicationBuilder(args);
 builder.Services.AddWindowsService(service => service.ServiceName = "RelaxKonOSGuardian");
 builder.Services.AddSystemd();
 builder.Services.AddSingleton(options);
+builder.Services.AddSingleton(new GuardianControllerLease(ownership));
 builder.Services.AddSingleton(new GuardianEventJournal(options.DataDirectory));
 builder.Services.AddSingleton<WorkloadSupervisor>();
 builder.Services.AddSingleton<ScriptTaskSupervisor>();

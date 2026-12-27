@@ -10,6 +10,14 @@
 
 负载探测和受保护 Server 监护使用同一个 [事件观察者](RelaxKonOS.EventAlertCenter.md#83-guardian)。Agent 在恢复自启动工作负载前取得事件库所有权。若连续性校验失败，保留事件库并拒绝读取和确认，工作负载与脚本继续按各自的启动条件运行。此时事件读取返回 `guardian.event_journal_unavailable`。
 
+### 长期负载的控制权交接
+
+独立 Agent 取得目录排他锁后，先核对所有定义，再通过 `ContinuousTaskHandoffCoordinator` 在 `workload-runs.db` 的同一写事务中核对控制器、任务号、代次与运行意图，登记新旧执行者并回读。原生服务仍由系统服务管理器控制。首次使用时若已有开机启动定义或未核清的运行锁却找不到账本，拒绝接管。定义与活动运行不匹配也会阻止工作负载域写入。事件和脚本有各自的账本。
+
+每次启动先占用唯一运行号。托管进程通过标准输入接收该次运行的定义和专用密钥，只有从 `pending` 唯一转入 `starting` 才能启动。控制器换代会撤销尚未领取的许可。托管进程持有子进程句柄、运行锁和输出管道，复核执行身份，响应当前控制器的查询和停止请求。控制器核对运行意图、目标执行者、PID 的认证应答与运行锁。不会依据账本中的 PID 打开或终止进程。最近 500 行脱敏日志用独立派生密钥进行 AES-GCM 加密，已确认退出后仅在当前控制器内存中保留末次日志。原有定义快照仍受目录权限保护，日志加密不覆盖定义文件。
+
+正常停服请求停止受管负载。仅控制器意外退出且托管进程仍存活时，新控制器可以接回原进程和日志。托管进程也丢失、无法确认是否已启动或账本不可核验时，不会自动再启动、覆盖或删除未决负载。Linux 可用通过认证的不同系统启动 ID 排除上次启动的进程。Windows 非正常整机断电后的未决记录、同时杀死整个服务组、退避间隔跨进程精确延续仍需单独验证。每个活跃负载新增一个托管进程。
+
 ### 一次性脚本的领取与换代
 
 提交时必须提供非空 GUID 作为 `Idempotency-Key`。Core 按当前会话和控制权校验调用方，核对运行身份，交给独立 Agent。Agent 先在独立数据目录的 `script-claims.db` 领取规范任务号，再保存排队结果并启动进程。领取表保存任务号、执行者、状态和使用 IPC 密钥计算的 HMAC-SHA256 摘要。摘要绑定主体、可执行文件路径、逐项参数、工作目录、按键排序的环境变量、超时、运行账号和稳定身份。领取库不保存这些输入原文和脚本输出。调用者应使用原号查询未知结果。
@@ -181,7 +189,7 @@ RelaxKonOS 内置程序（包括 RelaxKonOS.Server 和 Guardian Agent）也支�
 | 能力 | Ubuntu | Windows |
 |---|---|---|
 | Guardian Agent | `relaxkonos-guardian.service`，由 systemd 在开机启动 | `RelaxKonOSGuardian` Windows Service，SCM 管理 |
-| workload 启动 | Agent 直接 fork/exec；不要求用户 shell | Agent 以结构化 `ProcessStartInfo` 启动，使用 Job Object 管理进程树 |
+| workload 启动 | 独立托管进程按参数列表启动，跨用户使用 runuser | 独立托管进程使用结构化 `ProcessStartInfo` 启动，按持有的进程句柄停止进程树 |
 | 原生服务读取/控制 | `systemctl`/D-Bus 适配器，白名单单元 | `ServiceController`/SCM 适配器，白名单服务 |
 | 重启语义 | Agent 统一执行；不依赖单元 `Restart=` | Agent 统一执行；不伪造每个 workload 为 SCM 服务 |
 | 安装/修复 | 包管理器安装 Agent unit，`systemctl enable --now` | 签名安装包注册 Agent service；SCM 设置自动启动 |

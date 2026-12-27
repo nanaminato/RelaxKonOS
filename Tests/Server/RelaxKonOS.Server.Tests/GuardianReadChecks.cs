@@ -53,6 +53,16 @@ public static class GuardianReadChecks
                 [], root.FullName, new Dictionary<string, string> { ["RK_ONE"] = "alpha", ["RK_TWO"] = "beta" },
                 30, definition.RunAs!, definition.RunAsIdentity!);
             ScriptTaskDto completed;
+            var continuous = definition with
+            {
+                Id = Guid.NewGuid().ToString("N"), EnabledOnBoot = true,
+                ExecutablePath = OperatingSystem.IsWindows() ? Path.Combine(Environment.SystemDirectory, "ping.exe") : "/usr/bin/python3",
+                Arguments = OperatingSystem.IsWindows() ? ["-n", "45", "127.0.0.1"] :
+                    ["-u", "-c", "import time; [(print(i),time.sleep(.2)) for i in range(225)]"]
+            };
+            int originalPid;
+            DateTime originalStart;
+            GuardianLogEntryDto firstLine;
             using var agent = System.Diagnostics.Process.Start(start) ?? throw new InvalidOperationException("Guardian did not start.");
             try
             {
@@ -158,6 +168,14 @@ public static class GuardianReadChecks
                 using var check = db.CreateCommand();
                 check.CommandText = "SELECT count(*) FROM claims WHERE state='settled'";
                 while ((long)check.ExecuteScalar()! != 1) await Task.Delay(50, ct);
+                if (!(await service.UpsertAsync(continuous, ct)).Success ||
+                    !(await service.ApplyActionAsync(continuous.Id, "start", ct)).Success)
+                    throw new InvalidOperationException("Continuous launch failed.");
+                originalPid = (await service.ListWorkloadsAsync(ct)).Single(w => w.Id == continuous.Id).ProcessId!.Value;
+                using var originalProcess = System.Diagnostics.Process.GetProcessById(originalPid);
+                originalStart = originalProcess.StartTime;
+                while ((await service.ListLogsAsync(continuous.Id, ct)).Count == 0) await Task.Delay(100, ct);
+                firstLine = (await service.ListLogsAsync(continuous.Id, ct))[0];
             }
             finally
             {
@@ -175,6 +193,20 @@ public static class GuardianReadChecks
                     if (replacement.HasExited) throw new InvalidOperationException("Replacement Agent exited.");
                     await Task.Delay(100, timeout.Token);
                 }
+                var ct = timeout.Token;
+                using var survivor = System.Diagnostics.Process.GetProcessById(originalPid);
+                if (survivor.StartTime != originalStart ||
+                    !(await service.ApplyActionAsync(continuous.Id, "start", ct)).Success ||
+                    (await service.ListWorkloadsAsync(ct)).Single(w => w.Id == continuous.Id).ProcessId != originalPid ||
+                    (await service.UpsertAsync(continuous, ct)).ProblemCode != "guardian.workload_running")
+                    throw new InvalidOperationException("Replacement lost or duplicated the workload.");
+                var after = DateTimeOffset.UtcNow;
+                while (!(await service.ListLogsAsync(continuous.Id, ct)).Any(x => x.Timestamp > after)) await Task.Delay(100, ct);
+                if ((await service.ListLogsAsync(continuous.Id, ct))[0] != firstLine ||
+                    !(await service.DeleteAsync(continuous.Id, ct)).Success)
+                    throw new InvalidOperationException("Workload logs or control did not survive handoff.");
+                await survivor.WaitForExitAsync(ct);
+                Console.WriteLine("PASS controller hard exit, stable PID and creation time, continuous output, idempotent start and verified delete.");
                 var result = await service.SubmitScriptAsync(script with
                 {
                     Environment = new Dictionary<string, string> { ["RK_TWO"] = "beta", ["RK_ONE"] = "alpha" }
@@ -404,7 +436,10 @@ public static class GuardianReadChecks
                 using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
                 var options = new RelaxKonOS.Guardian.Agent.GuardianAgentOptions("unused", "test-secret", root, false,
                     new RelaxKonOS.Guardian.Agent.ProtectedServerMonitorOptions());
-                var agent = new RelaxKonOS.Guardian.Agent.WorkloadSupervisor(options, new RelaxKonOS.Guardian.Agent.GuardianEventJournal(root));
+                using var ownership = File.Open(Path.Combine(root, ".owner.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                var agent = new RelaxKonOS.Guardian.Agent.WorkloadSupervisor(options,
+                    new RelaxKonOS.Guardian.Agent.GuardianEventJournal(root), new(ownership));
+                await agent.RestoreEnabledWorkloadsAsync(CancellationToken.None);
                 var request = definition with { ExecutablePath = Environment.ProcessPath!, WorkingDirectory = root,
                     EnabledOnBoot = false, RunAs = identity.Name, RunAsIdentity = identity.User!.Value };
                 var response = await agent.HandleAsync(new GuardianAgentRequest("test-secret", "upsert", Definition: request), CancellationToken.None);

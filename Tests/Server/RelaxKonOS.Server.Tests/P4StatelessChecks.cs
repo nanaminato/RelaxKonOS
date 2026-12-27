@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using RelaxKonOS.Protocol.Stateless;
+using RelaxKonOS.Guardian.Agent;
 using RelaxKonOS.Server.Stateless;
 using RelaxKonOS.Server.Storage.Sqlite;
 
@@ -174,7 +175,8 @@ internal sealed class P4StatelessChecks : ITaskHandoffHost
 
             // 3. C05 ProcessGuardian + C06 ComponentCenter
             var workload = new GuardianWorkloadSummary("pg-backup-worker", GuardianOwnershipKind.IndependentAgent, "guardian-1", true);
-            if (!GuardianHandoffBoundary.CanClaimExclusiveControl(workload, "guardian-1", false) ||
+            if (GuardianHandoffBoundary.CanClaimExclusiveControl(workload with { Ownership = GuardianOwnershipKind.NativeService }, "guardian-2", true) ||
+                !GuardianHandoffBoundary.CanClaimExclusiveControl(workload, "guardian-1", false) ||
                 GuardianHandoffBoundary.CanClaimExclusiveControl(workload, "guardian-2", previousStopped: false) ||
                 !GuardianHandoffBoundary.CanClaimExclusiveControl(workload, "guardian-2", previousStopped: true))
                 throw new Exception("C05 exclusive executor boundary violated");
