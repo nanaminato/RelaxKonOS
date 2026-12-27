@@ -3498,3 +3498,28 @@ Linux 系统版使用独立 PID 和网络命名空间内的 systemd，软件包 
 | guardian279-boot1.log | `84cdc236376aec1e50a2e5b74e527e7124fa5b2b8eeed7a81ff2f77a19e6f498` |
 | guardian279-checks.log | `4ea416b5952fcd2bb5eb235705c15dd839d1fa8c1f32ca4ee159896a88bacc9c` |
 | guardian279-live.log | `10dbf6fada8a40a362cd64049f51bccc3f3c1afd48d70bd947bd6a24138bbf42` |
+
+### 文件服务 · 第 280 轮 Samba 双端交接与空数据目录 · 2026-12-28
+
+使用验收程序 `3550f80ce`、客户端提交 `e82796187` 和 279 版 Linux x64 发布包，SHA-256 为 `451f6c14d8e961b052558960acec39250270f0de9885157248f316b8e358e741`。本轮修改位于客户端和测试程序。服务端沿用原包的 Core 与 Helper，在 Ubuntu 私有网络和挂载命名空间内启动完整系统版，以便独立验证 PAM、Helper 管道、Samba 重载与平台数据目录切换。宿主未替换模块或服务。
+
+| 应用与安装模式 | 实测结果 |
+| --- | --- |
+| 文件服务，Linux 系统版，Windows 桌面客户端 | 真实登录后通过桌面 ViewModel 加载外部共享，列表仅缺最终有效访问证据。展示移除证据不足，阻止混合草稿预览。还原备注后通过只读标志评审、确认及主机提权。操作 `b4f79359-c2bc-47d2-b4b4-4ad974bc4fb0` 已验证，审计已记录，无归属台账写入。独立核对 include 精确字节，认证 SMB3 上传和下载成功，匿名上传失败。 |
+| 同一系统版，Android 模拟器接管 | 当前设备查询桌面操作返回 404。通过生产仓库重新观察并评审，操作 `85282d62-b5d4-4db3-88e6-b3a8b2282e95` 恢复只读，回查结果一致且本机待处理记录已清除。认证下载与原字节一致，写入被拒。旧桌面登录仍能观察共享，查询原回执、预览和使用交接前的评审提交均返回 403。 |
+| 同一系统版，服务重启与平台身份更换 | 保留数据重启 Core、Helper 后原设备能查到两次备注变更结果，重复提交没有重写文件。交接完成后另将测试实例的 Core 数据目录移出，创建空目录并更换实例、签名和审计配置。Core、Helper 停止期间 SMB3 可读且拒写。重新启动后旧登录返回 401，旧操作和共享引用返回 404。新登录重新发现同一外部共享，可修改并恢复备注。主配置和 include 恢复原字节，smbd 主进程号未变，已上传文件保留。 |
+| Linux 个人版、Windows 两种服务端模式 | 本轮未测。Windows 个人版待用户在场复验。Windows Server 角色、共享移除和 SMB 组件清理仍未通过。 |
+
+复核使用 [独立系统启动脚本](../../Tests/Server/run-squid-systemd-linux.sh) 的 `samba` 场景，第 4 个参数为解开的 Samba 包根目录，第 5 个参数为 SSH 用户持有、权限 0700 的临时交接目录。按 [客户端驱动](../../Tests/Server/drive_nginx_handoff.py) 的 `exercise(..., smb=True)` 调用 [桌面检查](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/SmbHandoffChecks.cs) 和 [Android 仪器测试](../../Client/RelaxKonOS.Client.Android/app/src/androidTest/java/app/relaxkonos/mobile/ui/manage/smb/SmbHandoffTest.kt)。[独立检查](../../Tests/Server/samba-systemd-live.py) 在桌面提交、Android 提交、交接完成和更换身份后逐次核对配置、进程和 SMB3 访问。另覆盖重载失败补偿、冲突预防及预授权文件拒绝。宿主服务主进程号保持不变。
+
+两轮均完成交接，第二轮增加空目录复验。表中操作号来自第二轮。日志末尾的 `PAM checks 0` 是外层脚本为个人版交互式输入保留的计数，系统版由实例内和客户端的登录断言核对。桌面文件服务测试、共享对话框检查和 Android 5 组 65 项单元测试通过。交接测试使用真实客户端逻辑和测试确认回调，未覆盖人工点击或实体手机。SMB3 访问在隔离实例的回环接口完成。更换数据目录未运行整机卸载器。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| smb280-desktop.log | `cee9a97e936005521dd8ac9df1906ffffeb2b232c50c07cd8115c67ab5a98f29` |
+| smb280-unit.log | `a9bb3d4c5fb7eee82c859f2f8f2bdcc16ce2fee6fb7663556c100b313593344a` |
+| smb280-android-summary.log | `b3b527a1b32231ac62f33fe594e1b09278afee455b9f22b0927665c768a51653` |
+| smb280-assemble2.log | `6643f0819005d8cb04a858ea60ed7ee2de6dafc97d739d2636b5283c5fd8dd17` |
+| smb280-dialog.log | `ca1e372eda33ff21bc55d7ba2aed8743f8e890dd7d053c90723a9f3e7250c1d8` |
+| smb280-cross1.log | `0867f7e13abf485bcfba7705afdb361657fe78d3b35872430922edc72880fbbb` |
+| smb280-cross2.log | `1fc082e9ce644f180b059d9d286c3c63075a897c9a4cc4f613d5ff1d3475429b` |
