@@ -44,6 +44,13 @@ internal static class ProxyServerTransportChecks
         if (handler.Requests.Count != 3)
             throw new InvalidOperationException("An unsupported action or replaced endpoint reached the transport.");
         Console.WriteLine("Proxy Server typed routes, idempotency, and endpoint binding passed.");
+
+        using var exportHttp = new HttpClient(new ExportHandler(auth));
+        var current = new RemoteProxyServerClient(exportHttp, session);
+        await RejectAsync<HttpRequestException>(() => current.ExportAsync(id, "uri", default));
+        await RejectAsync<HttpRequestException>(() => current.ExportAsync(id, "uri", default));
+        await RejectAsync<InvalidOperationException>(() => current.ExportAsync(id, "uri", default));
+        Console.WriteLine("Proxy Server rejected a redirect, a foreign export response and a replaced login endpoint.");
     }
 
     public static async Task VerifyScopeAsync()
@@ -244,6 +251,24 @@ internal static class ProxyServerTransportChecks
         try { await operation(); }
         catch (T) { return; }
         throw new InvalidOperationException($"Expected {typeof(T).Name}.");
+    }
+
+    private sealed class ExportHandler(ProxyServerTransportAuthFixture auth) : HttpMessageHandler
+    {
+        private int calls;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.RequestUri?.Host != "replacement.invalid" || request.Headers.Authorization?.Parameter != "fixture-access")
+                throw new InvalidDataException("Unexpected export request.");
+            var response = new HttpResponseMessage(++calls == 1 ? HttpStatusCode.TemporaryRedirect : HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new ProxyServerExport("uri", "fixture")),
+            };
+            if (calls == 1) response.Headers.Location = new Uri("https://other.invalid/export");
+            if (calls == 2) response.RequestMessage = new HttpRequestMessage(HttpMethod.Post, "https://other.invalid/export");
+            if (calls == 3) auth.Endpoint = "https://other.invalid/";
+            return Task.FromResult(response);
+        }
     }
 
     private sealed class Handler : HttpMessageHandler

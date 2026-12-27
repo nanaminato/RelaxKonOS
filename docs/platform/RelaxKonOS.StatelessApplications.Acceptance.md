@@ -2337,3 +2337,7 @@ Windows 11 Home x64 隔离虚拟机，生产修复 `1b9bde8dd`。Core 与到期�
 - 本机 [ProxyServer 回归](../../Tests/ProxyServer/Program.cs)另验摘要不匹配、发布记录缺失、最后一次状态查询跨过授权期限时拒绝派发。日志 SHA-256 为 `expiry245.log` 的 `eb92561aafe960e4ffcf348a2076f0ec2e2236b8571575b376f931a00f84f67c`、`expiry238-live.log` 的 `9e30a0b7e583b7a9aa5a56626cedb66dd05df410a0d49d2999ded346cd2fd397`、`expiry238-roles.log` 的 `92e83259c8b963f6b800e2570a972bd4601c3987c4c31de6569e34a9aa8bd5ab`。
 
 本次使用真实 HTTP 登录及服务和合成授权，未覆盖两个实体终端、Windows 238 版或组件中心安装。
+
+## 入站代理桌面传输复核
+
+Windows 本机运行 `dotnet run --project Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-restore -- --proxy-only`。桌面生产 HTTP 处理器关闭自动重定向。[传输回归](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/ProxyServerTransportChecks.cs)用测试处理器验证 307 跳转、其他地址返回的成功响应、导出期间主机变更均被拒绝。类型化路由、幂等键、SDK 读写和导出权限、会话取消及三语标签也通过。测试没有连接 238 版宿主或真实重定向站点。日志 `proxy-desktop247.log` 的 SHA-256 为 `15ef67912ce904641f92b7b6ab5765e2876b5df3caf8a5bb07235e32343ddab7`。

@@ -82,12 +82,16 @@ public sealed class RemoteProxyServerClient(HttpClient http, IAuthSession sessio
         Verify();
         var token = await session.GetAccessTokenAsync(TimeSpan.FromMinutes(1), ct: ct);
         Verify();
-        using var request = new HttpRequestMessage(method, new Uri(new Uri(_baseUrl!), route.TrimStart('/')))
+        var endpoint = new Uri(new Uri(_baseUrl!), route.TrimStart('/'));
+        using var request = new HttpRequestMessage(method, endpoint)
         { Content = body is null ? null : JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default) };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         if (key is not null) request.Headers.Add("Idempotency-Key", key);
         using var response = await http.SendAsync(request, ct);
         Verify();
+        if ((response.RequestMessage?.RequestUri is { } actual && actual != endpoint) ||
+            (int)response.StatusCode is >= 300 and < 400)
+            throw new HttpRequestException("proxy_server.request_failed", null, response.StatusCode);
         if (!response.IsSuccessStatusCode)
         {
             var problem = "proxy_server.request_failed";
@@ -100,11 +104,14 @@ public sealed class RemoteProxyServerClient(HttpClient http, IAuthSession sessio
                     problem = code.GetString()!;
             }
             catch (JsonException) { }
+            Verify();
             throw new HttpRequestException(problem, null, response.StatusCode);
         }
         if (typeof(T) == typeof(bool)) return (T)(object)true;
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, ct)
+        var result = await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, ct)
             ?? throw new InvalidDataException("proxy_server.response_invalid");
+        Verify();
+        return result;
     }
 
     private void Verify()

@@ -368,6 +368,7 @@ public static class Bootstrapper
         services.AddSingleton(new RelaxKonOS.Client.Services.Modules.ServerModuleReferenceStore(Path.Combine(ClientDataPaths.Root, "module-operations")));
         services.AddSingleton<Func<RelaxKonOS.AppSDK.IServerProxyServer>>(provider => () => provider.GetRequiredService<RelaxKonOS.AppSDK.IServerProxyServer>());
         services.AddHttpClient<RelaxKonOS.AppSDK.IServerProxyServer, RelaxKonOS.Client.Apps.ProxyServer.RemoteProxyServerClient>()
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
             .RemoveAllLoggers();
         services.AddHttpClient<RelaxKonOS.Client.Apps.ComponentCenter.ITaskPlanPreviewClient, RelaxKonOS.Client.Apps.ComponentCenter.TaskPlanPreviewClient>()
             .RemoveAllLoggers();
