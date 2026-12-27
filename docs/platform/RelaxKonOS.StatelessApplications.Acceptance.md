@@ -3590,3 +3590,25 @@ Linux 系统版使用独立 PID 和网络命名空间内的 systemd，软件包 
 | database284-desktop1.log | `3dff77147a360c4eb960551475e731a8630598b30fd50c4d062c81675e00aa6f` |
 | database284-desktop2.log | `4b76f436e6b0b68dccf85ecca6d925c4c93c0e0ac85da12ddbbc37e8a1fa2917` |
 | database281-cleanup284.log | `f28e29cddc30d96d1c0292f1eaf3d6f73ce0514971c1d1009b31c3f977fdbf1d` |
+
+### 数据库 · 第 285 轮 Windows 系统版服务保留与重装 · 2026-12-28
+
+Windows 11 Home 隔离虚拟机 nanami。通过已核对主机指纹的 SSH 直连，使用管理员 PowerShell 7 安装 win-x64 Server 285，ZIP SHA-256 为 `f74df786348128cbda3791edc750ea4693a2d1eb4f4b6f2321edbecf35db05a5`。虚拟机开始时没有系统版安装或对应 SCM 服务。本轮验证完整的安装器清空、重装以及新协议，使用完整 Server 包。全程只监听回环地址。
+
+脚本提交 `298151d19`。在没有现存 PostgreSQL、MySQL、MariaDB 服务和普通共享的隔离机安装系统版，使用[普通账号验收入口](../../Tests/Deployment/WindowsSmbServiceAcceptance.ps1)加 `-ExpectedInstallationId <本次安装号> -ConfirmMachineChanges -ConfirmDatabasePurgeAndReinstall -BundlePath <解包目录>`。该选项会清空系统版并重装。完成后按新的安装号卸载测试实例。[数据库检查](../../Tests/Deployment/WindowsDatabaseObservation.ps1)只创建不启动的测试服务。
+
+| 应用与模式 | 结果 |
+| --- | --- |
+| PostgreSQL，Windows 系统版 | 空清单确认完成。新增一条禁用的 SCM 登记后发现一行，服务已停止，凭据引用为 null，不可测试、读取对象或维护。伪造凭据不签发连接。 |
+| MySQL，Windows 系统版 | 空清单确认完成。MySQL 与 MariaDB 前缀各一条，分别显示为停止的原生服务，不推断维护权、备份或连接。未登录清单请求返回 401。两种引擎的成功响应均验证 no-store。 |
+| 系统卸载和重装 | 清空回执 `uplan-0b6af00f559045a6a40e598c32f991e4` 成功，最后一项为 `platform.data`。系统版服务、程序和数据目录移除。三条测试服务的名称、显示名、禁用状态和可执行文件路径保持不变。新安装使用不同安装号，重新登录后三行均恢复可见，逐个用旧引用测试返回 409。 |
+| 清理 | 删除本轮测试服务、临时账号和配置文件，再次卸载新系统版并清空，确认程序、数据目录及测试服务均不存在。首次上传的残留接收进程持有未完成文件，经核对进程号、启动时间与命令摘要后停止，复查并移除本轮测试目录。原有个人版目录仍存在。 |
+| 未覆盖 | 三条服务均为禁用的 SCM 测试登记，未启动数据库进程，未验证 Windows SQL 驱动、运行中数据库或业务数据保留。未运行个人版安装器和桌面 UAC 流程。本地 `--module-host-checks` 验证通用隔离进程、代次和回收，未计为独立数据库模块在线换代。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| database284-host.log | `aca0c45f1eb77573658abbbda524e81dcaafa62a514169aab07bdd874446944c` |
+| database285-package.log | `164fdabad54c0ebc8bf6353c13c90e134c5a8f875b8313b988e3b84d4f68232c` |
+| database285-send2.log | `96f0b2c10a3f975dd7f3331d36d69fdcec25dedcda8abae303a926397cf60082` |
+| database285-live1.log | `20240aa254a19985a832578ecd9a82a10f04c7614416b71898dc64e07abfebb2` |
+| database285-cleanup2.log | `a7e64021a65de6a25f0accf037566de50d3d1f12309e391ed3da080a05d4e0ba` |
