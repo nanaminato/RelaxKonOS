@@ -5,6 +5,7 @@
 param(
     [Parameter(Mandatory)][ValidatePattern('^rki-[0-9a-f]{32}$')][string]$ExpectedInstallationId,
     [switch]$ExerciseMissingDocker,
+    [switch]$ConfirmDatabasePurgeAndReinstall,
     [switch]$ExerciseManagement,
     [switch]$ExerciseFrpcAccess,
     [switch]$ExerciseBookmarkRemoval,
@@ -42,6 +43,11 @@ function Assert-FixtureServer {
     return $server.ProcessId
 }
 $initialPid = Assert-FixtureServer
+if ($ConfirmDatabasePurgeAndReinstall -and ($ExerciseMissingDocker -or $ExerciseManagement -or $ExerciseFrpcAccess -or
+    $ExerciseBookmarkRemoval -or $ReceiveBookmarkTransfer -or $ReceiveSubscriptionTransfer -or $NativeNginxArchive -or
+    $ConfirmPurgeAndReinstall -or $ConfirmNativePurgeAndReinstall)) {
+    throw 'Use the independent database discovery fixture.'
+}
 if ($ExerciseMissingDocker -and ($ExerciseManagement -or $ExerciseFrpcAccess -or $ExerciseBookmarkRemoval -or
     $ReceiveBookmarkTransfer -or $ReceiveSubscriptionTransfer -or $NativeNginxArchive -or
     $ConfirmPurgeAndReinstall -or $ConfirmNativePurgeAndReinstall -or
@@ -62,7 +68,7 @@ if ($ExerciseFrpcAccess -and ($ExerciseManagement -or $NativeNginxArchive -or $C
 if ($ConfirmNativePurgeAndReinstall -and (!$NativeNginxArchive -or $ExerciseManagement -or $ConfirmPurgeAndReinstall)) {
     throw 'Independent Nginx purge requires the archive and a separate ordinary-account run.'
 }
-if ($ConfirmPurgeAndReinstall -or $ConfirmNativePurgeAndReinstall) {
+if ($ConfirmPurgeAndReinstall -or $ConfirmNativePurgeAndReinstall -or $ConfirmDatabasePurgeAndReinstall) {
     if (($ConfirmPurgeAndReinstall -and !$ExerciseManagement) -or !$BundlePath -or $record.installRoot -ne "$env:ProgramFiles\RelaxKonOS") {
         throw 'Purge requires the default system roots and matching extracted bundle.'
     }
@@ -95,7 +101,7 @@ function Invoke-FixtureRequest([string]$Route, $Body = $null, [int]$Expected = 2
         if ($reason -cnotmatch '^[a-z0-9._-]{1,90}$') { throw "Missing denial reason at HTTP $Expected." }
         if ($reason -cne $Problem) { throw "Unexpected denial reason $reason." }
     }
-    if ($Expected -eq 200 -and ($Route.StartsWith("$smb/") -or $Route.StartsWith("webservers/native") -or $Route.StartsWith("tunnels/") -or $Route.StartsWith("browser/bookmarks/removal/")) -and
+    if ($Expected -eq 200 -and ($Route.StartsWith("$smb/") -or $Route.StartsWith("databases/") -or $Route.StartsWith("webservers/native") -or $Route.StartsWith("tunnels/") -or $Route.StartsWith("browser/bookmarks/removal/")) -and
         ($response.Headers['Cache-Control'] -join ',') -notmatch 'no-store') { throw 'Missing cache protection.' }
     if ($Expected -in 200,201) { return ConvertFrom-Json -InputObject $json }
 }
@@ -106,6 +112,7 @@ function Connect-FixtureUser([string]$Device = 'SMB acceptance') {
         Invoke-FixtureRequest 'docker/resolutions/pending' $null 401
         Invoke-FixtureRequest ('docker/image-builds/operations/'+[guid]::NewGuid().ToString('D')) $null 401
     }
+    elseif ($ConfirmDatabasePurgeAndReinstall) { Invoke-FixtureRequest 'databases/mysql/instances' $null 401 }
     elseif ($ReceiveSubscriptionTransfer) { Invoke-FixtureRequest 'proxy/subscriptions' $null 401 }
     elseif ($ExerciseBookmarkRemoval) { Invoke-FixtureRequest 'browser/bookmarks' $null 401 }
     else { Invoke-FixtureRequest "$smb/shares" $null 401 }
@@ -673,6 +680,7 @@ try {
         $profile.LocalPath -ne "$env:SystemDrive\Users\$testName") { throw 'Profile registration failed.' }
     if ($ExerciseManagement -or $ExerciseFrpcAccess) { Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $testUser }
     if ($ReceiveBookmarkTransfer -or $ReceiveSubscriptionTransfer) { & "$PSScriptRoot\WindowsBusinessTransfer.ps1" -Account $testUser -Credential $credential }
+    elseif ($ConfirmDatabasePurgeAndReinstall) { & "$PSScriptRoot\WindowsDatabaseObservation.ps1" }
     elseif ($ExerciseMissingDocker) { Invoke-MissingDockerChecks $credential }
     elseif ($ExerciseBookmarkRemoval) { Invoke-BookmarkChecks $credential }
     elseif ($ExerciseFrpcAccess) { Invoke-FrpcAccessChecks $credential }
