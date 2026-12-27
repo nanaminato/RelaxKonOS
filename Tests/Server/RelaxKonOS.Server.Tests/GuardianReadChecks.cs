@@ -48,6 +48,11 @@ public static class GuardianReadChecks
                 RunAs: Environment.UserName, RunAsIdentity: RelaxKonOS.Server.UserExecution.ServerProcessIdentity.CurrentStableIdentity());
             await File.WriteAllTextAsync(Path.Combine(root.FullName, "workloads.json"),
                 JsonSerializer.Serialize(new[] { definition }, RelaxKonOsJsonOptions.Default));
+            var script = new ScriptTaskDefinitionDto(Guid.NewGuid().ToString("D"), definition.RunAsIdentity!,
+                OperatingSystem.IsWindows() ? Path.Combine(Environment.SystemDirectory, "whoami.exe") : "/usr/bin/true",
+                [], root.FullName, new Dictionary<string, string> { ["RK_ONE"] = "alpha", ["RK_TWO"] = "beta" },
+                30, definition.RunAs!, definition.RunAsIdentity!);
+            ScriptTaskDto completed;
             using var agent = System.Diagnostics.Process.Start(start) ?? throw new InvalidOperationException("Guardian did not start.");
             try
             {
@@ -126,11 +131,85 @@ public static class GuardianReadChecks
                     await service.ReadEventsAsync(new(batch.Source, 1), ct) is not { AcknowledgedThrough: 1, Items.Count: 0 })
                     throw new InvalidOperationException("Agent could not replay and retire a failed workload transition.");
                 Console.WriteLine("PASS: Live Guardian recorded one failed workload, replayed it and processed acknowledgement.");
+                var submitted = await service.SubmitScriptAsync(script, ct);
+                if (!submitted.Success) throw new InvalidOperationException("Script admission failed " + submitted.ProblemCode);
+                do
+                {
+                    await Task.Delay(100, ct);
+                    completed = (await service.GetScriptAsync(script.OwnerIdentity, script.Id, ct)).ScriptTask
+                        ?? throw new InvalidOperationException("Missing admitted script.");
+                } while (completed.State is "running" or "queued");
+                if (completed is not { State: "succeeded", ExitCode: 0 } ||
+                    (await service.SubmitScriptAsync(script with { TimeoutSeconds = 31 }, ct)).ProblemCode != "guardian.script_conflict" ||
+                    (await service.GetScriptAsync("another-owner", script.Id, ct)).ProblemCode != "guardian.script_not_found")
+                    throw new InvalidOperationException("Script identity or owner isolation failed.");
+                using var db = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+                    { DataSource = Path.Combine(root.FullName, "script-claims.db"), Pooling = false,
+                        Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly }.ToString());
+                db.Open();
+                using var check = db.CreateCommand();
+                check.CommandText = "SELECT count(*) FROM claims WHERE state='settled'";
+                while ((long)check.ExecuteScalar()! != 1) await Task.Delay(50, ct);
             }
             finally
             {
                 if (!agent.HasExited) agent.Kill();
                 await agent.WaitForExitAsync();
+            }
+
+            using var replacement = System.Diagnostics.Process.Start(start) ?? throw new InvalidOperationException();
+            try
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+                var service = new NamedPipeProcessGuardianService(options);
+                while (!(await service.GetStatusAsync(timeout.Token)).IsRunning)
+                {
+                    if (replacement.HasExited) throw new InvalidOperationException("Replacement Agent exited.");
+                    await Task.Delay(100, timeout.Token);
+                }
+                var result = await service.SubmitScriptAsync(script with
+                {
+                    Environment = new Dictionary<string, string> { ["RK_TWO"] = "beta", ["RK_ONE"] = "alpha" }
+                }, timeout.Token);
+                if (!result.Success || result.ScriptTask is not { State: "succeeded" } replay ||
+                    replay.Id != completed.Id || replay.CreatedAt != completed.CreatedAt ||
+                    replay.FinishedAt != completed.FinishedAt || !replay.Output.SequenceEqual(completed.Output) ||
+                    (await service.SubmitScriptAsync(script with { OwnerIdentity = "another-owner" },
+                        timeout.Token)).ProblemCode != "guardian.script_conflict")
+                    throw new InvalidOperationException("Replacement Agent did not return the exact original script receipt.");
+                Console.WriteLine("PASS Guardian script receipt across Agent replacement, reordered environment, owner and intent conflicts.");
+            }
+            finally
+            {
+                if (!replacement.HasExited) replacement.Kill();
+                await replacement.WaitForExitAsync();
+            }
+
+            // Remove only the isolated test journal from view. Retained snapshots alone
+            // cannot establish original intent. Other Guardian capabilities must survive.
+            var ledger = Path.Combine(root.FullName, "script-claims.db");
+            File.Move(ledger, ledger + ".saved");
+            using var degraded = System.Diagnostics.Process.Start(start) ?? throw new InvalidOperationException();
+            try
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+                var service = new NamedPipeProcessGuardianService(options);
+                while (!(await service.GetStatusAsync(timeout.Token)).IsRunning)
+                {
+                    if (degraded.HasExited) throw new InvalidOperationException("Missing journal stopped the Agent.");
+                    await Task.Delay(100, timeout.Token);
+                }
+                if ((await service.SubmitScriptAsync(script, timeout.Token)).ProblemCode != "guardian.script_ledger_unavailable" ||
+                    (await service.SubmitScriptAsync(script with { Id = Guid.NewGuid().ToString("D") }, timeout.Token))
+                        .ProblemCode != "guardian.script_ledger_unavailable" ||
+                    !(await service.ListWorkloadsAsync(timeout.Token)).Any(w => w.Id == definition.Id) || File.Exists(ledger))
+                    throw new InvalidOperationException("Missing claim protection or workload isolation failed.");
+                Console.WriteLine("PASS missing script ledger blocks old and new submissions without replacing state or disabling workload reads.");
+            }
+            finally
+            {
+                if (!degraded.HasExited) degraded.Kill();
+                await degraded.WaitForExitAsync();
             }
         }
         finally

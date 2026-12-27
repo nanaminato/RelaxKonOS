@@ -80,7 +80,7 @@ public static class ProcessGuardianEndpoints
         {
             var identity = ResolveScriptIdentity(http, contexts);
             if (identity is null) return Task.FromResult(new GuardianAgentResponse(false, "guardian.script_identity_unavailable"));
-            if (!Guid.TryParse(http.Request.Headers["Idempotency-Key"], out var id))
+            if (!Guid.TryParse(http.Request.Headers["Idempotency-Key"], out var id) || id == Guid.Empty)
                 return Task.FromResult(new GuardianAgentResponse(false, "guardian.script_idempotency_required"));
             if (string.IsNullOrWhiteSpace(request.ExecutablePath) || string.IsNullOrWhiteSpace(request.WorkingDirectory) ||
                 request.Arguments is null || request.Environment is null || request.Arguments.Count > 64 ||

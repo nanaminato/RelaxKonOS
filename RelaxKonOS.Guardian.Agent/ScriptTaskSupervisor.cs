@@ -1,38 +1,74 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.ProcessGuardian;
 
 namespace RelaxKonOS.Guardian.Agent;
 
 /// <summary>Agent-owned one-shot jobs. A phone and an HTTP request have no process lifetime authority.</summary>
-internal sealed class ScriptTaskSupervisor(GuardianAgentOptions options)
+internal sealed class ScriptTaskSupervisor(GuardianAgentOptions options, ILogger<ScriptTaskSupervisor> logger)
 {
     private readonly ConcurrentDictionary<string, ScriptRun> _tasks = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _persistence = new(1, 1);
+    private readonly ScriptClaimJournal _journal = new(options);
+    private volatile bool _available;
+    private static bool StorageFailure(Exception e) =>
+        e is SqliteException or IOException or UnauthorizedAccessException or InvalidDataException or JsonException;
+
+    private GuardianAgentResponse Unavailable()
+    {
+        if (_available) logger.LogError("Guardian script persistence failed. New script requests are disabled until recovery.");
+        _available = false;
+        return new(false, "guardian.script_ledger_unavailable");
+    }
+
     private string TasksPath => Path.Combine(options.DataDirectory, "scripts.json");
 
     public async Task RestoreAsync(CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(options.DataDirectory);
         ProtectDataDirectory();
-        if (!File.Exists(TasksPath)) return;
-        var snapshots = JsonSerializer.Deserialize<ScriptTaskDto[]>(await File.ReadAllTextAsync(TasksPath, cancellationToken), RelaxKonOsJsonOptions.Default) ?? [];
-        foreach (var snapshot in snapshots)
+        try
         {
-            var recovered = snapshot.State is "queued" or "running" or "cancelling"
-                ? snapshot with { State = "interrupted", FinishedAt = DateTimeOffset.UtcNow, ProblemCode = "guardian.script_agent_restarted" }
-                : snapshot;
-            _tasks[recovered.Id] = new ScriptRun(recovered);
+            if (File.Exists(TasksPath))
+            {
+                var snapshots = JsonSerializer.Deserialize<ScriptTaskDto[]>(
+                    await File.ReadAllTextAsync(TasksPath, cancellationToken), RelaxKonOsJsonOptions.Default)
+                    ?? throw new InvalidDataException();
+                foreach (var snapshot in snapshots)
+                {
+                    if (snapshot is null || !Guid.TryParseExact(snapshot.Id, "D", out var id) || id == Guid.Empty ||
+                        snapshot.Id != id.ToString("D")) throw new InvalidDataException();
+                    var recovered = snapshot.State is "queued" or "running" or "cancelling"
+                        ? snapshot with { State = "interrupted", FinishedAt = DateTimeOffset.UtcNow, ProblemCode = "guardian.script_agent_restarted" }
+                        : snapshot;
+                    if (!_tasks.TryAdd(recovered.Id, new ScriptRun(recovered))) throw new InvalidDataException();
+                }
+            }
+            await _journal.TakeOverAsync(_tasks.Keys.ToArray(), cancellationToken);
+            PruneCompleted();
+            if (_tasks.Count != 0) await PersistAsync(CancellationToken.None);
+            _available = true;
         }
-        PruneCompleted();
-        await PersistAsync(CancellationToken.None);
+        catch (Exception ex) when (StorageFailure(ex))
+        {
+            logger.LogError("Guardian script ledger could not be verified. Script execution is disabled.");
+        }
     }
 
     public async Task<GuardianAgentResponse> HandleAsync(GuardianAgentRequest request, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(request.OwnerIdentity)) return new GuardianAgentResponse(false, "guardian.script_owner_required");
+        if (!_available) return Unavailable();
+        try { return await DispatchAsync(request, cancellationToken); }
+        catch (Exception e) when (StorageFailure(e)) { return Unavailable(); }
+    }
+
+    private async Task<GuardianAgentResponse> DispatchAsync(GuardianAgentRequest request, CancellationToken cancellationToken)
+    {
         return request.Command switch
         {
             "script-list" => new GuardianAgentResponse(true, string.Empty, Scripts: _tasks.Values.Select(task => task.Snapshot())
@@ -55,23 +91,32 @@ internal sealed class ScriptTaskSupervisor(GuardianAgentOptions options)
         var definition = request.Script;
         string? problem = null;
         if (definition is null || definition.OwnerIdentity != request.OwnerIdentity ||
-            !Guid.TryParse(definition.Id, out _) || !Valid(definition, out problem))
+            !Guid.TryParseExact(definition.Id, "D", out var id) || id == Guid.Empty || definition.Id != id.ToString("D") ||
+            !Valid(definition, out problem))
             return new GuardianAgentResponse(false, problem ?? "guardian.script_invalid");
-        if (_tasks.TryGetValue(definition.Id, out var previous))
-            return previous.Snapshot().OwnerIdentity == request.OwnerIdentity
-                ? new GuardianAgentResponse(true, string.Empty, ScriptTask: previous.Snapshot())
-                : new GuardianAgentResponse(false, "guardian.script_conflict");
         var start = WorkloadSupervisor.CreateStartInfo(new ProcessDefinitionDto(
             definition.Id, definition.Id, definition.ExecutablePath, definition.Arguments,
             definition.WorkingDirectory, RunAs: definition.RunAs, RunAsIdentity: definition.RunAsIdentity),
             out problem, definition.Environment);
         if (start is null) return new GuardianAgentResponse(false, problem ?? "guardian.script_launch_failed");
+        cancellationToken.ThrowIfCancellationRequested();
+        switch (_journal.Claim(definition))
+        {
+            case ScriptClaimJournal.Admission.Conflict:
+                return new(false, "guardian.script_conflict");
+            case ScriptClaimJournal.Admission.Replay:
+                if (!_tasks.TryGetValue(definition.Id, out var previous))
+                    return new(false, "guardian.script_result_unavailable");
+                var saved = previous.Snapshot();
+                return saved.OwnerIdentity == request.OwnerIdentity
+                    ? new(true, string.Empty, ScriptTask: saved) : new(false, "guardian.script_conflict");
+        }
         var snapshot = new ScriptTaskDto(definition.Id, definition.OwnerIdentity, definition.ExecutablePath,
             definition.RunAs, "queued", DateTimeOffset.UtcNow, null, null, null, [], false);
         var run = new ScriptRun(snapshot);
         if (!_tasks.TryAdd(definition.Id, run)) return new GuardianAgentResponse(false, "guardian.script_conflict");
         PruneCompleted();
-        await PersistAsync(cancellationToken);
+        await PersistAsync(CancellationToken.None);
         run.Execution = Task.Run(() => ExecuteAsync(run, start, definition.TimeoutSeconds));
         return new GuardianAgentResponse(true, string.Empty, ScriptTask: run.Snapshot());
     }
@@ -90,9 +135,9 @@ internal sealed class ScriptTaskSupervisor(GuardianAgentOptions options)
         if (string.IsNullOrWhiteSpace(value.ExecutablePath) || !Path.IsPathFullyQualified(value.ExecutablePath) || !File.Exists(value.ExecutablePath) ||
             string.IsNullOrWhiteSpace(value.WorkingDirectory) || !Path.IsPathFullyQualified(value.WorkingDirectory) || !Directory.Exists(value.WorkingDirectory) ||
             value.TimeoutSeconds is < 1 or > 3600 || value.Arguments.Count > 64 || value.Environment.Count > 32) return false;
-        if (value.Arguments.Any(arg => arg.Length > 4096 || arg.Contains('\0')) ||
+        if (value.Arguments.Any(arg => arg is null || arg.Length > 4096 || arg.Contains('\0')) ||
             value.Environment.Any(entry => entry.Key.Length is < 1 or > 128 || entry.Key[0] is < 'A' or > 'z' ||
-                entry.Key.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch != '_') || entry.Value.Length > 4096 || entry.Value.Contains('\0'))) return false;
+                entry.Key.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch != '_') || entry.Value is null || entry.Value.Length > 4096 || entry.Value.Contains('\0'))) return false;
         problem = null;
         return true;
     }
@@ -109,7 +154,9 @@ internal sealed class ScriptTaskSupervisor(GuardianAgentOptions options)
             using var process = Process.Start(start) ?? throw new InvalidOperationException();
             run.Process = process;
             run.Update(snapshot => snapshot with { State = run.Cancel.IsCancellationRequested ? "cancelling" : "running" });
-            await PersistAsync(CancellationToken.None);
+            // Once launched, a failed checkpoint cannot release supervision of a live process.
+            try { await PersistAsync(CancellationToken.None); }
+            catch (Exception ex) when (StorageFailure(ex)) { Unavailable(); }
             var stdout = CaptureAsync(process.StandardOutput, run, "stdout");
             var stderr = CaptureAsync(process.StandardError, run, "stderr");
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
@@ -131,7 +178,16 @@ internal sealed class ScriptTaskSupervisor(GuardianAgentOptions options)
             run.Update(snapshot => snapshot with { State = "failed", FinishedAt = DateTimeOffset.UtcNow,
                 ProblemCode = "guardian.script_launch_failed" });
         }
-        finally { run.Process = null; await PersistAsync(CancellationToken.None); }
+        finally
+        {
+            run.Process = null;
+            try
+            {
+                await PersistAsync(CancellationToken.None);
+                _journal.Settle(run.Snapshot().Id);
+            }
+            catch (Exception ex) when (StorageFailure(ex)) { Unavailable(); }
+        }
     }
 
     private static async Task CaptureAsync(StreamReader reader, ScriptRun run, string stream)
@@ -168,8 +224,8 @@ internal sealed class ScriptTaskSupervisor(GuardianAgentOptions options)
     {
         var running = _tasks.Values.Where(run => run.Snapshot().State is "queued" or "running" or "cancelling").ToArray();
         foreach (var run in running) run.Cancel.Cancel();
-        await Task.WhenAll(running.Select(run => run.Execution ?? Task.CompletedTask));
-        await PersistAsync(CancellationToken.None);
+        await Task.WhenAll(_tasks.Values.Select(run => run.Execution ?? Task.CompletedTask));
+        if (_available) await PersistAsync(CancellationToken.None);
     }
 
     private void PruneCompleted()
