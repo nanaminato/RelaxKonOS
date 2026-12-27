@@ -1,5 +1,6 @@
 using RelaxKonOS.ServerModule.Tunnels;
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using RelaxKonOS.Protocol.Tunnels;
 using RelaxKonOS.Server.HostMode;
 using RelaxKonOS.Server.Runtimes;
@@ -17,7 +18,23 @@ public static class TunnelEndpoints
     public static IEndpointRouteBuilder MapTunnelEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup(TunnelApiRoutes.Tunnels).RequireAuthorization().WithTags("Tunnels").RequireHostFeature(ServerHostFeature.Tunnels);
-        group.MapGet(TunnelApiRoutes.ProfilesPattern, (ClaimsPrincipal user, ITunnelService service, CancellationToken ct) => service.ListProfilesAsync(UserId(user), ct)).RequireAuthorization("TunnelsRead");
+        group.AddEndpointFilter(async (invocation, next) =>
+        {
+            var http = invocation.HttpContext;
+            http.Response.Headers.CacheControl = "no-store";
+            var result = await next(invocation);
+            // Control can change during an OS service query or while loading a list.
+            var value = result is IValueHttpResult wrapped ? wrapped.Value : result;
+            if (value is TunnelServerProfileDto { Token: not null }
+                or ManagedFrpsConfigurationDto { Token: not null } or ManagedFrpsConfigurationDto { DashboardPassword: not null }
+                || value is IEnumerable<TunnelServerProfileDto> profiles && profiles.Any(p => p.Token is not null))
+            {
+                if (!await CanReadSecretsAsync(http)) return Results.Forbid();
+            }
+            return result;
+        });
+        group.MapGet(TunnelApiRoutes.ProfilesPattern, async (HttpContext http, ITunnelService service, CancellationToken ct) =>
+            await service.ListProfilesAsync(UserId(http.User), await CanReadSecretsAsync(http), ct)).RequireAuthorization("TunnelsRead");
         group.MapGet(TunnelApiRoutes.ProfilePattern, async (Guid profileId, ClaimsPrincipal user, ITunnelService service, CancellationToken ct) =>
             await service.GetProfileAsync(profileId, UserId(user), ct) is { } value ? Results.Ok(value) : Results.NotFound()).RequireAuthorization("TunnelsManage");
         group.MapPost(TunnelApiRoutes.ProfilesPattern, async (UpsertTunnelServerProfileRequest request, ClaimsPrincipal user, ITunnelService service, CancellationToken ct) =>
@@ -54,7 +71,8 @@ public static class TunnelEndpoints
         group.MapPost(TunnelApiRoutes.StopProfilePattern, (Guid profileId, HttpContext http, ITunnelProvider provider, ITunnelService service,
             IHostElevationSessionStore grants, CancellationToken ct) => ProfileLifecycleAsync(profileId, http, service, grants,
                 () => provider.StopAsync(profileId, UserId(http.User), ct), ct)).RequireAuthorization("TunnelsManage");
-        group.MapGet(TunnelApiRoutes.ManagedFrpsPattern, (IManagedFrpsService frps, CancellationToken ct) => frps.GetAsync(ct)).RequireAuthorization("TunnelsRead");
+        group.MapGet(TunnelApiRoutes.ManagedFrpsPattern, async (HttpContext http, IManagedFrpsService frps, CancellationToken ct) =>
+            await frps.GetAsync(await CanReadSecretsAsync(http), ct)).RequireAuthorization("TunnelsRead");
         group.MapGet(TunnelApiRoutes.ManagedFrpsEditorPattern, (ClaimsPrincipal user, IManagedFrpsService frps, CancellationToken ct) => frps.GetForEditingAsync(UserId(user), ct)).RequireAuthorization("TunnelsManage");
         group.MapPut(TunnelApiRoutes.ManagedFrpsPattern, async (UpdateManagedFrpsConfigurationRequest request, ClaimsPrincipal user, IManagedFrpsService frps, CancellationToken ct) =>
         {
@@ -77,6 +95,10 @@ public static class TunnelEndpoints
         group.MapPost(TunnelApiRoutes.RuntimeDetectExternalPattern, (DetectExternalTunnelRuntimeRequest request, IRuntimeManager runtime, CancellationToken ct) => runtime.DetectExternalFrpcAsync(request.ExecutablePath, ct)).RequireAuthorization("TunnelsManage");
         return app;
     }
+
+    private static async Task<bool> CanReadSecretsAsync(HttpContext http) =>
+        (await http.RequestServices.GetRequiredService<IAuthorizationService>()
+            .AuthorizeAsync(http.User, http, "TunnelsManage")).Succeeded;
 
     private static async Task<IResult> ProfileLifecycleAsync(Guid id, HttpContext http, ITunnelService service,
         IHostElevationSessionStore grants, Func<Task<TunnelOperationResultDto>> operation, CancellationToken ct)

@@ -24,7 +24,7 @@ public sealed class ManagedFrpsService(IHostEnvironment environment, IDataProtec
     private string _problemCode = "";
     private long? _appliedRevision;
 
-    public async Task<ManagedFrpsConfigurationDto> GetAsync(CancellationToken ct)
+    public async Task<ManagedFrpsConfigurationDto> GetAsync(bool includeCredentials, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
         try
@@ -38,7 +38,7 @@ public sealed class ManagedFrpsService(IHostEnvironment environment, IDataProtec
                 _startedAt = result.ComponentProcess?.StartedAt;
                 _appliedRevision = long.TryParse(result.ComponentProcess?.AppliedIdentity, out var applied) ? applied : null;
             }
-            return ToDto(saved);
+            return ToDto(saved, includeCredentials);
         }
         finally { _gate.Release(); }
     }
@@ -49,7 +49,7 @@ public sealed class ManagedFrpsService(IHostEnvironment environment, IDataProtec
         try
         {
             var saved = await ReadAsync(ct);
-            var value = ToDto(saved);
+            var value = ToDto(saved, true);
             if (value.Token is not null) await AuditAsync(actorUserId, "frps.token.read", "succeeded", "", ct);
             return value;
         }
@@ -74,7 +74,7 @@ public sealed class ManagedFrpsService(IHostEnvironment environment, IDataProtec
             await WriteAsync(value, ct);
             if (previous is null) { _state = ManagedFrpsState.Stopped; }
             await AuditAsync(actorUserId, "frps.configure", "succeeded", "", ct);
-            return ToDto(value);
+            return ToDto(value, true);
         }
         catch (ManagedFrpsValidationException ex) { await AuditAsync(actorUserId, "frps.configure", "failed", ex.ProblemCode, ct); throw; }
         catch (ManagedFrpsRevisionConflictException) { await AuditAsync(actorUserId, "frps.configure", "failed", "tunnel.revision_conflict", ct); throw; }
@@ -180,13 +180,15 @@ public sealed class ManagedFrpsService(IHostEnvironment environment, IDataProtec
     private static bool IsPort(int value) => value is > 0 and <= 65535;
     private async Task<StoredConfiguration?> ReadAsync(CancellationToken ct) { var path = Path.Combine(_root, "config.json"); if (!File.Exists(path)) return null; await using var input = File.OpenRead(path); var value = await JsonSerializer.DeserializeAsync<StoredConfiguration>(input, cancellationToken: ct); if (value is null || value.Revision <= 0) throw new InvalidDataException("Invalid frps configuration record."); return value; }
     private async Task WriteAsync(StoredConfiguration value, CancellationToken ct) { Directory.CreateDirectory(_root); SetPrivateDirectory(_root); var temporary = Path.Combine(_root, $".config.{Guid.NewGuid():N}.tmp"); await using (var output = File.Create(temporary)) await JsonSerializer.SerializeAsync(output, value, cancellationToken: ct); SetPrivateFile(temporary); File.Move(temporary, Path.Combine(_root, "config.json"), overwrite: true); SetPrivateFile(Path.Combine(_root, "config.json")); }
-    private ManagedFrpsConfigurationDto ToDto(StoredConfiguration? c)
+    private ManagedFrpsConfigurationDto ToDto(StoredConfiguration? c, bool includeCredentials)
     {
         // Runtime state and applied proof come from the independent OS service, never a cached PID.
         var state = c is not null && _state == ManagedFrpsState.NotConfigured ? ManagedFrpsState.Unknown : _state;
         return c is null
             ? new ManagedFrpsConfigurationDto("0.0.0.0", 7000, [], null, null, false, false, false, "127.0.0.1", null, null, false, state, 0, null, _problemCode, _startedAt)
-            : new ManagedFrpsConfigurationDto(c.BindAddress, c.BindPort, c.AllowPorts, c.VhostHttpPort, c.VhostHttpsPort, c.ForceTls, !string.IsNullOrEmpty(c.ProtectedToken), c.DashboardEnabled, c.DashboardAddress, c.DashboardPort, c.DashboardUser, !string.IsNullOrEmpty(c.ProtectedDashboardPassword), state, c.Revision, state is ManagedFrpsState.Running or ManagedFrpsState.Starting ? _appliedRevision : null, _problemCode, _startedAt, !string.IsNullOrEmpty(c.ProtectedToken) ? _protector.Unprotect(c.ProtectedToken) : null, !string.IsNullOrEmpty(c.ProtectedDashboardPassword) ? _protector.Unprotect(c.ProtectedDashboardPassword) : null);
+            : new ManagedFrpsConfigurationDto(c.BindAddress, c.BindPort, c.AllowPorts, c.VhostHttpPort, c.VhostHttpsPort, c.ForceTls, !string.IsNullOrEmpty(c.ProtectedToken), c.DashboardEnabled, c.DashboardAddress, c.DashboardPort, c.DashboardUser, !string.IsNullOrEmpty(c.ProtectedDashboardPassword), state, c.Revision, state is ManagedFrpsState.Running or ManagedFrpsState.Starting ? _appliedRevision : null, _problemCode, _startedAt,
+                includeCredentials && !string.IsNullOrEmpty(c.ProtectedToken) ? _protector.Unprotect(c.ProtectedToken) : null,
+                includeCredentials && !string.IsNullOrEmpty(c.ProtectedDashboardPassword) ? _protector.Unprotect(c.ProtectedDashboardPassword) : null);
     }
     private static void SetPrivateDirectory(string path) { if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }
     private static void SetPrivateFile(string path) { if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite); }
@@ -196,7 +198,7 @@ public sealed class ManagedFrpsService(IHostEnvironment environment, IDataProtec
 
 public interface IManagedFrpsService
 {
-    Task<ManagedFrpsConfigurationDto> GetAsync(CancellationToken cancellationToken);
+    Task<ManagedFrpsConfigurationDto> GetAsync(bool includeCredentials, CancellationToken cancellationToken);
     Task<ManagedFrpsConfigurationDto> GetForEditingAsync(string actorUserId, CancellationToken cancellationToken);
     Task<ManagedFrpsConfigurationDto> UpdateAsync(UpdateManagedFrpsConfigurationRequest request, string actorUserId, CancellationToken cancellationToken);
     Task<TunnelOperationResultDto> StartAsync(string actorUserId, CancellationToken cancellationToken);

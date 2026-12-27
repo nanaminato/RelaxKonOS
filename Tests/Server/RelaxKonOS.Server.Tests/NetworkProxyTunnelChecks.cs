@@ -628,7 +628,9 @@ internal static async Task VerifyTunnelSecretLifecycleAsync(string root)
     await service.SetProfileTokenAsync(created.Id, "saved-profile-token", user, CancellationToken.None);
     var safe = await service.GetProfileAsync(created.Id, user, CancellationToken.None) ?? throw new InvalidOperationException("Tunnel profile disappeared.");
     TestAssert.Assert(safe.TokenConfigured && safe.Token == "saved-profile-token", "Profile reads omitted the saved Token.");
-    TestAssert.Assert((await service.ListProfilesAsync(user, CancellationToken.None)).Single().Token == safe.Token, "Profile list omitted the saved Token.");
+    var observedProfile = (await service.ListProfilesAsync(user, false, CancellationToken.None)).Single();
+    TestAssert.Assert(observedProfile.Token is null && observedProfile.TokenConfigured, "Observer received a token or lost configuration status.");
+    TestAssert.Assert((await service.ListProfilesAsync(user, true, CancellationToken.None)).Single().Token == safe.Token, "Profile list omitted the saved Token.");
     var oldestAudit = DateTimeOffset.UtcNow.AddMinutes(-2);
     db.TunnelAuditEntries.AddRange(
         new TunnelAuditEntry { Id = Guid.NewGuid(), ActorUserId = user, Action = "frps.start", Result = "succeeded", CreatedAt = oldestAudit },

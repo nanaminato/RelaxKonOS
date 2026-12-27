@@ -11,11 +11,11 @@ namespace RelaxKonOS.Server.Tunnels;
 /// <summary>Transactional desired-state service. It never starts a process while saving user input.</summary>
 public sealed class TunnelService(RelaxKonOsDbContext db, ISecretStore secrets, ITunnelAudit audit, ITunnelExecution execution) : ITunnelService
 {
-    public async Task<IReadOnlyList<TunnelServerProfileDto>> ListProfilesAsync(string userId, CancellationToken ct)
+    public async Task<IReadOnlyList<TunnelServerProfileDto>> ListProfilesAsync(string userId, bool includeCredentials, CancellationToken ct)
     {
         var profiles = await db.TunnelServerProfiles.AsNoTracking().Where(x => x.UserId == userId).OrderBy(x => x.Name).ToListAsync(ct);
         var result = new List<TunnelServerProfileDto>();
-        foreach (var profile in profiles) result.Add(await DescribeAsync(profile, ct));
+        foreach (var profile in profiles) result.Add(await DescribeAsync(profile, includeCredentials, ct));
         return result;
     }
 
@@ -24,7 +24,7 @@ public sealed class TunnelService(RelaxKonOsDbContext db, ISecretStore secrets, 
         var profile = await db.TunnelServerProfiles.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.UserId == userId, ct);
         if (profile is null) return null;
 
-        return await DescribeAsync(profile, ct);
+        return await DescribeAsync(profile, true, ct);
     }
 
     public async Task<TunnelServerProfileDto> UpsertProfileAsync(Guid? id, UpsertTunnelServerProfileRequest request, string userId, CancellationToken ct)
@@ -54,7 +54,7 @@ public sealed class TunnelService(RelaxKonOsDbContext db, ISecretStore secrets, 
         if (entity.AuthKind != TunnelAuthKind.Token)
             await secrets.DeleteProfileSecretsAsync(entity.Id, ct);
         await audit.RecordAsync(userId, id is null ? "profile.create" : "profile.update", entity.Id, "succeeded", null, ct);
-        return await DescribeAsync(entity, ct);
+        return await DescribeAsync(entity, true, ct);
     }
 
     public async Task<bool> DeleteProfileAsync(Guid id, string userId, CancellationToken ct)
@@ -125,10 +125,12 @@ public sealed class TunnelService(RelaxKonOsDbContext db, ISecretStore secrets, 
     {
         if (expected is null || expected != actual) throw new TunnelRevisionConflictException();
     }
-    private async Task<TunnelServerProfileDto> DescribeAsync(TunnelServerProfile x, CancellationToken ct)
+    private async Task<TunnelServerProfileDto> DescribeAsync(TunnelServerProfile x, bool includeCredentials, CancellationToken ct)
     {
-        var token = x.AuthKind == TunnelAuthKind.Token ? await secrets.GetProfileTokenAsync(x.Id, ct) : null;
-        return new TunnelServerProfileDto(x.Id, x.Name, x.Host, x.Port, x.AuthKind, !string.IsNullOrEmpty(token), x.TlsMode, x.RuntimeMode, x.ExternalExecutablePath, x.Revision, x.CreatedAt, x.UpdatedAt, token);
+        var usesToken = x.AuthKind == TunnelAuthKind.Token;
+        var token = usesToken && includeCredentials ? await secrets.GetProfileTokenAsync(x.Id, ct) : null;
+        var configured = includeCredentials ? !string.IsNullOrEmpty(token) : usesToken && await secrets.HasProfileTokenAsync(x.Id, ct);
+        return new TunnelServerProfileDto(x.Id, x.Name, x.Host, x.Port, x.AuthKind, configured, x.TlsMode, x.RuntimeMode, x.ExternalExecutablePath, x.Revision, x.CreatedAt, x.UpdatedAt, token);
     }
     private static TunnelDefinitionDto ToDto(TunnelDefinition x) => new(x.Id, x.ServerProfileId, x.Name, x.ProviderId, x.Protocol, x.LocalHost, x.LocalPort, x.RemotePort, x.Domain, x.Enabled, x.Encryption, x.Compression, x.Revision, x.CreatedAt, x.UpdatedAt);
 }

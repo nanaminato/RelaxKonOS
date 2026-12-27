@@ -9,7 +9,7 @@ public enum TunnelRuntimeMode { Managed, External }
 public enum TunnelConnectionState { SavedNotApplied, Starting, Connected, Disconnected, RuntimeUnavailable, Unknown }
 public enum TunnelRuntimeState { NotInstalled, Available, Running, Stopped, ExternalInvalid, Unknown }
 
-/// <summary>Profile configuration including the saved Token for editing.</summary>
+/// <summary>Profile configuration. Only controllers may receive a saved token.</summary>
 public sealed record TunnelServerProfileDto(
     Guid Id, string Name, string Host, int Port, TunnelAuthKind AuthKind, bool TokenConfigured,
     TunnelTlsMode TlsMode, TunnelRuntimeMode RuntimeMode, string? ExternalExecutablePath,
@@ -34,7 +34,7 @@ public sealed record TunnelAuditEntryDto(DateTimeOffset Timestamp, string Action
 
 public enum ManagedFrpsState { NotConfigured, Stopped, Starting, Running, RuntimeUnavailable, Failed, Unknown }
 public sealed record TunnelPortRangeDto(int Start, int End);
-/// <summary>Host-local frps configuration including saved credentials.</summary>
+/// <summary>Host-local frps configuration. Observers receive configured flags without credentials.</summary>
 public sealed record ManagedFrpsConfigurationDto(
     string BindAddress, int BindPort, IReadOnlyList<TunnelPortRangeDto> AllowPorts,
     int? VhostHttpPort, int? VhostHttpsPort, bool ForceTls, bool TokenConfigured,

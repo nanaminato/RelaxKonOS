@@ -14,9 +14,9 @@ RelaxKonOS 保存隧道期望状态并管理 FRP 进程，网络流量由独立�
 
 ## 已实现的控制平面
 
-- `Shared/RelaxKonOS.Protocol/Tunnels` 负责 JSON 协议和路由常量。Profile 读取返回已保存 Token；FRPS 读取与保存响应返回 Token 和 Dashboard 密码，编辑器直接显示并回填。生成 TOML 和受保护密钥载荷不公开。
+- `Shared/RelaxKonOS.Protocol/Tunnels` 负责 JSON 协议和路由常量。控制端可在 Profile 与 FRPS 配置中读取已保存的 Token 和 Dashboard 密码。观察端的 Profile 列表和 FRPS 状态只提供凭据是否已配置，不解密凭据。生成 TOML 和受保护密钥载荷不公开。
 - Server 将 FRP 服务端配置文件和隧道期望状态按 JWT 主体范围持久化至 SQLite，并使用乐观修订检查和唯一远端端口约束。运行时/进程状态保持主机本地，不属于 Workspace 偏好。
-- Token 通过专用写入接口或 FRPS 配置更新保存，以 ASP.NET Core Data Protection 加密；授权读取直接返回配置值。FRPS 编辑读取继续保留审计，日志和审计不记录凭据正文。
+- Token 通过专用写入接口或 FRPS 配置更新保存，以 ASP.NET Core Data Protection 加密；返回凭据前复核当前会话的 TunnelsManage 权限，隧道接口禁止缓存响应。FRPS 编辑读取继续保留审计，日志和审计不记录凭据正文。
 - `TunnelsRead` 允许 Controller 和 Observer 会话读取安全状态；`TunnelsManage` 需要 Controller 会话。策略同时识别原始 JWT `role` 与框架映射的角色声明，且从不信任客户端 app id。配置文件、隧道和 Token 变更写入不含请求正文或 TOML 的脱敏审计记录。
 - 外部运行时检测只接受规范绝对文件路径，检查存在性和可执行状态，并且只通过 `ProcessStartInfo.ArgumentList` 调用 `<固定路径> --version`。检测期间不会修改、启动、升级或终止外部可执行文件。
 - 应用配置文件会按配置文件串行化工作，写入私有临时 TOML，调用 `<固定路径> verify -c <固定临时路径>`，然后替换托管配置并以参数列表启动 RelaxKonOS 拥有的 `frpc` 子进程。验证或启动失败会返回稳定问题代码并保留/恢复上一配置。停止操作使用已保存的进程对象及 PID/启动时间检查，绝不按名称查找或终止进程。
@@ -61,7 +61,7 @@ Profile/隧道 CRUD、Token、应用、停止为同步 API，没有 operation ID
 
 frps 为宿主级资源，配置包含 bind 地址/端口、允许端口/范围、可选 HTTP/HTTPS vhost、强制 TLS、Token 和可选 Dashboard 地址/端口/账号/密码。配置保存要求 confirmed 和原 expectedRevision（首次 0），锁内 CAS 成功后推进保存 revision；冲突 409 并记录失败审计。
 
-配置文件直接要求当前 revision 字段，不解析旧格式。Token/dashboard 密码限制为有界单行值，由 Data Protection 保护；空白替换保留旧秘密。PUT 和普通 GET 返回保存的 Token 和 Dashboard 密码，编辑器直接显示；Controller 编辑 GET 继续记录读取审计。
+配置文件直接要求当前 revision 字段，不解析旧格式。Token/dashboard 密码限制为有界单行值，由 Data Protection 保护；空白替换保留旧秘密。控制端 PUT 和 GET 返回保存的 Token 和 Dashboard 密码，编辑器直接显示。Controller 编辑 GET 继续记录读取审计。
 
 DTO 同时返回保存 revision 和活跃进程的 appliedRevision；保存不重启，旧进程保持旧 appliedRevision。已运行的 Start 若版本不匹配不会隐式应用，要求显式 Stop/Start；成功 Stop 返回 Disconnected。各监听使用其实际绑定 IP 探测占用，包括独立 Dashboard 地址；失败返回稳定问题码。进程生命周期由系统服务管理器持有，只有确认服务停止后才清理运行时和管理记录；外部 FRP 程序仍以普通 Server 身份运行并随 Server 停止。
 

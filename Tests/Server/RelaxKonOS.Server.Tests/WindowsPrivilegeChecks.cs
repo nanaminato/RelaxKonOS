@@ -225,7 +225,7 @@ internal static class WindowsPrivilegeChecks
     private sealed class ProfileService(string owner, TunnelServerProfileDto profile) : ITunnelService
     {
         public Task<TunnelServerProfileDto?> GetProfileAsync(Guid id, string user, CancellationToken ct) => Task.FromResult(id == profile.Id && user == owner ? profile : null);
-        public Task<IReadOnlyList<TunnelServerProfileDto>> ListProfilesAsync(string user, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<TunnelServerProfileDto>> ListProfilesAsync(string user, bool includeCredentials, CancellationToken ct) => throw new NotSupportedException();
         public Task<TunnelServerProfileDto> UpsertProfileAsync(Guid? id, UpsertTunnelServerProfileRequest request, string user, CancellationToken ct) => throw new NotSupportedException();
         public Task<bool> DeleteProfileAsync(Guid id, string user, CancellationToken ct) => throw new NotSupportedException();
         public Task SetProfileTokenAsync(Guid id, string token, string user, CancellationToken ct) => throw new NotSupportedException();

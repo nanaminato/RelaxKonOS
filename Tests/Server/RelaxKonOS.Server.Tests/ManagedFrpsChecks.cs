@@ -17,7 +17,10 @@ internal static class ManagedFrpsChecks
             "saved-token", true, "127.0.0.1", 7500, "admin", "saved-dashboard-password", 0);
         var saved = await server.UpdateAsync(request, "actor", default);
         TestAssert.Assert(saved.Token == request.Token && saved.DashboardPassword == request.DashboardPassword, "Save omitted configured credentials.");
-        var refreshed = await server.GetAsync(default);
+        var observer = await server.GetAsync(false, default);
+        TestAssert.Assert(observer.Token is null && observer.DashboardPassword is null &&
+            observer.TokenConfigured && observer.DashboardPasswordConfigured, "Observer received FRPS credentials or lost status.");
+        var refreshed = await server.GetAsync(true, default);
         var editing = await server.GetForEditingAsync("actor", default);
         TestAssert.Assert(refreshed.Token == saved.Token && refreshed.DashboardPassword == saved.DashboardPassword
             && editing.Token == saved.Token && editing.DashboardPassword == saved.DashboardPassword, "Refresh or reopening hid configured credentials.");
@@ -45,22 +48,22 @@ internal static class ManagedFrpsChecks
         var server = new ManagedFrpsService(environment, protector, runtime, container.GetRequiredService<IServiceScopeFactory>(), operations);
         await server.UpdateAsync(request, "actor", default);
         TestAssert.Assert((await server.StartAsync("actor", default)).Succeeded, "Independent frps did not start.");
-        TestAssert.Assert((await server.GetAsync(default)).AppliedRevision == 1, "Independent service did not persist applied revision.");
+        TestAssert.Assert((await server.GetAsync(false, default)).AppliedRevision == 1, "Independent service did not persist applied revision.");
         await server.UpdateAsync(request with { ExpectedRevision = 1, Token = null, ForceTls = false }, "actor", default);
-        TestAssert.Assert((await server.GetAsync(default)).AppliedRevision == 1, "Saving a configuration falsely applied it.");
+        TestAssert.Assert((await server.GetAsync(false, default)).AppliedRevision == 1, "Saving a configuration falsely applied it.");
         var unchanged = await server.StartAsync("actor", default);
         TestAssert.Assert(!unchanged.Succeeded && unchanged.ProblemCode == "tunnel.frps_restart_required", "Running service silently accepted another revision.");
         server.Dispose();
         TestAssert.Assert(transport.FrpsState.Running, "Disposing Server stopped the independent component.");
         using var reopened = new ManagedFrpsService(environment, protector, runtime, container.GetRequiredService<IServiceScopeFactory>(), operations);
-        var restored = await reopened.GetAsync(default);
+        var restored = await reopened.GetAsync(false, default);
         TestAssert.Assert(restored.State == ManagedFrpsState.Running && restored.Revision == 2 && restored.AppliedRevision == 1,
             "Reopened Server lost the running service or its applied revision.");
         TestAssert.Assert((await reopened.GetForEditingAsync("actor", default)).Token == request.Token, "Reopened Server lost saved credentials.");
         var stopped = await reopened.StopAsync("actor", default);
-        TestAssert.Assert(stopped.Succeeded && !transport.FrpsState.Running && (await reopened.GetAsync(default)).AppliedRevision is null,
+        TestAssert.Assert(stopped.Succeeded && !transport.FrpsState.Running && (await reopened.GetAsync(false, default)).AppliedRevision is null,
             "Explicit stop failed to stop the independent service.");
-        TestAssert.Assert((await reopened.StartAsync("actor", default)).Succeeded && (await reopened.GetAsync(default)).AppliedRevision == 2,
+        TestAssert.Assert((await reopened.StartAsync("actor", default)).Succeeded && (await reopened.GetAsync(false, default)).AppliedRevision == 2,
             "Reapplication did not commit the saved revision.");
         await reopened.StopAsync("actor", default);
         using (var occupied = new TcpListener(IPAddress.Loopback, request.BindPort))
