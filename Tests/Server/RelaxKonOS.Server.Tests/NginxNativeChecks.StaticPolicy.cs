@@ -45,6 +45,25 @@ internal static partial class NginxNativeChecks
             catch (InvalidDataException) { continue; }
             throw new Exception("Ambiguous administrator policy accepted.");
         }
+        var probes = new NginxStaticSitePolicy.Probes(new string('a', 64), new string('b', 64));
+        var grant = NginxStaticSitePolicy.ReadProbes(JsonSerializer.SerializeToUtf8Bytes(probes));
+        foreach (var movePort in new[] { true, false })
+        {
+            var checks = grant.Checks(parsed, selected, movePort);
+            var next = checks.Single(c => c.After.BodyHash == probes.SiteSha256);
+            TestAssert.Assert(checks.Length == 6 && checks.Count(c => c.Control) == 4 &&
+                checks.All(c => !c.IPv6 && c.Path == "/relaxkonos-probe" && c.Before.Status == 200 && c.After.Status == 200) &&
+                checks.Single(c => c.Before.BodyHash == probes.SiteSha256) is { Host: "one.test", Port: 8123 } &&
+                next.Host == (movePort ? "one.test" : "two.test") && next.Port == (movePort ? 8124 : 8123),
+                "Online checks must cover both listener ports and distinguish the two name bindings.");
+        }
+        foreach (var invalid in new[] { probes with { SiteSha256 = probes.ControlSha256 },
+            probes with { SiteSha256 = "" }, probes with { ControlSha256 = new string('A', 64) } })
+        {
+            try { NginxStaticSitePolicy.ReadProbes(JsonSerializer.SerializeToUtf8Bytes(invalid)); }
+            catch (InvalidDataException) { continue; }
+            throw new Exception("Invalid or indistinguishable route markers accepted.");
+        }
         Console.WriteLine("PASS static Nginx site policy and isolated validation input boundary.");
     }
 }

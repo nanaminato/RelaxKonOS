@@ -9,7 +9,7 @@ namespace RelaxKonOS.PrivilegedHelper;
 internal sealed record NginxStaticSitePolicy(string First, string Second, string DefaultHost, int Port, int? AlternatePort,
     string ExecutableSha256)
 {
-    internal sealed record Selection(string NextName, int? NextPort);
+    internal sealed record Selection(string Name, int Port, string NextName, int? NextPort);
 
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -29,6 +29,37 @@ internal sealed record NginxStaticSitePolicy(string First, string Second, string
             !hash.All(char.IsAsciiHexDigitLower))
             throw new InvalidDataException();
         return policy;
+    }
+
+    // A separate admin-owned grant is required to probe and reload a live process.
+    internal sealed record Probes(string ControlSha256, string SiteSha256)
+    {
+        internal NginxRouteCheck[] Checks(NginxStaticSitePolicy policy, Selection current, bool movePort)
+        {
+            if (movePort && current.NextPort == null) throw new InvalidDataException();
+            var nextName = movePort ? current.Name : current.NextName;
+            var nextPort = movePort ? current.NextPort!.Value : current.Port;
+            var control = new NginxRouteMarker(200, ControlSha256, null);
+            var site = new NginxRouteMarker(200, SiteSha256, null);
+            int[] ports = policy.AlternatePort is int second ? [policy.Port, second] : [policy.Port];
+            var checks = (from port in ports
+                          from host in new[] { policy.DefaultHost, policy.First, policy.Second }
+                          let before = host == current.Name && port == current.Port
+                          let after = host == nextName && port == nextPort
+                          select new NginxRouteCheck(host, port, "/relaxkonos-probe", false,
+                              !before && !after, before ? site : control, after ? site : control)).ToArray();
+            if (!NginxRouteChecks.Valid(checks)) throw new InvalidDataException();
+            return checks;
+        }
+    }
+
+    internal static Probes ReadProbes(ReadOnlySpan<byte> data)
+    {
+        var probes = JsonSerializer.Deserialize<Probes>(data, Json) ?? throw new InvalidDataException();
+        static bool Valid(string? digest) => digest is { Length: 64 } && digest.All(char.IsAsciiHexDigitLower);
+        if (!Valid(probes.SiteSha256) || !Valid(probes.ControlSha256) || probes.SiteSha256 == probes.ControlSha256)
+            throw new InvalidDataException();
+        return probes;
     }
 
     internal Selection Inspect(ReadOnlyMemory<byte> entry, CancellationToken ct)
@@ -63,6 +94,7 @@ internal sealed record NginxStaticSitePolicy(string First, string Second, string
         if (fallback.Name != DefaultHost || !fallback.Listeners.Order().SequenceEqual(sockets.Order()) ||
             selected.Listeners is not [var socket] || !sockets.Contains(socket) ||
             selected.Name != First && selected.Name != Second) throw new InvalidDataException();
-        return new(selected.Name == First ? Second : First, socket == Socket(Port) ? AlternatePort : Port);
+        return new(selected.Name, socket == Socket(Port) ? Port : AlternatePort!.Value,
+            selected.Name == First ? Second : First, socket == Socket(Port) ? AlternatePort : Port);
     }
 }
