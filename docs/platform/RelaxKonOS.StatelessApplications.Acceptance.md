@@ -3334,3 +3334,26 @@ Linux 系统版使用独立 PID 和网络命名空间内的 systemd，软件包 
 | cert270-export1.log | `82ecec6969661f0ae1e26f50baa846636c3e8cf8ae6576f58138d7316e012bd4` |
 | cert270-export2.log | `a282cadebcaee5d7ecd454f65c277f5db63bb2d60ed590fb143ac7a2236b9a76` |
 | guardian270-system270.log | `30ddf9fad3ca67cc03eb3dd01f827b439a26549eec91ba485daa9c77307c88d4` |
+
+### Guardian 长任务 · 271 版 · 2026-12-28
+
+[生产改动 c5e0fc89a](../../RelaxKonOS.Guardian.Agent/WorkloadJournal.cs) 涉及独立 Agent 运行台账，需要验证安装后系统服务、托管进程与卸载器的实际行为，因此使用完整系统版。使用同一安装的共享密钥认证运行意图，比较系统开机标识，并排除仍持锁的原托管进程。未按 PID 认领或终止进程。
+
+| 安装模式 | 复验路径 | 结果 |
+| --- | --- | --- |
+| Linux 系统版 | 包 `906bac544235af9aaf1289d72d2aa197e2b429ee7436a50a4c27b44639deab47`。[启动脚本](../../Tests/Deployment/linux_system_guardian_boot.sh) 传入 systemd-nspawn 路径、包路径、SHA-256 和 `--guardian-reboot`，以同一私有根目录启动两次。[进程核对](../../Tests/Deployment/linux_system_guardian_live.py) 区分 runuser 与普通用户子进程。 | 首轮用 SIGKILL 终止整个 Guardian 服务组，台账仍为运行中。第二次启动核对安装号未变、开机标识不同，启动已安装的 Guardian 服务，任务 `66c77e8adcd74fc884e3fbced9663e19` 第 1 → 2 代，运行号 `79eff891b1f34f7cbfcba183282e8fb7` → `5334c9fe5cdc49a8bb7dff288af0be1b`。两次启动各只写一条子进程记录，重复启动未再创建，删除后两进程退出。清空计划 `uplan-63ee13c0e6a849f4ad6452599618645b` 六步成功。宿主服务 PID 不变。 |
+| Windows 系统版 | 包 `54b0b5ffa9f73eea3932cf5b65a1733285f2a2614f2aaf9383775e12e405c4a2`。Windows 11 家庭版虚拟机 [系统版脚本](../../Tests/Deployment/WindowsStatelessAcceptance.ps1) 使用 `-Mode windowsSystem -ConfirmMachineChanges`。 | 控制器 4912 → 356，任务 `ea02295aceed4f83aac67eb341b8bd5e` 从 2 → 3 代，开机标识和运行号不变，原 PID 6780、启动时刻和日志连续，删除成功。事件任务 3 → 4 代，两次转换只产生一个已恢复告警。保留与清空平台数据各验独立 Guardian 接回、原脚本回执不变、变更超时拒绝。最终移除并复查服务、进程、安装目录和暂存目录。 |
+| Linux 个人版与 Windows 个人版 | 271 版未验。 | Windows 个人版等交互确认，未用系统版结果替代。 |
+
+本机 38 项检查通过，包含修改开机标识但保留原认证、构造不同开机标识但仍有持锁者、已验证上次开机且无人持锁三种情况。前两者拒绝接管，第三种可退役旧运行。Linux 第一次验收错把降权启动器当作实际负载，第二次恢复通过但测试未带安装 ID 到卸载，第三次全程通过。以上不含物理断电、Windows 整机重启、同一次开机内同时丢失控制器和托管进程后的人工处置。
+
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| guardian271-read1.log | `188f63a5e7287a915dc1e265c56f257a21c566b1feafd0e016af7fea33aa8ffa` |
+| guardian271-boot1.log | `9a210b5151883490c8a459a35f879112698f9be11d76cd8ec211c5e560a79e1a` |
+| guardian271-boot2.log | `1dacd65f227562987db6e7ef0fbd14085e724dfd1753b859ae6c08ace203fa52` |
+| guardian271-boot3.log | `11fd322359a8bf16518d755501c3225b987657ab3e10edadaf99192af73acf58` |
+| guardian271-win-upload.log | `7fb1ddfde5b974ae08ee589bf3844a8d158395352a8fb49367355d6efc6fcd42` |
+| guardian271-win-system1.log | `c05b83e8d85efd0f1f6fa2320b90eb459bf103403006606ea4ff02f7d79eb9aa` |
+| guardian271-win-clean.log | `849a3914bbbc4d4af608d65b775dcd4ab661a26e2322b4b612f1de2240505a63` |
