@@ -635,6 +635,80 @@ def check_script_takeover():
           candidate['id'], core, flush=True)
 
 check_script_takeover()
+
+def check_event_takeover():
+    global agent, core
+    db_path = guardian/'workload-events.db'
+    service = 'relaxkonos-server.service'
+    failed = str(uuid.uuid4())
+    zero = dict(source=str(uuid.UUID(int=0)), sequence=0)
+
+    def events():
+        return request('events-read-v1', eventCursor=zero)['events']
+
+    def snapshot():
+        with sqlite3.connect(db_path.as_uri()+'?mode=ro', uri=True) as db:
+            return db.execute('''SELECT instance,executor,previous,generation,acknowledged,delivered,latest
+                FROM source JOIN observer ON source.instance=observer.source''').fetchone()
+
+    subprocess.run(['systemctl', 'stop', service], check=True, timeout=40)
+    assert pid('server') == 0
+    initial = events()
+    assert not initial['items']
+    seq = initial['acknowledgedThrough']
+    request('upsert', definition=dict(id=failed, name='Event takeover', maxRestartAttempts=0,
+            arguments=['-c', 'raise SystemExit(17)'], **launch))
+    request('start', workloadId=failed)
+    for _ in range(100):
+        sent = events()
+        if sent['items']: break
+        time.sleep(.1)
+    assert len(sent['items']) == 1 and sent['items'][0]['sequence'] == seq+1
+    assert sent['items'][0]['workload'] == failed and sent['items'][0]['recovered'] is False
+    request('delete', workloadId=failed)
+    old, old_pid = snapshot(), agent
+    assert old[4:] == (seq, seq+1, seq+1) and old[0] == uuid.UUID(sent['source']).hex
+    subprocess.run(['systemctl', 'restart', 'relaxkonos-guardian.service'], check=True, timeout=40)
+    agent = pid('guardian')
+    assert agent and agent != old_pid and events() == sent and pid('server') == 0
+    new = snapshot()
+    assert new[0] == old[0] and new[1] != old[1] and new[2] == old[1]
+    assert new[3] == old[3]+1 and new[4:] == old[4:]
+    request('events-read-v1', expected='guardian.event_journal_unavailable',
+            eventCursor=dict(source=sent['source'], sequence=seq+2))
+    assert events() == sent
+    request('upsert', definition=dict(id=failed, name='Recovered', arguments=['-c','import time; time.sleep(60)'],
+            healthCheck=dict(type='process', intervalSeconds=1), **launch))
+    request('start', workloadId=failed)
+    for _ in range(100):
+        pair = events()
+        if len(pair['items']) == 2: break
+        time.sleep(.1)
+    assert pair['items'][:1] == sent['items'] and len(pair['items']) == 2
+    recovered = pair['items'][1]
+    assert recovered['sequence'] == seq+2 and recovered['workload'] == failed and recovered['recovered'] is True
+    request('delete', workloadId=failed)
+    assert pid('server') == 0 and snapshot()[4:] == (seq, seq+2, seq+2)
+    subprocess.run(['systemctl', 'start', service], check=True, timeout=40)
+    core = pid('server')
+    for _ in range(300):
+        if snapshot()[4:] == (seq+2,)*3: break
+        time.sleep(.1)
+    assert core and pid('server') == core and pid('guardian') == agent and snapshot()[4:] == (seq+2,)*3
+    assert not events()['items']
+    alert_db = data/'server/event-alerts.db'
+    with sqlite3.connect(alert_db.as_uri()+'?mode=ro', uri=True) as db:
+        assert db.execute("SELECT sequence FROM event_source_checkpoints WHERE source_name='guardian' AND source_instance_id=?",
+                          (new[0],)).fetchall() == [(seq+2,)]
+        assert db.execute('SELECT source_event_key,is_recovery FROM operational_events WHERE lower(target_resource_id)=? ORDER BY is_recovery',
+                          (failed,)).fetchall() == [(f'guardian:{new[0]}:{seq+1}', 0), (f'guardian:{new[0]}:{seq+2}', 1)]
+        assert db.execute('SELECT occurrence_count,resolution_reason FROM operational_alerts WHERE lower(target_resource_id)=?',
+                          (failed,)).fetchall() == [(1, 'source-recovered')]
+    print('PASS Guardian event takeover during Core outage, exact replay, two committed events and one resolved alert',
+          new[0], failed, old_pid, agent, old[3], new[3], seq, seq+2, flush=True)
+
+
+check_event_takeover()
 request('upsert', definition=dict(id='dependent', name='Dependent', arguments=[str(program/'current')], **launch))
 remove('--keep-guardian', expect=66)
 assert pid('server') == core and pid('guardian') == agent and not marker.exists()

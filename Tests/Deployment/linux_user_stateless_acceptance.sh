@@ -361,6 +361,28 @@ server = pid("server")
 detach()
 request("delete",workloadId="clock")
 print("PASS Guardian exclusive lock, two pre-stop blockers, heartbeat and one-shot completion across Server outage, same worker after restart")
+# Replace both processes only after verifying continuous operation and removing the clock.
+def observer():
+    path = independent/"state/workload-events.db"
+    with sqlite3.connect(path.as_uri()+"?mode=ro", uri=True) as db:
+        return db.execute("SELECT instance,executor,previous,generation,acknowledged,delivered,latest "
+                          "FROM source JOIN observer ON instance=observer.source").fetchone()
+prior = observer()
+assert prior[0] == uuid.UUID(first_event["source"]).hex and prior[4:] == (2,2,2)
+old_agent = agent
+subprocess.run([engine,"stop"],check=True)
+subprocess.run([engine,"start"],check=True)
+wait_for(lambda: subprocess.run([engine,"status"],stdout=subprocess.DEVNULL).returncode==0)
+agent = pid("guardian")
+assert agent != old_agent and executable(agent).samefile(independent/"program/RelaxKonOS.Guardian.Agent")
+assert not batch()["items"] and batch()["acknowledgedThrough"] == 2
+current = observer()
+assert current[0] == prior[0] and current[1] != prior[1] and current[2] == prior[1]
+assert current[3] == prior[3]+1 and current[4:] == prior[4:]
+request("script-submit", expected="guardian.script_result_unavailable", ownerIdentity=str(uid), script=script)
+assert (work/"script-done").read_text()=="done"
+print("PASS LinuxUser observer restart retained committed cursor and evicted claim",
+      current[0],old_agent,agent,prior[3],current[3],current[4],flush=True)
 PY
     python3 -I -B "$work/check-agent.py" "$state" "$engine" "$work" "$data" "$port" retain
 if [[ ${4:-} == --authenticated ]]; then

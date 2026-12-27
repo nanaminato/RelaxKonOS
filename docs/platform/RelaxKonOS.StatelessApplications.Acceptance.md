@@ -3156,3 +3156,39 @@ Windows 系统版验证的是服务同身份的本地 IPC、正常重启和脱�
 | guardian266-guardian-read-only.log | `6cae1130e4805e2cb6810b55129070844097903412fb360e5d2c862ae7bf0df2` |
 | guardian266-observations-only.log | `4e9a06ee9717860b2ad785aec23966853cdf6b3e3afa5cbb5a4e0ff413dbb64a` |
 | guardian266-proxy-core-safety-only.log | `0f8ecc458e658f474c7d7b1f9a7abb6e19b168e36d98b609f89574902e7af28a` |
+
+### Guardian 与事件告警中心 · 267 版观察者交接 · 2026-12-27
+
+生产接入见 [独立观察者](../applications/RelaxKonOS.EventAlertCenter.md#83-guardian)。Guardian Agent、启动顺序和监护共享实例均已更改。通过整包验证已安装的原生服务、私有 IPC、Core 的实际接回与卸载重装。构建 `0.3.0-dev.stateless267`，x64 Release，SHA-256 如下。
+
+- Linux 版 Server 包 `44b7df79de09eb747267daa32f5b6444ca1834c0984e76db4cc2d5fbba0ef50b`
+- Windows 版 Server 包 `a2ac9ef5f99848c11600f0392f67f67b1432abdf86061fb997cdf908a54c85a0`
+- Windows 验收脚本 `5743520d347971774fd727b5745d6fc3cab8b0686c7c003c39844046468d4c13`
+
+**两种系统版均通过。** 停止 Core 后，让独立 Agent 观察一次真实进程失败。用只读游标读到故障但不确认，更换 Agent 进程，核对执行者、前任、代次及完整重放的原事件。同一工作负载改为运行正常，健康检查产生恢复信号。直到两条事件都已投递，Core 仍处于停止状态。启动 Core 后，检查 Agent 已无待确认行、Core 来源游标为 2、对应工作负载有两条事件且仅一个已恢复告警，故障次数为 1。
+
+| 安装模式 | 来源实例 | 负载 ID | Agent PID | 观察者代次 | 确认序号 |
+| --- | --- | --- | --- | --- | --- |
+| Linux 系统版 | `4d92180029574f2bbde4b0382898e4f9` | `6499d80e-6f5f-4193-994e-fe181a8a6200` | 5528 → 5557 | 4 → 5 | 0 → 2 |
+| Windows 系统版 | `5a153a61a6444aab989ef15f23d11bbd` | `b4e60a56-d437-4d94-aaf2-c587f26503c0` | 4296 → 4124 | 2 → 3 | 0 → 2 |
+
+- Linux 系统版在 Ubuntu 私有 [systemd 启动环境](../../Tests/Deployment/linux_system_guardian_boot.sh) 运行[实机脚本](../../Tests/Deployment/linux_system_guardian_live.py)。核对 Unix 套接字对端及两条事件的来源键，提前确认未投递序号被拒，重放数据不变。保留与清空后接回、组件维护强停、最终清理均通过，宿主原服务 PID 不变。
+- Windows 11 Home 隔离系统版运行 [Windows 验收脚本](../../Tests/Deployment/WindowsStatelessAcceptance.ps1) 的 `-Mode windowsSystem -Bundle <解压目录> -ConfirmMachineChanges`，管道服务 PID 与服务管理器一致。使用服务同身份的 where 和回环 ping，SQLite 只读核对。两种保留 Guardian 卸载均接回原脚本，最后移除测试服务、目录和上传文件。
+- Linux 个人版用[临时 HOME 和认证流程](../../Tests/Deployment/linux_user_stateless_acceptance.sh)通过。来源 `0a7181e94ce144c5bd8393dcef1a719f`，Agent PID 1503783 → 1506025，第 1 代换至第 2 代。先完成 Core 离线故障与恢复的回补，再同时重启 Agent 与 Core，游标保持 2，空队列未重复投递，已淘汰结果的脚本也未重跑。八次 PAM 登录及原告警跨重装保留均通过。这里验证的是已确认状态接回。
+- Windows 个人版没有独立 Guardian 服务。个人版与专属 Helper 的桌面 UAC 复验仍待执行。
+
+[服务端回归](../../Tests/Server/RelaxKonOS.Server.Tests/EventAlertChecks.cs) 的 `--event-alerts-only` 验证旧观察者写入和确认被拒、超过 64 条的积压中末页缺行、最终健康状态矛盾、确认缺行回滚和修复后逐项重放。`--guardian-monitor-live` 对不存在的测试服务验证重启拒绝和 503 转 200 恢复。另跑独立 Agent、读接口和观察边界回归。未覆盖断电、长时间积压性能、其他事件源的独立接管和父进程单独退出后的负载归属。日志位于本地 `artifacts/`。
+
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| guardian267-system1.log | `787330e56facc3f6ffba913a94e3d432de86bd7ba6dd152d19da774f3f236004` |
+| guardian267-user1.log | `5bf37134e0894c6198082f44b7207fcaf13db63f373942702fa709200f094d17` |
+| guardian267-win-upload.log | `5ce6d72a277b4dd0c1c98cbb5bdfb0adaaffe70a7d721a0e1c61ff8e88ccca00` |
+| guardian267-win-system1.log | `bc08ffa308260b23b4f63d47c7a04eadf234550489c636a1c5a5a614b2c73fef` |
+| guardian267-win-clean.log | `2ef1bccf11b13ee7b365ef14abfd815b1a40e9dfc7b347bbce8423549c8dd876` |
+| guardian267-live1.log | `ff68a0f4ee79afab07c5bd010c47646ea3a6910030f57482bbc6abaa3dc0b9f4` |
+| guardian267-a-event-alerts-only.log | `9698c9fdbb8178a262ce6b2dc78ccd96a48bb997b384d324405cdb30fbf33680` |
+| guardian267-a-guardian-monitor-live.log | `56225c69352e62e2b575861f90bd35aa80cbf209daaec934aa9211d5591d1634` |
+| guardian267-a-guardian-read-only.log | `6cae1130e4805e2cb6810b55129070844097903412fb360e5d2c862ae7bf0df2` |
+| guardian267-a-observations-only.log | `e724b1bd32f55841e34a4296e66c0fb2b8b9d8c294459395cb7e8ad08ff4a9fb` |

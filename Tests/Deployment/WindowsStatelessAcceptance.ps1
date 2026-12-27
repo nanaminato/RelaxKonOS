@@ -284,6 +284,20 @@ function Assert-Blocked([hashtable] $flags,[string] $expected) {
     $after = @(foreach ($service in $services) { (Get-CimInstance Win32_Service -Filter "Name='$service'").ProcessId })
     if (Compare-Object $before $after) { throw 'Service restarted during preflight.' }
 }
+function Import-AcceptanceSqlite {
+    $record = Read-Record
+    # Keep all test DLLs outside the installed program tree during removal.
+    $tools = Join-Path $Bundle 'payload\windows\server'
+    $server = Join-Path $program ('versions\' + $record.version + '\server')
+    $assemblies = 'SQLitePCLRaw.core','SQLitePCLRaw.provider.e_sqlite3','SQLitePCLRaw.batteries_v2','Microsoft.Data.Sqlite'
+    foreach ($name in ($assemblies + 'e_sqlite3')) {
+        if ((Get-FileHash -LiteralPath "$tools\$name.dll").Hash -cne (Get-FileHash -LiteralPath "$server\$name.dll").Hash) {
+            throw 'SQLite test dependency differs from installation.'
+        }
+    }
+    foreach ($name in $assemblies) { [void][Reflection.Assembly]::LoadFrom("$tools\$name.dll") }
+    [SQLitePCL.Batteries_V2]::Init()
+}
 function Invoke-RetainedRowFixture([ValidateSet('seed','check','release')][string]$Action, [switch]$Subscription, [switch]$Tunnel, [switch]$ProxyProfile) {
     $record = Read-Record
     if (!$record.installed -or $record.installationId -cne $original[0] -or $record.dataRoot -ne $data -or
@@ -297,17 +311,7 @@ function Invoke-RetainedRowFixture([ValidateSet('seed','check','release')][strin
         }
     }
     if ($Action -eq 'seed' -and !$Subscription -and !$Tunnel -and !$ProxyProfile) {
-        # Keep all test DLLs outside the installed program tree during removal.
-        $tools = Join-Path $Bundle 'payload\windows\server'
-        $server = Join-Path $program ('versions\' + $record.version + '\server')
-        $assemblies = 'SQLitePCLRaw.core','SQLitePCLRaw.provider.e_sqlite3','SQLitePCLRaw.batteries_v2','Microsoft.Data.Sqlite'
-        foreach ($name in ($assemblies + 'e_sqlite3')) {
-            if ((Get-FileHash -LiteralPath "$tools\$name.dll").Hash -cne (Get-FileHash -LiteralPath "$server\$name.dll").Hash) {
-                throw 'SQLite test dependency differs from installation.'
-            }
-        }
-        foreach ($name in $assemblies) { [void][Reflection.Assembly]::LoadFrom("$tools\$name.dll") }
-        [SQLitePCL.Batteries_V2]::Init()
+        Import-AcceptanceSqlite
     }
     $connection = [Microsoft.Data.Sqlite.SqliteConnection]::new("Data Source=$database;Mode=ReadWrite;Pooling=False")
     try {
@@ -397,7 +401,7 @@ function Assert-CleanupRetry {
     [IO.Directory]::Delete($receiptRoot, $false)
     Write-Output 'PASS retry after retiring fixture confirmed exactly one component outside the purged data root'
 }
-function Invoke-GuardianScriptCheck([hashtable]$Job, [switch]$Read, [switch]$Conflict) {
+function Invoke-GuardianCheck([hashtable]$Body, [switch]$AllowFailure) {
     $service = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'"
     if ($service.State -ne 'Running' -or $service.StartName -ne 'LocalSystem') { throw 'Unexpected Guardian identity.' }
     $config = [IO.File]::ReadAllText((Join-Path $data 'guardian\guardian.json')) | ConvertFrom-Json
@@ -408,25 +412,107 @@ function Invoke-GuardianScriptCheck([hashtable]$Job, [switch]$Read, [switch]$Con
         [uint32]$peer = 0
         if (-not [GuardianAcceptancePipe]::GetNamedPipeServerProcessId($pipe.SafePipeHandle, [ref]$peer) -or
             $peer -ne $service.ProcessId) { throw 'Guardian pipe does not belong to the installed service.' }
-        $request = @{
-            sharedSecret=$config.sharedSecret; command='script-submit'; ownerIdentity=$Job.ownerIdentity
-            correlation=@{correlationId=[guid]::NewGuid().ToString('D')}
-        }
-        if ($Read) { $request.command='script-get'; $request.workloadId=$Job.id } else { $request.script=$Job }
+        $request = $Body.Clone()
+        $request.sharedSecret = $config.sharedSecret
+        $request.correlation = @{correlationId=[guid]::NewGuid().ToString('D')}
         $bytes = [Text.Encoding]::UTF8.GetBytes(($request | ConvertTo-Json -Depth 6 -Compress) + [char]10)
         $pipe.Write($bytes, 0, $bytes.Length)
         $reader = [IO.StreamReader]::new($pipe)
         $line = $reader.ReadLineAsync()
-        if (-not $line.Wait(15000)) { throw 'Guardian script response timed out.' }
+        if (-not $line.Wait(15000)) { throw 'Guardian response timed out.' }
         $response = $line.Result | ConvertFrom-Json
-        if ($Conflict) {
-            if ($response.success -or $response.problemCode -cne 'guardian.script_conflict') { throw 'Changed script was accepted.' }
-            return
-        }
-        if (-not $response.success -or $response.scriptTask.id -cne $Job.id -or
-            $response.scriptTask.ownerIdentity -cne $Job.ownerIdentity) { throw "Guardian script failed $($response.problemCode)" }
-        return $response.scriptTask
+        if (!$AllowFailure -and !$response.success) { throw "Guardian action failed $($response.problemCode)" }
+        return $response
     } finally { $pipe.Dispose() }
+}
+function Invoke-GuardianScriptCheck([hashtable]$Job, [switch]$Read, [switch]$Conflict) {
+    $request = @{command='script-submit'; ownerIdentity=$Job.ownerIdentity}
+    if ($Read) { $request.command='script-get'; $request.workloadId=$Job.id } else { $request.script=$Job }
+    $response = Invoke-GuardianCheck $request -AllowFailure
+    if ($Conflict) {
+        if ($response.success -or $response.problemCode -cne 'guardian.script_conflict') { throw 'Changed script was accepted.' }
+        return
+    }
+    if (-not $response.success -or $response.scriptTask.id -cne $Job.id -or
+        $response.scriptTask.ownerIdentity -cne $Job.ownerIdentity) { throw "Guardian script failed $($response.problemCode)" }
+    return $response.scriptTask
+}
+function Get-GuardianEvents([int]$Count) {
+    $until = [DateTime]::UtcNow.AddSeconds(20)
+    do {
+        $batch = (Invoke-GuardianCheck @{command='events-read-v1'; eventCursor=@{source=[guid]::Empty.ToString('D'); sequence=0}}).events
+        if ($null -ne $batch -and $batch.items.Count -eq $Count) { return $batch }
+        Start-Sleep -Milliseconds 250
+    } while ([DateTime]::UtcNow -lt $until)
+    throw "Guardian did not return $Count pending events."
+}
+
+function Read-GuardianScalar([string]$Relative, [string]$Sql) {
+    $path = Join-Path $data $Relative
+    if ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected journal link.' }
+    $db = [Microsoft.Data.Sqlite.SqliteConnection]::new("Data Source=$path;Mode=ReadOnly;Pooling=False")
+    try {
+        $db.Open()
+        $query = $db.CreateCommand()
+        $query.CommandText = $Sql
+        return $query.ExecuteScalar()
+    } finally { $db.Dispose() }
+}
+
+function Assert-GuardianEventRestart {
+    Import-AcceptanceSqlite
+    $id = [guid]::NewGuid().ToString('D')
+    $root = [Environment]::SystemDirectory
+    $job = @{
+        id=$id; name='Guardian event check'; runAs='SYSTEM'; runAsIdentity='S-1-5-18'
+        executablePath=(Join-Path $root 'where.exe'); workingDirectory=$root
+        arguments=@((Join-Path $root $id)); maxRestartAttempts=0
+    }
+    $journal = 'guardian\workload-events.db'
+    $alerts = 'server\event-alerts.db'
+    $readOwner = "SELECT executor FROM observer WHERE singleton=1"
+    $readGeneration = "SELECT generation FROM observer WHERE singleton=1"
+    $owner = Read-GuardianScalar $journal $readOwner
+    $generation = Read-GuardianScalar $journal $readGeneration
+    $prior = (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'").ProcessId
+    Stop-Service -Name RelaxKonOSServer
+    try {
+        $start = Get-GuardianEvents 0
+        $seq = [long]$start.acknowledgedThrough
+        $source = ([guid]$start.source).ToString('N')
+        $null = Invoke-GuardianCheck @{command='upsert';definition=$job}
+        $null = Invoke-GuardianCheck @{command='start';workloadId=$id}
+        $failure = Get-GuardianEvents 1
+        if ($failure.items[0].workload -ne $id -or $failure.items[0].recovered -or
+            $failure.items[0].sequence -ne ($seq+1)) { throw 'Wrong failure event.' }
+        $null = Invoke-GuardianCheck @{command='delete';workloadId=$id}
+        Restart-Service -Name RelaxKonOSGuardian
+        $replayed = Get-GuardianEvents 1
+        $next = (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'").ProcessId
+        if ($next -eq $prior -or ($replayed | ConvertTo-Json -Depth 5) -cne ($failure | ConvertTo-Json -Depth 5) -or
+            (Read-GuardianScalar $journal $readOwner) -ceq $owner -or
+            (Read-GuardianScalar $journal "SELECT previous FROM observer WHERE singleton=1") -cne $owner -or
+            (Read-GuardianScalar $journal $readGeneration) -ne ($generation+1)) { throw 'Guardian event handoff failed.' }
+        $job.executablePath = Join-Path $root 'ping.exe'
+        $job.arguments = @('-n','30','127.0.0.1')
+        $job.healthCheck = @{type='process';intervalSeconds=1}
+        $null = Invoke-GuardianCheck @{command='upsert';definition=$job}
+        $null = Invoke-GuardianCheck @{command='start';workloadId=$id}
+        $pair = Get-GuardianEvents 2
+        $null = Invoke-GuardianCheck @{command='delete';workloadId=$id}
+        if ($pair.source -ne $start.source -or $pair.items[1].workload -ne $id -or !$pair.items[1].recovered -or
+            $pair.items[1].sequence -ne ($seq+2) -or $pair.acknowledgedThrough -ne $seq -or
+            (Get-Service RelaxKonOSServer).Status -ne 'Stopped') { throw 'Recovery not recorded offline.' }
+    } finally { Start-Service -Name RelaxKonOSServer }
+    $end = Get-GuardianEvents 0
+    if ($end.source -ne $start.source -or $end.acknowledgedThrough -ne ($seq+2) -or
+        (Read-GuardianScalar $alerts "SELECT sequence FROM event_source_checkpoints WHERE source_name='guardian' AND source_instance_id='$source'") -ne ($seq+2) -or
+        (Read-GuardianScalar $alerts "SELECT count(*) FROM operational_events WHERE lower(target_resource_id)='$id'") -ne 2 -or
+        (Read-GuardianScalar $alerts "SELECT count(*) FROM operational_alerts WHERE lower(target_resource_id)='$id' AND occurrence_count=1 AND resolution_reason='source-recovered'") -ne 1) {
+        throw 'Core did not commit the expected events and resolution.'
+    }
+    Assert-Health
+    Write-Output "PASS Windows Guardian watcher $source $id $prior $next $generation $($generation+1) $seq $($seq+2) one resolved incident"
 }
 function Assert-GuardianReceipt([hashtable]$Job, $Receipt) {
     $replay = Invoke-GuardianScriptCheck $Job
@@ -726,6 +812,7 @@ if (-not $personal) {
         arguments=@('/user'); environment=@{}; timeoutSeconds=15; runAs='SYSTEM'; runAsIdentity='S-1-5-18'
     }
     $scriptReceipt = Test-GuardianScriptRestart $scriptJob
+    Assert-GuardianEventRestart
     Assert-IndependentGuardian $false
     Assert-IndependentGuardian $true
     $fresh = Read-Identity
