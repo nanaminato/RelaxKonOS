@@ -81,6 +81,7 @@ public sealed partial class DockerManagerViewModel
         "container" => resources.GetContainerOperationAsync(target.OperationId, WorkspaceLifetime),
         "container_creation" => resources.GetContainerCreationOperationAsync(target.OperationId, WorkspaceLifetime),
         "image" => resources.GetImageOperationAsync(target.OperationId, WorkspaceLifetime),
+        "image_build" => resources.GetImageBuildOperationAsync(target.OperationId, WorkspaceLifetime),
         "image_import" => resources.GetImageImportOperationAsync(target.OperationId, WorkspaceLifetime),
         "image_pull" => resources.GetImagePullOperationAsync(target.OperationId, WorkspaceLifetime),
         "network" => resources.GetNetworkOperationAsync(target.OperationId, WorkspaceLifetime),

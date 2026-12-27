@@ -173,6 +173,15 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
     public Task<DockerImageImport> ExportImageAsync(string imageId, CancellationToken cancellationToken) =>
         WithDockerAccessAsync(() => client.ExportImageAsync(imageId, cancellationToken), cancellationToken, files: false);
 
+    public Task<DockerImageBuildReview> ReviewImageBuildAsync(DockerImageBuild request, CancellationToken cancellationToken) =>
+        WithDockerAccessAsync(() => client.ReviewImageBuildAsync(request, cancellationToken), cancellationToken, files: false);
+
+    public Task<DockerChangeReceipt> ApplyImageBuildAsync(DockerChangeCommit<DockerImageBuild> request, CancellationToken cancellationToken) =>
+        WithDockerAccessAsync(() => client.ApplyImageBuildAsync(request, cancellationToken), cancellationToken, files: false);
+
+    public Task<DockerChangeReceipt> GetImageBuildOperationAsync(Guid operationId, CancellationToken cancellationToken) =>
+        WithDockerAccessAsync(() => client.GetImageBuildOperationAsync(operationId, cancellationToken), cancellationToken, files: false);
+
     public Task<DockerImageImportReview> ReviewImageImportAsync(DockerImageImport request, CancellationToken cancellationToken) =>
         WithDockerAccessAsync(() => client.ReviewImageImportAsync(request, cancellationToken), cancellationToken, files: false);
 

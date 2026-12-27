@@ -61,12 +61,12 @@ public sealed class DockerPackageApp : IExternalRemoteApplication
             connection.IsController && permissions.IsGranted(AppPermissions.ServerDockerRead) &&
             permissions.IsGranted(AppPermissions.ServerDockerManage);
         model.ConfirmArchive = (message, action) => owner.ConfirmAsync(text.Get("docker.images"), message, action);
-        model.PickArchive = async () =>
+        model.PickArchive = async title =>
         {
             var top = TopLevel.GetTopLevel(workspace) ?? throw new InvalidOperationException();
             using var file = (await top.StorageProvider.OpenFilePickerAsync(new()
             {
-                Title = text.Get("docker.archive.import"), FileTypeFilter = [tar], AllowMultiple = false
+                Title = title, FileTypeFilter = [tar], AllowMultiple = false
             })).SingleOrDefault();
             if (file == null || !model.ManagementAccess()) return null;
             await using var input = await file.OpenReadAsync();

@@ -5,7 +5,7 @@ namespace RelaxKonOS.App.Docker;
 
 public sealed partial class DockerManagerViewModel
 {
-    public Func<Task<byte[]?>>? PickArchive { get; set; }
+    public Func<string, Task<byte[]?>>? PickArchive { get; set; }
     public Func<string, byte[], Func<bool>, Task<bool>>? SaveArchive { get; set; }
     public Func<string, string, Task<bool>>? ConfirmArchive { get; set; }
     private long _imageSelection;
@@ -35,6 +35,48 @@ public sealed partial class DockerManagerViewModel
     }
 
     [RelayCommand]
+    private async Task BuildImageAsync()
+    {
+        if (IsLoading || PickArchive == null || ConfirmArchive == null || !await EnsureDockerAvailableAsync()) return;
+        IsLoading = true;
+        try
+        {
+            if (!HasManagementAccess) throw new UnauthorizedAccessException();
+            var file = await PickArchive(text.Get("docker.build.action"));
+            if (file == null || !HasManagementAccess) return;
+            var archive = await Task.Run(() => DockerBuildContext.Read(file), WorkspaceLifetime)
+                ?? throw new InvalidDataException();
+            var request = new DockerImageBuild(archive.Digest, Convert.ToBase64String(file));
+            if (!HasManagementAccess || !await ConfirmArchive(text.Format("docker.build.upload", archive.Digest),
+                text.Get("docker.archive.review")) || !HasManagementAccess) return;
+            var proof = await resources.ReviewImageBuildAsync(request, WorkspaceLifetime);
+            if (proof.ContextDigest != archive.Digest || proof.Reference != request.Reference || proof.BaseImage != archive.BaseImage ||
+                proof.FileCount != archive.FileCount || proof.RunsCommands != archive.RunsCommands ||
+                proof.Revision is not { Length: 64 } || proof.OperationId == Guid.Empty || proof.ReviewId is not { Length: 64 })
+                throw new InvalidDataException();
+            var message = text.Format("docker.build.confirm", request.Reference, archive.BaseImage, archive.FileCount)
+                + (archive.RunsCommands ? "\n" + text.Get("docker.build.run") : "")
+                + "\n" + text.Format("docker.container.review", proof.Revision[..12], proof.OperationId);
+            if (!HasManagementAccess || !await ConfirmArchive(message, text.Get("docker.build.action")) || !HasManagementAccess)
+                return;
+            if (proof.ExpiresAt <= DateTimeOffset.UtcNow.ToUnixTimeSeconds())
+            {
+                StatusText = text.Ref("docker.archive.expired");
+                return;
+            }
+            BeginOperation(text.Get("docker.build.action"));
+            await CompleteOperationAsync(
+                () => CommitReviewedAsync(() => resources.ApplyImageBuildAsync(new(proof.Bind(request), true), WorkspaceLifetime),
+                    () => resources.GetImageBuildOperationAsync(proof.OperationId, WorkspaceLifetime)),
+                result => result.Success ? text.Ref("docker.build.done", request.Reference)
+                    : text.Ref("docker.status.failed", ProblemText(result.ProblemCode)), null);
+        }
+        catch (OperationCanceledException) when (WorkspaceLifetime.IsCancellationRequested) { }
+        catch (Exception error) { await ReportArchiveErrorAsync(error, build: true); }
+        finally { IsLoading = false; }
+    }
+
+    [RelayCommand]
     private async Task ImportImageAsync()
     {
         if (IsLoading || PickArchive == null || ConfirmArchive == null || !await EnsureDockerAvailableAsync()) return;
@@ -42,7 +84,7 @@ public sealed partial class DockerManagerViewModel
         try
         {
             if (!HasManagementAccess) throw new UnauthorizedAccessException();
-            var file = await PickArchive();
+            var file = await PickArchive(text.Get("docker.archive.import"));
             if (file == null || !HasManagementAccess) return;
             var archive = await Task.Run(() => DockerImportArchive.Read(file), WorkspaceLifetime)
                 ?? throw new InvalidDataException();
@@ -74,10 +116,10 @@ public sealed partial class DockerManagerViewModel
         finally { IsLoading = false; }
     }
 
-    private async Task ReportArchiveErrorAsync(Exception error)
+    private async Task ReportArchiveErrorAsync(Exception error, bool build = false)
     {
         if (WorkspaceLifetime.IsCancellationRequested) return;
-        StatusText = text.Ref(error is InvalidDataException ? "docker.archive.invalid"
+        StatusText = text.Ref(error is InvalidDataException ? (build ? "docker.build.invalid" : "docker.archive.invalid")
             : error is UnauthorizedAccessException ? "docker.archive.access" : "docker.archive.failed");
         await ShowErrorAsync(StatusText);
     }

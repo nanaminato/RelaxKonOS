@@ -341,7 +341,7 @@ internal static class DockerSubmissionChecks
         Check(saved == 0, "Stale export survived selection change");
         await model.ExportImageCommand.ExecuteAsync(null);
         Check(saved == 1, "Current canonical archive was not saved");
-        model.PickArchive = () => Task.FromResult<byte[]?>(bytes);
+        model.PickArchive = _ => Task.FromResult<byte[]?>(bytes);
         model.ConfirmArchive = (_, _) => Task.FromResult(false);
         await model.ImportImageCommand.ExecuteAsync(null);
         Check(stub.ImportReview == null, "Cancelled upload disclosed the archive");
@@ -358,6 +358,26 @@ internal static class DockerSubmissionChecks
         await model.ImportImageCommand.ExecuteAsync(null);
         Check(stub.ImportWrites == 1 && stub.ImportReads == 1 && !model.IsLoading,
             "Lost import response must trigger one lookup without a second load");
+        using var context = new MemoryStream();
+        using (var tar = new System.Formats.Tar.TarWriter(context, System.Formats.Tar.TarEntryFormat.Ustar, true))
+            tar.WriteEntry(new System.Formats.Tar.UstarTarEntry(System.Formats.Tar.TarEntryType.RegularFile, "Dockerfile")
+            { DataStream = new MemoryStream("FROM scratch\nRUN echo test-secret\n"u8.ToArray()) });
+        model.IsDockerAvailable = true;
+        model.PickArchive = _ => Task.FromResult<byte[]?>(context.ToArray());
+        model.ConfirmArchive = (_, _) => Task.FromResult(false);
+        await model.BuildImageCommand.ExecuteAsync(null);
+        Check(stub.BuildReview == null, "Build context was disclosed before consent.");
+        prompts.Clear();
+        model.ConfirmArchive = (message, _) => { prompts.Add(message); return Task.FromResult(prompts.Count == 1); };
+        await model.BuildImageCommand.ExecuteAsync(null);
+        Check(prompts.Count == 2 && prompts.Last().Contains(stub.BuildReview!.Change.Reference) &&
+            prompts.Last().Contains(text.Get("docker.build.run")) && !prompts.Last().Contains("test-secret") &&
+            stub.BuildWrites == 0, "Build confirmation missed the target, command warning or cancellation.");
+        model.ConfirmArchive = (_, _) => Task.FromResult(true);
+        await model.BuildImageCommand.ExecuteAsync(null);
+        Check(stub.BuildWrites == 1 && stub.BuildReads == 1 && !model.IsLoading,
+            "Lost build response must trigger one lookup without building twice.");
+        Console.WriteLine("PASS build upload consent, target, RUN warning, cancellation and original receipt.");
         Console.WriteLine("PASS archive selection, upload consent, redacted review, revocation and receipt recovery");
     }
 
@@ -653,6 +673,8 @@ public class DockerSubmissionStub : DispatchProxy
     }
     public TaskCompletionSource<DockerImageImport> Exported = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public DockerChangeReview<DockerImageImport>? ImportReview;
+    public DockerChangeReview<DockerImageBuild>? BuildReview;
+    public int BuildWrites, BuildReads;
     public int ImportWrites, ImportReads;
     public int PullLookups;
     public DockerChangeReview<DockerImageOperationRequest>? ImagePullProof;
@@ -795,6 +817,28 @@ public class DockerSubmissionStub : DispatchProxy
         if (method.Name == "GetContainerLogsAsync") return Logs.Task;
         if (method.Name == "GetContainerStatsAsync") return Stats.Task;
         if (method.Name == "ExportImageAsync") return Exported.Task;
+        if (method.Name == "ReviewImageBuildAsync")
+        {
+            var change = (DockerImageBuild)args![0]!;
+            var archive = DockerBuildContext.Read(Convert.FromBase64String(change.ContentBase64))!;
+            var review = new DockerImageBuildReview(Guid.NewGuid(), archive.Digest, change.Reference, archive.BaseImage, archive.FileCount, archive.RunsCommands,
+                new string('B', 64), DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds(), new string('C', 64));
+            BuildReview = review.Bind(change);
+            return Task.FromResult(review);
+        }
+        if (method.Name == "ApplyImageBuildAsync")
+        {
+            var commit = (DockerChangeCommit<DockerImageBuild>)args![0]!;
+            if (!commit.Confirmed || commit.Review != BuildReview) throw new InvalidOperationException("Archive request changed");
+            BuildWrites++;
+            throw new TimeoutException();
+        }
+        if (method.Name == "GetImageBuildOperationAsync")
+        {
+            if ((Guid)args![0]! != BuildReview!.OperationId) throw new InvalidOperationException("Archive lookup changed");
+            BuildReads++;
+            return Task.FromResult(new DockerChangeReceipt(BuildReview.OperationId, "verified", true, ""));
+        }
         if (method.Name == "ReviewImageImportAsync")
         {
             var change = (DockerImageImport)args![0]!;
