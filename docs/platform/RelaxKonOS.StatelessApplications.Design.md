@@ -144,7 +144,7 @@ sequenceDiagram
 
 停服续期、证书密钥命令、PostgreSQL 备份和订阅刷新共用模块准入检查。执行者只打开既有的独占主机锁，在锁内核对文件身份并读取模块策略与包操作。启动标记（含悬空链接）、未终结的模块或包操作、重复字段及多重硬链接均阻止执行。组件卸载预检可在 Core 持锁时只读检查，执行前重新独占并核对。安装器的 data 链接允许解析一跳。这些检查依赖安装目录权限与写入者遵守主机锁，不提供多个文件间的原子快照。
 
-`ContinuousTaskHandoffCoordinator` 的协议与测试覆盖 7 类持续任务域：`CertificateRenewal`、`DatabaseBackup`、`SubscriptionUpdate`、`ProxyCredentialExpiry`、`GuardianWorkload`、`GuardianScript`、`EventAlertWatch`。
+协议定义了 7 类持续任务域。它们分别是 `CertificateRenewal`、`DatabaseBackup`、`SubscriptionUpdate`、`ProxyCredentialExpiry`、`GuardianWorkload`、`GuardianScript`、`EventAlertWatch`。
 
 [系统版订阅调度](../proxy/recovery.md#在线与停服执行器交接)在前后两个时段的执行者发生变化时调用通用协调器。SubscriptionSlotHandoff 在当前授权和宿主排他锁的范围内为单个时段实现 ITaskHandoffHost。SQLite 写事务冻结并发领取，核对终态和目标条件，登记并回读本次唯一领取。核对失败时回滚，提交前不下载。这里的下一次触发指当前已经到期的时段，交接不修改系统定时器。授权和领取不通过远程请求转移。MapContinuousExecution 未映射。
 
