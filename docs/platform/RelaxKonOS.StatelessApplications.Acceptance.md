@@ -199,7 +199,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | C | ProcessGuardian | LinuxUser 的 HTTP 提交与重复任务 ID、IPC 心跳、跨停服脚本完成、重启复用同一执行者通过。09 和 Windows 临时 Agent 还通过了断开后并发读取。WindowsSystem 已验证服务生命周期和 Server 自动重启。201 版 Ubuntu 个人版验证控制权交接后的管理拒绝和注销后日志协商拒绝。15 实测 LinuxUser 加密定义恢复，桌面权限撤回、取消、超限与回查通过。Android 通过本地 HTTP 契约、文件上限、切换登录和回执丢失保护测试。203 轮平板直连两套 Windows Agent 已验密文恢复和停用回读。桌面原生文件选择器和跨机身份待验 |
 | C | ComponentCenter | Windows 目录重建、签名部署恢复、来源停用和 3 语言 × 2 主题通过。76 版 Ubuntu 已验 sing-box 七步变更、传输取消、Core 重启后新进程只读复核。Windows SCM 和其他运行时仍待验 |
 | C | Browser | 241 版 Linux 两种模式和 WindowsSystem 通过[书签集合清空评审](#241-版浏览器书签清空评审)，个人版验证仅标题变化和错误确认被拒，系统版验证交接和并发提交。225 版 LinuxUser 验证从 Registry 写历史开关也需要当前控制权。224 版已在 Linux 两种模式实测观察端与控制端交接、登出撤权，LinuxUser 另验保留与加密恢复，WindowsSystem 以合成书签验证保留重装和清空拒绝。LinuxUser 05 经两次真实登录验证关闭历史后 409、缺失和错误密钥、元数据篡改、同网址冲突、清空重装后仅恢复书签。桌面 24 组布局及模拟文件选择、取消通过。195 版从 Windows 临时 HTTP 测试端向 Ubuntu 个人版转交 549 条书签通过。241 版[Ubuntu 个人版向 Windows 系统版转交书签](#241-版-ubuntu-个人版向-windows-系统版转交书签)通过。原生文件选择器与 Windows 个人版接收待验 |
-| C | EventAlerts | LinuxUser 11 关闭 Core 后由 Guardian 记录故障和健康恢复。重启后确认序号 2，HTTP 时间线恰有两条，单一告警已恢复、计数 1。13 实测 Agent 自身失联、恢复与重装。受保护 Server 的重启拒绝及恢复通过隔离检查。WindowsSystem 14 已验受控停服后自动恢复，其他来源待验 |
+| C | EventAlerts | LinuxUser 11 关闭 Core 后由 Guardian 记录故障和健康恢复。重启后确认序号 2，HTTP 时间线恰有两条，单一告警已恢复、计数 1。13 实测 Agent 自身失联、恢复与重装。受保护 Server 的重启拒绝及恢复通过隔离检查。WindowsSystem 14 已验受控停服后自动恢复。[309 版 LinuxSystem](#docker-heartbeat-309)已验 Docker 持续停机、Core 重启和恢复，完全发生在 Core 停服期间的 Docker 短暂故障待验 |
 | D | Registry | 225 版 Linux 两种模式验证控制端交接，个人版复核浏览器字段修订及跨接口可见性。LinuxUser 11 真实读写语言字段，和工作区偏好共享修订，过期写入 409。清空后恢复默认，同时外部文件和仓库仍可用。桌面注册表能力测试通过 |
 | D | Settings | 226 轮桌面验证偏好、壁纸、布局与应用私有配置的目标核对和会话切换。225 版 LinuxSystem 实测工作区及应用设置交接、刷新和注销，LinuxUser 复核旧控制端不能写偏好。LinuxUser 11 偏好旧修订 409，清空后原访问令牌 401、原工作区 404，重新登录偏好重置。桌面设置、设备设置、环境及桌面动作测试通过。未验证全部高权限授权 |
 | D | ServerCenter | 预览、SSH 契约、身份及回滚自动化通过。实际安装走发行引擎。Linux Secret Service 在独立会话中通过真实写入、读回、清除和空槽复核，完整桌面登录保存操作仍待验 |
@@ -4237,3 +4237,21 @@ Windows 11 Home x64 隔离虚拟机。按[上轮方式](#windows-expiry-307)复�
 | expiry308-publish.log | `6e33f238bbfbcbe2f4f60e445c0affb52dc0b225d1d21e1ca188a8107b31282b` |
 | expiry308-live.log | `2a126e2cdc97dffd71e94e785a994f56f3b01be09828ee1062525d55beb6d94f` |
 | expiry308-clean.log | `f153bf2c1a71ab2b8fe0f1b877658101552bbc8627b66c6875a1613c2810008c` |
+
+<a id="docker-heartbeat-309"></a>
+### 309 版 · Linux 系统版 Docker 持续停止与恢复告警
+
+生产提交 `f5b21b22b`，测试提交 `c23fb62a1`。Core 事件库、采集器和 Docker 注册均有改动，使用完整的 Linux x64 Server 发布包 `0.3.0-dev.stateless309`，SHA-256 为 `5e2109e0bf2fad1fad86e67f6b691f82fc5e3cde225f8d8b238c19c0b1ad473d`。Ubuntu 独立 systemd 启动，使用发布包中的非 root Core、PAM 登录、正式 Helper 套接字和宿主只读 /usr 中的 dockerd 29.8.2。私有网络仅有 lo，私有 docker.socket、服务、containerd 和 vfs 存储均随实例清理。没有在宿主安装或变更服务。
+
+1. 使用 [run-squid-systemd-linux.sh](../../Tests/Server/run-squid-systemd-linux.sh) 传入 systemd-nspawn 的绝对路径、解包后的 payload/linux 和 docker。执行[隔离测试](../../Tests/Server/docker-alert-systemd-live.py)，采样周期 5 秒，停机阈值 3 次。
+2. 仅监听时没有初始告警，启动引擎并通过 CLI 核对版本，PID 84。用只读 SQLite 核对安装实例对应的 docker-heartbeat 检查点为 0。停止 Core 和 Helper 后单独停止 docker.service，激活套接字保持监听。
+3. 恢复 Core 和 Helper 后检查点为 1，登录 API 查到唯一告警 `5bc4f8bc-c7e6-4d79-a8de-5e941a8852df`，次数 1。停机中再次重启 Core 和 Helper，17 秒后仍是同一条故障事件和告警，未唤醒引擎。
+4. 显式启动引擎，PID 253。检查点为 2，新增唯一恢复事件，原告警已解决且次数仍为 1。两条事件均无诊断正文。前后宿主 Docker、Nginx、Squid 均为活动状态且 PID 未变，上传和测试目录已清理。
+
+本地 `--event-alerts-only`、`--docker-observation-only`、`--docker-control-only` 通过。此次仅证明停服时发生、重新上线时仍存在的停止可被观察。未验停服窗口内已恢复的故障、systemd failed、Windows 或远端引擎。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| docker309-check.log | `d455e763ab85c6cc4f4d9f4a018f792e51ae66bc43ad8667c77f04123630fc49` |
+| build-linux309.log | `02c509336aa3bf0d946f508e4e5deb79c0da991fd35c9cb0ea75b4b7104a9a9f` |
+| journal309-docker.log | `6cbd9397a3ac091ac404bf8b5f618f521fc6105dde6e4b711991876306cd8221` |
