@@ -15,7 +15,9 @@ guardian=${3:-false}
 auth_check=$(dirname "$(realpath -e -- "$0")")/linux_user_authenticated.py
 [[ $guardian == true || $guardian == false ]]
 mkdir "$HOME"
-if [[ ${4:-} == --receive-bookmarks ]]; then
+receive=false
+if [[ ${4:-} == --receive-bookmarks || ${4:-} == --receive-subscription ]]; then
+    receive=true
     [[ $# == 5 && $guardian == false ]]
     cp -- "$(realpath -e -- "$5")" "$work/transfer.json"
 elif [[ ${4:-} == --send-bookmarks ]]; then
@@ -67,8 +69,8 @@ install_candidate() {
     done
 }
 printf 'keep\n' > "$work/business.txt"
-if [[ ${4:-} == --authenticated || ${4:-} == --send-bookmarks || ${4:-} == --receive-bookmarks ]]; then
-    if [[ ${4:-} == --receive-bookmarks ]]; then
+if [[ ${4:-} == --authenticated || ${4:-} == --send-bookmarks || $receive == true ]]; then
+    if [[ $receive == true ]]; then
         read -r host_id subject_id < <(python3 -I - "$work/transfer.json" <<'PY'
 import json, sys, uuid
 with open(sys.argv[1]) as stream:
@@ -87,13 +89,14 @@ PY
 fi
 ApplicationDeployments__RootDirectory=data/custom/history install_candidate
 unset ApplicationDeployments__RootDirectory
-if [[ ${4:-} == --receive-bookmarks || ${4:-} == --send-bookmarks ]]; then
+if [[ $receive == true || ${4:-} == --send-bookmarks ]]; then
     phase=transfer
     [[ $4 != --send-bookmarks ]] || phase=send
+    [[ $4 != --receive-subscription ]] || phase=subscription
     python3 -I -B "$auth_check" "$state" "$data" "$work" "$phase"
     "$engine" uninstall --delete-data --confirm-delete-data
     [[ ! -e "$state" && ! -e "$work/config/relaxkonos" && ! -e "$work/cache/relaxkonos" && ! -e "$data/server" ]]
-    if [[ $phase == transfer ]]; then echo "PASS transfer target purged"
+    if [[ $phase != send ]]; then echo "PASS transfer target purged"
     else echo "PASS transfer source purged"; fi
     exit 0
 fi
@@ -479,6 +482,15 @@ with sqlite3.connect(sys.argv[1]) as db:
     db.commit()
     assert subprocess.run([sys.argv[2], "uninstall", "--delete-data", "--confirm-delete-data"]).returncode == 66
     subprocess.run([sys.argv[2], "status"], check=True)
+    db.execute("INSERT INTO proxy_profiles VALUES (?,?,'mihomo',0,1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", (record, record))
+    db.commit()
+    blocked = subprocess.run([sys.argv[2], "uninstall", "--delete-data", "--confirm-delete-data"], capture_output=True, timeout=75)
+    assert blocked.returncode == 66 and blocked.stderr == (
+        b"purge-blocked retained=proxy.profiles retained=proxy.subscriptions. Data was preserved.\n")
+    subprocess.run([sys.argv[2], "status"], check=True)
+    print("PASS LinuxUser reported both retained subscription and profile before stop")
+    assert db.execute("DELETE FROM proxy_profiles WHERE profile_id=? AND name=? AND is_active=0 AND revision=1",
+                      (record, record)).rowcount == 1
     assert db.execute("DELETE FROM proxy_subscriptions WHERE subscription_id=? AND pending_draft_previous_identity IS NULL "
                       "AND protected_url='fixture'", (record,)).rowcount == 1
     db.commit()

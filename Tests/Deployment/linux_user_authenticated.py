@@ -225,7 +225,7 @@ if sys.argv[4] == "send":
     api("browser/history", "DELETE")
     sys.exit(0)
 
-if sys.argv[4] == "transfer":
+if sys.argv[4] in ("transfer", "subscription"):
     fixture = json.loads((work / "transfer.json").read_bytes())
     print("Ready for private transfer input", flush=True)
     transit = base64.b64decode(sys.stdin.readline().strip(), validate=True)
@@ -233,7 +233,8 @@ if sys.argv[4] == "transfer":
     assert len(transit) == len(target) == 32 and transit != target
     ids = [str(uuid.UUID(fixture[k])) for k in ("source", "owner", "destination", "recipient")]
     executable = data / "server/current/server/RelaxKonOS.Server"
-    command = [str(executable), "business-transfer", "receive", "bookmarks", *ids, hashlib.sha256(target).hexdigest().upper()]
+    kind = "subscription" if sys.argv[4] == "subscription" else "bookmarks"
+    command = [str(executable), "business-transfer", "receive", kind, *ids, hashlib.sha256(target).hexdigest().upper()]
     packet = base64.b64decode(fixture["transfer"], validate=True)
     rejected = subprocess.run(command, input=os.urandom(32) + target + packet,
                               capture_output=True, timeout=30)
@@ -241,6 +242,20 @@ if sys.argv[4] == "transfer":
     result = subprocess.run(command, input=transit + target + packet, capture_output=True, timeout=30)
     assert not result.returncode and result.stdout and b"http.test" not in result.stdout
     del target, transit
+    if kind == "subscription":
+        body = dict(data=base64.b64encode(result.stdout).decode(), confirmed=True,
+                    sourceUrl="https://feed.example.test/new?token=secret-renewed")
+        for route, method, payload in (
+            ("proxy/subscriptions", "GET", None),
+            ("proxy/profiles", "GET", None),
+            ("proxy/subscriptions/restore", "POST", body),
+            ("proxy/subscriptions/" + str(uuid.uuid4()) + "/backup", "POST", None),
+            ("proxy/profiles/" + str(uuid.uuid4()), "DELETE", None),
+        ):
+            refusal = json.loads(api(route, method, payload, 403))
+            assert refusal["type"] == "https://relaxkonos.app/problems/privileged-feature-unavailable"
+        print("PASS LinuxUser refused subscription restore with valid destination envelope and four related requests")
+        sys.exit(0)
     bookmarks = "browser/bookmarks"
     restore = bookmarks + "/restore"
     for field in ("backup", "transfer"):
