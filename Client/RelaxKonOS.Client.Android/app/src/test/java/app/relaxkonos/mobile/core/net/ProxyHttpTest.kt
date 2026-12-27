@@ -7,6 +7,50 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ProxyHttpTest {
+    @Test fun reviewedRemovalPreservesExactExpiryAndChecksReceipt() = runTest {
+        val id = "11111111-1111-1111-1111-111111111111"
+        val profile = "22222222-2222-2222-2222-222222222222"
+        val plan = "uplan-" + "a".repeat(32)
+        val expiry = "2035-07-01T10:00:00.7654321+00:00"
+        val row = """"subscriptionId":"$id","profileId":"$profile""""
+        val selection = """"planId":"$plan",$row,"profileMissing":true"""
+        val review = """{$selection,"expiresAt":"$expiry","proof":"do-not-log"}"""
+        val receipt = """{$selection,"removedAt":"2026-12-24T00:00:00Z"}"""
+        val replies = listOf("""[{$row}]""", review, receipt, receipt)
+        val calls = mutableListOf<List<String>>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            val bytes = replies[calls.size].toByteArray()
+            calls += listOf(exchange.requestMethod, exchange.requestURI.path, exchange.requestHeaders.getFirst("Authorization"),
+                exchange.requestBody.readBytes().decodeToString())
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }; exchange.close()
+        }
+        server.start()
+        try {
+            val base = "http://127.0.0.1:" + server.address.port
+            val api = RelaxKonApi("test", "test")
+            val missing = (api.proxySubscriptionOrphans(base, "token") as ApiResult.Success).value.single()
+            val proposal = (api.reviewProxySubscriptionRemoval(base, "token", id) as ApiResult.Success).value
+            assertEquals(missing, proposal.target)
+            assertFalse(proposal.toString().contains("do-not-log"))
+            val result = (api.removeProxySubscription(base, "token", proposal) as ApiResult.Success).value
+            assertTrue(result.matches(proposal))
+            assertEquals(result, (api.proxySubscriptionRemovalReceipt(base, "token", plan) as ApiResult.Success).value)
+            val path = "/api/v1.0/proxy/subscriptions"
+            assertEquals(listOf("$path/removal/orphans", "$path/$id/removal/review", "$path/$id/removal/apply",
+                "$path/removal/receipts/$plan"), calls.map { it[1] })
+            assertEquals(listOf("GET", "POST", "POST", "GET"), calls.map { it[0] })
+            assertTrue(calls.all { it[2] == "Bearer token" })
+            val body = org.json.JSONObject(calls[2][3])
+            assertEquals(id, body.getString("confirmedSubscriptionId"))
+            assertEquals(expiry, body.getJSONObject("review").getString("expiresAt"))
+            assertTrue(runCatching { api.proxySubscriptionRemovalReceipt(base, "token", "../x") }.isFailure)
+            assertTrue(runCatching { SubscriptionRemovalWire.review(review.replace("true", "1")) }.isFailure)
+            assertTrue(runCatching { SubscriptionRemovalWire.orphans("""[{$row},{$row}]""") }.isFailure)
+        } finally { server.stop(0) }
+    }
+
     @Test fun encryptedSubscriptionRoundTrip() = runTest {
         val id = "11111111-1111-1111-1111-111111111111"
         val profile = "22222222-2222-2222-2222-222222222222"

@@ -20,6 +20,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.data.ProxyWrite
 import app.relaxkonos.mobile.core.net.*
 import app.relaxkonos.mobile.ui.common.*
 import app.relaxkonos.mobile.ui.manage.components.ComponentDependencyAction
@@ -203,6 +204,10 @@ WorkspaceSection(section == "overview") {
         state.pending.forEach { pending ->
             ManagementCard {
             Text(stringResource(R.string.mihomo_pending), color = MaterialTheme.colorScheme.error)
+            if (pending.write == ProxyWrite.RemoveSubscription) {
+                Text(stringResource(R.string.mihomo_remove_subscription))
+                Text(pending.target.orEmpty(), style = MaterialTheme.typography.bodySmall)
+            }
             Text(pending.key, style = MaterialTheme.typography.bodySmall)
             if (pending.action != null) {
                 Text(proxyActionLabel(pending.action))
@@ -227,6 +232,9 @@ WorkspaceSection(section == "profiles") {
         if (canManage) FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             key(interactionVersion, state.requestVersion) { OutlinedButton(enabled = ready, onClick = { openEditor("subscription", null) }) { Text(stringResource(R.string.mihomo_import)) } }
             if (owner != null) key(epoch, state.requestVersion) { SubscriptionTransfer(model, owner, state.requestVersion, ready) }
+            if (owner != null) key(epoch, interactionVersion, state.requestVersion) {
+                SubscriptionRemoval(model, owner, state.requestVersion, interactionVersion, ready)
+            }
             key(interactionVersion, state.requestVersion) { TextButton(enabled = ready && !subscriptions.isNullOrEmpty(), onClick = { requestChange { model.queue(ProxyAction.RefreshAll) } }) { Text(stringResource(R.string.mihomo_refresh_all)) } }
         }
         if (subscriptions == null) Text(stringResource(R.string.mihomo_unavailable)) else subscriptions.forEach { subscription ->
@@ -238,6 +246,9 @@ WorkspaceSection(section == "profiles") {
             }, actions = {
                 if (owner != null) key(epoch, state.requestVersion, subscription) {
                     SubscriptionTransfer(model, owner, state.requestVersion, ready, subscription)
+                    key(interactionVersion) {
+                        SubscriptionRemoval(model, owner, state.requestVersion, interactionVersion, ready, subscription)
+                    }
                 }
                 key(interactionVersion, state.requestVersion, subscription) { TextButton(enabled = ready && subscription.lastUpdatedAtMillis != null, onClick = { requestChange { model.queue(ProxyAction.ActivateSubscription, subscription.id) } }) { Text(stringResource(R.string.mihomo_activate)) } }
             })

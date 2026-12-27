@@ -85,7 +85,7 @@
     <string name="mihomo_problem_port">主机端口已被占用。</string>
     <string name="mihomo_problem_recovery">服务器需要网络恢复或恢复失败。请检查服务器网络后重试。</string>
     <string name="mihomo_problem_runtime">运行时不可用或校验失败。请检查固定版本与服务器安装。</string>
-    <string name="mihomo_subscription_audit_unavailable">服务器无法写入订阅审计记录，未完成备份或导入。请管理员检查审计目录。</string>
+    <string name="mihomo_subscription_audit_unavailable">服务器无法写入初始审计记录，已拒绝本次请求。请管理员检查审计目录。</string>
     <string name="mihomo_subscription_restore_audit_incomplete">已导入停用的订阅，但未能写入完成记录。请刷新订阅列表核对，勿重复导入。</string>
     <string name="mihomo_problem_subscription">订阅导入或刷新失败。请检查来源和服务器下载路径。</string>
     <string name="mihomo_problem_unknown">代理操作失败。请刷新服务器事实并检查诊断。</string>
@@ -175,4 +175,12 @@
     <string name="mihomo_warning">警告</string>
     <string name="mihomo_yaml">YAML 配置</string>
     <string name="mihomo_yaml_note">输入完整的新配置。服务端校验后应用，失败保留原配置。此表单不读取现有含秘密的 YAML。</string>
+    <string name="mihomo_orphans">检查失联订阅</string>
+    <string name="mihomo_remove_subscription">移除订阅</string>
+    <string name="mihomo_removal_ids">订阅 %1$s\n档案 %2$s</string>
+    <string name="mihomo_no_orphans">所有订阅均有关联档案。</string>
+    <string name="mihomo_remove_hint">将永久移除此服务器上的订阅和加密地址，保留档案与配置。</string>
+    <string name="mihomo_remove_orphan_hint">档案已丢失。将永久移除此服务器上的订阅和加密地址。</string>
+    <string name="mihomo_removal_unavailable">无法确认移除。请检查连接、档案状态、定时授权和未完成任务，刷新后重新核对。</string>
+    <string name="mihomo_removal_audit_incomplete">订阅已移除，最终审计记录写入失败。</string>
 </resources>

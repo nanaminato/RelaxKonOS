@@ -51,6 +51,8 @@ import app.relaxkonos.mobile.core.net.*
     code.startsWith("proxy.runtime_") || code == "proxy.external_runtime_invalid" -> R.string.mihomo_problem_runtime
     code.startsWith("proxy.config_") -> R.string.mihomo_problem_config
     code == "proxy.subscription_audit_unavailable" -> R.string.mihomo_subscription_audit_unavailable
+    code == "proxy.subscription_removal_blocked" || code == "proxy.subscription_removal_unavailable" -> R.string.mihomo_removal_unavailable
+    code == "proxy.subscription_removal_audit_incomplete" -> R.string.mihomo_removal_audit_incomplete
     code == "proxy.subscription_restore_audit_incomplete" -> R.string.mihomo_subscription_restore_audit_incomplete
     code.startsWith("proxy.subscription_") -> R.string.mihomo_problem_subscription
     code.startsWith("proxy.controller_") -> R.string.mihomo_controller_unavailable

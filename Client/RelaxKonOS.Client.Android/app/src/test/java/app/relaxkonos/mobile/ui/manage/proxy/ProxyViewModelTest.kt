@@ -65,13 +65,47 @@ class ProxyViewModelTest {
         gateway.onProxyLogs = { logReads++; ApiResult.Success(listOf(ProxyLog(1, "info", "review"))) }
     }
     @After fun cleanup() { store.clear(); Dispatchers.resetMain() }
-    private suspend fun login(): SessionState.Active {
+    private suspend fun login(controller: Boolean = false): SessionState.Active {
         gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let {
-            it.copy(server = it.server.copy(capabilities = setOf(ServerCapabilities.PROXY), privilegedOperations = true))
+            it.copy(controller = controller, server = it.server.copy(capabilities = setOf(ServerCapabilities.PROXY), privilegedOperations = true))
         }) }
         session.login(ServerConnectionIdentityRules.direct("https://review.invalid"), "review", "test".toCharArray()) {}
         return session.state.value as SessionState.Active
     }
+    @Test fun `subscription removal rejects stale interaction and stale list before sending`() = runTest {
+        val target = SubscriptionTarget("11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222", false)
+        val row = ProxySubscription(target.id, "Feed", target.profileId, false, null)
+        val plan = SubscriptionRemovalReview("uplan-" + "a".repeat(32), target, "2099-01-01T00:00:00Z", "proof")
+        gateway.onProxySubscriptions = { ApiResult.Success(listOf(row)) }
+        gateway.onRemovalReview = { ApiResult.Success(plan) }
+        gateway.onRemoveSubscription = {
+            sent += it.planId
+            gateway.onProxySubscriptions = { ApiResult.Success(emptyList()) }
+            ApiResult.Success(SubscriptionRemovalReceipt(it.planId, it.target, 1000))
+        }
+        val owner = login(controller = true)
+        runCurrent(); model.refresh(); advanceUntilIdle()
+        val version = model.state.requestVersion
+        val interaction = model.interactionVersion
+        assertNull(model.reviewRemoval(owner, version, interaction, target.copy(missing = true)))
+        assertSame(plan, model.reviewRemoval(owner, version, interaction, target))
+        model.setInteractionActive(false)
+        model.setInteractionActive(true)
+        model.remove(owner, version, interaction, plan)
+        model.refresh(); advanceUntilIdle()
+        model.remove(owner, version, model.interactionVersion, plan)
+        advanceUntilIdle()
+        assertTrue(sent.isEmpty())
+        val current = model.state.requestVersion
+        assertSame(plan, model.reviewRemoval(owner, current, model.interactionVersion, target))
+        model.remove(owner, current, model.interactionVersion, plan)
+        model.remove(owner, current, model.interactionVersion, plan)
+        advanceUntilIdle()
+        assertEquals(listOf(plan.planId), sent)
+        assertTrue(model.state.pending.isEmpty())
+        assertEquals(ApiResult.Success(emptyList<ProxySubscription>()), model.state.subscriptions)
+    }
+
     @Test fun `failed adoption does not reread and publish replacement facts`() = runTest {
         val owner = login(); runCurrent(); model.refresh(); advanceUntilIdle()
         val pending = journal.begin(owner, null, null, ProxyWrite.Profile)

@@ -2,11 +2,12 @@ package app.relaxkonos.mobile.data
 
 import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.core.net.ProxyAction
+import app.relaxkonos.mobile.core.net.checkedRemovalPlan
 import java.io.*
 import java.util.UUID
 
 /** Never persists URLs, YAML, node names or credentials. One unresolved mutation per owner. */
-enum class ProxyWrite { Profile, Activate, Delete, Configuration, Import, Restore, Selection, Routing, Settings, Connection }
+enum class ProxyWrite { Profile, Activate, Delete, Configuration, Import, Restore, RemoveSubscription, Selection, Routing, Settings, Connection }
 data class PendingProxyRequest(val serviceId: String, val account: String, val action: ProxyAction?, val target: String?, val key: String, val write: ProxyWrite?)
 class FileProxyRequestStorage(private val directory: File) : InstallationRequestStorage {
     private val file get() = File(directory, "proxy-requests.bin")
@@ -18,12 +19,14 @@ class FileProxyRequestStorage(private val directory: File) : InstallationRequest
 }
 class ProxyRequestJournal(private val storage: InstallationRequestStorage) {
     @Synchronized fun pending(owner: SessionState.Active) = read().filter { it.serviceId == owner.serviceId && it.account == owner.userName }
-    @Synchronized fun begin(owner: SessionState.Active, action: ProxyAction?, target: String?, write: ProxyWrite? = null): PendingProxyRequest {
+    @Synchronized fun begin(owner: SessionState.Active, action: ProxyAction?, target: String?, write: ProxyWrite? = null,
+        removalPlan: String? = null): PendingProxyRequest {
+        require((write == ProxyWrite.RemoveSubscription) == (removalPlan != null))
         require((action == null) != (write == null))
         val entries = read(); require(entries.none { it.serviceId == owner.serviceId && it.account == owner.userName &&
             (action != ProxyAction.EmergencyDisableTun || it.action == ProxyAction.EmergencyDisableTun) })
         require(entries.size < 100)
-        val entry = PendingProxyRequest(owner.serviceId, owner.userName, action, target, UUID.randomUUID().toString(), write)
+        val entry = PendingProxyRequest(owner.serviceId, owner.userName, action, target, removalPlan?.let(::checkedRemovalPlan) ?: UUID.randomUUID().toString(), write)
         write(entries + entry); return entry
     }
     @Synchronized fun complete(entry: PendingProxyRequest) = write(read().filterNot { it == entry })

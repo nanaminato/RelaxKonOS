@@ -292,8 +292,16 @@ class FakeGateway : RelaxKonGateway {
     override suspend fun deleteProxyProfile(serverUrl: String, accessToken: String, id: String): ApiResult<Unit> = error("Unexpected proxy call")
     override suspend fun applyProxyConfiguration(serverUrl: String, accessToken: String, id: String, yaml: String): ApiResult<Unit> = error("Unexpected proxy call")
     var onImportProxySubscription: suspend (ProxyImportRequest) -> ApiResult<ProxySubscription> = { _ -> error("Unexpected proxy call") }
+    var onOrphans: suspend () -> ApiResult<List<SubscriptionTarget>> = { ApiResult.Transport(null) }
+    var onRemovalReview: suspend (String) -> ApiResult<SubscriptionRemovalReview> = { ApiResult.Transport(null) }
+    var onRemoveSubscription: suspend (SubscriptionRemovalReview) -> ApiResult<SubscriptionRemovalReceipt> = { ApiResult.Transport(null) }
+    var onRemovalReceipt: suspend (String) -> ApiResult<SubscriptionRemovalReceipt> = { ApiResult.Transport(null) }
     var onBackupSubscription: suspend (String) -> ApiResult<ByteArray> = { ApiResult.Transport(null) }
     var onRestoreSubscription: suspend (SubscriptionRestore) -> ApiResult<ProxySubscription> = { ApiResult.Transport(null) }
+    override suspend fun proxySubscriptionOrphans(serverUrl: String, accessToken: String) = onOrphans()
+    override suspend fun reviewProxySubscriptionRemoval(serverUrl: String, accessToken: String, id: String) = onRemovalReview(id)
+    override suspend fun removeProxySubscription(serverUrl: String, accessToken: String, plan: SubscriptionRemovalReview) = onRemoveSubscription(plan)
+    override suspend fun proxySubscriptionRemovalReceipt(serverUrl: String, accessToken: String, planId: String) = onRemovalReceipt(planId)
     override suspend fun backupProxySubscription(serverUrl: String, accessToken: String, id: String) = onBackupSubscription(id)
     override suspend fun restoreProxySubscription(serverUrl: String, accessToken: String, request: SubscriptionRestore) = onRestoreSubscription(request)
     override suspend fun importProxySubscription(serverUrl: String, accessToken: String, request: ProxyImportRequest): ApiResult<ProxySubscription> = onImportProxySubscription(request)

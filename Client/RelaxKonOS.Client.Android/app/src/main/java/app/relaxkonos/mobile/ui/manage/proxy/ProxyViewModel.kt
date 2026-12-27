@@ -270,6 +270,38 @@ internal class ProxyViewModel(private val session: AuthSession, private val repo
         return (result as? ApiResult.Success)?.value?.takeIf { ownsTransfer(active, version) }
     }
 
+    suspend fun orphans(active: SessionState.Active, version: Long, interaction: Long): List<SubscriptionTarget>? {
+        if (!isCurrentInteraction(interaction, active) || !ownsTransfer(active, version)) return null
+        val result = repository.orphans(active)
+        return (result as? ApiResult.Success)?.value?.takeIf {
+            ownsTransfer(active, version) && isCurrentInteraction(interaction, active)
+        }
+    }
+
+    private fun eligible(target: SubscriptionTarget): Boolean {
+        val rows = (state.subscriptions as? ApiResult.Success)?.value ?: return false
+        return if (target.missing) rows.none { it.id == target.id }
+            else rows.any { it.id == target.id && it.profileId == target.profileId && !it.active }
+    }
+
+    suspend fun reviewRemoval(active: SessionState.Active, version: Long, interaction: Long,
+        target: SubscriptionTarget): SubscriptionRemovalReview? {
+        if (!isCurrentInteraction(interaction, active) || !ownsTransfer(active, version) || !eligible(target)) return null
+        val result = repository.reviewRemoval(active, target)
+        return (result as? ApiResult.Success)?.value?.takeIf {
+            ownsTransfer(active, version) && isCurrentInteraction(interaction, active) && eligible(target)
+        }
+    }
+
+    fun remove(active: SessionState.Active, version: Long, interaction: Long, plan: SubscriptionRemovalReview) {
+        if (!isCurrentInteraction(interaction, active) || !ownsTransfer(active, version) || !eligible(plan.target) ||
+            plan.expiresMillis <= System.currentTimeMillis()) return
+        mutation { current ->
+            if (current !== active || !isCurrentInteraction(interaction, active)) throw CancellationException("Proxy session changed")
+            repository.remove(current, plan)
+        }
+    }
+
     fun restore(active: SessionState.Active, version: Long, interaction: Long, request: SubscriptionRestore) {
         if (!isCurrentInteraction(interaction, active) || !ownsTransfer(active, version)) return
         mutation { current ->

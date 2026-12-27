@@ -39,6 +39,37 @@ class ProxyRepositoryTest {
         adoption.join()
         assertEquals(listOf(pending), repository.pending(owner))
     }
+    @Test fun removalReconcilesOnlyExactReceiptAndNeverPersistsProof() = runTest {
+        val owner = signIn()
+        facts()
+        val target = SubscriptionTarget(id, "22222222-2222-2222-2222-222222222222", true)
+        val plan = SubscriptionRemovalReview("uplan-" + "a".repeat(32), target, "2099-01-01T00:00:00Z", "private-proof")
+        val receipt = SubscriptionRemovalReceipt(plan.planId, target, 1000)
+        var writes = 0
+        gateway.onRemovalReview = { ApiResult.Success(plan) }
+        assertTrue(repository.reviewRemoval(owner, target.copy(missing = false)) is ApiResult.Transport)
+        assertEquals(plan, (repository.reviewRemoval(owner, target) as ApiResult.Success).value)
+        gateway.onRemoveSubscription = { writes++; ApiResult.Transport(null) }
+        gateway.onRemovalReceipt = { ApiResult.Success(receipt.copy(target = target.copy(missing = false))) }
+        assertTrue(repository.remove(owner, plan) is ApiResult.Transport)
+        val pending = ProxyRequestJournal(storage).pending(owner).single()
+        assertEquals(plan.planId, pending.key)
+        assertFalse(storage.bytes!!.decodeToString().contains("private-proof"))
+        assertTrue(runCatching { repository.resume(owner, pending) }.isFailure)
+        assertTrue(repository.acceptFacts(owner, pending) is ApiResult.Transport)
+        assertEquals(pending, repository.pending(owner).single())
+        gateway.onOrphans = { ApiResult.Success(listOf(target)) }
+        assertTrue(repository.acceptFacts(owner, pending) is ApiResult.Success)
+        gateway.onRemovalReceipt = { assertEquals(plan.planId, it); ApiResult.Success(receipt) }
+        assertTrue(repository.remove(owner, plan) is ApiResult.Success)
+        assertEquals(2, writes)
+        assertTrue(repository.pending(owner).isEmpty())
+        val observer = signIn(controller = false)
+        assertTrue(runCatching { repository.remove(observer, plan) }.isFailure)
+        assertTrue(runCatching { repository.orphans(observer) }.isFailure)
+        assertEquals(2, writes)
+    }
+
     private fun facts() {
         gateway.onProxyOverview = { ApiResult.Success(ProxyOverview(ProxyRuntime("managed", ProxyRuntimeState.Running, "1", null, true, ""), null, false, true, "healthy", "", true, true, false, "linux", false, ProxySystemProxyCapabilities(true, false, true, false))) }
         gateway.onProxyProfiles = { ApiResult.Success(emptyList()) }; gateway.onProxySubscriptions = { ApiResult.Success(emptyList()) }

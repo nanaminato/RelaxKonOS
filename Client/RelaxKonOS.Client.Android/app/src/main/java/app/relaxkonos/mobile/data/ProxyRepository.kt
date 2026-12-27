@@ -81,6 +81,47 @@ class ProxyRepository(private val gateway: RelaxKonGateway, private val session:
             if (result is ApiResult.Success && result.value.size !in 1..SubscriptionBackupLimit) ApiResult.Transport(null) else result
         }
     }
+    suspend fun orphans(owner: SessionState.Active): ApiResult<List<SubscriptionTarget>> {
+        verify(owner)
+        require(canTransfer(owner))
+        return read(owner, gateway::proxySubscriptionOrphans)
+    }
+
+    suspend fun reviewRemoval(owner: SessionState.Active, target: SubscriptionTarget): ApiResult<SubscriptionRemovalReview> {
+        verify(owner)
+        require(canTransfer(owner))
+        val result = read(owner) { u, t -> gateway.reviewProxySubscriptionRemoval(u, t, target.id) }
+        if (result is ApiResult.Success && (result.value.target != target || result.value.expiresMillis <= System.currentTimeMillis()))
+            return ApiResult.Transport(null)
+        return result
+    }
+
+    suspend fun remove(owner: SessionState.Active, plan: SubscriptionRemovalReview): ApiResult<SubscriptionRemovalReceipt> =
+        mutations.withLock {
+            verify(owner)
+            require(canTransfer(owner) && plan.expiresMillis > System.currentTimeMillis())
+            val pending = journal.begin(owner, null, plan.target.id, ProxyWrite.RemoveSubscription, plan.planId)
+            val result = read(owner) { u, t -> gateway.removeProxySubscription(u, t, plan) }
+            currentCoroutineContext().ensureActive()
+            if (result is ApiResult.Problem && (result.status in setOf(400, 401, 403, 404, 409) ||
+                    result.status == 503 && result.code == "proxy.subscription_audit_unavailable")) {
+                journal.complete(pending)
+                return@withLock result
+            }
+            // A lost reply must not send the confirmation a second time.
+            val receipt = if (result is ApiResult.Success && result.value.matches(plan)) result
+                else read(owner) { u, t -> gateway.proxySubscriptionRemovalReceipt(u, t, plan.planId) }
+            currentCoroutineContext().ensureActive()
+            verify(owner)
+            if (receipt is ApiResult.Success && receipt.value.matches(plan)) {
+                journal.complete(pending)
+                if (result is ApiResult.Problem && result.code == "proxy.subscription_removal_audit_incomplete")
+                    return@withLock result
+                return@withLock receipt
+            }
+            ApiResult.Transport(null)
+        }
+
     suspend fun restore(owner: SessionState.Active, request: SubscriptionRestore) =
         mutate(owner, ProxyWrite.Restore, null) { u, t ->
             val result = gateway.restoreProxySubscription(u, t, request)
@@ -101,6 +142,7 @@ class ProxyRepository(private val gateway: RelaxKonGateway, private val session:
         verify(owner); require(pending in journal.pending(owner) && pending.action == null)
         val overview = overview(owner); val profiles = profiles(owner); val subscriptions = subscriptions(owner)
         val extra = when (pending.write) {
+            ProxyWrite.RemoveSubscription -> orphans(owner)
             ProxyWrite.Selection -> groups(owner)
             ProxyWrite.Routing -> when (val config = controllerConfiguration(owner)) {
                 is ApiResult.Success -> if (config.value.routingProblemCode.isEmpty()) config else ApiResult.Transport(null)

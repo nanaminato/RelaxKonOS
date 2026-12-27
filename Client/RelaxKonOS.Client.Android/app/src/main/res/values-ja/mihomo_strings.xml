@@ -85,7 +85,7 @@
     <string name="mihomo_problem_port">ホストのポートは使用中です。</string>
     <string name="mihomo_problem_recovery">ホストのネットワーク復元が必要か失敗しました。ネットワークを確認してください。</string>
     <string name="mihomo_problem_runtime">ランタイムを利用できないか検証に失敗しました。固定バージョンとホストのインストールを確認してください。</string>
-    <string name="mihomo_subscription_audit_unavailable">監査ログに書き込めないため、バックアップや取り込みは完了していません。管理者に監査ディレクトリの確認を依頼してください。</string>
+    <string name="mihomo_subscription_audit_unavailable">監査記録を開始できないため、要求が拒否されました。管理者に監査ディレクトリの確認を依頼してください。</string>
     <string name="mihomo_subscription_restore_audit_incomplete">購読は無効な状態で取り込まれましたが、完了記録の書き込みに失敗しました。再度取り込まず、一覧を更新して確認してください。</string>
     <string name="mihomo_problem_subscription">購読の取り込みまたは更新に失敗しました。取得元とホストの経路を確認してください。</string>
     <string name="mihomo_problem_unknown">プロキシ操作に失敗しました。ホストの状態と診断を確認してください。</string>
@@ -175,4 +175,12 @@
     <string name="mihomo_warning">警告</string>
     <string name="mihomo_yaml">YAML 設定</string>
     <string name="mihomo_yaml_note">完全な新しい設定を入力してください。サーバーは適用前に検証し、失敗時には以前の設定を保持します。既存の秘密を含む YAML は読み込みません。</string>
+    <string name="mihomo_orphans">不明なプロファイルを確認</string>
+    <string name="mihomo_remove_subscription">購読を削除</string>
+    <string name="mihomo_removal_ids">購読 %1$s\nプロファイル %2$s</string>
+    <string name="mihomo_no_orphans">不明なプロファイルはありません。</string>
+    <string name="mihomo_remove_hint">サーバーから購読と暗号化された URL を完全に削除します。プロファイルと設定は残ります。</string>
+    <string name="mihomo_remove_orphan_hint">関連プロファイルがありません。購読と暗号化された URL を完全に削除します。</string>
+    <string name="mihomo_removal_unavailable">削除を確認できません。接続、プロファイル、定期更新の許可と実行中のタスクを確認し、一覧を更新してください。</string>
+    <string name="mihomo_removal_audit_incomplete">購読を削除しました。最終監査記録の書き込みに失敗しました。</string>
 </resources>
