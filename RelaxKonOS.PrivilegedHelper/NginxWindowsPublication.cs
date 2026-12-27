@@ -128,6 +128,7 @@ internal static partial class NginxWindowsPublication
             }
         }
         written = await CurrentAsync(runtimes, pending, false, ct);
+        if (live != null && !live.SameWorker(ct)) return Outcome(RecoveryRequired, null);
         if (await plan.Source.ExchangeWindowsAsync(snapshot, written.Original, snapshot.Original.Bytes, true, ct) != SiteExchange.Applied)
             return Outcome(RecoveryRequired, null);
         var restored = await CurrentAsync(runtimes, pending, true, ct);
@@ -135,10 +136,12 @@ internal static partial class NginxWindowsPublication
         restored = await CurrentAsync(runtimes, pending, true, ct);
         if (live != null)
         {
-            if (valid && !await live.ReloadAsync(restored, ct) || !await live.VerifyAsync(true, ct))
+            if ((valid && !await live.ReloadAsync(restored, ct)) || !await live.VerifyAsync(true, ct))
                 return Outcome(RecoveryRequired, null);
             await CurrentAsync(runtimes, pending, true, ct);
-            return Finish(new(id, Restored, nameof(Restored), true, valid, valid ? true : null, true, true), pending);
+            // Report the candidate's failed probe. The Restored outcome itself
+            // requires a separate successful verification of the original routes.
+            return Finish(new(id, Restored, nameof(Restored), true, valid, valid ? true : null, valid ? false : null, true), pending);
         }
         return Finish(Outcome(Restored, true, false), pending);
     }

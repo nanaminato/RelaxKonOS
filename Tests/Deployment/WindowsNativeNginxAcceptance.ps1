@@ -99,6 +99,55 @@ http {
             [IO.File]::ReadAllText($config) -cne $Expected) { throw 'Online receipt or worker changed.' }
         Write-Output "PASS online $($Request.intent.changes[0].kind) $($Request.operationId) master=$($running.Id) worker=$old->$next six routes, replay, ACL and exact configuration"
     }
+    function Test-LiveRollback {
+        $request = New-Review $rules.Second
+        $before = Get-DirectWorker
+        $probe = "$homePath\site\relaxkonos-probe"
+        # Change only the fixture response, after the actual transactional write.
+        # Leave the candidate and the protected journal entirely to the Helper.
+        $ready = [Threading.ManualResetEventSlim]::new()
+        $job = Start-ThreadJob -ArgumentList $config,$probe,$renamed,$original,$ready -ScriptBlock {
+            param($entry,$marker,$candidate,$initial,$signal)
+            $deadline = [DateTime]::UtcNow.AddSeconds(40)
+            $signal.Set()
+            foreach ($step in @($candidate,$initial)) {
+                while ($true) {
+                    if ([DateTime]::UtcNow -gt $deadline) { throw 'Missing configuration exchange.' }
+                    try {
+                        $stream = [IO.File]::Open($entry,'Open','Read',([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+                        try {
+                            $reader = [IO.StreamReader]::new($stream)
+                            try { $seen = $reader.ReadToEnd() } finally { $reader.Dispose() }
+                        } finally { $stream.Dispose() }
+                        if ($seen -ceq $step) { break }
+                    } catch [IO.IOException] {}
+                    [Threading.Thread]::Sleep(10)
+                }
+                if ($step -ceq $candidate) { [IO.File]::WriteAllText($marker,'wrong-response') }
+                else { [IO.File]::WriteAllText($marker,'site') }
+            }
+        }
+        try {
+            if (!$ready.Wait(10000)) { throw 'Rollback fixture did not start.' }
+            $result = Invoke-FixtureRequest $endpoint $request
+            $null = Receive-Job $job -Wait -ErrorAction Stop
+        } finally {
+            Remove-Job $job -Force
+            $ready.Dispose()
+            [IO.File]::WriteAllText($probe,'site')
+        }
+        $after = Get-DirectWorker
+        if ($result.operationId -ne $request.operationId -or $result.outcome -cne 'restored' -or
+            !$result.switched -or !$result.validationPassed -or !$result.reloadConfirmed -or $result.probePassed -ne $false -or
+            [IO.File]::ReadAllText($config) -cne $original -or (Get-Acl -LiteralPath $config).Sddl -cne $rights -or
+            $before -eq $after -or (Test-Path "$recovery\pending")) { throw 'Missing rollback evidence.' }
+        $again = Invoke-FixtureRequest $endpoint $request
+        $read = Invoke-FixtureRequest "$native/operations/$($request.operationId)"
+        if (($read | ConvertTo-Json) -cne ($result | ConvertTo-Json) -or ($again | ConvertTo-Json) -cne ($result | ConvertTo-Json) -or
+            (Get-DirectWorker) -ne $after) { throw 'Rollback replay changed worker or receipt.' }
+        Assert-LiveRoutes $rules.First $rules.Port
+        Write-Output "PASS live rollback $($request.operationId) master=$($running.Id) worker=$before->$after candidate probe false, original bytes, ACL and all routes restored, replay unchanged"
+    }
     function Confirm-Edit($Request, [string]$Expected) {
         $result = Invoke-FixtureRequest $endpoint $Request
         if ($result.outcome -cne 'diskVerified' -or $result.operationId -ne $Request.operationId -or
@@ -344,6 +393,7 @@ http {
             if ([IO.File]::ReadAllText($config) -cne $original) { throw 'Unexpected change after drift.' }
             Write-Output 'PASS online worker replacement and HTTP response drift both invalidated review'
             if ($ExerciseNativeNginxRecovery) {
+                Test-LiveRollback
                 Test-InterruptedEdit candidate
                 Confirm-LiveEdit (New-Review $rules.First) $original $rules.First $rules.Port
             }

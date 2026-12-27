@@ -31,6 +31,8 @@ internal static partial class NginxWindowsPublication
             }
         }
 
+        internal bool SameWorker(CancellationToken ct) => worker.Owns(checks, ct);
+
         internal async Task<bool> VerifyAsync(bool original, CancellationToken ct) =>
             worker.Owns(checks, ct) && await NginxRouteChecks.VerifyAsync(checks, original, ct)
             && worker.Owns(checks, ct);
