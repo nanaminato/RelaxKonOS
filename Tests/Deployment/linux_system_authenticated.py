@@ -17,7 +17,7 @@ draft_key = None
 management = None
 
 
-def api(route, payload=None, expected=200, method=None, expected_problem=None):
+def api(route, payload=None, expected=200, method=None, expected_problem=None, *, return_wire=False):
     client = (http.client.HTTPSConnection("127.0.0.1", 5000, timeout=60, context=management) if management else
               http.client.HTTPConnection("127.0.0.1", 5000, timeout=60))
     client.connect()
@@ -57,6 +57,8 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None):
             if route == "privileged/elevation":
                 raise RuntimeError(f"Elevation failed: {json.loads(raw).get('problemCode')}")
             raise RuntimeError(f"{route} status {resp.status}, expected {expected}")
+        if return_wire:
+            return resp.status, raw
         if expected_problem:
             assert json.loads(raw)["problemCode"] == expected_problem
         if route.startswith("proxy/subscriptions/") and expected == 409:
@@ -96,6 +98,16 @@ password = sys.stdin.readline().rstrip("\r\n")
 def sign_in(device):
     return api("auth/login", dict(identifier=user, password=password, clientPlatform="linux",
                                   deviceName=device, clientVersion="1.0"))["tokens"]
+
+
+if sys.argv[3:4] == ["--docker-tablet"]:
+    import runpy
+    def use_session(session):
+        global token
+        token = session["accessToken"] if session else None
+    verify = runpy.run_path(str(Path(__file__).with_name("linux_docker_tablet.py")))["verify"]
+    verify(api, sign_in, use_session, *sys.argv[4:])
+    sys.exit(0)
 
 
 if sys.argv[3:] == ["--certificate-import"]:
