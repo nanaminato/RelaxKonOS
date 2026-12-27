@@ -132,6 +132,10 @@ Failed -- budget exhausted ---------> CrashLoop
 
 ### 2.2 守护定义
 
+Windows 启动脚本或工作负载时，以 Agent 当前令牌核对 SID 和账户名（短名或完整账户名）。服务环境中的机器账户名不能代表本地令牌。两项必须同时匹配，未启用跨账户启动。
+
+Agent 在启动任何负载前检查整份 `workloads.json`。重复 ID（含同一 GUID 的不同写法）返回 `guardian.definition_conflict`，无法读取或反序列化的定义文件返回 `guardian.definitions_unavailable`。此时状态接口仍显示 Agent 在运行，并携带问题码。负载列表和变更均被拒绝，原文件保留。脚本、审计、已有事件读取和 Server 监护独立运行。停下 Agent、核对并修正文件后再启动。正常运行时也拒绝用另一种 GUID 写法新增同一负载。
+
 `ProcessDefinition` 是 Protocol 中版本化、可审计的声明，最小字段如下：
 
 | 组 | 字段 |

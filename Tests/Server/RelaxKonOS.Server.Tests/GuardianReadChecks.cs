@@ -115,6 +115,8 @@ public static class GuardianReadChecks
                 var ct = eventTimeout.Token;
                 var saved = await service.UpsertAsync(crash, ct);
                 if (!saved.Success) throw new InvalidOperationException($"Could not register controlled failure: {saved.ProblemCode}");
+                if ((await service.UpsertAsync(crash with { Id = id.ToString("D") }, ct)).ProblemCode != "guardian.definition_conflict")
+                    throw new InvalidOperationException("Upsert allowed an equivalent workload identity.");
                 var launched = await service.ApplyActionAsync(crash.Id, "start", ct);
                 if (!launched.Success) throw new InvalidOperationException($"Could not launch controlled failure: {launched.ProblemCode}");
                 var zero = new GuardianEventCursor(Guid.Empty, 0);
@@ -131,6 +133,12 @@ public static class GuardianReadChecks
                     await service.ReadEventsAsync(new(batch.Source, 1), ct) is not { AcknowledgedThrough: 1, Items.Count: 0 })
                     throw new InvalidOperationException("Agent could not replay and retire a failed workload transition.");
                 Console.WriteLine("PASS: Live Guardian recorded one failed workload, replayed it and processed acknowledgement.");
+                if (OperatingSystem.IsWindows() &&
+                    ((await service.SubmitScriptAsync(script with { RunAs = "rk-wrong-" + Guid.NewGuid().ToString("N") }, ct))
+                         .ProblemCode != "guardian.run_as_platform_not_supported" ||
+                     (await service.SubmitScriptAsync(script with { RunAsIdentity = "S-1-0-0" }, ct))
+                         .ProblemCode != "guardian.run_as_identity_mismatch"))
+                    throw new InvalidOperationException("Windows launch did not require both the token account and SID.");
                 var submitted = await service.SubmitScriptAsync(script, ct);
                 if (!submitted.Success) throw new InvalidOperationException("Script admission failed " + submitted.ProblemCode);
                 do
@@ -184,6 +192,63 @@ public static class GuardianReadChecks
                 if (!replacement.HasExited) replacement.Kill();
                 await replacement.WaitForExitAsync();
             }
+
+            var snapshot = Path.Combine(root.FullName, "workloads.json");
+            var original = await File.ReadAllBytesAsync(snapshot);
+            var workloadKey = Guid.NewGuid();
+            var duplicate = definition with
+            {
+                Id = workloadKey.ToString("D"), EnabledOnBoot = true, MaxRestartAttempts = 0,
+                ExecutablePath = OperatingSystem.IsWindows() ? Path.Combine(Environment.SystemDirectory, "where.exe") : "/usr/bin/false",
+                Arguments = OperatingSystem.IsWindows() ? [Path.Combine(root.FullName, workloadKey.ToString("N"))] : []
+            };
+            byte[] Duplicates(string second) => JsonSerializer.SerializeToUtf8Bytes(
+                new[] { duplicate, duplicate with { Id = second, Name = "Conflicting workload" } }, RelaxKonOsJsonOptions.Default);
+            foreach (var (conflicting, problem) in new[]
+            {
+                (Duplicates(duplicate.Id), "guardian.definition_conflict"),
+                (Duplicates(workloadKey.ToString("N")), "guardian.definition_conflict"),
+                ("[{"u8.ToArray(), "guardian.definitions_unavailable")
+            })
+            {
+                await File.WriteAllBytesAsync(snapshot, conflicting);
+                using var ambiguous = System.Diagnostics.Process.Start(start) ?? throw new InvalidOperationException();
+                try
+                {
+                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+                    var ct = timeout.Token;
+                    var service = new NamedPipeProcessGuardianService(options);
+                    while (!(await service.GetStatusAsync(ct)).IsRunning)
+                    {
+                        if (ambiguous.HasExited) throw new InvalidOperationException("Ambiguous workload stopped the Agent.");
+                        await Task.Delay(100, ct);
+                    }
+                    if ((await service.GetStatusAsync(ct)).ProblemCode != problem)
+                        throw new InvalidOperationException("Agent did not expose the definition problem.");
+                    try
+                    {
+                        await service.ListWorkloadsAsync(ct);
+                        throw new InvalidOperationException("Ambiguous workload snapshot appeared healthy.");
+                    }
+                    catch (GuardianReadException ex) when (ex.ProblemCode == problem) { }
+                    if ((await service.UpsertAsync(definition, ct)).ProblemCode != problem ||
+                        (await service.ApplyActionAsync(duplicate.Id, "start", ct)).ProblemCode != problem ||
+                        (await service.DeleteAsync(duplicate.Id, ct)).ProblemCode != problem ||
+                        (await service.GetScriptAsync(script.OwnerIdentity, script.Id, ct)).ScriptTask?.FinishedAt != completed.FinishedAt ||
+                        !(await File.ReadAllBytesAsync(snapshot, ct)).SequenceEqual(conflicting))
+                        throw new InvalidOperationException("Workload conflict was not isolated.");
+                    await Task.Delay(500, ct);
+                    if ((await service.ReadEventsAsync(new(Guid.Empty, 0), ct)).Items.Count != 0)
+                        throw new InvalidOperationException("A conflicting workload ran before validation.");
+                }
+                finally
+                {
+                    if (!ambiguous.HasExited) ambiguous.Kill(entireProcessTree: true);
+                    await ambiguous.WaitForExitAsync();
+                }
+            }
+            await File.WriteAllBytesAsync(snapshot, original);
+            Console.WriteLine("PASS malformed snapshots, duplicate and equivalent workload IDs block boot and writes, preserving definitions and script receipts.");
 
             // Remove only the isolated test journal from view. Retained snapshots alone
             // cannot establish original intent. Other Guardian capabilities must survive.

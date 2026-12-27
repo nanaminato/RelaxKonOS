@@ -15,6 +15,7 @@ internal sealed partial class WorkloadSupervisor
     private readonly GuardianAgentOptions _options;
     private readonly Dictionary<string, ManagedWorkload> _workloads = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private string? _definitionProblem;
     private string DefinitionsPath => Path.Combine(_options.DataDirectory, "workloads.json");
     private string AuditPath => Path.Combine(_options.DataDirectory, "audit.jsonl");
 
@@ -51,8 +52,38 @@ internal sealed partial class WorkloadSupervisor
     public async Task RestoreEnabledWorkloadsAsync(CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(_options.DataDirectory);
-        if (!File.Exists(DefinitionsPath)) return;
-        var definitions = JsonSerializer.Deserialize<IReadOnlyList<ProcessDefinitionDto>>(await File.ReadAllTextAsync(DefinitionsPath, cancellationToken), RelaxKonOsJsonOptions.Default) ?? [];
+        IReadOnlyList<ProcessDefinitionDto> definitions;
+        try
+        {
+            definitions = JsonSerializer.Deserialize<IReadOnlyList<ProcessDefinitionDto>>(
+                await File.ReadAllTextAsync(DefinitionsPath, cancellationToken), RelaxKonOsJsonOptions.Default)
+                ?? throw new JsonException();
+        }
+        catch (FileNotFoundException) { return; }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            _definitionProblem = "guardian.definitions_unavailable";
+            return;
+        }
+
+        // Check the entire snapshot before any child starts. GUID spellings share
+        // one event identity, while non-GUID workload names are ordinal.
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var ids = new HashSet<Guid>();
+        foreach (var definition in definitions)
+        {
+            if (definition is null || string.IsNullOrWhiteSpace(definition.Id) ||
+                definition.Arguments is null || definition.Arguments.Any(a => a is null))
+            {
+                _definitionProblem = "guardian.definitions_unavailable";
+                return;
+            }
+            if (!names.Add(definition.Id) || Guid.TryParse(definition.Id, out var id) && !ids.Add(id))
+            {
+                _definitionProblem = "guardian.definition_conflict";
+                return;
+            }
+        }
         var requiresPersist = false;
         foreach (var definition in definitions)
         {
@@ -89,7 +120,9 @@ internal sealed partial class WorkloadSupervisor
             GuardianAgentResponse response = request.Command switch
             {
                 "events-read-v1" when request.EventCursor is { Sequence: >= 0 } cursor => ReadEvents(cursor),
-                "status" => new GuardianAgentResponse(true, string.Empty, new GuardianStatusDto(true, true, string.Empty, "0.1.0")),
+                "status" => new GuardianAgentResponse(true, string.Empty, new GuardianStatusDto(true, true, _definitionProblem ?? string.Empty, "0.1.0")),
+                "audit" => await ReadAuditAsync(cancellationToken),
+                _ when _definitionProblem is not null => new(false, _definitionProblem),
                 "list" => new GuardianAgentResponse(true, string.Empty, Workloads: _workloads.Values.Select(ToDto).ToArray()),
                 "definition" => Definition(request.WorkloadId),
                 "upsert" => await UpsertAsync(request.Definition, cancellationToken),
@@ -99,7 +132,6 @@ internal sealed partial class WorkloadSupervisor
                 "stop" => await ApplyAsync(request.WorkloadId, StopAsync, cancellationToken),
                 "restart" => await RestartAsync(request.WorkloadId, cancellationToken),
                 "logs" => Logs(request.WorkloadId),
-                "audit" => await ReadAuditAsync(cancellationToken),
                 _ => new GuardianAgentResponse(false, "guardian.ipc_invalid_command"),
             };
             if (request.Command is "upsert" or "restore" or "delete" or "start" or "stop" or "restart")
@@ -119,9 +151,11 @@ internal sealed partial class WorkloadSupervisor
             if (!Guid.TryParse(definition.Id, out var id) || id == Guid.Empty || definition.EnabledOnBoot ||
                 !Path.IsPathFullyQualified(definition.ExecutablePath ?? string.Empty))
                 return new(false, "guardian.validation_failed");
-            if (_workloads.Keys.Any(key => Guid.TryParse(key, out var existingId) && existingId == id))
-                return new(false, "guardian.definition_conflict");
         }
+        if (Guid.TryParse(definition.Id, out var candidate) &&
+            _workloads.Keys.Any(key => (restoring || key != definition.Id) &&
+                Guid.TryParse(key, out var existingId) && existingId == candidate))
+            return new(false, "guardian.definition_conflict");
         if (_options.UserMode && !IsCurrentUnixAccount(definition.RunAs))
             return new GuardianAgentResponse(false, "guardian.cross_user_unavailable");
         if (!TryNormalizeExecutablePath(definition, out var normalizedDefinition, out var problem)
@@ -219,17 +253,23 @@ internal sealed partial class WorkloadSupervisor
         problem = null;
         var runAs = definition.RunAs!;
         var currentUser = Environment.UserName;
-        var sameAccount = OperatingSystem.IsWindows()
-            ? string.Equals(runAs, currentUser, StringComparison.OrdinalIgnoreCase)
-            : string.Equals(runAs, currentUser, StringComparison.Ordinal);
-
-        if (OperatingSystem.IsWindows() && !sameAccount)
+        if (OperatingSystem.IsWindows())
         {
-            problem = "guardian.run_as_platform_not_supported";
-            return null;
+            // A service's environment username can describe the machine account.
+            // Both the account name and the SID must identify the actual launch token.
+            using var token = System.Security.Principal.WindowsIdentity.GetCurrent();
+            var qualified = token.Name;
+            var name = qualified[(qualified.LastIndexOf('\\') + 1)..];
+            if (token.User is null || !string.Equals(token.User.Value, definition.RunAsIdentity, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(runAs, name, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(runAs, qualified, StringComparison.OrdinalIgnoreCase))
+            {
+                problem = "guardian.run_as_platform_not_supported";
+                return null;
+            }
         }
 
-        if (OperatingSystem.IsLinux() && !sameAccount)
+        if (OperatingSystem.IsLinux() && !string.Equals(runAs, currentUser, StringComparison.Ordinal))
         {
             if (!string.Equals(currentUser, "root", StringComparison.Ordinal))
             {
@@ -466,7 +506,8 @@ internal sealed partial class WorkloadSupervisor
 
         if (OperatingSystem.IsWindows())
         {
-            var currentSid = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value;
+            using var token = System.Security.Principal.WindowsIdentity.GetCurrent();
+            var currentSid = token.User?.Value;
             if (!string.Equals(definition.RunAsIdentity, currentSid, StringComparison.OrdinalIgnoreCase))
             {
                 problem = "guardian.run_as_identity_mismatch";
