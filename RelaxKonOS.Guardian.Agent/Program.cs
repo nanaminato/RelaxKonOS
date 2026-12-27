@@ -8,6 +8,12 @@ if (args is ["--workload-host"])
     return;
 }
 
+if (args.Length > 0 && args[0] is "--inspect-interrupted-workloads" or "--retire-interrupted-workload")
+{
+    Environment.ExitCode = WorkloadJournal.ReconcileOffline(args);
+    return;
+}
+
 var options = GuardianAgentOptions.Load(args);
 if (string.IsNullOrWhiteSpace(options.SharedSecret))
     throw new InvalidOperationException("RELAXKONOS_GUARDIAN_SHARED_SECRET must be configured for the Guardian Agent.");

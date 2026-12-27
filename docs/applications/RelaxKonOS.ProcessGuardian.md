@@ -18,7 +18,28 @@
 
 正常停服请求停止受管负载。仅控制器意外退出且托管进程仍存活时，新控制器可以接回原进程和日志。托管进程也丢失、无法确认是否已启动或账本不可核验时，不会自动再启动、覆盖或删除未决负载。每个活跃负载新增一个托管进程。
 
-启动意图的认证摘要绑定开机标识。Linux 读取 `/proc/sys/kernel/random/boot_id`。Windows 通过 [NtQuerySystemInformation](https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntquerysysteminformation) 读取 [SystemBootEnvironmentInformation](https://ntdoc.m417z.com/system_information_class) 的 [BootIdentifier](https://ntdoc.m417z.com/system_boot_environment_information)。Windows 原生接口不可用、返回长度不符或标识为空时，拒绝领取，避免根据系统时钟估计是否重启。对已越过启动许可阶段的未决记录，仅当原意图认证通过、两次开机标识确实不同且原托管进程没有持锁时，才在接管事务中退役旧运行号。按定义决定是否开机启动。旧运行的输出随记录一起清除。Windows 整机非正常断电、同次开机内同时丢失控制器和托管进程后的人工核查、退避间隔跨进程精确延续仍须单独验证。
+启动意图的认证摘要绑定开机标识。Linux 读取 `/proc/sys/kernel/random/boot_id`。Windows 通过 [NtQuerySystemInformation](https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntquerysysteminformation) 读取 [SystemBootEnvironmentInformation](https://ntdoc.m417z.com/system_information_class) 的 [BootIdentifier](https://ntdoc.m417z.com/system_boot_environment_information)。Windows 原生接口不可用、返回长度不符或标识为空时，拒绝领取，避免根据系统时钟估计是否重启。对已越过启动许可阶段的未决记录，仅当原意图认证通过、两次开机标识确实不同且原托管进程没有持锁时，才在接管事务中自动退役旧运行号。按定义决定是否开机启动。旧运行的输出随记录一起清除。Windows 整机非正常断电、Windows 与 Linux 个人版的同次开机人工核查、退避间隔跨进程精确延续仍须单独验证。
+
+#### Linux 系统版同次开机人工核查
+
+若控制器和托管进程一同退出，开机标识未变，旧运行仍处于 `running`，当前控制器会拒绝重复启动。此时由本机管理员核实外部进程和任务效果。确认 Guardian 服务已停止或失败，并安排好其他受管任务的停服影响。以下命令使用默认安装目录，自定义数据根须使用该根下的已安装程序。
+
+```bash
+agent=/var/lib/relaxkonos/guardian/program/RelaxKonOS.Guardian.Agent
+sudo "$agent" --inspect-interrupted-workloads
+```
+
+核查结果给出负载 ID、原运行号、启动器 PID 和开机启动选项。PID 可能对应 runuser。核查目录锁、运行锁、系统服务及整个服务控制组，在原 PID 命名空间确认启动器不在。若服务组之外仍有子进程或外部操作未完成，应保留记录，不执行下一步。空列表只表示没有符合条件的运行记录，不能证明所有任务安全退出。
+
+仅当已独立确认进程树退出、已核实外部副作用且接受下次启动时按原定义执行，才将核查得到的 32 位运行号赋给 `run`，执行以下命令。
+
+```bash
+sudo "$agent" --retire-interrupted-workload "$run" --verified-exit-and-effects
+```
+
+该命令无需传递密钥。它重新核对安装器登记的环境文件和服务文件摘要、开机标识、进程与控制组命名空间、定义及启动应答。核查失败或运行号已退役时返回 66。成功时在同一事务写入 `workload-runs.db` 的 `retirements` 回执并删除对应运行记录及其日志，保留定义。命令不启动、停止或认领进程。恢复服务前再次检查自动启动选项。尚未报告启动的 `starting` 记录不允许用此命令退役。
+
+277 版采用包含运行环境的应答认证，并在新建运行库中建立退役回执表。不解析旧格式应答，不自动修改旧库。升级前须核清未决工作。缺少回执表时不能执行人工退役。
 
 ### 一次性脚本的领取与换代
 

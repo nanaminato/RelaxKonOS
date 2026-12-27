@@ -148,8 +148,9 @@ internal sealed class WorkloadHost(Reservation ticket)
             cmd.Parameters.AddWithValue("$pid", (object?)pid ?? DBNull.Value);
             cmd.Parameters.AddWithValue("$observer", (object?)executor ?? DBNull.Value);
             cmd.Parameters.AddWithValue("$exit", (object?)exit ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("$proof", Proof(ticket.Key,
-                finished ? $"finished:{exit}" : $"running:{executor}:{pid}"));
+            cmd.Parameters.AddWithValue("$proof", finished
+                ? Proof(ticket.Key, $"finished:{exit}")
+                : RunningProof(ticket.Key, executor!, pid!.Value, LaunchScope()));
             cmd.Parameters.AddWithValue("$logs", Interlocked.Exchange(ref _dirty, 0) != 0
                 ? EncryptLogs(ticket.Key, _logs.ToArray()) : DBNull.Value);
             if (cmd.ExecuteNonQuery() != 1) throw new InvalidDataException();

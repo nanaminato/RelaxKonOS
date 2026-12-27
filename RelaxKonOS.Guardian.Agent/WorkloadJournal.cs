@@ -10,7 +10,7 @@ namespace RelaxKonOS.Guardian.Agent;
 
 // The controller holds .owner.lock. A launch may cross the pending -> starting
 // boundary only once, in a write transaction shared with controller takeover.
-internal sealed class WorkloadJournal(GuardianAgentOptions options, GuardianControllerLease lease)
+internal sealed partial class WorkloadJournal(GuardianAgentOptions options, GuardianControllerLease lease)
 {
     internal sealed record Reservation(string Boot, string Root, string Run, string Controller, ProcessDefinitionDto Definition, byte[] Key);
     internal sealed record Snapshot(string Run, string State, int? Pid, int? Exit, bool Stop, int Restarts,
@@ -103,6 +103,9 @@ internal sealed class WorkloadJournal(GuardianAgentOptions options, GuardianCont
                     state TEXT NOT NULL CHECK(state IN ('pending','starting','running','finished')),
                     pid INTEGER, exit_code INTEGER, stop INTEGER NOT NULL DEFAULT 0,
                     restarts INTEGER NOT NULL, observed TEXT, proof BLOB, logs BLOB, boot TEXT NOT NULL);
+                CREATE TABLE retirements(run TEXT PRIMARY KEY, workload TEXT NOT NULL, boot TEXT NOT NULL,
+                    supervisor_task TEXT NOT NULL, generation INTEGER NOT NULL, retired_at TEXT NOT NULL,
+                    proof BLOB NOT NULL);
                 INSERT INTO supervisor VALUES(1,$task,$controller,NULL,1);
                 """;
             command.Parameters.AddWithValue("$task", Guid.NewGuid().ToString("N"));
@@ -264,7 +267,7 @@ internal sealed class WorkloadJournal(GuardianAgentOptions options, GuardianCont
         int? pid = row.IsDBNull(2) ? null : row.GetInt32(2);
         int? exit = row.IsDBNull(3) ? null : row.GetInt32(3);
         if (state == "running" && (pid is not > 0 || row.GetString(6) != _controller ||
-            !CryptographicOperations.FixedTimeEquals((byte[])row[8], Proof(key, $"running:{_controller}:{pid}")) ||
+            !CryptographicOperations.FixedTimeEquals((byte[])row[8], RunningProof(key, _controller, pid.Value, LaunchScope())) ||
             !HolderActive(run)))
             state = "unverified";
         if (state == "finished" && (exit == null ||
