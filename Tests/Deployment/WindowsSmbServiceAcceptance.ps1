@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^rki-[0-9a-f]{32}$')][string]$ExpectedInstallationId,
     [switch]$ExerciseMissingDocker,
     [switch]$ConfirmDatabasePurgeAndReinstall,
+    [string]$PostgreSqlArchive,
     [switch]$ExerciseManagement,
     [switch]$ExerciseFrpcAccess,
     [switch]$ExerciseBookmarkRemoval,
@@ -43,6 +44,9 @@ function Assert-FixtureServer {
     return $server.ProcessId
 }
 $initialPid = Assert-FixtureServer
+if ($PostgreSqlArchive -and !$ConfirmDatabasePurgeAndReinstall) {
+    throw 'Live PostgreSQL requires the isolated database purge and reinstall scenario.'
+}
 if ($ConfirmDatabasePurgeAndReinstall -and ($ExerciseMissingDocker -or $ExerciseManagement -or $ExerciseFrpcAccess -or
     $ExerciseBookmarkRemoval -or $ReceiveBookmarkTransfer -or $ReceiveSubscriptionTransfer -or $NativeNginxArchive -or
     $ConfirmPurgeAndReinstall -or $ConfirmNativePurgeAndReinstall)) {
@@ -106,7 +110,7 @@ function Invoke-FixtureRequest([string]$Route, $Body = $null, [int]$Expected = 2
     if ($Expected -in 200,201) { return ConvertFrom-Json -InputObject $json }
 }
 
-function Connect-FixtureUser([string]$Device = 'SMB acceptance') {
+function Connect-FixtureUser([string]$Device = 'SMB acceptance', [ref]$Scope) {
     $headers.Clear()
     if ($ExerciseMissingDocker) {
         Invoke-FixtureRequest 'docker/resolutions/pending' $null 401
@@ -121,6 +125,9 @@ function Connect-FixtureUser([string]$Device = 'SMB acceptance') {
         deviceName=$Device; clientVersion='1.0.0' }
     if (!$login.tokens.accessToken) { throw 'Login did not issue a token.' }
     if (!$login.executionEligibility.available -or $login.assignedRole -ne 'controller') { throw 'Expected controller with user execution.' }
+    if ($Scope) {
+        $Scope.Value = @{ SubjectId=[guid]$login.user.id; WorkspaceId=[guid]$login.workspace.id }
+    }
     $headers.Authorization = 'Bearer ' + $login.tokens.accessToken
     return $login.tokens.refreshToken
 }

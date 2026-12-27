@@ -1,12 +1,40 @@
 #requires -Version 7.4
 #requires -RunAsAdministrator
-# Windows SCM discovery and platform removal only. The inert entries never run a database.
+# The default scenario uses inert service entries. A separate archive enables live SQL.
 $ErrorActionPreference = 'Stop'
 if (!$ConfirmDatabasePurgeAndReinstall -or !$ConfirmMachineChanges -or !$Credential -or
     !(Get-Command Connect-FixtureUser -CommandType Function -ErrorAction SilentlyContinue) -or
     (Get-Service -Name 'PostgreSQL*','MySQL*','MariaDB*' -ErrorAction SilentlyContinue)) {
     throw 'Run from the authenticated Windows system fixture without existing database services.'
 }
+function Reset-DatabasePlatform([scriptblock]$VerifyNative) {
+    $options = @{ Mode='windowsSystem'; Language='en-US'; NonInteractive=$true; InstallRoot=$record.installRoot
+        DataRoot=$record.dataRoot; ExpectedInstallationId=$ExpectedInstallationId }
+    $lines = @(& $uninstaller @options -RemoveData -ConfirmRemoveData *>&1 |
+        Where-Object { "$_".StartsWith('uninstall-execution ') })
+    if ($lines.Count -ne 1) { throw 'Missing purge receipt.' }
+    $receipt = "$($lines[0])".Substring('uninstall-execution '.Length) | ConvertFrom-Json
+    if (!$receipt.succeeded -or $receipt.failed.Count -or $receipt.completed[-1].targetId -ne 'platform.data' -or
+        (Test-Path -LiteralPath $record.installRoot) -or (Test-Path -LiteralPath $record.dataRoot) -or
+        (Get-Service -Name 'RelaxKonOS*' -ErrorAction SilentlyContinue)) { throw 'Incomplete purge.' }
+    & $VerifyNative
+    Write-Output "PASS purge $($receipt.planId) preserved the database fixture."
+    & $installer -Mode windowsSystem -Language en-US -NonInteractive -BundlePath $BundlePath -ServerPort $port -NetworkProfile local -CertificateMode none -GuardianEnabled true -AutoStart true *> $null
+    $fresh = Get-Content -Raw -LiteralPath "$env:ProgramData\RelaxKonOS\install-state.json" | ConvertFrom-Json
+    if (!$fresh.installed -or $fresh.mode -cne 'windowsSystem' -or $fresh.version -cne $record.version -or
+        $fresh.installationId -cnotmatch '^rki-[0-9a-f]{32}$' -or $fresh.installationId -eq $ExpectedInstallationId -or
+        $fresh.listenUrl -cne $record.listenUrl) { throw 'Unexpected fresh installation.' }
+    $null = Assert-FixtureServer
+}
+
+if ($PostgreSqlArchive) {
+    $cli = Join-Path $record.installRoot "versions\$($record.version)\server\RelaxKonOS.Server.exe"
+    $report = & $cli auth preflight --database (Join-Path $record.dataRoot 'server\relaxkonos.db')
+    if ($LASTEXITCODE -ne 0 -or ($report -join '').Trim() -cne '[]') { throw 'Expected a fresh account database.' }
+    & "$PSScriptRoot\WindowsPostgreSqlLive.ps1"
+    return
+}
+
 $tag = [guid]::NewGuid().ToString('N')
 $binary = '"' + "$env:SystemRoot\System32\RK-Inert-$tag.exe" + '"'
 $created = [Collections.Generic.List[string]]::new()
@@ -72,23 +100,7 @@ try {
         Assert-DatabaseInventory
     } finally { Invoke-FixtureRequest 'auth/logout' @{refreshToken=$refresh} 204 }
     if ($initialPid -ne (Assert-FixtureServer)) { throw 'Server changed before purge.' }
-    $options = @{ Mode='windowsSystem'; Language='en-US'; NonInteractive=$true; InstallRoot=$record.installRoot
-        DataRoot=$record.dataRoot; ExpectedInstallationId=$ExpectedInstallationId }
-    $lines = @(& $uninstaller @options -RemoveData -ConfirmRemoveData *>&1 |
-        Where-Object { "$_".StartsWith('uninstall-execution ') })
-    if ($lines.Count -ne 1) { throw 'Missing purge receipt.' }
-    $receipt = "$($lines[0])".Substring('uninstall-execution '.Length) | ConvertFrom-Json
-    if (!$receipt.succeeded -or $receipt.failed.Count -or $receipt.completed[-1].targetId -ne 'platform.data' -or
-        (Test-Path -LiteralPath $record.installRoot) -or (Test-Path -LiteralPath $record.dataRoot) -or
-        (Get-Service -Name 'RelaxKonOS*' -ErrorAction SilentlyContinue)) { throw 'Incomplete purge.' }
-    Assert-ScmEvidence
-    Write-Output "PASS purge $($receipt.planId) preserved all three disabled SCM entries."
-    & $installer -Mode windowsSystem -Language en-US -NonInteractive -BundlePath $BundlePath -ServerPort $port -NetworkProfile local -CertificateMode none -GuardianEnabled true -AutoStart true *> $null
-    $fresh = Get-Content -Raw -LiteralPath "$env:ProgramData\RelaxKonOS\install-state.json" | ConvertFrom-Json
-    if (!$fresh.installed -or $fresh.mode -cne 'windowsSystem' -or $fresh.version -cne $record.version -or
-        $fresh.installationId -cnotmatch '^rki-[0-9a-f]{32}$' -or $fresh.installationId -eq $ExpectedInstallationId -or
-        $fresh.listenUrl -cne $record.listenUrl) { throw 'Unexpected fresh installation.' }
-    $null = Assert-FixtureServer
+    Reset-DatabasePlatform { Assert-ScmEvidence }
     $refresh = Connect-FixtureUser 'database rediscovery'
     try { Assert-DatabaseInventory -AfterPurge }
     finally { Invoke-FixtureRequest 'auth/logout' @{refreshToken=$refresh} 204 }

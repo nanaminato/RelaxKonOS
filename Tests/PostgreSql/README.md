@@ -272,3 +272,24 @@ bash Tests/Server/run-database-systemd-linux.sh --personal "$nspawn" "$release/p
 [The personal test](../Server/database-user-live.py) starts after the System Mode SQL checks, in the same private boot. It stops both Core and Helper, starts systemd user sessions for PAM and runs the shipped installer under a fresh account outside the sudo group. It uses separate XDG directories, disables Guardian and verifies the process owner and installation path on each login. Append the optional SSH client directory to exercise the Windows desktop against the first personal installation.
 
 The test harness supplies the sealed database settings in the Server environment on every start, including after both kinds of removal. Retaining data preserves the installation, user, workspace and access to both catalogs after a new connection test. Deleting data changes the installation and login scope. The previous bearer token, encrypted profile bindings and connection can no longer authorize access. Explicitly sealing new profiles restores access. The three uninstall receipts and four original SQL processes and marker rows are checked independently. This run does not require an installed system Helper for personal mode or a persistent database service on the host.
+
+### Windows system service and PostgreSQL 18.7
+
+Use an isolated Windows 11 test machine with PowerShell 7.4 or newer, no existing PostgreSQL, MySQL or MariaDB services, and a fresh Windows System Mode installation at the default paths. Use a loopback listener without TLS for the platform fixture. PostgreSQL itself uses TLS. Keep the extracted matching Server bundle and [the PostgreSQL Windows binaries ZIP](https://get.enterprisedb.com/postgresql/postgresql-18.7-1-windows-x64-binaries.zip) outside both installation roots. The test checks the ZIP against SHA-256 `ead0bbc27fb678fa24dcf86b738981323042abd073c744103bf7f3aed23f9a33` before extracting its tools.
+
+**This deletes all data in the selected test installation and installs a new instance.** Run in an elevated shell using the installation ID you verified for this disposable installation.
+
+```powershell
+$test = @{
+    ExpectedInstallationId = $expectedId
+    BundlePath = $bundle
+    ConfirmDatabasePurgeAndReinstall = $true
+    ConfirmMachineChanges = $true
+    PostgreSqlArchive = $archive
+}
+& ./Tests/Deployment/WindowsSmbServiceAcceptance.ps1 @test
+```
+
+The [live check](../Deployment/WindowsPostgreSqlLive.ps1) creates a private loopback-only PostgreSQL service and a temporary ordinary Windows login. A one-shot task runs the installed sealing command as LocalService. It receives private input through redirected stdin. The fixture configures the service environment with the encrypted profile and later supplies a temporary certificate through `PGSSLROOTCERT`. It checks that the untrusted connection fails, that only the authorized table appears, and that the original database service, postmaster and marker row survive removal. It resubmits the old settings and connection after reinstall, then seals a new profile under the new login scope. No trust anchor is installed globally.
+
+Omit `PostgreSqlArchive` for the separate disabled-service test. Use a fresh installation for each run. After the test account is removed, use the official uninstaller with the current installation ID to clear the remaining test installation before another trial. Restarting Core with a deleted test identity can block startup and subsequent removal. On failure check the installation state, the service environment and the disposable test service before retrying. Do not reuse an operational account database.
