@@ -4121,3 +4121,27 @@ Windows 11 Home 隔离虚拟机，`windowsSystem`，正式 Core、系统 Helper 
 | journal304-tls.log | `6a8a7ec3a463ae7892cc0f5532600fed740c78bea550fad600e79d5b85f60009` |
 | journal304-win-final.log | `9c90c2d311fcbdc853a40099301f31d0a77c54913db26d0c07e0094c0943186e` |
 | journal304-win-squid.log | `f9b6deecae9d49ce5804ed79273e00a94b1825d46874fd94ef8cfdc5f7492a62` |
+
+<a id="bookmark-receipt-305"></a>
+### 2026-12-28 · 305 · 浏览器书签清空回执与控制权
+
+服务端 `4c33dac0a`，涉及 Core 的书签路由、SQLite 仓储和共用协议，单独部署模块无法覆盖。两端都使用全新测试环境和完整发布包。查询使用 `GET /api/v1.0/browser/bookmarks/removal/receipts/{planId}`。继续拒绝重复执行旧计划。
+
+| 环境 | 复验与结果 |
+| --- | --- |
+| Ubuntu x86-64 系统版 | `run-squid-systemd-linux.sh` 的 `identity` 场景，非 root Core、PAM 与 Helper 私有启动。删除测试账号后同名不同 UID 查不到原回执。经本机恢复原主体和工作区后可查，旧评审仍失效。恢复书签、重新评审清空、停服清空检查通过。重启后另一账号无法读取，原账号重新登录能查到两份回执，末次计划 `uplan-2d27de00af2744c293704cb5fa7292e2`。宿主 Nginx 和 Squid PID 未变。 |
+| Windows 11 Home 系统版 | `WindowsSmbServiceAcceptance.ps1` 指定 `-ExerciseBookmarkRemoval -RestartAfterBookmarkRemoval -ConfirmMachineChanges`，原控制端只能读书签，不能查回执。标题变化、换会话、错误目标、重复提交均拒绝。清空检查由阻断转为通过。Core 828 → 804，Helper 保持 3244。重新登录查回 `uplan-dcc6cb5b0225435795fad4a53e0bd92f`。新增书签后重放旧评审被拒，新书签仍在。再次评审清空后撤下临时账号，正式卸载计划 `uplan-42a23d96ace641159a201ed15f9451ee`，复查安装和暂存均已清理。 |
+| 开发机服务端 | `--optimization-only` 验证内存及 SQLite 提交前失去控制权的回滚、异常触发器阻断、重新打开数据库、549 条记录全量清空、异用户和工作区隔离、重登换设备查询以及禁缓存。 |
+| 桌面 SDK 与浏览器 | `f83ea1df8`。开发机 `--browser-capability-only` 检查按号 GET、无请求体、观察端和中途撤权拒绝。无头 `--browser-only` 模拟删除已提交但响应丢失，第一次查询离线，菜单再次查询成功。一次删除、两次查询，重读后保留新增书签。三种语言共 24 组布局通过。 |
+
+Linux 包 SHA-256 为 `d53dd35c821388bd19970655ecf7091f51b4d7a48fbbd09d7635c65f84f11ab0`，Windows 包为 `d22bdf1d3123382aed2a31be20e4e5db5ce5871f3206cee5d74be4af1d201e39`。网络响应丢失使用桌面测试替身模拟，未拔网线或模拟整机断电。桌面待核对计划仅随当前窗口保留。回执随平台清空，不进入业务备份。个人版和移动端未在本轮复验。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| bookmarks305-retry.log | `818cc412e0cd9d95d7634d9b5962cba2325c5e70f5d67c439952e479df4c7ed4` |
+| bookmarks305-final-sdk.log | `3f6400757506a1d29484074e17cf349fd0527c864f4fce5be37e134da15d0abf` |
+| bookmarks305-final-ui.log | `e80b430f726e5ec42d029f5928edb39365c2f07ff0f180826b27dc2b87cd464a` |
+| journal305-identity.log | `90e074cdc2db9c7216c7b720f24bc7ab6b7d497eee6b2b57cf3f8e2dadc91cf2` |
+| bookmarks305-restart.log | `3d33c96756c23213eb9d0d0c1db85a6a1e4b0dfaef48054212a0c9e44e2f71f8` |
+| bookmarks305-uninstall.log | `1c95cc25e975e7808cabd1df6b5aa0c21f059335df2dc440cfbeae3ed7878259` |
+| bookmarks305-clean.log | `a2824e8d2fa8baea75da3f9ba482f718b6efc85ed071575f7dc2c62488d13b80` |
