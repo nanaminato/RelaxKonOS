@@ -8,6 +8,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NativeNginxHttpTest {
+    @Test fun reconciliationReportsOnlyFreshEvidence() {
+        val operation = java.util.UUID.randomUUID().toString()
+        for (name in listOf("Candidate", "Original")) {
+            val receipt = JSONObject().put("operationId", operation).put("outcome", "reconciled$name")
+                .put("stage", "Reconciled$name").put("switched", JSONObject.NULL).put("validationPassed", true)
+                .put("reloadConfirmed", JSONObject.NULL).put("refreshRequired", true)
+            fun read() = NativeNginxWire.receipt(operation, receipt.toString())
+            for (probe in listOf(true, JSONObject.NULL)) {
+                receipt.put("probePassed", probe)
+                assertFalse(read().pending)
+            }
+            for ((key, value) in listOf("stage" to "Verified", "switched" to true, "validationPassed" to false,
+                    "reloadConfirmed" to true, "probePassed" to false)) {
+                val saved = receipt.get(key)
+                receipt.put(key, value)
+                assertThrows(IllegalArgumentException::class.java) { read() }
+                receipt.put(key, saved)
+            }
+        }
+    }
+
     private val id = "a".repeat(64)
     private val root = "/api/v1.0/webservers/native"
     private val summary = """{"observedAtUtc":"2026-12-24T12:00:00Z","outcome":"complete",

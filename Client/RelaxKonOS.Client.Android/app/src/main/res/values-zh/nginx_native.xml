@@ -20,6 +20,8 @@
     <string name="nginx_native_review_reload">将第 %3$d–%4$d 行的 %1$s 修改为 %2$s，重载 Nginx 并核对流量。评审有效至 %5$s。</string>
     <string name="nginx_native_review_disk">将第 %3$d–%4$d 行的 %1$s 修改为 %2$s。服务保持停止，评审有效至 %5$s。</string>
     <string name="nginx_native_verified">已重载并核对流量。</string>
+    <string name="nginx_native_reconciled_candidate">已核实当前配置与候选配置一致。原重载结果未知。</string>
+    <string name="nginx_native_reconciled_original">已核实当前配置与原配置一致。原重载结果未知。</string>
     <string name="nginx_native_disk">已校验磁盘配置，服务未启动。</string>
     <string name="nginx_native_restored">已恢复原配置。</string>
     <string name="nginx_native_uncertain">结果未确认，请先核对原回执。</string>

@@ -53,6 +53,8 @@ internal fun NativeNginxScreen(owner: SessionState.Active, repository: WebServer
         message = when (receipt?.outcome) {
             "verified" -> R.string.nginx_native_verified
             "diskVerified" -> R.string.nginx_native_disk
+            "reconciledCandidate" -> R.string.nginx_native_reconciled_candidate
+            "reconciledOriginal" -> R.string.nginx_native_reconciled_original
             "restored" -> R.string.nginx_native_restored
             "recoveryRequired", "unconfirmed", "inProgress", null -> R.string.nginx_native_uncertain
             else -> R.string.nginx_native_failed

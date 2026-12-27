@@ -20,6 +20,8 @@
     <string name="nginx_native_review_reload">%3$d～%4$d 行の %1$s を %2$s に変更し、Nginx を再読み込みして通信を確認します。期限 %5$s。</string>
     <string name="nginx_native_review_disk">%3$d～%4$d 行の %1$s を %2$s に変更します。サービスは停止したままです。期限 %5$s。</string>
     <string name="nginx_native_verified">再読み込みと通信を確認しました。</string>
+    <string name="nginx_native_reconciled_candidate">現在の設定は変更案と一致します。元の再読み込み結果は不明です。</string>
+    <string name="nginx_native_reconciled_original">現在の設定は変更前の内容と一致します。元の再読み込み結果は不明です。</string>
     <string name="nginx_native_disk">設定を確認しました。サービスは停止中です。</string>
     <string name="nginx_native_restored">元の設定に戻しました。</string>
     <string name="nginx_native_uncertain">結果が未確認です。先に実行結果を照会してください。</string>

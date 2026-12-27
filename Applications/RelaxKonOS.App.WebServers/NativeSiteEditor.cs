@@ -279,7 +279,7 @@ public sealed partial class NativeSiteEditor(ISystemLanguage language, INativeWe
         var state = result.Outcome.ToString();
         if (result.Outcome == SiteChangeOutcome.InProgress) { State(state); return; }
         if (result.Outcome is not (SiteChangeOutcome.Unconfirmed or SiteChangeOutcome.RecoveryRequired)) _pending = null;
-        if (result.Outcome is SiteChangeOutcome.Verified or SiteChangeOutcome.DiskVerified) Value = Port = "";
+        if (result.Outcome is SiteChangeOutcome.Verified or SiteChangeOutcome.DiskVerified or SiteChangeOutcome.ReconciledCandidate) Value = Port = "";
         await RefreshAsync(state, ct);
     }
 

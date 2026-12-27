@@ -23,6 +23,8 @@
     "webservers.native.Rejected": "Change rejected before switching configuration.",
     "webservers.native.Restored": "Change failed. Original configuration restored.",
     "webservers.native.Verified": "Reload and site requests verified.",
+    "webservers.native.ReconciledCandidate": "The current configuration matches the proposed change. The original reload result is unknown.",
+    "webservers.native.ReconciledOriginal": "The current configuration matches the original. The original reload result is unknown.",
     "webservers.native.DiskVerified": "Disk configuration verified. Service remains stopped.",
     "webservers.native.Unconfirmed": "Result unconfirmed. Check the existing operation before any retry.",
     "webservers.native.RecoveryRequired": "Recovery required. Preserve the files and check the operation.",

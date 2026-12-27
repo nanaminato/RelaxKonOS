@@ -23,6 +23,8 @@
     "webservers.native.Rejected": "变更被拒绝，未切换配置。",
     "webservers.native.Restored": "变更失败，已恢复原配置。",
     "webservers.native.Verified": "重载与站点请求已验证。",
+    "webservers.native.ReconciledCandidate": "已核实当前配置与候选配置一致。原重载结果未知。",
+    "webservers.native.ReconciledOriginal": "已核实当前配置与原配置一致。原重载结果未知。",
     "webservers.native.DiskVerified": "磁盘配置已验证，服务未启动。",
     "webservers.native.Unconfirmed": "结果未确认，请查询原操作，勿重复提交。",
     "webservers.native.RecoveryRequired": "等待恢复，请保留现场并查询操作。",

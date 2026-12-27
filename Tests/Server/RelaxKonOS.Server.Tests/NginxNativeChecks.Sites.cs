@@ -1,10 +1,31 @@
+using System.Text.Json;
 using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.WebServers;
 using RelaxKonOS.Server.WebServer.Native;
 
 internal static partial class NginxNativeChecks
 {
     internal static async Task SitesAsync()
     {
+        foreach (var outcome in new[] { SiteChangeOutcome.ReconciledCandidate, SiteChangeOutcome.ReconciledOriginal })
+        {
+            var receipt = new SiteChangeResult(Guid.NewGuid(), outcome, outcome.ToString(), null, true, null, true, true);
+            SiteChangeResult? Roundtrip(SiteChangeResult value) =>
+                JsonSerializer.Deserialize<SiteChangeResult>(JsonSerializer.Serialize(value));
+            TestAssert.Assert(Roundtrip(receipt) == receipt && Roundtrip(receipt with { ProbePassed = null })?.Outcome == outcome,
+                "Online and stopped reconciliation evidence must survive the wire.");
+            foreach (var invalid in new[] { receipt with { Stage = "Verified" }, receipt with { Switched = false },
+                receipt with { ReloadConfirmed = true }, receipt with { ValidationPassed = null },
+                receipt with { ProbePassed = false }, receipt with { RefreshRequired = false } })
+            {
+                try
+                {
+                    Roundtrip(invalid);
+                    throw new InvalidOperationException("Reconciliation accepted an unsupported historical claim.");
+                }
+                catch (JsonException) { }
+            }
+        }
         var source = new Fixtures();
         source.Files["nginx.conf"] = """
             stream { server { listen 123; } }

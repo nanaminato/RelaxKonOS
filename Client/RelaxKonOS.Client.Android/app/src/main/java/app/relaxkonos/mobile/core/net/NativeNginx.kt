@@ -111,6 +111,9 @@ internal object NativeNginxWire {
             "verified" -> switched == true && valid == true && reload == true && probe == true
             "diskVerified" -> switched == true && valid == true && reload === JSONObject.NULL && probe === JSONObject.NULL
             "validationFailed" -> switched == false && valid == false && reload === JSONObject.NULL && probe === JSONObject.NULL
+            "reconciledCandidate", "reconciledOriginal" ->
+                json.get("stage") == outcome.replaceFirstChar { it.uppercaseChar() } &&
+                    switched === JSONObject.NULL && valid == true && reload === JSONObject.NULL && probe != false
             "restored" -> switched == true
             "rejected", "conflict" -> switched != true
             "inProgress", "recoveryRequired", "unconfirmed" -> true

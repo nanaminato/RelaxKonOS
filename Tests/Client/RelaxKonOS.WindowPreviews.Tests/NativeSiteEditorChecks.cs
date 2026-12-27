@@ -23,6 +23,7 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
     private ApplySiteChangeRequest? _submitted;
     private int _dispatches, _queries, _loads;
     private bool _loseResponse, _offline;
+    private SiteChangeOutcome? _reconciled;
     private TaskCompletionSource<SiteChangePreview>? _delayed;
 
     public Task<WebServerSiteObservation> ListSitesAsync(string instanceRef, CancellationToken ct)
@@ -90,6 +91,8 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
         _queries++;
         if (_submitted?.OperationId != id) throw new Exception("Wrong operation.");
         if (_queries == 1) throw new IOException("secret");
+        if (_reconciled is { } state)
+            return Task.FromResult(new SiteChangeResult(id, state, state.ToString(), null, true, null, true, true));
         return Task.FromResult(new SiteChangeResult(id, SiteChangeOutcome.Verified, "Verified", true, true, true, true, true));
     }
 
@@ -101,6 +104,23 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
         }
         var allowed = true;
         var language = CurrentNginxChecks.Language;
+        foreach (var outcome in new[] { SiteChangeOutcome.ReconciledCandidate, SiteChangeOutcome.ReconciledOriginal })
+        {
+            var recovery = new NativeSiteEditorChecks { _loseResponse = true, _reconciled = outcome };
+            using var source = new NativeSitesViewModel(language, () => true, () => allowed, recovery, _clock);
+            source.SelectAsync("rename-only").GetAwaiter().GetResult();
+            var draft = source.Editor!;
+            draft.Selected = draft.Options.Single();
+            draft.Value = "new.example";
+            draft.PreviewCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            draft.ConfirmCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Assert(draft.HasOperation && draft.Locked, "Interrupted operation lost its query reference.");
+            draft.QueryCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Assert(!draft.HasOperation && !draft.Locked && draft.Selected == null && recovery._dispatches == 1
+                && draft.Message == WebServerLocalization.Resolve(language, "webservers.native." + outcome)
+                && draft.Value == (outcome == SiteChangeOutcome.ReconciledCandidate ? "" : "new.example"),
+                "Current state was reported as an earlier successful dispatch or the draft was lost.");
+        }
         var restricted = new NativeSiteEditorChecks();
         foreach (var instance in new[] { "port-only", "tls-port-only" })
         using (var ports = new NativeSitesViewModel(language, () => true, () => allowed, restricted, _clock))
