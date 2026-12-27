@@ -29,7 +29,7 @@ $transit = [Convert]::FromBase64String($packet.key)
 $encrypted = [Convert]::FromBase64String($packet.transfer)
 if ($transit.Length -ne 32 -or $encrypted.Length -gt 1MB) { throw 'Invalid test input.' }
 $target = [Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
-$fingerprint = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($target))
+$resultPacket = $null
 $canonical = $Account.SID.Translate([Security.Principal.NTAccount]).Value
 $binding = 'BusinessRecovery__Subjects__Windows__' + $Account.SID.Value + '__'
 $file = Join-Path $env:ProgramData ('rk-transfer-' + [guid]::NewGuid().ToString('N') + '.key')
@@ -47,23 +47,26 @@ function Restart-FixtureServer {
     throw 'Core health failed.'
 }
 
-function Receive-SealedData([byte[]]$Key, [int]$Expected) {
+function Invoke-SealedTransfer([byte[]]$Key, [int]$Expected, [byte[]]$DestinationKey = $target,
+                               [byte[]]$Payload = $encrypted, [string[]]$Scope = $ids, [switch]$Send) {
+    $direction = if ($Send) { 'send' } else { 'receive' }
+    $outputFingerprint = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($DestinationKey))
     $start = [Diagnostics.ProcessStartInfo]::new($cli)
     $start.UseShellExecute = $false
     $start.RedirectStandardInput = $start.RedirectStandardOutput = $start.RedirectStandardError = $true
     $start.CreateNoWindow = $true
     $kind = if ($ReceiveSubscriptionTransfer) { 'subscription' } else { 'bookmarks' }
-    foreach ($item in @('business-transfer','receive',$kind) + $ids + $fingerprint) { $start.ArgumentList.Add($item) }
+    foreach ($item in @('business-transfer',$direction,$kind) + $Scope + $outputFingerprint) { $start.ArgumentList.Add($item) }
     $process = [Diagnostics.Process]::Start($start)
     $bytes = [IO.MemoryStream]::new()
     try {
         $output = $process.StandardOutput.BaseStream.CopyToAsync($bytes)
         $errorText = $process.StandardError.ReadToEndAsync()
-        foreach ($part in $Key, $target, $encrypted) {
+        foreach ($part in $Key, $DestinationKey, $Payload) {
             $process.StandardInput.BaseStream.Write($part, 0, $part.Length)
         }
         $process.StandardInput.Close()
-        if (!$process.WaitForExit(30000)) { $process.Kill(); throw 'Receiver timeout.' }
+        if (!$process.WaitForExit(30000)) { $process.Kill(); throw 'Transfer timeout.' }
         $output.Wait()
         $errorText.Wait()
         if ($process.ExitCode -ne $Expected -or ($Expected -eq 0) -ne ($bytes.Length -gt 0)) {
@@ -93,8 +96,8 @@ try {
             try {
                 $path = 'proxy/subscriptions'
                 $restore = "$path/restore"
-                Receive-SealedData ([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)) 66
-                $sealed = Receive-SealedData $transit 0
+                Invoke-SealedTransfer ([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)) 66
+                $sealed = Invoke-SealedTransfer $transit 0
                 $body = @{confirmed=$true;sourceUrl='https://feed.example.test/new';data=$packet.backup}
                 Invoke-FixtureRequest $restore $body 400
                 $body.data = $packet.transfer
@@ -104,6 +107,22 @@ try {
                 if ($feed.isActive -or $feed.name -cne 'Feed' -or $feed.lastUpdatedAt -or
                     !$feed.id -or !$feed.profileId) { throw 'Wrong restored subscription.' }
                 Invoke-FixtureRequest $restore $body 409
+                if ($packet.forward) {
+                    # A second, independently scoped transfer from the installed Windows service.
+                    if (![Console]::IsInputRedirected -or ![Console]::IsOutputRedirected) { throw 'Use private pipes.' }
+                    $next = $packet.forward
+                    $nextIds = @($ids[2], $ids[3], ([guid]::ParseExact($next.destination, 'D')).ToString('D'),
+                                ([guid]::ParseExact($next.recipient, 'D')).ToString('D'))
+                    $nextKey = [Convert]::FromBase64String($next.key)
+                    if ($nextKey.Length -ne 32 -or $next.key -ceq $packet.key) { throw 'Use independent transfer keys.' }
+                    try {
+                        $backup = (Invoke-FixtureRequest "$path/$($feed.id)/backup" @{}).data
+                        $payload = [Convert]::FromBase64String($backup)
+                        $forwarded = Invoke-SealedTransfer -Key $target -Expected 0 -DestinationKey $nextKey -Payload $payload -Scope $nextIds -Send
+                        $resultPacket = @{source=$ids[2]; owner=$ids[3]; destination=$nextIds[2]; recipient=$nextIds[3]
+                                          backup=$backup; transfer=$forwarded} | ConvertTo-Json -Compress
+                    } finally { [Array]::Clear($nextKey) }
+                }
                 $profile = "proxy/profiles/$($feed.profileId)"
                 Invoke-FixtureRequest $profile @{} 409 -Delete
                 Assert-FixturePurge 66 'retained=proxy.profiles retained=proxy.subscriptions'
@@ -151,8 +170,8 @@ try {
             try {
                 $path = 'browser/bookmarks'
                 $restore = "$path/restore"
-                Receive-SealedData ([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)) 66
-                $sealed = Receive-SealedData $transit 0
+                Invoke-SealedTransfer ([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)) 66
+                $sealed = Invoke-SealedTransfer $transit 0
                 Invoke-FixtureRequest $restore @{data=$packet.backup} 409
                 Invoke-FixtureRequest $restore @{data=$packet.transfer} 409
                 if (@(Invoke-FixtureRequest $path).Count) { throw 'Unexpected imported records.' }
@@ -196,3 +215,6 @@ if ((Test-Path -LiteralPath $file) -or (Get-Item -LiteralPath $settings).GetValu
     throw 'Recovery binding remains.'
 }
 Write-Output 'PASS removed temporary recovery binding and key, restored Core health.'
+if ($resultPacket) {
+    [Console]::Out.WriteLine("Forwarded subscription $resultPacket")
+}

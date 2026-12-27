@@ -48,7 +48,44 @@ finally:
     audit.rmdir()
     held.rename(audit)
 check('unwritable audit refused a valid restore before profile or subscription creation')
-feed = api(restore, body, 201)
+mobile_restore = fixture.get('androidRestore') is True
+if mobile_restore:
+    import runpy
+    import stat
+    directory = Path('/opt/nginx-clients')
+    assert directory.is_dir()
+
+    def verify_export(stage):
+        assert stage == 'android'
+        path = directory/'exported'
+        with open(path, 'rb', opener=lambda p, f: os.open(p, f | os.O_NOFOLLOW | os.O_NONBLOCK)) as stream:
+            metadata = os.fstat(stream.fileno())
+            assert stat.S_ISREG(metadata.st_mode) and metadata.st_uid == directory.stat().st_uid
+            assert 0 < metadata.st_size <= 16384
+            exported = stream.read(16385)
+        path.unlink()
+        assert len(exported) == metadata.st_size and exported != result.stdout
+        # Prove the exported file decrypts under the actual target key and principal.
+        proof_key = secrets.token_bytes(32)
+        proof = subprocess.run([server/'RelaxKonOS.Server', 'business-transfer', 'send', 'subscription',
+                                *ids[2:], *ids[:2], hashlib.sha256(proof_key).hexdigest().upper()],
+                               input=destination_key.read_bytes()+proof_key+exported, user=1101, group=1101,
+                               extra_groups=[], cwd=server, env={'PATH':'/usr/bin:/bin','HOME':str(data)},
+                               capture_output=True, timeout=10)
+        assert not proof.returncode and proof.stdout
+        assert json.loads(proof.stdout)['Manifest']['PayloadDigest'] == json.loads(packet)['Manifest']['PayloadDigest']
+        check('Android export accepted by installed CLI under destination host, principal and key with matching payload')
+
+    private_input = '\n'.join([password, fixture['backup'], fixture['transfer'], body['data']])
+    runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients'](
+        private_input, verify_export, by_stage=True, android_only=True)
+    del private_input
+    stop()
+    processes = start()
+    feed, = api(subscriptions)
+    check('new PAM session after Android logout and Core restart observed one recovered subscription')
+else:
+    feed = api(restore, body, 201)
 assert feed['name'] == 'Feed' and not feed['isActive'] and not feed.get('lastUpdatedAt')
 assert 'secret-' not in json.dumps(feed) and 'feed.example.test' not in json.dumps(feed)
 api(restore, body, 409)
@@ -85,12 +122,16 @@ for file in data.rglob('*'):
         raw = file.read_bytes()
         assert b'secret-original' not in raw and b'secret-renewed' not in raw
 audit_rows = [json.loads(line) for line in audit.read_text().splitlines()]
-assert [(r['action'], r['result']) for r in audit_rows[-7:]] == [
-    ('subscription.restore', 'started'), ('subscription.restore', 'succeeded'),
+expected_audit = [('subscription.restore', 'started'), ('subscription.restore', 'succeeded')]
+if mobile_restore:
+    expected_audit += [('subscription.restore', 'started'), ('subscription.restore', 'failed'),
+                       ('subscription.backup', 'started'), ('subscription.backup', 'succeeded')]
+expected_audit += [
     ('subscription.restore', 'started'), ('subscription.restore', 'failed'),
     ('profile.delete', 'failed'),
     ('subscription.backup', 'started'), ('subscription.backup', 'succeeded')]
 assert 'secret-' not in audit.read_text() and 'feed.example.test' not in audit.read_text()
+assert [(r['action'], r['result']) for r in audit_rows[-len(expected_audit):]] == expected_audit
 check('paired restore, conflict and backup audit without source URLs')
 check('Core and Helper restart, new PAM session and matching descriptor under destination key')
 
@@ -116,7 +157,7 @@ try:
 finally:
     policy.unlink()
 check('prior session, wrong confirmation and renewed scheduled grant blocked subscription removal')
-if Path('/opt/nginx-clients').is_dir():
+if Path('/opt/nginx-clients').is_dir() and not mobile_restore:
     import runpy
     import sqlite3
 

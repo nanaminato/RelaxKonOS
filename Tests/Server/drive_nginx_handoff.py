@@ -29,8 +29,8 @@ with socket.socket(socket.AF_UNIX) as stream:
 """
 
 
-def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=False, proxy=False, squid=False, subscription=False, docker=False, firewall=False, smb=False, database=False):
-    if sum((publication, tunnels, proxy, squid, subscription, docker, firewall, smb, database)) > 1:
+def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=False, proxy=False, squid=False, subscription=False, docker=False, firewall=False, smb=False, database=False, subscription_recovery=False):
+    if sum((publication, tunnels, proxy, squid, subscription, docker, firewall, smb, database, subscription_recovery)) > 1:
         raise ValueError("Select one handoff scenario")
     if not re.fullmatch(r'/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+', root):
         raise ValueError('Invalid private fixture directory')
@@ -80,6 +80,30 @@ def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=Fals
             with sftp.open(root + '/login', 'rb') as login:
                 secret = login.read()
             sftp.remove(root + '/login')
+            if subscription_recovery:
+                parts = secret.splitlines()
+                assert len(parts) == 4 and re.fullmatch(b'[0-9a-f]{64}', parts[0])
+                assert all(re.fullmatch(rb'[a-zA-Z0-9+/]{1,22528}={0,2}', item) for item in parts[1:])
+                prefix = "run-as " + package
+                try:
+                    shell(prefix + " sh -c 'umask 077; mkdir -p files; rm -f files/subscription-recovery-export; "
+                          "cat > files/subscription-recovery'", secret)
+                    del secret, parts
+                    result = shell("am instrument -w -e class app.relaxkonos.mobile.ui.manage.proxy.SubscriptionRecoveryLiveTest"
+                                   " -e subscriptionRecoveryPort " + port + " " + package +
+                                   ".test/androidx.test.runner.AndroidJUnitRunner")
+                    if b'OK (1 test)' not in result or b'FAILURES' in result:
+                        frames = re.findall(rb'SubscriptionRecoveryLiveTest.kt:[0-9]+', result)
+                        raise RuntimeError('Android recovery failed at ' + str(frames[:3]))
+                    backup = shell(prefix + " cat files/subscription-recovery-export")
+                    assert 0 < len(backup) <= 16384
+                    with sftp.open(root + '/exported', 'wx') as dest:
+                        dest.write(backup)
+                    verify('android')
+                    print('PASS Android PAM, destination-only restore, duplicate refusal, re-export and logout', flush=True)
+                finally:
+                    shell(prefix + " rm -f files/subscription-recovery files/subscription-recovery-export")
+                return
             assert re.fullmatch(b'[0-9a-f]{64}', secret)
             if database:
                 test = subprocess.run([str(desktop), '--database-live', 'http://127.0.0.1:' + port + '/'],
