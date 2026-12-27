@@ -730,7 +730,14 @@ if not changed:
         assert uncertain['outcome'] == 'recoveryRequired' and uncertain['switched'] is None
         inode = target.stat().st_ino
         again, replacement = review('running',inactive)
-        assert api(again,replacement)['outcome'] == 'unconfirmed'
+        assert api(url, request) == uncertain
+        api(url, dict(request, reviewId='nr_' + '0'*80), 409)
+        api(again, replacement, 409)
+        blocked_url = route + '/operations/' + replacement['operationId']
+        blocked = api(blocked_url)
+        assert blocked['outcome'] == 'conflict' and blocked['switched'] is False
+        assert blocked['operationId'] == replacement['operationId']
+        assert api(route + '/operations/' + operation) == uncertain
         assert target.stat().st_ino == inode and (ledger/'pending').is_file()
         for port in (18084, 18085):
             probe(inactive, control, port)
@@ -781,6 +788,11 @@ if not changed:
         reconcile(operation, expected)
         reconcile(operation, 'candidate' if reverting else 'original', code=78)
         assert api(route + '/operations/' + operation) == result
+        # The previously refused intent is still within its review window. Replaying
+        # it after the barrier clears must never create an exchange or a new reload.
+        assert api(url, request) == result
+        api(again, replacement, 409)
+        assert api(blocked_url) == blocked
         assert target.stat().st_ino == inode and set(children.read_text().split()) == workers
         assert service('show','-p','MainPID','--value') == pid
         drop.unlink()
@@ -789,7 +801,9 @@ if not changed:
         if reverting:
             publish('running', policy['First'])
         assert api(route + '/operations/' + operation) == result
+        assert api(blocked_url) == blocked
         check(f'{expected} confirmed only with durable evidence and matching routes, no redispatch, fresh publication allowed')
+        check('blocked operation retained its separate conflict receipt across reconciliation and fresh publication')
 
     # The exchange record is closed before a second sandbox validation. Kill the
     # disposable daemon in this window, with the actual service still stopped.

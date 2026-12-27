@@ -94,15 +94,27 @@ internal sealed partial class NginxNativePublication
         if (journal.Read<Final>(Receipt(id)) is { } prior)
             return prior.Actor == command.Actor && prior.RequestHash == hash && prior.Result.OperationId == id
                 ? prior.Result : new(id, Conflict, "Conflict", false, null, null, null, true);
-        Retire(journal);
         SiteChangeResult Finish(SiteChangeResult result)
         {
             result.OnDeserialized();
             var final = new Final(command.Actor, hash, result);
             journal.Create(Receipt(id), final);
             if (journal.Read<Final>(Receipt(id)) != final) throw new IOException();
-            Retire(journal);
+            if (result.Outcome is Verified or Restored or DiskVerified) Retire(journal);
             return result;
+        }
+
+        if (journal.Read<Pending>(Marker) is { } active)
+        {
+            if (active.Id == id)
+                return active.Actor == command.Actor && active.RequestHash == hash
+                    ? new(id, RecoveryRequired, "RecoveryRequired", null, null, null, null, true)
+                    : new(id, Conflict, "Conflict", false, null, null, null, true);
+            // The lease proves that the new operation has not been dispatched. Persist
+            // its rejection without retiring the interrupted operation or its evidence.
+            if (journal.Read<Final>(Receipt(active.Id)) == null)
+                return Finish(new(id, Conflict, "Conflict", false, null, null, null, true));
+            Retire(journal);
         }
 
         Plan plan;
