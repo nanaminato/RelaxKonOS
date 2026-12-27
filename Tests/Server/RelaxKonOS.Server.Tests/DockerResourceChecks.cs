@@ -167,13 +167,20 @@ internal static class DockerResourceChecks
         var acknowledged = interrupted with { Phase = "acknowledged" };
         var renamed = beforeRename with { Name = "occupied" };
         var acceptedFacts = DockerResolutionEndpoints.Describe(interrupted, renamed);
-        TestAssert.Assert(acceptedFacts is { Action: "rename", ObservedName: "occupied", ObservedState: "running" } &&
+        TestAssert.Assert(acceptedFacts is { Effect: "expected", Action: "rename", ObservedName: "occupied", ObservedState: "running" } &&
             acceptedFacts.Target.OperationId == interrupted.OperationId && acceptedFacts.ObservedId == id &&
             DockerResolutionEndpoints.Describe(interrupted, beforeRename) == null &&
             DockerResolutionEndpoints.Describe(interrupted, null) == null &&
             DockerResolutionEndpoints.Describe(acknowledged, renamed) == null &&
             DockerResolutionEndpoints.Describe(interrupted with { Phase = "reconcile" }, renamed) == acceptedFacts,
             "Only an unconfirmed operation with the reviewed effect can be closed manually.");
+        TestAssert.Assert(DockerResolutionEndpoints.Describe(interrupted, beforeRename, true) is { Effect: "unchanged" } &&
+            DockerResolutionEndpoints.Describe(interrupted, null, true) is { Effect: "diverged", ObservedState: "absent", ObservedId: null } &&
+            DockerResolutionEndpoints.Describe(interrupted, beforeRename with { Name = "other", Revision = "new" }, true)
+                is { Effect: "diverged", ObservedName: "other" } &&
+            DockerResolutionEndpoints.Describe(acknowledged, beforeRename, true) == null &&
+            DockerResolutionEndpoints.Describe(interrupted, renamed, true) == acceptedFacts,
+            "Only an unconfirmed record can accept a divergent observation after daemon turnover.");
         var resolved = interrupted with { Phase = "resolved", Finished = DateTimeOffset.UtcNow, Resolution = acceptedFacts };
         TestAssert.Assert(!resolved.Pending && !resolved.CanVerify(renamed) &&
             resolved.Receipt is { Phase: "resolved", Success: false, ProblemCode: "docker.current_state_accepted" } &&

@@ -25,7 +25,8 @@ public sealed record DockerChangeReview<TChange>(Guid OperationId, TChange Chang
 public sealed record DockerChangeCommit<TChange>(DockerChangeReview<TChange> Review, bool Confirmed);
 public sealed record DockerResolutionTarget(string Resource, Guid OperationId);
 public sealed record DockerResolution(DockerResolutionTarget Target, string Action, string Identity,
-    string ObservedState, string? ObservedId, string? ObservedName, string BeforeRevision, string CurrentRevision);
+    string ObservedState, string? ObservedId, string? ObservedName, string BeforeRevision, string CurrentRevision,
+    [property: System.Text.Json.Serialization.JsonRequired] string Effect);
 public sealed record DockerChangeReceipt(Guid OperationId, string Phase, bool Success, string ProblemCode);
 
 public sealed record DockerImageDto(string Id, string Repository, string Tag, string Size, string CreatedSince);

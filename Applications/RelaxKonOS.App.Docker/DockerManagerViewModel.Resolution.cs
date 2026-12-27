@@ -47,7 +47,9 @@ public sealed partial class DockerManagerViewModel
             bool Valid() => Current() && facts.Target == target && proof.OperationId == target.OperationId &&
                 proof.ExpiresAt > DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             if (!Valid()) return;
-            var message = text.Format("docker.resolution.message", target.Resource, facts.Action, facts.Identity,
+            if (facts.Effect is not ("expected" or "unchanged" or "diverged")) return;
+            var message = text.Get("docker.resolution." + facts.Effect) + Environment.NewLine + Environment.NewLine +
+                text.Format("docker.resolution.message", target.Resource, facts.Action, facts.Identity,
                 facts.ObservedState, facts.ObservedId ?? "—", facts.ObservedName ?? "—", facts.BeforeRevision,
                 facts.CurrentRevision, target.OperationId);
             if (!await confirm(message, text.Get("docker.resolution.accept")))

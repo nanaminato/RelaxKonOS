@@ -105,12 +105,17 @@ internal static class DockerResolutionEndpoints
             if (commit != null && !Proof.Authorized(grant, commit.Review, Now())) return Conflict();
             if (!record.RequiresResolution || !record.Before.Matches(record.Change)) return Conflict();
             if (!await current()) return Results.Forbid();
-            using var engine = LocalDockerInventoryReader.Open(grant.Endpoint);
+            using var engine = LocalDockerInventoryReader.Open(grant.Endpoint, trackProcess: true);
             if (record.Before is ImagePullSnapshot pull) engine.PullTarget = pull.Target;
             var after = await TSnapshot.InspectAsync(engine, grant, record.Change, ct);
-            var facts = Describe(record, after);
+            var replaced = record.DispatchProcess?.SupersededBy(engine.DaemonProcess) == true;
+            var facts = Describe(record, after, replaced);
             if (facts == null) return Conflict();
-            var revision = Proof.Hash(new { record.Owner, record.Target, record.Request, record.Phase, record.Created, facts });
+            var revision = Proof.Hash(new
+            {
+                record.Owner, record.Target, record.Request, record.Phase, record.Created, facts,
+                Replacement = facts.Effect == "expected" ? null : engine.DaemonProcess
+            });
             if (!await current()) return Results.Forbid();
             if (commit == null) return Results.Ok(Proof.IssueForOperation(grant, id, facts, revision, Now()));
             if (commit.Review.Change != facts || commit.Review.Revision != revision ||
@@ -122,12 +127,14 @@ internal static class DockerResolutionEndpoints
         }
     }
 
-    internal static DockerResolution? Describe<TChange, TSnapshot>(DockerChangeRecord<TChange, TSnapshot> record, TSnapshot? after)
+    internal static DockerResolution? Describe<TChange, TSnapshot>(DockerChangeRecord<TChange, TSnapshot> record, TSnapshot? after, bool replaced = false)
         where TChange : class
         where TSnapshot : class, IDockerChangeSnapshot<TChange, TSnapshot>
     {
-        if (!record.RequiresResolution || !record.Before.Matches(record.Change) ||
-            !record.Before.Verified(record.Change, after)) return null;
+        if (!record.RequiresResolution || !record.Before.Matches(record.Change)) return null;
+        var expected = record.Before.Verified(record.Change, after);
+        if (!expected && !replaced) return null;
+        var effect = expected ? "expected" : after?.Revision == record.Before.Revision ? "unchanged" : "diverged";
         // Never include the stored command, labels, mirror target, environment or archive.
         var (action, identity) = record.Change switch
         {
@@ -143,17 +150,19 @@ internal static class DockerResolutionEndpoints
         };
         var observed = after switch
         {
-            null or VolumeSnapshot { Vacant: true } => "absent",
+            null or VolumeSnapshot { Vacant: true } or ImageImportSnapshot { Vacant: true } or
+                ContainerCreationSnapshot { Vacant: true } or NetworkCreationSnapshot { Vacant: true } or
+                ImagePullSnapshot { LocalId: null } => "absent",
             ContainerSnapshot container => container.State,
             _ => "present"
         };
-        var observedId = after switch
+        var observedId = observed == "absent" ? null : after switch
         {
             null or VolumeSnapshot => null,
             ImagePullSnapshot image => image.LocalId,
             _ => after.Id
         };
         return new(new(TSnapshot.Kind, record.OperationId), action, identity, observed, observedId,
-            (after as ContainerSnapshot)?.Name, record.Before.Revision, after?.Revision ?? Proof.Hash(new { identity, observed }));
+            (after as ContainerSnapshot)?.Name, record.Before.Revision, after?.Revision ?? Proof.Hash(new { identity, observed }), effect);
     }
 }

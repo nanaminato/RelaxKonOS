@@ -207,5 +207,8 @@
     <string name="docker_resolution_accept">Accept current state</string>
     <string name="docker_resolution_empty">No operations on this device need manual review.</string>
     <string name="docker_resolution_accepted">Current state accepted and reservation released. The outcome of %1$s remains unknown.</string>
+    <string name="docker_resolution_expected">The current state matches the expected effect.</string>
+    <string name="docker_resolution_unchanged">The original daemon exited. The revision matches the one before the request. Check the resource before releasing the reservation.</string>
+    <string name="docker_resolution_diverged">The original daemon exited. The resource differs from both the expected result and the previous revision. Check it before releasing the reservation.</string>
     <string name="docker_resolution_facts">%1$s · %2$s\nTarget %3$s\nCurrent state %4$s\nResource ID %5$s\nName %6$s\nPrevious revision %7$s\nCurrent revision %8$s\nOperation %9$s\n\nAcceptance releases the reservation without repeating the command. It cannot establish success or ownership.</string>
 </resources>

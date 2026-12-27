@@ -56,6 +56,7 @@ public sealed class RemoteDockerClient(HttpClient http, IAuthSession session) : 
     {
         var proof = await SendAsync<DockerChangeReview<DockerResolution>>(HttpMethod.Post, DockerApiRoutes.ResolutionReview, target, cancellationToken);
         return proof.OperationId == target.OperationId && proof.Change?.Target == target &&
+            proof.Change.Effect is "expected" or "unchanged" or "diverged" &&
             proof.Change.BeforeRevision is { Length: 64 } && proof.Change.CurrentRevision is { Length: 64 } &&
             proof.Revision is { Length: 64 } && proof.ReviewId is { Length: 64 } &&
             proof.ExpiresAt > DateTimeOffset.UtcNow.ToUnixTimeSeconds() &&

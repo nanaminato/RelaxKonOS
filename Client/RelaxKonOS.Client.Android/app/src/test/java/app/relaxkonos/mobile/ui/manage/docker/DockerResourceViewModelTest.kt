@@ -44,7 +44,7 @@ class DockerResourceViewModelTest {
         val proof = (repository.review(owner, null, change) as ApiResult.Success).value
         val marker = journal.begin(owner, change.copy(review = proof))
         val target = DockerResolutionTarget("volume", marker.markerId)
-        val review = DockerResolutionReview(target, "create", "review-data", "present", null, null,
+        val review = DockerResolutionReview(target, "create", "review-data", "present", null, null, "unchanged",
             "a".repeat(64), "b".repeat(64), "c".repeat(64), System.currentTimeMillis() / 1000 + 300, "d".repeat(64))
         var calls = 0
         gateway.onDockerPending = { ApiResult.Success(listOf(target)) }

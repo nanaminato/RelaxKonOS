@@ -316,6 +316,11 @@ private fun DockerResolutionActions(model: DockerResourceViewModel, snapshot: Do
         AlertDialog(onDismissRequest = dismiss, title = { Text(stringResource(R.string.docker_resolution_review)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(stringResource(when (review.effect) {
+                        "expected" -> R.string.docker_resolution_expected
+                        "unchanged" -> R.string.docker_resolution_unchanged
+                        else -> R.string.docker_resolution_diverged
+                    }))
                     Text(stringResource(R.string.docker_resolution_facts, review.target.resource, review.action, review.identity,
                         review.observedState, review.observedId ?: "—", review.observedName ?: "—", review.beforeRevision,
                         review.currentRevision, review.target.operationId))

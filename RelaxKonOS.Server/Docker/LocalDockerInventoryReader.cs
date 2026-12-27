@@ -13,6 +13,7 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
     private readonly string endpoint;
     private readonly HttpClient http;
     private int disconnected;
+    internal DockerProcessStamp? DaemonProcess { get; private set; }
 
     internal static bool Supports(string selected) =>
         OperatingSystem.IsLinux() && selected == "unix:///var/run/docker.sock" ||
@@ -51,19 +52,24 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
         return await new DockerEngineObservation(reader, TimeProvider.System).ObserveAsync(grant, ct);
     }
 
-    internal static LocalDockerInventoryReader Open(string endpoint)
+    internal static LocalDockerInventoryReader Open(string endpoint, bool trackProcess = false)
     {
         if (OperatingSystem.IsLinux() && endpoint == "unix:///var/run/docker.sock")
-            return new(endpoint, async ct =>
+        {
+            LocalDockerInventoryReader? reader = null;
+            reader = new(endpoint, async ct =>
             {
                 var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
                 try
                 {
                     await socket.ConnectAsync(new UnixDomainSocketEndPoint("/var/run/docker.sock"), ct);
+                    if (trackProcess) reader!.DaemonProcess = DockerProcessStamp.Capture(socket);
                     return new NetworkStream(socket, ownsSocket: true);
                 }
                 catch { socket.Dispose(); throw; }
             });
+            return reader;
+        }
         if (OperatingSystem.IsWindows() && endpoint == "npipe:////./pipe/docker_engine")
             return new(endpoint, async ct =>
             {

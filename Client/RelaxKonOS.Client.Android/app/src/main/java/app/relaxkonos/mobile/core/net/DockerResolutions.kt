@@ -13,11 +13,12 @@ data class DockerResolutionTarget(val resource: String, val operationId: String)
 
 data class DockerResolutionReview(val target: DockerResolutionTarget, val action: String, val identity: String,
     val observedState: String, val observedId: String?, val observedName: String?,
-    val beforeRevision: String, val currentRevision: String, val revision: String, val expiresAt: Long, val reviewId: String) {
+    val effect: String, val beforeRevision: String, val currentRevision: String, val revision: String, val expiresAt: Long, val reviewId: String) {
+    init { require(effect in setOf("expected", "unchanged", "diverged")) }
     internal fun body(): JsonBody {
         val facts = JsonBody().objectField("target", target.body()).string("action", action).string("identity", identity)
             .string("observedState", observedState).string("observedId", observedId).string("observedName", observedName)
-            .string("beforeRevision", beforeRevision).string("currentRevision", currentRevision)
+            .string("effect", effect).string("beforeRevision", beforeRevision).string("currentRevision", currentRevision)
         val proof = JsonBody().string("operationId", target.operationId).objectField("change", facts)
             .string("revision", revision).raw("expiresAt", expiresAt.toString()).string("reviewId", reviewId)
         return JsonBody().objectField("review", proof).bool("confirmed", true)
@@ -38,7 +39,7 @@ internal object DockerResolutionWire {
         return DockerResolutionReview(expected, field("action"), field("identity"), field("observedState"),
             if (facts.isNull("observedId")) null else field("observedId"),
             if (facts.isNull("observedName")) null else field("observedName"),
-            field("beforeRevision"), field("currentRevision"), json.getString("revision"), json.getLong("expiresAt"),
+            field("effect"), field("beforeRevision"), field("currentRevision"), json.getString("revision"), json.getLong("expiresAt"),
             json.getString("reviewId")).also {
                 require(it.expiresAt > System.currentTimeMillis() / 1000)
                 require(listOf(it.beforeRevision, it.currentRevision, it.revision, it.reviewId).all { value -> value.length == 64 })

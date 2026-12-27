@@ -207,5 +207,8 @@
     <string name="docker_resolution_accept">現在の状態を受け入れる</string>
     <string name="docker_resolution_empty">この端末に手動確認が必要な操作はありません。</string>
     <string name="docker_resolution_accepted">現在の状態を受け入れ、予約を解除しました。元の操作 %1$s の成否は不明です。</string>
+    <string name="docker_resolution_expected">現在の状態は想定した結果と一致します。</string>
+    <string name="docker_resolution_unchanged">元のデーモンは終了しました。リビジョンは変更前と同じです。予約を解除する前に確認してください。</string>
+    <string name="docker_resolution_diverged">元のデーモンは終了しました。現在の状態は想定した結果とも変更前のリビジョンとも異なります。予約を解除する前に確認してください。</string>
     <string name="docker_resolution_facts">%1$s · %2$s\n対象 %3$s\n現在の状態 %4$s\nリソース ID %5$s\n名前 %6$s\n変更前のリビジョン %7$s\n現在のリビジョン %8$s\n操作番号 %9$s\n\n受け入れると予約を解除します。コマンドは再送されません。元の操作の成功や所有権は証明できません。</string>
 </resources>

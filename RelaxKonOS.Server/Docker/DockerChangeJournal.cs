@@ -12,6 +12,7 @@ internal sealed record DockerChangeRecord<TChange, TSnapshot>(Guid OperationId, 
     where TChange : class
     where TSnapshot : class, IDockerChangeSnapshot<TChange, TSnapshot>
 {
+    public DockerProcessStamp? DispatchProcess { get; init; }
     internal string? CreationTarget { get; init; }
     public DockerResolution? Resolution { get; init; }
     internal bool RequiresResolution => Phase is "dispatching" or "reconcile";
@@ -102,7 +103,8 @@ internal sealed class DockerChangeJournal<TChange, TSnapshot>(IConfiguration con
             record.Pending != row.GetBoolean(2) || record.Phase is not ("dispatching" or "reconcile" or "acknowledged" or "verified" or "refused" or "resolved") ||
             (record.Phase == "resolved") != (record.Resolution != null) ||
             record.Resolution is { } resolution && (resolution.Target != new DockerResolutionTarget(TSnapshot.Kind, id) ||
-                resolution.BeforeRevision != record.Before.Revision || record.Finished == null))
+                resolution.BeforeRevision != record.Before.Revision || record.Finished == null ||
+                resolution.Effect is not ("expected" or "unchanged" or "diverged")))
             throw new InvalidDataException();
         return record;
     }

@@ -391,7 +391,7 @@ internal static class DockerSubmissionChecks
         string shown = "";
         vm.RequestResolutionConfirmationAsync = (message, _) => { shown = message; return Task.FromResult(true); };
         Review();
-        Check(shown.Contains(stub.ResolutionTarget.OperationId.ToString()) && shown.Contains("renamed") && shown.Contains("running") &&
+        Check(shown.Contains(text.Get("docker.resolution.diverged")) && shown.Contains(stub.ResolutionTarget.OperationId.ToString()) && shown.Contains("renamed") && shown.Contains("running") &&
               stub.Acceptances == 1 && stub.ContainerLookups.SequenceEqual([stub.ResolutionTarget.OperationId]) &&
               stub.ContainerWrites.Count == 0 && vm.PendingResolutions.Count == 0 &&
               vm.ResolutionStatus.Resolve().Contains(stub.ResolutionTarget.OperationId.ToString()),
@@ -720,7 +720,7 @@ public class DockerSubmissionStub : DispatchProxy
         if (method.Name == "ReviewResolutionAsync")
             return Task.FromResult(new DockerChangeReview<DockerResolution>(ResolutionTarget.OperationId,
                 new(Mismatch ? ResolutionTarget with { Resource = "network" } : ResolutionTarget, "rename", "abc", "running", "abc", "renamed",
-                    new string('1', 64), new string('2', 64)), new string('3', 64),
+                    new string('1', 64), new string('2', 64), "diverged"), new string('3', 64),
                 DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds(), new string('4', 64)));
         if (method.Name == "ApplyResolutionAsync")
         {

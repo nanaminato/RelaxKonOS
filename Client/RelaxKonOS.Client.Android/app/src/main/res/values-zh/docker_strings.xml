@@ -207,5 +207,8 @@
     <string name="docker_resolution_accept">接受当前状态</string>
     <string name="docker_resolution_empty">本设备没有待人工核实的操作。</string>
     <string name="docker_resolution_accepted">已接受当前状态并解除占用。原操作 %1$s 是否成功仍未知。</string>
+    <string name="docker_resolution_expected">当前状态符合预期。</string>
+    <string name="docker_resolution_unchanged">原引擎已退出。当前修订与变更前相同，未观察到预期效果。请核对后再解除占用。</string>
+    <string name="docker_resolution_diverged">原引擎已退出。当前状态与预期不同，也已偏离变更前修订。请核对后再解除占用。</string>
     <string name="docker_resolution_facts">%1$s · %2$s\n目标 %3$s\n当前状态 %4$s\n资源 ID %5$s\n名称 %6$s\n变更前修订 %7$s\n当前修订 %8$s\n操作号 %9$s\n\n接受后解除占用。此操作不会重发指令，也无法证明原操作成功或资源归属。</string>
 </resources>

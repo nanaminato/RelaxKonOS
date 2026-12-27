@@ -108,7 +108,7 @@ internal static class DockerChangeEndpoints
                     if (!DockerChangeProof<TChange>.Authorized(grant, commit.Review, Now())) return Conflict();
                 }
 
-                using var engine = LocalDockerInventoryReader.Open(grant.Endpoint);
+                using var engine = LocalDockerInventoryReader.Open(grant.Endpoint, trackProcess: commit != null);
                 if (change is DockerProxyChange) engine.Proxy = services.GetRequiredService<DockerProxyService>();
                 if (change is DockerEngineChange) engine.Lifecycle = services.GetRequiredService<DockerEngineControlService>();
                 if (change is DockerImageImport import)
@@ -138,7 +138,8 @@ internal static class DockerChangeEndpoints
                 }
                 if (before.Revision != commit.Review.Revision || !DockerChangeProof<TChange>.Authorized(grant, commit.Review, Now()))
                     return Conflict();
-                var record = DockerChangeRecord<TChange, TSnapshot>.Create(grant, commit.Review, before);
+                var record = DockerChangeRecord<TChange, TSnapshot>.Create(grant, commit.Review, before)
+                    with { DispatchProcess = engine.DaemonProcess };
                 using var lease = HostOperationLease.TryEnter("Docker" + DockerChangeJournal<TChange, TSnapshot>.Resource, record.OperationId);
                 if (lease == null || !await journal.SaveAsync(record, ct))
                     return DockerEndpoints.Problem("docker.engine_busy", 409);
