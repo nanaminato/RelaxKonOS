@@ -3612,3 +3612,32 @@ Windows 11 Home 隔离虚拟机 nanami。通过已核对主机指纹的 SSH 直�
 | database285-send2.log | `96f0b2c10a3f975dd7f3331d36d69fdcec25dedcda8abae303a926397cf60082` |
 | database285-live1.log | `20240aa254a19985a832578ecd9a82a10f04c7614416b71898dc64e07abfebb2` |
 | database285-cleanup2.log | `a7e64021a65de6a25f0accf037566de50d3d1f12309e391ed3da080a05d4e0ba` |
+
+<a id="database-module-286"></a>
+
+### 数据库 · 第 286 轮 Linux 系统版独立模块接管与在线回退 · 2026-12-28
+
+[复现步骤](../../Tests/PostgreSql/README.md#signed-database-modulehost-lifecycle-on-a-private-linux-system)及[测试脚本](../../Tests/Server/database-module-live.py)分两次提交，分别为 `45087ac9d` 和 `7e96a855b`。沿用第 284 轮 linux-x64 发布物，Server ZIP SHA-256 为 `bbb428c45ea4f13932231314b151e4d1d946417942b8d09194ecf9ed2fef62fb`。在临时 Ubuntu 24.04 系统根用正式固定启动器、非 root Core、独立 Helper 和真实 PAM 验证。仅为该启动创建只授权数据库模块的签名测试源，使用官方提供方策略，签名后移除临时私钥。未向正式目录发布或改变宿主信任。
+
+| 签名包 | 最后一次桌面联调的操作号 | 安装与核验结果 |
+| --- | --- | --- |
+| 1.0.0 | `f9a589a9-5a89-40a1-94b7-42ee2e34f90c` | 从随附模块切换到独立入口。上传和计划应用返回 AwaitingRestart。受测 Core 与 Helper 重启后原回执为 Succeeded，独立模块报告运行且健康，MySQL 状态和两种真实 SQL 查询可用。 |
+| 1.0.1 | `734b60ae-30f0-4699-942a-627367355d37` | 仅发布新版本数据库观察程序集，包计划应用成功。模块清单、运行版本、健康和摘要一致。旧连接返回 409，新连接读回授权表。 |
+| 1.0.2 | `7f09a434-457a-4da9-bf7c-4a705cc96700` | 专用的不健康测试入口，回执为 Failed，问题码 `module-host-update-rolled-back`。原 1.0.1 恢复运行，旧连接返回 409，重新连接后 MySQL 状态、MySQL 表和 PostgreSQL 表均可读。 |
+
+每次重复应用同一包计划都返回原操作号。1.0.0 与 1.0.1 使用同一功能代码的不同程序集版本，发布目录中的数据库入口 DLL 摘要分别为 `7eb2862ed6b6ec662c1643257f4103bfc5a1ffdae61b8f2db6080b335b8b4d89`、`a8ac07747d930cad2b58eae9237060270ef4b84abca8c3cbc812ba310f2bcd43`。三份包的实际归档摘要随每轮签名记录在日志里。含三套发布目录与启动器的传输 ZIP 摘要为 `bcc51862d7d4da984b45d5e0895c125c72991d1c7f0fe0ae78c43c21ba8ba275`。
+
+- 通过管理计划停止和重启 1.0.0。停用期间原生清单和 MySQL 状态返回 503，重启后拒绝旧引用。首次脚本在操作处于 Applying 时提前判失败，修订后按原操作号轮询至终态。
+- 在线更新与回退期间分别成功采样 5 次与 8 次书签和代理订阅。Core、Helper 和四个原生数据库进程均保持运行，四份 SQL 标记值不变。回退后再次重启受测 Core 和 Helper，1.0.1 仍为生效版本，三份包回执可查。
+- 撤销当前包的代码信任后，清单、旧连接读取和 MySQL 状态均返回 503。重新授权未恢复原代次。显式重启后旧连接返回 409，两种表清单重新可读。Windows 桌面 SDK 与视图模型随后经 PAM 验证两种清单及撤权清除。宿主受监测服务 PID 不变。
+- 本轮覆盖独立观察模块。未测试受管数据库正向接回、数据库引擎本身的版本升级、物理掉电或 Android。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| database286-base.log | `b44ee9db125724af9dbc1fbcfa2f9fa78b143ec24255d88f78d840f2d4cac787` |
+| database286-publish.log | `401e8d183a8ea23e6a4f7e70dff9d9491258fb1e2065b9327eaded984fd132f2` |
+| database286-negative.log | `9e6e9cf1035049b318adc1c86f009a203fa23dde051976f270f17555d2d99bdf` |
+| database286-live1.log | `5631e198c24921253ef377b864df71982a4d1ebd3a03817f2e81bc7d04d9d49b` |
+| database286-live2.log | `636ceb33c4a7c392ce3fe65f01002c1a6798616aede8cd0b4141213fc370d7b1` |
+| database286-live3.log | `396177cd3fd487c369a0f1aa24e2c7b6db46c3608b124d3da4055891a55c274c` |
+| database286-desktop.log | `9a749352e20bb81d1b3a4fa002bfff866cf73032f875fac08f8f8dd296174f24` |
