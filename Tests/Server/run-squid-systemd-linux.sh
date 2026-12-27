@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run as root on the Ubuntu test host. Arguments are extracted Ubuntu systemd-nspawn
 # and an installed release directory containing server/ and privileged-helper/.
+# For fixture nginx, use a fresh boot per final interruption (fourth argument http or https).
 set -euo pipefail
 test "$(id -u)" = 0
 nspawn=$(realpath -- "$1")
@@ -83,6 +84,11 @@ if [[ $fixture == nginx || $fixture == samba ]]; then
         printf 'rkserver ALL=(root) NOPASSWD: /opt/privileged-helper/RelaxKonOS.PrivilegedHelper --user-execution\n' >>"$root/etc/sudoers"
     else
         touch "$root/opt/nginx-fixture"
+        case ${4:-http} in
+            http) ;;
+            https) touch "$root/opt/nginx-https-interrupt" ;;
+            *) exit 64 ;;
+        esac
         mkdir -m 0700 "$root/etc/nginx/tls"
         for name in site control unrelated; do
             sans=DNS:original.example.test,DNS:changed.example.test,DNS:control.example.test

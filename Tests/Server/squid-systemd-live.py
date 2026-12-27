@@ -632,15 +632,22 @@ with open('/opt/reload-phases', 'a') as f:
     assert len(handshakes) >= 36 and set(handshakes) == {'.'}, 'expected fresh TLS handshakes'
     assert not any(Path('/run').glob('nginx-check-*'))
     check('HTTPS both port changes preserved TLS directives, same master, six SNI leaf and body checks, replay')
-    service('stop')
-    entry.write_bytes(initial)
-    original = plain
-    target.write_bytes(original)
-    default.write_bytes(fallback)
-    policy['Tls'] = None
-    rules.write_text(json.dumps(policy))
-    service('start')
-    pid = service('show','-p','MainPID','--value')
+    # A pending operation prevents any new commits. Use a fresh boot per interruption mode.
+    secure_interrupt = Path('/opt/nginx-https-interrupt').exists()
+    if secure_interrupt:
+        probe = https
+        tls_files = {p: (p.stat().st_ino, hashlib.sha256(p.read_bytes()).digest()) for p in material.iterdir()}
+    else:
+        probe = fetch
+        service('stop')
+        entry.write_bytes(initial)
+        original = plain
+        target.write_bytes(original)
+        default.write_bytes(fallback)
+        policy['Tls'] = None
+        rules.write_text(json.dumps(policy))
+        service('start')
+        pid = service('show','-p','MainPID','--value')
 
     # Leave a deterministic window between the distribution reload and systemctl returning.
     drop.write_text('[Service]\nExecReload=/usr/bin/sleep 5\n')
@@ -663,14 +670,16 @@ with open('/opt/reload-phases', 'a') as f:
     for _ in range(200):
         if (ledger/'pending').is_file() and target.read_bytes() != original:
             try:
-                fetch(policy['Second'], site)
-                fetch(policy['First'], control)
+                probe(policy['Second'], site, 18084)
+                probe(policy['First'], control, 18084)
                 break
-            except AssertionError:
+            except (AssertionError, ssl.SSLCertVerificationError):
                 pass
         time.sleep(.05)
     else:
         raise AssertionError('no reload window')
+    children = Path(f'/proc/{pid}/task/{pid}/children')
+    daemon_workers = set(children.read_text().split())
     core,daemon = processes
     daemon.kill()
     daemon.wait(timeout=8)
@@ -692,9 +701,21 @@ with open('/opt/reload-phases', 'a') as f:
     again, replacement = review('running',policy['First'])
     assert api(again,replacement)['outcome'] == 'unconfirmed'
     assert target.stat().st_ino == inode and (ledger/'pending').is_file()
-    fetch(policy['Second'],site)
+    for port in (18084, 18085):
+        probe(policy['First'], control, port)
+        probe(policy['Second'], site if port == 18084 else control, port)
+        probe(policy['DefaultHost'], control, port)
     assert service('show','-p','MainPID','--value') == pid
-    check('Helper SIGKILL during reload leaves encrypted evidence, no retry, new change blocked')
+    workers = set(children.read_text().split())
+    assert len(workers) == 2 and workers.issubset(daemon_workers)
+    assert api(route + '/operations/' + request['operationId']) == uncertain
+    if secure_interrupt:
+        assert all(value not in (ledger/'pending').read_bytes()
+                   for value in (b'/etc/nginx/tls/', b'PRIVATE KEY', policy['Tls']['Site']['LeafSha256'].encode()))
+        assert tls_files == {p: (p.stat().st_ino, hashlib.sha256(p.read_bytes()).digest()) for p in material.iterdir()}
+        check('HTTPS Helper SIGKILL: pending encrypted, six SNI routes and key files intact, new change blocked')
+    else:
+        check('HTTP Helper SIGKILL: pending encrypted, six routes intact, new change blocked')
 
 
 
