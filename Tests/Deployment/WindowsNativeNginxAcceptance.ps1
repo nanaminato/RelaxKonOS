@@ -36,7 +36,7 @@ function Install-FixturePlatform {
     $null = Assert-FixtureServer
     return $fresh.installationId
 }
-function Test-DisabledNginxEdits([string]$Instance) {
+function Test-NativeNginxEdits([string]$Instance, [bool]$Online) {
     $recovery = Join-Path $env:ProgramData 'RelaxKonOS-NginxNative'
     if (Test-Path -LiteralPath $recovery) { throw 'Existing Nginx journal.' }
     $policy = "$homePath\conf\relaxkonos-publish.json"
@@ -67,8 +67,37 @@ http {
                  else { @{kind='listenPort';fieldRef=$row.listeners[0].fieldRef;port=$Port} }
         $intent = @{kind='update';siteRef=$row.siteRef;expectedRevision=$row.revision;changes=@($patch)}
         $preview = Invoke-FixtureRequest "$endpoint/preview" $intent
-        if ($preview.requiresReload -or !$preview.reviewId -or $preview.expectedRevision -cne $row.revision) { throw 'Unexpected review.' }
+        if ($preview.requiresReload -ne $Online -or !$preview.reviewId -or $preview.expectedRevision -cne $row.revision) { throw 'Unexpected review.' }
         return @{intent=$intent;reviewId=$preview.reviewId;operationId=[guid]::NewGuid().ToString('D')}
+    }
+    function Assert-LiveRoutes([string]$ActiveHost, [int]$ActivePort) {
+        if ($running.HasExited -or [int](Get-Content -LiteralPath $pidFile) -ne $running.Id) { throw 'Master changed.' }
+        foreach ($address in $rules.First,$rules.Second,$rules.DefaultHost) {
+            foreach ($listen in $rules.Port,$rules.AlternatePort) {
+                $body = if ($address -eq $ActiveHost -and $listen -eq $ActivePort) { 'site' } else { 'fallback' }
+                $response = Invoke-WebRequest -NoProxy -TimeoutSec 3 -MaximumRedirection 0 -Uri "http://127.0.0.1:$listen/relaxkonos-probe" -Headers @{Host=$address}
+                if ([Text.Encoding]::ASCII.GetString($response.RawContentStream.ToArray()) -cne $body) { throw 'Unexpected live binding.' }
+            }
+        }
+    }
+    function Get-DirectWorker {
+        $workers = @(Get-CimInstance Win32_Process -Filter "Name='nginx.exe' AND ParentProcessId=$($running.Id)")
+        if ($workers.Count -ne 1 -or $workers[0].ExecutablePath -ne $exe) { throw 'Expected one direct worker.' }
+        return $workers[0].ProcessId
+    }
+    function Confirm-LiveEdit($Request, [string]$Expected, [string]$Domain, [int]$ExpectedPort) {
+        $old = Get-DirectWorker
+        $result = Invoke-FixtureRequest $endpoint $Request
+        if ($result.outcome -cne 'verified' -or $result.operationId -ne $Request.operationId -or !$result.switched -or
+            !$result.validationPassed -or !$result.reloadConfirmed -or !$result.probePassed) { throw "Unexpected apply outcome $($result.outcome)" }
+        $next = Get-DirectWorker
+        Assert-LiveRoutes $Domain $ExpectedPort
+        $again = Invoke-FixtureRequest $endpoint $Request
+        $read = Invoke-FixtureRequest "$native/operations/$($Request.operationId)"
+        if ($old -eq $next -or (Get-DirectWorker) -ne $next -or ($result | ConvertTo-Json) -cne ($again | ConvertTo-Json) -or
+            ($result | ConvertTo-Json) -cne ($read | ConvertTo-Json) -or (Get-Acl -LiteralPath $config).Sddl -cne $rights -or
+            [IO.File]::ReadAllText($config) -cne $Expected) { throw 'Online receipt or worker changed.' }
+        Write-Output "PASS online $($Request.intent.changes[0].kind) $($Request.operationId) master=$($running.Id) worker=$old->$next six routes, replay, ACL and exact configuration"
     }
     function Confirm-Edit($Request, [string]$Expected) {
         $result = Invoke-FixtureRequest $endpoint $Request
@@ -213,13 +242,40 @@ http {
             (Get-Service nginx).Status -ne 'Stopped') { throw 'Unexpected reconciliation receipt.' }
         Write-Output "PASS Windows $($final.outcome) $id, mismatch denied, idempotent CLI and API replay, unchanged ACL and stopped service"
     }
-    [IO.File]::WriteAllText($config, $original)
-    $rights = (Get-Acl -LiteralPath $config).Sddl
-    $null = Read-Offer $false
+    $running = $null
+    $savedConfig = [IO.File]::ReadAllBytes($config)
+    $reloadPolicy = "$homePath\conf\relaxkonos-reload.json"
     $journal = New-Item -Path $recovery -ItemType Directory
     try {
         Set-Acl -LiteralPath $recovery -AclObject $acl
+        [IO.File]::WriteAllText($config, $original)
+        $rights = (Get-Acl -LiteralPath $config).Sddl
+        if ($Online) {
+            foreach ($number in $rules.Port,$rules.AlternatePort) {
+                $testPort = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,$number)
+                try { $testPort.Start() } finally { $testPort.Stop() }
+            }
+            foreach ($name in 'site','fallback') {
+                $null = New-Item -ItemType Directory -Path "$homePath\$name"
+                [IO.File]::WriteAllText("$homePath\$name\relaxkonos-probe",$name)
+            }
+            $running = Start-Process -WindowStyle Hidden -WorkingDirectory $homePath -FilePath $exe -ArgumentList $arguments -PassThru
+            for ($index = 0; $index -lt 50; $index++) {
+                try { Assert-LiveRoutes $rules.First $rules.Port; break }
+                catch { if ($running.HasExited -or $index -eq 49) { throw }; Start-Sleep -Milliseconds 120 }
+            }
+            $inventory = Invoke-FixtureRequest "$native/discover" @{}
+            if ($inventory.summary.outcome -ne 'complete' -or $inventory.items.Count -ne 1) { throw 'Incomplete online inventory.' }
+            $endpoint = "$native/$($inventory.items[0].instanceRef)/sites"
+        }
+        $null = Read-Offer $false
         [IO.File]::WriteAllText($policy, ($rules | ConvertTo-Json -Compress))
+        if ($Online) {
+            $null = Read-Offer $false
+            $markers = @{ ControlSha256=(Get-FileHash "$homePath\fallback\relaxkonos-probe").Hash.ToLowerInvariant()
+                          SiteSha256=(Get-FileHash "$homePath\site\relaxkonos-probe").Hash.ToLowerInvariant() }
+            [IO.File]::WriteAllText($reloadPolicy, ($markers | ConvertTo-Json -Compress))
+        }
         $stale = New-Review $rules.Second
         if (!$ExerciseManagement) {
             Invoke-FixtureRequest $endpoint $stale 403 'webserver.elevation_required'
@@ -248,6 +304,30 @@ http {
         [IO.File]::WriteAllText($policy, ($rules | ConvertTo-Json -Compress))
         Write-Output 'PASS no-policy read-only, stale config conflict and changed binary pin denied'
         $renamed = $original.Replace($rules.First,$rules.Second)
+        if ($Online) {
+            $move = $renamed.Replace("18280; server_name $($rules.Second)", "18281; server_name $($rules.Second)")
+            $staleWorker = New-Review $rules.Second
+            $prior = Get-DirectWorker
+            & $exe @arguments -s reload
+            if ($LASTEXITCODE) { throw 'External reload failed.' }
+            for ($index = 0; $index -lt 60; $index++) {
+                Start-Sleep -Milliseconds 125
+                try { if ((Get-DirectWorker) -ne $prior) { break } } catch {}
+            }
+            if ($index -eq 60) { throw 'External reload not observed.' }
+            Invoke-FixtureRequest $endpoint $staleWorker 409
+            Assert-LiveRoutes $rules.First $rules.Port
+            $drift = New-Review $rules.Second
+            try {
+                [IO.File]::WriteAllText("$homePath\site\relaxkonos-probe",'changed')
+                Invoke-FixtureRequest $endpoint $drift 409
+            } finally { [IO.File]::WriteAllText("$homePath\site\relaxkonos-probe",'site') }
+            if ([IO.File]::ReadAllText($config) -cne $original) { throw 'Unexpected change after drift.' }
+            Write-Output 'PASS online worker replacement and HTTP response drift both invalidated review'
+            Confirm-LiveEdit (New-Review $rules.Second) $renamed $rules.Second $rules.Port
+            Confirm-LiveEdit (New-Review '' 18281) $move $rules.Second $rules.AlternatePort
+            return
+        }
         Confirm-Edit (New-Review $rules.Second) $renamed
         $moved = $renamed.Replace("18280; server_name $($rules.Second)", "18281; server_name $($rules.Second)")
         Confirm-Edit (New-Review '' 18281) $moved
@@ -260,6 +340,19 @@ http {
         }
         if ((Test-Path "$recovery\pending") -or (Get-ChildItem $recovery -Directory)) { throw 'Operation still pending.' }
     } finally {
+        if ($Online) {
+            if ($running -and !$running.HasExited) {
+                if ($running.Path -ne $exe -or [int](Get-Content -LiteralPath $pidFile) -ne $running.Id) { throw 'Unverified live master.' }
+                & $exe @arguments -s quit
+                if ($LASTEXITCODE -or !$running.WaitForExit(15000)) { throw 'Online master did not exit.' }
+            }
+            if (!(Test-Path "$recovery\pending")) {
+                [IO.File]::WriteAllBytes($config, $savedConfig)
+                foreach ($file in $policy,$reloadPolicy) {
+                    if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
+                }
+            }
+        }
         if ($ExerciseNativeNginxRecovery -and (Test-Path "$recovery\pending")) {
             Write-Warning 'Leaving pending recovery evidence with its stopped fixture.'
         } elseif ($journal.FullName -cne $recovery -or (Test-Path "$recovery\pending") -or
@@ -458,6 +551,7 @@ try {
     if ($LASTEXITCODE -or !$master.WaitForExit(15000)) { throw 'First master did not stop.' }
     $unresolved = Invoke-FixtureRequest $native
     if ($unresolved.summary.outcome -cne 'unavailable' -or $unresolved.items.Count) { throw 'Missing launch evidence treated as empty.' }
+    if ($ExerciseNativeNginxWrites) { Test-NativeNginxEdits '' $true }
     $definition = '"C:\nginx\nginx.exe" -p C:/nginx/ -c conf/nginx.conf'
     $registration = New-Service -Name nginx -BinaryPathName $definition -StartupType Disabled
     try {
@@ -471,7 +565,7 @@ try {
         if ($disk.items.Count -ne 2 -or !$disk.revision -or $disk.items[1].names[0].value -cne 'next.example.test' -or
             (Get-Process nginx -ErrorAction SilentlyContinue)) { throw 'Stopped definition did not resolve from disk.' }
         Write-Output 'PASS absent launch evidence unavailable, stopped SCM definition verified, stale running reference refused.'
-        if ($ExerciseNativeNginxWrites) { Test-DisabledNginxEdits $stopped.items[0].instanceRef }
+        if ($ExerciseNativeNginxWrites) { Test-NativeNginxEdits $stopped.items[0].instanceRef $false }
     } finally {
         $currentService = Get-CimInstance Win32_Service -Filter "Name='nginx'"
         if ($currentService.PathName -cne $definition -or $currentService.State -ne 'Stopped') { throw 'Test registration changed.' }
