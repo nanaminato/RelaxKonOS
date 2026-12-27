@@ -10,6 +10,7 @@ param(
     [guid]$TransferTarget,
     [pscredential]$RevocationCredential,
     [pscredential]$AlertCredential,
+    [switch]$InterruptAttempt,
     [switch]$ConfirmMachineChanges
 )
 $ErrorActionPreference = 'Stop'
@@ -21,7 +22,8 @@ $module = "$data\server\module-management\state.json"
 $policyPath = 'HKLM:\SOFTWARE\Policies\RelaxKonOS'
 $dbFile = "$data\server\relaxkonos.db"
 $transferring = $PSBoundParameters.ContainsKey("TransferTarget")
-if (($AlertCredential -and ($transferring -or $VerifyNginx -or !$record.listenUrl.StartsWith('https://'))) -or
+if (($InterruptAttempt -and !$AlertCredential) -or
+    ($AlertCredential -and ($transferring -or $VerifyNginx -or !$record.listenUrl.StartsWith('https://'))) -or
     ($RevocationCredential -and (!$transferring -or !$record.listenUrl.StartsWith('https://'))) -or
     ($transferring -and ($VerifyNginx -or ![Console]::IsInputRedirected -or $TransferTarget -eq [guid]::Empty)) -or
     !$ConfirmMachineChanges -or ![Environment]::Is64BitProcess -or $record.installationId -cne $ExpectedInstallationId -or
@@ -136,6 +138,15 @@ function Invoke-RenewalAlertCheck {
         $refreshToken = Connect-CertificateFixture $AlertCredential
         try {
             $opened = Wait-RenewalAlerts
+            if ($InterruptAttempt) {
+                $saved = @(Get-Content -Raw -LiteralPath $ledger | ConvertFrom-Json)
+                if ($saved.Count -ne 1 -or $saved[0].operationId -ne $entry.operationId -or $saved[0].pendingAttempt -or
+                    (Sql 'SELECT COUNT(*) FROM certificate_renewal_attempts') -ne 1 -or
+                    (Sql "SELECT operation_id FROM certificate_renewal_attempts WHERE $condition") -ne $entry.operationId) {
+                    throw 'Core did not complete the interrupted attempt.'
+                }
+                Write-Output 'PASS Core committed the original failure once and cleared its checkpoint'
+            }
             Write-Output 'PASS both renewal alerts open for the failed operation after Core restart'
             $route = "certificates/$certificate/renew"
             $key = [guid]::NewGuid().ToString('D')
@@ -319,7 +330,7 @@ try {
         listenAddress = '127.0.0.1:14000'; managementListenAddress = '127.0.0.1:15000'
         certificate = 'server.pem'; privateKey = 'server.key'; httpPort = 5002; tlsPort = 5001
         retryAfter = @{authz=1; order=1}
-        profiles = @{default=@{description='Short-lived test certificate'; validityPeriod=$(if ($transferring) { 360 } elseif ($VerifyNginx) { 190 } elseif ($https) { 160 } else { 110 })}}
+        profiles = @{default=@{description='Short-lived test certificate'; validityPeriod=$(if ($transferring) { 360 } elseif ($VerifyNginx) { 190 } elseif ($InterruptAttempt) { 174 } elseif ($https) { 160 } else { 110 })}}
     }}
     $settings | ConvertTo-Json -Depth 6 | Set-Content "$run\pebble.json"
     $processes += Start-Process "$run\pebble-challtestsrv-windows-amd64\windows\amd64\pebble-challtestsrv.exe" -WindowStyle Hidden -PassThru -WorkingDirectory $run -RedirectStandardError "$run\dns.err" -RedirectStandardOutput "$run\dns.out" -ArgumentList '-dnsserver 127.0.0.1:8053 -defaultIPv4 127.0.0.1 -defaultIPv6= -http01= -https01= -tlsalpn01= -doh= -management 127.0.0.1:8055'
@@ -387,6 +398,18 @@ try {
         if (Test-Path $schedule) { throw 'Core already scanned.' }
     }
     if ($AlertCredential) { New-Item -ItemType File -Path "$run\reject-renewal" | Out-Null }
+    $outcomes = 'certificate_renewal_attempts'
+    if ($InterruptAttempt) {
+        $outcomes = 'interrupted_attempt'
+        $null = Sql @'
+CREATE TABLE interrupted_attempt(operation_id TEXT);
+CREATE TRIGGER interrupt BEFORE INSERT ON certificate_renewal_attempts
+BEGIN
+    INSERT INTO interrupted_attempt VALUES (NEW.operation_id);
+    SELECT RAISE(IGNORE);
+END;
+'@
+    }
     Start-Service $worker
     $service = Get-CimInstance Win32_Service -Filter "Name='$worker'"
     if (!$service.ProcessId -or $service.StartName -ne 'NT AUTHORITY\LocalService' -or
@@ -401,7 +424,7 @@ try {
             if ($scans[0].CompletedAt -and !$scans[0].Operations) { throw 'Empty scan.' }
         }
         if ([datetime]::UtcNow -ge $until) { throw 'No offline outcome.' }
-    } until ((Sql 'SELECT COUNT(*) FROM certificate_renewal_attempts') -eq 1)
+    } until ((Sql "SELECT COUNT(*) FROM $outcomes") -eq 1)
     $entries = @(Get-Content $ledger -Raw | ConvertFrom-Json)
     $entry = $entries[0]
     $expectedState = if ($AlertCredential) { 'failed' } else { 'succeeded' }
@@ -409,13 +432,27 @@ try {
     if ($entries.Count -ne 1 -or $entry.state -ne $expectedState -or $entry.kind -ne 'renew' -or $entry.certificateId -ne $certificate -or
         $scans.Count -ne 1 -or !$scans[0].CompletedAt -or !$scans[0].Scheduled -or $scans[0].Rejected -or
         $scans[0].Operations.Count -ne 1 -or $scans[0].Operations[0] -ne $entry.operationId -or
-        (Sql "SELECT operation_id FROM certificate_renewal_attempts WHERE $condition") -ne $entry.operationId -or
+        (!$InterruptAttempt -and (Sql "SELECT operation_id FROM certificate_renewal_attempts WHERE $condition") -ne $entry.operationId) -or
         !$account -or (Sql 'SELECT key_reference FROM acme_account_records WHERE revision=1') -cne $account -or
         (Get-ChildItem $challenge -Force) -or (Get-FileHash $module).Hash -ne $modulesBefore) { throw 'Inconsistent receipt.' }
     if ($AlertCredential) {
         if ($scans[0].ExecutorId -ne 'certificate.offline' -or $processes.HasExited -contains $true -or
             !(Test-Path -LiteralPath "$run\rejected-http01")) { throw 'Missing independent challenge failure.' }
         Write-Output "PASS offline failure scan $($scans[0].Id) operation $($entry.operationId) PID $($service.ProcessId)"
+        if ($InterruptAttempt) {
+            Stop-Service $worker
+            if (!$original.WaitForExit(10000) -or (Get-Service $core).Status -ne 'Stopped' -or
+                (Sql 'SELECT COUNT(*) FROM certificate_renewal_attempts') -or
+                (Sql 'SELECT operation_id FROM interrupted_attempt') -ne $entry.operationId -or
+                $entry.pendingAttempt.maximumAttempts -ne 1) { throw 'Missing attempt checkpoint.' }
+            $null = Sql 'DROP TRIGGER interrupt; DROP TABLE interrupted_attempt;'
+            Start-Service $worker
+            $replacementService = Get-CimInstance Win32_Service -Filter "Name='$worker'"
+            if (!$replacementService.ProcessId -or $service.PathName -cne $replacementService.PathName -or
+                $service.StartName -ne $replacementService.StartName) { throw 'Wrong replacement worker.' }
+            $original = Get-Process -Id $replacementService.ProcessId
+            Write-Output "PASS pending attempt, empty history and replacement worker PID $($original.Id)"
+        }
         Invoke-RenewalAlertCheck
         return
     }

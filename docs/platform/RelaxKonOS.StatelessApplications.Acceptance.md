@@ -3983,3 +3983,25 @@ Ubuntu，LinuxSystem，`0.3.0-dev.stateless299`，linux-x64 Server ZIP 的 SHA-2
 | p5-uninstall-299.log | `b0da0a24c2668b9a775c56ae2749a28871399eca5a4d65cfdba28dcb73a8c343` |
 | purge-ledger-cli-299.log | `46815c55f73c67673010d378517d66b9f7594ff80f5af472cb1669274fffbb4f` |
 | host-storage-299.log | `9fa4ae6632a2f3a9685e268b03aeeb0045a8562228d0d781357c2435512e4834` |
+
+<a id="renewal-attempt-300"></a>
+### 证书与事件中心 · 第 300 轮 Windows 系统版续期尝试中断 · 2026-12-28
+
+Windows 11 Home 隔离虚拟机，WindowsSystem，`0.3.0-dev.stateless300`。验证 [299 轮](#renewal-attempt-299)的生产变更 `fdd91d3ff`。操作台账和重试存储由 Core 与独立服务共用，使用完整 win-x64 Server 包，SHA-256 为 `21e9640a2868ec35ab294ca2f778dc5dbf1b2e20cb3829fc12f243844b0dedb7`。按 [298 轮](#renewal-alerts-298)准备一次性环境，使用本轮重新发布的夹具，SHA-256 为 `471c2ffcaca0e00cf38009f495cadbced56124b3d014b42fb107ed5dcc073efe`。调用 [WindowsAcmeAcceptance.ps1](../../Tests/Deployment/WindowsAcmeAcceptance.ps1) 时在 `-AlertCredential` 之外加 `-InterruptAttempt`。该场景只用于全新、可销毁的测试安装，临时 SQLite 触发器记录目标操作号并跳过尝试写入。
+
+| 阶段 | WindowsSystem 实测结果 |
+| --- | --- |
+| 中断 | Core 停止，LocalService 进程 2644 执行扫描 `0cc56e65-38a7-43de-8e08-338f8d4d3724`。挑战返回 404，操作 `bf41b5c3-8f97-4d91-bb08-0d998711b6df` 标记失败。通过 SCM 停止服务并等待原进程退出，确认尝试表为空，写入见证、操作号及待写标记一致。移除触发器和见证表。 |
+| 恢复 | 重启同一路径和身份的独立服务，进程号变为 9032。启用挑战响应并启动 Core。原失败操作只写入一次，达到上限的标志为 1，待写标记已清除。两条告警均首次打开。 |
+| 手工换证和复查 | 续期 `97f3b7e4-feec-4b9c-a34f-c33a88cefeef` 解除原两条告警。同键重放返回原操作。SNI 与默认入口从 `c686947df6814be0b7904511b02cab7a` 切至 `94ad0d033e304487b276b09f314b0c2f`。Core 再次重启后进程 9032 未退出，仍为一次扫描、两次尝试、四条事件和两条已解除告警。 |
+
+本轮按 SCM 停止服务，期间有等待停服提示。没有验证 Windows 进程强杀、整机断电或个人版。另在开发机验证同操作号的异证书回执不能解除待写状态，离线 CLI 在待写标记有效或损坏时都阻止清空。临时账号和用户配置文件已移除。按安装号保留数据卸载，确认服务和程序退出后单独清理本轮专用数据及测试目录。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| alerts300-live.log | `c87682a685591c797e198f4d5e071fd1543749091b102d4886c27ea7d64653a2` |
+| alerts300-uninstall.log | `ff26311eba05a802ec56b75ce900a01cb7d5cf7ce806d9dba5fcddcbe2ef606d` |
+| alerts300-clean.log | `a2824e8d2fa8baea75da3f9ba482f718b6efc85ed071575f7dc2c62488d13b80` |
+| certificate-replay-300.log | `79c176cf88c1bb3d4161d5048b158512e5e59bfc0f8408a09a4c44b97c216918` |
+| purge-ledger-cli-300.log | `46815c55f73c67673010d378517d66b9f7594ff80f5af472cb1669274fffbb4f` |
+| host-storage-300.log | `9fa4ae6632a2f3a9685e268b03aeeb0045a8562228d0d781357c2435512e4834` |

@@ -55,7 +55,7 @@ SQLite 安装在启动证书模块、停服续期和离线密钥操作前先核�
 
 297 版起，宿主 SQLite 迁移 41 将每次尝试是否首次达到重试上限和该次结果一并提交。安装升级时应先让 Core 完成迁移。升级前的失败记录保留，不根据新策略推断旧的耗尽事件。停服执行器不写事件库。Core 在启用事件中心和证书模块时[补读续期失败、重试耗尽和成功恢复](RelaxKonOS.EventAlertCenter.md#82-证书)。推送中断不会重发证书订单。[Windows 系统版 298](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#renewal-alerts-298) 已实测独立服务失败后 Core 补报、手工续期成功后解除告警和双入口握手。
 
-[299 版 Linux 系统版](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#renewal-attempt-299) 起，成功或失败的续期操作先将当时的重试上限和基础延迟写入操作记录的 `pendingAttempt`。取消或结果尚未确认的操作不创建此标记。提交尝试后才移除标记。未完成补记时拒绝离线接管和清空，由 Core 在启动时复查操作历史并补写本地结果。新尝试的主键使用原操作号，重复提交须核对证书号、操作号、起止时间和问题码。不匹配时保留待处理状态。补记不会调用 CA。
+[299 版 Linux 系统版](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#renewal-attempt-299) 起，成功或失败的续期操作先将当时的重试上限和基础延迟写入操作记录的 `pendingAttempt`。取消或结果尚未确认的操作不创建此标记。提交尝试后才移除标记。未完成补记时拒绝离线接管和清空，由 Core 在启动时复查操作历史并补写本地结果。新尝试的主键使用原操作号，重复提交须核对证书号、操作号、起止时间和问题码。不匹配时保留待处理状态。补记不会调用 CA。[300 版 Windows 系统版](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#renewal-attempt-300) 已验证待写期间独立服务重启和 Core 恢复后的单次补记。
 
 扫描结束表示本批提交结束。发起下一批或切换执行者之前，要核对已关联的续期和已入队但尚未关联的同一请求键操作。操作必须已结案，内存和文件中的目标、请求键及状态必须一致。未确认时保留原扫描，Core 稍后重试，停服命令返回 75。旧执行者不能补写或结束已交接的扫描。关联操作缺失或类型错误时，扫描列表返回 HTTP 503。一次扫描的公开结果不包含本机执行者标识。
 
