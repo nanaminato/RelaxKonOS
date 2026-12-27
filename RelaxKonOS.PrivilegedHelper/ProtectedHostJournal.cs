@@ -20,14 +20,17 @@ internal class ProtectedHostJournal : IDisposable
     private readonly Action verifyRoot;
     private readonly Action<string>? verifyFile;
     private readonly AesGcm cipher;
+    private readonly Action<string, byte[]> createNew;
 
-    internal ProtectedHostJournal(string context, string root, ReadOnlySpan<byte> key, Action verifyRoot, Action<string>? verifyFile = null)
+    internal ProtectedHostJournal(string context, string root, ReadOnlySpan<byte> key, Action verifyRoot, Action<string>? verifyFile = null,
+        Action<string, byte[]>? createNew = null)
     {
         if (key.Length != 32) throw new ArgumentException(nameof(key));
         this.context = context;
         this.root = root;
         this.verifyRoot = verifyRoot;
         this.verifyFile = verifyFile;
+        this.createNew = createNew ?? CreateNew;
         cipher = new(key, 16);
     }
 
@@ -49,13 +52,7 @@ internal class ProtectedHostJournal : IDisposable
             var bytes = new byte[28 + plain.Length];
             RandomNumberGenerator.Fill(bytes.AsSpan(0, 12));
             cipher.Encrypt(bytes.AsSpan(0, 12), plain, bytes.AsSpan(28), bytes.AsSpan(12, 16), Context(name));
-            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
-            if (OperatingSystem.IsLinux()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-            using (var file = new FileStream(Path.Combine(root, name), options))
-            {
-                file.Write(bytes);
-                file.Flush(true);
-            }
+            createNew(Path.Combine(root, name), bytes);
             Sync();
         }
         finally { CryptographicOperations.ZeroMemory(plain); }
@@ -91,26 +88,50 @@ internal class ProtectedHostJournal : IDisposable
         }
     }
 
-    internal static byte[] LoadOrCreateKey(string path)
+    private static void CreateNew(string path, byte[] bytes)
     {
-        if (File.Exists(path))
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
+        if (OperatingSystem.IsLinux()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        using var file = new FileStream(path, options);
+        file.Write(bytes);
+        file.Flush(true);
+    }
+
+    internal static byte[] LoadKey(string path)
+    {
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new IOException("Symlink host journal key");
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (file.Length != 32) throw new IOException("Corrupt host journal key");
+        var key = new byte[32];
+        try
         {
-            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new IOException("Symlink host journal key");
-            var existing = File.ReadAllBytes(path);
-            if (existing.Length == 32) return existing;
-            throw new IOException("Corrupt host journal key");
+            file.ReadExactly(key);
+            return key;
         }
+        catch
+        {
+            CryptographicOperations.ZeroMemory(key);
+            throw;
+        }
+    }
+
+    internal static byte[] LoadOrCreateKey(string path, Action<string, byte[]>? createNew = null)
+    {
+        if (File.Exists(path)) return LoadKey(path);
         var directory = Path.GetDirectoryName(path)!;
         if (Directory.EnumerateFileSystemEntries(directory).Any())
             throw new IOException("Missing host journal key in an existing recovery directory");
         var key = RandomNumberGenerator.GetBytes(32);
-        var opts = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
-        if (OperatingSystem.IsLinux()) opts.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        using var fs = new FileStream(path, opts);
-        fs.Write(key);
-        fs.Flush(true);
-        if (OperatingSystem.IsLinux()) LinuxDirectorySync.Flush(directory);
-        return key;
+        try
+        {
+            (createNew ?? CreateNew)(path, key);
+            if (OperatingSystem.IsLinux()) LinuxDirectorySync.Flush(directory);
+            return key;
+        }
+        catch
+        {
+            CryptographicOperations.ZeroMemory(key);
+            throw;
+        }
     }
-
 }

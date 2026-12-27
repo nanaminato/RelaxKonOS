@@ -648,10 +648,16 @@ if (args is ["--nginx-ntfs-validation-only", var pinnedNginxArchive])
     await NginxNativeChecks.SessionAsync(pinnedNginxArchive);
     return;
 }
+if (OperatingSystem.IsWindows() && args is ["--nginx-journal-exit", var journalRun] && Guid.TryParseExact(journalRun, "N", out var journalId))
+{
+    NginxNativeChecks.InterruptReceipt(journalId);
+    return;
+}
 if (args.Contains("--nginx-native-only"))
 {
     NginxNativeChecks.Syntax();
     NginxNativeChecks.StaticPolicy();
+    NginxNativeChecks.Journal();
     await NginxNativeChecks.GraphAsync();
     await NginxNativeChecks.ManagementRoutesAsync();
     await NginxNativeChecks.PublicationRecordsAsync();

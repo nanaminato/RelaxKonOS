@@ -9,6 +9,33 @@ internal sealed record NginxRecoveryImage(Guid Operation, NativeSiteProof Proof,
 
 internal sealed partial class NginxDirectorySource
 {
+    // Never expose a truncated key, pending snapshot or receipt to an independent
+    // reader. CREATE_NEW also prevents a replay from replacing a committed record.
+    [SupportedOSPlatform("windows")]
+    internal void CreateWindowsJournalFile(string path, byte[] contents, Action verifyRoot)
+    {
+        if (contents.Length == 0) throw new InvalidDataException();
+        using var parent = Authorized(Path.GetDirectoryName(Validate(path))!, true);
+        try
+        {
+            using var transaction = CreateTransaction(0, 0, 0, 0, 0, 10000, null);
+            if (transaction.IsInvalid) throw new IOException("nginx.journal_transaction_unavailable");
+            using (var handle = CreateFileTransactedW(path, 0x40000000, 0, 0, 1, 0x80200000, 0, transaction, 0, 0))
+            {
+                if (handle.IsInvalid) throw new IOException("nginx.journal_create_failed");
+                using var file = new FileStream(handle, FileAccess.Write);
+                file.Write(contents);
+                file.Flush(true);
+            }
+            verifyRoot();
+            if (!CommitTransaction(transaction)) throw new IOException("nginx.journal_commit_unconfirmed");
+        }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
+        {
+            throw new IOException("nginx.journal_transaction_unavailable", e);
+        }
+    }
+
     // Optional NTFS-only execution primitive. TxF is not guaranteed to be available.
     // No nontransactional replacement is safe as a fallback for a failed conditional write.
     [SupportedOSPlatform("windows")]

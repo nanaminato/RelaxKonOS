@@ -38,12 +38,13 @@ internal static partial class NginxWindowsPublication
         }
         var path = Path.Combine(Recovery, ".journal.key");
         if (!create || File.Exists(path)) VerifyPrivate(path, false);
-        var key = ProtectedHostJournal.LoadOrCreateKey(path);
+        void Publish(string file, byte[] bytes) => store.CreateWindowsJournalFile(file, bytes, Check);
+        var key = create ? ProtectedHostJournal.LoadOrCreateKey(path, Publish) : ProtectedHostJournal.LoadKey(path);
         try
         {
             VerifyPrivate(path, false);
             Check();
-            return new("RelaxKonOS/Nginx/Windows/v1/", Recovery, key, Check, file => VerifyPrivate(file, false));
+            return new("RelaxKonOS/Nginx/Windows/v1/", Recovery, key, Check, file => VerifyPrivate(file, false), Publish);
         }
         finally { CryptographicOperations.ZeroMemory(key); }
     }
