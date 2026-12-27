@@ -407,7 +407,18 @@ internal static class BrowserChecks
             command.ExecuteAsync(null).GetAwaiter().GetResult();
             Check(prompts == 2, "Empty collections have no clear action.");
         }
-        Console.WriteLine("PASS: Browser collection clear confirmation, cancellation and pagination.");
+        var lost = new BrowserFixtureClient(2, 0) { LoseRemovalResponse = true, ReceiptOffline = true };
+        var recovering = new BrowserViewModel(lost, Language) { ConfirmClearAsync = (_, _, _) => Task.FromResult(true) };
+        recovering.LoadAsync().GetAwaiter().GetResult();
+        recovering.ClearBookmarksCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(lost.RemovalCalls == 1 && lost.ReceiptReads == 1 && recovering.CanCheckBookmarkRemoval,
+            "A lost reply requires a receipt check without another POST.");
+        lost.ReceiptOffline = false;
+        var added = lost.AddBookmarkAsync("After", "https://after.example.test/").GetAwaiter().GetResult();
+        recovering.CheckBookmarkRemovalCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(lost.RemovalCalls == 1 && lost.ReceiptReads == 2 && !recovering.CanCheckBookmarkRemoval &&
+            recovering.Bookmarks.Single().Id == added.Id, "Confirmation must preserve later additions.");
+        Console.WriteLine("PASS: Browser collection clear confirmation, cancellation, pagination and lost response recovery.");
     }
 
     private static void VerifySettings(Window host, string output, string culture, ThemeKind theme)
@@ -652,14 +663,28 @@ internal sealed class BrowserFixtureClient : IBrowserData
     public Task DeleteBookmarkAsync(Guid id, CancellationToken ct = default) { Bookmarks.RemoveAll(x => x.Id == id); return Task.CompletedTask; }
     public Task DeleteHistoryAsync(Guid id, CancellationToken ct = default) { History.RemoveAll(x => x.Id == id); return Task.CompletedTask; }
     public Task<BookmarkRemovalReview> ReviewBookmarkRemovalAsync(CancellationToken ct = default) =>
-        Task.FromResult(new BookmarkRemovalReview("test", BookmarkRemovalReview.Target, Bookmarks.Count,
+        Task.FromResult(new BookmarkRemovalReview($"uplan-{Guid.NewGuid():N}", BookmarkRemovalReview.Target, Bookmarks.Count,
             DateTimeOffset.UtcNow.AddMinutes(1), "proof"));
     public Task<BookmarkRemovalReceipt> RemoveBookmarksAsync(BookmarkRemovalRequest request, CancellationToken ct = default)
     {
         if (request.ConfirmedDataId != BookmarkRemovalReview.Target || request.Review.Count != Bookmarks.Count)
             throw new InvalidOperationException();
         Bookmarks.Clear();
-        return Task.FromResult(new BookmarkRemovalReceipt(request.Review.PlanId, request.Review.DataId, request.Review.Count));
+        LastReceipt = new BookmarkRemovalReceipt(request.Review.PlanId, request.Review.DataId, request.Review.Count);
+        RemovalCalls++;
+        if (LoseRemovalResponse) throw new IOException("Reply lost");
+        return Task.FromResult(LastReceipt);
+    }
+    public int RemovalCalls { get; private set; }
+    public int ReceiptReads { get; private set; }
+    public bool LoseRemovalResponse { get; set; }
+    public bool ReceiptOffline { get; set; }
+    private BookmarkRemovalReceipt? LastReceipt { get; set; }
+    public Task<BookmarkRemovalReceipt> GetBookmarkRemovalReceiptAsync(string planId, CancellationToken ct = default)
+    {
+        ReceiptReads++;
+        if (ReceiptOffline) throw new IOException("Offline");
+        return Task.FromResult(LastReceipt?.PlanId == planId ? LastReceipt : throw new InvalidOperationException());
     }
     public Task<BrowserBackup> BackupBookmarksAsync(CancellationToken ct = default) => Task.FromResult(new BrowserBackup([1, 2, 3]));
     public Task<BrowserRestoreResult> RestoreBookmarksAsync(BrowserBackup backup, CancellationToken ct = default)

@@ -38,6 +38,14 @@ public sealed class BrowserClient : IBrowserData
     public Task DeleteBookmarkAsync(Guid id, CancellationToken ct = default) =>
         DeleteAsync(BrowserApiRoutes.BookmarksDelete.Replace("{id}", id.ToString("D")), ct);
 
+    public Task<BookmarkRemovalReceipt> GetBookmarkRemovalReceiptAsync(string planId, CancellationToken ct = default)
+    {
+        if (!BrowserApiRoutes.IsRemovalPlanId(planId)) throw new ArgumentException(nameof(planId));
+        return WorkspaceRequest.SendAsync(_http, _session, HttpMethod.Get,
+            BrowserApiRoutes.RemovalReceipt.Replace("{planId}", planId), null, ReadAsync<BookmarkRemovalReceipt>,
+            ct, "browser.error.not_signed_in", "browser.error.control_required", requireControl: true);
+    }
+
     public Task<BrowserBackup> BackupBookmarksAsync(CancellationToken ct = default) =>
         SendAsync<BrowserBackup>(HttpMethod.Post, BrowserApiRoutes.Backup, ct: ct);
 

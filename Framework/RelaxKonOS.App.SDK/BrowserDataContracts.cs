@@ -17,6 +17,7 @@ public interface IBrowserData
     Task DeleteBookmarkAsync(Guid id, CancellationToken ct = default);
     Task<BookmarkRemovalReview> ReviewBookmarkRemovalAsync(CancellationToken ct = default);
     Task<BookmarkRemovalReceipt> RemoveBookmarksAsync(BookmarkRemovalRequest request, CancellationToken ct = default);
+    Task<BookmarkRemovalReceipt> GetBookmarkRemovalReceiptAsync(string planId, CancellationToken ct = default);
     Task<BrowserBackup> BackupBookmarksAsync(CancellationToken ct = default);
     Task<BrowserRestoreResult> RestoreBookmarksAsync(BrowserBackup backup, CancellationToken ct = default);
 

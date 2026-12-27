@@ -23,6 +23,7 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
 {
     private readonly IBrowserData _client;
     private BookmarkDto? _currentBookmark;
+    private BookmarkRemovalReceipt? _pendingRemoval;
     private int _bookmarkOffset;
     private int _historyOffset;
     private int _bookmarkGeneration;
@@ -243,7 +244,7 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
     [ObservableProperty] private bool _isCurrentBookmarked;
     public bool CanLoadMoreBookmarks => HasMoreBookmarks && ActiveSidebarTab == SidebarTab.Bookmarks;
     public bool CanLoadMoreHistory => HasMoreHistory && ActiveSidebarTab == SidebarTab.History;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanLoadMoreBookmarks)), NotifyPropertyChangedFor(nameof(CanLoadMoreHistory)), NotifyPropertyChangedFor(nameof(IsHistorySidebar)), NotifyPropertyChangedFor(nameof(SidebarTitle)), NotifyPropertyChangedFor(nameof(CollectionCountText)), NotifyPropertyChangedFor(nameof(IsBookmarksEmpty)), NotifyPropertyChangedFor(nameof(IsHistoryEmpty))] private SidebarTab _activeSidebarTab = SidebarTab.Bookmarks;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanLoadMoreBookmarks)), NotifyPropertyChangedFor(nameof(CanLoadMoreHistory)), NotifyPropertyChangedFor(nameof(IsHistorySidebar), nameof(CanCheckBookmarkRemoval)), NotifyPropertyChangedFor(nameof(SidebarTitle)), NotifyPropertyChangedFor(nameof(CollectionCountText)), NotifyPropertyChangedFor(nameof(IsBookmarksEmpty)), NotifyPropertyChangedFor(nameof(IsHistoryEmpty))] private SidebarTab _activeSidebarTab = SidebarTab.Bookmarks;
     [ObservableProperty] private bool _isSidebarVisible;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(FullScreenMenuText))]
@@ -478,7 +479,7 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
         {
             if (!HasBookmarks || ConfirmClearAsync is not { } confirm) return;
             var review = await _client.ReviewBookmarkRemovalAsync();
-            if (review.DataId != BookmarkRemovalReview.Target || review.Count <= 0 ||
+            if (!BrowserApiRoutes.IsRemovalPlanId(review.PlanId) || review.DataId != BookmarkRemovalReview.Target || review.Count <= 0 ||
                 !await confirm(Text.Get("browser.clear_bookmarks"), Text.Format("browser.confirm_clear_bookmarks", review.Count),
                     Text.Get("browser.clear"))) return;
             if (review.ExpiresAt <= DateTimeOffset.UtcNow)
@@ -486,21 +487,72 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
                 StatusText = Text.Ref("browser.status.review_expired");
                 return;
             }
-            var receipt = await _client.RemoveBookmarksAsync(new(review, BookmarkRemovalReview.Target));
-            if (receipt.PlanId != review.PlanId || receipt.DataId != review.DataId || receipt.Removed != review.Count)
+            var expected = new BookmarkRemovalReceipt(review.PlanId, review.DataId, review.Count);
+            try
             {
-                StatusText = Text.Ref("browser.status.review_expired");
-                return;
+                var receipt = await _client.RemoveBookmarksAsync(new(review, BookmarkRemovalReview.Target));
+                if (receipt == expected)
+                {
+                    PendingRemoval = null;
+                    await RefreshAfterRemovalAsync(receipt);
+                    return;
+                }
             }
-            ++_bookmarkGeneration;
-            Bookmarks.Clear();
-            _bookmarkOffset = 0;
-            HasMoreBookmarks = false;
-            _currentBookmark = null;
-            IsCurrentBookmarked = false;
-            StatusText = Text.Ref("browser.status.bookmarks_cleared");
+            catch (Exception error) when (error is HttpRequestException or IOException or
+                OperationCanceledException or TimeoutException or System.Text.Json.JsonException)
+            {
+                // The server may already have committed. Only a scoped GET is safe.
+            }
+            PendingRemoval = expected;
+            await CheckBookmarkRemovalAsync();
         }
         catch (Exception ex) { StatusText = Text.Ref("browser.status.bookmarks_clear_failed", ex.Message); }
+    }
+
+    private BookmarkRemovalReceipt? PendingRemoval
+    {
+        get => _pendingRemoval;
+        set
+        {
+            _pendingRemoval = value;
+            OnPropertyChanged(nameof(CanCheckBookmarkRemoval));
+        }
+    }
+    public bool CanCheckBookmarkRemoval => !IsHistorySidebar && PendingRemoval != null;
+
+    [RelayCommand]
+    private async Task CheckBookmarkRemovalAsync()
+    {
+        if (PendingRemoval is not { } expected) return;
+        try
+        {
+            var receipt = await _client.GetBookmarkRemovalReceiptAsync(expected.PlanId);
+            if (PendingRemoval != expected) return;
+            if (receipt == expected)
+            {
+                PendingRemoval = null;
+                await RefreshAfterRemovalAsync(receipt);
+                return;
+            }
+        }
+        catch (Exception)
+        {
+            // Keep the plan number available for an explicit check after reconnect.
+        }
+        if (PendingRemoval == expected)
+            StatusText = Text.Ref("browser.status.removal_unconfirmed", expected.PlanId);
+    }
+
+    private async Task RefreshAfterRemovalAsync(BookmarkRemovalReceipt receipt)
+    {
+        // A receipt covers the reviewed records, not later additions from another session.
+        StatusText = Text.Ref("browser.status.removal_confirmed", receipt.Removed);
+        try
+        {
+            await ReloadBookmarksAsync();
+            if (_currentUri is { } current) await RefreshBookmarkStarAsync(current);
+        }
+        catch (Exception ex) { StatusText = Text.Ref("browser.status.sync_failed", ex.Message); }
     }
 
     // ---- 历史 ----

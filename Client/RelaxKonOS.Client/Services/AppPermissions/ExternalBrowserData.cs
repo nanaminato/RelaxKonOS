@@ -26,6 +26,9 @@ internal sealed class ExternalBrowserData(IBrowserData client, ExternalServerCon
     public Task<BookmarkRemovalReceipt> RemoveBookmarksAsync(BookmarkRemovalRequest request, CancellationToken ct) =>
         RunAsync(() => client.RemoveBookmarksAsync(request, ct), ct);
 
+    public Task<BookmarkRemovalReceipt> GetBookmarkRemovalReceiptAsync(string planId, CancellationToken ct) =>
+        RunAsync(() => client.GetBookmarkRemovalReceiptAsync(planId, ct), ct);
+
     public Task<BrowserBackup> BackupBookmarksAsync(CancellationToken ct) =>
         RunAsync(() => client.BackupBookmarksAsync(ct), ct);
 

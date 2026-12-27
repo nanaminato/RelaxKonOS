@@ -5,7 +5,7 @@ namespace RelaxKonOS.Client.Services.Auth;
 
 internal sealed class WorkspaceSessionException(string message) : InvalidOperationException(message);
 
-/// <summary>For workspace routes where GET observes and every other verb requires control.</summary>
+/// <summary>Bind requests to the current workspace. Management reads also require control.</summary>
 internal static class WorkspaceRequest
 {
     public static Task<T> SendSettingsAsync<T>(HttpClient http, IAuthSession session, HttpMethod method, string route,
@@ -23,8 +23,9 @@ internal static class WorkspaceRequest
 
     public static async Task<T> SendAsync<T>(HttpClient http, IAuthSession session, HttpMethod method, string route,
         Action<HttpRequestMessage>? configure, Func<HttpResponseMessage, CancellationToken, Task<T>> read,
-        CancellationToken ct, string sessionError, string controlError)
+        CancellationToken ct, string sessionError, string controlError, bool requireControl = false)
     {
+        requireControl |= method != HttpMethod.Get;
         var login = session.CurrentSession;
         var service = session.ServiceId;
         var origin = session.EffectiveBaseUrl;
@@ -32,7 +33,7 @@ internal static class WorkspaceRequest
             ReferenceEquals(session.CurrentSession, login) && session.ServiceId == service &&
             session.EffectiveBaseUrl == origin && session.CurrentUser?.Id == login.UserId &&
             session.CurrentDevice?.Id == login.DeviceId && session.CurrentWorkspace?.Id == login.WorkspaceId &&
-            (method == HttpMethod.Get || session.AssignedRole == DeviceRole.Controller);
+            (!requireControl || session.AssignedRole == DeviceRole.Controller);
 
         void Check()
         {
@@ -40,7 +41,7 @@ internal static class WorkspaceRequest
             if (!Current()) throw new WorkspaceSessionException(LocalizedText.Get(sessionError));
         }
 
-        if (method != HttpMethod.Get && session.State == AuthSessionState.Authenticated &&
+        if (requireControl && session.State == AuthSessionState.Authenticated &&
             session.AssignedRole != DeviceRole.Controller)
             throw new WorkspaceSessionException(LocalizedText.Get(controlError));
         Check();

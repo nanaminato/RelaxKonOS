@@ -41,6 +41,8 @@ internal static class BrowserCapabilityChecks
         var browser = new BrowserClient(http, auth);
         session.Role = DeviceRole.Observer;
         await browser.ListBookmarksAsync();
+        var plan = $"uplan-{Guid.NewGuid():N}";
+        await RejectAsync(() => browser.GetBookmarkRemovalReceiptAsync(plan));
         await RejectAsync(() => browser.ReviewBookmarkRemovalAsync());
         await RejectAsync(() => browser.RemoveBookmarksAsync(new(new("x", BookmarkRemovalReview.Target,
             1, DateTimeOffset.UtcNow.AddMinutes(1), "proof"), BookmarkRemovalReview.Target)));
@@ -65,11 +67,19 @@ internal static class BrowserCapabilityChecks
         if (wire.Requests != 3) throw new InvalidOperationException("Unexpected stale response retry.");
         await browser.ClearHistoryAsync();
         if (wire.Requests != 4) throw new InvalidOperationException("Fresh session was not usable.");
-        Console.WriteLine("Browser HTTP rejects observer writes, endpoint drift, stale responses and downgraded retries.");
+        wire.OnSend = () => session.Role = DeviceRole.Observer;
+        await RejectAsync(() => browser.GetBookmarkRemovalReceiptAsync(plan));
+        if (wire.Requests != 5) throw new InvalidOperationException("Invalid management read count.");
+        session.Role = DeviceRole.Controller;
+        wire.Receipt = new(plan, BookmarkRemovalReview.Target, 7);
+        if (await browser.GetBookmarkRemovalReceiptAsync(plan) != wire.Receipt || wire.Requests != 6)
+            throw new InvalidOperationException("Receipt lookup lost its binding.");
+        Console.WriteLine("Browser HTTP verified scoped receipt GET, rejected observer access, endpoint drift and stale responses.");
     }
 
     private sealed class BrowserWire : HttpMessageHandler
     {
+        internal BookmarkRemovalReceipt? Receipt;
         internal int Requests;
         internal Action? OnSend;
         internal HttpStatusCode Next = HttpStatusCode.OK;
@@ -79,6 +89,14 @@ internal static class BrowserCapabilityChecks
             if (request.RequestUri!.Host != "fixture.invalid" || request.Headers.Authorization?.Parameter != "fixture-token")
                 throw new Exception("Unexpected browser transport binding.");
             Requests++;
+            if (Receipt is { } receipt)
+            {
+                if (request.Method != HttpMethod.Get || request.Content != null ||
+                    request.RequestUri.AbsolutePath != BrowserApiRoutes.RemovalReceipt.Replace("{planId}", receipt.PlanId))
+                    throw new InvalidOperationException("Unexpected receipt request.");
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                    { Content = System.Net.Http.Json.JsonContent.Create(receipt) });
+            }
             var status = Next;
             Next = HttpStatusCode.OK;
             OnSend?.Invoke();
