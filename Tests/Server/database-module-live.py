@@ -181,11 +181,39 @@ def exercise_database_packages():
     failed = receipt(change_while_observing(packages[2]))
     assert failed['state'] == 'Failed' and failed['problemCode'] == 'module-host-update-rolled-back'
     api('databases/postgresql/objects', updated, 409)
-    healthy('1.0.1')
+    recovered = healthy('1.0.1')
     assert core.poll() is None and daemon.poll() is None and pids() == pids_before
     assert api('proxy/subscriptions') == []
     verify_data()
     check('unhealthy signed 1.0.2 rolled back to 1.0.1; recovered broker and both SQL catalogs verified')
+
+    # Re-read the selected release and operation history after host shutdown, independent of process memory.
+    stop()
+    processes = start()
+    restored = healthy('1.0.1')
+    api('databases/postgresql/objects', recovered, 409)
+    assert receipt(original)['state'] == receipt(update)['state'] == 'Succeeded'
+    assert receipt(failed['operationId']) == failed
+    check('Core restart preserved the recovered selection and all three package receipts')
+
+    active, = [i for i in api('server/module-packages/installed')['items'] if i['moduleId'] == module]
+    assert active['version'] == '1.0.1' and active['active']
+    target = dict(artifactSha256=active['artifactSha256'], manifestSha256=active['manifestSha256'])
+    route = 'server/module-trust/' + module
+    denied = api(route, dict(target, trusted=False))
+    assert denied['trusted'] is False
+    api('databases/postgresql/instances', expected=503)
+    api('databases/postgresql/objects', restored, 503)
+    api('databases/mysql', expected=503)
+    assert api('proxy/subscriptions') == []
+    granted = api(route, dict(target, trusted=True))
+    assert granted['trusted'] and granted['revision'] != denied['revision']
+    api('databases/postgresql/objects', restored, 503)
+    manage('Restart')
+    api('databases/postgresql/objects', restored, 409)
+    healthy('1.0.1')
+    assert pids() == pids_before
+    check('trust revocation closed broker and SQL admission; re-grant required a fresh generation and connection')
 
 
 exercise_database_packages()
