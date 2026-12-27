@@ -398,6 +398,11 @@ request = catalog('postgresql', pp['pinned'], 'public.acceptance')
 verify_data()
 check('TLS PostgreSQL and MySQL native profiles and explicit PostgreSQL endpoint returned only granted table metadata')
 
+if Path('/opt/database-module-live.py').is_file():
+    exec(compile(Path('/opt/database-module-live.py').read_bytes(), 'database-module-live.py', 'exec'))
+    pp = profiles_for('postgresql')
+    request = catalog('postgresql', pp['pinned'], 'public.acceptance')
+
 if Path('/opt/nginx-clients').is_dir():
     import runpy
 

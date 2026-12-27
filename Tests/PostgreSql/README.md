@@ -243,3 +243,20 @@ bash Tests/Server/run-database-systemd-linux.sh "$nspawn" "$release/payload/linu
 ```
 
 The runner copies the root, starts it without a host network and removes the copy after shutdown. The three-argument run uses no host data mounts. For a Windows desktop check, pass a fourth argument pointing to an empty SSH-operator-owned mode 0700 directory matching `/var/tmp/rk-nginx-clients.XXXXXXXX`. Only this temporary directory is mounted for the optional client. While the runner waits, use [the SSH test driver](../Server/drive_nginx_handoff.py) with `exercise(ssh, directory, desktop_exe, None, None, database=True)` after the private login file is ready. Remove the temporary directory after both sides finish. The desktop check uses the real login, SDK and view model with a test app grant. It checks that revocation clears the results. PostgreSQL and MySQL initially use local sockets. The profile checks enable TLS on private loopback and supply a disposable CA to the test Core. A loopback HTTP endpoint serves only the signed CRL for this test CA. Read [the SQL and control-state checks](../Server/database-systemd-live.py) alongside the generated PASS lines. The final marker is `PASS systemd database acceptance`. A successful run verifies four native processes and distinct SQL rows before, during and after platform replacement. The native clients check the data. The Core independently tests sealed read-only profiles and lists tables via Npgsql and MySqlConnector. The fixture exercises missing and tampered keys, wrong credentials and server identifiers, foreign users, untrusted certificates and a second cluster taking over the same PostgreSQL port. Do not reuse its credentials, service units or trust root.
+
+### Signed database ModuleHost lifecycle on a private Linux system
+
+Use the same release, a root that also has `sudo`, and a fresh private input directory. Use the database publish output adjacent to the Server ZIP for the initial version. Build the next release from the same checkout with a distinct assembly version. The last input is the repository's intentionally unhealthy test entry. Keep all three outside the installed version directories.
+
+```sh
+mkdir -m 700 "$private/modules"
+cp -R "$database_publish" "$private/modules/1.0.0"
+dotnet publish ServerModules/RelaxKonOS.ServerModule.DatabaseObservation -c Release -r linux-x64 --self-contained false -p:Version=1.0.1 -o "$private/modules/1.0.1"
+dotnet publish Tests/ServerModules/HostFixture -c Release -r linux-x64 --self-contained false -p:Version=1.0.2 -o "$private/modules/1.0.2"
+cp "$database_publish/RelaxKonOS.Protocol.dll" "$private/modules/1.0.2/"
+cp deployment/linux/install-relaxkonos-module-host.sh "$private/modules/"
+git rev-parse HEAD > "$private/modules/source-commit"
+bash Tests/Server/run-database-systemd-linux.sh --modules "$private/modules" "$nspawn" "$release/payload/linux" "$private/base"
+```
+
+[The private boot](../Server/database-module-live.py) creates a temporary signing key, authorizes only the database module in the test source and removes the key after signing. The test source exercises the official-provider policy inside the disposable root only. Production trust is unchanged. The fixture checks HTTP uploads, plans, exact receipts, startup adoption, explicit stop and restart, concurrent reads during online updates, stale references, and catalog reads after a health-check rollback. It keeps Core and Helper running throughout the online operations. Never install the unhealthy fixture on an operational host.

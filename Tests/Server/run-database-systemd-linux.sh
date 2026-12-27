@@ -3,6 +3,11 @@
 # debootstrap root with systemd-sysv, python3, openssl, procps, libicu74, libkrb5-3, dbus,
 # postgresql-16, mysql-server-core-8.0 and mysql-client-core-8.0. Do not bind host data.
 set -euo pipefail
+modules=
+if [[ ${1:-} == --modules ]]; then
+    modules=$(realpath -e "$2")
+    shift 2
+fi
 [[ ( $# == 3 || $# == 4 ) && $(id -u) == 0 ]]
 nspawn=$(realpath -e "$1")
 release=$(realpath -e "$2")
@@ -28,6 +33,19 @@ done
 chroot "$root" usermod -aG sudo rktest
 printf 'auth required pam_unix.so\naccount required pam_unix.so\n' >"$root/etc/pam.d/relaxkonos"
 cp "$(dirname "$0")"/{squid-systemd-live.py,database-systemd-live.py} "$root/opt/"
+if [[ -n $modules ]]; then
+    test -x "$root/usr/bin/sudo"
+    test -x "$root/opt/server/module-host/RelaxKonOS.ServerModuleHost"
+    cp "$(dirname "$0")/database-module-live.py" "$root/opt/"
+    cp "$modules/install-relaxkonos-module-host.sh" "$root/opt/"
+    for version in 1.0.0 1.0.1; do
+        test -f "$modules/$version/RelaxKonOS.ServerModule.DatabaseObservation.dll"
+        cp -R "$modules/$version" "$root/opt/$version"
+    done
+    test -f "$modules/1.0.2/HostFixture.dll"
+    cp -R "$modules/1.0.2" "$root/opt/1.0.2"
+    cp "$modules/source-commit" "$root/opt/"
+fi
 mounts=()
 if [[ $# == 4 ]]; then
     clients=$(realpath -e -- "$4")
