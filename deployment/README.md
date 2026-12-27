@@ -373,7 +373,7 @@ Windows 两种模式在命名互斥锁内启动独立的卸载协调进程。系
 
 清空前，协调器在停服后建立台账基准，每项删除开始前再次检查。平台程序移除前保存重装身份和允许保留的证书策略，程序移除后将原安装记录标成已卸载。若此时发现新的未决事务，数据清空步骤失败，已确认的程序移除仍记入回执。排除未决事务后可按原身份重装。成功清空时上述身份随数据一同删除。协调器退出后核对并回收临时目录。强行终止进程时临时目录可能残留。
 
-使用空白隔离 Windows 虚拟机运行 [Windows 卸载验收](../Tests/Deployment/WindowsStatelessAcceptance.ps1)。系统版加 -ExerciseLatePurgeRefusal 可在程序已删除、写回安装记录时注入未决模块事务，检查平台程序成功而清空失败的回执、未决事务保留与原身份重装。可同时传 -ExerciseCleanupRetry 核对显式组件的独立回执。
+使用空白隔离 Windows 虚拟机运行 [Windows 卸载验收](../Tests/Deployment/WindowsStatelessAcceptance.ps1)。使用 PowerShell 7.6 和 -ExerciseBookmarkRetention 可在空书签表写入一条合成记录，检查保留重装前后均拒绝平台清空。测试只在完整核对该行后移除合成记录，随后继续卸载。系统版加 -ExerciseLatePurgeRefusal 可在程序已删除、写回安装记录时注入未决模块事务，检查平台程序成功而清空失败的回执、未决事务保留与原身份重装。可同时传 -ExerciseCleanupRetry 核对显式组件的独立回执。
 
 ### Windows 系统版卸载中的共享路径
 

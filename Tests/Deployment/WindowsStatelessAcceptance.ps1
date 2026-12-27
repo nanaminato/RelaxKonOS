@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory)][ValidateSet('windowsSystem', 'windowsUser')][string] $Mode,
     [Parameter(Mandatory)][string] $Bundle,
     [ValidatePattern('^[a-fA-F0-9]{64}$')][string] $ExpiryFixtureSha256,
+    [switch] $ExerciseBookmarkRetention,
     [switch] $ExerciseCleanupRetry,
     [switch] $ExerciseLatePurgeRefusal,
     [switch] $ConfirmMachineChanges
@@ -283,6 +284,54 @@ function Assert-Blocked([hashtable] $flags,[string] $expected) {
     $after = @(foreach ($service in $services) { (Get-CimInstance Win32_Service -Filter "Name='$service'").ProcessId })
     if (Compare-Object $before $after) { throw 'Service restarted during preflight.' }
 }
+function Invoke-BookmarkFixture([ValidateSet('seed','check','release')][string]$Action) {
+    $record = Read-Record
+    if (!$record.installed -or $record.installationId -cne $original[0] -or $record.dataRoot -ne $data -or
+        $record.mode -ne $Mode -or $record.version -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$') {
+        throw 'Unexpected fixture installation.'
+    }
+    $database = Join-Path $data 'server\relaxkonos.db'
+    foreach ($path in $data,"$data\server",$database) {
+        if ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw 'Unsafe bookmark fixture path.'
+        }
+    }
+    if ($Action -eq 'seed') {
+        # Keep all test DLLs outside the installed program tree during removal.
+        $tools = Join-Path $Bundle 'payload\windows\server'
+        $server = Join-Path $program ('versions\' + $record.version + '\server')
+        $assemblies = 'SQLitePCLRaw.core','SQLitePCLRaw.provider.e_sqlite3','SQLitePCLRaw.batteries_v2','Microsoft.Data.Sqlite'
+        foreach ($name in ($assemblies + 'e_sqlite3')) {
+            if ((Get-FileHash -LiteralPath "$tools\$name.dll").Hash -cne (Get-FileHash -LiteralPath "$server\$name.dll").Hash) {
+                throw 'SQLite test dependency differs from installation.'
+            }
+        }
+        foreach ($name in $assemblies) { [void][Reflection.Assembly]::LoadFrom("$tools\$name.dll") }
+        [SQLitePCL.Batteries_V2]::Init()
+    }
+    $connection = [Microsoft.Data.Sqlite.SqliteConnection]::new("Data Source=$database;Mode=ReadWrite;Pooling=False")
+    try {
+        $connection.Open()
+        $transaction = $connection.BeginTransaction()
+        $command = $connection.CreateCommand()
+        $command.Transaction = $transaction
+        $command.CommandText = 'SELECT COUNT(*) FROM bookmarks'
+        $expected = if ($Action -eq 'seed') { 0 } else { 1 }
+        if ($command.ExecuteScalar() -ne $expected) { throw 'Unexpected bookmark inventory.' }
+        $row = "Id='$bookmarkId' AND UserId='$fixtureUser' AND Title='retained' AND Url='https://bookmark.test/' AND CreatedAt='2026-01-01 00:00:00+00:00'"
+        if ($Action -eq 'seed') {
+            $command.CommandText = "INSERT INTO bookmarks(Id,UserId,Title,Url,CreatedAt) VALUES('$bookmarkId','$fixtureUser','retained','https://bookmark.test/','2026-01-01 00:00:00+00:00')"
+            if ($command.ExecuteNonQuery() -ne 1) { throw 'Could not seed isolated bookmark.' }
+        }
+        $command.CommandText = "SELECT COUNT(*) FROM bookmarks WHERE $row"
+        if ($command.ExecuteScalar() -ne 1) { throw 'Bookmark drifted during retention.' }
+        if ($Action -eq 'release') {
+            $command.CommandText = "DELETE FROM bookmarks WHERE $row"
+            if ($command.ExecuteNonQuery() -ne 1) { throw 'Expected one synthetic bookmark.' }
+        }
+        $transaction.Commit()
+    } finally { $connection.Dispose() }
+}
 function Assert-ProxyPurgeBlockers {
     foreach ($relative in @('Proxy\state\inbound\proxy-server.protected','Proxy\state\inbound\proxy-server.protected.staged',
             'Proxy\config\inbound\proxy-server.head')) {
@@ -490,6 +539,14 @@ if (-not $personal) {
     Write-Output 'PASS disabled sing-box registration blocked retain and purge before stop'
 }
 Write-Output "PASS $Mode health, ownership and pre-stop blockers"
+if ($ExerciseBookmarkRetention) {
+    $bookmarkId = [guid]::NewGuid().ToString('D')
+    $fixtureUser = [guid]::NewGuid().ToString('D')
+    Invoke-BookmarkFixture seed
+    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*Pending operations or unreadable host database*'
+    Invoke-BookmarkFixture check
+    Write-Output "PASS $Mode synthetic bookmark blocked purge before shutdown"
+}
 & $uninstall @options -ExpectedInstallationId $original[0]
 Assert-Removed
 if ((Read-Record).installed -ne $false -or [IO.File]::ReadAllText($marker) -ne 'retained') { throw 'Retained state missing.' }
@@ -500,6 +557,12 @@ $again = Read-Identity
 for ($i=0; $i -lt $original.Count; $i++) { if ($original[$i] -cne $again[$i]) { throw "Retained identity mismatch at $i." } }
 if ([IO.File]::ReadAllText($marker) -ne 'retained') { throw 'Data lost on reinstall.' }
 Write-Output "PASS $Mode retained reinstall, stable installation ID, JWT and audit identity"
+if ($ExerciseBookmarkRetention) {
+    Invoke-BookmarkFixture check
+    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*Pending operations or unreadable host database*'
+    Invoke-BookmarkFixture release
+    Write-Output "PASS $Mode bookmark survived program removal and reinstall, removed only the verified fixture"
+}
 if ($ExerciseLatePurgeRefusal) {
     Assert-LatePurgeRefusal operation
     Assert-LatePurgeRefusal directory
