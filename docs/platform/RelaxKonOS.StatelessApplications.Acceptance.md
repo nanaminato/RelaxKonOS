@@ -3832,3 +3832,23 @@ Core 提交 `deaeb32e3`，验收脚本 `fce1c39f1`。Windows 11 Home 隔离虚�
 | database292-mysql3.log | `9f0a3fd1a9648f801faf01097d35ae2144f150c546a59a31a5df36d4e03a5b45` |
 | database292-postgres1.log | `c8510509628efcecf38242344a26e1dbf3e155dcaba50000fe40b8d23f124b60` |
 | database292-cleanup.log | `f4dc15f9c55e69bf1b4a3097ff850ca3321b0e964dca20fde3a1a014416b658c` |
+
+<a id="subscription-transfer-293"></a>
+### 订阅定义 · 第 293 轮 Windows 系统版转交到 Ubuntu 系统版 · 2026-12-28
+
+脚本提交 `3479cc2cd`。[跨机订阅转交验收](RelaxKonOS.BusinessTransfer.md#跨机订阅转交验收)使用第 292 版 Windows 系统版和第 289 版 Linux 发布包，SHA-256 分别见[第 292 轮](#database-windows-292)和[第 290 轮](#database-android-290)。本轮只修改测试和文档。复用现有生产接口，未更新模块。Windows 为全新独立安装，Ubuntu 在私有 systemd 启动环境运行非 root Core 和 Helper，结束后宿主服务 PID 未变。
+
+| 环节 | 验收结果 |
+| --- | --- |
+| Windows 11 Home 系统版 | 首次输入为测试程序生成的合成订阅。普通临时用户通过 SID 绑定，恢复后重新从已安装 Core 导出，正式命令按新的目标主体和独立密钥转交。中间密文 SHA-256 为 `7faff960ea664864e71c35d1b881dfa3df1bfab3c0a3e2b53ab943f27b65cdad`。旧会话、错误确认和重复销毁均被拒绝。订阅移除后档案仍阻止清空，单独删除测试档案后才允许清空。核对临时账号、恢复密钥和绑定均已清理，卸载回执 `uplan-30f52e91dd004186a1968462bbbb9a9f`。 |
+| Ubuntu 系统版与 Android API 36 手机模拟器 | 错误转交密钥、直接恢复 Windows 原备份或中间文件、来源不符、未确认和审计不可写均未产生恢复记录。模拟器通过真实 PAM 会话在目标端恢复、拒绝重复、重新导出及退出登录。接收端正式命令使用目标宿主、主体和长期密钥打开再导出的文件，核对载荷摘要一致。 |
+| 停服与重启 | Core 和 Helper 重启后新 PAM 会话看到唯一的停用订阅，无下载时间。引用档案不能单独删除。重新授予定时任务时禁止移除。撤销测试策略后单项移除，重启仍能查到回执与保留档案。 |
+| 边界 | Android 使用生产仓库与独立测试 APK，未操作系统文件选择器，未使用实体移动设备。本轮未测试真实外网订阅下载、自动启用、个人版接收或其他业务域转交。 |
+
+Android 代理和订阅相关单元测试 103 项通过。记录不包含转交密钥或备份文件。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| android293-apps.log | `150c04fcff3e5bd0c323a7dfd1ed179b1a9ac7c0d6726e8e95ef4ad84c2143a7` |
+| transfer293-flow1.log | `d53f082a0ca4941a1bc1fa123519a98f2287cc0acf52c1d00f68c458ae314b81` |
+| transfer293-cleanup.log | `8ba76eb9c19c96ef4301ab4babbbdd875fa5cce72c34874807c006d69c9991d4` |
