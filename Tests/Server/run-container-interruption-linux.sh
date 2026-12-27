@@ -8,7 +8,7 @@ nspawn=$(realpath -- "$2")
 case ${3:-} in
     --private-ledgers) engine_args=(--setenv=RK_PRIVATE_LEDGERS=1) ;;
     --private-engine) [[ -x /usr/bin/dockerd ]]; engine_args=(--capability=CAP_NET_ADMIN,CAP_SYS_PTRACE) ;;
-    --private-resources|--private-volumes|--private-builds)
+    --private-resources|--private-volumes|--private-builds|--private-storage)
         [[ -x /usr/bin/dockerd ]]
         engine_args=(--capability=CAP_NET_ADMIN --setenv=RK_PRIVATE_RESOURCES=1) ;;
     '') [[ -S /run/docker.sock ]]; engine_args=(--bind=/run/docker.sock) ;;
@@ -33,7 +33,12 @@ if [[ ${3:-} == --private-builds ]]; then
     [[ $# == 3 ]]
     engine_args=(--capability=CAP_NET_ADMIN,CAP_BPF --setenv=RK_PRIVATE_RESOURCES=1 --setenv=RK_PRIVATE_BUILDS=1)
 fi
-if [[ ${3:-} == --private-volumes ]]; then
+if [[ ${3:-} == --private-storage ]]; then
+    # Only the fixed, offline storage writer/reader can run nested runc here.
+    [[ $# == 3 ]]
+    engine_args=(--capability=CAP_NET_ADMIN,CAP_BPF --setenv=RK_PRIVATE_RESOURCES=1 --setenv=RK_PLUGIN_STORAGE=1)
+fi
+if [[ ${3:-} == --private-volumes || ${3:-} == --private-storage ]]; then
     cp "$(dirname "$0")/docker_volume_fixture.py" "$work/opt/"
     engine_args+=(--setenv=RK_PLUGIN_VOLUMES=1)
 fi

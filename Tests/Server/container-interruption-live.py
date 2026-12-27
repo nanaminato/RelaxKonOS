@@ -227,6 +227,61 @@ def network_creation(replace):
     print('PASS creation review, inventory drift, protected assigned ID, pending removal guard, readback and replay')
 
 
+def plugin_storage_checks(path, remove, events):
+    """Mount the reviewed volume in two distinct containers across a private daemon restart."""
+    import io, tarfile
+    assert private and daemon.poll() is None and not Path('/opt/nginx-clients').exists()
+    location = Path('/var/lib/rk-volume-data')
+    assert location.is_dir() and not location.is_symlink() and not any(location.iterdir())
+    assert docker('volume', 'inspect', '--format', '{{.Mountpoint}}', 'plugin-data') == str(location)
+    # A fixed, minimal offline shell with its loader and libc. No host bind mounts.
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode='w', format=tarfile.USTAR_FORMAT) as tar:
+        for name, source in [('bin/sh', '/usr/bin/dash'), ('lib64/ld-linux-x86-64.so.2', '/lib64/ld-linux-x86-64.so.2'),
+                             ('lib/x86_64-linux-gnu/libc.so.6', '/lib/x86_64-linux-gnu/libc.so.6')]:
+            body = Path(source).read_bytes()
+            item = tarfile.TarInfo(name)
+            item.mode, item.size = 0o755, len(body)
+            tar.addfile(item, io.BytesIO(body))
+    image = subprocess.check_output(['docker', 'import', '-'], input=buffer.getvalue(), timeout=20).decode().strip()
+    assert re.fullmatch('sha256:[0-9a-f]{64}', image)
+    token = uuid.uuid4().hex
+    mount = 'type=volume,source=plugin-data,destination=/data,volume-nocopy,volume-driver=rkfixture'
+    before = api(path+'review', remove)
+    writer = docker('create', '--pull=never', '--network=none', '--mount', mount,
+                    image, '/bin/sh', '-ec', 'echo '+token+' > /data/marker')
+    try:
+        docker('start', '--attach', writer)
+        assert docker('inspect', '--format', '{{.State.ExitCode}}', writer) == '0'
+        assert (location / 'marker').read_text().strip() == token
+        # Even the stopped writer retains an Engine reference.
+        api(path+'review', remove, 409)
+        api(path+'apply', dict(confirmed=True, review=before), 409)
+        assert ('VolumeDriver.Remove', 'plugin-data') not in events
+    finally:
+        docker('rm', writer)
+    print('PASS private plugin disk write, stopped writer blocks review and stale removal', flush=True)
+    def restart_driver():
+        global plugin
+        old, volumes, history = plugin
+        old.shutdown()
+        old.server_close()
+        Path(old.server_address).unlink()
+        plugin = runpy.run_path('/opt/docker_volume_fixture.py')['start_driver'](recover=True)
+        assert plugin[1] == volumes and plugin[1] is not volumes and not plugin[2]
+        plugin[2].extend(history)
+        print('PASS replaced plugin listener and reconstructed volume identity from disk', flush=True)
+    replace_private_daemon(before_start=restart_driver)
+    assert api(path+'review', remove)['revision'] == before['revision']
+    result = docker('run', '--rm', '--pull=never', '--network=none', '--mount', mount+',readonly',
+                    image, '/bin/sh', '-ec', 'read value < /data/marker && echo "$value"')
+    assert result == token and (location / 'marker').read_text().strip() == token
+    assert [action for action, name in plugin[2] if name == 'plugin-data' and action in
+            ('VolumeDriver.Mount', 'VolumeDriver.Unmount')] == ['VolumeDriver.Mount', 'VolumeDriver.Unmount'] * 2
+    docker('image', 'rm', image)
+    print('PASS private plugin persisted bytes across Engine restart and second read-only mount', flush=True)
+
+
 def plugin_volume_checks():
     global core
     assert private and plugin and daemon.poll() is None
@@ -280,6 +335,10 @@ def plugin_volume_checks():
     assert row['Driver'] == 'rkfixture' and row['Scope'] == 'global' and row['Labels']['project'] == 'test'
     assert len(row['Labels']['io.relaxkonos.volume-instance']) == 32
     print('PASS global plugin native identity, encrypted receipt and Core restart without replay')
+    storage = os.environ.get('RK_PLUGIN_STORAGE') == '1'
+    if storage:
+        plugin_storage_checks(path, remove, events)
+        _, volumes, events = plugin
     stale = api(path+'review', remove)
     volumes[create['name']]['CreatedAt'] = '2026-01-02T00:00:00Z'
     apply(stale, 409)
@@ -290,6 +349,9 @@ def plugin_volume_checks():
     assert apply(release)['success'] and apply(release)['success']
     assert not volumes and changes() == [('VolumeDriver.Create', 'plugin-data'), ('VolumeDriver.Remove', 'plugin-data')]
     assert not docker('volume','ls','-q')
+    if storage:
+        assert not os.path.lexists('/var/lib/rk-volume-data') and not os.path.lexists('/var/lib/rk-volume-created')
+        print('PASS reviewed removal deleted only the private volume and marker', flush=True)
     print('PASS changed global identity rejected, explicit removal once, backend and local engine empty')
 
 
@@ -1008,7 +1070,7 @@ def manual_resolution():
     print('PASS missing Engine acknowledgement, Core kill, owner and session checks, drift, resolution, encrypted receipt, no replay', operation)
 
 
-def replace_private_daemon():
+def replace_private_daemon(*, before_start=None):
     global daemon
     if engine_test:
         assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
@@ -1024,6 +1086,8 @@ def replace_private_daemon():
     argv = daemon.args
     daemon.terminate()
     assert daemon.wait(timeout=30) == 0
+    if before_start:
+        before_start()
     daemon = subprocess.Popen(argv, stdout=log, stderr=log)
     assert daemon.pid != previous
     for _ in range(200):

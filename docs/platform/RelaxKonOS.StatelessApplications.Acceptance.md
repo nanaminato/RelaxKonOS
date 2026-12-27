@@ -3000,3 +3000,19 @@ Server Docker 资源组、桌面清单与三语确认框通过。Android DockerR
 | anddocker262-apk.log | `d655b7be3130207a7b9af99678a4eb5cef02041746f6c6519174815d0d8cecf7` |
 | dock263-multi263.log | `6775f883276de439df743f151b0c495003c360c5cd220fb718302660ed6cbdf1` |
 | dock263-cross263.log | `a4b59e7b20825a59ae0ea012f62d74c55f0935e759a10dddfa7d6dbc21067d06` |
+
+### Docker · Linux 系统版 263 · 插件卷数据读写 · 2026-12-27
+
+复用上述 Linux 发行包，未更新生产组件。使用 [隔离引擎入口](../../Tests/Server/run-container-interruption-linux.sh) 的 `--private-storage`。此模式只允许固定离线工作负载，不接入客户端目录和宿主 Docker 套接字。测试使用 [VolumeDriver](../../Tests/Server/docker_volume_fixture.py) 的私有本地目录和独立创建时间记录。[验收程序](../../Tests/Server/container-interruption-live.py) 在 Core 创建与移除之间用原生 Docker 操作两个容器。
+
+1. 关闭终态写入时强停 Core，检查未决密文、禁止停用与清空。重新接回后只调用一次插件创建。
+2. 先取得删除评审，再从无网络容器向卷写入随机内容。直接读取卷内文件核对。容器已退出但仍引用卷时，新评审和旧确认都返回 409，插件没有收到删除。
+3. 第一轮只重启独立引擎。第二轮在引擎停止期间关闭插件监听，重新加载插件，从盘上恢复卷身份，核对修订不变。只读容器读回同一内容，插件共收到两次挂载和两次卸载。
+4. 模拟创建时间变化后拒绝旧评审。重新评审并重复提交只执行一次移除，检查文件、目录、创建记录与引擎清单均已清空。宿主既有服务 PID 未变。
+
+仅覆盖 Linux 系统版测试驱动和真实本地文件系统，不证明第三方插件、远端存储、多机占用检测或断电恢复。其余安装模式未运行此用例。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| dock263-disk1.log | `99303a546ef9b47fbe6fdf8ea240c5e4bb3e590ebd38b5beb55a2e1cf580572e` |
+| dock263-disk2.log | `d03b30d993afbec7d92e36669ec19c617380ca6f8b4bbbd1ad069accbe1dac14` |
