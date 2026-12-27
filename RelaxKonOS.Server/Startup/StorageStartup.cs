@@ -92,9 +92,7 @@ internal static class StorageStartup
         {
             using var scope = app.Services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<RelaxKonOsDbContext>();
-            var identityPreflight = IdentityMigrationRunner.Preflight(db.Database.GetDbConnection(), scope.ServiceProvider.GetRequiredService<IIdentityProvider>());
-            if (identityPreflight.Any(entry => entry.Problem is not null))
-                throw new InvalidOperationException("Identity preflight failed. Run auth preflight --database <absolute path> and resolve ownership before upgrading.");
+            IdentityMigrationRunner.CheckStartup(db, scope.ServiceProvider.GetRequiredService<IIdentityProvider>());
             db.Database.EnsureCreated();
             RelaxKonOS.Server.Git.GitFavoriteStore.EnsureSchema(db);
 

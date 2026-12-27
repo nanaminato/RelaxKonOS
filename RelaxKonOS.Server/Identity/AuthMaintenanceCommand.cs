@@ -55,12 +55,19 @@ public static class AuthMaintenanceCommand
                 if (check.ExecuteScalar() as string != IdentityMigrationRunner.HostBinding()) throw new InvalidOperationException("Database host binding mismatch.");
             }
             var user = db.Users.AsNoTracking().Single(x => x.Id == id);
-            var identity = provider.LookupIdentity(user.PlatformIdentity).Identity;
-            var name = provider.Lookup(user.Username).Identity;
-            if (identity is null || name?.Uid != identity.Uid || identity.Platform != user.Platform)
-                throw new InvalidOperationException("Repair and verify the OS account before recovery.");
+            PlatformUserInfo RequireOriginalIdentity()
+            {
+                if (provider.LookupIdentity(user.PlatformIdentity) is not { Status: IdentityLookupStatus.Found, Identity: { } identity }
+                    || provider.Lookup(user.Username) is not { Status: IdentityLookupStatus.Found, Identity: { } name }
+                    || identity.Uid != user.PlatformIdentity || name.Uid != user.PlatformIdentity
+                    || identity.Platform != user.Platform || name.Platform != user.Platform)
+                    throw new InvalidOperationException("Repair and verify the OS account before recovery.");
+                return identity;
+            }
+            var identity = RequireOriginalIdentity();
             Console.WriteLine($"Database: {path}\nUser: {user.Id:D}\nSystem account: {identity.Username}\nUID/SID: {identity.Uid}\nType the user GUID to restore system login and remove the alias:");
             if (Console.ReadLine() != user.Id.ToString("D")) throw new InvalidOperationException("Recovery cancelled.");
+            RequireOriginalIdentity();
             var repository = new SqliteAliasCredentialRepository(db);
             var credential = repository.Find(id) ?? new AliasCredential { UserId = id, CreatedAt = DateTimeOffset.UtcNow };
             var version = user.SecurityVersion;

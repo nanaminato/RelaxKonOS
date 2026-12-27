@@ -50,6 +50,7 @@ internal static class AliasLoginVerification
         var provider = new FakeIdentityProvider();
         VerifyPasswords();
         VerifyMigration(root, provider);
+        VerifyDeletedIdentity(root);
         if (OperatingSystem.IsWindows())
         {
             var windows = new WindowsLogonProvider();
@@ -351,6 +352,75 @@ internal static class AliasLoginVerification
         credential.PasswordHash = "corrupt";
         Check(service.Verify(credential, AliasPassword) == Microsoft.AspNetCore.Identity.PasswordVerificationResult.Failed, "corrupt hash fails safely");
     }
+    private static void VerifyDeletedIdentity(string root)
+    {
+        using var db = new RelaxKonOsDbContext(new DbContextOptionsBuilder<RelaxKonOsDbContext>()
+            .UseSqlite("Data Source=" + Path.Combine(root, "identity-startup.db")).Options);
+        var provider = new FakeIdentityProvider();
+        var owner = provider.GetUserInfo("nanami");
+        var userId = Guid.NewGuid();
+        var workspace = Guid.NewGuid();
+        db.Database.EnsureCreated();
+        db.Users.Add(new User { Id = userId, Username = owner.Username, Platform = owner.Platform,
+            PlatformIdentity = owner.Uid, SecurityVersion = 4, CreatedAt = DateTimeOffset.UtcNow });
+        db.Workspaces.Add(new Workspace { Id = workspace, UserId = userId, Name = "Keep", CreatedAt = DateTimeOffset.UtcNow });
+        db.SaveChanges();
+        db.ChangeTracker.Clear();
+        void RefuseStartup(string reason)
+        {
+            try { IdentityMigrationRunner.CheckStartup(db, provider); }
+            catch (InvalidOperationException)
+            {
+                Check(!db.Users.AsNoTracking().Single().IdentityReviewRequired && !db.AuthenticationSecurityEvents.Any(), reason);
+                return;
+            }
+            throw new InvalidOperationException(reason);
+        }
+
+        provider.Missing = true;
+        RefuseStartup("unbound migration still requires every identity");
+        provider.Missing = false;
+        IdentityMigrationRunner.Migrate(db, provider);
+        db.Set<AliasCredential>().Add(new AliasCredential { UserId = userId, Alias = "kept-alias",
+            PasswordHash = "opaque", SystemLoginEnabled = true, Revision = 3, CreatedAt = DateTimeOffset.UtcNow,
+            UpdatedAt = DateTimeOffset.UtcNow });
+        db.SaveChanges();
+        db.ChangeTracker.Clear();
+        db.Database.ExecuteSqlRaw("UPDATE identity_schema_migrations SET HostBinding='foreign' WHERE Version=1");
+        RefuseStartup("wrong host cannot isolate identities");
+        db.Database.ExecuteSqlInterpolated($"UPDATE identity_schema_migrations SET HostBinding={IdentityMigrationRunner.HostBinding()} WHERE Version=1");
+        provider.Missing = true;
+        provider.ReverseStatus = IdentityLookupStatus.Found;
+        RefuseStartup("name missing but SID still present is not deletion");
+        provider.ReverseStatus = IdentityLookupStatus.Unavailable;
+        RefuseStartup("directory outage cannot mark an identity missing");
+        provider.ReverseStatus = IdentityLookupStatus.NotFound;
+        db.Database.ExecuteSqlRaw("CREATE TRIGGER refuse_event BEFORE INSERT ON authentication_security_events BEGIN SELECT RAISE(ABORT,'fixture'); END");
+        try { IdentityMigrationRunner.CheckStartup(db, provider); throw new Exception("missing audit must abort startup"); }
+        catch (DbUpdateException) { db.ChangeTracker.Clear(); }
+        Check(db.Users.AsNoTracking().Single().SecurityVersion == 4, "audit failure rolls back isolation");
+        db.Database.ExecuteSqlRaw("DROP TRIGGER refuse_event");
+
+        IdentityMigrationRunner.CheckStartup(db, provider);
+        IdentityMigrationRunner.CheckStartup(db, provider);
+        var users = new SqliteUserRepository(db);
+        var credentials = new SqliteAliasCredentialRepository(db);
+        Check(users.FindById(userId) is { IdentityReviewRequired: true, SecurityVersion: 5 }
+            && db.AuthenticationSecurityEvents.Single().CanonicalUserId == userId, "one review and audit across restarts");
+        Check(db.Workspaces.Single().Id == workspace && credentials.FindAlias("kept-alias") is
+            { UserId: var bound, Revision: 3, PasswordHash: "opaque" } && bound == userId, "review preserves workspace and alias");
+        provider.Missing = false;
+        provider.ReverseStatus = IdentityLookupStatus.Found;
+        IdentityMigrationRunner.CheckStartup(db, provider);
+        Check(IdentityMigrationRunner.Preflight(db.Database.GetDbConnection(), provider).Single().Problem == "identity-review-required",
+            "preflight still reports review after the original identity returns");
+        var resolver = new CanonicalUserResolver(provider, users, credentials, new AuthSessionStore());
+        try { resolver.ResolveSystem(owner); throw new Exception("returned SID was automatically reactivated"); }
+        catch (AliasAuthenticationException e) when (e.Status == 401) { Check(true, "returned identity stays in review"); }
+        var next = resolver.ResolveSystem(owner with { Uid = "S-1-5-21-100-100-100-1003" });
+        Check(next.Id != userId && !db.Workspaces.Any(x => x.UserId == next.Id), "same-name replacement cannot take the old workspace");
+    }
+
     private static void VerifyMigration(string root, FakeIdentityProvider provider)
     {
         using var db = new RelaxKonOsDbContext(new DbContextOptionsBuilder<RelaxKonOsDbContext>().UseSqlite("Data Source=" + Path.Combine(root, "alias-legacy.db")).Options);
@@ -377,13 +447,17 @@ internal static class AliasLoginVerification
     {
         public int VerifyCalls;
         public bool Collision;
+        public bool Missing;
+        public IdentityLookupStatus ReverseStatus = IdentityLookupStatus.Found;
         private static readonly PlatformUserInfo User = new("S-1-5-21-100-100-100-1001", "HOST\\nanami", HostPlatformKind.Windows, "Nanami", "C:\\Users\\nanami");
         public CredentialVerifyResult Verify(string username, string password)
         { VerifyCalls++; return Lookup(username).Identity is { } info && info.Uid == User.Uid && password == OsPassword ? CredentialVerifyResult.Ok(info) : CredentialVerifyResult.Failed("Rejected", CredentialError.BadCredentials); }
         public PlatformUserInfo GetUserInfo(string username) => Lookup(username).Identity ?? throw new KeyNotFoundException();
-        public IdentityLookup Lookup(string identifier) => identifier is "nanami" or "HOST\\nanami" ? new(IdentityLookupStatus.Found, User)
+        public IdentityLookup Lookup(string identifier) => Missing ? new(IdentityLookupStatus.NotFound)
+            : identifier is "nanami" or "HOST\\nanami" ? new(IdentityLookupStatus.Found, User)
             : identifier == "existing" || Collision && identifier == "developer2" ? new(IdentityLookupStatus.Found, User with { Uid = "S-1-5-21-100-100-100-1002", Username = "HOST\\existing" }) : new(IdentityLookupStatus.NotFound);
-        public IdentityLookup LookupIdentity(string identity) => identity == User.Uid ? new(IdentityLookupStatus.Found, User) : new(IdentityLookupStatus.NotFound);
+        public IdentityLookup LookupIdentity(string identity) => ReverseStatus != IdentityLookupStatus.Found ? new(ReverseStatus)
+            : identity == User.Uid ? new(IdentityLookupStatus.Found, User) : new(IdentityLookupStatus.NotFound);
         public AliasEligibility CheckAliasEligibility(PlatformUserInfo identity) => new(true);
     }
 }

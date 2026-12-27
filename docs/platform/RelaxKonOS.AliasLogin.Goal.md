@@ -285,13 +285,18 @@ V1 使用**每次操作正文携带复验凭据**，不发通用 elevation token
 
 当前没有统一账号管理员/找回模型；[DevCli/Program.cs](../../Tools/RelaxKonOS.DevCli/Program.cs) 面向客户端开发桥和 Settings，不是宿主账号恢复工具。V1 不加网页管理员改他人凭据权限。
 
-建议在 Server 增加**退出于 Web Host 启动之前**的本地维护命令（拟议接口，不是现有命令）：
+Server 在 Web Host 启动前提供只读预检和本机恢复命令。两者都要求已有数据库的绝对路径。
 
 ```text
-RelaxKonOS.Server auth recover --user-id <GUID> --enable-system-login --remove-alias
+RelaxKonOS.Server auth preflight --database <absolute-path>
+RelaxKonOS.Server auth recover --database <absolute-path> --user-id <GUID> --enable-system-login --remove-alias
 ```
 
-操作员先停止 Server；Linux 以 root、Windows 以已提升本机 Administrators 身份运行。命令验证宿主身份及明确的规范 DB 路径，取得独占维护锁，显示目标 GUID/系统账号/UID或SID供确认；禁止任意网络调用、普通系统用户执行或按 Alias 模糊选人。以事务恢复 true、移除 Alias、递增 SecurityVersion、清除此用户认证冷却并写 `AccountLoginRecovered`。需要处理账号本身失效时，先在 OS 管理流程修复该账号；恢复命令不改 OS 状态。
+首次迁移仍须所有用户通过预检。已有迁移记录且主机绑定一致时，Core 在接受请求前核对已登记身份。原用户名消失或指向另一个同平台账号时，还要按原 UID 或 SID 反查。只有反查明确报告不存在，才把原账号标为待复核、递增安全版本并写入一次 `CanonicalIdentityMismatch` 审计，三者在同一事务完成。保留账号、工作区和凭据，其他账号可正常使用。同名新账号通过系统认证后按新的身份建立独立绑定。原身份再次出现也不会解除复核。目录服务不可用、原名称消失但原身份仍可查、跨主机或重复绑定仍然阻止启动。
+
+`auth preflight` 遇到未解决项返回 2。原身份再次可查时仍报告 `identity-review-required`。已隔离账号不参与同名新账号的重复归属判断。发生 UID 复用时仍需操作员确认原始归属。不要把同名账号当作恢复旧工作区的依据。
+
+恢复时先停止 Server。Linux 以 root、Windows 以已提升本机 Administrators 身份运行。确认前后都要求系统名称和原 UID 或 SID 查询结果与原始绑定匹配。命令验证宿主身份及明确的规范 DB 路径，取得独占维护锁，显示目标 GUID/系统账号/UID或SID供确认；禁止任意网络调用、普通系统用户执行或按 Alias 模糊选人。以事务恢复 true、移除 Alias、递增 SecurityVersion、清除此用户认证冷却并写 `AccountLoginRecovered`。需要处理账号本身失效时，先在 OS 管理流程修复该账号；恢复命令不改 OS 状态。
 
 重启后内存 Refresh/Session 已清空，持久 SecurityVersion 拒绝仍未到期的旧 JWT。恢复后只能用本人 OS 密码重新登录、重新创建 Alias。命令不能为操作者生成用户 token，也不重置为公共 Alias 密码。不新增 recovery code 系统。
 
