@@ -1,5 +1,4 @@
 using RelaxKonOS.Client.Services.Diagnostics;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Client.Services.Auth;
@@ -49,23 +48,23 @@ public sealed class WorkspaceSettingsService : IWorkspaceSettingsService
         var requestId = Guid.NewGuid();
         TaskbarPreviewDiagnostics.Record("pin.http.begin", new { requestId, method = method.Method, workspaceId, revision = (body as WorkspacePreferencesDto)?.Revision });
         LanguageSwitchDiagnostics.Record("http.begin", new { requestId, method = method.Method, workspaceId, language = (body as WorkspacePreferencesDto)?.Language, revision = (body as WorkspacePreferencesDto)?.Revision });
-        using var req = new HttpRequestMessage(method, new Uri(new Uri(serverUrl), route.TrimStart('/')))
-        {
-            Headers = { Authorization = new AuthenticationHeaderValue("Bearer", accessToken) },
-        };
-        if (body is not null)
-            req.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
         Guid? correlationId = null;
         try
         {
-            using var resp = await _http.SendAsync(req, ct);
-            if (resp.Headers.TryGetValues("X-RelaxKonOS-Correlation-Id", out var values)
-                && Guid.TryParse(values.FirstOrDefault(), out var id)) correlationId = id;
-            TaskbarPreviewDiagnostics.Record("pin.http.completed", new { requestId, status = (int)resp.StatusCode, correlationId });
-            LanguageSwitchDiagnostics.Record("http.completed", new { requestId, status = (int)resp.StatusCode, correlationId });
-            if (!resp.IsSuccessStatusCode) await EnsureSuccessAsync(resp, ct);
-            return await resp.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, ct)
-                ?? throw new RelaxKonOsAuthException(NoBodyProblem());
+            return await WorkspaceRequest.SendSettingsAsync(_http, _session, method, route, serverUrl, workspaceId, accessToken,
+                request =>
+                {
+                    if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
+                }, async (resp, token) =>
+                {
+                    if (resp.Headers.TryGetValues("X-RelaxKonOS-Correlation-Id", out var values)
+                        && Guid.TryParse(values.FirstOrDefault(), out var id)) correlationId = id;
+                    TaskbarPreviewDiagnostics.Record("pin.http.completed", new { requestId, status = (int)resp.StatusCode, correlationId });
+                    LanguageSwitchDiagnostics.Record("http.completed", new { requestId, status = (int)resp.StatusCode, correlationId });
+                    if (!resp.IsSuccessStatusCode) await EnsureSuccessAsync(resp, token);
+                    return await resp.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, token)
+                        ?? throw new RelaxKonOsAuthException(NoBodyProblem());
+                }, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception exception)

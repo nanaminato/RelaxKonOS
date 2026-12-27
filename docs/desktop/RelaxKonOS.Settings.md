@@ -203,3 +203,9 @@ SDK 和终端环境入口只负责导航；授权仍由设置宿主与领域服�
 工作负载纯构造器已验证平台名称比较、Windows 用户 PATH 合并、Workspace Append/Replace、空值与字面数据、来源隔离及循环展开拒绝。它尚未被 PTY 调用，不能据此宣称终端环境已生效。
 
 SSH 桌面可在“设置 → 通知和启动”关闭“SSH 登录后自动打开终端”。默认开启，关闭后从下次 SSH 登录生效，不影响手动启动终端。选项单独保存到 `%LOCALAPPDATA%/RelaxKonOS/ssh-desktop/device.json`，不上传到 Server。
+
+## 桌面工作区请求的会话校验
+
+偏好、壁纸、终端设置和窗口布局在发送前核对调用方提供的地址、工作区和访问令牌。捕获当前用户、设备、工作区、登录会话与连接地址后，允许同一登录内的令牌刷新。观察端只读，保存及上传要求控制权。响应解析后再次核对，过期结果不能更新偏好修订或触发终端外观通知。环境变量继续使用独立的 HostSettingsService 连接检查。
+
+[工作区回归](../../Tests/Client/RelaxKonOS.WorkspacePreferences.Tests/Program.cs)覆盖旧地址、错工作区、过期令牌、非控制端写入、同 ID 的新登录和令牌刷新后的连续保存。[服务端 HTTP 测试](../../Tests/Server/RelaxKonOS.Server.Tests/SettingsSystemVerification.cs)还通过实际桌面客户端验证终端、壁纸和布局的正常读写与旧修订冲突。

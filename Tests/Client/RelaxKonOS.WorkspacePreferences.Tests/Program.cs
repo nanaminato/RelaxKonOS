@@ -6,6 +6,8 @@ using System.Text.Json;
 using Avalonia;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.Client.Services.Auth;
+using RelaxKonOS.Client.Apps.Terminal;
+using RelaxKonOS.Client.Services.WindowLayout;
 using RelaxKonOS.Client.Services.Theming;
 using RelaxKonOS.Client.Services.WorkspaceSettings;
 using RelaxKonOS.Protocol.Common;
@@ -120,8 +122,8 @@ Check(boundAcquisitions == 0, "Stale request binding acquired the new login's to
 // Exercise the actual settings page with real built-in descriptors, including their local
 // implementation versions. A synthetic ID-only request would miss the original 400 bug.
 var previousServices = RelaxKonOS.Client.App.Services;
-using (var provider = new ServiceCollection()
-    .AddSingleton(new LocalizationService(settings, new SshDesktopSession(null!, new RelaxKonOS.Client.Services.ShellSettings(null!)))).BuildServiceProvider())
+using var provider = new ServiceCollection()
+    .AddSingleton(new LocalizationService(settings, new SshDesktopSession(null!, new RelaxKonOS.Client.Services.ShellSettings(null!)))).BuildServiceProvider();
 {
     typeof(RelaxKonOS.Client.App).GetProperty(nameof(RelaxKonOS.Client.App.Services))!.SetValue(null, provider);
     var submissions = new List<WorkspacePreferencesDto>();
@@ -220,7 +222,6 @@ using (var provider = new ServiceCollection()
     page.ResetAccentCommand.Execute(null);
     Check(submissions.Count == beforeAccent + 2, "Resetting a default accent wrote another revision.");
 }
-typeof(RelaxKonOS.Client.App).GetProperty(nameof(RelaxKonOS.Client.App.Services))!.SetValue(null, previousServices);
 
 // A completed response must not update the new login, even if its workspace is unchanged.
 using var switchedHttp = new HttpClient(new ResponseHandler(request =>
@@ -231,17 +232,57 @@ using var switchedHttp = new HttpClient(new ResponseHandler(request =>
         Content = JsonContent.Create(WorkspacePreferencesDto.Default with { Revision = 13 }, options: RelaxKonOsJsonOptions.Default)
     });
 }));
-await new WorkspaceSettingsService(switchedHttp, session, settings).SaveAsync(identity.BaseUrl, identity.Tokens.AccessToken,
-    identity.Workspace.Id, settings.ToPreferences());
+await ExpectSessionRejection(() => new WorkspaceSettingsService(switchedHttp, session, settings).SaveAsync(
+    identity.BaseUrl, identity.Tokens.AccessToken, identity.Workspace.Id, settings.ToPreferences()));
 Check(settings.ToPreferences().Revision == 12, "An old login response changed the new login's revision.");
 
-using var foreignHttp = new HttpClient(new ResponseHandler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+static async Task ExpectSessionRejection(Func<Task> send)
 {
-    Content = JsonContent.Create(WorkspacePreferencesDto.Default with { Revision = 99 }, options: RelaxKonOsJsonOptions.Default)
-})));
-await new WorkspaceSettingsService(foreignHttp, session, settings).SaveAsync("http://different-service.invalid/", identity.Tokens.AccessToken,
-    identity.Workspace.Id, settings.ToPreferences());
+    try { await send(); }
+    catch (InvalidOperationException) { return; }
+    throw new Exception("Request or result accepted after a workspace change.");
+}
+
+using var foreignHttp = new HttpClient(new AuthenticatedHttpHandler(session)
+{ InnerHandler = new ResponseHandler(_ => throw new Exception("Foreign or observer request reached the network.")) });
+var acquired = 0;
+identity.OnAcquire = () => acquired++;
+var token = identity.Tokens.AccessToken;
+var workspaceId = identity.Workspace.Id;
+await ExpectSessionRejection(() => new WorkspaceSettingsService(foreignHttp, session, settings).SaveAsync(
+    "http://different-service.invalid/", token, workspaceId, settings.ToPreferences()));
 Check(settings.ToPreferences().Revision == 12, "A request for another service changed the current preference revision.");
+var layout = new WindowLayoutClient(foreignHttp, session);
+var wallpaper = new WorkspaceWallpaperClient(foreignHttp, session);
+var terminal = new TerminalSettingsClient(foreignHttp, session, new PresentationSettingsChanges());
+await ExpectSessionRejection(() => layout.GetAsync(identity.BaseUrl, token, Guid.NewGuid()));
+await ExpectSessionRejection(() => wallpaper.DownloadAsync(identity.BaseUrl, "old-login", workspaceId, "blob"));
+await ExpectSessionRejection(() => terminal.GetAsync("http://different-service.invalid/", token, workspaceId));
+identity.Role = DeviceRole.Observer;
+await ExpectSessionRejection(() => layout.SaveAsync(identity.BaseUrl, token, workspaceId, new(WorkspaceWindowLayoutDto.Default, 1)));
+await ExpectSessionRejection(() => wallpaper.UploadAsync(identity.BaseUrl, token, workspaceId, 12, Stream.Null, "a.png"));
+await ExpectSessionRejection(() => terminal.SaveAsync(identity.BaseUrl, token, workspaceId, new(TerminalSettingsDto.Default, 1)));
+Check(acquired == 0, "Foreign or observer write acquired a fresh token.");
+identity.OnAcquire = null;
+identity.Role = DeviceRole.Controller;
+var published = 0;
+var changes = new PresentationSettingsChanges();
+changes.TerminalSaved += (_, _, _) => published++;
+using var terminalHttp = new HttpClient(new ResponseHandler(_ =>
+{
+    identity.Session = identity.Session with { };
+    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+    {
+        Content = JsonContent.Create(new WorkspaceSettingsSnapshot<TerminalSettingsDto>(TerminalSettingsDto.Default, 2, 2),
+            options: RelaxKonOsJsonOptions.Default)
+    });
+}));
+await ExpectSessionRejection(() => new TerminalSettingsClient(terminalHttp, session, changes)
+    .SaveAsync(identity.BaseUrl, token, workspaceId, new(TerminalSettingsDto.Default, 1)));
+Check(published == 0, "Stale terminal response was published to a new login.");
+Console.WriteLine("PASS preferences, layouts, wallpaper and terminal target checks before token acquisition and after login change.");
+
+typeof(RelaxKonOS.Client.App).GetProperty(nameof(RelaxKonOS.Client.App.Services))!.SetValue(null, previousServices);
 
 // Non-ProblemDetails bodies and inconsistent body statuses must retain the actual HTTP status.
 foreach (var body in new[] { "{\"message\":\"do not log private content\"}", "{\"title\":\"rejected\",\"status\":200}" })
@@ -261,12 +302,14 @@ foreach (var body in new[] { "{\"message\":\"do not log private content\"}", "{\
 
 var diagnosticPath = Path.Combine(ClientDataPaths.Root, "logs", $"workspace-preferences-{DateTime.UtcNow:yyyyMMdd}.jsonl");
 var diagnosticEntries = File.ReadLines(diagnosticPath).Where(line => line.Contains(identity.Workspace.Id.ToString())).ToArray();
-Check(diagnosticEntries.Length >= 2, "Rejected settings did not produce automatic client diagnostics.");
+Check(diagnosticEntries.Length == 4 && diagnosticEntries.Count(line => line.Contains("\"httpStatus\":400")) == 2, "Rejected settings did not produce automatic client diagnostics.");
 foreach (var entry in diagnosticEntries)
 {
     var parsed = JsonSerializer.Deserialize<JsonElement>(entry);
-    Check(parsed.GetProperty("httpStatus").GetInt32() == 400 && parsed.GetProperty("revision").GetInt64() == 12,
-        "Client diagnostics lost the status or expected revision.");
+    var status = parsed.GetProperty("httpStatus");
+    Check(parsed.GetProperty("revision").GetInt64() == 12 && (status.ValueKind == JsonValueKind.Null
+        ? parsed.GetProperty("failure").GetString() == "Session" : status.GetInt32() == 400),
+        "Client diagnostics lost the session failure, status or expected revision.");
     Check(!entry.Contains("do not log private content") && !entry.Contains("before-refresh") && !entry.Contains(identity.Tokens.AccessToken),
         "Client diagnostics retained a token or response body.");
 }
@@ -346,8 +389,11 @@ public class SessionProxy : DispatchProxy
     public string BaseUrl = "http://localhost:12345/";
     public AuthTokens Tokens = new("before-refresh", "refresh", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(1));
     public WorkspaceDto Workspace = new(Guid.NewGuid(), Guid.NewGuid(), "test", WorkspaceState.Running, DateTimeOffset.UtcNow, null);
-    public SessionDto Session = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
-        SessionStatus.Active, Guid.NewGuid(), "test", DateTimeOffset.UtcNow);
+    public readonly DeviceDto Device = new(Guid.NewGuid(), "test", "windows", "1", null);
+    public DeviceRole Role = DeviceRole.Controller;
+    public SessionDto Session;
+    public SessionProxy() => Session = new(Guid.NewGuid(), Workspace.Id, Device.Id, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+        SessionStatus.Active, User.Id, "test", DateTimeOffset.UtcNow);
     public bool RefreshOnAcquire;
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
@@ -364,6 +410,8 @@ public class SessionProxy : DispatchProxy
             "get_EffectiveBaseUrl" => BaseUrl,
             "get_Tokens" => Tokens,
             "get_CurrentUser" => User,
+            "get_CurrentDevice" => Device,
+            "get_AssignedRole" => Role,
             "get_CurrentWorkspace" => Workspace,
             "get_CurrentSession" => Session,
             "get_CurrentServer" => new ServerDescriptorDto(HostPlatformKind.Windows, []),

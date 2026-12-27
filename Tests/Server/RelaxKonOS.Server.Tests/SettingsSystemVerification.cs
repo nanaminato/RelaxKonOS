@@ -1,5 +1,7 @@
 extern alias desktopclient;
 
+using ClientAuth = desktopclient::RelaxKonOS.Client.Services.Auth;
+using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using RelaxKonOS.Protocol.Workspace;
@@ -293,9 +295,11 @@ internal static class SettingsSystemVerification
                 }
             }, RelaxKonOsJsonOptions.Default);
             Check(paletteSaved.IsSuccessStatusCode, "A full imported palette could not be saved through the preference endpoint.");
-            await VerifyTerminalSettingsAsync(http, workspace.Id, owner);
-            await VerifyWindowLayoutsAsync(http, workspace.Id);
-            await VerifyWallpaperHttpAsync(http, workspace.Id, route);
+            var auth = DispatchProxy.Create<ClientAuth.IAuthSession, DesktopLogin>();
+            ((DesktopLogin)auth).Initialize(http.BaseAddress!.AbsoluteUri, owner, workspace.Id);
+            await VerifyTerminalSettingsAsync(http, workspace.Id, owner, auth);
+            await VerifyWindowLayoutsAsync(http, workspace.Id, auth);
+            await VerifyWallpaperHttpAsync(http, workspace.Id, route, auth);
             await WallpaperPersistenceChecks.RunAsync(root, app.Services.GetRequiredService<WorkspaceWallpaperStore>());
             await SettingsNotificationsVerification.RunAsync(address, owner, workspace.Id, async () =>
             {
@@ -335,10 +339,41 @@ internal static class SettingsSystemVerification
         };
     }
 
-    private static async Task VerifyTerminalSettingsAsync(HttpClient http, Guid id, Guid owner)
+    public class DesktopLogin : DispatchProxy
+    {
+        private readonly DeviceDto _device = new(Guid.NewGuid(), "test", "windows", "1", null);
+        private string _url = "";
+        private SessionDto _login = null!;
+        private WorkspaceDto _workspace = null!;
+        private RelaxKonOS.Protocol.Identity.UserDto _user = null!;
+
+        internal void Initialize(string address, Guid user, Guid workspace)
+        {
+            _url = address;
+            var now = DateTimeOffset.UtcNow;
+            _user = new(user, "test", HostPlatformKind.Windows, "test", now, null);
+            _login = new(Guid.NewGuid(), workspace, _device.Id, now, now, SessionStatus.Active, user, "test", now);
+            _workspace = new(workspace, user, "test", WorkspaceState.Running, now, null);
+        }
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
+        {
+            "get_State" => ClientAuth.AuthSessionState.Authenticated,
+            "get_ServiceId" or "get_EffectiveBaseUrl" => _url,
+            "get_CurrentSession" => _login,
+            "get_CurrentWorkspace" => _workspace,
+            "get_CurrentDevice" => _device,
+            "get_CurrentUser" => _user,
+            "get_AssignedRole" => DeviceRole.Controller,
+            "get_Tokens" => new RelaxKonOS.Protocol.Identity.AuthTokens("test", "refresh", DateTimeOffset.MaxValue, DateTimeOffset.MaxValue),
+            _ => throw new NotSupportedException(method?.Name)
+        };
+    }
+
+    private static async Task VerifyTerminalSettingsAsync(HttpClient http, Guid id, Guid owner, ClientAuth.IAuthSession auth)
     {
         var changes = new desktopclient::RelaxKonOS.Client.Services.PresentationSettingsChanges();
-        var client = new desktopclient::RelaxKonOS.Client.Apps.Terminal.TerminalSettingsClient(http, changes);
+        var client = new desktopclient::RelaxKonOS.Client.Apps.Terminal.TerminalSettingsClient(http, auth, changes);
         var server = http.BaseAddress!.AbsoluteUri;
         var route = WorkspaceApiRoutes.TerminalSettings.Replace("{id}", id.ToString());
         var initial = await client.GetAsync(server, "test", id);
@@ -370,9 +405,9 @@ internal static class SettingsSystemVerification
         Console.WriteLine("PASS: Terminal appearance revision, registry conflict, stale draft rejection and notification isolation.");
     }
 
-    private static async Task VerifyWindowLayoutsAsync(HttpClient http, Guid id)
+    private static async Task VerifyWindowLayoutsAsync(HttpClient http, Guid id, ClientAuth.IAuthSession auth)
     {
-        var client = new desktopclient::RelaxKonOS.Client.Services.WindowLayout.WindowLayoutClient(http);
+        var client = new desktopclient::RelaxKonOS.Client.Services.WindowLayout.WindowLayoutClient(http, auth);
         var server = http.BaseAddress!.AbsoluteUri;
         var route = WorkspaceApiRoutes.WindowLayouts.Replace("{id}", id.ToString());
         var initial = await client.GetAsync(server, "test", id);
@@ -396,7 +431,7 @@ internal static class SettingsSystemVerification
         Console.WriteLine("PASS: Window layout default, required revision, normalization and competing writers.");
     }
 
-    private static async Task VerifyWallpaperHttpAsync(HttpClient http, Guid workspaceId, string preferencesRoute)
+    private static async Task VerifyWallpaperHttpAsync(HttpClient http, Guid workspaceId, string preferencesRoute, ClientAuth.IAuthSession auth)
     {
         var route = WorkspaceApiRoutes.Wallpaper.Replace("{id}", workspaceId.ToString());
         byte[] bytes = [137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4];
@@ -412,7 +447,7 @@ internal static class SettingsSystemVerification
         Check(await Post(null) == 428 && await Post("*") == 400 && await Post("W/\"1\"") == 400 &&
             await Post("\"-1\"") == 400, "Wallpaper replacement accepted a missing or invalid precondition.");
         var snapshot = (await http.GetFromJsonAsync<WorkspacePreferencesDto>(preferencesRoute, RelaxKonOsJsonOptions.Default))!;
-        var client = new desktopclient::RelaxKonOS.Client.Services.WorkspaceSettings.WorkspaceWallpaperClient(http);
+        var client = new desktopclient::RelaxKonOS.Client.Services.WorkspaceSettings.WorkspaceWallpaperClient(http, auth);
         var server = http.BaseAddress!.AbsoluteUri;
         var saved = await client.UploadAsync(server, "test", workspaceId, snapshot.Revision!.Value, new MemoryStream(bytes), "test.png");
         Check(saved.Revision == snapshot.Revision + 1 && saved.WallpaperKey.StartsWith(WorkspacePreferencesDto.CustomWallpaperPrefix),

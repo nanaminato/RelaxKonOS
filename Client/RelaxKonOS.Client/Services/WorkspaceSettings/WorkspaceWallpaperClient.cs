@@ -8,7 +8,7 @@ using RelaxKonOS.Protocol.Workspace;
 namespace RelaxKonOS.Client.Services.WorkspaceSettings;
 
 /// <summary>Workspace 图片壁纸客户端。每次请求使用绝对 URI，避免修改共享 HttpClient 的 BaseAddress。</summary>
-public sealed class WorkspaceWallpaperClient(HttpClient http) : IWallpaperClient
+public sealed class WorkspaceWallpaperClient(HttpClient http, IAuthSession session) : IWallpaperClient
 {
     public async Task<WorkspacePreferencesDto> UploadAsync(string serverUrl, string accessToken, Guid workspaceId,
         long expectedRevision, Stream image, string fileName, CancellationToken ct = default)
@@ -18,11 +18,17 @@ public sealed class WorkspaceWallpaperClient(HttpClient http) : IWallpaperClient
         using var content = new StreamContent(image);
         content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
         form.Add(content, "file", string.IsNullOrWhiteSpace(fileName) ? "wallpaper" : fileName);
-        using var request = CreateRequest(HttpMethod.Post, serverUrl, accessToken, route);
         if (expectedRevision < 0) throw new ArgumentOutOfRangeException(nameof(expectedRevision));
-        request.Headers.IfMatch.Add(new EntityTagHeaderValue($"\"{expectedRevision}\""));
-        request.Content = form;
-        using var response = await http.SendAsync(request, ct);
+        return await WorkspaceRequest.SendSettingsAsync(http, session, HttpMethod.Post, route, serverUrl, workspaceId, accessToken,
+            request =>
+            {
+                request.Headers.IfMatch.Add(new EntityTagHeaderValue($"\"{expectedRevision}\""));
+                request.Content = form;
+            }, ReadUploadAsync, ct);
+    }
+
+    private static async Task<WorkspacePreferencesDto> ReadUploadAsync(HttpResponseMessage response, CancellationToken ct)
+    {
         await EnsureSuccessAsync(response, ct);
         try
         {
@@ -46,17 +52,13 @@ public sealed class WorkspaceWallpaperClient(HttpClient http) : IWallpaperClient
         var route = WorkspaceApiRoutes.WallpaperContent
             .Replace("{id}", workspaceId.ToString("D"))
             .Replace("{blobId}", Uri.EscapeDataString(blobId));
-        using var request = CreateRequest(HttpMethod.Get, serverUrl, accessToken, route);
-        using var response = await http.SendAsync(request, ct);
-        await EnsureSuccessAsync(response, ct);
-        return await response.Content.ReadAsByteArrayAsync(ct);
+        return await WorkspaceRequest.SendSettingsAsync(http, session, HttpMethod.Get, route, serverUrl, workspaceId, accessToken,
+            null, async (response, token) =>
+            {
+                await EnsureSuccessAsync(response, token);
+                return await response.Content.ReadAsByteArrayAsync(token);
+            }, ct);
     }
-
-    private static HttpRequestMessage CreateRequest(HttpMethod method, string serverUrl, string accessToken, string route)
-        => new(method, new Uri(new Uri(serverUrl), route.TrimStart('/')))
-        {
-            Headers = { Authorization = new AuthenticationHeaderValue("Bearer", accessToken) },
-        };
 
     private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken ct)
     {

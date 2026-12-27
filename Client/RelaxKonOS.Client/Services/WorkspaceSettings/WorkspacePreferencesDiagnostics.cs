@@ -15,6 +15,7 @@ internal static class WorkspacePreferencesDiagnostics
 
     public static PreferencesSaveFailure Classify(Exception exception) => exception switch
     {
+        WorkspaceSessionException => PreferencesSaveFailure.Session,
         RelaxKonOsAuthException { Status: 401 or 403 } => PreferencesSaveFailure.Session,
         RelaxKonOsAuthException { Status: 400 } => PreferencesSaveFailure.InvalidSettings,
         RelaxKonOsAuthException { Status: 409 } => PreferencesSaveFailure.Conflict,

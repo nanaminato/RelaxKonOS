@@ -3,9 +3,24 @@ using RelaxKonOS.Protocol.Workspace;
 
 namespace RelaxKonOS.Client.Services.Auth;
 
+internal sealed class WorkspaceSessionException(string message) : InvalidOperationException(message);
+
 /// <summary>For workspace routes where GET observes and every other verb requires control.</summary>
 internal static class WorkspaceRequest
 {
+    public static Task<T> SendSettingsAsync<T>(HttpClient http, IAuthSession session, HttpMethod method, string route,
+        string serverUrl, Guid workspaceId, string accessToken, Action<HttpRequestMessage>? configure,
+        Func<HttpResponseMessage, CancellationToken, Task<T>> read, CancellationToken ct) =>
+        SendAsync(http, session, method, route, request =>
+        {
+            // Validate the caller's original destination before the handler obtains a token.
+            // Once bound to this login a normal token refresh remains valid.
+            if (session.EffectiveBaseUrl != serverUrl || session.CurrentWorkspace?.Id != workspaceId ||
+                string.IsNullOrEmpty(accessToken) || session.Tokens?.AccessToken != accessToken)
+                throw new WorkspaceSessionException(LocalizedText.Get("common.app_settings_session_changed"));
+            configure?.Invoke(request);
+        }, read, ct, "common.app_settings_session_changed", "common.app_settings_control_required");
+
     public static async Task<T> SendAsync<T>(HttpClient http, IAuthSession session, HttpMethod method, string route,
         Action<HttpRequestMessage>? configure, Func<HttpResponseMessage, CancellationToken, Task<T>> read,
         CancellationToken ct, string sessionError, string controlError)
@@ -22,15 +37,15 @@ internal static class WorkspaceRequest
         void Check()
         {
             ct.ThrowIfCancellationRequested();
-            if (!Current()) throw new InvalidOperationException(LocalizedText.Get(sessionError));
+            if (!Current()) throw new WorkspaceSessionException(LocalizedText.Get(sessionError));
         }
 
         if (method != HttpMethod.Get && session.State == AuthSessionState.Authenticated &&
             session.AssignedRole != DeviceRole.Controller)
-            throw new InvalidOperationException(LocalizedText.Get(controlError));
+            throw new WorkspaceSessionException(LocalizedText.Get(controlError));
         Check();
         if (string.IsNullOrWhiteSpace(service) || string.IsNullOrWhiteSpace(origin))
-            throw new InvalidOperationException(LocalizedText.Get(sessionError));
+            throw new WorkspaceSessionException(LocalizedText.Get(sessionError));
         using var request = new HttpRequestMessage(method, new Uri(new Uri(origin, UriKind.Absolute), route.TrimStart('/')));
         AuthenticatedHttpHandler.BindLogin(request, session, Current);
         configure?.Invoke(request);
