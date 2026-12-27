@@ -27,7 +27,7 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 
-private class PortFixture(val app: RelaxKonApplication) {
+private class PortFixture(val app: RelaxKonApplication, val finalOutcome: String = "verified") {
     val folder = File(app.cacheDir, "nginx-" + UUID.randomUUID())
     init { check(folder.mkdir()) }
     val originalWorkspace = "11111111-1111-1111-1111-111111111111"
@@ -48,7 +48,7 @@ private class PortFixture(val app: RelaxKonApplication) {
             ApiResult.Success(NginxObservation("complete", listOf(NginxInstance(instance, "running"))))
         override suspend fun nativeNginxSites(serverUrl: String, accessToken: String, ref: String) =
             ApiResult.Success(NginxObservation("complete", listOf(NginxSite(listOf("test.invalid"),
-                listOf(target.before), false, listOf(target)))))
+                listOf(target.before), finalOutcome != "verified", listOf(target)))))
         override suspend fun previewNativeField(serverUrl: String, accessToken: String, intent: NginxFieldIntent): ApiResult<NginxFieldReview> {
             check(intent == NginxFieldIntent(instance, target, "18085"))
             return ApiResult.Success(NginxFieldReview(intent, "nr_" + "e".repeat(80), Instant.now().plusSeconds(180), true, 3, 3))
@@ -65,7 +65,7 @@ private class PortFixture(val app: RelaxKonApplication) {
         }
         override suspend fun nativeFieldReceipt(serverUrl: String, accessToken: String, id: String): ApiResult<NginxFieldReceipt> {
             queries += id
-            return if (queries.size == 1) ApiResult.Transport(null) else ApiResult.Success(NginxFieldReceipt(id, "verified"))
+            return if (queries.size == 1) ApiResult.Transport(null) else ApiResult.Success(NginxFieldReceipt(id, finalOutcome))
         }
     }
     val session = AuthSession(gateway)
@@ -129,7 +129,13 @@ class NativeNginxRecoveryTest {
 class NativeNginxPortFlowTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    @Test fun portReviewCancellationAndLostResponse() = with(PortFixture(rule.activity.application as RelaxKonApplication)) {
+    @Test fun portReviewCancellationAndLostResponse() = exercise("verified", R.string.nginx_native_verified)
+
+    @Test fun httpsCandidateReconciled() = exercise("reconciledCandidate", R.string.nginx_native_reconciled_candidate)
+
+    @Test fun httpsOriginalReconciled() = exercise("reconciledOriginal", R.string.nginx_native_reconciled_original)
+
+    private fun exercise(outcome: String, expected: Int) = with(PortFixture(rule.activity.application as RelaxKonApplication, outcome)) {
         val owner = runBlocking { login() }
         val screen = mutableIntStateOf(0)
         rule.setContent {
@@ -151,6 +157,8 @@ class NativeNginxPortFlowTest {
         val confirm = button(R.string.nginx_native_confirm)
         val lookup = button(R.string.nginx_native_query)
         await(edit)
+        val tls = rule.onNodeWithText(app.getString(R.string.nginx_native_tls))
+        if (outcome == "verified") tls.assertDoesNotExist() else tls.assertExists()
         rule.onNodeWithText(app.getString(R.string.nginx_native_name)).assertDoesNotExist()
         rule.onNode(edit).performScrollTo().performTextReplacement("18084")
         rule.onNode(preview).assertIsNotEnabled()
@@ -174,7 +182,10 @@ class NativeNginxPortFlowTest {
         await(lookup and isEnabled())
         rule.onNode(edit).assertDoesNotExist()
         rule.onNode(lookup).performScrollTo().performClick()
-        await(hasText(app.getString(R.string.nginx_native_verified)))
+        await(hasText(app.getString(expected)))
+        await(edit)
+        rule.onNode(lookup).assertDoesNotExist()
+        if (outcome != "verified") rule.onNodeWithText(app.getString(R.string.nginx_native_verified)).assertDoesNotExist()
         assertEquals(listOf(id, id), queries)
         assertEquals(listOf(id), submitted)
         assertTrue(folder.delete())
