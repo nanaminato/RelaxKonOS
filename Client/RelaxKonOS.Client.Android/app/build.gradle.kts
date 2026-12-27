@@ -72,6 +72,9 @@ android {
     namespace = "app.relaxkonos.mobile"
     // Manual, separately orchestrated process-death checks are excluded from ordinary connected tests.
     if (processReview) sourceSets.getByName("androidTest").kotlin.srcDir("src/processReview/java")
+    for (suite in listOf("test", "androidTest")) {
+        sourceSets.getByName(suite).kotlin.srcDir("src/sharedTest/java")
+    }
     sourceSets.getByName("test").resources.srcDir("../../../Tests/Protocol/Fixtures/Components")
     compileSdk = 36
 
