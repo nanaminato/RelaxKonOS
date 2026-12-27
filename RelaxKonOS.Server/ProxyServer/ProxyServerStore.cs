@@ -92,13 +92,30 @@ public sealed class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionP
             Exists(Path.Combine(AuthorityDirectory(paths), "proxy-server.head"));
     }
 
+    // Keep loss of the protected ledger distinguishable from other failures
+    // (including an unavailable audit provider) at the HTTP boundary.
+    internal sealed class ProtectionFailure(Exception cause)
+        : CryptographicException("proxy_server.recovery_required", cause);
+
+    internal static bool RequiresRecovery(Exception error) => error is ProtectionFailure
+        or InvalidDataException { Message: "proxy_server.authorization_head_missing"
+            or "proxy_server.authorization_head_invalid" or "proxy_server.authorization_head_mismatch"
+            or "proxy_server.state_invalid" };
+
     public async Task<ProxyServerState> ReadAsync(CancellationToken ct)
     {
-        var current = await OpenCurrentAsync(ct);
-        if (current is null) return ProxyServerState.Empty;
-        await using var stream = current.Value.Stream;
-        using var reader = new StreamReader(stream, Encoding.UTF8);
-        return Decode(await reader.ReadToEndAsync(ct));
+        try
+        {
+            var current = await OpenCurrentAsync(ct);
+            if (current is null) return ProxyServerState.Empty;
+            await using var stream = current.Value.Stream;
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            return Decode(await reader.ReadToEndAsync(ct));
+        }
+        catch (Exception error) when (error is CryptographicException or JsonException or FormatException)
+        {
+            throw new ProtectionFailure(error);
+        }
     }
 
     private static FileStream? OpenOptional(string path)

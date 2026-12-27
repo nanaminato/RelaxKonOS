@@ -263,12 +263,25 @@ try
     Check(await service.RevokeSubscriptionAsync(issued.Subscription.Id, default) is null, "Revoke subscription");
     var committed = await File.ReadAllBytesAsync(ledger);
     var savedHead = await File.ReadAllBytesAsync(head);
+    var otherStore = new ProxyServerStore(new Paths(root), new EphemeralDataProtectionProvider());
+    try
+    {
+        await otherStore.ReadAsync(default);
+        throw new Exception("A different installation accepted the protected authorization head.");
+    }
+    catch (CryptographicException error) when (ProxyServerStore.RequiresRecovery(error)) { }
+    Check((await File.ReadAllBytesAsync(ledger)).SequenceEqual(committed)
+        && (await File.ReadAllBytesAsync(head)).SequenceEqual(savedHead)
+        && !ProxyServerStore.RequiresRecovery(new CryptographicException()),
+        "Unrelated key failures must not be attributed to this ledger");
+    Console.WriteLine("PASS foreign key ring refused without replacing the authorization head or ledger");
     await File.WriteAllBytesAsync(ledger, original);
     await File.WriteAllBytesAsync(ledger + ".expiry", priorIndex);
     async Task RefuseRollbackAsync(Func<Task> action)
     {
         try { await action(); throw new Exception("Replayed proxy authorization was accepted."); }
-        catch (InvalidDataException error) when (error.Message.StartsWith("proxy_server.authorization_head_", StringComparison.Ordinal)) { }
+        catch (InvalidDataException error) when (ProxyServerStore.RequiresRecovery(error) &&
+            error.Message.StartsWith("proxy_server.authorization_head_", StringComparison.Ordinal)) { }
     }
     await RefuseRollbackAsync(() => service.SubscriptionContentAsync(issued.Token, "uri", default));
     await RefuseRollbackAsync(() => store.ReadAsync(default));

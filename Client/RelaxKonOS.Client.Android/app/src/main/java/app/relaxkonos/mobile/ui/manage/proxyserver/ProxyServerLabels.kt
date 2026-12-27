@@ -60,8 +60,8 @@ internal fun proxyServerServiceWire(status: ProxyServerStatus) = when {
     code == "proxy_server.revision_conflict" -> R.string.proxy_server_problem_revision
     code.startsWith("proxy_server.configuration_") || code == "proxy_server.config_invalid" ||
         code == "proxy_server.config_apply_failed" -> R.string.proxy_server_problem_config
-    code == "proxy_server.recovery_required" || code == "proxy_server.rollback_unavailable" ->
-        R.string.proxy_server_problem_recovery
+    code == "proxy_server.recovery_required" -> R.string.proxy_server_problem_recovery
+    code == "proxy_server.rollback_unavailable" -> R.string.proxy_server_problem_no_rollback
     code == "proxy_server.platform_unsupported" || code == "proxy_server.release_unsupported" ||
         code == "proxy_server.feature_unsupported" -> R.string.proxy_server_problem_platform
     code.startsWith("proxy_server.helper_") || code == "proxy_server.runtime_unavailable" ||

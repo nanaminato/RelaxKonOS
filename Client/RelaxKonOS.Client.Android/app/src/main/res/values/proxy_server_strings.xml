@@ -69,7 +69,8 @@
     <string name="proxy_server_problem_idempotency">The request was already submitted or the queue is full.</string>
     <string name="proxy_server_problem_permission">This account lacks the required permission.</string>
     <string name="proxy_server_problem_platform">This platform does not support the operation.</string>
-    <string name="proxy_server_problem_recovery">The runtime needs recovery or has no previous revision.</string>
+    <string name="proxy_server_problem_recovery">Recovery required. Check the service, authorization records and original installation keys before retrying.</string>
+    <string name="proxy_server_problem_no_rollback">There is no previous revision to roll back to.</string>
     <string name="proxy_server_problem_revision">The draft changed on the server. Refresh and try again.</string>
     <string name="proxy_server_problem_unknown">The server refused the request.</string>
     <string name="proxy_server_protocol_hysteria2">Hysteria2</string>

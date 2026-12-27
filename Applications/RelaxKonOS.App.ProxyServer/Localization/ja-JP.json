@@ -186,7 +186,7 @@
     "proxy_server.problem.principal_not_found": "プロキシユーザーは既に存在しません。",
     "proxy_server.problem.principal_required": "先にプロキシユーザーを選択してください。",
     "proxy_server.problem.publication_unconfirmed": "ランタイムが公開済みの設定を確認しませんでした。",
-    "proxy_server.problem.recovery_required": "再公開の前にランタイムの復旧が必要です。",
+    "proxy_server.problem.recovery_required": "プロキシの復旧が必要です。サービスの状態、認可記録、元のインストール時の鍵を確認してから、もう一度お試しください。",
     "proxy_server.problem.release_unsupported": "このリリースはホストのプラットフォームには提供されていません。",
     "proxy_server.problem.request_failed": "要求に失敗しました。",
     "proxy_server.problem.request_invalid": "要求の形式が不正です。",

@@ -186,7 +186,7 @@
     "proxy_server.problem.principal_not_found": "The proxy user no longer exists.",
     "proxy_server.problem.principal_required": "Select a proxy user first.",
     "proxy_server.problem.publication_unconfirmed": "The runtime did not confirm the published configuration.",
-    "proxy_server.problem.recovery_required": "The runtime needs recovery before it can be published again.",
+    "proxy_server.problem.recovery_required": "Recovery required. Check the service, authorization records and original installation keys before retrying.",
     "proxy_server.problem.release_unsupported": "This release is not available for the host platform.",
     "proxy_server.problem.request_failed": "The request failed.",
     "proxy_server.problem.request_invalid": "The request is malformed.",

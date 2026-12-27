@@ -69,7 +69,8 @@
     <string name="proxy_server_problem_idempotency">请求已提交过，或队列已满。</string>
     <string name="proxy_server_problem_permission">当前账户缺少所需权限。</string>
     <string name="proxy_server_problem_platform">当前平台不支持该操作。</string>
-    <string name="proxy_server_problem_recovery">运行时需要恢复，或没有可回滚的上一版本。</string>
+    <string name="proxy_server_problem_recovery">需要恢复代理服务。请核对服务状态、授权记录和原安装密钥后再试。</string>
+    <string name="proxy_server_problem_no_rollback">没有可供回滚的上一版本。</string>
     <string name="proxy_server_problem_revision">服务器上的草稿已变更，请刷新后重试。</string>
     <string name="proxy_server_problem_unknown">服务器拒绝了请求。</string>
     <string name="proxy_server_protocol_hysteria2">Hysteria2</string>

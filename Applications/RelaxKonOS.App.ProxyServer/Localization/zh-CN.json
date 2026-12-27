@@ -186,7 +186,7 @@
     "proxy_server.problem.principal_not_found": "代理用户已不存在。",
     "proxy_server.problem.principal_required": "请先选择代理用户。",
     "proxy_server.problem.publication_unconfirmed": "运行时未确认已发布的配置。",
-    "proxy_server.problem.recovery_required": "运行时需要先恢复才能再次发布。",
+    "proxy_server.problem.recovery_required": "需要恢复代理服务。请核对服务状态、授权记录和原安装密钥后再试。",
     "proxy_server.problem.release_unsupported": "该版本不适用于宿主平台。",
     "proxy_server.problem.request_failed": "请求失败。",
     "proxy_server.problem.request_invalid": "请求格式无效。",

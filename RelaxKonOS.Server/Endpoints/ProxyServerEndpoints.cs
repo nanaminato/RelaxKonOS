@@ -177,10 +177,11 @@ public static class ProxyServerEndpoints
                         await audit.RecordAsync(actor, "proxy_server.credential.export", "succeeded", null, ct);
                         return Results.Ok(export);
                     }
-                    catch (ProxyServerException ex)
+                    catch (Exception error) when (error is ProxyServerException || ProxyServerStore.RequiresRecovery(error))
                     {
-                        await audit.RecordAsync(actor, "proxy_server.credential.export", "failed", ex.Message, ct);
-                        return Problem(ex.Message);
+                        var code = error is ProxyServerException ? error.Message : "proxy_server.recovery_required";
+                        await audit.RecordAsync(actor, "proxy_server.credential.export", "failed", code, ct);
+                        return Problem(code);
                     }
                 });
             })
@@ -202,10 +203,11 @@ public static class ProxyServerEndpoints
                         await audit.RecordAsync(actor, "proxy_server.subscription.issue", "succeeded", null, ct);
                         return Results.Created(ProxyServerRoutes.Subscriptions + "/" + issued.Subscription.Id, issued);
                     }
-                    catch (ProxyServerException ex)
+                    catch (Exception error) when (error is ProxyServerException || ProxyServerStore.RequiresRecovery(error))
                     {
-                        await audit.RecordAsync(actor, "proxy_server.subscription.issue", "failed", ex.Message, ct);
-                        return Problem(ex.Message);
+                        var code = error is ProxyServerException ? error.Message : "proxy_server.recovery_required";
+                        await audit.RecordAsync(actor, "proxy_server.subscription.issue", "failed", code, ct);
+                        return Problem(code);
                     }
                 });
             })
@@ -244,8 +246,14 @@ public static class ProxyServerEndpoints
 
     private static Task ExecuteAsync(HttpContext context, ModuleResidencyCoordinator coordinator,
         Func<ProxyServerService, CancellationToken, Task<IResult>> execute) =>
-        ProxyRequestScopeOwner.ExecuteAsync(context, coordinator, (services, ct) =>
-            execute(services.GetRequiredService<ProxyServerService>(), ct));
+        ProxyRequestScopeOwner.ExecuteAsync(context, coordinator, async (services, ct) =>
+        {
+            try { return await execute(services.GetRequiredService<ProxyServerService>(), ct); }
+            catch (Exception error) when (ProxyServerStore.RequiresRecovery(error))
+            {
+                return Problem("proxy_server.recovery_required");
+            }
+        });
 
     private static Task<IResult> QueueAsync(HttpContext context, ProxyServerOperationQueue queue, ProxyOperationStore operations,
         string kind, object request, Func<ProxyServerService, CancellationToken, Task<string?>> action, CancellationToken ct) =>
@@ -272,6 +280,10 @@ public static class ProxyServerEndpoints
         }
         catch (ProxyServerException ex) { return Problem(ex.Message); }
         catch (ProxyOperationValidationException ex) { return Problem(ex.ProblemCode); }
+        catch (Exception error) when (ProxyServerStore.RequiresRecovery(error))
+        {
+            return Problem("proxy_server.recovery_required");
+        }
     }
 
     private static string ContentType(string format) => format switch

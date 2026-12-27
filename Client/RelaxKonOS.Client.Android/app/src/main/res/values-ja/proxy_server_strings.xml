@@ -69,7 +69,8 @@
     <string name="proxy_server_problem_idempotency">要求は送信済みか、待機列が満杯です。</string>
     <string name="proxy_server_problem_permission">このアカウントには必要な権限がありません。</string>
     <string name="proxy_server_problem_platform">このプラットフォームではこの操作に対応していません。</string>
-    <string name="proxy_server_problem_recovery">ランタイムの復旧が必要か、戻せる前回のリビジョンがありません。</string>
+    <string name="proxy_server_problem_recovery">プロキシの復旧が必要です。サービスの状態、認可記録、元のインストール時の鍵を確認してから、もう一度お試しください。</string>
+    <string name="proxy_server_problem_no_rollback">ロールバックできる以前のバージョンがありません。</string>
     <string name="proxy_server_problem_revision">サーバー上の下書きが変更されました。更新して再試行してください。</string>
     <string name="proxy_server_problem_unknown">サーバーが要求を拒否しました。</string>
     <string name="proxy_server_protocol_hysteria2">Hysteria2</string>
