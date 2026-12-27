@@ -628,6 +628,32 @@ internal static async Task VerifyTunnelSecretLifecycleAsync(string root)
     await service.SetProfileTokenAsync(created.Id, "saved-profile-token", user, CancellationToken.None);
     var safe = await service.GetProfileAsync(created.Id, user, CancellationToken.None) ?? throw new InvalidOperationException("Tunnel profile disappeared.");
     TestAssert.Assert(safe.TokenConfigured && safe.Token == "saved-profile-token", "Profile reads omitted the saved Token.");
+    await db.Database.ExecuteSqlRawAsync("""
+        CREATE TRIGGER reject_tunnel_audit BEFORE INSERT ON tunnel_audit_entries
+        BEGIN SELECT RAISE(ABORT, 'fixture audit failure'); END;
+        """);
+    try
+    {
+        foreach (var action in new[] { "rotate", "delete", "disable" })
+        {
+            await using var writer = new RelaxKonOsDbContext(dbOptions);
+            var rejected = new TunnelService(writer, new DataProtectionSecretStore(writer, protection),
+                new TunnelAudit(writer), execution.Module);
+            try
+            {
+                if (action == "rotate") await rejected.SetProfileTokenAsync(created.Id, "replacement", user, default);
+                else if (action == "delete") await rejected.DeleteProfileAsync(created.Id, user, default);
+                else await rejected.UpsertProfileAsync(created.Id, new UpsertTunnelServerProfileRequest("edge",
+                    "frps.example.test", 7000, TunnelAuthKind.None, TunnelTlsMode.Default, TunnelRuntimeMode.Managed,
+                    null, safe.Revision), user, default);
+                throw new InvalidOperationException("A profile mutation committed without its audit.");
+            }
+            catch (DbUpdateException error) when (error.InnerException?.Message.Contains("fixture audit failure") == true) { }
+            var persisted = await service.GetProfileAsync(created.Id, user, default);
+            TestAssert.Assert(persisted == safe, "Audit failure left a modified profile or credential.");
+        }
+    }
+    finally { await db.Database.ExecuteSqlRawAsync("DROP TRIGGER reject_tunnel_audit"); }
     var observedProfile = (await service.ListProfilesAsync(user, false, CancellationToken.None)).Single();
     TestAssert.Assert(observedProfile.Token is null && observedProfile.TokenConfigured, "Observer received a token or lost configuration status.");
     TestAssert.Assert((await service.ListProfilesAsync(user, true, CancellationToken.None)).Single().Token == safe.Token, "Profile list omitted the saved Token.");
