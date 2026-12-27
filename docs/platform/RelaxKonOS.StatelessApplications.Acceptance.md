@@ -2711,3 +2711,38 @@ LinuxPersonal、WindowsPersonal 不适用系统版离线命令。本轮未测 Wi
 | pg248-live2.log | `28387e0fd5a7c7ea82791369f1b1dc688ab804d55318c75eca45b1a533adda86` |
 | pg248-regression.log | `5bdafae17047db7119e9ec316da216deb71d114657b2da7ccf1466160001356e` |
 | pg248-clean.log | `6843aee2c70138b19bc61a2411082ac4179b0d272571f272376332b68fea05ca` |
+
+## 249–250 轮 PostgreSQL 18 完整物理集群跨机转交
+
+生产提交 `510e4ea95` 在 Core 启动分支接入 [postgresql-cluster](../applications/RelaxKonOS.DatabaseManager.Design.md#整个-postgresql-18-实例的离线加密转交)。采用独立发布的 Linux x64 Core，未替换已运行的 Server、Helper 或模块。源、目标分别为 Ubuntu 26.04 测试机和开发机上独立注册的 WSL 2 临时 Linux 发行版。两个方向都以非 root 账号执行，PostgreSQL 18.7 工具来自同一 Ubuntu 软件源，未安装到宿主。
+
+- 250 轮 Core ZIP 的 SHA-256 为 `4a6bb58bb5259ac7d75ad03e399133862116851c17d8f8573e52ba49d42fba5c`。两端 postgres、pg_controldata、pg_checksums 的合并摘要均为 `88C55050C9D66109B00E98DB4E970C01658F382E3940804B72A0D908A58FFD43`。WSL 根文件系统归档摘要为 `977d3d9c821d32ac5d1b6d3585f65afed1cac03ac0270363b511b0faa155e691`。WSL 启动提示未挂接 localhost 代理、fstab 挂载失败，实测没有挂载 Windows 系统盘。测试材料通过二进制管道传递。
+- 249 轮首版 ZIP 为 `4cb73f96a3b483990b828835243128d4473a90f24b248b77dad70465adfaa7c8`，Ubuntu 到 WSL 的集群 `7723949101702586037` 两次私有启动通过。随后限制顶层布局，增加检查点 WAL、非 root 和损坏页等检查。下表为 250 轮同一版程序的结果。
+
+| 方向 | 源端及目标端两次启动的集群标识 | 批次 | 双端一致的密文大小和 SHA-256 |
+| --- | --- | --- | --- |
+| Ubuntu → WSL 2 | `7723949887634605588` | `4a5f8444-741a-4156-8d20-a6c2f3386e27` | 133478422 字节，`96fd902e02d45b8a0637114e8999b5172e43a84e0c1c1acab252dbae228697d6` |
+| WSL 2 → Ubuntu | `7723950289718075411` | `05c7d294-c9bc-43c0-8290-ea8f248f00ae` | 133478303 字节，`1c9699f29bf7f03c2e5edb9a4a524a366b658d485b12e7def552d8afbc76b330` |
+
+| 应用与模式 | 验收范围 |
+| --- | --- |
+| DatabaseManager，Linux 离线导出 | 每轮创建 warehouse 和 reports 两个库及非默认 schema。运行中、额外根文件、损坏的数据页、缺少检查点 WAL、符号链接和硬链接均拒绝。回到原始停机状态后导出，密文中未检出测试角色及业务标记 |
+| DatabaseManager，Linux 离线恢复 | 错源端、错目标、错批次、错控制文件、错工具摘要、错指纹、错密钥、重复帧、缺帧、截断、尾随数据及篡改均返回 66，未发布目标目录。正常恢复后逐文件核对权限、源控制文件摘要与配置隔离。重复恢复到已有目录被拒绝 |
+| 原生启动演练 | [验收程序](../../Tests/PostgreSql/cluster-transfer.py) 只用新配置、私有 Unix 套接字及单账号 peer 认证，检查未监听 TCP。显式停用原业务登录并清除口令。两次启动均检查库归属、角色成员关系、表授权、4,096 行及序列、外键与引用行、视图汇总和索引。停用操作由演练程序执行，生产恢复命令不会改写角色 |
+| 回归与清理 | 本地 `--postgresql-only` 通过，含路径拒绝、逻辑转交及 32 项自动备份检查。通过 pg_ctl 复核三对集群均已停机，按唯一注册名和磁盘路径注销临时 WSL，确认磁盘已移除。Ubuntu 复核测试目录、指定工件摘要后清除临时集群、工具、密钥和归档 |
+
+上述恢复不涉及在用实例的在线替换。LinuxSystem 和 LinuxPersonal 未走安装器、HTTP 或受管实例接管流程。WindowsSystem、WindowsPersonal 原生进程不支持此离线命令。未验 MySQL 整库转交、跨工具版本、物理断电、持续复制与 PITR。
+
+| 本地 artifacts 日志 | SHA-256 |
+| --- | --- |
+| pg249-init.log | `0485f889a33dfdada9a400751c9a7c066b5a4829f41812cc02f74383e43b46b1` |
+| pg249-root.log | `0d2a34d6625e6a8c5db0a267a793d21152b8ac94157f3da6c43a92c35110f0e8` |
+| pg249-source1.log | `399e6cc71c120078d84220cfe63ac5ad6bda3ecfc7e507451a2e2c13d91c0a72` |
+| pg249-dest1.log | `323ddc9916064b1211021e4d85196416c7f54774989a60fc5013707f705fe359` |
+| pg249-source2.log | `bfbf7b41412d073ab678eb4b02e1b06ce30e401d4eb1d83ae2d39cd17a9ecae3` |
+| pg249-dest2.log | `915cd3c87c403579536368e4eebe7710ea6fe13ec3e010f5b623dd47a2af551f` |
+| pg249-wreverse.log | `f279a67032c972c8be5658d0fe9fac59fb12a6e01f0908f7b981db7fb3c265aa` |
+| pg249-reverse.log | `741dcf30fe6a18572425c050c0382200a0406b28033195c5a1bf9e52be927070` |
+| pg250-tests.log | `d06beb4db16e69cb797bf334162eaba4197428d239c13c8491729c508ff3603c` |
+| pg249-wcleanup.log | `33222681381c326e376670c8075995ff63040744664b3d5767bf16c629159df0` |
+| pg249-cleanup.log | `4ff66d127f053c255f6aa0a8fc5c6e1b8f6747c1b1ad13ceeb9f8f103e696e08` |
