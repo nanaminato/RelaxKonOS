@@ -138,8 +138,14 @@ JVM 证书握手回调夹具须保留真实 DER/签名验证，允许 PKIX 用 n
 1. 以 `-PrelaxkonIsolatedReview=true` 构建 debug 和 androidTest，在验收用 SM-X510 主用户中安装对应隔离包。复用已有包时先核对调试签名，保留数据。通过 USB 确认设备 transport ID 和到宿主的实际局域网源 IP。
 2. 在已安装的独立 Ubuntu 验收机上将 [登录脚本](../../../../Tests/Deployment/linux_system_authenticated.py) 和同目录的 linux_docker_tablet.py 放在一起。通过已核验的 SSH 连接以 root 执行 `python3 -IBu linux_system_authenticated.py <已安装版本> <测试用户名> --docker-tablet <宿主私网IPv4> <平板私网IPv4>`。需要 Python 3、OpenSSL、Docker CLI 及监听回环 5000 的 Core。此模式会切换测试账户的工作区控制权。
 3. 收到 `Ready for private PAM input` 后由控制程序经 SSH 标准输入单独传递测试密码，再调用 [平板驱动](../../../../Tests/Deployment/drive_docker_tablet.py) 的 `exercise(adb, transport, address, send, output)`。send 将文本写入同一进程标准输入并立即刷新，output 按行读取其标准输出。返回或失败都要关闭标准输入，等待脚本结束。不得把密码或一次性凭据放入命令参数或日志。
-4. 驱动经 USB 将随机凭据写入隔离包私有文件，应用读后删除。平板经局域网直连临时 TLS 入口。该入口限时、限源地址和请求顺序，只允许清单读取和指定的引擎重启评审。登录、交接和注销在宿主完成，真实会话令牌留在宿主。不提供提交入口。
+4. 驱动经 USB 将随机凭据写入隔离包私有文件，应用读后删除。平板经局域网直连临时 TLS 入口。该入口限时、限源地址和请求顺序，默认只允许清单读取和指定的引擎重启评审。登录、交接和注销在宿主完成，真实会话令牌留在宿主。不提供提交入口。
 5. 核对四类清单与 CLI 计数、逐项滚动、交接前后内容、旧控制端评审的 403 和注销后清单的 403。宿主须确认两次刷新均为 401、Docker 资源身份未变、进程退出 0。此项未覆盖 Android 登录页面、外部 Compose 源选择或重启执行。
+
+### 在交接前附加外部 Compose 选源
+
+在独立验收机上额外放入 [Compose 验收脚本](../../../../Tests/Deployment/linux_compose_stateless_acceptance.sh)，将第 2 步命令替换为 `bash linux_compose_stateless_acceptance.sh <已安装版本> <测试用户名> <独立核验的插件SHA256> --confirm-tablet-review <宿主私网IPv4> <平板私网IPv4>`。先根据已验证的软件仓库索引核对同版本安装包和包内可执行文件摘要。脚本使用临时 systemd 配置重启 Core，退出时移除配置并再次重启。需要预先存在脚本指定 ID 的无卷 busybox:1.37 镜像。
+
+宿主仅创建一个随机命名、无网络、未启动的测试容器。入口额外允许两次指定项目的选源和评审。宿主在首次选源后改动测试文件，平板应显示 409 对应的失效提示。再次预览须看到 cache 可能替换以及 1、0、0 三个计数。改为越级路径后旧结果须消失且不能提交。最终核对测试文件和容器已移除、原清单及独立服务不变。仪器测试在本地提供登录响应给生产仓库，使用生产列表和选源弹窗，不覆盖完整工作区导航、登录页面或部署。
 
 ## Docker 资源操作确认
 

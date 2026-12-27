@@ -3,6 +3,17 @@ package app.relaxkonos.mobile.ui.manage.docker
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
+import app.relaxkonos.mobile.core.auth.AuthSession
+import app.relaxkonos.mobile.core.auth.SessionState
+import app.relaxkonos.mobile.core.net.AuthTokens
+import app.relaxkonos.mobile.core.net.DockerInventory
+import app.relaxkonos.mobile.core.net.LoginSession
+import app.relaxkonos.mobile.core.net.RelaxKonGateway
+import app.relaxkonos.mobile.core.net.ServerCapabilities
+import app.relaxkonos.mobile.core.net.ServerDescriptor
+import app.relaxkonos.mobile.data.DockerRepository
+import app.relaxkonos.mobile.servercenter.ServerConnectionIdentityRules
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
@@ -75,6 +86,54 @@ class DockerInventoryHandoffTest {
             response
         }
         val initial = observe()
+        val project = args.getString("dockerTabletProject")
+        val screen = mutableStateOf(initial)
+        val selected = mutableStateOf<DockerInventory.Project?>(null)
+        // Authentication is performed on the installed host. Only this login response is local.
+        val session = AuthSession(object : RelaxKonGateway by gateway {
+            override suspend fun login(serverUrl: String, identifier: String, password: CharArray) =
+                ApiResult.Success(LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.DOCKER), true),
+                    AuthTokens(ticket, "unused", null, null), workspaceId = "11111111-1111-1111-1111-111111111111", controller = true))
+        })
+        runBlocking { session.login(ServerConnectionIdentityRules.direct(address), "review", charArrayOf()) {} }
+        val owner = session.state.value as SessionState.Active
+        val repository = DockerRepository(gateway, session, app.container.operationIndex, app.container.dockerMutationGate)
+        rule.setContent {
+            MaterialTheme {
+                LazyColumn(Modifier.testTag("inventory")) {
+                    dockerInventory(screen.value, if (project != null && screen.value === initial) ({ selected.value = it }) else null)
+                }
+                selected.value?.let { row ->
+                    ComposeSourceDialog(row, { repository.reviewSource(owner, requireNotNull(row.sourceTarget), it) },
+                        { selected.value = null })
+                }
+            }
+        }
+        val list = rule.onNodeWithTag("inventory")
+        if (project != null) {
+            require(project.matches(Regex("rktablet[0-9a-f]{24}")))
+            val open = hasText(app.getString(R.string.docker_source_open, project))
+            list.performScrollToNode(open)
+            rule.onNode(open).performClick()
+            rule.onNode(hasText(app.getString(R.string.docker_source_root)) and hasSetTextAction())
+                .performTextReplacement("/var/tmp/$project")
+            fun preview(label: String) {
+                rule.onNodeWithText(app.getString(R.string.docker_preview)).performClick()
+                rule.waitUntil(20_000) {
+                    rule.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()
+                }
+                rule.onNodeWithText(label).assertIsDisplayed()
+            }
+            preview(app.getString(R.string.docker_source_stale))
+            preview(app.getString(R.string.docker_source_replace, "cache"))
+            rule.onNodeWithText(app.getString(R.string.docker_source_counts, 1, 0, 0)).performScrollTo().assertIsDisplayed()
+            rule.onNode(hasText(app.getString(R.string.docker_source_files)) and hasSetTextAction())
+                .performScrollTo().performTextReplacement("../compose.yaml")
+            rule.onNodeWithText(app.getString(R.string.docker_source_replace, "cache")).assertDoesNotExist()
+            rule.onNodeWithText(app.getString(R.string.docker_preview)).assertIsNotEnabled()
+            rule.onNodeWithText(app.getString(R.string.common_close)).performClick()
+            rule.waitForIdle()
+        }
         val action = DockerEngineAction.Restart
         val accepted = runBlocking { gateway.dockerEngineReview(address, ticket, action) }
         check(accepted is ApiResult.Success && accepted.value.action == action && accepted.value.current()) {
@@ -83,10 +142,7 @@ class DockerInventoryHandoffTest {
         val after = observe()
         check(initial.value.resources.values.groupingBy { it }.eachCount() ==
             after.value.resources.values.groupingBy { it }.eachCount()) { "Resources changed during handover" }
-        rule.setContent {
-            MaterialTheme { LazyColumn(Modifier.testTag("inventory")) { dockerInventory(after) } }
-        }
-        val list = rule.onNodeWithTag("inventory")
+        rule.runOnIdle { screen.value = after }
         for (title in listOf(R.string.docker_containers, R.string.docker_images, R.string.docker_networks,
             R.string.docker_volumes, R.string.docker_inventory_projects)) {
             val label = app.getString(title)

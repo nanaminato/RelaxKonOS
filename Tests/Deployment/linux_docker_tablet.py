@@ -1,4 +1,6 @@
 """Opt-in SM-X510 handover against the installed Core. Run through linux_system_authenticated.py."""
+from contextlib import contextmanager, nullcontext
+import secrets
 import hashlib
 import hmac
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -15,8 +17,45 @@ import time
 from collections import Counter
 
 
-def verify(api, sign_in, use_session, address, peer):
-    """Expose only inventory and an uncommitted engine review to one tablet for this run."""
+@contextmanager
+def compose_fixture():
+    """Use a unique stopped container and a fresh Compose file, never a user's project."""
+    project = "rktablet" + secrets.token_hex(12)
+    directory = Path("/var/tmp") / project
+    image_id = "sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e"
+    image = json.loads(subprocess.check_output(["docker", "image", "inspect", "busybox:1.37"], timeout=15))[0]
+    if image["Id"] != image_id or image["Config"].get("Volumes"):
+        raise RuntimeError("Expected the local volume-free acceptance image")
+    directory.mkdir(mode=0o755)
+    path = directory / "compose.yaml"
+    cid = None
+    try:
+        directory.chmod(0o755)
+        with path.open("x") as stream:
+            stream.write("services:\n  cache:\n    image: busybox:1.37\n    environment:\n      ACCEPTANCE: A\n")
+        path.chmod(0o644)
+        cid = subprocess.check_output(["docker", "create", "--pull=never", "--network=none",
+            "--name", project, "--label", "rkfixture=" + project, "--label", "com.docker.compose.project=" + project,
+            "--label", "com.docker.compose.service=cache", "--label", "com.docker.compose.project.working_dir=" + str(directory),
+            "--label", "com.docker.compose.project.config_files=" + str(path), image_id, "sleep", "60"],
+            text=True, timeout=30).strip()
+        if not re.fullmatch("[0-9a-f]{64}", cid):
+            raise RuntimeError("Missing container ID")
+        yield project, path
+    finally:
+        if cid and re.fullmatch("[0-9a-f]{64}", cid):
+            record, = json.loads(subprocess.check_output(["docker", "inspect", cid], timeout=15))
+            if (record["Id"] != cid or record["Name"] != "/" + project or record["State"]["Status"] != "created"
+                    or record["Config"]["Labels"].get("rkfixture") != project):
+                raise RuntimeError("Fixture identity or state drifted")
+            subprocess.run(["docker", "rm", cid], check=True, timeout=15, capture_output=True)
+        path.unlink(missing_ok=True)
+        directory.rmdir()
+        print("PASS disposable Compose fixture removed", flush=True)
+
+
+def verify(api, sign_in, use_session, address, peer, mode=None):
+    """Limit one tablet to inventory and uncommitted engine or fixture reviews."""
     for value in (address, peer):
         ip = ipaddress.IPv4Address(value)
         if not any(ip in ipaddress.ip_network(block) for block in ("10.0.0.0/8", "192.168.0.0/16", "172.16.0.0/12")):
@@ -32,6 +71,12 @@ def verify(api, sign_in, use_session, address, peer):
     review = "docker/engine-changes/review"
     restart = {"action": "restart", "stopActivationSocket": False}
     sequence = [(inventory, 200), (review, 200), (inventory, 200), (review, 403), (inventory, 403)]
+    if mode not in (None, "--compose-review-fixture"):
+        raise ValueError("Unknown tablet scenario")
+    source, preview = "docker/compose/source", "docker/compose/review"
+    target = source_ref = None
+    if mode:
+        sequence[1:1] = [(source, 200), (preview, 409), (source, 200), (preview, 200)]
     sessions = {}
     received = []
     failure = []
@@ -74,9 +119,14 @@ def verify(api, sign_in, use_session, address, peer):
             self.deliver(inventory)
 
         def do_POST(self):
-            self.deliver(review)
+            route = self.path.removeprefix("/api/v1.0/")
+            if route not in (source, preview, review):
+                self.send_error(403)
+                return
+            self.deliver(route)
 
         def deliver(self, route):
+            nonlocal target, source_ref
             expected, status = sequence[len(received)]
             if (self.path != "/api/v1.0/" + route or route != expected
                     or not hmac.compare_digest(self.headers.get("Authorization", "").encode(), ("Bearer " + ticket).encode())
@@ -84,7 +134,21 @@ def verify(api, sign_in, use_session, address, peer):
                 self.send_error(403)
                 return
             payload = None
-            if route == review:
+            if route in (source, preview):
+                size = int(self.headers.get("Content-Length", "0"))
+                if not fixture or not 0 < size <= 150000 or not target:
+                    self.send_error(400)
+                    return
+                payload = dict(target=target)
+                if route == source:
+                    payload["selection"] = dict(root=str(fixture[1].parent), files=["compose.yaml"],
+                                                environmentFiles=[], profiles=[])
+                else:
+                    payload["sourceRef"] = source_ref
+                if json.loads(self.rfile.read(size)) != payload:
+                    self.send_error(400)
+                    return
+            elif route == review:
                 size = int(self.headers.get("Content-Length", "0"))
                 if not 0 < size <= 512 or json.loads(self.rfile.read(size)) != restart:
                     self.send_error(400)
@@ -96,6 +160,18 @@ def verify(api, sign_in, use_session, address, peer):
                 projection = json.loads(raw)
                 assert projection["resources"]["summary"]["outcome"] == "complete"
                 assert Counter(r["value"]["kind"].lower() for r in projection["resources"]["items"]) == Counter(counts)
+                if fixture and not received:
+                    row, = [item for item in projection["projects"]["items"] if item["value"]["name"] == fixture[0]]
+                    target = dict(projectRef=row["resourceKey"], expectedRevision=row["revision"])
+            if route == source:
+                source_ref = json.loads(raw)["sourceRef"]
+                if len(received) == 1:
+                    path = fixture[1]
+                    path.write_text(path.read_text().replace("ACCEPTANCE: A", "ACCEPTANCE: B"))
+            if route == preview and code == 200:
+                report = json.loads(raw)
+                assert report["issues"] == [] and report["services"] == [dict(service="cache", change="possible_replacement",
+                    existingContainers=1, namedMounts=0, publishedPorts=0)] and report["reviewId"]
             if route == review and code == 200:
                 use_session(None)
                 sessions["second"] = sign_in("Tablet acceptance successor")
@@ -111,7 +187,8 @@ def verify(api, sign_in, use_session, address, peer):
             received.append((route, code))
             print("PASS tablet", route, code, flush=True)
 
-    with tempfile.TemporaryDirectory(prefix="rk-docker-tablet-") as private:
+    original = cli()
+    with (compose_fixture() if mode else nullcontext()) as fixture, tempfile.TemporaryDirectory(prefix="rk-docker-tablet-") as private:
         cert, key = Path(private) / "server.pem", Path(private) / "server.key"
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
                         "-subj", "/CN=Tablet acceptance", "-addext", "basicConstraints=critical,CA:FALSE",
@@ -127,6 +204,8 @@ def verify(api, sign_in, use_session, address, peer):
             sessions["first"] = sign_in("Tablet inventory acceptance")
             try:
                 use_session(sessions["first"])
+                if fixture:
+                    print("Tablet project", fixture[0], flush=True)
                 print("Tablet endpoint", server.server_port, fingerprint, *counts.values(), flush=True)
                 deadline = time.monotonic() + 100
                 while received != sequence and not failure and time.monotonic() < deadline:
@@ -140,3 +219,6 @@ def verify(api, sign_in, use_session, address, peer):
             finally:
                 for name in list(sessions):
                     logout(name)
+
+    assert cli() == original
+    print('PASS original engine inventory restored', flush=True)
