@@ -4310,3 +4310,22 @@ Windows 11 Home x64 隔离虚拟机。使用 `a461d4e82` 的 Windows 系统包�
 | nginx311-recovery.log | `6fccf404762eb0efae2d3ce08523d2829dcfce4885f3ed36ef6bc101a3db23fe` |
 | nginx311-remove.log | `5ae062c669051396cada7e81290af717cb5d46dd2e726dc62280c57a1199a2dd` |
 | nginx311-clean.log | `a2824e8d2fa8baea75da3f9ba482f718b6efc85ed071575f7dc2c62488d13b80` |
+
+<a id="nginx-rollback-312"></a>
+### 312 版 · Windows 系统版候选响应失败后的在线回滚
+
+Windows 11 Home x64，发布包 `0.3.0-dev.stateless312`，SHA-256 为 `9aa665dea87d05bbad993d7137e338fcedb572efdde0500bb57aa9360b42532f`。Helper 增加回滚前工作进程复核并修正回执语义，按安装边界部署完整系统包。独立 Nginx 使用 [311 版固定归档及回环策略](#nginx-live-311)。临时安装号 `rki-8271bb3479fa30e6b2c43de41963bda0`。使用提交 `0ed1de1ca` 的 [WindowsSmbServiceAcceptance.ps1](../../Tests/Deployment/WindowsSmbServiceAcceptance.ps1)，指定 `-NativeNginxArchive`、预期安装号及 `-ExerciseManagement -ExerciseNativeNginxWrites -ExerciseNativeNginxRecovery -ConfirmMachineChanges`。
+
+[回滚测试](../../Tests/Deployment/WindowsNativeNginxAcceptance.ps1)等待 NTFS 事务实际写入候选内容，再改变目标站点的静态响应。检测到原配置回写才恢复原响应，未直接修改配置或操作日志。操作 `7259d6dd-54fb-4a0f-8ab0-0a2f202d9d79` 的主进程保持 2340，工作进程由 1088 换至 8820。回执为 `Restored`，候选配置与重载通过，候选探测为 false。独立核对原文件字节、ACL、两个回环端口上的六条路由及待核查记录清除。按原号重放及查回执，工作进程不再变化。
+
+继续在同一主进程中断操作 `0cc62352-d813-4020-bc1b-bb6931193b43` 的最终回执创建。Helper 从 6560 换为 6220，Core 保持 8356。响应错误时本机核查被拒，恢复后核对成功，工作进程 2596 不变。接着验证两次域名切换和一次端口切换，工作进程依次为 856、4848、7692。停服服务也通过原内容与候选内容两种中断核查。临时账号、站点和服务定义已移除，保留本次平台安装供下一轮测试。
+
+本机 `--nginx-windows-reload-only`、`--nginx-native-only`、`--nginx-ntfs-validation-only` 和 `--event-alerts-only` 通过。未验恢复重载本身失败、独立主进程退出或断电。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| nginx312-check.log | `f66980293ab49082b21c6501aad3be0c7058bd4c0442a83598dccdb8d611b37e` |
+| build-win312.log | `543dede855ef9004c6c1d573c1effe0abf6217d3b648d9c004a0dd097d76aad3` |
+| nginx312-status2.log | `cbbf05495e113c4ce127e0572334ed8c8ecfb68818793fbb825adce4ffec5901` |
+| nginx312-status3.log | `5e1ef5fc86a7a124bfea229808ff6c4fe8305506e33d944362aeffed8456792f` |
+| nginx312-live.log | `fa336333055f209a91a610f7f69460d105710d5e1561ab4f6f64029c4332e054` |

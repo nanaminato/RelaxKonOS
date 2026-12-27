@@ -64,7 +64,7 @@ http {
 
 评审时要求每个批准的端口对三个 Host 的 `/relaxkonos-probe` 均返回 HTTP 200 和预期摘要。评审绑定工作进程代次和授权文件。提交时重新核对后写入。Helper 从私有前缀使用固定摘要的程序和已核实的主进程号发送重载信号。只有旧工作进程退出、同一主进程产生唯一新工作进程、监听归属和所有路由响应均通过复核才登记 `Verified`。重载已确认但流量不符时，在候选文件仍匹配的情况下恢复原字节，再重载并验证原路由。恢复成功时返回 `Restored`，其中 `probePassed` 表示候选配置的探测结果。候选响应不符时该值为 false。
 
-重载结果不明时保留未决记录。上面的本机核查命令还会验证与当前磁盘配置对应的端口和响应，回执只记录当前验证结果。原主进程丢失或授权发生变化会阻止核查。此路径未覆盖 TLS、外部监听、受管实例或多工作进程。
+重载结果不明时保留未决记录。上面的本机核查命令还会验证与当前磁盘配置对应的端口和响应，回执只记录当前验证结果。原主进程丢失或授权发生变化会阻止核查。[311 版在线实测](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-live-311)覆盖域名、端口、进程换代和中断核查。[312 版](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-rollback-312)验证了候选响应错误时回滚及原路由恢复。此路径未覆盖 TLS、外部监听、受管实例或多工作进程。
 
 [平台清空重装复验](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-retention-302)确认外部日志和配置随主机保留。重装不会解除未决写入的阻塞。新平台身份不能读取原操作的回执，须由本机管理员用新安装的 Helper 核对现有配置，再重新发现站点并提交新评审。
 
