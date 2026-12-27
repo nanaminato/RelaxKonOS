@@ -20,9 +20,40 @@ using RelaxKonOS.Server.Startup;
 
 internal static class CertificateBindingChecks
 {
+    private static void VerifyTransferPins()
+    {
+        var source = Guid.NewGuid();
+        var target = Guid.NewGuid();
+        var certificate = Guid.NewGuid();
+        var version = Guid.NewGuid().ToString("N");
+        string[] args = ["certificate-transfer", "export", source.ToString("D"), target.ToString("D"),
+            certificate.ToString("D"), version, "12", new('A', 64), new('B', 64), new('C', 64)];
+        var expected = CertificateTransfer.Parse(args);
+        TestAssert.Assert(expected != null && expected.Source == source && expected.Target == target &&
+            expected.Id == certificate && expected.Version == version && expected.Revision == 12 &&
+            expected.Leaf == args[7] && expected.Chain == args[8] && expected.KeyFingerprint == args[9],
+            "Certificate transfer changed the operator pins.");
+        args[1] = "import";
+        TestAssert.Assert(CertificateTransfer.Parse(args) == expected &&
+            CertificateTransfer.Parse(args[..^1]) == null && CertificateTransfer.Parse([..args, "extra"]) == null,
+            "Import and export did not require the same exact pins.");
+        foreach (var (index, invalid) in new (int, string)[]
+        {
+            (0, "certificate-key"), (1, "restore"), (2, Guid.Empty.ToString("D")), (3, args[2]),
+            (4, "unknown"), (5, Guid.Empty.ToString("N")), (5, new('A', 32)), (6, "0"), (6, "-1"),
+            (6, " 12"), (6, "9223372036854775808"), (7, new('a', 64)), (8, new('G', 64)), (9, new('C', 63))
+        })
+        {
+            var altered = (string[])args.Clone();
+            altered[index] = invalid;
+            TestAssert.Assert(CertificateTransfer.Parse(altered) == null, $"Invalid certificate transfer argument {index} accepted.");
+        }
+    }
+
     internal static async Task RunAsync(string root)
     {
         VerifyKestrelSniProjection();
+        VerifyTransferPins();
         TestAssert.Assert(CertificateUsagePolicy.Covers(["*.example.test"], "ONE.EXAMPLE.TEST."), "Wildcard DNS coverage failed.");
         TestAssert.Assert(!CertificateUsagePolicy.Covers(["*.example.test"], "deep.one.example.test") && !CertificateUsagePolicy.Covers(["*.example.test"], "example.test"), "Wildcard covered multiple levels or the apex.");
         TestAssert.Assert(CertificateUsagePolicy.Covers(["xn--bcher-kva.example"], "bücher.example"), "IDN coverage failed.");
