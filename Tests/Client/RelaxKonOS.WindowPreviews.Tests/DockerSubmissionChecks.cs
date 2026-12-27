@@ -15,6 +15,7 @@ internal static class DockerSubmissionChecks
         Task.Run(() => CheckImageArchivesAsync(vm.Labels)).GetAwaiter().GetResult();
         CheckEngineReview(vm.Labels);
         CheckResolution(vm.Labels);
+        Console.WriteLine("PASS Docker resolution rejection, revocation and single original receipt lookup.");
         CheckContainerReview(vm.Labels);
         vm.ValidateStackCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(vm.HasStackPreview, "Successful validation exposes the preview.");
@@ -367,9 +368,9 @@ internal static class DockerSubmissionChecks
         var access = true;
         var vm = new DockerManagerViewModel(client, text) { ManagementAccess = () => access };
         void Load() => vm.ListPendingResolutionsCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-        void Review() => vm.ReviewResolutionCommand.ExecuteAsync(stub.Pending).GetAwaiter().GetResult();
+        void Review() => vm.ReviewResolutionCommand.ExecuteAsync(stub.ResolutionTarget).GetAwaiter().GetResult();
         Load();
-        Check(vm.PendingResolutions.Single() == stub.Pending, "Pending operation is visible on request.");
+        Check(vm.PendingResolutions.Single() == stub.ResolutionTarget, "ResolutionTarget operation is visible on request.");
         var dialogs = 0;
         vm.RequestResolutionConfirmationAsync = (message, _) =>
         {
@@ -390,10 +391,10 @@ internal static class DockerSubmissionChecks
         string shown = "";
         vm.RequestResolutionConfirmationAsync = (message, _) => { shown = message; return Task.FromResult(true); };
         Review();
-        Check(shown.Contains(stub.Pending.OperationId.ToString()) && shown.Contains("renamed") && shown.Contains("running") &&
-              stub.Acceptances == 1 && stub.ContainerLookups.SequenceEqual([stub.Pending.OperationId]) &&
+        Check(shown.Contains(stub.ResolutionTarget.OperationId.ToString()) && shown.Contains("renamed") && shown.Contains("running") &&
+              stub.Acceptances == 1 && stub.ContainerLookups.SequenceEqual([stub.ResolutionTarget.OperationId]) &&
               stub.ContainerWrites.Count == 0 && vm.PendingResolutions.Count == 0 &&
-              vm.ResolutionStatus.Resolve().Contains(stub.Pending.OperationId.ToString()),
+              vm.ResolutionStatus.Resolve().Contains(stub.ResolutionTarget.OperationId.ToString()),
               "Lost response queries the original operation once without another Engine command.");
     }
 
@@ -577,7 +578,7 @@ public class DockerSubmissionStub : DispatchProxy
     public int ActionRequests;
     public IReadOnlyList<DockerStackDto> Stacks = [];
     public List<bool> StackConfirmations = [];
-    public DockerResolutionTarget Pending = new("container", Guid.NewGuid());
+    public DockerResolutionTarget ResolutionTarget = new("container", Guid.NewGuid());
     public bool Mismatch;
     public int Acceptances;
     public List<Guid> ContainerLookups = [];
@@ -715,16 +716,16 @@ public class DockerSubmissionStub : DispatchProxy
             return Task.FromResult(new DockerChangeReceipt(id, "verified", true, ""));
         }
         if (method.Name == "ListPendingResolutionsAsync")
-            return Task.FromResult<IReadOnlyList<DockerResolutionTarget>>([Pending]);
+            return Task.FromResult<IReadOnlyList<DockerResolutionTarget>>([ResolutionTarget]);
         if (method.Name == "ReviewResolutionAsync")
-            return Task.FromResult(new DockerChangeReview<DockerResolution>(Pending.OperationId,
-                new(Mismatch ? Pending with { Resource = "network" } : Pending, "rename", "abc", "running", "abc", "renamed",
+            return Task.FromResult(new DockerChangeReview<DockerResolution>(ResolutionTarget.OperationId,
+                new(Mismatch ? ResolutionTarget with { Resource = "network" } : ResolutionTarget, "rename", "abc", "running", "abc", "renamed",
                     new string('1', 64), new string('2', 64)), new string('3', 64),
                 DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds(), new string('4', 64)));
         if (method.Name == "ApplyResolutionAsync")
         {
             var commit = (DockerChangeCommit<DockerResolution>)args![0]!;
-            if (!commit.Confirmed || commit.Review.Change.Target != Pending) throw new InvalidOperationException();
+            if (!commit.Confirmed || commit.Review.Change.Target != ResolutionTarget) throw new InvalidOperationException();
             Acceptances++;
             throw new IOException("Dropped response");
         }
@@ -735,7 +736,7 @@ public class DockerSubmissionStub : DispatchProxy
         {
             var id = (Guid)args![0]!;
             ContainerLookups.Add(id);
-            if (id == Pending.OperationId)
+            if (id == ResolutionTarget.OperationId)
                 return Task.FromResult(new DockerChangeReceipt(id, "resolved", false, "docker.current_state_accepted"));
             return Task.FromResult(new DockerChangeReceipt(id, "verified", true, ""));
         }
