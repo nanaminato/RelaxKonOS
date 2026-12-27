@@ -4095,3 +4095,29 @@ Windows 11 Home 隔离虚拟机，`windowsSystem`，正式 Core、系统 Helper 
 | nginx303-retention.log | `043283ea6c5fbf0b75605108ceb087a783c124d05512109bdb3df8e53534e8bf` |
 | nginx303-uninstall.log | `45a098b521faa51eeadf76560641de42985940b9adcf544dde94b4b2c3f76b08` |
 | nginx303-clean.log | `a2824e8d2fa8baea75da3f9ba482f718b6efc85ed071575f7dc2c62488d13b80` |
+
+<a id="nginx-squid-journal-304"></a>
+### 2026-12-28 · 304 · Linux 系统版 Nginx 与 Squid 日志发布
+
+代码 `85ff1c822`。Ubuntu x86-64 宿主，发布包 SHA-256 为 `843e49f4cae0b26e94f6b3e1f8cc955d224b10960b4444bb17dd9e7757fd9fac`。修改涉及独立 Helper 共用文件写入，模块替换无法验证。将同版 Server 和 Helper 复制到私有 systemd 启动环境，用非 root Core、PAM 和 Helper 套接字验证。未替换宿主安装。以下测试使用一次性文件、测试账号和隔离的服务实例。
+
+- `--host-journal-only` 首轮在 ext4 重复创建时误将已有记录判为未提交内容可见。改为核对此前存在的文件字节保持不变，无旧文件时路径不可见。修正后 ext4 和 tmpfs 都通过。写入进程刷盘后、链接前退出，待处理记录仍可读取，回执可补写。检查密钥、快照、许可和两份回执均为 0600，没有遗留临时名。Windows 开发机也复跑了 `--nginx-native-only` 与 `--squid-only`。
+- `Tests/Server/run-squid-isolated-linux.sh` 在独立挂载、网络和 PID 空间验证 200、403 和 407。端口 12345 → 12346 发布成功，切换到 12347 后补偿，再回到 12345。回执持久化后强停可按原操作查询，回执前强停则保留快照、阻止重放和新许可。
+- `Tests/Server/run-squid-systemd-linux.sh` 的 `squid` 场景验证停服评审、旧修订拒绝、在线重载、旧端口关闭、Core 和 Helper 重启及缺钥拒绝。两次切换后强停 Helper，旧监听保持可用。普通用户与错误结论被拒，本机 root 分别核准原配置和候选配置，回执重查和后续新发布通过。
+- 同脚本的 `nginx` 场景验证停服与在线发现、双站点路由、域名与端口往返变更、重登、缺钥、原控制端撤权和旧路由下线。HTTP 切换和补偿期间分别强停 Helper，六条路由和加密快照保留。候选配置核对 `9e994cc2-1839-4012-aad9-3cb37c3fb0df`，原配置核对 `9a18cedd-1af8-48fd-aa7e-cedec7cd0fe8`。未决期间第二项变更被拒，其冲突回执在结案后仍可查询。字节与权限相同但文件身份变化时拒绝核对。
+- 在另一独立启动环境运行 `nginx certificate`，换证中断和补偿中断后，六条 SNI 路由与密钥材料通过核对。候选配置操作 `b3b9e8c1-9a0c-4c75-9c86-8e27c5b51b75`，原配置操作 `1686bdfe-0d6f-4ecd-b1b6-c42ce8889999`。停服换证 `bffc76e8-9944-41ff-aabd-56befb28470b` 仅确认磁盘，未报告重载或流量验证。已恢复主证书。
+
+每轮复查宿主 Nginx 和 Squid 保持活动且 PID 不变，本轮上传和工作目录均已清理。未验证 ARM64、其他文件系统、Linux 个人版或整机断电。本轮没有操作移动端。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| journal304-build.log | `d0baef25a30c64f8a9c28f811a58e83f446dc33835dbc90c60adbaf9dabc6361` |
+| journal304-helper.log | `9a1fedfe14650436a8b12727f252e007700a81f7e00e95d93871d7822dba9321` |
+| journal304-isolated.log | `d1b2458439ce139f5800193e3e413aaaed3b516370a3b07ba95a6d028a2880b7` |
+| journal304-final-build.log | `e4921647d9383c61ef3ae351f1b9606117e6c45b92b01aad96fa10666c179c0d` |
+| journal304-retry.log | `1478fe4e6126f77c78cbf4395db92424198207cf2cebe6ad39362d4dbc8520f6` |
+| build-linux304.log | `e6bedf4d30a51642e3aec2faf62ae2718e103bc02e100410c8cf986dae7ea42a` |
+| journal304-systemd.log | `ad0cfe55c780722e9707c63c3b67b74aacd0ab258f9c1c6799321ad010773297` |
+| journal304-tls.log | `6a8a7ec3a463ae7892cc0f5532600fed740c78bea550fad600e79d5b85f60009` |
+| journal304-win-final.log | `9c90c2d311fcbdc853a40099301f31d0a77c54913db26d0c07e0094c0943186e` |
+| journal304-win-squid.log | `f9b6deecae9d49ce5804ed79273e00a94b1825d46874fd94ef8cfdc5f7492a62` |
