@@ -132,6 +132,7 @@ public sealed class UninstallPlanCoordinator
             if (!database.Settled) unresolved.Add(inspecting);
             if (database.CertificateState) Retain("certificates.metadata", db);
             if (database.Subscriptions) Retain("proxy.subscriptions", db, "relaxkonos.proxy");
+            if (database.ProxyProfiles) Retain("proxy.profiles", db, "relaxkonos.proxy");
             if (database.Tunnels) Retain("tunnels.definitions", db, "relaxkonos.tunnels");
             if (database.Bookmarks) Retain("browser.bookmarks", db, "relaxkonos.browser");
 

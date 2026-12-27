@@ -81,7 +81,7 @@ private static void CheckIncompleteLedgerEvidence(Microsoft.Data.Sqlite.SqliteCo
     }
     checkCli?.Invoke(true);
     foreach (var name in new[] { "bookmarks", "tunnel_server_profiles", "tunnel_definitions", "tunnel_secrets", "docker_volume_operations", "smb_share_operations", "proxy_subscriptions",
-        "webserver_operations", "certificate_operations", "application_deployment_roots", "relaxkonos_host_schema_migrations" })
+        "proxy_profiles", "proxy_profile_publication", "webserver_operations", "certificate_operations", "application_deployment_roots", "relaxkonos_host_schema_migrations" })
     {
         Run($"ALTER TABLE {name} RENAME TO original; CREATE VIEW {name} AS SELECT * FROM original;");
         Deny(name);
@@ -105,6 +105,24 @@ private static void CheckIncompleteLedgerEvidence(Microsoft.Data.Sqlite.SqliteCo
     checkCli?.Invoke(false);
     sql.CommandText = "DELETE FROM proxy_subscriptions WHERE subscription_id='fixture' AND protected_url='private-fixture'";
     TestAssert.Assert(sql.ExecuteNonQuery() == 1, "Review changed a retained subscription.");
+    foreach (var (seed, remove) in new[]
+    {
+        ("INSERT INTO proxy_profiles VALUES ('fixture','private-profile','mihomo',0,1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",
+            "DELETE FROM proxy_profiles WHERE profile_id='fixture' AND name='private-profile'"),
+        ("INSERT INTO proxy_profile_publication VALUES (1,'operation','private-profile',1,2,'private-hash','private-selection')",
+            "DELETE FROM proxy_profile_publication WHERE selection_id=1 AND configuration_identity='private-hash'")
+    })
+    {
+        Run(seed);
+        var plan = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+        TestAssert.Assert(!plan.CanExecute && plan.Blockers is [{ ResourceId: "proxy.profiles" }] &&
+            !JsonSerializer.Serialize(plan).Contains("private-") && plan.Selection.DestroyBusinessDataIds.Count == 0,
+            "An independent profile or its publication record was exposed or not protected.");
+        checkCli?.Invoke(false);
+        sql.CommandText = remove;
+        TestAssert.Assert(sql.ExecuteNonQuery() == 1, "Purge review changed retained profile state.");
+    }
+    checkCli?.Invoke(true);
     var deployments = Directory.CreateDirectory(Path.Combine(root, "application-deployments")).FullName;
     var catalog = Path.Combine(deployments, "catalog.json");
     File.WriteAllText(catalog, "private-catalog");
