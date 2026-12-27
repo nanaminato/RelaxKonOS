@@ -3705,7 +3705,7 @@ Windows 11 Home 隔离虚拟机 nanami。通过已核对主机指纹的 SSH 直�
 
 | 安装模式 | 原生发现与真实 SQL | 平台退出、清空与恢复 |
 | --- | --- | --- |
-| Linux 系统版 | PostgreSQL 16、MySQL 8.0 的授权表清单和拒绝分支，[桌面和模拟器联调](#database-android-290)，独立模块回退与撤销信任 | [284 轮](#database-sql-284)停止 Core 与 Helper 并换用新平台身份，[286 轮](#database-module-286)在线换代。未覆盖带这四个实例的完整安装器卸载。 |
+| Linux 系统版 | PostgreSQL 16、MySQL 8.0 的授权表清单和拒绝分支，[桌面和模拟器联调](#database-android-290)，独立模块回退与撤销信任 | [284 轮](#database-sql-284)停止 Core 与 Helper 并换用新平台身份，[286 轮](#database-module-286)在线换代。[291 轮](#database-system-291)完成正式安装器保留、清空、重装和重新授权，四个实例均持续运行。 |
 | Linux 个人版 | 同一组四个实例，无系统 Helper，[桌面和模拟器联调](#database-android-290) | [287 轮](#database-personal-287)正式保留、清空、重装、拒绝旧授权及重新授权。 |
 | Windows 系统版 | PostgreSQL 18.7 实际服务与 TLS 表清单。MySQL、MariaDB 只验禁用服务登记。 | [285 轮](#database-windows-285)和[288 轮](#database-pg-288)清空、重装、拒绝旧引用。288 轮另验运行中 PostgreSQL 进程、数据和重新授权。 |
 | Windows 个人版 | 本组未验 | 等待可确认桌面 UAC 时独立复验。 |
@@ -3784,3 +3784,24 @@ bash Tests/Server/run-squid-systemd-linux.sh "$nspawn" "$release/payload/linux" 
 | database290-base.log | `b44ee9db125724af9dbc1fbcfa2f9fa78b143ec24255d88f78d840f2d4cac787` |
 | database290-system.log | `74401acaba000b0aca900d2fc193a06ac22c24cee2d791b9668891d499853e02` |
 | database290-personal.log | `feada35eb9db584c43e5bb200a65aab06bf634d593a0e941cd7ed395a21a4096` |
+
+<a id="database-system-291"></a>
+### 数据库 · 第 291 轮 Linux 系统版正式卸载与重装 · 2026-12-28
+
+[第 290 轮](#database-android-290)同一发布包和客户端，验收脚本 `ca3586369`。按[系统版复现步骤](../../Tests/PostgreSql/README.md#linux-system-mode-release-with-running-databases)使用 `--system-install` 在 Ubuntu 24.04 私有启动环境重新创建两个 PostgreSQL 和两个 MySQL 服务。验证安装器行为需要完整发布包。停掉初始夹具的 Core 和 Helper 后，使用包内正式脚本安装，回环 HTTP、受限文件访问、Guardian 关闭。核对服务进程所有者、执行目录和 Helper 活动状态。桌面和 API 36 模拟器经 PAM 验证同一安装的两个授权目录。
+
+| 操作 | 成功回执 | 核查 |
+| --- | --- | --- |
+| 保留卸载 | `uplan-deff364e792d4ebf8ba1d608eef7de19` | 安装目录移除。重装后安装号、用户与工作区不变，旧连接返回 409，重新验证后两种引擎均可读。 |
+| 清空卸载 | `uplan-e5ea16f8e8084855ab9e2acf0095d59b` | 安装目录和平台数据根移除。重装后安装号与登录作用域变化，旧令牌返回 401，重提旧密文只能看到四个无凭据实例，旧连接返回 409。重新绑定后授权表可读。 |
+| 再次清空 | `uplan-b13e6a327e6b40ccbc91ffaf866d0e6b` | 正式清空成功。三次均核对四个数据库服务 PID 与 SQL 标记数据，退出隔离环境后核对宿主已有服务 PID 未变。 |
+
+验收脚本在每次重装后显式提供测试 CA 和同一组加密配置。未验证自动恢复外部配置、受管维护接管或物理断电。首次执行因脚本错误假定服务 UID 等于主组 GID 中断。第二次在最后一次清空时，卸载器拒绝脚本追加的重复环境键。改用实际主组并按各次安装生成的配置替换测试项后，第三次从头执行通过。未更改卸载器校验。已移除私有测试根和上传包副本。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| database290-install1.log | `3f991aa9bf656bfe9d2a76c04b243c47071209bef0199b7b6a6d4741f809d410` |
+| database290-install2.log | `8f2c66f0a5856819551032a980f37c1949a4af6dedcb8e8efe1b1b9d46cbbf73` |
+| database290-install3.log | `528349fb6ded9dfed506f1b1d881ec8ca9c9d7265fca7afcac8b1c97545ca956` |
+| database290-cleanup290.log | `f28e29cddc30d96d1c0292f1eaf3d6f73ce0514971c1d1009b31c3f977fdbf1d` |
+| android290-full.log | `ac4db806d43ce28972ac0ee53c0adbc87bc26532b3abbc06f17092ca3b24c505` |
