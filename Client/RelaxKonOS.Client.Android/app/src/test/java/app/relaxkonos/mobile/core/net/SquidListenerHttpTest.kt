@@ -11,7 +11,8 @@ import org.junit.Test
 class SquidListenerHttpTest {
     private val target = SquidListenerTarget("A".repeat(64),"B".repeat(64),"C".repeat(64),3128,true)
     private val id = "12345678-1234-5678-1234-567812345678"
-    private val expiry = Instant.now().plusSeconds(90).toString()
+    private val expiry = Instant.now().plusSeconds(90).toString().removeSuffix("Z").substringBefore('.') +
+        ".1234567+00:00"
 
     @Test fun nativeTargetRequiresExplicitActionAndFullObservation() {
         val payload = """{"service":"running","authentication":"undeclared","instanceRef":"${target.instance}",
@@ -29,8 +30,11 @@ class SquidListenerHttpTest {
         val review = SquidListenerReview(target,12345,expiry,"D".repeat(64))
         val report = JSONObject().put("review",SquidListenerWire.body(review)).put("outcome","accepted")
             .put("validationId","F".repeat(64)).toString()
+        assertEquals(expiry,SquidListenerWire.report(report,review).review.expiresAt)
+        assertFalse(review.copy(expiresAt=expiry.replace("+00:00","-01:00")).valid)
         for (bad in listOf(report.replace("12345","12346"),report.replace("3128","8080"),
-            report.replace(expiry,"2001-01-01T00:00:00Z"),report.replace("accepted","unavailable"))) {
+            report.replace(expiry,expiry.replace("+00:00","+03:00")),
+            report.replace(expiry,"2001-01-01T00:00:00+00:00"),report.replace("accepted","unavailable"))) {
             assertTrue(runCatching { SquidListenerWire.report(bad,review) }.isFailure)
         }
         val reply = """{"operationId":"$id","result":{"commit":"published","outcome":"verified"}}"""

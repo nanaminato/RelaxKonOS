@@ -1,11 +1,15 @@
 package app.relaxkonos.mobile.core.net
 
 import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
 import org.json.JSONObject
 
 data class SquidListenerTarget(val instance: String, val key: String, val revision: String, val port: Int, val running: Boolean)
 data class SquidListenerReview(val target: SquidListenerTarget, val desired: Int, val expiresAt: String, val id: String) {
-    val valid get() = Instant.parse(expiresAt).isAfter(Instant.now())
+    val valid get() = OffsetDateTime.parse(expiresAt).let {
+        it.offset == ZoneOffset.UTC && it.toInstant().isAfter(Instant.now())
+    }
 }
 data class SquidListenerReport(val review: SquidListenerReview, val outcome: String, val validationId: String?) {
     val operationId get() = requireNotNull(validationId).take(32).lowercase().let {
@@ -34,7 +38,7 @@ internal object SquidListenerWire {
         require(value.get("previousPort") == target.port && value.get("running") == target.running)
         val expiresAt = value.get("expiresAt") as String
         val id = value.get("reviewId") as String
-        require(expiresAt.endsWith("Z") && digest.matches(id))
+        require(digest.matches(id))
         return SquidListenerReview(target, desired, expiresAt, id).also { require(it.valid) }
     }
 
