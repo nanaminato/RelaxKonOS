@@ -1,0 +1,87 @@
+using System.Net;
+using RelaxKonOS.App.FileServices;
+using RelaxKonOS.AppSDK;
+using RelaxKonOS.Client.Apps.FileServices;
+using RelaxKonOS.Client.Services;
+using RelaxKonOS.Client.Services.AppPermissions;
+using RelaxKonOS.Client.Services.Auth;
+using RelaxKonOS.Core.Applications;
+using RelaxKonOS.Protocol.FileServices;
+
+internal static class SmbHandoffChecks
+{
+    private sealed class Scope : IAppPermissionScope
+    {
+        public bool IsGranted(string id) => id is AppPermissions.ServerFileServicesRead or AppPermissions.ServerFileServicesManage;
+        public AppPermissionStatus GetStatus(string id) => IsGranted(id) ? AppPermissionStatus.Granted : AppPermissionStatus.Undecided;
+        public Task<AppPermissionStatus> RequestAsync(string id, CancellationToken ct = default) => Task.FromResult(GetStatus(id));
+        public Task OpenSettingsAsync() => Task.CompletedTask;
+    }
+
+    internal static async Task<int> RunAsync(AuthSession session, string secret, CancellationToken ct)
+    {
+        using var http = new HttpClient(new AuthenticatedHttpHandler(session)
+        {
+            InnerHandler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false }
+        });
+        var path = Path.Combine(Path.GetTempPath(), $"smb-{Guid.NewGuid():N}.json");
+        try { return await CheckAsync(new UsageMemoryStore(path), http, session, secret, ct); }
+        finally { File.Delete(path); }
+    }
+
+    private static async Task<int> CheckAsync(UsageMemoryStore memory, HttpClient http, AuthSession session,
+        string secret, CancellationToken ct)
+    {
+        var app = new AppId("relaxkonos.file-services");
+        var permissions = new CertificateCapabilityChecks.Permission(app.Value);
+        permissions.Granted.Add(AppPermissions.ServerFileServicesRead);
+        permissions.Granted.Add(AppPermissions.ServerFileServicesManage);
+        var connection = new ExternalServerConnection(memory.Capture(session));
+        IServerFileServices sdk = new ServerFileServicesCapability(app, permissions, connection,
+            new RemoteFileServicesClient(http, session, memory), ct);
+        var vm = new FileServicesViewModel(sdk, new Scope(), () => connection.IsCurrent, key => key)
+        {
+            ConfirmPatchAsync = message => Task.FromResult(message.Contains("/srv/fixture") && message.Contains("preview_access")),
+            RequestHostAdministratorCredentialsAsync = error => Task.FromResult<HostAdministratorCredentials?>(
+                error == null ? new("rktest", secret) : null)
+        };
+        await vm.StartAsync();
+        if (!vm.FactsAvailable || !vm.ShareCoverageIncomplete || vm.Shares.Count != 1) return 131;
+        vm.SelectedShare = vm.Shares.Single();
+        if (vm.SelectedShare is not { Name: "Documents", Managed: false, DiskFlags.ReadOnly: true } ||
+            !vm.ShareOriginText.Contains("remove_evidence") || !vm.ShowPatchReadOnly) return 132;
+        vm.PatchReadOnly = false;
+        vm.PatchDescription = "mixed";
+        if (vm.PreviewPatchCommand.CanExecute(null)) return 133;
+        vm.PatchDescription = "Original remark";
+        await vm.PreviewPatchCommand.ExecuteAsync(null);
+        if (!vm.SubmitPatchCommand.CanExecute(null)) return 134;
+        await vm.SubmitPatchCommand.ExecuteAsync(null);
+        if (vm.HasPendingPatch || !Guid.TryParse(vm.PatchReceipt.Split(" · ").Last(), out var id)) return 135;
+        var receipt = await sdk.GetShareOperationAsync(id, ct);
+        if (receipt is not { Stage: ShareOperationStage.Verified, NativeCommitted: true,
+            VerificationState: ShareVerificationState.Verified, AuditState: ShareRecordState.Recorded,
+            LedgerState: ShareRecordState.NotRequired } || receipt.OperationId != id ||
+            vm.Shares.Single().DiskFlags?.ReadOnly != false) return 136;
+        var target = (await sdk.ObserveSharesAsync(ct)).Items.Single().Resource;
+        var restore = new ShareChangeIntent(ShareChangeKind.Patch, target.ResourceKey, target.Revision, new(ReadOnly: true));
+        var review = await sdk.PreviewShareChangeAsync(restore, ct);
+        if (review.Blockers.Count != 0) return 137;
+        Console.WriteLine($"verified {id:D}");
+        Console.Out.Flush();
+        if (await Console.In.ReadLineAsync(ct) != "handoff") return 138;
+        var current = (await sdk.ObserveSharesAsync(ct)).Items.Single().Resource;
+        if (current.Value.DiskFlags?.ReadOnly != true || current.Revision == target.Revision) return 139;
+        async Task Denied(Func<Task> request)
+        {
+            try { await request(); }
+            catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.Forbidden) { return; }
+            throw new InvalidOperationException("Old SMB controller retained privileges");
+        }
+        await Denied(() => sdk.GetShareOperationAsync(id, ct));
+        await Denied(() => sdk.PreviewShareChangeAsync(restore, ct));
+        await Denied(() => sdk.ApplyShareChangeAsync(new(Guid.NewGuid(), review.ReviewId, restore), ct));
+        Console.WriteLine("PASS desktop observed restored read-only share and loss of receipt, review and apply access");
+        return 0;
+    }
+}

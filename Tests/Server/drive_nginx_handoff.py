@@ -29,8 +29,8 @@ with socket.socket(socket.AF_UNIX) as stream:
 """
 
 
-def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=False, proxy=False, squid=False, subscription=False, docker=False, firewall=False):
-    if sum((publication, tunnels, proxy, squid, subscription, docker, firewall)) > 1:
+def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=False, proxy=False, squid=False, subscription=False, docker=False, firewall=False, smb=False):
+    if sum((publication, tunnels, proxy, squid, subscription, docker, firewall, smb)) > 1:
         raise ValueError("Select one handoff scenario")
     if not re.fullmatch(r'/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+', root):
         raise ValueError('Invalid private fixture directory')
@@ -76,7 +76,7 @@ def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=Fals
                 secret = login.read()
             sftp.remove(root + '/login')
             assert re.fullmatch(b'[0-9a-f]{64}', secret)
-            scenario = '--firewall-live-handoff' if firewall else '--docker-live-resolution' if docker else '--subscription-live-handoff' if subscription else '--squid-live-handoff' if squid else '--proxy-live-handoff' if proxy else '--tunnels-live-handoff' if tunnels else (
+            scenario = '--smb-live-handoff' if smb else '--firewall-live-handoff' if firewall else '--docker-live-resolution' if docker else '--subscription-live-handoff' if subscription else '--squid-live-handoff' if squid else '--proxy-live-handoff' if proxy else '--tunnels-live-handoff' if tunnels else (
                 '--nginx-live-publication' if publication else '--nginx-live-handoff')
             with subprocess.Popen([str(desktop), scenario, 'http://127.0.0.1:' + port + '/'],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
@@ -87,20 +87,21 @@ def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=Fals
                     if not line.startswith(b'verified '):
                         # The client only reports the failed step and exception type.
                         error = proc.stderr.read(200).decode(errors='replace')
-                        raise RuntimeError(error if re.fullmatch(r'Failed at [a-z ]+ \([A-Za-z]+\)\s*', error) else 'Desktop failed')
+                        raise RuntimeError(error if re.fullmatch(r'Failed at [a-z ]+ \([A-Za-z]+\)\s*', error) else 'Desktop failed, exit ' + str(proc.wait(timeout=5)))
                     ids = [str(uuid.UUID(value.decode())).encode() for value in line.split()[1:]]
-                    assert len(ids) == len(set(ids)) == (1 if publication or tunnels or proxy or squid or subscription or docker or firewall else 2)
+                    assert len(ids) == len(set(ids)) == (1 if publication or tunnels or proxy or squid or subscription or docker or firewall or smb else 2)
                     verify('desktop')
-                    print('PASS desktop verified ' + ('UFW rule creation' if firewall else 'Docker rename and resolution' if docker else 'subscription review' if subscription else 'Squid listener' if squid else 'proxy restart' if proxy else 'tunnel draft' if tunnels else 'publication' if publication else 'port and certificate'),
+                    print('PASS desktop verified ' + ('Samba access change' if smb else 'UFW rule creation' if firewall else 'Docker rename and resolution' if docker else 'subscription review' if subscription else 'Squid listener' if squid else 'proxy restart' if proxy else 'tunnel draft' if tunnels else 'publication' if publication else 'port and certificate'),
                           *(i.decode() for i in ids), flush=True)
                     def shell(command, data=None):
                         return subprocess.run([str(adb), '-s', device, 'shell', '-T', command], input=data,
                                               capture_output=True, check=True, timeout=115).stdout
-                    filename = 'firewall-handoff' if firewall else 'docker-resolution' if docker else 'subscription-handoff' if subscription else 'squid-handoff' if squid else 'proxy-handoff' if proxy else 'tunnel-handoff' if tunnels else 'nginx-handoff'
+                    filename = 'smb-handoff' if smb else 'firewall-handoff' if firewall else 'docker-resolution' if docker else 'subscription-handoff' if subscription else 'squid-handoff' if squid else 'proxy-handoff' if proxy else 'tunnel-handoff' if tunnels else 'nginx-handoff'
                     shell("run-as " + package + " sh -c 'umask 077; mkdir -p files; cat > files/" + filename + "'",
                           b'\n'.join([secret, *ids]) + b'\n')
                     del secret
-                    test = ('firewall.FirewallHandoffTest -e firewallHandoffPort ' if firewall else
+                    test = ('smb.SmbHandoffTest -e smbHandoffPort ' if smb else
+                            'firewall.FirewallHandoffTest -e firewallHandoffPort ' if firewall else
                             'docker.DockerResolutionLiveTest -e dockerResolutionPort ' if docker else
                             'proxy.SubscriptionHandoffTest -e subscriptionHandoffPort ' if subscription else
                             'squid.SquidHandoffTest -e squidHandoffPort ' if squid else
@@ -135,6 +136,7 @@ def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=Fals
                             if row.startswith(('java.lang.IllegalStateException:', 'androidx.compose.ui.test.ComposeTimeoutException:',
                                                'at app.relaxkonos.mobile.ui.manage.docker.DockerResolutionLiveTest',
                                                'at app.relaxkonos.mobile.ui.manage.proxy.SubscriptionHandoffTest',
+                                               'at app.relaxkonos.mobile.ui.manage.smb.SmbHandoffTest',
                                                'at app.relaxkonos.mobile.ui.manage.firewall.FirewallHandoffTest',
                                                'at app.relaxkonos.mobile.ui.manage.squid.SquidHandoffTest',
                                                'at app.relaxkonos.mobile.ui.manage.proxyserver.ProxyServerHandoffTest',
@@ -159,6 +161,13 @@ def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=Fals
                         assert update and operation not in [*ids, update]
                         print('PASS Android PAM, isolated receipt, UFW update, stale removal refused and verified removal',
                               update.decode(), operation.decode(), flush=True)
+                        response = b'handoff'
+                    elif smb:
+                        result = shell("run-as " + package + " cat files/smb-handoff-result")
+                        operation = str(uuid.UUID(result.decode())).encode()
+                        assert operation not in ids
+                        print('PASS Android PAM, isolated SMB receipt, verified read-only restore and marker release',
+                              operation.decode(), flush=True)
                         response = b'handoff'
                     elif squid:
                         result = shell("run-as " + package + " cat files/squid-handoff-result")

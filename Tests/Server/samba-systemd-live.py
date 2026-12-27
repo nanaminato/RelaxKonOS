@@ -253,3 +253,54 @@ assert api(route+'shares/apply', refused) == receipt and after == source.stat().
 visible('Original remark')
 transfer()
 check('reload rejection compensated, SMB3 access and original definition intact, no staging files or replay')
+
+if Path('/opt/nginx-clients').is_dir():
+    import runpy
+    drop.unlink()
+    subprocess.run(['systemctl', 'daemon-reload'], check=True)
+    policy.write_text(json.dumps(grant))
+    policy.chmod(0o600)
+    (probe.parent/'uploaded').unlink()
+    def verify_handoff(stage):
+        can_write = stage == 'desktop'
+        assert main.read_bytes() == entry and source.read_bytes() == (writable if can_write else original)
+        assert shares()['value']['diskFlags']['readOnly'] is (not can_write)
+        assert subprocess.check_output(['systemctl', 'show', '-p', 'MainPID', '--value', 'smbd.service'], text=True).strip() == pid
+        if can_write:
+            assert not (probe.parent/'uploaded').exists()
+        transfer(writable=can_write)
+        assert (probe.parent/'uploaded').read_bytes() == probe.read_bytes()
+        assert not list(source.parent.glob('.rk-samba-*'))
+        check('Samba native definition, same daemon and authenticated SMB3 ' +
+              ('write' if can_write else 'write rejection') + ' after ' + stage)
+    runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients'](password, verify_handoff, by_stage=True)
+    policy.unlink()
+
+    # Start a new platform identity with an empty data directory, leaving smbd and the include intact.
+    prior_token = token
+    prior_ref = shares()['resourceKey']
+    stop()
+    assert data == Path('/opt/server/data') and (data/'identity.db').is_file()
+    data.rename('/opt/previous-platform-data')
+    data.mkdir(mode=0o700)
+    os.chown(data, 1101, 1101)
+    env.update(Observability__InstanceId=str(uuid.uuid4()), Jwt__Secret=secrets.token_hex(48),
+               Observability__AuditHmacKey=base64.b64encode(secrets.token_bytes(32)).decode())
+    transfer()
+    processes = start()
+    fresh_token, token = token, prior_token
+    api(route+'shares', expected=401)
+    token = fresh_token
+    fresh = shares()
+    assert fresh['resourceKey'] != prior_ref and fresh['value']['diskFlags']['readOnly'] is True
+    assert fresh['value']['description'] == 'Original remark'
+    api(route+'operations/'+running['operationId'], expected=404)
+    api(route+'shares/preview', dict(kind='patch', shareRef=prior_ref, expectedRevision=fresh['revision'],
+                                     patch=dict(description='Stale identity')), 404)
+    assert source.read_bytes() == original
+    apply(preview('New platform'), 'verified')
+    visible('New platform')
+    apply(preview('Original remark'), 'verified')
+    visible('Original remark')
+    verify_handoff('new platform')
+    check('fresh Core data and signing identity, old login, operation and share reference rejected, new review verified')

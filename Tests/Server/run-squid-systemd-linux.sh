@@ -3,6 +3,7 @@
 # and an installed release directory containing server/ and privileged-helper/.
 # Fixture tunnels takes the private handoff directory as its fourth argument.
 # For Squid or UFW, pass squid clients or ufw clients and the private handoff directory.
+# For Samba, pass samba, the extracted packages root and an optional private handoff directory.
 # For a transfer handoff, pass transfer, the transfer JSON and the private handoff directory.
 # For fixture nginx, use a fresh boot per interruption transport (fourth argument http, https, certificate, publication, clients or publication-clients).
 set -euo pipefail
@@ -69,6 +70,7 @@ access_log stdio:/var/log/squid/access.log squid
 CONF
 mkdir -p "$root/etc/systemd/system/squid.service.d"
 printf '[Unit]\nDefaultDependencies=no\n' >"$root/etc/systemd/system/squid.service.d/private.conf"
+clients=
 if [[ $fixture == nginx || $fixture == samba || $fixture == frp || $fixture == ufw ]]; then
     if test -L /usr/bin/sudo; then ln -s "$(readlink -f /usr/bin/sudo)" "$root/etc/alternatives/sudo"; fi
     printf 'rktest ALL=(root) /opt/privileged-helper/RelaxKonOS.PrivilegedHelper\n' >"$root/etc/sudoers"
@@ -115,7 +117,7 @@ if [[ $fixture == nginx || $fixture == samba ]]; then
 fi
 usr=/usr
 mounts=()
-if [[ $fixture == tunnels || ( ( $fixture == squid || $fixture == ufw ) && ${4:-} == clients ) || ( $fixture == transfer && $# == 5 ) ]]; then
+if [[ $fixture == tunnels || ( ( $fixture == squid || $fixture == ufw ) && ${4:-} == clients ) || ( ( $fixture == transfer || $fixture == samba ) && $# == 5 ) ]]; then
     if [[ $fixture == tunnels ]]; then
         clients=$(realpath -e -- "$4")
         touch "$root/opt/tunnel-clients"
@@ -126,8 +128,7 @@ if [[ $fixture == tunnels || ( ( $fixture == squid || $fixture == ufw ) && ${4:-
     [[ $(stat -c '%u:%a' "$clients") == "$SUDO_UID:700" ]]
     cp "$(dirname "$0")/nginx_client_handoff.py" "$root/opt/"
 fi
-if [[ $fixture == tunnels || ( ( $fixture == squid || $fixture == ufw ) && ${4:-} == clients ) || ( $fixture == transfer && $# == 5 ) ||
-      ( $fixture == nginx && ( ${4:-} == clients || ${4:-} == publication-clients ) ) ]]; then
+if [[ -n $clients ]]; then
     mounts+=(--bind="$clients:/opt/nginx-clients")
 fi
 if [[ $fixture == samba ]]; then
@@ -248,9 +249,8 @@ UNIT
 # Start only our fixture. The distribution squid.service is started inside the private boot.
 deadline=160
 if [[ $fixture == ufw ]]; then deadline=260; fi
-if [[ ( ( $fixture == squid || $fixture == ufw ) && ${4:-} == clients ) || ( $fixture == transfer && $# == 5 ) ]]; then deadline=450; fi
 if [[ $fixture == nginx ]]; then deadline=260; fi
-if [[ $fixture == nginx && ( ${4:-} == clients || ${4:-} == publication-clients || ${4:-} == certificate ) ]]; then deadline=450; fi
+if [[ ( -n $clients && $fixture != tunnels ) || ( $fixture == nginx && ${4:-} == certificate ) ]]; then deadline=450; fi
 if ! timeout -k 10 "$deadline" "$nspawn" --quiet --settings=no --machine="rk-squid-$RANDOM-$$" \
     --register=no --link-journal=no --resolv-conf=off --timezone=off --private-network --console=pipe \
     --directory="$root" --bind-ro="$usr:/usr" --bind-ro=/var/lib/dpkg "${mounts[@]}" --boot \
