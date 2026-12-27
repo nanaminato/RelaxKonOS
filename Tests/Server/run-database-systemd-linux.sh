@@ -4,9 +4,13 @@
 # postgresql-16, mysql-server-core-8.0 and mysql-client-core-8.0. Do not bind host data.
 set -euo pipefail
 modules=
+system_install=false
 personal=false
 if [[ ${1:-} == --personal ]]; then
     personal=true
+    shift
+elif [[ ${1:-} == --system-install ]]; then
+    system_install=true
     shift
 elif [[ ${1:-} == --modules ]]; then
     modules=$(realpath -e "$2")
@@ -43,6 +47,12 @@ if [[ $personal == true ]]; then
     cp "$(dirname "$0")/database-user-live.py" "$root/opt/"
     cp -R "$release/../.." "$root/opt/user-bundle"
     chroot "$root" gpasswd -d rktest sudo >/dev/null
+fi
+if [[ $system_install == true ]]; then
+    test -x "$root/usr/bin/curl" && test -x "$root/usr/bin/sudo" || exit 1
+    test -f "$release/../../deployment/bootstrap/install-relaxkonos.sh"
+    cp "$(dirname "$0")/database-install-live.py" "$root/opt/"
+    cp -R "$release/../.." "$root/opt/system-bundle"
 fi
 if [[ -n $modules ]]; then
     test -x "$root/usr/bin/sudo"

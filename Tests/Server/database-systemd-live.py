@@ -318,7 +318,7 @@ def sealed_profile(engine, name, identity, service, owner, directory, settings, 
     login = dict(Host='127.0.0.1', Port=5432 if pg else 3306, Database='postgres' if pg else 'acceptance',
                  Username='rkreader', Password=secrets.token_hex(24) if bad else secret, ServerIdentity=identity)
     sealed = subprocess.run([directory/'RelaxKonOS.Server', 'database-observation-seal'], cwd=directory,
-                            env=settings, user=account, group=account, extra_groups=[],
+                            env=settings, user=account, group=pwd.getpwuid(account).pw_gid, extra_groups=[],
                             input=json.dumps(dict(Binding=binding, Login=login)), text=True, capture_output=True, timeout=20)
     assert sealed.returncode == 0 and secret not in sealed.stdout + sealed.stderr, ('seal', name, sealed.returncode)
     profile = json.loads(sealed.stdout)
@@ -402,6 +402,12 @@ catalog('mysql', mm[native], 'sample')
 request = catalog('postgresql', pp['pinned'], 'public.acceptance')
 verify_data()
 check('TLS PostgreSQL and MySQL native profiles and explicit PostgreSQL endpoint returned only granted table metadata')
+
+if Path('/opt/database-install-live.py').is_file():
+    stop()
+    exec(compile(Path('/opt/database-install-live.py').read_bytes(), 'database-install-live.py', 'exec'))
+    check('systemd database acceptance')
+    raise SystemExit(0)
 
 if Path('/opt/database-user-live.py').is_file():
     stop()

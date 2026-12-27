@@ -275,6 +275,18 @@ bash Tests/Server/run-database-systemd-linux.sh --personal "$nspawn" "$release/p
 
 The test harness supplies the sealed database settings in the Server environment on every start, including after both kinds of removal. Retaining data preserves the installation, user, workspace and access to both catalogs after a new connection test. Deleting data changes the installation and login scope. The previous bearer token, encrypted profile bindings and connection can no longer authorize access. Explicitly sealing new profiles restores access. The three uninstall receipts and four original SQL processes and marker rows are checked independently. This run does not require an installed system Helper for personal mode or a persistent database service on the host.
 
+### Linux System Mode release with running databases
+
+Use the same disposable Ubuntu root and unpacked release as for User Mode, with `sudo`, `visudo` and `curl` installed. Only run inside the private fixture. The optional fourth argument supports the same paired client check.
+
+```bash
+bash Tests/Server/run-database-systemd-linux.sh --system-install "$nspawn" "$release/payload/linux" "$private/base"
+```
+
+[The system test](../Server/database-install-live.py) stops the preliminary fixture Core and Helper and withdraws their test PAM and IPC configuration. It runs the bundle installer with loopback HTTP, restricted file access and Guardian disabled. It checks the installed service identity, Helper status, both TLS catalogs and the uninstaller receipts. Each removal must leave both PostgreSQL and both MySQL processes and their original SQL rows in place.
+
+The test operator explicitly supplies a temporary trust anchor and encrypted observation profiles to the installed service, resubmitting those settings after each installation. A retained installation must reopen the catalogs with fresh connections. A clean installation must reject the old bearer token and connection, show only unbound native services and require new grants. This does not test automatic restoration of operator configuration.
+
 ### Windows system service and PostgreSQL 18.7
 
 Use an isolated Windows 11 test machine with PowerShell 7.4 or newer, no existing PostgreSQL, MySQL or MariaDB services, and a fresh Windows System Mode installation at the default paths. Use a loopback listener without TLS for the platform fixture. PostgreSQL itself uses TLS. Keep the extracted matching Server bundle and [the PostgreSQL Windows binaries ZIP](https://get.enterprisedb.com/postgresql/postgresql-18.7-1-windows-x64-binaries.zip) outside both installation roots. The test checks the ZIP against SHA-256 `ead0bbc27fb678fa24dcf86b738981323042abd073c744103bf7f3aed23f9a33` before extracting its tools.
