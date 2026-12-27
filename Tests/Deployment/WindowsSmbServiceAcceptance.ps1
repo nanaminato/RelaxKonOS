@@ -123,7 +123,8 @@ function Invoke-FixtureRequest([string]$Route, $Body = $null, [int]$Expected = 2
         if ($reason -cnotmatch '^[a-z0-9._-]{1,90}$') { throw "Missing denial reason at HTTP $Expected." }
         if ($reason -cne $Problem) { throw "Unexpected denial reason $reason." }
     }
-    if ($Expected -eq 200 -and ($Route.StartsWith("$smb/") -or $Route.StartsWith("databases/") -or $Route.StartsWith("webservers/native") -or $Route.StartsWith("tunnels/") -or $Route.StartsWith("browser/bookmarks/removal/")) -and
+    if ($Expected -eq 200 -and ($Route.StartsWith("$smb/") -or $Route.StartsWith("databases/") -or $Route.StartsWith("webservers/native") -or $Route.StartsWith("tunnels/") -or $Route.StartsWith("browser/bookmarks/removal/") -or
+        $Route.StartsWith("proxy/profiles/") -and $Route.Contains("/removal/")) -and
         ($response.Headers['Cache-Control'] -join ',') -notmatch 'no-store') { throw 'Missing cache protection.' }
     if ($Expected -in 200,201) { return ConvertFrom-Json -InputObject $json }
 }
@@ -428,6 +429,42 @@ function Invoke-BookmarkChecks([pscredential]$Credential) {
                 throw 'Unexpected receipt lookup.'
             }
             Write-Output 'PASS title drift, wrong target and replay rejected. Reviewed removal released Windows purge.'
+            if ($RestartAfterBookmarkRemoval) {
+                $profiles = 'proxy/profiles'
+                if (@(Invoke-FixtureRequest $profiles).Count) { throw 'Expected an empty profile store.' }
+                $draft = Invoke-FixtureRequest $profiles @{name='Draft';engineId='mihomo'} 201
+                $profile = "$profiles/$($draft.id)"
+                $reviewProfile = "$profile/removal/review"
+                $applyProfile = "$profile/removal/apply"
+                Invoke-FixtureRequest $profile @{} 405 -Delete
+                $old = Invoke-FixtureRequest $reviewProfile @{}
+                $change = @{name='Changed';engineId='mihomo';expectedRevision=$draft.revision}
+                $edited = Invoke-FixtureRequest $profile $change -Put
+                Invoke-FixtureRequest $applyProfile @{review=$old;confirmedProfileId=$draft.id} 409
+                $plan = Invoke-FixtureRequest $reviewProfile @{}
+                if ($plan.profileId -cne $draft.id -or $plan.name -cne 'Changed' -or
+                    $plan.revision -ne 2 -or $edited.revision -ne 2) { throw 'Wrong profile review.' }
+                $profileResult = "$profiles/removal/receipts/$($plan.planId)"
+                $decision = @{review=$plan;confirmedProfileId=$draft.id}
+                $headers.Authorization = $first
+                Invoke-FixtureRequest $reviewProfile @{} 403
+                Invoke-FixtureRequest $applyProfile $decision 403
+                $headers.Authorization = $second
+                Invoke-FixtureRequest $profileResult $null 404
+                Invoke-FixtureRequest $applyProfile @{review=$plan;confirmedProfileId=[Guid]::NewGuid()} 409
+                Assert-FixturePurge 66 'retained=proxy.profiles'
+                $profileReceipt = Invoke-FixtureRequest $applyProfile $decision
+                if ($profileReceipt.profileId -cne $draft.id -or $profileReceipt.revision -ne 2 -or
+                    $profileReceipt.planId -cne $plan.planId -or !$profileReceipt.removedAt) { throw 'Wrong profile receipt.' }
+                Invoke-FixtureRequest $applyProfile $decision 409
+                $change.expectedRevision = 2
+                Invoke-FixtureRequest $profile $change 400 -Put
+                $headers.Authorization = $first
+                Invoke-FixtureRequest $profileResult $null 403
+                $headers.Authorization = $second
+                Assert-FixturePurge 0
+                Write-Output 'PASS profile DELETE retired, observer denied, stale edit, wrong ID, replay and stale PUT refused. Purge released.'
+            }
         } finally {
             $headers.Authorization = $second
             Invoke-FixtureRequest 'auth/logout' @{refreshToken=$nextRefresh} 204
@@ -453,6 +490,9 @@ function Invoke-BookmarkChecks([pscredential]$Credential) {
         try {
             if (((Invoke-FixtureRequest $receiptRoute) | ConvertTo-Json) -cne ($receipt | ConvertTo-Json) -or
                 @(Invoke-FixtureRequest $route).Count) { throw 'Lost durable receipt.' }
+            if (((Invoke-FixtureRequest $profileResult) | ConvertTo-Json) -cne ($profileReceipt | ConvertTo-Json) -or
+                @(Invoke-FixtureRequest $profiles).Count) { throw 'Missing profile receipt after restart.' }
+            Write-Output "PASS profile receipt $($profileReceipt.planId) survived Core restart"
             $null = Invoke-FixtureRequest $route @{url=$url;title='New bookmark'} 201
             Invoke-FixtureRequest $apply $approved 409
             Assert-Bookmark 'New bookmark'

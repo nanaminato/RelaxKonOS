@@ -92,6 +92,14 @@ PY
 fi
 ApplicationDeployments__RootDirectory=data/custom/history BackupRecovery__RootDirectory=data/custom/backups install_candidate
 unset ApplicationDeployments__RootDirectory BackupRecovery__RootDirectory
+if [[ ${4:-} == --proxy-profile ]]; then
+    [[ $# == 4 && $guardian == false ]]
+    python3 -I -B "$auth_check" "$state" "$data" "$work" profile
+    "$engine" uninstall --delete-data --confirm-delete-data
+    [[ ! -e "$state" && ! -e "$work/config/relaxkonos" && ! -e "$work/cache/relaxkonos" && ! -e "$data/server" ]]
+    echo "PASS LinuxUser profile fixture purged"
+    exit 0
+fi
 if [[ ${4:-} == --task-purge ]]; then
     python3 -I "$(dirname "$auth_check")/linux_task_purge.py" "$fixtures" "$engine" "$data" "$state"
     "$engine" uninstall --delete-data --confirm-delete-data

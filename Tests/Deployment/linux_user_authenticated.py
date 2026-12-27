@@ -196,6 +196,17 @@ for path, body in (
     assert refusal["type"] == "https://relaxkonos.app/problems/privileged-feature-unavailable"
 print("PASS LinuxUser host mode refused all nine Nginx observation, certificate and receipt requests", flush=True)
 
+for route, method, payload in (
+    ("proxy/profiles/" + str(uuid.uuid4()) + "/removal/review", "POST", None),
+    ("proxy/profiles/" + str(uuid.uuid4()) + "/removal/apply", "POST", {}),
+    ("proxy/profiles/removal/receipts/uplan-" + uuid.uuid4().hex, "GET", None),
+):
+    refusal = json.loads(api(route, method, payload, 403))
+    assert refusal["type"] == "https://relaxkonos.app/problems/privileged-feature-unavailable"
+print("PASS LinuxUser refused profile review, apply and receipt lookup at host mode boundary", flush=True)
+if sys.argv[4] == "profile":
+    sys.exit(0)
+
 if sys.argv[4] == "send":
     # Private stdin supplies a one-time transfer key and destination IDs, never a host key.
     print("Ready for private transfer destination", flush=True)
@@ -254,13 +265,10 @@ if sys.argv[4] in ("transfer", "subscription"):
             ("proxy/subscriptions/" + str(uuid.uuid4()) + "/removal/review", "POST", None),
             ("proxy/subscriptions/" + str(uuid.uuid4()) + "/removal/apply", "POST", {}),
             ("proxy/subscriptions/" + str(uuid.uuid4()) + "/backup", "POST", None),
-            ("proxy/profiles/" + str(uuid.uuid4()) + "/removal/review", "POST", None),
-            ("proxy/profiles/" + str(uuid.uuid4()) + "/removal/apply", "POST", {}),
-            ("proxy/profiles/removal/receipts/uplan-" + uuid.uuid4().hex, "GET", None),
         ):
             refusal = json.loads(api(route, method, payload, 403))
             assert refusal["type"] == "https://relaxkonos.app/problems/privileged-feature-unavailable"
-        print("PASS LinuxUser refused subscription restore with valid destination envelope and eight related requests including removal")
+        print("PASS LinuxUser refused subscription restore with valid destination envelope and seven related requests including removal")
         sys.exit(0)
     bookmarks = "browser/bookmarks"
     restore = bookmarks + "/restore"
