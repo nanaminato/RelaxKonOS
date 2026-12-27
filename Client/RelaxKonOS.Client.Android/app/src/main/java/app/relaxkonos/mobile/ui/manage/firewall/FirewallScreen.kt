@@ -49,7 +49,8 @@ private class FirewallLeaveReview(val action: () -> Unit)
     var defaults by remember(owner) { mutableStateOf<Pair<String, String>?>(null) }
     var initialDraft by remember(owner) { mutableStateOf<FirewallRule?>(null) }
     var initialDefaults by remember(owner) { mutableStateOf<Pair<String, String>?>(null) }
-    var selected by remember(owner) { mutableStateOf<Int?>(null) }
+    var selected by remember(owner) { mutableStateOf<String?>(null) }
+    var original by remember(owner) { mutableStateOf<FirewallRule?>(null) }
     val confirmation = model.confirmation?.takeIf { it.owner === owner }
     var leave by remember(owner) { mutableStateOf<FirewallLeaveReview?>(null) }
     val editing = draft != null || defaults != null
@@ -138,6 +139,7 @@ private class FirewallLeaveReview(val action: () -> Unit)
                 }) { Text(stringResource(R.string.firewall_defaults)) }
                 OutlinedButton(enabled = ruleReady && !editing, onClick = {
                     selected = null
+                    original = null
                     initialDraft = FirewallRule(0, "allow", "in", "tcp", "any", "any", "", "IPv4 + IPv6")
                     draft = initialDraft
                 }) { Text(stringResource(R.string.firewall_create)) }
@@ -166,15 +168,30 @@ private class FirewallLeaveReview(val action: () -> Unit)
                         facts.rules.forEach { rule ->
                             ManagementCard {
                             ListRow(title = "${rule.displayName ?: rule.number} · ${firewallValue(rule.action)} · ${firewallValue(rule.direction)}", subtitle = "${rule.source} → ${rule.destination}:${rule.port}",
-                                supporting = "${firewallValue(rule.protocol)} · ${rule.addressFamily}", selected = selected == rule.number,
-                                onClick = { navigate { selected = rule.number; draft = null; defaults = null } })
+                                supporting = "${firewallValue(rule.protocol)} · ${rule.addressFamily}", selected = selected != null && selected == rule.resourceKey,
+                                onClick = { navigate { selected = rule.resourceKey; draft = null; defaults = null } })
+                            if (selected != null && selected == rule.resourceKey && rule.actions.isNotEmpty()) {
+                                key(interactionVersion, rule) {
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                                        if ("update" in rule.actions) OutlinedButton(enabled = ruleReady && !editing, onClick = {
+                                            original = rule
+                                            initialDraft = rule.editable()
+                                            draft = initialDraft
+                                        }) { Text(stringResource(R.string.firewall_edit)) }
+                                        if ("remove" in rule.actions) OutlinedButton(enabled = ruleReady && !editing, onClick = {
+                                            model.requestChange(interactionVersion, requireNotNull(owner), facts,
+                                                FirewallChange(FirewallChangeKind.Remove, original = rule))
+                                        }) { Text(stringResource(R.string.firewall_remove)) }
+                                    }
+                                }
+                            }
                             }
                         }
                     }
                     val rule = draft
                     if (rule != null && confirmation == null && leave == null) AlertDialog(
                         onDismissRequest = { if (!state.busy) navigate { draft = null } }, modifier = Modifier.imePadding(),
-                        title = { Text(stringResource(R.string.firewall_create)) },
+                        title = { Text(stringResource(if (original == null) R.string.firewall_create else R.string.firewall_edit)) },
                         text = { Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                         FirewallChoices(stringResource(R.string.firewall_action), if (facts.policy.backend == "windows-defender") listOf("allow", "deny") else FirewallValues.actions, rule.action, ruleReady) { draft = rule.copy(action = it) }
                         FirewallChoices(stringResource(R.string.firewall_direction), FirewallValues.directions, rule.direction, ruleReady) { draft = rule.copy(direction = it) }
@@ -186,8 +203,10 @@ private class FirewallLeaveReview(val action: () -> Unit)
                         FirewallEditorFeedback(state.problem, state.busy)
                         if (!ruleReady) TextButton(enabled = !state.busy, onClick = model::refresh) { Text(stringResource(R.string.firewall_refresh_keep_draft)) }
                         } }, confirmButton = {
-                        val change = FirewallChange(FirewallChangeKind.Create, rule = rule)
-                        key(interactionVersion) { Button(enabled = ruleReady && runCatching { change.validate() }.isSuccess, onClick = { model.requestChange(interactionVersion, requireNotNull(owner), facts, change) }) { ActionLabel(R.string.common_save) } }
+                        val change = FirewallChange(if (original == null) FirewallChangeKind.Create else FirewallChangeKind.Update,
+                            original = original, rule = rule)
+                        if (!facts.permits(change) && original != null) Text(stringResource(R.string.firewall_conflict))
+                        key(interactionVersion, change) { Button(enabled = ruleReady && facts.permits(change) && runCatching { change.validate() }.isSuccess, onClick = { model.requestChange(interactionVersion, requireNotNull(owner), facts, change) }) { ActionLabel(R.string.common_save) } }
                         }, dismissButton = { TextButton(enabled = !state.busy, onClick = { navigate { draft = null } }) { Text(stringResource(R.string.common_cancel)) } })
                 }
             }
@@ -202,20 +221,24 @@ private class FirewallLeaveReview(val action: () -> Unit)
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             Text(stringResource(R.string.firewall_management_warning))
             Text(firewallChangeLabel(pending.change.kind))
-            val reviewedRule = pending.change.rule
-            reviewedRule?.let {
+            pending.change.original?.let { old ->
+                Text(stringResource(R.string.firewall_before))
+                Text("${old.displayName ?: old.number} · ${firewallValue(old.action)} · ${firewallValue(old.direction)} · ${old.addressFamily}")
+                Text("${old.source} → ${old.destination} · ${old.port}/${old.protocol}")
+            }
+            pending.change.rule?.let {
+                if (pending.change.original != null) Text(stringResource(R.string.firewall_after))
                 Text("${firewallValue(it.action)} · ${firewallValue(it.direction)} · ${it.addressFamily}")
                 FirewallReviewField(stringResource(R.string.firewall_source_label), it.source)
                 FirewallReviewField(stringResource(R.string.firewall_destination_label), it.destination)
                 FirewallReviewField(stringResource(R.string.firewall_port_label), it.port.ifEmpty { firewallValue("any") })
                 FirewallReviewField(stringResource(R.string.firewall_protocol), firewallValue(it.protocol))
             }
-            pending.change.number?.let { Text(stringResource(R.string.firewall_number, it)) }
             if (pending.change.kind == FirewallChangeKind.Enabled || pending.change.kind == FirewallChangeKind.Defaults)
                 FirewallProfiles(pending.expected.policy)
             pending.change.enabled?.let { Text(stringResource(if (it) R.string.firewall_enable else R.string.firewall_disable)) }
             pending.change.incoming?.let { Text(stringResource(R.string.firewall_defaults_value, firewallValue(it), firewallValue(pending.change.outgoing))) }
-        } }, confirmButton = { Button(enabled = if (pending.change.kind == FirewallChangeKind.Create) ruleReady else policyReady, onClick = {
+        } }, confirmButton = { Button(enabled = if (pending.change.kind.isRule) ruleReady else policyReady, onClick = {
             model.change(pending)
         }) { Text(stringResource(R.string.firewall_submit)) } }, dismissButton = { TextButton(onClick = { model.dismissConfirmation(pending) }) { Text(stringResource(R.string.common_cancel)) } }) }
     val leaving = leave
@@ -261,6 +284,8 @@ private class FirewallLeaveReview(val action: () -> Unit)
 @Composable internal fun firewallChangeLabel(kind: FirewallChangeKind) = stringResource(when (kind) {
     FirewallChangeKind.Enabled -> R.string.firewall_enabled_change; FirewallChangeKind.Defaults -> R.string.firewall_defaults
     FirewallChangeKind.Create -> R.string.firewall_create
+    FirewallChangeKind.Update -> R.string.firewall_edit
+    FirewallChangeKind.Remove -> R.string.firewall_remove
 })
 @Composable private fun firewallValue(value: String?): String = when (value) {
     "allow" -> stringResource(R.string.firewall_allow); "deny" -> stringResource(R.string.firewall_deny); "reject" -> stringResource(R.string.firewall_reject)

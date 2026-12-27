@@ -22,7 +22,14 @@ data class FirewallPolicy(val revision: String?, val canReview: Boolean, val pro
 
 data class FirewallRule(val number: Int, val action: String, val direction: String, val protocol: String,
     val source: String, val destination: String, val port: String, val addressFamily: String,
-    val resourceKey: String? = null, val displayName: String? = null)
+    val resourceKey: String? = null, val displayName: String? = null,
+    val revision: String? = null, val actions: Set<String> = emptySet(), val native: String? = null) {
+    fun editable(): FirewallRule {
+        fun normalize(value: String) = if (value in setOf("Anywhere", "Any", "*")) "any" else value
+        return copy(source = normalize(source), destination = normalize(destination), protocol = protocol.lowercase(),
+            port = normalize(port).replace('-', ':'))
+    }
+}
 data class FirewallResult(val success: Boolean, val problemCode: String) {
     val settled get() = success || problemCode == "firewall.restored" || problemCode == "firewall.not_dispatched"
 }
@@ -30,22 +37,40 @@ data class FirewallRules(val items: List<FirewallRule>, val revision: String?, v
 data class FirewallFacts(val policy: FirewallPolicy, val snapshot: FirewallRules) {
     fun revisionFor(kind: FirewallChangeKind): String? {
         if (snapshot.revision != policy.revision) return null
-        return if (kind == FirewallChangeKind.Create) snapshot.revision.takeIf { snapshot.canReview }
+        return if (kind.isRule) snapshot.revision.takeIf { snapshot.canReview }
         else policy.revision.takeIf { policy.canReview }
     }
+    fun permits(change: FirewallChange): Boolean =
+        revisionFor(change.kind) != null && (change.original == null || rules.singleOrNull {
+            it.resourceKey == change.original.resourceKey
+        } == change.original)
     val rules get() = snapshot.items
 }
-enum class FirewallChangeKind { Enabled, Defaults, Create }
-data class FirewallChange(val kind: FirewallChangeKind, val number: Int? = null, val enabled: Boolean? = null,
+enum class FirewallChangeKind {
+    Enabled, Defaults, Create, Update, Remove;
+    val isRule get() = this == Create || this == Update || this == Remove
+}
+
+data class FirewallChange(val kind: FirewallChangeKind, val original: FirewallRule? = null, val enabled: Boolean? = null,
     val incoming: String? = null, val outgoing: String? = null, val rule: FirewallRule? = null) {
     fun validate() {
+        require((kind == FirewallChangeKind.Update || kind == FirewallChangeKind.Remove) == (original != null))
+        require((kind == FirewallChangeKind.Create || kind == FirewallChangeKind.Update) == (rule != null))
+        if (original != null) {
+            require(kind.name.lowercase() in original.actions && original.native != null)
+            require(listOf(original.resourceKey, original.revision).all { it != null && Regex("[A-F0-9]{64}").matches(it) })
+            if (rule != null) require(rule.resourceKey == original.resourceKey && rule.revision == original.revision &&
+                rule != original.editable())
+        }
         when (kind) {
             FirewallChangeKind.Enabled -> require(enabled != null)
             FirewallChangeKind.Defaults -> require(incoming in FirewallValues.policies && outgoing in FirewallValues.policies)
-            FirewallChangeKind.Create -> {
+            FirewallChangeKind.Remove -> Unit
+            FirewallChangeKind.Create, FirewallChangeKind.Update -> {
                 val value = requireNotNull(rule)
                 require(value.action in FirewallValues.actions && value.direction in FirewallValues.directions && value.protocol in FirewallValues.protocols)
                 require(FirewallValues.endpoint(value.source) && FirewallValues.endpoint(value.destination) && FirewallValues.port(value.port))
+                require(value.protocol != "any" || value.port in setOf("any", ""))
             }
         }
     }
@@ -56,20 +81,22 @@ data class FirewallChange(val kind: FirewallChangeKind, val number: Int? = null,
             FirewallChangeKind.Enabled -> JSONObject().put("action", "setEnabled").put("expectedRevision", revision).put("enabled", enabled)
             FirewallChangeKind.Defaults -> JSONObject().put("action", "setDefaults").put("expectedRevision", revision)
                 .put("incoming", incoming).put("outgoing", outgoing)
-            FirewallChangeKind.Create -> requireNotNull(rule).let {
-                JSONObject().put("kind", "create").put("expectedRuleSetRevision", revision)
-                    .put("desired", JSONObject().put("action", it.action).put("direction", it.direction)
+            else -> JSONObject().put("kind", kind.name.lowercase()).put("expectedRuleSetRevision", revision).apply {
+                original?.let { put("ruleRef", it.resourceKey).put("expectedRevision", it.revision) }
+                rule?.let {
+                    put("desired", JSONObject().put("action", it.action).put("direction", it.direction)
                         .put("protocol", it.protocol).put("source", it.source).put("destination", it.destination)
                         .put("port", it.port.ifEmpty { "any" }))
+                }
             }
         }
     }
     val capability get() = when (kind) {
         FirewallChangeKind.Enabled -> "firewallSetEnabled"
         FirewallChangeKind.Defaults -> "firewallSetDefaults"
-        FirewallChangeKind.Create -> "firewallRuleApply"
+        else -> "firewallRuleApply"
     }
-    val route get() = if (kind == FirewallChangeKind.Create) "rules" else "policy"
+    val route get() = if (kind.isRule) "rules" else "policy"
 }
 
 data class FirewallReview(val change: FirewallChange, val revision: String, val reviewId: String?,
@@ -78,7 +105,7 @@ data class FirewallReview(val change: FirewallChange, val revision: String, val 
         val part = when (change.kind) {
             FirewallChangeKind.Enabled -> "enabled"
             FirewallChangeKind.Defaults -> "defaults"
-            FirewallChangeKind.Create -> "rule"
+            else -> "rule"
         }
         val binding = id.toString().replace("-", "") + "\n" + requireNotNull(reviewId)
         val hash = MessageDigest.getInstance("SHA-256").digest(binding.toByteArray()).joinToString("") { "%02X".format(it) }
@@ -130,7 +157,7 @@ internal object FirewallWire {
             val ufw = row.optJSONObject("ufw")
             val windows = row.optJSONObject("windows")
             require((ufw != null) != (windows != null))
-            if (ufw != null) {
+            val observed = if (ufw != null) {
                 require(entry.getString("providerId") == "firewall.ufw")
                 val number = row.getInt("displayNumber")
                 require(number > 0 && (revision == null || number == index + 1))
@@ -147,6 +174,28 @@ internal object FirewallWire {
                     ports?.optJSONArray(if (inbound) "local" else "remote")?.join(", ")?.replace("\"", "") ?: "—",
                     "Windows", key, row.optString("displayName", "Windows"))
             }
+            val itemRevision = if (entry.isNull("revision")) null else entry.get("revision") as String
+            require(if (revision != null && !(row.get("ambiguous") as Boolean))
+                itemRevision != null && token.matches(itemRevision) else itemRevision == null)
+            val decisions = entry.getJSONArray("actions")
+            require(decisions.length() == 2)
+            val allowed = mutableSetOf<String>()
+            val seen = mutableSetOf<String>()
+            repeat(2) { i ->
+                val decision = decisions.getJSONObject(i)
+                val name = decision.getString("action")
+                require(name in setOf("update", "remove") && seen.add(name))
+                when (decision.getString("availability")) {
+                    "denied" -> Unit
+                    "requiresConfirmation" -> {
+                        require(itemRevision != null && entry.getString("origin") in setOf("native", "local") &&
+                            decision.getString("reasonCode") == "review_required")
+                        allowed.add(name)
+                    }
+                    else -> error("Invalid rule decision")
+                }
+            }
+            observed.copy(revision = itemRevision, actions = allowed, native = row.toString())
         }
         require(items.distinctBy { it.resourceKey }.size == items.size)
         val create = root.getJSONObject("create")
@@ -200,8 +249,27 @@ internal object FirewallWire {
         val expiry = nullable(obj, "expiresAt")?.let(Instant::parse)
         require(if (blockers.isEmpty()) !review.isNullOrBlank() && review.length <= 4096 && expiry?.isAfter(Instant.now()) == true
                 else review == null && expiry == null)
+        if (change.kind.isRule) {
+            val affected = obj.getJSONArray("affected")
+            val original = change.original
+            if (original == null) require(affected.length() == 0) else {
+                // The confirmation showed one physical rule. A second rule needs its own explicit review.
+                require(affected.length() == 1)
+                val impact = affected.getJSONObject(0)
+                require(impact.getString("ruleRef") == original.resourceKey)
+                require(sameValue(impact.getJSONObject("before"), JSONObject(requireNotNull(original.native))))
+            }
+        }
         return FirewallReview(change, revision, review, expiry, blockers)
     }
+    private fun sameValue(a: Any, b: Any): Boolean = when {
+        a is JSONObject && b is JSONObject -> a.length() == b.length() &&
+            a.keys().asSequence().all { b.has(it) && sameValue(a.get(it), b.get(it)) }
+        a is org.json.JSONArray && b is org.json.JSONArray -> a.length() == b.length() &&
+            (0 until a.length()).all { sameValue(a.get(it), b.get(it)) }
+        else -> a == b
+    }
+
     fun result(payload: String, id: UUID): FirewallResult {
         val obj = JSONObject(payload)
         require(obj.getString("operationId") == id.toString())

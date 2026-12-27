@@ -28,7 +28,9 @@
     <string name="firewall_intro">管理服务器 Linux / Windows 防火墙；修改会影响服务器连通性，包括当前管理连接。</string>
     <string name="firewall_limit">限速</string>
     <string name="firewall_management_warning">此操作可能阻断当前管理连接和服务器服务。请先放行管理地址与端口。若断线，请重连后核实服务器事实；当前 API 没有自动回滚或重放键。</string>
-    <string name="firewall_number">规则编号：%1$d</string>
+    <string name="firewall_remove">移除规则</string>
+    <string name="firewall_before">当前规则</string>
+    <string name="firewall_after">变更后规则</string>
     <string name="firewall_outgoing">出站</string>
     <string name="firewall_pending">上次变更结果待核实，请先查询操作回执。</string>
     <string name="firewall_permission">需要服务器授权或授权不可用</string>

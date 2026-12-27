@@ -48,7 +48,7 @@ class FirewallRepositoryTest {
     }
     @Test fun `cancelled adoption cannot clear marker after non cooperative read returns`() = runTest {
         val owner = signIn()
-        val pending = journal.begin(owner, change.kind, change.number)
+        val pending = journal.begin(owner, change.kind)
         lateinit var reply: kotlin.coroutines.Continuation<ApiResult<FirewallRules>>
         gateway.onFirewallRules = { kotlin.coroutines.suspendCoroutine { reply = it } }
         val adoption = launch { repository.acceptFacts(owner, pending) }
@@ -66,7 +66,7 @@ class FirewallRepositoryTest {
     }
     @Test fun `restored receipt closes recovery without claiming a successful change`() = runTest {
         val owner = signIn()
-        val pending = journal.begin(owner, change.kind, null)
+        val pending = journal.begin(owner, change.kind)
         gateway.firewallReceiptResult = FirewallResult(false, "firewall.unverified")
         assertTrue(repository.acceptFacts(owner, pending) is ApiResult.Problem)
         assertEquals(listOf(pending), repository.pending(owner))

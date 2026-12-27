@@ -76,7 +76,7 @@ class FirewallViewModelTest {
     }
     @Test fun `failed adoption is not replaced with a second successful read`() = runTest {
         login(); runCurrent(); model.refresh(); advanceUntilIdle()
-        journal.begin(requireNotNull(model.state.owner), change.kind, change.number)
+        journal.begin(requireNotNull(model.state.owner), change.kind)
         model.refresh(); advanceUntilIdle()
         val pending = model.state.pending.single()
         var reads = 0
@@ -89,7 +89,7 @@ class FirewallViewModelTest {
     @Test fun `paused adoption must not read or clear a recovery marker`() = runTest {
         login(); runCurrent()
         val owner = requireNotNull(model.state.owner)
-        journal.begin(owner, change.kind, change.number)
+        journal.begin(owner, change.kind)
         model.refresh(); advanceUntilIdle()
         val pending = model.state.pending.single()
         var reads = 0
@@ -103,12 +103,12 @@ class FirewallViewModelTest {
     @Test fun `old adoption must not clear a later identical change`() = runTest {
         login(); runCurrent()
         val owner = requireNotNull(model.state.owner)
-        journal.begin(owner, change.kind, change.number)
+        journal.begin(owner, change.kind)
         model.refresh(); advanceUntilIdle()
         val old = model.state.pending.single()
         model.accept(model.interactionVersion, requireNotNull(model.state.owner), old); advanceUntilIdle()
         assertTrue(journal.pending(owner).isEmpty())
-        journal.begin(owner, change.kind, change.number)
+        journal.begin(owner, change.kind)
         model.refresh(); advanceUntilIdle()
         val fresh = model.state.pending.single()
         assertNotEquals(old.operationId, fresh.operationId); assertEquals(old.kind, fresh.kind)
@@ -124,7 +124,7 @@ class FirewallViewModelTest {
     @Test fun `old lifecycle and login cannot adopt the current marker`() = runTest {
         login(); runCurrent()
         val owner = requireNotNull(model.state.owner)
-        journal.begin(owner, change.kind, change.number)
+        journal.begin(owner, change.kind)
         model.refresh(); advanceUntilIdle()
         val pending = model.state.pending.single()
         val version = model.interactionVersion

@@ -9,7 +9,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 data class FirewallChangeOutcome(val result: ApiResult<FirewallResult>, val facts: ApiResult<FirewallFacts>,
-    val storageFailed: Boolean = false)
+    val storageFailed: Boolean = false, val operationId: java.util.UUID? = null)
 
 class FirewallRepository(private val gateway: RelaxKonGateway, private val session: AuthSession,
     private val elevations: ElevationRepository, private val journal: FirewallMutationJournal) {
@@ -32,7 +32,7 @@ class FirewallRepository(private val gateway: RelaxKonGateway, private val sessi
             if (current !is ApiResult.Success) return@withLock FirewallChangeOutcome(failure(current), current)
             if (current.value != expected) return@withLock FirewallChangeOutcome(ApiResult.Problem(409, "firewall.facts_changed", null), current)
             val revision = expected.revisionFor(change.kind)
-            if (revision == null)
+            if (revision == null || !expected.permits(change))
                 return@withLock FirewallChangeOutcome(ApiResult.Problem(409, "firewall.unverified", null), current)
             val preview = call(owner) { url, token -> gateway.reviewFirewall(url, token, change, revision) }
             if (preview !is ApiResult.Success) return@withLock FirewallChangeOutcome(failure(preview), current)
@@ -53,7 +53,7 @@ class FirewallRepository(private val gateway: RelaxKonGateway, private val sessi
             if (latest !is ApiResult.Success) return@withLock FirewallChangeOutcome(failure(latest), latest)
             if (latest.value != expected || !review.expiresAt.isAfter(java.time.Instant.now()))
                 return@withLock FirewallChangeOutcome(ApiResult.Problem(409, "firewall.facts_changed", null), latest)
-            val pending = journal.begin(owner, change.kind, change.number, id)
+            val pending = journal.begin(owner, change.kind, id)
             val result = call(owner) { url, token -> gateway.changeFirewall(url, token, review, id) }
             verify(owner)
             // Only explicit pre-mutation authorization refusals prove that no host change occurred.
@@ -71,7 +71,7 @@ class FirewallRepository(private val gateway: RelaxKonGateway, private val sessi
             val storageFailed = if (complete) {
                 try { journal.complete(pending); false } catch (_: Exception) { true }
             } else false
-            FirewallChangeOutcome(result, confirmed, storageFailed)
+            FirewallChangeOutcome(result, confirmed, storageFailed, id)
         }
     suspend fun acceptFacts(owner: SessionState.Active, pending: PendingFirewallChange): ApiResult<FirewallFacts> = mutations.withLock {
         verify(owner); require(pending in journal.pending(owner))

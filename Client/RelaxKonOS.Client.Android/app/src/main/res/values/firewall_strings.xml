@@ -28,7 +28,9 @@
     <string name="firewall_intro">Manage the host Linux / Windows firewall. Changes affect server connectivity, including this management connection.</string>
     <string name="firewall_limit">Rate limit</string>
     <string name="firewall_management_warning">This can block the current management connection and hosted services. Allow the management address and port first. If the connection is lost, reconnect and inspect current host facts; this API has no automatic rollback or replay key.</string>
-    <string name="firewall_number">Rule number: %1$d</string>
+    <string name="firewall_remove">Remove rule</string>
+    <string name="firewall_before">Current rule</string>
+    <string name="firewall_after">Proposed rule</string>
     <string name="firewall_outgoing">Outgoing</string>
     <string name="firewall_pending">Check the previous operation receipt before another change.</string>
     <string name="firewall_permission">Host authorization is required or unavailable</string>

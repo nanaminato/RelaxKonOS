@@ -32,7 +32,7 @@ internal class FirewallViewModel(private val session: AuthSession, private val f
     fun withdrawConfirmation() { confirmation = null }
     fun requestChange(version: Long, owner: SessionState.Active, expected: FirewallFacts, change: FirewallChange) {
         if (!reviewActive || version != interactionVersion || session.state.value !== owner || state.owner !== owner || state.busy || state.facts != expected ||
-            !owner.privilegedOperations || !expected.policy.isAvailable || expected.revisionFor(change.kind) == null || state.pending.isNotEmpty()) return
+            !owner.privilegedOperations || !expected.policy.isAvailable || !expected.permits(change) || state.pending.isNotEmpty()) return
         if (runCatching { change.validate() }.isFailure) return
         confirmation = FirewallConfirmation(owner, expected, change)
     }

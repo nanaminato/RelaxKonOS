@@ -145,7 +145,7 @@ internal object RelaxKonHostApi : RelaxKonHostGateway {
             accessToken, body) { FirewallWire.result(it, id) }
     }
     override suspend fun firewallReceipt(serverUrl: String, accessToken: String, kind: FirewallChangeKind, id: java.util.UUID): ApiResult<FirewallResult> {
-        val prefix = if (kind == FirewallChangeKind.Create) "" else "/policy"
+        val prefix = if (kind.isRule) "" else "/policy"
         return webPublishingRead(serverUrl, accessToken, "${FirewallRoutes.ROOT}$prefix/operations/$id") { FirewallWire.result(it, id) }
     }
 

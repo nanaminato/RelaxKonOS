@@ -369,6 +369,45 @@ class FirewallCancellationFlowTest {
         rule.runOnIdle { assertEquals(0, writes); assertNull(model.confirmation) }
     }
 
+    @Test fun editAndRemovalConfirmTheSelectedNativeRuleAndRetireAfterRefresh() {
+        val target = FirewallRule(7, "allow", "in", "tcp", "192.0.2.2", "Anywhere", "18185", "IPv4",
+            resourceKey = "A".repeat(64), revision = "B".repeat(64), actions = setOf("update", "remove"),
+            native = """{"action":"allow"}""")
+        currentRules = listOf(target)
+        show()
+        rule.onNode(hasText("7 ·", substring = true)).performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.firewall_edit)).performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.common_save)).assertIsNotEnabled()
+        rule.onNode(hasText(text(R.string.firewall_deny)) and hasClickAction()).performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.common_save)).performClick()
+        rule.onNodeWithText(text(R.string.firewall_before)).assertExists()
+        rule.onNodeWithText(text(R.string.firewall_after)).assertExists()
+        rule.runOnIdle {
+            val edit = requireNotNull(model.confirmation).change
+            assertEquals(FirewallChangeKind.Update, edit.kind)
+            assertEquals(target, edit.original)
+            assertEquals("deny", edit.rule?.action)
+        }
+        rule.onNodeWithText(text(R.string.common_cancel)).performClick()
+        rule.onNodeWithText(text(R.string.common_cancel)).performClick()
+        rule.onNodeWithText(text(R.string.firewall_discard_action)).performClick()
+        rule.onNodeWithText(text(R.string.firewall_remove)).performScrollTo().performClick()
+        val stale = rule.runOnIdle {
+            val confirmation = requireNotNull(model.confirmation)
+            assertEquals(FirewallChange(FirewallChangeKind.Remove, target), confirmation.change)
+            currentRules = listOf(target.copy(resourceKey = "C".repeat(64), revision = "D".repeat(64)))
+            model.refresh()
+            confirmation
+        }
+        rule.waitUntil(5_000) { !model.state.busy }
+        rule.runOnIdle {
+            model.change(stale)
+            assertEquals(0, writes)
+            assertNull(model.confirmation)
+        }
+        rule.onNodeWithText(text(R.string.firewall_remove)).assertDoesNotExist()
+    }
+
     private fun captureReview(name: String) {
         rule.onNodeWithText(text(R.string.firewall_confirm)).assertIsDisplayed()
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
