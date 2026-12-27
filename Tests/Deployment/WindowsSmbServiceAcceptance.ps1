@@ -57,11 +57,11 @@ if ($ConfirmPurgeAndReinstall -or $ConfirmNativePurgeAndReinstall) {
     }
 }
 
-function Invoke-FixtureRequest([string]$Route, $Body = $null, [int]$Expected = 200, [string]$Problem = '', [switch]$Delete) {
+function Invoke-FixtureRequest([string]$Route, $Body = $null, [int]$Expected = 200, [string]$Problem = '', [switch]$Delete, [switch]$Put) {
     $options = @{ Uri="$base/$Route"; Headers=$headers; TimeoutSec=30; NoProxy=$true
         SkipHttpErrorCheck=$true; MaximumRedirection=0 }
     if ($null -ne $Body) {
-        $options.Method = if ($Delete) { 'Delete' } else { 'Post' }
+        $options.Method = if ($Delete) { 'Delete' } elseif ($Put) { 'Put' } else { 'Post' }
         $options.ContentType = 'application/json'
         $options.Body = ConvertTo-Json $Body -Depth 14 -Compress
     }
@@ -80,7 +80,7 @@ function Invoke-FixtureRequest([string]$Route, $Body = $null, [int]$Expected = 2
     }
     if ($Expected -eq 200 -and ($Route.StartsWith("$smb/") -or $Route.StartsWith("webservers/native") -or $Route.StartsWith("tunnels/")) -and
         ($response.Headers['Cache-Control'] -join ',') -notmatch 'no-store') { throw 'Missing cache protection.' }
-    if ($Expected -eq 200) { return ConvertFrom-Json -InputObject $json }
+    if ($Expected -in 200,201) { return ConvertFrom-Json -InputObject $json }
 }
 
 function Connect-FixtureUser([string]$Device = 'SMB acceptance') {
@@ -281,6 +281,33 @@ function Invoke-FrpcAccessChecks([pscredential]$Credential) {
         $result = Invoke-FixtureRequest 'privileged/elevation' @{capability='FrpcInstanceAccess';target=$Target}
         if (!$result.elevated) { throw 'Expected exact elevation.' }
     }
+    function Assert-TunnelPurge([int]$Expected) {
+        if ($record.installRoot -ne "$env:ProgramFiles\RelaxKonOS" -or $record.version -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$') {
+            throw 'Expected a standard Windows system fixture.'
+        }
+        $cli = Join-Path $record.installRoot "versions\$($record.version)\server\RelaxKonOS.Server.exe"
+        $result = & $cli check-data-purge (Join-Path $record.dataRoot 'server')
+        if ($LASTEXITCODE -ne $Expected -or ($Expected -eq 0 -and $result -cne 'purge-check-ok')) {
+            throw "Unexpected FRPC purge result $LASTEXITCODE, expected $Expected."
+        }
+        if ((Assert-FixtureServer) -ne $initialPid) { throw 'Server changed during tunnel check.' }
+    }
+    function Assert-TunnelProfile([bool]$Controller) {
+        $rows = @(Invoke-FixtureRequest 'tunnels/profiles')
+        if ($rows.Count -ne 1 -or $rows[0].id -ne $profileId -or !$rows[0].tokenConfigured -or $rows[0].revision -ne 1) {
+            throw 'Unexpected FRPC profile inventory.'
+        }
+        if ($Controller) {
+            if ($rows[0].token -cne $value -or (Invoke-FixtureRequest $profileRoute).token -cne $value) {
+                throw 'Controller did not receive its saved credential.'
+            }
+        } else {
+            if ($null -ne $rows[0].token) { throw 'Observer received the saved credential.' }
+            Invoke-FixtureRequest $profileRoute $null 403
+            Invoke-FixtureRequest "$profileRoute/secret" @{token=[guid]::NewGuid().ToString('N')} 403 -Put
+            Invoke-FixtureRequest 'tunnels/frps/editor' $null 403
+        }
+    }
     if (Get-Service -Name '*frpc*','*frps*') { throw 'Expected no FRP service.' }
     $refresh = Connect-FixtureUser 'FRPC access'
     try {
@@ -312,6 +339,16 @@ function Invoke-FrpcAccessChecks([pscredential]$Credential) {
         Invoke-FixtureRequest "$route/grant" $grant 409
         Assert-Inventory $false
         Write-Output 'PASS Windows FRPC revocation removed pending observation and refused grant replay.'
+        Assert-TunnelPurge 0
+        $fixtureName = 'Check-' + [guid]::NewGuid().ToString('N').Substring(0,12)
+        $created = Invoke-FixtureRequest 'tunnels/profiles' @{ name=$fixtureName;host='127.0.0.1';port=17099
+            authKind='token';tlsMode='default';runtimeMode='managed';externalExecutablePath=$null } 201
+        $profileId = ([guid]$created.id).ToString('D')
+        $profileRoute = "tunnels/profiles/$profileId"
+        $value = [guid]::NewGuid().ToString('N')
+        Invoke-FixtureRequest "$profileRoute/secret" @{token=$value} 204 -Put
+        Assert-TunnelProfile $true
+        Assert-TunnelPurge 66
         $first = $headers.Authorization
         $secondRefresh = Connect-FixtureUser 'FRPC successor'
         $second = $headers.Authorization
@@ -322,6 +359,13 @@ function Invoke-FrpcAccessChecks([pscredential]$Credential) {
             Invoke-FixtureRequest "$route/grant" $grant 403
             Invoke-FixtureRequest "$route/revoke" $revoke 403
             Write-Output 'PASS prior Windows controller can still observe but cannot grant or revoke.'
+            Assert-TunnelProfile $false
+            $headers.Authorization = $second
+            Assert-TunnelProfile $true
+            if ((Invoke-FixtureRequest $profileRoute).name -cne $fixtureName) { throw 'Unexpected draft.' }
+            Invoke-FixtureRequest $profileRoute @{} 204 -Delete
+            Assert-TunnelPurge 0
+            Write-Output "PASS Windows FRPC $profileId credential isolation across handover, purge blocked then released after deletion."
         } finally {
             $headers.Authorization = $second
             Invoke-FixtureRequest 'auth/logout' @{refreshToken=$secondRefresh} 204

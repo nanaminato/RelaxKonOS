@@ -2289,3 +2289,17 @@ Ubuntu LinuxSystem 从 235 升级。Core 的 Tunnels 路由、会话复核与共
 | apk239.log | `b4cafc91ed895b2c28e2dd82644302930fd8acc4872bd1f580f0f378b4b74e7b` |
 | android-ui239.log | `3ee959d7a028a61416e3dc768aacf3076c8306cf44b95b14a13e4d2ea8e54634` |
 | tunnelcross236-3.log | `67cbdef82cea723357ae06980706e92d6671d6d11e9905ec985ebba0da9c07f3` |
+
+## 236 版 · WindowsSystem 隧道凭据与清空复验（2026-12-27）
+
+Windows 11 Home 隔离虚拟机全新安装 win-x64 Server，SHA-256 为 `636de4004e5ff19ea7e256c14719fdcc5a1d23cd2ec0b1725856e80b7a05f9ca`。本轮涉及宿主路由和共享存储，部署完整包。[Windows 实机脚本](../../Tests/Deployment/WindowsSmbServiceAcceptance.ps1)使用 `-ExerciseFrpcAccess`，要求安装 ID 匹配、只监听回环、没有普通共享或 FRP 服务。
+
+- 临时系统账号取得授权代次 `394d3837-c379-4c67-a585-37a8af7855e8`，目标与权限变更被拒，缺失实例未被展示。撤销后旧请求重放被拒。
+- 通过实际 API 创建配置 `8c005e77-5569-468e-9814-4bc2408122d8` 并写入随机 Token。交接后，原会话列表可见配置标记，凭据为空。单项读取、写入、FRPS 编辑读取以及实例授权和撤销均为 403。新控制端读到原值，核对名称与修订后删除测试配置。清空预检依次为 0、66、0，Server 进程未变。
+- 临时账号和配置目录均已删除。清空回执 `uplan-f610d76469cd44daa8588f3a9577ed47` 六步通过，程序目录、数据根和平台服务均已移除。已清理暂存目录。
+- 本次没有安装或执行 FRP 归档。Windows 运行中实例、真实绑定和流量仍未通过，原因见 234 版。WindowsUser 专属 Helper 的非管理员桌面验收仍待 UAC。Linux 两种模式的范围见上文。
+
+| 本机 artifacts 日志 | SHA-256 |
+| --- | --- |
+| waccess236.log | `7e538a15d5534fd73a3315efe55f386f1f29d4f3821f1d71fb68087f852f257e` |
+| wpurge236.log | `74b400c2b0d61e0a89b4a24d3f02cabcdd09a1bf42799d01c528742e6b330cc3` |
