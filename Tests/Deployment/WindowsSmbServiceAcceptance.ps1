@@ -102,7 +102,10 @@ function Invoke-FixtureRequest([string]$Route, $Body = $null, [int]$Expected = 2
 
 function Connect-FixtureUser([string]$Device = 'SMB acceptance') {
     $headers.Clear()
-    if ($ExerciseMissingDocker) { Invoke-FixtureRequest 'docker/resolutions/pending' $null 401 }
+    if ($ExerciseMissingDocker) {
+        Invoke-FixtureRequest 'docker/resolutions/pending' $null 401
+        Invoke-FixtureRequest ('docker/image-builds/operations/'+[guid]::NewGuid().ToString('D')) $null 401
+    }
     elseif ($ReceiveSubscriptionTransfer) { Invoke-FixtureRequest 'proxy/subscriptions' $null 401 }
     elseif ($ExerciseBookmarkRemoval) { Invoke-FixtureRequest 'browser/bookmarks' $null 401 }
     else { Invoke-FixtureRequest "$smb/shares" $null 401 }
@@ -310,6 +313,14 @@ function Invoke-MissingDockerChecks([pscredential]$Credential) {
             observedId='a'*64; effect='diverged'; beforeRevision='b'*64; currentRevision='c'*64}
         $review = @{operationId=$target.operationId; change=$facts; revision='d'*64; expiresAt=1; reviewId='e'*64}
         $denied = 'docker.operation_unavailable'
+        $draft = @{contextDigest='d'*64; contentBase64='AA=='}
+        $build = $review.Clone()
+        $build.change = $draft
+        # Native changes acquire an inventory grant before reaching the operation journal.
+        Invoke-FixtureRequest 'docker/image-builds/review' $draft 503 'docker.inventory_unavailable'
+        Invoke-FixtureRequest 'docker/image-builds/apply' @{review=$build; confirmed=$true} 503 'docker.inventory_unavailable'
+        Invoke-FixtureRequest ('docker/image-builds/operations/'+$target.operationId) $null 503 'docker.inventory_unavailable'
+        Write-Output 'PASS WindowsSystem missing Engine refused image build review, apply and receipt.'
         Invoke-FixtureRequest 'docker/resolutions/pending' $null 503 $denied
         Invoke-FixtureRequest 'docker/resolutions/review' $target 503 $denied
         Invoke-FixtureRequest 'docker/resolutions/apply' @{review=$review; confirmed=$true} 503 $denied

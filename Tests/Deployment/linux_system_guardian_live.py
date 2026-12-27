@@ -491,7 +491,7 @@ with sqlite3.connect(data/'server/relaxkonos.db') as db:
         assert pid('server') == core and pid('guardian') == agent and not marker.exists()
         assert db.execute(f"DELETE FROM {table} WHERE operation_id=? AND pending=1", (operation,)).rowcount == 1
         db.commit()
-    print("PASS all eleven pending Docker operations blocked system purge before shutdown")
+    print("PASS all twelve pending Docker operations blocked system purge before shutdown")
     record = uuid.uuid4().hex
     db.execute("""INSERT INTO proxy_subscriptions(subscription_id,name,profile_id,protected_url,created_at,
                 updated_at,pending_draft_retrieved_at)

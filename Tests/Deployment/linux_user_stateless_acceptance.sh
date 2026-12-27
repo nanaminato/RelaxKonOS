@@ -495,7 +495,7 @@ with sqlite3.connect(sys.argv[1]) as db:
                       "AND protected_url='fixture'", (record,)).rowcount == 1
     db.commit()
 db.close()
-print("PASS all eleven pending Docker operations and both orphan and settled subscription states blocked user purge before shutdown")
+print("PASS all twelve pending Docker operations and both orphan and settled subscription states blocked user purge before shutdown")
 PY
 verify_execution() {
     python3 -I - "$work/execution.out" "$guardian" "$1" <<'PY'

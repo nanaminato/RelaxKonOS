@@ -609,6 +609,11 @@ target = dict(resource="container", operationId=str(uuid.uuid4()))
 review = dict(operationId=target["operationId"], change=dict(target=target, action="rename", identity="a"*64,
               observedState="created", observedName="fixture", observedId="a"*64, effect="expected",
               beforeRevision="b"*64, currentRevision="c"*64), revision="d"*64, expiresAt=1, reviewId="e"*64)
+build = dict(contextDigest="d"*64, contentBase64="AA==")
+api("docker/image-builds/review", "POST", build, expected=403)
+api("docker/image-builds/apply", "POST", dict(confirmed=True, review=dict(review, change=build)), expected=403)
+api("docker/image-builds/operations/"+target["operationId"], expected=403)
+print("PASS LinuxUser denies Docker build review, apply and receipt before reading the archive", flush=True)
 api("docker/resolutions/pending", expected=403)
 api("docker/resolutions/review", "POST", target, expected=403)
 api("docker/resolutions/apply", "POST", dict(confirmed=True, review=review), expected=403)

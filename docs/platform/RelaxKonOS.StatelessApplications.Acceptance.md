@@ -2885,3 +2885,48 @@ Server Docker 资源组、桌面清单与三语确认框通过。Android DockerR
 | modal259final.log | `7accc177dbd57a1a92b27d3fce23372b4b20c758a3ef9761312ba0f0c432e0cc` |
 | and259.log | `4737e2bbf30ea2cb763afc8ce0499de4edc9f5b64c5f3d7e54c3fb57439119a4` |
 | and259-apk.log | `e715a9a3ca2a3c27e8bae180d6c3f29d10b86efc7d51b49e5a02d06a6a6a46f7` |
+
+### 260 版 · Docker 独立镜像构建、跨端使用与第 40 版宿主库
+
+改动涉及 Core 原生写接口、共享合同与宿主库迁移。使用完整 Server 发行包，未更新 Ubuntu 宿主的常驻安装。桌面和 Android 仅上传本地 tar，旧服务器目录构建入口仍返回 404。当前支持无联网的单阶段 Dockerfile 和固定输出标签。未验联网、多阶段、跨架构、宿主掉电、并发外部抢写标签以及真实文件选择器操作。
+
+| 安装模式 | 结果与边界 |
+| --- | --- |
+| LinuxSystem | Ubuntu 私有 systemd-nspawn，真实 Engine、独立存储与网络。构建、流内失败、丢失应答、原生核对、停用保护、两端联调均通过。另在私有 systemd 启动环境安装系统版。12 类未决操作均在停服前阻止清空。保留 Guardian 时工作负载持续三个看门狗周期，保留或清空平台数据后重装均能重新接回原工作负载与 Agent。停服后操作、目录或内容变化阻止清空，恢复安装身份。最终六步清空完成。 |
+| LinuxPersonal | 一次性 HOME。登录后构建评审、提交、原号读取均在读取内容前返回 403。12 类未决记录逐项阻止清空。保留重装后身份与书签不变，删除书签并确认清空后身份更换，独立密钥及加密书签仍可恢复。未发起引擎写入。 |
+| WindowsSystem | Windows 11 Home 虚拟机 nanami，回环安装 `rki-a6ca314468f33e3450cba15d3f5fa1d4`。匿名回查 401。普通账号登录后本机没有 Docker，构建三接口返回 503 和 `docker.inventory_unavailable`。首次断言误用人工核实的错误码，核对 [DockerModule](../../RelaxKonOS.Server/Startup/Modules/DockerModule.cs) 后修正并复测。人工核实三接口返回 503 和 `docker.operation_unavailable`。Core PID 未变，Helper 持续运行。已删除临时账号与配置文件，核对安装 ID 和程序摘要后清空卸载，服务、进程、安装目录和上传包均无残留。未验 Windows 引擎实际构建。 |
+| WindowsPersonal | 本轮未执行，仍需在非管理员桌面确认专属 Helper 的 UAC。 |
+
+#### Docker 构建复核
+
+- [私有引擎脚本](../../Tests/Server/run-container-interruption-linux.sh) 的 `--private-resources` 运行[构建与原生资源回归](../../Tests/Server/container-interruption-live.py)。拒绝目录穿越、远程源、缺失本地基础镜像、未确认、评审后替换内容与同名标签。核对实际 COPY、入口命令、唯一标签和上下文标记。终态写入失败返回 503，强停 Core 后未决密文不含 tar 内容及明文目标。清空预检退出 66，禁用模块和镜像删除被阻止。重启后按原号查得成功，重复提交返回原回执，允许清空。另一次阻断引擎确认落盘，人工确认当前镜像后返回 `resolved`、`success=false`。
+- `--private-builds` 单独验证缺失复制源时的流内错误与真实 RUN。首次嵌套 runc 无法应用 cgroup 设备过滤，构建被拒。复测仅为该隔离模式添加 CAP_BPF，禁止绑定客户端通道或宿主引擎。使用 Ubuntu x64 自带的 true、加载器和 libc，无网络执行 `/bin/true` 并回读最终命令成功。宿主现有服务 PID 未变。
+- `--private-volumes` 配合临时客户端通道。桌面构建命令选取测试 tar，经生产 SDK 提交。引擎换代后，Android 只读平板模拟器使用清单里的完整镜像 ID 作为 FROM，核对 Compose 确认框并提交。独立检查两个镜像的标签和摘要标记，第二个镜像同时包含桌面及 Android 写入的环境项。构建回执恰好两条，未决为零。容器改名人工核实、回执隔离与插件卷交接回归通过。
+- 本地通过资源、宿主库、路由授权、Compose 恢复、引擎控制五组测试，模块停用检查包含新增的未决与完成记录。桌面验证取消、RUN 提示及单次回查。Android Docker 与操作中心 165 项通过，零跳过，隔离 APK 及仪器包编译通过。Windows 临时目录 PowerShell 预检验证 12 类 Docker 未决操作，未操作开发机的现有安装。
+
+以下文件名对应本地 `artifacts/` 日志及发行包，摘要均为 SHA-256。
+
+| 证据 | SHA-256 |
+| --- | --- |
+| linux-x64 Server 260 | `6cfae330f90604026d6b56242441d54f25531ce8c4e98454f5102100295b5bbc` |
+| win-x64 Server 260 | `af1b3b93b7cac1bcdfe22bc1fdeb5113926e49bb9b5b73880fe38ddeb98bac9a` |
+| dock260-build1.log | `2e81e359286e0ba61cc083365c344faf410e3f0e6b7f0b2f431b78d75f4191fd` |
+| dock260-run1.log | `562747f794c11c3a07ff9dae8df3f317151da586653a88fc56ecc3cb35835131` |
+| db260-probe-run.log | `6db922ee1b2eb1a1c7f09de02a3f09d6e64000458652c649a84b6e17c414a885` |
+| dock260-run2.log | `63b35616369847cd3f416fecb9ac977d3c572217800fe335bc50678106cee84c` |
+| dock260-cross1.log | `8f12db7d7bcf5f596e6cd7cb97c900f387fda4aa6f516b524943f93aec10c516` |
+| dock260-guardian1.log | `161dd7805eece6bb2288b07840b6004a9d5f4cb267f5f8945bfe67810cb3773f` |
+| dock260-user1.log | `e582526ff90ed794923a8cf76e30bb22dc39cb8b0b269f91eaf5bc48e9f10027` |
+| dock260-win-check.log | `aa2647c58312fa8e4eba5221ed4af05a2de891a63b6eb459ca935ebf99b771ad` |
+| dock260-win-check2.log | `a115798d22de698afbb1260b2c4fa5e384d4e527d6b69f197d9172261f77a4fb` |
+| dock260-win-clean.log | `ddd149581eb8c639ae9a5f177e05e6de8d89151a32177dd5aadf23dbb8edfe28` |
+| db260-win-check12.log | `9b2945983468ec1e625824f1da31f93babfdba45950e5f391bfe11062d81a820` |
+| db260-docker-resources.log | `0eeb62ba7a7ada9ef750eb1c286840734ee3c7eb064c37d386de601a697b5362` |
+| db260-host-storage.log | `9fa4ae6632a2f3a9685e268b03aeeb0045a8562228d0d781357c2435512e4834` |
+| db260-docker-compose-code.log | `4f66959f7a4e48a83955153c1dd5fbb3f4d72df285b33ae58d06162e879c3f78` |
+| db260-docker-reviewed-recovery.log | `946655e01add6a1f6bf08441634851538cdb95ebd95ba8e503c0e45704acfc5e` |
+| db260-docker-control.log | `ca98d42ffb19e509987762404e2afd21f0924b613814c9a23a561431c2b16859` |
+| db260-module.log | `c6d691f2fa5269731c35a3aef444837a2d016696bfed1fc0bb55d8b27b6a2af2` |
+| desktop260cross.log | `9dbde6f05f74d4de89bc0f4a935a28c4785f57863f6c36202f9e8e71448d5e41` |
+| and260-final.log | `411740538d90526209ca25aa923217c704f3a5a3cbdeb94c25d83b5bd52ec8df` |
+| and260-apk.log | `9956d1cbee2db2f2bfa8cc5639b9966c34e8ee4e925f6a2d5a4345df5d429743` |
