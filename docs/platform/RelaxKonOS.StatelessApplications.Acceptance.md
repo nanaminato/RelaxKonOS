@@ -3685,7 +3685,7 @@ Windows 11 Home 隔离虚拟机 nanami。通过已核对主机指纹的 SSH 直�
 | 禁用服务回归 | 使用相同测试入口省略 PostgreSQL 归档。`uplan-d54a9828f38f42a5bc6593766d401f8a` 清空后保留 PostgreSQL、MySQL、MariaDB 三条禁用的 SCM 登记，重装后重新发现并拒绝旧实例引用。 |
 | 清理与边界 | 移除测试账号、配置文件、密封任务及临时服务，按新的安装号再次卸载测试系统版并清空数据。未触发 Windows 个人版 UAC。未验证 Windows MySQL 真实 SQL、受管数据库接管或物理断电。 |
 
-**此前失败与恢复**　精简工具包首次初始化失败，补足临时目录中启动账号的访问权后通过。首次任务重定向失败，调整私有输出文件权限后可执行。最终脚本使用校验过的完整官方 ZIP，仅提取所需工具。第三轮尝试复用了此前已删除临时账号的测试库，Core 重启因身份预检失败。正式清空返回 `unresolved=platform.modules`，保留数据。核对本轮测试安装号、两条合成身份的 GUID、账号和 SID、两项 `identity-notfound`、零书签、零登录凭据后，在停服的临时库事务中仅移除了这两条测试身份。确认预检为空，恢复 Core 后执行正式清空。后续完整验收均从全新安装开始，脚本新增首次登录前的空账号库检查。此操作只处置可清空的验收数据，未修改生产身份策略，也未解决在用主机删除系统账号后的运维恢复。
+**此前失败与恢复**　精简工具包首次初始化失败，补足临时目录中启动账号的访问权后通过。首次任务重定向失败，调整私有输出文件权限后可执行。最终脚本使用校验过的完整官方 ZIP，仅提取所需工具。第三轮尝试复用了此前已删除临时账号的测试库，Core 重启因身份预检失败。正式清空返回 `unresolved=platform.modules`，保留数据。核对本轮测试安装号、两条合成身份的 GUID、账号和 SID、两项 `identity-notfound`、零书签、零登录凭据后，在停服的临时库事务中仅移除了这两条测试身份。确认预检为空，恢复 Core 后执行正式清空。后续完整验收均从全新安装开始，脚本新增首次登录前的空账号库检查。此操作只处置可清空的验收数据，未修改生产身份策略，当轮未解决在用主机删除系统账号后的运维恢复。后续生产修复与复验证据见[第 289 轮](#identity-review-289)。
 
 已核对临时安装恢复后的清空回执 `uplan-4464b2a4ab134291b0aaea0dd6798549` 及禁用服务回归结束后的清空回执 `uplan-24f3e41684464efcae4ae3771e729176`，最后完成项均为 `platform.data`。确认没有遗留测试服务或密封任务，核对两份 ZIP 摘要后移除了传输目录。
 
@@ -3711,3 +3711,54 @@ Windows 11 Home 隔离虚拟机 nanami。通过已核对主机指纹的 SSH 直�
 | Windows 个人版 | 本组未验 | 等待可确认桌面 UAC 时独立复验。 |
 
 本表仅汇总数据库原生发现与授权观察。受管维护、备份恢复与硬件断电须分别核验。
+
+<a id="identity-review-289"></a>
+
+### 账号删除与工作区恢复 · 第 289 轮 Windows 和 Linux 系统版 · 2026-12-28
+
+第 288 轮 Windows 验收遇到已删除的临时账号导致 Core 不可启动、模块启动状态又阻止清空的问题。生产变更 `23f50ffab` 将首次身份迁移和已完成主机绑定的正常启动分开。已确认消失的原身份进入待人工复核状态，保留原工作区和凭据，安全版本变更和审计在一个事务中完成。再次遇到相同 UID 或 SID 不会自动解除复核。详见[身份绑定和本地维护](RelaxKonOS.AliasLogin.Goal.md)。本轮改动位于 Core 的身份存储启动和离线命令，必须替换 Core，单独更新业务模块无法覆盖。
+
+| 安装模式与发布物 | 运行方式与核验 |
+| --- | --- |
+| Windows 系统版，ZIP SHA-256 `1adae0359340ed4cf3229b352c4ebe2c8c07d3415a27bd0ab93bb85151457ded` | Windows 11 Home 隔离机，默认安装目录，只监听回环。真实 Windows 服务、普通本机账号和别名，桌面 UAC 无需参与。用[账号测试](../../Tests/Deployment/WindowsIdentityRestart.ps1)和[入口](../../Tests/Deployment/WindowsSmbServiceAcceptance.ps1)，提交 `85945c4ec`。 |
+| Linux 系统版，ZIP SHA-256 `92e79801c4084a86731d47a9a5d05dd1a71839e898dade13318aea080985b468` | Ubuntu 临时 systemd 启动，网络仅有回环接口。使用发布包的非 root Core、Helper 和 Unix 套接字，真实 PAM 和 NSS。仅更改测试系统根中的合成账号。宿主受监测服务进程号不变。身份验收基线提交 `49a9919e4`。 |
+| Windows 与 Linux 个人版 | 289 版未实测。未运行 Windows 个人版安装器。 |
+
+**Windows 系统版**　用普通账号和别名分别登录，确认对应同一 SID 与工作区。删除该测试账号，重启 Core，Helper 进程号不变。读操作核对 SQLite 原 SID、工作区、别名修订及密码散列存在性。登录安全版本只递增一次，只出现一条启动隔离事件。旧访问、刷新和别名登录均返回 401。另一账号重新登录仍获得原用户 ID 和工作区。
+
+同名重建获得新 SID 和独立工作区，没有继承别名。停服运行 `auth preflight` 返回 2，三条记录中仅旧绑定报告 `identity-mismatch`。本机恢复命令在提示确认前拒绝用新账号恢复旧绑定。Core 再次启动后，新账号工作区稳定，旧别名仍不可用，未重复写审计。
+
+复现时使用全新安装，先记录安装号。在独立的管理员 PowerShell 进程运行以下测试，待进程退出后按原安装号执行正式卸载和清空。
+
+```powershell
+pwsh -NoProfile -File Tests/Deployment/WindowsSmbServiceAcceptance.ps1 -ExpectedInstallationId $expectedId -ConfirmMachineChanges -ExerciseIdentityRestart
+```
+
+首次登录与隔离检查通过后，同进程卸载因验收进程已加载安装目录的 SQLite 库而被拒绝。改用新进程，回执 `uplan-0c86407b44dc40da922925f3199907b5` 成功。重新安装后完整复验含停服恢复拒绝，回执 `uplan-7bbb119996d246aabb3f7d2623fdd306` 成功。两次均完成至 `platform.data`，程序、数据、服务和临时账号已清理，未直接修改数据库。
+
+**Linux 系统版**　用[私有启动入口](../../Tests/Server/run-squid-systemd-linux.sh)加[身份与书签验收](../../Tests/Server/identity-systemd-live.py)，书签扩展提交 `be8b3e933`。在有 Squid 文件、systemd-nspawn、Python 3 和 OpenSSL 的 Ubuntu 测试宿主，以 root 从仓库根执行。传入解压后包含 server 和 privileged-helper 的目录。
+
+```sh
+bash Tests/Server/run-squid-systemd-linux.sh "$nspawn" "$release/payload/linux" identity
+```
+
+- 原账号 UID 1102 通过 PAM 登录，创建一条书签并导出加密备份，取得删除评审。停止测试 Core 与 Helper 并移除账号，重新启动后原用户进入复核，另一账号继续使用原工作区。原访问令牌及刷新请求返回 401。
+- 同名新 UID 1103 登录获得新的用户和工作区，读不到原书签。恢复旧备份与提交旧删除评审均返回 409。本机恢复命令拒绝同名新身份。
+- 原 UID 和原名返回，PAM 登录仍返回 401。复核期间两次停服检查均返回退出码 66 和 `purge-blocked retained=browser.bookmarks`。错误确认不改变审计或安全版本。用原 GUID 明确确认后恢复原工作区，安全版本从 0 变为 1 再到 2，隔离和恢复各有一条审计。
+- 原书签仍在。恢复后旧删除评审继续返回 409。用新评审删除，首次恢复增加一条，再次恢复保留一条。重新评审并删除后停服清空预检返回 0 和 `purge-check-ok`。本项只执行 Linux 清空预检，不包含 Linux 整机卸载。
+
+**本地与限制**　`--alias-only` 通过 80 项，含跨主机拒绝、迁移拒绝、目录服务不可用、审计事务失败回滚和身份再次出现。另通过 `--session-valid-only`、`--host-operation-authorization-only` 和 `--p5-uninstall-only`。真实 PAM 登录由隔离系统内部发起，传输脚本的 PAM 计数仅统计宿主交互式提示。未测真实域账号、LDAP 和实体断电。若相同 UID 与用户名的删除和重建全部发生在两次观察之间，NSS 无法可靠辨别是否仍为原人，管理员仍须在复用 UID 前处理原授权。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| identity289-alias2.log | `7a42eb872b011e030d5116d685ad05a19b014775ba027b3dc7d42f201a7bd7d0` |
+| identity289-session.log | `3d86a95ac27585a4810f11841b52da668dbc48e7f84c1edebbb0643b6d08fd85` |
+| identity289-host.log | `3eb6942ad195fd536243d7eb5e3162cf8a497dc1ba4f434cee3080799f3f41bc` |
+| identity289-p5.log | `b0da0a24c2668b9a775c56ae2749a28871399eca5a4d65cfdba28dcb73a8c343` |
+| identity289-build.log | `678352a3928d9b4fb36051f9d3f6ca78d5c98f73ffbfe1c02e355c266e75759a` |
+| identity289-live1.log | `986dfdb00e03c3f4ae890f786fe057e700d377443f8b9979e0aee1ef73835079` |
+| identity289-live2.log | `6a6e174ee28ef38657d8d8be671b54ca33eb49cca3f6d5f7a69d726750c65c20` |
+| identity289-cleanup.log | `83158ec9d0172bf05def511989650a193bb75272100338fb02aa461363ba298e` |
+| identity289-linux-build.log | `a7e495b21d61c94d987794bdbd6d16d793ab6d1d3dc20d5b8f5ee934617d6f71` |
+| identity289-linux1.log | `fe2969b376cb3975ca39f9e851924c67c1d57d50ca25c55866946f63ea26104c` |
+| identity289-linux2.log | `61a9e6df900b965bca80bda12bee4274a34943d87688d56287fbbc898a059223` |
