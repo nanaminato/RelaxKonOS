@@ -139,7 +139,7 @@ internal object RelaxKonProxyApi : RelaxKonProxyGateway {
     override suspend fun testProxyDelay(serverUrl: String, accessToken: String, group: String, proxy: String, url: String, timeout: Int): ApiResult<ProxyDelay> = webPublishingCall("POST", serverUrl, ProxyRoutes.delay(group, proxy), accessToken, JsonBody().string("url", url).raw("timeoutMilliseconds", timeout.toString()), ProxyWire::delay)
 
     override suspend fun proxyServerSnapshot(serverUrl: String, accessToken: String): ApiResult<ProxyServerSnapshot> =
-        proxyServerRead(serverUrl, accessToken, ProxyServerRoutes.ROOT, ProxyServerWire::snapshot)
+        proxyServerRead(serverUrl, accessToken, ProxyServerRoutes.CONFIGURATION, ProxyServerWire::snapshot)
     override suspend fun proxyServerReleases(serverUrl: String, accessToken: String): ApiResult<List<ProxyServerRelease>> =
         proxyServerRead(serverUrl, accessToken, ProxyServerRoutes.RUNTIME_RELEASES, ProxyServerWire::releases)
     override suspend fun proxyServerOperation(serverUrl: String, accessToken: String, id: String): ApiResult<ProxyOperation> =
