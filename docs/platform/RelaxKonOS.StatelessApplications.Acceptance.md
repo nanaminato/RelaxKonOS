@@ -3591,6 +3591,8 @@ Linux 系统版使用独立 PID 和网络命名空间内的 systemd，软件包 
 | database284-desktop2.log | `4b76f436e6b0b68dccf85ecca6d925c4c93c0e0ac85da12ddbbc37e8a1fa2917` |
 | database281-cleanup284.log | `f28e29cddc30d96d1c0292f1eaf3d6f73ce0514971c1d1009b31c3f977fdbf1d` |
 
+<a id="database-windows-285"></a>
+
 ### 数据库 · 第 285 轮 Windows 系统版服务保留与重装 · 2026-12-28
 
 Windows 11 Home 隔离虚拟机 nanami。通过已核对主机指纹的 SSH 直连，使用管理员 PowerShell 7 安装 win-x64 Server 285，ZIP SHA-256 为 `f74df786348128cbda3791edc750ea4693a2d1eb4f4b6f2321edbecf35db05a5`。虚拟机开始时没有系统版安装或对应 SCM 服务。本轮验证完整的安装器清空、重装以及新协议，使用完整 Server 包。全程只监听回环地址。
@@ -3667,3 +3669,45 @@ Windows 11 Home 隔离虚拟机 nanami。通过已核对主机指纹的 SSH 直�
 | database286-personal3.log | `d09b9b3043e8a5fe47244855d3dc3143a7db9e4d7a87cd07ae11f30e6507353f` |
 | database286-regression.log | `3525568fe3b17444ec249b2896228c22d70cfd5775615c719e638e8cf960e659` |
 | database286-cleanup.log | `f28e29cddc30d96d1c0292f1eaf3d6f73ce0514971c1d1009b31c3f977fdbf1d` |
+
+<a id="database-pg-288"></a>
+
+### 数据库 · 第 288 轮 Windows 系统版 PostgreSQL 18.7 · 2026-12-28
+
+脚本提交 `d834fa1b6`。使用 [285 版 win-x64 Server](#database-windows-285) 和独立的 Windows 11 Home 虚拟机。复现见 [Windows 测试步骤](../../Tests/PostgreSql/README.md#windows-system-service-and-postgresql-187)。测试从默认路径的全新系统安装开始，平台只监听回环。原机没有运行中的系统版或数据库服务。为验收完整清空和重装，使用已验收的完整包，不修改已安装版本目录。外部数据库由[临时脚本](../../Tests/Deployment/WindowsPostgreSqlLive.ps1)注册为 NetworkService 手动启动服务，和 Core、Helper 分开运行。PostgreSQL ZIP SHA-256 为 `ead0bbc27fb678fa24dcf86b738981323042abd073c744103bf7f3aed23f9a33`。
+
+| 项目 | 实测 |
+| --- | --- |
+| 首次发现 | 普通 Windows 测试账号登录。SCM 中的真实 PostgreSQL 服务显示运行中，无自动凭据，维护拒绝。独立原生客户端读回测试值 288。 |
+| 连接与表授权 | 一次性任务以 Core 同一 LocalService 账号运行密封命令。未配置测试证书时连接失败，无连接引用。仅在受测服务环境指定 `PGSSLROOTCERT` 后连接验证通过，只读到 `public.acceptance`，未返回 `public.hidden`。没有修改整机证书信任。 |
+| 运行中清空 | 首轮 `uplan-d632dbd4bb2c4e569075da5b48a63469`，强化复验 `uplan-52b3361de2894ffa814f4ea3297519f9`，两次清空均完成到 `platform.data`。服务、安装根和数据根移除后原生客户端仍能读取标记值，PostgreSQL 服务和 postmaster 的进程号未变。 |
+| 新安装 | 安装号和授权作用域均变化。复验主动重新提供旧密文，发现原服务但无凭据引用，旧连接查询对象返回 409。在新账号作用域重新密封后可再次读取授权表，隐藏表仍不可见。 |
+| 禁用服务回归 | 使用相同测试入口省略 PostgreSQL 归档。`uplan-d54a9828f38f42a5bc6593766d401f8a` 清空后保留 PostgreSQL、MySQL、MariaDB 三条禁用的 SCM 登记，重装后重新发现并拒绝旧实例引用。 |
+| 清理与边界 | 移除测试账号、配置文件、密封任务及临时服务，按新的安装号再次卸载测试系统版并清空数据。未触发 Windows 个人版 UAC。未验证 Windows MySQL 真实 SQL、受管数据库接管或物理断电。 |
+
+**此前失败与恢复**　精简工具包首次初始化失败，补足临时目录中启动账号的访问权后通过。首次任务重定向失败，调整私有输出文件权限后可执行。最终脚本使用校验过的完整官方 ZIP，仅提取所需工具。第三轮尝试复用了此前已删除临时账号的测试库，Core 重启因身份预检失败。正式清空返回 `unresolved=platform.modules`，保留数据。核对本轮测试安装号、两条合成身份的 GUID、账号和 SID、两项 `identity-notfound`、零书签、零登录凭据后，在停服的临时库事务中仅移除了这两条测试身份。确认预检为空，恢复 Core 后执行正式清空。后续完整验收均从全新安装开始，脚本新增首次登录前的空账号库检查。此操作只处置可清空的验收数据，未修改生产身份策略，也未解决在用主机删除系统账号后的运维恢复。
+
+已核对临时安装恢复后的清空回执 `uplan-4464b2a4ab134291b0aaea0dd6798549` 及禁用服务回归结束后的清空回执 `uplan-24f3e41684464efcae4ae3771e729176`，最后完成项均为 `platform.data`。确认没有遗留测试服务或密封任务，核对两份 ZIP 摘要后移除了传输目录。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| database288-live1.log | `34d069778a7b62a5c72585aaecaf9e111ea2a6950e7f2cb9bd30ebb54e6ab015` |
+| database288-live2.log | `497cfc6182635e49e76eecc008277bb5bffada9a2b101476efaae71c1cd3250b` |
+| database288-live3.log | `e0df07ac6f910ea1b47cb7e3b270dd587dee1763647c8459e1db5ed5b3a746a7` |
+| database288-live4.log | `243a86772f2bbdc4dbe595debb9a95a541d6e058c048b26e4db55d24ec921139` |
+| database288-live5.log | `3265d7e2d40753d4d91f888398e5c2b65ac0ccc0fd14df720af11bb3eaa232e7` |
+| database288-disabled.log | `f7a33fd5e0cfc2701c6b3f96b67b3e8783b214e6420986e96a0dec2aa8a43889` |
+| database288-cleanup.log | `89077159e74ac2d73e0a79c97985be9c4d5154b36b70ee0cec7a98870162d305` |
+
+<a id="database-matrix-288"></a>
+
+### 按安装模式核对数据库实机范围
+
+| 安装模式 | 原生发现与真实 SQL | 平台退出、清空与恢复 |
+| --- | --- | --- |
+| Linux 系统版 | PostgreSQL 16、MySQL 8.0 的授权表清单和拒绝分支，Windows 桌面联调，独立模块回退与撤销信任 | [284 轮](#database-sql-284)停止 Core 与 Helper 并换用新平台身份，[286 轮](#database-module-286)在线换代。未覆盖带这四个实例的完整安装器卸载。 |
+| Linux 个人版 | 同一组四个实例，无系统 Helper，Windows 桌面联调 | [287 轮](#database-personal-287)正式保留、清空、重装、拒绝旧授权及重新授权。 |
+| Windows 系统版 | PostgreSQL 18.7 实际服务与 TLS 表清单。MySQL、MariaDB 只验禁用服务登记。 | [285 轮](#database-windows-285)和[288 轮](#database-pg-288)清空、重装、拒绝旧引用。288 轮另验运行中 PostgreSQL 进程、数据和重新授权。 |
+| Windows 个人版 | 本组未验 | 等待可确认桌面 UAC 时独立复验。 |
+
+本表仅汇总数据库原生发现与授权观察。受管维护、备份恢复与硬件断电须分别核验。
