@@ -82,6 +82,22 @@ if (args is ["--tailscale-live-pipe-child"])
     await WindowsTailscalePipeAcceptance.RunHelperAsync();
     return;
 }
+// A short-lived process tree for the isolated Guardian recovery VM.
+// The child outlives the parent so offline checks can distinguish both windows.
+if (args is ["--guardian-tree"])
+{
+    using var child = Process.Start(new ProcessStartInfo(Environment.ProcessPath!)
+    {
+        UseShellExecute = false, CreateNoWindow = true, ArgumentList = { "--guardian-leaf" }
+    }) ?? throw new InvalidOperationException("Guardian leaf did not start.");
+    await Task.Delay(TimeSpan.FromSeconds(14));
+    return;
+}
+if (args is ["--guardian-leaf"])
+{
+    await Task.Delay(TimeSpan.FromSeconds(30));
+    return;
+}
 if (args is ["--job-tree-only"])
 {
     await WindowsJobTreeChecks.RunAsync();

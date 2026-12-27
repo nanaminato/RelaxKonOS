@@ -5,6 +5,7 @@ param(
     [ValidatePattern('^[a-fA-F0-9]{64}$')][string] $ExpiryFixtureSha256,
     [switch] $ExerciseBusinessDataRetention,
     [switch] $ExerciseCleanupRetry,
+    [ValidatePattern('^[a-fA-F0-9]{64}$')][string] $GuardianTreeSha256,
     [switch] $ExerciseLatePurgeRefusal,
     [switch] $ConfirmMachineChanges
 )
@@ -14,6 +15,8 @@ if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows 
 $personal = $Mode -eq 'windowsUser'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $admin = ([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if ($GuardianTreeSha256 -and ($personal -or $ExerciseCleanupRetry -or $ExerciseBusinessDataRetention -or
+    $ExerciseLatePurgeRefusal -or $ExpiryFixtureSha256)) { throw 'Select only Guardian recovery on an empty system VM.' }
 if ($admin -eq $personal) { throw 'System requires elevation. Personal requires an interactive standard token.' }
 $install = Join-Path $Bundle 'deployment\bootstrap\Install-RelaxKonOS.ps1'
 $uninstall = Join-Path $Bundle 'deployment\bootstrap\Uninstall-RelaxKonOS.ps1'
@@ -520,6 +523,106 @@ function Assert-GuardianWorkloadRestart {
     Write-Output "PASS Windows system controller hard exit $($agent.Id) to $next, task $($before[0]), generations $($before[1]) to $($after[1]), retained PID $($child.Id), stable boot identity, continuous logs and delete"
 }
 
+function Assert-GuardianOfflineRetirement([string] $Tree) {
+    Initialize-GuardianAcceptancePipe
+    Import-AcceptanceSqlite
+    $id = [guid]::NewGuid().ToString('D')
+    $root = [Environment]::SystemDirectory
+    $job = @{
+        id=$id; name='Offline recovery'; runAs='SYSTEM'; runAsIdentity='S-1-5-18'
+        executablePath=$Tree; workingDirectory=(Split-Path -Parent $Tree)
+        arguments=@('--guardian-tree')
+        maxRestartAttempts=0; enabledOnBoot=$true
+    }
+    $journal = 'guardian\workload-runs.db'
+    $sql = "SELECT task||':'||generation||':'||run||':'||pid||':'||boot FROM supervisor,runs WHERE workload='$id' AND state='running' AND observed=executor"
+    $expected = Join-Path $program ('guardian-service\' + (Read-Record).version + '\RelaxKonOS.Guardian.Agent.exe')
+    $config = Join-Path $data 'guardian\guardian.json'
+    $controller = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'"
+    $agent = Get-Process -Id $controller.ProcessId
+    if ($controller.StartName -ne 'LocalSystem' -or $agent.Path -ne $expected -or
+        $controller.PathName -ne ('"' + $expected + '" --config "' + $config + '"')) { throw 'Unexpected Guardian.' }
+    $corePid = (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'").ProcessId
+    function Invoke-OfflineCheck([string[]] $Arguments, [int] $Code=0) {
+        $PSNativeCommandUseErrorActionPreference = $false
+        $result = & $expected @Arguments 2>&1
+        if ($LASTEXITCODE -ne $Code) { throw "Offline check $($Arguments[0]) returned $LASTEXITCODE instead of $Code." }
+        if (!$Code) { return ($result | ConvertFrom-Json -NoEnumerate) }
+    }
+    $null = Invoke-GuardianCheck @{command='upsert';definition=$job}
+    $null = Invoke-GuardianCheck @{command='start';workloadId=$id}
+    $before = (Read-GuardianScalar $journal $sql).Split(':')
+    $run = $before[2]
+    $target = [int]$before[3]
+    $child = Get-Process -Id $target
+    $launcher = Get-CimInstance Win32_Process -Filter "ProcessId=$target"
+    $parent = Get-CimInstance Win32_Process -Filter "ProcessId=$($launcher.ParentProcessId)"
+    $holder = Get-Process -Id $parent.ProcessId
+    if ($child.Path -ne $job.executablePath -or $holder.Path -ne $expected -or $parent.ParentProcessId -ne $agent.Id -or
+        $parent.CommandLine -notlike '* --workload-host' -or $run -cnotmatch '^[0-9a-f]{32}$') { throw 'Unexpected host chain.' }
+    $until = [DateTime]::UtcNow.AddSeconds(7)
+    do {
+        $descendant = Get-CimInstance Win32_Process -Filter "ParentProcessId=$target AND Name='RelaxKonOS.ModuleHost.Windows.Tests.exe'"
+        if ($descendant) { break }
+        Start-Sleep -Milliseconds 100
+    } while ([DateTime]::UtcNow -lt $until)
+    if (!$descendant -or $descendant.ExecutablePath -ne $Tree) { throw 'Missing test descendant.' }
+    $leaf = Get-Process -Id $descendant.ProcessId
+    $inspect = '--inspect-interrupted-workloads'
+    $retire = '--retire-interrupted-workload'
+    $confirm = '--verified-exit-and-effects'
+    Invoke-OfflineCheck @($retire,$run,$confirm) 66
+    $agent.Kill()
+    if (!$agent.WaitForExit(5000)) { throw 'Controller did not exit.' }
+    (Get-Service RelaxKonOSGuardian).WaitForStatus('Stopped',[TimeSpan]::FromSeconds(5))
+    Invoke-OfflineCheck @($retire,$run,$confirm) 66
+    $holder.Kill()
+    if (!$holder.WaitForExit(5000) -or $child.HasExited) { throw 'Invalid lost-host fixture.' }
+    Invoke-OfflineCheck @($retire,$run,$confirm) 66
+    if ($child.HasExited -or !$child.WaitForExit(20000) -or $leaf.HasExited) { throw 'Expected a surviving descendant.' }
+    Invoke-OfflineCheck @($retire,$run,$confirm) 66
+    if ($leaf.HasExited -or !$leaf.WaitForExit(25000)) { throw 'Descendant exit not observed.' }
+    Write-Output "PASS stopped service, lost holder, live process $target and surviving child $($leaf.Id) blocked premature retirement"
+    $review = Invoke-OfflineCheck @($inspect)
+    if ($review.workload -cne $id -or $review.run -cne $run -or $review.launcherPid -ne $target -or
+        !$review.enabledOnBoot) { throw 'Unexpected review.' }
+    Invoke-OfflineCheck @($retire,$run) 64
+    Invoke-OfflineCheck @($retire,[guid]::NewGuid().ToString('N'),$confirm) 66
+    $lock = [IO.File]::Open((Join-Path $data "guardian\.run-$run"),'Open','ReadWrite','None')
+    try { Invoke-OfflineCheck @($retire,$run,$confirm) 66 } finally { $lock.Dispose() }
+    $bytes = [IO.File]::ReadAllBytes($config)
+    try {
+        [IO.File]::AppendAllText($config,' ')
+        Invoke-OfflineCheck @($retire,$run,$confirm) 66
+    } finally { [IO.File]::WriteAllBytes($config,$bytes) }
+    if ((Read-GuardianScalar $journal $sql) -cne ($before -join ':')) { throw 'Rejected requests changed the launch.' }
+    $receipt = Invoke-OfflineCheck @($retire,$run,$confirm)
+    if ($receipt.run -cne $run -or $receipt.workload -cne $id) { throw 'Wrong run retired.' }
+    Invoke-OfflineCheck @($retire,$run,$confirm) 66
+    $saved = Read-GuardianScalar $journal "SELECT supervisor_task||':'||generation||':'||boot||':'||length(proof) FROM retirements WHERE run='$run' AND workload='$id'"
+    if ($saved -cne "$($before[0]):$($before[1]):$($before[4]):32" -or
+        (Read-GuardianScalar $journal 'SELECT count(*) FROM runs') -ne 0) { throw 'Missing transaction receipt.' }
+    Write-Output "PASS same boot retirement $id $run $saved after wrong ID, lock, changed configuration and replay refused"
+    Start-Service RelaxKonOSGuardian
+    (Get-Service RelaxKonOSGuardian).WaitForStatus('Running',[TimeSpan]::FromSeconds(30))
+    $null = Invoke-GuardianCheck @{command='start';workloadId=$id}
+    $after = (Read-GuardianScalar $journal $sql).Split(':')
+    $null = Invoke-GuardianCheck @{command='start';workloadId=$id}
+    if ($after[0] -cne $before[0] -or [int]$after[1] -ne ([int]$before[1]+1) -or
+        $after[2] -ceq $run -or $after[4] -cne $before[4] -or
+        (Read-GuardianScalar $journal $sql) -cne ($after -join ':') -or
+        (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'").ProcessId -ne $corePid) {
+        throw 'Guardian replacement failed.'
+    }
+    $replacement = Get-Process -Id ([int]$after[3])
+    if ($replacement.Path -ne $job.executablePath) { throw 'Unexpected replacement process.' }
+    $null = Invoke-GuardianCheck @{command='delete';workloadId=$id}
+    if (!$replacement.WaitForExit(10000) -or (Read-GuardianScalar $journal 'SELECT count(*) FROM runs') -ne 0) {
+        throw 'Replacement did not stop.'
+    }
+    Assert-Health
+    Write-Output "PASS configured recovery $($after[0]) generation $($after[1]) run $($after[2]), idempotent start, delete and unchanged Core $corePid"
+}
 function Assert-GuardianEventRestart {
     Import-AcceptanceSqlite
     $id = [guid]::NewGuid().ToString('D')
@@ -586,7 +689,7 @@ function Assert-GuardianReceipt([hashtable]$Job, $Receipt) {
     $changed.timeoutSeconds++
     Invoke-GuardianScriptCheck $changed -Conflict
 }
-function Test-GuardianScriptRestart([hashtable]$Job) {
+function Initialize-GuardianAcceptancePipe {
     if (-not ('GuardianAcceptancePipe' -as [type])) {
         Add-Type -TypeDefinition @'
 using Microsoft.Win32.SafeHandles;
@@ -597,6 +700,9 @@ public static class GuardianAcceptancePipe {
 }
 '@
     }
+}
+function Test-GuardianScriptRestart([hashtable]$Job) {
+    Initialize-GuardianAcceptancePipe
     $before = (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'").ProcessId
     $core = (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'").ProcessId
     $result = Invoke-GuardianScriptCheck $Job
@@ -734,6 +840,27 @@ function Assert-Removed {
 }
 Install-Candidate
 $original = Read-Identity
+if ($GuardianTreeSha256) {
+    $archive = Join-Path $PSScriptRoot 'fixture.zip'
+    $treeDir = Join-Path $env:ProgramFiles ('RelaxKonOS-GuardianTree-' + [guid]::NewGuid().ToString('N'))
+    $tree = Join-Path $treeDir 'RelaxKonOS.ModuleHost.Windows.Tests.exe'
+    if ((Get-FileHash -LiteralPath $archive).Hash -ne $GuardianTreeSha256 -or (Test-Path -LiteralPath $treeDir)) {
+        throw 'Expected a verified test fixture and an empty staging path.'
+    }
+    [IO.Compression.ZipFile]::ExtractToDirectory($archive, $treeDir)
+    Assert-GuardianOfflineRetirement $tree
+    if ((Resolve-Path -LiteralPath $treeDir).ProviderPath -ne $treeDir -or
+        (Get-Item -LiteralPath $treeDir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint -or
+        (Get-ChildItem -LiteralPath $treeDir -Recurse -Force -Attributes ReparsePoint)) { throw 'Unsafe tree fixture.' }
+    Remove-Item -LiteralPath $treeDir -Recurse -Force
+    Assert-GuardianWorkloadRestart
+    & $uninstall @options -ExpectedInstallationId $original[0] -RemoveData -ConfirmRemoveData
+    Assert-Removed
+    if (Test-Path -LiteralPath $data) { throw 'Guardian recovery purge incomplete.' }
+    Remove-Item -LiteralPath $outside
+    Write-Output "PASS Guardian system recovery and cleanup $($original[0])"
+    return
+}
 if (-not $personal) { Assert-GuardianRestart; Assert-ProxyPurgeBlockers }
 [IO.File]::WriteAllText($marker,'retained')
 Assert-Blocked @{RemoveData=$true} '*ConfirmRemoveData*'

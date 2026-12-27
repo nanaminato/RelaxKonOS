@@ -3453,3 +3453,29 @@ Linux 系统版使用独立 PID 和网络命名空间内的 systemd，软件包 
 | guardian277-checks.log | `5d0f1978c37e92af45967a1a95ccf16add1b86289f3f7912f19c2740723a3ee4` |
 | guardian277-live.log | `10dbf6fada8a40a362cd64049f51bccc3f3c1afd48d70bd947bd6a24138bbf42` |
 | guardian277-boot1.log | `07d0b0a5fae60ef772b5625543a7e1b2db14048b45ab1948d0cc8e514f8db934` |
+
+### Guardian 长期负载 · 278 版同次开机人工核查 · 2026-12-28
+
+[生产改动 715e4f7d7](../../RelaxKonOS.Guardian.Agent/WindowsWorkloadRecovery.cs) 需验证已注册的独立服务、执行账户、运行应答与停服状态。两端均使用包含 Guardian 及安装登记的完整系统包，未替换管理模块。两种系统版在退役事务写入前再次检查服务、原运行锁和进程。
+
+- Windows 11 系统版包 SHA-256 为 `37f53eba0f2a8a905531698ce7cdb9f4ac49e15a4e112ca6c9c8c5a81fc411f5`。先前尝试直接将 PowerShell 登记为负载，按预期的安全限制返回 `guardian.validation_shell_not_allowed`，未完成退役验收。核对安装范围后按计划 `uplan-16617dd0440f496290d3b4741a953d6f` 清空。改用 [专用测试程序](../../Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests/Program.cs)，首次未还原 Windows RID 依赖，完成还原后发布通过。以 win-x64 自包含发布目录的内容生成 `fixture.zip`（SHA-256 `09a4ac21cd67c4981b9b79a5df0de602beeba7c5896ba42a2b7c2d37a504d4ad`），和 [测试脚本](../../Tests/Deployment/WindowsStatelessAcceptance.ps1) 放在一起。在空白虚拟机以管理员运行 `-Mode windowsSystem -Bundle <解包目录> -GuardianTreeSha256 <测试包摘要> -ConfirmMachineChanges`。
+- 新安装 `rki-762c88382ce23b01fb7048eed522fc54` 经真实 IPC 登记测试程序。核对控制器、托管进程、14 秒的父进程和 30 秒的子进程。先后强停控制器和托管进程。原进程 6124 存活、原进程退出但子进程 8712 仍存活时，命令均拒绝结案。两者自行退出后，可以审查原运行。漏传确认、错误运行号、重新加锁、配置末尾增加空格均失败，原记录未变。
+- 任务 `dc0379912f7942f0a43d58ec0953f111` 的第 1 代运行 `88140da5853d47738f427ef56bf00e80` 经确认退役，核对单条回执，拒绝重复确认。第 2 代按原定义恢复为 `ab67d4786e6149d3b413bb37a95c1bc5`，重复启动和删除验证通过，Core 仍为 PID 7248。再用另一负载只强停控制器，第 3 代接回 PID 1424，开机标识与进程创建时间未变，日志连续。清空计划 `uplan-f5eab9045fff47599a7a446027953e93` 六步完成。复查无服务、进程、安装目录、测试程序及暂存目录。
+- Linux 系统版包 SHA-256 为 `9a37059613ed9a68b16fc7feaa2815d6c05cac8b73470e50497ef611ae36cb3b`。同一 Ubuntu 的私有环境复跑 `--guardian-reboot`。任务 `ba4cc5c716514214a2f26229c0e6d7aa` 第 2 代拒绝重复启动，核查后第 3 代单次恢复。隔离根重新启动后第 4 代单次恢复。六步清空 `uplan-9b1a58af12fa4314a7becd2929c3077d` 成功，宿主服务 PID 未变。
+- 本地 `--guardian-read-only` 40 项、`--guardian-agent-live` 临时进程测试通过。Windows 只核对原 PID 和可见直接子进程，不能排除已脱离的其他进程。人工确认仍需核实所有外部影响。未测试整机断电及 PID 真实复用，未在个人版执行。
+
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| guardian278-checks.log | `3792c28f9e5049007bef0f08795774eaa368b1bfaba862810fd950a0b536f87d` |
+| guardian278-live.log | `10dbf6fada8a40a362cd64049f51bccc3f3c1afd48d70bd947bd6a24138bbf42` |
+| guardian278-transfer.log | `b2344502fa79143e9d70c9667c68a9c8bc5e3cff0abc3943c812f444d61ae632` |
+| guardian278-win-system1.log | `f26a141c73b905947f05ea52614ccce1ef1646c689618f47e26df18c26542c5a` |
+| guardian278-win-reset1.log | `77bbcca4da243acb7f5f9f9cef0c33216d4b1a20011feedfa5c620f13810cef2` |
+| guardian278-fixture-transfer.log | `bc5c27217579ff9e1ff93d2348bc8ddd3c960d1128e22d63451114d4b4e711d2` |
+| guardian278-testtransfer2.log | `93c9ddd8d33b889b842e8118307e1b635e70499ac2abe39113a60e3d69e09ec0` |
+| guardian278-win-inspect.log | `d8a9d3242b498d42edd5cf14e01aa3437d096e5acbdb5d8afa9a8f816b1bf642` |
+| guardian278-win-system2.log | `eba52aca368f0e5ac4a4e8a592889574cdd4fdd2110e0c4db59eca37d89768d2` |
+| guardian278-win-clean.log | `acc884aa79f2103a9b36559185c8c752ecabef2759d2d8da7051b2b882e2bb24` |
+| guardian278-linux-publish.log | `51ed2d873da4ad57f9ed9cb55c1a2e166f0945955efb9d31ee281937024ea981` |
+| guardian278-boot1.log | `e4cda9ac2d1cbd4e33953807ac1803f3f057e39400da11044045357eebf7f6bf` |
