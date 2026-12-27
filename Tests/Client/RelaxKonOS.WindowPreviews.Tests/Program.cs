@@ -455,6 +455,11 @@ if (args.Contains("--git-capability-only"))
     return;
 }
 if (args.Contains("--file-share-dialog-only")) { FileShareDialogChecks.Run(settings); return; }
+if (args.Contains("--app-settings-session-only"))
+{
+    Task.Run(AppSettingsSessionChecks.RunAsync).GetAwaiter().GetResult();
+    return;
+}
 if (args.Contains("--browser-capability-only"))
 {
     Task.Run(BrowserCapabilityChecks.RunAsync).GetAwaiter().GetResult();

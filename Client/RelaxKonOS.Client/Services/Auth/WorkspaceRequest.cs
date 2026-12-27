@@ -1,0 +1,44 @@
+using RelaxKonOS.Client.Localization;
+using RelaxKonOS.Protocol.Workspace;
+
+namespace RelaxKonOS.Client.Services.Auth;
+
+/// <summary>For workspace routes where GET observes and every other verb requires control.</summary>
+internal static class WorkspaceRequest
+{
+    public static async Task<T> SendAsync<T>(HttpClient http, IAuthSession session, HttpMethod method, string route,
+        Action<HttpRequestMessage>? configure, Func<HttpResponseMessage, CancellationToken, Task<T>> read,
+        CancellationToken ct, string sessionError, string controlError)
+    {
+        var login = session.CurrentSession;
+        var service = session.ServiceId;
+        var origin = session.EffectiveBaseUrl;
+        bool Current() => login is not null && session.State == AuthSessionState.Authenticated &&
+            ReferenceEquals(session.CurrentSession, login) && session.ServiceId == service &&
+            session.EffectiveBaseUrl == origin && session.CurrentUser?.Id == login.UserId &&
+            session.CurrentDevice?.Id == login.DeviceId && session.CurrentWorkspace?.Id == login.WorkspaceId &&
+            (method == HttpMethod.Get || session.AssignedRole == DeviceRole.Controller);
+
+        void Check()
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!Current()) throw new InvalidOperationException(LocalizedText.Get(sessionError));
+        }
+
+        if (method != HttpMethod.Get && session.State == AuthSessionState.Authenticated &&
+            session.AssignedRole != DeviceRole.Controller)
+            throw new InvalidOperationException(LocalizedText.Get(controlError));
+        Check();
+        if (string.IsNullOrWhiteSpace(service) || string.IsNullOrWhiteSpace(origin))
+            throw new InvalidOperationException(LocalizedText.Get(sessionError));
+        using var request = new HttpRequestMessage(method, new Uri(new Uri(origin, UriKind.Absolute), route.TrimStart('/')));
+        AuthenticatedHttpHandler.BindLogin(request, session, Current);
+        configure?.Invoke(request);
+        Check();
+        using var response = await http.SendAsync(request, ct);
+        Check();
+        var result = await read(response, ct);
+        Check();
+        return result;
+    }
+}

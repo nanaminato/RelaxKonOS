@@ -1,5 +1,4 @@
 using IBrowserData = RelaxKonOS.AppSDK.IBrowserData;
-using RelaxKonOS.Protocol.Workspace;
 using System.Net.Http.Json;
 using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Client.Services.Auth;
@@ -71,39 +70,12 @@ public sealed class BrowserClient : IBrowserData
     private Task<T> SendAsync<T>(HttpMethod method, string route, object? body = null, CancellationToken ct = default) =>
         SendBoundAsync(method, route, body, ReadAsync<T>, ct);
 
-    private async Task<T> SendBoundAsync<T>(HttpMethod method, string route, object? body,
-        Func<HttpResponseMessage, CancellationToken, Task<T>> read, CancellationToken ct)
-    {
-        var login = _session.CurrentSession;
-        var service = _session.ServiceId;
-        var origin = _session.EffectiveBaseUrl;
-        bool Current() => login is not null && _session.State == AuthSessionState.Authenticated &&
-            ReferenceEquals(_session.CurrentSession, login) && _session.ServiceId == service &&
-            _session.EffectiveBaseUrl == origin && _session.CurrentUser?.Id == login.UserId &&
-            _session.CurrentDevice?.Id == login.DeviceId && _session.CurrentWorkspace?.Id == login.WorkspaceId &&
-            (method == HttpMethod.Get || _session.AssignedRole == DeviceRole.Controller);
-        void Check()
+    private Task<T> SendBoundAsync<T>(HttpMethod method, string route, object? body,
+        Func<HttpResponseMessage, CancellationToken, Task<T>> read, CancellationToken ct) =>
+        WorkspaceRequest.SendAsync(_http, _session, method, route, request =>
         {
-            ct.ThrowIfCancellationRequested();
-            if (!Current()) throw new InvalidOperationException(LocalizedText.Get("browser.error.not_signed_in"));
-        }
-
-        if (method != HttpMethod.Get && _session.State == AuthSessionState.Authenticated &&
-            _session.AssignedRole != DeviceRole.Controller)
-            throw new InvalidOperationException(LocalizedText.Get("browser.error.control_required"));
-        Check();
-        if (string.IsNullOrWhiteSpace(service) || string.IsNullOrWhiteSpace(origin))
-            throw new InvalidOperationException(LocalizedText.Get("browser.error.not_signed_in"));
-        using var request = new HttpRequestMessage(method, new Uri(new Uri(origin, UriKind.Absolute), route.TrimStart('/')));
-        AuthenticatedHttpHandler.BindLogin(request, _session, Current);
-        if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
-        Check();
-        using var response = await _http.SendAsync(request, ct);
-        Check();
-        var result = await read(response, ct);
-        Check();
-        return result;
-    }
+            if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
+        }, read, ct, "browser.error.not_signed_in", "browser.error.control_required");
 
     private static async Task<T> ReadAsync<T>(HttpResponseMessage resp, CancellationToken ct)
     {

@@ -31,8 +31,8 @@ internal static class BrowserCapabilityChecks
 
     private static async Task VerifyTransportAsync()
     {
-        var auth = DispatchProxy.Create<IAuthSession, BrowserLoginFixture>();
-        var session = (BrowserLoginFixture)(object)auth;
+        var auth = DispatchProxy.Create<IAuthSession, WorkspaceLoginFixture>();
+        var session = (WorkspaceLoginFixture)(object)auth;
         session.Login = new SessionDto(Guid.NewGuid(), auth.CurrentWorkspace!.Id, session.Hardware.Id,
             DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, SessionStatus.Active, auth.CurrentUser!.Id,
             "fixture", DateTimeOffset.UtcNow);
@@ -110,7 +110,7 @@ public class BrowserCapabilityTransport : DispatchProxy
     }
 }
 
-public class BrowserLoginFixture : EventAlertsAuthFixture
+public class WorkspaceLoginFixture : EventAlertsAuthFixture
 {
     internal DeviceDto Hardware { get; } = new(Guid.NewGuid(), "test", "windows", "1", null);
     internal SessionDto? Login;

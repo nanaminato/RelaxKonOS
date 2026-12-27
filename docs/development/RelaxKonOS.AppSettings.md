@@ -79,3 +79,5 @@ Workspace preferences GET 返回 `revision`，PUT 必须携带读取时的 `revi
 
 
 内置 `relaxkonos.explorer/workspace/view` 当前使用 schemaVersion=3，完整字段为 `SortField`、`SortDescending`、`ShowHiddenFiles`、`IsCompactView`、`ViewMode`、`FileListCacheEnabled`。该文档由注册表 `Workspace\Explorer` 的 `(Default)` 值统一读写，PUT 必须包含 If-Match，字段类型、枚举范围和当前 schema 由服务端校验。注册表单字段编辑与应用设置 API 共享 revision；其他应用私有文档仍按上面的通用契约存储。
+
+桌面 AppSettingsClient 对读取、保存和清空请求绑定登录会话、服务地址、用户、设备及工作区。在取得令牌、刷新重试和交付响应时复核，切换后丢弃旧响应，包括表示文档不存在的 404。观察端可读，保存和清空需要当前控制权。使用 WindowPreviews.Tests 的 `--app-settings-session-only` 验证请求和条件写入。

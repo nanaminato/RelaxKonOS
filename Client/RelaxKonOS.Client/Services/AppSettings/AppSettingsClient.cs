@@ -19,51 +19,43 @@ public interface IAppSettingsClient
 
 public sealed class AppSettingsClient(HttpClient http, IAuthSession session) : IAppSettingsClient
 {
-    public async Task<AppSettingsDocumentDto?> GetAsync(string appId, AppSettingsScope scope, string key = "default", CancellationToken cancellationToken = default)
-    {
-        using var request = await CreateRequestAsync(HttpMethod.Get, appId, scope, key, cancellationToken);
-        using var response = await http.SendAsync(request, cancellationToken);
-        if (response.StatusCode == HttpStatusCode.NotFound) return null;
-        await EnsureSuccessAsync(response, cancellationToken);
-        return await response.Content.ReadFromJsonAsync<AppSettingsDocumentDto>(RelaxKonOsJsonOptions.Default, cancellationToken)
-            ?? throw new InvalidOperationException("The server returned an empty application settings document.");
-    }
+    public Task<AppSettingsDocumentDto?> GetAsync(string appId, AppSettingsScope scope, string key = "default", CancellationToken cancellationToken = default) =>
+        SendAsync<AppSettingsDocumentDto?>(HttpMethod.Get, DocumentRoute(appId, scope, key), null,
+            async (response, ct) => response.StatusCode == HttpStatusCode.NotFound ? null : await ReadAsync(response, ct),
+            cancellationToken);
 
-    public async Task<AppSettingsDocumentDto> SaveAsync(string appId, AppSettingsScope scope, string key, JsonElement value,
-        int schemaVersion = 1, long? expectedRevision = null, CancellationToken cancellationToken = default)
-    {
-        using var request = await CreateRequestAsync(HttpMethod.Put, appId, scope, key, cancellationToken);
-        request.Content = JsonContent.Create(new PutAppSettingsRequest(value, schemaVersion), options: RelaxKonOsJsonOptions.Default);
-        if (expectedRevision is { } revision)
-            request.Headers.IfMatch.Add(new EntityTagHeaderValue($"\"{revision}\""));
-        using var response = await http.SendAsync(request, cancellationToken);
-        await EnsureSuccessAsync(response, cancellationToken);
-        return await response.Content.ReadFromJsonAsync<AppSettingsDocumentDto>(RelaxKonOsJsonOptions.Default, cancellationToken)
-            ?? throw new InvalidOperationException("The server returned an empty application settings document.");
-    }
+    public Task<AppSettingsDocumentDto> SaveAsync(string appId, AppSettingsScope scope, string key, JsonElement value,
+        int schemaVersion = 1, long? expectedRevision = null, CancellationToken cancellationToken = default) =>
+        SendAsync(HttpMethod.Put, DocumentRoute(appId, scope, key), request =>
+        {
+            request.Content = JsonContent.Create(new PutAppSettingsRequest(value, schemaVersion), options: RelaxKonOsJsonOptions.Default);
+            if (expectedRevision is { } revision)
+                request.Headers.IfMatch.Add(new EntityTagHeaderValue($"\"{revision}\""));
+        }, ReadAsync, cancellationToken);
 
-    public async Task ClearAsync(string appId, CancellationToken cancellationToken = default)
-    {
-        if (session.State != AuthSessionState.Authenticated || session.EffectiveBaseUrl is null || session.Tokens is null)
-            throw new InvalidOperationException("Sign in before clearing application data.");
-        using var request = new HttpRequestMessage(HttpMethod.Delete, new Uri(new Uri(session.EffectiveBaseUrl, UriKind.Absolute),
-            AppSettingsApiRoutes.Application.Replace("{appId}", Uri.EscapeDataString(appId)).TrimStart('/')));
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Tokens.AccessToken);
-        using var response = await http.SendAsync(request, cancellationToken);
-        await EnsureSuccessAsync(response, cancellationToken);
-    }
+    public Task ClearAsync(string appId, CancellationToken cancellationToken = default) =>
+        SendAsync(HttpMethod.Delete, AppSettingsApiRoutes.Application.Replace("{appId}", Uri.EscapeDataString(appId)), null,
+            async (response, ct) =>
+            {
+                await EnsureSuccessAsync(response, ct);
+                return true;
+            }, cancellationToken);
 
-    private Task<HttpRequestMessage> CreateRequestAsync(HttpMethod method, string appId, AppSettingsScope scope, string key, CancellationToken cancellationToken)
-    {
-        if (session.State != AuthSessionState.Authenticated || session.EffectiveBaseUrl is null || session.Tokens is null)
-            throw new InvalidOperationException("Sign in before using application settings.");
-        var route = AppSettingsApiRoutes.Document
-            .Replace("{appId}", Uri.EscapeDataString(appId))
+    private static string DocumentRoute(string appId, AppSettingsScope scope, string key) =>
+        AppSettingsApiRoutes.Document.Replace("{appId}", Uri.EscapeDataString(appId))
             .Replace("{scope}", scope.ToString().ToLowerInvariant())
             .Replace("{key}", Uri.EscapeDataString(key));
-        var request = new HttpRequestMessage(method, new Uri(new Uri(session.EffectiveBaseUrl, UriKind.Absolute), route.TrimStart('/')));
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Tokens.AccessToken);
-        return Task.FromResult(request);
+
+    private Task<T> SendAsync<T>(HttpMethod method, string route, Action<HttpRequestMessage>? configure,
+        Func<HttpResponseMessage, CancellationToken, Task<T>> read, CancellationToken ct) =>
+        WorkspaceRequest.SendAsync(http, session, method, route, configure, read, ct,
+            "common.app_settings_session_changed", "common.app_settings_control_required");
+
+    private static async Task<AppSettingsDocumentDto> ReadAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        await EnsureSuccessAsync(response, ct);
+        return await response.Content.ReadFromJsonAsync<AppSettingsDocumentDto>(RelaxKonOsJsonOptions.Default, ct)
+            ?? throw new InvalidOperationException("The server returned an empty application settings document.");
     }
 
     private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
