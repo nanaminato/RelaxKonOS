@@ -587,6 +587,15 @@ internal static class CertificateEditorChecks
             null, null, null, null, CertificateStatus.Active, CertificateChallengeType.Dns01,
             CertificateKeyAlgorithm.EcdsaP256, null, null, null, null, DateTimeOffset.UtcNow,
             DateTimeOffset.UtcNow, FingerprintSha256: "AB:CD:EF");
+        vm.SelectedCertificate = target with { Kind = CertificateKind.Imported };
+        Check(!vm.RenewCommand.CanExecute(null) && !vm.RevokeCommand.CanExecute(null) &&
+              vm.DeleteCommand.CanExecute(null), "Imported leaf must remain removable without any ACME authority.");
+        var notice = CertificateLocalization.Resolve(language, "certificates.renewal.imported", "");
+        Check(!string.IsNullOrWhiteSpace(notice) && vm.SelectedRenewalText == notice,
+            "Imported leaf needs a localized manual replacement notice.");
+        vm.SelectedCertificate = target;
+        Check(vm.RenewCommand.CanExecute(null) && vm.RevokeCommand.CanExecute(null),
+            "Switching from an imported leaf left ACME actions disabled.");
         CheckList(language, target);
         CheckOverview(language, target);
         CheckRuns(language);
