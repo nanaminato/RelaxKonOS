@@ -188,7 +188,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | B | Firewall | LinuxUser 403。系统版 08 原生读取和旧直写路由退役通过。42 版私有 UFW 已验外部重排失效、同条件异动作拒绝、合成管理连接断开及外部恢复。79 版已退役独立状态读取。80 版已拒绝 12 个旧 Helper 指令，97–98 验证回执查询和无执行器时的拒绝，产品条件执行器和自动恢复待验 |
 | B | Tailscale | 23 版 LinuxSystem 已切换原生状态契约，本机和 2 个对端与 CLI 一致。Windows 独立进程的真实管道读取通过。30 版已切换生产评审，31 版移除旧模块方法并修复回执重开，在 Ubuntu 验证缺独立控制台拒绝与旧请求退役。真实写入和挑战待验 |
 | B | FileServices | 系统版 SMB 服务未运行、445 未监听，共享观察为 unavailable，不能判为零共享。39–40 版另在私有 systemd 下通过外部共享备注发布、回执恢复、重载失败补偿和 SMB3 实际读写核对。185 版在相同隔离方式下通过授权读写切换、实际 SMB3 传输及失败补偿。91 版拒绝显式移除 SMB。Windows 11 另通过一次性 Helper 外部备注、共享创建和 ACL 切换实测，194 轮增加了真实 SQLite 台账与托管备注恢复。Windows 系统版另验证了删除范围重叠拒绝与无关共享保留。Linux 系统版 193 已核对静态共享重叠、配置替换拒绝及独立共享清空后读写。Windows 登录后的服务管道与共享删除待验 |
-| B | WebServers | 35 版 LinuxSystem 已通过 PAM 与 Helper 原生配置读取。私有 systemd 验证未登记站点、越界链接拒绝、外部编辑与重载前后实际流量。37 版通过限定域名发布、重复提交与中断回查。38 版验证旧站点路由退役、受管发布与漂移保护。184 版已测回环端口在线切换与失败恢复。213 版 LinuxSystem 静态 HTTPS 域名和端口变更、SNI 指纹、错误响应回滚通过。215 版 LinuxSystem 完成在线候选、回滚与停服候选的中断核对、同内容文件替换拒绝和独立冲突回执复验。外部监听和证书替换未验 |
+| B | WebServers | 35 版 LinuxSystem 已通过 PAM 与 Helper 原生配置读取。私有 systemd 验证未登记站点、越界链接拒绝、外部编辑与重载前后实际流量。37 版通过限定域名发布、重复提交与中断回查。38 版验证旧站点路由退役、受管发布与漂移保护。184 版已测回环端口在线切换与失败恢复。213 版 LinuxSystem 静态 HTTPS 域名和端口变更、SNI 指纹、错误响应回滚通过。215 版 LinuxSystem 完成在线候选、回滚与停服候选的中断核对、同内容文件替换拒绝和独立冲突回执复验。216 版 LinuxSystem 完成桌面与 Android 模拟器双向端口变更、回执读取和旧控制端撤权复验。外部监听和证书替换未验 |
 | B | Databases | 系统版 PostgreSQL 未发现实例，MySQL 发现一个运行中的原生实例，缺凭据未测连接。结果与 systemd 一致。28 版已在隔离的 PostgreSQL 18.7 实例验证停服自动备份、独立恢复、行和权限对照。112 版在同宿主第二个干净容器恢复数据和授权。199 轮已实测跨机离线恢复 PostgreSQL 普通表，未转移账号和授权。完整实例异机恢复待验 |
 | B | Squid | Ubuntu [隔离解析与真实流量](../../Tests/Server/run-squid-isolated-linux.sh) 200、403、407。LinuxUser 未登录 401，登录后 403。隔离进程重载、补偿和两处中断已验。34 版真实 PAM、Helper、systemd 重载、密钥缺失与三种回执重开通过。断电恢复待验 |
 | B | Tunnels | Ubuntu systemd 临时实例的真实 Helper IPC、服务换代与 A/B 流量切换通过。44 版已验真实 FRP 独立流量、显式卸载、保留配置和中断重试。46 版已验按实例授权、绑定和撤销。48 版验回环端口受审切换、补偿及 Core 强停回查。Windows SCM、外部后端与 Helper 掉电恢复待验 |
@@ -1669,3 +1669,27 @@ Ubuntu 26.04，Linux x64，发行版 Nginx 与双工作进程。214 版改动了
 
 - Server 与 Windows 桌面测试项目的 `--nginx-native-only` 均通过。桌面使用模拟服务，核实候选配置后清空编辑值，核实原配置后保留草稿，两者刷新并解除待查状态，均只提交一次。
 - 按 [Android 验证说明](../../Client/RelaxKonOS.Client.Android/docs/development/Verification.md#nginx-任务取消与观察) 执行。五项 JVM 测试与 API 35 只读平板模拟器四项仪器测试通过。隔离网关验证 TLS 标识、两种回执、重建页面后按原编号回查与跨身份隔离。应用和仪器 APK 的 SHA-256 分别为 `2ea4451c4ee7f4cbc7f706933cbc11c3e88f4e0533169eb414ffc1b3c4852a6b` 和 `e443cf0f49ba6652552b67004b4438448aee707e41022a63a5eb7c9d6b1d4428`。本机 artifacts/nginx215-emulator.log 的 SHA-256 为 `fda9156235b3e48e353d2f2fe9e56c7610dfed0ae6158e9a84caaaaf78af4256`。已移除两个独立包并关闭模拟器。客户端均未直连本轮隔离实例，未复测实体平板。
+
+## 216 轮 LinuxSystem 原生 Nginx 跨端控制权交接
+
+215 版在两端均已发布并核对流量后，旧桌面会话仍能取得新评审，驱动程序返回 66。当时没有用旧评审提交。216 版修改了 Core 的授权注册和 WebServer 会话检查，因而在 Ubuntu 私有 systemd 环境部署整套 linux-x64 Server 和 Helper。宿主 Core、Guardian、Nginx、Docker 与 Squid 的进程号保持不变。
+
+| 验收材料 | SHA-256 |
+| --- | --- |
+| 215 版失败记录 artifacts/nginx216-handoff2.log | `2f46bcf3b662e464357ebd6a7e040ae65ae96e8553b70ee6cd7cfdf298d2782e` |
+| 0.3.0-dev.stateless216 Server | `d7bc7f9b78db59f2a4416abb670f18092c3a09154e1ac35ae43995ab5968a604` |
+| RelaxKonOS.WindowPreviews.Tests.dll | `9e83d78cd87b3bea0d4da777b7c8d33270b85b7fa8087afcd49b60b1c1c673a9` |
+| Android 独立应用 APK | `2ea4451c4ee7f4cbc7f706933cbc11c3e88f4e0533169eb414ffc1b3c4852a6b` |
+| Android 仪器 APK | `9f99398c1a14e544a8a4ab27ae5d4d75e1de17d2ecabe77fc91d0879f50e5131` |
+| 216 版复验 artifacts/nginx216-handoff-fix.log | `7d7384aa5430ee03a2749c50261bdc0aca047ca300f4bce3eb46e38669201e37` |
+
+1. Windows 无界面测试进程通过生产 AuthSession、NativeWebSitesCapability、HostElevationBroker 使用临时 PAM 账户登录。核对端口差异后将 HTTPS 站点从 18084 切至 18085，查回 verified 回执，再取得改回原端口的评审并保留。
+2. Android API 35 平板模拟器使用同一账户登录。确认 18085 与桌面操作编号的回执，经过 Compose 评审和确认改回 18084。确认成功后重新观察，待查记录为空。
+3. 桌面旧会话读到 18084 和原回执，不能再编辑域名或端口。用尚未过期的评审提交以及申请新评审均返回 403。注销后原能力不能继续读取。
+4. 每步都由隔离环境独立核对目标文件逐字节内容、原 Nginx 主进程及两个端口上三个 SNI 的叶证书和响应正文。两个客户端均连接同一非 root Core。桌面应用权限、选取器和窗口使用测试替身。未测桌面实际窗口、实体 Android、Windows Server 安装模式和跨服务器重连。已移除独立包并关闭模拟器。
+
+复现时在 Ubuntu 测试机以 SSH 用户执行 `mktemp -d /var/tmp/rk-nginx-clients.XXXXXXXX` 得到空目录 shared。将 [启动脚本](../../Tests/Server/run-squid-systemd-linux.sh)、同目录的 squid-systemd-live.py 和 nginx_client_handoff.py 放在一起，执行 `sudo bash run-squid-systemd-linux.sh "$nspawn" "$release/payload/linux" nginx clients "$shared"`。私有网络只启用回环，SSH 用户通过目录内的专用 Unix 套接字访问隔离 Core。无宿主对外监听。
+
+按 [Android 验证说明](../../Client/RelaxKonOS.Client.Android/docs/development/Verification.md#nginx-任务取消与观察) 准备隔离应用并编译桌面 WindowPreviews.Tests。等待 shared 下的 login 文件可读且长度为 64 字节，使用已验证主机的 Paramiko 连接调用 [驱动程序](../../Tests/Server/drive_nginx_handoff.py) 的 `exercise(ssh, shared, desktopExe, adbExe, emulatorSerial)`。该程序使用本机临时回环端口，读取后删除口令文件。核对两端输出、三组独立流量证据和启动脚本退出码，再移除本轮临时目录。clients 模式单独执行，不能替代前述 http 与 https 中断测试。
+
+Server 的 `--nginx-native-only` 和 `--observations-only`、桌面 `--nginx-native-only` 均通过。服务器回归覆盖目录选择期间交接、观察期间撤销成员身份及会话失效。
