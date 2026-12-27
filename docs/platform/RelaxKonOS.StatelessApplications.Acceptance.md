@@ -2746,3 +2746,44 @@ LinuxPersonal、WindowsPersonal 不适用系统版离线命令。本轮未测 Wi
 | pg250-tests.log | `d06beb4db16e69cb797bf334162eaba4197428d239c13c8491729c508ff3603c` |
 | pg249-wcleanup.log | `33222681381c326e376670c8075995ff63040744664b3d5767bf16c629159df0` |
 | pg249-cleanup.log | `4ff66d127f053c255f6aa0a8fc5c6e1b8f6747c1b1ad13ceeb9f8f103e696e08` |
+
+## 251–253 轮 MySQL 8.4 整库双向恢复与 PostgreSQL 回归
+
+[离线整库转交](../applications/RelaxKonOS.DatabaseManager.Design.md#mysql-84-整库离线加密转交)使用共享的分块加密和隔离发布流程 `dd0a2dc1a`，MySQL 生产入口 `d4b804bb7`，双机脚本 `7054d5228`。变更位于 Core 启动命令。两端均运行独立的 Linux x64 Core，未替换宿主 Server、Helper 或模块。Ubuntu 26.04 普通账号及 Windows 开发机上新建的独立 WSL 2 Linux 发行版均使用临时提取的 MySQL 8.4.13 包。WSL 启动时报告 localhost 代理未镜像和 fstab 挂载失败，验收通过二进制管道传输，不使用 Windows 系统盘挂载。
+
+- 第 251 轮完成双向恢复。当时的篡改用例同时缩短了输入，不能单独证明等长篡改被拒绝。第 252 轮 Windows 本地目录测试发现归档内的路径分隔符不统一。修正本机路径转为归档路径的过程，保留对外来反斜杠路径的拒绝。
+- 第 253 轮独立 Core ZIP SHA-256 为 `ae35f79f6be50714660acbcf62f2d6f6c4d177eaea9bd3bab059b6129b4e4ffa`。MySQL 工具包为 `67481fd16670f38211e666db57d18340901829493c304bea787fd0e458e8730f`，两端 mysqld 和 innochecksum 合并指纹为 `95FE35FE3D3073753713B030D385F076EBFFD83FF9145119F293076A08B227F2`。下表均使用第 253 轮新建的实例。
+
+| 方向 | 源 UUID → 恢复后两次启动的 UUID | 批次 | 两端一致的密文字节数和 SHA-256 |
+| --- | --- | --- | --- |
+| Ubuntu → WSL 2 | `b857b204-01ed-11f2-a03e-000c291579c3` → `d80a41b7-01ed-11f2-8462-00155d59f96d` | `15bdfb91-e747-4765-9508-a3de129ed5f4` | 196000043 字节，`423b93d5fa981f4f04d76559807bc23e9233f079909c5a3979ddfb40fa94cf49` |
+| WSL 2 → Ubuntu | `ba7e008e-01ed-11f2-9e15-00155d59f96d` → `e4700f8c-01ed-11f2-8c0f-000c291579c3` | `803900fd-a1eb-4392-900f-f6aa0a32dcb5` | 196000340 字节，`381dca3029156982056f23950d1dd19ea37b5d6618bf1050278a4c01d6b226bf` |
+
+| 应用及模式 | 实测结果 |
+| --- | --- |
+| DatabaseManager，MySQL Linux 离线导出 | 源端检查运行中实例返回 66。慢停机后固定清单，移动一张表的物理文件后按原清单导出被拒绝。损坏 InnoDB 页、符号链接、硬链接均拒绝。复原后清单摘要与之前相同 |
+| DatabaseManager，MySQL Linux 离线恢复 | 错源、错目标、错批次、错清单、错工具、错指纹、错密钥、等长密文单字符变更、仅保留首帧均退出 66，没有发布目标。完整包成功，重复恢复到相同路径被拒。核对目录与文件的 0700、0600 权限，源 UUID、服务器密钥、CA 私钥及认证私钥隔离 |
+| MySQL 原生启动 | [复验程序](../../Tests/MySql/README.md) 在新配置下禁用 TCP 和 X Plugin，使用私有 Unix 套接字及另外提供的测试凭据。首次启动轮换管理员口令并锁定原应用账号。两次均核对 shop 库 1,024 行、外键和关联记录，reports 库视图、汇总及索引，授权、角色关系与三个 CHECK TABLE 结果。生产命令不启动服务或修改账号 |
+| DatabaseManager，PostgreSQL Linux 离线回归 | 共享逻辑修改后再次执行 Ubuntu → WSL 2，批次 `b01a21f0-c8db-4ad8-b0d2-47947668e059`，密文 SHA-256 为 `a34a11148b44e4fe80b89e240cc83670b41a5eef93f87fae2420c82aeb9ef382`。源端及两次隔离启动的集群标识均为 `7723953650152086474`。原拒绝路径、停用旧登录、保留数据及权限检查通过 |
+| 回归与清理 | Windows 本地 `--mysql-cluster-only`、`--postgresql-only` 通过，含 32 项自动备份检查。宿主 MySQL、Server、Nginx、Squid 的 MainPID 均与测试前相同。核对临时进程停止后，清除 Ubuntu 专用目录与凭据，按注册名和磁盘路径注销本轮 WSL，并核查磁盘移除 |
+
+范围限定为受信任、同工具版本的停机数据目录。LinuxSystem、LinuxPersonal 未经安装器或受管接管验收。WindowsSystem、WindowsPersonal 不支持直接执行该 Linux 命令。未验 Oracle Noble 受管构建、在线切换、复制、断电、跨工具版本和自动凭据轮换。
+
+| 本地 artifacts 日志 | SHA-256 |
+| --- | --- |
+| my251-engine.log | `25192f6e1759a2a68e06cb96fd2f00819df053facb11cc5dcc8b4a779f27edaa` |
+| my251-source1.log | `a57a6a106bef419cf4c1178c0e3c0b6b16675e24ff4ebb95ada985b7f8169403` |
+| my251-dest1.log | `08ac24e06587e4924d6130383ffb2092b6dc9a0047230e851c30ef06a7596960` |
+| my251-wreverse.log | `9b7b68d2773aca95e6ba4b94282650b24e6bf8307532cbda10da627a02a36d79` |
+| my251-reverse.log | `d52a6299712b4514b49a752563f0db2323c5a06e96615fc07fe6cfe717689cd3` |
+| my252-tests.log | `550b2fc75a3d670ccc12759e8632496cc3b54b4bcf8b72441e8015e085f49033` |
+| my253-tests.log | `f9b972aad5dce818095f91dc9cf81b770032c4cf74e3c24a33aa12d7cfd7acb3` |
+| pg253-tests.log | `5bdafae17047db7119e9ec316da216deb71d114657b2da7ccf1466160001356e` |
+| my251-source3.log | `30678e1786e5effa4c19f690dc0918c04d7389a43e139b65348574b3ea90af81` |
+| my251-dest3.log | `ed3f9e8b3df96f228a683384b5efeb5b666a6be182fddf34f15f6dc0dedc2def` |
+| my251-wreverse253.log | `a29a1e79a276e16b1c317872b7bcfe21abc50fe6f9c85c6dfde89129b0a7a2cc` |
+| my251-reverse253.log | `9652888aa6558d2b2160aa7aaf7133437378d90ce1cacac5abf1a4b5631fc431` |
+| my251-pgsrc3.log | `850a99e96880d078137712e1729e930f1954d2d76381387fbdee8a34db1ca646` |
+| my251-pgdest3.log | `8840a0d5195b41f52e36a63b4fe41b66240f4b5505e7ebe7253ec3887d9c782d` |
+| my251-wcleanup.log | `9889076e29501d488301f28e1bc57dce959b3c2d290753abe2a8584acf5f078c` |
+| my251-cleanup.log | `0d19e267729a6ef6b621a77086d3505a08e1e69359228aa3d6757c6ceb6fac2c` |
