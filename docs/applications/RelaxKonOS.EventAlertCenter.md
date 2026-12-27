@@ -21,11 +21,12 @@
 - 部署失败最小接入：`ApplicationDeploymentCoordinator` 在其 terminal ledger 已持久化后发布失败或成功恢复信号；中心失败不会回滚部署。
 - Compose 操作最小接入：`DockerStackOperationCoordinator` 在持久终态写入后按项目稳定身份发布失败、部分失败及经观察的成功恢复；取消和中断不发布恢复，幂等重放不产生第二事件。
 
+- 证书手工与自动续期的失败、重试耗尽和成功恢复。Core 启动后补读独立执行器在停服期间持久化的尝试。
 - Guardian 工作负载事件的持久化、按页读取、事务去重和重启回补。空库保存新基线，早于基线或当前告警最新时间的事件只保留在时间线。
 
 ### 尚未实现或未验收
 
-- 部署与 Compose 终态事件的持久重放，以及证书、Docker Engine 可用性、隧道的结构化发布器、状态监视器、宽限/退避与持久 journal 重放。
+- 部署与 Compose 终态事件的持久重放，以及证书临近过期、Docker Engine 可用性、隧道的结构化发布器、状态监视器、宽限/退避与持久 journal 重放。
 - 受保护 Server 实际服务的停启故障演练。
 - 按目标领域的二次资源授权、Critical 独立权限角色以及跳转请求审计。
 - 详情抽屉、处理操作界面、SignalR 客户端订阅、壳状态徽章/toast、固定激活处理器和各领域深链。
@@ -173,7 +174,11 @@ Client/RelaxKonOS.Client/Apps/EventAlerts/
 
 ### 8.2 证书
 
-在 `CertificateRenewalWorker`、`CertificateManager` 和 `CertificateOperationStore` 的成功/失败终态之间加一个适配器：手工与后台续期走同一事件路径。每日扫描检查到距离 `NotAfter` 的阈值时产生/更新 `certificate.expiring_soon`；成功续期、删除或吊销给出对应恢复/关闭依据。证书主题、域名、邮箱、ACME 原始响应、私钥路径不进入事件证据。
+[续期采集器](../../RelaxKonOS.Server/EventAlerts/CertificateRenewalAlertCollector.cs)只在证书模块和事件中心均启用的 Core 内运行。手工和自动续期共用 `CertificateRenewalAttemptRepository`。每次尝试落库后发出唤醒信号，采集器读取已提交结果。离线执行器只写领域台账，无需事件库的密钥或写权限。下次启动从持久台账重放每张证书的失败和恢复。宿主迁移 41 在尝试表新增 `reached_retry_limit`，已存在的尝试不推断历史上限。内存存储只覆盖当前进程。
+
+每批最多读取 128 条。行号仅用于本进程内翻页。来源键由类型和操作号组成，告警按类型与证书号聚合。失败触发 `certificate.renewal_failed`，连续失败首次达到该次执行的重试上限时记录标记并触发 `certificate.renewal_exhausted`。失败后的首次成功为已出现的类型提供恢复依据，以便重试上限变化后仍能关闭已有告警。取消和没有已提交尝试的中断不能证明恢复。事件只记录目录问题码、原操作号和证书号，不转发 CA 原文、域名、邮箱、路径或密钥。
+
+发布中断时不前进游标，等待 30 秒重试。已提交的事件按来源键去重。超过事件保留期的历史仅参与失败计数，早于投影基线的事件不能开启旧告警。事件库写入失败不会触发新的 CA 请求。证书临近过期的独立扫描、删除与吊销后的告警处理仍待接入。
 
 ### 8.3 Guardian
 

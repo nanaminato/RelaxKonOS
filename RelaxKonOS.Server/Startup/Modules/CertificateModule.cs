@@ -1,6 +1,7 @@
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Certificate;
 using RelaxKonOS.Server.Endpoints;
+using RelaxKonOS.Server.EventAlerts;
 using RelaxKonOS.ServerModule.Certificates.Contracts;
 
 namespace RelaxKonOS.Server.Startup.Modules;
@@ -38,6 +39,10 @@ internal class CertificateModule : IServerModule, IServerModuleDeactivationGuard
         builder.Services.AddSingleton<ICertificateManager, CertificateManager>();
         builder.Services.AddScoped<CertificateRenewalScan>();
         builder.Services.AddHostedService<CertificateRenewalWorker>();
+        // Only Core owns the alert database. The listener-free renewal host
+        // records the same attempts without needing any event-center secrets.
+        if (builder.Services.Any(d => d.ImplementationInstance is EventAlertsOptions { Enabled: true }))
+            builder.Services.AddHostedService<CertificateRenewalAlertCollector>();
     }
 
     public virtual void MapEndpoints(IEndpointRouteBuilder endpoints, ServerModuleContext context) =>

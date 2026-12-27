@@ -304,7 +304,7 @@ exit 0
         db.executescript("""
             PRAGMA journal_mode=WAL;
             CREATE TABLE relaxkonos_host_schema_migrations(version);
-            INSERT INTO relaxkonos_host_schema_migrations VALUES(40);
+            INSERT INTO relaxkonos_host_schema_migrations VALUES(41);
             CREATE TABLE application_deployment_roots(relative_path TEXT PRIMARY KEY NOT NULL) STRICT;
             CREATE TABLE docker_container_operations(pending);
             CREATE TABLE docker_network_operations(pending);

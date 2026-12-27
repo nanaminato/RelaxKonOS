@@ -210,7 +210,7 @@ internal static class PurgeSafety
             36L => NoPendingResources,
             37L => NoPendingResources + " AND " + NoPendingLifecycle,
             38L or 39L => NoPendingThroughProxy,
-            40L => NoPendingDocker,
+            40L or 41L => NoPendingDocker,
             _ => null
         };
         if (settled == null) return false;
@@ -288,7 +288,7 @@ internal static class PurgeSafety
             check.Transaction = snapshot;
             if (!LedgersPresentAndSchedulesSettled(check, out var bound)) return default;
             check.CommandText = $"""
-                SELECT (SELECT MAX(version) FROM relaxkonos_host_schema_migrations) = 40
+                SELECT (SELECT MAX(version) FROM relaxkonos_host_schema_migrations) = 41
                   AND {NoPendingDocker}
                   AND {NoPendingFirewall}
                   AND NOT EXISTS (SELECT 1 FROM smb_share_operations WHERE pending IS NOT 0)

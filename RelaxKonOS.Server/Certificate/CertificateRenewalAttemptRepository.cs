@@ -17,6 +17,10 @@ internal sealed class CertificateRenewalAttemptRepository
     private readonly TimeSpan _baseDelay;
     private readonly SemaphoreSlim _memoryGate = new(1, 1);
     private readonly List<Attempt> _memoryAttempts = [];
+    // A wake-up is only a hint. The committed attempts remain the source on restart.
+    private readonly System.Threading.Channels.Channel<bool> _changes =
+        System.Threading.Channels.Channel.CreateBounded<bool>(1);
+    internal ValueTask<bool> WaitForChangeAsync(CancellationToken ct) => _changes.Reader.ReadAsync(ct);
 
     public CertificateRenewalAttemptRepository(IHostEnvironment environment, IConfiguration configuration, CertificateOptions options)
     {
@@ -39,7 +43,7 @@ internal sealed class CertificateRenewalAttemptRepository
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT completed_at, problem_code, retry_after FROM certificate_renewal_attempts WHERE certificate_id=$id ORDER BY completed_at DESC;";
+        command.CommandText = "SELECT completed_at, problem_code, retry_after, operation_id, reached_retry_limit FROM certificate_renewal_attempts WHERE certificate_id=$id ORDER BY completed_at DESC, rowid DESC;";
         command.Parameters.AddWithValue("$id", certificateId.ToString("D"));
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var attempts = new List<Attempt>();
@@ -48,7 +52,7 @@ internal sealed class CertificateRenewalAttemptRepository
             var completedAt = reader.IsDBNull(0) ? DateTimeOffset.MinValue : DateTimeOffset.Parse(reader.GetString(0));
             var problem = reader.IsDBNull(1) ? null : reader.GetString(1);
             DateTimeOffset? retryAfter = reader.IsDBNull(2) ? null : DateTimeOffset.Parse(reader.GetString(2));
-            attempts.Add(new Attempt(certificateId, completedAt, problem, retryAfter));
+            attempts.Add(new Attempt(certificateId, completedAt, problem, retryAfter, reader.GetGuid(3), reader.GetBoolean(4)));
         }
         return Calculate(attempts);
     }
@@ -62,11 +66,12 @@ internal sealed class CertificateRenewalAttemptRepository
         var prior = await GetScheduleAsync(certificateId, cancellationToken);
         var problem = operation.State == CertificateOperationState.Failed ? operation.ProblemCode : null;
         DateTimeOffset? retryAfter = problem is null ? null : NextRetryAfter(now, prior.ConsecutiveFailures);
-        var attempt = new Attempt(certificateId, now, problem, retryAfter);
+        var reachedLimit = problem is not null && prior.ConsecutiveFailures + 1 == _maximumAttempts;
+        var attempt = new Attempt(certificateId, now, problem, retryAfter, operation.OperationId, reachedLimit);
         if (!_enabled)
         {
             await _memoryGate.WaitAsync(cancellationToken);
-            try { _memoryAttempts.Add(attempt); }
+            try { _memoryAttempts.Add(attempt); _changes.Writer.TryWrite(true); }
             finally { _memoryGate.Release(); }
             return;
         }
@@ -75,8 +80,8 @@ internal sealed class CertificateRenewalAttemptRepository
         await connection.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO certificate_renewal_attempts(attempt_id,certificate_id,operation_id,started_at,completed_at,problem_code,retry_after)
-            VALUES($id,$certificate,$operation,$started,$completed,$problem,$retryAfter);
+            INSERT INTO certificate_renewal_attempts(attempt_id,certificate_id,operation_id,started_at,completed_at,problem_code,retry_after,reached_retry_limit)
+            VALUES($id,$certificate,$operation,$started,$completed,$problem,$retryAfter,$limit);
             """;
         command.Parameters.AddWithValue("$id", Guid.NewGuid().ToString("D"));
         command.Parameters.AddWithValue("$certificate", certificateId.ToString("D"));
@@ -85,7 +90,50 @@ internal sealed class CertificateRenewalAttemptRepository
         command.Parameters.AddWithValue("$completed", now.ToString("O"));
         command.Parameters.AddWithValue("$problem", (object?)problem ?? DBNull.Value);
         command.Parameters.AddWithValue("$retryAfter", retryAfter?.ToString("O") ?? (object)DBNull.Value);
+        command.Parameters.AddWithValue("$limit", reachedLimit);
         await command.ExecuteNonQueryAsync(cancellationToken);
+        _changes.Writer.TryWrite(true);
+    }
+
+    internal sealed record Outcome(long Sequence, Guid CertificateId, Guid OperationId, DateTimeOffset CompletedAt, bool Failed, bool ReachedLimit);
+
+    // Only an in-process cursor uses rowid. Replay from the start after reopening,
+    // with durable event identities derived from the original operation IDs.
+    internal async Task<IReadOnlyList<Outcome>> ReadOutcomesAsync(long after, CancellationToken ct)
+    {
+        const int pageSize = 128;
+        if (!_enabled)
+        {
+            await _memoryGate.WaitAsync(ct);
+            try
+            {
+                return _memoryAttempts.Skip(checked((int)after)).Take(pageSize).Select((a, offset) =>
+                    new Outcome(after + offset + 1, a.CertificateId, a.OperationId, a.CompletedAt,
+                        !string.IsNullOrEmpty(a.ProblemCode), a.ReachedLimit)).ToArray();
+            }
+            finally { _memoryGate.Release(); }
+        }
+
+        var options = new SqliteConnectionStringBuilder(_connectionString) { Mode = SqliteOpenMode.ReadOnly };
+        await using var db = new SqliteConnection(options.ToString());
+        await db.OpenAsync(ct);
+        await using var command = db.CreateCommand();
+        command.CommandText = """
+            SELECT rowid,certificate_id,operation_id,completed_at,coalesce(problem_code,'')<>'',reached_retry_limit
+            FROM certificate_renewal_attempts WHERE rowid > $after ORDER BY rowid LIMIT $limit;
+            """;
+        command.Parameters.AddWithValue("$after", after);
+        command.Parameters.AddWithValue("$limit", pageSize);
+        await using var rows = await command.ExecuteReaderAsync(ct);
+        var page = new List<Outcome>();
+        while (await rows.ReadAsync(ct))
+        {
+            var certificate = rows.GetGuid(1);
+            var operation = rows.GetGuid(2);
+            if (certificate == Guid.Empty || operation == Guid.Empty) throw new InvalidDataException();
+            page.Add(new(rows.GetInt64(0), certificate, operation, rows.GetDateTimeOffset(3), rows.GetBoolean(4), rows.GetBoolean(5)));
+        }
+        return page;
     }
 
     private CertificateRenewalRetrySchedule Calculate(IEnumerable<Attempt> newestFirst)
@@ -109,5 +157,5 @@ internal sealed class CertificateRenewalAttemptRepository
         return now.Add(delay + jitter);
     }
 
-    private sealed record Attempt(Guid CertificateId, DateTimeOffset CompletedAt, string? ProblemCode, DateTimeOffset? RetryAfter);
+    private sealed record Attempt(Guid CertificateId, DateTimeOffset CompletedAt, string? ProblemCode, DateTimeOffset? RetryAfter, Guid OperationId, bool ReachedLimit);
 }

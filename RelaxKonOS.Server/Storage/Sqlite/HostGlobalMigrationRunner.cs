@@ -636,6 +636,16 @@ internal static class HostGlobalMigrationRunner
                 INSERT INTO relaxkonos_host_schema_migrations(version, applied_at) VALUES (40, CURRENT_TIMESTAMP);
                 """, cancellationToken);
         }
+        if (!await IsAppliedAsync(connection, transaction, 41, cancellationToken))
+        {
+            // The retry budget can change between an offline pass and Core restart.
+            // No past threshold crossing can be inferred for pre-existing attempts.
+            await ExecuteAsync(connection, transaction, """
+                ALTER TABLE certificate_renewal_attempts ADD COLUMN reached_retry_limit INTEGER NOT NULL DEFAULT 0
+                    CHECK (reached_retry_limit IN (0,1) AND (reached_retry_limit=0 OR problem_code IS NOT NULL));
+                INSERT INTO relaxkonos_host_schema_migrations(version, applied_at) VALUES (41, CURRENT_TIMESTAMP);
+                """, cancellationToken);
+        }
         // Record before a writer can start. Configuration changes never relinquish
         // protection of a previous location, including when the module is disabled.
         foreach (var deploymentRoot in deploymentRoots)

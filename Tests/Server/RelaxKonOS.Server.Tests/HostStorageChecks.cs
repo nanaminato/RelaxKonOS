@@ -685,6 +685,10 @@ private static async Task VerifyPurgeSafetyAsync(string root)
         && !PurgeSafety.InspectDatabase(root).Settled, "Migration evidence must come from the host table.");
     Run("BEGIN; DROP VIEW relaxkonos_host_schema_migrations; " +
         "ALTER TABLE held RENAME TO relaxkonos_host_schema_migrations; COMMIT");
+    Run("DELETE FROM relaxkonos_host_schema_migrations WHERE version=41; " +
+        "ALTER TABLE certificate_renewal_attempts DROP COLUMN reached_retry_limit");
+    TestAssert.Assert(PurgeSafety.DockerSettled(file) && !PurgeSafety.InspectDatabase(root).Settled,
+        "Pre-renewal policy schema can migrate but cannot purge.");
     Run("DELETE FROM relaxkonos_host_schema_migrations WHERE version=40");
     TestAssert.Assert(!PurgeSafety.DockerSettled(file), "Unexpected build ledger must prevent deactivation.");
     Run("DROP TABLE docker_image_build_operations");
@@ -779,7 +783,7 @@ internal static async Task VerifyHostGlobalMigrationAsync(string root)
     await connection.OpenAsync();
     await using var command = connection.CreateCommand();
     command.CommandText = "SELECT MAX(version) FROM relaxkonos_host_schema_migrations;";
-    TestAssert.Assert(Convert.ToInt32(await command.ExecuteScalarAsync()) == 40, "HostGlobal migrations did not reach the expected version.");
+    TestAssert.Assert(Convert.ToInt32(await command.ExecuteScalarAsync()) == 41, "HostGlobal migrations did not reach the expected version.");
     command.CommandText = "SELECT EXISTS(SELECT 1 FROM pragma_table_info('certificate_deployment_records') WHERE name='kestrel_chain_sha256');";
     TestAssert.Assert(Convert.ToInt64(await command.ExecuteScalarAsync()) == 1, "Kestrel deployment chain digest was not migrated.");
     command.CommandText = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='docker_proxy_settings');";

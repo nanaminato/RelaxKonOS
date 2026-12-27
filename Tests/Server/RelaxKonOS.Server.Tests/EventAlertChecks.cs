@@ -176,6 +176,7 @@ internal static class EventAlertChecks
 
     internal static async Task VerifyAppendProjectionAndRecoveryAsync(string root)
     {
+        await CertificateRenewalAlertChecks.RunAsync(root);
         var options = new EventAlertsOptions { DatabasePath = "event-alerts-test.db" };
         options.Validate();
         var sanitizer = new ObservabilitySanitizer(new ObservabilityOptions { AuditHmacKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)) });

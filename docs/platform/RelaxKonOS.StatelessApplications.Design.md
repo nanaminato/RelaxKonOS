@@ -134,7 +134,7 @@ sequenceDiagram
 - **ProxyManager (Mihomo) & ProxyServer (sing-box)**：外部 Mihomo 仅有运行 YAML 与控制 API 时只展示运行态，禁止虚构订阅定义。已登记的订阅可[独立备份定义并重新绑定来源](../proxy/recovery.md#跨安装恢复订阅定义)，Linux 系统版支持[按 ID 授权的停用草稿更新](../proxy/recovery.md#linux-系统版定时更新草稿)。sing-box 的生产保护由独立到期服务、Helper 与卸载脚本承担。269 版 P4 直接调用 [ProxyServerPublicationService](../../RelaxKonOS.Server/ProxyServer/ProxyServerPublicationService.cs) 核对授权有效期、凭据唯一性、值与入站范围。平台清空由 [ProxyPurgeEvidence](../../RelaxKonOS.Server/Stateless/ProxyPurgeEvidence.cs) 检查入站台账、预备文件与授权头。269 版 Linux 系统版在 [外部 Mihomo 实机检查](../../Tests/Deployment/linux_system_mihomo_boot.py) 中核对独立进程、控制接口与 YAML，Core 重启前后以及外部进程退出后，平台的配置档案和订阅仍为空。273 版 Linux 系统版在两个独立安装间验证旧授权副本缺少授权头或携带外来授权头时均不能读取、导出、签发或重启。274 版在同一 Ubuntu 的两套安装间复验，随附原密钥环时目标实例仍拒绝旧授权。Windows 系统版也已验相同密钥、不同实例 ID 下的读取与调度拒绝。整套身份和授权记录同步回退仍无法识别。
 - **ApplicationDeployments**：普通镜像实例可凭[独立加密描述符](../applications/RelaxKonOS.BackupRecovery.Contract.md#独立部署描述符)恢复目录和修订。只接回原容器，核验完整 ID、规范名、修订标签和镜像 ID。发现进程、名称前缀或复制标签都不足以回滚或删除。含卷、秘密、站点或受管模板的实例仍须单独恢复。
 - **Browser** 的读取和管理逐次核对当前工作区角色。交接后，旧控制端可读取本用户的数据，不能再变更、备份或恢复。关闭历史后客户端停止上报，服务端拒绝新历史写入。独立加密备份仅含 HTTP(S) 书签，不导出或恢复历史、会话和 Cookie。见[宿主配置与恢复步骤](../applications/RelaxKonOS.Browser.md#独立书签恢复)。
-- **EventAlerts**：`EventAlertBoundary` 的 `CanProject` 已接入事件存储。空库持久化投影基线，早于基线或已有告警最新时间的信号仅进入时间线。Guardian 在 Core 停机时保存工作负载故障和恢复信号，Core 将来源游标、事件与告警变更放在同一个事务中，提交后才回传确认。已通过重开持久库后倒序重放故障与恢复的回归，时间线和通知数均保持不变。
+- **EventAlerts**：`EventAlertBoundary` 的 `CanProject` 已接入事件存储。空库持久化投影基线，早于基线或已有告警最新时间的信号仅进入时间线。Guardian 在 Core 停机时保存工作负载故障和恢复信号，Core 将来源游标、事件与告警变更放在同一个事务中，提交后才回传确认。已通过重开持久库后倒序重放故障与恢复的回归，时间线和通知数均保持不变。296 版起，Core 还从证书续期尝试表补读停服期间的结果，并按操作号和类型去重。297 版的宿主迁移 41 将达到上限的证据与尝试同时提交，清空评审要求已完成迁移，见[续期告警](../applications/RelaxKonOS.EventAlertCenter.md#82-证书)。
 
 ---
 
