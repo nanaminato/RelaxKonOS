@@ -35,6 +35,16 @@ RelaxKonOS.Server certificate-transfer import-revocation <源实例> <目标实�
 
 这是一项管理员显式操作。目标端不会自动接收源端通知。未导入时无法预先登记吊销，导入原转交包前仍须独立复查来源与吊销状况。目标端的转交回执被清空或回滚后不能依赖本流程。
 
+### 在两台隔离系统版上复验吊销
+
+使用安装器创建关闭 Guardian 的 WindowsSystem 回环 HTTPS 测试安装，在首次定时扫描前停止 Core、证书续期与订阅刷新服务。使用受限暂存目录，按 [WindowsAcmeAcceptance.ps1](../../Tests/Deployment/WindowsAcmeAcceptance.ps1) 的固定摘要准备 Pebble 和挑战服务，将自包含 Windows 验收程序封装为 `stateless-cert.zip`。把 [WindowsCertificateFixtureClient.ps1](../../Tests/Deployment/WindowsCertificateFixtureClient.ps1) 放在同目录。测试只对新建的私有目录 CA、`renewal.mb05.test` 和本轮刚签发的证书执行吊销，不安装全局信任根。
+
+1. 在 Ubuntu 上用 [linux_system_guardian_boot.sh](../../Tests/Deployment/linux_system_guardian_boot.sh) 的 `--certificate-import` 模式启动独立 systemd。准备仅 root 可访问的全新 0700 交换目录，启动前在其中创建空文件 `synchronize-revocation`。从 `target` 读取目标实例 GUID。
+2. 通过私有管道运行 Windows 脚本，传入 `-ExpectedInstallationId`、`-Bundle`、`-FixtureSha256`、`-TransferTarget`、`-ConfirmMachineChanges` 和临时本机管理员的 `-RevocationCredential` 对象。向标准输入写入 32 字节随机密钥并保持管道打开。从 `TRANSFER` 行解码 Base64 后核对 JSON 中的源、目标和密钥指纹。将原始密钥和这段 JSON 顺序写入受保护的临时文件，原子改名为 `incoming`。
+3. 确认 `deployed` 文件中是本次证书 ID 后，再向同一管道写入独立生成的 32 字节通知密钥并关闭输入。核对 `REVOCATION` 行前七项参数与首次转交一致及新密钥指纹匹配。按前一步格式原子交付 `notice`。两次密钥、密文和测试凭据均不写入日志，结束后清理临时身份和交换目录。
+
+不传 `-RevocationCredential` 时，首次密钥后直接关闭输入，Windows 仅执行转交。接收侧不设置标记时，仅验收到重启握手。
+
 ## 续期所需的独立材料
 
 SQLite 安装在启动证书模块、停服续期和离线密钥操作前先核对证书操作历史。每条已入库的操作都必须在文件中找到唯一的操作号、请求键、目标证书和动作。已经完成的结果、阶段和完成时间也须相同。文件先写入，数据库后写入，因此文件可包含尚未入库的新操作或比数据库更新的进度。两个记录同时退回旧版本时无法仅凭这项检查识别。

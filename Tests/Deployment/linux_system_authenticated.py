@@ -253,11 +253,12 @@ if sys.argv[3:] == ["--certificate-import"]:
 
     def start_core():
         subprocess.run(["systemctl", "start", "relaxkonos-server.service"], check=True, timeout=40)
-        current = int(subprocess.check_output(["systemctl", "show", "relaxkonos-server", "-p", "MainPID", "--value"]))
-        assert current and Path(f"/proc/{current}/exe").samefile(cli)
+        # Type=simple can report a PID before exec. Verify identity once the new listener exists.
         for _ in range(100):
             try:
                 with socket.create_connection(("127.0.0.1", 5000), timeout=1):
+                    current = int(subprocess.check_output(["systemctl", "show", "relaxkonos-server", "-p", "MainPID", "--value"]))
+                    assert current and current != pid and Path(f"/proc/{current}/exe").samefile(cli)
                     return current
             except ConnectionRefusedError:
                 time.sleep(.2)
@@ -277,7 +278,6 @@ if sys.argv[3:] == ["--certificate-import"]:
     print("PASS authorized renew and revoke refused before queuing operations", flush=True)
     assert api("privileged/elevation", dict(capability="CertificateReplaceServerHttps",
                target=f"certificates/{cid}/server-https", password=password))["elevated"]
-    del password
     draft_key = str(uuid.uuid4())
     response = api(f"certificates/{cid}/deployments/kestrel", method="POST", expected=202)
     operation = str(uuid.UUID(response["operationId"]))
@@ -302,6 +302,66 @@ if sys.argv[3:] == ["--certificate-import"]:
     subprocess.run(["systemctl", "stop", "relaxkonos-server.service"], check=True, timeout=35)
     pid = start_core()
     handshake()
+    if (exchange / "synchronize-revocation").is_file():
+        (exchange / "deployed").write_text(cid)
+        until = time.monotonic() + 65
+        while not (exchange / "notice").is_file():
+            assert time.monotonic() < until, "Missing source revocation"
+            time.sleep(.25)
+        notice = (exchange / "notice").read_bytes()
+        assert 32 < len(notice) < 3000000
+        message = json.loads(notice[32:])
+        reviewed = message["pins"]
+        assert reviewed[:7] == pins[:7] and pins[7] != reviewed[7]
+        assert hashlib.sha256(notice[:32]).hexdigest().upper() == reviewed[7]
+
+        def invalidate(key, expected):
+            result = subprocess.run([cli, "certificate-transfer", "import-revocation", *reviewed],
+                                    cwd=cli.parent, user=991, group=991, extra_groups=[], env=cfg,
+                                    input=key + message["bundle"].encode(), capture_output=True, timeout=15)
+            assert result.returncode == expected and not result.stdout, (result.returncode, expected)
+
+        def state_and_revision():
+            return db.execute("SELECT status, revision FROM certificate_records WHERE certificate_id=?", (cid,)).fetchone()
+
+        previous = state_and_revision()
+        assert previous[0] == "Active"
+        assert db.execute("SELECT count(*) FROM certificate_deployment_records WHERE certificate_id=?", (cid,)).fetchone() == (2,)
+        invalidate(notice[:32], 75)
+        handshake()
+        subprocess.run(["systemctl", "stop", "relaxkonos-server.service"], check=True, timeout=35)
+        invalidate(incoming[:32], 66)
+        assert state_and_revision() == previous
+        invalidate(notice[:32], 0)
+        revoked = ("Revoked", previous[1] + 1)
+        assert state_and_revision() == revoked
+        index = (material / "current.json").read_bytes()
+        assert json.loads(index)["status"] == 7
+        invalidate(notice[:32], 0)
+        restore(66)
+        assert state_and_revision() == revoked and (material / "current.json").read_bytes() == index
+        assert db.execute("SELECT count(*) FROM certificate_transfer_receipts WHERE certificate_id=?", (cid,)).fetchone() == (1,)
+        assert not db.execute("SELECT 1 FROM certificate_deployment_records WHERE certificate_id=?", (cid,)).fetchone()
+        assert (version_root / "fullchain.pem").read_bytes() == chain
+        assert (version_root / "private.key").stat().st_mode & 0o777 == 0o600
+        print("PASS busy 75, wrong key 66, notice replay stable, old import 66, material retained", cid, revoked[1], flush=True)
+
+        pid = start_core()
+        token = None
+        draft_key = None
+        token = sign_in("Revocation recipient")["accessToken"]
+        assert api("certificates/" + cid)["status"] == "revoked"
+        assert not api(f"certificates/{cid}/deployments/kestrel")["registered"]
+        bootstrap_der = ssl.PEM_cert_to_DER_cert(bootstrap[bootstrap.index("-----BEGIN CERTIFICATE-----"):].strip())
+        # Validate the bootstrap chain and exact leaf even for the former SNI name.
+        pinned = ssl.create_default_context(cadata=ssl.DER_cert_to_PEM_cert(bootstrap_der))
+        pinned.check_hostname = False
+        for name in ("renewal.mb05.test", "127.0.0.1"):
+            with socket.create_connection(("127.0.0.1", 5000), timeout=6) as channel:
+                with pinned.wrap_socket(channel, server_hostname=name) as tls:
+                    assert tls.getpeercert(True) == bootstrap_der
+        print("PASS revoked API, no binding, SNI and default bootstrap", hashlib.sha256(bootstrap_der).hexdigest(), flush=True)
+    del password
     db.close()
     raise SystemExit(0)
 

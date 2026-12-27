@@ -8,6 +8,7 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$FixtureSha256,
     [switch]$VerifyNginx,
     [guid]$TransferTarget,
+    [pscredential]$RevocationCredential,
     [switch]$ConfirmMachineChanges
 )
 $ErrorActionPreference = 'Stop'
@@ -19,7 +20,8 @@ $module = "$data\server\module-management\state.json"
 $policyPath = 'HKLM:\SOFTWARE\Policies\RelaxKonOS'
 $dbFile = "$data\server\relaxkonos.db"
 $transferring = $PSBoundParameters.ContainsKey("TransferTarget")
-if (($transferring -and ($VerifyNginx -or ![Console]::IsInputRedirected -or $TransferTarget -eq [guid]::Empty)) -or
+if (($RevocationCredential -and (!$transferring -or !$record.listenUrl.StartsWith('https://'))) -or
+    ($transferring -and ($VerifyNginx -or ![Console]::IsInputRedirected -or $TransferTarget -eq [guid]::Empty)) -or
     !$ConfirmMachineChanges -or ![Environment]::Is64BitProcess -or $record.installationId -cne $ExpectedInstallationId -or
     !$record.installed -or $record.mode -ne 'windowsSystem' -or $record.guardianEnabled -ne $false -or
     $record.dataRoot -ne $data -or $record.listenUrl -notmatch '^https?://127\.0\.0\.1:[0-9]+$' -or
@@ -57,6 +59,66 @@ function Assert-ManagedListener {
     if ($LASTEXITCODE) { throw 'SNI or default listener presented the wrong certificate.' }
     Write-Output "PASS SNI and default HTTPS listeners served version $($index.version)"
 }
+function Export-ReviewedEnvelope([string]$Action, [long]$Watermark) {
+    $start = [Diagnostics.ProcessStartInfo]::new($exe)
+    $start.WorkingDirectory = $server
+    $start.CreateNoWindow = $true
+    $start.UseShellExecute = $false
+    $start.RedirectStandardInput = $start.RedirectStandardOutput = $start.RedirectStandardError = $true
+    foreach ($item in (@('certificate-transfer',$Action) + $pins)) { $start.ArgumentList.Add($item) }
+    $export = [Diagnostics.Process]::Start($start)
+    try {
+        $read = $export.StandardOutput.ReadToEndAsync()
+        $export.StandardInput.BaseStream.Write($encryptionKey, 0, 32)
+        $export.StandardInput.Close()
+        if (!$export.WaitForExit(25000)) { $export.Kill(); throw 'Export timed out.' }
+        if ($export.ExitCode) { throw "Transfer failed with $($export.ExitCode)." }
+        $sealed = $read.GetAwaiter().GetResult()
+        $manifest = ($sealed | ConvertFrom-Json).Manifest
+        if ($manifest.RevocationWatermark -ne $Watermark -or $manifest.KeyFingerprint -cne $pins[7] -or
+            $sealed -match 'PRIVATE KEY|BEGIN CERTIFICATE') { throw 'Invalid transfer envelope.' }
+        return $sealed
+    } finally { $export.Dispose() }
+}
+
+function Invoke-SourceRevocation {
+    $policy = (Get-Content -LiteralPath $path -Raw | ConvertFrom-Json).Certificate
+    if ($policy.DirectoryUrl -cne $uri -or $policy.DirectoryRootDer -cne $anchor -or
+        $processes[1].HasExited) { throw 'Disposable CA is unavailable.' }
+    . "$PSScriptRoot\WindowsCertificateFixtureClient.ps1"
+    $pfx = [Security.Cryptography.X509Certificates.X509CertificateLoader]::LoadPkcs12FromFile(
+        $bootstrap.Path, $bootstrap.Password, [Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet)
+    try { $fallback = $pfx.GetCertHashString('SHA256') } finally { $pfx.Dispose() }
+    # A new connection may return to the bootstrap during revocation.
+    $http = [CertificateFixtureClient]::Open("$($record.listenUrl)/api/v1.0/", $pins[5], $fallback)
+    try {
+        $route = "certificates/$certificate"
+        Invoke-CertificateFixtureRequest GET $route $null 401
+        $refreshToken = Connect-CertificateFixture $RevocationCredential
+        try {
+            $cert = Invoke-CertificateFixtureRequest GET $route
+            if ($cert.id -ne $certificate -or $cert.kind -ne 'acme' -or $cert.status -ne 'active' -or
+                $cert.primaryDomain -cne 'renewal.mb05.test' -or $cert.fingerprintSha256.Replace(':','') -cne $pins[5]) {
+                throw 'The selected leaf is not the renewed test certificate.'
+            }
+            $grant = Invoke-CertificateFixtureRequest POST 'privileged/elevation' @{capability='CertificateRevoke'
+                target="$route/revoke"; password=$RevocationCredential.GetNetworkCredential().Password}
+            if (!$grant.elevated) { throw 'Missing operation elevation.' }
+            $key = [guid]::NewGuid().ToString('D')
+            $started = Invoke-CertificateFixtureRequest POST "$route/revoke" @{confirmed=$true} 202 $key
+            $id = [guid]::Parse($started.operationId)
+            Wait-CertificateFixtureOperation $certificate $id
+            $again = Invoke-CertificateFixtureRequest POST "$route/revoke" @{confirmed=$true} 202 $key
+            if ($again.operationId -ne $id -or (Invoke-CertificateFixtureRequest GET $route).status -ne 'revoked') {
+                throw 'Source revocation was not stable.'
+            }
+            Write-Output "PASS authorized ACME revoke and same-key receipt $id"
+        } finally {
+            Invoke-CertificateFixtureRequest POST 'auth/logout' @{refreshToken=$refreshToken} 204
+        }
+    } finally { $http.Dispose() }
+}
+
 $webLedger = "$data\server\webserver-operations.json"
 $nginxPort = 0
 $nginxRoot = "$data\webserver\nginx"
@@ -253,7 +315,7 @@ try {
         try {
             $inputStream = [Console]::OpenStandardInput()
             $inputStream.ReadExactly($encryptionKey)
-            if ($inputStream.ReadByte() -ne -1) { throw 'Expected one binary transfer key.' }
+            if (!$RevocationCredential -and $inputStream.ReadByte() -ne -1) { throw 'Expected one binary transfer key.' }
             $index = Get-Content -LiteralPath "$storage\$certificate\current.json" -Raw | ConvertFrom-Json
             if ($index.version -cnotmatch '^[0-9a-f]{32}$' -or $index.lastRenewalAt -eq $null) {
                 throw 'No renewed version to export.'
@@ -264,29 +326,31 @@ try {
                 $index.version, [string]$revision, $index.fingerprintSha256.Replace(':',''),
                 (Get-FileHash -LiteralPath $chain).Hash,
                 [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($encryptionKey)))
-            $start = [Diagnostics.ProcessStartInfo]::new($exe)
-            $start.WorkingDirectory = $server
-            $start.CreateNoWindow = $true
-            $start.UseShellExecute = $false
-            $start.RedirectStandardInput = $start.RedirectStandardOutput = $start.RedirectStandardError = $true
-            foreach ($item in (@('certificate-transfer','export') + $pins)) { $start.ArgumentList.Add($item) }
-            $export = [Diagnostics.Process]::Start($start)
-            try {
-                $read = $export.StandardOutput.ReadToEndAsync()
-                $export.StandardInput.BaseStream.Write($encryptionKey, 0, 32)
-                $export.StandardInput.Close()
-                if (!$export.WaitForExit(25000)) { $export.Kill(); throw 'Export timed out.' }
-                if ($export.ExitCode) { throw "Transfer failed with $($export.ExitCode)." }
-                $sealed = $read.GetAwaiter().GetResult()
-                $manifest = ($sealed | ConvertFrom-Json).Manifest
-                if ($manifest.RevocationWatermark -ne $revision -or $manifest.KeyFingerprint -cne $pins[7] -or
-                    $sealed -match 'PRIVATE KEY|BEGIN CERTIFICATE') { throw 'Invalid transfer envelope.' }
-            } finally { $export.Dispose() }
+            $sealed = Export-ReviewedEnvelope 'export' $revision
             # Pebble has no online revocation service. Keep CA and IP validation on this test endpoint.
             $issuingRoot = & curl.exe -fsS --ssl-revoke-best-effort --noproxy '*' --cacert "$run\directory.pem" https://127.0.0.1:15000/roots/0
             if ($LASTEXITCODE -or !$issuingRoot) { throw 'Private CA root unavailable.' }
             $result = @{pins=$pins; bundle=$sealed; trust=($issuingRoot -join "`n")}
             Write-Output ('TRANSFER ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($result | ConvertTo-Json -Compress))))
+            if ($RevocationCredential) {
+                # The recipient releases this second key only after verifying the restarted listener.
+                [Console]::Out.Flush()
+                [Array]::Clear($encryptionKey)
+                $inputStream.ReadExactly($encryptionKey)
+                $digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($encryptionKey))
+                if ($inputStream.ReadByte() -ne -1 -or $digest -ceq $pins[7]) { throw 'Expected an independent notice key.' }
+                Start-Service $core
+                try {
+                    Wait-CoreReady
+                    Assert-ManagedListener
+                    Invoke-SourceRevocation
+                } finally { Stop-Service $core }
+                $watermark = Sql "SELECT revision FROM certificate_records WHERE certificate_id='$certificate' AND status='Revoked'"
+                if ($watermark -le $revision) { throw 'No new revocation revision.' }
+                $pins[7] = $digest
+                $notice = @{pins=$pins; bundle=(Export-ReviewedEnvelope 'export-revocation' $watermark)}
+                Write-Output ('REVOCATION ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($notice | ConvertTo-Json -Compress))))
+            }
         } finally { [Array]::Clear($encryptionKey) }
         return
     }

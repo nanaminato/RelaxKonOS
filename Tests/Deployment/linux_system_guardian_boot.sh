@@ -101,7 +101,7 @@ else
             [[ ! -e $5/transfer.bin && ! -e $5/pins.json ]]
             printf '@include common-auth\n@include common-account\n' >"$root/etc/pam.d/sudo"
             if [[ $4 == --certificate-import ]]; then
-                [[ ! -e $5/target && ! -e $5/incoming ]]
+                [[ ! -e $5/target && ! -e $5/incoming && ! -e $5/deployed && ! -e $5/notice ]]
                 mkdir "$root/opt/exchange" "$root/etc/ssl"
                 install -m 0644 /etc/ssl/openssl.cnf "$root/etc/ssl/openssl.cnf"
                 capabilities+=("--bind=$(realpath -e -- "$5"):/opt/exchange")
