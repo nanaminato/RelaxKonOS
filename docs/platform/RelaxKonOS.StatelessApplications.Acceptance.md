@@ -4036,3 +4036,22 @@ Windows 11 Home 隔离虚拟机，`windowsSystem`，正式 Core、系统 Helper 
 | nginx302-uninstall.log | `a7351e3da39751e7425168814204ccd90648042a8e5ec3157c943c73d6adcb81` |
 | nginx302-clean.log | `a2824e8d2fa8baea75da3f9ba482f718b6efc85ed071575f7dc2c62488d13b80` |
 | nginx301final.log | `d4f9b38a532a4a92aac0a5eccffc87c42e58b83454b9446cf1abbe743eb46519` |
+
+<a id="nginx-recovery-302"></a>
+### 2026-12-28 · 302 · Windows 系统版 Nginx 回执写入中断
+
+在前轮已卸载的 Windows 11 Home 虚拟机重新安装同一 302 包，Core 与 Helper 二进制未改。用上述管理员场景增加 `-ExerciseNativeNginxRecovery`。首轮测试按错误目录定位 Helper，安全检查在重启前拒绝。改按安装记录的版本目录与在运行的进程路径比对后重跑。
+
+测试等待正式加密快照出现，在目标回执路径临时创建空目录以阻止最终文件创建。配置已变更，提交返回 `unconfirmed`。撤掉空目录后通过 SCM 重启独立 Helper。两次 Core 均为 1676，CLI 查到原编号，API 查询和重放为 `recoveryRequired`，另一次评审提交返回 409。两次均先用相反结论核对，退出 78 且待处理记录保留。正确核对两次均成功，API 重放与查询一致，ACL 未变、服务未启动。
+
+| 操作 | Helper 进程 | 现场及结果 |
+| --- | --- | --- |
+| `f0dea1fc-5896-4223-97ce-f4d380444a15` | 5080 → 5460 | 测试在原文件写回最初字节，`reconciledOriginal` |
+| `3da1393f-1e90-4f2c-81b3-989827f334d4` | 5460 → 6220 | 保持已写配置，`reconciledCandidate` |
+
+新操作 `c09f0770-eb3b-451c-92e0-28f4050092fb` 改回域名并获得 `diskVerified`。独立 Nginx、测试日志及临时用户已清理。此处模拟回执创建失败后有序重启，未强杀进程或切断电源。保留系统测试安装供下一项复验。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| nginx302-recovery.log | `7324ccbacf4caa3b9c3d156957634141cf8c1d5c506c695f0fa33cffe857fcb0` |
+| nginx302-recovery2.log | `47dce899d77bfd41ece18f85cc26764bcc03582cdef7f0a507ebd9b5971ead01` |

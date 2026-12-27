@@ -8,6 +8,7 @@ $native = 'webservers/native'
 $homePath = 'C:\nginx'
 $exe = "$homePath\nginx.exe"
 $master = $null
+$keepPendingFixture = $false
 if (!(Get-Command Invoke-FixtureRequest -CommandType Function -ErrorAction SilentlyContinue) -or
     !$ConfirmMachineChanges -or !$headers.Authorization -or
     (Test-Path -LiteralPath $homePath) -or (Get-Process nginx -ErrorAction SilentlyContinue) -or
@@ -59,6 +60,81 @@ http {
             (Get-Process nginx -ErrorAction SilentlyContinue)) { throw 'Receipt, config, ACL or service drift.' }
         Write-Output "PASS Windows diskVerified $($Request.intent.changes[0].kind) $($Request.operationId) replay, readback, exact bytes, ACL and stopped service"
     }
+    function Test-InterruptedEdit([ValidateSet('original','candidate')][string]$Decision) {
+        $service = 'RelaxKonOSPrivilegedHelper'
+        if ($record.installRoot -ine "$env:ProgramFiles\RelaxKonOS" -or $record.version -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$') {
+            throw 'Expected a standard system installation.'
+        }
+        $helperPath = Join-Path $record.installRoot "versions\$($record.version)\privileged-helper\RelaxKonOS.PrivilegedHelper.exe"
+        $before = (Get-CimInstance Win32_Service -Filter "Name='$service'").ProcessId
+        if (!$before -or (Get-Process -Id $before).Path -ine $helperPath -or
+            (Get-Service $service).DependentServices.Count -or (Test-Path "$recovery\pending")) {
+            throw 'Expected independent installed Helper and empty pending slot.'
+        }
+        $request = New-Review $rules.Second
+        $id = $request.operationId
+        $receipt = Join-Path $recovery ($id.Replace('-','') + '.receipt')
+        # Block only the final CreateNew after the real encrypted snapshot appears.
+        # No journal contents are fabricated and no existing receipt is replaced.
+        $ready = [Threading.ManualResetEventSlim]::new()
+        $job = Start-ThreadJob -ArgumentList $recovery,$receipt,$ready -ScriptBlock {
+            param($root,$path,$signal)
+            $deadline = [DateTime]::UtcNow.AddSeconds(40)
+            $signal.Set()
+            while (![IO.File]::Exists("$root\pending")) {
+                if ([DateTime]::UtcNow -gt $deadline) { throw 'No recovery marker.' }
+                [Threading.Thread]::Sleep(1)
+            }
+            $null = New-Item -ItemType Directory -Path $path -ErrorAction Stop
+        }
+        try {
+            if (!$ready.Wait(10000)) { throw 'Receipt blocker did not start.' }
+            $result = Invoke-FixtureRequest $endpoint $request
+            $null = Receive-Job $job -Wait -ErrorAction Stop
+            if ($result.outcome -cne 'unconfirmed' -or $result.operationId -ne $id -or
+                !(Test-Path -LiteralPath $receipt -PathType Container) -or
+                [IO.File]::ReadAllText($config) -cne $renamed) { throw 'Missing interrupted write.' }
+        } finally {
+            Remove-Job $job -Force
+            $ready.Dispose()
+            if ([IO.Directory]::Exists($receipt)) { [IO.Directory]::Delete($receipt, $false) }
+        }
+        Write-Output "PASS blocked final receipt after disk edit $id"
+        Restart-Service -Name $service -ErrorAction Stop
+        $after = (Get-CimInstance Win32_Service -Filter "Name='$service'").ProcessId
+        if (!$after -or $before -eq $after -or (Assert-FixtureServer) -ne $initialPid) { throw 'Unexpected service restart.' }
+        $pending = & $helperPath --nginx-reconcile pending
+        if ($LASTEXITCODE -or $pending -cne $id) { throw 'Missing local operation.' }
+        $uri = "$native/operations/$id"
+        $read = Invoke-FixtureRequest $uri
+        $retry = Invoke-FixtureRequest $endpoint $request
+        if ($read.outcome -cne 'recoveryRequired' -or $read.operationId -ne $id -or
+            $retry.outcome -cne 'recoveryRequired' -or $retry.operationId -ne $id) { throw 'Lost pending operation.' }
+        Invoke-FixtureRequest $endpoint (New-Review $rules.First) 409
+        if ([IO.File]::ReadAllText($config) -cne $renamed) { throw 'Second edit changed configuration.' }
+        Write-Output "PASS Helper restart $before to $after, Core $initialPid, pending lookup, replay and competing edit blocked"
+        $wrong = 'original'
+        $expected = $renamed
+        if ($Decision -eq 'original') {
+            [IO.File]::WriteAllText($config, $original)
+            $wrong = 'candidate'
+            $expected = $original
+        }
+        & $helperPath --nginx-reconcile $id $wrong
+        if ($LASTEXITCODE -ne 78 -or !(Test-Path "$recovery\pending")) { throw 'Mismatched decision allowed.' }
+        foreach ($pass in 1,2) {
+            & $helperPath --nginx-reconcile $id $Decision
+            if ($LASTEXITCODE -or (Test-Path "$recovery\pending")) { throw 'Local verification failed.' }
+        }
+        $final = Invoke-FixtureRequest $uri
+        $again = Invoke-FixtureRequest $endpoint $request
+        if ($final.operationId -ne $id -or $final.outcome -ne "reconciled$Decision" -or
+            ($again | ConvertTo-Json) -cne ($final | ConvertTo-Json) -or !$final.validationPassed -or
+            $null -ne $final.reloadConfirmed -or $null -ne $final.probePassed -or
+            [IO.File]::ReadAllText($config) -cne $expected -or (Get-Acl -LiteralPath $config).Sddl -cne $rights -or
+            (Get-Service nginx).Status -ne 'Stopped') { throw 'Unexpected reconciliation receipt.' }
+        Write-Output "PASS Windows $($final.outcome) $id, mismatch denied, idempotent CLI and API replay, unchanged ACL and stopped service"
+    }
     [IO.File]::WriteAllText($config, $original)
     $rights = (Get-Acl -LiteralPath $config).Sddl
     $null = Read-Offer $false
@@ -99,12 +175,19 @@ http {
         Confirm-Edit (New-Review '' 18281) $moved
         Confirm-Edit (New-Review '' 18280) $renamed
         Confirm-Edit (New-Review $rules.First) $original
+        if ($ExerciseNativeNginxRecovery) {
+            Test-InterruptedEdit original
+            Test-InterruptedEdit candidate
+            Confirm-Edit (New-Review $rules.First) $original
+        }
         if ((Test-Path "$recovery\pending") -or (Get-ChildItem $recovery -Directory)) { throw 'Operation still pending.' }
     } finally {
-        if ($journal.FullName -cne $recovery -or (Test-Path "$recovery\pending") -or
+        if ($ExerciseNativeNginxRecovery -and (Test-Path "$recovery\pending")) {
+            Write-Warning 'Leaving pending recovery evidence with its stopped fixture.'
+        } elseif ($journal.FullName -cne $recovery -or (Test-Path "$recovery\pending") -or
             ((Get-Item -LiteralPath $recovery).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
             (Get-ChildItem -LiteralPath $recovery -Recurse -Force -Attributes ReparsePoint)) { throw 'Inspect journal before cleanup.' }
-        Remove-Item -LiteralPath $recovery -Force -Recurse
+        else { Remove-Item -LiteralPath $recovery -Force -Recurse }
     }
 }
 function Assert-EmptyNginx {
@@ -329,9 +412,10 @@ try {
     } finally {
         $currentService = Get-CimInstance Win32_Service -Filter "Name='nginx'"
         if ($currentService.PathName -cne $definition -or $currentService.State -ne 'Stopped') { throw 'Test registration changed.' }
-        Remove-Service -InputObject $registration
+        $keepPendingFixture = $ExerciseNativeNginxRecovery -and (Test-Path "$env:ProgramData\RelaxKonOS-NginxNative\pending")
+        if (!$keepPendingFixture) { Remove-Service -InputObject $registration }
         $registration.Dispose()
-        if (Get-Service nginx -ErrorAction SilentlyContinue) { throw 'Test service remains.' }
+        if (!$keepPendingFixture -and (Get-Service nginx -ErrorAction SilentlyContinue)) { throw 'Test service remains.' }
     }
 } finally {
     $lease.Stop()
@@ -342,7 +426,7 @@ try {
         & $exe @arguments -s quit
         if ($LASTEXITCODE -or !$master.WaitForExit(15000)) { throw 'Test master did not stop.' }
     }
-    if ($folder) {
+    if ($folder -and !$keepPendingFixture) {
         $actual = (Resolve-Path -LiteralPath $folder.FullName).ProviderPath
         if ($actual -cne 'C:\nginx' -or (Get-Process nginx -ErrorAction SilentlyContinue) -or
             ((Get-Item -LiteralPath $actual).Attributes -band [IO.FileAttributes]::ReparsePoint) -or

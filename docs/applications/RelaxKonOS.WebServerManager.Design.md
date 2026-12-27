@@ -54,7 +54,7 @@ http {
 
 在本机提升权限后用已安装的 Helper 运行 `--nginx-reconcile pending` 查询待核对操作号。现场确认当前文件应为原内容或候选内容后，运行 `--nginx-reconcile <操作号> original` 或 `--nginx-reconcile <操作号> candidate`。此命令核对本机安装配置、程序、服务状态、策略及文件内容，再验证磁盘副本，只登记核查结果，不写入 Nginx 配置或重载服务。
 
-[302 版实测记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-native-302)覆盖 Windows 11 家庭版系统安装的普通账号拒绝、管理员往返修改和磁盘回执重放。只读查询在空目录中不会生成密钥，未知操作返回 404。目录有历史但缺失密钥时返回 503。本机中断核对尚未实测。
+[302 版实测记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-native-302)覆盖 Windows 11 家庭版系统安装的普通账号拒绝、管理员往返修改和磁盘回执重放。只读查询在空目录中不会生成密钥，未知操作返回 404。目录有历史但缺失密钥时返回 503。[同版恢复测试](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-recovery-302)已验证最终回执创建失败、Helper 重启后查询、核对原配置和候选配置。未模拟整机断电。
 
 ## Linux 系统版域名、端口和证书切换
 

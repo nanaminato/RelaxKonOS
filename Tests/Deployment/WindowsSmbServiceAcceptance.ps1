@@ -16,6 +16,7 @@ param(
     [switch]$ReceiveSubscriptionTransfer,
     [string]$NativeNginxArchive,
     [switch]$ExerciseNativeNginxWrites,
+    [switch]$ExerciseNativeNginxRecovery,
     [switch]$ConfirmNativePurgeAndReinstall,
     [switch]$ConfirmPurgeAndReinstall,
     [string]$BundlePath,
@@ -47,8 +48,11 @@ function Assert-FixtureServer {
     return $server.ProcessId
 }
 $initialPid = Assert-FixtureServer
+if ($ExerciseNativeNginxRecovery -and (!$ExerciseNativeNginxWrites -or !$ExerciseManagement)) {
+    throw 'Use a dedicated administrator edit fixture for Helper restarts.'
+}
 if ($ExerciseNativeNginxWrites -and (!$NativeNginxArchive -or ($PSBoundParameters.Keys | Where-Object {
-    $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseNativeNginxWrites','NativeNginxArchive','ExerciseManagement'
+    $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseNativeNginxWrites','ExerciseNativeNginxRecovery','NativeNginxArchive','ExerciseManagement'
 }))) { throw 'Use a separate system Nginx edit fixture.' }
 if ($ExerciseIdentityRestart -and ($PSBoundParameters.Keys | Where-Object {
     $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseIdentityRestart'
