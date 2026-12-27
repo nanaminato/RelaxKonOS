@@ -33,12 +33,17 @@ def run(root, server, tests, mode):
     env = {key: value for key, value in os.environ.items() if "__" not in key}
     private_home = root / "home"
     private_home.mkdir(mode=0o700)
+    revocation = mode in ("revocation", "revocation-configured")
+    identity_db = root / "data" / "relaxkonos.db" if revocation else root / "identity.db"
+    material_root = root / "data" / "managed-certificates" if revocation else root / "material"
+    if revocation:
+        material_root.mkdir(mode=0o700, parents=True)
     env.update({
         "HOME": str(private_home), "DOTNET_CLI_HOME": str(private_home),
         "DOTNET_ENVIRONMENT": "Production", "ASPNETCORE_URLS": base,
         "Server__Mode": "system", "Identity__LinuxPamTransport": "helper",
         "Privileges__Backend": "helper", "PrivilegedHelper__UserExecutionBackend": "disabled",
-        "Storage__Provider": "sqlite", "Storage__DatabasePath": str(root / "identity.db"),
+        "Storage__Provider": "sqlite", "Storage__DatabasePath": str(identity_db),
         "Observability__LogDirectory": str(root / "logs"),
         "Observability__AuditDatabasePath": str(root / "audit.db"),
         "Observability__InstanceId": "11111111-1111-1111-1111-111111111111",
@@ -47,7 +52,7 @@ def run(root, server, tests, mode):
         "Jwt__Issuer": "RelaxKonOS.Server", "Jwt__Audience": "RelaxKonOS.Client",
         "PrivilegedHelper__SocketPath": str(root / "ipc" / "helper.sock"),
         "Certificate__DirectoryUrl": "https://localhost:14000/dir",
-        "Certificate__StorageRoot": str(root / "material"), "Certificate__ChallengeRoot": str(root / "challenge"),
+        "Certificate__StorageRoot": str(material_root), "Certificate__ChallengeRoot": str(root / "challenge"),
     })
     scheduled = mode in ("schedule", "schedule-cancel", "schedule-ownership")
     collectible = mode == "acme-execution"
@@ -167,10 +172,12 @@ def run(root, server, tests, mode):
         print(f"PASS AUTHENTICATED ACME OBSERVATION DRAIN: operation={original['operationId']}; original CA response drained after disconnect", flush=True)
 
     @contextmanager
-    def process(arguments, name, *, prefix=()):
+    def process(arguments, name, *, prefix=(), workdir=root, settings=None):
         child_env = dict(env, DOTNET_STARTUP_HOOKS=str(tests)) if collectible and name != "helper" else env
+        if settings is not None:
+            child_env = dict(child_env, **settings)
         with (root / f"{name}.stderr").open("w") as errors, (root / f"{name}.stdout").open("w") as output:
-            child = subprocess.Popen([*prefix, "dotnet", *map(str, arguments)], cwd=root, env=child_env,
+            child = subprocess.Popen([*prefix, "dotnet", *map(str, arguments)], cwd=workdir, env=child_env,
                                      stdin=subprocess.PIPE, stdout=output, stderr=errors)
         try:
             yield child
@@ -353,7 +360,7 @@ def run(root, server, tests, mode):
         release = root / "release-revocation-response"
         native = root / "revocation-results"
         ledger = root / "data" / "certificate-operations.json"
-        database = root / "identity.db"
+        database = identity_db
         first_host, second_host = "baseline.mb05.test", "missing.mb05.test"
         client_tls = ssl.create_default_context(cafile=str(root / "issuance-root.pem"))
 
@@ -372,9 +379,9 @@ def run(root, server, tests, mode):
                                     f"deploy-{certificate_id}", 202), "succeeded")
 
         @contextmanager
-        def tls_connection(host):
+        def tls_connection(host, context=client_tls):
             with socket.create_connection(("127.0.0.1", port), timeout=5) as connection:
-                with client_tls.wrap_socket(connection, server_hostname=host) as tls:
+                with context.wrap_socket(connection, server_hostname=host) as tls:
                     if mode == "revocation-configured":
                         assert tls.version() == "TLSv1.2", "Configured endpoint TLS policy was lost"
                     yield tls
@@ -386,9 +393,9 @@ def run(root, server, tests, mode):
             with tls_connection(host) as tls:
                 assert fingerprint(tls) == expected.replace(":", "")
 
-        def assert_unavailable(host):
+        def assert_unavailable(host, context=client_tls):
             try:
-                with tls_connection(host):
+                with tls_connection(host, context):
                     raise AssertionError(f"Revoked TLS name {host} still authenticates")
             except ssl.SSLCertVerificationError as error:
                 assert error.verify_code == 62, error.verify_message  # OpenSSL hostname mismatch.
@@ -449,8 +456,52 @@ def run(root, server, tests, mode):
         key = secrets.token_bytes(32)
         backups = {identifier: key_command("export", identifier, key, 0) for identifier in (known_id, unknown_id)}
 
+        # A second production data root has a different host ID, its own metadata, keys and Kestrel bindings.
+        recipient = root / "recipient"
+        recipient_material = recipient / "data" / "managed-certificates"
+        recipient_material.mkdir(parents=True, mode=0o700)
+        recipient_db = recipient / "data" / "relaxkonos.db"
+        target_env = dict(Observability__InstanceId="22222222-2222-2222-2222-222222222222",
+                          Storage__DatabasePath=str(recipient_db), Certificate__StorageRoot=str(recipient_material),
+                          Observability__AuditDatabasePath=str(recipient / "audit.db"),
+                          Observability__LogDirectory=str(recipient / "logs"), Jwt__Secret=secrets.token_hex(48))
+        with process([server], "recipient-create", workdir=recipient, settings=target_env) as child:
+            wait_for(child, healthy, "recipient-create")
+            login()
+        with sqlite3.connect(database) as db:
+            version, revision = db.execute("SELECT current_version,revision FROM certificate_records WHERE certificate_id=?",
+                                           (known_id,)).fetchone()
+        def digest(value):
+            return hashlib.sha256(value).hexdigest().upper()
+
+        chain = (material_root / known_id / "versions" / version / "fullchain.pem").read_bytes()
+        pins = [env["Observability__InstanceId"], target_env["Observability__InstanceId"], known_id, version,
+                str(revision), fingerprints[0].replace(":", "").upper(), digest(chain)]
+        transfer_key, notice_key = secrets.token_bytes(32), secrets.token_bytes(32)
+
+        def exchange(action, expected, payload=b"", review=pins, *, key=None):
+            if key is None:
+                key = notice_key if action.endswith("-revocation") else transfer_key
+            importing = action.startswith("import")
+            cmd = ["dotnet", str(server), "certificate-transfer", action, *review, digest(key)]
+            result = subprocess.run(cmd, cwd=recipient if importing else root, input=key + payload,
+                                    env=dict(env, **target_env) if importing else env, capture_output=True, timeout=15)
+            assert result.returncode == expected, (action, expected, result.returncode)
+            assert bool(result.stdout) == (not importing and not expected)
+            return result.stdout
+
+        exchange("export-revocation", 66)
+        bundle = exchange("export", 0)
+        exchange("import", 0, bundle)
+        exchange("import-revocation", 66, bundle, key=transfer_key)
+        with process([server], "recipient-bind", workdir=recipient, settings=target_env) as child:
+            wait_for(child, healthy, "recipient-bind")
+            deploy(login(), known_id)
+            assert_leaf(first_host, fingerprints[0])
+        print("PASS second host deployed exact transferred leaf before CA revocation", flush=True)
+
         def reject_key_repair(identifier, status):
-            target = root / "material" / identifier / "nginx-private.key"
+            target = material_root / identifier / "nginx-private.key"
             target.unlink(missing_ok=True)
             key_command("restore-nginx", identifier, key + backups[identifier], status)
             assert not target.exists()
@@ -495,6 +546,7 @@ def run(root, server, tests, mode):
             stop(active)
 
         reject_key_repair(known_id, 78)
+        exchange("export-revocation", 78)
         with process([server], "revocation-blocked") as blocked:
             wait_for(blocked, healthy, "revocation-blocked")
             token = login()
@@ -528,6 +580,45 @@ def run(root, server, tests, mode):
             print(f"PASS ACME REVOCATION CONFIRMED RECOVERY: {operation}; one CA dispatch, original local cleanup", flush=True)
 
         reject_key_repair(known_id, 66)
+        notice = exchange("export-revocation", 0)
+        assert json.loads(notice)["Manifest"]["RevocationWatermark"] > revision
+        exchange("import-revocation", 66, notice, key=secrets.token_bytes(32))
+        exchange("import-revocation", 66, notice, pins[:4] + [str(revision+1)] + pins[5:])
+        with sqlite3.connect(recipient_db) as db:
+            db.execute("UPDATE certificate_transfer_receipts SET source_revision=source_revision+1")
+        exchange("import-revocation", 66, notice)
+        with sqlite3.connect(recipient_db) as db:
+            assert db.execute("SELECT status FROM certificate_records").fetchall() == [("Active",)]
+            assert db.execute("SELECT count(*) FROM certificate_deployment_records").fetchone()[0] > 0
+            db.execute("UPDATE certificate_transfer_receipts SET source_revision=source_revision-1")
+        index = recipient_material / known_id / "current.json"
+        old_index = index.read_bytes()
+        exchange("import-revocation", 0, notice)
+        with sqlite3.connect(recipient_db) as db:
+            status, revoked_revision = db.execute("SELECT status,revision FROM certificate_records").fetchone()
+            assert status == "Revoked"
+            assert not db.execute("SELECT 1 FROM certificate_deployment_records").fetchone()
+        index.write_bytes(old_index)
+        exchange("import-revocation", 0, notice)
+        source_status = json.loads((material_root / known_id / "current.json").read_bytes())["status"]
+        assert json.loads(index.read_bytes())["status"] == source_status != json.loads(old_index)["status"]
+        with sqlite3.connect(recipient_db) as db:
+            assert db.execute("SELECT revision FROM certificate_records").fetchone()[0] == revoked_revision
+        exchange("import", 66, bundle)
+        with process([server], "recipient-revoked", workdir=recipient, settings=target_env) as child:
+            wait_for(child, healthy, "recipient-revoked")
+            receiver = login()
+            assert request(known, receiver)["status"].lower() == "revoked"
+            assert not request(known + "/deployments/kestrel", receiver)["registered"]
+            # This host has no second SNI binding. Only the fixture bootstrap PFX should remain.
+            bootstrap = root / "https.pem"
+            pinned = ssl.create_default_context(cafile=str(bootstrap))
+            assert_unavailable(first_host, pinned)
+            pinned.check_hostname = False  # Inspect the exact fallback leaf after the hostname rejection.
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as connection:
+                with pinned.wrap_socket(connection, server_hostname=first_host) as tls:
+                    assert fingerprint(tls) == digest(ssl.PEM_cert_to_DER_cert(bootstrap.read_text()))
+        print("PASS encrypted revocation, original receipt required, replay repaired index, TLS deactivated", known_id, flush=True)
         with process([server], "revocation-loss") as recovered:
             wait_for(recovered, healthy, "revocation-loss")
             token = login()

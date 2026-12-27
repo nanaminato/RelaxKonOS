@@ -37,6 +37,13 @@ internal static class CertificateBindingChecks
         TestAssert.Assert(CertificateTransfer.Parse(args) == expected &&
             CertificateTransfer.Parse(args[..^1]) == null && CertificateTransfer.Parse([..args, "extra"]) == null,
             "Import and export did not require the same exact pins.");
+        foreach (var action in new[] { "export-revocation", "import-revocation" })
+        {
+            string[] revoke = [..args];
+            revoke[1] = action;
+            TestAssert.Assert(CertificateTransfer.Parse(revoke) == expected && CertificateTransfer.Parse(revoke[..^1]) == null,
+                "Revocation must require the same exact source and recipient pins.");
+        }
         foreach (var (index, invalid) in new (int, string)[]
         {
             (0, "certificate-key"), (1, "restore"), (2, Guid.Empty.ToString("D")), (3, args[2]),

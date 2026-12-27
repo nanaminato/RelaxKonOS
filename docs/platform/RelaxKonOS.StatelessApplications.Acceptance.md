@@ -2607,3 +2607,22 @@ LinuxSystem 在 Ubuntu 隔离 systemd 环境使用私有 Docker Engine 和回环
 | win-docker-245.log | `78f142347effd9e2c8626fdd7d35c0521241414fc6a81801bb422deca06ced81` |
 | win-docker-uninstall245.log | `cac74d2aef7e7b3536a4b06a6f1bca5ffca5773f4c9557271f3b293431d177bb` |
 | win-docker-cleanup245.log | `b55a05da72be4ea2a956fc0aabd49543188b7e482de22511922976ca54d6a946` |
+
+## 246 版已转交 ACME 证书离线吊销同步
+
+修改 Core 的证书离线命令和部署仓库后，构建完整 linux-x64 发行包，SHA-256 为 `fe117bd4e37176a33a8b78bd1a328025c030f39cf33425e291ffdb7ecf5f3aab`。Ubuntu 隔离网络、挂载与 PID 命名空间中运行 `Tests/Server/RelaxKonOS.Server.Tests/run-acme-live.sh` 的 `revocation` 场景。真实私有 Pebble、PAM 和两套独立实例标识与数据库。此轮只计 LinuxSystem，未跨物理机。
+
+- 真实换发 `1cdb3b91-db9c-4f7d-bc2a-9e6d3a5a9c7c` 后，目标端接收并部署叶证书 `ab34c54f-e7e7-41ad-9321-7a2f5f154cf8`，TLS 指纹一致。源端确认吊销 `72c4be06-3d2c-41a2-ad11-44e871302a6d`，本地清理恢复期间没有重复请求 CA。另一张证书响应丢失的操作 `bf6a8a23-ae2f-42ec-974b-388c25dd70d2` 未重放。
+- 活动证书与清理未完成时无法导出。原转交包、错误密钥、错误修订、被改写的目标回执均被拒绝。正确通知将元数据改为已吊销，删除 Kestrel 绑定。手动回置旧文件索引后重放同一通知，索引修复且数据库修订不变，原转交包仍不可重放。
+- 初次测试把仅有一张业务证书的目标按源端的双证书场景判断，失败于启动证书信任。复跑独立校验域名拒绝与启动证书精确指纹，核对重启后已吊销状态和绑定缺失，退出 0。未覆盖外部 Nginx 换证或自动分发通知。
+- 服务端构建 0 错误、30 警告。证书绑定、重放、续期和清空预检均通过。
+
+| 本地 artifacts 日志 | SHA-256 |
+| --- | --- |
+| cert246.log | `69ea41cb2e83fd6ed46e86813254f78d59aa00c31a5c46b4999dce57712fd4fb` |
+| cert246-run.log 首轮未通过 | `0b896a4e8908cd71cbd0dde9e4b87e53fcdcad074221372da061533a13e4be83` |
+| cert246-second.log | `841d8d98af645e3c35fcc8bfa272ac466cc365ed9772b187e84d313b2c256e8b` |
+| certificate-binding-only-246.log | `59c7b8a6967bf54d4994bcdd185c31b4e8867ba9d59c2eb6c783959d729dbc28` |
+| certificate-replay-only-246.log | `79c176cf88c1bb3d4161d5048b158512e5e59bfc0f8408a09a4c44b97c216918` |
+| certificate-renewal-records-only-246.log | `aa0c4202a69a4bde62cd36bc342003f53a33a2456e9c172dca175d89313d10bc` |
+| purge-ledger-cli-only-246.log | `46815c55f73c67673010d378517d66b9f7594ff80f5af472cb1669274fffbb4f` |

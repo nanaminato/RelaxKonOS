@@ -21,7 +21,7 @@ internal sealed record CertificateTransfer(Guid Source, Guid Target, Guid Id, st
     {
         static bool Hash(string value) => value.Length == 64 && value.All(char.IsAsciiHexDigitUpper);
         static bool Identity(string value, out Guid id) => Guid.TryParseExact(value, "D", out id) && id != Guid.Empty;
-        if (args is not ["certificate-transfer", "export" or "import", var source, var target,
+        if (args is not ["certificate-transfer", "export" or "import" or "export-revocation" or "import-revocation", var source, var target,
                 var id, var version, var revision, var leaf, var chain, var fingerprint] ||
             !Identity(source, out var from) || !Identity(target, out var to) || from == to ||
             !Identity(id, out var certificate) || !Guid.TryParseExact(version, "N", out var v) ||

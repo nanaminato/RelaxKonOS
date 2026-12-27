@@ -142,12 +142,17 @@ internal sealed class CertificateDeploymentRepository
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
+        PrepareKestrelRemoval(command, certificateId);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    internal static void PrepareKestrelRemoval(SqliteCommand command, Guid certificateId)
+    {
         command.CommandText = "DELETE FROM certificate_deployment_records WHERE certificate_id=$certificate AND target_type IN ($type,$defaultType) AND target_name=$name;";
         command.Parameters.AddWithValue("$certificate", certificateId.ToString("D"));
         command.Parameters.AddWithValue("$type", KestrelTargetType);
         command.Parameters.AddWithValue("$defaultType", KestrelDefaultType);
         command.Parameters.AddWithValue("$name", KestrelTargetName);
-        await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
     internal async Task RecordNginxRenewalAsync(PendingNginxRenewal renewal, string instanceId, Guid? operationId,
