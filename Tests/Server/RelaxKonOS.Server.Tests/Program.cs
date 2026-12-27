@@ -1005,6 +1005,11 @@ if (args is ["--send-bookmarks", var transferHost, var transferSubject])
     finally { source.Delete(recursive: true); }
     return;
 }
+if (args is ["--mysql-cluster-only"])
+{
+    MySqlClusterChecks.Run();
+    return;
+}
 if (args is ["--postgresql-transfer-only"])
 {
     PostgreSqlTransferChecks.Run();

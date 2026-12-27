@@ -12,18 +12,39 @@ namespace RelaxKonOS.Server.Startup;
 // registration, remote authentication or replacement of an existing data directory.
 internal static class DatabaseClusterCommand
 {
-    internal static bool Hash(string s) => s.Length == 64 && s.All(char.IsAsciiHexDigitUpper);
+    private static bool Hash(string s) => s.Length == 64 && s.All(char.IsAsciiHexDigitUpper);
 
     internal static int Run(string[] args)
     {
         DatabaseClusterLayout layout = args[0] switch
         {
             "postgresql-cluster" => new PostgreSqlClusterLayout(),
+            "mysql-cluster" => new MySqlClusterLayout(),
             _ => throw new ArgumentException(nameof(args))
         };
         if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64 ||
-            !Console.IsInputRedirected || !Console.IsOutputRedirected ||
-            args is not [_, "export" or "restore", var source, var target, var subject,
+            !Console.IsOutputRedirected) return 64;
+        if (args is ["mysql-cluster", "inspect", var expected, var prefix, var directory])
+        {
+            if (!Hash(expected) || !Path.IsPathFullyQualified(prefix) || !Path.IsPathFullyQualified(directory))
+                return 64;
+            try
+            {
+                if (geteuid() == 0) return 66;
+                RequirePrivate(directory);
+                using var held = layout.HoldSource(directory);
+                var digest = DatabaseClusterArchive.Inventory(directory, layout);
+                layout.Verify(directory, digest, prefix, expected);
+                Console.WriteLine(digest);
+                return 0;
+            }
+            catch (Exception)
+            {
+                Console.Error.WriteLine("mysql.cluster_refused");
+                return 66;
+            }
+        }
+        if (!Console.IsInputRedirected || args is not [_, "export" or "restore", var source, var target, var subject,
                 var control, var tools, var fingerprint, var bin, var path] ||
             !Hash(source) || !Hash(target) || source == target || !Hash(control) || !Hash(tools) || !Hash(fingerprint) ||
             !Guid.TryParseExact(subject, "D", out var batch) || batch == Guid.Empty ||
@@ -47,6 +68,7 @@ internal static class DatabaseClusterCommand
             {
                 if (input.ReadByte() != -1) return 66;
                 RequirePrivate(path);
+                using var held = layout.HoldSource(path);
                 using var output = Console.OpenStandardOutput();
                 archive.Export(path, output, () => layout.Verify(path, control, bin, tools));
             }
@@ -118,17 +140,32 @@ internal abstract class DatabaseClusterLayout
     internal abstract string Version { get; }
     internal abstract string StagingPrefix { get; }
     internal abstract IReadOnlyList<string> Settings { get; }
+    internal virtual IDisposable? HoldSource(string data) => null;
     internal abstract void CheckPath(string name, bool directory);
     internal abstract void Verify(string data, string control, string bin, string tools);
 
-    protected static void VerifyTools(string bin, string tools, params string[] names)
+    private sealed class ToolDirectory(string bin) : PinnedDirectoryReader([bin])
     {
-        var executables = new PinnedDirectoryReader([bin]);
-        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach (var tool in names)
-            sha.AppendData(executables.ReadPinned(Path.Combine(bin, tool), 64 << 20).Bytes.Span);
-        if (Convert.ToHexString(sha.GetHashAndReset()) != tools) throw new InvalidDataException();
+        internal void Verify(string tools, string[] names)
+        {
+            using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var buffer = new byte[64 * 1024];
+            foreach (var name in names)
+            {
+                using var pinned = Authorized(Path.Combine(bin, name), false);
+                using var file = new FileStream(pinned.Handle, FileAccess.Read);
+                var length = file.Length;
+                if (length is <= 0 or > 1L << 30) throw new InvalidDataException();
+                int count;
+                while ((count = file.Read(buffer)) != 0) sha.AppendData(buffer, 0, count);
+                if (file.Position != length || file.Length != length) throw new InvalidDataException();
+            }
+            if (Convert.ToHexString(sha.GetHashAndReset()) != tools) throw new InvalidDataException();
+        }
     }
+
+    protected static void VerifyTools(string bin, string tools, params string[] names) =>
+        new ToolDirectory(bin).Verify(tools, names);
 
     protected static string Inspect(string bin, string name, params string[] arguments)
     {

@@ -19,7 +19,7 @@ switch (args)
         Environment.ExitCode = uninstallMode.HasValue && Console.IsInputRedirected && Console.IsOutputRedirected
             ? await PlatformUninstallDriver.RunAsync(args[1..], Console.In, Console.Out, uninstallMode.Value) : 64;
         return;
-    case ["postgresql-cluster", ..]:
+    case ["postgresql-cluster" or "mysql-cluster", ..]:
         Environment.ExitCode = DatabaseClusterCommand.Run(args); return;
     case ["postgresql-transfer", ..]:
         Environment.ExitCode = PostgreSqlTransferCommand.Run(args); return;

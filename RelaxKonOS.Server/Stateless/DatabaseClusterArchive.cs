@@ -66,7 +66,7 @@ internal sealed class DatabaseClusterArchive(DatabaseClusterLayout layout, strin
                 foreach (string path in Directory.EnumerateFileSystemEntries(directory))
                 {
                     if (entries.Count == MaxEntries) throw new InvalidDataException();
-                    var name = Path.GetRelativePath(root, path);
+                    var name = Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/');
                     var folder = Directory.Exists(path);
                     policy.CheckPath(name, folder);
                     if (folder)
@@ -116,6 +116,18 @@ internal sealed class DatabaseClusterArchive(DatabaseClusterLayout layout, strin
             if (file.ReadByte() != -1 || Convert.ToHexString(digest.GetHashAndReset()) != entry.Digest)
                 throw new InvalidDataException();
         }
+    }
+
+    internal static string Inventory(string root, DatabaseClusterLayout layout)
+    {
+        // Names admitted by both engines are ASCII and cannot contain tabs or newlines.
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var entry in new Source(root, layout).Scan())
+        {
+            var line = FormattableString.Invariant($"{entry.Name}\t{entry.Size}\t{entry.Digest}\n");
+            hash.AppendData(System.Text.Encoding.ASCII.GetBytes(line));
+        }
+        return Convert.ToHexString(hash.GetHashAndReset());
     }
 
     internal void Export(string root, Stream output, Action verify)
