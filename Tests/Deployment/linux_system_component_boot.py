@@ -11,6 +11,7 @@ import ssl
 import subprocess
 import threading
 import time
+import uuid
 
 if not __debug__:
     raise RuntimeError('Private boot assertions required')
@@ -166,10 +167,25 @@ try:
     evidence, = Path('/opt/evidence').glob(pattern)
     report = json.loads(evidence.read_bytes())
     assert report['state'] == 'passed'
-    print('Checks', report['checks'])
-    for record in report['records']:
-        if 'stateRevision' in record:
-            print(record['change'], record['stateRevision'], record['measuredVersion'] if 'measuredVersion' in record else '-')
+    # Keep only reproducible identifiers and measured values in the host log.
+    # Never dump task envelopes, the signed source policy or client credentials.
+    print('PASS component assertions', int(report['checks']))
+    if cancellation:
+        tasks = [r for r in report['records'] if 'runId' in r]
+        assert [r['phase'] for r in tasks] == ['queued', 'download']
+        assert len({uuid.UUID(r['runId']) for r in tasks}) == 2
+        for record in tasks:
+            print('PASS cancelled task', record['phase'], uuid.UUID(record['runId']))
+    else:
+        terminal = [r for r in report['records'] if 'stateRevision' in r]
+        assert len(terminal) == 7 and len({uuid.UUID(r['runId']) for r in terminal}) == 7
+        revisions = [int(r['stateRevision']) for r in terminal]
+        assert revisions == sorted(set(revisions))
+        for record in terminal:
+            version = record.get('measuredVersion') or '-'
+            assert version in ('1.13.21', '1.14.3', '-')
+            print('PASS component task', uuid.UUID(record['runId']), record['change'],
+                  'revision', record['stateRevision'], 'measured', version)
     if not cancellation:
         server = pid('server')
         run('systemctl', 'restart', 'relaxkonos-server')

@@ -3281,3 +3281,37 @@ Windows 系统版验证的是服务同身份的本地 IPC、正常重启和脱�
 | mihomo269-observations-only1.log | `ffb579b4b5a190db0cd47c0f4de00a15754d0e7f336f340018b3b983ea2e12a2` |
 | mihomo269-proxy-configuration-only1.log | `f02c0acb7412df1870f58957033e5fe5e90ec89a78873fef6b1182a3220a81ee` |
 | mihomo269-host-storage-only1.log | `9fa4ae6632a2f3a9685e268b03aeeb0045a8562228d0d781357c2435512e4834` |
+
+### 组件中心 · 269 版 Linux 系统版 · 2026-12-28
+
+[受管归档测试 b3d789c67](../../Tests/ManagedRuntimes/SwitchChecks.cs) 使用实际提交证明和受保护台账，核对其他主机、组件、安装 ID、落后的状态修订及实测版本或活动修订漂移。切换和提交证明 111 项，移除 17 项，配置事务 106 项，提交后的重新观察 29 项。组件权限回归同时覆盖外部或未知归属、缺失证据、包版本漂移与运行中事务阻止评审。
+
+[独立启动](../../Tests/Deployment/linux_system_component_boot.py) 复用 [桌面生产客户端验收入口](../../Tests/Client/RelaxKonOS.Installation.Tests/ComponentCenter.HostAcceptance.md)，通过 HTTPS 连接完整系统版。使用 269 版安装包 `f7795629a339bcb18ad1df2a8a737e55fcaaa7234a63434da92a7bec28d17490`，测试归档 `4949c9af7e07425784749158b7f213aa1513400feaaee1db1e9de49edf07ad0d`。Server、Helper、测试客户端程序集 SHA-256 依次为 `1016dae839a2b209575567f78a51ba783858b965b655104c888dc0747317ddab`、`5f95230811449f6a6a3e4df9008628753a26cd8b675dac5b629f397533cc1a09`、`b54d771de24b5594ceb629fbe3c5d82754238887ddb768902bc321dd5cc1c057`。两种流程在不同的私有系统中安装，使用已审查的两份 sing-box 归档和本轮签名来源。没有更改运行时安装逻辑。
+
+`--component-center` 通过 94 项。每步核对原任务、持久化回执、提交证明和宿主当前状态。重启 Core 并新建客户端后，通过 28 项只读回查。
+
+| 操作 | 任务 | 状态修订 | 实测版本 |
+| --- | --- | --- | --- |
+| 首次安装 | `5dbb3b87-4273-4aef-9ee1-0c69d5c916d3` | 6 | 1.13.21 |
+| 跨版本更新 | `63aff661-e563-4b9d-b02f-bf547303eb04` | 12 | 1.14.3 |
+| 同版本修复 | `97d08316-f5fa-4559-97db-677e70d291a3` | 18 | 1.14.3 |
+| 回退 | `f26e86ab-1841-4cc7-9166-e17145ebe6be` | 24 | 1.13.21 |
+| 保留数据卸载 | `f68a3330-b3b9-483e-b9a8-fe81cf4577b8` | 30 | 已移除 |
+| 重装 | `1774cf1a-e899-4808-b268-998ba1288c6f` | 36 | 1.13.21 |
+| 清空测试数据卸载 | `1c62bafc-4603-41ba-9102-dce811adf24b` | 42 | 已移除 |
+
+`--component-cancel` 通过 27 项。排队取消 `1e685e46-a8e2-431d-8980-43dc3bbe0d88` 未推进宿主修订。镜像已发出 65536 字节后取消 `1b5bbaa7-7fbf-42ce-a19b-a91abad60c0d`，回查原操作的取消终态，重复取消保持任务和终态修订。两种流程均核对宿主原服务 PID 不变。未覆盖 Windows 此次版本切换或手动点击桌面控件。
+
+首轮两项的测试包缺少 policy.json 与 catalog.json，在安装前终止。补齐并确认不含发布者私钥后第二轮通过。原脚本截断早期任务输出，第三轮增加任务号和修订核对，完整结果如上。
+
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| component269-observe1.log | `064e6c8eebe5b0da61d50685ac6d86f39c478ca1f6275b1c60b2b1a1a2a3da57` |
+| component269-witness1.log | `28ee7778af56bda83c0fc6fbc1fe5b254513c9c2e94c6c6f8bfe184286f005d7` |
+| component269-center1.log | `77bc486d0deb5ca3e6e1e9d503f59e2e7181ced611bb6040534fd4e57331dd48` |
+| component269-cancel1.log | `77bc486d0deb5ca3e6e1e9d503f59e2e7181ced611bb6040534fd4e57331dd48` |
+| component269-center2.log | `9d74a061dba79c91ea5bc808fca024807e1bed5df5bfa82bfde3545ef4cd76f7` |
+| component269-cancel2.log | `10b6dbf2cbfad8ebb4023d005cb87631651488c58a8ad0857058bbcda2caa364` |
+| component269-center3.log | `606cdb4bbb4e8b6c350a37908223d9e35a9d4d78e2cdf6ec0829010a95d43450` |
+| component269-cancel3.log | `c921d64cf5e42650139da645599d63aa9447f5cbbd895ce8f07c8585e21d5d7a` |
