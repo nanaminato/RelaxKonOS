@@ -2652,3 +2652,39 @@ LinuxPersonal、WindowsPersonal 不适用系统版离线命令。本轮未测 Wi
 | win-docker-uninstall246b.log | `c1b5f7eaf319810f75c079cb71e081c4fcfabf2ac7cecb640ad5efcdf601e012` |
 | win-docker-cleanup246.log | `356763aef8dd3f00227c3c860002caa05cab742592e217ec1ee9dba5be75ccec` |
 | cert246-clean.log | `35913c72b2ba8becff815f3f52360d802c533bab16abe919ead82c8de5387969` |
+
+## 247 轮 WindowsSystem 向 LinuxSystem 同步证书吊销
+
+使用两端 246 版 x64 完整发行包。离线导入导出、宿主锁与 SQLite 回执归 Core 管理，需要完整安装。此轮只调整验收程序和文档，没有更改发行二进制。Windows 11 Home 使用独立虚拟机、回环 HTTPS 和临时管理员。Ubuntu 使用独立 systemd-nspawn 启动和安装服务账号。两端通过 SSH 传递测试材料，未安装系统级 CA 信任。复验步骤见[证书管理](../applications/RelaxKonOS.CertificateManager.md#在两台隔离系统版上复验吊销)。
+
+| 工件 | SHA-256 |
+| --- | --- |
+| Windows Server | `68acfaa2913f3a00a147f4ccbd643e4b0fd3b4e2dba3c36d2b208d03250388c5` |
+| Linux Server | `fe117bd4e37176a33a8b78bd1a328025c030f39cf33425e291ffdb7ecf5f3aab` |
+| Windows 自包含测试程序 ZIP | `6b7debbca6e49488279d8d3c084636076f1900cfe901e58bb35d219468f056d5` |
+
+前两次尝试均未发出吊销请求。第一套安装已有计划空扫描，Windows 脚本拒绝签发，通过正式清空卸载后立即重装并在首次扫描前停服。第二套完成停服换发和 Linux 部署 `f4e030aa-4990-42f6-934c-1e130aad3a20`。首轮握手成功，重启时在监听就绪前核验 MainPID 与可执行文件失败。未发第二把密钥，源端结束测试，临时账户及配置文件已删除。Windows 保留卸载 `uplan-32ae88e3db9c41828a26840ecd986ee7` 核对 12 个文件摘要一致。接收脚本改为监听就绪后核对新 PID 和执行文件，保留每个 API 请求的套接字归属检查。
+
+第三次使用 Windows 安装 `rki-b8e6d67ebfefcaca2785ccaf023bb881`，源实例 `00085526-9617-4ac7-8c7a-3fbb33bdb522`，目标实例 `719f9b3b-9e63-4d76-b356-16e72448b665`。证书 ID `6293c00f-27ec-43ec-baf6-7f6f8d6a62b5`，完整链 SHA-256 为 `C1DB067860C7BF2DF1F83A2C7DD28A98423EACE0B9C66BC6D5423AAF5BA9423F`。
+
+| 应用、模式 | 已验证行为 |
+| --- | --- |
+| Certificates，WindowsSystem | 私有 Pebble 完成 HTTP-01 签发，两个入口均送出版本 `22cf6dcfa2b04f749435ba0c352f935a`。Core 停止期间，LocalService 进程 3296 执行扫描 `e26fc13d-68f7-4f7a-b406-d7b5a2b8a2ba`，换发操作 `329829eb-6555-4f73-a6f7-8ca950afc471`。导出版本 `e443d358737d4220bc45391553f979f0`，源修订 3 |
+| Certificates，LinuxSystem | 两份私钥权限均为 0600。完整链匹配，未带入账户或绑定。重复导入返回 66。续期与吊销分别授权后仍返回 409，未入队。PAM 控制端的生产 HTTPS 部署 `0d12686b-9ec0-44eb-95ec-d754c83c2753` 成功。首次部署、重启及运行中导入被拒后均通过私有 CA、主机名、叶指纹与健康检查 |
+| Certificates，WindowsSystem | 收到目标部署确认后启动 Core。验证 SNI 与默认入口均送出换发版本，未登录查询返回 401。临时管理员登录并授权 CertificateRevoke。操作 `8820db9e-b488-40b1-96df-2b30cef6f47b` 成功，同键重试返回同一操作。停服后用新密钥导出修订 4 的通知，原转交参数前七项不变。已退出登录并清除临时账号与配置文件 |
+| Certificates，LinuxSystem | 在线拒绝通知返回 75，停服后误用首次密钥返回 66，原记录未变。应用通知后本地修订仅增加一次至 2，重放不变，旧包导入返回 66。转交回执、原链与私钥保留。重启后 API 显示 revoked，Kestrel 绑定消失。原域名与默认入口均送出启动证书，SHA-256 为 `67032b2512af6ed5769a859e93cc6ef87534087e033cfc4136df1f007bfdd3a1` |
+| P5，LinuxSystem | 清空被拒，退出 66，Core PID 和材料索引不变。保留卸载计划 `uplan-eab7e8bfeca74a6697cdb47e8704efcd` 五步完成。Ubuntu 宿主被检查的服务 PID 集合未变 |
+| P5，WindowsSystem | 清空因 `certificates.material` 和 `certificates.metadata` 被拒。保留卸载 `uplan-4e81bb9437334080a021a34831c2d751` 成功，12 个文件摘要一致。验收后另按安装与证书编号清理临时数据和测试目录。已复查服务、进程和安装目录均无残留 |
+
+本轮覆盖管理员显式转交。WindowsPersonal 和 LinuxPersonal 不支持该系统版命令。未验证外部站点、自动推送或移动端。共用的 HTTPS 客户端另用模拟响应检查 DELETE 请求幂等键和操作查询，真实删除记录见 246 版。
+
+| 本地 artifacts 日志 | SHA-256 |
+| --- | --- |
+| cert247-live.log | `4b5e9eea6c960a183fd1c378d093f56d0db15d8a207b2a3de4202667fe9d922a` |
+| cert247-b.log | `6d709aa966bf2ab56bd57cd1fa87b88aab788712a5fea153afb02b2230d63ffd` |
+| win-docker-retain247b.log | `2cc034c67d5c2224842545ef4872b7f6f60e610d251dcc5a4ec2badb60022f8f` |
+| cert247-c.log | `b13b688c0f7c9477858ce0d0264a6e46dfd577ab3ab7347d853579029fb14686` |
+| win-docker-purge247c.log | `5af46d9e8ecb9c2693ab3bd8f66c3ce0a2c0c2a3f2ea41b2ec983c8621f8ea4b` |
+| win-docker-retain247c.log | `bf4471fec73e08697b22eae8a172121c797e07e0ba30d0efdf6a12c588a54b52` |
+| win-docker-clear247c.log | `02bd58621831f924532240561d904a7377818ec94c578e1422f4567afafe6ec1` |
+| win-docker-cleanup247c.log | `54768914edec3fa748fd028e69df221529ccb1b81d6cce0c1e5e1ea9291ca25f` |
