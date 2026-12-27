@@ -13,7 +13,8 @@ public interface IBrowserRepository
     IReadOnlyList<Bookmark> SnapshotBookmarks(Guid userId);
     int MergeBookmarks(Guid userId, IReadOnlyList<CreateBookmarkRequest> entries);
     bool DeleteBookmark(Guid userId, Guid bookmarkId);
-    int ClearBookmarks(Guid userId);
+    internal BookmarkInventory InspectBookmarks(Guid userId);
+    internal bool RemoveBookmarks(Guid userId, Func<BookmarkInventory, Func<int>, bool> execute);
 
     // ── history ──
     IReadOnlyList<HistoryEntry> ListHistory(Guid userId, int offset, int limit);
@@ -104,9 +105,19 @@ public sealed class InMemoryBrowserRepository : IBrowserRepository
         }
     }
 
-    public int ClearBookmarks(Guid userId)
+    BookmarkInventory IBrowserRepository.InspectBookmarks(Guid userId)
     {
-        lock (_gate)
+        lock (_gate) return Inventory(userId);
+    }
+
+    private BookmarkInventory Inventory(Guid userId) =>
+        BookmarkInventory.Measure(_bookmarks.Values.Where(b => b.UserId == userId).OrderBy(b => b.Id));
+
+    bool IBrowserRepository.RemoveBookmarks(Guid userId, Func<BookmarkInventory, Func<int>, bool> execute)
+    {
+        lock (_gate) return execute(Inventory(userId), Remove);
+
+        int Remove()
         {
             var toRemove = _bookmarks.Where(kv => kv.Key.userId == userId).Select(kv => kv.Value.Id).ToList();
             foreach (var id in toRemove)
@@ -202,4 +213,22 @@ public sealed class InMemoryBrowserRepository : IBrowserRepository
 
     private static string DeriveTitle(string title, string url)
         => string.IsNullOrWhiteSpace(title) ? (url?.Trim() ?? "Untitled") : title.Trim();
+}
+
+// Count and hash the entire account, including unloaded pages. Neither the
+// browser backup limit nor display ordering determines the deletion scope.
+internal sealed record BookmarkInventory(int Count, string Revision)
+{
+    internal static BookmarkInventory Measure(IEnumerable<Bookmark> ordered)
+    {
+        using var digest = System.Security.Cryptography.IncrementalHash.CreateHash(
+            System.Security.Cryptography.HashAlgorithmName.SHA256);
+        var count = 0;
+        foreach (var row in ordered)
+        {
+            digest.AppendData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(row));
+            count = checked(count + 1);
+        }
+        return new(count, Convert.ToHexString(digest.GetHashAndReset()));
+    }
 }

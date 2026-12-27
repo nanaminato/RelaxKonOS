@@ -84,10 +84,20 @@ public sealed class SqliteBrowserRepository : IBrowserRepository
         return true;
     }
 
-    public int ClearBookmarks(Guid userId)
+    BookmarkInventory IBrowserRepository.InspectBookmarks(Guid userId) => Inventory(userId);
+
+    private BookmarkInventory Inventory(Guid userId) => BookmarkInventory.Measure(
+        _db.Bookmarks.AsNoTracking().Where(b => b.UserId == userId).OrderBy(b => b.Id).AsEnumerable());
+
+    bool IBrowserRepository.RemoveBookmarks(Guid userId, Func<BookmarkInventory, Func<int>, bool> execute)
     {
-        var rows = _db.Bookmarks.Where(b => b.UserId == userId).ExecuteDelete();
-        return rows;
+        // EF SQLite starts an immediate transaction. Check the revision and delete
+        // inside the same write reservation, including the entire unloaded tail.
+        using var transaction = _db.Database.BeginTransaction();
+        if (!execute(Inventory(userId), () => _db.Bookmarks.Where(b => b.UserId == userId).ExecuteDelete()))
+            return false;
+        transaction.Commit();
+        return true;
     }
 
     // ── history ──

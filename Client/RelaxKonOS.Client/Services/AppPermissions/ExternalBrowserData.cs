@@ -20,8 +20,11 @@ internal sealed class ExternalBrowserData(IBrowserData client, ExternalServerCon
     public Task DeleteBookmarkAsync(Guid id, CancellationToken ct) =>
         RunAsync(() => client.DeleteBookmarkAsync(id, ct), ct);
 
-    public Task ClearBookmarksAsync(CancellationToken ct) =>
-        RunAsync(() => client.ClearBookmarksAsync(ct), ct);
+    public Task<BookmarkRemovalReview> ReviewBookmarkRemovalAsync(CancellationToken ct) =>
+        RunAsync(() => client.ReviewBookmarkRemovalAsync(ct), ct);
+
+    public Task<BookmarkRemovalReceipt> RemoveBookmarksAsync(BookmarkRemovalRequest request, CancellationToken ct) =>
+        RunAsync(() => client.RemoveBookmarksAsync(request, ct), ct);
 
     public Task<BrowserBackup> BackupBookmarksAsync(CancellationToken ct) =>
         RunAsync(() => client.BackupBookmarksAsync(ct), ct);

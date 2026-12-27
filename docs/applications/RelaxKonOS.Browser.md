@@ -43,7 +43,9 @@ RemoteBrowser 只负责网页导航、展示以及书签、历史和主页等浏
 | Method | Route | 用途 |
 | --- | --- | --- |
 | GET / PUT | `/api/v1.0/browser/settings` | 读取或保存 `BrowserSettings` |
-| GET / POST / DELETE | `/api/v1.0/browser/bookmarks` | 管理当前用户书签 |
+| GET / POST | `/api/v1.0/browser/bookmarks` | 分页查询和新增当前用户书签 |
+| POST | `/api/v1.0/browser/bookmarks/removal/review` | 核对当前账号全部书签数量，获取两分钟有效的计划 |
+| POST | `/api/v1.0/browser/bookmarks/removal/apply` | 确认并删除本次评审中的书签集合 |
 | DELETE | `/api/v1.0/browser/bookmarks/{id}` | 删除单个书签 |
 | GET / POST / DELETE | `/api/v1.0/browser/history` | 管理当前用户历史 |
 | DELETE | `/api/v1.0/browser/history/{id}` | 删除单条历史 |
@@ -98,3 +100,11 @@ Windows/macOS 的每个有网页内容的标签按需创建独立 `NativeWebView
 验证包括图标实际中心、菜单条目 DataContext、新标签/复制/删除动作、日期分组边界、3 语言 × 2 主题 × 3 宽度以及原有地址解析回归。面板图见 [亮色书签](../development/optimization-evidence/Browser-Bookmarks-Light-1100.png)、[亮色历史](../development/optimization-evidence/Browser-History-Light-1100.png) 和 [暗色窄窗口历史](../development/optimization-evidence/Browser-History-Dark-640.png)。截图使用 fixture 数据，不包含真实用户书签或历史。
 
 Browser tabs keep the site icon on the left and the close button on the right while titles fit. At icon-only widths the selected tab exposes its close button. Tab styles remain attached to the header when it moves into window chrome, and resizing keeps the selected tab visible.
+
+## 清空书签与卸载
+
+当前控制端先核对账号下的全部书签，确认框显示总数，包含尚未加载的分页。确认后按原计划提交 `browser.bookmarks`。服务器在同一个写事务中复核全量内容修订、会话授权和有效期，只处理当前账号的书签。历史、其他账号和独立备份均保留。单条删除仍按书签编号和当前账号执行。
+
+计划在两分钟后或服务重启后失效。标题修改、增删书签、更换登录会话都会使原确认失效。拒绝后或响应丢失时，先刷新列表再决定是否重新评审。需要保留书签可在确认前导出独立加密备份。
+
+如果准备清空整个平台，可先在浏览器内单独确认上述业务数据操作。卸载入口不会代替其他账号作出确认。任一账号仍有书签都会阻止平台清空，保留数据卸载仍可用。

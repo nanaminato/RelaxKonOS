@@ -1,6 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using RelaxKonOS.Protocol.Browser;
 using RelaxKonOS.Server.Stateless;
@@ -118,14 +119,24 @@ public static class BrowserEndpoints
         .RequireAuthorization(ManagePolicy)
         .WithTags("Browser");
 
-        // DELETE bookmarks — 清空当前用户全部书签
-        app.MapDelete(BrowserApiRoutes.BookmarksClear, (ClaimsPrincipal principal, IBrowserRepository repo) =>
+        app.MapPost(BrowserApiRoutes.RemovalReview, (HttpContext context, IBrowserRepository repo) =>
         {
-            var n = repo.ClearBookmarks(GetUserId(principal));
-            return Results.Ok(new { removed = n });
-        })
-        .RequireAuthorization(ManagePolicy)
-        .WithTags("Browser");
+            context.Response.Headers.CacheControl = "no-store";
+            if (RemovalScope(context.User) is not { } scope) return Results.Forbid();
+            var state = repo.InspectBookmarks(GetUserId(context.User));
+            return Results.Ok(BookmarkRemoval.Review(scope, state));
+        }).RequireAuthorization(ManagePolicy).WithTags("Browser");
+
+        app.MapPost(BrowserApiRoutes.RemovalApply, (HttpContext context, BookmarkRemovalRequest request,
+            IBrowserRepository repo, IAuthorizationService authorization) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (RemovalScope(context.User) is not { } scope) return Results.Forbid();
+            bool Current() => authorization.AuthorizeAsync(context.User, null, ManagePolicy)
+                .GetAwaiter().GetResult().Succeeded;
+            var receipt = BookmarkRemoval.Apply(scope, GetUserId(context.User), repo, request, Current, context.RequestAborted);
+            return receipt == null ? Results.Conflict() : Results.Ok(receipt);
+        }).WithMetadata(new RequestSizeLimitAttribute(8192)).RequireAuthorization(ManagePolicy).WithTags("Browser");
 
         // ── history ──
 
@@ -184,6 +195,14 @@ public static class BrowserEndpoints
     }
 
     /// <summary>从 JWT sub claim 取当前用户 Id。已通过 RequireAuthorization 保证 principal 非空。</summary>
+    private static string? RemovalScope(ClaimsPrincipal user)
+    {
+        if (!Guid.TryParse(user.FindFirstValue("sid"), out var session) || session == Guid.Empty ||
+            !Guid.TryParse(user.FindFirstValue("workspace_id"), out var workspace) || workspace == Guid.Empty ||
+            !Guid.TryParse(user.FindFirstValue("device_id"), out var device) || device == Guid.Empty) return null;
+        return $"{GetUserId(user):N}/{workspace:N}/{device:N}/{session:N}";
+    }
+
     private static Guid GetUserId(ClaimsPrincipal principal)
     {
         var sub = principal.FindFirst(JwtRegisteredClaimNames.Sub)?.Value

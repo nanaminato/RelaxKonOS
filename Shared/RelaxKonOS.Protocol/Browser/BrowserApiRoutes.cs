@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using RelaxKonOS.Protocol.Common;
 
 namespace RelaxKonOS.Protocol.Browser;
@@ -24,8 +25,8 @@ public static class BrowserApiRoutes
     /// <summary>删除单个书签（DELETE，需 JWT）。route: id。仅当书签属于当前用户才删除。</summary>
     public const string BookmarksDelete = $"/{V1}/browser/bookmarks/{{id}}";
 
-    /// <summary>清空当前用户全部书签（DELETE，需 JWT）。</summary>
-    public const string BookmarksClear = $"/{V1}/browser/bookmarks";
+    public const string RemovalReview = $"{Bookmarks}/removal/review";
+    public const string RemovalApply = $"{Bookmarks}/removal/apply";
 
     // ── history ──
 
@@ -49,3 +50,15 @@ public sealed record BrowserBackup(byte[] Data)
 }
 
 public sealed record BrowserRestoreResult(int Added, int Preserved);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record BookmarkRemovalReview(string PlanId, string DataId, int Count, DateTimeOffset ExpiresAt, string Proof)
+{
+    public const string Target = "browser.bookmarks";
+    public override string ToString() => $"Bookmark removal plan {PlanId} ({Count} records)";
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record BookmarkRemovalRequest(BookmarkRemovalReview Review, string ConfirmedDataId);
+
+public sealed record BookmarkRemovalReceipt(string PlanId, string DataId, int Removed);

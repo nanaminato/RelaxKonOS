@@ -10,11 +10,17 @@ using System.Security.Claims;
 using System.Net.Http.Json;
 using RelaxKonOS.Protocol.Browser;
 using RelaxKonOS.Server.Endpoints;
+using RelaxKonOS.Server.Stateless;
 using RelaxKonOS.Server.EventAlerts;
 using RelaxKonOS.Server.Storage.Sqlite;
 
 internal static class OptimizationChecks
 {
+    private sealed class EarlierReview : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow.AddMinutes(-3);
+    }
+
     public static async Task RunAsync(string root)
     {
         ObservabilityChecks.VerifyProtocolAndSanitization();
@@ -43,7 +49,7 @@ internal static class OptimizationChecks
         Parallel.For(0, 1000, _ => memory.UpsertBookmark(user, "Same", "https://same.test"));
         TestAssert.Equal(1, memory.ListBookmarks(user, 0, 500).Count, "Concurrent upserts must not leave duplicate IDs");
         TestAssert.True(memory.DeleteBookmark(user, memory.ListBookmarks(user, 0, 1).Single().Id), "Concurrent bookmark remains deletable");
-        TestAssert.Equal(0, memory.ClearBookmarks(user), "Deletion clears both indexes");
+        TestAssert.Equal(0, memory.ListBookmarks(user, 0, 1).Count, "Deletion clears both indexes");
         var snapshot = memory.UpsertHistory(user, "Copy", "https://snapshot.test");
         memory.UpsertHistory(user, "Copy", "https://snapshot.test");
         TestAssert.Equal(1, snapshot.VisitCount, "Returned history snapshots are immutable relative to later writes");
@@ -51,7 +57,11 @@ internal static class OptimizationChecks
         {
             var entry = memory.UpsertBookmark(user, "Race", $"https://race.test/{i % 20}");
             if (i % 3 == 0) memory.DeleteBookmark(user, entry.Id);
-            if (i % 7 == 0) memory.ClearBookmarks(user);
+            if (i % 7 == 0)
+            {
+                var review = BookmarkRemoval.Review("race", ((IBrowserRepository)memory).InspectBookmarks(user));
+                BookmarkRemoval.Apply("race", user, memory, new(review, review.DataId), () => true, default);
+            }
         });
         foreach (var entry in memory.ListBookmarks(user, 0, 500))
             TestAssert.True(memory.DeleteBookmark(user, entry.Id), "Every remaining URL index has a deletable ID after mixed writes");
@@ -61,6 +71,27 @@ internal static class OptimizationChecks
         db.Database.EnsureCreated();
         var sqlite = new SqliteBrowserRepository(db);
         VerifyOwnership(sqlite);
+        foreach (IBrowserRepository data in new IBrowserRepository[] { sqlite, memory })
+        {
+            var subject = Guid.NewGuid();
+            var foreign = Guid.NewGuid();
+            data.UpsertBookmark(foreign, "foreign", "https://other.example/");
+            data.UpsertBookmark(subject, "first", "https://one.example/");
+            var review = BookmarkRemoval.Review("session", data.InspectBookmarks(subject));
+            BookmarkRemovalReceipt? Apply(BookmarkRemovalReview plan, bool allow = true) =>
+                BookmarkRemoval.Apply("session", subject, data, new(plan, plan.DataId), () => allow, default);
+            var expired = BookmarkRemoval.Review("session", data.InspectBookmarks(subject), new EarlierReview());
+            TestAssert.True(Apply(expired) == null && data.InspectBookmarks(subject).Count == 1, "Expired proof accepted");
+            data.UpsertBookmark(subject, "changed", "https://one.example/");
+            TestAssert.True(Apply(review) == null, "Title change must invalidate removal");
+            review = BookmarkRemoval.Review("session", data.InspectBookmarks(subject));
+            data.UpsertBookmark(subject, "added", "https://two.example/");
+            TestAssert.True(Apply(review) == null && data.InspectBookmarks(subject).Count == 2, "New bookmark lost");
+            review = BookmarkRemoval.Review("session", data.InspectBookmarks(subject));
+            TestAssert.True(Apply(review, false) == null && data.InspectBookmarks(subject).Count == 2, "Lost controller deleted rows");
+            TestAssert.True(Apply(review)?.Removed == 2 && Apply(review) == null &&
+                data.InspectBookmarks(foreign).Count == 1, "Removal replay or account isolation failed");
+        }
         foreach (var count in new[] { 1000, 10000 })
         {
             var capacityUser = Guid.NewGuid();
@@ -240,8 +271,13 @@ internal static class OptimizationChecks
         using var http = new HttpClient { BaseAddress = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single()) };
         using (var unauthorized = await http.GetAsync(BrowserApiRoutes.Bookmarks))
             TestAssert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode, "Browser collections require authentication");
+        var sessionId = Guid.NewGuid();
+        var deviceId = Guid.NewGuid();
+        var workspaceId = Guid.NewGuid();
         string Token(Guid user, string role = "controller") => new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
-            claims: [new Claim(JwtRegisteredClaimNames.Sub, user.ToString("D")), new Claim("role", role)], expires: DateTime.UtcNow.AddMinutes(5),
+            claims: [new Claim(JwtRegisteredClaimNames.Sub, user.ToString("D")), new Claim("role", role),
+                new Claim("sid", sessionId.ToString()), new Claim("device_id", deviceId.ToString()),
+                new Claim("workspace_id", workspaceId.ToString())], expires: DateTime.UtcNow.AddMinutes(5),
             signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256)));
         http.DefaultRequestHeaders.Authorization = new("Bearer", Token(owner));
         var first = await http.GetFromJsonAsync<BookmarkDto[]>(BrowserApiRoutes.Bookmarks);
@@ -269,7 +305,35 @@ internal static class OptimizationChecks
         TestAssert.True(!System.Text.Encoding.UTF8.GetString(file.Data).Contains("http.test"), "No plain URLs in backup");
         if (destination.HasValue && recipient.HasValue)
             await BusinessTransferChecks.SendAsync("bookmarks", file.Data, recoveryFile, destination.Value, recipient.Value);
-        repo.ClearBookmarks(owner);
+        using var retired = await http.DeleteAsync(BrowserApiRoutes.Bookmarks);
+        TestAssert.Equal(HttpStatusCode.MethodNotAllowed, retired.StatusCode, "Bulk deletion must require review");
+        using var preview = await http.PostAsync(BrowserApiRoutes.RemovalReview, null);
+        preview.EnsureSuccessStatusCode();
+        var review = (await preview.Content.ReadFromJsonAsync<BookmarkRemovalReview>())!;
+        TestAssert.True(review.Count == 549 && preview.Headers.CacheControl?.NoStore == true &&
+            !(await preview.Content.ReadAsStringAsync()).Contains("http.test"), "Review leaked or skipped rows");
+        var removal = new BookmarkRemovalRequest(review, BookmarkRemovalReview.Target);
+        async Task Conflict(BookmarkRemovalRequest request)
+        {
+            using var rejected = await http.PostAsJsonAsync(BrowserApiRoutes.RemovalApply, request);
+            TestAssert.True(rejected.StatusCode == HttpStatusCode.Conflict, "Unapproved deletion");
+        }
+        await Conflict(removal with { ConfirmedDataId = "proxy.subscriptions" });
+        await Conflict(removal with { Review = review with { Count = 1 } });
+        await Conflict(removal with { Review = review with { Proof = "invalid" } });
+        await Conflict(removal with { Review = review with { ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1) } });
+        var savedSession = sessionId;
+        sessionId = Guid.NewGuid();
+        http.DefaultRequestHeaders.Authorization = new("Bearer", Token(owner));
+        await Conflict(removal);
+        sessionId = savedSession;
+        http.DefaultRequestHeaders.Authorization = new("Bearer", Token(owner));
+        using var removed = await http.PostAsJsonAsync(BrowserApiRoutes.RemovalApply, removal);
+        removed.EnsureSuccessStatusCode();
+        TestAssert.Equal(new BookmarkRemovalReceipt(review.PlanId, review.DataId, 549),
+            (await removed.Content.ReadFromJsonAsync<BookmarkRemovalReceipt>())!, "Reviewed account removal");
+        await Conflict(removal);
+        Console.WriteLine("PASS reviewed bookmark removal, 549 records, session binding, confirmation and replay refusal.");
         http.DefaultRequestHeaders.Authorization = new("Bearer", Token(other));
         using var foreign = await http.PostAsJsonAsync(BrowserApiRoutes.Restore, file);
         TestAssert.True(foreign.StatusCode == HttpStatusCode.Conflict && repo.SnapshotBookmarks(other).Count == 0, "Cross-user restore blocked even with matching key");
@@ -289,7 +353,8 @@ internal static class OptimizationChecks
             {
                 (HttpMethod.Put, BrowserApiRoutes.Settings),
                 (HttpMethod.Post, BrowserApiRoutes.Backup), (HttpMethod.Post, BrowserApiRoutes.Restore),
-                (HttpMethod.Post, BrowserApiRoutes.BookmarksCreate), (HttpMethod.Delete, BrowserApiRoutes.BookmarksClear),
+                (HttpMethod.Post, BrowserApiRoutes.BookmarksCreate), (HttpMethod.Post, BrowserApiRoutes.RemovalReview),
+                (HttpMethod.Post, BrowserApiRoutes.RemovalApply),
                 (HttpMethod.Delete, BrowserApiRoutes.Bookmarks + "/" + first[0].Id),
                 (HttpMethod.Post, BrowserApiRoutes.HistoryCreate), (HttpMethod.Delete, BrowserApiRoutes.HistoryClear),
                 (HttpMethod.Delete, BrowserApiRoutes.History + "/" + Guid.NewGuid())

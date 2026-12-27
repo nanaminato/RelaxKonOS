@@ -44,8 +44,11 @@ public sealed class BrowserClient : IBrowserData
     public Task<BrowserRestoreResult> RestoreBookmarksAsync(BrowserBackup backup, CancellationToken ct = default) =>
         SendAsync<BrowserRestoreResult>(HttpMethod.Post, BrowserApiRoutes.Restore, body: backup, ct: ct);
 
-    public Task ClearBookmarksAsync(CancellationToken ct = default) =>
-        DeleteAsync(BrowserApiRoutes.BookmarksClear, ct);
+    public Task<BookmarkRemovalReview> ReviewBookmarkRemovalAsync(CancellationToken ct = default) =>
+        SendAsync<BookmarkRemovalReview>(HttpMethod.Post, BrowserApiRoutes.RemovalReview, ct: ct);
+
+    public Task<BookmarkRemovalReceipt> RemoveBookmarksAsync(BookmarkRemovalRequest request, CancellationToken ct = default) =>
+        SendAsync<BookmarkRemovalReceipt>(HttpMethod.Post, BrowserApiRoutes.RemovalApply, body: request, ct: ct);
 
     public Task<IReadOnlyList<HistoryEntryDto>> ListHistoryAsync(int offset = 0, int limit = BrowserQueryLimits.DefaultPageSize, CancellationToken ct = default)
         => SendAsync<IReadOnlyList<HistoryEntryDto>>(HttpMethod.Get, BrowserApiRoutes.History + $"?offset={BrowserQueryLimits.Offset(offset)}&limit={BrowserQueryLimits.PageSize(limit)}", ct: ct);

@@ -51,6 +51,20 @@ def api(route, method="GET", body=None, expected=200, headers=None, raw=False):
     return request("/api/v1.0/" + route, method, None if body is None else json.dumps(body), expected, headers, raw)
 
 
+def remove_reviewed_bookmarks(count):
+    path = "browser/bookmarks"
+    review = api(path + "/removal/review", "POST")
+    assert review["count"] == count and review["dataId"] == "browser.bookmarks"
+    assert set(review) == {"planId", "dataId", "count", "expiresAt", "proof"}
+    apply = path + "/removal/apply"
+    request = dict(review=review, confirmedDataId="browser.bookmarks")
+    api(apply, "POST", dict(request, confirmedDataId="proxy.subscriptions"), 409)
+    assert api(apply, "POST", request) == dict(planId=review["planId"], dataId="browser.bookmarks", removed=count)
+    api(apply, "POST", request, 409)
+    assert not api(path)
+    print("PASS reviewed bookmark removal, unrelated confirmation refused and replay blocked", count, flush=True)
+
+
 class Terminal:
     """SignalR JSON over long polling. All requests use the verified local socket."""
     def __init__(self, root="/hubs/terminals"):
@@ -214,7 +228,7 @@ if sys.argv[4] == "transfer":
     assert next(r for r in rows if r["url"] == keep)["title"] == "Keep mine"
     assert not api("browser/history")
     print("PASS transferred 549 bookmarks across hosts, conflict preserved, replay and history isolation", flush=True)
-    assert api(bookmarks, "DELETE") == {"removed": 549} and not api(bookmarks)
+    remove_reviewed_bookmarks(549)
     sys.exit(0)
 if desktop:
     signal.alarm(100)
@@ -278,7 +292,13 @@ if sys.argv[4] in ("bookmark-keep", "bookmark-release"):
     else:
         created = json.loads(record.read_bytes())
         assert api(route) == [created] and created["url"] == fixture["url"]
-        api(route + "/" + created["id"], "DELETE", expected=204)
+        review = api(route + "/removal/review", "POST")
+        api(route, "DELETE", expected=405)
+        api(route, "POST", dict(fixture, title="Updated after review"), 201)
+        api(route + "/removal/apply", "POST", dict(review=review, confirmedDataId=review["dataId"]), 409)
+        assert api(route)[0]["title"] == "Updated after review"
+        print("PASS stale bookmark review refused after title-only change", flush=True)
+        remove_reviewed_bookmarks(1)
         assert not api(route)
         print("PASS same bookmark after retained reinstall, explicitly removed by current controller", flush=True)
     sys.exit(0)
@@ -439,14 +459,15 @@ if restoring:
     api("browser/settings", "PUT", api("browser/settings"), 403)
     api(bookmarks, "POST", example, 403)
     api(bookmarks + "/" + restored[0]["id"], "DELETE", expected=403)
-    api(bookmarks, "DELETE", expected=403)
+    api(bookmarks + "/removal/review", "POST", expected=403)
+    api(bookmarks + "/removal/apply", "POST", {}, 403)
     api(bookmarks + "/backup", "POST", expected=403)
     api(bookmarks + "/restore", "POST", saved, 403)
     api(history, "POST", example, 403)
     api(history + "/" + str(uuid.uuid4()), "DELETE", expected=403)
     api(history, "DELETE", expected=403)
     assert api(bookmarks) == restored and not api(history)
-    print("PASS previous controller retained three browser reads and lost nine management actions", flush=True)
+    print("PASS previous controller retained three browser reads and lost ten management actions", flush=True)
     api(peer_route, expected=404)
     assert api(first_route)["rootPath"] == str(folder)
     print("PASS takeover preserves authorized reads, denies former control and isolates Git references", flush=True)
@@ -509,7 +530,7 @@ saved = api(bookmarks + "/backup", "POST")
 sealed = base64.b64decode(saved["data"], validate=True)
 assert b"example.test" not in sealed and b"past.test" not in sealed
 backup_file.write_bytes(sealed)
-api(bookmarks, "DELETE")
+remove_reviewed_bookmarks(1)
 api(history, "DELETE")
 damaged = json.loads(sealed)
 damaged["Manifest"]["CreatedAtUtc"] = "2024-01-01T00:00:00Z"
@@ -532,7 +553,7 @@ assert api(bookmarks + "/restore", "POST", saved) == dict(added=0, preserved=1)
 assert api(bookmarks)[0]["title"] == "New title" and not api(history)
 print("PASS Browser history disabled, tampering, missing/wrong key, restore and conflict preservation", flush=True)
 # Clear only the synthetic fixture so later unrelated purge guards remain independently testable.
-assert api(bookmarks, "DELETE") == {"removed": 1} and not api(bookmarks)
+remove_reviewed_bookmarks(1)
 for restricted in ("docker/inventory", "gateway-proxy/squid/native/status", "firewall/rules"):
     api(restricted, expected=403)
 print("PASS LinuxUser denies Docker, native Squid and Firewall", flush=True)

@@ -238,7 +238,8 @@ Server MVC（`AddControllers().AddJsonOptions`）与 SignalR（`AddSignalR().Add
 | GET    | `/api/v1.0/browser/bookmarks`      | query: `offset`、`limit`、`url`（可选，精确匹配） | `BookmarkDto[]`        | JWT |
 | POST   | `/api/v1.0/browser/bookmarks`      | `CreateBookmarkRequest`        | `BookmarkDto`（201）     | JWT |
 | DELETE | `/api/v1.0/browser/bookmarks/{id}` | —                              | 204                    | JWT |
-| DELETE | `/api/v1.0/browser/bookmarks`      | —                              | `{ removed }`          | JWT |
+| POST | `/api/v1.0/browser/bookmarks/removal/review` | — | `BookmarkRemovalReview`，含计划号、目标、总数、到期时间和受保护的证明 | BrowserManage |
+| POST | `/api/v1.0/browser/bookmarks/removal/apply` | `BookmarkRemovalRequest`，提交原 review 及 confirmedDataId 为 browser.bookmarks | `BookmarkRemovalReceipt`，含计划号、目标和删除数量，内容或会话变化时返回 409 | BrowserManage |
 | GET    | `/api/v1.0/browser/history` | query: `offset`（默认 0）、`limit`（默认 100，上限 500） | `HistoryEntryDto[]`    | JWT |
 | POST   | `/api/v1.0/browser/history`        | `CreateHistoryEntryRequest`    | `HistoryEntryDto`（201） | JWT |
 | DELETE | `/api/v1.0/browser/history/{id}`   | —                              | 204                    | JWT |

@@ -393,7 +393,7 @@ internal static class BrowserChecks
             {
                 prompts++;
                 Check(title == model.Text.Get("browser.clear_" + key)
-                    && message == model.Text.Get("browser.confirm_clear_" + key) && !message.StartsWith("browser.")
+                    && message == (bookmarks ? model.Text.Format("browser.confirm_clear_bookmarks", 150) : model.Text.Get("browser.confirm_clear_history")) && !message.StartsWith("browser.")
                     && action == model.Text.Get("browser.clear"), "Confirmation identifies the collection.");
                 return Task.FromResult(allow);
             };
@@ -651,7 +651,16 @@ internal sealed class BrowserFixtureClient : IBrowserData
     }
     public Task DeleteBookmarkAsync(Guid id, CancellationToken ct = default) { Bookmarks.RemoveAll(x => x.Id == id); return Task.CompletedTask; }
     public Task DeleteHistoryAsync(Guid id, CancellationToken ct = default) { History.RemoveAll(x => x.Id == id); return Task.CompletedTask; }
-    public Task ClearBookmarksAsync(CancellationToken ct = default) { Bookmarks.Clear(); return Task.CompletedTask; }
+    public Task<BookmarkRemovalReview> ReviewBookmarkRemovalAsync(CancellationToken ct = default) =>
+        Task.FromResult(new BookmarkRemovalReview("test", BookmarkRemovalReview.Target, Bookmarks.Count,
+            DateTimeOffset.UtcNow.AddMinutes(1), "proof"));
+    public Task<BookmarkRemovalReceipt> RemoveBookmarksAsync(BookmarkRemovalRequest request, CancellationToken ct = default)
+    {
+        if (request.ConfirmedDataId != BookmarkRemovalReview.Target || request.Review.Count != Bookmarks.Count)
+            throw new InvalidOperationException();
+        Bookmarks.Clear();
+        return Task.FromResult(new BookmarkRemovalReceipt(request.Review.PlanId, request.Review.DataId, request.Review.Count));
+    }
     public Task<BrowserBackup> BackupBookmarksAsync(CancellationToken ct = default) => Task.FromResult(new BrowserBackup([1, 2, 3]));
     public Task<BrowserRestoreResult> RestoreBookmarksAsync(BrowserBackup backup, CancellationToken ct = default)
     {

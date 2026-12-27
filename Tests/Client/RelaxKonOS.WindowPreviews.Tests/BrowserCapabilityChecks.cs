@@ -41,7 +41,9 @@ internal static class BrowserCapabilityChecks
         var browser = new BrowserClient(http, auth);
         session.Role = DeviceRole.Observer;
         await browser.ListBookmarksAsync();
-        await RejectAsync(() => browser.ClearBookmarksAsync());
+        await RejectAsync(() => browser.ReviewBookmarkRemovalAsync());
+        await RejectAsync(() => browser.RemoveBookmarksAsync(new(new("x", BookmarkRemovalReview.Target,
+            1, DateTimeOffset.UtcNow.AddMinutes(1), "proof"), BookmarkRemovalReview.Target)));
         await RejectAsync(() => browser.BackupBookmarksAsync());
         await RejectAsync(() => browser.RestoreBookmarksAsync(new BrowserBackup([1])));
         if (wire.Requests != 1) throw new InvalidOperationException("Observer request reached the network.");

@@ -476,10 +476,22 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
     {
         try
         {
-            if (!HasBookmarks || ConfirmClearAsync is not { } confirm ||
-                !await confirm(Text.Get("browser.clear_bookmarks"), Text.Get("browser.confirm_clear_bookmarks"), Text.Get("browser.clear")))
+            if (!HasBookmarks || ConfirmClearAsync is not { } confirm) return;
+            var review = await _client.ReviewBookmarkRemovalAsync();
+            if (review.DataId != BookmarkRemovalReview.Target || review.Count <= 0 ||
+                !await confirm(Text.Get("browser.clear_bookmarks"), Text.Format("browser.confirm_clear_bookmarks", review.Count),
+                    Text.Get("browser.clear"))) return;
+            if (review.ExpiresAt <= DateTimeOffset.UtcNow)
+            {
+                StatusText = Text.Ref("browser.status.review_expired");
                 return;
-            await _client.ClearBookmarksAsync();
+            }
+            var receipt = await _client.RemoveBookmarksAsync(new(review, BookmarkRemovalReview.Target));
+            if (receipt.PlanId != review.PlanId || receipt.DataId != review.DataId || receipt.Removed != review.Count)
+            {
+                StatusText = Text.Ref("browser.status.review_expired");
+                return;
+            }
             ++_bookmarkGeneration;
             Bookmarks.Clear();
             _bookmarkOffset = 0;
