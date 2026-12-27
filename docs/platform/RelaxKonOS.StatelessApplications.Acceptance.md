@@ -188,7 +188,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | B | Firewall | LinuxUser 403。系统版 08 原生读取和旧直写路由退役通过。42 版私有 UFW 已验外部重排失效、同条件异动作拒绝、合成管理连接断开及外部恢复。79 版已退役独立状态读取。80 版已拒绝 12 个旧 Helper 指令，97–98 验证回执查询和无执行器时的拒绝。221 版隔离环境实测规则台账异常阻止模块停用与清空。产品条件执行器和自动恢复待验 |
 | B | Tailscale | 23 版 LinuxSystem 已切换原生状态契约，本机和 2 个对端与 CLI 一致。Windows 独立进程的真实管道读取通过。30 版已切换生产评审，31 版移除旧模块方法并修复回执重开，在 Ubuntu 验证缺独立控制台拒绝与旧请求退役。真实写入和挑战待验 |
 | B | FileServices | 系统版 SMB 服务未运行、445 未监听，共享观察为 unavailable，不能判为零共享。39–40 版另在私有 systemd 下通过外部共享备注发布、回执恢复、重载失败补偿和 SMB3 实际读写核对。185 版在相同隔离方式下通过授权读写切换、实际 SMB3 传输及失败补偿。91 版拒绝显式移除 SMB。Windows 11 另通过一次性 Helper 外部备注、共享创建和 ACL 切换实测，194 轮增加了真实 SQLite 台账与托管备注恢复。Windows 系统版另验证了删除范围重叠拒绝与无关共享保留。Linux 系统版 193 已核对静态共享重叠、配置替换拒绝及独立共享清空后读写。227 版验证 Windows 系统服务创建与修改、实际读写、两次登录交接与清空重装后独立共享的重新发现。删除定义与移除 SMB 均只验拒绝 |
-| B | WebServers | 35 版 LinuxSystem 已通过 PAM 与 Helper 原生配置读取。私有 systemd 验证未登记站点、越界链接拒绝、外部编辑与重载前后实际流量。37 版通过限定域名发布、重复提交与中断回查。38 版验证旧站点路由退役、受管发布与漂移保护。184 版已测回环端口在线切换与失败恢复。213 版 LinuxSystem 静态 HTTPS 域名和端口变更、SNI 指纹、错误响应回滚通过。215 版 LinuxSystem 完成在线候选、回滚与停服候选的中断核对、同内容文件替换拒绝和独立冲突回执复验。216 版 LinuxSystem 完成桌面与 Android 模拟器双向端口变更、回执读取和旧控制端撤权复验。217 版在上述跨端复验之外通过 LinuxSystem 受管实例八项操作和受管发布的交接撤权检查。安装后刷新旧令牌和注销复验通过。231 版 LinuxSystem 验证原生站点主备证书切换、交接撤权、在线及停服中断核对。LinuxUser 按宿主模式禁用该组接口。232 版 WindowsSystem 验证两个未登记站点、外部改名与重载、停服 SCM 读取及清空后独立 Nginx 保留。Windows 原生写入未验。外部监听、策略外证书部署和受管发布持久回执未验 |
+| B | WebServers | 35 版 LinuxSystem 已通过 PAM 与 Helper 原生配置读取。私有 systemd 验证未登记站点、越界链接拒绝、外部编辑与重载前后实际流量。37 版通过限定域名发布、重复提交与中断回查。38 版验证旧站点路由退役、受管发布与漂移保护。184 版已测回环端口在线切换与失败恢复。213 版 LinuxSystem 静态 HTTPS 域名和端口变更、SNI 指纹、错误响应回滚通过。215 版 LinuxSystem 完成在线候选、回滚与停服候选的中断核对、同内容文件替换拒绝和独立冲突回执复验。216 版 LinuxSystem 完成桌面与 Android 模拟器双向端口变更、回执读取和旧控制端撤权复验。217 版在上述跨端复验之外通过 LinuxSystem 受管实例八项操作和受管发布的交接撤权检查。安装后刷新旧令牌和注销复验通过。231 版 LinuxSystem 验证原生站点主备证书切换、交接撤权、在线及停服中断核对。LinuxUser 按宿主模式禁用该组接口。232 版 WindowsSystem 验证两个未登记站点、外部改名与重载、停服 SCM 读取及清空后独立 Nginx 保留。[311 版 WindowsSystem](#nginx-live-311)已验停服及在线域名和端口写入、回执中断与清空重装。LinuxSystem 233 版已验受管发布持久回执。外部监听、策略外证书部署和 Windows 在线 TLS 未验 |
 | B | Databases | 228 版隔离 LinuxSystem 通过实际 Core 与停服执行器切换、强停后按原操作核对和防重放。223 版隔离 LinuxSystem 验证 PostgreSQL 18.7 跨时段和替换策略拒绝、停服备份、恢复及在线接回。宿主系统版 PostgreSQL 未发现实例，MySQL 发现一个运行中的原生实例，缺凭据未测连接。结果与 systemd 一致。28 版已在隔离的 PostgreSQL 18.7 实例验证停服自动备份、独立恢复、行和权限对照。112 版在同宿主第二个干净容器恢复数据和授权。199 轮已实测跨机离线恢复 PostgreSQL 普通表，未转移账号和授权。完整实例异机恢复待验 |
 | B | Squid | Ubuntu [隔离解析与真实流量](../../Tests/Server/run-squid-isolated-linux.sh) 200、403、407。LinuxUser 未登录 401，登录后 403。隔离进程重载、补偿和两处中断已验。34 版真实 PAM、Helper、systemd 重载、密钥缺失与三种回执重开通过。239 至 240 版已验主配置替换后强停 Helper、两种管理员结案和[桌面与 Android 交接](#240-版-squid-跨端控制权交接)。断电恢复待验 |
 | B | Tunnels | Ubuntu systemd 临时实例的真实 Helper IPC、服务换代与 A/B 流量切换通过。44 版已验真实 FRP 独立流量、显式卸载、保留配置和中断重试。46 版已验按实例授权、绑定和撤销。48 版验回环端口受审切换、补偿及 Core 强停回查。Windows SCM、外部后端与 Helper 掉电恢复待验 |
@@ -4276,3 +4276,37 @@ Windows 11 Home x64 隔离虚拟机。按[上轮方式](#windows-expiry-307)复�
 | docker310-check.log | `a954581421bd01b7c014c0af88a72e87461cdcd058823ecaf62eab4c0572adc6` |
 | build-linux310.log | `bf42b5d02bc1ed9f2db8a1ab08beed730ecbb5fc63d12c7c374aa18155a6d639` |
 | journal310-docker.log | `2f05833d0007bc1b413df7354dc63207ec6967691110f9250fff19ef08f63332` |
+
+<a id="nginx-live-311"></a>
+### 311 版 · Windows 系统版独立 Nginx 在线改名、切换端口和中断核查
+
+Windows 11 Home x64 隔离虚拟机。使用 `a461d4e82` 的 Windows 系统包，因正式 Helper 增加在线授权、进程观察、重载和恢复，需要部署包含 Helper 的完整版本。Server 311 SHA-256 为 `2af5c9a0787f7bac8763e125d5e4ce2278e3ce1d7c7b6a1b25455dde3a1a2d5c`。独立 Nginx 1.30.6 归档 SHA-256 为 `c6ee35edb0a861063323f709192ae50d1eefaf2ea7d00678bd2b22d8542dc61e`。本机先通过 `--nginx-native-only` 和 `--nginx-windows-reload-only`，同一进程树的 Job 和独立枚举识别相同的工作进程，换代后旧证明失效。
+
+使用 [WindowsSmbServiceAcceptance.ps1](../../Tests/Deployment/WindowsSmbServiceAcceptance.ps1) 的原生 Nginx 分支，提供临时系统版的安装号、固定归档、`-ConfirmMachineChanges -ExerciseNativeNginxWrites`。按 `9476ec2e5` 的[测试脚本](../../Tests/Deployment/WindowsNativeNginxAcceptance.ps1)先验普通账号，再加 `-ExerciseManagement -ExerciseNativeNginxRecovery -ConfirmNativePurgeAndReinstall -BundlePath` 和解包目录，验管理员及清空重装。重装后用 `dac9d8c41` 的测试脚本重复管理员检查，去掉平台清空和包路径参数。
+
+普通账号写入在创建密钥或回执前被拒。没有在线授权、程序摘要不符、配置漂移、工作进程被外部重载替换或 HTTP 响应漂移时，均未按旧评审写入。下表的在线操作均核实两个端口各三个 Host、主进程不变、配置字节及 ACL、按原号重放及查询回执不再次换代。
+
+| 变更 | 操作号 | 主进程 | 工作进程 |
+| --- | --- | --- | --- |
+| first → second | `095a6563-94b0-4920-966c-1dda8007f281` | 3652 | 6072 → 1180 |
+| 18280 → 18281 | `508ed797-0773-4d2c-a7d2-69f34e88073d` | 3652 | 1180 → 7520 |
+| 重装后中断核查再切回 first | `ed191446-9f4f-47c3-a586-f8490d435795` | 4468 | 3044 → 2144 |
+| 再次改为 second | `63944839-96f2-422c-92b1-e09f69f0bc9f` | 4468 | 2144 → 3364 |
+| 再次切至 18281 | `2505ebfd-7ef1-42ef-a4d8-cc54276cce10` | 4468 | 3364 → 3680 |
+
+停服变更中断后，清空计划 `uplan-c588f216474242c99ef210d6c2aac927` 五步完成，独立服务定义、程序、配置、策略、密钥及未决快照保留。重装身份 `rki-9d8ba2dbd3857b220347e6c6630f684a` 无法沿用旧会话或读取旧回执。本机核对操作 `17179efe-5927-4ffa-8237-1a2ea4aed214` 后恢复写入。
+
+在线改名操作 `6366d164-1989-4666-b460-78f8db951908` 完成重载后中断最终回执创建。Helper 从 7916 换至 4484，Core 6428 未变。重试显示待核查，其他写入被拒。故意改变响应时本机核查失败，恢复响应后确认候选。工作进程 3044 未变，回执只确认当前探测，未推断历史重载结果。最后按计划 `uplan-4de2c3ed08c64ce38910a54d50104f82` 清空，临时账号、Nginx、服务及目录均已移除。
+
+范围限于单主进程、单工作进程和已授权的静态回环 HTTP。未验主进程退出后的结案、外部监听、Windows 个人版、在线 TLS 或整机断电。311 版未实测候选路由错误后的回滚。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| nginx311-worker.log | `136f419e77d681df78699ab12fb380edbd7b821769dae9c07c39b9051dceeac6` |
+| build-win311.log | `ae1766f840a2de389762e5554f2b3755f5e5a29ddd15b20d360dba1a17675e66` |
+| nginx311-evidence.log | `4855ad52b6521da121111a6fe408dabb91c69db311fcd0df4bef5348b615793a` |
+| nginx311-live.log | `761fb4381340fb36ce3dfcdbf31747b840a7895fe5ee7a53db75eb6a303c4843` |
+| nginx311-status7.log | `0f5a43390e12d5e46629da0393a5fb64e9c83153227797a901f0c7874ae06603` |
+| nginx311-recovery.log | `6fccf404762eb0efae2d3ce08523d2829dcfce4885f3ed36ef6bc101a3db23fe` |
+| nginx311-remove.log | `5ae062c669051396cada7e81290af717cb5d46dd2e726dc62280c57a1199a2dd` |
+| nginx311-clean.log | `a2824e8d2fa8baea75da3f9ba482f718b6efc85ed071575f7dc2c62488d13b80` |
