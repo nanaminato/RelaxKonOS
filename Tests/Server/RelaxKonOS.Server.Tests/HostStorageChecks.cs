@@ -404,6 +404,8 @@ private static void VerifyPurgeLedgers(string root, Action<bool>? checkCli = nul
 
     checkCli?.Invoke(true);
     var before = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+    Reject(certificate, history.Replace("}]", ""","pendingAttempt":{"maximumAttempts":1,"baseDelayMinutes":5}}]"""), "certificates.operations");
+    Reject(certificate, history.Replace("}]", ""","pendingAttempt":{"maximumAttempts":0}}]"""), "certificates.operations");
     Reject(certificate, history.Replace("}]", ""","nginxRenewal":{"version":"pending"}}]"""), "certificates.operations");
     Reject(certificate, history.Replace("}]", ""","revocation":{"version":"pending","sha256":"pending"}}]"""), "certificates.operations");
     Reject(certificate, JsonSerializer.Serialize(new[] { cert, cert }), "certificates.operations");

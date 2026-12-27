@@ -296,6 +296,24 @@ internal static class CertificateOperationReplayChecks
                     "Retry policy changed, operation repeated or attempt not settled.");
                 await reopened.StopAsync(default);
             }
+
+            // A matching primary key is not enough to accept an unrelated receipt.
+            await File.WriteAllBytesAsync(path, pending);
+            sql.CommandText = "UPDATE certificate_renewal_attempts SET certificate_id=$foreign;";
+            sql.Parameters.AddWithValue("$foreign", Guid.NewGuid().ToString("D"));
+            TestAssert.Assert(sql.ExecuteNonQuery() == 1, "Missing committed attempt.");
+            var prior = leases.RecoveryRequired;
+            using var conflict = Open();
+            await conflict.StartAsync(default);
+            TestAssert.Assert(leases.RecoveryRequired > prior && CertificateOperationStore.ReadPending(env).Single() == started.OperationId &&
+                CertificateOperationStore.SettledRenewalsForPurge(path, out _) == null && calls == 1,
+                "Conflicting attempt evidence was overwritten or released.");
+            try
+            {
+                await conflict.StopAsync(default);
+                throw new InvalidOperationException("Conflicting receipt was accepted.");
+            }
+            catch (InvalidDataException error) when (error.Message == "Renewal attempt identity mismatch.") { }
         }
         finally
         {
