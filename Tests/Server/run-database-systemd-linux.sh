@@ -4,7 +4,11 @@
 # postgresql-16, mysql-server-core-8.0 and mysql-client-core-8.0. Do not bind host data.
 set -euo pipefail
 modules=
-if [[ ${1:-} == --modules ]]; then
+personal=false
+if [[ ${1:-} == --personal ]]; then
+    personal=true
+    shift
+elif [[ ${1:-} == --modules ]]; then
     modules=$(realpath -e "$2")
     shift 2
 fi
@@ -33,6 +37,13 @@ done
 chroot "$root" usermod -aG sudo rktest
 printf 'auth required pam_unix.so\naccount required pam_unix.so\n' >"$root/etc/pam.d/relaxkonos"
 cp "$(dirname "$0")"/{squid-systemd-live.py,database-systemd-live.py} "$root/opt/"
+if [[ $personal == true ]]; then
+    test -x "$root/usr/bin/curl"
+    test -x "$release/../../deployment/user/relaxkon"
+    cp "$(dirname "$0")/database-user-live.py" "$root/opt/"
+    cp -R "$release/../.." "$root/opt/user-bundle"
+    chroot "$root" gpasswd -d rktest sudo >/dev/null
+fi
 if [[ -n $modules ]]; then
     test -x "$root/usr/bin/sudo"
     test -x "$root/opt/server/module-host/RelaxKonOS.ServerModuleHost"

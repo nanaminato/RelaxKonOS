@@ -311,19 +311,24 @@ os.chown(orphan, 1101, 1101)
 profiles = []
 
 
-def seal(engine, name, identity, service=None, bad=False, missing=False, foreign=False):
+def sealed_profile(engine, name, identity, service, owner, directory, settings, account, bad=False, foreign=False):
     pg = engine == 'postgresql'
-    binding = dict(SubjectId=str(uuid.uuid4()) if foreign else claims['sub'], WorkspaceId=claims['workspace_id'],
+    binding = dict(SubjectId=str(uuid.uuid4()) if foreign else owner['sub'], WorkspaceId=owner['workspace_id'],
                    Name=name, Engine=engine, NativeIdentity=service)
     login = dict(Host='127.0.0.1', Port=5432 if pg else 3306, Database='postgres' if pg else 'acceptance',
                  Username='rkreader', Password=secrets.token_hex(24) if bad else secret, ServerIdentity=identity)
-    sealed = subprocess.run([server/'RelaxKonOS.Server', 'database-observation-seal'], cwd=server,
-                            env=dict(env, HOME=str(orphan if missing else data)), user=1101, group=1101, extra_groups=[],
+    sealed = subprocess.run([directory/'RelaxKonOS.Server', 'database-observation-seal'], cwd=directory,
+                            env=settings, user=account, group=account, extra_groups=[],
                             input=json.dumps(dict(Binding=binding, Login=login)), text=True, capture_output=True, timeout=20)
     assert sealed.returncode == 0 and secret not in sealed.stdout + sealed.stderr, ('seal', name, sealed.returncode)
     profile = json.loads(sealed.stdout)
     assert 'Password' not in profile and profile.get('Protected')
-    profiles.append(profile)
+    return profile
+
+
+def seal(engine, name, identity, service=None, bad=False, missing=False, foreign=False):
+    profiles.append(sealed_profile(engine, name, identity, service, claims, server,
+                                   dict(env, HOME=str(orphan if missing else data)), 1101, bad, foreign))
 
 
 seal('postgresql', 'local-pg', pgid, 'linux/postgresql/16/main')
@@ -397,6 +402,12 @@ catalog('mysql', mm[native], 'sample')
 request = catalog('postgresql', pp['pinned'], 'public.acceptance')
 verify_data()
 check('TLS PostgreSQL and MySQL native profiles and explicit PostgreSQL endpoint returned only granted table metadata')
+
+if Path('/opt/database-user-live.py').is_file():
+    stop()
+    exec(compile(Path('/opt/database-user-live.py').read_bytes(), 'database-user-live.py', 'exec'))
+    check('systemd database acceptance')
+    raise SystemExit(0)
 
 if Path('/opt/database-module-live.py').is_file():
     exec(compile(Path('/opt/database-module-live.py').read_bytes(), 'database-module-live.py', 'exec'))

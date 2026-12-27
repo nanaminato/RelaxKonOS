@@ -260,3 +260,15 @@ bash Tests/Server/run-database-systemd-linux.sh --modules "$private/modules" "$n
 ```
 
 [The private boot](../Server/database-module-live.py) creates a temporary signing key, authorizes only the database module in the test source and removes the key after signing. The test source exercises the official-provider policy inside the disposable root only. Production trust is unchanged. The fixture checks HTTP uploads, plans, exact receipts, startup adoption, explicit stop and restart, concurrent reads during online updates, stale references, and catalog reads after a health-check rollback. It keeps Core and Helper running throughout the online operations. It then restarts Core and Helper, checks the active package and all persisted receipts, revokes trust for the active digest, and verifies that regranting trust requires a new generation and a fresh SQL test. Supply the optional SSH client directory after the three positional arguments to exercise desktop reads against the restored module. Never install the unhealthy fixture on an operational host.
+
+### Linux personal installation with native SQL
+
+Use the same disposable Ubuntu root with curl, the normal PAM login stack and the complete unpacked Linux release. Keep the bundled launcher executable.
+
+```sh
+bash Tests/Server/run-database-systemd-linux.sh --personal "$nspawn" "$release/payload/linux" "$private/base"
+```
+
+[The personal test](../Server/database-user-live.py) starts after the System Mode SQL checks, in the same private boot. It stops both Core and Helper, starts systemd user sessions for PAM and runs the shipped installer under a fresh account outside the sudo group. It uses separate XDG directories, disables Guardian and verifies the process owner and installation path on each login. Append the optional SSH client directory to exercise the Windows desktop against the first personal installation.
+
+The test harness supplies the sealed database settings in the Server environment on every start, including after both kinds of removal. Retaining data preserves the installation, user, workspace and access to both catalogs after a new connection test. Deleting data changes the installation and login scope. The previous bearer token, encrypted profile bindings and connection can no longer authorize access. Explicitly sealing new profiles restores access. The three uninstall receipts and four original SQL processes and marker rows are checked independently. This run does not require an installed system Helper for personal mode or a persistent database service on the host.
