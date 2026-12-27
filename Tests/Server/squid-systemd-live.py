@@ -632,6 +632,18 @@ with open('/opt/reload-phases', 'a') as f:
     assert len(handshakes) >= 36 and set(handshakes) == {'.'}, 'expected fresh TLS handshakes'
     assert not any(Path('/run').glob('nginx-check-*'))
     check('HTTPS both port changes preserved TLS directives, same master, six SNI leaf and body checks, replay')
+    if Path('/opt/nginx-clients').is_dir():
+        import runpy
+        def verify_client(port):
+            assert service('show','-p','MainPID','--value') == pid
+            assert target.read_bytes() == original.replace(b'127.0.0.1:18084', f'127.0.0.1:{port}'.encode())
+            for listener in (18084, 18085):
+                https(policy['First'], site if port == listener else control, listener)
+                https(policy['Second'], control, listener)
+                https(policy['DefaultHost'], control, listener)
+            check(f'client handoff: exact bytes, stable master and six TLS routes, target port {port}')
+        runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients'](password, verify_client)
+        return
     # Exercise both interrupted publication and interrupted compensation on the selected transport.
     secure_interrupt = Path('/opt/nginx-https-interrupt').exists()
     if secure_interrupt:

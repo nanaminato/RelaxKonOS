@@ -87,6 +87,12 @@ if [[ $fixture == nginx || $fixture == samba ]]; then
         case ${4:-http} in
             http) ;;
             https) touch "$root/opt/nginx-https-interrupt" ;;
+            clients)
+                clients=$(realpath -e -- "$5")
+                [[ $clients =~ ^/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+$ ]]
+                [[ $(stat -c '%u:%a' "$clients") == "$SUDO_UID:700" ]]
+                cp "$(dirname "$0")/nginx_client_handoff.py" "$root/opt/"
+                ;;
             *) exit 64 ;;
         esac
         mkdir -m 0700 "$root/etc/nginx/tls"
@@ -103,6 +109,9 @@ if [[ $fixture == nginx || $fixture == samba ]]; then
 fi
 usr=/usr
 mounts=()
+if [[ $fixture == nginx && ${4:-} == clients ]]; then
+    mounts+=(--bind="$clients:/opt/nginx-clients")
+fi
 if [[ $fixture == samba ]]; then
     # Only the private mount namespace may combine the extracted files and read-only system libraries.
     test "$(readlink /proc/self/ns/mnt)" != "$(readlink /proc/1/ns/mnt)"
@@ -221,6 +230,7 @@ UNIT
 # Start only our fixture. The distribution squid.service is started inside the private boot.
 deadline=160
 if [[ $fixture == nginx ]]; then deadline=260; fi
+if [[ $fixture == nginx && ${4:-} == clients ]]; then deadline=450; fi
 if ! timeout -k 10 "$deadline" "$nspawn" --quiet --settings=no --machine="rk-squid-$RANDOM-$$" \
     --register=no --link-journal=no --resolv-conf=off --timezone=off --private-network --console=pipe \
     --directory="$root" --bind-ro="$usr:/usr" --bind-ro=/var/lib/dpkg "${mounts[@]}" --boot \

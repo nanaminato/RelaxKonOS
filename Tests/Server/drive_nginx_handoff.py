@@ -1,0 +1,119 @@
+"""Drive a prepared private Ubuntu nginx clients fixture over an authenticated SSH connection."""
+import re
+import select
+import shlex
+import socketserver
+import subprocess
+import threading
+import time
+import uuid
+
+# An ordinary stdio stream, with exactly one fixed destination per fixture.
+REMOTE_STREAM = """
+import os, select, socket, sys
+with socket.socket(socket.AF_UNIX) as stream:
+    stream.connect(sys.argv[1])
+    while True:
+        ready, _, _ = select.select([0,stream],[],[],90)
+        if not ready:
+            break
+        for source in ready:
+            data = os.read(0,65536) if source == 0 else stream.recv(65536)
+            if not data: sys.exit(0)
+            if source == 0:
+                stream.sendall(data)
+            else:
+                sys.stdout.buffer.write(data)
+                sys.stdout.buffer.flush()
+"""
+
+
+def exercise(ssh, root, desktop, adb, device):
+    if not re.fullmatch(r'/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+', root):
+        raise ValueError('Invalid private fixture directory')
+    if not re.fullmatch(r'emulator-[0-9]+', device):
+        raise ValueError('Use the dedicated emulator')
+    package = 'app.relaxkonos.mobile.statelesscheck'
+
+    class Stream(socketserver.BaseRequestHandler):
+        def handle(self):
+            with ssh.get_transport().open_session(timeout=10) as channel:
+                channel.exec_command('python3 -I -u -c ' + shlex.quote(REMOTE_STREAM) + ' ' + root + '/core.sock')
+                while True:
+                    readable, _, _ = select.select([channel, self.request], [], [], 90)
+                    if not readable:
+                        return
+                    for source in readable:
+                        try:
+                            data = source.recv(65536)
+                        except ConnectionResetError:
+                            return
+                        if not data:
+                            return
+                        (channel if source is self.request else self.request).sendall(data)
+
+    with ssh.open_sftp() as sftp, socketserver.ThreadingTCPServer(('127.0.0.1', 0), Stream) as relay:
+        relay.daemon_threads = True
+        threading.Thread(target=relay.serve_forever, daemon=True).start()
+        port = str(relay.server_address[1])
+        def mark(step):
+            with sftp.open(root + '/' + step, 'wx'):
+                pass
+        def verify(step):
+            mark(step)
+            for _ in range(200):
+                try:
+                    sftp.stat(root + '/' + step + '.verified')
+                    return
+                except FileNotFoundError:
+                    time.sleep(.1)
+            raise RuntimeError('Missing independent route evidence for ' + step)
+        try:
+            with sftp.open(root + '/login', 'rb') as login:
+                secret = login.read()
+            sftp.remove(root + '/login')
+            assert re.fullmatch(b'[0-9a-f]{64}', secret)
+            with subprocess.Popen([str(desktop), '--nginx-live-handoff', 'http://127.0.0.1:' + port + '/'],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+                try:
+                    proc.stdin.write(secret + b'\n')
+                    proc.stdin.flush()
+                    line = proc.stdout.readline().strip()
+                    if not line.startswith(b'verified '):
+                        # The client only reports the failed step and exception type.
+                        error = proc.stderr.read(200).decode(errors='replace')
+                        raise RuntimeError(error if re.fullmatch(r'Failed at [a-z ]+ \([A-Za-z]+\)\s*', error) else 'Desktop failed')
+                    operation = str(uuid.UUID(line.split()[1].decode())).encode()
+                    verify('desktop')
+                    print('PASS real desktop login, review, apply, receipt and TLS checks', flush=True)
+                    def shell(command, data=None):
+                        return subprocess.run([str(adb), '-s', device, 'shell', '-T', command], input=data,
+                                              capture_output=True, check=True, timeout=115).stdout
+                    shell("run-as " + package + " sh -c 'umask 077; mkdir -p files; cat > files/nginx-handoff'",
+                          secret + b'\n' + operation + b'\n')
+                    del secret
+                    result = shell('am instrument -w -e class app.relaxkonos.mobile.ui.manage.websites.NativeNginxHandoffTest'
+                                   ' -e nginxHandoffPort ' + port + ' ' + package + '.test/androidx.test.runner.AndroidJUnitRunner')
+                    if b'OK (1 test)' not in result:
+                        for row in result.decode(errors='replace').splitlines():
+                            row = row.strip()
+                            if row.startswith(('java.lang.IllegalStateException:', 'androidx.compose.ui.test.ComposeTimeoutException:',
+                                               'at app.relaxkonos.mobile.ui.manage.websites.NativeNginxHandoffTest')):
+                                print(row[:160], flush=True)
+                        raise RuntimeError('Android handoff failed')
+                    verify('android')
+                    print('PASS Android PAM, desktop receipt, Compose HTTPS change and TLS checks', flush=True)
+                    output, error = proc.communicate(b'handoff\n', timeout=45)
+                    if proc.returncode or not output.startswith(b'PASS desktop observed'):
+                        raise RuntimeError('Desktop observer check failed, exit ' + str(proc.returncode))
+                    print(output.decode().strip(), flush=True)
+                    verify('handoff')
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+                        proc.wait()
+        except Exception:
+            mark('abort')
+            raise
+        finally:
+            relay.shutdown()
