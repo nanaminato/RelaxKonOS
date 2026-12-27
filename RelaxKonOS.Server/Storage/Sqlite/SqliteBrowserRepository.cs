@@ -89,18 +89,58 @@ public sealed class SqliteBrowserRepository : IBrowserRepository
     private BookmarkInventory Inventory(Guid userId) => BookmarkInventory.Measure(
         _db.Bookmarks.AsNoTracking().Where(b => b.UserId == userId).OrderBy(b => b.Id).AsEnumerable());
 
-    bool IBrowserRepository.RemoveBookmarks(Guid userId, Func<BookmarkInventory, Func<int>, bool> execute)
+    // This host-local table contains completed operations only. Losing an HTTP
+    // response must not require another deletion or a persistent review secret.
+    private const string ReceiptSchema = """
+        CREATE TABLE bookmark_removal_receipts (
+            plan_id TEXT PRIMARY KEY NOT NULL, user_id TEXT NOT NULL,
+            workspace_id TEXT NOT NULL, removed INTEGER NOT NULL CHECK(removed BETWEEN 1 AND 2147483647)
+        ) STRICT
+        """;
+
+    private bool HasReceiptTable()
     {
-        // EF SQLite starts an immediate transaction. Check the revision and delete
-        // inside the same write reservation, including the entire unloaded tail.
+        var definitions = _db.Database.SqlQueryRaw<string>("""
+            SELECT sql AS Value FROM main.sqlite_schema
+            WHERE name COLLATE NOCASE = 'bookmark_removal_receipts'
+            """).ToArray();
+        if (definitions.Length == 0) return false;
+        if (definitions is not [ReceiptSchema]) throw new InvalidDataException("Invalid bookmark receipt table.");
+        return true;
+    }
+
+    bool IBrowserRepository.RemoveBookmarks(Guid userId, Guid workspaceId, BookmarkRemovalReceipt receipt,
+        Func<BookmarkInventory, Func<int>, bool> execute, Func<bool> canCommit)
+    {
         using var transaction = _db.Database.BeginTransaction();
+        if (!HasReceiptTable()) _db.Database.ExecuteSqlRaw(ReceiptSchema);
+        if (!HasReceiptTable() || _db.Database.SqlQueryRaw<int>("""
+            SELECT 1 AS Value FROM main.sqlite_schema WHERE type='trigger'
+                AND tbl_name COLLATE NOCASE IN ('bookmarks', 'bookmark_removal_receipts')
+            """).Any()) return false;
+
         if (!execute(Inventory(userId), () => _db.Bookmarks.Where(b => b.UserId == userId).ExecuteDelete()))
             return false;
+
+        var written = _db.Database.ExecuteSqlInterpolated($"""
+            INSERT INTO main.bookmark_removal_receipts(plan_id, user_id, workspace_id, removed)
+            VALUES ({receipt.PlanId}, {userId}, {workspaceId}, {receipt.Removed})
+            ON CONFLICT(plan_id) DO NOTHING
+            """);
+        if (written != 1 || !canCommit()) return false;
         transaction.Commit();
         return true;
     }
 
-    // ── history ──
+    BookmarkRemovalReceipt? IBrowserRepository.FindBookmarkRemoval(Guid userId, Guid workspaceId, string planId)
+    {
+        if (!HasReceiptTable()) return null;
+        var count = _db.Database.SqlQuery<int>($"""
+            SELECT removed AS Value FROM main.bookmark_removal_receipts
+            WHERE plan_id={planId} AND user_id={userId} AND workspace_id={workspaceId}
+            """).SingleOrDefault();
+        return count > 0 ? new(planId, BookmarkRemovalReview.Target, count) : null;
+    }
 
     public IReadOnlyList<HistoryEntry> ListHistory(Guid userId, int offset, int limit)
         => _db.History.FromSqlInterpolated($"""

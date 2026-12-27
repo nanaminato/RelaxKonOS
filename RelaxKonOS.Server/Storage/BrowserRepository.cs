@@ -14,7 +14,9 @@ public interface IBrowserRepository
     int MergeBookmarks(Guid userId, IReadOnlyList<CreateBookmarkRequest> entries);
     bool DeleteBookmark(Guid userId, Guid bookmarkId);
     internal BookmarkInventory InspectBookmarks(Guid userId);
-    internal bool RemoveBookmarks(Guid userId, Func<BookmarkInventory, Func<int>, bool> execute);
+    internal bool RemoveBookmarks(Guid userId, Guid workspaceId, BookmarkRemovalReceipt receipt,
+        Func<BookmarkInventory, Func<int>, bool> execute, Func<bool> canCommit);
+    internal BookmarkRemovalReceipt? FindBookmarkRemoval(Guid userId, Guid workspaceId, string planId);
 
     // ── history ──
     IReadOnlyList<HistoryEntry> ListHistory(Guid userId, int offset, int limit);
@@ -27,6 +29,7 @@ public interface IBrowserRepository
 public sealed class InMemoryBrowserRepository : IBrowserRepository
 {
     private readonly object _gate = new();
+    private readonly Dictionary<string, (Guid User, Guid Workspace, BookmarkRemovalReceipt Receipt)> _removals = new();
     private readonly Dictionary<(Guid userId, string url), Bookmark> _bookmarks = new();
     private readonly Dictionary<Guid, Bookmark> _bookmarkById = new();
     private readonly Dictionary<(Guid userId, string url), HistoryEntry> _history = new();
@@ -113,20 +116,34 @@ public sealed class InMemoryBrowserRepository : IBrowserRepository
     private BookmarkInventory Inventory(Guid userId) =>
         BookmarkInventory.Measure(_bookmarks.Values.Where(b => b.UserId == userId).OrderBy(b => b.Id));
 
-    bool IBrowserRepository.RemoveBookmarks(Guid userId, Func<BookmarkInventory, Func<int>, bool> execute)
+    bool IBrowserRepository.RemoveBookmarks(Guid userId, Guid workspaceId, BookmarkRemovalReceipt receipt,
+        Func<BookmarkInventory, Func<int>, bool> execute, Func<bool> canCommit)
     {
-        lock (_gate) return execute(Inventory(userId), Remove);
-
-        int Remove()
+        lock (_gate)
         {
-            var toRemove = _bookmarks.Where(kv => kv.Key.userId == userId).Select(kv => kv.Value.Id).ToList();
-            foreach (var id in toRemove)
+            if (_removals.ContainsKey(receipt.PlanId)) return false;
+            // Stage the selected records until both the coordinator and the
+            // final authorization check have succeeded under the same lock.
+            var rows = _bookmarks.Values.Where(b => b.UserId == userId).OrderBy(b => b.Id).ToArray();
+            var staged = false;
+            if (rows.Length != receipt.Removed ||
+                !execute(BookmarkInventory.Measure(rows), () => { staged = true; return rows.Length; }) ||
+                !staged || !canCommit()) return false;
+            _removals.Add(receipt.PlanId, (userId, workspaceId, receipt));
+            foreach (var row in rows)
             {
-                if (_bookmarkById.Remove(id, out var bm))
-                    _bookmarks.Remove((userId, bm.Url), out _);
+                _bookmarkById.Remove(row.Id);
+                _bookmarks.Remove((userId, row.Url));
             }
-            return toRemove.Count;
+            return true;
         }
+    }
+
+    BookmarkRemovalReceipt? IBrowserRepository.FindBookmarkRemoval(Guid userId, Guid workspaceId, string planId)
+    {
+        lock (_gate)
+            return _removals.TryGetValue(planId, out var entry) && entry.User == userId && entry.Workspace == workspaceId
+                ? entry.Receipt : null;
     }
 
     public IReadOnlyList<HistoryEntry> ListHistory(Guid userId, int offset, int limit)

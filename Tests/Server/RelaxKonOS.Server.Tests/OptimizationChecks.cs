@@ -53,14 +53,15 @@ internal static class OptimizationChecks
         var snapshot = memory.UpsertHistory(user, "Copy", "https://snapshot.test");
         memory.UpsertHistory(user, "Copy", "https://snapshot.test");
         TestAssert.Equal(1, snapshot.VisitCount, "Returned history snapshots are immutable relative to later writes");
+        var race = new BookmarkRemovalScope(user, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
         Parallel.For(0, 500, i =>
         {
             var entry = memory.UpsertBookmark(user, "Race", $"https://race.test/{i % 20}");
             if (i % 3 == 0) memory.DeleteBookmark(user, entry.Id);
             if (i % 7 == 0)
             {
-                var review = BookmarkRemoval.Review("race", ((IBrowserRepository)memory).InspectBookmarks(user));
-                BookmarkRemoval.Apply("race", user, memory, new(review, review.DataId), () => true, default);
+                var review = BookmarkRemoval.Review(race, ((IBrowserRepository)memory).InspectBookmarks(user));
+                BookmarkRemoval.Apply(race, memory, new(review, review.DataId), () => true, default);
             }
         });
         foreach (var entry in memory.ListBookmarks(user, 0, 500))
@@ -75,22 +76,46 @@ internal static class OptimizationChecks
         {
             var subject = Guid.NewGuid();
             var foreign = Guid.NewGuid();
+            var scope = new BookmarkRemovalScope(subject, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
             data.UpsertBookmark(foreign, "foreign", "https://other.example/");
             data.UpsertBookmark(subject, "first", "https://one.example/");
-            var review = BookmarkRemoval.Review("session", data.InspectBookmarks(subject));
+            var review = BookmarkRemoval.Review(scope, data.InspectBookmarks(subject));
             BookmarkRemovalReceipt? Apply(BookmarkRemovalReview plan, bool allow = true) =>
-                BookmarkRemoval.Apply("session", subject, data, new(plan, plan.DataId), () => allow, default);
-            var expired = BookmarkRemoval.Review("session", data.InspectBookmarks(subject), new EarlierReview());
+                BookmarkRemoval.Apply(scope, data, new(plan, plan.DataId), () => allow, default);
+            var expired = BookmarkRemoval.Review(scope, data.InspectBookmarks(subject), new EarlierReview());
             TestAssert.True(Apply(expired) == null && data.InspectBookmarks(subject).Count == 1, "Expired proof accepted");
             data.UpsertBookmark(subject, "changed", "https://one.example/");
             TestAssert.True(Apply(review) == null, "Title change must invalidate removal");
-            review = BookmarkRemoval.Review("session", data.InspectBookmarks(subject));
+            review = BookmarkRemoval.Review(scope, data.InspectBookmarks(subject));
             data.UpsertBookmark(subject, "added", "https://two.example/");
             TestAssert.True(Apply(review) == null && data.InspectBookmarks(subject).Count == 2, "New bookmark lost");
-            review = BookmarkRemoval.Review("session", data.InspectBookmarks(subject));
+            review = BookmarkRemoval.Review(scope, data.InspectBookmarks(subject));
             TestAssert.True(Apply(review, false) == null && data.InspectBookmarks(subject).Count == 2, "Lost controller deleted rows");
+            int checks = 0;
+            TestAssert.True(BookmarkRemoval.Apply(scope, data, new(review, review.DataId), () => ++checks == 1, default) == null &&
+                checks == 2 && data.InspectBookmarks(subject).Count == 2 &&
+                data.FindBookmarkRemoval(subject, scope.WorkspaceId, review.PlanId) == null,
+                "Lost authorization before commit must roll back deletion and receipt together.");
+            if (data == sqlite)
+            {
+                db.Database.ExecuteSqlRaw("CREATE TRIGGER unexpected AFTER DELETE ON bookmarks BEGIN DELETE FROM bookmarks; END");
+                TestAssert.True(Apply(review) == null && data.InspectBookmarks(subject).Count == 2,
+                    "Unexpected trigger was allowed to extend the selection.");
+                db.Database.ExecuteSqlRaw("DROP TRIGGER unexpected");
+            }
             TestAssert.True(Apply(review)?.Removed == 2 && Apply(review) == null &&
                 data.InspectBookmarks(foreign).Count == 1, "Removal replay or account isolation failed");
+            var expected = new BookmarkRemovalReceipt(review.PlanId, review.DataId, 2);
+            TestAssert.True(data.FindBookmarkRemoval(subject, scope.WorkspaceId, review.PlanId) == expected &&
+                data.FindBookmarkRemoval(foreign, scope.WorkspaceId, review.PlanId) == null &&
+                data.FindBookmarkRemoval(subject, Guid.NewGuid(), review.PlanId) == null, "Receipt ownership mismatch.");
+            if (data == sqlite)
+            {
+                using var reopened = new RelaxKonOsDbContext(options);
+                IBrowserRepository durable = new SqliteBrowserRepository(reopened);
+                TestAssert.True(durable.FindBookmarkRemoval(subject, scope.WorkspaceId, review.PlanId) == expected,
+                    "Receipt must survive reopening the database.");
+            }
         }
         foreach (var count in new[] { 1000, 10000 })
         {
@@ -312,6 +337,10 @@ internal static class OptimizationChecks
         var review = (await preview.Content.ReadFromJsonAsync<BookmarkRemovalReview>())!;
         TestAssert.True(review.Count == 549 && preview.Headers.CacheControl?.NoStore == true &&
             !(await preview.Content.ReadAsStringAsync()).Contains("http.test"), "Review leaked or skipped rows");
+        var receiptRoute = BrowserApiRoutes.RemovalReceipt.Replace("{planId}", review.PlanId);
+        using var absentReceipt = await http.GetAsync(receiptRoute);
+        TestAssert.True(absentReceipt.StatusCode == HttpStatusCode.NotFound && absentReceipt.Headers.CacheControl?.NoStore == true,
+            "Uncommitted plan exposed a receipt.");
         var removal = new BookmarkRemovalRequest(review, BookmarkRemovalReview.Target);
         async Task Conflict(BookmarkRemovalRequest request)
         {
@@ -333,8 +362,23 @@ internal static class OptimizationChecks
         TestAssert.Equal(new BookmarkRemovalReceipt(review.PlanId, review.DataId, 549),
             (await removed.Content.ReadFromJsonAsync<BookmarkRemovalReceipt>())!, "Reviewed account removal");
         await Conflict(removal);
-        Console.WriteLine("PASS reviewed bookmark removal, 549 records, session binding, confirmation and replay refusal.");
+        sessionId = Guid.NewGuid();
+        deviceId = Guid.NewGuid();
+        http.DefaultRequestHeaders.Authorization = new("Bearer", Token(owner));
+        using var foundReceipt = await http.GetAsync(receiptRoute);
+        TestAssert.True(foundReceipt.Headers.CacheControl?.NoStore == true &&
+            await foundReceipt.Content.ReadFromJsonAsync<BookmarkRemovalReceipt>() == new BookmarkRemovalReceipt(review.PlanId, review.DataId, 549),
+            "New control session could not verify the original receipt.");
+        var savedWorkspace = workspaceId;
+        workspaceId = Guid.NewGuid();
+        http.DefaultRequestHeaders.Authorization = new("Bearer", Token(owner));
+        using var otherWorkspace = await http.GetAsync(receiptRoute);
+        TestAssert.Equal(HttpStatusCode.NotFound, otherWorkspace.StatusCode, "Cross-workspace receipt disclosure");
+        workspaceId = savedWorkspace;
+        Console.WriteLine("PASS reviewed bookmark removal, 549 records, session binding, confirmation, replay refusal and receipt lookup.");
         http.DefaultRequestHeaders.Authorization = new("Bearer", Token(other));
+        using var foreignReceipt = await http.GetAsync(receiptRoute);
+        TestAssert.Equal(HttpStatusCode.NotFound, foreignReceipt.StatusCode, "Cross-user receipt disclosure");
         using var foreign = await http.PostAsJsonAsync(BrowserApiRoutes.Restore, file);
         TestAssert.True(foreign.StatusCode == HttpStatusCode.Conflict && repo.SnapshotBookmarks(other).Count == 0, "Cross-user restore blocked even with matching key");
         http.DefaultRequestHeaders.Authorization = new("Bearer", Token(owner));
@@ -354,7 +398,7 @@ internal static class OptimizationChecks
                 (HttpMethod.Put, BrowserApiRoutes.Settings),
                 (HttpMethod.Post, BrowserApiRoutes.Backup), (HttpMethod.Post, BrowserApiRoutes.Restore),
                 (HttpMethod.Post, BrowserApiRoutes.BookmarksCreate), (HttpMethod.Post, BrowserApiRoutes.RemovalReview),
-                (HttpMethod.Post, BrowserApiRoutes.RemovalApply),
+                (HttpMethod.Post, BrowserApiRoutes.RemovalApply), (HttpMethod.Get, receiptRoute),
                 (HttpMethod.Delete, BrowserApiRoutes.Bookmarks + "/" + first[0].Id),
                 (HttpMethod.Post, BrowserApiRoutes.HistoryCreate), (HttpMethod.Delete, BrowserApiRoutes.HistoryClear),
                 (HttpMethod.Delete, BrowserApiRoutes.History + "/" + Guid.NewGuid())

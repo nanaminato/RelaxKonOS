@@ -100,6 +100,20 @@ verify_state(0, 0)
 token = original['accessToken']
 bookmarks = 'browser/bookmarks'
 marker = dict(title='Original owner', url='https://old-owner.test/')
+def remove_and_verify():
+    approved = removal()
+    plan = approved['review']['planId']
+    path = bookmarks + '/removal/receipts/' + plan
+    api(path, expected=404)
+    result = api(bookmarks + '/removal/apply', approved)
+    assert result == dict(planId=plan, dataId='browser.bookmarks', removed=1)
+    api(bookmarks + '/removal/apply', approved, 409)
+    assert api(path) == result
+    return path, result
+
+
+api(bookmarks, dict(title='Initial', url='https://receipt.test/'), 201)
+initial_path, initial_receipt = remove_and_verify()
 created = api(bookmarks, marker, 201)
 sealed = api(bookmarks + '/backup', method='POST')
 assert b'old-owner.test' not in base64.b64decode(sealed['data'], validate=True)
@@ -122,6 +136,8 @@ processes = start()
 token = subject()['tokens']['accessToken']
 replacement = principal(token)
 assert replacement[0] != owner and replacement[1] != workspace
+api(initial_path, expected=404)
+check('same-name replacement UID denied the old bookmark removal receipt')
 assert not api(bookmarks)
 api(bookmarks + '/restore', sealed, 409)
 api(bookmarks + '/removal/apply', old_review, 409)
@@ -147,6 +163,7 @@ token = subject()['tokens']['accessToken']
 assert principal(token) == (owner, workspace)
 verify_state(0, 2, 1)
 check('wrong recovery confirmation refused, explicit recovery restored the first workspace with one recovery audit')
+assert api(initial_path) == initial_receipt
 assert api(bookmarks) == [created]
 api(bookmarks + '/removal/apply', old_review, 409)
 assert api(bookmarks + '/removal/apply', removal())['removed'] == 1
@@ -154,8 +171,13 @@ assert not api(bookmarks)
 assert api(bookmarks + '/restore', sealed) == dict(added=1, preserved=0)
 assert api(bookmarks + '/restore', sealed) == dict(added=0, preserved=1)
 assert api(bookmarks)[0]['url'] == marker['url']
-assert api(bookmarks + '/removal/apply', removal())['removed'] == 1
+final_path, final_receipt = remove_and_verify()
 stop()
 purge_check(False)
 processes = start()
+api(final_path, expected=404)
+token = subject()['tokens']['accessToken']
+assert api(initial_path) == initial_receipt and api(final_path) == final_receipt
+assert not api(bookmarks)
+check('bookmark receipts recovered after restart and isolated from surviving account, plan ' + final_receipt['planId'])
 check('retention held during review, fresh approval required after recovery, encrypted bookmark restored once, final purge check passed')

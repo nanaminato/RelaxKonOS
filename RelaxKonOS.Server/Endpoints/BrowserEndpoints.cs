@@ -134,9 +134,20 @@ public static class BrowserEndpoints
             if (RemovalScope(context.User) is not { } scope) return Results.Forbid();
             bool Current() => authorization.AuthorizeAsync(context.User, null, ManagePolicy)
                 .GetAwaiter().GetResult().Succeeded;
-            var receipt = BookmarkRemoval.Apply(scope, GetUserId(context.User), repo, request, Current, context.RequestAborted);
+            var receipt = BookmarkRemoval.Apply(scope, repo, request, Current, context.RequestAborted);
             return receipt == null ? Results.Conflict() : Results.Ok(receipt);
         }).WithMetadata(new RequestSizeLimitAttribute(8192)).RequireAuthorization(ManagePolicy).WithTags("Browser");
+
+        app.MapGet(BrowserApiRoutes.RemovalReceipt, async (HttpContext context, string planId,
+            IBrowserRepository repo, IAuthorizationService authorization) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (RemovalScope(context.User) is not { } scope) return Results.Forbid();
+            if (!BrowserApiRoutes.IsRemovalPlanId(planId)) return Results.NotFound();
+            var receipt = repo.FindBookmarkRemoval(scope.UserId, scope.WorkspaceId, planId);
+            if (!(await authorization.AuthorizeAsync(context.User, null, ManagePolicy)).Succeeded) return Results.Forbid();
+            return receipt == null ? Results.NotFound() : Results.Ok(receipt);
+        }).RequireAuthorization(ManagePolicy).WithTags("Browser");
 
         // ── history ──
 
@@ -195,12 +206,12 @@ public static class BrowserEndpoints
     }
 
     /// <summary>从 JWT sub claim 取当前用户 Id。已通过 RequireAuthorization 保证 principal 非空。</summary>
-    private static string? RemovalScope(ClaimsPrincipal user)
+    private static BookmarkRemovalScope? RemovalScope(ClaimsPrincipal user)
     {
         if (!Guid.TryParse(user.FindFirstValue("sid"), out var session) || session == Guid.Empty ||
             !Guid.TryParse(user.FindFirstValue("workspace_id"), out var workspace) || workspace == Guid.Empty ||
             !Guid.TryParse(user.FindFirstValue("device_id"), out var device) || device == Guid.Empty) return null;
-        return $"{GetUserId(user):N}/{workspace:N}/{device:N}/{session:N}";
+        return new(GetUserId(user), workspace, device, session);
     }
 
     private static Guid GetUserId(ClaimsPrincipal principal)

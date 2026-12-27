@@ -699,6 +699,7 @@ if sys.argv[3:] in (["--recovery-roles"], ["--recovery-roles", "--bookmark-remov
         assert (success, conflict) == (200, 409)
         assert json.loads(receipt) == dict(planId=approved["review"]["planId"], dataId="browser.bookmarks", removed=2)
         api(apply_route, approved, expected=409)
+        assert api(bookmarks + "/removal/receipts/" + approved["review"]["planId"]) == json.loads(receipt)
         assert api(bookmarks) == []
         print("PASS concurrent bookmark confirmations returned 200 and 409, two removed once and replay rejected")
     api("auth/logout", dict(refreshToken=second["refreshToken"]), expected=204)

@@ -12,6 +12,7 @@ param(
     [switch]$ExerciseManagement,
     [switch]$ExerciseFrpcAccess,
     [switch]$ExerciseBookmarkRemoval,
+    [switch]$RestartAfterBookmarkRemoval,
     [switch]$ReceiveBookmarkTransfer,
     [switch]$ReceiveSubscriptionTransfer,
     [string]$NativeNginxArchive,
@@ -74,6 +75,9 @@ if ($ExerciseMissingDocker -and ($ExerciseManagement -or $ExerciseFrpcAccess -or
 if ($ReceiveSubscriptionTransfer -and ($ExerciseBookmarkRemoval -or $ExerciseManagement -or $ExerciseFrpcAccess -or
     $NativeNginxArchive -or $ConfirmPurgeAndReinstall -or $ConfirmNativePurgeAndReinstall)) {
     throw 'Use an independent ordinary-account subscription fixture.'
+}
+if ($RestartAfterBookmarkRemoval -and (!$ExerciseBookmarkRemoval -or $ReceiveBookmarkTransfer)) {
+    throw 'Use the isolated bookmark fixture for restart testing.'
 }
 if ($ReceiveBookmarkTransfer -and !$ExerciseBookmarkRemoval) { throw 'Transfer requires the isolated bookmark fixture.' }
 if ($ExerciseBookmarkRemoval -and ($ExerciseManagement -or $ExerciseFrpcAccess -or $NativeNginxArchive -or
@@ -409,12 +413,20 @@ function Invoke-BookmarkChecks([pscredential]$Credential) {
             Invoke-FixtureRequest $apply @{review=$approved.review;confirmedDataId='proxy.subscriptions'} 409
             Assert-Bookmark 'Updated'
             Assert-FixturePurge 66
+            $receiptRoute = "$route/removal/receipts/$($approved.review.planId)"
+            Invoke-FixtureRequest $receiptRoute $null 404
             $receipt = Invoke-FixtureRequest $apply $approved
             if ($receipt.planId -cne $approved.review.planId -or $receipt.dataId -cne 'browser.bookmarks' -or
                 $receipt.removed -ne 1) { throw 'Wrong removal receipt.' }
             Invoke-FixtureRequest $apply $approved 409
             if (@(Invoke-FixtureRequest $route).Count) { throw 'Bookmark remains.' }
             Assert-FixturePurge 0
+            $headers.Authorization = $first
+            Invoke-FixtureRequest $receiptRoute $null 403
+            $headers.Authorization = $second
+            if (((Invoke-FixtureRequest $receiptRoute) | ConvertTo-Json) -cne ($receipt | ConvertTo-Json)) {
+                throw 'Unexpected receipt lookup.'
+            }
             Write-Output 'PASS title drift, wrong target and replay rejected. Reviewed removal released Windows purge.'
         } finally {
             $headers.Authorization = $second
@@ -423,6 +435,30 @@ function Invoke-BookmarkChecks([pscredential]$Credential) {
     } finally {
         $headers.Authorization = $first
         Invoke-FixtureRequest 'auth/logout' @{refreshToken=$refresh} 204
+    }
+    if ($RestartAfterBookmarkRemoval) {
+        $helper = (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSPrivilegedHelper'").ProcessId
+        if (!$helper -or (Assert-FixtureServer) -ne $initialPid) { throw 'Unexpected Core or Helper.' }
+        Restart-Service -Name RelaxKonOSServer -ErrorAction Stop
+        $until = [DateTime]::UtcNow.AddSeconds(60)
+        do {
+            try { $current = Assert-FixtureServer; break }
+            catch { if ([DateTime]::UtcNow -gt $until) { throw } }
+            Start-Sleep -Milliseconds 400
+        } while ($true)
+        if ($current -eq $initialPid -or $helper -ne (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSPrivilegedHelper'").ProcessId) {
+            throw 'Unexpected restart boundary.'
+        }
+        $renewed = Connect-FixtureUser 'Bookmark receipt after restart'
+        try {
+            if (((Invoke-FixtureRequest $receiptRoute) | ConvertTo-Json) -cne ($receipt | ConvertTo-Json) -or
+                @(Invoke-FixtureRequest $route).Count) { throw 'Lost durable receipt.' }
+            $null = Invoke-FixtureRequest $route @{url=$url;title='New bookmark'} 201
+            Invoke-FixtureRequest $apply $approved 409
+            Assert-Bookmark 'New bookmark'
+            Write-Output "PASS Core $initialPid to $current, Helper $helper unchanged, receipt $($receipt.planId), old review refused and new bookmark preserved"
+            $null = Invoke-FixtureRequest $apply (New-Confirmation)
+        } finally { Invoke-FixtureRequest 'auth/logout' @{refreshToken=$renewed} 204 }
     }
 }
 

@@ -46,11 +46,18 @@ RemoteBrowser 只负责网页导航、展示以及书签、历史和主页等浏
 | GET / POST | `/api/v1.0/browser/bookmarks` | 分页查询和新增当前用户书签 |
 | POST | `/api/v1.0/browser/bookmarks/removal/review` | 核对当前账号全部书签数量，获取两分钟有效的计划 |
 | POST | `/api/v1.0/browser/bookmarks/removal/apply` | 确认并删除本次评审中的书签集合 |
+| GET | `/api/v1.0/browser/bookmarks/removal/receipts/{planId}` | 当前控制端查询本账号、本工作区的清空回执 |
 | DELETE | `/api/v1.0/browser/bookmarks/{id}` | 删除单个书签 |
 | GET / POST / DELETE | `/api/v1.0/browser/history` | 管理当前用户历史 |
 | DELETE | `/api/v1.0/browser/history/{id}` | 删除单条历史 |
 
 `BrowserSettingsDto` 包含 `HomePage`、`LinkOpenTarget` 和必填的 `HistoryEnabled`，通过 `WorkspaceConfigurationRegistry.BrowserPath` 保存到配置注册表。默认记录访问。关闭后前台和后台标签都停止提交，服务端拒绝其他会话的新访问写入。先前记录仍可单独清空。此开关仅管理 RelaxKonOS 历史，宿主浏览器和 WebView 的缓存与 Cookie 由各自引擎管理。
+
+### 清空书签后核对结果
+
+评审和执行必须由同一控制会话完成。使用评审中的 `uplan-` 加 32 位小写十六进制计划号查询结果。查询要求当前控制权，允许同一账号和工作区重新登录后核对。无记录、其他账号或其他工作区返回 404，观察端返回 403。查询不缓存。未查到记录不能证明先前请求一定没有提交，不应自动重发。
+
+SQLite 将删除及成功回执写入同一事务。回执表只保存计划号、用户、工作区和数量，不保存标题、网址、评审证明或内容摘要。回执随平台数据清空，不进入书签备份。开发用内存仓储的回执仅在当前进程可用。
 
 ### 独立书签恢复
 

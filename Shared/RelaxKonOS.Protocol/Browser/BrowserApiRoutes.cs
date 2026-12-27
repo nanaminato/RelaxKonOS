@@ -28,6 +28,12 @@ public static class BrowserApiRoutes
     public const string RemovalReview = $"{Bookmarks}/removal/review";
     public const string RemovalApply = $"{Bookmarks}/removal/apply";
 
+    public const string RemovalReceipt = $"{Bookmarks}/removal/receipts/{{planId}}";
+
+    public static bool IsRemovalPlanId(string? value) =>
+        value is { Length: 38 } && value.StartsWith("uplan-", StringComparison.Ordinal) &&
+        Guid.TryParseExact(value.AsSpan(6), "N", out var id) && id != Guid.Empty && value == $"uplan-{id:N}";
+
     // ── history ──
 
     /// <summary>列举当前用户历史记录（GET，需 JWT）。query: offset（默认 0）、limit（默认 100，上限 500，零/负数归一为 1）。</summary>
