@@ -21,6 +21,7 @@
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsFirewallObservation.cs" Link="WindowsFirewallObservation.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsFirewallOperations.cs" Link="WindowsFirewallOperations.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsManagedRuntimePolicy.cs" Link="WindowsManagedRuntimePolicy.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/NginxStaticSitePolicy.cs" Link="NginxStaticSitePolicy.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsNginxStaticSiteAccess.cs" Link="WindowsNginxStaticSiteAccess.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsManagedRuntimeHost.cs" Link="WindowsManagedRuntimeHost.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsComponentArchives.cs" Link="WindowsComponentArchives.cs" />

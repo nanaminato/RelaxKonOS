@@ -651,6 +651,7 @@ if (args is ["--nginx-ntfs-validation-only", var pinnedNginxArchive])
 if (args.Contains("--nginx-native-only"))
 {
     NginxNativeChecks.Syntax();
+    NginxNativeChecks.StaticPolicy();
     await NginxNativeChecks.GraphAsync();
     await NginxNativeChecks.ManagementRoutesAsync();
     await NginxNativeChecks.PublicationRecordsAsync();

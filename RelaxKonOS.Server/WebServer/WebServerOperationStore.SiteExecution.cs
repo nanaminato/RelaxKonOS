@@ -6,7 +6,6 @@ using static RelaxKonOS.Server.WebServer.NativeSiteStage;
 
 namespace RelaxKonOS.Server.WebServer;
 
-internal enum SiteExchange { Unknown, Conflict, Applied }
 internal enum SiteReload { Unknown, Failed, Confirmed }
 
 // Bound by the execution side to one operation, trusted launch, effective identity and target.

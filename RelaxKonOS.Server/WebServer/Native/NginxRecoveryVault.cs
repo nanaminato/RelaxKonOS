@@ -7,9 +7,6 @@ using RelaxKonOS.Protocol.Privileged;
 
 namespace RelaxKonOS.Server.WebServer.Native;
 
-internal sealed record NginxRecoveryImage(Guid Operation, NativeSiteProof Proof, string Path,
-    NginxFileImage Original, NginxGraphBinding Graph, DateTimeOffset CapturedAt);
-
 internal sealed partial class NginxDirectorySource
 {
     internal void RequireSeparateStorage(string directory)
