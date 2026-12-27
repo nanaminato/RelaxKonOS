@@ -652,6 +652,7 @@ if (args.Contains("--nginx-native-only"))
 {
     NginxNativeChecks.Syntax();
     await NginxNativeChecks.GraphAsync();
+    await NginxNativeChecks.ManagementRoutesAsync();
     await NginxNativeChecks.PublicationRecordsAsync();
     await NginxNativeChecks.SitesAsync();
     await NginxNativeChecks.FilesAsync();

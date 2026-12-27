@@ -9,9 +9,14 @@ namespace RelaxKonOS.Server.Endpoints;
 
 public static class WebServerEndpoints
 {
+    internal const string ReadPolicy = "WebServersRead";
+    internal const string ManagePolicy = "WebServersManage";
+
     public static IEndpointRouteBuilder MapWebServerEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup(WebServerApiRoutes.WebServers).RequireAuthorization().WithTags("WebServers").RequireHostFeature(ServerHostFeature.WebServer);
+        var group = app.MapGroup(WebServerApiRoutes.WebServers).RequireAuthorization(ReadPolicy)
+            .WithTags("WebServers").RequireHostFeature(ServerHostFeature.WebServer);
+        var manage = group.MapGroup("").RequireAuthorization(ManagePolicy);
         group.MapGet(WebServerApiRoutes.CurrentNginxPattern, async (RelaxKonOS.Server.WebServer.WebServerMetadataRepository metadata,
             RelaxKonOS.Server.WebServer.IWebServerManager manager, CancellationToken ct) =>
         {
@@ -19,7 +24,7 @@ public static class WebServerEndpoints
             // A sole installation needs no manual choice. A stale explicit selection remains unavailable.
             return RelaxKonOS.Server.WebServer.WebServerMetadataRepository.ResolveCurrentNginx(id, await manager.ListAsync(ct));
         });
-        group.MapPut(WebServerApiRoutes.CurrentNginxPattern, async (CurrentNginxDto request,
+        manage.MapPut(WebServerApiRoutes.CurrentNginxPattern, async (CurrentNginxDto request,
             RelaxKonOS.Server.WebServer.WebServerMetadataRepository metadata,
             RelaxKonOS.Server.WebServer.IWebServerManager manager, CancellationToken ct) =>
         {
@@ -38,9 +43,9 @@ public static class WebServerEndpoints
             (await manager.ListAsync(ct)).FirstOrDefault(server => server.Id == id) is { } item ? Results.Ok(item) : Results.NotFound());
         group.MapGet(WebServerApiRoutes.StatusPattern, async (string id, RelaxKonOS.Server.WebServer.IWebServerManager manager, CancellationToken ct) =>
             await manager.GetStatusAsync(id, ct) is { } status ? Results.Ok(status) : Results.NotFound());
-        group.MapPost(WebServerApiRoutes.TestConfigurationPattern, async (string id, RelaxKonOS.Server.WebServer.IWebServerManager manager, CancellationToken ct) =>
+        manage.MapPost(WebServerApiRoutes.TestConfigurationPattern, async (string id, RelaxKonOS.Server.WebServer.IWebServerManager manager, CancellationToken ct) =>
             await manager.TestConfigurationAsync(id, ct) is { } result ? Results.Ok(result) : Results.NotFound());
-        group.MapPost(WebServerApiRoutes.IntegrateCandidatePattern, async (string candidateId, IntegrateWebServerRequest request, HttpContext context,
+        manage.MapPost(WebServerApiRoutes.IntegrateCandidatePattern, async (string candidateId, IntegrateWebServerRequest request, HttpContext context,
             IHostElevationSessionStore elevations, RelaxKonOS.Server.WebServer.IWebServerManager manager, ILoggerFactory loggers, CancellationToken ct) =>
         {
             if (!elevations.IsGranted(context.User, HostElevationCapability.NginxConfigurationWrite, candidateId))
@@ -50,7 +55,7 @@ public static class WebServerEndpoints
             }
             return await StartAsync(context.Request, key => manager.IntegrateCandidateAsync(candidateId, key, request, Actor(context), ct));
         });
-        group.MapPost(WebServerApiRoutes.LifecyclePattern, async (string id, string action, HttpContext context,
+        manage.MapPost(WebServerApiRoutes.LifecyclePattern, async (string id, string action, HttpContext context,
             IHostElevationSessionStore elevations, RelaxKonOS.Server.WebServer.IWebServerManager manager, CancellationToken ct) =>
         {
             if (!Enum.TryParse<WebServerLifecycleAction>(action, ignoreCase: true, out var lifecycle))
@@ -62,7 +67,7 @@ public static class WebServerEndpoints
                 return ElevationRequired("This Nginx operation needs administrator authorization for the instance in this session.");
             return await StartAsync(context.Request, key => manager.ApplyLifecycleAsync(id, lifecycle, key, Actor(context), ct));
         });
-        group.MapPost(WebServerApiRoutes.ReloadPattern, async (string id, HttpContext context,
+        manage.MapPost(WebServerApiRoutes.ReloadPattern, async (string id, HttpContext context,
             IHostElevationSessionStore elevations, RelaxKonOS.Server.WebServer.IWebServerManager manager, CancellationToken ct) =>
         {
             if (!elevations.IsGranted(context.User, HostElevationCapability.NginxLifecycle, id))
@@ -71,7 +76,7 @@ public static class WebServerEndpoints
         });
         group.MapGet(WebServerApiRoutes.OperationsPattern, async (Guid operationId, RelaxKonOS.Server.WebServer.WebServerOperationStore operations, CancellationToken ct) =>
             await operations.GetAsync(operationId, ct) is { } operation ? Results.Ok(operation) : Results.NotFound());
-        group.MapPost(WebServerApiRoutes.CompensateIntegrationPattern, async (Guid operationId, IntegrateWebServerRequest request,
+        manage.MapPost(WebServerApiRoutes.CompensateIntegrationPattern, async (Guid operationId, IntegrateWebServerRequest request,
             HttpContext context, IHostElevationSessionStore elevations, RelaxKonOS.Server.WebServer.WebServerOperationStore operations, CancellationToken ct) =>
         {
             var original = await operations.GetAsync(operationId, ct);
@@ -84,7 +89,7 @@ public static class WebServerEndpoints
                 ? Results.Conflict(new { problemCode = "webserver.integration_compensation_unavailable" })
                 : Results.Accepted(value: accepted);
         });
-        group.MapPost(WebServerApiRoutes.CompensateWebRootPattern, async (Guid operationId, IntegrateWebServerRequest request,
+        manage.MapPost(WebServerApiRoutes.CompensateWebRootPattern, async (Guid operationId, IntegrateWebServerRequest request,
             HttpContext context, IHostElevationSessionStore elevations, RelaxKonOS.Server.WebServer.WebServerOperationStore operations, CancellationToken ct) =>
         {
             var original = await operations.GetAsync(operationId, ct);
@@ -97,7 +102,7 @@ public static class WebServerEndpoints
                 ? Results.Conflict(new { problemCode = "webserver.webroot_compensation_unavailable" })
                 : Results.Accepted(value: accepted);
         });
-        group.MapPost(WebServerApiRoutes.CancelOperationPattern, async (Guid operationId, RelaxKonOS.Server.WebServer.WebServerOperationStore operations, CancellationToken ct) =>
+        manage.MapPost(WebServerApiRoutes.CancelOperationPattern, async (Guid operationId, RelaxKonOS.Server.WebServer.WebServerOperationStore operations, CancellationToken ct) =>
             await operations.CancelAsync(operationId, ct) is { } operation ? Results.Ok(operation) : Results.NotFound());
         return app;
     }

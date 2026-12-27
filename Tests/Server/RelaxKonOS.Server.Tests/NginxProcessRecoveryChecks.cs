@@ -355,7 +355,7 @@ internal static class NginxProcessRecoveryChecks
         deadline.CancelAfter(Budget);
         var ct = deadline.Token;
         var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", Actor),
-            new Claim("name", Actor), new Claim("jti", "publication-fixture"), new Claim("amr", "alias")], "Fixture"));
+            new Claim("name", Actor), new Claim("role", "controller"), new Claim("jti", "publication-fixture"), new Claim("amr", "alias")], "Fixture"));
         var elevations = new HostElevationSessionStore(new TestHostAccountPrivilegeService(), new ProgressTestMode(), new HostElevationSessionState());
         var leases = new TestResidentBackgroundLeases();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -366,10 +366,7 @@ internal static class NginxProcessRecoveryChecks
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddAuthorization(options =>
-        {
-            options.AddPolicy(ApplicationDeploymentEndpoints.ManagePolicy, policy => policy.RequireAuthenticatedUser());
-            options.AddPolicy(ApplicationDeploymentEndpoints.ReadPolicy, policy => policy.RequireAuthenticatedUser());
-        });
+            RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
         configure(builder.Services);
         builder.Services.AddSingleton<IHostElevationSessionStore>(elevations);
         builder.Services.AddSingleton<RelaxKonOS.Server.HostMode.IServerModeResolver, ProgressTestMode>();

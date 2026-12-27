@@ -4,6 +4,7 @@ using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.Server.UserExecution;
 using Microsoft.AspNetCore.Authorization;
+using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.Files;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.WebServers;
@@ -23,18 +24,15 @@ internal sealed class NginxReadSession(ObservationScopeFactory scopes, SessionVa
     INginxInstanceDiscovery discovery, NginxSiteObservation presenter, IAuthorizationService authorization,
     IPrivilegedOperationTransport? helper = null)
 {
-    internal const string WorkspaceRead = "NativeNginxRead";
-    internal const string WorkspaceManage = "NativeNginxManage";
-
     // File permissions alone cannot establish that this device still controls the workspace.
     internal async Task<bool> CanManageAsync(ClaimsPrincipal principal) =>
         (await authorization.AuthorizeAsync(principal, FileAuthorizationPolicies.Write)).Succeeded
-        && (await authorization.AuthorizeAsync(principal, WorkspaceManage)).Succeeded;
+        && (await authorization.AuthorizeAsync(principal, WebServerEndpoints.ManagePolicy)).Succeeded;
 
     internal async Task<ObservationScope?> CaptureAsync(ClaimsPrincipal principal, CancellationToken ct)
     {
         if (!sessions.IsLiveSession(principal)
-            || !(await authorization.AuthorizeAsync(principal, WorkspaceRead)).Succeeded) return null;
+            || !(await authorization.AuthorizeAsync(principal, WebServerEndpoints.ReadPolicy)).Succeeded) return null;
         var scope = await scopes.CreateAsync(principal, ObservationPolicy.Nginx, ct);
         return scope?.SessionId != null && scope.Execution != null ? scope : null;
     }

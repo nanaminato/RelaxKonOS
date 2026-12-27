@@ -500,25 +500,30 @@ Windows frps 生命周期另需 `FrpLifecycle + frps` 授权。Profile 与 frps 
 
 **WebServers（当前 Nginx 端点，路由见 WebServerApiRoutes）**
 
+下表各接口均要求已认证的工作区成员和 WebServer 宿主能力。观察者可以读取、发现实例和查询任务。控制者还可请求管理操作，服务端按当前设备及会话核对控制权。原生站点和受管发布另需文件读取权限，评审与提交还需文件写权限。提权要求与工作区授权分别检查。
+
 | 方法 | 路径 | 请求 | 响应 | 认证 |
 | --- | --- | --- | --- | --- |
-| GET | `/api/v1.0/webservers`、`/api/v1.0/webservers/{id}` | — | WebServerDto 列表 / 详情，包含真实能力 | JWT + WebServer 宿主能力 |
-| POST | `/api/v1.0/webservers/discover` | — | WebServerDto[] | JWT + WebServer 宿主能力 |
-| GET | `/api/v1.0/webservers/{id}/status` | — | WebServerStatusDto | JWT + WebServer 宿主能力 |
-| POST | `/api/v1.0/webservers/{id}/config/test` | — | WebServerConfigTestDto | JWT + WebServer 宿主能力 |
-| GET | `/api/v1.0/webservers/managed/catalog`、`/api/v1.0/webservers/managed/download` | download query: version | Nginx 安装目录 / 下载引用 | JWT + WebServer 宿主能力 |
-| GET | `/api/v1.0/webservers/integration-candidates` | — | WebServerIntegrationCandidateDto[] | JWT + WebServer 宿主能力 |
-| POST | `/api/v1.0/webservers/integration-candidates/{candidateId}/integrate` | IntegrateWebServerRequest | WebServerOperationDto | JWT + Idempotency-Key + NginxConfigurationWrite |
-| POST | `/api/v1.0/webservers/{id}/lifecycle/{action}`、`/api/v1.0/webservers/{id}/reload` | — | WebServerOperationDto | JWT + Idempotency-Key + NginxLifecycle；ACME include 使用 NginxConfigurationWrite |
-| GET | `/api/v1.0/webservers/native` 和其下的 `/{id}/sites` | — | 当前会话的实例观察、原生站点观察 | JWT + WebServer 宿主能力 |
-| POST | `/api/v1.0/webservers/native/{id}/sites/preview` | SiteChangeIntent | SiteChangePreview | 控制者，Linux 受限域名变更 |
-| POST | `/api/v1.0/webservers/native/{id}/sites` | ApplySiteChangeRequest | SiteChangeResult | 评审 + NginxConfigurationWrite |
-| GET | `/api/v1.0/webservers/native/operations/{operationId}` | — | 原生变更回执 | 原操作主体 |
-| GET | `/api/v1.0/webservers/{id}/publication-records` | — | NginxPublicationRecords | 当前登录和 WebServer 宿主能力 |
+| GET | `/api/v1.0/webservers`、`/api/v1.0/webservers/{id}` | — | WebServerDto 列表 / 详情，包含真实能力 | 工作区读取 |
+| GET | `/api/v1.0/webservers/current-nginx` | — | CurrentNginxDto | 工作区读取 |
+| PUT | `/api/v1.0/webservers/current-nginx` | CurrentNginxDto | CurrentNginxDto | 控制者 |
+| POST | `/api/v1.0/webservers/discover` | — | WebServerDto[] | 工作区读取 |
+| GET | `/api/v1.0/webservers/{id}/status` | — | WebServerStatusDto | 工作区读取 |
+| POST | `/api/v1.0/webservers/{id}/config/test` | — | WebServerConfigTestResultDto | 控制者 |
+| GET | `/api/v1.0/webservers/managed/catalog`、`/api/v1.0/webservers/managed/download` | download query: version | Nginx 安装目录 / 下载引用 | 工作区读取 |
+| GET | `/api/v1.0/webservers/integration-candidates` | — | WebServerIntegrationCandidateDto[] | 工作区读取 |
+| POST | `/api/v1.0/webservers/integration-candidates/{candidateId}/integrate` | IntegrateWebServerRequest | WebServerOperationDto | 控制者 + Idempotency-Key + NginxConfigurationWrite |
+| POST | `/api/v1.0/webservers/{id}/lifecycle/{action}`、`/api/v1.0/webservers/{id}/reload` | — | WebServerOperationDto | 控制者 + Idempotency-Key + NginxLifecycle；ACME include 使用 NginxConfigurationWrite |
+| GET | `/api/v1.0/webservers/native` 和其下的 `/{id}/sites` | — | 当前会话的实例观察、原生站点观察 | 工作区读取 |
+| POST | `/api/v1.0/webservers/native/{id}/sites/preview` | SiteChangeIntent | SiteChangePreview | 控制者，Linux 系统版受限域名或端口变更 |
+| POST | `/api/v1.0/webservers/native/{id}/sites` | ApplySiteChangeRequest | SiteChangeResult | 控制者 + 评审 + NginxConfigurationWrite |
+| GET | `/api/v1.0/webservers/native/operations/{operationId}` | — | 原生变更回执 | 原操作主体及工作区 |
+| GET | `/api/v1.0/webservers/{id}/publication-records` | — | NginxPublicationRecords | 工作区读取 |
 | POST | `/api/v1.0/webservers/{id}/publication-records/preview` | NginxPublicationIntent | NginxPublicationReview | 控制者 + 原生图与记录联合修订 |
 | POST | `/api/v1.0/webservers/{id}/publication-records/commit` | NginxPublicationCommit | NginxPublicationResult | 控制者 + 明确确认 + 有效评审 + NginxConfigurationWrite |
-| GET | `/api/v1.0/webservers/operations/{operationId}` | — | WebServerOperationDto | JWT + WebServer 宿主能力 |
-| POST | `/api/v1.0/webservers/operations/{operationId}/cancel` | — | WebServerOperationDto | JWT + WebServer 宿主能力 |
+| GET | `/api/v1.0/webservers/operations/{operationId}` | — | WebServerOperationDto | 工作区读取 |
+| POST | `/api/v1.0/webservers/operations/{operationId}/cancel` | — | WebServerOperationDto | 控制者 |
+| POST | `/api/v1.0/webservers/operations/{operationId}/compensate-integration` 和同级 `compensate-webroot` | IntegrateWebServerRequest | WebServerOperationDto | 控制者 + 明确确认 + 原实例 NginxConfigurationWrite |
 
 站点变更在写入锁内比较原版本，冲突返回 409，不能静默覆盖；完整时间精度必须保留。原生变更按操作 ID 回查。受管发布同步提交，失联后读取事实并显式处理未知结果。Web 长任务目前只有按 ID 查询接口，没有集合或按请求键查找接口。共享执行与补偿细节见 [Web Server 设计](../applications/RelaxKonOS.WebServerManager.Design.md#23-api-建议)。
 

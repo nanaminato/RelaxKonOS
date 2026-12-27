@@ -1,5 +1,9 @@
 # RelaxKonOS WebServerManager / Nginx 集成设计
 
+## 工作区与实例管理
+
+实例管理接口在请求入口按当前设备、会话和控制租约核对工作区权限。工作区成员可以读取当前实例、观察状态、发现实例和查询任务。选择当前实例、执行配置测试、接入候选实例、生命周期操作、重载、两种补偿及任务取消要求当前控制权。配置测试可能执行 Nginx，因此也属于管理操作。交接不会自动撤销已受理的后台任务。操作所需的提权、确认和幂等键检查仍各自生效。
+
 ## 原生站点读取
 
 启用 WebServer 模块后，`GET /api/v1.0/webservers/native` 与 `POST /api/v1.0/webservers/native/discover` 读取当前实例。相同前缀下 `GET /{id}` 核对单个会话引用，`GET /{id}/sites` 展示该实例实际配置可达的 HTTP 站点。请求不接受查询参数，响应禁止缓存。外部修改可在重载前被观察到，主进程在线不证明已加载当前配置。登记表不是此读取的来源。
@@ -1741,6 +1745,8 @@ CC-01：Linux 桌面组件中心提供当前 Nginx 的发现、外部实例显�
 Linux 桌面 Web 服务器管理器隐藏实例选择、发现、集成、安装和卸载入口，提供组件中心跳转；保留服务器状态、配置检查、启停/重载和站点管理。窗口打开与刷新时读取当前选择，并每三秒检查变化，变化时清空旧站点目标并重新读取。未配置或不可用时提示到组件中心处理。Windows 入口保持现有行为。此变更不增加系统包更新、回滚或补偿能力，也不改变外部实例的所有权。Android UI 尚未迁移，仍按 Android 自有文档追踪。当前验证范围为本地构建与自动化，尚无 Linux 桌面实机验收。
 
 验证：Server/Client 构建通过；`RelaxKonOS.Server.Tests --current-nginx-only` 的 8 项持久化/解析断言与桌面 `--current-nginx-only` 的 7 项联动/门禁断言通过，并检查 1060/520 宽度的四张布局预览。完整 `--webserver-only` 在既有 Windows 静态目录验证断言处失败，未据此宣称整组通过。
+
+217 轮在 Windows 重新运行 Server 测试，`--webserver-only` 与 `--current-nginx-only` 均通过，包含静态目录校验。Ubuntu LinuxSystem 的双会话验收另见[无状态验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)。
 
 
 ### 桌面安装入口（2026-10-26）

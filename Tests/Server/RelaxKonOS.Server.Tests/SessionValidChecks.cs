@@ -101,11 +101,11 @@ internal static class SessionValidChecks
         string[] reads = [ObservationPolicy.Docker.ReadPolicy, ObservationPolicy.Firewall.ReadPolicy,
             ObservationPolicy.Tailscale.ReadPolicy, ObservationPolicy.Tunnels.ReadPolicy, ObservationPolicy.Databases.ReadPolicy,
             ObservationPolicy.Smb.ReadPolicy, ObservationPolicy.Squid.ReadPolicy, RuntimeCatalogEndpoints.ReadPolicy,
-            ApplicationDeploymentEndpoints.ReadPolicy, ProcessGuardianEndpoints.ReadPolicy, "EventsRead"];
+            ApplicationDeploymentEndpoints.ReadPolicy, ProcessGuardianEndpoints.ReadPolicy, WebServerEndpoints.ReadPolicy, "EventsRead"];
         string[] writes = [DockerInventoryEndpoints.ManagePolicy, FirewallObservationEndpoints.ManagePolicy,
             TailscaleObservationEndpoints.ManagePolicy, "TunnelsManage", "DatabasesManage", "FileServicesManage", "ProxyManage",
             "ProxyDangerous", "ProxyServerExport", RuntimeCatalogEndpoints.ManagePolicy, ApplicationDeploymentEndpoints.ManagePolicy,
-            ProcessGuardianEndpoints.ManagePolicy, "EventsManage", "EventsCriticalSuppress"];
+            ProcessGuardianEndpoints.ManagePolicy, WebServerEndpoints.ManagePolicy, "EventsManage", "EventsCriticalSuppress"];
         void VerifyPolicies(string claim, string role, bool read, bool write)
         {
             var actor = new ClaimsIdentity(subject);
