@@ -455,8 +455,10 @@ install -d -o "$SERVICE_USER" -g "$SERVICE_GROUP" -m 0750 "$INSTALL_ROOT/data"
 if [[ "$GUARDIAN_REATTACH" == true ]]; then
   SECRET="$(sed -n 's/^RELAXKONOS_GUARDIAN_SHARED_SECRET=//p' /etc/relaxkonos/guardian.env)"
   [[ "$SECRET" =~ ^[a-zA-Z0-9+/]{64}$ ]] || exit 66
-else
+elif [[ "$GUARDIAN_ENABLED" == true ]]; then
   SECRET="$(openssl rand -base64 48)"
+else
+  SECRET=
 fi
 JWT_SECRET=
 OBSERVABILITY_INSTANCE_ID=
@@ -495,7 +497,9 @@ fi
 
 previous_umask="$(umask)"
 umask 077
-if [[ "$GUARDIAN_REATTACH" != true ]]; then
+# The absent Guardian has no removal step. Do not mint an unowned
+# registration that would invalidate the platform uninstall revision.
+if [[ "$GUARDIAN_ENABLED" == true && "$GUARDIAN_REATTACH" != true ]]; then
 cat >/etc/relaxkonos/guardian.env <<EOF
 RELAXKONOS_GUARDIAN_SHARED_SECRET=$SECRET
 RELAXKONOS_GUARDIAN_PIPE=relaxkonos-guardian
@@ -503,6 +507,7 @@ RELAXKONOS_GUARDIAN_DATA_DIR=$GUARDIAN_DATA
 RELAXKONOS_GUARDIAN_SERVER_SERVICE=relaxkonos-server.service
 RELAXKONOS_GUARDIAN_SERVER_HEALTH_URL=${SERVER_LISTEN_URL%%://*}://127.0.0.1:$SERVER_PORT/healthz
 EOF
+chmod 0600 /etc/relaxkonos/guardian.env
 fi
 cat >/etc/relaxkonos/server.env <<EOF
 Jwt__Secret=$JWT_SECRET
@@ -529,7 +534,7 @@ Kestrel__Certificates__Default__Path=$BOOTSTRAP_CERTIFICATE_PATH
 Kestrel__Certificates__Default__Password=$BOOTSTRAP_CERTIFICATE_PASSWORD
 EOF
 fi
-chmod 0600 /etc/relaxkonos/guardian.env /etc/relaxkonos/server.env
+chmod 0600 /etc/relaxkonos/server.env
 umask "$previous_umask"
 
 # This is a Helper policy, not Server configuration. The caller selects the access profile;

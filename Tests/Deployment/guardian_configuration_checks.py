@@ -16,6 +16,44 @@ class GuardianConfigurationChecks(unittest.TestCase):
             path.write_text(script, encoding="utf-8", newline="\n")
             return subprocess.run([BASH, str(path)], capture_output=True, text=True)
 
+    def test_absent_guardian_has_no_registration_and_reattach_preserves_it(self):
+        source = (ROOT / "deployment/linux/install-relaxkonos-services.sh").read_text(encoding="utf-8")
+        keys = source[source.index('if [[ "$GUARDIAN_REATTACH" == true ]]; then\n  SECRET='):source.index('\nJWT_SECRET=')]
+        environment = source[source.index('previous_umask='):source.index('cat >/etc/relaxkonos/server.env')]
+        self.assertNotIn('guardian.env', source[source.index('cat >/etc/relaxkonos/server.env'):source.index('umask "$previous_umask"')])
+        script = '''set -euo pipefail
+root=$(mktemp -d)
+trap 'rm -rf -- "$root"' EXIT
+GUARDIAN_DATA=/var/lib/relaxkonos/guardian
+SERVER_PORT=5000
+SERVER_LISTEN_URL=http://127.0.0.1:5000
+write_registration() {
+''' + (keys + '\n' + environment).replace('/etc/relaxkonos/', '"$root"/') + '''
+umask "$previous_umask"
+}
+GUARDIAN_ENABLED=false
+GUARDIAN_REATTACH=false
+write_registration
+[[ -z $SECRET && ! -e $root/guardian.env ]]
+GUARDIAN_ENABLED=true
+write_registration
+[[ -s $root/guardian.env && -n $SECRET ]]
+previous=$SECRET
+cp "$root/guardian.env" "$root/saved"
+GUARDIAN_REATTACH=true
+SERVER_PORT=5001
+write_registration
+[[ $SECRET == "$previous" ]]
+cmp "$root/saved" "$root/guardian.env"
+GUARDIAN_ENABLED=false
+GUARDIAN_REATTACH=false
+write_registration
+[[ -z $SECRET ]]
+cmp "$root/saved" "$root/guardian.env"
+'''
+        result = self.run_script(script)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_system_configuration_failure_restores_selection_and_listener(self):
         source = (ROOT / "deployment/bootstrap/install-relaxkonos.sh").read_text(encoding="utf-8")
         branch = source[source.index("  configure)\n"):source.index("  repair)\n", source.index("  configure)\n"))]

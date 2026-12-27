@@ -104,7 +104,9 @@ Windows Server 发布包必须携带共享核验脚本；打包缺失时拒绝�
 
 ## Linux 系统版独立 Guardian
 
-系统模式将 Agent 单独部署到 `<dataRoot>/guardian/program/`，由 root 持有。systemd 使用独立的 `relaxkonos-guardian.service` 与 `/etc/relaxkonos/guardian.env`。升级涉及服务注册、执行路径、卸载器和看护逻辑，须部署完整 Server 包。运行中的旧版须先升级，不能拿新版卸载器直接处理旧目录。
+全新系统版选择 `--guardian-enabled false` 时不会生成 Guardian 共享密钥或 `/etc/relaxkonos/guardian.env`。此时卸载计划没有独立 Agent 程序移除阶段，平台移除前仍须复核文件身份。已有的注册文件不会因关闭选项被覆盖，无法核实归属的残留会阻断卸载。
+
+启用时，系统模式将 Agent 单独部署到 `<dataRoot>/guardian/program/`，由 root 持有。systemd 使用独立的 `relaxkonos-guardian.service` 与 `/etc/relaxkonos/guardian.env`。升级涉及服务注册、执行路径、卸载器和看护逻辑，须部署完整 Server 包。运行中的旧版须先升级，不能拿新版卸载器直接处理旧目录。
 
 使用 `--keep-guardian` 需要已启用 Guardian 和自动启动，不能同时传入组件删除清单。默认卸载在有工作负载时拒绝。保留时逐项核对程序清单、环境与服务文件摘要、注册位置、主进程、认证 IPC、工作目录和参数。进行中的脚本、挂载、变更过的服务文件和直接引用平台目录的任务都会阻断交接。外部脚本运行时另行打开的文件仍须操作者核实。
 
