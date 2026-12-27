@@ -42,10 +42,11 @@ def pid(service):
                                         '-p', 'MainPID', '--value']))
 
 
-def install(port=5000, expect=0, source=bundle):
+def install(port=5000, expect=0, source=bundle, tls=False):
     output = run('install-relaxkonos.sh', '--mode', 'system', '--bundle', str(source), '--network', 'local',
         '--server-port', str(port), '--file-access', 'restricted', '--administrator-file-access', 'restricted',
-        '--root-file-access', 'restricted', '--guardian-enabled', 'true', '--auto-start', 'true', expect=expect)
+        '--root-file-access', 'restricted', '--guardian-enabled', 'true', '--auto-start', 'true',
+        *(['--certificate-mode', 'self-signed'] if tls else []), expect=expect)
     if expect:
         return output
     assert not marker.exists() and pid('server') and pid('guardian')
@@ -94,7 +95,8 @@ def check_beats():
     assert heartbeat.stat().st_size > initial + 24 and len(set(heartbeat.read_text().splitlines())) == 1
 
 
-identity = install()
+receiving = Path("/opt/exchange").is_dir()
+identity = install(tls=receiving)
 if Path('/opt/recovery-roles.py').is_file():
     import secrets
     assert os.getuid() == 0 and home.stat().st_uid == 1100
@@ -103,15 +105,17 @@ if Path('/opt/recovery-roles.py').is_file():
     password = secrets.token_urlsafe(32)
     subprocess.run(['chpasswd'], input='rktest:' + password + '\n', text=True, check=True, timeout=15)
     version = Path(f'/proc/{pid("server")}/exe').resolve(strict=True).parent.parent.name
-    transferring = Path('/opt/input.bin').is_file()
+    transferring = receiving or Path('/opt/input.bin').is_file()
     if transferring:
         helper = Path(f'/proc/{pid("privileged-helper")}/exe').resolve(strict=True)
         assert helper.samefile('/usr/local/lib/relaxkonos/privileged-helper/RelaxKonOS.PrivilegedHelper')
         Path('/etc/sudoers').write_text(f'root ALL=(ALL) ALL\nrktest ALL=(root) {helper}\n@includedir /etc/sudoers.d\n')
         Path('/etc/sudoers').chmod(0o440)
     action = '--certificate-transfer' if transferring else '--recovery-roles'
+    if receiving:
+        action = '--certificate-import'
     subprocess.run(['python3', '-IBu', '/opt/recovery-roles.py', version, 'rktest', action],
-                   input=password + '\n', text=True, check=True, timeout=100)
+                   input=password + '\n', text=True, check=True, timeout=325 if receiving else 100)
     del password
     if transferring:
         cid = str(uuid.UUID(json.loads(Path('/opt/pins.json').read_bytes())[2]))
@@ -122,7 +126,7 @@ if Path('/opt/recovery-roles.py').is_file():
         assert original_pid and pid('server') == original_pid and index.read_bytes() == before
         remove()
         assert index.read_bytes() == before and not program.exists()
-        print('PASS isolated certificate export')
+        print('PASS isolated certificate import' if receiving else 'PASS isolated certificate export')
     else:
         remove('--remove-data')
         assert not data.exists() and not program.exists()

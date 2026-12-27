@@ -7,6 +7,7 @@ param(
     [Parameter(Mandatory)][string]$Bundle,
     [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$FixtureSha256,
     [switch]$VerifyNginx,
+    [guid]$TransferTarget,
     [switch]$ConfirmMachineChanges
 )
 $ErrorActionPreference = 'Stop'
@@ -17,7 +18,9 @@ $record = Get-Content -Raw -LiteralPath "$data\install-state.json" | ConvertFrom
 $module = "$data\server\module-management\state.json"
 $policyPath = 'HKLM:\SOFTWARE\Policies\RelaxKonOS'
 $dbFile = "$data\server\relaxkonos.db"
-if (!$ConfirmMachineChanges -or ![Environment]::Is64BitProcess -or $record.installationId -cne $ExpectedInstallationId -or
+$transferring = $PSBoundParameters.ContainsKey("TransferTarget")
+if (($transferring -and ($VerifyNginx -or ![Console]::IsInputRedirected -or $TransferTarget -eq [guid]::Empty)) -or
+    !$ConfirmMachineChanges -or ![Environment]::Is64BitProcess -or $record.installationId -cne $ExpectedInstallationId -or
     !$record.installed -or $record.mode -ne 'windowsSystem' -or $record.guardianEnabled -ne $false -or
     $record.dataRoot -ne $data -or $record.listenUrl -notmatch '^https?://127\.0\.0\.1:[0-9]+$' -or
     $record.version -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$' -or
@@ -130,6 +133,7 @@ try {
     $issuer.CertificateExtensions.Add([Security.Cryptography.X509Certificates.X509BasicConstraintsExtension]::new($true,$true,0,$true))
     $ca = $issuer.CreateSelfSigned($now.AddMinutes(-1), $now.AddHours(1))
     $anchor = [Convert]::ToBase64String($ca.RawData)
+    if ($transferring) { [IO.File]::WriteAllText("$run\directory.pem", $ca.ExportCertificatePem()) }
     $tls = [Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=localhost', $tlsKey, 'SHA256', [Security.Cryptography.RSASignaturePadding]::Pkcs1)
     $san = [Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder]::new()
     $san.AddIpAddress([Net.IPAddress]::Loopback)
@@ -145,7 +149,7 @@ try {
         listenAddress = '127.0.0.1:14000'; managementListenAddress = '127.0.0.1:15000'
         certificate = 'server.pem'; privateKey = 'server.key'; httpPort = 5002; tlsPort = 5001
         retryAfter = @{authz=1; order=1}
-        profiles = @{default=@{description='Short-lived test certificate'; validityPeriod=$(if ($VerifyNginx) { 190 } elseif ($https) { 160 } else { 110 })}}
+        profiles = @{default=@{description='Short-lived test certificate'; validityPeriod=$(if ($transferring) { 360 } elseif ($VerifyNginx) { 190 } elseif ($https) { 160 } else { 110 })}}
     }}
     $settings | ConvertTo-Json -Depth 6 | Set-Content "$run\pebble.json"
     $processes += Start-Process "$run\pebble-challtestsrv-windows-amd64\windows\amd64\pebble-challtestsrv.exe" -WindowStyle Hidden -PassThru -WorkingDirectory $run -RedirectStandardError "$run\dns.err" -RedirectStandardOutput "$run\dns.out" -ArgumentList '-dnsserver 127.0.0.1:8053 -defaultIPv4 127.0.0.1 -defaultIPv6= -http01= -https01= -tlsalpn01= -doh= -management 127.0.0.1:8055'
@@ -243,6 +247,49 @@ try {
         Assert-NginxListener $initial
     } elseif (!$fixture.WaitForExit(15000) -or $fixture.ExitCode -ne 0 -or !(Select-String -Quiet -Path "$run\fixture.out" -Pattern '^RENEWED [a-f0-9]{32}$')) { throw 'Replacement not verified.' }
     Write-Output "PASS offline renewal scan $($scans[0].Id) operation $($entry.operationId) PID $($service.ProcessId)"
+    if ($transferring) {
+        Stop-Service $worker
+        $encryptionKey = [byte[]]::new(32)
+        try {
+            $inputStream = [Console]::OpenStandardInput()
+            $inputStream.ReadExactly($encryptionKey)
+            if ($inputStream.ReadByte() -ne -1) { throw 'Expected one binary transfer key.' }
+            $index = Get-Content -LiteralPath "$storage\$certificate\current.json" -Raw | ConvertFrom-Json
+            if ($index.version -cnotmatch '^[0-9a-f]{32}$' -or $index.lastRenewalAt -eq $null) {
+                throw 'No renewed version to export.'
+            }
+            $chain = "$storage\$certificate\versions\$($index.version)\fullchain.pem"
+            $revision = Sql "SELECT revision FROM certificate_records WHERE certificate_id='$certificate' AND status='Active'"
+            $pins = @($config.Observability.InstanceId, $TransferTarget.ToString('D'), $certificate,
+                $index.version, [string]$revision, $index.fingerprintSha256.Replace(':',''),
+                (Get-FileHash -LiteralPath $chain).Hash,
+                [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($encryptionKey)))
+            $start = [Diagnostics.ProcessStartInfo]::new($exe)
+            $start.WorkingDirectory = $server
+            $start.CreateNoWindow = $true
+            $start.UseShellExecute = $false
+            $start.RedirectStandardInput = $start.RedirectStandardOutput = $start.RedirectStandardError = $true
+            foreach ($item in (@('certificate-transfer','export') + $pins)) { $start.ArgumentList.Add($item) }
+            $export = [Diagnostics.Process]::Start($start)
+            try {
+                $read = $export.StandardOutput.ReadToEndAsync()
+                $export.StandardInput.BaseStream.Write($encryptionKey, 0, 32)
+                $export.StandardInput.Close()
+                if (!$export.WaitForExit(25000)) { $export.Kill(); throw 'Export timed out.' }
+                if ($export.ExitCode) { throw "Transfer failed with $($export.ExitCode)." }
+                $sealed = $read.GetAwaiter().GetResult()
+                $manifest = ($sealed | ConvertFrom-Json).Manifest
+                if ($manifest.RevocationWatermark -ne $revision -or $manifest.KeyFingerprint -cne $pins[7] -or
+                    $sealed -match 'PRIVATE KEY|BEGIN CERTIFICATE') { throw 'Invalid transfer envelope.' }
+            } finally { $export.Dispose() }
+            # Pebble has no online revocation service. Keep CA and IP validation on this test endpoint.
+            $issuingRoot = & curl.exe -fsS --ssl-revoke-best-effort --noproxy '*' --cacert "$run\directory.pem" https://127.0.0.1:15000/roots/0
+            if ($LASTEXITCODE -or !$issuingRoot) { throw 'Private CA root unavailable.' }
+            $result = @{pins=$pins; bundle=$sealed; trust=($issuingRoot -join "`n")}
+            Write-Output ('TRANSFER ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($result | ConvertTo-Json -Compress))))
+        } finally { [Array]::Clear($encryptionKey) }
+        return
+    }
     $before = (Get-FileHash $schedule).Hash
     Start-Service $core,RelaxKonOSSubscriptionRefresh
     Start-Sleep -Seconds 75

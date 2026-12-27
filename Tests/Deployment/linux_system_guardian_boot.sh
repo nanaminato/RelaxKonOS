@@ -1,7 +1,7 @@
 #!/bin/bash
 # Requires root on Ubuntu. Run only the supplied release in a disposable private boot.
 set -euo pipefail
-[[ $# == 3 || ( $# == 4 && $4 == --recovery-roles ) || ( $# == 5 && ( $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --samba ) ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --guardian-mismatch ) ) ]] || exit 64
+[[ $# == 3 || ( $# == 4 && $4 == --recovery-roles ) || ( $# == 5 && ( $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --samba ) ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --guardian-mismatch ) ) ]] || exit 64
 nspawn=$(realpath -- "$1")
 bundle=$(realpath -- "$2")
 [[ $(id -u) == 0 && -x $nspawn && -f $bundle && $3 =~ ^[0-9a-f]{64}$ ]]
@@ -76,7 +76,7 @@ elif [[ ${4:-} == --managed-expiry ]]; then
     cp "$(dirname "$0")/linux_system_expiry_boot.py" "$root/opt/verify.py"
     success='PASS independent managed expiry'
 else
-    if [[ ${4:-} == --recovery-roles || ${4:-} == --certificate-transfer ]]; then
+    if [[ ${4:-} == --recovery-roles || ${4:-} == --certificate-transfer || ${4:-} == --certificate-import ]]; then
         # The installed PAM service includes these files. Only the private
         # boot's rktest account gets a password. No host accounts are mounted.
         echo 'auth required pam_unix.so' >"$root/etc/pam.d/common-auth"
@@ -85,12 +85,20 @@ else
         cp "$(dirname "$0")/linux_system_authenticated.py" "$root/opt/recovery-roles.py"
         capabilities=(--capability=CAP_SYS_PTRACE)
         success='PASS isolated recovery roles'
-        if [[ $4 == --certificate-transfer ]]; then
+        if [[ $4 == --certificate-transfer || $4 == --certificate-import ]]; then
             [[ -d $5 && $(stat -c %a "$5") == 700 && $(stat -c %u "$5") == 0 ]]
             [[ ! -e $5/transfer.bin && ! -e $5/pins.json ]]
-            install -m 0600 "$5/input.bin" "$root/opt/input.bin"
             printf '@include common-auth\n@include common-account\n' >"$root/etc/pam.d/sudo"
-            success='PASS isolated certificate export'
+            if [[ $4 == --certificate-import ]]; then
+                [[ ! -e $5/target && ! -e $5/incoming ]]
+                mkdir "$root/opt/exchange" "$root/etc/ssl"
+                install -m 0644 /etc/ssl/openssl.cnf "$root/etc/ssl/openssl.cnf"
+                capabilities+=("--bind=$(realpath -e -- "$5"):/opt/exchange")
+                success='PASS isolated certificate import'
+            else
+                install -m 0600 "$5/input.bin" "$root/opt/input.bin"
+                success='PASS isolated certificate export'
+            fi
         fi
     fi
     if [[ ${4:-} == --guardian-mismatch ]]; then

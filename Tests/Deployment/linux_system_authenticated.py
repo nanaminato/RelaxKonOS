@@ -14,10 +14,12 @@ pid = int(subprocess.check_output(["systemctl", "show", "relaxkonos-server", "-p
 assert Path(f"/proc/{pid}/exe").samefile(f"/opt/relaxkonos/versions/{version}/server/RelaxKonOS.Server")
 token = None
 draft_key = None
+management = None
 
 
 def api(route, payload=None, expected=200, method=None, expected_problem=None):
-    client = http.client.HTTPConnection("127.0.0.1", 5000, timeout=60)
+    client = (http.client.HTTPSConnection("127.0.0.1", 5000, timeout=60, context=management) if management else
+              http.client.HTTPConnection("127.0.0.1", 5000, timeout=60))
     client.connect()
     try:
         port = client.sock.getsockname()[1]
@@ -41,7 +43,7 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None):
                 raise RuntimeError("Could not verify Core socket")
             time.sleep(.01)
         headers = {"Content-Type": "application/json"}
-        if draft_key and (expected == 202 or route.endswith("/apply")):
+        if draft_key and (expected == 202 or route.endswith("/apply") or route.startswith("certificates/")):
             headers["Idempotency-Key"] = draft_key
         if token:
             headers["Authorization"] = "Bearer " + token
@@ -69,30 +71,142 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None):
         client.close()
 
 
-squid_listener = "gateway-proxy/squid/native/listener/"
-squid_unknown = dict(operationId="00000000-0000-0000-0000-000000000001")
-api(squid_listener + "apply", {"confirmed": False}, 401)
-api(squid_listener + "receipt", squid_unknown, 401)
-api("docker/compose/projects/fixture/delete/review", method="POST", expected=401)
-api("docker/compose/projects/fixture/delete/apply", {"confirmed": True}, expected=401)
-api("tailscale/status", expected=401)
-api("webservers/native", expected=401)
-api("tailscale/control", expected=401)
-descriptor = "backup-recovery/applications/00000000-0000-0000-0000-000000000001/"
-api(descriptor + "export-descriptor", method="POST", expected=401)
-api(descriptor + "restore-descriptor", {"data": "AA==", "confirmed": True}, expected=401)
-subscription_backup = "proxy/subscriptions/00000000-0000-0000-0000-000000000001/backup"
-subscription_restore = "proxy/subscriptions/restore"
-invalid_backup = dict(data="AA==", sourceUrl="https://fixture.invalid/feed", confirmed=True)
-api(subscription_backup, method="POST", expected=401)
-api(subscription_restore, invalid_backup, expected=401)
-print("Ready for private PAM input", flush=True)
+if sys.argv[3:] != ["--certificate-import"]:
+    squid_listener = "gateway-proxy/squid/native/listener/"
+    squid_unknown = dict(operationId="00000000-0000-0000-0000-000000000001")
+    api(squid_listener + "apply", {"confirmed": False}, 401)
+    api(squid_listener + "receipt", squid_unknown, 401)
+    api("docker/compose/projects/fixture/delete/review", method="POST", expected=401)
+    api("docker/compose/projects/fixture/delete/apply", {"confirmed": True}, expected=401)
+    api("tailscale/status", expected=401)
+    api("webservers/native", expected=401)
+    api("tailscale/control", expected=401)
+    descriptor = "backup-recovery/applications/00000000-0000-0000-0000-000000000001/"
+    api(descriptor + "export-descriptor", method="POST", expected=401)
+    api(descriptor + "restore-descriptor", {"data": "AA==", "confirmed": True}, expected=401)
+    subscription_backup = "proxy/subscriptions/00000000-0000-0000-0000-000000000001/backup"
+    subscription_restore = "proxy/subscriptions/restore"
+    invalid_backup = dict(data="AA==", sourceUrl="https://fixture.invalid/feed", confirmed=True)
+    api(subscription_backup, method="POST", expected=401)
+    api(subscription_restore, invalid_backup, expected=401)
+    print("Ready for private PAM input", flush=True)
 password = sys.stdin.readline().rstrip("\r\n")
 
 
 def sign_in(device):
     return api("auth/login", dict(identifier=user, password=password, clientPlatform="linux",
                                   deviceName=device, clientVersion="1.0"))["tokens"]
+
+
+if sys.argv[3:] == ["--certificate-import"]:
+    import hashlib
+    import socket
+    import sqlite3
+    import ssl
+    import time
+
+    exchange = Path("/opt/exchange")
+    assert Path("/run/systemd/container").read_text().strip() == "systemd-nspawn"
+    assert exchange.stat().st_mode & 0o777 == 0o700 and exchange.stat().st_uid == 0
+    cli = Path(f"/proc/{pid}/exe").resolve(strict=True)
+    cfg = dict(line.split("=", 1) for line in Path("/etc/relaxkonos/server.env").read_text().splitlines() if "=" in line)
+    cfg.update(PATH="/usr/bin:/bin", DOTNET_ENVIRONMENT="Production", ASPNETCORE_ENVIRONMENT="Production")
+    # Trust the platform's test bootstrap only for management. Use the independent
+    # private CA root and the source leaf fingerprint after the explicit deployment.
+    bootstrap = subprocess.run(["openssl", "pkcs12", "-in", cfg["Kestrel__Certificates__Default__Path"],
+                                "-nokeys", "-clcerts", "-passin", "stdin"], check=True, capture_output=True,
+                               input=cfg["Kestrel__Certificates__Default__Password"] + "\n", text=True).stdout
+    management = ssl.create_default_context(cadata=bootstrap[bootstrap.index("-----BEGIN CERTIFICATE-----"):])
+    destination = str(uuid.UUID(cfg["Observability__InstanceId"]))
+    (exchange / "target").write_text(destination)
+    until = time.monotonic() + 240
+    while not (exchange / "incoming").exists():
+        assert time.monotonic() < until, "No cross-host transfer received"
+        time.sleep(.25)
+    incoming = (exchange / "incoming").read_bytes()
+    assert 32 < len(incoming) < 3000000
+    packet = json.loads(incoming[32:])
+    pins = packet["pins"]
+    assert pins[1] == destination and hashlib.sha256(incoming[:32]).hexdigest().upper() == pins[7]
+    cid = str(uuid.UUID(pins[2]))
+    Path("/opt/pins.json").write_text(json.dumps(pins))
+    server = Path("/var/lib/relaxkonos/server")
+    material = server / "managed-certificates" / cid
+    assert not material.exists()
+    subprocess.run(["systemctl", "stop", "relaxkonos-server.service"], check=True, timeout=35)
+
+    def restore(expected):
+        result = subprocess.run([cli, "certificate-transfer", "import", *pins], cwd=cli.parent,
+                                user=991, group=991, extra_groups=[], env=cfg,
+                                input=incoming[:32] + packet["bundle"].encode(), capture_output=True, timeout=15)
+        assert result.returncode == expected and not result.stdout, (result.returncode, expected)
+
+    restore(0)
+    restore(66)
+    version_root = material / "versions" / json.loads((material / "current.json").read_bytes())["version"]
+    assert (version_root / "private.key").stat().st_mode & 0o777 == 0o600
+    assert (material / "nginx-private.key").stat().st_mode & 0o777 == 0o600
+    chain = (version_root / "fullchain.pem").read_bytes()
+    assert chain.count(b"BEGIN CERTIFICATE") >= 2 and hashlib.sha256(chain).hexdigest().upper() == pins[6]
+    db = sqlite3.connect(f"file:{server}/relaxkonos.db?mode=ro", uri=True)
+    assert not db.execute("SELECT 1 FROM acme_account_records").fetchone()
+    assert not db.execute("SELECT 1 FROM certificate_deployment_records").fetchone()
+    assert db.execute("SELECT kind, contact_email FROM certificate_records").fetchall() == [("Imported", None)]
+    print("PASS full chain, private permissions, no ACME identity, no bindings and replay refused", flush=True)
+
+    def start_core():
+        subprocess.run(["systemctl", "start", "relaxkonos-server.service"], check=True, timeout=40)
+        current = int(subprocess.check_output(["systemctl", "show", "relaxkonos-server", "-p", "MainPID", "--value"]))
+        assert current and Path(f"/proc/{current}/exe").samefile(cli)
+        for _ in range(100):
+            try:
+                with socket.create_connection(("127.0.0.1", 5000), timeout=1):
+                    return current
+            except ConnectionRefusedError:
+                time.sleep(.2)
+        raise RuntimeError("No listener")
+
+    pid = start_core()
+    token = sign_in("ACME leaf recipient")["accessToken"]
+    public = api("certificates/" + cid)
+    assert public["kind"] == "imported" and public["fingerprintSha256"].replace(":", "") == pins[5]
+    for action in ("renew", "revoke"):
+        assert api("privileged/elevation", dict(capability="Certificate" + action.title(),
+                   target=f"certificates/{cid}/{action}", password=password))["elevated"]
+        draft_key = str(uuid.uuid4())
+        api(f"certificates/{cid}/{action}", {"confirmed": True} if action == "revoke" else None,
+            expected=409, method="POST", expected_problem="certificate.imported_unmanaged")
+    assert not db.execute("SELECT 1 FROM certificate_operations").fetchone()
+    print("PASS authorized renew and revoke refused before queuing operations", flush=True)
+    assert api("privileged/elevation", dict(capability="CertificateReplaceServerHttps",
+               target=f"certificates/{cid}/server-https", password=password))["elevated"]
+    del password
+    draft_key = str(uuid.uuid4())
+    response = api(f"certificates/{cid}/deployments/kestrel", method="POST", expected=202)
+    operation = str(uuid.UUID(response["operationId"]))
+    for _ in range(120):
+        state = db.execute("SELECT state FROM certificate_operations WHERE operation_id=?", (operation,)).fetchone()
+        if state and state[0].lower() == "succeeded":
+            break
+        time.sleep(.25)
+    assert state and state[0].lower() == "succeeded", state
+    print("PASS authorized HTTPS deployment", operation, flush=True)
+    trusted = ssl.create_default_context(cadata=packet["trust"] + "\n")
+
+    def handshake():
+        with socket.create_connection(("127.0.0.1", 5000), timeout=6) as channel:
+            with trusted.wrap_socket(channel, server_hostname="renewal.mb05.test") as tls:
+                assert hashlib.sha256(tls.getpeercert(True)).hexdigest().upper() == pins[5]
+                tls.sendall(b"GET /healthz HTTP/1.1\r\nHost: renewal.mb05.test\r\nConnection: close\r\n\r\n")
+                assert tls.makefile("rb").readline().startswith(b"HTTP/1.1 200 ")
+        print("PASS private CA, hostname, source leaf and HTTPS health", flush=True)
+
+    handshake()
+    subprocess.run(["systemctl", "stop", "relaxkonos-server.service"], check=True, timeout=35)
+    pid = start_core()
+    handshake()
+    db.close()
+    raise SystemExit(0)
 
 
 if sys.argv[3:] == ["--certificate-transfer"]:
