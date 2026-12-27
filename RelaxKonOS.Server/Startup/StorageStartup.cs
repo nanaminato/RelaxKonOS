@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using RelaxKonOS.Server.Identity;
 using RelaxKonOS.Server.ApplicationDeployments;
+using RelaxKonOS.Server.BackupRecovery;
 using RelaxKonOS.Server.Registry;
 using RelaxKonOS.Server.Storage;
 using RelaxKonOS.Server.Storage.Sqlite;
@@ -254,14 +255,17 @@ internal static class StorageStartup
             // Host-global certificate/WebServer state uses independently versioned migrations. This
             // is deliberately not an ad-hoc ALTER/CREATE compatibility patch: operations must remain
             // durable and recoverable independently from user/workspace schema evolution.
-            // Resolve the same singleton used by the deployment stores. The identity-only
+            // Resolve the same singletons used by the deployment stores. The identity-only
             // recovery host has no deployment services, but can also advance the schema.
             var configuredRoot = scope.ServiceProvider.GetService<ApplicationDeploymentOptions>()?.RootDirectory
                 ?? app.Configuration["ApplicationDeployments:RootDirectory"];
-            var deploymentRoot = configuredRoot is null ? null :
-                DeploymentStorageRoots.Capture(app.Environment.ContentRootPath, configuredRoot);
+            var backupRoot = scope.ServiceProvider.GetService<BackupRecoveryOptions>()?.RootDirectory
+                ?? app.Configuration["BackupRecovery:RootDirectory"];
+            var deploymentRoots = new[] { configuredRoot, backupRoot }.OfType<string>()
+                .Select(path => DeploymentStorageRoots.Capture(app.Environment.ContentRootPath, path))
+                .OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
             await HostGlobalMigrationRunner.MigrateAsync(db.Database.GetDbConnection().ConnectionString,
-                app.Lifetime.ApplicationStopping, deploymentRoot);
+                app.Lifetime.ApplicationStopping, deploymentRoots);
             IdentityMigrationRunner.Migrate(db, scope.ServiceProvider.GetRequiredService<IIdentityProvider>());
             if (scope.ServiceProvider.GetService<RelaxKonOS.Server.Tunnels.FrpcAccessStore>() is { } frpc)
                 await frpc.ProvisionAsync(app.Lifetime.ApplicationStopping);

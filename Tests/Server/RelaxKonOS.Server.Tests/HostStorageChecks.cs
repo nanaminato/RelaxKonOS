@@ -1,3 +1,4 @@
+using RelaxKonOS.Server.BackupRecovery;
 using RelaxKonOS.Server.Databases;
 using RelaxKonOS.Server.ApplicationDeployments;
 using RelaxKonOS.Server.Stateless;
@@ -32,6 +33,7 @@ internal static async Task VerifyPurgeCliAsync()
         VerifyPurgeLedgers(root, expected => CheckPurgeCli(root, expected));
         ProxyPurgeChecks.Run(root, expected => CheckPurgeCli(root, expected));
         await VerifyDeploymentRootsAsync(root, connection.ToString());
+        await VerifyEncryptedBackupRetentionAsync(root);
     }
     finally { temporary.Delete(recursive: true); }
 }
@@ -143,8 +145,42 @@ private static void CheckIncompleteLedgerEvidence(Microsoft.Data.Sqlite.SqliteCo
     TestAssert.Assert(File.ReadAllText(catalog) == "private-catalog", "Review changed a retained catalog.");
     File.Delete(catalog);
     Directory.Delete(deployments);
+    var backups = Directory.CreateDirectory(Path.Combine(root, "backup-recovery")).FullName;
+    checkCli?.Invoke(true);
+    foreach (var entry in new[] { "manifests.json", "objects", "staging" })
+    {
+        var path = Path.Combine(backups, entry);
+        if (entry == "manifests.json") File.WriteAllText(path, "private-manifest");
+        else Directory.CreateDirectory(path);
+        var plan = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+        TestAssert.Assert(!plan.CanExecute && plan.Blockers is [{ ResourceId: "application-deployments.state" }] &&
+            !JsonSerializer.Serialize(plan).Contains("private-manifest") && plan.Selection.DestroyBusinessDataIds.Count == 0,
+            "Definition backups must survive without a catalog or a recovery key.");
+        checkCli?.Invoke(false);
+        if (entry == "manifests.json") File.Delete(path);
+        else Directory.Delete(path);
+    }
+    Directory.Delete(backups);
     TestAssert.Assert(UninstallPlanCoordinator.ReviewPlatformPurge(root).CanExecute, "Repair did not clear purge block.");
     checkCli?.Invoke(true);
+}
+
+private static async Task VerifyEncryptedBackupRetentionAsync(string root)
+{
+    var options = new BackupRecoveryOptions
+    {
+        RootDirectory = BackupRecoveryOptions.DefaultDirectoryName,
+        KeyEncryptionKeyBase64 = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)),
+    };
+    var store = new BackupRecoveryObjectStore(new TestHostEnvironment(root), options,
+        new ConfigurationBackupRecoveryKeyProvider(options));
+    var id = Guid.NewGuid();
+    var bytes = "test deployment definition"u8.ToArray();
+    using var input = new MemoryStream(bytes, writable: false);
+    var metadata = await store.WriteAsync(id, "definition", input, default);
+    CheckPurgeCli(root, false, "retained=application-deployments.state");
+    var restored = await store.ReadAndVerifyAsync(id, "definition", metadata, default);
+    TestAssert.Assert(bytes.SequenceEqual(restored), "Purge inspection damaged the encrypted definition.");
 }
 
 private static async Task VerifyDeploymentRootsAsync(string root, string connection)
@@ -161,11 +197,13 @@ private static async Task VerifyDeploymentRootsAsync(string root, string connect
     var a = Capture(OperatingSystem.IsWindows() ? first : "data/private-location/nested");
     var b = Capture(second);
     TestAssert.Assert(a == Path.GetRelativePath(platform, first) && b == "private-sibling" &&
-        Capture("data/application-deployments") == null && Capture(Path.GetDirectoryName(platform)!) == null,
+        Capture("data/application-deployments") == null && Capture("data/backup-recovery") == null &&
+        Capture(Path.GetDirectoryName(platform)!) == null,
         "Unexpected deployment root classification.");
     var before = UninstallPlanCoordinator.ReviewPlatformPurge(root);
-    foreach (var path in new[] { a, a, b, null })
-        await HostGlobalMigrationRunner.MigrateAsync(connection, default, path);
+    await HostGlobalMigrationRunner.MigrateAsync(connection, default, a!, b!);
+    await HostGlobalMigrationRunner.MigrateAsync(connection, default, a!);
+    await HostGlobalMigrationRunner.MigrateAsync(connection, default);
     var missing = UninstallPlanCoordinator.ReviewPlatformPurge(root);
     TestAssert.Assert(before.CanExecute && missing.CanExecute && before.PlanRevision != missing.PlanRevision &&
         !Directory.Exists(first) && !Directory.Exists(second), "Registration lost, or review created absent directories.");

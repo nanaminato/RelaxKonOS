@@ -8,7 +8,8 @@ namespace RelaxKonOS.Server.BackupRecovery;
 /// </summary>
 public sealed class BackupRecoveryOptions
 {
-    public string RootDirectory { get; set; } = "data/backup-recovery";
+    internal const string DefaultDirectoryName = "backup-recovery";
+    public string RootDirectory { get; set; } = "data/" + DefaultDirectoryName;
     public long MaximumObjectBytes { get; set; } = 2L * 1024 * 1024 * 1024;
     /// <summary>Total ciphertext budget below <see cref="RootDirectory"/>. This is enforced before an object is committed.</summary>
     public long MaximumStoredBytes { get; set; } = 20L * 1024 * 1024 * 1024;

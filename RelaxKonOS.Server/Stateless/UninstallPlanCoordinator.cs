@@ -201,8 +201,9 @@ public sealed class UninstallPlanCoordinator
             if (files[web] != webStamp) unresolved.Add(inspecting);
 
             inspecting = "application-deployments.state";
-            var defaultRoot = Path.Combine(Path.GetFileName(dataDirectory), ApplicationDeploymentOptions.DefaultDirectoryName);
-            deployments.Add(DeploymentStorageRoots.Inspect(parent, platformRoot, defaultRoot));
+            foreach (var name in DeploymentStorageRoots.Defaults)
+                deployments.Add(DeploymentStorageRoots.Inspect(parent, platformRoot,
+                    Path.Combine(Path.GetFileName(dataDirectory), name)));
             if (database.DeploymentRoots is { Length: > 0 } paths)
                 foreach (var relative in paths.Split('\n'))
                     deployments.Add(DeploymentStorageRoots.Inspect(parent, platformRoot, relative));

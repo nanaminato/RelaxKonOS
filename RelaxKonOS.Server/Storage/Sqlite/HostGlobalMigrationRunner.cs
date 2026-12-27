@@ -7,7 +7,7 @@ namespace RelaxKonOS.Server.Storage.Sqlite;
 /// user/workspace DbContext: certificates and web servers are machine resources, not tenants.</summary>
 internal static class HostGlobalMigrationRunner
 {
-    public static async Task MigrateAsync(string connectionString, CancellationToken cancellationToken, string? deploymentRoot = null)
+    public static async Task MigrateAsync(string connectionString, CancellationToken cancellationToken, params string[] deploymentRoots)
     {
         await using var connection = new SqliteConnection(connectionString);
         await connection.OpenAsync(cancellationToken);
@@ -638,7 +638,7 @@ internal static class HostGlobalMigrationRunner
         }
         // Record before a writer can start. Configuration changes never relinquish
         // protection of a previous location, including when the module is disabled.
-        if (deploymentRoot != null)
+        foreach (var deploymentRoot in deploymentRoots)
         {
             DeploymentStorageRoots.Validate(deploymentRoot);
             await using var record = connection.CreateCommand();

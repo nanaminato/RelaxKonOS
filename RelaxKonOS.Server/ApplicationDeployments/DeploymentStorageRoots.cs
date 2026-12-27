@@ -1,3 +1,4 @@
+using RelaxKonOS.Server.BackupRecovery;
 using RelaxKonOS.Server.Files;
 
 namespace RelaxKonOS.Server.ApplicationDeployments;
@@ -6,6 +7,11 @@ namespace RelaxKonOS.Server.ApplicationDeployments;
 // in this inventory. A recorded path is never authority to remove a directory.
 internal static class DeploymentStorageRoots
 {
+    // Definition backups outlive their source catalogs. Inspect both defaults
+    // even on hosts that have never recorded custom storage locations.
+    internal static IReadOnlyList<string> Defaults { get; } =
+        [ApplicationDeploymentOptions.DefaultDirectoryName, BackupRecoveryOptions.DefaultDirectoryName];
+
     internal const int Limit = 128;
     internal sealed record Snapshot(string RelativePath, string LastDirectory, string Stamp, bool Populated);
 
@@ -29,7 +35,7 @@ internal static class DeploymentStorageRoots
             if (!Inside(relative)) return null;
         }
         if (relative == ".") throw new InvalidDataException("Deployment storage cannot be the entire platform data root.");
-        if (path == Path.Combine(physical, ApplicationDeploymentOptions.DefaultDirectoryName)) return null;
+        if (Defaults.Any(name => path == Path.Combine(physical, name))) return null;
         Validate(relative);
         return relative;
     }
