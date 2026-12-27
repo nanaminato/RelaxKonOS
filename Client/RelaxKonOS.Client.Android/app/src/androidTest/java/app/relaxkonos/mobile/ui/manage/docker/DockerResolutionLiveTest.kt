@@ -48,6 +48,15 @@ class DockerResolutionLiveTest {
             check(proof.operationId != id)
             resources.change(owner, facts, target, change.copy(review = proof))
             check(resources.pending(owner).single().markerId == proof.operationId)
+            val row = DockerResolutionTarget("container", proof.operationId)
+            kotlinx.coroutines.withTimeout(40000) {
+                while (true) {
+                    val readback = resources.reviewResolution(owner, row)
+                    if (readback is ApiResult.Success && readback.value.effect == "diverged" &&
+                        readback.value.observedName == "android-external") break
+                    kotlinx.coroutines.delay(400)
+                }
+            }
             proof.operationId
         }
         val model = DockerResourceViewModel(session, resources, app.container.dockerMutationGate)
@@ -63,12 +72,13 @@ class DockerResolutionLiveTest {
         tap(R.string.docker_resolution_find)
         tap(R.string.docker_resolution_review)
         rule.waitUntil(15000) { model.state.resolution != null }
-        rule.onNode(hasAnyAncestor(isDialog()) and hasText("android-after", substring = true) and
+        rule.onNodeWithText(app.getString(R.string.docker_resolution_diverged)).assertExists()
+        rule.onNode(hasAnyAncestor(isDialog()) and hasText("android-external", substring = true) and
             hasText(operation, substring = true)).assertExists()
         rule.onNodeWithText(app.getString(R.string.docker_resolution_accept)).performClick()
         rule.waitUntil(15000) { !model.state.busy && model.state.accepted == operation }
         check(model.state.pending.isEmpty() && model.state.unresolved?.isEmpty() == true)
-        check(model.state.facts?.containers?.any { it.names == "android-after" } == true)
+        check(model.state.facts?.containers?.any { it.names == "android-external" } == true)
         File(app.filesDir, "docker-resolution-result").writeText(operation)
     }
 }

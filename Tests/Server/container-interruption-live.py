@@ -689,7 +689,7 @@ def accept_current(resource, path, proof):
         db.close()
     assert api(query)['phase'] == 'dispatching' and api(base+'pending') == [target]
     review = api(base+'review', target)
-    assert review['change']['target'] == target
+    assert review['change']['target'] == target and review['change']['effect'] == 'expected'
     assert not any(key in json.dumps(review) for key in ('contentBase64', 'environment', 'arguments', 'labels'))
     result = api(base+'apply', dict(review=review, confirmed=True))
     assert result == dict(operationId=target['operationId'], phase='resolved', success=False,
@@ -782,6 +782,94 @@ def manual_resolution():
     print('PASS missing Engine acknowledgement, Core kill, owner and session checks, drift, resolution, encrypted receipt, no replay', operation)
 
 
+def replace_private_daemon():
+    global daemon
+    if engine_test:
+        assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
+        previous = Path('/run/docker.pid').read_text().strip()
+        subprocess.run(['systemctl', 'restart', 'docker.service'], check=True, timeout=35)
+        current = Path('/run/docker.pid').read_text().strip()
+        assert current != previous
+        print('PASS replacement socket-activated dockerd', previous, current)
+        return
+    assert private and daemon.poll() is None
+    assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
+    previous = daemon.pid
+    argv = daemon.args
+    daemon.terminate()
+    assert daemon.wait(timeout=30) == 0
+    daemon = subprocess.Popen(argv, stdout=log, stderr=log)
+    assert daemon.pid != previous
+    for _ in range(200):
+        assert daemon.poll() is None, 'Replacement daemon startup failed'
+        if Path('/run/docker.sock').is_socket() and subprocess.run(
+                ['docker', 'info'], stdout=log, stderr=log, timeout=10).returncode == 0:
+            print('PASS replacement private dockerd process', previous, daemon.pid)
+            return
+        time.sleep(.1)
+    raise TimeoutError('Replacement private Docker daemon')
+
+
+def divergent_resolution():
+    assert engine_test or (private and daemon.poll() is None)
+    base = 'docker/resolutions/'
+    def lose(resource, path, change):
+        proof = api(path + 'review', change)
+        with sqlite3.connect(data/'relaxkonos.db') as db:
+            db.execute(f"""CREATE TRIGGER lose_ack BEFORE UPDATE ON docker_{resource}_operations
+                           BEGIN SELECT RAISE(ABORT, 'missing engine response'); END""")
+        db.close()
+        try:
+            api(path + 'apply', dict(review=proof, confirmed=True), 503)
+        finally:
+            with sqlite3.connect(data/'relaxkonos.db') as db:
+                db.execute('DROP TRIGGER lose_ack')
+            db.close()
+        return dict(resource=resource, operationId=proof['operationId']), proof
+
+    subject = docker('create', '--pull=never', '--network=none', '--name', 'rk-turnover',
+                     'rk-network-fixture:local', '/unused')
+    target, proof = lose('container', route, dict(containerId=subject, name='rk-turnover', state='created',
+                                                  action='rename', newName='rk-intended'))
+    assert docker('inspect', '--format', '{{.Id}}', 'rk-intended') == subject
+    docker('rename', subject, 'rk-external')
+    volumes = 'docker/volume-changes/'
+    volume, creation = lose('volume', volumes, dict(name='rk-removed', driver='local', action='create'))
+    docker('volume', 'rm', 'rk-removed')
+    for row in (target, volume):
+        api(base + 'review', row, 409)
+    assert purge_status() == 66
+    replace_private_daemon()
+    stale = api(base + 'review', target)
+    assert stale['change']['effect'] == 'diverged' and stale['change']['observedName'] == 'rk-external'
+    unchanged = api(base + 'review', volume)
+    assert unchanged['change']['effect'] == 'unchanged' and unchanged['change']['observedState'] == 'absent'
+    assert unchanged['change']['currentRevision'] == unchanged['change']['beforeRevision']
+    assert not unchanged['change'].get('observedId')
+    replace_private_daemon()
+    api(base + 'apply', dict(review=unchanged, confirmed=True), 409)
+    review = api(base + 'review', target)
+    api(base + 'apply', dict(review=dict(review, change=dict(review['change'], effect='expected')), confirmed=True), 409)
+    docker('rename', subject, 'rk-external-again')
+    api(base + 'apply', dict(review=review, confirmed=True), 409)
+    assert purge_status() == 66
+    for row, path, original, effect in ((target, route, proof, 'diverged'), (volume, volumes, creation, 'unchanged')):
+        review = api(base + 'review', row)
+        assert review['change']['effect'] == effect
+        api(base + 'apply', dict(review=review, confirmed=False), 400)
+        receipt = api(base + 'apply', dict(review=review, confirmed=True))
+        assert receipt == dict(operationId=row['operationId'], phase='resolved', success=False,
+                               problemCode='docker.current_state_accepted')
+        assert api(path + 'operations/' + row['operationId']) == receipt
+        assert api(path + 'apply', dict(review=original, confirmed=True)) == receipt
+        print('PASS', row['resource'], effect, 'accepted without retry', row['operationId'])
+    assert docker('inspect', '--format', '{{.Id}}', 'rk-external-again') == subject
+    assert 'rk-removed' not in docker('volume', 'ls', '-q').splitlines()
+    assert purge_status() == 0
+    docker('rm', subject)
+    print('PASS daemon change required, second turnover, forged effect and changed facts invalidate review')
+
+
 def resolution_clients():
     import runpy
     names = ('desktop', 'android')
@@ -796,7 +884,7 @@ def resolution_clients():
     def verify(stage):
         completed = 1 if stage == 'desktop' else 2
         for index, name in enumerate(names):
-            current = name + ('-after' if index < completed else '-before')
+            current = name + ('-external' if index < completed else '-before')
             assert docker('inspect', '--format', '{{.Id}}', current) == containers[name]
         with sqlite3.connect(data/'relaxkonos.db') as check:
             assert check.execute('SELECT count(*) FROM docker_container_operations').fetchone()[0] == prior + completed
@@ -804,8 +892,29 @@ def resolution_clients():
         check.close()
         print('PASS independent Docker identity, rename and closed reservation', stage, flush=True)
 
+    from threading import Event
+    stop = Event()
+
+    def change_after_dispatch():
+        for name in names:
+            while not stop.wait(.4):
+                if docker('inspect', '--format', '{{.Name}}', containers[name]) == '/' + name + '-after':
+                    # Leave the Engine reachable during the client's initial receipt lookup.
+                    docker('rename', containers[name], name + '-external')
+                    if stop.wait(2): return
+                    replace_private_daemon()
+                    break
+            else:
+                return
+
     try:
-        runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients'](password, verify, by_stage=True)
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            changes = worker.submit(change_after_dispatch)
+            try:
+                runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients'](password, verify, by_stage=True)
+            finally:
+                stop.set()
+                changes.result(timeout=45)
     finally:
         with sqlite3.connect(data/'relaxkonos.db') as db:
             db.execute('DROP TRIGGER lose_client_ack')
@@ -838,6 +947,7 @@ def private_resources():
     subprocess.run(['docker', 'import', '-', 'rk-network-fixture:local'], input=bytes(10240),
                    stdout=subprocess.DEVNULL, timeout=30, check=True)
     manual_resolution()
+    divergent_resolution()
     if Path('/opt/nginx-clients').is_dir():
         resolution_clients()
     container_creation(free)
@@ -1217,6 +1327,10 @@ try:
         check_ledger_schema()
         raise SystemExit(0)
     if engine_test:
+        assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
+        subprocess.run(['docker', 'import', '-', 'rk-network-fixture:local'], input=bytes(10240),
+                       stdout=subprocess.DEVNULL, timeout=30, check=True)
+        divergent_resolution()
         engine_lifecycle()
         raise SystemExit(0)
     if private:

@@ -24,12 +24,26 @@ internal static class DockerResolutionLiveChecks
         try { await sdk.ApplyContainerChangeAsync(new(review, true), ct); return 81; }
         catch (DockerStackRequestException) { }
         if ((await sdk.GetContainerOperationAsync(review.OperationId, ct)).Phase != "dispatching") return 82;
-        var model = new DockerManagerViewModel(sdk, DockerLocalization.ForLanguage(language)) { ManagementAccess = () => true };
+        var labels = DockerLocalization.ForLanguage(language);
+        var model = new DockerManagerViewModel(sdk, labels) { ManagementAccess = () => true };
         await model.ListPendingResolutionsCommand.ExecuteAsync(null);
         var row = model.PendingResolutions.Single();
         if (row != new DockerResolutionTarget("container", review.OperationId)) return 83;
+        // Wait for the fixture's external rename and private daemon turnover. Never resend the change.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(40));
+        while (true)
+        {
+            try
+            {
+                var observed = await sdk.ReviewResolutionAsync(row, deadline.Token);
+                if (observed.Change is { Effect: "diverged", ObservedName: "desktop-external" }) break;
+            }
+            catch (DockerStackRequestException) { }
+            await Task.Delay(400, deadline.Token);
+        }
         model.RequestResolutionConfirmationAsync = (message, _) => Task.FromResult(message.Contains(target.Id) &&
-            message.Contains("desktop-after") && message.Contains(review.OperationId.ToString()));
+            message.Contains("desktop-external") && message.Contains(labels.Get("docker.resolution.diverged")) && message.Contains(review.OperationId.ToString()));
         await model.ReviewResolutionCommand.ExecuteAsync(row);
         if (model.PendingResolutions.Count != 0 || !model.ResolutionStatus.Resolve().Contains(row.OperationId.ToString()) ||
             await sdk.GetContainerOperationAsync(row.OperationId, ct) is not
