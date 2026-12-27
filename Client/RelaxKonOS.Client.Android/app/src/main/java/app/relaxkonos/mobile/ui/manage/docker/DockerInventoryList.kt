@@ -4,6 +4,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.res.stringResource
 import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.core.net.ApiResult
@@ -11,7 +12,8 @@ import app.relaxkonos.mobile.core.net.DockerInventory
 import app.relaxkonos.mobile.ui.common.ActivityIndicator
 import app.relaxkonos.mobile.ui.common.SectionCard
 
-internal fun LazyListScope.dockerInventory(result: ApiResult<DockerInventory>?) {
+internal fun LazyListScope.dockerInventory(result: ApiResult<DockerInventory>?,
+    openSource: ((DockerInventory.Project) -> Unit)? = null) {
     if (result !is ApiResult.Success) {
         item {
             SectionCard(stringResource(R.string.docker_inventory_title)) {
@@ -58,6 +60,9 @@ internal fun LazyListScope.dockerInventory(result: ApiResult<DockerInventory>?) 
         SectionCard(project.name?.takeIf(String::isNotBlank) ?: stringResource(R.string.docker_inventory_conflict)) {
             if (project.conflict && !project.name.isNullOrBlank()) Text(stringResource(R.string.docker_inventory_conflict))
             if (project.missing.isNotEmpty()) Text(stringResource(R.string.docker_inventory_missing))
+            if (openSource != null && project.sourceTarget != null) {
+                TextButton(onClick = { openSource(project) }) { Text(stringResource(R.string.docker_source_open, project.name.orEmpty())) }
+            }
             for (member in project.members) {
                 val container = snapshot.resources.getValue(member.container)
                 Text(listOfNotNull(member.service, container.name, container.state).joinToString(" · "))

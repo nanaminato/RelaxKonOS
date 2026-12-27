@@ -1,0 +1,18 @@
+<resources>
+    <string name="docker_source_open">Compose ファイルを確認 · %1$s</string>
+    <string name="docker_source_title">%1$s の確認</string>
+    <string name="docker_source_note">サーバー上のディレクトリと相対パスを読み込み順に 1 行ずつ入力します。プレビューではデプロイしません。</string>
+    <string name="docker_source_root">サーバーディレクトリの絶対パス</string>
+    <string name="docker_source_files">Compose ファイル</string>
+    <string name="docker_source_env">環境ファイル（任意）</string>
+    <string name="docker_source_profiles">プロファイル（任意、1 行に 1 つ）</string>
+    <string name="docker_source_invalid">ディレクトリ、相対パス、プロファイル名と重複を確認してください。</string>
+    <string name="docker_source_denied">ワークスペースの操作権限とファイルの読み取り権限を確認してください。</string>
+    <string name="docker_source_failed">ファイルを確認できません。パスと接続を確認してください。</string>
+    <string name="docker_source_blocked">サーバーがプロジェクトを安全に解析できません。入力ファイルと依存関係を確認してください。</string>
+    <string name="docker_source_stale">期限が切れたかプロジェクトが変更されました。一覧を更新して再確認してください。</string>
+    <string name="docker_source_create">%1$s を作成</string>
+    <string name="docker_source_replace">%1$s を置き換える可能性があります</string>
+    <string name="docker_source_retain">ファイルにないサービス %1$s を維持</string>
+    <string name="docker_source_counts">既存のコンテナ %1$d · 名前付きマウント %2$d · 公開ポート %3$d</string>
+</resources>

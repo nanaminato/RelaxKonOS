@@ -14,6 +14,8 @@ import app.relaxkonos.mobile.data.DockerRepository
 import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.core.net.ApiResult
 import app.relaxkonos.mobile.core.net.DockerInventory
+import app.relaxkonos.mobile.core.net.DockerSourceSelection
+import app.relaxkonos.mobile.core.net.DockerSourceReport
 import app.relaxkonos.mobile.core.net.DockerLogs
 import app.relaxkonos.mobile.core.net.DockerStack
 import app.relaxkonos.mobile.core.net.DockerStackActionReview
@@ -194,6 +196,17 @@ class DockerViewModel(private val session: AuthSession, private val repository: 
                 throw cancelled
             } finally { if (current()) state = state.copy(loading = false) }
         }
+    }
+
+    suspend fun reviewSource(project: DockerInventory.Project, selection: DockerSourceSelection): ApiResult<DockerSourceReport> {
+        val owner = state.owner ?: throw CancellationException()
+        val target = project.sourceTarget ?: throw CancellationException()
+        fun current() = trackingActive && !state.loading && state.owner === owner && session.state.value === owner &&
+            owner.controller && (state.inventory as? ApiResult.Success)?.value?.projects?.any { it === project } == true
+        if (!current()) throw CancellationException()
+        val result = repository.reviewSource(owner, target, selection)
+        if (!current()) throw CancellationException()
+        return result
     }
 
     fun selectStack(stack: DockerStack) {

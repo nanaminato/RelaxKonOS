@@ -67,6 +67,7 @@ import app.relaxkonos.mobile.core.net.DockerStackOperationKind
 import app.relaxkonos.mobile.core.net.DockerStackOperationState
 import app.relaxkonos.mobile.core.net.DockerStackPreview
 import app.relaxkonos.mobile.core.net.DockerStackService
+import app.relaxkonos.mobile.core.net.DockerInventory
 import app.relaxkonos.mobile.core.net.DockerStatus
 import app.relaxkonos.mobile.core.net.ServerCapabilities
 import app.relaxkonos.mobile.ui.common.EmptyHint
@@ -136,6 +137,15 @@ internal fun DockerContent(viewModel: DockerViewModel, onBack: (() -> Unit)?, ac
     }
     val available = state.owner?.capabilities?.contains(ServerCapabilities.DOCKER) == true
     val notInstalled = (state.status as? ApiResult.Success)?.value?.problemCode == "docker.not_installed"
+    val sourceEnabled = active && section == "overview" && available && !notInstalled &&
+        state.owner?.controller == true && !state.loading && !state.busy
+    var source by remember(state.owner, sourceEnabled) { mutableStateOf<DockerInventory.Project?>(null) }
+    source?.takeIf { row -> sourceEnabled &&
+        (state.inventory as? ApiResult.Success)?.value?.projects?.any { it === row } == true }?.let { row ->
+        key(row.sourceTarget) {
+            ComposeSourceDialog(row, { viewModel.reviewSource(row, it) }, { source = null })
+        }
+    }
     var composer by remember(state.owner) { mutableStateOf(false) }
     var composeDraft by remember(state.owner) { mutableStateOf(DEFAULT_COMPOSE) }
     val documentContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
@@ -171,7 +181,7 @@ internal fun DockerContent(viewModel: DockerViewModel, onBack: (() -> Unit)?, ac
         } else {
         DockerStatusCard(state.status)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(Spacing.md), modifier = Modifier.weight(1f)) {
-            if (section == "overview") dockerInventory(state.inventory)
+            if (section == "overview") dockerInventory(state.inventory, if (sourceEnabled) ({ source = it }) else null)
             if (section == "compose") item {
                 DockerStacks(state, viewModel,
                     onDelete = { viewModel.reviewAction(it, "delete") },

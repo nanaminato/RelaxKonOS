@@ -1,0 +1,18 @@
+<resources>
+    <string name="docker_source_open">Review Compose files · %1$s</string>
+    <string name="docker_source_title">Review %1$s</string>
+    <string name="docker_source_note">Enter the server directory and relative paths in load order, one per line. This preview does not deploy the project.</string>
+    <string name="docker_source_root">Absolute server directory</string>
+    <string name="docker_source_files">Compose files</string>
+    <string name="docker_source_env">Environment files (optional)</string>
+    <string name="docker_source_profiles">Profiles (optional, one per line)</string>
+    <string name="docker_source_invalid">Check the directory, relative paths and profile names. Remove duplicate entries.</string>
+    <string name="docker_source_denied">Check workspace control and permission to read the server files.</string>
+    <string name="docker_source_failed">Could not review the files. Check the paths and connection.</string>
+    <string name="docker_source_blocked">The server could not render this project safely. Check its inputs and dependencies.</string>
+    <string name="docker_source_stale">The preview expired or the project changed. Refresh the inventory and review again.</string>
+    <string name="docker_source_create">Create %1$s</string>
+    <string name="docker_source_replace">May replace %1$s</string>
+    <string name="docker_source_retain">Keep orphaned service %1$s</string>
+    <string name="docker_source_counts">Existing containers %1$d · Named mounts %2$d · Published ports %3$d</string>
+</resources>

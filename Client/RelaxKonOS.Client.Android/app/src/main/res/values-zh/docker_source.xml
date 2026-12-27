@@ -1,0 +1,18 @@
+<resources>
+    <string name="docker_source_open">评审 Compose 文件 · %1$s</string>
+    <string name="docker_source_title">评审 %1$s</string>
+    <string name="docker_source_note">填写服务器目录。文件使用相对路径，按加载顺序每行一个。这里只预览，不部署项目。</string>
+    <string name="docker_source_root">服务器目录绝对路径</string>
+    <string name="docker_source_files">Compose 文件</string>
+    <string name="docker_source_env">环境文件（选填）</string>
+    <string name="docker_source_profiles">配置组（选填，每行一个）</string>
+    <string name="docker_source_invalid">请检查目录、相对路径和配置组名称，移除重复项。</string>
+    <string name="docker_source_denied">请检查工作区控制权和服务器文件读取权限。</string>
+    <string name="docker_source_failed">无法评审文件，请检查路径和连接。</string>
+    <string name="docker_source_blocked">服务器无法安全解析项目，请检查输入文件和依赖。</string>
+    <string name="docker_source_stale">预览已过期或项目已变化，请刷新清单后重新评审。</string>
+    <string name="docker_source_create">创建 %1$s</string>
+    <string name="docker_source_replace">可能替换 %1$s</string>
+    <string name="docker_source_retain">保留未在文件中定义的服务 %1$s</string>
+    <string name="docker_source_counts">已有容器 %1$d · 命名挂载 %2$d · 发布端口 %3$d</string>
+</resources>
