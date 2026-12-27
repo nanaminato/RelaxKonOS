@@ -198,7 +198,7 @@ Linux 系统版在 Docker 管理模块、Docker 能力和事件中心同时启�
 
 EventAlerts.DockerSampleSeconds 默认 15 秒，可设 5 至 60 秒。连续两次确认运行后才建立持久基线。连续停止次数达到 EventAlerts.DockerStoppedSamples（默认 3，可设 2 至 10）时生成一条告警，连续两次运行后恢复。持续停止或状态未知时轮询间隔倍增，最长 300 秒。systemd 已加载且没有待处理任务时，主进程为零、服务状态与子状态均为 failed 的单元也计入停机。运行时缺失、Helper 忙碌、状态转换中及无法确认的单元均作为未知，中断连续计数。停机与恢复分别在写入事件的事务中更新 Docker 专属检查点。重新启动 Core 后按当前事实重新采样，已记录的状态不会重复发布。
 
-[309 版实测](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#docker-heartbeat-309)在 Core 停服期间停止引擎，重启后生成一次告警，第二次重启未重复，显式启动后原告警恢复。该路径不收集完全发生在 Core 停服期间的短暂故障。Windows Docker Desktop、远端 Engine、用户及部署操作失败的完整接入仍待完成。CLI 输出、镜像名、容器名、挂载路径、命令行和 registry 凭据不得进入中心。
+[309 版实测](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#docker-heartbeat-309)在 Core 停服期间停止引擎，重启后生成一次告警，第二次重启未重复，显式启动后原告警恢复。[310 版复验](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#docker-heartbeat-310)确认引擎异常退出后重新打开原告警，在 Core 离线时启动引擎，接回后恢复。该路径不收集完全发生在 Core 停服期间的短暂故障。Windows Docker Desktop、远端 Engine、用户及部署操作失败的完整接入仍待完成。CLI 输出、镜像名、容器名、挂载路径、命令行和 registry 凭据不得进入中心。
 
 ### 8.5 隧道
 
@@ -304,6 +304,6 @@ Ubuntu 个人版已实测 Core 离线期间故障及恢复信号补录、Agent �
 
 - 2026-09-29：重新编译服务端检查，使用 `UsePrebuiltServerAssembly=true` 的 `--stack-operations-only` 路径通过 EventAlertChecks 与 Compose 定向检查，覆盖 append/净化/聚合/确认/恢复、Compose 失败与恢复、幂等重放及取消不发布恢复事件。这不证明完整来源采集和故障重放已完成。
 - 2026-10-04：桌面构建通过；共享应用 UI 的布局检查通过。此前“客户端无法编译”的环境记录不再作为当前缺口，但布局检查不验证告警后端完整链路。
-- 待验证：领域终态的持久重放、受保护 Server 重启失败告警、抑制到期通知、容量与性能、Linux Docker 异常退出、FRP 和 Windows Guardian 环境，以及桌面详情/处理/跳转流程。
+- 待验证：领域终态的持久重放、受保护 Server 重启失败告警、抑制到期通知、容量与性能、Linux Docker API 无响应、FRP 和 Windows Guardian 环境，以及桌面详情/处理/跳转流程。
 
 发布验证应记录系统版本、实际命令、结果和脱敏证据。重复投递、服务重启、权限不足、未安装来源与存储降级均需检查；审计不可写时敏感动作必须失败关闭。

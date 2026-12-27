@@ -199,7 +199,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | C | ProcessGuardian | LinuxUser 的 HTTP 提交与重复任务 ID、IPC 心跳、跨停服脚本完成、重启复用同一执行者通过。09 和 Windows 临时 Agent 还通过了断开后并发读取。WindowsSystem 已验证服务生命周期和 Server 自动重启。201 版 Ubuntu 个人版验证控制权交接后的管理拒绝和注销后日志协商拒绝。15 实测 LinuxUser 加密定义恢复，桌面权限撤回、取消、超限与回查通过。Android 通过本地 HTTP 契约、文件上限、切换登录和回执丢失保护测试。203 轮平板直连两套 Windows Agent 已验密文恢复和停用回读。桌面原生文件选择器和跨机身份待验 |
 | C | ComponentCenter | Windows 目录重建、签名部署恢复、来源停用和 3 语言 × 2 主题通过。76 版 Ubuntu 已验 sing-box 七步变更、传输取消、Core 重启后新进程只读复核。Windows SCM 和其他运行时仍待验 |
 | C | Browser | 241 版 Linux 两种模式和 WindowsSystem 通过[书签集合清空评审](#241-版浏览器书签清空评审)，个人版验证仅标题变化和错误确认被拒，系统版验证交接和并发提交。225 版 LinuxUser 验证从 Registry 写历史开关也需要当前控制权。224 版已在 Linux 两种模式实测观察端与控制端交接、登出撤权，LinuxUser 另验保留与加密恢复，WindowsSystem 以合成书签验证保留重装和清空拒绝。LinuxUser 05 经两次真实登录验证关闭历史后 409、缺失和错误密钥、元数据篡改、同网址冲突、清空重装后仅恢复书签。桌面 24 组布局及模拟文件选择、取消通过。195 版从 Windows 临时 HTTP 测试端向 Ubuntu 个人版转交 549 条书签通过。241 版[Ubuntu 个人版向 Windows 系统版转交书签](#241-版-ubuntu-个人版向-windows-系统版转交书签)通过。原生文件选择器与 Windows 个人版接收待验 |
-| C | EventAlerts | LinuxUser 11 关闭 Core 后由 Guardian 记录故障和健康恢复。重启后确认序号 2，HTTP 时间线恰有两条，单一告警已恢复、计数 1。13 实测 Agent 自身失联、恢复与重装。受保护 Server 的重启拒绝及恢复通过隔离检查。WindowsSystem 14 已验受控停服后自动恢复。[309 版 LinuxSystem](#docker-heartbeat-309)已验 Docker 持续停机、Core 重启和恢复，完全发生在 Core 停服期间的 Docker 短暂故障待验 |
+| C | EventAlerts | LinuxUser 11 关闭 Core 后由 Guardian 记录故障和健康恢复。重启后确认序号 2，HTTP 时间线恰有两条，单一告警已恢复、计数 1。13 实测 Agent 自身失联、恢复与重装。受保护 Server 的重启拒绝及恢复通过隔离检查。WindowsSystem 14 已验受控停服后自动恢复。[309 版 LinuxSystem](#docker-heartbeat-309)已验 Docker 持续停机、Core 重启和恢复。[310 版](#docker-heartbeat-310)已验异常退出和离线恢复。完全发生在 Core 停服期间的 Docker 短暂故障待验 |
 | D | Registry | 225 版 Linux 两种模式验证控制端交接，个人版复核浏览器字段修订及跨接口可见性。LinuxUser 11 真实读写语言字段，和工作区偏好共享修订，过期写入 409。清空后恢复默认，同时外部文件和仓库仍可用。桌面注册表能力测试通过 |
 | D | Settings | 226 轮桌面验证偏好、壁纸、布局与应用私有配置的目标核对和会话切换。225 版 LinuxSystem 实测工作区及应用设置交接、刷新和注销，LinuxUser 复核旧控制端不能写偏好。LinuxUser 11 偏好旧修订 409，清空后原访问令牌 401、原工作区 404，重新登录偏好重置。桌面设置、设备设置、环境及桌面动作测试通过。未验证全部高权限授权 |
 | D | ServerCenter | 预览、SSH 契约、身份及回滚自动化通过。实际安装走发行引擎。Linux Secret Service 在独立会话中通过真实写入、读回、清除和空槽复核，完整桌面登录保存操作仍待验 |
@@ -4255,3 +4255,24 @@ Windows 11 Home x64 隔离虚拟机。按[上轮方式](#windows-expiry-307)复�
 | docker309-check.log | `d455e763ab85c6cc4f4d9f4a018f792e51ae66bc43ad8667c77f04123630fc49` |
 | build-linux309.log | `02c509336aa3bf0d946f508e4e5deb79c0da991fd35c9cb0ea75b4b7104a9a9f` |
 | journal309-docker.log | `6cbd9397a3ac091ac404bf8b5f618f521fc6105dde6e4b711991876306cd8221` |
+
+<a id="docker-heartbeat-310"></a>
+### 310 版 · Linux 系统版 Docker 异常退出与离线恢复
+
+沿用 [309 版私有环境与命令](#docker-heartbeat-309)，用 `f16d83d84` 的脚本验证 `d68c29eb1`。因 Helper、Core 和共享特权协议同时改动，换用完整发布包 `0.3.0-dev.stateless310`，Linux x64 Server SHA-256 为 `dfdaee623408467e47a0f4b96e2ac64bbcfbf697feacc065d257a3d1b587fc75`。本地事件、引擎控制和代理回归分别使用 `--event-alerts-only`、`--docker-control-only`、`--docker-proxy-only`。
+
+| 检查点 | 私有 dockerd 29.8.2 和 Core 状态 | 经过登录验证的告警 |
+| --- | --- | --- |
+| 0 | PID 85，连续运行 | 无 |
+| 1 | Core 离线时正常停止，接回后再次重启 Core，套接字保持监听 | 打开，次数 1，无重复 |
+| 2 | 显式启动，PID 255 | 已解决，次数 1 |
+| 3 | 核对主进程后仅向私有服务主进程发送 SIGKILL，systemd 报告 signal、failed、MainPID 0，套接字仍监听 | 重新打开，次数 2 |
+| 4 | 停止 Core 和 Helper 后启动引擎，PID 340，重新接回后 PID 未变 | 已解决，次数 2 |
+
+全程为同一告警 `8440fd4b-7db6-4521-9a83-8debe50af437`，按时间核对两次故障与两次恢复，无额外事件或诊断正文。私有实例、临时文件和上传已清理，宿主 Docker、Nginx、Squid 均为活动状态且 PID 未变。未验证在一次 Core 停服窗口内发生且已恢复的故障、API 无响应或 Windows。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| docker310-check.log | `a954581421bd01b7c014c0af88a72e87461cdcd058823ecaf62eab4c0572adc6` |
+| build-linux310.log | `bf42b5d02bc1ed9f2db8a1ab08beed730ecbb5fc63d12c7c374aa18155a6d639` |
+| journal310-docker.log | `2f05833d0007bc1b413df7354dc63207ec6967691110f9250fff19ef08f63332` |
