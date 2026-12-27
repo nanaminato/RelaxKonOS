@@ -188,7 +188,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | B | Firewall | LinuxUser 403。系统版 08 原生读取和旧直写路由退役通过。42 版私有 UFW 已验外部重排失效、同条件异动作拒绝、合成管理连接断开及外部恢复。79 版已退役独立状态读取。80 版已拒绝 12 个旧 Helper 指令，97–98 验证回执查询和无执行器时的拒绝，产品条件执行器和自动恢复待验 |
 | B | Tailscale | 23 版 LinuxSystem 已切换原生状态契约，本机和 2 个对端与 CLI 一致。Windows 独立进程的真实管道读取通过。30 版已切换生产评审，31 版移除旧模块方法并修复回执重开，在 Ubuntu 验证缺独立控制台拒绝与旧请求退役。真实写入和挑战待验 |
 | B | FileServices | 系统版 SMB 服务未运行、445 未监听，共享观察为 unavailable，不能判为零共享。39–40 版另在私有 systemd 下通过外部共享备注发布、回执恢复、重载失败补偿和 SMB3 实际读写核对。185 版在相同隔离方式下通过授权读写切换、实际 SMB3 传输及失败补偿。91 版拒绝显式移除 SMB。Windows 11 另通过一次性 Helper 外部备注、共享创建和 ACL 切换实测，194 轮增加了真实 SQLite 台账与托管备注恢复。Windows 系统版另验证了删除范围重叠拒绝与无关共享保留。Linux 系统版 193 已核对静态共享重叠、配置替换拒绝及独立共享清空后读写。Windows 登录后的服务管道与共享删除待验 |
-| B | WebServers | 35 版 LinuxSystem 已通过 PAM 与 Helper 原生配置读取。私有 systemd 验证未登记站点、越界链接拒绝、外部编辑与重载前后实际流量。37 版通过限定域名发布、重复提交与中断回查。38 版验证旧站点路由退役、受管发布与漂移保护。184 版已测回环端口在线切换与失败恢复。213 版 LinuxSystem 静态 HTTPS 域名和端口变更、SNI 指纹、错误响应回滚通过。外部监听和证书替换未验 |
+| B | WebServers | 35 版 LinuxSystem 已通过 PAM 与 Helper 原生配置读取。私有 systemd 验证未登记站点、越界链接拒绝、外部编辑与重载前后实际流量。37 版通过限定域名发布、重复提交与中断回查。38 版验证旧站点路由退役、受管发布与漂移保护。184 版已测回环端口在线切换与失败恢复。213 版 LinuxSystem 静态 HTTPS 域名和端口变更、SNI 指纹、错误响应回滚通过。215 版 LinuxSystem 完成在线候选、回滚与停服候选的中断核对、同内容文件替换拒绝和独立冲突回执复验。外部监听和证书替换未验 |
 | B | Databases | 系统版 PostgreSQL 未发现实例，MySQL 发现一个运行中的原生实例，缺凭据未测连接。结果与 systemd 一致。28 版已在隔离的 PostgreSQL 18.7 实例验证停服自动备份、独立恢复、行和权限对照。112 版在同宿主第二个干净容器恢复数据和授权。199 轮已实测跨机离线恢复 PostgreSQL 普通表，未转移账号和授权。完整实例异机恢复待验 |
 | B | Squid | Ubuntu [隔离解析与真实流量](../../Tests/Server/run-squid-isolated-linux.sh) 200、403、407。LinuxUser 未登录 401，登录后 403。隔离进程重载、补偿和两处中断已验。34 版真实 PAM、Helper、systemd 重载、密钥缺失与三种回执重开通过。断电恢复待验 |
 | B | Tunnels | Ubuntu systemd 临时实例的真实 Helper IPC、服务换代与 A/B 流量切换通过。44 版已验真实 FRP 独立流量、显式卸载、保留配置和中断重试。46 版已验按实例授权、绑定和撤销。48 版验回环端口受审切换、补偿及 Core 强停回查。Windows SCM、外部后端与 Helper 掉电恢复待验 |
@@ -1645,3 +1645,27 @@ Ubuntu 26.04 的私有 systemd-nspawn 实例使用发行版 Nginx、双工作进
 在发行版重载命令后延迟单元返回。等加密未决标记写入、目标文件变化且新旧域名的实际流量均切换后，终止测试 Helper。两次原请求均得到 502。重启 Core 与 Helper 并重新登录，原操作两次查询均为 `recoveryRequired`，切换结果未确认。新操作返回 `unconfirmed`，未决文件保留，配置文件 inode 未变。主进程 PID 不变，最终两个工作进程均在终止前的集合内。两个端口、三个域名的实际访问仍符合已切换配置。
 
 HTTPS 场景另外核对 SNI、对端叶证书、正文和材料目录中各文件的 inode 与内容摘要。未决记录中未找到测试域名、材料路径、私钥标志或叶指纹明文。本轮验证中断后保留证据并阻止重写，未验证人工消除未决状态和整机断电。
+
+## 214 至 215 版 LinuxSystem 原生 Nginx 中断核对
+
+Ubuntu 26.04，Linux x64，发行版 Nginx 与双工作进程。214 版改动了共享回执和特权 Helper，215 版改动了 Helper 对未决操作的处理。两个版本均把匹配的 Server 和 Helper 解包到临时根目录，使用非 root Core、PAM 与真实 Helper。没有覆盖宿主安装。两轮完成后均核对宿主 Server、Guardian、Nginx、Squid、Docker 主进程 PID 未变。
+
+| 证据 | SHA-256 |
+| --- | --- |
+| 0.3.0-dev.stateless214 Server | `c5d3950c32717ac35c4db3008895bae764c2a53afa437f5e750b4a5fe107adb9` |
+| 214 在线核对 artifacts/nginx214-reconcile.log | `0d15bda8b6f64341ca1d827bee3811cfe4b6105f01ff688e9b03328a15a0ebe0` |
+| 214 加测停服与漂移 artifacts/nginx214-stopped.log | `2a6613b8700b47c2e74a3f00d195a6eb660e2099ea2c7396203956a096429747` |
+| 0.3.0-dev.stateless215 Server | `686ce2bbe24bedac045800dba0ed5f933c32ef5631aad6b9abaa13dccb823ffe` |
+| 215 完整复验 artifacts/nginx215-barrier.log | `9f108b368f33b2cdce2ab5a152912ee45f8a34238a79da36cb5abb9e4363a00c` |
+
+在允许创建私有容器的 Ubuntu 测试机上使用 [启动脚本](../../Tests/Server/run-squid-systemd-linux.sh)。按顺序传 systemd-nspawn 可执行文件、解包后的 payload/linux、nginx，第四个参数分别传 https 和 http。每次使用全新容器。214 版完整脚本对应提交 `b864b03d9`，215 版见 [实机断言](../../Tests/Server/squid-systemd-live.py)。[管理员命令与回执语义](../applications/RelaxKonOS.WebServerManager.Design.md#中断后的本机核对)。
+
+- 两种协议分别在候选配置开始提供服务、错误正文触发回滚且原配置恢复流量后终止 Helper。请求返回 502。重启 Core、Helper 并重新登录，原操作为 recoveryRequired，六条路由符合现场。错误编号、相反方向、缺失台账密钥、缺失交换记录和错误探测正文均无法解除未决。恢复证据后核对成功，重复执行不触发重载，目标 inode、主进程和工作进程集合不变。
+- 候选和回滚两种现场分别得到 reconciledCandidate 和 reconciledOriginal。原切换与重载结果保持未知。核对后可重新评审并发布，原编号仍能查到核对回执。停服交换后强制终止 Helper，两种协议均可核对候选磁盘状态，服务保持 inactive，探测结果为 null。换成同内容同权限的新文件时拒绝核对并保留未决。
+- 214 版在未决期间用另一编号提交，得到 unconfirmed，未提供单独的终态回执。215 版已改为记录新编号的 conflict，返回 409。原请求重提只返回原状态，原编号换评审凭据被拒。核对结束后再次提交被阻止的请求仍为 409，独立回执在后续合法发布后仍可回查。
+- 未验证原子交换与留证之间的断电、宿主重启或升级前遗留的未决事务。核对要求原实例和现场证据仍可验证。LinuxUser、WindowsSystem、WindowsUser 未接入此 LinuxSystem 专属命令。
+
+### 215 轮客户端验收
+
+- Server 与 Windows 桌面测试项目的 `--nginx-native-only` 均通过。桌面使用模拟服务，核实候选配置后清空编辑值，核实原配置后保留草稿，两者刷新并解除待查状态，均只提交一次。
+- 按 [Android 验证说明](../../Client/RelaxKonOS.Client.Android/docs/development/Verification.md#nginx-任务取消与观察) 执行。五项 JVM 测试与 API 35 只读平板模拟器四项仪器测试通过。隔离网关验证 TLS 标识、两种回执、重建页面后按原编号回查与跨身份隔离。应用和仪器 APK 的 SHA-256 分别为 `2ea4451c4ee7f4cbc7f706933cbc11c3e88f4e0533169eb414ffc1b3c4852a6b` 和 `e443cf0f49ba6652552b67004b4438448aee707e41022a63a5eb7c9d6b1d4428`。本机 artifacts/nginx215-emulator.log 的 SHA-256 为 `fda9156235b3e48e353d2f2fe9e56c7610dfed0ae6158e9a84caaaaf78af4256`。已移除两个独立包并关闭模拟器。客户端均未直连本轮隔离实例，未复测实体平板。
