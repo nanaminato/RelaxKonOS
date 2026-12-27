@@ -1,45 +1,6 @@
-using System.Security.Cryptography;
-using System.Text;
 using RelaxKonOS.Protocol.Browser;
 
 namespace RelaxKonOS.Server.Stateless;
-
-// --- C06 ComponentCenter ---
-internal enum ComponentTrustOrigin { Unknown = 0, SystemPackage = 1, ManualInstall = 2, Managed = 3 }
-
-internal sealed record ComponentInstallReceipt(string HostId, string ComponentId, string Version, string? PreviousVersion,
-    ComponentTrustOrigin Origin, string Signature);
-
-internal sealed record ComponentObservationView(string ComponentId, string DiscoveredVersion, ComponentTrustOrigin Origin,
-    bool CanAutoCleanup, bool CanRollback);
-
-internal static class ComponentReceiptVerifier
-{
-    internal static string Sign(ReadOnlySpan<byte> hostKey, string hostId, string componentId, string version,
-        string? previousVersion, ComponentTrustOrigin origin) =>
-        Convert.ToHexString(HMACSHA256.HashData(hostKey,
-            Encoding.UTF8.GetBytes($"RelaxKonOS/C06/receipt/v1|{hostId}|{componentId}|{version}|{previousVersion ?? ""}|{(int)origin}")));
-
-    internal static ComponentObservationView Evaluate(ReadOnlySpan<byte> hostKey, string hostId,
-        string componentId, string discoveredVersion, ComponentInstallReceipt? receipt)
-    {
-        if (receipt == null)
-            return new(componentId, discoveredVersion, ComponentTrustOrigin.Unknown, CanAutoCleanup: false, CanRollback: false);
-
-        var expected = Sign(hostKey, hostId, receipt.ComponentId, receipt.Version, receipt.PreviousVersion, receipt.Origin);
-        var valid = receipt.HostId == hostId && receipt.ComponentId == componentId &&
-            CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected), Encoding.ASCII.GetBytes(receipt.Signature));
-        if (!valid)
-            return new(componentId, discoveredVersion, ComponentTrustOrigin.Unknown, CanAutoCleanup: false, CanRollback: false);
-
-        // External version drift invalidates managed auto-cleanup until re-verified.
-        var versionMatches = receipt.Version == discoveredVersion;
-        var managed = receipt.Origin == ComponentTrustOrigin.Managed && versionMatches;
-        return new(componentId, discoveredVersion, receipt.Origin,
-            CanAutoCleanup: managed,
-            CanRollback: managed && !string.IsNullOrWhiteSpace(receipt.PreviousVersion) && receipt.PreviousVersion != receipt.Version);
-    }
-}
 
 // --- C03 Certificates (+ B06 WebServers) ---
 internal sealed record CertificateAssetState(string Fingerprint, IReadOnlyList<string> Domains, bool HasPrivateKey,

@@ -50,6 +50,20 @@ internal static class SwitchChecks
                 "A staged proof without its exact committed receipt cannot certify a result");
             Check(!RuntimeCommitWitnessRules.Matches(committed, observedCommit with { Installation = installed.Installation with { StateRevision = installed.Installation.StateRevision + 1 } }),
                 "Later state cannot be attributed to the original committed operation even when version and configuration match");
+            foreach (var foreign in new[]
+            {
+                installed.Installation with { HostId = "other-" + installed.Installation.HostId },
+                installed.Installation with { RuntimeId = "other-" + installed.Installation.RuntimeId },
+                installed.Installation with { InstallationId = Guid.NewGuid() },
+                installed.Installation with { StateRevision = installed.Installation.StateRevision - 1 }
+            })
+            {
+                await Reject("commit_witness_invalid", () => Task.FromResult(f.Store.ReadCommittedWitness(
+                    installed with { Installation = foreign }, installed.Receipts[0])));
+            }
+            Check(!RuntimeCommitWitnessRules.Matches(committed, observedCommit with { MeasuredVersion = "foreign-version" }) &&
+                !RuntimeCommitWitnessRules.Matches(committed, observedCommit with { ActiveRevisionId = Guid.NewGuid() }),
+                "A historical commit cannot certify a mismatched native version or revision");
             var proofPath = Path.Combine(f.Root, "state", "commits", operation.ToString("D") + ".json");
             var proofBytes = File.ReadAllBytes(proofPath);
             var pending = beforeCommit ?? throw new Exception("The original precommit state was not observed.");

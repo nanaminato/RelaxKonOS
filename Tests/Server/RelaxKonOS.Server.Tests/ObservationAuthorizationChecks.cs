@@ -144,6 +144,30 @@ internal static class ObservationAuthorizationChecks
         if (view.CanEnter("install", mode) || !view.CanEnter("register", mode) || !view.CanEnter("uninstall", mode)
             || view.CanEnter("register", ComponentSourceMode.ManagedArchive))
             throw new Exception("External package decisions escaped the observed installation mode");
+        var changedVersion = external with { InstalledPackage = external.InstalledPackage! with { Version = "1.2.4" } };
+        var drift = changedVersion.Project("git", time, true);
+        if (drift.CanEnter("register", mode) || drift.CanEnter("update", mode) || drift.CanEnter("uninstall", mode))
+            throw new Exception("A mismatched native version allowed a package action");
+        const ComponentSourceMode archiveMode = ComponentSourceMode.ManagedArchive;
+        var frpc = new ComponentObservationFacts(ComponentIds.Frpc,
+            new(ComponentIds.Frpc, "archive-host", 4, RuntimeOwnership.Managed, archiveMode,
+                new("linux", "x64", null, null, RuntimeInstallMode.Archive, "systemd"), "0.61.0", false),
+            [new(archiveMode, "linux", true, null)], []).From("runtimeArchive");
+        var managed = frpc.Project(ComponentIds.Frpc, time, true);
+        if (!managed.CanEnter("rollback", archiveMode) || !managed.CanEnter("uninstall", archiveMode))
+            throw new Exception("Verified archive could not enter review");
+        foreach (var uncertain in new[]
+        {
+            frpc with { State = frpc.State! with { Ownership = RuntimeOwnership.Unknown } },
+            frpc with { State = frpc.State! with { Ownership = RuntimeOwnership.External } },
+            frpc with { Problems = [ComponentProblemCodes.StateUnavailable] },
+            frpc with { PendingOperationId = Guid.NewGuid() }
+        })
+        {
+            var review = uncertain.From("runtimeArchive").Project(ComponentIds.Frpc, time, true);
+            if (review.CanEnter("rollback", archiveMode) || review.CanEnter("uninstall", archiveMode))
+                throw new Exception("Unverified archive ownership allowed removal or rollback");
+        }
         var wrongPackage = external with { InstalledPackage = external.InstalledPackage! with { PackageName = "squid" } };
         if (wrongPackage.Project("git", time, true).CanEnter("register", mode))
             throw new Exception("Registration accepted an unrelated installed package");

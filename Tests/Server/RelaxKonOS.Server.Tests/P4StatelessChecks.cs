@@ -183,15 +183,8 @@ internal sealed class P4StatelessChecks : ITaskHandoffHost
                 !GuardianHandoffBoundary.CanClaimExclusiveControl(workload, "guardian-2", previousStopped: true))
                 throw new Exception("C05 exclusive executor boundary violated");
 
-            var hostKey = RandomNumberGenerator.GetBytes(32);
-            var sig = ComponentReceiptVerifier.Sign(hostKey, "host-1", "frpc", "0.61.0", "0.60.0", ComponentTrustOrigin.Managed);
-            var validReceipt = new ComponentInstallReceipt("host-1", "frpc", "0.61.0", "0.60.0", ComponentTrustOrigin.Managed, sig);
-            var forgedReceipt = validReceipt with { Signature = new('F', 64) };
-            var missingView = ComponentReceiptVerifier.Evaluate(hostKey, "host-1", "frpc", "0.61.0", null);
-            var forgedView = ComponentReceiptVerifier.Evaluate(hostKey, "host-1", "frpc", "0.61.0", forgedReceipt);
-            var managedView = ComponentReceiptVerifier.Evaluate(hostKey, "host-1", "frpc", "0.61.0", validReceipt);
-            if (missingView.CanAutoCleanup || forgedView.CanAutoCleanup || !managedView.CanAutoCleanup || !managedView.CanRollback)
-                throw new Exception("C06 component receipt trust boundary violated");
+            // C06 exercises actual ownership decisions in ObservationAuthorizationChecks
+            // and persisted commit evidence in ManagedRuntimes/SwitchChecks.
 
             // 4. C03 Certificates (+ B06 WebServers): public-only cannot renew; shared cert cannot be deleted by one site
             var sharedCert = new CertificateAssetState("fp-1", ["a.example.test", "b.example.test"], HasPrivateKey: true,
