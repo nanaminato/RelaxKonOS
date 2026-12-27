@@ -605,6 +605,14 @@ remove_reviewed_bookmarks(1)
 for restricted in ("docker/inventory", "gateway-proxy/squid/native/status", "firewall/rules"):
     api(restricted, expected=403)
 print("PASS LinuxUser denies Docker, native Squid and Firewall", flush=True)
+target = dict(resource="container", operationId=str(uuid.uuid4()))
+review = dict(operationId=target["operationId"], change=dict(target=target, action="rename", identity="a"*64,
+              observedState="created", observedName="fixture", observedId="a"*64,
+              beforeRevision="b"*64, currentRevision="c"*64), revision="d"*64, expiresAt=1, reviewId="e"*64)
+api("docker/resolutions/pending", expected=403)
+api("docker/resolutions/review", "POST", target, expected=403)
+api("docker/resolutions/apply", "POST", dict(confirmed=True, review=review), expected=403)
+print("PASS LinuxUser denies Docker pending list, review and resolution before resource access", flush=True)
 api("files/list?" + urllib.parse.urlencode({"path": str(work)}), expected=403)
 folder = work / "home/native"
 folder.mkdir()

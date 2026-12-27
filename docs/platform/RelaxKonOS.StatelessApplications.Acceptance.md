@@ -2589,3 +2589,21 @@ LinuxSystem 在 Ubuntu 隔离 systemd 环境使用私有 Docker Engine 和回环
 | docker-cross245b.log | `978287f3d36cbf1439a30d46560a0d946fc14df1bbb5ed5fc5b45b9af6abc36f` |
 | android-docker-live245b.log | `4bc57a83e253de3ee52edb53f276a262f5f4907b8e53cb266e51290162f71250` |
 | docker-cross245.log 首轮未通过 | `00c2205c8de8fef2c48105e0d8f0ed2f549215613347b9330cb1e926c115f68d` |
+
+### 245 版 Docker 按安装模式复验
+
+新增 Core 路由和共享协议需要使用本次完整包，Linux 包与前述系统版相同。Windows x64 包 SHA-256 为 `210d8df754bfe82ba4fc810137b666d7672a519ed56f005a22d73b54adf026cd`。下表补充本版的拒绝行为，不作跨平台等价推断。
+
+| 模式 | 结果及复核入口 |
+| --- | --- |
+| LinuxSystem | 真实私有 Engine 通过上述八类资源操作，桌面和 Android 模拟器另测容器改名 |
+| LinuxPersonal | Ubuntu 私有 HOME 中执行 `linux_user_stateless_acceptance.sh` 认证模式，6 次 PAM 检查通过。`linux_user_authenticated.py` 对待核实列表、评审和提交分别断言 403。11 类 Docker 未决记录均阻止清空。保留重装与确认清空后更换身份通过 |
+| WindowsSystem | Windows 11 Home 虚拟机系统服务 `rki-c2026ee02c0980bae703207cbf26f9be`。使用 `WindowsSmbServiceAcceptance.ps1 -ExerciseMissingDocker` 和一次性普通账户。未登录查列表返回 401，登录后取得控制权，三条路径在无 Docker 引擎时均返回 503 与 `docker.operation_unavailable`，Core 进程不变，Helper 运行。已移除临时账户及配置文件，按安装身份和程序摘要核对后清空卸载，确认无残余服务、进程或安装目录。未测试 Windows 引擎实际变更 |
+| WindowsPersonal | 未执行。非管理员桌面和专属 Helper 的 UAC 确认待用户在场 |
+
+| 本地 artifacts 日志 | SHA-256 |
+| --- | --- |
+| linux-user245.log | `70bc5452cce61c1ba441d0b9d7378f4b73858d7fe912f324196793cc239b7fb5` |
+| win-docker-245.log | `78f142347effd9e2c8626fdd7d35c0521241414fc6a81801bb422deca06ced81` |
+| win-docker-uninstall245.log | `cac74d2aef7e7b3536a4b06a6f1bca5ffca5773f4c9557271f3b293431d177bb` |
+| win-docker-cleanup245.log | `b55a05da72be4ea2a956fc0aabd49543188b7e482de22511922976ca54d6a946` |

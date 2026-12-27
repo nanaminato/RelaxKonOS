@@ -4,6 +4,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidatePattern('^rki-[0-9a-f]{32}$')][string]$ExpectedInstallationId,
+    [switch]$ExerciseMissingDocker,
     [switch]$ExerciseManagement,
     [switch]$ExerciseFrpcAccess,
     [switch]$ExerciseBookmarkRemoval,
@@ -41,6 +42,12 @@ function Assert-FixtureServer {
     return $server.ProcessId
 }
 $initialPid = Assert-FixtureServer
+if ($ExerciseMissingDocker -and ($ExerciseManagement -or $ExerciseFrpcAccess -or $ExerciseBookmarkRemoval -or
+    $ReceiveBookmarkTransfer -or $ReceiveSubscriptionTransfer -or $NativeNginxArchive -or
+    $ConfirmPurgeAndReinstall -or $ConfirmNativePurgeAndReinstall -or
+    (Get-Command docker.exe -ErrorAction SilentlyContinue) -or (Get-Service '*docker*' -ErrorAction SilentlyContinue))) {
+    throw 'Use the independent missing Engine scenario on a host without Docker.'
+}
 if ($ReceiveSubscriptionTransfer -and ($ExerciseBookmarkRemoval -or $ExerciseManagement -or $ExerciseFrpcAccess -or
     $NativeNginxArchive -or $ConfirmPurgeAndReinstall -or $ConfirmNativePurgeAndReinstall)) {
     throw 'Use an independent ordinary-account subscription fixture.'
@@ -48,7 +55,7 @@ if ($ReceiveSubscriptionTransfer -and ($ExerciseBookmarkRemoval -or $ExerciseMan
 if ($ReceiveBookmarkTransfer -and !$ExerciseBookmarkRemoval) { throw 'Transfer requires the isolated bookmark fixture.' }
 if ($ExerciseBookmarkRemoval -and ($ExerciseManagement -or $ExerciseFrpcAccess -or $NativeNginxArchive -or
     $ConfirmPurgeAndReinstall -or $ConfirmNativePurgeAndReinstall)) { throw 'Use an independent ordinary-account bookmark run.' }
-if (!$ExerciseBookmarkRemoval -and !$ReceiveSubscriptionTransfer -and (Get-SmbShare | Where-Object { -not $_.Special })) { throw 'Expected no ordinary shares.' }
+if (!$ExerciseMissingDocker -and !$ExerciseBookmarkRemoval -and !$ReceiveSubscriptionTransfer -and (Get-SmbShare | Where-Object { -not $_.Special })) { throw 'Expected no ordinary shares.' }
 if ($ExerciseFrpcAccess -and ($ExerciseManagement -or $NativeNginxArchive -or $ConfirmPurgeAndReinstall -or $ConfirmNativePurgeAndReinstall)) {
     throw 'Use the dedicated FRPC access scenario on an empty host.'
 }
@@ -95,7 +102,8 @@ function Invoke-FixtureRequest([string]$Route, $Body = $null, [int]$Expected = 2
 
 function Connect-FixtureUser([string]$Device = 'SMB acceptance') {
     $headers.Clear()
-    if ($ReceiveSubscriptionTransfer) { Invoke-FixtureRequest 'proxy/subscriptions' $null 401 }
+    if ($ExerciseMissingDocker) { Invoke-FixtureRequest 'docker/resolutions/pending' $null 401 }
+    elseif ($ReceiveSubscriptionTransfer) { Invoke-FixtureRequest 'proxy/subscriptions' $null 401 }
     elseif ($ExerciseBookmarkRemoval) { Invoke-FixtureRequest 'browser/bookmarks' $null 401 }
     else { Invoke-FixtureRequest "$smb/shares" $null 401 }
     $login = Invoke-FixtureRequest 'auth/login' @{ identifier=$Credential.UserName
@@ -292,6 +300,24 @@ function Assert-FixturePurge([int]$Expected, [string]$Retained = '') {
         throw "Unexpected fixture purge result $LASTEXITCODE, expected $Expected."
     }
     if ((Assert-FixtureServer) -ne $initialPid) { throw 'Server changed during purge check.' }
+}
+
+function Invoke-MissingDockerChecks([pscredential]$Credential) {
+    $refresh = Connect-FixtureUser 'Missing Docker Engine'
+    try {
+        $target = @{resource='container'; operationId=[guid]::NewGuid().ToString('D')}
+        $facts = @{target=$target; action='rename'; identity='a'*64; observedState='created'; observedName='fixture'
+            observedId='a'*64; beforeRevision='b'*64; currentRevision='c'*64}
+        $review = @{operationId=$target.operationId; change=$facts; revision='d'*64; expiresAt=1; reviewId='e'*64}
+        $denied = 'docker.operation_unavailable'
+        Invoke-FixtureRequest 'docker/resolutions/pending' $null 503 $denied
+        Invoke-FixtureRequest 'docker/resolutions/review' $target 503 $denied
+        Invoke-FixtureRequest 'docker/resolutions/apply' @{review=$review; confirmed=$true} 503 $denied
+        if ($initialPid -ne (Assert-FixtureServer)) { throw 'Unexpected Core restart.' }
+        Write-Output 'PASS WindowsSystem missing Engine returned 503 for pending, review and apply with Core and Helper still running.'
+    } finally {
+        Invoke-FixtureRequest 'auth/logout' @{refreshToken=$refresh} 204
+    }
 }
 
 function Invoke-BookmarkChecks([pscredential]$Credential) {
@@ -633,6 +659,7 @@ try {
         $profile.LocalPath -ne "$env:SystemDrive\Users\$testName") { throw 'Profile registration failed.' }
     if ($ExerciseManagement -or $ExerciseFrpcAccess) { Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $testUser }
     if ($ReceiveBookmarkTransfer -or $ReceiveSubscriptionTransfer) { & "$PSScriptRoot\WindowsBusinessTransfer.ps1" -Account $testUser -Credential $credential }
+    elseif ($ExerciseMissingDocker) { Invoke-MissingDockerChecks $credential }
     elseif ($ExerciseBookmarkRemoval) { Invoke-BookmarkChecks $credential }
     elseif ($ExerciseFrpcAccess) { Invoke-FrpcAccessChecks $credential }
     else { Invoke-ShareChecks $credential }
