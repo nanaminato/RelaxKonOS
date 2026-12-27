@@ -229,3 +229,17 @@ Use two disposable Linux x64 machines with distinct machine IDs, the same Postgr
 3. Deliver `cluster.bin` and `arguments.json` to the private directory on the other machine. Confirm all six arguments against the source record, including the independent transfer key fingerprint, and check the artifact hash. Supply the 32-byte `key` separately as mode 0600. Use a new directory for each attempt.
 4. Run `python3 -IBu cluster-transfer.py restore <source-digest>`. Require all refusal cases and both successful private starts. Compare both reported system identifiers with the source. The rehearsal uses a fresh local peer map and disables the original application login. It checks both databases, object ownership, memberships, sequence values, references, grants, views, indexes and data after restart. The fixture loads the test packet into memory to inject faults. The production command streams it.
 5. Confirm both servers have stopped and remove the private fixture directories, including keys and recovered data. See the [operator contract](../../docs/applications/RelaxKonOS.DatabaseManager.Design.md#整个-postgresql-18-实例的离线加密转交) before handling any real backup.
+
+## Native discovery with a fresh platform identity
+
+Use [the private system boot](../Server/run-database-systemd-linux.sh) on an Ubuntu amd64 acceptance host with systemd-nspawn. This fixture checks the bundled database module through the released Core and Helper. It does not register or adopt an external instance.
+
+Prepare a disposable Ubuntu 24.04 amd64 debootstrap root named `base` under a root-owned 0700 directory matching `/var/tmp/rk-db-noble-*/`. Use the Ubuntu archive keyring, Noble main and the updates and security pockets. Include systemd-sysv, dbus, python3, libicu74, libkrb5-3, openssl, libpam-modules, ca-certificates, procps, postgresql-16, mysql-server-core-8.0 and mysql-client-core-8.0. Prevent service starts during creation with a private `policy-rc.d` returning 101. Leave the root offline without mounts, platform files or production data. Reserve UIDs 1100 to 1102 for the fixture.
+
+Run as root with the extracted release and the private root. Use the release directory containing both `server/` and `privileged-helper/`.
+
+```sh
+bash Tests/Server/run-database-systemd-linux.sh "$nspawn" "$release/payload/linux" "$private/base"
+```
+
+The runner copies the root, starts it without a host network or host data mounts and removes the copy after shutdown. PostgreSQL and MySQL use local sockets. Read [the SQL and control-state checks](../Server/database-systemd-live.py) alongside the generated PASS lines. The final marker is `PASS systemd database acceptance`. A successful run verifies four native processes and distinct SQL rows before, during and after platform replacement. The positive SQL probes use native clients. The platform credential tests cover missing credentials and stale references.

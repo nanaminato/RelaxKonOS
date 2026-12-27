@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Root on the Ubuntu acceptance host. Use an offline, disposable Ubuntu 24.04 amd64
+# debootstrap root with systemd-sysv, python3, openssl, procps, libicu74, libkrb5-3, dbus,
+# postgresql-16, mysql-server-core-8.0 and mysql-client-core-8.0. Do not bind host data.
+set -euo pipefail
+[[ $# == 3 && $(id -u) == 0 ]]
+nspawn=$(realpath -e "$1")
+release=$(realpath -e "$2")
+base=$(realpath -e "$3")
+[[ $base == /var/tmp/rk-db-noble-*/base && $(stat -c %u:%a "$(dirname "$base")") == 0:700 ]]
+grep -qx 'VERSION_ID="24.04"' "$base/usr/lib/os-release"
+test -x "$nspawn" && test -x "$base/usr/sbin/mysqld" && test -x "$base/usr/lib/postgresql/16/bin/postgres"
+test -x "$base/usr/bin/dbus-daemon"
+test ! -e "$base/var/lib/relaxkonos"
+test ! -e "$base/opt/server"
+work=$(mktemp -d /var/tmp/rk-database-boot.XXXXXXXX)
+trap 'rm -rf -- "$work"' EXIT
+root=$work/system
+cp -a --reflink=auto "$base" "$root"
+mkdir -p "$root/etc/relaxkonos"
+for dir in server privileged-helper; do
+    mkdir "$root/opt/$dir"
+    tar -C "$release/$dir" --exclude='./data' -cf - . | tar --warning=no-timestamp -C "$root/opt/$dir" -xf -
+done
+for account in rktest:1100 rkserver:1101 dbmysql:1102; do
+    chroot "$root" useradd -M -U -u "${account#*:}" -s /bin/bash "${account%:*}"
+done
+chroot "$root" usermod -aG sudo rktest
+printf 'auth required pam_unix.so\naccount required pam_unix.so\n' >"$root/etc/pam.d/relaxkonos"
+cp "$(dirname "$0")"/{squid-systemd-live.py,database-systemd-live.py} "$root/opt/"
+cat >"$root/etc/systemd/system/rkverify.service" <<'UNIT'
+[Unit]
+DefaultDependencies=no
+SuccessAction=poweroff-force
+FailureAction=poweroff-force
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -IBu /opt/squid-systemd-live.py
+TimeoutStartSec=300
+StandardOutput=append:/opt/verify.log
+StandardError=inherit
+UNIT
+timeout -k 10 360 "$nspawn" --quiet --settings=no --machine="rk-database-$RANDOM-$$" \
+    --register=no --link-journal=no --resolv-conf=off --timezone=off --private-network --console=pipe \
+    --directory="$root" --boot -- --unit=rkverify.service --show-status=no >"$work/boot.log" 2>&1 || {
+        tail -8 "$work/boot.log"
+        tail -20 "$root/opt/verify.log"
+        exit 1
+    }
+if [[ -e $root/opt/result ]]; then cat "$root/opt/result"; fi
+if ! grep -qx 'PASS systemd database acceptance' "$root/opt/result"; then
+    tail -20 "$root/opt/verify.log"
+    exit 1
+fi

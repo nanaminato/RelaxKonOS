@@ -13,7 +13,8 @@ import uuid
 assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
 assert Path('/proc/1/comm').read_text().strip() == 'systemd'
 assert {i[1] for i in socket.if_nameindex()} == {'lo'}
-assert Path('/etc/squid/squid.conf').read_text().startswith('http_port 127.0.0.1:12345\n')
+database_fixture = Path('/opt/database-systemd-live.py').is_file()
+assert database_fixture or Path('/etc/squid/squid.conf').read_text().startswith('http_port 127.0.0.1:12345\n')
 server = Path('/opt/server')
 helper = Path('/opt/privileged-helper/RelaxKonOS.PrivilegedHelper')
 data = server / 'data'
@@ -21,9 +22,12 @@ data.mkdir(mode=0o700)
 os.chown(data, 1101, 1101)
 password = secrets.token_hex(32)
 hashed = subprocess.check_output(['openssl', 'passwd', '-6', '-stdin'], input=password + '\n', text=True).strip()
-with open('/etc/shadow', 'x') as shadow:
-    os.fchmod(shadow.fileno(), 0o600)
-    shadow.write('root:!:20000:0:99999:7:::\nrktest:' + hashed + ':20000:0:99999:7:::\n')
+if database_fixture:
+    subprocess.run(['chpasswd', '-e'], input='rktest:' + hashed + '\n', text=True, check=True, timeout=10)
+else:
+    with open('/etc/shadow', 'x') as shadow:
+        os.fchmod(shadow.fileno(), 0o600)
+        shadow.write('root:!:20000:0:99999:7:::\nrktest:' + hashed + ':20000:0:99999:7:::\n')
 config = Path('/etc/relaxkonos/privileged-helper.json')
 ipc = Path('/run/relaxkonos/privileged.sock')
 ipc.parent.mkdir(mode=0o750)
@@ -126,7 +130,7 @@ def start():
         assert core.poll() is None, ('Core', core.returncode)
         try:
             probe = 'proxy/subscriptions' if subscription or transfer else route if nginx else route + ('policy' if ufw else 'status')
-            api(probe, expected=401)
+            api('databases/mysql/instances' if database_fixture else probe, expected=401)
             break
         except OSError:
             time.sleep(.15)
@@ -1117,6 +1121,11 @@ with open('/opt/private.log', 'xb') as log:
     os.fchmod(log.fileno(), 0o600)
     processes = start()
     check('private system boot, non-root Core, PAM and Helper socket')
+    if database_fixture:
+        exec(compile(Path('/opt/database-systemd-live.py').read_bytes(), 'database-systemd-live.py', 'exec'))
+        stop()
+        check('systemd database acceptance')
+        raise SystemExit(0)
     if Path('/opt/tunnel-clients').exists():
         import runpy
         import sqlite3
