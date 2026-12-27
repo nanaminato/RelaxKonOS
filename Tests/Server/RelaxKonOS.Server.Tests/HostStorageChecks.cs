@@ -49,10 +49,12 @@ private static void CheckIncompleteLedgerEvidence(Microsoft.Data.Sqlite.SqliteCo
         sql.ExecuteNonQuery();
     }
 
-    void Deny(string evidence)
+    void Deny(string evidence, bool retainedSubscription = false)
     {
         var plan = UninstallPlanCoordinator.ReviewPlatformPurge(root);
-        TestAssert.Assert(!plan.CanExecute && plan.Blockers is [{ ResourceId: "platform.database" }],
+        TestAssert.Assert(!plan.CanExecute && plan.Blockers.Any(b => b.ResourceId == "platform.database") &&
+            plan.Blockers.Count == (retainedSubscription ? 2 : 1) &&
+            plan.Blockers.Any(b => b.ResourceId == "proxy.subscriptions") == retainedSubscription,
             $"Unverified {evidence} allowed data removal.");
         checkCli?.Invoke(false);
     }
@@ -90,10 +92,27 @@ private static void CheckIncompleteLedgerEvidence(Microsoft.Data.Sqlite.SqliteCo
         "pending_draft_retrieved_at", "pending_draft_operation_id" })
     {
         Run($"UPDATE proxy_subscriptions SET {column}='orphan'");
-        Deny(column);
+        Deny(column, retainedSubscription: true);
         Run($"UPDATE proxy_subscriptions SET {column}=NULL");
     }
-    Run("DELETE FROM proxy_subscriptions WHERE subscription_id='fixture'");
+    var subscription = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+    TestAssert.Assert(!subscription.CanExecute && subscription.Blockers is [{ ResourceId: "proxy.subscriptions" }] &&
+        !JsonSerializer.Serialize(subscription).Contains("private-fixture") && subscription.Selection.DestroyBusinessDataIds.Count == 0,
+        "Settled subscription was exposed or not protected.");
+    checkCli?.Invoke(false);
+    sql.CommandText = "DELETE FROM proxy_subscriptions WHERE subscription_id='fixture' AND protected_url='private-fixture'";
+    TestAssert.Assert(sql.ExecuteNonQuery() == 1, "Review changed a retained subscription.");
+    var deployments = Directory.CreateDirectory(Path.Combine(root, "application-deployments")).FullName;
+    var catalog = Path.Combine(deployments, "catalog.json");
+    File.WriteAllText(catalog, "private-catalog");
+    var deployment = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+    TestAssert.Assert(!deployment.CanExecute && deployment.Blockers is [{ ResourceId: "application-deployments.state" }] &&
+        !JsonSerializer.Serialize(deployment).Contains("private-catalog") && deployment.Selection.DestroyBusinessDataIds.Count == 0,
+        "Deployment state was exposed or not protected.");
+    checkCli?.Invoke(false);
+    TestAssert.Assert(File.ReadAllText(catalog) == "private-catalog", "Review changed a retained catalog.");
+    File.Delete(catalog);
+    Directory.Delete(deployments);
     TestAssert.Assert(UninstallPlanCoordinator.ReviewPlatformPurge(root).CanExecute, "Repair did not clear purge block.");
     checkCli?.Invoke(true);
 }
@@ -338,6 +357,13 @@ private static async Task VerifyPurgeSafetyAsync(string root)
     var alias = Path.Combine(root, "..", Path.GetFileName(root));
     TestAssert.Assert(UninstallPlanCoordinator.ReviewPlatformPurge(alias).Blockers is [{ ResourceId: "platform.path" }],
         "A noncanonical root reached purge inspection.");
+    var deploymentRoot = Directory.CreateDirectory(Path.Combine(root, "application-deployments")).FullName;
+    CheckEmptyDirectoryReplacement(deploymentRoot);
+    Directory.Delete(deploymentRoot);
+    File.WriteAllText(deploymentRoot, "fixture");
+    TestAssert.Assert(Inspect() is [{ ResourceId: "application-deployments.state" }] &&
+        File.ReadAllText(deploymentRoot) == "fixture", "Invalid deployment root was ignored or modified.");
+    File.Delete(deploymentRoot);
     var materials = Path.Combine(root, "managed-certificates");
     Directory.CreateDirectory(materials);
     TestAssert.Assert(Inspect().Count == 0, "Empty provisioned certificate storage blocked purge.");

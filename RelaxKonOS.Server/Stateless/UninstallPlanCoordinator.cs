@@ -95,6 +95,7 @@ public sealed class UninstallPlanCoordinator
         var platformRoot = dataDirectory;
         var compose = new Dictionary<string, ComposeInspection>();
         (string? Stamp, bool HasData) materials = default;
+        (string? Stamp, bool HasData) deployments = default;
         var files = new Dictionary<string, string?>(StringComparer.Ordinal);
         var contents = new Dictionary<string, LedgerContent>(StringComparer.Ordinal);
         var inspecting = "platform.path";
@@ -128,6 +129,7 @@ public sealed class UninstallPlanCoordinator
             }
             if (!database.Settled) unresolved.Add(inspecting);
             if (database.CertificateState) Retain("certificates.metadata", db);
+            if (database.Subscriptions) Retain("proxy.subscriptions", db, "relaxkonos.proxy");
             if (database.Bookmarks) Retain("browser.bookmarks", db, "relaxkonos.browser");
 
             // The pre-validation read and the validated ledger must agree on presence
@@ -169,6 +171,11 @@ public sealed class UninstallPlanCoordinator
             if (!WebServerOperationStore.SettledForPurge(web, out var webStamp)) unresolved.Add(inspecting);
             if (files[web] != webStamp) unresolved.Add(inspecting);
 
+            inspecting = "application-deployments.state";
+            var deploymentRoot = Path.Combine(dataDirectory, ApplicationDeployments.ApplicationDeploymentOptions.DefaultDirectoryName);
+            deployments = InspectDirectory(pinned, deploymentRoot);
+            if (deployments.HasData) Retain(inspecting, deploymentRoot, "relaxkonos.application-deployments");
+
             inspecting = "certificates.material";
             var certificateRoot = Path.Combine(dataDirectory, "managed-certificates");
             materials = InspectDirectory(pinned, certificateRoot);
@@ -197,6 +204,8 @@ public sealed class UninstallPlanCoordinator
             if (parent.IdentifyDirectory(dataDirectory) != rootStamp) unresolved.Add(inspecting);
             inspecting = "certificates.material";
             if (materials != InspectDirectory(pinned, certificateRoot)) unresolved.Add(inspecting);
+            inspecting = "application-deployments.state";
+            if (deployments != InspectDirectory(pinned, deploymentRoot)) unresolved.Add(inspecting);
             inspecting = "platform.path";
             foreach (var (path, snapshot) in compose)
                 if (snapshot != InspectCompose(parent, path)) unresolved.Add("docker." + Path.GetFileName(path));
@@ -209,7 +218,8 @@ public sealed class UninstallPlanCoordinator
 
         var facts = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
         {
-            dataDirectory, rootStamp, files, contents, compose, certificateRootStamp = materials.Stamp, unresolved, retained = retained.Select(r => r.DataId)
+            dataDirectory, rootStamp, files, contents, compose, certificateRootStamp = materials.Stamp,
+            deploymentRootStamp = deployments.Stamp, unresolved, retained = retained.Select(r => r.DataId)
         });
         var revision = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(facts));
         return new UninstallPlanCoordinator().BuildPlan(

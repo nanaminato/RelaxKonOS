@@ -204,7 +204,7 @@ internal static class PurgeSafety
         return check.ExecuteScalar() is 1L;
     }
 
-    internal static (bool Settled, bool CertificateState, bool Bookmarks) InspectDatabase(string directory)
+    internal static (bool Settled, bool CertificateState, bool Bookmarks, bool Subscriptions) InspectDatabase(string directory)
     {
         try
         {
@@ -238,10 +238,11 @@ internal static class PurgeSafety
                 SELECT EXISTS(SELECT 1 FROM certificate_records)
                     OR EXISTS(SELECT 1 FROM certificate_deployment_records)
                     OR EXISTS(SELECT 1 FROM acme_account_records),
-                    EXISTS(SELECT 1 FROM bookmarks)
+                    EXISTS(SELECT 1 FROM bookmarks),
+                    EXISTS(SELECT 1 FROM proxy_subscriptions)
                 """;
             using var retained = check.ExecuteReader();
-            return retained.Read() ? (settled, retained.GetBoolean(0), retained.GetBoolean(1)) : default;
+            return retained.Read() ? (settled, retained.GetBoolean(0), retained.GetBoolean(1), retained.GetBoolean(2)) : default;
         }
         catch (Exception e) when (e is SqliteException or IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
         {

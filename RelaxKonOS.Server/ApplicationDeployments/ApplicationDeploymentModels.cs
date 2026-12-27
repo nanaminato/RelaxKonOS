@@ -34,9 +34,11 @@ public sealed record ApplicationDeploymentRecovery(DeploymentOperationState Stat
 /// </summary>
 public sealed class ApplicationDeploymentOptions
 {
+    internal const string DefaultDirectoryName = "application-deployments";
+
     /// <summary>ContentRoot-relative root for the ledgers, the staged archives, the build contexts, and the
     /// materialized secret mount sources.</summary>
-    public string RootDirectory { get; set; } = "data/application-deployments";
+    public string RootDirectory { get; set; } = "data/" + DefaultDirectoryName;
     public long MaximumArchiveBytes { get; set; } = 512L * 1024 * 1024;
     public long MaximumExpandedBytes { get; set; } = 2L * 1024 * 1024 * 1024;
     public int MaximumArchiveEntries { get; set; } = 20000;
