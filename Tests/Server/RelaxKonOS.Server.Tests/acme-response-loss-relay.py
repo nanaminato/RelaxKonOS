@@ -56,14 +56,15 @@ class Relay(BaseHTTPRequestHandler):
             ari_resource = renewal_info_path and self.path.startswith(renewal_info_path + "/")
             ari_lookup = self.command == "GET" and ari_resource and self.path != renewal_info_path + "/"
             ari_window = json.loads(body).get("suggestedWindow") if ari_lookup and response.status == 200 \
-                and selected in ("hold-ari", "ari") else None
+                and selected in ("hold-ari", "hold-ari-offline", "ari") else None
             if ari_resource or (renewal_info_path and self.path == renewal_info_path):
                 with (root / "ari-results").open("a", encoding="ascii") as results:
                     results.write(f"{self.command} {self.path} {response.status}\n")
-            if selected == "hold-ari" and ari_window:
-                (root / "ari-response-held").write_text(json.dumps({"path": self.path, "window": ari_window}), encoding="ascii")
+            if selected in ("hold-ari", "hold-ari-offline") and ari_window:
+                prefix = "offline-" if selected == "hold-ari-offline" else ""
+                (root / (prefix + "ari-response-held")).write_text(json.dumps({"path": self.path, "window": ari_window}), encoding="ascii")
                 deadline = time.monotonic() + 15
-                while not (root / "release-ari-response").is_file():
+                while not (root / (prefix + "release-ari-response")).is_file():
                     if time.monotonic() >= deadline:
                         raise TimeoutError("The renewal information response was not released")
                     time.sleep(0.05)

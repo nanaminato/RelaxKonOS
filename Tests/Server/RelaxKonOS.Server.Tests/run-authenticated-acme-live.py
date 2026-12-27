@@ -590,6 +590,37 @@ def run(root, server, tests, mode):
             fault.write_text("ari")
             (root / "release-ari-response").touch()
 
+        assert scan["ExecutorId"] == "certificate.core"
+        original_scan = schedule.read_bytes()
+        # An unverified link must not silently become a new order during recovery.
+        try:
+            missing = "00000000-0000-0000-0000-000000000001"
+            schedule.write_text(json.dumps([dict(scan, Operations=[missing])]))
+            damaged = schedule.read_bytes()
+            with process([server, "certificate-renewal-once"], "ari-unverified") as denied:
+                assert denied.wait(timeout=25) == 75
+            assert "certificate.renewal_unverified" in (root / "ari-unverified.stdout").read_text()
+            assert schedule.read_bytes() == damaged and results.read_text().splitlines() == [f"GET {path} 200"]
+        finally:
+            schedule.write_bytes(original_scan)
+        print("PASS missing linked operation blocked handoff without a new ARI request", flush=True)
+
+        # Stop a second, different executor before admission, keeping the same scan key.
+        fault.write_text("hold-ari-offline")
+        try:
+            with process([server, "certificate-renewal-once"], "ari-offline") as offline:
+                wait_for(offline, (root / "offline-ari-response-held").is_file, "ari-offline", attempts=300)
+                taken, = json.loads(schedule.read_bytes())
+                assert taken == dict(scan, ExecutorId="certificate.offline")
+                assert "certificate.renewal_handoff_offline" in (root / "ari-offline.stdout").read_text()
+                assert all(item["kind"] != "renew" for item in json.loads(ledger.read_bytes()))
+                offline.kill()
+                assert offline.wait(timeout=10) < 0
+        finally:
+            fault.write_text("ari")
+            (root / "offline-release-ari-response").touch()
+        print("PASS live Core to offline scan handoff with unchanged key and no admitted order", flush=True)
+
         with process([server], "ari-resumed") as resumed:
             wait_for(resumed, healthy, "ari-resumed")
             token = login()
@@ -598,6 +629,8 @@ def run(root, server, tests, mode):
             wait_for(resumed, lambda: json.loads(schedule.read_bytes())[0]["CompletedAt"] is not None, "ari-resumed")
             continued, = json.loads(schedule.read_bytes())
             assert continued["Id"] == scan["Id"] and continued["StartedAt"] == scan["StartedAt"]
+            assert continued["ExecutorId"] == "certificate.core"
+            assert "certificate.renewal_handoff_core" in (root / "ari-resumed.stdout").read_text()
             operation, = continued["Operations"]
             assert continued["Rejected"] == 0 and not continued["RejectedCertificates"]
             route = f"{certificates}/operations/{operation}"
@@ -605,9 +638,10 @@ def run(root, server, tests, mode):
             new_fingerprint = request(certificate, token)["fingerprintSha256"]
             assert new_fingerprint and new_fingerprint != fingerprint
             calls = results.read_text().splitlines()
-            assert calls[:2] == [f"GET {path} 200"] * 2
+            assert calls[:3] == [f"GET {path} 200"] * 3
             renewal_info = path.rsplit("/", 1)[0]
-            assert calls[2:] == [f"POST {renewal_info} 301", f"GET {renewal_info}/ 404"]
+            # The private directory transport forbids redirects, including advisory updates.
+            assert calls[3:] == [f"POST {renewal_info} 301"]
             assert not list((root / "challenge").iterdir())
             wait_for(resumed, lambda: request(module, token)["residency"]["activeLeases"] == 0, "ari-resumed")
             assert resumed.poll() is None
@@ -623,7 +657,7 @@ def run(root, server, tests, mode):
             assert results.read_text().splitlines() == calls
             assert not list((root / "challenge").iterdir())
             print(f"PASS AUTHENTICATED ACME ARI FALLBACK: scan={scan['Id']}; renewal={operation}; "
-                  "advisory 301 to 404; same scan and receipt after restart", flush=True)
+                  "advisory 301 not followed; same scan and receipt after restart", flush=True)
 
     def verify_scheduled_drain(initial, token):
         marker = root / "challenge-response-held"
@@ -840,7 +874,7 @@ def run(root, server, tests, mode):
                     unused.unlink()
                 persisted = schedule.read_bytes()
                 scan, = json.loads(persisted)
-                assert scan["Scheduled"] and scan["CompletedAt"]
+                assert scan["Scheduled"] and scan["CompletedAt"] and scan["ExecutorId"] == "certificate.offline"
                 operation, = scan["Operations"]
                 once("repeat", "certificate.renewal_not_due")
                 assert schedule.read_bytes() == persisted
