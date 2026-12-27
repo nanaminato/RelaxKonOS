@@ -12,8 +12,20 @@ namespace RelaxKonOS.Server.ProxyServer;
 
 /// <summary>Published-state reconciliation and expiry. No engine registry, drafts API, certificate loader or management facade.</summary>
 public sealed class ProxyServerPublicationService(ProxyServerStore store,
-    IPrivilegedOperationTransport helper, IServerModeResolver mode) : IProxyServerExpiryExecutor
+    IPrivilegedOperationTransport helper, IServerModeResolver mode, TimeProvider? clock = null) : IProxyServerExpiryExecutor
 {
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+
+    internal bool IsAuthorized(ProxyServerState state, ProxyServerMaterial material)
+    {
+        var now = _clock.GetUtcNow();
+        return material.Credentials.All(grant => IsAuthorized(state, grant, now));
+    }
+
+    private static bool IsAuthorized(ProxyServerState state, ProxyServerSecret grant, DateTimeOffset now) =>
+        ProxyServerStore.FindEnabledCredential(state, grant) is { } credential &&
+        (credential.ExpiresAt is null || credential.ExpiresAt > now);
+
     public async Task<ProxyServerStatus> StatusAsync(CancellationToken ct)
     {
         if (!mode.Supports(ServerHostFeature.Proxy) || mode.Mode != RelaxKonOS.Protocol.Common.ServerMode.System)
@@ -37,10 +49,8 @@ public sealed class ProxyServerPublicationService(ProxyServerStore store,
     internal async Task<string?> ReconcilePublishedAsync(ProxyServerState state, CancellationToken ct)
     {
         if (state.Published is null) return null;
-        var now = DateTimeOffset.UtcNow;
-        var live = state.Published.Credentials.Where(grant =>
-            ProxyServerStore.FindEnabledCredential(state, grant) is { } credential
-            && (credential.ExpiresAt is null || credential.ExpiresAt > now)).ToArray();
+        var now = _clock.GetUtcNow();
+        var live = state.Published.Credentials.Where(grant => IsAuthorized(state, grant, now)).ToArray();
         if (live.Length == state.Published.Credentials.Count) return null;
         // Expiry must never publish unrelated, saved-but-unpublished inbound edits or newly created credentials.
         return await PublishAsync(state, state.Published with { Credentials = live }, ct);
@@ -55,12 +65,20 @@ public sealed class ProxyServerPublicationService(ProxyServerStore store,
         if (status.RecoveryRequired) return "proxy_server.recovery_required";
         if (status.ProblemCode == "proxy_server.configuration_drift") return status.ProblemCode;
         var rendered = SingBoxConfiguration.Render(material);
+        if (!IsAuthorized(state, material)) return "proxy_server.credential_unavailable";
         var operationId = queuedOperationId ?? Guid.NewGuid();
         // Persist the candidate before the Helper can commit it. A Server crash after the Helper
         // completes must not leave its applied revision permanently detached from the domain state.
         await store.WriteAsync(state with { PendingPublication = material, PendingRollback = rollback,
             PendingPublicationOperationId = operationId, PendingPreviousHash = status.ConfigurationHash,
             PendingQueuedPublication = queuedOperationId is not null }, ct);
+        // The durable write can cross an expiry boundary. No Helper call was issued,
+        // so only this writer, under the publication gate, can withdraw its own intent.
+        if (!IsAuthorized(state, material))
+        {
+            await store.WriteAsync(state, CancellationToken.None);
+            return "proxy_server.credential_unavailable";
+        }
         // A durable candidate is accepted work. Finish the original Helper call and commit its
         // result even when the expiry worker or the management caller is stopping.
         ProxyServerStatus updated;

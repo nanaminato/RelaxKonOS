@@ -22,9 +22,11 @@ public sealed class ProxyServerService(
     IPrivilegedOperationTransport helper,
     IServerModeResolver mode,
     IProxyEngineRegistry engines,
-    IProxyServerCertificateSource? certificates = null)
+    IProxyServerCertificateSource? certificates = null,
+    TimeProvider? clock = null)
 {
-    private readonly ProxyServerPublicationService _publication = new(store, helper, mode);
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+    private readonly ProxyServerPublicationService _publication = new(store, helper, mode, clock);
     private static readonly TimeSpan ReceiptLifetime = TimeSpan.FromDays(7);
 
     public ProxyServerCapabilities Capabilities()
@@ -47,7 +49,7 @@ public sealed class ProxyServerService(
             var hash = state.Published is null ? null : Hash(SingBoxConfiguration.Render(state.Published, false));
             var applied = status.Applied && status.ConfigurationHash == hash;
             var credentials = state.Credentials.Select(c => new ProxyServerCredential(c.Id, c.PrincipalId, c.Name,
-                c.InboundIds, c.Enabled, c.ExpiresAt, applied && c.Enabled && (c.ExpiresAt is null || c.ExpiresAt > DateTimeOffset.UtcNow)
+                c.InboundIds, c.Enabled, c.ExpiresAt, applied && c.Enabled && (c.ExpiresAt is null || c.ExpiresAt > _clock.GetUtcNow())
                     && state.Published!.Credentials.Any(p => p.Id == c.Id && p.Value == c.Value
                         && p.InboundIds.Order().SequenceEqual(c.InboundIds.Order())))).ToArray();
             var principals = state.Principals.Select(p => new ProxyServerPrincipal(p.Id, p.DisplayName, p.RelaxKonOSUserId,
@@ -254,11 +256,7 @@ public sealed class ProxyServerService(
             var state = await _publication.ReadStateAsync(ct);
             if (state.Published is null || state.PreviousPublished is null) return "proxy_server.rollback_unavailable";
             // A rollback must not briefly restore a revoked, rotated or expired grant.
-            var now = DateTimeOffset.UtcNow;
-            if (state.PreviousPublished.Credentials.Any(secret => !state.Credentials.Any(c =>
-                    c.Id == secret.Id && c.Enabled && c.Value == secret.Value
-                    && (c.ExpiresAt is null || c.ExpiresAt > now)
-                    && secret.InboundIds.All(c.InboundIds.Contains))))
+            if (!_publication.IsAuthorized(state, state.PreviousPublished))
                 return "proxy_server.credential_unavailable";
             await CheckNetworkAsync(ct);
             return await _publication.PublishAsync(state, state.PreviousPublished, ct, rollback: true, queuedOperationId: queuedOperationId);
@@ -387,8 +385,9 @@ public sealed class ProxyServerService(
         {
             var state = await _publication.ReadStateAsync(ct);
             var material = state.Published ?? throw new ProxyServerException("proxy_server.configuration_not_applied");
-            var secret = PublishedSecret(state, material, request.CredentialId);
+            _ = PublishedSecret(state, material, request.CredentialId);
             await EnsureAppliedAsync(material, ct);
+            var secret = PublishedSecret(state, material, request.CredentialId);
             var name = state.Credentials.Single(c => c.Id == request.CredentialId).Name;
             return ProxyServerClientExport.Create(material, secret, name, request.Format);
         }
@@ -417,7 +416,7 @@ public sealed class ProxyServerService(
             var state = await _publication.ReadStateAsync(ct);
             if (state.Receipts.TryGetValue(scope, out var receipt))
             {
-                if (DateTimeOffset.UtcNow - receipt.IssuedAt > ReceiptLifetime || receipt.Fingerprint != fingerprint)
+                if (_clock.GetUtcNow() - receipt.IssuedAt > ReceiptLifetime || receipt.Fingerprint != fingerprint)
                     throw new ProxyServerException("proxy_server.idempotency_conflict");
                 var prior = state.Subscriptions.SingleOrDefault(s => s.Id == receipt.ResourceId)
                     ?? throw new ProxyServerException("proxy_server.subscription_not_found");
@@ -431,7 +430,7 @@ public sealed class ProxyServerService(
             var formats = (request.Formats ?? []).Distinct().ToArray();
             if (formats.Length == 0 || formats.Any(f => !ProxyServerExportFormats.IsKnown(f)))
                 throw new ProxyServerException("proxy_server.export_unsupported");
-            var now = DateTimeOffset.UtcNow;
+            var now = _clock.GetUtcNow();
             if (request.ExpiresAt is { } expires && expires <= now) throw new ProxyServerException("proxy_server.subscription_expiry_invalid");
             var token = Token();
             var subscription = new StoredSubscription(Guid.NewGuid(), credential.Id, Hash(token), formats, now,
@@ -472,8 +471,8 @@ public sealed class ProxyServerService(
         await store.Gate.WaitAsync(ct);
         try
         {
-            var now = DateTimeOffset.UtcNow;
             var state = await _publication.ReadStateAsync(ct);
+            var now = _clock.GetUtcNow();
             var subscription = state.Subscriptions.SingleOrDefault(s => s.TokenHash == hash && !s.Revoked)
                 ?? throw new ProxyServerException("proxy_server.subscription_invalid");
             if (subscription.ExpiresAt is { } expires && expires <= now) throw new ProxyServerException("proxy_server.subscription_invalid");
@@ -483,9 +482,11 @@ public sealed class ProxyServerService(
             if (!credential.Enabled || credential.ExpiresAt is { } credentialExpiry && credentialExpiry <= now)
                 throw new ProxyServerException("proxy_server.credential_unavailable");
             var material = state.Published ?? throw new ProxyServerException("proxy_server.subscription_invalid");
-            var secret = PublishedSecret(state, material, credential.Id);
-            // A subscription never publishes nodes the runtime has not confirmed.
+            _ = PublishedSecret(state, material, credential.Id);
             await EnsureAppliedAsync(material, ct);
+            // The gate excludes mutations, but neither expiry clock stops during Helper I/O.
+            if (subscription.ExpiresAt <= _clock.GetUtcNow()) throw new ProxyServerException("proxy_server.subscription_invalid");
+            var secret = PublishedSecret(state, material, credential.Id);
             return ProxyServerClientExport.Create(material, secret, credential.Name, format);
         }
         finally { store.Gate.Release(); }
@@ -498,16 +499,18 @@ public sealed class ProxyServerService(
             throw new ProxyServerException("proxy_server.configuration_not_applied");
     }
 
-    private static ProxyServerSecret PublishedSecret(ProxyServerState state, ProxyServerMaterial material, Guid credentialId)
+    private ProxyServerSecret PublishedSecret(ProxyServerState state, ProxyServerMaterial material, Guid credentialId)
     {
         var credential = state.Credentials.SingleOrDefault(c => c.Id == credentialId)
             ?? throw new ProxyServerException("proxy_server.credential_not_found");
-        var now = DateTimeOffset.UtcNow;
+        var now = _clock.GetUtcNow();
         if (!credential.Enabled || credential.ExpiresAt is { } expires && expires <= now)
             throw new ProxyServerException("proxy_server.credential_unavailable");
         // The applied grant set wins: editing a draft must not widen what a client can download.
-        return material.Credentials.SingleOrDefault(s => s.Id == credentialId && s.Value == credential.Value)
-            ?? throw new ProxyServerException("proxy_server.configuration_not_applied");
+        var grant = material.Credentials.SingleOrDefault(s => s.Id == credentialId);
+        if (grant is null || ProxyServerStore.FindEnabledCredential(state, grant) is null)
+            throw new ProxyServerException("proxy_server.configuration_not_applied");
+        return grant;
     }
 
     private async Task<ProxyServerMaterial> MaterialAsync(ProxyServerState state, CancellationToken ct)
@@ -515,7 +518,7 @@ public sealed class ProxyServerService(
         var tls = new List<ProxyServerTlsMaterial>();
         foreach (var inbound in state.Configuration.Inbounds.Where(i => i.Enabled && ProxyServerPresets.RequiresCertificate(i.Protocol)))
             tls.Add(await (certificates ?? throw new ProxyServerException("proxy_server.certificate_invalid")).ReadAsync(inbound, ct));
-        var now = DateTimeOffset.UtcNow;
+        var now = _clock.GetUtcNow();
         return new ProxyServerMaterial(state.Configuration, state.Credentials
             .Where(c => c.Enabled && (c.ExpiresAt is null || c.ExpiresAt > now))
             .Select(c => new ProxyServerSecret(c.Id, c.InboundIds, c.Value)).ToArray(), state.Keys, tls);

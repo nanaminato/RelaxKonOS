@@ -30,7 +30,8 @@ var root = Path.Combine(Path.GetTempPath(), "relaxkonos-proxy-server-check-" + G
 Directory.CreateDirectory(root);
 try
 {
-    var store = new ProxyServerStore(new Paths(root), new EphemeralDataProtectionProvider());
+    var protection = new EphemeralDataProtectionProvider();
+    var store = new ProxyServerStore(new Paths(root), protection);
     var helper = new Helper();
     var service = new ProxyServerService(store, helper, new TestMode(), new Engines());
     var queue = new ProxyServerOperationQueue(store);
@@ -187,6 +188,48 @@ try
     await ThrowsAsync(() => service.SubscriptionContentAsync(issued.Token, "sing-box", default), "proxy_server.subscription_invalid");
     await ThrowsAsync(() => service.SubscriptionContentAsync("short", "uri", default), "proxy_server.subscription_invalid");
     await ThrowsAsync(() => service.SubscriptionContentAsync(new string('a', 43), "uri", default), "proxy_server.subscription_invalid");
+    var authorized = await store.ReadAsync(default);
+    var clock = new ExpiryClock();
+    var timed = new ProxyServerService(store, helper, new TestMode(), new Engines(), clock: clock);
+    var start = clock.Now;
+    var deadline = start.AddMinutes(1);
+    var timedState = authorized with
+    {
+        Credentials = [authorized.Credentials.Single() with { ExpiresAt = deadline }],
+        PreviousPublished = authorized.Published
+    };
+    var receiptBefore = helper.Receipt;
+    try
+    {
+        await store.WriteAsync(authorized with
+        {
+            Subscriptions = [authorized.Subscriptions.Single() with { ExpiresAt = deadline }]
+        }, default);
+        helper.OnStatus = () => clock.Now = deadline;
+        await ThrowsAsync(() => timed.SubscriptionContentAsync(issued.Token, "uri", default), "proxy_server.subscription_invalid");
+        await store.WriteAsync(timedState, default);
+        clock.Now = start;
+        await ThrowsAsync(() => timed.SubscriptionContentAsync(issued.Token, "uri", default), "proxy_server.credential_unavailable");
+        clock.Now = start;
+        await ThrowsAsync(() => timed.ExportAsync(new(phone.Id, "uri"), default), "proxy_server.credential_unavailable");
+        clock.Now = start;
+        Check(await timed.RollbackAsync(default) == "proxy_server.credential_unavailable", "Rollback crossed the grant deadline");
+        clock.Now = start;
+        Check(await timed.ApplyAsync(default) == "proxy_server.credential_unavailable", "Apply crossed the grant deadline");
+        // Move time on the first authorization read after persistence.
+        helper.OnStatus = () => clock.ReadsBeforeDeadline = 1;
+        clock.Now = start;
+        Check(await timed.ApplyAsync(default) == "proxy_server.credential_unavailable", "Intent write crossed the grant deadline");
+        Check(clock.ReadsBeforeDeadline == 0 && helper.Receipt == receiptBefore &&
+            (await store.ReadAsync(default)) is { PendingPublication: null, PendingPublicationOperationId: null },
+            "Expired material reached the Helper or stranded an unsent publication");
+        Console.WriteLine("PASS credential and subscription expiry during status, export, rollback and durable admission");
+    }
+    finally
+    {
+        helper.OnStatus = null;
+        await store.WriteAsync(authorized, default);
+    }
     var ledger = Path.Combine(OperatingSystem.IsWindows() ? Path.Combine(root, "inbound") : root, "proxy-server.protected");
     var head = Path.Combine(Path.GetDirectoryName(ledger)!, "proxy-server.head");
     var original = await File.ReadAllBytesAsync(ledger);
@@ -271,7 +314,22 @@ try
         "Save an unrelated draft edit");
     Check(await service.SaveCredentialAsync(new(phone.Id, alice, "Phone", [realityId], ExpiresAt: DateTimeOffset.UtcNow.AddMinutes(-1)), default) is null,
         "Expire credential");
-    await new ProxyServerPublicationService(store, helper, new TestMode()).ReconcileExpiryAsync(default);
+    // Independent store instances model Core and the standalone worker sharing the same ledger.
+    var workerStore = new ProxyServerStore(new Paths(root), protection);
+    using var expiryTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    var beforeExpiry = helper.ApplyCalls;
+    Task corePass, workerPass;
+    await store.Gate.WaitAsync(expiryTimeout.Token);
+    try
+    {
+        corePass = new ProxyServerPublicationService(store, helper, new TestMode()).ReconcileExpiryAsync(expiryTimeout.Token);
+        workerPass = new ProxyServerPublicationService(workerStore, helper, new TestMode()).ReconcileExpiryAsync(expiryTimeout.Token);
+        Check(!corePass.IsCompleted && !workerPass.IsCompleted, "Both expiry passes wait for the active publisher");
+    }
+    finally { store.Gate.Release(); }
+    await Task.WhenAll(corePass, workerPass);
+    Check(helper.ApplyCalls == beforeExpiry + 1, "Concurrent expiry must remove the grant exactly once");
+    Console.WriteLine("PASS concurrent Core and worker stores re-read the ledger and publish exactly once");
     Check(await service.RollbackAsync(default) == "proxy_server.credential_unavailable", "Rollback cannot resurrect an expired credential");
     var afterExpiry = await store.ReadAsync(default);
     Check(afterExpiry.Published!.Credentials.Count == 0, "Expired credential removed from the published grant set");
@@ -388,8 +446,22 @@ sealed class Engines : IProxyEngineRegistry
     public IProxyEngine? Find(string engineId) => null;
     public IReadOnlyList<IProxyEngine> List() => [];
 }
+sealed class ExpiryClock : TimeProvider
+{
+    internal DateTimeOffset Now = DateTimeOffset.UtcNow;
+    internal int ReadsBeforeDeadline = -1;
+    public override DateTimeOffset GetUtcNow()
+    {
+        if (ReadsBeforeDeadline == 0) return Now.AddMinutes(1);
+        if (ReadsBeforeDeadline > 0) ReadsBeforeDeadline--;
+        return Now;
+    }
+}
+
 sealed class Helper : IPrivilegedOperationTransport
 {
+    internal Action? OnStatus;
+    internal int ApplyCalls;
     private readonly List<string> applied = [];
     private bool installed = true;
     private bool running;
@@ -398,6 +470,7 @@ sealed class Helper : IPrivilegedOperationTransport
 
     public Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request, CancellationToken cancellationToken = default)
     {
+        if (request.Operation == PrivilegedOperationKind.ProxyServerStatus) OnStatus?.Invoke();
         object value;
         if (request.Operation == PrivilegedOperationKind.ProxyServerGenerateKeys)
             value = new ProxyServerRealityKey(Guid.Empty, new('A', 43), new('B', 43), "1234567890abcdef");
@@ -422,6 +495,7 @@ sealed class Helper : IPrivilegedOperationTransport
             }
             if (request.Operation == PrivilegedOperationKind.ProxyServerApply)
             {
+                Interlocked.Increment(ref ApplyCalls);
                 var candidate = Hash(request.ProxyServer!.Material!);
                 Receipt = new(request.OperationId!.Value, candidate, applied.LastOrDefault() ?? new string('0', 64), ProxyServerPublicationOutcome.Committed);
                 applied.Add(candidate);
