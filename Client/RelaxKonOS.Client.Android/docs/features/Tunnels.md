@@ -38,7 +38,7 @@ frps 尚未配置时显示未配置状态，不显示已有配置“未运行”
 
 [Tunnels.kt](../../app/src/main/java/app/relaxkonos/mobile/core/net/Tunnels.kt)、Gateway/API 和 [TunnelRepository](../../app/src/main/java/app/relaxkonos/mobile/data/TunnelRepository.kt) 直接采用共享 [TunnelContracts](../../../../Shared/RelaxKonOS.Protocol/Tunnels/TunnelContracts.cs) 和当前路由，不提供旧接口。
 
-安全列表展示服务器名、主机/端口、认证/TLS、受管/外部路径、Token 是否已设置、revision 与隧道状态；Profile 读取返回已有 Token，编辑表单直接显示。只读身份可读取列表、运行时和日志；写入按钮与 Repository 要求宿主特权能力，Server 仍独立检查 Controller、资源归属及实际宿主条件。
+安全列表展示服务器名、主机/端口、认证/TLS、受管/外部路径、Token 是否已设置、revision 与隧道状态；列表进入页面状态前丢弃 Token。只有打开 Token 编辑对话框时才通过单项读取取得最新值，并核对活动会话、目标、认证方式与修订。切换配置、离开页面或退到后台后清除对话框内容。只读身份可读取列表、运行时和日志；写入按钮与 Repository 要求宿主特权能力，Server 仍独立检查 Controller、资源归属及实际宿主条件。
 
 配置编辑支持主机名/IDN/IP、服务器端口、None/Token、默认/禁用/强制 TLS、受管运行时或外部绝对路径。外部检测为显式请求，只验证指定宿主文件，不扫描手机 PATH；结果不自动改变配置。Token 在独立掩码表单替换，提交后清空界面值，只在当前请求内存中持有，不进入草稿、持久摘要、日志、诊断、OperationIndex 或保险箱。普通配置保存不设置 Token、不启动进程。
 
@@ -90,7 +90,7 @@ Install 支持宿主下载、服务器包引用和系统文档选择器的手机
 
 保存带原 `expectedRevision`（首次配置为 0），服务器按锁内当前版本校验并推进 revision；冲突保留非秘密草稿，须确认丢弃后回读替换。响应的 `revision/appliedRevision` 分别表示保存版本和当前进程的配置身份，不能把“保存成功”解释为运行配置已切换。活跃进程已应用版本不同或缺失时分别显示未应用或未核实。
 
-Token 和 Dashboard 密码随普通读取和保存响应返回，配置编辑器直接显示已保存的值，刷新后回填。FRP 服务器 Token 同样回填并显示。关闭或切换会话清理编辑状态；日志、诊断和 Journal 不记录凭据正文。输入仍限制为长度受限的单行值，修订冲突需重新加载当前配置。
+控制端读取和保存 FRPS 时可取得已保存的 Token 和 Dashboard 密码。观察端只能读取是否已配置。关闭或切换会话清理编辑状态；日志、诊断和 Journal 不记录凭据正文。输入仍限制为长度受限的单行值，修订冲突需重新加载当前配置。
 
 启动、停止和“重启并应用”须确认具体监听目标与影响。启动使用当前保存配置，不能绕过宿主端口/TLS/秘密/运行时校验；已经运行且配置版本不同的启动不会静默替换，要求停止后重启。重启先取得明确 `succeeded + disconnected` 停止结果再启动，丢失/异常/失败的停止结果不进入启动阶段。
 

@@ -147,7 +147,23 @@ internal class TunnelsViewModel(private val session: AuthSession, private val tu
     }
     fun deleteProfile(profile: TunnelProfile) = mutation { active -> tunnels.deleteProfile(active, profile, elevationAnswers) }
     fun deleteDefinition(definition: TunnelDefinition) = mutation { active -> tunnels.deleteDefinition(active, definition) }
-    fun setToken(profile: TunnelProfile, token: String) = mutation { active -> tunnels.setToken(active, profile.id, token) }
+    private fun currentProfile(profile: TunnelProfile) = activeSession === owner && owner?.privilegedOperations == true &&
+        state.selectedId == profile.id && state.pending.isEmpty() &&
+        (state.facts as? ApiResult.Success)?.value?.profiles?.any { it === profile } == true
+
+    fun editToken(profile: TunnelProfile, show: (String) -> Unit) {
+        if (!currentProfile(profile)) return
+        work { active ->
+            val result = tunnels.tokenForEditing(active, profile)
+            verify(active)
+            if (currentProfile(profile)) {
+                if (result is ApiResult.Success) show(result.value) else failure(result)
+            }
+        }
+    }
+    fun setToken(profile: TunnelProfile, token: String) {
+        if (currentProfile(profile)) mutation { active -> tunnels.setToken(active, profile.id, token) }
+    }
     private fun mutation(call: suspend (SessionState.Active) -> ApiResult<Unit>) = work { active ->
         val result = call(active); verify(active); failure(result); state = state.copy(pending = tunnels.pending(active))
         if (result is ApiResult.Success) load(active)

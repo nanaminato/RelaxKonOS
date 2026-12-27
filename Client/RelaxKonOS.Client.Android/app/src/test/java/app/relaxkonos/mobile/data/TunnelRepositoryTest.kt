@@ -30,6 +30,25 @@ class TunnelRepositoryTest {
         return session.state.value as SessionState.Active
     }
     private fun facts() { gateway.onTunnelProfiles = { ApiResult.Success(listOf(profile)) }; gateway.onTunnelDefinitions = { ApiResult.Success(emptyList()) } }
+    @Test fun `list drops credentials and editor reads only the selected revision`() = runTest {
+        val owner = signIn()
+        val stored = profile.copy(token = "fixture")
+        gateway.onTunnelProfiles = { ApiResult.Success(listOf(stored)) }
+        gateway.onTunnelDefinitions = { ApiResult.Success(emptyList()) }
+        val selected = (repository.facts(owner) as ApiResult.Success).value.profiles.single()
+        assertTrue(selected.tokenConfigured)
+        assertNull(selected.token)
+        gateway.onTunnelProfile = { id -> assertEquals(selected.id, id); ApiResult.Success(stored) }
+        assertEquals("fixture", (repository.tokenForEditing(owner, selected) as ApiResult.Success).value)
+        for (other in listOf(stored.copy(id = java.util.UUID.randomUUID().toString()), stored.copy(revision = stored.revision + 1))) {
+            gateway.onTunnelProfile = { ApiResult.Success(other) }
+            assertEquals(409, (repository.tokenForEditing(owner, selected) as ApiResult.Problem).status)
+        }
+        gateway.onTunnelProfile = { ApiResult.Success(selected) }
+        assertTrue(repository.tokenForEditing(owner, selected) is ApiResult.Transport)
+        gateway.onTunnelProfile = { signIn(false); ApiResult.Success(stored) }
+        assertTrue(runCatching { repository.tokenForEditing(owner, selected) }.exceptionOrNull() is CancellationException)
+    }
     @Test fun `unknown creation blocks a second write until explicitly accepting fresh facts`() = runTest {
         val owner = signIn(); var writes = 0
         gateway.onSaveTunnelProfile = { _, _ -> writes++; ApiResult.Transport(null) }

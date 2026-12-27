@@ -27,6 +27,7 @@ interface RelaxKonTunnelsGateway {
     suspend fun stopManagedFrps(serverUrl: String, accessToken: String): ApiResult<TunnelResult>
     suspend fun managedFrpsLogs(serverUrl: String, accessToken: String): ApiResult<List<TunnelLog>>
     suspend fun managedFrpsAudit(serverUrl: String, accessToken: String): ApiResult<List<TunnelAudit>>
+    suspend fun tunnelProfile(serverUrl: String, accessToken: String, id: String): ApiResult<TunnelProfile>
     suspend fun tunnelProfiles(serverUrl: String, accessToken: String): ApiResult<List<TunnelProfile>>
     suspend fun tunnelDefinitions(serverUrl: String, accessToken: String): ApiResult<List<TunnelDefinition>>
     suspend fun tunnelRuntime(serverUrl: String, accessToken: String): ApiResult<TunnelRuntime>
@@ -78,6 +79,8 @@ internal object RelaxKonTunnelsApi : RelaxKonTunnelsGateway {
     override suspend fun stopManagedFrps(serverUrl: String, accessToken: String) = webPublishingCall("POST", serverUrl, ManagedFrpsRoutes.STOP, accessToken, JsonBody(), TunnelWire::result)
     override suspend fun managedFrpsLogs(serverUrl: String, accessToken: String) = webPublishingRead(serverUrl, accessToken, ManagedFrpsRoutes.LOGS, TunnelWire::logs)
     override suspend fun managedFrpsAudit(serverUrl: String, accessToken: String) = webPublishingRead(serverUrl, accessToken, ManagedFrpsRoutes.AUDIT, ManagedFrpsWire::audit)
+    override suspend fun tunnelProfile(serverUrl: String, accessToken: String, id: String) =
+        webPublishingRead(serverUrl, accessToken, TunnelRoutes.profile(id), TunnelWire::profile)
     override suspend fun tunnelProfiles(serverUrl: String, accessToken: String) = webPublishingRead(serverUrl, accessToken, TunnelRoutes.PROFILES, TunnelWire::profiles)
     override suspend fun tunnelDefinitions(serverUrl: String, accessToken: String) = webPublishingRead(serverUrl, accessToken, TunnelRoutes.ROOT, TunnelWire::definitions)
     override suspend fun tunnelRuntime(serverUrl: String, accessToken: String) = webPublishingRead(serverUrl, accessToken, TunnelRoutes.RUNTIME, TunnelWire::runtime)

@@ -374,6 +374,7 @@ class FakeGateway : RelaxKonGateway {
     override suspend fun stopManagedFrps(serverUrl: String, accessToken: String) = onStopManagedFrps()
     override suspend fun managedFrpsLogs(serverUrl: String, accessToken: String) = onManagedFrpsLogs()
     override suspend fun managedFrpsAudit(serverUrl: String, accessToken: String) = onManagedFrpsAudit()
+    var onTunnelProfile: suspend (String) -> ApiResult<TunnelProfile> = { error("Unexpected profile detail") }
     var onTunnelProfiles: suspend () -> ApiResult<List<TunnelProfile>> = { error("Unexpected profiles read") }
     var onTunnelDefinitions: suspend () -> ApiResult<List<TunnelDefinition>> = { error("Unexpected definitions read") }
     var onTunnelRuntime: suspend () -> ApiResult<TunnelRuntime> = { error("Unexpected runtime read") }
@@ -387,6 +388,7 @@ class FakeGateway : RelaxKonGateway {
     var onApplyTunnelProfile: suspend (String) -> ApiResult<TunnelResult> = { error("Unexpected profile apply") }
     var onStopTunnelProfile: suspend (String) -> ApiResult<TunnelResult> = { error("Unexpected profile stop") }
     var onTunnelLogs: suspend (String) -> ApiResult<List<TunnelLog>> = { error("Unexpected logs read") }
+    override suspend fun tunnelProfile(serverUrl: String, accessToken: String, id: String) = onTunnelProfile(id)
     override suspend fun tunnelProfiles(serverUrl: String, accessToken: String) = onTunnelProfiles()
     override suspend fun tunnelDefinitions(serverUrl: String, accessToken: String) = onTunnelDefinitions()
     override suspend fun tunnelRuntime(serverUrl: String, accessToken: String) = onTunnelRuntime()

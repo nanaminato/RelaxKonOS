@@ -65,8 +65,16 @@ import java.util.Date
         state.installation, state.installationVerified, state.installationReadGeneration, state.pending) { mutableStateOf<TunnelConfirmation?>(null) }
     var advanced by rememberSaveable(owner, epoch) { mutableStateOf(false) }
     val frpsSection = section == "frps"
-    var tokenProfile by remember(owner, epoch) { mutableStateOf<TunnelProfile?>(null) }
-    var secret by remember(owner, epoch) { mutableStateOf("") }
+    var tokenProfile by remember(owner, epoch, section, resumed, state.selectedId, state.facts) { mutableStateOf<TunnelProfile?>(null) }
+    var secret by remember(owner, epoch, section, resumed, state.selectedId, state.facts) { mutableStateOf("") }
+    val openToken: (TunnelProfile) -> Unit = { profile ->
+        model.editToken(profile) { value ->
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                tokenProfile = profile
+                secret = value
+            }
+        }
+    }
     var recover by remember(owner, epoch) { mutableStateOf(false) }
     var operationId by remember(owner, epoch) { mutableStateOf("") }
     var originalIdentified by remember(owner, epoch) { mutableStateOf(false) }
@@ -80,8 +88,8 @@ import java.util.Date
     val facts = (state.facts as? ApiResult.Success)?.value
     val runtime = (state.runtime as? ApiResult.Success)?.value
     val notInstalled = runtime?.state == TunnelRuntimeState.NotInstalled
-    LaunchedEffect(owner, epoch, frpsSection, state.selectedId, state.busy, facts?.observedAtMillis, state.editorOpen, resumed, state.uncertain, state.problemCode, confirm != null, cancellation) {
-        if (resumed && !frpsSection && confirm == null && cancellation == null) model.observeConnection {
+    LaunchedEffect(owner, epoch, frpsSection, state.selectedId, tokenProfile, state.busy, facts?.observedAtMillis, state.editorOpen, resumed, state.uncertain, state.problemCode, confirm != null, cancellation) {
+        if (resumed && !frpsSection && tokenProfile == null && confirm == null && cancellation == null) model.observeConnection {
             lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !frpsSection && confirm == null && model.installationCancellation == null
         }
     }
@@ -182,11 +190,11 @@ WorkspaceSection(section in setOf("profiles", "logs")) {
             if (maxWidth >= 600.dp) Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
                 Column(Modifier.weight(1f)) { ProfileList(facts, state, model) }
                 Column(Modifier.weight(2f)) { ProfileDetail(selected, facts, state, model, canManage, section,
-                    { message, target, action -> confirm = TunnelConfirmation(message, target, action) }, { tokenProfile = it; secret = it.token.orEmpty() }) }
+                    { message, target, action -> confirm = TunnelConfirmation(message, target, action) }, openToken) }
             } else Column {
                 if (state.selectedId == null) ProfileList(facts, state, model) else {
                     TextButton(enabled = !state.busy, onClick = { model.select(null) }) { Text(stringResource(R.string.common_back)) }
-                    ProfileDetail(selected, facts, state, model, canManage, section, { message, target, action -> confirm = TunnelConfirmation(message, target, action) }, { tokenProfile = it; secret = it.token.orEmpty() })
+                    ProfileDetail(selected, facts, state, model, canManage, section, { message, target, action -> confirm = TunnelConfirmation(message, target, action) }, openToken)
                 }
             }
         }

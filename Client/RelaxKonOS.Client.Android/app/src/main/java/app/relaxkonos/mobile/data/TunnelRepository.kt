@@ -58,7 +58,29 @@ class TunnelRepository(private val gateway: RelaxKonGateway, private val session
         verify(owner); require(pending.action.frps && pending in journal.pending(owner))
         val result = frps(owner); if (result is ApiResult.Success) journal.complete(pending); result
     }
-    suspend fun profiles(owner: SessionState.Active) = read(owner) { u, t -> gateway.tunnelProfiles(u, t) }
+    suspend fun profiles(owner: SessionState.Active): ApiResult<List<TunnelProfile>> =
+        when (val result = read(owner) { u, t -> gateway.tunnelProfiles(u, t) }) {
+            is ApiResult.Success -> ApiResult.Success(result.value.map { it.copy(token = null) })
+            is ApiResult.Problem -> result
+            is ApiResult.Transport -> result
+        }
+    suspend fun tokenForEditing(owner: SessionState.Active, selected: TunnelProfile): ApiResult<String> {
+        verify(owner)
+        require(owner.privilegedOperations && selected.auth == TunnelAuth.Token)
+        return when (val result = read(owner) { u, t -> gateway.tunnelProfile(u, t, selected.id) }) {
+            is ApiResult.Success -> {
+                val current = result.value
+                when {
+                    current.id != selected.id || current.revision != selected.revision || current.auth != selected.auth ->
+                        ApiResult.Problem(409, "tunnel.revision_conflict", null)
+                    current.tokenConfigured != !current.token.isNullOrBlank() -> ApiResult.Transport(null)
+                    else -> ApiResult.Success(current.token.orEmpty())
+                }
+            }
+            is ApiResult.Problem -> result
+            is ApiResult.Transport -> result
+        }
+    }
     suspend fun definitions(owner: SessionState.Active) = read(owner) { u, t -> gateway.tunnelDefinitions(u, t) }
     suspend fun runtime(owner: SessionState.Active) = read(owner) { u, t -> gateway.tunnelRuntime(u, t) }
     suspend fun download(owner: SessionState.Active, version: String): ApiResult<TunnelRuntimeDownload> = read(owner) { u, t -> gateway.tunnelRuntimeDownload(u, t, version) }.let {

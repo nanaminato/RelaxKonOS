@@ -17,6 +17,14 @@ class TunnelHttpTest {
         }; server.start()
         try { call("http://127.0.0.1:${server.address.port}", requests) } finally { server.stop(0) }
     }
+    @Test fun `editing a profile reads its current configuration by id`() = runTest {
+        serve(200, TUNNEL_PROFILE_JSON) { url, requests ->
+            val result = RelaxKonApi("test", "test").tunnelProfile(url, "token", TUNNEL_PROFILE_ID)
+            assertEquals(TUNNEL_PROFILE_ID, (result as ApiResult.Success).value.id)
+            assertEquals("GET", requests.single()[0])
+            assertEquals("/api/v1.0/tunnels/profiles/$TUNNEL_PROFILE_ID", requests.single()[1])
+        }
+    }
     @Test fun `profile update sends PUT current revision and no invented idempotency key`() = runTest {
         serve(200, TUNNEL_PROFILE_JSON) { url, requests ->
             val request = TunnelProfileRequest("edge", "frps.test", 7000, TunnelAuth.Token, TunnelTls.Force, TunnelRuntimeMode.Managed, null, 2)

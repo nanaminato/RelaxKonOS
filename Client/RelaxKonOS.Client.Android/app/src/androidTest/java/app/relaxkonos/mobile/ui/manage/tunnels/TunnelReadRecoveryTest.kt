@@ -2,6 +2,8 @@ package app.relaxkonos.mobile.ui.manage.tunnels
 
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import app.relaxkonos.mobile.ui.common.LocalAppContainer
 import androidx.compose.ui.test.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -33,6 +35,8 @@ class TunnelReadRecoveryTest {
     @Volatile private var profileReads = 0
     @Volatile private var installationReads = 0
     private var runningConnection = false
+    private var configuredToken = false
+    private var tokenReads = 0
     private var runningInstallation = false
     private var completeInstallationAfterReads: Int? = null
     private var activeInstallationEmpty = false
@@ -81,9 +85,17 @@ class TunnelReadRecoveryTest {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
                 LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.TUNNELS), true),
                     AuthTokens("test-access", "test-refresh", null, null), workspaceId = "11111111-1111-1111-1111-111111111111"))
+            override suspend fun tunnelProfile(serverUrl: String, accessToken: String, id: String): ApiResult<TunnelProfile> {
+                require(configuredToken && id == profileId)
+                tokenReads++
+                return ApiResult.Success(profile.copy(auth = TunnelAuth.Token, tokenConfigured = true, token = "current-value"))
+            }
             override suspend fun tunnelProfiles(serverUrl: String, accessToken: String): ApiResult<List<TunnelProfile>> {
                 profileReads++
-                cancelAt("profiles"); return ApiResult.Success(if (runningConnection) listOf(profile) else emptyList())
+                cancelAt("profiles")
+                if (configuredToken) return ApiResult.Success(listOf(
+                    profile.copy(auth = TunnelAuth.Token, tokenConfigured = true, token = "stale-value")))
+                return ApiResult.Success(if (runningConnection) listOf(profile) else emptyList())
             }
             override suspend fun tunnelDefinitions(serverUrl: String, accessToken: String): ApiResult<List<TunnelDefinition>> {
                 cancelAt("definitions"); return ApiResult.Success(if (runningConnection) listOf(definition) else emptyList())
@@ -356,7 +368,7 @@ class TunnelReadRecoveryTest {
     @Test fun frpsPageStopsAutomaticReadsWhilePausedAndResumesInForeground() {
         runningFrps = true
         start()
-        rule.setContent { MaterialTheme { TunnelsContent(model, owner, {}) } }
+        showPage()
         rule.waitUntil(5_000) { !model.state.busy }
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         rule.onAllNodesWithText(context.getString(R.string.frps_server_tab)).filter(hasClickAction()).onFirst().performClick()
@@ -372,8 +384,33 @@ class TunnelReadRecoveryTest {
         rule.waitUntil(8_000) { frpsReads > paused && !model.state.busy }
     }
 
+    @Test fun tokenEditorReadsCurrentProfileAndDiscardsOnPause() {
+        configuredToken = true
+        start()
+        showPage()
+        rule.onAllNodesWithText(text(R.string.workspace_tunnels)).filter(hasClickAction()).onFirst().performClick()
+        rule.runOnIdle {
+            assertNull((model.state.facts as ApiResult.Success).value.profiles.single().token)
+            model.select(profileId)
+        }
+        rule.onNodeWithText(text(R.string.tunnels_token_set)).performScrollTo().performClick()
+        rule.waitUntil(5_000) { tokenReads == 1 && !model.state.busy }
+        rule.onNodeWithText("current-value").assertIsDisplayed()
+        rule.onNodeWithText("stale-value").assertDoesNotExist()
+        rule.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        rule.waitForIdle()
+        rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        rule.onNodeWithText("current-value").assertDoesNotExist()
+        assertEquals(1, tokenReads)
+    }
+
     private fun showPage() {
-        rule.setContent { MaterialTheme { TunnelsContent(model, owner, {}) } }
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
+        rule.setContent {
+            CompositionLocalProvider(LocalAppContainer provides app.container) {
+                MaterialTheme { TunnelsContent(model, owner, {}) }
+            }
+        }
         rule.waitUntil(5_000) { !model.state.busy }
     }
     private fun verifyBackgroundScheduling(reads: () -> Int) {
