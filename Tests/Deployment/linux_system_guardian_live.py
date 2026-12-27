@@ -135,6 +135,66 @@ if Path('/opt/recovery-roles.py').is_file():
 if Path('/opt/linux_system_samba_live.py').is_file():
     exec(compile(Path('/opt/linux_system_samba_live.py').read_bytes(), 'linux_system_samba_live.py', 'exec'))
     raise SystemExit(0)
+def verify_custom_deployment_root():
+    import http.client
+    # Limit this override to the private boot. Restore the default and restart
+    # before probing so the uninstall process cannot depend on Core's environment.
+    directory = Path('/run/systemd/system/relaxkonos-server.service.d')
+    directory.mkdir(parents=True, exist_ok=True)
+    override = directory/'deployment-root.conf'
+    service = 'relaxkonos-server.service'
+    startup = data/'server/module-management/package-startup.json'
+    previous_guardian = pid('guardian')
+
+    def restart():
+        old = pid('server')
+        subprocess.run(['systemctl', 'daemon-reload'], check=True)
+        subprocess.run(['systemctl', 'restart', service], check=True, timeout=45)
+        running = pid('server')
+        assert running and running != old
+        for _ in range(200):
+            health = http.client.HTTPConnection('127.0.0.1', 5000, timeout=2)
+            try:
+                health.request('GET', '/healthz')
+                if health.getresponse().status == 200 and not startup.exists():
+                    assert running == pid('server') and previous_guardian == pid('guardian')
+                    return
+            except OSError:
+                pass
+            finally:
+                health.close()
+            time.sleep(.15)
+        raise AssertionError('Deployment storage restart timeout')
+
+    with override.open('x') as stream:
+        stream.write('[Service]\nEnvironment=ApplicationDeployments__RootDirectory=data/custom/history\n')
+    try:
+        restart()
+        db = sqlite3.connect('file:/var/lib/relaxkonos/server/relaxkonos.db?mode=ro', uri=True)
+        try:
+            assert db.execute('SELECT relative_path FROM application_deployment_roots').fetchall() == [
+                ('server/custom/history',)]
+        finally:
+            db.close()
+    finally:
+        override.unlink()
+        restart()
+    root = data/'server/custom/history'
+    root.mkdir(parents=True, exist_ok=True)
+    catalog = root/'catalog.json'
+    with catalog.open('xb') as stream:
+        stream.write(b'fixture')
+    running = pid('server')
+    remove('--remove-data', '--keep-guardian', expect=66)
+    assert pid('server') == running and pid('guardian') == previous_guardian and not marker.exists()
+    assert catalog.read_bytes() == b'fixture'
+    catalog.unlink()
+    root.rmdir()
+    root.parent.rmdir()
+    print('PASS Core registered custom deployment root, retained after config reset, rejected purge before stop')
+
+
+verify_custom_deployment_root()
 agent = pid('guardian')
 core = pid('server')
 with open('/run/relaxkonos-bootstrap.lock', 'a') as lock:

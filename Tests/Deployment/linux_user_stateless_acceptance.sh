@@ -83,7 +83,8 @@ PY
     export "${binding}Username=$(id -un)" "${binding}SubjectId=$subject_id" "${binding}KeyFile=$work/recovery.key"
     (umask 077; head -c 32 /dev/urandom > "$work/recovery.key")
 fi
-install_candidate
+ApplicationDeployments__RootDirectory=data/custom/history install_candidate
+unset ApplicationDeployments__RootDirectory
 if [[ ${4:-} == --receive-bookmarks ]]; then
     python3 -I -B "$auth_check" "$state" "$data" "$work" transfer
     "$engine" uninstall --delete-data --confirm-delete-data
@@ -368,6 +369,21 @@ if "$engine" uninstall --delete-data --confirm-delete-data; then exit 1; else te
 "$engine" status
 rmdir "$state/server/managed-certificates/acme"
 echo "PASS retained ACME material blocked user purge before shutdown"
+custom="$state/server/custom/history"
+python3 -I - "$state/server/relaxkonos.db" <<'PY'
+import sqlite3, sys
+db = sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True)
+assert db.execute("SELECT relative_path FROM application_deployment_roots").fetchall() == [('server/custom/history',)]
+db.close()
+PY
+mkdir -p "$custom"
+( set -C; printf 'fixture\n' > "$custom/catalog.json" )
+if "$engine" uninstall --delete-data --confirm-delete-data; then exit 1; else test "$?" = 66; fi
+"$engine" status
+[[ $(cat "$custom/catalog.json") == fixture ]]
+rm -- "$custom/catalog.json"
+rmdir "$custom" "$state/server/custom"
+echo "PASS user host registered custom deployment root and blocked purge without ambient configuration"
 deployments="$state/server/application-deployments"
 mkdir "$deployments"
 ( set -C; printf 'fixture\n' > "$deployments/catalog.json" )
