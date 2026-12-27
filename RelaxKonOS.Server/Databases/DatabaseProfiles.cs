@@ -1,5 +1,6 @@
 using System.Net;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -112,11 +113,42 @@ internal sealed class DatabaseProfiles(IConfiguration configuration) : IDisposab
             UnauthorizedAccessException or InvalidOperationException or FormatException) { return null; }
     }
 
+    // Only host configuration supplies trust anchors. Include the contents in the
+    // revision so replacing a CA invalidates previously issued credential references.
+    internal static string? CaRevision(string path)
+    {
+        if (!Path.IsPathFullyQualified(path) || path.Replace('\\', '/').StartsWith("//", StringComparison.Ordinal) ||
+            path.Any(char.IsControl)) return null;
+        try
+        {
+            using var stream = File.OpenRead(path);
+            var length = stream.Length;
+            if (length is <= 0 or > 65536) return null;
+            var bytes = new byte[length];
+            stream.ReadExactly(bytes);
+            if (stream.ReadByte() != -1) return null;
+            var pem = Encoding.ASCII.GetString(bytes).AsSpan().Trim();
+            if (pem.IsEmpty) return null;
+            while (!pem.IsEmpty)
+            {
+                if (!PemEncoding.TryFind(pem, out var fields) || fields.Location.Start.Value != 0 ||
+                    !pem[fields.Label].SequenceEqual("CERTIFICATE")) return null;
+                using var certificate = X509Certificate2.CreateFromPem(pem[fields.Location]);
+                pem = pem[fields.Location.End..].Trim();
+            }
+            return Convert.ToHexString(SHA256.HashData(bytes));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or CryptographicException)
+        {
+            return null;
+        }
+    }
+
     internal void Apply(ObservationScope scope, DatabaseEngineKind engine, List<DatabaseNativeCandidate> rows,
         List<ObservationIssue> issues, string sourceId)
     {
         var segment = DatabaseObservationRoutes.EngineSegment(engine);
-        var assigned = new List<(DatabaseBinding Binding, string Cipher)>();
+        var assigned = new List<(DatabaseBinding Binding, string Cipher, string? CaFile)>();
         foreach (var section in configuration.GetSection("DatabaseObservation:Profiles").GetChildren())
         {
             if (section["Engine"] != segment || !Guid.TryParse(section["SubjectId"], out var subject) ||
@@ -124,12 +156,12 @@ internal sealed class DatabaseProfiles(IConfiguration configuration) : IDisposab
                 workspace != scope.WorkspaceId) continue;
             var binding = new DatabaseBinding(subject, workspace, segment, section["Name"] ?? "", section["NativeIdentity"]);
             if (!binding.Valid) issues.Add(new(sourceId, "database.invalidBinding", false));
-            else assigned.Add((binding, section["Protected"] ?? ""));
+            else assigned.Add((binding, section["Protected"] ?? "", section["MySqlCaFile"]));
         }
 
         foreach (var group in assigned.GroupBy(p => p.Binding.NativeIdentity ?? "remote/" + p.Binding.Name))
         {
-            var (binding, cipher) = group.First();
+            var (binding, cipher, caFile) = group.First();
             int index = -1;
             if (binding.NativeIdentity != null)
             {
@@ -147,11 +179,19 @@ internal sealed class DatabaseProfiles(IConfiguration configuration) : IDisposab
             var login = group.Count() == 1 ? Open(binding, scope.HostId, cipher) : null;
             if (login == null) issues.Add(new(sourceId,
                 group.Count() == 1 ? "database.keyUnavailable" : "database.ambiguousBinding", false));
+            string? caRevision = null;
+            if (login != null && caFile != null &&
+                (engine != DatabaseEngineKind.MySql || (caRevision = CaRevision(caFile)) == null))
+            {
+                login = null;
+                issues.Add(new(sourceId, "database.invalidTrustFile", false));
+            }
             var bound = target with
             {
                 Login = login,
+                MySqlCaFile = login == null ? null : caFile,
                 ConfigFingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-                    target.ConfigFingerprint + "/" + cipher))),
+                    target.ConfigFingerprint + "/" + cipher + "/" + caRevision))),
                 CredentialState = login == null ? DatabaseCredentialState.KeyUnavailable : DatabaseCredentialState.Available
             };
             if (index < 0) rows.Add(bound);

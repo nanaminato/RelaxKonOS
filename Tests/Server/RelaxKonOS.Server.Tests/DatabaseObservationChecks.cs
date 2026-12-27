@@ -32,6 +32,36 @@ internal sealed class DatabaseObservationChecks : IDatabaseObservationSource
             [("database", "app_prod", "app_owner")], null));
     }
 
+    private static void CheckMySqlTrust(DatabaseLogin login)
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"rk-ca-{Guid.NewGuid():N}.pem");
+        try
+        {
+            using var db = DatabaseSqlReader.Connect(login, false, file);
+            var options = new MySqlConnector.MySqlConnectionStringBuilder(db.ConnectionString);
+            if (options.SslCa != file || options.SslMode != MySqlConnector.MySqlSslMode.VerifyFull ||
+                options.AllowPublicKeyRetrieval || DatabaseProfiles.CaRevision(file) != null ||
+                DatabaseProfiles.CaRevision("relative.pem") != null || DatabaseProfiles.CaRevision(@"\\host\file") != null)
+                throw new Exception("Unexpected MySQL certificate policy");
+            using var key = System.Security.Cryptography.RSA.Create(2048);
+            var request = new System.Security.Cryptography.X509Certificates.CertificateRequest(
+                "CN=fixture", key, System.Security.Cryptography.HashAlgorithmName.SHA256,
+                System.Security.Cryptography.RSASignaturePadding.Pkcs1);
+            using var cert = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(5));
+            File.WriteAllText(file, cert.ExportCertificatePem());
+            var first = DatabaseProfiles.CaRevision(file);
+            File.AppendAllText(file, "\n" + cert.ExportCertificatePem());
+            var next = DatabaseProfiles.CaRevision(file);
+            if (first == null || next == null || first == next) throw new Exception("CA replacement was missed");
+            File.AppendAllText(file, "\ninvalid");
+            if (DatabaseProfiles.CaRevision(file) != null) throw new Exception("Invalid PEM accepted");
+            File.WriteAllBytes(file, new byte[65537]);
+            if (DatabaseProfiles.CaRevision(file) != null) throw new Exception("Oversized CA file accepted");
+            Console.WriteLine("PASS MySQL profile trust file validation, revision and VerifyFull.");
+        }
+        finally { File.Delete(file); }
+    }
+
     private static void CheckProfiles(ObservationScope scope)
     {
         var login = new DatabaseLogin("127.0.0.1", 5432, "demo", "reader", "test-secret", "123");
@@ -40,10 +70,11 @@ internal sealed class DatabaseObservationChecks : IDatabaseObservationSource
             (login with { Host = "127.0.0.1,192.0.2.4" }).Valid("postgresql", false) ||
             login.ToString().Contains(login.Password))
             throw new Exception("SQL profile validation failed");
-        using var pg = DatabaseSqlReader.Connect(login, true);
-        using var my = DatabaseSqlReader.Connect(login, false);
+        using var pg = DatabaseSqlReader.Connect(login, true, null);
+        using var my = DatabaseSqlReader.Connect(login, false, null);
         if (pg.Database != login.Database || my.Database != login.Database)
             throw new Exception("SQL driver configuration failed");
+        CheckMySqlTrust(login);
         var config = new ConfigurationManager();
         for (int n = 0; n < 2; n++)
         {

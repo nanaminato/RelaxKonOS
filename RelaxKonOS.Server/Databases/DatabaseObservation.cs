@@ -19,7 +19,8 @@ internal sealed record DatabaseNativeCandidate(
     DatabaseMaintenanceEvidence MaintenanceEvidence,
     DatabaseBackupState BackupState,
     string ConfigFingerprint,
-    [property: System.Text.Json.Serialization.JsonIgnore] DatabaseLogin? Login = null);
+    [property: System.Text.Json.Serialization.JsonIgnore] DatabaseLogin? Login = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] string? MySqlCaFile = null);
 
 internal sealed record DatabaseDiscoveryResult(
     ObservationSourceStatus Status,

@@ -13,7 +13,7 @@ internal static class DatabaseSqlReader
     private const int TimeoutSeconds = 5;
     private const int Limit = 256;
 
-    internal static DbConnection Connect(DatabaseLogin login, bool pg) => pg
+    internal static DbConnection Connect(DatabaseLogin login, bool pg, string? mySqlCaFile) => pg
         ? new NpgsqlConnection(new NpgsqlConnectionStringBuilder
         {
             Host = login.Host, Port = login.Port, Username = login.Username, Password = login.Password,
@@ -24,7 +24,7 @@ internal static class DatabaseSqlReader
         : new MySqlConnection(new MySqlConnectionStringBuilder
         {
             Server = login.Host, Port = (uint)login.Port, UserID = login.Username, Password = login.Password,
-            GuidFormat = MySqlGuidFormat.None,
+            GuidFormat = MySqlGuidFormat.None, SslCa = mySqlCaFile ?? string.Empty,
             Database = login.Database, SslMode = MySqlSslMode.VerifyFull, AllowPublicKeyRetrieval = false,
             AllowLoadLocalInfile = false, ServerRedirectionMode = MySqlServerRedirectionMode.Disabled,
             Pooling = false, ConnectionTimeout = TimeoutSeconds, DefaultCommandTimeout = TimeoutSeconds
@@ -52,7 +52,7 @@ internal static class DatabaseSqlReader
         var token = timeout.Token;
         try
         {
-            await using var db = Connect(login, pg);
+            await using var db = Connect(login, pg, target.MySqlCaFile);
             await db.OpenAsync(token);
             await using var cmd = db.CreateCommand();
             cmd.CommandText = pg
@@ -95,7 +95,8 @@ internal static class DatabaseSqlReader
             return (verified, new(ObservationSourceStatus.Succeeded, items, problem));
         }
         catch (Exception e) when (e is DbException or AuthenticationException or TimeoutException or
-            OperationCanceledException or IOException or SocketException or ArgumentException or InvalidOperationException)
+            OperationCanceledException or IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException or
+            SocketException or ArgumentException or InvalidOperationException)
         {
             ct.ThrowIfCancellationRequested();
             var auth = e is PostgresException { SqlState: "28P01" or "28000" } or MySqlException { Number: 1045 };

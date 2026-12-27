@@ -83,7 +83,9 @@ flowchart LR
 }
 ```
 
-将输出对象加入 Core 的 `DatabaseObservation:Profiles` 数组并重启。只配置输出中的绑定字段和密文，省略值为 null 的配置键。例如第一个条目的密文可使用 `DatabaseObservation__Profiles__0__Protected` 注入。应用读取时禁用密钥自动生成。单独保管服务账号的 Data Protection 密钥环和密文，限制文件访问。缺失密钥或绑定被篡改时显示密钥不可用。主机或账号重建后须核实目标并重新授权封装。此域与安装、账号重置和备份凭据隔离。
+将输出对象加入 Core 的 `DatabaseObservation:Profiles` 数组并重启。配置输出中的绑定字段和密文，省略值为 null 的配置键。例如第一个条目的密文可使用 `DatabaseObservation__Profiles__0__Protected` 注入。应用读取时禁用密钥自动生成。单独保管服务账号的 Data Protection 密钥环和密文，限制文件访问。缺失密钥或绑定被篡改时显示密钥不可用。主机或账号重建后须核实目标并重新授权封装。此域与安装、账号重置和备份凭据隔离。
+
+MySQL 使用私有证书时，管理员可在对应的服务端配置项指定 `MySqlCaFile`，例如 `DatabaseObservation__Profiles__0__MySqlCaFile`。它是独立的主机信任配置，不放入登录封装输入或客户端请求。使用本地绝对路径，文件由管理员维护，仅允许服务账号读取，目录不得由非受信用户写入。只接受至多 64 KiB 的 PEM 证书集合。文件缺失、不可读、格式无效或将其用于 PostgreSQL 时，所选授权不可用。更换文件内容后应重新读取实例并验证连接。MySQL 驱动仍使用 `VerifyFull` 验证主机身份，附加信任只作用于该配置，不替代系统信任，也不修改操作系统证书库。
 
 - 本机条目使用回环 IP 和完整原生标识，Linux 例如 `linux/mysql/mysql.service`，Windows 格式为 `windows/{postgresql|mysql}/{服务名}`。封装时显式填入 `NativeIdentity: null` 可登记独立目标，仅接受单个规范 IP 地址。此类条目没有维护权限。不扫描网段，重复绑定禁止连接。
 - PostgreSQL 使用 [Npgsql](https://www.npgsql.org/doc/security.html) 的 VerifyFull 和 SCRAM，需允许只读账号执行 `pg_catalog.pg_control_system()`，将其 `system_identifier` 十进制文本作为标识。MySQL 使用 [MySqlConnector](https://mysqlconnector.net/connection-options/) 的 VerifyFull，标识取 `@@server_uuid`。证书须受 Core 信任并匹配目标 IP。[MySqlConnector 2.6.1 的 VerifyFull](https://github.com/mysql-net/MySqlConnector/blob/5802bd06d4e0787215b9f7acc4c8f8cf4ee8de8a/src/MySqlConnector/Core/ServerSession.cs#L1681-L1690) 启用在线吊销检查，私有 CA 要为服务账号提供可验证的吊销信息。使用仅能查看目标表的专用账号。不得将管理员或安装账号授给观察配置。
