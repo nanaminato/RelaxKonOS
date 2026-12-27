@@ -188,7 +188,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | B | Firewall | LinuxUser 403。系统版 08 原生读取和旧直写路由退役通过。42 版私有 UFW 已验外部重排失效、同条件异动作拒绝、合成管理连接断开及外部恢复。79 版已退役独立状态读取。80 版已拒绝 12 个旧 Helper 指令，97–98 验证回执查询和无执行器时的拒绝，产品条件执行器和自动恢复待验 |
 | B | Tailscale | 23 版 LinuxSystem 已切换原生状态契约，本机和 2 个对端与 CLI 一致。Windows 独立进程的真实管道读取通过。30 版已切换生产评审，31 版移除旧模块方法并修复回执重开，在 Ubuntu 验证缺独立控制台拒绝与旧请求退役。真实写入和挑战待验 |
 | B | FileServices | 系统版 SMB 服务未运行、445 未监听，共享观察为 unavailable，不能判为零共享。39–40 版另在私有 systemd 下通过外部共享备注发布、回执恢复、重载失败补偿和 SMB3 实际读写核对。185 版在相同隔离方式下通过授权读写切换、实际 SMB3 传输及失败补偿。91 版拒绝显式移除 SMB。Windows 11 另通过一次性 Helper 外部备注、共享创建和 ACL 切换实测，194 轮增加了真实 SQLite 台账与托管备注恢复。Windows 系统版另验证了删除范围重叠拒绝与无关共享保留。Linux 系统版 193 已核对静态共享重叠、配置替换拒绝及独立共享清空后读写。Windows 登录后的服务管道与共享删除待验 |
-| B | WebServers | 35 版 LinuxSystem 已通过 PAM 与 Helper 原生配置读取。私有 systemd 验证未登记站点、越界链接拒绝、外部编辑与重载前后实际流量。37 版通过限定域名发布、重复提交与中断回查。38 版验证旧站点路由退役、受管发布与漂移保护。184 版已测回环端口在线切换与失败恢复 |
+| B | WebServers | 35 版 LinuxSystem 已通过 PAM 与 Helper 原生配置读取。私有 systemd 验证未登记站点、越界链接拒绝、外部编辑与重载前后实际流量。37 版通过限定域名发布、重复提交与中断回查。38 版验证旧站点路由退役、受管发布与漂移保护。184 版已测回环端口在线切换与失败恢复。213 版 LinuxSystem 静态 HTTPS 域名和端口变更、SNI 指纹、错误响应回滚通过。外部监听和证书替换未验 |
 | B | Databases | 系统版 PostgreSQL 未发现实例，MySQL 发现一个运行中的原生实例，缺凭据未测连接。结果与 systemd 一致。28 版已在隔离的 PostgreSQL 18.7 实例验证停服自动备份、独立恢复、行和权限对照。112 版在同宿主第二个干净容器恢复数据和授权。199 轮已实测跨机离线恢复 PostgreSQL 普通表，未转移账号和授权。完整实例异机恢复待验 |
 | B | Squid | Ubuntu [隔离解析与真实流量](../../Tests/Server/run-squid-isolated-linux.sh) 200、403、407。LinuxUser 未登录 401，登录后 403。隔离进程重载、补偿和两处中断已验。34 版真实 PAM、Helper、systemd 重载、密钥缺失与三种回执重开通过。断电恢复待验 |
 | B | Tunnels | Ubuntu systemd 临时实例的真实 Helper IPC、服务换代与 A/B 流量切换通过。44 版已验真实 FRP 独立流量、显式卸载、保留配置和中断重试。46 版已验按实例授权、绑定和撤销。48 版验回环端口受审切换、补偿及 Core 强停回查。Windows SCM、外部后端与 Helper 掉电恢复待验 |
@@ -1619,3 +1619,21 @@ Android 生产入口和请求层均要求当前登录为控制端。观察端即
 4. [Linux 接收端](../../Tests/Deployment/linux_system_authenticated.py) 验证导入、重放拒绝、权限、API 和重启握手。[卸载检查](../../Tests/Deployment/linux_system_guardian_live.py) 复核含材料时清空失败、保留卸载成功和原索引不变。Windows 端脚本在导出后让 Core、续期和订阅服务保持停机。测试后按安装 ID 保留卸载并在隔离机核对及清理临时材料。
 
 此轮仅转交叶证书、私钥和证书链。未转交原账户，未证明外部 CA 的撤销能自动同步，未验证导入发布过程中断电、客户端交互换证或个人版。
+
+## 212 至 213 版 LinuxSystem 原生 Nginx 静态 HTTPS
+
+Ubuntu 26.04 的私有 systemd-nspawn 实例使用发行版 Nginx、双工作进程、非 root Core、PAM 和生产 Helper。配置解析、Helper 的授权和隔离校验、共用探测代码均有变更，因此在临时实例解包运行完整 Linux x64 Server。没有替换宿主安装。213 版运行前后，宿主 Server、Guardian、Nginx、Squid、Docker 的主进程 PID 一致。
+
+| 版本或日志 | SHA-256 | 结果 |
+| --- | --- | --- |
+| 0.3.0-dev.stateless212 | `38e8d868ba378b30320c7eb1807bab82ac2babecc82e10f8aa50b1c0194b5e12` | 未通过。首次启动测试代码中 socket 局部导入遮蔽全局变量。修正后停服改名通过，在线恢复正确配对后仍返回 422。诊断中 18084 三个域名和 18085 第一个域名均返回 200，下一连接在请求发出前关闭。 |
+| 0.3.0-dev.stateless213 | `676c2b5814bb4f1b151aaba8b517016dac1556f3ffd9ee6e7cba88fc2800d448` | 禁止探测时复用 TLS 会话，全部检查通过。 |
+| 本机 artifacts/nginx213-live.log | `2b8fc78f8e306b719272e68bd0ad9bf1d0f94f795642b950e265c39a79ae7171` | 包摘要匹配，systemd nginx acceptance 通过，退出 0。 |
+
+复验时在允许启动私有容器的 Ubuntu 主机解包，按 [启动脚本](../../Tests/Server/run-squid-systemd-linux.sh) 的顺序传入 systemd-nspawn 可执行文件、包内 payload/linux 路径和 nginx。脚本在容器临时根目录生成测试证书。两张独立叶证书均覆盖三个域名，另一张仅覆盖首个域名。[接口、故障注入和流量断言](../../Tests/Server/squid-systemd-live.py) 通过实际登录和 Helper 路径执行。
+
+- 未提供 Tls、显式 null 与 HTTPS 配置不符、备用域名不在 SAN、指纹不符、私钥组可读、链接和密钥错配均未获写权限。评审后用相同字节替换密钥文件，原请求返回 409，目标配置不变。
+- 停服改名保持 inactive。运行时让磁盘与策略指向另一对合法材料，线上仍服务原证书，正文正确也被拒绝，返回 422。恢复一致后在线改名通过。
+- 候选端口切换后注入错正文，收到 restored。配置字节、0640 权限、六条原 SNI 路由和主进程均核对通过。仅记录候选与恢复两次重载，重放未追加重载。撤除注入后在 18084 和 18085 之间往返，保留 ssl 和证书指令。每次换代后连续三轮独立握手核对三域名、两端口的叶证书与正文。Nginx 记录的 TLS 请求至少 36 次，均未复用会话。
+- HTTP 回归包含旧站点路由退役、加密回执重启回查和重载中强制终止 Helper 后禁止重放。未在 HTTPS 重载期间强制终止 Helper。
+- Server 与 Windows 桌面测试项目的 `--nginx-native-only` 均通过。桌面模拟服务覆盖 TLS 标识与只授权端口的评审。Android 的 `*NativeNginx*` 四项单元测试通过。两个客户端均未直连此隔离实例。LinuxUser、WindowsSystem 和 WindowsUser 未验证此发布路径。外部监听、公共证书链信任、私钥轮换及站点增删不在本次通过范围。
