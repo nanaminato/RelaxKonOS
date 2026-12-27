@@ -2374,3 +2374,19 @@ Windows 本机运行 `dotnet run --project Tests/Client/RelaxKonOS.WindowPreview
 | WindowsUser | 239 版未运行。需要交互桌面确认专属 Helper 的 UAC。 | 无 |
 
 本机 [Server 集成检查](../../Tests/Server/RelaxKonOS.Server.Tests/ProxyPurgeChecks.cs) 使用 `--purge-ledger-cli-only`。另验仅剩发布选择、台账损坏及重复字段、已结案操作、空锁、同长度内容变化及敏感字段不进入计划。purge251.log 的 SHA-256 为 `46815c55f73c67673010d378517d66b9f7594ff80f5af472cb1669274fffbb4f`。
+
+## 240 版 Squid 原生端口核对结案
+
+LinuxSystem 使用 [私有 systemd 启动脚本](../../Tests/Server/run-squid-systemd-linux.sh) 的 `squid` 分支。管理员核对命令属于 Helper，回执契约同时涉及 Core，使用完整 Linux 发布包提取两者在私有实例运行。SHA-256 为 `c676b8dd14bd60c1eaeae43d7d46fb4be7e1fd628d13551f953ccb713bfc71a9`。宿主的长期运行实例未升级。
+
+[实机检查](../../Tests/Server/squid-systemd-live.py) 在新配置写盘后两次强停 Helper，均先确认 Core 和 Helper 重启、原操作待核对、第二个发布被拒绝。仅 root 可查询待核对编号，普通账号返回 77，错误编号与磁盘或流量不符的选择均返回 66。分别由测试管理员还原原文件、重载候选文件，再经本机核对命令验证，原操作分别返回 `reconciledOriginal` 和 `reconciledCandidate`。同一决定重试成功，相反决定被拒，核对前后主文件 inode、mtime 和主进程号不变。之后新发布通过，重启后仍可查到成功回执和候选核对结果。宿主 Server、Guardian、Samba、Squid、Nginx 和 Docker 的主进程号保持。
+
+首轮验证原配置成功，候选重载返回后第一次 TCP 连接未建立。复验在重载后限时等待新端口并核实旧端口关闭，未修改发布包。未模拟整机掉电，未测试其他发行版。桌面运行客户端与窗口专项，Android 运行两组共 10 项单元测试并构建隔离 APK，未在这两组测试中连接本轮服务。
+
+| 本机 artifacts 文件 | SHA-256 |
+| --- | --- |
+| squid240.log 首轮 | `5b3c8c636b2419e0a2ee6a5608344b625225d185bf27f5f1082c00160a742b4b` |
+| squid240-2.log 复验 | `0af8e03050430650fe284d391b697945a2a31b00d334fd39725edc237296356b` |
+| squid254.log Server 专项 | `af85fcf016280e7df0d8cbc6006482a476a0da300fa7695e35be49247b21ffbf` |
+| squid254-desktop.log 桌面专项 | `0327171dd29869b3b3dfc567d925e4ecd535d302554ec07138176f341953a3a8` |
+| apk252.log Android 测试与构建 | `1472bac1c3182c05a234aa942f7fd130e96bd2ac2df5eca848db48bee71e3b5d` |

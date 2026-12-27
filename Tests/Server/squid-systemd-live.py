@@ -1238,43 +1238,96 @@ with open('/opt/private.log', 'xb') as log:
     from concurrent.futures import ThreadPoolExecutor
     entry = Path('/etc/squid/squid.conf')
     pending = ledger/'pending'
-    assert not pending.exists()
-    next_change = prepare(12345, 12347, True)
-    interrupted_id = str(uuid.UUID(next_change['report']['validationId'][:32]))
-    original = entry.read_bytes()
-    candidate = original.replace(b':12345\n', b':12347\n', 1)
-    assert candidate != original
-    core, daemon = processes
-    with ThreadPoolExecutor(max_workers=1) as worker:
-        reply = worker.submit(api, route + 'listener/apply', next_change, 503)
-        until = time.monotonic() + 25
-        while not reply.done() and time.monotonic() < until and entry.read_bytes() != candidate:
-            time.sleep(.001)
-        assert not reply.done() and entry.read_bytes() == candidate
-        daemon.kill()
-        daemon.wait(timeout=8)
-        reply.result(timeout=42)
-    image = pending.read_bytes()
-    assert image and b'http_port' not in image and b'squid.conf' not in image
-    assert pending.stat().st_mode & 0o777 == 0o600
-    core.terminate()
-    core.wait(timeout=15)
-    ipc.unlink(missing_ok=True)
-    processes = start()
-    assert api(route + 'status')['recovery']['listener'] == 'present'
-    uncertain = api(route + 'listener/receipt', dict(operationId=interrupted_id))
-    assert uncertain['result']['outcome'] == 'reconcile' and uncertain['operationId'] == interrupted_id
+    def reconcile(*args, code=0, user=0):
+        run = subprocess.run([helper, '--squid-reconcile', *args], capture_output=True, text=True,
+                             user=user, group=user, extra_groups=[], timeout=70)
+        assert run.returncode == code and not run.stderr, (args[-1], run.returncode, code)
+        return run.stdout.strip()
+
+    for decision in ('original', 'candidate'):
+        assert not pending.exists()
+        next_change = prepare(12345, 12347, True)
+        interrupted_id = str(uuid.UUID(next_change['report']['validationId'][:32]))
+        original = entry.read_bytes()
+        candidate = original.replace(b':12345\n', b':12347\n', 1)
+        assert candidate != original
+        core, daemon = processes
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            reply = worker.submit(api, route + 'listener/apply', next_change, 503)
+            until = time.monotonic() + 25
+            while not reply.done() and time.monotonic() < until and entry.read_bytes() != candidate:
+                time.sleep(.001)
+            assert not reply.done() and entry.read_bytes() == candidate
+            daemon.kill()
+            daemon.wait(timeout=8)
+            reply.result(timeout=42)
+        image = pending.read_bytes()
+        assert image and b'http_port' not in image and b'squid.conf' not in image
+        assert pending.stat().st_mode & 0o777 == 0o600
+        core.terminate()
+        core.wait(timeout=15)
+        ipc.unlink(missing_ok=True)
+        processes = start()
+        assert api(route + 'status')['recovery']['listener'] == 'present'
+        uncertain = api(route + 'listener/receipt', dict(operationId=interrupted_id))
+        assert uncertain['result']['outcome'] == 'reconcile' and uncertain['operationId'] == interrupted_id
+        assert controller('show', '-p', 'MainPID', '--value') == pid
+        with socket.create_connection(('127.0.0.1', 12345), 2):
+            pass
+        with socket.socket() as inactive:
+            assert inactive.connect_ex(('127.0.0.1', 12347)) != 0
+        check('Squid Helper SIGKILL after switch: protected pending image, old listener alive, no false receipt')
+        other = prepare(12347, 12348, True)
+        apply(other, 'reconcile')
+        assert pending.read_bytes() == image and entry.read_bytes() == candidate
+        assert api(route + 'listener/receipt', dict(operationId=interrupted_id)) == uncertain
+        assert api(route + 'listener/receipt', dict(operationId=receipt['operationId'])) == receipt
+        check('Squid restart: pending listener blocks another publication and preserves both receipts')
+        assert reconcile('pending') == interrupted_id
+        reconcile('pending', user=1101, code=77)
+        reconcile(str(uuid.uuid4()), decision, code=66)
+        reconcile(interrupted_id, 'original', code=66)
+        reconcile(interrupted_id, 'candidate', code=66)
+        assert pending.read_bytes() == image and entry.read_bytes() == candidate
+        if decision == 'original':
+            entry.write_bytes(original)
+            expected = dict(commit='restored', outcome='reconciledOriginal')
+        else:
+            # The administrator reloads Squid. The recovery command itself
+            # must never do so, including when the candidate matches on disk.
+            controller('reload')
+            # systemctl returns after signalling the master. Wait for the
+            # worker to switch listeners before asking for traffic evidence.
+            until = time.monotonic() + 15
+            while True:
+                try:
+                    with socket.create_connection(('127.0.0.1', 12347), 1):
+                        break
+                except ConnectionRefusedError:
+                    if time.monotonic() >= until:
+                        raise
+                    time.sleep(.1)
+            with socket.socket() as old:
+                assert old.connect_ex(('127.0.0.1', 12345)) != 0
+            expected = dict(commit='published', outcome='reconciledCandidate')
+        before = entry.stat()
+        reconcile(interrupted_id, decision)
+        assert not pending.exists()
+        reconcile('pending', code=66)
+        reconcile(interrupted_id, decision)
+        reconcile(interrupted_id, 'original' if decision == 'candidate' else 'candidate', code=66)
+        assert entry.stat().st_mtime_ns == before.st_mtime_ns and entry.stat().st_ino == before.st_ino
+        assert controller('show', '-p', 'MainPID', '--value') == pid
+        assert api(route + 'status')['recovery']['listener'] == 'missing'
+        assert api(route + 'listener/receipt', dict(operationId=interrupted_id))['result'] == expected
+        check('Squid ' + decision + ': root-only reconciliation, wrong state refused, exact receipt and idempotent retry')
+    followup = apply(prepare(12347, 12345, True), 'verified')
     assert controller('show', '-p', 'MainPID', '--value') == pid
-    with socket.create_connection(('127.0.0.1', 12345), 2):
-        pass
-    with socket.socket() as inactive:
-        assert inactive.connect_ex(('127.0.0.1', 12347)) != 0
-    check('Squid Helper SIGKILL after switch: protected pending image, old listener alive, no false receipt')
-    other = prepare(12347, 12348, True)
-    apply(other, 'reconcile')
-    assert pending.read_bytes() == image and entry.read_bytes() == candidate
-    assert api(route + 'listener/receipt', dict(operationId=interrupted_id)) == uncertain
-    assert api(route + 'listener/receipt', dict(operationId=receipt['operationId'])) == receipt
-    check('Squid restart: pending listener blocks another publication and preserves both receipts')
+    stop()
+    processes = start()
+    for prior in (receipt, followup):
+        assert api(route + 'listener/receipt', dict(operationId=prior['operationId'])) == prior
+    assert api(route + 'listener/receipt', dict(operationId=interrupted_id))['result'] == expected
+    check('Squid fresh publication verified after reconciliation, candidate receipt survives another restart')
     stop()
     check('systemd squid acceptance')
