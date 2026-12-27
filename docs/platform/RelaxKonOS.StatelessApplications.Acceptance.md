@@ -188,7 +188,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | B | Firewall | LinuxUser 403。系统版 08 原生读取和旧直写路由退役通过。42 版私有 UFW 已验外部重排失效、同条件异动作拒绝、合成管理连接断开及外部恢复。79 版已退役独立状态读取。80 版已拒绝 12 个旧 Helper 指令，97–98 验证回执查询和无执行器时的拒绝。221 版隔离环境实测规则台账异常阻止模块停用与清空。产品条件执行器和自动恢复待验 |
 | B | Tailscale | 23 版 LinuxSystem 已切换原生状态契约，本机和 2 个对端与 CLI 一致。Windows 独立进程的真实管道读取通过。30 版已切换生产评审，31 版移除旧模块方法并修复回执重开，在 Ubuntu 验证缺独立控制台拒绝与旧请求退役。真实写入和挑战待验 |
 | B | FileServices | 系统版 SMB 服务未运行、445 未监听，共享观察为 unavailable，不能判为零共享。39–40 版另在私有 systemd 下通过外部共享备注发布、回执恢复、重载失败补偿和 SMB3 实际读写核对。185 版在相同隔离方式下通过授权读写切换、实际 SMB3 传输及失败补偿。91 版拒绝显式移除 SMB。Windows 11 另通过一次性 Helper 外部备注、共享创建和 ACL 切换实测，194 轮增加了真实 SQLite 台账与托管备注恢复。Windows 系统版另验证了删除范围重叠拒绝与无关共享保留。Linux 系统版 193 已核对静态共享重叠、配置替换拒绝及独立共享清空后读写。227 版验证 Windows 系统服务创建与修改、实际读写、两次登录交接与清空重装后独立共享的重新发现。删除定义与移除 SMB 均只验拒绝 |
-| B | WebServers | 35 版 LinuxSystem 已通过 PAM 与 Helper 原生配置读取。私有 systemd 验证未登记站点、越界链接拒绝、外部编辑与重载前后实际流量。37 版通过限定域名发布、重复提交与中断回查。38 版验证旧站点路由退役、受管发布与漂移保护。184 版已测回环端口在线切换与失败恢复。213 版 LinuxSystem 静态 HTTPS 域名和端口变更、SNI 指纹、错误响应回滚通过。215 版 LinuxSystem 完成在线候选、回滚与停服候选的中断核对、同内容文件替换拒绝和独立冲突回执复验。216 版 LinuxSystem 完成桌面与 Android 模拟器双向端口变更、回执读取和旧控制端撤权复验。217 版在上述跨端复验之外通过 LinuxSystem 受管实例八项操作和受管发布的交接撤权检查。安装后刷新旧令牌和注销复验通过。231 版 LinuxSystem 验证原生站点主备证书切换、交接撤权、在线及停服中断核对。LinuxUser 按宿主模式禁用该组接口。232 版 WindowsSystem 验证两个未登记站点、外部改名与重载、停服 SCM 读取及清空后独立 Nginx 保留。[311 版 WindowsSystem](#nginx-live-311)已验停服及在线域名和端口写入、回执中断与清空重装。LinuxSystem 233 版已验受管发布持久回执。外部监听、策略外证书部署和 Windows 在线 TLS 未验 |
+| B | WebServers | 35 版 LinuxSystem 已通过 PAM 与 Helper 原生配置读取。私有 systemd 验证未登记站点、越界链接拒绝、外部编辑与重载前后实际流量。37 版通过限定域名发布、重复提交与中断回查。38 版验证旧站点路由退役、受管发布与漂移保护。184 版已测回环端口在线切换与失败恢复。213 版 LinuxSystem 静态 HTTPS 域名和端口变更、SNI 指纹、错误响应回滚通过。215 版 LinuxSystem 完成在线候选、回滚与停服候选的中断核对、同内容文件替换拒绝和独立冲突回执复验。216 版 LinuxSystem 完成桌面与 Android 模拟器双向端口变更、回执读取和旧控制端撤权复验。217 版在上述跨端复验之外通过 LinuxSystem 受管实例八项操作和受管发布的交接撤权检查。安装后刷新旧令牌和注销复验通过。231 版 LinuxSystem 验证原生站点主备证书切换、交接撤权、在线及停服中断核对。LinuxUser 按宿主模式禁用该组接口。232 版 WindowsSystem 验证两个未登记站点、外部改名与重载、停服 SCM 读取及清空后独立 Nginx 保留。[311 版 WindowsSystem](#nginx-live-311)已验停服及在线域名和端口写入、回执中断与清空重装。[第 313 轮](#nginx-live-purge-313)已验在线变更未决时清空平台、重装隔离和接回。LinuxSystem 233 版已验受管发布持久回执。外部监听、策略外证书部署和 Windows 在线 TLS 未验 |
 | B | Databases | 228 版隔离 LinuxSystem 通过实际 Core 与停服执行器切换、强停后按原操作核对和防重放。223 版隔离 LinuxSystem 验证 PostgreSQL 18.7 跨时段和替换策略拒绝、停服备份、恢复及在线接回。宿主系统版 PostgreSQL 未发现实例，MySQL 发现一个运行中的原生实例，缺凭据未测连接。结果与 systemd 一致。28 版已在隔离的 PostgreSQL 18.7 实例验证停服自动备份、独立恢复、行和权限对照。112 版在同宿主第二个干净容器恢复数据和授权。199 轮已实测跨机离线恢复 PostgreSQL 普通表，未转移账号和授权。完整实例异机恢复待验 |
 | B | Squid | Ubuntu [隔离解析与真实流量](../../Tests/Server/run-squid-isolated-linux.sh) 200、403、407。LinuxUser 未登录 401，登录后 403。隔离进程重载、补偿和两处中断已验。34 版真实 PAM、Helper、systemd 重载、密钥缺失与三种回执重开通过。239 至 240 版已验主配置替换后强停 Helper、两种管理员结案和[桌面与 Android 交接](#240-版-squid-跨端控制权交接)。断电恢复待验 |
 | B | Tunnels | Ubuntu systemd 临时实例的真实 Helper IPC、服务换代与 A/B 流量切换通过。44 版已验真实 FRP 独立流量、显式卸载、保留配置和中断重试。46 版已验按实例授权、绑定和撤销。48 版验回环端口受审切换、补偿及 Core 强停回查。Windows SCM、外部后端与 Helper 掉电恢复待验 |
@@ -4329,3 +4329,21 @@ Windows 11 Home x64，发布包 `0.3.0-dev.stateless312`，SHA-256 为 `9aa665de
 | nginx312-status2.log | `cbbf05495e113c4ce127e0572334ed8c8ecfb68818793fbb825adce4ffec5901` |
 | nginx312-status3.log | `5e1ef5fc86a7a124bfea229808ff6c4fe8305506e33d944362aeffed8456792f` |
 | nginx312-live.log | `fa336333055f209a91a610f7f69460d105710d5e1561ab4f6f64029c4332e054` |
+
+<a id="nginx-live-purge-313"></a>
+### 第 313 轮 · Windows 系统版在线变更未结案时清空平台
+
+复用 [312 版测试安装和归档](#nginx-rollback-312)，只更新验收脚本。使用 `56158b298` 的 [WindowsSmbServiceAcceptance.ps1](../../Tests/Deployment/WindowsSmbServiceAcceptance.ps1)，在上轮参数基础上指定 `-ConfirmNativePurgeAndReinstall -PurgeWithLiveNginx -BundlePath` 和同版解包目录。测试脚本要求管理员模式、显式机器变更确认、独立回环安装和匹配的安装号。
+
+1. 重新验证候选响应错误时的回滚，操作号 `60130f68-e189-435f-8ff3-32d71596143e`。接着在线改名并阻断最终回执，操作号 `41ac0410-e539-4c88-8781-eaea3984b703`。Helper 从 7800 换为 2904，Core 8356 保持不变，按原号查询和重试均为待核查，竞争写入被拒。
+2. 清空计划 `uplan-5d64003618784d42834da1963aec63f6` 共五步。清空前、平台移除后和重装后三次检查 Nginx 主进程 6512、工作进程 6780 及其启动时间、六条回环路由、配置与恢复目录 ACL、程序、配置、两份策略、探测文件、PID 文件、日志密钥和未决快照。全部保持不变。核对仅覆盖三个观察时点，未连续测量请求丢失率。
+3. 新安装 `rki-8986a2df10c69850dcd147c02fb07d05` 拒绝旧会话，重新登录后旧站点引用及原回执不可读。新身份尝试写入仍返回 409。本机管理员核对候选成功，核查未替换工作进程。新操作 `75f00155-cc3d-4494-8f50-110ba5bc9e14` 恢复原域名，工作进程 6780 → 2708，重放无额外换代。
+4. 临时站点、测试账号和配置已清理。最后按 `uplan-cfc6b4de05904b55b46c8a5b9f2e8367` 移除重装平台，核对数据清空和暂存目录清理。未覆盖跨机或 Windows 个人版。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| nginx312-reinstall2.log | `80f2885f7f440f529f9762eb974ce71ed5691dc1a7d23d5b4fc8ab7bd7415dd8` |
+| nginx312-online2.log | `bd202051de48d185cca7bea36b0b05dd4837202ee86a61b0aa1592c79005b20a` |
+| nginx312-online3.log | `163d63233cb9f7dd87e43746bbd08bb3c75fe03536cdaeac2de6bbfe41d64316` |
+| nginx312-remove.log | `b58d79e981e1b4e7be670500fbc389b4fbf357a9a2403aba0308bfec509b8b8f` |
+| nginx312-clean.log | `a2824e8d2fa8baea75da3f9ba482f718b6efc85ed071575f7dc2c62488d13b80` |
