@@ -108,6 +108,7 @@
     <string name="docker_resources_delete_volume">删除卷</string>
     <string name="docker_resources_detail">资源详情</string>
     <string name="docker_resources_discard">放弃当前草稿</string>
+    <string name="docker_volume_plugin_warning">插件可能管理共享存储。本机只能检查此引擎的引用。请先核对其他主机上的使用情况。</string>
     <string name="docker_resources_driver">驱动</string>
     <string name="docker_resources_environment">环境变量（KEY=value）</string>
     <string name="docker_resources_force">强制删除容器，包括正在运行的容器</string>

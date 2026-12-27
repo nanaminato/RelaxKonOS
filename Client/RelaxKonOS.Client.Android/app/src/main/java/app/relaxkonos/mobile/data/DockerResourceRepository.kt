@@ -171,7 +171,7 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
         if (change.action == DockerResourceAction.CreateVolume) require(target == null)
         else require(target != null && target.kind == DockerResourceKind.Volumes && !target.managed &&
             target.id == change.target && target.volume != null && target.volume.name == target.id &&
-            target.volume.driver == "local" && target.volume.usedBy.isEmpty())
+            target.volume.driver == change.driver && target.volume.usedBy.isEmpty())
     }
     private fun validate(facts: DockerResourceFacts, target: DockerResourceTarget?, change: DockerResourceChange) {
         require(facts.status.available && facts.containers != null && facts.images != null && facts.networks != null && facts.volumes != null)

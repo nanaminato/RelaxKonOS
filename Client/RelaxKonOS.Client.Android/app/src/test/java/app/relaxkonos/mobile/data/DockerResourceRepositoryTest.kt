@@ -209,7 +209,7 @@ class DockerResourceRepositoryTest {
             assertFalse(DockerResourceValidation.volume(change.copy(labels = labels)))
         }
         val selection = DockerResourceTarget(DockerResourceKind.Volumes, volume.name, volume = volume)
-        val removal = DockerResourceChange(DockerResourceAction.DeleteVolume, volume.name)
+        val removal = DockerResourceChange(DockerResourceAction.DeleteVolume, volume.name, driver = volume.driver)
         assertTrue(runCatching { repository.change(owner, facts, selection, removal.copy(review = proof)) }.isFailure)
         assertEquals(0, sends)
         val approved = (repository.review(owner, selection, removal) as ApiResult.Success).value
@@ -245,7 +245,7 @@ class DockerResourceRepositoryTest {
             network.copy(labels = mapOf("Com.Docker.Compose.project" to "external")))) {
             assertTrue(runCatching { repository.change(owner, facts, DockerResourceTarget(DockerResourceKind.Networks, n.id, network = n), DockerResourceChange(DockerResourceAction.DeleteNetwork, n.id)).result }.isFailure)
         }
-        assertTrue(runCatching { repository.change(owner, facts, DockerResourceTarget(DockerResourceKind.Volumes, "data", volume = volume.copy(usedBy = listOf("stopped"))), DockerResourceChange(DockerResourceAction.DeleteVolume, "data")).result }.isFailure)
+        assertTrue(runCatching { repository.change(owner, facts, DockerResourceTarget(DockerResourceKind.Volumes, "data", volume = volume.copy(usedBy = listOf("stopped"))), DockerResourceChange(DockerResourceAction.DeleteVolume, "data", driver = volume.driver)).result }.isFailure)
         assertTrue(repository.pending(owner).isEmpty())
     }
     @Test fun `control unknown and active or unverified installation block standalone and Compose writes`() = runTest {

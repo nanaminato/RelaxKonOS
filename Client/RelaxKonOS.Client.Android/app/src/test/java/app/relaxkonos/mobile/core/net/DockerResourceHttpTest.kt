@@ -3,6 +3,7 @@ package app.relaxkonos.mobile.core.net
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 import kotlinx.coroutines.test.runTest
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -163,7 +164,9 @@ class DockerResourceHttpTest {
                 DockerResourceRoutes.receipt(image.action, imageProof.operationId))
             for (volume in listOf(
                 DockerResourceChange(DockerResourceAction.CreateVolume, value = "data", driver = "local", labels = listOf("team=mobile")),
-                DockerResourceChange(DockerResourceAction.DeleteVolume, "data"))) {
+                DockerResourceChange(DockerResourceAction.DeleteVolume, "data", driver = "local"),
+                DockerResourceChange(DockerResourceAction.CreateVolume, value = "data", driver = "rkfixture:latest"),
+                DockerResourceChange(DockerResourceAction.DeleteVolume, "data", driver = "rkfixture:latest"))) {
                 val approval = (api.dockerVolumeReview(url, "token", volume) as ApiResult.Success).value
                 assertEquals("/api/v1.0/docker/volume-changes/review", requests.last()[1])
                 assertTrue(runCatching { approval.body(volume.copy(labels = listOf("team=changed"))) }.isFailure)
@@ -176,9 +179,10 @@ class DockerResourceHttpTest {
                 val proof = confirmed.getJSONObject("review")
                 val change = proof.getJSONObject("change")
                 assertEquals(volume.volumeAction, change.getString("action"))
-                assertEquals("local", change.getString("driver"))
-                if (volume.labels.isEmpty()) assertTrue(!change.has("labels"))
-                else assertEquals("team=mobile", change.getJSONArray("labels").getString(0))
+                assertEquals(volume.driver, change.getString("driver"))
+                assertTrue(runCatching { approval.body(volume.copy(driver = "other")) }.isFailure)
+                if (volume.action == DockerResourceAction.DeleteVolume) assertTrue(!change.has("labels"))
+                else assertEquals(JSONArray(volume.labels).toString(), change.getJSONArray("labels").toString())
                 assertEquals("/api/v1.0/docker/volume-changes/operations/" + approval.operationId,
                     DockerResourceRoutes.receipt(volume.action, approval.operationId))
                 change.put("name", "other")

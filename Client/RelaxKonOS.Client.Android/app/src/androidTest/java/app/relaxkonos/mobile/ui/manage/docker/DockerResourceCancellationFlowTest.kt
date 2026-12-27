@@ -87,7 +87,7 @@ class DockerResourceCancellationFlowTest {
                     requireNotNull(change.value), "A".repeat(64), System.currentTimeMillis() / 1000 + 300, "B".repeat(64)))
             override suspend fun dockerVolumeReview(serverUrl: String, accessToken: String, change: DockerResourceChange) =
                 ApiResult.Success(DockerVolumeReview(java.util.UUID.randomUUID().toString(), requireNotNull(change.value ?: change.target),
-                    "local", requireNotNull(change.volumeAction), change.labels.toList(), "A".repeat(64), System.currentTimeMillis() / 1000 + 300, "B".repeat(64)))
+                    requireNotNull(change.driver), requireNotNull(change.volumeAction), change.labels.toList(), "A".repeat(64), System.currentTimeMillis() / 1000 + 300, "B".repeat(64)))
             override suspend fun dockerNetworkCreationReview(serverUrl: String, accessToken: String, change: DockerResourceChange) =
                 ApiResult.Success(DockerNetworkCreationReview(java.util.UUID.randomUUID().toString(), requireNotNull(change.value),
                     requireNotNull(change.driver), "A".repeat(64), System.currentTimeMillis() / 1000 + 300, "B".repeat(64)))
@@ -100,7 +100,7 @@ class DockerResourceCancellationFlowTest {
                 writes++
                 submittedChanges += change
                 if (!successWrite) throw CancellationException("private cancelled write")
-                if (change.action == DockerResourceAction.CreateVolume) createdVolumes += DockerVolume(requireNotNull(change.value), "local", "/review-created")
+                if (change.action == DockerResourceAction.CreateVolume) createdVolumes += DockerVolume(requireNotNull(change.value), requireNotNull(change.driver), "/review-created")
                 if (failAfterWrite) readFailure = IllegalStateException("private verification failure")
                 return ApiResult.Success(receipt)
             }

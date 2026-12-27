@@ -143,7 +143,7 @@ class FakeGateway : RelaxKonGateway {
             requireNotNull(change.value), "A".repeat(64), System.currentTimeMillis() / 1000 + 300, "B".repeat(64)))
     override suspend fun dockerVolumeReview(serverUrl: String, accessToken: String, change: DockerResourceChange) =
         ApiResult.Success(DockerVolumeReview(java.util.UUID.randomUUID().toString(), requireNotNull(change.value ?: change.target),
-            "local", requireNotNull(change.volumeAction), change.labels.toList(), "A".repeat(64), System.currentTimeMillis() / 1000 + 300, "B".repeat(64)))
+            requireNotNull(change.driver), requireNotNull(change.volumeAction), change.labels.toList(), "A".repeat(64), System.currentTimeMillis() / 1000 + 300, "B".repeat(64)))
     override suspend fun dockerContainerCreationReview(serverUrl: String, accessToken: String, change: DockerResourceChange) =
         ApiResult.Success(DockerContainerCreationReview(java.util.UUID.randomUUID().toString(), "sha256:" + "a".repeat(64),
             "b".repeat(64), requireNotNull(change.container), "A".repeat(64), System.currentTimeMillis() / 1000 + 300, "B".repeat(64)))

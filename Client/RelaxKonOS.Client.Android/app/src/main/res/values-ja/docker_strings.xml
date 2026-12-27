@@ -108,6 +108,7 @@
     <string name="docker_resources_delete_volume">ボリュームを削除</string>
     <string name="docker_resources_detail">リソース詳細</string>
     <string name="docker_resources_discard">下書きを破棄</string>
+    <string name="docker_volume_plugin_warning">プラグインは共有ストレージを管理する場合があります。このエンジンの参照だけを確認できます。他のホストでの使用状況を確認してください。</string>
     <string name="docker_resources_driver">ドライバー</string>
     <string name="docker_resources_environment">環境変数（KEY=value）</string>
     <string name="docker_resources_force">実行中のコンテナーも強制削除</string>

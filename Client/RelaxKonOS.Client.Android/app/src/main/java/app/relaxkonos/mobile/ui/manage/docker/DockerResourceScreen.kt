@@ -166,7 +166,7 @@ private class ResourceLeaveReview(val editor: Any, val draft: DockerResourceDraf
                             val deletable = selected.network?.let { it.id == selected.id && DockerResourceValidation.removable(it) } ?: selected.volume?.usedBy?.isEmpty() ?: true
                             val reference = if (kind == DockerResourceKind.Images)
                                 facts.images?.singleOrNull { it.id == selected.id }?.let { "${it.repository}:${it.tag}" } else null
-                            val request = DockerResourceChange(action, selected.id, value = reference)
+                            val request = DockerResourceChange(action, selected.id, value = reference, driver = selected.volume?.driver)
                             val allowed = kind != DockerResourceKind.Images || DockerResourceValidation.imageRemoval(request)
                             TextButton(enabled = ready && draft == null && deletable && allowed, onClick = { confirm(request) }) { Text(resourceActionLabel(action)) }
                         }
@@ -225,6 +225,7 @@ private class ResourceLeaveReview(val editor: Any, val draft: DockerResourceDraf
                     }
                     change.driver?.takeIf { it.isNotBlank() }?.let {
                         Text(stringResource(R.string.docker_resources_driver) + " · " + it)
+                        if (change.volumeAction != null && it != "local") Text(stringResource(R.string.docker_volume_plugin_warning))
                     }
                     when (change.action) {
                         DockerResourceAction.DeleteContainer -> Text(stringResource(R.string.docker_resources_container_warning))
@@ -276,8 +277,8 @@ private class ResourceLeaveReview(val editor: Any, val draft: DockerResourceDraf
         field(R.string.docker_resources_log_driver, draft.logDriver, { draft.copy(logDriver = it) })
         field(R.string.docker_resources_log_options, draft.logOptions, { draft.copy(logOptions = it) }, true)
     }
-    if (draft.action == DockerResourceAction.CreateNetwork) field(R.string.docker_resources_driver, draft.driver, { draft.copy(driver = it) })
-    if (draft.action == DockerResourceAction.CreateVolume) Text(stringResource(R.string.docker_resources_driver) + " · local")
+    if (draft.action == DockerResourceAction.CreateNetwork || draft.action == DockerResourceAction.CreateVolume)
+        field(R.string.docker_resources_driver, draft.driver, { draft.copy(driver = it) })
     if (draft.action in listOf(DockerResourceAction.CreateContainer, DockerResourceAction.CreateVolume)) field(R.string.docker_resources_labels, draft.labels, { draft.copy(labels = it) }, true)
     key(draft) {
         Row { TextButton(enabled = enabled, onClick = onCancel) { Text(stringResource(R.string.common_cancel)) }; Button(enabled = ready && draft.change(null) != null, onClick = onReview) { Text(stringResource(R.string.docker_resources_review)) } }

@@ -44,7 +44,7 @@ Docker 工作区保留用户选中的栏目和 Compose 目标，配置变化或�
 - 容器改名、启动、停止、重启、暂停、恢复和删除都先向 `container-changes/review` 提交完整 ID、名称、状态和动作。确认框显示服务端修订与操作号。改名仅修改名称。运行中的容器必须显式选择强制删除才可取得评审，停止可选择零宽限时间。修改选项会废弃旧确认。确认后向 `container-changes/apply` 提交同一评审，网络失败按原操作号查询回执。本地标记仅记录操作标识与目标，不保存评审签名。
 - 拉取镜像使用当前账户镜像源。通过 `image-pulls/review` 评审单个引用，确认后向 `image-pulls/apply` 提交原评审。结果未知时只查 `image-pulls/operations/{operationId}`。删除要求单一标签行，按完整小写 `sha256:` ID 和当前显示的仓库标签请求 `image-removals/review`。确认后提交 `image-removals/apply`。结果未知时只查 `image-removals/operations/{operationId}`。标签变动、镜像受管或仍有容器引用时不执行删除。
 - 网络创建先向 `network-creations/review` 提交名称与驱动。确认后向 `network-creations/apply` 提交本次评审，遇到未知结果只查 `network-creations/operations/{operationId}`。可选驱动为 bridge、ipvlan、macvlan 和 overlay，实际能否创建取决于引擎。仅可删除无连接的独立本地网络。向 `network-removals/review` 提交完整 ID、名称、驱动及作用域，确认框显示目标、修订摘要和操作号。确认后向 `network-removals/apply` 提交同一评审。超时或结果未决时只按原号查询 `network-removals/operations/{operationId}`。
-- 卷只支持 `local` 驱动。创建时可填写普通标签，禁止重复键、应用保留前缀和 `io.relaxkonos.volume-instance`。创建和删除都先向 `volume-changes/review` 提交，核对评审的卷名、驱动、动作和标签。确认后使用 `volume-changes/apply`。运行、停止和已创建的容器引用都会阻止删除，删除会永久移除卷数据。结果未知时按原操作号查询 `volume-changes/operations/{operationId}`，未结案时保留本地记录。
+- 独立卷创建默认填入 `local`，可改填宿主管理员明确允许的 Docker 卷插件别名。删除沿用卷详情中的驱动，驱动改变时重新选择并评审。插件卷确认框提示当前引擎无法检查其他主机的引用，删除前需另行核实。创建时可填写普通标签，禁止重复键、应用保留前缀和 `io.relaxkonos.volume-instance`。创建和删除都先向 `volume-changes/review` 提交，核对评审的卷名、驱动、动作和标签。确认后使用 `volume-changes/apply`。运行、停止和已创建的容器引用都会阻止删除，删除会永久移除卷数据。结果未知时按原操作号查询 `volume-changes/operations/{operationId}`，未结案时保留本地记录。
 
 600dp 以上列表和详情/编辑两栏，窄屏纵向排列；表单保留 IME 空间。同页切换资源类型、刷新、选择另一资源和返回先确认丢弃草稿。Docker 工作区切换栏目保留草稿，隐藏栏目或退到后台撤销尚未提交的执行及放弃确认，并重新遮盖敏感详情；返回后须重新审阅确认，不执行旧跳转。英文、简体中文与日文资源同步维护。
 

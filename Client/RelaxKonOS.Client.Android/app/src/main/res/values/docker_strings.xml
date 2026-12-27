@@ -108,6 +108,7 @@
     <string name="docker_resources_delete_volume">Delete volume</string>
     <string name="docker_resources_detail">Resource details</string>
     <string name="docker_resources_discard">Discard this draft</string>
+    <string name="docker_volume_plugin_warning">This plugin may manage shared storage. Only references on this engine are visible. Check other hosts before continuing.</string>
     <string name="docker_resources_driver">Driver</string>
     <string name="docker_resources_environment">Environment (KEY=value)</string>
     <string name="docker_resources_force">Force removal of the container, including a running container</string>

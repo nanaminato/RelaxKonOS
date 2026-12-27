@@ -80,7 +80,7 @@ data class DockerVolumeReview(override val operationId: String, val name: String
     val action: String, val labels: List<String>, override val revision: String, override val expiresAt: Long,
     override val reviewId: String) : DockerChangeReview {
     override fun matches(change: DockerResourceChange) = DockerResourceValidation.volume(change) &&
-        name == (change.value ?: change.target) && driver == "local" && change.volumeAction == action && change.labels == labels
+        name == (change.value ?: change.target) && driver == change.driver && change.volumeAction == action && change.labels == labels
     override fun proposal(change: DockerResourceChange) = DockerResourceRoutes.volumeProposal(change)
     override fun toString() = "DockerVolumeReview($operationId)"
 }
@@ -186,7 +186,7 @@ object DockerResourceRoutes {
     }
     fun volumeProposal(change: DockerResourceChange): JsonBody {
         require(DockerResourceValidation.volume(change))
-        return JsonBody().string("name", requireNotNull(change.value ?: change.target)).string("driver", "local")
+        return JsonBody().string("name", requireNotNull(change.value ?: change.target)).string("driver", requireNotNull(change.driver))
             .string("action", requireNotNull(change.volumeAction)).apply {
                 if (change.action == DockerResourceAction.CreateVolume) raw("labels", JSONArray(change.labels).toString())
             }
@@ -253,17 +253,20 @@ object DockerResourceValidation {
         !change.force && change.driver == null && change.container == null && change.labels.isEmpty()
     fun volume(change: DockerResourceChange): Boolean {
         if (change.force || change.container != null) return false
+        val driver = change.driver ?: return false
+        if (driver.length !in 1..128 || !driver.matches(Regex("[A-Za-z0-9][A-Za-z0-9_.-]*(?::[A-Za-z0-9][A-Za-z0-9_.-]*)?")) ||
+            (driver != "local" && driver.substringBefore(':').equals("local", ignoreCase = true))) return false
         val name = change.value ?: change.target ?: return false
         if (!name.matches(Regex("[A-Za-z0-9][A-Za-z0-9_.-]{1,127}"))) return false
         return when (change.action) {
             DockerResourceAction.CreateVolume -> {
                 val keys = mutableSetOf("io.relaxkonos.volume-instance")
-                change.driver == "local" && change.target == null && labels(change.labels) && change.labels.all {
+                change.target == null && labels(change.labels) && change.labels.all {
                     val key = it.substringBefore('=')
                     key.isNotBlank() && key == key.trim() && it.none(Char::isISOControl) && keys.add(key.lowercase())
                 }
             }
-            DockerResourceAction.DeleteVolume -> change.driver == null && change.value == null && change.labels.isEmpty()
+            DockerResourceAction.DeleteVolume -> change.value == null && change.labels.isEmpty()
             else -> false
         }
     }
