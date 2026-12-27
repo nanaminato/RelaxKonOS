@@ -33,6 +33,7 @@ internal sealed class DatabaseObservationChecks : IDatabaseObservationSource
 
     internal static async Task RunAsync()
     {
+        await DatabaseMaintenanceEvidenceChecks.RunAsync();
         var source = new DatabaseObservationChecks();
         var observer = new DatabaseObserver(source);
         var scope = new ObservationScope("host-1", Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),

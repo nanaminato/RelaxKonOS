@@ -29,7 +29,8 @@ internal sealed class HostDatabaseObservationSource(
             status = native.Status;
             candidates.AddRange(native.Candidates);
             issues.AddRange(native.Issues);
-            await EnrichLinuxMaintenanceEvidenceAsync(engine, candidates, ct);
+            if (queryHost != null && !await LinuxDatabaseMaintenance.EnrichAsync(queryHost, engine, candidates, ct))
+                issues.Add(new(sourceId, "database.maintenanceUnavailable", true));
         }
         else if (OperatingSystem.IsWindows())
         {
@@ -59,58 +60,6 @@ internal sealed class HostDatabaseObservationSource(
         }
 
         return new(status, candidates, issues);
-    }
-
-    private async Task EnrichLinuxMaintenanceEvidenceAsync(
-        DatabaseEngineKind engine, List<DatabaseNativeCandidate> candidates, CancellationToken ct)
-    {
-        if (queryHost == null || candidates.Count == 0) return;
-        try
-        {
-            if (engine == DatabaseEngineKind.PostgreSql)
-            {
-                var state = await queryHost.ReadPostgreSqlAsync(null, ct);
-                if (!state.Supported || state.InstanceId is null) return;
-                for (var i = 0; i < candidates.Count; i++)
-                {
-                    if (candidates[i].Source == DatabaseInstanceSource.NativeService &&
-                        state.Version != null && candidates[i].Version == state.Version.Split('.')[0])
-                    {
-                        candidates[i] = candidates[i] with
-                        {
-                            MaintenanceEvidence = state.PendingOperationId == null
-                                ? DatabaseMaintenanceEvidence.Verified
-                                : DatabaseMaintenanceEvidence.Unavailable,
-                            BackupState = state.BackupSchedule is { Enabled: true }
-                                ? DatabaseBackupState.Scheduled
-                                : candidates[i].BackupState
-                        };
-                    }
-                }
-            }
-            else if (engine == DatabaseEngineKind.MySql)
-            {
-                var state = await queryHost.ReadMySqlAsync(ct);
-                if (!state.Supported || state.InstanceId is null) return;
-                for (var i = 0; i < candidates.Count; i++)
-                {
-                    if (candidates[i].Source == DatabaseInstanceSource.NativeService)
-                    {
-                        candidates[i] = candidates[i] with
-                        {
-                            Version = state.Version ?? candidates[i].Version,
-                            MaintenanceEvidence = state.PendingOperationId == null
-                                ? DatabaseMaintenanceEvidence.Verified
-                                : DatabaseMaintenanceEvidence.Unavailable
-                        };
-                    }
-                }
-            }
-        }
-        catch (Exception e) when (e is IOException or System.TimeoutException or InvalidOperationException)
-        {
-            // Helper unavailability must never hide natively discovered services.
-        }
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]

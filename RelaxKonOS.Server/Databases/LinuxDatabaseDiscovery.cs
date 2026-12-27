@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
+using RelaxKonOS.ManagedRuntimes.MySql;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Databases;
 
@@ -31,20 +32,45 @@ internal static class LinuxDatabaseDiscovery
         var candidates = new List<DatabaseNativeCandidate>();
         var issues = new List<ObservationIssue>();
         const string root = "/etc/postgresql";
-        if (!Directory.Exists(root))
-            return new(ObservationSourceStatus.Succeeded, candidates, issues);
-
         try
         {
-            foreach (var majorDir in Directory.EnumerateDirectories(root).OrderBy(x => x, StringComparer.Ordinal).Take(32))
+            FileAttributes rootAttributes;
+            try { rootAttributes = File.GetAttributes(root); }
+            catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return new(ObservationSourceStatus.Succeeded, candidates, issues);
+            }
+            if (rootAttributes.HasFlag(FileAttributes.ReparsePoint)) throw new IOException();
+            IEnumerable<string> Directories(string path)
+            {
+                var entries = Directory.EnumerateDirectories(path).Order(StringComparer.Ordinal).Take(33).ToArray();
+                if (entries.Length > 32 && !issues.Any(i => i.Code == "database.discoveryTruncated"))
+                    issues.Add(new(sourceId, "database.discoveryTruncated", false));
+                foreach (var entry in entries.Take(32))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if ((File.GetAttributes(entry) & FileAttributes.ReparsePoint) != 0)
+                    {
+                        issues.Add(new(sourceId, "database.linkedDirectory", false));
+                        continue;
+                    }
+                    yield return entry;
+                }
+            }
+            foreach (var majorDir in Directories(root))
             {
                 var major = Path.GetFileName(majorDir);
                 if (string.IsNullOrWhiteSpace(major) || !major.All(char.IsAsciiDigit)) continue;
-                foreach (var clusterDir in Directory.EnumerateDirectories(majorDir).OrderBy(x => x, StringComparer.Ordinal).Take(32))
+                foreach (var clusterDir in Directories(majorDir))
                 {
                     var cluster = Path.GetFileName(clusterDir);
                     if (string.IsNullOrWhiteSpace(cluster) || !cluster.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
                         continue;
+                    if ($"PostgreSQL {major} ({cluster})".Length > 128)
+                    {
+                        issues.Add(new(sourceId, "database.nameTooLong", false));
+                        continue;
+                    }
                     var unit = $"postgresql@{major}-{cluster}.service";
                     var state = await QuerySystemdStateAsync(unit, ct);
                     var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"pg:{major}:{cluster}:{state}")));
@@ -80,22 +106,40 @@ internal static class LinuxDatabaseDiscovery
         var candidates = new List<DatabaseNativeCandidate>();
         var issues = new List<ObservationIssue>();
         var hasConfig = Directory.Exists("/etc/mysql");
-        var state = await QuerySystemdStateAsync("mysql.service", ct);
-        if (state == DatabaseServiceState.Unknown && !hasConfig)
-            return new(ObservationSourceStatus.Succeeded, candidates, issues);
-
-        var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"mysql:default:{hasConfig}:{state}")));
-        candidates.Add(new(
-            DatabaseEngineKind.MySql,
-            DatabaseInstanceSource.NativeService,
-            "linux/mysql/mysql.service",
-            "MySQL (mysql.service)",
-            null,
-            state,
-            DatabaseCredentialState.Missing,
-            DatabaseMaintenanceEvidence.None,
-            DatabaseBackupState.None,
-            fingerprint));
+        async Task Add(string unit, bool includeUnknown)
+        {
+            var state = await QuerySystemdStateAsync(unit, ct);
+            if (state == DatabaseServiceState.Unknown && !includeUnknown) return;
+            var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"mysql:{unit}:{hasConfig}:{state}")));
+            candidates.Add(new(
+                DatabaseEngineKind.MySql, DatabaseInstanceSource.NativeService,
+                $"linux/mysql/{unit}", $"MySQL ({unit})", null, state,
+                DatabaseCredentialState.Missing, DatabaseMaintenanceEvidence.None, DatabaseBackupState.None, fingerprint));
+        }
+        await Add("mysql.service", hasConfig);
+        try
+        {
+            // Discover the installed unit even when the Helper or its ledger is missing.
+            foreach (var path in Directory.EnumerateFiles("/etc/systemd/system", "relaxkonos-mysql-*.service")
+                         .Order(StringComparer.Ordinal))
+            {
+                ct.ThrowIfCancellationRequested();
+                var unit = Path.GetFileName(path);
+                if (!Guid.TryParseExact(unit["relaxkonos-mysql-".Length..^".service".Length], "N", out var id) ||
+                    id == Guid.Empty || unit != MySqlBootstrapPolicy.Plan(id).ServiceName) continue;
+                if (candidates.Count >= 32)
+                {
+                    issues.Add(new(sourceId, "database.discoveryTruncated", false));
+                    break;
+                }
+                await Add(unit, true);
+            }
+        }
+        catch (DirectoryNotFoundException) { }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            issues.Add(new(sourceId, "database.unitDiscoveryUnavailable", true));
+        }
         return new(ObservationSourceStatus.Succeeded, candidates, issues);
     }
 
@@ -142,6 +186,7 @@ internal static class LinuxDatabaseDiscovery
             await load.WaitForExitAsync(timeout.Token);
             return output == "loaded" ? DatabaseServiceState.Stopped : DatabaseServiceState.Unknown;
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception or OperationCanceledException)
         {
             return DatabaseServiceState.Unavailable;

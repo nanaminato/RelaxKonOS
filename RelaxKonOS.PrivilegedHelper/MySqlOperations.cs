@@ -33,6 +33,8 @@ public static partial class PrivilegedOperationExecutor
         await MyGate.WaitAsync();
         try
         {
+            if (request.MySql is null)
+                return await MyObserveReadOnly(request.OperationId!.Value);
             PgNoLinks(MyRoot);
             Directory.CreateDirectory(MyRoot, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             if ((await PgRun("/usr/bin/stat", ["-c", "%u:%a", MyRoot])).Output.Trim() != "0:700")
@@ -42,18 +44,8 @@ public static partial class PrivilegedOperationExecutor
             var path = MyRoot + "/state.json";
             PgNoLinks(path);
             LinuxDirectorySync.Flush(MyRoot);
-            if (File.Exists(path) && new FileInfo(path).Length > 2_097_152) throw new PgFailure("database.state_invalid");
-            var ledger = File.Exists(path)
-                ? JsonSerializer.Deserialize<MyLedger>(File.ReadAllBytes(path), PgJson) ?? throw new PgFailure("database.state_invalid")
-                : new MyLedger(1, false, null, null, []);
-            if (ledger.Revision < 1 || ledger.Instance == Guid.Empty || ledger.Instance is not null && !ledger.Installed && !ledger.Retained
-                || MySqlMaintenancePolicy.Artifacts(ledger.Version) is null
-                || ledger.Receipts is null || ledger.Pending is { } saved &&
-                (saved.Id == Guid.Empty || !saved.Request.Valid || saved.Request.Action is null))
-                throw new PgFailure("database.state_invalid");
+            var ledger = MyReadLedger(path);
             var id = request.OperationId!.Value;
-            if (request.MySql is null)
-                return MyReply(await MyObserve(ledger, id));
             var intent = request.MySql;
             if (!intent.Valid || (request.MySqlSecrets is not null || request.MySqlTls is not null) && intent.Account is null && intent.Remote is null && intent.RecoverOperationId is null) throw new PgFailure("database.request_invalid");
             if (ledger.Receipts.TryGetValue(id, out var committed))
@@ -119,7 +111,7 @@ public static partial class PrivilegedOperationExecutor
             }
             return MyReply(await MyObserve(ledger, intent.RecoverOperationId ?? id));
         }
-        catch (Exception error) when (error is PgFailure or IOException or UnauthorizedAccessException
+        catch (Exception error) when (error is PgFailure or IOException or InvalidDataException or UnauthorizedAccessException
                                           or JsonException or HttpRequestException or InvalidOperationException or OperationCanceledException
                                           or System.ComponentModel.Win32Exception)
         {
@@ -127,6 +119,41 @@ public static partial class PrivilegedOperationExecutor
                 ProblemCode: PrivilegedProblemCode.RecoveryRequired);
         }
         finally { MyGate.Release(); }
+    }
+
+    private static MyLedger MyReadLedger(string path)
+    {
+        if (File.Exists(path) && new FileInfo(path).Length > 2_097_152) throw new PgFailure("database.state_invalid");
+        var ledger = File.Exists(path)
+            ? JsonSerializer.Deserialize<MyLedger>(File.ReadAllBytes(path), PgJson) ?? throw new PgFailure("database.state_invalid")
+            : new MyLedger(1, false, null, null, []);
+        if (ledger.Revision < 1 || ledger.Instance == Guid.Empty || ledger.Instance is not null && !ledger.Installed && !ledger.Retained
+            || MySqlMaintenancePolicy.Artifacts(ledger.Version) is null
+            || ledger.Receipts is null || ledger.Pending is { } saved &&
+            (saved.Id == Guid.Empty || !saved.Request.Valid || saved.Request.Action is null))
+            throw new PgFailure("database.state_invalid");
+        return ledger;
+    }
+
+    private static async Task<PrivilegedOperationResult> MyObserveReadOnly(Guid operation)
+    {
+        const string path = MyRoot + "/state.json";
+        PgNoLinks(MyRoot);
+        var present = ReadOnlyControlGate.Exists(MyRoot);
+        async Task VerifyRoot()
+        {
+            PgNoLinks(MyRoot);
+            if (present != ReadOnlyControlGate.Exists(MyRoot) || present &&
+                (!Directory.Exists(MyRoot) || (await PgRun("/usr/bin/stat", ["-c", "%u:%a", MyRoot])).Output.Trim() != "0:700"))
+                throw new PgFailure("database.state_untrusted");
+        }
+        await VerifyRoot();
+        using var gate = new ReadOnlyControlGate(MyRoot + "/lock",
+            () => ReadOnlyControlGate.Exists(path) ? [path] : [], PgNoLinks, 2_097_152);
+        var state = await MyObserve(MyReadLedger(path), operation);
+        await VerifyRoot();
+        gate.Verify();
+        return MyReply(state);
     }
 
     private static MyLedger MySave(MyLedger ledger)
