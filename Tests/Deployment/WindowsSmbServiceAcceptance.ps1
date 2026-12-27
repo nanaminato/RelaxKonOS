@@ -1,0 +1,424 @@
+#requires -Version 7.4
+#requires -RunAsAdministrator
+# Use only on a disposable Windows system install with no ordinary shares.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][ValidatePattern('^rki-[0-9a-f]{32}$')][string]$ExpectedInstallationId,
+    [switch]$ExerciseManagement,
+    [switch]$ConfirmPurgeAndReinstall,
+    [string]$BundlePath,
+    [switch]$ConfirmMachineChanges
+)
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$record = Get-Content -Raw -LiteralPath "$env:ProgramData\RelaxKonOS\install-state.json" | ConvertFrom-Json
+if (!$ConfirmMachineChanges -or !$record.installed -or $record.mode -cne 'windowsSystem' -or
+    $record.installationId -cne $ExpectedInstallationId -or
+    $record.dataRoot -ne "$env:ProgramData\RelaxKonOS" -or
+    $record.listenUrl -cnotmatch '^http://127\.0\.0\.1:([0-9]{4,5})$') {
+    throw 'Expected the selected loopback system installation.'
+}
+$port = [int]$Matches[1]
+$headers = @{}
+$smb = 'file-services/smb'
+$base = "http://127.0.0.1:$Port/api/v1.0"
+function Assert-FixtureServer {
+    $server = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'"
+    $helper = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSPrivilegedHelper'"
+    $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $Port)
+    if ($server.State -ne 'Running' -or $helper.State -ne 'Running' -or $helper.StartName -ne 'LocalSystem' -or
+        $listeners.Count -eq 0 -or @($listeners | Where-Object {
+            $_.LocalAddress -notin '127.0.0.1','::1' -or $_.OwningProcess -ne $server.ProcessId
+        }).Count) {
+        throw 'Expected an isolated loopback system installation with the intended listener.'
+    }
+    return $server.ProcessId
+}
+$initialPid = Assert-FixtureServer
+if (Get-SmbShare | Where-Object { -not $_.Special }) { throw 'Expected no ordinary shares.' }
+if ($ConfirmPurgeAndReinstall) {
+    if (!$ExerciseManagement -or !$BundlePath -or $record.installRoot -ne "$env:ProgramFiles\RelaxKonOS") {
+        throw 'Purge requires the default system roots, management test and matching extracted bundle.'
+    }
+    $BundlePath = (Get-Item -LiteralPath $BundlePath).FullName
+    $installer = Join-Path $BundlePath 'deployment\bootstrap\Install-RelaxKonOS.ps1'
+    $uninstaller = Join-Path $BundlePath 'deployment\bootstrap\Uninstall-RelaxKonOS.ps1'
+    if (!(Test-Path -LiteralPath $installer -PathType Leaf) -or !(Test-Path -LiteralPath $uninstaller -PathType Leaf)) {
+        throw 'Bootstrap scripts missing.'
+    }
+}
+
+function Invoke-FixtureRequest([string]$Route, $Body = $null, [int]$Expected = 200, [string]$Problem = '') {
+    $options = @{ Uri="$base/$Route"; Headers=$headers; TimeoutSec=30; NoProxy=$true
+        SkipHttpErrorCheck=$true; MaximumRedirection=0 }
+    if ($null -ne $Body) {
+        $options.Method = 'Post'
+        $options.ContentType = 'application/json'
+        $options.Body = ConvertTo-Json $Body -Depth 14 -Compress
+    }
+    $response = Invoke-WebRequest @options
+    $json = [Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray())
+    if ($response.StatusCode -ne $Expected) {
+        $code = ''
+        try { $code = ($json | ConvertFrom-Json).problemCode } catch {}
+        if ($code -cnotmatch '^[a-z0-9._-]{1,90}$') { $code = '' }
+        throw "Unexpected HTTP status at $($Route.Split('/')[-1]) $($response.StatusCode) expected $Expected $code"
+    }
+    if ($Problem) {
+        $reason = ($json | ConvertFrom-Json).problemCode
+        if ($reason -cnotmatch '^[a-z0-9._-]{1,90}$') { throw "Missing denial reason at HTTP $Expected." }
+        if ($reason -cne $Problem) { throw "Unexpected denial reason $reason." }
+    }
+    if ($Expected -eq 200 -and $Route.StartsWith("$smb/") -and
+        ($response.Headers['Cache-Control'] -join ',') -notmatch 'no-store') { throw 'Missing cache protection.' }
+    if ($Expected -eq 200) { return ConvertFrom-Json -InputObject $json }
+}
+
+function Connect-FixtureUser([string]$Device = 'SMB acceptance') {
+    $headers.Clear()
+    Invoke-FixtureRequest "$smb/shares" $null 401
+    $login = Invoke-FixtureRequest 'auth/login' @{ identifier=$Credential.UserName
+        password=$Credential.GetNetworkCredential().Password; clientPlatform='windows'
+        deviceName=$Device; clientVersion='1.0.0' }
+    if (!$login.tokens.accessToken) { throw 'Login did not issue a token.' }
+    if (!$login.executionEligibility.available -or $login.assignedRole -ne 'controller') { throw 'Expected controller with user execution.' }
+    $headers.Authorization = 'Bearer ' + $login.tokens.accessToken
+    return $login.tokens.refreshToken
+}
+
+function Get-FixtureShare {
+    $inventory = Invoke-FixtureRequest "$smb/shares"
+    if ($inventory.summary.outcome -ne 'complete' -or $inventory.items.Count -ne 1) { throw 'Incomplete inventory.' }
+    $item = $inventory.items[0]
+    if ($item.ownership -ne 'recorded' -or !$item.resource.value.managed -or
+        $item.resource.value.drifted -or $item.resource.value.name -cne $name -or
+        $item.resource.value.path -cne $directory) { throw 'Unexpected managed share evidence.' }
+    return $item.resource
+}
+
+function Submit-FixtureIntent([string]$Route, $Intent, [string]$Stage) {
+    $review = Invoke-FixtureRequest "$Route/preview" $Intent
+    if ($review.apply.availability -ne 'requiresConfirmation' -or $review.apply.reasonCode -ne 'host_elevation' -or
+        !$review.reviewId -or $review.blockers.Count) { throw 'Review was blocked.' }
+    $request = @{operationId=[guid]::NewGuid().ToString('D');reviewId=$review.reviewId;intent=$Intent}
+    if (!$ExerciseManagement) {
+        Invoke-FixtureRequest "$Route/apply" $request 403 'file-services.smb.elevation_required'
+        Invoke-FixtureRequest "$smb/operations/$($request.operationId)" $null 404
+        return
+    }
+    $result = Invoke-FixtureRequest "$Route/apply" $request
+    if ($result.operationId -ne $request.operationId -or !$result.nativeCommitted -or $result.stage -ne $Stage -or
+        $result.verificationState -ne $Stage -or $result.ledgerState -ne 'recorded' -or $result.auditState -ne 'recorded') {
+        $exists = [bool](Get-SmbShare | Where-Object Name -eq $name)
+        throw "Native row $exists for $($request.operationId). Unverified write $($result.stage) $($result.verificationState) $($result.ledgerState) $($result.auditState)"
+    }
+    $again = Invoke-FixtureRequest "$Route/apply" $request
+    if ($again.operationId -ne $result.operationId -or $again.stage -ne $result.stage) { throw 'Replay mismatch.' }
+    $receipts.Add($result)
+    Write-Output "PASS operation $($result.operationId) $($result.stage), recorded ledger and audit, replay matched"
+}
+
+function New-CreationIntent {
+    $context = Invoke-FixtureRequest "$shares/creation-context" @{ name=$name; path=$directory }
+    return @{kind='create';parentRef=$context.parentRef;expectedRevision=$context.expectedRevision
+        creation=@{directoryRef=$context.directoryRef;name=$name;description='RK original';readOnly=$true
+            enabled=$true;guestAllowed=$false;permissions=@(@{principal=$sid;access='read'})}}
+}
+
+function Assert-NoPending {
+    if (@(Invoke-FixtureRequest "$smb/operations/pending").Count) { throw "Unexpected pending operation." }
+}
+
+function Assert-FixtureAccess([bool]$Writable, [string]$MarkerHash = '') {
+    $drive = 'SMB' + [guid]::NewGuid().ToString('N')
+    $root = "\\localhost\$name"
+    $probe = Join-Path $directory "$drive.bin"
+    $remote = "$root\$drive.bin"
+    $sample = [Security.Cryptography.RandomNumberGenerator]::GetBytes(64)
+    $replacement = [Security.Cryptography.RandomNumberGenerator]::GetBytes(64)
+    $localUser = [pscredential]::new("$env:COMPUTERNAME\$($Credential.UserName)", $Credential.Password)
+    if (Test-Path -LiteralPath $probe) { throw 'Fixture file already present.' }
+    [IO.File]::WriteAllBytes($probe, $sample)
+    try {
+        $null = New-PSDrive -Name $drive -PSProvider FileSystem -Root $root -Credential $localUser -Scope Local
+        try {
+            if ((Get-FileHash -LiteralPath $remote).Hash -ne (Get-FileHash -LiteralPath $probe).Hash) {
+                throw 'SMB read mismatch.'
+            }
+            if ($MarkerHash -and (Get-FileHash -LiteralPath "$root\marker.bin").Hash -cne $MarkerHash) {
+                throw 'Existing SMB data changed.'
+            }
+            $denied = $false
+            try { [IO.File]::WriteAllBytes($remote, $replacement) }
+            catch [UnauthorizedAccessException] { $denied = $true }
+            $expected = if ($Writable) { $replacement } else { $sample }
+            $expectedHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([byte[]]$expected))
+            if ($denied -eq $Writable -or (Get-FileHash -LiteralPath $probe).Hash -ne $expectedHash) {
+                throw "Unexpected effective SMB access. Expected writable $Writable."
+            }
+            Write-Output "PASS loopback SMB read and verified writable=$Writable."
+        } finally { Remove-PSDrive -Name $drive -Scope Local }
+    } finally {
+        if ((Get-Item -LiteralPath $probe).Attributes -band [IO.FileAttributes]::ReparsePoint -or
+            (Get-FileHash -LiteralPath $probe).Hash -notin @(
+                [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($sample))
+                [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($replacement))
+            )) { throw 'Probe changed externally.' }
+        Remove-Item -LiteralPath $probe
+    }
+}
+
+function Assert-ControllerHandoff {
+    $first = $headers.Authorization
+    try {
+        $nextRefresh = Connect-FixtureUser 'SMB second session'
+        $next = $headers.Authorization
+        try {
+            $latest = Get-FixtureShare
+            if ($latest.resourceKey -eq $original.resourceKey -or $latest.revision -ne $original.revision) {
+                throw 'Session binding or cross-session revision mismatch.'
+            }
+            Invoke-FixtureRequest "$shares/$($original.resourceKey)/permissions" $null 404
+            $permissions = Invoke-FixtureRequest "$shares/$($latest.resourceKey)/permissions"
+            if (!$permissions.permissionRevision) { throw 'New session has no permission evidence.' }
+            $headers.Authorization = $first
+            $null = Get-FixtureShare
+            Invoke-FixtureRequest "$shares/creation-context" @{name=$name;path=$directory} 403
+            Invoke-FixtureRequest "$smb/operations/$($receipts[0].operationId)" $null 403
+            Write-Output 'PASS new controller sees same revision, old references rejected, old session read only.'
+        } finally {
+            $headers.Authorization = $next
+            Invoke-FixtureRequest 'auth/logout' @{refreshToken=$nextRefresh} 204
+        }
+    } finally { $headers.Authorization = $first }
+}
+
+function Assert-DetachedShare {
+    $options = @{ Mode='windowsSystem'; Language='en-US'; NonInteractive=$true; InstallRoot=$record.installRoot
+        DataRoot=$record.dataRoot; ExpectedInstallationId=$ExpectedInstallationId }
+    $snapshot = Get-SmbShare -Name $name
+    $servicePid = (Get-CimInstance Win32_Service -Filter "Name='LanmanServer'").ProcessId
+    if (!$servicePid -or $snapshot.Path -cne $directory -or $initialPid -ne (Assert-FixtureServer)) {
+        throw 'Installation or share changed.'
+    }
+    try {
+        & $uninstaller @options -RemoveComponents 'smb' *> $null
+        throw 'Unexpected SMB removal.'
+    } catch {
+        if ($_.Exception.Message -cne 'deployment.smb_references_unknown') { throw }
+    }
+    if ($initialPid -ne (Assert-FixtureServer)) { throw 'Unexpected restart after rejected SMB removal.' }
+    Write-Output 'PASS explicit SMB removal refused before stopping Server.'
+    $marker = Join-Path $directory 'marker.bin'
+    if (Test-Path -LiteralPath $marker) { throw 'Unexpected existing marker.' }
+    [IO.File]::WriteAllBytes($marker, [Security.Cryptography.RandomNumberGenerator]::GetBytes(128))
+    $hash = (Get-FileHash -LiteralPath $marker).Hash
+    try {
+        Assert-FixtureAccess $false $hash
+        $lines = @(& $uninstaller @options -RemoveData -ConfirmRemoveData *>&1 |
+            Where-Object { "$_".StartsWith('uninstall-execution ') })
+        if ($lines.Count -ne 1) { throw 'Missing purge receipt.' }
+        $receipt = "$($lines[0])".Substring('uninstall-execution '.Length) | ConvertFrom-Json
+        if (!$receipt.succeeded -or $receipt.failed.Count -or $receipt.completed[-1].targetId -ne 'platform.data' -or
+            (Test-Path -LiteralPath $record.installRoot) -or (Test-Path -LiteralPath $record.dataRoot) -or
+            (Get-Service -Name 'RelaxKonOS*' -ErrorAction SilentlyContinue)) { throw 'Incomplete purge.' }
+        Write-Output "PASS purge $($receipt.planId) completed $($receipt.completed.Count) steps."
+        $live = Get-SmbShare -Name $name
+        if ((Get-CimInstance Win32_Service -Filter "Name='LanmanServer'").ProcessId -ne $servicePid -or
+            $live.Path -cne $directory -or $live.SecurityDescriptor -cne $snapshot.SecurityDescriptor -or
+            $live.Description -cne $snapshot.Description -or $before -cne (Get-Acl -LiteralPath $directory).Sddl) {
+            throw 'Native share, service or directory changed.'
+        }
+        Assert-FixtureAccess $false $hash
+        Write-Output 'PASS unchanged LanmanServer, share descriptor, directory ACL and marker over SMB after purge.'
+        & $installer -Mode windowsSystem -Language en-US -NonInteractive -BundlePath $BundlePath -ServerPort $port -NetworkProfile local -CertificateMode none -GuardianEnabled true -AutoStart true *> $null
+        $fresh = Get-Content -Raw -LiteralPath "$env:ProgramData\RelaxKonOS\install-state.json" | ConvertFrom-Json
+        if (!$fresh.installed -or $fresh.mode -cne 'windowsSystem' -or $fresh.version -cne $record.version -or
+            $fresh.installationId -cnotmatch '^rki-[0-9a-f]{32}$' -or $fresh.installationId -eq $ExpectedInstallationId -or
+            $fresh.listenUrl -cne $record.listenUrl) { throw 'Unexpected fresh installation.' }
+        $null = Assert-FixtureServer
+        Write-Output "PASS new installation $($fresh.installationId)."
+        $newRefresh = Connect-FixtureUser 'SMB after purge'
+        try {
+            $inventory = Invoke-FixtureRequest "$smb/shares"
+            $item = $inventory.items[0]
+            if ($inventory.summary.outcome -ne 'complete' -or $inventory.items.Count -ne 1 -or
+                $item.ownership -cne 'noRecord' -or $item.resource.value.managed -or $item.resource.value.drifted -or
+                $item.resource.value.name -cne $name -or $item.resource.value.path -cne $directory -or
+                $item.resource.revision -cne $original.revision) { throw 'Fresh installation adopted or lost the share.' }
+            Invoke-FixtureRequest "$smb/operations/$($receipts[0].operationId)" $null 404
+            Assert-NoPending
+            Assert-FixtureAccess $false $hash
+            Write-Output 'PASS external share rediscovered unchanged without ownership or old receipt, original bytes readable.'
+        } finally { Invoke-FixtureRequest 'auth/logout' @{refreshToken=$newRefresh} 204 }
+    } finally {
+        if ((Get-FileHash -LiteralPath $marker).Hash -cne $hash -or
+            (Get-Item -LiteralPath $marker).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Marker changed.' }
+        Remove-Item -LiteralPath $marker
+    }
+}
+
+function Invoke-ShareChecks([pscredential]$Credential) {
+    $refresh = Connect-FixtureUser
+    $initial = Invoke-FixtureRequest "$smb/shares"
+    if ($initial.summary.outcome -ne 'complete' -or $initial.items.Count -ne 0) {
+        throw "Expected a complete empty inventory $($initial.summary.outcome)"
+    }
+    Write-Output 'PASS authenticated Windows SMB inventory, empty native and ownership sources.'
+
+    $account = Get-LocalUser -Name $Credential.UserName
+    $sid = $account.SID.Value
+    $name = 'RKApi' + [guid]::NewGuid().ToString('N')
+    $directory = Join-Path 'C:\' $name
+    $receipts = [Collections.Generic.List[object]]::new()
+    $fixture = New-Item -ItemType Directory -Path $directory
+    try {
+        $acl = Get-Acl -LiteralPath $directory
+        $acl.SetAccessRuleProtection($true, $false)
+        foreach ($id in @($account.SID, [Security.Principal.WindowsIdentity]::GetCurrent().User) | Select-Object -Unique) {
+            $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+                $id, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+        }
+        Set-Acl -LiteralPath $directory -AclObject $acl
+        $shares = "$smb/shares"
+        $denied = New-CreationIntent
+        $blocked = Invoke-FixtureRequest "$shares/preview" $denied
+        if ($blocked.apply.availability -ne 'denied' -or
+            'creation_publication_unverified' -notin $blocked.blockers -or (Get-SmbShare | Where-Object Name -eq $name)) {
+            throw "Inaccessible service path was not blocked at preview ($($blocked.apply.availability))."
+        }
+        Assert-NoPending
+        Write-Output 'PASS service directory access denied before reservation.'
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+            [Security.Principal.SecurityIdentifier]::new('S-1-5-18'), 'ReadAndExecute', 'None', 'None', 'Allow'))
+        Set-Acl -LiteralPath $directory -AclObject $acl
+        $before = (Get-Acl -LiteralPath $directory).Sddl
+        $intent = New-CreationIntent
+        Submit-FixtureIntent $shares $intent 'configurationOnly'
+        if (!$ExerciseManagement) {
+            if (Get-SmbShare | Where-Object { !$_.Special }) { throw 'Unauthorized creation.' }
+            Assert-NoPending
+            Write-Output 'PASS ordinary account reviewed creation but elevation denial left no share or receipt'
+            return
+        }
+        Write-Output 'PASS reviewed creation, audit, ownership and replay.'
+        $created = Get-FixtureShare
+        $patch = @{kind='patch';shareRef=$created.resourceKey;expectedRevision=$created.revision
+            patch=@{description='RK managed'}}
+        Submit-FixtureIntent $shares $patch 'verified'
+        $patched = Get-FixtureShare
+        if ($patched.value.description -cne 'RK managed' -or $created.revision -eq $patched.revision) {
+            throw 'Remark change was not observed.'
+        }
+        Write-Output 'PASS managed remark publication.'
+        Assert-FixtureAccess $false
+        foreach ($from in 'read', 'readWrite') {
+            $to = if ($from -eq 'read') { 'readWrite' } else { 'read' }
+            $current = Get-FixtureShare
+            $route = "$shares/$($current.resourceKey)/permissions"
+            $details = Invoke-FixtureRequest $route
+            $delta = @{expectedRevision=$current.revision;permissionRevision=$details.permissionRevision
+                changes=@(@{sid=$sid;before=$from;after=$to})}
+            Submit-FixtureIntent $route $delta 'configurationOnly'
+            $live = Get-FixtureShare
+            $dacl = [Security.AccessControl.RawSecurityDescriptor]::new((Get-SmbShare -Name $name).SecurityDescriptor).DiscretionaryAcl
+            $mask = if ($to -eq 'read') { 0x00120089 } else { 0x001301bf }
+            if ($live.value.description -cne 'RK managed' -or $dacl.Count -ne 1 -or
+                $dacl[0].SecurityIdentifier -ne $account.SID -or $dacl[0].AceQualifier -ne 'AccessAllowed' -or
+                $dacl[0].AccessMask -ne $mask -or $before -cne (Get-Acl -LiteralPath $directory).Sddl) {
+                throw 'Share or directory security mismatch.'
+            }
+            Assert-FixtureAccess ($to -eq 'readWrite')
+            Write-Output "PASS reviewed permission $from to $to and preserved directory ACL."
+        }
+        if ((Get-FixtureShare).revision -ne $patched.revision) { throw 'Share restoration mismatch.' }
+        foreach ($result in $receipts) {
+            $saved = Invoke-FixtureRequest "$smb/operations/$($result.operationId)"
+            if ($saved.stage -ne $result.stage -or $saved.operationId -ne $result.operationId) { throw 'Receipt mismatch.' }
+        }
+        Write-Output 'PASS original receipt lookup.'
+        $original = Get-FixtureShare
+        $remove = @{kind='removeDefinition';shareRef=$original.resourceKey;expectedRevision=$original.revision}
+        $review = Invoke-FixtureRequest "$shares/preview" $remove
+        if (!$review.directoryPreserved -or $review.apply.availability -ne 'denied' -or
+            'creation_continuity_unverified' -notin $review.blockers) { throw 'Removal was not blocked.' }
+        $operation = [guid]::NewGuid().ToString('D')
+        Invoke-FixtureRequest "$shares/apply" @{operationId=$operation;reviewId=$review.reviewId;intent=$remove} 409
+        Invoke-FixtureRequest "$smb/operations/$operation" $null 404
+        Assert-NoPending
+        if ((Get-FixtureShare).revision -ne $original.revision -or $before -cne (Get-Acl -LiteralPath $directory).Sddl) {
+            throw 'Blocked removal changed the share or directory.'
+        }
+        Write-Output 'PASS removal blocked, no new receipt, unchanged share and directory.'
+        Assert-ControllerHandoff
+        if ($ConfirmPurgeAndReinstall) {
+            Invoke-FixtureRequest 'auth/logout' @{refreshToken=$refresh} 204
+            $refresh = $null
+            $headers.Clear()
+            Assert-DetachedShare
+        }
+    }
+    finally {
+        $actual = Get-SmbShare | Where-Object Name -eq $name
+        if ($actual) {
+            $dacl = [Security.AccessControl.RawSecurityDescriptor]::new($actual.SecurityDescriptor).DiscretionaryAcl
+            if (!$ExerciseManagement -or $actual.Path -cne $directory -or $actual.Description -notin 'RK original','RK managed' -or
+                $dacl.Count -ne 1 -or $dacl[0].SecurityIdentifier -ne $account.SID -or
+                $dacl[0].AceQualifier -ne 'AccessAllowed' -or $dacl[0].AccessMask -notin 0x00120089,0x001301bf -or
+                $before -cne (Get-Acl -LiteralPath $directory).Sddl -or (Get-ChildItem -LiteralPath $directory -Force)) {
+                throw 'Unexpected external change. Inspect test share manually.'
+            }
+            Remove-SmbShare -InputObject $actual -Force -Confirm:$false
+        }
+        if ($fixture.FullName -cne $directory -or $directory -cnotmatch '^C:\\RKApi[a-f0-9]{32}$' -or
+            (Get-Item -LiteralPath $directory).Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) { throw 'Path changed.' }
+        [IO.Directory]::Delete($directory, $false)
+        Write-Output 'PASS test share and empty directory removed.'
+        if ($refresh) { Invoke-FixtureRequest 'auth/logout' @{refreshToken=$refresh} 204 }
+        $headers.Clear()
+    }
+}
+function Remove-TestIdentity($Account) {
+    $id = $Account.SID
+    $actual = Get-LocalUser -SID $id
+    if ($actual.Name -cne $Account.Name -or $actual.Name -cnotmatch '^rksmb[a-f0-9]{12}$') { throw 'Account changed.' }
+    Disable-LocalUser -SID $id
+    try {
+        $profile = Get-CimInstance Win32_UserProfile -Filter "SID='$($id.Value)'"
+        if ($profile) {
+            $expected = Join-Path "$env:SystemDrive\Users" $Account.Name
+            if ($profile.Special -or $profile.Loaded -or $profile.LocalPath -ne $expected -or
+                (Get-Item -LiteralPath $expected -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw 'Profile ownership uncertain.'
+            }
+            $profile | Remove-CimInstance
+            if ((Test-Path -LiteralPath $expected) -or (Get-CimInstance Win32_UserProfile -Filter "SID='$($id.Value)'")) {
+                throw 'Test profile remains.'
+            }
+        }
+    } finally { Remove-LocalUser -SID $id }
+    if (Get-LocalUser -SID $id -ErrorAction SilentlyContinue) { throw 'Test account remains.' }
+    Write-Output 'PASS removed temporary Windows account and profile'
+}
+
+$testName = 'rksmb' + [guid]::NewGuid().ToString('N').Substring(0,12)
+if (Test-Path -LiteralPath "$env:SystemDrive\Users\$testName") { throw 'Unexpected profile path.' }
+$random = 'Aa1!' + [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(42))
+$secure = ConvertTo-SecureString $random -AsPlainText -Force
+$random = $null
+$testUser = New-LocalUser -Name $testName -Password $secure -AccountExpires (Get-Date).AddMinutes(15)
+try {
+    Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $testUser
+    $credential = [pscredential]::new($testName, $secure)
+    $process = Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -ArgumentList '/d','/c','exit 0' `
+        -Credential $credential -LoadUserProfile -WorkingDirectory $env:SystemRoot -WindowStyle Hidden -Wait -PassThru
+    $profile = Get-CimInstance Win32_UserProfile -Filter "SID='$($testUser.SID.Value)'"
+    if ($process.ExitCode -notin @(0, -1073741502) -or !$profile -or $profile.Special -or
+        $profile.LocalPath -ne "$env:SystemDrive\Users\$testName") { throw 'Profile registration failed.' }
+    if ($ExerciseManagement) { Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $testUser }
+    Invoke-ShareChecks $credential
+} finally {
+    $headers.Clear()
+    $secure.Dispose()
+    Remove-TestIdentity $testUser
+}
