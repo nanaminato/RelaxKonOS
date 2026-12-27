@@ -169,7 +169,7 @@ def apply(submission, expected):
 
 
 def verify_publications(root, marker):
-    global token
+    global token, processes
     folder = root/'conf.d/relaxkonos.d'
     folder.mkdir()
     anchor = root/'conf.d/relaxkonos.conf'
@@ -182,7 +182,7 @@ def verify_publications(root, marker):
     api(base + '/sites', dict(name='retired'), 404)
     endpoint = base + '/publication-records'
     empty = api(endpoint)
-    assert empty['records'] == [] and len(empty['revision']) == 64
+    assert empty['records'] == [] and len(empty['revision']) == 64 and empty['pendingOperationId'] is None
     site = dict(id='published', name='Managed', bindings=[dict(domain='published.example.test', port=18085)],
                 rootPath='/var/www/site')
     intent = dict(expectedRevision=empty['revision'], definition=site)
@@ -190,7 +190,22 @@ def verify_publications(root, marker):
     def plan(change):
         reviewed = api(endpoint + '/preview', change)
         assert reviewed['expectedRevision'] == change['expectedRevision'] and reviewed['siteId'] == 'published'
+        assert str(uuid.UUID(reviewed['operationId'])) == reviewed['operationId']
         return dict(confirmed=True, intent=change, review=reviewed)
+
+    def proof(change):
+        return endpoint + '/operations/' + change['review']['operationId']
+
+    def committed(change):
+        result = api(commit, change)
+        assert result['operationId'] == change['review']['operationId']
+        receipt = api(proof(change))
+        assert receipt == dict(operationId=result['operationId'], outcome='committed', withdrawn=result['withdrawn'],
+                               updatedAt=None if result['withdrawn'] else result['record']['updatedAt'])
+        api('webservers/operations/' + result['operationId'], expected=404)
+        assert api(endpoint)['pendingOperationId'] is None
+        return result
+
     change = plan(intent)
     commit = endpoint + '/commit'
     previous, token = token, None
@@ -225,7 +240,14 @@ def verify_publications(root, marker):
     api(commit, dict(change, intent=dict(intent, definition=dict(site, grantNginxReadAccess=True))), 409)
     config = folder/'published.conf'
     assert not config.exists()
-    result = api(commit, change)
+    api(commit, dict(change, review=dict(change['review'], operationId=str(uuid.uuid4()))), 409)
+    api(commit, dict(change, review={k:v for k,v in change['review'].items() if k != 'operationId'}), 400)
+    api(proof(change), expected=404)
+    result = committed(change)
+    receipt = api(proof(change))
+    token = previous
+    assert api(proof(change)) == receipt
+    token = successor
     assert result['record']['id'] == 'published' and result['withdrawn'] is False
     api(commit, change, 409)
     for _ in range(60):
@@ -244,6 +266,15 @@ def verify_publications(root, marker):
         raise AssertionError('published virtual host unavailable')
     check('managed publication review, ACL tamper rejection, retired routes, HTTP probe and replay refusal')
     snapshot = api(endpoint)
+    interrupt = Path('/opt/nginx-publication-interrupt').exists()
+    if interrupt:
+        stop()
+        processes = start()
+        assert api(proof(change)) == receipt and api(endpoint) == snapshot
+        ledger = data/'webserver-operations.json'
+        text = ledger.read_text()
+        assert all(value not in text for value in (site['rootPath'], 'published.example.test', change['review']['reviewId']))
+        check('managed publication: scoped receipt survived Core and Helper restart, fresh PAM login, no command in ledger')
     record, = snapshot['records']
     assert record == result['record'] and snapshot['revision'] != empty['revision']
     update = dict(expectedRevision=snapshot['revision'], definition=dict(site, expectedUpdatedAt=record['updatedAt'], name='Updated'))
@@ -258,13 +289,58 @@ def verify_publications(root, marker):
     assert config.read_bytes() == edited
     config.write_bytes(pristine)
     update['expectedRevision'] = api(endpoint)['revision']
-    result = api(commit, plan(update))
+    if interrupt:
+        import threading
+        crash = plan(update)
+        lost = []
+        def dispatch():
+            try:
+                api(commit, crash)
+            except (OSError, http.client.HTTPException):
+                lost.append(True)
+        thread = threading.Thread(target=dispatch)
+        thread.start()
+        core, daemon = processes
+        deadline = time.monotonic() + 25
+        while time.monotonic() < deadline and thread.is_alive():
+            if any(row['operationId'] == crash['review']['operationId'] and row['stage'] == 'inProgress'
+                   for row in json.loads(ledger.read_text())):
+                core.kill()
+                break
+            time.sleep(.001)
+        else:
+            raise AssertionError('missed durable admission window')
+        assert core.wait(timeout=10) == -9
+        thread.join(timeout=10)
+        assert lost == [True]
+        daemon.terminate()
+        daemon.wait(timeout=15)
+        processes = start()
+        interrupted = api(proof(crash))
+        assert interrupted == dict(operationId=crash['review']['operationId'], outcome='unconfirmed',
+                                   withdrawn=False, updatedAt=None)
+        blocked = api(endpoint)
+        assert blocked['pendingOperationId'] == interrupted['operationId'] and len(blocked['revision']) == 64
+        assert blocked['records'] == [record] and config.read_bytes() == pristine
+        update['expectedRevision'] = blocked['revision']
+        api(endpoint + '/preview', update, 409)
+        api(commit, crash, 409)
+        acknowledge = proof(crash) + '/acknowledge'
+        approval = dict(confirmed=True, expectedRevision=blocked['revision'])
+        api(acknowledge, dict(approval, confirmed=False), 400)
+        api(acknowledge, dict(approval, expectedRevision='0'*64), 409)
+        assert api(proof(crash)) == interrupted
+        accepted = dict(interrupted, outcome='acknowledged')
+        assert api(acknowledge, approval) == accepted and api(proof(crash)) == accepted
+        assert api(endpoint) == dict(blocked, pendingOperationId=None)
+        check('managed publication: SIGKILL after admission, no replay, disk unchanged, exact revision acknowledgement releases barrier')
+    result = committed(plan(update))
     assert result['record']['name'] == 'Updated'
     snapshot = api(endpoint)
     record, = snapshot['records']
     withdrawal = dict(expectedRevision=snapshot['revision'], withdrawId='published', withdrawUpdatedAt=record['updatedAt'])
     change = plan(withdrawal)
-    assert api(commit, change)['withdrawn'] is True
+    assert committed(change)['withdrawn'] is True
     assert api(endpoint)['records'] == [] and not config.exists() and Path('/var/www/site/probe').read_bytes() == marker
     check('external edit retained, no writable revision on drift, updated publication withdrawn without removing site data')
     subprocess.run(['systemctl', 'stop', 'nginx.service'], check=True, timeout=25)
@@ -382,6 +458,8 @@ server {
     link.unlink()
     (root/'nginx.conf').write_text((root/'nginx.conf').read_text().replace('  include /etc/nginx/sites-enabled/*;\n',''))
     verify_publications(root, site)
+    if Path('/opt/nginx-publication-interrupt').exists():
+        return
     target = root/'conf.d/site.conf'
     target.write_bytes(original)
     target.chmod(0o640)

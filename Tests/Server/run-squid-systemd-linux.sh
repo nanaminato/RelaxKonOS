@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run as root on the Ubuntu test host. Arguments are extracted Ubuntu systemd-nspawn
 # and an installed release directory containing server/ and privileged-helper/.
-# For fixture nginx, use a fresh boot per interruption transport (fourth argument http, https or certificate).
+# For fixture nginx, use a fresh boot per interruption transport (fourth argument http, https, certificate, publication or clients).
 set -euo pipefail
 test "$(id -u)" = 0
 nspawn=$(realpath -- "$1")
@@ -86,6 +86,7 @@ if [[ $fixture == nginx || $fixture == samba ]]; then
         touch "$root/opt/nginx-fixture"
         case ${4:-http} in
             http) ;;
+            publication) touch "$root/opt/nginx-publication-interrupt" ;;
             certificate) touch "$root/opt/nginx-https-interrupt" "$root/opt/nginx-certificate-interrupt" ;;
             https) touch "$root/opt/nginx-https-interrupt" ;;
             clients)

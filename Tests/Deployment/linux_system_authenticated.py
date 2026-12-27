@@ -884,7 +884,11 @@ records = "webservers/retired-check/publication-records"
 api(records + "?unsafe=1", expected=400)
 api(records + "/preview", {"expectedRevision": None}, expected=428)
 api(records + "/commit", {"confirmed": False}, expected=400)
-print("PASS Nginx publication record guards and three retired CRUD routes")
+missing_publication = records + "/operations/11111111-2222-4333-8444-555555555555"
+api(missing_publication, expected=404)
+api(missing_publication + "?unsafe=1", expected=400)
+api(missing_publication + "/acknowledge", {"confirmed": True, "expectedRevision": "0" * 64}, expected=404)
+print("PASS Nginx publication record and receipt guards and three retired CRUD routes")
 native = "webservers/native"
 api(native + "?path=nginx.conf", expected=400)
 instances = api(native)

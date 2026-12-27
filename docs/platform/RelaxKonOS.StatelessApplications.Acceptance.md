@@ -2142,3 +2142,33 @@ Windows 11 Home 虚拟机，从没有预装服务、Nginx 和普通共享的环�
 | 232-nginx-native-only.log | `896c8f38519dc2a2140c269fe3e973cdc5d114a85444d912e0a0e123988e2dca` |
 | 232-nginx-ntfs-validation-only.log | `58ec64615a0ae60fbf0982bd0f5ee24a5b0ff074ad16de9a79eb0fa50323f536` |
 | 232-nginx-windows-reload-only.log | `8202944ff2fd02b736da9d38e0ca5ad31778a7b31927483dd313dc05cc00b29c` |
+
+## 233 版 Nginx 受管发布回执和写入中断核对
+
+实现提交 `07f7cd2b3`。Linux x64 `0.3.0-dev.stateless233` Server 包 SHA-256 为 `f1a3d61d32d3f07aac772638a9ed9e675973ae099ebf058eb5407300094e871d`。协议、Core 路由与共享 Web Server 操作台账均有变化，使用完整 Server 包。
+
+### LinuxSystem
+
+- Ubuntu 26.04 的[独立 systemd 启动环境](../../Tests/Server/run-squid-systemd-linux.sh)使用 `nginx publication` 场景。[检查程序](../../Tests/Server/squid-systemd-live.py)通过非 root Core、PAM、Helper 及真实 Nginx 验证。控制端交接后旧会话只能读取，篡改操作号返回 409，缺失操作号返回 400，拒绝发生在台账受理前。创建成功后核对 HTTP 正文和完整时间，通用任务接口查不到发布编号。Core 与 Helper 重启并重新登录后，原回执和列表与重启前相同。
+- 修改受管文件后无法取得写入修订。恢复原文件后，测试在操作台账首次出现该编号的 `inProgress` 时对隔离 Core 发送 SIGKILL，客户端未收到响应。重新启动后该编号为 `unconfirmed`，发布记录及配置字节未变。预览和旧提交被拒绝。未明确确认返回 400，过期修订返回 409。按本次读取的修订确认后该编号为 `acknowledged`，不计入成功。下一次更新和撤回各自取得 `committed` 回执，内容目录保留。此轮只覆盖写入前的中断，未模拟主机断电、已落盘但未写元数据或已重载但未落回执。
+- [系统版升级](../../Tests/Deployment/linux_system_stateless_acceptance.sh)以 `--upgrade-only` 从 231 升至 233，身份、实例和签名材料保持，健康、定时器、独立服务及清空预检通过。宿主未卸载。[登录检查](../../Tests/Deployment/linux_system_authenticated.py)三次独立 PAM 登录通过权限交接、Docker 交接和主检查，包括不存在的回执与确认入口、额外查询参数、三条旧站点路由拒绝及注销撤权。未在宿主 Nginx 上触发中断。
+
+### LinuxUser
+
+[个人版](../../Tests/Deployment/linux_user_authenticated.py)四轮检查均拒绝九项 Nginx 请求，包括发布回执读取和确认。保留卸载 `uplan-ebae4e9a9d1e4e029f4b8d5d091546d8` 后重装保留身份与状态。清空卸载 `uplan-2b319f4ea631463194a130be23cd70e7` 后使用新身份，独立数据保留。六次 PAM 核对通过。
+
+### 客户端和未验范围
+
+本机服务端 `--nginx-native-only` 验证回执主体与实例隔离、重启、重复提交拒绝、未决阻止清空和矛盾台账拒绝。桌面端 `--websites-only` 通过，包括拒绝不回查、丢失撤回响应后核对同编号与最新列表。Android 三组共 18 项单测通过，设备测试编译成功。此处未使用客户端连接实机执行受管发布。WindowsSystem 与 WindowsUser 此轮未测，个人版仍需非管理员桌面 UAC。
+
+本机 `artifacts` 复核文件如下。
+
+| 日志 | SHA-256 |
+| --- | --- |
+| tls233-1.log | `90e1b3a14a1f0dad581570676f76317375bc42451172ef48c1ffbe0fe3653c47` |
+| upgrade233.log | `6553073bc4fc334c63a0b99bcf862b94ee77ac90abd580ba17042fca66fd3dd8` |
+| auth233.log | `bdfc9bedc6a5e5355bb248f90b27119d8cbb30792dc83a4f5ce8c2a6a4b0c63c` |
+| user233.log | `80fbcb4ae0c1bf983ff5ce8477688e94b10e5f12ade696ea0ef3c9b19f38b086` |
+| native233.log | `896c8f38519dc2a2140c269fe3e973cdc5d114a85444d912e0a0e123988e2dca` |
+| desktop233.log | `939370f0ee538626f6f0c3ac01fa609e1a976816e683510c9ad16a0ab3f22329` |
+| android233.log | `0bfbfb475f612c9f74b6d2e4e3525eec1d3e85ce4639101ed914c2e5919effdd` |

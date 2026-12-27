@@ -174,10 +174,13 @@ for path, body in (
     (native, None), (native + "/discover", {}), (sites, None), (sites + "/preview", intent),
     (sites, dict(operationId=operation, reviewId="nr_" + "0" * 80, intent=intent)),
     (native + "/operations/" + operation, None), ("webservers/fixture/publication-records", None),
+    ("webservers/fixture/publication-records/operations/" + operation, None),
+    ("webservers/fixture/publication-records/operations/" + operation + "/acknowledge",
+     dict(confirmed=True, expectedRevision="0" * 64)),
 ):
     refusal = json.loads(api(path, "GET" if body is None else "POST", body, expected=403))
     assert refusal["type"] == "https://relaxkonos.app/problems/privileged-feature-unavailable"
-print("PASS LinuxUser host mode refused all seven Nginx observation, certificate and receipt requests", flush=True)
+print("PASS LinuxUser host mode refused all nine Nginx observation, certificate and receipt requests", flush=True)
 
 if sys.argv[4] == "transfer":
     fixture = json.loads((work / "transfer.json").read_bytes())
