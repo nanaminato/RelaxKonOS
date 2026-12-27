@@ -9,6 +9,8 @@ namespace RelaxKonOS.Server.Stateless;
 internal sealed class RecordRemovalDriver : IUninstallExecutionDriver
 {
     internal sealed record Selection(string Target, string Owner, string Consequence);
+    internal static readonly Selection Subscription = new("proxy.subscriptions", "relaxkonos.proxy",
+        "Remove the reviewed subscription definition and encrypted source, preserving its profile.");
     internal static readonly Selection Bookmarks = new(BookmarkRemovalReview.Target,
         "relaxkonos.browser", "Remove the reviewed bookmarks of the current account.");
 

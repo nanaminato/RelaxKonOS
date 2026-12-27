@@ -2497,3 +2497,22 @@ Windows 正式接收命令在错误转交密钥下返回 66，标准输出为空
 | usertransfer243.log | `f1f0c90d9fb4edc5cc6fa2fec871c4bf2107354438b4161c7d6e5dab087ed371` |
 | usertransfer243b.log | `d0f0e253514258bacc796cd30d90609015d2e96f74af4d4c0000fbbe6f8cc83d` |
 | user243.log | `26d2f10626fbc9ff2ead098a2c7b5fc1fd142a7487393af80ff012af10ecf8e0` |
+
+## 244 版代理订阅单项移除与回执
+
+因修改 Core 路由、代理服务注册、共享协议和 SQLite 事务，构建完整 linux-x64 Server 包，SHA-256 为 `85c75b5eeb92cf89c35fcff2be12726ba3b372764a68509527fbb149f486f50e`。未替换常驻 Server。
+
+- [本地 HTTP 回归](../../Tests/Server/RelaxKonOS.Server.Tests/SubscriptionRecoveryChecks.cs) 使用 Windows 测试进程和真实 SQLite。初版清除失联订阅时触发行数校验，拆开建表与插入并保留同一事务后通过。覆盖档案改名、激活、确认篡改、跨会话、只读角色、审计不可写、失联清单和移除、未决独立任务、回执冲突回滚、两个并发确认仅一次成功、档案及当前激活项不变。书签共用执行器通过 `--optimization-only` 回归。
+- [Linux 系统版](../../Tests/Server/transfer-systemd-live.py) 使用 Windows 回环发送进程和正式转交命令，Ubuntu 私有 systemd 启动、仅回环网络、非 root Core、Helper 和 PAM。加密转交和停用恢复通过。首次重启后旧计划被拒，订阅 ID 确认错误被拒，新增真实定时授权后评审和确认均返回 409。撤销授权后移除一次，重复提交返回 409，审计有成功及失败记录且不含来源和证明。再次重启、重新登录后订阅仍为空，档案和回执不变。宿主服务 PID 保持不变。
+- [Linux 个人版](../../Tests/Deployment/linux_user_authenticated.py) 使用独立 XDG 环境安装登录，合法目的端密文恢复和八项关联操作均按模式返回 403，包括四个新增接口。已清空测试实例，仅验证禁用边界。
+- Windows 两种安装模式本轮均未作为接收端验证。未验证跨设备撤销。平台卸载不自动移除订阅，仍需逐项评审。
+
+| 本地 artifacts 日志 | SHA-256 |
+| --- | --- |
+| opt244.log | `8ac87c27f3351fc87ff60b401eb1619ea78064d86b5ec9fc17636684e5a7a714` |
+| sub244b.log | `32a876f71ab55607af74b9f6093b1d84dacef1bfe78c5409d73ea935dfbb4285` |
+| host-storage-only-244b.log | `9fa4ae6632a2f3a9685e268b03aeeb0045a8562228d0d781357c2435512e4834` |
+| business-transfer-only-244b.log | `fad2a8c099e3d85b5a7cbf5fdd77ddebb1358cf456f942bf517b6ef1df7e217f` |
+| proxy-configuration-only-244b.log | `f02c0acb7412df1870f58957033e5fe5e90ec89a78873fef6b1182a3220a81ee` |
+| transfer244.log | `5bcec9dc32b5db5c3baa2df0f8c2299c543d0d3d3a1a4506232ffd65b9f451b4` |
+| usertransfer244.log | `142eb75fc690954212c90c48c40547fdc2947fda37977c5cc8f5aea3b420246f` |

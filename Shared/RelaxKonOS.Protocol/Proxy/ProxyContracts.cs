@@ -47,6 +47,9 @@ public static class ProxyProblemCodes
     public const string SystemProxyConflict = "proxy.system_proxy_conflict";
     public const string SubscriptionAuditUnavailable = "proxy.subscription_audit_unavailable";
     public const string SubscriptionRestoreAuditIncomplete = "proxy.subscription_restore_audit_incomplete";
+    public const string SubscriptionRemovalBlocked = "proxy.subscription_removal_blocked";
+    public const string SubscriptionRemovalUnavailable = "proxy.subscription_removal_unavailable";
+    public const string SubscriptionRemovalAuditIncomplete = "proxy.subscription_removal_audit_incomplete";
     public const string SubscriptionRecoveryUnavailable = "proxy.subscription_recovery_unavailable";
     public const string SubscriptionRecoveryConflict = "proxy.subscription_recovery_conflict";
     public const string SubscriptionInvalid = "proxy.subscription_invalid";
@@ -68,6 +71,10 @@ public static class ProxyApiRoutes
     public const string SubscriptionPattern = "/subscriptions/{subscriptionId:guid}";
     public const string SubscriptionBackupPattern = "/subscriptions/{subscriptionId:guid}/backup";
     public const string SubscriptionRestore = Subscriptions + "/restore";
+    public const string SubscriptionOrphans = Subscriptions + "/removal/orphans";
+    public const string SubscriptionRemovalReviewPattern = SubscriptionPattern + "/removal/review";
+    public const string SubscriptionRemovalApplyPattern = SubscriptionPattern + "/removal/apply";
+    public const string SubscriptionRemovalReceipts = Subscriptions + "/removal/receipts";
     public const string SubscriptionRefreshPattern = "/subscriptions/{subscriptionId:guid}/refresh";
     public const string SubscriptionContentPattern = "/subscriptions/{subscriptionId:guid}/content";
     public const string SubscriptionActivatePattern = "/subscriptions/{subscriptionId:guid}/activate";
@@ -172,6 +179,21 @@ public sealed record RestoreProxySubscriptionRequest(byte[] Data, string SourceU
 {
     public override string ToString() => nameof(RestoreProxySubscriptionRequest);
 }
+public sealed record OrphanedProxySubscription(Guid SubscriptionId, Guid ProfileId);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SubscriptionRemovalReview(string PlanId, Guid SubscriptionId, Guid ProfileId,
+    bool ProfileMissing, DateTimeOffset ExpiresAt, string Proof)
+{
+    public override string ToString() => nameof(SubscriptionRemovalReview);
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SubscriptionRemovalRequest(SubscriptionRemovalReview Review, Guid ConfirmedSubscriptionId);
+
+public sealed record SubscriptionRemovalReceipt(string PlanId, Guid SubscriptionId, Guid ProfileId,
+    bool ProfileMissing, DateTimeOffset RemovedAt);
+
 public sealed record ProxySubscriptionDownloadOptionsDto(bool SystemProxyAvailable);
 
 public sealed record ProxyGroupDto(string Name, string Type, string? Selected, IReadOnlyList<string> Proxies);

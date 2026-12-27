@@ -12,7 +12,7 @@ using RelaxKonOS.ServerModule.Proxy.Contracts;
 namespace RelaxKonOS.Server.Endpoints;
 
 /// <summary>Proxy API: all controller interaction remains Server-side and dangerous work is queued in the host ledger.</summary>
-public static class ProxyEndpoints
+public static partial class ProxyEndpoints
 {
     public static IEndpointRouteBuilder MapProxyEndpoints(this IEndpointRouteBuilder app)
     {
@@ -95,6 +95,7 @@ public static class ProxyEndpoints
                 }
             })).RequireAuthorization("ProxyManage").WithTags("Proxy");
         app.MapSubscriptionRecoveryEndpoints();
+        app.MapSubscriptionRemovalEndpoints();
         app.MapSubscriptionOperationEndpoints();
         app.MapGet(Route(ProxyApiRoutes.ProfilePattern), (Guid profileId, HttpContext context, ModuleResidencyCoordinator coordinator) =>
             ProxyRequestScopeOwner.ExecuteAsync(context, coordinator, async (services, ct) =>

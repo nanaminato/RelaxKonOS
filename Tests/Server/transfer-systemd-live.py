@@ -67,6 +67,11 @@ def check_referenced_profile():
 
 check_referenced_profile()
 check('inactive restored subscription prevented deletion of its profile before restart')
+removal = subscriptions + '/' + feed['id'] + '/removal'
+review = removal + '/review'
+apply = removal + '/apply'
+previous = api(review, method='POST')
+assert previous['subscriptionId'] == feed['id'] and previous['profileId'] == draft['id']
 stop()
 processes = start()
 assert api(subscriptions) == [feed] and draft in api(profiles)
@@ -91,3 +96,39 @@ check('Core and Helper restart, new PAM session and matching descriptor under de
 
 check_referenced_profile()
 check('referenced profile deletion rejected and audited after Core and Helper restart')
+
+api(apply, dict(review=previous, confirmedSubscriptionId=feed['id']), 409)
+assert api(subscriptions + '/removal/orphans') == []
+plan = api(review, method='POST')
+assert plan['subscriptionId'] == feed['id'] and plan['profileId'] == draft['id'] and not plan['profileMissing']
+assert 'secret-' not in json.dumps(plan) and 'feed.example.test' not in json.dumps(plan)
+api(apply, dict(review=plan, confirmedSubscriptionId=draft['id']), 409)
+confirmation = dict(review=plan, confirmedSubscriptionId=feed['id'])
+policy = Path('/etc/relaxkonos/subscription-refresh.json')
+policy.parent.mkdir(mode=0o755, exist_ok=True)
+with policy.open('x') as stream:
+    stream.write(json.dumps([feed['id']]))
+try:
+    policy.chmod(0o644)
+    api(review, expected=409, method='POST')
+    api(apply, confirmation, 409)
+    assert api(subscriptions) == [feed]
+finally:
+    policy.unlink()
+check('prior session, wrong confirmation and renewed scheduled grant blocked subscription removal')
+receipt_path = subscriptions + '/removal/receipts/' + plan['planId']
+api(receipt_path, expected=404)
+receipt = api(apply, confirmation)
+assert receipt['planId'] == plan['planId'] and receipt['subscriptionId'] == feed['id']
+assert receipt['profileId'] == draft['id'] and not receipt['profileMissing']
+api(apply, confirmation, 409)
+assert api(receipt_path) == receipt and not api(subscriptions) and draft in api(profiles)
+assert [(r['action'], r['result']) for r in map(json.loads, audit.read_text().splitlines())][-4:] == [
+    ('subscription.remove', 'started'), ('subscription.remove', 'succeeded'),
+    ('subscription.remove', 'started'), ('subscription.remove', 'failed')]
+assert 'secret-' not in audit.read_text() and plan['proof'] not in audit.read_text()
+check('single subscription removed once, profile retained, paired audit and no proof or URL in audit')
+stop()
+processes = start()
+assert api(receipt_path) == receipt and not api(subscriptions) and draft in api(profiles)
+check('subscription removal receipt and retained profile survived new PAM session after Core and Helper restart')

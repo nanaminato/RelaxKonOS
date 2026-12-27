@@ -133,6 +133,7 @@ internal class ProxyModule : IServerModule, IServerModuleDeactivationGuard, ISer
             builder.Services.AddTransient<IProxyProfileService, ProxyProfileService>();
             builder.Services.AddScoped<IProxySubscriptionService, ProxySubscriptionService>();
             builder.Services.AddScoped<ProxySubscriptionRecovery>();
+            builder.Services.AddScoped<ProxySubscriptionRemoval>();
             if ((OperatingSystem.IsLinux() || OperatingSystem.IsWindows()) && GetType() == typeof(ProxyModule))
             {
                 builder.Services.AddScoped(services => new ProxySubscriptionDownloader(

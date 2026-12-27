@@ -234,10 +234,95 @@ internal static class SubscriptionRecoveryChecks
                 && item.ProfileId != before.ProfileId && (await drafts.GetAsync(item.ProfileId, default))?.Name == "Draft"
                 && await store.GetAsync(item.Id, default) is { Url: renewed, DownloadRoute: ProxySubscriptionDownloadRoute.SystemProxy },
                 "inactive record or renewed credential");
+            static string Removal(Guid id) => $"{ProxyApiRoutes.Subscriptions}/{id:D}/removal";
+            async Task<SubscriptionRemovalReview> Review(Guid id)
+            {
+                using var response = await client.PostAsync(Removal(id) + "/review", null);
+                Check(response.StatusCode == HttpStatusCode.OK && response.Headers.CacheControl?.NoStore == true,
+                    $"review {response.StatusCode}");
+                Check(!(await response.Content.ReadAsStringAsync()).Contains("secret-"), "review exposed URL");
+                return (await response.Content.ReadFromJsonAsync<SubscriptionRemovalReview>())!;
+            }
+            async Task<HttpStatusCode> Apply(SubscriptionRemovalReview plan, Guid? confirm = null)
+            {
+                using var response = await client.PostAsJsonAsync(Removal(plan.SubscriptionId) + "/apply",
+                    new SubscriptionRemovalRequest(plan, confirm ?? plan.SubscriptionId));
+                return response.StatusCode;
+            }
+            var stale = await Review(item.Id);
             await drafts.UpsertAsync(item.ProfileId, "Renamed", MihomoEngine.Id, 1, default);
             await Restore(request, HttpStatusCode.Conflict);
             Check((await drafts.ListAsync(default)).Count == 2 && (await drafts.GetActiveAsync(default))?.Id == active.Id
                 && (await store.ListAsync(default)).Count == 1, "partial insert or active switch");
+            Check(await Apply(stale) == HttpStatusCode.Conflict, "removed after profile change");
+            await drafts.SetActiveAsync(item.ProfileId, default);
+            using (var blocked = await client.PostAsync(Removal(item.Id) + "/review", null))
+                Check(blocked.StatusCode == HttpStatusCode.Conflict, "active profile accepted");
+            await drafts.SetActiveAsync(active.Id, default);
+            var plan = await Review(item.Id);
+            Check(!plan.ProfileMissing && plan.ProfileId == item.ProfileId, "wrong reviewed profile");
+            Check(await Apply(plan, Guid.NewGuid()) == HttpStatusCode.Conflict &&
+                await Apply(plan with { Proof = "modified" }) == HttpStatusCode.Conflict &&
+                await Apply(plan with { ProfileMissing = true }) == HttpStatusCode.Conflict, "tampered confirmation accepted");
+            client.DefaultRequestHeaders.Add("X-Test-Session", Guid.NewGuid().ToString("D"));
+            Check(await Apply(plan) == HttpStatusCode.Conflict, "foreign session accepted");
+            client.DefaultRequestHeaders.Remove("X-Test-Session");
+            using (var reader = Client(fresh))
+            {
+                reader.DefaultRequestHeaders.Add("X-Test-Role", "reader");
+                using var denied = await reader.PostAsJsonAsync(Removal(item.Id) + "/apply", new SubscriptionRemovalRequest(plan, item.Id));
+                Check(denied.StatusCode == HttpStatusCode.Forbidden, "reader could remove");
+            }
+            Volatile.Write(ref failAuditOn, 1);
+            Check(await Apply(plan) == HttpStatusCode.ServiceUnavailable && await store.GetAsync(item.Id, default) != null,
+                "audit failure not closed");
+            var orphan = await store.RestoreInactiveAsync("Lost", "Missing", renewed, ProxySubscriptionDownloadRoute.SystemProxy, default);
+            using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(root.FullName, "fresh", "subscriptions.db")}"))
+            {
+                await db.OpenAsync();
+                using var sql = db.CreateCommand();
+                sql.CommandText = "DELETE FROM proxy_profiles WHERE profile_id=$id";
+                sql.Parameters.AddWithValue("$id", orphan.ProfileId.ToString("D"));
+                Check(await sql.ExecuteNonQueryAsync() == 1, "orphan setup");
+            }
+            var orphans = await client.GetFromJsonAsync<OrphanedProxySubscription[]>(ProxyApiRoutes.SubscriptionOrphans);
+            Check(orphans is [var only] && only == new OrphanedProxySubscription(orphan.Id, orphan.ProfileId), "orphan inventory");
+            var missing = await Review(orphan.Id);
+            var removed = await Apply(missing);
+            Check(missing.ProfileMissing && removed == HttpStatusCode.OK &&
+                (await client.GetFromJsonAsync<OrphanedProxySubscription[]>(ProxyApiRoutes.SubscriptionOrphans))?.Length == 0,
+                $"orphan removal {removed}");
+            await using (var db = new RelaxKonOsDbContext(new DbContextOptionsBuilder<RelaxKonOsDbContext>()
+                .UseSqlite($"Data Source={Path.Combine(root.FullName, "fresh", "subscriptions.db")}").Options))
+            {
+                var claims = new ContinuousTaskClaims(db);
+                await claims.ProvisionAsync(default);
+                var operation = Guid.NewGuid();
+                Check(await claims.TryClaimSlotAsync(item.Id, DateTimeOffset.UtcNow, SubscriptionSchedule.FetchExecutor(true),
+                    operation, default), "claim setup");
+                Check(await Apply(plan) == HttpStatusCode.Conflict && await store.GetAsync(item.Id, default) != null,
+                    "pending claim ignored");
+                Check(await claims.CompleteSlotAsync(operation, false, default), "claim close");
+
+                // Inject a receipt collision after review. The DELETE must roll back.
+                var receiptKey = item.Id.ToString("D");
+                var old = orphan.Id.ToString("D");
+                Check(await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE proxy_subscription_removal_receipts SET subscription_id={receiptKey} WHERE subscription_id={old}") == 1,
+                    "receipt conflict setup");
+                Check(await Apply(plan) == HttpStatusCode.ServiceUnavailable && await store.GetAsync(item.Id, default) != null,
+                    "committed removal without receipt");
+                Check(await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE proxy_subscription_removal_receipts SET subscription_id={old} WHERE subscription_id={receiptKey}") == 1,
+                    "restore receipt fixture");
+            }
+            var outcomes = await Task.WhenAll(Apply(plan), Apply(plan));
+            Check(outcomes.Order().SequenceEqual([HttpStatusCode.OK, HttpStatusCode.Conflict]), "duplicate execution");
+            var receipt = await client.GetFromJsonAsync<SubscriptionRemovalReceipt>($"{ProxyApiRoutes.SubscriptionRemovalReceipts}/{plan.PlanId}");
+            Check(receipt?.SubscriptionId == item.Id && receipt.ProfileId == item.ProfileId &&
+                (await store.ListAsync(default)).Count == 0 && (await drafts.ListAsync(default)).Count == 2 &&
+                (await drafts.GetActiveAsync(default))?.Id == active.Id, "receipt or retained profiles");
+            Console.WriteLine("PASS subscription removal: session, role, active, revision, audit, orphan, pending claim, rollback, concurrent replay, receipt and retained profiles.");
             await fresh.StopAsync();
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             foreach (var file in Directory.GetFiles(root.FullName, "*", SearchOption.AllDirectories))
@@ -302,6 +387,10 @@ internal static class SubscriptionRecoveryChecks
             builder.Services.AddSingleton<IProxyProfileRepository, SqliteProxyProfileRepository>();
             builder.Services.AddSingleton<IProxySubscriptionRepository, SqliteProxySubscriptionRepository>();
             builder.Services.AddScoped<ProxySubscriptionRecovery>();
+            builder.Services.AddScoped<ProxySubscriptionRemoval>();
+            builder.Services.AddSingleton<IProxyWorkLeaseSource, TestProxyWorkLeases>();
+            builder.Services.AddSingleton<MihomoPublicationStore>();
+            builder.Services.AddSingleton<ProxyOperationStore>();
             builder.Services.AddSingleton<ProxyAuditStore>();
             var app = builder.Build();
             if (deviceReview)
@@ -323,7 +412,21 @@ internal static class SubscriptionRecoveryChecks
                 });
             }
             app.UseAuthentication();
+            var session = Guid.NewGuid().ToString("D");
+            var device = Guid.NewGuid().ToString("D");
+            var workspace = Guid.NewGuid().ToString("D");
+            app.Use(async (context, next) =>
+            {
+                if (context.User.Identity is System.Security.Claims.ClaimsIdentity { IsAuthenticated: true } identity)
+                {
+                    identity.AddClaim(new("sid", context.Request.Headers["X-Test-Session"].FirstOrDefault() ?? session));
+                    identity.AddClaim(new("device_id", device));
+                    identity.AddClaim(new("workspace_id", workspace));
+                }
+                await next(context);
+            });
             app.UseAuthorization();
+            if (!deviceReview) app.MapSubscriptionRemovalEndpoints();
             app.MapSubscriptionRecoveryEndpoints();
             app.MapProxyProfileRemovalEndpoint();
             await app.StartAsync();

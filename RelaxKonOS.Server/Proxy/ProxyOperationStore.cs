@@ -55,6 +55,28 @@ public sealed partial class ProxyOperationStore(IProxyPlatformPaths paths, ILogg
         { return ["Proxy operation ledger cannot be read or verified; task responsibility is unknown."]; }
     }
 
+    // Same ordering as queue reconciliation. No new work can enter between
+    // checking the durable ledger and committing a subscription removal.
+    internal async Task<T?> WithIdlePublicationAsync<T>(Func<T?> action, CancellationToken ct) where T : class
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            if (publication == null || Volatile.Read(ref _stopping) || _recoveryBlocked || _running.Count != 0 ||
+                (await ReadEntriesAsync(paths, ct)).Any(IsUnresolved)) return null;
+            await publication.Gate.WaitAsync(ct);
+            try
+            {
+                var state = await publication.ReadAsync(ct);
+                if (state.Pending != null || state.DirectReload != null || Volatile.Read(ref _stopping)) return null;
+                ct.ThrowIfCancellationRequested();
+                return action();
+            }
+            finally { publication.Gate.Release(); }
+        }
+        finally { _gate.Release(); }
+    }
+
     public Task StartAsync(CancellationToken ct) => Task.CompletedTask;
 
     // The Host owns the service graph. A caller may stop waiting, but Host shutdown must

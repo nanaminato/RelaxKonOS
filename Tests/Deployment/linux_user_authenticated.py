@@ -249,12 +249,16 @@ if sys.argv[4] in ("transfer", "subscription"):
             ("proxy/subscriptions", "GET", None),
             ("proxy/profiles", "GET", None),
             ("proxy/subscriptions/restore", "POST", body),
+            ("proxy/subscriptions/removal/orphans", "GET", None),
+            ("proxy/subscriptions/removal/receipts/uplan-" + uuid.uuid4().hex, "GET", None),
+            ("proxy/subscriptions/" + str(uuid.uuid4()) + "/removal/review", "POST", None),
+            ("proxy/subscriptions/" + str(uuid.uuid4()) + "/removal/apply", "POST", {}),
             ("proxy/subscriptions/" + str(uuid.uuid4()) + "/backup", "POST", None),
             ("proxy/profiles/" + str(uuid.uuid4()), "DELETE", None),
         ):
             refusal = json.loads(api(route, method, payload, 403))
             assert refusal["type"] == "https://relaxkonos.app/problems/privileged-feature-unavailable"
-        print("PASS LinuxUser refused subscription restore with valid destination envelope and four related requests")
+        print("PASS LinuxUser refused subscription restore with valid destination envelope and eight related requests including removal")
         sys.exit(0)
     bookmarks = "browser/bookmarks"
     restore = bookmarks + "/restore"
