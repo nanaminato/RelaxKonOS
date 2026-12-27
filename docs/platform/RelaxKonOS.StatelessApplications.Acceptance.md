@@ -2571,3 +2571,21 @@ LinuxSystem 在 Ubuntu 隔离 systemd 环境使用私有 Docker Engine 和回环
 245 版桌面端最初的 245b 日志未覆盖新增用例。重新编译时发现测试桩 Pending 字段重名，修复并增加独立通过标记后，运行 `RelaxKonOS.WindowPreviews.Tests --docker-inventory-only` 通过。使用模拟 SDK 验证目标错配和取消时零写入、确认中撤权清除列表、确认响应丢失后一次原号回查且零次容器指令。日志 `artifacts/desktop-docker245d.log` 的 SHA-256 为 `52bf64adc1ae57b6cf6f79835c5d9a025a8f95cdfad82e253319f58e200721c6`。此项不计入实机 UI。
 
 245 版 Android 离线 `assembleDebug` 和 `testDebugUnitTest --tests '*Docker*Test'` 通过。17 个测试类共 156 例，失败与跳过均为 0。含 HTTP 503 后单次原资源回查、目标错配、评审撤回、会话退出和同号本机标记解除。日志 `artifacts/android-docker245.log` 的 SHA-256 为 `1569915abcb624f8c1d61663ec20760c01a08197f065be8c567d50ac17b1a833`。未计为设备实测。
+
+### 245 版两端向真实引擎提交和核实
+
+沿用上述 LinuxSystem 包与私有引擎。将权限为 0700 的临时 SSH 操作者目录作为 `run-container-interruption-linux.sh` 的第四参数，第三参数使用 `--private-resources`。仅在目录内通过 Unix 套接字转发到隔离 Core。准备独立包名的 Android 调试包及测试包，使用 `Tests/Server/drive_nginx_handoff.py` 的 `exercise(..., docker=True)`。故障触发器仅阻止未决行写入确认，允许显式结案。每个阶段从 Engine 和 SQLite 分别核对原生身份、名称、操作行数和未决标志。
+
+| 环境 | 操作号 | 实际覆盖 |
+| --- | --- | --- |
+| Windows 桌面连接 LinuxSystem | `4044b029-cc60-44ed-892c-f3c3672f1350` | 真实 PAM 登录、生产 SDK 改名、原号未决回查、概览视图模型查找及接受、非成功终态通过。确认回调用测试代码核对内容，未手动点击窗口 |
+| 只读 Android 模拟器连接 LinuxSystem | `71ac21f1-6726-428f-bc75-58fce7d4626d` | 真实登录接管、生产仓库改名、本机未知标记、Compose 资源页查找与点击、弹窗核对目标和原号、接受后标记解除及实际列表回读通过 |
+| Ubuntu 隔离 Core 与 Docker | 两次改名 | 每次仅新增一行，原容器 ID 不变，两个新名称均匹配。旧桌面读取 Android 操作收到拒绝。原有服务进程号不变，整个脚本退出 0 |
+
+首轮桌面已通过。Android 测试把背景列表与弹窗中的相同名称同时匹配，断言失败。改为在弹窗内同时检查名称及原号，复跑全部通过。客户端联测仅覆盖改名。没有将模拟器算作实体手机，也没有将 Windows 客户端算作 Windows 服务端。
+
+| 本地 artifacts 日志 | SHA-256 |
+| --- | --- |
+| docker-cross245b.log | `978287f3d36cbf1439a30d46560a0d946fc14df1bbb5ed5fc5b45b9af6abc36f` |
+| android-docker-live245b.log | `4bc57a83e253de3ee52edb53f276a262f5f4907b8e53cb266e51290162f71250` |
+| docker-cross245.log 首轮未通过 | `00c2205c8de8fef2c48105e0d8f0ed2f549215613347b9330cb1e926c115f68d` |

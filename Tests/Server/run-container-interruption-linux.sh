@@ -27,6 +27,15 @@ for dir in server privileged-helper; do
     tar -C "$release/$dir" --exclude='./data' -cf - . | tar --warning=no-timestamp -C "$work/opt/$dir" -xf -
 done
 cp "$(dirname "$0")/container-interruption-live.py" "$work/opt/"
+# Optional SSH-only bridge for the two production clients. Only use with the isolated Engine.
+if [[ $# -eq 4 ]]; then
+    [[ $3 == --private-resources ]]
+    clients=$(realpath -e -- "$4")
+    [[ $clients =~ ^/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+$ ]]
+    [[ $(stat -c '%u:%a' "$clients") == "$SUDO_UID:700" ]]
+    cp "$(dirname "$0")/nginx_client_handoff.py" "$work/opt/"
+    engine_args+=(--bind="$clients:/opt/nginx-clients")
+fi
 ulimit -c 0
 # Resource tests start an isolated daemon. Only the interruption test shares the host Docker socket.
 mkdir -p "$work"/{root,home/rktest,run,tmp,usr,dev,proc,sys,var/lib,var/log,opt/local}

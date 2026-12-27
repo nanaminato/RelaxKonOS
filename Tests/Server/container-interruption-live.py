@@ -782,6 +782,39 @@ def manual_resolution():
     print('PASS missing Engine acknowledgement, Core kill, owner and session checks, drift, resolution, encrypted receipt, no replay', operation)
 
 
+def resolution_clients():
+    import runpy
+    names = ('desktop', 'android')
+    containers = {name: docker('create', '--pull=never', '--network=none', '--name', name + '-before',
+                               'rk-network-fixture:local', '/unused') for name in names}
+    with sqlite3.connect(data/'relaxkonos.db') as db:
+        db.execute("""CREATE TRIGGER lose_client_ack BEFORE UPDATE ON docker_container_operations
+                      WHEN NEW.pending = 1 BEGIN SELECT RAISE(ABORT, 'fixture acknowledgement fault'); END""")
+        prior = db.execute('SELECT count(*) FROM docker_container_operations').fetchone()[0]
+    db.close()
+
+    def verify(stage):
+        completed = 1 if stage == 'desktop' else 2
+        for index, name in enumerate(names):
+            current = name + ('-after' if index < completed else '-before')
+            assert docker('inspect', '--format', '{{.Id}}', current) == containers[name]
+        with sqlite3.connect(data/'relaxkonos.db') as check:
+            assert check.execute('SELECT count(*) FROM docker_container_operations').fetchone()[0] == prior + completed
+            assert not check.execute('SELECT 1 FROM docker_container_operations WHERE pending=1').fetchone()
+        check.close()
+        print('PASS independent Docker identity, rename and closed reservation', stage, flush=True)
+
+    try:
+        runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients'](password, verify, by_stage=True)
+    finally:
+        with sqlite3.connect(data/'relaxkonos.db') as db:
+            db.execute('DROP TRIGGER lose_client_ack')
+        db.close()
+        for subject in containers.values():
+            docker('rm', subject)
+    login_as('Container recovery')
+
+
 def private_resources():
     global core
     assert daemon is not None and daemon.poll() is None
@@ -805,6 +838,8 @@ def private_resources():
     subprocess.run(['docker', 'import', '-', 'rk-network-fixture:local'], input=bytes(10240),
                    stdout=subprocess.DEVNULL, timeout=30, check=True)
     manual_resolution()
+    if Path('/opt/nginx-clients').is_dir():
+        resolution_clients()
     container_creation(free)
     api('docker/volumes', dict(name='claim', driver='local', confirmed=True), expected=405)
     for key in (free[:12], 'standalone'):

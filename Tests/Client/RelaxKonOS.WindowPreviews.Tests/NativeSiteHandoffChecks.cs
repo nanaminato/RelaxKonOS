@@ -14,9 +14,9 @@ using RelaxKonOS.Protocol.WebServers;
 
 internal static class NativeSiteHandoffChecks
 {
-    internal static int Run(string address, string scenario)
+    internal static int Run(string address, string scenario, ISystemLanguage language)
     {
-        var task = RunAsync(address, scenario);
+        var task = RunAsync(address, scenario, language);
         while (!task.IsCompleted)
         {
             Dispatcher.UIThread.RunJobs();
@@ -25,7 +25,7 @@ internal static class NativeSiteHandoffChecks
         return task.GetAwaiter().GetResult();
     }
 
-    private static async Task<int> RunAsync(string address, string scenario)
+    private static async Task<int> RunAsync(string address, string scenario, ISystemLanguage language)
     {
         string phase = "setup";
         try
@@ -40,13 +40,19 @@ internal static class NativeSiteHandoffChecks
             using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
             var session = new AuthSession(new RelaxKonOsClient(http), null!, null!);
             phase = "login";
+            var docker = scenario == "--docker-live-resolution";
             var subscription = scenario == "--subscription-live-handoff";
             var squid = scenario == "--squid-live-handoff";
             var proxy = scenario == "--proxy-live-handoff";
             var tunnels = scenario == "--tunnels-live-handoff";
             var publication = scenario == "--nginx-live-publication";
             await session.LoginAsync(ServerConnectionIdentityRules.Direct(address),
-                new("rktest", secret, ClientPlatformKind.Windows, subscription ? "subscription-desktop" : squid ? "squid-desktop" : proxy ? "proxy-desktop" : tunnels ? "tunnels-desktop" : "nginx-desktop", "1.0"), false, false, ct);
+                new("rktest", secret, ClientPlatformKind.Windows, docker ? "docker-desktop" : subscription ? "subscription-desktop" : squid ? "squid-desktop" : proxy ? "proxy-desktop" : tunnels ? "tunnels-desktop" : "nginx-desktop", "1.0"), false, false, ct);
+            if (docker)
+            {
+                phase = "docker resolution";
+                return await DockerResolutionLiveChecks.RunAsync(http, session, language, ct);
+            }
             if (subscription)
             {
                 phase = "subscription handoff";

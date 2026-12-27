@@ -107,7 +107,7 @@ Docker Manager 只适合受信任的管理员使用。工作区的设备角色�
 
 - 服务端先核对会话、账号、工作区和设备。当前会话的 `observer` 和 `controller` 可以读取原生清单、基础列表和统计。
 - 写入、主机代理配置、容器详情与日志、卷和网络详情、镜像导出、项目定义及诊断要求 `controller`。还要核对工作区登记的设备、授予时间和有效期。当前登录授予五分钟控制权，过期后需重新登录，刷新令牌不会延长授权。另一个设备接管会使原令牌失去管理权限，注销后原会话也无法继续观察。
-- 服务端在访问接口时检查权限。项目评审与提交另外核对会话和修订。独立容器创建和已有容器的七种变更都要求评审和回执。镜像导入仅支持下述单镜像归档。独立镜像构建和引擎启停的评审仍待补齐。已移除直接指定服务器目录和 Dockerfile 的 HTTP 构建入口。只有应用部署的归档工作流可从模板生成构建上下文，按应用 ID 和操作 ID 选择专用目录。
+- 服务端在访问接口时检查权限。项目评审与提交另外核对会话和修订。独立容器创建和已有容器的七种变更都要求评审和回执。镜像导入仅支持下述单镜像归档。引擎启停使用服务实例评审。独立镜像构建仍待补齐。已移除直接指定服务器目录和 Dockerfile 的 HTTP 构建入口。只有应用部署的归档工作流可从模板生成构建上下文，按应用 ID 和操作 ID 选择专用目录。
 - 创建只使用本地已有的镜像标签、摘要或完整镜像 ID。缺少镜像时须单独评审拉取。只接受本地桥接网络或 none。命名卷须已存在，使用 local 驱动且没有驱动参数。匿名卷写成绝对容器目录。端口使用宿主端口、冒号和容器端口，可指定 127.0.0.1 或 0.0.0.0 及 tcp 或 udp。环境变量要求显式赋值。评审绑定完整草稿和原生修订，客户端用本地草稿补入 change 字段。提交前复核镜像、网络、卷并向本地引擎发送结构化请求。已确认的操作按容器 ID、镜像 ID、网络、卷及 created 状态核实，缺失引擎确认时禁止重发。Docker 卷缺少不可变 ID，外部并发替换仍有检查与执行之间的窗口。
 
 ---
@@ -200,7 +200,7 @@ IDockerEngineService ── IDockerRuntimeInstaller ── IDockerComposeService
 
 ### 3.2 协议与端点
 
-`DockerModule.MapEndpoints` 注册 13 条普通读取、19 条受管理权限保护的读取和 28 条 POST。下表中 manage 同时需要读取和管理权限。完整清单由 [DockerComposeHttpChecks](../../Tests/Server/RelaxKonOS.Server.Tests/DockerComposeHttpChecks.cs) 直接枚举正式模块注册结果，检查 HTTP 方法、路径、重复项、匿名访问和授权策略。已安装且未隔离的模块使用相同的路由注册。检查范围仅限 Docker 管理模块，不包括其他领域经宿主内部接口执行的部署、镜像构建或软件安装。
+`DockerModule.MapEndpoints` 注册 13 条普通读取、20 条受管理权限保护的读取和 30 条 POST。下表中 manage 同时需要读取和管理权限。完整清单由 [DockerComposeHttpChecks](../../Tests/Server/RelaxKonOS.Server.Tests/DockerComposeHttpChecks.cs) 直接枚举正式模块注册结果，检查 HTTP 方法、路径、重复项、匿名访问和授权策略。已安装且未隔离的模块使用相同的路由注册。检查范围仅限 Docker 管理模块，不包括其他领域经宿主内部接口执行的部署、镜像构建或软件安装。
 
 请求和响应类型、枚举与路由常量见 `Shared/RelaxKonOS.Protocol/Docker/`。
 
@@ -208,6 +208,9 @@ IDockerEngineService ── IDockerRuntimeInstaller ── IDockerComposeService
 |---|---|---|---|
 | GET | `/api/v1.0/docker/status` | `server.docker.read` | 状态、能力、安装建议，不含密钥 |
 | GET | `/api/v1.0/docker/inventory` | read | 原生资源清单和修订 |
+| GET | `/api/v1.0/docker/resolutions/pending` | manage | 列出原设备未确认的资源类型和操作号 |
+| POST | `/api/v1.0/docker/resolutions/review` | manage | 按原号核对当前原生效果 |
+| POST | `/api/v1.0/docker/resolutions/apply` | manage | 明确接受现状，原操作成功标志保持为假 |
 | GET | `/api/v1.0/docker/containers` | read | 容器列表 |
 | GET | `/api/v1.0/docker/containers/{id}` | manage | 容器详情，托管容器不返回环境变量 |
 | GET | `/api/v1.0/docker/containers/{id}/stats` | read | 容器资源使用情况 |
