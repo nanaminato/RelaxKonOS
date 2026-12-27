@@ -125,7 +125,12 @@ timeout -k 10 420 "$nspawn" --quiet --settings=no --machine="rk-guardian-$RANDOM
     --register=no --link-journal=no --resolv-conf=off --timezone=off --private-network --console=pipe \
     "${capabilities[@]}" --directory="$root" --bind-ro="$usr:/usr" --bind="$root/opt/local:/usr/local" --boot \
     -- --unit=rkguardian.service --show-status=no >"$work/boot.log" 2>&1 || { tail -6 "$work/boot.log"; if [[ ${4:-} == --samba ]]; then tail -15 "$root/opt/verify.log"; fi; exit 1; }
-tail -25 "$root/opt/verify.log"
+if [[ $# == 3 ]] && grep -qx "$success" "$root/opt/verify.log"; then
+    # A successful full run now exceeds 25 lines. Retain all its named checks.
+    grep '^PASS ' "$root/opt/verify.log"
+else
+    tail -25 "$root/opt/verify.log"
+fi
 grep -qx "$success" "$root/opt/verify.log"
 if [[ ${4:-} == --certificate-transfer ]]; then
     install -m 0600 "$root/opt/transfer.bin" "$root/opt/pins.json" "$5/"

@@ -368,6 +368,15 @@ if "$engine" uninstall --delete-data --confirm-delete-data; then exit 1; else te
 "$engine" status
 rmdir "$state/server/managed-certificates/acme"
 echo "PASS retained ACME material blocked user purge before shutdown"
+deployments="$state/server/application-deployments"
+mkdir "$deployments"
+( set -C; printf 'fixture\n' > "$deployments/catalog.json" )
+if "$engine" uninstall --delete-data --confirm-delete-data; then exit 1; else test "$?" = 66; fi
+"$engine" status
+[[ $(cat "$deployments/catalog.json") == fixture ]]
+rm -- "$deployments/catalog.json"
+rmdir "$deployments"
+echo "PASS retained deployment catalog blocked user purge before shutdown"
 for directory in "$state/compose" "$state/docker-compose"; do
     mkdir "$directory"
     ( set -C; printf 'fixture\n' > "$directory/.draft" )
@@ -405,11 +414,16 @@ with sqlite3.connect(sys.argv[1]) as db:
     db.commit()
     assert subprocess.run([sys.argv[2], "uninstall", "--delete-data", "--confirm-delete-data"]).returncode == 66
     subprocess.run([sys.argv[2], "status"], check=True)
-    assert db.execute("DELETE FROM proxy_subscriptions WHERE subscription_id=? AND pending_draft_previous_identity='orphan'",
-                      (record,)).rowcount == 1
+    assert db.execute("UPDATE proxy_subscriptions SET pending_draft_previous_identity=NULL "
+                      "WHERE subscription_id=? AND pending_draft_previous_identity='orphan'", (record,)).rowcount == 1
+    db.commit()
+    assert subprocess.run([sys.argv[2], "uninstall", "--delete-data", "--confirm-delete-data"]).returncode == 66
+    subprocess.run([sys.argv[2], "status"], check=True)
+    assert db.execute("DELETE FROM proxy_subscriptions WHERE subscription_id=? AND pending_draft_previous_identity IS NULL "
+                      "AND protected_url='fixture'", (record,)).rowcount == 1
     db.commit()
 db.close()
-print("PASS all eleven pending Docker operations and orphan subscription draft blocked user purge before shutdown")
+print("PASS all eleven pending Docker operations and both orphan and settled subscription states blocked user purge before shutdown")
 PY
 verify_execution() {
     python3 -I - "$work/execution.out" "$guardian" "$1" <<'PY'

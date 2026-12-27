@@ -106,7 +106,7 @@ Linux Mihomo 保留 systemd 策略和 `/etc/relaxkonos/proxy/`，重装不擅自
 
 保留数据卸载把系统部署配置存入数据根的受保护 `deployment/` 目录，原路径重装复用其中的 JWT 密钥、审计实例标识和审计签名密钥。Windows 删除程序目录前显式断开指向持久化 Server 数据的 junction。数据保护密钥仍由原服务账户的宿主 Data Protection 提供者保管；不要删除或更换服务账户及其密钥目录。组件现有状态查询核对实际运行时、Nginx 托管标记和 SMB 所有权，保留记录不代表进程仍在运行。Mihomo 和 Nginx 的固定宿主路径是特权操作契约的一部分，不随自定义通用数据根移动。
 
-`--remove-data` / `-RemoveData` 仅请求删除平台数据。Windows 仍需同时指定 `-ConfirmRemoveData`。四种模式的离线检查均要求 SQLite 清空检查涉及的台账是普通表，订阅草稿不得残留操作号、身份、前序身份、下载时间或撤销标记。停服建立基准后，即使证书材料目录或 Compose 的 managed、preview 目录仍为空，替换目录也会导致本次清空停止。应核实更改来源后重新检查，已删除的程序不会自动恢复。Windows 数据目录内存在受保护的入站状态、暂存文件、授权头或归属待核实的 managed-mihomo 目录时，会阻止清空。
+`--remove-data` / `-RemoveData` 仅请求删除平台数据。Windows 仍需同时指定 `-ConfirmRemoveData`。四种模式的离线检查均要求 SQLite 清空检查涉及的台账是普通表，订阅草稿不得残留操作号、身份、前序身份、下载时间或撤销标记。平台清空会保留书签、订阅定义及默认 application-deployments 目录下的任何内容，任一项存在时请选择保留数据卸载。停服建立基准后，即使默认部署目录、证书材料目录或 Compose 的 managed、preview 目录仍为空，替换目录也会导致本次清空停止。应核实更改来源后重新检查，已删除的程序不会自动恢复。Windows 数据目录内存在受保护的入站状态、暂存文件、授权头或归属待核实的 managed-mihomo 目录时，会阻止清空。
 
 `--remove-components` / `-RemoveComponents` 单独指定要清理的组件。91 版的 Linux 和 Windows 系统版尚无完整的 SMB 共享归属及物理路径核对能力。只要选择包含 smb，保留或清空均在停服前拒绝整个请求并报告 `deployment.smb_references_unknown`，其他组件也不会开始清理。其余选择按 Nginx、FRP、Mihomo 的顺序处理。进入清理时停 Server 和 Guardian，保留 Helper，Windows 使用安装记录指定版本的 Server 执行本地维护。发现 Mihomo 运行记录、受管目录或引擎目录嵌套在待清空数据根下时，停服前阻断。显式选择 Mihomo 也不能解除此限制。维护进程仅检查残留，受管运行时应先在组件中心核实归属。
 
@@ -348,7 +348,7 @@ Linux SSH 提权支持 sudo 和 su：先验证当前账号的 sudo 授权，失�
 3. 运行 WindowsSubscriptionAcceptance.ps1，传入 -Bundle 解压后的 Server 包目录、-ExpectedInstallationId 本次安装 ID、-NativeFixtureSha256 构建机上的测试归档摘要和 -ConfirmMachineChanges。省略 -NativeFixtureSha256 会选择独立的中断恢复用例。两次测试需要各自全新的安装。
 4. 发行包解压位置必须在安装与数据目录之外。脚本核对 SQLite 组件摘要后从发行包加载，避免当前 PowerShell 锁住安装目录。存在订阅策略时，保留和清空两种卸载都要被策略检查拒绝，且服务进程不变。脚本使用临时 LocalService 和已有密钥环加密两条公开测试来源，随后退出并删除测试服务。订阅测试仅请求 httpbingo.org 的固定 HTTPS 测试内容，路由示例不含账号与凭据。脚本校验官方包摘要后放置临时版本文件和合成安装记录，直接写入测试数据库，使用实际服务验证离线和在线刷新。没有通过安装 API 安装或激活 Mihomo 服务。
 5. 在 Core 和订阅服务停止后，脚本只对两条已完成的测试记录回拨一个时段并调整测试订阅更新时间。分别由停服执行器和 Core 接回，核对新旧操作号、回执及草稿内容，确保配置保持停用。全程不调整系统时间。
-6. 核对测试策略、临时服务和版本目录均已移除。脚本会启动 Core 并保留测试记录，复核后按本次安装 ID 卸载并清空平台数据。若运行时目录出现意外内容，应先核实来源。
+6. 核对测试策略、临时服务和版本目录均已移除。脚本会启动 Core 并保留测试记录。226 版起，仍有测试订阅会阻止清空。复核后可按本次安装 ID 保留数据卸载，下一次测试使用新的隔离环境。若运行时目录出现意外内容，应先核实来源。
 
 ### 在隔离 Windows 上验收私有 ACME 离线续期
 
@@ -373,7 +373,7 @@ Windows 两种模式在命名互斥锁内启动独立的卸载协调进程。系
 
 清空前，协调器在停服后建立台账基准，每项删除开始前再次检查。平台程序移除前保存重装身份和允许保留的证书策略，程序移除后将原安装记录标成已卸载。若此时发现新的未决事务，数据清空步骤失败，已确认的程序移除仍记入回执。排除未决事务后可按原身份重装。成功清空时上述身份随数据一同删除。协调器退出后核对并回收临时目录。强行终止进程时临时目录可能残留。
 
-使用空白隔离 Windows 虚拟机运行 [Windows 卸载验收](../Tests/Deployment/WindowsStatelessAcceptance.ps1)。使用 PowerShell 7.6 和 -ExerciseBookmarkRetention 可在空书签表写入一条合成记录，检查保留重装前后均拒绝平台清空。测试只在完整核对该行后移除合成记录，随后继续卸载。系统版加 -ExerciseLatePurgeRefusal 可在程序已删除、写回安装记录时注入未决模块事务，检查平台程序成功而清空失败的回执、未决事务保留与原身份重装。可同时传 -ExerciseCleanupRetry 核对显式组件的独立回执。
+使用空白隔离 Windows 虚拟机运行 [Windows 卸载验收](../Tests/Deployment/WindowsStatelessAcceptance.ps1)。使用 PowerShell 7.6 和 -ExerciseBusinessDataRetention 在空表写入合成书签和订阅。验证保留重装前后拒绝平台清空，分别核对并移除测试行，再核对仅有部署目录文件时也拒绝清空。系统版加 -ExerciseLatePurgeRefusal 可在程序已删除、写回安装记录时注入未决模块事务，检查平台程序成功而清空失败的回执、未决事务保留与原身份重装。可同时传 -ExerciseCleanupRetry 核对显式组件的独立回执。
 
 ### Windows 系统版卸载中的共享路径
 

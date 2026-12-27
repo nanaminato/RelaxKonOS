@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory)][ValidateSet('windowsSystem', 'windowsUser')][string] $Mode,
     [Parameter(Mandatory)][string] $Bundle,
     [ValidatePattern('^[a-fA-F0-9]{64}$')][string] $ExpiryFixtureSha256,
-    [switch] $ExerciseBookmarkRetention,
+    [switch] $ExerciseBusinessDataRetention,
     [switch] $ExerciseCleanupRetry,
     [switch] $ExerciseLatePurgeRefusal,
     [switch] $ConfirmMachineChanges
@@ -284,7 +284,7 @@ function Assert-Blocked([hashtable] $flags,[string] $expected) {
     $after = @(foreach ($service in $services) { (Get-CimInstance Win32_Service -Filter "Name='$service'").ProcessId })
     if (Compare-Object $before $after) { throw 'Service restarted during preflight.' }
 }
-function Invoke-BookmarkFixture([ValidateSet('seed','check','release')][string]$Action) {
+function Invoke-RetainedRowFixture([ValidateSet('seed','check','release')][string]$Action, [switch]$Subscription) {
     $record = Read-Record
     if (!$record.installed -or $record.installationId -cne $original[0] -or $record.dataRoot -ne $data -or
         $record.mode -ne $Mode -or $record.version -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$') {
@@ -293,10 +293,10 @@ function Invoke-BookmarkFixture([ValidateSet('seed','check','release')][string]$
     $database = Join-Path $data 'server\relaxkonos.db'
     foreach ($path in $data,"$data\server",$database) {
         if ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
-            throw 'Unsafe bookmark fixture path.'
+            throw 'Unsafe retention fixture path.'
         }
     }
-    if ($Action -eq 'seed') {
+    if ($Action -eq 'seed' -and !$Subscription) {
         # Keep all test DLLs outside the installed program tree during removal.
         $tools = Join-Path $Bundle 'payload\windows\server'
         $server = Join-Path $program ('versions\' + $record.version + '\server')
@@ -315,19 +315,28 @@ function Invoke-BookmarkFixture([ValidateSet('seed','check','release')][string]$
         $transaction = $connection.BeginTransaction()
         $command = $connection.CreateCommand()
         $command.Transaction = $transaction
-        $command.CommandText = 'SELECT COUNT(*) FROM bookmarks'
-        $expected = if ($Action -eq 'seed') { 0 } else { 1 }
-        if ($command.ExecuteScalar() -ne $expected) { throw 'Unexpected bookmark inventory.' }
-        $row = "Id='$bookmarkId' AND UserId='$fixtureUser' AND Title='retained' AND Url='https://bookmark.test/' AND CreatedAt='2026-01-01 00:00:00+00:00'"
-        if ($Action -eq 'seed') {
-            $command.CommandText = "INSERT INTO bookmarks(Id,UserId,Title,Url,CreatedAt) VALUES('$bookmarkId','$fixtureUser','retained','https://bookmark.test/','2026-01-01 00:00:00+00:00')"
-            if ($command.ExecuteNonQuery() -ne 1) { throw 'Could not seed isolated bookmark.' }
+        if ($Subscription) {
+            $table = 'proxy_subscriptions'
+            $stamp = '2026-01-01T00:00:00.0000000+00:00'
+            $row = "subscription_id='$subscriptionId' AND name='$subscriptionId' AND profile_id='$subscriptionId' AND protected_url='fixture' AND created_at='$stamp' AND updated_at='$stamp' AND download_route=0 AND last_updated_at IS NULL AND last_draft_refresh_operation_id IS NULL AND pending_draft_operation_id IS NULL AND pending_draft_identity IS NULL AND pending_draft_previous_identity IS NULL AND pending_draft_retrieved_at IS NULL AND pending_draft_abandoning=0 AND last_draft_not_applied_at IS NULL"
+            $insert = "INSERT INTO proxy_subscriptions(subscription_id,name,profile_id,protected_url,created_at,updated_at) VALUES('$subscriptionId','$subscriptionId','$subscriptionId','fixture','$stamp','$stamp')"
+        } else {
+            $table = 'bookmarks'
+            $row = "Id='$bookmarkId' AND UserId='$fixtureUser' AND Title='retained' AND Url='https://bookmark.test/' AND CreatedAt='2026-01-01 00:00:00+00:00'"
+            $insert = "INSERT INTO bookmarks(Id,UserId,Title,Url,CreatedAt) VALUES('$bookmarkId','$fixtureUser','retained','https://bookmark.test/','2026-01-01 00:00:00+00:00')"
         }
-        $command.CommandText = "SELECT COUNT(*) FROM bookmarks WHERE $row"
-        if ($command.ExecuteScalar() -ne 1) { throw 'Bookmark drifted during retention.' }
+        $command.CommandText = "SELECT COUNT(*) FROM $table"
+        $expected = if ($Action -eq 'seed') { 0 } else { 1 }
+        if ($command.ExecuteScalar() -ne $expected) { throw "Unexpected inventory in $table." }
+        if ($Action -eq 'seed') {
+            $command.CommandText = $insert
+            if ($command.ExecuteNonQuery() -ne 1) { throw "Could not seed isolated row in $table." }
+        }
+        $command.CommandText = "SELECT COUNT(*) FROM $table WHERE $row"
+        if ($command.ExecuteScalar() -ne 1) { throw "Row drifted in $table during retention." }
         if ($Action -eq 'release') {
-            $command.CommandText = "DELETE FROM bookmarks WHERE $row"
-            if ($command.ExecuteNonQuery() -ne 1) { throw 'Expected one synthetic bookmark.' }
+            $command.CommandText = "DELETE FROM $table WHERE $row"
+            if ($command.ExecuteNonQuery() -ne 1) { throw "Expected one synthetic row in $table." }
         }
         $transaction.Commit()
     } finally { $connection.Dispose() }
@@ -539,12 +548,14 @@ if (-not $personal) {
     Write-Output 'PASS disabled sing-box registration blocked retain and purge before stop'
 }
 Write-Output "PASS $Mode health, ownership and pre-stop blockers"
-if ($ExerciseBookmarkRetention) {
+if ($ExerciseBusinessDataRetention) {
     $bookmarkId = [guid]::NewGuid().ToString('D')
     $fixtureUser = [guid]::NewGuid().ToString('D')
-    Invoke-BookmarkFixture seed
+    Invoke-RetainedRowFixture seed
     Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*Pending operations or unreadable host database*'
-    Invoke-BookmarkFixture check
+    Invoke-RetainedRowFixture check
+    $subscriptionId = [guid]::NewGuid().ToString('D')
+    Invoke-RetainedRowFixture seed -Subscription
     Write-Output "PASS $Mode synthetic bookmark blocked purge before shutdown"
 }
 & $uninstall @options -ExpectedInstallationId $original[0]
@@ -557,10 +568,23 @@ $again = Read-Identity
 for ($i=0; $i -lt $original.Count; $i++) { if ($original[$i] -cne $again[$i]) { throw "Retained identity mismatch at $i." } }
 if ([IO.File]::ReadAllText($marker) -ne 'retained') { throw 'Data lost on reinstall.' }
 Write-Output "PASS $Mode retained reinstall, stable installation ID, JWT and audit identity"
-if ($ExerciseBookmarkRetention) {
-    Invoke-BookmarkFixture check
+if ($ExerciseBusinessDataRetention) {
+    Invoke-RetainedRowFixture check
     Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*Pending operations or unreadable host database*'
-    Invoke-BookmarkFixture release
+    Invoke-RetainedRowFixture release
+    Invoke-RetainedRowFixture check -Subscription
+    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*Pending operations or unreadable host database*'
+    Invoke-RetainedRowFixture release -Subscription
+    Write-Output "PASS $Mode settled subscription retained across reinstall and blocked purge without bookmarks"
+    $directory = Join-Path $data 'server\application-deployments'
+    New-Item -ItemType Directory -Path $directory -ErrorAction Stop | Out-Null
+    $catalog = Join-Path $directory 'catalog.json'
+    [IO.File]::WriteAllText($catalog, $subscriptionId)
+    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*Pending operations or unreadable host database*'
+    if ([IO.File]::ReadAllText($catalog) -cne $subscriptionId) { throw 'Catalog fixture changed.' }
+    [IO.File]::Delete($catalog)
+    [IO.Directory]::Delete($directory, $false)
+    Write-Output "PASS $Mode retained deployment catalog alone blocked purge before shutdown"
     Write-Output "PASS $Mode bookmark survived program removal and reinstall, removed only the verified fixture"
 }
 if ($ExerciseLatePurgeRefusal) {

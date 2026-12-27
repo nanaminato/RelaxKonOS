@@ -333,6 +333,17 @@ finally:
     stack.unlink()
 purge_probe(data/'server', 0)
 print('PASS Compose source, temporary project, ambiguous receipts and linked ledgers blocked before shutdown')
+deployments = data/'server/application-deployments'
+deployments.mkdir()
+catalog = deployments/'catalog.json'
+catalog.write_text('fixture')
+remove('--remove-data', '--keep-guardian', expect=66)
+assert pid('server') == core and pid('guardian') == agent and not marker.exists()
+assert catalog.read_text() == 'fixture'
+catalog.unlink()
+deployments.rmdir()
+purge_probe(data/'server', 0)
+print('PASS retained deployment catalog blocked before either service stopped')
 alias = Path('/run/aliased-server-root')
 alias.symlink_to(data)
 try:
@@ -371,10 +382,15 @@ with sqlite3.connect(data/'server/relaxkonos.db') as db:
     db.commit()
     remove('--remove-data', '--keep-guardian', expect=66)
     assert pid('server') == core and pid('guardian') == agent and not marker.exists()
-    assert db.execute("DELETE FROM proxy_subscriptions WHERE subscription_id=? AND pending_draft_retrieved_at IS NOT NULL",
-                      (record,)).rowcount == 1
+    assert db.execute("UPDATE proxy_subscriptions SET pending_draft_retrieved_at=NULL "
+                      "WHERE subscription_id=? AND pending_draft_retrieved_at IS NOT NULL", (record,)).rowcount == 1
     db.commit()
-    print("PASS orphan subscription draft time blocked before either service stopped")
+    remove('--remove-data', '--keep-guardian', expect=66)
+    assert pid('server') == core and pid('guardian') == agent and not marker.exists()
+    assert db.execute("DELETE FROM proxy_subscriptions WHERE subscription_id=? AND pending_draft_retrieved_at IS NULL "
+                      "AND protected_url='fixture'", (record,)).rowcount == 1
+    db.commit()
+    print("PASS orphan draft and settled subscription blocked before either service stopped")
     # Isolated, no scheduled work. Leave existing scheduler tables in place.
     for table, columns, values in (
         ("p4_task_claims", "TaskId TEXT,SlotUtc INTEGER,ExecutorId TEXT,OperationId TEXT,State TEXT",

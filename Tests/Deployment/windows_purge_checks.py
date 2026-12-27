@@ -345,8 +345,24 @@ exit 0
         db.commit()
         verify(True, 66)
         verify(False, 0)
-        db.execute("DELETE FROM proxy_subscriptions")
+        assert db.execute("UPDATE proxy_subscriptions SET pending_draft_identity=NULL").rowcount == 1
         db.commit()
+        verify(True, 66)
+        verify(False, 0)
+        assert db.execute("DELETE FROM proxy_subscriptions").rowcount == 1
+        db.commit()
+        verify(True, 0)
+        deployments = server/'application-deployments'
+        deployments.mkdir()
+        catalog = deployments/'catalog.json'
+        catalog.write_bytes(b'fixture')
+        verify(True, 66)
+        verify(False, 0)
+        assert catalog.read_bytes() == b'fixture'
+        catalog.unlink()
+        verify(True, 0)
+        deployments.rmdir()
+        print('PASS settled subscriptions and deployment state each required retention on Windows')
         db.executescript("""
             ALTER TABLE smb_share_operations RENAME TO hidden_smb;
             CREATE VIEW smb_share_operations AS SELECT * FROM hidden_smb;
