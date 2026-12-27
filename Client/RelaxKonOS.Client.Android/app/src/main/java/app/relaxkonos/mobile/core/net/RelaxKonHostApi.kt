@@ -8,6 +8,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 interface RelaxKonHostGateway {
+    suspend fun databaseInstances(serverUrl: String, accessToken: String, engine: DatabaseEngine): ApiResult<DatabaseList<DatabaseInstance>>
+    suspend fun testDatabase(serverUrl: String, accessToken: String, instance: DatabaseInstance): ApiResult<DatabaseProbe>
+    suspend fun databaseObjects(serverUrl: String, accessToken: String, connection: DatabaseConnection): ApiResult<DatabaseList<DatabaseObject>>
+
     suspend fun hostTime(serverUrl: String, accessToken: String): ApiResult<HostTimeSettings>
     suspend fun hostIdentity(serverUrl: String, accessToken: String): ApiResult<HostIdentitySettings>
     suspend fun hostEnvironmentTarget(serverUrl: String, accessToken: String, scope: HostEnvironmentScope): ApiResult<HostSettingsTarget>
@@ -63,6 +67,21 @@ interface RelaxKonHostGateway {
 }
 
 internal object RelaxKonHostApi : RelaxKonHostGateway {
+    override suspend fun databaseInstances(serverUrl: String, accessToken: String, engine: DatabaseEngine) =
+        webPublishingRead(serverUrl, accessToken, engine.root + "/instances") { DatabaseWire.instances(engine, it) }
+
+    override suspend fun testDatabase(serverUrl: String, accessToken: String, instance: DatabaseInstance) =
+        webPublishingCall("POST", serverUrl, instance.engine.root + "/connections/test", accessToken,
+            DatabaseWire.request(instance)) { DatabaseWire.probe(instance, it) }
+
+    override suspend fun databaseObjects(serverUrl: String, accessToken: String, connection: DatabaseConnection): ApiResult<DatabaseList<DatabaseObject>> {
+        require(connection.instance.canObserve)
+        return webPublishingCall("POST", serverUrl, connection.instance.engine.root + "/objects", accessToken,
+            DatabaseWire.request(connection.instance).string("connectionRef", connection.reference)) {
+            DatabaseWire.objects(connection, it)
+        }
+    }
+
     override suspend fun hostTime(serverUrl: String, accessToken: String) = webPublishingRead(serverUrl, accessToken, HostSettingsRoutes.ROOT + "/time", HostSettingsWire::time)
     override suspend fun hostIdentity(serverUrl: String, accessToken: String) = webPublishingRead(serverUrl, accessToken, HostSettingsRoutes.ROOT + "/identity", HostSettingsWire::identity)
     override suspend fun hostEnvironmentTarget(serverUrl: String, accessToken: String, scope: HostEnvironmentScope) = webPublishingRead(serverUrl, accessToken, HostSettingsRoutes.target(scope), HostSettingsWire::target)

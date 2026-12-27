@@ -248,6 +248,7 @@ object ServerCapabilities {
     const val CERTIFICATES = "server.certificates"
     const val EVENT_ALERTS = "server.event-alerts"
     const val BACKUP_RECOVERY = "server.backup-recovery"
+    const val DATABASE = "server.database"
     const val FILE_SERVICES = "server.file-services"
     const val FIREWALL = "server.firewall"
     const val TAILSCALE = "server.tailscale"

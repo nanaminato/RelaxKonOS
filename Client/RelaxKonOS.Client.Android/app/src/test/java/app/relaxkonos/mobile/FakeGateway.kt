@@ -117,6 +117,16 @@ class FakeGateway : RelaxKonGateway {
 
     var onSmbStatus: (() -> ApiResult<SmbStatus>)? = null
     var onSmbCapabilities: (() -> ApiResult<SmbCapabilities>)? = null
+    var onDatabaseInstances: (suspend (DatabaseEngine) -> ApiResult<DatabaseList<DatabaseInstance>>)? = null
+    var onTestDatabase: (suspend (DatabaseInstance) -> ApiResult<DatabaseProbe>)? = null
+    var onDatabaseObjects: (suspend (DatabaseConnection) -> ApiResult<DatabaseList<DatabaseObject>>)? = null
+    override suspend fun databaseInstances(serverUrl: String, accessToken: String, engine: DatabaseEngine) =
+        onDatabaseInstances?.invoke(engine) ?: error("Unexpected database inventory")
+    override suspend fun testDatabase(serverUrl: String, accessToken: String, instance: DatabaseInstance) =
+        onTestDatabase?.invoke(instance) ?: error("Unexpected database test")
+    override suspend fun databaseObjects(serverUrl: String, accessToken: String, connection: DatabaseConnection) =
+        onDatabaseObjects?.invoke(connection) ?: error("Unexpected database objects")
+
     var onSmbShares: (() -> ApiResult<SmbShareObservation>)? = null
     var onSmbUsers: (() -> ApiResult<List<SmbUser>>)? = null
     var onSmbConnection: (() -> ApiResult<SmbConnection>)? = null

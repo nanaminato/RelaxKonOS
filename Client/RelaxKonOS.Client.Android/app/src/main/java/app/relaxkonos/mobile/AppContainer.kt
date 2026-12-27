@@ -377,6 +377,7 @@ class AppContainer(context: Context) {
     val components = app.relaxkonos.mobile.data.ComponentRepository(gateway, session) { owner, kind, request, provider ->
         installations.submit(installations.prepare(owner, kind, request), provider)
     }
+    val databases = app.relaxkonos.mobile.data.DatabaseRepository(gateway, session)
     val smb = app.relaxkonos.mobile.data.SmbRepository(gateway, session, elevations,
         app.relaxkonos.mobile.data.SmbMutationJournal(app.relaxkonos.mobile.data.FileSmbMutationStorage(appContext.noBackupFilesDir)))
     private val dockerControlJournal = app.relaxkonos.mobile.data.DockerControlJournal(app.relaxkonos.mobile.data.FileDockerControlStorage(appContext.noBackupFilesDir))
