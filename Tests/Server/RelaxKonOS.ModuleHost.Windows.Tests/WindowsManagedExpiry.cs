@@ -38,7 +38,9 @@ internal static class WindowsManagedExpiry
         var now = DateTimeOffset.UtcNow;
         StoredCredential Issue(DateTimeOffset? due) =>
             new(Guid.NewGuid(), Guid.NewGuid(), "fixture", [id], Guid.NewGuid().ToString("D"), true, due);
-        StoredCredential[] grants = [Issue(now.AddSeconds(-1)), Issue(now.AddSeconds(40)), Issue(now.AddSeconds(100)), Issue(null)];
+        DateTimeOffset[] due = [now.AddSeconds(75), now.AddSeconds(150)];
+        StoredCredential[] grants = [Issue(now.AddSeconds(-1)), Issue(due[0]), Issue(due[1]), Issue(null)];
+        File.WriteAllLines(Path.Combine(directory, "due"), due.Select(value => value.ToString("O")));
         var initial = new ProxyServerMaterial(new(1, [inbound]),
             grants.Select(g => new ProxyServerSecret(g.Id, [id], g.Value)).ToArray(), [],
             [new(id, certificate.ExportCertificatePem(), rsa.ExportPkcs8PrivateKeyPem(), "fixture")]);
@@ -118,7 +120,29 @@ internal static class WindowsManagedExpiry
             return;
         }
         var index = phase switch { "start" => 1, "core" => 2, "verify" or "rejoin" => 3, _ => throw new ArgumentException() };
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(95));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(130));
+        var listener = File.ReadAllLines(Path.Combine(Fixture, "listener"));
+        var bytes = File.ReadAllBytes(Path.Combine(Fixture, "initial.json"));
+        if (Hash(bytes) != expected[0]) throw new InvalidDataException("Initial publication changed.");
+        using var config = JsonDocument.Parse(bytes);
+        var grants = config.RootElement.GetProperty("inbounds").EnumerateArray().Single().GetProperty("users")
+            .EnumerateArray().Select(row => row.GetProperty("uuid").GetGuid().ToString("D")).ToArray();
+        if (grants.Distinct().Count() != 4 || grants.Length != 4) throw new InvalidDataException("Unexpected fixture grants.");
+
+        using var traffic = new ProxyFullServerTrafficProbe(int.Parse(listener[0]), listener[1]);
+        if (phase is "core" or "verify")
+        {
+            var before = WindowsComponentService.ReadVerifiedProcess(ComponentKind.SingBox, root);
+            if (state.Installation.StateRevision != index || state.ConfigurationIdentity != expected[index - 1] ||
+                before == null || before.AppliedIdentity != expected[index - 1] || state.ProxyPublication == null ||
+                File.ReadAllText(Path.Combine(Fixture, $"proof-{index - 1}")) !=
+                    $"{state.ProxyPublication.OperationId:D} {before.ProcessId} {before.StartedAt:O}")
+                throw new InvalidDataException("Expected the exact preceding process and publication.");
+            var due = DateTimeOffset.ParseExact(File.ReadAllLines(Path.Combine(Fixture, "due"))[index - 2],
+                "O", System.Globalization.CultureInfo.InvariantCulture);
+            await traffic.VerifyEstablishedExpiryAsync(grants[index - 1], due, timeout.Token);
+            Console.WriteLine($"PASS managed expiry {phase} established stream exchanged data before deadline, both ends closed after expiry pid={before.ProcessId}");
+        }
         while (state.Installation.StateRevision < index + 1)
         {
             await Task.Delay(500, timeout.Token);
@@ -133,15 +157,6 @@ internal static class WindowsManagedExpiry
         var process = WindowsComponentService.ReadVerifiedProcess(ComponentKind.SingBox, root)
             ?? throw new InvalidDataException("Missing managed process.");
         if (process.AppliedIdentity != expected[index]) throw new InvalidDataException("Wrong running configuration.");
-        var listener = File.ReadAllLines(Path.Combine(Fixture, "listener"));
-        var bytes = File.ReadAllBytes(Path.Combine(Fixture, "initial.json"));
-        if (Hash(bytes) != expected[0]) throw new InvalidDataException("Initial publication changed.");
-        using var config = JsonDocument.Parse(bytes);
-        var grants = config.RootElement.GetProperty("inbounds").EnumerateArray().Single().GetProperty("users")
-            .EnumerateArray().Select(row => row.GetProperty("uuid").GetGuid().ToString("D")).ToArray();
-        if (grants.Distinct().Count() != 4 || grants.Length != 4) throw new InvalidDataException("Unexpected fixture grants.");
-
-        using var traffic = new ProxyFullServerTrafficProbe(int.Parse(listener[0]), listener[1]);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
         deadline.CancelAfter(TimeSpan.FromSeconds(15));
         // Bracket rejection checks with positive traffic on the same listener.

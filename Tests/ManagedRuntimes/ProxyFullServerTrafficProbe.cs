@@ -81,6 +81,40 @@ internal sealed class ProxyFullServerTrafficProbe : IDisposable
         catch { await stream.DisposeAsync(); throw; }
     }
 
+    // Require a second round trip on the same stream immediately before expiry.
+    // Both sockets stay open here until the runtime terminates the forwarding session.
+    internal async Task VerifyEstablishedExpiryAsync(string credential, DateTimeOffset due, CancellationToken ct)
+    {
+        var remaining = due - DateTimeOffset.UtcNow;
+        if (remaining < TimeSpan.FromSeconds(5) || remaining > TimeSpan.FromMinutes(2))
+            throw new InvalidOperationException("Missing pre-expiry observation window.");
+
+        using var stream = await ForwardAsync(credential, ct);
+        var peer = connections[^1].GetStream();
+        var wait = due.AddSeconds(-2) - DateTimeOffset.UtcNow;
+        if (wait <= TimeSpan.Zero) throw new InvalidOperationException("Missed the pre-expiry round trip.");
+        await Task.Delay(wait, ct);
+        var challenge = RandomNumberGenerator.GetBytes(16);
+        var received = new byte[challenge.Length];
+        await stream.WriteAsync(challenge, ct);
+        await peer.ReadExactlyAsync(received, ct);
+        await peer.WriteAsync(received, ct);
+        await stream.ReadExactlyAsync(received, ct);
+        if (!challenge.AsSpan().SequenceEqual(received) || DateTimeOffset.UtcNow >= due)
+            throw new InvalidOperationException("Missing live traffic before expiry.");
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(25));
+        async Task ObserveCloseAsync(Stream connection)
+        {
+            await ClosedAsync(connection, deadline.Token);
+            deadline.Token.ThrowIfCancellationRequested();
+            if (DateTimeOffset.UtcNow < due)
+                throw new InvalidOperationException("The connection closed before expiry.");
+        }
+        await Task.WhenAll(ObserveCloseAsync(stream), ObserveCloseAsync(peer));
+    }
+
     internal async Task DeniedAsync(string credential, CancellationToken ct)
     {
         using var stream = await ConnectAsync(ct);
