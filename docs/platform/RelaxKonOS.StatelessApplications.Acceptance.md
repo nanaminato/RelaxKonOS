@@ -3381,3 +3381,32 @@ Linux 系统版使用独立 PID 和网络命名空间内的 systemd，软件包 
 | expiry273-config.log | `2d79af721e6ae429576d630a00e22848a5d1ce778ea9133dc71c8be1ce683047` |
 | expiry273-replay1.log | `4b5d803badd9263b865d5cf9c65e9c7d56f4468c69b5e6ae663a08166c56323e` |
 | guardian273-boot1.log | `78e366bb9d1698a92d44230aea09d1ff621ba619a460226028a4d106cac01d03` |
+
+### 入站代理 · 274 版安装身份与独立到期服务 · 2026-12-28
+
+- 变更 `edf938d53` 涉及 Core 注册、后台责任检查与独立执行器，两个系统版均在隔离环境部署完整 Server。运行时使用预置的 sing-box 1.14.3。未测试版本切换。
+- Linux 系统版运行 `Tests/Deployment/linux_system_guardian_boot.sh --expiry-replay`。Server 包 SHA-256 为 `7b2660f52302045c87f547f00435ea0ff3854b8b3d84346da25659381954ceaa`，测试程序为 `6ee02e1c5dbcd1a92952ba09ee7c679a7adf380d3fb270756217ad49522d9c5e`。同一 Ubuntu 的两套独立启动环境依次安装，源 `rki-524285d0504c8de74c61872e1cfc9e96`，目标 `rki-24ed7392993197cf3c8f27b825cc754f`。四份授权起初均可转发，独立服务、Core、独立服务依次接手任务 `05e7845d92014e468ee8b55f5c3dd6c7`，补跑缺失索引的过期任务后三份拒绝、一份继续转发。控制权交接后旧控制端不能重启或导出。
+- 目标先缺失授权头，再携带源授权头，最后附加同一批临时测试密钥。每组均通过真实登录验证读取、导出、签发和重启四个请求全部返回 409 `proxy_server.recovery_required`，文件未变。最后一组先用源实例 ID 验证同一份旧副本可读出全部四份原授权和到期计划，再用目标实例 ID 验证读取与调度都被拒绝。清除测试副本后可读空列表。无 Guardian 的清空计划 `uplan-5a7a0490b33b48b4a2f8fb86c227e234` 五步成功，宿主服务 PID 保持不变。
+- Windows 11 系统版运行 `Tests/Deployment/WindowsManagedExpiryAcceptance.ps1`。Server 包 SHA-256 为 `cbf73e06580fbd32f3e27f6e43c945b54eeab884d7980e9b0a7a9ca48bf21f24`，测试程序为 `04f25fae83d2ee141ce6d0319f3a94eca2021bf158c0c5d5aea3f7bc8d15b92a`。任务 `355ea6adb4864abf89820821aa5d0c88` 三次 TLS 转发检查通过，修订 2、3、4 发布后 LocalService 均拒绝同密钥、不同 ID 的读取与调度。Core 接回时修订 4、操作 `95576a5e-5af4-499c-a729-908a04d81f1a`、运行时 PID 4100 未变。服务注册、组件、安装目录及本轮暂存目录已清理。
+
+- 本地首次回归发现调度路径直接抛出解密错误，统一保护失败类型后通过。Core 安全测试改为等待真实回执查询并持锁核对，启用与停用模块两种场景均通过，复跑通过。任务编排夹具改用独立临时目录获取发布锁后通过。入站代理、代理配置、订阅、运行时授权与安装检查通过。
+- 边界。未重跑 Windows 个人版和 Linux 用户版。`WindowsStatelessAcceptance.ps1` 仅核对脚本解析。Windows 负例变更实例 ID，未在另一物理机加载备份。源身份、源密钥和旧授权头连同匹配台账一起回滚时，正向对照能打开旧状态。当前实现不能证明此类备份包含最新撤销，也没有据此放开跨安装导入。
+
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| expiry274-checks1.log | `e49f778b2c51d80e045136812762283f8b2747fd5fd7eca1097fbc4e035de89f` |
+| expiry274-checks2.log | `358627543a19043f0fa73ecc55774e68ab4ceeabf71e34c03563ba5f1e3053bc` |
+| expiry274-replay1.log | `9b1814cc92ff713fc1c56f46cb67022df5ccf3744276242f0f670af45ec70fb5` |
+| expiry274-win-transfer.log | `655b52b60e9084e4ad1cb69efc21163ec45551065a9c45297da4a02745c9d90d` |
+| expiry274-win-system1.log | `99216e277e0ca81cf196f6788346902ca92be36aca9eedde455556bb0e467051` |
+| expiry274-win-clean.log | `19c6a571096516b2d12ac77909d4c9c76697da0e072e54926f0c4591d5b6f47a` |
+| expiry274-proxy-core-safety-only-1.log | `5fa5bcfdca2ea01320c81aea8aad5ad78ebbd04b5084b038d2387229a9c12cdb` |
+| expiry274-proxy-core-safety-only-2.log | `57e39a42feb7a66f815b97d2e7de379f6cba3e9f24009185ecd8b15abc93715b` |
+| expiry274-core-repeat.log | `57e39a42feb7a66f815b97d2e7de379f6cba3e9f24009185ecd8b15abc93715b` |
+| expiry274-proxy-subscription-boundary-only-2.log | `571e04dcc566f02042dd3a66954bb1ccd2c5df3dc3514782e8e9d50886473942` |
+| expiry274-proxy-configuration-only-2.log | `f02c0acb7412df1870f58957033e5fe5e90ec89a78873fef6b1182a3220a81ee` |
+| expiry274-runtime-authorization-only.log | `3d475986d9449b00a2da6907c8453f6a9cfa7bfa9583f4e6e6796c23b55af438` |
+| expiry274-runtime-installation-only.log | `4cec751cf0f1c5b093285b6af9b4761c0172b51d15623ae0dcd16cb416a07e5c` |
+| expiry274-tasks2.log | `c9f84fb8853d8a705fd0db072eb166e4d841e72f8924669223a7e9f421338c0f` |
+| expiry274-tasks3.log | `a2fb83feb3195b5337cf8ca2e00422db979ffb206ca3bc213d531a4a85fb9e2b` |
