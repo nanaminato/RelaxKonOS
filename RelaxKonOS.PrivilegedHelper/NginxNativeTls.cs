@@ -10,25 +10,30 @@ internal sealed partial class NginxNativePublication
 {
     private const string TlsDirectory = Root + "/tls/";
     private sealed record TlsPair(string Chain, string Key, string LeafSha256);
-    private sealed record TlsPolicy(TlsPair Site, TlsPair Control);
+    private sealed record TlsPolicy(TlsPair Site, TlsPair Control, TlsPair? Alternate);
 
-    private static void BindTls(NginxHttpSite site, TlsPair? pair, string[] hosts,
-        Dictionary<string, string> inputs, CancellationToken ct)
+    private static bool UsesPair(NginxHttpSite site, TlsPair pair)
     {
-        Require(pair != null && IsDigest(pair.LeafSha256) && site.ExplicitTls);
-        string Material(string directive, string file)
+        bool Matches(string directive, string file)
+        {
+            var nodes = site.Block.Children!.Where(n => n.Directive.Name.Value == directive).ToArray();
+            return nodes is [var node] && node.Origin == site.Block.Origin &&
+                node.Directive.Arguments is [{ IsLiteral: true } word] && word.Value == TlsDirectory + file;
+        }
+        return Matches("ssl_certificate", pair.Chain) && Matches("ssl_certificate_key", pair.Key);
+    }
+
+    private static void BindTls(TlsPair pair, string[] hosts, Dictionary<string, string> inputs, CancellationToken ct)
+    {
+        Require(IsDigest(pair.LeafSha256));
+        static string Material(string file)
         {
             Require(file is { Length: > 0 and <= 128 } && char.IsAsciiLetterOrDigit(file[0])
                 && file.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.'));
-            var path = TlsDirectory + file;
-            var nodes = site.Block.Children!.Where(n => n.Directive.Name.Value == directive).ToArray();
-            Require(nodes is [var node] && node.Origin == site.Block.Origin &&
-                node.Directive.Arguments is [{ IsLiteral: true } argument] && argument.Value == path);
-            return path;
+            return TlsDirectory + file;
         }
-
-        var chain = Material("ssl_certificate", pair.Chain);
-        var key = Material("ssl_certificate_key", pair.Key);
+        var chain = Material(pair.Chain);
+        var key = Material(pair.Key);
         using var publicFile = Open(chain, false, ct);
         using var privateFile = Open(key, false, ct);
         var certInfo = Inspect(publicFile, false);

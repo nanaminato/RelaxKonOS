@@ -4,17 +4,19 @@ using RelaxKonOS.Protocol.Common;
 namespace RelaxKonOS.Protocol.WebServers;
 
 public enum SiteChangeKind { Create = 1, Update, Delete }
-public enum SiteFieldKind { ListenPort = 1, ServerName, Root, ProxyPass }
+public enum SiteFieldKind { ListenPort = 1, ServerName, Root, ProxyPass, Certificate }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SiteFieldPatch([property: JsonRequired] string FieldRef,
     [property: JsonRequired, JsonConverter(typeof(ObservationEnumConverter<SiteFieldKind>))] SiteFieldKind Kind,
-    int? Port = null, string? Name = null, string? RootRef = null, string? Upstream = null)
+    int? Port = null, string? Name = null, string? RootRef = null, string? Upstream = null, string? CertificateSlot = null)
 {
-    internal bool Valid => WebServerSiteField.Reference(FieldRef, "nf_") && Kind switch
+    internal bool Valid => WebServerSiteField.Reference(FieldRef, "nf_") && (Kind == SiteFieldKind.Certificate || CertificateSlot == null) && Kind switch
     {
         SiteFieldKind.ListenPort => Port is >= 1 and <= 65535 && Name == null && RootRef == null && Upstream == null,
         SiteFieldKind.ServerName => Name is { Length: > 0 and <= 253 } && Port == null && RootRef == null && Upstream == null,
+        SiteFieldKind.Certificate => CertificateSlot is "primary" or "alternate" && Name == null && Port == null
+            && RootRef == null && Upstream == null,
         SiteFieldKind.Root => SiteDirectoryReference.Valid(RootRef) && Name == null && Port == null && Upstream == null,
         SiteFieldKind.ProxyPass => Upstream is { Length: > 0 and <= 2048 } && Name == null && Port == null && RootRef == null,
         _ => false
@@ -67,7 +69,13 @@ public sealed record SiteChangePreview([property: JsonRequired] string ReviewId,
             && FirstLine > 0 && LastLine >= FirstLine && Differences is { Count: > 0 and <= 64 });
         foreach (var change in Differences)
         {
-            ObservationGuard.Require(change != null && change.Field is "ServerName" or "ListenPort" or "Root" or "ProxyPass" or "Delete");
+            ObservationGuard.Require(change != null && change.Field is "ServerName" or "ListenPort" or "Root" or "ProxyPass" or "Delete" or "Certificate");
+            if (change.Field == "Certificate")
+            {
+                ObservationGuard.Require(!change.Redacted && Differences.Count == 1 &&
+                    (change.Before, change.After) is ("primary", "alternate") or ("alternate", "primary"));
+                continue;
+            }
             if (change.Redacted) ObservationGuard.Require(change.Before == null && change.After == null);
             else ObservationGuard.Require(change.Field is "ServerName" or "ListenPort"
                 && (change.Before == null || Visible(change.Before)) && Visible(change.After));

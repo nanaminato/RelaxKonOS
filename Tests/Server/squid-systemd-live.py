@@ -100,6 +100,9 @@ def api(path, payload=None, expected=200, method=None):
         if expected == 403 and path.startswith('webservers/') and not path.startswith('webservers/native'):
             # A missing per-instance elevation returns problem details. Only accept policy refusal.
             assert response.read() == b'', path
+        if expected == 403 and path.startswith('webservers/native/') and payload and 'operationId' in payload:
+            result = json.load(response)
+            assert result['operationId'] == payload['operationId'] and result['outcome'] == 'rejected'
         if expected in (200,201):
             if path.startswith(route) and not samba and not subscription and not transfer:
                 assert 'no-store' in response.getheader('Cache-Control', '').lower()
@@ -586,8 +589,9 @@ with open('/opt/reload-phases', 'a') as f:
                       f'  ssl_certificate_key /etc/nginx/tls/{name}.key;\n').encode()
         return data.replace(b':18084;', b':18084 ssl;').replace(b':18085;', b':18085 ssl;').replace(
             b'  root ', directives + b'  root ')
+    selected_pair = 'Site'
     def https(host, body, port):
-        expected = policy['Tls']['Site' if body == site else 'Control']
+        expected = policy['Tls'][selected_pair if body == site else 'Control']
         context = ssl.create_default_context(cafile=str(material/expected['Chain']))
         with socket.create_connection(('127.0.0.1',port),timeout=4) as raw, \
                 context.wrap_socket(raw,server_hostname=host) as connection:
@@ -605,7 +609,7 @@ with open('/opt/reload-phases', 'a') as f:
     review('stopped', policy['Second'], False)
     for name, invalid in [('unrelated',pair('unrelated')), ('site',dict(pair('site'),LeafSha256='0'*64))]:
         target.write_bytes(secure(plain, name))
-        policy['Tls'] = dict(Site=invalid, Control=pair('control'))
+        policy['Tls'] = dict(Site=invalid, Control=pair('control'), Alternate=None)
         rules.write_text(json.dumps(policy))
         review('stopped', policy['Second'], False)
     policy['Tls']['Site'] = pair('site')
@@ -664,6 +668,77 @@ with open('/opt/reload-phases', 'a') as f:
     assert len(handshakes) >= 36 and set(handshakes) == {'.'}, 'expected fresh TLS handshakes'
     assert not any(Path('/run').glob('nginx-check-*'))
     check('HTTPS both port changes preserved TLS directives, same master, six SNI leaf and body checks, replay')
+    def certificate_review(slot, offered=True):
+        endpoint = discover('running')
+        snapshot = api(endpoint)
+        fallback, row = snapshot['items']
+        def allows(item):
+            return any(a['action'] == 'previewCertificate' and a['availability'] == 'allowed' for a in item['actions'])
+        assert not allows(fallback) and fallback['certificate'] is None
+        assert allows(row) == offered and (row['certificate'] is not None) == offered
+        if not offered:
+            return
+        field = row['certificate']
+        assert not field['isIncluded'] and not field['isInherited']
+        assert field['value'] == ('primary' if slot == 'alternate' else 'alternate')
+        patch = dict(kind='certificate', fieldRef=field['fieldRef'], certificateSlot=slot)
+        change = dict(kind='update', siteRef=row['siteRef'], expectedRevision=snapshot['revision'], changes=[patch])
+        preview_url = endpoint + '/preview'
+        for bad in (dict(patch, certificateSlot='/etc/nginx/tls/site.pem'), dict(patch, name=policy['First'])):
+            api(preview_url, dict(change, changes=[bad]), 400)
+        for bad in (dict(patch, fieldRef=row['listeners'][0]['fieldRef']), dict(patch, certificateSlot=field['value'])):
+            api(preview_url, dict(change, changes=[bad]), 409)
+        api(preview_url, dict(change, siteRef=fallback['siteRef']), 409)
+        review = api(preview_url, change)
+        assert review['requiresReload'] and review['differences'] == [
+            dict(field='Certificate', before=field['value'], after=slot, redacted=False)]
+        wire = json.dumps([snapshot, review])
+        for x in ('/etc/nginx/tls/', 'PRIVATE KEY', 'alternate.key', pair('alternate')['LeafSha256'], pair('site')['LeafSha256']):
+            assert x not in wire
+        return endpoint, dict(operationId=str(uuid.uuid4()), reviewId=review['reviewId'], intent=change)
+
+    def switch_certificate(slot):
+        nonlocal selected_pair
+        url, request = certificate_review(slot)
+        result = api(url, request)
+        assert result['outcome'] == 'verified' and result['probePassed'] and result['reloadConfirmed'], result
+        selected_pair = 'Alternate' if slot == 'alternate' else 'Site'
+        expected_config = original if slot == 'primary' else original.replace(b'/tls/site.', b'/tls/alternate.')
+        assert target.read_bytes() == expected_config and target.stat().st_mode & 0o777 == 0o640
+        assert service('show','-p','MainPID','--value') == pid
+        for listener in (18084,18085):
+            https(policy['First'], site if listener == 18084 else control, listener)
+            https(policy['Second'], control, listener)
+            https(policy['DefaultHost'], control, listener)
+        inode = target.stat().st_ino
+        assert api(url, request) == result and target.stat().st_ino == inode
+        assert api(route + '/operations/' + request['operationId']) == result
+        check('TLS certificate ' + slot + ' and six SNI routes verified, receipt ' + request['operationId'])
+
+    certificate_interrupt = Path('/opt/nginx-certificate-interrupt').is_file()
+    if certificate_interrupt:
+        certificate_review('alternate', False)
+        for invalid in (pair('site'), pair('control'), pair('unrelated'), dict(pair('alternate'), Key='site.key')):
+            policy['Tls']['Alternate'] = invalid
+            rules.write_text(json.dumps(policy))
+            certificate_review('alternate', False)
+        policy['Tls']['Alternate'] = pair('alternate')
+        rules.write_text(json.dumps(policy))
+        url, stale = certificate_review('alternate')
+        inactive_key = material/'alternate.key'
+        held.write_bytes(inactive_key.read_bytes())
+        held.chmod(0o600)
+        held.replace(inactive_key)
+        # The field reference binds both slots. Replacing the inactive key revokes the grant.
+        api(url, stale, 403)
+        assert target.read_bytes() == original
+        check('TLS replacement refused unapproved pairs and stale inactive key before exchange')
+        protected = {p: (p.stat().st_ino, hashlib.sha256(p.read_bytes()).digest()) for p in material.iterdir()}
+        switch_certificate('alternate')
+        switch_certificate('primary')
+        assert protected == {p: (p.stat().st_ino, hashlib.sha256(p.read_bytes()).digest()) for p in material.iterdir()}
+        assert set(Path('/var/log/nginx/probe.log').read_text().splitlines()) == {'.'}
+        check('TLS replacement preserved all key and chain files, fresh handshakes only')
     if Path('/opt/nginx-clients').is_dir():
         import runpy
         def verify_client(port):
@@ -737,7 +812,8 @@ with open('/opt/reload-phases', 'a') as f:
         if reverting:
             Path('/opt/fail-candidate.py').write_text('''from pathlib import Path
 import time
-changed = b'changed.example.test' in Path('/etc/nginx/conf.d/site.conf').read_bytes()
+needle = b'/tls/alternate.' if Path('/opt/nginx-certificate-interrupt').exists() else b'changed.example.test'
+changed = needle in Path('/etc/nginx/conf.d/site.conf').read_bytes()
 Path('/var/www/site/probe').write_bytes(b'wrong' if changed else Path('/opt/good-probe').read_bytes())
 if not changed:
     time.sleep(5)
@@ -746,10 +822,12 @@ if not changed:
         else:
             drop.write_text('[Service]\nExecReload=/usr/bin/sleep 5\n')
         subprocess.run(['systemctl','daemon-reload'], check=True)
-        url, request = review('running',policy['Second'])
+        url, request = certificate_review('alternate') if certificate_interrupt else review('running',policy['Second'])
         operation = request['operationId']
         expected = 'original' if reverting else 'candidate'
-        active, inactive = (policy['First'],policy['Second']) if reverting else (policy['Second'],policy['First'])
+        active, inactive = (policy['First'],policy['Second']) if reverting or certificate_interrupt else (policy['Second'],policy['First'])
+        if certificate_interrupt:
+            selected_pair = 'Site' if reverting else 'Alternate'
         evidence = ledger/(uuid.UUID(operation).hex + ('.restored' if reverting else '.candidate'))
         thread = begin_publish(url, request)
         for _ in range(500):
@@ -841,9 +919,15 @@ if not changed:
         assert service('show','-p','MainPID','--value') == pid
         drop.unlink()
         subprocess.run(['systemctl','daemon-reload'], check=True)
-        publish('running', inactive)
-        if reverting:
-            publish('running', policy['First'])
+        if certificate_interrupt:
+            assert target.read_bytes() == (original if reverting else original.replace(b'/tls/site.', b'/tls/alternate.'))
+            if reverting:
+                switch_certificate('alternate')
+            switch_certificate('primary')
+        else:
+            publish('running', inactive)
+            if reverting:
+                publish('running', policy['First'])
         assert api(route + '/operations/' + operation) == result
         assert api(blocked_url) == blocked
         check(f'{expected} confirmed only with durable evidence and matching routes, no redispatch, fresh publication allowed')

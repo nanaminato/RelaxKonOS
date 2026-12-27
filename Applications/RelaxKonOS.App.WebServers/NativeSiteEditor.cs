@@ -9,7 +9,7 @@ using RelaxKonOS.Protocol.WebServers;
 namespace RelaxKonOS.App.WebServers;
 
 public sealed record NativeSiteOption(string Label, SiteChangeKind Kind, string? SiteRef,
-    SiteFieldKind? Field, string? FieldRef);
+    SiteFieldKind? Field, string? FieldRef, string? CertificateSlot = null);
 
 public sealed partial class NativeSiteEditor(ISystemLanguage language, INativeWebSites api, string instance,
     Func<bool> canManage, TimeProvider clock,
@@ -53,7 +53,7 @@ public sealed partial class NativeSiteEditor(ISystemLanguage language, INativeWe
     public string Operation => _pending?.ToString("D") ?? "";
     public bool HasReview => _review != null;
     public bool ShowValue => Selected is { Kind: SiteChangeKind.Create }
-        or { Kind: SiteChangeKind.Update, Field: not SiteFieldKind.Root };
+        or { Kind: SiteChangeKind.Update, Field: not (SiteFieldKind.Root or SiteFieldKind.Certificate) };
     public bool ShowPort => Selected?.Kind == SiteChangeKind.Create;
     public bool ShowDirectory => ShowPort || Selected?.Field == SiteFieldKind.Root;
     public string DirectoryLabel => Text(_directory == null ? "choose" : "chosen");
@@ -106,7 +106,7 @@ public sealed partial class NativeSiteEditor(ISystemLanguage language, INativeWe
             {
                 number++;
                 bool Allowed(string action) => item.Actions.Any(a => a.Action == action && a.Availability == ActionAvailability.Allowed);
-                var full = Allowed("preview") && !item.Actions.Any(a => a.Action is "previewName" or "previewPort");
+                var full = Allowed("preview") && !item.Actions.Any(a => a.Action is "previewName" or "previewPort" or "previewCertificate");
                 var label = $"#{number} {item.Names.FirstOrDefault()?.Value ?? Text("unnamed")}";
                 void Fields(IEnumerable<WebServerSiteField> fields, SiteFieldKind kind)
                 {
@@ -124,6 +124,13 @@ public sealed partial class NativeSiteEditor(ISystemLanguage language, INativeWe
                 }
                 if (full || Allowed("previewName")) Fields(item.Names, SiteFieldKind.ServerName);
                 if (full || Allowed("previewPort")) Fields(item.Listeners, SiteFieldKind.ListenPort);
+                if (Allowed("previewCertificate") && item.ExplicitTls &&
+                    item.Certificate is { Value: "primary" or "alternate", IsIncluded: false, IsInherited: false } cert)
+                {
+                    var destination = cert.Value == "primary" ? "alternate" : "primary";
+                    options.Add(new($"{label} · {Text("Certificate")} · {Text(cert.Value)} → {Text(destination)}",
+                        SiteChangeKind.Update, item.SiteRef, SiteFieldKind.Certificate, cert.FieldRef, destination));
+                }
                 if (!full) continue;
                 Fields(item.Roots, SiteFieldKind.Root);
                 Fields(item.Locations, SiteFieldKind.ProxyPass);
@@ -146,7 +153,7 @@ public sealed partial class NativeSiteEditor(ISystemLanguage language, INativeWe
             Port: field == SiteFieldKind.ListenPort ? Parse(Value) : null,
             Name: field == SiteFieldKind.ServerName ? Value : null,
             RootRef: field == SiteFieldKind.Root ? _directory?.RootRef : null,
-            Upstream: field == SiteFieldKind.ProxyPass ? Value : null)]);
+            Upstream: field == SiteFieldKind.ProxyPass ? Value : null, CertificateSlot: option.CertificateSlot)]);
     }
 
     private async Task RunAsync(Func<CancellationToken, Task> action)
@@ -183,10 +190,13 @@ public sealed partial class NativeSiteEditor(ISystemLanguage language, INativeWe
 
     private bool MatchesField(SiteChangeIntent intent, SiteChangePreview preview)
     {
-        if (intent.Changes is not [{ Kind: SiteFieldKind.ListenPort or SiteFieldKind.ServerName } change]) return true;
+        if (intent.Changes is not [{ Kind: SiteFieldKind.ListenPort or SiteFieldKind.ServerName or SiteFieldKind.Certificate } change]) return true;
         var site = _snapshot?.Items.SingleOrDefault(row => row.SiteRef == intent.SiteRef);
         if (site == null || preview.Differences is not [{ Redacted: false } diff]
             || diff.Field != change.Kind.ToString()) return false;
+        if (change.Kind == SiteFieldKind.Certificate)
+            return site.Certificate is { } cert && cert.FieldRef == change.FieldRef && cert.Value == diff.Before &&
+                diff.After == change.CertificateSlot && diff.After != diff.Before;
         var fields = change.Kind == SiteFieldKind.ListenPort ? site.Listeners : site.Names;
         var before = fields.SingleOrDefault(field => field.FieldRef == change.FieldRef)?.Value;
         if (before == null || before != diff.Before) return false;
@@ -227,7 +237,7 @@ public sealed partial class NativeSiteEditor(ISystemLanguage language, INativeWe
     private void Render(SiteChangePreview preview)
     {
         var lines = preview.Differences.Select(d => Text(d.Field) + "  " +
-            (d.Redacted ? Text("hidden") : $"{d.Before ?? "—"} → {d.After ?? "—"}"));
+            (d.Field == "Certificate" ? $"{Text(d.Before!)} → {Text(d.After!)}" : d.Redacted ? Text("hidden") : $"{d.Before ?? "—"} → {d.After ?? "—"}"));
         Summary = $"{Text("lines")} {preview.FirstLine}–{preview.LastLine}\n" + string.Join("\n", lines)
             + $"\n{Text(preview.RequiresReload ? "reload" : "diskOnly")} · {Text("expires")} {preview.ExpiresAtUtc.LocalDateTime:T}";
     }

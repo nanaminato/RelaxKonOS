@@ -80,6 +80,32 @@ internal sealed record NginxDocumentPatch(NginxOrigin Origin, ReadOnlyMemory<byt
         return Replace(site.Block.Origin, edits, ct);
     }
 
+    // Keep TLS tokens out of the generic field editor. Both paths come from
+    // the same privileged grant and are exchanged in one configuration image.
+    internal static (NginxDocumentPatch Patch, int First, int Last) SwitchCertificate(
+        NginxHttpSite site, NginxCertificateSwitch pair, CancellationToken ct)
+    {
+        if (!site.ExplicitTls || site.ReadOnlyReasons.Count != 0) throw new UnauthorizedAccessException();
+        (int Start, int End, string Text) Edit(string name, string before, string after)
+        {
+            var nodes = site.Block.Children!.Where(n => n.Directive.Name.Value == name).ToArray();
+            if (nodes is not [var node] || node.Origin != site.Block.Origin ||
+                node.Directive.Arguments is not [{ IsLiteral: true } word] || word.Value != before ||
+                word.Start <= site.Block.Directive.Delimiter || word.End >= site.Block.Directive.End)
+                throw new UnauthorizedAccessException();
+            var value = Literal(after);
+            if (word.Quoted)
+            {
+                var quote = (char)node.Origin.Syntax.Source.Span[word.Start];
+                value = quote + value + quote;
+            }
+            return (word.Start, word.End, value);
+        }
+        var chain = Edit("ssl_certificate", pair.OriginalChain, pair.ReplacementChain);
+        var key = Edit("ssl_certificate_key", pair.OriginalKey, pair.ReplacementKey);
+        return (Replace(site.Block.Origin, [chain, key], ct), Math.Min(chain.Start, key.Start), Math.Max(chain.End, key.End));
+    }
+
     internal static NginxDocumentPatch Delete(NginxHttpSite site, CancellationToken ct)
     {
         if (site.ReadOnlyReasons.Count != 0) throw new InvalidDataException("nginx.readonly");

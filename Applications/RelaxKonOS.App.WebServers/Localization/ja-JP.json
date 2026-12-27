@@ -3,6 +3,9 @@
   "Strings": {
     "webservers.native.create": "静的サイトを作成",
     "webservers.native.ServerName": "ドメイン",
+    "webservers.native.Certificate": "TLS 証明書",
+    "webservers.native.primary": "主証明書",
+    "webservers.native.alternate": "予備証明書",
     "webservers.native.ListenPort": "待受ポート",
     "webservers.native.ProxyPass": "プロキシ転送先",
     "webservers.native.Root": "サイトディレクトリ",

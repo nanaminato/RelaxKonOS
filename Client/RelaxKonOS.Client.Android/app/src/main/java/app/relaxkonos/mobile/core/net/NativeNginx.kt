@@ -7,11 +7,12 @@ data class NginxObservation<T>(val coverage: String, val rows: List<T>)
 data class NginxInstance(val ref: String, val processState: String)
 data class NginxSite(val names: List<String?>, val listeners: List<String?>, val explicitTls: Boolean,
     val targets: List<NginxFieldTarget> = emptyList())
-enum class NginxField { ServerName, ListenPort }
+enum class NginxField { ServerName, ListenPort, Certificate }
 data class NginxFieldTarget(val revision: String, val site: String, val field: String, val kind: NginxField, val before: String) {
     fun valid(value: String): Boolean = when (kind) {
         NginxField.ServerName -> value != before && value.length in 1..253 &&
             value.all { it in "abcdefghijklmnopqrstuvwxyz0123456789.-" }
+        NginxField.Certificate -> (before == "primary" && value == "alternate") || (before == "alternate" && value == "primary")
         NginxField.ListenPort -> validPort(value) && before != "127.0.0.1:$value"
     }
     companion object {
@@ -21,7 +22,7 @@ data class NginxFieldTarget(val revision: String, val site: String, val field: S
 }
 data class NginxFieldIntent(val instance: String, val target: NginxFieldTarget, val value: String) {
     val after get() = when (target.kind) {
-        NginxField.ServerName -> value
+        NginxField.ServerName, NginxField.Certificate -> value
         NginxField.ListenPort -> "127.0.0.1:$value"
     }
     fun body(): JsonBody {
@@ -29,6 +30,7 @@ data class NginxFieldIntent(val instance: String, val target: NginxFieldTarget, 
         val change = JSONObject().put("fieldRef", target.field)
         when (target.kind) {
             NginxField.ServerName -> change.put("kind", "serverName").put("name", value)
+            NginxField.Certificate -> change.put("kind", "certificate").put("certificateSlot", value)
             NginxField.ListenPort -> change.put("kind", "listenPort").put("port", value.toInt())
         }
         return JsonBody().string("kind", "update").string("expectedRevision", target.revision)
@@ -167,6 +169,19 @@ internal object NativeNginxWire {
             }
             offer("previewName", "names", NginxField.ServerName, names)
             offer("previewPort", "listeners", NginxField.ListenPort, listeners)
+            val certificate = row.get("certificate")
+            val offered = row.rows("actions").any {
+                it.get("action") == "previewCertificate" && it.get("availability") == "allowed"
+            }
+            require(offered == (certificate !== JSONObject.NULL))
+            if (offered) {
+                require(tls && certificate is JSONObject && coverage == "complete")
+                val ref = certificate.ref("fieldRef", "nf_")
+                require(fields.add(ref) && certificate.get("isIncluded") == false && certificate.get("isInherited") == false)
+                val slot = certificate.get("value") as String
+                require(slot == "primary" || slot == "alternate")
+                targets += NginxFieldTarget(requireNotNull(revision), row.ref("siteRef", "ns_"), ref, NginxField.Certificate, slot)
+            }
             NginxSite(names, listeners, tls, targets)
         }
         require(rows.isEmpty() || coverage in setOf("complete", "partial"))

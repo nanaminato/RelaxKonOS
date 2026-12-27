@@ -48,6 +48,11 @@ public sealed record WebServerSiteItem(
     [property: JsonRequired] bool ExplicitTls,
     [property: JsonRequired] IReadOnlyList<ActionDecision> Actions) : IJsonOnDeserialized
 {
+    // Only the locally configured slot is visible. The field reference binds
+    // both pairs to this observation, including the currently inactive pair.
+    [JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public WebServerSiteField? Certificate { get; init; }
+
     public void OnDeserialized()
     {
         ObservationGuard.Require(WebServerSiteField.Reference(SiteRef, "ns_")
@@ -55,6 +60,9 @@ public sealed record WebServerSiteItem(
             && Listeners != null && Names != null && Roots != null && Locations != null && Actions != null
             && Actions.All(a => a != null) && Actions.DistinctBy(a => a.Action).Count() == Actions.Count);
         var fields = Listeners.Concat(Names).Concat(Roots).Concat(Locations).ToArray();
+        if (Certificate is { } cert)
+            ObservationGuard.Require(ExplicitTls && Revision != null && !cert.IsInherited && !cert.IsIncluded &&
+                cert.Value is "primary" or "alternate" && fields.All(f => f?.FieldRef != cert.FieldRef));
         ObservationGuard.Require(fields.All(f => f != null) && fields.DistinctBy(f => f.FieldRef).Count() == fields.Length);
     }
 }

@@ -36,7 +36,7 @@ internal sealed class NginxSystemChanges(NginxReadSession reads, NginxSiteObserv
         if (!NginxReadSession.ValidInstanceRef(id) || intent == null) return Results.BadRequest();
         if (intent.ExpectedRevision == null) return Results.StatusCode(StatusCodes.Status428PreconditionRequired);
         if (!intent.IsValid() || intent.Kind != SiteChangeKind.Update
-            || intent.Changes is not [{ Kind: SiteFieldKind.ServerName or SiteFieldKind.ListenPort }]) return Results.BadRequest();
+            || intent.Changes is not [{ Kind: SiteFieldKind.ServerName or SiteFieldKind.ListenPort or SiteFieldKind.Certificate }]) return Results.BadRequest();
         if (apply != null && (apply.OperationId == Guid.Empty || apply.ReviewId is not { Length: 83 } review
             || !review.StartsWith("nr_", StringComparison.Ordinal) || review.AsSpan(3).IndexOfAnyExcept("0123456789abcdef") >= 0))
             return Results.BadRequest();

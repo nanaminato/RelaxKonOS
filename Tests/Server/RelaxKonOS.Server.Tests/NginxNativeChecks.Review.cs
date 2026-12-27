@@ -67,6 +67,44 @@ internal static partial class NginxNativeChecks
                 catch (Exception error) when (error is ArgumentException or InvalidOperationException or UnauthorizedAccessException) { return; }
                 throw new Exception("A changed or unauthorized review was accepted.");
             }
+            var tlsFile = """
+                http { server { listen 127.0.0.1:18443 ssl; server_name one.example;
+                    ssl_certificate "/tls/primary.pem"; # preserve this comment
+                    ssl_certificate_key '/tls/primary.key';
+                    root /www;
+                } }
+                """;
+            source.Files["nginx.conf"] = tlsFile;
+            var secure = await new NginxConfigurationReader(source, clock).ReadGraphAsync(instance.Stamp, instance.Entry, default);
+            var writer = new NginxSiteWriter(presenter.Session(scope), clock);
+            var tls = writer.Project(instance, secure, default).Items.Single();
+            var certificate = new SiteFieldPatch(writer.CertificateRef(tls.SiteRef, grant.Stamp),
+                SiteFieldKind.Certificate, CertificateSlot: "alternate");
+            var change = new SiteChangeIntent(SiteChangeKind.Update, tls.Revision, tls.SiteRef, Changes: [certificate]);
+            var saved = grant;
+            var route = check with { CertificateOnly = true, Port = 18443,
+                Before = check.Before with { CertificateHash = new string('1',64) },
+                After = check.Before with { CertificateHash = new string('2',64) } };
+            grant = grant with { VerifiedTlsRevision = secure.Revision, Checks = [route],
+                Coverage = NginxFileCoverage.Build(inventory, new Dictionary<string,NginxGraph> { [instance.Stamp] = secure }, instance, default)! };
+            await Reject(change);
+            grant = grant with { Certificate = new(tls.SiteRef, "primary", "alternate",
+                "/tls/primary.pem", "/tls/primary.key", "/tls/alternate.pem", "/tls/alternate.key") };
+            var reviewed = await Plan(change);
+            var reviewedWire = JsonSerializer.Serialize(reviewed.Preview, json);
+            TestAssert.Assert(!reviewedWire.Contains("/tls/") && JsonSerializer.Deserialize<SiteChangePreview>(reviewedWire, json)!
+                .Differences is [{ Field: "Certificate", Before: "primary", After: "alternate" }] &&
+                Encoding.UTF8.GetString(reviewed.Patch.Candidate.Span) == tlsFile.Replace("/tls/primary.", "/tls/alternate."),
+                "TLS review must replace exactly both tokens and show only the local slots.");
+            await Plan(change, reviewed.Preview.ReviewId);
+            await Reject(change with { Changes = [certificate with { CertificateSlot = "primary" }] });
+            await Reject(change with { Changes = [certificate with { FieldRef = tls.Listeners.Single().FieldRef }] });
+            await Reject(change with { Changes = [certificate with { CertificateSlot = "/tls/alternate.key" }] });
+            await Reject(change with { Changes = [certificate with { Name = "other.example" }] });
+            grant = grant with { Stamp = "different" };
+            await Reject(change, reviewed.Preview.ReviewId);
+            source.Files["nginx.conf"] = file;
+            grant = saved;
             await Reject(update with { Changes = [new(rows[1].Names[0].FieldRef, SiteFieldKind.ServerName, Name: "other.example")] });
             await Reject(update with { Changes = [new(row.Names[0].FieldRef, SiteFieldKind.ServerName, Name: "two.example")] });
             await Reject(update with { Changes = [new(row.Listeners[0].FieldRef, SiteFieldKind.ListenPort, Port: 8080)] }, token);

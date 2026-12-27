@@ -27,4 +27,7 @@
     <string name="nginx_native_uncertain">结果未确认，请先核对原回执。</string>
     <string name="nginx_native_query">核对回执</string>
     <string name="nginx_native_failed">变更未获准或校验失败，请刷新后重新评审。</string>
+    <string name="nginx_native_primary">主用证书</string>
+    <string name="nginx_native_alternate">备用证书</string>
+    <string name="nginx_native_certificate_review">评审证书切换</string>
 </resources>

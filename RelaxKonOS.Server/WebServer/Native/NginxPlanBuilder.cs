@@ -13,7 +13,11 @@ internal sealed record NginxEditGrant(string Stamp, NginxFileCoverage Coverage, 
     IReadOnlyDictionary<string, NginxDirectoryBinding> Directories, Func<string, bool> AllowsUpstream, Func<NginxHttpSite, bool> MayDelete)
 {
     internal string? VerifiedTlsRevision { get; init; }
+    internal NginxCertificateSwitch? Certificate { get; init; }
 }
+internal sealed record NginxCertificateSwitch(string SiteRef, string Before, string After,
+    string OriginalChain, string OriginalKey, string ReplacementChain, string ReplacementKey);
+
 internal sealed record NginxGraphBinding(string InstanceStamp, string Entry, string CandidateRevision);
 internal sealed record NginxPlannedChange(NginxDocumentPatch Patch, SiteChangePreview Preview, string GraphRevision,
     IReadOnlyList<NginxRouteCheck> Checks, IReadOnlyList<NginxDirectoryBinding> Directories, NginxGraphBinding Graph);
@@ -42,7 +46,7 @@ internal sealed class NginxPlanBuilder(NginxSiteWriter presenter, TimeProvider c
             throw new InvalidOperationException("nginx.changed");
         var tls = grant.VerifiedTlsRevision != null;
         if (tls && (grant.VerifiedTlsRevision != graph.Revision || intent.Kind != SiteChangeKind.Update ||
-            intent.Changes is not [{ Kind: SiteFieldKind.ServerName or SiteFieldKind.ListenPort }]))
+            intent.Changes is not [{ Kind: SiteFieldKind.ServerName or SiteFieldKind.ListenPort or SiteFieldKind.Certificate }]))
             throw new UnauthorizedAccessException();
         var projection = NginxSiteProjection.From(graph, ct, allowStaticTls: tls);
         if (projection.Outcome != ObservationOutcome.Complete) throw new InvalidOperationException("nginx.incomplete");
@@ -92,6 +96,16 @@ internal sealed class NginxPlanBuilder(NginxSiteWriter presenter, TimeProvider c
                 first = site.Block.Directive.Name.Start;
                 last = site.Block.Directive.End;
                 differences.Add(new("Delete", null, null, true));
+            }
+            else if (intent.Changes is [{ Kind: SiteFieldKind.Certificate } certificateChange])
+            {
+                if (!tls || grant.Certificate is not { } pair || pair.SiteRef != intent.SiteRef ||
+                    certificateChange.FieldRef != presenter.CertificateRef(pair.SiteRef, grant.Stamp) ||
+                    certificateChange.CertificateSlot != pair.After || (pair.Before, pair.After) is not (("primary", "alternate") or ("alternate", "primary")) ||
+                    grant.RequiresReload && checks.Count(c => c.CertificateOnly) != 1)
+                    throw new UnauthorizedAccessException();
+                (patch, first, last) = NginxDocumentPatch.SwitchCertificate(site, pair, ct);
+                differences.Add(new("Certificate", pair.Before, pair.After, false));
             }
             else
             {

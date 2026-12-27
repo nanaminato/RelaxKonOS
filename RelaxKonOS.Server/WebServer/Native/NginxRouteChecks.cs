@@ -10,7 +10,7 @@ namespace RelaxKonOS.Server.WebServer.Native;
 // supplies origins, arbitrary URLs, redirects or expected verification material.
 internal sealed record NginxRouteMarker(int Status, string BodyHash, string? CertificateHash);
 internal sealed record NginxRouteCheck(string Host, int Port, string Path, bool IPv6, bool Control,
-    NginxRouteMarker Before, NginxRouteMarker After);
+    NginxRouteMarker Before, NginxRouteMarker After, bool CertificateOnly = false);
 
 internal static class NginxRouteChecks
 {
@@ -31,7 +31,10 @@ internal static class NginxRouteChecks
                 && !c.Path.Contains("//") && !c.Path.Split('/').Any(s => s is "." or "..")
                 && Marker(c.Before) && Marker(c.After)
                 && (c.Before.CertificateHash == null) == (c.After.CertificateHash == null)
-                && (c.Control ? c.Before == c.After : c.Before.BodyHash != c.After.BodyHash));
+                && (c.CertificateOnly
+                    ? !c.Control && c.Before.CertificateHash != null && c.Before.CertificateHash != c.After.CertificateHash
+                        && c.Before.Status == c.After.Status && c.Before.BodyHash == c.After.BodyHash
+                    : c.Control ? c.Before == c.After : c.Before.BodyHash != c.After.BodyHash));
     }
 
     internal static async Task<bool> VerifyAsync(IReadOnlyList<NginxRouteCheck> checks, bool original,

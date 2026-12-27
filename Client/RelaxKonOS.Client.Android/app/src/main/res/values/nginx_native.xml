@@ -27,4 +27,7 @@
     <string name="nginx_native_uncertain">The result is unconfirmed. Check the receipt before another change.</string>
     <string name="nginx_native_query">Check receipt</string>
     <string name="nginx_native_failed">Change not approved or verification failed. Refresh before trying again.</string>
+    <string name="nginx_native_primary">Primary certificate</string>
+    <string name="nginx_native_alternate">Alternate certificate</string>
+    <string name="nginx_native_certificate_review">Review certificate change</string>
 </resources>

@@ -3,6 +3,9 @@
   "Strings": {
     "webservers.native.create": "Create static site",
     "webservers.native.ServerName": "Domain",
+    "webservers.native.Certificate": "TLS certificate",
+    "webservers.native.primary": "Primary certificate",
+    "webservers.native.alternate": "Alternate certificate",
     "webservers.native.ListenPort": "Listening port",
     "webservers.native.ProxyPass": "Proxy destination",
     "webservers.native.Root": "Site directory",

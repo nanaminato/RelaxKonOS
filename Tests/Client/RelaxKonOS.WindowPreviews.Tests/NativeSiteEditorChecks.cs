@@ -31,6 +31,10 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
         _loads++;
         if (_offline) throw new IOException("secret");
         var snapshot = Snapshot();
+        if (instanceRef == "certificate-only")
+            snapshot = snapshot with { CreateTargetRef = null, Items = [snapshot.Items.Single() with
+                { ExplicitTls = true, Certificate = new("nf_" + new string('f', 64), "primary", false, false),
+                    Actions = [new("previewCertificate", ActionAvailability.Allowed, null)] }] };
         if (instanceRef == "rename-only")
             snapshot = snapshot with { CreateTargetRef = null, Items = [snapshot.Items.Single() with
                 { Actions = [new("previewName", ActionAvailability.Allowed, null)] }] };
@@ -61,6 +65,8 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
     public Task<SiteChangePreview> PreviewSiteChangeAsync(string instanceRef, SiteChangeIntent intent, CancellationToken ct)
     {
         _draft = intent;
+        if (intent.Changes is [{ Kind: SiteFieldKind.Certificate, CertificateSlot: "alternate" }])
+            return Task.FromResult(Preview() with { Differences = [new("Certificate", "primary", "alternate", false)] });
         if (intent.Changes is [{ Kind: SiteFieldKind.ListenPort, Port: 18085 }])
             return Task.FromResult(Preview() with
                 { Differences = [new("ListenPort", "127.0.0.1:18084", "127.0.0.1:18085", false)] });
@@ -122,6 +128,18 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
                 "Current state was reported as an earlier successful dispatch or the draft was lost.");
         }
         var restricted = new NativeSiteEditorChecks();
+        using (var certificates = new NativeSitesViewModel(language, () => true, () => allowed, restricted, _clock))
+        {
+            certificates.SelectAsync("certificate-only").GetAwaiter().GetResult();
+            var tls = certificates.Editor!;
+            tls.Selected = tls.Options.Single();
+            tls.Value = "must-not-forward.key";
+            tls.PreviewCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Assert(!tls.ShowDirectory && !tls.ShowValue && tls.HasReview && !tls.Summary.Contains(".key") &&
+                restricted._draft?.Changes is [{ Kind: SiteFieldKind.Certificate, CertificateSlot: "alternate", Name: null,
+                    Port: null, Upstream: null, RootRef: null } change] && change.FieldRef == "nf_" + new string('f', 64),
+                "Certificate review exposed file input or submitted an unrelated value.");
+        }
         foreach (var instance in new[] { "port-only", "tls-port-only" })
         using (var ports = new NativeSitesViewModel(language, () => true, () => allowed, restricted, _clock))
         {

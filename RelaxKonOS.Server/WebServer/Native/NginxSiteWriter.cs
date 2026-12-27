@@ -19,6 +19,9 @@ internal sealed class NginxSiteWriter(byte[] key, TimeProvider clock)
     internal string Revision(NginxInstance instance, string graphRevision) =>
         Sign(key, "revision", instance.Stamp, graphRevision);
 
+    internal string CertificateRef(string siteRef, string grantStamp) =>
+        "nf_" + Sign(key, "certificate", siteRef, grantStamp);
+
     internal string CreateTarget(NginxInstance instance, string graphRevision) =>
         "nc_" + Sign(key, "create", instance.Stamp, graphRevision);
 

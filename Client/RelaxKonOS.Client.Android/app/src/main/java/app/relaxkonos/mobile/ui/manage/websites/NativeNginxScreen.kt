@@ -65,7 +65,7 @@ internal fun NativeNginxScreen(owner: SessionState.Active, repository: WebServer
         AlertDialog(onDismissRequest = { review = null },
             title = { Text(stringResource(R.string.nginx_native_confirm)) },
             text = { Text(stringResource(if (plan.reload) R.string.nginx_native_review_reload else R.string.nginx_native_review_disk,
-                plan.intent.target.before, plan.intent.after, plan.first, plan.last, plan.expires.toString())) },
+                fieldValue(plan.intent.target.kind, plan.intent.target.before), fieldValue(plan.intent.target.kind, plan.intent.after), plan.first, plan.last, plan.expires.toString())) },
             dismissButton = { TextButton(onClick = { review = null }) { Text(stringResource(R.string.common_cancel)) } },
             confirmButton = {
                 Button(onClick = {
@@ -111,19 +111,24 @@ internal fun NativeNginxScreen(owner: SessionState.Active, repository: WebServer
                             Text(row.listeners.joinToString { it ?: hidden }.ifEmpty { stringResource(R.string.nginx_native_implicit) })
                             if (row.explicitTls) Text(stringResource(R.string.nginx_native_tls))
                             if (owner.privilegedOperations && !locked && pending == null) for (target in row.targets) {
-                                var value by remember(target) { mutableStateOf("") }
-                                OutlinedTextField(value, { value = it.trim() }, singleLine = true, enabled = !busy,
-                                    label = { Text(stringResource(when (target.kind) {
-                                        NginxField.ServerName -> R.string.nginx_native_name
-                                        NginxField.ListenPort -> R.string.nginx_native_port
-                                    })) })
+                                val switch = target.kind == NginxField.Certificate
+                                var value by remember(target) { mutableStateOf(
+                                    if (!switch) "" else if (target.before == "primary") "alternate" else "primary"
+                                ) }
+                                if (switch) {
+                                    Text("${fieldValue(target.kind, target.before)} → ${fieldValue(target.kind, value)}")
+                                } else {
+                                    OutlinedTextField(value, { value = it.trim() }, singleLine = true, enabled = !busy,
+                                        label = { Text(stringResource(if (target.kind == NginxField.ServerName)
+                                            R.string.nginx_native_name else R.string.nginx_native_port)) })
+                                }
                                 Button(enabled = !busy && target.valid(value), onClick = {
                                     val intent = NginxFieldIntent(selected, target, value)
                                     perform {
                                         review = (changes.preview(owner, intent) as? ApiResult.Success)?.value
                                         if (review == null) message = R.string.nginx_native_failed
                                     }
-                                }) { Text(stringResource(R.string.nginx_native_review)) }
+                                }) { Text(stringResource(if (switch) R.string.nginx_native_certificate_review else R.string.nginx_native_review)) }
                             }
                         }
                     }
@@ -132,6 +137,11 @@ internal fun NativeNginxScreen(owner: SessionState.Active, repository: WebServer
         }
     }
 }
+
+@Composable
+private fun fieldValue(kind: NginxField, value: String): String =
+    if (kind != NginxField.Certificate) value
+    else stringResource(if (value == "primary") R.string.nginx_native_primary else R.string.nginx_native_alternate)
 
 @Composable
 private fun <T> NativeResult(result: ApiResult<NginxObservation<T>>?, empty: Int, content: @Composable (List<T>) -> Unit) {

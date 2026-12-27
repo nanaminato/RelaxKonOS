@@ -81,7 +81,7 @@ internal static class NginxNativeInventory
                 };
             var projection = writer.Project(instance, graph, ct);
             if (OperatingSystem.IsLinux() && before.Length == 1 && projection.Revision != null)
-                projection = NginxNativePublication.Offer(instance, graph, projection, ct);
+                projection = NginxNativePublication.Offer(instance, graph, projection, writer, ct);
             sites.Add(id, projection);
             items.Add(new(id, instance.Evidence.Select(e => e.Kind.ToString()).Distinct().ToArray(),
                 instance.Diverged, instance.ProcessState,

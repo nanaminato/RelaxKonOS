@@ -3,6 +3,9 @@
   "Strings": {
     "webservers.native.create": "新建静态站点",
     "webservers.native.ServerName": "域名",
+    "webservers.native.Certificate": "TLS 证书",
+    "webservers.native.primary": "主用证书",
+    "webservers.native.alternate": "备用证书",
     "webservers.native.ListenPort": "监听端口",
     "webservers.native.ProxyPass": "代理目标",
     "webservers.native.Root": "站点目录",

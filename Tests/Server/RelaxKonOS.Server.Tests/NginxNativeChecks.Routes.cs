@@ -92,6 +92,15 @@ internal static partial class NginxNativeChecks
             body = "original";
             unrelated = "control";
             TestAssert.Assert(await Verify(target, true) && !await Verify(target), $"Check original markers before dispatch. {endpoint.Scheme}, requests={attempts}, valid={NginxRouteChecks.Valid([target, other])}");
+            var swapped = target with { CertificateOnly = true, Before = target.Before with { CertificateHash = new string('0', 64) },
+                After = target.Before };
+            TestAssert.Assert(!NginxRouteChecks.Valid([swapped with { CertificateOnly = false }, other]) &&
+                !NginxRouteChecks.Valid([swapped with { Control = true }, other]) &&
+                !NginxRouteChecks.Valid([swapped with { Before = swapped.After }, other]) &&
+                !NginxRouteChecks.Valid([swapped with { After = target.After }, other]),
+                "An unchanged body only proves an explicit leaf change on the same TLS route.");
+            TestAssert.Assert(await Verify(swapped) == (pin != null) && !await Verify(swapped, true),
+                "An actual handshake with the reviewed replacement is required.");
             body = "generic 200";
             TestAssert.Assert(!await Verify(target), "A generic default site cannot prove deletion.");
             body = "fallback";

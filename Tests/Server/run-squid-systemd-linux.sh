@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run as root on the Ubuntu test host. Arguments are extracted Ubuntu systemd-nspawn
 # and an installed release directory containing server/ and privileged-helper/.
-# For fixture nginx, use a fresh boot per interruption transport (fourth argument http or https).
+# For fixture nginx, use a fresh boot per interruption transport (fourth argument http, https or certificate).
 set -euo pipefail
 test "$(id -u)" = 0
 nspawn=$(realpath -- "$1")
@@ -86,6 +86,7 @@ if [[ $fixture == nginx || $fixture == samba ]]; then
         touch "$root/opt/nginx-fixture"
         case ${4:-http} in
             http) ;;
+            certificate) touch "$root/opt/nginx-https-interrupt" "$root/opt/nginx-certificate-interrupt" ;;
             https) touch "$root/opt/nginx-https-interrupt" ;;
             clients)
                 clients=$(realpath -e -- "$5")
@@ -96,7 +97,7 @@ if [[ $fixture == nginx || $fixture == samba ]]; then
             *) exit 64 ;;
         esac
         mkdir -m 0700 "$root/etc/nginx/tls"
-        for name in site control unrelated; do
+        for name in site control unrelated alternate; do
             sans=DNS:original.example.test,DNS:changed.example.test,DNS:control.example.test
             if [[ $name == unrelated ]]; then sans=DNS:original.example.test; fi
             openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 1 -subj "/CN=$name.example.test" \
@@ -230,7 +231,7 @@ UNIT
 # Start only our fixture. The distribution squid.service is started inside the private boot.
 deadline=160
 if [[ $fixture == nginx ]]; then deadline=260; fi
-if [[ $fixture == nginx && ${4:-} == clients ]]; then deadline=450; fi
+if [[ $fixture == nginx && ( ${4:-} == clients || ${4:-} == certificate ) ]]; then deadline=450; fi
 if ! timeout -k 10 "$deadline" "$nspawn" --quiet --settings=no --machine="rk-squid-$RANDOM-$$" \
     --register=no --link-journal=no --resolv-conf=off --timezone=off --private-network --console=pipe \
     --directory="$root" --bind-ro="$usr:/usr" --bind-ro=/var/lib/dpkg "${mounts[@]}" --boot \
@@ -240,6 +241,6 @@ if ! timeout -k 10 "$deadline" "$nspawn" --quiet --settings=no --machine="rk-squ
     exit 1
 fi
 if ! test -f "$root/opt/result"; then tail -10 "$work/boot.log"; tail -21 "$root/opt/verify.log"; exit 1; fi
-tail -21 "$root/opt/verify.log"
+tail -42 "$root/opt/verify.log"
 cat "$root/opt/result"
 grep -qx "PASS systemd $fixture acceptance" "$root/opt/result"

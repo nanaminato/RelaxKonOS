@@ -37,7 +37,7 @@ class NativeNginxHttpTest {
     private val instances = """{"summary":$summary,"items":[{"instanceRef":"ni_$id","sources":["Service","MasterProcess"],
         "processState":"running","diverged":false,"actions":$read}]}"""
     private val sites = """{"summary":$summary,"revision":"$id","createTargetRef":null,
-        "items":[{"siteRef":"ns_$id","revision":"$id","actions":$read,"names":[],"locations":[],"explicitTls":true,
+        "items":[{"siteRef":"ns_$id","revision":"$id","actions":$read,"names":[],"locations":[],"certificate":null,"explicitTls":true,
         "listeners":[{"fieldRef":"nf_$id","value":"[::]:443","isIncluded":false,"isInherited":false}],"roots":[]}]}"""
 
     @Test fun authenticatedRead() = runTest {
@@ -81,6 +81,21 @@ class NativeNginxHttpTest {
         val target = NginxFieldTarget(id, "ns_$id", "nf_$id", NginxField.ServerName, "original.example.test")
         val intent = NginxFieldIntent("ni_$id", target, "changed.example.test")
         roundTrip(intent, "serverName", "ServerName")
+    }
+
+    @Test fun scopedCertificateReviewAndReceipt() = runTest {
+        val ref = "nf_" + "b".repeat(64)
+        val payload = sites.replace(read, read.dropLast(1) + """,{"action":"previewCertificate","availability":"allowed","reasonCode":null}]""")
+            .replace(""""certificate":null""", """"certificate":{"fieldRef":"$ref","value":"primary","isInherited":false,"isIncluded":false}""")
+        val target = NativeNginxWire.sites(payload).rows.single().targets.single()
+        assertEquals(NginxField.Certificate, target.kind)
+        assertFalse(target.valid("primary"))
+        assertFalse(target.valid("/etc/nginx/tls/site.key"))
+        for (bad in listOf(payload.replace("primary", "other"), payload.replace(""""explicitTls":true""", """"explicitTls":false"""),
+                payload.replace(ref, "nf_$id"), payload.replace("previewCertificate", "unknown"))) {
+            assertThrows(IllegalArgumentException::class.java) { NativeNginxWire.sites(bad) }
+        }
+        roundTrip(NginxFieldIntent("ni_$id", target, "alternate"), "certificate", "Certificate")
     }
 
     @Test fun scopedPortReviewAndReceipt() = runTest {
@@ -140,6 +155,10 @@ class NativeNginxHttpTest {
             val field = applied.getJSONObject("intent").getJSONArray("changes").getJSONObject(0)
             assertEquals(kind, field.getString("kind"))
             assertEquals(intent.target.field, field.getString("fieldRef"))
+            if (kind == "certificate") {
+                assertEquals("alternate", field.getString("certificateSlot"))
+                assertEquals(3, field.length())
+            }
             if (kind == "listenPort") {
                 assertEquals(18085, field.get("port"))
                 assertFalse(field.has("name"))

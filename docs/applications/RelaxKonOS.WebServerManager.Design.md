@@ -12,9 +12,9 @@
 
 Linux 系统版 Helper 仅检查系统 nginx.service、/usr/sbin/nginx 与 /etc/nginx 配置树，使用 Debian 布局的默认前缀和配置入口。sites-enabled 可通过单层链接指向同树 sites-available 下的普通文件。读取固定链接和目标，配置图再次核对物理身份及内容。无法确认时报告不完整，不给出可写修订。Helper 仅向 Core 返回脱敏的实例和站点投影。桌面 Web Server Manager 1.2.0 的“原生站点”页使用这个入口。受管部署与网站发布仍有独立记录。
 
-## Linux 系统版域名和端口发布
+## Linux 系统版域名、端口和证书切换
 
-管理员可为独占的静态站点配置本地策略。默认只读。每次只允许切换同一站点的域名或监听端口。当前 `nginx.conf` 的 http 块须仅通过 `include /etc/nginx/conf.d/*.conf` 引入两个文件，每个文件有一个静态 server 块、一个明确 root、一个单值 server_name，无 location。目标只有一个 127.0.0.1 监听，对照站点必须在每个授权端口上各有一个 127.0.0.1 监听。链接只用于观察。对照站点文件名须按序排在目标之前。
+管理员可为独占的静态站点配置本地策略。默认只读。每次只允许切换同一站点的域名、监听端口或证书中的一项。当前 `nginx.conf` 的 http 块须仅通过 `include /etc/nginx/conf.d/*.conf` 引入两个文件，每个文件有一个静态 server 块、一个明确 root、一个单值 server_name，无 location。目标只有一个 127.0.0.1 监听，对照站点必须在每个授权端口上各有一个 127.0.0.1 监听。链接只用于观察。对照站点文件名须按序排在目标之前。
 
 `/etc/nginx/relaxkonos-publish.json` 由 root 持有，权限 0600，最多 8192 字节。JSON 对象严格区分大小写，不允许重复或额外字段。
 
@@ -22,18 +22,20 @@ Linux 系统版 Helper 仅检查系统 nginx.service、/usr/sbin/nginx 与 /etc/
 | --- | --- |
 | Target、Control | 目标与对照的 .conf 文件名，主名仅允许 ASCII 字母、数字、连字符和下划线 |
 | First、Second、DefaultHost | 两个可互换名称及固定对照域名，三者互异 |
-| Port、AlternatePort | 两个键均必填。Port 为 1024 到 65535 的整数。AlternatePort 为 null 时只开放域名变更，填写同一范围内不同的整数时可切换端口。缺少键或策略与实际监听不符时只读。 |
+| Port、AlternatePort | 两个键均必填。Port 为 1024 到 65535 的整数。AlternatePort 为 null 时关闭端口变更，填写同一范围内不同的整数时可切换端口。缺少键或策略与实际监听不符时只读。 |
 | Path | 静态 HTTP 或 HTTPS 探测路径，例如 /probe |
 | SiteSha256、ControlSha256 | 两个站点各自返回 200 时验证的正文 SHA-256，使用不同的 64 位小写十六进制字符串 |
-| Tls | 必填。纯 HTTP 使用 `null`。HTTPS 使用包含 `Site` 和 `Control` 的对象，分别限定目标站点和对照站点的证书。 |
+| Tls | 必填。纯 HTTP 使用 `null`。HTTPS 对象必须同时包含 `Site`（主证书）、`Control`（对照证书）和 `Alternate`（备用证书）。不开放证书切换时写明 `"Alternate": null`。缺键时只读。 |
 
 HTTPS 只支持两个站点的所有监听都显式使用 `listen 127.0.0.1:端口 ssl;`。每个 server 块各有一条直接声明的 `ssl_certificate` 和 `ssl_certificate_key`，使用 `/etc/nginx/tls/` 下的绝对路径。HTTP 层继承、变量、链接、混合监听或多套证书只提供观察。域名或端口变更保留原有 TLS 指令和监听参数。
 
-`Site` 和 `Control` 各含三个必填字段。`Chain` 和 `Key` 只填文件名，首字符为 ASCII 字母或数字，其余可含 ASCII 字母、数字、点、连字符和下划线，最长 128 字符。`LeafSha256` 是首张证书 DER 字节的 SHA-256，使用 64 位小写十六进制。证书文件最多 1 MiB、16 张 PEM 证书。私钥为单个无口令 PEM 块，最多 16 KiB，root 持有，权限 0400 或 0600。只有证书与私钥匹配、叶证书在有效期内、非 CA 且用途允许服务端认证时才能评审。目标证书的 SAN 须覆盖 First 和 Second，对照证书还须覆盖 DefaultHost。
+每个非空证书对象各含三个必填字段。`Chain` 和 `Key` 只填文件名，首字符为 ASCII 字母或数字，其余可含 ASCII 字母、数字、点、连字符和下划线，最长 128 字符。`LeafSha256` 是首张证书 DER 字节的 SHA-256，使用 64 位小写十六进制。证书文件最多 1 MiB、16 张 PEM 证书。私钥为单个无口令 PEM 块，最多 16 KiB，root 持有，权限 0400 或 0600。只有证书与私钥匹配、叶证书在有效期内、非 CA 且用途允许服务端认证时才能评审。目标证书的 SAN 须覆盖 First 和 Second，对照证书还须覆盖 DefaultHost。
+
+备用证书与主证书适用相同的校验规则。启用切换时，六个文件名须各不相同，三张叶证书的指纹也须各不相同。两个目标证书的文件身份均参与授权。即便只替换了未启用的私钥文件，旧字段授权也失效。切换在一次配置交换中同时修改目标站点的两条证书路径，保留其他配置字节，不写入证书和私钥文件。在线探测要求目标的叶证书变为指定证书，响应状态与正文保持一致，对照路由的证书和正文均不变。
 
 Helper 将文件身份纳入评审，隔离检查只读挂载获准的文件。运行中按 Host 发送 SNI，每个端口、每次探测都要求全新握手，核对叶证书指纹、域名、有效期和正文。指纹由本机管理员指定，允许私有证书。此核验不证明公共 CA 信任链有效。更换材料后须重新评审。
 
-官方桌面应用通过 `IExternalAppContext.NativeWebSites` 获取 `INativeWebSites`。观察中允许的 `previewName` 和 `previewPort` 分别开放域名和监听端口。端口变更提交 kind 为 listenPort、目标监听的 fieldRef 和整数 port。只有策略中的另一个端口可通过评审，不能改变监听地址。桌面确认前核对唯一差异的字段、原值和目标值，端口差异必须保留完整监听地址。控制者通过 POST `/{id}/sites/preview` 评审，确认后以原意图、评审编号和唯一操作编号 POST `/{id}/sites`。提交需要实例范围内的 `NginxConfigurationWrite` 授权。以 GET `/operations/{operationId}` 回查。所有相对路径均基于 `/api/v1.0/webservers/native`。
+官方桌面应用通过 `IExternalAppContext.NativeWebSites` 获取 `INativeWebSites`。观察中允许的 `previewName` 和 `previewPort` 分别开放域名和监听端口。站点投影必含 `certificate`，未授权时为 `null`。仅当 `previewCertificate` 允许且证书字段可直接编辑时，以 `kind=certificate`、该字段的 `fieldRef` 和另一项 `certificateSlot`（`primary` 或 `alternate`）提交。评审只显示 `Certificate` 的前后选择。文件路径、密钥和指纹不进入客户端协议。端口变更提交 kind 为 listenPort、目标监听的 fieldRef 和整数 port。只有策略中的另一个端口可通过评审，不能改变监听地址。桌面确认前核对唯一差异的字段、原值和目标值，端口差异必须保留完整监听地址。控制者通过 POST `/{id}/sites/preview` 评审，确认后以原意图、评审编号和唯一操作编号 POST `/{id}/sites`。提交需要实例范围内的 `NginxConfigurationWrite` 授权。以 GET `/operations/{operationId}` 回查。所有相对路径均基于 `/api/v1.0/webservers/native`。
 
 Helper 在隔离环境运行 nginx -t，复核原始文件身份后原子交换。停服只确认磁盘，不自动启动。在线需核对所有授权端口均由同一主进程独占监听。重载前记录工作进程 PID 和启动时刻，重载后要求新旧工作进程集合不交叠。对每个授权端口分别探测三个 Host 的响应，探测前后工作进程集合须保持一致。仅允许目标域名和端口的对应路由发生预期变化。回滚重载同样核对工作进程和原有路由。恢复目录为 `/var/lib/relaxkonos-nginx-recovery`，密钥与加密事务记录需一并保留。若结果未知或要求恢复核对，先核对原编号、配置和实际服务，禁止用新编号重放。
 
