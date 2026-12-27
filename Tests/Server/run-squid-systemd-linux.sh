@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run as root on the Ubuntu test host. Arguments are extracted Ubuntu systemd-nspawn
 # and an installed release directory containing server/ and privileged-helper/.
-# For fixture nginx, use a fresh boot per final interruption (fourth argument http or https).
+# For fixture nginx, use a fresh boot per interruption transport (fourth argument http or https).
 set -euo pipefail
 test "$(id -u)" = 0
 nspawn=$(realpath -- "$1")
@@ -219,7 +219,9 @@ StandardOutput=append:/opt/verify.log
 StandardError=inherit
 UNIT
 # Start only our fixture. The distribution squid.service is started inside the private boot.
-if ! timeout -k 10 160 "$nspawn" --quiet --settings=no --machine="rk-squid-$RANDOM-$$" \
+deadline=160
+if [[ $fixture == nginx ]]; then deadline=260; fi
+if ! timeout -k 10 "$deadline" "$nspawn" --quiet --settings=no --machine="rk-squid-$RANDOM-$$" \
     --register=no --link-journal=no --resolv-conf=off --timezone=off --private-network --console=pipe \
     --directory="$root" --bind-ro="$usr:/usr" --bind-ro=/var/lib/dpkg "${mounts[@]}" --boot \
     -- --unit=rkverify.service --show-status=no >"$work/boot.log" 2>&1; then

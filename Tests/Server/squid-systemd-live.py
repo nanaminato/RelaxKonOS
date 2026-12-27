@@ -632,7 +632,7 @@ with open('/opt/reload-phases', 'a') as f:
     assert len(handshakes) >= 36 and set(handshakes) == {'.'}, 'expected fresh TLS handshakes'
     assert not any(Path('/run').glob('nginx-check-*'))
     check('HTTPS both port changes preserved TLS directives, same master, six SNI leaf and body checks, replay')
-    # A pending operation prevents any new commits. Use a fresh boot per interruption mode.
+    # Exercise both interrupted publication and interrupted compensation on the selected transport.
     secure_interrupt = Path('/opt/nginx-https-interrupt').exists()
     if secure_interrupt:
         probe = https
@@ -649,75 +649,194 @@ with open('/opt/reload-phases', 'a') as f:
         service('start')
         pid = service('show','-p','MainPID','--value')
 
-    # Leave a deterministic window between the distribution reload and systemctl returning.
-    drop.write_text('[Service]\nExecReload=/usr/bin/sleep 5\n')
-    subprocess.run(['systemctl','daemon-reload'], check=True)
-    url, request = review('running',policy['Second'])
     import threading
-    def publish_in_background():
-        client = http.client.HTTPConnection('127.0.0.1',15514,timeout=40)
-        try:
-            client.request('POST','/api/v1.0/' + url, json.dumps(request),
-                           {'Authorization':'Bearer ' + token, 'Content-Type':'application/json'})
-            response = client.getresponse()
-            response.read()
-            response_codes.append(response.status)
-        finally:
-            client.close()
+    import fcntl
     response_codes = []
-    thread = threading.Thread(target=publish_in_background)
-    thread.start()
-    for _ in range(200):
-        if (ledger/'pending').is_file() and target.read_bytes() != original:
+
+    def begin_publish(url, request):
+        def publish_in_background():
+            client = http.client.HTTPConnection('127.0.0.1',15514,timeout=40)
             try:
-                probe(policy['Second'], site, 18084)
-                probe(policy['First'], control, 18084)
+                client.request('POST','/api/v1.0/' + url, json.dumps(request),
+                               {'Authorization':'Bearer ' + token, 'Content-Type':'application/json'})
+                response = client.getresponse()
+                response.read()
+                response_codes.append(response.status)
+            finally:
+                client.close()
+        response_codes.clear()
+        thread = threading.Thread(target=publish_in_background)
+        thread.start()
+        return thread
+
+    def interrupt(thread):
+        global processes
+        core,daemon = processes
+        daemon.kill()
+        daemon.wait(timeout=8)
+        thread.join(timeout=45)
+        assert not thread.is_alive() and response_codes == [502], response_codes
+        assert (ledger/'pending').is_file()
+        assert b'original.example.test' not in (ledger/'pending').read_bytes()
+        core.terminate()
+        core.wait(timeout=15)
+        ipc.unlink(missing_ok=True)
+        processes = start()
+
+    def reconcile(*args, code=0):
+        run = subprocess.run([helper,'--nginx-reconcile',*args], capture_output=True, text=True, timeout=50)
+        assert run.returncode == code and not run.stderr, (args[-1], run.returncode, code)
+        return run.stdout.strip()
+
+    for reverting in (False, True):
+        # Leave a deterministic window between the distribution reload and systemctl returning.
+        if reverting:
+            Path('/opt/fail-candidate.py').write_text('''from pathlib import Path
+import time
+changed = b'changed.example.test' in Path('/etc/nginx/conf.d/site.conf').read_bytes()
+Path('/var/www/site/probe').write_bytes(b'wrong' if changed else Path('/opt/good-probe').read_bytes())
+if not changed:
+    time.sleep(5)
+''')
+            drop.write_text('[Service]\nExecReload=/usr/bin/python3 -I /opt/fail-candidate.py\n')
+        else:
+            drop.write_text('[Service]\nExecReload=/usr/bin/sleep 5\n')
+        subprocess.run(['systemctl','daemon-reload'], check=True)
+        url, request = review('running',policy['Second'])
+        operation = request['operationId']
+        expected = 'original' if reverting else 'candidate'
+        active, inactive = (policy['First'],policy['Second']) if reverting else (policy['Second'],policy['First'])
+        evidence = ledger/(uuid.UUID(operation).hex + ('.restored' if reverting else '.candidate'))
+        thread = begin_publish(url, request)
+        for _ in range(500):
+            if (ledger/'pending').is_file() and evidence.is_file():
+                try:
+                    probe(active, site, 18084)
+                    probe(inactive, control, 18084)
+                    break
+                except (AssertionError, ssl.SSLCertVerificationError):
+                    pass
+            time.sleep(.05)
+        else:
+            raise AssertionError('no reload window')
+        children = Path(f'/proc/{pid}/task/{pid}/children')
+        daemon_workers = set(children.read_text().split())
+        interrupt(thread)
+        for _ in range(100):
+            if service('show','-p','ActiveState','--value') == 'active':
                 break
-            except (AssertionError, ssl.SSLCertVerificationError):
-                pass
-        time.sleep(.05)
-    else:
-        raise AssertionError('no reload window')
-    children = Path(f'/proc/{pid}/task/{pid}/children')
-    daemon_workers = set(children.read_text().split())
-    core,daemon = processes
-    daemon.kill()
-    daemon.wait(timeout=8)
-    thread.join(timeout=45)
-    assert not thread.is_alive() and response_codes == [502], response_codes
-    assert (ledger/'pending').is_file()
-    assert b'original.example.test' not in (ledger/'pending').read_bytes()
-    core.terminate()
-    core.wait(timeout=15)
-    ipc.unlink(missing_ok=True)
-    processes = start()
-    for _ in range(100):
-        if service('show','-p','ActiveState','--value') == 'active':
-            break
-        time.sleep(.1)
-    uncertain = api(route + '/operations/' + request['operationId'])
-    assert uncertain['outcome'] == 'recoveryRequired' and uncertain['switched'] is None
-    inode = target.stat().st_ino
-    again, replacement = review('running',policy['First'])
-    assert api(again,replacement)['outcome'] == 'unconfirmed'
-    assert target.stat().st_ino == inode and (ledger/'pending').is_file()
-    for port in (18084, 18085):
-        probe(policy['First'], control, port)
-        probe(policy['Second'], site if port == 18084 else control, port)
-        probe(policy['DefaultHost'], control, port)
-    assert service('show','-p','MainPID','--value') == pid
-    workers = set(children.read_text().split())
-    assert len(workers) == 2 and workers.issubset(daemon_workers)
-    assert api(route + '/operations/' + request['operationId']) == uncertain
-    if secure_interrupt:
-        assert all(value not in (ledger/'pending').read_bytes()
-                   for value in (b'/etc/nginx/tls/', b'PRIVATE KEY', policy['Tls']['Site']['LeafSha256'].encode()))
-        assert tls_files == {p: (p.stat().st_ino, hashlib.sha256(p.read_bytes()).digest()) for p in material.iterdir()}
-        check('HTTPS Helper SIGKILL: pending encrypted, six SNI routes and key files intact, new change blocked')
-    else:
-        check('HTTP Helper SIGKILL: pending encrypted, six routes intact, new change blocked')
+            time.sleep(.1)
+        uncertain = api(route + '/operations/' + request['operationId'])
+        assert uncertain['outcome'] == 'recoveryRequired' and uncertain['switched'] is None
+        inode = target.stat().st_ino
+        again, replacement = review('running',inactive)
+        assert api(again,replacement)['outcome'] == 'unconfirmed'
+        assert target.stat().st_ino == inode and (ledger/'pending').is_file()
+        for port in (18084, 18085):
+            probe(inactive, control, port)
+            probe(active, site if port == 18084 else control, port)
+            probe(policy['DefaultHost'], control, port)
+        assert service('show','-p','MainPID','--value') == pid
+        workers = set(children.read_text().split())
+        assert len(workers) == 2 and workers.issubset(daemon_workers)
+        assert api(route + '/operations/' + request['operationId']) == uncertain
+        if secure_interrupt:
+            assert all(value not in (ledger/'pending').read_bytes()
+                       for value in (b'/etc/nginx/tls/', b'PRIVATE KEY', policy['Tls']['Site']['LeafSha256'].encode()))
+            assert tls_files == {p: (p.stat().st_ino, hashlib.sha256(p.read_bytes()).digest()) for p in material.iterdir()}
+            check('HTTPS Helper SIGKILL: pending encrypted, six SNI routes and key files intact, new change blocked')
+        else:
+            check('HTTP Helper SIGKILL: pending encrypted, six routes intact, new change blocked')
 
+        assert reconcile('pending') == operation
+        reconcile(operation, 'unexpected', code=64)
+        reconcile(str(uuid.uuid4()), expected, code=78)
+        reconcile(operation, 'candidate' if reverting else 'original', code=78)
+        key.rename(ledger/'held.key')
+        try:
+            reconcile(operation, expected, code=78)
+            assert not key.exists()
+        finally:
+            (ledger/'held.key').rename(key)
+        witness = ledger/(uuid.UUID(operation).hex + ('.restored' if reverting else '.candidate'))
+        witness.rename(ledger/'held')
+        try:
+            reconcile(operation, expected, code=78)
+        finally:
+            (ledger/'held').rename(witness)
+        # A correct disk image without live traffic proof must not retire the pending record.
+        Path('/var/www/site/probe').write_bytes(b'wrong')
+        reconcile(operation, expected, code=78)
+        Path('/var/www/site/probe').write_bytes(site)
+        assert api(route + '/operations/' + operation) == uncertain
+        assert (ledger/'pending').exists() and target.stat().st_ino == inode
+        reconcile(operation, expected)
+        result = api(route + '/operations/' + operation)
+        assert result['outcome'] == 'reconciled' + expected.title() and result['validationPassed'] is True
+        assert result['switched'] is None and result['reloadConfirmed'] is None and result['probePassed'] is True
+        assert result['operationId'] == operation and result['refreshRequired'] is True
+        assert not (ledger/'pending').exists() and not (ledger/(uuid.UUID(operation).hex + '.restored')).exists()
+        assert not (ledger/(uuid.UUID(operation).hex + '.candidate')).exists()
+        reconcile('pending', code=66)
+        reconcile(operation, expected)
+        reconcile(operation, 'candidate' if reverting else 'original', code=78)
+        assert api(route + '/operations/' + operation) == result
+        assert target.stat().st_ino == inode and set(children.read_text().split()) == workers
+        assert service('show','-p','MainPID','--value') == pid
+        drop.unlink()
+        subprocess.run(['systemctl','daemon-reload'], check=True)
+        publish('running', inactive)
+        if reverting:
+            publish('running', policy['First'])
+        assert api(route + '/operations/' + operation) == result
+        check(f'{expected} confirmed only with durable evidence and matching routes, no redispatch, fresh publication allowed')
 
+    # The exchange record is closed before a second sandbox validation. Kill the
+    # disposable daemon in this window, with the actual service still stopped.
+    service('stop')
+    for drift in (False, True):
+        url, request = review('stopped', policy['Second'])
+        operation = request['operationId']
+        evidence = ledger/(uuid.UUID(operation).hex + '.candidate')
+        thread = begin_publish(url, request)
+        for _ in range(10000):
+            if evidence.exists():
+                with evidence.open('rb') as proof:
+                    try:
+                        fcntl.flock(proof, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                        if len(proof.read(29)) == 29:
+                            break
+                    except BlockingIOError:
+                        pass
+            time.sleep(.001)
+        else:
+            raise AssertionError('no stopped exchange window')
+        interrupt(thread)
+        assert reconcile('pending') == operation
+        assert api(route + '/operations/' + operation)['outcome'] == 'recoveryRequired'
+        assert service('show','-p','ActiveState','--value') == 'inactive'
+        assert target.read_bytes() == original.replace(policy['First'].encode(), policy['Second'].encode())
+        if drift:
+            # Substitute a byte-identical, mode-identical file. The proof of the old inode cannot authorize this one.
+            old = target.stat().st_ino
+            other = target.with_suffix('.new')
+            other.write_bytes(target.read_bytes())
+            other.chmod(0o640)
+            other.replace(target)
+            assert target.stat().st_ino != old
+            reconcile(operation, 'candidate', code=78)
+            assert reconcile('pending') == operation
+            assert api(route + '/operations/' + operation)['outcome'] == 'recoveryRequired'
+            check('byte-identical target replacement retained pending evidence and blocked reconciliation')
+        else:
+            reconcile(operation, 'candidate')
+            result = api(route + '/operations/' + operation)
+            assert result['outcome'] == 'reconciledCandidate' and result['validationPassed'] is True
+            assert all(result[key] is None for key in ('switched','reloadConfirmed','probePassed'))
+            assert not (ledger/'pending').exists() and not evidence.exists()
+            assert service('show','-p','ActiveState','--value') == 'inactive'
+            publish('stopped', policy['First'])
+            check('stopped exchange confirmed from disk, no traffic or reload claim, subsequent edit allowed')
 
 
 with open('/opt/private.log', 'xb') as log:
