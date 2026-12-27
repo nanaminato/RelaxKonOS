@@ -6110,7 +6110,7 @@ exec {shlex.quote(str(systemctl))} "$@"
             draft = {'name': 'Scoped profile fixture', 'engineId': 'mihomo'}
             original_profile = profiles + '/' + profile
             for path, data, method in ((profiles, None, None), (original_profile, None, None), (profiles, draft, None),
-                                       (original_profile, draft, 'PUT'), (original_profile, None, 'DELETE')):
+                                       (original_profile, draft, 'PUT'), (original_profile + '/removal/review', {}, 'POST')):
                 reply = request(path, token, data=data, method=method)
                 assert reply[0] == 503, (path, reply)
             selection = api + '/groups/fixture-choice/selection'

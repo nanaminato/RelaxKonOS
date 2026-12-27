@@ -67,33 +67,12 @@ public sealed partial class ProxyManagerViewModel
                 return;
             }
 
-            var auditIncomplete = false;
             bool Matches(SubscriptionRemovalReceipt result) => result.PlanId == plan.PlanId && result.SubscriptionId == id &&
                 result.ProfileId == profile && result.ProfileMissing == missing && result.RemovedAt != default;
-            try
-            {
-                var receipt = await _repository.RemoveSubscriptionAsync(id, new(plan, id), _lifetime.Token);
-                if (!Matches(receipt)) throw new InvalidDataException();
-            }
-            catch (ProxyRequestException error) when (error.ProblemCode is ProxyProblemCodes.SubscriptionRemovalBlocked
-                or ProxyProblemCodes.SubscriptionAuditUnavailable) { throw; }
-            catch (Exception error)
-            {
-                if (!RecoveryAllowed) return;
-                auditIncomplete = error is ProxyRequestException { ProblemCode: ProxyProblemCodes.SubscriptionRemovalAuditIncomplete };
-                // A lost response can follow a successful commit. Never resubmit the confirmation.
-                try
-                {
-                    var receipt = await _repository.GetSubscriptionRemovalReceiptAsync(plan.PlanId, _lifetime.Token);
-                    if (!Matches(receipt)) throw new InvalidDataException();
-                }
-                catch (Exception)
-                {
-                    if (RecoveryAllowed) StatusText = Message("proxy.removal_unknown", plan.PlanId);
-                    return;
-                }
-            }
-            if (!RecoveryAllowed) return;
+            var incomplete = await ApplyOnceAsync(plan.PlanId,
+                () => _repository.RemoveSubscriptionAsync(id, new(plan, id), _lifetime.Token),
+                () => _repository.GetSubscriptionRemovalReceiptAsync(plan.PlanId, _lifetime.Token), Matches);
+            if (incomplete is not bool auditIncomplete || !RecoveryAllowed) return;
             if (current()) remove();
             RaiseSummaryProperties();
             StatusText = Message(auditIncomplete ? "proxy.removal_audit_incomplete" : "proxy.subscription_removed", plan.PlanId);
@@ -108,5 +87,74 @@ public sealed partial class ProxyManagerViewModel
             } : "proxy.removal_unavailable");
         }
         finally { IsBusy = false; }
+    }
+
+    public Func<ProfileRemovalReview, Task<bool>>? ConfirmProfileRemovalAsync { get; set; }
+    public IEnumerable<ProxyProfileDto> InactiveDrafts =>
+        Profiles.Where(p => !p.IsActive && !Subscriptions.Any(s => s.ProfileId == p.Id));
+
+    private bool CanRemoveProfile(ProxyProfileDto? row) =>
+        CanManage && row != null && InactiveDrafts.Contains(row);
+
+    [RelayCommand(CanExecute = nameof(CanRemoveProfile))]
+    private async Task RemoveProfileAsync(ProxyProfileDto? row)
+    {
+        if (row == null || row.Id == Guid.Empty || !CanRemoveProfile(row) || ConfirmProfileRemovalAsync == null) return;
+        IsBusy = true;
+        try
+        {
+            var plan = await _repository.ReviewProfileRemovalAsync(row.Id, _lifetime.Token);
+            if (!RecoveryAllowed || !InactiveDrafts.Contains(row)) return;
+            if (plan.ProfileId != row.Id || plan.Revision != row.Revision || plan.Name != row.Name ||
+                plan.PlanId is not { Length: 38 } || !plan.PlanId.StartsWith("uplan-", StringComparison.Ordinal) ||
+                !Guid.TryParseExact(plan.PlanId.AsSpan(6), "N", out _) || string.IsNullOrWhiteSpace(plan.Proof) ||
+                plan.ExpiresAt <= DateTimeOffset.UtcNow) throw new InvalidDataException();
+            if (!await ConfirmProfileRemovalAsync(plan) || !RecoveryAllowed || !InactiveDrafts.Contains(row)) return;
+            if (plan.ExpiresAt <= DateTimeOffset.UtcNow) throw new InvalidDataException();
+            var incomplete = await ApplyOnceAsync(plan.PlanId,
+                () => _repository.RemoveProfileAsync(row.Id, new(plan, row.Id), _lifetime.Token),
+                () => _repository.GetProfileRemovalReceiptAsync(plan.PlanId, _lifetime.Token),
+                result => result.PlanId == plan.PlanId && result.ProfileId == row.Id &&
+                    result.Revision == row.Revision && result.RemovedAt != default);
+            if (incomplete is not bool auditIncomplete || !RecoveryAllowed) return;
+            Profiles.Remove(row);
+            if (SelectedProfile?.Id == row.Id) SelectedProfile = null;
+            RaiseSummaryProperties();
+            StatusText = Message(auditIncomplete ? "proxy.profile_audit_incomplete" : "proxy.status.profile_deleted", plan.PlanId);
+        }
+        catch (Exception) { if (RecoveryAllowed) StatusText = Message("proxy.profile_removal_blocked"); }
+        finally { IsBusy = false; }
+    }
+
+    private async Task<bool?> ApplyOnceAsync<T>(string planId, Func<Task<T>> apply, Func<Task<T>> lookup,
+        Func<T, bool> Matches)
+    {
+        try
+        {
+            var receipt = await apply();
+            if (!Matches(receipt)) throw new InvalidDataException();
+        }
+        catch (ProxyRequestException error) when (error.ProblemCode is ProxyProblemCodes.SubscriptionRemovalBlocked
+            or ProxyProblemCodes.SubscriptionAuditUnavailable or ProxyProblemCodes.ProfileRemovalBlocked
+            or ProxyProblemCodes.ProfileAuditUnavailable) { throw; }
+        catch (Exception error)
+        {
+            if (!RecoveryAllowed) return null;
+            var auditIncomplete = error is ProxyRequestException { ProblemCode: ProxyProblemCodes.SubscriptionRemovalAuditIncomplete
+                or ProxyProblemCodes.ProfileRemovalAuditIncomplete };
+            // A lost response can follow a successful commit. Never resubmit the confirmation.
+            try
+            {
+                var receipt = await lookup();
+                if (!Matches(receipt)) throw new InvalidDataException();
+                return auditIncomplete;
+            }
+            catch (Exception)
+            {
+                if (RecoveryAllowed) StatusText = Message("proxy.removal_unknown", planId);
+                return null;
+            }
+        }
+        return false;
     }
 }

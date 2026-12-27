@@ -276,6 +276,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         SelectedOverviewProxyNode = null;
         SelectedProxy = "";
         Profiles.Clear();
+        OnPropertyChanged(nameof(InactiveDrafts));
         Subscriptions.Clear();
         OrphanedSubscriptions.Clear();
         Groups.Clear();
@@ -463,6 +464,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
             IsBusy = true;
             var profile = await _repository.CreateProfileAsync(name, Overview?.EngineId ?? "mihomo", _lifetime.Token);
             Profiles.Add(profile);
+            RaiseSummaryProperties();
             ProfileName = string.Empty;
             StatusText = Message("proxy.status.profile_created", profile.Name);
         }
@@ -542,22 +544,6 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
             SelectedProfile = activated;
             StatusText = Message("proxy.status.profile_activated", activated.Name);
             RaiseSummaryProperties();
-        }
-        catch (Exception exception) { SetFailureStatus(exception); }
-        finally { IsBusy = false; }
-    }
-
-    [RelayCommand(CanExecute = nameof(CanManageProfile))]
-    private async Task DeleteProfileAsync()
-    {
-        var profile = SelectedProfile!;
-        try
-        {
-            IsBusy = true;
-            await _repository.DeleteProfileAsync(profile.Id, _lifetime.Token);
-            Profiles.Remove(profile);
-            SelectedProfile = null;
-            StatusText = Message("proxy.status.profile_deleted", profile.Name);
         }
         catch (Exception exception) { SetFailureStatus(exception); }
         finally { IsBusy = false; }
@@ -828,7 +814,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
     }
     partial void OnHasManagePermissionChanged(bool value) => NotifyCommands();
     partial void OnHasTunManagePermissionChanged(bool value) => NotifyCommands();
-    partial void OnSelectedProfileChanged(ProxyProfileDto? value) { EnableTunCommand.NotifyCanExecuteChanged(); ActivateProfileCommand.NotifyCanExecuteChanged(); DeleteProfileCommand.NotifyCanExecuteChanged(); }
+    partial void OnSelectedProfileChanged(ProxyProfileDto? value) { EnableTunCommand.NotifyCanExecuteChanged(); ActivateProfileCommand.NotifyCanExecuteChanged(); RemoveProfileCommand.NotifyCanExecuteChanged(); }
     partial void OnSubscriptionLinkChanged(string value) => ImportSubscriptionCommand.NotifyCanExecuteChanged();
     partial void OnRuntimeChanged(ProxyRuntimeDto? value)
     {
@@ -909,7 +895,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         ShowSystemProxySettingsDialogCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(IsSystemProxyAvailable)); OnPropertyChanged(nameof(IsSystemProxyPacAvailable));
         OnPropertyChanged(nameof(IsSystemProxyOptionsEditable)); OnPropertyChanged(nameof(SystemProxyScopeHint)); OnPropertyChanged(nameof(SystemProxyBypassHint));
-        CreateProfileCommand.NotifyCanExecuteChanged(); ActivateProfileCommand.NotifyCanExecuteChanged(); DeleteProfileCommand.NotifyCanExecuteChanged();
+        CreateProfileCommand.NotifyCanExecuteChanged(); ActivateProfileCommand.NotifyCanExecuteChanged(); RemoveProfileCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(SavedPort));
         OnPropertyChanged(nameof(SystemProxyEndpoint));
         OnPropertyChanged(nameof(CanEditSettings));
@@ -926,6 +912,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
     }
     private void RaiseSummaryProperties()
     {
+        OnPropertyChanged(nameof(InactiveDrafts));
         OnPropertyChanged(nameof(RuntimeVersion)); OnPropertyChanged(nameof(RuntimeState)); OnPropertyChanged(nameof(RuntimeInstalledVersion)); OnPropertyChanged(nameof(RuntimeAvailableVersion));
         OnPropertyChanged(nameof(HealthState)); OnPropertyChanged(nameof(TunState));
         OnPropertyChanged(nameof(DnsState)); OnPropertyChanged(nameof(ActiveProfileName)); OnPropertyChanged(nameof(IsTunAvailable)); OnPropertyChanged(nameof(IsRecoveryRequired)); OnPropertyChanged(nameof(RunningConnectionCount));

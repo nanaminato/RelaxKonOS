@@ -124,7 +124,7 @@ try {
                     } finally { [Array]::Clear($nextKey) }
                 }
                 $profile = "proxy/profiles/$($feed.profileId)"
-                Invoke-FixtureRequest $profile @{} 409 -Delete
+                Invoke-FixtureRequest "$profile/removal/review" @{} 409
                 Assert-FixturePurge 66 'retained=proxy.profiles retained=proxy.subscriptions'
                 Write-Output 'PASS Windows recovered inactive subscription, rejected duplicate, blocked profile deletion and platform purge.'
                 $remove = "$path/$($feed.id)/removal"
@@ -161,7 +161,14 @@ try {
                     $profiles.Count -ne 1 -or $profiles[0].id -cne $feed.profileId -or @(Invoke-FixtureRequest $path).Count) {
                     throw 'Missing receipt or retained profile.'
                 }
-                Invoke-FixtureRequest $profile @{} 204 -Delete
+                $draft = Invoke-FixtureRequest "$profile/removal/review" @{}
+                if ($draft.profileId -cne $feed.profileId -or $draft.revision -ne $profiles[0].revision) {
+                    throw 'Wrong draft selected.'
+                }
+                $removed = Invoke-FixtureRequest "$profile/removal/apply" @{review=$draft;confirmedProfileId=$feed.profileId}
+                if ($removed.planId -cne $draft.planId -or $removed.profileId -cne $feed.profileId) {
+                    throw 'Wrong draft receipt.'
+                }
                 Assert-FixturePurge 0
                 Write-Output 'PASS restart retained receipt and profile. Separate fixture profile deletion released purge.'
             } finally { Invoke-FixtureRequest 'auth/logout' @{refreshToken=$refresh} 204 }

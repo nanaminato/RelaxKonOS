@@ -3,14 +3,14 @@ package app.relaxkonos.mobile.core.net
 import org.json.JSONArray
 import org.json.JSONObject
 
-private fun checkedId(value: String) = InstallationRoutes.canonicalId(value).also {
+internal fun checkedProxyRemovalId(value: String) = InstallationRoutes.canonicalId(value).also {
     require(it == value && it != "00000000-0000-0000-0000-000000000000")
 }
 
 internal fun checkedRemovalPlan(value: String) = value.also { require(it.matches(Regex("uplan-[a-f0-9]{32}"))) }
 
 data class SubscriptionTarget(val id: String, val profileId: String, val missing: Boolean) {
-    init { checkedId(id); checkedId(profileId) }
+    init { checkedProxyRemovalId(id); checkedProxyRemovalId(profileId) }
 }
 
 class SubscriptionRemovalReview internal constructor(val planId: String, val target: SubscriptionTarget,

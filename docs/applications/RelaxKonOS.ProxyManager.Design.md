@@ -139,6 +139,8 @@ Host-global SQLite 迁移 **16** 新增单行 `proxy_profile_publication` 提交
 
 ### 配置档案的并发写入与导入补偿
 
+桌面端在订阅页列出未关联订阅的停用档案。选择移除后，核对服务端返回的名称、ID、修订、计划号和有效期，确认后仅删除该条记录。失败或响应丢失时按计划号核对回执。移除订阅后可另行审阅档案，两次确认相互独立。详见[配置档案保留与移除](../proxy/recovery.md#订阅引用的档案)。
+
 保存与激活在取得发布锁后读取档案。订阅导入失败只能撤回本次创建的未修改草稿，核对 ID、创建时间、引擎、首个修订和名称，已有引用或发布任务时保留。补偿不清理配置文件。档案与订阅移除共用任务队列、发布锁和数据库检查，遇到非普通表、目标触发器或指向删除目标的外键时停止。
 
 ### 2026-10-19：应用配置档案发布接线
@@ -1857,17 +1859,21 @@ managementProtection
 # 44. Profiles API
 
 ```text
-GET    /api/proxy/profiles
+GET    /api/v1.0/proxy/profiles
 
-GET    /api/proxy/profiles/{id}
+GET    /api/v1.0/proxy/profiles/{id}
 
 POST   /api/v1.0/proxy/profiles
 
 PUT    /api/v1.0/proxy/profiles/{id}  （仅更新已有且修订一致的记录。新增由 POST 分配新 ID，已删除的 ID 不可重用。）
 
-DELETE /api/proxy/profiles/{id}
+POST   /api/v1.0/proxy/profiles/{id}/removal/review
 
-POST   /api/proxy/profiles/{id}/activate
+POST   /api/v1.0/proxy/profiles/{id}/removal/apply
+
+GET    /api/v1.0/proxy/profiles/removal/receipts/{planId}
+
+POST   /api/v1.0/proxy/profiles/{id}/activate
 
 POST   /api/proxy/profiles/{id}/validate
 ```

@@ -58,7 +58,12 @@ public sealed class RemoteProxyRepository(HttpClient http, IAuthSession session,
     public Task<ProxyOperationAcceptedDto> DisableTunAsync(CancellationToken cancellationToken = default) => SendAsync<ProxyOperationAcceptedDto>(HttpMethod.Post, ProxyApiRoutes.TunDisable, null, cancellationToken, idempotent: true);
     public Task<ProxyOperationAcceptedDto> EmergencyDisableTunAsync(CancellationToken cancellationToken = default) => SendAsync<ProxyOperationAcceptedDto>(HttpMethod.Post, ProxyApiRoutes.TunEmergencyDisable, null, cancellationToken, idempotent: true);
     public Task<ProxyProfileDto> CreateProfileAsync(string name, string engineId, CancellationToken cancellationToken = default) => SendAsync<ProxyProfileDto>(HttpMethod.Post, ProxyApiRoutes.Profiles, new UpsertProxyProfileRequest(name, engineId), cancellationToken);
-    public Task DeleteProfileAsync(Guid profileId, CancellationToken cancellationToken = default) => SendNoContentAsync(HttpMethod.Delete, ProfileRoute(profileId), null, cancellationToken);
+    public Task<ProfileRemovalReview> ReviewProfileRemovalAsync(Guid profileId, CancellationToken cancellationToken = default) =>
+        SendAsync<ProfileRemovalReview>(HttpMethod.Post, ProfileRoute(profileId) + "/removal/review", null, cancellationToken);
+    public Task<ProfileRemovalReceipt> RemoveProfileAsync(Guid profileId, ProfileRemovalRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync<ProfileRemovalReceipt>(HttpMethod.Post, ProfileRoute(profileId) + "/removal/apply", request, cancellationToken);
+    public Task<ProfileRemovalReceipt> GetProfileRemovalReceiptAsync(string planId, CancellationToken cancellationToken = default) =>
+        SendAsync<ProfileRemovalReceipt>(HttpMethod.Get, ProxyApiRoutes.ProfileRemovalReceipts + "/" + Uri.EscapeDataString(planId), null, cancellationToken);
     public Task<ProxyProfileDto> ActivateProfileAsync(Guid profileId, CancellationToken cancellationToken = default) => SendAsync<ProxyProfileDto>(HttpMethod.Post, ProfileRoute(profileId) + "/activate", null, cancellationToken);
     public Task SelectGroupAsync(string groupName, string proxy, CancellationToken cancellationToken = default) => SendNoContentAsync(HttpMethod.Put, ProxyApiRoutes.Proxy + "/groups/" + Uri.EscapeDataString(groupName) + "/selection", new SelectProxyGroupRequest(proxy), cancellationToken);
     public Task CloseConnectionAsync(string connectionId, CancellationToken cancellationToken = default) => SendNoContentAsync(HttpMethod.Delete, ProxyApiRoutes.Proxy + "/connections/" + Uri.EscapeDataString(connectionId), null, cancellationToken);

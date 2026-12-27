@@ -16,7 +16,10 @@ class ProxyHttpTest {
         val selection = """"planId":"$plan",$row,"profileMissing":true"""
         val review = """{$selection,"expiresAt":"$expiry","proof":"do-not-log"}"""
         val receipt = """{$selection,"removedAt":"2026-12-24T00:00:00Z"}"""
-        val replies = listOf("""[{$row}]""", review, receipt, receipt)
+        val draft = """"planId":"$plan","profileId":"$profile","revision":2"""
+        val draftReview = """{$draft,"name":"Example","expiresAt":"$expiry","proof":"private-proof"}"""
+        val draftResult = """{$draft,"removedAt":"2026-12-24T00:00:00Z"}"""
+        val replies = listOf("""[{$row}]""", review, receipt, receipt, draftReview, draftResult, draftResult)
         val calls = mutableListOf<List<String>>()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { exchange ->
@@ -48,6 +51,19 @@ class ProxyHttpTest {
             assertTrue(runCatching { api.proxySubscriptionRemovalReceipt(base, "token", "../x") }.isFailure)
             assertTrue(runCatching { SubscriptionRemovalWire.review(review.replace("true", "1")) }.isFailure)
             assertTrue(runCatching { SubscriptionRemovalWire.orphans("""[{$row},{$row}]""") }.isFailure)
+            val approved = (api.reviewProxyProfileRemoval(base, "token", profile) as ApiResult.Success).value
+            assertFalse(approved.toString().contains("private-proof"))
+            val removed = (api.removeProxyProfile(base, "token", approved) as ApiResult.Success).value
+            assertTrue(removed.matches(approved))
+            assertEquals(removed, (api.proxyProfileRemovalReceipt(base, "token", plan) as ApiResult.Success).value)
+            val root = "/api/v1.0/proxy/profiles"
+            assertEquals(listOf("$root/$profile/removal/review", "$root/$profile/removal/apply",
+                "$root/removal/receipts/$plan"), calls.drop(4).map { it[1] })
+            assertEquals(listOf("POST", "POST", "GET"), calls.drop(4).map { it[0] })
+            val request = org.json.JSONObject(calls[5][3])
+            assertEquals(profile, request.getString("confirmedProfileId"))
+            assertEquals(expiry, request.getJSONObject("review").getString("expiresAt"))
+            assertTrue(runCatching { ProfileRemovalWire.receipt(draftResult.replace(":2,", ":2.5,")) }.isFailure)
         } finally { server.stop(0) }
     }
 

@@ -150,7 +150,7 @@ internal static class SubscriptionRecoveryChecks
                     Check(forbidden.StatusCode == HttpStatusCode.Forbidden, "reader export");
                 http.DefaultRequestHeaders.Remove("X-Test-Role");
                 http.DefaultRequestHeaders.Add("X-Test-Role", "manager");
-                using (var blocked = await http.DeleteAsync($"{ProxyApiRoutes.Profiles}/{profile.Id:D}"))
+                using (var blocked = await http.PostAsync($"{ProxyApiRoutes.Profiles}/{profile.Id:D}/removal/review", null))
                     Check(blocked.StatusCode == HttpStatusCode.Conflict &&
                         (await subscriptions.GetAsync(before.Id, default))?.Url == source,
                         "deleting an inactive profile detached a subscription");
@@ -228,7 +228,7 @@ internal static class SubscriptionRecoveryChecks
             }
             else await Restore(request, HttpStatusCode.Created);
             var item = (await store.ListAsync(default)).Single();
-            using (var blocked = await client.DeleteAsync($"{ProxyApiRoutes.Profiles}/{item.ProfileId:D}"))
+            using (var blocked = await client.PostAsync($"{ProxyApiRoutes.Profiles}/{item.ProfileId:D}/removal/review", null))
                 Check(blocked.StatusCode == HttpStatusCode.Conflict, "restored subscription lost its profile");
             Check(item is { IsActive: false, LastUpdatedAt: null, Name: "Feed" } && item.Id != before.Id
                 && item.ProfileId != before.ProfileId && (await drafts.GetAsync(item.ProfileId, default))?.Name == "Draft"
@@ -323,6 +323,65 @@ internal static class SubscriptionRecoveryChecks
                 (await store.ListAsync(default)).Count == 0 && (await drafts.ListAsync(default)).Count == 2 &&
                 (await drafts.GetActiveAsync(default))?.Id == active.Id, "receipt or retained profiles");
             Console.WriteLine("PASS subscription removal: session, role, active, revision, audit, orphan, pending claim, rollback, concurrent replay, receipt and retained profiles.");
+            var route = $"{ProxyApiRoutes.Profiles}/{item.ProfileId:D}";
+            using (var retired = await client.DeleteAsync(route))
+                Check(retired.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed, "legacy profile DELETE");
+            using (var denied = await client.PostAsync($"{ProxyApiRoutes.Profiles}/{active.Id:D}/removal/review", null))
+                Check(denied.StatusCode == HttpStatusCode.Conflict, "active profile review");
+            async Task<ProfileRemovalReview> ReviewProfile()
+            {
+                using var result = await client.PostAsync(route + "/removal/review", null);
+                Check(result.IsSuccessStatusCode && result.Headers.CacheControl?.NoStore == true, "profile review");
+                return (await result.Content.ReadFromJsonAsync<ProfileRemovalReview>())!;
+            }
+            async Task<HttpStatusCode> RemoveProfile(ProfileRemovalReview review, Guid? id = null)
+            {
+                using var result = await client.PostAsJsonAsync(route + "/removal/apply",
+                    new ProfileRemovalRequest(review, id ?? review.ProfileId));
+                return result.StatusCode;
+            }
+            var staleProfile = await ReviewProfile();
+            await drafts.UpsertAsync(item.ProfileId, "Edited", MihomoEngine.Id, staleProfile.Revision, default);
+            Check(await RemoveProfile(staleProfile) == HttpStatusCode.Conflict, "stale profile");
+            var reviewed = await ReviewProfile();
+            Check(await RemoveProfile(reviewed, Guid.NewGuid()) == HttpStatusCode.Conflict &&
+                await RemoveProfile(reviewed with { Name = "Other" }) == HttpStatusCode.Conflict &&
+                await RemoveProfile(reviewed with { Proof = plan.Proof }) == HttpStatusCode.Conflict, "wrong profile proof");
+            client.DefaultRequestHeaders.Add("X-Test-Session", Guid.NewGuid().ToString("D"));
+            Check(await RemoveProfile(reviewed) == HttpStatusCode.Conflict, "profile session mismatch");
+            client.DefaultRequestHeaders.Remove("X-Test-Session");
+            Volatile.Write(ref failAuditOn, 1);
+            Check(await RemoveProfile(reviewed) == HttpStatusCode.ServiceUnavailable &&
+                await drafts.GetAsync(item.ProfileId, default) != null, "profile audit admission");
+            using (var scope = fresh.Services.CreateScope())
+            {
+                var records = scope.ServiceProvider.GetRequiredService<ProxyRecordRemoval>();
+                var approved = (await records.ReviewProfileAsync(item.ProfileId, "direct", default))!;
+                var calls = 0;
+                var aborted = await records.ApplyProfileAsync(item.ProfileId, "direct", Guid.NewGuid(),
+                    new(approved, item.ProfileId), () => ++calls == 1, default);
+                Check(calls == 2 && aborted == null && records.FindProfile(approved.PlanId) == null &&
+                    await drafts.GetAsync(item.ProfileId, default) != null, "revoked before commit left a change");
+            }
+            using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(root.FullName, "fresh", "subscriptions.db")}"))
+            {
+                db.Open();
+                using var sql = db.CreateCommand();
+                sql.CommandText = "CREATE TRIGGER profile_side_effect AFTER DELETE ON proxy_profiles BEGIN DELETE FROM proxy_profiles; END;";
+                sql.ExecuteNonQuery();
+                Check(await RemoveProfile(reviewed) == HttpStatusCode.Conflict && (await drafts.ListAsync(default)).Count == 2,
+                    "unexpected trigger admitted");
+                sql.CommandText = "DROP TRIGGER profile_side_effect;";
+                sql.ExecuteNonQuery();
+            }
+            var removals = await Task.WhenAll(RemoveProfile(reviewed), RemoveProfile(reviewed));
+            Check(removals.Order().SequenceEqual([HttpStatusCode.OK, HttpStatusCode.Conflict]), "profile replay");
+            var resultRoute = $"{ProxyApiRoutes.ProfileRemovalReceipts}/{reviewed.PlanId}";
+            var removedProfile = await client.GetFromJsonAsync<ProfileRemovalReceipt>(resultRoute);
+            Check(removedProfile?.ProfileId == item.ProfileId && removedProfile.Revision == reviewed.Revision &&
+                await drafts.GetAsync(item.ProfileId, default) == null && (await drafts.GetActiveAsync(default))?.Id == active.Id,
+                "profile receipt and retention");
+            Console.WriteLine("PASS profile removal review, audit, stale edit, session, concurrent replay and receipt.");
             await fresh.StopAsync();
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             foreach (var file in Directory.GetFiles(root.FullName, "*", SearchOption.AllDirectories))
@@ -428,7 +487,7 @@ internal static class SubscriptionRecoveryChecks
             app.UseAuthorization();
             if (!deviceReview) app.MapSubscriptionRemovalEndpoints();
             app.MapSubscriptionRecoveryEndpoints();
-            app.MapProxyProfileRemovalEndpoint();
+            app.MapProxyProfileRemovalEndpoints();
             await app.StartAsync();
             return app;
         }

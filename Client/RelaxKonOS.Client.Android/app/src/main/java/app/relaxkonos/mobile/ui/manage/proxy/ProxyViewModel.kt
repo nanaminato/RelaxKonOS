@@ -258,7 +258,6 @@ internal class ProxyViewModel(private val session: AuthSession, private val repo
     }
     fun saveProfile(profile: ProxyProfile?, name: String) = mutation { active -> repository.saveProfile(active, profile?.id, ProxyProfileRequest(name.trim(), profile?.revision)) }
     fun activate(profile: ProxyProfile) = mutation { active -> repository.activateProfile(active, profile.id) }
-    fun delete(profile: ProxyProfile) = mutation { active -> repository.deleteProfile(active, profile.id) }
     fun apply(profile: ProxyProfile, yaml: String) = mutation { active -> repository.apply(active, profile.id, yaml) }
     fun ownsTransfer(active: SessionState.Active, version: Long) =
         activeSession === active && owner === active && repository.canTransfer(active) &&
@@ -275,6 +274,29 @@ internal class ProxyViewModel(private val session: AuthSession, private val repo
         val result = repository.orphans(active)
         return (result as? ApiResult.Success)?.value?.takeIf {
             ownsTransfer(active, version) && isCurrentInteraction(interaction, active)
+        }
+    }
+
+    private fun eligible(profile: ProxyProfile): Boolean =
+        !profile.active && (state.profiles as? ApiResult.Success)?.value?.contains(profile) == true &&
+            (state.subscriptions as? ApiResult.Success)?.value?.none { it.profileId == profile.id } == true
+
+    suspend fun reviewProfileRemoval(active: SessionState.Active, version: Long, interaction: Long,
+        profile: ProxyProfile): ProfileRemovalReview? {
+        if (!isCurrentInteraction(interaction, active) || !ownsTransfer(active, version) || !eligible(profile)) return null
+        val result = repository.reviewProfileRemoval(active, profile)
+        return (result as? ApiResult.Success)?.value?.takeIf {
+            ownsTransfer(active, version) && isCurrentInteraction(interaction, active) && eligible(profile)
+        }
+    }
+
+    fun removeProfile(active: SessionState.Active, version: Long, interaction: Long, profile: ProxyProfile,
+        plan: ProfileRemovalReview) {
+        if (!isCurrentInteraction(interaction, active) || !ownsTransfer(active, version) || !eligible(profile) ||
+            !plan.matches(profile) || plan.expiresMillis <= System.currentTimeMillis()) return
+        mutation { current ->
+            if (current !== active || !isCurrentInteraction(interaction, active)) throw CancellationException("Proxy session changed")
+            repository.removeProfile(current, plan)
         }
     }
 

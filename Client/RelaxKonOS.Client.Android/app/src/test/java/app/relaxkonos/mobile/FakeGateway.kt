@@ -307,7 +307,12 @@ class FakeGateway : RelaxKonGateway {
     override suspend fun proxyQueue(serverUrl: String, accessToken: String, action: ProxyAction, target: String?, key: String): ApiResult<String> = onProxyQueue(action, target, key)
     override suspend fun saveProxyProfile(serverUrl: String, accessToken: String, id: String?, request: ProxyProfileRequest): ApiResult<ProxyProfile> = error("Unexpected proxy call")
     override suspend fun activateProxyProfile(serverUrl: String, accessToken: String, id: String): ApiResult<ProxyProfile> = error("Unexpected proxy call")
-    override suspend fun deleteProxyProfile(serverUrl: String, accessToken: String, id: String): ApiResult<Unit> = error("Unexpected proxy call")
+    var onProfileRemovalReview: suspend (String) -> ApiResult<ProfileRemovalReview> = { ApiResult.Transport(null) }
+    var onRemoveProfile: suspend (ProfileRemovalReview) -> ApiResult<ProfileRemovalReceipt> = { ApiResult.Transport(null) }
+    var onProfileRemovalReceipt: suspend (String) -> ApiResult<ProfileRemovalReceipt> = { ApiResult.Transport(null) }
+    override suspend fun reviewProxyProfileRemoval(serverUrl: String, accessToken: String, id: String) = onProfileRemovalReview(id)
+    override suspend fun removeProxyProfile(serverUrl: String, accessToken: String, plan: ProfileRemovalReview) = onRemoveProfile(plan)
+    override suspend fun proxyProfileRemovalReceipt(serverUrl: String, accessToken: String, planId: String) = onProfileRemovalReceipt(planId)
     override suspend fun applyProxyConfiguration(serverUrl: String, accessToken: String, id: String, yaml: String): ApiResult<Unit> = error("Unexpected proxy call")
     var onImportProxySubscription: suspend (ProxyImportRequest) -> ApiResult<ProxySubscription> = { _ -> error("Unexpected proxy call") }
     var onOrphans: suspend () -> ApiResult<List<SubscriptionTarget>> = { ApiResult.Transport(null) }

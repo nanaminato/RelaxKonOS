@@ -412,6 +412,23 @@ internal static class ProxyWorkspaceChecks
         model.RemoveOrphanCommand.ExecuteAsync(model.OrphanedSubscriptions.Single()).GetAwaiter().GetResult();
         Check(repository.ApplyCalls == 3 && model.OrphanedSubscriptions.Count == 0 &&
             model.Subscriptions.Count == 3 && model.ActiveSubscription == active, "orphan removal affected linked profiles");
+        var draft = new ProxyProfileDto(restored.ProfileId, "Draft", "mihomo", false, 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        model.Profiles.Add(draft);
+        void RemoveDraft() => model.RemoveProfileCommand.ExecuteAsync(draft).GetAwaiter().GetResult();
+        model.ConfirmProfileRemovalAsync = _ => Task.FromResult(false);
+        RemoveDraft();
+        model.ConfirmProfileRemovalAsync = _ => { model.SetPermissions(false, false); return Task.FromResult(true); };
+        RemoveDraft();
+        Check(repository.ProfileRemovals == 0, "Cancelled or revoked profile removal.");
+        model.SetPermissions(true, true);
+        model.ConfirmProfileRemovalAsync = _ => Task.FromResult(true);
+        repository.WrongReceipt = true;
+        RemoveDraft();
+        Check(repository.ProfileRemovals == 1 && model.Profiles.Contains(draft), "wrong revision or profile replay");
+        repository.WrongReceipt = false;
+        RemoveDraft();
+        Check(repository.ProfileRemovals == 2 && !model.Profiles.Contains(draft) && model.ActiveSubscription == active,
+            "missing profile receipt reconciliation");
         model.Subscriptions.Remove(active);
         Check(!model.ViewRuntimeSubscriptionsCommand.CanExecute(null), "The viewer never substitutes an inactive subscription.");
     }
@@ -926,7 +943,24 @@ internal static class ProxyWorkspaceChecks
         public Task<ProxyProfileDto> CreateProfileAsync(string name, string engineId, CancellationToken cancellationToken = default) =>
             Task.FromResult(new ProxyProfileDto(Guid.NewGuid(), name, engineId, false, 1, Now, Now));
 
-        public Task DeleteProfileAsync(Guid profileId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public int ProfileRemovals;
+        private ProfileRemovalReceipt? _profileReceipt;
+        public Task<ProfileRemovalReview> ReviewProfileRemovalAsync(Guid profileId, CancellationToken cancellationToken = default)
+            => Task.FromResult(new ProfileRemovalReview("uplan-" + Guid.NewGuid().ToString("N"), profileId, "Draft",
+                1, DateTimeOffset.UtcNow.AddMinutes(2), "proof"));
+        public Task<ProfileRemovalReceipt> RemoveProfileAsync(Guid profileId, ProfileRemovalRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            ProfileRemovals++;
+            Check(request.ConfirmedProfileId == profileId && request.Review.ProfileId == profileId, "wrong profile confirmation");
+            _profileReceipt = new(request.Review.PlanId, profileId, request.Review.Revision, DateTimeOffset.UtcNow);
+            throw new IOException("sensitive transport detail");
+        }
+        public Task<ProfileRemovalReceipt> GetProfileRemovalReceiptAsync(string planId, CancellationToken cancellationToken = default)
+        {
+            Check(_profileReceipt?.PlanId == planId, "queried another profile plan");
+            return Task.FromResult(WrongReceipt ? _profileReceipt! with { Revision = 2 } : _profileReceipt!);
+        }
 
         public Task<ProxyProfileDto> ActivateProfileAsync(Guid profileId, CancellationToken cancellationToken = default) =>
             Task.FromResult(new ProxyProfileDto(profileId, "默认档案", "mihomo", true, 13, Now.AddDays(-90), Now));

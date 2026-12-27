@@ -32,6 +32,10 @@ internal static class ProxyScopeChecks
         await DeniedAsync(() => proxy.RestoreSubscriptionAsync(new([1], "https://example.test/new", true)));
         var plan = new SubscriptionRemovalReview("uplan-" + Guid.NewGuid().ToString("N"), subscription, Guid.NewGuid(),
             false, DateTimeOffset.UtcNow.AddMinutes(2), "proof");
+        var draft = new ProfileRemovalReview(plan.PlanId, plan.ProfileId, "Draft", 1, plan.ExpiresAt, "proof");
+        await DeniedAsync(() => proxy.ReviewProfileRemovalAsync(draft.ProfileId));
+        await DeniedAsync(() => proxy.RemoveProfileAsync(draft.ProfileId, new(draft, draft.ProfileId)));
+        await DeniedAsync(() => proxy.GetProfileRemovalReceiptAsync(draft.PlanId));
         await DeniedAsync(() => proxy.ListOrphanedSubscriptionsAsync());
         await DeniedAsync(() => proxy.ReviewSubscriptionRemovalAsync(subscription));
         await DeniedAsync(() => proxy.RemoveSubscriptionAsync(subscription, new(plan, subscription)));

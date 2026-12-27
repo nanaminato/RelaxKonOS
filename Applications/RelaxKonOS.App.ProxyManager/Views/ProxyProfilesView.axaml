@@ -88,6 +88,21 @@
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
+      <ItemsControl ItemsSource="{Binding InactiveDrafts}" IsVisible="{Binding HasManagePermission}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="dto:ProxyProfileDto">
+            <Border Classes="notice" Margin="0,0,0,6">
+              <StackPanel Spacing="6">
+                <TextBlock Text="{Binding Name}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                <SelectableTextBlock Text="{Binding Id}" TextWrapping="Wrap" />
+                <Button Classes="ghost-action" HorizontalAlignment="Left"
+                        Command="{Binding $parent[ItemsControl].DataContext.RemoveProfileCommand}" CommandParameter="{Binding}"
+                        AutomationProperties.HelpText="{Binding Name}" Content="{loc:Loc proxy.profile_remove}" />
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

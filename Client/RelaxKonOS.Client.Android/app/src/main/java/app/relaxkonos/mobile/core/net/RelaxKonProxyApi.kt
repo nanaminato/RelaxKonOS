@@ -42,7 +42,9 @@ interface RelaxKonProxyGateway {
     suspend fun proxyQueue(serverUrl: String, accessToken: String, action: ProxyAction, target: String?, key: String): ApiResult<String>
     suspend fun saveProxyProfile(serverUrl: String, accessToken: String, id: String?, request: ProxyProfileRequest): ApiResult<ProxyProfile>
     suspend fun activateProxyProfile(serverUrl: String, accessToken: String, id: String): ApiResult<ProxyProfile>
-    suspend fun deleteProxyProfile(serverUrl: String, accessToken: String, id: String): ApiResult<Unit>
+    suspend fun reviewProxyProfileRemoval(serverUrl: String, accessToken: String, id: String): ApiResult<ProfileRemovalReview>
+    suspend fun removeProxyProfile(serverUrl: String, accessToken: String, plan: ProfileRemovalReview): ApiResult<ProfileRemovalReceipt>
+    suspend fun proxyProfileRemovalReceipt(serverUrl: String, accessToken: String, planId: String): ApiResult<ProfileRemovalReceipt>
     suspend fun applyProxyConfiguration(serverUrl: String, accessToken: String, id: String, yaml: String): ApiResult<Unit>
     suspend fun proxySubscriptionOrphans(serverUrl: String, accessToken: String): ApiResult<List<SubscriptionTarget>>
     suspend fun reviewProxySubscriptionRemoval(serverUrl: String, accessToken: String, id: String): ApiResult<SubscriptionRemovalReview>
@@ -131,7 +133,12 @@ internal object RelaxKonProxyApi : RelaxKonProxyGateway {
     override suspend fun proxyQueue(serverUrl: String, accessToken: String, action: ProxyAction, target: String?, key: String): ApiResult<String> = deploymentMutation("POST", serverUrl, ProxyRoutes.action(action, target), accessToken, if (action == ProxyAction.EnableTun) JsonBody().string("profileId", InstallationRoutes.canonicalId(requireNotNull(target))) else JsonBody(), key, ProxyWire::accepted)
     override suspend fun saveProxyProfile(serverUrl: String, accessToken: String, id: String?, request: ProxyProfileRequest): ApiResult<ProxyProfile> = webPublishingCall(if (id == null) "POST" else "PUT", serverUrl, id?.let(ProxyRoutes::profile) ?: ProxyRoutes.PROFILES, accessToken, request.body(), ProxyWire::profile)
     override suspend fun activateProxyProfile(serverUrl: String, accessToken: String, id: String): ApiResult<ProxyProfile> = webPublishingCall("POST", serverUrl, ProxyRoutes.profile(id) + "/activate", accessToken, JsonBody(), ProxyWire::profile)
-    override suspend fun deleteProxyProfile(serverUrl: String, accessToken: String, id: String): ApiResult<Unit> = requestEmptyResponse("DELETE", serverUrl, accessToken, ProxyRoutes.profile(id))
+    override suspend fun reviewProxyProfileRemoval(serverUrl: String, accessToken: String, id: String) =
+        webPublishingCall("POST", serverUrl, ProxyRoutes.profile(id) + "/removal/review", accessToken, null, ProfileRemovalWire::review)
+    override suspend fun removeProxyProfile(serverUrl: String, accessToken: String, plan: ProfileRemovalReview) =
+        webPublishingCall("POST", serverUrl, ProxyRoutes.profile(plan.id) + "/removal/apply", accessToken, plan.confirmation(), ProfileRemovalWire::receipt)
+    override suspend fun proxyProfileRemovalReceipt(serverUrl: String, accessToken: String, planId: String) =
+        webPublishingRead(serverUrl, accessToken, ProxyRoutes.PROFILES + "/removal/receipts/" + checkedRemovalPlan(planId), ProfileRemovalWire::receipt)
     override suspend fun applyProxyConfiguration(serverUrl: String, accessToken: String, id: String, yaml: String): ApiResult<Unit> = requestEmptyResponse("POST", serverUrl, accessToken, ProxyRoutes.profile(id) + "/configuration/apply", JsonBody().string("yaml", yaml))
     override suspend fun proxySubscriptionOrphans(serverUrl: String, accessToken: String) =
         webPublishingRead(serverUrl, accessToken, ProxyRoutes.SUBSCRIPTIONS + "/removal/orphans", SubscriptionRemovalWire::orphans)

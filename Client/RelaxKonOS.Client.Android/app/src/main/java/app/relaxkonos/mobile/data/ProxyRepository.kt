@@ -68,7 +68,6 @@ class ProxyRepository(private val gateway: RelaxKonGateway, private val session:
     }
     suspend fun saveProfile(owner: SessionState.Active, id: String?, request: ProxyProfileRequest) = mutate(owner, ProxyWrite.Profile, id) { u, t -> gateway.saveProxyProfile(u, t, id, request) }
     suspend fun activateProfile(owner: SessionState.Active, id: String) = mutate(owner, ProxyWrite.Activate, id) { u, t -> gateway.activateProxyProfile(u, t, id) }
-    suspend fun deleteProfile(owner: SessionState.Active, id: String) = mutate(owner, ProxyWrite.Delete, id) { u, t -> gateway.deleteProxyProfile(u, t, id) }
     suspend fun apply(owner: SessionState.Active, id: String, yaml: String) = mutate(owner, ProxyWrite.Configuration, id) { u, t -> gateway.applyProxyConfiguration(u, t, id, yaml) }
     fun canTransfer(owner: SessionState.Active) = session.state.value === owner && owner.controller &&
         owner.privilegedOperations && ServerCapabilities.PROXY in owner.capabilities
@@ -97,25 +96,50 @@ class ProxyRepository(private val gateway: RelaxKonGateway, private val session:
     }
 
     suspend fun remove(owner: SessionState.Active, plan: SubscriptionRemovalReview): ApiResult<SubscriptionRemovalReceipt> =
+        removeOnce(owner, plan.target.id, ProxyWrite.RemoveSubscription, plan.planId, plan.expiresMillis,
+            "proxy.subscription_audit_unavailable", "proxy.subscription_removal_audit_incomplete",
+            { read(owner) { u, t -> gateway.removeProxySubscription(u, t, plan) } },
+            { read(owner) { u, t -> gateway.proxySubscriptionRemovalReceipt(u, t, plan.planId) } },
+            { it.matches(plan) })
+
+    suspend fun reviewProfileRemoval(owner: SessionState.Active, profile: ProxyProfile): ApiResult<ProfileRemovalReview> {
+        verify(owner)
+        require(canTransfer(owner) && !profile.active)
+        val result = read(owner) { u, t -> gateway.reviewProxyProfileRemoval(u, t, profile.id) }
+        if (result is ApiResult.Success && (!result.value.matches(profile) || result.value.expiresMillis <= System.currentTimeMillis()))
+            return ApiResult.Transport(null)
+        return result
+    }
+
+    suspend fun removeProfile(owner: SessionState.Active, plan: ProfileRemovalReview): ApiResult<ProfileRemovalReceipt> =
+        removeOnce(owner, plan.id, ProxyWrite.RemoveProfile, plan.planId, plan.expiresMillis,
+            "proxy.profile_audit_unavailable", "proxy.profile_removal_audit_incomplete",
+            { read(owner) { u, t -> gateway.removeProxyProfile(u, t, plan) } },
+            { read(owner) { u, t -> gateway.proxyProfileRemovalReceipt(u, t, plan.planId) } },
+            { it.matches(plan) })
+
+    private suspend fun <T> removeOnce(owner: SessionState.Active, target: String, write: ProxyWrite,
+        planId: String, expiresMillis: Long, auditUnavailable: String, auditIncomplete: String,
+        apply: suspend () -> ApiResult<T>, lookup: suspend () -> ApiResult<T>, matches: (T) -> Boolean): ApiResult<T> =
         mutations.withLock {
             verify(owner)
-            require(canTransfer(owner) && plan.expiresMillis > System.currentTimeMillis())
-            val pending = journal.begin(owner, null, plan.target.id, ProxyWrite.RemoveSubscription, plan.planId)
-            val result = read(owner) { u, t -> gateway.removeProxySubscription(u, t, plan) }
+            require(canTransfer(owner) && expiresMillis > System.currentTimeMillis())
+            val pending = journal.begin(owner, null, target, write, planId)
+            val result = apply()
             currentCoroutineContext().ensureActive()
             if (result is ApiResult.Problem && (result.status in setOf(400, 401, 403, 404, 409) ||
-                    result.status == 503 && result.code == "proxy.subscription_audit_unavailable")) {
+                    result.status == 503 && result.code == auditUnavailable)) {
                 journal.complete(pending)
                 return@withLock result
             }
             // A lost reply must not send the confirmation a second time.
-            val receipt = if (result is ApiResult.Success && result.value.matches(plan)) result
-                else read(owner) { u, t -> gateway.proxySubscriptionRemovalReceipt(u, t, plan.planId) }
+            val receipt = if (result is ApiResult.Success && matches(result.value)) result
+                else lookup()
             currentCoroutineContext().ensureActive()
             verify(owner)
-            if (receipt is ApiResult.Success && receipt.value.matches(plan)) {
+            if (receipt is ApiResult.Success && matches(receipt.value)) {
                 journal.complete(pending)
-                if (result is ApiResult.Problem && result.code == "proxy.subscription_removal_audit_incomplete")
+                if (result is ApiResult.Problem && result.code == auditIncomplete)
                     return@withLock result
                 return@withLock receipt
             }

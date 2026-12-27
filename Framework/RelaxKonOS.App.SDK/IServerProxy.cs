@@ -37,7 +37,9 @@ public interface IServerProxy
     Task<ProxyOperationAcceptedDto> DisableTunAsync(CancellationToken cancellationToken = default);
     Task<ProxyOperationAcceptedDto> EmergencyDisableTunAsync(CancellationToken cancellationToken = default);
     Task<ProxyProfileDto> CreateProfileAsync(string name, string engineId, CancellationToken cancellationToken = default);
-    Task DeleteProfileAsync(Guid profileId, CancellationToken cancellationToken = default);
+    Task<ProfileRemovalReview> ReviewProfileRemovalAsync(Guid profileId, CancellationToken cancellationToken = default);
+    Task<ProfileRemovalReceipt> RemoveProfileAsync(Guid profileId, ProfileRemovalRequest request, CancellationToken cancellationToken = default);
+    Task<ProfileRemovalReceipt> GetProfileRemovalReceiptAsync(string planId, CancellationToken cancellationToken = default);
     Task<ProxyProfileDto> ActivateProfileAsync(Guid profileId, CancellationToken cancellationToken = default);
     Task SelectGroupAsync(string groupName, string proxy, CancellationToken cancellationToken = default);
     Task CloseConnectionAsync(string connectionId, CancellationToken cancellationToken = default);

@@ -254,7 +254,9 @@ if sys.argv[4] in ("transfer", "subscription"):
             ("proxy/subscriptions/" + str(uuid.uuid4()) + "/removal/review", "POST", None),
             ("proxy/subscriptions/" + str(uuid.uuid4()) + "/removal/apply", "POST", {}),
             ("proxy/subscriptions/" + str(uuid.uuid4()) + "/backup", "POST", None),
-            ("proxy/profiles/" + str(uuid.uuid4()), "DELETE", None),
+            ("proxy/profiles/" + str(uuid.uuid4()) + "/removal/review", "POST", None),
+            ("proxy/profiles/" + str(uuid.uuid4()) + "/removal/apply", "POST", {}),
+            ("proxy/profiles/removal/receipts/uplan-" + uuid.uuid4().hex, "GET", None),
         ):
             refusal = json.loads(api(route, method, payload, 403))
             assert refusal["type"] == "https://relaxkonos.app/problems/privileged-feature-unavailable"

@@ -350,7 +350,6 @@ internal static partial class ProxyAuthenticatedPublicationChecks
         public Task<ProxyProfileDto?> GetAsync(Guid id, CancellationToken ct) => inner.GetAsync(id, ct);
         public Task<ProxyProfileDto?> GetActiveAsync(CancellationToken ct) => inner.GetActiveAsync(ct);
         public Task<ProxyProfileDto> UpsertAsync(Guid? id, string name, string engineId, long? revision, CancellationToken ct) => throw new NotSupportedException();
-        public Task<bool> DeleteAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
         public Task<ProxyProfileDto?> SetActiveAsync(Guid id, CancellationToken ct, MihomoSubscriptionRefresh? refresh = null) => throw new NotSupportedException();
         public Task ValidatePublicationAsync(MihomoProfilePublication selection, CancellationToken ct) => inner.ValidatePublicationAsync(selection, ct);
         public async Task CommitPublicationAsync(Guid operationId, MihomoProfilePublication selection, string identity, CancellationToken ct)

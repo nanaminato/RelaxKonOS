@@ -183,4 +183,8 @@
     <string name="mihomo_remove_orphan_hint">関連プロファイルがありません。購読と暗号化された URL を完全に削除します。</string>
     <string name="mihomo_removal_unavailable">削除を確認できません。接続、プロファイル、定期更新の許可と実行中のタスクを確認し、一覧を更新してください。</string>
     <string name="mihomo_removal_audit_incomplete">購読を削除しました。最終監査記録の書き込みに失敗しました。</string>
+    <string name="mihomo_remove_profile">プロファイルを削除</string>
+    <string name="mihomo_remove_profile_hint">未使用のプロファイルの記録を削除します。元に戻せません。YAML ファイルと稼働中のサービスは保持されます。</string>
+    <string name="mihomo_profile_removal_unavailable">確認できません。更新して処理中の操作と権限を確認してください。</string>
+    <string name="mihomo_profile_removal_audit_incomplete">記録を削除しましたが、最終監査ログを書き込めませんでした。</string>
 </resources>

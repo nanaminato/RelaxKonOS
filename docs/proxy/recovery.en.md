@@ -38,6 +38,12 @@ A 201 response means the subscription and inactive profile were created together
 
 On the desktop, choose **Back up** beside the subscription. The `subscription.rksub` file contains only the encrypted bytes. After signing in again, choose **Restore backup**, select the file (up to 16 KiB), enter a fresh HTTPS link for the original host and port, and confirm. Refresh the subscription before activating it. Cancelling, losing management permission or switching connections stops a pending confirmation.
 
+## Removing an inactive profile record
+
+An inactive profile still blocks a platform data purge after its subscription has been removed. In the subscriptions view, select **Remove profile** for the unlinked draft. Check the name, ID, revision and plan ID. Confirmation permanently removes that record. YAML files, services, grants and audit history are preserved. Back up any required material separately.
+
+Review is blocked for active or referenced profiles and unresolved work. If the reply is lost, look up the original plan receipt without resubmitting. Save the receipt before purging platform data.
+
 ## Scheduled draft refresh on Linux system installations
 
 Use the bundled Proxy module with SQLite in Production and a verified Mihomo runtime. Import or refresh a direct HTTPS subscription manually and leave its profile inactive. Use the subscription ID from `GET /api/v1.0/proxy/subscriptions`. Restored subscriptions need a fresh manual download and a new grant. The worker skips active profiles, missing drafts and system proxy downloads. It requires a DNS name and verifies TLS.

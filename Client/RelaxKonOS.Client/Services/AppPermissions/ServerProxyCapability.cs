@@ -101,8 +101,12 @@ internal sealed class ServerProxyCapability(AppId appId, IAppPermissionManager p
     public Task<ProxyProfileDto> CreateProfileAsync(string name, string engineId, CancellationToken cancellationToken = default) =>
         InvokeAsync((client, token) => client.CreateProfileAsync(name, engineId, token), CoreAppPermissions.ServerProxyManage, cancellationToken);
 
-    public Task DeleteProfileAsync(Guid profileId, CancellationToken cancellationToken = default) =>
-        InvokeAsync((client, token) => client.DeleteProfileAsync(profileId, token), CoreAppPermissions.ServerProxyManage, cancellationToken);
+    public Task<ProfileRemovalReview> ReviewProfileRemovalAsync(Guid profileId, CancellationToken cancellationToken = default) =>
+        InvokeAsync((client, token) => client.ReviewProfileRemovalAsync(profileId, token), CoreAppPermissions.ServerProxyManage, cancellationToken);
+    public Task<ProfileRemovalReceipt> RemoveProfileAsync(Guid profileId, ProfileRemovalRequest request, CancellationToken cancellationToken = default) =>
+        InvokeAsync((client, token) => client.RemoveProfileAsync(profileId, request, token), CoreAppPermissions.ServerProxyManage, cancellationToken);
+    public Task<ProfileRemovalReceipt> GetProfileRemovalReceiptAsync(string planId, CancellationToken cancellationToken = default) =>
+        InvokeAsync((client, token) => client.GetProfileRemovalReceiptAsync(planId, token), CoreAppPermissions.ServerProxyManage, cancellationToken);
 
     public Task<ProxyProfileDto> ActivateProfileAsync(Guid profileId, CancellationToken cancellationToken = default) =>
         InvokeAsync((client, token) => client.ActivateProfileAsync(profileId, token), CoreAppPermissions.ServerProxyManage, cancellationToken);

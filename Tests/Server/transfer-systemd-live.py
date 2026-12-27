@@ -96,10 +96,8 @@ check('rebound subscription inactive, no download timestamp, duplicate refused')
 
 
 def check_referenced_profile():
-    api(profiles + '/' + draft['id'], expected=409, method='DELETE')
+    api(profiles + '/' + draft['id'] + '/removal/review', expected=409, method='POST')
     assert api(subscriptions) == [feed] and draft in api(profiles)
-    last = json.loads(audit.read_text().splitlines()[-1])
-    assert (last['action'], last['result']) == ('profile.delete', 'failed')
 
 
 check_referenced_profile()
@@ -128,7 +126,6 @@ if mobile_restore:
                        ('subscription.backup', 'started'), ('subscription.backup', 'succeeded')]
 expected_audit += [
     ('subscription.restore', 'started'), ('subscription.restore', 'failed'),
-    ('profile.delete', 'failed'),
     ('subscription.backup', 'started'), ('subscription.backup', 'succeeded')]
 assert 'secret-' not in audit.read_text() and 'feed.example.test' not in audit.read_text()
 assert [(r['action'], r['result']) for r in audit_rows[-len(expected_audit):]] == expected_audit
@@ -136,7 +133,7 @@ check('paired restore, conflict and backup audit without source URLs')
 check('Core and Helper restart, new PAM session and matching descriptor under destination key')
 
 check_referenced_profile()
-check('referenced profile deletion rejected and audited after Core and Helper restart')
+check('referenced profile removal review rejected after Core and Helper restart')
 
 api(apply, dict(review=previous, confirmedSubscriptionId=feed['id']), 409)
 assert api(subscriptions + '/removal/orphans') == []

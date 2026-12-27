@@ -183,4 +183,8 @@
     <string name="mihomo_remove_orphan_hint">档案已丢失。将永久移除此服务器上的订阅和加密地址。</string>
     <string name="mihomo_removal_unavailable">无法确认移除。请检查连接、档案状态、定时授权和未完成任务，刷新后重新核对。</string>
     <string name="mihomo_removal_audit_incomplete">订阅已移除，最终审计记录写入失败。</string>
+    <string name="mihomo_remove_profile">移除配置档案</string>
+    <string name="mihomo_remove_profile_hint">将永久移除这条停用的档案记录。YAML 文件和运行服务会保留。</string>
+    <string name="mihomo_profile_removal_unavailable">无法核对档案。请刷新并检查正在执行的操作和管理权限。</string>
+    <string name="mihomo_profile_removal_audit_incomplete">档案记录已移除，最终审计记录未能写入。</string>
 </resources>

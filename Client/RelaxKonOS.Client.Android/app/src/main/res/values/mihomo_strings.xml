@@ -183,4 +183,8 @@
     <string name="mihomo_remove_orphan_hint">The linked profile is missing. Permanently remove this subscription and its encrypted URL?</string>
     <string name="mihomo_removal_unavailable">Cannot verify removal. Check the connection, profile, scheduled grants and running tasks. Refresh and review again.</string>
     <string name="mihomo_removal_audit_incomplete">Subscription removed. The final audit entry could not be written.</string>
+    <string name="mihomo_remove_profile">Remove profile</string>
+    <string name="mihomo_remove_profile_hint">This permanently removes the inactive profile record. YAML files and running services are preserved.</string>
+    <string name="mihomo_profile_removal_unavailable">Unable to review the profile. Refresh and check pending operations and permissions.</string>
+    <string name="mihomo_profile_removal_audit_incomplete">Profile record removed. The final audit entry could not be written.</string>
 </resources>

@@ -112,7 +112,7 @@ public static partial class ProxyEndpoints
                 ProfileAsync(() => services.GetRequiredService<IProxyProfileRepository>().UpsertAsync(profileId, request.Name, request.EngineId,
                     request.ExpectedRevision, ct), services.GetRequiredService<ProxyAuditStore>(), context, "profile.update", ct)))
             .RequireAuthorization("ProxyManage").WithTags("Proxy");
-        app.MapProxyProfileRemovalEndpoint();
+        app.MapProxyProfileRemovalEndpoints();
         app.MapProxyProfilePublicationEndpoints();
 
         app.MapPut(Route(ProxyApiRoutes.GroupSelectionPattern), (string groupName, SelectProxyGroupRequest request, HttpContext context,
@@ -179,18 +179,6 @@ public static partial class ProxyEndpoints
                 await services.GetRequiredService<ProxyAuditStore>().RecordAsync(Actor(context.User), "settings.update",
                     string.IsNullOrEmpty(problem) ? "succeeded" : "failed", problem, CancellationToken.None);
                 return string.IsNullOrEmpty(problem) ? Results.NoContent() : Problem(problem, StatusCodes.Status400BadRequest);
-            })).RequireAuthorization("ProxyManage").WithTags("Proxy");
-    }
-
-    internal static void MapProxyProfileRemovalEndpoint(this IEndpointRouteBuilder app)
-    {
-        app.MapDelete(Route(ProxyApiRoutes.ProfilePattern), (Guid profileId, HttpContext context, ModuleResidencyCoordinator coordinator) =>
-            ProxyRequestScopeOwner.ExecuteAsync(context, coordinator, async (services, ct) =>
-            {
-                var deleted = await services.GetRequiredService<IProxyProfileRepository>().DeleteAsync(profileId, ct);
-                await services.GetRequiredService<ProxyAuditStore>().RecordAsync(Actor(context.User), "profile.delete",
-                    deleted ? "succeeded" : "failed", deleted ? null : ProxyProblemCodes.ConfigApplyFailed, ct);
-                return deleted ? Results.NoContent() : Results.Conflict();
             })).RequireAuthorization("ProxyManage").WithTags("Proxy");
     }
 

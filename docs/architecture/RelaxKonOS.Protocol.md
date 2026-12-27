@@ -416,6 +416,18 @@ Compose 编排的**每个变更都是持久操作，不是同步结果**（`comp
 | POST | `/api/v1.0/git/worktrees/{worktreeRef}/remotes` | 查询 expectedConfigVersion，正文 GitRemoteRequest | GitOperationResult，缺失 428，非法 400，版本变化 409 | JWT |
 | PUT/DELETE | `/api/v1.0/git/worktrees/{worktreeRef}/remotes/{name}` | 查询 expectedConfigVersion，PUT 正文 GitRemoteRequest | GitOperationResult，缺失 428，非法 400，版本变化 409 | JWT |
 
+### Proxy（Mihomo 配置档案）
+
+以下路由需要控制端的 `ProxyManage` 授权。响应禁止缓存。档案是主机共享记录。
+
+| 方法 | 路径 | 请求与响应 |
+| --- | --- | --- |
+| POST | `/api/v1.0/proxy/profiles/{profileId}/removal/review` | 返回 `ProfileRemovalReview`，包含计划号、档案 ID、名称、修订、到期时间和证明 |
+| POST | `/api/v1.0/proxy/profiles/{profileId}/removal/apply` | `ProfileRemovalRequest` 传回完整 review 和 confirmedProfileId，返回 `ProfileRemovalReceipt` |
+| GET | `/api/v1.0/proxy/profiles/removal/receipts/{planId}` | 按计划号返回 planId、profileId、revision、removedAt。不存在返回 404 |
+
+评审两分钟内有效，绑定主体、工作区、设备、会话和完整档案行。Server 重启后须重新评审。活动、被引用、存在未决操作或发布、确认错误、记录改变及重放返回 409。初始审计失败返回 503 和 `proxy.profile_audit_unavailable`。提交后审计不完整返回 503 和 `proxy.profile_removal_audit_incomplete`。响应不确定时仅查回执。回执与删除同事务提交，重新登录后当前控制端可查。档案 ID 由创建端点分配，PUT 只能修改当前修订。单步 DELETE 已移除。
+
 ### Tunnels（FRP 隧道管理）
 
 路由和类型以 `Shared/RelaxKonOS.Protocol/Tunnels/TunnelApiRoutes.cs` 与 `TunnelContracts.cs` 为准。所有路由要求登录及宿主 Tunnels feature；`TunnelsRead` 允许 Controller/Observer，`TunnelsManage` 仅允许 Controller，profile/definition 按 JWT 主体隔离。当前执行边界见 [FRP 实现](../applications/RelaxKonOS.FRP_Integration.Implementation.md)。

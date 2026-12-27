@@ -204,8 +204,9 @@ WorkspaceSection(section == "overview") {
         state.pending.forEach { pending ->
             ManagementCard {
             Text(stringResource(R.string.mihomo_pending), color = MaterialTheme.colorScheme.error)
-            if (pending.write == ProxyWrite.RemoveSubscription) {
-                Text(stringResource(R.string.mihomo_remove_subscription))
+            if (pending.write == ProxyWrite.RemoveSubscription || pending.write == ProxyWrite.RemoveProfile) {
+                Text(stringResource(if (pending.write == ProxyWrite.RemoveProfile) R.string.mihomo_remove_profile
+                    else R.string.mihomo_remove_subscription))
                 Text(pending.target.orEmpty(), style = MaterialTheme.typography.bodySmall)
             }
             Text(pending.key, style = MaterialTheme.typography.bodySmall)
@@ -266,7 +267,10 @@ WorkspaceSection(section == "profiles") {
                     key(interactionVersion, state.requestVersion) { TextButton(enabled = ready, onClick = { openEditor("profile", current) }) { Text(stringResource(R.string.tunnels_edit)) } }
                     key(interactionVersion, state.requestVersion, profile) { TextButton(enabled = ready && !profile.active, onClick = { requestChange { model.activate(profile) } }) { Text(stringResource(R.string.mihomo_activate)) } }
                     key(interactionVersion, state.requestVersion) { TextButton(enabled = ready && overview?.supportsValidation == true, onClick = { openEditor("yaml", current) }) { Text(stringResource(R.string.mihomo_apply_yaml)) } }
-                    key(interactionVersion, state.requestVersion, profile) { TextButton(enabled = ready && !profile.active, onClick = { requestChange { model.delete(profile) } }) { ActionLabel(R.string.common_delete) } }
+                    if (owner != null && !profile.active && subscriptions?.none { it.profileId == profile.id } == true)
+                        key(epoch, interactionVersion, state.requestVersion, profile) {
+                            ProfileRemoval(model, owner, state.requestVersion, interactionVersion, ready, profile)
+                        }
                 }
                 }
             }

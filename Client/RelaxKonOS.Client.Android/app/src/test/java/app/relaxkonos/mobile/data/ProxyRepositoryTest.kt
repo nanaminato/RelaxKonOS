@@ -39,6 +39,30 @@ class ProxyRepositoryTest {
         adoption.join()
         assertEquals(listOf(pending), repository.pending(owner))
     }
+    @Test fun profileRemovalRequiresExactRevisionAndNeverReplays() = runTest {
+        val owner = signIn()
+        facts()
+        val profile = ProxyProfile(id, "Draft", "mihomo", false, 2)
+        val plan = ProfileRemovalReview("uplan-" + "d".repeat(32), id, profile.name, 2, "2099-01-01T00:00:00Z", "private-proof")
+        val receipt = ProfileRemovalReceipt(plan.planId, id, 2, 1000)
+        gateway.onProfileRemovalReview = { ApiResult.Success(plan) }
+        assertTrue(repository.reviewProfileRemoval(owner, profile.copy(revision = 1)) is ApiResult.Transport)
+        assertEquals(plan, (repository.reviewProfileRemoval(owner, profile) as ApiResult.Success).value)
+        var writes = 0
+        gateway.onRemoveProfile = { writes++; ApiResult.Transport(null) }
+        gateway.onProfileRemovalReceipt = { assertEquals(plan.planId, it); ApiResult.Success(receipt) }
+        assertEquals(receipt, (repository.removeProfile(owner, plan) as ApiResult.Success).value)
+        assertTrue(repository.pending(owner).isEmpty())
+        gateway.onProfileRemovalReceipt = { ApiResult.Success(receipt.copy(revision = 1)) }
+        assertTrue(repository.removeProfile(owner, plan) is ApiResult.Transport)
+        val pending = ProxyRequestJournal(storage).pending(owner).single()
+        assertEquals(plan.planId, pending.key)
+        assertEquals(ProxyWrite.RemoveProfile, pending.write)
+        assertFalse(storage.bytes!!.decodeToString().contains("private-proof"))
+        assertTrue(runCatching { repository.resume(owner, pending) }.isFailure)
+        assertEquals(2, writes)
+    }
+
     @Test fun removalReconcilesOnlyExactReceiptAndNeverPersistsProof() = runTest {
         val owner = signIn()
         facts()
