@@ -5,6 +5,7 @@
 param(
     [Parameter(Mandatory)][ValidatePattern('^rki-[0-9a-f]{32}$')][string]$ExpectedInstallationId,
     [switch]$ExerciseMissingDocker,
+    [switch]$ExerciseIdentityRestart,
     [switch]$ConfirmDatabasePurgeAndReinstall,
     [string]$PostgreSqlArchive,
     [switch]$ExerciseManagement,
@@ -44,6 +45,9 @@ function Assert-FixtureServer {
     return $server.ProcessId
 }
 $initialPid = Assert-FixtureServer
+if ($ExerciseIdentityRestart -and ($PSBoundParameters.Keys | Where-Object {
+    $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseIdentityRestart'
+})) { throw 'Use an independent account restart fixture.' }
 if ($PostgreSqlArchive -and !$ConfirmDatabasePurgeAndReinstall) {
     throw 'Live PostgreSQL requires the isolated database purge and reinstall scenario.'
 }
@@ -671,6 +675,17 @@ function Remove-TestIdentity($Account) {
     Write-Output 'PASS removed temporary Windows account and profile'
 }
 
+function Initialize-FixtureIdentity($testUser, [securestring]$secure) {
+    Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $testUser
+    $credential = [pscredential]::new($testUser.Name, $secure)
+    $process = Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -ArgumentList '/d','/c','exit 0' `
+        -Credential $credential -LoadUserProfile -WorkingDirectory $env:SystemRoot -WindowStyle Hidden -Wait -PassThru
+    $profile = Get-CimInstance Win32_UserProfile -Filter "SID='$($testUser.SID.Value)'"
+    if ($process.ExitCode -notin @(0, -1073741502) -or !$profile -or $profile.Special -or
+        $profile.LocalPath -ne "$env:SystemDrive\Users\$($testUser.Name)") { throw 'Profile registration failed.' }
+    return $credential
+}
+
 $testName = 'rksmb' + [guid]::NewGuid().ToString('N').Substring(0,12)
 if (Test-Path -LiteralPath "$env:SystemDrive\Users\$testName") { throw 'Unexpected profile path.' }
 $random = 'Aa1!' + [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(42))
@@ -678,15 +693,10 @@ $secure = ConvertTo-SecureString $random -AsPlainText -Force
 $random = $null
 $testUser = New-LocalUser -Name $testName -Password $secure -AccountExpires (Get-Date).AddMinutes(15)
 try {
-    Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $testUser
-    $credential = [pscredential]::new($testName, $secure)
-    $process = Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -ArgumentList '/d','/c','exit 0' `
-        -Credential $credential -LoadUserProfile -WorkingDirectory $env:SystemRoot -WindowStyle Hidden -Wait -PassThru
-    $profile = Get-CimInstance Win32_UserProfile -Filter "SID='$($testUser.SID.Value)'"
-    if ($process.ExitCode -notin @(0, -1073741502) -or !$profile -or $profile.Special -or
-        $profile.LocalPath -ne "$env:SystemDrive\Users\$testName") { throw 'Profile registration failed.' }
+    $credential = Initialize-FixtureIdentity $testUser $secure
     if ($ExerciseManagement -or $ExerciseFrpcAccess) { Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $testUser }
     if ($ReceiveBookmarkTransfer -or $ReceiveSubscriptionTransfer) { & "$PSScriptRoot\WindowsBusinessTransfer.ps1" -Account $testUser -Credential $credential }
+    elseif ($ExerciseIdentityRestart) { & "$PSScriptRoot\WindowsIdentityRestart.ps1" }
     elseif ($ConfirmDatabasePurgeAndReinstall) { & "$PSScriptRoot\WindowsDatabaseObservation.ps1" }
     elseif ($ExerciseMissingDocker) { Invoke-MissingDockerChecks $credential }
     elseif ($ExerciseBookmarkRemoval) { Invoke-BookmarkChecks $credential }
