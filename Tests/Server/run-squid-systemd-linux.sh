@@ -83,6 +83,16 @@ if [[ $fixture == nginx || $fixture == samba ]]; then
         printf 'rkserver ALL=(root) NOPASSWD: /opt/privileged-helper/RelaxKonOS.PrivilegedHelper --user-execution\n' >>"$root/etc/sudoers"
     else
         touch "$root/opt/nginx-fixture"
+        mkdir -m 0700 "$root/etc/nginx/tls"
+        for name in site control unrelated; do
+            sans=DNS:original.example.test,DNS:changed.example.test,DNS:control.example.test
+            if [[ $name == unrelated ]]; then sans=DNS:original.example.test; fi
+            openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 1 -subj "/CN=$name.example.test" \
+                -addext "basicConstraints=critical,CA:FALSE" -addext "extendedKeyUsage=serverAuth" \
+                -addext "subjectAltName=$sans" -keyout "$root/etc/nginx/tls/$name.key" \
+                -out "$root/etc/nginx/tls/$name.pem" >/dev/null 2>&1
+            chmod 0600 "$root/etc/nginx/tls/$name.key"
+        done
     fi
 fi
 usr=/usr

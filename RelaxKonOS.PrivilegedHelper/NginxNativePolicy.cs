@@ -24,7 +24,7 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
     };
 
     private sealed record Policy(string Target, string Control, int Port, int? AlternatePort, string First, string Second,
-        string DefaultHost, string Path, string SiteSha256, string ControlSha256);
+        string DefaultHost, string Path, string SiteSha256, string ControlSha256, TlsPolicy? Tls);
     private sealed record Binding(string Host, int Port);
     private sealed record Grant(Policy Policy, string Stamp, SiteFieldKind Kind, Binding Current, Binding Next, NginxRouteCheck[] Checks,
         Dictionary<string, string> Inputs);
@@ -70,7 +70,7 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
         var control = Root + "/conf.d/" + policy.Control;
         Require(graph.Edges is [{ Pattern: Root + "/conf.d/*.conf", InHttp: true } edge]
             && edge.Matches.SequenceEqual([control, target]) && graph.FileIdentities.Count == 3);
-        var projection = NginxSiteProjection.From(graph, ct);
+        var projection = NginxSiteProjection.From(graph, ct, allowStaticTls: policy.Tls != null);
         Require(projection.Sites.Count == 2 && projection.Outcome == ObservationOutcome.Complete);
         int[] ports = policy.AlternatePort is int alternate ? [policy.Port, alternate] : [policy.Port];
         string Name(NginxHttpSite site, string expected)
@@ -85,11 +85,11 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
         var reference = projection.Sites[0];
         var selected = projection.Sites[1];
         Require(Name(reference, control) == policy.DefaultHost && reference.Listeners.Count == ports.Length
-            && reference.Listeners.Select(l => l.Directive.Arguments.Single().Value).Order(StringComparer.Ordinal)
+            && reference.Listeners.Select(l => l.Directive.Arguments[0].Value).Order(StringComparer.Ordinal)
                 .SequenceEqual(ports.Select(p => $"127.0.0.1:{p}").Order(StringComparer.Ordinal)));
         var host = Name(selected, target);
         Require((host == policy.First || host == policy.Second) && selected.Listeners.Count == 1);
-        var address = selected.Listeners[0].Directive.Arguments.Single().Value;
+        var address = selected.Listeners[0].Directive.Arguments[0].Value;
         var port = ports.SingleOrDefault(p => address == $"127.0.0.1:{p}");
         Require(port != 0);
         var current = new Binding(host, port);
@@ -99,8 +99,8 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
             SiteFieldKind.ListenPort when ports.Length == 2 => current with { Port = ports.Single(p => p != port) },
             _ => throw new UnauthorizedAccessException()
         };
-        var served = new NginxRouteMarker(200, policy.SiteSha256, null);
-        var fallback = new NginxRouteMarker(200, policy.ControlSha256, null);
+        var served = new NginxRouteMarker(200, policy.SiteSha256, policy.Tls?.Site?.LeafSha256);
+        var fallback = new NginxRouteMarker(200, policy.ControlSha256, policy.Tls?.Control?.LeafSha256);
         var checks = (from p in ports
                       from h in new[] { policy.First, policy.Second, policy.DefaultHost }
                       let route = new Binding(h, p)
@@ -108,6 +108,14 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
                           route == current ? served : fallback, route == next ? served : fallback)).ToArray();
         Require(NginxRouteChecks.Valid(checks));
         var inputs = new[] { Entry, control, target, Binary }.ToDictionary(p => p, p => Stamp(p, ct));
+        if (policy.Tls is { } tls)
+        {
+            // No inherited TLS policy or additional HTTP consumers outside these two sites.
+            var http = graph.Nodes.Single(n => n.Directive.Name.Value == "http");
+            Require(!http.Children!.Any(n => n.Directive.Name.Value.StartsWith("ssl", StringComparison.Ordinal)));
+            BindTls(selected, tls.Site, [policy.First, policy.Second], inputs, ct);
+            BindTls(reference, tls.Control, [policy.First, policy.Second, policy.DefaultHost], inputs, ct);
+        }
         return new(policy, Digest(new { info.Stamp, Policy = Hash(bytes), inputs }), kind, current, next, checks, inputs);
     }
 
@@ -160,7 +168,10 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
             { [instance.Stamp] = graph }, instance, ct) ?? throw new InvalidOperationException();
         var running = instance.ProcessState == WebServerProcessState.Running;
         var edit = new NginxEditGrant(grant.Stamp, coverage, running, running ? grant.Checks : [],
-            new Dictionary<string, NginxDirectoryBinding>(), _ => false, _ => false);
+            new Dictionary<string, NginxDirectoryBinding>(), _ => false, _ => false)
+        {
+            VerifiedTlsRevision = grant.Policy.Tls != null ? graph.Revision : null
+        };
         var plan = await new NginxPlanBuilder(writer, TimeProvider.System,
             HMACSHA256.HashData(key, "nginx.site.review.v1"u8))
             .PlanAsync(instance, configs, edit, intent, command.ReviewId, ct);

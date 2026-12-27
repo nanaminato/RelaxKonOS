@@ -351,7 +351,7 @@ server {
     target.write_bytes(original)
     target.chmod(0o640)
     rules = root/'relaxkonos-publish.json'
-    policy = dict(Target='site.conf', Control='default.conf', Port=18084, AlternatePort=None,
+    policy = dict(Target='site.conf', Control='default.conf', Port=18084, AlternatePort=None, Tls=None,
                   First='original.example.test', Second='changed.example.test', DefaultHost='control.example.test',
                   Path='/probe', SiteSha256=hashlib.sha256(site).hexdigest(), ControlSha256=hashlib.sha256(control).hexdigest())
     def review(state, name, enabled=True):
@@ -462,7 +462,7 @@ server {
     assert target.read_bytes() == original
     rules.write_text(json.dumps(policy))
     check('port permission requires both listeners, disallows unrelated hosts, fields and third ports, rechecks policy')
-    def switch_port(port):
+    def switch_port(port, fetch=fetch):
         url, request = port_review('running', port)
         children = Path(f'/proc/{pid}/task/{pid}/children')
         before = set(children.read_text().split())
@@ -510,28 +510,137 @@ server {
     drop = Path('/etc/systemd/system/nginx.service.d/interrupt.conf')
     Path('/opt/good-probe').write_bytes(site)
     Path('/opt/response.py').write_text("""from pathlib import Path
-candidate = b'127.0.0.1:18085;' in Path('/etc/nginx/conf.d/site.conf').read_bytes()
+candidate = b'127.0.0.1:18085' in Path('/etc/nginx/conf.d/site.conf').read_bytes()
 Path('/var/www/site/probe').write_bytes(b'wrong' if candidate else Path('/opt/good-probe').read_bytes())
 with open('/opt/reload-phases', 'a') as f:
     print('candidate' if candidate else 'original', file=f)
 """)
     drop.write_text('[Service]\nExecReload=/usr/bin/python3 -I /opt/response.py\n')
     subprocess.run(['systemctl','daemon-reload'], check=True)
-    url, rejected = port_review('running', 18085)
-    recovery = api(url, rejected)
-    assert recovery['outcome'] == 'restored' and recovery['switched'] and recovery['reloadConfirmed']
-    assert recovery['probePassed'] is False and recovery['validationPassed'] is True
-    assert service('show','-p','MainPID','--value') == pid
-    assert target.read_bytes() == original and target.stat().st_mode & 0o777 == 0o640
-    for listener in (18084,18085):
-        fetch(policy['First'], site if listener == 18084 else control, listener)
-        fetch(policy['Second'], control, listener)
-        fetch(policy['DefaultHost'], control, listener)
-    assert api(url, rejected) == recovery
-    assert api(route + '/operations/' + rejected['operationId']) == recovery
-    assert Path('/opt/reload-phases').read_text().splitlines() == ['candidate','original']
-    assert not (ledger/'pending').exists()
+    def wrong_body_rollback(fetch):
+        phases = Path('/opt/reload-phases')
+        phases.unlink(missing_ok=True)
+        url, rejected = port_review('running', 18085)
+        recovery = api(url, rejected)
+        assert recovery['outcome'] == 'restored' and recovery['switched'] and recovery['reloadConfirmed']
+        assert recovery['probePassed'] is False and recovery['validationPassed'] is True
+        assert service('show','-p','MainPID','--value') == pid
+        assert target.read_bytes() == original and target.stat().st_mode & 0o777 == 0o640
+        for listener in (18084,18085):
+            fetch(policy['First'], site if listener == 18084 else control, listener)
+            fetch(policy['Second'], control, listener)
+            fetch(policy['DefaultHost'], control, listener)
+        assert api(url, rejected) == recovery
+        assert api(route + '/operations/' + rejected['operationId']) == recovery
+        assert phases.read_text().splitlines() == ['candidate','original']
+        assert not (ledger/'pending').exists()
+    wrong_body_rollback(fetch)
     check('incorrect response after live port change caused exact restoration, verified traffic and no duplicate reload')
+
+    # Same fixture with explicit TLS. The two different leaf certificates cover
+    # all SNI names, so a valid handshake and the expected body alone are insufficient.
+    import ssl
+    service('stop')
+    entry = root/'nginx.conf'
+    initial = entry.read_bytes()
+    entry.write_bytes(initial.replace(b'access_log off;',
+        b"log_format probe '$ssl_session_reused';\n  access_log /var/log/nginx/probe.log probe;"))
+    material = root/'tls'
+    def pair(name):
+        leaf = ssl.PEM_cert_to_DER_cert((material/f'{name}.pem').read_text())
+        return dict(Chain=f'{name}.pem', Key=f'{name}.key', LeafSha256=hashlib.sha256(leaf).hexdigest())
+    def secure(data, name):
+        directives = (f'  ssl_certificate /etc/nginx/tls/{name}.pem;\n'
+                      f'  ssl_certificate_key /etc/nginx/tls/{name}.key;\n').encode()
+        return data.replace(b':18084;', b':18084 ssl;').replace(b':18085;', b':18085 ssl;').replace(
+            b'  root ', directives + b'  root ')
+    def https(host, body, port):
+        expected = policy['Tls']['Site' if body == site else 'Control']
+        context = ssl.create_default_context(cafile=str(material/expected['Chain']))
+        with socket.create_connection(('127.0.0.1',port),timeout=4) as raw, \
+                context.wrap_socket(raw,server_hostname=host) as connection:
+            assert hashlib.sha256(connection.getpeercert(True)).hexdigest() == expected['LeafSha256']
+            connection.sendall(f'GET /probe HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n'.encode())
+            result = http.client.HTTPResponse(connection)
+            result.begin()
+            assert result.status == 200 and result.read() == body
+    plain, fallback = original, default.read_bytes()
+    original = secure(plain, 'site')
+    target.write_bytes(original)
+    default.write_bytes(secure(fallback, 'control'))
+    review('stopped', policy['Second'], False)
+    rules.write_text(json.dumps({k:v for k,v in policy.items() if k != 'Tls'}))
+    review('stopped', policy['Second'], False)
+    for name, invalid in [('unrelated',pair('unrelated')), ('site',dict(pair('site'),LeafSha256='0'*64))]:
+        target.write_bytes(secure(plain, name))
+        policy['Tls'] = dict(Site=invalid, Control=pair('control'))
+        rules.write_text(json.dumps(policy))
+        review('stopped', policy['Second'], False)
+    policy['Tls']['Site'] = pair('site')
+    rules.write_text(json.dumps(policy))
+    private = material/'site.key'
+    private.chmod(0o640)
+    review('stopped', policy['Second'], False)
+    private.chmod(0o600)
+    held = private.rename(material/'held.key')
+    private.symlink_to(held)
+    review('stopped', policy['Second'], False)
+    private.unlink()
+    private.write_bytes((material/'control.key').read_bytes())
+    private.chmod(0o600)
+    review('stopped', policy['Second'], False)
+    held.replace(private)
+    endpoint, stale = review('stopped', policy['Second'])
+    snapshot = api(endpoint)
+    assert all(row['explicitTls'] for row in snapshot['items'])
+    for sensitive in ('/etc/nginx/tls', 'site.key', 'PRIVATE KEY', pair('site')['LeafSha256']):
+        assert sensitive not in json.dumps([snapshot, stale])
+    held.write_bytes(private.read_bytes())
+    held.chmod(0o600)
+    held.replace(private)
+    api(endpoint, stale, 409)
+    assert target.read_bytes() == original
+    check('TLS requires explicit policy, matching SAN, leaf, protected key and original file identity')
+    publish('stopped', policy['Second'])
+    assert service('show','-p','ActiveState','--value') == 'inactive'
+    service('start')
+    pid = service('show','-p','MainPID','--value')
+    https(policy['Second'], site, 18084)
+    # Disk now points at a different valid pair. Serving the old leaf must block the write.
+    saved = target.read_bytes()
+    target.write_bytes(saved.replace(b'/tls/site.', b'/tls/control.'))
+    policy['Tls']['Site'] = pair('control')
+    rules.write_text(json.dumps(policy))
+    endpoint, rejected = review('running', policy['First'])
+    api(endpoint, rejected, 422)
+    assert target.read_bytes() == saved.replace(b'/tls/site.', b'/tls/control.')
+    target.write_bytes(saved)
+    policy['Tls']['Site'] = pair('site')
+    rules.write_text(json.dumps(policy))
+    publish('running', policy['First'])
+    https(policy['First'], site, 18084)
+    https(policy['Second'], control, 18084)
+    check('TLS stopped and running rename, same-body wrong live certificate blocked before exchange')
+    wrong_body_rollback(https)
+    check('TLS response mismatch after reload restored the original listener and six SNI routes')
+    # Remove fault injection before verifying the successful round trip.
+    drop.unlink()
+    subprocess.run(['systemctl','daemon-reload'], check=True)
+    switch_port(18085, https)
+    switch_port(18084, https)
+    handshakes = Path('/var/log/nginx/probe.log').read_text().splitlines()
+    assert len(handshakes) >= 36 and set(handshakes) == {'.'}, 'expected fresh TLS handshakes'
+    assert not any(Path('/run').glob('nginx-check-*'))
+    check('HTTPS both port changes preserved TLS directives, same master, six SNI leaf and body checks, replay')
+    service('stop')
+    entry.write_bytes(initial)
+    original = plain
+    target.write_bytes(original)
+    default.write_bytes(fallback)
+    policy['Tls'] = None
+    rules.write_text(json.dumps(policy))
+    service('start')
+    pid = service('show','-p','MainPID','--value')
 
     # Leave a deterministic window between the distribution reload and systemctl returning.
     drop.write_text('[Service]\nExecReload=/usr/bin/sleep 5\n')

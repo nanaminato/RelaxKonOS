@@ -28,8 +28,18 @@ internal sealed partial class NginxNativePublication
         {
             var staged = root + "/etc";
             Directory.CreateDirectory(staged + "/nginx/conf.d");
+            var mounts = new List<string>();
+            if (plan.Grant.Policy.Tls != null) Directory.CreateDirectory(root + TlsDirectory);
             foreach (var path in plan.Grant.Inputs.Keys.Where(p => p != Binary))
             {
+                if (path.StartsWith(TlsDirectory, StringComparison.Ordinal))
+                {
+                    // Mount only the approved files, never the TLS directory or a
+                    // staged configuration copy of a private key.
+                    File.Create(root + path).Dispose();
+                    mounts.Add(path);
+                    continue;
+                }
                 var file = await plan.Configs.CaptureAsync(path, ct);
                 var data = file.Bytes;
                 if (path == plan.Change.Patch.Origin.Path)
@@ -53,11 +63,14 @@ internal sealed partial class NginxNativePublication
                 "--unshare-net", "--unshare-ipc", "--unshare-pid", "--unshare-uts", "--cap-drop", "ALL",
                 "--clearenv", "--setenv", "LC_ALL", "C", "--hostname", "nginx-validator",
                 "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
-                "--ro-bind", staged, "/etc", "--dev", "/dev", "--dir", "/run",
+                "--ro-bind", staged, "/etc", .. mounts.SelectMany(path => new[] { "--ro-bind", path, path }),
+                "--dev", "/dev", "--dir", "/run",
                 "--dir", "/var/log/nginx", "--dir", "/var/lib/nginx", "--dir", "/tmp",
                 "--chdir", "/", "--", Binary, "-t", "-c", Entry];
             foreach (var arg in args) start.ArgumentList.Add(arg);
-            Require(Stamp(Binary, ct) == plan.Grant.Inputs[Binary] && Stamp(Sandbox, ct) == bwrap);
+            bool PinnedInputs() => Stamp(Binary, ct) == plan.Grant.Inputs[Binary] && Stamp(Sandbox, ct) == bwrap
+                && mounts.All(path => Stamp(path, ct) == plan.Grant.Inputs[path]);
+            Require(PinnedInputs());
             using var process = Process.Start(start) ?? throw new IOException();
             try
             {
@@ -72,7 +85,7 @@ internal sealed partial class NginxNativePublication
                         || line == "nginx: configuration file " + Entry + " test is successful"
                         || System.Text.RegularExpressions.Regex.IsMatch(line,
                             """^(?:nginx: \[warn\]|[0-9]{4}/[0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} \[warn\] [0-9]+#[0-9]+:) the "user" directive makes sense only if the master process runs with super-user privileges, ignored in /etc/nginx/nginx\.conf:[0-9]+$"""))
-                    && Stamp(Binary, ct) == plan.Grant.Inputs[Binary] && Stamp(Sandbox, ct) == bwrap;
+                    && PinnedInputs();
             }
             finally { if (!process.HasExited) process.Kill(); }
         }

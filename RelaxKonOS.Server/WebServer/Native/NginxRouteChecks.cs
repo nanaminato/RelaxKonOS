@@ -79,6 +79,9 @@ internal static class NginxRouteChecks
         {
             handler.SslOptions = new SslClientAuthenticationOptions
             {
+                // The same SNI may serve different leaves on the two authorized ports.
+                // A resumed TLS session can reuse a prior leaf without a new certificate.
+                AllowTlsResume = false,
                 CertificateChainPolicy = new X509ChainPolicy
                 {
                     DisableCertificateDownloads = true, RevocationMode = X509RevocationMode.NoCheck

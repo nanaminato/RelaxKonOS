@@ -17,8 +17,15 @@ Linux 系统版 Helper 仅检查系统 nginx.service、/usr/sbin/nginx 与 /etc/
 | Target、Control | 目标与对照的 .conf 文件名，主名仅允许 ASCII 字母、数字、连字符和下划线 |
 | First、Second、DefaultHost | 两个可互换名称及固定对照域名，三者互异 |
 | Port、AlternatePort | 两个键均必填。Port 为 1024 到 65535 的整数。AlternatePort 为 null 时只开放域名变更，填写同一范围内不同的整数时可切换端口。缺少键或策略与实际监听不符时只读。 |
-| Path | 静态 HTTP 探测路径，例如 /probe |
+| Path | 静态 HTTP 或 HTTPS 探测路径，例如 /probe |
 | SiteSha256、ControlSha256 | 两个站点各自返回 200 时验证的正文 SHA-256，使用不同的 64 位小写十六进制字符串 |
+| Tls | 必填。纯 HTTP 使用 `null`。HTTPS 使用包含 `Site` 和 `Control` 的对象，分别限定目标站点和对照站点的证书。 |
+
+HTTPS 只支持两个站点的所有监听都显式使用 `listen 127.0.0.1:端口 ssl;`。每个 server 块各有一条直接声明的 `ssl_certificate` 和 `ssl_certificate_key`，使用 `/etc/nginx/tls/` 下的绝对路径。HTTP 层继承、变量、链接、混合监听或多套证书只提供观察。域名或端口变更保留原有 TLS 指令和监听参数。
+
+`Site` 和 `Control` 各含三个必填字段。`Chain` 和 `Key` 只填文件名，首字符为 ASCII 字母或数字，其余可含 ASCII 字母、数字、点、连字符和下划线，最长 128 字符。`LeafSha256` 是首张证书 DER 字节的 SHA-256，使用 64 位小写十六进制。证书文件最多 1 MiB、16 张 PEM 证书。私钥为单个无口令 PEM 块，最多 16 KiB，root 持有，权限 0400 或 0600。只有证书与私钥匹配、叶证书在有效期内、非 CA 且用途允许服务端认证时才能评审。目标证书的 SAN 须覆盖 First 和 Second，对照证书还须覆盖 DefaultHost。
+
+Helper 将文件身份纳入评审，隔离检查只读挂载获准的文件。运行中按 Host 发送 SNI，每个端口、每次探测都要求全新握手，核对叶证书指纹、域名、有效期和正文。指纹由本机管理员指定，允许私有证书。此核验不证明公共 CA 信任链有效。更换材料后须重新评审。
 
 官方桌面应用通过 `IExternalAppContext.NativeWebSites` 获取 `INativeWebSites`。观察中允许的 `previewName` 和 `previewPort` 分别开放域名和监听端口。端口变更提交 kind 为 listenPort、目标监听的 fieldRef 和整数 port。只有策略中的另一个端口可通过评审，不能改变监听地址。桌面确认前核对唯一差异的字段、原值和目标值，端口差异必须保留完整监听地址。控制者通过 POST `/{id}/sites/preview` 评审，确认后以原意图、评审编号和唯一操作编号 POST `/{id}/sites`。提交需要实例范围内的 `NginxConfigurationWrite` 授权。以 GET `/operations/{operationId}` 回查。所有相对路径均基于 `/api/v1.0/webservers/native`。
 
