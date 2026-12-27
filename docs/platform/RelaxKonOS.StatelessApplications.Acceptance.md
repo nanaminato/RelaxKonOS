@@ -2787,3 +2787,17 @@ LinuxPersonal、WindowsPersonal 不适用系统版离线命令。本轮未测 Wi
 | my251-pgdest3.log | `8840a0d5195b41f52e36a63b4fe41b66240f4b5505e7ebe7253ec3887d9c782d` |
 | my251-wcleanup.log | `9889076e29501d488301f28e1bc57dce959b3c2d290753abe2a8584acf5f078c` |
 | my251-cleanup.log | `0d19e267729a6ef6b621a77086d3505a08e1e69359228aa3d6757c6ceb6fac2c` |
+
+### 254 版 · Firewall 部署引用与 UFW 原生规则
+
+生产提交 `b34a8c756`。本轮变更在部署器，使用[独立验收脚本](../../Tests/Deployment/run-ufw-ownership.sh)和[断点检查](../../Tests/Deployment/ufw_ownership_live.py)调用生成的 Linux 启动器中完整的 apply_firewall_choice 函数。测试提供安装身份、端口、选择项和结果输出函数。未重新安装 Core 或 Helper。
+
+| 模式 | 实测和边界 |
+| --- | --- |
+| Ubuntu Linux 系统版 | systemd-nspawn 独立根与网络，仅有 lo。真实 UFW、iptables 和 ip6tables。停用不启用，外部拒绝不改写，同名外部放行只复用。双栈创建，重复修复引用去重，两个模拟安装 ID 共享，插入无关规则重排后先释放一方不改现场，最后释放只删除原创建对象。 |
+| Linux 用户版 | 安装器没有 UFW 管理入口。未在本轮重装。 |
+| Windows 系统版、个人版 | 本轮未修改或实测。Windows 自动规则归属仍待接入。个人版整机复验需桌面 UAC。 |
+
+- 双栈写入和删除完成、回执更新之前中断 Python 进程。下次显式操作按现场结案，原生文件不发生第二次改写。第二个端口发生漂移时批量释放在写前终止。权限过宽的记录被拒，丢失台账后不能按随机注释认领。
+- 仅 IPv4 写入后中断，254 版保留未决状态，添加与删除重试均不改现场。此时单栈放行仍存在，尚需独立恢复。未覆盖应用内规则和策略变更、独立管理通道或断连恢复。HostGlobal 与部署责任记录未打通。
+- 宿主两份 UFW 用户规则文件摘要和受监测服务主进程号保持不变。临时根随测试销毁。日志 `artifacts/fw254-run6.log` 的 SHA-256 为 `2a7e50afe3b0a89f320478d79d1a190f73229d34c53bd2e5850353a3d9b87cf5`。本地部署分支 8 项、探针 3 项、监听地址和启动器生成一致性检查通过。
