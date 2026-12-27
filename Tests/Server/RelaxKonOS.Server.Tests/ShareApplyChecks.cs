@@ -39,7 +39,7 @@ public static partial class FileServiceChecks
 
         public Task<DirectorySecurityEvidence?> ReadAsync(ClaimsPrincipal principal, ObservationScope scope,
             string path, CancellationToken ct) => Task.FromResult<DirectorySecurityEvidence?>(
-                new("fixture", DirectoryRevision, new(ShareAclKind.Present, true, true), null));
+                new(new string('C', 64), DirectoryRevision, new(ShareAclKind.Present, true, true), null));
 
         public Task<SharePatchPlan?> PrepareAsync(ShareChangeIntent intent, FileShareItem target,
             DirectorySecurityEvidence directory, SmbLinuxPatchEvidence? candidate,

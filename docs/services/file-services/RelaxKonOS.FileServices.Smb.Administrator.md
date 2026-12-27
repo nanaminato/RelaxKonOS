@@ -15,6 +15,8 @@ Server 本身不应以 root、Administrator 或 LocalSystem 运行。Helper 不�
 
 Windows 仅检测主机 SMB 安全策略。服务控制与共享操作不会自动禁用 SMB1、启用 SMB2 或重设空会话列表。请由主机管理员独立核对策略。Server 和 Helper 须同时升级。
 
+创建 Windows 共享前，当前用户必须能读取目录权限，系统服务必须能打开路径各级目录，并读取和遍历目标目录。若预览显示 `creation_publication_unverified`，请核对目录路径、服务账户访问权限及 SMB 策略，然后重新选择目录并预览。产品不会自动修改目录 ACL。预览只检查创建条件，实际网络访问仍须用指定账户经 SMB 验证。
+
 ## 共享列表覆盖范围
 
 Windows 枚举中断或台账不可用时仍展示已确认的共享。Linux 系统模式从已核实的 smbd.service 入口读取原生配置，无需专属文件。仅支持 /etc/samba/ 下可核实的绝对 .conf 路径。包装脚本、无法确认的启动参数、相对 include 或动态共享可能导致列表不完整或不可用。未知配置显示为不确定状态。

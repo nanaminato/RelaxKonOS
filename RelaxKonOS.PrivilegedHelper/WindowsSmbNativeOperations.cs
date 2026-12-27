@@ -236,7 +236,8 @@ internal static class WindowsSmbNativeOperations
             if (!security.Success || DecodeSecuritySnapshot(security) is not { } policy ||
                 !IsLanmanServerRunning() || !IsTcpPortListening())
                 return Fail(PrivilegedProblemCode.Conflict, "Windows SMB service evidence unavailable.");
-            var plan = WindowsShareCreationPlan.Prepare(request, policy.SnapshotHash, ResolvesSid);
+            using var directory = ShareDirectorySecurity.PinForCreation(request.Path);
+            var plan = WindowsShareCreationPlan.Prepare(request, policy.SnapshotHash, directory.Identity, ResolvesSid);
             if (plan == null || !preview && plan.Evidence != envelope.SmbCreationEvidence)
                 return Fail(PrivilegedProblemCode.Conflict, "Windows SMB creation evidence changed.");
             if (preview) return Output(plan.Evidence);
@@ -271,7 +272,7 @@ internal static class WindowsSmbNativeOperations
                 return Fail(PrivilegedProblemCode.Conflict, "Windows SMB creation requires reconciliation");
             return Output(new SmbWindowsWriteReceipt(id, plan.Evidence));
         }
-        catch (Exception exception) when (exception is ArgumentException or UnauthorizedAccessException) { return Fail(PrivilegedProblemCode.InvalidRequest, "invalid Windows SMB share request"); }
+        catch (Exception exception) when (exception is ArgumentException or UnauthorizedAccessException or IOException) { return Fail(PrivilegedProblemCode.InvalidRequest, "invalid Windows SMB share request"); }
     }
     private static bool SameDacl(byte[] expected, byte[] actual)
     {
@@ -308,17 +309,11 @@ internal static class WindowsSmbNativeOperations
     private static bool IsValid(SmbManagedShareRequest share)
     {
         if (share.Permissions is not { Count: <= 128 } || share.Id != share.Name || share.Name is not { Length: > 0 and <= 80 } || share.Name.Any(c => char.IsControl(c) || c is '\\' or '/' or '[' or ']' or '=')) return false;
-        if (!Path.IsPathFullyQualified(share.Path) || !Directory.Exists(share.Path) || HasReparsePoint(share.Path) || share.Description?.Any(char.IsControl) == true) return false;
+        if (!Path.IsPathFullyQualified(share.Path) || share.Description?.Any(char.IsControl) == true) return false;
         try { return share.Permissions.All(p => p is { Access: "Read" or "ReadWrite", Principal.Length: > 0 and <= 256 } && new SecurityIdentifier(p.Principal).Value == p.Principal); }
         catch (ArgumentException) { return false; }
     }
     private static bool IsDefaultShare(string? name) => string.IsNullOrWhiteSpace(name) || name.Equals("IPC$", StringComparison.OrdinalIgnoreCase) || name.EndsWith('$');
-    private static bool HasReparsePoint(string path)
-    {
-        for (var directory = new DirectoryInfo(path); directory is not null; directory = directory.Parent)
-            if (directory.Exists && directory.Attributes.HasFlag(FileAttributes.ReparsePoint)) return true;
-        return false;
-    }
     private static bool IsTcpPortListening() => IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(x => x.Port == 445);
     private static bool IsLanmanServerRunning() { using var service = new ServiceController(ServiceName); return service.Status == ServiceControllerStatus.Running; }
     private static PrivilegedOperationResult Output<T>(T result) => new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(result)));

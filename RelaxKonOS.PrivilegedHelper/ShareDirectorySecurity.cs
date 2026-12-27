@@ -9,17 +9,22 @@ using System.Text.Json;
 
 namespace RelaxKonOS.PrivilegedHelper;
 
-// Only called after impersonation or permanent privilege drop. Do not expose ACL bytes or principals.
+// Only the impersonated user (or dropped Unix process) may read ACLs. Creation pins metadata only.
 internal static class ShareDirectorySecurity
 {
     internal static DirectorySecurityEvidence Read(string path)
     {
+        if (OperatingSystem.IsWindows()) return Windows(path);
+        ValidatePath(path);
+        if (OperatingSystem.IsLinux()) return Linux(path);
+        throw new PlatformNotSupportedException();
+    }
+
+    private static void ValidatePath(string path)
+    {
         if (string.IsNullOrWhiteSpace(path) || path.Length > 4096 || path.Any(char.IsControl)
             || !Path.IsPathFullyQualified(path) || Path.GetFullPath(path) != path)
             throw new UnauthorizedAccessException();
-        if (OperatingSystem.IsWindows()) return Windows(path);
-        if (OperatingSystem.IsLinux()) return Linux(path);
-        throw new PlatformNotSupportedException();
     }
 
     private static string Digest(params object?[] fields) =>
@@ -28,6 +33,45 @@ internal static class ShareDirectorySecurity
     [SupportedOSPlatform("windows")]
     private static DirectorySecurityEvidence Windows(string path)
     {
+        using var pinned = PinWindows(path, forCreation: false);
+        var handle = pinned.Leaf;
+        var identity = pinned.Identity;
+        var result = GetSecurityInfo(handle, 1, 7, out _, out _, out _, IntPtr.Zero, out var descriptor);
+        try
+        {
+            if (result != 0 || descriptor == IntPtr.Zero) throw new UnauthorizedAccessException();
+            var length = GetSecurityDescriptorLength(descriptor);
+            if (length is < 20 or > 131072) throw new IOException();
+            var data = new byte[length];
+            Marshal.Copy(descriptor, data, 0, data.Length);
+            var raw = new RawSecurityDescriptor(data, 0);
+            var acl = raw.DiscretionaryAcl;
+            var kind = acl == null ? ShareAclKind.Absent : acl.Count == 0 ? ShareAclKind.Empty : ShareAclKind.Present;
+            var entries = acl?.Cast<GenericAce>().ToArray() ?? [];
+            return new(identity, Digest(identity, data), new(kind,
+                entries.Any(x => x is QualifiedAce { AceQualifier: AceQualifier.AccessDenied }),
+                entries.Any(x => x.IsInherited)), null);
+        }
+        finally { if (descriptor != IntPtr.Zero) LocalFree(descriptor); }
+    }
+
+    internal sealed class WindowsDirectory(List<SafeFileHandle> handles, string identity) : IDisposable
+    {
+        internal string Identity => identity;
+        internal SafeFileHandle Leaf => handles[^1];
+        public void Dispose()
+        {
+            foreach (var handle in handles) handle.Dispose();
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    internal static WindowsDirectory PinForCreation(string path) => PinWindows(path, forCreation: true);
+
+    [SupportedOSPlatform("windows")]
+    private static WindowsDirectory PinWindows(string path, bool forCreation)
+    {
+        ValidatePath(path);
         if (Path.GetPathRoot(path) is not { Length: 3 } root || !char.IsAsciiLetter(path[0])
             || path.AsSpan(3).Contains(':') || GetDriveTypeW(root) != 3)
             throw new UnauthorizedAccessException();
@@ -42,7 +86,9 @@ internal static class ShareDirectorySecurity
             for (var index = 0; index <= parts.Length; index++)
             {
                 if (index > 0) current = Path.Combine(current, parts[index - 1]);
-                var handle = CreateFileW(@"\\?\" + current, index == parts.Length ? 0x20080u : 0x80u,
+                // READ_ATTRIBUTES plus TRAVERSE for publication, READ_CONTROL only for user ACL evidence.
+                var leafAccess = forCreation ? 0xA0u : 0x20080u;
+                var handle = CreateFileW(@"\\?\" + current, index == parts.Length ? leafAccess : 0x80u,
                     3, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
                 handles.Add(handle);
                 if (handle.IsInvalid || !GetFileInformationByHandle(handle, out var info) ||
@@ -50,27 +96,15 @@ internal static class ShareDirectorySecurity
                     throw new UnauthorizedAccessException();
                 if (index != parts.Length) continue;
                 var identity = Digest(info.Volume, info.FileIdHigh, info.FileIdLow, info.CreatedHigh, info.CreatedLow);
-                var result = GetSecurityInfo(handle, 1, 7, out _, out _, out _, IntPtr.Zero, out var descriptor);
-                try
-                {
-                    if (result != 0 || descriptor == IntPtr.Zero) throw new UnauthorizedAccessException();
-                    var length = GetSecurityDescriptorLength(descriptor);
-                    if (length is < 20 or > 131072) throw new IOException();
-                    var data = new byte[length];
-                    Marshal.Copy(descriptor, data, 0, data.Length);
-                    var raw = new RawSecurityDescriptor(data, 0);
-                    var acl = raw.DiscretionaryAcl;
-                    var kind = acl == null ? ShareAclKind.Absent : acl.Count == 0 ? ShareAclKind.Empty : ShareAclKind.Present;
-                    var entries = acl?.Cast<GenericAce>().ToArray() ?? [];
-                    return new(identity, Digest(identity, data), new(kind,
-                        entries.Any(x => x is QualifiedAce { AceQualifier: AceQualifier.AccessDenied }),
-                        entries.Any(x => x.IsInherited)), null);
-                }
-                finally { if (descriptor != IntPtr.Zero) LocalFree(descriptor); }
+                return new WindowsDirectory(handles, identity);
             }
             throw new IOException();
         }
-        finally { foreach (var handle in handles) handle.Dispose(); }
+        catch
+        {
+            foreach (var handle in handles) handle.Dispose();
+            throw;
+        }
     }
 
     [SupportedOSPlatform("linux")]

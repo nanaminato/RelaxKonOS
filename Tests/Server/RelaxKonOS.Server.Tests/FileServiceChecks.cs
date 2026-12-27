@@ -14,7 +14,7 @@ public static partial class FileServiceChecks
         var replayTransport = new ReplayCheckingSmbTransport();
         var wireAdapter = new WindowsSmbPlatformAdapter(new PrivilegedSmbOperations(replayTransport));
         var publicOperation = Guid.NewGuid();
-        var expectedCreation = new SmbWindowsCreationEvidence(new string('A', 64), new string('B', 64));
+        var expectedCreation = new SmbWindowsCreationEvidence(new string('A', 64), new string('B', 64), new string('C', 64));
         var shareStep = await wireAdapter.CreateShareAsync(new("共享", "共享", @"E:\Test", null, false, true, true, [], true), expectedCreation, publicOperation, CancellationToken.None);
         Check(shareStep.Operation.Succeeded && replayTransport.RequestIds.SetEquals([publicOperation]),
             "Share creation sends a single Helper operation");
@@ -371,6 +371,7 @@ public static partial class FileServiceChecks
         public bool ChangeAfterWrite;
         public bool LoseCreationReceipt;
         public int CreationCalls;
+        public string CreationDirectory = new('C', 64);
         public string CreationProof = new('B', 64);
         public bool Lossless = true;
         private SmbWindowsItem Describe(FileShareDto x) => new(x,
@@ -379,7 +380,7 @@ public static partial class FileServiceChecks
         public Task<SmbWindowsInventory> ObserveSharesAsync(CancellationToken ct) =>
             Task.FromResult(new SmbWindowsInventory(Complete, Shares.Select(Describe).ToArray()));
         public Task<SmbWindowsCreationEvidence?> PreviewCreationAsync(FileShareDto share, CancellationToken ct) =>
-            Task.FromResult<SmbWindowsCreationEvidence?>(new(Describe(share).Fingerprint()!, CreationProof));
+            Task.FromResult<SmbWindowsCreationEvidence?>(new(Describe(share).Fingerprint()!, CreationProof, CreationDirectory));
         public Task<WindowsShareWrite> CreateShareAsync(FileShareDto share, SmbWindowsCreationEvidence evidence, Guid id, CancellationToken ct)
         {
             CreationCalls++;

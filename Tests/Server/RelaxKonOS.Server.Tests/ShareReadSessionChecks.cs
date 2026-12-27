@@ -25,6 +25,19 @@ internal static class ShareReadSessionChecks
             var first = root.CreateSubdirectory("first");
             var second = root.CreateSubdirectory("second");
             var original = ShareDirectorySecurity.Read(first.FullName);
+            if (OperatingSystem.IsWindows())
+            {
+                var moved = Path.Combine(root.FullName, "moved");
+                using (var pinned = ShareDirectorySecurity.PinForCreation(first.FullName))
+                {
+                    TestAssert.Assert(pinned.Identity == original.Identity, "Creation pinned a different directory.");
+                    try { Directory.Move(first.FullName, moved); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                    TestAssert.Assert(!Directory.Exists(moved), "Pinned directory could be replaced.");
+                }
+                Directory.Move(first.FullName, moved);
+                Directory.Move(moved, first.FullName);
+            }
             TestAssert.Assert(original == ShareDirectorySecurity.Read(first.FullName) &&
                 original.Identity != ShareDirectorySecurity.Read(second.FullName).Identity &&
                 (OperatingSystem.IsWindows() ? original.Windows != null && original.Unix == null :

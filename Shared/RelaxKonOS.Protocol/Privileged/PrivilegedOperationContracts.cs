@@ -408,10 +408,12 @@ public sealed record SmbWindowsRemarkReceipt([property: JsonRequired] Guid Opera
     [property: JsonRequired] SmbWindowsRemarkEvidence Evidence, [property: JsonRequired] RemarkOutcome Outcome);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record SmbWindowsCreationEvidence([property: JsonRequired] string Fingerprint, [property: JsonRequired] string Proof)
+public sealed record SmbWindowsCreationEvidence([property: JsonRequired] string Fingerprint,
+    [property: JsonRequired] string Proof, [property: JsonRequired] string DirectoryIdentity)
 {
     public bool IsValid() => Fingerprint is { Length: 64 } && Fingerprint.All(Uri.IsHexDigit)
-        && Proof is { Length: 64 } && Proof.All(Uri.IsHexDigit);
+        && Proof is { Length: 64 } && Proof.All(Uri.IsHexDigit)
+        && DirectoryIdentity is { Length: 64 } && DirectoryIdentity.All(Uri.IsHexDigit);
 }
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SmbWindowsWriteReceipt([property: JsonRequired] Guid OperationId,

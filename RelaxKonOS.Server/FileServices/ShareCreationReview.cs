@@ -36,7 +36,7 @@ internal sealed partial class ShareChangeReview
                 creation.GuestAllowed, creation.Permissions, true);
             var evidence = await windows.PreviewCreationAsync(share, ct);
             if (scope != await reads.CaptureAsync(context.User, ct)) return Results.Forbid();
-            if (evidence?.IsValid() == true)
+            if (evidence?.IsValid() == true && evidence.DirectoryIdentity == target.Directory.Identity)
             {
                 var final = await reads.CheckCreationAsync(context, scope, target.Location, revision, target, ct);
                 if (final is not NoContent) return final;

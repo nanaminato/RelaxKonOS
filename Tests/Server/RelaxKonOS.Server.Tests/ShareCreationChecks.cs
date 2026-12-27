@@ -43,6 +43,12 @@ public static partial class FileServiceChecks
                 is IStatusCodeHttpResult { StatusCode: 403 } && native.CreationCalls == 0,
                 "Creation bypassed elevation.");
             grant.Grant(user, HostElevationCapability.SmbManage, "smb:managed", false, "system");
+            native.CreationDirectory = new string('E', 64);
+            var mismatch = ((Ok<ShareChangePreview>)await reviews.PreviewAsync(http, intent, default)).Value!;
+            Check(mismatch.Blockers.Contains("creation_publication_unverified") &&
+                await execution.ApplyAsync(http, request, default) is Conflict && native.CreationCalls == 0 &&
+                await ledger.GetAsync(location.Name, default) == null, "Different service directory reserved a name.");
+            native.CreationDirectory = new string('C', 64);
             native.CreationProof = new string('D', 64);
             Check(await execution.ApplyAsync(http, request, default) is Conflict && native.CreationCalls == 0 &&
                 await ledger.GetAsync(location.Name, default) == null, "Changed creation evidence reserved a name.");
