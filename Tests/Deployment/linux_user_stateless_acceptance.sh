@@ -290,9 +290,130 @@ def detach():
         assert query() == receipt and pid("server") == new_server and pid("guardian") == agent
         print("PASS remote launcher retention receipt and replay without a second uninstall")
     print("PASS independent Agent and same child across uninstall and reinstall, purge =",purge)
+def check_detached_recovery():
+    global agent, server
+    import sqlite3
+    key = "offline-recovery"
+    ledger = independent/"state/workload-runs.db"
+    binary = independent/"program/RelaxKonOS.Guardian.Agent"
+    source = work/"offline.py"
+    source.write_text('''import os, pathlib, subprocess, sys, time
+def wait_for(name):
+    for _ in range(600):
+        if pathlib.Path(name).exists(): return
+        time.sleep(.1)
+if len(sys.argv) > 1:
+    pathlib.Path("leaf").write_text(str(os.getpid()))
+    wait_for("release-leaf")
+else:
+    with open("starts","a") as log: print(os.getpid(), file=log)
+    if pathlib.Path("release-parent").exists():
+        wait_for("finish")
+    else:
+        subprocess.Popen([sys.executable, __file__, "leaf"])
+        wait_for("release-parent")
+''')
+    def query(sql):
+        with sqlite3.connect(ledger.as_uri()+"?mode=ro", uri=True) as db:
+            return db.execute(sql).fetchall()
+
+    def snapshot():
+        return query("SELECT task,generation,run,pid,boot FROM supervisor,runs WHERE state='running' "
+                     "AND observed=executor AND workload='offline-recovery'")
+
+    def offline(*args, code=0):
+        result = subprocess.run([binary,*args],capture_output=True,timeout=10,
+            env={"RELAXKONOS_GUARDIAN_MODE":"system","RELAXKONOS_GUARDIAN_DATA_DIR":str(work/"unused"),
+                 "RELAXKONOS_GUARDIAN_SHARED_SECRET":"unused"})
+        assert not (work/"unused").exists()
+        assert (independent/"ipc.secret").read_bytes().strip() not in result.stdout+result.stderr
+        assert result.returncode == code, (args[0], result.returncode, result.stderr[-120:])
+        if not code: return json.loads(result.stdout)
+        assert not result.stdout
+
+    request("upsert",definition=dict(id=key,name="Detached",arguments=[str(source)],enabledOnBoot=True,**launch))
+    request("start",workloadId=key)
+    wait_for(lambda: snapshot() and (work/"leaf").exists() and (work/"leaf").stat().st_size)
+    original, = snapshot()
+    task, generation, run, parent, boot = original
+    leaf = int((work/"leaf").read_text())
+    holder = os.getsid(parent)
+    assert holder == os.getpgid(parent) == os.getpgid(leaf) == os.getsid(leaf)
+    assert holder != agent and executable(holder).samefile(binary)
+    assert pathlib.Path(f"/proc/{holder}/stat").read_text().rsplit(')',1)[1].split()[1] == str(agent)
+    assert pathlib.Path(f"/proc/{parent}/stat").read_text().rsplit(')',1)[1].split()[1] == str(holder)
+    assert pathlib.Path(f"/proc/{holder}/cmdline").read_bytes().split(b"\0")[1:] == [b"--workload-host", b""]
+    assert (work/"starts").read_text().splitlines() == [str(parent)]
+    inspect = "--inspect-interrupted-workloads"
+    retire = "--retire-interrupted-workload"
+    confirm = "--verified-exit-and-effects"
+    offline(retire, run, confirm, code=66)
+    server = pid("server")
+    subprocess.run([engine,"uninstall","--keep-guardian","--delete-data","--confirm-delete-data"],check=True)
+    assert not state.exists() and not (data/"server").exists() and not executable(server).exists()
+    assert pid("guardian") == agent and executable(agent).samefile(binary) and snapshot() == [original]
+    assert os.getpgid(leaf) == holder and os.getpgid(parent) == holder
+    print("PASS detached independent user Agent and process group after platform purge", task, generation, run, flush=True)
+    os.kill(agent, signal.SIGKILL)
+    wait_for(lambda: not pathlib.Path(f"/proc/{agent}").exists())
+    offline(retire,run,confirm,code=66)
+    assert executable(holder).samefile(binary) and os.getsid(parent) == holder
+    os.kill(holder, signal.SIGKILL)
+    wait_for(lambda: not pathlib.Path(f"/proc/{holder}").exists())
+    offline(retire,run,confirm,code=66)
+    (work/"release-parent").touch()
+    wait_for(lambda: not pathlib.Path(f"/proc/{parent}").exists())
+    offline(retire,run,confirm,code=66)
+    assert os.getpgid(leaf) == holder
+    (work/"release-leaf").touch()
+    wait_for(lambda: not pathlib.Path(f"/proc/{leaf}").exists())
+    print("PASS controller, holder, live user process and surviving process group blocked retirement", holder, parent, leaf, flush=True)
+    review = offline(inspect)
+    assert review == [dict(workload=key,run=run,launcherPid=parent,enabledOnBoot=True)]
+    offline(retire,run,code=64)
+    offline(retire,uuid.uuid4().hex,confirm,code=66)
+    seal = independent/"state"/(".run-"+run)
+    assert seal.stat().st_size == 36
+    with seal.open("r+b") as stream:
+        fcntl.flock(stream,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        offline(retire,run,confirm,code=66)
+    for path, changed in [(seal, bytes(36)), (independent/"owner", b"0"*64+b"\n"),
+                          (independent/"run/guardian.pid", f"{os.getpid()}\n".encode())]:
+        saved = path.read_bytes()
+        try:
+            path.write_bytes(changed)
+            offline(retire,run,confirm,code=66)
+        finally: path.write_bytes(saved)
+    secret = independent/"ipc.secret"
+    try:
+        secret.chmod(0o640)
+        offline(retire,run,confirm,code=66)
+    finally: secret.chmod(0o600)
+    assert offline(inspect) == review and snapshot() == [original]
+    assert offline(retire,run,confirm) == review and offline(inspect) == []
+    offline(retire,run,confirm,code=66)
+    assert query("SELECT run,workload,boot,supervisor_task,generation,length(proof) FROM retirements") == [
+        (run,key,boot,task,generation,32)]
+    assert not state.exists() and (work/"starts").read_text().splitlines() == [str(parent)]
+    print("PASS detached LinuxUser retirement without Core, changed owner, secret mode, live PID, group proof and replay refused", flush=True)
+    subprocess.run([engine,"install","--bundle",work/"bundle","--port",sys.argv[5],"--guardian-enabled","true"],check=True)
+    agent, server = pid("guardian"), pid("server")
+    assert executable(agent).samefile(binary) and executable(server).samefile(data/"server/current/server/RelaxKonOS.Server")
+    wait_for(lambda: snapshot() and len((work/"starts").read_text().splitlines()) >= 2)
+    recovered, = snapshot()
+    assert recovered[:2] == (task,generation+1) and recovered[2] != run and recovered[4] == boot
+    request("start",workloadId=key)
+    time.sleep(.5)
+    assert snapshot() == [recovered] and (work/"starts").read_text().splitlines() == [str(parent),str(recovered[3])]
+    request("delete",workloadId=key)
+    wait_for(lambda: not pathlib.Path(f"/proc/{recovered[3]}").exists())
+    assert not snapshot()
+    print("PASS LinuxUser single configured recovery after reinstall",task,generation,recovered[1],recovered[2],flush=True)
+
 if purge:
     detach()
     request("delete",workloadId="clock")
+    check_detached_recovery()
     sys.exit(0)
 script_id = str(uuid.uuid4())
 script = dict(id=script_id,ownerIdentity=str(uid),environment={},timeoutSeconds=45,

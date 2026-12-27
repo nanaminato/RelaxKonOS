@@ -3479,3 +3479,22 @@ Linux 系统版使用独立 PID 和网络命名空间内的 systemd，软件包 
 | guardian278-win-clean.log | `acc884aa79f2103a9b36559185c8c752ecabef2759d2d8da7051b2b882e2bb24` |
 | guardian278-linux-publish.log | `51ed2d873da4ad57f9ed9cb55c1a2e166f0945955efb9d31ee281937024ea981` |
 | guardian278-boot1.log | `e4cda9ac2d1cbd4e33953807ac1803f3f057e39400da11044045357eebf7f6bf` |
+
+### Guardian 长期负载 · 279 版个人版进程组和平台清空 · 2026-12-28
+
+[生产改动 5a74641fc](../../RelaxKonOS.Guardian.Agent/LinuxUserWorkloadRecovery.cs) 涉及独立托管进程的启动、用户目录归属和离线结案。两种 Linux 模式均从完整包安装，SHA-256 为 `451f6c14d8e961b052558960acec39250270f0de9885157248f316b8e358e741`，未单独替换管理模块。
+
+- **Linux 个人版**。在 Ubuntu 普通用户的独立 HOME 和 XDG 目录运行 [用户安装验收](../../Tests/Deployment/linux_user_stateless_acceptance.sh)，传入包、摘要、`true --authenticated`。8 次 PAM 输入检查通过。先验证一次性脚本完成 201 次后已逐出结果的旧键仍不能重放。保留和清空平台数据两种卸载均实测独立任务进程继续运行且原密钥不变。仅杀控制器时任务 `ddaf06a883ab4ae98708508147d1139f` 第 1 → 2 代接回原进程 1670498，进程创建时间、日志连续性和观察者游标核对通过。
+- **清空后独立结案**。第 3 代运行 `6149fb9828fa432c8ab93c3f4e32300e` 使用真实普通用户的父子进程。选择保留 Guardian 并再次清空平台，确认 Server、平台状态目录和程序目录均已移除。先后强停控制器和托管进程 1674603。负载 1674615 仍在时被拒，负载退出后只剩同组子进程 1674618 仍被拒。子进程自行退出后可以审查。变更归属文件、改写组号及认证记录、密钥权限改为 0640、替换控制器 PID 为存活 PID、另持运行锁、传入错误运行号或不确认影响均不能结案。恢复原值后离线结案只写一条回执，原号重放被拒，命令未创建平台数据或启动任务。
+- **重装**。相同独立目录接回第 4 代，开机标识未变，运行号 `7ba54123c0744e51841dc5be0239d6c9`。重复启动没有额外进程，删除定义后负载退出。套件另验移除 Guardian 的保留计划 `uplan-acad3e44cfee4087802921f201b19f5d` 五步和清空计划 `uplan-73ebaf98573445039d6fc5878e54a356` 六步。新安装恢复的加密 Guardian 定义默认停用，显式启动、旧 Git 引用拒绝、浏览器和 Guardian 撤权均通过。
+- **Linux 系统版**。同包以 [隔离启动](../../Tests/Deployment/linux_system_guardian_boot.sh) 的 `--guardian-reboot` 复验任务 `fd4dff4cc4044dc1b758f33388087b20` 第 2 代拒绝重复启动、第 3 代同次开机恢复、第 4 代跨开机恢复。清空计划 `uplan-03b96c9b644b4808861029e4557f3b4b` 六步完成，宿主服务 PID 未变。
+- **边界**。Windows 本地 40 项检查与临时 Agent 实进程测试通过，本版未重跑 Windows 安装。Linux 个人版只自动核对原进程和原进程组。已脱组进程和外部副作用仍须人工核实。未验证跨账户调用、真实 PID 复用或物理断电。未报告启动的记录及缺失组证明的旧运行不允许用此命令结案。
+
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| guardian279-publish.log | `4b8dac097a7dc0ab1da88b45db8d7ebebe0f610043def6b12e1b5a084c273d25` |
+| guardian279-user1.log | `20851d5b4dede6ad9ee54d4511c929b5188a3d6b46b1b84289fb77f5becf2b91` |
+| guardian279-boot1.log | `84cdc236376aec1e50a2e5b74e527e7124fa5b2b8eeed7a81ff2f77a19e6f498` |
+| guardian279-checks.log | `4ea416b5952fcd2bb5eb235705c15dd839d1fa8c1f32ca4ee159896a88bacc9c` |
+| guardian279-live.log | `10dbf6fada8a40a362cd64049f51bccc3f3c1afd48d70bd947bd6a24138bbf42` |
