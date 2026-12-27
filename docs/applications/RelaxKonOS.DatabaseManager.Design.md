@@ -55,7 +55,37 @@ flowchart LR
 
 实例响应必须带 `credentialRef`。仅在连接测试可用时返回当前范围和实例修订绑定的不透明引用，其他情况为 null。桌面测试按钮只使用选中行的引用。Server 在测试连接和读取对象时重新发现实例并复核引用，切换账号、会话、工作区、模块代次或配置后须重新观察和测试。
 
-内置模块和受监督的独立数据库模块均通过 Core 注册 `/api/v1.0/databases/{engine}/instances`、`connections/test` 和 `objects`，后两者使用相同的引擎前缀。三者要求 `DatabasesRead`，维护决定另行检查 `DatabasesManage`。独立模块要求可信提供方处于运行状态且允许当前账号，缺少运行实例时返回 503。原生实例引用和连接引用绑定当前 ModuleHost 运行代次，重启或换代后必须重新观察。生产原生发现尚未接入每名用户的 SQL 驱动凭据，不能由路由已注册推断连接或对象查询已成功。
+内置模块和受监督的独立数据库模块均通过 Core 注册 `/api/v1.0/databases/{engine}/instances`、`connections/test` 和 `objects`，后两者使用相同的引擎前缀。三者要求 `DatabasesRead`，维护决定另行检查 `DatabasesManage`。独立模块要求可信提供方处于运行状态且允许当前账号，缺少运行实例时返回 503。原生实例引用和连接引用绑定当前 ModuleHost 运行代次，重启或换代后必须重新观察。原生发现不主动发起 SQL 连接，只有显式测试和对象读取才会使用当前用户和工作区的授权配置。
+
+#### 配置只读连接
+
+由运维人员以 Core 服务账号、相同主机名和密钥环环境运行 `RelaxKonOS.Server database-observation-seal`。标准输入和输出均须重定向。输入为不超过 32 KiB 的 UTF-8 JSON，字段大小写固定。使用受限管道传入秘密，不要将密码放入命令行、日志或版本库。以下为字段示例，所有占位值均须替换。
+
+```json
+{
+  "Binding": {
+    "SubjectId": "<账号 UUID>",
+    "WorkspaceId": "<工作区 UUID>",
+    "Engine": "postgresql",
+    "Name": "inventory",
+    "NativeIdentity": "linux/postgresql/16/main"
+  },
+  "Login": {
+    "Host": "127.0.0.1",
+    "Port": 5432,
+    "Database": "inventory",
+    "Username": "inventory_reader",
+    "Password": "<由秘密管理器提供>",
+    "ServerIdentity": "<从可信管理连接核对的集群标识>"
+  }
+}
+```
+
+将输出对象加入 Core 的 `DatabaseObservation:Profiles` 数组并重启。只配置输出中的绑定字段和密文，省略值为 null 的配置键。例如第一个条目的密文可使用 `DatabaseObservation__Profiles__0__Protected` 注入。应用读取时禁用密钥自动生成。单独保管服务账号的 Data Protection 密钥环和密文，限制文件访问。缺失密钥或绑定被篡改时显示密钥不可用。主机或账号重建后须核实目标并重新授权封装。此域与安装、账号重置和备份凭据隔离。
+
+- 本机条目使用回环 IP 和完整原生标识，Linux 例如 `linux/mysql/mysql.service`，Windows 格式为 `windows/{postgresql|mysql}/{服务名}`。封装时显式填入 `NativeIdentity: null` 可登记独立目标，仅接受单个规范 IP 地址。此类条目没有维护权限。不扫描网段，重复绑定禁止连接。
+- PostgreSQL 使用 [Npgsql](https://www.npgsql.org/doc/security.html) 的 VerifyFull 和 SCRAM，需允许只读账号执行 `pg_catalog.pg_control_system()`，将其 `system_identifier` 十进制文本作为标识。MySQL 使用 [MySqlConnector](https://mysqlconnector.net/connection-options/) 的 VerifyFull，标识取 `@@server_uuid`。证书须受 Core 信任并匹配目标 IP。[MySqlConnector 2.6.1 的 VerifyFull](https://github.com/mysql-net/MySqlConnector/blob/5802bd06d4e0787215b9f7acc4c8f8cf4ee8de8a/src/MySqlConnector/Core/ServerSession.cs#L1681-L1690) 启用在线吊销检查，私有 CA 要为服务账号提供可验证的吊销信息。使用仅能查看目标表的专用账号。不得将管理员或安装账号授给观察配置。
+- 对象查询在同一条新建连接上复核实例标识及库名，然后只查授权可见的基础表名，最多 256 条。截断或名称无法表示时报告部分覆盖。当前仅支持顶层清单，不支持任意 SQL、用户数据读取和子级导航。
 
 Linux 实例列表独立读取 PostgreSQL 版本及集群目录、默认 MySQL 服务和符合固定命名规则的 MySQL 单元。即使控制台账丢失也保留原生候选。PostgreSQL 对照 Helper 列出的实例标识、端口和主版本生成预期集群名，附加实例逐个查询自己的状态。只有对应实例通过核验，才显示该实例的维护资格和自动备份计划。默认 `mysql.service` 不继承 `relaxkonos-mysql-<实例标识>.service` 的版本或维护权。仅凭名称、相同主版本或端口都不能接管实例。
 

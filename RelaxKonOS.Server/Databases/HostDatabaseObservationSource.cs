@@ -3,6 +3,7 @@ using System.ServiceProcess;
 using System.Text;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Databases;
+using RelaxKonOS.Server.Observations;
 using RelaxKonOS.ServerModule.Database.Contracts;
 
 namespace RelaxKonOS.Server.Databases;
@@ -12,11 +13,12 @@ namespace RelaxKonOS.Server.Databases;
 // evidence, optional container candidates, and explicitly registered remote targets.
 // Never scans networks, never guesses ownership by port, and never resets host/DB accounts.
 internal sealed class HostDatabaseObservationSource(
+    DatabaseProfiles profiles,
     IDatabaseQueryHost? queryHost = null,
     Func<DatabaseEngineKind, CancellationToken, Task<IReadOnlyList<DatabaseNativeCandidate>>>? containerCandidates = null)
     : IDatabaseObservationSource
 {
-    public async Task<DatabaseDiscoveryResult> DiscoverAsync(DatabaseEngineKind engine, CancellationToken ct)
+    public async Task<DatabaseDiscoveryResult> DiscoverAsync(ObservationScope scope, DatabaseEngineKind engine, CancellationToken ct)
     {
         var sourceId = engine == DatabaseEngineKind.PostgreSql ? "database.postgresql" : "database.mysql";
         var candidates = new List<DatabaseNativeCandidate>();
@@ -59,6 +61,7 @@ internal sealed class HostDatabaseObservationSource(
             }
         }
 
+        profiles.Apply(scope, engine, candidates, issues, sourceId);
         return new(status, candidates, issues);
     }
 
@@ -109,12 +112,10 @@ internal sealed class HostDatabaseObservationSource(
 
     public Task<DatabaseConnectionProbe> VerifyConnectionAsync(
         DatabaseNativeCandidate target, Guid credentialRef, CancellationToken ct) =>
-        // Direct SQL driver execution requires staged per-principal credentials; return AuthRequired
-        // conservatively when invoked without an active driver session.
-        Task.FromResult(new DatabaseConnectionProbe(DatabaseConnectionState.AuthRequired, null, target.Version));
+        DatabaseSqlReader.TestAsync(target, ct);
 
     public Task<DatabaseObjectQueryResult> QueryObjectsAsync(
         DatabaseNativeCandidate target, string expectedServerIdentity, Guid credentialRef, string? parentRef,
         CancellationToken ct) =>
-        Task.FromResult(new DatabaseObjectQueryResult(ObservationSourceStatus.Failed, [], "database.driverNotConfigured"));
+        DatabaseSqlReader.QueryAsync(target, expectedServerIdentity, parentRef, ct);
 }

@@ -18,7 +18,8 @@ internal sealed record DatabaseNativeCandidate(
     DatabaseCredentialState CredentialState,
     DatabaseMaintenanceEvidence MaintenanceEvidence,
     DatabaseBackupState BackupState,
-    string ConfigFingerprint);
+    string ConfigFingerprint,
+    [property: System.Text.Json.Serialization.JsonIgnore] DatabaseLogin? Login = null);
 
 internal sealed record DatabaseDiscoveryResult(
     ObservationSourceStatus Status,
@@ -37,7 +38,7 @@ internal sealed record DatabaseObjectQueryResult(
 
 internal interface IDatabaseObservationSource
 {
-    Task<DatabaseDiscoveryResult> DiscoverAsync(DatabaseEngineKind engine, CancellationToken ct);
+    Task<DatabaseDiscoveryResult> DiscoverAsync(ObservationScope scope, DatabaseEngineKind engine, CancellationToken ct);
     Task<DatabaseConnectionProbe> VerifyConnectionAsync(DatabaseNativeCandidate target, Guid credentialRef, CancellationToken ct);
     Task<DatabaseObjectQueryResult> QueryObjectsAsync(DatabaseNativeCandidate target, string expectedServerIdentity,
         Guid credentialRef, string? parentRef, CancellationToken ct);
@@ -116,7 +117,7 @@ internal sealed class DatabaseObserver(IDatabaseObservationSource source, TimePr
         var key = ScopeKey(scope, engine, generation);
         try
         {
-            var discovery = await source.DiscoverAsync(engine, ct);
+            var discovery = await source.DiscoverAsync(scope, engine, ct);
             if (!await permitted(ct)) throw new UnauthorizedAccessException();
             var sourceId = engine == DatabaseEngineKind.PostgreSql ? "database.postgresql" : "database.mysql";
             var items = new List<DatabaseInstanceItem>();
@@ -168,7 +169,7 @@ internal sealed class DatabaseObserver(IDatabaseObservationSource source, TimePr
         var key = ScopeKey(scope, engine, generation);
         try
         {
-            var discovery = await source.DiscoverAsync(engine, ct);
+            var discovery = await source.DiscoverAsync(scope, engine, ct);
             if (!await permitted(ct)) throw new UnauthorizedAccessException();
             var target = discovery.Candidates.SingleOrDefault(c => c.Engine == engine && InstanceRefFor(key, c) == instanceRef);
             if (target == null) return null;
@@ -199,7 +200,7 @@ internal sealed class DatabaseObserver(IDatabaseObservationSource source, TimePr
         var key = ScopeKey(scope, engine, generation);
         try
         {
-            var discovery = await source.DiscoverAsync(engine, ct);
+            var discovery = await source.DiscoverAsync(scope, engine, ct);
             if (!await permitted(ct)) throw new UnauthorizedAccessException();
             var target = discovery.Candidates.SingleOrDefault(c => c.Engine == engine && InstanceRefFor(key, c) == instanceRef);
             if (target == null || CredentialRefFor(key, target) != credentialRef) return null;
@@ -211,6 +212,7 @@ internal sealed class DatabaseObserver(IDatabaseObservationSource source, TimePr
                 return null;
             var query = await source.QueryObjectsAsync(target, probe.ServerIdentity, credentialRef, parentRef, ct);
             if (!await permitted(ct)) throw new UnauthorizedAccessException();
+            if (query.ProblemCode == "database.identityChanged") return null;
             var sourceId = engine == DatabaseEngineKind.PostgreSql ? "database.postgresql.objects" : "database.mysql.objects";
             var issues = query.ProblemCode != null
                 ? new[] { new ObservationIssue(sourceId, query.ProblemCode, query.Status != ObservationSourceStatus.Succeeded) }

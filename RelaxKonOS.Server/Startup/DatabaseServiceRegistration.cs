@@ -29,8 +29,9 @@ internal static class DatabaseServiceRegistration
         services.AddSingleton<IPostgreSqlBackupScheduleHost>(sp => sp.GetRequiredService<PostgreSqlBackupScheduleHost>());
         services.AddSingleton<IPostgreSqlBackupLedger>(sp => sp.GetRequiredService<PostgreSqlBackupScheduleHost>());
         services.AddSingleton<IDatabaseQueryHost, DatabaseQueryHost>();
+        services.AddSingleton<DatabaseProfiles>();
         services.AddSingleton<IDatabaseObservationSource>(sp =>
-            new HostDatabaseObservationSource(sp.GetService<IDatabaseQueryHost>()));
+            new HostDatabaseObservationSource(sp.GetRequiredService<DatabaseProfiles>(), sp.GetService<IDatabaseQueryHost>()));
         services.AddSingleton<DatabaseObserver>();
     }
 }

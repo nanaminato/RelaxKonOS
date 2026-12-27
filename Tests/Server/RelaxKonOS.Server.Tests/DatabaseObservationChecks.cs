@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Databases;
 using RelaxKonOS.Server.Databases;
@@ -12,7 +13,7 @@ internal sealed class DatabaseObservationChecks : IDatabaseObservationSource
     internal string ActiveServerIdentity = "pg-cluster-16-main-uuid";
     internal bool DenyObjectQuery;
 
-    public Task<DatabaseDiscoveryResult> DiscoverAsync(DatabaseEngineKind engine, CancellationToken ct)
+    public Task<DatabaseDiscoveryResult> DiscoverAsync(ObservationScope scope, DatabaseEngineKind engine, CancellationToken ct)
     {
         DiscoveryCalls++;
         var matched = candidates.Where(c => c.Engine == engine).ToArray();
@@ -31,6 +32,41 @@ internal sealed class DatabaseObservationChecks : IDatabaseObservationSource
             [("database", "app_prod", "app_owner")], null));
     }
 
+    private static void CheckProfiles(ObservationScope scope)
+    {
+        var login = new DatabaseLogin("127.0.0.1", 5432, "demo", "reader", "test-secret", "123");
+        if (!login.Valid("postgresql", true) || login.Valid("mysql", false) ||
+            (login with { Host = "192.0.2.4" }).Valid("postgresql", true) ||
+            (login with { Host = "127.0.0.1,192.0.2.4" }).Valid("postgresql", false) ||
+            login.ToString().Contains(login.Password))
+            throw new Exception("SQL profile validation failed");
+        using var pg = DatabaseSqlReader.Connect(login, true);
+        using var my = DatabaseSqlReader.Connect(login, false);
+        if (pg.Database != login.Database || my.Database != login.Database)
+            throw new Exception("SQL driver configuration failed");
+        var config = new ConfigurationManager();
+        for (int n = 0; n < 2; n++)
+        {
+            var section = config.GetSection($"DatabaseObservation:Profiles:{n}");
+            section["SubjectId"] = scope.SubjectId.ToString();
+            section["WorkspaceId"] = scope.WorkspaceId.ToString();
+            section["Name"] = "Demo";
+            section["Engine"] = "postgresql";
+        }
+        using var profiles = new DatabaseProfiles(config);
+        List<DatabaseNativeCandidate> rows = [];
+        List<ObservationIssue> issues = [];
+        profiles.Apply(scope with { WorkspaceId = Guid.NewGuid() }, DatabaseEngineKind.PostgreSql, rows, issues, "database");
+        profiles.Apply(scope with { SubjectId = Guid.NewGuid() }, DatabaseEngineKind.PostgreSql, rows, issues, "database");
+        profiles.Apply(scope, DatabaseEngineKind.MySql, rows, issues, "database");
+        if (rows.Count != 0 || issues.Count != 0) throw new Exception("Foreign SQL profile disclosed");
+        profiles.Apply(scope, DatabaseEngineKind.PostgreSql, rows, issues, "database");
+        if (rows.Single() is not { Login: null, CredentialState: DatabaseCredentialState.KeyUnavailable } ||
+            issues.Single().Code != "database.ambiguousBinding")
+            throw new Exception("Ambiguous SQL profile not rejected");
+        Console.WriteLine("PASS SQL profile scope, duplicates, literal address and native loopback checks.");
+    }
+
     internal static async Task RunAsync()
     {
         await DatabaseMaintenanceEvidenceChecks.RunAsync();
@@ -38,6 +74,8 @@ internal sealed class DatabaseObservationChecks : IDatabaseObservationSource
         var observer = new DatabaseObserver(source);
         var scope = new ObservationScope("host-1", Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
             "databases", ObservationPolicy.Databases, null);
+
+        CheckProfiles(scope);
 
         // Unauthorized call must never reach provider
         try
@@ -122,6 +160,15 @@ internal sealed class DatabaseObservationChecks : IDatabaseObservationSource
             !denied.Objects.Summary.Sources.Single().Issues.Any(i => i.Code == "database.queryDenied"))
             throw new Exception("Query denial masked as confirmed empty");
         source.DenyObjectQuery = false;
+
+        var original = source.candidates[0];
+        source.candidates[0] = original with { ConfigFingerprint = "re-sealed" };
+        if (await observer.TestConnectionAsync(scope, DatabaseEngineKind.PostgreSql, nativePg.InstanceRef,
+                cred, Allow, default) != null ||
+            await observer.ObserveObjectsAsync(scope, DatabaseEngineKind.PostgreSql, nativePg.InstanceRef,
+                conn.ConnectionRef, cred, null, Allow, default) != null)
+            throw new Exception("Rotated SQL profile accepted stale references");
+        source.candidates[0] = original;
 
         // Same-port target replacement invalidates existing ConnectionRef
         source.ActiveServerIdentity = "different-instance-on-same-port";

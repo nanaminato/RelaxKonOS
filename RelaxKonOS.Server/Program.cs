@@ -1,4 +1,5 @@
 using RelaxKonOS.Protocol.ServerCenter;
+using RelaxKonOS.Server.Databases;
 using RelaxKonOS.Server.HostMode;
 using RelaxKonOS.Server.Identity;
 using RelaxKonOS.Server.Installations;
@@ -11,6 +12,10 @@ using RelaxKonOS.ServerModule.Terminal;
 
 switch (args)
 {
+    case ["database-observation-seal", ..]:
+        Environment.ExitCode = args.Length == 1 && Console.IsInputRedirected && Console.IsOutputRedirected
+            ? DatabaseProfiles.Seal(Console.OpenStandardInput(), Console.Out) : 64;
+        return;
     case ["coordinate-user-uninstall" or "coordinate-system-uninstall", ..]:
         var systemUninstall = args[0] == "coordinate-system-uninstall";
         ServerInstallMode? uninstallMode = OperatingSystem.IsWindows()
