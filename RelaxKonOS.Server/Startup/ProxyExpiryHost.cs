@@ -42,7 +42,9 @@ internal static class ProxyExpiryHost
         else builder.Services.AddSingleton<IPrivilegedOperationTransport, UnixSocketPrivilegedOperationTransport>();
         builder.Services.AddSingleton<IProxyPlatformPaths, ProxyPlatformPaths>();
         builder.Services.AddSingleton<ProxyServerStore>();
-        builder.Services.AddTransient<IProxyServerExpiryExecutor, ProxyServerPublicationService>();
+        builder.Services.AddTransient<IProxyServerExpiryExecutor>(services => new ProxyServerPublicationService(
+            services.GetRequiredService<ProxyServerStore>(), services.GetRequiredService<IPrivilegedOperationTransport>(),
+            services.GetRequiredService<IServerModeResolver>()) { Standalone = true });
         builder.Services.AddHostedService(services => new ProxyServerExpiryService(
             services.GetRequiredService<IServiceScopeFactory>(), services.GetRequiredService<ProxyServerStore>(),
             services.GetRequiredService<ILogger<ProxyServerExpiryService>>(), TimeSpan.FromSeconds(1)));

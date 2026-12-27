@@ -14,6 +14,7 @@ namespace RelaxKonOS.Server.ProxyServer;
 public sealed class ProxyServerPublicationService(ProxyServerStore store,
     IPrivilegedOperationTransport helper, IServerModeResolver mode, TimeProvider? clock = null) : IProxyServerExpiryExecutor
 {
+    internal bool Standalone { get; init; }
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
     internal bool IsAuthorized(ProxyServerState state, ProxyServerMaterial material)
@@ -53,11 +54,11 @@ public sealed class ProxyServerPublicationService(ProxyServerStore store,
         var live = state.Published.Credentials.Where(grant => IsAuthorized(state, grant, now)).ToArray();
         if (live.Length == state.Published.Credentials.Count) return null;
         // Expiry must never publish unrelated, saved-but-unpublished inbound edits or newly created credentials.
-        return await PublishAsync(state, state.Published with { Credentials = live }, ct);
+        return await PublishAsync(state, state.Published with { Credentials = live }, ct, expiryAt: now);
     }
 
     internal async Task<string?> PublishAsync(ProxyServerState state, ProxyServerMaterial material, CancellationToken ct, bool rollback = false,
-        Guid? queuedOperationId = null)
+        Guid? queuedOperationId = null, DateTimeOffset? expiryAt = null)
     {
         var status = await StatusAsync(ct);
         if (!status.Supported) return "proxy_server.platform_unsupported";
@@ -69,9 +70,15 @@ public sealed class ProxyServerPublicationService(ProxyServerStore store,
         var operationId = queuedOperationId ?? Guid.NewGuid();
         // Persist the candidate before the Helper can commit it. A Server crash after the Helper
         // completes must not leave its applied revision permanently detached from the domain state.
-        await store.WriteAsync(state with { PendingPublication = material, PendingRollback = rollback,
+        var pending = state with { PendingPublication = material, PendingRollback = rollback,
             PendingPublicationOperationId = operationId, PendingPreviousHash = status.ConfigurationHash,
-            PendingQueuedPublication = queuedOperationId is not null }, ct);
+            PendingQueuedPublication = queuedOperationId is not null };
+        if (expiryAt is { } due)
+        {
+            var admission = new ProxyExpiryHandoff(store, state, pending, Standalone, due);
+            pending = await admission.ClaimAsync(ct);
+        }
+        else await store.WriteAsync(pending, ct);
         // The durable write can cross an expiry boundary. No Helper call was issued,
         // so only this writer, under the publication gate, can withdraw its own intent.
         if (!IsAuthorized(state, material))
@@ -90,7 +97,7 @@ public sealed class ProxyServerPublicationService(ProxyServerStore store,
         catch (ProxyServerException) when (queuedOperationId is not null) { return ProxyProblemCodes.OperationInterrupted; }
         if (updated.ConfigurationHash != Hash(rendered) || updated.RecoveryRequired || updated.ProblemCode is not null)
             return queuedOperationId is not null ? ProxyProblemCodes.OperationInterrupted : "proxy_server.publication_unconfirmed";
-        await store.WriteAsync(state with { PreviousPublished = rollback ? null : state.Published, Published = material,
+        await store.WriteAsync(pending with { PreviousPublished = rollback ? null : state.Published, Published = material,
             PendingPublication = null, PendingRollback = false, PendingPublicationOperationId = null, PendingPreviousHash = null,
             PendingQueuedPublication = false, QueuedPublicationCompletions = queuedOperationId is not null
                 ? new Dictionary<Guid, ProxyServerPublicationOutcome>(state.QueuedPublicationCompletions) { [operationId] = ProxyServerPublicationOutcome.Committed }

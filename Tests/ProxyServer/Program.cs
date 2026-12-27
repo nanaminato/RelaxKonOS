@@ -341,7 +341,7 @@ try
     try
     {
         corePass = new ProxyServerPublicationService(store, helper, new TestMode()).ReconcileExpiryAsync(expiryTimeout.Token);
-        workerPass = new ProxyServerPublicationService(workerStore, helper, new TestMode()).ReconcileExpiryAsync(expiryTimeout.Token);
+        workerPass = new ProxyServerPublicationService(workerStore, helper, new TestMode()) { Standalone = true }.ReconcileExpiryAsync(expiryTimeout.Token);
         Check(!corePass.IsCompleted && !workerPass.IsCompleted, "Both expiry passes wait for the active publisher");
     }
     finally { store.Gate.Release(); }
@@ -353,6 +353,46 @@ try
     Check(afterExpiry.Published!.Credentials.Count == 0, "Expired credential removed from the published grant set");
     Check(afterExpiry.Published.Configuration.Inbounds.Single().PublicHost == "proxy.example.com", "Expiry does not publish unrelated draft edits");
     await ThrowsAsync(() => service.ExportAsync(new(phone.Id, "uri"), default), "proxy_server.credential_unavailable");
+
+    // Recreate another overdue grant in a separate ledger. A failed handoff must
+    // never issue Helper work, and an accepted one must keep the original operation.
+    var firstClaim = afterExpiry.LastExpiryClaim ?? throw new InvalidDataException();
+    Check(firstClaim.OperationId == helper.Receipt!.OperationId && firstClaim.TaskId != Guid.Empty,
+        "First expiry claim must identify the Helper operation");
+    var trial = new ProxyServerStore(new Paths(Path.Combine(root, "handoff")), protection);
+    var detached = new Helper();
+    var previous = afterExpiry.PreviousPublished!;
+    await detached.ExecuteAsync(new(PrivilegedOperationKind.ProxyServerApply,
+        ProxyServer: new(Material: previous), OperationId: Guid.NewGuid()));
+    var overdue = afterExpiry with { Published = previous };
+    await trial.WriteAsync(overdue, default);
+    var pass = new ProxyServerPublicationService(trial, detached, new TestMode())
+        { Standalone = firstClaim.ExecutorId == ProxyExpiryClaim.Core };
+    var peer = new ProxyServerPublicationService(trial, detached, new TestMode()) { Standalone = !pass.Standalone };
+    var updated = overdue with { Credentials = overdue.Credentials.Select(c => c with { Name = "edited" }).ToArray() };
+    detached.OnStatus = () => trial.WriteAsync(updated, default).GetAwaiter().GetResult();
+    await ThrowsAsync(() => pass.ReconcileExpiryAsync(default), "proxy_server.recovery_required");
+    detached.OnStatus = null;
+    Check(detached.ApplyCalls == 1 && await trial.MatchesAsync(updated, default), "Concurrent edit must block admission");
+    detached.LoseApplyResponse = true;
+    await ThrowsAsync(() => pass.ReconcileExpiryAsync(default), "proxy_server.helper_unavailable");
+    var inFlight = await trial.ReadAsync(default);
+    var accepted = inFlight.LastExpiryClaim ?? throw new InvalidDataException();
+    Check(accepted.TaskId == firstClaim.TaskId && accepted.ExecutorId != firstClaim.ExecutorId &&
+          accepted.PreviousExecutorId == firstClaim.ExecutorId && accepted.PreviousOperationId == firstClaim.OperationId &&
+          accepted.OperationId == inFlight.PendingPublicationOperationId && accepted.OperationId == detached.Receipt!.OperationId,
+        "New executor must persist the exact next operation and predecessor in the same encrypted publication");
+    var settled = detached.Receipt;
+    detached.Receipt = null;
+    await ThrowsAsync(() => peer.ReconcileExpiryAsync(default), "proxy_server.recovery_required");
+    Check(await trial.MatchesAsync(inFlight, default) && detached.ApplyCalls == 2, "Unsettled publication must block both executors");
+    detached.Receipt = settled;
+    await peer.ReconcileExpiryAsync(default);
+    var resolved = await trial.ReadAsync(default);
+    Check(resolved.PendingPublication == null && resolved.LastExpiryClaim == accepted &&
+          resolved.Published!.Credentials.Count == 0 && detached.ApplyCalls == 2,
+        "Receipt recovery by the peer must neither claim nor publish again");
+    Console.WriteLine("PASS expiry handoff, stale state rejection, pending guard and lost Helper response recovered by peer without replay");
 
     var rollbackBase = (await service.ReadAsync(default)).PublishedRevision;
     var pending = (await service.ReadAsync(default)).Configuration;
@@ -479,6 +519,7 @@ sealed class ExpiryClock : TimeProvider
 sealed class Helper : IPrivilegedOperationTransport
 {
     internal Action? OnStatus;
+    internal bool LoseApplyResponse;
     internal int ApplyCalls;
     internal int StartCalls;
     private readonly List<string> applied = [];
@@ -518,6 +559,7 @@ sealed class Helper : IPrivilegedOperationTransport
                 var candidate = Hash(request.ProxyServer!.Material!);
                 Receipt = new(request.OperationId!.Value, candidate, applied.LastOrDefault() ?? new string('0', 64), ProxyServerPublicationOutcome.Committed);
                 applied.Add(candidate);
+                if (LoseApplyResponse) return Task.FromResult(new PrivilegedOperationResult(false));
             }
             value = new ProxyServerStatus(true, installed, running, false, installed ? SingBoxManifest.Version : null,
                 applied.Count == 0 ? null : applied[^1], running && applied.Count > 0, null);

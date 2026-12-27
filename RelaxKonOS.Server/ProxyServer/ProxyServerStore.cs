@@ -32,6 +32,7 @@ public sealed record ProxyServerState(
     StoredSubscription[] Subscriptions,
     Dictionary<string, ProxyServerReceipt> Receipts)
 {
+    [JsonInclude] internal ProxyExpiryClaim? LastExpiryClaim { get; init; }
     public ProxyServerMaterial? PendingPublication { get; init; }
     public Guid? PendingPublicationOperationId { get; init; }
     public string? PendingPreviousHash { get; init; }
@@ -217,6 +218,15 @@ public sealed class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionP
         var grants = state.Credentials.Where(c => c.Id == grant.Id).Take(2).ToArray();
         return grants.Length == 1 && grants[0].Enabled && grants[0].Value == grant.Value
             && grant.InboundIds.All(grants[0].InboundIds.Contains) ? grants[0] : null;
+    }
+
+    // Compare the complete protected domain snapshot, including unpublished grants and
+    // the pending Helper operation. The expiry index alone cannot establish ownership.
+    internal async Task<bool> MatchesAsync(ProxyServerState expected, CancellationToken ct)
+    {
+        var actual = await ReadAsync(ct);
+        return JsonSerializer.SerializeToUtf8Bytes(actual, Json).AsSpan()
+            .SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(expected, Json));
     }
 
     public async Task WriteAsync(ProxyServerState state, CancellationToken ct)
