@@ -56,15 +56,15 @@ internal static class MihomoProfilePublicationChecks
             await Denied("profile_selection_conflict", () => repository.CommitPublicationAsync(Guid.NewGuid(), stale, identity, default));
             await Denied("profile_selection_conflict", () => repository.CommitPublicationAsync(operation, selection, identity, default));
             var deleted = await repository.UpsertAsync(null, "deleted", "mihomo", null, default);
-            await repository.DeleteAsync(deleted.Id, default);
+            await using var database = new SqliteConnection("Data Source=" + Path.Combine(root, "profiles.db"));
+            await database.OpenAsync();
+            async Task Sql(string sql) { await using var command = database.CreateCommand(); command.CommandText = sql; await command.ExecuteNonQueryAsync(); }
+            await Sql($"DELETE FROM proxy_profiles WHERE profile_id='{deleted.Id:D}'");
             await Denied("profile_selection_conflict", () => repository.ValidatePublicationAsync(new(deleted.Id, deleted.Revision, first.Id, committed.Revision, deleted.CreatedAt, first.CreatedAt), default));
             await Denied("profile_selection_invalid", () => repository.ValidatePublicationAsync(new(Guid.Empty, 1, null, null, DateTimeOffset.UtcNow, null), default));
             await Denied("profile_selection_invalid", () => repository.ValidatePublicationAsync(new(first.Id, long.MaxValue, null, null, first.CreatedAt, null), default));
 
             var next = stale with { PreviousActiveRevision = committed.Revision };
-            await using var database = new SqliteConnection("Data Source=" + Path.Combine(root, "profiles.db"));
-            await database.OpenAsync();
-            async Task Sql(string sql) { await using var command = database.CreateCommand(); command.CommandText = sql; await command.ExecuteNonQueryAsync(); }
             await Sql("CREATE TRIGGER reject_marker BEFORE UPDATE ON proxy_profile_publication BEGIN SELECT RAISE(ABORT, 'injected marker write failure'); END;");
             var nextOperation = Guid.NewGuid();
             await Denied("profile_store_unavailable", () => repository.CommitPublicationAsync(nextOperation, next, identity, default));
@@ -94,8 +94,9 @@ internal static class MihomoProfilePublicationChecks
             var recycleOperation = Guid.NewGuid();
             await repository.CommitPublicationAsync(recycleOperation, recycleSelection, identity, default);
             await repository.SetActiveAsync(first.Id, default);
-            await repository.DeleteAsync(recycled.Id, default);
-            var recreated = await repository.UpsertAsync(recycled.Id, "recreated", "mihomo", null, default);
+            // Simulate an out-of-band replacement. The API cannot reuse an ID.
+            await Sql($"UPDATE proxy_profiles SET name='recreated',revision=1,created_at='{recycled.CreatedAt.AddSeconds(1):O}' WHERE profile_id='{recycled.Id:D}'");
+            var recreated = (await repository.GetAsync(recycled.Id, default))!;
             await repository.SetActiveAsync(recreated.Id, default);
             Check((await repository.GetAsync(recreated.Id, default))!.Revision == recycled.Revision + 1
                 && recreated.CreatedAt != recycled.CreatedAt, "Recreated profile may reuse ID and revision but has a distinct creation identity");
