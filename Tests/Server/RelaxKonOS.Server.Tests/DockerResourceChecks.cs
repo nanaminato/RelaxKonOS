@@ -93,12 +93,22 @@ internal static class DockerResourceChecks
             !VolumeSnapshot.Valid(create with { Labels = ["io.RelaxKonOS.volume-instance=override"] }) &&
             !VolumeSnapshot.Valid(create with { Labels = ["com.Docker.compose.volume=foo"] }),
             "Reviewed creation binds user labels and excludes reserved and duplicate keys.");
+        var policy = new Microsoft.Extensions.Configuration.ConfigurationManager
+        {
+            ["Docker:StandaloneVolumeDrivers:0"] = "approved:latest"
+        };
+        var remote = remove with { Driver = "approved:latest" };
+        TestAssert.Assert(VolumeSnapshot.Permitted(create, policy) && VolumeSnapshot.Permitted(remote, policy) &&
+            !VolumeSnapshot.Permitted(remote with { Driver = "external" }, policy) &&
+            !VolumeSnapshot.Permitted(remote with { Driver = "Approved:latest" }, policy) &&
+            !new[] { "LOCAL", "local:latest", "../remote", "a/b", "a:", ":tag", "a:b:c", " ", "driver\n" }
+                .Any(DockerVolumeChange.ValidDriver), "Plugin drivers require a safe exact host grant.");
         var free = new VolumeSnapshot(create.Name, create.Name, true, "revision");
         var filled = Read(new { purpose = "original" });
         var proof = new DockerChangeRecord<DockerVolumeChange, VolumeSnapshot>(
             Guid.NewGuid(), "owner", "target", "request", free, create, DateTimeOffset.UtcNow, "acknowledged", null, filled.Id);
         TestAssert.Assert(free.Matches(create) && !free.Matches(remove) && filled.Matches(remove) &&
-            !VolumeSnapshot.Valid(create with { Driver = "external" }) && !VolumeSnapshot.Valid(create with { Name = "../bad" }) &&
+            VolumeSnapshot.Valid(create with { Driver = "external" }) && !VolumeSnapshot.Valid(create with { Name = "../bad" }) &&
             !VolumeSnapshot.Valid(remove with { Action = "force" }) && proof.CanVerify(filled) &&
             !proof.CanVerify(Read(new { purpose = "replacement" })) && !(proof with { CreatedId = null }).CanVerify(filled) &&
             (proof with { Before = filled, Change = remove, CreatedId = null }).CanVerify(free),
@@ -107,8 +117,23 @@ internal static class DockerResourceChecks
         {
             try { attempt(); }
             catch (DockerReadException) { return; }
-            throw new InvalidDataException("Admitted an owned, mounted or nonlocal volume.");
+            throw new InvalidDataException("Admitted an owned, mounted or mismatched volume.");
         }
+        VolumeSnapshot Plugin(string driver, string scope, string created, int status) =>
+            LocalDockerInventoryReader.ReadVolume("engine", remote, JsonSerializer.SerializeToElement(new
+            {
+                remote.Name, Driver = driver, Scope = scope, Mountpoint = "/driver/path", CreatedAt = created,
+                Labels = new { }, Options = new { }, Status = new { slots = status }
+            }), JsonSerializer.SerializeToElement(System.Array.Empty<object>()));
+        const string time = "2026-01-01T00:00:00Z";
+        var global = Plugin(remote.Driver, "global", time, 1);
+        TestAssert.Assert(global.Matches(remote) && global == Plugin(remote.Driver, "global", time, 2) &&
+            global != Plugin(remote.Driver, "local", time, 1) &&
+            global != Plugin(remote.Driver, "global", "2026-01-01T00:00:01Z", 1),
+            "Plugin volume identity must track scope and creation, excluding volatile status.");
+        Block(() => Plugin("other", "global", time, 1));
+        Block(() => Plugin(remote.Driver, "unknown", time, 1));
+        Block(() => Plugin(remote.Driver, "global", "0001-01-01T00:00:00Z", 1));
         Block(() => Read(new { }, new { type = "nfs" }));
         foreach (var key in new[] { "RELAXKONOS.owner", "Com.Docker.Compose.Volume" })
             Block(() => Read(new Dictionary<string, string> { [key] = "external" }));

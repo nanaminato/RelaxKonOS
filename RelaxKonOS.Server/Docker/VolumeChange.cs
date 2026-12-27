@@ -14,10 +14,18 @@ internal sealed record VolumeSnapshot(string Id, string Name, bool Vacant, strin
         change.Action == "create" ? HttpStatusCode.Created : HttpStatusCode.NoContent;
 
     public static bool Valid(DockerVolumeChange? change) =>
-        change is { Action: "create" or "remove", Driver: "local", Name.Length: >= 2 and <= 128 } &&
+        change is { Action: "create" or "remove", Name.Length: >= 2 and <= 128 } &&
+        DockerVolumeChange.ValidDriver(change.Driver) &&
         char.IsAsciiLetterOrDigit(change.Name[0]) &&
         change.Name.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.') &&
         !DockerApplicationResourcePolicy.IsReservedName(change.Name) && ValidLabels(change);
+
+    // Only the host can opt a provisioned plugin into standalone changes. The client
+    // supplies neither a connection string nor mount options.
+    internal static bool Permitted(DockerVolumeChange change, IConfiguration configuration) =>
+        change.Driver == "local" || DockerVolumeChange.ValidDriver(change.Driver) &&
+            configuration.GetSection("Docker:StandaloneVolumeDrivers").GetChildren()
+                .Count(item => item.Value == change.Driver) == 1;
 
     internal const string InstanceLabel = "io.relaxkonos.volume-instance";
 
@@ -55,16 +63,49 @@ internal sealed record VolumeSnapshot(string Id, string Name, bool Vacant, strin
 
 internal sealed partial class LocalDockerInventoryReader
 {
+    // VolumeDriver plugins are discovered lazily by the daemon. A name lookup alone
+    // may miss a remote volume or a driver failure. Reject partial and ambiguous lists.
+    private async Task<string?> PluginVolumeAsync(DockerReadGrant grant, DockerVolumeChange change, CancellationToken ct)
+    {
+        using var listing = await GetAsync(grant.Endpoint, "volumes", ct);
+        var root = listing.RootElement;
+        var warnings = Field(root, "Warnings");
+        if (warnings.ValueKind != JsonValueKind.Null && Array(warnings).Any()) throw Changed();
+        var rows = Field(root, "Volumes");
+        string? scope = null;
+        if (rows.ValueKind != JsonValueKind.Null)
+        {
+            foreach (var row in Array(rows))
+            {
+                if (Text(row, "Name") != change.Name) continue;
+                if (scope != null || Text(row, "Driver") != change.Driver) throw Changed();
+                scope = Text(row, "Scope");
+                if (scope is not ("local" or "global")) throw Changed();
+            }
+        }
+        using var info = await GetAsync(grant.Endpoint, "info", ct);
+        if (Text(info.RootElement, "ID") != grant.EngineId ||
+            Array(Field(Field(info.RootElement, "Plugins"), "Volume")).Count(v => Value(v) == change.Driver) != 1)
+            throw Changed();
+        return scope;
+    }
+
     internal async Task<VolumeSnapshot?> VolumeSlotAsync(DockerReadGrant grant, DockerVolumeChange change, CancellationToken ct)
     {
         if (!VolumeSnapshot.Valid(change) || await EngineIdAsync(grant, ct) != grant.EngineId)
             throw new UnauthorizedAccessException();
+        var plugin = change.Driver != "local";
+        var scope = plugin ? await PluginVolumeAsync(grant, change, ct) : null;
         using var response = await http.GetAsync("volumes/" + change.Name, ct);
         if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            if (scope != null) throw Changed();
             return new(change.Name, change.Name, true, DockerChangeProof<DockerVolumeChange>.Hash(new { grant.EngineId, change, vacant = true }));
+        }
         if (response.StatusCode != HttpStatusCode.OK) throw Invalid();
         using var document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct),
             new JsonDocumentOptions { MaxDepth = 32, AllowDuplicateProperties = false });
+        if (plugin && scope != Text(document.RootElement, "Scope")) throw Changed();
         using var all = await GetAsync(grant.Endpoint, "containers/json?all=1", ct);
         return ReadVolume(grant.EngineId, change, document.RootElement, all.RootElement);
     }
@@ -83,10 +124,12 @@ internal sealed partial class LocalDockerInventoryReader
 
     private static string VolumeIdentity(DockerVolumeChange change, JsonElement row)
     {
-        if (!VolumeSnapshot.Valid(change) || Text(row, "Name") != change.Name || Text(row, "Driver") != "local" ||
-            Text(row, "Scope") != "local" || Text(row, "Mountpoint").Length == 0 ||
+        if (!VolumeSnapshot.Valid(change) || Text(row, "Name") != change.Name || Text(row, "Driver") != change.Driver ||
+            Text(row, "Scope") is not ("local" or "global") || change.Driver == "local" && Text(row, "Scope") != "local" ||
+            row.TryGetProperty("ClusterVolume", out var cluster) && cluster.ValueKind != JsonValueKind.Null ||
+            Text(row, "Mountpoint").Length == 0 ||
             !DateTimeOffset.TryParse(Text(row, "CreatedAt"), System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.None, out _))
+                System.Globalization.DateTimeStyles.None, out var created) || created <= DateTimeOffset.MinValue)
             throw new DockerReadException("docker.resources.facts_changed");
         var labels = Field(row, "Labels");
         var options = Field(row, "Options");
@@ -94,7 +137,14 @@ internal sealed partial class LocalDockerInventoryReader
         if (options.ValueKind != JsonValueKind.Null && (options.ValueKind != JsonValueKind.Object || options.EnumerateObject().Any()) ||
             labels.ValueKind == JsonValueKind.Object && labels.EnumerateObject().Any(l => DockerApplicationResourcePolicy.IsOwnedLabel(l.Name)))
             throw new DockerReadException(DockerApplicationResourcePolicy.ManagedResource);
-        return DockerChangeProof<DockerVolumeChange>.Hash(row);
+        // Status can contain changing driver counters and backend addresses. Only
+        // stable identity fields are used to compare create, inspect and readback.
+        if (change.Driver == "local") return DockerChangeProof<DockerVolumeChange>.Hash(row);
+        return DockerChangeProof<DockerVolumeChange>.Hash(new
+        {
+            change.Name, change.Driver, Scope = Text(row, "Scope"), Created = Text(row, "CreatedAt"),
+            Path = Text(row, "Mountpoint"), Labels = labels, Options = options
+        });
     }
 
     internal async Task<DockerDispatch> ChangeVolumeAsync(DockerVolumeChange change, CancellationToken ct)
@@ -119,10 +169,24 @@ internal sealed partial class LocalDockerInventoryReader
         using var document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct),
             new JsonDocumentOptions { MaxDepth = 32, AllowDuplicateProperties = false });
         var row = document.RootElement;
-        var labels = Field(row, "Labels");
-        if (labels.ValueKind != JsonValueKind.Object || labels.EnumerateObject().Count() != expected.Count ||
-            expected.Any(pair => !labels.TryGetProperty(pair.Key, out var actual) ||
-                actual.ValueKind != JsonValueKind.String || actual.GetString() != pair.Value)) return new(HttpStatusCode.Conflict);
+        bool CreatedHere(JsonElement value)
+        {
+            var labels = Field(value, "Labels");
+            return labels.ValueKind == JsonValueKind.Object && labels.EnumerateObject().Count() == expected.Count &&
+                expected.All(pair => labels.TryGetProperty(pair.Key, out var actual) &&
+                    actual.ValueKind == JsonValueKind.String && actual.GetString() == pair.Value);
+        }
+        if (!CreatedHere(row)) return new(HttpStatusCode.Conflict);
+        if (change.Driver != "local")
+        {
+            // Plugin create responses can have an empty mountpoint and zero creation
+            // time. Pin a full inspect on this connection to the nonce from the 201.
+            if (Text(row, "Name") != change.Name || Text(row, "Driver") != change.Driver) throw Changed();
+            using var readback = await GetAsync(endpoint, "volumes/" + change.Name, ct);
+            var actual = readback.RootElement;
+            if (!CreatedHere(actual) || Text(row, "Scope") != Text(actual, "Scope")) throw Changed();
+            return new(response.StatusCode, VolumeIdentity(change, actual));
+        }
         return new(response.StatusCode, VolumeIdentity(change, row));
     }
 }

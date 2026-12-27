@@ -258,7 +258,7 @@ IDockerEngineService ── IDockerRuntimeInstaller ── IDockerComposeService
 | GET | `/api/v1.0/docker/volumes` | read | 卷列表 |
 | GET | `/api/v1.0/docker/volumes/{name}` | manage | 卷详情和占用情况 |
 | POST | `/api/v1.0/docker/volume-changes/review` | manage | 核对卷和容器引用，签发五分钟评审 |
-| POST | `/api/v1.0/docker/volume-changes/apply` | manage | 确认后创建或删除本地独立卷 |
+| POST | `/api/v1.0/docker/volume-changes/apply` | manage | 确认后创建或删除独立卷 |
 | GET | `/api/v1.0/docker/volume-changes/operations/{operationId}` | manage | 同设备按原操作号回查 |
 | GET | `/api/v1.0/docker/proxy` | read/manage | DockerProxyStatusDto，含偏好 revision，禁止缓存 |
 | POST | `/api/v1.0/docker/proxy/review` | read/manage | DockerProxyReview，仅 operationId、revision、expiresAt、reviewId |
@@ -522,7 +522,11 @@ Compose 命令退出但进程或输出清理仍无法确认时，原操作保留
 
 网络列表使用 `docker network ls --no-trunc`。独立删除只接受与当前详情一致的完整 64 位小写十六进制网络 ID。内置网络、存在连接的网络和有引用的卷均拒绝直接删除。带有 `com.docker.compose.` 或 `relaxkonos.` 标签的网络与卷不能由独立容器接入或通过独立删除入口移除，前缀匹配忽略大小写。创建独立容器和卷也不能声明这些标签。
 
-独立卷只允许本地引擎的 `local` 驱动和作用域。`volume-changes` 评审绑定卷名、驱动、动作（`create` 或 `remove`）、创建标签和当前原生修订。最多允许 32 个普通标签，拒绝重复键和保留键。带驱动选项或应用归属的卷不能删除。确认前重读，按引擎和卷名共用一个未结操作位置，未核实的创建也会阻止删除。删除不强制，成功后确认卷已不存在。旧直接创建和删除入口已下线。
+独立卷默认用 `local`。如需插件卷，宿主管理员先在 Docker 上配置专用、可信的卷驱动，再给 Server 设置 `Docker__StandaloneVolumeDrivers__0=rkfixture`（示例别名，按实际替换），重启 Server。每个别名只配置一次，区分大小写，可带标签。桌面创建时填写这个别名，删除时沿用原生卷详情的驱动。两次确认都提示插件卷风险。应用不安装插件，不接受驱动参数，也不放宽容器挂载或 Compose 卷的限制。
+
+仅接入能完整列举卷、提供稳定创建时间及挂载点的独占后端。插件可报告 `local` 或 `global`，不支持集群卷。驱动名称不能证明插件来源，管理员要保证插件及其存储边界可信。当前引擎看不到其他主机的使用者。删除前须在存储端确认没有其他主机依赖此卷，删除可能永久销毁远端数据。
+
+`volume-changes` 评审绑定卷名、驱动、动作（`create` 或 `remove`）、创建标签和当前原生修订。最多允许 32 个普通标签，拒绝重复键和保留键。带驱动选项或应用归属的卷不能删除。确认前重读，按引擎和卷名共用一个未结操作位置，未核实的创建也会阻止删除。删除不强制，成功后确认卷已不存在。旧直接创建和删除入口已下线。
 
 Docker 对已存在的同名卷也可能返回 201。创建时追加随机标签 `io.relaxkonos.volume-instance`，比对返回的完整标签和原生元数据摘要，确认记录加密落盘后才允许通过原操作号核实。外部程序替换卷后若摘要不同会保持待核实。Docker 没有按不可变 ID 条件删除卷的接口，最后一次读取和删除之间仍有竞态。同一秒创建、元数据完全相同的外部卷也可能无法区分。
 
@@ -534,7 +538,7 @@ Docker 对已存在的同名卷也可能返回 201。创建时追加随机标签
 
 桌面 Docker 概览中选择“查找本设备待核实操作”，按操作号选择“核实当前状态”。取消不会解除占用。刷新工作区或重新读取引擎后应重新获取列表。确认对话框会提示原操作成败仍未知。
 
-有读取和管理权限的原设备可用 `GET /api/v1.0/docker/resolutions/pending` 查找本工作区、本主体和引擎的未确认项。范围包括容器变更与创建、网络创建与删除、镜像导入、拉取与删除、本地卷变更。不包含引擎服务、代理或 Compose。已保存引擎确认的项继续按原操作号回读。
+有读取和管理权限的原设备可用 `GET /api/v1.0/docker/resolutions/pending` 查找本工作区、本主体和引擎的未确认项。范围包括容器变更与创建、网络创建与删除、镜像导入、拉取与删除、独立卷变更。不包含引擎服务、代理或 Compose。已保存引擎确认的项继续按原操作号回读。
 
 把原资源类型和操作号提交到 `POST /api/v1.0/docker/resolutions/review`。核对原动作、目标、当前状态、可用的原生 ID 和名称、变更前及当前修订。评审必须携带 `effect`。当前事实满足原操作的效果校验时返回 `expected`。即使名称和有关属性都吻合，也无法据此认定资源由这次请求创建。核实只解除占用，不认领资源。
 

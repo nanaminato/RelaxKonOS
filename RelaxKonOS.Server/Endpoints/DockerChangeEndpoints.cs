@@ -82,7 +82,10 @@ internal static class DockerChangeEndpoints
             var journal = services.GetRequiredService<DockerChangeJournal<TChange, TSnapshot>>();
             var clock = services.GetRequiredService<TimeProvider>();
             long Now() => clock.GetUtcNow().ToUnixTimeSeconds();
+            bool DriverAllowed() => change is not DockerVolumeChange volume ||
+                VolumeSnapshot.Permitted(volume, services.GetRequiredService<IConfiguration>());
             async Task<bool> Current(CancellationToken token) =>
+                DriverAllowed() &&
                 (await policies.AuthorizeAsync(context.User, null, DockerInventoryEndpoints.ManagePolicy)).Succeeded &&
                 await scopes.CreateAsync(context.User, ObservationPolicy.Docker, token) == scope &&
                 await authorize(scope, token) == grant;
@@ -108,6 +111,7 @@ internal static class DockerChangeEndpoints
                     if (!DockerChangeProof<TChange>.Authorized(grant, commit.Review, Now())) return Conflict();
                 }
 
+                if (!DriverAllowed()) return DockerEndpoints.Problem("docker.validation_failed", 400);
                 using var engine = LocalDockerInventoryReader.Open(grant.Endpoint, trackProcess: commit != null);
                 if (change is DockerProxyChange) engine.Proxy = services.GetRequiredService<DockerProxyService>();
                 if (change is DockerEngineChange) engine.Lifecycle = services.GetRequiredService<DockerEngineControlService>();

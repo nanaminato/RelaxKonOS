@@ -335,6 +335,8 @@ Server MVC（`AddControllers().AddJsonOptions`）与 SignalR（`AddSignalR().Add
 | POST | `/api/v1.0/docker/compose/projects/{name}/{action}/review` | start/stop/restart/delete，无请求体 | `DockerStackActionReview`，禁止缓存 | JWT |
 | POST | `/api/v1.0/docker/compose/projects/{name}/{action}/apply` | `DockerStackActionRequest` 和 `Idempotency-Key` | `202` + `DockerStackOperationDto` | JWT |
 
+独立卷评审请求的 `driver` 必填，创建和删除均按原值签发与核对。默认驱动为 `local`，插件别名须由宿主在 `Docker:StandaloneVolumeDrivers` 中显式允许。别名最长 128 个 ASCII 字符，可带一个冒号分隔的标签，两段均以字母或数字开头，其余仅允许字母、数字、点、下划线和连字符。`local` 保留，不接受其他大小写和标签变体。插件卷须同时通过引擎的驱动、卷列表及详情检查。创建返回 201 后按名称回读，校验本次实例标签、驱动和作用域，再用创建时间、挂载点、标签等稳定字段核对结果。卷列表有警告或详情不一致时不能认定操作成功。未知结果按原操作号回查，禁止重发写请求。
+
 Compose 编排的**每个变更都是持久操作，不是同步结果**（`compose/drafts/apply`、`compose/projects/{name}/{action}/apply`、`stack-operations/{id}/cancel` 均返回 `202` 与操作记录）：
 
 - 操作由 `DockerStackOperationCoordinator` 在 HTTP 请求之外执行，记录落在宿主 `stack-operations.json`（`DockerCompose:DataDirectory`，与 Compose 源同目录，原子写）。手机断开、App 被回收或服务端重启后，结果仍可从 `stack-operations/{id}` 或项目历史读到。

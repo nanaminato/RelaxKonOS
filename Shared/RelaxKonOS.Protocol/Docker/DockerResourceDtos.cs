@@ -95,6 +95,12 @@ public sealed record DockerNetworkCreateRequest(string Name, string Driver);
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed record DockerVolumeChange(string Name, string Driver, string Action, IReadOnlyList<string>? Labels = null)
 {
+    // An installed Engine plugin alias, optionally with a tag. Never a registry URL or a driver option.
+    public static bool ValidDriver(string? value) =>
+        value is { Length: > 0 and <= 128 } &&
+        (value == "local" || !value.Split(':')[0].Equals("local", StringComparison.OrdinalIgnoreCase) &&
+            System.Text.RegularExpressions.Regex.IsMatch(value, @"\A[a-zA-Z0-9][a-zA-Z0-9_.-]*(?::[a-zA-Z0-9][a-zA-Z0-9_.-]*)?\z"));
+
     public bool Matches(DockerVolumeChange? other) =>
         other is not null && Name == other.Name && Driver == other.Driver && Action == other.Action &&
         (Labels ?? []).SequenceEqual(other.Labels ?? []);
