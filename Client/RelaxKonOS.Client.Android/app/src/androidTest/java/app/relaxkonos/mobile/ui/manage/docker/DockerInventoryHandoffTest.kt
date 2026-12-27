@@ -8,6 +8,10 @@ import app.relaxkonos.mobile.core.auth.AuthSession
 import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.core.net.AuthTokens
 import app.relaxkonos.mobile.core.net.DockerInventory
+import app.relaxkonos.mobile.core.net.DockerImageArchive
+import app.relaxkonos.mobile.core.net.DockerResourceAction
+import app.relaxkonos.mobile.core.net.DockerResourceChange
+import app.relaxkonos.mobile.core.net.exportedImageFixture
 import app.relaxkonos.mobile.core.net.LoginSession
 import app.relaxkonos.mobile.core.net.RelaxKonGateway
 import app.relaxkonos.mobile.core.net.ServerCapabilities
@@ -134,6 +138,15 @@ class DockerInventoryHandoffTest {
             rule.onNodeWithText(app.getString(R.string.common_close)).performClick()
             rule.waitForIdle()
         }
+        val archive = if (args.getString("dockerTabletArchive") == "true") {
+            val fixture = DockerImageArchive.read(exportedImageFixture().inputStream())
+            val request = DockerResourceChange(DockerResourceAction.ImportImage, archive = fixture)
+            val result = runBlocking { gateway.dockerImportReview(address, ticket, request) }
+            check(result is ApiResult.Success && result.value.matches(request)) { "Archive review failed" }
+            val missing = runBlocking { gateway.dockerExport(address, ticket, fixture.imageId) }
+            check(missing is ApiResult.Problem && missing.status == 404) { "Review loaded an image" }
+            request
+        } else null
         val action = DockerEngineAction.Restart
         val accepted = runBlocking { gateway.dockerEngineReview(address, ticket, action) }
         check(accepted is ApiResult.Success && accepted.value.action == action && accepted.value.current()) {
@@ -153,6 +166,12 @@ class DockerInventoryHandoffTest {
             val name = hasText(resource.name, substring = true)
             list.performScrollToNode(name)
             check(rule.onAllNodes(name).fetchSemanticsNodes().isNotEmpty())
+        }
+        if (archive != null) {
+            val refused = runBlocking { gateway.dockerImportReview(address, ticket, archive) }
+            check(refused is ApiResult.Problem && refused.status == 403) { "Lost controller may review an import" }
+            val deniedExport = runBlocking { gateway.dockerExport(address, ticket, requireNotNull(archive.archive).imageId) }
+            check(deniedExport is ApiResult.Problem && deniedExport.status == 403) { "Lost controller may export" }
         }
         val denied = runBlocking { gateway.dockerEngineReview(address, ticket, action) }
         check(denied is ApiResult.Problem && denied.status == 403) { "Observer review was not denied" }

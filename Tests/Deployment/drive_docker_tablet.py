@@ -16,11 +16,13 @@ def exercise(adb, transport, address, send, output):
         raise RuntimeError("Expected the acceptance tablet")
     ticket = secrets.token_hex(32)
     send(ticket + "\n")
-    project_arg = ""
+    scenario_arg = ""
     for line in output:
+        if line.strip() == "Tablet archive":
+            scenario_arg = "-e dockerTabletArchive true "
         project = re.fullmatch(r"Tablet project (rktablet[0-9a-f]{24})", line.strip())
         if project:
-            project_arg = "-e dockerTabletProject " + project.group(1) + " "
+            scenario_arg = "-e dockerTabletProject " + project.group(1) + " "
         match = re.fullmatch(r"Tablet endpoint (\d+) ([0-9a-f]{64}) (\d+ \d+ \d+ \d+)", line.strip())
         if match:
             break
@@ -36,7 +38,7 @@ def exercise(adb, transport, address, send, output):
     try:
         result = shell(f"am instrument --user 0 -w -e class {target} -e dockerTabletEndpoint https://{address}:{port} "
                        f"-e dockerTabletPin {pin} -e dockerTabletCounts {counts} "
-                       f"{project_arg}{package}.test/androidx.test.runner.AndroidJUnitRunner", timeout=115)
+                       f"{scenario_arg}{package}.test/androidx.test.runner.AndroidJUnitRunner", timeout=115)
         if b"OK (1 test)" not in result:
             for row in result.decode(errors="replace").splitlines():
                 # Only report the exception class and our source locations.
