@@ -5,7 +5,8 @@
 param(
     [Parameter(Mandatory)][ValidatePattern('^rki-[0-9a-f]{32}$')][string]$ExpectedInstallationId,
     [switch]$ExerciseManagement,
-    [switch]$CheckNativeWebServer,
+    [string]$NativeNginxArchive,
+    [switch]$ConfirmNativePurgeAndReinstall,
     [switch]$ConfirmPurgeAndReinstall,
     [string]$BundlePath,
     [switch]$ConfirmMachineChanges
@@ -37,9 +38,12 @@ function Assert-FixtureServer {
 }
 $initialPid = Assert-FixtureServer
 if (Get-SmbShare | Where-Object { -not $_.Special }) { throw 'Expected no ordinary shares.' }
-if ($ConfirmPurgeAndReinstall) {
-    if (!$ExerciseManagement -or !$BundlePath -or $record.installRoot -ne "$env:ProgramFiles\RelaxKonOS") {
-        throw 'Purge requires the default system roots, management test and matching extracted bundle.'
+if ($ConfirmNativePurgeAndReinstall -and (!$NativeNginxArchive -or $ExerciseManagement -or $ConfirmPurgeAndReinstall)) {
+    throw 'Independent Nginx purge requires the archive and a separate ordinary-account run.'
+}
+if ($ConfirmPurgeAndReinstall -or $ConfirmNativePurgeAndReinstall) {
+    if (($ConfirmPurgeAndReinstall -and !$ExerciseManagement) -or !$BundlePath -or $record.installRoot -ne "$env:ProgramFiles\RelaxKonOS") {
+        throw 'Purge requires the default system roots and matching extracted bundle.'
     }
     $BundlePath = (Get-Item -LiteralPath $BundlePath).FullName
     $installer = Join-Path $BundlePath 'deployment\bootstrap\Install-RelaxKonOS.ps1'
@@ -259,33 +263,20 @@ function Assert-DetachedShare {
     }
 }
 
-# Reuse the disposable ordinary account and the verified local listener.
-# Windows system services cannot inspect a different user's Nginx with the Linux Helper.
-function Assert-NativeWebServerBoundary {
-    $native = 'webservers/native'
-    $unknown = "$native/ni_" + ('0' * 64)
-    $inventory = Invoke-FixtureRequest $native
-    $fresh = Invoke-FixtureRequest "$native/discover" @{}
-    foreach ($sample in @($inventory, $fresh)) {
-        if ($sample.summary.outcome -cne 'unavailable' -or $null -eq $sample.items -or
-            $sample.items.Count -ne 0 -or $sample.summary.sources.Count -ne 1 -or
-            $sample.summary.sources[0].issues[0].code -cne 'nginx.inventory_unavailable') {
-            throw 'Expected unavailable native Nginx evidence, without a successful empty inventory.'
-        }
-    }
-    Invoke-FixtureRequest $unknown $null 503
-    Invoke-FixtureRequest "$unknown/sites" $null 503
-    Invoke-FixtureRequest "$native/?path=nginx.conf" $null 400
-    $legacy = 'webservers/retired-check/sites'
-    Invoke-FixtureRequest $legacy $null 404
-    Invoke-FixtureRequest $legacy @{name='retired-check'} 404
-    Invoke-FixtureRequest "$legacy/absent" @{expectedUpdatedAt='2000-01-01T00:00:00Z'} 404 -Delete
-    Write-Output 'PASS WindowsSystem unavailable native Nginx, no-store, instance and sites 503, three retired routes 404.'
-}
-
 function Invoke-ShareChecks([pscredential]$Credential) {
-    if ($CheckNativeWebServer) { Invoke-FixtureRequest 'webservers/native' $null 401 }
+    if ($NativeNginxArchive) { Invoke-FixtureRequest 'webservers/native' $null 401 }
     $refresh = Connect-FixtureUser
+    if ($ConfirmNativePurgeAndReinstall) {
+        try {
+            & "$PSScriptRoot\WindowsNativeNginxAcceptance.ps1" -Archive $NativeNginxArchive
+        } finally {
+            if ($headers.Authorization -and (Test-Path -LiteralPath "$env:ProgramData\RelaxKonOS\install-state.json") -and
+                (Get-Content -Raw -LiteralPath "$env:ProgramData\RelaxKonOS\install-state.json" | ConvertFrom-Json).installationId -ceq $ExpectedInstallationId) {
+                Invoke-FixtureRequest 'auth/logout' @{refreshToken=$refresh} 204
+            }
+        }
+        return
+    }
     $initial = Invoke-FixtureRequest "$smb/shares"
     if ($initial.summary.outcome -ne 'complete' -or $initial.items.Count -ne 0) {
         throw "Expected a complete empty inventory $($initial.summary.outcome)"
@@ -299,7 +290,9 @@ function Invoke-ShareChecks([pscredential]$Credential) {
     $receipts = [Collections.Generic.List[object]]::new()
     $fixture = New-Item -ItemType Directory -Path $directory
     try {
-        if ($CheckNativeWebServer) { Assert-NativeWebServerBoundary }
+        if ($NativeNginxArchive) {
+            & "$PSScriptRoot\WindowsNativeNginxAcceptance.ps1" -Archive $NativeNginxArchive
+        }
         $acl = Get-Acl -LiteralPath $directory
         $acl.SetAccessRuleProtection($true, $false)
         foreach ($id in @($account.SID, [Security.Principal.WindowsIdentity]::GetCurrent().User) | Select-Object -Unique) {

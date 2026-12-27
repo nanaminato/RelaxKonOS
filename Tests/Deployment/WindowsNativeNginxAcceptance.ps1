@@ -1,0 +1,258 @@
+#requires -Version 7.4
+#requires -RunAsAdministrator
+# Called only by WindowsSmbServiceAcceptance.ps1 after verifying the loopback
+# listener and authenticating the disposable Windows account.
+param([Parameter(Mandatory)][string]$Archive)
+$ErrorActionPreference = 'Stop'
+$native = 'webservers/native'
+$homePath = 'C:\nginx'
+$exe = "$homePath\nginx.exe"
+$master = $null
+if (!(Get-Command Invoke-FixtureRequest -CommandType Function -ErrorAction SilentlyContinue) -or
+    !$ConfirmMachineChanges -or !$headers.Authorization -or
+    (Test-Path -LiteralPath $homePath) -or (Get-Process nginx -ErrorAction SilentlyContinue) -or
+    (Get-Service nginx -ErrorAction SilentlyContinue)) { throw 'Expected the clean, authenticated fixture.' }
+function Assert-EmptyNginx {
+    $inventory = Invoke-FixtureRequest $native
+    if ($inventory.summary.outcome -cne 'complete' -or $null -eq $inventory.items -or $inventory.items.Count) {
+        throw "Empty Nginx inventory not confirmed $($inventory.summary.outcome) $($inventory.summary.sources.issues.code)"
+    }
+}
+function Read-NativeSites([string]$ExpectedName) {
+    $inventory = Invoke-FixtureRequest "$native/discover" @{}
+    $instance = $inventory.items[0]
+    if ($inventory.summary.outcome -cne 'complete' -or $inventory.items.Count -ne 1 -or
+        $instance.processState -cne 'running' -or $instance.sources -notcontains 'MasterProcess' -or
+        $instance.instanceRef -cnotmatch '^ni_[0-9a-f]{64}$') {
+        throw "Master evidence missing $($inventory.summary.outcome) $($inventory.summary.sources.issues.code) $($instance.processState)"
+    }
+    $result = Invoke-FixtureRequest "$native/$($instance.instanceRef)/sites"
+    if ($result.summary.outcome -cne 'complete' -or !$result.revision -or $result.items.Count -ne 2 -or
+        $result.items[1].names[0].value -cne $ExpectedName -or !$result.items[1].names[0].isIncluded -or
+        $result.items[1].listeners[0].value -cne "127.0.0.1:$listenPort" -or
+        $result.createTargetRef -or (ConvertTo-Json $result -Depth 16) -match 'C:|nginx\.conf\b|site\.conf\b|name\.conf\b|probe-body') {
+        throw "Unexpected native projection $($result.summary.outcome) count=$($result.items.Count) included=$($result.items[1].names[0].isIncluded) revision=$([bool]$result.revision)"
+    }
+    foreach ($row in $result.items) {
+        if ($row.revision -cne $result.revision -or $row.PSObject.Properties.Name -cnotcontains 'certificate' -or
+            $null -ne $row.certificate -or $row.roots.Count -ne 1 -or $null -ne $row.roots[0].value -or
+            @($row.actions | Where-Object { $_.action -ne 'read' -and $_.availability -eq 'allowed' }).Count) {
+            throw 'Unexpected disclosure or edit grant.'
+        }
+    }
+    return @{Ref=$instance.instanceRef;Revision=$result.revision}
+}
+function Assert-Route([string]$Domain, [string]$Body) {
+    for ($try = 0; $try -lt 50; $try++) {
+        try {
+            $response = Invoke-WebRequest -NoProxy -TimeoutSec 2 -MaximumRedirection 0 -Uri "http://127.0.0.1:$listenPort/" -Headers @{Host=$Domain}
+            if ([Text.Encoding]::ASCII.GetString($response.RawContentStream.ToArray()) -ceq $Body) { return }
+        } catch [System.Net.Http.HttpRequestException] {}
+        Start-Sleep -Milliseconds 100
+    }
+    throw "Route did not converge for $Domain"
+}
+Assert-EmptyNginx
+$unknown = "$native/ni_" + ('0' * 64)
+Invoke-FixtureRequest $unknown $null 404
+Invoke-FixtureRequest "$unknown/sites" $null 404
+Invoke-FixtureRequest "$native/?path=nginx.conf" $null 400
+$legacy = 'webservers/retired-check/sites'
+Invoke-FixtureRequest $legacy $null 404
+Invoke-FixtureRequest $legacy @{name='retired-check'} 404
+Invoke-FixtureRequest "$legacy/absent" @{expectedUpdatedAt='2000-01-01T00:00:00Z'} 404 -Delete
+Write-Output 'PASS empty WindowsSystem inventory, no-store, path rejection and three retired routes.'
+$lease = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
+$lease.Start()
+$listenPort = $lease.LocalEndpoint.Port
+$zip = [IO.File]::OpenRead($Archive)
+try {
+    if ((Get-FileHash -InputStream $zip).Hash -ne 'c6ee35edb0a861063323f709192ae50d1eefaf2ea7d00678bd2b22d8542dc61e') {
+        throw 'Unpinned archive.'
+    }
+    $zip.Position = 0
+    $archiveFile = [IO.Compression.ZipArchive]::new($zip, [IO.Compression.ZipArchiveMode]::Read, $true)
+    $folder = New-Item -ItemType Directory -Path $homePath
+    $acl = [Security.AccessControl.DirectorySecurity]::new()
+    $acl.SetAccessRuleProtection($true,$false)
+    $acl.SetOwner([Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))
+    foreach ($trustee in 'S-1-5-18','S-1-5-32-544') {
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+            [Security.Principal.SecurityIdentifier]::new($trustee),'FullControl','ContainerInherit,ObjectInherit','None','Allow'))
+    }
+    Set-Acl -LiteralPath $homePath -AclObject $acl
+    [IO.Compression.ZipFileExtensions]::ExtractToFile($archiveFile.GetEntry('nginx-1.30.6/nginx.exe'), $exe)
+    New-Item -Path "$homePath\conf","$homePath\logs","$homePath\temp" -ItemType Directory | Out-Null
+    $site = "$homePath\conf\name.conf"
+    $snippet = "$homePath\conf\site.conf"
+    $config = "$homePath\conf\nginx.conf"
+    $pidFile = "$homePath\logs\nginx.pid"
+    $arguments = @('-p','C:/nginx/','-c','conf/nginx.conf')
+    $inline = "server { listen 127.0.0.1:$listenPort; server_name fallback.example.test; root C:/nginx/private; return 200 fallback; }"
+    [IO.File]::WriteAllText($config, "worker_processes 1; events {} http { $inline include site.conf; }")
+    [IO.File]::WriteAllText($snippet, "server { listen 127.0.0.1:$listenPort; include name.conf; root C:/nginx/private; return 200 probe-body; }")
+    $initial = 'server_name first.example.test;'
+    [IO.File]::WriteAllText($site, $initial)
+    $lease.Stop()
+    $validation = & $exe @arguments -t 2>&1
+    if ($LASTEXITCODE) { throw "Test nginx -t failed $validation" }
+    $master = Start-Process -WindowStyle Hidden -WorkingDirectory $homePath -FilePath $exe -ArgumentList $arguments -PassThru
+    for ($attempt = 0; $attempt -lt 70; $attempt++) {
+        if ($master.HasExited) { throw "Test master stopped with $($master.ExitCode)." }
+        if ((Test-Path -LiteralPath $pidFile) -and [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners().Where({
+            $_.Address.Equals([Net.IPAddress]::Loopback) -and $_.Port -eq $listenPort
+        }).Count) { break }
+        Start-Sleep -Milliseconds 100
+    }
+    if ($attempt -eq 70) { throw 'Missing loopback listener.' }
+    Assert-Route 'first.example.test' 'probe-body'
+    if ($master.HasExited -or [int](Get-Content -LiteralPath $pidFile) -ne $master.Id) { throw 'Unexpected master.' }
+    $observed = Read-NativeSites 'first.example.test'
+    [IO.File]::WriteAllText($site, $initial.Replace('first.example.test','next.example.test'))
+    $changed = Read-NativeSites 'next.example.test'
+    if ($observed.Ref -cne $changed.Ref -or $observed.Revision -ceq $changed.Revision) { throw 'Stale revision.' }
+    Assert-Route 'first.example.test' 'probe-body'
+    Assert-Route 'next.example.test' 'fallback'
+    & $exe @arguments -s reload
+    if ($LASTEXITCODE) { throw 'Reload failed.' }
+    Assert-Route 'next.example.test' 'probe-body'
+    Assert-Route 'first.example.test' 'fallback'
+    if ((Read-NativeSites 'next.example.test').Revision -cne $changed.Revision -or $master.HasExited) { throw 'Reload drift.' }
+    Write-Output 'PASS two unregistered sites, included name changed on disk before traffic, stable master and redacted reads after reload.'
+    $saved = [IO.File]::ReadAllBytes($pidFile)
+    try {
+        [IO.File]::WriteAllText($pidFile, [string]$PID)
+        $bad = Invoke-FixtureRequest $native
+        if ($bad.summary.outcome -cne 'unavailable' -or $bad.items.Count -or
+            $bad.summary.sources.issues.code -notcontains 'nginx.process_unverified') { throw 'Trusted unrelated PID.' }
+        Invoke-FixtureRequest "$native/$($observed.Ref)/sites" $null 503
+    } finally { [IO.File]::WriteAllBytes($pidFile, $saved) }
+    [IO.File]::WriteAllText("$homePath\outside.conf", $initial.Replace('first.example.test','forbidden.example.test'))
+    $savedSnippet = [IO.File]::ReadAllText($snippet)
+    [IO.File]::WriteAllText($snippet, 'include ../outside.conf;')
+    $gap = Invoke-FixtureRequest "$native/$($observed.Ref)/sites"
+    if ($gap.summary.outcome -cne 'partial' -or $gap.items.Count -ne 1 -or $gap.revision -or
+        (ConvertTo-Json $gap -Depth 16) -match 'forbidden.example.test|outside.conf') { throw 'Escaped the config tree.' }
+    [IO.File]::WriteAllText($snippet, $savedSnippet)
+    if ((Read-NativeSites 'next.example.test').Revision -cne $changed.Revision) { throw 'Restored config changed.' }
+    Assert-Route 'next.example.test' 'probe-body'
+    Write-Output 'PASS mismatched PID denied, out-of-root include partial without revision, restored original view and traffic.'
+    if ($ConfirmNativePurgeAndReinstall) {
+        if ($initialPid -ne (Assert-FixtureServer) -or $master.HasExited) { throw 'Unexpected process change.' }
+        $files = @($exe, $site, $snippet, $config, $pidFile)
+        $hashes = (Get-FileHash -LiteralPath $files).Hash
+        $rights = (Get-Acl -LiteralPath $homePath).Sddl
+        $beforeInstall = Get-Content -Raw -LiteralPath "$env:ProgramData\RelaxKonOS\install-state.json" | ConvertFrom-Json
+        if ($beforeInstall.installationId -cne $ExpectedInstallationId) { throw 'Installation changed.' }
+        $options = @{ Mode='windowsSystem'; Language='en-US'; NonInteractive=$true; InstallRoot=$record.installRoot
+            DataRoot=$record.dataRoot; ExpectedInstallationId=$ExpectedInstallationId }
+        $lines = @(& $uninstaller @options -RemoveData -ConfirmRemoveData *>&1 |
+            Where-Object { "$_".StartsWith('uninstall-execution ') })
+        if ($lines.Count -ne 1) { throw 'Missing purge receipt.' }
+        $receipt = "$($lines[0])".Substring('uninstall-execution '.Length) | ConvertFrom-Json
+        if (!$receipt.succeeded -or $receipt.failed.Count -or $receipt.notExecuted.Count -or
+            $receipt.completed[-1].targetId -ne 'platform.data' -or (Test-Path -LiteralPath $record.installRoot) -or
+            (Test-Path -LiteralPath $record.dataRoot) -or (Get-Service -Name 'RelaxKonOS*')) { throw 'Incomplete purge.' }
+        function Assert-IndependentNginx {
+            if ($master.HasExited -or $master.Id -ne [int](Get-Content -LiteralPath $pidFile) -or
+                (Get-Acl -LiteralPath $homePath).Sddl -cne $rights -or
+                ((Get-FileHash -LiteralPath $files).Hash -join ',') -cne ($hashes -join ',')) {
+                throw 'Independent Nginx changed.'
+            }
+            Assert-Route 'first.example.test' 'fallback'
+            Assert-Route 'next.example.test' 'probe-body'
+        }
+        Assert-IndependentNginx
+        Write-Output "PASS $($receipt.planId) purged $($receipt.completed.Count) steps, independent master $($master.Id), ACL, five files and both routes intact."
+        & $installer -Mode windowsSystem -Language en-US -NonInteractive -BundlePath $BundlePath -ServerPort $port -NetworkProfile local -CertificateMode none -GuardianEnabled true -AutoStart true *> $null
+        $fresh = Get-Content -Raw -LiteralPath "$env:ProgramData\RelaxKonOS\install-state.json" | ConvertFrom-Json
+        if (!$fresh.installed -or $fresh.mode -cne 'windowsSystem' -or $fresh.version -cne $record.version -or
+            $fresh.installationId -cnotmatch '^rki-[0-9a-f]{32}$' -or $fresh.installationId -eq $ExpectedInstallationId -or
+            $fresh.listenUrl -cne $record.listenUrl) { throw 'Unexpected fresh installation.' }
+        $null = Assert-FixtureServer
+        Assert-IndependentNginx
+        Write-Output "PASS new installation $($fresh.installationId), independent Nginx unchanged."
+        Invoke-FixtureRequest $native $null 401
+        $newRefresh = Connect-FixtureUser 'Nginx after platform purge'
+        try {
+            $freshSites = Read-NativeSites 'next.example.test'
+            if ($freshSites.Ref -ceq $observed.Ref) { throw 'Old instance reference reused.' }
+            Invoke-FixtureRequest "$native/$($observed.Ref)/sites" $null 404
+            Write-Output 'PASS former session and reference refused, two sites rediscovered on the new installation.'
+        } finally {
+            Invoke-FixtureRequest 'auth/logout' @{refreshToken=$newRefresh} 204
+            $headers.Clear()
+        }
+        return
+    }
+    $otherConfig = "$homePath\conf\other.conf"
+    $otherPid = "$homePath\logs\other.pid"
+    $extraArgs = @('-p','C:/nginx/','-c','conf/other.conf')
+    [IO.File]::WriteAllText($otherConfig, 'pid logs/other.pid; worker_processes 1; events {} http {}')
+    $other = Start-Process -FilePath $exe -WindowStyle Hidden -WorkingDirectory $homePath -ArgumentList $extraArgs -PassThru
+    try {
+        for ($i = 0; $i -lt 50 -and !(Test-Path -LiteralPath $otherPid); $i++) { Start-Sleep -Milliseconds 100 }
+        if ($other.HasExited -or [int](Get-Content -LiteralPath $otherPid) -ne $other.Id) { throw 'Missing second master.' }
+        $partial = Invoke-FixtureRequest $native
+        if ($partial.summary.outcome -cne 'partial' -or $partial.items.Count -ne 1 -or
+            $partial.items[0].instanceRef -cne $observed.Ref -or $partial.summary.sources.issues.code -notcontains 'nginx.process_unverified') {
+            throw 'Unmatched second master silently omitted.'
+        }
+        $incomplete = Invoke-FixtureRequest "$native/$($observed.Ref)/sites"
+        if ($incomplete.summary.outcome -cne 'partial' -or $incomplete.revision -or $incomplete.items.Count -ne 2) {
+            throw 'Incomplete inventory exposed a revision.'
+        }
+        Invoke-FixtureRequest "$unknown/sites" $null 503
+        Assert-Route 'next.example.test' 'probe-body'
+    } finally {
+        if (!$other.HasExited) {
+            if ($other.Path -ne $exe -or [int](Get-Content -LiteralPath $otherPid) -ne $other.Id) { throw 'Unverified second master.' }
+            & $exe @extraArgs -s quit
+            if ($LASTEXITCODE -or !$other.WaitForExit(15000)) { throw 'Second master did not stop.' }
+        }
+    }
+    if ((Read-NativeSites 'next.example.test').Revision -cne $changed.Revision) { throw 'Second master affected the first.' }
+    Write-Output 'PASS second unmatched master from same binary blocked full coverage, existing sites retained without revision.'
+    & $exe @arguments -s quit
+    if ($LASTEXITCODE -or !$master.WaitForExit(15000)) { throw 'First master did not stop.' }
+    $unresolved = Invoke-FixtureRequest $native
+    if ($unresolved.summary.outcome -cne 'unavailable' -or $unresolved.items.Count) { throw 'Missing launch evidence treated as empty.' }
+    $definition = '"C:\nginx\nginx.exe" -p C:/nginx/ -c conf/nginx.conf'
+    $registration = New-Service -Name nginx -BinaryPathName $definition -StartupType Disabled
+    try {
+        $stopped = Invoke-FixtureRequest $native
+        if ($stopped.summary.outcome -cne 'complete' -or $stopped.items.Count -ne 1 -or
+            $stopped.items[0].processState -cne 'stopped' -or $stopped.items[0].sources -notcontains 'StoppedService') {
+            throw "Missing stopped service evidence $($stopped.summary.outcome) $($stopped.summary.sources.issues.code)"
+        }
+        Invoke-FixtureRequest "$native/$($observed.Ref)/sites" $null 404
+        $disk = Invoke-FixtureRequest "$native/$($stopped.items[0].instanceRef)/sites"
+        if ($disk.items.Count -ne 2 -or !$disk.revision -or $disk.items[1].names[0].value -cne 'next.example.test' -or
+            (Get-Process nginx -ErrorAction SilentlyContinue)) { throw 'Stopped definition did not resolve from disk.' }
+        Write-Output 'PASS absent launch evidence unavailable, stopped SCM definition verified, stale running reference refused.'
+    } finally {
+        $currentService = Get-CimInstance Win32_Service -Filter "Name='nginx'"
+        if ($currentService.PathName -cne $definition -or $currentService.State -ne 'Stopped') { throw 'Test registration changed.' }
+        Remove-Service -InputObject $registration
+        $registration.Dispose()
+        if (Get-Service nginx -ErrorAction SilentlyContinue) { throw 'Test service remains.' }
+    }
+} finally {
+    $lease.Stop()
+    if ($archiveFile) { $archiveFile.Dispose() }
+    $zip.Dispose()
+    if ($master -and !$master.HasExited) {
+        if ([int](Get-Content -LiteralPath $pidFile) -ne $master.Id -or $master.Path -ne $exe) { throw 'Master identity changed.' }
+        & $exe @arguments -s quit
+        if ($LASTEXITCODE -or !$master.WaitForExit(15000)) { throw 'Test master did not stop.' }
+    }
+    if ($folder) {
+        $actual = (Resolve-Path -LiteralPath $folder.FullName).ProviderPath
+        if ($actual -cne 'C:\nginx' -or (Get-Process nginx -ErrorAction SilentlyContinue) -or
+            ((Get-Item -LiteralPath $actual).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            (Get-ChildItem -LiteralPath $actual -Recurse -Force -Attributes ReparsePoint)) { throw 'Unexpected fixture state.' }
+        Remove-Item -LiteralPath $actual -Recurse -Force
+    }
+}
+Assert-EmptyNginx
+Write-Output 'PASS independent test Nginx stopped and removed, inventory empty again.'
