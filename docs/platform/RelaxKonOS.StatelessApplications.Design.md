@@ -148,10 +148,10 @@ sequenceDiagram
 
 [系统版订阅调度](../proxy/recovery.md#在线与停服执行器交接)在前后两个时段的执行者发生变化时调用通用协调器。SubscriptionSlotHandoff 在当前授权和宿主排他锁的范围内为单个时段实现 ITaskHandoffHost。SQLite 写事务冻结并发领取，核对终态和目标条件，登记并回读本次唯一领取。核对失败时回滚，提交前不下载。这里的下一次触发指当前已经到期的时段，交接不修改系统定时器。授权和领取不通过远程请求转移。已删除未接入的通用任务列表及交接路由声明。
 
-下图中订阅调度仅走交接分支。其余任务域仍由各自执行器处理。证书续期和数据库备份使用宿主排他锁，凭据到期与 Guardian 由独立服务承担。Guardian 停服事件由 Core 接回后合并。
+下图中订阅与 PostgreSQL 备份调度使用交接分支。备份以实例为任务标识，Host 在获取当前策略并通过安装队列准入后，用安装操作号在 SQLite 写事务内预留。执行者变化时，`PostgreSqlBackupHandoff` 核对上一操作、到期时间、占位和最新执行者，通过才提交。它不切换系统计时器，也不在安装队列的锁内请求 Helper。其余任务域仍由各自执行器处理。证书续期和数据库备份使用宿主排他锁，凭据到期与 Guardian 由独立服务承担。Guardian 停服事件由 Core 接回后合并。
 
 - **安全强制约束**。协议要求凭据到期任务标记为强制执行。`SecurityMandatory == true` 的任务（如 `ProxyCredentialExpiry`）不能声明已暂停，协调器在冻结前拒绝暂停请求。普通任务暂停需要冻结成功且上一批已结案。冻结后发现未结案时尝试恢复原执行者。交接请求只允许切换到不同执行者或明确暂停。
-- **SQLite 槽位去重**：表 `p4_task_claims` 以 `(TaskId, SlotUtc)` 为复合主键（`OperationId` 唯一，`State ∈ {Pending, Completed, Failed}`），通过 `INSERT OR IGNORE` 原子领取槽位，在保留该表时防止重复领取。生产订阅调度使用该表，PostgreSQL 备份另用 db_backup_claims。[自动备份调度](../applications/RelaxKonOS.DatabaseManager.Design.md)在同一写语句中检查同实例旧记录和领取新时段。未决或已完成但摘要格式无效时，替换策略也不能绕过检查。显式清空后不会保留旧时段记录。
+- **SQLite 槽位去重**：表 `p4_task_claims` 以 `(TaskId, SlotUtc)` 为复合主键（`OperationId` 唯一，`State ∈ {Pending, Completed, Failed}`），通过 `INSERT OR IGNORE` 原子领取槽位，在保留该表时防止重复领取。生产订阅调度使用该表，PostgreSQL 备份另用 db_backup_claims 记录时段及清单摘要、db_backup_executors 记录实例最近一次领取。[自动备份调度](../applications/RelaxKonOS.DatabaseManager.Design.md)在同一写语句中检查同实例旧记录和领取新时段。未决或已完成但摘要格式无效时，替换策略也不能绕过检查。显式清空后不会保留旧时段记录。
 
 ```mermaid
 stateDiagram-v2

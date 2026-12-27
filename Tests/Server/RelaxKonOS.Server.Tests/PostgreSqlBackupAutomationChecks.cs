@@ -105,27 +105,62 @@ internal static class PostgreSqlBackupAutomationChecks
             Check(await reopened.TickAsync(default) is null && await Claim(policy) is {State:"Completed"} done &&
                 done.ManifestDigest == digest && done.OperationId == first.OperationId,
                 "advanced schedule reconciles verified manifest against original operation after restart");
+            await using var inspection = scopes.CreateAsyncScope();
+            var db = inspection.ServiceProvider.GetRequiredService<RelaxKonOsDbContext>();
+            async Task<bool> Owns(string executor, Guid id) => await db.Database.SqlQuery<int>($"""
+                SELECT 1 AS Value FROM db_backup_executors
+                WHERE InstanceId={state.InstanceId.Value} AND ExecutorId={executor} AND OperationId={id}
+                """).AnyAsync();
+            Check(await Owns("postgresql.core", first.OperationId), "Core owner persists across restart");
+            using var offline = new PostgreSqlBackupScheduler(
+                new PostgreSqlBackupScheduleHost(transport, coordinator, scopes, clock, offline: true),
+                NullLogger<PostgreSqlBackupScheduler>.Instance, clock);
             fail=true;state=state with {BackupSchedule=policy with {Id=Guid.NewGuid()}};
-            var failed=await reopened.TickAsync(default);await Complete(coordinator,failed!.OperationId);
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE TRIGGER change_owner AFTER UPDATE ON db_backup_executors
+                BEGIN UPDATE db_backup_executors SET ExecutorId='postgresql.core'; END;
+                """);
+            var unverified = false;
+            try { await offline.TickAsync(default); }
+            catch (PostgreSqlBackupHostUnavailableException) { unverified = true; }
+            Check(unverified && dispatched.Count == 1 && await Claim(state.BackupSchedule!) == null &&
+                await Owns("postgresql.core", first.OperationId), "failed owner readback rolls back slot and dispatch");
+            await db.Database.ExecuteSqlRawAsync("DROP TRIGGER change_owner");
+            var failed=await offline.TickAsync(default);await Complete(coordinator,failed!.OperationId);
             var again=await reopened.TickAsync(default);
             Check(again!.OperationId==failed.OperationId&&dispatched.Count==2,"failed slot is visible and never bypassed by automatic retries");
             Check(await Claim(state.BackupSchedule!) is {State:"Failed"} failure && failure.OperationId == failed.OperationId,
                 "failed dispatch settles its original claim");
+            Check(await Owns("postgresql.offline", failed.OperationId),
+                "policy replacement transfers ownership, replay from Core does not take it back");
+            fail=false;
+            var resumed = policy with { Id = Guid.NewGuid() };
+            state = state with { BackupSchedule = resumed };
+            var returned = await reopened.TickAsync(default);
+            await Complete(coordinator, returned!.OperationId);
+            Check(await Owns("postgresql.core", returned.OperationId) && dispatched.Count == 3,
+                "Core takes back the next slot after confirmed failure");
+            state = state with { BackupSchedule = resumed with { NextDueAt = clock.Now.AddHours(1),
+                LastOperationId = returned.OperationId, LastOutcome = "database.backup_schedule_verified" },
+                Backups = [current with { Id = returned.OperationId, ManifestHash = digest }] };
+            Check(await offline.TickAsync(default) == null && await Claim(resumed) is { State: "Completed" } &&
+                await Owns("postgresql.core", returned.OperationId), "reconciliation does not transfer ownership");
             var orphan = policy with { Id = Guid.NewGuid() };
             state = state with { BackupSchedule = orphan };
             await using (var scope = scopes.CreateAsyncScope())
                 new PostgreSqlBackupClaimLedger(scope.ServiceProvider.GetRequiredService<RelaxKonOsDbContext>())
                     .TryClaim(orphan.Id,state.InstanceId.Value,orphan.NextDueAt,Guid.NewGuid());
-            Check(await reopened.TickAsync(default) is null && dispatched.Count == 2,
+            Check(await reopened.TickAsync(default) is null && dispatched.Count == 3,
                 "reservation without durable acceptance remains blocked");
             clock.Now = clock.Now.AddHours(24);
             foreach (var changed in new[] { orphan with {NextDueAt = clock.Now}, orphan with {Id = Guid.NewGuid()} })
             {
                 state = state with { BackupSchedule = changed };
                 var blocked = false;
-                try { await reopened.TickAsync(default); }
+                try { await offline.TickAsync(default); }
                 catch (PostgreSqlBackupHostUnavailableException) { blocked = true; }
-                Check(blocked && dispatched.Count == 2 && await Claim(changed) is null,
+                Check(blocked && dispatched.Count == 3 && await Claim(changed) is null &&
+                    await Owns("postgresql.core", returned.OperationId),
                     "unresolved reservation blocks later slots and replacement policies before publication");
             }
             state=state with {PendingOperationId=Guid.NewGuid(),PendingMaintenance=PostgreSqlBackupSchedulePolicy.Request(state.InstanceId.Value,policy).Maintenance};

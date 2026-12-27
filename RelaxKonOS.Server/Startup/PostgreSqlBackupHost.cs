@@ -64,7 +64,9 @@ internal static class PostgreSqlBackupHost
         services.AddSingleton<IInstallationService, PostgreSqlBackupAutomationInstallationService>();
         services.AddSingleton<InstallationOperationStore>();
         services.AddSingleton<InstallationCoordinator>();
-        services.AddSingleton<PostgreSqlBackupScheduleHost>();
+        services.AddSingleton(sp => new PostgreSqlBackupScheduleHost(
+            sp.GetRequiredService<IPrivilegedOperationTransport>(), sp.GetRequiredService<InstallationCoordinator>(),
+            sp.GetRequiredService<IServiceScopeFactory>(), offline: true));
 
         await using var app = builder.Build();
         var provider = app.Services;

@@ -13,7 +13,7 @@ using RelaxKonOS.ServerModule.Database.Contracts;
 namespace RelaxKonOS.Server.Databases;
 
 public sealed class PostgreSqlBackupScheduleHost(IPrivilegedOperationTransport helper, InstallationCoordinator installations,
-    IServiceScopeFactory scopeFactory, TimeProvider? time = null)
+    IServiceScopeFactory scopeFactory, TimeProvider? time = null, bool offline = false)
     : IPostgreSqlBackupScheduleHost, IPostgreSqlBackupLedger
 {
     private const string Actor = "system:postgresql-backup-schedule";
@@ -99,7 +99,8 @@ public sealed class PostgreSqlBackupScheduleHost(IPrivilegedOperationTransport h
             }
             cancellationToken.ThrowIfCancellationRequested();
             return installations.StartScheduledBackup(JsonSerializer.SerializeToElement(request), Actor, key,
-                id => ledger.TryClaim(scheduleId, instance, dueAt, id));
+                id => PostgreSqlBackupHandoff.Reserve(db, instance, current.Schedule, id, offline,
+                    time ?? TimeProvider.System, cancellationToken));
         }
         catch (Exception error) when (error is InstallationException or System.Data.Common.DbException)
         {

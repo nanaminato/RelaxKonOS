@@ -240,6 +240,10 @@ internal sealed class PostgreSqlBackupClaimLedger(RelaxKonOsDbContext db)
             State TEXT NOT NULL CHECK(State IN ('Pending','Completed','Failed')),
             ManifestDigest TEXT,
             PRIMARY KEY(ScheduleId, InstanceId, DueAtUtc));
+        CREATE TABLE IF NOT EXISTS db_backup_executors (
+            InstanceId TEXT NOT NULL PRIMARY KEY,
+            OperationId TEXT NOT NULL UNIQUE REFERENCES db_backup_claims(OperationId),
+            ExecutorId TEXT NOT NULL CHECK(ExecutorId IN ('postgresql.core','postgresql.offline')));
         """, ct);
 
     internal bool TryClaim(Guid scheduleId, Guid instanceId, DateTimeOffset dueAt,
