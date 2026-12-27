@@ -3553,3 +3553,40 @@ Linux 系统版使用独立 PID 和网络命名空间内的 systemd，软件包 
 | database281-live8.log | `6d68e6a0326ae4d867a3f207aba932002bf808353b695d8800fc9408f65bf423` |
 | database281-live9.log | `b828bc91cae660175ef444c39d2a4b4de35ac7bf08da97517d8b4d7ba0b45e9e` |
 | database281-cleanup.log | `f28e29cddc30d96d1c0292f1eaf3d6f73ce0514971c1d1009b31c3f977fdbf1d` |
+
+<a id="database-sql-284"></a>
+
+### 数据库 · 第 283–284 轮 Linux 系统版 SQL 授权与 Windows 桌面端 · 2026-12-28
+
+连接引用和按钮 `b95f90736`，部分结果显示 `c43db0267`，Core 驱动及配置 `7807c7f4a`，实机脚本 `2bdf3a9e9`。本轮更改了共享协议、Core 注册、命令入口及驱动依赖，故每次用完整发布包启动独立的 Core 和配套 Helper。284 版 linux-x64 Server ZIP 的 SHA-256 为 `bbb428c45ea4f13932231314b151e4d1d946417942b8d09194ecf9ed2fef62fb`。
+
+复现步骤见[数据库隔离启动](../../Tests/PostgreSql/README.md)和[封装配置说明](../applications/RelaxKonOS.DatabaseManager.Design.md#配置只读连接)。Ubuntu 24.04 私有 systemd 启动使用真实 PAM、非 root Core、Helper、PostgreSQL 16.16 和 MySQL 8.0.46。网络只含回环接口。Windows 测试进程通过 SSH 私有套接字连接受测 Core。TLS 保护的是 Core 到 SQL 的连接。两次桌面联调均通过，第二次增加了表上限和子级请求检查。宿主受监测服务 PID 未变，已移除本次系统根及上传包副本。
+
+| 应用与模式 | 核验结果 |
+| --- | --- |
+| PostgreSQL，Linux 系统版内置模块 | 授权本地服务与独立登记的回环目标都列出 `public.acceptance`。用相同地址、端口、证书和登录信息换成第二个集群后，原连接读取返回 409，原集群标识无法通过新测试。另行固定第二个标识后读回对象。257 张授权表返回 256 个不同引用，报告 `database.truncated` 和部分覆盖。额外未授权表不可见，子级请求报告不可用。 |
+| MySQL，Linux 系统版内置模块 | 指定原生服务返回 `sample`。同机第二实例的 UUID 无法通过原地址核验。签名吊销列表在隔离系统内实际被请求。测试覆盖 Ubuntu 原生 8.0，不代表受管 8.4。 |
+| 两种引擎，Linux 系统版 | 重跑四实例和平台身份重建基线。两种引擎都拒绝错误密码、错误服务标识、随机凭据引用和不受信任的证书。另一用户的 PostgreSQL 配置不可见，密钥缺失和 MySQL 绑定名称被改时都不提供凭据引用。维护权保持拒绝，主机控制目录未被创建。 |
+| Windows 桌面客户端访问 Linux 系统版 | 实际 AuthSession、SDK、视图模型经 PAM 登录，切换引擎后旧连接清空，分别返回授权表名，撤销测试应用的读取许可后不再显示选择和结果。另用 Avalonia 无头窗口验证三语按钮绑定、无法解密、部分和拒绝状态。未执行桌面整包安装或人工点击。 |
+| 独立数据库包，本机专项 | HTTP 测试验证签名包完整性、上传、计划及应用，安装回执为 `AwaitingRestart`，原宿主健康状态保留。代次切换拒绝旧引用由专项验证。未验证实机独立 ModuleHost 包接管和在线换代。 |
+| 本轮未覆盖 | Linux 个人版及 Windows 两种 Server 安装模式、Android、跨物理主机 SQL、受管维护正向接回、物理断电和整机卸载。Windows 个人版 UAC 复验仍待用户在场。 |
+
+283 版先遇到 PostgreSQL 字符串引号及 Npgsql 认证方式参数问题。284 版初次 MySQL 未启用 TLS，修正证书位置后驱动仍拒绝无法验证的证书链。补充隔离 CA 的签名吊销列表后通过，未降低证书校验级别。失败运行和临时诊断程序不计入通过结果。
+
+本地命令入口为 Server.Tests 的 `--observations-only`、ServerModules 的 `--database-endpoint-boundary` 和 `--module-package-http-checks`，以及 WindowPreviews.Tests 的 `--database-scope-only` 和 `--database-live`。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| database281-base283.log | `b44ee9db125724af9dbc1fbcfa2f9fa78b143ec24255d88f78d840f2d4cac787` |
+| database283-live1.log | `16fb3c857764ac3e018c17435c035c6c6f37a36bd52939b41fcdabf3bc18b5ca` |
+| database283-live2.log | `b4ad7b885f2194fa29383c64ef076b7927096eb89859277519a0d26a46444411` |
+| database284-package.log | `c61b78afdabee02fa8068a51a2a397bb66b3357e459d560a9395d859da79d08a` |
+| database284-driver.log | `660482a285cf4227efac77985c413569ec165ac1a9dde16766005bdf94b3b25d` |
+| database284-desktop.log | `de1579e5f7a0cb482f7d29011cd4b185983dac88120a99c64a2d0d40839d2dc5` |
+| database284-module.log | `57890c8428ef5ace84b7b8f759a904ed58c095e2ea8e530186d108ef1233ee6e` |
+| database284-signed.log | `d42ec378055e76f5f34717135947de02709e6d8faa75fb91243eb2e3cb300aa3` |
+| database284-live2.log | `51d7925da6761446c3531a3ac416ef838d93fd469a5fef5d0ea79f94f80b9148` |
+| database284-probe1.log | `9588cdbfe0ed8cee2cfed420fd8d095fd949148e9588b68b4435111779d57fea` |
+| database284-desktop1.log | `3dff77147a360c4eb960551475e731a8630598b30fd50c4d062c81675e00aa6f` |
+| database284-desktop2.log | `4b76f436e6b0b68dccf85ecca6d925c4c93c0e0ac85da12ddbbc37e8a1fa2917` |
+| database281-cleanup284.log | `f28e29cddc30d96d1c0292f1eaf3d6f73ce0514971c1d1009b31c3f977fdbf1d` |
