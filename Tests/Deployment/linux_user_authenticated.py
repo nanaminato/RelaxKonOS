@@ -196,6 +196,35 @@ for path, body in (
     assert refusal["type"] == "https://relaxkonos.app/problems/privileged-feature-unavailable"
 print("PASS LinuxUser host mode refused all nine Nginx observation, certificate and receipt requests", flush=True)
 
+if sys.argv[4] == "send":
+    # Private stdin supplies a one-time transfer key and destination IDs, never a host key.
+    print("Ready for private transfer destination", flush=True)
+    destination = json.loads(sys.stdin.readline())
+    transit = base64.b64decode(destination["key"], validate=True)
+    source = (work / "recovery.key").read_bytes()
+    assert len(transit) == len(source) == 32 and transit != source
+    ids = [str(uuid.UUID(value)) for value in (os.environ["BusinessRecovery__HostId"],
+           os.environ[f"BusinessRecovery__Subjects__Linux__{os.getuid()}__SubjectId"],
+           destination["destination"], destination["recipient"])]
+    path = "browser/bookmarks"
+    assert not api(path)
+    for i in range(3):
+        api(path, "POST", dict(title=f"Source {i}", url=f"https://cross.example.test/{i}"), 201)
+    api("browser/history", "POST", dict(title="Private", url="https://private.example.test/"), 201)
+    sealed = api(path + "/backup", "POST")["data"]
+    backup = base64.b64decode(sealed, validate=True)
+    executable = data / "server/current/server/RelaxKonOS.Server"
+    command = [str(executable), "business-transfer", "send", "bookmarks", *ids, hashlib.sha256(transit).hexdigest().upper()]
+    result = subprocess.run(command, input=source + transit + backup, capture_output=True, timeout=30)
+    assert result.returncode == 0 and result.stdout and b"example.test" not in backup + result.stdout
+    packet = dict(source=ids[0], owner=ids[1], destination=ids[2], recipient=ids[3],
+                  backup=sealed, transfer=base64.b64encode(result.stdout).decode())
+    print("Encrypted bookmark fixture " + json.dumps(packet), flush=True)
+    print("PASS signed-in LinuxUser sent three bookmarks", hashlib.sha256(result.stdout).hexdigest(), flush=True)
+    remove_reviewed_bookmarks(3)
+    api("browser/history", "DELETE")
+    sys.exit(0)
+
 if sys.argv[4] == "transfer":
     fixture = json.loads((work / "transfer.json").read_bytes())
     print("Ready for private transfer input", flush=True)

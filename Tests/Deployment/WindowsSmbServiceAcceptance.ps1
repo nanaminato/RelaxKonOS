@@ -7,6 +7,7 @@ param(
     [switch]$ExerciseManagement,
     [switch]$ExerciseFrpcAccess,
     [switch]$ExerciseBookmarkRemoval,
+    [switch]$ReceiveBookmarkTransfer,
     [string]$NativeNginxArchive,
     [switch]$ConfirmNativePurgeAndReinstall,
     [switch]$ConfirmPurgeAndReinstall,
@@ -39,6 +40,7 @@ function Assert-FixtureServer {
     return $server.ProcessId
 }
 $initialPid = Assert-FixtureServer
+if ($ReceiveBookmarkTransfer -and !$ExerciseBookmarkRemoval) { throw 'Transfer requires the isolated bookmark fixture.' }
 if ($ExerciseBookmarkRemoval -and ($ExerciseManagement -or $ExerciseFrpcAccess -or $NativeNginxArchive -or
     $ConfirmPurgeAndReinstall -or $ConfirmNativePurgeAndReinstall)) { throw 'Use an independent ordinary-account bookmark run.' }
 if (!$ExerciseBookmarkRemoval -and (Get-SmbShare | Where-Object { -not $_.Special })) { throw 'Expected no ordinary shares.' }
@@ -621,7 +623,8 @@ try {
     if ($process.ExitCode -notin @(0, -1073741502) -or !$profile -or $profile.Special -or
         $profile.LocalPath -ne "$env:SystemDrive\Users\$testName") { throw 'Profile registration failed.' }
     if ($ExerciseManagement -or $ExerciseFrpcAccess) { Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $testUser }
-    if ($ExerciseBookmarkRemoval) { Invoke-BookmarkChecks $credential }
+    if ($ReceiveBookmarkTransfer) { & "$PSScriptRoot\WindowsBookmarkTransfer.ps1" -Account $testUser -Credential $credential }
+    elseif ($ExerciseBookmarkRemoval) { Invoke-BookmarkChecks $credential }
     elseif ($ExerciseFrpcAccess) { Invoke-FrpcAccessChecks $credential }
     else { Invoke-ShareChecks $credential }
 } finally {

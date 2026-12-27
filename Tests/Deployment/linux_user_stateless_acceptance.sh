@@ -18,6 +18,8 @@ mkdir "$HOME"
 if [[ ${4:-} == --receive-bookmarks ]]; then
     [[ $# == 5 && $guardian == false ]]
     cp -- "$(realpath -e -- "$5")" "$work/transfer.json"
+elif [[ ${4:-} == --send-bookmarks ]]; then
+    [[ $# == 4 && $guardian == false ]]
 elif [[ -n ${5:-} ]]; then
     mkdir -m 700 "$work/launcher"
     cp -- "$(realpath -e -- "$5")" "$work/launcher/relaxkonos-deploy.sh"
@@ -65,7 +67,7 @@ install_candidate() {
     done
 }
 printf 'keep\n' > "$work/business.txt"
-if [[ ${4:-} == --authenticated || ${4:-} == --receive-bookmarks ]]; then
+if [[ ${4:-} == --authenticated || ${4:-} == --send-bookmarks || ${4:-} == --receive-bookmarks ]]; then
     if [[ ${4:-} == --receive-bookmarks ]]; then
         read -r host_id subject_id < <(python3 -I - "$work/transfer.json" <<'PY'
 import json, sys, uuid
@@ -85,11 +87,14 @@ PY
 fi
 ApplicationDeployments__RootDirectory=data/custom/history install_candidate
 unset ApplicationDeployments__RootDirectory
-if [[ ${4:-} == --receive-bookmarks ]]; then
-    python3 -I -B "$auth_check" "$state" "$data" "$work" transfer
+if [[ ${4:-} == --receive-bookmarks || ${4:-} == --send-bookmarks ]]; then
+    phase=transfer
+    [[ $4 != --send-bookmarks ]] || phase=send
+    python3 -I -B "$auth_check" "$state" "$data" "$work" "$phase"
     "$engine" uninstall --delete-data --confirm-delete-data
     [[ ! -e "$state" && ! -e "$work/config/relaxkonos" && ! -e "$work/cache/relaxkonos" && ! -e "$data/server" ]]
-    echo "PASS transfer target purged"
+    if [[ $phase == transfer ]]; then echo "PASS transfer target purged"
+    else echo "PASS transfer source purged"; fi
     exit 0
 fi
 first=$(installation_id)

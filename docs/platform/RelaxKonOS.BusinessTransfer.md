@@ -42,3 +42,9 @@ def transfer(server, action, kind, identities, fingerprint, key_in, key_out, bac
 ```
 
 退出码 0 表示本次转换成功，64 表示参数或重定向错误，66 表示拒绝转换或读写失败。非零退出时丢弃输出。书签备份最多 4 MiB、10,000 条，订阅备份最多 16 KiB。中间文件为认证域预留额外 256 字节。每步都认证完整清单与源载荷，检查类型和内容，再用新随机数加密。转交域绑定源宿主和主体，中间清单绑定目标宿主和主体。普通恢复端点只接受目标绑定下的原生应用备份。
+
+## 书签转交验收
+
+[241 版跨机记录](RelaxKonOS.StatelessApplications.Acceptance.md#241-版-ubuntu-个人版向-windows-系统版转交书签)使用两端独立安装和合成数据。测试协调进程先生成目标宿主和主体的 UUID 及随机 32 字节转交密钥。Linux 个人版验收脚本用 `--send-bookmarks`，在 PAM 登录后的专用输入提示下读取一行 JSON，字段为 `destination`、`recipient`、`key`，最后一项为 Base64。协调进程从 `Encrypted bookmark fixture ` 行取出 JSON，校验两个目标 ID，补入同一测试用 `key` 字段后通过私有标准输入交给 Windows 接收测试。不要记录输入行，生产转交时密钥与中间文件分开传递。
+
+Windows 接收测试要求全新的系统版身份库、默认 LocalService 账号和无自定义环境的服务。它生成独立目标密钥，为临时账号 SID 绑定恢复配置，重启 Core，执行正式接收命令和恢复请求，再撤销绑定、重启并检查健康。测试退出时清除目标密钥和账号，随后直接清空一次性安装。两端的长期密钥均留在各自主机。
