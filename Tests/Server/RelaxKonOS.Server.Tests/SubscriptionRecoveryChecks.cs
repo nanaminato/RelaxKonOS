@@ -150,6 +150,10 @@ internal static class SubscriptionRecoveryChecks
                     Check(forbidden.StatusCode == HttpStatusCode.Forbidden, "reader export");
                 http.DefaultRequestHeaders.Remove("X-Test-Role");
                 http.DefaultRequestHeaders.Add("X-Test-Role", "manager");
+                using (var blocked = await http.DeleteAsync($"{ProxyApiRoutes.Profiles}/{profile.Id:D}"))
+                    Check(blocked.StatusCode == HttpStatusCode.Conflict &&
+                        (await subscriptions.GetAsync(before.Id, default))?.Url == source,
+                        "deleting an inactive profile detached a subscription");
                 using var result = await http.PostAsync(export, null);
                 Check(result.StatusCode == HttpStatusCode.OK && result.Headers.CacheControl?.NoStore == true, "export");
                 backup = (await result.Content.ReadFromJsonAsync<ProxySubscriptionBackup>())!;
@@ -224,6 +228,8 @@ internal static class SubscriptionRecoveryChecks
             }
             else await Restore(request, HttpStatusCode.Created);
             var item = (await store.ListAsync(default)).Single();
+            using (var blocked = await client.DeleteAsync($"{ProxyApiRoutes.Profiles}/{item.ProfileId:D}"))
+                Check(blocked.StatusCode == HttpStatusCode.Conflict, "restored subscription lost its profile");
             Check(item is { IsActive: false, LastUpdatedAt: null, Name: "Feed" } && item.Id != before.Id
                 && item.ProfileId != before.ProfileId && (await drafts.GetAsync(item.ProfileId, default))?.Name == "Draft"
                 && await store.GetAsync(item.Id, default) is { Url: renewed, DownloadRoute: ProxySubscriptionDownloadRoute.SystemProxy },
@@ -319,6 +325,7 @@ internal static class SubscriptionRecoveryChecks
             app.UseAuthentication();
             app.UseAuthorization();
             app.MapSubscriptionRecoveryEndpoints();
+            app.MapProxyProfileRemovalEndpoint();
             await app.StartAsync();
             return app;
         }

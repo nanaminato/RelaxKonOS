@@ -736,7 +736,16 @@ internal static async Task VerifyProxySubscriptionRepositoryAsync(string root)
     var keys = Path.Combine(root, "proxy-subscription-keys");
     var repository = new SqliteProxySubscriptionRepository(environment, options, DataProtectionProvider.Create(keys));
     var url = "https://example.com/secret-token";
+    var removed = await profiles.UpsertAsync(null, "Removed draft", MihomoEngine.Id, null, default);
+    TestAssert.Assert(await profiles.DeleteAsync(removed.Id, default), "Unreferenced draft was not removable.");
+    try
+    {
+        await repository.CreateAsync("Example", removed.Id, url, ProxySubscriptionDownloadRoute.SystemProxy, default);
+        throw new InvalidOperationException("Import published a subscription after its profile disappeared.");
+    }
+    catch (ProxySubscriptionException ex) when (ex.ProblemCode == ProxyProblemCodes.SubscriptionInvalid) { }
     var created = await repository.CreateAsync("Example", profile.Id, url, ProxySubscriptionDownloadRoute.SystemProxy, CancellationToken.None);
+    TestAssert.Assert(!await profiles.DeleteAsync(profile.Id, default), "Removal detached an existing subscription.");
     var stored = await repository.GetAsync(created.Id, CancellationToken.None);
     TestAssert.Assert(stored?.Url == url && stored.DownloadRoute == ProxySubscriptionDownloadRoute.SystemProxy && (await repository.ListAsync(CancellationToken.None)).Single().Name == "Example",
         "Proxy subscription metadata was not persisted or protected URL could not be recovered.");
@@ -746,6 +755,37 @@ internal static async Task VerifyProxySubscriptionRepositoryAsync(string root)
     command.Parameters.AddWithValue("$id", created.Id.ToString("D"));
     TestAssert.Assert(!string.Equals((string?)await command.ExecuteScalarAsync(), url, StringComparison.Ordinal),
         "Proxy subscription URL was stored in plaintext.");
+
+    var racing = await profiles.UpsertAsync(null, "Concurrent draft", MihomoEngine.Id, null, default);
+    var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    async Task<bool> AttachAsync()
+    {
+        await start.Task;
+        try
+        {
+            await repository.CreateAsync("Concurrent feed", racing.Id, url, ProxySubscriptionDownloadRoute.Direct, default);
+            return true;
+        }
+        catch (ProxySubscriptionException ex) when (ex.ProblemCode == ProxyProblemCodes.SubscriptionInvalid)
+        {
+            return false;
+        }
+    }
+    async Task<bool> RemoveAsync()
+    {
+        await start.Task;
+        return await profiles.DeleteAsync(racing.Id, default);
+    }
+    var outcomes = Task.WhenAll(AttachAsync(), RemoveAsync());
+    start.SetResult();
+    var results = await outcomes;
+    command.CommandText = """
+        SELECT COUNT(*) FROM proxy_subscriptions s
+        LEFT JOIN proxy_profiles p ON p.profile_id=s.profile_id WHERE p.profile_id IS NULL;
+        """;
+    TestAssert.Assert(results[0] != results[1] && await command.ExecuteScalarAsync() is 0L &&
+        (await profiles.GetAsync(racing.Id, default) != null) == results[0],
+        "Competing import and removal left an inaccessible subscription or failed to serialize.");
 
     var batchId = Guid.NewGuid();
     var childId = Guid.NewGuid();

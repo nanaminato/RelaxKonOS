@@ -56,6 +56,17 @@ assert api(subscriptions) == [feed]
 draft, = [row for row in api(profiles) if row['id'] == feed['profileId']]
 assert draft['name'] == 'Draft' and not draft['isActive']
 check('rebound subscription inactive, no download timestamp, duplicate refused')
+
+
+def check_referenced_profile():
+    api(profiles + '/' + draft['id'], expected=409, method='DELETE')
+    assert api(subscriptions) == [feed] and draft in api(profiles)
+    last = json.loads(audit.read_text().splitlines()[-1])
+    assert (last['action'], last['result']) == ('profile.delete', 'failed')
+
+
+check_referenced_profile()
+check('inactive restored subscription prevented deletion of its profile before restart')
 stop()
 processes = start()
 assert api(subscriptions) == [feed] and draft in api(profiles)
@@ -69,10 +80,14 @@ for file in data.rglob('*'):
         raw = file.read_bytes()
         assert b'secret-original' not in raw and b'secret-renewed' not in raw
 audit_rows = [json.loads(line) for line in audit.read_text().splitlines()]
-assert [(r['action'], r['result']) for r in audit_rows[-6:]] == [
+assert [(r['action'], r['result']) for r in audit_rows[-7:]] == [
     ('subscription.restore', 'started'), ('subscription.restore', 'succeeded'),
     ('subscription.restore', 'started'), ('subscription.restore', 'failed'),
+    ('profile.delete', 'failed'),
     ('subscription.backup', 'started'), ('subscription.backup', 'succeeded')]
 assert 'secret-' not in audit.read_text() and 'feed.example.test' not in audit.read_text()
 check('paired restore, conflict and backup audit without source URLs')
 check('Core and Helper restart, new PAM session and matching descriptor under destination key')
+
+check_referenced_profile()
+check('referenced profile deletion rejected and audited after Core and Helper restart')

@@ -74,7 +74,13 @@ public sealed class SqliteProxySubscriptionRepository(
         var id = Guid.NewGuid();
         await using var connection = await OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
-        command.CommandText = "INSERT INTO proxy_subscriptions(subscription_id,name,profile_id,protected_url,download_route,last_updated_at,created_at,updated_at) VALUES($id,$name,$profile,$url,$route,$last,$created,$updated);";
+        // A concurrent delete may have won after the draft was written. Never persist
+        // an encrypted source without its profile, even if the caller still holds the ID.
+        command.CommandText = """
+            INSERT INTO proxy_subscriptions(subscription_id,name,profile_id,protected_url,download_route,last_updated_at,created_at,updated_at)
+            SELECT $id,$name,profile_id,$url,$route,$last,$created,$updated
+            FROM proxy_profiles WHERE profile_id=$profile;
+            """;
         command.Parameters.AddWithValue("$id", id.ToString("D"));
         command.Parameters.AddWithValue("$name", name.Trim());
         command.Parameters.AddWithValue("$profile", profileId.ToString("D"));
@@ -83,7 +89,11 @@ public sealed class SqliteProxySubscriptionRepository(
         command.Parameters.AddWithValue("$last", now.ToString("O"));
         command.Parameters.AddWithValue("$created", now.ToString("O"));
         command.Parameters.AddWithValue("$updated", now.ToString("O"));
-        try { await command.ExecuteNonQueryAsync(cancellationToken); }
+        try
+        {
+            if (await command.ExecuteNonQueryAsync(cancellationToken) != 1)
+                throw new ProxySubscriptionException(ProxyProblemCodes.SubscriptionInvalid);
+        }
         catch (SqliteException) { throw new ProxySubscriptionException(ProxyProblemCodes.SubscriptionInvalid); }
         return new ProxySubscriptionDto(id, name.Trim(), profileId, false, now, now, now);
     }

@@ -72,7 +72,13 @@ public sealed class SqliteProxyProfileRepository(IHostEnvironment environment, I
     public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken)
     {
         await using var connection = await OpenAsync(cancellationToken); await using var command = connection.CreateCommand();
-        command.CommandText = "DELETE FROM proxy_profiles WHERE profile_id=$id AND is_active=0;"; command.Parameters.AddWithValue("$id", id.ToString("D"));
+        // A subscription must remain visible to listing, recovery and the offline scheduler.
+        // Check references in the same SQLite write as removal, including inactive drafts.
+        command.CommandText = """
+            DELETE FROM proxy_profiles WHERE profile_id=$id AND is_active=0
+              AND NOT EXISTS (SELECT 1 FROM proxy_subscriptions WHERE profile_id=$id COLLATE NOCASE);
+            """;
+        command.Parameters.AddWithValue("$id", id.ToString("D"));
         return await command.ExecuteNonQueryAsync(cancellationToken) != 0;
     }
     public async Task<ProxyProfileDto?> SetActiveAsync(Guid id, CancellationToken cancellationToken, MihomoSubscriptionRefresh? refresh = null)
