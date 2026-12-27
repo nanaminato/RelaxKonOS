@@ -185,7 +185,7 @@ with (independent/"state/.owner.lock").open("r") as file:
         pass
 uid = os.getuid()
 pipe = f"/tmp/CoreFxPipe_relaxkonos-guardian-{uid}-"+hashlib.sha256(str(state).encode()).hexdigest()[:24]
-def request(command, **fields):
+def request(command, expected=None, **fields):
     with socket.socket(socket.AF_UNIX) as channel:
         channel.settimeout(10)
         # Only retry connection setup, never replay a command after sending any bytes.
@@ -201,7 +201,10 @@ def request(command, **fields):
                        command=command,correlation=dict(correlationId=str(uuid.uuid4())),**fields)
         channel.sendall(json.dumps(message).encode()+b"\n")
         result = json.loads(channel.makefile("rb").readline(1048576))
-        assert result["success"], (command,result.get("problemCode"))
+        if expected is None:
+            assert result["success"], (command,result.get("problemCode"))
+        else:
+            assert not result["success"] and result.get("problemCode") == expected
         return result
 def blocked(*flags):
     assert subprocess.run([engine,"uninstall","--retain-data",*flags]).returncode == 66
@@ -333,6 +336,26 @@ assert not batch()["items"] and batch()["source"] == first_event["source"]
 print("PASS Core consumed both Guardian events and acknowledged the committed sequence")
 request("script-submit",ownerIdentity=str(uid),script=script)
 assert succeeded() and (work/"script-done").read_text()=="done"
+request("script-submit", expected="guardian.script_conflict", ownerIdentity=str(uid),
+        script=dict(script, arguments=["-c","raise SystemExit(1)"]))
+# Force real output eviction. The durable claim must still bar re-execution.
+for _ in range(201):
+    filler = dict(script, id=str(uuid.uuid4()), executablePath="/usr/bin/true", arguments=[])
+    request("script-submit", ownerIdentity=str(uid), script=filler)
+    wait_for(lambda: request("script-get", ownerIdentity=str(uid), workloadId=filler["id"])["scriptTask"]["state"]=="succeeded")
+request("script-get", expected="guardian.script_not_found", ownerIdentity=str(uid), workloadId=script_id)
+request("script-submit", expected="guardian.script_result_unavailable", ownerIdentity=str(uid), script=script)
+request("script-submit", expected="guardian.script_conflict", ownerIdentity=str(uid),
+        script=dict(script, environment={"RK_CHANGED":"different"}))
+assert (work/"script-done").read_text()=="done"
+import sqlite3
+claims = independent/"state/script-claims.db"
+with sqlite3.connect(claims.as_uri()+"?mode=ro", uri=True) as ledger:
+    assert ledger.execute("select state,length(signature) from claims where id=?", (script_id,)).fetchall()==[("settled",32)]
+    assert ledger.execute("select count(*) from claims").fetchone()[0]>=202
+assert b"script-done" not in claims.read_bytes()
+assert len(json.loads((independent/"state/scripts.json").read_bytes()))==200
+print("PASS script identity survived 201 real completions and bounded result eviction without another execution",script_id,flush=True)
 assert len(set(heartbeat.read_text().splitlines()))==1
 server = pid("server")
 detach()

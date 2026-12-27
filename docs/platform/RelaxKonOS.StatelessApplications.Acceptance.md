@@ -3090,3 +3090,29 @@ Windows 11 Home x64 隔离虚拟机。Core 和独立服务的生产注册、共�
 | expiry264-win-transfer.log | `a26068c01e6043f0f2cbb31525bb67f907b377c2b2d3ee1cb9cd94cc976ebeb0` |
 | expiry264-win-handoff1.log | `a2f877d714e3a90a82de4def8dee8b26585e5fd61d3043252dcadf9779d576ca` |
 | expiry264-win-clean.log | `16e8d5884c373a59f622fdc487b2414bc7e1aa8c6dd4e043738a5c0ceadc9028` |
+
+### Guardian · 265 版一次性脚本队列交接 · 2026-12-27
+
+Linux x64 完整 Server 发布包 SHA-256 `b4ba298b186acd3b5c0a44fb45188c77da68d01aa530e9fbe64ef5319bec59d4`。本轮改动涉及共享协调器、Core 脚本入口和独立 Agent，在 Ubuntu 的隔离 systemd 实例与单独的普通用户临时 HOME 分别安装整包，覆盖卸载、重装和接回。日志在本地 `artifacts/`，下表中的编号用于复核本次运行。
+
+| 安装模式 | 操作与观察 | 结论 |
+| --- | --- | --- |
+| Linux 系统版 | 通过 [启动脚本](../../Tests/Deployment/linux_system_guardian_boot.sh) 和 [实机检查](../../Tests/Deployment/linux_system_guardian_live.py) 以 UID 1100 写入 x 后强停整个 Agent 单元。队列 `27043171-9c5b-41ee-add3-9024d5a83b30` 从第 1 代转至第 2 代，前任身份吻合。脚本 `4d4bc919-7166-4179-a145-5b711f584a26` 原号查询为中断，重交仅取回中断结果，改命令被拒。新号追加 y，文件内容恰为 xy。 | 通过。保留数据和清除平台数据两次卸载均保留独立 Guardian，重装后接回同一工作负载。宿主原有服务 PID 不变。 |
+| Linux 个人版 | [认证接口](../../Tests/Deployment/linux_user_authenticated.py) 拒绝空 GUID 和相同键下的参数、环境及超时变化。[独立运行检查](../../Tests/Deployment/linux_user_stateless_acceptance.sh) 启用 Guardian 和 `--authenticated`，脚本 `c02402b9-0305-471b-8977-eb00f0ed941c` 在 Core 中断期间完成。另执行 201 次 true 后只保留 200 条结果，查询旧号失败，同请求返回 `guardian.script_result_unavailable`，改环境返回冲突。原标记仍仅一份，领取库保留已结算记录和 32 字节签名。 | 通过。八次 PAM 登录，保留和清除平台数据后接回，清除后加密定义恢复为禁用并显式启动，观察者读权限和撤销检查通过。 |
+| Windows 独立 Agent 进程 | [实进程测试](../../Tests/Server/RelaxKonOS.Server.Tests/GuardianReadChecks.cs) 以 `--guardian-agent-live` 指定同次构建的 Agent。更换进程后重排环境键仍得到原回执，改所有者或意图被拒。停机后移走领取库，再启动时新旧脚本均被拒，未重建库，仍能读取工作负载。 | 通过。另跑 `--observations-only`、`--proxy-core-safety-only`、`--guardian-read-only`。 |
+| Windows 系统版、个人版 | 本轮尚未验证安装后的脚本队列换代。个人版待桌面 UAC 确认。 | 未验收。 |
+
+系统版首轮在重启后连接旧套接字时失败。复验仅在发送前重试连接，仍检查对端 PID 和 UID。个人版首轮外层工具按七次登录设限，在第八次前退出。核对安装身份与引擎摘要后停服清理，修正上限并完整重跑。
+
+本轮未验证断电，也未验证只杀父进程后遗留子进程的处置。中断记录只阻止再次派发，外部副作用仍需核对。保留的结果存在而领取库丢失时需人工核查。彻底删除独立 Agent 数据后无法对历史键防重放，脚本结果文件不在本轮加密恢复范围。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| g265-common-observations-only.log | `982d3bf24d40012493dfe5c170ab37df54e399d904baa5c37ea1b68870cfd852` |
+| g265-common-proxy-core-safety-only.log | `0f8ecc458e658f474c7d7b1f9a7abb6e19b168e36d98b609f89574902e7af28a` |
+| g265-common-guardian-read-only.log | `6cae1130e4805e2cb6810b55129070844097903412fb360e5d2c862ae7bf0df2` |
+| g265-live2-guardian-agent-live.log | `12ed97c511c1262aebdd3b25fe9494425046551c12b5ea0b70cf9e9a94a457a6` |
+| guardian265-user1.log | `fdb881e5282944825948df1be42e529da42f510b1fc3a715011823967b5c4a08` |
+| guardian265-user2.log | `2a83f090f9e9753e4eb187ed96c31d2cca4aa47912b8b35dc4d0b0c7a9c90622` |
+| guardian265-system1.log | `18de55fe57c6cab787b3fef9f8f190267d388edc52fbc41f028dd6f7052d6679` |
+| guardian265-system2.log | `bc88a2505d6df1c2a74a9c7e1249944ab7d07bb004bddbba53b6ef61c7f2c409` |

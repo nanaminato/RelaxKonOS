@@ -749,4 +749,10 @@ if sys.argv[4] == "true":
     for _ in range(2):
         response = api("guardian/scripts", "POST", job, headers={"Idempotency-Key": key})
         assert response["success"] and response["scriptTask"]["id"] == key, response.get("problemCode")
-    print("PASS Guardian production status and idempotent script submission", flush=True)
+    for changed in (dict(job, timeoutSeconds=11), dict(job, arguments=["other"]),
+                    dict(job, environment={"RK_SCRIPT":"changed"})):
+        rejected = api("guardian/scripts", "POST", changed, headers={"Idempotency-Key": key})
+        assert not rejected["success"] and rejected["problemCode"] == "guardian.script_conflict"
+    empty = api("guardian/scripts", "POST", job, headers={"Idempotency-Key": str(uuid.UUID(int=0))})
+    assert not empty["success"] and empty["problemCode"] == "guardian.script_idempotency_required"
+    print("PASS Guardian production status, idempotent script, empty key and changed requests refused", flush=True)

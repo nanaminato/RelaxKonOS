@@ -74,15 +74,27 @@ def remove(*options, expect=0):
           "purge", "--remove-data" in options)
 
 
-def request(command, **fields):
+def request(command, expected=None, **fields):
     with socket.socket(socket.AF_UNIX) as channel:
         channel.settimeout(8)
-        channel.connect('/tmp/CoreFxPipe_relaxkonos-guardian')
+        # A SIGKILL can leave the old socket path present until the new listener binds.
+        # Only retry connect before sending any bytes. Still verify the exact Agent PID.
+        for attempt in range(80):
+            try:
+                channel.connect('/tmp/CoreFxPipe_relaxkonos-guardian')
+                break
+            except (FileNotFoundError, ConnectionRefusedError):
+                if attempt == 79: raise
+                time.sleep(.1)
         assert struct.unpack('3i', channel.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[:2] == (agent, 0)
         message = dict(sharedSecret=secret, command=command, correlation=dict(correlationId=str(uuid.uuid4())), **fields)
         channel.sendall(json.dumps(message).encode() + b'\n')
         response = json.loads(channel.makefile('rb').readline(1048576))
-        assert response['success'], (command, response.get('problemCode'))
+        if expected is None:
+            assert response['success'], (command, response.get('problemCode'))
+        else:
+            assert not response['success'] and response['problemCode'] == expected
+        return response
 
 
 def check_beats():
@@ -534,6 +546,66 @@ runner.write_text('import os,time\nassert os.getuid()==1100\nassert not any(k.st
                   '"Jwt__","GuardianAgent__","Observability__")) for k in os.environ)\n'
                   'for _ in range(2400):\n with open("beats","a") as f: print(os.getpid(),file=f)\n time.sleep(.15)\n')
 launch = dict(executablePath='/usr/bin/python3', workingDirectory=str(home), runAs='rktest', runAsIdentity='1100')
+# Exercise a real queue takeover before registering persistent workloads.
+def check_script_takeover():
+    global agent
+    unit = 'relaxkonos-guardian.service'
+    identity = str(uuid.uuid4())
+    path = home/'script-runs'
+    assert not path.exists()
+    job = dict(id=identity, ownerIdentity='1100', timeoutSeconds=90, environment={'RK_B':'b','RK_A':'a'},
+               arguments=['-c', 'import os,time; assert os.getuid()==1100; open("script-runs","a").write("x"); time.sleep(75)'], **launch)
+
+    def submit(task, error=None):
+        return request('script-submit', expected=error, ownerIdentity='1100', script=task)
+
+    def read_queue():
+        db = sqlite3.connect('file:/var/lib/relaxkonos/guardian/script-claims.db?mode=ro', uri=True)
+        try:
+            return db.execute('SELECT id,executor,previous,generation FROM queue').fetchone(), db.execute(
+                'SELECT executor,state,length(signature) FROM claims WHERE id=?', (identity,)).fetchall()
+        finally:
+            db.close()
+
+    assert submit(job)['scriptTask']['id'] == identity
+    for _ in range(200):
+        if path.exists() and path.read_text() == 'x': break
+        time.sleep(.05)
+    else: raise AssertionError('Script did not write the first marker.')
+    original, claimed = read_queue()
+    assert claimed == [(original[1], 'claimed', 32)]
+    assert submit(dict(job, environment={'RK_A':'a','RK_B':'b'}))['scriptTask']['state'] == 'running'
+    submit(dict(job, timeoutSeconds=89), 'guardian.script_conflict')
+    assert pid('guardian') == agent and pid('server') == core and not heartbeat.exists()
+    subprocess.run(['systemctl','kill','--kill-who=all','--signal=SIGKILL',unit],check=True,timeout=15)
+    for _ in range(100):
+        if pid('guardian') != agent: break
+        time.sleep(.05)
+    else: raise AssertionError('Original Agent still active.')
+    subprocess.run(['systemctl','start',unit],check=True,timeout=30)
+    agent = pid('guardian')
+    assert agent and pid('server') == core
+    for _ in range(100):
+        current, records = read_queue()
+        if current[1] != original[1] and Path('/tmp/CoreFxPipe_relaxkonos-guardian').exists(): break
+        time.sleep(.1)
+    assert current[0] == original[0] and current[1] != original[1] and current[2] == original[1]
+    assert current[3] == original[3] + 1 and records == [(original[1], 'interrupted', 32)]
+    item = request('script-get', ownerIdentity='1100', workloadId=identity)['scriptTask']
+    assert item['state'] == 'interrupted' and item['problemCode'] == 'guardian.script_agent_restarted'
+    assert submit(job)['scriptTask'] == item
+    submit(dict(job, arguments=['-c','raise SystemExit(0)']), 'guardian.script_conflict')
+    follow = dict(job, id=str(uuid.uuid4()), arguments=['-c','open("script-runs","a").write("y")'])
+    assert submit(follow)['scriptTask']['id'] == follow['id']
+    for _ in range(100):
+        if request('script-get', ownerIdentity='1100', workloadId=follow['id'])['scriptTask']['state'] == 'succeeded': break
+        time.sleep(.1)
+    else: raise AssertionError('Successor did not accept new work.')
+    assert path.read_text() == 'xy'
+    print('PASS script queue SIGKILL takeover, one interrupted execution, changed command refused, successor ran once',
+          current[0], original[3], current[3], identity, flush=True)
+
+check_script_takeover()
 request('upsert', definition=dict(id='dependent', name='Dependent', arguments=[str(program/'current')], **launch))
 remove('--keep-guardian', expect=66)
 assert pid('server') == core and pid('guardian') == agent and not marker.exists()
