@@ -101,6 +101,8 @@ public sealed class DockerPackageApp : IExternalRemoteApplication
             owner.ConfirmAsync(text.Get("common.delete"), message, text.Get("common.delete"));
         model.RequestStackConfirmationAsync = (message, action) =>
             owner.ConfirmAsync(text.Get("docker.stacks"), message, action);
+        model.RequestResolutionConfirmationAsync = (message, action) =>
+            owner.ConfirmAsync(text.Get("docker.resolution.review"), message, action);
         model.RequestContainerConfirmationAsync = (message, action) =>
             owner.ConfirmAsync(text.Get("docker.containers"), message, action);
         model.RequestEngineConfirmationAsync = (message, action) =>

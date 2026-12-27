@@ -2567,3 +2567,5 @@ LinuxSystem 在 Ubuntu 隔离 systemd 环境使用私有 Docker Engine 和回环
 | docker245.log | `bfca4f05c7ec9ef65707377ca8ac6668b78e9826271f0e2076b8b746ee32ccf8` |
 | docker-resources-only-245.log | `9c9e132930321207eb8479d5e0ed837e947bbf78779a0f03e4ccc05fe74ee8f8` |
 | docker-live245b.log | `e817850c4e8620b11ba4921517d528e7a6caf52ada7167bc739a3278aea93a6e` |
+
+245 版桌面端运行 `RelaxKonOS.WindowPreviews.Tests --docker-inventory-only` 通过。使用模拟 SDK 验证目标错配和取消时零写入、确认中撤权清除列表、确认响应丢失后一次原号回查且零次容器指令。日志 `artifacts/desktop-docker245b.log` 的 SHA-256 为 `f8f99de5e71fb4246ec0f54243316b0186817ee1359785015ccfcfaebbfc437d`。此项不计入实机 UI。

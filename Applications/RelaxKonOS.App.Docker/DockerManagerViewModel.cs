@@ -20,6 +20,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     public void RefreshLocalization()
     {
         OnPropertyChanged(nameof(Labels));
+        OnPropertyChanged(nameof(ResolutionStatus));
         OnPropertyChanged(nameof(RefreshDetailsLabel));
         OnPropertyChanged(nameof(OpenSourceLabel));
         OnPropertyChanged(nameof(ReviewActionText));
@@ -539,6 +540,8 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         if (value)
         {
             _engineRevision++;
+            PendingResolutions = [];
+            ResolutionStatus = default;
             _containerSelectionRevision++;
             OpenSourceFailed = false;
         }

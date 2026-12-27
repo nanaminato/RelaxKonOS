@@ -26,6 +26,10 @@ public interface IServerDockerResources
     Task<IReadOnlyList<DockerStackDto>> ListStacksAsync(CancellationToken cancellationToken = default);
     Task<DockerContainerDetailsDto?> GetContainerAsync(string id, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<DockerStackServiceDto>> ListStackServicesAsync(string name, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<DockerResolutionTarget>> ListPendingResolutionsAsync(CancellationToken cancellationToken = default);
+    Task<DockerChangeReview<DockerResolution>> ReviewResolutionAsync(DockerResolutionTarget target, CancellationToken cancellationToken = default);
+    Task<DockerChangeReceipt> ApplyResolutionAsync(DockerChangeCommit<DockerResolution> request, CancellationToken cancellationToken = default);
+
     Task<DockerChangeReview<DockerContainerChange>> ReviewContainerChangeAsync(DockerContainerChange request, CancellationToken cancellationToken = default);
     Task<DockerChangeReceipt> ApplyContainerChangeAsync(DockerChangeCommit<DockerContainerChange> request, CancellationToken cancellationToken = default);
     Task<DockerChangeReceipt> GetContainerOperationAsync(Guid operationId, CancellationToken cancellationToken = default);

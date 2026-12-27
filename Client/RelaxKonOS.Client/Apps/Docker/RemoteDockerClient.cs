@@ -44,6 +44,28 @@ public sealed class RemoteDockerClient(HttpClient http, IAuthSession session) : 
     public async Task<DockerContainerDetailsDto?> GetContainerAsync(string id, CancellationToken cancellationToken = default) => await TrySendAsync<DockerContainerDetailsDto>(DockerApiRoutes.ContainerById.Replace("{id}", Uri.EscapeDataString(id)), cancellationToken);
     public Task<IReadOnlyList<DockerStackDto>> ListStacksAsync(CancellationToken cancellationToken = default) => SendAsync<IReadOnlyList<DockerStackDto>>(DockerApiRoutes.Stacks, cancellationToken);
     public Task<IReadOnlyList<DockerStackServiceDto>> ListStackServicesAsync(string name, CancellationToken cancellationToken = default) => SendAsync<IReadOnlyList<DockerStackServiceDto>>(DockerApiRoutes.StackServices.Replace("{name}", Uri.EscapeDataString(name)), cancellationToken);
+    public async Task<IReadOnlyList<DockerResolutionTarget>> ListPendingResolutionsAsync(CancellationToken cancellationToken = default)
+    {
+        var targets = await SendAsync<DockerResolutionTarget[]>(DockerApiRoutes.PendingResolutions, cancellationToken);
+        return targets.All(t => t is not null && t.OperationId != Guid.Empty && t.Resource is
+            "container" or "container_creation" or "image" or "image_pull" or "image_import" or "network" or "network_creation" or "volume")
+            && targets.Distinct().Count() == targets.Length ? targets : throw new JsonException("Invalid Docker pending list.");
+    }
+
+    public async Task<DockerChangeReview<DockerResolution>> ReviewResolutionAsync(DockerResolutionTarget target, CancellationToken cancellationToken = default)
+    {
+        var proof = await SendAsync<DockerChangeReview<DockerResolution>>(HttpMethod.Post, DockerApiRoutes.ResolutionReview, target, cancellationToken);
+        return proof.OperationId == target.OperationId && proof.Change?.Target == target &&
+            proof.Change.BeforeRevision is { Length: 64 } && proof.Change.CurrentRevision is { Length: 64 } &&
+            proof.Revision is { Length: 64 } && proof.ReviewId is { Length: 64 } &&
+            proof.ExpiresAt > DateTimeOffset.UtcNow.ToUnixTimeSeconds() &&
+            !new[] { proof.Change.Identity, proof.Change.ObservedState, proof.Change.Action }.Any(string.IsNullOrWhiteSpace)
+            ? proof : throw new JsonException("Unexpected Docker resolution review.");
+    }
+
+    public async Task<DockerChangeReceipt> ApplyResolutionAsync(DockerChangeCommit<DockerResolution> request, CancellationToken cancellationToken = default) =>
+        CheckReceipt(request.Review.OperationId, await SendAsync<DockerChangeReceipt>(HttpMethod.Post, DockerApiRoutes.ResolutionApply, request, cancellationToken));
+
     public async Task<DockerChangeReview<DockerContainerChange>> ReviewContainerChangeAsync(DockerContainerChange request, CancellationToken cancellationToken = default)
     {
         var review = await SendAsync<DockerChangeReview<DockerContainerChange>>(HttpMethod.Post, DockerApiRoutes.ContainerReview, request, cancellationToken);

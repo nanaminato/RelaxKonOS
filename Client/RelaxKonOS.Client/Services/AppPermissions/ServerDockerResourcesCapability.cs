@@ -127,6 +127,13 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
     public Task<IReadOnlyList<DockerStackServiceDto>> ListStackServicesAsync(string name, CancellationToken cancellationToken) =>
         ExecuteAsync(() => client.ListStackServicesAsync(name, cancellationToken), CoreAppPermissions.ServerDockerRead, cancellationToken);
 
+    public Task<IReadOnlyList<DockerResolutionTarget>> ListPendingResolutionsAsync(CancellationToken cancellationToken) =>
+        ExecuteAsync(() => client.ListPendingResolutionsAsync(cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
+    public Task<DockerChangeReview<DockerResolution>> ReviewResolutionAsync(DockerResolutionTarget target, CancellationToken cancellationToken) =>
+        ExecuteAsync(() => client.ReviewResolutionAsync(target, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
+    public Task<DockerChangeReceipt> ApplyResolutionAsync(DockerChangeCommit<DockerResolution> request, CancellationToken cancellationToken) =>
+        ExecuteAsync(() => client.ApplyResolutionAsync(request, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
+
     public Task<DockerChangeReview<DockerContainerChange>> ReviewContainerChangeAsync(DockerContainerChange request, CancellationToken cancellationToken) =>
         ExecuteAsync(() => client.ReviewContainerChangeAsync(request, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
 

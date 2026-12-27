@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:dto="clr-namespace:RelaxKonOS.Protocol.Docker;assembly=RelaxKonOS.Protocol"
              xmlns:loc="clr-namespace:RelaxKonOS.App.Docker"
              xmlns:dockerApp="clr-namespace:RelaxKonOS.App.Docker"
              x:Class="RelaxKonOS.App.Docker.Views.DockerOverviewView"
@@ -35,6 +36,22 @@
                 </WrapPanel>
                 <TextBlock IsVisible="{Binding IsDockerAvailable}" Text="{loc:Loc docker.engine.control.warning}" Foreground="{DynamicResource WarningBrush}" FontSize="12" TextWrapping="Wrap" />
                 <TextBlock IsVisible="{Binding HasEngineFeedback}" Text="{Binding EngineActionText}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+                <StackPanel Spacing="6" IsEnabled="{Binding !CheckingResolution}">
+                    <Button Content="{loc:Loc docker.resolution.list}" IsEnabled="{Binding !IsLoading}" Command="{Binding ListPendingResolutionsCommand}" />
+                    <TextBlock Text="{Binding ResolutionStatus}" TextWrapping="Wrap" />
+                    <ItemsControl ItemsSource="{Binding PendingResolutions}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="dto:DockerResolutionTarget">
+                                <StackPanel Spacing="4" Margin="0,4">
+                                    <TextBlock Text="{Binding Resource}" />
+                                    <TextBlock Text="{Binding OperationId}" TextWrapping="Wrap" />
+                                    <Button Content="{loc:Loc docker.resolution.review}" CommandParameter="{Binding}"
+                                            Command="{Binding $parent[UserControl].((dockerApp:DockerManagerViewModel)DataContext).ReviewResolutionCommand}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
             </StackPanel>
         </Border>
         <TextBlock Text="{loc:Loc docker.inventory.refresh_failed}" IsVisible="{Binding InventoryRefreshFailed}" TextWrapping="Wrap" />
