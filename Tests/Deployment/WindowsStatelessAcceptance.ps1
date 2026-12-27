@@ -520,7 +520,7 @@ if (Test-Path -LiteralPath $moduleMarker) { throw 'Unexpected module startup mar
 New-Item -ItemType File -Path $moduleMarker -Value 'fixture' -ErrorAction Stop | Out-Null
 try {
     Assert-Blocked @{RemoveComponents='mihomo'} '*Module recovery, unreadable state*'
-    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*Pending operations or unreadable host database*'
+    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} 'purge-blocked unresolved=platform.modules. Data was preserved.'
     if ([IO.File]::ReadAllText($moduleMarker) -ne 'fixture') { throw 'Module startup marker was consumed.' }
 } finally { Remove-Item -LiteralPath $moduleMarker }
 if (-not $personal) {
@@ -562,7 +562,7 @@ if ($ExerciseBusinessDataRetention) {
     $bookmarkId = [guid]::NewGuid().ToString('D')
     $fixtureUser = [guid]::NewGuid().ToString('D')
     Invoke-RetainedRowFixture seed
-    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*Pending operations or unreadable host database*'
+    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} 'purge-blocked retained=browser.bookmarks. Data was preserved.'
     Invoke-RetainedRowFixture check
     $subscriptionId = [guid]::NewGuid().ToString('D')
     Invoke-RetainedRowFixture seed -Subscription
@@ -580,15 +580,15 @@ if ([IO.File]::ReadAllText($marker) -ne 'retained') { throw 'Data lost on reinst
 Write-Output "PASS $Mode retained reinstall, stable installation ID, JWT and audit identity"
 if ($ExerciseBusinessDataRetention) {
     Invoke-RetainedRowFixture check
-    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*Pending operations or unreadable host database*'
+    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} 'purge-blocked retained=browser.bookmarks retained=proxy.subscriptions. Data was preserved.'
     Invoke-RetainedRowFixture release
     Invoke-RetainedRowFixture check -Subscription
-    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*Pending operations or unreadable host database*'
+    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} 'purge-blocked retained=proxy.subscriptions. Data was preserved.'
     Invoke-RetainedRowFixture release -Subscription
     Write-Output "PASS $Mode settled subscription retained across reinstall and blocked purge without bookmarks"
     $profileId = [guid]::NewGuid().ToString('D')
     Invoke-RetainedRowFixture seed -ProxyProfile
-    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*Pending operations or unreadable host database*'
+    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} 'purge-blocked retained=proxy.profiles. Data was preserved.'
     Invoke-RetainedRowFixture release -ProxyProfile
     $proxyState = Join-Path $data 'Proxy\state'
     foreach ($part in @((Join-Path $data 'Proxy'),$proxyState)) {
@@ -602,21 +602,21 @@ if ($ExerciseBusinessDataRetention) {
         $path = Join-Path $proxyState $name
         $content = if ($name -eq 'proxy-operations.json') { $running } else { $profileId }
         New-Item -ItemType File -Path $path -Value $content -ErrorAction Stop | Out-Null
-        Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*Pending operations or unreadable host database*'
+        Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} 'purge-blocked *=proxy.*. Data was preserved.'
         if ([IO.File]::ReadAllText($path) -cne $content) { throw 'Proxy fixture changed.' }
         [IO.File]::Delete($path)
     }
     Write-Output "PASS $Mode proxy profile, running operation, TUN staging and publication independently blocked purge before shutdown"
     $tunnelId = [guid]::NewGuid().ToString('D')
     Invoke-RetainedRowFixture seed -Tunnel
-    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*Pending operations or unreadable host database*'
+    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} 'purge-blocked retained=tunnels.definitions. Data was preserved.'
     Invoke-RetainedRowFixture release -Tunnel
     $recovery = Join-Path $data 'server\tunnels\recovery'
     if (!(Test-Path -LiteralPath $recovery)) { New-Item -ItemType Directory -Path $recovery -ErrorAction Stop | Out-Null }
     if ((Get-Item -LiteralPath $recovery).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe recovery directory.' }
     $probe = Join-Path $recovery $tunnelId
     New-Item -ItemType File -Path $probe -Value $tunnelId -ErrorAction Stop | Out-Null
-    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*Pending operations or unreadable host database*'
+    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} 'purge-blocked retained=tunnels.storage. Data was preserved.'
     if ([IO.File]::ReadAllText($probe) -cne $tunnelId) { throw 'FRPC recovery fixture changed.' }
     [IO.File]::Delete($probe)
     Write-Output "PASS $Mode tunnel credential and FRPC recovery file independently blocked purge before shutdown"
@@ -624,7 +624,7 @@ if ($ExerciseBusinessDataRetention) {
     New-Item -ItemType Directory -Path $directory -ErrorAction Stop | Out-Null
     $catalog = Join-Path $directory 'catalog.json'
     [IO.File]::WriteAllText($catalog, $subscriptionId)
-    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*Pending operations or unreadable host database*'
+    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} 'purge-blocked retained=application-deployments.state. Data was preserved.'
     if ([IO.File]::ReadAllText($catalog) -cne $subscriptionId) { throw 'Catalog fixture changed.' }
     [IO.File]::Delete($catalog)
     [IO.Directory]::Delete($directory, $false)

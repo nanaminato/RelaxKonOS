@@ -370,7 +370,11 @@ with open("/proc/self/mountinfo", encoding="utf-8") as mounts:
     check_mount_scope(mounts, roots, require)
 if installed and retention == "delete" and not previous:
     result = subprocess.run([executable, "check-data-purge", state+"/server"], timeout=20, capture_output=True)
-    require(result.returncode == 0 and result.stdout.strip() == b"purge-check-ok")
+    if result.returncode != 0 or result.stdout != b"purge-check-ok\n":
+        message = "Purge check failed. Data was preserved."
+        if result.returncode == 66 and re.fullmatch(rb"purge-blocked( (retained|unresolved)=[a-z.-]{1,64}){1,64}\n", result.stdout):
+            message = result.stdout[:-1].decode("ascii") + ". Data was preserved."
+        sys.exit(message)
 require((not installed or revision(True) == before) and revision(False) == after_programs)
 print(before, after_programs)
 PY

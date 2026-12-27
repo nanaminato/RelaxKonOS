@@ -45,15 +45,18 @@ catch {
     if ($_.Exception.Message -like '*retained Mihomo files*' -or
         $_.Exception.Message -like '*unresolved proxy ownership*') { exit 68 }
     if ($_.Exception.Message -like '*retained database storage*') { exit 67 }
-    if ($_.Exception.Message -like 'Pending operations or unreadable host database.*') { exit 66 }
+    if ($_.Exception.Message -like 'purge-blocked *. Data was preserved.') {
+        if ($env:RK_EXPECTED_BLOCKERS -and $_.Exception.Message -cne "purge-blocked $env:RK_EXPECTED_BLOCKERS. Data was preserved.") { throw }
+        exit 66
+    }
     throw
 }
 exit 0
 """
 
 
-def verify(delete, expected):
-    env = dict(os.environ, RK_TEST_BOOTSTRAP=str(bootstrap), RK_TEST_PURGE=str(delete).lower())
+def verify(delete, expected, blockers=""):
+    env = dict(os.environ, RK_TEST_BOOTSTRAP=str(bootstrap), RK_TEST_PURGE=str(delete).lower(), RK_EXPECTED_BLOCKERS=blockers)
     check = subprocess.run(['powershell.exe', '-NonInteractive', '-NoProfile', '-Command', script],
                            env=env, cwd=root, timeout=25)
     assert check.returncode == expected, (delete, expected, check.returncode)
@@ -319,6 +322,8 @@ exit 0
             CREATE TABLE smb_windows_ownership_ledger(pending_operation,reconciliation_required);
             CREATE TABLE smb_windows_server_security_ledger(reconciliation_required);
             CREATE TABLE bookmarks(value);
+            CREATE TABLE proxy_profiles(value);
+            CREATE TABLE proxy_profile_publication(value);
             CREATE TABLE tunnel_server_profiles(value);
             CREATE TABLE tunnel_definitions(value);
             CREATE TABLE tunnel_secrets(value);
@@ -339,9 +344,21 @@ exit 0
         (ledger/'host.lock').touch()
         (ledger/'state.json').write_bytes(initial[0])
         verify(True, 0)
+        for table in ('proxy_profiles', 'proxy_profile_publication'):
+            db.execute(f"INSERT INTO {table} VALUES('private-profile')")
+            db.commit()
+            verify(True, 66, 'retained=proxy.profiles')
+            assert db.execute(f'DELETE FROM {table}').rowcount == 1
+            db.commit()
+            verify(True, 0)
         db.execute("INSERT INTO bookmarks VALUES('private-bookmark')")
         db.commit()
-        verify(True, 66)
+        verify(True, 66, 'retained=browser.bookmarks')
+        startup = ledger/'package-startup.json'
+        startup.write_bytes(b'fixture')
+        verify(True, 66, 'retained=browser.bookmarks unresolved=platform.modules')
+        assert startup.read_bytes() == b'fixture'
+        startup.unlink()
         verify(False, 0)
         assert db.execute("DELETE FROM bookmarks WHERE value='private-bookmark'").rowcount == 1
         print('PASS retained bookmark blocked Windows data purge and allowed program removal with retention')

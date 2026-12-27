@@ -279,7 +279,10 @@ function Assert-FixturePurge([int]$Expected) {
     }
     $cli = Join-Path $record.installRoot "versions\$($record.version)\server\RelaxKonOS.Server.exe"
     $result = & $cli check-data-purge (Join-Path $record.dataRoot 'server')
-    if ($LASTEXITCODE -ne $Expected -or ($Expected -eq 0 -and $result -cne 'purge-check-ok')) {
+    $blocked = if ($ExerciseBookmarkRemoval) { 'retained=browser.bookmarks' } else { 'retained=tunnels.definitions' }
+    if ($LASTEXITCODE -ne $Expected -or @($result).Count -ne 1 -or
+        ($Expected -eq 0 -and $result -cne 'purge-check-ok') -or
+        ($Expected -eq 66 -and $result -cne "purge-blocked $blocked")) {
         throw "Unexpected fixture purge result $LASTEXITCODE, expected $Expected."
     }
     if ((Assert-FixtureServer) -ne $initialPid) { throw 'Server changed during purge check.' }

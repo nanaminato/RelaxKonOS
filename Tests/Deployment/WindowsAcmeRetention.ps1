@@ -63,7 +63,7 @@ function Assert-FixtureFiles {
 }
 function Assert-Guard {
     $result = & $exe check-data-purge "$data\server"
-    if ($LASTEXITCODE -ne 66 -or $result) { throw 'Purge guard did not reject fixture.' }
+    if ($LASTEXITCODE -ne 66 -or @($result).Count -ne 1 -or $result -cnotlike 'purge-blocked *retained=certificates.*') { throw 'Purge guard did not reject fixture.' }
 }
 Assert-Guard
 $uninstall = Join-Path $Bundle 'deployment\bootstrap\Uninstall-RelaxKonOS.ps1'
@@ -74,7 +74,7 @@ try {
     & $uninstall @arguments -RemoveData -ConfirmRemoveData
     throw 'Purge unexpectedly accepted.'
 } catch {
-    if ($_.Exception.Message -notlike '*Pending operations or unreadable host database*') { throw }
+    if ($_.Exception.Message -notlike 'purge-blocked *retained=certificates.*. Data was preserved.') { throw }
 }
 foreach ($process in $live) {
     if (!$process.ProcessId -or $process.ProcessId -ne (Get-CimInstance Win32_Service -Filter "Name='$($process.Name)'").ProcessId) {

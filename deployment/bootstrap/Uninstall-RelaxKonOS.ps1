@@ -509,10 +509,14 @@ function Assert-PurgeSafety {
     if (-not $RemoveData) { return }
     Assert-PurgePaths
     $server = Join-Path $activePayload 'server\RelaxKonOS.Server.exe'
-    $result = & $server 'check-data-purge' (Join-Path $DataRoot 'server')
-    if ($LASTEXITCODE -ne 0 -or @($result).Count -ne 1 -or "$result" -cne 'purge-check-ok') {
-        throw 'Pending operations or unreadable host database. Data was preserved.'
+    $PSNativeCommandUseErrorActionPreference = $false
+    $result = @(& $server 'check-data-purge' (Join-Path $DataRoot 'server') 2>$null)
+    if ($LASTEXITCODE -eq 0 -and $result.Count -eq 1 -and $result[0] -ceq 'purge-check-ok') { return }
+    if ($LASTEXITCODE -eq 66 -and $result.Count -eq 1 -and
+        $result[0] -cmatch '\Apurge-blocked( (retained|unresolved)=[a-z.-]{1,64}){1,64}\z') {
+        throw "$($result[0]). Data was preserved."
     }
+    throw 'Purge check failed. Data was preserved.'
 }
 function Assert-ComponentState {
     foreach ($base in @($DataRoot, (Join-Path $DataRoot 'server'))) {

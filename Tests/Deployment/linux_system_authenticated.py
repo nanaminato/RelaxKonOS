@@ -393,7 +393,7 @@ if sys.argv[3:] == ["--tunnel-roles"]:
         result = subprocess.run([cli, "check-data-purge", "/var/lib/relaxkonos/server"],
                                 cwd="/", env={"PATH": "/usr/bin:/bin"}, capture_output=True, timeout=25)
         assert result.returncode == code, (result.returncode, code)
-        assert (result.stdout.strip() == b"purge-check-ok") == (code == 0)
+        assert result.stdout == (b"purge-check-ok\n" if code == 0 else b"purge-blocked retained=tunnels.definitions\n")
 
     route = "tunnels/profiles"
     def check_role(controller):

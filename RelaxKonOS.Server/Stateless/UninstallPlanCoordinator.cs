@@ -86,6 +86,30 @@ public sealed class UninstallPlanCoordinator
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
     }
 
+    // Only ReviewPlatformPurge constructs these resource IDs. Never serialize the
+    // general plan, whose reasons and resource paths may disclose host details.
+    internal static (int ExitCode, string Message) CheckPlatformPurge(string dataDirectory)
+    {
+        var plan = ReviewPlatformPurge(dataDirectory);
+        if (plan.CanExecute) return (0, "purge-check-ok");
+        var reasons = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var blocker in plan.Blockers)
+        {
+            var kind = blocker.Code switch
+            {
+                "uninstall.blocked.unresolved_transaction" => "unresolved",
+                "uninstall.blocked.nested_retained_directory" => "retained",
+                _ => null,
+            };
+            if (kind is null || blocker.ResourceId.Length is < 1 or > 64 ||
+                blocker.ResourceId.Any(c => !char.IsAsciiLetterLower(c) && c != '.' && c != '-'))
+                reasons.Add("unresolved=platform.review");
+            else
+                reasons.Add($"{kind}={blocker.ResourceId}");
+        }
+        return (66, "purge-blocked " + string.Join(' ', reasons));
+    }
+
     // The CLI receives the Server directory. Installers purge its parent, including
     // both possible sibling Compose locations. This plan cannot authorize execution.
     internal static DecoupledUninstallPlan ReviewPlatformPurge(string dataDirectory)

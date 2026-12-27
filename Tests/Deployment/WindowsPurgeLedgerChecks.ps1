@@ -36,7 +36,9 @@ function Assert-Review([bool]$allowed) {
     $reply = @(& $exe check-data-purge $dir)
     if ($allowed) {
         if ($LASTEXITCODE -ne 0 -or $reply.Count -ne 1 -or $reply[0] -cne 'purge-check-ok') { throw 'Unexpected rejection.' }
-    } elseif ($LASTEXITCODE -ne 66 -or $reply.Count) { throw 'Expected a silent purge rejection.' }
+    } elseif ($LASTEXITCODE -ne 66 -or $reply.Count -ne 1 -or $reply[0] -cnotmatch '^purge-blocked( (retained|unresolved)=[a-z.-]{1,64}){1,64}$') {
+        throw 'Expected one purge refusal with blocker IDs.'
+    }
 }
 $certFile = "$dir\certificate-operations.json"
 $scanFile = "$dir\certificate-renewal-runs.json"
@@ -75,7 +77,7 @@ Test-Receipt $certFile ($cert + @{nginxRenewal=@{version=[guid]::NewGuid().ToStr
         # No -NonInteractive switch. A missed check must not imply consent to uninstall.
         & "$Bundle\deployment\bootstrap\Uninstall-RelaxKonOS.ps1" -Mode windowsSystem -Language en-US -ExpectedInstallationId $ExpectedInstallationId -RemoveData -ConfirmRemoveData
     } catch {
-        if ($_.Exception.Message -cne 'Pending operations or unreadable host database. Data was preserved.') { throw }
+        if ($_.Exception.Message -cne 'purge-blocked unresolved=certificates.operations. Data was preserved.') { throw }
         $blocked = $true
     }
     if (!$blocked -or $helper.HasExited -or (Get-FileHash -LiteralPath "$data\install-state.json").Hash -ne $before) {

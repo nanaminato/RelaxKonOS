@@ -556,8 +556,11 @@ try:
             result = subprocess.run([active+"/server/RelaxKonOS.Server", "check-data-purge", data+"/server"],
                                     cwd="/", env={"PATH":"/usr/bin:/bin"}, user=owner.pw_uid, group=owner.pw_gid,
                                     extra_groups=[] if owner.pw_uid else None, capture_output=True, timeout=20)
-            require(result.returncode == 0 and result.stdout.strip() == b"purge-check-ok",
-                    "Pending operations or unreadable host database. Data was preserved.", 66)
+            if result.returncode != 0 or result.stdout != b"purge-check-ok\n":
+                message = "Purge check failed. Data was preserved."
+                if result.returncode == 66 and re.fullmatch(rb"purge-blocked( (retained|unresolved)=[a-z.-]{1,64}){1,64}\n", result.stdout):
+                    message = result.stdout[:-1].decode("ascii") + ". Data was preserved."
+                sys.exit(fail(message, 66))
         for base in (data, data+"/server"):
             # A query may leave an empty lock. Every other control artifact
             # (including additional instance ledgers) belongs to the database.

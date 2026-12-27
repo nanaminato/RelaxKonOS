@@ -24,9 +24,9 @@ switch (args)
     case ["business-transfer", ..]:
         Environment.ExitCode = BusinessTransferCommand.Run(args); return;
     case ["check-data-purge", var directory]:
-        if (RelaxKonOS.Server.Stateless.UninstallPlanCoordinator.ReviewPlatformPurge(directory).CanExecute)
-            Console.WriteLine("purge-check-ok");
-        else Environment.ExitCode = 66;
+        var purge = RelaxKonOS.Server.Stateless.UninstallPlanCoordinator.CheckPlatformPurge(directory);
+        Console.WriteLine(purge.Message);
+        Environment.ExitCode = purge.ExitCode;
         return;
     case ["tailscale-recovery-console", var peer]:
         Environment.ExitCode = await RelaxKonOS.Server.Tailscale.TailscaleRecoveryConsole.RunAsync(peer); return;

@@ -71,6 +71,14 @@ private static void CheckIncompleteLedgerEvidence(Microsoft.Data.Sqlite.SqliteCo
         VALUES('item1','user1','private-title','https://private-url.test/',CURRENT_TIMESTAMP),
               ('item2','user2','private-title','https://private-url.test/',CURRENT_TIMESTAMP);
         """);
+    if (checkCli != null)
+    {
+        var marker = Path.Combine(root, "module-management", "package-startup.json");
+        using (File.Open(marker, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { }
+        try { CheckPurgeCli(root, false, "retained=browser.bookmarks unresolved=platform.modules"); }
+        finally { File.Delete(marker); }
+        CheckPurgeCli(root, false, "retained=browser.bookmarks");
+    }
     foreach (var id in new[] { "item1", "item2" })
     {
         var review = UninstallPlanCoordinator.ReviewPlatformPurge(root);
@@ -220,7 +228,7 @@ private static async Task VerifyDeploymentRootsAsync(string root, string connect
     CheckPurgeCli(root, true);
 }
 
-private static void CheckPurgeCli(string root, bool allowed)
+private static void CheckPurgeCli(string root, bool allowed, string? expectedBlockers = null)
 {
     var app = Path.Combine(AppContext.BaseDirectory, "RelaxKonOS.Server.Tests");
     var command = new System.Diagnostics.ProcessStartInfo("dotnet")
@@ -239,8 +247,13 @@ private static void CheckPurgeCli(string root, bool allowed)
         process.WaitForExit();
         throw new TimeoutException("Offline purge command timed out.");
     }
+    var line = stdout.GetAwaiter().GetResult();
+    var expected = allowed ? "purge-check-ok" : "purge-blocked " + (expectedBlockers ?? string.Join(' ',
+        UninstallPlanCoordinator.ReviewPlatformPurge(root).Blockers.Select(b =>
+            (b.Code == "uninstall.blocked.nested_retained_directory" ? "retained=" : "unresolved=") + b.ResourceId)
+            .Distinct().Order(StringComparer.Ordinal)));
     TestAssert.Assert(process.ExitCode == (allowed ? 0 : 66) && stderr.GetAwaiter().GetResult() == ""
-        && stdout.GetAwaiter().GetResult().Trim() == (allowed ? "purge-check-ok" : ""),
+        && line == expected + Environment.NewLine,
         $"Unexpected purge command response (exit {process.ExitCode}, expected approval {allowed}).");
 }
 

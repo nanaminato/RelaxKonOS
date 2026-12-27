@@ -322,8 +322,9 @@ startup.write_text('fixture')
 try:
     remove('--remove-components', 'mihomo', expect=66)
     remove('--remove-data', '--remove-components', 'mihomo', expect=66)
-    remove('--remove-data', expect=66)
-    remove('--remove-data', '--keep-guardian', expect=66)
+    for flags in ((), ('--keep-guardian',)):
+        denial = remove('--remove-data', *flags, expect=66)
+        assert 'purge-blocked unresolved=platform.modules. Data was preserved.' in denial.splitlines()
     assert not marker.exists()
     assert pid('server') == core and pid('guardian') == agent and not receipt_path.exists()
     assert startup.read_text() == 'fixture' and state.read_bytes() == original
@@ -346,7 +347,10 @@ def purge_probe(directory, expected):
     result = subprocess.run([health_cli, 'check-data-purge', directory], cwd='/', env={'PATH': '/usr/bin:/bin'},
                             capture_output=True, timeout=20)
     assert result.returncode == expected, (result.returncode, expected)
-    assert (result.stdout.strip() == b'purge-check-ok') == (expected == 0)
+    if expected == 0:
+        assert result.stdout == b'purge-check-ok\n'
+    else:
+        assert re.fullmatch(rb'purge-blocked( (retained|unresolved)=[a-z.-]{1,64}){1,64}\n', result.stdout)
 
 
 purge_probe(data/'server', 0)
@@ -398,7 +402,8 @@ deployments = data/'server/application-deployments'
 deployments.mkdir()
 catalog = deployments/'catalog.json'
 catalog.write_text('fixture')
-remove('--remove-data', '--keep-guardian', expect=66)
+denial = remove('--remove-data', '--keep-guardian', expect=66)
+assert 'purge-blocked retained=application-deployments.state. Data was preserved.' in denial.splitlines()
 assert pid('server') == core and pid('guardian') == agent and not marker.exists()
 assert catalog.read_text() == 'fixture'
 catalog.unlink()
@@ -686,11 +691,25 @@ finally:
     obstruction.unlink()
 print('PASS late dangling runtime link blocked all mixed cleanup before dispatch')
 libc = ctypes.CDLL('libc.so.6', use_errno=True)
+
+
+def receipt_watch(mask):
+    assert receipt_path.parent.is_dir() and not receipt_path.parent.is_symlink()
+    watch = libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
+    if watch < 0:
+        error = ctypes.get_errno()
+        raise OSError(error, 'inotify_init1: ' + os.strerror(error))
+    if libc.inotify_add_watch(watch, os.fsencode(receipt_path.parent), mask) < 0:
+        error = ctypes.get_errno()
+        os.close(watch)
+        raise OSError(error, 'inotify_add_watch: ' + os.strerror(error))
+    return watch
+
+
 # Substitute the receipt after its first publication. The maintenance process must
 # stop even when the bytes are identical. This probe has no native removal target.
 def verify_checkpoint_identity():
-    watch = libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
-    assert watch >= 0 and libc.inotify_add_watch(watch, os.fsencode(receipt_path.parent), 0x80) >= 0
+    watch = receipt_watch(0x80)
     with subprocess.Popen([*base, *selection, '--maintenanceComponents', 'mihomo'], env=maintenance_env,
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as child:
         try:
@@ -725,8 +744,7 @@ def verify_checkpoint_identity():
 
 
 verify_checkpoint_identity()
-watch = libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
-assert watch >= 0 and libc.inotify_add_watch(watch, os.fsencode(receipt_path.parent), 8) >= 0
+watch = receipt_watch(8)
 with subprocess.Popen([*base, *selection, '--maintenanceComponents', 'mihomo'], env=maintenance_env,
                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as child:
     try:

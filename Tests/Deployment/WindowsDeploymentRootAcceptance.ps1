@@ -53,7 +53,9 @@ function Assert-Review([bool]$allowed) {
     $result = @(& $exe check-data-purge $dir)
     if ($allowed) {
         if ($LASTEXITCODE -ne 0 -or $result.Count -ne 1 -or $result[0] -cne 'purge-check-ok') { throw 'Unexpected rejection.' }
-    } elseif ($LASTEXITCODE -ne 66 -or $result.Count) { throw 'Expected silent purge rejection.' }
+    } elseif ($LASTEXITCODE -ne 66 -or $result.Count -ne 1 -or $result[0] -cne 'purge-blocked retained=application-deployments.state') {
+        throw 'Expected one purge refusal with blocker IDs.'
+    }
 }
 
 Assert-PlainDirectory $data
@@ -85,7 +87,7 @@ try {
     & "$Bundle\deployment\bootstrap\Uninstall-RelaxKonOS.ps1" -Mode windowsSystem -NonInteractive -Language en-US -ExpectedInstallationId $ExpectedInstallationId -RemoveData -ConfirmRemoveData
     throw 'Purge accepted retained business data.'
 } catch {
-    if ($_.Exception.Message -cne 'Pending operations or unreadable host database. Data was preserved.') { throw }
+    if ($_.Exception.Message -cne 'purge-blocked retained=application-deployments.state. Data was preserved.') { throw }
 }
 if ($running -ne (Get-ServiceProcess $core) -or $helper -ne (Get-ServiceProcess 'RelaxKonOSPrivilegedHelper') -or
     (Get-FileHash $catalog).Hash -cne $hash) { throw 'Unexpected change during refusal.' }

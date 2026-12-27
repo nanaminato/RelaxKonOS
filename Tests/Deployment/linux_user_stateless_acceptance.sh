@@ -364,7 +364,8 @@ echo "PASS nested component and pending transaction blocked before shutdown"
 startup="$state/server/module-management/package-startup.json"
 [[ ! -e $startup && ! -L $startup ]]
 ( set -C; printf 'fixture\n' > "$startup" )
-if "$engine" uninstall --delete-data --confirm-delete-data; then exit 1; else test "$?" = 66; fi
+if "$engine" uninstall --delete-data --confirm-delete-data 2>"$work/refusal"; then exit 1; else test "$?" = 66; fi
+grep -Fx 'purge-blocked unresolved=platform.modules. Data was preserved.' "$work/refusal"
 "$engine" status
 [[ $(cat "$startup") == fixture ]]
 rm -- "$startup"
@@ -508,7 +509,8 @@ PY
 if [[ ${4:-} == --authenticated ]]; then
     python3 -I -B "$auth_check" "$state" "$data" "$work" bookmark-keep
     pid=$(cat "$state/run/server.pid")
-    if "$engine" uninstall --delete-data --confirm-delete-data; then exit 1; else test "$?" = 66; fi
+    if "$engine" uninstall --delete-data --confirm-delete-data 2>"$work/refusal"; then exit 1; else test "$?" = 66; fi
+    grep -Fx 'purge-blocked retained=browser.bookmarks. Data was preserved.' "$work/refusal"
     [[ $(cat "$state/run/server.pid") == "$pid" && $(installation_id) == "$first" ]]
     kill -0 "$pid"
     curl -fsS --max-time 5 "http://127.0.0.1:$port/healthz" >/dev/null

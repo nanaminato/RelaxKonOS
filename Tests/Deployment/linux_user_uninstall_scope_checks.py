@@ -75,6 +75,10 @@ if [[ $1 == coordinate-user-uninstall ]]; then
 fi
 test "$1" == check-data-purge
 touch "$HOME/called"
+if [[ -f "$HOME/reply" ]]; then
+    cat "$HOME/reply"
+    exit "$(cat "$HOME/status")"
+fi
 if [[ -f "$HOME/replace" ]]; then
     file="$HOME/state/install-manifest.json"
     cp -p -- "$file" "$file.new"
@@ -90,6 +94,20 @@ echo purge-check-ok
         self.assertEqual(result.returncode, expected, result.stderr)
         self.assertEqual(self.record.exists(), expected != 0)
         self.assertEqual(self.server.exists(), expected != 0)
+        return result
+
+    def test_strict_purge_diagnostics(self):
+        approved = b"purge-check-ok\n"
+        denial = b"purge-blocked retained=browser.bookmarks unresolved=platform.modules\n"
+        for status, output in ((0, denial), (66, approved), (0, approved + b"extra\n"),
+                               (66, denial + b"/unexpected/path\n"), (66, b"purge-blocked retained=/private\n"),
+                               (66, b"purge-blocked unresolved=" + b"x" * 65 + b"\n"), (66, denial)):
+            with self.subTest(status=status, output=output):
+                (self.home / "reply").write_bytes(output)
+                (self.home / "status").write_text(str(status))
+                denied = self.purge(66)
+                message = denial.rstrip() if (status, output) == (66, denial) else b"Purge check failed"
+                self.assertEqual(denied.stderr, message + b". Data was preserved.\n")
 
     def test_changed_manifest_after_read(self):
         (self.home / "replace").touch()
