@@ -202,4 +202,10 @@
     <string name="docker_inventory_conflict">Ambiguous project association</string>
     <string name="docker_inventory_missing">Missing inputs</string>
     <string name="docker_inventory_consumers">Used by %1$s</string>
+    <string name="docker_resolution_find">Find unconfirmed operations on this device</string>
+    <string name="docker_resolution_review">Review current state</string>
+    <string name="docker_resolution_accept">Accept current state</string>
+    <string name="docker_resolution_empty">No operations on this device need manual review.</string>
+    <string name="docker_resolution_accepted">Current state accepted and reservation released. The outcome of %1$s remains unknown.</string>
+    <string name="docker_resolution_facts">%1$s · %2$s\nTarget %3$s\nCurrent state %4$s\nResource ID %5$s\nName %6$s\nPrevious revision %7$s\nCurrent revision %8$s\nOperation %9$s\n\nAcceptance releases the reservation without repeating the command. It cannot establish success or ownership.</string>
 </resources>

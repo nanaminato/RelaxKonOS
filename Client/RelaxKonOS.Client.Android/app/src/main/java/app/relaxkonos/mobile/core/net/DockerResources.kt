@@ -152,6 +152,21 @@ object DockerResourceRoutes {
     const val CREATION_APPLY = "$ROOT/network-creations/apply"
     const val NETWORK_REVIEW = "$ROOT/network-removals/review"
     const val NETWORK_APPLY = "$ROOT/network-removals/apply"
+    const val RESOLUTIONS = "$ROOT/resolutions"
+    fun receipt(target: DockerResolutionTarget): String {
+        val route = when (target.resource) {
+            "container" -> DockerResourceAction.RenameContainer
+            "container_creation" -> DockerResourceAction.CreateContainer
+            "network" -> DockerResourceAction.DeleteNetwork
+            "network_creation" -> DockerResourceAction.CreateNetwork
+            "volume" -> DockerResourceAction.CreateVolume
+            "image" -> DockerResourceAction.DeleteImage
+            "image_import" -> DockerResourceAction.ImportImage
+            "image_pull" -> DockerResourceAction.PullImage
+            else -> error("Unknown resource")
+        }
+        return receipt(route, target.operationId)
+    }
     fun receipt(action: DockerResourceAction, id: String): String {
         val path = when (action) {
             DockerResourceAction.CreateContainer -> "container-creations"

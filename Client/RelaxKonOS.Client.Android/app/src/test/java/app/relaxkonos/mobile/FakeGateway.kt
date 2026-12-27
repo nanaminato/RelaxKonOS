@@ -161,6 +161,12 @@ class FakeGateway : RelaxKonGateway {
     override suspend fun dockerNetworkReview(serverUrl: String, accessToken: String, target: DockerNetworkDetails) =
         ApiResult.Success(DockerNetworkReview(java.util.UUID.randomUUID().toString(), target.id, target.name,
             target.driver, target.scope, "A".repeat(64), System.currentTimeMillis() / 1000 + 300, "B".repeat(64)))
+    var onDockerPending: () -> ApiResult<List<DockerResolutionTarget>> = { error("Unexpected pending lookup") }
+    var onDockerReviewResolution: (DockerResolutionTarget) -> ApiResult<DockerResolutionReview> = { error("Unexpected resolution") }
+    var onDockerApplyResolution: (DockerResolutionReview) -> ApiResult<DockerChangeReceipt> = { error("Unexpected acceptance") }
+    override suspend fun dockerPendingResolutions(serverUrl: String, accessToken: String) = onDockerPending()
+    override suspend fun dockerResolutionReview(serverUrl: String, accessToken: String, target: DockerResolutionTarget) = onDockerReviewResolution(target)
+    override suspend fun dockerResolutionApply(serverUrl: String, accessToken: String, review: DockerResolutionReview) = onDockerApplyResolution(review)
     override suspend fun dockerChangeReceipt(serverUrl: String, accessToken: String, action: DockerResourceAction, operationId: String) = onDockerChangeReceipt(operationId)
     override suspend fun dockerResourceChange(serverUrl: String, accessToken: String, change: DockerResourceChange) = onDockerResourceChange(change)
     override suspend fun dockerContainers(serverUrl: String, accessToken: String) = onDockerContainers()

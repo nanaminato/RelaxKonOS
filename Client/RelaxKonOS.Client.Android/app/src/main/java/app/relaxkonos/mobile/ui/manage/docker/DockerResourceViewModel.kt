@@ -13,7 +13,8 @@ import kotlinx.coroutines.*
 internal data class DockerResourceState(val owner: SessionState.Active? = null, val busy: Boolean = false,
     val facts: DockerResourceFacts? = null, val target: DockerResourceTarget? = null, val stats: DockerContainerStats? = null,
     val logs: DockerLogs? = null, val result: DockerOperation? = null, val pending: List<PendingDockerResource> = emptyList(),
-    val blocked: String? = null, val problem: String? = null, val saved: Int = 0, val feedbackVersion: Long = 0)
+    val unresolved: List<DockerResolutionTarget>? = null, val resolution: DockerResolutionReview? = null,
+    val accepted: String? = null, val blocked: String? = null, val problem: String? = null, val saved: Int = 0, val feedbackVersion: Long = 0)
 internal class ResourceConfirmation(val owner: SessionState.Active, val facts: DockerResourceFacts,
     val target: DockerResourceTarget?, val change: DockerResourceChange)
 internal class DockerResourceViewModel(private val session: AuthSession, private val resources: DockerResourceRepository, private val gate: DockerMutationGate) : ViewModel() {
@@ -40,7 +41,7 @@ internal class DockerResourceViewModel(private val session: AuthSession, private
         if (confirmation === review) confirmation = null
     }
     fun withdrawReview(owner: SessionState.Active?) {
-        if (state.owner === owner) { reviewGeneration++; confirmation = null }
+        if (state.owner === owner) { reviewGeneration++; confirmation = null; state = state.copy(resolution = null) }
     }
     fun updateForce(review: ResourceConfirmation, force: Boolean) {
         if (confirmation !== review || review.change.action !in setOf(DockerResourceAction.DeleteContainer, DockerResourceAction.Stop)) return
@@ -70,7 +71,7 @@ internal class DockerResourceViewModel(private val session: AuthSession, private
         val owner = state.owner ?: return
         val id = state.target?.id ?: return
         var observedGeneration = generation
-        fun eligible() = canObserve() && confirmation == null && state.owner === owner && session.state.value === owner && state.problem == null &&
+        fun eligible() = canObserve() && confirmation == null && state.resolution == null && state.owner === owner && session.state.value === owner && state.problem == null &&
             state.target?.let { it.id == id && it.container?.state == "running" } == true
         while (eligible()) {
             if (state.busy) {
@@ -101,7 +102,7 @@ internal class DockerResourceViewModel(private val session: AuthSession, private
         if (next !== state.owner) { confirmation = null; job?.cancel(); generation++; state = DockerResourceState(owner = next as? SessionState.Active) }
     } } }
     fun stop() { confirmation = null; job?.cancel(); generation++; state = DockerResourceState(owner = state.owner) }
-    fun refresh() = work { owner -> load(owner); state = state.copy(target = null, stats = null, logs = null) }
+    fun refresh() = work { owner -> load(owner); state = state.copy(target = null, stats = null, logs = null, unresolved = null, accepted = null) }
     fun select(kind: DockerResourceKind, id: String) = work { owner ->
         state = state.copy(target = null, stats = null, logs = null, result = null)
         val result = resources.target(owner, kind, id); verify(owner)
@@ -135,6 +136,41 @@ internal class DockerResourceViewModel(private val session: AuthSession, private
             })
         }
     }
+    fun findResolutions() = work { owner ->
+        if (!owner.privilegedOperations) return@work
+        state = state.copy(unresolved = null, accepted = null)
+        val result = resources.pendingResolutions(owner)
+        verify(owner)
+        state = state.copy(unresolved = (result as? ApiResult.Success)?.value, problem = problem(result))
+    }
+
+    fun reviewResolution(target: DockerResolutionTarget) {
+        if (target !in state.unresolved.orEmpty() || state.busy) return
+        val version = ++reviewGeneration
+        work { owner ->
+            if (!owner.privilegedOperations) return@work
+            val result = resources.reviewResolution(owner, target)
+            verify(owner)
+            if (version == reviewGeneration)
+                state = state.copy(resolution = (result as? ApiResult.Success)?.value, problem = problem(result))
+        }
+    }
+
+    fun acceptResolution(review: DockerResolutionReview) {
+        if (state.busy || state.resolution !== review || session.state.value !== state.owner ||
+            state.owner?.privilegedOperations != true) return
+        work { owner ->
+            val result = resources.acceptResolution(owner, review)
+            verify(owner)
+            val accepted = result is ApiResult.Success && result.value.status.available
+            showFacts(owner, result)
+            state = state.copy(target = null, stats = null, logs = null,
+                unresolved = if (accepted) state.unresolved?.minus(review.target) else null,
+                accepted = review.target.operationId.takeIf { accepted },
+                problem = problem(result) ?: if (!accepted) "docker.control.unverified" else state.problem)
+        }
+    }
+
     fun accept(marker: PendingDockerResource) = work { owner ->
         val result = resources.acceptFacts(owner, marker); verify(owner); showFacts(owner, result)
         state = state.copy(target = null, stats = null, logs = null, problem = problem(result) ?: state.problem)
@@ -168,7 +204,7 @@ internal class DockerResourceViewModel(private val session: AuthSession, private
         confirmation = null
         val owner = state.owner ?: return
         if (state.busy || ServerCapabilities.DOCKER !in owner.capabilities) return
-        val request = ++generation; state = state.copy(busy = true, problem = null, feedbackVersion = state.feedbackVersion + 1)
+        val request = ++generation; state = state.copy(busy = true, resolution = null, problem = null, feedbackVersion = state.feedbackVersion + 1)
         job = viewModelScope.launch {
             try { block(owner) }
             catch (cancelled: CancellationException) {

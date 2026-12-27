@@ -38,6 +38,46 @@ class DockerResourceViewModelTest {
         gateway.onDockerNetworks = { ApiResult.Success(emptyList()) }
         gateway.onDockerVolumes = { ApiResult.Success(emptyList()) }
     }
+    @Test fun onlyVisibleSessionBoundResolutionCanReleaseMarker() = runTest {
+        login(); runCurrent(); model.refresh(); advanceUntilIdle()
+        val owner = requireNotNull(model.state.owner)
+        val proof = (repository.review(owner, null, change) as ApiResult.Success).value
+        val marker = journal.begin(owner, change.copy(review = proof))
+        val target = DockerResolutionTarget("volume", marker.markerId)
+        val review = DockerResolutionReview(target, "create", "review-data", "present", null, null,
+            "a".repeat(64), "b".repeat(64), "c".repeat(64), System.currentTimeMillis() / 1000 + 300, "d".repeat(64))
+        var calls = 0
+        gateway.onDockerPending = { ApiResult.Success(listOf(target)) }
+        gateway.onDockerReviewResolution = { ApiResult.Success(review.copy()) }
+        gateway.onDockerApplyResolution = {
+            calls++
+            ApiResult.Success(DockerChangeReceipt(marker.markerId, "resolved",
+                DockerOperation(false, "docker.current_state_accepted", emptyList(), false)))
+        }
+        model.findResolutions(); advanceUntilIdle()
+        assertEquals(listOf(target), model.state.unresolved)
+        model.reviewResolution(target); model.withdrawReview(owner); advanceUntilIdle()
+        assertNull(model.state.resolution)
+        model.reviewResolution(target); advanceUntilIdle()
+        val stale = requireNotNull(model.state.resolution)
+        model.withdrawReview(owner)
+        model.acceptResolution(stale); advanceUntilIdle()
+        assertEquals(0, calls)
+        assertEquals(listOf(marker), model.state.pending)
+        model.reviewResolution(target); advanceUntilIdle()
+        model.acceptResolution(requireNotNull(model.state.resolution)); advanceUntilIdle()
+        assertEquals(1, calls)
+        assertTrue(model.state.pending.isEmpty())
+        assertEquals(marker.markerId, model.state.accepted)
+        model.findResolutions(); advanceUntilIdle()
+        model.reviewResolution(target); advanceUntilIdle()
+        val old = requireNotNull(model.state.resolution)
+        session.clearSession()
+        model.acceptResolution(old); advanceUntilIdle()
+        assertNull(model.state.unresolved)
+        assertEquals(1, calls)
+    }
+
     @Test fun archivePickerCannotFollowRefreshReselectionOrLogout() = runTest {
         val file = DockerImageArchive.read(exportedImageFixture().inputStream())
         val image = DockerImage(file.imageId, "demo", "test", "1MB", "today")

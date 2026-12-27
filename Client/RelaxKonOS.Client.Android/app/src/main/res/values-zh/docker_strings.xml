@@ -202,4 +202,10 @@
     <string name="docker_inventory_conflict">项目归属有冲突</string>
     <string name="docker_inventory_missing">缺少源文件或参数</string>
     <string name="docker_inventory_consumers">由 %1$s 使用</string>
+    <string name="docker_resolution_find">查找本设备待核实操作</string>
+    <string name="docker_resolution_review">核实当前状态</string>
+    <string name="docker_resolution_accept">接受当前状态</string>
+    <string name="docker_resolution_empty">本设备没有待人工核实的操作。</string>
+    <string name="docker_resolution_accepted">已接受当前状态并解除占用。原操作 %1$s 是否成功仍未知。</string>
+    <string name="docker_resolution_facts">%1$s · %2$s\n目标 %3$s\n当前状态 %4$s\n资源 ID %5$s\n名称 %6$s\n变更前修订 %7$s\n当前修订 %8$s\n操作号 %9$s\n\n接受后解除占用。此操作不会重发指令，也无法证明原操作成功或资源归属。</string>
 </resources>

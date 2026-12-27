@@ -19,6 +19,9 @@ interface RelaxKonDockerGateway {
     suspend fun dockerPullReview(serverUrl: String, accessToken: String, change: DockerResourceChange): ApiResult<DockerPullReview>
     suspend fun dockerNetworkCreationReview(serverUrl: String, accessToken: String, change: DockerResourceChange): ApiResult<DockerNetworkCreationReview>
     suspend fun dockerNetworkReview(serverUrl: String, accessToken: String, target: DockerNetworkDetails): ApiResult<DockerNetworkReview>
+    suspend fun dockerPendingResolutions(serverUrl: String, accessToken: String): ApiResult<List<DockerResolutionTarget>>
+    suspend fun dockerResolutionReview(serverUrl: String, accessToken: String, target: DockerResolutionTarget): ApiResult<DockerResolutionReview>
+    suspend fun dockerResolutionApply(serverUrl: String, accessToken: String, review: DockerResolutionReview): ApiResult<DockerChangeReceipt>
     suspend fun dockerChangeReceipt(serverUrl: String, accessToken: String, action: DockerResourceAction, operationId: String): ApiResult<DockerChangeReceipt>
     suspend fun dockerResourceChange(serverUrl: String, accessToken: String, change: DockerResourceChange): ApiResult<DockerOperation>
     suspend fun dockerEngineReview(serverUrl: String, accessToken: String, action: DockerEngineAction): ApiResult<DockerEngineReview>
@@ -93,6 +96,19 @@ internal object RelaxKonDockerApi : RelaxKonDockerGateway {
             DockerResourceRoutes.networkProposal(target.id, target.name, target.driver, target.scope)) {
             DockerResourceWire.networkReview(it, target)
         }
+    override suspend fun dockerPendingResolutions(serverUrl: String, accessToken: String) =
+        webPublishingRead(serverUrl, accessToken, "${DockerResourceRoutes.RESOLUTIONS}/pending", DockerResolutionWire::pending)
+    override suspend fun dockerResolutionReview(serverUrl: String, accessToken: String, target: DockerResolutionTarget) =
+        webPublishingCall("POST", serverUrl, "${DockerResourceRoutes.RESOLUTIONS}/review", accessToken, target.body()) {
+            DockerResolutionWire.review(it, target)
+        }
+    override suspend fun dockerResolutionApply(serverUrl: String, accessToken: String, review: DockerResolutionReview): ApiResult<DockerChangeReceipt> {
+        val decode = { body: String -> DockerResourceWire.receipt(body, review.target.operationId) }
+        val result = webPublishingCall("POST", serverUrl, "${DockerResourceRoutes.RESOLUTIONS}/apply", accessToken, review.body(), decode)
+        return if (result is ApiResult.Transport || result is ApiResult.Problem && result.status >= 500)
+            webPublishingRead(serverUrl, accessToken, DockerResourceRoutes.receipt(review.target), decode)
+        else result
+    }
     override suspend fun dockerChangeReceipt(serverUrl: String, accessToken: String, action: DockerResourceAction, operationId: String) =
         webPublishingRead(serverUrl, accessToken, DockerResourceRoutes.receipt(action, operationId)) { DockerResourceWire.receipt(it, operationId) }
     override suspend fun dockerResourceChange(serverUrl: String, accessToken: String, change: DockerResourceChange): ApiResult<DockerOperation> {

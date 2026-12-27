@@ -7,6 +7,51 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 class DockerResourceHttpTest {
+    @Test fun resolutionChecksTargetAndLooksUpOriginalAfterUnavailableResponse() = runTest {
+        val id = java.util.UUID.randomUUID().toString()
+        val target = JSONObject().put("operationId", id).put("resource", "network_creation")
+        val facts = JSONObject().put("target", target).put("action", "create").put("identity", "external")
+            .put("observedId", "d".repeat(64)).put("observedState", "present")
+            .put("beforeRevision", "a".repeat(64)).put("currentRevision", "b".repeat(64))
+        val review = JSONObject().put("operationId", id).put("change", facts).put("revision", "c".repeat(64))
+            .put("expiresAt", System.currentTimeMillis() / 1000 + 300).put("reviewId", "f".repeat(64))
+        val receipt = JSONObject().put("operationId", id).put("success", false)
+            .put("phase", "resolved").put("problemCode", "docker.current_state_accepted")
+        assertTrue(runCatching { DockerResolutionWire.review(review.toString(), DockerResolutionTarget("network", id)) }.isFailure)
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val calls = mutableListOf<String>()
+        val root = "/api/v1.0/docker"
+        var sent = ""
+        server.createContext("/") { exchange ->
+            val path = exchange.requestURI.path
+            calls += exchange.requestMethod + " " + path
+            val body = exchange.requestBody.bufferedReader().readText()
+            val result = when {
+                path.endsWith("/pending") -> "[$target]"
+                path.endsWith("/review") -> review.toString()
+                path.endsWith("/apply") -> { sent = body; "{}" }
+                else -> receipt.toString()
+            }.toByteArray()
+            exchange.sendResponseHeaders(if (path.endsWith("/apply")) 503 else 200, result.size.toLong())
+            exchange.responseBody.use { it.write(result) }
+            exchange.close()
+        }
+        server.start()
+        try {
+            val api = RelaxKonApi("test", "test")
+            val url = "http://127.0.0.1:" + server.address.port
+            val row = (api.dockerPendingResolutions(url, "token") as ApiResult.Success).value.single()
+            val proof = (api.dockerResolutionReview(url, "token", row) as ApiResult.Success).value
+            val result = (api.dockerResolutionApply(url, "token", proof) as ApiResult.Success).value
+            assertEquals("resolved", result.phase)
+            assertFalse(result.operation.success)
+            assertTrue(JSONObject(sent).getBoolean("confirmed"))
+            assertEquals(id, JSONObject(sent).getJSONObject("review").getJSONObject("change").getJSONObject("target").getString("operationId"))
+            assertEquals(listOf("GET $root/resolutions/pending", "POST $root/resolutions/review", "POST $root/resolutions/apply",
+                "GET $root/network-creations/operations/$id"), calls)
+        } finally { server.stop(0) }
+    }
+
     @Test fun `pending container submission is followed by one scoped GET without a second POST`() = runTest {
         val id = java.util.UUID.randomUUID().toString()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)

@@ -101,6 +101,8 @@ private class ResourceLeaveReview(val editor: Any, val draft: DockerResourceDraf
         RefreshProgressIndicator(visible = visible && state.busy)
         if (active) OperationMessageDialog(state.problem?.takeIf { visible && !state.busy }?.let { controlProblem(it) },
             eventKey = owner to state.feedbackVersion)
+        if (active && visible && owner.privilegedOperations && draft == null && confirmation == null)
+            DockerResolutionActions(model, state, currentInteraction)
         if (visible && state.blocked != null) Text(controlProblem(state.blocked), color = MaterialTheme.colorScheme.error)
         if (visible && (state.pending.isNotEmpty() || state.result != null)) TextButton(onClick = { navigate(onOpenControl) }) { Text(stringResource(R.string.workspace_records)) }
         if (facts == null) Text(stringResource(R.string.docker_control_unverified))
@@ -293,3 +295,37 @@ private class ResourceLeaveReview(val editor: Any, val draft: DockerResourceDraf
     DockerResourceAction.DeleteImage -> R.string.docker_resources_delete_image; DockerResourceAction.CreateNetwork -> R.string.docker_resources_create_network
     DockerResourceAction.DeleteNetwork -> R.string.docker_resources_delete_network; DockerResourceAction.CreateVolume -> R.string.docker_resources_create_volume; DockerResourceAction.DeleteVolume -> R.string.docker_resources_delete_volume
 })
+
+@Composable
+private fun DockerResolutionActions(model: DockerResourceViewModel, snapshot: DockerResourceState, current: () -> Boolean) {
+    TextButton(enabled = !snapshot.busy, onClick = { if (current()) model.findResolutions() }) {
+        Text(stringResource(R.string.docker_resolution_find))
+    }
+    snapshot.accepted?.let { Text(stringResource(R.string.docker_resolution_accepted, it)) }
+    snapshot.unresolved?.let { rows ->
+        if (rows.isEmpty() && snapshot.accepted == null) Text(stringResource(R.string.docker_resolution_empty))
+        rows.forEach { row ->
+            Text(row.resource + " · " + row.operationId)
+            TextButton(enabled = !snapshot.busy, onClick = { if (current()) model.reviewResolution(row) }) {
+                Text(stringResource(R.string.docker_resolution_review))
+            }
+        }
+    }
+    snapshot.resolution?.let { review ->
+        val dismiss = { if (model.state.resolution === review) model.withdrawReview(snapshot.owner) }
+        AlertDialog(onDismissRequest = dismiss, title = { Text(stringResource(R.string.docker_resolution_review)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(stringResource(R.string.docker_resolution_facts, review.target.resource, review.action, review.identity,
+                        review.observedState, review.observedId ?: "—", review.observedName ?: "—", review.beforeRevision,
+                        review.currentRevision, review.target.operationId))
+                }
+            },
+            dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.common_cancel)) } },
+            confirmButton = {
+                Button(enabled = !snapshot.busy, onClick = { if (current()) model.acceptResolution(review) }) {
+                    Text(stringResource(R.string.docker_resolution_accept))
+                }
+            })
+    }
+}

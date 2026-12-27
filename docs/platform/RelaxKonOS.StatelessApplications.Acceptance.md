@@ -2569,3 +2569,5 @@ LinuxSystem 在 Ubuntu 隔离 systemd 环境使用私有 Docker Engine 和回环
 | docker-live245b.log | `e817850c4e8620b11ba4921517d528e7a6caf52ada7167bc739a3278aea93a6e` |
 
 245 版桌面端运行 `RelaxKonOS.WindowPreviews.Tests --docker-inventory-only` 通过。使用模拟 SDK 验证目标错配和取消时零写入、确认中撤权清除列表、确认响应丢失后一次原号回查且零次容器指令。日志 `artifacts/desktop-docker245b.log` 的 SHA-256 为 `f8f99de5e71fb4246ec0f54243316b0186817ee1359785015ccfcfaebbfc437d`。此项不计入实机 UI。
+
+245 版 Android 离线 `assembleDebug` 和 `testDebugUnitTest --tests '*Docker*Test'` 通过。17 个测试类共 156 例，失败与跳过均为 0。含 HTTP 503 后单次原资源回查、目标错配、评审撤回、会话退出和同号本机标记解除。日志 `artifacts/android-docker245.log` 的 SHA-256 为 `1569915abcb624f8c1d61663ec20760c01a08197f065be8c567d50ac17b1a833`。未计为设备实测。

@@ -101,6 +101,42 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
         } else false
         DockerResourceOutcome(result, current, storageFailed)
     }
+    suspend fun pendingResolutions(owner: SessionState.Active): ApiResult<List<DockerResolutionTarget>> {
+        require(owner.privilegedOperations)
+        return read(owner, gateway::dockerPendingResolutions)
+    }
+
+    suspend fun reviewResolution(owner: SessionState.Active, target: DockerResolutionTarget): ApiResult<DockerResolutionReview> {
+        require(owner.privilegedOperations)
+        return read(owner) { url, token -> gateway.dockerResolutionReview(url, token, target) }
+            .map { require(it.target == target); it }
+    }
+
+    suspend fun acceptResolution(owner: SessionState.Active, review: DockerResolutionReview): ApiResult<DockerResourceFacts> = gate.mutex.withLock {
+        verify(owner)
+        require(owner.privilegedOperations && review.expiresAt > System.currentTimeMillis() / 1000)
+        var sent = false
+        val receipt = read(owner) { url, token ->
+            // An auth refresh must not resubmit a confirmation from an earlier session.
+            if (sent) return@read ApiResult.Problem(409, "docker.control.unverified", null)
+            sent = true
+            gateway.dockerResolutionApply(url, token, review)
+        }
+        if (receipt !is ApiResult.Success) return@withLock failure(receipt)
+        val value = receipt.value
+        if (value.operationId != review.target.operationId || value.phase != "resolved" ||
+            value.operation.success || value.operation.problemCode != "docker.current_state_accepted")
+            return@withLock ApiResult.Problem(409, "docker.control.unverified", null)
+        val current = facts(owner)
+        verify(owner)
+        if (current is ApiResult.Success && current.value.status.available) {
+            journal.pending(owner).singleOrNull { it.markerId == review.target.operationId &&
+                DockerResourceRoutes.receipt(it.action, it.markerId) == DockerResourceRoutes.receipt(review.target)
+            }?.let(journal::complete)
+        }
+        current
+    }
+
     suspend fun acceptFacts(owner: SessionState.Active, marker: PendingDockerResource): ApiResult<DockerResourceFacts> = gate.mutex.withLock {
         verify(owner); require(marker in journal.pending(owner))
         val result = read(owner) { url, token -> gateway.dockerChangeReceipt(url, token, marker.action, marker.markerId) }
