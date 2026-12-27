@@ -16,7 +16,8 @@ internal sealed partial class NginxNativePublication
         var observed = await new NginxConfigurationReader(plan.Configs, TimeProvider.System)
             .ReadGraphAsync(plan.Instance.Stamp, Entry, ct);
         var grant = Authorize(plan.Instance, observed, plan.Grant.Kind, ct);
-        if (grant.Policy != plan.Grant.Policy || grant.Inputs.Any(pair => pair.Key != path
+        if (grant.Policy != plan.Grant.Policy || grant.PolicyStamp != plan.Grant.PolicyStamp
+            || grant.Inputs.Any(pair => pair.Key != path
                 && pair.Value != plan.Grant.Inputs[pair.Key])) throw new IOException();
         var file = await plan.Configs.CaptureAsync(path, ct);
         if (file.PathStamp != expected.PathStamp || file.Identity != expected.Identity || file.Security != expected.Security

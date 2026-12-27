@@ -11,7 +11,7 @@ internal sealed partial class NginxNativePublication
 {
     private const string Sandbox = "/usr/bin/bwrap";
 
-    private static async Task<bool> ValidateAsync(Plan plan, byte[] expected, byte[] candidate, CancellationToken ct)
+    private static async Task<bool> ValidateAsync(Inspection plan, byte[] expected, byte[] candidate, CancellationToken ct)
     {
         var owners = (await CommandAsync("/usr/bin/dpkg-query", ["-S", Binary, Sandbox], ct))
             .Split('\n', StringSplitOptions.RemoveEmptyEntries);
@@ -42,7 +42,7 @@ internal sealed partial class NginxNativePublication
                 }
                 var file = await plan.Configs.CaptureAsync(path, ct);
                 var data = file.Bytes;
-                if (path == plan.Change.Patch.Origin.Path)
+                if (path == Root + "/conf.d/" + plan.Grant.Policy.Target)
                 {
                     if (!data.AsSpan().SequenceEqual(expected)) return false;
                     data = candidate;
@@ -92,7 +92,7 @@ internal sealed partial class NginxNativePublication
         finally { Directory.Delete(root, true); }
     }
 
-    private static async Task<int> OwnerAsync(Plan plan, CancellationToken ct)
+    private static async Task<int> OwnerAsync(Inspection plan, CancellationToken ct)
     {
         var issues = new HashSet<string>();
         var instances = await NginxNativeInventory.DiscoverAsync(plan.Configs, issues, ct);
@@ -151,7 +151,7 @@ internal sealed partial class NginxNativePublication
         return children == File.ReadAllText(path) ? workers : [];
     }
 
-    private static async Task<bool> ProbeAsync(Plan plan, bool original, int pid, CancellationToken ct,
+    private static async Task<bool> ProbeAsync(Inspection plan, bool original, int pid, CancellationToken ct,
         HashSet<(int Pid, ulong Start)>? previous = null)
     {
         for (var i = 0; i < 20; i++)

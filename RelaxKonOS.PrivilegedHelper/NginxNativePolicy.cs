@@ -26,7 +26,7 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
     private sealed record Policy(string Target, string Control, int Port, int? AlternatePort, string First, string Second,
         string DefaultHost, string Path, string SiteSha256, string ControlSha256, TlsPolicy? Tls);
     private sealed record Binding(string Host, int Port);
-    private sealed record Grant(Policy Policy, string Stamp, SiteFieldKind Kind, Binding Current, Binding Next, NginxRouteCheck[] Checks,
+    private sealed record Grant(Policy Policy, string PolicyStamp, string Stamp, SiteFieldKind Kind, Binding Current, Binding Next, NginxRouteCheck[] Checks,
         Dictionary<string, string> Inputs);
 
     private static string Hash(ReadOnlySpan<byte> data) => Convert.ToHexStringLower(SHA256.HashData(data));
@@ -116,7 +116,7 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
             BindTls(selected, tls.Site, [policy.First, policy.Second], inputs, ct);
             BindTls(reference, tls.Control, [policy.First, policy.Second, policy.DefaultHost], inputs, ct);
         }
-        return new(policy, Digest(new { info.Stamp, Policy = Hash(bytes), inputs }), kind, current, next, checks, inputs);
+        return new(policy, info.Stamp, Digest(new { info.Stamp, Policy = Hash(bytes), inputs }), kind, current, next, checks, inputs);
     }
 
     internal static WebServerSiteObservation Offer(NginxInstance instance, NginxGraph graph,
@@ -136,8 +136,9 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
         { return observation; }
     }
 
+    private record Inspection(Grant Grant, NginxInstance Instance, NginxDirectorySource Configs);
     private sealed record Plan(NginxPlannedChange Change, Grant Grant, NginxInstance Instance,
-        NginxDirectorySource Configs, NginxFileImage Original);
+        NginxDirectorySource Configs, NginxFileImage Original) : Inspection(Grant, Instance, Configs);
 
     private static async Task<Plan> EvaluateAsync(NginxNativeCommand command, string scope, CancellationToken ct)
     {

@@ -31,6 +31,22 @@ Helper 将文件身份纳入评审，隔离检查只读挂载获准的文件。�
 
 Helper 在隔离环境运行 nginx -t，复核原始文件身份后原子交换。停服只确认磁盘，不自动启动。在线需核对所有授权端口均由同一主进程独占监听。重载前记录工作进程 PID 和启动时刻，重载后要求新旧工作进程集合不交叠。对每个授权端口分别探测三个 Host 的响应，探测前后工作进程集合须保持一致。仅允许目标域名和端口的对应路由发生预期变化。回滚重载同样核对工作进程和原有路由。恢复目录为 `/var/lib/relaxkonos-nginx-recovery`，密钥与加密事务记录需一并保留。若结果未知或要求恢复核对，先核对原编号、配置和实际服务，禁止用新编号重放。
 
+### 中断后的本机核对
+
+原操作返回 `recoveryRequired` 时，先暂停其他配置维护。Linux 系统版管理员可在已安装的 privileged-helper 目录以 root 身份运行以下命令。先用第一行取得本机未决操作号，与客户端记录及现场配置核对。核对后将编号填入变量 `operation`。最后一行的末尾参数根据期望核对的现场选择 `candidate` 或 `original`，分别表示本次候选配置或发布前配置。
+
+```sh
+./RelaxKonOS.PrivilegedHelper --nginx-reconcile pending
+read -r operation
+./RelaxKonOS.PrivilegedHelper --nginx-reconcile "$operation" candidate
+```
+
+- 只接受固定的系统 Nginx 实例与当前未决编号。管理员命令和发布共用独占锁。Helper 不写回站点、不发起重载，也不启动停服实例。
+- 交换完成后留存与请求绑定的加密文件身份记录。候选配置须有原子交换记录，回滚后须同时有候选与恢复记录。尚未交换时只能核实原配置，要求原修订、身份和路径证据全部匹配。仅复制相同字节或手工重建文件无法通过。若交换和留证之间中断且身份已改变，保留未决状态。
+- 核对实例、策略和材料身份、文件权限与内容，检查没有排队的单元任务，在隔离环境运行 `nginx -t`。运行时还须通过套接字归属、工作进程稳定性及全部路由探测。前后复查不一致时保留现场。
+- 成功返回 0，持久化原编号的回执，再解除阻塞。相同编号及方向重复核对只确认已有回执。查询未决编号时无未决返回 66，参数错误返回 64，非 root 返回 77，无法核实或记录时返回 78。未通过时保留密钥、事务目录与现场，禁止手工删除未决标记或用新编号重放。
+- 客户端通过原编号查询。终态 `reconciledCandidate` 与 `reconciledOriginal` 表示核对时的配置。两者的 `switched` 与 `reloadConfirmed` 均为 null，`validationPassed` 和 `refreshRequired` 为 true，`probePassed` 在线为 true、停服为 null。桌面端核实候选后清空编辑值，原配置仍在时保留草稿，下一次发布须重新评审。
+
 ## P2-02b · 隔离站点评审与提交
 
 以下完整编辑能力仅在隔离验收服务注册。生产环境仅开放上节列出的子集，参见 [P2-02](../platform/RelaxKonOS.StatelessApplications.Design.md)。

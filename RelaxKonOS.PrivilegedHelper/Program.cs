@@ -7,6 +7,9 @@ using RelaxKonOS.Protocol.Files;
 using RelaxKonOS.Protocol.FileServices;
 using RelaxKonOS.Protocol.Privileged;
 
+if (OperatingSystem.IsLinux() && args.FirstOrDefault() == "--nginx-reconcile")
+    return await NginxNativePublication.ReconcileAsync(args[1..]);
+
 if (args.FirstOrDefault() == "runtime-source")
     return await RuntimeSourceCommand.RunAsync(args[1..]);
 

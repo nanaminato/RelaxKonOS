@@ -11,7 +11,8 @@ namespace RelaxKonOS.PrivilegedHelper;
 internal sealed partial class NginxNativePublication
 {
     private sealed record Pending(Guid Id, string Actor, string RequestHash, string Target,
-        NginxFileImage Original, string CandidateHash, string Revision, string InstanceStamp);
+        NginxFileImage Original, string CandidateHash, string Revision, string InstanceStamp,
+        SiteFieldKind Kind, string InitialGrant);
     private sealed record Final(string Actor, string RequestHash, SiteChangeResult Result);
     private const string Marker = "pending";
     private static string Receipt(Guid id) => id.ToString("N") + ".receipt";
@@ -77,7 +78,9 @@ internal sealed partial class NginxNativePublication
         if (journal.Read<Pending>(Marker) is not { } pending) return;
         if (journal.Read<Final>(Receipt(pending.Id)) is not { } final || final.Actor != pending.Actor
             || final.RequestHash != pending.RequestHash || final.Result.OperationId != pending.Id
-            || final.Result.Outcome is not (Verified or DiskVerified or Restored)) throw new IOException();
+            || final.Result.Outcome is not (Verified or DiskVerified or Restored or ReconciledCandidate or ReconciledOriginal)) throw new IOException();
+        File.Delete(Recovery + "/" + Evidence(pending.Id, false));
+        File.Delete(Recovery + "/" + Evidence(pending.Id, true));
         File.Delete(Recovery + "/" + Marker);
         LinuxDirectorySync.Flush(Recovery);
     }
@@ -119,13 +122,14 @@ internal sealed partial class NginxNativePublication
             || !original.AsSpan().SequenceEqual(plan.Original.Bytes)) throw new IOException();
         var path = plan.Change.Patch.Origin.Path;
         journal.Create(Marker, new Pending(id, command.Actor, hash, path, plan.Original,
-            Hash(candidate), plan.Change.GraphRevision, plan.Instance.Stamp));
+            Hash(candidate), plan.Change.GraphRevision, plan.Instance.Stamp, plan.Grant.Kind, plan.Grant.Stamp));
         var pending = journal.Read<Pending>(Marker);
         Require(pending?.Id == id && pending.Actor == command.Actor && pending.RequestHash == hash
             && pending.Original.Bytes.AsSpan().SequenceEqual(original) && pending.CandidateHash == Hash(candidate));
         var written = await SwapAsync(plan, plan.Original, candidate, plan.Grant.Inputs[path], pid, ct);
         var live = await StableAsync(plan, written, ct);
         Require(live.Current == plan.Grant.Next);
+        RecordExchange(journal, pending!, live, false);
         var valid = await ValidateAsync(plan, candidate, candidate, ct);
         bool? reloaded = null, probed = null;
         async Task<HashSet<(int Pid, ulong Start)>> Reload(NginxFileImage expected)
@@ -156,6 +160,9 @@ internal sealed partial class NginxNativePublication
             }
         }
         var restored = await SwapAsync(plan, written, original, live.Inputs[path], pid, ct);
+        var rollback = await StableAsync(plan, restored, ct);
+        Require(rollback.Current == plan.Grant.Current);
+        RecordExchange(journal, pending!, rollback, true);
         Require(await ValidateAsync(plan, original, original, ct));
         if (pid != 0)
         {
