@@ -3,6 +3,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.Observations;
+using RelaxKonOS.Server.WebServer.Native;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -234,6 +235,8 @@ internal static class AuthenticationServiceRegistration
                     (claim.Value == "controller" || !control && claim.Value == "observer"))
                 && hasWorkspaceAccess(context.User, control)));
 
+        Register(NginxReadSession.WorkspaceRead, false);
+        Register(NginxReadSession.WorkspaceManage, true);
         Register(ObservationPolicy.Docker.ReadPolicy, false);
         Register(DockerInventoryEndpoints.ManagePolicy, true);
         Register(ObservationPolicy.Firewall.ReadPolicy, false);

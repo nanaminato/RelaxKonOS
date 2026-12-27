@@ -1,8 +1,6 @@
 using System.Security.Claims;
-using Microsoft.AspNetCore.Authorization;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.WebServers;
-using RelaxKonOS.Server.Files;
 using RelaxKonOS.Server.Observations;
 
 namespace RelaxKonOS.Server.WebServer.Native;
@@ -19,14 +17,14 @@ internal interface INginxReviewAuthority
         SiteChangeIntent intent, CancellationToken ct);
 }
 
-internal sealed class NginxPreviewSession(NginxReadSession reads, IAuthorizationService authorization,
+internal sealed class NginxPreviewSession(NginxReadSession reads,
     INginxReviewAuthority authority, NginxSiteObservation presenter, NginxChangePlanner planner, NginxSiteDirectories directories)
 {
     internal async Task CheckAsync(ClaimsPrincipal user, ObservationScope scope, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (scope != await reads.CaptureAsync(user, ct)
-            || !(await authorization.AuthorizeAsync(user, FileAuthorizationPolicies.Write)).Succeeded)
+            || !await reads.CanManageAsync(user))
             throw new UnauthorizedAccessException();
     }
 

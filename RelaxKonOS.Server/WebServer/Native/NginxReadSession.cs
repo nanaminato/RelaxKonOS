@@ -23,9 +23,18 @@ internal sealed class NginxReadSession(ObservationScopeFactory scopes, SessionVa
     INginxInstanceDiscovery discovery, NginxSiteObservation presenter, IAuthorizationService authorization,
     IPrivilegedOperationTransport? helper = null)
 {
+    internal const string WorkspaceRead = "NativeNginxRead";
+    internal const string WorkspaceManage = "NativeNginxManage";
+
+    // File permissions alone cannot establish that this device still controls the workspace.
+    internal async Task<bool> CanManageAsync(ClaimsPrincipal principal) =>
+        (await authorization.AuthorizeAsync(principal, FileAuthorizationPolicies.Write)).Succeeded
+        && (await authorization.AuthorizeAsync(principal, WorkspaceManage)).Succeeded;
+
     internal async Task<ObservationScope?> CaptureAsync(ClaimsPrincipal principal, CancellationToken ct)
     {
-        if (!sessions.IsLiveSession(principal)) return null;
+        if (!sessions.IsLiveSession(principal)
+            || !(await authorization.AuthorizeAsync(principal, WorkspaceRead)).Succeeded) return null;
         var scope = await scopes.CreateAsync(principal, ObservationPolicy.Nginx, ct);
         return scope?.SessionId != null && scope.Execution != null ? scope : null;
     }
@@ -67,7 +76,7 @@ internal sealed class NginxReadSession(ObservationScopeFactory scopes, SessionVa
         if (!sample.Sites.TryGetValue(id, out var graph))
             return sample.Instances.Summary.Outcome == ObservationOutcome.Complete ? Results.NotFound()
                 : Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
-        if (sites && !(await authorization.AuthorizeAsync(principal, FileAuthorizationPolicies.Write)).Succeeded)
+        if (sites && !await CanManageAsync(principal))
             graph = graph with { Items = graph.Items.Select(row => row with
                 { Actions = row.Actions.Where(a => a.Action is not ("previewName" or "previewPort")).ToArray() }).ToArray() };
         if (scope != await CaptureAsync(principal, ct)) return Results.Forbid();
@@ -133,7 +142,7 @@ internal sealed class NginxReadSession(ObservationScopeFactory scopes, SessionVa
                 Revision = null,
                 Outcome = graph.Outcome == ObservationOutcome.Complete ? ObservationOutcome.Partial : graph.Outcome
             };
-        var mayReview = helper == null && (await authorization.AuthorizeAsync(principal, FileAuthorizationPolicies.Write)).Succeeded;
+        var mayReview = helper == null && await CanManageAsync(principal);
         if (scope != await CaptureAsync(principal, ct)) return Results.Forbid();
         var response = presenter.Project(scope, selected, graph, ct, mayReview);
         ct.ThrowIfCancellationRequested();

@@ -47,12 +47,15 @@ internal static partial class NginxNativeChecks
         var user = users.Add(new() { Id = Guid.NewGuid(), SecurityVersion = 1 });
         var login = sessions.Add(new() { Id = Guid.NewGuid(), UserId = user.Id,
             AuthenticationMethod = "system", Status = SessionStatus.Active });
+        bool controls = true, member = true;
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IUserRepository>(users);
         services.AddSingleton<ISessionRepository>(sessions);
         services.AddAuthorization(o =>
         {
+            RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(o,
+                (_, control) => member && (!control || controls));
             o.AddPolicy(FileAuthorizationPolicies.Read, p => p.RequireClaim("read"));
             o.AddPolicy(FileAuthorizationPolicies.List, p => p.RequireClaim("list"));
             o.AddPolicy(FileAuthorizationPolicies.Write, p => p.RequireClaim("write"));
@@ -62,7 +65,7 @@ internal static partial class NginxNativeChecks
         var scopes = new ObservationScopeFactory(provider.GetRequiredService<IAuthorizationService>(),
             new UploadSessionChecks.SystemMode(), validity, new LocalUser(user.Id));
         var identity = new ClaimsIdentity("fixture");
-        identity.AddClaims([new("sub", user.Id.ToString()), new("workspace_id", Guid.NewGuid().ToString()),
+        identity.AddClaims([new("role", "controller"), new("sub", user.Id.ToString()), new("workspace_id", Guid.NewGuid().ToString()),
             new("device_id", Guid.NewGuid().ToString()), new("security_version", "1"), new("auth_time", "1"),
             new("sid", login.Id.ToString()), new("amr", "system")]);
         var principal = new ClaimsPrincipal(identity);
@@ -88,6 +91,10 @@ internal static partial class NginxNativeChecks
             TestAssert.Assert(await api.ListAsync(principal, default) is ForbidHttpResult && catalog.Calls == 0,
                 "Authorization precedes all native discovery.");
             identity.AddClaim(new("read", "true"));
+            member = false;
+            TestAssert.Assert(await api.ListAsync(principal, default) is ForbidHttpResult && catalog.Calls == 0,
+                "File access without current workspace membership cannot discover instances.");
+            member = true;
             async Task<string> ListAsync() =>
                 ((Ok<Observation<WebServerInstanceItem>>)await api.ListAsync(principal, default)).Value!.Items.Single().InstanceRef;
             var reference = await ListAsync();
@@ -118,7 +125,22 @@ internal static partial class NginxNativeChecks
                 new LocalFileService(new UploadSessionChecks.SystemMode()), new DirectoryPolicy(approvedRoot),
                 directoryTokens, directoryClock);
             identity.AddClaim(new("write", "true"));
+            controls = false;
+            TestAssert.Assert(!await api.CanManageAsync(principal) && await api.CaptureAsync(principal, default) != null,
+                "Controller handoff must preserve observation but withhold changes even with a stale controller claim.");
             identity.AddClaim(new("list", "true"));
+            var beforeDenied = catalog.Calls;
+            TestAssert.Assert(await directories.SelectAsync(reference, new(approvedRoot), principal, default)
+                is StatusCodeHttpResult { StatusCode: 403 } && catalog.Calls == beforeDenied,
+                "An observer cannot issue a directory grant, even with list and write access.");
+            controls = true;
+            TestAssert.Assert(await api.CanManageAsync(principal), "A current controller lost review permission.");
+            catalog.During = _ => controls = false;
+            TestAssert.Assert(await directories.SelectAsync(reference, new(approvedRoot), principal, default)
+                is StatusCodeHttpResult { StatusCode: 403 } && !controls,
+                "Handoff during instance resolution must prevent directory grant issuance.");
+            catalog.During = null;
+            controls = true;
             var selection = (Ok<SiteDirectoryReference>)await directories.SelectAsync(reference,
                 new(approvedRoot), principal, default);
             var ticket = selection.Value!;
@@ -149,10 +171,14 @@ internal static partial class NginxNativeChecks
             identity.RemoveClaim(identity.FindFirst("list")!);
             identity.RemoveClaim(identity.FindFirst("write")!);
             directoryClock.Now = DateTimeOffset.UtcNow;
-            var preview = new NginxPreviewSession(api, provider.GetRequiredService<IAuthorizationService>(),
+            var preview = new NginxPreviewSession(api,
                 authority, presenter, new NginxChangePlanner(presenter, TimeProvider.System), directories);
             await HttpAsync(api, principal, reference, root.FullName, preview, authority, directories, validator);
             validator?.VerifyCounts();
+            catalog.During = _ => member = false;
+            TestAssert.Assert(await api.SitesAsync(reference, principal, default) is ForbidHttpResult && !member,
+                "Losing membership during observation must suppress the graph despite a live login.");
+            member = true;
             var revokeAt = catalog.Calls + 2;
             catalog.During = calls => { if (calls == revokeAt) validity.ExpireSession(principal); };
             TestAssert.Assert(await api.SitesAsync(reference, principal, default) is ForbidHttpResult,

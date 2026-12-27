@@ -1,22 +1,20 @@
 using System.Security.Claims;
-using Microsoft.AspNetCore.Authorization;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.WebServers;
-using RelaxKonOS.Server.Files;
 using RelaxKonOS.Server.Observations;
 using RelaxKonOS.Server.Privileged;
 
 namespace RelaxKonOS.Server.WebServer.Native;
 
 internal sealed class NginxSystemChanges(NginxReadSession reads, NginxSiteObservation presenter,
-    IAuthorizationService authorization, IHostElevationSessionStore elevations, WebServerOperationStore operations,
+    IHostElevationSessionStore elevations, WebServerOperationStore operations,
     IPrivilegedOperationTransport helper)
 {
     private static bool Success(PrivilegedOperationResult result) => result is
         { Success: true, ExitCode: 0, Version: PrivilegedOperationProtocol.Version, ProblemCode: PrivilegedProblemCode.None };
 
     private async Task<bool> Current(ObservationScope scope, ClaimsPrincipal user, CancellationToken ct) =>
-        (await authorization.AuthorizeAsync(user, FileAuthorizationPolicies.Write)).Succeeded
+        await reads.CanManageAsync(user)
         && scope == await reads.CaptureAsync(user, ct);
 
     internal async Task<IResult> ReadAsync(Guid operationId, ClaimsPrincipal user, CancellationToken ct)

@@ -53,7 +53,7 @@ internal sealed class NginxSiteDirectories(NginxReadSession reads, IAuthorizatio
         if (scope.Execution == null || !ServerProcessIdentity.Matches(scope.Execution.Identity)
             || scope != await reads.CaptureAsync(user, ct)
             || !(await authorization.AuthorizeAsync(user, FileAuthorizationPolicies.List)).Succeeded
-            || !(await authorization.AuthorizeAsync(user, FileAuthorizationPolicies.Write)).Succeeded)
+            || !await reads.CanManageAsync(user))
             throw new UnauthorizedAccessException();
     }
 

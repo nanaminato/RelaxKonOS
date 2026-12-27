@@ -1,18 +1,16 @@
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text.Json;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.WebServers;
-using RelaxKonOS.Server.Files;
 using RelaxKonOS.Server.HostMode;
 using RelaxKonOS.Server.Privileged;
 
 namespace RelaxKonOS.Server.WebServer.Native;
 
 internal sealed class NginxPublicationApi(NginxReadSession reads, NginxSiteObservation presenter,
-    IAuthorizationService authorization, IHostElevationSessionStore elevations, NginxWebServerManager nginx)
+    IHostElevationSessionStore elevations, NginxWebServerManager nginx)
 {
     internal static void Map(IEndpointRouteBuilder app)
     {
@@ -77,7 +75,7 @@ internal sealed class NginxPublicationApi(NginxReadSession reads, NginxSiteObser
         if (!Valid(intent)) return Results.BadRequest();
         var scope = await reads.CaptureAsync(user, ct);
         async Task<bool> Current(CancellationToken token) => scope != null
-            && (await authorization.AuthorizeAsync(user, FileAuthorizationPolicies.Write)).Succeeded
+            && await reads.CanManageAsync(user)
             && scope == await reads.CaptureAsync(user, token);
         if (scope == null || !await Current(ct)) return Results.Forbid();
         var key = presenter.Session(scope);
