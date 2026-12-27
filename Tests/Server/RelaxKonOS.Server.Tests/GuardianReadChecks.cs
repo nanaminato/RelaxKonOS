@@ -430,6 +430,16 @@ public static class GuardianReadChecks
         await Reject(async () => { await noConfiguration.ListWorkloadsAsync(); }, "guardian.agent_not_configured", "Missing IPC configuration remains explicit");
         if (OperatingSystem.IsWindows())
         {
+            var activeBlocked = false;
+            try { GuardianRuntime.WindowsWorkloadRecovery.RequireAbsent(Environment.ProcessId); }
+            catch (InvalidDataException) { activeBlocked = true; }
+            Check(activeBlocked, "An independently observed live Windows PID blocks offline retirement");
+            var runId = Guid.NewGuid().ToString("N");
+            Check(GuardianRuntime.WorkloadJournal.ReconcileOffline(["--retire-interrupted-workload", runId]) == 64 &&
+                GuardianRuntime.WorkloadJournal.ReconcileOffline(["--retire-interrupted-workload", runId, "--force"]) == 64 &&
+                GuardianRuntime.WorkloadJournal.ReconcileOffline(["--retire-interrupted-workload", Guid.Empty.ToString("N"),
+                    "--verified-exit-and-effects"]) == 64,
+                "An exact run ID and explicit exit and effects acknowledgement are mandatory");
             var root = Path.Combine(Path.GetTempPath(), "relaxkonos-guardian-definition-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
             try

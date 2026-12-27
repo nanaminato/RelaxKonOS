@@ -28,6 +28,7 @@ internal sealed partial class WorkloadJournal
 
     internal static string LaunchScope()
     {
+        if (OperatingSystem.IsWindows()) return WindowsWorkloadRecovery.LaunchScope.Value;
         if (!OperatingSystem.IsLinux() || geteuid() != 0) return "";
         try
         {
@@ -74,10 +75,12 @@ internal sealed partial class WorkloadJournal
             target = run;
         }
         else if (args is not ["--inspect-interrupted-workloads"]) return 64;
-        if (!OperatingSystem.IsLinux() || geteuid() != 0) return 77;
+        if (OperatingSystem.IsWindows() ? !WindowsWorkloadRecovery.Elevated() :
+            !OperatingSystem.IsLinux() || geteuid() != 0) return 77;
         try
         {
-            var settings = InstalledOptions();
+            var settings = OperatingSystem.IsWindows()
+                ? WindowsWorkloadRecovery.Registration().Settings : InstalledOptions();
             using var ownership = File.Open(Path.Combine(settings.DataDirectory, ".owner.lock"),
                 FileMode.Open, FileAccess.ReadWrite, FileShare.None);
             var journal = new WorkloadJournal(settings, new(ownership));
@@ -118,13 +121,34 @@ internal sealed partial class WorkloadJournal
             throw new InvalidDataException();
     }
 
-private sealed record InterruptedRun(string Workload, string Run, int LauncherPid, bool EnabledOnBoot);
+    private string StoppedScope()
+    {
+        if (OperatingSystem.IsWindows()) return WindowsWorkloadRecovery.StoppedScope(options);
+        RequireStoppedGroup();
+        return SystemScope();
+    }
+
+    private static void RequireAbsent(int pid)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            WindowsWorkloadRecovery.RequireAbsent(pid);
+            return;
+        }
+        try
+        {
+            _ = File.GetAttributes(FormattableString.Invariant($"/proc/{pid}"));
+            throw new InvalidDataException();
+        }
+        catch (FileNotFoundException) { }
+    }
+
+    private sealed record InterruptedRun(string Workload, string Run, int LauncherPid, bool EnabledOnBoot);
 
     private List<InterruptedRun> Reconcile(string? target)
     {
         if (!HasControl) throw new InvalidDataException();
-        RequireStoppedGroup();
-        var scope = SystemScope();
+        var scope = StoppedScope();
         var boot = BootId().ToString("N");
         var definitions = JsonSerializer.Deserialize<ProcessDefinitionDto[]>(
             File.ReadAllBytes(Path.Combine(options.DataDirectory, "workloads.json")), RelaxKonOsJsonOptions.Default)
@@ -159,21 +183,15 @@ private sealed record InterruptedRun(string Workload, string Run, int LauncherPi
                 !CryptographicOperations.FixedTimeEquals((byte[])row[6], RunningProof(key, row.GetString(4), pid, scope)) ||
                 HolderActive(run)) throw new InvalidDataException();
 
-            // Never attach to or signal a process from a persisted PID. Reuse
-            // also blocks retirement. An ambiguous lookup must not count as exit.
-            try
-            {
-                _ = File.GetAttributes(FormattableString.Invariant($"/proc/{pid}"));
-                throw new InvalidDataException();
-            }
-            catch (FileNotFoundException) { }
+            RequireAbsent(pid);
             results.Add(new(workload, run, pid, definition.EnabledOnBoot));
         }
         row.Close();
         if (target != null)
         {
             if (results.Count != 1 || results[0].Run != target || !HasControl) throw new InvalidDataException();
-            RequireStoppedGroup();
+            if (scope != StoppedScope() || HolderActive(target)) throw new InvalidDataException();
+            RequireAbsent(results[0].LauncherPid);
             var at = DateTimeOffset.UtcNow.ToString("O");
             var definition = byId[results[0].Workload];
             cmd.Parameters.AddWithValue("$at", at);

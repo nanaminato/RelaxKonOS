@@ -18,7 +18,7 @@
 
 正常停服请求停止受管负载。仅控制器意外退出且托管进程仍存活时，新控制器可以接回原进程和日志。托管进程也丢失、无法确认是否已启动或账本不可核验时，不会自动再启动、覆盖或删除未决负载。每个活跃负载新增一个托管进程。
 
-启动意图的认证摘要绑定开机标识。Linux 读取 `/proc/sys/kernel/random/boot_id`。Windows 通过 [NtQuerySystemInformation](https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntquerysysteminformation) 读取 [SystemBootEnvironmentInformation](https://ntdoc.m417z.com/system_information_class) 的 [BootIdentifier](https://ntdoc.m417z.com/system_boot_environment_information)。Windows 原生接口不可用、返回长度不符或标识为空时，拒绝领取，避免根据系统时钟估计是否重启。对已越过启动许可阶段的未决记录，仅当原意图认证通过、两次开机标识确实不同且原托管进程没有持锁时，才在接管事务中自动退役旧运行号。按定义决定是否开机启动。旧运行的输出随记录一起清除。Windows 整机非正常断电、Windows 与 Linux 个人版的同次开机人工核查、退避间隔跨进程精确延续仍须单独验证。
+启动意图的认证摘要绑定开机标识。Linux 读取 `/proc/sys/kernel/random/boot_id`。Windows 通过 [NtQuerySystemInformation](https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntquerysysteminformation) 读取 [SystemBootEnvironmentInformation](https://ntdoc.m417z.com/system_information_class) 的 [BootIdentifier](https://ntdoc.m417z.com/system_boot_environment_information)。Windows 原生接口不可用、返回长度不符或标识为空时，拒绝领取，避免根据系统时钟估计是否重启。对已越过启动许可阶段的未决记录，仅当原意图认证通过、两次开机标识确实不同且原托管进程没有持锁时，才在接管事务中自动退役旧运行号。按定义决定是否开机启动。旧运行的输出随记录一起清除。Windows 整机非正常断电、Linux 个人版的同次开机人工核查、退避间隔跨进程精确延续仍须单独验证。
 
 #### Linux 系统版同次开机人工核查
 
@@ -40,6 +40,26 @@ sudo "$agent" --retire-interrupted-workload "$run" --verified-exit-and-effects
 该命令无需传递密钥。它重新核对安装器登记的环境文件和服务文件摘要、开机标识、进程与控制组命名空间、定义及启动应答。核查失败或运行号已退役时返回 66。成功时在同一事务写入 `workload-runs.db` 的 `retirements` 回执并删除对应运行记录及其日志，保留定义。命令不启动、停止或认领进程。恢复服务前再次检查自动启动选项。尚未报告启动的 `starting` 记录不允许用此命令退役。
 
 277 版采用包含运行环境的应答认证，并在新建运行库中建立退役回执表。不解析旧格式应答，不自动修改旧库。升级前须核清未决工作。缺少回执表时不能执行人工退役。
+
+#### Windows 系统版同次开机人工核查
+
+278 版使用已注册的 `RelaxKonOSGuardian` 服务程序提供相同的本机核查命令。仅供提升权限的管理员使用。先核实服务已停止，并确认服务程序和配置路径属于当前安装。示例使用默认安装目录，版本号从安装记录读取。
+
+```powershell
+$record = Get-Content -Raw -LiteralPath "$env:ProgramData\RelaxKonOS\install-state.json" | ConvertFrom-Json
+$agent = Join-Path $env:ProgramFiles "RelaxKonOS\guardian-service\$($record.version)\RelaxKonOS.Guardian.Agent.exe"
+& $agent --inspect-interrupted-workloads
+```
+
+命令核对 SCM 停止状态、LocalSystem 服务注册、启动命令中的程序和配置路径、启动应答绑定的程序路径和配置摘要。管理员无需提供共享密钥。使用 [Windows 进程快照](https://learn.microsoft.com/en-us/windows/win32/api/tlhelp32/ns-tlhelp32-processentry32w)核对原 PID 和父进程 ID，不会打开或停止账本指向的进程。原 PID 被复用、原进程仍存活或可见的直接子进程仍在，均不能结案。无法根据快照排除已脱离的后代和外部工作。
+
+仅在独立确认整棵进程树和外部操作都已结束后，将审查结果中的原运行号赋给 `$run`。确认开机启动选项符合预期，再执行下面的命令。
+
+```powershell
+& $agent --retire-interrupted-workload $run --verified-exit-and-effects
+```
+
+成功时仅结案该运行并保存回执。服务恢复时按保留的定义启动。不要自动确认或将核查输出批量送入结案命令。配置发生变化、启动未经确认、检查返回非零或记录不完整时，应保留现场继续核查。两种系统版在事务提交前都会重复检查服务状态、运行锁和进程。Windows 个人版没有该独立服务。
 
 ### 一次性脚本的领取与换代
 
