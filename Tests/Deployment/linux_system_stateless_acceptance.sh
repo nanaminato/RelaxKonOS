@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Destructive. Use only on the designated disposable system installation.
+# Use only on the designated system test host. The purge mode destroys the installation and its data.
 set -euo pipefail
-[[ $EUID == 0 && ${3:-} == --confirm-purge-and-reinstall ]]
+[[ $EUID == 0 && $# == 3 && ( $3 == --upgrade-only || $3 == --confirm-purge-and-reinstall ) ]] || exit 64
 bundle=$(realpath -e -- "${1:?verified unpacked Linux Server bundle}")
 expected=${2:?expected active version}
 install="$bundle/deployment/bootstrap/install-relaxkonos.sh"
@@ -92,15 +92,30 @@ different() {
     for i in 0 1 2 3; do [[ ${old[i]} != "${current[i]}" ]]; done
 }
 healthy
+[[ $(readlink "$program/current") == "versions/$expected" ]]
 initial=$(identity "$expected")
+if [[ $3 == --upgrade-only ]]; then
+    "$program/current/server/RelaxKonOS.Server" check-data-purge "$data/server"
+    echo 'PASS installed state checked before upgrade'
+fi
 read -ra old <<< "$initial"
 if [[ $expected != "$version" ]]; then
     bash "$install" --mode system --action upgrade --non-interactive --bundle "$bundle" --expected-installation-id "${old[0]}"
     healthy
     [[ $(identity "$version") == "$initial" ]]
-    echo "PASS upgraded active release and retained installation identity before coordinated removal"
+    echo "PASS upgraded active release and retained installation identity, instance and signing secrets"
 fi
 cmp "$remove" "$program/current/deployment/bootstrap/uninstall-relaxkonos.sh"
+if [[ $3 == --upgrade-only ]]; then
+    [[ $(readlink "$program/current") == "versions/$version" ]]
+    pid=$(systemctl show -p MainPID --value relaxkonos-server)
+    [[ /proc/$pid/exe -ef "$program/current/server/RelaxKonOS.Server" ]]
+    "$program/current/server/RelaxKonOS.Server" check-data-purge "$data/server"
+    healthy
+    echo 'PASS installed version, health, timers, independent services and purge preflight, no uninstall'
+    exit 0
+fi
+[[ $3 == --confirm-purge-and-reinstall ]] || exit 64
 refuse 65 --expected-installation-id rki-00000000000000000000000000000000 --remove-data
 refuse 66 --keep-guardian --remove-components frp --expected-installation-id "${old[0]}"
 echo 'PASS identity mismatch and dependent Guardian refused before stop'

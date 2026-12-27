@@ -27,7 +27,7 @@
 - 在 Ubuntu 使用非 root 测试账号运行 [Linux 验收脚本](../../Tests/Deployment/linux_user_stateless_acceptance.sh)。参数依次为发行包 ZIP、可信摘要、`true` 和可选的 `--authenticated`。每次出现 `Ready for private PAM input` 时从标准输入读取同一测试账号的一行密码。请求发送前核对 Unix 套接字的对端 PID、UID 和可执行文件。当前脚本在清空后还会以第二个设备身份登录并切回首个设备，启用 Guardian 时共六次登录，关闭时共四次。勿在参数或日志里传递口令。脚本只清理本次生成的临时 XDG 根。
 - 在空白 Windows 虚拟机上使用 [Windows 验收脚本](../../Tests/Deployment/WindowsStatelessAcceptance.ps1)，以 `-Bundle` 指向完整解包目录，指定 `-Mode windowsSystem` 或 `-Mode windowsUser` 和 `-ConfirmMachineChanges`。分别使用管理员与普通权限，个人版由交互用户确认 UAC。测试会删除本次创建的实例及数据，检测到已有安装时拒绝运行。可附加 `-ExerciseLatePurgeRefusal` 测试两次晚到变更与原身份重装，并用 `-ExerciseCleanupRetry` 检查有争议的 Mihomo 记录、移除测试记录后重试和外部回执。要求本安装模式的外部回执目录不存在。个人版同时启用两个选项预计需在桌面确认 10 次 UAC。
 
-- [Linux 系统版验收脚本](../../Tests/Deployment/linux_system_stateless_acceptance.sh) 仅用于明确允许删除现有安装及数据的测试机。使用已核验的解包目录、预期当前版本、`--confirm-purge-and-reinstall`。脚本要求现有测试机采用 LAN 5000、已开启 Docker 和 Guardian，重装文件权限改用 restricted。当前验收包与安装版本不同时，先按原安装 ID 执行系统升级并核对原身份，再使用同版本卸载器。06 包实测 Nginx、Squid、Docker 主进程未变，Mihomo 与 sing-box 维持原停用状态。未向外部服务写入业务配置。
+- [Linux 系统版验收脚本](../../Tests/Deployment/linux_system_stateless_acceptance.sh) 使用已核验的解包目录、预期当前版本和模式参数。`--upgrade-only` 按现有安装 ID 升级，在核对版本与清空预检后退出。`--confirm-purge-and-reinstall` 仅用于明确允许删除现有安装及数据的测试机。脚本要求现有测试机采用 LAN 5000、已开启 Docker 和 Guardian，重装文件权限改用 restricted。当前验收包与安装版本不同时，先按原安装 ID 执行系统升级并核对原身份，再使用同版本卸载器。06 包实测 Nginx、Squid、Docker 主进程未变，Mihomo 与 sing-box 维持原停用状态。未向外部服务写入业务配置。
 - [系统版 HTTP 验收](../../Tests/Deployment/linux_system_authenticated.py) 在测试机本地核实 Core 可执行文件和回环 TCP 对端后登录。06 包下 13 个读取接口返回 200。以下按实际观察结果判定。
 
 ### 系统版升级与专项实测
@@ -1718,3 +1718,11 @@ Server 的 `--nginx-native-only` 和 `--observations-only`、桌面 `--nginx-nat
 - [登录检查](../../Tests/Deployment/linux_system_authenticated.py) 在交接后和刷新旧令牌后均可读取当前 Nginx 选择及原生清单，选择实例、取消任务、受管发布评审与原生端口评审均返回 403。未登录返回 401。两次注销后读写都被拒。使用不存在的目标，仅核验路由权限。Guardian、部署定义、代理订阅的六条恢复路由也通过控制权和注销检查。
 - [安装后验证](../../Tests/Deployment/linux_system_guardian_live.py) 核对卸载计划 `uplan-6df7c3b6fc144ee29c4b2b3490caa298`、修订格式、六步顺序及每步目标。冻结写入、复核修订、检查保留项、移除 Guardian、移除平台程序及清空平台数据均完成。失败和未执行列表为空，平台程序及数据根均不存在。宿主原有服务进程号保持不变。
 - 同步将两条读取和四条控制端检查接到 `--docker-handover`，本轮未运行该分支。独立业务数据逐项销毁、保留 Guardian 和其他安装模式不在本次卸载范围内。
+
+## 218 轮 Ubuntu LinuxSystem 宿主升级与双设备交接
+
+使用 217 版 linux-x64 Server，SHA-256 为 `b786c9505c7068b6f82bd30e400b03373fe46bb97a4fb08710e7ee3fbde38fc2`。181 版宿主缺少后续 Core 工作区授权注册、WebServer 与 Helper 操作及恢复检查，因此执行完整升级。没有改动运行时版本或组件来源。
+
+- 使用 [系统版脚本](../../Tests/Deployment/linux_system_stateless_acceptance.sh) 的 `--upgrade-only`。先校验安装版本、LAN 5000、Guardian、Docker 权限、服务健康及清空预检。按原安装 ID 升级后再次核对身份、签名和审计密钥与实例标识摘要、当前程序链接、实际进程文件、卸载器内容、服务与三组定时器。Docker、Nginx、Squid、Mihomo 与 sing-box 的主进程号及活动、启用状态不变。脚本在卸载前退出。artifacts/dock218-upgrade.log 的 SHA-256 为 `c4618a349513611ae673ad048ecca51dd618f78921598a77cb818a8eb2e5811d`。
+- 在实际安装的 217 版执行 [系统认证脚本](../../Tests/Deployment/linux_system_authenticated.py) 的 `--docker-handover` 和默认分支，均退出 0。两个设备身份使用同一 PAM 用户。交接后 13 条读取路由可用，包含 Web Server 当前实例和原生清单。旧控制端与刷新后的观察者均无法选择实例、取消任务、评审原生站点和受管发布。两端注销后 13 条读取全部失效。Docker 引擎评审、读取回执与刷新撤权检查通过。
+- Docker 29.8.2 的 CLI 与服务端观察均为容器 2、镜像 3、网络 4、卷 0。网络完整 ID 一致，创建容器仅评审，未确认请求未建立操作记录。原生 Nginx 清单和站点观察完整。UFW 停用，Tailscale 无独立恢复通道。没有执行宿主防火墙、Tailscale 或 Docker 变更。artifacts/dock218-auth.log 的 SHA-256 为 `bd4e4e2a45423b988d5e7b0d53b06dd7d4695cfa166dd111449ee8105fb34ecf`。
