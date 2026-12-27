@@ -118,6 +118,16 @@ internal static class PostgreSqlBackupAutomationChecks
                     .TryClaim(orphan.Id,state.InstanceId.Value,orphan.NextDueAt,Guid.NewGuid());
             Check(await reopened.TickAsync(default) is null && dispatched.Count == 2,
                 "reservation without durable acceptance remains blocked");
+            clock.Now = clock.Now.AddHours(24);
+            foreach (var changed in new[] { orphan with {NextDueAt = clock.Now}, orphan with {Id = Guid.NewGuid()} })
+            {
+                state = state with { BackupSchedule = changed };
+                var blocked = false;
+                try { await reopened.TickAsync(default); }
+                catch (PostgreSqlBackupHostUnavailableException) { blocked = true; }
+                Check(blocked && dispatched.Count == 2 && await Claim(changed) is null,
+                    "unresolved reservation blocks later slots and replacement policies before publication");
+            }
             state=state with {PendingOperationId=Guid.NewGuid(),PendingMaintenance=PostgreSqlBackupSchedulePolicy.Request(state.InstanceId.Value,policy).Maintenance};
             var denied=false;try{await normal.StartAsync(InstallationOperationKind.Repair,new PostgreSqlInstallationRequest(true,RecoverOperationId:state.PendingOperationId),"actor",new Progress(),default);}catch(InstallationException){denied=true;}
             Check(denied,"ordinary recovery cannot consume ongoing backup authority");

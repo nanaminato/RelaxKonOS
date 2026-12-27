@@ -247,9 +247,21 @@ internal sealed class PostgreSqlBackupClaimLedger(RelaxKonOsDbContext db)
     {
         if (scheduleId == Guid.Empty || instanceId == Guid.Empty || operationId == Guid.Empty) return false;
         var due = dueAt.ToUnixTimeSeconds();
+        // Policy replacement and a later due time must not bypass an unresolved backup.
+        // Check and reserve in one SQLite write, including races with a different scheduler.
         var changed = db.Database.ExecuteSqlInterpolated($"""
             INSERT OR IGNORE INTO db_backup_claims (ScheduleId, InstanceId, DueAtUtc, OperationId, State, ManifestDigest)
-            VALUES ({scheduleId}, {instanceId}, {due}, {operationId}, 'Pending', NULL)
+            SELECT {scheduleId}, {instanceId}, {due}, {operationId}, 'Pending', NULL
+            WHERE NOT EXISTS (
+                SELECT 1 FROM db_backup_claims WHERE InstanceId={instanceId} COLLATE NOCASE AND (
+                    InstanceId COLLATE BINARY <> {instanceId}
+                    OR (ScheduleId={scheduleId} COLLATE NOCASE AND DueAtUtc >= {due})
+                    OR State IS NULL OR State COLLATE BINARY NOT IN ('Completed','Failed')
+                    OR (State='Completed' AND (typeof(ManifestDigest) <> 'text'
+                        OR length(CAST(ManifestDigest AS BLOB)) <> 64 OR length(ManifestDigest) <> 64
+                        OR ManifestDigest GLOB '*[^0-9A-F]*'))
+                )
+            )
             """);
         return changed == 1;
     }
@@ -257,7 +269,9 @@ internal sealed class PostgreSqlBackupClaimLedger(RelaxKonOsDbContext db)
     internal Task<bool> IsCompletedAsync(Guid operationId, CancellationToken ct) =>
         db.Database.SqlQuery<int>($"""
             SELECT 1 AS Value FROM db_backup_claims
-            WHERE OperationId={operationId} AND State='Completed' AND length(ManifestDigest)=64
+            WHERE OperationId={operationId} AND State COLLATE BINARY='Completed'
+              AND typeof(ManifestDigest)='text' AND length(CAST(ManifestDigest AS BLOB))=64
+              AND length(ManifestDigest)=64 AND ManifestDigest NOT GLOB '*[^0-9A-F]*'
             """).AnyAsync(ct);
 
     internal Task<List<BackupClaimRow>> PendingAsync(Guid instanceId, CancellationToken ct) =>

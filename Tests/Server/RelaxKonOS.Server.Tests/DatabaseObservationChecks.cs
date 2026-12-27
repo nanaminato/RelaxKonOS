@@ -144,7 +144,9 @@ internal sealed class DatabaseObservationChecks : IDatabaseObservationSource
                 var ledger = new PostgreSqlBackupClaimLedger(reopened);
                 var pending = await ledger.InspectSlotAsync(scheduleId, instanceId, dueAt, default);
                 if (pending is not { State: "Pending" } || pending.OperationId != winner ||
-                    ledger.TryClaim(scheduleId, instanceId, dueAt, Guid.NewGuid()))
+                    ledger.TryClaim(scheduleId, instanceId, dueAt, Guid.NewGuid()) ||
+                    ledger.TryClaim(scheduleId, instanceId, dueAt.AddHours(1), Guid.NewGuid()) ||
+                    ledger.TryClaim(Guid.NewGuid(), instanceId, dueAt.AddHours(1), Guid.NewGuid()))
                     throw new Exception("Pending backup claim was bypassed after restart");
 
                 var digest = new string('A', 64);
@@ -152,6 +154,33 @@ internal sealed class DatabaseObservationChecks : IDatabaseObservationSource
                     await ledger.InspectSlotAsync(scheduleId, instanceId, dueAt, default) is not { State: "Completed", ManifestDigest: var d } ||
                     d != digest)
                     throw new Exception("Completed backup claim not persisted");
+                if (ledger.TryClaim(scheduleId, instanceId, dueAt.AddHours(-1), Guid.NewGuid()))
+                    throw new Exception("Backup schedule accepted clock rollback");
+
+                foreach (var invalid in new[] { new string('a', 64), new string('Z', 64), digest + "\0" })
+                {
+                    await reopened.Database.ExecuteSqlInterpolatedAsync(
+                        $"UPDATE db_backup_claims SET ManifestDigest={invalid} WHERE OperationId={winner}");
+                    if (await ledger.IsCompletedAsync(winner, default) ||
+                        ledger.TryClaim(scheduleId, instanceId, dueAt.AddHours(1), Guid.NewGuid()))
+                        throw new Exception("Malformed digest authorized another backup");
+                }
+                if (!ledger.TryClaim(scheduleId, Guid.NewGuid(), dueAt, Guid.NewGuid()))
+                    throw new Exception("Invalid backup blocked an independent instance");
+                await reopened.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE db_backup_claims SET ManifestDigest={digest} WHERE OperationId={winner}");
+                if (!await ledger.IsCompletedAsync(winner, default))
+                    throw new Exception("Valid manifest rejected");
+
+                async Task<bool> NextSlot(int hours)
+                {
+                    await using var db = new RelaxKonOsDbContext(options);
+                    return new PostgreSqlBackupClaimLedger(db).TryClaim(scheduleId, instanceId,
+                        dueAt.AddHours(hours), Guid.NewGuid());
+                }
+                var attempts = await Task.WhenAll(Task.Run(() => NextSlot(1)), Task.Run(() => NextSlot(2)));
+                if (attempts.Count(ok => ok) != 1)
+                    throw new Exception("Different due times bypassed backup exclusion");
             }
         }
         finally

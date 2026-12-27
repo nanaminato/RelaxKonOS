@@ -11,6 +11,7 @@ using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.Server.Secrets;
 using RelaxKonOS.Server.Storage.Sqlite;
 using RelaxKonOS.Server.UserExecution;
+using RelaxKonOS.ServerModule.Database.Contracts;
 
 namespace RelaxKonOS.Server.Startup;
 
@@ -78,6 +79,11 @@ internal static class PostgreSqlBackupHost
         {
             using var scheduler = new PostgreSqlBackupScheduler(host, provider.GetRequiredService<ILogger<PostgreSqlBackupScheduler>>());
             accepted = await scheduler.TickAsync(default);
+        }
+        catch (PostgreSqlBackupHostUnavailableException)
+        {
+            Console.WriteLine("database.backup_unverified");
+            return 75;
         }
         finally { await coordinator.StopAsync(default); }
         if (accepted == null)
