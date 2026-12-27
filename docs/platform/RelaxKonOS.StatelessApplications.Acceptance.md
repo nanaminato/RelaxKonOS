@@ -2683,8 +2683,31 @@ LinuxPersonal、WindowsPersonal 不适用系统版离线命令。本轮未测 Wi
 | cert247-live.log | `4b5e9eea6c960a183fd1c378d093f56d0db15d8a207b2a3de4202667fe9d922a` |
 | cert247-b.log | `6d709aa966bf2ab56bd57cd1fa87b88aab788712a5fea153afb02b2230d63ffd` |
 | win-docker-retain247b.log | `2cc034c67d5c2224842545ef4872b7f6f60e610d251dcc5a4ec2badb60022f8f` |
+| win-docker-fresh247c2.log | `b2c09e39af56f9803905a8d9c6932a09aa1de104989b57b3501af07f4e4fb422` |
 | cert247-c.log | `b13b688c0f7c9477858ce0d0264a6e46dfd577ab3ab7347d853579029fb14686` |
 | win-docker-purge247c.log | `5af46d9e8ecb9c2693ab3bd8f66c3ce0a2c0c2a3f2ea41b2ec983c8621f8ea4b` |
 | win-docker-retain247c.log | `bf4471fec73e08697b22eae8a172121c797e07e0ba30d0efdf6a12c588a54b52` |
 | win-docker-clear247c.log | `02bd58621831f924532240561d904a7377818ec94c578e1422f4567afafe6ec1` |
 | win-docker-cleanup247c.log | `54768914edec3fa748fd028e69df221529ccb1b81d6cce0c1e5e1ea9291ca25f` |
+
+## 248 轮 PostgreSQL 18.7 双集群转交后只读核验
+
+生产提交 `aa7023ebf` 增加 [postgresql-transfer verify](../applications/RelaxKonOS.DatabaseManager.Design.md#异机逻辑数据转交)。该命令位于 Core 启动分支，独立发布 Linux x64 Core 并直接执行。自包含 ZIP 的 SHA-256 为 `eab464e547d650bb87533fafc436b18eb4d5fa2b0b73b09c6a322d3601fce1c5`。没有替换常驻 Core、Helper 或其他模块。Ubuntu 普通账号在私有目录中解压软件包，每轮用两个独立实例，只监听回环。两轮各建一对集群，合计四个集群均已停机，临时目录和密钥已清除。
+
+| 领域及模式 | 实测结果 |
+| --- | --- |
+| DatabaseManager，Linux 离线命令 | [原生验收程序](../../Tests/PostgreSql/portable-transfer.py) 在第二轮运行 prepare、send、receive 和 verify。加密包在源端和目标端 SHA-256 均为 `a1d987bad1cdc02877abc62340106165d4f431def005311bc92b58dfe55b867f`。导出后源端删掉一行，目标端仍收到 1,025 行与 2 行，保留重复项。两表属于目标角色，源角色未迁入 |
+| 接收 | 12 次拒绝均为 66。含错密钥、错密码、端点错误、同集群、错批次、篡改、增列、删列、目标非空、第二表无 INSERT 权限和重放。第二张表写入失败时第一张表仍为空 |
+| 只读核验 | 目标角色撤销 INSERT、UPDATE、DELETE、TRUNCATE 并默认开启只读事务。空目标、篡改、列变化、仅新增索引、错误批次、错误密钥、修改单值、缺少一条重复行共 8 项返回 66。复查错误值和少一行的状态均未被修复。恢复原值及重复次数后，行顺序变化仍通过。重启目标实例后再核验及独立 SQL 均通过 |
+| 回归与隔离 | 本地 `--postgresql-transfer-only` 和 `--postgresql-only` 通过，后者含 32 项备份调度检查。实机前后宿主 Server、Nginx、Docker 和 Squid 的 MainPID 检查一致 |
+
+本轮验证同一 Ubuntu 上不同集群的逻辑数据，未注入提交应答丢失。命令只说明目标快照与原包是否一致。跨主机表转交见第 199 轮。Windows 核验、四种安装器的集成、完整实例跨机恢复均未计入本轮通过项。
+
+| 本地 artifacts 日志 | SHA-256 |
+| --- | --- |
+| pg248-stage.log | `7fed02a7cd2f1926b4f6a5e55230d8db8f15b442c9d6479a700c4002ca898c91` |
+| pg248-tests.log | `d2fee01dba3c987717b492dd858474ef5996f72bbcd3005c75633b9b724dd72d` |
+| pg248-live.log | `414a01f84a721b1c87df18821b081954e4a134816314c34559ef28d667592b5e` |
+| pg248-live2.log | `28387e0fd5a7c7ea82791369f1b1dc688ab804d55318c75eca45b1a533adda86` |
+| pg248-regression.log | `5bdafae17047db7119e9ec316da216deb71d114657b2da7ccf1466160001356e` |
+| pg248-clean.log | `6843aee2c70138b19bc61a2411082ac4179b0d272571f272376332b68fea05ca` |
