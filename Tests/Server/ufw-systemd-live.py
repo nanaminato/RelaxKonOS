@@ -55,6 +55,9 @@ api('firewall/status', expected=404)
 original = native()
 helper_observation('FirewallUfwStatus', 0, firewallNumberedStatus=True)
 helper_observation('FirewallUfwStatus', 64, path='/invalid')
+helper_observation('FirewallUfwGuard', 64, firewallGuard=dict(phase='apply'))
+helper_observation('FirewallUfwGuard', 64, firewallGuard=dict(phase='inspect'), path='/invalid')
+helper_observation('FirewallUfwStatus', 64, firewallGuard=dict(phase='inspect'))
 for retired in ('FirewallUfwSetEnabled', 'FirewallUfwSetDefaults', 'FirewallUfwCreateRule',
                 'FirewallUfwReplaceRule', 'FirewallUfwDeleteRule', 'FirewallWindowsStatus',
                 'FirewallWindowsRules', 'FirewallWindowsSetEnabled', 'FirewallWindowsSetDefaults',
@@ -110,7 +113,7 @@ assert before == native() and '18181/tcp' in firewall('status','numbered')
 check('external rule insertion changed display position, retained semantic identity and invalidated the stale intent')
 
 # A new private peer network creates a real INPUT path without using the management LAN.
-peer = subprocess.Popen(['unshare','--net','sleep','75'], stdout=log, stderr=log)
+peer = subprocess.Popen(['unshare','--net','sleep','240'], stdout=log, stderr=log)
 try:
     for _ in range(30):
         if peer.poll() is not None:
@@ -154,6 +157,88 @@ for port in (18181,18182,18183):
         firewall('delete', *command)
         assert probe() == '101'
         assert native() == before
+        import hashlib
+        program = str(helper.with_name('ufw_guard.py'))
+        assert Path(program).is_file()
+
+        @contextlib.contextmanager
+        def approval(port, previous, desired):
+            args = ['192.0.2.2', '192.0.2.1', '18181', '18182', '18183', str(port), previous, desired]
+            cmd = ['/usr/bin/python3', '-I', '-u', program]
+            endpoint = Path('/run/relaxkonos-ufw/guard.sock')
+            old_socket = endpoint.stat().st_ctime_ns if endpoint.exists() else None
+            a, b = socket.socketpair()
+            with a, b:
+                witness = subprocess.Popen(['nsenter', '-t', str(peer.pid), '-n', *cmd, 'peer', *args],
+                                           stdin=b, stdout=b, stderr=log)
+                guard = subprocess.Popen([*cmd, 'guard', *args], stdin=a, stdout=a, stderr=log)
+            try:
+                for _ in range(80):
+                    assert guard.poll() is None and witness.poll() is None
+                    if endpoint.is_socket() and endpoint.stat().st_ctime_ns != old_socket:
+                        break
+                    time.sleep(.05)
+                else:
+                    raise RuntimeError('missing guard')
+                yield
+            finally:
+                for child in (guard, witness):
+                    child.terminate()
+                    child.wait(timeout=4)
+
+        def approve(change):
+            preview = api('firewall/rules/preview', change)
+            assert preview['reviewId'] and not preview['blockers'], preview['blockers']
+            op = uuid.uuid4()
+            request = dict(operationId=str(op), reviewId=preview['reviewId'], change=change)
+            api('firewall/rules/apply', request, 403)
+            key = 'firewall:rule:' + hashlib.sha256((op.hex + '\n' + request['reviewId']).encode()).hexdigest().upper()
+            assert api('privileged/elevation', dict(capability='FirewallRuleApply', target=key))['elevated']
+            return request
+
+        def execute(change, phase):
+            request = approve(change)
+            receipt = api('firewall/rules/apply', request)
+            assert receipt['phase'] == phase and all(receipt['checks'].values()), receipt
+            assert api('firewall/operations/' + request['operationId']) == receipt
+            assert api('firewall/rules/apply', request) == receipt
+            return receipt
+
+        def edit_port(port, action):
+            state = rules()
+            found = [r for r in state['rules']['items'] if r['value']['ufw']['port'] == str(port)]
+            request = dict(kind='remove' if action is None else 'update' if found else 'create',
+                           expectedRuleSetRevision=state['ruleSetRevision'])
+            if found:
+                row, = found
+                request.update(ruleRef=row['resourceKey'], expectedRevision=row['revision'])
+            if action:
+                request.update(desired=dict(action=action, direction='in', protocol='tcp',
+                                            source='192.0.2.2', destination='any', port=str(port)))
+            return request
+
+        stop()
+        env['Firewall__UfwGuard__Enabled'] = 'true'
+        processes = start()
+        assert not api('firewall/rules/preview', intent(rules()))['reviewId']
+        stack.enter_context(socket.create_server(('192.0.2.1', 18185)))
+        with approval(18185, 'absent', 'allow'):
+            assert not api('firewall/rules/preview', edit_port(18185, 'deny'))['reviewId']
+            execute(edit_port(18185, 'allow'), 'verified')
+        assert '18185/tcp' in firewall('status')
+        with approval(18185, 'allow', 'deny'):
+            execute(edit_port(18185, 'deny'), 'verified')
+        with approval(18185, 'deny', 'absent'):
+            execute(edit_port(18185, None), 'verified')
+        assert before == native() and probe() == '101'
+        check('production reviews, exact elevation, UFW create, action change, delete and idempotent receipts')
+        with approval(18183, 'allow', 'absent'):
+            restored = execute(edit_port(18183, None), 'restored')
+        assert before == native() and probe() == '101'
+        stop()
+        processes = start()
+        assert api('firewall/operations/' + restored['operationId']) == restored
+        check('independent management probe failed, guarded rollback restored rule order and three checks across restart')
     check('separate peer allowed and denied TCP probes, synthetic control disconnect, external restoration and rule file identity')
 finally:
     peer.terminate()
@@ -177,7 +262,7 @@ import sqlite3, sys
 with sqlite3.connect('file:/opt/server/data/identity.db?mode=rw', uri=True) as db:
     op = sys.argv[1]
     if sys.argv[2] == '1':
-        assert not db.execute('SELECT 1 FROM firewall_rule_operations').fetchone()
+        assert not db.execute('SELECT 1 FROM firewall_rule_operations WHERE pending=1').fetchone()
         db.execute('INSERT INTO firewall_rule_operations VALUES (?, ?, ?, 1, 0, zeroblob(32))', (op, op, op))
     else:
         assert db.execute('UPDATE firewall_rule_operations SET pending=0 WHERE operation_id=? AND pending=1 AND generation=0 AND protected_record=zeroblob(32)', (op,)).rowcount == 1

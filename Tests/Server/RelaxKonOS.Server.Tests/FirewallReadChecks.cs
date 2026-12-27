@@ -15,7 +15,7 @@ internal static class FirewallReadChecks
         TestAssert.Assert(inactive.Coverage == UfwCoverage.Inactive && inactive.Evidence == null && transport.Calls == 2,
             "Inactive UFW must not trigger enumeration or yield a write revision.");
         var names = Enum.GetNames<PrivilegedOperationKind>().Where(name => name.StartsWith("Firewall", StringComparison.Ordinal));
-        TestAssert.Assert(names.ToHashSet().SetEquals(["FirewallObserveWindowsRules", "FirewallUfwStatus"])
+        TestAssert.Assert(names.ToHashSet().SetEquals(["FirewallObserveWindowsRules", "FirewallUfwStatus", "FirewallUfwGuard"])
             && Enum.GetValues<FirewallHostOperation>().Length == 2
             && Enumerable.Range((int)PrivilegedOperationKind.HostEnvironmentApply + 1, 13).All(slot =>
                 slot == (int)PrivilegedOperationKind.FirewallUfwStatus || !Enum.IsDefined((PrivilegedOperationKind)slot)),

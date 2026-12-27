@@ -25,6 +25,12 @@ internal class FirewallModule : IServerModule, IServerModuleResidency, IServerMo
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.AddFirewallObservation();
         builder.Services.AddSingleton<FirewallReferenceLedger>();
+        if (OperatingSystem.IsLinux() && builder.Configuration.GetValue<bool>("Firewall:UfwGuard:Enabled"))
+        {
+            builder.Services.AddSingleton<UfwGuardHost>();
+            builder.Services.AddSingleton<IFirewallSafetyAuthority>(sp => sp.GetRequiredService<UfwGuardHost>());
+            builder.Services.AddSingleton<IConditionalFirewallHost<VerifiedFirewallChange>>(sp => sp.GetRequiredService<UfwGuardHost>());
+        }
     }
 
     public ValueTask<IReadOnlyList<ServerModuleOrphanedWork>> InspectOrphanedWorkAsync(

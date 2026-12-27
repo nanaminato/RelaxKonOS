@@ -123,7 +123,12 @@ internal abstract class FirewallDeployment<TRequest, TApproval>(
         try
         {
             var receipt = await host.ApplyIfCurrentAsync(plan, budget.Token);
-            entry = await RecordAsync(entry, receipt);
+            if (Matches(plan, receipt, FirewallNativeOutcome.Restored))
+            {
+                entry = await Advance(entry, Restoring);
+                entry = await CheckRestoreAsync(entry, budget.Token);
+            }
+            else entry = await RecordAsync(entry, receipt);
             if (entry.Phase == Committed) entry = await VerifyAsync(entry, true, budget.Token);
         }
         catch (Exception e) when (Uncertain(e))

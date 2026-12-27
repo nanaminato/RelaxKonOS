@@ -69,7 +69,7 @@ access_log stdio:/var/log/squid/access.log squid
 CONF
 mkdir -p "$root/etc/systemd/system/squid.service.d"
 printf '[Unit]\nDefaultDependencies=no\n' >"$root/etc/systemd/system/squid.service.d/private.conf"
-if [[ $fixture == nginx || $fixture == samba || $fixture == frp ]]; then
+if [[ $fixture == nginx || $fixture == samba || $fixture == frp || $fixture == ufw ]]; then
     if test -L /usr/bin/sudo; then ln -s "$(readlink -f /usr/bin/sudo)" "$root/etc/alternatives/sudo"; fi
     printf 'rktest ALL=(root) /opt/privileged-helper/RelaxKonOS.PrivilegedHelper\n' >"$root/etc/sudoers"
     chmod 0440 "$root/etc/sudoers"
@@ -247,6 +247,7 @@ StandardError=inherit
 UNIT
 # Start only our fixture. The distribution squid.service is started inside the private boot.
 deadline=160
+if [[ $fixture == ufw ]]; then deadline=260; fi
 if [[ ( $fixture == squid && ${4:-} == clients ) || ( $fixture == transfer && $# == 5 ) ]]; then deadline=450; fi
 if [[ $fixture == nginx ]]; then deadline=260; fi
 if [[ $fixture == nginx && ( ${4:-} == clients || ${4:-} == publication-clients || ${4:-} == certificate ) ]]; then deadline=450; fi

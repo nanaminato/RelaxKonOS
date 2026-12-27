@@ -17,7 +17,10 @@ internal sealed class FirewallReviewException(string code, int status) : Excepti
 // Issued by the trusted host for this exact intent. No safety claim is accepted from the caller.
 internal sealed record FirewallChangeEvidence(string RuleSetRevision, string? CompanionRef, string? NativeRevision,
     string? ReferenceRevision, bool Referenced, bool Collision, bool ConditionalWrite, bool CanRepresent,
-    string? ManagementPath, string? IndependentConsole, string? RecoveryRevision, DateTimeOffset ValidUntil);
+    string? ManagementPath, string? IndependentConsole, string? RecoveryRevision, DateTimeOffset ValidUntil)
+{
+    internal FirewallRuleSpec? RequiredBefore { get; init; }
+}
 
 internal sealed record VerifiedFirewallChange(FirewallRuleChange Change, FirewallChangeEvidence Evidence,
     DateTimeOffset ExpiresAt) : IVerifiedFirewallChange
@@ -103,7 +106,9 @@ internal sealed class FirewallRuleReview(FirewallRuleObservation observer, TimeP
         if (proof == null || proof.ValidUntil <= clock.GetUtcNow()) blockers.Add("evidence_unavailable");
         else
         {
-            if (proof.RuleSetRevision != set.RuleSetRevision) throw Conflict();
+            if (proof.RuleSetRevision != set.RuleSetRevision ||
+                proof.RequiredBefore != null && affected.SingleOrDefault()?.Before.EditableSpec() != proof.RequiredBefore)
+                throw Conflict();
             if (proof.CompanionRef != null)
             {
                 var other = set.Rules.Items.SingleOrDefault(i => i.ResourceKey == proof.CompanionRef);

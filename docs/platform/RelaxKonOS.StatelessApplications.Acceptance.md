@@ -2930,3 +2930,10 @@ Server Docker 资源组、桌面清单与三语确认框通过。Android DockerR
 | desktop260cross.log | `9dbde6f05f74d4de89bc0f4a935a28c4785f57863f6c36202f9e8e71448d5e41` |
 | and260-final.log | `411740538d90526209ca25aa923217c704f3a5a3cbdeb94c25d83b5bd52ec8df` |
 | and260-apk.log | `9956d1cbee2db2f2bfa8cc5639b9966c34e8ee4e925f6a2d5a4345df5d429743` |
+
+### 261 版 · Firewall · Linux 系统版 · 2026-12-27
+
+- 因 Core 注册、评审、Helper 和共享 IPC 同时变动，使用完整 linux-x64 Server 包 `0.3.0-dev.stateless261`，SHA-256 `b9975a3984eb031c1628fd2294a9a3bed637ff1a0a7f8f95ac1fe118cc8db36d`。在 Ubuntu 上运行 [systemd-nspawn 验收](../../Tests/Server/run-squid-systemd-linux.sh) 的 ufw 场景，非 root Core、独立 Helper、PAM 和真实 UFW，私有网络只连接另一个网络命名空间。宿主既有服务 PID 未变。
+- [测试脚本](../../Tests/Server/ufw-systemd-live.py)验证无执行器时阻断、混入额外字段和十二个旧指令拒绝、旧状态路径下线、外部重排使旧修订失效。首轮隔离根文件系统缺少 sudo 配置，提权返回 500。复用已有的 sudo 与 PAM 测试配置后，重跑通过。不提供控制台时无评审票，未专属提权返回 403。对单一 IPv4 源的 TCP 18185 先新增 allow，再改 deny，最后删除，三次均 Verified。同号重放与 GET 返回相同回执。
+- 真实删除 TCP 18183 的 allow 后独立对端发现模拟管理端口中断，guard 自动恢复，UFW 两份规则文件与原始字节一致。三项复查通过，重启 Core 与 Helper、重新登录仍能查到相同 Restored。合成未决行阻止停用模块启动，结清后路由消失。该端口是隔离监听器，未切断 SSH 或实际 Core 端口。未覆盖 Windows、Linux 用户版、全局策略、IPv6 写入及客户端联调。
+- 本地 Server.Tests 的 firewall-read-only、firewall-reviewed-recovery-only、firewall-boundary-only 通过。中断矩阵使用测试执行器。设备记录 `artifacts/ufw261-two.log` 的 SHA-256 为 `5ea9efc631f2112ec65081f71fb40b3627a55db16c86030f4be846a06cbf0d06`。

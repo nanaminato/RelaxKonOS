@@ -7,6 +7,9 @@
     <RootNamespace>RelaxKonOS.PrivilegedHelper</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="ufw_guard.py" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="RelaxKonOS.WindowsGit.Tests" />
     <InternalsVisibleTo Include="RelaxKonOS.ServerModules.Tests" />
     <InternalsVisibleTo Include="RelaxKonOS.ModuleHost.Windows.Tests" />
