@@ -907,6 +907,7 @@ assert all(row["revision"] == sites["revision"] and all(field["value"] is None f
            for row in sites["items"])
 assert not any(text in json.dumps(sites) for text in ["/etc/", "/var/", "proxy_pass", "ssl_certificate", ".pem"])
 assert sites["createTargetRef"] is None
+assert all(row["certificate"] is None for row in sites["items"])
 assert all(action["action"] == "read" or action["availability"] != "allowed"
            for row in sites["items"] for action in row["actions"])
 print("PASS native Nginx service, scope, graph, redaction and read-only actions")

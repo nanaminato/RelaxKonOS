@@ -162,6 +162,23 @@ if desktop:
 del login
 assert token and api("auth/me")
 print("PASS authenticated User Mode session", flush=True)
+
+# Linux User Mode has no system Helper. Require the host-mode refusal, not just
+# an empty inventory, a missing grant, or an unknown operation.
+native = "webservers/native"
+sites = native + "/ni_" + "0" * 64 + "/sites"
+intent = dict(kind="update", expectedRevision="0" * 64, siteRef="ns_" + "0" * 64,
+              changes=[dict(kind="certificate", fieldRef="nf_" + "0" * 64, certificateSlot="alternate")])
+operation = str(uuid.uuid4())
+for path, body in (
+    (native, None), (native + "/discover", {}), (sites, None), (sites + "/preview", intent),
+    (sites, dict(operationId=operation, reviewId="nr_" + "0" * 80, intent=intent)),
+    (native + "/operations/" + operation, None), ("webservers/fixture/publication-records", None),
+):
+    refusal = json.loads(api(path, "GET" if body is None else "POST", body, expected=403))
+    assert refusal["type"] == "https://relaxkonos.app/problems/privileged-feature-unavailable"
+print("PASS LinuxUser host mode refused all seven Nginx observation, certificate and receipt requests", flush=True)
+
 if sys.argv[4] == "transfer":
     fixture = json.loads((work / "transfer.json").read_bytes())
     print("Ready for private transfer input", flush=True)
