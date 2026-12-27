@@ -148,7 +148,7 @@ sequenceDiagram
 
 [系统版订阅调度](../proxy/recovery.md#在线与停服执行器交接)在前后两个时段的执行者发生变化时调用通用协调器。SubscriptionSlotHandoff 在当前授权和宿主排他锁的范围内为单个时段实现 ITaskHandoffHost。SQLite 写事务冻结并发领取，核对终态和目标条件，登记并回读本次唯一领取。核对失败时回滚，提交前不下载。这里的下一次触发指当前已经到期的时段，交接不修改系统定时器。授权和领取不通过远程请求转移。已删除未接入的通用任务列表及交接路由声明。
 
-通用交接协调器只依赖任务宿主。订阅和备份使用 SQLite，证书使用现有扫描文件。证书交接在宿主排他锁及扫描仓库互斥区内执行。以待领取的扫描编号为任务标识，核对关联的续期操作与未关联的同键回执。发布前核对读取时的文件标识，发布后回读原扫描编号、执行者及操作集合。未完成的扫描不换请求键。详见[证书续期](../applications/RelaxKonOS.CertificateManager.md#续期所需的独立材料)。
+[通用交接协调器](../../Shared/RelaxKonOS.Protocol/Stateless/ContinuousTaskHandoffCoordinator.cs)只依赖任务宿主，Server 和独立 Guardian Agent 引用同一程序集。订阅和备份使用 SQLite，证书使用现有扫描文件。证书交接在宿主排他锁及扫描仓库互斥区内执行。以待领取的扫描编号为任务标识，核对关联的续期操作与未关联的同键回执。发布前核对读取时的文件标识，发布后回读原扫描编号、执行者及操作集合。未完成的扫描不换请求键。详见[证书续期](../applications/RelaxKonOS.CertificateManager.md#续期所需的独立材料)。
 
 下图中订阅、证书、入站代理凭据到期与 PostgreSQL 备份调度使用交接分支。备份以实例为任务标识，Host 在获取当前策略并通过安装队列准入后，用安装操作号在 SQLite 写事务内预留。执行者变化时，`PostgreSqlBackupHandoff` 核对上一操作、到期时间、占位和最新执行者，通过才提交。它不切换系统计时器，也不在安装队列的锁内请求 Helper。[入站代理到期](../applications/RelaxKonOS.ProxyServer.Design.md)由 Core 和独立服务在跨进程发布锁内接续。执行者变化时，ProxyExpiryHandoff 复核上一笔事务、当前授权快照及目标，先将领取与候选按同一操作号加密保存并回读，再请求 Helper。未确认时只能核对原事务，空闲扫描不换手。Guardian 负载、脚本和事件观察仍由各自执行器处理。证书续期和数据库备份使用宿主排他锁。Guardian 停服事件由 Core 接回后合并。
 
