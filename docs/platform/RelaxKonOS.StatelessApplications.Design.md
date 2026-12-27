@@ -146,11 +146,11 @@ sequenceDiagram
 
 协议定义了 7 类持续任务域。它们分别是 `CertificateRenewal`、`DatabaseBackup`、`SubscriptionUpdate`、`ProxyCredentialExpiry`、`GuardianWorkload`、`GuardianScript`、`EventAlertWatch`。
 
-[系统版订阅调度](../proxy/recovery.md#在线与停服执行器交接)在前后两个时段的执行者发生变化时调用通用协调器。SubscriptionSlotHandoff 在当前授权和宿主排他锁的范围内为单个时段实现 ITaskHandoffHost。SQLite 写事务冻结并发领取，核对终态和目标条件，登记并回读本次唯一领取。核对失败时回滚，提交前不下载。这里的下一次触发指当前已经到期的时段，交接不修改系统定时器。授权和领取不通过远程请求转移。MapContinuousExecution 未映射。
+[系统版订阅调度](../proxy/recovery.md#在线与停服执行器交接)在前后两个时段的执行者发生变化时调用通用协调器。SubscriptionSlotHandoff 在当前授权和宿主排他锁的范围内为单个时段实现 ITaskHandoffHost。SQLite 写事务冻结并发领取，核对终态和目标条件，登记并回读本次唯一领取。核对失败时回滚，提交前不下载。这里的下一次触发指当前已经到期的时段，交接不修改系统定时器。授权和领取不通过远程请求转移。已删除未接入的通用任务列表及交接路由声明。
 
 下图中订阅调度仅走交接分支。其余任务域仍由各自执行器处理。证书续期和数据库备份使用宿主排他锁，凭据到期与 Guardian 由独立服务承担。Guardian 停服事件由 Core 接回后合并。
 
-- **安全强制约束**：`SecurityMandatory == true` 的任务（如 `ProxyCredentialExpiry`）在协议反序列化与协调器层双重禁止降级为 `ConfirmedPaused`（返回 `Blocked` / `handoff.securityMandatoryCannotPause`），必须保持运行、完成交接或先安全撤销授权。
+- **安全强制约束**。协议要求凭据到期任务标记为强制执行。`SecurityMandatory == true` 的任务（如 `ProxyCredentialExpiry`）不能声明已暂停，协调器在冻结前拒绝暂停请求。普通任务暂停需要冻结成功且上一批已结案。冻结后发现未结案时尝试恢复原执行者。交接请求只允许切换到不同执行者或明确暂停。
 - **SQLite 槽位去重**：表 `p4_task_claims` 以 `(TaskId, SlotUtc)` 为复合主键（`OperationId` 唯一，`State ∈ {Pending, Completed, Failed}`），通过 `INSERT OR IGNORE` 原子领取槽位，在保留该表时防止重复领取。生产订阅调度使用该表，PostgreSQL 备份另用 db_backup_claims。显式清空后不会保留旧时段记录。
 
 ```mermaid

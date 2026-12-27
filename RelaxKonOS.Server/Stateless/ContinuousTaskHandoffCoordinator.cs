@@ -83,30 +83,23 @@ internal sealed class ContinuousTaskHandoffCoordinator(RelaxKonOsDbContext db, I
         if (task.SecurityMandatory && request.RequestedDisposition == TaskHandoffDisposition.ConfirmedPaused)
             return new(task.TaskId, TaskHandoffStage.Idle, TaskHandoffDisposition.Blocked, task.ExecutorId, "handoff.securityMandatoryCannotPause");
 
-        if (request.RequestedDisposition == TaskHandoffDisposition.ConfirmedPaused)
-        {
-            var frozen = await host.FreezeExecutorAsync(task.TaskId, task.ExecutorId, ct);
-            return frozen
-                ? new(task.TaskId, TaskHandoffStage.Frozen, TaskHandoffDisposition.ConfirmedPaused, task.ExecutorId, null)
-                : new(task.TaskId, TaskHandoffStage.Reconcile, TaskHandoffDisposition.Blocked, task.ExecutorId, "handoff.freezeFailed");
-        }
-
-        if (request.RequestedDisposition != TaskHandoffDisposition.HandedOff)
-            return new(task.TaskId, TaskHandoffStage.Idle, request.RequestedDisposition, task.ExecutorId, null);
-
         // 1. Freeze old scheduler
         if (!await host.FreezeExecutorAsync(task.TaskId, task.ExecutorId, ct))
             return new(task.TaskId, TaskHandoffStage.Idle, TaskHandoffDisposition.Blocked, task.ExecutorId, "handoff.freezeFailed");
 
-        // 2. Verify last batch completed & 3. Verify new executor permissions/dependencies
+        // A pause also requires a settled batch. It has no target executor.
+        var pause = request.RequestedDisposition == TaskHandoffDisposition.ConfirmedPaused;
         if (!await host.VerifyLastBatchCompletedAsync(task.TaskId, task.ExecutorId, ct) ||
-            !await host.VerifyTargetReadyAsync(task.TaskId, request.ToExecutorId, ct))
+            (!pause && !await host.VerifyTargetReadyAsync(task.TaskId, request.ToExecutorId, ct)))
         {
             var resumed = await host.ResumeExecutorAsync(task.TaskId, task.ExecutorId, CancellationToken.None);
             return new(task.TaskId, resumed ? TaskHandoffStage.Idle : TaskHandoffStage.Reconcile,
                 TaskHandoffDisposition.Blocked, task.ExecutorId,
                 resumed ? "handoff.preflightBlocked" : "handoff.rollbackFailed");
         }
+
+        if (pause)
+            return new(task.TaskId, TaskHandoffStage.Frozen, TaskHandoffDisposition.ConfirmedPaused, task.ExecutorId, null);
 
         // 4. Activate new executor
         if (!await host.ActivateExecutorAsync(task.TaskId, request.ToExecutorId, ct))

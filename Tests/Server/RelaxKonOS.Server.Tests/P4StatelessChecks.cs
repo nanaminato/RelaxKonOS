@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using RelaxKonOS.Protocol.Stateless;
 using RelaxKonOS.Server.Stateless;
@@ -14,14 +15,71 @@ internal sealed class P4StatelessChecks : ITaskHandoffHost
     internal bool ResumeOk = true;
     internal int ResumeCalls;
 
-    public Task<bool> FreezeExecutorAsync(Guid taskId, string executorId, CancellationToken ct) => Task.FromResult(FreezeOk);
+    private int freezeCalls;
+    private int targetChecks;
+
+    public Task<bool> FreezeExecutorAsync(Guid taskId, string executorId, CancellationToken ct)
+    {
+        freezeCalls++;
+        return Task.FromResult(FreezeOk);
+    }
     public Task<bool> VerifyLastBatchCompletedAsync(Guid taskId, string executorId, CancellationToken ct) => Task.FromResult(LastBatchOk);
-    public Task<bool> VerifyTargetReadyAsync(Guid taskId, string toExecutorId, CancellationToken ct) => Task.FromResult(TargetReadyOk);
+    public Task<bool> VerifyTargetReadyAsync(Guid taskId, string toExecutorId, CancellationToken ct)
+    {
+        targetChecks++;
+        return Task.FromResult(TargetReadyOk);
+    }
     public Task<bool> ActivateExecutorAsync(Guid taskId, string toExecutorId, CancellationToken ct) => Task.FromResult(ActivateOk);
     public Task<bool> VerifyNextTriggerAsync(Guid taskId, string toExecutorId, CancellationToken ct) => Task.FromResult(TriggerOk);
     public Task<bool> ResumeExecutorAsync(Guid taskId, string executorId, CancellationToken ct) { ResumeCalls++; return Task.FromResult(ResumeOk); }
 
     private sealed record SampleBusinessPayload(string Name, IReadOnlyList<Guid> ActiveCredentials);
+
+    private static async Task CheckHandoffPolicyAsync(RelaxKonOsDbContext db, ContinuousTaskDescriptor expiry)
+    {
+        static void Reject<T>(T value)
+        {
+            var json = JsonSerializer.Serialize(value);
+            try { JsonSerializer.Deserialize<T>(json); }
+            catch (JsonException) { return; }
+            throw new Exception("P4-01 invalid handoff accepted by the protocol");
+        }
+
+        Reject(expiry with { SecurityMandatory = false });
+        Reject(expiry with { Disposition = TaskHandoffDisposition.ConfirmedPaused });
+        var pause = new TaskHandoffRequest(expiry.TaskId, expiry.ExecutorId, "", TaskHandoffDisposition.ConfirmedPaused);
+        Reject(pause with { RequestedDisposition = TaskHandoffDisposition.Blocked });
+        Reject(pause with { RequestedDisposition = TaskHandoffDisposition.Continue });
+        Reject(pause with { ToExecutorId = "guardian-agent" });
+        var transfer = pause with { RequestedDisposition = TaskHandoffDisposition.HandedOff };
+        foreach (var id in new[] { "", expiry.ExecutorId, expiry.ExecutorId + " ", "other\nagent", new string('x', 129) })
+            Reject(transfer with { ToExecutorId = id });
+
+        foreach (var domain in Enum.GetValues<ContinuousTaskDomain>())
+        {
+            var host = new P4StatelessChecks { TargetReadyOk = false, LastBatchOk = false };
+            var coord = new ContinuousTaskHandoffCoordinator(db, host);
+            var task = expiry with { Domain = domain };
+            var blocked = await coord.HandoffAsync(task, pause, default);
+            if (blocked.BlockReason != "handoff.securityMandatoryCannotPause" || host.freezeCalls != 0)
+                throw new Exception($"P4-01 froze mandatory {domain}");
+            if (domain == ContinuousTaskDomain.ProxyCredentialExpiry) continue;
+
+            task = task with { SecurityMandatory = false };
+            var pending = await coord.HandoffAsync(task, pause, default);
+            if (pending is not { Stage: TaskHandoffStage.Idle, Disposition: TaskHandoffDisposition.Blocked }
+                || host.ResumeCalls != 1)
+                throw new Exception($"P4-01 paused unfinished {domain}");
+            host.ResumeOk = false;
+            if ((await coord.HandoffAsync(task, pause, default)).Stage != TaskHandoffStage.Reconcile)
+                throw new Exception($"P4-01 rollback failure hidden for {domain}");
+            host.LastBatchOk = true;
+            var paused = await coord.HandoffAsync(task, pause, default);
+            if (paused is not { Stage: TaskHandoffStage.Frozen, Disposition: TaskHandoffDisposition.ConfirmedPaused }
+                || host.freezeCalls != 3 || host.targetChecks != 0 || host.ResumeCalls != 2)
+                throw new Exception($"P4-01 failed to pause settled {domain}");
+        }
+    }
 
     internal static async Task RunAsync()
     {
@@ -65,10 +123,11 @@ internal sealed class P4StatelessChecks : ITaskHandoffHost
                 var expiryTask = new ContinuousTaskDescriptor(Guid.NewGuid(), ContinuousTaskDomain.ProxyCredentialExpiry,
                     "server-core", "relaxkonos", "every 1m", slot, "secret:proxy", null, "audit",
                     SecurityMandatory: true, TaskHandoffDisposition.Continue);
+                await CheckHandoffPolicyAsync(ctx, expiryTask);
                 var pauseDenied = await coord.HandoffAsync(expiryTask,
                     new(expiryTask.TaskId, "server-core", "", TaskHandoffDisposition.ConfirmedPaused), default);
                 if (pauseDenied.Disposition != TaskHandoffDisposition.Blocked ||
-                    pauseDenied.BlockReason != "handoff.securityMandatoryCannotPause")
+                    pauseDenied.BlockReason != "handoff.securityMandatoryCannotPause" || fakeHost.freezeCalls != 0)
                     throw new Exception("P4-01 security-mandatory task allowed ConfirmedPaused");
 
                 // Failed activation rolls back to previous executor cleanly

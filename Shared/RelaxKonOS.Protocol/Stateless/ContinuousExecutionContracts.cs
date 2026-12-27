@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using RelaxKonOS.Protocol.Common;
 
 namespace RelaxKonOS.Protocol.Stateless;
 
@@ -18,6 +17,7 @@ public enum ContinuousTaskDomain
 public enum TaskHandoffDisposition { Continue = 1, HandedOff = 2, ConfirmedPaused = 3, Blocked = 4 }
 public enum TaskHandoffStage { Idle = 0, Frozen = 1, VerifiedBatch = 2, Activated = 3, Reconcile = 4 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ContinuousTaskDescriptor(
     [property: JsonRequired] Guid TaskId,
     [property: JsonRequired] ContinuousTaskDomain Domain,
@@ -31,10 +31,14 @@ public sealed record ContinuousTaskDescriptor(
     [property: JsonRequired] bool SecurityMandatory,
     [property: JsonRequired] TaskHandoffDisposition Disposition) : IJsonOnDeserialized
 {
+    internal static bool ValidExecutor(string? id) =>
+        !string.IsNullOrWhiteSpace(id) && id.Length <= 128 && id == id.Trim() && !id.Any(char.IsControl);
+
     public void OnDeserialized()
     {
         if (TaskId == Guid.Empty || !Enum.IsDefined(Domain) || !Enum.IsDefined(Disposition) ||
-            string.IsNullOrWhiteSpace(ExecutorId) || ExecutorId.Length > 128 ||
+            !ValidExecutor(ExecutorId) ||
+            Domain == ContinuousTaskDomain.ProxyCredentialExpiry && !SecurityMandatory ||
             string.IsNullOrWhiteSpace(RunAsIdentity) || RunAsIdentity.Length > 128 ||
             string.IsNullOrWhiteSpace(TriggerRule) || TriggerRule.Length > 256 ||
             SecurityMandatory && Disposition == TaskHandoffDisposition.ConfirmedPaused)
@@ -51,9 +55,14 @@ public sealed record TaskHandoffRequest(
 {
     public void OnDeserialized()
     {
-        if (TaskId == Guid.Empty || string.IsNullOrWhiteSpace(FromExecutorId) ||
-            !Enum.IsDefined(RequestedDisposition) ||
-            RequestedDisposition == TaskHandoffDisposition.HandedOff && string.IsNullOrWhiteSpace(ToExecutorId))
+        if (TaskId == Guid.Empty || !ContinuousTaskDescriptor.ValidExecutor(FromExecutorId))
+            throw new JsonException();
+        if (RequestedDisposition == TaskHandoffDisposition.HandedOff)
+        {
+            if (!ContinuousTaskDescriptor.ValidExecutor(ToExecutorId) || FromExecutorId == ToExecutorId)
+                throw new JsonException();
+        }
+        else if (RequestedDisposition != TaskHandoffDisposition.ConfirmedPaused || ToExecutorId != string.Empty)
             throw new JsonException();
     }
 }
@@ -85,11 +94,4 @@ public sealed record BusinessStateBundleManifest(
             PayloadDigest is not { Length: 64 } || !PayloadDigest.All(char.IsAsciiHexDigitUpper))
             throw new JsonException();
     }
-}
-
-public static class ContinuousExecutionRoutes
-{
-    private const string V1 = RelaxKonOsEndpoints.ApiVersionPrefix;
-    public const string Tasks = $"/{V1}/stateless/tasks";
-    public const string Handoff = $"{Tasks}/handoff";
 }
