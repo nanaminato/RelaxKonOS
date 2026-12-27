@@ -8,6 +8,7 @@ param(
     [switch]$ExerciseFrpcAccess,
     [switch]$ExerciseBookmarkRemoval,
     [switch]$ReceiveBookmarkTransfer,
+    [switch]$ReceiveSubscriptionTransfer,
     [string]$NativeNginxArchive,
     [switch]$ConfirmNativePurgeAndReinstall,
     [switch]$ConfirmPurgeAndReinstall,
@@ -40,10 +41,14 @@ function Assert-FixtureServer {
     return $server.ProcessId
 }
 $initialPid = Assert-FixtureServer
+if ($ReceiveSubscriptionTransfer -and ($ExerciseBookmarkRemoval -or $ExerciseManagement -or $ExerciseFrpcAccess -or
+    $NativeNginxArchive -or $ConfirmPurgeAndReinstall -or $ConfirmNativePurgeAndReinstall)) {
+    throw 'Use an independent ordinary-account subscription fixture.'
+}
 if ($ReceiveBookmarkTransfer -and !$ExerciseBookmarkRemoval) { throw 'Transfer requires the isolated bookmark fixture.' }
 if ($ExerciseBookmarkRemoval -and ($ExerciseManagement -or $ExerciseFrpcAccess -or $NativeNginxArchive -or
     $ConfirmPurgeAndReinstall -or $ConfirmNativePurgeAndReinstall)) { throw 'Use an independent ordinary-account bookmark run.' }
-if (!$ExerciseBookmarkRemoval -and (Get-SmbShare | Where-Object { -not $_.Special })) { throw 'Expected no ordinary shares.' }
+if (!$ExerciseBookmarkRemoval -and !$ReceiveSubscriptionTransfer -and (Get-SmbShare | Where-Object { -not $_.Special })) { throw 'Expected no ordinary shares.' }
 if ($ExerciseFrpcAccess -and ($ExerciseManagement -or $NativeNginxArchive -or $ConfirmPurgeAndReinstall -or $ConfirmNativePurgeAndReinstall)) {
     throw 'Use the dedicated FRPC access scenario on an empty host.'
 }
@@ -90,7 +95,8 @@ function Invoke-FixtureRequest([string]$Route, $Body = $null, [int]$Expected = 2
 
 function Connect-FixtureUser([string]$Device = 'SMB acceptance') {
     $headers.Clear()
-    if ($ExerciseBookmarkRemoval) { Invoke-FixtureRequest 'browser/bookmarks' $null 401 }
+    if ($ReceiveSubscriptionTransfer) { Invoke-FixtureRequest 'proxy/subscriptions' $null 401 }
+    elseif ($ExerciseBookmarkRemoval) { Invoke-FixtureRequest 'browser/bookmarks' $null 401 }
     else { Invoke-FixtureRequest "$smb/shares" $null 401 }
     $login = Invoke-FixtureRequest 'auth/login' @{ identifier=$Credential.UserName
         password=$Credential.GetNetworkCredential().Password; clientPlatform='windows'
@@ -273,13 +279,13 @@ function Assert-DetachedShare {
     }
 }
 
-function Assert-FixturePurge([int]$Expected) {
+function Assert-FixturePurge([int]$Expected, [string]$Retained = '') {
     if ($record.installRoot -ne "$env:ProgramFiles\RelaxKonOS" -or $record.version -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$') {
         throw 'Expected a standard Windows system fixture.'
     }
     $cli = Join-Path $record.installRoot "versions\$($record.version)\server\RelaxKonOS.Server.exe"
     $result = & $cli check-data-purge (Join-Path $record.dataRoot 'server')
-    $blocked = if ($ExerciseBookmarkRemoval) { 'retained=browser.bookmarks' } else { 'retained=tunnels.definitions' }
+    $blocked = if ($Retained) { $Retained } elseif ($ExerciseBookmarkRemoval) { 'retained=browser.bookmarks' } else { 'retained=tunnels.definitions' }
     if ($LASTEXITCODE -ne $Expected -or @($result).Count -ne 1 -or
         ($Expected -eq 0 -and $result -cne 'purge-check-ok') -or
         ($Expected -eq 66 -and $result -cne "purge-blocked $blocked")) {
@@ -626,7 +632,7 @@ try {
     if ($process.ExitCode -notin @(0, -1073741502) -or !$profile -or $profile.Special -or
         $profile.LocalPath -ne "$env:SystemDrive\Users\$testName") { throw 'Profile registration failed.' }
     if ($ExerciseManagement -or $ExerciseFrpcAccess) { Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $testUser }
-    if ($ReceiveBookmarkTransfer) { & "$PSScriptRoot\WindowsBookmarkTransfer.ps1" -Account $testUser -Credential $credential }
+    if ($ReceiveBookmarkTransfer -or $ReceiveSubscriptionTransfer) { & "$PSScriptRoot\WindowsBusinessTransfer.ps1" -Account $testUser -Credential $credential }
     elseif ($ExerciseBookmarkRemoval) { Invoke-BookmarkChecks $credential }
     elseif ($ExerciseFrpcAccess) { Invoke-FrpcAccessChecks $credential }
     else { Invoke-ShareChecks $credential }

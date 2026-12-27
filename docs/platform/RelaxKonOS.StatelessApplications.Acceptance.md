@@ -2435,7 +2435,7 @@ WindowsUser 未用新接口清空集合。一个目标代表当前账号的全�
 
 ## 241 版 Ubuntu 个人版向 Windows 系统版转交书签
 
-两端使用上节的完整 Server 包。发送端用 [LinuxUser 脚本](../../Tests/Deployment/linux_user_stateless_acceptance.sh) 的 `false --send-bookmarks`，接收端从全新系统安装运行 [Windows 验收入口](../../Tests/Deployment/WindowsSmbServiceAcceptance.ps1)，指定安装 ID、`-ExerciseBookmarkRemoval -ReceiveBookmarkTransfer -ConfirmMachineChanges`，配套脚本为 [WindowsBookmarkTransfer.ps1](../../Tests/Deployment/WindowsBookmarkTransfer.ps1)。
+两端使用上节的完整 Server 包。发送端用 [LinuxUser 脚本](../../Tests/Deployment/linux_user_stateless_acceptance.sh) 的 `false --send-bookmarks`，接收端从全新系统安装运行 [Windows 验收入口](../../Tests/Deployment/WindowsSmbServiceAcceptance.ps1)，指定安装 ID、`-ExerciseBookmarkRemoval -ReceiveBookmarkTransfer -ConfirmMachineChanges`，配套脚本为 [WindowsBusinessTransfer.ps1](../../Tests/Deployment/WindowsBusinessTransfer.ps1)。
 
 首次发送成功，Windows 接收未通过。上项测试已移除本地账号，复用同一安装重启 Core 时，身份预检报告一项 `identity-notfound`，模块启动标记未结案，清空被 `platform.modules` 阻断。仅在本次一次性测试库中核对安装 ID、唯一合成账号的 GUID、用户名和 SID，确认无书签及登录凭据后，停服移除该身份行。正常启动 Core 后预检通过，正式清空和新身份重装成功。重装后的临时脚本归档单独重试。接收场景现要求首次登录前身份预检为空。移除临时账号后须直接走正式清空，其他测试用独立安装。未改变生产身份校验策略，仍待解决已删除系统账号阻止重启的运维问题。
 
@@ -2505,7 +2505,7 @@ Windows 正式接收命令在错误转交密钥下返回 66，标准输出为空
 - [本地 HTTP 回归](../../Tests/Server/RelaxKonOS.Server.Tests/SubscriptionRecoveryChecks.cs) 使用 Windows 测试进程和真实 SQLite。初版清除失联订阅时触发行数校验，拆开建表与插入并保留同一事务后通过。覆盖档案改名、激活、确认篡改、跨会话、只读角色、审计不可写、失联清单和移除、未决独立任务、回执冲突回滚、两个并发确认仅一次成功、档案及当前激活项不变。书签共用执行器通过 `--optimization-only` 回归。
 - [Linux 系统版](../../Tests/Server/transfer-systemd-live.py) 使用 Windows 回环发送进程和正式转交命令，Ubuntu 私有 systemd 启动、仅回环网络、非 root Core、Helper 和 PAM。加密转交和停用恢复通过。首次重启后旧计划被拒，订阅 ID 确认错误被拒，新增真实定时授权后评审和确认均返回 409。撤销授权后移除一次，重复提交返回 409，审计有成功及失败记录且不含来源和证明。再次重启、重新登录后订阅仍为空，档案和回执不变。宿主服务 PID 保持不变。
 - [Linux 个人版](../../Tests/Deployment/linux_user_authenticated.py) 使用独立 XDG 环境安装登录，合法目的端密文恢复和八项关联操作均按模式返回 403，包括四个新增接口。已清空测试实例，仅验证禁用边界。
-- Windows 两种安装模式本轮均未作为接收端验证。未验证跨设备撤销。平台卸载不自动移除订阅，仍需逐项评审。
+- Windows 系统版接收端见下节。Windows 个人版未验证，未验证跨设备撤销。平台卸载不自动移除订阅，仍需逐项评审。
 
 | 本地 artifacts 日志 | SHA-256 |
 | --- | --- |
@@ -2516,3 +2516,13 @@ Windows 正式接收命令在错误转交密钥下返回 66，标准输出为空
 | proxy-configuration-only-244b.log | `f02c0acb7412df1870f58957033e5fe5e90ec89a78873fef6b1182a3220a81ee` |
 | transfer244.log | `5bcec9dc32b5db5c3baa2df0f8c2299c543d0d3d3a1a4506232ffd65b9f451b4` |
 | usertransfer244.log | `142eb75fc690954212c90c48c40547fdc2947fda37977c5cc8f5aea3b420246f` |
+
+## 244 版 Windows 系统版订阅接收与清空预检
+
+Windows 11 家庭版隔离虚拟机全新安装，Core 路由、共享协议及服务注册改变，使用完整 win-x64 Server 包 `088d8606abe009f36d80518894f95e7ccd603b30fc87758f75ba131b457ec2b7`。安装 ID 为 `rki-913f67994d5f836477fe8477e90102dd`，仅回环监听，Guardian 禁用，代理模块已启用。未使用个人版桌面提升，也未安装 Mihomo。
+
+- 本地 Windows 回环测试进程通过 `--send-subscription` 导出合成订阅并调用正式转交命令。中间密文 SHA-256 为 `e86e496ea65dd9e2022349e76e23ca76363145498ab4da0f4bdacfeabd59e60a`。通过 SSH 标准输入传送一次性测试材料。[普通账号入口](../../Tests/Deployment/WindowsSmbServiceAcceptance.ps1) 使用 `-ExpectedInstallationId`、`-ReceiveSubscriptionTransfer` 和 `-ConfirmMachineChanges`，调用[接收脚本](../../Tests/Deployment/WindowsBusinessTransfer.ps1)。
+- 错误传输密钥、直接恢复源备份和中间密文均拒绝。重新绑定后以停用状态恢复，重复恢复和直接删除档案均拒绝。真实清空预检同时报告 `proxy.profiles`、`proxy.subscriptions`。
+- 重启 Core 后重新登录，旧计划和错误确认均拒绝。新计划成功一次，重复提交被拒绝，预检只剩 `proxy.profiles`。再次重启登录后订阅为空，档案 ID、回执和移除时间一致。单独删除测试档案后预检通过。未演练跨设备撤销或移除下载文件。
+- 已清除临时系统账号、用户目录、恢复绑定和测试密钥，恢复 Core 健康。本地 `artifacts/win-transfer244.log` SHA-256 为 `1558cb322a6a40b26ad504a87dfe5e4e1cc3a53509ee0af3ff1d0a6ee5a851af`。后续正式卸载清空计划 `uplan-f7833b4ba92443238e52eba804d42b6d` 成功，复核无服务、进程、程序及数据目录，已清理暂存包。
+- 桌面客户端提交 `97d2a7fd0` 使用测试仓储完成三语预览及权限、确认和回执验证。上述实机使用真实登录和 HTTP 接口，未通过桌面窗口操作。
