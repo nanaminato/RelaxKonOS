@@ -1,6 +1,9 @@
 """Run only under linux_system_guardian_boot.sh --managed-expiry with an isolated instance."""
 from pathlib import Path
 import re
+import json
+import http.client
+import time
 import socket
 import secrets
 import subprocess
@@ -19,7 +22,7 @@ def run(*args, timeout=110, private_input=None):
     if result.returncode:
         for line in result.stdout.splitlines()[-20:]:
             if not re.search('secret|password|token|key|credential|authorization|[0-9a-f]{20}', line, re.I):
-                print(line[:180])
+                print('DIAG', line[:180])
         raise AssertionError((args[0], result.returncode))
     return result.stdout.strip()
 
@@ -43,6 +46,94 @@ assert pid('server')
 helper = pid('privileged-helper')
 worker = pid('proxy-expiry')
 assert helper and worker
+assert not Path('/etc/relaxkonos/guardian.env').exists()
+assert not Path('/etc/systemd/system/relaxkonos-guardian.service').exists()
+assert 'GuardianAgent__SharedSecret=\n' in Path('/etc/relaxkonos/server.env').read_text()
+foreign = Path('/opt/foreign')
+if foreign.is_dir():
+    installation = json.loads(Path('/var/lib/relaxkonos/install-state.json').read_bytes())['installationId']
+    source_id = (foreign/'source-id').read_text()
+    assert installation and source_id and installation != source_id
+    print('PASS distinct installations', source_id, installation)
+    version = Path('/opt/relaxkonos/current').resolve(strict=True).name
+    account = 'rktest'
+    password = secrets.token_hex(32)
+    run('chpasswd', private_input=account + ':' + password + '\n')
+    state = Path('/var/lib/relaxkonos/proxy/state/proxy-server.protected')
+    index = state.with_suffix('.protected.expiry')
+    head = Path('/etc/relaxkonos/proxy/proxy-server.head')
+    staged = state.with_suffix('.protected.staged')
+    files = (state, index, head)
+
+    def check_http(flag):
+        # systemctl start returns before the new Kestrel listener is ready.
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            client = http.client.HTTPConnection('127.0.0.1', 5000, timeout=2)
+            try:
+                client.request('GET', '/healthz')
+                response = client.getresponse()
+                if response.status == 200 and json.loads(response.read())['status'] == 'healthy':
+                    break
+            except (OSError, http.client.HTTPException):
+                pass
+            finally:
+                client.close()
+            time.sleep(.25)
+        else:
+            raise AssertionError('Core did not become ready')
+        run('python3', '-IBu', '/opt/activation.py', version, account, flag, private_input=password + '\n')
+
+    def stop():
+        run('systemctl', 'stop', 'relaxkonos-server', 'relaxkonos-proxy-expiry')
+        assert not pid('server') and not pid('proxy-expiry')
+
+    def start():
+        run('systemctl', 'start', 'relaxkonos-proxy-expiry', 'relaxkonos-server')
+        assert pid('server') and pid('proxy-expiry') and pid('privileged-helper') == helper
+
+    check_http('--empty-ledger')
+    stop()
+    assert all(not path.exists() and not path.is_symlink() for path in (*files, staged))
+    for batch in ((state, index), (head,)):
+        for path in batch:
+            if not path.parent.exists():
+                run('install', '-d', '-o', 'relaxkonos-server', '-g', 'relaxkonos-server', '-m', '0700', path.parent)
+            run('install', '-o', 'relaxkonos-server', '-g', 'relaxkonos-server', '-m', '0600', foreign/path.name, path)
+        start()
+        check_http('--foreign-ledger')
+        stop()
+        assert not staged.exists() and not Path('/etc/systemd/system/relaxkonos-sing-box.service').exists()
+        assert head.exists() == (head in batch)
+        for path in files if head in batch else (state, index):
+            assert path.is_file() and not path.is_symlink() and path.read_bytes() == (foreign/path.name).read_bytes()
+        print('PASS HTTP read, export, issue and restart refused without rewriting', 'foreign head' if head in batch else 'missing head')
+    for path in files:
+        assert not path.is_symlink() and path.read_bytes() == (foreign/path.name).read_bytes()
+        path.unlink()
+    start()
+    check_http('--empty-ledger')
+    assert json.loads(Path('/var/lib/relaxkonos/install-state.json').read_bytes())['installationId'] == installation
+    assert all(not path.exists() for path in (*files, staged))
+    output = run('bash', bundle/'deployment/bootstrap/uninstall-relaxkonos.sh', '--non-interactive',
+                 '--expected-installation-id', installation, '--remove-data')
+    receipt, = [json.loads(line.removeprefix('uninstall-execution ')) for line in output.splitlines()
+                if line.startswith('uninstall-execution ')]
+    assert receipt['succeeded'] and not receipt['notExecuted'] and not receipt['failed']
+    plan = receipt['planId']
+    assert re.fullmatch(r'uplan-[a-f0-9]{32}', plan)
+    assert [(s['stage'], s['targetId'], s['status']) for s in receipt['completed']] == [
+        ('FreezeConflictingWrites', plan, 'Completed'),
+        ('ReverifyPlanRevision', receipt['planRevision'], 'Completed'),
+        ('VerifyRetainedIndependence', plan, 'Completed'),
+        ('RemovePrograms', 'platform.binaries', 'Completed'),
+        ('CleanPlatformData', 'platform.data', 'Completed')]
+    print('PASS five-step purge without Guardian registration', plan)
+    assert not Path('/etc/relaxkonos/guardian.env').exists()
+    assert not Path('/opt/relaxkonos').exists() and not Path('/var/lib/relaxkonos').exists()
+    print('PASS independent destination refused foreign ledger')
+    raise SystemExit(0)
+
 run('systemctl', 'stop', 'relaxkonos-server')
 assert not pid('server')
 assert Path(f'/proc/{worker}/exe').samefile('/opt/relaxkonos/current/server/RelaxKonOS.Server')
@@ -60,4 +151,7 @@ assert pid('server') and pid('privileged-helper') == helper and restarted and re
 assert Path(f'/proc/{restarted}/exe').samefile('/opt/relaxkonos/current/server/RelaxKonOS.Server')
 assert Path(f'/proc/{restarted}').stat().st_uid != 0
 assert not Path('/etc/systemd/system/relaxkonos-sing-box.service').exists()
+if Path('/opt/replay-source').exists():
+    source_id = json.loads(Path('/var/lib/relaxkonos/install-state.json').read_bytes())['installationId']
+    Path('/opt/source-id').write_text(source_id)
 print('PASS independent managed expiry')

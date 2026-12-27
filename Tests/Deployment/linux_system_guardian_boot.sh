@@ -1,7 +1,7 @@
 #!/bin/bash
 # Requires root on Ubuntu. Run only the supplied release in a disposable private boot.
 set -euo pipefail
-[[ $# == 3 || ( $# == 4 && ( $4 == --recovery-roles || $4 == --guardian-reboot ) ) || ( $# == 5 && ( $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --external-mihomo || $4 == --samba ) ) || ( $# == 7 && $4 == --managed-expiry ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --guardian-mismatch ) ) ]] || exit 64
+[[ $# == 3 || ( $# == 4 && ( $4 == --recovery-roles || $4 == --guardian-reboot ) ) || ( $# == 5 && ( $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --external-mihomo || $4 == --samba ) ) || ( $# == 7 && $4 == --managed-expiry ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --expiry-replay || $4 == --guardian-mismatch ) ) ]] || exit 64
 nspawn=$(realpath -- "$1")
 bundle=$(realpath -- "$2")
 [[ $(id -u) == 0 && -x $nspawn && -f $bundle && $3 =~ ^[0-9a-f]{64}$ ]]
@@ -78,7 +78,7 @@ elif [[ ${4:-} == --external-mihomo ]]; then
     echo 'account required pam_unix.so' >"$root/etc/pam.d/common-account"
     echo 'password required pam_unix.so' >"$root/etc/pam.d/chpasswd"
     success='PASS independent external Mihomo'
-elif [[ ${4:-} == --managed-expiry ]]; then
+elif [[ ${4:-} == --managed-expiry || ${4:-} == --expiry-replay ]]; then
     # Only inside this fresh PID/network namespace. The service host checks /proc/<DynamicUser pid>/root.
     capabilities=(--capability=CAP_SYS_PTRACE,CAP_NET_ADMIN)
     echo "e2bdf179c15a3652955dc44867e33ca0965c9c9b91b34267dcc5a5d639a5feee  $6" | sha256sum -c --status
@@ -158,7 +158,28 @@ run_boot() {
             exit 1
         }
 }
+if [[ ${4:-} == --expiry-replay ]]; then
+    # Both installations start from a clean tree, before any keys or host
+    # identities exist. The destination never mounts the source file system.
+    cp -a -- "$root" "$work/destination"
+    touch "$root/opt/replay-source"
+fi
 run_boot "$@"
+if [[ ${4:-} == --expiry-replay ]]; then
+    grep -qx "$success" "$root/opt/verify.log" || { tail -20 "$root/opt/verify.log"; exit 1; }
+    grep '^PASS ' "$root/opt/verify.log"
+    source_id="$root/opt/source-id"
+    source_dir="$root/var/lib/relaxkonos/server-home/replay-source"
+    root="$work/destination"
+    install -d -m 0700 "$root/opt/foreign"
+    install -m 0600 "$source_id" "$root/opt/foreign/source-id"
+    for file in proxy-server.protected proxy-server.protected.expiry proxy-server.head grant-id; do
+        [[ -s "$source_dir/$file" && ! -L "$source_dir/$file" ]]
+        install -m 0600 "$source_dir/$file" "$root/opt/foreign/$file"
+    done
+    success='PASS independent destination refused foreign ledger'
+    run_boot "$@"
+fi
 if [[ ${4:-} == --guardian-reboot ]]; then
     grep -qx 'PASS interrupted Guardian launch retained' "$root/opt/verify.log" || { tail -15 "$root/opt/verify.log"; exit 1; }
     echo next >"$root/opt/boot-phase"

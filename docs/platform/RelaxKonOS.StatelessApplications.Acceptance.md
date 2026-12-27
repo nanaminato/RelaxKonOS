@@ -3357,3 +3357,27 @@ Linux 系统版使用独立 PID 和网络命名空间内的 systemd，软件包 
 | guardian271-win-upload.log | `7fb1ddfde5b974ae08ee589bf3844a8d158395352a8fb49367355d6efc6fcd42` |
 | guardian271-win-system1.log | `c05b83e8d85efd0f1f6fa2320b90eb459bf103403006606ea4ff02f7d79eb9aa` |
 | guardian271-win-clean.log | `849a3914bbbc4d4af608d65b775dcd4ab661a26e2322b4b612f1de2240505a63` |
+
+### 入站代理异机密文拒绝与未启用 Guardian 的卸载 · Linux 系统版 · 2026-12-28
+
+[服务和客户端 f54893599](../../RelaxKonOS.Server/Endpoints/ProxyServerEndpoints.cs) 将缺少、损坏、不匹配的授权头及台账解密失败归为需要恢复。匿名订阅的 404 行为不变。代理操作提交前即检查入站台账，失败时不排队。测试涉及 Core 的路由、独立到期进程、Helper 和系统服务安装脚本，使用完整服务端包。托管 sing-box 1.14.3 用途仅为验收私有源站流量。
+
+- [双实例启动](../../Tests/Deployment/linux_system_guardian_boot.sh) 使用 `--expiry-replay`、验收程序归档与固定的上游压缩包。两套 Ubuntu 私有 systemd 根目录在任何密钥生成前分开，只有回环网络。验收程序归档 SHA-256 为 `bfb778361a1206846be45408491bc2baa78c2c3af94ec8b82bd01dce16a7b303`。在源端写锁内捕获四份授权仍有效时的密文、到期索引和授权头。随副本交付安装号、测试凭据编号，未交付数据保护密钥。原机经独立进程、Core、独立进程连续处理三次到期，三份授权失效、另一份继续转发。
+- [接收端](../../Tests/Deployment/linux_system_expiry_boot.py) 首先验证空台账。先只放置密文和旧到期索引，再加入外来授权头，每阶段都通过 [实际 PAM 登录与 HTTP](../../Tests/Deployment/linux_system_authenticated.py) 对凭据列表、导出、签发订阅、重启执行四项核验。八次均需 HTTP 409 与 `proxy_server.recovery_required`，不重写原文件、不产生候选或受管服务。只移除复核过的测试副本，重启后再确认可读取空列表。
+- 272 版包 `7a9272f6d6e4a1958e072c6324756a914c20e94e6ce27cbec98628664f596070`。首轮接收端启动时抢在 HTTP 监听前请求，在测试中增加健康等待。第二、三轮八项拒绝均通过，清空返回 66，第三轮确认部署修订变化。禁用 Guardian 时原安装脚本仍生成环境文件，但无独立 Guardian 移除阶段，导致卸载器在移除平台前发现意外文件。未放松卸载器的修订校验。
+- 273 版包 `a8a1334c9c97f8cf7226993aaca044d3a3d4173c64c0ead92f641ba28d8b517a`。[安装器 e6a041a36](../../deployment/linux/install-relaxkonos-services.sh) 在新装未启用 Guardian 时不生成专属密钥及环境文件。源安装 `rki-e4d10d9afcee1114f6220f0a0019a7e7`，到期任务 `dd2c66226eff408caeb8079e1951c993`。接收安装 `rki-966125a31d5ba0723d9d137a2f58ca2e`，八项拒绝与移走副本后读取空列表通过，清空计划 `uplan-9829786c0ca643c2a42cd17826109310` 五步全成功。源端与目标端的临时根目录随私有环境回收。另用相同包启用 Guardian，服务组强停后第二次启动仅恢复一份任务，计划 `uplan-5c76160a80174f13b9bc5c34ef401b6e` 六步全成功。复核宿主服务 PID 未变。
+- 本地。配置脚本 3 项、入站代理服务及队列回归通过。桌面 Release 构建通过，6 项已有控件弃用警告。Android 首次误用旧 Gradle 缓存无法离线解析 Kotlin，改用已配置的缓存后编译通过，入站代理相关 18 项单元测试通过。没有执行实体终端界面交互。
+- 边界。两套独立安装均运行在同一台 Ubuntu 的隔离启动环境。本次证明没有原密钥时不能靠复制旧文件激活授权。未证明同时迁移原密钥和旧授权头后的撤销保护，未实现由外部可信来源确认最新撤销进度。也未验证禁用 Guardian 的历史安装已有残留文件时的清理。
+
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| expiry272-checks1.log | `34e0e2ae80e74fd8f1e43ce3c2c1ce20886e656d10c843083a85d723770689f1` |
+| expiry272-desktop.log | `8ce4ce52fea2a1cb12ac7557a78e812222bff523984683265e85fced74946926` |
+| expiry272-android2.log | `ca457e959a5af9a1b6171e388b9422b479905641866720b3730f417239665eb5` |
+| expiry272-replay1.log | `0a8ab0ddcbf1c8efe0c96f723d4f560e04956464b61c2727d67687f6e98d4e67` |
+| expiry272-replay2.log | `e9d673d8415dfa416232481eb5fe94411ed0aeb31103c94bdc48a2a18bd7b44f` |
+| expiry272-replay3.log | `efe5426db3472573c9be7a5b51d86effdd62db0b174ff79a2cbf58575391e64e` |
+| expiry273-config.log | `2d79af721e6ae429576d630a00e22848a5d1ce778ea9133dc71c8be1ce683047` |
+| expiry273-replay1.log | `4b5d803badd9263b865d5cf9c65e9c7d56f4468c69b5e6ae663a08166c56323e` |
+| guardian273-boot1.log | `78e366bb9d1698a92d44230aea09d1ff621ba619a460226028a4d106cac01d03` |

@@ -54,6 +54,21 @@ internal static class ProxyOfflineExpiryChecks
                             grant.Id, Guid.NewGuid(), "fixture", grant.InboundIds.ToArray(), grant.Value, true,
                             index == 0 ? due : null)).ToArray()
                     }, ct);
+                    if (File.Exists("/opt/replay-source"))
+                    {
+                        // Hold the publication gate until all three artifacts describe the
+                        // same pre-expiry revision. Never transfer the key ring.
+                        var snapshot = Path.Combine(Home, "replay-source");
+                        Directory.CreateDirectory(snapshot, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                        var paths = new ProxyPlatformPaths();
+                        foreach (var name in new[] { "proxy-server.protected", "proxy-server.protected.expiry", "proxy-server.head" })
+                        {
+                            var directory = name.EndsWith(".head", StringComparison.Ordinal)
+                                ? paths.GetProtectedConfigurationDirectory() : paths.GetStateDirectory();
+                            File.Copy(Path.Combine(directory, name), Path.Combine(snapshot, name));
+                        }
+                        await File.WriteAllTextAsync(Path.Combine(snapshot, "grant-id"), input.Credentials[1].Id.ToString("D"), ct);
+                    }
                 }
                 else
                 {

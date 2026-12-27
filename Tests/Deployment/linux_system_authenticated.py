@@ -43,7 +43,7 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
                 raise RuntimeError("Could not verify Core socket")
             time.sleep(.01)
         headers = {"Content-Type": "application/json"}
-        if draft_key and (expected == 202 or route.endswith("/apply") or route.startswith("certificates/")):
+        if draft_key and (expected == 202 or route in ("proxy-server/runtime/actions/restart", "proxy-server/subscriptions") or route.endswith("/apply") or route.startswith("certificates/")):
             headers["Idempotency-Key"] = draft_key
         if token:
             headers["Authorization"] = "Bearer " + token
@@ -77,7 +77,7 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
         client.close()
 
 
-if sys.argv[3:] not in (["--certificate-import"], ["--proxy-activation"], ["--external-mihomo"]):
+if sys.argv[3:] not in (["--certificate-import"], ["--proxy-activation"], ["--external-mihomo"], ["--foreign-ledger"], ["--empty-ledger"]):
     squid_listener = "gateway-proxy/squid/native/listener/"
     squid_unknown = dict(operationId="00000000-0000-0000-0000-000000000001")
     api(squid_listener + "apply", {"confirmed": False}, 401)
@@ -112,6 +112,24 @@ if sys.argv[3:] == ["--external-mihomo"]:
     assert api("proxy/profiles") == []
     assert api("proxy/subscriptions") == []
     print("PASS authenticated empty profiles and subscriptions")
+    sys.exit(0)
+
+
+if sys.argv[3:] in (["--foreign-ledger"], ["--empty-ledger"]):
+    assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
+    assert Path('/opt/foreign').is_dir() and user == 'rktest'
+    token = sign_in("Isolated recipient")["accessToken"]
+    if sys.argv[3] == "--empty-ledger":
+        assert api("proxy-server/credentials") == []
+        sys.exit(0)
+    grant = str(uuid.UUID(Path('/opt/foreign/grant-id').read_text()))
+    rejected = dict(expected=409, expected_problem="proxy_server.recovery_required")
+    api("proxy-server/credentials", **rejected)
+    api("proxy-server/credentials/" + grant + "/export", dict(credentialId=grant, format="uri"), **rejected)
+    draft_key = uuid.uuid4().hex
+    api("proxy-server/subscriptions", dict(credentialId=grant, formats=["uri"]), **rejected)
+    draft_key = uuid.uuid4().hex
+    api("proxy-server/runtime/actions/restart", method="POST", **rejected)
     sys.exit(0)
 
 
