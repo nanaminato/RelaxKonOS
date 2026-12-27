@@ -5,7 +5,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidatePattern('^rki-[a-f0-9]{32}$')][string]$ExpectedInstallationId,
-    [switch]$ConfirmMachineChanges
+    [switch]$ConfirmMachineChanges,
+    [switch]$ExerciseHandoff
 )
 
 $ErrorActionPreference = 'Stop'
@@ -35,7 +36,8 @@ do {
     }
     if (Test-Path -LiteralPath $schedule) {
         $runs = @(Get-Content -Raw -LiteralPath $schedule | ConvertFrom-Json)
-        if ($runs.Count -ne 1 -or !$runs[0].Scheduled -or $runs[0].Operations.Count -ne 0 -or
+        if ($runs.Count -ne 1 -or $runs[0].ExecutorId -cne 'certificate.offline' -or $runs[0].RejectedCertificates.Count -or
+            !$runs[0].Scheduled -or $runs[0].Operations.Count -ne 0 -or
             $runs[0].Rejected -ne 0 -or [guid]$runs[0].Id -eq [guid]::Empty) { throw 'Unexpected scheduled record.' }
         if ($runs[0].CompletedAt) { break }
     }
@@ -60,3 +62,56 @@ if ($original.HasExited -or (Get-FileHash -LiteralPath $schedule).Hash -cne $rec
     throw 'Unexpected replay, service exit or loss of health after handback.'
 }
 Write-Output 'PASS Core healthy after handback with unchanged scan receipt and renewal process'
+
+if (!$ExerciseHandoff) { return }
+
+# Model interruption only on this test's empty scan. Both executors must be
+# stopped. Replace the name atomically without writing through an existing link.
+function Reset-TestScanCompletion([string]$expectedHash) {
+    if ((Get-Service RelaxKonOSServer,RelaxKonOSCertificateRenewal | Where-Object Status -ne 'Stopped') -or
+        ((Get-Item -LiteralPath $schedule).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        (Get-FileHash -LiteralPath $schedule).Hash -cne $expectedHash) { throw 'Unexpected fixture change.' }
+    $json = [IO.File]::ReadAllText($schedule)
+    $pattern = '"CompletedAt":"[^"]+"'
+    if ([regex]::Matches($json, $pattern).Count -ne 1) { throw 'Expected one completed scan.' }
+    $temp = "$schedule.$([guid]::NewGuid()).tmp"
+    $file = [IO.File]::Open($temp, 'CreateNew', 'Write', 'None')
+    try {
+        $bytes = [Text.Encoding]::UTF8.GetBytes(($json -creplace $pattern, '"CompletedAt":null'))
+        $file.Write($bytes, 0, $bytes.Length)
+    } finally { $file.Dispose() }
+    [IO.File]::Replace($temp, $schedule, [NullString]::Value)
+}
+
+function Wait-TestScanTransfer([string]$service, [string]$other, [string]$owner) {
+    Start-Service $service
+    $pidBefore = (Get-CimInstance Win32_Service -Filter "Name='$service'").ProcessId
+    $until = [DateTime]::UtcNow.AddMinutes(5)
+    do {
+        Start-Sleep -Seconds 3
+        if (!$pidBefore -or (Get-CimInstance Win32_Service -Filter "Name='$service'").ProcessId -ne $pidBefore -or
+            (Get-Service $other).Status -ne 'Stopped') { throw 'Unexpected executor restart or overlap.' }
+        $current = @(Get-Content -Raw -LiteralPath $schedule | ConvertFrom-Json)
+        if ($current.Count -ne 1 -or $current[0].Id -cne $runs[0].Id -or !$current[0].Scheduled -or
+            $current[0].StartedAt -ne $runs[0].StartedAt -or $current[0].Operations.Count -ne 0 -or
+            $current[0].Rejected -ne 0 -or $current[0].RejectedCertificates.Count) { throw 'Scan identity or results changed.' }
+        if ([DateTime]::UtcNow -ge $until) { throw "No handoff to $owner." }
+    } until ($current[0].CompletedAt)
+    if ($current[0].ExecutorId -cne $owner) { throw 'Wrong scan owner.' }
+    Write-Output "PASS simulated interrupted scan $($runs[0].Id) completed by $owner PID $pidBefore"
+}
+
+$core = 'RelaxKonOSServer'
+$offline = 'RelaxKonOSCertificateRenewal'
+Stop-Service $core,$offline
+try {
+    Reset-TestScanCompletion $receipt
+    Wait-TestScanTransfer $core $offline 'certificate.core'
+    $receipt = (Get-FileHash -LiteralPath $schedule).Hash
+    Stop-Service $core
+    Reset-TestScanCompletion $receipt
+    Wait-TestScanTransfer $offline $core 'certificate.offline'
+} finally {
+    Start-Service $core,$offline
+}
+if ((Get-FileHash -LiteralPath $modules).Hash -cne $before) { throw 'Transfer changed module selection.' }

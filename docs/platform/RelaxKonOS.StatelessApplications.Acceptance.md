@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | LinuxSystem | Ubuntu 26.04，Linux x64 06、50、53、55、56、58、59、62、64、65、76、77、79、80、83、84、86、88、89、90、91、92、93、95、96、98、99、100、106、107、108、111、113、117、118、120、122、124、125、126、127、128、129、130、131、132、133、134、135、136、138、139、143、146、148、150、181、193、196、197、200、217、221、222、223、224、225、226、228、229（含隔离验收） | 229 版隔离验证证书续期双向交接、断点恢复和密钥恢复。228 版隔离验证 PostgreSQL 备份双向交接与强停后结案。217 至 221、221 至 222、222 至 223、223 至 224、224 至 225、225 至 226、226 至 228、228 至 229 原位升级通过，身份不变，独立服务连续。226 版隔离启动核对订阅及部署目录保留和 Guardian 接回。200 版核对清空前残留草稿及删除途中两次范围变化，重装保留身份。已清空 p5accept，三次重装健康。核对错误 ID、保留依赖 Guardian、嵌套组件及未决事务均在停服前拒绝。保留重装四项身份值一致，清空重装四项均改变。第三方服务状态及主进程连续 | 宿主未选第三方组件。44 版在私有 systemd 中选择移除 FRP 并核对保留与重试，未重启整机 |
 | LinuxUser | Ubuntu 26.04，Linux x64 02 至 05、08 至 15、53、55、62、65、77、84、93、95、99、107、121、122、127、128、132、135、148、150、178、195、200、201、224、225、226 | 226 版核对无待处理草稿的订阅及部署目录保留。225 版验证 Registry 交接与条件写，224 版已验证书签保留、明确删除、清空后加密恢复与会话交接。200 版程序已移除后，未决操作和空证书目录替换均阻止数据清空。02 和 15 关闭 Guardian，03 至 05 开启。保留重装沿用身份与密钥，显式清空后重装得到新身份。未确认、嵌套组件、未决事务、保留内置执行器与未交接负载均在停服前拒绝 | 仅支持用户目录内平台卸载，不接管系统组件。14、55、62、77、84、93、107、121、122、127、128、132、135、148 和 150 已验证同版本独立 Guardian 保留与接回。77 版已验拒绝 76 版程序，跨版本交接与整机重启待测 |
-| WindowsSystem | Windows 11 Home VMware，Windows x64 04、14、21、22、24、158、161–163、165–167、168、170–176、182、200、222、224、226、227 | 227 版通过 Windows SMB 服务管道、权限切换与平台清空后的文件读写核对。226 版验证书签与订阅保留重装、单独存在订阅或部署文件时拒绝清空。224 版已验书签保留、3 类卸载中途变更与 Guardian 接回。222 版已验订阅双向交接、策略阻止两种卸载与清空回执。200 版已验晚到未决事务、空证书目录替换、原身份重装和显式组件失败重试。167 版订阅独立运行及真实下载通过。163 版六服务、自动拉起、保留与清空重装通过。两种卸载均可保留独立 Guardian 并在同版本接回 | 24 版验证显式选择 Mihomo 时的拒绝、修复重试与回执。未删除真实第三方组件 |
+| WindowsSystem | Windows 11 Home VMware，Windows x64 04、14、21、22、24、158、161–163、165–167、168、170–176、182、200、222、224、226、227、229 | 229 版停服空扫描、模拟双向交接与清空阻断通过。227 版通过 Windows SMB 服务管道、权限切换与平台清空后的文件读写核对。226 版验证书签与订阅保留重装、单独存在订阅或部署文件时拒绝清空。224 版已验书签保留、3 类卸载中途变更与 Guardian 接回。222 版已验订阅双向交接、策略阻止两种卸载与清空回执。200 版已验晚到未决事务、空证书目录替换、原身份重装和显式组件失败重试。167 版订阅独立运行及真实下载通过。163 版六服务、自动拉起、保留与清空重装通过。两种卸载均可保留独立 Guardian 并在同版本接回 | 24 版验证显式选择 Mihomo 时的拒绝、修复重试与回执。未删除真实第三方组件 |
 | WindowsUser | 同一虚拟机，全新普通权限交互会话，Windows x64 04 | 用户确认专属 Helper 的 UAC。启动项、服务、健康检查、两项停服前拒绝、保留重装和清空重装通过。此模式不提供 Guardian | 04 版未选第三方组件，200 版新增验收分支尚未在非管理员交互会话复测，未验证跨账号提权 |
 
 04 版两种 Windows 模式各安装三次，比较安装 ID、JWT 密钥、审计实例 ID 和审计 HMAC 密钥。保留后四项一致，显式清空后四项均改变。独立文件内容不变。末次卸载后复核无测试服务、进程、自启动项、程序和数据目录。临时验收任务已注销。
@@ -194,7 +194,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | B | Tunnels | Ubuntu systemd 临时实例的真实 Helper IPC、服务换代与 A/B 流量切换通过。44 版已验真实 FRP 独立流量、显式卸载、保留配置和中断重试。46 版已验按实例授权、绑定和撤销。48 版验回环端口受审切换、补偿及 Core 强停回查。Windows SCM、外部后端与 Helper 掉电恢复待验 |
 | C | ProxyManager | 226 版 Linux 两模式和 Windows 系统版均验证无待处理草稿时仍保留订阅行。222 版 LinuxSystem 与 WindowsSystem 均通过两份停用草稿跨时段双向交接。26 版系统服务已验缺密钥拒绝，双宿主已验加密订阅定义恢复与同源凭据重绑。195 版两组独立身份及密钥通过离线转交和回环 HTTP 导入。196 轮 Windows 到 Ubuntu 系统版跨机实测通过，重启后重新登录并导出相同定义。桌面和 Android 已接入加密文件备份和恢复，43 版已验 Linux 系统版停服定时任务、在线接回及去重。平板已通过系统选择器和直连恢复，使用合成登录，桌面原生选择器待验 |
 | C | ProxyServer | 19 版 LinuxSystem 独立执行器和回环流量通过，20 版旧业务状态回放被拒。21、22 版 WindowsSystem 独立执行器持续运行、解密重建索引、Helper 读取与卸载保护通过。65 版 LinuxSystem 已通过真实 Helper、受管到期发布及 Core 接回。Windows 受管到期发布及跨机恢复待验 |
-| C | Certificates | 229 版 Linux 系统版已验同一扫描双向交接、缺回执阻断与私有 CA 换发。18 版材料校验和私有 CA 续期中断恢复通过。27 版 Linux 系统版内置模块已验停服独立续期和重复触发。130、136 版 Linux 系统版已验叶证书与 ACME 账户密钥恢复，Windows 系统版已验停服续期和 Kestrel、受管 Nginx 接回。210 版 LinuxSystem → WindowsSystem 自签证书加密转交和删除后重放保护通过。211 轮 WindowsSystem → LinuxSystem 私有 ACME 链转交、PAM 授权换证、重启握手通过。未转交账户，跨机撤销需人工复核 |
+| C | Certificates | 229 版 Linux 系统版已验同一扫描双向交接、缺回执阻断与私有 CA 换发。Windows 系统版 229 已验空扫描双向交接。18 版材料校验和私有 CA 续期中断恢复通过。27 版 Linux 系统版内置模块已验停服独立续期和重复触发。130、136 版 Linux 系统版已验叶证书与 ACME 账户密钥恢复，Windows 系统版已验停服续期和 Kestrel、受管 Nginx 接回。210 版 LinuxSystem → WindowsSystem 自签证书加密转交和删除后重放保护通过。211 轮 WindowsSystem → LinuxSystem 私有 ACME 链转交、PAM 授权换证、重启握手通过。未转交账户，跨机撤销需人工复核 |
 | C | ApplicationDeployments | 226 版 Linux 两模式和 Windows 系统版验证默认部署目录单独阻止清空。Ubuntu 已验独立加密描述符、空目录重建、原端口回滚和误删保护。25 版安装服务已验授权与缺密钥拒绝。桌面和 Android 已接入文件恢复。205 轮平板直连 Ubuntu 已验同宿主密文恢复与容器接回。含卷、秘密及外部站点的接回待验 |
 | C | ProcessGuardian | LinuxUser 的 HTTP 提交与重复任务 ID、IPC 心跳、跨停服脚本完成、重启复用同一执行者通过。09 和 Windows 临时 Agent 还通过了断开后并发读取。WindowsSystem 已验证服务生命周期和 Server 自动重启。201 版 Ubuntu 个人版验证控制权交接后的管理拒绝和注销后日志协商拒绝。15 实测 LinuxUser 加密定义恢复，桌面权限撤回、取消、超限与回查通过。Android 通过本地 HTTP 契约、文件上限、切换登录和回执丢失保护测试。203 轮平板直连两套 Windows Agent 已验密文恢复和停用回读。桌面原生文件选择器和跨机身份待验 |
 | C | ComponentCenter | Windows 目录重建、签名部署恢复、来源停用和 3 语言 × 2 主题通过。76 版 Ubuntu 已验 sing-box 七步变更、传输取消、Core 重启后新进程只读复核。Windows SCM 和其他运行时仍待验 |
@@ -2013,3 +2013,32 @@ $test = '.\Tests\Deployment\WindowsSmbServiceAcceptance.ps1'
 - 独立 `offline-renewal` 实测持锁、模块停用、历史缺失或被替换、台账别名阻断，以及叶密钥、ACME 账户密钥离线恢复。恢复后沿用原账户完成换发，Core 接回并读到新叶证书。该组单独计两次订单和两次最终签发请求。
 - 命名空间测试前后宿主 Core、Nginx、Docker 和 Squid 分别保持 PID 787947、1420、1831、1687。测试目录已清除。宿主通过 [原位升级](../../Tests/Deployment/linux_system_stateless_acceptance.sh) 从 228 更新到 229，保留安装身份、实例和签名秘密。健康检查、定时器、独立服务与卸载预检通过，未卸载宿主。
 - 通过 systemd 启动 `relaxkonos-certificate-renewal.service`，日志为 `certificate.renewal_owner_busy`，单元成功退出，升级后的 Core 健康且 PID 不变。Nginx、Docker 和 Squid 仍为原 PID。[登录态脚本](../../Tests/Deployment/linux_system_authenticated.py) 的 `--recovery-roles`、`--docker-handover` 和默认组共 28 项通过。覆盖恢复授权、控制端切换、指定原生读取及退役入口。宿主未实际换发证书。
+
+### Windows 11 Home 系统版
+
+Windows x64 发行包 SHA-256 为 `b5d55ae7ee001afb7afc830633e6de6a8441d773068eece92f01896947931d28`。隔离虚拟机全新安装 `rki-afe3aaafc7e1a52400ee987a446464b4`，使用本地回环 HTTP，关闭 Guardian。首次扫描前停止 Core 和订阅服务，执行 [WindowsOfflineRenewalAcceptance.ps1](../../Tests/Deployment/WindowsOfflineRenewalAcceptance.ps1) 的 `-ConfirmMachineChanges -ExerciseHandoff`，传入该安装 ID。
+
+- 独立 LocalService 进程 2524 在 Core 停止期间按正常周期完成一次空扫描 `1967023b-af25-45e9-bc70-3028f9524a88`。模块清单未变化，Core 恢复后等待 75 秒，独立进程仍在，扫描文件的 SHA-256 不变。
+- 在两端都停止且文件摘要一致时，测试脚本只把这条空扫描的完成时间置空以模拟中断。Core 进程 4416 沿用原编号和起始时间完成扫描。再停止两端，以相同方式模拟反向交接。此时调用安装版 `check-data-purge`，无输出且退出 66，扫描文件不变。
+- 独立服务进程 3864 接手同一扫描，未重复开批或申请证书。Core 恢复健康，全部已装服务运行。最终扫描文件 SHA-256 为 `567c369a5ef36c5398cf52410d0278d49d03e9a5801064492737e19104f0ce10`。重复只读预检，退出 0 且仅输出 `purge-check-ok`，扫描摘要不变。
+- 清空回执 `uplan-0ed2e5f9059c4c8e839db0e21d4b1808` 成功完成五步，已检查服务、进程、安装目录及数据目录无残留。核对发行包和解压文件清单后已清理临时目录。Windows 本轮只覆盖空扫描，未复验实际换发和 Nginx 重载。Windows 个人版需桌面确认 UAC，本轮未执行。
+
+### 229 版复核文件
+
+Server 测试项目构建 0 错误、5 条警告。以下本机 `artifacts` 下的文件包含登录态检查、宿主升级、三次隔离测试的筛选结果和十组回归记录。`cert229-live.log` 中第 1 次是旧跳转断言失败，第 2 次为停服换发，第 3 次为双向交接复跑。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| auth229.log | `7b4c4abf988be48b8addc3daed0dab10121d9fca1d0e868e384477a9bbf1b37a` |
+| upgrade229.log | `495197111bc1048c212e77eab005c3d499e4ca919f3df35593e0074e424879c3` |
+| cert229-live.log | `81dc8ecd2fa1ed8844da141be7ff1b435d4217fcb2900c973c1ef8adb6892a23` |
+| check229b--acme-code-only.log | `435fc418af1e56e801cd51c4e6694a6439a8823ff7b5782c4c5638a1e70c8391` |
+| check229b--certificate-binding-only.log | `c05280e8cdbc009e07f91cb802af476b3805ae81171476f21e7184c404627814` |
+| check229b--certificate-renewal-records-only.log | `aa0c4202a69a4bde62cd36bc342003f53a33a2456e9c172dca175d89313d10bc` |
+| check229b--certificate-replay-only.log | `79c176cf88c1bb3d4161d5048b158512e5e59bfc0f8408a09a4c44b97c216918` |
+| check229b--host-storage-only.log | `9fa4ae6632a2f3a9685e268b03aeeb0045a8562228d0d781357c2435512e4834` |
+| check229b--observations-only.log | `fdc3cbd16477d466fa3ff1ddb2892ca172d12bf0bc263831e5a53d99e2e227c9` |
+| check229b--offline-renewal-only.log | `3d2075a4698ec1f73823172304f0750cc6aa97501a32a804391c4160951e7b62` |
+| check229b--p5-uninstall-only.log | `b0da0a24c2668b9a775c56ae2749a28871399eca5a4d65cfdba28dcb73a8c343` |
+| check229b--postgresql-only.log | `5bdafae17047db7119e9ec316da216deb71d114657b2da7ccf1466160001356e` |
+| check229b--subscription-recovery-only.log | `8cc6932eb70dff2300d754e7c94a8af36f51d13abb10de9c764f24372eb91e59` |
