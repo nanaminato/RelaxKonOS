@@ -30,7 +30,7 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
     private readonly ResidentBackgroundWorkOwner _work;
     private readonly IDataProtectionProvider? _protection;
     private bool _ready;
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) } };
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { AllowDuplicateProperties = false, Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) } };
 
     private readonly ILogger<CertificateOperationStore> _logger;
 
@@ -283,6 +283,26 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
         finally { _gate.Release(); }
     }
 
+    internal async Task<bool> ScanOperationsSettledAsync(string requestKey, IReadOnlyList<Guid> attached, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            RequireReady();
+            var records = ReadLedger(_path).ToDictionary(item => item.OperationId);
+            // An interrupted scan can have an admitted renewal before its ID was attached.
+            // An attached ID can also be a prior (including manual) renewal reused by admission.
+            var ids = _operations.Values.Concat(records.Values)
+                .Where(item => item.Kind == "renew" && item.Actor == AutomaticRenewalActor
+                    && item.IdempotencyKey == RequestScope(requestKey, item.CertificateId, "renew", AutomaticRenewalActor))
+                .Select(item => item.OperationId).Union(attached);
+            return ids.All(id => _operations.TryGetValue(id, out var item) && item.Kind == "renew" && !Pending(item)
+                && records.TryGetValue(id, out var saved) && saved.Kind == item.Kind && saved.State == item.State
+                && saved.CertificateId == item.CertificateId && saved.IdempotencyKey == item.IdempotencyKey && !Pending(saved));
+        }
+        finally { _gate.Release(); }
+    }
+
     internal async Task<IReadOnlyList<CertificateOperationDto>> GetRenewalsForScanAsync(
         string requestKey, IReadOnlyList<Guid> attached, CancellationToken ct)
     {
@@ -292,6 +312,8 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
         {
             RequireReady();
             if (HasUnconfirmedChallengeCleanup()) throw RenewalCleanupBlocker();
+            if (attachedIds.Any(id => !_operations.TryGetValue(id, out var saved) || saved.Kind != "renew"))
+                throw new InvalidDataException("Missing renewal receipt for scan.");
             return _operations.Values.Where(operation => operation.Kind == "renew"
                 && (attachedIds.Contains(operation.OperationId) || operation.Actor == AutomaticRenewalActor
                     && operation.IdempotencyKey == RequestScope(requestKey, operation.CertificateId, "renew", AutomaticRenewalActor)))

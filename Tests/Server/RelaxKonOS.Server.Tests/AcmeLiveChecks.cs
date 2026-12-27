@@ -150,7 +150,7 @@ internal static class AcmeLiveChecks
         await VerifyCrashAsync("--acme-live-crash-worker", "real-crash", "PASS ACME LIVE CRASH");
         await VerifyCrashAsync("--acme-live-response-worker", "real-response-loss", "PASS ACME LIVE RESPONSE LOSS");
         var schedule = new CertificateRenewalRunRepository(environment);
-        var slot = await schedule.BeginDueAsync(DateTimeOffset.UtcNow, default)
+        var slot = await schedule.BeginDueAsync(DateTimeOffset.UtcNow, reopened, default)
             ?? throw new InvalidOperationException("Expected a due renewal slot.");
         await VerifyCrashAsync("--acme-live-renewal-worker", slot.RequestKey, "PASS ACME LIVE RENEWAL ACROSS DAILY KEYS", certificateId, slot.Id);
         await VerifyLiveResponseLossAsync("order", "201");
@@ -277,7 +277,7 @@ internal static class AcmeLiveChecks
                 TestAssert.Assert(observation == new CertificateOrderObservationDto(original, "valid"),
                     $"The checkpoint must survive an actual worker crash: observed {observation?.RemoteStatus}.");
                 var reopenedSchedule = new CertificateRenewalRunRepository(environment);
-                TestAssert.Assert((await reopenedSchedule.BeginDueAsync(DateTimeOffset.UtcNow, default)) is { } pending
+                TestAssert.Assert((await reopenedSchedule.BeginDueAsync(DateTimeOffset.UtcNow, crashRecovery, default)) is { } pending
                     && pending.Id == scanId && pending.Operations.Count == 0,
                     "The crashed worker must leave the original scan open with an unlinked receipt.");
                 var scanServices = new ServiceCollection()
@@ -295,7 +295,7 @@ internal static class AcmeLiveChecks
                 await worker.RunDueScanAsync(default);
                 var run = (await reopenedSchedule.ListAsync(crashRecovery, default)).Single(item => item.Automatic);
                 TestAssert.Assert(run.RunId == scanId && run.Failed == 1 && run.CompletedAt is not null
-                    && await reopenedSchedule.BeginDueAsync(DateTimeOffset.UtcNow, default) is null,
+                    && await reopenedSchedule.BeginDueAsync(DateTimeOffset.UtcNow, crashRecovery, default) is null,
                     "The production scan must link the original receipt and persist its next due time.");
                 Console.WriteLine($"PASS ACME SCHEDULE RECOVERY: run={run.RunId}; original operation={crashOperationId}; next scan persisted");
                 crashReplay = await manager.RenewAsync(renewable, "next-day-key", actor, default, automatic: true);
@@ -345,7 +345,7 @@ internal static class AcmeLiveChecks
         CertificateOperationDto operation;
         if (renewalId is { } renewable)
         {
-            var slot = await new CertificateRenewalRunRepository(environment).BeginDueAsync(DateTimeOffset.UtcNow, default)
+            var slot = await new CertificateRenewalRunRepository(environment).BeginDueAsync(DateTimeOffset.UtcNow, store, default)
                 ?? throw new InvalidOperationException("Expected the original pending renewal scan.");
             operation = await CreateManager(certificates, acme, store, environment, configuration)
                 .RenewAsync(renewable, slot.RequestKey, CertificateOperationStore.AutomaticRenewalActor, default, automatic: true);

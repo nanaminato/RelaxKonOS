@@ -55,6 +55,16 @@ internal sealed class PinnedJsonLedger(string directory) : PinnedDirectoryReader
         publication.Commit();
     }
 
+    internal static async Task<string> SaveCheckedAsync<T>(string path, T value, JsonSerializerOptions options,
+        string? expectedStamp, CancellationToken ct, bool allowDataLink = false)
+    {
+        using var publication = new Publication(path, allowDataLink);
+        if (publication.Previous != expectedStamp) throw new IOException("Ledger changed since load.");
+        await JsonSerializer.SerializeAsync(publication.Output, value, options, ct);
+        ct.ThrowIfCancellationRequested();
+        return publication.Commit();
+    }
+
     internal static string Save<T>(string path, T value, JsonSerializerOptions options, string? expectedStamp)
     {
         using var publication = new Publication(path, allowDataLink: false);

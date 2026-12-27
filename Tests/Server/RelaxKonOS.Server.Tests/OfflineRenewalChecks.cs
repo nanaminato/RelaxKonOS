@@ -95,7 +95,8 @@ internal static class OfflineRenewalChecks
             TestAssert.Assert(await Scan() == 0 && File.Exists(schedule), "No offline scan recorded.");
             var first = await File.ReadAllBytesAsync(schedule);
             var record = JsonSerializer.Deserialize<JsonElement[]>(first)!.Single();
-            TestAssert.Assert(record.GetProperty("Scheduled").GetBoolean() && record.GetProperty("CompletedAt").GetDateTimeOffset() != default &&
+            TestAssert.Assert(record.GetProperty("ExecutorId").GetString() == "certificate.offline" &&
+                record.GetProperty("Scheduled").GetBoolean() && record.GetProperty("CompletedAt").GetDateTimeOffset() != default &&
                 record.GetProperty("Operations").GetArrayLength() == 0 && await Scan() == 0 &&
                 first.SequenceEqual(File.ReadAllBytes(schedule)), "Another offline scan replaced the daily slot.");
             TestAssert.Assert(before.SequenceEqual(File.ReadAllBytes(modulePath)), "Offline worker changed module policy.");

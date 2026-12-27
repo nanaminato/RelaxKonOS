@@ -58,7 +58,7 @@ internal sealed class CertificateRenewalScan(ICertificateStore certificates, ICe
 {
     internal async Task<Guid?> RunAsync(CancellationToken ct)
     {
-        var slot = await runs.BeginDueAsync(DateTimeOffset.UtcNow, ct);
+        var slot = await runs.BeginDueAsync(DateTimeOffset.UtcNow, operations, ct);
         if (slot is null) return null;
 
         // A crash can leave an admitted operation in its own ledger before the scan links it.

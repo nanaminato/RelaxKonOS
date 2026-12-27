@@ -13,8 +13,16 @@ public static class CertificateEndpoints
     public static IEndpointRouteBuilder MapCertificateEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup(CertificateApiRoutes.Certificates).RequireAuthorization().WithTags("Certificates").RequireHostFeature(ServerHostFeature.Certificates);
-        group.MapGet(CertificateApiRoutes.RenewalRunsPattern, (RelaxKonOS.Server.Certificate.CertificateRenewalRunRepository runs,
-            RelaxKonOS.Server.Certificate.CertificateOperationStore operations, CancellationToken ct) => runs.ListAsync(operations, ct));
+        group.MapGet(CertificateApiRoutes.RenewalRunsPattern, async (CertificateRenewalRunRepository runs,
+            CertificateOperationStore operations, CancellationToken ct) =>
+        {
+            try { return Results.Ok(await runs.ListAsync(operations, ct)); }
+            catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException
+                or System.Text.Json.JsonException)
+            {
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            }
+        });
         group.MapGet(CertificateApiRoutes.RenewalHistoryPattern, (Guid id, RelaxKonOS.Server.Certificate.CertificateOperationStore operations, CancellationToken ct) => operations.GetRenewalHistoryAsync(id, ct));
         group.MapGet(CertificateApiRoutes.CollectionPattern, (RelaxKonOS.Server.Certificate.ICertificateManager manager, CancellationToken ct) => manager.ListAsync(ct));
         group.MapGet(CertificateApiRoutes.ByIdPattern, async (Guid id, RelaxKonOS.Server.Certificate.ICertificateManager manager, CancellationToken ct) =>

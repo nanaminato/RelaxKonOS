@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Certificate;
 using RelaxKonOS.Server.HostMode;
@@ -53,7 +54,7 @@ internal static class CertificateRenewalHost
             return 0;
         }
 
-        var runs = new CertificateRenewalRunRepository(builder.Environment);
+        var runs = new CertificateRenewalRunRepository(builder.Environment, offline: true);
         DateTimeOffset? next;
         try { next = await runs.NextScanAsync(stopping); }
         catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException
@@ -83,6 +84,7 @@ internal static class CertificateRenewalHost
         services.AddSingleton<IHostPrivilegeService, HostPrivilegeService>();
         services.AddSingleton<HostOperationJournal>();
         modules.ConfigureServices(builder, context);
+        services.Replace(ServiceDescriptor.Singleton(runs));
 
         await using var app = builder.Build();
         var provider = app.Services;
@@ -101,6 +103,11 @@ internal static class CertificateRenewalHost
             while (store.HasResponsibility) await Task.Delay(200, token);
             Console.WriteLine("certificate.renewal_scan_completed");
             return 0;
+        }
+        catch (InvalidDataException)
+        {
+            Console.WriteLine("certificate.renewal_unverified");
+            return 75;
         }
         finally
         {

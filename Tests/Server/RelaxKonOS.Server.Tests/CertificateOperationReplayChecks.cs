@@ -55,9 +55,9 @@ internal static class CertificateOperationReplayChecks
         }
         var runs = new CertificateRenewalRunRepository(environment);
         var now = DateTimeOffset.UtcNow;
-        var slot = (await runs.BeginDueAsync(now, default))!;
+        var slot = (await runs.BeginDueAsync(now, store, default))!;
         var runId = slot.Id;
-        var resumed = await new CertificateRenewalRunRepository(environment).BeginDueAsync(now.AddDays(2), default);
+        var resumed = await new CertificateRenewalRunRepository(environment).BeginDueAsync(now.AddDays(2), store, default);
         TestAssert.Assert(resumed is not null && resumed.Id == runId && resumed.RequestKey == slot.RequestKey,
             "A scan interrupted across a date change must reopen the same persisted slot and admission key.");
         var release = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -65,6 +65,18 @@ internal static class CertificateOperationReplayChecks
         var pending = await store.StartAsync(slot.RequestKey, renewalId, "renew", "renewal-worker", _ => release.Task, CancellationToken.None, CancellationToken.None);
         TestAssert.Assert((await store.GetRenewalsForScanAsync(slot.RequestKey, [], default)).Single().OperationId == pending.OperationId,
             "The original operation must be discoverable before the scan links it.");
+        var offline = new CertificateRenewalRunRepository(environment, offline: true);
+        var schedulePath = Path.Combine(directory, "certificate-renewal-runs.json");
+        async Task RejectTransferAsync(DateTimeOffset due)
+        {
+            var original = await File.ReadAllBytesAsync(schedulePath);
+            try { await offline.BeginDueAsync(due, store, default); throw new Exception("Unverified handoff accepted."); }
+            catch (InvalidDataException) { }
+            var actual = await File.ReadAllBytesAsync(schedulePath);
+            TestAssert.Assert(original.SequenceEqual(actual),
+                "Failed transfer changed the prior owner or scan.");
+        }
+        await RejectTransferAsync(now); // Queued before the operation was attached.
         var rejectedId = Guid.NewGuid();
         await runs.AddAsync(runId, renewalId, pending.OperationId, CancellationToken.None);
         await runs.AddAsync(runId, renewalId, pending.OperationId, CancellationToken.None);
@@ -74,12 +86,28 @@ internal static class CertificateOperationReplayChecks
         var running = (await runs.ListAsync(store, CancellationToken.None)).Single(r => r.RunId == runId);
         TestAssert.Assert(running.Pending == 1 && running.Succeeded == 0 && running.Failed == 1 && running.CompletedAt is null,
             "Renewal scans must deduplicate operations and keep pending tasks separate from outcomes.");
+        await RejectTransferAsync(now.AddDays(1)); // Scan ended while renewal still running.
         release.SetResult("");
         await TestOperations.WaitForCertificateOperationAsync(store, pending.OperationId);
         var reopenedRuns = new CertificateRenewalRunRepository(environment);
         var completed = (await reopenedRuns.ListAsync(await CreateAsync(), CancellationToken.None)).Single(r => r.RunId == runId);
         TestAssert.Assert(completed.Succeeded == 1 && completed.Failed == 1 && completed.Pending == 0 && completed.CompletedAt is not null,
             "Renewal run boundaries and final counts must survive reopening both ledgers.");
+        var day = now.AddDays(1);
+        var completedScan = await File.ReadAllTextAsync(schedulePath);
+        foreach (var substitution in new[] { Guid.NewGuid(), first.OperationId })
+        {
+            var damaged = completedScan.Replace(pending.OperationId.ToString(), substitution.ToString());
+            TestAssert.Assert(damaged != completedScan, "No attached receipt to replace.");
+            await File.WriteAllTextAsync(schedulePath, damaged);
+            try
+            {
+                await RejectTransferAsync(day);
+                try { await runs.ListAsync(store, default); throw new Exception("Missing renewal counted as complete."); }
+                catch (InvalidDataException) { }
+            }
+            finally { await File.WriteAllTextAsync(schedulePath, completedScan); }
+        }
         for (var index = 0; index < 6; index++)
         {
             var renewal = await store.StartAsync("history-" + index, renewalId, "renew", "alice", Action, CancellationToken.None, CancellationToken.None);
@@ -90,18 +118,31 @@ internal static class CertificateOperationReplayChecks
         TestAssert.Assert((await runs.ListAsync(store, CancellationToken.None)).Count(r => !r.Automatic) == 6,
             "Manual renewals must appear as individual execution records.");
         TestAssert.Assert(await reopenedRuns.NextScanAsync(default) == now.AddDays(1)
-            && await reopenedRuns.BeginDueAsync(now.AddHours(23), default) is null
-            && (await reopenedRuns.BeginDueAsync(now.AddDays(1), default)) is { } next && next.Id != runId,
+            && await reopenedRuns.BeginDueAsync(now.AddHours(23), store, default) is null
+            && (await reopenedRuns.BeginDueAsync(now.AddDays(1), store, default)) is { } next && next.Id != runId,
             "A completed scan must retain its next due boundary across reopening.");
+
+        var current = (await reopenedRuns.BeginDueAsync(day, store, default))!;
+        var transferred = await offline.BeginDueAsync(day, store, default);
+        TestAssert.Assert(transferred?.RequestKey == current.RequestKey && transferred.Id == current.Id,
+            "Offline handoff replaced the in-flight scan.");
+        var before = await File.ReadAllTextAsync(schedulePath);
+        try { await reopenedRuns.EndAsync(current.Id, day, default); throw new Exception("Former executor closed the scan."); }
+        catch (InvalidDataException) { }
+        TestAssert.Assert(before == await File.ReadAllTextAsync(schedulePath), "Stale completion changed the scan.");
+        await offline.EndAsync(current.Id, day, default);
+        TestAssert.Assert(await reopenedRuns.BeginDueAsync(day.AddHours(23), store, default) == null &&
+            await reopenedRuns.BeginDueAsync(day.AddDays(1), store, default) is { } later && later.Id != current.Id,
+            "Core did not retain the daily boundary on handback.");
+        Console.WriteLine("PASS certificate scan bidirectional handoff, missing evidence, queued work and stale owner rejection");
 
         foreach (var path in sentinels)
             TestAssert.Assert(await File.ReadAllTextAsync(path) == "untouched", "Publication replaced an unrelated temp file.");
-        var schedulePath = Path.Combine(directory, "certificate-renewal-runs.json");
         var saved = await File.ReadAllBytesAsync(schedulePath);
         try
         {
             await File.WriteAllTextAsync(schedulePath, "[{}]");
-            try { await runs.BeginDueAsync(now, default); throw new Exception("Invalid slot was replaced."); }
+            try { await runs.BeginDueAsync(now, store, default); throw new Exception("Invalid slot was replaced."); }
             catch (InvalidDataException) { }
             TestAssert.Assert(await File.ReadAllTextAsync(schedulePath) == "[{}]", "Invalid slot was rewritten.");
         }
