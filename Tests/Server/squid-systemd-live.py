@@ -97,6 +97,9 @@ def api(path, payload=None, expected=200, method=None):
         if subscription and response.status == 400 and expected != 400:
             print('subscription problem', json.load(response).get('title'))
         assert response.status == expected, (path, response.status, expected)
+        if expected == 403 and path.startswith('webservers/') and not path.startswith('webservers/native'):
+            # A missing per-instance elevation returns problem details. Only accept policy refusal.
+            assert response.read() == b'', path
         if expected in (200,201):
             if path.startswith(route) and not samba and not subscription and not transfer:
                 assert 'no-store' in response.getheader('Cache-Control', '').lower()
@@ -163,6 +166,7 @@ def apply(submission, expected):
 
 
 def verify_publications(root, marker):
+    global token
     folder = root/'conf.d/relaxkonos.d'
     folder.mkdir()
     anchor = root/'conf.d/relaxkonos.conf'
@@ -186,6 +190,34 @@ def verify_publications(root, marker):
         return dict(confirmed=True, intent=change, review=reviewed)
     change = plan(intent)
     commit = endpoint + '/commit'
+    previous, token = token, None
+    successor = api('auth/login', dict(identifier='rktest', password=password, clientPlatform='linux',
+                                       deviceName='Managed successor', clientVersion='1.0'))['tokens']['accessToken']
+    token = previous
+    current = 'webservers/current-nginx'
+    assert api(current)['serverId'] == server['id']
+    assert api(endpoint) == empty
+    assert api(base)['id'] == server['id']
+    assert api('webservers/discover', {})[0]['id'] == server['id']
+    api(endpoint + '/preview', intent, 403)
+    api(commit, change, 403)
+    api(current, dict(serverId=server['id']), 403, 'PUT')
+    api(base + '/config/test', {}, 403)
+    api(base + '/lifecycle/stop', {}, 403)
+    api(base + '/reload', {}, 403)
+    api('webservers/integration-candidates/fixture/integrate', dict(confirmed=True), 403)
+    operation = 'webservers/operations/' + str(uuid.uuid4())
+    api(operation, expected=404)
+    for suffix in ('cancel', 'compensate-integration', 'compensate-webroot'):
+        api(operation + '/' + suffix, dict(confirmed=True), 403)
+    assert not (folder/'published.conf').exists() and api(endpoint) == empty
+    token = successor
+    assert api(current, dict(serverId=server['id']), method='PUT')['serverId'] == server['id']
+    assert api(base + '/config/test', {})['valid']
+    api(operation + '/cancel', {}, 404)
+    api(commit, change, 409)
+    change = plan(intent)
+    check('managed handoff: reads retained, eight management actions and publication preview/commit refused, new controller accepted')
     api(commit, dict(change, confirmed=False), 400)
     api(commit, dict(change, intent=dict(intent, definition=dict(site, grantNginxReadAccess=True))), 409)
     config = folder/'published.conf'
