@@ -19,6 +19,7 @@ param(
     [switch]$ExerciseNativeNginxWrites,
     [switch]$ExerciseNativeNginxRecovery,
     [switch]$ConfirmNativePurgeAndReinstall,
+    [switch]$PurgeWithLiveNginx,
     [switch]$ConfirmPurgeAndReinstall,
     [string]$BundlePath,
     [switch]$ConfirmMachineChanges
@@ -49,11 +50,14 @@ function Assert-FixtureServer {
     return $server.ProcessId
 }
 $initialPid = Assert-FixtureServer
+if ($PurgeWithLiveNginx -and (!$ConfirmNativePurgeAndReinstall -or !$ExerciseNativeNginxRecovery)) {
+    throw 'Select the administrator Nginx recovery fixture and explicitly confirm purge and reinstall.'
+}
 if ($ExerciseNativeNginxRecovery -and (!$ExerciseNativeNginxWrites -or !$ExerciseManagement)) {
     throw 'Use a dedicated administrator edit fixture for Helper restarts.'
 }
 if ($ExerciseNativeNginxWrites -and (!$NativeNginxArchive -or ($PSBoundParameters.Keys | Where-Object {
-    $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseNativeNginxWrites','ExerciseNativeNginxRecovery','NativeNginxArchive','ExerciseManagement','ConfirmNativePurgeAndReinstall','BundlePath'
+    $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseNativeNginxWrites','ExerciseNativeNginxRecovery','PurgeWithLiveNginx','NativeNginxArchive','ExerciseManagement','ConfirmNativePurgeAndReinstall','BundlePath'
 }))) { throw 'Use a separate system Nginx edit fixture.' }
 if ($ExerciseIdentityRestart -and ($PSBoundParameters.Keys | Where-Object {
     $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseIdentityRestart'

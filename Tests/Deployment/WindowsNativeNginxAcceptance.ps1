@@ -165,14 +165,26 @@ http {
         $marker = "$recovery\pending"
         $key = "$recovery\.journal.key"
         $files = @($config,$exe,$policy,$marker,$key)
+        if ($Online) {
+            $files += @($reloadPolicy,$pidFile,"$homePath\site\relaxkonos-probe","$homePath\fallback\relaxkonos-probe")
+            $workerPid = Get-DirectWorker
+            $workerTime = (Get-Process -Id $workerPid).StartTime
+        }
         $hashes = (Get-FileHash -LiteralPath $files).Hash
         $directoryAcl = (Get-Acl -LiteralPath $recovery).Sddl
         $servicePath = (Get-CimInstance Win32_Service -Filter "Name='nginx'").PathName
         function Assert-PendingFixture {
             $service = Get-CimInstance Win32_Service -Filter "Name='nginx'"
-            if ($service.PathName -cne $servicePath -or $service.StartMode -ne 'Disabled' -or
-                $service.State -ne 'Stopped' -or (Get-Process nginx -ErrorAction SilentlyContinue) -or
-                (Get-Acl -LiteralPath $recovery).Sddl -cne $directoryAcl -or
+            if ($Online) {
+                Assert-LiveRoutes $rules.Second $rules.Port
+                if ($service -or (Get-DirectWorker) -ne $workerPid -or (Get-Process -Id $workerPid).StartTime -ne $workerTime) {
+                    throw 'Live worker or service changed.'
+                }
+            } elseif ($service.PathName -cne $servicePath -or $service.StartMode -ne 'Disabled' -or
+                $service.State -ne 'Stopped' -or (Get-Process nginx -ErrorAction SilentlyContinue)) {
+                throw 'Stopped service changed.'
+            }
+            if ((Get-Acl -LiteralPath $recovery).Sddl -cne $directoryAcl -or
                 (Get-Acl -LiteralPath $config).Sddl -cne $rights -or
                 ((Get-FileHash -LiteralPath $files).Hash -join ',') -cne ($hashes -join ',')) {
                 throw 'Pending external site or recovery material changed.'
@@ -181,7 +193,8 @@ http {
         Assert-PendingFixture
         $purge = Remove-FixturePlatform
         Assert-PendingFixture
-        Write-Output "PASS $($purge.planId) purged $($purge.completed.Count) steps, stopped service, configuration, program, policy, key and pending snapshot intact"
+        $runtime = if ($Online) { "master=$($running.Id) worker=$workerPid six routes" } else { 'stopped service' }
+        Write-Output "PASS $($purge.planId) purged $($purge.completed.Count) steps, $runtime, configuration, program, policy, key and pending snapshot intact"
         $newId = Install-FixturePlatform
         Assert-PendingFixture
         Write-Output "PASS reinstalled $newId, independent pending journal unchanged"
@@ -190,8 +203,9 @@ http {
         try {
             $inventory = Invoke-FixtureRequest $native
             $ref = $inventory.items[0].instanceRef
+            $expectedState = if ($Online) { 'running' } else { 'stopped' }
             if (!$ref -or $ref -ceq $Instance -or $inventory.items.Count -ne 1 -or
-                $inventory.items[0].processState -ne 'stopped') { throw 'Expected a new stopped reference.' }
+                $inventory.items[0].processState -ne $expectedState) { throw 'Expected a new reference with unchanged process state.' }
             Invoke-FixtureRequest $endpoint $null 404
             $endpoint = "$native/$ref/sites"
             $uri = "$native/operations/$Operation"
@@ -206,7 +220,11 @@ http {
             }
             Invoke-FixtureRequest $uri $null 404
             Write-Output "PASS old session, reference and receipt isolated, blocked competing request, local confirmation $Operation"
-            Confirm-Edit (New-Review $rules.First) $original
+            if ($Online) {
+                Assert-LiveRoutes $rules.Second $rules.Port
+                if ((Get-DirectWorker) -ne $workerPid) { throw 'Local confirmation reloaded the worker.' }
+                Confirm-LiveEdit (New-Review $rules.First) $original $rules.First $rules.Port
+            } else { Confirm-Edit (New-Review $rules.First) $original }
         } finally {
             Invoke-FixtureRequest 'auth/logout' @{refreshToken=$newRefresh} 204
             $headers.Clear()
@@ -265,7 +283,7 @@ http {
         Invoke-FixtureRequest $endpoint (New-Review $rules.First) 409
         if ([IO.File]::ReadAllText($config) -cne $renamed) { throw 'Second edit changed configuration.' }
         Write-Output "PASS Helper restart $before to $after, Core $initialPid, pending lookup, replay and competing edit blocked"
-        if (!$Online -and $ConfirmNativePurgeAndReinstall -and $Decision -eq 'candidate') {
+        if ($ConfirmNativePurgeAndReinstall -and $Online -eq [bool]$PurgeWithLiveNginx -and $Decision -eq 'candidate') {
             Test-PendingReinstall $id $helperPath
             return
         }
@@ -334,7 +352,8 @@ http {
             }
             $inventory = Invoke-FixtureRequest "$native/discover" @{}
             if ($inventory.summary.outcome -ne 'complete' -or $inventory.items.Count -ne 1) { throw 'Incomplete online inventory.' }
-            $endpoint = "$native/$($inventory.items[0].instanceRef)/sites"
+            $Instance = $inventory.items[0].instanceRef
+            $endpoint = "$native/$Instance/sites"
         }
         $null = Read-Offer $false
         [IO.File]::WriteAllText($policy, ($rules | ConvertTo-Json -Compress))
@@ -395,6 +414,7 @@ http {
             if ($ExerciseNativeNginxRecovery) {
                 Test-LiveRollback
                 Test-InterruptedEdit candidate
+                if ($PurgeWithLiveNginx) { return }
                 Confirm-LiveEdit (New-Review $rules.First) $original $rules.First $rules.Port
             }
             Confirm-LiveEdit (New-Review $rules.Second) $renamed $rules.Second $rules.Port
@@ -625,27 +645,29 @@ try {
     $unresolved = Invoke-FixtureRequest $native
     if ($unresolved.summary.outcome -cne 'unavailable' -or $unresolved.items.Count) { throw 'Missing launch evidence treated as empty.' }
     if ($ExerciseNativeNginxWrites) { Test-NativeNginxEdits '' $true }
-    $definition = '"C:\nginx\nginx.exe" -p C:/nginx/ -c conf/nginx.conf'
-    $registration = New-Service -Name nginx -BinaryPathName $definition -StartupType Disabled
-    try {
-        $stopped = Invoke-FixtureRequest $native
-        if ($stopped.summary.outcome -cne 'complete' -or $stopped.items.Count -ne 1 -or
-            $stopped.items[0].processState -cne 'stopped' -or $stopped.items[0].sources -notcontains 'StoppedService') {
-            throw "Missing stopped service evidence $($stopped.summary.outcome) $($stopped.summary.sources.issues.code)"
+    if (!$PurgeWithLiveNginx) {
+        $definition = '"C:\nginx\nginx.exe" -p C:/nginx/ -c conf/nginx.conf'
+        $registration = New-Service -Name nginx -BinaryPathName $definition -StartupType Disabled
+        try {
+            $stopped = Invoke-FixtureRequest $native
+            if ($stopped.summary.outcome -cne 'complete' -or $stopped.items.Count -ne 1 -or
+                $stopped.items[0].processState -cne 'stopped' -or $stopped.items[0].sources -notcontains 'StoppedService') {
+                throw "Missing stopped service evidence $($stopped.summary.outcome) $($stopped.summary.sources.issues.code)"
+            }
+            Invoke-FixtureRequest "$native/$($observed.Ref)/sites" $null 404
+            $disk = Invoke-FixtureRequest "$native/$($stopped.items[0].instanceRef)/sites"
+            if ($disk.items.Count -ne 2 -or !$disk.revision -or $disk.items[1].names[0].value -cne 'next.example.test' -or
+                (Get-Process nginx -ErrorAction SilentlyContinue)) { throw 'Stopped definition did not resolve from disk.' }
+            Write-Output 'PASS absent launch evidence unavailable, stopped SCM definition verified, stale running reference refused.'
+            if ($ExerciseNativeNginxWrites) { Test-NativeNginxEdits $stopped.items[0].instanceRef $false }
+        } finally {
+            $currentService = Get-CimInstance Win32_Service -Filter "Name='nginx'"
+            if ($currentService.PathName -cne $definition -or $currentService.State -ne 'Stopped') { throw 'Test registration changed.' }
+            $keepPendingFixture = $ExerciseNativeNginxRecovery -and (Test-Path "$env:ProgramData\RelaxKonOS-NginxNative\pending")
+            if (!$keepPendingFixture) { Remove-Service -InputObject $registration }
+            $registration.Dispose()
+            if (!$keepPendingFixture -and (Get-Service nginx -ErrorAction SilentlyContinue)) { throw 'Test service remains.' }
         }
-        Invoke-FixtureRequest "$native/$($observed.Ref)/sites" $null 404
-        $disk = Invoke-FixtureRequest "$native/$($stopped.items[0].instanceRef)/sites"
-        if ($disk.items.Count -ne 2 -or !$disk.revision -or $disk.items[1].names[0].value -cne 'next.example.test' -or
-            (Get-Process nginx -ErrorAction SilentlyContinue)) { throw 'Stopped definition did not resolve from disk.' }
-        Write-Output 'PASS absent launch evidence unavailable, stopped SCM definition verified, stale running reference refused.'
-        if ($ExerciseNativeNginxWrites) { Test-NativeNginxEdits $stopped.items[0].instanceRef $false }
-    } finally {
-        $currentService = Get-CimInstance Win32_Service -Filter "Name='nginx'"
-        if ($currentService.PathName -cne $definition -or $currentService.State -ne 'Stopped') { throw 'Test registration changed.' }
-        $keepPendingFixture = $ExerciseNativeNginxRecovery -and (Test-Path "$env:ProgramData\RelaxKonOS-NginxNative\pending")
-        if (!$keepPendingFixture) { Remove-Service -InputObject $registration }
-        $registration.Dispose()
-        if (!$keepPendingFixture -and (Get-Service nginx -ErrorAction SilentlyContinue)) { throw 'Test service remains.' }
     }
 } finally {
     $lease.Stop()
