@@ -12,6 +12,8 @@
     "squid.observe.publish.ConfigurationOnly": "已更新配置，服务保持停止。",
     "squid.observe.publish.Verified": "已重载并核验代理流量。",
     "squid.observe.publish.Compensated": "本次变更未通过核验，已恢复原配置并验证。",
+    "squid.observe.publish.ReconciledCandidate": "管理员已核实候选配置。",
+    "squid.observe.publish.ReconciledOriginal": "管理员已核实原配置。",
     "squid.observe.publish.Reconcile": "结果未知。请查询原回执，勿重复提交。",
     "squid.observe.listener": "预览监听端口变更",
     "squid.observe.unchanged": "请输入与当前值不同的端口。",

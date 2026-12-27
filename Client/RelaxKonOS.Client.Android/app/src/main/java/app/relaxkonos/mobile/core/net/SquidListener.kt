@@ -67,8 +67,8 @@ internal object SquidListenerWire {
         val commit = result.get("commit") as String
         val outcome = result.get("outcome") as String
         require(when (commit) {
-            "published" -> outcome in setOf("configurationOnly","verified","reconcile")
-            "restored" -> outcome in setOf("compensated","reconcile")
+            "published" -> outcome in setOf("configurationOnly","verified","reconciledCandidate","reconcile")
+            "restored" -> outcome in setOf("compensated","reconciledOriginal","reconcile")
             "notSubmitted" -> outcome in setOf("conflict","denied","invalid","reconcile")
             "unknown" -> outcome == "reconcile"
             else -> false

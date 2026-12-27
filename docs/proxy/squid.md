@@ -212,3 +212,12 @@ Squid 新增组件中心只读状态面板，显示领域安装/服务/待恢复
 ## 原生监听发布中断
 
 在 239 版 Ubuntu 隔离实例上，主文件已写入新端口但 Helper 在重载前中断。重新登录后，原操作回执要求核对，旧端口仍可连接，新的发布无法覆盖现场。请同时核对磁盘配置、运行中的监听和原操作号。保留独立恢复目录及其密钥。见[实机记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#239-版-squid-原生端口写入中断)。
+
+### Linux 本机管理员结案
+
+在受影响的主机上以 root 执行 `RelaxKonOS.PrivilegedHelper --squid-reconcile pending`，取得待核对的操作号。核对原评审、主配置、引用文件、服务和实际代理流量。按本机变更流程恢复原配置或完成候选配置的启用。核对命令只验证当前状态并写回回执，不替换配置，不重载服务。
+
+- 已恢复原配置时执行 `RelaxKonOS.PrivilegedHelper --squid-reconcile <操作号> original`。成功后回执为 `restored / reconciledOriginal`。
+- 已启用候选配置时执行 `RelaxKonOS.PrivilegedHelper --squid-reconcile <操作号> candidate`。成功后回执为 `published / reconciledCandidate`。
+
+命令在排他锁内根据受保护的原文件和当前引用文件重建评审修订，校验候选摘要和所选内容，执行原生解析，复查实例与完整修订。运行中还需按预先授权验证受控代理流量。停服时只核实配置。返回 0 表示结案或同一决定已结案，可从原会话主体查询回执。64 表示参数错误，77 表示非 root，66 表示未找到对应待核对项或无法核实。实例变更、引用文件漂移、密钥缺失或证据不一致时保留恢复目录，禁止手工清除待核对文件。

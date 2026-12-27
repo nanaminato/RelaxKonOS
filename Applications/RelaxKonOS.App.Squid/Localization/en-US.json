@@ -12,6 +12,8 @@
     "squid.observe.publish.ConfigurationOnly": "Configuration saved. The service remains stopped.",
     "squid.observe.publish.Verified": "Reloaded and verified proxy traffic.",
     "squid.observe.publish.Compensated": "Verification failed. Original configuration restored and verified.",
+    "squid.observe.publish.ReconciledCandidate": "Administrator verified the proposed configuration.",
+    "squid.observe.publish.ReconciledOriginal": "Administrator verified the original configuration.",
     "squid.observe.publish.Reconcile": "Outcome unknown. Check the receipt before any further changes.",
     "squid.observe.listener": "Preview a listener port",
     "squid.observe.unchanged": "Enter a different port.",

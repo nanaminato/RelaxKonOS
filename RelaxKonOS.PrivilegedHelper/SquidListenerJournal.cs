@@ -20,6 +20,18 @@ internal sealed class SquidListenerJournal : ProtectedHostJournal
     private static string Permit(Guid id) => $"{id:N}.permit";
     private static string Final(Guid id) => $"{id:N}.receipt";
 
+    internal Image? PendingImage() => Read<Image>(Pending);
+
+    // A retry can retire only this operation's image, and only if its
+    // authenticated receipt records the same administrator decision.
+    internal bool AlreadyReconciled(Guid id, SquidPublishResult expected)
+    {
+        if (Read<Receipt>(Final(id)) is not { } receipt) return false;
+        if (receipt.Intent.OperationId != id || receipt.Result != expected) throw new IOException();
+        if (PendingImage()?.Intent.OperationId == id) RetireFinished();
+        return true;
+    }
+
     internal SquidPublishIntent? PendingIntent(string scope) =>
         Read<Image>(Pending) is { } image && image.Intent.Scope == scope ? image.Intent : null;
 
@@ -100,9 +112,9 @@ internal sealed class SquidListenerJournal : ProtectedHostJournal
     }
 
     private static bool Terminal(SquidPublishResult result) =>
-        result is (SquidCommitState.Published, SquidPublishOutcome.Verified or SquidPublishOutcome.ConfigurationOnly)
+        result is (SquidCommitState.Published, SquidPublishOutcome.Verified or SquidPublishOutcome.ConfigurationOnly or SquidPublishOutcome.ReconciledCandidate)
             or (SquidCommitState.NotSubmitted, SquidPublishOutcome.Conflict or SquidPublishOutcome.Denied or SquidPublishOutcome.Invalid)
-            or (SquidCommitState.Restored, SquidPublishOutcome.Compensated);
+            or (SquidCommitState.Restored, SquidPublishOutcome.Compensated or SquidPublishOutcome.ReconciledOriginal);
 
     internal SquidPublishResult Refuse(SquidPublishIntent intent, SquidPublishResult refusal)
     {

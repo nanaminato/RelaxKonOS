@@ -10,13 +10,13 @@ internal sealed record SquidListenerPatch(string Instance, string BaseRevision, 
 {
     public override string ToString() => $"Squid listener {PreviousPort} -> {DesiredPort}";
 
-    private sealed class Frozen(SquidNativeGraph graph, string entry, byte[]? replacement) : ISquidSource
+    private sealed class Frozen(SquidNativeGraph graph, string entry, SquidSourceFile? replacement) : ISquidSource
     {
         public Task<SquidSourceFile> ReadAsync(string path, int remainingBytes, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
             if (!graph.Sources.TryGetValue(path, out var original)) throw new FileNotFoundException();
-            return Task.FromResult(path == entry && replacement != null ? original with { Bytes = replacement } : original);
+            return Task.FromResult(path == entry && replacement != null ? replacement : original);
         }
 
         public Task<IReadOnlyList<string>> MatchAsync(string pattern, int remainingFiles, CancellationToken ct)
@@ -47,6 +47,20 @@ internal sealed record SquidListenerPatch(string Instance, string BaseRevision, 
         return (order, oldPort, offset);
     }
 
+    // Rebuild the reviewed graph from the protected entry and the live include
+    // files. This verifies the original revision, including file identities and
+    // wildcard expansions, even after an atomic replacement of the entry.
+    internal static async Task<SquidListenerPatch?> ReconstructAsync(SquidObservation live,
+        SquidListenerJournal.Image image, CancellationToken ct)
+    {
+        if (live.Problem != null || live.Instance != image.Instance ||
+            live.Instance.Entry is not { } entry || live.Graph is not { Revision: not null } graph ||
+            !graph.Sources.ContainsKey(entry)) return null;
+        var before = await SquidNativeGraph.ObserveAsync(new Frozen(graph, entry, image.Original), entry, ct);
+        var check = image.Intent.Check;
+        return await PrepareAsync(live with { Graph = before }, check.Instance, check.Revision, check.Order, check.DesiredPort, ct);
+    }
+
     internal static async Task<SquidListenerPatch?> PrepareAsync(SquidObservation observed, string expectedInstance,
         string expectedRevision, int order, int desiredPort, CancellationToken ct)
     {
@@ -74,7 +88,7 @@ internal sealed record SquidListenerPatch(string Instance, string BaseRevision, 
         Encoding.ASCII.GetBytes(desired, candidate.AsSpan(offset));
         bytes.AsSpan(end).CopyTo(candidate.AsSpan(offset + desired.Length));
 
-        var after = await SquidNativeGraph.ObserveAsync(new Frozen(original, entry, candidate), entry, ct);
+        var after = await SquidNativeGraph.ObserveAsync(new Frozen(original, entry, original.Sources[entry] with { Bytes = candidate }), entry, ct);
         if (after.Revision == null || after.Declarations.Count != original.Declarations.Count) return null;
         var next = literal[..^digits.Length] + desired;
         for (var index = 0; index < original.Declarations.Count; index++)

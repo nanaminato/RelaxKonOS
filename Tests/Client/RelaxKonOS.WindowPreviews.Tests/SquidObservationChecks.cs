@@ -17,6 +17,7 @@ internal sealed class SquidObservationChecks : HttpMessageHandler
     private int requests;
     private bool mixed, cacheable, malformed, tamper, expired;
     private int validations;
+    private SquidPublishResult publication = new(SquidCommitState.Published, SquidPublishOutcome.ConfigurationOnly);
     private HttpStatusCode configCode = HttpStatusCode.OK, runtimeCode = HttpStatusCode.OK;
     private Action? during;
     private TaskCompletionSource? pause;
@@ -78,7 +79,7 @@ internal sealed class SquidObservationChecks : HttpMessageHandler
                     (await request.Content!.ReadFromJsonAsync<SquidListenerSubmission>(RelaxKonOsJsonOptions.Default, ct))!.OperationId :
                     (await request.Content!.ReadFromJsonAsync<SquidListenerQuery>(RelaxKonOsJsonOptions.Default, ct))!.OperationId;
                 reply.Content = JsonContent.Create(new SquidListenerReceipt(tamper ? Guid.NewGuid() : id,
-                    new(SquidCommitState.Published, SquidPublishOutcome.ConfigurationOnly)), options: RelaxKonOsJsonOptions.Default);
+                    publication), options: RelaxKonOsJsonOptions.Default);
             }
             else throw new Exception("Unexpected Squid submit");
             during?.Invoke();
@@ -181,6 +182,19 @@ internal sealed class SquidObservationChecks : HttpMessageHandler
         var receipt = await client.PublishAsync(submission, default);
         await Reject<UnauthorizedAccessException>(client.PublishAsync(submission, default));
         if (await client.ReceiptAsync(receipt.OperationId, default) != receipt) throw new Exception("Missing receipt");
+        foreach (var result in new[]
+        {
+            new SquidPublishResult(SquidCommitState.Published, SquidPublishOutcome.ReconciledCandidate),
+            new SquidPublishResult(SquidCommitState.Restored, SquidPublishOutcome.ReconciledOriginal)
+        })
+        {
+            handler.publication = result;
+            if ((await client.ReceiptAsync(receipt.OperationId, default)).Result != result)
+                throw new Exception("Wrong reconciliation result");
+        }
+        handler.publication = new(SquidCommitState.Published, SquidPublishOutcome.ReconciledOriginal);
+        await Reject<JsonException>(client.ReceiptAsync(receipt.OperationId, default));
+        handler.publication = receipt.Result;
         handler.tamper = true;
         await Reject<JsonException>(client.ReceiptAsync(receipt.OperationId, default));
         handler.tamper = false;

@@ -157,6 +157,40 @@ internal sealed class SquidListenerTransaction(ISquidListenerHost host, TimeProv
         { return journalStarted ? new(state, SquidPublishOutcome.Reconcile) : Invalid; }
     }
 
+    internal async Task<bool> VerifyRecoveryAsync(SquidListenerJournal.Image image,
+        bool original, CancellationToken ct)
+    {
+        var instance = image.Instance;
+        if (instance.Entry is not { } entry || instance.State is not (SquidServiceState.Running or SquidServiceState.Stopped)
+            || !await host.ReadyAsync(image.Intent, ct)) return false;
+        var live = await host.ObserveAsync(ct);
+        var patch = await SquidListenerPatch.ReconstructAsync(live, image, ct);
+        if (patch == null || Convert.ToHexString(SHA256.HashData(patch.Candidate)) != image.Intent.CandidateHash)
+            return false;
+        var graph = live.Graph!;
+        var expected = original ? image.Original.Bytes : patch.Candidate;
+        if (!graph.Sources[entry].Bytes.AsSpan().SequenceEqual(expected) ||
+            graph.Sources.Values.Any(file => string.IsNullOrWhiteSpace(file.Stamp)) ||
+            SquidValidationTree.Capture(live) is not { } tree ||
+            await host.ParseAsync(tree, ct) != SquidParseOutcome.Accepted) return false;
+
+        async Task<bool> Unchanged()
+        {
+            var now = await host.ObserveAsync(ct);
+            return now.Instance == instance && now.Problem == null && now.Graph?.Revision == graph.Revision;
+        }
+
+        if (instance.State == SquidServiceState.Running)
+        {
+            if (!await Unchanged()) return false;
+            var auth = SquidDirectiveProjection.Create(graph).Authentication == SquidAuthenticationSource.NcsaFile;
+            var port = original ? patch.PreviousPort : patch.DesiredPort;
+            if (!await VerifyAccessAsync(patch.Instance, port, auth, ct))
+                return false;
+        }
+        return await host.ReadyAsync(image.Intent, ct) && await Unchanged();
+    }
+
     private async Task<bool> VerifyAccessAsync(string instance, int port, bool auth, CancellationToken ct)
     {
         foreach (var trial in new[] { SquidTrial.Allow, SquidTrial.Deny, SquidTrial.Challenge })

@@ -105,6 +105,8 @@
     <string name="squid_listener_saved">構成を更新しました。サービスは停止中です。</string>
     <string name="squid_listener_verified">再読み込みとプロキシ通信の確認が完了しました。</string>
     <string name="squid_listener_restored">元の構成に戻して確認しました。</string>
+    <string name="squid_listener_reconciled_candidate">管理者が変更案の構成を確認しました。</string>
+    <string name="squid_listener_reconciled_original">管理者が元の構成を確認しました。</string>
     <string name="squid_listener_refused">未反映です。構成と権限、プローブを確認してください。</string>
     <string name="squid_listener_unknown">結果不明です。再送せずに照会してください。</string>
     <string name="squid_listener_lookup">元の結果を照会</string>

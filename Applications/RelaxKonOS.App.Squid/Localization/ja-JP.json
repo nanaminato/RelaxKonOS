@@ -12,6 +12,8 @@
     "squid.observe.publish.ConfigurationOnly": "構成を更新しました。サービスは停止したままです。",
     "squid.observe.publish.Verified": "再読み込みとプロキシ通信の確認が完了しました。",
     "squid.observe.publish.Compensated": "検証に失敗し、元の構成に戻して確認しました。",
+    "squid.observe.publish.ReconciledCandidate": "管理者が変更案の構成を確認しました。",
+    "squid.observe.publish.ReconciledOriginal": "管理者が元の構成を確認しました。",
     "squid.observe.publish.Reconcile": "結果不明です。再送せず、元の結果を照会してください。",
     "squid.observe.listener": "待受ポートの変更プレビュー",
     "squid.observe.unchanged": "現在と異なるポートを入力してください。",

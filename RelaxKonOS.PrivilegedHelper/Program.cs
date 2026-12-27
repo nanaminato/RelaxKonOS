@@ -7,6 +7,9 @@ using RelaxKonOS.Protocol.Files;
 using RelaxKonOS.Protocol.FileServices;
 using RelaxKonOS.Protocol.Privileged;
 
+if (OperatingSystem.IsLinux() && args.FirstOrDefault() == "--squid-reconcile")
+    return await SquidListenerReconciliation.RunAsync(args[1..]);
+
 if (OperatingSystem.IsLinux() && args.FirstOrDefault() == "--nginx-reconcile")
     return await NginxNativePublication.ReconcileAsync(args[1..]);
 

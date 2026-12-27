@@ -92,6 +92,14 @@ internal sealed class SquidListenerTransactionChecks : ISquidListenerHost, ISqui
 
     internal static async Task RunAsync()
     {
+        foreach (var stopped in new[] { false, true })
+        foreach (var original in new[] { false, true })
+        {
+            var host = new SquidListenerTransactionChecks();
+            try { await host.ReconcileAsync(original, stopped); }
+            finally { host.directory.Delete(true); }
+        }
+        Console.WriteLine("PASS Squid host reconciliation validates both configurations in running and stopped states.");
         foreach (var scenario in new[] { "success", "stopped", "unauthorized", "blocked", "changed", "revoked",
             "baseline", "parse", "journal", "lost-image", "switch", "receipt", "disconnect", "reload", "drift", "late-drift",
             "direct", "deny", "challenge", "replay", "timeout", "invalid-live", "rollback", "hash", "expired" })
@@ -101,6 +109,51 @@ internal sealed class SquidListenerTransactionChecks : ISquidListenerHost, ISqui
             finally { host.directory.Delete(true); }
         }
         Console.WriteLine("PASS Squid conditional listener publication, protected recovery and replay (25 isolated scenarios).");
+    }
+
+    private async Task ReconcileAsync(bool original, bool stopped)
+    {
+        using var lifetime = disconnect;
+        using var lease = await AcquireAsync(default);
+        if (stopped) instance = instance with { State = SquidServiceState.Stopped };
+        var graph = (await ObserveAsync(default)).Graph!;
+        var candidate = Encoding.UTF8.GetBytes(Original.Replace(":3128", ":12345"));
+        using var journal = OpenJournal();
+        var intent = journal.Reserve("owner", new(instance.Identity!, graph.Revision!, 1, 12345),
+            Convert.ToHexString(SHA256.HashData(candidate)), DateTimeOffset.UtcNow.AddMinutes(1));
+        journal.Begin(intent, instance, live);
+        var image = journal.PendingImage()!;
+        writes = original ? 2 : 1;
+        live = new("current", original ? live.Bytes : candidate, "after-switch");
+        var snapshot = live;
+        Task<bool> Verify(bool restore) => new SquidListenerTransaction(this, TimeProvider.System).VerifyRecoveryAsync(image, restore, default);
+        if (await Verify(!original)) throw new Exception("Wrong administrator decision accepted");
+        foreach (var issue in new[] { "blocked", "parse", "changed" })
+        {
+            fault = issue;
+            if (await Verify(original)) throw new Exception("Accepted reconciliation with " + issue);
+            live = snapshot;
+        }
+        if (!stopped && !original)
+        {
+            fault = "challenge";
+            if (await Verify(false)) throw new Exception("Unconfirmed proxy challenge accepted");
+        }
+        fault = null;
+        live = live with { Bytes = [.. live.Bytes, 10] };
+        if (await Verify(original)) throw new Exception("Changed entry accepted");
+        live = snapshot;
+        if (!await Verify(original) || reloads != 0 || writes != (original ? 2 : 1) || !Started ||
+            stopped && nonces.Count != 0) throw new Exception("Reconciliation changed the native host");
+        var result = original
+            ? new SquidPublishResult(SquidCommitState.Restored, SquidPublishOutcome.ReconciledOriginal)
+            : new SquidPublishResult(SquidCommitState.Published, SquidPublishOutcome.ReconciledCandidate);
+        result.OnDeserialized();
+        journal.Finish(intent, result);
+        using var reopened = OpenJournal();
+        if (!reopened.AlreadyReconciled(intent.OperationId, result) || Started ||
+            reopened.Query("owner", intent.OperationId) != result || reopened.Query("other", intent.OperationId) == result)
+            throw new Exception("Reconciled receipt lost its scope or was not durable");
     }
 
     private async Task RunScenarioAsync(string scenario)

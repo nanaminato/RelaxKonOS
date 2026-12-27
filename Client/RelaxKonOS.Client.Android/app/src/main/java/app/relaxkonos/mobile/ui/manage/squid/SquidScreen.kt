@@ -377,6 +377,8 @@ internal fun SquidPortReview(state: SquidState, edit: (String) -> Unit, action: 
             "configurationOnly" -> R.string.squid_listener_saved
             "verified" -> R.string.squid_listener_verified
             "compensated" -> R.string.squid_listener_restored
+            "reconciledCandidate" -> R.string.squid_listener_reconciled_candidate
+            "reconciledOriginal" -> R.string.squid_listener_reconciled_original
             "reconcile" -> R.string.squid_listener_unknown
             else -> R.string.squid_listener_refused
         }))

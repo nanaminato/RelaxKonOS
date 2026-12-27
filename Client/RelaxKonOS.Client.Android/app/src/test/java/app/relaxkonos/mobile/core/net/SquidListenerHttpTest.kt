@@ -34,7 +34,12 @@ class SquidListenerHttpTest {
             assertTrue(runCatching { SquidListenerWire.report(bad,review) }.isFailure)
         }
         val reply = """{"operationId":"$id","result":{"commit":"published","outcome":"verified"}}"""
-        for (bad in listOf(reply.replace("published","unknown"),reply.replace("verified","compensated"),
+        val candidate = reply.replace("verified","reconciledCandidate")
+        val original = reply.replace("verified","reconciledOriginal").replace("published","restored")
+        assertEquals("reconciledCandidate",SquidListenerWire.receipt(candidate,id).outcome)
+        assertEquals("reconciledOriginal",SquidListenerWire.receipt(original,id).outcome)
+        for (bad in listOf(candidate.replace("published","restored"),original.replace("restored","published"),
+            reply.replace("published","unknown"),reply.replace("verified","compensated"),
             reply.replace(id,"eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"))) {
             assertTrue(runCatching { SquidListenerWire.receipt(bad,id) }.isFailure)
         }

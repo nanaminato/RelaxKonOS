@@ -6,6 +6,23 @@ namespace RelaxKonOS.PrivilegedHelper;
 
 internal static class SquidListenerPublication
 {
+    internal static LinuxSquidListenerHost CreateHost(SquidInstance instance, SquidPublishIntent intent,
+        Func<SquidPublishIntent, CancellationToken, Task<bool>> authorized)
+    {
+        async Task<bool> Ready(SquidPublishIntent current, CancellationToken token)
+        {
+            if (!OperatingSystem.IsLinux() || current != intent || SquidOperations.MaintenancePending() || PrivilegedOperationExecutor.HasPendingSquidPackage())
+                return false;
+            var inventory = await SquidOperations.InspectRecoveryAsync(new SquidLinuxSource(), SquidLinuxSource.ListenerMarker(), token);
+            return new[] { inventory.Publication, inventory.Lifecycle, inventory.Account }.All(item =>
+                item is { Marker: SquidMarkerState.Missing, Journal: SquidJournalState.NoRecords or SquidJournalState.Recorded });
+        }
+
+        return new LinuxSquidListenerHost(instance.Entry ?? throw new IOException(), LinuxSquidListenerHost.Root,
+            authorized, Ready, SquidLinuxSource.ObserveInstanceAsync, SquidLinuxSource.ParseAsync,
+            (trial, token) => SquidLinuxSource.ProbeListenerAsync(instance, trial, token));
+    }
+
     internal static async Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request)
     {
         static PrivilegedOperationResult Invalid() => new(false, 64, ProblemCode: PrivilegedProblemCode.InvalidRequest);
@@ -41,19 +58,8 @@ internal static class SquidListenerPublication
             if (instance.Entry == null || intent.Check.Instance != instance.Identity)
                 return Reply(new(SquidCommitState.NotSubmitted, SquidPublishOutcome.Conflict));
 
-            async Task<bool> Ready(SquidPublishIntent current, CancellationToken token)
-            {
-                if (!OperatingSystem.IsLinux() || current != intent || SquidOperations.MaintenancePending() || PrivilegedOperationExecutor.HasPendingSquidPackage())
-                    return false;
-                var inventory = await SquidOperations.InspectRecoveryAsync(new SquidLinuxSource(), SquidLinuxSource.ListenerMarker(), token);
-                return new[] { inventory.Publication, inventory.Lifecycle, inventory.Account }.All(item =>
-                    item is { Marker: SquidMarkerState.Missing, Journal: SquidJournalState.NoRecords or SquidJournalState.Recorded });
-            }
-
-            var host = new LinuxSquidListenerHost(instance.Entry, LinuxSquidListenerHost.Root,
-                (current, token) => Task.FromResult(current == intent && !token.IsCancellationRequested && expires > DateTimeOffset.UtcNow),
-                Ready, SquidLinuxSource.ObserveInstanceAsync, SquidLinuxSource.ParseAsync,
-                (trial, token) => SquidLinuxSource.ProbeListenerAsync(instance, trial, token));
+            var host = CreateHost(instance, intent,
+                (current, token) => Task.FromResult(current == intent && !token.IsCancellationRequested && expires > DateTimeOffset.UtcNow));
             return Reply(await new SquidListenerTransaction(host, TimeProvider.System).ApplyAsync(intent, ct, reserve: true));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or

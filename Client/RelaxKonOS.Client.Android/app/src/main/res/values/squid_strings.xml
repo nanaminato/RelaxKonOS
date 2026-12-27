@@ -105,6 +105,8 @@
     <string name="squid_listener_saved">Configuration saved. Squid remains stopped.</string>
     <string name="squid_listener_verified">Reloaded and verified proxy traffic.</string>
     <string name="squid_listener_restored">Original configuration restored and verified.</string>
+    <string name="squid_listener_reconciled_candidate">Administrator verified the proposed configuration.</string>
+    <string name="squid_listener_reconciled_original">Administrator verified the original configuration.</string>
     <string name="squid_listener_refused">Not published. Check the configuration, permissions and controlled probe.</string>
     <string name="squid_listener_unknown">Outcome unknown. Do not submit again.</string>
     <string name="squid_listener_lookup">Check original receipt</string>

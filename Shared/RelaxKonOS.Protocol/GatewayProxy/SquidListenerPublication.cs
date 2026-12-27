@@ -4,7 +4,7 @@ using RelaxKonOS.Protocol.Common;
 namespace RelaxKonOS.Protocol.GatewayProxy;
 
 public enum SquidCommitState { NotSubmitted, Unknown, Published, Restored }
-public enum SquidPublishOutcome { Conflict, Denied, Invalid, ConfigurationOnly, Verified, Compensated, Reconcile }
+public enum SquidPublishOutcome { Conflict, Denied, Invalid, ConfigurationOnly, Verified, Compensated, Reconcile, ReconciledCandidate, ReconciledOriginal }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SquidPublishResult(
@@ -13,8 +13,8 @@ public sealed record SquidPublishResult(
     : IJsonOnDeserialized
 {
     public void OnDeserialized() => ObservationGuard.Require(Enum.IsDefined(Commit) && this is
-        (SquidCommitState.Published, SquidPublishOutcome.Verified or SquidPublishOutcome.ConfigurationOnly) or
-        (SquidCommitState.Restored, SquidPublishOutcome.Compensated) or
+        (SquidCommitState.Published, SquidPublishOutcome.Verified or SquidPublishOutcome.ConfigurationOnly or SquidPublishOutcome.ReconciledCandidate) or
+        (SquidCommitState.Restored, SquidPublishOutcome.Compensated or SquidPublishOutcome.ReconciledOriginal) or
         (SquidCommitState.NotSubmitted, SquidPublishOutcome.Conflict or SquidPublishOutcome.Invalid or SquidPublishOutcome.Denied) or
         (_, SquidPublishOutcome.Reconcile));
 }
