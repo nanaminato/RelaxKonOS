@@ -34,7 +34,8 @@ class NativeNginxHandoffTest {
         val app = rule.activity.application as RelaxKonApplication
         require(app.packageName == "app.relaxkonos.mobile.statelesscheck")
         val input = File(app.filesDir, "nginx-handoff")
-        val (secret, operation, certificateOperation) = input.readLines()
+        val lines = input.readLines()
+        val (secret, operation) = lines
         val password = secret.toCharArray()
         check(input.delete())
         val container = app.container
@@ -46,6 +47,41 @@ class NativeNginxHandoffTest {
             }
         } finally { password.fill('0') }
 
+        if (args.getString("nginxPublication") == "true") {
+            check(lines.size == 2)
+            runBlocking {
+                val servers = container.webServers.discover(owner)
+                check(servers is ApiResult.Success) { "Managed discovery failed" }
+                val instance = servers.value.single().id
+                val sites = container.webSites
+                val records = sites.sites(owner, instance)
+                check(records is ApiResult.Success && records.value.pendingOperationId == null) { "Managed list unavailable" }
+                val site = records.value.records.single()
+                check(site.id == "handoff" && site.serverId == instance && site.rootPath == "/var/www/site")
+                val saved = container.session.authenticated { url, token ->
+                    container.gateway.publicationReceipt(url, token, instance, operation)
+                }
+                check(saved is ApiResult.Success && saved.value == PublicationReceipt(operation, "committed", false, site.updatedAt)) {
+                    "Desktop publication receipt mismatch"
+                }
+                val intent = PublicationIntent(instance, requireNotNull(records.value.revision), null, site)
+                val reviewed = sites.preview(owner, intent)
+                check(reviewed is ApiResult.Success && reviewed.value.operationId != operation) { "Withdrawal preview failed" }
+                val id = reviewed.value.operationId
+                val removed = sites.delete(owner, reviewed.value, ElevationAnswerProvider.Declines)
+                check(removed is ApiResult.Success && sites.pending(owner).isEmpty()) { "Withdrawal failed" }
+                val proof = container.session.authenticated { url, token ->
+                    container.gateway.publicationReceipt(url, token, instance, id)
+                }
+                check(proof is ApiResult.Success && proof.value == PublicationReceipt(id, "committed", true, null))
+                val after = sites.sites(owner, instance)
+                check(after is ApiResult.Success && after.value.records.isEmpty() && after.value.revision != null &&
+                    after.value.pendingOperationId == null)
+                File(app.filesDir, "nginx-withdrawal").writeText(id)
+            }
+            return
+        }
+        val certificateOperation = lines[2]
         fun observe(expected: String, slot: String) = runBlocking {
             val services = container.webServers.nativeNginx(owner)
             check(services is ApiResult.Success) { "Instance observation failed" }

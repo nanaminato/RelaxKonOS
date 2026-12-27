@@ -343,6 +343,37 @@ def verify_publications(root, marker):
     assert committed(change)['withdrawn'] is True
     assert api(endpoint)['records'] == [] and not config.exists() and Path('/var/www/site/probe').read_bytes() == marker
     check('external edit retained, no writable revision on drift, updated publication withdrawn without removing site data')
+    if Path('/opt/nginx-publication-clients').exists():
+        import runpy
+        def verify_client(port):
+            present = port == 18085
+            facts = api(endpoint)
+            assert facts['revision'] and facts['pendingOperationId'] is None
+            assert [row['id'] for row in facts['records']] == (['handoff'] if present else [])
+            assert (folder/'handoff.conf').exists() == present
+            assert Path('/var/www/site/probe').read_bytes() == marker
+            for _ in range(80):
+                if not present:
+                    with socket.socket() as probe:
+                        if probe.connect_ex(('127.0.0.1', 18085)) != 0:
+                            break
+                else:
+                    client = http.client.HTTPConnection('127.0.0.1', 18085, timeout=2)
+                    try:
+                        client.request('GET', '/probe', headers={'Host':'handoff.example.test'})
+                        response = client.getresponse()
+                        if response.status == 200 and response.read() == marker:
+                            break
+                    except OSError:
+                        pass
+                    finally:
+                        client.close()
+                time.sleep(.1)
+            else:
+                raise AssertionError('unexpected managed listener state')
+            check('managed handoff: site bytes and HTTP body verified' if present else
+                  'managed handoff: withdrawal, listener closed, site content preserved')
+        runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients'](password, verify_client)
     subprocess.run(['systemctl', 'stop', 'nginx.service'], check=True, timeout=25)
     anchor.unlink()
     (folder/'sites.json').unlink()
@@ -458,7 +489,7 @@ server {
     link.unlink()
     (root/'nginx.conf').write_text((root/'nginx.conf').read_text().replace('  include /etc/nginx/sites-enabled/*;\n',''))
     verify_publications(root, site)
-    if Path('/opt/nginx-publication-interrupt').exists():
+    if Path('/opt/nginx-publication-interrupt').exists() or Path('/opt/nginx-publication-clients').exists():
         return
     target = root/'conf.d/site.conf'
     target.write_bytes(original)

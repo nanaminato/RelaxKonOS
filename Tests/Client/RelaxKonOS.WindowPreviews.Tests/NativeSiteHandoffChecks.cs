@@ -2,6 +2,7 @@ using System.Net;
 using System.Reflection;
 using Avalonia.Threading;
 using RelaxKonOS.AppSDK;
+using RelaxKonOS.Client.Apps.WebServers;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.Client.Services.AppPermissions;
 using RelaxKonOS.Client.Services.Auth;
@@ -13,9 +14,9 @@ using RelaxKonOS.Protocol.WebServers;
 
 internal static class NativeSiteHandoffChecks
 {
-    internal static int Run(string address)
+    internal static int Run(string address, bool publication)
     {
-        var task = RunAsync(address);
+        var task = RunAsync(address, publication);
         while (!task.IsCompleted)
         {
             Dispatcher.UIThread.RunJobs();
@@ -24,7 +25,7 @@ internal static class NativeSiteHandoffChecks
         return task.GetAwaiter().GetResult();
     }
 
-    private static async Task<int> RunAsync(string address)
+    private static async Task<int> RunAsync(string address, bool publication)
     {
         string phase = "setup";
         try
@@ -46,6 +47,45 @@ internal static class NativeSiteHandoffChecks
             permissions.Granted.Add(AppPermissions.ServerWebServersRead);
             permissions.Granted.Add(AppPermissions.ServerWebServersManage);
             var memory = new UsageMemoryStore(Path.Combine(Path.GetTempPath(), $"nginx-{Guid.NewGuid():N}.json"));
+            if (publication)
+            {
+                phase = "managed discovery";
+                IServerWebServers managed = new ServerWebServersCapability(app, permissions, new ExternalServerConnection(memory.Capture(session)),
+                    new RemoteWebServerClient(http, session), new HostElevationBroker(http, session, null!, memory));
+                var server = (await managed.DiscoverAsync(ct)).Single().Id;
+                var records = await managed.ListPublicationsAsync(server, ct);
+                if (records is not { Revision: not null, PendingOperationId: null, Records.Count: 0 }) return 72;
+                phase = "managed preview";
+                var definition = new UpsertWebServerSiteRequest("handoff", "Handoff", [new("handoff.example.test", 18085)], "/var/www/site");
+                var create = new NginxPublicationIntent(records.Revision, definition, null, null);
+                var review = await managed.PreviewPublicationAsync(server, create, ct);
+                if (review == null || review.OperationId == Guid.Empty || review.SiteId != definition.Id ||
+                    review.Withdraw || review.GrantReadAccess || review.ExpectedRevision != records.Revision) return 73;
+                phase = "managed commit";
+                var published = await managed.CommitPublicationAsync(server, new(create, review, true), ct);
+                if (published is not { Record: { } saved, Withdrawn: false } || published.OperationId != review.OperationId ||
+                    saved.Id != definition.Id || saved.ServerId != server) return 74;
+                phase = "managed receipt";
+                var expected = new NginxPublicationReceipt(review.OperationId, "committed", false, saved.UpdatedAt);
+                if (await managed.GetPublicationReceiptAsync(server, review.OperationId, ct) != expected) return 75;
+                Console.WriteLine($"verified {review.OperationId:D}");
+                Console.Out.Flush();
+                phase = "wait for managed withdrawal";
+                if (!Guid.TryParseExact(await Console.In.ReadLineAsync(ct), "D", out var removed) || removed == review.OperationId) return 76;
+                phase = "managed observer";
+                var after = await managed.ListPublicationsAsync(server, ct);
+                if (after is not { Revision: not null, PendingOperationId: null, Records.Count: 0 }
+                    || await managed.GetPublicationReceiptAsync(server, review.OperationId, ct) != expected ||
+                    await managed.GetPublicationReceiptAsync(server, removed, ct) != new NginxPublicationReceipt(removed, "committed", true, null))
+                    return 77;
+                try { await managed.PreviewPublicationAsync(server, create with { ExpectedRevision = after.Revision }, ct); return 78; }
+                catch (WebServerApiException error) when (error.StatusCode == HttpStatusCode.Forbidden) { }
+                await session.LogoutAsync(ct);
+                try { await managed.GetPublicationReceiptAsync(server, removed, ct); return 79; }
+                catch (Exception error) when (error is UnauthorizedAccessException or InvalidOperationException) { }
+                Console.WriteLine("PASS desktop observed Android withdrawal, both receipts, preview forbidden and logout invalidated access");
+                return 0;
+            }
             var api = new NativeWebSitesCapability(app, permissions, new ExternalServerConnection(memory.Capture(session)),
                 http, new HostElevationBroker(http, session, null!, memory),
                 DispatchProxy.Create<IServerFiles, NativeSitePickerFixture>(),

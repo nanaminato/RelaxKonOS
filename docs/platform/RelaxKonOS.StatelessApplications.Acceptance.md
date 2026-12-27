@@ -2159,7 +2159,7 @@ Windows 11 Home 虚拟机，从没有预装服务、Nginx 和普通共享的环�
 
 ### 客户端和未验范围
 
-本机服务端 `--nginx-native-only` 验证回执主体与实例隔离、重启、重复提交拒绝、未决阻止清空和矛盾台账拒绝。桌面端 `--websites-only` 通过，包括拒绝不回查、丢失撤回响应后核对同编号与最新列表。Android 三组共 18 项单测通过，设备测试编译成功。此处未使用客户端连接实机执行受管发布。WindowsSystem 与 WindowsUser 此轮未测，个人版仍需非管理员桌面 UAC。
+本机服务端 `--nginx-native-only` 验证回执主体与实例隔离、重启、重复提交拒绝、未决阻止清空和矛盾台账拒绝。桌面端 `--websites-only` 通过，包括拒绝不回查、丢失撤回响应后核对同编号与最新列表。Android 三组共 18 项单测通过，设备测试编译成功。双端连接 LinuxSystem 的验收见下节。WindowsSystem 与 WindowsUser 此轮未测，个人版仍需非管理员桌面 UAC。
 
 本机 `artifacts` 复核文件如下。
 
@@ -2172,3 +2172,23 @@ Windows 11 Home 虚拟机，从没有预装服务、Nginx 和普通共享的环�
 | native233.log | `896c8f38519dc2a2140c269fe3e973cdc5d114a85444d912e0a0e123988e2dca` |
 | desktop233.log | `939370f0ee538626f6f0c3ac01fa609e1a976816e683510c9ad16a0ab3f22329` |
 | android233.log | `0bfbfb475f612c9f74b6d2e4e3525eec1d3e85ce4639101ed914c2e5919effdd` |
+
+### 233 版客户端交接复验
+
+两次使用上述 Linux 包在 Ubuntu 独立 systemd 环境启动，分别执行 `nginx publication-clients` 和 `nginx clients`。测试目录仅允许 SSH 操作账户访问。[本地驱动](../../Tests/Server/drive_nginx_handoff.py)连接[私有套接字](../../Tests/Server/nginx_client_handoff.py)。桌面和 Android 通过不同的 PAM 登录访问同一临时账号。两次验收前后宿主原服务 PID 不变。
+
+| 场景 | 桌面端发起 | Android 接管 | 原会话及服务端核实 |
+| --- | --- | --- | --- |
+| 受管站点 | [桌面能力接口](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/NativeSiteHandoffChecks.cs)以 `--nginx-live-publication` 评审和创建 `handoff`，回执 `f0f7ac92-8f65-4ebe-8c47-0867e43c014c` | [Android 设备测试](../../Client/RelaxKonOS.Client.Android/app/src/androidTest/java/app/relaxkonos/mobile/ui/manage/websites/NativeNginxHandoffTest.kt)核对创建回执与站点时间，按原修订评审撤回，回执 `c1db15c3-3b20-49ed-bd7e-a64cae8cd05e`，本地待办已清除 | 桌面读到两份回执和空清单，评审被拒，注销后原能力失效。独立检查创建时的文件、HTTP 200 和随机正文。撤回后再次核对无站点配置、18085 端口关闭、内容保留 |
+| 原生 TLS | `--nginx-live-handoff` 切换证书 `0823b09e-bcf6-4842-8bbb-2efac5f991f5`，切换端口 `850d812d-5363-41ae-a780-4c7d0b5accaa` | 查询桌面两份回执，在 Compose 界面确认切回原证书和端口 | 桌面仍可读，旧确认和新评审均无权写入。三个阶段各检查相同主进程、精确配置字节及六组 TLS 路由 |
+
+使用只读 API 36 模拟器与独立包名 `app.relaxkonos.mobile.statelesscheck`。受管场景调用生产仓库和 HTTP 客户端，桌面使用测试权限提供器。未覆盖实体 Android、受管发布的完整界面点击、交互式提权或异机账号迁移。本轮结束已关闭模拟器。
+
+| 本机文件 | SHA-256 |
+| --- | --- |
+| cross233-1.log | `6343adf503975decd1bbd3933eaef7baa3f457145b74aed80511ddcf7cbea467` |
+| nativecross233-1.log | `b0e822d15b125c47ec59d68e8141d59ec50090dae18123c6f77c094bb1a3e06c` |
+| desktopH233.log | `939370f0ee538626f6f0c3ac01fa609e1a976816e683510c9ad16a0ab3f22329` |
+| apk233.log | `c835a2500f942c19a3db0d6a9211360abf69333d5596e838f67b696c2f557806` |
+| app-debug.apk | `4ae80c9e13e23e96547e7d32017780ee1d3bdf07d61e9cf338dc6493d059397a` |
+| app-debug-androidTest.apk | `c2a0151fc10fee202bbcf68af9d2648ede59cacaf8a156fb4127fc663d6e89ff` |

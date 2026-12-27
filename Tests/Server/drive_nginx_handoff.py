@@ -28,7 +28,7 @@ with socket.socket(socket.AF_UNIX) as stream:
 """
 
 
-def exercise(ssh, root, desktop, adb, device):
+def exercise(ssh, root, desktop, adb, device, *, publication=False):
     if not re.fullmatch(r'/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+', root):
         raise ValueError('Invalid private fixture directory')
     if not re.fullmatch(r'emulator-[0-9]+', device):
@@ -73,7 +73,8 @@ def exercise(ssh, root, desktop, adb, device):
                 secret = login.read()
             sftp.remove(root + '/login')
             assert re.fullmatch(b'[0-9a-f]{64}', secret)
-            with subprocess.Popen([str(desktop), '--nginx-live-handoff', 'http://127.0.0.1:' + port + '/'],
+            scenario = '--nginx-live-publication' if publication else '--nginx-live-handoff'
+            with subprocess.Popen([str(desktop), scenario, 'http://127.0.0.1:' + port + '/'],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
                 try:
                     proc.stdin.write(secret + b'\n')
@@ -83,20 +84,19 @@ def exercise(ssh, root, desktop, adb, device):
                         # The client only reports the failed step and exception type.
                         error = proc.stderr.read(200).decode(errors='replace')
                         raise RuntimeError(error if re.fullmatch(r'Failed at [a-z ]+ \([A-Za-z]+\)\s*', error) else 'Desktop failed')
-                    _, operation_id, certificate_id = line.split()
-                    operation = str(uuid.UUID(operation_id.decode())).encode()
-                    certificate = str(uuid.UUID(certificate_id.decode())).encode()
-                    assert certificate != operation
+                    ids = [str(uuid.UUID(value.decode())).encode() for value in line.split()[1:]]
+                    assert len(ids) == len(set(ids)) == (1 if publication else 2)
                     verify('desktop')
-                    print('PASS desktop verified port', operation.decode(), 'and certificate', certificate.decode(), flush=True)
+                    print('PASS desktop verified ' + ('publication' if publication else 'port and certificate'),
+                          *(i.decode() for i in ids), flush=True)
                     def shell(command, data=None):
                         return subprocess.run([str(adb), '-s', device, 'shell', '-T', command], input=data,
                                               capture_output=True, check=True, timeout=115).stdout
                     shell("run-as " + package + " sh -c 'umask 077; mkdir -p files; cat > files/nginx-handoff'",
-                          secret + b'\n' + operation + b'\n' + certificate + b'\n')
+                          b'\n'.join([secret, *ids]) + b'\n')
                     del secret
                     result = shell('am instrument -w -e class app.relaxkonos.mobile.ui.manage.websites.NativeNginxHandoffTest'
-                                   ' -e nginxHandoffPort ' + port + ' ' + package + '.test/androidx.test.runner.AndroidJUnitRunner')
+                                   ' -e nginxPublication ' + str(publication).lower() + ' -e nginxHandoffPort ' + port + ' ' + package + '.test/androidx.test.runner.AndroidJUnitRunner')
                     if b'OK (1 test)' not in result:
                         for row in result.decode(errors='replace').splitlines():
                             row = row.strip()
@@ -105,8 +105,16 @@ def exercise(ssh, root, desktop, adb, device):
                                 print(row[:160], flush=True)
                         raise RuntimeError('Android handoff failed')
                     verify('android')
-                    print('PASS Android PAM, both desktop receipts, Compose certificate and port changes and TLS checks', flush=True)
-                    output, error = proc.communicate(b'handoff\n', timeout=45)
+                    if publication:
+                        result = shell("run-as " + package + " cat files/nginx-withdrawal")
+                        withdrawal = str(uuid.UUID(result.decode())).encode()
+                        assert withdrawal not in ids
+                        print('PASS Android PAM, desktop receipt and managed withdrawal', withdrawal.decode(), flush=True)
+                        response = withdrawal
+                    else:
+                        print('PASS Android PAM, both desktop receipts, Compose certificate and port changes and TLS checks', flush=True)
+                        response = b'handoff'
+                    output, error = proc.communicate(response + b'\n', timeout=45)
                     if proc.returncode or not output.startswith(b'PASS desktop observed'):
                         raise RuntimeError('Desktop observer check failed, exit ' + str(proc.returncode))
                     print(output.decode().strip(), flush=True)
