@@ -1,7 +1,7 @@
 #!/bin/bash
 # Requires root on Ubuntu. Run only the supplied release in a disposable private boot.
 set -euo pipefail
-[[ $# == 3 || ( $# == 4 && $4 == --recovery-roles ) || ( $# == 5 && ( $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --samba ) ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --guardian-mismatch ) ) ]] || exit 64
+[[ $# == 3 || ( $# == 4 && $4 == --recovery-roles ) || ( $# == 5 && ( $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --samba ) ) || ( $# == 7 && $4 == --managed-expiry ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --guardian-mismatch ) ) ]] || exit 64
 nspawn=$(realpath -- "$1")
 bundle=$(realpath -- "$2")
 [[ $(id -u) == 0 && -x $nspawn && -f $bundle && $3 =~ ^[0-9a-f]{64}$ ]]
@@ -78,6 +78,13 @@ elif [[ ${4:-} == --managed-expiry ]]; then
     echo 'auth required pam_unix.so' >"$root/etc/pam.d/common-auth"
     echo 'account required pam_unix.so' >"$root/etc/pam.d/common-account"
     echo 'password required pam_unix.so' >"$root/etc/pam.d/chpasswd"
+    if [[ $# == 7 ]]; then
+        clients=$(realpath -e -- "$7")
+        [[ $clients =~ ^/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+$ ]]
+        [[ $(stat -c '%u:%a' "$clients") == "$SUDO_UID:700" ]]
+        cp "$(dirname "$0")/nginx_client_handoff.py" "$root/opt/"
+        capabilities+=("--bind=$clients:/opt/nginx-clients")
+    fi
     success='PASS independent managed expiry'
 else
     if [[ ${4:-} == --recovery-roles || ${4:-} == --certificate-transfer || ${4:-} == --certificate-import ]]; then

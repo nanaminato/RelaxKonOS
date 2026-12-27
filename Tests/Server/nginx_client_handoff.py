@@ -10,7 +10,7 @@ import time
 
 class CoreStream(socketserver.BaseRequestHandler):
     def handle(self):
-        with socket.create_connection(('127.0.0.1', 15514), timeout=10) as core:
+        with socket.create_connection(('127.0.0.1', self.server.core_port), timeout=10) as core:
             self.request.settimeout(30)
             while True:
                 readable, _, _ = select.select([self.request, core], [], [], 90)
@@ -23,7 +23,8 @@ class CoreStream(socketserver.BaseRequestHandler):
                     (core if source is self.request else self.request).sendall(data)
 
 
-def verify_clients(secret, verify):
+def verify_clients(secret, verify, *, core_port=15514):
+    assert core_port in (15514, 5000)
     # Only the SSH operator can reach this directory. Never listen on a host network interface.
     root = Path('/opt/nginx-clients')
     owner = root.stat()
@@ -38,6 +39,7 @@ def verify_clients(secret, verify):
     finally:
         os.umask(previous)
     with listener as relay:
+        relay.core_port = core_port
         relay.daemon_threads = True
         os.chown(endpoint, owner.st_uid, owner.st_gid, follow_symlinks=False)
         threading.Thread(target=relay.serve_forever, daemon=True).start()

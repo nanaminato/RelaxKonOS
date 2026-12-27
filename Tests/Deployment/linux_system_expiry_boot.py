@@ -50,7 +50,7 @@ assert b'proxy-expiry-worker' in Path(f'/proc/{worker}/cmdline').read_bytes().sp
 assert Path(f'/proc/{worker}').stat().st_uid != 0
 print('PASS installed release, Core stopped, production Helper and non-root worker active')
 assert 'rktest:!:' in Path('/etc/shadow').read_text()
-password = secrets.token_urlsafe(32)
+password = secrets.token_hex(32)
 run('chpasswd', private_input='rktest:' + password + '\n')
 for line in run(fixture, 'runtime-proxy-offline-expiry', 'run', timeout=155, private_input=password + '\n').splitlines():
     if line.startswith('PASS '):

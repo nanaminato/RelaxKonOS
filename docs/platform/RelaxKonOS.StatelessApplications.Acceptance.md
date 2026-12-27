@@ -193,7 +193,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | B | Squid | Ubuntu [隔离解析与真实流量](../../Tests/Server/run-squid-isolated-linux.sh) 200、403、407。LinuxUser 未登录 401，登录后 403。隔离进程重载、补偿和两处中断已验。34 版真实 PAM、Helper、systemd 重载、密钥缺失与三种回执重开通过。断电恢复待验 |
 | B | Tunnels | Ubuntu systemd 临时实例的真实 Helper IPC、服务换代与 A/B 流量切换通过。44 版已验真实 FRP 独立流量、显式卸载、保留配置和中断重试。46 版已验按实例授权、绑定和撤销。48 版验回环端口受审切换、补偿及 Core 强停回查。Windows SCM、外部后端与 Helper 掉电恢复待验 |
 | C | ProxyManager | 226 版 Linux 两模式和 Windows 系统版均验证无待处理草稿时仍保留订阅行。222 版 LinuxSystem 与 WindowsSystem 均通过两份停用草稿跨时段双向交接。26 版系统服务已验缺密钥拒绝，双宿主已验加密订阅定义恢复与同源凭据重绑。195 版两组独立身份及密钥通过离线转交和回环 HTTP 导入。196 轮 Windows 到 Ubuntu 系统版跨机实测通过，重启后重新登录并导出相同定义。桌面和 Android 已接入加密文件备份和恢复，43 版已验 Linux 系统版停服定时任务、在线接回及去重。平板已通过系统选择器和直连恢复，使用合成登录，桌面原生选择器待验 |
-| C | ProxyServer | 19 版 LinuxSystem 独立执行器和回环流量通过，20 版旧业务状态回放被拒。21、22 版 WindowsSystem 独立执行器持续运行、解密重建索引、Helper 读取与卸载保护通过。65、237 版 LinuxSystem 已通过真实 Helper、受管到期发布及 Core 接回。237 版另验双调度停机跨过期限、索引丢失后独立补执行。237 版 WindowsSystem 通过受管到期发布、三次回环 TLS 握手及 Core 接回。238 版 LinuxSystem 通过两次登录的控制权交接、导出和手动重启后授权转发。Windows 按凭据转发和跨机恢复待验 |
+| C | ProxyServer | 19 版 LinuxSystem 独立执行器和回环流量通过，20 版旧业务状态回放被拒。21、22 版 WindowsSystem 独立执行器持续运行、解密重建索引、Helper 读取与卸载保护通过。65、237 版 LinuxSystem 已通过真实 Helper、受管到期发布及 Core 接回。237 版另验双调度停机跨过期限、索引丢失后独立补执行。237 版 WindowsSystem 通过受管到期发布、三次回环 TLS 握手及 Core 接回。238 版 LinuxSystem 通过两次登录及桌面 SDK 与 Android 模拟器的控制权交接、回执互查、导出和手动重启后授权转发。Windows 按凭据转发和跨机恢复待验 |
 | C | Certificates | 229 版 Linux 系统版已验同一扫描双向交接、缺回执阻断与私有 CA 换发。Windows 系统版 229 已验空扫描双向交接。18 版材料校验和私有 CA 续期中断恢复通过。27 版 Linux 系统版内置模块已验停服独立续期和重复触发。130、136 版 Linux 系统版已验叶证书与 ACME 账户密钥恢复，Windows 系统版已验停服续期和 Kestrel、受管 Nginx 接回。210 版 LinuxSystem → WindowsSystem 自签证书加密转交和删除后重放保护通过。211 轮 WindowsSystem → LinuxSystem 私有 ACME 链转交、PAM 授权换证、重启握手通过。未转交账户，跨机撤销需人工复核 |
 | C | ApplicationDeployments | 230 版 Linux 两模式和 Windows 系统版已验已登记的自定义部署根在清空前受保护。226 版 Linux 两模式和 Windows 系统版验证默认部署目录单独阻止清空。Ubuntu 已验独立加密描述符、空目录重建、原端口回滚和误删保护。25 版安装服务已验授权与缺密钥拒绝。桌面和 Android 已接入文件恢复。205 轮平板直连 Ubuntu 已验同宿主密文恢复与容器接回。含卷、秘密及外部站点的接回待验 |
 | C | ProcessGuardian | LinuxUser 的 HTTP 提交与重复任务 ID、IPC 心跳、跨停服脚本完成、重启复用同一执行者通过。09 和 Windows 临时 Agent 还通过了断开后并发读取。WindowsSystem 已验证服务生命周期和 Server 自动重启。201 版 Ubuntu 个人版验证控制权交接后的管理拒绝和注销后日志协商拒绝。15 实测 LinuxUser 加密定义恢复，桌面权限撤回、取消、超限与回查通过。Android 通过本地 HTTP 契约、文件上限、切换登录和回执丢失保护测试。203 轮平板直连两套 Windows Agent 已验密文恢复和停用回读。桌面原生文件选择器和跨机身份待验 |
@@ -2341,3 +2341,13 @@ Windows 11 Home x64 隔离虚拟机，生产修复 `1b9bde8dd`。Core 与到期�
 ## 入站代理桌面传输复核
 
 Windows 本机运行 `dotnet run --project Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-restore -- --proxy-only`。桌面生产 HTTP 处理器关闭自动重定向。[传输回归](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/ProxyServerTransportChecks.cs)用测试处理器验证 307 跳转、其他地址返回的成功响应、导出期间主机变更均被拒绝。类型化路由、幂等键、SDK 读写和导出权限、会话取消及三语标签也通过。测试没有连接 238 版宿主或真实重定向站点。日志 `proxy-desktop247.log` 的 SHA-256 为 `15ef67912ce904641f92b7b6ab5765e2876b5df3caf8a5bb07235e32343ddab7`。
+
+## 238 版入站代理跨端交接
+
+复用[238 版 Linux 系统版安装及工具包](#238-版-linux-系统版入站代理登录与手动启停)。使用生产 Core、专用到期进程、Helper 和受管 sing-box。临时授权和初始修订由测试程序预置，服务端仍位于无默认路由的私有启动环境。宿主服务 PID 保持不变。
+
+- 复验时把 [Unix 套接字转发脚本](../../Tests/Server/nginx_client_handoff.py) 放在私有启动脚本同目录。为 SSH 操作者创建仅该用户可访问的空目录 `/var/tmp/rk-nginx-clients.XXXXXXXX`，作为 `--managed-expiry` 场景最后一个附加参数。准备就绪后经 [SSH 驱动](../../Tests/Server/drive_nginx_handoff.py) 的 `exercise(..., proxy=True)` 运行 [Windows 桌面 SDK](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/ProxyServerHandoffChecks.cs) 和 [Android 模拟器](../../Client/RelaxKonOS.Client.Android/docs/features/ProxyServer.md#238-版跨端复验)。连接只在本地回环和私有套接字上转发。
+- 首轮桌面成功重启，Android 已读到桌面回执但读取快照失败。修复客户端快照路径后在全新实例通过。桌面成功导出有效授权，两份过期授权均被拒。桌面重启操作号为 `388f55e3-2bd0-476e-9800-422c0935bb13`。Android 登录后确认桌面操作成功，检查三份授权后提交重启 `23c7b06e-9d1b-46fe-8de0-a30abbbe4a5a`。桌面读回该操作成功，尝试导出和重启均返回 403。此交接段 systemd 主进程号先后改变两次，拒绝旧控制端操作时保持不变。
+- 随后继续运行登录、幂等启停、刷新与注销检查和真实 VLESS/TLS 流量验证。两份失效授权均不能访问测试源，另一份仍可转发。桌面使用 SDK 与传输客户端，未操作用户窗口。没有在此场景验证 Windows 服务端或个人版。
+
+首轮 `proxycross238-2.log`、复验 `proxycross238-3.log`、桌面专项回归 `proxy-desktop248.log` 的 SHA-256 分别为 `4f3419e4ff43d7881b9ed08c00177d1913f5919f94cc921aa6f789ca16940567`、`b2fa07e68bc4db035366832e096780f79cf04582c84985f660bff7a342a1d0eb`、`5cc44ff00f60b4f4729a819c48b3d01471b657a3be75dd8c6e5b98442897c0b6`。

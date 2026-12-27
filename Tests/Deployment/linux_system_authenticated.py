@@ -109,6 +109,19 @@ if sys.argv[3:] == ["--proxy-activation"]:
     assert Path('/opt/expiry-private-boot').is_file() and user == 'rktest'
     actions = "proxy-server/runtime/actions/"
     api(actions + "restart", method="POST", expected=401)
+    if Path("/opt/nginx-clients").is_dir():
+        import runpy
+        verify_clients = runpy.run_path("/opt/nginx_client_handoff.py")["verify_clients"]
+
+        def runtime_pid():
+            return int(subprocess.check_output(["systemctl", "show", "relaxkonos-sing-box", "-p", "MainPID", "--value"]))
+
+        processes = [runtime_pid()]
+        def verify_restart(_):
+            processes.append(runtime_pid())
+        verify_clients(password, verify_restart, core_port=5000)
+        assert all(processes) and len(set(processes[:3])) == 3 and processes[2] == processes[3]
+        print("PASS desktop and Android independently restarted sing-box, former controller left process unchanged")
     session = sign_in("Expiry activation")
     token = session["accessToken"]
     credentials = api("proxy-server/credentials")

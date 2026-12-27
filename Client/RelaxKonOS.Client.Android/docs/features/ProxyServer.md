@@ -45,3 +45,11 @@
 统计与流量日志在当前构建为「不支持」，界面显示该结论而不显示数字或零值；手机不做本地 VPN/TUN，不签发证书，也不管理宿主机防火墙。
 
 订阅链接本身就是凭据：token 只显示一次，截屏、日志与工单中都不应出现。验证应覆盖入站五种预设与修订冲突、删除确认、二维码解码和秘密清除、受管运行时上的安装与升级、同版本修复、回滚、保留／删除数据卸载、目录失效及外部实例保护、发布与回滚、凭据轮换后的连接中断、到期凭据在发布前被拒、订阅撤销后匿名下载失败、观察者无写入入口、断网后不重复变更，以及三语与窄屏/平板布局。实现与文档不代表这些真机验证已执行。
+
+## 238 版跨端复验
+
+早期控制端交接在读取桌面重启回执后，Android 读取入站快照失败。生产网关修复于 `fe5b72c86`。本机 `:app:testDebugUnitTest --tests '*ProxyServer*'` 通过 18 项，包含回环 HTTP 验证配置读取路径、认证头及单次请求。构建使用 `:app:assembleDebug :app:assembleDebugAndroidTest -PrelaxkonIsolatedReview=true`。本轮日志 `apk249.log` 的 SHA-256 为 `df4d98537aec1574d15f98a0a93654aa89fc7d9c6bce49c0d2594248d6a5621b`。
+
+[交接测试](../../app/src/androidTest/java/app/relaxkonos/mobile/ui/manage/proxyserver/ProxyServerHandoffTest.kt)在 `Medium_Phone_2` 模拟器使用隔离包 `app.relaxkonos.mobile.statelesscheck` 登录真实 Ubuntu 私有实例，通过生产仓库读取桌面操作、快照和三份授权。仅有效授权成功导出。重启完成后只把操作号交给桌面，口令通过应用私有目录临时传递，读入即移除文件。测试驱动和服务端证据见[跨端复验](../../../../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#238-版入站代理跨端交接)。未覆盖实体设备界面点击及二维码展示。
+
+本轮应用和测试 APK 的 SHA-256 分别为 `135813cce520d3a11124ea7efe40e1ddc8fa5e7e9cfb14a79079afa98ac0b380`、`d414c3e888ee24ecf6f86be35fe9792e31f6fd9eb70219cc52536f097707d1a5`。
