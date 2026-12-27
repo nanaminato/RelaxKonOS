@@ -70,9 +70,14 @@ class NativeNginxHttpTest {
         for (bad in listOf("18084", "01805", "1023", "65536", "-1080", "0.0.0.0:18085", "１２３４")) {
             assertFalse(target.valid(bad))
         }
-        for (malformed in listOf(payload.replace("127.0.0.1:", "0.0.0.0:"),
-                payload.replace(""""isIncluded":false""", """"isIncluded":true"""),
-                payload.replace(""""explicitTls":false""", """"explicitTls":true"""))) {
+        val tls = payload.replace(""""explicitTls":false""", """"explicitTls":true""")
+        val https = NativeNginxWire.sites(tls).rows.single()
+        assertTrue(https.explicitTls)
+        assertEquals(target, https.targets.single())
+        for (malformed in listOf(payload, tls).flatMap { row -> listOf(
+                row.replace("127.0.0.1:", "0.0.0.0:"),
+                row.replace(""""isIncluded":false""", """"isIncluded":true"""),
+                row.replace(""""isInherited":false""", """"isInherited":true""")) }) {
             assertThrows(IllegalArgumentException::class.java) { NativeNginxWire.sites(malformed) }
         }
         roundTrip(NginxFieldIntent("ni_$id", target, "18085"), "listenPort", "ListenPort")

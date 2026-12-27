@@ -157,7 +157,7 @@ internal object NativeNginxWire {
                 require(field.get("isIncluded") == false && field.get("isInherited") == false)
                 val before = requireNotNull(displayed.single())
                 if (kind == NginxField.ListenPort) {
-                    require(!tls && before.startsWith("127.0.0.1:") && NginxFieldTarget.validPort(before.substringAfter(':')))
+                    require(before.startsWith("127.0.0.1:") && NginxFieldTarget.validPort(before.substringAfter(':')))
                 }
                 targets += NginxFieldTarget(requireNotNull(revision), row.ref("siteRef","ns_"),
                     field.ref("fieldRef","nf_"), kind, before)

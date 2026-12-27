@@ -33,9 +33,10 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
         if (instanceRef == "rename-only")
             snapshot = snapshot with { CreateTargetRef = null, Items = [snapshot.Items.Single() with
                 { Actions = [new("previewName", ActionAvailability.Allowed, null)] }] };
-        if (instanceRef == "port-only")
+        if (instanceRef is "port-only" or "tls-port-only")
             snapshot = snapshot with { CreateTargetRef = null, Items = [snapshot.Items.Single() with
-                { Listeners = [new("nf_" + new string('b', 64), "127.0.0.1:18084", false, false)],
+                { ExplicitTls = instanceRef == "tls-port-only",
+                    Listeners = [new("nf_" + new string('b', 64), "127.0.0.1:18084", false, false)],
                     Actions = [new("previewPort", ActionAvailability.Allowed, null)] }] };
         return Task.FromResult(snapshot);
     }
@@ -101,9 +102,11 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
         var allowed = true;
         var language = CurrentNginxChecks.Language;
         var restricted = new NativeSiteEditorChecks();
+        foreach (var instance in new[] { "port-only", "tls-port-only" })
         using (var ports = new NativeSitesViewModel(language, () => true, () => allowed, restricted, _clock))
         {
-            ports.SelectAsync("port-only").GetAwaiter().GetResult();
+            ports.SelectAsync(instance).GetAwaiter().GetResult();
+            Assert(ports.Rows.Single().ExplicitTls == (instance == "tls-port-only"), "TLS indicator lost.");
             var portEditor = ports.Editor!;
             Assert(portEditor.Options is [{ Field: SiteFieldKind.ListenPort }], "Port scope exposed other controls.");
             portEditor.Selected = portEditor.Options.Single();
