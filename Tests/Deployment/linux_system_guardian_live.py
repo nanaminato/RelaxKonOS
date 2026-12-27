@@ -148,37 +148,124 @@ def verify_boot_recovery():
             return db.execute("SELECT task,executor,previous,generation,run,pid,boot FROM supervisor,runs "
                               "WHERE workload=? AND state='running' AND executor=observed", (key,)).fetchone()
 
-    for _ in range(150):
-        current = snapshot()
-        if current and current[6] == boot and request('logs', workloadId=key)['logs']:
-            break
-        time.sleep(.1)
-    else:
-        raise AssertionError('No healthy workload for this boot')
-    # The Agent owns runuser. The unprivileged Python workload is its child.
-    assert Path(f'/proc/{current[5]}/exe').samefile('/usr/sbin/runuser')
-    child = int(launches.read_text().splitlines()[-1])
-    status = Path(f'/proc/{child}/status').read_text()
-    assert re.search(rf'^PPid:\s+{current[5]}$', status, re.M)
-    assert re.search(r'^Uid:\s+1100\s+1100\s+1100\s+1100$', status, re.M)
-    assert Path(f'/proc/{child}/cmdline').read_bytes().split(b'\0')[:2] == [b'/usr/bin/python3', b'-c']
-    if phase == 'first':
-        assert launches.read_text().splitlines() == [str(child)]
+    def active_run():
+        for _ in range(150):
+            current = snapshot()
+            if current and current[6] == boot and request('logs', workloadId=key)['logs']:
+                break
+            time.sleep(.1)
+        else:
+            raise AssertionError('No healthy workload for this boot')
+        # The Agent owns runuser. The unprivileged Python workload is its child.
+        assert Path(f'/proc/{current[5]}/exe').samefile('/usr/sbin/runuser')
+        child = int(launches.read_text().splitlines()[-1])
+        status = Path(f'/proc/{child}/status').read_text()
+        assert re.search(rf'^PPid:\s+{current[5]}$', status, re.M)
+        assert re.search(r'^Uid:\s+1100\s+1100\s+1100\s+1100$', status, re.M)
+        assert Path(f'/proc/{child}/cmdline').read_bytes().split(b'\0')[:2] == [b'/usr/bin/python3', b'-c']
+        return current, child
+
+    def interrupt():
         subprocess.run(['systemctl', 'kill', '--kill-who=all', '--signal=SIGKILL', unit], check=True)
         for _ in range(100):
-            if not pid('guardian') and not Path(f'/proc/{current[5]}').exists():
+            if not pid('guardian') and all(not Path(f'/proc/{p}').exists() for p in (current[5], child)):
                 break
             time.sleep(.1)
         assert not pid('guardian') and not Path(f'/proc/{current[5]}').exists() and snapshot() == current
         assert not Path(f'/proc/{child}').exists()
-        evidence.write_text(json.dumps([identity, [*current, child]]))
+
+    def offline(*args, code=0):
+        # Ambient values must not redirect offline maintenance or supply its key.
+        settings = {'RELAXKONOS_GUARDIAN_DATA_DIR': '/opt/unused-guardian',
+                    'RELAXKONOS_GUARDIAN_SHARED_SECRET': 'unused'}
+        result = subprocess.run([guardian/'program/RelaxKonOS.Guardian.Agent', *args],
+                                env=settings, capture_output=True, timeout=20)
+        assert not Path('/opt/unused-guardian').exists()
+        assert secret.encode() not in result.stdout + result.stderr
+        assert result.returncode == code, (args[0], result.returncode, result.stderr[-160:])
+        if not code:
+            return json.loads(result.stdout)
+        assert not result.stdout
+
+    current, child = active_run()
+    if phase == 'first':
+        assert launches.read_text().splitlines() == [str(child)]
+        inspect = '--inspect-interrupted-workloads'
+        retire = '--retire-interrupted-workload'
+        confirm = '--verified-exit-and-effects'
+        run_id = current[4]
+        offline(retire, run_id, confirm, code=66)
+        assert snapshot() == current
+        interrupt()
+        reviewed = offline(inspect)
+        assert reviewed == [dict(workload=key, run=run_id, launcherPid=current[5], enabledOnBoot=True)]
+        offline(retire, run_id, code=64)
+        offline(retire, uuid.uuid4().hex, confirm, code=66)
+        with (guardian/('.run-'+run_id)).open('r+b') as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            offline(retire, run_id, confirm, code=66)
+        with sqlite3.connect(guardian/'workload-runs.db') as db:
+            proof, = db.execute('SELECT proof FROM runs WHERE run=?', (run_id,)).fetchone()
+            db.execute('UPDATE runs SET proof=zeroblob(32) WHERE run=?', (run_id,))
+            db.commit()
+            offline(retire, run_id, confirm, code=66)
+            db.execute('UPDATE runs SET proof=? WHERE run=?', (proof, run_id))
+        registration = guardian/'registration.sha256'
+        original = registration.read_bytes()
+        for index in (0, 65):
+            changed = bytearray(original)
+            changed[index] = ord('a') if changed[index] != ord('a') else ord('b')
+            try:
+                registration.write_bytes(changed)
+                offline(retire, run_id, confirm, code=66)
+            finally:
+                registration.write_bytes(original)
+        assert snapshot() == current and offline(inspect) == reviewed
+        print('PASS active service, missing confirmation, wrong run, held lock and altered proof blocked retirement')
+        print('PASS foreign environment ignored, mismatched settings and unit registration blocked retirement')
+        # Ensure automatic same-boot takeover does not replay a lost host.
+        subprocess.run(['systemctl', 'start', unit], check=True, timeout=45)
+        agent = pid('guardian')
+        request('start', expected='guardian.workload_unverified', workloadId=key)
+        with sqlite3.connect((guardian/'workload-runs.db').as_uri()+'?mode=ro', uri=True) as db:
+            replacement = db.execute('SELECT task,executor,previous,generation,run,pid,boot FROM supervisor,runs '
+                                     'WHERE workload=? AND state=?', (key, 'running')).fetchone()
+        assert replacement[0] == current[0] and replacement[2] == current[1] and replacement[3] == current[3]+1
+        assert replacement[4:] == current[4:] and launches.read_text().splitlines() == [str(child)]
+        print('PASS same boot takeover with no holder refused a duplicate launch', current[0], current[3], replacement[3])
+        current = replacement
+        subprocess.run(['systemctl', 'kill', '--kill-who=all', '--signal=SIGKILL', unit], check=True)
+        for _ in range(100):
+            if not pid('guardian'): break
+            time.sleep(.1)
+        assert not pid('guardian') and offline(inspect) == reviewed
+        assert offline(retire, run_id, confirm) == reviewed and not snapshot()
+        assert offline(inspect) == []
+        offline(retire, run_id, confirm, code=66)
+        with sqlite3.connect((guardian/'workload-runs.db').as_uri()+'?mode=ro', uri=True) as db:
+            assert db.execute('SELECT run,workload,boot,supervisor_task,generation,length(proof) FROM retirements'
+                              ).fetchall() == [(run_id,key,boot,current[0],current[3],32)]
+        assert not pid('guardian') and launches.read_text().splitlines() == [str(child)]
+        previous, first_child = current, child
+        subprocess.run(['systemctl', 'start', unit], check=True, timeout=45)
+        agent = pid('guardian')
+        current, child = active_run()
+        assert current[0] == previous[0] and current[2] == previous[1] and current[3] == previous[3]+1
+        assert current[4] != run_id and current[6] == previous[6]
+        request('start', workloadId=key)
+        time.sleep(1)
+        assert launches.read_text().splitlines() == [str(first_child), str(child)] and snapshot() == current
+        print('PASS verified same boot retirement, replay refused, single configured restart',
+              current[0], previous[3], current[3], run_id, current[4])
+        interrupt()
+        evidence.write_text(json.dumps([identity, [*current, child, first_child]]))
         print('PASS interrupted Guardian launch retained')
         return
     assert current[0] == prior[0] and current[2] == prior[1]
     assert current[3] == prior[3]+1 and current[4] != prior[4]
     request('start', workloadId=key)
     time.sleep(1)
-    assert launches.read_text().splitlines() == [str(prior[7]), str(child)] and snapshot() == current
+    assert launches.read_text().splitlines() == [str(prior[8]), str(prior[7]), str(child)] and snapshot() == current
     print('PASS new private boot, stable task, generation, single new run', current[0],
           prior[3], current[3], prior[4], current[4])
     request('delete', workloadId=key)

@@ -3432,3 +3432,24 @@ Linux 系统版使用独立 PID 和网络命名空间内的 systemd，软件包 
 | purge275-transfer2.log | `e9665a98bd71b00277702bcab9595585450653a32336ab5beb8ec68f3f4c6817` |
 | purge275-win-system2.log | `947312144deddad7f8223d55ccb4a425de340cdeae73944d81ee41a9e5d8dcae` |
 | purge275-win-clean.log | `446cd5cd94f672925d3d50ae8f3f3b4449dcbed63fafcfba3ad99e79e912a609` |
+
+### Guardian 长期负载 · 277 版同次开机结案与跨次开机恢复 · 2026-12-28
+
+[生产改动 cb11610c9](../../RelaxKonOS.Guardian.Agent/WorkloadReconciliation.cs) 涉及独立 Agent、托管进程和系统服务登记，在同一 Ubuntu 的私有启动环境安装完整 Linux 系统版，宿主服务保持运行。用 [启动程序](../../Tests/Deployment/linux_system_guardian_boot.sh) 的 `--guardian-reboot` 模式连续启动两次。[检查程序](../../Tests/Deployment/linux_system_guardian_live.py) 经专用 IPC 登记开机启动任务，分别检查降权启动器、普通用户 Python 子进程、输出、进程号和数据库中的运行号。
+
+- 276 版首次使用的传输脚本仍固定为旧包摘要，在传输前拒绝。改为本次包后，私有环境中 `systemd-run` 缺少系统总线，未运行到核查命令。改用受控进程环境验证退役和接回。277 版改为直接核对已安装的配置及服务文件摘要，另测调用环境污染、登记错误和自动换代。最终 Linux 包 SHA-256 为 `f34f085e5df3db8186ae82795e9f18e8da9efe4f22774af979c458c6b5afdb6d`。
+- Linux 系统版任务 `2b27afd27c29470a9d8d474df85e6b05` 第 1 代被整组强停。核实启动器和实际子进程均已消失。服务仍在线、未确认影响、错误运行号、运行锁占用、改写启动应答、环境文件与服务单元任一登记摘要偏移均未退役。命令忽略调用环境中的伪造数据目录与密钥。
+- 第 2 代仍在同次开机，拒绝再次启动，启动记录仍只有一条。停服后以原运行号 `233e2eb3f2e54b1aa7927fe58772637e` 确认退出和外部效果，核对同一任务、代次、开机标识及单条退役回执。重复确认被拒，命令没有启动进程。第 3 代按开机定义启动 `96247c72f2514e7ca255412e6c43323b`。重新整组强停，再以相同根目录启动，核对开机标识已变，第 4 代启动 `a001b9e5f2254d029aced3fd6a25deac`。每次重复请求均未派生额外进程。删除定义后六步清空计划 `uplan-dc10b4a53d194f8a81742fff380d09f6` 成功，宿主服务 PID 未变。
+- Windows 本机在临时目录运行独立 Agent，控制器强停后验证原 PID、创建时间、输出连续性、重复启动及删除。另通过 38 项 Guardian 回归。未在 Windows 系统服务或两种个人版执行人工退役。
+- 边界。只处理有可验证启动应答的 Linux 系统版长期负载，要求管理员另行核实控制组之外的工作及外部副作用。没有证明未知启动、整机断电、PID 复用或外部副作用可自动恢复。退役会删除该运行的日志，保留工作负载定义和退役回执。
+
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| guardian276-boot1.log | `09250b03c7bcdeb1655146e24eeeafcd1805fa5698eb368110614714015eb1af` |
+| guardian276-boot2.log | `f32855e05c29eb24baa054a81b92a5b1c6015d68bda23f0c23958e376279d450` |
+| guardian276-boot3.log | `bb99a367897d6852e6822f67d93f1cec0143049b3707818d4b221e4593336ab6` |
+| guardian277-publish.log | `420e6a32c512d57775015c827ba11d88ab4b4d6a251ec36cc98ee2c221b7264b` |
+| guardian277-checks.log | `5d0f1978c37e92af45967a1a95ccf16add1b86289f3f7912f19c2740723a3ee4` |
+| guardian277-live.log | `10dbf6fada8a40a362cd64049f51bccc3f3c1afd48d70bd947bd6a24138bbf42` |
+| guardian277-boot1.log | `07d0b0a5fae60ef772b5625543a7e1b2db14048b45ab1948d0cc8e514f8db934` |
