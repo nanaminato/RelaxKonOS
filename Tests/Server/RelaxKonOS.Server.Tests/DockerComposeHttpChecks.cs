@@ -44,7 +44,7 @@ internal static class DockerComposeHttpChecks
             DockerApiRoutes.NetworkById, DockerApiRoutes.VolumeByName, DockerApiRoutes.StackDefinition,
             Operation(DockerApiRoutes.StackOperationDiagnostics), DockerApiRoutes.ComposeOperation,
             DockerApiRoutes.ContainerCreationOperation, DockerApiRoutes.ContainerOperation,
-            DockerApiRoutes.ImagePullOperation, DockerApiRoutes.ImageOperation, DockerApiRoutes.ImageImportOperation,
+            DockerApiRoutes.ImagePullOperation, DockerApiRoutes.ImageOperation, DockerApiRoutes.ImageImportOperation, DockerApiRoutes.ImageBuildOperation,
             DockerApiRoutes.NetworkCreationOperation, DockerApiRoutes.NetworkOperation, DockerApiRoutes.VolumeOperation,
             DockerApiRoutes.EngineOperation, DockerProxyApiRoutes.Proxy + "/", DockerProxyApiRoutes.Operation
         };
@@ -55,6 +55,7 @@ internal static class DockerComposeHttpChecks
             DockerApiRoutes.ContainerReview, DockerApiRoutes.ContainerApply,
             DockerApiRoutes.ImagePullReview, DockerApiRoutes.ImagePullApply,
             DockerApiRoutes.ImageReview, DockerApiRoutes.ImageApply,
+            DockerApiRoutes.ImageBuildReview, DockerApiRoutes.ImageBuildApply,
             DockerApiRoutes.ImageImportReview, DockerApiRoutes.ImageImportApply,
             DockerApiRoutes.NetworkCreationReview, DockerApiRoutes.NetworkCreationApply,
             DockerApiRoutes.NetworkReview, DockerApiRoutes.NetworkApply,
@@ -176,6 +177,7 @@ internal static class DockerComposeHttpChecks
             "GET container-changes/operations/" + Guid.NewGuid(),
             "POST image-pulls/review", "POST image-pulls/apply", "GET image-pulls/operations/" + Guid.NewGuid(),
             "POST image-removals/review", "POST image-removals/apply", "GET image-removals/operations/" + Guid.NewGuid(),
+            "POST image-builds/review", "POST image-builds/apply", "GET image-builds/operations/" + Guid.NewGuid(),
             "POST image-imports/review", "POST image-imports/apply", "GET image-imports/operations/" + Guid.NewGuid(),
             "POST network-creations/review", "POST network-creations/apply",
             "GET network-creations/operations/" + Guid.NewGuid(), "POST volume-changes/review", "POST volume-changes/apply", "POST network-removals/review", "POST network-removals/apply",

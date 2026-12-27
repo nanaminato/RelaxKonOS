@@ -30,6 +30,7 @@ internal static class DockerResolutionEndpoints
         new Resource<DockerNetworkCreateRequest, NetworkCreationSnapshot>(),
         new Resource<DockerImageRemoval, ImageSnapshot>(),
         new Resource<DockerImageOperationRequest, ImagePullSnapshot>(),
+        new Resource<DockerImageBuild, ImageBuildSnapshot>(),
         new Resource<DockerImageImport, ImageImportSnapshot>(),
         new Resource<DockerVolumeChange, VolumeSnapshot>()
     ];
@@ -143,6 +144,7 @@ internal static class DockerResolutionEndpoints
             DockerNetworkCreateRequest change => ("create", change.Name),
             DockerNetworkRemoval change => ("remove", change.NetworkId),
             DockerImageRemoval change => ("remove", change.ImageId),
+            DockerImageBuild change => ("build", change.Reference),
             DockerImageImport change => ("import", change.ImageId),
             DockerImageOperationRequest change => ("pull", change.ImageReference),
             DockerVolumeChange change => (change.Action, change.Name),
@@ -152,13 +154,14 @@ internal static class DockerResolutionEndpoints
         {
             null or VolumeSnapshot { Vacant: true } or ImageImportSnapshot { Vacant: true } or
                 ContainerCreationSnapshot { Vacant: true } or NetworkCreationSnapshot { Vacant: true } or
-                ImagePullSnapshot { LocalId: null } => "absent",
+                ImageBuildSnapshot { ImageId: null } or ImagePullSnapshot { LocalId: null } => "absent",
             ContainerSnapshot container => container.State,
             _ => "present"
         };
         var observedId = observed == "absent" ? null : after switch
         {
             null or VolumeSnapshot => null,
+            ImageBuildSnapshot build => build.ImageId,
             ImagePullSnapshot image => image.LocalId,
             _ => after.Id
         };

@@ -22,6 +22,7 @@ internal sealed record DockerChangeRecord<TChange, TSnapshot>(Guid OperationId, 
         Phase == "acknowledged" && Before.Matches(Change) && Before.Verified(Change, after) &&
         (Before is not DockerProxySnapshot || after is DockerProxySnapshot proxy && CreatedId == proxy.Preference) &&
         (Before is not DockerEngineSnapshot || CreatedId != null && CreatedId == after?.Revision) &&
+        (after is not ImageBuildSnapshot built || CreatedId == built.ImageId) &&
         (Before is not ImageImportSnapshot || CreatedId == Before.Id) &&
         (after is not ImagePullSnapshot image || image.HasDigest(CreatedId)) &&
         (TSnapshot.Accepted(Change) != System.Net.HttpStatusCode.Created ||
@@ -43,6 +44,7 @@ internal sealed record DockerChangeRecord<TChange, TSnapshot>(Guid OperationId, 
             {
                 DockerContainerCreateRequest draft => (TChange)(object)ContainerCreationSnapshot.Evidence(draft),
                 DockerProxyChange proxy => (TChange)(object)DockerProxySnapshot.Evidence(proxy),
+                DockerImageBuild build => (TChange)(object)(build with { ContentBase64 = "" }),
                 DockerImageImport import => (TChange)(object)(import with { ContentBase64 = "" }),
                 _ => review.Change
             }, DateTimeOffset.UtcNow, "dispatching", null)
@@ -153,6 +155,14 @@ internal sealed class DockerChangeJournal<TChange, TSnapshot>(IConfiguration con
         if (record.Phase == "dispatching" && record.Before is ImageImportSnapshot)
             guard = "WHERE NOT EXISTS (SELECT 1 FROM docker_image_pull_operations WHERE pending=1) " +
                 "AND NOT EXISTS (SELECT 1 FROM docker_image_operations WHERE pending=1 AND target_hash=$target)";
+        // The output ID does not exist at review. A removal, pull or import could
+        // change either the base or the output while a build awaits verification.
+        if (record.Phase == "dispatching" && record.Before is ImageBuildSnapshot)
+            guard = "WHERE NOT EXISTS (SELECT 1 FROM docker_image_operations WHERE pending=1) " +
+                "AND NOT EXISTS (SELECT 1 FROM docker_image_pull_operations WHERE pending=1) " +
+                "AND NOT EXISTS (SELECT 1 FROM docker_image_import_operations WHERE pending=1)";
+        if (record.Phase == "dispatching" && record.Before is ImageSnapshot or ImagePullSnapshot or ImageImportSnapshot)
+            guard += " AND NOT EXISTS (SELECT 1 FROM docker_image_build_operations WHERE pending=1)";
         // Reserve the daemon and any reviewed resource in mutually exclusive SQLite statements.
         // The lock persists across Core restarts while the result remains uncertain.
         if (record.Phase == "dispatching")

@@ -479,7 +479,7 @@ with sqlite3.connect(data/'server/relaxkonos.db') as db:
     assert db.execute("DELETE FROM frpc_publications WHERE Id=? AND State='Restored'", (record,)).rowcount == 1
     db.commit()
     print('PASS expired FRPC publication blocked component and data removal until restored')
-    for kind in ("compose", "container", "network", "network_creation", "volume", "image", "image_pull", "container_creation", "image_import", "engine", "proxy"):
+    for kind in ("compose", "container", "network", "network_creation", "volume", "image", "image_pull", "container_creation", "image_import", "image_build", "engine", "proxy"):
         operation = uuid.uuid4().hex
         table = f"docker_{kind}_operations"
         if kind == "compose":

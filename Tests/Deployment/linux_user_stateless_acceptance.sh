@@ -458,7 +458,7 @@ with sqlite3.connect(sys.argv[1]) as db:
         assert not probe.is_symlink() and probe.read_text() == content
         probe.unlink()
     print("PASS proxy profile, running operation, TUN staging and publication independently blocked purge before shutdown")
-    for kind in ("compose", "container", "network", "network_creation", "volume", "image", "image_pull", "container_creation", "image_import", "engine", "proxy"):
+    for kind in ("compose", "container", "network", "network_creation", "volume", "image", "image_pull", "container_creation", "image_import", "image_build", "engine", "proxy"):
         operation = uuid.uuid4().hex
         table = f"docker_{kind}_operations"
         if kind == "compose":

@@ -304,7 +304,7 @@ exit 0
         db.executescript("""
             PRAGMA journal_mode=WAL;
             CREATE TABLE relaxkonos_host_schema_migrations(version);
-            INSERT INTO relaxkonos_host_schema_migrations VALUES(39);
+            INSERT INTO relaxkonos_host_schema_migrations VALUES(40);
             CREATE TABLE application_deployment_roots(relative_path TEXT PRIMARY KEY NOT NULL) STRICT;
             CREATE TABLE docker_container_operations(pending);
             CREATE TABLE docker_network_operations(pending);
@@ -314,6 +314,7 @@ exit 0
             CREATE TABLE docker_image_pull_operations(pending);
             CREATE TABLE docker_container_creation_operations(pending);
             CREATE TABLE docker_image_import_operations(pending);
+            CREATE TABLE docker_image_build_operations(pending);
             CREATE TABLE docker_engine_operations(pending);
             CREATE TABLE docker_proxy_operations(pending);
             CREATE TABLE docker_compose_operations(pending);
@@ -541,7 +542,7 @@ exit 0
             db.executescript(f"BEGIN; DROP VIEW {ledger}; ALTER TABLE held RENAME TO {ledger}; COMMIT;")
             verify(True, 0)
         print("PASS Docker and firewall require ordinary tables for purge, retention unaffected")
-        for kind in ("compose", "container", "network", "network_creation", "volume", "image", "image_pull", "container_creation", "image_import", "engine", "proxy"):
+        for kind in ("compose", "container", "network", "network_creation", "volume", "image", "image_pull", "container_creation", "image_import", "image_build", "engine", "proxy"):
             table = f"docker_{kind}_operations"
             db.execute(f"INSERT INTO {table} VALUES(1)")
             db.commit()

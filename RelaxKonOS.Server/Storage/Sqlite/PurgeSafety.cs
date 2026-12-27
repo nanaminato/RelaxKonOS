@@ -41,7 +41,9 @@ internal static class PurgeSafety
         " AND NOT EXISTS (SELECT 1 FROM docker_proxy_operations WHERE pending IS NOT 0)";
 
     internal const string NoPendingEngine = NoPendingLifecycle + " AND " + NoPendingProxy;
-    internal const string NoPendingDocker = NoPendingResources + " AND " + NoPendingEngine;
+    private const string NoPendingThroughProxy = NoPendingResources + " AND " + NoPendingEngine;
+    internal const string NoPendingDocker = NoPendingThroughProxy +
+        " AND NOT EXISTS (SELECT 1 FROM docker_image_build_operations WHERE pending IS NOT 0)";
 
     private static bool Exists(string path)
     {
@@ -78,7 +80,7 @@ internal static class PurgeSafety
         ("docker_volume_operations", 32), ("docker_image_operations", 33),
         ("docker_image_pull_operations", 34), ("docker_container_creation_operations", 35),
         ("docker_image_import_operations", 36), ("docker_engine_operations", 37),
-        ("docker_proxy_operations", 38)
+        ("docker_proxy_operations", 38), ("docker_image_build_operations", 40)
     ];
 
     private static Dictionary<string, string?> ReadTables(SqliteCommand check)
@@ -177,7 +179,8 @@ internal static class PurgeSafety
             35L => NoPendingCreations,
             36L => NoPendingResources,
             37L => NoPendingResources + " AND " + NoPendingLifecycle,
-            38L or 39L => NoPendingDocker,
+            38L or 39L => NoPendingThroughProxy,
+            40L => NoPendingDocker,
             _ => null
         };
         if (settled == null) return false;
@@ -255,7 +258,7 @@ internal static class PurgeSafety
             check.Transaction = snapshot;
             if (!LedgersPresentAndSchedulesSettled(check, out var bound)) return default;
             check.CommandText = $"""
-                SELECT (SELECT MAX(version) FROM relaxkonos_host_schema_migrations) = 39
+                SELECT (SELECT MAX(version) FROM relaxkonos_host_schema_migrations) = 40
                   AND {NoPendingDocker}
                   AND {NoPendingFirewall}
                   AND NOT EXISTS (SELECT 1 FROM smb_share_operations WHERE pending IS NOT 0)

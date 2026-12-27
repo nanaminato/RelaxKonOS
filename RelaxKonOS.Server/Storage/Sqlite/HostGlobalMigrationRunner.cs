@@ -622,6 +622,20 @@ internal static class HostGlobalMigrationRunner
                 INSERT INTO relaxkonos_host_schema_migrations(version, applied_at) VALUES (39, CURRENT_TIMESTAMP);
                 """, cancellationToken);
         }
+        if (!await IsAppliedAsync(connection, transaction, 40, cancellationToken))
+        {
+            await ExecuteAsync(connection, transaction, """
+                CREATE TABLE docker_image_build_operations (
+                    operation_id TEXT PRIMARY KEY NOT NULL,
+                    owner_hash TEXT NOT NULL,
+                    target_hash TEXT NOT NULL,
+                    pending INTEGER NOT NULL CHECK(pending IN (0,1)),
+                    protected_record BLOB NOT NULL
+                );
+                CREATE UNIQUE INDEX ix_docker_image_build_pending ON docker_image_build_operations(target_hash) WHERE pending=1;
+                INSERT INTO relaxkonos_host_schema_migrations(version, applied_at) VALUES (40, CURRENT_TIMESTAMP);
+                """, cancellationToken);
+        }
         // Record before a writer can start. Configuration changes never relinquish
         // protection of a previous location, including when the module is disabled.
         if (deploymentRoot != null)

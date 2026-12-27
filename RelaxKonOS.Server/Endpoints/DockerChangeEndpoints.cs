@@ -16,6 +16,8 @@ internal static class DockerChangeEndpoints
         routes.MapDockerResolutions(authorize);
         MapChanges<DockerContainerChange, ContainerSnapshot>(routes, authorize, DockerApiRoutes.ContainerReview,
             DockerApiRoutes.ContainerApply, DockerApiRoutes.ContainerOperation);
+        MapChanges<DockerImageBuild, ImageBuildSnapshot>(routes, authorize, DockerApiRoutes.ImageBuildReview,
+            DockerApiRoutes.ImageBuildApply, DockerApiRoutes.ImageBuildOperation);
         MapChanges<DockerImageImport, ImageImportSnapshot>(routes, authorize, DockerApiRoutes.ImageImportReview,
             DockerApiRoutes.ImageImportApply, DockerApiRoutes.ImageImportOperation);
         MapChanges<DockerImageOperationRequest, ImagePullSnapshot>(routes, authorize, DockerApiRoutes.ImagePullReview,
@@ -115,6 +117,13 @@ internal static class DockerChangeEndpoints
                 using var engine = LocalDockerInventoryReader.Open(grant.Endpoint, trackProcess: commit != null);
                 if (change is DockerProxyChange) engine.Proxy = services.GetRequiredService<DockerProxyService>();
                 if (change is DockerEngineChange) engine.Lifecycle = services.GetRequiredService<DockerEngineControlService>();
+                if (change is DockerImageBuild build)
+                {
+                    try { engine.BuildContext = DockerBuildContext.Read(Convert.FromBase64String(build.ContentBase64)); }
+                    catch (FormatException) { return DockerEndpoints.Problem("docker.validation_failed", 400); }
+                    if (engine.BuildContext?.Digest != build.ContextDigest)
+                        return DockerEndpoints.Problem("docker.validation_failed", 400);
+                }
                 if (change is DockerImageImport import)
                 {
                     engine.ImportArchive = DockerImportArchive.Read(import.ImageId, import.ContentBase64,
@@ -132,6 +141,10 @@ internal static class DockerChangeEndpoints
                     var proof = DockerChangeProof<TChange>.Issue(grant, change!, before.Revision, Now());
                     if (before is DockerProxySnapshot)
                         return Results.Ok(new DockerProxyReview(proof.OperationId, proof.Revision, proof.ExpiresAt, proof.ReviewId));
+                    if (engine.BuildContext is { } contextArchive && change is DockerImageBuild draft)
+                        return Results.Ok(new DockerImageBuildReview(proof.OperationId, draft.ContextDigest, draft.Reference,
+                            contextArchive.BaseImage, contextArchive.FileCount, contextArchive.RunsCommands,
+                            proof.Revision, proof.ExpiresAt, proof.ReviewId));
                     if (engine.ImportArchive is { } archive)
                         return Results.Ok(new DockerImageImportReview(proof.OperationId, archive.ImageId, archive.Digest,
                             archive.LayerCount, proof.Revision, proof.ExpiresAt, proof.ReviewId));
@@ -154,7 +167,7 @@ internal static class DockerChangeEndpoints
                 var phase = "refused";
                 using var budget = new CancellationTokenSource(before switch
                 {
-                    ImagePullSnapshot => TimeSpan.FromMinutes(15),
+                    ImagePullSnapshot or ImageBuildSnapshot => TimeSpan.FromMinutes(15),
                     DockerProxySnapshot => TimeSpan.FromMinutes(7),
                     DockerEngineSnapshot => TimeSpan.FromMinutes(4),
                     _ => TimeSpan.FromSeconds(50)

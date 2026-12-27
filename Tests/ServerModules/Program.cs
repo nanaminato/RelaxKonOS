@@ -856,6 +856,7 @@ static async Task CheckDockerDeactivationAsync()
                 ("docker_image_pull_operations", "'id','owner','target',1,zeroblob(32)"),
                 ("docker_container_creation_operations", "'id','owner','target',1,zeroblob(32)"),
                 ("docker_image_import_operations", "'id','owner','target',1,zeroblob(32)"),
+                ("docker_image_build_operations", "'id','owner','target',1,zeroblob(32)"),
                 ("docker_proxy_operations", "'id','owner','target',1,zeroblob(32)"),
                 ("docker_engine_operations", "'id','owner','target',1,zeroblob(32)"),
                 ("docker_compose_operations", "'id','owner','engine','request',1,0,zeroblob(32)")

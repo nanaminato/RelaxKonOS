@@ -9,6 +9,37 @@ internal static class DockerImportChecks
     internal static void Run()
     {
         static string Id(byte[] value) => "sha256:" + Convert.ToHexStringLower(SHA256.HashData(value));
+        static DockerBuildContext? Context(string recipe, string file = "demo")
+        {
+            using var raw = new MemoryStream();
+            using (var tar = new TarWriter(raw, TarEntryFormat.Ustar, leaveOpen: true))
+                foreach (var (name, text) in new[] { ("Dockerfile", recipe), (file, "demo") })
+                    tar.WriteEntry(new UstarTarEntry(TarEntryType.RegularFile, name)
+                        { DataStream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(text)) });
+            return DockerBuildContext.Read(raw.ToArray());
+        }
+        var recipe = "FROM scratch\nCOPY demo /demo\n";
+        var context = Context(recipe)!;
+        TestAssert.Assert(context is { FileCount: 2, RunsCommands: false, BaseImage: "scratch" } &&
+            Context(recipe + "RUN /demo") is { RunsCommands: true } &&
+            Context(recipe, "../demo") == null && Context(recipe, "Dockerfile") == null &&
+            Context(recipe, ".dockerignore") == null, "Build context must bind only reviewed local files.");
+        foreach (var bad in new[] { "FROM remote", "# syntax=remote\nFROM scratch", "FROM scratch AS test",
+            recipe + "COPY --from=remote /x /y", recipe + "ONBUILD RUN test", recipe + "ADD https://example.invalid /x",
+            recipe + "LABEL relaxkonos.owner=other", recipe + "CMD hello\\\nRUN test" })
+            TestAssert.Assert(Context(bad) == null, "Unsafe build source accepted.");
+        var full = Id(context.Payload);
+        DockerDispatch Ack(string frames) => ImageBuildSnapshot.AcknowledgementAsync(
+            new MemoryStream(System.Text.Encoding.UTF8.GetBytes(frames)), CancellationToken.None).GetAwaiter().GetResult();
+        var ok = JsonSerializer.Serialize(new { aux = new { ID = full } });
+        TestAssert.Assert(Ack("{\"stream\":\"progress\"}\n" + ok).CreatedId == full &&
+            Ack("{\"error\":\"failed\"}").Status == System.Net.HttpStatusCode.Conflict, "Bad build acknowledgement.");
+        foreach (var incomplete in new[] { "{}", ok + "\n" + ok, ok.Replace(full, full[..12]), ok + "\n{\"error\":\"failed\"}" })
+        {
+            try { Ack(incomplete); throw new Exception("Ambiguous build acknowledgement accepted."); }
+            catch (InvalidDataException) { }
+        }
+        Console.WriteLine("PASS Docker build context confinement, recipe validation and full native acknowledgement.");
         byte[] layer = new byte[10240];
         var config = JsonSerializer.SerializeToUtf8Bytes(new
         {

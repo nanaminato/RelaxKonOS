@@ -89,7 +89,7 @@ Docker Engine API 本身是面向 daemon 的版本化 REST API；Compose 用于�
 |---|---|
 | 运行时 | 检测版本、API 兼容性、运行状态、根目录、存储/驱动、Linux/Windows 容器模式、资源与警告；可执行安全预检和受确认的安装/启动/升级流程 |
 | 容器 | 列表、搜索、详情、创建、启动、停止、重启、暂停、删除、重命名、复制、日志、资源实时统计、文件/挂载/环境变量/端口/网络查看、受控终端 |
-| 镜像 | 搜索/拉取、导入/导出、标签、独立构建（未提供）、历史、删除与未使用项清理预览 |
+| 镜像 | 搜索/拉取、导入/导出、标签、独立构建（上传 tar）、历史、删除与未使用项清理预览 |
 | Stack | 新建、从 Compose 粘贴/上传/受信 Git 源部署、编辑、校验、`up/down/redeploy`、查看服务和变量；保留部署来源与上次成功版本 |
 | 网络与卷 | 列表、详情、创建、连接/断开容器、导入/导出卷、删除前依赖检查 |
 | 安全与可追溯 | 最小权限、敏感值脱敏、危险操作确认、操作审计、失败可诊断但不泄漏密钥 |
@@ -107,7 +107,7 @@ Docker Manager 只适合受信任的管理员使用。工作区的设备角色�
 
 - 服务端先核对会话、账号、工作区和设备。当前会话的 `observer` 和 `controller` 可以读取原生清单、基础列表和统计。
 - 写入、主机代理配置、容器详情与日志、卷和网络详情、镜像导出、项目定义及诊断要求 `controller`。还要核对工作区登记的设备、授予时间和有效期。当前登录授予五分钟控制权，过期后需重新登录，刷新令牌不会延长授权。另一个设备接管会使原令牌失去管理权限，注销后原会话也无法继续观察。
-- 服务端在访问接口时检查权限。项目评审与提交另外核对会话和修订。独立容器创建和已有容器的七种变更都要求评审和回执。镜像导入仅支持下述单镜像归档。引擎启停使用服务实例评审。独立镜像构建仍待补齐。已移除直接指定服务器目录和 Dockerfile 的 HTTP 构建入口。只有应用部署的归档工作流可从模板生成构建上下文，按应用 ID 和操作 ID 选择专用目录。
+- 服务端在访问接口时检查权限。项目评审与提交另外核对会话和修订。独立容器创建和已有容器的七种变更都要求评审和回执。镜像导入仅支持下述单镜像归档。引擎启停使用服务实例评审。独立镜像构建使用客户端选择的上下文归档。已移除直接指定服务器目录和 Dockerfile 的 HTTP 构建入口。只有应用部署的归档工作流可从模板生成构建上下文，按应用 ID 和操作 ID 选择专用目录。
 - 创建只使用本地已有的镜像标签、摘要或完整镜像 ID。缺少镜像时须单独评审拉取。只接受本地桥接网络或 none。命名卷须已存在，使用 local 驱动且没有驱动参数。匿名卷写成绝对容器目录。端口使用宿主端口、冒号和容器端口，可指定 127.0.0.1 或 0.0.0.0 及 tcp 或 udp。环境变量要求显式赋值。评审绑定完整草稿和原生修订，客户端用本地草稿补入 change 字段。提交前复核镜像、网络、卷并向本地引擎发送结构化请求。已确认的操作按容器 ID、镜像 ID、网络、卷及 created 状态核实，缺失引擎确认时禁止重发。Docker 卷缺少不可变 ID，外部并发替换仍有检查与执行之间的窗口。
 
 ---
@@ -200,7 +200,7 @@ IDockerEngineService ── IDockerRuntimeInstaller ── IDockerComposeService
 
 ### 3.2 协议与端点
 
-`DockerModule.MapEndpoints` 注册 13 条普通读取、20 条受管理权限保护的读取和 30 条 POST。下表中 manage 同时需要读取和管理权限。完整清单由 [DockerComposeHttpChecks](../../Tests/Server/RelaxKonOS.Server.Tests/DockerComposeHttpChecks.cs) 直接枚举正式模块注册结果，检查 HTTP 方法、路径、重复项、匿名访问和授权策略。已安装且未隔离的模块使用相同的路由注册。检查范围仅限 Docker 管理模块，不包括其他领域经宿主内部接口执行的部署、镜像构建或软件安装。
+`DockerModule.MapEndpoints` 注册 13 条普通读取、21 条受管理权限保护的读取和 32 条 POST。下表中 manage 同时需要读取和管理权限。完整清单由 [DockerComposeHttpChecks](../../Tests/Server/RelaxKonOS.Server.Tests/DockerComposeHttpChecks.cs) 直接枚举正式模块注册结果，检查 HTTP 方法、路径、重复项、匿名访问和授权策略。已安装且未隔离的模块使用相同的路由注册。检查范围仅限 Docker 管理模块，不包括其他领域经宿主内部接口执行的部署、镜像构建或软件安装。
 
 请求和响应类型、枚举与路由常量见 `Shared/RelaxKonOS.Protocol/Docker/`。
 
@@ -238,6 +238,9 @@ IDockerEngineService ── IDockerRuntimeInstaller ── IDockerComposeService
 | POST | `/api/v1.0/docker/stack-operations/{id}/cancel` | manage | 请求取消；仅仍在活动的操作可取消 |
 | GET | `/api/v1.0/docker/images` | read | 镜像列表 |
 | GET | `/api/v1.0/docker/image-exports/{imageId}` | manage | 以完整镜像 ID 导出可评审的无标签归档 |
+| POST | `/api/v1.0/docker/image-builds/review` | manage | 核对上传内容、基础镜像与输出标签 |
+| POST | `/api/v1.0/docker/image-builds/apply` | manage | 在本机引擎构建已评审上下文 |
+| GET | `/api/v1.0/docker/image-builds/operations/{operationId}` | manage | 核实原生镜像 ID 与上下文摘要 |
 | POST | `/api/v1.0/docker/image-imports/review` | manage | 校验本地镜像 ID、归档和各层摘要 |
 | POST | `/api/v1.0/docker/image-imports/apply` | manage | 仅加载评审过的单镜像，不赋予标签 |
 | GET | `/api/v1.0/docker/image-imports/operations/{operationId}` | manage | 按原操作号核对引擎确认和原生镜像 |
@@ -538,7 +541,7 @@ Docker 对已存在的同名卷也可能返回 201。创建时追加随机标签
 
 桌面 Docker 概览中选择“查找本设备待核实操作”，按操作号选择“核实当前状态”。取消不会解除占用。刷新工作区或重新读取引擎后应重新获取列表。确认对话框会提示原操作成败仍未知。
 
-有读取和管理权限的原设备可用 `GET /api/v1.0/docker/resolutions/pending` 查找本工作区、本主体和引擎的未确认项。范围包括容器变更与创建、网络创建与删除、镜像导入、拉取与删除、独立卷变更。不包含引擎服务、代理或 Compose。已保存引擎确认的项继续按原操作号回读。
+有读取和管理权限的原设备可用 `GET /api/v1.0/docker/resolutions/pending` 查找本工作区、本主体和引擎的未确认项。范围包括容器变更与创建、网络创建与删除、镜像构建、导入、拉取与删除、独立卷变更。不包含引擎服务、代理或 Compose。已保存引擎确认的项继续按原操作号回读。
 
 把原资源类型和操作号提交到 `POST /api/v1.0/docker/resolutions/review`。核对原动作、目标、当前状态、可用的原生 ID 和名称、变更前及当前修订。评审必须携带 `effect`。当前事实满足原操作的效果校验时返回 `expected`。即使名称和有关属性都吻合，也无法据此认定资源由这次请求创建。核实只解除占用，不认领资源。
 
@@ -550,7 +553,23 @@ Docker 对已存在的同名卷也可能返回 201。创建时追加随机标签
 
 ### 模块停用与未决回执
 
-停用前与禁用启动时检查后台任务、项目执行记录和 SQLite 中的受审容器、网络与 Compose 回执。任何未决项、无法读取的账本或缺少主库的日志文件均阻止停用。首次启动尚未创建主库且无旁文件时，检查不会创建数据库。保留模块运行以便原设备核实回执。核实后可停用，重新启用仍可按原号查询。
+停用前与禁用启动时检查后台任务、项目执行记录和 SQLite 中的受审容器、网络、卷、镜像（含构建）、引擎、代理与 Compose 回执。任何未决项、无法读取的账本或缺少主库的日志文件均阻止停用。首次启动尚未创建主库且无旁文件时，检查不会创建数据库。保留模块运行以便原设备核实回执。核实后可停用，重新启用仍可按原号查询。
+
+## 独立镜像构建
+
+在镜像页选择“构建镜像”，选取不超过 16 MiB 的未压缩 tar。只打包需要的文件，例如在干净的目录中运行 `tar --format=ustar -cf ../demo.tar Dockerfile demo`。根目录的 `Dockerfile` 可以写成
+
+```dockerfile
+FROM scratch
+COPY demo /demo
+ENTRYPOINT ["/demo"]
+```
+
+确认上传前检查整个归档，移除密钥、私密文件与仓库元数据。归档内容和构建指令可能进入引擎缓存和镜像层。评审核对 SHA-256、文件数、基础镜像和输出标签。只对可信内容确认构建，`RUN` 将执行代码。客户端可取消上传或最终确认。构建不启动成品容器。
+
+服务端在内存中重建普通文件归档。最多 1024 项，路径仅含 ASCII 字母、数字、点、下划线、短横线和分隔符，长度至多 100。拒绝链接、越界、重复路径、`.git` 与 `.dockerignore`。仅支持单阶段、本机 `sha256:` 完整镜像 ID 或 `scratch`，基础镜像不能受管或带 ONBUILD 指令。Dockerfile 最大 64 KiB，逐行支持 COPY、RUN、WORKDIR、ENV、EXPOSE、USER、CMD、ENTRYPOINT 和 STOPSIGNAL。拒绝远程 ADD、其他阶段、指令选项、续行与语法指令。引擎使用 `networkmode=none`，不传代理、构建参数或宿主路径。应用部署的模板构建另有执行路径。
+
+输出固定为 `rk-build:<归档 SHA-256 小写十六进制>`。已存在同名输出时拒绝新评审，提交前重读。引擎 API 不提供标签的原子条件写入，需避免外部工具同时写该标签。只接受唯一完整的引擎确认 ID，再核对原生标签、ID 与 `io.relaxkonos.build-context`。不确定结果按原操作号核实。第 40 版宿主库用 `docker_image_build_operations` 存放受保护记录，去除上传内容。未决构建阻止镜像拉取、导入、删除、模块停用和清空。构建中断不自动重放。
 
 ## 单镜像归档导出与导入
 

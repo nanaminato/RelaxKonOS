@@ -104,7 +104,7 @@ public sealed record DockerImportArchive(string ImageId, string Digest, int Laye
 
     // Do not let extended headers allocate metadata from a size supplied inside
     // the tar. Docker save needs only regular files and directories here.
-    private static bool PlainArchive(ReadOnlySpan<byte> bytes)
+    internal static bool PlainArchive(ReadOnlySpan<byte> bytes)
     {
         while (bytes.Length >= 512)
         {
