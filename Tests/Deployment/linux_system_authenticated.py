@@ -327,38 +327,89 @@ if sys.argv[3:] == ["--recovery-roles"]:
 
     check_webserver_observer(401)
     transfers(401)
-    first = sign_in("Recovery first")
+    login = api("auth/login", dict(identifier=user, password=password, clientPlatform="linux",
+                                   deviceName="Recovery first", clientVersion="1.0"))
+    first = login["tokens"]
+    registry = "registry/users/" + str(uuid.UUID(login["user"]["id"]))
+    workspace = "workspaces/" + str(uuid.UUID(login["workspace"]["id"]))
+    del login
+    app_settings = "app-settings/relaxkonos.explorer/workspace/view"
+    browser = registry + "/values?scope=workspace&path=Workspace%5CBrowser"
+    # Do not supply a revision, existing delete target, wallpaper or settings document.
+    # A controller reaches revision validation. A former controller must not.
+    change = dict(scope="workspace", path=r"Workspace\Browser", name="historyEnabled",
+                  valueType="boolean", value=False)
+    writes = [
+        ("PUT", registry + "/values", change),
+        ("POST", registry + "/keys", None),
+        ("POST", registry + "/values/rename", None),
+        ("DELETE", registry + "/values", None),
+        ("DELETE", registry + "/keys", None),
+        ("PUT", app_settings, None),
+        ("DELETE", "app-settings/test.missing." + uuid.uuid4().hex, None),
+        ("POST", workspace + "/wallpaper", None),
+        *(("PUT", workspace + "/" + key, None)
+          for key in ("preferences", "terminal-settings", "environment", "window-layouts")),
+    ]
+
+    def verify_settings(*, controller=False, revoked=False):
+        denied = (401, 403) if revoked else 403
+        for route in (browser, registry + "/keys?scope=workspace&path=Workspace",
+                      registry + "/summary", app_settings,
+                      workspace + "/preferences", workspace + "/terminal-settings",
+                      workspace + "/environment", workspace + "/window-layouts"):
+            api(route, expected=denied if revoked else 200)
+        # User discovery is a read with an independent host privilege check.
+        info = api("registry/context", expected=denied if revoked else 200)
+        visible = api("registry/check-elevation", dict(users=True, serverRuntime=False, owners=[]),
+                      expected=denied if revoked else 200)
+        if not revoked:
+            assert isinstance(visible, bool) and info["canDiscoverUsers"] is visible
+        api("registry/users", expected=200 if visible else denied)
+        api(workspace + "/wallpaper/" + uuid.uuid4().hex, expected=denied if revoked else 404)
+        if controller:
+            api(registry + "/values", change, method="PUT", expected=428)
+        else:
+            for verb, path, payload in writes:
+                api(path, payload, method=verb, expected=denied)
     token = first["accessToken"]
     observe()
+    verify_settings(controller=True)
     transfers(409)
     token = None
     second = sign_in("Recovery second")
     del password
     token = first["accessToken"]
     observe()
+    verify_settings()
     check_webserver_observer()
     transfers(403)
     print("PASS eight recovery routes rejected a superseded controller while reads survived")
     refreshed = api("auth/refresh", dict(refreshToken=first["refreshToken"]))["tokens"]
     token = refreshed["accessToken"]
     observe()
+    verify_settings()
     check_webserver_observer()
     transfers(403)
     api("auth/logout", dict(refreshToken=refreshed["refreshToken"]), expected=204)
     observe((401, 403))
+    verify_settings(revoked=True)
     check_webserver_observer((401, 403))
     transfers((401, 403))
     print("PASS refreshed observer denied all eight transfers, logout revoked reads")
     token = second["accessToken"]
     observe()
+    verify_settings(controller=True)
     transfers(409)
     api("auth/logout", dict(refreshToken=second["refreshToken"]), expected=204)
     observe((401, 403))
+    verify_settings(revoked=True)
     check_webserver_observer((401, 403))
     transfers((401, 403))
     print("PASS active controller reached recovery key checks and lost access after logout")
     print("PASS Browser settings, bookmarks and history followed handoff, refresh and both logouts")
     print("PASS Web Server observations survived handoff and refresh, management and both previews forbidden, both logouts revoked access")
+    print("PASS registry, workspace and app settings reads and twelve writes across handover, refresh and logout")
     sys.exit(0)
 
 

@@ -393,8 +393,28 @@ if restoring:
     peer = api("git/worktrees/resolve", "POST", {"path": str(folder)})["worktree"]
     peer_route = "git/worktrees/" + peer["worktreeRef"]
     assert peer_route != first_route and api(peer_route)["rootPath"] == str(folder)
+    browser_path = r"Workspace\Browser"
+    browser_values = registry + "?" + urllib.parse.urlencode(dict(scope="workspace", path=browser_path))
+    def history_field():
+        return next(row for row in api(browser_values) if row["name"] == "historyEnabled")
+    original = history_field()
+    assert original["desiredValue"] == api("browser/settings")["historyEnabled"]
+    change = dict(scope="workspace", path=browser_path, name=original["name"],
+                  valueType="boolean", value=not original["desiredValue"], expectedRevision=original["revision"])
     token = first_token
     check_control(403)
+    assert history_field() == original
+    api(registry, "PUT", change, 403)
+    api(preferences, "PUT", api(preferences), 403)
+    assert history_field() == original
+    token = second["tokens"]["accessToken"]
+    applied = api(registry, "PUT", change)
+    assert applied["revision"] > original["revision"] and api("browser/settings")["historyEnabled"] == change["value"]
+    api(registry, "PUT", change, 409)
+    token = first_token
+    assert history_field()["desiredValue"] == change["value"]
+    assert api("browser/settings")["historyEnabled"] == change["value"]
+    print("PASS Registry blocked old controller, current revision committed and visible through both settings paths", flush=True)
     assert api(bookmarks) == restored and not api(history)
     api("browser/settings", "PUT", api("browser/settings"), 403)
     api(bookmarks, "POST", example, 403)
@@ -425,7 +445,7 @@ if restoring:
     check_control(403)
     api("auth/logout", "POST", dict(refreshToken=second["tokens"]["refreshToken"]), expected=204)
     api(alerts, expected=403)
-    for route in ("browser/settings", bookmarks, history):
+    for route in ("browser/settings", bookmarks, history, browser_values, preferences):
         api(route, expected=403)
     print("PASS browser session revocation also blocks settings, bookmarks and history", flush=True)
     if workload_file.exists():
