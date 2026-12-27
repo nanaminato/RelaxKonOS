@@ -309,5 +309,54 @@ processes = start()
 assert all(not row['isActive'] for row in api('proxy/subscriptions'))
 assert hits == {path: 2 for path in initial}
 check('online worker took second grant, both persisted across restart without activation or replay')
+# Move only the two settled fixture slots back one hour. Keep the operation IDs,
+# draft files and receipts intact. Neither the host clock nor its database changes.
+stop()
+offline()
+subprocess.run(['systemctl', 'stop', 'relaxkonos-subscription-refresh.timer'], check=True, timeout=20)
+def history(db, row):
+    return db.execute('SELECT SlotUtc, OperationId, ExecutorId, State FROM p4_task_claims '
+                      'WHERE TaskId=? COLLATE NOCASE ORDER BY SlotUtc', (row['id'],)).fetchall()
+
+
+old = {}
+with closing(sqlite3.connect(data/'identity.db')) as db:
+    for row in (first, second):
+        assert db.execute("UPDATE p4_task_claims SET SlotUtc=SlotUtc-3600 "
+                          "WHERE TaskId=? COLLATE NOCASE AND State='Completed'", (row['id'],)).rowcount == 1
+        assert db.execute("UPDATE proxy_subscriptions SET last_updated_at='2024-01-01T00:00:00.0000000+00:00' "
+                          "WHERE subscription_id=?", (row['id'],)).rowcount == 1
+        old[row['id']], = history(db, row)
+    db.commit()
+
+grant(second)
+run('handoff_offline')
+run('already_completed')
+assert hits['/second'] == 3 and hits['/first'] == 2
+grant(first, second)
+processes = start()
+for _ in range(180):
+    with closing(sqlite3.connect(data/'identity.db')) as db:
+        if len(history(db, first)) == 2 and history(db, first)[-1][-1] == 'Completed':
+            break
+    time.sleep(.1)
+else:
+    raise AssertionError('Core did not take the next slot')
+assert b'proxy.subscription_schedule_handoff_core' in Path('/opt/private.log').read_bytes()
+run('owner_busy')
+for row, owner in ((first, 'mihomo.draft.core'), (second, 'mihomo.draft.offline')):
+    with closing(sqlite3.connect(data/'identity.db')) as db:
+        previous, current = history(db, row)
+        assert previous == old[row['id']] and current[0] > previous[0] and current[1] != previous[1]
+        assert current[2:] == (owner, 'Completed')
+        assert db.execute('SELECT pending_draft_operation_id, last_draft_refresh_operation_id '
+                          'FROM proxy_subscriptions WHERE subscription_id=?', (row['id'],)).fetchone() == (None, current[1].lower())
+    assert 'test-3' in api('proxy/subscriptions/' + row['id'] + '/content')['content']
+stop()
+run('already_completed')
+processes = start()
+assert all(not row['isActive'] for row in api('proxy/subscriptions'))
+assert hits == {path: 3 if path in ('/first', '/second') else 2 for path in initial}
+check('Core to offline and offline to Core with distinct UTC claims, original receipts and no extra downloads')
 source.shutdown()
 source.server_close()
