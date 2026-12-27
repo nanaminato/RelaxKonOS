@@ -2986,7 +2986,8 @@ Server Docker 资源组、桌面清单与三语确认框通过。Android DockerR
 | --- | --- |
 | LinuxSystem | [隔离入口](../../Tests/Server/run-container-interruption-linux.sh) 的 `--private-builds` 与 [原生断言](../../Tests/Server/container-interruption-live.py) 通过。三阶段按名及序号复制，导出容器检查两个文件的字节、中间文件与变量隔离。拒绝缺失或带 ONBUILD 的中间基础镜像、未知阶段、重复选项。旧目录接口 404。末阶段失败返回拒绝，重复提交复用原回执。离线 RUN 成功。Core 强停、密文未决记录、停用及清空保护、原号重读、丢失确认后的核实均通过。 |
 | LinuxSystem 跨端 | `--private-volumes` 配合 [交接驱动](../../Tests/Server/drive_nginx_handoff.py) 的 Docker 模式。桌面 ViewModel 经 SDK 上传两阶段归档并逐项核对确认文案。Android 模拟器通过真实 PAM 登录，以桌面镜像完整 ID 和阶段别名继续构建。原生检查两份标签及上下文标记、桌面环境变量继承、Android 新变量只在第二份成品出现、两条回执均无未决。另核对插件卷交接和改名核实操作的设备隔离。 |
-| LinuxPersonal、WindowsSystem | 263 版未重测。260 版分别覆盖权限拒绝、缺少引擎。本轮无这两种模式的真实构建结果。 |
+| LinuxPersonal | 263 版登录后确认评审、提交和原号查询均在读取归档前返回 403。未调用引擎。 |
+| WindowsSystem | 本轮未测。260 版覆盖缺少引擎，尚无实际构建结果。 |
 | WindowsPersonal | 待非管理员桌面确认 UAC，未复验。 |
 
 服务端 `--docker-resources-only`、桌面 `--docker-inventory-only` 和 Android Docker 单测 157 项通过。客户端使用 262 版构建产物，263 版只修订服务端确认处理与测试。移动端步骤见 [Android 验证文档](../../Client/RelaxKonOS.Client.Android/docs/development/Verification.md)。本轮未验实体手机、真实文件选择器、联网构建和断电。
@@ -3016,3 +3017,29 @@ Server Docker 资源组、桌面清单与三语确认框通过。Android DockerR
 | --- | --- |
 | dock263-disk1.log | `99303a546ef9b47fbe6fdf8ea240c5e4bb3e590ebd38b5beb55a2e1cf580572e` |
 | dock263-disk2.log | `d03b30d993afbec7d92e36669ec19c617380ca6f8b4bbbd1ad069accbe1dac14` |
+
+### 263 版 · Linux 两种安装模式 · P1–P5 回归 · 2026-12-27
+
+复用本轮 Docker 多阶段构建的完整发行包。安装和卸载需执行发行包内的引导程序。个人版使用一次性 HOME，系统版使用独立 systemd 启动环境，宿主原有服务 PID 未变。Windows 两种模式未参与本次回归。
+
+| 范围 | LinuxPersonal | LinuxSystem |
+| --- | --- | --- |
+| P1 会话与工作区 | 六次 PAM 登录。验证终端断连重接与回放、文件条件写入冲突、Registry 双路径可见性、控制权交接和旧会话撤权 | 本轮未重做多设备登录 |
+| P2 原生资源 | 真实 Git 工作树、脏目录移除拒绝、清空重装后拒绝旧引用并重新观察原文件和仓库。Nginx 九项请求拒绝 | 本轮未重测 Nginx 或 SMB 写入 |
+| P3 Docker | 构建三接口与人工核实入口拒绝。Squid、Firewall 原生入口同样受限 | 多阶段构建及卷读写见前两节 |
+| P4 独立运行与恢复 | 保留重装后身份与书签一致。清空重装后旧令牌和工作区失效，独立密钥和加密书签仍可用 | 保留 Guardian 卸载后工作负载持续三个看门狗周期。保留或清空其余平台数据后重装均接回同一工作负载和 Agent。Core 离线时独立证书服务写入一份受保护扫描记录 |
+| P5 卸载 | 12 类未决 Docker 记录、书签、部署目录、隧道凭据、代理档案与订阅等在停服前阻止清空 | 12 类未决 Docker 记录在停服前阻止清空。维护进程被强停时保留意图。停服后出现未决操作、目录被替换或台账内容被原地修改时均拒绝清空并恢复安装身份 |
+
+[个人版入口](../../Tests/Deployment/linux_user_stateless_acceptance.sh) 与 [登录断言](../../Tests/Deployment/linux_user_authenticated.py) 的保留和清空回执分别为 `uplan-305344d59e0449b59ff3a5aee5d5a97c` 和 `uplan-038413c406b94bfba189252de969c672`。系统版使用 [隔离启动](../../Tests/Deployment/linux_system_guardian_boot.sh) 和 [Guardian 断言](../../Tests/Deployment/linux_system_guardian_live.py)。其中未决记录由验收脚本按类别注入，不能替代每项业务动作的真实中断测试。
+
+| 系统版计划 | 回执 |
+| --- | --- |
+| 保留 Guardian，分别保留、清空其余平台数据 | `uplan-826a83411d9247cdb597d25f9b8e4b63`、`uplan-5619dc4d3ea44c5aa87d87d17292eac4` |
+| 不保留 Guardian，分别保留、清空平台数据 | `uplan-0e24aaf139ef40f7b08b99c0b71fde5a`、`uplan-5916150eefaf435d8f0713f1448858b2` |
+| 停服后新增操作、替换目录、改写内容，均拒绝 | `uplan-8db1129e505d4ea0874acb4a1ff1c3c0`、`uplan-c5151e4f57f7467dafc0debe149a520c`、`uplan-a0373998bafc445cbd85c69e197941c8` |
+| 最后六步清空完成 | `uplan-83d2e2aad948472e96bfedaa270e8d1b` |
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| dock263-user263.log | `fbacb3bfa2767bd4fc05c98dadd06f2501667a1526ac7ff39c3f5b0a2c9434e3` |
+| dock263-guard263.log | `9e86d986549efa864edfa05fd1f8e2e1744f2d53b7050cee55bd2964eb5d88d2` |
