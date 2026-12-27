@@ -131,6 +131,16 @@ JVM 证书握手回调夹具须保留真实 DER/签名验证，允许 PKIX 用 n
 
 共享草稿回归须捕获旧保存/关闭，以及放弃确认的旧取消/放弃节点。草稿已丢弃或新编辑器已打开后，旧保存不得重新建立变更确认，旧关闭不得触发新草稿的放弃确认；旧放弃决定不能消费后来打开的决定。暂停恢复前后旧保存/关闭继续无效，原名称与路径仍完整保留，当前保存和确认只发送一次。读取挂起时应仍可通过当前页面返回离开并取消观察。
 
+## Docker 实机清单与交接
+
+`DockerInventoryHandoffTest` 使用 Android 生产网关、证书信任检查、清单解析和概览中的资源列表，不经过登录页面。应用在创建网络容器之前初始化服务器证书信任存储，创建新的登录页面不清空待确认的证书。测试先触发一次无凭据的 TLS 握手，指纹必须与 SSH 通道取得的值相同，且该地址未绑定旧证书。测试结束后只删除本轮临时固定的指纹。
+
+1. 以 `-PrelaxkonIsolatedReview=true` 构建 debug 和 androidTest，在验收用 SM-X510 主用户中安装对应隔离包。复用已有包时先核对调试签名，保留数据。通过 USB 确认设备 transport ID 和到宿主的实际局域网源 IP。
+2. 在已安装的独立 Ubuntu 验收机上将 [登录脚本](../../../../Tests/Deployment/linux_system_authenticated.py) 和同目录的 linux_docker_tablet.py 放在一起。通过已核验的 SSH 连接以 root 执行 `python3 -IBu linux_system_authenticated.py <已安装版本> <测试用户名> --docker-tablet <宿主私网IPv4> <平板私网IPv4>`。需要 Python 3、OpenSSL、Docker CLI 及监听回环 5000 的 Core。此模式会切换测试账户的工作区控制权。
+3. 收到 `Ready for private PAM input` 后由控制程序经 SSH 标准输入单独传递测试密码，再调用 [平板驱动](../../../../Tests/Deployment/drive_docker_tablet.py) 的 `exercise(adb, transport, address, send, output)`。send 将文本写入同一进程标准输入并立即刷新，output 按行读取其标准输出。返回或失败都要关闭标准输入，等待脚本结束。不得把密码或一次性凭据放入命令参数或日志。
+4. 驱动经 USB 将随机凭据写入隔离包私有文件，应用读后删除。平板经局域网直连临时 TLS 入口。该入口限时、限源地址和请求顺序，只允许清单读取和指定的引擎重启评审。登录、交接和注销在宿主完成，真实会话令牌留在宿主。不提供提交入口。
+5. 核对四类清单与 CLI 计数、逐项滚动、交接前后内容、旧控制端评审的 403 和注销后清单的 403。宿主须确认两次刷新均为 401、Docker 资源身份未变、进程退出 0。此项未覆盖 Android 登录页面、外部 Compose 源选择或重启执行。
+
 ## Docker 资源操作确认
 
 `DockerWorkspaceRestorationTest` 使用生产完整工作区检查保存/恢复界面状态后仍选中用户栏目，并检查新入口栏目及 Stack 参数仍切换到新目标。配置变化时任务管理器也须保留用户选中的性能/进程栏目；新入口请求改变时应用新栏目。恢复栏目不等于恢复网络事实或授权，数据读取和登录归属检查继续执行。

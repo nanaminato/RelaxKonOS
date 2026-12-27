@@ -64,7 +64,6 @@ enum class EndpointDiscoveryState { Idle, Checking, Found, InvalidAddress, Unava
  * way it finished. Nothing derived from it is persisted.
  */
 class LoginViewModel(application: Application) : AndroidViewModel(application) {
-    init { app.relaxkonos.mobile.core.net.ServerCertificateTrust.initialize(application) }
     private val certificateConsent = CertificateConsentWaiter()
     val certificatePrompt: CertificateConsentRequest? get() = certificateConsent.current
     fun answerCertificate(request: CertificateConsentRequest, accept: Boolean) { certificateConsent.answer(request, accept) }

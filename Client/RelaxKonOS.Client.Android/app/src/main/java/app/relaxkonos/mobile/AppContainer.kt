@@ -604,6 +604,9 @@ class RelaxKonApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Network clients can run before a login screen exists. Recreating that screen
+        // must not reset pending certificate reviews for other requests.
+        app.relaxkonos.mobile.core.net.ServerCertificateTrust.initialize(this)
         if (BuildConfig.DEBUG) {
             VaultDiagnostics.sink = { event, detail ->
                 Log.d(VaultDiagnostics.TAG, if (detail == null) event else "$event: $detail")
