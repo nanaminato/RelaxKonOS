@@ -472,6 +472,38 @@ public static class GuardianReadChecks
                     throw new InvalidOperationException("Obsolete controller still has authority.");
                 }
                 catch (InvalidDataException) { Check(true, "Obsolete controller cannot send a stop"); }
+                var interrupted = next.Reserve(receipt, 1);
+                Check(Guid.TryParseExact(interrupted.Boot, "N", out var boot) && boot != Guid.Empty &&
+                    pending.Boot == interrupted.Boot, "Reservations use a stable Windows boot identity");
+                var otherBoot = Guid.NewGuid().ToString("N");
+                void SetEvidence(byte[] proof)
+                {
+                    using var db = GuardianRuntime.WorkloadJournal.Open(root);
+                    using var mark = db.CreateCommand();
+                    mark.CommandText = "UPDATE runs SET state='starting',boot=$boot,intent=$proof WHERE run=$run";
+                    mark.Parameters.AddWithValue("$run", interrupted.Run);
+                    mark.Parameters.AddWithValue("$boot", otherBoot);
+                    mark.Parameters.AddWithValue("$proof", proof);
+                    Check(mark.ExecuteNonQuery() == 1, "Prepared interrupted boot evidence");
+                }
+                async Task ExpectRefusal(string message)
+                {
+                    try
+                    {
+                        await new GuardianRuntime.WorkloadJournal(options, lease).TakeOverAsync(definitions, ct);
+                        throw new InvalidOperationException("Retired an uncertain launch.");
+                    }
+                    catch (InvalidDataException) { Check(true, message); }
+                }
+                SetEvidence(GuardianRuntime.WorkloadJournal.Proof(interrupted.Key, "intent:" + interrupted.Boot));
+                await ExpectRefusal("Changed boot ID alone does not retire a launch");
+                SetEvidence(GuardianRuntime.WorkloadJournal.Proof(interrupted.Key, "intent:" + otherBoot));
+                var holder = Path.Combine(root, ".run-" + interrupted.Run);
+                using (File.Open(holder, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+                    await ExpectRefusal("A live holder contradicts a different boot identity");
+                next = new GuardianRuntime.WorkloadJournal(options, lease);
+                await next.TakeOverAsync(definitions, ct);
+                Check(next.Read(receipt) == null, "Verified different boot with no holder retires an interrupted launch");
                 var live = next.Reserve(receipt, 1);
                 using (var db = GuardianRuntime.WorkloadJournal.Open(root))
                 using (var mark = db.CreateCommand())

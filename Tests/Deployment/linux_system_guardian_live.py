@@ -15,12 +15,15 @@ import uuid
 
 assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
 assert {item[1] for item in socket.if_nameindex()} == {'lo'}
-assert Path('/usr/local').samefile('/opt/local') and not any(Path('/usr/local').iterdir())
+phase_file = Path('/opt/boot-phase')
+phase = phase_file.read_text().strip() if phase_file.exists() else ''
+assert phase in ('', 'first', 'next')
+assert Path('/usr/local').samefile('/opt/local') and (phase == 'next' or not any(Path('/usr/local').iterdir()))
 bundle, = [file.parent for file in Path('/opt/bundle').rglob('manifest.json')
            if (file.parent/'deployment/bootstrap/install-relaxkonos.sh').is_file()]
 program = Path('/opt/relaxkonos')
 data = Path('/var/lib/relaxkonos')
-assert not program.exists() and not data.exists()
+assert program.exists() == data.exists() == (phase == 'next')
 guardian = data/'guardian'
 marker = Path('/etc/relaxkonos/guardian.detached')
 home = Path('/home/rktest')
@@ -106,6 +109,88 @@ def check_beats():
             break
         time.sleep(.1)
     assert heartbeat.stat().st_size > initial + 24 and len(set(heartbeat.read_text().splitlines())) == 1
+
+
+def verify_boot_recovery():
+    global agent, secret, identity
+    key = 'boot-recovery'
+    unit = 'relaxkonos-guardian.service'
+    launches = home/'boot-launches'
+    evidence = Path('/opt/interrupted.json')
+    boot = uuid.UUID(Path('/proc/sys/kernel/random/boot_id').read_text().strip()).hex
+    if phase == 'first':
+        identity = install()
+        # Hold the service stopped after SIGKILL so that no controller can
+        # acknowledge the old launch before we inspect the on-disk evidence.
+        override = Path('/run/systemd/system')/(unit+'.d')
+        override.mkdir(parents=True, exist_ok=True)
+        (override/'no-restart.conf').write_text('[Service]\nRestart=no\n')
+        subprocess.run(['systemctl', 'daemon-reload'], check=True)
+        assert subprocess.check_output(['systemctl', 'show', unit, '-p', 'Restart', '--value']).strip() == b'no'
+    else:
+        identity, prior = json.loads(evidence.read_bytes())
+        assert identity == json.loads((data/'install-state.json').read_bytes())['installationId'] and prior[6] != boot
+        subprocess.run(['systemctl', 'start', unit], check=True, timeout=45)
+    agent = pid('guardian')
+    assert agent and Path(f'/proc/{agent}/exe').samefile(guardian/'program/RelaxKonOS.Guardian.Agent')
+    secret = dict(line.split('=', 1) for line in Path('/etc/relaxkonos/guardian.env').read_text().splitlines())[
+        'RELAXKONOS_GUARDIAN_SHARED_SECRET']
+    if phase == 'first':
+        script = ('import os,time; f=open("boot-launches","a"); print(os.getpid(),file=f,flush=True); '
+                  'print("ready",flush=True); time.sleep(180)')
+        request('upsert', definition=dict(id=key, name='Boot test', enabledOnBoot=True,
+                executablePath='/usr/bin/python3', workingDirectory=str(home), runAs='rktest',
+                runAsIdentity='1100', arguments=['-c', script]))
+        request('start', workloadId=key)
+
+    def snapshot():
+        with sqlite3.connect((guardian/'workload-runs.db').as_uri()+'?mode=ro', uri=True) as db:
+            return db.execute("SELECT task,executor,previous,generation,run,pid,boot FROM supervisor,runs "
+                              "WHERE workload=? AND state='running' AND executor=observed", (key,)).fetchone()
+
+    for _ in range(150):
+        current = snapshot()
+        if current and current[6] == boot and request('logs', workloadId=key)['logs']:
+            break
+        time.sleep(.1)
+    else:
+        raise AssertionError('No healthy workload for this boot')
+    # The Agent owns runuser. The unprivileged Python workload is its child.
+    assert Path(f'/proc/{current[5]}/exe').samefile('/usr/sbin/runuser')
+    child = int(launches.read_text().splitlines()[-1])
+    status = Path(f'/proc/{child}/status').read_text()
+    assert re.search(rf'^PPid:\s+{current[5]}$', status, re.M)
+    assert re.search(r'^Uid:\s+1100\s+1100\s+1100\s+1100$', status, re.M)
+    assert Path(f'/proc/{child}/cmdline').read_bytes().split(b'\0')[:2] == [b'/usr/bin/python3', b'-c']
+    if phase == 'first':
+        assert launches.read_text().splitlines() == [str(child)]
+        subprocess.run(['systemctl', 'kill', '--kill-who=all', '--signal=SIGKILL', unit], check=True)
+        for _ in range(100):
+            if not pid('guardian') and not Path(f'/proc/{current[5]}').exists():
+                break
+            time.sleep(.1)
+        assert not pid('guardian') and not Path(f'/proc/{current[5]}').exists() and snapshot() == current
+        assert not Path(f'/proc/{child}').exists()
+        evidence.write_text(json.dumps([identity, [*current, child]]))
+        print('PASS interrupted Guardian launch retained')
+        return
+    assert current[0] == prior[0] and current[2] == prior[1]
+    assert current[3] == prior[3]+1 and current[4] != prior[4]
+    request('start', workloadId=key)
+    time.sleep(1)
+    assert launches.read_text().splitlines() == [str(prior[7]), str(child)] and snapshot() == current
+    print('PASS new private boot, stable task, generation, single new run', current[0],
+          prior[3], current[3], prior[4], current[4])
+    request('delete', workloadId=key)
+    assert not snapshot() and all(not Path(f'/proc/{p}').exists() for p in (current[5], child))
+    remove('--remove-data')
+    assert not program.exists() and not data.exists()
+    print('PASS isolated Guardian boot recovery')
+
+
+if phase:
+    verify_boot_recovery()
+    raise SystemExit(0)
 
 
 receiving = Path("/opt/exchange").is_dir()

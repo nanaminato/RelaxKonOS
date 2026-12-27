@@ -469,10 +469,12 @@ function Assert-GuardianWorkloadRestart {
         arguments=@('-n','90','127.0.0.1'); maxRestartAttempts=0; enabledOnBoot=$true
     }
     $journal = 'guardian\workload-runs.db'
-    $sql = "SELECT task||':'||generation||':'||run||':'||pid FROM supervisor,runs WHERE workload='$id' AND state='running' AND observed=executor"
+    $sql = "SELECT task||':'||generation||':'||run||':'||pid||':'||boot FROM supervisor,runs WHERE workload='$id' AND state='running' AND observed=executor"
     $null = Invoke-GuardianCheck @{command='upsert';definition=$job}
     $null = Invoke-GuardianCheck @{command='start';workloadId=$id}
     $before = (Read-GuardianScalar $journal $sql).Split(':')
+    $boot = [guid]::ParseExact($before[4],'N')
+    if ($boot -eq [guid]::Empty) { throw 'Missing boot identity.' }
     $child = Get-Process -Id ([int]$before[3])
     if ($child.Path -ne $job.executablePath) { throw 'Unexpected child image.' }
     $startTime = $child.StartTime
@@ -498,7 +500,7 @@ function Assert-GuardianWorkloadRestart {
     $null = Invoke-GuardianCheck @{command='start';workloadId=$id}
     $after = (Read-GuardianScalar $journal $sql).Split(':')
     $next = (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'").ProcessId
-    if ($next -eq $controller.ProcessId -or $after[0] -ne $before[0] -or [long]$after[1] -ne (1+[long]$before[1]) -or
+    if ($next -eq $controller.ProcessId -or $after[4] -cne $before[4] -or $after[0] -ne $before[0] -or [long]$after[1] -ne (1+[long]$before[1]) -or
         $after[2] -ne $before[2] -or $after[3] -ne $before[3] -or $child.HasExited -or
         (Get-Process -Id $child.Id).StartTime -ne $startTime) { throw 'Workload handoff failed.' }
     $prior = (Invoke-GuardianCheck @{command='logs';workloadId=$id}).logs
@@ -507,7 +509,7 @@ function Assert-GuardianWorkloadRestart {
     if ($latest.Count -le $prior.Count -or $latest[0].timestamp -ne $lines[0].timestamp) { throw 'Output did not survive handoff.' }
     $null = Invoke-GuardianCheck @{command='delete';workloadId=$id}
     if (-not $child.WaitForExit(10000)) { throw 'Original workload did not stop.' }
-    Write-Output "PASS Windows system controller hard exit $($agent.Id) to $next, task $($before[0]), generations $($before[1]) to $($after[1]), retained PID $($child.Id), continuous logs and delete"
+    Write-Output "PASS Windows system controller hard exit $($agent.Id) to $next, task $($before[0]), generations $($before[1]) to $($after[1]), retained PID $($child.Id), stable boot identity, continuous logs and delete"
 }
 
 function Assert-GuardianEventRestart {

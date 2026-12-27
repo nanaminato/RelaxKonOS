@@ -1,7 +1,7 @@
 #!/bin/bash
 # Requires root on Ubuntu. Run only the supplied release in a disposable private boot.
 set -euo pipefail
-[[ $# == 3 || ( $# == 4 && $4 == --recovery-roles ) || ( $# == 5 && ( $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --external-mihomo || $4 == --samba ) ) || ( $# == 7 && $4 == --managed-expiry ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --guardian-mismatch ) ) ]] || exit 64
+[[ $# == 3 || ( $# == 4 && ( $4 == --recovery-roles || $4 == --guardian-reboot ) ) || ( $# == 5 && ( $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --external-mihomo || $4 == --samba ) ) || ( $# == 7 && $4 == --managed-expiry ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --guardian-mismatch ) ) ]] || exit 64
 nspawn=$(realpath -- "$1")
 bundle=$(realpath -- "$2")
 [[ $(id -u) == 0 && -x $nspawn && -f $bundle && $3 =~ ^[0-9a-f]{64}$ ]]
@@ -124,6 +124,10 @@ else
             fi
         fi
     fi
+    if [[ ${4:-} == --guardian-reboot ]]; then
+        echo first >"$root/opt/boot-phase"
+        success='PASS isolated Guardian boot recovery'
+    fi
     if [[ ${4:-} == --guardian-mismatch ]]; then
         [[ $6 =~ ^[0-9a-f]{64}$ ]]
         other=$(realpath -e -- "$5")
@@ -144,10 +148,22 @@ ExecStart=/usr/bin/python3 -IBu /opt/verify.py
 StandardOutput=append:/opt/verify.log
 StandardError=inherit
 UNIT
-timeout -k 10 420 "$nspawn" --quiet --settings=no --machine="rk-guardian-$RANDOM-$$" \
-    --register=no --link-journal=no --resolv-conf=off --timezone=off --private-network --console=pipe \
-    "${capabilities[@]}" --directory="$root" --bind-ro="$usr:/usr" --bind="$root/opt/local:/usr/local" --boot \
-    -- --unit=rkguardian.service --show-status=no >"$work/boot.log" 2>&1 || { tail -6 "$work/boot.log"; if [[ ${4:-} == --samba ]]; then tail -15 "$root/opt/verify.log"; fi; exit 1; }
+run_boot() {
+    timeout -k 10 420 "$nspawn" --quiet --settings=no --machine="rk-guardian-$RANDOM-$$" \
+        --register=no --link-journal=no --resolv-conf=off --timezone=off --private-network --console=pipe \
+        "${capabilities[@]}" --directory="$root" --bind-ro="$usr:/usr" --bind="$root/opt/local:/usr/local" --boot \
+        -- --unit=rkguardian.service --show-status=no >"$work/boot.log" 2>&1 || {
+            tail -6 "$work/boot.log"
+            if [[ ${4:-} == --samba || ${4:-} == --guardian-reboot ]]; then tail -15 "$root/opt/verify.log"; fi
+            exit 1
+        }
+}
+run_boot "$@"
+if [[ ${4:-} == --guardian-reboot ]]; then
+    grep -qx 'PASS interrupted Guardian launch retained' "$root/opt/verify.log" || { tail -15 "$root/opt/verify.log"; exit 1; }
+    echo next >"$root/opt/boot-phase"
+    run_boot "$@"
+fi
 if [[ $# == 3 || ${4:-} == --component-center || ${4:-} == --component-cancel ]] && grep -qx "$success" "$root/opt/verify.log"; then
     # A successful full run now exceeds 25 lines. Retain all its named checks.
     grep '^PASS ' "$root/opt/verify.log"

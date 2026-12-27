@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -17,8 +18,44 @@ internal sealed class WorkloadJournal(GuardianAgentOptions options, GuardianCont
 
     private readonly string _controller = "guardian-workloads:" + Guid.NewGuid().ToString("N");
     private Guid _task;
-    private static string BootId() => OperatingSystem.IsLinux()
-        ? Guid.Parse(File.ReadAllText("/proc/sys/kernel/random/boot_id").Trim()).ToString("N") : string.Empty;
+    // A process start time or wall-clock estimate cannot distinguish a reboot
+    // from clock corrections. Require a kernel-issued boot identifier instead.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BootEnvironment
+    {
+        public Guid Identifier;
+        public uint FirmwareType;
+        public ulong BootFlags;
+    }
+
+    [DllImport("ntdll.dll", ExactSpelling = true)]
+    private static extern int NtQuerySystemInformation(int informationClass, out BootEnvironment environment,
+        int size, out int written);
+
+    private static Guid BootId()
+    {
+        if (OperatingSystem.IsLinux() &&
+            Guid.TryParseExact(File.ReadAllText("/proc/sys/kernel/random/boot_id").Trim(), "D", out var boot) &&
+            boot != Guid.Empty) return boot;
+        if (OperatingSystem.IsWindows())
+        {
+            const int systemBootEnvironmentInformation = 90;
+            var size = Marshal.SizeOf<BootEnvironment>();
+            try
+            {
+                if (NtQuerySystemInformation(systemBootEnvironmentInformation, out var result, size, out var written) == 0 &&
+                    written == size && result.Identifier != Guid.Empty) return result.Identifier;
+            }
+            catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+            {
+                throw new InvalidDataException("Guardian boot identity unavailable.", ex);
+            }
+        }
+        throw new InvalidDataException("Guardian boot identity unavailable.");
+    }
+
+    private bool HolderActive(string run) => WorkloadHost.IsHeld(options.DataDirectory, run);
+
     private bool HasControl => lease.Owns(options.DataDirectory);
     internal static bool Failed(Exception e) => GuardianEventJournal.StorageFailure(e) ||
         e is CryptographicException or System.ComponentModel.Win32Exception;
@@ -129,8 +166,12 @@ internal sealed class WorkloadJournal(GuardianAgentOptions options, GuardianCont
                     !Guid.TryParseExact(row.GetString(1), "N", out _) ||
                     !CryptographicOperations.FixedTimeEquals((byte[])row[2],
                         Proof(journal.Key(row.GetString(1), definition), "intent:" + row.GetString(3)))) return Task.FromResult(false);
-                if (boot.Length > 0 && Guid.TryParseExact(row.GetString(3), "N", out _) && boot != row.GetString(3))
-                    expired.Add(row.GetString(1));
+                if (!Guid.TryParseExact(row.GetString(3), "N", out var prior) || prior == Guid.Empty)
+                    return Task.FromResult(false);
+                if (boot == prior) continue;
+                var run = row.GetString(1);
+                if (journal.HolderActive(run)) return Task.FromResult(false);
+                expired.Add(run);
             }
             row.Close();
             // Only a verified change of OS boot can retire an unacknowledged launch.
@@ -195,7 +236,7 @@ internal sealed class WorkloadJournal(GuardianAgentOptions options, GuardianCont
             """;
         cmd.Parameters.AddWithValue("$id", definition.Id);
         cmd.Parameters.AddWithValue("$run", run);
-        var boot = BootId();
+        var boot = BootId().ToString("N");
         cmd.Parameters.AddWithValue("$boot", boot);
         cmd.Parameters.AddWithValue("$intent", Proof(key, "intent:" + boot));
         cmd.Parameters.AddWithValue("$restarts", restarts);
@@ -224,7 +265,7 @@ internal sealed class WorkloadJournal(GuardianAgentOptions options, GuardianCont
         int? exit = row.IsDBNull(3) ? null : row.GetInt32(3);
         if (state == "running" && (pid is not > 0 || row.GetString(6) != _controller ||
             !CryptographicOperations.FixedTimeEquals((byte[])row[8], Proof(key, $"running:{_controller}:{pid}")) ||
-            !WorkloadHost.IsHeld(options.DataDirectory, run)))
+            !HolderActive(run)))
             state = "unverified";
         if (state == "finished" && (exit == null ||
             !CryptographicOperations.FixedTimeEquals((byte[])row[8], Proof(key, $"finished:{exit}"))))
