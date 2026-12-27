@@ -66,6 +66,41 @@ internal static class PurgeSafety
         AND NOT EXISTS (SELECT 1 FROM firewall_rule_operations WHERE pending IS NOT 0)
         """;
 
+    // A loaded module can be disabled before startup migrates the host. Require
+    // the exact ordinary ledgers for that revision, including their original case.
+    private const string Migrations = "relaxkonos_host_schema_migrations";
+    private const string Firewall = "firewall_rule_operations";
+    private static readonly (string Name, int Since)[] DockerLedgers =
+    [
+        ("docker_container_operations", 29), ("docker_compose_operations", 29),
+        ("docker_network_operations", 30), ("docker_network_creation_operations", 31),
+        ("docker_volume_operations", 32), ("docker_image_operations", 33),
+        ("docker_image_pull_operations", 34), ("docker_container_creation_operations", 35),
+        ("docker_image_import_operations", 36), ("docker_engine_operations", 37),
+        ("docker_proxy_operations", 38)
+    ];
+
+    private static Dictionary<string, string?> ReadTables(SqliteCommand check)
+    {
+        var names = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        check.CommandText = "PRAGMA main.table_list";
+        using var tables = check.ExecuteReader();
+        while (tables.Read())
+        {
+            var name = tables.GetString(1);
+            // Retain non-table objects as present but invalid even for optional ledgers.
+            if (!names.TryAdd(name, tables.GetString(2) == "table" ? name : null)) names[name] = null;
+        }
+        return names;
+    }
+
+    private static long? SchemaVersion(SqliteCommand check, Dictionary<string, string?> tables)
+    {
+        if (tables.GetValueOrDefault(Migrations) != Migrations) return null;
+        check.CommandText = "SELECT MAX(version) FROM relaxkonos_host_schema_migrations";
+        return check.ExecuteScalar() as long?;
+    }
+
     internal static bool FirewallSettled(string path)
     {
         if (!HasDatabase(path)) return true;
@@ -73,15 +108,11 @@ internal static class PurgeSafety
         using var snapshot = db.BeginTransaction(deferred: true);
         using var check = db.CreateCommand();
         check.Transaction = snapshot;
-        // The disabled-startup guard runs before migrations. Only a database that
-        // predates the journal and has no such object can legitimately lack it.
-        check.CommandText = """
-            SELECT MAX(version) FROM relaxkonos_host_schema_migrations
-            """;
-        if (check.ExecuteScalar() is not long version || version < 1) return false;
-        check.CommandText = version < 28
-            ? "SELECT NOT EXISTS (SELECT 1 FROM sqlite_schema WHERE name='firewall_rule_operations' COLLATE NOCASE)"
-            : "SELECT " + NoPendingFirewall;
+        var tables = ReadTables(check);
+        if (SchemaVersion(check, tables) is not long version || version < 1) return false;
+        if (version < 28) return !tables.ContainsKey(Firewall);
+        if (tables.GetValueOrDefault(Firewall) != Firewall) return false;
+        check.CommandText = "SELECT " + NoPendingFirewall;
         return check.ExecuteScalar() is 1L;
     }
 
@@ -94,30 +125,14 @@ internal static class PurgeSafety
         // Disabled modules are checked before startup applies the next host migration.
         using var transaction = db.BeginTransaction(deferred: true);
         check.Transaction = transaction;
-        check.CommandText = """
-            SELECT CASE
-              WHEN MAX(version) < 38 AND EXISTS
-                (SELECT 1 FROM sqlite_schema WHERE name='docker_proxy_operations' COLLATE NOCASE) THEN NULL
-              WHEN MAX(version) < 37 AND EXISTS
-                (SELECT 1 FROM sqlite_schema WHERE name='docker_engine_operations' COLLATE NOCASE) THEN NULL
-              WHEN MAX(version) < 36 AND EXISTS
-                (SELECT 1 FROM sqlite_schema WHERE name='docker_image_import_operations') THEN NULL
-              WHEN MAX(version) < 35 AND EXISTS
-                (SELECT 1 FROM sqlite_schema WHERE name='docker_container_creation_operations') THEN NULL
-              WHEN MAX(version) < 34 AND EXISTS
-                (SELECT 1 FROM sqlite_schema WHERE name='docker_image_pull_operations') THEN NULL
-              WHEN MAX(version) = 29 AND NOT EXISTS
-                (SELECT 1 FROM sqlite_schema WHERE name IN ('docker_network_operations','docker_network_creation_operations','docker_volume_operations','docker_image_operations')) THEN 29
-              WHEN MAX(version) = 30 AND NOT EXISTS
-                (SELECT 1 FROM sqlite_schema WHERE name IN ('docker_network_creation_operations','docker_volume_operations','docker_image_operations')) THEN 30
-              WHEN MAX(version) = 31 AND NOT EXISTS
-                (SELECT 1 FROM sqlite_schema WHERE name IN ('docker_volume_operations','docker_image_operations')) THEN 31
-              WHEN MAX(version) = 32 AND NOT EXISTS
-                (SELECT 1 FROM sqlite_schema WHERE name='docker_image_operations') THEN 32
-              WHEN MAX(version) IN (33,34,35,36,37,38) THEN MAX(version) END
-            FROM relaxkonos_host_schema_migrations
-            """;
-        var settled = check.ExecuteScalar() switch
+        var tables = ReadTables(check);
+        if (SchemaVersion(check, tables) is not long version) return false;
+        foreach (var (name, since) in DockerLedgers)
+        {
+            if (version < since ? tables.ContainsKey(name) : tables.GetValueOrDefault(name) != name)
+                return false;
+        }
+        var settled = version switch
         {
             29L => NoPendingContainerOrCompose,
             30L => NoPendingRemoval,
@@ -157,43 +172,20 @@ internal static class PurgeSafety
     // any state. Only the two scheduler tables are provisioned lazily.
     private static bool LedgersPresentAndSchedulesSettled(SqliteCommand check)
     {
-        var required = new HashSet<string>(StringComparer.Ordinal)
-        {
-            "relaxkonos_host_schema_migrations",
-            "docker_container_operations", "docker_compose_operations", "docker_network_operations",
-            "docker_network_creation_operations", "docker_volume_operations", "docker_image_operations",
-            "docker_image_pull_operations", "docker_container_creation_operations", "docker_image_import_operations",
-            "docker_engine_operations", "docker_proxy_operations", "firewall_rule_operations",
+        var tables = ReadTables(check);
+        string[] required =
+        [
+            Migrations, Firewall,
             "smb_share_operations", "smb_windows_ownership_ledger", "smb_windows_server_security_ledger",
             "proxy_subscriptions", "certificate_operations", "webserver_operations",
             "certificate_records", "certificate_deployment_records", "acme_account_records"
-        };
-        check.CommandText = "PRAGMA main.table_list";
-        var subscriptions = false;
-        var backups = false;
-        using (var tables = check.ExecuteReader())
-        {
-            while (tables.Read())
-            {
-                var name = tables.GetString(1);
-                var ordinary = tables.GetString(2) == "table";
-                if (required.Remove(name))
-                {
-                    if (!ordinary) return false;
-                }
-                else if (name.Equals("p4_task_claims", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (!ordinary || name != "p4_task_claims") return false;
-                    subscriptions = true;
-                }
-                else if (name.Equals("db_backup_claims", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (!ordinary || name != "db_backup_claims") return false;
-                    backups = true;
-                }
-            }
-        }
-        if (required.Count != 0) return false;
+        ];
+        if (required.Any(name => tables.GetValueOrDefault(name) != name) ||
+            DockerLedgers.Any(row => tables.GetValueOrDefault(row.Name) != row.Name)) return false;
+        var subscriptions = tables.TryGetValue("p4_task_claims", out var subscriptionTable);
+        var backups = tables.TryGetValue("db_backup_claims", out var backupTable);
+        if ((subscriptions && subscriptionTable != "p4_task_claims") ||
+            (backups && backupTable != "db_backup_claims")) return false;
         if (subscriptions)
         {
             check.CommandText = """

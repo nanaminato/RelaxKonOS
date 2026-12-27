@@ -403,15 +403,24 @@ private static async Task VerifyPurgeSafetyAsync(string root)
         TestAssert.Assert(!PurgeSafety.InspectDatabase(root).Settled, $"Committed pending work in {table} was ignored.");
         Run($"UPDATE {table} SET pending=0");
         TestAssert.Assert(PurgeSafety.InspectDatabase(root).Settled, $"Completed receipt in {table} blocked purge.");
+        if (table == "smb_share_operations") continue;
+        bool Settled() => table == "firewall_rule_operations"
+            ? PurgeSafety.FirewallSettled(file) : PurgeSafety.DockerSettled(file);
+        TestAssert.Assert(Settled(), $"Completed {table} prevented deactivation.");
+        Run($"BEGIN; ALTER TABLE {table} RENAME TO held; CREATE VIEW {table} AS SELECT * FROM held WHERE 0; COMMIT");
+        TestAssert.Assert(!Settled() && !PurgeSafety.InspectDatabase(root).Settled,
+            $"A view substituted for the {table} journal.");
+        Run($"BEGIN; DROP VIEW {table}; ALTER TABLE held RENAME TO {table.ToUpperInvariant()}; COMMIT");
+        TestAssert.Assert(!Settled() && !PurgeSafety.InspectDatabase(root).Settled,
+            $"A noncanonical {table} name was accepted.");
+        Run($"BEGIN; ALTER TABLE {table} RENAME TO held; ALTER TABLE held RENAME TO {table}; COMMIT");
     }
-    Run("BEGIN; ALTER TABLE firewall_rule_operations RENAME TO held; CREATE VIEW firewall_rule_operations AS SELECT * FROM held WHERE 0; COMMIT");
-    TestAssert.Assert(!PurgeSafety.FirewallSettled(file) && !PurgeSafety.InspectDatabase(root).Settled,
-        "A view cannot substitute for the firewall operation journal.");
-    Run("BEGIN; DROP VIEW firewall_rule_operations; ALTER TABLE held RENAME TO firewall_rule_operations; COMMIT");
-    Run("BEGIN; ALTER TABLE docker_proxy_operations RENAME TO held; CREATE VIEW docker_proxy_operations AS SELECT * FROM held WHERE 0; COMMIT");
-    TestAssert.Assert(!PurgeSafety.DockerSettled(file) && !PurgeSafety.InspectDatabase(root).Settled,
-        "A view cannot substitute for the proxy operation journal.");
-    Run("BEGIN; DROP VIEW docker_proxy_operations; ALTER TABLE held RENAME TO docker_proxy_operations; COMMIT");
+    Run("BEGIN; ALTER TABLE relaxkonos_host_schema_migrations RENAME TO held; " +
+        "CREATE VIEW relaxkonos_host_schema_migrations AS SELECT * FROM held; COMMIT");
+    TestAssert.Assert(!PurgeSafety.FirewallSettled(file) && !PurgeSafety.DockerSettled(file)
+        && !PurgeSafety.InspectDatabase(root).Settled, "Migration evidence must come from the host table.");
+    Run("BEGIN; DROP VIEW relaxkonos_host_schema_migrations; " +
+        "ALTER TABLE held RENAME TO relaxkonos_host_schema_migrations; COMMIT");
     Run("DELETE FROM relaxkonos_host_schema_migrations WHERE version=38");
     TestAssert.Assert(!PurgeSafety.DockerSettled(file), "Unexpected proxy ledger must block deactivation.");
     Run("DROP TABLE docker_proxy_operations");

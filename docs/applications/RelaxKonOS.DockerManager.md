@@ -60,6 +60,8 @@ SQLite 版本 29 的 `docker_container_operations` 保存加密的原始状态�
 桌面停止或重启引擎前说明对运行中容器的影响，提交按钮标明“停止引擎”或“重启引擎”。未接入确认窗口、取消或确认时引擎已不可用，均不发送操作。确认、提交和回读期间禁用其他引擎命令。启动沿用直接执行流程。资源列表刷新失败时保留成功读取的引擎状态，旧资源行仍禁止操作。若引擎状态请求失败，三个引擎命令均不可用，刷新成功后按实际状态恢复。
 
 > **模块归属（2026-10-28）**：容器/镜像/网络/卷编辑、Compose、栈操作协调器、引擎生命周期与 Docker 代理界面归官方模块 `relaxkonos.docker`，默认启用；设置 `Modules:Docker:Enabled=false` 并重启后，`/api/v1.0/docker/*` 与 `server.docker` 能力消失，桌面 Docker Manager 因缺少该能力在启动前被拒绝。**引擎传输本身留在 Core**：应用部署、Docker 运行时安装、Nginx/Mihomo/FRP 与受管运行时下载都直接使用 `IDockerEngineService`、`IDockerRuntimeInstaller`、`IDockerProxyResolver` 与 `IOutboundHttpClientFactory`，禁用管理界面既不会卸载 Docker，也不会让这些下载意外走直连。详见[模块设计实施记录](../architecture/RelaxKonOS.ModulesAndExtensions.Design.md#docker-模块与引擎传输边界2026-10-28)。
+停用 Docker 模块时，Core 在同一 SQLite 只读事务中检查主库迁移表和该版本要求的操作表。表名须与迁移定义一致，只接受普通表。缺表、视图、虚拟表、大小写不同、提前出现的后续版本台账或未决记录都会阻止停用。清空预检还要求当前版本的全部台账齐备。修改配置不会清除操作回执。
+
 > **停用门禁（2026-10-28）**：Compose 栈操作账本（`stack-operations.json`）留在 Core，并被 Host 的停用门禁读取。若账本里还有 `Queued`/`Running` 的操作，`Modules:Docker:Enabled=false` 会让 Server **拒绝启动**并打印具体操作 ID 与项目名——先启用模块让协调器把操作对账成 `interrupted`，再停用即可。账本不可读同样按「状态未知」阻止，不会为了允许停用而清账。
 >
 > 当前状态：**已实现**本机 Engine 状态、容器/镜像/网络/卷列表、容器生命周期与安全的原地重命名，以及网络、卷和容器的只读详情查看。Compose 编排支持项目列表、定义预览、`up` 部署、服务查看、项目级启动/停止/重启/删除，以及**持久 Stack 操作记录**（断开请求、App 被回收或服务端重启后仍可查询结果、按项目互斥、幂等重放与部分失败分类）。编排会展示 Compose 文件来源；点击来源可路由至内置文件浏览器。RelaxKonOS 部署的 Compose 文件与操作账本保存在服务器受管目录，停止后的项目仍会显示。桌面端已接入 Ubuntu Docker Engine 安装与可恢复任务进度；终端、流式统计和审计仍为**设计中**。
