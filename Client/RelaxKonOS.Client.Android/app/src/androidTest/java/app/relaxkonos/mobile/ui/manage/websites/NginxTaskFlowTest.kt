@@ -114,9 +114,9 @@ class NginxTaskFlowTest {
                     AuthTokens("test-access", "test-refresh", null, null), workspaceId = "11111111-1111-1111-1111-111111111111"))
             override suspend fun webServerPublications(serverUrl: String, accessToken: String, instanceId: String) =
                 ApiResult.Success(NginxPublicationRecords(listOf(latestSite,
-                    latestSite.copy(id = "other", bindings = listOf(WebServerBinding("other.example.org", 443)))), "a".repeat(64)))
+                    latestSite.copy(id = "other", bindings = listOf(WebServerBinding("other.example.org", 443)))), "a".repeat(64), null))
             override suspend fun previewPublication(serverUrl: String, accessToken: String, intent: PublicationIntent) =
-                ApiResult.Success(PublicationReview(intent, "b".repeat(64), java.time.Instant.now().epochSecond + 300))
+                ApiResult.Success(PublicationReview(intent, "b".repeat(64), java.time.Instant.now().epochSecond + 300, "11111111-2222-4333-8444-555555555555"))
             override suspend fun commitPublication(serverUrl: String, accessToken: String, review: PublicationReview): ApiResult<WebServerSite?> {
                 val site = requireNotNull(review.intent.withdrawn)
                 deleted += "${site.serverId}/${site.id}/${site.updatedAt}"
@@ -189,7 +189,7 @@ class NginxTaskFlowTest {
         rule.onNode(isDialog()).assertDoesNotExist()
         rule.runOnIdle {
             val publication = PublicationReview(PublicationIntent(latestSite.serverId, "a".repeat(64), null, latestSite),
-                "b".repeat(64), java.time.Instant.now().epochSecond + 300)
+                "b".repeat(64), java.time.Instant.now().epochSecond + 300, "11111111-2222-4333-8444-555555555555")
             model.deleteSite(latestSite, model.sessionEpoch, old, publication)
             model.deleteSite(latestSite.copy(name = "Changed"), model.sessionEpoch, model.state.requestVersion, publication)
             assertFalse(model.state.busy)

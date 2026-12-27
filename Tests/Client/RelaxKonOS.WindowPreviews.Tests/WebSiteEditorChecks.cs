@@ -99,6 +99,7 @@ internal static class WebSiteEditorChecks
         stub.Pending.SetException(new WebServerApiException("webserver.site.invalid", HttpStatusCode.BadRequest));
         PumpUntil(() => saving.IsCompleted);
         saving.GetAwaiter().GetResult();
+        Check(stub.ReceiptReads == 0, "An explicit client refusal must not start receipt recovery.");
         Check(!vm.IsSavingSite && !result.IsCompleted && vm.SiteName == "later-input" && vm.SiteRoutes[0].DisableBuffering,
             "A refused save unlocks the editor and retains the complete draft.");
         handle.Cancel();
@@ -139,6 +140,16 @@ public class SiteEditorClient : DispatchProxy
     public TaskCompletionSource<WebServerSiteDto?> Pending = new();
     public UpsertWebServerSiteRequest? Request;
     public int Calls;
+    public int ReceiptReads;
+    public Guid SubmittedId;
+    public Func<Guid, Task<NginxPublicationReceipt?>> Lookup = _ =>
+        Task.FromException<NginxPublicationReceipt?>(new WebServerApiException("missing", HttpStatusCode.NotFound));
+    private Task<NginxPublicationReceipt?> Receipt(Guid id)
+    {
+        ReceiptReads++;
+        if (id != SubmittedId || id == Guid.Empty) throw new InvalidDataException();
+        return Lookup(id);
+    }
     public string CurrentServerId = "first";
     public Func<string, string, DeleteWebServerSiteRequest, Task> Delete = (_, _, _) => throw new InvalidOperationException();
     public Func<string, Task<IReadOnlyList<WebServerSiteDto>?>> ReadSites = _ => Task.FromResult<IReadOnlyList<WebServerSiteDto>?>([]);
@@ -146,6 +157,7 @@ public class SiteEditorClient : DispatchProxy
     {
         "GetCurrentNginxAsync" => Task.FromResult(new CurrentNginxDto(CurrentServerId)),
         "GetStatusAsync" => Task.FromResult<WebServerStatusDto?>(null),
+        "GetPublicationReceiptAsync" => Receipt((Guid)args![1]!),
         "ListPublicationsAsync" => Records((string)args![0]!),
         "PreviewPublicationAsync" => Review((NginxPublicationIntent)args![1]!),
         "CommitPublicationAsync" => Commit((string)args![0]!, (NginxPublicationCommit)args[1]!),
@@ -163,22 +175,23 @@ public class SiteEditorClient : DispatchProxy
     {
         var id = intent.Definition?.Id ?? intent.WithdrawId ?? "saved";
         if (intent.ExpectedRevision != Revision || Revision == null) throw new InvalidOperationException();
-        return Task.FromResult<NginxPublicationReview?>(new(new string('a', 64), DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds(),
+        return Task.FromResult<NginxPublicationReview?>(new(Guid.NewGuid(), new string('a', 64), DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds(),
             Revision, id, intent.Definition?.Name ?? _records.Single(s => s.Id == id).Name,
             intent.WithdrawId != null, intent.Definition?.GrantNginxReadAccess == true));
     }
     private async Task<NginxPublicationResult?> Commit(string id, NginxPublicationCommit commit)
     {
+        SubmittedId = commit.Review.OperationId;
         if (!commit.Confirmed || commit.Review.ReviewId != new string('a', 64)) throw new InvalidOperationException();
         if (commit.Intent.WithdrawId is { } site)
         {
             await Delete(id, site, new(commit.Intent.WithdrawUpdatedAt!.Value));
-            return new(site, null, true);
+            return new(commit.Review.OperationId, site, null, true);
         }
         Request = commit.Intent.Definition!;
         Calls++;
         var result = await Pending.Task;
-        return result == null ? null : new(result.Id, result, false);
+        return result == null ? null : new(commit.Review.OperationId, result.Id, result, false);
     }
 }
 public class SiteEditorElevation : DispatchProxy

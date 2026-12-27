@@ -39,6 +39,7 @@ public static class WebServerApiRoutes
     public const string Publications = $"{WebServers}/{{id}}/publication-records";
     public const string PublicationReview = Publications + "/preview";
     public const string PublicationCommit = Publications + "/commit";
+    public const string PublicationReceipt = Publications + "/operations/{operationId}";
     public const string SiteDirectory = NativeSites + "/directory-reference";
     public const string SiteDirectoryPattern = SitesPattern + "/directory-reference";
     public const string SitePreview = NativeSites + "/preview";

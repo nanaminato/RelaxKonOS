@@ -28,12 +28,53 @@ class WebSiteRepositoryTest {
     private val request = WebSiteDraft.from(site).request()!!
     private fun review(definition: WebServerSiteRequest?) = PublicationReview(
         PublicationIntent("nginx", "a".repeat(64), definition, if (definition == null) site else null),
-        "b".repeat(64), java.time.Instant.now().epochSecond + 300)
+        "b".repeat(64), java.time.Instant.now().epochSecond + 300, "11111111-2222-4333-8444-555555555555")
     private suspend fun signIn(): SessionState.Active {
         val login = loginSession().let { it.copy(server = it.server.copy(capabilities = setOf(ServerCapabilities.WEB_SERVER), privilegedOperations = true)) }
         gateway.onLogin = { _, _, _ -> ApiResult.Success(login) }
         session.login(ServerConnectionIdentityRules.direct("https://example.test"), "alice", "pw".toCharArray()) {}
         return session.state.value as SessionState.Active
+    }
+    @Test fun `lost response requires matching receipt and exact current timestamp without resubmitting`() = runTest {
+        val owner = signIn()
+        val original = review(request)
+        val saved = site.copy(updatedAt = "2026-09-30T00:00:00.1234568Z")
+        var writes = 0
+        gateway.onSaveWebSite = { _, _ -> writes++; ApiResult.Transport(null) }
+        gateway.onPublicationReceipt = { instance, id ->
+            assertEquals(original.operationId, id)
+            assertEquals("nginx", instance)
+            ApiResult.Success(PublicationReceipt(id, "committed", false, saved.updatedAt))
+        }
+        gateway.onWebSites = { ApiResult.Success(listOf(site)) }
+        assertTrue(repository.save(owner, original, ElevationAnswerProvider.Declines) is ApiResult.Transport)
+        assertTrue(journal.pending(owner.copy(workspaceId = "other")).isEmpty())
+        gateway.onWebSites = { ApiResult.Success(listOf(saved)) }
+        val fresh = original.copy(operationId = java.util.UUID.randomUUID().toString())
+        assertEquals(ApiResult.Success(saved), repository.save(owner, fresh, ElevationAnswerProvider.Declines))
+        assertEquals(1, writes)
+        assertTrue(journal.pending(owner).isEmpty())
+    }
+    @Test fun `site journal reopens with its key and rejects damaged ciphertext`() = runTest {
+        val owner = signIn()
+        val key = javax.crypto.KeyGenerator.getInstance("AES").generateKey()
+        val directory = kotlin.io.path.createTempDirectory().toFile()
+        try {
+            gateway.onSaveWebSite = { _, _ -> ApiResult.Transport(null) }
+            repository.save(owner, review(request), ElevationAnswerProvider.Declines)
+            val original = journal.pending(owner).single()
+            fun reopen() = WebSiteMutationJournal(FileSiteMutationStorage(directory) { key })
+            reopen().begin(original)
+            assertEquals(original, reopen().pending(owner).single())
+            val file = directory.listFiles()!!.single()
+            val bytes = file.readBytes()
+            assertFalse(bytes.decodeToString().contains(original.operationId))
+            bytes[bytes.lastIndex] = (bytes.last().toInt() xor 1).toByte()
+            file.writeBytes(bytes)
+            assertTrue(runCatching { reopen().pending(owner) }.isFailure)
+        } finally {
+            directory.deleteRecursively()
+        }
     }
     @Test fun `transport ambiguity freezes exact original intent and does not persist paths`() = runTest {
         val owner = signIn()

@@ -92,6 +92,7 @@ internal sealed partial class NginxWebServerManager
                 throw new WebServerSiteConflictException("webserver.site_binding_conflict");
             }
             if (index >= 0 && site.UpdatedAt <= sites[index].UpdatedAt) site = site with { UpdatedAt = sites[index].UpdatedAt.AddTicks(1) };
+            if (fence != null) await fence.Begin(cancellationToken);
             var anchorProblem = bootstrapOperationId.HasValue
                 ? (await HasWebsiteBootstrapAnchorAsync(directory, cancellationToken) ? null : "website.recheck_required")
                 : await EnsureSiteIncludeAnchorAsync(instance, cancellationToken);
@@ -163,6 +164,7 @@ internal sealed partial class NginxWebServerManager
             var config = Path.Combine(directory, $"{siteId}.conf");
             if (!IsRelaxKonOsSiteConfig(config) || existing is null || !await MatchesRecordAsync(directory, existing, cancellationToken)) return null;
             var backup = config + ".rollback";
+            if (fence != null) await fence.Begin(cancellationToken);
             if (!await MoveNginxFileAsync(config, backup, overwrite: false, cancellationToken)) return null;
             try
             {

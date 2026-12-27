@@ -60,6 +60,15 @@ public sealed class RemoteWebServerClient(HttpClient http, IAuthSession session)
         SendAsync<NginxPublicationRecords?>(HttpMethod.Get, WebServerApiRoutes.Publications.Replace("{id}", WebUtility.UrlEncode(id)), null, null, cancellationToken);
     public Task<NginxPublicationReview?> PreviewPublicationAsync(string id, NginxPublicationIntent request, CancellationToken cancellationToken = default) =>
         SendAsync<NginxPublicationReview?>(HttpMethod.Post, WebServerApiRoutes.PublicationReview.Replace("{id}", WebUtility.UrlEncode(id)), request, null, cancellationToken);
+    private static string PublicationReceiptRoute(string id, Guid operationId) =>
+        WebServerApiRoutes.PublicationReceipt.Replace("{id}", WebUtility.UrlEncode(id)).Replace("{operationId}", operationId.ToString("D"));
+
+    public Task<NginxPublicationReceipt?> GetPublicationReceiptAsync(string id, Guid operationId, CancellationToken cancellationToken = default) =>
+        SendAsync<NginxPublicationReceipt?>(HttpMethod.Get, PublicationReceiptRoute(id, operationId), null, null, cancellationToken);
+
+    public Task<NginxPublicationReceipt?> AcknowledgePublicationAsync(string id, Guid operationId, AcknowledgeNginxPublication request, CancellationToken cancellationToken = default) =>
+        SendAsync<NginxPublicationReceipt?>(HttpMethod.Post, PublicationReceiptRoute(id, operationId) + "/acknowledge", request, null, cancellationToken);
+
     public Task<NginxPublicationResult?> CommitPublicationAsync(string id, NginxPublicationCommit request, CancellationToken cancellationToken = default) =>
         SendAsync<NginxPublicationResult?>(HttpMethod.Post, WebServerApiRoutes.PublicationCommit.Replace("{id}", WebUtility.UrlEncode(id)), request, null, cancellationToken);
 

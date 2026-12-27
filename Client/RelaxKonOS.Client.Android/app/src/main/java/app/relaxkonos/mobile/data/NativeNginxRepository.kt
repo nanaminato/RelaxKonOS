@@ -5,11 +5,9 @@ import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.core.net.*
 import java.io.File
 import java.io.FileOutputStream
-import java.security.KeyStore
 import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
-import javax.crypto.SecretKey
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -34,17 +32,7 @@ class NativeNginxRepository(
         return File(directory, "nginx-$name.pending")
     }
 
-    private fun key(create: Boolean): SecretKey {
-        val alias = "nginx-native-receipt"
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(alias, null) as? SecretKey)?.let { return it }
-        check(create)
-        return javax.crypto.KeyGenerator.getInstance("AES", "AndroidKeyStore").apply {
-            init(android.security.keystore.KeyGenParameterSpec.Builder(alias,
-                android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes("GCM").setEncryptionPaddings("NoPadding").build())
-        }.generateKey()
-    }
+    private fun key(create: Boolean) = pendingOperationKey("nginx-native-receipt", create)
 
     suspend fun pending(owner: SessionState.Active): String? = withContext(Dispatchers.IO) {
         verify(owner)

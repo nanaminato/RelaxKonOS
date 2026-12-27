@@ -158,7 +158,7 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
                         "webserver.idempotency_conflict", null, null, DateTimeOffset.UtcNow);
             }
 
-            if (HasActiveSiteChange() || _operations.Values.Any(operation => operation.InstanceId == instanceId
+            if (HasActiveSiteChange() || HasPendingPublication(instanceId) || _operations.Values.Any(operation => operation.InstanceId == instanceId
                 && (operation.ProblemCode is NativeRecoveryRequired or IntegrationCleanupRequired
                     || operation is { Integration: not null, Stage: NativeReloadDispatchStage }
                     || operation.Stage is DirectReloadDispatchStage or DirectReloadConfirmedStage
@@ -200,7 +200,7 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
     public async Task<WebServerOperationDto?> GetAsync(Guid operationId, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
-        try { RequireReady(); return _operations.GetValueOrDefault(operationId) is { SiteChange: null } item ? item.ToDto() : null; }
+        try { RequireReady(); return _operations.GetValueOrDefault(operationId) is { SiteChange: null, Publication: null } item ? item.ToDto() : null; }
         finally { _gate.Release(); }
     }
 
@@ -210,7 +210,7 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
         try
         {
             RequireReady();
-            if (!_operations.TryGetValue(operationId, out var operation) || operation.SiteChange != null) return null;
+            if (!_operations.TryGetValue(operationId, out var operation) || operation.SiteChange != null || operation.Publication != null) return null;
             if (_cancellations.TryGetValue(operationId, out var source))
                 _ = source.CancelAsync();
             return operation.ToDto();
@@ -488,7 +488,7 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
             && item.State is WebServerOperationState.Succeeded or WebServerOperationState.Failed or WebServerOperationState.Cancelled
             && item.CompletedAt != null && !item.NativeReceiptRetirementPending
             && item.ProblemCode is not (NativeRecoveryRequired or IntegrationCleanupRequired or "nginx.recovery_required")
-            && item.Integration == null && item.WebRoot == null
+            && item.Integration == null && item.WebRoot == null && ValidPublication(item)
             && (item.SiteChange == null || SiteState(item.SiteChange.Stage) == item.State));
     }
 
@@ -511,8 +511,10 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
         _byIdempotency.Clear();
         foreach (var item in items)
         {
+            if (!ValidPublication(item)) throw new InvalidDataException("Inconsistent publication receipt.");
             var recovered = item switch
             {
+                { State: WebServerOperationState.Running, Publication: not null } => UnconfirmedPublication(item),
                 { State: WebServerOperationState.Running, SiteChange: not null } => await InspectSiteRecoveryAsync(item, ct),
                 { State: WebServerOperationState.Running, WebRoot: not null } => MarkNativeUnconfirmed(item),
                 { State: WebServerOperationState.Running, Stage: NativeReloadDispatchStage or NativeReloadConfirmedStage } => MarkNativeUnconfirmed(item),
@@ -572,7 +574,7 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
         WebServerOperationState State, string Stage, string ProblemCode, string? SnapshotId, DateTimeOffset? StartedAt, DateTimeOffset? CompletedAt,
         bool NativeReceiptRetirementPending = false, NginxIntegrationCheckpoint? Integration = null,
         NamedCompensation? Compensation = null, NginxWebRootCheckpoint? WebRoot = null, Guid[]? WebRootReceiptIds = null,
-        NativeSiteCheckpoint? SiteChange = null)
+        NativeSiteCheckpoint? SiteChange = null, NginxPublicationReceipt? Publication = null)
     {
         public WebServerOperationDto ToDto() => new(OperationId, InstanceId, Kind, State, Stage, ProblemCode, SnapshotId, StartedAt, CompletedAt,
             Compensation?.Id);

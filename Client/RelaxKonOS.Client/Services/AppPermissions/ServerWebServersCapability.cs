@@ -62,6 +62,10 @@ internal sealed class ServerWebServersCapability(AppId appId, IAppPermissionMana
         RunAsync(() => Client.ListPublicationsAsync(id, token), manage: false, token);
     public Task<NginxPublicationReview?> PreviewPublicationAsync(string id, NginxPublicationIntent request, CancellationToken token) =>
         RunAsync(() => Client.PreviewPublicationAsync(id, request, token), manage: true, token);
+    public Task<NginxPublicationReceipt?> GetPublicationReceiptAsync(string id, Guid operationId, CancellationToken token) =>
+        RunAsync(() => Client.GetPublicationReceiptAsync(id, operationId, token), manage: false, token);
+    public Task<NginxPublicationReceipt?> AcknowledgePublicationAsync(string id, Guid operationId, AcknowledgeNginxPublication request, CancellationToken token) =>
+        RunElevatedAsync(HostElevationCapability.NginxConfigurationWrite, id, () => Client.AcknowledgePublicationAsync(id, operationId, request, token), token);
     public Task<NginxPublicationResult?> CommitPublicationAsync(string id, NginxPublicationCommit request, CancellationToken token) =>
         RunElevatedAsync(HostElevationCapability.NginxConfigurationWrite, id, () => Client.CommitPublicationAsync(id, request, token), token);
 

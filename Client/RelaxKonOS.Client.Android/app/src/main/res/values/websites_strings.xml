@@ -112,4 +112,7 @@
     <string name="websites_original_operation">Original operation ID</string>
     <string name="websites_publication_storage_failed">The local recovery record could not be read or saved. Keep any received operation ID and retry verification. This does not change the host result.</string>
     <string name="websites_operation_id">Operation ID: %1$s</string>
+    <string name="websites_site_interrupted">Publication %1$s is unresolved. Refresh and inspect the current sites.</string>
+    <string name="websites_site_ack">Accept current configuration</string>
+    <string name="websites_site_ack_confirm">Confirm that you checked the disk configuration and publication records and allow changes again? This does not retry the request or establish whether publication or reload succeeded.</string>
 </resources>

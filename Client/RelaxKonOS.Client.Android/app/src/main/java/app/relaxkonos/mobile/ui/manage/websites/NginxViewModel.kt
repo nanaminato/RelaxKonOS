@@ -175,6 +175,7 @@ internal class NginxViewModel(private val session: AuthSession, private val gate
         val active = activeSession ?: return null
         if (active !== owner || !active.privilegedOperations || state.busy || state.loading) return null
         val observed = (state.sites[server] as? ApiResult.Success)?.value ?: return null
+        if (observed.pendingOperationId != null) return null
         val revision = observed.revision ?: return null
         if (site != null && site !in observed.records) return null
         val result = webSites.preview(active, PublicationIntent(server, revision, request, site))
@@ -229,6 +230,14 @@ internal class NginxViewModel(private val session: AuthSession, private val gate
         verify(active)
         state = state.copy(sites = state.sites + (serverId to result), siteFacts = state.siteFacts + (serverId to result))
         if (result !is ApiResult.Success) failure(result)
+    }
+    fun acknowledgePublication(serverId: String, id: String, revision: String) = work { active ->
+        val observed = (state.sites[serverId] as? ApiResult.Success)?.value ?: return@work
+        if (state.selectedId != serverId || observed.pendingOperationId != id || observed.revision != revision) return@work
+        val result = webSites.acknowledge(active, serverId, id, revision, elevationAnswers)
+        verify(active); failure(result)
+        state = state.copy(pendingSites = webSites.pending(active))
+        reloadSites(active, serverId)
     }
     fun acceptSiteFacts(pending: PendingSiteMutation) = work { active ->
         val result = webSites.acceptFacts(active, pending)

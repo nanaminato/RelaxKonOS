@@ -165,13 +165,27 @@ internal static class WebSiteReadRecoveryChecks
         vm.SelectedServer = server;
         vm.SelectedSite = site;
         Delete().GetAwaiter().GetResult();
-        Check(calls == 1 && !vm.DeleteSiteCommand.CanExecute(null) && vm.Sites.Contains(site), "Unknown result requires refresh.");
+        Check(calls == 1 && stub.ReceiptReads == 1 && !vm.DeleteSiteCommand.CanExecute(null) && vm.Sites.Contains(site), "Unknown result requires refresh.");
         vm.RefreshSitesCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         stub.ReadSites = _ => Task.FromException<IReadOnlyList<WebServerSiteDto>?>(new IOException());
         Delete().GetAwaiter().GetResult();
         Check(calls == 2 && !vm.SiteFactsAvailable && !vm.Sites.Contains(site)
             && vm.SiteStatusText.Resolve() == WebServerLocalization.Resolve(CurrentNginxChecks.Language, "webservers.site.delete_refresh_failed"),
             "Confirmed deletion survives a failed refresh.");
+        stub.ReadSites = _ => Task.FromResult<IReadOnlyList<WebServerSiteDto>?>([site]);
+        vm.RefreshSitesCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        vm.SelectedSite = site;
+        stub.Delete = (_, _, _) =>
+        {
+            calls++;
+            stub.ReadSites = _ => Task.FromResult<IReadOnlyList<WebServerSiteDto>?>([]);
+            return Task.FromException(new HttpRequestException());
+        };
+        stub.Lookup = id => Task.FromResult<NginxPublicationReceipt?>(new(id, "committed", true, null));
+        Delete().GetAwaiter().GetResult();
+        Check(calls == 3 && stub.ReceiptReads == 2 && vm.SiteFactsAvailable && !vm.Sites.Contains(site)
+            && vm.SiteStatusText.Resolve() == WebServerLocalization.Resolve(CurrentNginxChecks.Language, "webservers.site.delete_succeeded"),
+            "Lost withdrawal response is confirmed by the exact receipt and fresh absence without another write.");
         vm.SelectedServer = null;
         stub.ReadSites = _ => Task.FromResult<IReadOnlyList<WebServerSiteDto>?>([]);
     }

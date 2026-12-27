@@ -112,4 +112,7 @@
     <string name="websites_original_operation">元の操作 ID</string>
     <string name="websites_publication_storage_failed">ローカルの復元記録を読み取りまたは保存できませんでした。受信した操作 ID を保持し、確認を再試行してください。ホストの結果は変わりません。</string>
     <string name="websites_operation_id">操作 ID: %1$s</string>
+    <string name="websites_site_interrupted">公開処理 %1$s の結果は未確定です。更新して現在のサイトを確認してください。</string>
+    <string name="websites_site_ack">現在の構成を承認</string>
+    <string name="websites_site_ack_confirm">ディスク上の構成と公開記録を確認し、書き込み制限を解除しますか？再送は行われず、公開や再読み込みの成功も保証されません。</string>
 </resources>

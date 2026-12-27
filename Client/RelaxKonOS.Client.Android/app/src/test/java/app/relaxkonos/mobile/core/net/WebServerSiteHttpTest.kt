@@ -28,14 +28,14 @@ class WebServerSiteHttpTest {
     private val definition = WebSiteDraft.from(site).request()!!
     private val revision = "a".repeat(64)
     private val intent = PublicationIntent("nginx", revision, definition, null)
-    private val review = PublicationReview(intent, "b".repeat(64), java.time.Instant.now().epochSecond + 300)
+    private val review = PublicationReview(intent, "b".repeat(64), java.time.Instant.now().epochSecond + 300, "11111111-2222-4333-8444-555555555555")
     private val withdrawal = review.copy(intent = PublicationIntent("nginx", revision, null, site))
     private val api = RelaxKonApi("test", "test")
     private val route = "/api/v1.0/webservers/nginx/publication-records"
 
     @Test fun `only observed publications are offered and review binds the definition`() = runTest {
-        serve(200, """{"revision":"$revision","records":[$WEB_SITE]}""") { url, requests ->
-            assertEquals(ApiResult.Success(NginxPublicationRecords(listOf(site), revision)), api.webServerPublications(url, "token", "nginx"))
+        serve(200, """{"pendingOperationId":null,"revision":"$revision","records":[$WEB_SITE]}""") { url, requests ->
+            assertEquals(ApiResult.Success(NginxPublicationRecords(listOf(site), revision, null)), api.webServerPublications(url, "token", "nginx"))
             assertEquals("GET" to route, requests.single().let { it.first to it.second })
         }
         val body = JSONObject(review.commit().toByteArray().decodeToString())
@@ -48,9 +48,29 @@ class WebServerSiteHttpTest {
         assertTrue(runCatching { PublicationWire.review(intent, approved.replace("site1", "other")) }.isFailure)
         assertTrue(runCatching { PublicationWire.records("nginx", "[$WEB_SITE]") }.isFailure)
     }
+    @Test fun `receipt lookup and explicit acknowledgement are bound to the reviewed operation`() = runTest {
+        val id = review.operationId
+        val proof = """{"operationId":"$id","updatedAt":null,"withdrawn":false,"outcome":"unconfirmed"}"""
+        serve(200, proof) { url, requests ->
+            val response = api.publicationReceipt(url, "token", "nginx", id)
+            assertEquals("unconfirmed", (response as ApiResult.Success).value.outcome)
+            assertEquals("GET" to "$route/operations/$id", requests.single().let { it.first to it.second })
+        }
+        serve(200, proof.replace("unconfirmed", "acknowledged")) { url, requests ->
+            val result = api.acknowledgePublication(url, "token", "nginx", id, revision)
+            assertEquals("acknowledged", (result as ApiResult.Success).value.outcome)
+            assertEquals("POST" to "$route/operations/$id/acknowledge", requests.single().let { it.first to it.second })
+            val body = JSONObject(requests.single().third)
+            assertTrue(body.getBoolean("confirmed"))
+            assertEquals(revision, body.getString("expectedRevision"))
+        }
+        assertTrue(runCatching { PublicationWire.receipt(id, proof.replace(id, "other")) }.isFailure)
+        assertTrue(runCatching { PublicationWire.receipt(id, proof.replace("unconfirmed", "committed")) }.isFailure)
+        assertTrue(runCatching { PublicationWire.records("nginx", """{"records":[]}""") }.isFailure)
+    }
     @Test fun `confirmed publication includes exact revision and precise version`() = runTest {
         val changed = WEB_SITE.replace("1234567Z", "1234568Z")
-        serve(200, """{"siteId":"site1","record":$changed,"withdrawn":false}""") { url, requests ->
+        serve(200, """{"operationId":"${review.operationId}","siteId":"site1","record":$changed,"withdrawn":false}""") { url, requests ->
             assertTrue(api.commitPublication(url, "token", review) is ApiResult.Success)
             assertEquals("POST" to "$route/commit", requests.single().let { it.first to it.second })
             val body = JSONObject(requests.single().third)
@@ -61,7 +81,7 @@ class WebServerSiteHttpTest {
         }
     }
     @Test fun `withdrawal carries original record and requires explicit result`() = runTest {
-        serve(200, """{"siteId":"site1","withdrawn":true}""") { url, requests ->
+        serve(200, """{"operationId":"${review.operationId}","siteId":"site1","withdrawn":true}""") { url, requests ->
             assertEquals(ApiResult.Success(null), api.commitPublication(url, "token", withdrawal))
             val sent = JSONObject(requests.single().third).getJSONObject("intent")
             assertEquals(site.updatedAt, sent.getString("withdrawUpdatedAt"))

@@ -115,7 +115,7 @@ internal fun NginxManager(onChanged: () -> Unit, section: String, onRecords: () 
             if (selected == null) Text(stringResource(R.string.websites_select_instance))
             else {
                 Text("Nginx ${selected.version ?: "—"} · ${selected.executablePath}", style = MaterialTheme.typography.bodySmall)
-                WebSiteList(selected, state, canManage, model) { deletion = it }
+                WebSiteList(selected, state, canManage, model, { deletion = it }) { message, action -> confirmation = message to action }
             }
         }
         WorkspaceSection(section == "instances") { BoxWithConstraints(Modifier.fillMaxWidth()) {

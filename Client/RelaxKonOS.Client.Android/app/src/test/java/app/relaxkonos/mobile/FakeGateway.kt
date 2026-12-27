@@ -417,14 +417,17 @@ class FakeGateway : RelaxKonGateway {
     var onWebSites: (suspend (String) -> ApiResult<List<WebServerSite>>)? = null
     override suspend fun webServerPublications(serverUrl: String, accessToken: String, instanceId: String) =
         when (val result = requireNotNull(onWebSites)(instanceId)) {
-            is ApiResult.Success -> ApiResult.Success(NginxPublicationRecords(result.value, "a".repeat(64)))
+            is ApiResult.Success -> ApiResult.Success(NginxPublicationRecords(result.value, "a".repeat(64), null))
             is ApiResult.Problem -> result
             is ApiResult.Transport -> result
         }
     var onSaveWebSite: (suspend (String, WebServerSiteRequest) -> ApiResult<WebServerSite>)? = null
     var onDeleteWebSite: (suspend (String, String, String) -> ApiResult<Unit>)? = null
+    var onPublicationReceipt: (String, String) -> ApiResult<PublicationReceipt> = { _, _ -> ApiResult.Problem(404, "missing", null) }
+    override suspend fun publicationReceipt(serverUrl: String, accessToken: String, instance: String, operationId: String) = onPublicationReceipt(instance, operationId)
+    override suspend fun acknowledgePublication(serverUrl: String, accessToken: String, instance: String, operationId: String, revision: String) = onPublicationReceipt(instance, operationId)
     override suspend fun previewPublication(serverUrl: String, accessToken: String, intent: PublicationIntent) =
-        ApiResult.Success(PublicationReview(intent, "b".repeat(64), java.time.Instant.now().epochSecond + 300))
+        ApiResult.Success(PublicationReview(intent, "b".repeat(64), java.time.Instant.now().epochSecond + 300, "11111111-2222-4333-8444-555555555555"))
     override suspend fun commitPublication(serverUrl: String, accessToken: String, review: PublicationReview): ApiResult<WebServerSite?> {
         val intent = review.intent
         intent.definition?.let { return requireNotNull(onSaveWebSite)(intent.instance, it) }

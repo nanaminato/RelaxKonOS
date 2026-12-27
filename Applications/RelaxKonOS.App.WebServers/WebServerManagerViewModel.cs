@@ -218,6 +218,7 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     public bool HasInstance => SelectedServer is not null;
     public bool ShowPowerAction => IsManagedServer && SelectedRuntimeState != WebServerRuntimeState.Unknown;
     private string? _publicationRevision;
+    private Guid? _pendingPublication;
     public Func<string, Task<bool>>? ConfirmPublicationAsync { get; set; }
     public Func<string, string, Task<bool>>? ConfirmSiteDeletionAsync { get; set; }
     public Func<string, string, Task<bool>>? ConfirmServiceActionAsync { get; set; }
@@ -547,7 +548,7 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
                         throw new OperationCanceledException();
                     }
                     dispatched = true;
-                    var result = await _client.CommitPublicationAsync(server.Id, new(intent, review, true), cancellationToken);
+                    var result = await CommitReviewedAsync(server.Id, intent, review, cancellationToken);
                     return result is { Withdrawn: false, Record: { } record } && result.SiteId == review.SiteId
                         && record.Id == review.SiteId ? record : null;
                 }, cancellationToken);
@@ -630,7 +631,7 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
                     return false;
                 }
                 dispatched = true;
-                var result = await _client.CommitPublicationAsync(server.Id, new(intent, review, true));
+                var result = await CommitReviewedAsync(server.Id, intent, review, CancellationToken.None);
                 if (result is not { Withdrawn: true, Record: null } || result.SiteId != site.Id)
                     throw new IOException("Publication withdrawal unconfirmed.");
                 return true;
@@ -821,7 +822,14 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         IsLoading = true;
         try
         {
-            if (!await LoadSitesAsync() || UnverifiedSiteName is not { } name || SiteEditorTargetChanged) return;
+            if (!await LoadSitesAsync())
+            {
+                if (_pendingPublication is { } pending && _publicationRevision is { Length: 64 } revision
+                    && SelectedServer is { } server && HasManagePermission)
+                    await ReviewPendingPublicationAsync(server.Id, pending, revision);
+                return;
+            }
+            if (UnverifiedSiteName is not { } name || SiteEditorTargetChanged) return;
             var changed = _siteEditorSnapshot is { } original
                 ? Sites.FirstOrDefault(item => item.Id == original.Id)?.UpdatedAt != original.UpdatedAt
                 : Sites.Any(item => string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase));
@@ -836,8 +844,66 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         finally { IsLoading = false; }
     }
 
+    private async Task<NginxPublicationResult?> CommitReviewedAsync(string instance, NginxPublicationIntent intent,
+        NginxPublicationReview review, CancellationToken ct)
+    {
+        var id = review.OperationId;
+        try
+        {
+            var result = await _client.CommitPublicationAsync(instance, new(intent, review, true), ct);
+            if (result?.OperationId == id) return result;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && (ex is IOException or System.Text.Json.JsonException
+            or OperationCanceledException or HttpRequestException { StatusCode: null } ||
+            ex is HttpRequestException http && (int?)http.StatusCode >= 500))
+        {
+            // A lost response can only trigger reads. Never reissue the signed change.
+        }
+        if (!IsConnected || !HasReadPermission || SelectedServer?.Id != instance) return null;
+        try
+        {
+            var receipt = await _client.GetPublicationReceiptAsync(instance, id, ct);
+            if (receipt is not { Outcome: "committed" } || receipt.OperationId != id || receipt.Withdrawn != review.Withdraw) return null;
+            var facts = await _client.ListPublicationsAsync(instance, ct);
+            if (facts?.Revision == null || facts.PendingOperationId != null) return null;
+            var current = facts.Records.SingleOrDefault(r => r.Id == review.SiteId);
+            if (review.Withdraw) return current == null && receipt.UpdatedAt == null ? new(id, review.SiteId, null, true) : null;
+            return current != null && current.ServerId == instance && current.UpdatedAt == receipt.UpdatedAt
+                ? new(id, review.SiteId, current, false) : null;
+        }
+        catch (HttpRequestException)
+        {
+            // A failed receipt lookup cannot establish that the original command was refused.
+            return null;
+        }
+    }
+
+    private async Task ReviewPendingPublicationAsync(string instance, Guid id, string revision)
+    {
+        var version = _siteReadVersion;
+        bool Current() => IsConnected && HasManagePermission && SelectedServer?.Id == instance
+            && _siteReadVersion == version && _publicationRevision == revision && _pendingPublication == id;
+        try
+        {
+            var proof = await _client.GetPublicationReceiptAsync(instance, id);
+            if (!Current() || proof is not { Outcome: "unconfirmed" } || proof.OperationId != id) return;
+            var message = Status("webservers.site.accept_facts_prompt", id).Resolve();
+            var accepted = _siteEditorOpen
+                ? ConfirmPublicationAsync != null && await ConfirmPublicationAsync(message)
+                : ConfirmServiceActionAsync != null && await ConfirmServiceActionAsync(Text("webservers.site.accept_facts"), message);
+            if (!accepted || !Current()) return;
+            var result = await _authorization.ExecuteAsync(HostElevationCapability.NginxConfigurationWrite, instance,
+                async () => Current() ? await _client.AcknowledgePublicationAsync(instance, id, new(revision, true)) : null);
+            if (Current() && result is { Outcome: "acknowledged" } && result.OperationId == id) await LoadSitesAsync();
+        }
+        catch (Exception)
+        {
+            if (Current()) SiteStatusText = Status("webservers.site.publication_pending", id);
+        }
+    }
+
     private bool ValidReview(NginxPublicationReview? review, NginxPublicationIntent intent) =>
-        SiteFactsAvailable && review is { ReviewId.Length: 64 } && review.ReviewId.All(char.IsAsciiHexDigitLower)
+        SiteFactsAvailable && review is { ReviewId.Length: 64 } && review.OperationId != Guid.Empty && review.ReviewId.All(char.IsAsciiHexDigitLower)
         && review.ExpectedRevision == _publicationRevision && review.ExpectedRevision == intent.ExpectedRevision
         && !string.IsNullOrWhiteSpace(review.SiteId) && review.ExpiresAtUnixSeconds > DateTimeOffset.UtcNow.ToUnixTimeSeconds()
         && review.ExpiresAtUnixSeconds <= DateTimeOffset.UtcNow.AddMinutes(6).ToUnixTimeSeconds();
@@ -846,6 +912,7 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     {
         var server = SelectedServer;
         var version = ++_siteReadVersion;
+        _pendingPublication = null;
         SiteFactsAvailable = false;
         if (server is null || !HasReadPermission) return false;
         try
@@ -863,6 +930,12 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
             foreach (var site in sites) Sites.Add(site);
             if (selectedId is not null) SelectedSite = Sites.FirstOrDefault(site => site.Id == selectedId);
             _publicationRevision = publications?.Revision;
+            _pendingPublication = publications?.PendingOperationId;
+            if (_pendingPublication is { } pending)
+            {
+                SiteStatusText = Status("webservers.site.publication_pending", pending);
+                return false;
+            }
             SiteFactsAvailable = _publicationRevision is { Length: 64 } revision && revision.All(char.IsAsciiHexDigitLower);
             if (!SiteFactsAvailable)
             {

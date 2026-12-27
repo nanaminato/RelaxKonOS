@@ -11,12 +11,12 @@ internal sealed record NginxWebRootCheckpoint(WebServerDto Instance, string[] Si
 
 internal sealed partial class WebServerOperationStore
 {
-    internal async Task<bool> HasPendingConfigurationBarrierAsync(string instanceId, CancellationToken ct)
+    internal async Task<bool> HasPendingConfigurationBarrierAsync(string instanceId, CancellationToken ct, bool observeOnly = false)
     {
         await _gate.WaitAsync(ct);
         try
         {
-            return !_ready || HasActiveSiteChange() || _operations.Values.Any(item => item.InstanceId == instanceId && item.State == WebServerOperationState.Running
+            return !_ready || HasActiveSiteChange() || !observeOnly && HasPendingPublication(instanceId) || _operations.Values.Any(item => item.InstanceId == instanceId && item.State == WebServerOperationState.Running
                 && (item.WebRoot is not null || item.Stage is NativeLifecycleDispatchStage or NativeLifecycleConfirmedStage
                     or DirectReloadDispatchStage or DirectReloadConfirmedStage or DirectReloadUnconfirmedStage
                     || item.ProblemCode == NativeRecoveryRequired && NativeLifecycleAction(item.Kind) is not null));

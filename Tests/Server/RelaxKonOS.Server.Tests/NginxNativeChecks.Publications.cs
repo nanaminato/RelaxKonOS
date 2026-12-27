@@ -1,3 +1,6 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
+using RelaxKonOS.Server.Certificate;
 using RelaxKonOS.Protocol.WebServers;
 using RelaxKonOS.Server.WebServer;
 using RelaxKonOS.Server.WebServer.Native;
@@ -38,18 +41,85 @@ internal static partial class NginxNativeChecks
             var request = new UpsertWebServerSiteRequest("owned", "site", [new("demo.example", 80)], "/srv");
             var intent = new NginxPublicationIntent(new string('a', 64), request, null, null);
             var key = new byte[32];
+            var operation = Guid.NewGuid();
             NginxPublicationReview Sign(NginxPublicationIntent i, string id = "instance", long expires = 100) =>
-                NginxPublicationApi.Sign(key, id, i, "owned", "site", expires);
+                NginxPublicationApi.Sign(key, operation, id, i, "owned", "site", expires);
             var signed = Sign(intent);
             TestAssert.Assert(NginxPublicationApi.Valid(intent) && !NginxPublicationApi.Valid(intent with { WithdrawId = "owned" })
                 && !NginxPublicationApi.Valid(intent with { ExpectedRevision = null })
                 && signed != Sign(intent with { Definition = request with { GrantNginxReadAccess = true } })
                 && signed != Sign(intent with { ExpectedRevision = new string('b', 64) })
+                && signed.ReviewId != NginxPublicationApi.Sign(key, Guid.NewGuid(), "instance", intent, "owned", "site", 100).ReviewId
                 && signed != Sign(intent, "other") && signed != Sign(intent, expires: 101),
                 "Publication review binds the complete action, target, revision and expiry.");
+            await PublicationRecoveryAsync(sandbox.FullName, signed);
             key[0] = 1;
             TestAssert.Assert(signed != Sign(intent), "Changing login invalidates review.");
         }
         finally { sandbox.Delete(recursive: true); }
+    }
+
+    private static async Task PublicationRecoveryAsync(string root, NginxPublicationReview review)
+    {
+        var host = new TestHostEnvironment(root);
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Storage:Provider"] = "memory" }).Build();
+        WebServerOperationStore Open() => new(host, new HostOperationJournal(host, config),
+            NullLogger<WebServerOperationStore>.Instance, new TestResidentBackgroundLeases());
+        var ledger = Path.Combine(root, "data", "webserver-operations.json");
+        var actor = new string('a', 64);
+        var foreign = new string('b', 64);
+        var id = review.OperationId;
+        using (var store = Open())
+        {
+            await store.StartAsync(default);
+            await store.BeginPublicationAsync("instance", actor, review, default);
+            TestAssert.Assert(await store.GetAsync(id, default) == null &&
+                await store.PublicationAsync("instance", id, foreign, default) == null &&
+                await store.PublicationAsync("other", id, actor, default) == null &&
+                await store.PublicationAsync("instance", id, actor, default) is { Outcome: "inProgress" } &&
+                !WebServerOperationStore.SettledForPurge(ledger, out _), "Only the initiating scope can see an admitted publication.");
+            try
+            {
+                await store.AcknowledgePublicationAsync("instance", id, actor, default);
+                throw new InvalidOperationException("Acknowledged a running publication.");
+            }
+            catch (NginxWebServerManager.WebServerSiteConflictException) { }
+            await store.StopAsync(default);
+        }
+        using (var store = Open())
+        {
+            await store.StartAsync(default);
+            TestAssert.Assert(await store.PublicationAsync("instance", id, actor, default) is { Outcome: "unconfirmed" } &&
+                await store.PendingPublicationAsync("instance", actor, default) == id &&
+                await store.PendingPublicationAsync("instance", foreign, default) == null &&
+                await store.HasPendingConfigurationBarrierAsync("instance", default) &&
+                !await store.HasPendingConfigurationBarrierAsync("instance", default, observeOnly: true) &&
+                await store.AcknowledgePublicationAsync("instance", id, foreign, default) == null &&
+                !WebServerOperationStore.SettledForPurge(ledger, out _), "Restart fences writes and purge while allowing readback.");
+            for (var i = 0; i < 2; ++i)
+                TestAssert.Assert(await store.AcknowledgePublicationAsync("instance", id, actor, default) is { Outcome: "acknowledged" },
+                    "Acknowledgement remains distinct from a successful write.");
+            TestAssert.Assert(!await store.HasPendingConfigurationBarrierAsync("instance", default) &&
+                await store.PendingPublicationAsync("instance", actor, default) == null, "Acknowledged barrier released.");
+            try
+            {
+                await store.BeginPublicationAsync("instance", actor, review, default);
+                throw new InvalidOperationException("Replayed an acknowledged publication.");
+            }
+            catch (NginxWebServerManager.WebServerSiteConflictException) { }
+            var withdrawal = review with { Withdraw = true, OperationId = Guid.NewGuid() };
+            await store.BeginPublicationAsync("instance", actor, withdrawal, default);
+            await store.FinishPublicationAsync(withdrawal.OperationId, new(withdrawal.OperationId, "owned", null, true));
+            TestAssert.Assert(await store.PublicationAsync("instance", withdrawal.OperationId, actor, default)
+                is { Outcome: "committed", Withdrawn: true, UpdatedAt: null } && WebServerOperationStore.SettledForPurge(ledger, out _),
+                "Terminal publications allow purge.");
+            await store.StopAsync(default);
+        }
+        var json = await File.ReadAllTextAsync(ledger);
+        TestAssert.Assert(!json.Contains(review.ReviewId) && !json.Contains("owned") && !json.Contains("/srv"),
+            "Ledger contains no signed command or site content.");
+        await File.WriteAllTextAsync(ledger, json.Replace("committed", "unconfirmed"));
+        TestAssert.Assert(!WebServerOperationStore.SettledForPurge(ledger, out _), "Contradictory receipts block purge.");
     }
 }

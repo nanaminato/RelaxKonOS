@@ -10,7 +10,7 @@ using RelaxKonOS.Server.Privileged;
 namespace RelaxKonOS.Server.WebServer.Native;
 
 internal sealed class NginxPublicationApi(NginxReadSession reads, NginxSiteObservation presenter,
-    IHostElevationSessionStore elevations, NginxWebServerManager nginx)
+    IHostElevationSessionStore elevations, NginxWebServerManager nginx, WebServerOperationStore operations)
 {
     internal static void Map(IEndpointRouteBuilder app)
     {
@@ -32,6 +32,11 @@ internal sealed class NginxPublicationApi(NginxReadSession reads, NginxSiteObser
             });
         group.MapGet("", (string id, [FromServices] NginxPublicationApi api, ClaimsPrincipal user, CancellationToken ct) =>
             api.ListAsync(id, user, ct));
+        group.MapGet("/operations/{operationId:guid}", (string id, Guid operationId, [FromServices] NginxPublicationApi api,
+            ClaimsPrincipal user, CancellationToken ct) => api.ReceiptAsync(id, operationId, null, user, ct));
+        group.MapPost("/operations/{operationId:guid}/acknowledge", (string id, Guid operationId,
+            AcknowledgeNginxPublication request, [FromServices] NginxPublicationApi api, ClaimsPrincipal user, CancellationToken ct) =>
+            api.ReceiptAsync(id, operationId, request, user, ct));
         group.MapPost("/preview", (string id, NginxPublicationIntent intent, [FromServices] NginxPublicationApi api,
             ClaimsPrincipal user, CancellationToken ct) => api.ChangeAsync(id, intent, null, user, ct));
         group.MapPost("/commit", (string id, NginxPublicationCommit commit, [FromServices] NginxPublicationApi api,
@@ -42,15 +47,39 @@ internal sealed class NginxPublicationApi(NginxReadSession reads, NginxSiteObser
     {
         var scope = await reads.CaptureAsync(user, ct);
         if (scope == null) return Results.Forbid();
-        var records = await nginx.PublicationsAsync(id, ct);
+        var records = await nginx.PublicationsAsync(id, NginxApplySession.Actor(scope), ct);
         if (scope != await reads.CaptureAsync(user, ct)) return Results.Forbid();
         return records == null ? Results.NotFound() : Results.Ok(records);
     }
 
-    internal static NginxPublicationReview Sign(byte[] key, string instance, NginxPublicationIntent intent,
+    private async Task<IResult> ReceiptAsync(string id, Guid operationId, AcknowledgeNginxPublication? request,
+        ClaimsPrincipal user, CancellationToken ct)
+    {
+        if (operationId == Guid.Empty) return Results.BadRequest();
+        var scope = await reads.CaptureAsync(user, ct);
+        if (scope == null) return Results.Forbid();
+        var actor = NginxApplySession.Actor(scope);
+        var receipt = await operations.PublicationAsync(id, operationId, actor, ct);
+        if (scope != await reads.CaptureAsync(user, ct)) return Results.Forbid();
+        if (receipt == null) return Results.NotFound();
+        if (request == null) return Results.Ok(receipt);
+        if (!request.Confirmed || request.ExpectedRevision is not { Length: 64 } revision ||
+            !revision.All(char.IsAsciiHexDigitLower)) return Results.BadRequest();
+        async Task<bool> Authorized(CancellationToken token) => await reads.CanManageAsync(user)
+            && scope == await reads.CaptureAsync(user, token)
+            && elevations.IsGranted(user, HostElevationCapability.NginxConfigurationWrite, id);
+        if (!await reads.CanManageAsync(user)) return Results.Forbid();
+        if (!await Authorized(ct)) return Results.Json(new { problemCode = "webserver.elevation_required" }, statusCode: 403);
+        using var work = await operations.AdmitPublicationAsync(ct);
+        receipt = await nginx.AcknowledgePublicationAsync(id, operationId, actor, revision, Authorized, ct);
+        if (scope != await reads.CaptureAsync(user, ct)) return Results.Forbid();
+        return receipt == null ? Results.NotFound() : Results.Ok(receipt);
+    }
+
+    internal static NginxPublicationReview Sign(byte[] key, Guid operationId, string instance, NginxPublicationIntent intent,
         string siteId, string name, long expiry)
     {
-        var review = new NginxPublicationReview("", expiry, intent.ExpectedRevision!, siteId, name,
+        var review = new NginxPublicationReview(operationId, "", expiry, intent.ExpectedRevision!, siteId, name,
             intent.Definition == null, intent.Definition?.GrantNginxReadAccess == true);
         var input = JsonSerializer.SerializeToUtf8Bytes(new { purpose = "nginx.publication", instance, intent, review });
         return review with { ReviewId = Convert.ToHexStringLower(HMACSHA256.HashData(key, input)) };
@@ -84,29 +113,48 @@ internal sealed class NginxPublicationApi(NginxReadSession reads, NginxSiteObser
             var target = await nginx.ValidatePublicationAsync(id, intent, ct);
             if (!await Current(ct)) return Results.Forbid();
             return target is not { } site ? Results.NotFound() :
-                Results.Ok(Sign(key, id, intent, site.Id, site.Name, DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds()));
+                Results.Ok(Sign(key, Guid.NewGuid(), id, intent, site.Id, site.Name, DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds()));
         }
 
         var review = commit.Review;
         bool Live() => review.ExpiresAtUnixSeconds > DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        if (!Live() || review != Sign(key, id, intent, review.SiteId, review.Name, review.ExpiresAtUnixSeconds))
+        if (review.OperationId == Guid.Empty || !Live() || review != Sign(key, review.OperationId, id, intent, review.SiteId, review.Name, review.ExpiresAtUnixSeconds))
             return Results.Conflict(new { problemCode = "webserver.site_changed" });
         bool Granted() => elevations.IsGranted(user, HostElevationCapability.NginxConfigurationWrite, id);
         if (!Granted()) return Results.Json(new { problemCode = "webserver.elevation_required" }, statusCode: 403);
-        var fence = new NginxWebServerManager.PublicationFence(intent.ExpectedRevision,
-            async token => await Current(token) && Granted() && Live());
-        NginxPublicationResult result;
-        if (intent.Definition is { } definition)
+        using var work = await operations.AdmitPublicationAsync(ct);
+        var began = false;
+        async Task<bool> Authorized(CancellationToken token) => await Current(token) && Granted() && Live();
+        async Task Begin(CancellationToken token)
         {
-            var record = await nginx.UpsertSiteAsync(id, definition with { Id = review.SiteId }, null, ct, fence: fence);
-            if (record == null) return Results.UnprocessableEntity(new { problemCode = "webserver.site_save_failed" });
-            result = new(record.Id, record, false);
+            ct.ThrowIfCancellationRequested();
+            if (!await Authorized(token)) throw new UnauthorizedAccessException();
+            await operations.BeginPublicationAsync(id, NginxApplySession.Actor(scope), review, token);
+            began = true;
+            if (!await Authorized(token)) throw new UnauthorizedAccessException();
         }
-        else
+
+        // After admission a lost HTTP connection must not cancel metadata or receipt persistence.
+        var fence = new NginxWebServerManager.PublicationFence(intent.ExpectedRevision, Authorized, Begin);
+        NginxPublicationResult? result = null;
+        try
         {
-            if (await nginx.DeleteSiteAsync(id, review.SiteId, new(intent.WithdrawUpdatedAt!.Value), ct, fence) != true)
-                return Results.UnprocessableEntity(new { problemCode = "webserver.site_delete_failed" });
-            result = new(review.SiteId, null, true);
+            if (intent.Definition is { } definition)
+            {
+                var record = await nginx.UpsertSiteAsync(id, definition with { Id = review.SiteId }, null, work.Token, fence: fence);
+                if (record == null) return Results.UnprocessableEntity(new { problemCode = "webserver.site_save_failed" });
+                result = new(review.OperationId, record.Id, record, false);
+            }
+            else
+            {
+                if (await nginx.DeleteSiteAsync(id, review.SiteId, new(intent.WithdrawUpdatedAt!.Value), work.Token, fence) != true)
+                    return Results.UnprocessableEntity(new { problemCode = "webserver.site_delete_failed" });
+                result = new(review.OperationId, review.SiteId, null, true);
+            }
+        }
+        finally
+        {
+            if (began) await operations.FinishPublicationAsync(review.OperationId, result);
         }
         return await Current(ct) ? Results.Ok(result) : Results.Forbid();
     }

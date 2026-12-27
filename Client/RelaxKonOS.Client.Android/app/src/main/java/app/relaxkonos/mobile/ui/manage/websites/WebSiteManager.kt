@@ -18,11 +18,13 @@ import androidx.compose.ui.platform.LocalContext
 import app.relaxkonos.mobile.data.ExternalServiceAddresses
 
 @Composable
-internal fun WebSiteList(server: WebServer, state: NginxState, canManage: Boolean, model: NginxViewModel, onDelete: (WebServerSite) -> Unit) {
+internal fun WebSiteList(server: WebServer, state: NginxState, canManage: Boolean, model: NginxViewModel,
+    onDelete: (WebServerSite) -> Unit, confirm: (Int, () -> Unit) -> Unit) {
     val container = (LocalContext.current.applicationContext as RelaxKonApplication).container
     val owner = container.activeSession
     Text(stringResource(R.string.websites_site_manager), style = MaterialTheme.typography.titleSmall)
-    val verified = (state.sites[server.id] as? ApiResult.Success)?.value?.revision != null
+    val observed = (state.sites[server.id] as? ApiResult.Success)?.value
+    val verified = observed?.revision != null && observed.pendingOperationId == null
     if (verified && canManage && server.canRead && server.canTestConfiguration) OutlinedButton(enabled = !state.busy,
         onClick = { model.editSite(server) }) { Text(stringResource(R.string.websites_site_create)) }
     PageActionRow(refresh = {
@@ -30,7 +32,14 @@ internal fun WebSiteList(server: WebServer, state: NginxState, canManage: Boolea
     })
     when (val sites = state.sites[server.id]) {
         is ApiResult.Success -> {
-            if (!verified) Text(stringResource(R.string.nginx_publication_drift))
+            val revision = sites.value.revision
+            if (revision == null) Text(stringResource(R.string.nginx_publication_drift))
+            sites.value.pendingOperationId?.let { id ->
+                Text(stringResource(R.string.websites_site_interrupted, id))
+                if (canManage && revision != null) OutlinedButton(enabled = !state.busy && !state.loading, onClick = {
+                    confirm(R.string.websites_site_ack_confirm) { model.acknowledgePublication(server.id, id, revision) }
+                }) { Text(stringResource(R.string.websites_site_ack)) }
+            }
             if (sites.value.records.isEmpty()) Text(stringResource(R.string.websites_no_sites))
             sites.value.records.forEach { site ->
                 Text(site.name, style = MaterialTheme.typography.titleSmall)
@@ -68,7 +77,7 @@ internal fun WebSiteRecovery(state: NginxState, model: NginxViewModel, confirm: 
         }), style = MaterialTheme.typography.bodySmall)
         current?.let { Text("${it.name} · ${it.updatedAt}", style = MaterialTheme.typography.bodySmall) }
         TextButton(enabled = !state.busy, onClick = { model.inspectSites(pending.serverId) }) { Text(stringResource(R.string.websites_site_inspect)) }
-        if (facts is ApiResult.Success && facts.value.revision != null) TextButton(enabled = !state.busy, onClick = {
+        if (facts is ApiResult.Success && facts.value.revision != null && facts.value.pendingOperationId == null) TextButton(enabled = !state.busy, onClick = {
             confirm(R.string.websites_site_accept_confirm) { model.acceptSiteFacts(pending) }
         }) { Text(stringResource(R.string.websites_site_accept)) }
     }

@@ -112,4 +112,7 @@
     <string name="websites_original_operation">原任务 ID</string>
     <string name="websites_publication_storage_failed">本地恢复记录读取或保存失败。请保留已收到的任务 ID 并重试核实；本地存储失败不改变宿主返回的结果。</string>
     <string name="websites_operation_id">任务 ID：%1$s</string>
+    <string name="websites_site_interrupted">发布 %1$s 尚无确定结果。请先刷新并核对当前站点。</string>
+    <string name="websites_site_ack">确认当前配置</string>
+    <string name="websites_site_ack_confirm">确认已核对当前磁盘配置与发布记录并解除写入限制？此操作不会重发请求，也不能证明原发布或重载已成功。</string>
 </resources>

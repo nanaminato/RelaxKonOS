@@ -6,6 +6,8 @@ import app.relaxkonos.mobile.core.net.RelaxKonHttpTransport.webPublishingCall
 import app.relaxkonos.mobile.core.net.RelaxKonHttpTransport.webPublishingRead
 
 interface RelaxKonWebPublishingGateway {
+    suspend fun publicationReceipt(serverUrl: String, accessToken: String, instance: String, operationId: String): ApiResult<PublicationReceipt>
+    suspend fun acknowledgePublication(serverUrl: String, accessToken: String, instance: String, operationId: String, revision: String): ApiResult<PublicationReceipt>
     suspend fun previewPublication(serverUrl: String, accessToken: String, intent: PublicationIntent): ApiResult<PublicationReview>
     suspend fun commitPublication(serverUrl: String, accessToken: String, review: PublicationReview): ApiResult<WebServerSite?>
     suspend fun previewNativeField(serverUrl: String, accessToken: String, intent: NginxFieldIntent): ApiResult<NginxFieldReview>
@@ -83,7 +85,14 @@ internal object RelaxKonWebPublishingApi : RelaxKonWebPublishingGateway {
             accessToken, intent.body()) { PublicationWire.review(intent, it) }
     override suspend fun commitPublication(serverUrl: String, accessToken: String, review: PublicationReview) =
         webPublishingCall("POST", serverUrl, WebPublishingRoutes.publications(review.intent.instance) + "/commit",
-            accessToken, review.commit()) { PublicationWire.result(review.intent, it) }
+            accessToken, review.commit()) { PublicationWire.result(review, it) }
+    override suspend fun publicationReceipt(serverUrl: String, accessToken: String, instance: String, operationId: String) =
+        webPublishingRead(serverUrl, accessToken, WebPublishingRoutes.publications(instance) + "/operations/" +
+            publicationId(operationId)) { PublicationWire.receipt(operationId, it) }
+    override suspend fun acknowledgePublication(serverUrl: String, accessToken: String, instance: String, operationId: String, revision: String) =
+        webPublishingCall("POST", serverUrl, WebPublishingRoutes.publications(instance) + "/operations/" +
+            publicationId(operationId) + "/acknowledge", accessToken, JsonBody().bool("confirmed", true)
+                .string("expectedRevision", revision)) { PublicationWire.receipt(operationId, it) }
     override suspend fun previewNativeField(serverUrl: String, accessToken: String, intent: NginxFieldIntent) =
         webPublishingCall("POST", serverUrl, WebPublishingRoutes.nativeNginxSites(intent.instance) + "/preview",
             accessToken, intent.body()) { NativeNginxWire.review(intent,it) }

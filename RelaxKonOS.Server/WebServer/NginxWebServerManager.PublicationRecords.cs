@@ -9,9 +9,9 @@ namespace RelaxKonOS.Server.WebServer;
 
 internal sealed partial class NginxWebServerManager
 {
-    internal sealed record PublicationFence(string Revision, Func<CancellationToken, Task<bool>> Authorized);
+    internal sealed record PublicationFence(string Revision, Func<CancellationToken, Task<bool>> Authorized, Func<CancellationToken, Task> Begin);
 
-    internal async Task<NginxPublicationRecords?> PublicationsAsync(string id, CancellationToken ct)
+    internal async Task<NginxPublicationRecords?> PublicationsAsync(string id, string actor, CancellationToken ct)
     {
         var instance = (await DiscoverAsync(ct)).SingleOrDefault(i => i.Id == id);
         if (instance?.ManagementMode is not (WebServerManagementMode.Managed or WebServerManagementMode.Integrated))
@@ -20,8 +20,26 @@ internal sealed partial class NginxWebServerManager
         try
         {
             var records = await ReadSiteMetadataAsync(instance, ct);
-            var revision = await PublicationRevisionAsync(instance, records, ct);
-            return new(records, revision);
+            var revision = await PublicationRevisionAsync(instance, records, ct, observeOnly: true);
+            return new(records, revision) { PendingOperationId = await operations.PendingPublicationAsync(id, actor, ct) };
+        }
+        finally { IntegrationGate.Release(); }
+    }
+
+    internal async Task<NginxPublicationReceipt?> AcknowledgePublicationAsync(string id, Guid operationId,
+        string actor, string revision, Func<CancellationToken, Task<bool>> authorized, CancellationToken ct)
+    {
+        var instance = (await DiscoverAsync(ct)).SingleOrDefault(i => i.Id == id);
+        if (instance?.ManagementMode is not (WebServerManagementMode.Managed or WebServerManagementMode.Integrated))
+            return null;
+        await IntegrationGate.WaitAsync(ct);
+        try
+        {
+            var records = await ReadSiteMetadataAsync(instance, ct);
+            if (revision != await PublicationRevisionAsync(instance, records, ct, observeOnly: true))
+                throw new WebServerSiteConflictException("webserver.site_changed");
+            if (!await authorized(ct)) throw new UnauthorizedAccessException();
+            return await operations.AcknowledgePublicationAsync(id, operationId, actor, ct);
         }
         finally { IntegrationGate.Release(); }
     }
@@ -72,13 +90,13 @@ internal sealed partial class NginxWebServerManager
     }
 
     private async Task<string?> PublicationRevisionAsync(WebServerDto instance, IReadOnlyList<WebServerSiteDto> records,
-        CancellationToken ct)
+        CancellationToken ct, bool observeOnly = false)
     {
         try
         {
             if (GetSitesDirectory(instance) is not { } directory || instance.ConfigurationPath is not { } entry
                 || Path.GetDirectoryName(instance.ExecutablePath) is not { } bin
-                || await operations.HasPendingConfigurationBarrierAsync(instance.Id, ct)) return null;
+                || await operations.HasPendingConfigurationBarrierAsync(instance.Id, ct, observeOnly)) return null;
             var anchor = Path.Combine(Path.GetDirectoryName(directory)!, OwnedFileName);
             var binary = new NginxDirectorySource([bin]);
             var executable = binary.Identify(instance.ExecutablePath);

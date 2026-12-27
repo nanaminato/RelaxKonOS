@@ -519,13 +519,15 @@ Windows frps 生命周期另需 `FrpLifecycle + frps` 授权。Profile 与 frps 
 | POST | `/api/v1.0/webservers/native/{id}/sites` | ApplySiteChangeRequest | SiteChangeResult | 控制者 + 评审 + NginxConfigurationWrite |
 | GET | `/api/v1.0/webservers/native/operations/{operationId}` | — | 原生变更回执 | 原操作主体及工作区 |
 | GET | `/api/v1.0/webservers/{id}/publication-records` | — | NginxPublicationRecords | 工作区读取 |
+| GET | `/api/v1.0/webservers/{id}/publication-records/operations/{operationId}` | — | NginxPublicationReceipt | 原操作主体及工作区读取 |
+| POST | `/api/v1.0/webservers/{id}/publication-records/operations/{operationId}/acknowledge` | AcknowledgeNginxPublication | NginxPublicationReceipt | 原主体 + 当前控制权 + 新读修订 + 明确确认 + NginxConfigurationWrite |
 | POST | `/api/v1.0/webservers/{id}/publication-records/preview` | NginxPublicationIntent | NginxPublicationReview | 控制者 + 原生图与记录联合修订 |
 | POST | `/api/v1.0/webservers/{id}/publication-records/commit` | NginxPublicationCommit | NginxPublicationResult | 控制者 + 明确确认 + 有效评审 + NginxConfigurationWrite |
 | GET | `/api/v1.0/webservers/operations/{operationId}` | — | WebServerOperationDto | 工作区读取 |
 | POST | `/api/v1.0/webservers/operations/{operationId}/cancel` | — | WebServerOperationDto | 控制者 |
 | POST | `/api/v1.0/webservers/operations/{operationId}/compensate-integration` 和同级 `compensate-webroot` | IntegrateWebServerRequest | WebServerOperationDto | 控制者 + 明确确认 + 原实例 NginxConfigurationWrite |
 
-站点变更在写入锁内比较原版本，冲突返回 409，不能静默覆盖；完整时间精度必须保留。原生变更按操作 ID 回查。受管发布同步提交，失联后读取事实并显式处理未知结果。Web 长任务目前只有按 ID 查询接口，没有集合或按请求键查找接口。共享执行与补偿细节见 [Web Server 设计](../applications/RelaxKonOS.WebServerManager.Design.md#23-api-建议)。
+站点变更在写入锁内比较原版本，冲突返回 409，不能静默覆盖；完整时间精度必须保留。原生变更按操作 ID 回查。受管发布的评审必须携带服务端签发的 `operationId`，提交原样带回，成功响应返回同一编号。列表必含可空的 `pendingOperationId`。失联后只查原编号和当前配置。回执四个必填字段为 `operationId`、`outcome`、`withdrawn`、`updatedAt`，仅已提交的保存操作返回非空时间。状态为 `inProgress`、`committed`、`unconfirmed` 或 `acknowledged`。只有未确认结果可用 `confirmed=true` 和当前 `expectedRevision` 解除写入限制，重复确认同一修订可回读，历史结果仍未知。Web 长任务目前只有按 ID 查询接口，没有集合或按请求键查找接口。共享执行与补偿细节见 [Web Server 设计](../applications/RelaxKonOS.WebServerManager.Design.md#23-api-建议)。
 
 ### 注册表（Registry）
 

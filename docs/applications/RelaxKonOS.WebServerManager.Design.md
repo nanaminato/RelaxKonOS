@@ -1301,16 +1301,20 @@ POST /api/v1.0/webservers/{id}/reload
 GET    /api/v1.0/webservers/{id}/publication-records
 POST   /api/v1.0/webservers/{id}/publication-records/preview
 POST   /api/v1.0/webservers/{id}/publication-records/commit
+GET    /api/v1.0/webservers/{id}/publication-records/operations/{operationId}
+POST   /api/v1.0/webservers/{id}/publication-records/operations/{operationId}/acknowledge
 ```
 
 ### 受管发布记录
 
-受管发布描述平台生成的配置及其版本。原生站点清单独立读取。桌面 SDK 使用 `ListPublicationsAsync`、`PreviewPublicationAsync`、`CommitPublicationAsync`。
+受管发布描述平台生成的配置及其版本。原生站点清单独立读取。桌面 SDK 使用 `ListPublicationsAsync`、`PreviewPublicationAsync`、`CommitPublicationAsync`、`GetPublicationReceiptAsync` 和 `AcknowledgePublicationAsync`。
 
 1. 读取 `records` 与联合修订 `revision`。服务核对可执行文件身份、配置图、锚点、发布目录包含的文件集合、逐字渲染结果、挑战配置和记录版本。原生文件不符或无法核实时，仍可查看可读取的发布记录，修订为空。缺少发布记录不能接管已有文件。
-2. 评审提交 `expectedRevision`。创建或更新附 `definition`。创建时 `expectedUpdatedAt` 留空，更新需传原始站点 ID 与完整更新时间。撤回只附 `withdrawId` 和 `withdrawUpdatedAt`。评审结果绑定登录作用域、实例、完整意图、站点 ID、名称、目录授权影响及五分钟截止时间。
-3. 提交 `intent`、`review` 与 `confirmed: true`。在实例变更锁内重新核对当前身份、提权、原生图与记录。缺少修订返回 428，旧修订、评审不匹配或版本冲突返回 409。成功返回 `siteId`、`record` 和 `withdrawn`。撤回仅移除生成配置及记录，保留内容目录和证书。
-4. 受管发布没有长任务 ID 或幂等重放。失联后需核对记录、原生文件和实际服务。不能以记录缺失或字段相同证明原请求成功。网站发布和应用部署代理仍在服务内部传递原始版本，补偿只允许处理自己写入的版本。
+2. 评审提交 `expectedRevision`。创建或更新附 `definition`。创建时 `expectedUpdatedAt` 留空，更新需传原始站点 ID 与完整更新时间。撤回只附 `withdrawId` 和 `withdrawUpdatedAt`。评审结果绑定服务端随机生成的 `operationId`、登录作用域、实例、完整意图、站点 ID、名称、目录授权影响及五分钟截止时间。
+3. 提交 `intent`、`review` 与 `confirmed: true`。在实例变更锁内重新核对当前身份、提权、原生图与记录。缺少修订返回 428，旧修订、评审不匹配或版本冲突返回 409。成功返回 `operationId`、`siteId`、`record` 和 `withdrawn`。撤回仅移除生成配置及记录，保留内容目录和证书。
+4. 第一次可能修改锚点、目录权限或文件前，服务端在 Web Server 操作台账写入 `inProgress`。回执仅含操作号、结果、撤回标记与保存时间，不保存签发的命令、证书或配置正文。进入台账前拒绝的请求没有回执。提交失联时查同一实例和原编号，禁止重发。仅当 `committed` 与当前可核实的记录时间一致，或已提交撤回且当前记录不存在，客户端才恢复成功。回执不证明当前流量或目录权限。
+5. 已受理但不能确认的提交及启动时未完成的提交进入 `unconfirmed`。原主体在同一工作区重新登录可查，列表返回 `pendingOperationId`。待核实期间拦截配置写入、服务维护和平台清空。先刷新并核对磁盘、记录和实际服务。磁盘与记录不一致时须先在宿主处理差异，不能直接确认。当前控制者以原身份重新取得写权限和提权，确认当次联合修订，结果为 `acknowledged`，历史操作仍未证实成功。通用任务接口不接受此编号。
+6. 网站发布和应用部署代理仍在服务内部传递原始版本，补偿只允许处理自己写入的版本。
 
 ## 24. 创建可组合站点流程
 
