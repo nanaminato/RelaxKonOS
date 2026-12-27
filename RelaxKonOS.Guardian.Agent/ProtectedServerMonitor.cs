@@ -9,10 +9,9 @@ namespace RelaxKonOS.Guardian.Agent;
 /// Monitors only the installer-declared RelaxKonOS Server service. User-managed workloads
 /// never receive the elevated ability to restart a native service.
 /// </summary>
-internal sealed class ProtectedServerMonitor(GuardianAgentOptions options, ILogger<ProtectedServerMonitor> logger)
+internal sealed class ProtectedServerMonitor(GuardianAgentOptions options, GuardianEventJournal journal, ILogger<ProtectedServerMonitor> logger)
 {
     private readonly ProtectedServerMonitorOptions _options = options.ProtectedServerMonitor;
-    private readonly GuardianEventJournal _journal = new(options.DataDirectory);
     private bool? _reportedHealthy;
 
     private void Report(bool healthy)
@@ -20,10 +19,10 @@ internal sealed class ProtectedServerMonitor(GuardianAgentOptions options, ILogg
         if (_reportedHealthy == healthy) return;
         try
         {
-            _journal.ObserveProtectedServer(healthy);
+            journal.ObserveProtectedServer(healthy);
             _reportedHealthy = healthy;
         }
-        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (GuardianEventJournal.StorageFailure(ex))
         {
             _reportedHealthy = null;
             logger.LogWarning("Could not persist the protected Server transition.");

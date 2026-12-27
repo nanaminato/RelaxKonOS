@@ -20,16 +20,16 @@ internal sealed partial class WorkloadSupervisor
     private string AuditPath => Path.Combine(_options.DataDirectory, "audit.jsonl");
 
     private readonly GuardianEventJournal _events;
-    public WorkloadSupervisor(GuardianAgentOptions options)
+    public WorkloadSupervisor(GuardianAgentOptions options, GuardianEventJournal events)
     {
         _options = options;
-        _events = new(options.DataDirectory);
+        _events = events;
     }
 
     private GuardianAgentResponse ReadEvents(GuardianEventCursor cursor)
     {
         try { return new(true, string.Empty, Events: _events.Read(cursor)); }
-        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException or FormatException or InvalidDataException or ArgumentException)
+        catch (Exception ex) when (GuardianEventJournal.StorageFailure(ex))
         { return new(false, "guardian.event_journal_unavailable"); }
     }
 
@@ -42,7 +42,7 @@ internal sealed partial class WorkloadSupervisor
             _events.Observe(id, healthy);
             workload.ReportedHealthy = healthy;
         }
-        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (GuardianEventJournal.StorageFailure(ex))
         {
             workload.LastProblemCode = "guardian.event_journal_unavailable";
             workload.ReportedHealthy = null;

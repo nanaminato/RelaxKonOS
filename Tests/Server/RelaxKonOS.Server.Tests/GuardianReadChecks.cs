@@ -404,7 +404,7 @@ public static class GuardianReadChecks
                 using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
                 var options = new RelaxKonOS.Guardian.Agent.GuardianAgentOptions("unused", "test-secret", root, false,
                     new RelaxKonOS.Guardian.Agent.ProtectedServerMonitorOptions());
-                var agent = new RelaxKonOS.Guardian.Agent.WorkloadSupervisor(options);
+                var agent = new RelaxKonOS.Guardian.Agent.WorkloadSupervisor(options, new RelaxKonOS.Guardian.Agent.GuardianEventJournal(root));
                 var request = definition with { ExecutablePath = Environment.ProcessPath!, WorkingDirectory = root,
                     EnabledOnBoot = false, RunAs = identity.Name, RunAsIdentity = identity.User!.Value };
                 var response = await agent.HandleAsync(new GuardianAgentRequest("test-secret", "upsert", Definition: request), CancellationToken.None);

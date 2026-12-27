@@ -52,9 +52,10 @@ internal static class EventAlertChecks
                 }
                 File.Delete(binding);
             }
-            var monitor = new ProtectedServerMonitor(options,
-                Microsoft.Extensions.Logging.Abstractions.NullLogger<ProtectedServerMonitor>.Instance);
             var journal = new GuardianEventJournal(root.FullName);
+            await journal.TakeOverAsync(default);
+            var monitor = new ProtectedServerMonitor(options, journal,
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<ProtectedServerMonitor>.Instance);
             var store = new EventAlertStore(builder.Environment, new EventAlertsOptions(),
                 new ObservabilitySanitizer(new ObservabilityOptions()));
             await store.GetSummaryAsync(default);
@@ -213,6 +214,7 @@ internal static class EventAlertChecks
         var core = new EventAlertStore(new TestHostEnvironment(root), collectorOptions, sanitizer);
         await core.GetSummaryAsync(default);
         var journal = new GuardianEventJournal(root);
+        await journal.TakeOverAsync(default);
         var zero = new GuardianEventCursor(Guid.Empty, 0);
         journal.Observe(resourceId, true);
         journal.Observe(resourceId, false);
@@ -221,7 +223,21 @@ internal static class EventAlertChecks
         TestAssert.Assert(batch.Items is [{ Sequence: 1, Recovered: false }], "Guardian transition was not deduplicated.");
         var committed = await GuardianEventCollector.CommitAsync(core, batch, zero, default);
         // Interrupt both processes before returning the committed cursor to the Agent.
+        var stale = journal;
         journal = new GuardianEventJournal(root);
+        await journal.TakeOverAsync(default);
+        try
+        {
+            stale.Read(committed);
+            throw new InvalidOperationException("Replaced observer acknowledged an outstanding event.");
+        }
+        catch (InvalidDataException) { }
+        try
+        {
+            stale.ObserveProtectedServer(false);
+            throw new InvalidOperationException("Replaced observer appended an event.");
+        }
+        catch (InvalidDataException) { }
         core = new EventAlertStore(new TestHostEnvironment(root), collectorOptions, sanitizer);
         journal.Observe(resourceId, true);
         try
@@ -254,6 +270,56 @@ internal static class EventAlertChecks
         for (var i = 0; i < 66; i++) journal.Observe(resourceId, i % 2 == 1);
         var page = journal.Read(receiptCursor);
         TestAssert.Assert(page.Items.Count == 64 && page.Items[^1].Sequence == 66, "Guardian did not bound its first page.");
+        using (var db = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+            { DataSource = Path.Combine(root, "workload-events.db"), Pooling = false,
+                Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadWrite }.ToString()))
+        {
+            db.Open();
+            using var query = db.CreateCommand();
+            long Value(string sql)
+            {
+                query.CommandText = sql;
+                return (long)query.ExecuteScalar()!;
+            }
+            void Change(string sql)
+            {
+                query.CommandText = sql;
+                query.ExecuteNonQuery();
+            }
+            async Task RejectAsync()
+            {
+                var candidate = new GuardianEventJournal(root);
+                try
+                {
+                    await candidate.TakeOverAsync(default);
+                    throw new InvalidOperationException("Inconsistent pending events allowed observer takeover.");
+                }
+                catch (InvalidDataException) { }
+                TestAssert.Assert(Value("SELECT generation FROM observer") == 2 &&
+                    Value("SELECT acknowledged FROM source") == 2 && Value("SELECT delivered FROM source") == 66,
+                    "Failed takeover changed the observer or cursor.");
+            }
+            Change("CREATE TABLE saved AS SELECT * FROM outbound; DELETE FROM outbound WHERE seq=67");
+            await RejectAsync(); // Missing row beyond the first page.
+            Change("INSERT INTO outbound SELECT * FROM saved WHERE seq=67; UPDATE outbound SET recovered=0 WHERE seq=68");
+            await RejectAsync(); // Latest signal disagrees with the persisted healthy state.
+            Change("UPDATE outbound SET recovered=1 WHERE seq=68; DELETE FROM outbound WHERE seq=4");
+            try
+            {
+                journal.Read(new(page.Source, 66));
+                throw new InvalidOperationException("Acknowledged a page with missing rows.");
+            }
+            catch (InvalidDataException) { }
+            TestAssert.Assert(Value("SELECT COUNT(*) FROM outbound") == 65 && Value("SELECT acknowledged FROM source") == 2,
+                "A rejected acknowledgement removed pending rows.");
+            Change("INSERT INTO outbound SELECT * FROM saved WHERE seq=4; DROP TABLE saved");
+            var replacement = new GuardianEventJournal(root);
+            await replacement.TakeOverAsync(default);
+            TestAssert.Assert(Value("SELECT generation FROM observer WHERE previous<>executor") == 3 &&
+                replacement.Read(zero).Items.SequenceEqual(page.Items), "Observer did not retain the original delivered page.");
+            journal = replacement;
+        }
+        Console.WriteLine("PASS event observer fencing, rejected tail gap, inconsistent health and incomplete acknowledgement, then exact page replay.");
         var tail = journal.Read(new(page.Source, 66));
         TestAssert.Assert(tail.Items.Count == 2 && tail.Items[0].Sequence == 67 && tail.Items[1].Sequence == 68,
             "Guardian lost the unacknowledged tail of a multi-page outage.");

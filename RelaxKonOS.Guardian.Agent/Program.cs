@@ -18,6 +18,7 @@ var builder = Host.CreateApplicationBuilder(args);
 builder.Services.AddWindowsService(service => service.ServiceName = "RelaxKonOSGuardian");
 builder.Services.AddSystemd();
 builder.Services.AddSingleton(options);
+builder.Services.AddSingleton(new GuardianEventJournal(options.DataDirectory));
 builder.Services.AddSingleton<WorkloadSupervisor>();
 builder.Services.AddSingleton<ScriptTaskSupervisor>();
 builder.Services.AddSingleton<GuardianPipeServer>();

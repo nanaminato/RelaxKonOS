@@ -6,6 +6,7 @@ namespace RelaxKonOS.Guardian.Agent;
 /// <summary>Runs the IPC endpoint and all supervision loops under the OS service lifetime.</summary>
 internal sealed class GuardianWorker(
     GuardianAgentOptions options,
+    GuardianEventJournal events,
     WorkloadSupervisor supervisor,
     ScriptTaskSupervisor scripts,
     GuardianPipeServer pipeServer,
@@ -16,6 +17,11 @@ internal sealed class GuardianWorker(
     {
         try
         {
+            try { await events.TakeOverAsync(stoppingToken); }
+            catch (Exception ex) when (GuardianEventJournal.StorageFailure(ex))
+            {
+                logger.LogError("Guardian event journal could not be claimed. Event recording and delivery are disabled.");
+            }
             await supervisor.RestoreEnabledWorkloadsAsync(stoppingToken);
             await scripts.RestoreAsync(stoppingToken);
             await Task.WhenAll(

@@ -6,33 +6,81 @@ namespace RelaxKonOS.Guardian.Agent;
 /// <summary>Failure transitions survive Server outages. Only a committed Core cursor retires rows.</summary>
 internal sealed class GuardianEventJournal(string directory)
 {
-    private readonly string _connection = new SqliteConnectionStringBuilder
-    {
-        DataSource = Path.Combine(directory, "workload-events.db"), Pooling = false, DefaultTimeout = 2
-    }.ToString();
+    private readonly string _path = Path.Combine(directory, "workload-events.db");
+    private readonly string _executor = "guardian-watch:" + Guid.NewGuid().ToString("N");
+    private Guid _source;
 
-    private SqliteConnection Open()
+    internal static bool StorageFailure(Exception ex) => ex is SqliteException or IOException or UnauthorizedAccessException
+        or FormatException or InvalidDataException or ArgumentException or InvalidCastException or OverflowException
+        or System.Text.Json.JsonException;
+
+    private SqliteConnection Open(bool create = false)
     {
-        var db = new SqliteConnection(_connection);
+        var db = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = _path, Pooling = false, DefaultTimeout = 2,
+            Mode = create ? SqliteOpenMode.ReadWriteCreate : SqliteOpenMode.ReadWrite
+        }.ToString());
         try
         {
             db.Open();
-            using var schema = db.CreateCommand();
-            schema.CommandText = """
-                PRAGMA synchronous=FULL;
-                CREATE TABLE IF NOT EXISTS source (id INTEGER PRIMARY KEY CHECK(id=1), instance TEXT NOT NULL,
-                    acknowledged INTEGER NOT NULL, delivered INTEGER NOT NULL, latest INTEGER NOT NULL,
-                    CHECK(0 <= acknowledged AND acknowledged <= delivered AND delivered <= latest));
-                INSERT OR IGNORE INTO source VALUES(1,$instance,0,0,0);
-                CREATE TABLE IF NOT EXISTS failed (workload TEXT PRIMARY KEY);
-                CREATE TABLE IF NOT EXISTS outbound (seq INTEGER PRIMARY KEY, workload TEXT NOT NULL,
-                    occurred_ticks INTEGER NOT NULL, recovered INTEGER NOT NULL);
-                """;
-            schema.Parameters.AddWithValue("$instance", Guid.NewGuid().ToString("N"));
-            schema.ExecuteNonQuery();
+            using var setup = db.CreateCommand();
+            setup.CommandText = "PRAGMA synchronous=FULL";
+            setup.ExecuteNonQuery();
             return db;
         }
         catch { db.Dispose(); throw; }
+    }
+
+    internal async Task TakeOverAsync(CancellationToken ct)
+    {
+        if (_source != Guid.Empty) throw new InvalidOperationException();
+        var create = !File.Exists(_path);
+        using var db = Open(create);
+        using var transaction = db.BeginTransaction(deferred: false);
+        using var command = db.CreateCommand();
+        command.Transaction = transaction;
+        if (create)
+        {
+            command.CommandText = """
+                CREATE TABLE source (id INTEGER PRIMARY KEY CHECK(id=1), instance TEXT NOT NULL,
+                    acknowledged INTEGER NOT NULL, delivered INTEGER NOT NULL, latest INTEGER NOT NULL,
+                    CHECK(0 <= acknowledged AND acknowledged <= delivered AND delivered <= latest));
+                INSERT INTO source VALUES(1,$instance,0,0,0);
+                CREATE TABLE failed (workload TEXT PRIMARY KEY);
+                CREATE TABLE outbound (seq INTEGER PRIMARY KEY, workload TEXT NOT NULL,
+                    occurred_ticks INTEGER NOT NULL, recovered INTEGER NOT NULL);
+                """;
+            command.Parameters.AddWithValue("$instance", Guid.NewGuid().ToString("N"));
+            command.ExecuteNonQuery();
+        }
+        command.CommandText = "SELECT instance FROM source WHERE id=1";
+        if (command.ExecuteScalar() is not string instance || !Guid.TryParseExact(instance, "N", out var source)
+            || source == Guid.Empty || instance != source.ToString("N")) throw new InvalidDataException();
+        await new GuardianEventHandoff(command, source, _executor, ct).ClaimAsync();
+        ct.ThrowIfCancellationRequested();
+        transaction.Commit();
+        _source = source;
+    }
+
+    private void VerifyOwner(SqliteCommand command)
+    {
+        command.CommandText = """
+            SELECT 1 FROM observer o JOIN source s ON s.instance=o.source
+            WHERE s.id=1 AND o.singleton=1 AND o.source=$source AND o.executor=$executor
+            """;
+        command.Parameters.AddWithValue("$source", _source.ToString("N"));
+        command.Parameters.AddWithValue("$executor", _executor);
+        if (_source == Guid.Empty || command.ExecuteScalar() is null) throw new InvalidDataException();
+        command.Parameters.Clear();
+    }
+
+    internal static Guid? Resource(string value)
+    {
+        if (value == ProtectedServer) return null;
+        if (!Guid.TryParseExact(value, "N", out var id) || id == Guid.Empty || value != id.ToString("N"))
+            throw new InvalidDataException();
+        return id;
     }
 
     private const string ProtectedServer = "protected-server";
@@ -47,9 +95,10 @@ internal sealed class GuardianEventJournal(string directory)
     private void Record(string resource, bool recovered)
     {
         using var db = Open();
-        using var transaction = db.BeginTransaction();
+        using var transaction = db.BeginTransaction(deferred: false);
         using var command = db.CreateCommand();
         command.Transaction = transaction;
+        VerifyOwner(command);
         command.CommandText = recovered ? "DELETE FROM failed WHERE workload=$id" :
             "INSERT OR IGNORE INTO failed(workload) VALUES($id)";
         command.Parameters.AddWithValue("$id", resource);
@@ -67,9 +116,10 @@ internal sealed class GuardianEventJournal(string directory)
     internal GuardianEventBatch Read(GuardianEventCursor cursor)
     {
         using var db = Open();
-        using var transaction = db.BeginTransaction();
+        using var transaction = db.BeginTransaction(deferred: false);
         using var command = db.CreateCommand();
         command.Transaction = transaction;
+        VerifyOwner(command);
         command.CommandText = "SELECT instance,acknowledged,delivered,latest FROM source WHERE id=1";
         Guid source;
         long acknowledged, delivered, latest;
@@ -84,12 +134,12 @@ internal sealed class GuardianEventJournal(string directory)
         if (cursor.Source == source && cursor.Sequence > acknowledged)
         {
             if (cursor.Sequence > delivered) throw new InvalidDataException();
-            command.CommandText = """
-                UPDATE source SET acknowledged=$seq WHERE id=1;
-                DELETE FROM outbound WHERE seq <= $seq;
-                """;
+            command.CommandText = "DELETE FROM outbound WHERE seq > $ack AND seq <= $seq";
+            command.Parameters.AddWithValue("$ack", acknowledged);
             command.Parameters.AddWithValue("$seq", cursor.Sequence);
-            command.ExecuteNonQuery();
+            if (command.ExecuteNonQuery() != cursor.Sequence - acknowledged) throw new InvalidDataException();
+            command.CommandText = "UPDATE source SET acknowledged=$seq WHERE id=1";
+            if (command.ExecuteNonQuery() != 1) throw new InvalidDataException();
             acknowledged = cursor.Sequence;
         }
         command.CommandText = "SELECT seq,workload,occurred_ticks,recovered FROM outbound ORDER BY seq LIMIT 64";
@@ -99,7 +149,7 @@ internal sealed class GuardianEventJournal(string directory)
             {
                 if (rows.GetInt64(0) != acknowledged + events.Count + 1) throw new InvalidDataException();
                 var resource = rows.GetString(1);
-                events.Add(new(rows.GetInt64(0), resource == ProtectedServer ? null : Guid.ParseExact(resource, "N"),
+                events.Add(new(rows.GetInt64(0), Resource(resource),
                     new DateTimeOffset(rows.GetInt64(2), TimeSpan.Zero), rows.GetBoolean(3)));
             }
         if (events.Count != Math.Min(64, latest - acknowledged)) throw new InvalidDataException();
