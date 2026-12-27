@@ -12,7 +12,7 @@
                 <StackPanel x:Name="DriverGroup" Spacing="4" Margin="0,6,0,0">
                     <TextBlock x:Name="DriverLabel" Text="{loc:Loc docker.network.driver}" />
                     <ComboBox x:Name="Driver" HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding #DriverLabel.Text}" />
-                    <TextBlock x:Name="FixedDriver" IsVisible="False" />
+                    <TextBox x:Name="VolumeDriver" Text="local" IsVisible="False" MaxLength="128" AutomationProperties.Name="{Binding #DriverLabel.Text}" />
                 </StackPanel>
                 <TextBlock x:Name="Feedback" TextWrapping="Wrap" IsVisible="False" />
             </StackPanel>

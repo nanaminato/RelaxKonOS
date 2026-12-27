@@ -295,6 +295,7 @@
     "docker.network.delete_failed": "Could not delete network: {0}",
     "docker.network.delete_confirmation": "Delete network \"{0}\"? This cannot be undone.",
     "docker.volumes.empty": "No volumes",
+    "docker.volume.plugin_warning": "This plugin may manage shared storage. Only references on this engine are visible. Check other hosts before continuing.",
     "docker.volume.driver": "Driver",
     "docker.volume.created": "Created volume {0}.",
     "docker.volume.create_failed": "Could not create volume: {0}",

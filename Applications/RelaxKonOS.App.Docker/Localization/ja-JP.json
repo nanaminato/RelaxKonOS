@@ -295,6 +295,7 @@
     "docker.network.delete_failed": "ネットワークを削除できませんでした: {0}",
     "docker.network.delete_confirmation": "ネットワーク「{0}」を削除しますか？この操作は元に戻せません。",
     "docker.volumes.empty": "ボリュームはありません",
+    "docker.volume.plugin_warning": "プラグインは共有ストレージを管理する場合があります。このエンジンの参照だけを確認できます。他のホストでの使用状況を確認してください。",
     "docker.volume.driver": "ドライバー",
     "docker.volume.created": "ボリューム {0} を作成しました。",
     "docker.volume.create_failed": "ボリュームを作成できませんでした: {0}",

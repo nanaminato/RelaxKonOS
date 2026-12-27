@@ -295,6 +295,7 @@
     "docker.network.delete_failed": "无法删除网络：{0}",
     "docker.network.delete_confirmation": "要删除网络“{0}”吗？此操作无法撤销。",
     "docker.volumes.empty": "暂无卷",
+    "docker.volume.plugin_warning": "插件可能管理共享存储。本机只能检查此引擎的引用。请先核对其他主机上的使用情况。",
     "docker.volume.driver": "驱动",
     "docker.volume.created": "已创建卷 {0}。",
     "docker.volume.create_failed": "无法创建卷：{0}",

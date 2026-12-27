@@ -888,8 +888,12 @@ internal static class ModalCancellationChecks
                 Check(!result.IsCompleted && (string?)driver.SelectedItem == "overlay", "Changing only the driver creates a draft.");
             }
             if (kind == "image") Check(!view.FindControl<StackPanel>("DriverGroup")!.IsVisible, "Image pull has no driver.");
-            if (kind == "volume") Check(!driver.IsVisible && view.FindControl<TextBlock>("FixedDriver")!.Text == "local",
-                "A single available driver is shown as text.");
+            if (kind == "volume")
+            {
+                var plugin = view.FindControl<TextBox>("VolumeDriver")!;
+                Check(!driver.IsVisible && plugin.IsVisible && plugin.Text == "local", "Volumes default to the local driver.");
+                plugin.Text = "rkfixture";
+            }
             input.Text = "  demo  ";
             Dispatcher.UIThread.RunJobs();
             void CreationDecision(bool allow, int submitted)
@@ -897,6 +901,10 @@ internal static class ModalCancellationChecks
                 Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return manager.Windows.Count == 3; }, 2000)
                     && stub.ResourceRequests.Count == submitted, "Creation must wait for a reviewed creation confirmation.");
                 var confirmation = (ConfirmDialogViewModel)((Control)manager.Windows.Last().View.Content!).DataContext!;
+                if (kind == "volume")
+                    Check(confirmation.Message.Contains("rkfixture") &&
+                        confirmation.Message.Contains(vm.Labels.Get("docker.volume.plugin_warning")),
+                        "Plugin creation must show the actual driver and cross-host risk.");
                 if (allow) confirmation.YesCommand.Execute(null); else confirmation.NoCommand.Execute(null);
                 Check(SpinWait.SpinUntil(() =>
                 {
@@ -916,7 +924,7 @@ internal static class ModalCancellationChecks
             Check(kind switch
             {
                 "network" => stub.ResourceRequests[0] is DockerNetworkCreateRequest { Name: "demo", Driver: "overlay" },
-                "volume" => stub.ResourceRequests[0] is DockerVolumeChange { Action: "create", Name: "demo", Driver: "local" },
+                "volume" => stub.ResourceRequests[0] is DockerVolumeChange { Action: "create", Name: "demo", Driver: "rkfixture" },
                 _ => stub.ResourceRequests[0] is DockerImageOperationRequest { ImageReference: "demo" }
             }, "Submit trims the input and includes the selected driver.");
             stub.ResourceResult.SetResult(new(false, "docker.test_refused"));

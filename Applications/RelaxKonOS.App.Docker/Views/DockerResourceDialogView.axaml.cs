@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using RelaxKonOS.AppSDK;
+using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.WindowManager;
 
 namespace RelaxKonOS.App.Docker.Views;
@@ -42,18 +43,23 @@ internal partial class DockerResourceDialogView : UserControl
         else
         {
             var network = action == DockerResourceAction.Network;
-            var drivers = network ? vm.NetworkDrivers : vm.VolumeDrivers;
-            if (!network) DriverLabel.Text = labels.Get("docker.volume.driver");
-            Driver.ItemsSource = drivers;
-            Driver.SelectedIndex = 0;
-            Driver.IsVisible = drivers.Count > 1;
-            FixedDriver.IsVisible = !Driver.IsVisible;
-            FixedDriver.Text = drivers[0];
+            Driver.IsVisible = network;
+            VolumeDriver.IsVisible = !network;
+            if (network)
+            {
+                Driver.ItemsSource = vm.NetworkDrivers;
+                Driver.SelectedIndex = 0;
+            }
+            else
+            {
+                DriverLabel.Text = labels.Get("docker.volume.driver");
+                VolumeDriver.TextChanged += (_, _) => UpdateActions();
+            }
         }
         dialog.CanCancelAsync = async () =>
         {
             if (_pending) return false;
-            if (Value.Length == 0 && Driver.SelectedIndex <= 0) return true;
+            if (Value.Length == 0 && Driver.SelectedIndex <= 0 && DriverName == "local") return true;
             return await owner.ConfirmNestedAsync(dialog, labels.Get("common.discard_title"),
                 labels.Get("common.discard_message"), labels.Get("common.discard")) && !_pending;
         };
@@ -68,12 +74,14 @@ internal partial class DockerResourceDialogView : UserControl
         UpdateActions();
     }
 
+    private string DriverName => VolumeDriver.Text?.Trim() ?? string.Empty;
     private string Value => ValueField.Text?.Trim() ?? string.Empty;
 
     private void UpdateActions()
     {
-        ValueField.IsEnabled = Driver.IsEnabled = Cancel.IsEnabled = !_pending;
-        Submit.IsEnabled = !_pending && Value.Length > 0;
+        ValueField.IsEnabled = VolumeDriver.IsEnabled = Driver.IsEnabled = Cancel.IsEnabled = !_pending;
+        Submit.IsEnabled = !_pending && Value.Length > 0 &&
+            (_action != DockerResourceAction.Volume || DockerVolumeChange.ValidDriver(DriverName));
     }
 
     private void Cancel_Click(object? sender, RoutedEventArgs e) => _dialog.Cancel();
@@ -89,7 +97,7 @@ internal partial class DockerResourceDialogView : UserControl
         var success = _action switch
         {
             DockerResourceAction.Network => await _vm.TryCreateNetworkAsync(Value, (string)Driver.SelectedItem!, _confirmCreation),
-            DockerResourceAction.Volume => await _vm.TryCreateVolumeAsync(Value, (string)Driver.SelectedItem!, _confirmCreation),
+            DockerResourceAction.Volume => await _vm.TryCreateVolumeAsync(Value, DriverName, _confirmCreation),
             DockerResourceAction.PullImage => await _vm.TryPullImageAsync(Value, _confirmCreation),
             _ => throw new InvalidOperationException()
         };

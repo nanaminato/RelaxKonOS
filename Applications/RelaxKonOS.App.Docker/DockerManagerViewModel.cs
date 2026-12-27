@@ -61,7 +61,6 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     // Docker's built-in drivers that can create a user-defined network. Host and none are
     // built-in special networks, rather than choices for `docker network create`.
     public IReadOnlyList<string> NetworkDrivers { get; } = ["bridge", "ipvlan", "macvlan", "overlay"];
-    public IReadOnlyList<string> VolumeDrivers { get; } = ["local"];
     public IReadOnlyList<string> RestartPolicies { get; } = ["no", "always", "unless-stopped", "on-failure"];
 
     [ObservableProperty] private DockerLabel _statusText;
@@ -1194,6 +1193,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     internal async Task<bool> TryCreateVolumeAsync(string name, string driver, Func<string, Task<bool>> confirm)
     {
         if (IsLoading || !await EnsureDockerAvailableAsync()) return false;
+        if (!DockerVolumeChange.ValidDriver(driver)) return false;
         var change = new DockerVolumeChange(name, driver, "create");
         var title = text.Format("docker.operation.create_volume", name);
         DockerChangeReview<DockerVolumeChange> review;
@@ -1202,6 +1202,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             review = await resources.ReviewVolumeAsync(change);
             if (IsLoading || !change.Matches(review.Change) || review.Revision is not { Length: 64 }) return false;
             var message = title + "\n" + text.Get("docker.volume.driver") + " · " + driver
+                + VolumeDriverWarning(driver)
                 + "\n" + text.Format("docker.container.review", review.Revision[..12], review.OperationId);
             if (!await confirm(message))
             {
@@ -1233,6 +1234,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             review = await resources.ReviewVolumeAsync(change);
             if (!Current() || !change.Matches(review.Change) || review.Revision is not { Length: 64 }) return;
             var message = text.Format("docker.volume.delete_confirmation", volume.Name)
+                + "\n" + text.Get("docker.volume.driver") + " · " + volume.Driver + VolumeDriverWarning(volume.Driver)
                 + "\n" + text.Format("docker.container.review", review.Revision[..12], review.OperationId);
             if (!await ConfirmDeletionAsync(message) || !Current()) return;
         }
@@ -1248,7 +1250,10 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             result => result.Success ? text.Ref("docker.volume.deleted", volume.Name) : text.Ref("docker.volume.delete_failed", ProblemText(result.ProblemCode)),
             operationName: text.Format("docker.operation.delete_volume", volume.Name));
     }
-    private bool CanDeleteVolume => SelectedVolume is { Driver: "local" } && !IsLoading && !InventoryRefreshFailed;
+    private string VolumeDriverWarning(string driver) =>
+        driver == "local" ? "" : "\n" + text.Get("docker.volume.plugin_warning");
+
+    private bool CanDeleteVolume => DockerVolumeChange.ValidDriver(SelectedVolume?.Driver) && !IsLoading && !InventoryRefreshFailed;
     [RelayCommand(CanExecute = nameof(CanLoadVolumeDetails))]
     private async Task LoadVolumeDetailsAsync()
     {
