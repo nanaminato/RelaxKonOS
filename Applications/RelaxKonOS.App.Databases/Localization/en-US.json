@@ -17,6 +17,7 @@
     "database.native.test": "Test connection",
     "database.native.objects": "Inspect objects",
     "database.native.objectsEmpty": "Confirmed empty.",
+    "database.native.objectsPartial": "Showing {0} objects. The list is incomplete.",
     "database.native.objectsDenied": "Object query denied or unavailable.",
     "database.native.keyUnavailable": "Protection key unavailable; re-authentication required. Host accounts are untouched.",
     "database.native.reload": "Refresh to check current access and instance state.",

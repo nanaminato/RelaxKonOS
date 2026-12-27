@@ -17,6 +17,7 @@
     "database.native.test": "测试连接",
     "database.native.objects": "查看对象",
     "database.native.objectsEmpty": "已确认无对象。",
+    "database.native.objectsPartial": "已显示 {0} 个对象，清单不完整。",
     "database.native.objectsDenied": "对象查询被拒绝或不可用。",
     "database.native.keyUnavailable": "保护密钥不可用，需重新授权；不会重置宿主或数据库账号。",
     "database.native.reload": "请刷新以核对当前权限和实例状态。",

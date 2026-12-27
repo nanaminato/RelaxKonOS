@@ -10,7 +10,7 @@ using RelaxKonOS.Protocol.Databases;
 internal sealed class DatabaseViewChecks : IServerDatabaseObservation
 {
     private DatabaseObservationWorkspace? current;
-    private bool denyObjects;
+    private bool denyObjects, partialObjects;
 
     public Task<DatabaseObservationWorkspace> ObserveAsync(DatabaseEngineKind engine, CancellationToken ct)
     {
@@ -51,7 +51,8 @@ internal sealed class DatabaseViewChecks : IServerDatabaseObservation
         DatabaseConnectionTestResult connection, Guid credentialRef, string? parentRef, CancellationToken ct)
     {
         var status = denyObjects ? ObservationSourceStatus.Failed : ObservationSourceStatus.Succeeded;
-        var issues = denyObjects ? new[] { new ObservationIssue("database.objects", "database.queryDenied", true) } : [];
+        var issues = denyObjects ? new[] { new ObservationIssue("database.objects", "database.queryDenied", true) } :
+            partialObjects ? [new ObservationIssue("database.objects", "database.truncated", false)] : [];
         var items = denyObjects ? Array.Empty<DatabaseObjectItem>() : [new DatabaseObjectItem(new('E', 64), "database", "app_prod", "app")];
         var summary = ObservationSummary.Create(DateTimeOffset.UtcNow, [new("database.objects", status, issues)]);
         return Task.FromResult(new DatabaseObjectObservation(instance.InstanceRef, connection.ConnectionRef!, new(summary, items)));
@@ -96,6 +97,12 @@ internal sealed class DatabaseViewChecks : IServerDatabaseObservation
                 Dispatcher.UIThread.RunJobs();
                 if (vm.Objects.Count != 1) throw new Exception("Expected observed database object");
 
+                client.partialObjects = true;
+                vm.ObserveObjectsCommand.Execute(null);
+                Dispatcher.UIThread.RunJobs();
+                if (vm.Objects.Count != 1 || vm.ObjectsStatus != vm.Labels("database.native.objectsPartial", 1))
+                    throw new Exception("Truncated object list mislabeled");
+                client.partialObjects = false;
                 client.denyObjects = true;
                 vm.ObserveObjectsCommand.Execute(null);
                 Dispatcher.UIThread.RunJobs();

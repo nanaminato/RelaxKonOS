@@ -62,7 +62,7 @@ internal sealed class DatabaseCapabilityChecks : HttpMessageHandler
 
     internal static async Task RunAsync()
     {
-        var id = new AppId("relaxkonos.databases");
+        var id = new AppId("relaxkonos.database");
         var permissions = new CertificateCapabilityChecks.Permission(id.Value);
         var session = DispatchProxy.Create<IAuthSession, TailscaleScopeAuthFixture>();
         var auth = (TailscaleScopeAuthFixture)(object)session;

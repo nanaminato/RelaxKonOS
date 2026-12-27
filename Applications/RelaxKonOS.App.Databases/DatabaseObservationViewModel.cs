@@ -72,9 +72,12 @@ public sealed partial class DatabaseObservationViewModel : INotifyPropertyChange
     public string MaintenanceSummary => instance == null ? "" : Text("maintenance", instance.Item.MaintenanceEvidence);
     public string BackupSummary => instance == null ? "" : Text("backup", instance.Item.BackupState);
     public string ObjectsStatus => objectObservation == null ? "" :
-        objectObservation.Objects.Summary.Outcome == ObservationOutcome.Complete
-            ? (Objects.Count == 0 ? Text("objectsEmpty") : $"{Objects.Count}")
-            : Text("objectsDenied");
+        objectObservation.Objects.Summary.Outcome switch
+        {
+            ObservationOutcome.Complete => Objects.Count == 0 ? Text("objectsEmpty") : $"{Objects.Count}",
+            ObservationOutcome.Partial => Text("objectsPartial", Objects.Count),
+            _ => Text("objectsDenied")
+        };
 
     public DatabaseEngineKind Engine
     {

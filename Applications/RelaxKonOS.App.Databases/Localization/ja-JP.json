@@ -17,6 +17,7 @@
     "database.native.test": "接続テスト",
     "database.native.objects": "オブジェクト確認",
     "database.native.objectsEmpty": "オブジェクトなしを確認済み。",
+    "database.native.objectsPartial": "{0} 件を表示中です。一覧は一部のみです。",
     "database.native.objectsDenied": "オブジェクト照会が拒否または利用不可です。",
     "database.native.keyUnavailable": "保護キーが利用できません。再認証が必要です（アカウントは変更しません）。",
     "database.native.reload": "更新して現在の権限と状態を確認してください。",
