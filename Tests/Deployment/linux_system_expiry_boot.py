@@ -51,6 +51,9 @@ print('PASS installed release, Core stopped, production Helper and non-root work
 for line in run(fixture, 'runtime-proxy-offline-expiry', 'run', timeout=135).splitlines():
     if line.startswith('PASS '):
         print(line)
-assert pid('server') and pid('privileged-helper') == helper and pid('proxy-expiry') == worker
+restarted = pid('proxy-expiry')
+assert pid('server') and pid('privileged-helper') == helper and restarted and restarted != worker
+assert Path(f'/proc/{restarted}/exe').samefile('/opt/relaxkonos/current/server/RelaxKonOS.Server')
+assert Path(f'/proc/{restarted}').stat().st_uid != 0
 assert not Path('/etc/systemd/system/relaxkonos-sing-box.service').exists()
 print('PASS independent managed expiry')

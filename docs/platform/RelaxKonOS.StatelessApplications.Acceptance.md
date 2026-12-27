@@ -193,7 +193,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | B | Squid | Ubuntu [隔离解析与真实流量](../../Tests/Server/run-squid-isolated-linux.sh) 200、403、407。LinuxUser 未登录 401，登录后 403。隔离进程重载、补偿和两处中断已验。34 版真实 PAM、Helper、systemd 重载、密钥缺失与三种回执重开通过。断电恢复待验 |
 | B | Tunnels | Ubuntu systemd 临时实例的真实 Helper IPC、服务换代与 A/B 流量切换通过。44 版已验真实 FRP 独立流量、显式卸载、保留配置和中断重试。46 版已验按实例授权、绑定和撤销。48 版验回环端口受审切换、补偿及 Core 强停回查。Windows SCM、外部后端与 Helper 掉电恢复待验 |
 | C | ProxyManager | 226 版 Linux 两模式和 Windows 系统版均验证无待处理草稿时仍保留订阅行。222 版 LinuxSystem 与 WindowsSystem 均通过两份停用草稿跨时段双向交接。26 版系统服务已验缺密钥拒绝，双宿主已验加密订阅定义恢复与同源凭据重绑。195 版两组独立身份及密钥通过离线转交和回环 HTTP 导入。196 轮 Windows 到 Ubuntu 系统版跨机实测通过，重启后重新登录并导出相同定义。桌面和 Android 已接入加密文件备份和恢复，43 版已验 Linux 系统版停服定时任务、在线接回及去重。平板已通过系统选择器和直连恢复，使用合成登录，桌面原生选择器待验 |
-| C | ProxyServer | 19 版 LinuxSystem 独立执行器和回环流量通过，20 版旧业务状态回放被拒。21、22 版 WindowsSystem 独立执行器持续运行、解密重建索引、Helper 读取与卸载保护通过。65 版 LinuxSystem 已通过真实 Helper、受管到期发布及 Core 接回。Windows 受管到期发布及跨机恢复待验 |
+| C | ProxyServer | 19 版 LinuxSystem 独立执行器和回环流量通过，20 版旧业务状态回放被拒。21、22 版 WindowsSystem 独立执行器持续运行、解密重建索引、Helper 读取与卸载保护通过。65、237 版 LinuxSystem 已通过真实 Helper、受管到期发布及 Core 接回。237 版另验双调度停机跨过期限、索引丢失后独立补执行。Windows 受管到期发布及跨机恢复待验 |
 | C | Certificates | 229 版 Linux 系统版已验同一扫描双向交接、缺回执阻断与私有 CA 换发。Windows 系统版 229 已验空扫描双向交接。18 版材料校验和私有 CA 续期中断恢复通过。27 版 Linux 系统版内置模块已验停服独立续期和重复触发。130、136 版 Linux 系统版已验叶证书与 ACME 账户密钥恢复，Windows 系统版已验停服续期和 Kestrel、受管 Nginx 接回。210 版 LinuxSystem → WindowsSystem 自签证书加密转交和删除后重放保护通过。211 轮 WindowsSystem → LinuxSystem 私有 ACME 链转交、PAM 授权换证、重启握手通过。未转交账户，跨机撤销需人工复核 |
 | C | ApplicationDeployments | 230 版 Linux 两模式和 Windows 系统版已验已登记的自定义部署根在清空前受保护。226 版 Linux 两模式和 Windows 系统版验证默认部署目录单独阻止清空。Ubuntu 已验独立加密描述符、空目录重建、原端口回滚和误删保护。25 版安装服务已验授权与缺密钥拒绝。桌面和 Android 已接入文件恢复。205 轮平板直连 Ubuntu 已验同宿主密文恢复与容器接回。含卷、秘密及外部站点的接回待验 |
 | C | ProcessGuardian | LinuxUser 的 HTTP 提交与重复任务 ID、IPC 心跳、跨停服脚本完成、重启复用同一执行者通过。09 和 Windows 临时 Agent 还通过了断开后并发读取。WindowsSystem 已验证服务生命周期和 Server 自动重启。201 版 Ubuntu 个人版验证控制权交接后的管理拒绝和注销后日志协商拒绝。15 实测 LinuxUser 加密定义恢复，桌面权限撤回、取消、超限与回查通过。Android 通过本地 HTTP 契约、文件上限、切换登录和回执丢失保护测试。203 轮平板直连两套 Windows Agent 已验密文恢复和停用回读。桌面原生文件选择器和跨机身份待验 |
@@ -2303,3 +2303,15 @@ Windows 11 Home 隔离虚拟机全新安装 win-x64 Server，SHA-256 为 `636de4
 | --- | --- |
 | waccess236.log | `7e538a15d5534fd73a3315efe55f386f1f29d4f3821f1d71fb68087f852f257e` |
 | wpurge236.log | `74b400c2b0d61e0a89b4a24d3f02cabcdd09a1bf42799d01c528742e6b330cc3` |
+
+## 237 版 Linux 系统版入站代理补执行
+
+生产修复 `1b9bde8dd` 同时进入 Core 和独立到期进程，按完整 Linux x64 系统包验证两者与正式 Helper 的协作。发行包 `0.3.0-dev.stateless237` 的 SHA-256 为 `a590dc540d38674c73a462448df0c422142305b4a554bd35b3917ce23995c247`。Ubuntu 宿主保留 236 版，仅私有 systemd 实例安装 237 版。
+
+- Windows 本机运行 `dotnet run --project Tests/ProxyServer`，用可控时钟覆盖订阅或凭据在等待 Helper 期间到期、回滚和应用前拒绝、落盘后派发前撤回、两个独立状态实例竞争只应用一次，并复跑队列进程恢复。此处使用测试 Helper。Server.Tests 的 `--proxy-core-safety-only` 另通过 56 项归属、33 项驻留和 37 项作用域检查。
+- 参照[65 版独立到期服务与真实 Helper](#65-版独立到期服务与真实-helper)发布并打包[测试程序](../../Tests/ManagedRuntimes/ProxyOfflineExpiryChecks.cs)，工具包 SHA-256 为 `1439643d2b1e328cc73cf60fe579fc150d40437421f1652e94d59ad6dc483a65`。使用同一固定摘要的 sing-box 1.14.3 和 [私有启动环境](../../Tests/Deployment/linux_system_expiry_boot.py)，只在无默认路由的回环网络内发送真实 VLESS/TLS 流量。
+- Core 停止后，三份授权均可访问测试源。第一份到期时原连接关闭，过期重连失败，另两份仍可转发。Helper 记录仅增加一个受管修订，回执前后摘要一致匹配对应配置。Core 恢复后原进程、修订及回执未变。
+- 随后停止 Core 和独立服务，给第二份授权设置短期限，删除可重建的到期索引，保留密文、授权头及密钥。跨过期限后运行时修订未变。只重启独立服务，核对非 root 身份、新 PID、补建索引、第二份旧连接关闭、新操作号及相邻配置摘要。两份过期授权被拒，第三份仍正常转发。第二次启动 Core 后未重复发布。原 Helper PID 始终不变。
+- 宿主 Server、Guardian、Samba、Squid、Nginx、Docker 的主进程号未变，宿主受管 sing-box 未启动。两套调度器都离线时没有即时撤权保证。凭据由测试程序写入临时加密台账，未覆盖界面签发、跨机撤销、整机断电及 Windows 受管发布。
+
+本地日志 SHA-256 分别为 `expiry241.log` 的 `0f7bff92a02354eb666da5ee26364a2de0776ea2a8016aa37f5276e2fe4804a1`、`proxy-core241.log` 的 `0f8ecc458e658f474c7d7b1f9a7abb6e19b168e36d98b609f89574902e7af28a` 和 `expiry237-live.log` 的 `aae59857dda64cc2d24d4d9ca91cd335996395ff25024de20994cebf6629541e`。
