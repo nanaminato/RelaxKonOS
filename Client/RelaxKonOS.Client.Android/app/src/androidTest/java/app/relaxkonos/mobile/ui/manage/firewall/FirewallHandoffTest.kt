@@ -1,0 +1,82 @@
+package app.relaxkonos.mobile.ui.manage.firewall
+
+import androidx.test.platform.app.InstrumentationRegistry
+import app.relaxkonos.mobile.RelaxKonApplication
+import app.relaxkonos.mobile.core.auth.SessionState
+import app.relaxkonos.mobile.core.net.*
+import app.relaxkonos.mobile.servercenter.ServerConnectionIdentityRules
+import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.runBlocking
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+
+class FirewallHandoffTest {
+    @Test fun takeControlUpdateAndRemoveObservedRule() {
+        val args = InstrumentationRegistry.getArguments()
+        assumeTrue(args.containsKey("firewallHandoffPort"))
+        val port = requireNotNull(args.getString("firewallHandoffPort")).toInt()
+        require(port in 1024..65535)
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
+        require(app.packageName == "app.relaxkonos.mobile.statelesscheck")
+        val input = File(app.filesDir, "firewall-handoff")
+        val (secret, id) = input.readLines()
+        check(input.delete())
+        val session = app.container.session
+        val firewall = app.container.firewall
+        val password = secret.toCharArray()
+        val owner = try {
+            runBlocking {
+                val address = ServerConnectionIdentityRules.direct("http://10.0.2.2:$port")
+                check(session.login(address, "rktest", password) {} is ApiResult.Success)
+                session.state.value as SessionState.Active
+            }
+        } finally { password.fill('\u0000') }
+        runBlocking {
+            val gateway = app.container.gateway
+            val token = requireNotNull(session.accessToken)
+            val desktop = gateway.firewallReceipt(owner.effectiveBaseUrl, token, FirewallChangeKind.Create, UUID.fromString(id))
+            check(desktop is ApiResult.Problem && desktop.status == 403) { "Expected receipt denial, got ${(desktop as? ApiResult.Problem)?.status}" }
+            val initial = (firewall.facts(owner) as ApiResult.Success).value
+            check(initial.policy.isEnabled && initial.policy.backend == "ufw")
+            val original = initial.rules.single { it.port == "18185" }
+            check(original.source == "192.0.2.2" && original.action == "allow" && "remove" in original.actions)
+            val edit = FirewallChange(FirewallChangeKind.Update, original, rule = original.editable().copy(action = "deny"))
+            val update = firewall.change(owner, initial, edit) { _, _ -> error("Expected an automatic exact grant") }
+            check((update.result as? ApiResult.Success)?.value?.success == true) {
+                "Update failed with ${(update.result as? ApiResult.Problem)?.status}"
+            }
+            val updated = (update.facts as ApiResult.Success).value
+            val denied = updated.rules.single { it.port == "18185" }
+            check(denied.action == "deny" && denied.revision != original.revision)
+            val updateId = requireNotNull(update.operationId)
+            check(updateId.toString() != id && !update.storageFailed && firewall.pending(owner).isEmpty())
+            check(gateway.firewallReceipt(owner.effectiveBaseUrl, token, FirewallChangeKind.Update, updateId) == update.result)
+            val next = File(app.filesDir, "firewall-handoff-next")
+            next.delete()
+            File(app.filesDir, "firewall-handoff-updated").writeText(updateId.toString())
+            kotlinx.coroutines.withTimeout(45_000) {
+                while (!next.exists() || next.readText() != updateId.toString()) kotlinx.coroutines.delay(100)
+            }
+            check(next.delete())
+            val stale = firewall.change(owner, updated, FirewallChange(FirewallChangeKind.Remove, original)) { _, _ ->
+                error("Retired identity reached elevation")
+            }
+            check((stale.result as? ApiResult.Problem)?.status == 409 && stale.operationId == null)
+            val outcome = firewall.change(owner, updated, FirewallChange(FirewallChangeKind.Remove, denied)) { _, _ ->
+                error("Expected an automatic exact grant")
+            }
+            check((outcome.result as? ApiResult.Success)?.value?.success == true) {
+                "Removal failed with ${(outcome.result as? ApiResult.Problem)?.status}, ${(outcome.result as? ApiResult.Problem)?.code}"
+            }
+            val operation = requireNotNull(outcome.operationId)
+            check(operation.toString() != id && operation != updateId)
+            val current = (outcome.facts as ApiResult.Success).value
+            check(current.rules.none { it.port == "18185" } && current.snapshot.revision != initial.snapshot.revision)
+            check(!outcome.storageFailed && firewall.pending(owner).isEmpty())
+            val receipt = gateway.firewallReceipt(owner.effectiveBaseUrl, token, FirewallChangeKind.Remove, operation)
+            check(receipt == outcome.result)
+            File(app.filesDir, "firewall-handoff-result").writeText(operation.toString())
+        }
+    }
+}

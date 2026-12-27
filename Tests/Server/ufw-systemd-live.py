@@ -113,7 +113,7 @@ assert before == native() and '18181/tcp' in firewall('status','numbered')
 check('external rule insertion changed display position, retained semantic identity and invalidated the stale intent')
 
 # A new private peer network creates a real INPUT path without using the management LAN.
-peer = subprocess.Popen(['unshare','--net','sleep','240'], stdout=log, stderr=log)
+peer = subprocess.Popen(['unshare','--net','sleep','450'], stdout=log, stderr=log)
 try:
     for _ in range(30):
         if peer.poll() is not None:
@@ -235,6 +235,48 @@ print(client.getresponse().status)
         check_core()
         assert not api('firewall/rules/preview', intent(rules()))['reviewId']
         stack.enter_context(socket.create_server(('192.0.2.1', 18185)))
+        if Path('/opt/nginx-clients').is_dir():
+            import runpy
+
+            def check_target(stage):
+                matches = [line for line in firewall('status').splitlines() if '18185/tcp' in line]
+                if stage == 'handoff':
+                    assert not matches
+                else:
+                    assert len(matches) == 1 and ('ALLOW' if stage == 'desktop' else 'DENY') in matches[0]
+                observed = other('python3', '-I', '-c', """
+import socket
+with socket.socket() as s:
+    s.settimeout(.9)
+    try:
+        s.connect(('192.0.2.1',18185))
+        print('open')
+    except TimeoutError:
+        print('timeout')
+""")
+                assert observed.strip() == ('open' if stage == 'desktop' else 'timeout')
+                check_core()
+                assert probe() == '101'
+
+            with contextlib.ExitStack() as guards:
+                guards.enter_context(approval(18185, 'absent', 'allow'))
+
+                def verified(stage):
+                    check_target(stage)
+                    if stage == 'desktop':
+                        guards.close()
+                        guards.enter_context(approval(18185, 'allow', 'deny'))
+                    elif stage == 'android':
+                        guards.close()
+                        guards.enter_context(approval(18185, 'deny', 'absent'))
+                    else:
+                        assert native() == before
+                    check('firewall ' + stage + ' independent UFW and peer checks')
+
+                runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients'](password, verified, by_stage=True)
+            # The last client now holds control. Resume the fixture with a new login.
+            stop()
+            processes = start()
         with approval(18185, 'absent', 'allow'):
             installation = Path('/etc/relaxkonos/ufw-server.json')
             with installation.open('x') as stream:

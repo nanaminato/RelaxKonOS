@@ -2,7 +2,7 @@
 # Run as root on the Ubuntu test host. Arguments are extracted Ubuntu systemd-nspawn
 # and an installed release directory containing server/ and privileged-helper/.
 # Fixture tunnels takes the private handoff directory as its fourth argument.
-# For Squid, pass squid clients and the private handoff directory.
+# For Squid or UFW, pass squid clients or ufw clients and the private handoff directory.
 # For a transfer handoff, pass transfer, the transfer JSON and the private handoff directory.
 # For fixture nginx, use a fresh boot per interruption transport (fourth argument http, https, certificate, publication, clients or publication-clients).
 set -euo pipefail
@@ -115,7 +115,7 @@ if [[ $fixture == nginx || $fixture == samba ]]; then
 fi
 usr=/usr
 mounts=()
-if [[ $fixture == tunnels || ( $fixture == squid && ${4:-} == clients ) || ( $fixture == transfer && $# == 5 ) ]]; then
+if [[ $fixture == tunnels || ( ( $fixture == squid || $fixture == ufw ) && ${4:-} == clients ) || ( $fixture == transfer && $# == 5 ) ]]; then
     if [[ $fixture == tunnels ]]; then
         clients=$(realpath -e -- "$4")
         touch "$root/opt/tunnel-clients"
@@ -126,7 +126,7 @@ if [[ $fixture == tunnels || ( $fixture == squid && ${4:-} == clients ) || ( $fi
     [[ $(stat -c '%u:%a' "$clients") == "$SUDO_UID:700" ]]
     cp "$(dirname "$0")/nginx_client_handoff.py" "$root/opt/"
 fi
-if [[ $fixture == tunnels || ( $fixture == squid && ${4:-} == clients ) || ( $fixture == transfer && $# == 5 ) ||
+if [[ $fixture == tunnels || ( ( $fixture == squid || $fixture == ufw ) && ${4:-} == clients ) || ( $fixture == transfer && $# == 5 ) ||
       ( $fixture == nginx && ( ${4:-} == clients || ${4:-} == publication-clients ) ) ]]; then
     mounts+=(--bind="$clients:/opt/nginx-clients")
 fi
@@ -248,7 +248,7 @@ UNIT
 # Start only our fixture. The distribution squid.service is started inside the private boot.
 deadline=160
 if [[ $fixture == ufw ]]; then deadline=260; fi
-if [[ ( $fixture == squid && ${4:-} == clients ) || ( $fixture == transfer && $# == 5 ) ]]; then deadline=450; fi
+if [[ ( ( $fixture == squid || $fixture == ufw ) && ${4:-} == clients ) || ( $fixture == transfer && $# == 5 ) ]]; then deadline=450; fi
 if [[ $fixture == nginx ]]; then deadline=260; fi
 if [[ $fixture == nginx && ( ${4:-} == clients || ${4:-} == publication-clients || ${4:-} == certificate ) ]]; then deadline=450; fi
 if ! timeout -k 10 "$deadline" "$nspawn" --quiet --settings=no --machine="rk-squid-$RANDOM-$$" \

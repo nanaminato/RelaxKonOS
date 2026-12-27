@@ -24,6 +24,8 @@ Windows 从 IWindowsFirewallObservation 经 WindowsObserveRules 端口发出固�
 
 桌面通过 IServerFirewallObservation.ObserveRulesAsync 获取这份快照。ServerFirewallObservationCapability 绑定窗口生命周期、服务器连接及 server.firewall.read 权限修订，不要求管理授权。仅接受目标响应对象，不解析规则数组，不自动提权或重试。
 
+跨端验收使用 [ufw clients 隔离场景](../../Tests/Server/ufw-systemd-live.py) 和 [交接驱动](../../Tests/Server/drive_nginx_handoff.py)。桌面 SDK 与移动端各自重新观察原生规则和评审，不能共用评审票或跨设备读取回执。交接后保留观察权限的原客户端仍可读取规则，失去提交与回执权限。移动端校验要求见 [Android 验证说明](../../Client/RelaxKonOS.Client.Android/docs/development/Verification.md)。
+
 ### 规则变更预览
 
 IServerFirewallObservation.PreviewRuleChangeAsync 调用 POST /api/v1.0/firewall/rules/preview。仅 controller 可预览，桌面端同时检查 server.firewall.read 与 server.firewall.manage 及其授权修订。此请求不申请宿主提权，不修改规则。输入为 [FirewallRuleChange](../../Shared/RelaxKonOS.Protocol/Firewall/FirewallRuleChange.cs)。

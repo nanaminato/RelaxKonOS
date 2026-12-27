@@ -2952,3 +2952,28 @@ Server Docker 资源组、桌面清单与三语确认框通过。Android DockerR
 | artifacts/ufw261-loss.log | `dac6ef60027add9a5cf0231798bf31d546cea321da25d0aecaddbe048555a98c` |
 | artifacts/ufw261-listener.log | `eb675c1f886acd3805c88da27754c0532e378da08c3dd1131d33446f7ec8a6f9` |
 | artifacts/fw261-obs.log | `982d3bf24d40012493dfe5c170ab37df54e399d904baa5c37ea1b68870cfd852` |
+
+### Firewall · Linux 系统版 261 · 桌面与 Android 模拟器交接 · 2026-12-27
+
+复用本节前述 SHA-256 为 `b9975a3984eb031c1628fd2294a9a3bed637ff1a0a7f8f95ac1fe118cc8db36d` 的完整 linux-x64 包，应用及测试端有改动，本轮未更新服务器端。Ubuntu 隔离 systemd-nspawn 中运行非 root Core、Helper、PAM 和 UFW。客户端经仅操作员可访问的 SSH 流连接私有 Core，探测对端使用独立网络命名空间。全程不修改宿主防火墙。复验入口为 [ufw clients](../../Tests/Server/run-squid-systemd-linux.sh)、[客户端交接驱动](../../Tests/Server/drive_nginx_handoff.py) 的 `firewall=True` 与 [独立探测](../../Tests/Server/ufw-systemd-live.py)。移动端准备与验证要求见 [Android 文档](../../Client/RelaxKonOS.Client.Android/docs/development/Verification.md)。
+
+| 阶段 | 操作号 | 结果 |
+| --- | --- | --- |
+| 桌面 SDK 创建放行规则 | `3d8bf6c1-56df-47b6-96d4-e92ff88c5293` | 专属提权，提交与查询同号 Verified。对端成功连接 TCP 18185 |
+| Android 接管并修改为拒绝 | `e1773788-111a-461a-97b0-861951c5e794` | 跨设备查桌面回执返回 403。独立检查 UFW 显示 DENY 且对端连接超时，随后批准移除 |
+| Android 移除规则 | `40ca9eba-89f4-4b97-a321-030d92f19633` | 使用旧规则和新集合在本端被拒，未分配操作号。新规则身份移除成功，未决记录清空。原始规则文件逐字节还原，端口受默认拒绝保护 |
+| 桌面失去控制权 | 无新操作 | 可观察移除结果。查旧回执、新预览、使用仍持有的旧评审提交均被拒 |
+
+代码核查发现 Android 仍依赖退役的独立状态读取，已从生产网关移除。跨设备回执测试最初误期望 404，按服务端的归属拒绝改为严格验证 403。先完成放行和移除两步交接，再增加中间动作变更和独立拒绝探测。桌面 `--firewall-only`、Android 防火墙 33 项单元测试和 15 项 Compose 测试通过。扩展交接后重跑同一隔离启动内的自动恢复、双进程退出和未决记录停用保护，宿主既有服务 PID 未变。
+
+仅覆盖 Linux 系统版后端、桌面 SDK 和 Android 独立包模拟器。真实网络请求通过客户端服务层，Compose 交互测试使用受控数据。未使用实体手机、Windows 或 Linux 用户版后端，未验证全局策略执行。
+
+| 本地记录或产物 | SHA-256 |
+| --- | --- |
+| ufw261-clients2.log | `fb1533058b3d38a58a72ba065fe9ac189123b0f2c771b03a92992db758d91b46` |
+| ufw261-clients3.log | `af75d3586172609f34ce16fc719a42dcff1f7ebd7eee3cd36d71fe2a450887ea` |
+| fw262desk-reg.log | `94c68c30178bdee62e716c423d50b34f9b362bbf8f74066b276077ed7c28cc33` |
+| andfw-apk.log | `aa275386e701fa4761c2b15754135e305c0513a37c777cab987cc9fc48b35176` |
+| fw262ui3.log | `f76202ca45863066fd6cee3b4720e8ad4a2b5b21166fc8362ef7ad00132a2a88` |
+| app-debug-androidTest.apk | `abc9ecc150785ad35eb4da841088c574eb62cad47d094057d47cd456ebae4cff` |
+| app-debug.apk | `852287a3d942eb508f2f063012d43e5699ec82a37ee496766509fba2de75933b` |
