@@ -1,4 +1,4 @@
-"""Drive a prepared private Ubuntu nginx clients fixture over an authenticated SSH connection."""
+"""Drive a prepared private Ubuntu nginx or tunnel clients fixture over an authenticated SSH connection."""
 import re
 import select
 import shlex
@@ -28,7 +28,9 @@ with socket.socket(socket.AF_UNIX) as stream:
 """
 
 
-def exercise(ssh, root, desktop, adb, device, *, publication=False):
+def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=False):
+    if tunnels and publication:
+        raise ValueError("Select one handoff scenario")
     if not re.fullmatch(r'/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+', root):
         raise ValueError('Invalid private fixture directory')
     if not re.fullmatch(r'emulator-[0-9]+', device):
@@ -73,7 +75,8 @@ def exercise(ssh, root, desktop, adb, device, *, publication=False):
                 secret = login.read()
             sftp.remove(root + '/login')
             assert re.fullmatch(b'[0-9a-f]{64}', secret)
-            scenario = '--nginx-live-publication' if publication else '--nginx-live-handoff'
+            scenario = '--tunnels-live-handoff' if tunnels else (
+                '--nginx-live-publication' if publication else '--nginx-live-handoff')
             with subprocess.Popen([str(desktop), scenario, 'http://127.0.0.1:' + port + '/'],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
                 try:
@@ -85,27 +88,34 @@ def exercise(ssh, root, desktop, adb, device, *, publication=False):
                         error = proc.stderr.read(200).decode(errors='replace')
                         raise RuntimeError(error if re.fullmatch(r'Failed at [a-z ]+ \([A-Za-z]+\)\s*', error) else 'Desktop failed')
                     ids = [str(uuid.UUID(value.decode())).encode() for value in line.split()[1:]]
-                    assert len(ids) == len(set(ids)) == (1 if publication else 2)
+                    assert len(ids) == len(set(ids)) == (1 if publication or tunnels else 2)
                     verify('desktop')
-                    print('PASS desktop verified ' + ('publication' if publication else 'port and certificate'),
+                    print('PASS desktop verified ' + ('tunnel draft' if tunnels else 'publication' if publication else 'port and certificate'),
                           *(i.decode() for i in ids), flush=True)
                     def shell(command, data=None):
                         return subprocess.run([str(adb), '-s', device, 'shell', '-T', command], input=data,
                                               capture_output=True, check=True, timeout=115).stdout
-                    shell("run-as " + package + " sh -c 'umask 077; mkdir -p files; cat > files/nginx-handoff'",
+                    filename = 'tunnel-handoff' if tunnels else 'nginx-handoff'
+                    shell("run-as " + package + " sh -c 'umask 077; mkdir -p files; cat > files/" + filename + "'",
                           b'\n'.join([secret, *ids]) + b'\n')
                     del secret
-                    result = shell('am instrument -w -e class app.relaxkonos.mobile.ui.manage.websites.NativeNginxHandoffTest'
-                                   ' -e nginxPublication ' + str(publication).lower() + ' -e nginxHandoffPort ' + port + ' ' + package + '.test/androidx.test.runner.AndroidJUnitRunner')
+                    test = ('tunnels.TunnelHandoffTest -e tunnelHandoffPort ' if tunnels else
+                            'websites.NativeNginxHandoffTest -e nginxPublication ' + str(publication).lower() + ' -e nginxHandoffPort ')
+                    result = shell('am instrument -w -e class app.relaxkonos.mobile.ui.manage.' + test + port +
+                                   ' ' + package + '.test/androidx.test.runner.AndroidJUnitRunner')
                     if b'OK (1 test)' not in result:
                         for row in result.decode(errors='replace').splitlines():
                             row = row.strip()
                             if row.startswith(('java.lang.IllegalStateException:', 'androidx.compose.ui.test.ComposeTimeoutException:',
+                                               'at app.relaxkonos.mobile.ui.manage.tunnels.TunnelHandoffTest',
                                                'at app.relaxkonos.mobile.ui.manage.websites.NativeNginxHandoffTest')):
                                 print(row[:160], flush=True)
                         raise RuntimeError('Android handoff failed')
                     verify('android')
-                    if publication:
+                    if tunnels:
+                        print('PASS Android PAM, current token, port update, stale editor rejection and rotation', flush=True)
+                        response = b'handoff'
+                    elif publication:
                         result = shell("run-as " + package + " cat files/nginx-withdrawal")
                         withdrawal = str(uuid.UUID(result.decode())).encode()
                         assert withdrawal not in ids

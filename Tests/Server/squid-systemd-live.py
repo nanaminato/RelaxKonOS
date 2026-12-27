@@ -1117,6 +1117,30 @@ with open('/opt/private.log', 'xb') as log:
     os.fchmod(log.fileno(), 0o600)
     processes = start()
     check('private system boot, non-root Core, PAM and Helper socket')
+    if Path('/opt/tunnel-clients').exists():
+        import runpy
+        import sqlite3
+        snapshots = []
+        def verify_profile(port):
+            with sqlite3.connect('file:' + str(data/'identity.db') + '?mode=ro', uri=True) as db:
+                (identity, current, revision, protected), = db.execute(
+                    "SELECT p.Id,p.Port,p.Revision,s.ProtectedValue FROM tunnel_server_profiles p "
+                    "JOIN tunnel_secrets s ON s.ServerProfileId=p.Id WHERE p.Name='handoff' AND s.Purpose='token'")
+                writes, = db.execute("SELECT COUNT(*) FROM tunnel_audit_entries WHERE TargetId=? "
+                                     "AND Action='profile.token.write' AND Result='succeeded'", (identity,)).fetchone()
+            assert current == port and revision == writes == (1 if not snapshots else 2)
+            assert len(protected) > 36
+            if snapshots:
+                assert snapshots[0][0] == identity and protected != snapshots[0][1]
+            if len(snapshots) == 2:
+                assert snapshots[1][1] == protected
+            snapshots.append((identity, protected))
+            check(f'tunnel draft revision {revision}, port {port}, {writes} audited credential writes')
+        runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients'](password, verify_profile)
+        assert len(snapshots) == 3
+        stop()
+        check('systemd tunnels acceptance')
+        raise SystemExit(0)
     if transfer:
         exec(compile(Path('/opt/transfer-systemd-live.py').read_bytes(), 'transfer-systemd-live.py', 'exec'))
         stop()

@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Run as root on the Ubuntu test host. Arguments are extracted Ubuntu systemd-nspawn
 # and an installed release directory containing server/ and privileged-helper/.
+# Fixture tunnels takes the private handoff directory as its fourth argument.
 # For fixture nginx, use a fresh boot per interruption transport (fourth argument http, https, certificate, publication, clients or publication-clients).
 set -euo pipefail
 test "$(id -u)" = 0
 nspawn=$(realpath -- "$1")
 release=$(realpath -- "$2")
 fixture=${3:-squid}
-[[ $fixture == squid || $fixture == nginx || $fixture == samba || $fixture == ufw || $fixture == subscription || $fixture == frp || $fixture == transfer ]]
+[[ $fixture == squid || $fixture == nginx || $fixture == samba || $fixture == ufw || $fixture == subscription || $fixture == frp || $fixture == transfer || $fixture == tunnels ]]
 test -x "$nspawn"
 test -x "$release/server/RelaxKonOS.Server"
 test -x "$release/privileged-helper/RelaxKonOS.PrivilegedHelper"
@@ -112,7 +113,14 @@ if [[ $fixture == nginx || $fixture == samba ]]; then
 fi
 usr=/usr
 mounts=()
-if [[ $fixture == nginx && ( ${4:-} == clients || ${4:-} == publication-clients ) ]]; then
+if [[ $fixture == tunnels ]]; then
+    clients=$(realpath -e -- "$4")
+    [[ $clients =~ ^/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+$ ]]
+    [[ $(stat -c '%u:%a' "$clients") == "$SUDO_UID:700" ]]
+    cp "$(dirname "$0")/nginx_client_handoff.py" "$root/opt/"
+    touch "$root/opt/tunnel-clients"
+fi
+if [[ $fixture == tunnels || ( $fixture == nginx && ( ${4:-} == clients || ${4:-} == publication-clients ) ) ]]; then
     mounts+=(--bind="$clients:/opt/nginx-clients")
 fi
 if [[ $fixture == samba ]]; then

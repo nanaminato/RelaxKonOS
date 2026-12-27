@@ -101,3 +101,7 @@ Linux Server 重新打开已有配置但缺少原进程归属时返回 Unknown�
 frps 保存/启停/重启仍为同步 API，没有领域 operation ID 或幂等键。与 frpc 共用账号隔离的待核实写入标记，任何未决 FRP 写入阻止继续写入。frps 标记只在显式重新读取 frps 安全事实并确认采用后结束，frpc 列表不能解除它；秘密配置标记不证明某个秘密值已生效。运维中心继续按动作返回隧道页，不创建虚构长任务。
 
 日志和审计由用户显式读取，每来源最多 200 条，仅保留当前内存和观察时间；审计显示保存、启动、停止、Token 编辑读取、成功/失败及本地化问题提示。运行状态只证明进程启动，不证明真实 frpc 认证、proxy 注册、vhost/Dashboard 公网可达或信任链。Android/设备、真实 FRP 二进制与 Windows Helper 验收仍按 [验证要求](../development/Verification.md) 单独追踪。
+
+## 跨端验收
+
+236 版 Linux 系统版与 Android 36 只读模拟器已验草稿交接。使用 `-PrelaxkonIsolatedReview=true` 构建 Debug 和 AndroidTest 包，使用隔离包名 `app.relaxkonos.mobile.statelesscheck`。由[交接驱动](../../../../Tests/Server/drive_nginx_handoff.py)使用 `tunnels=True` 启动 `TunnelHandoffTest`，通过受限临时文件传递测试账号材料。应用登录后核对桌面草稿、读取当前凭据、更新端口，验证旧修订拒绝和轮换后回读。普通设备测试没有专用参数时跳过。另用 `TunnelReadRecoveryTest.tokenEditorReadsCurrentProfileAndDiscardsOnPause` 验证界面显示单项读取的新值且暂停后清除。实际设备与真实 FRP 流量未在本轮验证。

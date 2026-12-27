@@ -2260,3 +2260,20 @@ Ubuntu LinuxSystem 从 235 升级。Core 的 Tunnels 路由、会话复核与共
 | frps-236.log | `b49f70bdf1af1f630b4f4b517e9715f138de67b191893ccda39667b4f26c55ed` |
 | frpc-lifecycle-236.log | `5dc18251c470c395b0283e243136987d67a73d721b248d36873320173117b0c1` |
 | purge-ledger-cli-236.log | `46815c55f73c67673010d378517d66b9f7594ff80f5af472cb1669274fffbb4f` |
+
+## 236 版 Server · 桌面与 Android 的隧道交接（2026-12-27）
+
+使用上节 linux-x64 包。桌面提交 `c90736654`、`a54fc443f`、`076a0afbc`，Android 提交 `4c90fff1a`。Windows 桌面和 Android 36 只读模拟器访问同一临时 Ubuntu LinuxSystem，使用独立 PAM 账号和两次登录。未操作实体手机。LinuxUser 不支持特权隧道，WindowsSystem 和 WindowsUser 未在本轮验证为服务端。
+
+1. 在隔离宿主用 [systemd 脚本](../../Tests/Server/run-squid-systemd-linux.sh) 的 `tunnels` 模式启动，第四个参数为 SSH 操作员持有的空目录 `/var/tmp/rk-nginx-clients.<随机串>`，权限 0700。沿用 Nginx 用例的单目标私有套接字，主机无额外对外监听。运行[交接驱动](../../Tests/Server/drive_nginx_handoff.py)的 `exercise(..., tunnels=True)`。登录材料仅经受限文件、标准输入和本机回环发送。
+2. [桌面驱动](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/TunnelHandoffChecks.cs)使用真实认证处理器、HTTP 客户端和应用能力接口，测试权限提供器可撤回管理权。创建草稿 `ae216218-9f66-4b81-9720-8509bac87c4c`，端口 18085，修订 1。确认只读委托无 Token，单项编辑被拒。
+3. [Android 用例](../../Client/RelaxKonOS.Client.Android/docs/features/Tunnels.md#跨端验收)重新登录、改端口为 18084，旧修订不能用于编辑，轮换 Token 并回读成功。原桌面端看到修订 2，列表不含凭据，单项读取 403。隔离系统三次独立检查主表、密文变化和成功审计数 1、2、2。宿主五项服务 PID 未变。
+4. 本轮只验证配置交接。未执行 FRP 安装、发布、服务重启或网络流量验证。首次运行时桌面驱动遗漏生产认证处理器，在客户端阶段失败。接入后在新的临时系统复验通过。Android 初次界面用例缺少 Compose 容器，补齐后复验编辑显示最新值、暂停后清除。
+
+| 本机 artifacts 日志 | SHA-256 |
+| --- | --- |
+| desk238.log | `13116c5e1b8b45ef43bb4e643c75dc64b5f9375f6b481c45262d61058a4db138` |
+| apk238.log | `6720428b6cdb22d6ee8dfbdd8400b11af5189bf1036e4006c3b0a97cf2f57d22` |
+| android-ui238.log | `64ea6c09fc6034b80e89f54e7f67beb6d37b5a3829587d614e66fa287d6506e8` |
+| tunnelcross236-1.log | `6e33fc5bd57f0b52895843b75e4f1ac13fb1929a0d9aa684377c1816644ff328` |
+| tunnelcross236-2.log | `d82d3082c0bf0bde8e8c6652228d9a52b44528f1e40e7eac773d7487bfdb3d9d` |

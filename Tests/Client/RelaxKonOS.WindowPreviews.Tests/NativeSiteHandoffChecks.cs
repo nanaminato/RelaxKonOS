@@ -14,9 +14,9 @@ using RelaxKonOS.Protocol.WebServers;
 
 internal static class NativeSiteHandoffChecks
 {
-    internal static int Run(string address, bool publication)
+    internal static int Run(string address, string scenario)
     {
-        var task = RunAsync(address, publication);
+        var task = RunAsync(address, scenario);
         while (!task.IsCompleted)
         {
             Dispatcher.UIThread.RunJobs();
@@ -25,7 +25,7 @@ internal static class NativeSiteHandoffChecks
         return task.GetAwaiter().GetResult();
     }
 
-    private static async Task<int> RunAsync(string address, bool publication)
+    private static async Task<int> RunAsync(string address, string scenario)
     {
         string phase = "setup";
         try
@@ -40,8 +40,15 @@ internal static class NativeSiteHandoffChecks
             using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
             var session = new AuthSession(new RelaxKonOsClient(http), null!, null!);
             phase = "login";
+            var tunnels = scenario == "--tunnels-live-handoff";
+            var publication = scenario == "--nginx-live-publication";
             await session.LoginAsync(ServerConnectionIdentityRules.Direct(address),
-                new("rktest", secret, ClientPlatformKind.Windows, "nginx-desktop", "1.0"), false, false, ct);
+                new("rktest", secret, ClientPlatformKind.Windows, tunnels ? "tunnels-desktop" : "nginx-desktop", "1.0"), false, false, ct);
+            if (tunnels)
+            {
+                phase = "tunnel handoff";
+                return await TunnelHandoffChecks.RunAsync(http, session, ct);
+            }
             var app = new AppId("relaxkonos.webservers");
             var permissions = new CertificateCapabilityChecks.Permission(app.Value);
             permissions.Granted.Add(AppPermissions.ServerWebServersRead);
