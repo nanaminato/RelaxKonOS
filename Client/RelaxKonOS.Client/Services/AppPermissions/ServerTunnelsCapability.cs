@@ -10,8 +10,12 @@ internal sealed class ServerTunnelsCapability(AppId appId, IAppPermissionManager
 {
     private IServerTunnels Client => client ?? throw new InvalidOperationException("Server tunnels are unavailable.");
 
-    public Task<IReadOnlyList<TunnelServerProfileDto>> ListProfilesAsync(CancellationToken cancellationToken = default) =>
-        InvokeAsync(requestToken => Client.ListProfilesAsync(requestToken), manage: false, cancellationToken);
+    public async Task<IReadOnlyList<TunnelServerProfileDto>> ListProfilesAsync(CancellationToken cancellationToken = default)
+    {
+        // The signed-in controller may have broader rights than the calling application.
+        var profiles = await InvokeAsync(requestToken => Client.ListProfilesAsync(requestToken), manage: false, cancellationToken);
+        return profiles.Select(profile => profile with { Token = null }).ToArray();
+    }
 
     public Task<TunnelServerProfileDto?> GetProfileAsync(Guid profileId, CancellationToken cancellationToken = default) =>
         InvokeAsync(requestToken => Client.GetProfileAsync(profileId, requestToken), manage: true, cancellationToken);
@@ -58,8 +62,11 @@ internal sealed class ServerTunnelsCapability(AppId appId, IAppPermissionManager
     public Task<TunnelRuntimeDto> DetectExternalRuntimeAsync(string executablePath, CancellationToken cancellationToken = default) =>
         InvokeAsync(requestToken => Client.DetectExternalRuntimeAsync(executablePath, requestToken), manage: true, cancellationToken);
 
-    public Task<ManagedFrpsConfigurationDto> GetManagedFrpsAsync(CancellationToken cancellationToken = default) =>
-        InvokeAsync(requestToken => Client.GetManagedFrpsAsync(requestToken), manage: false, cancellationToken);
+    public async Task<ManagedFrpsConfigurationDto> GetManagedFrpsAsync(CancellationToken cancellationToken = default)
+    {
+        var result = await InvokeAsync(requestToken => Client.GetManagedFrpsAsync(requestToken), manage: false, cancellationToken);
+        return result with { Token = null, DashboardPassword = null };
+    }
 
     public Task<ManagedFrpsConfigurationDto> GetManagedFrpsForEditingAsync(CancellationToken cancellationToken = default) =>
         InvokeAsync(requestToken => Client.GetManagedFrpsForEditingAsync(requestToken), manage: true, cancellationToken);

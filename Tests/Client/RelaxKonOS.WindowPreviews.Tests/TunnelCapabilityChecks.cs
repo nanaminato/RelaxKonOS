@@ -642,7 +642,12 @@ internal static class TunnelCapabilityChecks
 
         await RejectAsync<UnauthorizedAccessException>(() => tunnels.ListProfilesAsync());
         permissions.Granted.Add(AppPermissions.ServerTunnelsRead);
-        await tunnels.ListProfilesAsync();
+        calls.Profiles = [new(profile, "fixture", "localhost", 7000, TunnelAuthKind.Token, true, default,
+            default, null, 1, default, default, "private")];
+        if ((await tunnels.ListProfilesAsync()).Single() is not { Token: null, TokenConfigured: true } ||
+            await tunnels.GetManagedFrpsAsync() is not { Token: null, DashboardPassword: null,
+                TokenConfigured: true, DashboardPasswordConfigured: true })
+            throw new InvalidOperationException("A delegated read returned the controller's saved credentials.");
         await RejectAsync<UnauthorizedAccessException>(() => tunnels.GetProfileAsync(profile));
         await RejectAsync<UnauthorizedAccessException>(() => tunnels.GetManagedFrpsForEditingAsync());
         await RejectAsync<UnauthorizedAccessException>(() => tunnels.DeleteProfileAsync(profile));
