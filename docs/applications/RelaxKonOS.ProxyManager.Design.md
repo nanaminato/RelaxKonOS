@@ -1857,9 +1857,9 @@ GET    /api/proxy/profiles
 
 GET    /api/proxy/profiles/{id}
 
-POST   /api/proxy/profiles
+POST   /api/v1.0/proxy/profiles
 
-PUT    /api/proxy/profiles/{id}
+PUT    /api/v1.0/proxy/profiles/{id}  （仅更新已有且修订一致的记录。新增由 POST 分配新 ID，已删除的 ID 不可重用。）
 
 DELETE /api/proxy/profiles/{id}
 

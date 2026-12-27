@@ -54,7 +54,7 @@ public sealed class SqliteProxyProfileRepository(IHostEnvironment environment, I
             throw new ProxyProfileValidationException(ProxyProblemCodes.ConfigInvalid);
         await using var connection = await OpenAsync(cancellationToken); await using var transaction = connection.BeginTransaction();
         var now = DateTimeOffset.UtcNow; var profileId = id ?? Guid.NewGuid(); var existing = id is null ? null : await GetForUpdateAsync(connection, transaction, profileId, cancellationToken);
-        if (existing is not null && expectedRevision != existing.Revision) throw new ProxyProfileValidationException(ProxyProblemCodes.ConfigApplyFailed);
+        if (id.HasValue && (existing is null || expectedRevision != existing.Revision)) throw new ProxyProfileValidationException(ProxyProblemCodes.ConfigApplyFailed);
         if (existing is null)
         {
             await using var insert = connection.CreateCommand(); insert.Transaction = transaction;
@@ -67,7 +67,10 @@ public sealed class SqliteProxyProfileRepository(IHostEnvironment environment, I
             update.CommandText = "UPDATE proxy_profiles SET name=$name,engine_id=$engine,revision=revision+1,updated_at=$updated WHERE profile_id=$id;";
             Bind(update, profileId, name.Trim(), engineId, now, now); await update.ExecuteNonQueryAsync(cancellationToken);
         }
-        transaction.Commit(); return (await GetAsync(profileId, cancellationToken))!;
+        var written = await GetForUpdateAsync(connection, transaction, profileId, cancellationToken)
+            ?? throw new ProxyProfileValidationException(ProxyProblemCodes.ConfigApplyFailed);
+        transaction.Commit();
+        return written;
     }
     public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken)
     {

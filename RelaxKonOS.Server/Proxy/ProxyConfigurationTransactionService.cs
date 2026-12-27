@@ -52,12 +52,12 @@ public sealed class ProxyConfigurationTransactionService(
     public async Task<string?> StoreAsync(Guid profileId, string yaml, CancellationToken cancellationToken, ProxyQueuedDraftRefresh? draft = null)
     {
         if (yaml.Length is 0 or > 1_048_576 || yaml.IndexOf('\0') >= 0) return ProxyProblemCodes.ConfigInvalid;
-        var profile = await profiles.GetAsync(profileId, cancellationToken);
-        var engine = profile is null ? null : engines.Find(profile.EngineId);
-        if (engine is null) return ProxyProblemCodes.NotSupported;
         await Gate.WaitAsync(cancellationToken);
         try
         {
+            var profile = await profiles.GetAsync(profileId, cancellationToken);
+            var engine = profile is null ? null : engines.Find(profile.EngineId);
+            if (engine is null) return ProxyProblemCodes.NotSupported;
             if (subscriptions is not null && await subscriptions.HasPendingDraftForProfileAsync(profileId, cancellationToken))
                 return ProxyProblemCodes.RecoveryRequired;
             var state = await publication.ReadAsync(cancellationToken);
@@ -155,13 +155,13 @@ public sealed class ProxyConfigurationTransactionService(
     {
         if (refresh is not null && activation is not null || activation?.OperationId == Guid.Empty)
             return ProxyProblemCodes.ConfigInvalid;
-        var profile = await profiles.GetAsync(profileId, cancellationToken);
-        var engine = profile is null ? null : engines.Find(profile.EngineId);
-        var storedPath = ProfilePath(profileId);
-        if (engine is null || !File.Exists(storedPath)) return ProxyProblemCodes.ConfigInvalid;
         await Gate.WaitAsync(cancellationToken);
         try
         {
+            var profile = await profiles.GetAsync(profileId, cancellationToken);
+            var engine = profile is null ? null : engines.Find(profile.EngineId);
+            var storedPath = ProfilePath(profileId);
+            if (engine is null || !File.Exists(storedPath)) return ProxyProblemCodes.ConfigInvalid;
             if (subscriptions is not null && await subscriptions.HasPendingDraftForProfileAsync(profileId, cancellationToken))
                 return ProxyProblemCodes.RecoveryRequired;
             var state = await publication.ReadAsync(cancellationToken);

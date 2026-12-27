@@ -23,6 +23,24 @@ internal static async Task VerifyProxyConfigurationTransactionAsync(string root)
     var second = await profiles.UpsertAsync(null, "Second", MihomoEngine.Id, null, CancellationToken.None);
     TestAssert.Assert(await service.StoreAsync(second.Id, "mode: global\n", CancellationToken.None) is null,
         "Second profile configuration was not stored.");
+    var stale = await profiles.UpsertAsync(null, "Stale", MihomoEngine.Id, null, default);
+    TestAssert.Assert(await service.StoreAsync(stale.Id, "mode: rule\n", default) is null, "Stale fixture failed.");
+    await publication.Gate.WaitAsync();
+    var save = service.StoreAsync(stale.Id, "mode: global\n", default);
+    var activate = service.ActivateStoredAsync(stale.Id, default);
+    try
+    {
+        using var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={databasePath}");
+        db.Open();
+        using var delete = db.CreateCommand();
+        delete.CommandText = "DELETE FROM proxy_profiles WHERE profile_id=$id";
+        delete.Parameters.AddWithValue("$id", stale.Id.ToString("D"));
+        TestAssert.Assert(delete.ExecuteNonQuery() == 1, "Could not simulate a concurrent profile removal.");
+    }
+    finally { publication.Gate.Release(); }
+    TestAssert.Assert(await save == ProxyProblemCodes.NotSupported && await activate == ProxyProblemCodes.ConfigInvalid &&
+        (await service.ReadStoredAsync(stale.Id, default))?.Contains("mode: rule") == true,
+        "A queued request wrote or published YAML after losing the profile.");
     engine.FailNextReload = true;
     using (var caller = new CancellationTokenSource())
     {

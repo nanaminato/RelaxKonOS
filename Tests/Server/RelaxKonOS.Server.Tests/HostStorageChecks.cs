@@ -821,6 +821,13 @@ internal static async Task VerifyProxyHostProfileRepositoryAsync(string root)
     TestAssert.Assert(!await repository.DeleteAsync(first.Id, CancellationToken.None), "The active Proxy profile was deleted without an explicit switch.");
     TestAssert.Assert(await repository.SetActiveAsync(second.Id, CancellationToken.None) is { IsActive: true } && await repository.DeleteAsync(first.Id, CancellationToken.None),
         "Switching the active Proxy profile did not allow the previous profile to be deleted.");
+    try
+    {
+        await repository.UpsertAsync(first.Id, "Stale edit", MihomoEngine.Id, active!.Revision, default);
+        throw new InvalidOperationException("An update recreated a removed profile.");
+    }
+    catch (ProxyProfileValidationException ex) when (ex.ProblemCode == ProxyProblemCodes.ConfigApplyFailed) { }
+    TestAssert.Assert(await repository.GetAsync(first.Id, default) is null, "Removed profile reappeared.");
     TestAssert.Assert(await repository.GetActiveAsync(default) is { } selected && selected.Id == second.Id,
         "Overview must read the newly selected profile directly from the same repository.");
 }
