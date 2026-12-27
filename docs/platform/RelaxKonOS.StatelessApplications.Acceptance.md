@@ -193,7 +193,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | B | Squid | Ubuntu [隔离解析与真实流量](../../Tests/Server/run-squid-isolated-linux.sh) 200、403、407。LinuxUser 未登录 401，登录后 403。隔离进程重载、补偿和两处中断已验。34 版真实 PAM、Helper、systemd 重载、密钥缺失与三种回执重开通过。断电恢复待验 |
 | B | Tunnels | Ubuntu systemd 临时实例的真实 Helper IPC、服务换代与 A/B 流量切换通过。44 版已验真实 FRP 独立流量、显式卸载、保留配置和中断重试。46 版已验按实例授权、绑定和撤销。48 版验回环端口受审切换、补偿及 Core 强停回查。Windows SCM、外部后端与 Helper 掉电恢复待验 |
 | C | ProxyManager | 226 版 Linux 两模式和 Windows 系统版均验证无待处理草稿时仍保留订阅行。222 版 LinuxSystem 与 WindowsSystem 均通过两份停用草稿跨时段双向交接。26 版系统服务已验缺密钥拒绝，双宿主已验加密订阅定义恢复与同源凭据重绑。195 版两组独立身份及密钥通过离线转交和回环 HTTP 导入。196 轮 Windows 到 Ubuntu 系统版跨机实测通过，重启后重新登录并导出相同定义。桌面和 Android 已接入加密文件备份和恢复，43 版已验 Linux 系统版停服定时任务、在线接回及去重。平板已通过系统选择器和直连恢复，使用合成登录，桌面原生选择器待验 |
-| C | ProxyServer | 19 版 LinuxSystem 独立执行器和回环流量通过，20 版旧业务状态回放被拒。21、22 版 WindowsSystem 独立执行器持续运行、解密重建索引、Helper 读取与卸载保护通过。65、237 版 LinuxSystem 已通过真实 Helper、受管到期发布及 Core 接回。237 版另验双调度停机跨过期限、索引丢失后独立补执行。237 版 WindowsSystem 通过受管到期发布、三次回环 TLS 握手及 Core 接回。Windows 按凭据转发和跨机恢复待验 |
+| C | ProxyServer | 19 版 LinuxSystem 独立执行器和回环流量通过，20 版旧业务状态回放被拒。21、22 版 WindowsSystem 独立执行器持续运行、解密重建索引、Helper 读取与卸载保护通过。65、237 版 LinuxSystem 已通过真实 Helper、受管到期发布及 Core 接回。237 版另验双调度停机跨过期限、索引丢失后独立补执行。237 版 WindowsSystem 通过受管到期发布、三次回环 TLS 握手及 Core 接回。238 版 LinuxSystem 通过两次登录的控制权交接、导出和手动重启后授权转发。Windows 按凭据转发和跨机恢复待验 |
 | C | Certificates | 229 版 Linux 系统版已验同一扫描双向交接、缺回执阻断与私有 CA 换发。Windows 系统版 229 已验空扫描双向交接。18 版材料校验和私有 CA 续期中断恢复通过。27 版 Linux 系统版内置模块已验停服独立续期和重复触发。130、136 版 Linux 系统版已验叶证书与 ACME 账户密钥恢复，Windows 系统版已验停服续期和 Kestrel、受管 Nginx 接回。210 版 LinuxSystem → WindowsSystem 自签证书加密转交和删除后重放保护通过。211 轮 WindowsSystem → LinuxSystem 私有 ACME 链转交、PAM 授权换证、重启握手通过。未转交账户，跨机撤销需人工复核 |
 | C | ApplicationDeployments | 230 版 Linux 两模式和 Windows 系统版已验已登记的自定义部署根在清空前受保护。226 版 Linux 两模式和 Windows 系统版验证默认部署目录单独阻止清空。Ubuntu 已验独立加密描述符、空目录重建、原端口回滚和误删保护。25 版安装服务已验授权与缺密钥拒绝。桌面和 Android 已接入文件恢复。205 轮平板直连 Ubuntu 已验同宿主密文恢复与容器接回。含卷、秘密及外部站点的接回待验 |
 | C | ProcessGuardian | LinuxUser 的 HTTP 提交与重复任务 ID、IPC 心跳、跨停服脚本完成、重启复用同一执行者通过。09 和 Windows 临时 Agent 还通过了断开后并发读取。WindowsSystem 已验证服务生命周期和 Server 自动重启。201 版 Ubuntu 个人版验证控制权交接后的管理拒绝和注销后日志协商拒绝。15 实测 LinuxUser 加密定义恢复，桌面权限撤回、取消、超限与回查通过。Android 通过本地 HTTP 契约、文件上限、切换登录和回执丢失保护测试。203 轮平板直连两套 Windows Agent 已验密文恢复和停用回读。桌面原生文件选择器和跨机身份待验 |
@@ -2326,3 +2326,14 @@ Windows 11 Home x64 隔离虚拟机，生产修复 `1b9bde8dd`。Core 与到期�
 4. Core 恢复健康后，第二次操作号、进程号、进程创建时间和修订均未变化，Helper 及到期进程保持原 PID。启动、运行中重载及 Core 接回后三次回环 TLS 握手均核对域名和测试证书摘要。已移除测试服务、临时授权、受管组件和系统版安装。首轮只验进程及回执，第二轮增加 TLS；两轮本地日志 `win237-verify.log`、`win237-tls.log` 的 SHA-256 分别为 `23bd89d5f8dd1d01f1d96642ea4efca68da474ed56d16ad5e21320a29116c8d0`、`b5bce2f62018c02742f6d42772098e720981283c77a829be6b5495b88cb3c8f1`。
 
 本轮没有验证组件中心发布源下载、版本切换、Windows 按凭据实际转发、跨机撤销保护或 Windows 个人版。Linux 的授权流量证据见[补执行实测](#237-版-linux-系统版入站代理补执行)。
+
+## 238 版 Linux 系统版入站代理登录与手动启停
+
+`e42e48365` 在 Core 的入站代理队列执行手动启动与重启时核对受保护的发布配置。需要验证实际 Core、授权、原操作队列、独立进程和 Helper 的组合，使用完整 linux-x64 系统包 `0.3.0-dev.stateless238`，SHA-256 为 `12414182ff2cb19580efc3c59d40e6b10c80201f1cbeaede0465012272c28320`。Ubuntu 宿主保留原版，仅在两个新建的私有 systemd 实例内安装。两轮结束后宿主服务主进程号均未变化。
+
+- [部署及到期场景](../../Tests/Deployment/linux_system_expiry_boot.py)按[237 版 Linux 流程](#237-版-linux-系统版入站代理补执行)复验两次独立到期及 Core 接回。测试工具包 SHA-256 为 `ef2b2098e283a9cb06fdb19412ad847aca1257914071ea3bd9121587ac94a542`。同目录另放 [HTTP 验收程序](../../Tests/Deployment/linux_system_authenticated.py)，由启动脚本复制到私有环境。后者验证已连接套接字属于本次 Core。一次性 PAM 口令仅在隔离实例的标准输入传递。
+- 第一轮验证登录启停，第二轮加入控制权切换。未登录重启返回 401。第二轮原控制端停止的操作号为 `5ae3a69d-ca81-4771-b73d-79942413b9dd`，启动为 `a07a07eb-2f2a-4bbc-ab78-a52224dd6fe1`。同一账户以另一设备身份登录后，旧会话可以回查原操作，重启及有效凭据导出返回 403。刷新令牌后结果相同，注销后无法再读取该回执。
+- 新控制端重启操作号为 `8d286149-3b41-48bd-996e-dd1896732b64`。三项操作均核对终态、服务运行情况和同键重试返回原编号。两份过期授权的导出在交接前及重启后均返回 400 和 `proxy_server.credential_unavailable`，有效授权可导出 VLESS URI 且响应携带 `Cache-Control: no-store`。重启后两份失效凭据仍不能访问私有源站，另一份可转发，原生配置修订与到期发布回执未变。
+- 本机 [ProxyServer 回归](../../Tests/ProxyServer/Program.cs)另验摘要不匹配、发布记录缺失、最后一次状态查询跨过授权期限时拒绝派发。日志 SHA-256 为 `expiry245.log` 的 `eb92561aafe960e4ffcf348a2076f0ec2e2236b8571575b376f931a00f84f67c`、`expiry238-live.log` 的 `9e30a0b7e583b7a9aa5a56626cedb66dd05df410a0d49d2999ded346cd2fd397`、`expiry238-roles.log` 的 `92e83259c8b963f6b800e2570a972bd4601c3987c4c31de6569e34a9aa8bd5ab`。
+
+本次使用真实 HTTP 登录及服务和合成授权，未覆盖两个实体终端、Windows 238 版或组件中心安装。

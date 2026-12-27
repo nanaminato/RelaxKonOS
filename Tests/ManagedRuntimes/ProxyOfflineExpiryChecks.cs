@@ -27,7 +27,7 @@ internal static class ProxyOfflineExpiryChecks
             !NetworkInterface.GetAllNetworkInterfaces().Single().GetIPProperties().UnicastAddresses
                 .Any(a => a.Address.Equals(IPAddress.Parse("93.184.216.34"))))
             throw new InvalidOperationException("Requires the private expiry boot with a local test origin.");
-        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(105));
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(135));
         var ct = budget.Token;
         if (phase is "seed" or "verify" or "schedule" or "caught-up")
         {
@@ -199,6 +199,27 @@ internal static class ProxyOfflineExpiryChecks
             await traffic.DeniedAsync(missed.Value, ct);
             using var restored = await traffic.ForwardAsync(retained.Value, ct);
             Console.WriteLine("PASS second Core rejoin retained the catch-up receipt, runtime PID, grants and revision");
+
+            // The private boot supplies the one-time PAM input via stdin. The installed Core handles the HTTP queue.
+            var version = Directory.ResolveLinkTarget("/opt/relaxkonos/current", true)!.Name;
+            using var api = Process.Start(new ProcessStartInfo("/usr/bin/python3")
+            {
+                UseShellExecute = false, RedirectStandardInput = true,
+                ArgumentList = { "-IBu", "/opt/activation.py", version, "rktest", "--proxy-activation" }
+            }) ?? throw new InvalidOperationException("Failed to start the activation probe.");
+            await api.StandardInput.WriteLineAsync(await Console.In.ReadLineAsync(ct));
+            api.StandardInput.Close();
+            await api.WaitForExitAsync(ct);
+            if (api.ExitCode != 0) throw new InvalidOperationException("Authenticated activation failed.");
+            var activated = states.Read()!;
+            if (await Pid(LinuxSingBoxArchiveHost.Unit) == recoveredPid || activated.ProxyPublication != proof ||
+                activated.Installation.StateRevision != revision + 2 || activated.ConfigurationIdentity != recoveredHash)
+                throw new InvalidOperationException("Manual activation replayed or replaced the publication.");
+            await DomainAsync("caught-up", material, ct);
+            await traffic.DeniedAsync(expiring.Value, ct);
+            await traffic.DeniedAsync(missed.Value, ct);
+            using var restarted = await traffic.ForwardAsync(retained.Value, ct);
+            Console.WriteLine("PASS authenticated restart preserved both denials, survivor traffic and the publication receipt");
         }
         finally
         {

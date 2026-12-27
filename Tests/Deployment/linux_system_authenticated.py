@@ -61,6 +61,8 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
             return resp.status, raw
         if expected_problem:
             assert json.loads(raw)["problemCode"] == expected_problem
+        if route.startswith("proxy-server/credentials/") and route.endswith("/export") and resp.status == 200:
+            assert "no-store" in resp.getheader("Cache-Control", "").lower()
         if route.startswith("proxy/subscriptions/") and expected == 409:
             assert json.loads(raw)["problemCode"] == "proxy.subscription_recovery_unavailable"
         if route.endswith(("/export-descriptor", "/restore-descriptor")) and expected in (400, 409):
@@ -73,7 +75,7 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
         client.close()
 
 
-if sys.argv[3:] != ["--certificate-import"]:
+if sys.argv[3:] not in (["--certificate-import"], ["--proxy-activation"]):
     squid_listener = "gateway-proxy/squid/native/listener/"
     squid_unknown = dict(operationId="00000000-0000-0000-0000-000000000001")
     api(squid_listener + "apply", {"confirmed": False}, 401)
@@ -98,6 +100,74 @@ password = sys.stdin.readline().rstrip("\r\n")
 def sign_in(device):
     return api("auth/login", dict(identifier=user, password=password, clientPlatform="linux",
                                   deviceName=device, clientVersion="1.0"))["tokens"]
+
+
+if sys.argv[3:] == ["--proxy-activation"]:
+    import time
+
+    assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
+    assert Path('/opt/expiry-private-boot').is_file() and user == 'rktest'
+    actions = "proxy-server/runtime/actions/"
+    api(actions + "restart", method="POST", expected=401)
+    session = sign_in("Expiry activation")
+    token = session["accessToken"]
+    credentials = api("proxy-server/credentials")
+    live, = [item["id"] for item in credentials if item["applied"]]
+    expired = [item["id"] for item in credentials if not item["applied"]]
+    assert len(expired) == 2
+
+    def export(identity, expected):
+        return api("proxy-server/credentials/" + identity + "/export", dict(credentialId=identity, format="uri"),
+                   expected, expected_problem="proxy_server.credential_unavailable" if expected == 400 else None)
+
+    def read_only(operation):
+        assert api("proxy-server/operations/" + operation)["state"].lower() == "succeeded"
+        api(actions + "restart", method="POST", expected=403)
+        export(live, 403)
+
+    try:
+        for identity in expired:
+            export(identity, 400)
+        assert export(live, 200)["content"].startswith("vless://")
+        for action in ("stop", "start", "restart"):
+            if action == "restart":
+                first = session
+                token = None
+                session = sign_in("Expiry successor")
+                del password
+                token = first["accessToken"]
+                read_only(operation)
+                refreshed = api("auth/refresh", dict(refreshToken=first["refreshToken"]))["tokens"]
+                token = refreshed["accessToken"]
+                read_only(operation)
+                api("auth/logout", dict(refreshToken=refreshed["refreshToken"]), expected=204)
+                api("proxy-server/operations/" + operation, expected=(401, 403))
+                token = session["accessToken"]
+                assert export(live, 200)["content"].startswith("vless://")
+                print("PASS proxy handover, former controller and refresh denied restart and export, logout denied receipt")
+            draft_key = uuid.uuid4().hex
+            def dispatch():
+                return api(actions + action, method="POST", expected=202)["operationId"]
+            operation = dispatch()
+            for _ in range(120):
+                receipt = api("proxy-server/operations/" + operation)
+                assert receipt["kind"] == "proxy_server.runtime.action." + action
+                if receipt["state"].lower() not in ("queued", "running"):
+                    break
+                time.sleep(.2)
+            assert receipt["state"].lower() == "succeeded", (action, receipt["state"], receipt.get("problemCode"))
+            assert dispatch() == operation
+            active = subprocess.check_output(["systemctl", "show", "relaxkonos-sing-box", "-p", "MainPID", "--value"])
+            assert bool(int(active)) == (action != "stop")
+            print("PASS authenticated proxy", action, operation, "replayed with original receipt")
+        for identity in expired:
+            export(identity, 400)
+        assert export(live, 200)["content"].startswith("vless://")
+        print("PASS both expired exports denied, authorized no-store URI export before and after restart")
+    finally:
+        token = session["accessToken"]
+        api("auth/logout", dict(refreshToken=session["refreshToken"]), expected=204)
+    raise SystemExit(0)
 
 
 if sys.argv[3:4] == ["--docker-tablet"]:

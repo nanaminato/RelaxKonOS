@@ -74,6 +74,10 @@ elif [[ ${4:-} == --managed-expiry ]]; then
     cp "$5" "$root/opt/check.tar.gz"
     chmod 755 "$root/opt/sing-box"
     cp "$(dirname "$0")/linux_system_expiry_boot.py" "$root/opt/verify.py"
+    cp "$(dirname "$0")/linux_system_authenticated.py" "$root/opt/activation.py"
+    echo 'auth required pam_unix.so' >"$root/etc/pam.d/common-auth"
+    echo 'account required pam_unix.so' >"$root/etc/pam.d/common-account"
+    echo 'password required pam_unix.so' >"$root/etc/pam.d/chpasswd"
     success='PASS independent managed expiry'
 else
     if [[ ${4:-} == --recovery-roles || ${4:-} == --certificate-transfer || ${4:-} == --certificate-import ]]; then

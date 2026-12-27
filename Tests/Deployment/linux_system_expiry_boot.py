@@ -2,6 +2,7 @@
 from pathlib import Path
 import re
 import socket
+import secrets
 import subprocess
 
 assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
@@ -13,8 +14,8 @@ bundle, = [file.parent for file in Path('/opt/bundle').rglob('manifest.json')
            if (file.parent/'deployment/bootstrap/install-relaxkonos.sh').is_file()]
 
 
-def run(*args, timeout=110):
-    result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=timeout)
+def run(*args, timeout=110, private_input=None):
+    result = subprocess.run(args, input=private_input, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=timeout)
     if result.returncode:
         for line in result.stdout.splitlines()[-20:]:
             if not re.search('secret|password|token|key|credential|authorization|[0-9a-f]{20}', line, re.I):
@@ -48,7 +49,10 @@ assert Path(f'/proc/{worker}/exe').samefile('/opt/relaxkonos/current/server/Rela
 assert b'proxy-expiry-worker' in Path(f'/proc/{worker}/cmdline').read_bytes().split(bytes(1))
 assert Path(f'/proc/{worker}').stat().st_uid != 0
 print('PASS installed release, Core stopped, production Helper and non-root worker active')
-for line in run(fixture, 'runtime-proxy-offline-expiry', 'run', timeout=135).splitlines():
+assert 'rktest:!:' in Path('/etc/shadow').read_text()
+password = secrets.token_urlsafe(32)
+run('chpasswd', private_input='rktest:' + password + '\n')
+for line in run(fixture, 'runtime-proxy-offline-expiry', 'run', timeout=155, private_input=password + '\n').splitlines():
     if line.startswith('PASS '):
         print(line)
 restarted = pid('proxy-expiry')
