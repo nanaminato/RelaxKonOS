@@ -50,8 +50,8 @@ def verify_events(codes):
     if not codes:
         assert not incidents
         return
-    assert len(incidents) == 1 and incidents[0]['occurrenceCount'] == 1
-    assert incidents[0]['status'].lower() == ('open' if len(codes) == 1 else 'resolved')
+    assert len(incidents) == 1 and incidents[0]['occurrenceCount'] == (len(codes) + 1) // 2
+    assert incidents[0]['status'].lower() == ('open' if len(codes) % 2 else 'resolved')
     return incidents[0]['alertId']
 
 
@@ -81,3 +81,29 @@ assert second != first
 await_step(2)
 assert verify_events([event_type, 'docker.engine_recovered']) == incident
 check('one recovery event resolved the original incident with occurrence count one')
+
+# Kill only this private boot's verified dockerd. systemd must show both a failed
+# service and zero MainPID before the passive reader is allowed to count it.
+assert int(docker_unit('show', '--value', '-p', 'MainPID', 'docker.service')) == second
+docker_unit('kill', '--kill-whom=main', '--signal=SIGKILL', 'docker.service')
+for _ in range(100):
+    if docker_unit('show', '--value', '-p', 'ActiveState', 'docker.service') == 'failed':
+        break
+    time.sleep(.1)
+assert docker_unit('show', '--value', '-p', 'SubState', 'docker.service') == 'failed'
+assert docker_unit('show', '--value', '-p', 'MainPID', 'docker.service') == '0'
+assert docker_unit('show', '--value', '-p', 'Result', 'docker.service') == 'signal'
+await_step(3)
+codes = [event_type, 'docker.engine_recovered', event_type]
+assert verify_events(codes) == incident
+assert docker_unit('show', '--value', '-p', 'ActiveState', 'docker.service') == 'failed'
+assert docker_unit('show', '--value', '-p', 'SubState', 'docker.socket') == 'listening'
+check('failed daemon, zero MainPID and listening socket, same incident reopened with count two')
+stop()
+third = start_engine()
+assert third not in (first, second)
+processes = start()
+await_step(4)
+assert verify_events(codes + ['docker.engine_recovered']) == incident
+assert int(docker_unit('show', '--value', '-p', 'MainPID', 'docker.service')) == third
+check('independent recovery during Core downtime, resolved once after restart, engine unchanged')
