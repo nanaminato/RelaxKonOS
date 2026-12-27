@@ -4076,3 +4076,22 @@ Windows 11 Home 隔离虚拟机，`windowsSystem`，正式 Core、系统 Helper 
 | nginx302-retention2.log | `438fc16e63e82dd1b88a6f9bae31c207021ae7099d3c7e65865e9a793a98d982` |
 | nginx302-retention-uninstall.log | `0ebb888bbfb8454c9f3818ffb6117938d94987b948430024e172118bf27f4a34` |
 | nginx302-retention-clean.log | `a2824e8d2fa8baea75da3f9ba482f718b6efc85ed071575f7dc2c62488d13b80` |
+
+<a id="nginx-journal-303"></a>
+### 2026-12-28 · 303 · Windows 系统版 Nginx 日志事务与进程退出
+
+生产代码 `48db038ab`，Windows 11 Home。变更位于 Helper 和共用 NTFS 事务代码，验收机起始无安装，使用全新 `windowsSystem` 发布包，SHA-256 为 `4cbf963a7cfc482c1fcb8f9c0cba1c5c3b0db112c5955e649f4f74264cf0c404`。独立 Nginx 及测试方法见[302 版](#nginx-native-302)普通用户和[跨重装](#nginx-retention-302)管理员两项。Guardian 未启用。
+
+- 开发机 `--nginx-native-only` 在刷盘后和事务提交前分别中止密钥、快照及回执的创建。未提交文件不可见，重复创建不能覆盖记录。独立测试进程在该位置直接退出，退出码 73。父进程仍能读取原快照，同名回执可补写。`--squid-only` 回归通过。
+- 虚拟机普通用户写入被拒，空目录和密钥缺失分别返回 404 和 503。管理员完成四次域名与端口往返修改。两次阻挡最终回执文件创建，Helper 进程 204 → 1220 → 1892，Core 保持 5296。操作 `70529952-2fc5-4d6a-8a6e-de425eb2be27` 核准原配置。
+- 操作 `d5b17d9c-a24a-4a93-8818-98cd66224099` 仍待核对时按计划 `uplan-2482094549484cae8addf12fda9b4921` 清空，重装为 `rki-ba4bd07eacf2888018428f6c08c2e84f`。五项摘要与权限不变。旧身份隔离及冲突阻断通过。新 Helper 本机核准候选配置，新操作 `2db2a2af-aaaa-456f-bd08-67d0805bf619` 磁盘验证和重放通过。
+- 临时账号、测试服务、日志和站点已清理。最后正式卸载计划 `uplan-2c994ad6eb3b4c529823289bd5b3b8f4`，复查无本轮安装和暂存。进程直接退出限开发机测试程序，虚拟机采用文件创建冲突和 SCM 重启。未实测整机断电、Windows Server、个人版或不支持 NTFS 事务的卷。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| nginx303-helper.log | `d3b96dd64f5fb20aacb066543b30abe9dc2c5d385df62d674e9ba1404cf38eaf` |
+| nginx303-final.log | `8d8af792add7c5992f95d5ac4f7438d7381cc22ddf8a63abd707f92d7b5c90c5` |
+| nginx303-squid.log | `ebc81bacfbce48c4f8136977a9ed53808dc4e4457014b127cbee6c6d945a8ba8` |
+| nginx303-retention.log | `043283ea6c5fbf0b75605108ceb087a783c124d05512109bdb3df8e53534e8bf` |
+| nginx303-uninstall.log | `45a098b521faa51eeadf76560641de42985940b9adcf544dde94b4b2c3f76b08` |
+| nginx303-clean.log | `a2824e8d2fa8baea75da3f9ba482f718b6efc85ed071575f7dc2c62488d13b80` |
