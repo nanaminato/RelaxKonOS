@@ -57,6 +57,8 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
             if route == "privileged/elevation":
                 raise RuntimeError(f"Elevation failed: {json.loads(raw).get('problemCode')}")
             raise RuntimeError(f"{route} status {resp.status}, expected {expected}")
+        if route.startswith("browser/bookmarks/removal/") and resp.status == 200:
+            assert "no-store" in resp.getheader("Cache-Control", "").lower()
         if return_wire:
             return resp.status, raw
         if expected_problem:
@@ -450,7 +452,30 @@ if sys.argv[3:] == ["--tunnel-roles"]:
     sys.exit(0)
 
 
-if sys.argv[3:] == ["--recovery-roles"]:
+if sys.argv[3:] in (["--recovery-roles"], ["--recovery-roles", "--bookmark-removal"]):
+    removal = "--bookmark-removal" in sys.argv
+    if removal:
+        import socket
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        assert user == "rktest" and Path(__file__) == Path("/opt/recovery-roles.py")
+        assert Path("/run/systemd/container").read_text().strip() == "systemd-nspawn"
+        assert {name for _, name in socket.if_nameindex()} == {"lo"}
+        bookmarks = "browser/bookmarks"
+        review_route = bookmarks + "/removal/review"
+        apply_route = bookmarks + "/removal/apply"
+
+        def review(count):
+            plan = api(review_route, method="POST")
+            assert plan["dataId"] == "browser.bookmarks" and plan["count"] == count
+            return dict(review=plan, confirmedDataId=plan["dataId"])
+
+        def observer_denied():
+            api(review_route, method="POST", expected=403)
+            api(apply_route, pending, expected=403)
+            assert api(bookmarks) == original
+
     # The isolated host has no business recovery binding. A controller reaches
     # the missing-key check. Observers must be rejected before it.
     def transfers(expected):
@@ -525,6 +550,12 @@ if sys.argv[3:] == ["--recovery-roles"]:
     observe()
     verify_settings(controller=True)
     transfers(409)
+    if removal:
+        assert api(bookmarks) == []
+        api(bookmarks, dict(title="First", url="https://first.example.test/"), 201)
+        original = api(bookmarks)
+        assert len(original) == 1
+        pending = review(1)
     token = None
     second = sign_in("Recovery second")
     del password
@@ -533,6 +564,8 @@ if sys.argv[3:] == ["--recovery-roles"]:
     verify_settings()
     check_webserver_observer()
     transfers(403)
+    if removal:
+        observer_denied()
     print("PASS eight recovery routes rejected a superseded controller while reads survived")
     refreshed = api("auth/refresh", dict(refreshToken=first["refreshToken"]))["tokens"]
     token = refreshed["accessToken"]
@@ -540,6 +573,8 @@ if sys.argv[3:] == ["--recovery-roles"]:
     verify_settings()
     check_webserver_observer()
     transfers(403)
+    if removal:
+        observer_denied()
     api("auth/logout", dict(refreshToken=refreshed["refreshToken"]), expected=204)
     observe((401, 403))
     verify_settings(revoked=True)
@@ -550,6 +585,31 @@ if sys.argv[3:] == ["--recovery-roles"]:
     observe()
     verify_settings(controller=True)
     transfers(409)
+    if removal:
+        api(apply_route, pending, expected=409)
+        assert api(bookmarks) == original
+        stale = review(1)
+        api(bookmarks, dict(title="Second", url="https://second.example.test/"), 201)
+        both = api(bookmarks)
+        assert len(both) == 2 and original[0] in both
+        api(apply_route, stale, expected=409)
+        assert api(bookmarks) == both
+        print("PASS bookmark review denied after handoff and observer refresh, cross-session and stale plans refused")
+        approved = review(2)
+        barrier = Barrier(2, timeout=10)
+
+        def confirm():
+            barrier.wait()
+            return api(apply_route, approved, expected=(200, 409), return_wire=True)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = [pool.submit(confirm) for _ in range(2)]
+            (success, receipt), (conflict, _) = sorted(task.result() for task in results)
+        assert (success, conflict) == (200, 409)
+        assert json.loads(receipt) == dict(planId=approved["review"]["planId"], dataId="browser.bookmarks", removed=2)
+        api(apply_route, approved, expected=409)
+        assert api(bookmarks) == []
+        print("PASS concurrent bookmark confirmations returned 200 and 409, two removed once and replay rejected")
     api("auth/logout", dict(refreshToken=second["refreshToken"]), expected=204)
     observe((401, 403))
     verify_settings(revoked=True)

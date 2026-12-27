@@ -114,7 +114,8 @@ if Path('/opt/recovery-roles.py').is_file():
     action = '--certificate-transfer' if transferring else '--recovery-roles'
     if receiving:
         action = '--certificate-import'
-    subprocess.run(['python3', '-IBu', '/opt/recovery-roles.py', version, 'rktest', action],
+    subprocess.run(['python3', '-IBu', '/opt/recovery-roles.py', version, 'rktest', action,
+                    *(['--bookmark-removal'] if action == '--recovery-roles' else [])],
                    input=password + '\n', text=True, check=True, timeout=325 if receiving else 100)
     del password
     if transferring:
