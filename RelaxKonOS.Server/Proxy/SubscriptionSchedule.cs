@@ -202,7 +202,14 @@ internal sealed class SubscriptionDraftExecutor(RelaxKonOsDbContext db, IProxySu
             return "ineligible";
         var operation = Guid.NewGuid();
         var fetch = SubscriptionSchedule.FetchExecutor(offline);
-        if (!await claims.TryClaimSlotAsync(id, slot, fetch, operation, ct)) return "pending";
+        async Task<bool> StillEligibleAsync(CancellationToken token) =>
+            await subscriptions.GetAsync(id, token) == record && await profiles.GetAsync(profile.Id, token) == profile &&
+            SubscriptionSchedule.Read().Contains(id);
+        async Task<bool> ReadyAsync(CancellationToken token) =>
+            await StillEligibleAsync(token) && !await subscriptions.HasPendingDraftForProfileAsync(profile.Id, token) &&
+            await ProxyDraftRefreshRecovery.ReadIdentityAsync(target, token) == previous;
+        if (!await SubscriptionSlotHandoff.ClaimAsync(db, id, slot, offline, operation, ReadyAsync, ct))
+            return "pending";
 
         var phase = "grant";
         try
@@ -210,9 +217,6 @@ internal sealed class SubscriptionDraftExecutor(RelaxKonOsDbContext db, IProxySu
             if (!SubscriptionSchedule.Read().Contains(id)) return await FailAsync();
             phase = "download";
             var download = await downloader.DownloadAsync(record.Url, record.DownloadRoute, ct);
-            async Task<bool> StillEligibleAsync(CancellationToken token) =>
-                await subscriptions.GetAsync(id, token) == record && await profiles.GetAsync(profile.Id, token) == profile &&
-                SubscriptionSchedule.Read().Contains(id);
             phase = "eligibility";
             if (!await StillEligibleAsync(ct)) return await FailAsync();
             phase = "draft";

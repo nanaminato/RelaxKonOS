@@ -37,6 +37,7 @@ internal sealed class P4StatelessChecks : ITaskHandoffHost
             }
 
             // 1. P4-01: Single-executor slot claim deduplication across concurrent executors & restart (B07 + C05)
+            await SubscriptionHandoffChecks.RunAsync(options);
             var taskId = Guid.NewGuid();
             var slot = new DateTimeOffset(2026, 12, 17, 3, 0, 0, TimeSpan.Zero);
             var opA = Guid.NewGuid();
