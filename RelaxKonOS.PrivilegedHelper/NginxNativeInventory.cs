@@ -6,7 +6,7 @@ using RelaxKonOS.Server.WebServer.Native;
 namespace RelaxKonOS.PrivilegedHelper;
 
 // One fixed service and config tree. No caller-supplied path, executable or account.
-internal static class NginxNativeInventory
+internal static partial class NginxNativeInventory
 {
     private const string Unit = "nginx.service";
     private const string Binary = "/usr/sbin/nginx";
@@ -50,8 +50,10 @@ internal static class NginxNativeInventory
         UnauthorizedAccessException or ArgumentException or InvalidOperationException or NotSupportedException or
         OperationCanceledException or System.ComponentModel.Win32Exception or EntryPointNotFoundException;
 
-    private static async Task<NginxNativeSample> ObserveAsync(byte[] key, CancellationToken ct)
+    private static async Task<NginxNativeSample> ObserveAsync(byte[] key, WindowsManagedRuntimePolicy? windows, CancellationToken ct)
     {
+        if (OperatingSystem.IsWindows())
+            return await ObserveWindowsAsync(key, windows, ct);
         if (!OperatingSystem.IsLinux())
             return Result(ObservationSourceStatus.Unsupported, ["nginx.platform_unsupported"]);
         var issues = new HashSet<string>(StringComparer.Ordinal);
@@ -66,6 +68,12 @@ internal static class NginxNativeInventory
         var after = await DiscoverAsync(configs, issues, ct);
         if (!before.Select(i => (i.Stamp, i.Diverged)).SequenceEqual(after.Select(i => (i.Stamp, i.Diverged))))
             return Result(ObservationSourceStatus.Failed, ["nginx.changed"]);
+        return Project(key, issues, before, graphs, ct);
+    }
+
+    private static NginxNativeSample Project(byte[] key, HashSet<string> issues, NginxInstance[] before,
+        Dictionary<string, NginxGraph> graphs, CancellationToken ct)
+    {
         var writer = new NginxSiteWriter(key, TimeProvider.System);
         var sites = new Dictionary<string, WebServerSiteObservation>();
         var items = new List<WebServerInstanceItem>();
@@ -92,7 +100,7 @@ internal static class NginxNativeInventory
         return Result(ObservationSourceStatus.Succeeded, issues, items, sites);
     }
 
-    internal static async Task<PrivilegedOperationResult> ReadAsync(PrivilegedOperationRequest request)
+    internal static async Task<PrivilegedOperationResult> ReadAsync(PrivilegedOperationRequest request, WindowsManagedRuntimePolicy? windows)
     {
         if (request != new PrivilegedOperationRequest(PrivilegedOperationKind.NginxObserveSites,
                 OperationId: request.OperationId, Correlation: request.Correlation, NginxScope: request.NginxScope)
@@ -103,7 +111,7 @@ internal static class NginxNativeInventory
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
         try
         {
-            var sample = await ObserveAsync(Convert.FromHexString(scope), timeout.Token);
+            var sample = await ObserveAsync(Convert.FromHexString(scope), windows, timeout.Token);
             sample.OnDeserialized();
             return new(true, NginxInventory: sample);
         }

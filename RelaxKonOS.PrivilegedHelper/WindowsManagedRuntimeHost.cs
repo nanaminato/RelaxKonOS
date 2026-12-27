@@ -20,7 +20,7 @@ internal static partial class WindowsManagedRuntimeHost
 {
     private const long MaximumArchiveBytes = 128L * 1024 * 1024;
     private const string IntegrityFile = ".helper-integrity.json";
-    private const string ManagedMarker = "RelaxKonOS owns this Nginx installation. Do not move this marker.\n";
+    internal const string ManagedMarker = "RelaxKonOS owns this Nginx installation. Do not move this marker.\n";
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
     public static async Task<PrivilegedOperationResult> ExecuteAsync(ManagedRuntimeRequest? request, WindowsManagedRuntimePolicy? policy)
@@ -380,7 +380,7 @@ internal static partial class WindowsManagedRuntimeHost
         foreach (var binary in binaries) hashes[binary] = Convert.ToHexString(await HashAsync(Path.Combine(root, binary)));
         await AtomicWriteAsync(Path.Combine(root, IntegrityFile), JsonSerializer.SerializeToUtf8Bytes(hashes));
     }
-    private static async Task<bool> VerifyIntegrityAsync(string root, string binary)
+    internal static async Task<bool> VerifyIntegrityAsync(string root, string binary)
     {
         WindowsManagedRuntimePolicy.RequireNoLinks(root);
         var manifest = Path.Combine(root, IntegrityFile); var executable = Path.Combine(root, binary);
@@ -467,7 +467,7 @@ internal static partial class WindowsManagedRuntimeHost
     private static FileStream CreateProtectedFile(string path, FileSecurity? security = null) =>
         new FileInfo(path).Create(FileMode.CreateNew, FileSystemRights.Write, FileShare.None, 81920, FileOptions.None,
             security ?? AdministratorFileSecurity());
-    private static void RequireProtectedPath(string path, bool directory)
+    internal static void RequireProtectedPath(string path, bool directory)
     {
         FileSystemSecurity security = directory ? new DirectoryInfo(path).GetAccessControl() : new FileInfo(path).GetAccessControl();
         var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);

@@ -198,7 +198,7 @@ public static partial class PrivilegedOperationExecutor
                 return OperatingSystem.IsLinux() ? await NginxNativePublication.ExecuteAsync(request)
                     : Fail(64, PrivilegedProblemCode.UnsupportedOperation, "nginx system publishing unavailable");
             case PrivilegedOperationKind.NginxObserveSites:
-                return await NginxNativeInventory.ReadAsync(request);
+                return await NginxNativeInventory.ReadAsync(request, policy.WindowsRuntimes);
             case PrivilegedOperationKind.SquidObserveRuntime:
                 return await SquidObservationOperation.RuntimeAsync(request, SquidLinuxSource.InspectInstanceAsync,
                     new SquidLinuxSource(), SquidLinuxSource.ListenerMarker, HasPendingSquidPackage);

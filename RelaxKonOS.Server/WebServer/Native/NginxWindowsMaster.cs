@@ -52,7 +52,34 @@ internal static class NginxWindowsMaster
         return value ?? throw new InvalidDataException();
     }
 
-    internal static NginxLaunch Observe(string service, NginxLaunch definition, CancellationToken ct)
+    internal static Image ReadImage(uint pid, string executable, CancellationToken ct)
+    {
+        if (pid is <= 4 or > int.MaxValue) throw new InvalidDataException();
+        try
+        {
+            var id = pid.ToString(CultureInfo.InvariantCulture);
+            using var process = Process.GetProcessById((int)pid);
+            var started = process.StartTime.ToUniversalTime();
+            if (!string.Equals(process.MainModule?.FileName, executable, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException();
+            var image = One("SELECT ProcessId,ExecutablePath,CommandLine,CreationDate FROM Win32_Process WHERE ProcessId=" + id,
+                row => new Image(row["ProcessId"] is uint processId ? processId : throw new InvalidDataException(),
+                    row["ExecutablePath"] as string ?? throw new UnauthorizedAccessException(),
+                    row["CommandLine"] as string ?? throw new UnauthorizedAccessException(),
+                    row["CreationDate"] as string ?? throw new InvalidDataException()), ct);
+            if (process.HasExited || started.Ticks / 10 != ManagementDateTimeConverter.ToDateTime(image.CreationDate)
+                .ToUniversalTime().Ticks / 10) throw new InvalidDataException();
+            if (image.Pid != pid || !string.Equals(image.Executable, executable, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException();
+            return image;
+        }
+        catch (Exception error) when (error is ManagementException or COMException or InvalidOperationException)
+        {
+            throw new IOException("nginx.process_unverified", error);
+        }
+    }
+
+    internal static (NginxLaunch Launch, uint Pid) Observe(string service, NginxLaunch definition, CancellationToken ct)
     {
         if (service != "nginx" || definition.Origin != "scm:NGINX") throw new InvalidDataException();
         try
@@ -64,23 +91,12 @@ internal static class NginxWindowsMaster
             Image? image = null;
             if (before is { State: "Running", Pid: > 4 and <= int.MaxValue })
             {
-                var id = before.Pid.ToString(CultureInfo.InvariantCulture);
-                using var process = Process.GetProcessById((int)before.Pid);
-                var started = process.StartTime.ToUniversalTime();
-                if (!string.Equals(process.MainModule?.FileName, definition.Executable, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException();
-                image = One("SELECT ProcessId,ExecutablePath,CommandLine,CreationDate FROM Win32_Process WHERE ProcessId=" + id,
-                    row => new Image(row["ProcessId"] is uint pid ? pid : throw new InvalidDataException(),
-                        row["ExecutablePath"] as string ?? throw new UnauthorizedAccessException(),
-                        row["CommandLine"] as string ?? throw new UnauthorizedAccessException(),
-                        row["CreationDate"] as string ?? throw new InvalidDataException()), ct);
-                if (process.HasExited || started.Ticks / 10 != ManagementDateTimeConverter.ToDateTime(image.CreationDate)
-                    .ToUniversalTime().Ticks / 10) throw new InvalidDataException();
+                image = ReadImage(before.Pid, definition.Executable, ct);
             }
             var after = Query();
             var current = NginxWindowsService.Read(service, definition.DefaultPrefix, definition.DefaultConfig, ct);
             if (current?.Generation != definition.Generation) throw new InvalidDataException();
-            return Correlate(definition, before, image, after);
+            return (Correlate(definition, before, image, after), before.Pid);
         }
         catch (ManagementException error) when (error.ErrorCode == ManagementStatus.AccessDenied)
         {

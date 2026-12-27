@@ -45,7 +45,7 @@ internal sealed class NginxReadSession(ObservationScopeFactory scopes, SessionVa
         bool sites, CancellationToken ct)
     {
         NginxNativeSample? sample = null;
-        if (OperatingSystem.IsLinux())
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsWindows())
         {
             try
             {

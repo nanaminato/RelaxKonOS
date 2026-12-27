@@ -88,7 +88,7 @@ internal sealed class NginxHostCatalog(IReadOnlyList<NginxInstallGrant> grants) 
                     try
                     {
                         var runtime = OperatingSystem.IsWindows()
-                            ? NginxWindowsMaster.Observe(grant.Service, launch, ct)
+                            ? NginxWindowsMaster.Observe(grant.Service, launch, ct).Launch
                             : await NginxLinuxMaster.ObserveAsync(grant.Service, launch, ct);
                         if (new NginxDirectorySource([bin]).Identify(grant.Executable) != executable)
                             throw new InvalidDataException();

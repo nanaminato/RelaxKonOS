@@ -86,7 +86,7 @@ internal static class NginxLaunchResolver
     private static string Hash(string[] fields) =>
         Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(fields)));
 
-    private static (string? Prefix, string Entry, string Global, string ErrorLog) ResolveOptions(NginxLaunch launch, CancellationToken ct)
+    internal static (string? Prefix, string Entry, string Global, string ErrorLog) ResolveOptions(NginxLaunch launch, CancellationToken ct)
     {
         var args = launch.Arguments;
         if (args.Count > 32) throw new InvalidDataException();
