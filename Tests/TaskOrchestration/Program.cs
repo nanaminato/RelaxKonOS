@@ -6,6 +6,13 @@ using RelaxKonOS.Protocol.ManagedRuntimes;
 using RelaxKonOS.Protocol.TaskOrchestration;
 using RelaxKonOS.Server.TaskOrchestration;
 
+if (args is ["--purge-fixtures", var output])
+{
+    if (Path.Exists(output)) throw new IOException("Use a fresh fixture directory.");
+    Directory.CreateDirectory(output);
+    Console.WriteLine($"Task purge fixtures: {await TaskRunCancellationChecks.RunAsync(output)} checks passed.");
+    return;
+}
 var count = 0;
 void Check(bool condition, string label)
 {

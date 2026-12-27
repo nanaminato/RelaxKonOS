@@ -6,9 +6,12 @@ namespace RelaxKonOS.Server.TaskOrchestration;
 
 public sealed partial class TaskPlanStore
 {
+    internal const int MaximumExecutionBytes = 524288;
+    internal const int MaximumRunRevision = 226;
+
     private T DecodeExecution<T>(byte[] bytes)
     {
-        if (bytes.Length > 524288) throw new InvalidDataException();
+        if (bytes.Length > MaximumExecutionBytes) throw new InvalidDataException();
         using var document = JsonDocument.Parse(_protector.Unprotect(bytes));
         TaskPlanCanonicalizer.Canonicalize(document.RootElement);
         return document.RootElement.Deserialize<T>(Json) ?? throw new InvalidDataException();
@@ -16,7 +19,7 @@ public sealed partial class TaskPlanStore
     private byte[] EncodeExecution<T>(T value)
     {
         var bytes = _protector.Protect(JsonSerializer.SerializeToUtf8Bytes(value, Json));
-        return bytes.Length <= 524288 ? bytes : throw new InvalidDataException();
+        return bytes.Length <= MaximumExecutionBytes ? bytes : throw new InvalidDataException();
     }
 
     private StoredApproval DecodeApproval(SqliteDataReader reader)
@@ -68,23 +71,29 @@ public sealed partial class TaskPlanStore
         return stored;
     }
 
+    // The offline uninstaller cannot open a user's Data Protection key ring.
+    // Publish only settlement, in the same transaction as the protected run.
+    private static long Pending(TaskRunState state) =>
+        state is TaskRunState.Succeeded or TaskRunState.Failed or TaskRunState.Cancelled ? 0L : 1L;
+
     private StoredRun? ReadRun(SqliteConnection connection, SqliteTransaction transaction, Guid id, string subject)
     {
         StoredRun stored;
         using (var query = Command(connection, transaction,
-            "SELECT run_id,approval_id,plan_id,subject_reference,idempotency_reference,request_reference,revision,protected_record FROM task_runs WHERE run_id=$id AND subject_reference=$subject;",
+            "SELECT run_id,approval_id,plan_id,subject_reference,idempotency_reference,request_reference,revision,protected_record,pending FROM task_runs WHERE run_id=$id AND subject_reference=$subject;",
             ("$id", id.ToString("D")), ("$subject", Reference(subject))))
         using (var reader = query.ExecuteReader())
         {
             if (!reader.Read()) return null;
             stored = DecodeExecution<StoredRun>((byte[])reader[7]);
             var run = stored.Record;
-            if (run is null || run.RunId == Guid.Empty || run.RunId.ToString("D") != reader.GetString(0)
+            if (run is null || reader[8] is not long pending || pending != Pending(run.State)
+                || run.RunId == Guid.Empty || run.RunId.ToString("D") != reader.GetString(0)
                 || run.ApprovalId.ToString("D") != reader.GetString(1) || run.PlanId.ToString("D") != reader.GetString(2)
                 || !ValidSubject(run.CanonicalSubject) || Reference(run.CanonicalSubject) != reader.GetString(3)
                 || stored.IdempotencyReference != reader.GetString(4) || stored.RequestReference != reader.GetString(5)
                 || !Hash(stored.IdempotencyReference) || !Hash(stored.RequestReference) || !Hash(run.PlanDigest)
-                || run.Revision != reader.GetInt64(6) || run.Revision is < 1 or > 226
+                || run.Revision != reader.GetInt64(6) || run.Revision is < 1 or > MaximumRunRevision
                 || run.State is not (TaskRunState.Queued or TaskRunState.Running or TaskRunState.Cancelling or TaskRunState.Succeeded or TaskRunState.Failed or TaskRunState.Cancelled or TaskRunState.NeedsRecovery)
                 || run.Steps.IsDefaultOrEmpty
                 || run.Steps.Any(step => step is null || step.State is not (TaskStepRunState.Pending or TaskStepRunState.Dispatching or TaskStepRunState.Running
@@ -119,10 +128,10 @@ public sealed partial class TaskPlanStore
     {
         var run = stored.Record;
         using var command = Command(connection, transaction,
-            "INSERT INTO task_runs(run_id,approval_id,plan_id,subject_reference,idempotency_reference,request_reference,revision,protected_record) VALUES($id,$approval,$plan,$subject,$key,$request,$revision,$record);",
+            "INSERT INTO task_runs(run_id,approval_id,plan_id,subject_reference,idempotency_reference,request_reference,revision,protected_record,pending) VALUES($id,$approval,$plan,$subject,$key,$request,$revision,$record,$pending);",
             ("$id", run.RunId.ToString("D")), ("$approval", run.ApprovalId.ToString("D")), ("$plan", run.PlanId.ToString("D")),
             ("$subject", Reference(run.CanonicalSubject)), ("$key", stored.IdempotencyReference), ("$request", stored.RequestReference),
-            ("$revision", run.Revision), ("$record", EncodeExecution(stored)));
+            ("$revision", run.Revision), ("$pending", Pending(run.State)), ("$record", EncodeExecution(stored)));
         if (command.ExecuteNonQuery() != 1) throw new InvalidDataException();
     }
 

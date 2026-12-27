@@ -33,6 +33,7 @@ internal static async Task VerifyPurgeCliAsync()
         VerifyPurgeLedgers(root, expected => CheckPurgeCli(root, expected));
         ProxyPurgeChecks.Run(root, expected => CheckPurgeCli(root, expected));
         await VerifyDeploymentRootsAsync(root, connection.ToString());
+        VerifyTaskRunPurge(root);
         await VerifyEncryptedBackupRetentionAsync(root);
     }
     finally { temporary.Delete(recursive: true); }
@@ -163,6 +164,55 @@ private static void CheckIncompleteLedgerEvidence(Microsoft.Data.Sqlite.SqliteCo
     Directory.Delete(backups);
     TestAssert.Assert(UninstallPlanCoordinator.ReviewPlatformPurge(root).CanExecute, "Repair did not clear purge block.");
     checkCli?.Invoke(true);
+}
+
+private static void VerifyTaskRunPurge(string root)
+{
+    const string blocked = "unresolved=tasks.runs";
+    var path = Path.Combine(root, "task-plans.db");
+    CheckPurgeCli(root, true);
+    TestAssert.Assert(!File.Exists(path), "Purge inspection created a task database.");
+    foreach (var sidecar in new[] { "-wal", "-shm", "-journal" })
+    {
+        File.WriteAllText(path + sidecar, "orphan");
+        CheckPurgeCli(root, false, blocked);
+        File.Delete(path + sidecar);
+    }
+
+    _ = new RelaxKonOS.Server.TaskOrchestration.TaskPlanStore(path,
+        new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider());
+    var cold = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+    TestAssert.Assert(cold.CanExecute && cold.PlanRevision == UninstallPlanCoordinator.ReviewPlatformPurge(root).PlanRevision,
+        "Cold WAL task inspection did not stabilize.");
+    CheckPurgeCli(root, true);
+    using var db = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+        { DataSource = path, Pooling = false }.ToString());
+    db.Open();
+    using var sql = db.CreateCommand();
+    void Execute(string text)
+    {
+        sql.CommandText = text;
+        sql.ExecuteNonQuery();
+    }
+    var before = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+    Execute("PRAGMA user_version=7");
+    CheckPurgeCli(root, false, blocked);
+    Execute("PRAGMA user_version=8");
+    CheckPurgeCli(root, true);
+    TestAssert.Assert(before.PlanRevision != UninstallPlanCoordinator.ReviewPlatformPurge(root).PlanRevision,
+        "An in-place change to the task WAL did not invalidate the plan.");
+    Execute("ALTER TABLE task_runs RENAME TO hidden_runs; CREATE VIEW task_runs AS SELECT * FROM hidden_runs");
+    CheckPurgeCli(root, false, blocked);
+    Execute("DROP VIEW task_runs; ALTER TABLE hidden_runs RENAME TO task_runs");
+    CheckPurgeCli(root, true);
+    Execute("DROP TABLE task_run_requests");
+    CheckPurgeCli(root, false, blocked);
+    db.Close();
+    File.WriteAllText(path, "private-invalid-ledger");
+    CheckPurgeCli(root, false, blocked);
+    TestAssert.Assert(File.ReadAllText(path) == "private-invalid-ledger", "Damaged task ledger was overwritten.");
+    File.Delete(path);
+    CheckPurgeCli(root, true);
 }
 
 private static async Task VerifyEncryptedBackupRetentionAsync(string root)

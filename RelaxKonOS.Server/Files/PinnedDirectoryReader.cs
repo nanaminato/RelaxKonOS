@@ -62,9 +62,13 @@ internal class PinnedDirectoryReader
     }
 
     // Hash the verified handle, never reopen a plain path after checking its identity.
-    internal string Digest(string path, string expectedStamp, long maximumBytes = long.MaxValue)
+    internal string Digest(string path, string expectedStamp, long maximumBytes = long.MaxValue, bool allowWriters = false)
     {
-        using var opened = Authorized(path, false);
+        // Active SQLite writers keep the WAL open. Permit their handles while
+        // hashing both sides of a read-only snapshot, still denying deletion.
+        using var opened = Authorized(path, false, allowWriters
+            ? leaf => CreateFileW(leaf, 0x80000000, 3, 0, 3, 0x00200000, 0)
+            : null);
         if (opened.Stamp != expectedStamp) throw new IOException("Ledger identity changed.");
         using var input = new FileStream(opened.Handle, FileAccess.Read);
         var length = input.Length;

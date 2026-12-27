@@ -6,6 +6,7 @@ using RelaxKonOS.Server.Certificate;
 using RelaxKonOS.Server.WebServer;
 using RelaxKonOS.Server.Docker;
 using RelaxKonOS.Server.Storage.Sqlite;
+using RelaxKonOS.Server.TaskOrchestration;
 
 namespace RelaxKonOS.Server.Stateless;
 
@@ -163,11 +164,31 @@ public sealed class UninstallPlanCoordinator
 
             // The pre-validation read and the validated ledger must agree on presence
             // as well as bytes. Missing ledgers may not appear during inspection.
-            void Capture(string path, long limit = long.MaxValue, bool required = false)
+            void Capture(string path, long limit = long.MaxValue, bool required = false, bool allowWriters = false)
             {
                 var stamp = required ? pinned.IdentifySharedFile(path) : OptionalFile(pinned, path);
-                if (stamp != null) contents.Add(path, new(pinned.Digest(path, stamp, limit), limit));
+                if (stamp != null) contents.Add(path, new(pinned.Digest(path, stamp, limit, allowWriters), limit, allowWriters));
                 files[path] = stamp;
+            }
+
+            inspecting = "tasks.runs";
+            var tasks = Path.Combine(dataDirectory, TaskPlanStore.DatabaseFileName);
+            Capture(tasks, allowWriters: true);
+            Capture(tasks + "-wal", allowWriters: true);
+            Capture(tasks + "-journal", allowWriters: true);
+            files[tasks + "-shm"] = OptionalFile(pinned, tasks + "-shm");
+            if (!PurgeSafety.TaskRunsSettled(tasks)) unresolved.Add(inspecting);
+            // A read-only cold WAL open may materialize an empty pair. Accept
+            // only that transition. The shared index has mutable reader slots.
+            var taskWal = tasks + "-wal";
+            var taskShm = tasks + "-shm";
+            if (files[tasks] != null && files[taskWal] == null && files[taskShm] == null &&
+                files[tasks + "-journal"] == null && OptionalFile(pinned, taskWal) is { } coldWal &&
+                OptionalFile(pinned, taskShm) is { } coldShm)
+            {
+                files[taskWal] = coldWal;
+                files[taskShm] = coldShm;
+                contents.Add(taskWal, new(pinned.Digest(taskWal, coldWal, 0, true), long.MaxValue, true));
             }
 
             inspecting = "platform.modules";
@@ -242,11 +263,13 @@ public sealed class UninstallPlanCoordinator
                 if (snapshot.HasSources) Retain(inspecting + ".sources", path, "relaxkonos.docker");
             }
 
+            inspecting = "tasks.runs";
+            if (!unresolved.Contains(inspecting) && !PurgeSafety.TaskRunsSettled(tasks)) unresolved.Add(inspecting);
             inspecting = "platform.path";
             foreach (var (path, stamp) in files)
             {
                 if ((stamp != null ? pinned.IdentifySharedFile(path) != stamp : OptionalFile(pinned, path) != null) ||
-                    (contents.TryGetValue(path, out var digest) && (stamp == null || pinned.Digest(path, stamp, digest.Limit) != digest.Hash)))
+                    (contents.TryGetValue(path, out var digest) && (stamp == null || pinned.Digest(path, stamp, digest.Limit, digest.AllowWriters) != digest.Hash)))
                 {
                     unresolved.Add(inspecting);
                     break;
@@ -296,7 +319,7 @@ public sealed class UninstallPlanCoordinator
             retained.Add(new(id, path, owner, "", "", false, false, []));
     }
 
-    private sealed record LedgerContent(string Hash, long Limit);
+    private sealed record LedgerContent(string Hash, long Limit, bool AllowWriters);
 
     private sealed record ComposeInspection(string? Root, string? Ledger, string? Managed, string? Preview,
         bool HasSources, bool Settled);

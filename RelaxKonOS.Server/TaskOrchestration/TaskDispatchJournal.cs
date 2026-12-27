@@ -109,9 +109,9 @@ public sealed partial class TaskPlanStore
     private void UpdateRun(Microsoft.Data.Sqlite.SqliteConnection connection, Microsoft.Data.Sqlite.SqliteTransaction transaction, StoredRun stored)
     {
         using var command = Command(connection, transaction,
-            "UPDATE task_runs SET revision=$revision,protected_record=$record WHERE run_id=$id AND revision=$previous;",
+            "UPDATE task_runs SET revision=$revision,protected_record=$record,pending=$pending WHERE run_id=$id AND revision=$previous;",
             ("$id", stored.Record.RunId.ToString("D")), ("$revision", stored.Record.Revision),
-            ("$previous", stored.Record.Revision - 1), ("$record", EncodeExecution(stored)));
+            ("$previous", stored.Record.Revision - 1), ("$pending", Pending(stored.Record.State)), ("$record", EncodeExecution(stored)));
         if (command.ExecuteNonQuery() != 1) throw new InvalidDataException();
     }
 

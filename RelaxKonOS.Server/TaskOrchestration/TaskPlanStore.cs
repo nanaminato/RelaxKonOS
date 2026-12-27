@@ -23,6 +23,8 @@ public enum TaskPlanCommitPoint { PlanWritten, ValidityWritten, ApprovalWritten,
 /// <summary>Durable plans, approval consumption and queued runs. Host execution still requires fresh external authorization.</summary>
 public sealed partial class TaskPlanStore
 {
+    internal const string DatabaseFileName = "task-plans.db";
+    internal const int SchemaVersion = 8;
     private readonly string _connectionString;
     private readonly IDataProtector _protector;
     private readonly TimeProvider _clock;
@@ -34,7 +36,7 @@ public sealed partial class TaskPlanStore
     { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, PropertyNameCaseInsensitive = false };
 
     public TaskPlanStore(IHostEnvironment environment, IDataProtectionProvider protection)
-        : this(Path.Combine(environment.ContentRootPath, "data", "task-plans.db"), protection) { }
+        : this(Path.Combine(environment.ContentRootPath, "data", DatabaseFileName), protection) { }
 
     public TaskPlanStore(string path, IDataProtectionProvider protection, TimeProvider? clock = null,
         TaskPlanStorageLimits? limits = null, Action<TaskPlanCommitPoint>? beforeCommit = null)
@@ -68,11 +70,11 @@ public sealed partial class TaskPlanStore
                 shape.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('task_plans','task_approvals','task_runs','task_run_requests','task_recovery_attempts');";
                 var currentTables = (long)shape.ExecuteScalar()!;
                 if (existed || currentVersion != 0)
-                { if (currentVersion != 7 || currentTables != 5) throw new InvalidDataException(); }
+                { if (currentVersion != SchemaVersion || currentTables != 5) throw new InvalidDataException(); }
                 else if (currentTables != 0) throw new InvalidDataException();
                 using var schema = connection.CreateCommand();
                 schema.Transaction = schemaTransaction;
-                schema.CommandText = """
+                schema.CommandText = $"""
                     CREATE TABLE IF NOT EXISTS task_plans (
                         plan_id TEXT PRIMARY KEY NOT NULL,
                         subject_reference TEXT NOT NULL,
@@ -97,7 +99,8 @@ public sealed partial class TaskPlanStore
                         idempotency_reference TEXT UNIQUE NOT NULL,
                         request_reference TEXT NOT NULL,
                         revision INTEGER NOT NULL,
-                        protected_record BLOB NOT NULL
+                        protected_record BLOB NOT NULL,
+                        pending INTEGER NOT NULL CHECK(typeof(pending)='integer' AND pending IN (0,1) AND (pending=1 OR revision>1))
                     );
                     CREATE TABLE IF NOT EXISTS task_run_requests (
                         idempotency_reference TEXT PRIMARY KEY NOT NULL,
@@ -112,7 +115,7 @@ public sealed partial class TaskPlanStore
                         request_reference TEXT NOT NULL,
                         protected_record BLOB NOT NULL
                     );
-                    PRAGMA user_version=7;
+                    PRAGMA user_version={SchemaVersion};
                     """;
                 schema.ExecuteNonQuery();
                 schemaTransaction.Commit();

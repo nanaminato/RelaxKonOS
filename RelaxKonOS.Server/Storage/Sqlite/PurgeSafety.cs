@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using RelaxKonOS.Server.ApplicationDeployments;
+using RelaxKonOS.Server.TaskOrchestration;
 
 namespace RelaxKonOS.Server.Storage.Sqlite;
 
@@ -62,6 +63,35 @@ internal static class PurgeSafety
         foreach (var suffix in new[] { "-wal", "-shm", "-journal" })
             if (Exists(path + suffix) && !present) throw new InvalidDataException("Missing ledger database.");
         return present;
+    }
+
+    internal static bool TaskRunsSettled(string path)
+    {
+        try
+        {
+            if (!HasDatabase(path)) return true;
+            using var db = Open(path);
+            using var snapshot = db.BeginTransaction(deferred: true);
+            using var check = db.CreateCommand();
+            check.Transaction = snapshot;
+            check.CommandText = "PRAGMA user_version";
+            if (check.ExecuteScalar() is not long version || version != TaskPlanStore.SchemaVersion) return false;
+            var tables = ReadTables(check);
+            string[] required = ["task_plans", "task_approvals", "task_runs", "task_run_requests", "task_recovery_attempts"];
+            if (required.Any(name => tables.GetValueOrDefault(name) != name)) return false;
+            check.CommandText = $"""
+                SELECT EXISTS (SELECT 1 FROM pragma_table_xinfo('task_runs')
+                    WHERE name='pending' AND type='INTEGER' AND "notnull"=1 AND hidden=0)
+                    AND NOT EXISTS (SELECT 1 FROM task_runs NOT INDEXED
+                        WHERE typeof(pending)<>'integer' OR pending<>0 OR typeof(revision)<>'integer'
+                            OR revision NOT BETWEEN 2 AND {TaskPlanStore.MaximumRunRevision} OR typeof(protected_record)<>'blob'
+                            OR length(protected_record) NOT BETWEEN 1 AND {TaskPlanStore.MaximumExecutionBytes})
+                """;
+            if (check.ExecuteScalar() is not 1L) return false;
+            check.CommandText = "PRAGMA foreign_key_check";
+            return check.ExecuteScalar() == null;
+        }
+        catch (SqliteException) { return false; }
     }
 
     private const string NoPendingFirewall = """
