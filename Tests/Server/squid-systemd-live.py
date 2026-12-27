@@ -1121,6 +1121,11 @@ with open('/opt/private.log', 'xb') as log:
     os.fchmod(log.fileno(), 0o600)
     processes = start()
     check('private system boot, non-root Core, PAM and Helper socket')
+    if Path('/opt/identity-systemd-live.py').is_file():
+        exec(compile(Path('/opt/identity-systemd-live.py').read_bytes(), 'identity-systemd-live.py', 'exec'))
+        stop()
+        check('systemd identity acceptance')
+        raise SystemExit(0)
     if database_fixture:
         exec(compile(Path('/opt/database-systemd-live.py').read_bytes(), 'database-systemd-live.py', 'exec'))
         stop()

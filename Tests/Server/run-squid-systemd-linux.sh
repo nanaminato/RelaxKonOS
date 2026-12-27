@@ -11,7 +11,7 @@ test "$(id -u)" = 0
 nspawn=$(realpath -- "$1")
 release=$(realpath -- "$2")
 fixture=${3:-squid}
-[[ $fixture == squid || $fixture == nginx || $fixture == samba || $fixture == ufw || $fixture == subscription || $fixture == frp || $fixture == transfer || $fixture == tunnels ]]
+[[ $fixture == identity || $fixture == squid || $fixture == nginx || $fixture == samba || $fixture == ufw || $fixture == subscription || $fixture == frp || $fixture == transfer || $fixture == tunnels ]]
 test -x "$nspawn"
 test -x "$release/server/RelaxKonOS.Server"
 test -x "$release/privileged-helper/RelaxKonOS.PrivilegedHelper"
@@ -36,6 +36,9 @@ printf 'root:x:0:0:root:/root:/bin/bash\nproxy:x:13:13:proxy:/var/spool/squid:/u
 printf 'root:x:0:\nproxy:x:13:\nsudo:x:27:rktest\nnogroup:x:65534:\nrktest:x:1100:\nrkserver:x:1101:\n' >"$root/etc/group"
 chown 13:13 "$root"/var/{log/squid,spool/squid}
 cp "$(dirname "$0")/squid-systemd-live.py" "$root/opt/"
+if [[ $fixture == identity ]]; then
+    cp "$(dirname "$0")/identity-systemd-live.py" "$root/opt/"
+fi
 payload=$release
 # Optional candidate ZIP and digest for subscription checks. Keep the installed
 # unit and version check below, but execute the candidate only in the private boot.
