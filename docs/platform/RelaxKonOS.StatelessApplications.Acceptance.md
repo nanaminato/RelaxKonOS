@@ -3241,3 +3241,26 @@ Windows 系统版验证的是服务同身份的本地 IPC、正常重启和脱�
 | guardian268-win-clean.log | `1dd508f9a6ec2dfdbd86f298846b704e1461ab2a0ba1848d53cf4fc1fec3c49c` |
 | guardian268-preview-client1.log | `58311d0268c08877f72d185150feaeb28dbc49b4d97186f51b30a50994661f93` |
 | guardian268-preview-ubuntu1.log | `aa6fbe9dc27792181619edf52e1ba983d9e7a039e0175f06ae9805538bb627d4` |
+
+### 入站代理 · 269 版凭据有效期及停服撤权 · 2026-12-27
+
+[生产变更 c75ffac7d](../../RelaxKonOS.Server/ProxyServer/ProxyServerPublicationService.cs) 覆盖 Core 与独立到期服务共用的凭据判断，需使用完整系统版包检查安装的服务、Helper 和运行中的 sing-box。两端都使用 1.14.3、独立测试配置和私有源站。受管归档状态由验收程序预置。安装与版本切换不在这次复验范围。
+
+| 模式 | 验收路径与结果 |
+| --- | --- |
+| Linux 系统版 | [私有 systemd 启动](../../Tests/Deployment/linux_system_expiry_boot.py) 使用 `--managed-expiry`。发行包 `f7795629a339bcb18ad1df2a8a737e55fcaaa7234a63434da92a7bec28d17490`，验收程序 `928a3842744982d356ad6f9ee595ccf10951919f106c7dd6da6cb61bd58ce63b`。四份授权起初均可转发。任务 `905cc82722514e55ba1df23bbaa79d2d` 由独立进程、Core、独立进程依次执行，操作号分别为 `ed375ba26ccb4e9691ed9a992275ac02`、`f4f61f6934e2452c80ddc529bf697b95`、`9948b5d245fd4bb18b030e6b594eefca`。错过到期时刻且缺失索引后仍可补执行。三份过期导出被拒，剩余授权转发及禁止缓存的导出正常。实测交接后旧控制端重启与导出被拒。复核宿主服务 PID 未变。 |
+| Windows 系统版 | [Windows 11 家庭版虚拟机](../../Tests/Deployment/WindowsManagedExpiryAcceptance.ps1) 使用发行包 `4fa0d37e194798aed635bc85518321d48a6f59c9e5700e5fc41ed1ed7397a508`，验收程序 `5107c8aeb63482d906985e0f149ceab2a68dff41ecdabe0feeb61191662984be`。三次检查受保护的任务号均为 `1c5dadd3a6bc4f97b6855f8a104007c6`。TLS 流量断言通过。修订 2、3、4 的操作号依次为 `b0c5e1b7-7dc2-48f7-bdf7-6b62a0e2ed92`、`b92bb485-51d2-4692-9e44-350d40e96585`、`824f42c7-40e4-45f5-ad98-ecf8013147d2`。Core 接回后同一进程 2264、修订和回执均不变。测试组件和安装已移除。 |
+| 两种个人版 | 不提供此独立系统服务。Windows 个人版 UAC 相关安装复验仍待安排。 |
+
+[代理专项测试](../../Tests/ProxyServer/Program.cs) 检查同一授权在截止前与截止时的状态、重复凭据编号、Helper 调用中跨过时限、发布与回滚。P4 调用实际已发布授权判断，覆盖删除、重复、停用、轮换、入站范围变化、无期限及到期拒绝。P5 通过 `--purge-ledger-cli-only` 验证受保护状态与未决文件阻止清空。未模拟跨机旧备份恢复。首次打包验收程序时缺少 Linux 目标资产，按各自运行时还原后重建通过。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| expiry269-checks1.log | `707d060b8b538a5c968df8c9ab3a8133b58e3300b4d9c935ae2accca0ea1d5eb` |
+| expiry269-observations-only1.log | `d99c6277ad93fcc5f9ecabd2ead5424d97e0c80186d9c5c561e2f49f021096c9` |
+| expiry269-proxy-core-safety-only1.log | `0f8ecc458e658f474c7d7b1f9a7abb6e19b168e36d98b609f89574902e7af28a` |
+| expiry269-purge-ledger-cli-only1.log | `46815c55f73c67673010d378517d66b9f7594ff80f5af472cb1669274fffbb4f` |
+| expiry269-handoff1.log | `3af2cc4e1ed5895da8053c3409f4861224ceec5cb8ca0513f0a96df0de02f463` |
+| expiry269-win-handoff1.log | `b5ad6ba33ca2d11961eab09a7286a30143d93bf8be13988f3052577851c4a89c` |
+| expiry269-win-transfer.log | `b500cf69d81935ba51839a828ef41f758f4c7248ea125e01d0dedf2b3d81b3e6` |
+| expiry269-win-clean.log | `e834ff610ae6737e16541b9f18aea025a9b9d0c868948826d8922c1ea50be940` |
