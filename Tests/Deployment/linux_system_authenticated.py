@@ -312,10 +312,14 @@ if sys.argv[3:] == ["--recovery-roles"]:
             (subscription_restore, invalid_backup),
             ("guardian/backups/" + str(uuid.uuid4()), None),
             ("guardian/restore", dict(data="AA==")),
+            ("browser/bookmarks/backup", None),
+            ("browser/bookmarks/restore", dict(data="AA==")),
         ):
             api(route, body, method="POST", expected=expected)
 
     def observe(expected=200):
+        for path in ("browser/settings", "browser/bookmarks?limit=1", "browser/history?limit=1"):
+            api(path, expected=expected)
         api("guardian/workloads", expected=expected)
         api("application-deployments/catalog", expected=expected)
         api("webservers/current-nginx", expected=expected)
@@ -334,7 +338,7 @@ if sys.argv[3:] == ["--recovery-roles"]:
     observe()
     check_webserver_observer()
     transfers(403)
-    print("PASS six recovery routes rejected a superseded controller while reads survived")
+    print("PASS eight recovery routes rejected a superseded controller while reads survived")
     refreshed = api("auth/refresh", dict(refreshToken=first["refreshToken"]))["tokens"]
     token = refreshed["accessToken"]
     observe()
@@ -344,7 +348,7 @@ if sys.argv[3:] == ["--recovery-roles"]:
     observe((401, 403))
     check_webserver_observer((401, 403))
     transfers((401, 403))
-    print("PASS refreshed observer denied all six transfers, logout revoked reads")
+    print("PASS refreshed observer denied all eight transfers, logout revoked reads")
     token = second["accessToken"]
     observe()
     transfers(409)
@@ -353,6 +357,7 @@ if sys.argv[3:] == ["--recovery-roles"]:
     check_webserver_observer((401, 403))
     transfers((401, 403))
     print("PASS active controller reached recovery key checks and lost access after logout")
+    print("PASS Browser settings, bookmarks and history followed handoff, refresh and both logouts")
     print("PASS Web Server observations survived handoff and refresh, management and both previews forbidden, both logouts revoked access")
     sys.exit(0)
 
