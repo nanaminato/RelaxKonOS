@@ -79,6 +79,17 @@ class DockerResolutionLiveTest {
         rule.waitUntil(15000) { !model.state.busy && model.state.accepted == operation }
         check(model.state.pending.isEmpty() && model.state.unresolved?.isEmpty() == true)
         check(model.state.facts?.containers?.any { it.names == "android-external" } == true)
+        tap(R.string.docker_volumes)
+        rule.waitUntil(15000) {
+            !model.state.busy && model.state.facts?.volumes?.any { it.name == "rk-shared" && it.driver == "rkfixture" } == true
+        }
+        rule.onNodeWithText("rk-shared").performScrollTo().performClick()
+        tap(R.string.docker_resources_delete_volume)
+        rule.waitUntil(15000) { model.confirmation?.change?.review != null }
+        rule.onNodeWithText(app.getString(R.string.docker_volume_plugin_warning)).assertExists()
+        rule.onNode(hasAnyAncestor(isDialog()) and hasClickAction() and
+            hasText(app.getString(R.string.docker_resources_delete_volume))).performClick()
+        rule.waitUntil(15000) { !model.state.busy && model.state.facts?.volumes?.isEmpty() == true }
         File(app.filesDir, "docker-resolution-result").writeText(operation)
     }
 }

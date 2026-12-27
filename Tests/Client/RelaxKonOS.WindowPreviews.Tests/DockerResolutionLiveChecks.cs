@@ -48,6 +48,11 @@ internal static class DockerResolutionLiveChecks
         if (model.PendingResolutions.Count != 0 || !model.ResolutionStatus.Resolve().Contains(row.OperationId.ToString()) ||
             await sdk.GetContainerOperationAsync(row.OperationId, ct) is not
                 { Phase: "resolved", Success: false, ProblemCode: "docker.current_state_accepted" }) return 84;
+        var volume = new DockerVolumeChange("rk-shared", "rkfixture", "create");
+        var approval = await sdk.ReviewVolumeAsync(volume, ct);
+        if (!volume.Matches(approval.Change) || approval.Revision.Length != 64 ||
+            !(await sdk.ApplyVolumeAsync(new(approval, true), ct)).Success ||
+            await sdk.GetVolumeAsync(volume.Name, ct) is not { Driver: "rkfixture", UsedBy.Count: 0 }) return 86;
         Console.WriteLine($"verified {row.OperationId:D}");
         Console.Out.Flush();
         if (!Guid.TryParseExact(await Console.In.ReadLineAsync(ct), "D", out var other) || other == row.OperationId) return 85;

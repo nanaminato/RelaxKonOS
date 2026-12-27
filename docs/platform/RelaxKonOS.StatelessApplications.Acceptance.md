@@ -2852,3 +2852,36 @@ LinuxPersonal、WindowsPersonal 不适用系统版离线命令。本轮未测 Wi
 | desktop257cross.log | `2c3f8c18107f29bb75cf1f3b3278194ca5de60505564879e19875f50a88d0b1f` |
 | and257.log | `16057de72794cda0c6af66ee302838a996ba10fcb0578e0c3f73fb3d90d2a9dd` |
 | and257-apk.log | `b776636cbf4d867a09f4fce350e6a5cbafc9214bf2b82e6ac4629bd601a48eb8` |
+
+### 258–259 版 · Docker 独立插件卷
+
+服务端改动涉及 Core 注册的 Docker 写入端点、原生读取和共享协议，采用完整 Linux x64 Server 包内的 Core 与 Helper。使用 [隔离脚本](../../Tests/Server/run-container-interruption-linux.sh) 的 `--private-volumes`，私有网络、Unix 套接字和数据根。宿主现有服务 PID 保持不变。
+
+| 安装模式 | 本次证据与边界 |
+| --- | --- |
+| LinuxSystem | Ubuntu 私有 systemd-nspawn，真实 Docker Engine 和 [测试卷驱动](../../Tests/Server/docker_volume_fixture.py)。测的是系统版组件与原生插件协议，未重装宿主。驱动只维护内存元数据，未挂载真实存储，未验证跨主机写入或远端数据恢复。 |
+| LinuxPersonal | 本轮未部署。257 版的权限拒绝结果不能证明有权访问插件卷。 |
+| WindowsSystem | 本轮使用 Windows 桌面客户端连接 Linux。257 版虚拟机缺少本机 Docker，未验 Windows 引擎写入。 |
+| WindowsPersonal | 仍需在非管理员桌面确认专属 Helper 的 UAC，未复验。 |
+
+258 版初测失败。插件创建返回 201，挂载点为空、创建时间为零，终态写入故障用例预期 503 却得到 200。259 版在同一连接回读完整详情，关联实例标签后保存引擎确认。未授权、大小写不符、未安装、未确认与评审后换驱动均未写入。
+
+[中断用例](../../Tests/Server/container-interruption-live.py)阻断终态写入，收到 503 后强停 Core。未决密文中没有明文驱动、卷名或测试标签。停服及停用模块时清空被阻止。重启后按原号查得成功，重复提交没有再次创建，清空检查恢复为 0。原生时间戳变化后旧删除评审返回 409，重评后删除两次提交只触发一次移除。
+
+联调时给隔离脚本传入第 4 个参数，使用 [两端驱动程序](../../Tests/Server/drive_nginx_handoff.py) 连接隔离目录中的临时通道。Windows 桌面通过生产 SDK 评审、创建并查询 `rk-shared`，独立检查 `rkfixture/global`。隔离引擎再次更换进程，Android 只读平板模拟器经生产仓库和 Compose 界面选卷、看到插件风险提示、确认移除。引擎与插件均为空，插件记录一次创建和一次移除。两端各自完成容器改名的未决核实，桌面读取 Android 操作被拒绝。未进行实体平板插件卷测试。
+
+Server Docker 资源组、桌面清单与三语确认框通过。Android DockerResource 与 OperationCenter 共 55 项单测通过。桌面确认框使用测试替身验证提示、取消及实际提交的驱动，真实引擎创建走 SDK。以下为本地 `artifacts/` 日志及安装包 SHA-256。
+
+| 证据 | SHA-256 |
+| --- | --- |
+| linux-x64 Server 258（初测失败） | `7f658d074000f9c3d08d2477f483c88290f3fc506fb7afe52bc6b4b2d553a27a` |
+| linux-x64 Server 259 | `a5645f0d02f326416a3a62f126f2e8e10f3ce393a23996dcfeba9b446a398a61` |
+| dock258-driver1.log | `a20bb9e7fee3cfd3a6f55c82f76400e4627bcb5db7d510ff60428d956b9e49e9` |
+| dv258-shape2.log | `ddad082bbc65d030cebc7e23e4c78ed6edde474dcce9d94477fb46cd313ba242` |
+| dock259-driver1.log | `05a9265df59486a237c890f1aa081ba4dd97d33bd9aafc8ccdc0ffc1cc5cbeb4` |
+| dock259-cross1.log | `d5c12f510ac34856c5a7d1b53247a12d9c387efe3c44ce0df07f6c08f28ad894` |
+| dock259-tests.log | `92cdcf8e34e5fa674b17652c5692c1b5afb01270e55e0ca8e5dce8ac41e0ed71` |
+| desktop259.log | `c16103f76e734b7967628ba89ba17ee1fed3da16d9a4f1f813e50f9c449ae92c` |
+| modal259final.log | `7accc177dbd57a1a92b27d3fce23372b4b20c758a3ef9761312ba0f0c432e0cc` |
+| and259.log | `4737e2bbf30ea2cb763afc8ce0499de4edc9f5b64c5f3d7e54c3fb57439119a4` |
+| and259-apk.log | `e715a9a3ca2a3c27e8bae180d6c3f29d10b86efc7d51b49e5a02d06a6a6a46f7` |

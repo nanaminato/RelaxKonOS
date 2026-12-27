@@ -8,7 +8,7 @@ nspawn=$(realpath -- "$2")
 case ${3:-} in
     --private-ledgers) engine_args=(--setenv=RK_PRIVATE_LEDGERS=1) ;;
     --private-engine) [[ -x /usr/bin/dockerd ]]; engine_args=(--capability=CAP_NET_ADMIN,CAP_SYS_PTRACE) ;;
-    --private-resources)
+    --private-resources|--private-volumes)
         [[ -x /usr/bin/dockerd ]]
         engine_args=(--capability=CAP_NET_ADMIN --setenv=RK_PRIVATE_RESOURCES=1) ;;
     '') [[ -S /run/docker.sock ]]; engine_args=(--bind=/run/docker.sock) ;;
@@ -27,9 +27,13 @@ for dir in server privileged-helper; do
     tar -C "$release/$dir" --exclude='./data' -cf - . | tar --warning=no-timestamp -C "$work/opt/$dir" -xf -
 done
 cp "$(dirname "$0")/container-interruption-live.py" "$work/opt/"
+if [[ ${3:-} == --private-volumes ]]; then
+    cp "$(dirname "$0")/docker_volume_fixture.py" "$work/opt/"
+    engine_args+=(--setenv=RK_PLUGIN_VOLUMES=1)
+fi
 # Optional SSH-only bridge for the two production clients. Only use with the isolated Engine.
 if [[ $# -eq 4 ]]; then
-    [[ $3 == --private-resources ]]
+    [[ $3 == --private-volumes ]]
     clients=$(realpath -e -- "$4")
     [[ $clients =~ ^/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+$ ]]
     [[ $(stat -c '%u:%a' "$clients") == "$SUDO_UID:700" ]]

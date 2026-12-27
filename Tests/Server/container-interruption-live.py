@@ -227,6 +227,72 @@ def network_creation(replace):
     print('PASS creation review, inventory drift, protected assigned ID, pending removal guard, readback and replay')
 
 
+def plugin_volume_checks():
+    global core
+    assert private and plugin and daemon.poll() is None
+    assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
+    _, volumes, events = plugin
+    path = 'docker/volume-changes/'
+    create = dict(name='plugin-data', driver='rkfixture', action='create', labels=['project=test'])
+    remove = dict(name=create['name'], driver=create['driver'], action='remove')
+
+    def apply(proof, status=200):
+        return api(path+'apply', dict(review=proof, confirmed=True), status)
+
+    def changes():
+        return [event for event in events if event[0] in ('VolumeDriver.Create', 'VolumeDriver.Remove')]
+
+    api(path+'review', create, 400)
+    assert not changes()
+    core.terminate()
+    core.wait(timeout=15)
+    env['Docker__StandaloneVolumeDrivers__0'] = 'rkfixture'
+    env['Docker__StandaloneVolumeDrivers__1'] = 'rk-missing'
+    core = launch()
+    api(path+'review', dict(create, driver='rk-missing'), 409)
+    for driver in ('RKFIXTURE', 'local:remote', 'a/b', 'rkfixture:latest'):
+        api(path+'review', dict(create, driver=driver), 400)
+    proof = api(path+'review', create)
+    api(path+'apply', dict(review=proof, confirmed=False), 400)
+    apply(dict(proof, change=dict(create, driver='local')), 409)
+    assert not changes()
+    print('PASS external volume host grant, installed driver, exact name and reviewed request')
+    with sqlite3.connect(data/'relaxkonos.db') as db:
+        db.execute("""CREATE TRIGGER block_terminal BEFORE UPDATE ON docker_volume_operations
+                      WHEN NEW.pending=0 BEGIN SELECT RAISE(ABORT, 'fixture terminal write fault'); END""")
+    db.close()
+    apply(proof, 503)
+    assert changes() == [('VolumeDriver.Create', create['name'])]
+    core.kill()
+    core.wait(timeout=10)
+    with sqlite3.connect(data/'relaxkonos.db') as db:
+        db.execute('DROP TRIGGER block_terminal')
+        pending, blob = db.execute('SELECT pending,protected_record FROM docker_volume_operations WHERE operation_id=?',
+                                   (uuid.UUID(proof['operationId']).hex,)).fetchone()
+        assert pending and all(value.encode() not in blob for value in ('rkfixture','plugin-data','project=test'))
+    db.close()
+    assert purge_status() == 66
+    check_disabled_blocked()
+    core = launch()
+    assert api(path+'operations/'+proof['operationId'])['success'] and apply(proof)['success']
+    assert purge_status() == 0 and len(changes()) == 1
+    row, = json.loads(docker('volume', 'inspect', create['name']))
+    assert row['Driver'] == 'rkfixture' and row['Scope'] == 'global' and row['Labels']['project'] == 'test'
+    assert len(row['Labels']['io.relaxkonos.volume-instance']) == 32
+    print('PASS global plugin native identity, encrypted receipt and Core restart without replay')
+    stale = api(path+'review', remove)
+    volumes[create['name']]['CreatedAt'] = '2026-01-02T00:00:00Z'
+    apply(stale, 409)
+    assert len(changes()) == 1
+    api(path+'review', dict(remove, driver='local'), 409)
+    release = api(path+'review', remove)
+    assert release['revision'] != stale['revision']
+    assert apply(release)['success'] and apply(release)['success']
+    assert not volumes and changes() == [('VolumeDriver.Create', 'plugin-data'), ('VolumeDriver.Remove', 'plugin-data')]
+    assert not docker('volume','ls','-q')
+    print('PASS changed global identity rejected, explicit removal once, backend and local engine empty')
+
+
 def volume_checks(replace=False):
     global core
     prefix = 'docker/volume-changes/'
@@ -883,6 +949,15 @@ def resolution_clients():
 
     def verify(stage):
         completed = 1 if stage == 'desktop' else 2
+        _, volumes, events = plugin
+        expected = [('VolumeDriver.Create', 'rk-shared'), ('VolumeDriver.Remove', 'rk-shared')]
+        assert [event for event in events if event in expected] == expected[:completed]
+        if stage == 'desktop':
+            assert list(volumes) == ['rk-shared']
+            assert docker('volume', 'inspect', '--format', '{{.Driver}}/{{.Scope}}', 'rk-shared') == 'rkfixture/global'
+        else:
+            assert not volumes and not docker('volume', 'ls', '-q')
+        print('PASS cross-client plugin volume', stage, flush=True)
         for index, name in enumerate(names):
             current = name + ('-external' if index < completed else '-before')
             assert docker('inspect', '--format', '{{.Id}}', current) == containers[name]
@@ -948,8 +1023,6 @@ def private_resources():
                    stdout=subprocess.DEVNULL, timeout=30, check=True)
     manual_resolution()
     divergent_resolution()
-    if Path('/opt/nginx-clients').is_dir():
-        resolution_clients()
     container_creation(free)
     api('docker/volumes', dict(name='claim', driver='local', confirmed=True), expected=405)
     for key in (free[:12], 'standalone'):
@@ -1292,6 +1365,7 @@ def proxy_drop_in(running):
 
 private = os.environ.get('RK_PRIVATE_RESOURCES') == '1'
 daemon = None
+plugin = None
 if ledgers:
     assert not private and not engine_test and not os.path.lexists("/run/docker.sock")
 elif not private and not engine_test:
@@ -1304,6 +1378,9 @@ try:
         subprocess.run(['systemctl', 'start', 'docker.service'], check=True, timeout=40)
     if private:
         assert not os.path.lexists('/run/docker.sock') and not Path('/var/lib/rk-docker').exists()
+        if os.environ.get('RK_PLUGIN_VOLUMES') == '1':
+            import runpy
+            plugin = runpy.run_path('/opt/docker_volume_fixture.py')['start_driver']()
         daemon = subprocess.Popen(['/usr/bin/dockerd', '--host=unix:///run/docker.sock', '--group=rkserver',
             '--data-root=/var/lib/rk-docker', '--storage-driver=vfs', '--bridge=none',
             '--iptables=false', '--ip6tables=false', '--ip-forward=false', '--ip-masq=false'],
@@ -1332,6 +1409,13 @@ try:
                        stdout=subprocess.DEVNULL, timeout=30, check=True)
         divergent_resolution()
         engine_lifecycle()
+        raise SystemExit(0)
+    if plugin:
+        plugin_volume_checks()
+        if Path('/opt/nginx-clients').is_dir():
+            subprocess.run(['docker', 'import', '-', 'rk-network-fixture:local'], input=bytes(10240),
+                           stdout=subprocess.DEVNULL, timeout=30, check=True)
+            resolution_clients()
         raise SystemExit(0)
     if private:
         private_resources()
