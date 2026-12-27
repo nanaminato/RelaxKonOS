@@ -14,6 +14,7 @@ import time
 import uuid
 
 assert {name for _, name in socket.if_nameindex()} == {"lo"}
+ledgers = os.environ.get('RK_PRIVATE_LEDGERS') == '1'
 engine_test = os.environ.get('RK_ENGINE_TEST') == '1'
 assert not Path('/etc/shadow').exists()
 if engine_test:
@@ -79,17 +80,17 @@ def docker(*args):
 
 def spawn_core(enabled, stream):
     return subprocess.Popen([server/'RelaxKonOS.Server'], env=dict(env, Modules__Docker__Enabled=str(enabled).lower()),
-                            user=1101, group=1101, extra_groups=[os.stat('/run/docker.sock').st_gid],
+                            user=1101, group=1101, extra_groups=[] if ledgers else [os.stat('/run/docker.sock').st_gid],
                             cwd=server, stdout=stream, stderr=stream)
 
 
-def check_disabled_blocked():
+def check_disabled_blocked(reason=b'Reviewed Docker operations still require receipt verification'):
     with open('/tmp/deactivation.log', 'w+b') as stream:
         process = spawn_core(False, stream)
         try:
             assert process.wait(timeout=18) != 0
             stream.seek(0)
-            assert b'Reviewed Docker operations still require receipt verification' in stream.read()
+            assert reason in stream.read()
         finally:
             if process.poll() is None:
                 process.kill()
@@ -129,6 +130,35 @@ def signals():
 def purge_status():
     return subprocess.run([server/'RelaxKonOS.Server', 'check-data-purge', data], user=1101, group=1101,
                           extra_groups=[], cwd=server, env=env, timeout=15, stdout=log, stderr=log).returncode
+
+
+def check_ledger_schema():
+    global core
+    assert ledgers and not os.path.lexists('/run/docker.sock') and not private and not engine_test
+    marker = data/'module-management/package-startup.json'
+    for table, reason in (
+            ('docker_container_operations', b'Reviewed Docker operations still require receipt verification'),
+            ('firewall_rule_operations', b'Firewall operations still require receipt verification')):
+        core.terminate()
+        core.wait(timeout=20)
+        assert not marker.exists() and purge_status() == 0
+        # Only change the disposable database inside the private root, with Core stopped.
+        with sqlite3.connect(data/'relaxkonos.db') as db:
+            db.executescript(f'BEGIN; ALTER TABLE {table} RENAME TO held; '
+                             f'CREATE VIEW {table} AS SELECT * FROM held WHERE 0; COMMIT;')
+        db.close()
+        assert purge_status() == 66
+        check_disabled_blocked(reason)
+        with sqlite3.connect(data/'relaxkonos.db') as db:
+            db.executescript(f'BEGIN; DROP VIEW {table}; ALTER TABLE held RENAME TO {table}; COMMIT;')
+        db.close()
+        # The failed start is itself unresolved work, even after repairing the table.
+        assert marker.is_file() and purge_status() == 66
+        core = launch(False)
+        api('docker/inventory', expected=404)
+        assert not marker.exists() and purge_status() == 0
+        print('PASS deactivation and purge stopped for non-table ledger', table)
+        print('PASS startup marker blocked purge until successful login after repair')
 
 
 def check_pending():
@@ -990,7 +1020,9 @@ def proxy_drop_in(running):
 
 private = os.environ.get('RK_PRIVATE_RESOURCES') == '1'
 daemon = None
-if not private and not engine_test:
+if ledgers:
+    assert not private and not engine_test and not os.path.lexists("/run/docker.sock")
+elif not private and not engine_test:
     assert docker('image', 'inspect', 'redis:8-alpine', '--format', '{{len .Config.Volumes}}') == '0'
 helper_process = subprocess.Popen([helper, '--linux-service', '--config', config], stdout=log, stderr=log)
 core = None
@@ -1019,6 +1051,9 @@ try:
         time.sleep(.1)
     core = launch()
     assert purge_status() == 0
+    if ledgers:
+        check_ledger_schema()
+        raise SystemExit(0)
     if engine_test:
         engine_lifecycle()
         raise SystemExit(0)

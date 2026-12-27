@@ -1,11 +1,12 @@
 #!/bin/bash
-# Ubuntu test host, root. Private Core and Helper, dedicated test container on the local Engine.
+# Ubuntu test host, root. Private Core and Helper. Only the default mode shares the local Engine.
 set -euo pipefail
 release=$(realpath -- "$1")
 nspawn=$(realpath -- "$2")
 [[ $(id -u) == 0 && -x $release/server/RelaxKonOS.Server && -x $release/privileged-helper/RelaxKonOS.PrivilegedHelper ]]
-[[ -x /usr/bin/docker ]]
+[[ ${3:-} == --private-ledgers || -x /usr/bin/docker ]]
 case ${3:-} in
+    --private-ledgers) engine_args=(--setenv=RK_PRIVATE_LEDGERS=1) ;;
     --private-engine) [[ -x /usr/bin/dockerd ]]; engine_args=(--capability=CAP_NET_ADMIN,CAP_SYS_PTRACE) ;;
     --private-resources)
         [[ -x /usr/bin/dockerd ]]

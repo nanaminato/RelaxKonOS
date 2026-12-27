@@ -447,6 +447,14 @@ exit 0
             nested.rmdir()
             verify(True, 0)
         print('PASS both retained database locations rejected purge and retained their original bytes')
+        for ledger in ("docker_container_operations", "firewall_rule_operations"):
+            db.executescript(f"BEGIN; ALTER TABLE {ledger} RENAME TO held; "
+                             f"CREATE VIEW {ledger} AS SELECT * FROM held WHERE 0; COMMIT;")
+            verify(False, 0)
+            verify(True, 66)
+            db.executescript(f"BEGIN; DROP VIEW {ledger}; ALTER TABLE held RENAME TO {ledger}; COMMIT;")
+            verify(True, 0)
+        print("PASS Docker and firewall require ordinary tables for purge, retention unaffected")
         for kind in ("compose", "container", "network", "network_creation", "volume", "image", "image_pull", "container_creation", "image_import", "engine", "proxy"):
             table = f"docker_{kind}_operations"
             db.execute(f"INSERT INTO {table} VALUES(1)")
