@@ -193,7 +193,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | B | Squid | Ubuntu [隔离解析与真实流量](../../Tests/Server/run-squid-isolated-linux.sh) 200、403、407。LinuxUser 未登录 401，登录后 403。隔离进程重载、补偿和两处中断已验。34 版真实 PAM、Helper、systemd 重载、密钥缺失与三种回执重开通过。239 至 240 版已验主配置替换后强停 Helper、两种管理员结案和[桌面与 Android 交接](#240-版-squid-跨端控制权交接)。断电恢复待验 |
 | B | Tunnels | Ubuntu systemd 临时实例的真实 Helper IPC、服务换代与 A/B 流量切换通过。44 版已验真实 FRP 独立流量、显式卸载、保留配置和中断重试。46 版已验按实例授权、绑定和撤销。48 版验回环端口受审切换、补偿及 Core 强停回查。Windows SCM、外部后端与 Helper 掉电恢复待验 |
 | C | ProxyManager | [306 版](#proxy-profiles-306)两种系统版已验停用档案移除与持久回执，Linux 系统版另验桌面和 Android 模拟器交接，Linux 个人版验证模式拒绝。243 版[订阅与档案引用保护](#243-版订阅与档案引用保护)通过。Ubuntu 系统版重启前后拒绝删除关联档案，个人版拒绝代理请求并保留已有两类数据。226 版 Linux 两模式和 Windows 系统版均验证无待处理草稿时仍保留订阅行。222 版 LinuxSystem 与 WindowsSystem 均通过两份停用草稿跨时段双向交接。26 版系统服务已验缺密钥拒绝，双宿主已验加密订阅定义恢复与同源凭据重绑。195 版两组独立身份及密钥通过离线转交和回环 HTTP 导入。196 轮 Windows 到 Ubuntu 系统版跨机实测通过，重启后重新登录并导出相同定义。桌面和 Android 已接入加密文件备份和恢复，43 版已验 Linux 系统版停服定时任务、在线接回及去重。平板已通过系统选择器和直连恢复，使用合成登录，桌面原生选择器待验 |
-| C | ProxyServer | 19 版 LinuxSystem 独立执行器和回环流量通过，20 版旧业务状态回放被拒。21、22 版 WindowsSystem 独立执行器持续运行、解密重建索引、Helper 读取与卸载保护通过。65、237 版 LinuxSystem 已通过真实 Helper、受管到期发布及 Core 接回。237 版另验双调度停机跨过期限、索引丢失后独立补执行。237 版 WindowsSystem 通过受管到期发布、三次回环 TLS 握手及 Core 接回。238 版 LinuxSystem 通过两次登录及桌面 SDK 与 Android 模拟器的控制权交接、回执互查、导出和手动重启后授权转发。[第 307 轮](#windows-expiry-307)Windows 系统版通过三次到期及接回后的逐凭据转发验证。跨机恢复待验 |
+| C | ProxyServer | 19 版 LinuxSystem 独立执行器和回环流量通过，20 版旧业务状态回放被拒。21、22 版 WindowsSystem 独立执行器持续运行、解密重建索引、Helper 读取与卸载保护通过。65、237 版 LinuxSystem 已通过真实 Helper、受管到期发布及 Core 接回。237 版另验双调度停机跨过期限、索引丢失后独立补执行。237 版 WindowsSystem 通过受管到期发布、三次回环 TLS 握手及 Core 接回。238 版 LinuxSystem 通过两次登录及桌面 SDK 与 Android 模拟器的控制权交接、回执互查、导出和手动重启后授权转发。[第 307 轮](#windows-expiry-307)Windows 系统版通过三次到期及接回后的逐凭据转发验证。[第 308 轮](#windows-expiry-stream-308)两次到期时原连接两端均断开。跨机恢复待验 |
 | C | Certificates | 229 版 Linux 系统版已验同一扫描双向交接、缺回执阻断与私有 CA 换发。Windows 系统版 229 已验空扫描双向交接。18 版材料校验和私有 CA 续期中断恢复通过。27 版 Linux 系统版内置模块已验停服独立续期和重复触发。130、136 版 Linux 系统版已验叶证书与 ACME 账户密钥恢复，Windows 系统版已验停服续期和 Kestrel、受管 Nginx 接回。210 版 LinuxSystem → WindowsSystem 自签证书加密转交和删除后重放保护通过。211 轮 WindowsSystem → LinuxSystem 私有 ACME 链转交、PAM 授权换证、重启握手通过。未转交账户，跨机撤销需人工复核 |
 | C | ApplicationDeployments | 230 版 Linux 两模式和 Windows 系统版已验已登记的自定义部署根在清空前受保护。226 版 Linux 两模式和 Windows 系统版验证默认部署目录单独阻止清空。Ubuntu 已验独立加密描述符、空目录重建、原端口回滚和误删保护。25 版安装服务已验授权与缺密钥拒绝。桌面和 Android 已接入文件恢复。205 轮平板直连 Ubuntu 已验同宿主密文恢复与容器接回。含卷、秘密及外部站点的接回待验 |
 | C | ProcessGuardian | LinuxUser 的 HTTP 提交与重复任务 ID、IPC 心跳、跨停服脚本完成、重启复用同一执行者通过。09 和 Windows 临时 Agent 还通过了断开后并发读取。WindowsSystem 已验证服务生命周期和 Server 自动重启。201 版 Ubuntu 个人版验证控制权交接后的管理拒绝和注销后日志协商拒绝。15 实测 LinuxUser 加密定义恢复，桌面权限撤回、取消、超限与回查通过。Android 通过本地 HTTP 契约、文件上限、切换登录和回执丢失保护测试。203 轮平板直连两套 Windows Agent 已验密文恢复和停用回读。桌面原生文件选择器和跨机身份待验 |
@@ -4213,3 +4213,27 @@ Windows 11 Home x64 隔离虚拟机，使用第 306 版完整发布包。此次�
 | expiry307-probe.log | `6ac1e7791f92c8d8b1e7ca26b4e75b23f08a4ff8b8688f08ad836a7ad6edd150` |
 | expiry307-live.log | `e7e9b3211e812d343b842dfd5c9a48993641ad2b5f5a3304dbd71105cd4455e1` |
 | expiry307-clean.log | `f07a5ef6dd74efd9872ab2fc9528dfde58af00e318d2b154e68e15016c96323a` |
+
+<a id="windows-expiry-stream-308"></a>
+### 第 308 轮 · Windows 系统版到期时关闭存量连接
+
+Windows 11 Home x64 隔离虚拟机。按[上轮方式](#windows-expiry-307)复用同一 Server 306、固定归档 sing-box 1.14.3 和安装测试脚本，核对三者摘要后全新安装，以覆盖真实 SCM 进程和 Core 停服交接。仅重建 `3c5f2fb6f` 的测试程序，fixture.zip SHA-256 为 `6ad41a475d9d42deab437575814e41e9926972be40bc59f9219cf3bb0022a2a8`。
+
+四份 VLESS/TLS 授权分别在预置时已到期、75 秒后到期、150 秒后到期和长期有效。两个未来期限均先核对原进程和配置，再用即将到期的授权建立连接。到期前两秒在原连接上发起第二次随机数据往返，要求到期前收齐。随后并发等待客户端和接收端关闭，两端都必须在到期后观察到关闭，等待上限为第二次往返后的 25 秒。发布后逐一复测新连接。
+
+| 执行者 | 原连接两端关闭 | 新连接转发 / 拒绝 | 修订 | 发布操作号 | sing-box PID |
+| --- | --- | --- | --- | --- | --- |
+| 独立服务，Core 停止 | 预置前已到期，未建连 | 3 / 1 | 2 | `c550a0b7-589e-4b8b-811f-ac952e74e863` | 3680 |
+| Core，独立服务停止 | 通过 | 2 / 2 | 3 | `8ab1fe4f-b981-47a5-b093-99a1b1f6588d` | 2572 |
+| 独立服务，Core 停止 | 通过 | 1 / 3 | 4 | `b989c4bf-6aa0-4966-a141-5248b465f0ce` | 2648 |
+| Core 接回 | 无新到期 | 1 / 3 | 4 | `b989c4bf-6aa0-4966-a141-5248b465f0ce` | 2648 |
+
+任务 `5783e5b19eec413e8518a35b4f69a9ee` 三次交接，其他安装身份均无法读取和调度。Core 接回时独立工作进程、Helper 和发布回执保持不变。核对卸载回执 `uplan-3c8a2e901c04457ba5bbdc077b7a552f` 的 platform.data 完成项。临时软件回环地址 `192.0.2.147/32`（ActiveStore、SkipAsSource）、测试路由、服务、组件、安装目录和暂存目录均已清除。
+
+范围限于系统版本机回环。未验其他有效授权的存量连接是否无损、跨机恢复或个人版。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| expiry308-publish.log | `6e33f238bbfbcbe2f4f60e445c0affb52dc0b225d1d21e1ca188a8107b31282b` |
+| expiry308-live.log | `2a126e2cdc97dffd71e94e785a994f56f3b01be09828ee1062525d55beb6d94f` |
+| expiry308-clean.log | `f153bf2c1a71ab2b8fe0f1b877658101552bbc8627b66c6875a1613c2810008c` |
