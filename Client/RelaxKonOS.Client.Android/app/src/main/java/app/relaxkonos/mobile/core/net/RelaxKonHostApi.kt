@@ -34,7 +34,6 @@ interface RelaxKonHostGateway {
     suspend fun smbConnection(serverUrl: String, accessToken: String): ApiResult<SmbConnection>
     suspend fun smbChange(serverUrl: String, accessToken: String, change: SmbChange, password: CharArray?): ApiResult<SmbReceipt>
 
-    suspend fun firewallStatus(serverUrl: String, accessToken: String): ApiResult<FirewallStatus>
     suspend fun firewallPolicy(serverUrl: String, accessToken: String): ApiResult<FirewallPolicy>
     suspend fun firewallRules(serverUrl: String, accessToken: String): ApiResult<FirewallRules>
     suspend fun reviewFirewall(serverUrl: String, accessToken: String, change: FirewallChange, revision: String): ApiResult<FirewallReview>
@@ -131,7 +130,6 @@ internal object RelaxKonHostApi : RelaxKonHostGateway {
         webPublishingCall(SmbRoutes.method(change.kind), serverUrl, SmbRoutes.route(change), accessToken,
             if (change.kind == SmbChangeKind.Password) JsonBody().secret("password", requireNotNull(password)) else null, SmbWire::receipt)
 
-    override suspend fun firewallStatus(serverUrl: String, accessToken: String): ApiResult<FirewallStatus> = webPublishingRead(serverUrl, accessToken, FirewallRoutes.ROOT + "/status", FirewallWire::status)
     override suspend fun firewallPolicy(serverUrl: String, accessToken: String): ApiResult<FirewallPolicy> =
         webPublishingRead(serverUrl, accessToken, FirewallRoutes.ROOT + "/policy", FirewallWire::policy)
     override suspend fun firewallRules(serverUrl: String, accessToken: String): ApiResult<FirewallRules> =

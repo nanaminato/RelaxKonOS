@@ -4,10 +4,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FirewallWireTest {
-    @Test fun `current status keeps unavailable distinct from disabled and requires complete fields`() {
-        val status = FirewallWire.status("""{"isAvailable":false,"isEnabled":false,"backend":"ufw","version":null,"defaultIncomingPolicy":null,"defaultOutgoingPolicy":null,"problemCode":"firewall.not_supported"}""")
-        assertFalse(status.isAvailable); assertNull(status.defaultIncomingPolicy)
-        assertTrue(runCatching { FirewallWire.status("""{"isAvailable":true,"isEnabled":false}""") }.isFailure)
+    @Test fun `inactive missing and mixed profiles stay distinct and cannot invent a policy`() {
+        val disabled = """{"summary":{"outcome":"unavailable"},"profiles":[{"profile":"ufw","enabled":false,"incoming":null,"outgoing":null}],"revision":null,"canReview":false}"""
+        val policy = FirewallWire.policy(disabled)
+        assertTrue(policy.isAvailable)
+        assertFalse(policy.isEnabled)
+        assertFalse(policy.canReview)
+        assertNull(policy.defaultIncomingPolicy)
+        assertFalse(FirewallWire.policy(disabled.substringBefore("[") + "[]" + disabled.substringAfter("]")).isAvailable)
+        assertTrue(runCatching { FirewallWire.policy(disabled.replace("false}", "true}")) }.isFailure)
+        val mixed = """{"summary":{"outcome":"complete"},"profiles":[
+            {"profile":"public","enabled":true,"incoming":"deny","outgoing":"allow"},
+            {"profile":"private","enabled":true,"incoming":"allow","outgoing":"allow"},
+            {"profile":"domain","enabled":false,"incoming":"deny","outgoing":"allow"}],
+            "revision":"${"A".repeat(64)}","canReview":true}"""
+        val windows = FirewallWire.policy(mixed)
+        assertNull(windows.defaultIncomingPolicy)
+        assertEquals("allow", windows.defaultOutgoingPolicy)
+        assertTrue(runCatching { FirewallWire.policy(mixed.replace("domain", "public")) }.isFailure)
+        assertNull(FirewallFacts(windows, FirewallRules(emptyList(), "B".repeat(64), "complete", true))
+            .revisionFor(FirewallChangeKind.Defaults))
     }
     @Test fun `wrong operation or missing checks cannot verify a receipt`() {
         val id = java.util.UUID.randomUUID()

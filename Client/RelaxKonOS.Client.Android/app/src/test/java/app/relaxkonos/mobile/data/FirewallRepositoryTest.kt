@@ -26,14 +26,14 @@ class FirewallRepositoryTest {
     private val journal = FirewallMutationJournal(storage)
     private val elevations = ElevationRepository(gateway, session, CredentialVault(InMemoryVaultStorage(), FakeVaultCrypto()), app.relaxkonos.mobile.data.UsageMemoryStore(app.relaxkonos.mobile.data.InMemoryUsageMemoryStorage()))
     private val repository = FirewallRepository(gateway, session, elevations, journal)
-    private val status = FirewallStatus(true, false, "ufw", null, "deny", "allow", "")
-    private val facts = FirewallFacts(status, FirewallRules(emptyList(), "A".repeat(64), "complete", true), FirewallPolicy("B".repeat(64), true))
-    private val change = FirewallChange(FirewallChangeKind.Enabled, enabled = true)
+    private val status = FirewallPolicy("A".repeat(64), true, listOf(FirewallProfile("ufw", true, "deny", "allow")))
+    private val facts = FirewallFacts(status, FirewallRules(emptyList(), "A".repeat(64), "complete", true))
+    private val change = FirewallChange(FirewallChangeKind.Enabled, enabled = false)
     private suspend fun signIn(manage: Boolean = true, account: String = "alice"): SessionState.Active {
         gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let { it.copy(userName = account, server = it.server.copy(capabilities = setOf(ServerCapabilities.FIREWALL), privilegedOperations = manage)) }) }
         session.login(ServerConnectionIdentityRules.direct("https://example.test"), account, "pw".toCharArray()) {}
         gateway.onElevation = { _, _, _, _, _, _ -> ApiResult.Success(ElevationGrant(true, null)) }
-        gateway.onFirewallStatus = { ApiResult.Success(status) }; gateway.onFirewallRules = { ApiResult.Success(facts.snapshot) }
+        gateway.onFirewallPolicy = { ApiResult.Success(status) }; gateway.onFirewallRules = { ApiResult.Success(facts.snapshot) }
         return session.state.value as SessionState.Active
     }
     @Test fun `lost mutation persists no secrets forbids replay and facts need explicit adoption`() = runTest {
@@ -59,7 +59,7 @@ class FirewallRepositoryTest {
         assertEquals(listOf(pending), repository.pending(owner))
     }
     @Test fun `changed rule numbering or policy refuses mutation before authorization`() = runTest {
-        val owner = signIn(); gateway.onFirewallStatus = { ApiResult.Success(status.copy(isEnabled = true)) }
+        val owner = signIn(); gateway.onFirewallPolicy = { ApiResult.Success(status.copy(profiles = listOf(status.profiles.single().copy(enabled = false)))) }
         val result = repository.change(owner, facts, change, ElevationAnswerProvider.Declines).result
         assertEquals("firewall.facts_changed", (result as ApiResult.Problem).code)
         assertTrue(repository.pending(owner).isEmpty())
@@ -103,14 +103,14 @@ class FirewallRepositoryTest {
     @Test fun `snapshot is reread after elevation prompt before numbered writes`() = runTest {
         val owner = signIn(); var calls = 0
         gateway.onChangeFirewall = { _ -> calls++; ApiResult.Success(FirewallResult(false, "firewall.elevation_required")) }
-        gateway.onElevation = { _, _, _, _, _, _ -> gateway.onFirewallStatus = { ApiResult.Success(status.copy(isEnabled = true)) }; ApiResult.Success(ElevationGrant(true, null)) }
+        gateway.onElevation = { _, _, _, _, _, _ -> gateway.onFirewallPolicy = { ApiResult.Success(status.copy(profiles = listOf(status.profiles.single().copy(enabled = false)))) }; ApiResult.Success(ElevationGrant(true, null)) }
         val result = repository.change(owner, facts, change, ElevationAnswerProvider { _, _ -> ElevationAnswer("alice", "pw".toCharArray()) }).result
         assertEquals("firewall.facts_changed", (result as ApiResult.Problem).code); assertEquals(0, calls)
     }
     @Test fun `unavailable backend does not invent empty verified rules and observers cannot mutate`() = runTest {
-        val owner = signIn(); gateway.onFirewallStatus = { ApiResult.Success(status.copy(isAvailable = false, problemCode = "firewall.not_supported")) }
+        val owner = signIn(); gateway.onFirewallPolicy = { ApiResult.Success(FirewallPolicy(null, false, emptyList())) }
         gateway.onFirewallRules = { error("Unavailable backend cannot read rules") }
-        assertFalse((repository.facts(owner) as ApiResult.Success).value.status.isAvailable)
+        assertFalse((repository.facts(owner) as ApiResult.Success).value.policy.isAvailable)
         val observer = signIn(manage = false)
         assertTrue(runCatching { repository.change(observer, facts, change, ElevationAnswerProvider.Declines) }.isFailure)
         assertTrue(repository.pending(observer).isEmpty())
@@ -133,7 +133,7 @@ class FirewallRepositoryTest {
     }
     @Test fun `success receipt survives failed post-write verification and retains original marker`() = runTest {
         val owner = signIn(); var writes = 0
-        gateway.onChangeFirewall = { writes++; gateway.onFirewallStatus = { error("private verification failure") }; ApiResult.Success(FirewallResult(true, "")) }
+        gateway.onChangeFirewall = { writes++; gateway.onFirewallPolicy = { error("private verification failure") }; ApiResult.Success(FirewallResult(true, "")) }
         val outcome = repository.change(owner, facts, change, ElevationAnswerProvider.Declines)
         assertEquals(ApiResult.Success(FirewallResult(true, "")), outcome.result)
         assertEquals(ApiResult.Transport(null), outcome.facts)
@@ -142,7 +142,7 @@ class FirewallRepositoryTest {
     }
     @Test fun `cancelled verification preserves known receipt while active and never replays`() = runTest {
         val owner = signIn(); var writes = 0
-        gateway.onChangeFirewall = { writes++; gateway.onFirewallStatus = { throw CancellationException("private cancelled verification") }; ApiResult.Success(FirewallResult(true, "")) }
+        gateway.onChangeFirewall = { writes++; gateway.onFirewallPolicy = { throw CancellationException("private cancelled verification") }; ApiResult.Success(FirewallResult(true, "")) }
         val outcome = repository.change(owner, facts, change, ElevationAnswerProvider.Declines)
         assertEquals(ApiResult.Success(FirewallResult(true, "")), outcome.result)
         assertEquals(ApiResult.Transport(null), outcome.facts)

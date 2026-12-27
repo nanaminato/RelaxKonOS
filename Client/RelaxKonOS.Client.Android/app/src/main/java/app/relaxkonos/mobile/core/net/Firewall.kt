@@ -6,8 +6,20 @@ import java.util.UUID
 import java.security.MessageDigest
 import org.json.JSONObject
 
-data class FirewallStatus(val isAvailable: Boolean, val isEnabled: Boolean, val backend: String, val version: String?,
-    val defaultIncomingPolicy: String?, val defaultOutgoingPolicy: String?, val problemCode: String)
+data class FirewallProfile(val profile: String, val enabled: Boolean?, val incoming: String?, val outgoing: String?)
+
+data class FirewallPolicy(val revision: String?, val canReview: Boolean, val profiles: List<FirewallProfile>) {
+    val isAvailable get() = profiles.isNotEmpty()
+    val backend get() = when {
+        !isAvailable -> ""
+        profiles.singleOrNull()?.profile == "ufw" -> "ufw"
+        else -> "windows-defender"
+    }
+    val isEnabled get() = isAvailable && profiles.all { it.enabled == true }
+    val defaultIncomingPolicy get() = profiles.map { it.incoming }.distinct().singleOrNull()
+    val defaultOutgoingPolicy get() = profiles.map { it.outgoing }.distinct().singleOrNull()
+}
+
 data class FirewallRule(val number: Int, val action: String, val direction: String, val protocol: String,
     val source: String, val destination: String, val port: String, val addressFamily: String,
     val resourceKey: String? = null, val displayName: String? = null)
@@ -15,10 +27,12 @@ data class FirewallResult(val success: Boolean, val problemCode: String) {
     val settled get() = success || problemCode == "firewall.restored" || problemCode == "firewall.not_dispatched"
 }
 data class FirewallRules(val items: List<FirewallRule>, val revision: String?, val outcome: String, val canReview: Boolean)
-data class FirewallPolicy(val revision: String?, val canReview: Boolean)
-data class FirewallFacts(val status: FirewallStatus, val snapshot: FirewallRules, val policy: FirewallPolicy) {
-    fun revisionFor(kind: FirewallChangeKind): String? = if (kind == FirewallChangeKind.Create)
-        snapshot.revision.takeIf { snapshot.canReview } else policy.revision.takeIf { policy.canReview }
+data class FirewallFacts(val policy: FirewallPolicy, val snapshot: FirewallRules) {
+    fun revisionFor(kind: FirewallChangeKind): String? {
+        if (snapshot.revision != policy.revision) return null
+        return if (kind == FirewallChangeKind.Create) snapshot.revision.takeIf { snapshot.canReview }
+        else policy.revision.takeIf { policy.canReview }
+    }
     val rules get() = snapshot.items
 }
 enum class FirewallChangeKind { Enabled, Defaults, Create }
@@ -98,10 +112,6 @@ object FirewallRoutes {
 
 internal object FirewallWire {
     private val token = Regex("[A-F0-9]{64}")
-    fun status(payload: String): FirewallStatus = JSONObject(payload).let {
-        FirewallStatus(it.getBoolean("isAvailable"), it.getBoolean("isEnabled"), it.getString("backend"), nullable(it, "version"),
-            nullable(it, "defaultIncomingPolicy"), nullable(it, "defaultOutgoingPolicy"), it.getString("problemCode"))
-    }
     fun rules(payload: String): FirewallRules {
         val root = JSONObject(payload)
         val rules = root.getJSONObject("rules")
@@ -148,9 +158,30 @@ internal object FirewallWire {
         val revision = nullable(obj, "revision")
         val available = obj.get("canReview") as Boolean
         require(revision != null || !available)
-        if (revision != null) require(token.matches(revision) && obj.getJSONObject("summary").getString("outcome") == "complete")
-        return FirewallPolicy(revision, available)
+        val profiles = profiles(obj, "profiles")
+        if (revision != null) {
+            require(token.matches(revision) && obj.getJSONObject("summary").getString("outcome") == "complete")
+            require(profiles.all { it.enabled != null && it.incoming != null && it.outgoing != null })
+            require(profiles.singleOrNull()?.let { it.profile == "ufw" && it.enabled == true } == true ||
+                profiles.size == 3 && profiles.map { it.profile }.toSet() == setOf("domain", "private", "public"))
+        }
+        return FirewallPolicy(revision, available, profiles)
     }
+
+    private fun profiles(obj: JSONObject, field: String): List<FirewallProfile> {
+        val rows = obj.getJSONArray(field)
+        return List(rows.length()) { index ->
+            val row = rows.getJSONObject(index)
+            val profile = row.get("profile") as String
+            require(profile in setOf("ufw", "domain", "private", "public", "unknown"))
+            val enabled = row.get("enabled").let { if (it === JSONObject.NULL) null else it as Boolean }
+            fun action(key: String) = nullable(row, key)?.also {
+                require(it in FirewallValues.policies && (profile == "ufw" || it != "reject"))
+            }
+            FirewallProfile(profile, enabled, action("incoming"), action("outgoing"))
+        }
+    }
+
     fun body(intent: JSONObject) = JsonBody().apply {
         intent.keys().forEach { key -> when (val field = intent.get(key)) { is String -> string(key, field); else -> raw(key, field.toString()) } }
     }

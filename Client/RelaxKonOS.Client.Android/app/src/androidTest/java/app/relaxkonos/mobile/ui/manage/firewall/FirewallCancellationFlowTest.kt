@@ -39,7 +39,7 @@ class FirewallCancellationFlowTest {
     private var delayRules = false
     private var pendingRules: kotlin.coroutines.Continuation<ApiResult<FirewallRules>>? = null
     private var currentRules = emptyList<FirewallRule>()
-    private var currentStatus = FirewallStatus(true, false, "ufw", null, "deny", "allow", "")
+    private var currentStatus = FirewallPolicy("A".repeat(64), true, listOf(FirewallProfile("ufw", true, "deny", "allow")))
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private fun text(id: Int) = context.getString(id)
     private class Storage : InstallationRequestStorage {
@@ -47,20 +47,19 @@ class FirewallCancellationFlowTest {
         override fun read() = bytes
         override fun write(bytes: ByteArray) { this.bytes = bytes.copyOf() }
     }
-    private val facts = FirewallFacts(FirewallStatus(true, false, "ufw", null, "deny", "allow", ""), FirewallRules(emptyList(), "A".repeat(64), "complete", true), FirewallPolicy("B".repeat(64), true))
+    private val facts = FirewallFacts(FirewallPolicy("A".repeat(64), true, listOf(FirewallProfile("ufw", true, "deny", "allow"))), FirewallRules(emptyList(), "A".repeat(64), "complete", true))
     private fun show() {
         val app = context.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
                 LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.FIREWALL), true),
                     AuthTokens("test-access", "test-refresh", null, null), workspaceId = "11111111-1111-1111-1111-111111111111"))
-            override suspend fun firewallStatus(serverUrl: String, accessToken: String): ApiResult<FirewallStatus> {
+            override suspend fun firewallPolicy(serverUrl: String, accessToken: String): ApiResult<FirewallPolicy> {
                 statusReads++
                 readFailure?.let { throw it }
                 if (cancelRead) throw CancellationException("private cancelled read")
                 return ApiResult.Success(currentStatus)
             }
-            override suspend fun firewallPolicy(serverUrl: String, accessToken: String) = ApiResult.Success(FirewallPolicy("B".repeat(64), true))
             override suspend fun firewallRules(serverUrl: String, accessToken: String): ApiResult<FirewallRules> =
                 if (delayRules) kotlin.coroutines.suspendCoroutine { pendingRules = it }
                 else ApiResult.Success(facts.snapshot.copy(items = currentRules))
@@ -74,8 +73,9 @@ class FirewallCancellationFlowTest {
                 val change = review.change
                 writes++
                 if (!successfulWrite) throw CancellationException("private cancelled write")
-                currentStatus = currentStatus.copy(defaultIncomingPolicy = change.incoming ?: currentStatus.defaultIncomingPolicy,
-                    defaultOutgoingPolicy = change.outgoing ?: currentStatus.defaultOutgoingPolicy)
+                currentStatus = currentStatus.copy(profiles = listOf(currentStatus.profiles.single().copy(
+                    incoming = change.incoming ?: currentStatus.defaultIncomingPolicy,
+                    outgoing = change.outgoing ?: currentStatus.defaultOutgoingPolicy)))
                 if (failVerification) readFailure = IllegalStateException("private verification failure")
                 return ApiResult.Success(FirewallResult(true, ""))
             }
@@ -98,11 +98,11 @@ class FirewallCancellationFlowTest {
     private fun dismissFailure() {
         rule.onNodeWithText(text(R.string.common_dismiss)).assertIsDisplayed().performClick()
         rule.onNodeWithText(text(R.string.firewall_unverified)).assertIsDisplayed()
-        rule.onNodeWithText(text(R.string.firewall_enable)).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.firewall_disable)).assertDoesNotExist()
     }
     @Test fun pausedConfirmationCannotWriteAndFreshConfirmationSubmitsOnce() {
         show()
-        rule.onNodeWithText(text(R.string.firewall_enable)).performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.firewall_disable)).performScrollTo().performClick()
         rule.onNode(isDialog()).assertExists()
         val old = requireNotNull(model.confirmation)
         rule.mainClock.autoAdvance = false
@@ -113,32 +113,32 @@ class FirewallCancellationFlowTest {
         } finally { rule.mainClock.autoAdvance = true }
         rule.onNode(isDialog()).assertDoesNotExist()
         rule.runOnIdle { assertEquals(0, writes) }
-        rule.onNodeWithText(text(R.string.firewall_enable)).performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.firewall_disable)).performScrollTo().performClick()
         rule.onNodeWithText(text(R.string.firewall_submit)).performClick()
         rule.waitUntil(5_000) { !model.state.busy && model.state.pending.size == 1 }
         rule.runOnIdle { model.change(old); assertEquals(1, writes) }
     }
     @Test fun pausedPageRejectsLateActionBeforeAnotherComposeFrame() {
         show()
-        val oldEnable = rule.onNodeWithText(text(R.string.firewall_enable)).performScrollTo()
+        val oldDisable = rule.onNodeWithText(text(R.string.firewall_disable)).performScrollTo()
             .fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
         rule.mainClock.autoAdvance = false
         try {
             rule.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
             rule.runOnUiThread {
-                oldEnable()
+                oldDisable()
                 assertNull(model.confirmation)
                 assertEquals(0, writes)
             }
             rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
             rule.runOnUiThread {
-                oldEnable()
+                oldDisable()
                 assertNull("Pre-pause action must remain invalid after resume", model.confirmation)
                 assertEquals(0, writes)
             }
         } finally { rule.mainClock.autoAdvance = true }
         rule.onNode(isDialog()).assertDoesNotExist()
-        rule.onNodeWithText(text(R.string.firewall_enable)).performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.firewall_disable)).performScrollTo().performClick()
         rule.onNodeWithText(text(R.string.firewall_submit)).performClick()
         rule.waitUntil(5_000) { !model.state.busy && model.state.pending.size == 1 }
         rule.runOnIdle { assertEquals(1, writes) }
@@ -152,7 +152,7 @@ class FirewallCancellationFlowTest {
         rule.runOnIdle { cancelRead = false }
         refresh()
         rule.waitUntil(5_000) { !model.state.busy && model.state.facts != null }
-        rule.onNodeWithText(text(R.string.firewall_enable)).performScrollTo().assertIsEnabled()
+        rule.onNodeWithText(text(R.string.firewall_disable)).performScrollTo().assertIsEnabled()
         rule.runOnIdle { assertEquals(0, writes) }
     }
     @Test fun leavingAndReopeningRejectsNonCooperativeOldRead() {
@@ -165,32 +165,32 @@ class FirewallCancellationFlowTest {
         rule.runOnIdle {
             assertNull(model.state.facts)
             delayRules = false
-            currentStatus = currentStatus.copy(defaultIncomingPolicy = "allow")
+            currentStatus = currentStatus.copy(profiles = listOf(currentStatus.profiles.single().copy(incoming = "allow")))
             visible.value = true
         }
-        rule.waitUntil(5_000) { !model.state.busy && model.state.facts?.status == currentStatus }
+        rule.waitUntil(5_000) { !model.state.busy && model.state.facts?.policy == currentStatus }
         rule.runOnUiThread { pendingRules!!.resumeWith(Result.success(ApiResult.Success(facts.snapshot))) }
         rule.waitForIdle()
-        rule.onNodeWithText(text(R.string.firewall_enable)).performScrollTo().assertIsEnabled()
+        rule.onNodeWithText(text(R.string.firewall_disable)).performScrollTo().assertIsEnabled()
         rule.runOnIdle {
-            assertEquals(currentStatus, model.state.facts?.status)
+            assertEquals(currentStatus, model.state.facts?.policy)
             assertNull(model.state.problem)
             assertEquals(0, writes)
         }
     }
     @Test fun cancelledChangeRetainsMarkerAndRefreshDoesNotReplayWrite() {
         show()
-        rule.onNodeWithText(text(R.string.firewall_enable)).performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.firewall_disable)).performScrollTo().performClick()
         rule.onNode(hasClickAction() and hasText(text(R.string.firewall_submit))).performClick()
         rule.waitUntil(5_000) { !model.state.busy && model.state.pending.isNotEmpty() }
         dismissFailure()
         refresh()
         rule.waitUntil(5_000) { !model.state.busy && model.state.facts != null }
-        rule.onNodeWithText(text(R.string.firewall_enable)).performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithText(text(R.string.firewall_disable)).performScrollTo().assertIsNotEnabled()
         rule.runOnIdle { assertEquals(1, writes); assertEquals(1, model.state.pending.size) }
     }
     private fun openUnknownChangeRecovery() {
-        rule.onNodeWithText(text(R.string.firewall_enable)).performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.firewall_disable)).performScrollTo().performClick()
         rule.onNodeWithText(text(R.string.firewall_submit)).performClick()
         rule.waitUntil(5_000) { !model.state.busy && model.state.pending.size == 1 }
         dismissFailure()
@@ -267,7 +267,7 @@ class FirewallCancellationFlowTest {
         rule.runOnIdle { assertEquals("reject", model.confirmation?.change?.incoming) }
         rule.onNodeWithText(text(R.string.firewall_submit)).performClick()
         rule.waitUntil(5_000) { !model.state.busy && model.state.saved == 1 }
-        rule.runOnIdle { assertEquals(1, writes); assertEquals("reject", model.state.facts?.status?.defaultIncomingPolicy) }
+        rule.runOnIdle { assertEquals(1, writes); assertEquals("reject", model.state.facts?.policy?.defaultIncomingPolicy) }
         rule.onNode(isDialog()).assertDoesNotExist()
         rule.runOnIdle { oldSave(); assertNull(model.confirmation); assertEquals(1, writes) }
     }
@@ -303,7 +303,7 @@ class FirewallCancellationFlowTest {
         rule.onNodeWithText(text(R.string.firewall_defaults)).performScrollTo().assertIsEnabled()
         rule.runOnIdle {
             assertEquals(3, statusReads - initialReads)
-            assertEquals("reject", model.state.facts?.status?.defaultIncomingPolicy)
+            assertEquals("reject", model.state.facts?.policy?.defaultIncomingPolicy)
             assertNull(model.state.problem)
             assertTrue(model.state.pending.isEmpty()); assertEquals(1, writes)
         }
@@ -322,7 +322,7 @@ class FirewallCancellationFlowTest {
         rule.onNodeWithText(text(R.string.firewall_accept_facts)).performClick()
         rule.waitUntil(5_000) { !model.state.busy && model.state.pending.isEmpty() }
         rule.onNodeWithText(text(R.string.workspace_records_empty)).assertIsDisplayed()
-        rule.runOnIdle { assertEquals(1, writes); assertEquals("reject", model.state.facts?.status?.defaultIncomingPolicy) }
+        rule.runOnIdle { assertEquals(1, writes); assertEquals("reject", model.state.facts?.policy?.defaultIncomingPolicy) }
     }
     @Test fun repeatedImmediateReadFailureReopensDismissedFeedback() {
         show()
@@ -337,7 +337,7 @@ class FirewallCancellationFlowTest {
 
     @Test fun oldCancelCannotDismissReplacementOrReopenedConfirmation() {
         show()
-        rule.onNodeWithText(text(R.string.firewall_enable)).performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.firewall_disable)).performScrollTo().performClick()
         val oldCancel = requireNotNull(rule.onNodeWithText(text(R.string.common_cancel))
             .fetchSemanticsNode().config[SemanticsActions.OnClick].action)
         val original = requireNotNull(model.confirmation)
@@ -349,7 +349,7 @@ class FirewallCancellationFlowTest {
         rule.runOnIdle { oldCancel(); assertSame(replacement, model.confirmation); assertEquals(0, writes) }
         rule.onNodeWithText(text(R.string.common_cancel)).performClick()
         rule.runOnIdle { assertNull(model.confirmation) }
-        rule.onNodeWithText(text(R.string.firewall_enable)).performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.firewall_disable)).performScrollTo().performClick()
         val reopened = requireNotNull(model.confirmation)
         rule.runOnIdle { oldCancel(); assertSame(reopened, model.confirmation); assertEquals(0, writes) }
         rule.onNodeWithText(text(R.string.common_cancel)).performClick()

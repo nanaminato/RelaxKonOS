@@ -32,7 +32,7 @@ internal class FirewallViewModel(private val session: AuthSession, private val f
     fun withdrawConfirmation() { confirmation = null }
     fun requestChange(version: Long, owner: SessionState.Active, expected: FirewallFacts, change: FirewallChange) {
         if (!reviewActive || version != interactionVersion || session.state.value !== owner || state.owner !== owner || state.busy || state.facts != expected ||
-            !owner.privilegedOperations || !expected.status.isAvailable || expected.revisionFor(change.kind) == null || state.pending.isNotEmpty()) return
+            !owner.privilegedOperations || !expected.policy.isAvailable || expected.revisionFor(change.kind) == null || state.pending.isNotEmpty()) return
         if (runCatching { change.validate() }.isFailure) return
         confirmation = FirewallConfirmation(owner, expected, change)
     }
@@ -68,7 +68,7 @@ internal class FirewallViewModel(private val session: AuthSession, private val f
             // Commit the authoritative receipt before local recovery-index reads can fail.
             if (success) state = state.copy(saved = state.saved + 1)
             showFacts(owner, outcome.facts)
-            val verificationFailed = outcome.facts !is ApiResult.Success || !outcome.facts.value.status.isAvailable
+            val verificationFailed = outcome.facts !is ApiResult.Success || !outcome.facts.value.policy.isAvailable
             state = state.copy(problem = when {
                 outcome.storageFailed -> "firewall.recovery_storage_failed"
                 problem != null -> problem
@@ -89,7 +89,7 @@ internal class FirewallViewModel(private val session: AuthSession, private val f
             return
         }
         state = state.copy(facts = (result as? ApiResult.Success)?.value, checkedAtMillis = System.currentTimeMillis(), pending = pending,
-            problem = when (result) { is ApiResult.Problem -> result.code; is ApiResult.Transport -> "firewall.unverified"; is ApiResult.Success -> result.value.status.problemCode.takeIf(String::isNotBlank) })
+            problem = when (result) { is ApiResult.Problem -> result.code; is ApiResult.Transport -> "firewall.unverified"; is ApiResult.Success -> "firewall.unverified".takeUnless { result.value.policy.isAvailable } })
     }
     private fun work(block: suspend (SessionState.Active) -> Unit) {
         val owner = state.owner ?: return

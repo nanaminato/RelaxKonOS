@@ -249,11 +249,10 @@ class FakeGateway : RelaxKonGateway {
     override suspend fun mutateAlert(serverUrl: String, accessToken: String, id: String, action: AlertMutation, reason: String?, expiresAt: String?) = onMutateAlert?.invoke(id, action, reason, expiresAt) ?: error("Unexpected alert mutation")
     var onAlertDetail: ((String) -> ApiResult<OperationalAlertDetail>)? = null
     override suspend fun alertDetail(serverUrl: String, accessToken: String, id: String) = onAlertDetail?.invoke(id) ?: error("Unexpected alert detail")
-    var onFirewallStatus: (() -> ApiResult<FirewallStatus>)? = null
+    var onFirewallPolicy: (() -> ApiResult<FirewallPolicy>)? = null
     var onFirewallRules: (suspend () -> ApiResult<FirewallRules>)? = null
     var onChangeFirewall: ((FirewallChange) -> ApiResult<FirewallResult>)? = null
-    override suspend fun firewallStatus(serverUrl: String, accessToken: String) = onFirewallStatus?.invoke() ?: error("Unexpected firewall status")
-    override suspend fun firewallPolicy(serverUrl: String, accessToken: String) = ApiResult.Success(FirewallPolicy("B".repeat(64), true))
+    override suspend fun firewallPolicy(serverUrl: String, accessToken: String) = onFirewallPolicy?.invoke() ?: error("Unexpected firewall policy")
     override suspend fun firewallRules(serverUrl: String, accessToken: String) = onFirewallRules?.invoke() ?: error("Unexpected firewall rules")
     var firewallBlockers: List<String> = emptyList()
     override suspend fun reviewFirewall(serverUrl: String, accessToken: String, change: FirewallChange, revision: String) =

@@ -16,18 +16,17 @@ class FirewallRepository(private val gateway: RelaxKonGateway, private val sessi
     private val mutations = Mutex()
     fun pending(owner: SessionState.Active) = journal.pending(owner.also(::verify))
     suspend fun facts(owner: SessionState.Active): ApiResult<FirewallFacts> {
-        val status = call(owner, gateway::firewallStatus)
-        if (status !is ApiResult.Success) return failure(status)
-        if (!status.value.isAvailable) return ApiResult.Success(FirewallFacts(status.value, FirewallRules(emptyList(), null, "unavailable", false), FirewallPolicy(null, false)))
         val policy = call(owner, gateway::firewallPolicy)
         if (policy !is ApiResult.Success) return failure(policy)
+        if (!policy.value.isAvailable)
+            return ApiResult.Success(FirewallFacts(policy.value, FirewallRules(emptyList(), null, "unavailable", false)))
         val rules = call(owner, gateway::firewallRules)
-        return if (rules is ApiResult.Success) ApiResult.Success(FirewallFacts(status.value, rules.value, policy.value)) else failure(rules)
+        return if (rules is ApiResult.Success) ApiResult.Success(FirewallFacts(policy.value, rules.value)) else failure(rules)
     }
     suspend fun change(owner: SessionState.Active, expected: FirewallFacts, change: FirewallChange,
         provider: ElevationAnswerProvider): FirewallChangeOutcome =
         mutations.withLock {
-            verify(owner); require(owner.privilegedOperations && expected.status.isAvailable)
+            verify(owner); require(owner.privilegedOperations && expected.policy.isAvailable)
             change.validate(); require(journal.pending(owner).isEmpty())
             val current = facts(owner)
             if (current !is ApiResult.Success) return@withLock FirewallChangeOutcome(failure(current), current)
@@ -68,7 +67,7 @@ class FirewallRepository(private val gateway: RelaxKonGateway, private val sessi
                 ApiResult.Transport(null)
             } catch (_: Exception) { verify(owner); ApiResult.Transport(null) }
             val complete = refused || result is ApiResult.Success && result.value.settled &&
-                confirmed is ApiResult.Success && confirmed.value.status.isAvailable
+                confirmed is ApiResult.Success && confirmed.value.policy.isAvailable
             val storageFailed = if (complete) {
                 try { journal.complete(pending); false } catch (_: Exception) { true }
             } else false
@@ -82,9 +81,9 @@ class FirewallRepository(private val gateway: RelaxKonGateway, private val sessi
         val current = facts(owner).also {
             currentCoroutineContext().ensureActive()
             verify(owner)
-            if (it is ApiResult.Success && it.value.status.isAvailable) journal.complete(pending)
+            if (it is ApiResult.Success && it.value.policy.isAvailable) journal.complete(pending)
         }
-        if (current is ApiResult.Success && current.value.status.isAvailable && !receipt.value.success)
+        if (current is ApiResult.Success && current.value.policy.isAvailable && !receipt.value.success)
             ApiResult.Problem(409, receipt.value.problemCode, null)
         else current
     }

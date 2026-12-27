@@ -41,9 +41,9 @@ private class FirewallLeaveReview(val action: () -> Unit)
     val visible = state.owner === owner
     val facts = if (visible) state.facts else null
     val ready = visible && !state.busy && owner?.privilegedOperations == true &&
-        facts?.status?.isAvailable == true && state.pending.isEmpty()
-    val policyReady = ready && facts?.policy?.canReview == true
-    val ruleReady = ready && facts?.snapshot?.canReview == true
+        facts?.policy?.isAvailable == true && state.pending.isEmpty()
+    val policyReady = ready && facts?.revisionFor(FirewallChangeKind.Defaults) != null
+    val ruleReady = ready && facts?.revisionFor(FirewallChangeKind.Create) != null
     var section by rememberSaveable(owner) { mutableStateOf("overview") }
     var draft by remember(owner) { mutableStateOf<FirewallRule?>(null) }
     var defaults by remember(owner) { mutableStateOf<Pair<String, String>?>(null) }
@@ -101,36 +101,39 @@ private class FirewallLeaveReview(val action: () -> Unit)
         if (facts == null) Text(stringResource(R.string.firewall_unverified)) else {
             ManagementCard {
             Surface(shape = MaterialTheme.shapes.medium, color = when {
-                !facts.status.isAvailable -> MaterialTheme.colorScheme.errorContainer
-                facts.status.isEnabled -> MaterialTheme.colorScheme.primaryContainer
+                !facts.policy.isAvailable -> MaterialTheme.colorScheme.errorContainer
+                facts.policy.isEnabled -> MaterialTheme.colorScheme.primaryContainer
                 else -> MaterialTheme.colorScheme.surfaceVariant
             }) {
-                Text(stringResource(if (!facts.status.isAvailable) R.string.firewall_unavailable else if (facts.status.backend == "windows-defender") R.string.firewall_windows_ready else if (facts.status.isEnabled) R.string.firewall_enabled else R.string.firewall_disabled),
+                Text(stringResource(if (!facts.policy.isAvailable) R.string.firewall_unavailable else if (facts.policy.backend == "windows-defender") R.string.firewall_windows_ready else if (facts.policy.isEnabled) R.string.firewall_enabled else R.string.firewall_disabled),
                     Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm), style = MaterialTheme.typography.titleMedium)
             }
-            Text(listOfNotNull(facts.status.backend.uppercase(), facts.status.version).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(facts.policy.backend.uppercase(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(stringResource(R.string.firewall_policy_title), style = MaterialTheme.typography.titleSmall)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.firewall_incoming), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(firewallValue(facts.status.defaultIncomingPolicy))
+                    Text(firewallValue(facts.policy.defaultIncomingPolicy))
                 }
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.firewall_outgoing), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(firewallValue(facts.status.defaultOutgoingPolicy))
+                    Text(firewallValue(facts.policy.defaultOutgoingPolicy))
                 }
             }
-            if (facts.status.backend == "windows-defender") Text(stringResource(R.string.firewall_windows_scope))
+            if (facts.policy.backend == "windows-defender") {
+                Text(stringResource(R.string.firewall_windows_scope))
+                FirewallProfiles(facts.policy)
+            }
             state.checkedAtMillis?.let { Text(stringResource(R.string.operations_checked, DateFormat.getDateTimeInstance().format(Date(it)))) }
             key(interactionVersion) { FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                OutlinedButton(enabled = policyReady && !editing, onClick = { model.requestChange(interactionVersion, requireNotNull(owner), facts, FirewallChange(FirewallChangeKind.Enabled, enabled = if (facts.status.backend == "windows-defender") true else !facts.status.isEnabled)) }) {
-                    Text(stringResource(if (facts.status.backend != "windows-defender" && facts.status.isEnabled) R.string.firewall_disable else R.string.firewall_enable))
+                OutlinedButton(enabled = policyReady && !editing, onClick = { model.requestChange(interactionVersion, requireNotNull(owner), facts, FirewallChange(FirewallChangeKind.Enabled, enabled = if (facts.policy.backend == "windows-defender") true else !facts.policy.isEnabled)) }) {
+                    Text(stringResource(if (facts.policy.backend != "windows-defender" && facts.policy.isEnabled) R.string.firewall_disable else R.string.firewall_enable))
                 }
-                if (facts.status.backend == "windows-defender") OutlinedButton(enabled = policyReady && !editing, onClick = {
+                if (facts.policy.backend == "windows-defender") OutlinedButton(enabled = policyReady && !editing, onClick = {
                     model.requestChange(interactionVersion, requireNotNull(owner), facts, FirewallChange(FirewallChangeKind.Enabled, enabled = false))
                 }) { Text(stringResource(R.string.firewall_disable)) }
                 OutlinedButton(enabled = policyReady && !editing, onClick = {
-                    initialDefaults = (facts.status.defaultIncomingPolicy ?: "deny") to (facts.status.defaultOutgoingPolicy ?: "allow")
+                    initialDefaults = facts.policy.defaultIncomingPolicy.orEmpty() to facts.policy.defaultOutgoingPolicy.orEmpty()
                     defaults = initialDefaults
                 }) { Text(stringResource(R.string.firewall_defaults)) }
                 OutlinedButton(enabled = ruleReady && !editing, onClick = {
@@ -145,12 +148,12 @@ private class FirewallLeaveReview(val action: () -> Unit)
                 onDismissRequest = { if (!state.busy) navigate { defaults = null } }, modifier = Modifier.imePadding(),
                 title = { Text(stringResource(R.string.firewall_defaults)) },
                 text = { Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                FirewallChoices(stringResource(R.string.firewall_incoming), if (facts.status.backend == "windows-defender") listOf("allow", "deny") else FirewallValues.policies, policyDraft.first, policyReady) { if (defaults === policyDraft) defaults = it to policyDraft.second }
-                FirewallChoices(stringResource(R.string.firewall_outgoing), if (facts.status.backend == "windows-defender") listOf("allow", "deny") else FirewallValues.policies, policyDraft.second, policyReady) { if (defaults === policyDraft) defaults = policyDraft.first to it }
+                FirewallChoices(stringResource(R.string.firewall_incoming), if (facts.policy.backend == "windows-defender") listOf("allow", "deny") else FirewallValues.policies, policyDraft.first, policyReady) { if (defaults === policyDraft) defaults = it to policyDraft.second }
+                FirewallChoices(stringResource(R.string.firewall_outgoing), if (facts.policy.backend == "windows-defender") listOf("allow", "deny") else FirewallValues.policies, policyDraft.second, policyReady) { if (defaults === policyDraft) defaults = policyDraft.first to it }
                 FirewallEditorFeedback(state.problem, state.busy)
                 if (!policyReady) TextButton(enabled = !state.busy, onClick = model::refresh) { Text(stringResource(R.string.firewall_refresh_keep_draft)) }
                 } },
-                confirmButton = { key(interactionVersion, policyDraft) { Button(enabled = policyReady, onClick = {
+                confirmButton = { key(interactionVersion, policyDraft) { Button(enabled = policyReady && policyDraft.first.isNotEmpty() && policyDraft.second.isNotEmpty(), onClick = {
                     if (defaults === policyDraft) model.requestChange(interactionVersion, requireNotNull(owner), facts,
                         FirewallChange(FirewallChangeKind.Defaults, incoming = policyDraft.first, outgoing = policyDraft.second))
                 }) { ActionLabel(R.string.common_save) } } },
@@ -173,7 +176,7 @@ private class FirewallLeaveReview(val action: () -> Unit)
                         onDismissRequest = { if (!state.busy) navigate { draft = null } }, modifier = Modifier.imePadding(),
                         title = { Text(stringResource(R.string.firewall_create)) },
                         text = { Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        FirewallChoices(stringResource(R.string.firewall_action), if (facts.status.backend == "windows-defender") listOf("allow", "deny") else FirewallValues.actions, rule.action, ruleReady) { draft = rule.copy(action = it) }
+                        FirewallChoices(stringResource(R.string.firewall_action), if (facts.policy.backend == "windows-defender") listOf("allow", "deny") else FirewallValues.actions, rule.action, ruleReady) { draft = rule.copy(action = it) }
                         FirewallChoices(stringResource(R.string.firewall_direction), FirewallValues.directions, rule.direction, ruleReady) { draft = rule.copy(direction = it) }
                         FirewallChoices(stringResource(R.string.firewall_protocol), FirewallValues.protocols, rule.protocol, ruleReady) { draft = rule.copy(protocol = it) }
                         OutlinedTextField(rule.source, { draft = rule.copy(source = it) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.firewall_source)) }, singleLine = true, enabled = ruleReady)
@@ -208,6 +211,8 @@ private class FirewallLeaveReview(val action: () -> Unit)
                 FirewallReviewField(stringResource(R.string.firewall_protocol), firewallValue(it.protocol))
             }
             pending.change.number?.let { Text(stringResource(R.string.firewall_number, it)) }
+            if (pending.change.kind == FirewallChangeKind.Enabled || pending.change.kind == FirewallChangeKind.Defaults)
+                FirewallProfiles(pending.expected.policy)
             pending.change.enabled?.let { Text(stringResource(if (it) R.string.firewall_enable else R.string.firewall_disable)) }
             pending.change.incoming?.let { Text(stringResource(R.string.firewall_defaults_value, firewallValue(it), firewallValue(pending.change.outgoing))) }
         } }, confirmButton = { Button(enabled = if (pending.change.kind == FirewallChangeKind.Create) ruleReady else policyReady, onClick = {
@@ -273,3 +278,16 @@ private class FirewallLeaveReview(val action: () -> Unit)
     "elevation-required", "firewall.elevation_required", "firewall.permission_denied", "firewall.privileged_proxy_required" -> R.string.firewall_permission
     else -> R.string.firewall_unverified
 })
+
+@Composable private fun FirewallProfiles(policy: FirewallPolicy) {
+    policy.profiles.forEach { profile ->
+        val state = when (profile.enabled) {
+            true -> R.string.firewall_enabled
+            false -> R.string.firewall_disabled
+            null -> R.string.firewall_unverified
+        }
+        Text("${profile.profile} · ${stringResource(state)}")
+        Text(stringResource(R.string.firewall_defaults_value, firewallValue(profile.incoming), firewallValue(profile.outgoing)),
+            style = MaterialTheme.typography.bodySmall)
+    }
+}

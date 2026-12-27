@@ -29,9 +29,9 @@ class FirewallViewModelTest {
     private val journal = FirewallMutationJournal(Storage())
     private val repository = FirewallRepository(gateway, session,
         ElevationRepository(gateway, session, CredentialVault(InMemoryVaultStorage(), FakeVaultCrypto()), UsageMemoryStore(InMemoryUsageMemoryStorage())), journal)
-    private val status = FirewallStatus(true, false, "ufw", null, "deny", "allow", "")
-    private val facts = FirewallFacts(status, FirewallRules(emptyList(), "A".repeat(64), "complete", true), FirewallPolicy("B".repeat(64), true))
-    private val change = FirewallChange(FirewallChangeKind.Enabled, enabled = true)
+    private val status = FirewallPolicy("A".repeat(64), true, listOf(FirewallProfile("ufw", true, "deny", "allow")))
+    private val facts = FirewallFacts(status, FirewallRules(emptyList(), "A".repeat(64), "complete", true))
+    private val change = FirewallChange(FirewallChangeKind.Enabled, enabled = false)
     private val store = ViewModelStore()
     private lateinit var model: FirewallViewModel
     @Before fun setup() {
@@ -40,7 +40,7 @@ class FirewallViewModelTest {
         model.setReviewActive(true)
         store.put("firewall", model)
         gateway.onElevation = { _, _, _, _, _, _ -> ApiResult.Success(ElevationGrant(true, null)) }
-        gateway.onFirewallStatus = { ApiResult.Success(status) }
+        gateway.onFirewallPolicy = { ApiResult.Success(status) }
         gateway.onFirewallRules = { ApiResult.Success(facts.snapshot) }
     }
     @After fun cleanup() { store.clear(); Dispatchers.resetMain() }
@@ -53,11 +53,11 @@ class FirewallViewModelTest {
     @Test fun `cancelled refresh revokes old facts and explicit refresh recovers`() = runTest {
         login(); runCurrent(); model.refresh(); advanceUntilIdle()
         assertEquals(facts, model.state.facts)
-        gateway.onFirewallStatus = { throw CancellationException("private cancelled read") }
+        gateway.onFirewallPolicy = { throw CancellationException("private cancelled read") }
         model.refresh(); advanceUntilIdle()
         assertNull(model.state.facts); assertFalse(model.state.busy)
         assertEquals("firewall.unverified", model.state.problem)
-        gateway.onFirewallStatus = { ApiResult.Success(status) }
+        gateway.onFirewallPolicy = { ApiResult.Success(status) }
         model.refresh(); advanceUntilIdle()
         assertEquals(facts, model.state.facts); assertNull(model.state.problem)
     }
@@ -80,7 +80,7 @@ class FirewallViewModelTest {
         model.refresh(); advanceUntilIdle()
         val pending = model.state.pending.single()
         var reads = 0
-        gateway.onFirewallStatus = { reads++; if (reads == 1) ApiResult.Transport(null) else ApiResult.Success(status) }
+        gateway.onFirewallPolicy = { reads++; if (reads == 1) ApiResult.Transport(null) else ApiResult.Success(status) }
         model.accept(model.interactionVersion, requireNotNull(model.state.owner), pending); advanceUntilIdle()
         assertNull(model.state.facts)
         assertEquals("firewall.unverified", model.state.problem)
@@ -93,7 +93,7 @@ class FirewallViewModelTest {
         model.refresh(); advanceUntilIdle()
         val pending = model.state.pending.single()
         var reads = 0
-        gateway.onFirewallStatus = { reads++; ApiResult.Success(status) }
+        gateway.onFirewallPolicy = { reads++; ApiResult.Success(status) }
         model.setReviewActive(false)
         model.accept(model.interactionVersion, requireNotNull(model.state.owner), pending); advanceUntilIdle()
         assertEquals(0, reads)
@@ -113,7 +113,7 @@ class FirewallViewModelTest {
         val fresh = model.state.pending.single()
         assertNotEquals(old.operationId, fresh.operationId); assertEquals(old.kind, fresh.kind)
         var reads = 0
-        gateway.onFirewallStatus = { reads++; ApiResult.Success(status) }
+        gateway.onFirewallPolicy = { reads++; ApiResult.Success(status) }
         model.accept(model.interactionVersion, requireNotNull(model.state.owner), old); advanceUntilIdle()
         assertEquals(0, reads)
         assertEquals(listOf(fresh), journal.pending(owner))
@@ -130,7 +130,7 @@ class FirewallViewModelTest {
         val version = model.interactionVersion
         model.setReviewActive(false); model.setReviewActive(true)
         var reads = 0
-        gateway.onFirewallStatus = { reads++; ApiResult.Success(status) }
+        gateway.onFirewallPolicy = { reads++; ApiResult.Success(status) }
         model.accept(version, owner, pending); advanceUntilIdle()
         assertEquals(0, reads); assertEquals(1, journal.pending(owner).size)
         login(); runCurrent(); model.refresh(); advanceUntilIdle()
@@ -177,20 +177,20 @@ class FirewallViewModelTest {
         model.refresh(); runCurrent()
         assertTrue(model.state.busy)
         model.stop()
-        val latest = status.copy(defaultIncomingPolicy = "allow")
-        gateway.onFirewallStatus = { ApiResult.Success(latest) }
+        val latest = status.copy(profiles = listOf(status.profiles.single().copy(incoming = "allow")))
+        gateway.onFirewallPolicy = { ApiResult.Success(latest) }
         gateway.onFirewallRules = { ApiResult.Success(facts.snapshot) }
         model.refresh(); runCurrent()
         reply.resumeWith(Result.success(ApiResult.Success(facts.snapshot)))
         advanceUntilIdle()
-        assertEquals(latest, model.state.facts?.status)
+        assertEquals(latest, model.state.facts?.policy)
         assertFalse(model.state.busy)
         assertNull(model.state.problem)
     }
     @Test fun `successful change reuses repository verification without another read`() = runTest {
         login(); runCurrent(); model.refresh(); advanceUntilIdle()
         var reads = 0; var writes = 0
-        gateway.onFirewallStatus = { reads++; check(reads <= 3) { "redundant read" }; ApiResult.Success(status) }
+        gateway.onFirewallPolicy = { reads++; check(reads <= 3) { "redundant read" }; ApiResult.Success(status) }
         gateway.onChangeFirewall = { writes++; ApiResult.Success(FirewallResult(true, "")) }
         model.requestChange(model.interactionVersion, requireNotNull(model.state.owner), facts, change)
         model.change(requireNotNull(model.confirmation)); advanceUntilIdle()
@@ -201,7 +201,7 @@ class FirewallViewModelTest {
     @Test fun `known successful change with failed verification closes submitted draft and retains gate`() = runTest {
         login(); runCurrent(); model.refresh(); advanceUntilIdle()
         var writes = 0
-        gateway.onChangeFirewall = { writes++; gateway.onFirewallStatus = { error("private post-write verification failure") }; ApiResult.Success(FirewallResult(true, "")) }
+        gateway.onChangeFirewall = { writes++; gateway.onFirewallPolicy = { error("private post-write verification failure") }; ApiResult.Success(FirewallResult(true, "")) }
         model.requestChange(model.interactionVersion, requireNotNull(model.state.owner), facts, change)
         model.change(requireNotNull(model.confirmation)); advanceUntilIdle()
         assertEquals(1, model.state.saved); assertNull(model.state.facts)
