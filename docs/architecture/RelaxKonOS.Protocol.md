@@ -419,7 +419,7 @@ Compose 编排的**每个变更都是持久操作，不是同步结果**（`comp
 | PUT | `/api/v1.0/tunnels/profiles/{profileId}/secret` | JSON `SetTunnelProfileTokenRequest` → 204；独立写入式入口，不反射正文 | TunnelsManage |
 | POST | `/api/v1.0/tunnels/profiles/{profileId}/apply`、`/stop` | 无正文 → `TunnelOperationResultDto { succeeded, state, problemCode }` | TunnelsManage |
 | GET | `/api/v1.0/tunnels/profiles/{profileId}/logs` | `TunnelLogEntryDto[]`，最多 200 行脱敏日志，无 tail 参数 | TunnelsRead |
-| POST | `/api/v1.0/tunnels/instance-access/grant` | Linux 系统版管理员按服务、请求 ID、权利和截止时间授权给当前身份，返回授权代次 | TunnelsManage + FrpcInstanceAccess |
+| POST | `/api/v1.0/tunnels/instance-access/grant` | Linux 与 Windows 系统版管理员按服务、请求 ID、权利和截止时间授权给当前身份，返回授权代次 | TunnelsManage + FrpcInstanceAccess |
 | POST | `/api/v1.0/tunnels/instance-access/revoke` | 按服务和授权代次撤销，仅撤销访问和绑定 | TunnelsManage + FrpcInstanceAccess |
 | GET | `/api/v1.0/tunnels/instances`、`/api/v1.0/tunnels/instances/{instanceRef}/proxies` | 本次登录可见的实例及脱敏代理列表 | TunnelsRead |
 | POST | `/api/v1.0/tunnels/bindings`、`/api/v1.0/tunnels/bindings/remove` | 绑定原生修订和当前用户草稿，或按绑定编号解绑 | TunnelsManage |
@@ -427,6 +427,8 @@ Compose 编排的**每个变更都是持久操作，不是同步结果**（`comp
 | GET | `/api/v1.0/tunnels/{tunnelId}` | 单项期望状态 `TunnelDefinitionDto` | TunnelsRead |
 | POST / PUT | `/api/v1.0/tunnels` / `/api/v1.0/tunnels/{tunnelId}` | `UpsertTunnelDefinitionRequest` → definition；创建 201，更新 200，revision 冲突 409 | TunnelsManage |
 | DELETE | `/api/v1.0/tunnels/{tunnelId}` | 204，不隐式应用运行配置，不提供 revision CAS | TunnelsManage |
+
+服务归属由宿主选择。Windows 系统版仅接受组件服务的 `read` 和 `bind`，拒绝 `publish`。Linux 系统版接受 systemd 服务的三种权限。两端个人版均不发放独立服务授权。
 
 管理员先向 `privileged/elevation` 提交能力 `FrpcInstanceAccess` 和精确目标。授权请求字段为 `serviceId`、`requestId`、`access`、`expires`、`confirmed: true`，目标为 `frpc/grant/{serviceId:N}/{requestId:N}/{access}/{expires}`。ID 使用小写无连字符格式，截止时间为 Unix 秒，最长 24 小时。`read` 允许观察，`bind` 增加绑定和解绑，`publish` 再增加受审发布，要求 Helper 已配置该服务的切换规则和受保护密钥。撤权请求含 `serviceId`、`generation`、`confirmed: true`，目标为 `frpc/revoke/{serviceId:N}/{generation:N}`。两者返回 `generation` 与 `revoked`。同一有效授权重试返回原代次，撤销后同一请求不能再发放。只对当前宿主、用户、工作区和设备有效，拒绝应用凭证。授权不检查或启动服务，实际读取时才由 Helper 核实服务身份。
 

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.Tunnels;
@@ -11,21 +12,32 @@ namespace RelaxKonOS.Server.Endpoints;
 
 internal static partial class FrpcObservationEndpoints
 {
+    internal static bool SupportsGrant(FrpcOwner owner, string? access) => owner switch
+    {
+        FrpcOwner.LinuxSystemd => access is "read" or "bind" or "publish",
+        FrpcOwner.WindowsComponent => access is "read" or "bind",
+        _ => false
+    };
+
     internal static void MapFrpcAdministration(this IEndpointRouteBuilder app)
     {
         foreach (var path in new[] { TunnelApiRoutes.GrantAccess, TunnelApiRoutes.RevokeAccess })
         {
             app.MapPost(path, async (HttpContext http, ObservationScopeFactory scopes, FrpcAccessStore store,
-                IHostElevationSessionStore grants, IServerModeResolver mode, TimeProvider clock, CancellationToken ct) =>
+                IHostElevationSessionStore grants, IServerModeResolver mode, IAuthorizationService authorization,
+                TimeProvider clock, CancellationToken ct) =>
             {
                 http.Response.Headers.CacheControl = "no-store";
-                if (!OperatingSystem.IsLinux() || mode.Mode != ServerMode.System ||
+                if (!(OperatingSystem.IsLinux() || OperatingSystem.IsWindows()) || mode.Mode != ServerMode.System ||
+                    !mode.Supports(ServerHostFeature.Tunnels) ||
                     !mode.Supports(ServerHostFeature.PrivilegedOperations)) return Results.Forbid();
                 if (http.Request.Query.Count != 0 || !http.Request.HasJsonContentType()) return Results.BadRequest();
+                var owner = OperatingSystem.IsWindows() ? FrpcOwner.WindowsComponent : FrpcOwner.LinuxSystemd;
                 var scope = await scopes.CreateAsync(http.User, ObservationPolicy.Tunnels, ct);
                 if (scope?.SessionId == null || scope.AppId != null) return Results.Forbid();
                 async Task<bool> Authorized(string target, CancellationToken token) =>
                     await scopes.CreateAsync(http.User, ObservationPolicy.Tunnels, token) == scope &&
+                    (await authorization.AuthorizeAsync(http.User, null, "TunnelsManage")).Succeeded &&
                     grants.IsGranted(http.User, HostElevationCapability.FrpcInstanceAccess, target);
 
                 try
@@ -37,13 +49,13 @@ internal static partial class FrpcObservationEndpoints
                             return Results.BadRequest();
                         if (!await Authorized(revoke.ElevationTarget(), ct)) return Results.Forbid();
                         var removed = await store.RevokeAsync(scope, scope,
-                            new(FrpcOwner.LinuxSystemd, revoke.ServiceId.ToString("N")), revoke.Generation,
+                            new(owner, revoke.ServiceId.ToString("N")), revoke.Generation,
                             (_, _, _, token) => Authorized(revoke.ElevationTarget(), token), ct);
                         return removed ? Results.Ok(new FrpcAccessReceipt(revoke.Generation, true)) : Results.Conflict();
                     }
 
                     var grant = await http.Request.ReadFromJsonAsync<GrantFrpcAccessRequest>(Wire, ct);
-                    if (grant is not { Confirmed: true, Access: "read" or "bind" or "publish" } ||
+                    if (grant is not { Confirmed: true } || !SupportsGrant(owner, grant.Access) ||
                         !GrantFrpcAccessRequest.ValidElevationTarget(grant.ElevationTarget())) return Results.BadRequest();
                     var expires = DateTimeOffset.FromUnixTimeSeconds(grant.Expires);
                     var now = clock.GetUtcNow();
@@ -55,7 +67,7 @@ internal static partial class FrpcObservationEndpoints
                         "bind" => FrpcAccess.Read | FrpcAccess.Bind,
                         _ => FrpcAccess.Read | FrpcAccess.Bind | FrpcAccess.Publish
                     };
-                    var assignment = new FrpcAssignment(scope, new(FrpcOwner.LinuxSystemd, grant.ServiceId.ToString("N")),
+                    var assignment = new FrpcAssignment(scope, new(owner, grant.ServiceId.ToString("N")),
                         rights, expires) { RequestId = grant.RequestId };
                     var generation = await store.AssignAsync(scope, assignment,
                         (_, _, token) => Authorized(grant.ElevationTarget(), token), ct);

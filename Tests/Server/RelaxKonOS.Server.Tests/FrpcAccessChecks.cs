@@ -1,6 +1,7 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using RelaxKonOS.Server.Domain;
+using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.Observations;
 using RelaxKonOS.Server.Storage.Sqlite;
 using RelaxKonOS.Server.Tunnels;
@@ -15,6 +16,13 @@ internal static class FrpcAccessChecks
 
     internal static async Task RunAsync(string root)
     {
+        foreach (var access in new[] { "read", "bind", "publish", "stop", "", "Bind", null })
+        {
+            if (FrpcObservationEndpoints.SupportsGrant(FrpcOwner.LinuxSystemd, access) != (access is "read" or "bind" or "publish")
+                || FrpcObservationEndpoints.SupportsGrant(FrpcOwner.WindowsComponent, access) != (access is "read" or "bind")
+                || FrpcObservationEndpoints.SupportsGrant(FrpcOwner.ServerChild, access))
+                throw new Exception("Unexpected FRPC grant for an independent service.");
+        }
         var clock = new Clock();
         var user = new ObservationScope("host", Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
             "tunnels", ObservationPolicy.Tunnels, null);

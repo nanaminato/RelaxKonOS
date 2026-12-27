@@ -72,3 +72,7 @@ Publication only switches the local port of one TCP proxy on a verified systemd 
 Helper requests `GET /.well-known/relaxkonos-frpc/<nonce>` through the proxy. Each origin returns HTTP 200 and the raw 32-byte HMAC-SHA256 of ASCII `frpc/v1/<own decimal listening port>/<nonce>` using the probe key. The nonce contains 64 uppercase hexadecimal digits.
 
 Helper verifies the original route and the candidate under the service account, journals recovery material with AES-GCM, exchanges the configuration and metadata directory atomically, and restarts only that instance. Connections may briefly drop. Failure triggers guarded compensation and another probe. A pending claim can be reconciled from a protected Helper receipt after Core restarts. Unknown outcomes block automatic replay.
+
+## Windows system service observation
+
+An administrator on the current controller can grant read or binding access for one registered component service. Revocation requires the service identifier and the original grant generation. The host determines the service type. On every read Helper checks the SCM registration, protected files, parent and child processes, start times and applied identity. A grant by itself does not prove that the service exists. Publication grants are unavailable for Windows component services.
