@@ -314,10 +314,24 @@ public sealed class ProxyServerService(
             var state = action == ProxyServerAction.Stop ? await store.ReadAsync(ct) : await _publication.ReadStateAsync(ct);
             if (action is ProxyServerAction.Start or ProxyServerAction.Restart)
             {
-                // Expired or revoked credentials are removed before a retained configuration is started again.
-                var problem = await _publication.ReconcilePublishedAsync(state, ct);
-                if (problem is not null) return problem;
+                if (state.Published is null) return "proxy_server.configuration_not_applied";
+                if (!_publication.IsAuthorized(state, state.Published))
+                {
+                    var problem = await _publication.ReconcilePublishedAsync(state, ct);
+                    if (problem is not null) return problem;
+                    state = await _publication.ReadStateAsync(ct);
+                }
                 await CheckNetworkAsync(ct);
+                // A stopped instance cannot report Applied. Bind its bytes to the protected publication
+                // and check the deadline after both the TUN probe and the Helper status request.
+                var status = await StatusAsync(ct);
+                if (status.RecoveryRequired) return "proxy_server.recovery_required";
+                if (status.ProblemCode is not null) return status.ProblemCode;
+                if (!status.Installed) return "proxy_server.runtime_unavailable";
+                if (state.Published is not { } published ||
+                    status.ConfigurationHash != Hash(SingBoxConfiguration.Render(published, false)))
+                    return "proxy_server.configuration_not_applied";
+                if (!_publication.IsAuthorized(state, published)) return "proxy_server.credential_unavailable";
             }
             await CallAsync<ProxyServerStatus>(PrivilegedOperationKind.ProxyServerAction, new ProxyServerHelperRequest(Action: action), ct);
             return null;

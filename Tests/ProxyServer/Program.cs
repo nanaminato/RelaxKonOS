@@ -216,6 +216,24 @@ try
         Check(await timed.RollbackAsync(default) == "proxy_server.credential_unavailable", "Rollback crossed the grant deadline");
         clock.Now = start;
         Check(await timed.ApplyAsync(default) == "proxy_server.credential_unavailable", "Apply crossed the grant deadline");
+        var starts = helper.StartCalls;
+        foreach (var action in new[] { ProxyServerAction.Start, ProxyServerAction.Restart })
+        {
+            clock.Now = start;
+            Check(await timed.ActionAsync(action, default) == "proxy_server.credential_unavailable",
+                "Runtime activation crossed the credential deadline");
+        }
+        helper.OnStatus = null;
+        clock.Now = start;
+        await store.WriteAsync(authorized with { Published = null }, default);
+        Check(await timed.ActionAsync(ProxyServerAction.Start, default) == "proxy_server.configuration_not_applied",
+            "Missing protected publication must block activation");
+        await store.WriteAsync(authorized with { Published = authorized.Published! with
+            { Configuration = authorized.Published.Configuration with { Inbounds = [reality with { ListenPort = 39872 }] } } }, default);
+        Check(await timed.ActionAsync(ProxyServerAction.Restart, default) == "proxy_server.configuration_not_applied" &&
+            helper.StartCalls == starts, "Unknown native configuration reached the start command");
+        await store.WriteAsync(timedState, default);
+        Console.WriteLine("PASS activation rejects expired, missing and mismatched protected publications");
         // Move time on the first authorization read after persistence.
         helper.OnStatus = () => clock.ReadsBeforeDeadline = 1;
         clock.Now = start;
@@ -462,6 +480,7 @@ sealed class Helper : IPrivilegedOperationTransport
 {
     internal Action? OnStatus;
     internal int ApplyCalls;
+    internal int StartCalls;
     private readonly List<string> applied = [];
     private bool installed = true;
     private bool running;
@@ -488,7 +507,7 @@ sealed class Helper : IPrivilegedOperationTransport
             {
                 case ProxyServerAction.Install or ProxyServerAction.Upgrade: installed = true; running = false; break;
                 case ProxyServerAction.Uninstall: installed = false; running = false; break;
-                case ProxyServerAction.Start or ProxyServerAction.Restart: running = true; break;
+                case ProxyServerAction.Start or ProxyServerAction.Restart: StartCalls++; running = true; break;
                 case ProxyServerAction.Stop or ProxyServerAction.Disable: running = false; break;
                 // Rollback restores the previous publication, so the reported hash is the one below the top of the stack.
                 case ProxyServerAction.Rollback: if (applied.Count > 1) applied.RemoveAt(applied.Count - 1); break;
