@@ -41,6 +41,8 @@ env = dict(PATH='/usr/sbin:/usr/bin:/sbin:/bin', HOME=str(data), DOTNET_ENVIRONM
            Observability__InstanceId=str(uuid.uuid4()), Observability__AuditHmacKey=base64.b64encode(secrets.token_bytes(32)).decode(),
            GuardianAgent__Enabled='false', ASPNETCORE_URLS='http://127.0.0.1:15514', Jwt__Secret=secrets.token_hex(48),
            Jwt__Issuer='RelaxKonOS.Server', Jwt__Audience='RelaxKonOS.Client', Certificate__StorageRoot=str(data/'certificates'))
+if Path('/opt/identity-systemd-live.py').is_file():
+    env['Storage__DatabasePath'] = str(data/'relaxkonos.db')
 transfer = Path('/opt/transfer-systemd-live.py').is_file()
 if transfer:
     fixture = json.loads(Path('/opt/transfer.json').read_bytes())

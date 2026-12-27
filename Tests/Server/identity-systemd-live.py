@@ -4,7 +4,7 @@ import sqlite3
 assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
 assert {i[1] for i in socket.if_nameindex()} == {'lo'}
 assert os.geteuid() == 0 and not database_fixture
-database = data/'identity.db'
+database = data/'relaxkonos.db'
 passwd_file, shadow_file, group_file = map(Path, ('/etc/passwd', '/etc/shadow', '/etc/group'))
 assert all(not p.is_symlink() and not p.is_mount() for p in (passwd_file, group_file, shadow_file))
 initial_users = passwd_file.read_text()
@@ -68,13 +68,42 @@ def recover(confirm, expected):
         assert 'Recovery cancelled' in result.stderr
 
 
+def purge_check(retained):
+    assert all(p.poll() is not None for p in processes)
+    run = subprocess.run([server/'RelaxKonOS.Server', 'check-data-purge', data], cwd=server, env=env,
+                         user=1101, group=1101, extra_groups=[], text=True, capture_output=True, timeout=20)
+    expected = 'purge-blocked retained=browser.bookmarks' if retained else 'purge-check-ok'
+    assert run.returncode == (66 if retained else 0) and run.stdout.strip() == expected, (run.returncode, run.stdout[:150])
+
+
+def removal():
+    review = api(bookmarks + '/removal/review', method='POST')
+    assert review['count'] == 1 and review['dataId'] == 'browser.bookmarks'
+    return dict(review=review, confirmedDataId=review['dataId'])
+
+
 survivor = principal(token)
 stop()
 account(1102)
+key = Path('/opt/subject.key')
+with key.open('xb') as stream:
+    os.fchmod(stream.fileno(), 0o600)
+    stream.write(secrets.token_bytes(32))
+os.chown(key, 1101, 1101)
+binding = 'BusinessRecovery__Subjects__Linux__1102__'
+env.update({'BusinessRecovery__HostId': str(uuid.uuid4()), binding+'Username': 'rksubject',
+            binding+'SubjectId': str(uuid.uuid4()), binding+'KeyFile': str(key)})
 processes = start()
 original = subject()['tokens']
 owner, workspace = principal(original['accessToken'])
 verify_state(0, 0)
+token = original['accessToken']
+bookmarks = 'browser/bookmarks'
+marker = dict(title='Original owner', url='https://old-owner.test/')
+created = api(bookmarks, marker, 201)
+sealed = api(bookmarks + '/backup', method='POST')
+assert b'old-owner.test' not in base64.b64decode(sealed['data'], validate=True)
+old_review = removal()
 stop()
 account(None)
 processes = start()
@@ -86,11 +115,18 @@ token = None
 api('auth/refresh', dict(refreshToken=original['refreshToken']), 401)
 check('deleted Linux UID isolated, old access and refresh denied, other PAM user and workspace unchanged')
 stop()
+purge_check(True)
 account(1103)
 recover(owner, 1)
 processes = start()
-replacement = principal(subject()['tokens']['accessToken'])
+token = subject()['tokens']['accessToken']
+replacement = principal(token)
 assert replacement[0] != owner and replacement[1] != workspace
+assert not api(bookmarks)
+api(bookmarks + '/restore', sealed, 409)
+api(bookmarks + '/removal/apply', old_review, 409)
+assert not api(bookmarks)
+check('replacement could not read or restore old encrypted bookmarks or reuse their removal review')
 verify_state(1, 1)
 check('same Linux name with new UID received a distinct workspace and could not recover the old identity')
 stop()
@@ -100,12 +136,26 @@ subject(401)
 verify_state(1, 1)
 check('return of observed missing UID and original name did not automatically reactivate the old account')
 stop()
+purge_check(True)
 recover(uuid.uuid4(), 1)
 verify_state(1, 1)
 recover(owner, 0)
 verify_state(0, 2, 1)
 processes = start()
 assert principal(token) == survivor
-assert principal(subject()['tokens']['accessToken']) == (owner, workspace)
+token = subject()['tokens']['accessToken']
+assert principal(token) == (owner, workspace)
 verify_state(0, 2, 1)
 check('wrong recovery confirmation refused, explicit recovery restored the first workspace with one recovery audit')
+assert api(bookmarks) == [created]
+api(bookmarks + '/removal/apply', old_review, 409)
+assert api(bookmarks + '/removal/apply', removal())['removed'] == 1
+assert not api(bookmarks)
+assert api(bookmarks + '/restore', sealed) == dict(added=1, preserved=0)
+assert api(bookmarks + '/restore', sealed) == dict(added=0, preserved=1)
+assert api(bookmarks)[0]['url'] == marker['url']
+assert api(bookmarks + '/removal/apply', removal())['removed'] == 1
+stop()
+purge_check(False)
+processes = start()
+check('retention held during review, fresh approval required after recovery, encrypted bookmark restored once, final purge check passed')
