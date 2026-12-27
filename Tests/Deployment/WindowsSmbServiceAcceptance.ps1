@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^rki-[0-9a-f]{32}$')][string]$ExpectedInstallationId,
     [switch]$ExerciseManagement,
     [switch]$ExerciseFrpcAccess,
+    [switch]$ExerciseBookmarkRemoval,
     [string]$NativeNginxArchive,
     [switch]$ConfirmNativePurgeAndReinstall,
     [switch]$ConfirmPurgeAndReinstall,
@@ -38,7 +39,9 @@ function Assert-FixtureServer {
     return $server.ProcessId
 }
 $initialPid = Assert-FixtureServer
-if (Get-SmbShare | Where-Object { -not $_.Special }) { throw 'Expected no ordinary shares.' }
+if ($ExerciseBookmarkRemoval -and ($ExerciseManagement -or $ExerciseFrpcAccess -or $NativeNginxArchive -or
+    $ConfirmPurgeAndReinstall -or $ConfirmNativePurgeAndReinstall)) { throw 'Use an independent ordinary-account bookmark run.' }
+if (!$ExerciseBookmarkRemoval -and (Get-SmbShare | Where-Object { -not $_.Special })) { throw 'Expected no ordinary shares.' }
 if ($ExerciseFrpcAccess -and ($ExerciseManagement -or $NativeNginxArchive -or $ConfirmPurgeAndReinstall -or $ConfirmNativePurgeAndReinstall)) {
     throw 'Use the dedicated FRPC access scenario on an empty host.'
 }
@@ -78,14 +81,15 @@ function Invoke-FixtureRequest([string]$Route, $Body = $null, [int]$Expected = 2
         if ($reason -cnotmatch '^[a-z0-9._-]{1,90}$') { throw "Missing denial reason at HTTP $Expected." }
         if ($reason -cne $Problem) { throw "Unexpected denial reason $reason." }
     }
-    if ($Expected -eq 200 -and ($Route.StartsWith("$smb/") -or $Route.StartsWith("webservers/native") -or $Route.StartsWith("tunnels/")) -and
+    if ($Expected -eq 200 -and ($Route.StartsWith("$smb/") -or $Route.StartsWith("webservers/native") -or $Route.StartsWith("tunnels/") -or $Route.StartsWith("browser/bookmarks/removal/")) -and
         ($response.Headers['Cache-Control'] -join ',') -notmatch 'no-store') { throw 'Missing cache protection.' }
     if ($Expected -in 200,201) { return ConvertFrom-Json -InputObject $json }
 }
 
 function Connect-FixtureUser([string]$Device = 'SMB acceptance') {
     $headers.Clear()
-    Invoke-FixtureRequest "$smb/shares" $null 401
+    if ($ExerciseBookmarkRemoval) { Invoke-FixtureRequest 'browser/bookmarks' $null 401 }
+    else { Invoke-FixtureRequest "$smb/shares" $null 401 }
     $login = Invoke-FixtureRequest 'auth/login' @{ identifier=$Credential.UserName
         password=$Credential.GetNetworkCredential().Password; clientPlatform='windows'
         deviceName=$Device; clientVersion='1.0.0' }
@@ -267,6 +271,82 @@ function Assert-DetachedShare {
     }
 }
 
+function Assert-FixturePurge([int]$Expected) {
+    if ($record.installRoot -ne "$env:ProgramFiles\RelaxKonOS" -or $record.version -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$') {
+        throw 'Expected a standard Windows system fixture.'
+    }
+    $cli = Join-Path $record.installRoot "versions\$($record.version)\server\RelaxKonOS.Server.exe"
+    $result = & $cli check-data-purge (Join-Path $record.dataRoot 'server')
+    if ($LASTEXITCODE -ne $Expected -or ($Expected -eq 0 -and $result -cne 'purge-check-ok')) {
+        throw "Unexpected fixture purge result $LASTEXITCODE, expected $Expected."
+    }
+    if ((Assert-FixtureServer) -ne $initialPid) { throw 'Server changed during purge check.' }
+}
+
+function Invoke-BookmarkChecks([pscredential]$Credential) {
+    $route = 'browser/bookmarks'
+    $review = "$route/removal/review"
+    $apply = "$route/removal/apply"
+    $url = 'https://example.test/bookmark'
+    function Assert-Bookmark([string]$Title) {
+        $rows = @(Invoke-FixtureRequest $route)
+        if ($rows.Count -ne 1 -or $rows[0].title -cne $Title -or $rows[0].url -cne $url) {
+            throw 'Expected only the selected bookmark.'
+        }
+    }
+    function New-Confirmation {
+        $plan = Invoke-FixtureRequest $review @{}
+        if ($plan.count -ne 1 -or $plan.dataId -cne 'browser.bookmarks' -or !$plan.planId -or !$plan.proof) {
+            throw 'Unexpected bookmark plan.'
+        }
+        return @{review=$plan;confirmedDataId='browser.bookmarks'}
+    }
+    $refresh = Connect-FixtureUser 'Bookmark first'
+    $first = $headers.Authorization
+    try {
+        Assert-FixturePurge 0
+        if (@(Invoke-FixtureRequest $route).Count) { throw 'Expected an empty fixture account.' }
+        $null = Invoke-FixtureRequest $route @{url=$url;title='Initial'} 201
+        Assert-Bookmark 'Initial'
+        Assert-FixturePurge 66
+        Invoke-FixtureRequest $route @{} 405 -Delete
+        $pending = New-Confirmation
+        $nextRefresh = Connect-FixtureUser 'Bookmark successor'
+        $second = $headers.Authorization
+        try {
+            $headers.Authorization = $first
+            Assert-Bookmark 'Initial'
+            Invoke-FixtureRequest $review @{} 403
+            Invoke-FixtureRequest $apply $pending 403
+            $headers.Authorization = $second
+            Invoke-FixtureRequest $apply $pending 409
+            Assert-Bookmark 'Initial'
+            Write-Output 'PASS old collection DELETE retired, observer read only, other session refused.'
+            $pending = New-Confirmation
+            $null = Invoke-FixtureRequest $route @{url=$url;title='Updated'} 201
+            Invoke-FixtureRequest $apply $pending 409
+            Assert-Bookmark 'Updated'
+            $approved = New-Confirmation
+            Invoke-FixtureRequest $apply @{review=$approved.review;confirmedDataId='proxy.subscriptions'} 409
+            Assert-Bookmark 'Updated'
+            Assert-FixturePurge 66
+            $receipt = Invoke-FixtureRequest $apply $approved
+            if ($receipt.planId -cne $approved.review.planId -or $receipt.dataId -cne 'browser.bookmarks' -or
+                $receipt.removed -ne 1) { throw 'Wrong removal receipt.' }
+            Invoke-FixtureRequest $apply $approved 409
+            if (@(Invoke-FixtureRequest $route).Count) { throw 'Bookmark remains.' }
+            Assert-FixturePurge 0
+            Write-Output 'PASS title drift, wrong target and replay rejected. Reviewed removal released Windows purge.'
+        } finally {
+            $headers.Authorization = $second
+            Invoke-FixtureRequest 'auth/logout' @{refreshToken=$nextRefresh} 204
+        }
+    } finally {
+        $headers.Authorization = $first
+        Invoke-FixtureRequest 'auth/logout' @{refreshToken=$refresh} 204
+    }
+}
+
 function Invoke-FrpcAccessChecks([pscredential]$Credential) {
     $route = 'tunnels/instance-access'
     function Assert-Inventory([bool]$Missing) {
@@ -280,17 +360,6 @@ function Invoke-FrpcAccessChecks([pscredential]$Credential) {
     function Get-ExactGrant([string]$Target) {
         $result = Invoke-FixtureRequest 'privileged/elevation' @{capability='FrpcInstanceAccess';target=$Target}
         if (!$result.elevated) { throw 'Expected exact elevation.' }
-    }
-    function Assert-TunnelPurge([int]$Expected) {
-        if ($record.installRoot -ne "$env:ProgramFiles\RelaxKonOS" -or $record.version -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$') {
-            throw 'Expected a standard Windows system fixture.'
-        }
-        $cli = Join-Path $record.installRoot "versions\$($record.version)\server\RelaxKonOS.Server.exe"
-        $result = & $cli check-data-purge (Join-Path $record.dataRoot 'server')
-        if ($LASTEXITCODE -ne $Expected -or ($Expected -eq 0 -and $result -cne 'purge-check-ok')) {
-            throw "Unexpected FRPC purge result $LASTEXITCODE, expected $Expected."
-        }
-        if ((Assert-FixtureServer) -ne $initialPid) { throw 'Server changed during tunnel check.' }
     }
     function Assert-TunnelProfile([bool]$Controller) {
         $rows = @(Invoke-FixtureRequest 'tunnels/profiles')
@@ -339,7 +408,7 @@ function Invoke-FrpcAccessChecks([pscredential]$Credential) {
         Invoke-FixtureRequest "$route/grant" $grant 409
         Assert-Inventory $false
         Write-Output 'PASS Windows FRPC revocation removed pending observation and refused grant replay.'
-        Assert-TunnelPurge 0
+        Assert-FixturePurge 0
         $fixtureName = 'Check-' + [guid]::NewGuid().ToString('N').Substring(0,12)
         $created = Invoke-FixtureRequest 'tunnels/profiles' @{ name=$fixtureName;host='127.0.0.1';port=17099
             authKind='token';tlsMode='default';runtimeMode='managed';externalExecutablePath=$null } 201
@@ -348,7 +417,7 @@ function Invoke-FrpcAccessChecks([pscredential]$Credential) {
         $value = [guid]::NewGuid().ToString('N')
         Invoke-FixtureRequest "$profileRoute/secret" @{token=$value} 204 -Put
         Assert-TunnelProfile $true
-        Assert-TunnelPurge 66
+        Assert-FixturePurge 66
         $first = $headers.Authorization
         $secondRefresh = Connect-FixtureUser 'FRPC successor'
         $second = $headers.Authorization
@@ -364,7 +433,7 @@ function Invoke-FrpcAccessChecks([pscredential]$Credential) {
             Assert-TunnelProfile $true
             if ((Invoke-FixtureRequest $profileRoute).name -cne $fixtureName) { throw 'Unexpected draft.' }
             Invoke-FixtureRequest $profileRoute @{} 204 -Delete
-            Assert-TunnelPurge 0
+            Assert-FixturePurge 0
             Write-Output "PASS Windows FRPC $profileId credential isolation across handover, purge blocked then released after deletion."
         } finally {
             $headers.Authorization = $second
@@ -552,7 +621,8 @@ try {
     if ($process.ExitCode -notin @(0, -1073741502) -or !$profile -or $profile.Special -or
         $profile.LocalPath -ne "$env:SystemDrive\Users\$testName") { throw 'Profile registration failed.' }
     if ($ExerciseManagement -or $ExerciseFrpcAccess) { Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $testUser }
-    if ($ExerciseFrpcAccess) { Invoke-FrpcAccessChecks $credential }
+    if ($ExerciseBookmarkRemoval) { Invoke-BookmarkChecks $credential }
+    elseif ($ExerciseFrpcAccess) { Invoke-FrpcAccessChecks $credential }
     else { Invoke-ShareChecks $credential }
 } finally {
     $headers.Clear()
