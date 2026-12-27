@@ -34,7 +34,8 @@ def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=Fals
         raise ValueError("Select one handoff scenario")
     if not re.fullmatch(r'/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+', root):
         raise ValueError('Invalid private fixture directory')
-    if not database and not re.fullmatch(r'emulator-[0-9]+', device):
+    if (not database or adb is not None or device is not None) and (
+            not adb or not re.fullmatch(r'emulator-[0-9]+', device or '')):
         raise ValueError('Use the dedicated emulator')
     package = 'app.relaxkonos.mobile.statelesscheck'
 
@@ -59,6 +60,10 @@ def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=Fals
         relay.daemon_threads = True
         threading.Thread(target=relay.serve_forever, daemon=True).start()
         port = str(relay.server_address[1])
+        def shell(command, data=None):
+            return subprocess.run([str(adb), '-s', device, 'shell', '-T', command], input=data,
+                                  capture_output=True, check=True, timeout=115).stdout
+
         def mark(step):
             with sftp.open(root + '/' + step, 'wx'):
                 pass
@@ -79,9 +84,23 @@ def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=Fals
             if database:
                 test = subprocess.run([str(desktop), '--database-live', 'http://127.0.0.1:' + port + '/'],
                                       input=secret + b'\n', capture_output=True, timeout=85)
-                del secret
                 if test.returncode or not test.stdout.startswith(b'PASS desktop observed both native SQL catalogs'):
                     raise RuntimeError('Desktop SQL observation failed, exit ' + str(test.returncode))
+                if device is not None:
+                    prefix = "run-as " + package
+                    try:
+                        shell(prefix + " sh -c 'umask 077; mkdir -p files; cat > files/database-handoff'", secret)
+                        result = shell("am instrument -w -e class app.relaxkonos.mobile.ui.manage.database.DatabaseLiveTest"
+                                       " -e databaseHandoffPort " + port + " " + package +
+                                       ".test/androidx.test.runner.AndroidJUnitRunner")
+                        if b'OK (1 test)' not in result or b'FAILURES' in result:
+                            frames = re.findall(rb'DatabaseLiveTest.kt:[0-9]+', result)
+                            raise RuntimeError('Android SQL observation failed at ' + str(frames[:3]))
+                        print('PASS Android workspace observed both native SQL catalogs and cleared results after logout',
+                              flush=True)
+                    finally:
+                        shell(prefix + " rm -f files/database-handoff")
+                del secret
                 verify('desktop')
                 print(test.stdout.decode().strip(), flush=True)
                 return
@@ -102,9 +121,6 @@ def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=Fals
                     verify('desktop')
                     print('PASS desktop verified ' + ('Samba access change' if smb else 'UFW rule creation' if firewall else 'Docker rename and resolution' if docker else 'subscription review' if subscription else 'Squid listener' if squid else 'proxy restart' if proxy else 'tunnel draft' if tunnels else 'publication' if publication else 'port and certificate'),
                           *(i.decode() for i in ids), flush=True)
-                    def shell(command, data=None):
-                        return subprocess.run([str(adb), '-s', device, 'shell', '-T', command], input=data,
-                                              capture_output=True, check=True, timeout=115).stdout
                     filename = 'smb-handoff' if smb else 'firewall-handoff' if firewall else 'docker-resolution' if docker else 'subscription-handoff' if subscription else 'squid-handoff' if squid else 'proxy-handoff' if proxy else 'tunnel-handoff' if tunnels else 'nginx-handoff'
                     shell("run-as " + package + " sh -c 'umask 077; mkdir -p files; cat > files/" + filename + "'",
                           b'\n'.join([secret, *ids]) + b'\n')
