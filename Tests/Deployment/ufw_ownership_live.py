@@ -33,11 +33,12 @@ def ufw(*args):
     return subprocess.check_output(['/usr/sbin/ufw', *args], timeout=12, text=True)
 
 
-def deploy(owner=a, port=5100, remove=False, refused=False, expected=None, interrupt=None):
+def deploy(owner=a, port=5100, remove=False, refused=False, expected=None, interrupt=None, drift=False):
     script = harness
     if interrupt:
         assert script.count(interrupt) == 1
-        script = script.replace(interrupt, interrupt + '; os._exit(75)')
+        extra = "; backend.set_rule(rule('5601',False,'operator'))" if drift else ''
+        script = script.replace(interrupt, interrupt + extra + '; os.kill(os.getpid(),9)')
     result = subprocess.run(['/bin/bash', '-ceu', script, 'test', owner, str(port),
                              str(not remove).lower(), str(remove).lower()],
                             text=True, capture_output=True, timeout=15)
@@ -62,6 +63,9 @@ assert ufw('status').strip() == 'Status: inactive'
 deploy(expected='disabled')
 assert not ledger.exists()
 ufw('--force', 'enable')
+deploy(port=5099, interrupt='backend.set_rule(target)')
+assert not record() and '5099/tcp' not in ufw('status')
+print('PASS first IPv4 rule compensated after SIGKILL')
 ufw('allow', '5101/tcp', 'comment', 'RelaxKonOS')
 ufw('deny', '5102/tcp', 'comment', 'operator')
 before = native()
@@ -123,11 +127,26 @@ deploy(remove=True)
 assert native() == before and not record()
 print('PASS drift blocks batch before mutation, unsafe or missing receipt grants no ownership')
 
-deploy(port=5300, interrupt='backend.set_rule(target)')
-assert record()['5300']['phase'] == 'adding'
 before = native()
-assert ufw('status').count('5300/tcp') == 1
-deploy(port=5300, refused=True)
+deploy(port=5300, interrupt='backend.set_rule(target)')
+assert '5300' not in record() and native() == before
+assert '5300/tcp' not in ufw('status')
+print('PASS independent compensation of interrupted IPv4 allow')
+deploy(port=5400)
+ufw('allow', '5401/tcp', 'comment', 'after')
+before = native()
+original = ledger.read_bytes()
+deploy(remove=True, interrupt='backend.set_rule(target)')
+assert native() == before and ledger.read_bytes() == original
+assert ufw('status').count('5400/tcp') == 2
+print('PASS independent restoration of interrupted removal in original position')
+
+deploy(port=5600, interrupt='backend.set_rule(target)', drift=True)
+state = ufw('status')
+assert state.count('5600/tcp') == 1 and state.count('5601/tcp') == 1
+assert record()['5600']['phase'] == 'adding'
+before = native()
+deploy(port=5600, refused=True)
 deploy(remove=True, refused=True)
-assert native() == before and record()['5300']['phase'] == 'adding'
-print('PASS partial dual-stack write retained for review')
+assert native() == before
+print('PASS independent recovery refuses unexpected native state, retry remains blocked')

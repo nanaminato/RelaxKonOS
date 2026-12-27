@@ -182,14 +182,96 @@ def manage_ufw():
         if item: require(item['revision']==observed)
         return observed
 
+    def state(backend):
+        # Read both ordered UFW lists and both kernel chains. No paths or raw commands in the receipt.
+        families=[]
+        for v6 in (False,True):
+            rows=backend.get_rules_ipv6() if v6 else backend.get_rules_ipv4()
+            for row in rows: row.normalize()
+            chain='ufw6-user-input' if v6 else 'ufw-user-input'
+            lines=run('ip6tables' if v6 else 'iptables','-S',chain).stdout.splitlines()
+            families.append(([(str(row),row.get_comment()) for row in rows],lines))
+        return families,backend.get_status(verbose=True).split('\n\n',1)[0].strip()
+
+    def compensate(key,item,deleting,prior):
+        # A killed writer releases the POSIX lock. Reacquire it before trusting any evidence.
+        recovery_lock=create_lock(lockfile='/run/ufw.lock')
+        try:
+            require(load()==entries)
+            current=snapshot()
+            require(current.use_ipv6())
+            observed=state(current)
+            if observed!=prior:
+                # Only the exact intermediate state after v4 permits compensation. A complete
+                # two-family operation is reconciled on the next explicit request.
+                marker='RelaxKonOS-'+item['witness']
+                desired=rule(key,False,marker)
+                (rules,lines),v6=prior[0]
+                expected_rules,expected_lines=rules.copy(),lines.copy()
+                target=(str(desired),marker)
+                kernel=f'-A ufw-user-input -p tcp -m tcp --dport {key} -j ACCEPT'
+                if deleting:
+                    position=rules.index(target)+1
+                    expected_rules.remove(target)
+                    expected_lines.remove(kernel)
+                    if position<len(rules): desired.set_position(position)
+                else:
+                    expected_rules.append(target)
+                    expected_lines.append(kernel)
+                    desired.remove=True
+                require(observed==([(expected_rules,expected_lines),v6],prior[1]))
+                current.set_rule(desired)
+                current=snapshot()
+            require(inspect(current,key,item)==(item['revision'] if deleting else None))
+            require(state(current)==prior)
+            if deleting: item['phase']='held'
+            else: del entries[key]
+            save()
+        finally:
+            release_lock(recovery_lock)
+
+    def watch(key,item,deleting,before):
+        # A separate session survives loss of the launching shell. The child can only
+        # compensate the in-memory plan. It accepts no commands or paths over the pipe.
+        prior=state(before)
+        reader,writer=os.pipe()
+        ready,signal_ready=os.pipe()
+        pid=os.fork()
+        if pid==0:
+            try:
+                os.close(writer)
+                os.close(ready)
+                os.setsid()
+                lock.close()
+                os.write(signal_ready,b'1')
+                os.close(signal_ready)
+                if not os.read(reader,1):
+                    compensate(key,item,deleting,prior)
+                os._exit(0)
+            except BaseException:
+                os._exit(1)  # keep the protected pending record for manual inspection
+        os.close(reader)
+        os.close(signal_ready)
+        try:
+            require(os.read(ready,1)==b'1')
+        finally:
+            os.close(ready)
+        return pid,writer
+
     def change(key,item,deleting):
         backend=snapshot()
         require(inspect(backend,key,item)==(item['revision'] if deleting else None))
-        for v6 in ([False,True] if item['dual'] else [False]):
-            target=rule(key,v6,'RelaxKonOS-'+item['witness'])
-            target.remove=deleting
-            backend.set_rule(target)
-        require(inspect(snapshot(),key,item)==(None if deleting else item['revision']))
+        guard=watch(key,item,deleting,backend) if item['dual'] else None
+        try:
+            for v6 in ([False,True] if item['dual'] else [False]):
+                target=rule(key,v6,'RelaxKonOS-'+item['witness'])
+                target.remove=deleting
+                backend.set_rule(target)
+            require(inspect(snapshot(),key,item)==(None if deleting else item['revision']))
+            if guard: os.write(guard[1],b'1')
+        finally:
+            if guard: os.close(guard[1])
+        if guard: require(os.waitpid(guard[0],0)[1]==0)
 
     # Share the native CLI lock, including re-read, both address families and receipt publication.
     lock=create_lock(lockfile='/run/ufw.lock')
