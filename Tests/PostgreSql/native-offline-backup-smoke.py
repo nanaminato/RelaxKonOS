@@ -16,6 +16,8 @@ import time
 import urllib.request
 import uuid
 
+if not __debug__:
+    raise RuntimeError('DB-02 fixture checks require Python assertions')
 assert os.geteuid() == 0 and Path('/etc/relaxkonos-db02-disposable').read_text().strip() == 'DB-02'
 server = Path('/opt/server')
 data = server / 'data'
@@ -36,12 +38,12 @@ def request(kind='PostgreSqlQuery', options=None):
     return json.loads(base64.b64decode(reply['outputBase64']))
 
 
-def configure(enabled):
+def configure(enabled, keep=3):
     state = request()
     assert state['Running'] and state['ConnectionVerified'] and state['PendingOperationId'] is None
     return request('PostgreSqlExecute', {'Confirmed': True, 'Maintenance': {
         'Action': 'ConfigureBackupSchedule', 'InstanceId': state['InstanceId'], 'ExpectedRevision': state['Revision'],
-        'Schedule': {'Enabled': enabled, 'IntervalHours': 1, 'KeepLast': 3, 'AllowDowntime': True}}})
+        'Schedule': {'Enabled': enabled, 'IntervalHours': 1, 'KeepLast': keep, 'AllowDowntime': True}}})
 
 
 def healthy():
@@ -129,20 +131,70 @@ def trial(state, path, digest, major):
     print('PASS exact package, both file sets, checksums, private paths, no TCP, original row and SELECT')
 
 
-def check():
-    assert not healthy() and not data.exists()
+def backup_receipts(native, count, executor):
+    automatic = {b['Id'].upper(): b['ManifestHash'] for b in native['Backups']
+                 if b['Automatic'] and b['RestoreVerified']}
+    assert len(automatic) == count
+    with closing(sqlite3.connect((data/'identity.db').as_uri() + '?mode=ro', uri=True)) as db:
+        rows = db.execute('SELECT OperationId,State,ManifestDigest FROM db_backup_claims').fetchall()
+        assert len(rows) == count and all(state == 'Completed' and automatic[op] == digest
+                                          for op, state, digest in rows)
+        assert db.execute('SELECT InstanceId,OperationId,ExecutorId FROM db_backup_executors').fetchall() == [
+            (native['InstanceId'].upper(), native['BackupSchedule']['LastOperationId'].upper(), executor)]
+    return set(automatic)
+
+
+def interrupt_before_settlement(core, schedule, before):
+    # Kill only our child and only inside the window between two independent durable writes.
+    until = time.monotonic() + 180
+    while time.monotonic() < until:
+        assert core.poll() is None
+        with closing(sqlite3.connect((data/'identity.db').as_uri() + '?mode=ro', uri=True)) as db:
+            pending = db.execute("""SELECT c.OperationId FROM db_backup_claims c
+                JOIN db_backup_executors e ON c.OperationId=e.OperationId AND c.InstanceId=e.InstanceId
+                WHERE c.ScheduleId=? AND c.State='Pending' AND c.ManifestDigest IS NULL
+                AND e.ExecutorId='postgresql.core'""", (schedule.upper(),)).fetchall()
+        if pending:
+            (operation,), = pending
+            assert operation not in before
+            queue = json.loads((data/'installation-operations.json').read_bytes())
+            if any(e['operation']['operationId'].upper() == operation and
+                   e['operation']['service'] == 'PostgreSqlBackupAutomation' and
+                   e['operation']['state'] == 'Succeeded' for e in queue['entries']):
+                core.kill()
+                assert core.wait(timeout=15) == -9
+                with closing(sqlite3.connect((data/'identity.db').as_uri() + '?mode=ro', uri=True)) as db:
+                    assert db.execute("SELECT OperationId FROM db_backup_claims WHERE State='Pending'").fetchall() == pending
+                print('PASS Core stopped after queue success with pending operation', operation, flush=True)
+                return operation
+        time.sleep(.2)
+    raise AssertionError('Did not observe the pending settlement window')
+
+
+def check(handoff=False, interrupt=False):
+    assert not healthy() and data.exists() == interrupt and not data.is_symlink()
     assert not Path('/run/relaxkonos/privileged.sock').exists()
-    subprocess.run(['useradd', '-r', '-U', '-M', account], check=True)
+    if not interrupt:
+        subprocess.run(['useradd', '-r', '-U', '-M', account], check=True)
     user = pwd.getpwnam(account)
-    data.mkdir(mode=0o700)
-    os.chown(data, user.pw_uid, user.pw_gid)
+    if interrupt:
+        assert {p.name for p in Path('/sys/class/net').iterdir()} == {'lo'}
+        assert data.stat().st_uid == user.pw_uid and user.pw_uid != 0
+    else:
+        data.mkdir(mode=0o700)
+        os.chown(data, user.pw_uid, user.pw_gid)
     config = Path('/etc/relaxkonos/privileged-helper.json')
     config.parent.mkdir(mode=0o755, exist_ok=True)
     socket = '/run/relaxkonos/privileged.sock'
-    with config.open('x') as stream:
-        os.fchmod(stream.fileno(), 0o600)
-        json.dump(dict(socketPath=socket, socketGroupId=user.pw_gid, allowedUids=[user.pw_uid],
-                       maximumConcurrentRequests=8), stream)
+    helper_config = dict(socketPath=socket, socketGroupId=user.pw_gid, allowedUids=[user.pw_uid],
+                         maximumConcurrentRequests=8)
+    if interrupt:
+        assert not config.is_symlink() and config.stat().st_uid == 0 and config.stat().st_mode & 0o777 == 0o600
+        assert json.loads(config.read_text()) == helper_config
+    else:
+        with config.open('x') as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            json.dump(helper_config, stream)
     Path(socket).parent.mkdir(mode=0o750, exist_ok=True)
     environment = dict(PATH=os.environ['PATH'], HOME=str(data), DOTNET_ENVIRONMENT='Production',
         Server__Mode='system', Identity__LinuxPamTransport='helper', Privileges__Backend='helper',
@@ -167,18 +219,21 @@ def check():
         stop(process)
         raise RuntimeError('Core readiness failed')
 
-    def once(expected, code=0):
+    def once(expected, code=0, transfer=None):
         result = subprocess.run([executable, 'postgresql-backup-once'], env=environment, **settings,
                                 stdout=subprocess.PIPE, stderr=log, timeout=180)
         log.write(result.stdout)
         assert result.returncode == code and expected.encode() in result.stdout.splitlines(), (expected, result.returncode)
-        print('PASS', expected, flush=True)
+        markers = [line for line in result.stdout.splitlines() if line.startswith(b'database.backup_handoff_')]
+        assert markers == ([transfer.encode()] if transfer else [])
+        print('PASS', expected, transfer or '', flush=True)
 
     core = None
     granted = False
     initial = request()
     assert not (initial.get('BackupSchedule') or {}).get('Enabled')
-    with open('/var/log/db07-acceptance.log', 'xb', buffering=0) as log:
+    log_file = '/var/log/db07-interrupt.log' if interrupt else '/var/log/db07-acceptance.log'
+    with open(log_file, 'xb', buffering=0) as log:
         os.fchmod(log.fileno(), 0o600)
         daemon = subprocess.Popen([helper, '--linux-service', '--config', config], stdout=log, stderr=log)
         try:
@@ -187,6 +242,30 @@ def check():
                     break
                 time.sleep(.1)
             assert Path(socket).is_socket()
+            if interrupt:
+                assert initial['Running'] and initial['ConnectionVerified'] and not initial['PendingOperationId']
+                assert initial['BackupSchedule']['Enabled'] is False
+                assert sql(initial, 'SELECT value FROM db07_offline_sample;') == '99'
+                before = backup_receipts(initial, 3, 'postgresql.offline')
+                granted = True
+                policy = configure(True, keep=4)['BackupSchedule']
+                core = start_core()
+                operation = interrupt_before_settlement(core, policy['Id'], before)
+                assert not healthy()
+                committed = request()
+                assert committed['BackupSchedule']['LastOperationId'].upper() == operation
+                assert committed['BackupSchedule']['LastOutcome'] == 'database.backup_schedule_verified'
+                for _ in range(2):
+                    once('database.backup_not_due')
+                    after = request()
+                    assert after['Revision'] == committed['Revision'] and after['Backups'] == committed['Backups']
+                    assert backup_receipts(after, 4, 'postgresql.core') == before | {operation}
+                core = start_core()
+                once('database.backup_owner_busy')
+                assert backup_receipts(request(), 4, 'postgresql.core') == before | {operation}
+                assert Path(log.name).read_bytes().splitlines().count(b'database.backup_handoff_core') == 1
+                print('PASS offline settlement after Core termination, no new claim or owner change on replay and restart')
+                return
             core = start_core()
             once('database.backup_owner_busy')
             stop(core)
@@ -236,8 +315,51 @@ def check():
             with sqlite3.connect('file:' + str(data/'identity.db') + '?mode=ro', uri=True) as db:
                 row = db.execute('select OperationId, State, ManifestDigest from db_backup_claims').fetchall()
                 assert row == [(policy['LastOperationId'].upper(), 'Completed', copies[0]['ManifestHash'])]
+                assert db.execute('SELECT InstanceId,OperationId,ExecutorId FROM db_backup_executors').fetchall() == [
+                    (source, row[0][0], 'postgresql.offline')]
             assert request()['Revision'] == after['Revision']
             print('PASS Helper manifest matches reopened SQLite claim, verified restart and no duplicate')
+            if handoff:
+                def verify_owner(expected, executor, count):
+                    native = request()
+                    latest = native['BackupSchedule']
+                    assert latest['Id'] == expected['Id'] and latest['NextDueAt'] != expected['NextDueAt']
+                    assert latest['LastOutcome'] == 'database.backup_schedule_verified'
+                    assert native['Running'] and native['ConnectionVerified'] and not native['PendingOperationId']
+                    backup_receipts(native, count, executor)
+                    assert sql(native, 'SELECT value FROM db07_offline_sample;') == '99'
+                    print('PASS', executor, 'verified manifests', count, 'last operation', latest['LastOperationId'], flush=True)
+
+                # Replace the authorized policy so each executor gets a real due slot without changing the clock.
+                stop(core)
+                online = configure(True)['BackupSchedule']
+                assert online['Id'] != policy['Id']
+                core = start_core()
+                once('database.backup_owner_busy')
+                until = time.monotonic() + 210
+                while time.monotonic() < until:
+                    assert healthy() and core.poll() is None
+                    with closing(sqlite3.connect(database.replace('mode=rw', 'mode=ro'), uri=True)) as db:
+                        found = db.execute('SELECT State FROM db_backup_claims WHERE ScheduleId=?',
+                                           (online['Id'].upper(),)).fetchall()
+                    if found == [('Completed',)]:
+                        break
+                    assert found in ([], [('Pending',)]), found
+                    time.sleep(1)
+                else:
+                    raise AssertionError('Core failed to complete its scheduled backup')
+                assert Path(log.name).read_bytes().splitlines().count(b'database.backup_handoff_core') == 1
+                verify_owner(online, 'postgresql.core', 2)
+                stop(core)
+                offline = configure(True)['BackupSchedule']
+                assert offline['Id'] != online['Id']
+                once('database.backup_verified', transfer='database.backup_handoff_offline')
+                once('database.backup_not_due')
+                verify_owner(offline, 'postgresql.offline', 3)
+                core = start_core()
+                once('database.backup_owner_busy')
+                verify_owner(offline, 'postgresql.offline', 3)
+                print('PASS offline to Core and back, no transfer on replay or restart')
         finally:
             stop(core)
             stop(daemon)
@@ -364,5 +486,5 @@ if __name__ == '__main__':
         trial(identity, Path('/opt/db07-trial') / uuid.UUID(identity['BackupId']).hex, identity['ManifestHash'], 18)
         print('PASS clean root without source, Helper, Core or network')
     else:
-        assert len(sys.argv) == 1
-        check()
+        assert sys.argv[1:] in ([], ['--handoff'], ['--interrupt-after-handoff'])
+        check(handoff=sys.argv[1:] == ['--handoff'], interrupt=sys.argv[1:] == ['--interrupt-after-handoff'])

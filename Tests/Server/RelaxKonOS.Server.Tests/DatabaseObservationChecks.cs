@@ -124,14 +124,16 @@ internal sealed class DatabaseObservationChecks : IDatabaseObservationSource
             }
             var scheduleId = Guid.NewGuid();
             var instanceId = Guid.NewGuid();
-            var dueAt = new DateTimeOffset(2026, 12, 16, 2, 0, 0, TimeSpan.Zero);
+            var dueAt = DateTimeOffset.UtcNow.AddHours(-4);
+            var policy = new PostgreSqlBackupSchedule(scheduleId, true, 1, 3, true, "18", dueAt);
             var op1 = Guid.NewGuid();
             var op2 = Guid.NewGuid();
 
             async Task<bool> RaceClaim(Guid opId)
             {
                 await using var ctx = new RelaxKonOsDbContext(options);
-                return new PostgreSqlBackupClaimLedger(ctx).TryClaim(scheduleId, instanceId, dueAt, opId);
+                return PostgreSqlBackupHandoff.Reserve(ctx, instanceId, policy, opId, opId == op2,
+                    TimeProvider.System, default);
             }
 
             var race = await Task.WhenAll(Task.Run(() => RaceClaim(op1)), Task.Run(() => RaceClaim(op2)));
@@ -142,6 +144,11 @@ internal sealed class DatabaseObservationChecks : IDatabaseObservationSource
             await using (var reopened = new RelaxKonOsDbContext(options))
             {
                 var ledger = new PostgreSqlBackupClaimLedger(reopened);
+                var executor = winner == op2 ? "postgresql.offline" : "postgresql.core";
+                if (!await reopened.Database.SqlQuery<int>($"""
+                    SELECT 1 AS Value FROM db_backup_executors
+                    WHERE InstanceId={instanceId} AND OperationId={winner} AND ExecutorId={executor}
+                    """).AnyAsync()) throw new Exception("Executor and claimed operation diverged");
                 var pending = await ledger.InspectSlotAsync(scheduleId, instanceId, dueAt, default);
                 if (pending is not { State: "Pending" } || pending.OperationId != winner ||
                     ledger.TryClaim(scheduleId, instanceId, dueAt, Guid.NewGuid()) ||
@@ -175,12 +182,18 @@ internal sealed class DatabaseObservationChecks : IDatabaseObservationSource
                 async Task<bool> NextSlot(int hours)
                 {
                     await using var db = new RelaxKonOsDbContext(options);
-                    return new PostgreSqlBackupClaimLedger(db).TryClaim(scheduleId, instanceId,
-                        dueAt.AddHours(hours), Guid.NewGuid());
+                    return PostgreSqlBackupHandoff.Reserve(db, instanceId, policy with { NextDueAt = dueAt.AddHours(hours) },
+                        Guid.NewGuid(), hours == 2, TimeProvider.System, default);
                 }
                 var attempts = await Task.WhenAll(Task.Run(() => NextSlot(1)), Task.Run(() => NextSlot(2)));
                 if (attempts.Count(ok => ok) != 1)
                     throw new Exception("Different due times bypassed backup exclusion");
+                var owner = attempts[1] ? "postgresql.offline" : "postgresql.core";
+                if (!await reopened.Database.SqlQuery<int>($"""
+                    SELECT 1 AS Value FROM db_backup_executors e JOIN db_backup_claims c
+                      ON e.InstanceId=c.InstanceId AND e.OperationId=c.OperationId
+                    WHERE c.InstanceId={instanceId} AND c.State='Pending' AND e.ExecutorId={owner}
+                    """).AnyAsync()) throw new Exception("Concurrent handoff lost slot ownership");
             }
         }
         finally
