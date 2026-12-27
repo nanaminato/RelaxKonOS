@@ -11,7 +11,7 @@ test "$(id -u)" = 0
 nspawn=$(realpath -- "$1")
 release=$(realpath -- "$2")
 fixture=${3:-squid}
-[[ $fixture == identity || $fixture == squid || $fixture == nginx || $fixture == samba || $fixture == ufw || $fixture == subscription || $fixture == frp || $fixture == transfer || $fixture == tunnels ]]
+[[ $fixture == docker || $fixture == identity || $fixture == squid || $fixture == nginx || $fixture == samba || $fixture == ufw || $fixture == subscription || $fixture == frp || $fixture == transfer || $fixture == tunnels ]]
 test -x "$nspawn"
 test -x "$release/server/RelaxKonOS.Server"
 test -x "$release/privileged-helper/RelaxKonOS.PrivilegedHelper"
@@ -39,6 +39,34 @@ cp "$(dirname "$0")/squid-systemd-live.py" "$root/opt/"
 if [[ $fixture == identity ]]; then
     install -d -o 1101 -g 1101 -m 0700 "$root"/{etc/relaxkonos/proxy,var/lib/relaxkonos/proxy,var/log/relaxkonos/proxy}
     cp "$(dirname "$0")/identity-systemd-live.py" "$root/opt/"
+fi
+if [[ $fixture == docker ]]; then
+    test -x /usr/bin/dockerd
+    test -x /usr/bin/containerd
+    test -x /usr/bin/docker
+    cp "$(dirname "$0")/docker-alert-systemd-live.py" "$root/opt/"
+    printf 'docker:x:1102:\n' >>"$root/etc/group"
+    cat >"$root/etc/systemd/system/docker.socket" <<'UNIT'
+[Unit]
+DefaultDependencies=no
+[Socket]
+ListenStream=/run/docker.sock
+SocketMode=0660
+SocketGroup=docker
+UNIT
+    # Private boot only. The daemon owns its own containerd and vfs storage.
+    cat >"$root/etc/systemd/system/docker.service" <<'UNIT'
+[Unit]
+DefaultDependencies=no
+Requires=docker.socket
+After=docker.socket
+[Service]
+Type=notify
+ExecStart=/usr/bin/dockerd -H fd:// --storage-driver=vfs --exec-opt native.cgroupdriver=cgroupfs --bridge=none --iptables=false --ip6tables=false --ip-forward=false --ip-masq=false
+StandardOutput=append:/opt/dockerd.log
+StandardError=inherit
+Delegate=yes
+UNIT
 fi
 payload=$release
 # Optional candidate ZIP and digest for subscription checks. Keep the installed
@@ -252,7 +280,7 @@ StandardError=inherit
 UNIT
 # Start only our fixture. The distribution squid.service is started inside the private boot.
 deadline=160
-if [[ $fixture == ufw ]]; then deadline=260; fi
+if [[ $fixture == ufw || $fixture == docker ]]; then deadline=260; fi
 if [[ $fixture == nginx ]]; then deadline=260; fi
 if [[ ( -n $clients && $fixture != tunnels ) || ( $fixture == nginx && ${4:-} == certificate ) ]]; then deadline=450; fi
 if ! timeout -k 10 "$deadline" "$nspawn" --quiet --settings=no --machine="rk-squid-$RANDOM-$$" \
