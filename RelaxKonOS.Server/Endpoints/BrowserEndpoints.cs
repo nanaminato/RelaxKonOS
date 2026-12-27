@@ -13,6 +13,8 @@ namespace RelaxKonOS.Server.Endpoints;
 /// 数据按 JWT sub claim 限定到当前用户。错误统一返回 RFC 7807 ProblemDetails（type URI 作错误码）。</summary>
 public static class BrowserEndpoints
 {
+    internal const string ReadPolicy = "BrowserRead";
+    internal const string ManagePolicy = "BrowserManage";
     private const string ProblemBase = "https://relaxkonos.app/problems/";
     private static readonly Lock[] HistoryLocks = Enumerable.Range(0, 64).Select(_ => new Lock()).ToArray();
     private static Lock HistoryLock(Guid user) => HistoryLocks[user.GetHashCode() & 63];
@@ -26,7 +28,7 @@ public static class BrowserEndpoints
             try { return Results.Ok(ReadSettings(registry, workspace)); }
             catch (InvalidDataException) { return Results.Problem(statusCode: 409, title: "settings.invalid_document"); }
         })
-        .RequireAuthorization()
+        .RequireAuthorization(ReadPolicy)
         .WithTags("Browser");
 
         app.MapPut(BrowserApiRoutes.Settings, (BrowserSettingsDto request, ClaimsPrincipal principal, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
@@ -40,7 +42,7 @@ public static class BrowserEndpoints
                 WorkspaceConfigurationRegistry.Write(registry, workspace, WorkspaceConfigurationRegistry.BrowserPath, settings, workspace.UserId.ToString("D"));
             return Results.Ok(settings);
         })
-        .RequireAuthorization()
+        .RequireAuthorization(ManagePolicy)
         .WithTags("Browser");
 
         // ── bookmarks ──
@@ -62,7 +64,7 @@ public static class BrowserEndpoints
                 BrowserStateBoundary.BookmarkDomain, scope.HostId, scope.SubjectId, 0, scope.Key, payload));
             return data.Length <= BrowserBackup.MaximumBytes ? Results.Ok(new BrowserBackup(data))
                 : Results.Problem(statusCode: 413, title: "BackupTooLarge");
-        }).RequireAuthorization().WithTags("Browser");
+        }).RequireAuthorization(ManagePolicy).WithTags("Browser");
 
         app.MapPost(BrowserApiRoutes.Restore, (BrowserBackup request, ClaimsPrincipal principal,
             IBrowserRepository repo, IUserRepository users, IConfiguration config) =>
@@ -87,12 +89,12 @@ public static class BrowserEndpoints
             var entries = payload.Bookmarks;
             var added = repo.MergeBookmarks(id, entries.Select(b => new CreateBookmarkRequest(b.Title, b.Url)).ToArray());
             return Results.Ok(new BrowserRestoreResult(added, entries.Count - added));
-        }).WithMetadata(new RequestSizeLimitAttribute(6 * 1024 * 1024)).RequireAuthorization().WithTags("Browser");
+        }).WithMetadata(new RequestSizeLimitAttribute(6 * 1024 * 1024)).RequireAuthorization(ManagePolicy).WithTags("Browser");
 
         // GET bookmarks — bounded, ordered pages; optional exact URL lookup
         app.MapGet(BrowserApiRoutes.Bookmarks, (int? offset, int? limit, string? url, ClaimsPrincipal principal, IBrowserRepository repo) =>
             Results.Ok(repo.ListBookmarks(GetUserId(principal), offset ?? 0, limit ?? BrowserQueryLimits.DefaultPageSize, url).Select(b => b.ToDto())))
-           .RequireAuthorization()
+           .RequireAuthorization(ReadPolicy)
            .WithTags("Browser");
 
         // POST bookmarks — 新增（同 URL 则更新 Title）
@@ -103,7 +105,7 @@ public static class BrowserEndpoints
             var bm = repo.UpsertBookmark(GetUserId(principal), req.Title, req.Url);
             return Results.Created($"/{RelaxKonOS.Protocol.Common.RelaxKonOsEndpoints.ApiVersionPrefix}/browser/bookmarks/{bm.Id}", bm.ToDto());
         })
-        .RequireAuthorization()
+        .RequireAuthorization(ManagePolicy)
         .WithTags("Browser");
 
         // DELETE bookmarks/{id} — 删除单条
@@ -113,7 +115,7 @@ public static class BrowserEndpoints
                 ? Results.NoContent()
                 : Problem(404, "not-found", $"No bookmark with id={id} (or it belongs to another user).");
         })
-        .RequireAuthorization()
+        .RequireAuthorization(ManagePolicy)
         .WithTags("Browser");
 
         // DELETE bookmarks — 清空当前用户全部书签
@@ -122,7 +124,7 @@ public static class BrowserEndpoints
             var n = repo.ClearBookmarks(GetUserId(principal));
             return Results.Ok(new { removed = n });
         })
-        .RequireAuthorization()
+        .RequireAuthorization(ManagePolicy)
         .WithTags("Browser");
 
         // ── history ──
@@ -132,7 +134,7 @@ public static class BrowserEndpoints
         {
             return Results.Ok(repo.ListHistory(GetUserId(principal), offset ?? 0, limit ?? BrowserQueryLimits.DefaultPageSize).Select(h => h.ToDto()));
         })
-        .RequireAuthorization()
+        .RequireAuthorization(ReadPolicy)
         .WithTags("Browser");
 
         // POST history — 记录一次访问（同 URL 则 VisitCount++）
@@ -156,7 +158,7 @@ public static class BrowserEndpoints
                 return Results.Created($"/{RelaxKonOS.Protocol.Common.RelaxKonOsEndpoints.ApiVersionPrefix}/browser/history/{h.Id}", h.ToDto());
             }
         })
-        .RequireAuthorization()
+        .RequireAuthorization(ManagePolicy)
         .WithTags("Browser");
 
         // DELETE history/{id} — 删除单条
@@ -166,7 +168,7 @@ public static class BrowserEndpoints
                 ? Results.NoContent()
                 : Problem(404, "not-found", $"No history entry with id={id} (or it belongs to another user).");
         })
-        .RequireAuthorization()
+        .RequireAuthorization(ManagePolicy)
         .WithTags("Browser");
 
         // DELETE history — 清空当前用户全部历史记录
@@ -175,7 +177,7 @@ public static class BrowserEndpoints
             var n = repo.ClearHistory(GetUserId(principal));
             return Results.Ok(new { removed = n });
         })
-        .RequireAuthorization()
+        .RequireAuthorization(ManagePolicy)
         .WithTags("Browser");
 
         return app;

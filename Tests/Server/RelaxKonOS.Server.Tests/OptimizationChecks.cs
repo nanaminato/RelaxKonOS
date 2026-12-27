@@ -229,15 +229,19 @@ internal static class OptimizationChecks
             ValidateIssuer = false, ValidateAudience = false, ValidateIssuerSigningKey = true,
             IssuerSigningKey = key, ValidateLifetime = true
         });
-        builder.Services.AddAuthorization();
+        var current = true;
+        var control = true;
+        builder.Services.AddAuthorization(options =>
+            RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(
+                options, (_, write) => current && (!write || control)));
         await using var app = builder.Build();
         app.UseAuthentication(); app.UseAuthorization(); app.MapBrowserEndpoints();
         await app.StartAsync();
         using var http = new HttpClient { BaseAddress = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single()) };
         using (var unauthorized = await http.GetAsync(BrowserApiRoutes.Bookmarks))
             TestAssert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode, "Browser collections require authentication");
-        string Token(Guid user) => new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
-            claims: [new Claim(JwtRegisteredClaimNames.Sub, user.ToString("D"))], expires: DateTime.UtcNow.AddMinutes(5),
+        string Token(Guid user, string role = "controller") => new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
+            claims: [new Claim(JwtRegisteredClaimNames.Sub, user.ToString("D")), new Claim("role", role)], expires: DateTime.UtcNow.AddMinutes(5),
             signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256)));
         http.DefaultRequestHeaders.Authorization = new("Bearer", Token(owner));
         var first = await http.GetFromJsonAsync<BookmarkDto[]>(BrowserApiRoutes.Bookmarks);
@@ -274,6 +278,40 @@ internal static class OptimizationChecks
         TestAssert.Equal(new BrowserRestoreResult(549, 0), (await recovered.Content.ReadFromJsonAsync<BrowserRestoreResult>())!, "Restore spans multiple pages");
         using var replay = await http.PostAsJsonAsync(BrowserApiRoutes.Restore, file);
         TestAssert.Equal(new BrowserRestoreResult(0, 549), (await replay.Content.ReadFromJsonAsync<BrowserRestoreResult>())!, "Repeat restore preserves existing entries");
+        async Task CheckObserverAsync()
+        {
+            foreach (var route in new[] { BrowserApiRoutes.Bookmarks, BrowserApiRoutes.Settings, BrowserApiRoutes.History })
+            {
+                using var read = await http.GetAsync(route);
+                TestAssert.Equal(HttpStatusCode.OK, read.StatusCode, "Observer read denied: " + route);
+            }
+            foreach (var (method, route) in new[]
+            {
+                (HttpMethod.Put, BrowserApiRoutes.Settings),
+                (HttpMethod.Post, BrowserApiRoutes.Backup), (HttpMethod.Post, BrowserApiRoutes.Restore),
+                (HttpMethod.Post, BrowserApiRoutes.BookmarksCreate), (HttpMethod.Delete, BrowserApiRoutes.BookmarksClear),
+                (HttpMethod.Delete, BrowserApiRoutes.Bookmarks + "/" + first[0].Id),
+                (HttpMethod.Post, BrowserApiRoutes.HistoryCreate), (HttpMethod.Delete, BrowserApiRoutes.HistoryClear),
+                (HttpMethod.Delete, BrowserApiRoutes.History + "/" + Guid.NewGuid())
+            })
+            {
+                using var request = new HttpRequestMessage(method, route);
+                using var response = await http.SendAsync(request);
+                TestAssert.Equal(HttpStatusCode.Forbidden, response.StatusCode, $"Observer admitted to {method} {route}");
+            }
+        }
+        control = false;
+        await CheckObserverAsync();
+        current = false;
+        foreach (var route in new[] { BrowserApiRoutes.Bookmarks, BrowserApiRoutes.Settings, BrowserApiRoutes.History })
+        {
+            using var read = await http.GetAsync(route);
+            TestAssert.Equal(HttpStatusCode.Forbidden, read.StatusCode, "Revoked session retained " + route);
+        }
+        current = control = true;
+        http.DefaultRequestHeaders.Authorization = new("Bearer", Token(owner, "observer"));
+        await CheckObserverAsync();
+        http.DefaultRequestHeaders.Authorization = new("Bearer", Token(owner));
         File.Delete(recoveryFile);
         using var missing = await http.PostAsync(BrowserApiRoutes.Backup, null);
         TestAssert.True(missing.StatusCode == HttpStatusCode.Conflict && !File.Exists(recoveryFile), "Lost recovery key is not replaced");

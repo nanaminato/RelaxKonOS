@@ -376,6 +376,18 @@ if restoring:
     assert peer_route != first_route and api(peer_route)["rootPath"] == str(folder)
     token = first_token
     check_control(403)
+    assert api(bookmarks) == restored and not api(history)
+    api("browser/settings", "PUT", api("browser/settings"), 403)
+    api(bookmarks, "POST", example, 403)
+    api(bookmarks + "/" + restored[0]["id"], "DELETE", expected=403)
+    api(bookmarks, "DELETE", expected=403)
+    api(bookmarks + "/backup", "POST", expected=403)
+    api(bookmarks + "/restore", "POST", saved, 403)
+    api(history, "POST", example, 403)
+    api(history + "/" + str(uuid.uuid4()), "DELETE", expected=403)
+    api(history, "DELETE", expected=403)
+    assert api(bookmarks) == restored and not api(history)
+    print("PASS previous controller retained three browser reads and lost nine management actions", flush=True)
     api(peer_route, expected=404)
     assert api(first_route)["rootPath"] == str(folder)
     print("PASS takeover preserves authorized reads, denies former control and isolates Git references", flush=True)
@@ -394,6 +406,9 @@ if restoring:
     check_control(403)
     api("auth/logout", "POST", dict(refreshToken=second["tokens"]["refreshToken"]), expected=204)
     api(alerts, expected=403)
+    for route in ("browser/settings", bookmarks, history):
+        api(route, expected=403)
+    print("PASS browser session revocation also blocks settings, bookmarks and history", flush=True)
     if workload_file.exists():
         api("guardian/status", expected=403)
         api("guardian/workloads", expected=403)

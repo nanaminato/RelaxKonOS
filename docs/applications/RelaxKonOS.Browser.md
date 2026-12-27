@@ -15,7 +15,7 @@ RemoteBrowser 只负责网页导航、展示以及书签、历史和主页等浏
 - 网页请求由运行 Client 的设备直接发出；Server 不代理网页流量。
 - 浏览器不创建、更新或停止 SSH 隧道，也不会在导航到 `localhost` 或 `127.0.0.1` 时自动转发。此类地址按用户输入直接加载。
 - 本机 SSH 隧道由独立的 [Port Forwarding](./RelaxKonOS.PortForwarding.md) 应用显式管理；其设置和活动隧道不参与同步。
-- Server 仅保存书签、历史和 `BrowserSettings`，所有浏览器 API 都以 JWT `sub` 隔离用户数据。
+- Server 仅保存书签、历史和 `BrowserSettings`，所有浏览器 API 都以 JWT `sub` 隔离用户数据。每次请求按令牌角色和当前工作区会话同时授权。观察端能读取同一用户的设置、书签和历史。修改、删除、清空、备份和恢复均要求当前控制端。注销后旧会话不再可读。
 
 ## 客户端
 
