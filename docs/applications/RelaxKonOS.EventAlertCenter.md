@@ -194,7 +194,11 @@ Server 的 `GuardianAvailabilityMonitor` 对已启用且配置私有 IPC 的 Age
 
 ### 8.4 Docker
 
-在 Docker capability 启用且运行时已安装时，`DockerAvailabilityMonitor` 以有限间隔调用现有状态服务。只对可用→不可用、不可用→可用和持续超过配置窗口的异常发布事件；必须有指数退避，不能每次轮询都新增告警。用户或部署路径的失败由 Docker 适配器直接发布结构化操作信号。Docker CLI 输出、镜像名、容器名、挂载路径、命令行和 registry 凭据不得进入中心。
+Linux 系统版在 Docker 管理模块、Docker 能力和事件中心同时启用时注册 [DockerAvailabilityMonitor](../../RelaxKonOS.Server/EventAlerts/DockerAvailabilityMonitor.cs)。Core 使用安装实例的 Observability.InstanceId 和现有 Helper 的 systemd 只读观察。仅检查本地 /usr/bin/dockerd，不打开 Docker 套接字，也不执行 CLI 或容器操作。本检查验证服务进程状态，不能证明 Engine API 可响应。
+
+EventAlerts.DockerSampleSeconds 默认 15 秒，可设 5 至 60 秒。连续两次确认运行后才建立持久基线。连续停止次数达到 EventAlerts.DockerStoppedSamples（默认 3，可设 2 至 10）时生成一条告警，连续两次运行后恢复。持续停止或状态未知时轮询间隔倍增，最长 300 秒。运行时缺失、Helper 忙碌、状态转换中及无法确认的单元（含 failed 状态）均作为未知，中断连续计数。停机与恢复分别在写入事件的事务中更新 Docker 专属检查点。重新启动 Core 后按当前事实重新采样，已记录的状态不会重复发布。
+
+该路径不收集完全发生在 Core 停服期间的短暂故障。Windows Docker Desktop、远端 Engine、用户及部署操作失败的完整接入仍待完成。CLI 输出、镜像名、容器名、挂载路径、命令行和 registry 凭据不得进入中心。
 
 ### 8.5 隧道
 

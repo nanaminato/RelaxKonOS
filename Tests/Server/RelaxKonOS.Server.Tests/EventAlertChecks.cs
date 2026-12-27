@@ -363,6 +363,38 @@ internal static class EventAlertChecks
             "Two confirmed heartbeats did not resolve exactly one Agent outage.");
         Console.WriteLine("PASS Guardian availability baseline, transient IPC failures, restart during outage and stable recovery.");
 
+        var dockerOptions = new EventAlertsOptions { DatabasePath = "guardian-heartbeat.db", DockerSampleSeconds = 5 };
+        DockerAvailabilityMonitor DockerMonitor() => new(HeartbeatStore(), dockerOptions,
+            new() { InstanceId = resourceId.ToString() }, new RecordingDockerEngineHostController(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<DockerAvailabilityMonitor>.Instance);
+        var docker = DockerMonitor();
+        async Task<double> DockerSamples(params bool?[] values)
+        {
+            var delay = TimeSpan.Zero;
+            foreach (var value in values) delay = await docker.ObserveAsync(resourceId, value, default);
+            return delay.TotalSeconds;
+        }
+        async Task<int> DockerEvents() => (await HeartbeatStore().ListEventsAsync(10, null,
+            "docker.engine_unavailable", null, null, default)).Items.Count;
+        // Same instance as the Agent above. Its healthy checkpoint must not enable Docker incidents.
+        await DockerSamples(false, false, false, true, true, false, false, null, false, false);
+        TestAssert.Assert(await DockerEvents() == 0, "An unverified or interrupted sample caused a Docker outage.");
+        TestAssert.Assert(await DockerSamples(false) == 10 && await DockerSamples(false) == 20 &&
+            await DockerSamples(null, null, null, null, null) == 300 && await DockerSamples(true) == 5,
+            "Docker retries did not back off, cap or reset.");
+        docker = DockerMonitor();
+        await DockerSamples(false, false, false, true, null, true);
+        TestAssert.Assert(await DockerEvents() == 1, "Docker outage duplicated or cleared before stable recovery.");
+        await DockerSamples(true, true);
+        var incident = (await HeartbeatStore().ListAlertsAsync(10, null, null, null, default)).Items
+            .Single(row => row.Type == "docker.engine_unavailable");
+        TestAssert.Assert(await DockerEvents() == 2 && incident is { OccurrenceCount: 1, Status: OperationalAlertStatus.Resolved },
+            "Stable Docker recovery was not recorded exactly once.");
+        docker = DockerMonitor();
+        await DockerSamples(false, false, false);
+        TestAssert.Assert(await DockerEvents() == 3, "A new outage after Core restart was missed.");
+        Console.WriteLine("PASS Docker service baseline, unknown observations, retry cap, restart and recovery.");
+
         await publisher.PublishAsync(new("deployment-failure-1", "deployment.operation_failed", resourceId, correlationId,
             "deployment.build_failed", Evidence: "token=should-not-be-visible"));
         var first = await store.ListAlertsAsync(10, null, null, null, CancellationToken.None);

@@ -33,27 +33,28 @@ public sealed class EventAlertStore
         Guid CorrelationId, string ProblemCode, Guid? OperationId, EventAlertSeverity Severity, string? Evidence,
         bool IsRecovery, DateTimeOffset OccurredAt);
 
-    // An enabled configuration alone is not proof of an installed Agent. Persist
+    // Configuration alone does not prove a local service has ever run. Persist
     // the first successful heartbeat, then change state only with the alert.
-    private static async Task<bool> ChangeAgentAvailabilityAsync(SqliteConnection db, SqliteTransaction transaction,
+    private static async Task<bool> ChangeAvailabilityAsync(SqliteConnection db, SqliteTransaction transaction, string source,
         AppendRequest request, CancellationToken ct)
     {
         await using var command = db.CreateCommand();
         command.Transaction = transaction;
+        command.Parameters.AddWithValue("$source", source);
         command.Parameters.AddWithValue("$id", request.ResourceId.ToString("N"));
         command.Parameters.AddWithValue("$time", Time(request.OccurredAt));
         if (request.IsRecovery)
         {
             command.CommandText = """
                 INSERT OR IGNORE INTO event_source_checkpoints(source_name,source_instance_id,sequence,updated_at)
-                VALUES('guardian-heartbeat',$id,0,$time);
+                VALUES($source,$id,0,$time);
                 """;
             await command.ExecuteNonQueryAsync(ct);
         }
         // Even sequence numbers mean available, odd numbers mean unavailable.
         command.CommandText = """
             UPDATE event_source_checkpoints SET sequence=sequence+1,updated_at=$time
-            WHERE source_name='guardian-heartbeat' AND source_instance_id=$id
+            WHERE source_name=$source AND source_instance_id=$id
               AND sequence % 2 = $expected AND updated_at <= $time;
             """;
         command.Parameters.AddWithValue("$expected", request.IsRecovery ? 1 : 0);
@@ -68,8 +69,9 @@ public sealed class EventAlertStore
         {
             await using var connection = await OpenAsync(ct);
             await using var transaction = connection.BeginTransaction();
-            if (request.Definition == EventAlertCatalog.GuardianAgentUnavailable &&
-                !await ChangeAgentAvailabilityAsync(connection, transaction, request, ct))
+            var heartbeat = request.Definition == EventAlertCatalog.GuardianAgentUnavailable ? "guardian-heartbeat"
+                : request.Definition == EventAlertCatalog.DockerEngineUnavailable ? "docker-heartbeat" : null;
+            if (heartbeat != null && !await ChangeAvailabilityAsync(connection, transaction, heartbeat, request, ct))
             {
                 await transaction.CommitAsync(ct);
                 return;

@@ -1,6 +1,7 @@
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.Server.Endpoints;
+using RelaxKonOS.Server.EventAlerts;
 using RelaxKonOS.Server.HostMode;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -88,6 +89,10 @@ internal class DockerModule : IServerModule, IServerModuleDeactivationGuard, ISe
         // Engine lifecycle control reuses the same platform split as the proxy configurator: a systemd
         // unit driven through the privileged Helper, or the Docker Desktop CLI.
         builder.Services.AddSingleton<RelaxKonOS.Server.Docker.IDockerEngineHostController, RelaxKonOS.Server.Docker.DockerEngineHostController>();
+        if (OperatingSystem.IsLinux() &&
+            builder.Services.Any(d => d.ImplementationInstance is EventAlertsOptions { Enabled: true }) &&
+            builder.Services.Any(d => d.ImplementationInstance is IServerModeResolver mode && mode.Supports(ServerHostFeature.Docker)))
+            builder.Services.AddHostedService<DockerAvailabilityMonitor>();
         builder.Services.AddSingleton<DockerEngineControlService>(services => new DockerEngineControlService(
             services.GetRequiredService<IDockerEngineHostController>(), services.GetRequiredService<IDockerEngineService>(),
             services.GetRequiredService<ILogger<DockerEngineControlService>>()) { Execution = Execution });
