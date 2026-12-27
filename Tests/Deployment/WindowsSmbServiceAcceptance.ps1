@@ -5,6 +5,7 @@
 param(
     [Parameter(Mandatory)][ValidatePattern('^rki-[0-9a-f]{32}$')][string]$ExpectedInstallationId,
     [switch]$ExerciseManagement,
+    [switch]$CheckNativeWebServer,
     [switch]$ConfirmPurgeAndReinstall,
     [string]$BundlePath,
     [switch]$ConfirmMachineChanges
@@ -48,11 +49,11 @@ if ($ConfirmPurgeAndReinstall) {
     }
 }
 
-function Invoke-FixtureRequest([string]$Route, $Body = $null, [int]$Expected = 200, [string]$Problem = '') {
+function Invoke-FixtureRequest([string]$Route, $Body = $null, [int]$Expected = 200, [string]$Problem = '', [switch]$Delete) {
     $options = @{ Uri="$base/$Route"; Headers=$headers; TimeoutSec=30; NoProxy=$true
         SkipHttpErrorCheck=$true; MaximumRedirection=0 }
     if ($null -ne $Body) {
-        $options.Method = 'Post'
+        $options.Method = if ($Delete) { 'Delete' } else { 'Post' }
         $options.ContentType = 'application/json'
         $options.Body = ConvertTo-Json $Body -Depth 14 -Compress
     }
@@ -69,7 +70,7 @@ function Invoke-FixtureRequest([string]$Route, $Body = $null, [int]$Expected = 2
         if ($reason -cnotmatch '^[a-z0-9._-]{1,90}$') { throw "Missing denial reason at HTTP $Expected." }
         if ($reason -cne $Problem) { throw "Unexpected denial reason $reason." }
     }
-    if ($Expected -eq 200 -and $Route.StartsWith("$smb/") -and
+    if ($Expected -eq 200 -and ($Route.StartsWith("$smb/") -or $Route.StartsWith("webservers/native")) -and
         ($response.Headers['Cache-Control'] -join ',') -notmatch 'no-store') { throw 'Missing cache protection.' }
     if ($Expected -eq 200) { return ConvertFrom-Json -InputObject $json }
 }
@@ -258,7 +259,32 @@ function Assert-DetachedShare {
     }
 }
 
+# Reuse the disposable ordinary account and the verified local listener.
+# Windows system services cannot inspect a different user's Nginx with the Linux Helper.
+function Assert-NativeWebServerBoundary {
+    $native = 'webservers/native'
+    $unknown = "$native/ni_" + ('0' * 64)
+    $inventory = Invoke-FixtureRequest $native
+    $fresh = Invoke-FixtureRequest "$native/discover" @{}
+    foreach ($sample in @($inventory, $fresh)) {
+        if ($sample.summary.outcome -cne 'unavailable' -or $null -eq $sample.items -or
+            $sample.items.Count -ne 0 -or $sample.summary.sources.Count -ne 1 -or
+            $sample.summary.sources[0].issues[0].code -cne 'nginx.inventory_unavailable') {
+            throw 'Expected unavailable native Nginx evidence, without a successful empty inventory.'
+        }
+    }
+    Invoke-FixtureRequest $unknown $null 503
+    Invoke-FixtureRequest "$unknown/sites" $null 503
+    Invoke-FixtureRequest "$native/?path=nginx.conf" $null 400
+    $legacy = 'webservers/retired-check/sites'
+    Invoke-FixtureRequest $legacy $null 404
+    Invoke-FixtureRequest $legacy @{name='retired-check'} 404
+    Invoke-FixtureRequest "$legacy/absent" @{expectedUpdatedAt='2000-01-01T00:00:00Z'} 404 -Delete
+    Write-Output 'PASS WindowsSystem unavailable native Nginx, no-store, instance and sites 503, three retired routes 404.'
+}
+
 function Invoke-ShareChecks([pscredential]$Credential) {
+    if ($CheckNativeWebServer) { Invoke-FixtureRequest 'webservers/native' $null 401 }
     $refresh = Connect-FixtureUser
     $initial = Invoke-FixtureRequest "$smb/shares"
     if ($initial.summary.outcome -ne 'complete' -or $initial.items.Count -ne 0) {
@@ -273,6 +299,7 @@ function Invoke-ShareChecks([pscredential]$Credential) {
     $receipts = [Collections.Generic.List[object]]::new()
     $fixture = New-Item -ItemType Directory -Path $directory
     try {
+        if ($CheckNativeWebServer) { Assert-NativeWebServerBoundary }
         $acl = Get-Acl -LiteralPath $directory
         $acl.SetAccessRuleProtection($true, $false)
         foreach ($id in @($account.SID, [Security.Principal.WindowsIdentity]::GetCurrent().User) | Select-Object -Unique) {
