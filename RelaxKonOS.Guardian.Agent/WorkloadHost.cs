@@ -50,7 +50,7 @@ internal sealed class WorkloadHost(Reservation ticket)
             if (ticket == null || !Guid.TryParseExact(ticket.Run, "N", out _)) return;
             var path = LockPath(ticket.Root, ticket.Run);
             using var handle = File.Open(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
-            await new WorkloadHost(ticket).SuperviseAsync();
+            await new WorkloadHost(ticket).SuperviseAsync(handle);
             handle.Dispose();
             File.Delete(path);
         }
@@ -61,7 +61,7 @@ internal sealed class WorkloadHost(Reservation ticket)
         }
     }
 
-    private async Task SuperviseAsync()
+    private async Task SuperviseAsync(FileStream handle)
     {
         using var shutdown = new CancellationTokenSource();
         using var signal = OperatingSystem.IsLinux() ? PosixSignalRegistration.Create(
@@ -81,6 +81,7 @@ internal sealed class WorkloadHost(Reservation ticket)
         Process? child = null;
         try
         {
+            LinuxUserWorkloadRecovery.BindGroup(ticket, handle);
             if (!shutdown.IsCancellationRequested && WorkloadSupervisor.ValidateStableRunAsIdentity(definition, out _) &&
                 WorkloadSupervisor.CreateStartInfo(definition, out _) is { } start)
                 child = Process.Start(start);

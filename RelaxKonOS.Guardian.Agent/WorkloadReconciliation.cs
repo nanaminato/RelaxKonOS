@@ -29,6 +29,7 @@ internal sealed partial class WorkloadJournal
     internal static string LaunchScope()
     {
         if (OperatingSystem.IsWindows()) return WindowsWorkloadRecovery.LaunchScope.Value;
+        if (LinuxUserWorkloadRecovery.Installed) return LinuxUserWorkloadRecovery.LaunchScope.Value;
         if (!OperatingSystem.IsLinux() || geteuid() != 0) return "";
         try
         {
@@ -76,11 +77,12 @@ internal sealed partial class WorkloadJournal
         }
         else if (args is not ["--inspect-interrupted-workloads"]) return 64;
         if (OperatingSystem.IsWindows() ? !WindowsWorkloadRecovery.Elevated() :
-            !OperatingSystem.IsLinux() || geteuid() != 0) return 77;
+            !OperatingSystem.IsLinux() || (geteuid() != 0 && !LinuxUserWorkloadRecovery.Installed)) return 77;
         try
         {
             var settings = OperatingSystem.IsWindows()
-                ? WindowsWorkloadRecovery.Registration().Settings : InstalledOptions();
+                ? WindowsWorkloadRecovery.Registration().Settings
+                : geteuid() == 0 ? InstalledOptions() : LinuxUserWorkloadRecovery.Registration();
             using var ownership = File.Open(Path.Combine(settings.DataDirectory, ".owner.lock"),
                 FileMode.Open, FileAccess.ReadWrite, FileShare.None);
             var journal = new WorkloadJournal(settings, new(ownership));
@@ -124,12 +126,18 @@ internal sealed partial class WorkloadJournal
     private string StoppedScope()
     {
         if (OperatingSystem.IsWindows()) return WindowsWorkloadRecovery.StoppedScope(options);
+        if (options.UserMode) return LinuxUserWorkloadRecovery.StoppedScope(options);
         RequireStoppedGroup();
         return SystemScope();
     }
 
-    private static void RequireAbsent(int pid)
+    private void RequireAbsent(int pid)
     {
+        if (options.UserMode)
+        {
+            LinuxUserWorkloadRecovery.RequireGone(pid);
+            return;
+        }
         if (OperatingSystem.IsWindows())
         {
             WindowsWorkloadRecovery.RequireAbsent(pid);
@@ -184,6 +192,7 @@ internal sealed partial class WorkloadJournal
                 HolderActive(run)) throw new InvalidDataException();
 
             RequireAbsent(pid);
+            if (options.UserMode) LinuxUserWorkloadRecovery.RequireEmptyGroup(run, key, boot, scope);
             results.Add(new(workload, run, pid, definition.EnabledOnBoot));
         }
         row.Close();
@@ -194,8 +203,10 @@ internal sealed partial class WorkloadJournal
             RequireAbsent(results[0].LauncherPid);
             var at = DateTimeOffset.UtcNow.ToString("O");
             var definition = byId[results[0].Workload];
+            var receiptKey = Key(target, definition);
+            if (options.UserMode) LinuxUserWorkloadRecovery.RequireEmptyGroup(target, receiptKey, boot, scope);
             cmd.Parameters.AddWithValue("$at", at);
-            cmd.Parameters.AddWithValue("$receipt", Proof(Key(target, definition), $"retired:{boot}:{supervisor}:{at}"));
+            cmd.Parameters.AddWithValue("$receipt", Proof(receiptKey, $"retired:{boot}:{supervisor}:{at}"));
             cmd.CommandText = """
                 INSERT INTO retirements(run,workload,boot,supervisor_task,generation,retired_at,proof)
                     SELECT run,workload,boot,task,generation,$at,$receipt

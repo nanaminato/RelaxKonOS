@@ -18,7 +18,7 @@
 
 正常停服请求停止受管负载。仅控制器意外退出且托管进程仍存活时，新控制器可以接回原进程和日志。托管进程也丢失、无法确认是否已启动或账本不可核验时，不会自动再启动、覆盖或删除未决负载。每个活跃负载新增一个托管进程。
 
-启动意图的认证摘要绑定开机标识。Linux 读取 `/proc/sys/kernel/random/boot_id`。Windows 通过 [NtQuerySystemInformation](https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntquerysysteminformation) 读取 [SystemBootEnvironmentInformation](https://ntdoc.m417z.com/system_information_class) 的 [BootIdentifier](https://ntdoc.m417z.com/system_boot_environment_information)。Windows 原生接口不可用、返回长度不符或标识为空时，拒绝领取，避免根据系统时钟估计是否重启。对已越过启动许可阶段的未决记录，仅当原意图认证通过、两次开机标识确实不同且原托管进程没有持锁时，才在接管事务中自动退役旧运行号。按定义决定是否开机启动。旧运行的输出随记录一起清除。Windows 整机非正常断电、Linux 个人版的同次开机人工核查、退避间隔跨进程精确延续仍须单独验证。
+启动意图的认证摘要绑定开机标识。Linux 读取 `/proc/sys/kernel/random/boot_id`。Windows 通过 [NtQuerySystemInformation](https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntquerysysteminformation) 读取 [SystemBootEnvironmentInformation](https://ntdoc.m417z.com/system_information_class) 的 [BootIdentifier](https://ntdoc.m417z.com/system_boot_environment_information)。Windows 原生接口不可用、返回长度不符或标识为空时，拒绝领取，避免根据系统时钟估计是否重启。对已越过启动许可阶段的未决记录，仅当原意图认证通过、两次开机标识确实不同且原托管进程没有持锁时，才在接管事务中自动退役旧运行号。按定义决定是否开机启动。旧运行的输出随记录一起清除。Windows 整机非正常断电、退避间隔跨进程精确延续仍须单独验证。
 
 #### Linux 系统版同次开机人工核查
 
@@ -40,6 +40,28 @@ sudo "$agent" --retire-interrupted-workload "$run" --verified-exit-and-effects
 该命令无需传递密钥。它重新核对安装器登记的环境文件和服务文件摘要、开机标识、进程与控制组命名空间、定义及启动应答。核查失败或运行号已退役时返回 66。成功时在同一事务写入 `workload-runs.db` 的 `retirements` 回执并删除对应运行记录及其日志，保留定义。命令不启动、停止或认领进程。恢复服务前再次检查自动启动选项。尚未报告启动的 `starting` 记录不允许用此命令退役。
 
 277 版采用包含运行环境的应答认证，并在新建运行库中建立退役回执表。不解析旧格式应答，不自动修改旧库。升级前须核清未决工作。缺少回执表时不能执行人工退役。
+
+#### Linux 个人版同次开机人工核查
+
+279 版将每个长期负载的托管进程置于[独立会话和进程组](https://man7.org/linux/man-pages/man2/setsid.2.html)。托管进程在启动子进程前，把组号及其认证摘要写入该运行的 `.run-<运行号>` 锁文件并同步到磁盘。认证范围包括本次运行、定义、开机标识、普通用户 UID、PID 命名空间、安装归属摘要和独立目录的位置与 inode。不能用另一个安装的锁文件填补丢失的证据。
+
+使用原安装用户和独立目录里的程序。默认位置如下，自定义数据根时将第一行替换为实际安装根。即使卸载时保留了 Guardian 且已清空平台数据，也无需重新安装 Server 或提供共享密钥。
+
+```bash
+data="${XDG_DATA_HOME:-$HOME/.local/share}/relaxkonos"
+agent="$data/guardian/program/RelaxKonOS.Guardian.Agent"
+"$agent" --inspect-interrupted-workloads
+```
+
+核查要求能独占控制器锁与原运行锁。独立根目录、状态目录和运行目录必须是当前用户的私有目录（0700），归属文件和密钥必须为同一用户所有的普通单链接文件（0600）。若控制器 PID、原负载 PID 或原进程组仍存在，或不能确证退出，则拒绝结案。使用[信号零检测](https://man7.org/linux/man-pages/man2/kill.2.html)时不会向进程发送信号。运行组号会在退役事务内再次验证。
+
+确认所有脱离进程组的工作都已退出，并核实外部操作及再次启动的影响后，才将检查返回的原运行号赋给 `run` 并执行下列命令。
+
+```bash
+"$agent" --retire-interrupted-workload "$run" --verified-exit-and-effects
+```
+
+命令只对已报告启动且能够证实退出的长期负载结案。不要删除锁文件或重建密钥来解除阻断。成功后会保留定义和退役回执。按原目录重装并启用 Guardian 或重新启动时，开机启动定义会再次运行。该流程不适用于一次性脚本，也不自动认定外部工作已经完成。
 
 #### Windows 系统版同次开机人工核查
 
