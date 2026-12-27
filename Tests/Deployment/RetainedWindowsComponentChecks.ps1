@@ -53,6 +53,37 @@ try {
         throw 'Reinstall lost retained JWT/audit identity.'
     }
     Write-Output 'PASS: Windows payload removal preserves junction data and reinstall identity.'
+
+    # The program tree is gone. A sharing violation during data purge must not
+    # turn this retained installation into a fresh one on the next install.
+    $record = Join-Path $DataRoot 'install-state.json'
+    $identityFile = Join-Path $DataRoot 'deployment/appsettings.host.json'
+    $identityBytes = [IO.File]::ReadAllText($identityFile)
+    [IO.File]::WriteAllText($record, 'retained-record')
+    foreach ($relative in @('zz-busy', 'deployment/zz-busy')) {
+        $busy = Join-Path $DataRoot $relative
+        $lock = [IO.File]::Open($busy, 'CreateNew', 'Write', 'Read')
+        $blocked = $false
+        try {
+            try { Remove-PlatformChildren $DataRoot '' }
+            catch [IO.IOException] {
+                $cause = $_.Exception.GetBaseException()
+                $blocked = ($cause.HResult -band 65535) -eq 32 -and $cause.Message.Contains($busy)
+            }
+            # Only the nested fixture requires the server data to be gone.
+            # The root fixture can be enumerated before or after it.
+            if (!$blocked -or ($relative -eq 'deployment/zz-busy' -and [IO.Directory]::Exists($serverData)) -or
+                ![IO.File]::Exists($record) -or ![IO.File]::Exists($identityFile) -or
+                [IO.File]::ReadAllText($record) -cne 'retained-record' -or
+                [IO.File]::ReadAllText($identityFile) -cne $identityBytes) {
+                throw "Partial data cleanup lost installation identity at $relative."
+            }
+        } finally { $lock.Dispose() }
+        [IO.File]::Delete($busy)
+    }
+    Remove-PlatformChildren $DataRoot ''
+    if ([IO.Directory]::GetFileSystemEntries($DataRoot).Count) { throw 'Retry left platform data.' }
+    Write-Output 'PASS: partial Windows purge preserves the record and identity until ordinary files are removed.'
 } finally {
     # Only the explicitly created workspace fixture may be removed.
     $expectedPrefix = [IO.Path]::GetFullPath((Join-Path $repository '.tmp')).TrimEnd('\') + '\'

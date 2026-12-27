@@ -294,13 +294,21 @@ function Assert-GuardianTasks {
     }
 }
 
-function Remove-PlatformEntry([string] $Path, [string] $Parent) {
+function Remove-PlatformEntry([string] $Path, [string] $Parent, [switch] $DeferHostIdentity) {
     $full = [IO.Path]::GetFullPath($Path)
     if ([IO.Path]::GetDirectoryName($full) -ne $Parent) { throw 'Unexpected platform child.' }
     $attributes = [IO.File]::GetAttributes($full)
     if ($attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected platform link.' }
     if ($attributes -band [IO.FileAttributes]::Directory) {
-        foreach ($entry in [IO.Directory]::GetFileSystemEntries($full)) { Remove-PlatformEntry $entry $full }
+        $identity = $null
+        foreach ($entry in [IO.Directory]::GetFileSystemEntries($full)) {
+            if ($DeferHostIdentity -and [IO.Path]::GetFileName($entry) -eq 'appsettings.host.json') {
+                $identity = $entry
+                continue
+            }
+            Remove-PlatformEntry $entry $full
+        }
+        if ($identity) { Remove-PlatformEntry $identity $full }
         [IO.Directory]::Delete($full, $false)
     } else {
         if ($attributes -band [IO.FileAttributes]::ReadOnly) {
@@ -313,12 +321,23 @@ function Remove-PlatformChildren([string] $Root, [string] $Keep) {
     $exact = [IO.Path]::GetFullPath($Root).TrimEnd('\')
     if ($exact -notin @($InstallRoot.TrimEnd('\'),$DataRoot.TrimEnd('\')) -or $exact.Length -lt 4 -or
         [IO.File]::GetAttributes($exact) -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe platform root.' }
+    # A partial purge cannot restore deleted files. Keep the installation
+    # record and retained host identity available for a verified reinstall
+    # until all other platform data has been removed.
+    $deployment = $null
+    $record = $null
     foreach ($child in [IO.Directory]::GetFileSystemEntries($exact)) {
         $path = [IO.Path]::GetFullPath($child)
         if ([IO.Path]::GetDirectoryName($path) -ne $exact) { throw 'Unexpected platform child.' }
         if ([IO.Path]::GetFileName($path) -eq $Keep) { continue }
+        if ($exact -eq $DataRoot.TrimEnd('\')) {
+            if ([IO.Path]::GetFileName($path) -eq 'deployment') { $deployment = $path; continue }
+            if ([IO.Path]::GetFileName($path) -eq 'install-state.json') { $record = $path; continue }
+        }
         Remove-PlatformEntry $path $exact
     }
+    if ($deployment) { Remove-PlatformEntry $deployment $exact -DeferHostIdentity }
+    if ($record) { Remove-PlatformEntry $record $exact }
 }
 if (-not $KeepGuardian -and $Mode -eq 'windowsSystem' -and (Test-Path -LiteralPath (Join-Path $DataRoot 'guardian\handoff.json') -ErrorAction Stop)) {
     throw 'Finish the pending Guardian handoff before ordinary removal.'

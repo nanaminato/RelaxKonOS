@@ -390,6 +390,12 @@ Windows 两种模式在命名互斥锁内启动独立的卸载协调进程。系
 
 使用空白隔离 Windows 虚拟机运行 [Windows 卸载验收](../Tests/Deployment/WindowsStatelessAcceptance.ps1)。使用 PowerShell 7.6 和 -ExerciseBusinessDataRetention 在空表写入合成书签和订阅。验证保留重装前后拒绝平台清空，分别核对并移除测试行，再核对仅有部署目录文件时也拒绝清空。系统版加 -ExerciseLatePurgeRefusal 可在程序已删除、写回安装记录时注入未决模块事务，检查平台程序成功而清空失败的回执、未决事务保留与原身份重装。可同时传 -ExerciseCleanupRetry 核对显式组件的独立回执。
 
+### Windows 清空中途失败
+
+卸载器先移除程序并写回已卸载记录。清空时先删除普通数据，最后处理 `deployment\appsettings.host.json` 与 `install-state.json`。若文件被占用导致 `platform.data` 失败，先核对回执、安装 ID、保留的主机配置和剩余文件，确认占用已解除。原记录显示已卸载且身份完整时，可按原模式和目录重新安装，核实身份与服务健康后再提交新的清空计划。若记录或身份缺失，先人工核查，不要把残留目录当作全新安装。
+
+清空不会回滚已删除的数据。最后两个身份文件的删除也不是原子操作。仅在空白 Windows 测试虚拟机上使用 [系统版清空重试验收](../Tests/Deployment/WindowsPurgeRetryAcceptance.ps1)，传入解包目录 `-Bundle` 和 `-ConfirmMachineChanges`。
+
 ### Windows 系统版卸载中的共享路径
 
 Windows 系统版即使未选择清理 SMB，也会在停服前和移除阶段检查本机持久共享配置和活动磁盘共享。保留数据时检查程序根，清空数据时还检查数据根。共享与删除范围相同或互为上下级时报告 `deployment.smb_path_in_use`。无法可靠读取目录或共享信息时报告 `deployment.smb_references_unknown`。检查包括用户创建的隐藏共享，排除系统默认的盘符管理共享。卸载程序不会自行修改共享或 ACL。请先核实引用，必要时由管理员独立调整共享后重新预览。
