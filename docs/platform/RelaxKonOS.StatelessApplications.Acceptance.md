@@ -2810,3 +2810,17 @@ LinuxPersonal、WindowsPersonal 不适用系统版离线命令。本轮未测 Wi
 - 在目标后再放一条外部规则，释放时只删完 IPv4 即终止。独立进程恢复原顺序、两份规则文件及安装引用，双栈目标均在。另在双栈完成、未落回执时中断，下一次显式请求核对完成，未重复修改。
 - 负向用例在首族写完后另插一条模拟管理员规则再终止。补偿被拒，保留两条 IPv4 规则和 adding 记录。后续添加和释放均被拒。测试根已销毁，宿主 UFW 两份文件和服务主进程号未变。`artifacts/fw254-watch3.log` 的 SHA-256 为 `46ef9017d51eb52e40ecf1bcce52497ee778e17d102bd29c680e8bdbbc507a9d`。
 - 未验证整机掉电、同一控制组全灭、原生工具执行中途退出或断连后的管理通道。本轮只涉及 Linux 系统版部署路径。应用内规则和策略执行、两种 Windows 模式均未据此判通过。Linux 用户版无此部署动作。
+
+### 256 版 · Firewall 的 Windows 系统版部署归属
+
+生产提交 `272297a7a`。在已核对主机身份的 Windows 11 Home 虚拟机 nanami 上，用 Windows PowerShell 与 pwsh 各跑一次[隔离验收脚本](../../Tests/Deployment/WindowsFirewallOwnershipLive.ps1)。两次从生成的启动器载入正式 Get-StateField、Apply-FirewallChoice 和 Update-ServerFirewallReference。采用两个临时安装 ID，双栈独占临时端口，无监听。未安装 Core、Helper 或更改配置文件的启用状态。
+
+| 路径 | 结果与限制 |
+| --- | --- |
+| Windows 系统版，当前网络 | 连接的是 Public，防火墙在该配置上已关闭。真实添加入口返回 disabled，未创建记录。未验活动网络实际放行。 |
+| Windows 系统版，本地存储 | 直接调用部署函数写入未连接的 Domain，再测 Private 与 Domain 组合。新增和重复修复、不同配置拒绝、共享引用、两次显式释放、旧名称同组外部阻止规则保留均通过。 |
+| Windows 系统版，异常现场 | 在移除未结案状态下删除本地测试对象，下一次请求核销。模拟创建未确认、删除归属记录均不能据名称移除规则。外部修改地址过滤器后重新申请或移除均拒绝。未模拟并发外部写入。 |
+| Windows 个人版 | 未操作虚拟机桌面，未验 UAC。个人版规则逻辑未改。本地选择分支测试通过。 |
+| Linux 两种模式 | 本轮仅变更 Windows 启动器。Linux 系统版见 254–255 版，用户版没有部署防火墙操作。 |
+
+每次结束均清理了测试规则、临时注册表键及上传脚本。日志 `artifacts/fw256-final1.log`、`artifacts/fw256-final2.log` 的 SHA-256 均为 `c00cf0c218338aaa7cefee019cf6f2bf3ef914e1c0b4316c8a2435ccb3dcbbd3`。本机 [Windows 选择分支](../../Tests/Deployment/FirewallChoiceChecks.ps1)及启动器生成一致性检查通过。以上结果不涵盖应用内条件写入、管理路径断连或整机卸载复装。
