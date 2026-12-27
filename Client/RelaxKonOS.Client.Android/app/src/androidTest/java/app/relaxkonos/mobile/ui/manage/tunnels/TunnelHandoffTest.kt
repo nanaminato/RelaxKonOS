@@ -33,6 +33,13 @@ class TunnelHandoffTest {
             }
         } finally { password.fill('\u0000') }
         runBlocking {
+            val status = (tunnels.frps(owner) as ApiResult.Success).value
+            check(status.tokenConfigured && status.dashboardPasswordConfigured)
+            check(status.token == null && status.dashboardPassword == null)
+            val editing = (tunnels.frpsEditing(owner, status.revision) as ApiResult.Success).value
+            try {
+                check(editing.token?.size == 32 && editing.configuration.dashboardPassword?.length == 48)
+            } finally { editing.token?.fill('\u0000') }
             val profile = (tunnels.facts(owner) as ApiResult.Success).value.profiles.single()
             check(profile.id == id && profile.port == 18085 && profile.revision == 1L)
             check(profile.token == null && profile.tokenConfigured)

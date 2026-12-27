@@ -29,6 +29,19 @@ class ManagedFrpsRepositoryTest {
         session.login(ServerConnectionIdentityRules.direct("https://example.test"), account, "pw".toCharArray()) {}
         return session.state.value as SessionState.Active
     }
+    @Test fun `ordinary and saved server facts drop both editing credentials`() = runTest {
+        val owner = signIn()
+        val configured = current.copy(tokenConfigured = true, dashboardPasswordConfigured = true,
+            token = "fixture", dashboardPassword = "private")
+        gateway.onManagedFrps = { ApiResult.Success(configured) }
+        gateway.onSaveManagedFrps = { ApiResult.Success(configured.copy(revision = 4)) }
+        for (result in listOf(repository.frps(owner), repository.saveFrps(owner, request))) {
+            val summary = (result as ApiResult.Success).value
+            assertTrue(summary.tokenConfigured && summary.dashboardPasswordConfigured)
+            assertNull(summary.token)
+            assertNull(summary.dashboardPassword)
+        }
+    }
     @Test fun `lost frps save persists no secret and only explicit frps facts resolve marker`() = runTest {
         val owner = signIn(); gateway.onSaveManagedFrps = { ApiResult.Transport(null) }; gateway.onManagedFrps = { ApiResult.Success(current) }
         assertTrue(repository.saveFrps(owner, request) is ApiResult.Transport)

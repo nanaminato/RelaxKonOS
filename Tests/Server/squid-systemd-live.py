@@ -1120,14 +1120,31 @@ with open('/opt/private.log', 'xb') as log:
     if Path('/opt/tunnel-clients').exists():
         import runpy
         import sqlite3
+        # Save only the configuration. No FRP software is installed or launched.
+        saved = api('tunnels/frps', dict(confirmed=True, bindAddress='127.0.0.1', bindPort=17000,
+            allowPorts=[dict(start=18084, end=18085)], forceTls=True, token=secrets.token_hex(16),
+            dashboardEnabled=True, dashboardAddress='127.0.0.1', dashboardPort=17500, dashboardUser='fixture',
+            dashboardPassword=secrets.token_hex(24), expectedRevision=0), method='PUT')
+        assert saved['revision'] == 1 and saved['tokenConfigured'] and saved['dashboardPasswordConfigured']
+        stored = (data/'runtimes/frp/frps/config.json').read_bytes()
+        assert saved['token'].encode() not in stored and saved['dashboardPassword'].encode() not in stored
         snapshots = []
         def verify_profile(port):
+            # The fixture login lost control to the desktop before this first check.
+            overview = api('tunnels/frps')
+            assert overview['tokenConfigured'] and overview['dashboardPasswordConfigured']
+            assert overview.get('token') is None and overview.get('dashboardPassword') is None
+            api('tunnels/frps/editor', expected=403)
             with sqlite3.connect('file:' + str(data/'identity.db') + '?mode=ro', uri=True) as db:
                 (identity, current, revision, protected), = db.execute(
                     "SELECT p.Id,p.Port,p.Revision,s.ProtectedValue FROM tunnel_server_profiles p "
                     "JOIN tunnel_secrets s ON s.ServerProfileId=p.Id WHERE p.Name='handoff' AND s.Purpose='token'")
                 writes, = db.execute("SELECT COUNT(*) FROM tunnel_audit_entries WHERE TargetId=? "
                                      "AND Action='profile.token.write' AND Result='succeeded'", (identity,)).fetchone()
+                edits, = db.execute("SELECT COUNT(*) FROM tunnel_audit_entries WHERE Action='frps.token.read' "
+                                    "AND Result='succeeded'").fetchone()
+            assert edits == (1 if snapshots else 0)
+            check(f'FRPS observer saw only credential flags, {edits} authorized editor reads')
             assert current == port and revision == writes == (1 if not snapshots else 2)
             assert len(protected) > 36
             if snapshots:

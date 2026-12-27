@@ -84,13 +84,13 @@ Install 支持宿主下载、服务器包引用和系统文档选择器的手机
 
 ## 6. 宿主 frps
 
-“受管 frps”分页读取安全配置，包括绑定 IP/端口、最多 64 个允许端口/范围、可选 HTTP/HTTPS vhost 端口、强制 TLS、Token 与 TokenConfigured、Dashboard 开关/绑定/账号/密码与 PasswordConfigured、状态、启动和观察时间。宿主 frps 为 HostGlobal 资源，不按某个 frpc profile 归属；它的运行状态和日志不能当作某个客户端隧道已连接的证据。
+“受管 frps”分页读取安全配置，包括绑定 IP/端口、最多 64 个允许端口/范围、可选 HTTP/HTTPS vhost 端口、强制 TLS、Token 配置标志、Dashboard 开关/绑定/账号与密码配置标志、状态、启动和观察时间。宿主 frps 为 HostGlobal 资源，不按某个 frpc profile 归属；它的运行状态和日志不能当作某个客户端隧道已连接的证据。
 
 [ManagedFrps.kt](../../app/src/main/java/app/relaxkonos/mobile/core/net/ManagedFrps.kt) 与 [ManagedFrpsDraft/Manager](../../app/src/main/java/app/relaxkonos/mobile/ui/manage/tunnels/ManagedFrpsManager.kt) 直接采用当前契约。
 
 保存带原 `expectedRevision`（首次配置为 0），服务器按锁内当前版本校验并推进 revision；冲突保留非秘密草稿，须确认丢弃后回读替换。响应的 `revision/appliedRevision` 分别表示保存版本和当前进程的配置身份，不能把“保存成功”解释为运行配置已切换。活跃进程已应用版本不同或缺失时分别显示未应用或未核实。
 
-控制端读取和保存 FRPS 时可取得已保存的 Token 和 Dashboard 密码。观察端只能读取是否已配置。关闭或切换会话清理编辑状态；日志、诊断和 Journal 不记录凭据正文。输入仍限制为长度受限的单行值，修订冲突需重新加载当前配置。
+概览和保存回执在写入页面状态前去掉 Token 和 Dashboard 密码。控制端打开或重载编辑器时，使用 `GET /tunnels/frps/editor` 读取已保存的值。配置修订必须与当前状态一致，冲突时保留原草稿。读取结束清零临时 Token 字符数组。观察端只能读取是否已配置。关闭或切换会话清理编辑状态；日志、诊断和 Journal 不记录凭据正文。输入仍限制为长度受限的单行值，修订冲突需重新加载当前配置。
 
 启动、停止和“重启并应用”须确认具体监听目标与影响。启动使用当前保存配置，不能绕过宿主端口/TLS/秘密/运行时校验；已经运行且配置版本不同的启动不会静默替换，要求停止后重启。重启先取得明确 `succeeded + disconnected` 停止结果再启动，丢失/异常/失败的停止结果不进入启动阶段。
 
@@ -105,3 +105,5 @@ frps 保存/启停/重启仍为同步 API，没有领域 operation ID 或幂等�
 ## 跨端验收
 
 236 版 Linux 系统版与 Android 36 只读模拟器已验草稿交接。使用 `-PrelaxkonIsolatedReview=true` 构建 Debug 和 AndroidTest 包，使用隔离包名 `app.relaxkonos.mobile.statelesscheck`。由[交接驱动](../../../../Tests/Server/drive_nginx_handoff.py)使用 `tunnels=True` 启动 `TunnelHandoffTest`，通过受限临时文件传递测试账号材料。应用登录后核对桌面草稿、读取当前凭据、更新端口，验证旧修订拒绝和轮换后回读。普通设备测试没有专用参数时跳过。另用 `TunnelReadRecoveryTest.tokenEditorReadsCurrentProfileAndDiscardsOnPause` 验证界面显示单项读取的新值且暂停后清除。实际设备与真实 FRP 流量未在本轮验证。
+
+同一系统版在新隔离环境复验受管 FRPS。概览无凭据，授权编辑可取回配置值，编辑读取增加一次成功审计。Android 36 模拟器同时通过 `frpsEditorUsesCurrentRevisionWithoutCachingSecretsInOverview`、`cancelledFrpsReadKeepsDraftButRemovesOldServiceSnapshot` 和前述 Token 编辑用例。使用 `*Tunnel*`、`*Frps*` 筛选的 68 项单元测试通过，其中包含登录隧道测试。

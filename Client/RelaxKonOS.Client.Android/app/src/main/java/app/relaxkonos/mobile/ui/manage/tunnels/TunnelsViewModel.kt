@@ -190,18 +190,29 @@ internal class TunnelsViewModel(private val session: AuthSession, private val tu
         state = state.copy(frps = result, frpsAtMillis = System.currentTimeMillis(), pending = tunnels.pending(active)); failure(result)
     }
     fun editFrps() {
-        if (state.busy || state.pending.isNotEmpty()) return
+        if (state.busy || state.editorOpen || state.pending.isNotEmpty() || owner !== activeSession ||
+            owner?.privilegedOperations != true) return
         val current = (state.frps as? ApiResult.Success)?.value ?: return
-        val draft = ManagedFrpsDraft.from(current); state = state.copy(frpsDraft = draft, initialFrps = draft)
+        work { active -> loadFrpsEditor(active, current.revision) }
+    }
+    private suspend fun loadFrpsEditor(active: SessionState.Active, revision: Long) {
+        val result = tunnels.frpsEditing(active, revision)
+        val editing = (result as? ApiResult.Success)?.value
+        try {
+            verify(active)
+            failure(result)
+            if (editing == null || state.pending.isNotEmpty()) return
+            val draft = ManagedFrpsDraft.from(editing.configuration)
+            state = state.copy(frpsDraft = draft, initialFrps = draft)
+        } finally { editing?.token?.fill('\u0000') }
     }
     fun updateFrps(draft: ManagedFrpsDraft) { if (!state.busy && state.pending.isEmpty()) state = state.copy(frpsDraft = draft) }
     fun closeFrps() { if (!state.busy) { state = state.copy(frpsDraft = null, initialFrps = null) } }
     fun reloadFrpsDraft() = work { active ->
         val result = tunnels.frps(active); verify(active); failure(result)
         state = state.copy(frps = result, frpsAtMillis = System.currentTimeMillis())
-        if (result is ApiResult.Success && state.pending.isEmpty()) {
-            val draft = ManagedFrpsDraft.from(result.value); state = state.copy(frpsDraft = draft, initialFrps = draft)
-        }
+        if (result is ApiResult.Success && state.pending.isEmpty() && state.frpsDraft != null)
+            loadFrpsEditor(active, result.value.revision)
     }
     fun saveFrps(token: CharArray, password: CharArray) {
         val submittedOwner = activeSession; val draft = state.frpsDraft

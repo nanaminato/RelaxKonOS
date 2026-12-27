@@ -55,6 +55,9 @@ class TunnelReadRecoveryTest {
     private val operation = InstallationOperation("44444444-4444-4444-4444-444444444444", InstallationService.Frp,
         InstallationKind.Install, InstallationState.Running, InstallationStage.Downloading, 20, null, 1, 1, null, true)
     private var runningFrps = false
+    private var savedCredentials = false
+    private var editingRevision = 0L
+    private var editorBuffer: CharArray? = null
     private var cancelledRead: String? = null
     private var frpsProblem = false
     private val runtime = TunnelRuntime("managed", TunnelRuntimeMode.Managed,
@@ -103,9 +106,17 @@ class TunnelReadRecoveryTest {
             override suspend fun tunnelRuntime(serverUrl: String, accessToken: String): ApiResult<TunnelRuntime> {
                 cancelAt("runtime"); return ApiResult.Success(runtime)
             }
+            override suspend fun managedFrpsEditing(serverUrl: String, accessToken: String): ApiResult<ManagedFrpsEditing> {
+                val current = if (savedCredentials) frps.copy(tokenConfigured = true, dashboardPasswordConfigured = true,
+                    revision = editingRevision, token = "current", dashboardPassword = "private") else frps
+                editorBuffer = current.token?.toCharArray()
+                return ApiResult.Success(ManagedFrpsEditing(current, editorBuffer))
+            }
             override suspend fun managedFrps(serverUrl: String, accessToken: String): ApiResult<ManagedFrps> {
                 frpsReads++
                 cancelAt("frps")
+                if (savedCredentials) return ApiResult.Success(frps.copy(tokenConfigured = true, dashboardPasswordConfigured = true,
+                    token = "stale", dashboardPassword = "stale"))
                 return if (frpsProblem) ApiResult.Problem(403, "tunnel.forbidden", null) else ApiResult.Success(
                     if (runningFrps) frps.copy(state = ManagedFrpsState.Running, revision = 1, allowPorts = listOf(TunnelPortRange(7001, 7010))) else frps)
             }
@@ -336,9 +347,37 @@ class TunnelReadRecoveryTest {
         }
     }
 
+    @Test fun frpsEditorUsesCurrentRevisionWithoutCachingSecretsInOverview() {
+        savedCredentials = true
+        start()
+        rule.runOnIdle {
+            val overview = (model.state.frps as ApiResult.Success).value
+            assertNull(overview.token)
+            assertNull(overview.dashboardPassword)
+            model.editFrps()
+        }
+        rule.waitUntil(5_000) { !model.state.busy }
+        rule.runOnIdle {
+            assertEquals("current", model.state.frpsDraft?.token)
+            assertEquals("private", model.state.frpsDraft?.password)
+            assertTrue(requireNotNull(editorBuffer).all { it == '\u0000' })
+            editingRevision++
+            model.reloadFrpsDraft()
+        }
+        rule.waitUntil(5_000) { !model.state.busy }
+        rule.runOnIdle {
+            assertEquals("tunnel.revision_conflict", model.state.problemCode)
+            assertTrue(requireNotNull(editorBuffer).all { it == '\u0000' })
+            model.closeFrps()
+            assertNull(model.state.frpsDraft)
+            assertNull(model.state.initialFrps)
+        }
+    }
+
     @Test fun cancelledFrpsReadKeepsDraftButRemovesOldServiceSnapshot() {
         start()
         rule.runOnUiThread { model.editFrps() }
+        rule.waitUntil(5_000) { !model.state.busy }
         val draft = model.state.frpsDraft!!.copy(bindPort = "7443")
         rule.runOnUiThread { model.updateFrps(draft); cancelledRead = "frps"; model.observeFrps() }
         rule.waitUntil(5_000) { !model.state.busy }

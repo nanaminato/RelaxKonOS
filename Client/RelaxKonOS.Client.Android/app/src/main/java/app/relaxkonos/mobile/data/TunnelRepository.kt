@@ -11,7 +11,11 @@ class TunnelRepository(private val gateway: RelaxKonGateway, private val session
     private val elevations: ElevationRepository, private val journal: TunnelMutationJournal) {
     private val mutations = Mutex()
     fun pending(owner: SessionState.Active): List<PendingTunnelMutation> { verify(owner); return journal.pending(owner) }
-    suspend fun frps(owner: SessionState.Active) = read(owner) { u, t -> gateway.managedFrps(u, t) }
+    private fun ApiResult<ManagedFrps>.statusOnly(): ApiResult<ManagedFrps> = when (this) {
+        is ApiResult.Success -> ApiResult.Success(value.copy(token = null, dashboardPassword = null))
+        else -> this
+    }
+    suspend fun frps(owner: SessionState.Active) = read(owner) { u, t -> gateway.managedFrps(u, t) }.statusOnly()
     suspend fun frpsEditing(owner: SessionState.Active, revision: Long): ApiResult<ManagedFrpsEditing> {
         verify(owner); require(owner.privilegedOperations)
         var received: ManagedFrpsEditing? = null
@@ -27,7 +31,7 @@ class TunnelRepository(private val gateway: RelaxKonGateway, private val session
     suspend fun frpsAudit(owner: SessionState.Active) = read(owner) { u, t -> gateway.managedFrpsAudit(u, t) }
     suspend fun saveFrps(owner: SessionState.Active, request: ManagedFrpsRequest): ApiResult<ManagedFrps> = try {
         mutate(owner, TunnelMutation.SaveFrps, null, null) {
-            read(owner) { u, t -> gateway.saveManagedFrps(u, t, request) }.let {
+            read(owner) { u, t -> gateway.saveManagedFrps(u, t, request) }.statusOnly().let {
                 if (it is ApiResult.Success && it.value.revision <= request.expectedRevision) ApiResult.Transport(null) else it
             }
         }

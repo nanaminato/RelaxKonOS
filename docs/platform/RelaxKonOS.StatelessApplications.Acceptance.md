@@ -2277,3 +2277,15 @@ Ubuntu LinuxSystem 从 235 升级。Core 的 Tunnels 路由、会话复核与共
 | android-ui238.log | `64ea6c09fc6034b80e89f54e7f67beb6d37b5a3829587d614e66fa287d6506e8` |
 | tunnelcross236-1.log | `6e33fc5bd57f0b52895843b75e4f1ac13fb1929a0d9aa684377c1816644ff328` |
 | tunnelcross236-2.log | `d82d3082c0bf0bde8e8c6652228d9a52b44528f1e40e7eac773d7487bfdb3d9d` |
+
+## 236 版 Server · Android FRPS 专用编辑与审计复验（2026-12-27）
+
+使用相同摘要的 Linux 系统版和新的临时系统，经 API 保存回环 FRPS 配置，确认磁盘文件不含测试 Token 和面板密码明文。桌面和 Android 再次完成 FRPC 草稿交接，配置号 `62ffe080-9766-4d05-820a-fe7162f45197`。原会话三次读取 FRPS 均看到两项凭据已设置，响应不含原值，访问编辑路由返回 403。数据库中成功的 `frps.token.read` 记录数按阶段为 0、1、1。Android 在控制端登录后通过专用接口读取，普通概览中两项均为空。宿主现役服务 PID 未变。
+
+[Android 验证范围](../../Client/RelaxKonOS.Client.Android/docs/features/Tunnels.md#跨端验收)包括 68 项匹配 Tunnel 或 Frps 的单元测试和 3 项 Android 36 模拟器测试，均已通过。测试未安装 FRP，不覆盖 FRPS 启停、实际流量或 Windows 组件。Windows 两模式与 Linux 个人版未重测。
+
+| 本机 artifacts 日志 | SHA-256 |
+| --- | --- |
+| apk239.log | `b4cafc91ed895b2c28e2dd82644302930fd8acc4872bd1f580f0f378b4b74e7b` |
+| android-ui239.log | `3ee959d7a028a61416e3dc768aacf3076c8306cf44b95b14a13e4d2ea8e54634` |
+| tunnelcross236-3.log | `67cbdef82cea723357ae06980706e92d6671d6d11e9905ec985ebba0da9c07f3` |
