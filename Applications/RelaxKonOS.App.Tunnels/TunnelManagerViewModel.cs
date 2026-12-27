@@ -381,7 +381,12 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
         async Task LoadProfilesAsync()
         {
             IReadOnlyList<TunnelServerProfileDto> profiles;
-            try { profiles = await client.ListProfilesAsync(_lifetime.Token); }
+            try
+            {
+                var received = await client.ListProfilesAsync(_lifetime.Token);
+                // The editor requests current credentials separately. Lists also feed logs and definition editors.
+                profiles = received.Select(p => p.Token is null ? p : p with { Token = null }).ToArray();
+            }
             catch { ProfilesFailed = true; throw; }
             ProfilesFailed = false;
             _lifetime.Token.ThrowIfCancellationRequested();

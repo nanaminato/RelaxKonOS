@@ -189,15 +189,19 @@ internal static class TunnelCapabilityChecks
             Check(calls.ProfileUpdates == 1 && calls.ProfileRequest?.ExpectedRevision == 7 && calls.TokenTargets.Count == 2,
                 "Profile edit lost revision or overwrote unchanged token.");
             calls.UseOverview = true;
-            calls.Profiles = [server];
+            calls.Profiles = [server with { Token = "fixture", TokenConfigured = true, AuthKind = TunnelAuthKind.Token }];
             using var manager = new TunnelManagerViewModel(client, true, Label);
             manager.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-            manager.SelectedProfile = server;
+            Check(manager.Profiles.Single() is { Token: null, TokenConfigured: true },
+                "The manager kept a profile token outside the editor.");
+            var selectedProfile = manager.Profiles.Single();
+            manager.SelectedProfile = selectedProfile;
             bool opened = false;
             manager.OpenProfileEditorAsync = _ => { opened = true; return Task.CompletedTask; };
             manager.EditProfileCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-            Check(!opened && manager.SelectedProfile == server && manager.StatusText.Resolve() == Label("tunnels.problem.tunnel.profile_not_found"),
+            Check(!opened && manager.SelectedProfile == selectedProfile && manager.StatusText.Resolve() == Label("tunnels.problem.tunnel.profile_not_found"),
                 "Missing profile opened a new editor or cleared selection.");
+            calls.Profiles = [server];
             using var registration = profileLifetime.Token.Register(existing.Invalidate);
             profileLifetime.Cancel();
             Check(existing.Token == "" && !existing.CanEdit && existing.CanCancelAsync().Result, "Disconnected profile retained token.");
