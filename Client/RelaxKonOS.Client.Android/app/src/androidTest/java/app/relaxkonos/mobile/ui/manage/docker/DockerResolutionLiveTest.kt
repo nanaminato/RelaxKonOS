@@ -19,6 +19,26 @@ import org.junit.Test
 class DockerResolutionLiveTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
+    private fun buildContext(base: String): DockerBuildContext {
+        require(base.matches(Regex("sha256:[a-f0-9]{64}")))
+        val recipe = "FROM $base\nENV RK_ANDROID=present\n".encodeToByteArray()
+        val archive = ByteArray(2048)
+        fun write(offset: Int, text: String) { text.encodeToByteArray().copyInto(archive, offset) }
+        write(0, "Dockerfile")
+        write(100, "0000644")
+        write(108, "0000000")
+        write(116, "0000000")
+        write(124, recipe.size.toString(8).padStart(11, '0'))
+        write(136, "00000000000")
+        write(148, "        ")
+        write(156, "0")
+        write(257, "ustar")
+        write(263, "00")
+        write(148, archive.sumOf { it.toInt() and 255 }.toString(8).padStart(6, '0') + "\u0000 ")
+        recipe.copyInto(archive, 512)
+        return DockerBuildContext.read(archive.inputStream())
+    }
+
     @Test fun reviewUnconfirmedRenameOnOriginalDevice() {
         val args = InstrumentationRegistry.getArguments()
         assumeTrue(args.containsKey("dockerResolutionPort"))
@@ -90,6 +110,22 @@ class DockerResolutionLiveTest {
         rule.onNode(hasAnyAncestor(isDialog()) and hasClickAction() and
             hasText(app.getString(R.string.docker_resources_delete_volume))).performClick()
         rule.waitUntil(15000) { !model.state.busy && model.state.facts?.volumes?.isEmpty() == true }
+        tap(R.string.docker_images)
+        rule.waitUntil(15000) { model.archiveCurrent(model.state) && model.state.target == null }
+        val desktop = requireNotNull(model.state.facts?.images).single { it.repository == "rk-build" }
+        val context = buildContext(desktop.id)
+        rule.runOnIdle { model.reviewBuild(model.state, context) }
+        rule.waitUntil(15000) { model.confirmation?.change?.review is DockerBuildReview }
+        rule.onNode(hasAnyAncestor(isDialog()) and hasText(desktop.id, substring = true)).assertExists()
+        rule.onNode(hasAnyAncestor(isDialog()) and hasText(context.reference, substring = true)).assertExists()
+        rule.onNode(hasAnyAncestor(isDialog()) and hasClickAction() and
+            hasText(app.getString(R.string.docker_build_action))).performClick()
+        rule.waitUntil(30000) {
+            !model.state.busy && model.state.facts?.images?.any {
+                it.repository == "rk-build" && it.tag == context.digest && it.id != desktop.id
+            } == true
+        }
+        check(model.state.pending.isEmpty())
         File(app.filesDir, "docker-resolution-result").writeText(operation)
     }
 }

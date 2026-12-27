@@ -53,6 +53,22 @@ internal static class DockerResolutionLiveChecks
         if (!volume.Matches(approval.Change) || approval.Revision.Length != 64 ||
             !(await sdk.ApplyVolumeAsync(new(approval, true), ct)).Success ||
             await sdk.GetVolumeAsync(volume.Name, ct) is not { Driver: "rkfixture", UsedBy.Count: 0 }) return 86;
+        using var buffer = new MemoryStream();
+        using (var writer = new System.Formats.Tar.TarWriter(buffer, System.Formats.Tar.TarEntryFormat.Ustar, true))
+            writer.WriteEntry(new System.Formats.Tar.UstarTarEntry(System.Formats.Tar.TarEntryType.RegularFile, "Dockerfile")
+            {
+                DataStream = new MemoryStream("FROM scratch\nENV RK_DESKTOP=present\nCMD [\"/demo\"]\n"u8.ToArray())
+            });
+        var archive = buffer.ToArray();
+        var digest = DockerBuildContext.Read(archive)!.Digest;
+        await model.StartAsync();
+        var prompts = 0;
+        model.PickArchive = _ => Task.FromResult<byte[]?>(archive);
+        model.ConfirmArchive = (message, _) => Task.FromResult(++prompts == 1 ? message.Contains(digest) :
+            message.Contains("rk-build:" + digest) && message.Contains("scratch"));
+        await model.BuildImageCommand.ExecuteAsync(null);
+        if (prompts != 2 || !(await sdk.ListImagesAsync(ct)).Any(image =>
+                image.Repository == "rk-build" && image.Tag == digest && DockerImageRemoval.FullId(image.Id))) return 87;
         Console.WriteLine($"verified {row.OperationId:D}");
         Console.Out.Flush();
         if (!Guid.TryParseExact(await Console.In.ReadLineAsync(ct), "D", out var other) || other == row.OperationId) return 85;

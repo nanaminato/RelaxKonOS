@@ -567,6 +567,113 @@ def image_pull():
 
 
 
+def image_build():
+    global core
+    import hashlib, io, tarfile
+    assert private and daemon.poll() is None
+    assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
+    path = 'docker/image-builds/'
+
+    def context(source, filename='demo'):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode='w', format=tarfile.USTAR_FORMAT) as tar:
+            for name, body in [('Dockerfile', source.encode()), (filename, b'private-build-payload')]:
+                item = tarfile.TarInfo(name)
+                item.size = len(body)
+                tar.addfile(item, io.BytesIO(body))
+        raw = buf.getvalue()
+        return dict(contextDigest=hashlib.sha256(raw).hexdigest(), contentBase64=base64.b64encode(raw).decode())
+
+    def review(draft, base, files=2, runs=False):
+        proof = api(path+'review', draft)
+        assert proof.pop('baseImage') == base and proof.pop('fileCount') == files and proof.pop('runsCommands') is runs
+        assert proof.pop('contextDigest') == draft['contextDigest']
+        assert proof.pop('reference') == 'rk-build:'+draft['contextDigest']
+        assert 'contentBase64' not in json.dumps(proof) and 'private-build-payload' not in json.dumps(proof)
+        return dict(proof, change=draft)
+
+    source = 'FROM scratch\nCOPY demo /demo\nENTRYPOINT ["/demo"]\n'
+    draft = context(source)
+    tag = 'rk-build:'+draft['contextDigest']
+    api('docker/images/build', dict(contextDirectory='/tmp'), 404)
+    for bad in [context('FROM remote:latest'), context(source, '../demo'), context(source+'ADD https://example.invalid /x'),
+                context(source+'COPY --from=remote /x /y'), dict(draft, contextDigest='0'*64), dict(draft, contextDirectory='/')]:
+        api(path+'review', bad, 400)
+    api(path+'review', context('FROM sha256:'+'5'*64+'\nCOPY demo /demo'), 409)
+    proof = review(draft, 'scratch')
+    original = dict(review=proof, confirmed=True)
+    query = path+'operations/'+proof['operationId']
+    api(path+'apply', dict(original, confirmed=False), 400)
+    api(path+'apply', dict(confirmed=True, review=dict(proof, change=context(source+'CMD ["other"]'))), 409)
+    api(query, expected=404)
+    print('PASS build archive, pinned base, missing confirmation, substitution and retired path rejection', flush=True)
+    with sqlite3.connect(data/'relaxkonos.db') as db:
+        db.execute("""CREATE TRIGGER block_build BEFORE UPDATE ON docker_image_build_operations
+                      WHEN NEW.pending=0 BEGIN SELECT RAISE(ABORT, 'fixture terminal write fault'); END""")
+    db.close()
+    api(path+'apply', original, 503)
+    row, = json.loads(docker('image', 'inspect', tag))
+    image = row['Id']
+    assert row['Config']['Labels']['io.relaxkonos.build-context'] == draft['contextDigest']
+    assert row['Config']['Entrypoint'] == ['/demo'] and row['RepoTags'] == [tag]
+    core.kill()
+    core.wait(timeout=10)
+    with sqlite3.connect(data/'relaxkonos.db') as db:
+        db.execute('DROP TRIGGER block_build')
+        pending, blob = db.execute('SELECT pending,protected_record FROM docker_image_build_operations WHERE operation_id=?',
+                                   (uuid.UUID(proof['operationId']).hex,)).fetchone()
+        assert pending and len(blob) < 4096 and all(x.encode() not in blob for x in (tag, image, 'private-build-payload'))
+    db.close()
+    assert purge_status() == 66
+    check_disabled_blocked()
+    core = launch()
+    remove = 'docker/image-removals/'
+    drop = api(remove+'review', dict(imageId=image, reference=tag))
+    api(remove+'apply', dict(confirmed=True, review=drop), 409)
+    result = api(query)
+    assert result['success'] and api(path+'apply', original) == result and purge_status() == 0
+    api(path+'review', draft, 409)
+    print('PASS real image build, encrypted pending, removal and purge guards, readback after Core kill', flush=True)
+    second = context('FROM '+image+'\nCOPY demo /second\n')
+    observed = accept_current('image_build', path, review(second, image))
+    assert observed['observedId'] == docker('image', 'inspect', 'rk-build:'+second['contextDigest'], '--format', '{{.Id}}')
+    assert api(query) == result and purge_status() == 0
+    docker('image', 'rm', 'rk-build:'+second['contextDigest'])
+    docker('image', 'rm', tag)
+    print('PASS exact local base, lost build acknowledgement and original receipt with no re-dispatch', flush=True)
+    # A successful HTTP stream is not a successful build.
+    failed = context('FROM scratch\nCOPY missing /demo\n')
+    rejected = dict(confirmed=True, review=review(failed, 'scratch'))
+    refusal = api(path+'apply', rejected)
+    assert refusal['phase'] == 'refused' and not refusal['success'] and api(path+'apply', rejected) == refusal
+    assert purge_status() == 0
+    print('PASS Engine stream error refused, repeated request returns one closed receipt', flush=True)
+    if os.environ.get('RK_PRIVATE_BUILDS') != '1':
+        return
+    # Exercise a networkless RUN using only Ubuntu x64 files in this private root.
+    buf = io.BytesIO()
+    recipe = (b'FROM scratch\nCOPY true /bin/true\nCOPY ld /lib64/ld-linux-x86-64.so.2\n'
+              b'COPY libc /lib/x86_64-linux-gnu/libc.so.6\nRUN ["/bin/true"]\nCMD ["/bin/true"]\n')
+    with tarfile.open(fileobj=buf, mode='w', format=tarfile.USTAR_FORMAT) as tar:
+        for name, body in [('Dockerfile', recipe), ('true', Path('/usr/bin/true').read_bytes()),
+                           ('ld', Path('/lib64/ld-linux-x86-64.so.2').read_bytes()),
+                           ('libc', Path('/lib/x86_64-linux-gnu/libc.so.6').read_bytes())]:
+            item = tarfile.TarInfo(name)
+            item.size = len(body)
+            item.mode = 0o755
+            tar.addfile(item, io.BytesIO(body))
+    raw = buf.getvalue()
+    executable = dict(contextDigest=hashlib.sha256(raw).hexdigest(), contentBase64=base64.b64encode(raw).decode())
+    command = review(executable, 'scratch', files=4, runs=True)
+    built = api(path+'apply', dict(confirmed=True, review=command))
+    assert built['success'], built['phase']
+    run_tag = 'rk-build:'+executable['contextDigest']
+    assert json.loads(docker('image', 'inspect', run_tag))[0]['Config']['Cmd'] == ['/bin/true']
+    docker('image', 'rm', run_tag)
+    assert purge_status() == 0
+    print('PASS real networkless RUN and final native command readback', flush=True)
+
+
 def image_import():
     global core
     import hashlib
@@ -736,7 +843,7 @@ def container_creation(network):
 
 
 def accept_current(resource, path, proof):
-    assert private and resource in {'image_import', 'image_pull', 'image', 'container_creation',
+    assert private and resource in {'image_build', 'image_import', 'image_pull', 'image', 'container_creation',
                                    'network_creation', 'network', 'volume'}
     base = 'docker/resolutions/'
     original = dict(confirmed=True, review=proof)
@@ -958,6 +1065,17 @@ def resolution_clients():
         else:
             assert not volumes and not docker('volume', 'ls', '-q')
         print('PASS cross-client plugin volume', stage, flush=True)
+        tags = docker('image', 'ls', '--format', '{{.Repository}}:{{.Tag}}', 'rk-build').splitlines()
+        assert len(tags) == completed
+        built = json.loads(docker('image', 'inspect', *tags))
+        for image in built:
+            assert 'RK_DESKTOP=present' in image['Config']['Env']
+            assert image['RepoTags'] == ['rk-build:'+image['Config']['Labels']['io.relaxkonos.build-context']]
+        assert sum('RK_ANDROID=present' in image['Config']['Env'] for image in built) == completed - 1
+        with sqlite3.connect(data/'relaxkonos.db') as ledger:
+            assert ledger.execute('SELECT count(*), sum(pending) FROM docker_image_build_operations').fetchone() == (completed, 0)
+        ledger.close()
+        print('PASS cross-client image build, inherited desktop base and closed receipts', stage, flush=True)
         for index, name in enumerate(names):
             current = name + ('-external' if index < completed else '-before')
             assert docker('inspect', '--format', '{{.Id}}', current) == containers[name]
@@ -1004,6 +1122,7 @@ def private_resources():
     assert daemon is not None and daemon.poll() is None
     assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
     assert not docker('volume', 'ls', '-q') and not docker('ps', '-aq')
+    image_build()
     image_import()
     image_pull()
     network = docker('network', 'create', '--internal', '--label', 'com.docker.compose.project=external', 'owned')
@@ -1416,6 +1535,9 @@ try:
             subprocess.run(['docker', 'import', '-', 'rk-network-fixture:local'], input=bytes(10240),
                            stdout=subprocess.DEVNULL, timeout=30, check=True)
             resolution_clients()
+        raise SystemExit(0)
+    if private and os.environ.get('RK_PRIVATE_BUILDS') == '1':
+        image_build()
         raise SystemExit(0)
     if private:
         private_resources()
