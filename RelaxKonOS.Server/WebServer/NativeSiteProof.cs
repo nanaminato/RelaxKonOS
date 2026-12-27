@@ -4,6 +4,7 @@ using RelaxKonOS.Server.WebServer.Native;
 
 namespace RelaxKonOS.Server.WebServer;
 
+internal enum SiteReload { Unknown, Failed, Confirmed }
 internal enum SiteExchange { Unknown, Conflict, Applied }
 
 // Only digests go into the ordinary journal. The executor holds the protected snapshot under

@@ -6,8 +6,6 @@ using static RelaxKonOS.Server.WebServer.NativeSiteStage;
 
 namespace RelaxKonOS.Server.WebServer;
 
-internal enum SiteReload { Unknown, Failed, Confirmed }
-
 // Bound by the execution side to one operation, trusted launch, effective identity and target.
 // All actions must be bounded. No command lines or target paths come from the wire.
 internal interface INativeSiteExecution

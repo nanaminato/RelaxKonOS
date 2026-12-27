@@ -12,7 +12,10 @@ namespace RelaxKonOS.PrivilegedHelper;
 
 internal static partial class NginxNativeInventory
 {
-    internal sealed record WindowsCandidate(NginxInstance Instance, NginxDirectorySource Configs);
+    internal sealed record WindowsCandidate(NginxInstance Instance, NginxDirectorySource Configs)
+    {
+        internal uint? IndependentMaster { get; init; }
+    }
 
     [SupportedOSPlatform("windows")]
     private static async Task<NginxNativeSample> ObserveWindowsAsync(byte[] key, WindowsManagedRuntimePolicy? policy, CancellationToken ct)
@@ -69,6 +72,7 @@ internal static partial class NginxNativeInventory
                 var configs = new NginxDirectorySource([conf]);
                 WindowsManagedRuntimeHost.RequireProtectedPath(conf, directory: true);
                 var launches = new List<NginxLaunch>();
+                uint? independent = null;
                 if (scm != null && scm.Executable.Equals(binary, StringComparison.OrdinalIgnoreCase))
                 {
                     launches.Add(scm);
@@ -97,6 +101,7 @@ internal static partial class NginxNativeInventory
                         var origin = managed ? "layout:" + stamp : "native:" + stamp;
                         launches.Add(ObserveMaster(binary, root, entry, origin, pidFile, ct, out var master));
                         masters.Add(master, binary);
+                        if (!managed) independent = master;
                     }
                     catch (Exception e) when (Unavailable(e) && !ct.IsCancellationRequested)
                     {
@@ -107,7 +112,7 @@ internal static partial class NginxNativeInventory
                 var resolved = NginxLaunchResolver.Resolve(Environment.MachineName, launches, installation.Identify,
                     configs.Identify, issues, ct);
                 if (installation.Identify(binary) != stamp) throw new InvalidDataException();
-                foreach (var instance in resolved) result.Add(new(instance, configs));
+                foreach (var instance in resolved) result.Add(new(instance, configs) { IndependentMaster = independent });
                 if (resolved.Count > 0) seen.Add(binary);
             }
             catch (Exception e) when (!ct.IsCancellationRequested && Unavailable(e))

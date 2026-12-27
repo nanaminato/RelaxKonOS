@@ -172,6 +172,9 @@ internal static partial class NginxNativeChecks
             while (!await OwnsListenersAsync(default, checks, startup.Token)
                 || !await NginxRouteChecks.VerifyAsync(checks, true, startup.Token)) await Task.Delay(100, startup.Token);
 
+            using var independent = new NginxWindowsWorker(null, master, executable);
+            TestAssert.Assert(independent.Owns(checks, ct) && independent.Generation == worker.Generation,
+                "The direct process census and Job did not identify the same worker.");
             var wrongLeaf = secure with { CertificateHash = new string('0', 64) };
             TestAssert.Assert(!await NginxRouteChecks.VerifyAsync([checks[0],
                 checks[3] with { Before = wrongLeaf, After = wrongLeaf }], true, ct),
@@ -231,7 +234,7 @@ internal static partial class NginxNativeChecks
             TestAssert.Assert((await Apply([bad[3], bad[2], bad[0], bad[1]])).Stage == NativeSiteStage.Restored && _signals == 2
                 && await NginxRouteChecks.VerifyAsync(checks, true, ct), "Failed probe must restore the original routes.");
             var attempted = false;
-            TestAssert.Assert(!stale.Owns(checks, ct)
+            TestAssert.Assert(!independent.Owns(checks, ct) && !stale.Owns(checks, ct)
                 && await stale.ReloadAsync(checks, _ => { attempted = true; return Task.FromResult(true); }, ct) == SiteReload.Unknown
                 && !attempted, "A stale worker handle cannot redispatch to a successor.");
             TestAssert.Assert((await Apply(checks)).Stage == NativeSiteStage.Verified && _signals == 3
