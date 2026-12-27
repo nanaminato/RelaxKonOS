@@ -648,7 +648,12 @@ if (args is ["--nginx-ntfs-validation-only", var pinnedNginxArchive])
     await NginxNativeChecks.SessionAsync(pinnedNginxArchive);
     return;
 }
-if (OperatingSystem.IsWindows() && args is ["--nginx-journal-exit", var journalRun] && Guid.TryParseExact(journalRun, "N", out var journalId))
+if (args is ["--host-journal-only"])
+{
+    NginxNativeChecks.Journal();
+    return;
+}
+if (args is ["--nginx-journal-exit", var journalRun] && Guid.TryParseExact(journalRun, "N", out var journalId))
 {
     NginxNativeChecks.InterruptReceipt(journalId);
     return;

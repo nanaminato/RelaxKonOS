@@ -63,7 +63,7 @@ internal sealed partial class NginxNativePublication
         const string path = Recovery + "/.journal.key";
         try { Verify(path); }
         catch (FileNotFoundException) when (create) { }
-        var key = create ? ProtectedHostJournal.LoadOrCreateKey(path) : ProtectedHostJournal.LoadKey(path);
+        var key = create ? ProtectedHostJournal.LoadOrCreateKey(path, verifyRoot: Check) : ProtectedHostJournal.LoadKey(path);
         try
         {
             Verify(path);

@@ -214,7 +214,7 @@ internal sealed partial class SquidLinuxSource
         const string keyPath = root + "/.journal.key";
         try { VerifyFile(keyPath); }
         catch (FileNotFoundException) when (create) { }
-        var key = ProtectedHostJournal.LoadOrCreateKey(keyPath);
+        var key = create ? ProtectedHostJournal.LoadOrCreateKey(keyPath, verifyRoot: Verify) : ProtectedHostJournal.LoadKey(keyPath);
         try
         {
             Verify();

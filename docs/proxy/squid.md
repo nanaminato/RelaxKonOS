@@ -64,7 +64,7 @@ flowchart LR
 
 1. 预览绑定主机、会话、设备、主体、工作区、模块代次与原生修订，有效期两分钟。隔离校验使用发行版 Squid 与 bubblewrap 的只读候选文件树，无网络或 procfs。提交前再次核验授权、修订和相同候选摘要。
 2. 管理者确认后提交 `report` 和 `confirmed=true`。操作号为 validationId 前 32 个十六进制字符按 UUID 的文本顺序分组。Server 重启后原评审失效，原主体、工作区、设备与应用仍可在同一主机查询原回执。
-3. Helper 与服务、账号、组件操作共用 `/etc/squid/relaxkonos.lock`。恢复目录 `/var/lib/relaxkonos-squid-recovery` 要求 root 独占 0700，密钥和文件为 0600。AES-GCM 保护待处理镜像、许可与回执。非空目录缺少密钥时禁止重新初始化。待核对时保留整个目录，不删除标记、不自动重发。
+3. Helper 与服务、账号、组件操作共用 `/etc/squid/relaxkonos.lock`。恢复目录 `/var/lib/relaxkonos-squid-recovery` 要求 root 独占 0700，密钥和文件为 0600。AES-GCM 保护待处理镜像、许可与回执。非空目录缺少密钥时禁止重新初始化。只读核对不创建密钥。304 版起，在同一目录用 `O_TMPFILE` 写入匿名文件，刷盘并复核目录后用 `linkat` 发布，再同步目录。文件系统须支持匿名临时文件，Helper 须能通过 `/proc/self/fd` 建立链接。发布不覆盖已有许可、快照或回执。待核对时保留整个目录，不删除标记、不自动重发。
 4. 停止时只更新配置。在线切换需主机管理员预先批准，固定的 `/etc/squid/relaxkonos-probe.enabled` 文件内容为 `loopback 18081 18082 18083` 加一个 LF。只支持显式绑定 127.0.0.1 的监听。受控源站占用回环端口 18081、18082 和按需使用的 18083，分别要求 200、403 和启用 NCSA 时的 Basic 407。由代理日志和本地源站共同核对一次性标记。仅在已有访问控制符合测试约定时启用。缺少可信日志或无法取得证据会阻断发布。
 5. 在线切换前后验证实例与代理请求。若发布后未通过，则仅在候选文件图和实例仍匹配时恢复并复核。响应丢失时查原操作号。配置已写入、代理请求通过、已补偿和待核对是不同结果。[Ubuntu 验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#squid-生产路由和-systemd)
 

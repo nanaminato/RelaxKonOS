@@ -54,7 +54,7 @@ The desktop Squid workspace requests separate read and management grants. Users 
 
 ## Interrupted native listener publication
 
-The Ubuntu 239 test stopped Helper after replacing the configuration and before reload. The old port remained reachable. After a fresh login the original operation required reconciliation and a second publication could not overwrite the pending image. Check the file, live listener and original operation ID together. Preserve the independent recovery directory and its key.
+The Ubuntu 239 test stopped Helper after replacing the configuration and before reload. The old port remained reachable. After a fresh login the original operation required reconciliation and a second publication could not overwrite the pending image. Check the file, live listener and original operation ID together. Preserve the independent recovery directory and its key. Read-only checks never create keys. Starting with build 304 the Helper writes each new record to an unnamed file in that directory. It flushes the file and rechecks the directory before publishing the name with `linkat` and syncing the directory. This requires `O_TMPFILE` support and access to `/proc/self/fd`. Existing permits, snapshots and receipts cannot be replaced by this operation.
 
 ### Linux host reconciliation
 

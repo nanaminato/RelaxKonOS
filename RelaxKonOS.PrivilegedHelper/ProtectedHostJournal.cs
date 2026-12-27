@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -30,7 +32,7 @@ internal class ProtectedHostJournal : IDisposable
         this.root = root;
         this.verifyRoot = verifyRoot;
         this.verifyFile = verifyFile;
-        this.createNew = createNew ?? CreateNew;
+        this.createNew = createNew ?? ((path, bytes) => CreateNew(path, bytes, verifyRoot));
         cipher = new(key, 16);
     }
 
@@ -88,10 +90,54 @@ internal class ProtectedHostJournal : IDisposable
         }
     }
 
-    private static void CreateNew(string path, byte[] bytes)
+    // O_TMPFILE leaves no staging name if a worker exits before publication.
+    // linkat gives the complete inode its only name and cannot replace a winner.
+    [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+    internal static void PublishLinux(string path, byte[] contents, Action verifyRoot)
     {
+        var directory = Path.GetDirectoryName(path) ?? throw new IOException();
+        var name = Path.GetFileName(path);
+        if (name is "" or "." or ".." || contents.Length == 0) throw new InvalidDataException();
+        const int closeOnExec = 0x80000, temporary = 0x400000, writeOnly = 1;
+        var (directoryFlag, noFollow) = RuntimeInformation.ProcessArchitecture switch
+        {
+            Architecture.X64 => (0x10000, 0x20000),
+            Architecture.Arm64 => (0x4000, 0x8000),
+            _ => throw new PlatformNotSupportedException()
+        };
+        using var parent = open(directory, directoryFlag | noFollow | closeOnExec);
+        if (parent.IsInvalid) throw new IOException("Cannot open journal directory.");
+        using var handle = openat(parent, ".", temporary | directoryFlag | closeOnExec | writeOnly, 0x180);
+        if (handle.IsInvalid) throw new IOException("Cannot stage anonymous journal file.");
+        using var file = new FileStream(handle, FileAccess.Write);
+        file.Write(contents);
+        file.Flush(true);
+        verifyRoot();
+        const int cwd = -100, followSource = 0x400;
+        var source = FormattableString.Invariant($"/proc/self/fd/{handle.DangerousGetHandle().ToInt64()}");
+        int result = linkat(cwd, source, parent, name, followSource);
+        GC.KeepAlive(file);
+        if (result != 0) throw new IOException("Cannot publish journal file.");
+        if (fsync(parent) != 0) throw new IOException("Cannot sync journal directory.");
+    }
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern SafeFileHandle open(string path, int flags);
+    [DllImport("libc", SetLastError = true)]
+    private static extern SafeFileHandle openat(SafeFileHandle directory, string path, int flags, uint mode);
+    [DllImport("libc", SetLastError = true)]
+    private static extern int linkat(int from, string source, SafeFileHandle to, string name, int flags);
+    [DllImport("libc", SetLastError = true)]
+    private static extern int fsync(SafeFileHandle directory);
+
+    private static void CreateNew(string path, byte[] bytes, Action verifyRoot)
+    {
+        if (OperatingSystem.IsLinux())
+        {
+            PublishLinux(path, bytes, verifyRoot);
+            return;
+        }
         var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
-        if (OperatingSystem.IsLinux()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
         using var file = new FileStream(path, options);
         file.Write(bytes);
         file.Flush(true);
@@ -115,7 +161,7 @@ internal class ProtectedHostJournal : IDisposable
         }
     }
 
-    internal static byte[] LoadOrCreateKey(string path, Action<string, byte[]>? createNew = null)
+    internal static byte[] LoadOrCreateKey(string path, Action<string, byte[]>? createNew = null, Action? verifyRoot = null)
     {
         if (File.Exists(path)) return LoadKey(path);
         var directory = Path.GetDirectoryName(path)!;
@@ -124,7 +170,8 @@ internal class ProtectedHostJournal : IDisposable
         var key = RandomNumberGenerator.GetBytes(32);
         try
         {
-            (createNew ?? CreateNew)(path, key);
+            if (createNew == null) CreateNew(path, key, verifyRoot ?? (() => { }));
+            else createNew(path, key);
             if (OperatingSystem.IsLinux()) LinuxDirectorySync.Flush(directory);
             return key;
         }
