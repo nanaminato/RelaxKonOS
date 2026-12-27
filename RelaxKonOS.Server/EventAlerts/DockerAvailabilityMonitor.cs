@@ -1,11 +1,12 @@
-using RelaxKonOS.Server.Docker;
+using RelaxKonOS.Protocol.Privileged;
+using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.Server.Observability;
 
 namespace RelaxKonOS.Server.EventAlerts;
 
 /// <summary>Observe the installed local daemon without connecting to a socket that can start it.</summary>
 internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAlertsOptions options,
-    ObservabilityOptions instance, IDockerEngineHostController host, ILogger<DockerAvailabilityMonitor> logger)
+    ObservabilityOptions instance, IPrivilegedOperationTransport transport, ILogger<DockerAvailabilityMonitor> logger)
     : BackgroundService
 {
     private int _consecutive;
@@ -14,7 +15,7 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!host.IsSupported || !Guid.TryParse(instance.InstanceId, out var id) || id == Guid.Empty) return;
+        if (!OperatingSystem.IsLinux() || !Guid.TryParse(instance.InstanceId, out var id) || id == Guid.Empty) return;
         var warned = false;
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -22,8 +23,8 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
             try
             {
                 var installed = Directory.Exists("/run/systemd/system") && File.Exists("/usr/bin/dockerd");
-                var observation = installed ? await host.ObserveAsync(stoppingToken) : null;
-                delay = await ObserveAsync(id, observation?.Running, stoppingToken);
+                var running = installed ? await SampleAsync(stoppingToken) : null;
+                delay = await ObserveAsync(id, running, stoppingToken);
                 warned = false;
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
@@ -36,6 +37,12 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
             }
             await Task.Delay(delay, stoppingToken);
         }
+    }
+
+    internal async Task<bool?> SampleAsync(CancellationToken ct)
+    {
+        var result = await transport.ExecuteAsync(new(PrivilegedOperationKind.DockerEngineAvailability), ct);
+        return result.Success ? result.DockerServiceRunning : null;
     }
 
     internal async Task<TimeSpan> ObserveAsync(Guid id, bool? running, CancellationToken ct)

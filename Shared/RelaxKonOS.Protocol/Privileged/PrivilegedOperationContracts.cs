@@ -259,6 +259,7 @@ public enum PrivilegedOperationKind
     DockerEngineServiceObservation,
     DockerEngineProxyObservation,
     FirewallUfwGuard,
+    DockerEngineAvailability,
 }
 
 /// <summary>
@@ -693,7 +694,8 @@ public sealed record PrivilegedOperationResult(
     [property: JsonPropertyName("frpcService")] FrpcServiceReceipt? FrpcService = null,
     [property: JsonPropertyName("frpcPublicationReceipt")] FrpcServicePublicationReceipt? FrpcPublicationReceipt = null,
     [property: JsonPropertyName("dockerDaemon")] DockerDaemonObservation? DockerDaemon = null,
-    [property: JsonPropertyName("dockerProxyState")] DockerProxyObservation? DockerProxyState = null);
+    [property: JsonPropertyName("dockerProxyState")] DockerProxyObservation? DockerProxyState = null,
+    [property: JsonPropertyName("dockerServiceRunning")] bool? DockerServiceRunning = null);
 
 /// <summary>Root-owned terminal evidence for a fixed Nginx reload.</summary>
 public sealed record NginxNativeReloadReceipt(Guid OperationId, [property: JsonRequired] bool Succeeded);

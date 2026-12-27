@@ -104,13 +104,34 @@ public static partial class PrivilegedOperationExecutor
         }
     }
 
-    private static async Task<DockerInvocation?> ObserveDockerInvocationAsync()
+    // A failed daemon is evidence for alerts only. Do not issue an engine control revision for it.
+    private static async Task<PrivilegedOperationResult> ObserveDockerAvailabilityAsync()
+    {
+        if (!OperatingSystem.IsLinux() || !Directory.Exists(SystemdRuntimeDirectory) || !File.Exists("/usr/bin/dockerd"))
+            return DockerFailure(PrivilegedProblemCode.UnsupportedOperation);
+        if (!await DockerLifecycleGate.WaitAsync(0)) return DockerFailure(PrivilegedProblemCode.ResourceNotAllowed);
+        try
+        {
+            var state = await ObserveDockerInvocationAsync(includeFailed: true);
+            return state is null ? DockerFailure(PrivilegedProblemCode.ResourceNotAllowed)
+                : new(true, DockerServiceRunning: state.Pid != 0);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException
+            or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return DockerFailure(PrivilegedProblemCode.InternalError);
+        }
+        finally { DockerLifecycleGate.Release(); }
+    }
+
+    private static async Task<DockerInvocation?> ObserveDockerInvocationAsync(bool includeFailed = false)
     {
         var service = await ReadDockerUnitAsync(DockerServiceUnit,
             "ActiveState,SubState,MainPID,InvocationID,Requires,TriggeredBy");
         var active = service["ActiveState"] == "active" && service["SubState"] == "running";
         var stopped = service["ActiveState"] == "inactive" && service["SubState"] == "dead";
-        if (!active && !stopped) return null;
+        var failed = includeFailed && service["ActiveState"] == "failed" && service["SubState"] == "failed";
+        if (!active && !stopped && !failed) return null;
         if (!int.TryParse(service["MainPID"], NumberStyles.None, CultureInfo.InvariantCulture, out var pid)) return null;
         var invocation = Guid.Empty;
         if (active)

@@ -445,6 +445,10 @@ public static partial class PrivilegedOperationExecutor
                 PrivilegedOperationKind.DockerEngineInstall => await InstallDockerEngineAsync(),
                 PrivilegedOperationKind.DockerEngineProxyObservation => await ObserveDockerEngineProxyAsync(),
                 PrivilegedOperationKind.DockerEngineConfigureProxy => await ConfigureDockerEngineProxyAsync(request.DockerProxy),
+                PrivilegedOperationKind.DockerEngineAvailability => request == new PrivilegedOperationRequest(
+                    request.Operation, OperationId: request.OperationId, Correlation: request.Correlation, Version: request.Version)
+                    ? await ObserveDockerAvailabilityAsync()
+                    : DockerFailure(PrivilegedProblemCode.InvalidRequest),
                 PrivilegedOperationKind.DockerEngineServiceObservation => await DockerLifecycleAsync(null),
                 PrivilegedOperationKind.DockerEngineServiceAction => await ApplyDockerEngineServiceActionAsync(request.DockerServiceAction),
                 PrivilegedOperationKind.FirewallUfwStatus => request == new PrivilegedOperationRequest(request.Operation,

@@ -364,9 +364,15 @@ internal static class EventAlertChecks
         Console.WriteLine("PASS Guardian availability baseline, transient IPC failures, restart during outage and stable recovery.");
 
         var dockerOptions = new EventAlertsOptions { DatabasePath = "guardian-heartbeat.db", DockerSampleSeconds = 5 };
-        DockerAvailabilityMonitor DockerMonitor() => new(HeartbeatStore(), dockerOptions,
-            new() { InstanceId = resourceId.ToString() }, new RecordingDockerEngineHostController(),
+        DockerAvailabilityMonitor DockerMonitor(IPrivilegedOperationTransport? transport = null) => new(HeartbeatStore(), dockerOptions,
+            new() { InstanceId = resourceId.ToString() }, transport ?? new CapturingPrivilegedTransport(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<DockerAvailabilityMonitor>.Instance);
+        var stopped = new SystemAuthenticationTransport(new(true, DockerServiceRunning: false));
+        TestAssert.Assert(await DockerMonitor(stopped).SampleAsync(default) == false &&
+            stopped.LastRequest == new PrivilegedOperationRequest(PrivilegedOperationKind.DockerEngineAvailability) &&
+            await DockerMonitor(new SystemAuthenticationTransport(new(false, DockerServiceRunning: true))).SampleAsync(default) == null &&
+            await DockerMonitor().SampleAsync(default) == null,
+            "Only a successful, explicit passive observation can prove engine availability.");
         var docker = DockerMonitor();
         async Task<double> DockerSamples(params bool?[] values)
         {
