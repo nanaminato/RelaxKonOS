@@ -315,6 +315,7 @@ exit 0
             CREATE TABLE smb_share_operations(pending);
             CREATE TABLE smb_windows_ownership_ledger(pending_operation,reconciliation_required);
             CREATE TABLE smb_windows_server_security_ledger(reconciliation_required);
+            CREATE TABLE bookmarks(value);
             CREATE TABLE proxy_subscriptions(pending_draft_operation_id,pending_draft_abandoning,
                 pending_draft_identity,pending_draft_previous_identity,pending_draft_retrieved_at);
             CREATE TABLE certificate_operations(completed_at);
@@ -331,6 +332,14 @@ exit 0
         ledger.mkdir()
         (ledger/'host.lock').touch()
         (ledger/'state.json').write_bytes(initial[0])
+        verify(True, 0)
+        db.execute("INSERT INTO bookmarks VALUES('private-bookmark')")
+        db.commit()
+        verify(True, 66)
+        verify(False, 0)
+        assert db.execute("DELETE FROM bookmarks WHERE value='private-bookmark'").rowcount == 1
+        print('PASS retained bookmark blocked Windows data purge and allowed program removal with retention')
+        db.commit()
         verify(True, 0)
         db.execute("INSERT INTO proxy_subscriptions VALUES(NULL,0,'orphan',NULL,NULL)")
         db.commit()

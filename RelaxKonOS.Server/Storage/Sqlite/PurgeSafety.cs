@@ -177,7 +177,7 @@ internal static class PurgeSafety
         [
             Migrations, Firewall,
             "smb_share_operations", "smb_windows_ownership_ledger", "smb_windows_server_security_ledger",
-            "proxy_subscriptions", "certificate_operations", "webserver_operations",
+            "bookmarks", "proxy_subscriptions", "certificate_operations", "webserver_operations",
             "certificate_records", "certificate_deployment_records", "acme_account_records"
         ];
         if (required.Any(name => tables.GetValueOrDefault(name) != name) ||
@@ -204,7 +204,7 @@ internal static class PurgeSafety
         return check.ExecuteScalar() is 1L;
     }
 
-    internal static (bool Settled, bool CertificateState) InspectDatabase(string directory)
+    internal static (bool Settled, bool CertificateState, bool Bookmarks) InspectDatabase(string directory)
     {
         try
         {
@@ -237,9 +237,11 @@ internal static class PurgeSafety
             check.CommandText = """
                 SELECT EXISTS(SELECT 1 FROM certificate_records)
                     OR EXISTS(SELECT 1 FROM certificate_deployment_records)
-                    OR EXISTS(SELECT 1 FROM acme_account_records)
+                    OR EXISTS(SELECT 1 FROM acme_account_records),
+                    EXISTS(SELECT 1 FROM bookmarks)
                 """;
-            return check.ExecuteScalar() is long state ? (settled, state != 0) : default;
+            using var retained = check.ExecuteReader();
+            return retained.Read() ? (settled, retained.GetBoolean(0), retained.GetBoolean(1)) : default;
         }
         catch (Exception e) when (e is SqliteException or IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
         {

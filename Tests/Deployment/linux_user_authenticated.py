@@ -194,6 +194,7 @@ if sys.argv[4] == "transfer":
     assert next(r for r in rows if r["url"] == keep)["title"] == "Keep mine"
     assert not api("browser/history")
     print("PASS transferred 549 bookmarks across hosts, conflict preserved, replay and history isolation", flush=True)
+    assert api(bookmarks, "DELETE") == {"removed": 549} and not api(bookmarks)
     sys.exit(0)
 if desktop:
     signal.alarm(100)
@@ -242,6 +243,24 @@ if desktop:
     api("auth/refresh", "POST", dict(refreshToken=refresh), expected=401)
     if not fresh:
         assert os.write(8, token.encode()) == len(token)
+    sys.exit(0)
+
+if sys.argv[4] in ("bookmark-keep", "bookmark-release"):
+    route = "browser/bookmarks"
+    fixture = {"title": "Preserve through reinstall", "url": "https://browser-retention.test/"}
+    record = work / "retained-bookmark.json"
+    if sys.argv[4] == "bookmark-keep":
+        assert not api(route)
+        created = api(route, "POST", fixture, 201)
+        assert api(route) == [created]
+        record.write_text(json.dumps(created))
+        print("PASS single user bookmark recorded before retention", flush=True)
+    else:
+        created = json.loads(record.read_bytes())
+        assert api(route) == [created] and created["url"] == fixture["url"]
+        api(route + "/" + created["id"], "DELETE", expected=204)
+        assert not api(route)
+        print("PASS same bookmark after retained reinstall, explicitly removed by current controller", flush=True)
     sys.exit(0)
 
 if sys.argv[4] in ("alerts", "outage"):
@@ -417,6 +436,9 @@ if restoring:
     api(peer_route, expected=404)
     token = again["tokens"]["accessToken"]
     check_control(404)
+    assert api(bookmarks) == restored
+    api(bookmarks + "/" + restored[0]["id"], "DELETE", expected=204)
+    assert not api(bookmarks)
     print("PASS same-device login grants only the new session control, peer logout revokes named reads", flush=True)
     sys.exit(0)
 
@@ -469,6 +491,8 @@ api(bookmarks, "POST", dict(example, title="New title"), 201)
 assert api(bookmarks + "/restore", "POST", saved) == dict(added=0, preserved=1)
 assert api(bookmarks)[0]["title"] == "New title" and not api(history)
 print("PASS Browser history disabled, tampering, missing/wrong key, restore and conflict preservation", flush=True)
+# Clear only the synthetic fixture so later unrelated purge guards remain independently testable.
+assert api(bookmarks, "DELETE") == {"removed": 1} and not api(bookmarks)
 for restricted in ("docker/inventory", "gateway-proxy/squid/native/status", "firewall/rules"):
     api(restricted, expected=403)
 print("PASS LinuxUser denies Docker, native Squid and Firewall", flush=True)

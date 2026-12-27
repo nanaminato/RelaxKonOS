@@ -111,8 +111,24 @@ public sealed class UninstallPlanCoordinator
             foreach (var suffix in new[] { "-wal", "-shm", "-journal" })
                 files[db + suffix] = OptionalFile(pinned, db + suffix);
             var database = PurgeSafety.InspectDatabase(dataDirectory);
+            // SQLite can create both empty-WAL sidecars on the very first read
+            // after a clean shutdown. Bind that pair only after a second, matching
+            // snapshot. Never accept a new journal, committed frames or replacements.
+            var wal = db + "-wal";
+            var shm = db + "-shm";
+            if (database.Settled && files[wal] == null && files[shm] == null && files[db + "-journal"] == null &&
+                OptionalFile(pinned, wal) is { } newWal && OptionalFile(pinned, shm) is { } newShm)
+            {
+                if (pinned.IdentifySharedFile(db) != files[db]) throw new IOException();
+                _ = pinned.Digest(wal, newWal, 0);
+                if (PurgeSafety.InspectDatabase(dataDirectory) != database) throw new IOException();
+                _ = pinned.Digest(wal, newWal, 0);
+                files[wal] = newWal;
+                files[shm] = newShm;
+            }
             if (!database.Settled) unresolved.Add(inspecting);
             if (database.CertificateState) Retain("certificates.metadata", db);
+            if (database.Bookmarks) Retain("browser.bookmarks", db, "relaxkonos.browser");
 
             // The pre-validation read and the validated ledger must agree on presence
             // as well as bytes. Missing ledgers may not appear during inspection.

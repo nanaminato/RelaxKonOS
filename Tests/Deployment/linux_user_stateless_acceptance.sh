@@ -432,6 +432,15 @@ assert [(row["stage"],row["targetId"],row["status"]) for row in execution["compl
 print("PASS user uninstall receipt", plan, retention, "guardian", guardian, len(expected))
 PY
 }
+if [[ ${4:-} == --authenticated ]]; then
+    python3 -I -B "$auth_check" "$state" "$data" "$work" bookmark-keep
+    pid=$(cat "$state/run/server.pid")
+    if "$engine" uninstall --delete-data --confirm-delete-data; then exit 1; else test "$?" = 66; fi
+    [[ $(cat "$state/run/server.pid") == "$pid" && $(installation_id) == "$first" ]]
+    kill -0 "$pid"
+    curl -fsS --max-time 5 "http://127.0.0.1:$port/healthz" >/dev/null
+    echo "PASS bookmark blocked platform data removal before stopping Core"
+fi
 "$engine" uninstall --retain-data > "$work/execution.out"
 verify_execution retain
 [[ ! -e "$data/server" && ! -e "$data/bin" && $(installation_id) == "$first" ]]
@@ -440,6 +449,9 @@ install_candidate
 [[ $(installation_id) == "$first" && $(identity_digest) == "$first_identity" ]]
 cmp "$work/business.txt" "$state/server/retention-test"
 echo "PASS retained identity and state after reinstall"
+if [[ ${4:-} == --authenticated ]]; then
+    python3 -I -B "$auth_check" "$state" "$data" "$work" bookmark-release
+fi
 if [[ $guardian == true && ${4:-} == --authenticated ]]; then
     python3 -I -B "$auth_check" "$state" "$data" "$work" alerts
     echo "PASS Guardian alert projection retained after reinstall"

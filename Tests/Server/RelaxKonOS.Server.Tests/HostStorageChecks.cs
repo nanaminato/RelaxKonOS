@@ -13,6 +13,7 @@ internal static async Task VerifyPurgeCliAsync()
         var root = temporary.CreateSubdirectory("server").FullName;
         var connection = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
             { DataSource = Path.Combine(root, "relaxkonos.db"), Pooling = false };
+        await CreateUserStorageAsync(connection.ToString());
         await HostGlobalMigrationRunner.MigrateAsync(connection.ToString(), default);
         SeedModuleState(root);
         using (var db = new Microsoft.Data.Sqlite.SqliteConnection(connection.ToString()))
@@ -20,9 +21,22 @@ internal static async Task VerifyPurgeCliAsync()
             db.Open();
             CheckIncompleteLedgerEvidence(db, root, expected => CheckPurgeCli(root, expected));
         }
+        // Closing the last writer removes the WAL sidecars. The first read-only
+        // SQLite probe may recreate an empty pair. It must still see the same state.
+        var stopped = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+        TestAssert.Assert(stopped.CanExecute &&
+            stopped.PlanRevision == UninstallPlanCoordinator.ReviewPlatformPurge(root).PlanRevision,
+            "A cold WAL database failed its first inspection or returned an unstable revision.");
         VerifyPurgeLedgers(root, expected => CheckPurgeCli(root, expected));
     }
     finally { temporary.Delete(recursive: true); }
+}
+
+private static async Task CreateUserStorageAsync(string connection)
+{
+    await using var db = new RelaxKonOsDbContext(new DbContextOptionsBuilder<RelaxKonOsDbContext>()
+        .UseSqlite(connection).Options);
+    await db.Database.EnsureCreatedAsync();
 }
 
 private static void CheckIncompleteLedgerEvidence(Microsoft.Data.Sqlite.SqliteConnection db, string root,
@@ -43,7 +57,25 @@ private static void CheckIncompleteLedgerEvidence(Microsoft.Data.Sqlite.SqliteCo
         checkCli?.Invoke(false);
     }
 
-    foreach (var name in new[] { "docker_volume_operations", "smb_share_operations", "proxy_subscriptions",
+    Run("ALTER TABLE bookmarks RENAME TO undisclosed");
+    Deny("missing bookmarks");
+    Run("ALTER TABLE undisclosed RENAME TO bookmarks");
+    Run("""
+        INSERT INTO bookmarks(Id,UserId,Title,Url,CreatedAt)
+        VALUES('item1','user1','private-title','https://private-url.test/',CURRENT_TIMESTAMP),
+              ('item2','user2','private-title','https://private-url.test/',CURRENT_TIMESTAMP);
+        """);
+    foreach (var id in new[] { "item1", "item2" })
+    {
+        var review = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+        TestAssert.Assert(!review.CanExecute && review.Blockers is [{ ResourceId: "browser.bookmarks" }] &&
+            !JsonSerializer.Serialize(review).Contains("private-"), "Purge exposed or ignored retained bookmarks.");
+        checkCli?.Invoke(false);
+        sql.CommandText = $"DELETE FROM bookmarks WHERE Id='{id}'";
+        TestAssert.Assert(sql.ExecuteNonQuery() == 1, "Review changed a retained bookmark.");
+    }
+    checkCli?.Invoke(true);
+    foreach (var name in new[] { "bookmarks", "docker_volume_operations", "smb_share_operations", "proxy_subscriptions",
         "webserver_operations", "certificate_operations", "relaxkonos_host_schema_migrations" })
     {
         Run($"ALTER TABLE {name} RENAME TO original; CREATE VIEW {name} AS SELECT * FROM original;");
@@ -209,6 +241,7 @@ private static async Task VerifyPurgeSafetyAsync(string root)
     TestAssert.Assert(PurgeSafety.FirewallSettled(file) && !File.Exists(file), "First firewall check created storage.");
     var connectionString = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
         { DataSource = file, Pooling = false }.ToString();
+    await CreateUserStorageAsync(connectionString);
     await HostGlobalMigrationRunner.MigrateAsync(connectionString, default);
     using var db = new Microsoft.Data.Sqlite.SqliteConnection(connectionString);
     db.Open();
