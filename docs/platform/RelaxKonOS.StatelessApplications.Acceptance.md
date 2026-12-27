@@ -3410,3 +3410,25 @@ Linux 系统版使用独立 PID 和网络命名空间内的 systemd，软件包 
 | expiry274-runtime-installation-only.log | `4cec751cf0f1c5b093285b6af9b4761c0172b51d15623ae0dcd16cb416a07e5c` |
 | expiry274-tasks2.log | `c9f84fb8853d8a705fd0db072eb166e4d841e72f8924669223a7e9f421338c0f` |
 | expiry274-tasks3.log | `a2fb83feb3195b5337cf8ca2e00422db979ffb206ca3bc213d531a4a85fb9e2b` |
+
+### 卸载清空 · 275 版文件占用与同身份重装 · 2026-12-28
+
+- [Windows 卸载引擎 d5e26a93b](../../deployment/bootstrap/Uninstall-RelaxKonOS.ps1) 的删除顺序影响安装记录及宿主身份，需要在空白虚拟机安装完整发布包。未选择移除任何第三方组件。系统版包 SHA-256 为 `2e2a2e475f25fe0d8302f00ecd7957e0237c9ec764c73fa054fd3c189a027719`。
+- [本地临时目录检查](../../Tests/Deployment/RetainedWindowsComponentChecks.ps1) 在修改前复现根目录文件被占用时身份丢失。改后分别占用根目录与部署目录中的文件，验证 Windows 错误码 32、保留的两个文件字节不变和解锁后删除成功。Guardian 独立保留、Windows 清空阻断及启动器一致性检查通过。
+- Windows 11 系统版首次测试到达共享冲突，但脚本没有捕获被 PowerShell 再次包装的异常。核查现场后以保留的 `rki-d4b2ebc69d0d95cbda65970027002c2e` 重装，身份比对、健康检查及新计划 `uplan-f647076268f740a6ba86f537a3db970e` 五步清空通过。此轮未核实失败回执。
+- [第二轮验收脚本](../../Tests/Deployment/WindowsPurgeRetryAcceptance.ps1) 核对底层异常、错误码和占用文件路径。重新解包、安装且不启用 Guardian，锁住部署目录的普通文件。计划 `uplan-f4bb2926ddbf46808eefb91f1272b986` 已完成 `platform.binaries`，仅 `platform.data` 失败。核实服务注册、程序目录及数据根下的 server 均已移除，安装记录标记已卸载，保留的实例 ID、JWT 密钥及审计密钥与首装相同。解锁后复用 `rki-0da4eb28e889edd1457afb814316e9c3` 重装，身份复查与健康检查通过。新计划 `uplan-8ac72236d06f4a27beee7e3655d2c4ed` 全部五步成功。再次检查无服务、进程、组件目录、程序或数据根，暂存目录已清理。
+- 限制。此处只证明普通文件占用时能保住重装身份。已经删除的业务数据无法恢复。未模拟断电、最后两个身份文件删除期间的中断、第三方组件移除或 Windows 个人版 UAC 操作。Linux 卸载器没有变更。
+
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| purge275-original.log | `c6a899db75acee1662b6f823c6c5317d15882558068c8b3981239b9afc22f682` |
+| purge275-after.log | `b2ff515746854ab3dcc6029ac42e48815c13d83b3af36f09413835560e00ab68` |
+| purge275-retained2.log | `b65d1c49a87f864302ea06fc00c685edb7477388dab63eb5bce9f426e3bfd331` |
+| purge275-publish.log | `a3cd645c805459f3f7c7b2a4fac0205ec54a10bf550ca377c618b2428fd5be85` |
+| purge275-transfer.log | `a4cffca0304da670a92361f3df7d160c84cebf3d7be12e9287219f15fe3b557b` |
+| purge275-win-system1.log | `471392c53ab57b880bc6820e4fdbad0e586856a876651e1e4b4bfc688b80fc6a` |
+| purge275-win-recover1.log | `2891715bef59203cc9fbc3668350934aa151d6302c3078c80615d98844423234` |
+| purge275-transfer2.log | `e9665a98bd71b00277702bcab9595585450653a32336ab5beb8ec68f3f4c6817` |
+| purge275-win-system2.log | `947312144deddad7f8223d55ccb4a425de340cdeae73944d81ee41a9e5d8dcae` |
+| purge275-win-clean.log | `446cd5cd94f672925d3d50ae8f3f3b4449dcbed63fafcfba3ad99e79e912a609` |
