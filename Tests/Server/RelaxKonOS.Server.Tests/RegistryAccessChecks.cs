@@ -61,7 +61,7 @@ internal static class RegistryAccessChecks
         var privileges = new TestHostAccountPrivilegeService();
         var store = new HostElevationSessionStore(privileges, new UploadSessionChecks.SystemMode(), new HostElevationSessionState());
         ClaimsPrincipal Principal() => new(new ClaimsIdentity([new Claim("sub", owner.ToString("D")),
-            new Claim("jti", "registry-test"), new Claim("amr", "system"), new Claim("device_id", device.ToString("D")), new Claim("workspace_id", ownWorkspace.Id.ToString("D"))], "test"));
+            new Claim("role", "controller"), new Claim("jti", "registry-test"), new Claim("amr", "system"), new Claim("device_id", device.ToString("D")), new Claim("workspace_id", ownWorkspace.Id.ToString("D"))], "test"));
         await using var app = CreateHost(registry);
         await app.StartAsync();
         using var http = new HttpClient { BaseAddress = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single()) };
@@ -240,7 +240,8 @@ internal static class RegistryAccessChecks
             builder.Logging.ClearProviders();
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Services.AddSingleton(new RelaxKonOS.Server.Settings.ServerRuntimeSettingsStore(Path.Combine(root, "settings.json")));
-            builder.Services.AddAuthorization();
+            builder.Services.AddAuthorization(options =>
+                RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
             builder.Services.AddSingleton<IUserRepository>(users);
             builder.Services.AddSingleton<IWorkspaceRepository>(workspaces);
             builder.Services.AddSingleton(repository);

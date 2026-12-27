@@ -101,7 +101,8 @@ internal static class SettingsSystemVerification
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = root });
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
-        builder.Services.AddAuthorization();
+        builder.Services.AddAuthorization(options =>
+            RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
         builder.Services.AddSignalR();
         builder.Services.AddSingleton(new RelaxKonOS.Server.Settings.ServerRuntimeSettingsStore(Path.Combine(root, "runtime-settings.json")));
         builder.Services.AddSingleton<SettingsSubscriptions>();
@@ -138,7 +139,7 @@ internal static class SettingsSystemVerification
         {
             var subject = context.Request.Headers["X-Test-Subject"].FirstOrDefault() ?? owner.ToString();
             context.User = new ClaimsPrincipal(new ClaimsIdentity([
-                new Claim(ClaimTypes.NameIdentifier, subject), new Claim("workspace_id", workspace.Id.ToString()), new Claim("jti", "registry-test")
+                new Claim(ClaimTypes.NameIdentifier, subject), new Claim("workspace_id", workspace.Id.ToString()), new Claim("role", "controller"), new Claim("jti", "registry-test")
             ], "settings-test"));
             await next(context);
         });
@@ -155,7 +156,7 @@ internal static class SettingsSystemVerification
             using var http = new HttpClient { BaseAddress = new Uri(address) };
             var grants = app.Services.GetRequiredService<RelaxKonOS.Server.Privileged.IHostElevationSessionStore>();
             var principal = new ClaimsPrincipal(new ClaimsIdentity([
-                new Claim(ClaimTypes.NameIdentifier, owner.ToString()), new Claim("jti", "registry-test")
+                new Claim(ClaimTypes.NameIdentifier, owner.ToString()), new Claim("role", "controller"), new Claim("jti", "registry-test")
             ], "settings-test"));
             async Task<bool> ProbeAsync(RegistryElevationQuery query)
             {

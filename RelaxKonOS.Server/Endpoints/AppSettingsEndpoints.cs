@@ -42,7 +42,7 @@ public static partial class AppSettingsEndpoints
 
             context.Response.Headers.ETag = ToETag(found.Revision);
             return Results.Ok(ToDto(found));
-        }).RequireAuthorization().WithTags("Application settings");
+        }).RequireAuthorization(WorkspaceEndpoints.ReadPolicy).WithTags("Application settings");
 
         app.MapPut(AppSettingsApiRoutes.Document, (
             string appId, string scope, string key, PutAppSettingsRequest request, HttpContext context,
@@ -95,7 +95,7 @@ public static partial class AppSettingsEndpoints
             var saved = result.Setting!;
             context.Response.Headers.ETag = ToETag(saved.Revision);
             return Results.Ok(ToDto(saved));
-        }).RequireAuthorization().WithTags("Application settings");
+        }).RequireAuthorization(WorkspaceEndpoints.ManagePolicy).WithTags("Application settings");
 
         app.MapDelete(AppSettingsApiRoutes.Application, (string appId, ClaimsPrincipal principal, IAppSettingsRepository settings, IRegistryRepository registry, IWorkspaceRepository workspaces) =>
         {
@@ -111,7 +111,7 @@ public static partial class AppSettingsEndpoints
                 foreach (var entry in registry.List(userId, RegistryScope.Workspace).Where(entry => entry.Path == WorkspaceConfigurationRegistry.ExplorerPath))
                     if (registry.Delete(userId, entry.Scope, entry.ScopeId, entry.Path, entry.Name)) deleted++;
             return Results.Ok(new { deleted });
-        }).RequireAuthorization().WithTags("Application settings");
+        }).RequireAuthorization(WorkspaceEndpoints.ManagePolicy).WithTags("Application settings");
 
         return app;
     }

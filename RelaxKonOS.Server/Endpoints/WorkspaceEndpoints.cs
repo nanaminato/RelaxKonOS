@@ -17,6 +17,9 @@ namespace RelaxKonOS.Server.Endpoints;
 /// <summary>Workspace-scoped presentation settings endpoints.</summary>
 public static class WorkspaceEndpoints
 {
+    internal const string ReadPolicy = "WorkspaceSettingsRead";
+    internal const string ManagePolicy = "WorkspaceSettingsManage";
+
     public static IEndpointRouteBuilder MapWorkspaceEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet(WorkspaceApiRoutes.Environment, (Guid id, HttpContext http, IWorkspaceRepository workspaces, WorkspaceEnvironmentService environment) =>
@@ -26,7 +29,7 @@ public static class WorkspaceEndpoints
             if (workspace is null) return Results.NotFound();
             try { return Results.Ok(environment.Read(workspace)); }
             catch (SettingsException error) { return EnvironmentProblem(error); }
-        }).RequireAuthorization().WithTags("Workspace");
+        }).RequireAuthorization(WorkspaceEndpoints.ReadPolicy).WithTags("Workspace");
         app.MapPut(WorkspaceApiRoutes.Environment, (Guid id, RelaxKonOS.Protocol.Settings.WorkspaceEnvironmentUpdate request,
             HttpContext http, IWorkspaceRepository workspaces, WorkspaceEnvironmentService environment) =>
         {
@@ -35,13 +38,13 @@ public static class WorkspaceEndpoints
             if (workspace is null) return Results.NotFound();
             try { return Results.Ok(environment.Save(workspace, request)); }
             catch (SettingsException error) { return EnvironmentProblem(error); }
-        }).RequireAuthorization().WithTags("Workspace");
+        }).RequireAuthorization(WorkspaceEndpoints.ManagePolicy).WithTags("Workspace");
         app.MapGet(WorkspaceApiRoutes.TerminalSettings, (Guid id, ClaimsPrincipal principal, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
         {
             var workspace = FindAuthorizedWorkspace(id, principal, workspaces);
             return workspace is null ? Results.NotFound() : ReadRoot<TerminalSettingsDto>(registry, workspace,
                 WorkspaceConfigurationRegistry.TerminalPath, TryNormalize);
-        }).RequireAuthorization().WithTags("Workspace");
+        }).RequireAuthorization(WorkspaceEndpoints.ReadPolicy).WithTags("Workspace");
 
         app.MapPut(WorkspaceApiRoutes.TerminalSettings, (Guid id, WorkspaceSettingsUpdate<TerminalSettingsDto> request,
             ClaimsPrincipal principal, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
@@ -49,7 +52,7 @@ public static class WorkspaceEndpoints
             var workspace = FindAuthorizedWorkspace(id, principal, workspaces);
             return workspace is null ? Results.NotFound() : SaveRoot(registry, workspace,
                 WorkspaceConfigurationRegistry.TerminalPath, request, TryNormalize);
-        }).RequireAuthorization().WithTags("Workspace");
+        }).RequireAuthorization(WorkspaceEndpoints.ManagePolicy).WithTags("Workspace");
 
         // Workspace preference snapshots and conditional writes share the independent domain service.
         app.MapGet(WorkspaceApiRoutes.Preferences, (Guid id, ClaimsPrincipal principal, IWorkspaceRepository workspaces, IWorkspaceSettingsService preferencesService) =>
@@ -58,7 +61,7 @@ public static class WorkspaceEndpoints
             if (workspace is null) return Results.NotFound();
             try { return Results.Ok(preferencesService.Read(workspace)); }
             catch (InvalidDataException) { return Results.Problem(statusCode: 409, title: "settings.invalid_document"); }
-        }).RequireAuthorization().WithTags("Workspace");
+        }).RequireAuthorization(WorkspaceEndpoints.ReadPolicy).WithTags("Workspace");
 
         app.MapPut(WorkspaceApiRoutes.Preferences, (Guid id, WorkspacePreferencesDto request, ClaimsPrincipal principal,
             IWorkspaceRepository workspaces, IWorkspaceSettingsService preferencesService,
@@ -90,7 +93,7 @@ public static class WorkspaceEndpoints
             var saved = preferencesService.Save(workspace, normalized, workspace.UserId.ToString("D"));
             if (saved is null) return Results.Problem(statusCode: 409, title: "settings.revision_conflict");
             return Results.Ok(saved);
-        }).RequireAuthorization().WithTags("Workspace");
+        }).RequireAuthorization(WorkspaceEndpoints.ManagePolicy).WithTags("Workspace");
 
         // 图片壁纸属于 Workspace 托管资源，不读取或修改宿主机桌面壁纸。上传成功后原子地更新
         // WallpaperKey，避免客户端在图片尚未同步时引用一个不存在的 blob。
@@ -134,7 +137,7 @@ public static class WorkspaceEndpoints
             {
                 return Results.BadRequest(new { message = ex.Message });
             }
-        }).RequireAuthorization().WithTags("Workspace");
+        }).RequireAuthorization(WorkspaceEndpoints.ManagePolicy).WithTags("Workspace");
 
         app.MapGet(WorkspaceApiRoutes.WallpaperContent, (Guid id, string blobId, ClaimsPrincipal principal,
             IWorkspaceRepository workspaces, IWorkspaceSettingsService preferencesService, WorkspaceWallpaperStore wallpapers) =>
@@ -147,14 +150,14 @@ public static class WorkspaceEndpoints
                 return Results.NotFound();
             var resource = wallpapers.OpenRead(id, blobId);
             return resource is null ? Results.NotFound() : Results.File(resource.Value.Stream, resource.Value.ContentType);
-        }).RequireAuthorization().WithTags("Workspace");
+        }).RequireAuthorization(WorkspaceEndpoints.ReadPolicy).WithTags("Workspace");
 
         app.MapGet(WorkspaceApiRoutes.WindowLayouts, (Guid id, ClaimsPrincipal principal, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
         {
             var workspace = FindAuthorizedWorkspace(id, principal, workspaces);
             return workspace is null ? Results.NotFound() : ReadRoot<WorkspaceWindowLayoutDto>(registry, workspace,
                 WorkspaceConfigurationRegistry.WindowManagerPath, TryNormalize);
-        }).RequireAuthorization().WithTags("Workspace");
+        }).RequireAuthorization(WorkspaceEndpoints.ReadPolicy).WithTags("Workspace");
 
         app.MapPut(WorkspaceApiRoutes.WindowLayouts, (Guid id, WorkspaceSettingsUpdate<WorkspaceWindowLayoutDto> request,
             ClaimsPrincipal principal, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
@@ -162,7 +165,7 @@ public static class WorkspaceEndpoints
             var workspace = FindAuthorizedWorkspace(id, principal, workspaces);
             return workspace is null ? Results.NotFound() : SaveRoot(registry, workspace,
                 WorkspaceConfigurationRegistry.WindowManagerPath, request, TryNormalize);
-        }).RequireAuthorization().WithTags("Workspace");
+        }).RequireAuthorization(WorkspaceEndpoints.ManagePolicy).WithTags("Workspace");
 
         return app;
     }
