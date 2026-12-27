@@ -387,7 +387,7 @@ internal static class SubscriptionRecoveryChecks
             builder.Services.AddSingleton<IProxyProfileRepository, SqliteProxyProfileRepository>();
             builder.Services.AddSingleton<IProxySubscriptionRepository, SqliteProxySubscriptionRepository>();
             builder.Services.AddScoped<ProxySubscriptionRecovery>();
-            builder.Services.AddScoped<ProxySubscriptionRemoval>();
+            builder.Services.AddScoped<ProxyRecordRemoval>();
             builder.Services.AddSingleton<IProxyWorkLeaseSource, TestProxyWorkLeases>();
             builder.Services.AddSingleton<MihomoPublicationStore>();
             builder.Services.AddSingleton<ProxyOperationStore>();

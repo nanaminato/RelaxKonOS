@@ -808,18 +808,33 @@ internal static async Task VerifyHostGlobalMigrationAsync(string root)
     TestAssert.Assert(Convert.ToInt64(await command.ExecuteScalarAsync()) == 1, "Host-global Docker image-tag proxy preference was not migrated.");
 }
 
+private static ProxyRecordRemoval ProfileRemoval(string root, string databasePath)
+{
+    var paths = new TestProxyPaths(Path.Combine(root, "removal-" + Path.GetFileName(databasePath)));
+    var publication = new MihomoPublicationStore(paths, new EphemeralDataProtectionProvider());
+    var queue = new ProxyOperationStore(paths, NullLogger<ProxyOperationStore>.Instance, new TestProxyWorkLeases(), publication);
+    return new(new TestHostEnvironment(root), Options.Create(new StorageOptions { DatabasePath = databasePath }), queue);
+}
+
+private static async Task<bool> RemoveProfileAsync(ProxyRecordRemoval removal, Guid id)
+{
+    var plan = await removal.ReviewProfileAsync(id, "scope", default);
+    return plan != null && await removal.ApplyProfileAsync(id, "scope", Guid.NewGuid(), new(plan, id), () => true, default) != null;
+}
+
 internal static async Task VerifyProxyHostProfileRepositoryAsync(string root)
 {
     var databasePath = Path.Combine(root, "proxy-profiles.db");
     await HostGlobalMigrationRunner.MigrateAsync($"Data Source={databasePath}", CancellationToken.None);
     var repository = new SqliteProxyProfileRepository(new TestHostEnvironment(root), Options.Create(new StorageOptions { DatabasePath = databasePath }));
+    var removal = ProfileRemoval(root, databasePath);
     var first = await repository.UpsertAsync(null, "Primary", MihomoEngine.Id, null, CancellationToken.None);
     var second = await repository.UpsertAsync(null, "Fallback", MihomoEngine.Id, null, CancellationToken.None);
     TestAssert.Assert(await repository.GetActiveAsync(default) is null, "Draft profiles must not appear as active.");
     var active = await repository.SetActiveAsync(first.Id, CancellationToken.None);
     TestAssert.Assert(active?.IsActive == true && (await repository.ListAsync(CancellationToken.None)).Count == 2, "Host-global Proxy profiles were not persisted.");
-    TestAssert.Assert(!await repository.DeleteAsync(first.Id, CancellationToken.None), "The active Proxy profile was deleted without an explicit switch.");
-    TestAssert.Assert(await repository.SetActiveAsync(second.Id, CancellationToken.None) is { IsActive: true } && await repository.DeleteAsync(first.Id, CancellationToken.None),
+    TestAssert.Assert(!await RemoveProfileAsync(removal, first.Id), "The active Proxy profile was deleted without an explicit switch.");
+    TestAssert.Assert(await repository.SetActiveAsync(second.Id, CancellationToken.None) is { IsActive: true } && await RemoveProfileAsync(removal, first.Id),
         "Switching the active Proxy profile did not allow the previous profile to be deleted.");
     try
     {
@@ -843,8 +858,16 @@ internal static async Task VerifyProxySubscriptionRepositoryAsync(string root)
     var keys = Path.Combine(root, "proxy-subscription-keys");
     var repository = new SqliteProxySubscriptionRepository(environment, options, DataProtectionProvider.Create(keys));
     var url = "https://example.com/secret-token";
+    var removal = ProfileRemoval(root, databasePath);
+    var failed = await profiles.UpsertAsync(null, "Failed import", MihomoEngine.Id, null, default);
+    await removal.RollbackImportAsync(failed);
+    TestAssert.Assert(await profiles.GetAsync(failed.Id, default) == null, "Failed import left a draft.");
+    var adopted = await profiles.UpsertAsync(null, "Adopted", MihomoEngine.Id, null, default);
+    var edited = await profiles.UpsertAsync(adopted.Id, "Edited", MihomoEngine.Id, adopted.Revision, default);
+    await removal.RollbackImportAsync(adopted);
+    TestAssert.Assert(await profiles.GetAsync(adopted.Id, default) == edited, "Import compensation lost an edit.");
     var removed = await profiles.UpsertAsync(null, "Removed draft", MihomoEngine.Id, null, default);
-    TestAssert.Assert(await profiles.DeleteAsync(removed.Id, default), "Unreferenced draft was not removable.");
+    TestAssert.Assert(await RemoveProfileAsync(removal, removed.Id), "Unreferenced draft was not removable.");
     try
     {
         await repository.CreateAsync("Example", removed.Id, url, ProxySubscriptionDownloadRoute.SystemProxy, default);
@@ -852,7 +875,7 @@ internal static async Task VerifyProxySubscriptionRepositoryAsync(string root)
     }
     catch (ProxySubscriptionException ex) when (ex.ProblemCode == ProxyProblemCodes.SubscriptionInvalid) { }
     var created = await repository.CreateAsync("Example", profile.Id, url, ProxySubscriptionDownloadRoute.SystemProxy, CancellationToken.None);
-    TestAssert.Assert(!await profiles.DeleteAsync(profile.Id, default), "Removal detached an existing subscription.");
+    TestAssert.Assert(!await RemoveProfileAsync(removal, profile.Id), "Removal detached an existing subscription.");
     var stored = await repository.GetAsync(created.Id, CancellationToken.None);
     TestAssert.Assert(stored?.Url == url && stored.DownloadRoute == ProxySubscriptionDownloadRoute.SystemProxy && (await repository.ListAsync(CancellationToken.None)).Single().Name == "Example",
         "Proxy subscription metadata was not persisted or protected URL could not be recovered.");
@@ -881,7 +904,7 @@ internal static async Task VerifyProxySubscriptionRepositoryAsync(string root)
     async Task<bool> RemoveAsync()
     {
         await start.Task;
-        return await profiles.DeleteAsync(racing.Id, default);
+        return await RemoveProfileAsync(removal, racing.Id);
     }
     var outcomes = Task.WhenAll(AttachAsync(), RemoveAsync());
     start.SetResult();

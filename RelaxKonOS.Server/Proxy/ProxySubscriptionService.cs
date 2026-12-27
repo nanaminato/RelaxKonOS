@@ -21,7 +21,7 @@ public sealed class ProxySubscriptionService(
     IProxySubscriptionRepository subscriptions,
     IProxyProfileRepository profiles,
     IProxyConfigurationTransactionService configurations,
-    IProxySubscriptionDownloader downloader) : IProxySubscriptionService
+    IProxySubscriptionDownloader downloader, ProxyRecordRemoval removal) : IProxySubscriptionService
 {
     public Task<IReadOnlyList<ProxySubscriptionDto>> ListAsync(CancellationToken cancellationToken) => subscriptions.ListAsync(cancellationToken);
 
@@ -38,7 +38,7 @@ public sealed class ProxySubscriptionService(
         }
         catch
         {
-            await profiles.DeleteAsync(profile.Id, CancellationToken.None);
+            await removal.RollbackImportAsync(profile);
             throw;
         }
     }

@@ -12,56 +12,91 @@ public static partial class ProxyEndpoints
     internal static void MapSubscriptionRemovalEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet(ProxyApiRoutes.SubscriptionOrphans, (HttpContext context, ModuleResidencyCoordinator coordinator) =>
-            RemovalAsync(context, coordinator, (store, _, _, _, _, _) =>
+            RemovalAsync(context, coordinator, SubscriptionPolicy, (store, _, _, _, _, _) =>
                 Task.FromResult<IResult>(Results.Ok(store.Orphans()))))
             .RequireAuthorization("ProxyManage").WithTags("Proxy");
         app.MapGet(ProxyApiRoutes.SubscriptionRemovalReceipts + "/{planId}", (string planId, HttpContext context,
-            ModuleResidencyCoordinator coordinator) => RemovalAsync(context, coordinator, (store, _, _, _, _, _) =>
+            ModuleResidencyCoordinator coordinator) => RemovalAsync(context, coordinator, SubscriptionPolicy, (store, _, _, _, _, _) =>
                 Task.FromResult<IResult>(store.Find(planId) is { } receipt ? Results.Ok(receipt) : Results.NotFound())))
             .RequireAuthorization("ProxyManage").WithTags("Proxy");
         app.MapPost(Route(ProxyApiRoutes.SubscriptionRemovalReviewPattern), (Guid subscriptionId, HttpContext context,
-            ModuleResidencyCoordinator coordinator) => RemovalAsync(context, coordinator, async (store, _, scope, _, _, ct) =>
+            ModuleResidencyCoordinator coordinator) => RemovalAsync(context, coordinator, SubscriptionPolicy, async (store, _, scope, _, _, ct) =>
                 await store.ReviewAsync(subscriptionId, scope, ct) is { } review
                     ? Results.Ok(review) : Problem(ProxyProblemCodes.SubscriptionRemovalBlocked, 409)))
             .RequireAuthorization("ProxyManage").WithTags("Proxy");
         app.MapPost(Route(ProxyApiRoutes.SubscriptionRemovalApplyPattern), (Guid subscriptionId,
             SubscriptionRemovalRequest request, HttpContext context, ModuleResidencyCoordinator coordinator) =>
-            RemovalAsync(context, coordinator, async (store, actor, scope, authorized, audit, ct) =>
-            {
-                async Task<bool> Record(string result, string? problem, CancellationToken token)
-                {
-                    try
-                    {
-                        await audit.RecordAsync(actor.ToString("D"), "subscription.remove", result, problem, token);
-                        return true;
-                    }
-                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
-                    {
-                        return false;
-                    }
-                }
-
-                if (!await Record("started", null, ct)) return Problem(ProxyProblemCodes.SubscriptionAuditUnavailable, 503);
-                SubscriptionRemovalReceipt? receipt;
-                try { receipt = await store.ApplyAsync(subscriptionId, scope, actor, request, authorized, ct); }
-                catch
-                {
-                    await Record("failed", ProxyProblemCodes.SubscriptionRemovalUnavailable, CancellationToken.None);
-                    throw;
-                }
-                if (receipt == null)
-                    return await Record("failed", ProxyProblemCodes.SubscriptionRemovalBlocked, CancellationToken.None)
-                        ? Problem(ProxyProblemCodes.SubscriptionRemovalBlocked, 409)
-                        : Problem(ProxyProblemCodes.SubscriptionAuditUnavailable, 503);
-                return await Record("succeeded", null, CancellationToken.None)
-                    ? Results.Ok(receipt) : Problem(ProxyProblemCodes.SubscriptionRemovalAuditIncomplete, 503);
-            }))
+            RemovalAsync(context, coordinator, SubscriptionPolicy, (store, actor, scope, authorized, audit, ct) =>
+                AuditedRemovalAsync(SubscriptionPolicy, actor, audit, ct,
+                    () => store.ApplyAsync(subscriptionId, scope, actor, request, authorized, ct))))
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(8192))
             .RequireAuthorization("ProxyManage").WithTags("Proxy");
     }
 
-    private static Task RemovalAsync(HttpContext context, ModuleResidencyCoordinator coordinator,
-        Func<ProxySubscriptionRemoval, Guid, string, Func<bool>, ProxyAuditStore, CancellationToken, Task<IResult>> execute) =>
+    internal static void MapProxyProfileRemovalEndpoints(this IEndpointRouteBuilder app)
+    {
+        app.MapGet(ProxyApiRoutes.ProfileRemovalReceipts + "/{planId}", (string planId, HttpContext context,
+            ModuleResidencyCoordinator coordinator) => RemovalAsync(context, coordinator, ProfilePolicy, (store, _, _, _, _, _) =>
+                Task.FromResult<IResult>(store.FindProfile(planId) is { } receipt ? Results.Ok(receipt) : Results.NotFound())))
+            .RequireAuthorization("ProxyManage").WithTags("Proxy");
+        app.MapPost(Route(ProxyApiRoutes.ProfileRemovalReviewPattern), (Guid profileId, HttpContext context,
+            ModuleResidencyCoordinator coordinator) => RemovalAsync(context, coordinator, ProfilePolicy, async (store, _, scope, _, _, ct) =>
+                await store.ReviewProfileAsync(profileId, scope, ct) is { } review
+                    ? Results.Ok(review) : Problem(ProxyProblemCodes.ProfileRemovalBlocked, 409)))
+            .RequireAuthorization("ProxyManage").WithTags("Proxy");
+        app.MapPost(Route(ProxyApiRoutes.ProfileRemovalApplyPattern), (Guid profileId,
+            ProfileRemovalRequest request, HttpContext context, ModuleResidencyCoordinator coordinator) =>
+            RemovalAsync(context, coordinator, ProfilePolicy, (store, actor, scope, authorized, audit, ct) =>
+                AuditedRemovalAsync(ProfilePolicy, actor, audit, ct,
+                    () => store.ApplyProfileAsync(profileId, scope, actor, request, authorized, ct))))
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(8192))
+            .RequireAuthorization("ProxyManage").WithTags("Proxy");
+    }
+
+    private sealed record RemovalPolicy(string Action, string Blocked, string Unavailable, string AuditUnavailable,
+        string AuditIncomplete);
+
+    private static readonly RemovalPolicy SubscriptionPolicy = new("subscription.remove",
+        ProxyProblemCodes.SubscriptionRemovalBlocked, ProxyProblemCodes.SubscriptionRemovalUnavailable,
+        ProxyProblemCodes.SubscriptionAuditUnavailable, ProxyProblemCodes.SubscriptionRemovalAuditIncomplete);
+    private static readonly RemovalPolicy ProfilePolicy = new("profile.remove",
+        ProxyProblemCodes.ProfileRemovalBlocked, ProxyProblemCodes.ProfileRemovalUnavailable,
+        ProxyProblemCodes.ProfileAuditUnavailable, ProxyProblemCodes.ProfileRemovalAuditIncomplete);
+
+    private static async Task<IResult> AuditedRemovalAsync<T>(RemovalPolicy policy, Guid actor, ProxyAuditStore audit,
+        CancellationToken ct, Func<Task<T?>> apply) where T : class
+    {
+        async Task<bool> Record(string result, string? problem, CancellationToken token)
+        {
+            try
+            {
+                await audit.RecordAsync(actor.ToString("D"), policy.Action, result, problem, token);
+                return true;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                return false;
+            }
+        }
+
+        if (!await Record("started", null, ct)) return Problem(policy.AuditUnavailable, 503);
+        T? receipt;
+        try { receipt = await apply(); }
+        catch
+        {
+            await Record("failed", policy.Unavailable, CancellationToken.None);
+            throw;
+        }
+        if (receipt == null)
+            return await Record("failed", policy.Blocked, CancellationToken.None)
+                ? Problem(policy.Blocked, 409)
+                : Problem(policy.AuditUnavailable, 503);
+        return await Record("succeeded", null, CancellationToken.None)
+            ? Results.Ok(receipt) : Problem(policy.AuditIncomplete, 503);
+    }
+
+    private static Task RemovalAsync(HttpContext context, ModuleResidencyCoordinator coordinator, RemovalPolicy policy,
+        Func<ProxyRecordRemoval, Guid, string, Func<bool>, ProxyAuditStore, CancellationToken, Task<IResult>> execute) =>
         ProxyRequestScopeOwner.ExecuteAsync(context, coordinator, async (services, ct) =>
         {
             context.Response.Headers.CacheControl = "no-store";
@@ -72,8 +107,8 @@ public static partial class ProxyEndpoints
                 !Guid.TryParse(user.FindFirstValue("device_id"), out var device) || device == Guid.Empty)
                 return Results.Unauthorized();
 
-            var store = services.GetService<ProxySubscriptionRemoval>();
-            if (store == null) return Problem(ProxyProblemCodes.SubscriptionRemovalUnavailable, 503);
+            var store = services.GetService<ProxyRecordRemoval>();
+            if (store == null) return Problem(policy.Unavailable, 503);
             var authorization = context.RequestServices.GetRequiredService<IAuthorizationService>();
             bool Authorized() => authorization.AuthorizeAsync(user, null, "ProxyManage").GetAwaiter().GetResult().Succeeded;
             try
@@ -85,7 +120,7 @@ public static partial class ProxyEndpoints
                 UnauthorizedAccessException or System.Text.Json.JsonException or FormatException or
                 System.Security.SecurityException or RelaxKonOS.ManagedRuntimes.RuntimePolicyException)
             {
-                return Problem(ProxyProblemCodes.SubscriptionRemovalUnavailable, 503);
+                return Problem(policy.Unavailable, 503);
             }
         });
 }

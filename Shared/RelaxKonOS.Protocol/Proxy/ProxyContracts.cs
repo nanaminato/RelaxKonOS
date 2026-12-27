@@ -47,6 +47,10 @@ public static class ProxyProblemCodes
     public const string SystemProxyConflict = "proxy.system_proxy_conflict";
     public const string SubscriptionAuditUnavailable = "proxy.subscription_audit_unavailable";
     public const string SubscriptionRestoreAuditIncomplete = "proxy.subscription_restore_audit_incomplete";
+    public const string ProfileRemovalBlocked = "proxy.profile_removal_blocked";
+    public const string ProfileRemovalUnavailable = "proxy.profile_removal_unavailable";
+    public const string ProfileAuditUnavailable = "proxy.profile_audit_unavailable";
+    public const string ProfileRemovalAuditIncomplete = "proxy.profile_removal_audit_incomplete";
     public const string SubscriptionRemovalBlocked = "proxy.subscription_removal_blocked";
     public const string SubscriptionRemovalUnavailable = "proxy.subscription_removal_unavailable";
     public const string SubscriptionRemovalAuditIncomplete = "proxy.subscription_removal_audit_incomplete";
@@ -79,6 +83,9 @@ public static class ProxyApiRoutes
     public const string SubscriptionContentPattern = "/subscriptions/{subscriptionId:guid}/content";
     public const string SubscriptionActivatePattern = "/subscriptions/{subscriptionId:guid}/activate";
     public const string ProfilePattern = "/profiles/{profileId:guid}";
+    public const string ProfileRemovalReviewPattern = ProfilePattern + "/removal/review";
+    public const string ProfileRemovalApplyPattern = ProfilePattern + "/removal/apply";
+    public const string ProfileRemovalReceipts = Profiles + "/removal/receipts";
     public const string ProfileConfigurationPattern = "/profiles/{profileId:guid}/configuration";
     public const string Groups = Proxy + "/groups";
     public const string GroupSelectionPattern = "/groups/{groupName}/selection";
@@ -193,6 +200,18 @@ public sealed record SubscriptionRemovalRequest(SubscriptionRemovalReview Review
 
 public sealed record SubscriptionRemovalReceipt(string PlanId, Guid SubscriptionId, Guid ProfileId,
     bool ProfileMissing, DateTimeOffset RemovedAt);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record ProfileRemovalReview(string PlanId, Guid ProfileId, string Name, long Revision,
+    DateTimeOffset ExpiresAt, string Proof)
+{
+    public override string ToString() => nameof(ProfileRemovalReview);
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record ProfileRemovalRequest(ProfileRemovalReview Review, Guid ConfirmedProfileId);
+
+public sealed record ProfileRemovalReceipt(string PlanId, Guid ProfileId, long Revision, DateTimeOffset RemovedAt);
 
 public sealed record ProxySubscriptionDownloadOptionsDto(bool SystemProxyAvailable);
 

@@ -11,7 +11,7 @@ namespace RelaxKonOS.Server.Proxy;
 
 // Only the subscription row is selected. Configuration files, profiles, prior
 // scheduler receipts, policy grants and protection keys have separate owners.
-internal sealed class ProxySubscriptionRemoval(IHostEnvironment environment, IOptions<StorageOptions> storage,
+public sealed partial class ProxyRecordRemoval(IHostEnvironment environment, IOptions<StorageOptions> storage,
     ProxyOperationStore operations)
 {
     private sealed record Approval(SubscriptionRemovalReview Review, string Revision);
@@ -146,14 +146,11 @@ internal sealed class ProxySubscriptionRemoval(IHostEnvironment environment, IOp
             DateTimeOffset.ParseExact(row.GetString(3), "O", System.Globalization.CultureInfo.InvariantCulture)) : null;
     }
 
-    private static Snapshot? Inspect(SqliteTransaction tx, Guid id)
+    private static HashSet<string>? InspectTables(SqliteCommand query, string target, string receipts)
     {
-        if (id == Guid.Empty || SubscriptionSchedule.Read().Contains(id)) return null;
-        using var query = tx.Connection!.CreateCommand();
-        query.Transaction = tx;
         query.CommandText = """
             SELECT name, type FROM pragma_table_list WHERE schema='main' AND name COLLATE NOCASE IN
-                ('proxy_subscriptions','proxy_profiles','proxy_profile_publication','p4_task_claims','proxy_subscription_removal_receipts')
+                ('proxy_subscriptions','proxy_profiles','proxy_profile_publication','p4_task_claims','proxy_subscription_removal_receipts','proxy_profile_removal_receipts')
             """;
         var tables = new HashSet<string>(StringComparer.Ordinal);
         using (var rows = query.ExecuteReader())
@@ -167,10 +164,24 @@ internal sealed class ProxySubscriptionRemoval(IHostEnvironment environment, IOp
         }
         if (!tables.IsSupersetOf(["proxy_subscriptions", "proxy_profiles", "proxy_profile_publication"])) return null;
         query.CommandText = """
-            SELECT 1 FROM sqlite_schema WHERE type='trigger' AND tbl_name COLLATE NOCASE IN
-                ('proxy_subscriptions','proxy_subscription_removal_receipts') LIMIT 1
+            SELECT 1 FROM sqlite_schema WHERE type='trigger' AND tbl_name COLLATE NOCASE IN ($target,$receipts)
+            UNION ALL
+            SELECT 1 FROM pragma_table_list t JOIN pragma_foreign_key_list(t.name) fk
+            WHERE t.schema='main' AND t.type='table' AND fk."table" COLLATE NOCASE IN ($target,$receipts)
+            LIMIT 1
             """;
-        if (query.ExecuteScalar() != null) return null;
+        query.Parameters.AddWithValue("$target", target);
+        query.Parameters.AddWithValue("$receipts", receipts);
+        return query.ExecuteScalar() == null ? tables : null;
+    }
+
+    private static Snapshot? Inspect(SqliteTransaction tx, Guid id)
+    {
+        if (id == Guid.Empty || SubscriptionSchedule.Read().Contains(id)) return null;
+        using var query = tx.Connection!.CreateCommand();
+        query.Transaction = tx;
+        var tables = InspectTables(query, "proxy_subscriptions", "proxy_subscription_removal_receipts");
+        if (tables == null) return null;
         var key = id.ToString("D");
         query.Parameters.AddWithValue("$id", key);
         if (tables.Contains("p4_task_claims"))
