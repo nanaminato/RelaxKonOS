@@ -190,7 +190,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | B | FileServices | 系统版 SMB 服务未运行、445 未监听，共享观察为 unavailable，不能判为零共享。39–40 版另在私有 systemd 下通过外部共享备注发布、回执恢复、重载失败补偿和 SMB3 实际读写核对。185 版在相同隔离方式下通过授权读写切换、实际 SMB3 传输及失败补偿。91 版拒绝显式移除 SMB。Windows 11 另通过一次性 Helper 外部备注、共享创建和 ACL 切换实测，194 轮增加了真实 SQLite 台账与托管备注恢复。Windows 系统版另验证了删除范围重叠拒绝与无关共享保留。Linux 系统版 193 已核对静态共享重叠、配置替换拒绝及独立共享清空后读写。227 版验证 Windows 系统服务创建与修改、实际读写、两次登录交接与清空重装后独立共享的重新发现。删除定义与移除 SMB 均只验拒绝 |
 | B | WebServers | 35 版 LinuxSystem 已通过 PAM 与 Helper 原生配置读取。私有 systemd 验证未登记站点、越界链接拒绝、外部编辑与重载前后实际流量。37 版通过限定域名发布、重复提交与中断回查。38 版验证旧站点路由退役、受管发布与漂移保护。184 版已测回环端口在线切换与失败恢复。213 版 LinuxSystem 静态 HTTPS 域名和端口变更、SNI 指纹、错误响应回滚通过。215 版 LinuxSystem 完成在线候选、回滚与停服候选的中断核对、同内容文件替换拒绝和独立冲突回执复验。216 版 LinuxSystem 完成桌面与 Android 模拟器双向端口变更、回执读取和旧控制端撤权复验。217 版在上述跨端复验之外通过 LinuxSystem 受管实例八项操作和受管发布的交接撤权检查。安装后刷新旧令牌和注销复验通过。231 版 LinuxSystem 验证原生站点主备证书切换、交接撤权、在线及停服中断核对。LinuxUser 按宿主模式禁用该组接口。232 版 WindowsSystem 验证两个未登记站点、外部改名与重载、停服 SCM 读取及清空后独立 Nginx 保留。Windows 原生写入未验。外部监听、策略外证书部署和受管发布持久回执未验 |
 | B | Databases | 228 版隔离 LinuxSystem 通过实际 Core 与停服执行器切换、强停后按原操作核对和防重放。223 版隔离 LinuxSystem 验证 PostgreSQL 18.7 跨时段和替换策略拒绝、停服备份、恢复及在线接回。宿主系统版 PostgreSQL 未发现实例，MySQL 发现一个运行中的原生实例，缺凭据未测连接。结果与 systemd 一致。28 版已在隔离的 PostgreSQL 18.7 实例验证停服自动备份、独立恢复、行和权限对照。112 版在同宿主第二个干净容器恢复数据和授权。199 轮已实测跨机离线恢复 PostgreSQL 普通表，未转移账号和授权。完整实例异机恢复待验 |
-| B | Squid | Ubuntu [隔离解析与真实流量](../../Tests/Server/run-squid-isolated-linux.sh) 200、403、407。LinuxUser 未登录 401，登录后 403。隔离进程重载、补偿和两处中断已验。34 版真实 PAM、Helper、systemd 重载、密钥缺失与三种回执重开通过。断电恢复待验 |
+| B | Squid | Ubuntu [隔离解析与真实流量](../../Tests/Server/run-squid-isolated-linux.sh) 200、403、407。LinuxUser 未登录 401，登录后 403。隔离进程重载、补偿和两处中断已验。34 版真实 PAM、Helper、systemd 重载、密钥缺失与三种回执重开通过。239 至 240 版已验主配置替换后强停 Helper、两种管理员结案和[桌面与 Android 交接](#240-版-squid-跨端控制权交接)。断电恢复待验 |
 | B | Tunnels | Ubuntu systemd 临时实例的真实 Helper IPC、服务换代与 A/B 流量切换通过。44 版已验真实 FRP 独立流量、显式卸载、保留配置和中断重试。46 版已验按实例授权、绑定和撤销。48 版验回环端口受审切换、补偿及 Core 强停回查。Windows SCM、外部后端与 Helper 掉电恢复待验 |
 | C | ProxyManager | 226 版 Linux 两模式和 Windows 系统版均验证无待处理草稿时仍保留订阅行。222 版 LinuxSystem 与 WindowsSystem 均通过两份停用草稿跨时段双向交接。26 版系统服务已验缺密钥拒绝，双宿主已验加密订阅定义恢复与同源凭据重绑。195 版两组独立身份及密钥通过离线转交和回环 HTTP 导入。196 轮 Windows 到 Ubuntu 系统版跨机实测通过，重启后重新登录并导出相同定义。桌面和 Android 已接入加密文件备份和恢复，43 版已验 Linux 系统版停服定时任务、在线接回及去重。平板已通过系统选择器和直连恢复，使用合成登录，桌面原生选择器待验 |
 | C | ProxyServer | 19 版 LinuxSystem 独立执行器和回环流量通过，20 版旧业务状态回放被拒。21、22 版 WindowsSystem 独立执行器持续运行、解密重建索引、Helper 读取与卸载保护通过。65、237 版 LinuxSystem 已通过真实 Helper、受管到期发布及 Core 接回。237 版另验双调度停机跨过期限、索引丢失后独立补执行。237 版 WindowsSystem 通过受管到期发布、三次回环 TLS 握手及 Core 接回。238 版 LinuxSystem 通过两次登录及桌面 SDK 与 Android 模拟器的控制权交接、回执互查、导出和手动重启后授权转发。Windows 按凭据转发和跨机恢复待验 |
@@ -2390,3 +2390,24 @@ LinuxSystem 使用 [私有 systemd 启动脚本](../../Tests/Server/run-squid-sy
 | squid254.log Server 专项 | `af85fcf016280e7df0d8cbc6006482a476a0da300fa7695e35be49247b21ffbf` |
 | squid254-desktop.log 桌面专项 | `0327171dd29869b3b3dfc567d925e4ecd535d302554ec07138176f341953a3a8` |
 | apk252.log Android 测试与构建 | `1472bac1c3182c05a234aa942f7fd130e96bd2ac2df5eca848db48bee71e3b5d` |
+
+## 240 版 Squid 跨端控制权交接
+
+沿用 240 版 Linux 包，在 Ubuntu 26.04 私有 systemd 实例中以 `squid clients` 和私有交接目录启动 [Squid 脚本](../../Tests/Server/run-squid-systemd-linux.sh)。以 [交接驱动](../../Tests/Server/drive_nginx_handoff.py) 的 `squid=True` 模式连接 [桌面 SDK 测试](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/SquidHandoffChecks.cs) 和 [Android 仪器测试](../../Client/RelaxKonOS.Client.Android/app/src/androidTest/java/app/relaxkonos/mobile/ui/manage/squid/SquidHandoffTest.kt)。使用真实 PAM 登录，测试控制端通过 SSH 和回环连接隔离服务。主机长期服务未切换。
+
+| 步骤 | 客户端结果 | 私有实例独立观察 |
+| --- | --- | --- |
+| 桌面登录、评审和提交 | 操作 `0185a8f8-dbbd-ecf5-d2d4-4ea855b1ad4f` 已验证，原号查询一致。另准备未提交的 18086 评审 | 12345 已关闭，18085 已监听 |
+| Android 模拟器登录接管 | 桌面编号只返回 `reconcile`。从现场读取 18085，评审、校验、发布 18084。新编号 `5848b00a-136b-18cf-75eb-5863ec056923` 已验证，回执一致，待核对编号已清除 | 18085 已关闭，18084 已监听 |
+| 旧桌面再次操作 | 先前的 18086 提交被拒，重新观察得到 18084，不能预览或查询原管理回执 | 仍只监听 18084。三次核对主文件和套接字均一致，Squid 主进程号保持 |
+
+首轮桌面发布成功，Android 读取现场后在评审解析处失败。修复 UTC 到期时间校验后，使用相同服务包在全新实例复验通过。使用客户端 SDK、仓库与网络接口，未执行图形界面点击或物理移动设备测试。
+
+本机 artifacts 日志的 SHA-256 如下。
+
+| 日志 | SHA-256 |
+| --- | --- |
+| squidcross240.log 首轮 | `f824af98fba2238dc50b2fa9a64eb2976a0019746697f3ed5494eb41fc67097e` |
+| squidcross240-2.log 复验 | `442cd4f4a60a864752635daab326e686abef39a7f23c704391b770123ecf6878` |
+| squid255-desktop.log 桌面 | `f1948062182768bbcb1d4a62f0636f1e8239e708a2359a0e44b938f1d1637bdd` |
+| apk256.log Android | `ad5de044e8e904ecd77cfdc2ea9563783bd20485b60370b37d246dbdecb96ece` |

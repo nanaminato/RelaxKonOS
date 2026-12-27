@@ -1232,6 +1232,22 @@ with open('/opt/private.log', 'xb') as log:
     check('missing key prevents positive receipt or silent reinitialization')
     check('receipt lookup across Core and Helper restart and new login')
 
+    if Path('/opt/nginx-clients').is_dir():
+        import runpy
+        def verify_listener(port):
+            assert Path('/etc/squid/squid.conf').read_text().startswith(f'http_port 127.0.0.1:{port}\n')
+            assert controller('show', '-p', 'MainPID', '--value') == pid
+            with socket.create_connection(('127.0.0.1', port), 2):
+                pass
+            for unused in {12345, 18084, 18085, 18086} - {port}:
+                with socket.socket() as old:
+                    assert old.connect_ex(('127.0.0.1', unused)) != 0
+            check(f'Squid client port {port}, prior ports closed, same master')
+        runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients'](password, verify_listener)
+        stop()
+        check('systemd squid acceptance')
+        raise SystemExit(0)
+
     # Stop the isolated writer only after the new configuration is visible,
     # before validation/reload. A fresh session must never infer a successful
     # publication from the on-disk candidate alone.

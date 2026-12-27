@@ -40,11 +40,17 @@ internal static class NativeSiteHandoffChecks
             using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
             var session = new AuthSession(new RelaxKonOsClient(http), null!, null!);
             phase = "login";
+            var squid = scenario == "--squid-live-handoff";
             var proxy = scenario == "--proxy-live-handoff";
             var tunnels = scenario == "--tunnels-live-handoff";
             var publication = scenario == "--nginx-live-publication";
             await session.LoginAsync(ServerConnectionIdentityRules.Direct(address),
-                new("rktest", secret, ClientPlatformKind.Windows, proxy ? "proxy-desktop" : tunnels ? "tunnels-desktop" : "nginx-desktop", "1.0"), false, false, ct);
+                new("rktest", secret, ClientPlatformKind.Windows, squid ? "squid-desktop" : proxy ? "proxy-desktop" : tunnels ? "tunnels-desktop" : "nginx-desktop", "1.0"), false, false, ct);
+            if (squid)
+            {
+                phase = "squid handoff";
+                return await SquidHandoffChecks.RunAsync(http, session, ct);
+            }
             if (proxy)
             {
                 phase = "proxy handoff";

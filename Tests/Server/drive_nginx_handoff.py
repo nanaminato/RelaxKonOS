@@ -1,4 +1,4 @@
-"""Drive a prepared private Ubuntu nginx or tunnel clients fixture over an authenticated SSH connection."""
+"""Drive a prepared private Ubuntu clients fixture over an authenticated SSH connection."""
 import re
 import select
 import shlex
@@ -28,8 +28,8 @@ with socket.socket(socket.AF_UNIX) as stream:
 """
 
 
-def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=False, proxy=False):
-    if sum((publication, tunnels, proxy)) > 1:
+def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=False, proxy=False, squid=False):
+    if sum((publication, tunnels, proxy, squid)) > 1:
         raise ValueError("Select one handoff scenario")
     if not re.fullmatch(r'/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+', root):
         raise ValueError('Invalid private fixture directory')
@@ -75,7 +75,7 @@ def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=Fals
                 secret = login.read()
             sftp.remove(root + '/login')
             assert re.fullmatch(b'[0-9a-f]{64}', secret)
-            scenario = '--proxy-live-handoff' if proxy else '--tunnels-live-handoff' if tunnels else (
+            scenario = '--squid-live-handoff' if squid else '--proxy-live-handoff' if proxy else '--tunnels-live-handoff' if tunnels else (
                 '--nginx-live-publication' if publication else '--nginx-live-handoff')
             with subprocess.Popen([str(desktop), scenario, 'http://127.0.0.1:' + port + '/'],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
@@ -88,18 +88,19 @@ def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=Fals
                         error = proc.stderr.read(200).decode(errors='replace')
                         raise RuntimeError(error if re.fullmatch(r'Failed at [a-z ]+ \([A-Za-z]+\)\s*', error) else 'Desktop failed')
                     ids = [str(uuid.UUID(value.decode())).encode() for value in line.split()[1:]]
-                    assert len(ids) == len(set(ids)) == (1 if publication or tunnels or proxy else 2)
+                    assert len(ids) == len(set(ids)) == (1 if publication or tunnels or proxy or squid else 2)
                     verify('desktop')
-                    print('PASS desktop verified ' + ('proxy restart' if proxy else 'tunnel draft' if tunnels else 'publication' if publication else 'port and certificate'),
+                    print('PASS desktop verified ' + ('Squid listener' if squid else 'proxy restart' if proxy else 'tunnel draft' if tunnels else 'publication' if publication else 'port and certificate'),
                           *(i.decode() for i in ids), flush=True)
                     def shell(command, data=None):
                         return subprocess.run([str(adb), '-s', device, 'shell', '-T', command], input=data,
                                               capture_output=True, check=True, timeout=115).stdout
-                    filename = 'proxy-handoff' if proxy else 'tunnel-handoff' if tunnels else 'nginx-handoff'
+                    filename = 'squid-handoff' if squid else 'proxy-handoff' if proxy else 'tunnel-handoff' if tunnels else 'nginx-handoff'
                     shell("run-as " + package + " sh -c 'umask 077; mkdir -p files; cat > files/" + filename + "'",
                           b'\n'.join([secret, *ids]) + b'\n')
                     del secret
-                    test = ('proxyserver.ProxyServerHandoffTest -e proxyHandoffPort ' if proxy else
+                    test = ('squid.SquidHandoffTest -e squidHandoffPort ' if squid else
+                            'proxyserver.ProxyServerHandoffTest -e proxyHandoffPort ' if proxy else
                             'tunnels.TunnelHandoffTest -e tunnelHandoffPort ' if tunnels else
                             'websites.NativeNginxHandoffTest -e nginxPublication ' + str(publication).lower() + ' -e nginxHandoffPort ')
                     result = shell('am instrument -w -e class app.relaxkonos.mobile.ui.manage.' + test + port +
@@ -108,13 +109,20 @@ def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=Fals
                         for row in result.decode(errors='replace').splitlines():
                             row = row.strip()
                             if row.startswith(('java.lang.IllegalStateException:', 'androidx.compose.ui.test.ComposeTimeoutException:',
+                                               'at app.relaxkonos.mobile.ui.manage.squid.SquidHandoffTest',
                                                'at app.relaxkonos.mobile.ui.manage.proxyserver.ProxyServerHandoffTest',
                                                'at app.relaxkonos.mobile.ui.manage.tunnels.TunnelHandoffTest',
                                                'at app.relaxkonos.mobile.ui.manage.websites.NativeNginxHandoffTest')):
                                 print(row[:160], flush=True)
                         raise RuntimeError('Android handoff failed')
                     verify('android')
-                    if proxy:
+                    if squid:
+                        result = shell("run-as " + package + " cat files/squid-handoff-result")
+                        operation = str(uuid.UUID(result.decode())).encode()
+                        assert operation not in ids
+                        print('PASS Android PAM, isolated receipt and verified Squid listener', operation.decode(), flush=True)
+                        response = b'handoff'
+                    elif proxy:
                         result = shell("run-as " + package + " cat files/proxy-handoff-result")
                         response = str(uuid.UUID(result.decode())).encode()
                         assert response not in ids
