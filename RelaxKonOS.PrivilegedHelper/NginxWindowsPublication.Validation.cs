@@ -51,7 +51,11 @@ internal static partial class NginxWindowsPublication
 
     // Validate the exact standalone entry in a private prefix. Do not run an installed
     // executable from a user-writable working directory or resolve its adjacent DLLs.
-    private static async Task<bool> ValidateAsync(Grant grant, ReadOnlyMemory<byte> bytes, CancellationToken ct)
+    private static Task<bool> ValidateAsync(Grant grant, ReadOnlyMemory<byte> bytes, CancellationToken ct) =>
+        RunPinnedAsync(grant, bytes, null, ct);
+
+    private static async Task<bool> RunPinnedAsync(Grant grant, ReadOnlyMemory<byte> bytes,
+        Func<bool>? beforeSignal, CancellationToken ct)
     {
         grant.Policy.Inspect(bytes, ct);
         VerifyPrivate(Recovery, true);
@@ -81,8 +85,19 @@ internal static partial class NginxWindowsPublication
             };
             start.Environment.Clear();
             start.Environment["SystemRoot"] = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-            foreach (var argument in new[] { "-t", "-p", prefix.Replace('\\', '/') + "/", "-c", "nginx.conf", "-e", "stderr" })
+            if (beforeSignal == null) start.ArgumentList.Add("-t");
+            else
+            {
+                if (grant.Master == null || grant.Probes == null) return false;
+                await File.WriteAllTextAsync(Path.Combine(prefix, "logs", "nginx.pid"),
+                    grant.Master.Value.ToString(System.Globalization.CultureInfo.InvariantCulture), ct);
+                start.ArgumentList.Add("-s");
+                start.ArgumentList.Add("reload");
+            }
+            foreach (var argument in new[] { "-p", prefix.Replace('\\', '/') + "/", "-c", "nginx.conf", "-e", "stderr" })
                 start.ArgumentList.Add(argument);
+            if (beforeSignal != null && !beforeSignal()) return false;
+            ct.ThrowIfCancellationRequested();
             using var process = Process.Start(start) ?? throw new IOException();
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
             limit.CancelAfter(TimeSpan.FromSeconds(10));
@@ -92,7 +107,8 @@ internal static partial class NginxWindowsPublication
                 var stderr = process.StandardError.ReadToEndAsync(limit.Token);
                 await process.WaitForExitAsync(limit.Token);
                 await stdout;
-                return process.ExitCode == 0 && (await stderr).Contains("test is successful", StringComparison.Ordinal);
+                var message = await stderr;
+                return process.ExitCode == 0 && (beforeSignal != null || message.Contains("test is successful", StringComparison.Ordinal));
             }
             finally
             {

@@ -22,7 +22,7 @@ Core 与登录用户身份不同时，Core 通过专属管道让 Helper 读取�
 
 ### Windows 系统版停服站点变更
 
-仅系统服务的 Helper 接受此操作。Windows 个人版、控制台调试宿主、运行中的实例、受管目录以及多实例或覆盖不完整的观察均保持只读。当前支持名为 `nginx`、已停止且启动类型为禁用的直接 SCM 服务。程序须为 `C:\nginx\nginx.exe` 或 `%ProgramFiles%\nginx\nginx.exe`，参数为 `-p <安装根> -c conf/nginx.conf`。进程、服务与配置来源须一致。
+仅系统服务的 Helper 接受此操作。Windows 个人版、控制台调试宿主、受管目录以及多实例或覆盖不完整的观察均保持只读。运行中的独立实例须按下方在线变更要求单独授权。当前支持名为 `nginx`、已停止且启动类型为禁用的直接 SCM 服务。程序须为 `C:\nginx\nginx.exe` 或 `%ProgramFiles%\nginx\nginx.exe`，参数为 `-p <安装根> -c conf/nginx.conf`。进程、服务与配置来源须一致。
 
 本机管理员在实例的 `conf\relaxkonos-publish.json` 放置下列策略。路径、配置和程序须由管理员或 SYSTEM 控制，不接受链接。将示例中的程序摘要替换为本机已核验的 `nginx.exe` 的小写 SHA-256，压缩包摘要不能代替程序摘要。第二个端口可填 `null`，所有字段都必须存在。
 
@@ -55,6 +55,16 @@ http {
 在本机提升权限后用已安装的 Helper 运行 `--nginx-reconcile pending` 查询待核对操作号。现场确认当前文件应为原内容或候选内容后，运行 `--nginx-reconcile <操作号> original` 或 `--nginx-reconcile <操作号> candidate`。此命令核对本机安装配置、程序、服务状态、策略及文件内容，再验证磁盘副本，只登记核查结果，不写入 Nginx 配置或重载服务。
 
 [302 版实测记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-native-302)覆盖 Windows 11 家庭版系统安装的普通账号拒绝、管理员往返修改和磁盘回执重放。只读查询在空目录中不会生成密钥，未知操作返回 404。目录有历史但缺失密钥时返回 503。[同版恢复测试](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-recovery-302)已验证最终回执创建失败、Helper 重启后查询、核对原配置和候选配置。未模拟整机断电。
+
+### Windows 系统版独立进程在线变更
+
+直接启动的独立实例可单独授权域名和端口重载。沿用上方的受保护目录、二进制摘要、启动参数、发布策略、单文件静态配置和回执目录。不允许存在同名 SCM 服务，且必须能从受保护的 PID 文件核对唯一主进程。Nginx 只允许一个工作进程。Helper 检查进程创建时间、父子关系、程序路径和每个回环监听端口的实际归属。有其他无法核对的 Nginx 进程或监听者时拒绝变更。
+
+管理员在默认站点和目标站点的根目录各放置一个不同的、无敏感内容的 `relaxkonos-probe` 静态文件。在同一个受保护的 conf 目录另建 `relaxkonos-reload.json`，仅填写 `ControlSha256` 和 `SiteSha256` 两个字符串，分别为默认与目标站点响应正文的 64 位小写十六进制 SHA-256。两个摘要必须不同。域名使用小写。移除此授权文件会撤下在线编辑入口。仅在没有未决变更时调整策略和探测文件。
+
+评审时要求每个批准的端口对三个 Host 的 `/relaxkonos-probe` 均返回 HTTP 200 和预期摘要。评审绑定工作进程代次和授权文件。提交时重新核对后写入。Helper 从私有前缀使用固定摘要的程序和已核实的主进程号发送重载信号。只有旧工作进程退出、同一主进程产生唯一新工作进程、监听归属和所有路由响应均通过复核才登记 `Verified`。重载已确认但流量不符时，在候选文件仍匹配的情况下恢复原字节，再重载并验证原路由。
+
+重载结果不明时保留未决记录。上面的本机核查命令还会验证与当前磁盘配置对应的端口和响应，回执只记录当前验证结果。原主进程丢失或授权发生变化会阻止核查。此路径未覆盖 TLS、外部监听、受管实例或多工作进程。
 
 [平台清空重装复验](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-retention-302)确认外部日志和配置随主机保留。重装不会解除未决写入的阻塞。新平台身份不能读取原操作的回执，须由本机管理员用新安装的 Helper 核对现有配置，再重新发现站点并提交新评审。
 

@@ -46,6 +46,7 @@ internal static partial class NginxWindowsPublication
             .ReadGraphAsync(instance.Stamp, instance.Entry, ct);
         var grant = await AuthorizeAsync(candidates[0], graph, runtimes, ct);
         if (grant.Stamp != active.GrantStamp || snapshot.Path != instance.Entry ||
+            snapshot.Proof.Running != (grant.Master != null) ||
             graph.Revision != (original ? snapshot.Proof.GraphHash : snapshot.Graph.CandidateRevision) ||
             !(original ? snapshot.Proof.Matches(grant.Original) : snapshot.Proof.IsCandidate(grant.Original.Bytes)))
             throw new IOException();
@@ -93,6 +94,9 @@ internal static partial class NginxWindowsPublication
         catch (Exception e) when (!ct.IsCancellationRequested && (NginxNativeInventory.Unavailable(e) || e is JsonException))
         { return Finish(Outcome(Conflict)); }
 
+        using var live = plan.Grant.Master == null ? null : new Live(plan.Grant, plan.Change.Checks, ct);
+        if (live != null && (live.Generation != plan.Worker || !await live.VerifyAsync(true, ct)))
+            return Finish(Outcome(Conflict));
         var snapshot = new NginxRecoveryImage(id, NativeSiteProof.From(plan.Change), plan.Change.Patch.Origin.Path,
             plan.Grant.Original, plan.Change.Graph, DateTimeOffset.UtcNow);
         var pending = new Pending(command.Actor, hash, plan.Grant.Stamp, snapshot);
@@ -101,21 +105,41 @@ internal static partial class NginxWindowsPublication
             !JsonSerializer.SerializeToUtf8Bytes(pending).AsSpan().SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(saved)))
             throw new IOException();
         if (plan.Change.Preview.ExpiresAtUtc <= DateTimeOffset.UtcNow) return Finish(Outcome(Conflict), pending);
+        if (live != null)
+        {
+            await CurrentAsync(runtimes, pending, true, ct);
+            if (!await live.VerifyAsync(true, ct) || plan.Change.Preview.ExpiresAtUtc <= DateTimeOffset.UtcNow)
+                return Finish(Outcome(Conflict), pending);
+        }
         var result = await plan.Source.ExchangeWindowsAsync(snapshot, snapshot.Original, plan.Change.Patch.Candidate, false, ct);
         if (result == SiteExchange.Conflict) return Finish(Outcome(Conflict), pending);
         if (result != SiteExchange.Applied) return Outcome(RecoveryRequired, null);
         var written = await CurrentAsync(runtimes, pending, false, ct);
-        if (await ValidateAsync(written, written.Original.Bytes, ct))
+        var valid = await ValidateAsync(written, written.Original.Bytes, ct);
+        if (valid)
         {
-            await CurrentAsync(runtimes, pending, false, ct);
-            return Finish(Outcome(DiskVerified, true, true), pending);
+            written = await CurrentAsync(runtimes, pending, false, ct);
+            if (live == null) return Finish(Outcome(DiskVerified, true, true), pending);
+            if (!await live.ReloadAsync(written, ct)) return Outcome(RecoveryRequired, null);
+            if (await live.VerifyAsync(false, ct))
+            {
+                await CurrentAsync(runtimes, pending, false, ct);
+                return Finish(new(id, Verified, nameof(Verified), true, true, true, true, true), pending);
+            }
         }
         written = await CurrentAsync(runtimes, pending, false, ct);
         if (await plan.Source.ExchangeWindowsAsync(snapshot, written.Original, snapshot.Original.Bytes, true, ct) != SiteExchange.Applied)
             return Outcome(RecoveryRequired, null);
         var restored = await CurrentAsync(runtimes, pending, true, ct);
         if (!await ValidateAsync(restored, restored.Original.Bytes, ct)) return Outcome(RecoveryRequired, null);
-        await CurrentAsync(runtimes, pending, true, ct);
+        restored = await CurrentAsync(runtimes, pending, true, ct);
+        if (live != null)
+        {
+            if (valid && !await live.ReloadAsync(restored, ct) || !await live.VerifyAsync(true, ct))
+                return Outcome(RecoveryRequired, null);
+            await CurrentAsync(runtimes, pending, true, ct);
+            return Finish(new(id, Restored, nameof(Restored), true, valid, valid ? true : null, true, true), pending);
+        }
         return Finish(Outcome(Restored, true, false), pending);
     }
 

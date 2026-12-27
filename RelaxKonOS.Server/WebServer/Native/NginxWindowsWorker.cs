@@ -101,8 +101,15 @@ internal sealed class NginxWindowsWorker(SafeFileHandle? job, Process master, st
             _worker = Observe(checks, ct);
             return _worker != null;
         }
+        return SameWorker(checks, ct);
+    }
+
+    // The dispatcher may need to prepare a pinned executable after entering the
+    // uncertain state. Recheck immediately before starting the signal process.
+    internal bool SameWorker(IReadOnlyList<NginxRouteCheck> checks, CancellationToken ct)
+    {
         using var current = Observe(checks, ct);
-        return current != null && current.Id == _worker.Id && !_worker.HasExited;
+        return current != null && _worker != null && current.Id == _worker.Id && !_worker.HasExited;
     }
 
     internal async Task<SiteReload> ReloadAsync(IReadOnlyList<NginxRouteCheck> checks,

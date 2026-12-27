@@ -50,8 +50,16 @@ internal static partial class NginxWindowsPublication
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
             var grant = await CurrentAsync(runtimes, pending, original, timeout.Token);
             if (!await ValidateAsync(grant, grant.Original.Bytes, timeout.Token)) return 78;
+            bool? probed = null;
+            if (grant.Probes is { } probes)
+            {
+                // Verify the current disk binding only. Never infer that the lost reload succeeded.
+                using var live = new Live(grant, probes.Checks(grant.Policy, grant.Offer, false), timeout.Token);
+                if (!await live.VerifyAsync(true, timeout.Token)) return 78;
+                probed = true;
+            }
             await CurrentAsync(runtimes, pending, original, timeout.Token);
-            var result = new SiteChangeResult(id, outcome, outcome.ToString(), null, true, null, null, true);
+            var result = new SiteChangeResult(id, outcome, outcome.ToString(), null, true, null, probed, true);
             result.OnDeserialized();
             var final = new Final(pending.Actor, pending.RequestHash, result);
             journal.Create(Receipt(id), final);

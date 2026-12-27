@@ -12,24 +12,30 @@ namespace RelaxKonOS.PrivilegedHelper;
 internal static partial class NginxWindowsPublication
 {
     private sealed record Grant(string Stamp, string Binary, NginxStaticSitePolicy Policy,
-        NginxStaticSitePolicy.Selection Offer, NginxFileImage Original);
-    private sealed record Plan(Grant Grant, NginxPlannedChange Change, NginxDirectorySource Source);
+        NginxStaticSitePolicy.Selection Offer, NginxFileImage Original,
+        uint? Master, NginxStaticSitePolicy.Probes? Probes);
+    private sealed record Plan(Grant Grant, NginxPlannedChange Change, NginxDirectorySource Source,
+        string? Worker);
     private static string Hash(ReadOnlySpan<byte> bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
 
     private static async Task<Grant> AuthorizeAsync(NginxNativeInventory.WindowsCandidate candidate,
         NginxGraph graph, WindowsManagedRuntimePolicy runtimes, CancellationToken ct)
     {
         var (instance, configs) = candidate;
-        if (instance is not { Prefix: { } root, Diverged: false, ProcessState: WebServerProcessState.Stopped }
+        var online = candidate.IndependentMaster != null;
+        if (instance is not { Prefix: { } root, Diverged: false }
             || root.Equals(Path.TrimEndingDirectorySeparator(runtimes.NginxRoot), StringComparison.OrdinalIgnoreCase)
-            || instance.Evidence is not [{ Kind: NginxEvidenceKind.Service } definition, { Kind: NginxEvidenceKind.StoppedService }]
-            || definition.Arguments is not ["-p", _, "-c", "conf/nginx.conf"]
+            || (online ? instance.Evidence is not [{ Kind: NginxEvidenceKind.MasterProcess }]
+                : instance.Evidence is not [{ Kind: NginxEvidenceKind.Service }, { Kind: NginxEvidenceKind.StoppedService }]))
+            throw new UnauthorizedAccessException();
+        var definition = instance.Evidence[0];
+        if (definition.Arguments is not ["-p", _, "-c", "conf/nginx.conf"]
             || instance.Entry != Path.Combine(root, "conf", "nginx.conf")
             || definition.Executable != Path.Combine(root, "nginx.exe")
             || graph is not { Outcome: ObservationOutcome.Complete, Revision: not null, Edges.Count: 0, FileIdentities.Count: 1 })
             throw new UnauthorizedAccessException();
         using var service = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\nginx");
-        if (service?.GetValue("Start") is not 4) throw new UnauthorizedAccessException();
+        if (online ? service != null : service?.GetValue("Start") is not 4) throw new UnauthorizedAccessException();
         var file = Path.Combine(root, "conf", "relaxkonos-publish.json");
         var policyFile = await configs.ReadAsync(file, 8192, ct);
         WindowsModuleHostSecurity.RequireProtected(file);
@@ -52,7 +58,16 @@ internal static partial class NginxWindowsPublication
             instance.Stamp, policyFile.PathStamp, Policy = Hash(policyFile.Bytes.Span),
             original.Identity, original.Security, Target = original.PathStamp
         }));
-        return new(stamp, definition.Executable, policy, offer, original);
+        NginxStaticSitePolicy.Probes? probes = null;
+        if (online)
+        {
+            var reloadFile = Path.Combine(root, "conf", "relaxkonos-reload.json");
+            var consent = await configs.ReadAsync(reloadFile, 1024, ct);
+            WindowsModuleHostSecurity.RequireProtected(reloadFile);
+            probes = NginxStaticSitePolicy.ReadProbes(consent.Bytes.Span);
+            stamp = Hash(JsonSerializer.SerializeToUtf8Bytes(new { stamp, consent.PathStamp, Reload = Hash(consent.Bytes.Span) }));
+        }
+        return new(stamp, definition.Executable, policy, offer, original, candidate.IndependentMaster, probes);
     }
 
     internal static async Task<WebServerSiteObservation> OfferAsync(NginxNativeInventory.WindowsCandidate candidate,
@@ -62,6 +77,10 @@ internal static partial class NginxWindowsPublication
         try
         {
             var grant = await AuthorizeAsync(candidate, graph, runtimes, ct);
+            if (grant.Probes is { } probes)
+            {
+                using var live = new Live(grant, probes.Checks(grant.Policy, grant.Offer, false), ct);
+            }
             var items = view.Items.ToArray();
             var actions = items[1].Actions.ToList();
             actions.Add(new("previewName", ActionAvailability.Allowed, null));
@@ -100,12 +119,16 @@ internal static partial class NginxWindowsPublication
         var summary = ObservationSummary.Create(DateTimeOffset.UtcNow, [new("nginx.instances", ObservationSourceStatus.Succeeded, [])]);
         var coverage = NginxFileCoverage.Build(new(summary, [instance]), new Dictionary<string, NginxGraph>
             { [instance.Stamp] = graph }, instance, ct) ?? throw new InvalidOperationException();
-        var permission = new NginxEditGrant(grant.Stamp, coverage, false, [],
+        var checks = grant.Probes?.Checks(grant.Policy, grant.Offer, edit.Kind == SiteFieldKind.ListenPort) ?? [];
+        using var live = grant.Master == null ? null : new Live(grant, checks, ct);
+        var generation = live?.Generation;
+        if (live != null && !await live.VerifyAsync(true, ct)) throw new InvalidOperationException();
+        var permission = new NginxEditGrant(grant.Stamp + generation, coverage, live != null, checks,
             new Dictionary<string, NginxDirectoryBinding>(), _ => false, _ => false);
         var plan = await new NginxPlanBuilder(writer, TimeProvider.System,
             HMACSHA256.HashData(key, "nginx.site.review.v1"u8))
             .PlanAsync(instance, configs, permission, intent, command.ReviewId, ct);
         grant.Policy.Inspect(plan.Patch.Candidate, ct);
-        return new(grant, plan, configs);
+        return new(grant, plan, configs, generation);
     }
 }
