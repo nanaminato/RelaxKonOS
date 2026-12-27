@@ -57,7 +57,7 @@ internal static class DockerResolutionLiveChecks
         using (var writer = new System.Formats.Tar.TarWriter(buffer, System.Formats.Tar.TarEntryFormat.Ustar, true))
             writer.WriteEntry(new System.Formats.Tar.UstarTarEntry(System.Formats.Tar.TarEntryType.RegularFile, "Dockerfile")
             {
-                DataStream = new MemoryStream("FROM scratch\nENV RK_DESKTOP=present\nCMD [\"/demo\"]\n"u8.ToArray())
+                DataStream = new MemoryStream("FROM scratch AS first\nENV RK_DESKTOP=present\nFROM first\nCMD [\"/demo\"]\n"u8.ToArray())
             });
         var archive = buffer.ToArray();
         var digest = DockerBuildContext.Read(archive)!.Digest;
@@ -65,7 +65,7 @@ internal static class DockerResolutionLiveChecks
         var prompts = 0;
         model.PickArchive = _ => Task.FromResult<byte[]?>(archive);
         model.ConfirmArchive = (message, _) => Task.FromResult(++prompts == 1 ? message.Contains(digest) :
-            message.Contains("rk-build:" + digest) && message.Contains("scratch"));
+            message.Contains("rk-build:" + digest) && message.Contains("[0] scratch") && message.Contains("[1] scratch"));
         await model.BuildImageCommand.ExecuteAsync(null);
         if (prompts != 2 || !(await sdk.ListImagesAsync(ct)).Any(image =>
                 image.Repository == "rk-build" && image.Tag == digest && DockerImageRemoval.FullId(image.Id))) return 87;

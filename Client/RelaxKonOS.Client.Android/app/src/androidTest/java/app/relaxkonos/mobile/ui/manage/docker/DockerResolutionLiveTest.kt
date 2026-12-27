@@ -21,7 +21,7 @@ class DockerResolutionLiveTest {
 
     private fun buildContext(base: String): DockerBuildContext {
         require(base.matches(Regex("sha256:[a-f0-9]{64}")))
-        val recipe = "FROM $base\nENV RK_ANDROID=present\n".encodeToByteArray()
+        val recipe = "FROM $base AS parent\nFROM parent\nENV RK_ANDROID=present\n".encodeToByteArray()
         val archive = ByteArray(2048)
         fun write(offset: Int, text: String) { text.encodeToByteArray().copyInto(archive, offset) }
         write(0, "Dockerfile")
@@ -116,7 +116,7 @@ class DockerResolutionLiveTest {
         val context = buildContext(desktop.id)
         rule.runOnIdle { model.reviewBuild(model.state, context) }
         rule.waitUntil(15000) { model.confirmation?.change?.review is DockerBuildReview }
-        rule.onNode(hasAnyAncestor(isDialog()) and hasText(desktop.id, substring = true)).assertExists()
+        rule.onNode(hasAnyAncestor(isDialog()) and hasText("[1] ${desktop.id}", substring = true)).assertExists()
         rule.onNode(hasAnyAncestor(isDialog()) and hasText(context.reference, substring = true)).assertExists()
         rule.onNode(hasAnyAncestor(isDialog()) and hasClickAction() and
             hasText(app.getString(R.string.docker_build_action))).performClick()

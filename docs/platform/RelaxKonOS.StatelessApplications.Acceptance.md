@@ -2977,3 +2977,26 @@ Server Docker 资源组、桌面清单与三语确认框通过。Android DockerR
 | fw262ui3.log | `f76202ca45863066fd6cee3b4720e8ad4a2b5b21166fc8362ef7ad00132a2a88` |
 | app-debug-androidTest.apk | `abc9ecc150785ad35eb4da841088c574eb62cad47d094057d47cd456ebae4cff` |
 | app-debug.apk | `852287a3d942eb508f2f063012d43e5699ec82a37ee496766509fba2de75933b` |
+
+### Docker · 262–263 版多阶段构建 · 2026-12-27
+
+共享评审协议和 Core 构建路径变更，使用完整 linux-x64 Server 包。263 版包 SHA-256 为 `ad75e270df660c917b3ad1cbcda856b10dc0b8cde768380d372ab018d4fc8081`。Ubuntu 上使用独立 systemd-nspawn、私有网络和独立 Docker 存储。宿主原有服务 PID 未变。262 版实测三阶段构建进入 reconcile。独立样本证实经典引擎每阶段都返回一次完整 ID，原实现拒绝第二次确认。263 版按阶段数核对，只取最后一次与标签和上下文标记比对。
+
+| 模式 | 结果与复核 |
+| --- | --- |
+| LinuxSystem | [隔离入口](../../Tests/Server/run-container-interruption-linux.sh) 的 `--private-builds` 与 [原生断言](../../Tests/Server/container-interruption-live.py) 通过。三阶段按名及序号复制，导出容器检查两个文件的字节、中间文件与变量隔离。拒绝缺失或带 ONBUILD 的中间基础镜像、未知阶段、重复选项。旧目录接口 404。末阶段失败返回拒绝，重复提交复用原回执。离线 RUN 成功。Core 强停、密文未决记录、停用及清空保护、原号重读、丢失确认后的核实均通过。 |
+| LinuxSystem 跨端 | `--private-volumes` 配合 [交接驱动](../../Tests/Server/drive_nginx_handoff.py) 的 Docker 模式。桌面 ViewModel 经 SDK 上传两阶段归档并逐项核对确认文案。Android 模拟器通过真实 PAM 登录，以桌面镜像完整 ID 和阶段别名继续构建。原生检查两份标签及上下文标记、桌面环境变量继承、Android 新变量只在第二份成品出现、两条回执均无未决。另核对插件卷交接和改名核实操作的设备隔离。 |
+| LinuxPersonal、WindowsSystem | 263 版未重测。260 版分别覆盖权限拒绝、缺少引擎。本轮无这两种模式的真实构建结果。 |
+| WindowsPersonal | 待非管理员桌面确认 UAC，未复验。 |
+
+服务端 `--docker-resources-only`、桌面 `--docker-inventory-only` 和 Android Docker 单测 157 项通过。客户端使用 262 版构建产物，263 版只修订服务端确认处理与测试。移动端步骤见 [Android 验证文档](../../Client/RelaxKonOS.Client.Android/docs/development/Verification.md)。本轮未验实体手机、真实文件选择器、联网构建和断电。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| dock262-multi.log | `9e0485ff0b199097334ed42afd6416949dbd695e4db81ba65379fd519f3c1849` |
+| dock262-sample.log | `21ee79e2e799b0d0833574fad7b1bc0f652094acdda35f785b29f887c260636c` |
+| dock263-resource.log | `0eeb62ba7a7ada9ef750eb1c286840734ee3c7eb064c37d386de601a697b5362` |
+| dock262desk-reg.log | `baa677798c54b5c76fc2215f2fdd16913bfce8201dfe5cef26e43c2a1aaa33c6` |
+| anddocker262-apk.log | `d655b7be3130207a7b9af99678a4eb5cef02041746f6c6519174815d0d8cecf7` |
+| dock263-multi263.log | `6775f883276de439df743f151b0c495003c360c5cd220fb718302660ed6cbdf1` |
+| dock263-cross263.log | `a4b59e7b20825a59ae0ea012f62d74c55f0935e759a10dddfa7d6dbc21067d06` |
