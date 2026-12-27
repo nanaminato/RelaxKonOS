@@ -8,7 +8,7 @@ using RelaxKonOS.Server.ProxyServer;
 using RelaxKonOS.Server.Secrets;
 
 /// <summary>Prepares a disposable ledger as LocalService outside all installed roots. No Helper or management access.</summary>
-internal sealed class WindowsExpiryFixture : ServiceBase, IProxyPlatformPaths
+internal sealed class WindowsExpiryFixture(bool managed = false) : ServiceBase, IProxyPlatformPaths
 {
     private static string Fixture => Path.Combine(AppContext.BaseDirectory, "fixture");
     public string GetStateDirectory() => Path.Combine(Fixture, "state");
@@ -28,6 +28,11 @@ internal sealed class WindowsExpiryFixture : ServiceBase, IProxyPlatformPaths
         services.AddHostDataProtection().DisableAutomaticKeyGeneration();
         using var provider = services.BuildServiceProvider();
         var store = new ProxyServerStore(this, provider.GetRequiredService<IDataProtectionProvider>());
+        if (managed)
+        {
+            WindowsManagedExpiry.CreateLedger(store, Fixture);
+            return;
+        }
         var id = Guid.NewGuid();
         var inbound = Guid.NewGuid();
         var credential = new StoredCredential(id, Guid.NewGuid(), "fixture", [inbound], Guid.NewGuid().ToString("N"),

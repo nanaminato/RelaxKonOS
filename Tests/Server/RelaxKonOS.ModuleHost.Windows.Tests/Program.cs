@@ -37,6 +37,16 @@ if (args is ["--subscription-fixture-service"])
     ServiceBase.Run(new WindowsSubscriptionFixture { ServiceName = "RelaxKonOSAcceptanceFeed", AutoLog = false });
     return;
 }
+if (args is ["--managed-expiry-service"])
+{
+    ServiceBase.Run(new WindowsExpiryFixture(managed: true) { ServiceName = "RelaxKonOSAcceptanceExpiry", AutoLog = false });
+    return;
+}
+if (args is ["--managed-expiry", var expiryPhase, var expiryArchive])
+{
+    await WindowsManagedExpiry.RunAsync(expiryPhase, expiryArchive);
+    return;
+}
 if (args is ["--expiry-fixture-service"])
 {
     ServiceBase.Run(new WindowsExpiryFixture { ServiceName = "RelaxKonOSAcceptanceExpiry", AutoLog = false });

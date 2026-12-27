@@ -193,7 +193,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | B | Squid | Ubuntu [隔离解析与真实流量](../../Tests/Server/run-squid-isolated-linux.sh) 200、403、407。LinuxUser 未登录 401，登录后 403。隔离进程重载、补偿和两处中断已验。34 版真实 PAM、Helper、systemd 重载、密钥缺失与三种回执重开通过。断电恢复待验 |
 | B | Tunnels | Ubuntu systemd 临时实例的真实 Helper IPC、服务换代与 A/B 流量切换通过。44 版已验真实 FRP 独立流量、显式卸载、保留配置和中断重试。46 版已验按实例授权、绑定和撤销。48 版验回环端口受审切换、补偿及 Core 强停回查。Windows SCM、外部后端与 Helper 掉电恢复待验 |
 | C | ProxyManager | 226 版 Linux 两模式和 Windows 系统版均验证无待处理草稿时仍保留订阅行。222 版 LinuxSystem 与 WindowsSystem 均通过两份停用草稿跨时段双向交接。26 版系统服务已验缺密钥拒绝，双宿主已验加密订阅定义恢复与同源凭据重绑。195 版两组独立身份及密钥通过离线转交和回环 HTTP 导入。196 轮 Windows 到 Ubuntu 系统版跨机实测通过，重启后重新登录并导出相同定义。桌面和 Android 已接入加密文件备份和恢复，43 版已验 Linux 系统版停服定时任务、在线接回及去重。平板已通过系统选择器和直连恢复，使用合成登录，桌面原生选择器待验 |
-| C | ProxyServer | 19 版 LinuxSystem 独立执行器和回环流量通过，20 版旧业务状态回放被拒。21、22 版 WindowsSystem 独立执行器持续运行、解密重建索引、Helper 读取与卸载保护通过。65、237 版 LinuxSystem 已通过真实 Helper、受管到期发布及 Core 接回。237 版另验双调度停机跨过期限、索引丢失后独立补执行。Windows 受管到期发布及跨机恢复待验 |
+| C | ProxyServer | 19 版 LinuxSystem 独立执行器和回环流量通过，20 版旧业务状态回放被拒。21、22 版 WindowsSystem 独立执行器持续运行、解密重建索引、Helper 读取与卸载保护通过。65、237 版 LinuxSystem 已通过真实 Helper、受管到期发布及 Core 接回。237 版另验双调度停机跨过期限、索引丢失后独立补执行。237 版 WindowsSystem 通过受管到期发布、三次回环 TLS 握手及 Core 接回。Windows 按凭据转发和跨机恢复待验 |
 | C | Certificates | 229 版 Linux 系统版已验同一扫描双向交接、缺回执阻断与私有 CA 换发。Windows 系统版 229 已验空扫描双向交接。18 版材料校验和私有 CA 续期中断恢复通过。27 版 Linux 系统版内置模块已验停服独立续期和重复触发。130、136 版 Linux 系统版已验叶证书与 ACME 账户密钥恢复，Windows 系统版已验停服续期和 Kestrel、受管 Nginx 接回。210 版 LinuxSystem → WindowsSystem 自签证书加密转交和删除后重放保护通过。211 轮 WindowsSystem → LinuxSystem 私有 ACME 链转交、PAM 授权换证、重启握手通过。未转交账户，跨机撤销需人工复核 |
 | C | ApplicationDeployments | 230 版 Linux 两模式和 Windows 系统版已验已登记的自定义部署根在清空前受保护。226 版 Linux 两模式和 Windows 系统版验证默认部署目录单独阻止清空。Ubuntu 已验独立加密描述符、空目录重建、原端口回滚和误删保护。25 版安装服务已验授权与缺密钥拒绝。桌面和 Android 已接入文件恢复。205 轮平板直连 Ubuntu 已验同宿主密文恢复与容器接回。含卷、秘密及外部站点的接回待验 |
 | C | ProcessGuardian | LinuxUser 的 HTTP 提交与重复任务 ID、IPC 心跳、跨停服脚本完成、重启复用同一执行者通过。09 和 Windows 临时 Agent 还通过了断开后并发读取。WindowsSystem 已验证服务生命周期和 Server 自动重启。201 版 Ubuntu 个人版验证控制权交接后的管理拒绝和注销后日志协商拒绝。15 实测 LinuxUser 加密定义恢复，桌面权限撤回、取消、超限与回查通过。Android 通过本地 HTTP 契约、文件上限、切换登录和回执丢失保护测试。203 轮平板直连两套 Windows Agent 已验密文恢复和停用回读。桌面原生文件选择器和跨机身份待验 |
@@ -2315,3 +2315,14 @@ Windows 11 Home 隔离虚拟机全新安装 win-x64 Server，SHA-256 为 `636de4
 - 宿主 Server、Guardian、Samba、Squid、Nginx、Docker 的主进程号未变，宿主受管 sing-box 未启动。两套调度器都离线时没有即时撤权保证。凭据由测试程序写入临时加密台账，未覆盖界面签发、跨机撤销、整机断电及 Windows 受管发布。
 
 本地日志 SHA-256 分别为 `expiry241.log` 的 `0f7bff92a02354eb666da5ee26364a2de0776ea2a8016aa37f5276e2fe4804a1`、`proxy-core241.log` 的 `0f8ecc458e658f474c7d7b1f9a7abb6e19b168e36d98b609f89574902e7af28a` 和 `expiry237-live.log` 的 `aae59857dda64cc2d24d4d9ca91cd335996395ff25024de20994cebf6629541e`。
+
+## 237 版 Windows 系统版入站代理到期发布
+
+Windows 11 Home x64 隔离虚拟机，生产修复 `1b9bde8dd`。Core 与到期工作进程共用变更代码，验收还需要实际安装的 LocalService、服务 SID、专用管道、Helper 和 SCM 注册，使用完整 `0.3.0-dev.stateless237` 系统包，SHA-256 为 `de8341d4f23ee74b2b52414fd00facf69add3c62ced5e94bbf3013b8b3959978`。
+
+1. 在干净的虚拟机解压发行包。以 Release、win-x64、自包含发布 [Windows 验收程序](../../Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests/WindowsManagedExpiry.cs)，将发布目录内容压成 `fixture.zip`。连同清单固定的 `sing-box.zip` 放在[验收脚本](../../Tests/Deployment/WindowsManagedExpiryAcceptance.ps1)同目录。以管理员身份执行该脚本，参数为 `-Bundle <包含 deployment 的发行目录> -FixtureSha256 <测试包摘要> -ConfirmMachineChanges`。脚本要求独立组件目录和平台目录均不存在，安装时关闭 Guardian，限制回环监听，按原安装身份卸载。
+2. 最终测试包 SHA-256 为 `61556030b1acd87532ba6be24dc3c92e295e00794fc8ce55066da89c3fac7bcd`。sing-box 1.14.3 Windows amd64 归档 SHA-256 为 `d8b86ef58936dba9230ec6a57ffa4243933f3c14ef4809828b6c553440ed1518`。LocalService 测试服务用现有密钥环创建三份临时授权。测试程序预置受管修订 1 和原生配置，未复制到期索引。
+3. 保持 Core 停止，只恢复到期工作进程。正式 Helper 通过专用管道处理第一次到期，完成 SCM 注册，修订 2 的操作号为 `0c154f7e-d29b-41b2-9dd4-702d93f2a0a7`。测试程序启动已注册实例，PID 6072。第二份授权到期触发运行中重载，修订 3 的操作号为 `469039fa-b90b-4e18-a7b1-0dee1737bf6c`，PID 4684。每次比对预期授权集合生成的前后摘要、磁盘配置、已加载身份及原提交回执。
+4. Core 恢复健康后，第二次操作号、进程号、进程创建时间和修订均未变化，Helper 及到期进程保持原 PID。启动、运行中重载及 Core 接回后三次回环 TLS 握手均核对域名和测试证书摘要。已移除测试服务、临时授权、受管组件和系统版安装。首轮只验进程及回执，第二轮增加 TLS；两轮本地日志 `win237-verify.log`、`win237-tls.log` 的 SHA-256 分别为 `23bd89d5f8dd1d01f1d96642ea4efca68da474ed56d16ad5e21320a29116c8d0`、`b5bce2f62018c02742f6d42772098e720981283c77a829be6b5495b88cb3c8f1`。
+
+本轮没有验证组件中心发布源下载、版本切换、Windows 按凭据实际转发、跨机撤销保护或 Windows 个人版。Linux 的授权流量证据见[补执行实测](#237-版-linux-系统版入站代理补执行)。
