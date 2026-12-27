@@ -68,11 +68,11 @@ def recover(confirm, expected):
         assert 'Recovery cancelled' in result.stderr
 
 
-def purge_check(retained):
+def purge_check(retained, target="browser.bookmarks"):
     assert all(p.poll() is not None for p in processes)
     run = subprocess.run([server/'RelaxKonOS.Server', 'check-data-purge', data], cwd=server, env=env,
                          user=1101, group=1101, extra_groups=[], text=True, capture_output=True, timeout=20)
-    expected = 'purge-blocked retained=browser.bookmarks' if retained else 'purge-check-ok'
+    expected = 'purge-blocked retained=' + target if retained else 'purge-check-ok'
     assert run.returncode == (66 if retained else 0) and run.stdout.strip() == expected, (run.returncode, run.stdout[:150])
 
 
@@ -181,3 +181,74 @@ assert api(initial_path) == initial_receipt and api(final_path) == final_receipt
 assert not api(bookmarks)
 check('bookmark receipts recovered after restart and isolated from surviving account, plan ' + final_receipt['planId'])
 check('retention held during review, fresh approval required after recovery, encrypted bookmark restored once, final purge check passed')
+
+# An inactive profile is a separate retained record even without a subscription.
+profiles = 'proxy/profiles'
+assert not api(profiles)
+draft = api(profiles, dict(name='Draft', engineId='mihomo'), 201)
+profile = profiles + '/' + draft['id']
+review_profile = profile + '/removal/review'
+apply_profile = profile + '/removal/apply'
+api(profile, expected=405, method='DELETE')
+before_edit = api(review_profile, method='POST')
+changed = api(profile, dict(name='Changed', engineId='mihomo', expectedRevision=draft['revision']), method='PUT')
+assert changed['revision'] == 2
+api(apply_profile, dict(review=before_edit, confirmedProfileId=draft['id']), 409)
+before_restart = api(review_profile, method='POST')
+stop()
+purge_check(True, 'proxy.profiles')
+processes = start()
+token = subject()['tokens']['accessToken']
+api(apply_profile, dict(review=before_restart, confirmedProfileId=draft['id']), 409)
+assert api(profiles) == [changed]
+check('inactive proxy profile held purge, DELETE retired, stale edit and pre-restart approval refused')
+plan = api(review_profile, method='POST')
+assert (plan['profileId'], plan['name'], plan['revision']) == (draft['id'], 'Changed', 2)
+profile_receipt = profiles + '/removal/receipts/' + plan['planId']
+api(profile_receipt, expected=404)
+api(apply_profile, dict(review=plan, confirmedProfileId=str(uuid.uuid4())), 409)
+assert api(profiles) == [changed]
+request = dict(review=plan, confirmedProfileId=draft['id'])
+result = api(apply_profile, request)
+assert set(result) == {'planId','profileId','revision','removedAt'}
+assert result['profileId'] == draft['id'] and result['revision'] == 2 and result['planId'] == plan['planId']
+api(apply_profile, request, 409)
+api(profile, dict(name='Stale', engineId='mihomo', expectedRevision=2), 400, 'PUT')
+assert not api(profiles) and api(profile_receipt) == result
+stop()
+purge_check(False)
+processes = start()
+token = subject()['tokens']['accessToken']
+assert not api(profiles) and api(profile_receipt) == result
+check('proxy profile receipt survived restart, wrong ID, replay and stale PUT refused, purge released, plan ' + plan['planId'])
+
+if Path('/opt/nginx-clients').is_dir():
+    import runpy
+    identities = []
+    receipts = []
+
+    def verify_profile(stage):
+        rows = api(profiles)
+        with sqlite3.connect('file:' + str(data/'relaxkonos.db') + '?mode=ro', uri=True) as database:
+            if stage == 'desktop':
+                row, = rows
+                assert row['name'] == 'Handoff' and row['revision'] == 1 and not row['isActive']
+                identities.append(row['id'])
+            else:
+                assert not rows
+                saved, = database.execute('SELECT plan_id,revision FROM proxy_profile_removal_receipts WHERE profile_id=?',
+                                          (identities[0],))
+                assert saved[1] == 1
+                receipts.append(saved[0])
+            stored = database.execute('SELECT count(*) FROM proxy_profiles WHERE profile_id=?', (identities[0],))
+            assert stored.fetchone() == (int(stage == 'desktop'),)
+        check('profile handoff confirmed in SQLite and observer API after ' + stage)
+
+    runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients'](password, verify_profile, by_stage=True)
+    assert len(receipts) == 2 and receipts[0] == receipts[1]
+    stop()
+    purge_check(False)
+    processes = start()
+    persisted = api(profiles + '/removal/receipts/' + receipts[0])
+    assert persisted['profileId'] == identities[0] and persisted['revision'] == 1
+    check('new controller verified Android profile receipt after restart, plan ' + receipts[0])

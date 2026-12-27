@@ -42,7 +42,7 @@ internal static class NativeSiteHandoffChecks
             phase = "login";
             var database = scenario == "--database-live";
             var docker = scenario == "--docker-live-resolution";
-            var subscription = scenario == "--subscription-live-handoff";
+            var subscription = scenario is "--subscription-live-handoff" or "--profile-live-handoff";
             var smb = scenario == "--smb-live-handoff";
             var firewall = scenario == "--firewall-live-handoff";
             var squid = scenario == "--squid-live-handoff";
@@ -63,6 +63,11 @@ internal static class NativeSiteHandoffChecks
             }
             if (subscription)
             {
+                if (scenario == "--profile-live-handoff")
+                {
+                    phase = "profile handoff";
+                    return await ProfileHandoffChecks.RunAsync(http, session, ct);
+                }
                 phase = "subscription handoff";
                 return await SubscriptionHandoffChecks.RunAsync(http, session, ct);
             }

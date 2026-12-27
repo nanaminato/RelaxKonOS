@@ -110,7 +110,8 @@ def api(path, payload=None, expected=200, method=None):
             result = json.load(response)
             assert result['operationId'] == payload['operationId'] and result['outcome'] == 'rejected'
         if expected in (200,201):
-            if path.startswith(route) and not samba and not subscription and not transfer:
+            if (path.startswith('proxy/profiles/') and '/removal/' in path or
+                    path.startswith(route) and not samba and not subscription and not transfer):
                 assert 'no-store' in response.getheader('Cache-Control', '').lower()
             return json.load(response)
     finally:

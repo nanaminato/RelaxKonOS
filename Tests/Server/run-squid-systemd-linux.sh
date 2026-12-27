@@ -2,7 +2,7 @@
 # Run as root on the Ubuntu test host. Arguments are extracted Ubuntu systemd-nspawn
 # and an installed release directory containing server/ and privileged-helper/.
 # Fixture tunnels takes the private handoff directory as its fourth argument.
-# For Squid or UFW, pass squid clients or ufw clients and the private handoff directory.
+# For Squid, UFW or proxy profile handoff, pass squid, ufw or identity, then clients and the private handoff directory.
 # For Samba, pass samba, the extracted packages root and an optional private handoff directory.
 # For a transfer handoff, pass transfer, the transfer JSON and the private handoff directory.
 # For fixture nginx, use a fresh boot per interruption transport (fourth argument http, https, certificate, publication, clients or publication-clients).
@@ -37,6 +37,7 @@ printf 'root:x:0:\nproxy:x:13:\nsudo:x:27:rktest\nnogroup:x:65534:\nrktest:x:110
 chown 13:13 "$root"/var/{log/squid,spool/squid}
 cp "$(dirname "$0")/squid-systemd-live.py" "$root/opt/"
 if [[ $fixture == identity ]]; then
+    install -d -o 1101 -g 1101 -m 0700 "$root"/{etc/relaxkonos/proxy,var/lib/relaxkonos/proxy,var/log/relaxkonos/proxy}
     cp "$(dirname "$0")/identity-systemd-live.py" "$root/opt/"
 fi
 payload=$release
@@ -120,7 +121,7 @@ if [[ $fixture == nginx || $fixture == samba ]]; then
 fi
 usr=/usr
 mounts=()
-if [[ $fixture == tunnels || ( ( $fixture == squid || $fixture == ufw ) && ${4:-} == clients ) || ( ( $fixture == transfer || $fixture == samba ) && $# == 5 ) ]]; then
+if [[ $fixture == tunnels || ( ( $fixture == squid || $fixture == ufw || $fixture == identity ) && ${4:-} == clients ) || ( ( $fixture == transfer || $fixture == samba ) && $# == 5 ) ]]; then
     if [[ $fixture == tunnels ]]; then
         clients=$(realpath -e -- "$4")
         touch "$root/opt/tunnel-clients"
