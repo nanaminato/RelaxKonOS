@@ -20,14 +20,33 @@ internal sealed class WindowsExpiryFixture(bool managed = false) : ServiceBase, 
     protected override void OnStart(string[] args)
     {
         using var identity = WindowsIdentity.GetCurrent();
+        var verification = managed && args is ["check-1" or "check-2" or "check-3"];
         if (identity.User?.IsWellKnown(WellKnownSidType.LocalServiceSid) != true ||
-            !Directory.Exists(Fixture) || Directory.EnumerateFileSystemEntries(Fixture).Any())
+            !Directory.Exists(Fixture) || !verification && Directory.EnumerateFileSystemEntries(Fixture).Any())
             throw new InvalidOperationException("Requires an empty isolated LocalService fixture directory.");
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddHostDataProtection().DisableAutomaticKeyGeneration();
         using var provider = services.BuildServiceProvider();
         var store = new ProxyServerStore(this, provider.GetRequiredService<IDataProtectionProvider>());
+        if (verification)
+        {
+            // Read only a sealed copy inside the test service directory. No grant material is returned.
+            var index = args[0][^1] - '0';
+            var state = store.ReadAsync(default).GetAwaiter().GetResult();
+            var claim = state.LastExpiryClaim ?? throw new InvalidDataException("Missing expiry claim.");
+            Guid Operation(int n) => Guid.Parse(File.ReadAllText(Path.Combine(Fixture, $"proof-{n}")).Split(' ')[0]);
+            string Executor(int n) => n == 2 ? ProxyExpiryClaim.Core : ProxyExpiryClaim.Worker;
+            if (claim.TaskId == Guid.Empty || claim.OperationId != Operation(index) ||
+                claim.ExecutorId != Executor(index) || state.PendingPublication != null ||
+                state.Published?.Credentials.Count != 4 - index ||
+                claim.PreviousExecutorId != (index == 1 ? null : Executor(index - 1)) ||
+                claim.PreviousOperationId != (index == 1 ? (Guid?)null : Operation(index - 1)) ||
+                index > 1 && File.ReadAllText(Path.Combine(Fixture, "task-1")) != claim.TaskId.ToString("N"))
+                throw new InvalidDataException("Unexpected expiry task, owner, grants or predecessor.");
+            File.WriteAllText(Path.Combine(Fixture, $"task-{index}"), claim.TaskId.ToString("N"));
+            return;
+        }
         if (managed)
         {
             WindowsManagedExpiry.CreateLedger(store, Fixture);

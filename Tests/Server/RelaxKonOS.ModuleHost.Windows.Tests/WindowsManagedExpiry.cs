@@ -38,7 +38,7 @@ internal static class WindowsManagedExpiry
         var now = DateTimeOffset.UtcNow;
         StoredCredential Issue(DateTimeOffset? due) =>
             new(Guid.NewGuid(), Guid.NewGuid(), "fixture", [id], Guid.NewGuid().ToString("D"), true, due);
-        StoredCredential[] grants = [Issue(now.AddSeconds(-1)), Issue(now.AddSeconds(45)), Issue(null)];
+        StoredCredential[] grants = [Issue(now.AddSeconds(-1)), Issue(now.AddSeconds(40)), Issue(now.AddSeconds(100)), Issue(null)];
         var initial = new ProxyServerMaterial(new(1, [inbound]),
             grants.Select(g => new ProxyServerSecret(g.Id, [id], g.Value)).ToArray(), [],
             [new(id, certificate.ExportCertificatePem(), rsa.ExportPkcs8PrivateKeyPem(), "fixture")]);
@@ -55,7 +55,7 @@ internal static class WindowsManagedExpiry
             { Configuration = initial.Configuration, Credentials = grants, Published = initial }, default).GetAwaiter().GetResult();
     }
 
-    // Only the archive revision is seeded. Registration and both publications use the installed Helper.
+    // Only the archive revision is seeded. Registration and all publications use the installed Helper.
     private static void Seed(string archive, string root, RuntimeArchiveStateStore states, string expected)
     {
         var manifest = SingBoxManifest.Current ?? throw new PlatformNotSupportedException();
@@ -117,8 +117,8 @@ internal static class WindowsManagedExpiry
             }
             return;
         }
-        var index = phase switch { "start" => 1, "verify" or "rejoin" => 2, _ => throw new ArgumentException() };
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(75));
+        var index = phase switch { "start" => 1, "core" => 2, "verify" or "rejoin" => 3, _ => throw new ArgumentException() };
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(95));
         while (state.Installation.StateRevision < index + 1)
         {
             await Task.Delay(500, timeout.Token);
@@ -144,16 +144,18 @@ internal static class WindowsManagedExpiry
         if (current?.ProcessId != process.ProcessId || current.StartedAt != process.StartedAt)
             throw new InvalidDataException("Process replaced during TLS handshake.");
         var proof = $"{receipt.OperationId:D} {process.ProcessId} {process.StartedAt:O}";
-        var first = Path.Combine(Fixture, "first");
-        var second = Path.Combine(Fixture, "second");
-        if (phase == "start") File.WriteAllText(first, proof);
-        else if (phase == "verify")
+        var file = Path.Combine(Fixture, $"proof-{index}");
+        if (phase == "rejoin")
         {
-            if (File.ReadAllText(first).Split(' ')[0] == receipt.OperationId.ToString("D"))
-                throw new InvalidDataException("Receipt reused.");
-            File.WriteAllText(second, proof);
+            if (File.ReadAllText(file) != proof) throw new InvalidDataException("Core replaced the receipt or process.");
         }
-        else if (File.ReadAllText(second) != proof) throw new InvalidDataException("Core replaced the receipt or process.");
+        else
+        {
+            for (var earlier = 1; earlier < index; earlier++)
+                if (File.ReadAllText(Path.Combine(Fixture, $"proof-{earlier}")).Split(' ')[0] == receipt.OperationId.ToString("D"))
+                    throw new InvalidDataException("Receipt reused.");
+            File.WriteAllText(file, proof);
+        }
         Console.WriteLine($"PASS managed expiry TLS {phase} revision={index + 1} operation={receipt.OperationId:D} pid={process.ProcessId}");
     }
 }

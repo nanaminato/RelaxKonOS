@@ -66,6 +66,23 @@ $state = Join-Path $data 'Proxy\state\inbound\proxy-server.protected'
 $head = Join-Path $data 'Proxy\config\inbound\proxy-server.head'
 $seeded = $false
 $copied = $false
+$fixtureRegistered = $false
+function Assert-ExpiryClaim([int]$index) {
+    if ((Get-ServicePid $worker) -or (Get-ServicePid $server)) { throw 'Expected stopped schedulers for sealed copy.' }
+    [IO.File]::WriteAllBytes((Join-Path $fixture 'state\inbound\proxy-server.protected'),[IO.File]::ReadAllBytes($state))
+    [IO.File]::WriteAllBytes((Join-Path $fixture 'config\inbound\proxy-server.head'),[IO.File]::ReadAllBytes($head))
+    $service = Get-Service -Name $fixtureName
+    try {
+        $service.Start([string[]]@("check-$index"))
+        $service.WaitForStatus([ServiceProcess.ServiceControllerStatus]::Running,[TimeSpan]::FromSeconds(20))
+        $task = [IO.File]::ReadAllText((Join-Path $fixture "task-$index"))
+        if ($task -notmatch '^[a-f0-9]{32}$') { throw 'Expected verified expiry identity.' }
+        Write-Output "PASS sealed expiry claim $index task=$task"
+    } finally {
+        $service.Dispose()
+        Stop-Service -Name $fixtureName
+    }
+}
 try {
     Stop-Service -Name $server
     Stop-Service -Name $worker
@@ -75,6 +92,7 @@ try {
     [IO.Compression.ZipFile]::ExtractToDirectory($test,$dir)
     $fixtureName = 'RelaxKonOSAcceptanceExpiry'
     New-Service -Name $fixtureName -BinaryPathName ('"' + $exe + '" --managed-expiry-service') -StartupType Manual | Out-Null
+    $fixtureRegistered = $true
     try {
         & sc.exe config $fixtureName obj= 'NT AUTHORITY\LocalService' | Out-Null
         if ($LASTEXITCODE) { throw 'Failed to select service identity.' }
@@ -86,8 +104,6 @@ try {
         Start-Service -Name $fixtureName
     } finally {
         Stop-Service -Name $fixtureName
-        & sc.exe delete $fixtureName | Out-Null
-        if ($LASTEXITCODE) { throw 'Failed to remove fixture service.' }
     }
     Invoke-ExpiryPhase seed
     $seeded = $true
@@ -100,10 +116,23 @@ try {
     if ((Get-ServicePid $server) -or !$workerPid -or (Get-ServicePid $worker) -ne $workerPid) {
         throw 'Expected the independent worker without Core after the first publication.'
     }
+    Stop-Service -Name $worker
+    Assert-ExpiryClaim 1
+    Start-Service -Name $server
+    Assert-CoreHealth
+    Invoke-ExpiryPhase core
+    if ((Get-ServicePid $worker) -or !(Get-ServicePid $server)) { throw 'Expected Core alone during the second expiry.' }
+    Stop-Service -Name $server
+    Assert-ExpiryClaim 2
+    Start-Service -Name $worker
     Invoke-ExpiryPhase verify
     if ((Get-ServicePid $server) -or !(Test-Path -LiteralPath ($state+'.expiry'))) {
         throw 'Expected offline publication and repaired expiry index.'
     }
+    Stop-Service -Name $worker
+    Assert-ExpiryClaim 3
+    Start-Service -Name $worker
+    $workerPid = Get-ServicePid $worker
     Start-Service -Name $server
     Assert-CoreHealth
     Start-Sleep -Seconds 4
@@ -115,6 +144,11 @@ try {
 } finally {
     Stop-Service -Name $server
     Stop-Service -Name $worker
+    if ($fixtureRegistered) {
+        Stop-Service -Name $fixtureName
+        & sc.exe delete $fixtureName | Out-Null
+        if ($LASTEXITCODE) { throw 'Failed to remove fixture service.' }
+    }
     if ($seeded) {
         Invoke-ExpiryPhase cleanup
         if (Get-Service -Name 'RelaxKonOSComponent-*' -ErrorAction SilentlyContinue) { throw 'Unexpected component registration.' }

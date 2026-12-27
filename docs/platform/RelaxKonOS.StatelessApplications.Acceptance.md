@@ -3065,3 +3065,28 @@ Server Docker 资源组、桌面清单与三语确认框通过。Android DockerR
 | expiry264-rerun.log | `33c5cb7383e12b7bf74637a7a21a45e23e5e20c7c58b02a8122f5a687c5bf68e` |
 | expiry264-core.log | `0f8ecc458e658f474c7d7b1f9a7abb6e19b168e36d98b609f89574902e7af28a` |
 | expiry264-observe.log | `e724b1bd32f55841e34a4296e66c0fb2b8b9d8c294459395cb7e8ad08ff4a9fb` |
+
+### 入站代理 · 264 版 Windows 系统版 · 到期撤权双向交接 · 2026-12-27
+
+Windows 11 Home x64 隔离虚拟机。Core 和独立服务的生产注册、共享发布路径与受保护台账均参与，使用完整系统版，限制回环监听，关闭 Guardian。复验入口为 [Windows 系统版脚本](../../Tests/Deployment/WindowsManagedExpiryAcceptance.ps1)、[LocalService 台账核对](../../Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests/WindowsExpiryFixture.cs) 和 [受管修订与 TLS 核对](../../Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests/WindowsManagedExpiry.cs)。测试包用 Release、win-x64、自包含发布，压缩输出目录中的文件。与固定版本归档一起按 237 版步骤运行。SCP 连接关闭后，经固定主机指纹的 SSH 标准输入传输，逐件校验。
+
+- 系统包 `c6644d9da66da11f0dea17265ee9759946244f7e38c6c6b550b34452e26399fc`
+- 测试程序 `083ecd7070294b613f18ab61db7d70b172961cf317e20b8c705ab4e642e080be`
+- 固定版本 sing-box 1.14.3 `d8b86ef58936dba9230ec6a57ffa4243933f3c14ef4809828b6c553440ed1518`
+
+初始四份测试授权。每次撤权后停下两个调度进程，将受保护状态与授权记录复制到测试服务专属目录。LocalService 读取副本核对同一任务 `40d4cabdb3d44f6b9c3546ad02281779` 的当前与前一执行者、操作号、剩余授权数和无未决候选。正式 Helper 每次提交只增加一个修订。每阶段比对预期配置、前后摘要、原生文件、运行中进程加载身份，再通过域名与证书摘要校验回环 TLS 握手。
+
+| 阶段 | 修订 | Helper 操作号 | 受管 PID |
+| --- | --- | --- | --- |
+| 仅独立服务 | 2 | `d0957f1d-236d-4585-9081-9c3eda20cc5a` | 1312 |
+| 仅 Core | 3 | `efc758f9-8603-4277-870a-3046add9c29c` | 6204 |
+| 仅独立服务 | 4 | `7f7368ae-2478-4e86-8ab5-1d49f47b742a` | 2664 |
+| 两者重新启动 | 4 | `7f7368ae-2478-4e86-8ab5-1d49f47b742a` | 2664 |
+
+重新接回后，原操作号、修订、受管 PID 和创建时间不变。已核对系统服务、临时服务、组件、安装目录与上传目录清理完毕。Windows 仅核对实际 TLS 握手和加载配置，未做按凭据转发或断电测试。Windows 个人版未执行，仍待非管理员桌面确认 UAC。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| expiry264-win-transfer.log | `a26068c01e6043f0f2cbb31525bb67f907b377c2b2d3ee1cb9cd94cc976ebeb0` |
+| expiry264-win-handoff1.log | `a2f877d714e3a90a82de4def8dee8b26585e5fd61d3043252dcadf9779d576ca` |
+| expiry264-win-clean.log | `16e8d5884c373a59f622fdc487b2414bc7e1aa8c6dd4e043738a5c0ceadc9028` |
