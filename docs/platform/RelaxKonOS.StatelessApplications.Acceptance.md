@@ -3707,7 +3707,7 @@ Windows 11 Home 隔离虚拟机 nanami。通过已核对主机指纹的 SSH 直�
 | --- | --- | --- |
 | Linux 系统版 | PostgreSQL 16、MySQL 8.0 的授权表清单和拒绝分支，[桌面和模拟器联调](#database-android-290)，独立模块回退与撤销信任 | [284 轮](#database-sql-284)停止 Core 与 Helper 并换用新平台身份，[286 轮](#database-module-286)在线换代。[291 轮](#database-system-291)完成正式安装器保留、清空、重装和重新授权，四个实例均持续运行。 |
 | Linux 个人版 | 同一组四个实例，无系统 Helper，[桌面和模拟器联调](#database-android-290) | [287 轮](#database-personal-287)正式保留、清空、重装、拒绝旧授权及重新授权。 |
-| Windows 系统版 | PostgreSQL 18.7 实际服务与 TLS 表清单。MySQL、MariaDB 只验禁用服务登记。 | [285 轮](#database-windows-285)和[288 轮](#database-pg-288)清空、重装、拒绝旧引用。288 轮另验运行中 PostgreSQL 进程、数据和重新授权。 |
+| Windows 系统版 | [292 轮](#database-windows-292)实测 PostgreSQL 18.7 和 MySQL 8.4.13.1 服务、TLS 授权表和拒绝分支。MariaDB 只验禁用服务登记。 | [285 轮](#database-windows-285)和[288 轮](#database-pg-288)清空、重装、拒绝旧引用。288 轮另验运行中 PostgreSQL 进程、数据和重新授权。292 轮两种引擎均验清空重装、授权隔离与重新绑定。 |
 | Windows 个人版 | 本组未验 | 等待可确认桌面 UAC 时独立复验。 |
 
 本表仅汇总数据库原生发现与授权观察。受管维护、备份恢复与硬件断电须分别核验。
@@ -3805,3 +3805,30 @@ bash Tests/Server/run-squid-systemd-linux.sh "$nspawn" "$release/payload/linux" 
 | database290-install3.log | `528349fb6ded9dfed506f1b1d881ec8ca9c9d7265fca7afcac8b1c97545ca956` |
 | database290-cleanup290.log | `f28e29cddc30d96d1c0292f1eaf3d6f73ce0514971c1d1009b31c3f977fdbf1d` |
 | android290-full.log | `ac4db806d43ce28972ac0ee53c0adbc87bc26532b3abbc06f17092ca3b24c505` |
+
+<a id="database-windows-292"></a>
+### 数据库 · 第 292 轮 Windows 系统版 MySQL 与 PostgreSQL · 2026-12-28
+
+Core 提交 `deaeb32e3`，验收脚本 `fce1c39f1`。Windows 11 Home 隔离虚拟机，系统版 `0.3.0-dev.stateless292`，win-x64 发布包 SHA-256 `714af944b8a8352436e64f878911463a72d49bc757ddb5dcd5d2106736beee15`。本轮改动 Core 内的数据库连接和配置读取，并核对正式安装器清空行为，使用完整发布包。按 [Windows 数据库验收步骤](../../Tests/PostgreSql/README.md#windows-system-service-and-mysql-84131) 分开安装，平台使用回环 HTTP，数据库使用 TLS。MySQL ZIP 由 Oracle 官网提供，已验证独立签名及脚本锁定的 SHA-256。
+
+| 引擎 | 首次清空 → 重新授权后清空 | 通过项 |
+| --- | --- | --- |
+| MySQL 8.4.13.1 | `uplan-d368ec11b0e54c6bb8c6285baea6fa6f` → `uplan-77293a8fc2f24b86a780f3bd663b05b3` | 同一个服务监控进程和监听进程、实例 UUID 与标记行。授权表仅 `sample`，未列出 `hidden`。单项 CA 文件内容变化后旧引用返回 409，格式错误后不再发放凭据引用，恢复文件后重新验证成功。 |
+| PostgreSQL 18.7 | `uplan-7e116ea502ec45788270ee85c3b6936b` → `uplan-c8580f52631a44ebb25fcf4890c39c28` | 同一个服务进程、postmaster 和标记行。通过服务专用 `PGSSLROOTCERT` 验证连接，只显示 `public.acceptance`。 |
+
+两者均由临时普通账号登录。未授权时无凭据引用，LocalService 封装密文后不受信 TLS 连接被拒绝。第一次清空时服务仍在运行，原生 SQL 标记行可读。重装后重新提供旧密文，新登录作用域未自动获得访问权，旧连接返回 409。重新封装后才恢复读表。最后移除临时数据库、测试用户和测试平台。此项只验证外部数据库观察与授权隔离，不证明受管接管、备份、Windows 个人版或断电恢复。
+
+前两次使用 289 包。首次脚本把服务 PID 当作监听 PID，第二次已核对监控进程与子进程，但 LocalService 临时信任写入失败。两次均清理测试安装。292 包改用 MySQL 驱动的单配置证书文件，保留 `VerifyFull`，未向 Windows 证书库安装信任项。最终核查 LocalService 用户根证书数量为零。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| database292-signature.log | `fd465aa8c7876cdbdb552e770ec07bb55bffb3fe427e5e275972c3a7e48a1736` |
+| database292-build.log | `8109b0073aac30b90aedc38ebb96c57611d743a5ddf813cd21f0c0d7ec48fd6a` |
+| database292-obs3.log | `30ac9f2084c5e0985961893baaf027a735a2ac70c7cd9f89b8fdda929d7a304d` |
+| database292-mysql1.log | `04a6160b90502b9ac59ea65465a341292c6ea7eedc3eea65eed4d2ec2a3ed8be` |
+| database292-remove1.log | `a212887dd3f10a344701f6ec401a2c452ca6670d4fd36ded954512cc81421e50` |
+| database292-mysql2.log | `c9a59102de5e9f6065c0da9a2c77d4090587663b37040e01e92e8074552bdf1e` |
+| database292-remove2.log | `36c83ca4ad80f2f3da4721d59de68a3c802a7eb18690b932de70ac20d54f4084` |
+| database292-mysql3.log | `9f0a3fd1a9648f801faf01097d35ae2144f150c546a59a31a5df36d4e03a5b45` |
+| database292-postgres1.log | `c8510509628efcecf38242344a26e1dbf3e155dcaba50000fe40b8d23f124b60` |
+| database292-cleanup.log | `f4dc15f9c55e69bf1b4a3097ff850ca3321b0e964dca20fde3a1a014416b658c` |
