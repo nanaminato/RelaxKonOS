@@ -27,11 +27,11 @@ function Reset-DatabasePlatform([scriptblock]$VerifyNative) {
     $null = Assert-FixtureServer
 }
 
-if ($PostgreSqlArchive) {
+if ($PostgreSqlArchive -or $MySqlArchive) {
     $cli = Join-Path $record.installRoot "versions\$($record.version)\server\RelaxKonOS.Server.exe"
     $report = & $cli auth preflight --database (Join-Path $record.dataRoot 'server\relaxkonos.db')
     if ($LASTEXITCODE -ne 0 -or ($report -join '').Trim() -cne '[]') { throw 'Expected a fresh account database.' }
-    & "$PSScriptRoot\WindowsPostgreSqlLive.ps1"
+    & "$PSScriptRoot\WindowsDatabaseLive.ps1"
     return
 }
 

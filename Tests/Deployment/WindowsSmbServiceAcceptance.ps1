@@ -8,6 +8,7 @@ param(
     [switch]$ExerciseIdentityRestart,
     [switch]$ConfirmDatabasePurgeAndReinstall,
     [string]$PostgreSqlArchive,
+    [string]$MySqlArchive,
     [switch]$ExerciseManagement,
     [switch]$ExerciseFrpcAccess,
     [switch]$ExerciseBookmarkRemoval,
@@ -48,8 +49,8 @@ $initialPid = Assert-FixtureServer
 if ($ExerciseIdentityRestart -and ($PSBoundParameters.Keys | Where-Object {
     $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseIdentityRestart'
 })) { throw 'Use an independent account restart fixture.' }
-if ($PostgreSqlArchive -and !$ConfirmDatabasePurgeAndReinstall) {
-    throw 'Live PostgreSQL requires the isolated database purge and reinstall scenario.'
+if (($PostgreSqlArchive -or $MySqlArchive) -and (!$ConfirmDatabasePurgeAndReinstall -or ($MySqlArchive -and $PostgreSqlArchive))) {
+    throw 'Use one database archive per isolated purge and reinstall scenario.'
 }
 if ($ConfirmDatabasePurgeAndReinstall -and ($ExerciseMissingDocker -or $ExerciseManagement -or $ExerciseFrpcAccess -or
     $ExerciseBookmarkRemoval -or $ReceiveBookmarkTransfer -or $ReceiveSubscriptionTransfer -or $NativeNginxArchive -or
