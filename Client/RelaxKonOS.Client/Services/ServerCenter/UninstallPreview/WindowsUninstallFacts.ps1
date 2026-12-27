@@ -369,7 +369,7 @@ function Read-WindowsFacts {
     $resources = @()
     $unverified = @()
     $locations.PlatformDatabase = @($locations.PlatformDatabase, "$data\server\event-alerts.db")
-    if (!$personal) { $locations.PlatformDatabase += @("$data\guardian\workload-events.db", "$data\guardian\script-claims.db") }
+    if (!$personal) { $locations.PlatformDatabase += @("$data\guardian\workload-events.db", "$data\guardian\script-claims.db", "$data\guardian\workload-runs.db") }
     $logs = if ($personal) { "$data\logs" } else { "$data\logs\runtime" }
     foreach ($item in @(
         @{ kind = 'Certificate'; path = "$data\server\certificates\bootstrap.pfx"; type = 'file' },

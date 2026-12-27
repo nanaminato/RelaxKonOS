@@ -321,6 +321,7 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
         {
             Resource(ResourceKind.PlatformDatabase, Path.Combine(data, @"guardian\workload-events.db"), true);
             Resource(ResourceKind.PlatformDatabase, Path.Combine(data, @"guardian\script-claims.db"), true);
+            Resource(ResourceKind.PlatformDatabase, Path.Combine(data, @"guardian\workload-runs.db"), true);
         }
         Resource(ResourceKind.Certificate, Path.Combine(data, @"server\certificates\bootstrap.pfx"), true);
         Resource(ResourceKind.Certificate, Path.Combine(data, @"server\managed-certificates"));

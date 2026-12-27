@@ -47,6 +47,7 @@ internal static class LocalUninstallEvidenceChecks
         File.WriteAllText(events, "opaque");
         var unexpected = Directory.CreateDirectory(Path.Combine(data, "guardian"));
         File.WriteAllText(Path.Combine(unexpected.FullName, "script-claims.db"), "not a personal component");
+        File.WriteAllText(Path.Combine(unexpected.FullName, "workload-runs.db"), "not a personal component");
         var version = Directory.CreateDirectory(Path.Combine(program, @"versions\1.0\server"));
         var config = Path.Combine(version.FullName, "appsettings.host.json");
         File.WriteAllText(config, "private");

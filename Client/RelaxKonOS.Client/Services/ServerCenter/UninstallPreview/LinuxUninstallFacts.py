@@ -575,7 +575,7 @@ def main():
     add("PlatformDatabase", state + "/server/relaxkonos.db")
     add("PlatformDatabase", state + "/server/event-alerts.db")
     guardian_state = data + ("/guardian/state" if personal else "/guardian")
-    for database in ("workload-events.db", "script-claims.db"):
+    for database in ("workload-events.db", "script-claims.db", "workload-runs.db"):
         add("PlatformDatabase", guardian_state + "/" + database)
     add("Credentials", state + "/server/database-secrets")
     if personal:

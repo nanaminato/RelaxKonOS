@@ -242,7 +242,7 @@ class PreviewTests(unittest.TestCase):
             check(False)
             guardian = Path(roots["Data"]) / "guardian/state"
             guardian.mkdir(parents=True)
-            files = [database.parent / "event-alerts.db", guardian / "workload-events.db", guardian / "script-claims.db"]
+            files = [database.parent / "event-alerts.db", guardian / "workload-events.db", guardian / "script-claims.db", guardian / "workload-runs.db"]
             for file in files:
                 file.touch(mode=0)
             result = io.StringIO()
@@ -476,7 +476,7 @@ class PreviewTests(unittest.TestCase):
             root = "/data/guardian/state/" if user else "/data/guardian/"
             server = "/state/server/" if user else "/data/server/"
             files = {name: SimpleNamespace(st_dev=1, st_mode=stat.S_IFREG | 0o600)
-                     for name in ("script-claims.db", "workload-events.db")}
+                     for name in ("script-claims.db", "workload-events.db", "workload-runs.db")}
             result, observed = self.collect(user, guardian=files)
             actual = {row["path"] for row in result["resources"] if row["kind"] == "PlatformDatabase"}
             self.assertEqual(actual, {server+"relaxkonos.db", server+"event-alerts.db", *(root+n for n in files)})

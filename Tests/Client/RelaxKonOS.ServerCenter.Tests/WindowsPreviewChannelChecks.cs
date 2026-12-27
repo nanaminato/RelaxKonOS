@@ -73,9 +73,10 @@ internal static class WindowsPreviewChannelChecks
         using var locked = File.Open(database, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
         var guardian = Directory.CreateDirectory(Path.Combine(dataRoot, "guardian"));
         using var claims = File.Open(Path.Combine(guardian.FullName, "script-claims.db"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+        using var runs = File.Open(Path.Combine(guardian.FullName, "workload-runs.db"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
         using var watch = File.Open(Path.Combine(guardian.FullName, "workload-events.db"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
         using var alerts = File.Open(Path.Combine(storage.FullName, "event-alerts.db"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
-        Check((await Probe(binding))?.Resources.Count(r => r.Resource == ResourceKind.PlatformDatabase) == 4);
+        Check((await Probe(binding))?.Resources.Count(r => r.Resource == ResourceKind.PlatformDatabase) == 5);
         Directory.CreateDirectory(database + "-wal");
         Check((await Probe(binding))?.DataBlocked == Finding.Present);
         Directory.Delete(database + "-wal");

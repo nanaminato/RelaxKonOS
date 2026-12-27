@@ -118,7 +118,7 @@ Windows 系统版桌面本机和 SSH 预览读取 64 位注册表机器策略，
 
 桌面端本机维护和 SSH 服务器中心均可选择保留 Guardian。本机要求已核验安装、启用、运行和自启动，SSH 提交前再取状态并核对安装 ID 与版本。卸载影响预览排除独立目录并标注仍需执行器核验依赖。
 
-预览对 Core 的 `server/event-alerts.db` 和 Guardian 独立目录内的 `workload-events.db`、`script-claims.db` 分开取文件元数据。Linux 个人版的两份独立库位于 `guardian/state`，两种系统版位于 `guardian`。Windows 个人版只检查 Core 的库。清空平台数据且保留 Guardian 时，已核对的独立数据库在摘要中以 Guardian 为使用者，明细标注独立目录。平台告警投影随平台数据清除，独立 Agent 不会重发旧 Core 已确认的历史。引擎摘要、路径或归属不可核实时，预览仍有不确定项。预览不会读取这些数据库的内容，也不会代替实际卸载前检查。
+预览对 Core 的 `server/event-alerts.db` 和 Guardian 独立目录内的 `workload-events.db`、`script-claims.db`、`workload-runs.db` 分开取文件元数据。Linux 个人版的三份独立库位于 `guardian/state`，两种系统版位于 `guardian`。Windows 个人版只检查 Core 的库。清空平台数据且保留 Guardian 时，已核对的独立数据库在摘要中以 Guardian 为使用者，明细标注独立目录。平台告警投影随平台数据清除，独立 Agent 不会重发旧 Core 已确认的历史。引擎摘要、路径或归属不可核实时，预览仍有不确定项。预览不会读取这些数据库的内容，也不会代替实际卸载前检查。
 
 系统版引擎 `Uninstall-RelaxKonOS.ps1 -KeepGuardian` 保留 `InstallRoot\guardian-service` 和 `DataRoot\guardian`。显式清空平台数据时仍保留上述程序、任务、日志、IPC 凭据和交接记录。普通卸载不会保留服务，个人版不支持 Guardian。
 

@@ -69,12 +69,13 @@ internal static class UninstallImpactChecks
         {
             Resources = [Ref(ResourceKind.PlatformDatabase, "/var/lib/relaxkonos/server/event-alerts.db"),
                 Ref(ResourceKind.PlatformDatabase, "/var/lib/relaxkonos/guardian/script-claims.db"),
+                Ref(ResourceKind.PlatformDatabase, "/var/lib/relaxkonos/guardian/workload-runs.db"),
                 Ref(ResourceKind.PlatformDatabase, "/var/lib/relaxkonos/guardian/workload-events.db")]
         });
         Check(journalImpact.Disposition == Disposition.Indeterminate &&
             journalImpact.Issues.Any(i => i.Code == "uninstall.guardian.independence") &&
             journalImpact.Impacts.Count(i => i.Resource == ResourceKind.PlatformDatabase && i.Effect == ImpactKind.Retain &&
-                i.Consumer == ResourceKind.Guardian && i.Location == RootRole.UserGuardian) == 2 &&
+                i.Consumer == ResourceKind.Guardian && i.Location == RootRole.UserGuardian) == 3 &&
             journalImpact.Impacts.Count(i => i.Resource == ResourceKind.PlatformDatabase && i.Effect == ImpactKind.Delete) == 1);
         Check(UninstallImpactEvaluator.Evaluate(new(target,
             new(ServerDataRetention.Delete, Removal.Frp, SelectionOrigin.Guardian, true), 1), systemAgent)
