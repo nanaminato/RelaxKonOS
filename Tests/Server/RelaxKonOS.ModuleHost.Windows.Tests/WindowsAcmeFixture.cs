@@ -120,6 +120,11 @@ internal static class WindowsAcmeFixture
             if (!Regex.IsMatch(token, @"\A[A-Za-z0-9_-]{1,256}\z")) return Results.NotFound();
             var file = new FileInfo(Path.Combine(options.ChallengeRoot, token));
             if (!file.Exists || file.LinkTarget != null || file.Length > 4096) return Results.NotFound();
+            if (File.Exists("reject-renewal"))
+            {
+                File.WriteAllText("rejected-http01", "rejected");
+                return Results.NotFound();
+            }
             Interlocked.Increment(ref hits);
             return Results.Text(File.ReadAllText(file.FullName));
         });

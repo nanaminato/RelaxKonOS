@@ -9,6 +9,7 @@ param(
     [switch]$VerifyNginx,
     [guid]$TransferTarget,
     [pscredential]$RevocationCredential,
+    [pscredential]$AlertCredential,
     [switch]$ConfirmMachineChanges
 )
 $ErrorActionPreference = 'Stop'
@@ -20,7 +21,8 @@ $module = "$data\server\module-management\state.json"
 $policyPath = 'HKLM:\SOFTWARE\Policies\RelaxKonOS'
 $dbFile = "$data\server\relaxkonos.db"
 $transferring = $PSBoundParameters.ContainsKey("TransferTarget")
-if (($RevocationCredential -and (!$transferring -or !$record.listenUrl.StartsWith('https://'))) -or
+if (($AlertCredential -and ($transferring -or $VerifyNginx -or !$record.listenUrl.StartsWith('https://'))) -or
+    ($RevocationCredential -and (!$transferring -or !$record.listenUrl.StartsWith('https://'))) -or
     ($transferring -and ($VerifyNginx -or ![Console]::IsInputRedirected -or $TransferTarget -eq [guid]::Empty)) -or
     !$ConfirmMachineChanges -or ![Environment]::Is64BitProcess -or $record.installationId -cne $ExpectedInstallationId -or
     !$record.installed -or $record.mode -ne 'windowsSystem' -or $record.guardianEnabled -ne $false -or
@@ -79,6 +81,112 @@ function Export-ReviewedEnvelope([string]$Action, [long]$Watermark) {
             $sealed -match 'PRIVATE KEY|BEGIN CERTIFICATE') { throw 'Invalid transfer envelope.' }
         return $sealed
     } finally { $export.Dispose() }
+}
+
+function Wait-RenewalAlerts([string]$RecoveredBy) {
+    $types = 'certificate.renewal_failed','certificate.renewal_exhausted'
+    $status = if ($RecoveredBy) { 'resolved' } else { 'open' }
+    $expected = if ($RecoveredBy) { 4 } else { 2 }
+    $until = [datetime]::UtcNow.AddSeconds(20)
+    do {
+        $events = @((Invoke-CertificateFixtureRequest GET 'event-alerts/events').items | Where-Object type -in $types)
+        $alerts = @((Invoke-CertificateFixtureRequest GET 'event-alerts/alerts').items | Where-Object type -in $types)
+        if ($events.Count -ge $expected -and $alerts.Count -ge 2) { break }
+        if ([datetime]::UtcNow -ge $until) { throw "Missing $status renewal events or alerts." }
+        Start-Sleep -Milliseconds 250
+    } while ($true)
+    if ($events.Count -ne $expected -or $alerts.Count -ne 2 -or
+        (($events + $alerts | ConvertTo-Json -Depth 16) -match 'renewal\.mb05\.test|BEGIN PRIVATE KEY')) {
+        throw 'Unexpected renewal event count or disclosure.'
+    }
+    $snapshot = @{}
+    foreach ($type in $types) {
+        $alert = @($alerts | Where-Object type -eq $type)
+        $failed = @($events | Where-Object { $_.type -eq $type -and $_.operationId -eq $entry.operationId })
+        if ($alert.Count -ne 1 -or !$alert[0].alertId -or $alert[0].status -ne $status -or
+            $alert[0].occurrenceCount -ne 1 -or $alert[0].remediationTarget.resourceId -ne $certificate -or
+            $failed.Count -ne 1 -or $failed[0].outcome -ne 'failed' -or $failed[0].evidence) {
+            throw "Unexpected $type projection."
+        }
+        $latest = $failed[0].eventId
+        if ($RecoveredBy) {
+            $success = @($events | Where-Object { $_.type -eq $type -and $_.operationId -eq $RecoveredBy })
+            if ($success.Count -ne 1 -or $success[0].outcome -ne 'recovered' -or $success[0].evidence -or
+                $alert[0].resolutionReason -ne 'source-recovered') { throw "Unexpected $type recovery." }
+            $latest = $success[0].eventId
+        }
+        if (!$latest -or $alert[0].lastEventId -ne $latest) { throw 'Wrong last event.' }
+        $snapshot[$type] = $alert[0]
+    }
+    return $snapshot
+}
+
+function Invoke-RenewalAlertCheck {
+    . "$PSScriptRoot\WindowsCertificateFixtureClient.ps1"
+    $before = (Get-FileHash $schedule).Hash
+    $url = "$($record.listenUrl)/api/v1.0/"
+    $current = "$storage\$certificate\current.json"
+    $initial = Get-Content -Raw -LiteralPath $current | ConvertFrom-Json
+    Remove-Item -LiteralPath "$run\reject-renewal"
+    Start-Service $core
+    Wait-CoreReady
+    Assert-ManagedListener
+    $http = [CertificateFixtureClient]::Open($url, $initial.fingerprintSha256.Replace(':',''))
+    try {
+        $refreshToken = Connect-CertificateFixture $AlertCredential
+        try {
+            $opened = Wait-RenewalAlerts
+            Write-Output 'PASS both renewal alerts open for the failed operation after Core restart'
+            $route = "certificates/$certificate/renew"
+            $key = [guid]::NewGuid().ToString('D')
+            $renewed = (Invoke-CertificateFixtureRequest POST $route @{} 202 $key).operationId
+            if (!$renewed -or !$fixture.WaitForExit(30000) -or $fixture.ExitCode) { throw 'Manual renewal failed.' }
+            $next = Get-Content -Raw -LiteralPath $current | ConvertFrom-Json
+            if ($initial.version -eq $next.version -or
+                !(Select-String -Quiet -Path "$run\fixture.out" -Pattern "^RENEWED $($next.version)$")) {
+                throw 'Missing HTTP-01 replacement.'
+            }
+            $pin = $next.fingerprintSha256.Replace(':','')
+            $authorization = $http.DefaultRequestHeaders.Authorization
+            $http.Dispose()
+            $http = [CertificateFixtureClient]::Open($url, $pin)
+            $http.DefaultRequestHeaders.Authorization = $authorization
+            Wait-CertificateFixtureOperation $certificate $renewed
+            Assert-ManagedListener
+            if ((Invoke-CertificateFixtureRequest POST $route @{} 202 $key).operationId -ne $renewed) {
+                throw 'Renewal replay changed operation.'
+            }
+            $resolved = Wait-RenewalAlerts $renewed
+            foreach ($type in $opened.Keys) {
+                if ($resolved[$type].alertId -ne $opened[$type].alertId) { throw 'Recovery changed incident.' }
+            }
+            Write-Output "PASS manual operation $renewed resolved both incidents with source-recovered"
+        } finally {
+            Invoke-CertificateFixtureRequest POST 'auth/logout' @{refreshToken=$refreshToken} 204
+        }
+    } finally { $http.Dispose() }
+    Restart-Service $core
+    Wait-CoreReady
+    Assert-ManagedListener
+    $http = [CertificateFixtureClient]::Open($url, $pin)
+    try {
+        $refreshToken = Connect-CertificateFixture $AlertCredential
+        try {
+            $repeat = Wait-RenewalAlerts $renewed
+            foreach ($type in $resolved.Keys) {
+                if ($repeat[$type].alertId -ne $resolved[$type].alertId -or
+                    $repeat[$type].lastEventId -ne $resolved[$type].lastEventId) { throw 'Unexpected replay.' }
+            }
+        } finally {
+            Invoke-CertificateFixtureRequest POST 'auth/logout' @{refreshToken=$refreshToken} 204
+        }
+    } finally { $http.Dispose() }
+    if ($original.HasExited -or (Get-FileHash $schedule).Hash -ne $before -or (Get-ChildItem $challenge -Force) -or
+        (Sql 'SELECT COUNT(*) FROM certificate_renewal_attempts') -ne 2 -or
+        (Sql 'SELECT operation_id FROM certificate_renewal_attempts WHERE problem_code IS NULL') -ne $renewed) {
+        throw 'Unexpected worker transition or additional renewal.'
+    }
+    Write-Output 'PASS unchanged worker, one scan, two attempts, four events and two resolved alerts after restart'
 }
 
 function Invoke-SourceRevocation {
@@ -222,6 +330,7 @@ try {
     $path = "$server\appsettings.host.json"
     $config = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable
     $config.Certificate = @{StorageRoot=$storage; DirectoryUrl=$uri; DirectoryRootDer=$anchor; ChallengeRoot=$challenge}
+    if ($AlertCredential) { $config.Certificate.RenewalRetryMaxAttempts = 1 }
     [IO.File]::WriteAllText($path, ($config | ConvertTo-Json -Depth 32))
     $versionRoot = Split-Path -Parent $server
     $options = @{}
@@ -247,6 +356,7 @@ try {
     foreach ($file in @($path, "$server\appsettings.renewal.json")) {
         $policy = (Get-Content -Raw $file | ConvertFrom-Json).Certificate
         if ($policy.DirectoryUrl -cne $uri -or $policy.DirectoryRootDer -cne $anchor -or
+            ($AlertCredential -and $policy.RenewalRetryMaxAttempts -ne 1) -or
             $policy.StorageRoot -ne $storage -or $policy.ChallengeRoot -ne $challenge) { throw 'CA policy changed.' }
     }
     if (Test-Path $schedule) { throw 'Premature initial scan.' }
@@ -276,6 +386,7 @@ try {
         Stop-Service $core
         if (Test-Path $schedule) { throw 'Core already scanned.' }
     }
+    if ($AlertCredential) { New-Item -ItemType File -Path "$run\reject-renewal" | Out-Null }
     Start-Service $worker
     $service = Get-CimInstance Win32_Service -Filter "Name='$worker'"
     if (!$service.ProcessId -or $service.StartName -ne 'NT AUTHORITY\LocalService' -or
@@ -293,12 +404,21 @@ try {
     } until ((Sql 'SELECT COUNT(*) FROM certificate_renewal_attempts') -eq 1)
     $entries = @(Get-Content $ledger -Raw | ConvertFrom-Json)
     $entry = $entries[0]
-    if ($entries.Count -ne 1 -or $entry.state -ne 'succeeded' -or $entry.kind -ne 'renew' -or $entry.certificateId -ne $certificate -or
+    $expectedState = if ($AlertCredential) { 'failed' } else { 'succeeded' }
+    $condition = if ($AlertCredential) { 'problem_code IS NOT NULL AND reached_retry_limit=1' } else { 'problem_code IS NULL' }
+    if ($entries.Count -ne 1 -or $entry.state -ne $expectedState -or $entry.kind -ne 'renew' -or $entry.certificateId -ne $certificate -or
         $scans.Count -ne 1 -or !$scans[0].CompletedAt -or !$scans[0].Scheduled -or $scans[0].Rejected -or
         $scans[0].Operations.Count -ne 1 -or $scans[0].Operations[0] -ne $entry.operationId -or
-        (Sql 'SELECT operation_id FROM certificate_renewal_attempts WHERE problem_code IS NULL') -ne $entry.operationId -or
+        (Sql "SELECT operation_id FROM certificate_renewal_attempts WHERE $condition") -ne $entry.operationId -or
         !$account -or (Sql 'SELECT key_reference FROM acme_account_records WHERE revision=1') -cne $account -or
         (Get-ChildItem $challenge -Force) -or (Get-FileHash $module).Hash -ne $modulesBefore) { throw 'Inconsistent receipt.' }
+    if ($AlertCredential) {
+        if ($scans[0].ExecutorId -ne 'certificate.offline' -or $processes.HasExited -contains $true -or
+            !(Test-Path -LiteralPath "$run\rejected-http01")) { throw 'Missing independent challenge failure.' }
+        Write-Output "PASS offline failure scan $($scans[0].Id) operation $($entry.operationId) PID $($service.ProcessId)"
+        Invoke-RenewalAlertCheck
+        return
+    }
     if ($VerifyNginx) {
         $replacement = Get-Content -Raw -LiteralPath "$storage\$certificate\current.json" | ConvertFrom-Json
         if ($replacement.version -ceq $initial.version -or $replacement.version -cne $entry.nginxRenewal.version -or

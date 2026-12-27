@@ -3939,3 +3939,25 @@ Android 代理和订阅相关单元测试 103 项通过。记录不包含转交�
 | certificate-replay-297b.log | `79c176cf88c1bb3d4161d5048b158512e5e59bfc0f8408a09a4c44b97c216918` |
 | certificate-renewal-records-297b.log | `aa0c4202a69a4bde62cd36bc342003f53a33a2456e9c172dca175d89313d10bc` |
 | certificate-binding-297b.log | `4a7b66f292f77eeda15ecc84cf85e9b5fffeec03c8df4d1b4b76676aa7d91068` |
+
+<a id="renewal-alerts-298"></a>
+### 证书与事件中心 · 第 298 轮 Windows 系统版独立续期和重启补报 · 2026-12-28
+
+Windows 11 Home 隔离虚拟机，WindowsSystem，`0.3.0-dev.stateless298`。机器无既有安装，验收涉及 Core、宿主迁移 41、安装器生成的共享配置和 Windows 独立服务，使用完整 win-x64 Server 包，SHA-256 `d580ce671a4d3e8f5843989b75484a0d0d0066bd38be22fbb9cb750229dc8534`。仅监听回环 HTTPS，关闭 Guardian。私有 CA 仅供此轮证书模块和独立服务使用。
+
+复验使用 [WindowsAcmeAcceptance.ps1](../../Tests/Deployment/WindowsAcmeAcceptance.ps1) 和同目录的 WindowsCertificateFixtureClient.ps1。按脚本内的 SHA-256 准备两份 Pebble 压缩包。将 [Windows 夹具](../../Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests/WindowsAcmeFixture.cs) 以 win-x64 自包含发布，压缩发布目录内容为 `stateless-cert.zip`，此轮 SHA-256 为 `e09ae22992c93c713397b25033be55f774a0b1766c109440f6786f4e235f9b51`。将上述文件放入仅管理员和 SYSTEM 可写的目录。在首次扫描前停止 Core、续期、订阅和代理过期服务，传入 `-ExpectedInstallationId`、`-Bundle`、`-FixtureSha256`、`-ConfirmMachineChanges` 及 `-AlertCredential`。该凭据属于已初始化本地配置文件的一次性控制端测试账号。
+
+| WindowsSystem 步骤 | 实测结果 |
+| --- | --- |
+| 初次签发和停服 | 私有 CA 为证书 `2523f7db-328d-43ad-a1dc-06a151a34119` 完成 HTTP-01 签发，SNI 和默认入口均为版本 `11f6ce4ee2e741be9a105d0b9b58ac2a`。停止 Core，夹具在发现真实挑战文件后返回 404。 |
+| 独立续期 | LocalService 进程 8580 以 `certificate.offline` 完成扫描 `118a7b8c-49f9-4569-ac4a-cd9056608ce9`。唯一操作 `3582f4b4-f293-4520-9831-d1df46a0d9a8` 失败，数据库标记达到上限 1，挑战目录为空。 |
+| 补报与恢复 | 撤掉测试端点的拒绝标记，再启动 Core 后原证书仍可握手。经指纹固定的 HTTPS 登录后读到 `certificate.renewal_failed` 和 `certificate.renewal_exhausted`，均为首次打开。经正式 API 手工续期 `6ae15ea4-ac4f-4ade-8795-eff7befabf9a`，重放同一请求键返回相同操作号。原两条告警以 `source-recovered` 解除。 |
+| 再次重启 | 独立服务进程未变，扫描文件摘要未变。仍为两次尝试、四条事件、两条已解除告警。告警号和末次事件号未变。两种 HTTPS 入口均返回新版本 `1de7f6503d8f44ddbc9415ff6a9baf05`，两笔部署记录与当前索引一致。 |
+
+临时账号和用户配置文件均已移除。按安装号运行正式卸载器，采用保留数据模式。确认服务和程序已移除、安装号一致、路径无链接后，另行清理隔离测试数据和夹具目录。本轮没有验证卸载器清空证书数据、公共 CA、图形客户端、Windows 个人版或整机断电。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| alerts298-live.log | `fc0f59bb143c428b5b5b7e32e74773d1dab8722a11b83cb83385dfd0586cd7b2` |
+| alerts298-uninstall.log | `b4e186c40b818dfe9649b3b4e9b2c1afd2511eb4c1ace1169d18ef058c1e5e4b` |
+| alerts298-clean.log | `a2824e8d2fa8baea75da3f9ba482f718b6efc85ed071575f7dc2c62488d13b80` |
