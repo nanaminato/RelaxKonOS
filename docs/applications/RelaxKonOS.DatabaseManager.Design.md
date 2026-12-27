@@ -1,5 +1,7 @@
 # 数据库引擎管理规范（PostgreSQL / MySQL）
 
+桌面和 [Android](../../Client/RelaxKonOS.Client.Android/docs/features/Databases.md) 通过同一组按主体及工作区授权的数据库观察接口读取目录。连接验证独立于服务状态和宿主维护权限。[跨端验收范围](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#database-android-290)按安装模式记录。
+
 本文描述 RelaxKonOS 数据库管理应用的当前已实现架构、平台支持矩阵、实例生命周期、凭据与对象安全边界、PostgreSQL 维护与主版本迁移、MySQL 8.4 LTS 能力及剩余缺口。
 
 ---

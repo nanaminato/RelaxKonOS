@@ -3705,8 +3705,8 @@ Windows 11 Home 隔离虚拟机 nanami。通过已核对主机指纹的 SSH 直�
 
 | 安装模式 | 原生发现与真实 SQL | 平台退出、清空与恢复 |
 | --- | --- | --- |
-| Linux 系统版 | PostgreSQL 16、MySQL 8.0 的授权表清单和拒绝分支，Windows 桌面联调，独立模块回退与撤销信任 | [284 轮](#database-sql-284)停止 Core 与 Helper 并换用新平台身份，[286 轮](#database-module-286)在线换代。未覆盖带这四个实例的完整安装器卸载。 |
-| Linux 个人版 | 同一组四个实例，无系统 Helper，Windows 桌面联调 | [287 轮](#database-personal-287)正式保留、清空、重装、拒绝旧授权及重新授权。 |
+| Linux 系统版 | PostgreSQL 16、MySQL 8.0 的授权表清单和拒绝分支，[桌面和模拟器联调](#database-android-290)，独立模块回退与撤销信任 | [284 轮](#database-sql-284)停止 Core 与 Helper 并换用新平台身份，[286 轮](#database-module-286)在线换代。未覆盖带这四个实例的完整安装器卸载。 |
+| Linux 个人版 | 同一组四个实例，无系统 Helper，[桌面和模拟器联调](#database-android-290) | [287 轮](#database-personal-287)正式保留、清空、重装、拒绝旧授权及重新授权。 |
 | Windows 系统版 | PostgreSQL 18.7 实际服务与 TLS 表清单。MySQL、MariaDB 只验禁用服务登记。 | [285 轮](#database-windows-285)和[288 轮](#database-pg-288)清空、重装、拒绝旧引用。288 轮另验运行中 PostgreSQL 进程、数据和重新授权。 |
 | Windows 个人版 | 本组未验 | 等待可确认桌面 UAC 时独立复验。 |
 
@@ -3762,3 +3762,25 @@ bash Tests/Server/run-squid-systemd-linux.sh "$nspawn" "$release/payload/linux" 
 | identity289-linux-build.log | `a7e495b21d61c94d987794bdbd6d16d793ab6d1d3dc20d5b8f5ee934617d6f71` |
 | identity289-linux1.log | `fe2969b376cb3975ca39f9e851924c67c1d57d50ca25c55866946f63ea26104c` |
 | identity289-linux2.log | `61a9e6df900b965bca80bda12bee4274a34943d87688d56287fbbc898a059223` |
+
+<a id="database-android-290"></a>
+### 数据库 · 第 290 轮双端读取与会话隔离 · 2026-12-28
+
+使用第 289 版 Linux x64 发布包（SHA-256 `92e79801c4084a86731d47a9a5d05dd1a71839e898dade13318aea080985b468`），未修改服务端。客户端提交 `59e060345`、`cc9620f05`，验收驱动 `f6164697f`。按[双端测试说明](../../Tests/PostgreSql/README.md)在 Ubuntu 24.04 私有 systemd 启动环境运行 PostgreSQL 16.16 和 MySQL 8.0.46，各两个服务。桌面使用 Windows 生产能力和视图模型，Android 使用 API 36 手机模拟器独立包的 Compose 页面。通过 SSH 私有通道访问同一安装，分别经 PAM 登录，未向局域网开放端口。
+
+| 模式 | 核查与结果 |
+| --- | --- |
+| Linux 系统版 | 双端均验证无法解锁的凭据不能发起连接，显式测试后只看到各自的 `public.acceptance` 与 `sample`。桌面撤销应用权限、模拟器退出登录后清空结果。服务端另验同端口换库拒绝和截断清单。 |
+| Linux 个人版 | 普通用户运行，无系统 Helper。双端重复上述目录与清理检查。保留卸载 `uplan-f4f7d64256694aef845f7aec957ccdee` 后加密绑定可复用，连接须重验。清空 `uplan-e0fdc4fdad0f4674b3cc9351746d1c28` 后拒绝旧令牌和旧连接，重新授权后再清空 `uplan-eddccb5567aa44d084784a231c2e5ca1`。每次独立核对四个数据库 PID 与标记行。 |
+| 未覆盖 | 本轮未在 Windows Server 端部署，不代表 Windows 两种安装模式或 Android 实体机通过。双端未持有数据库口令，未测试移动端维护操作。 |
+
+两次均核对宿主已有服务 PID 未变。Android 单测共 2074 项通过，包含 5 项新增协议和会话检查。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| android290-unit2.log | `3c72d0faa7f7fba692f728052c01dfd79bf75abc0556d6c8a3c45819decd7d3a` |
+| android290-ui.log | `2940bef37be0d249c872f9e6e8c2e8105506ea3a428569eb0b699a9f130f76f2` |
+| android290-apps.log | `3a263b7000609d266003c97f13b734e9255c28d7c6ce349368170522646bb2c1` |
+| database290-base.log | `b44ee9db125724af9dbc1fbcfa2f9fa78b143ec24255d88f78d840f2d4cac787` |
+| database290-system.log | `74401acaba000b0aca900d2fc193a06ac22c24cee2d791b9668891d499853e02` |
+| database290-personal.log | `feada35eb9db584c43e5bb200a65aab06bf634d593a0e941cd7ed395a21a4096` |
