@@ -19,7 +19,7 @@ internal sealed record TaskClaimRow(Guid TaskId, long SlotUtc, string ExecutorId
 // Implements Design.md Section 5.2 continuous task handoff and single-executor deduplication.
 // Guarantees at most one active executor per scheduled slot and forbids pausing security-mandatory
 // expiry tasks (such as ProxyCredentialExpiry) when continuous enforcement cannot be assured.
-internal class ContinuousTaskClaims(RelaxKonOsDbContext db)
+internal sealed class ContinuousTaskClaims(RelaxKonOsDbContext db)
 {
     internal Task ProvisionAsync(CancellationToken ct) => db.Database.ExecuteSqlRawAsync("""
         CREATE TABLE IF NOT EXISTS p4_task_claims (
@@ -68,8 +68,7 @@ internal class ContinuousTaskClaims(RelaxKonOsDbContext db)
             """).ToListAsync(ct);
 }
 
-internal sealed class ContinuousTaskHandoffCoordinator(RelaxKonOsDbContext db, ITaskHandoffHost host)
-    : ContinuousTaskClaims(db)
+internal sealed class ContinuousTaskHandoffCoordinator(ITaskHandoffHost host)
 {
     internal async Task<TaskHandoffReceipt> HandoffAsync(
         ContinuousTaskDescriptor task, TaskHandoffRequest request, CancellationToken ct)

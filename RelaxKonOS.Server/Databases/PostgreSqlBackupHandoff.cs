@@ -61,7 +61,7 @@ internal sealed class PostgreSqlBackupHandoff : ITaskHandoffHost
                 null, null, null, false, TaskHandoffDisposition.Continue);
             // OperationStore invokes this reservation synchronously under its admission lock.
             // All six callbacks only use this SQLite transaction and complete inline.
-            var result = new ContinuousTaskHandoffCoordinator(db, host).HandoffAsync(task,
+            var result = new ContinuousTaskHandoffCoordinator(host).HandoffAsync(task,
                 new(instance, prior.ExecutorId, target.ExecutorId, TaskHandoffDisposition.HandedOff), ct)
                 .GetAwaiter().GetResult();
             if (result is not { Stage: TaskHandoffStage.Activated, Disposition: TaskHandoffDisposition.HandedOff } ||

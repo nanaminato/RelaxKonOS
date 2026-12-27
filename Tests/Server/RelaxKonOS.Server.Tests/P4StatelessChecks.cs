@@ -35,7 +35,7 @@ internal sealed class P4StatelessChecks : ITaskHandoffHost
 
     private sealed record SampleBusinessPayload(string Name, IReadOnlyList<Guid> ActiveCredentials);
 
-    private static async Task CheckHandoffPolicyAsync(RelaxKonOsDbContext db, ContinuousTaskDescriptor expiry)
+    private static async Task CheckHandoffPolicyAsync(ContinuousTaskDescriptor expiry)
     {
         static void Reject<T>(T value)
         {
@@ -58,7 +58,7 @@ internal sealed class P4StatelessChecks : ITaskHandoffHost
         foreach (var domain in Enum.GetValues<ContinuousTaskDomain>())
         {
             var host = new P4StatelessChecks { TargetReadyOk = false, LastBatchOk = false };
-            var coord = new ContinuousTaskHandoffCoordinator(db, host);
+            var coord = new ContinuousTaskHandoffCoordinator(host);
             var task = expiry with { Domain = domain };
             var blocked = await coord.HandoffAsync(task, pause, default);
             if (blocked.BlockReason != "handoff.securityMandatoryCannotPause" || host.freezeCalls != 0)
@@ -91,7 +91,7 @@ internal sealed class P4StatelessChecks : ITaskHandoffHost
             await using (var init = new RelaxKonOsDbContext(options))
             {
                 await init.Database.EnsureCreatedAsync();
-                await new ContinuousTaskHandoffCoordinator(init, new P4StatelessChecks()).ProvisionAsync(default);
+                await new ContinuousTaskClaims(init).ProvisionAsync(default);
             }
 
             // 1. P4-01: Single-executor slot claim deduplication across concurrent executors & restart (B07 + C05)
@@ -103,7 +103,7 @@ internal sealed class P4StatelessChecks : ITaskHandoffHost
             async Task<bool> Claim(string exec, Guid op)
             {
                 await using var ctx = new RelaxKonOsDbContext(options);
-                return await new ContinuousTaskHandoffCoordinator(ctx, new P4StatelessChecks())
+                return await new ContinuousTaskClaims(ctx)
                     .TryClaimSlotAsync(taskId, slot, exec, op, default);
             }
             var race = await Task.WhenAll(Task.Run(() => Claim("server-scheduler", opA)), Task.Run(() => Claim("guardian-agent", opB)));
@@ -113,17 +113,18 @@ internal sealed class P4StatelessChecks : ITaskHandoffHost
             await using (var ctx = new RelaxKonOsDbContext(options))
             {
                 var fakeHost = new P4StatelessChecks();
-                var coord = new ContinuousTaskHandoffCoordinator(ctx, fakeHost);
-                if (await coord.InspectSlotAsync(taskId, slot, default) is not { State: "Pending" } ||
-                    !await coord.CompleteSlotAsync(winner, true, default) ||
-                    await coord.InspectSlotAsync(taskId, slot, default) is not { State: "Completed" })
+                var claims = new ContinuousTaskClaims(ctx);
+                var coord = new ContinuousTaskHandoffCoordinator(fakeHost);
+                if (await claims.InspectSlotAsync(taskId, slot, default) is not { State: "Pending" } ||
+                    !await claims.CompleteSlotAsync(winner, true, default) ||
+                    await claims.InspectSlotAsync(taskId, slot, default) is not { State: "Completed" })
                     throw new Exception("P4-01 slot completion failed");
 
                 // Security-mandatory task (ProxyCredentialExpiry) MUST NOT be paused
                 var expiryTask = new ContinuousTaskDescriptor(Guid.NewGuid(), ContinuousTaskDomain.ProxyCredentialExpiry,
                     "server-core", "relaxkonos", "every 1m", slot, "secret:proxy", null, "audit",
                     SecurityMandatory: true, TaskHandoffDisposition.Continue);
-                await CheckHandoffPolicyAsync(ctx, expiryTask);
+                await CheckHandoffPolicyAsync(expiryTask);
                 var pauseDenied = await coord.HandoffAsync(expiryTask,
                     new(expiryTask.TaskId, "server-core", "", TaskHandoffDisposition.ConfirmedPaused), default);
                 if (pauseDenied.Disposition != TaskHandoffDisposition.Blocked ||
