@@ -11,7 +11,7 @@ internal sealed record NginxHttpSite(NginxNode Block, IReadOnlyList<NginxNode> L
 internal sealed record NginxSiteProjection(ObservationOutcome Outcome, IReadOnlyList<NginxHttpSite> Sites,
     IReadOnlyList<string> Issues)
 {
-    internal static NginxSiteProjection From(NginxGraph graph, CancellationToken ct)
+    internal static NginxSiteProjection From(NginxGraph graph, CancellationToken ct, bool allowStaticTls = false)
     {
         ct.ThrowIfCancellationRequested();
         var issues = graph.Issues.ToHashSet(StringComparer.Ordinal);
@@ -69,6 +69,12 @@ internal sealed record NginxSiteProjection(ObservationOutcome Outcome, IReadOnly
             var names = All("server_name");
             var roots = All("root");
             var locations = All("location");
+            // Ordinary observations and unprivileged planners must keep TLS read-only.
+            // The Helper separately pins both pairs and the authorized SNI names.
+            var staticTls = allowStaticTls && listeners.Length > 0 &&
+                listeners.All(n => n.Directive.Arguments is [_, { Value: "ssl", Quoted: false, Escaped: false }]) &&
+                All("ssl_certificate") is [{ Children: null, Directive.Arguments: [{ IsLiteral: true }] }] &&
+                All("ssl_certificate_key") is [{ Children: null, Directive.Arguments: [{ IsLiteral: true }] }];
             if (roots.Length == 0 && inherited.Length != 0) reasons.Add("nginx.inherited_root");
             if (roots.Length > 1 || names.Length > 1) reasons.Add("nginx.ambiguous_field");
             foreach (var field in fields)
@@ -84,7 +90,9 @@ internal sealed record NginxSiteProjection(ObservationOutcome Outcome, IReadOnly
                         break;
                     case "root" when field.Children == null && d.Arguments.Count == 1:
                         break;
-                    case "listen" when field.Children == null && d.Arguments.Count == 1:
+                    case "ssl_certificate" or "ssl_certificate_key" when staticTls:
+                        break;
+                    case "listen" when field.Children == null && (d.Arguments.Count == 1 || staticTls):
                         if (!NginxListener.TryListenPort(d.Arguments[0].Value, out _))
                             reasons.Add("nginx.complex_listen");
                         break;

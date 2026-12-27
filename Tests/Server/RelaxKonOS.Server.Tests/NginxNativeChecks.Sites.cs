@@ -38,6 +38,37 @@ internal static partial class NginxNativeChecks
             && view.Sites[3].ReadOnlyReasons.Contains("nginx.complex_location")
             && view.Sites[3].ReadOnlyReasons.Contains("nginx.complex_name"),
             "Unnamed literal sites and complex read-only sites stay distinct.");
+        const string tls = """
+            http { server { listen 127.0.0.1:8443 ssl; server_name a.example; root /site;
+              ssl_certificate /etc/nginx/tls/site.pem; ssl_certificate_key /etc/nginx/tls/site.key; } }
+            """;
+        source.Files["nginx.conf"] = tls;
+        async Task<NginxHttpSite> Approved() => NginxSiteProjection.From(
+            await reader.ReadGraphAsync("fixture", source.Resolve("nginx.conf"), default), default,
+            allowStaticTls: true).Sites.Single();
+        TestAssert.Assert((await Project()).Sites.Single().ReadOnlyReasons.Count > 0, "TLS requires separate authority.");
+        var approved = await Approved();
+        var words = approved.Listeners.Single().Directive.Arguments;
+        var patch = NginxDocumentPatch.Update(approved, [NginxDocumentPatch.ChangePort(words[0], 9443)], default);
+        TestAssert.Assert(System.Text.Encoding.UTF8.GetString(patch.Candidate.Span) == tls.Replace(":8443", ":9443"),
+            "TLS port patch changed more than the address.");
+        foreach (var denied in new[] { words[1] }.Concat(approved.Block.Children!
+                     .Where(n => n.Directive.Name.Value.StartsWith("ssl_")).Select(n => n.Directive.Arguments.Single())))
+        {
+            try
+            {
+                NginxDocumentPatch.Update(approved, [new(denied, "forbidden")], default);
+                throw new InvalidOperationException("TLS material or listener flag was editable.");
+            }
+            catch (InvalidDataException) { }
+        }
+        foreach (var invalid in new[] { tls.Replace(" ssl;", " ssl default_server;"), tls.Replace(" ssl;", ";"),
+                     tls.Replace("site.pem", "$name.pem"), tls.Replace("ssl_certificate_key", "other"),
+                     tls.Replace("root /site;", "ssl_certificate /second;"), tls.Replace(" ssl;", " ssl; listen 443;") })
+        {
+            source.Files["nginx.conf"] = invalid;
+            TestAssert.Assert((await Approved()).ReadOnlyReasons.Count > 0, "Ambiguous TLS syntax was editable.");
+        }
         source.Files["nginx.conf"] = "http { include a; include a; }";
         source.Files["a"] = "server { listen 8080; }";
         var shared = await Project();

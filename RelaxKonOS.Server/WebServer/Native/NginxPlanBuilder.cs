@@ -10,7 +10,10 @@ namespace RelaxKonOS.Server.WebServer.Native;
 // every call. The client cannot supply a filename, ownership claim, validation plan or byte span.
 internal sealed record NginxEditGrant(string Stamp, NginxFileCoverage Coverage, bool RequiresReload,
     IReadOnlyList<NginxRouteCheck> Checks,
-    IReadOnlyDictionary<string, NginxDirectoryBinding> Directories, Func<string, bool> AllowsUpstream, Func<NginxHttpSite, bool> MayDelete);
+    IReadOnlyDictionary<string, NginxDirectoryBinding> Directories, Func<string, bool> AllowsUpstream, Func<NginxHttpSite, bool> MayDelete)
+{
+    internal string? VerifiedTlsRevision { get; init; }
+}
 internal sealed record NginxGraphBinding(string InstanceStamp, string Entry, string CandidateRevision);
 internal sealed record NginxPlannedChange(NginxDocumentPatch Patch, SiteChangePreview Preview, string GraphRevision,
     IReadOnlyList<NginxRouteCheck> Checks, IReadOnlyList<NginxDirectoryBinding> Directories, NginxGraphBinding Graph);
@@ -37,7 +40,11 @@ internal sealed class NginxPlanBuilder(NginxSiteWriter presenter, TimeProvider c
         if (graph.Outcome != ObservationOutcome.Complete || graph.Revision == null ||
             presenter.Revision(instance, graph.Revision) != intent.ExpectedRevision)
             throw new InvalidOperationException("nginx.changed");
-        var projection = NginxSiteProjection.From(graph, ct);
+        var tls = grant.VerifiedTlsRevision != null;
+        if (tls && (grant.VerifiedTlsRevision != graph.Revision || intent.Kind != SiteChangeKind.Update ||
+            intent.Changes is not [{ Kind: SiteFieldKind.ServerName or SiteFieldKind.ListenPort }]))
+            throw new UnauthorizedAccessException();
+        var projection = NginxSiteProjection.From(graph, ct, allowStaticTls: tls);
         if (projection.Outcome != ObservationOutcome.Complete) throw new InvalidOperationException("nginx.incomplete");
         var rows = presenter.Project(instance, graph, ct).Items;
         var directories = new List<NginxDirectoryBinding>();
@@ -102,7 +109,7 @@ internal sealed class NginxPlanBuilder(NginxSiteWriter presenter, TimeProvider c
                     replacements.Add(change.Kind switch
                     {
                         SiteFieldKind.ListenPort => NginxDocumentPatch.ChangePort(
-                            site.Listeners[Find(row.Listeners)].Directive.Arguments.Single(), change.Port!.Value),
+                            site.Listeners[Find(row.Listeners)].Directive.Arguments[0], change.Port!.Value),
                         SiteFieldKind.ServerName => new(site.Names.SelectMany(n => n.Directive.Arguments).ElementAt(Find(row.Names)),
                             NginxDocumentPatch.Domain(change.Name!)),
                         SiteFieldKind.Root => new(site.Roots[Find(row.Roots)].Directive.Arguments.Single(),
@@ -126,9 +133,10 @@ internal sealed class NginxPlanBuilder(NginxSiteWriter presenter, TimeProvider c
 
         var overlay = new Overlay(source, patch);
         var candidate = await new NginxConfigurationReader(overlay, clock).ReadGraphAsync(instance.Stamp, instance.Entry, ct);
-        var projected = NginxSiteProjection.From(candidate, ct);
+        var projected = NginxSiteProjection.From(candidate, ct, allowStaticTls: tls);
         var delta = intent.Kind switch { SiteChangeKind.Create => 1, SiteChangeKind.Delete => -1, _ => 0 };
         if (projected.Outcome != ObservationOutcome.Complete || candidate.Revision == null
+            || tls && projected.Sites.Any(s => !s.ExplicitTls || s.ReadOnlyReasons.Count != 0)
             || projected.Sites.Count != projection.Sites.Count + delta)
             throw new InvalidOperationException("nginx.unexpected_diff");
         if (intent.Kind != SiteChangeKind.Delete)

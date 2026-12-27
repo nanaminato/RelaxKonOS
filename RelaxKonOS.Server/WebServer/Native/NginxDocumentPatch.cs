@@ -51,8 +51,9 @@ internal sealed record NginxDocumentPatch(NginxOrigin Origin, ReadOnlyMemory<byt
         if (site.ReadOnlyReasons.Count != 0 || replacements.Count is 0 or > 64)
             throw new InvalidDataException("nginx.readonly");
         var allowed = new HashSet<NginxWord>(ReferenceEqualityComparer.Instance);
-        foreach (var field in site.Names.Concat(site.Roots).Concat(site.Listeners))
+        foreach (var field in site.Names.Concat(site.Roots))
             foreach (var word in field.Directive.Arguments) allowed.Add(word);
+        foreach (var listener in site.Listeners) allowed.Add(listener.Directive.Arguments[0]);
         foreach (var location in site.Locations)
             if (location.Directive.Arguments is [var route] && NginxFieldValidation.IsValidRoutePath(route.Value)
                 && location.Children is [{ Directive.Name.Value: "proxy_pass", Directive.Arguments: [var destination] }])
@@ -65,7 +66,7 @@ internal sealed record NginxDocumentPatch(NginxOrigin Origin, ReadOnlyMemory<byt
             var word = change.Word;
             if (!allowed.Remove(word) || !word.IsLiteral || word.Start <= site.Block.Directive.Delimiter
                 || word.End >= site.Block.Directive.End) throw new InvalidDataException("nginx.invalid_field");
-            if (site.Listeners.Any(n => ReferenceEquals(n.Directive.Arguments.Single(), word))
+            if (site.Listeners.Any(n => ReferenceEquals(n.Directive.Arguments[0], word))
                 && (!NginxListener.TryListenPort(change.Value, out var port) || ChangePort(word, port).Value != change.Value))
                 throw new InvalidDataException("nginx.invalid_listener");
             var value = Literal(change.Value);
