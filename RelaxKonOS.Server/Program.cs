@@ -20,7 +20,7 @@ switch (args)
             ? await PlatformUninstallDriver.RunAsync(args[1..], Console.In, Console.Out, uninstallMode.Value) : 64;
         return;
     case ["postgresql-cluster", ..]:
-        Environment.ExitCode = PostgreSqlClusterCommand.Run(args); return;
+        Environment.ExitCode = DatabaseClusterCommand.Run(args); return;
     case ["postgresql-transfer", ..]:
         Environment.ExitCode = PostgreSqlTransferCommand.Run(args); return;
     case ["business-transfer", ..]:

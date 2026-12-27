@@ -7,13 +7,14 @@ internal static class PostgreSqlTransferChecks
 {
     internal static void Run()
     {
-        PostgreSqlClusterArchive.CheckPath("base/123/987.1", false);
-        PostgreSqlClusterArchive.CheckPath("pg_tblspc", true);
+        var cluster = new PostgreSqlClusterLayout();
+        cluster.CheckPath("base/123/987.1", false);
+        cluster.CheckPath("pg_tblspc", true);
         foreach (var name in new[] { "", "/base", "../PG_VERSION", "base/../foo", "base//a",
                      "base/a\\b", "pg_wal/./abc", "PG_VERSION/file", "pg_tblspc/1", "pg_replslot/x",
                      "standby.signal", "backup_label", "postmaster.pid", "server.key", "global" })
         {
-            try { PostgreSqlClusterArchive.CheckPath(name, false); }
+            try { cluster.CheckPath(name, false); }
             catch (InvalidDataException) { continue; }
             throw new InvalidOperationException("Invalid PostgreSQL cluster path accepted.");
         }
