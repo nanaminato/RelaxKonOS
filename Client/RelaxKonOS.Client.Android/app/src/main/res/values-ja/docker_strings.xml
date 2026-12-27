@@ -212,4 +212,8 @@
     <string name="docker_resolution_unchanged">元のデーモンは終了しました。リビジョンは変更前と同じです。予約を解除する前に確認してください。</string>
     <string name="docker_resolution_diverged">元のデーモンは終了しました。現在の状態は想定した結果とも変更前のリビジョンとも異なります。予約を解除する前に確認してください。</string>
     <string name="docker_resolution_facts">%1$s · %2$s\n対象 %3$s\n現在の状態 %4$s\nリソース ID %5$s\n名前 %6$s\n変更前のリビジョン %7$s\n現在のリビジョン %8$s\n操作番号 %9$s\n\n受け入れると予約を解除します。コマンドは再送されません。元の操作の成功や所有権は証明できません。</string>
+    <string name="docker_build_action">イメージをビルド</string>
+    <string name="docker_build_consent">ビルド tar 全体をサーバー %1$s に送信しますか？認証情報や個人ファイルを先に取り除いてください。\n%2$d バイト · SHA-256 %3$s</string>
+    <string name="docker_build_review">%1$d ファイル · ベースイメージ %2$s\n確認期限 %3$s</string>
+    <string name="docker_build_run">RUN はビルドコンテナ内でコマンドを実行します。信頼できるファイルのみ使用してください。</string>
 </resources>

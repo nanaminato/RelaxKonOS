@@ -212,4 +212,8 @@
     <string name="docker_resolution_unchanged">原引擎已退出。当前修订与变更前相同，未观察到预期效果。请核对后再解除占用。</string>
     <string name="docker_resolution_diverged">原引擎已退出。当前状态与预期不同，也已偏离变更前修订。请核对后再解除占用。</string>
     <string name="docker_resolution_facts">%1$s · %2$s\n目标 %3$s\n当前状态 %4$s\n资源 ID %5$s\n名称 %6$s\n变更前修订 %7$s\n当前修订 %8$s\n操作号 %9$s\n\n接受后解除占用。此操作不会重发指令，也无法证明原操作成功或资源归属。</string>
+    <string name="docker_build_action">构建镜像</string>
+    <string name="docker_build_consent">将整个构建 tar 上传到服务器 %1$s 进行评审？请先移除凭据和私密文件。\n%2$d 字节 · SHA-256 %3$s</string>
+    <string name="docker_build_review">%1$d 个文件 · 基础镜像 %2$s\n评审有效期至 %3$s</string>
+    <string name="docker_build_run">Dockerfile 含 RUN，会在构建容器内执行命令。仅使用可信文件。</string>
 </resources>

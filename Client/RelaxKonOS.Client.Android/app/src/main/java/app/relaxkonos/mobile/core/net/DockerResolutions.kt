@@ -7,7 +7,7 @@ data class DockerResolutionTarget(val resource: String, val operationId: String)
     internal fun body() = JsonBody().string("resource", resource).string("operationId", operationId)
     init {
         require(operationId == InstallationRoutes.canonicalId(operationId) && operationId.any { it != '-' && it != '0' })
-        require(resource in setOf("container", "container_creation", "image", "image_import", "image_pull", "volume", "network", "network_creation"))
+        require(resource in setOf("container", "container_creation", "image", "image_build", "image_import", "image_pull", "volume", "network", "network_creation"))
     }
 }
 

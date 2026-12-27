@@ -199,11 +199,16 @@ private class ResourceLeaveReview(val editor: Any, val draft: DockerResourceDraf
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val name = frozen.target?.container?.name ?: frozen.target?.network?.name ?: (change.review as? DockerImageRemovalReview)?.reference
-                    Text(name ?: change.archive?.imageId ?: change.container?.name ?: change.target ?: change.value.orEmpty(),
+                    Text(name ?: change.build?.reference ?: change.archive?.imageId ?: change.container?.name ?: change.target ?: change.value.orEmpty(),
                         style = MaterialTheme.typography.titleMedium)
                     change.review?.let { review ->
                         Text(stringResource(R.string.docker_resources_revision, review.revision.take(12), review.operationId),
                             style = MaterialTheme.typography.bodySmall)
+                    }
+                    (change.review as? DockerBuildReview)?.let { proof ->
+                        Text(stringResource(R.string.docker_build_review, proof.fileCount, proof.baseImage,
+                            java.text.DateFormat.getDateTimeInstance().format(java.util.Date(proof.expiresAt * 1000))))
+                        if (proof.runsCommands) Text(stringResource(R.string.docker_build_run))
                     }
                     (change.review as? DockerImportReview)?.let { proof ->
                         Text(stringResource(R.string.docker_archive_review, proof.layerCount, proof.archiveDigest,
@@ -292,6 +297,7 @@ private class ResourceLeaveReview(val editor: Any, val draft: DockerResourceDraf
     DockerResourceAction.Start -> R.string.docker_start; DockerResourceAction.Stop -> R.string.docker_stop; DockerResourceAction.Restart -> R.string.docker_restart
     DockerResourceAction.Pause -> R.string.docker_resources_pause; DockerResourceAction.Unpause -> R.string.docker_resources_unpause
     DockerResourceAction.DeleteContainer -> R.string.docker_resources_delete_container; DockerResourceAction.PullImage -> R.string.docker_resources_pull
+    DockerResourceAction.BuildImage -> R.string.docker_build_action
     DockerResourceAction.ImportImage -> R.string.docker_resources_import
     DockerResourceAction.DeleteImage -> R.string.docker_resources_delete_image; DockerResourceAction.CreateNetwork -> R.string.docker_resources_create_network
     DockerResourceAction.DeleteNetwork -> R.string.docker_resources_delete_network; DockerResourceAction.CreateVolume -> R.string.docker_resources_create_volume; DockerResourceAction.DeleteVolume -> R.string.docker_resources_delete_volume

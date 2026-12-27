@@ -33,6 +33,11 @@ internal class DockerResourceViewModel(private val session: AuthSession, private
         return (result as? ApiResult.Success)?.value?.takeIf { archiveCurrent(snapshot) && it.imageId == id }
     }
 
+    fun reviewBuild(snapshot: DockerResourceState, context: DockerBuildContext) {
+        if (archiveCurrent(snapshot)) requestChange(requireNotNull(snapshot.owner), requireNotNull(snapshot.facts), null,
+            DockerResourceChange(DockerResourceAction.BuildImage, build = context))
+    }
+
     fun reviewArchive(snapshot: DockerResourceState, archive: DockerImageArchive) {
         if (archiveCurrent(snapshot)) requestChange(requireNotNull(snapshot.owner), requireNotNull(snapshot.facts), null,
             DockerResourceChange(DockerResourceAction.ImportImage, archive = archive))

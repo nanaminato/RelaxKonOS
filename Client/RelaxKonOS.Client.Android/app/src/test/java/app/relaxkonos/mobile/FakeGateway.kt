@@ -149,6 +149,9 @@ class FakeGateway : RelaxKonGateway {
             "b".repeat(64), requireNotNull(change.container), "A".repeat(64), System.currentTimeMillis() / 1000 + 300, "B".repeat(64)))
     var onDockerExport: (String) -> ApiResult<DockerImageArchive> = { error("Unexpected export") }
     override suspend fun dockerExport(serverUrl: String, accessToken: String, id: String) = onDockerExport(id)
+    override suspend fun dockerBuildReview(serverUrl: String, accessToken: String, change: DockerResourceChange) =
+        requireNotNull(change.build).let { ApiResult.Success(DockerBuildReview(java.util.UUID.randomUUID().toString(),
+            it.digest, it.reference, "scratch", 1, false, "A".repeat(64), System.currentTimeMillis() / 1000 + 300, "B".repeat(64))) }
     override suspend fun dockerImportReview(serverUrl: String, accessToken: String, change: DockerResourceChange) =
         requireNotNull(change.archive).let { ApiResult.Success(DockerImportReview(java.util.UUID.randomUUID().toString(),
             it.imageId, it.digest, it.layerCount, "A".repeat(64), System.currentTimeMillis() / 1000 + 300, "B".repeat(64))) }

@@ -212,4 +212,8 @@
     <string name="docker_resolution_unchanged">The original daemon exited. The revision matches the one before the request. Check the resource before releasing the reservation.</string>
     <string name="docker_resolution_diverged">The original daemon exited. The resource differs from both the expected result and the previous revision. Check it before releasing the reservation.</string>
     <string name="docker_resolution_facts">%1$s · %2$s\nTarget %3$s\nCurrent state %4$s\nResource ID %5$s\nName %6$s\nPrevious revision %7$s\nCurrent revision %8$s\nOperation %9$s\n\nAcceptance releases the reservation without repeating the command. It cannot establish success or ownership.</string>
+    <string name="docker_build_action">Build image</string>
+    <string name="docker_build_consent">Upload the complete build tar to server %1$s for review? Remove credentials and private files first.\n%2$d bytes · SHA-256 %3$s</string>
+    <string name="docker_build_review">%1$d files · Base image %2$s\nReview expires %3$s</string>
+    <string name="docker_build_run">RUN executes commands in a build container. Only use trusted files.</string>
 </resources>

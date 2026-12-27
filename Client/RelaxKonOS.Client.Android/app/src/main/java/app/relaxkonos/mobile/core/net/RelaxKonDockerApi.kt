@@ -14,6 +14,7 @@ interface RelaxKonDockerGateway {
     suspend fun dockerImageRemovalReview(serverUrl: String, accessToken: String, change: DockerResourceChange): ApiResult<DockerImageRemovalReview>
     suspend fun dockerVolumeReview(serverUrl: String, accessToken: String, change: DockerResourceChange): ApiResult<DockerVolumeReview>
     suspend fun dockerContainerCreationReview(serverUrl: String, accessToken: String, change: DockerResourceChange): ApiResult<DockerContainerCreationReview>
+    suspend fun dockerBuildReview(serverUrl: String, accessToken: String, change: DockerResourceChange): ApiResult<DockerBuildReview>
     suspend fun dockerImportReview(serverUrl: String, accessToken: String, change: DockerResourceChange): ApiResult<DockerImportReview>
     suspend fun dockerExport(serverUrl: String, accessToken: String, id: String): ApiResult<DockerImageArchive>
     suspend fun dockerPullReview(serverUrl: String, accessToken: String, change: DockerResourceChange): ApiResult<DockerPullReview>
@@ -82,6 +83,9 @@ internal object RelaxKonDockerApi : RelaxKonDockerGateway {
             requireNotNull(change.container).body()) { DockerResourceWire.containerCreationReview(it, change) }
     override suspend fun dockerExport(serverUrl: String, accessToken: String, id: String) =
         DockerArchiveTransfer.export(serverUrl, accessToken, id)
+    override suspend fun dockerBuildReview(serverUrl: String, accessToken: String, change: DockerResourceChange) =
+        DockerArchiveTransfer.upload(serverUrl, accessToken, DockerResourceRoutes.BUILD_REVIEW,
+            requireNotNull(change.build).body()) { DockerResourceWire.buildReview(it, change) }
     override suspend fun dockerImportReview(serverUrl: String, accessToken: String, change: DockerResourceChange) =
         DockerArchiveTransfer.upload(serverUrl, accessToken, DockerResourceRoutes.IMPORT_REVIEW,
             requireNotNull(change.archive).body()) { DockerResourceWire.importReview(it, change) }
@@ -115,7 +119,7 @@ internal object RelaxKonDockerApi : RelaxKonDockerGateway {
         val review = requireNotNull(change.review)
         val decode = { body: String -> DockerResourceWire.receipt(body, review.operationId) }
         val path = DockerResourceRoutes.route(change)
-        val result = if (change.action == DockerResourceAction.ImportImage)
+        val result = if (change.action == DockerResourceAction.ImportImage || change.action == DockerResourceAction.BuildImage)
             DockerArchiveTransfer.upload(serverUrl, accessToken, path, review.body(change), decode)
         else webPublishingCall("POST", serverUrl, path, accessToken, review.body(change), decode)
         val receipt = if (result is ApiResult.Transport || result is ApiResult.Problem && result.status == 503 ||

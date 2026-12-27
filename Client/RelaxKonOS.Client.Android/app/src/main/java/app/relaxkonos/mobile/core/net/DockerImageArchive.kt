@@ -25,7 +25,8 @@ class DockerImageArchive private constructor(private val payload: ByteArray, val
     companion object {
         const val MAX_BYTES = 16 * 1024 * 1024
         private const val BLOCK = 512
-        fun read(stream: InputStream): DockerImageArchive {
+        fun read(stream: InputStream): DockerImageArchive = parse(readBytesBounded(stream))
+        internal fun readBytesBounded(stream: InputStream): ByteArray {
             val bytes = java.io.ByteArrayOutputStream()
             val buffer = ByteArray(65536)
             while (true) {
@@ -34,7 +35,7 @@ class DockerImageArchive private constructor(private val payload: ByteArray, val
                 require(read > 0 && bytes.size() + read <= MAX_BYTES)
                 bytes.write(buffer, 0, read)
             }
-            return parse(bytes.toByteArray())
+            return bytes.toByteArray()
         }
         internal fun decode(text: String, expected: String): DockerImageArchive {
             require(text.length <= (MAX_BYTES + 2) / 3 * 4)
@@ -153,4 +154,47 @@ data class DockerImportReview(override val operationId: String, val imageId: Str
         change.archive.digest == archiveDigest && change.archive.layerCount == layerCount
     override fun proposal(change: DockerResourceChange) = requireNotNull(change.archive).body()
     override fun toString() = "DockerImportReview($operationId)"
+}
+
+class DockerBuildContext private constructor(private val payload: ByteArray, val digest: String) {
+    val size get() = payload.size
+    val reference get() = "rk-build:$digest"
+    internal fun body() = JsonBody().string("contextDigest", digest).base64("contentBase64", payload)
+    override fun toString() = "DockerBuildContext(redacted)"
+    companion object {
+        fun read(stream: InputStream): DockerBuildContext {
+            val bytes = DockerImageArchive.readBytesBounded(stream)
+            require(bytes.size >= 1536 && bytes.size % 512 == 0)
+            // The server validates and repacks every entry. Reject unrelated documents
+            // before offering to disclose a context to this workspace.
+            var offset = 0
+            var recipe = false
+            var entries = 0
+            while (offset < bytes.size && bytes[offset] != 0.toByte()) {
+                fun field(start: Int, length: Int) =
+                    String(bytes, offset + start, length, Charsets.US_ASCII).trimEnd('\u0000', ' ')
+                require(++entries <= 1025 && field(156, 1) in setOf("", "0", "5"))
+                val size = field(124, 12).trimStart().toInt(8)
+                require(size in 0..bytes.size - offset - 512)
+                if (field(0, 100).removePrefix("./") == "Dockerfile") {
+                    require(!recipe && size in 1..65536)
+                    recipe = true
+                }
+                offset += 512 + ((size + 511) / 512) * 512
+            }
+            require(recipe && bytes.size - offset >= 1024 && (offset until bytes.size).all { bytes[it] == 0.toByte() })
+            return DockerBuildContext(bytes, MessageDigest.getInstance("SHA-256").digest(bytes).toHexString())
+        }
+    }
+}
+
+data class DockerBuildReview(override val operationId: String, val digest: String, val reference: String,
+    val baseImage: String, val fileCount: Int, val runsCommands: Boolean, override val revision: String,
+    override val expiresAt: Long, override val reviewId: String) : DockerChangeReview {
+    override fun matches(change: DockerResourceChange) = change.action == DockerResourceAction.BuildImage &&
+        change.target == null && change.value == null && !change.force && change.driver == null && change.labels.isEmpty() &&
+        change.container == null && change.build?.digest == digest && change.build.reference == reference &&
+        fileCount in 1..1024 && (baseImage == "scratch" || baseImage.matches(Regex("sha256:[0-9a-f]{64}")))
+    override fun proposal(change: DockerResourceChange) = requireNotNull(change.build).body()
+    override fun toString() = "DockerBuildReview($operationId)"
 }

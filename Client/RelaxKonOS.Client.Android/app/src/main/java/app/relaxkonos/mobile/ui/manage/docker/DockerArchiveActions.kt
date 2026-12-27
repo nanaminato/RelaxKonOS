@@ -17,6 +17,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withResumed
 import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.core.net.DockerBuildContext
 import app.relaxkonos.mobile.core.net.DockerImageArchive
 import kotlinx.coroutines.*
 
@@ -29,6 +30,7 @@ internal fun DockerArchiveActions(model: DockerResourceViewModel, snapshot: Dock
     var picking by remember { mutableStateOf(false) }
     var transferJob by remember { mutableStateOf<Job?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var build by remember { mutableStateOf<DockerBuildContext?>(null) }
     var upload by remember { mutableStateOf<DockerImageArchive?>(null) }
     var exporting by remember { mutableStateOf(false) }
     fun current() = scope.isActive && model.archiveCurrent(snapshot) &&
@@ -40,6 +42,7 @@ internal fun DockerArchiveActions(model: DockerResourceViewModel, snapshot: Dock
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) {
                 transferJob?.cancel()
+                build = null
                 upload = null
                 exporting = false
             }
@@ -63,6 +66,14 @@ internal fun DockerArchiveActions(model: DockerResourceViewModel, snapshot: Dock
             } catch (_: Exception) {
                 notice(R.string.docker_archive_error)
             } finally { busy = false; transferJob = null }
+        }
+    }
+    val chooseBuild = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        transfer(uri) { source ->
+            val file = withContext(Dispatchers.IO) {
+                requireNotNull(context.contentResolver.openInputStream(source)).use(DockerBuildContext::read)
+            }
+            if (current()) build = file
         }
     }
     val choose = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -95,7 +106,23 @@ internal fun DockerArchiveActions(model: DockerResourceViewModel, snapshot: Dock
         try { action() } catch (_: Exception) { picking = false; notice(R.string.docker_archive_error) }
     }
     if (busy) LinearProgressIndicator()
-    val ready = !picking && !busy && upload == null && !exporting
+    val ready = !picking && !busy && upload == null && build == null && !exporting
+    OutlinedButton(enabled = ready, onClick = {
+        if (ready) launchPicker { chooseBuild.launch(arrayOf("*/*")) }
+    }) { Text(stringResource(R.string.docker_build_action)) }
+    build?.let { file ->
+        AlertDialog(onDismissRequest = { build = null },
+            title = { Text(stringResource(R.string.docker_build_action)) },
+            text = { Text(stringResource(R.string.docker_build_consent, requireNotNull(snapshot.owner).serviceId,
+                file.size, file.digest), Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = { Button(onClick = {
+                if (current() && build === file) {
+                    build = null
+                    model.reviewBuild(snapshot, file)
+                }
+            }) { Text(stringResource(R.string.docker_archive_upload)) } },
+            dismissButton = { TextButton(onClick = { build = null }) { Text(stringResource(R.string.common_cancel)) } })
+    }
     OutlinedButton(enabled = ready, onClick = {
         if (ready) launchPicker { choose.launch(arrayOf("*/*")) }
     }) { Text(stringResource(R.string.docker_resources_import)) }

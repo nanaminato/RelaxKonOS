@@ -50,6 +50,10 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
             require(target == null && change.target == null && DockerResourceValidation.create(requireNotNull(change.container)))
             return read(owner) { url, token -> gateway.dockerContainerCreationReview(url, token, change) }
         }
+        if (change.action == DockerResourceAction.BuildImage) {
+            require(target == null && change.target == null)
+            return read(owner) { url, token -> gateway.dockerBuildReview(url, token, change) }
+        }
         if (change.action == DockerResourceAction.ImportImage) {
             require(target == null && change.target == null)
             return read(owner) { url, token -> gateway.dockerImportReview(url, token, change) }
@@ -177,7 +181,7 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
         require(facts.status.available && facts.containers != null && facts.images != null && facts.networks != null && facts.volumes != null)
         val action = change.action
         when (action) {
-            DockerResourceAction.CreateContainer, DockerResourceAction.PullImage, DockerResourceAction.ImportImage -> {
+            DockerResourceAction.CreateContainer, DockerResourceAction.PullImage, DockerResourceAction.BuildImage, DockerResourceAction.ImportImage -> {
                 val proof = requireNotNull(change.review)
                 require(target == null && proof.matches(change) && proof.expiresAt > System.currentTimeMillis() / 1000)
             }
