@@ -129,7 +129,7 @@ if sys.argv[3:] == ["--proxy-activation"]:
     credentials = api("proxy-server/credentials")
     live, = [item["id"] for item in credentials if item["applied"]]
     expired = [item["id"] for item in credentials if not item["applied"]]
-    assert len(expired) == 2
+    assert len(expired) == 3
 
     def export(identity, expected):
         return api("proxy-server/credentials/" + identity + "/export", dict(credentialId=identity, format="uri"),
@@ -178,7 +178,7 @@ if sys.argv[3:] == ["--proxy-activation"]:
         for identity in expired:
             export(identity, 400)
         assert export(live, 200)["content"].startswith("vless://")
-        print("PASS both expired exports denied, authorized no-store URI export before and after restart")
+        print("PASS three expired exports denied, authorized no-store URI export before and after restart")
     finally:
         token = session["accessToken"]
         api("auth/logout", dict(refreshToken=session["refreshToken"]), expected=204)

@@ -3043,3 +3043,25 @@ Server Docker 资源组、桌面清单与三语确认框通过。Android DockerR
 | --- | --- |
 | dock263-user263.log | `fbacb3bfa2767bd4fc05c98dadd06f2501667a1526ac7ff39c3f5b0a2c9434e3` |
 | dock263-guard263.log | `9e86d986549efa864edfa05fd1f8e2e1744f2d53b7050cee55bd2964eb5d88d2` |
+
+### 入站代理 · 264 版 Linux 系统版 · 到期撤权双向交接 · 2026-12-27
+
+变更在 Core 和独立到期宿主共同使用的发布服务及独立进程注册中。使用完整 Linux 系统版发行包 `eccb9cb416a5309c5c727276a78302901ab514b0d111bdcc962adb99202d6264`。自包含复验程序压缩包 `8bd477f21fbd82b255fb2509cca6c2d98a553c052ebc5b7b9067ea2965b0f1d3`。使用 [私有 systemd 启动](../../Tests/Deployment/linux_system_guardian_boot.sh) 的 `--managed-expiry`、[环境检查](../../Tests/Deployment/linux_system_expiry_boot.py)、[真实服务与流量断言](../../Tests/ManagedRuntimes/ProxyOfflineExpiryChecks.cs) 和 [登录检查](../../Tests/Deployment/linux_system_authenticated.py)。网络仅有回环，使用固定摘要的 sing-box 1.14.3 及预置受管归档状态、正式 Helper 与非 root 服务。宿主既有进程没有换代。
+
+任务 `bfe408b3ac12401e880257c8475baed2` 的四份授权最初都通过 VLESS TLS 向私有源站收发数据。三个执行时段的 Helper 回执如下。每笔核对加密台账、原生前后摘要及修订增量。
+
+| 运行的执行者 | 操作号 | 结果 |
+| --- | --- | --- |
+| 独立服务 | `bb53537ed8e34889bd3ae9944a37ad8b` | Core 停服时完成首次撤权。恢复 Core 后运行时 PID、修订和回执未变 |
+| Core | `36b288335ffd4c209bad92a3195aeb63` | 独立服务停止，Core 接续同一任务且引用第一笔，已有连接关闭，第二份过期授权被拒 |
+| 独立服务 | `04ee59327918464f83c6af887698ad84` | 双方停机跨过期限且删除索引后，仅启动独立服务，重建索引并引用第二笔。三份过期授权均不能访问源站，保留授权可转发。再次启动 Core 后无重放 |
+
+实测登录后停止、启动和重启，重复提交沿用原号。旧控制端刷新仍无法重启和导出，注销后不能查回执。三份过期授权禁止导出，保留授权重启前后仍可用。首轮本地上传脚本误用字符串路径，尚未启动实测即退出，改正后完整通过。
+本地回归包括并发领取、状态变化拒绝、丢失 Helper 响应后由对端按原号结案、停用管理模块后独立执行和强制任务禁止暂停。两种个人版不运行系统版到期服务。本轮没有执行物理断电或覆盖第三方代理实现。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| expiry264-handoff2.log | `072e207512e766d117e524392b939a3c0946c3f8500b730b73c22a6a4bda6685` |
+| expiry264-rerun.log | `33c5cb7383e12b7bf74637a7a21a45e23e5e20c7c58b02a8122f5a687c5bf68e` |
+| expiry264-core.log | `0f8ecc458e658f474c7d7b1f9a7abb6e19b168e36d98b609f89574902e7af28a` |
+| expiry264-observe.log | `e724b1bd32f55841e34a4296e66c0fb2b8b9d8c294459395cb7e8ad08ff4a9fb` |

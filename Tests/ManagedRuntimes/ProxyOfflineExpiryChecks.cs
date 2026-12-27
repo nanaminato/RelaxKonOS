@@ -29,7 +29,7 @@ internal static class ProxyOfflineExpiryChecks
             throw new InvalidOperationException("Requires the private expiry boot with a local test origin.");
         using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(135));
         var ct = budget.Token;
-        if (phase is "seed" or "verify" or "schedule" or "caught-up")
+        if (phase is "seed" or "verify" or "schedule" or "caught-up" or "core-schedule" or "core-verified")
         {
             if (Environment.IsPrivilegedProcess || Environment.GetEnvironmentVariable("HOME") != Home)
                 throw new InvalidOperationException("Domain state must be accessed as the installed service user.");
@@ -57,24 +57,25 @@ internal static class ProxyOfflineExpiryChecks
                 }
                 else
                 {
-                    var removed = phase == "caught-up" ? 2 : 1;
+                    var removed = phase switch { "caught-up" => 3, "schedule" or "core-verified" => 2, _ => 1 };
                     if (state.PendingPublication is not null || state.Published is null || state.PreviousPublished is null ||
                         !state.Published.Credentials.Select(c => c.Id).SequenceEqual(input.Credentials.Skip(removed).Select(c => c.Id)) ||
                         !state.PreviousPublished.Credentials.Select(c => c.Id).SequenceEqual(input.Credentials.Skip(removed - 1).Select(c => c.Id)) ||
-                        state.Credentials.Length != 3 ||
+                        state.Credentials.Length != 4 ||
                         state.Credentials.Take(removed).Any(c => c.ExpiresAt is null || c.ExpiresAt > DateTimeOffset.UtcNow))
                         throw new InvalidDataException("The expiry publication did not commit.");
                     var index = Path.Combine(new ProxyPlatformPaths().GetStateDirectory(), "proxy-server.protected.expiry");
-                    if (phase == "schedule")
+                    if (phase is "schedule" or "core-schedule")
                     {
                         var grants = state.Credentials.ToArray();
-                        grants[1] = grants[1] with { ExpiresAt = DateTimeOffset.UtcNow.AddSeconds(2) };
+                        grants[removed] = grants[removed] with { ExpiresAt = DateTimeOffset.UtcNow.AddSeconds(2) };
                         await store.WriteAsync(state with { Credentials = grants }, ct);
                         if (!File.Exists(index)) throw new InvalidDataException("Missing initial expiry index.");
-                        File.Delete(index);
+                        if (phase == "schedule") File.Delete(index);
                     }
                     else if (!File.Exists(index)) throw new InvalidDataException("Missing rebuilt expiry index.");
                 }
+                Console.WriteLine(JsonSerializer.Serialize(state.LastExpiryClaim));
             }
             finally { store.Gate.Release(); }
             return;
@@ -92,10 +93,11 @@ internal static class ProxyOfflineExpiryChecks
         var id = Guid.NewGuid();
         ProxyServerSecret Issue() => new(Guid.NewGuid(), [id], Guid.NewGuid().ToString("D"));
         var expiring = Issue();
+        var coreDue = Issue();
         var missed = Issue();
         var retained = Issue();
         var material = traffic.CreateMaterial(new(new(1, [new(id, "offline", ProxyServerProtocol.VlessTls,
-            "127.0.0.1", number, "127.0.0.1", number, "proxy-fixture.example")]), [expiring, missed, retained], []));
+            "127.0.0.1", number, "127.0.0.1", number, "proxy-fixture.example")]), [expiring, coreDue, missed, retained], []));
         var (binary, hash) = await ProxySystemdRecoveryChecks.SeedSingBoxAsync("/opt/sing-box", material, states);
         await host.ConfigureAsync(binary, Root + "/config.json", hash, false, ct);
         try
@@ -105,13 +107,14 @@ internal static class ProxyOfflineExpiryChecks
             if (!initial.Running || initial.AppliedConfigurationIdentity != hash) throw new InvalidOperationException("Initial publish failed.");
             var revision = states.Read()!.Installation.StateRevision;
             using var live = await traffic.ForwardAsync(expiring.Value, ct);
+            using var coreOriginal = await traffic.ForwardAsync(coreDue.Value, ct);
             using var second = await traffic.ForwardAsync(missed.Value, ct);
             using var other = await traffic.ForwardAsync(retained.Value, ct);
-            Console.WriteLine("PASS managed sing-box under systemd, all three grants reached the private origin");
+            Console.WriteLine("PASS managed sing-box under systemd, all four grants reached the private origin");
             await DomainAsync("seed", material, ct);
             var started = Stopwatch.StartNew();
             var expected = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-                SingBoxConfiguration.Render(material with { Credentials = [missed, retained] }))));
+                SingBoxConfiguration.Render(material with { Credentials = [coreDue, missed, retained] }))));
             await ProxyFullServerTrafficProbe.ClosedAsync(live, ct);
             if (started.Elapsed < TimeSpan.FromSeconds(5)) throw new InvalidOperationException("Premature disconnection.");
             while (states.Read()?.ConfigurationIdentity != expected) await Task.Delay(250, ct);
@@ -119,13 +122,15 @@ internal static class ProxyOfflineExpiryChecks
             if (!applied.Running || applied.AppliedConfigurationIdentity != expected ||
                 states.Read()!.Installation.StateRevision != revision + 1)
                 throw new InvalidOperationException("Expected exactly one managed configuration change.");
-            await DomainAsync("verify", material, ct);
+            var firstClaim = await DomainAsync("verify", material, ct);
             await traffic.DeniedAsync(expiring.Value, ct);
             using var next = await traffic.ForwardAsync(missed.Value, ct);
             using var allowed = await traffic.ForwardAsync(retained.Value, ct);
             var receipt = states.Read()!.ProxyPublication;
             if (receipt is not { Outcome: ProxyServerPublicationOutcome.Committed } || receipt.OperationId == Guid.Empty ||
-                receipt.PreviousHash != hash || receipt.CandidateHash != expected)
+                receipt.PreviousHash != hash || receipt.CandidateHash != expected ||
+                firstClaim is not { ExecutorId: ProxyExpiryClaim.Worker, PreviousExecutorId: null, PreviousOperationId: null } ||
+                firstClaim.OperationId != receipt.OperationId || firstClaim.TaskId == Guid.Empty)
                 throw new InvalidOperationException("Missing proof of the exact Helper publication.");
             async Task<string> Pid(string unit) => (await SingBoxOperations.RunAsync("/usr/bin/systemctl",
                 ["show", unit, "--property=MainPID", "--value"])).Trim();
@@ -153,7 +158,7 @@ internal static class ProxyOfflineExpiryChecks
                 await Task.Delay(3000, ct);
             }
             await StartCoreAsync();
-            await DomainAsync("verify", material, ct);
+            if (await DomainAsync("verify", material, ct) != firstClaim) throw new InvalidDataException("Replayed initial claim.");
             var final = states.Read()!;
             if (await Pid(LinuxSingBoxArchiveHost.Unit) != active || final.ProxyPublication != receipt ||
                 final.Installation.StateRevision != revision + 1 || final.ConfigurationIdentity != expected)
@@ -162,39 +167,68 @@ internal static class ProxyOfflineExpiryChecks
             using var renewed = await traffic.ForwardAsync(retained.Value, ct);
             Console.WriteLine("PASS Core rejoined, original receipt, same process and revision, expired denied, retained forwarded");
 
-            // Miss a deadline with both schedulers down. The index is disposable, the protected grant ledger is not.
+            // Leave Core as the only scheduler for the next deadline.
             const string worker = "relaxkonos-proxy-expiry";
+            await SingBoxOperations.RunAsync("/usr/bin/systemctl", ["stop", worker]);
+            if (await Pid(worker) != "0" || await Pid("relaxkonos-server") == "0")
+                throw new InvalidOperationException("Expected only Core.");
+            using var online = await traffic.ForwardAsync(coreDue.Value, ct);
+            if (await DomainAsync("core-schedule", material, ct) != firstClaim) throw new InvalidDataException();
+            var middleHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+                SingBoxConfiguration.Render(material with { Credentials = [missed, retained] }))));
+            while (states.Read()?.ConfigurationIdentity != middleHash) await Task.Delay(250, ct);
+            await ProxyFullServerTrafficProbe.ClosedAsync(online, ct);
+            var middle = await DomainAsync("core-verified", material, ct);
+            var onlinePid = await Pid(LinuxSingBoxArchiveHost.Unit);
+            if (middle is not { ExecutorId: ProxyExpiryClaim.Core, PreviousExecutorId: ProxyExpiryClaim.Worker } ||
+                middle.TaskId != firstClaim.TaskId || middle.PreviousOperationId != receipt.OperationId ||
+                middle.OperationId == receipt.OperationId || middle.OperationId == Guid.Empty ||
+                states.Read()?.ProxyPublication is not { Outcome: ProxyServerPublicationOutcome.Committed } onlineReceipt ||
+                onlineReceipt.OperationId != middle.OperationId || onlineReceipt.PreviousHash != expected ||
+                onlineReceipt.CandidateHash != middleHash || states.Read()?.Installation.StateRevision != revision + 2 ||
+                onlinePid == "0" || await Pid(worker) != "0")
+                throw new InvalidOperationException("Core did not take over the original expiry task.");
+            await traffic.DeniedAsync(coreDue.Value, ct);
+            using var nextDue = await traffic.ForwardAsync(missed.Value, ct);
+            Console.WriteLine($"PASS worker to Core expiry task {middle.TaskId:N} receipts {receipt.OperationId:N} {middle.OperationId:N}");
+
+            // Miss a deadline with both schedulers down. The index is disposable, the protected grant ledger is not.
             await SingBoxOperations.RunAsync("/usr/bin/systemctl", ["stop", "relaxkonos-server", worker]);
             if (await Pid("relaxkonos-server") != "0" || await Pid(worker) != "0")
                 throw new InvalidOperationException("Expected both expiry schedulers to be stopped.");
-            await DomainAsync("schedule", material, ct);
+            if (await DomainAsync("schedule", material, ct) != middle) throw new InvalidDataException();
             await Task.Delay(3000, ct);
-            if (states.Read()!.Installation.StateRevision != revision + 1 || await Pid(LinuxSingBoxArchiveHost.Unit) != active)
+            if (states.Read()!.Installation.StateRevision != revision + 2 || await Pid(LinuxSingBoxArchiveHost.Unit) != onlinePid)
                 throw new InvalidOperationException("Runtime changed while both schedulers were stopped.");
             await SingBoxOperations.RunAsync("/usr/bin/systemctl", ["start", worker]);
-            await ProxyFullServerTrafficProbe.ClosedAsync(next, ct);
+            await ProxyFullServerTrafficProbe.ClosedAsync(nextDue, ct);
             var recoveredHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
                 SingBoxConfiguration.Render(material with { Credentials = [retained] }))));
             while (states.Read()?.ConfigurationIdentity != recoveredHash) await Task.Delay(250, ct);
-            await DomainAsync("caught-up", material, ct);
+            var last = await DomainAsync("caught-up", material, ct);
             var recovered = states.Read()!;
             var recoveredPid = await Pid(LinuxSingBoxArchiveHost.Unit);
             if (await Pid("relaxkonos-server") != "0" || await Pid(worker) == "0" || recoveredPid == "0" ||
-                recovered.Installation.StateRevision != revision + 2 ||
+                recovered.Installation.StateRevision != revision + 3 ||
                 (await host.ObserveAsync(ct)).AppliedConfigurationIdentity != recoveredHash ||
                 recovered.ProxyPublication is not { Outcome: ProxyServerPublicationOutcome.Committed } proof ||
                 proof.OperationId == Guid.Empty || proof.OperationId == receipt.OperationId ||
-                proof.PreviousHash != expected || proof.CandidateHash != recoveredHash)
+                proof.PreviousHash != middleHash || proof.CandidateHash != recoveredHash ||
+                last is not { ExecutorId: ProxyExpiryClaim.Worker, PreviousExecutorId: ProxyExpiryClaim.Core } ||
+                last.TaskId != middle.TaskId || last.PreviousOperationId != middle.OperationId ||
+                last.OperationId == middle.OperationId || last.OperationId != proof.OperationId)
                 throw new InvalidOperationException("Missing independent catch-up publication.");
             await traffic.DeniedAsync(expiring.Value, ct);
             await traffic.DeniedAsync(missed.Value, ct);
             using var surviving = await traffic.ForwardAsync(retained.Value, ct);
-            Console.WriteLine("PASS missed deadline, missing index, worker alone recovered, both expired denied, survivor forwarded");
+            await traffic.DeniedAsync(coreDue.Value, ct);
+            Console.WriteLine($"PASS Core to worker expiry task {last.TaskId:N} receipt {last.OperationId:N}");
+            Console.WriteLine("PASS missed deadline, missing index, worker alone recovered, all expired denied, survivor forwarded");
             await StartCoreAsync();
-            await DomainAsync("caught-up", material, ct);
+            if (await DomainAsync("caught-up", material, ct) != last) throw new InvalidDataException("Repeated expiry.");
             var rejoined = states.Read()!;
             if (await Pid(LinuxSingBoxArchiveHost.Unit) != recoveredPid || rejoined.ProxyPublication != proof ||
-                rejoined.Installation.StateRevision != revision + 2 || rejoined.ConfigurationIdentity != recoveredHash)
+                rejoined.Installation.StateRevision != revision + 3 || rejoined.ConfigurationIdentity != recoveredHash)
                 throw new InvalidOperationException("Core replayed the catch-up publication.");
             await traffic.DeniedAsync(missed.Value, ct);
             using var restored = await traffic.ForwardAsync(retained.Value, ct);
@@ -213,13 +247,13 @@ internal static class ProxyOfflineExpiryChecks
             if (api.ExitCode != 0) throw new InvalidOperationException("Authenticated activation failed.");
             var activated = states.Read()!;
             if (await Pid(LinuxSingBoxArchiveHost.Unit) == recoveredPid || activated.ProxyPublication != proof ||
-                activated.Installation.StateRevision != revision + 2 || activated.ConfigurationIdentity != recoveredHash)
+                activated.Installation.StateRevision != revision + 3 || activated.ConfigurationIdentity != recoveredHash)
                 throw new InvalidOperationException("Manual activation replayed or replaced the publication.");
-            await DomainAsync("caught-up", material, ct);
+            if (await DomainAsync("caught-up", material, ct) != last) throw new InvalidDataException("Repeated expiry.");
             await traffic.DeniedAsync(expiring.Value, ct);
             await traffic.DeniedAsync(missed.Value, ct);
             using var restarted = await traffic.ForwardAsync(retained.Value, ct);
-            Console.WriteLine("PASS authenticated restart preserved both denials, survivor traffic and the publication receipt");
+            Console.WriteLine("PASS authenticated restart preserved denials, survivor traffic and the publication receipt");
         }
         finally
         {
@@ -228,11 +262,11 @@ internal static class ProxyOfflineExpiryChecks
         }
     }
 
-    private static async Task DomainAsync(string phase, ProxyServerMaterial material, CancellationToken ct)
+    private static async Task<ProxyExpiryClaim?> DomainAsync(string phase, ProxyServerMaterial material, CancellationToken ct)
     {
         var start = new ProcessStartInfo("/usr/bin/setpriv")
         {
-            UseShellExecute = false, RedirectStandardInput = true,
+            UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true,
             ArgumentList = { "--reuid=relaxkonos-server", "--regid=relaxkonos-server", "--clear-groups",
                 "--no-new-privs", Environment.ProcessPath!, "runtime-proxy-offline-expiry", phase }
         };
@@ -240,7 +274,9 @@ internal static class ProxyOfflineExpiryChecks
         using var child = Process.Start(start) ?? throw new InvalidOperationException();
         await JsonSerializer.SerializeAsync(child.StandardInput.BaseStream, material, cancellationToken: ct);
         child.StandardInput.Close();
+        var output = await child.StandardOutput.ReadToEndAsync(ct);
         await child.WaitForExitAsync(ct);
         if (child.ExitCode != 0) throw new InvalidOperationException("Domain " + phase + " failed.");
+        return JsonSerializer.Deserialize<ProxyExpiryClaim>(output);
     }
 }
