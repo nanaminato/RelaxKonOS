@@ -57,7 +57,7 @@ def run(root, server, tests, mode):
         "Certificate__DirectoryUrl": "https://localhost:14000/dir",
         "Certificate__StorageRoot": str(material_root), "Certificate__ChallengeRoot": str(root / "challenge"),
     })
-    if mode == "renewal-alerts":
+    if mode in ("renewal-alerts", "renewal-attempt-recovery"):
         env["Certificate__RenewalRetryMaxAttempts"] = "1"
     scheduled = mode in ("schedule", "schedule-cancel", "schedule-ownership")
     collectible = mode == "acme-execution"
@@ -908,7 +908,7 @@ def run(root, server, tests, mode):
             if recovery:
                 terminal(token, request(certificate + "/deployments/kestrel", token, {}, "original-deploy", 202), "succeeded")
                 assert request(certificate + "/deployments/kestrel", token)["registered"]
-            if mode == "renewal-alerts":
+            if mode in ("renewal-alerts", "renewal-attempt-recovery"):
                 center = "/api/v1.0/event-alerts"
                 types = {"certificate.renewal_failed", "certificate.renewal_exhausted"}
 
@@ -942,13 +942,41 @@ def run(root, server, tests, mode):
                 assert initial.wait(timeout=15) == 0 and not healthy()
                 fault = root / "response-fault"
                 fault.write_text("reject-renewal")
+                interrupt = mode == "renewal-attempt-recovery"
+                ledger = root / "data/certificate-operations.json"
+                if interrupt:
+                    # Record a witness instead of the attempt. A failed owner holds its lease
+                    # until termination. Kill only this fixture's dedicated offline process.
+                    with sqlite3.connect(identity_db) as db:
+                        db.executescript("""
+                            CREATE TABLE interrupted_attempt(operation_id TEXT);
+                            CREATE TRIGGER interrupt BEFORE INSERT ON certificate_renewal_attempts
+                            BEGIN
+                                INSERT INTO interrupted_attempt VALUES (NEW.operation_id);
+                                SELECT RAISE(IGNORE);
+                            END;
+                        """)
                 with process([server, "certificate-renewal-once"], "offline-alerts") as worker:
-                    assert worker.wait(timeout=65) == 0
+                    if interrupt:
+                        with sqlite3.connect(identity_db) as db:
+                            wait_for(worker, lambda: db.execute("SELECT 1 FROM interrupted_attempt").fetchone(),
+                                     "offline-alerts", attempts=650)
+                            worker.kill()
+                            assert worker.wait(timeout=10) < 0
+                            witness, = db.execute("SELECT operation_id FROM interrupted_attempt").fetchall()
+                            assert not db.execute("SELECT 1 FROM certificate_renewal_attempts").fetchone()
+                            db.executescript("DROP TRIGGER interrupt; DROP TABLE interrupted_attempt;")
+                    else:
+                        assert worker.wait(timeout=65) == 0
                 assert not healthy() and (root / "order-rejected").exists()
                 fault.write_text("")
                 scan, = json.loads((root / "data/certificate-renewal-runs.json").read_bytes())
                 assert scan["ExecutorId"] == "certificate.offline" and scan["CompletedAt"]
                 failed, = scan["Operations"]
+                if interrupt:
+                    pending, = [op for op in json.loads(ledger.read_bytes()) if op.get("pendingAttempt")]
+                    assert pending["pendingAttempt"]["maximumAttempts"] == 1 and pending["operationId"] == failed == witness[0]
+                    print(f"PASS offline renewal {failed} interrupted before attempt commit", flush=True)
                 outcomes = {failed: "failed"}
                 # Replay must honor the budget in force when the independent
                 # worker failed, even if the operator changed it before restart.
@@ -958,6 +986,10 @@ def run(root, server, tests, mode):
                     token = login()
                     assert request(f"{certificates}/operations/{failed}", token)["state"] == "failed"
                     opened = verify(replay, "open", outcomes)
+                    if interrupt:
+                        assert not any(op.get("pendingAttempt") for op in json.loads(ledger.read_bytes()))
+                        with sqlite3.connect(identity_db) as db:
+                            assert db.execute("SELECT operation_id,reached_retry_limit FROM certificate_renewal_attempts").fetchall() == [(failed, 1)]
                     print(f"PASS offline renewal {failed} projected both incidents after retry limit changed from 1 to 3", flush=True)
                     success = terminal(token, request(certificate + "/renew", token, {}, "alerts-recovery", 202), "succeeded")
                     assert request(certificate, token)["fingerprintSha256"] != fingerprint

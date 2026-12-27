@@ -174,7 +174,7 @@ Client/RelaxKonOS.Client/Apps/EventAlerts/
 
 ### 8.2 证书
 
-[续期采集器](../../RelaxKonOS.Server/EventAlerts/CertificateRenewalAlertCollector.cs)只在证书模块和事件中心均启用的 Core 内运行。手工和自动续期共用 `CertificateRenewalAttemptRepository`。每次尝试落库后发出唤醒信号，采集器读取已提交结果。离线执行器只写领域台账，无需事件库的密钥或写权限。下次启动从持久台账重放每张证书的失败和恢复。宿主迁移 41 在尝试表新增 `reached_retry_limit`，已存在的尝试不推断历史上限。内存存储只覆盖当前进程。
+[续期采集器](../../RelaxKonOS.Server/EventAlerts/CertificateRenewalAlertCollector.cs)只在证书模块和事件中心均启用的 Core 内运行。手工和自动续期共用 `CertificateRenewalAttemptRepository`。每次尝试落库后发出唤醒信号，采集器读取已提交结果。离线执行器只写领域台账，无需事件库的密钥或写权限。下次启动从持久台账重放每张证书的失败和恢复。宿主迁移 41 在尝试表新增 `reached_retry_limit`，已存在的尝试不推断历史上限。[299 版 Linux 系统版](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#renewal-attempt-299) 已实测离线执行器在尝试提交前退出，Core 按操作台账留存的策略补齐尝试后重放两类事件。内存存储只覆盖当前进程。
 
 每批最多读取 128 条。行号仅用于本进程内翻页。来源键由类型和操作号组成，告警按类型与证书号聚合。失败触发 `certificate.renewal_failed`，连续失败首次达到该次执行的重试上限时记录标记并触发 `certificate.renewal_exhausted`。失败后的首次成功为已出现的类型提供恢复依据，以便重试上限变化后仍能关闭已有告警。取消和没有已提交尝试的中断不能证明恢复。事件只记录目录问题码、原操作号和证书号，不转发 CA 原文、域名、邮箱、路径或密钥。
 

@@ -70,7 +70,7 @@ if [ -n "$server" ]; then
     backend=127.0.0.2
     relay_port=14000
     relay_mode=full-server
-    if [ "$schedule" = schedule ] || [ "$schedule" = schedule-cancel ] || [ "$schedule" = schedule-ownership ] || [ "$schedule" = offline-renewal ] || [ "$schedule" = renewal-alerts ]; then
+    if [ "$schedule" = schedule ] || [ "$schedule" = schedule-cancel ] || [ "$schedule" = schedule-ownership ] || [ "$schedule" = offline-renewal ] || [ "$schedule" = renewal-alerts ] || [ "$schedule" = renewal-attempt-recovery ]; then
         relay_mode=schedule
     fi
     if [ "$relay_mode" = schedule ] || [ "$schedule" = ari-fallback ]; then
@@ -150,7 +150,7 @@ fi
 unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
 if [ -n "$server" ]; then
     SSL_CERT_FILE="$fixture/https.pem" python3 "$(dirname "$0")/run-authenticated-acme-live.py" "$fixture" "$server" "$assembly" "${schedule:-$relay_mode}"
-    if [ "$schedule" = offline-renewal ] || [ "$schedule" = renewal-alerts ]; then
+    if [ "$schedule" = offline-renewal ] || [ "$schedule" = renewal-alerts ] || [ "$schedule" = renewal-attempt-recovery ]; then
         [ "$(grep -c 'Added order' "$fixture/ca.log")" -eq 2 ]
         [ "$(grep -c 'POST /finalize-order/' "$fixture/ca.log")" -eq 2 ]
     elif [ "$relay_mode" = schedule ]; then

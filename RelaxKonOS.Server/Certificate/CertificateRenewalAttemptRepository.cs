@@ -4,6 +4,15 @@ using RelaxKonOS.Server.Storage;
 
 namespace RelaxKonOS.Server.Certificate;
 
+internal sealed record RenewalAttemptPolicy(int MaximumAttempts, int BaseDelayMinutes)
+{
+    internal void Validate()
+    {
+        if (MaximumAttempts is < 1 or > 12 || BaseDelayMinutes is < 1 or > 60)
+            throw new InvalidDataException("Invalid renewal attempt policy.");
+    }
+}
+
 internal sealed record CertificateRenewalRetrySchedule(int ConsecutiveFailures, DateTimeOffset? RetryAfter, bool Exhausted);
 
 /// <summary>Persists automatic-renewal outcomes so exponential backoff survives process restarts.
@@ -13,8 +22,7 @@ internal sealed class CertificateRenewalAttemptRepository
 {
     private readonly string _connectionString;
     private readonly bool _enabled;
-    private readonly int _maximumAttempts;
-    private readonly TimeSpan _baseDelay;
+    internal RenewalAttemptPolicy Policy { get; }
     private readonly SemaphoreSlim _memoryGate = new(1, 1);
     private readonly List<Attempt> _memoryAttempts = [];
     // A wake-up is only a hint. The committed attempts remain the source on restart.
@@ -27,8 +35,7 @@ internal sealed class CertificateRenewalAttemptRepository
         var storage = configuration.GetSection("Storage").Get<StorageOptions>() ?? new StorageOptions();
         _connectionString = $"Data Source={Path.Combine(environment.ContentRootPath, storage.DatabasePath)}";
         _enabled = string.Equals(storage.Provider, "sqlite", StringComparison.OrdinalIgnoreCase);
-        _maximumAttempts = Math.Clamp(options.RenewalRetryMaxAttempts, 1, 12);
-        _baseDelay = TimeSpan.FromMinutes(Math.Clamp(options.RenewalRetryBaseDelayMinutes, 1, 60));
+        Policy = new(Math.Clamp(options.RenewalRetryMaxAttempts, 1, 12), Math.Clamp(options.RenewalRetryBaseDelayMinutes, 1, 60));
     }
 
     public async Task<CertificateRenewalRetrySchedule> GetScheduleAsync(Guid certificateId, CancellationToken cancellationToken)
@@ -57,21 +64,35 @@ internal sealed class CertificateRenewalAttemptRepository
         return Calculate(attempts);
     }
 
-    public async Task RecordAsync(CertificateOperationDto operation, CancellationToken cancellationToken)
+    public Task RecordAsync(CertificateOperationDto operation, CancellationToken cancellationToken) =>
+        RecordAsync(operation, Policy, cancellationToken);
+
+    internal async Task RecordAsync(CertificateOperationDto operation, RenewalAttemptPolicy policy, CancellationToken cancellationToken)
     {
         if (operation.Kind != "renew" || operation.CertificateId is not { } certificateId || operation.State is not (CertificateOperationState.Succeeded or CertificateOperationState.Failed))
             return;
 
+        policy.Validate();
         var now = operation.CompletedAt ?? DateTimeOffset.UtcNow;
         var prior = await GetScheduleAsync(certificateId, cancellationToken);
         var problem = operation.State == CertificateOperationState.Failed ? operation.ProblemCode : null;
-        DateTimeOffset? retryAfter = problem is null ? null : NextRetryAfter(now, prior.ConsecutiveFailures);
-        var reachedLimit = problem is not null && prior.ConsecutiveFailures + 1 == _maximumAttempts;
+        DateTimeOffset? retryAfter = problem is null ? null : NextRetryAfter(now, prior.ConsecutiveFailures, policy.BaseDelayMinutes);
+        var reachedLimit = problem is not null && prior.ConsecutiveFailures + 1 == policy.MaximumAttempts;
         var attempt = new Attempt(certificateId, now, problem, retryAfter, operation.OperationId, reachedLimit);
         if (!_enabled)
         {
             await _memoryGate.WaitAsync(cancellationToken);
-            try { _memoryAttempts.Add(attempt); _changes.Writer.TryWrite(true); }
+            try
+            {
+                if (_memoryAttempts.Find(a => a.OperationId == operation.OperationId) is { } saved)
+                {
+                    if (saved.CertificateId != certificateId || saved.CompletedAt != now || saved.ProblemCode != problem)
+                        throw new InvalidDataException("Renewal attempt identity mismatch.");
+                    return;
+                }
+                _memoryAttempts.Add(attempt);
+                _changes.Writer.TryWrite(true);
+            }
             finally { _memoryGate.Release(); }
             return;
         }
@@ -81,9 +102,11 @@ internal sealed class CertificateRenewalAttemptRepository
         await using var command = connection.CreateCommand();
         command.CommandText = """
             INSERT INTO certificate_renewal_attempts(attempt_id,certificate_id,operation_id,started_at,completed_at,problem_code,retry_after,reached_retry_limit)
-            VALUES($id,$certificate,$operation,$started,$completed,$problem,$retryAfter,$limit);
+            VALUES($id,$certificate,$operation,$started,$completed,$problem,$retryAfter,$limit)
+            ON CONFLICT(attempt_id) DO NOTHING;
             """;
-        command.Parameters.AddWithValue("$id", Guid.NewGuid().ToString("D"));
+        // One terminal attempt per operation. The file checkpoint may survive a committed INSERT.
+        command.Parameters.AddWithValue("$id", operation.OperationId.ToString("D"));
         command.Parameters.AddWithValue("$certificate", certificateId.ToString("D"));
         command.Parameters.AddWithValue("$operation", operation.OperationId.ToString("D"));
         command.Parameters.AddWithValue("$started", (operation.StartedAt ?? now).ToString("O"));
@@ -91,7 +114,15 @@ internal sealed class CertificateRenewalAttemptRepository
         command.Parameters.AddWithValue("$problem", (object?)problem ?? DBNull.Value);
         command.Parameters.AddWithValue("$retryAfter", retryAfter?.ToString("O") ?? (object)DBNull.Value);
         command.Parameters.AddWithValue("$limit", reachedLimit);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        if (await command.ExecuteNonQueryAsync(cancellationToken) == 0)
+        {
+            command.CommandText = """
+                SELECT COUNT(*) FROM certificate_renewal_attempts WHERE attempt_id=$id AND certificate_id=$certificate
+                    AND operation_id=$operation AND started_at=$started AND completed_at=$completed AND problem_code IS $problem;
+                """;
+            if (await command.ExecuteScalarAsync(cancellationToken) is not 1L)
+                throw new InvalidDataException("Renewal attempt identity mismatch.");
+        }
         _changes.Writer.TryWrite(true);
     }
 
@@ -146,13 +177,13 @@ internal sealed class CertificateRenewalAttemptRepository
             failures++;
             retryAfter ??= attempt.RetryAfter;
         }
-        return new CertificateRenewalRetrySchedule(failures, retryAfter, failures >= _maximumAttempts);
+        return new CertificateRenewalRetrySchedule(failures, retryAfter, failures >= Policy.MaximumAttempts);
     }
 
-    private DateTimeOffset NextRetryAfter(DateTimeOffset now, int priorFailures)
+    private static DateTimeOffset NextRetryAfter(DateTimeOffset now, int priorFailures, int minutes)
     {
         var exponent = Math.Min(priorFailures, 10);
-        var delay = TimeSpan.FromTicks(_baseDelay.Ticks * (1L << exponent));
+        var delay = TimeSpan.FromMinutes(minutes * (1L << exponent));
         var jitter = TimeSpan.FromSeconds(Random.Shared.NextDouble() * Math.Min(delay.TotalSeconds * 0.2, 60));
         return now.Add(delay + jitter);
     }

@@ -109,17 +109,27 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
         var ids = new HashSet<Guid>();
         var keys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in records)
+        {
             if (item == null || item.OperationId == Guid.Empty || !ids.Add(item.OperationId) ||
                 string.IsNullOrWhiteSpace(item.IdempotencyKey) || !keys.Add(item.IdempotencyKey) ||
                 !Enum.IsDefined(item.State) || string.IsNullOrWhiteSpace(item.Kind) ||
                 (item.State is CertificateOperationState.Queued or CertificateOperationState.Running) != (item.CompletedAt == null))
                 throw new InvalidDataException("Ambiguous certificate operation history.");
+            if (item.PendingAttempt is { } policy)
+            {
+                policy.Validate();
+                if (item.Kind != "renew" || item.CertificateId == Guid.Empty || item.ProblemCode == InterruptedProblem ||
+                    item.State is not (CertificateOperationState.Succeeded or CertificateOperationState.Failed) ||
+                    item.State == CertificateOperationState.Failed && string.IsNullOrWhiteSpace(item.ProblemCode))
+                    throw new InvalidDataException("Invalid pending renewal attempt.");
+            }
+        }
         return records;
     }
 
     private static bool Pending(PersistedOperation item) =>
         item.State is CertificateOperationState.Queued or CertificateOperationState.Running ||
-        item.KestrelRecovery is { Completed: false } || item.Revocation is not null;
+        item.KestrelRecovery is { Completed: false } || item.Revocation is not null || item.PendingAttempt is not null;
 
     internal static IReadOnlyList<Guid> ReadPending(IHostEnvironment environment) =>
         ReadLedger(Path.Combine(environment.ContentRootPath, "data", "certificate-operations.json"))
@@ -533,6 +543,8 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
             var interrupted = problemCode == InterruptedProblem;
             var completed = operation with { State = state, Stage = interrupted ? "interrupted" : state.ToString().ToLowerInvariant(),
                 ProblemCode = problemCode, CompletedAt = DateTimeOffset.UtcNow,
+                PendingAttempt = operation.Kind == "renew" && !interrupted &&
+                    state is CertificateOperationState.Failed or CertificateOperationState.Succeeded ? _renewalAttempts.Policy : null,
                 Order = interrupted || state == CertificateOperationState.Cancelled ? operation.Order : null, Challenges = null, Revocation = null,
                 ProtectedOrderKey = interrupted ? operation.ProtectedOrderKey : null,
                 ProtectedRenewalBaseline = interrupted ? operation.ProtectedRenewalBaseline : null,
@@ -544,16 +556,37 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
                 if (completed.NginxRenewal is not null && _nginxRenewalsChanged.CurrentCount == 0) _nginxRenewalsChanged.Release();
                 _logger.LogInformation("Certificate operation completed. OperationId={OperationId} CertificateId={CertificateId} Kind={Kind} State={State} ProblemCode={ProblemCode}",
                     id, completed.CertificateId, completed.Kind, state, problemCode);
-                if (completed.Kind == "renew" && !interrupted)
-                {
-                    if (state == CertificateOperationState.Failed)
-                        await _certificates.UpdateRenewalOutcomeAsync(completed.CertificateId, null, problemCode, ct);
-                    await _renewalAttempts.RecordAsync(completed.ToDto(), ct);
-                }
+                if (completed.PendingAttempt is not null) await FlushAttemptsAsync(ct);
             }
-            catch { _operations[id] = operation; throw; }
+            catch
+            {
+                // A terminal file write may have committed. Never overwrite it with a stale running entry.
+                if (completed.PendingAttempt is not null) _ready = false;
+                else _operations[id] = operation;
+                throw;
+            }
         }
         finally { _gate.Release(); }
+    }
+
+    // Under _gate, finish only the local writes. The original CA action must never run on replay.
+    private async Task FlushAttemptsAsync(CancellationToken ct)
+    {
+        var pending = _operations.Values.Where(o => o.PendingAttempt is not null).OrderBy(o => o.CompletedAt).ToArray();
+        if (pending.Length == 0) return;
+        foreach (var op in pending)
+        {
+            if (op.State == CertificateOperationState.Failed)
+                await _certificates.UpdateRenewalOutcomeAsync(op.CertificateId, null, op.ProblemCode, ct);
+            await _renewalAttempts.RecordAsync(op.ToDto(), op.PendingAttempt!, ct);
+        }
+        foreach (var op in pending) _operations[op.OperationId] = op with { PendingAttempt = null };
+        try { await SaveLedgerAsync(ct); }
+        catch
+        {
+            foreach (var op in pending) _operations[op.OperationId] = op;
+            throw;
+        }
     }
 
     private async Task LoadAndRecoverAsync(CancellationToken ct)
@@ -587,6 +620,7 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
                 _byIdempotency[recovered.IdempotencyKey] = recovered.OperationId;
             }
             await SaveAsync(ct);
+            await FlushAttemptsAsync(ct);
         }
         catch (JsonException error) { throw new InvalidOperationException("Certificate operation ledger is invalid; its responsibility cannot be established.", error); }
     }
@@ -613,7 +647,8 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NginxRenewalCheckpoint? NginxRenewal = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ProtectedOrderKey = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ProtectedRenewalBaseline = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] KestrelRecoveryCheckpoint? KestrelRecovery = null)
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] KestrelRecoveryCheckpoint? KestrelRecovery = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RenewalAttemptPolicy? PendingAttempt = null)
     {
         public CertificateOperationDto ToDto() => new(OperationId, CertificateId, Kind, State, Stage, ProblemCode, StartedAt, CompletedAt);
     }

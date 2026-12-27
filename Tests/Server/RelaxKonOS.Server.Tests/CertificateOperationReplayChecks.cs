@@ -5,6 +5,8 @@ internal static class CertificateOperationReplayChecks
     internal static async Task RunAsync(string root)
     {
         Directory.CreateDirectory(root);
+        await VerifyAttemptRecoveryAsync(Path.Combine(root, "failed"), true);
+        await VerifyAttemptRecoveryAsync(Path.Combine(root, "success"), false);
         var environment = new TestHostEnvironment(root);
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Storage:Provider"] = "files" }).Build();
         var options = new CertificateOptions { StorageRoot = Path.Combine(root, "material"), ChallengeRoot = Path.Combine(root, "challenges") };
@@ -229,6 +231,80 @@ internal static class CertificateOperationReplayChecks
             _ => throw new InvalidOperationException("A later scan must not create another CA order."), default, default, automaticRenewal: true);
         TestAssert.Assert(cancelled.State == CertificateOperationState.Cancelled && nextScan == cancelled,
             "A later scan must retain the cancelled receipt with the original ACME order after restarting.");
+    }
+
+    private static async Task VerifyAttemptRecoveryAsync(string root, bool failure)
+    {
+        var data = Directory.CreateDirectory(Path.Combine(root, "data")).FullName;
+        var env = new TestHostEnvironment(root);
+        var path = Path.Combine(data, "certificate-operations.json");
+        var db = Path.Combine(root, "attempt.db");
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            { ["Storage:Provider"] = "sqlite", ["Storage:DatabasePath"] = db }).Build();
+        var options = new CertificateOptions { StorageRoot = Path.Combine(root, "material"), RenewalRetryMaxAttempts = 1 };
+        var certificates = new FileCertificateStore(env, options, new CertificateMetadataRepository(env, configuration));
+        var leases = new TestResidentBackgroundLeases();
+        CertificateOperationStore Open() => new(env, new HostOperationJournal(env, configuration), certificates,
+            new CertificateRenewalAttemptRepository(env, configuration, options), NullLogger<CertificateOperationStore>.Instance, leases);
+        var text = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = db }.ToString();
+        await RelaxKonOS.Server.Storage.Sqlite.HostGlobalMigrationRunner.MigrateAsync(text, default);
+        using var connection = new Microsoft.Data.Sqlite.SqliteConnection(text);
+        try
+        {
+            connection.Open();
+            using var sql = connection.CreateCommand();
+            sql.CommandText = """
+                CREATE TRIGGER interrupt BEFORE INSERT ON certificate_renewal_attempts
+                BEGIN SELECT RAISE(ABORT, 'interrupted attempt'); END;
+                """;
+            sql.ExecuteNonQuery();
+            var id = Guid.NewGuid();
+            var calls = 0;
+            Task<string> Action(CancellationToken _) { calls++; return Task.FromResult(failure ? "certificate.operation_failed" : ""); }
+            using var owner = Open();
+            await owner.StartAsync(default);
+            var started = await owner.StartAsync("test-attempt", id, "renew", "controller", Action, default, default);
+            for (var i = 0; i < 500 && Volatile.Read(ref leases.RecoveryRequired) == 0; i++) await Task.Delay(10);
+            TestAssert.Assert(leases.RecoveryRequired > 0 && CertificateOperationStore.ReadPending(env).Single() == started.OperationId &&
+                CertificateOperationStore.SettledRenewalsForPurge(path, out _) == null &&
+                !await CertificateOperationStore.CanRunOfflineAsync(env, configuration),
+                "Missing renewal attempt was not retained for startup recovery.");
+            try
+            {
+                await owner.StopAsync(default);
+                throw new InvalidOperationException("Missing attempt did not fault the operation owner.");
+            }
+            catch (Microsoft.Data.Sqlite.SqliteException error) when (error.SqliteExtendedErrorCode == 1811) { }
+            var pending = await File.ReadAllBytesAsync(path);
+            sql.CommandText = "DROP TRIGGER interrupt;";
+            sql.ExecuteNonQuery();
+            options.RenewalRetryMaxAttempts = 3;
+            for (var replay = 0; replay < 2; replay++)
+            {
+                // A second interruption can leave both the checkpoint and a committed attempt.
+                if (replay == 1) await File.WriteAllBytesAsync(path, pending);
+                using var reopened = Open();
+                await reopened.StartAsync(default);
+                var receipt = await reopened.StartAsync("test-attempt", id, "renew", "controller", Action, default, default);
+                var results = await new CertificateRenewalAttemptRepository(env, configuration, options).ReadOutcomesAsync(0, default);
+                var outcome = results.Single();
+                TestAssert.Assert(outcome.OperationId == started.OperationId && outcome.Failed == failure &&
+                    outcome.ReachedLimit == failure && receipt.OperationId == started.OperationId && calls == 1 &&
+                    CertificateOperationStore.ReadPending(env).Count == 0 &&
+                    CertificateOperationStore.SettledRenewalsForPurge(path, out _)?.Single() == started.OperationId &&
+                    await CertificateOperationStore.CanRunOfflineAsync(env, configuration),
+                    "Retry policy changed, operation repeated or attempt not settled.");
+                await reopened.StopAsync(default);
+            }
+        }
+        finally
+        {
+            connection.Close();
+            Microsoft.Data.Sqlite.SqliteConnection.ClearPool(connection);
+            using var reader = new Microsoft.Data.Sqlite.SqliteConnection(
+                new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(text) { Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly }.ToString());
+            Microsoft.Data.Sqlite.SqliteConnection.ClearPool(reader);
+        }
     }
 
     private static async Task VerifyHistoryAsync(string root, IHostEnvironment env, CertificateOperationDto queued, Guid certificate)

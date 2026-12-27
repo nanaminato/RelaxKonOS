@@ -3961,3 +3961,25 @@ Windows 11 Home 隔离虚拟机，WindowsSystem，`0.3.0-dev.stateless298`。机
 | alerts298-live.log | `fc0f59bb143c428b5b5b7e32e74773d1dab8722a11b83cb83385dfd0586cd7b2` |
 | alerts298-uninstall.log | `b4e186c40b818dfe9649b3b4e9b2c1afd2511eb4c1ace1169d18ef058c1e5e4b` |
 | alerts298-clean.log | `a2824e8d2fa8baea75da3f9ba482f718b6efc85ed071575f7dc2c62488d13b80` |
+
+<a id="renewal-attempt-299"></a>
+### 证书与事件中心 · 第 299 轮 Linux 系统版续期尝试中断 · 2026-12-28
+
+Ubuntu，LinuxSystem，`0.3.0-dev.stateless299`，linux-x64 Server ZIP 的 SHA-256 为 `8a1423fee4d31419eabd4e32e726ac02275f466ab186c962a1549745aa39657e`。Core 和独立执行器共用操作台账与重试记录，使用完整发布包，在与 297 轮相同的独立命名空间内解包运行。沿用测试 Helper、临时 PAM 账号、私有 CA 和回环网络。运行 [run-acme-live.sh](../../Tests/Server/RelaxKonOS.Server.Tests/run-acme-live.sh) 的 `renewal-attempt-recovery` 场景。
+
+- 首次签发后停止 Core。测试代理拒绝续期订单，测试数据库触发器单独保存写入见证并跳过尝试插入。观察到写入后强停专用离线进程，核对尝试表为空。已完成的离线扫描、写入见证与 `pendingAttempt` 所属操作均为 `74727cde-07e0-4a05-ad5c-d09d3d5470da`。
+- 移除故障，重试上限从 1 调至 3。Core 启动时补入唯一一笔达到原上限的失败，清除待写标记。登录后查到续期失败和重试耗尽两条告警。手工换证操作 `cd1b1d7d-e782-4942-95c5-ab4ad5457687` 完成，两条告警均解除。重启后无重复。Pebble 仅接受两笔订单，完成两次签发。
+- [本地回归](../../Tests/Server/RelaxKonOS.Server.Tests/CertificateOperationReplayChecks.cs)用 SQLite 拒绝插入，另模拟已提交尝试但待写标记仍在。成功和失败两种终态均验证原请求只执行一次、待写时禁止清空与离线接管、补齐后恢复准入。Ubuntu 已移除测试目录。此轮未验证物理断电、Windows 同一中断点、Linux 个人版或图形端。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| acme299-stage.log | `f707ad69f84c3e0570691ffe0ec24ac40b352c613ae4b78684eb2f6ff9246030` |
+| acme299-run.log | `bed3c6aaf4ef99cbc80c4156999341381c52e1ff326679f3c85f9cf397224871` |
+| acme299-clean.log | `35913c72b2ba8becff815f3f52360d802c533bab16abe919ead82c8de5387969` |
+| certificate-replay-299.log | `79c176cf88c1bb3d4161d5048b158512e5e59bfc0f8408a09a4c44b97c216918` |
+| certificate-binding-299.log | `5c22b162eec961d0478b38a27f5b1507a621aae1934c48ed868eca0f41299385` |
+| event-alerts-299.log | `c11f517bf5e509715989d9580c70f0ef9495ed1ffc08b4982f788e8171adc892` |
+| offline-renewal-299.log | `3d2075a4698ec1f73823172304f0750cc6aa97501a32a804391c4160951e7b62` |
+| p5-uninstall-299.log | `b0da0a24c2668b9a775c56ae2749a28871399eca5a4d65cfdba28dcb73a8c343` |
+| purge-ledger-cli-299.log | `46815c55f73c67673010d378517d66b9f7594ff80f5af472cb1669274fffbb4f` |
+| host-storage-299.log | `9fa4ae6632a2f3a9685e268b03aeeb0045a8562228d0d781357c2435512e4834` |
