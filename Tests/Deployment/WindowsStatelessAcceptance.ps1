@@ -459,6 +459,57 @@ function Read-GuardianScalar([string]$Relative, [string]$Sql) {
     } finally { $db.Dispose() }
 }
 
+function Assert-GuardianWorkloadRestart {
+    Import-AcceptanceSqlite
+    $id = [guid]::NewGuid().ToString('D')
+    $root = [Environment]::SystemDirectory
+    $job = @{
+        id=$id; name='Continuous'; runAs='SYSTEM'; runAsIdentity='S-1-5-18'
+        executablePath=(Join-Path $root 'ping.exe'); workingDirectory=$root
+        arguments=@('-n','90','127.0.0.1'); maxRestartAttempts=0; enabledOnBoot=$true
+    }
+    $journal = 'guardian\workload-runs.db'
+    $sql = "SELECT task||':'||generation||':'||run||':'||pid FROM supervisor,runs WHERE workload='$id' AND state='running' AND observed=executor"
+    $null = Invoke-GuardianCheck @{command='upsert';definition=$job}
+    $null = Invoke-GuardianCheck @{command='start';workloadId=$id}
+    $before = (Read-GuardianScalar $journal $sql).Split(':')
+    $child = Get-Process -Id ([int]$before[3])
+    if ($child.Path -ne $job.executablePath) { throw 'Unexpected child image.' }
+    $startTime = $child.StartTime
+    $until = [DateTime]::UtcNow.AddSeconds(12)
+    do {
+        $lines = (Invoke-GuardianCheck @{command='logs';workloadId=$id}).logs
+        if ($lines.Count) { break }
+        Start-Sleep -Milliseconds 250
+    } while ([DateTime]::UtcNow -lt $until)
+    if (-not $lines.Count) { throw 'Missing output before controller exit.' }
+    $controller = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'"
+    $expected = Join-Path $program ('guardian-service\' + (Read-Record).version + '\RelaxKonOS.Guardian.Agent.exe')
+    $agent = Get-Process -Id $controller.ProcessId
+    if ($controller.StartName -ne 'LocalSystem' -or $agent.Path -ne $expected -or
+        $controller.PathName -ne ('"' + $expected + '" --config "' + (Join-Path $data 'guardian\guardian.json') + '"')) {
+        throw 'Unexpected controller image.'
+    }
+    $agent.Kill()
+    if (-not $agent.WaitForExit(10000)) { throw 'Controller did not exit.' }
+    Start-Sleep -Seconds 2
+    if ((Get-Service -Name RelaxKonOSGuardian).Status -eq 'Stopped') { Start-Service -Name RelaxKonOSGuardian }
+    (Get-Service -Name RelaxKonOSGuardian).WaitForStatus('Running',[TimeSpan]::FromSeconds(30))
+    $null = Invoke-GuardianCheck @{command='start';workloadId=$id}
+    $after = (Read-GuardianScalar $journal $sql).Split(':')
+    $next = (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'").ProcessId
+    if ($next -eq $controller.ProcessId -or $after[0] -ne $before[0] -or [long]$after[1] -ne (1+[long]$before[1]) -or
+        $after[2] -ne $before[2] -or $after[3] -ne $before[3] -or $child.HasExited -or
+        (Get-Process -Id $child.Id).StartTime -ne $startTime) { throw 'Workload handoff failed.' }
+    $prior = (Invoke-GuardianCheck @{command='logs';workloadId=$id}).logs
+    Start-Sleep -Seconds 3
+    $latest = (Invoke-GuardianCheck @{command='logs';workloadId=$id}).logs
+    if ($latest.Count -le $prior.Count -or $latest[0].timestamp -ne $lines[0].timestamp) { throw 'Output did not survive handoff.' }
+    $null = Invoke-GuardianCheck @{command='delete';workloadId=$id}
+    if (-not $child.WaitForExit(10000)) { throw 'Original workload did not stop.' }
+    Write-Output "PASS Windows system controller hard exit $($agent.Id) to $next, task $($before[0]), generations $($before[1]) to $($after[1]), retained PID $($child.Id), continuous logs and delete"
+}
+
 function Assert-GuardianEventRestart {
     Import-AcceptanceSqlite
     $id = [guid]::NewGuid().ToString('D')
@@ -812,6 +863,7 @@ if (-not $personal) {
         arguments=@('/user'); environment=@{}; timeoutSeconds=15; runAs='SYSTEM'; runAsIdentity='S-1-5-18'
     }
     $scriptReceipt = Test-GuardianScriptRestart $scriptJob
+    Assert-GuardianWorkloadRestart
     Assert-GuardianEventRestart
     Assert-IndependentGuardian $false
     Assert-IndependentGuardian $true

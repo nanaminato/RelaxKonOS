@@ -1,4 +1,5 @@
 using System.IO.Pipes;
+using GuardianRuntime = RelaxKonOS.Guardian.Agent;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -453,6 +454,54 @@ public static class GuardianReadChecks
                 var persisted = JsonSerializer.Deserialize<ProcessDefinitionDto[]>(await File.ReadAllTextAsync(Path.Combine(root, "workloads.json")), RelaxKonOsJsonOptions.Default)!;
                 Check(persisted.Length == 1 && JsonSerializer.Serialize(persisted[0], RelaxKonOsJsonOptions.Default) == JsonSerializer.Serialize(receipt, RelaxKonOsJsonOptions.Default),
                     "Actual Agent persisted definition matches the receipt");
+
+                // A second controller takes the lease in the same test process. The
+                // executor fence must reject even a stale writer still holding the handle.
+                var lease = new GuardianRuntime.GuardianControllerLease(ownership);
+                var first = new GuardianRuntime.WorkloadJournal(options, lease);
+                var definitions = new Dictionary<string, ProcessDefinitionDto> { [receipt.Id] = receipt };
+                var ct = CancellationToken.None;
+                await first.TakeOverAsync(definitions, ct);
+                var pending = first.Reserve(receipt, 0);
+                var next = new GuardianRuntime.WorkloadJournal(options, lease);
+                await next.TakeOverAsync(definitions, ct);
+                Check(next.Read(receipt) == null, "Pending launch permission is revoked on takeover");
+                try
+                {
+                    first.RequestStop(pending.Run);
+                    throw new InvalidOperationException("Obsolete controller still has authority.");
+                }
+                catch (InvalidDataException) { Check(true, "Obsolete controller cannot send a stop"); }
+                var live = next.Reserve(receipt, 1);
+                using (var db = GuardianRuntime.WorkloadJournal.Open(root))
+                using (var mark = db.CreateCommand())
+                {
+                    mark.CommandText = "UPDATE runs SET state='starting' WHERE run=$run";
+                    mark.Parameters.AddWithValue("$run", live.Run);
+                    Check(mark.ExecuteNonQuery() == 1, "Prepared an interrupted launch after authorization");
+                }
+                var changed = new GuardianRuntime.WorkloadJournal(options, lease);
+                try
+                {
+                    await changed.TakeOverAsync(new Dictionary<string, ProcessDefinitionDto>
+                        { [receipt.Id] = receipt with { Arguments = ["changed"] } }, ct);
+                    throw new InvalidOperationException("Changed command accepted.");
+                }
+                catch (InvalidDataException)
+                {
+                    Check(next.Read(receipt)?.Run == live.Run, "Unmatched execution intent rolls back controller transfer");
+                }
+                var uncertain = new GuardianRuntime.WorkloadSupervisor(options, new GuardianRuntime.GuardianEventJournal(root), lease);
+                await uncertain.RestoreEnabledWorkloadsAsync(ct);
+                foreach (var command in new[] { "start", "restart", "delete" })
+                {
+                    var refused = await uncertain.HandleAsync(new GuardianAgentRequest("test-secret", command, receipt.Id), ct);
+                    Check(!refused.Success && refused.ProblemCode == "guardian.workload_unverified",
+                        $"Unacknowledged launch blocks {command}");
+                }
+                Check(!(await uncertain.HandleAsync(new GuardianAgentRequest("test-secret", "upsert", Definition: receipt), ct)).Success &&
+                    (await uncertain.HandleAsync(new GuardianAgentRequest("test-secret", "list"), ct)).Workloads is
+                        [{ ActualState: "Failed", ProcessId: null }], "Unknown run remains visible and cannot be replaced");
             }
             finally { Directory.Delete(root, recursive: true); }
         }

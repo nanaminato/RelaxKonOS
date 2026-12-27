@@ -369,12 +369,45 @@ def observer():
                           "FROM source JOIN observer ON instance=observer.source").fetchone()
 prior = observer()
 assert prior[0] == uuid.UUID(first_event["source"]).hex and prior[4:] == (2,2,2)
+def controller():
+    path = independent/"state/workload-runs.db"
+    with sqlite3.connect(path.as_uri()+"?mode=ro", uri=True) as db:
+        return db.execute("SELECT task,executor,previous,generation,run,pid FROM supervisor,runs "
+                          "WHERE workload='continuous' AND state='running' AND executor=observed").fetchone()
+def entries():
+    return request("logs", workloadId="continuous")["logs"]
+request("upsert", definition=dict(id="continuous", name="Continuous", enabledOnBoot=True,
+    arguments=["-u","-c",'import time,os; [(print("probe-output",os.getpid(),i,"token=private-marker"),time.sleep(.2)) for i in range(450)]'],**launch))
+request("start", workloadId="continuous")
+wait_for(lambda: len(entries()) >= 2)
+before = controller()
+child = before[5]
+birth = pathlib.Path(f"/proc/{child}/stat").read_text().split()[21]
+first_line = entries()[0]
+assert "private-marker" not in first_line["message"] and "probe-output" in first_line["message"]
+assert b"probe-output" not in (independent/"state/workload-runs.db").read_bytes()
 old_agent = agent
+assert pid("guardian") == agent and executable(agent).samefile(independent/"program/RelaxKonOS.Guardian.Agent")
+assert pathlib.Path(f"/proc/{agent}/cwd").samefile(independent)
+os.kill(agent,signal.SIGKILL)
+wait_for(lambda: not pathlib.Path(f"/proc/{agent}").exists())
 subprocess.run([engine,"stop"],check=True)
 subprocess.run([engine,"start"],check=True)
 wait_for(lambda: subprocess.run([engine,"status"],stdout=subprocess.DEVNULL).returncode==0)
 agent = pid("guardian")
 assert agent != old_agent and executable(agent).samefile(independent/"program/RelaxKonOS.Guardian.Agent")
+request("start",workloadId="continuous")
+after = controller()
+assert after[0] == before[0] and after[1] != before[1] and after[2] == before[1]
+assert after[3] == before[3]+1 and after[4:] == before[4:]
+assert pathlib.Path(f"/proc/{child}/stat").read_text().split()[21] == birth
+count = len(entries())
+wait_for(lambda: len(entries()) > count)
+assert entries()[0] == first_line
+request("delete",workloadId="continuous")
+wait_for(lambda: not pathlib.Path(f"/proc/{child}").exists())
+print("PASS LinuxUser controller SIGKILL, continuous PID and logs, redacted encrypted output, delete",
+      before[0],before[3],after[3],child,birth,flush=True)
 assert not batch()["items"] and batch()["acknowledgedThrough"] == 2
 current = observer()
 assert current[0] == prior[0] and current[1] != prior[1] and current[2] == prior[1]

@@ -636,6 +636,60 @@ def check_script_takeover():
 
 check_script_takeover()
 
+def check_workload_takeover():
+    global agent
+    unit = "relaxkonos-guardian.service"
+    path = home/"handoff-pids"
+    assert not path.exists()
+    script = ('import os,time; f=open("handoff-pids","a"); print(os.getpid(),file=f,flush=True); '
+              '[(print(os.getpid(),i,flush=True),time.sleep(.2)) for i in range(450)]')
+    key = "controller-handoff"
+    request("upsert", definition=dict(id=key, name="Controller", enabledOnBoot=True,
+            maxRestartAttempts=2, arguments=["-c", script], **launch))
+
+    def snapshot():
+        with sqlite3.connect((guardian/"workload-runs.db").as_uri()+"?mode=ro", uri=True) as db:
+            return db.execute("SELECT task,executor,previous,generation,run,pid FROM supervisor,runs "
+                              "WHERE workload=? AND state='running' AND executor=observed", (key,)).fetchone()
+
+    def reported():
+        for _ in range(140):
+            if snapshot() and request("logs", workloadId=key)["logs"]:
+                return snapshot()
+            time.sleep(.1)
+        raise AssertionError("No authenticated running workload after service restart")
+
+    request("start", workloadId=key)
+    prior = reported()
+    assert len(path.read_text().splitlines()) == 1
+    for crash in (False, True):
+        previous = agent
+        assert pid("guardian") == agent and Path(f"/proc/{agent}/exe").samefile(guardian/"program/RelaxKonOS.Guardian.Agent")
+        if crash:
+            subprocess.run(["systemctl","kill","--kill-who=main","--signal=SIGKILL",unit],check=True,timeout=15)
+        else:
+            subprocess.run(["systemctl","restart",unit],check=True,timeout=45)
+        for _ in range(200):
+            agent = pid("guardian")
+            if agent and agent != previous: break
+            time.sleep(.1)
+        assert agent and agent != previous and pid("server") == core
+        current = reported()
+        assert current[0] == prior[0] and current[2] == prior[1] and current[3] == prior[3]+1
+        request("start",workloadId=key)
+        time.sleep(1)
+        assert snapshot() == current
+        launches = [int(line) for line in path.read_text().splitlines()]
+        assert len(launches) == (2 if not crash or prior[4] == current[4] else 3)
+        assert [p for p in launches if Path(f"/proc/{p}/exe").exists()] == [launches[-1]]
+        print("PASS LinuxSystem controller", "SIGKILL" if crash else "restart", previous, agent,
+              prior[0], prior[3], current[3], "same run", prior[4] == current[4], "children", launches, flush=True)
+        prior = current
+    request("delete",workloadId=key)
+    assert not snapshot() and not Path(f"/proc/{launches[-1]}/exe").exists()
+
+check_workload_takeover()
+
 def check_event_takeover():
     global agent, core
     db_path = guardian/'workload-events.db'

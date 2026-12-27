@@ -3211,3 +3211,33 @@ Windows 系统版验证的是服务同身份的本地 IPC、正常重启和脱�
 | guardian267-preview-client4.log | `e6957b2a99171dd36d32de21df16f3077b5e20f7d53d91d4d0be088b1ebf2f24` |
 | guardian267-preview-ubuntu1.log | `823f99178966e5df2a407db3cb76bd3299342aad4fbdb741dacbc10db3e1004f` |
 | guardian267-preview-packages.log | `8787d060f9e8215d3a99fa90eef514420184fc3991dfeb5cff6c76674f9d752d` |
+
+### Guardian 长期负载 · 268 版控制器交接 · 2026-12-27
+
+[生产变更 88339a7a5](../../RelaxKonOS.Guardian.Agent/WorkloadJournal.cs) 涉及独立 Agent 入口、子进程、服务生命周期、交接事务及卸载后的目录，使用整套 Server 安装包验证。Linux x64 包 SHA-256 为 `d75294cdc67326aa98386588e546fdb8c048ee7e7badbfda9f49b86d12564c4e`，Windows x64 为 `7bdac8bbfff7ef6319aece686303358d00e91aa07ab78fe4f5ff156a5f6d825d`。预览变更 a4deb2387 单独在客户端检查。
+
+| 模式 | 证据 | 判定 |
+| --- | --- | --- |
+| Linux 个人版 | [普通账号临时 HOME](../../Tests/Deployment/linux_user_stateless_acceptance.sh) 在执行真实登录、201 次脚本完成及平台卸载接回后，强停 Agent，再调用安装引擎 stop 和 start。任务 `55494da4450a43439976b4eecc1c7306` 从第 1 代换至第 2 代。托管进程的应答指向新控制器，同一运行号、PID 1521145 和启动时刻 9068550 不变。旧日志可读并有新增行，测试敏感字段被遮盖，库文件中找不到测试输出原文，删除后原进程退出。 | 通过。保留和清空重装均验证同一独立进程继续执行，8 次 PAM 登录。 |
+| Linux 系统版 | [Ubuntu 隔离 systemd](../../Tests/Deployment/linux_system_guardian_live.py) 第一轮验证 Core 停服、三轮监护周期及两种独立卸载接回。第二轮增加控制器退出检查。任务 `c13bf3f0f3fc4fb4ae3251abbee017bb` 正常重启时控制器 5542 → 5582，代次 3 → 4。只向服务主进程发送 SIGKILL 后，控制器 5582 → 5669，代次 4 → 5。实际普通用户子进程依次为 5574、5613、5700。两次均换了运行号，核对时仅最后一次启动的实例存活，重复启动未再换号，删除后退出。 | 单实例恢复通过。服务重启时原 PID 未保持。独立保留重装两条路径均能接回运行中的负载，宿主原服务 PID 未变。 |
+| Windows 系统版 | [Windows 11 家庭版隔离虚拟机](../../Tests/Deployment/WindowsStatelessAcceptance.ps1) 核对服务账户、路径和进程后强停控制器 8980，新控制器 6596 接回任务 `04fb9d73009347d4b18e33df3cedeea9`，第 2 代换至第 3 代。原 ping 进程 2512 的创建时间不变，同一运行号，日志保留首条并继续增加。再次启动没有重复执行。删除后原进程退出。Core 离线时观察者从第 3 代切换至第 4 代，回放后只有一条已恢复事件。 | 通过。保留和清空重装均接回独立 Agent 和脚本回执。最终无测试服务、进程、部署目录和暂存包。 |
+| Windows 个人版 | 不提供 Guardian。独立负载交接不适用。 | 专属 Helper 的整机卸载重装仍待桌面确认 UAC。 |
+
+[隔离进程与账本回归](../../Tests/Server/RelaxKonOS.Server.Tests/GuardianReadChecks.cs) 在本机临时目录启动 Agent 和真实进程，强停控制器并检查创建时间、日志、再次启动和删除。另有 32 项读写及拒绝检查，覆盖撤销未领取启动许可、旧控制器拒写、参数变化导致事务回滚，以及已领取却没有执行结果时阻止启动、重启、覆盖和删除。桌面卸载预览、Windows PowerShell 探针、四模式引擎摘要和 Ubuntu 普通用户 25 项检查通过。预览只取文件元数据。没有交互点击验收或整机断电证据。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| guardian268-live3.log | `10dbf6fada8a40a362cd64049f51bccc3f3c1afd48d70bd947bd6a24138bbf42` |
+| guardian268-refusals1.log | `927a4a04ec35708f6b31f7df412f7e5a22c83940affaa04d03a6d60fa4da8e85` |
+| guardian268-a-observations-only.log | `d99c6277ad93fcc5f9ecabd2ead5424d97e0c80186d9c5c561e2f49f021096c9` |
+| guardian268-a-event-alerts-only.log | `f1c68683cdc954208a8e17b37b3c00d17f109c1f2d0bafaec672ac2a45fc5414` |
+| guardian268-a-guardian-monitor-live.log | `e2925f67ba382abfd160fda3a90243775a15bcfd7f1d8de4d9d891ff30766e0e` |
+| guardian268-b-p5-uninstall-only.log | `b0da0a24c2668b9a775c56ae2749a28871399eca5a4d65cfdba28dcb73a8c343` |
+| guardian268-b-logs-timeline-only.log | `0aab7ab06505b34500208d35914e15c95ded758a2476113981dfb0fcda8c7a85` |
+| guardian268-user268a.log | `e177ef5d633a5765d961c3c94f12aa6b233a4910f18145ce53edc39b0aebbb2f` |
+| guardian268-system268a.log | `216a34cd045a7080a7c281d202584f63c6616c041a3e580b6d47b13ee041ab87` |
+| guardian268-system268b.log | `f5bff7d8fbf9851977a65d7f103c66cf4bdd6c215998092d975f9eeac6c348ad` |
+| guardian268-win-system1.log | `0720995dac5dd0b528a19a9665484b2b96e356553af40c5a180eeba4bc508406` |
+| guardian268-win-clean.log | `1dd508f9a6ec2dfdbd86f298846b704e1461ab2a0ba1848d53cf4fc1fec3c49c` |
+| guardian268-preview-client1.log | `58311d0268c08877f72d185150feaeb28dbc49b4d97186f51b30a50994661f93` |
+| guardian268-preview-ubuntu1.log | `aa6fbe9dc27792181619edf52e1ba983d9e7a039e0175f06ae9805538bb627d4` |
