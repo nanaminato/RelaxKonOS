@@ -216,7 +216,7 @@ http {
         Invoke-FixtureRequest $endpoint (New-Review $rules.First) 409
         if ([IO.File]::ReadAllText($config) -cne $renamed) { throw 'Second edit changed configuration.' }
         Write-Output "PASS Helper restart $before to $after, Core $initialPid, pending lookup, replay and competing edit blocked"
-        if ($ConfirmNativePurgeAndReinstall -and $Decision -eq 'candidate') {
+        if (!$Online -and $ConfirmNativePurgeAndReinstall -and $Decision -eq 'candidate') {
             Test-PendingReinstall $id $helperPath
             return
         }
@@ -229,6 +229,17 @@ http {
         }
         & $helperPath --nginx-reconcile $id $wrong
         if ($LASTEXITCODE -ne 78 -or !(Test-Path "$recovery\pending")) { throw 'Mismatched decision allowed.' }
+        if ($Online) {
+            $worker = Get-DirectWorker
+            Assert-LiveRoutes $rules.Second $rules.Port
+            $probe = "$homePath\site\relaxkonos-probe"
+            try {
+                [IO.File]::WriteAllText($probe,'unexpected')
+                & $helperPath --nginx-reconcile $id $Decision
+                if ($LASTEXITCODE -ne 78 -or !(Test-Path "$recovery\pending")) { throw 'Live mismatch allowed.' }
+            } finally { [IO.File]::WriteAllText($probe,'site') }
+            Write-Output "PASS live response mismatch blocked local confirmation of $id"
+        }
         foreach ($pass in 1,2) {
             & $helperPath --nginx-reconcile $id $Decision
             if ($LASTEXITCODE -or (Test-Path "$recovery\pending")) { throw 'Local verification failed.' }
@@ -237,10 +248,18 @@ http {
         $again = Invoke-FixtureRequest $endpoint $request
         if ($final.operationId -ne $id -or $final.outcome -ne "reconciled$Decision" -or
             ($again | ConvertTo-Json) -cne ($final | ConvertTo-Json) -or !$final.validationPassed -or
-            $null -ne $final.reloadConfirmed -or $null -ne $final.probePassed -or
+            $null -ne $final.reloadConfirmed -or
             [IO.File]::ReadAllText($config) -cne $expected -or (Get-Acl -LiteralPath $config).Sddl -cne $rights -or
-            (Get-Service nginx).Status -ne 'Stopped') { throw 'Unexpected reconciliation receipt.' }
-        Write-Output "PASS Windows $($final.outcome) $id, mismatch denied, idempotent CLI and API replay, unchanged ACL and stopped service"
+            ($Online -and ($final.probePassed -ne $true -or (Get-DirectWorker) -ne $worker)) -or
+            (!$Online -and ($null -ne $final.probePassed -or (Get-Service nginx).Status -ne 'Stopped'))) {
+            throw 'Unexpected reconciliation receipt.'
+        }
+        if ($Online) {
+            Assert-LiveRoutes $rules.Second $rules.Port
+            Write-Output "PASS online $($final.outcome) $id, worker=$worker unchanged, CLI and API replay, live proof without reload claim"
+        } else {
+            Write-Output "PASS Windows $($final.outcome) $id, mismatch denied, idempotent CLI and API replay, unchanged ACL and stopped service"
+        }
     }
     $running = $null
     $savedConfig = [IO.File]::ReadAllBytes($config)
@@ -324,6 +343,10 @@ http {
             } finally { [IO.File]::WriteAllText("$homePath\site\relaxkonos-probe",'site') }
             if ([IO.File]::ReadAllText($config) -cne $original) { throw 'Unexpected change after drift.' }
             Write-Output 'PASS online worker replacement and HTTP response drift both invalidated review'
+            if ($ExerciseNativeNginxRecovery) {
+                Test-InterruptedEdit candidate
+                Confirm-LiveEdit (New-Review $rules.First) $original $rules.First $rules.Port
+            }
             Confirm-LiveEdit (New-Review $rules.Second) $renamed $rules.Second $rules.Port
             Confirm-LiveEdit (New-Review '' 18281) $move $rules.Second $rules.AlternatePort
             return
