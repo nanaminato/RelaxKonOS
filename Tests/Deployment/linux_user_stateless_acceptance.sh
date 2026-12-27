@@ -87,8 +87,8 @@ PY
     export "${binding}Username=$(id -un)" "${binding}SubjectId=$subject_id" "${binding}KeyFile=$work/recovery.key"
     (umask 077; head -c 32 /dev/urandom > "$work/recovery.key")
 fi
-ApplicationDeployments__RootDirectory=data/custom/history install_candidate
-unset ApplicationDeployments__RootDirectory
+ApplicationDeployments__RootDirectory=data/custom/history BackupRecovery__RootDirectory=data/custom/backups install_candidate
+unset ApplicationDeployments__RootDirectory BackupRecovery__RootDirectory
 if [[ $receive == true || ${4:-} == --send-bookmarks ]]; then
     phase=transfer
     [[ $4 != --send-bookmarks ]] || phase=send
@@ -581,7 +581,8 @@ custom="$state/server/custom/history"
 python3 -I - "$state/server/relaxkonos.db" <<'PY'
 import sqlite3, sys
 db = sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True)
-assert db.execute("SELECT relative_path FROM application_deployment_roots").fetchall() == [('server/custom/history',)]
+assert db.execute("SELECT relative_path FROM application_deployment_roots ORDER BY relative_path").fetchall() == [
+    ('server/custom/backups',), ('server/custom/history',)]
 db.close()
 PY
 mkdir -p "$custom"
@@ -590,8 +591,21 @@ if "$engine" uninstall --delete-data --confirm-delete-data; then exit 1; else te
 "$engine" status
 [[ $(cat "$custom/catalog.json") == fixture ]]
 rm -- "$custom/catalog.json"
-rmdir "$custom" "$state/server/custom"
+rmdir "$custom"
 echo "PASS user host registered custom deployment root and blocked purge without ambient configuration"
+pid=$(cat "$state/run/server.pid")
+for backup in "$state/server/custom/backups" "$state/server/backup-recovery"; do
+    mkdir -p "$backup"
+    ( set -C; printf 'fixture' > "$backup/manifests.json" )
+    if "$engine" uninstall --delete-data --confirm-delete-data 2>"$work/refusal"; then exit 1; else test "$?" = 66; fi
+    grep -Fx 'purge-blocked retained=application-deployments.state. Data was preserved.' "$work/refusal"
+    "$engine" status
+    [[ $(cat "$backup/manifests.json") == fixture && $(cat "$state/run/server.pid") == "$pid" ]]
+    rm -- "$backup/manifests.json"
+    rmdir "$backup"
+done
+rmdir "$state/server/custom"
+echo "PASS default and previous backup roots independently blocked user purge before shutdown"
 deployments="$state/server/application-deployments"
 mkdir "$deployments"
 ( set -C; printf 'fixture\n' > "$deployments/catalog.json" )

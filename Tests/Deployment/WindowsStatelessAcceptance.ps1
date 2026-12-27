@@ -978,6 +978,15 @@ if ($ExerciseBusinessDataRetention) {
     [IO.File]::Delete($catalog)
     [IO.Directory]::Delete($directory, $false)
     Write-Output "PASS $Mode retained deployment catalog alone blocked purge before shutdown"
+    $directory = Join-Path $data 'server\backup-recovery'
+    New-Item -ItemType Directory -Path $directory -ErrorAction Stop | Out-Null
+    $manifest = Join-Path $directory 'manifests.json'
+    [IO.File]::WriteAllText($manifest, $subscriptionId)
+    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} 'purge-blocked retained=application-deployments.state. Data was preserved.'
+    if ([IO.File]::ReadAllText($manifest) -cne $subscriptionId) { throw 'Backup fixture changed.' }
+    [IO.File]::Delete($manifest)
+    [IO.Directory]::Delete($directory, $false)
+    Write-Output "PASS $Mode retained backup manifest alone blocked purge before shutdown"
     Write-Output "PASS $Mode bookmark survived program removal and reinstall, removed only the verified fixture"
 }
 if ($ExerciseLatePurgeRefusal) {

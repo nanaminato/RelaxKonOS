@@ -352,18 +352,23 @@ def verify_custom_deployment_root():
             time.sleep(.15)
         raise AssertionError('Deployment storage restart timeout')
 
+    settings = directory/'deployment-root.env'
+    with settings.open('x') as stream:
+        stream.write('ApplicationDeployments__RootDirectory=data/custom/history\n'
+                     'BackupRecovery__RootDirectory=data/custom/backups\n')
     with override.open('x') as stream:
-        stream.write('[Service]\nEnvironment=ApplicationDeployments__RootDirectory=data/custom/history\n')
+        stream.write(f'[Service]\nEnvironmentFile={settings}\n')
     try:
         restart()
         db = sqlite3.connect('file:/var/lib/relaxkonos/server/relaxkonos.db?mode=ro', uri=True)
         try:
-            assert db.execute('SELECT relative_path FROM application_deployment_roots').fetchall() == [
-                ('server/custom/history',)]
+            assert db.execute('SELECT relative_path FROM application_deployment_roots ORDER BY relative_path').fetchall() == [
+                ('server/custom/backups',), ('server/custom/history',)]
         finally:
             db.close()
     finally:
         override.unlink()
+        settings.unlink()
         restart()
     root = data/'server/custom/history'
     root.mkdir(parents=True, exist_ok=True)
@@ -376,8 +381,22 @@ def verify_custom_deployment_root():
     assert catalog.read_bytes() == b'fixture'
     catalog.unlink()
     root.rmdir()
-    root.parent.rmdir()
     print('PASS Core registered custom deployment root, retained after config reset, rejected purge before stop')
+    for backup in (data/'server/custom/backups', data/'server/backup-recovery'):
+        objects = backup/'objects'
+        objects.mkdir(parents=True)
+        fixture = objects/'private.rkbr'
+        with fixture.open('xb') as stream:
+            stream.write(b'fixture')
+        denial = remove('--remove-data', '--keep-guardian', expect=66)
+        assert 'purge-blocked retained=application-deployments.state. Data was preserved.' in denial.splitlines()
+        assert pid('server') == running and pid('guardian') == previous_guardian and not marker.exists()
+        assert fixture.read_bytes() == b'fixture'
+        fixture.unlink()
+        objects.rmdir()
+        backup.rmdir()
+    root.parent.rmdir()
+    print('PASS default and previous backup roots independently blocked purge before Core and Guardian shutdown')
 
 
 verify_custom_deployment_root()

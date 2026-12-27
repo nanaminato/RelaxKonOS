@@ -3852,3 +3852,27 @@ Android 代理和订阅相关单元测试 103 项通过。记录不包含转交�
 | android293-apps.log | `150c04fcff3e5bd0c323a7dfd1ed179b1a9ac7c0d6726e8e95ef4ad84c2143a7` |
 | transfer293-flow1.log | `d53f082a0ca4941a1bc1fa123519a98f2287cc0acf52c1d00f68c458ae314b81` |
 | transfer293-cleanup.log | `8ba76eb9c19c96ef4301ab4babbbdd875fa5cce72c34874807c006d69c9991d4` |
+
+<a id="backup-purge-294"></a>
+### 应用部署与定义备份 · 第 294 轮平台清空保护 · 2026-12-28
+
+生产提交 `e277c1b2c`。这次修改了 Core 的 SQLite 启动登记与卸载器离线调用的 `check-data-purge`。需要验证安装器建立的数据链接、停服前检查和重新安装，因此使用完整的 `0.3.0-dev.stateless294` Server 包。Linux x64 包 SHA-256 为 `90e85d1ffb84b864eb5d6ea7591cd0d9741401c8a3713df47e5b9d75f9eee78c`，Windows x64 为 `8d9477e1abbce27b79cace2a537888fde2815145eedc57a4be9c2dd14ca15d7a`。
+
+| 模式 | 实测结果 |
+| --- | --- |
+| WindowsSystem | Windows 11 Home 虚拟机，回环安装，Guardian 关闭。[验收脚本](../../Tests/Deployment/WindowsDeploymentRootAcceptance.ps1)同时配置部署与备份目录，重启恢复默认配置。默认和旧备份目录分别只留一份测试清单，CLI 退出 66，正式卸载器在停服前拒绝清空。Core 8220、Helper 2044 和文件摘要保持。另以部署目录执行保留卸载 `uplan-2fcc94fd968d45eab90a2731c4bcfe38`，重装身份相同，仍拒绝清空。移走样本后清空 `uplan-9d2c4f44f1ad417681a0e25c93acaf9f` 成功，复核无安装及暂存残留。 |
+| LinuxUser | Ubuntu 临时 XDG 根，Guardian 关闭。[个人版脚本](../../Tests/Deployment/linux_user_stateless_acceptance.sh)核对两条登记，撤销环境变量后分别放入单个测试清单。卸载器退出 66，原 PID、文件内容及运行状态保持。移走样本后完成保留、清空、重装及六次 PAM 验证。 |
+| LinuxSystem | Ubuntu 隔离 systemd 启动。[系统版脚本](../../Tests/Deployment/linux_system_guardian_live.py)用第二份 EnvironmentFile 覆盖安装配置，核对两条登记后撤销覆盖并重启。默认和旧备份目录各以单个对象文件分别阻止清空，退出 66，Core 与 Guardian 进程未变，文件内容保持。最终清空 `uplan-3091efb86e374e3ba2c42beec41baf82` 成功，宿主受检服务 PID 保持。 |
+| WindowsPersonal | 已将默认备份目录用例加入[个人版共用脚本](../../Tests/Deployment/WindowsStatelessAcceptance.ps1)。本轮未运行，仍需桌面确认专属 Helper 的 UAC。 |
+
+三种实机模式均核对保留项 `application-deployments.state`。实机用的是目录和文件样本。另在本地运行 `--purge-ledger-cli-only`，生产对象存储写出加密定义，独立 CLI 无需恢复密钥即拒绝清空，再由对象存储校验并读回原文。`--host-storage-only`、`--p5-uninstall-only` 通过。这里未验证实机完整备份恢复流程，也不能追溯升级前已撤销且没有登记的自定义位置。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| storage294.log | `b4f03db2da7457a1a431f597f2ba1e3ba36322470575ef64efa50158efa14d40` |
+| uninstall294.log | `b0da0a24c2668b9a775c56ae2749a28871399eca5a4d65cfdba28dcb73a8c343` |
+| cli294.log | `378654ec7f12de2b4b79b7ca2a14fd92ae1eea02e5a205b919f8c7a5b85db244` |
+| purge294-win.log | `66f6766c70b2fae5536ad051dc4363d86095326485670759caa4468d5226b35c` |
+| purge294-cleanup.log | `a2824e8d2fa8baea75da3f9ba482f718b6efc85ed071575f7dc2c62488d13b80` |
+| purge294-system.log | `3e4962562a129c26729a4f9aeb8de7f87eea2aa4687d8c854b37d6613ce0f938` |
+| purge294-user.log | `74da2e13dad165df688832cca6a941bc168110452bd1c2fcdd92e0d1fccaaba6` |

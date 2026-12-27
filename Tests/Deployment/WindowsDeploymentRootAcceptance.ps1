@@ -62,13 +62,13 @@ Assert-PlainDirectory $data
 Assert-PlainDirectory $dir
 Assert-Review $true
 $helper = Get-ServiceProcess 'RelaxKonOSPrivilegedHelper'
-$value = 'ApplicationDeployments__RootDirectory=data/custom/history'
-New-ItemProperty -LiteralPath $key -Name Environment -PropertyType MultiString -Value @($value) | Out-Null
+$values = @('ApplicationDeployments__RootDirectory=data/custom/history','BackupRecovery__RootDirectory=data/custom/backups')
+New-ItemProperty -LiteralPath $key -Name Environment -PropertyType MultiString -Value $values | Out-Null
 try {
     Restart-TestCore
 } finally {
     $current = @((Get-Item -LiteralPath $key).GetValue('Environment'))
-    if ($current.Count -ne 1 -or $current[0] -cne $value) { throw 'Service settings changed.' }
+    if ($current.Count -ne 2 -or $current[0] -cne $values[0] -or $current[1] -cne $values[1]) { throw 'Service settings changed.' }
     Remove-ItemProperty -LiteralPath $key -Name Environment
     Restart-TestCore
 }
@@ -78,19 +78,34 @@ foreach ($path in $base,$root) {
     if (!(Test-Path -LiteralPath $path)) { New-Item -ItemType Directory -Path $path | Out-Null }
     Assert-PlainDirectory $path
 }
-$catalog = Join-Path $root 'catalog.json'
-$file = [IO.File]::Open($catalog, 'CreateNew', 'Write', 'None')
-try { $file.Write([Text.Encoding]::UTF8.GetBytes('fixture')) } finally { $file.Dispose() }
-$hash = (Get-FileHash $catalog).Hash
-Assert-Review $false
-try {
-    & "$Bundle\deployment\bootstrap\Uninstall-RelaxKonOS.ps1" -Mode windowsSystem -NonInteractive -Language en-US -ExpectedInstallationId $ExpectedInstallationId -RemoveData -ConfirmRemoveData
-    throw 'Purge accepted retained business data.'
-} catch {
-    if ($_.Exception.Message -cne 'purge-blocked retained=application-deployments.state. Data was preserved.') { throw }
+function Assert-RetainedFixture([string]$fixture) {
+    $file = [IO.File]::Open($fixture, 'CreateNew', 'Write', 'None')
+    try { $file.Write([Text.Encoding]::UTF8.GetBytes('fixture')) } finally { $file.Dispose() }
+    $hash = (Get-FileHash $fixture).Hash
+    Assert-Review $false
+    try {
+        & "$Bundle\deployment\bootstrap\Uninstall-RelaxKonOS.ps1" -Mode windowsSystem -NonInteractive -Language en-US -ExpectedInstallationId $ExpectedInstallationId -RemoveData -ConfirmRemoveData
+        throw 'Purge accepted retained business data.'
+    } catch {
+        if ($_.Exception.Message -cne 'purge-blocked retained=application-deployments.state. Data was preserved.') { throw }
+    }
+    if ($running -ne (Get-ServiceProcess $core) -or $helper -ne (Get-ServiceProcess 'RelaxKonOSPrivilegedHelper') -or
+        (Get-FileHash $fixture).Hash -cne $hash) { throw 'Unexpected change during refusal.' }
 }
-if ($running -ne (Get-ServiceProcess $core) -or $helper -ne (Get-ServiceProcess 'RelaxKonOSPrivilegedHelper') -or
-    (Get-FileHash $catalog).Hash -cne $hash) { throw 'Unexpected change during refusal.' }
+foreach ($backup in (Join-Path $dir 'backup-recovery'), (Join-Path $base 'backups')) {
+    $created = !(Test-Path -LiteralPath $backup)
+    if ($created) { New-Item -ItemType Directory -Path $backup | Out-Null }
+    Assert-PlainDirectory $backup
+    $manifest = Join-Path $backup 'manifests.json'
+    Assert-RetainedFixture $manifest
+    Remove-Item -LiteralPath $manifest
+    if ($created) { [IO.Directory]::Delete($backup) }
+    Assert-Review $true
+}
+"PASS default and previous backup roots independently blocked purge before shutdown, Core $running Helper $helper"
+$catalog = Join-Path $root 'catalog.json'
+Assert-RetainedFixture $catalog
+$hash = (Get-FileHash $catalog).Hash
 "PASS custom deployment root survived configuration reset, blocked purge before shutdown, Core $running Helper $helper"
 
 # Leave the test installation running for the caller's final verified purge.
