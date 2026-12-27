@@ -3315,3 +3315,22 @@ Windows 系统版验证的是服务同身份的本地 IPC、正常重启和脱�
 | component269-cancel2.log | `10b6dbf2cbfad8ebb4023d005cb87631651488c58a8ad0857058bbcda2caa364` |
 | component269-center3.log | `606cdb4bbb4e8b6c350a37908223d9e35a9d4d78e2cdf6ec0829010a95d43450` |
 | component269-cancel3.log | `c921d64cf5e42650139da645599d63aa9447f5cbbd895ce8f07c8585e21d5d7a` |
+
+### 证书管理与事件告警 · 270 版 · 2026-12-28
+
+Linux 系统版使用独立 PID 和网络命名空间内的 systemd，软件包 SHA-256 为 `3332f2672b399d668e5329573b4d79d2004d82f7c01b30ce47437335bc5a274a`。本轮涉及 Core 内证书存储、事件投影及已安装 Helper 和独立 Guardian 的停服联动，使用完整 Server 包。两次成功运行均复核宿主服务 PID 未变。
+
+- 证书。首次运行把生成一次性恢复输入的 077 掩码带入安装，安装退出 1。限定到生成输入的子进程后，私有账号通过 PAM 和提权接口真实签发，读取证书为自签且自动续期关闭。工作繁忙、错误密钥、主机、版本、修订、叶证书及证书链均拒绝导出。离线加密导出生成非空密文和核对记录。清空退出 66，Server PID 和索引不变，移除程序后索引仍保留，计划 `uplan-ee1f38695477446a869291c32af36f49`。本轮仅验导出端，目标标识随机生成，未跨设备导入。记录末尾 PAM 计数只统计从宿主交互读取口令的次数，私有账号口令在隔离环境内生成。
+- 事件。Core 离线期间，Guardian 事件任务 `a697f861f2d84a93bb177095538328a7` 从第 6 代交给第 7 代，进程 5653 → 5714。故障和恢复重放后游标从 0 到 2，落两条事件、一个已恢复告警。长任务控制器正常重启和强停均只有一个新负载；另验独立证书扫描、保留和清空重装。
+- 本机进程内回归。Kestrel 解绑后共享证书文件及续期材料仍可读，拒绝撤销、过时或非 ACME 请求。SQLite 重开后先恢复再故障的重复投递没有新增通知或时间线条目。未验证真实外部 CA 续签、删除最后一个站点或所有事件源停机恢复。
+
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| cert269-certificate-binding-only2.log | `9714f750ec89d1d4bc82b1dd45f56d27d071f080228553b6f64df25222d0edfb` |
+| cert269-certificate-replay-only2.log | `79c176cf88c1bb3d4161d5048b158512e5e59bfc0f8408a09a4c44b97c216918` |
+| cert269-event-alerts-only2.log | `d86bda677524c3ac65858b87b2dde7aa65f23b23fc5eec0a7e8508019503790a` |
+| cert269-observations-only2.log | `982d3bf24d40012493dfe5c170ab37df54e399d904baa5c37ea1b68870cfd852` |
+| cert270-export1.log | `82ecec6969661f0ae1e26f50baa846636c3e8cf8ae6576f58138d7316e012bd4` |
+| cert270-export2.log | `a282cadebcaee5d7ecd454f65c277f5db63bb2d60ed590fb143ac7a2236b9a76` |
+| guardian270-system270.log | `30ddf9fad3ca67cc03eb3dd01f827b439a26549eec91ba485daa9c77307c88d4` |
