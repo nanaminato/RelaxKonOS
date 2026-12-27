@@ -17,6 +17,7 @@ internal static async Task VerifyPurgeCliAsync()
         await CreateUserStorageAsync(connection.ToString());
         await HostGlobalMigrationRunner.MigrateAsync(connection.ToString(), default);
         SeedModuleState(root);
+        await FrpcRetentionChecks.RunAsync(root, connection.ToString(), allowed => CheckPurgeCli(root, allowed));
         using (var db = new Microsoft.Data.Sqlite.SqliteConnection(connection.ToString()))
         {
             db.Open();
@@ -79,7 +80,7 @@ private static void CheckIncompleteLedgerEvidence(Microsoft.Data.Sqlite.SqliteCo
         TestAssert.Assert(sql.ExecuteNonQuery() == 1, "Review changed a retained bookmark.");
     }
     checkCli?.Invoke(true);
-    foreach (var name in new[] { "bookmarks", "docker_volume_operations", "smb_share_operations", "proxy_subscriptions",
+    foreach (var name in new[] { "bookmarks", "tunnel_server_profiles", "tunnel_definitions", "tunnel_secrets", "docker_volume_operations", "smb_share_operations", "proxy_subscriptions",
         "webserver_operations", "certificate_operations", "application_deployment_roots", "relaxkonos_host_schema_migrations" })
     {
         Run($"ALTER TABLE {name} RENAME TO original; CREATE VIEW {name} AS SELECT * FROM original;");

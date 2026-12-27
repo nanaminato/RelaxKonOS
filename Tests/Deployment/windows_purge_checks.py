@@ -289,6 +289,8 @@ exit 0
                              cwd=root, env=environment, capture_output=True, timeout=15)
     assert blocked.returncode == 66 and marker.read_bytes() == b'preserve' and not list(server.iterdir())
     assert initial == (state.read_bytes(), state.stat().st_mtime_ns)
+    marker.unlink()
+    component_check(0)
     print('PASS module state checked without initialization, startup recovery, state writes or cleanup receipt')
     verify(True, 66)
     database = server/'relaxkonos.db'
@@ -317,6 +319,9 @@ exit 0
             CREATE TABLE smb_windows_ownership_ledger(pending_operation,reconciliation_required);
             CREATE TABLE smb_windows_server_security_ledger(reconciliation_required);
             CREATE TABLE bookmarks(value);
+            CREATE TABLE tunnel_server_profiles(value);
+            CREATE TABLE tunnel_definitions(value);
+            CREATE TABLE tunnel_secrets(value);
             CREATE TABLE proxy_subscriptions(pending_draft_operation_id,pending_draft_abandoning,
                 pending_draft_identity,pending_draft_previous_identity,pending_draft_retrieved_at);
             CREATE TABLE certificate_operations(completed_at);
@@ -353,6 +358,29 @@ exit 0
         assert db.execute("DELETE FROM proxy_subscriptions").rowcount == 1
         db.commit()
         verify(True, 0)
+        for table in ('tunnel_server_profiles', 'tunnel_definitions', 'tunnel_secrets'):
+            db.execute(f"INSERT INTO {table} VALUES('fixture')")
+            db.commit()
+            verify(True, 66)
+            verify(False, 0)
+            assert db.execute(f"DELETE FROM {table} WHERE value='fixture'").rowcount == 1
+            db.commit()
+            verify(True, 0)
+        db.executescript("""
+            CREATE TABLE frpc_grants(value);
+            CREATE TABLE frpc_issuance(value);
+            CREATE TABLE frpc_bindings(value);
+            CREATE TABLE frpc_publications(State);
+            INSERT INTO frpc_publications VALUES('Pending');
+        """)
+        verify(True, 66)
+        verify(False, 0)
+        component_check(66)
+        db.execute("UPDATE frpc_publications SET State='Restored'")
+        db.commit()
+        component_check(0)
+        verify(True, 0)
+        print('PASS FRPC definitions, credentials, unresolved publication, component guard and recovery on Windows')
         deployments = server/'application-deployments'
         deployments.mkdir()
         catalog = deployments/'catalog.json'

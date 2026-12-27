@@ -4,6 +4,8 @@ using System.Text.Json;
 using RelaxKonOS.Server.Proxy;
 using RelaxKonOS.Protocol.Stateless;
 using RelaxKonOS.Server.Startup;
+using RelaxKonOS.Server.Storage.Sqlite;
+using RelaxKonOS.Server.Files;
 using RelaxKonOS.Server.Runtimes;
 using RelaxKonOS.Server.WebServer;
 
@@ -50,6 +52,7 @@ public static class ManagedComponentCleanup
             ("smb", token => personal ? Task.FromResult<string?>(null) : RemoveSharesAsync(services, dataRoot, token)),
             ("nginx", token => services.GetRequiredService<NginxWebServerManager>().RemoveOwnedInstallationAsync(personal, token)),
             ("frp", async token => {
+                if (!FrpcSettled(dataRoot)) return "deployment.component_cleanup_failed";
                 var runtime = services.GetRequiredService<IRuntimeManager>();
                 // A service can outlive the Server release pointer. Use one lifecycle
                 // lock and do not probe by executing Server-owned binaries as root.
@@ -60,8 +63,9 @@ public static class ManagedComponentCleanup
             ("mihomo", _ => Task.FromResult(CheckMihomo(dataRoot, services.GetRequiredService<IProxyPlatformPaths>())))
         ];
         return RunAsync(steps.Where(x => selected.Contains(x.Name, StringComparer.Ordinal)), receiptPath, ct,
-            () => !selected.Contains("mihomo", StringComparer.Ordinal) ||
-                CheckMihomo(dataRoot, services.GetRequiredService<IProxyPlatformPaths>()) == null);
+            () => (!selected.Contains("frp", StringComparer.Ordinal) || FrpcSettled(dataRoot)) &&
+                (!selected.Contains("mihomo", StringComparer.Ordinal) ||
+                    CheckMihomo(dataRoot, services.GetRequiredService<IProxyPlatformPaths>()) == null));
     }
 
     /// <summary>
@@ -70,8 +74,28 @@ public static class ManagedComponentCleanup
     /// report the remaining footprint; it never deletes ledger-owned bytes or claims a clean removal.
     /// </summary>
     internal static bool CanBegin(ComponentRemovalCommand command, IProxyPlatformPaths paths) =>
-        !command.Components.Split(',').Contains("mihomo", StringComparer.Ordinal) ||
-        CheckMihomo(command.DataRoot, paths) == null;
+        (!command.Components.Split(',').Contains("frp", StringComparer.Ordinal) || FrpcSettled(command.DataRoot)) &&
+        (!command.Components.Split(',').Contains("mihomo", StringComparer.Ordinal) || CheckMihomo(command.DataRoot, paths) == null);
+
+    private static bool FrpcSettled(string dataRoot)
+    {
+        try
+        {
+            var path = Path.Combine(dataRoot, "server", "relaxkonos.db");
+            // Installed hosts cannot claim a clean ledger by losing their database.
+            // An uninitialized standalone root has neither a manifest nor a ledger.
+            if (VerifiedAbsent(path) && VerifiedAbsent(Path.Combine(dataRoot, "install-state.json")))
+                return PurgeSafety.FrpcSettled(path, allowMissing: true);
+            var reader = new PinnedDirectoryReader([dataRoot]);
+            var before = reader.IdentifySharedFile(path);
+            return PurgeSafety.FrpcSettled(path, allowMissing: false) && before == reader.IdentifySharedFile(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException
+            or NotSupportedException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            return false;
+        }
+    }
 
     private static string? CheckMihomo(string dataRoot, IProxyPlatformPaths paths)
     {
@@ -99,29 +123,29 @@ public static class ManagedComponentCleanup
         {
             return conflict;
         }
+    }
 
-        // Exists() hides access errors and mismatched file types. Inspect each
-        // parent without traversing links, and reject any occupied leaf.
-        static bool VerifiedAbsent(string path)
+    // Exists() hides access errors and mismatched file types. Inspect each
+    // parent without traversing links, and reject any occupied leaf.
+    private static bool VerifiedAbsent(string path)
+    {
+        if (!Path.IsPathFullyQualified(path)) return false;
+        var full = Path.GetFullPath(path);
+        var root = Path.GetPathRoot(full)!;
+        if (OperatingSystem.IsWindows() && (root.StartsWith(@"\\", StringComparison.Ordinal) ||
+            new DriveInfo(root).DriveType != DriveType.Fixed)) return false;
+        var cursor = root;
+        foreach (var part in full[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
         {
-            if (!Path.IsPathFullyQualified(path)) return false;
-            var full = Path.GetFullPath(path);
-            var root = Path.GetPathRoot(full)!;
-            if (OperatingSystem.IsWindows() && (root.StartsWith(@"\\", StringComparison.Ordinal) ||
-                new DriveInfo(root).DriveType != DriveType.Fixed)) return false;
-            var cursor = root;
-            foreach (var part in full[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
-            {
-                cursor = Path.Combine(cursor, part);
-                FileAttributes attributes;
-                try { attributes = File.GetAttributes(cursor); }
-                catch (FileNotFoundException) { return true; }
-                catch (DirectoryNotFoundException) { return true; }
-                if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
-                    return false;
-            }
-            return false;
+            cursor = Path.Combine(cursor, part);
+            FileAttributes attributes;
+            try { attributes = File.GetAttributes(cursor); }
+            catch (FileNotFoundException) { return true; }
+            catch (DirectoryNotFoundException) { return true; }
+            if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
+                return false;
         }
+        return false;
     }
 
     private static Task<string?> RemoveSharesAsync(IServiceProvider services, string dataRoot, CancellationToken ct)

@@ -97,6 +97,7 @@ public sealed class UninstallPlanCoordinator
         var compose = new Dictionary<string, ComposeInspection>();
         (string? Stamp, bool HasData) materials = default;
         var deployments = new List<DeploymentStorageRoots.Snapshot>();
+        var tunnels = new List<DeploymentStorageRoots.Snapshot>();
         var files = new Dictionary<string, string?>(StringComparer.Ordinal);
         var contents = new Dictionary<string, LedgerContent>(StringComparer.Ordinal);
         var inspecting = "platform.path";
@@ -131,6 +132,7 @@ public sealed class UninstallPlanCoordinator
             if (!database.Settled) unresolved.Add(inspecting);
             if (database.CertificateState) Retain("certificates.metadata", db);
             if (database.Subscriptions) Retain("proxy.subscriptions", db, "relaxkonos.proxy");
+            if (database.Tunnels) Retain("tunnels.definitions", db, "relaxkonos.tunnels");
             if (database.Bookmarks) Retain("browser.bookmarks", db, "relaxkonos.browser");
 
             // The pre-validation read and the validated ledger must agree on presence
@@ -182,6 +184,16 @@ public sealed class UninstallPlanCoordinator
             // Avoid including their configured names in plan diagnostics.
             if (deployments.Any(d => d.Populated)) Retain(inspecting, platformRoot, "relaxkonos.application-deployments");
 
+            // FRPC rendered configurations, independent recovery keys and FRPS
+            // credentials may survive even after a profile has been removed.
+            inspecting = "tunnels.storage";
+            var server = Path.GetFileName(dataDirectory);
+            foreach (var path in new[] { Path.Combine(server, "tunnels", "frp"),
+                Path.Combine(server, "tunnels", "recovery"), Path.Combine(server, "runtimes", "frp", "frps"),
+                Path.Combine("privileged-runtimes", "frp"), Path.Combine("runtimes", "frp") })
+                tunnels.Add(DeploymentStorageRoots.Inspect(parent, platformRoot, path));
+            if (tunnels.Any(d => d.Populated)) Retain(inspecting, platformRoot, "relaxkonos.tunnels");
+
             inspecting = "certificates.material";
             var certificateRoot = Path.Combine(dataDirectory, "managed-certificates");
             materials = InspectDirectory(pinned, certificateRoot);
@@ -210,6 +222,9 @@ public sealed class UninstallPlanCoordinator
             if (parent.IdentifyDirectory(dataDirectory) != rootStamp) unresolved.Add(inspecting);
             inspecting = "certificates.material";
             if (materials != InspectDirectory(pinned, certificateRoot)) unresolved.Add(inspecting);
+            inspecting = "tunnels.storage";
+            if (tunnels.Any(d => d != DeploymentStorageRoots.Inspect(parent, platformRoot, d.RelativePath)))
+                unresolved.Add(inspecting);
             inspecting = "application-deployments.state";
             if (deployments.Any(d => d != DeploymentStorageRoots.Inspect(parent, platformRoot, d.RelativePath)))
                 unresolved.Add(inspecting);
@@ -226,7 +241,7 @@ public sealed class UninstallPlanCoordinator
         var facts = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
         {
             dataDirectory, rootStamp, files, contents, compose, certificateRootStamp = materials.Stamp,
-            deployments, unresolved, retained = retained.Select(r => r.DataId)
+            deployments, tunnels, unresolved, retained = retained.Select(r => r.DataId)
         });
         var revision = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(facts));
         return new UninstallPlanCoordinator().BuildPlan(

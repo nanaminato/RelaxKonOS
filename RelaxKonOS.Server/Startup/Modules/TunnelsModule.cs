@@ -4,16 +4,42 @@ using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.HostMode;
 using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.Server.Tunnels;
+using RelaxKonOS.Server.Storage;
+using RelaxKonOS.Server.Storage.Sqlite;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace RelaxKonOS.Server.Startup.Modules;
 
-internal class TunnelsModule : IServerModule
+internal class TunnelsModule : IServerModule, IServerModuleDeactivationGuard
 {
     internal const string ModuleId = "relaxkonos.tunnels";
     public string Id => ModuleId;
     public IReadOnlyList<string> Capabilities => [ServerCapabilities.Tunnels];
     public IReadOnlyList<string> Requires => [];
+
+    public ValueTask<IReadOnlyList<ServerModuleOrphanedWork>> InspectOrphanedWorkAsync(
+        IServiceProvider services, ServerModuleContext context, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
+            if (context.StorageProvider == "sqlite")
+            {
+                var storage = context.Configuration.GetSection("Storage").Get<StorageOptions>() ?? new();
+                var path = Path.GetFullPath(storage.DatabasePath, context.ContentRootPath);
+                if (!PurgeSafety.FrpcSettled(path, allowMissing: true))
+                    return Blocked("FRPC publication evidence is incomplete or a receipt is still pending.");
+            }
+            return ValueTask.FromResult<IReadOnlyList<ServerModuleOrphanedWork>>([]);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            return Blocked($"FRPC publication ledger cannot be inspected ({error.GetType().Name}).");
+        }
+
+        ValueTask<IReadOnlyList<ServerModuleOrphanedWork>> Blocked(string reason) =>
+            ValueTask.FromResult<IReadOnlyList<ServerModuleOrphanedWork>>([new(Id, reason, RecoveryRequired: true)]);
+    }
 
     private protected virtual CollectibleTunnelExecution LoadExecution() => new();
 

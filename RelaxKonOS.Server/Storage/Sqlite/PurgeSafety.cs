@@ -102,6 +102,39 @@ internal static class PurgeSafety
         return check.ExecuteScalar() as long?;
     }
 
+    // These four tables are provisioned together only when the tunnels module
+    // starts. A missing sibling must not hide a lost publication ledger.
+    private static readonly string[] FrpcLedgers = ["frpc_grants", "frpc_issuance", "frpc_bindings", "frpc_publications"];
+
+    private static bool FrpcSettled(SqliteCommand check, Dictionary<string, string?> tables, out bool bound)
+    {
+        bound = false;
+        if (!FrpcLedgers.Any(tables.ContainsKey)) return true;
+        if (FrpcLedgers.Any(name => tables.GetValueOrDefault(name) != name)) return false;
+        // Ready is an unused review. Pending survives expiry, deletion of the
+        // draft and grant revocation, and still requires the original receipt.
+        check.CommandText = """
+            SELECT NOT EXISTS (SELECT 1 FROM frpc_publications
+                WHERE typeof(State) <> 'text' OR State COLLATE BINARY NOT IN ('Ready','Verified','Restored','Rejected')),
+                EXISTS (SELECT 1 FROM frpc_bindings)
+            """;
+        using var result = check.ExecuteReader();
+        if (!result.Read() || !result.GetBoolean(0)) return false;
+        bound = result.GetBoolean(1);
+        return true;
+    }
+
+    internal static bool FrpcSettled(string path, bool allowMissing)
+    {
+        if (!HasDatabase(path)) return allowMissing;
+        using var db = Open(path);
+        using var snapshot = db.BeginTransaction(deferred: true);
+        using var check = db.CreateCommand();
+        check.Transaction = snapshot;
+        var tables = ReadTables(check);
+        return SchemaVersion(check, tables) is > 0 && FrpcSettled(check, tables, out _);
+    }
+
     internal static bool FirewallSettled(string path)
     {
         if (!HasDatabase(path)) return true;
@@ -170,13 +203,15 @@ internal static class PurgeSafety
     }
 
     // Reject views, virtual tables, missing ledgers and noncanonical names before reading
-    // any state. Only the two scheduler tables are provisioned lazily.
-    private static bool LedgersPresentAndSchedulesSettled(SqliteCommand check)
+    // any state. The scheduler ledgers and FRPC module tables are provisioned lazily.
+    private static bool LedgersPresentAndSchedulesSettled(SqliteCommand check, out bool bound)
     {
         var tables = ReadTables(check);
+        if (!FrpcSettled(check, tables, out bound)) return false;
         string[] required =
         [
             Migrations, Firewall, "application_deployment_roots",
+            "tunnel_server_profiles", "tunnel_definitions", "tunnel_secrets",
             "smb_share_operations", "smb_windows_ownership_ledger", "smb_windows_server_security_ledger",
             "bookmarks", "proxy_subscriptions", "certificate_operations", "webserver_operations",
             "certificate_records", "certificate_deployment_records", "acme_account_records"
@@ -205,7 +240,7 @@ internal static class PurgeSafety
         return check.ExecuteScalar() is 1L;
     }
 
-    internal static (bool Settled, bool CertificateState, bool Bookmarks, bool Subscriptions, string? DeploymentRoots) InspectDatabase(string directory)
+    internal static (bool Settled, bool CertificateState, bool Bookmarks, bool Subscriptions, bool Tunnels, string? DeploymentRoots) InspectDatabase(string directory)
     {
         try
         {
@@ -218,7 +253,7 @@ internal static class PurgeSafety
             // Use one snapshot, including committed WAL frames while Core is still running.
             using var snapshot = db.BeginTransaction(deferred: true);
             check.Transaction = snapshot;
-            if (!LedgersPresentAndSchedulesSettled(check)) return default;
+            if (!LedgersPresentAndSchedulesSettled(check, out var bound)) return default;
             check.CommandText = $"""
                 SELECT (SELECT MAX(version) FROM relaxkonos_host_schema_migrations) = 39
                   AND {NoPendingDocker}
@@ -259,11 +294,14 @@ internal static class PurgeSafety
                     OR EXISTS(SELECT 1 FROM certificate_deployment_records)
                     OR EXISTS(SELECT 1 FROM acme_account_records),
                     EXISTS(SELECT 1 FROM bookmarks),
-                    EXISTS(SELECT 1 FROM proxy_subscriptions)
+                    EXISTS(SELECT 1 FROM proxy_subscriptions),
+                    EXISTS(SELECT 1 FROM tunnel_server_profiles)
+                        OR EXISTS(SELECT 1 FROM tunnel_definitions)
+                        OR EXISTS(SELECT 1 FROM tunnel_secrets)
                 """;
             using var retained = check.ExecuteReader();
             return retained.Read() ? (settled, retained.GetBoolean(0), retained.GetBoolean(1), retained.GetBoolean(2),
-                string.Join('\n', roots)) : default;
+                bound || retained.GetBoolean(3), string.Join('\n', roots)) : default;
         }
         catch (Exception e) when (e is SqliteException or IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
         {

@@ -380,7 +380,7 @@ record = dict(schemaVersion=2, installed=True, mode='linuxSystem', installRoot=s
 private = Path('/usr/local/lib/relaxkonos/privileged-helper')
 shutil.copytree(helper.parent, private)
 helper = private/helper.name
-env.update(HOME=str(data), PrivilegedHelper__HelperPath=str(helper), Storage__DatabasePath=str(data/'identity.db'),
+env.update(HOME=str(data), PrivilegedHelper__HelperPath=str(helper), Storage__DatabasePath=str(data/'relaxkonos.db'),
            Observability__LogDirectory=str(data/'logs'), Observability__AuditDatabasePath=str(data/'audit.db'),
            Certificate__StorageRoot=str(data/'certificates'), Jwt__Secret=base64.b64encode(secrets.token_bytes(48)).decode())
 with open('/etc/relaxkonos/server.env', 'w') as stream:
@@ -418,7 +418,7 @@ unknown.unlink()
 completed = subprocess.run(remove, stdout=log, stderr=log, timeout=40)
 assert completed.returncode == 0, completed.returncode
 assert not program.exists() and not helper.exists() and not frp.exists()
-assert json.loads((root/'install-state.json').read_bytes())['installed'] is False and (data/'identity.db').is_file()
+assert json.loads((root/'install-state.json').read_bytes())['installed'] is False and (data/'relaxkonos.db').is_file()
 audit = Path('/var/lib/relaxkonos-deployment/component-cleanup.json')
 receipt = json.loads(audit.read_bytes())
 assert audit.stat().st_mode & 0o777 == 0o600
