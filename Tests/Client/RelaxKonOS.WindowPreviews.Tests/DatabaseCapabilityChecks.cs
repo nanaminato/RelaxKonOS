@@ -36,7 +36,7 @@ internal sealed class DatabaseCapabilityChecks : HttpMessageHandler
                 DatabaseCredentialState.Available, DatabaseMaintenanceEvidence.Verified, DatabaseBackupState.Scheduled, Rev1,
                 new("database.testConnection", ActionAvailability.Allowed, null),
                 new("database.observeObjects", ActionAvailability.Allowed, null),
-                new("database.maintenance", ActionAvailability.RequiresConfirmation, "confirm"));
+                new("database.maintenance", ActionAvailability.RequiresConfirmation, "confirm"), Guid.NewGuid());
             body = new Observation<DatabaseInstanceItem>(ObservationSummary.Create(DateTimeOffset.UtcNow,
                 [new("database.postgresql", ObservationSourceStatus.Succeeded, [])]), [item]);
         }
@@ -90,7 +90,8 @@ internal sealed class DatabaseCapabilityChecks : HttpMessageHandler
 
         var ws = await client.ObserveAsync(DatabaseEngineKind.PostgreSql, default);
         var item = ws.Instances!.Items.Single();
-        var cred = Guid.NewGuid();
+        var cred = item.CredentialRef!.Value;
+        await Reject<UnauthorizedAccessException>(() => client.TestConnectionAsync(ws, item, Guid.NewGuid(), default));
         if (!client.CanTestConnection(ws, item) || client.CanTestConnection(ws, item with { }))
             throw new Exception("Forged database instance accepted");
 

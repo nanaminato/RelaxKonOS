@@ -26,7 +26,7 @@
        <TextBlock Text="{Binding MaintenanceSummary}" TextWrapping="Wrap"/>
        <TextBlock Text="{Binding BackupSummary}" TextWrapping="Wrap"/>
        <WrapPanel ItemSpacing="8" LineSpacing="6">
-        <Button Content="{Binding TestButtonText}" IsEnabled="{Binding CanTestConnection}"/>
+        <Button x:Name="TestConnection" Command="{Binding TestConnectionCommand}" Content="{Binding TestButtonText}" IsEnabled="{Binding CanTestConnection}"/>
         <Button Content="{Binding ObjectsButtonText}" Command="{Binding ObserveObjectsCommand}" IsEnabled="{Binding CanObserveObjects}"/>
        </WrapPanel>
        <TextBlock x:Name="ObjectsStatus" Text="{Binding ObjectsStatus}" TextWrapping="Wrap"/>

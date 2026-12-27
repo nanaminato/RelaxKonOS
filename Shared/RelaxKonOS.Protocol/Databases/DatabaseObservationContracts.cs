@@ -26,7 +26,8 @@ public sealed record DatabaseInstanceItem(
     [property: JsonRequired] string Revision,
     [property: JsonRequired] ActionDecision TestConnection,
     [property: JsonRequired] ActionDecision ObserveObjects,
-    [property: JsonRequired] ActionDecision Maintenance) : IJsonOnDeserialized
+    [property: JsonRequired] ActionDecision Maintenance,
+    [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] Guid? CredentialRef) : IJsonOnDeserialized
 {
     public static bool ValidReference(string? value) =>
         value is { Length: 128 } && value.All(char.IsAsciiHexDigitUpper);
@@ -42,6 +43,8 @@ public sealed record DatabaseInstanceItem(
             !Enum.IsDefined(CredentialState) || !Enum.IsDefined(MaintenanceEvidence) ||
             !Enum.IsDefined(BackupState) ||
             string.IsNullOrWhiteSpace(DisplayName) || DisplayName.Length > 128 || DisplayName.Any(char.IsControl) ||
+            CredentialRef == Guid.Empty || CredentialRef.HasValue && CredentialState != DatabaseCredentialState.Available ||
+            CredentialRef.HasValue != (TestConnection?.Availability is ActionAvailability.Allowed or ActionAvailability.RequiresConfirmation) ||
             TestConnection?.Action != "database.testConnection" ||
             ObserveObjects?.Action != "database.observeObjects" ||
             Maintenance?.Action != "database.maintenance" ||

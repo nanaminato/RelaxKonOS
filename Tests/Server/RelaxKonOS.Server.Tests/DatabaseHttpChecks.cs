@@ -92,7 +92,8 @@ internal static class DatabaseHttpChecks
             throw new Exception("Database HTTP role maintenance boundary mismatch");
 
         var item = observerList.Items.Single();
-        var cred = Guid.NewGuid();
+        var cred = item.CredentialRef!.Value;
+        await Send(pgTest, HttpStatusCode.Conflict, "observer", new TestDatabaseConnectionRequest(item.InstanceRef, Guid.NewGuid()));
         await Send(pgTest, HttpStatusCode.BadRequest, "observer", new { item.InstanceRef, CredentialRef = cred, password = "secret" });
         var conn = JsonSerializer.Deserialize<DatabaseConnectionTestResult>(
             await Send(pgTest, HttpStatusCode.OK, "observer", new TestDatabaseConnectionRequest(item.InstanceRef, cred)),

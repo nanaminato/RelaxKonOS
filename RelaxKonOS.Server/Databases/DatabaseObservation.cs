@@ -76,6 +76,18 @@ internal sealed class DatabaseObserver(IDatabaseObservationSource source, TimePr
         return locator + identity;
     }
 
+    private static Guid? CredentialRefFor(byte[] key, DatabaseNativeCandidate candidate)
+    {
+        if (candidate.CredentialState != DatabaseCredentialState.Available ||
+            candidate.ServiceState is DatabaseServiceState.Stopped or DatabaseServiceState.Unavailable or DatabaseServiceState.Unsupported)
+            return null;
+        var mac = HMACSHA256.HashData(key, JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Domain = "database/profile/v1", Revision = RevisionFor(key, candidate)
+        }));
+        return new Guid(mac.AsSpan(0, 16));
+    }
+
     private static string RevisionFor(byte[] key, DatabaseNativeCandidate c) =>
         Hex(HMACSHA256.HashData(key, JsonSerializer.SerializeToUtf8Bytes(new
         {
@@ -136,7 +148,7 @@ internal sealed class DatabaseObserver(IDatabaseObservationSource source, TimePr
                     instanceRef, c.Engine, c.Source, c.DisplayName, c.Version,
                     c.ServiceState, DatabaseConnectionState.NotTested, c.CredentialState,
                     c.MaintenanceEvidence, c.BackupState, RevisionFor(key, c),
-                    test, observe, maintenance);
+                    test, observe, maintenance, CredentialRefFor(key, c));
                 item.OnDeserialized();
                 items.Add(item);
             }
@@ -160,8 +172,9 @@ internal sealed class DatabaseObserver(IDatabaseObservationSource source, TimePr
             if (!await permitted(ct)) throw new UnauthorizedAccessException();
             var target = discovery.Candidates.SingleOrDefault(c => c.Engine == engine && InstanceRefFor(key, c) == instanceRef);
             if (target == null) return null;
-            if (target.CredentialState == DatabaseCredentialState.KeyUnavailable)
+            if (CredentialRefFor(key, target) is not Guid expected)
                 return new(instanceRef, null, DatabaseConnectionState.AuthRequired, null, false);
+            if (expected != credentialRef) return null;
             var probe = await source.VerifyConnectionAsync(target, credentialRef, ct);
             if (!await permitted(ct)) throw new UnauthorizedAccessException();
             if (probe.State != DatabaseConnectionState.Verified || string.IsNullOrWhiteSpace(probe.ServerIdentity))
@@ -189,7 +202,7 @@ internal sealed class DatabaseObserver(IDatabaseObservationSource source, TimePr
             var discovery = await source.DiscoverAsync(engine, ct);
             if (!await permitted(ct)) throw new UnauthorizedAccessException();
             var target = discovery.Candidates.SingleOrDefault(c => c.Engine == engine && InstanceRefFor(key, c) == instanceRef);
-            if (target == null) return null;
+            if (target == null || CredentialRefFor(key, target) != credentialRef) return null;
             var probe = await source.VerifyConnectionAsync(target, credentialRef, ct);
             if (!await permitted(ct)) throw new UnauthorizedAccessException();
             // Reject stale connection references if a different instance now listens on the same port.

@@ -29,7 +29,7 @@ internal static class P3IntegrationChecks
             containerDb.Maintenance.Availability != ActionAvailability.Denied ||
             containerDb.Maintenance.ReasonCode != "database.externalInstance")
             throw new Exception("I01 failed: container database boundary violated");
-        var i01Cred = Guid.NewGuid();
+        var i01Cred = containerDb.CredentialRef!.Value;
         var i01Conn = await dbObserver.TestConnectionAsync(dbScope, DatabaseEngineKind.PostgreSql, containerDb.InstanceRef, i01Cred, Allow, default);
         if (i01Conn?.State != DatabaseConnectionState.Verified)
             throw new Exception("I01 failed: container database connection should be independently verifiable");

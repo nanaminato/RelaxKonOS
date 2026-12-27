@@ -123,12 +123,12 @@ internal sealed class ServerDatabaseObservationCapability(AppId appId, IAppPermi
 
     public bool CanTestConnection(DatabaseObservationWorkspace workspace, DatabaseInstanceItem instance) =>
         Find(workspace, instance) != null &&
-        instance.TestConnection.Availability is ActionAvailability.Allowed or ActionAvailability.RequiresConfirmation;
+        instance.CredentialRef.HasValue && instance.TestConnection.Availability is ActionAvailability.Allowed or ActionAvailability.RequiresConfirmation;
 
     public async Task<DatabaseConnectionTestResult> TestConnectionAsync(DatabaseObservationWorkspace workspace,
         DatabaseInstanceItem instance, Guid credentialRef, CancellationToken ct)
     {
-        if (credentialRef == Guid.Empty || !CanTestConnection(workspace, instance))
+        if (credentialRef == Guid.Empty || credentialRef != instance.CredentialRef || !CanTestConnection(workspace, instance))
             throw new UnauthorizedAccessException();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime);
         using var watch = connection.ObserveInvalidation(linked.Cancel);

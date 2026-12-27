@@ -45,7 +45,7 @@ public sealed partial class DatabaseObservationViewModel : INotifyPropertyChange
     public bool Ready => !disposed && !busy;
     public bool HasSelection => instance != null;
     public bool HasConnection => connection is { State: DatabaseConnectionState.Verified, ConnectionRef: not null };
-    public bool CanTestConnection => Ready && workspace != null && instance != null && client.CanTestConnection(workspace, instance.Item);
+    public bool CanTestConnection => Ready && workspace != null && instance?.Item.CredentialRef != null && client.CanTestConnection(workspace, instance.Item);
     public bool CanObserveObjects => Ready && workspace != null && instance != null && HasConnection && activeCredentialRef != Guid.Empty;
 
     public string TitleText => Text("title");
@@ -149,9 +149,9 @@ public sealed partial class DatabaseObservationViewModel : INotifyPropertyChange
     }
 
     [RelayCommand]
-    private async Task TestConnectionAsync(Guid credentialRef)
+    private async Task TestConnectionAsync()
     {
-        if (!CanTestConnection || workspace == null || instance == null || credentialRef == Guid.Empty) return;
+        if (!CanTestConnection || workspace == null || instance?.Item.CredentialRef is not Guid credentialRef) return;
         var snapshot = workspace;
         var target = instance.Item;
         busy = true;

@@ -21,13 +21,13 @@ internal sealed class DatabaseViewChecks : IServerDatabaseObservation
             DatabaseMaintenanceEvidence.Verified, DatabaseBackupState.Scheduled, new('B', 64),
             new("database.testConnection", ActionAvailability.Allowed, null),
             new("database.observeObjects", ActionAvailability.Allowed, null),
-            new("database.maintenance", ActionAvailability.RequiresConfirmation, "confirm"));
+            new("database.maintenance", ActionAvailability.RequiresConfirmation, "confirm"), Guid.NewGuid());
         var locked = normal with
         {
             InstanceRef = new('C', 128),
             Source = DatabaseInstanceSource.ExplicitRemote,
             DisplayName = "Remote DB",
-            CredentialState = DatabaseCredentialState.KeyUnavailable,
+            CredentialState = DatabaseCredentialState.KeyUnavailable, CredentialRef = null,
             MaintenanceEvidence = DatabaseMaintenanceEvidence.None,
             TestConnection = new("database.testConnection", ActionAvailability.Denied, "database.keyUnavailable"),
             ObserveObjects = new("database.observeObjects", ActionAvailability.Denied, "database.keyUnavailable"),
@@ -43,6 +43,7 @@ internal sealed class DatabaseViewChecks : IServerDatabaseObservation
 
     public Task<DatabaseConnectionTestResult> TestConnectionAsync(DatabaseObservationWorkspace workspace, DatabaseInstanceItem instance,
         Guid credentialRef, CancellationToken ct) =>
+        credentialRef != instance.CredentialRef ? throw new Exception("Unbound credential") :
         Task.FromResult(new DatabaseConnectionTestResult(instance.InstanceRef, new('D', 128),
             DatabaseConnectionState.Verified, instance.Version, true));
 
@@ -83,7 +84,10 @@ internal sealed class DatabaseViewChecks : IServerDatabaseObservation
                 // Normal instance: test connection -> observe objects -> queryDenied not masked as empty
                 vm.Instance = vm.Instances[0];
                 Dispatcher.UIThread.RunJobs();
-                vm.TestConnectionCommand.Execute(Guid.NewGuid());
+                var button = view.FindControl<Button>("TestConnection")!;
+                if (!button.IsEffectivelyEnabled || button.Command != vm.TestConnectionCommand)
+                    throw new Exception("Database test button not wired");
+                button.Command.Execute(null);
                 Dispatcher.UIThread.RunJobs();
                 if (!vm.HasConnection || !vm.CanObserveObjects) throw new Exception("Connection test did not enable object observation");
 
