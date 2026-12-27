@@ -46,7 +46,7 @@ internal static class PostgreSqlTransferCommand
     internal const int MaximumBytes = 12 * 1024 * 1024;
     internal static int Execute(string[] args, Stream input, Stream output)
     {
-        if (args is not ["postgresql-transfer", "send" or "receive", var source, var target,
+        if (args is not ["postgresql-transfer", "send" or "receive" or "verify", var source, var target,
                 var batch, var localPort, var fingerprint] ||
             !Guid.TryParseExact(batch, "D", out var subject) || subject == Guid.Empty ||
             !ushort.TryParse(localPort, NumberStyles.None, CultureInfo.InvariantCulture, out var port) || port == 0 ||
@@ -62,6 +62,7 @@ internal static class PostgreSqlTransferCommand
             if (from.SystemId == to.SystemId) return 66;
             var domain = "transfer.postgresql.public.v1/" + source;
             var sending = args[1] == "send";
+            var receiving = args[1] == "receive";
             var local = sending ? from : to;
             input.ReadExactly(key);
             if (key.All(b => b == 0) || EncryptedBusinessStateVault.KeyFingerprint(key) != fingerprint) return 66;
@@ -92,9 +93,9 @@ internal static class PostgreSqlTransferCommand
             var settings = LocalSettings(local, port, new UTF8Encoding(false, true).GetString(password, 0, count));
             using var connection = new NpgsqlConnection(settings.ConnectionString);
             connection.Open();
-            using var tx = connection.BeginTransaction(sending
-                ? System.Data.IsolationLevel.RepeatableRead : System.Data.IsolationLevel.ReadCommitted);
-            var snapshot = PostgreSqlDataTransfer.Apply(connection, local, backup);
+            using var tx = connection.BeginTransaction(receiving
+                ? System.Data.IsolationLevel.ReadCommitted : System.Data.IsolationLevel.RepeatableRead);
+            var snapshot = PostgreSqlDataTransfer.Apply(connection, local, backup, receiving);
             if (sending)
             {
                 var artifact = EncryptedBusinessStateVault.Encode(
@@ -106,7 +107,7 @@ internal static class PostgreSqlTransferCommand
             else
             {
                 // Lost commit acknowledgements must never be reported as a safe retry.
-                committing = true;
+                committing = receiving;
                 tx.Commit();
             }
             return 0;

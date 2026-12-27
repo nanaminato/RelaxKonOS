@@ -1,4 +1,4 @@
-"""Disposable PostgreSQL 18 Linux destination for portable-source.ps1."""
+"""Disposable PostgreSQL 18 Linux clusters. Also accepts a source from portable-source.ps1."""
 import hashlib
 import os
 from pathlib import Path
@@ -8,13 +8,15 @@ import sys
 import uuid
 
 
-root = Path("target").resolve()
-phase = sys.argv[1]
-if phase not in ("prepare", "receive", "verify") or not __debug__:
-    raise SystemExit("Use prepare, receive or verify with Python assertions enabled.")
-port = "54198"
+phase = sys.argv[1] if len(sys.argv) > 1 else ""
+if not __debug__ or not ((len(sys.argv) == 2 and phase in ("prepare", "receive", "verify")) or
+                         (len(sys.argv) == 3 and phase == "send")):
+    raise SystemExit("Use prepare, send <target>, receive or verify with Python assertions enabled.")
+sending = phase == "send"
+root = Path("source" if sending else "target").resolve()
+port = "54197" if sending else "54198"
 os.umask(0o077)
-if phase == "prepare":
+if phase == "prepare" or sending:
     root.mkdir(mode=0o700)
     admin = secrets.token_hex(32)
     (root / "admin").write_text(admin)
@@ -35,7 +37,28 @@ def sql(text):
     return result.stdout.decode().strip()
 
 
-def check(identity):
+def send(origin, target):
+    sql("""
+        SET ROLE rksource;
+        INSERT INTO public.items SELECT i, 'transfer-proof-' || i || chr(9) || chr(10) || chr(92) || '測試',
+            decode('00ff','hex'), i / 10.0 FROM generate_series(1, 1024) i;
+        INSERT INTO public.items VALUES (2000, NULL, NULL, NULL);
+        INSERT INTO public.notes SELECT '2026-01-02 03:04:05+08', '{"n":13}', true FROM generate_series(1, 2);
+        """)
+    key = secrets.token_bytes(32)
+    args = [origin, target, str(uuid.uuid4()), hashlib.sha256(key).hexdigest().upper()]
+    result = subprocess.run(["./server/RelaxKonOS.Server", "postgresql-transfer", "send",
+                             *args[:3], port, args[3]], input=key + bytes([len(password)]) + password,
+                            capture_output=True, timeout=65)
+    assert result.returncode == 0 and result.stdout and not result.stderr, result.returncode
+    (root / "key").write_bytes(key)
+    (root / "args").write_text(" ".join(args))
+    (root / "bundle.json").write_bytes(result.stdout)
+    print("sender SHA256", hashlib.sha256(result.stdout).hexdigest(), flush=True)
+    sql("DELETE FROM public.items WHERE id=2000")
+
+
+def check(identity, *, restarted=False):
     origin, target, batch, fingerprint = Path("args").read_text().split()
     key = Path("key").read_bytes()
     artifact = Path("bundle.json").read_bytes()
@@ -44,9 +67,9 @@ def check(identity):
     assert b"transfer-proof-" not in artifact
     print("bundle SHA256", hashlib.sha256(artifact).hexdigest(), flush=True)
 
-    def receive(reason, expected=66, sender=origin, destination=target, token=batch,
-                data=artifact, secret=key, credential=password):
-        result = subprocess.run(["./server/RelaxKonOS.Server", "postgresql-transfer", "receive",
+    def transfer(reason, expected=66, *, action="receive", sender=origin, destination=target,
+                 token=batch, data=artifact, secret=key, credential=password):
+        result = subprocess.run(["./server/RelaxKonOS.Server", "postgresql-transfer", action,
                                  sender, destination, token, port, fingerprint],
                                 input=secret + bytes([len(credential)]) + credential + data,
                                 capture_output=True, timeout=65)
@@ -54,30 +77,59 @@ def check(identity):
         assert result.stderr.strip() == (b"postgresql.transfer_refused" if expected else b""), reason
         print(reason, result.returncode, flush=True)
 
-    receive("wrong key", secret=secrets.token_bytes(32))
-    receive("wrong password", credential=secrets.token_bytes(24).hex().encode())
-    receive("wrong source", sender="1/" + origin.split("/", 1)[1])
-    receive("wrong target", destination="2/" + target.split("/", 1)[1])
-    receive("same cluster", sender=target.split("/")[0] + "/" + origin.split("/", 1)[1])
-    receive("wrong batch", token=str(uuid.uuid4()))
+    if restarted:
+        transfer("read-only verify after restart", 0, action="verify")
+        verify()
+        return
+
+    transfer("verify empty target", action="verify")
+    assert sql("SELECT count(*) FROM public.items") == "0"
+    transfer("wrong key", secret=secrets.token_bytes(32))
+    transfer("wrong password", credential=secrets.token_bytes(24).hex().encode())
+    transfer("wrong source", sender="1/" + origin.split("/", 1)[1])
+    transfer("wrong target", destination="2/" + target.split("/", 1)[1])
+    transfer("same cluster", sender=target.split("/")[0] + "/" + origin.split("/", 1)[1])
+    transfer("wrong batch", token=str(uuid.uuid4()))
     damaged = bytearray(artifact)
     damaged[-20] = ord("a") if damaged[-20] != ord("a") else ord("b")
-    receive("tampering", data=damaged)
+    transfer("tampering", data=damaged)
+    transfer("verify tampering", action="verify", data=damaged)
     sql("ALTER TABLE public.notes ADD COLUMN extra integer")
-    receive("schema drift")
+    transfer("schema drift")
+    transfer("verify schema drift", action="verify")
     sql("ALTER TABLE public.notes DROP COLUMN extra")
     # Dropped columns are unsupported, so provision a fresh matching relation.
-    receive("dropped column")
+    transfer("dropped column")
     sql("DROP TABLE public.notes; SET ROLE rktarget; " + notes)
     sql("INSERT INTO public.notes VALUES (NULL,NULL,false)")
-    receive("nonempty destination")
+    transfer("nonempty destination")
     assert sql("SELECT count(*) FROM public.notes WHERE NOT live") == "1"
     sql("TRUNCATE public.notes; REVOKE INSERT ON public.notes FROM rktarget")
-    receive("no INSERT on second table")
+    transfer("no INSERT on second table")
     assert sql("SELECT count(*) FROM public.items") == "0"
     sql("GRANT INSERT ON public.notes TO rktarget")
-    receive("restore", 0)
-    receive("replay")
+    transfer("restore", 0)
+    transfer("replay")
+    # Reconcile independently of the import result with writes disabled.
+    sql("""
+        REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.items, public.notes FROM rktarget;
+        ALTER ROLE rktarget SET default_transaction_read_only = on;
+        """)
+    transfer("read-only verify", 0, action="verify")
+    sql("CREATE INDEX notes_live ON public.notes(live)")
+    transfer("verify index-only drift", action="verify")
+    sql("DROP INDEX public.notes_live")
+    transfer("verify wrong batch", action="verify", token=str(uuid.uuid4()))
+    transfer("verify wrong key", action="verify", secret=secrets.token_bytes(32))
+    sql("UPDATE public.items SET price=1.25 WHERE id=1")
+    transfer("verify changed value", action="verify")
+    assert sql("SELECT price FROM public.items WHERE id=1") == "1.25"
+    sql("UPDATE public.items SET price=0.10 WHERE id=1")
+    sql("DELETE FROM public.notes WHERE ctid IN (SELECT ctid FROM public.notes LIMIT 1)")
+    transfer("verify missing duplicate", action="verify")
+    assert sql("SELECT count(*) FROM public.notes") == "1"
+    sql("INSERT INTO public.notes SELECT * FROM public.notes")
+    transfer("verify reordered rows", 0, action="verify")
     log = (root / "pg-log").read_text()
     assert "permission denied for table notes" in log and 'COPY public."notes" FROM STDIN' in log
     verify()
@@ -102,25 +154,25 @@ ctl = ["pg_ctl", "-D", root / "data", "-w"]
 subprocess.run(ctl + ["-l", root / "pg-log", "-o", f"-k {root} -h 127.0.0.1 -p {port}", "start"],
                check=True, stdout=subprocess.DEVNULL)
 try:
-    if phase == "prepare":
+    role = "rksource" if sending else "rktarget"
+    if phase == "prepare" or sending:
         sql(f"""
-            CREATE ROLE rktarget LOGIN PASSWORD '{password.decode()}';
-            GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system() TO rktarget;
-            GRANT CREATE ON SCHEMA public TO rktarget;
-            SET ROLE rktarget;
+            CREATE ROLE {role} LOGIN PASSWORD '{password.decode()}';
+            GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system() TO {role};
+            GRANT CREATE ON SCHEMA public TO {role};
+            SET ROLE {role};
             CREATE TABLE public.items (id integer PRIMARY KEY, note text, raw bytea, price numeric(10,2));
             {notes}
             """)
-    endpoint = sql("""
+    endpoint = sql(f"""
         SELECT concat_ws('/', system_identifier, d.oid, r.oid, datname, rolname)
-        FROM pg_control_system(), pg_database d, pg_roles r WHERE datname='postgres' AND rolname='rktarget'
+        FROM pg_control_system(), pg_database d, pg_roles r WHERE datname='postgres' AND rolname='{role}'
         """)
-    if phase == "prepare":
+    if sending:
+        send(endpoint, sys.argv[2])
+    elif phase == "prepare":
         print(endpoint)
-    elif phase == "receive":
-        check(endpoint)
     else:
-        assert endpoint == Path("args").read_text().split()[1]
-        verify()
+        check(endpoint, restarted=phase == "verify")
 finally:
     subprocess.run(ctl + ["-m", "fast", "stop"], check=True, stdout=subprocess.DEVNULL)

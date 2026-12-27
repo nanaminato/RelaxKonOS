@@ -133,7 +133,7 @@ internal static class PostgreSqlDataTransfer
         return bytes;
     }
 
-    internal static Snapshot Apply(NpgsqlConnection connection, Endpoint endpoint, Snapshot? backup)
+    internal static Snapshot Apply(NpgsqlConnection connection, Endpoint endpoint, Snapshot? backup, bool receiving)
     {
         void Run(string sql)
         {
@@ -141,7 +141,7 @@ internal static class PostgreSqlDataTransfer
             cmd.ExecuteNonQuery();
         }
 
-        if (backup == null) Run("SET TRANSACTION READ ONLY");
+        if (!receiving) Run("SET TRANSACTION READ ONLY");
         Run("""
             SET LOCAL search_path = pg_catalog;
             SET LOCAL DateStyle = 'ISO, YMD';
@@ -155,17 +155,20 @@ internal static class PostgreSqlDataTransfer
         if (backup != null && !names.SequenceEqual(backup.Tables.Select(t => t.Name))) throw new InvalidDataException();
         foreach (var name in names)
         {
-            var mode = backup == null ? "ACCESS SHARE" : "ACCESS EXCLUSIVE";
+            var mode = receiving ? "ACCESS EXCLUSIVE" : "ACCESS SHARE";
             Run($"LOCK TABLE ONLY public.\"{name}\" IN {mode} MODE");
         }
         if (!names.SequenceEqual(Names(connection))) throw new InvalidDataException();
         var tables = names.Select(name => new Table(name, Shape(connection, name), [])).ToArray();
-        if (backup != null)
+        if (backup != null && !tables.Select(t => t.Shape).SequenceEqual(backup.Tables.Select(t => t.Shape)))
+            throw new InvalidDataException();
+        if (receiving)
         {
+            ArgumentNullException.ThrowIfNull(backup);
             for (var i = 0; i < tables.Length; i++)
             {
                 using var check = new NpgsqlCommand($"SELECT EXISTS (SELECT FROM ONLY public.\"{names[i]}\")", connection);
-                if (tables[i].Shape != backup.Tables[i].Shape || check.ExecuteScalar() is not false)
+                if (check.ExecuteScalar() is not false)
                     throw new InvalidDataException();
             }
             for (var i = 0; i < tables.Length; i++)

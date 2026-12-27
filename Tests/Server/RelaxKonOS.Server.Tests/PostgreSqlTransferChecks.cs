@@ -54,6 +54,10 @@ internal static class PostgreSqlTransferChecks
         Refuse("receive", from, to, Envelope(1, table));
         Refuse("receive", from, to, Envelope(0, table with { Name = "foo.bar" }));
         Refuse("receive", from, to, new byte[PostgreSqlTransferCommand.MaximumBytes + 1]);
+        Refuse("verify", from, to, Envelope(1, table));
+        Refuse("verify", from, to, Envelope(0, table with { Rows = "partial"u8.ToArray() }));
+        Refuse("verify", from, "123/16/102/restore_db/importer", Envelope(0, table));
+        Refuse("verify", from, to, []);
         Console.WriteLine("PostgreSQL transfer validation passed.");
     }
 }
