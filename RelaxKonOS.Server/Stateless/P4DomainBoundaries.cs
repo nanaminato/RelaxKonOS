@@ -52,13 +52,6 @@ internal static class CertificateIndependenceBoundary
         cert.ReferencingSites.Count == 1 && cert.ReferencingSites.Contains(removingSiteId);
 }
 
-// --- C01 ProxyManager & C02 ProxyServer ---
-internal sealed record ExternalMihomoView(string ActiveYamlDigest, bool ControlApiReachable, IReadOnlyList<string> Subscriptions)
-{
-    // Running YAML + control API must never fabricate subscription definitions.
-    internal static ExternalMihomoView FromRuntimeOnly(string yamlDigest, bool apiReachable) => new(yamlDigest, apiReachable, []);
-}
-
 // --- C07 Browser & C08 EventAlerts ---
 internal sealed record BrowserBookmark(string Title, string Url);
 internal sealed record BrowserExportBundle(IReadOnlyList<BrowserBookmark> Bookmarks);

@@ -202,9 +202,8 @@ internal sealed class P4StatelessChecks : ITaskHandoffHost
                 CertificateIndependenceBoundary.CanDeleteForSiteRemoval(sharedCert, "site-a"))
                 throw new Exception("C03 certificate independence boundary violated");
 
-            // 5. C01 ProxyManager + C02 ProxyServer: external Mihomo has no fake subscriptions; expiry & revocation enforced across downtime
-            var extMihomo = ExternalMihomoView.FromRuntimeOnly("yaml-sha", true);
-            if (extMihomo.Subscriptions.Count != 0) throw new Exception("C01 fabricated subscriptions");
+            // C01 is exercised against the real catalog by ProxyConfigurationChecks.
+            // C02 uses the publication decision shared by Core and the standalone worker.
             var now = new DateTimeOffset(2026, 12, 17, 12, 0, 0, TimeSpan.Zero);
             var inbound = Guid.NewGuid();
             var credential = new StoredCredential(credId, Guid.NewGuid(), "test", [inbound], "current", true, now.AddHours(1));

@@ -3264,3 +3264,20 @@ Windows 系统版验证的是服务同身份的本地 IPC、正常重启和脱�
 | expiry269-win-handoff1.log | `b5ad6ba33ca2d11961eab09a7286a30143d93bf8be13988f3052577851c4a89c` |
 | expiry269-win-transfer.log | `b500cf69d81935ba51839a828ef41f758f4c7248ea125e01d0dedf2b3d81b3e6` |
 | expiry269-win-clean.log | `e834ff610ae6737e16541b9f18aea025a9b9d0c868948826d8922c1ea50be940` |
+
+### 出站代理 · 269 版外部 Mihomo 与订阅目录 · 2026-12-27
+
+[启动脚本](../../Tests/Deployment/linux_system_guardian_boot.sh) 选择 `--external-mihomo` 并传入 Linux x64 的 Mihomo gzip 文件，固定 SHA-256 为 `ba3ce607747a07f948fc35780e108a4a7c7f552a38b9bd4d115f313ebcb89c20`。使用上一节同一 Linux 系统版包，变化仅涉及验收与移除未被生产引用的测试类型。没有改动运行时安装和更新流程。
+
+[Ubuntu 独立启动](../../Tests/Deployment/linux_system_mihomo_boot.py) 只有回环网络。普通用户启动的外部进程 PID 419 持有独立的 active.yaml。控制接口两次应答中 `external-only` 均选择 DIRECT。Core 从 350 换至 435，外部进程保持运行且配置逐字节相同。[登录检查](../../Tests/Deployment/linux_system_authenticated.py) 在重启前、重启后以及外部进程退出后均验证未登录读订阅被拒，登录后档案和订阅列表均为空。宿主原服务 PID 未变。未测试桌面、移动端或 Windows 对外部运行状态的显示。
+
+首轮在 Core 重启后、HTTP 监听就绪前连接失败。仅在发请求前等待 TCP 建连后，第二轮通过。[配置事务回归](../../Tests/Server/RelaxKonOS.Server.Tests/ProxyConfigurationChecks.cs) 使用测试引擎和实际 SQLite 仓库，激活配置及重新加载控制器不生成订阅，显式登记后只列出该条记录。配置回滚、主机存储与观察授权检查通过。
+
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| mihomo269-live1.log | `1e5ad2d8cd4d8ac9daaa685e86158fe48b170c8ac51b6deb3c85d6c757d3ccf6` |
+| mihomo269-live2.log | `26ae76b7331176bc4f5d3f78d6bfe5d7dcad955ce0686596cbc5eb77b5fcb830` |
+| mihomo269-observations-only1.log | `ffb579b4b5a190db0cd47c0f4de00a15754d0e7f336f340018b3b983ea2e12a2` |
+| mihomo269-proxy-configuration-only1.log | `f02c0acb7412df1870f58957033e5fe5e90ec89a78873fef6b1182a3220a81ee` |
+| mihomo269-host-storage-only1.log | `9fa4ae6632a2f3a9685e268b03aeeb0045a8562228d0d781357c2435512e4834` |

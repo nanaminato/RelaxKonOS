@@ -77,7 +77,7 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
         client.close()
 
 
-if sys.argv[3:] not in (["--certificate-import"], ["--proxy-activation"]):
+if sys.argv[3:] not in (["--certificate-import"], ["--proxy-activation"], ["--external-mihomo"]):
     squid_listener = "gateway-proxy/squid/native/listener/"
     squid_unknown = dict(operationId="00000000-0000-0000-0000-000000000001")
     api(squid_listener + "apply", {"confirmed": False}, 401)
@@ -102,6 +102,17 @@ password = sys.stdin.readline().rstrip("\r\n")
 def sign_in(device):
     return api("auth/login", dict(identifier=user, password=password, clientPlatform="linux",
                                   deviceName=device, clientVersion="1.0"))["tokens"]
+
+
+if sys.argv[3:] == ["--external-mihomo"]:
+    assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
+    assert Path('/opt/mihomo').is_file() and user == 'rktest'
+    api("proxy/subscriptions", expected=401)
+    token = sign_in("External runtime")["accessToken"]
+    assert api("proxy/profiles") == []
+    assert api("proxy/subscriptions") == []
+    print("PASS authenticated empty profiles and subscriptions")
+    sys.exit(0)
 
 
 if sys.argv[3:] == ["--proxy-activation"]:

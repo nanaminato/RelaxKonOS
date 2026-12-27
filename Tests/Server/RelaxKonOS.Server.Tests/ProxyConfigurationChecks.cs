@@ -60,8 +60,12 @@ internal static async Task VerifyProxyConfigurationTransactionAsync(string root)
     var subscriptions = new SqliteProxySubscriptionRepository(new TestHostEnvironment(root),
         Options.Create(new StorageOptions { DatabasePath = databasePath }),
         new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider());
+    TestAssert.Assert((await subscriptions.ListAsync(default)).Count == 0,
+        "An active profile and controller reload cannot manufacture subscription provenance.");
     var subscription = await subscriptions.CreateAsync("second-feed", second.Id, "https://feed.example.test",
         ProxySubscriptionDownloadRoute.Direct, default);
+    TestAssert.Assert((await subscriptions.ListAsync(default)) is [var recorded] && recorded.Id == subscription.Id,
+        "Only an explicitly registered subscription may appear in the host catalog.");
     var refreshedAt = DateTimeOffset.UtcNow;
     var refresh = new ProxyQueuedSubscriptionRefresh(Guid.NewGuid(), new(subscription.Id, refreshedAt), "mode: global\n");
     TestAssert.Assert(await service.ActivateStoredAsync(second.Id, default, refresh) is null

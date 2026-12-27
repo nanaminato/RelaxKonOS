@@ -1,7 +1,7 @@
 #!/bin/bash
 # Requires root on Ubuntu. Run only the supplied release in a disposable private boot.
 set -euo pipefail
-[[ $# == 3 || ( $# == 4 && $4 == --recovery-roles ) || ( $# == 5 && ( $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --samba ) ) || ( $# == 7 && $4 == --managed-expiry ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --guardian-mismatch ) ) ]] || exit 64
+[[ $# == 3 || ( $# == 4 && $4 == --recovery-roles ) || ( $# == 5 && ( $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --external-mihomo || $4 == --samba ) ) || ( $# == 7 && $4 == --managed-expiry ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --guardian-mismatch ) ) ]] || exit 64
 nspawn=$(realpath -- "$1")
 bundle=$(realpath -- "$2")
 [[ $(id -u) == 0 && -x $nspawn && -f $bundle && $3 =~ ^[0-9a-f]{64}$ ]]
@@ -66,6 +66,18 @@ if [[ ${4:-} == --component-center || ${4:-} == --component-cancel ]]; then
     cp "$5" "$root/opt/component.tar.gz"
     cp "$(dirname "$0")/linux_system_component_boot.py" "$root/opt/verify.py"
     success='PASS isolated component lifecycle'
+elif [[ ${4:-} == --external-mihomo ]]; then
+    # The test client verifies its peer socket through the Server account's /proc entries.
+    capabilities=(--capability=CAP_SYS_PTRACE)
+    echo "ba3ce607747a07f948fc35780e108a4a7c7f552a38b9bd4d115f313ebcb89c20  $5" | sha256sum -c --status
+    gzip -dc -- "$5" >"$root/opt/mihomo"
+    chmod 755 "$root/opt/mihomo"
+    cp "$(dirname "$0")/linux_system_mihomo_boot.py" "$root/opt/verify.py"
+    cp "$(dirname "$0")/linux_system_authenticated.py" "$root/opt/activation.py"
+    echo 'auth required pam_unix.so' >"$root/etc/pam.d/common-auth"
+    echo 'account required pam_unix.so' >"$root/etc/pam.d/common-account"
+    echo 'password required pam_unix.so' >"$root/etc/pam.d/chpasswd"
+    success='PASS independent external Mihomo'
 elif [[ ${4:-} == --managed-expiry ]]; then
     # Only inside this fresh PID/network namespace. The service host checks /proc/<DynamicUser pid>/root.
     capabilities=(--capability=CAP_SYS_PTRACE,CAP_NET_ADMIN)
