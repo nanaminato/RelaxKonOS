@@ -12,7 +12,7 @@ namespace RelaxKonOS.Server.ApplicationDeployments;
 /// version counter is what a revision references, so a rollback can prove which secret it needs
 /// without the value ever entering a revision snapshot or the operation ledger.
 /// </summary>
-internal sealed class ApplicationDeploymentSecretStore
+internal sealed partial class ApplicationDeploymentSecretStore
 {
     private readonly object _gate = new();
     private readonly string _path;
@@ -30,7 +30,7 @@ internal sealed class ApplicationDeploymentSecretStore
         ApplicationDeploymentCatalogStore catalog)
     {
         this._catalog = catalog;
-        _root = Path.Combine(environment.ContentRootPath, options.RootDirectory);
+        _root = ConfiguredRoot(environment, options);
         _path = Path.Combine(_root, "secrets.json");
         _protector = protection.CreateProtector("RelaxKonOS.ApplicationDeployments.Secrets.v1");
         try

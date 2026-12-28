@@ -19,7 +19,7 @@
 
 列表与详情共享枚举结果，并对同名容器执行 inspect 核验。替换、启停、回滚和删除使用与目录及修订匹配的完整容器 ID。候选激活时一起提交修订和运行绑定。禁止从名称或标签推断先前的运行绑定。同名替换时实际状态为未知，拒绝读取替换容器日志。删除前检查额外实例，显式删卷时在停服前和真正删除前均核对卷名称、驱动、角色、应用归属及共享引用。
 
-目录丢失时，符合条件的普通镜像应用可以[从独立部署描述符接回](RelaxKonOS.BackupRecovery.Contract.md#独立部署描述符)。独立描述符要求核对[现有命名卷](RelaxKonOS.BackupRecovery.Contract.md#接回原容器挂载的命名卷)。仅在原容器仍独占应用的本地卷时恢复定义及修订，卷内容需单独备份。外部容器不能通过登记名字或复制标签取得操作权。桌面 SDK 在调用管理接口前和收到响应后均核对当前连接的控制端角色、读取和管理授权。观察端保留已授权的列表读取，不能导出或恢复描述符、上传归档或安装目录模板。
+目录丢失时，符合条件的普通镜像应用可以[从独立部署描述符接回](RelaxKonOS.BackupRecovery.Contract.md#独立部署描述符)。独立描述符要求核对[现有命名卷](RelaxKonOS.BackupRecovery.Contract.md#接回原容器挂载的命名卷)。仅在原容器仍独占应用的本地卷时恢复定义及修订，卷内容需单独备份。涉及秘密时，须[保留原版本、服务密钥环和挂载源](RelaxKonOS.BackupRecovery.Contract.md#接回保留的秘密版本)。外部容器不能通过登记名字或复制标签取得操作权。桌面 SDK 在调用管理接口前和收到响应后均核对当前连接的控制端角色、读取和管理授权。观察端保留已授权的列表读取，不能导出或恢复描述符、上传归档或安装目录模板。
 
 ### 1.2 明确不在本阶段
 
@@ -366,7 +366,7 @@ Core 验证请求并打开当前操作者的暂存归档。所选 Application De
 
 ### 8.1 存储
 
-`ApplicationDeploymentSecretStore` 用 ASP.NET Core DataProtection（purpose `RelaxKonOS.ApplicationDeployments.Secrets.v1`）加密；持久文件中只有密文。每个 `(应用, 名称)` 最多保留 **3 个最新版本**，因此失败的轮换仍可被诊断，且运行中的修订在显式替换前仍可解封。
+`ApplicationDeploymentSecretStore` 用 ASP.NET Core DataProtection（purpose `RelaxKonOS.ApplicationDeployments.Secrets.v1`）加密；持久文件中只有密文。每个应用、名称组合保留最近三个版本以及当前定义和保留修订引用的所有版本。可选的 `ApplicationDeployments:SecretDirectory` 将 `secrets.json` 与 `mounts/` 放在独立目录，其他台账仍使用部署根。
 
 `ApplicationConfigRecord` 只在账本里保存 `SecretVersion`，**绝不保存值**。
 

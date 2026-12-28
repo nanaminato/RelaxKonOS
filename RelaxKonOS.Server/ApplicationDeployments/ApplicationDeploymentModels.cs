@@ -65,6 +65,8 @@ public sealed class ApplicationDeploymentOptions
     /// <summary>ContentRoot-relative root for the ledgers, the staged archives, the build contexts, and the
     /// materialized secret mount sources.</summary>
     public string RootDirectory { get; set; } = "data/" + DefaultDirectoryName;
+    /// <summary>Optional pre-existing, private absolute directory for the protected ledger and mount sources.</summary>
+    public string? SecretDirectory { get; set; }
     public long MaximumArchiveBytes { get; set; } = 512L * 1024 * 1024;
     public long MaximumExpandedBytes { get; set; } = 2L * 1024 * 1024 * 1024;
     public int MaximumArchiveEntries { get; set; } = 20000;

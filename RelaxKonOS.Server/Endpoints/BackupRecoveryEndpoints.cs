@@ -27,7 +27,7 @@ public static class BackupRecoveryEndpoints
             })).RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy);
         group.MapPost(BackupRecoveryApiRoutes.RestoreDeploymentPattern, (Guid applicationId, HttpContext http,
             RestoreDeploymentDescriptorRequest request, DeploymentCatalogRecovery recovery,
-            ApplicationDeploymentDefinitionMutationStore mutations, ApplicationDeploymentManager manager,
+            ApplicationDeploymentDefinitionMutationStore mutations,
             CancellationToken ct) => HandleAsync(async () =>
             {
                 if (!request.Confirmed) return Problem(BackupRecoveryProblemCodes.RestoreConfirmationRequired, 400);
@@ -41,7 +41,7 @@ public static class BackupRecoveryEndpoints
                 }));
                 var restored = await mutations.ExecuteAsync(actor, http.Request.Headers["Idempotency-Key"].ToString(),
                     "rebind", fingerprint, () => recovery.RestoreAsync(applicationId, request.Data, actor, scope, ct),
-                    manager.ReadReceipt);
+                    static receipt => receipt);
                 return Results.Created(ApplicationDeploymentApiRoutes.Application(restored.Id), restored);
             })).RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy)
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(3 * 1024 * 1024));

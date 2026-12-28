@@ -10,7 +10,7 @@ namespace RelaxKonOS.Server.BackupRecovery;
 /// <summary>Rebuilds a missing catalog entry only for the exact live container covered by a
 /// subject-bound descriptor. Docker access is inspection only.</summary>
 internal sealed class DeploymentCatalogRecovery(ApplicationDeploymentCatalogStore catalog,
-    ApplicationDeploymentOperationStore operations, ApplicationDeploymentRuntime runtime)
+    ApplicationDeploymentOperationStore operations, ApplicationDeploymentRuntime runtime, ApplicationDeploymentSecretStore secrets)
 {
     private sealed record Descriptor(ApplicationRecord Application, RevisionRecord[] Revisions, string VolumeReference);
     private static string Domain(Guid id) => $"application-deployments.descriptor.{id:D}";
@@ -79,17 +79,23 @@ internal sealed class DeploymentCatalogRecovery(ApplicationDeploymentCatalogStor
         var matches = await runtime.FindApplicationContainersAsync(id, ct);
         if (matches.Count != 1 || matches[0].Id != container.Id)
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
+        var evidence = secrets.CheckRecovery(id, current.Id, current.Configuration,
+            revisions.SelectMany(r => r.Configuration).Concat(app.Configuration));
+        var bind = evidence?.Source is { } source ? new DockerDeploymentSecretMount(source,
+            ApplicationDeploymentService.SecretsMountPath, [.. current.Configuration.Where(e => e.IsSecret).Select(e => e.Name)]) : null;
         var details = await runtime.InspectAsync(container.Id, ct);
         if (details is null || details.Id != container.Id || details.Name != app.ContainerName || details.ImageId != current.ImageId
-            || details.Mounts.Count != current.Volumes.Length || details.State is not ("running" or "exited" or "created"))
+            || details.Mounts.Count != current.Volumes.Length + (bind is null ? 0 : 1) || details.State is not ("running" or "exited" or "created"))
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
         IReadOnlyList<DockerDeploymentMount> mounts;
-        try { mounts = await runtime.InspectDeploymentMountsAsync(container.Id, ct); }
+        try { mounts = await runtime.InspectDeploymentMountsAsync(container.Id, bind, ct); }
         catch (DockerReadException)
         {
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
         }
         var reference = VolumeReference(id, container.Id, current.Volumes, revisions.Select(r => r.Volumes).Append(app.Volumes), mounts);
+        if (evidence is not null)
+            reference = ApplicationDeploymentValidation.Reference(reference + ":" + evidence.Reference);
         return (container with { State = details.State }, current, reference);
 
         static bool ValidVolumes(ApplicationVolumeRecord[]? items) => items is not null && items.All(v => v is not null)
@@ -97,7 +103,9 @@ internal sealed class DeploymentCatalogRecovery(ApplicationDeploymentCatalogStor
             && items.Select(v => v.ContainerPath).Distinct(StringComparer.Ordinal).Count() == items.Length;
 
         static bool Portable(ApplicationConfigRecord[]? entries) => entries is not null
-            && entries.All(e => e is { IsSecret: false, SecretVersion: 0 });
+            && entries.All(e => e is not null && (e.IsSecret || e.SecretVersion == 0))
+            && ApplicationDeploymentValidation.IsValidConfiguration(entries)
+            && entries.Select(e => e.Name).Distinct(StringComparer.Ordinal).Count() == entries.Length;
     }
 
     internal static string VolumeReference(Guid id, string containerId, ApplicationVolumeRecord[] current,

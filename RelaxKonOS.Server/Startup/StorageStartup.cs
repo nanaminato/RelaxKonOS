@@ -261,7 +261,9 @@ internal static class StorageStartup
                 ?? app.Configuration["ApplicationDeployments:RootDirectory"];
             var backupRoot = scope.ServiceProvider.GetService<BackupRecoveryOptions>()?.RootDirectory
                 ?? app.Configuration["BackupRecovery:RootDirectory"];
-            var deploymentRoots = new[] { configuredRoot, backupRoot }.OfType<string>()
+            var secretRoot = scope.ServiceProvider.GetService<ApplicationDeploymentOptions>()?.SecretDirectory
+                ?? app.Configuration["ApplicationDeployments:SecretDirectory"];
+            var deploymentRoots = new[] { configuredRoot, backupRoot, secretRoot }.OfType<string>()
                 .Select(path => DeploymentStorageRoots.Capture(app.Environment.ContentRootPath, path))
                 .OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
             await HostGlobalMigrationRunner.MigrateAsync(db.Database.GetDbConnection().ConnectionString,

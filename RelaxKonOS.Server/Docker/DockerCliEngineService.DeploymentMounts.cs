@@ -6,10 +6,12 @@ namespace RelaxKonOS.Server.Docker;
 public sealed record DockerDeploymentMount(string Name, string Destination, bool ReadOnly,
     string CreatedAt, IReadOnlyDictionary<string, string> Labels, IReadOnlyList<string> ContainerIds);
 
+public sealed record DockerDeploymentSecretMount(string Source, string Destination, string[] Names);
+
 public sealed partial class DockerCliEngineService
 {
     public async Task<IReadOnlyList<DockerDeploymentMount>> InspectDeploymentMountsAsync(
-        string containerId, CancellationToken cancellationToken = default)
+        string containerId, DockerDeploymentSecretMount? secrets, CancellationToken cancellationToken = default)
     {
         if (containerId.Length != 64 || !containerId.All(char.IsAsciiHexDigitLower))
             throw new DockerReadException("docker.validation_failed");
@@ -23,14 +25,23 @@ public sealed partial class DockerCliEngineService
 
         try
         {
+            if (secrets is not null && await SelectedLocalEndpointAsync(cancellationToken) is null)
+                throw new DockerReadException("docker.connection_failed");
             using var document = JsonDocument.Parse(await Observe(["container", "inspect", containerId, "--format", "{{json .}}"]));
             var root = document.RootElement;
             if (Read(root, "Id") != containerId || !root.TryGetProperty("Mounts", out var mounts)
-                || mounts.ValueKind != JsonValueKind.Array || mounts.GetArrayLength() > 8)
+                || mounts.ValueKind != JsonValueKind.Array || mounts.GetArrayLength() > (secrets is null ? 8 : 9))
                 throw new DockerReadException("docker.api_incompatible");
             var observations = new List<DockerDeploymentMount>();
+            var verifiedBind = false;
             foreach (var mount in mounts.EnumerateArray())
             {
+                if (Read(mount, "Type") == "bind" && secrets is not null && !verifiedBind)
+                {
+                    VerifySecretMount(mount, Object(root, "Config"), secrets);
+                    verifiedBind = true;
+                    continue;
+                }
                 var name = Read(mount, "Name");
                 if (!IsContainerId(name) || Read(mount, "Type") != "volume" || Read(mount, "Driver") != "local")
                     throw new DockerReadException("docker.api_incompatible");
@@ -39,11 +50,29 @@ public sealed partial class DockerCliEngineService
                 observations.Add(DeploymentMount(mount, volume.RootElement,
                     references.Split(['\r', '\n'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)));
             }
+            if (secrets is not null && !verifiedBind) throw new DockerReadException("docker.api_incompatible");
             return observations;
         }
         catch (Exception error) when (error is JsonException or InvalidOperationException or ArgumentException)
         {
             throw new DockerReadException("docker.api_incompatible");
+        }
+    }
+
+    internal static void VerifySecretMount(JsonElement mount, JsonElement config, DockerDeploymentSecretMount expected)
+    {
+        if (Read(mount, "Type") != "bind" || Read(mount, "Source") != expected.Source
+            || Read(mount, "Destination") != expected.Destination
+            || !mount.TryGetProperty("RW", out var writable) || writable.ValueKind != JsonValueKind.False
+            || !config.TryGetProperty("Env", out var environment) || environment.ValueKind != JsonValueKind.Array)
+            throw new DockerReadException("docker.api_incompatible");
+        foreach (var name in expected.Names)
+        {
+            var prefix = name + "_FILE=";
+            var values = environment.EnumerateArray().Select(item => item.GetString())
+                .Where(value => value?.StartsWith(prefix, StringComparison.Ordinal) == true);
+            if (!values.SequenceEqual([prefix + expected.Destination + "/" + name]))
+                throw new DockerReadException("docker.api_incompatible");
         }
     }
 
