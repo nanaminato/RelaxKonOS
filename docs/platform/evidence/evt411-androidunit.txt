@@ -1,0 +1,2 @@
+PASS app.relaxkonos.mobile.data.AlertNotificationRulesTest 6 tests
+PASS app.relaxkonos.mobile.data.EventAlertRepositoryTest 11 tests

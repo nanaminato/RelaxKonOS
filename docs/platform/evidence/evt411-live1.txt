@@ -1,0 +1,24 @@
+archive 70d599e612e758d147260f64c4a74687103acdc775b276f0310268bf9a242cb4 278845440
+bundle: OK
+PASS verified systemd runner
+PASS starting isolated docker check
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS Core owns host, opted-in standby idle
+PASS Core down, no Docker socket permission, three probes inconclusive
+PASS three offline baselines with only the standby and Helper, no login
+PASS network inspection alone timed out with healthy inventory and info, offline sequence 0/0/1
+PASS Engine denied inspection, successful network list did not close the incident
+PASS handoff after containers aborted images and freed inventory lock, next sample resumed
+PASS real networks list timeout while info remained healthy, offline sequence 0/1
+PASS info timeout during inventory outage, offline sequence 1/1
+PASS standby restart preserved all three incidents without duplicate events
+PASS Engine denied info, both incidents stayed open with Core down
+PASS engine info recovered, Engine denied networks list, offline sequence 2/1
+PASS complete inventory resolved the second incident while Core was down, sequence 2/2
+PASS Core authenticated after 3.8s, two resolved incidents, denied inspection still open, no late timeout
+PASS Core network-only probe recovered original alert=5b23dfce-735c-487a-bd7b-95fd1b5fca40, count=1, no info or lists
+PASS systemd docker acceptance
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed
