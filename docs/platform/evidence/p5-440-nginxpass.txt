@@ -1,0 +1,11 @@
+PASS Nginx package cleanup preserves external files and refuses a replaced marker.
+Current Nginx selection and certificate deployment checks passed.
+Web-server checks passed.
+Windows privilege policy and authorization checks passed.
+PASS: P5 decoupled uninstall planning, mandatory blockers, fail-stop execution, and retry receipt reconciliation.
+PASS: Windows personal stop signal shuts down the current user's test host.
+PASS tunnel uninstall purpose, cancellation, one stop check per profile, two drafts, late rotation and single-use token removal.
+PASS: P5 proxy authorization, exact shared file, replaced audit, ordered commit and later drift.
+PASS: P5 bookmark handoff, logout, supersession, drift, account isolation and single-use commit.
+PASS Windows and Linux SMB maintenance probe, WAL, pending work, foreign receipts and malformed ledgers.
+Managed component cleanup failure/receipt checks passed.
