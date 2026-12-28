@@ -481,6 +481,7 @@ public static class NginxTlsFixture
             [IO.File]::WriteAllText($reloadPolicy, ($markers | ConvertTo-Json -Compress))
         }
         if ($tlsMode) {
+            $null = Read-Offer $true
             $saved = $markers.Tls.SiteSha256
             try {
                 $markers.Tls.SiteSha256 = 'a' * 64

@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using RelaxKonOS.Server.WebServer.Native;
@@ -53,6 +54,9 @@ internal sealed record NginxStaticSitePolicy(string First, string Second, string
             return checks;
         }
     }
+
+    internal static string BindTls(string grantStamp, string materialStamp) =>
+        Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { grantStamp, materialStamp })));
 
     internal static Probes ReadProbes(ReadOnlySpan<byte> data)
     {

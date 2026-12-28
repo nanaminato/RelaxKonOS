@@ -71,6 +71,11 @@ internal static partial class NginxNativeChecks
                 $"ssl_certificate_key {directory}/{slot}.key;");
         var secured = policy.Inspect(Encoding.UTF8.GetBytes(tls), default, directory);
         var leaves = new NginxStaticSitePolicy.Leaves(new string('c', 64), new string('d', 64));
+        var bound = NginxStaticSitePolicy.BindTls(probes.SiteSha256, leaves.SiteSha256);
+        TestAssert.Assert(bound.Length == 64 && bound == NginxStaticSitePolicy.BindTls(probes.SiteSha256, leaves.SiteSha256) &&
+            bound != NginxStaticSitePolicy.BindTls(probes.ControlSha256, leaves.SiteSha256) &&
+            bound != NginxStaticSitePolicy.BindTls(probes.SiteSha256, leaves.ControlSha256),
+            "The Windows reload grant must bind both the existing policy and the material stamp.");
         var consent = NginxStaticSitePolicy.ReadProbes(JsonSerializer.SerializeToUtf8Bytes(probes with { Tls = leaves }));
         foreach (var move in new[] { true, false })
         {

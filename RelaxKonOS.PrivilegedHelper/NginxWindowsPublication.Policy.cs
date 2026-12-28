@@ -76,7 +76,7 @@ internal static partial class NginxWindowsPublication
         var tlsDirectory = probes?.Tls == null ? null : Path.Combine(root, "conf", "tls").Replace('\\', '/');
         var offer = policy.Inspect(original.Bytes, ct, tlsDirectory);
         using var tls = probes?.Tls is { } leaves ? TlsFiles.OpenPairSet(tlsDirectory!, leaves, policy, offer, ct) : null;
-        if (tls != null) stamp = Hash(JsonSerializer.SerializeToUtf8Bytes(new { stamp, tls.Stamp }));
+        if (tls != null) stamp = NginxStaticSitePolicy.BindTls(stamp, tls.Stamp);
         return new(stamp, definition.Executable, policy, offer, original, candidate.IndependentMaster, probes,
             tlsDirectory, tls?.Stamp);
     }
