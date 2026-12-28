@@ -1,5 +1,6 @@
 """Drive a prepared private Ubuntu clients fixture over an authenticated SSH connection."""
 import concurrent.futures
+from contextlib import ExitStack, contextmanager
 import re
 import select
 import shlex
@@ -29,7 +30,38 @@ with socket.socket(socket.AF_UNIX) as stream:
 """
 
 
-def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=False, proxy=False, squid=False, subscription=False, docker=False, firewall=False, firewall_defaults=None, firewall_reject=False, smb=False, database=False, subscription_recovery=False, profile=False, smb_removal=False):
+@contextmanager
+def tablet_loopback(target, port):
+    def call(*args):
+        return subprocess.run([*target, *args], check=True, capture_output=True, timeout=10).stdout.strip()
+    model = call('shell', 'getprop', 'ro.product.model')
+    if not re.fullmatch(rb'[A-Za-z0-9._ -]{1,64}', model) or call('shell', 'am', 'get-current-user') != b'0':
+        raise RuntimeError('Use the authorized Android test device and primary user')
+    destination = 'tcp:' + port
+    assigned = call('reverse', '--no-rebind', 'tcp:0', destination)
+    if not assigned.isdigit() or not 1024 <= int(assigned) <= 65535:
+        raise RuntimeError('ADB did not allocate a private listener')
+    listener = 'tcp:' + assigned.decode()
+    pair = [listener.encode(), destination.encode()]
+
+    def matches():
+        return any(line.split()[-2:] == pair for line in call('reverse', '--list').splitlines())
+
+    try:
+        if not matches():
+            raise RuntimeError('Missing test reverse mapping')
+        print('PASS Android physical transport', model.decode(), 'private loopback', flush=True)
+        yield assigned.decode()
+    finally:
+        if not matches():
+            raise RuntimeError('Test reverse mapping changed')
+        call('reverse', '--remove', listener)
+        if matches():
+            raise RuntimeError('Test reverse mapping still present')
+        print('PASS removed test reverse mapping', flush=True)
+
+
+def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publication=False, tunnels=False, proxy=False, squid=False, subscription=False, docker=False, firewall=False, firewall_defaults=None, firewall_reject=False, smb=False, database=False, subscription_recovery=False, profile=False, smb_removal=False):
     if firewall_reject and (not firewall or firewall_defaults is not None):
         raise ValueError("UFW reject requires a single rule handoff")
     if firewall_defaults is not None and (not firewall or firewall_defaults not in ('incoming', 'outgoing', 'incoming-reject', 'outgoing-reject')):
@@ -40,10 +72,19 @@ def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=Fals
         raise ValueError("Select one handoff scenario")
     if not re.fullmatch(r'/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+', root):
         raise ValueError('Invalid private fixture directory')
-    if (not database or adb is not None or device is not None) and (
-            not adb or not re.fullmatch(r'emulator-[0-9]+', device or '')):
-        raise ValueError('Use the dedicated emulator')
+    if tablet_transport is not None:
+        if (not adb or device is not None or type(tablet_transport) is not int or tablet_transport < 1
+                or not (firewall or database)):
+            raise ValueError('Select one explicit tablet transport for firewall or database')
+        target = [str(adb), '-t', str(tablet_transport)]
+    else:
+        if (not database or adb is not None or device is not None) and (
+                not adb or not re.fullmatch(r'emulator-[0-9]+', device or '')):
+            raise ValueError('Use the dedicated emulator')
+        target = [str(adb), '-s', device]
     package = 'app.relaxkonos.mobile.statelesscheck'
+    if tablet_transport is not None:
+        package += '.tablet'
 
     class Stream(socketserver.BaseRequestHandler):
         def handle(self):
@@ -62,12 +103,12 @@ def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=Fals
                             return
                         (channel if source is self.request else self.request).sendall(data)
 
-    with ssh.open_sftp() as sftp, socketserver.ThreadingTCPServer(('127.0.0.1', 0), Stream) as relay:
+    with ExitStack() as cleanup, ssh.open_sftp() as sftp, socketserver.ThreadingTCPServer(('127.0.0.1', 0), Stream) as relay:
         relay.daemon_threads = True
         threading.Thread(target=relay.serve_forever, daemon=True).start()
         port = str(relay.server_address[1])
         def shell(command, data=None):
-            return subprocess.run([str(adb), '-s', device, 'shell', '-T', command], input=data,
+            return subprocess.run([*target, 'shell', '-T', command], input=data,
                                   capture_output=True, check=True, timeout=115).stdout
 
         def mark(step):
@@ -83,6 +124,14 @@ def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=Fals
                     time.sleep(.1)
             raise RuntimeError('Missing independent route evidence for ' + step)
         try:
+            android_port = port
+            instrument_options = ''
+            if tablet_transport is not None:
+                android_port = cleanup.enter_context(tablet_loopback(target, port))
+                instrument_options = ' -e useTestLoopback true'
+            if firewall:
+                cleanup.callback(shell, 'run-as ' + package + ' rm -f files/firewall-handoff '
+                                 'files/firewall-handoff-updated files/firewall-handoff-next files/firewall-handoff-result')
             with sftp.open(root + '/login', 'rb') as login:
                 secret = login.read()
             sftp.remove(root + '/login')
@@ -116,12 +165,12 @@ def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=Fals
                                       input=secret + b'\n', capture_output=True, timeout=85)
                 if test.returncode or not test.stdout.startswith(b'PASS desktop observed both native SQL catalogs'):
                     raise RuntimeError('Desktop SQL observation failed, exit ' + str(test.returncode))
-                if device is not None:
+                if device is not None or tablet_transport is not None:
                     prefix = "run-as " + package
                     try:
                         shell(prefix + " sh -c 'umask 077; mkdir -p files; cat > files/database-handoff'", secret)
                         result = shell("am instrument -w -e class app.relaxkonos.mobile.ui.manage.database.DatabaseLiveTest"
-                                       " -e databaseHandoffPort " + port + " " + package +
+                                       " -e databaseHandoffPort " + android_port + instrument_options + " " + package +
                                        ".test/androidx.test.runner.AndroidJUnitRunner")
                         if b'OK (1 test)' not in result or b'FAILURES' in result:
                             frames = re.findall(rb'DatabaseLiveTest.kt:[0-9]+', result)
@@ -168,7 +217,7 @@ def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=Fals
                             'proxyserver.ProxyServerHandoffTest -e proxyHandoffPort ' if proxy else
                             'tunnels.TunnelHandoffTest -e tunnelHandoffPort ' if tunnels else
                             'websites.NativeNginxHandoffTest -e nginxPublication ' + str(publication).lower() + ' -e nginxHandoffPort ')
-                    instrument = ('am instrument -w -e class app.relaxkonos.mobile.ui.manage.' + test + port +
+                    instrument = ('am instrument -w -e class app.relaxkonos.mobile.ui.manage.' + test + android_port + instrument_options +
                                   ' ' + package + '.test/androidx.test.runner.AndroidJUnitRunner')
                     if firewall and not firewall_defaults:
                         # The operator checks the live rule before approving a second, independent removal.

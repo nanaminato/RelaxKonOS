@@ -11,6 +11,10 @@ val componentReview = providers.gradleProperty("relaxkonComponentReview")
 val isolatedReview = providers.gradleProperty("relaxkonIsolatedReview")
     .map { it.toBooleanStrict() }.getOrElse(false)
 
+val tabletReview = providers.gradleProperty("relaxkonTabletReview")
+    .map { it.toBooleanStrict() }.getOrElse(false)
+require(!tabletReview || isolatedReview) { "Tablet handoff requires an isolated debug build." }
+
 val processReview = providers.gradleProperty("relaxkonProcessReview")
     .map { it.toBooleanStrict() }.getOrElse(false)
 require(!processReview || !componentReview) { "Process recovery review requires the full application runner." }
@@ -100,7 +104,7 @@ android {
 
     buildTypes {
         debug {
-            if (isolatedReview) applicationIdSuffix = ".statelesscheck"
+            if (isolatedReview) applicationIdSuffix = if (tabletReview) ".statelesscheck.tablet" else ".statelesscheck"
         }
         release {
             isMinifyEnabled = false

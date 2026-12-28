@@ -27,14 +27,17 @@ class DatabaseLiveTest {
         val port = requireNotNull(args.getString("databaseHandoffPort")).toInt()
         require(port in 1024..65535)
         val app = rule.activity.application as RelaxKonApplication
-        require(app.packageName == "app.relaxkonos.mobile.statelesscheck")
+        val loopback = args.getString("useTestLoopback") == "true"
+        val testPackage = "app.relaxkonos.mobile.statelesscheck"
+        require(app.packageName == if (loopback) "$testPackage.tablet" else testPackage)
         val input = File(app.filesDir, "database-handoff")
         val password = input.readText().toCharArray()
         check(input.delete())
         val session = app.container.session
         try {
             runBlocking {
-                val address = ServerConnectionIdentityRules.direct("http://10.0.2.2:$port")
+                val host = if (loopback) "127.0.0.1" else "10.0.2.2"
+                val address = ServerConnectionIdentityRules.direct("http://$host:$port")
                 check(session.login(address, "rktest", password) {} is ApiResult.Success)
             }
         } finally { password.fill('\u0000') }

@@ -127,6 +127,12 @@ JVM 证书握手回调夹具须保留真实 DER/签名验证，允许 PKIX 用 n
 - 恢复目标文件后核对订阅和档案均未激活、没有下载时间。重复恢复必须冲突，原记录保持不变。
 - 重新导出、退出登录，检查旧会话不再允许转交。由接收端正式命令核对导出文件的主体和定义摘要，重启后核对唯一记录。此流程直接调用生产仓库，系统文件选择器另测。
 
+## 实体平板隔离交接
+
+`FirewallHandoffTest` 和 `DatabaseLiveTest` 可使用主用户已授权 ADB 的专用平板。用 `-PrelaxkonIsolatedReview=true -PrelaxkonTabletReview=true` 构建调试包和仪器包。仅安装 `app.relaxkonos.mobile.statelesscheck.tablet` 和对应的 `.test`。核对设备型号、当前用户和安装包名。其他签名的既有测试包应原样保留。
+
+对 [交接驱动](../../../../Tests/Server/drive_nginx_handoff.py) 的 `exercise` 传入 `device=None`、`tablet_transport` 为本次连接的 ADB 传输编号，以及相应场景参数。驱动用 `adb reverse --no-rebind tcp:0` 建立临时连接，仅使用回环地址和私有测试服务。凭据通过应用专属临时文件交接。测试退出时核对会话已注销，并确认本次映射移除，其他映射未变。模拟器仍使用专用模拟器包与宿主地址。数据库用例需要能显示 Compose 工作区，防火墙用例只调用生产仓库。
+
 ## 数据库只读观察
 
 - 分别核对手机和大屏的 PostgreSQL、MySQL 分类。切换引擎、切换账号或离开前台后，不得保留已验证连接或对象列表。
@@ -591,13 +597,13 @@ SFTP 系统返回须通过生产 `SshFilesBackHandler` 与 Activity 返回分发
 
 防火墙确认回归还须捕获生产弹窗的旧取消节点，在更换动作及重开相同动作后投递，核对新确认仍在且写入为零；新的取消仍可关闭当前确认。规则卡须展示 IPv6 来源、目标、端口、协议和地址族。只有原生观察授予相应动作时才展示编辑和移除。确认要展示原规则及拟修改的值。用相同显示序号替换物理规则后，旧确认必须作废，不能按序号派发。用 FirewallHttpTest 验证三个规则动作都走规则预览、提交、操作查询，编辑和移除须携带 ruleRef、expectedRevision 与 expectedRuleSetRevision。预览中原值不一致、缺少目标或包含未确认的第二条规则时拒绝继续。
 
-使用独立测试包和专用模拟器执行 `FirewallHandoffTest`。通过仓库的 `ufw clients` 隔离场景接入 Linux 系统版。桌面创建规则后登录接管，确认不能读取另一设备的回执，使用当前快照和专属提权将放行改为丢弃或主动拒绝。独立端分别验证目标连接超时或收到拒绝。批准移除后，验证旧引用不再可提交，再用新观察移除目标。查询本机两个操作的回执，核对恢复列表无残留。测试登录材料只写入独立包名下的临时文件。
+使用专用模拟器或[实体平板隔离交接](#实体平板隔离交接)执行 `FirewallHandoffTest`。通过仓库的 `ufw clients` 隔离场景接入 Linux 系统版。桌面创建规则后登录接管，确认不能读取另一设备的回执，使用当前快照和专属提权将放行改为丢弃或主动拒绝。独立端分别验证目标连接超时或收到拒绝。批准移除后，验证旧引用不再可提交，再用新观察移除目标。查询本机两个操作的回执，核对恢复列表无残留。测试登录材料只写入独立包名下的临时文件。
 
 单条规则交接默认使用 `deny`。验证 `reject` 时，在 `ufw clients` 私有目录参数之后追加 `reject`，并向 `drive_nginx_handoff.py` 的 `exercise` 传入 `firewall=True, firewall_reject=True`。驱动只在这一路径传入 `firewallRuleAction=reject`。核对同一目标从允许连接变为立即拒绝，移除后回到默认丢弃。此用例执行生产仓库、网络和提权流程，未操作界面选择器。
 
 另在 `FirewallCancellationFlowTest` 运行 `editAndRemovalConfirmTheSelectedNativeRuleAndRetireAfterRefresh` 和 `rejectWithResponseReviewsTheResetAndRetiresStaleRemoval`。两者在 Compose 编辑器分别选择丢弃和主动拒绝，检查确认页保留原对象、操作是更新且动作分别为 `deny` 和 `reject`。取消编辑后启动移除确认，刷新替换对象再提交旧确认，写入次数应为零。这两项使用隔离网关。
 
-默认策略交接也使用 `FirewallHandoffTest`。在同一命令的私有目录之后追加 `incoming`、`outgoing`、`incoming-reject` 或 `outgoing-reject`，每个场景启动全新的隔离环境。带 `-reject` 的场景要求接管时指定方向为主动拒绝。由 `drive_nginx_handoff.py` 传入 `firewall=True` 及相同的 `firewall_defaults` 方向。Android 登录接管后须读到桌面提交的默认动作，另一方向保持原值。读取桌面策略回执应返回 403。通过生产仓库和本次授权恢复入站拒绝、出站允许，回读本机回执和策略，核对规则及策略修订一致、未决记录为空。复用旧快照须在提权前返回 409 且无操作号。由独立对端及内核清单核实结果，确认桌面失去操作权限。此项验证专用模拟器上的数据访问与控制权交接，不涵盖实体手机或完整界面操作。
+默认策略交接也使用 `FirewallHandoffTest`。在同一命令的私有目录之后追加 `incoming`、`outgoing`、`incoming-reject` 或 `outgoing-reject`，每个场景启动全新的隔离环境。带 `-reject` 的场景要求接管时指定方向为主动拒绝。由 `drive_nginx_handoff.py` 传入 `firewall=True` 及相同的 `firewall_defaults` 方向。Android 登录接管后须读到桌面提交的默认动作，另一方向保持原值。读取桌面策略回执应返回 403。通过生产仓库和本次授权恢复入站拒绝、出站允许，回读本机回执和策略，核对规则及策略修订一致、未决记录为空。复用旧快照须在提权前返回 409 且无操作号。由独立对端及内核清单核实结果，确认桌面失去操作权限。此项验证数据访问与控制权交接，不涵盖完整界面操作。
 
 防火墙页面只通过 policy 和 rules 获取状态。核对 UFW 停用、不可用、Windows 分配置状态和混合默认值。两次观察的修订不一致或授权已变时禁止提交，混合默认值必须明确选择，预览阻断时不申请提权，不发写入。
 
