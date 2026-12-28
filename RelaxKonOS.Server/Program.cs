@@ -16,6 +16,11 @@ switch (args)
         Environment.ExitCode = args.Length == 1 && Console.IsInputRedirected && Console.IsOutputRedirected
             ? DatabaseProfiles.Seal(Console.OpenStandardInput(), Console.Out) : 64;
         return;
+    case ["resume-system-uninstall", ..]:
+        Environment.ExitCode = OperatingSystem.IsLinux() && Console.IsInputRedirected && Console.IsOutputRedirected
+            ? await PlatformUninstallDriver.RunAsync(args[1..], Console.In, Console.Out, ServerInstallMode.LinuxSystem,
+                resumeComponentVerification: true) : 64;
+        return;
     case ["coordinate-user-uninstall" or "coordinate-system-uninstall", ..]:
         var systemUninstall = args[0] == "coordinate-system-uninstall";
         ServerInstallMode? uninstallMode = OperatingSystem.IsWindows()

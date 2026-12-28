@@ -201,6 +201,12 @@ Linux 个人版卸载由安装引擎持有 launcher.lock，并通过私有管道
 
 明确清空时，停服前先运行 check-data-purge，停服后在协调器进程内重新检查 SQLite、模块、证书、WebServer 和 Compose 状态。停服可能引起 SQLite 写回，因此仅在停服后建立清空复核基准。每次删除前引擎先核对本地范围，再等待协调器核对该基准并批准当前动作。即使安装目录里的程序已删除，协调器仍在运行。发现新的未决事务或文件身份变化时，当前动作失败，错误码为 `uninstall.user_purge_drift`。清空基准仅在进程内持有，回执的 planRevision 标识安装范围。批准与实际删除之间仍有时间差，外部进程不受生命周期锁约束。
 
+### Linux 系统版续跑
+
+系统卸载器在 `/var/lib/relaxkonos-deployment/uninstall.json` 保存最近一次计划和核实后的结果，文件权限为 0600。新计划会覆盖旧记录。状态 `running`、未决事务和中途断电都需要人工核实，不能用作续跑凭证。不要修改授权文件或组件回执。
+
+仅当 `state` 为 `finished`、平台回执显示 `ProcessExplicitComponents` 成功且 `VerifyComponentReceipts` 失败、原清单只含 `mihomo`、`smb` 或两者时，才可在原机器核实原因并修复归档目录等问题。在原 `uninstall-relaxkonos.sh` 命令上追加 `--resume-plan <原回执的 planId>`，沿用原安装号、路径、数据处理选择和组件清单。确认时重新检查清空范围。执行器重查清单和原始回执，只在确认授权后跳过该批次的重复调用。FRP 和 Nginx 尚不能独立证明中断后没有新安装，拒绝按前次完成记录跳过处理。该选项仅供直接调用系统卸载脚本。
+
 Linux 系统版由持有 /run/relaxkonos-bootstrap.lock 的卸载器核对安装记录、服务与定时器归属、独立负载和挂载。在确认后、停服前再次核对，按 systemd 记录的 Server 账户通过私有管道运行已安装的 `coordinate-system-uninstall`。协调器不接收待删除路径清单。卸载器按本地选择依次停写、复核、检查独立性、移除选中的 Guardian 及平台程序、按需清空。每一步只能请求本地预定动作。某步失败时保留退出码，后续删除停止。引擎在校验计划号、修订、阶段、目标和结果后输出 `uninstall-execution` 回执。部署启动器另行记录整体操作结果。
 
 系统版在停服前计算移除 Guardian 和平台程序后应有的两组文件身份，核对剩余的安装记录、数据目录和保留的 Guardian。清空时协调器在停服后及各删除步骤之前检查台账。移除平台配置前将原身份的三个字段保存到仅 root 可读的 deployment/server.env，确认清空时随平台目录移除。显式第三方组件仍使用独立组件计划与持久化回执。冻结期间先停 Core 并保持 Helper 可用，组件回执验证失败阻断平台移除。该流程没有跨计划原子性或断电自动恢复，组件操作可能已部分生效。

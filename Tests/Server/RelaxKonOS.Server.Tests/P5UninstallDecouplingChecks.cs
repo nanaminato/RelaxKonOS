@@ -368,6 +368,26 @@ internal static class P5UninstallDecouplingChecks
             TestAssert.Assert(invalid.Failed.Single().Stage == UninstallExecutionStage.VerifyComponentReceipts && invalid.NotExecuted.Count == 2,
                 "Invalid maintenance receipt allowed platform removal.");
         }
+        async Task<(int Code, string Output)> Resume(string batch, string receipt)
+        {
+            using var output = new StringWriter();
+            var input = new StringReader(receipt + "\n" + string.Join('\n', verified) + "\nverify-components ok\nprograms ok\n");
+            var code = await RelaxKonOS.Server.Installations.PlatformUninstallDriver.RunAsync(
+                [revision, "retain", "absent", "/opt/program", "/var/data", batch], input, output,
+                ServerInstallMode.LinuxSystem, resumeComponentVerification: true);
+            return (code, output.ToString());
+        }
+        var initial = await Check("retain", "absent", [.. verified, "components ok", "verify-components failed"],
+            [.. prefix, "components", "verify-components"], false, system: true, components: "mihomo");
+        var saved = System.Text.Json.JsonSerializer.Serialize(initial);
+        var resumed = await Resume("mihomo", saved);
+        var replies = resumed.Output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        TestAssert.Assert(resumed.Code == 0 && replies[1..^1].SequenceEqual([.. prefix, "verify-components", "programs"]) &&
+            replies[^1].Contains("SkippedAlreadyCompleted") && replies[^1].Contains(initial.PlanId),
+            "Resuming a verified batch repeated maintenance or skipped verification.");
+        foreach (var invalid in new[] { "{}", saved.Replace("batch.mihomo", "batch.smb"), saved.Replace(revision, new string('f', 64)) })
+            TestAssert.Assert((await Resume("mihomo", invalid)).Code == 66, "Unrelated prior receipt accepted.");
+        TestAssert.Assert((await Resume("frp", saved)).Code == 64, "Unverified native removal was skipped.");
         var changing = new Queue<string?>(["initial", "drift"]);
         var denied = await Check("delete", "remove", [.. verified, "components ready", "components failed"],
             [.. prefix, "components", "components denied"], false, _ => changing.Dequeue(), true, components: "frp");

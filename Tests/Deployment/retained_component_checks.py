@@ -53,7 +53,7 @@ esac
 """
 MAINTENANCE = r"""#!/bin/bash
 set -eu
-if [[ $1 == coordinate-system-uninstall ]]; then
+if [[ $1 == coordinate-system-uninstall || $1 == resume-system-uninstall ]]; then
     exec python3 -I /case/coordinator.py "$@"
 fi
 if [[ ${3:-} == --maintenance=check-component-state ]]; then
@@ -97,9 +97,11 @@ PY
 COORDINATOR = r"""
 import json, pathlib, sys
 _, command, revision, retention, choice, program, data, components = sys.argv
-assert (command,program,data)==("coordinate-system-uninstall","/case/program","/case/data")
+assert (program,data)==("/case/program","/case/data")
+assert command in ("coordinate-system-uninstall", "resume-system-uninstall")
+prior = json.loads(input()) if command == "resume-system-uninstall" else None
 root = pathlib.Path("/case")
-plan = "uplan-" + "a"*32
+plan = prior["planId"] if prior else "uplan-" + "a"*32
 print("plan",json.dumps(dict(planId=plan,revision=revision,retention=retention,guardian=choice,components=components)),flush=True)
 steps = [("freeze","FreezeConflictingWrites",plan),("revision","ReverifyPlanRevision",revision),
          ("independence","VerifyRetainedIndependence",plan)]
@@ -113,6 +115,9 @@ if retention=="delete":
     steps.append(("data","CleanPlatformData","platform.data"))
 done,failed,pending=[],[],[]
 for name,stage,target in steps:
+    if prior and name == "components":
+        done.append(dict(stage=stage,targetId=target,status="SkippedAlreadyCompleted"))
+        continue
     if failed:
         pending.append(dict(stage=stage,targetId=target,status="NotExecuted"))
         continue
@@ -474,6 +479,36 @@ echo guardian-uninstall-ok
         self.uninstall("--remove-data", "--remove-components", "mihomo", expected=66)
         self.assertFalse((self.data / "server/deployment/component-cleanup.json").exists())
         self.assertTrue(self.record.is_file() and self.program.exists())
+
+    def test_resume_rechecks_evidence_without_repeating_maintenance(self):
+        self.receipt.mkdir(parents=True)
+        args = ("--remove-components", "mihomo")
+        first = self.uninstall(*args, expected=70)
+        self.assertEqual(first["failed"][0]["stage"], "VerifyComponentReceipts")
+        retry = ("--resume-plan", first["planId"])
+        self.receipt.rmdir()
+        local = self.data / "server/deployment/component-cleanup.json"
+        original = local.read_bytes()
+        journal = self.receipt.with_name("uninstall.json")
+        previous = journal.read_bytes()
+        calls = (self.root / "calls").read_bytes().count(b"stop ")
+        local.write_bytes(original + b" ")
+        self.uninstall(*args, *retry, expected=66)
+        local.write_bytes(original)
+        self.uninstall(*args, *retry, "--remove-data", expected=66)
+        self.uninstall("--remove-components", "frp", *retry, expected=66)
+        self.uninstall(*args, "--resume-plan", "uplan-" + "b"*32, expected=66)
+        journal.chmod(0o644)
+        self.uninstall(*args, *retry, expected=66)
+        journal.chmod(0o600)
+        self.assertEqual(previous, journal.read_bytes())
+        self.assertEqual(calls, (self.root / "calls").read_bytes().count(b"stop "))
+        (self.root / "fail").touch()  # A second dispatch would fail.
+        last = self.uninstall(*args, *retry)
+        self.assertEqual(last["completed"][3]["status"], "SkippedAlreadyCompleted")
+        self.assertEqual(last["completed"][4]["status"], "Completed")
+        self.assertEqual(json.loads(journal.read_bytes())["receipt"], last)
+        self.assertEqual(original, self.receipt.read_bytes())
 
     def test_selective_cleanup_preserves_platform_data(self):
         self.uninstall("--remove-components", "mihomo,nginx")

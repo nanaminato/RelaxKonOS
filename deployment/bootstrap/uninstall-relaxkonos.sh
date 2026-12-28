@@ -6,13 +6,15 @@ DATA_ROOT=/var/lib/relaxkonos
 REMOVE_DATA=false
 REMOVE_COMPONENTS=
 components_seen=false
+resume_plan=
+plan_id=
 KEEP_GUARDIAN=false
 NON_INTERACTIVE=false
 EXPECTED_INSTALLATION_ID=
 ORIGINAL_ARGUMENTS=("$@")
 
 usage() {
-  echo 'usage: uninstall-relaxkonos.sh [--install-root PATH] [--data-root PATH] [--remove-components LIST] [--remove-data] [--keep-guardian] [--expected-installation-id rki-...] [--non-interactive]' >&2
+  echo 'usage: uninstall-relaxkonos.sh [--install-root PATH] [--data-root PATH] [--remove-components LIST] [--resume-plan uplan-...] [--remove-data] [--keep-guardian] [--expected-installation-id rki-...] [--non-interactive]' >&2
   exit 64
 }
 
@@ -20,6 +22,9 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --install-root) INSTALL_ROOT="${2:-}"; shift 2 ;;
     --data-root) DATA_ROOT="${2:-}"; shift 2 ;;
+    --resume-plan)
+      [[ -z $resume_plan && ${2:-} =~ ^uplan-[a-f0-9]{32}$ ]] || usage
+      resume_plan="$2"; shift 2 ;;
     --remove-components)
       [[ $components_seen == false && ${2:-} =~ ^[a-z]+(,[a-z]+)*$ ]] || usage
       components_seen=true
@@ -1096,13 +1101,104 @@ system_uninstall_step() {
   esac
 }
 
+# The installed coordinator runs as the service account. Only this locked,
+# privileged engine may persist a grant, supply a prior receipt or consume it.
+# A running record is deliberately never sufficient to skip maintenance.
+platform_journal() {
+  python3 -I - "$1" "$INSTALL_ROOT" "$DATA_ROOT" "$removal_revision" "$retention" "$choice" \
+    "$REMOVE_COMPONENTS" "${plan_id:-$resume_plan}" "${2:-}" "${3:-}" <<'PY'
+import hashlib, json, os, re, stat, sys, tempfile
+
+action, program, data, revision, retention, guardian, components, plan, proof, payload = sys.argv[1:]
+scope = dict(planId=plan, revision=revision, retention=retention, guardian=guardian, components=components)
+directory = '/var/lib/relaxkonos-deployment'
+path = directory + '/uninstall.json'
+
+def require(condition):
+    if not condition:
+        raise ValueError()
+
+def regular(file, private):
+    fd = os.open(file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, 'rb') as stream:
+        info = os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode) and not info.st_uid and info.st_nlink == 1 and
+                not info.st_mode & (0o077 if private else 0o022) and info.st_size <= 65536)
+        content = stream.read(65537)
+        require(len(content) == info.st_size and os.path.samestat(info, os.lstat(file)))
+        return content
+
+try:
+    require(re.fullmatch(r'uplan-[a-f0-9]{32}', plan))
+    for root in (program, data):
+        require(os.path.commonpath([root, directory]) not in (directory, root))
+    for parent in ('/var', '/var/lib', directory):
+        if parent == directory and action == 'begin' and not os.path.lexists(parent):
+            os.mkdir(parent, 0o700)
+        info = os.lstat(parent)
+        require(stat.S_ISDIR(info.st_mode) and not info.st_uid and not info.st_mode & 0o022)
+    record = dict(scope=scope, state='running')
+    if action != 'begin':
+        content = regular(path, True)
+        last = json.loads(content)
+        require(last['scope'] == scope)
+    if action in ('load', 'claim'):
+        require(components in ('mihomo','smb','smb,mihomo') and last['state'] == 'finished')
+        prior = last['receipt']
+        require(prior['planId'] == plan and prior['planRevision'] == revision and prior['succeeded'] is False
+                and len(prior['failed']) == 1 and prior['failed'][0]['stage'] == 'VerifyComponentReceipts'
+                and prior['failed'][0]['targetId'] == 'batch.' + components)
+        folder = data + '/server/deployment'
+        require(stat.S_ISDIR(os.lstat(folder).st_mode))
+        local = regular(folder + '/component-cleanup.json', False)
+        require(last['proof'] == 'cleanup-ok ' + hashlib.sha256(local).hexdigest().upper())
+        stamp = hashlib.sha256(content).hexdigest()
+        if action == 'load':
+            print(stamp, last['proof'].split()[1], json.dumps(prior, separators=(',', ':')))
+            sys.exit(0)
+        require(stamp == proof)
+    elif action == 'finish':
+        require(last == record)
+        completed = json.loads(payload)
+        require(completed['planId'] == plan and completed['planRevision'] == revision)
+        record.update(state='finished', receipt=completed, proof=proof)
+    else:
+        require(action == 'begin')
+        if os.path.lexists(path):
+            regular(path, True)
+    with tempfile.NamedTemporaryFile(dir=directory, delete=False) as out:
+        out.write(json.dumps(record, separators=(',', ':')).encode())
+        out.flush()
+        os.fsync(out.fileno())
+    os.replace(out.name, path)
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+except (OSError, ValueError, KeyError, TypeError, IndexError):
+    print('Uninstall authorization or previous receipt could not be verified.', file=sys.stderr)
+    sys.exit(66)
+PY
+}
+
 # Recheck before executing the installed coordinator. Drop to the service
 # account with no inherited descriptors, deployment environment or secrets.
 check_removal
 retention=retain
 if [[ $REMOVE_DATA == true ]]; then retention=delete; fi
 steps=(freeze revision independence)
-if [[ -n $REMOVE_COMPONENTS ]]; then steps+=(components verify-components); fi
+action=coordinate-system-uninstall
+confirmation=
+if [[ -n $resume_plan ]]; then
+  prior=$(platform_journal load) || exit 66
+  read -r stamp digest prior_receipt <<< "$prior"
+  confirmation="cleanup-ok $digest"
+  action=resume-system-uninstall
+  steps+=(verify-components)
+elif [[ -n $REMOVE_COMPONENTS ]]; then
+  steps+=(components verify-components)
+fi
 if [[ $choice == remove ]]; then steps+=(guardian); fi
 steps+=(programs)
 if [[ $REMOVE_DATA == true ]]; then steps+=(data); fi
@@ -1118,11 +1214,12 @@ if owner.pw_uid:
 os.setgid(owner.pw_gid)
 os.setuid(owner.pw_uid)
 binary = os.path.realpath(sys.argv[4]+"/current/server/RelaxKonOS.Server")
-os.execve(binary, [binary,"coordinate-system-uninstall",*sys.argv[1:]], {"PATH":"/usr/bin:/bin"})
-' "$removal_revision" "$retention" "$choice" "$INSTALL_ROOT" "$DATA_ROOT" "${REMOVE_COMPONENTS:-none}"
+os.execve(binary, [binary,sys.argv[7],*sys.argv[1:7]], {"PATH":"/usr/bin:/bin"})
+' "$removal_revision" "$retention" "$choice" "$INSTALL_ROOT" "$DATA_ROOT" "${REMOVE_COMPONENTS:-none}" "$action"
 }
 coordinator=$SYSTEM_PLAN_PID
 exec {reader}<&"${SYSTEM_PLAN[0]}" {writer}>&"${SYSTEM_PLAN[1]}"
+if [[ -n $resume_plan ]]; then printf '%s\n' "$prior_receipt" >&"$writer"; fi
 status=0
 result=0
 IFS= read -r -t 30 -n 16384 -u "$reader" line || exit 66
@@ -1138,6 +1235,11 @@ if not re.fullmatch("uplan-[0-9a-f]{32}", identifier) or plan != dict(
 print(identifier)
 PY
 ) || exit 66
+if [[ -n $resume_plan ]]; then
+  [[ $plan_id == "$resume_plan" ]] || exit 66
+else
+  platform_journal begin || exit 66
+fi
 for step in "${steps[@]}"; do
   IFS= read -r -t 30 -n 16384 -u "$reader" line || exit 66
   # A blocked post-stop ledger inspection fails revision even when the
@@ -1160,6 +1262,9 @@ for step in "${steps[@]}"; do
   fi
   set -e
   if (( result == 0 )); then
+    if [[ $step == freeze && -n $resume_plan ]]; then
+      platform_journal claim "$stamp" || exit 66
+    fi
     if [[ $step == revision ]]; then
       printf 'revision %s\n' "$removal_revision" >&"$writer"
     else
@@ -1175,9 +1280,9 @@ if [[ $line != "receipt "* ]]; then
 fi
 wait "$coordinator" || status=$?
 (( (result == 0 && status == 0) || (result != 0 && status == 66) )) || exit 66
-python3 -I - "$plan_id" "$removal_revision" "$choice" "$retention" "$REMOVE_COMPONENTS" "$result" "$step" "${line#receipt }" <<'PY' || exit 66
+python3 -I - "$plan_id" "$removal_revision" "$choice" "$retention" "$REMOVE_COMPONENTS" "$resume_plan" "$result" "$step" "${line#receipt }" <<'PY' || exit 66
 import json, sys
-plan, revision, guardian, retention, components, result, last, line = sys.argv[1:]
+plan, revision, guardian, retention, components, resume, result, last, line = sys.argv[1:]
 receipt = json.loads(line)
 expected = [("freeze","FreezeConflictingWrites",plan), ("revision","ReverifyPlanRevision",revision),
             ("independence","VerifyRetainedIndependence",plan)]
@@ -1196,6 +1301,9 @@ require(receipt["planId"] == plan and receipt["planRevision"] == revision and re
 groups = {"Completed":[], "Failed":[], "NotExecuted":[]}
 status = "Completed"
 for name, stage, target in expected:
+    if resume and name == "components":
+        groups["Completed"].append((stage, target, "SkippedAlreadyCompleted"))
+        continue
     if result != "0" and name == last:
         status = "Failed"
     groups[status].append((stage, target, status))
@@ -1205,6 +1313,9 @@ for key, group in (("completed","Completed"),("failed","Failed"),("notExecuted",
     require([(row["stage"], row["targetId"], row["status"]) for row in receipt[key]] == groups[group])
 print("uninstall-execution " + json.dumps(receipt,separators=(",",":")))
 PY
+if [[ -z $resume_plan || $step != freeze ]]; then
+  platform_journal finish "$confirmation" "${line#receipt }" || exit 66
+fi
 if (( result != 0 )); then exit "$result"; fi
 if [[ $REMOVE_DATA == false ]]; then
   echo "RelaxKonOS services and program files were removed. Data was kept at: $DATA_ROOT"

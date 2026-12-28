@@ -19,6 +19,7 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
     private string? stoppedRevision;
     private readonly string errorPrefix;
     private bool frozen;
+    private string? previousExecution;
 
     private PlatformUninstallDriver(DecoupledUninstallPlan plan, string guardian, TextReader input, TextWriter output,
         Func<string?> inspectPurge, bool system)
@@ -32,7 +33,7 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
     }
 
     internal static async Task<int> RunAsync(string[] args, TextReader input, TextWriter output, ServerInstallMode mode,
-        Func<string, string?>? review = null)
+        Func<string, string?>? review = null, bool resumeComponentVerification = false)
     {
         var windows = mode is ServerInstallMode.WindowsSystem or ServerInstallMode.WindowsUser;
         var system = mode is ServerInstallMode.LinuxSystem or ServerInstallMode.WindowsSystem;
@@ -60,8 +61,27 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
         // Do not invent a verified host inventory for resources this process cannot inspect.
         if (components != "none")
             plan = plan with { Selection = plan.Selection with { RemoveComponents = ["batch." + components] } };
+        UninstallExecutionReceipt? previous = null;
+        if (resumeComponentVerification)
+        {
+            // Only the bootstrapper holding the deployment lock can authorize a
+            // resume. It rechecks the root-owned receipt before acknowledging freeze.
+            if (mode != ServerInstallMode.LinuxSystem || components is not ("mihomo" or "smb" or "smb,mihomo"))
+                return 64;
+            var line = await input.ReadLineAsync();
+            if (line is not { Length: > 0 and <= 16384 }) return 66;
+            try { previous = JsonSerializer.Deserialize<UninstallExecutionReceipt>(line); }
+            catch (JsonException) { return 66; }
+            if (previous is not { Succeeded: false, RecoveryMaterialPreserved: true, PlanId: { Length: 38 } id,
+                Completed: [_, _, _, { Stage: UninstallExecutionStage.ProcessExplicitComponents }],
+                Failed: [{ Stage: UninstallExecutionStage.VerifyComponentReceipts }], NotExecuted: not null } ||
+                !id.StartsWith("uplan-", StringComparison.Ordinal) || !id[6..].All(char.IsAsciiHexDigitLower) ||
+                previous.PlanRevision != revision) return 66;
+            plan = plan with { PlanId = id };
+        }
         var driver = new PlatformUninstallDriver(plan, guardian, input, output,
             () => (review ?? InspectPurge)(state + (windows ? @"\server" : "/server")), system);
+        if (previous != null) driver.previousExecution = JsonSerializer.Serialize(previous);
         // Bind the pipe to the selection before the first stop. Serialize here,
         // while the release directory is still present.
         await output.WriteLineAsync("plan " + JsonSerializer.Serialize(new
@@ -69,7 +89,9 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
             planId = plan.PlanId, revision, retention, guardian, components
         }));
         await output.FlushAsync();
-        var receipt = await coordinator.ExecuteAsync(plan, driver);
+        UninstallExecutionReceipt receipt;
+        try { receipt = await coordinator.ExecuteAsync(plan, driver, previous); }
+        catch (InvalidDataException) when (previous != null) { return 66; }
         await output.WriteLineAsync("receipt " + JsonSerializer.Serialize(receipt));
         await output.FlushAsync();
         return receipt.Succeeded ? 0 : 66;
@@ -118,7 +140,8 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
 
     Task<bool> IUninstallExecutionDriver.VerifyExecutionEvidenceAsync(DecoupledUninstallPlan current,
         UninstallExecutionReceipt? prior, CancellationToken ct) =>
-        Task.FromResult(frozen && ReferenceEquals(plan, current) && prior == null);
+        Task.FromResult(frozen && ReferenceEquals(plan, current) &&
+            (prior == null ? previousExecution == null : JsonSerializer.Serialize(prior) == previousExecution));
 
     async Task<string> IUninstallExecutionDriver.ReadCurrentHostRevisionAsync(CancellationToken ct)
     {
