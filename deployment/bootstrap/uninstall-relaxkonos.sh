@@ -1128,17 +1128,39 @@ remove_system_data() {
   mark_uninstalled
   confirm_purge_step data
   check_samba_scope
-  # Delete only the data root recorded by the installation; a caller-supplied path is never trusted.
-  if [[ "$KEEP_GUARDIAN" == true ]]; then
-    # The root itself and the independent Guardian subtree are not deletion targets.
-    find "$DATA_ROOT" -mindepth 1 -maxdepth 1 ! -name guardian -exec rm -rf -- {} +
+  # Do not delete the reinstallation identity as a side effect of a
+  # failed directory walk. Stop at the first failed target, and never
+  # include an independent Guardian in the final removal.
+  [[ -d $DATA_ROOT && ! -L $DATA_ROOT && -d $DATA_ROOT/deployment && ! -L $DATA_ROOT/deployment ]] || exit 70
+  local entry
+  shopt -s dotglob nullglob
+  for entry in "$DATA_ROOT"/*; do
+    case "$entry" in
+      "$DATA_ROOT/install-state.json"|"$DATA_ROOT/deployment"|"$DATA_ROOT/server") continue ;;
+      "$DATA_ROOT/guardian") if [[ $KEEP_GUARDIAN == true ]]; then continue; fi ;;
+    esac
+    rm -rf -- "$entry" || exit 70
+  done
+  for entry in "$DATA_ROOT/deployment"/*; do
+    [[ $entry == "$DATA_ROOT/deployment/server.env" ]] && continue
+    rm -rf -- "$entry" || exit 70
+  done
+  rm -rf -- "$DATA_ROOT/server" || exit 70
+  if [[ $KEEP_GUARDIAN == true ]]; then
     [[ -f "$DATA_ROOT/guardian/program/RelaxKonOS.Guardian.Agent" ]] &&
       systemctl is-active --quiet relaxkonos-guardian.service || exit 70
-    [[ -z $(find "$DATA_ROOT" -mindepth 1 -maxdepth 1 ! -name guardian -print -quit) ]] || exit 70
-  else
-    [[ ! -e "$DATA_ROOT" ]] || rm -rf -- "$DATA_ROOT"
-    [[ ! -e "$DATA_ROOT" && ! -L "$DATA_ROOT" ]] || exit 70
   fi
+  for entry in "$DATA_ROOT"/*; do
+    [[ $entry == "$DATA_ROOT/install-state.json" || $entry == "$DATA_ROOT/deployment" ||
+       ( $KEEP_GUARDIAN == true && $entry == "$DATA_ROOT/guardian" ) ]] || exit 70
+  done
+  for entry in "$DATA_ROOT/deployment"/*; do
+    [[ $entry == "$DATA_ROOT/deployment/server.env" ]] || exit 70
+  done
+  rm -- "$DATA_ROOT/deployment/server.env" || exit 70
+  rmdir -- "$DATA_ROOT/deployment" || exit 70
+  rm -- "$DATA_ROOT/install-state.json" || exit 70
+  if [[ $KEEP_GUARDIAN == false ]]; then rmdir -- "$DATA_ROOT" || exit 70; fi
 }
 
 system_uninstall_step() {

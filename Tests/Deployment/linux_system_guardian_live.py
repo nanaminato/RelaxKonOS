@@ -621,6 +621,51 @@ fi
     assert resumed['planId'] == stopped['planId'] and resumed['succeeded'] and audit.read_bytes() == proof
     assert not program.exists() and not data.exists()
     print('PASS refused first program approval retained Guardian and Core, changed selection denied, same plan resumed with original receipt')
+    # Inject one failed filesystem operation after approval, without
+    # changing the engine, the host PATH, or any system binary.
+    identity = install()
+    environment = Path('/etc/relaxkonos/server.env')
+    keys = {line for line in environment.read_text().splitlines() if line.startswith(
+        ("Jwt__Secret=", "Observability__InstanceId=", "Observability__AuditHmacKey="))}
+    assert len(keys) == 3
+    scratch = data/'.purge-test'
+    scratch.write_bytes(b'fixture')
+    hook = Path('/opt/data-failure')
+    hook.mkdir(mode=0o700)
+    wrapper = hook/'rm'
+    wrapper.write_text("""#!/bin/bash
+set -eu
+if [[ $# == 3 && $1 == -rf && $2 == -- && $3 == /var/lib/relaxkonos/server ]]; then
+    [[ ! -e /var/lib/relaxkonos/.purge-test ]]
+    sha256sum /var/lib/relaxkonos/server/relaxkonos.db > /opt/data-failure/check
+    exit 1
+fi
+exec /usr/bin/rm "$@"
+""")
+    wrapper.chmod(0o700)
+    result = subprocess.run(['bash', bundle/'deployment/bootstrap/uninstall-relaxkonos.sh',
+                             '--non-interactive', '--expected-installation-id', identity, '--remove-data'],
+                            env=dict(os.environ, PATH=str(hook)+':'+os.environ['PATH']),
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=110)
+    assert result.returncode == 70, result.returncode
+    stopped, = [json.loads(row.removeprefix('uninstall-execution ')) for row in result.stdout.splitlines()
+                if row.startswith('uninstall-execution ')]
+    failure, = stopped['failed']
+    assert failure['stage'] == 'CleanPlatformData' and failure['errorCode'] == 'uninstall.system_data_failed'
+    assert not stopped['succeeded'] and stopped['recoveryMaterialPreserved'] is False
+    assert stopped['completed'][-1]['targetId'] == 'platform.binaries' and not stopped['notExecuted']
+    assert not scratch.exists() and not program.exists() and json.loads(journal.read_bytes())['receipt'] == stopped
+    assert json.loads((data/'install-state.json').read_bytes())['installed'] is False
+    retained = data/'deployment/server.env'
+    assert set(retained.read_text().splitlines()) == keys and retained.stat().st_mode & 0o777 == 0o600
+    subprocess.run(['sha256sum', '--status', '-c', hook/'check'], check=True)
+    print('PASS LinuxSystem injected server directory removal failure after approval, unconfirmed recovery, original database, retained identity and private keys', stopped['planId'])
+    assert install() == identity and keys.issubset(environment.read_text().splitlines())
+    remove('--remove-data')
+    completed = json.loads(journal.read_bytes())['receipt']
+    assert completed['planId'] != stopped['planId'] and completed['succeeded'] and not completed['recoveryMaterialPreserved']
+    assert not data.exists() and not program.exists()
+    print('PASS LinuxSystem same-identity reinstall and fresh confirmed purge', completed['planId'])
     print('PASS LinuxSystem staged component uninstall and cleanup')
     raise SystemExit(0)
 if Path('/opt/test-guardian-watch').is_file():

@@ -495,6 +495,28 @@ echo guardian-uninstall-ok
         self.assertTrue(self.record.exists() and self.database.exists() and self.program.exists())
         self.assertFalse(self.receipt.exists())
 
+    def test_data_failure_keeps_identity(self):
+        block = self.root / "rm"
+        block.write_text("""#!/bin/bash
+if [[ $# == 3 && $1 == -rf && $2 == -- && $3 == /case/data/server ]]; then
+    exit 1
+fi
+exec /bin/rm "$@"
+""")
+        block.chmod(0o755)
+        self.command[-4:-4] = ["--ro-bind", block, "/usr/bin/rm"]
+        hidden = self.data / ".hidden"
+        hidden.touch()
+        receipt = self.uninstall("--remove-data", expected=70)
+        self.assertEqual(receipt["failed"][0]["stage"], "CleanPlatformData")
+        self.assertFalse(receipt["recoveryMaterialPreserved"])
+        self.assertFalse(self.program.exists() or hidden.exists())
+        record = json.loads((self.data / "install-state.json").read_text())
+        self.assertFalse(record["installed"])
+        self.assertEqual(record["installationId"], self.installation)
+        self.assertEqual(len((self.data / "deployment/server.env").read_text().splitlines()), 3)
+        self.assertTrue((self.data / "server").is_dir())
+
     def test_purge_does_not_select_components(self):
         self.uninstall("--remove-data")
         self.assertFalse(self.program.exists() or self.data.exists() or self.receipt.exists())

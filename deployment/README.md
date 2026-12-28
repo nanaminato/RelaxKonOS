@@ -250,6 +250,8 @@ Linux 个人版在获准清空后先将安装登记更新为未安装，依次�
 
 `$XDG_STATE_HOME/relaxkonos/run/uninstall-retry.json`（默认位于 `~/.local/state/relaxkonos/run/`）由启动器在锁内写入，权限 0600。勿手工编辑。启动器核对安装修订与原回执，停服后再次核对并消费，重复全部检查和批准步骤。启动新计划将废止旧回执。普通用户可控制自己的文件，该记录不能抵御同一账户回滚目录。已批准部分删除、断电或未明确记录的中断仍需人工核实。
 
+Linux 系统版先处理普通数据及部署目录中的辅助文件，随后删除 Server 目录、保留的 `deployment/server.env` 和 `install-state.json`。显式保留 Guardian 时不清理其子树，最后删除身份前再次核对程序和服务状态。删除 Server 目录失败时，即使仍有原身份也要单独核对数据库，已删除的数据不能靠重装找回。
+
 ### Linux 系统版续跑
 
 系统卸载器在 `/var/lib/relaxkonos-deployment/uninstall.json` 保存最近一次计划和核实后的结果，文件权限为 0600。新计划会覆盖旧记录。状态 `running`、未决事务和中途断电都需要人工核实，不能用作续跑凭证。不要修改授权文件或组件回执。
