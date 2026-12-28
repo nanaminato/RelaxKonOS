@@ -782,6 +782,24 @@ function Invoke-FrpcAccessChecks([pscredential]$Credential) {
             if ((Invoke-FixtureRequest $profileRoute).name -cne $fixtureName) { throw 'Unexpected draft.' }
             Invoke-FixtureRequest $profileRoute @{} 405 -Delete
             $target = @{recordId=$profileId;profileId=$profileId;revision=1;dataId='tunnels.profiles'}
+            $draft = Invoke-FixtureRequest 'tunnels' @{serverProfileId=$profileId;name='ssh';protocol='tcp'
+                localHost='127.0.0.1';localPort=22;remotePort=18081;domain=$null;enabled=$true;encryption=$true;compression=$false} 201
+            $draftRoute = "tunnels/$($draft.id)"
+            Invoke-FixtureRequest $draftRoute @{} 405 -Delete
+            Invoke-FixtureRequest 'tunnels/removals/review' $target 409 'tunnel.removal_blocked'
+            $selection = @{recordId=$draft.id;profileId=$profileId;revision=$draft.revision;dataId='tunnels.definitions'}
+            $approval = Invoke-FixtureRequest 'tunnels/removals/review' $selection
+            if ($approval.recordId -ne $draft.id -or $approval.dataId -cne $selection.dataId -or
+                $approval.profileId -ne $profileId -or $approval.revision -ne $draft.revision) { throw 'Wrong FRPC draft review.' }
+            $submission = @{review=$approval;confirmedDataId=$selection.dataId}
+            $confirmation = Invoke-FixtureRequest 'tunnels/removals/apply' $submission
+            if ($confirmation.operationId -ne $approval.operationId -or $confirmation.recordId -ne $draft.id -or
+                $confirmation.dataId -cne $selection.dataId -or $confirmation.revision -ne $draft.revision) { throw 'Wrong FRPC draft receipt.' }
+            Invoke-FixtureRequest 'tunnels/removals/apply' $submission 409 'tunnel.removal_blocked'
+            Invoke-FixtureRequest $draftRoute $null 404
+            Assert-TunnelProfile $true
+            Assert-FixturePurge 66
+            Write-Output 'PASS Windows FRPC retired DELETE, linked profile blocked, reviewed definition removed, replay refused and remaining profile retained.'
             $review = Invoke-FixtureRequest 'tunnels/removals/review' $target
             if ($review.dataId -cne $target.dataId -or $review.recordId -ne $profileId -or
                 $review.profileId -ne $profileId -or $review.revision -ne 1) { throw 'Wrong FRPC profile review.' }

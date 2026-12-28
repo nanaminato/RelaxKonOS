@@ -204,6 +204,19 @@ for route, method, payload in (
     refusal = json.loads(api(route, method, payload, 403))
     assert refusal["type"] == "https://relaxkonos.app/problems/privileged-feature-unavailable"
 print("PASS LinuxUser refused profile review, apply and receipt lookup at host mode boundary", flush=True)
+draft = str(uuid.uuid4())
+for route, method, payload in (
+    ("tunnels/removals/review", "POST", dict(recordId=draft, profileId=draft, revision=1, dataId="tunnels.profiles")),
+    ("tunnels/removals/apply", "POST", {}),
+    ("tunnels/removals/" + draft, "GET", None),
+):
+    refusal = json.loads(api(route, method, payload, 403))
+    assert refusal["type"] == "https://relaxkonos.app/problems/privileged-feature-unavailable"
+for route in ("tunnels/" + draft, "tunnels/profiles/" + draft):
+    # UserModeRequestGuardMiddleware rejects the whole prefix before method matching.
+    refusal = json.loads(api(route, "DELETE", expected=403))
+    assert refusal["type"] == "https://relaxkonos.app/problems/privileged-feature-unavailable"
+print("PASS LinuxUser host guard returned privileged-feature-unavailable for tunnel review, apply, receipt and both legacy DELETE requests", flush=True)
 if sys.argv[4] == "profile":
     sys.exit(0)
 
