@@ -268,8 +268,44 @@ def verify_boot_recovery():
     assert launches.read_text().splitlines() == [str(prior[8]), str(prior[7]), str(child)] and snapshot() == current
     print('PASS new private boot, stable task, generation, single new run', current[0],
           prior[3], current[3], prior[4], current[4])
-    request('delete', workloadId=key)
+    # Reproduce a partial restore only after both launcher and child are gone.
+    # Preserve the original boot-bound intent, without a pending authorization.
+    journal = guardian/'workload-runs.db'
+    with sqlite3.connect(journal.as_uri()+'?mode=ro', uri=True) as db:
+        row = db.execute('SELECT workload,run,intent,restarts,boot FROM runs WHERE run=?', (current[4],)).fetchone()
+    assert row[0] == key and row[4] == boot and len(row[2]) == 32
+    request('stop', workloadId=key)
     assert not snapshot() and all(not Path(f'/proc/{p}').exists() for p in (current[5], child))
+    command = "SELECT workload,run,intent,restarts,boot FROM runs WHERE state='pending' AND proof IS NULL"
+    before = launches.read_bytes()
+    for inject in (True, False):
+        subprocess.run(['systemctl', 'stop', unit], check=True, timeout=45)
+        assert not pid('guardian') and not (guardian/('.run-'+current[4])).exists()
+        with sqlite3.connect(journal.as_uri()+'?mode=rw', uri=True) as db:
+            if inject:
+                assert not db.execute('SELECT 1 FROM runs').fetchall()
+                db.execute("INSERT INTO runs(workload,run,intent,restarts,boot,state) VALUES(?,?,?,?,?,'pending')", row)
+            else:
+                assert db.execute(command).fetchall() == [row]
+                removed = db.execute("DELETE FROM runs WHERE workload=? AND run=? AND state='pending' AND proof IS NULL",
+                                     row[:2])
+                assert removed.rowcount == 1
+        subprocess.run(['systemctl', 'start', unit], check=True, timeout=45)
+        agent = pid('guardian')
+        if inject:
+            for action in ('list', 'start', 'stop', 'restart', 'delete'):
+                request(action, expected='guardian.workload_ledger_unavailable', workloadId=key)
+            with sqlite3.connect(journal.as_uri()+'?mode=ro', uri=True) as db:
+                assert db.execute(command).fetchall() == [row]
+                assert db.execute('SELECT task,executor,previous,generation FROM supervisor').fetchone() == current[:4]
+            assert launches.read_bytes() == before
+            print('PASS invalid pending restore blocked five actions without a launch or transfer', current[3], current[4])
+    replacement, child = active_run()
+    assert replacement[0] == current[0] and replacement[2] == current[1] and replacement[3] == current[3]+1
+    assert replacement[4] != current[4] and launches.read_bytes() == before + f'{child}\n'.encode()
+    print('PASS offline fixture removal followed by one launch', replacement[3], replacement[4])
+    request('delete', workloadId=key)
+    assert not snapshot() and all(not Path(f'/proc/{p}').exists() for p in (replacement[5], child))
     remove('--remove-data')
     assert not program.exists() and not data.exists()
     print('PASS isolated Guardian boot recovery')

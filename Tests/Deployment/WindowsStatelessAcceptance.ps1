@@ -6,6 +6,7 @@ param(
     [switch] $ExerciseBusinessDataRetention,
     [switch] $ExerciseCleanupRetry,
     [ValidatePattern('^[a-fA-F0-9]{64}$')][string] $GuardianTreeSha256,
+    [switch] $ExerciseGuardianPending,
     [switch] $ExerciseLatePurgeRefusal,
     [switch] $ConfirmMachineChanges
 )
@@ -15,7 +16,7 @@ if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows 
 $personal = $Mode -eq 'windowsUser'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $admin = ([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-if ($GuardianTreeSha256 -and ($personal -or $ExerciseCleanupRetry -or $ExerciseBusinessDataRetention -or
+if (($GuardianTreeSha256 -or $ExerciseGuardianPending) -and ($personal -or $ExerciseCleanupRetry -or $ExerciseBusinessDataRetention -or
     $ExerciseLatePurgeRefusal -or $ExpiryFixtureSha256)) { throw 'Select only Guardian recovery on an empty system VM.' }
 if ($admin -eq $personal) { throw 'System requires elevation. Personal requires an interactive standard token.' }
 $install = Join-Path $Bundle 'deployment\bootstrap\Install-RelaxKonOS.ps1'
@@ -470,6 +471,85 @@ function Read-GuardianScalar([string]$Relative, [string]$Sql) {
     } finally { $db.Dispose() }
 }
 
+function Assert-GuardianPendingRefusal {
+    Initialize-GuardianAcceptancePipe
+    Import-AcceptanceSqlite
+    $core = Get-Process -Id (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'").ProcessId
+    $id = [guid]::NewGuid().ToString('D')
+    $root = [Environment]::SystemDirectory
+    $job = @{
+        id=$id; name='Pending refusal'; runAs='SYSTEM'; runAsIdentity='S-1-5-18'
+        executablePath=(Join-Path $root 'ping.exe'); workingDirectory=$root
+        arguments=@('-n','60','127.0.0.1'); maxRestartAttempts=0; enabledOnBoot=$true
+    }
+    $journal = 'guardian\workload-runs.db'
+    $null = Invoke-GuardianCheck @{command='upsert';definition=$job}
+    $null = Invoke-GuardianCheck @{command='start';workloadId=$id}
+    $query = "SELECT run||':'||boot||':'||hex(intent)||':'||generation||':'||pid FROM runs,supervisor WHERE workload='$id' AND state='running' AND restarts=0 AND observed=executor"
+    $run,$boot,$intent,$generation,$childId = (Read-GuardianScalar $journal $query).Split(':')
+    if ($run -cnotmatch '^[a-f0-9]{32}$' -or $boot -cnotmatch '^[a-f0-9]{32}$' -or
+        $intent -cnotmatch '^[A-F0-9]{64}$' -or $generation -notmatch '^[1-9][0-9]*$') { throw 'Unexpected launch.' }
+    $child = Get-Process -Id ([int]$childId)
+    if ($child.Path -ne $job.executablePath) { throw 'Unexpected workload.' }
+    $null = Invoke-GuardianCheck @{command='stop';workloadId=$id}
+    if (!$child.WaitForExit(10000) -or (Read-GuardianScalar $journal 'SELECT count(*) FROM runs') -ne 0) {
+        throw 'Expected an empty journal and verified child exit.'
+    }
+
+    # Reproduce a partial restore without a PID, lock file or pending proof.
+    # Only change the isolated fixture with the service and workload stopped.
+    $match = "workload='$id' AND run='$run' AND state='pending' AND proof IS NULL AND boot='$boot' AND intent=X'$intent' AND pid IS NULL AND stop=0 AND restarts=0"
+    function Set-PendingFixture([switch]$Remove) {
+        Stop-Service RelaxKonOSGuardian
+        (Get-Service RelaxKonOSGuardian).WaitForStatus('Stopped',[TimeSpan]::FromSeconds(20))
+        $path = Join-Path $data $journal
+        if ((Get-Item -LiteralPath $path).Attributes -band [IO.FileAttributes]::ReparsePoint -or
+            (Test-Path -LiteralPath (Join-Path $data "guardian\.run-$run"))) { throw 'Unexpected journal link or run file.' }
+        $db = [Microsoft.Data.Sqlite.SqliteConnection]::new("Data Source=$path;Mode=ReadWrite;Pooling=False")
+        try {
+            $db.Open()
+            $cmd = $db.CreateCommand()
+            $cmd.CommandText = if ($Remove) { "DELETE FROM runs WHERE $match" } else {
+                "INSERT INTO runs(workload,run,intent,state,restarts,boot) SELECT '$id','$run',X'$intent','pending',0,'$boot' WHERE NOT EXISTS (SELECT 1 FROM runs)"
+            }
+            if ($cmd.ExecuteNonQuery() -ne 1) { throw 'Unexpected fixture change.' }
+        } finally { $db.Dispose() }
+        Start-Service RelaxKonOSGuardian
+        (Get-Service RelaxKonOSGuardian).WaitForStatus('Running',[TimeSpan]::FromSeconds(30))
+    }
+    Set-PendingFixture
+    foreach ($action in @('list','start','stop','restart','delete')) {
+        $reply = Invoke-GuardianCheck @{command=$action;workloadId=$id} -AllowFailure
+        if ($reply.success -or $reply.problemCode -cne 'guardian.workload_ledger_unavailable') {
+            throw "Unexpected response to $action after an invalid pending restore."
+        }
+    }
+    if ((Read-GuardianScalar $journal "SELECT count(*) FROM runs,supervisor WHERE $match AND generation=$generation") -ne 1) {
+        throw 'Control changed or evidence was lost.'
+    }
+    Write-Output "PASS Windows system refused invalid pending launch $run generation $generation, list, start, stop, restart and delete"
+    Set-PendingFixture -Remove
+    # SCM Running precedes the controller's startup scan and the child's first report.
+    $deadline = [DateTime]::UtcNow.AddSeconds(20)
+    do {
+        $report = Read-GuardianScalar $journal $query
+        if ($report) { break }
+        Start-Sleep -Milliseconds 150
+    } while ([DateTime]::UtcNow -lt $deadline)
+    if (!$report) { throw 'No running workload report after offline fixture removal.' }
+    $after = $report.Split(':')
+    if ($after[0] -ceq $run -or $after[1] -cne $boot -or [long]$after[3] -ne (1+[long]$generation) -or $core.HasExited) {
+        throw 'Expected a new boot-enabled launch under the next controller and the original Core.'
+    }
+    $replacement = Get-Process -Id ([int]$after[4])
+    $null = Invoke-GuardianCheck @{command='delete';workloadId=$id}
+    if (!$replacement.WaitForExit(10000) -or (Read-GuardianScalar $journal 'SELECT count(*) FROM runs') -ne 0) {
+        throw 'Failed to delete the replacement.'
+    }
+    Assert-Health
+    Write-Output "PASS removed synthetic row offline, automatic launch $($after[0]), generation $($after[3]), verified delete, Core $($core.Id) unchanged"
+}
+
 function Assert-GuardianWorkloadRestart {
     Import-AcceptanceSqlite
     $id = [guid]::NewGuid().ToString('D')
@@ -840,6 +920,7 @@ function Assert-Removed {
 }
 Install-Candidate
 $original = Read-Identity
+if ($ExerciseGuardianPending) { Assert-GuardianPendingRefusal }
 if ($GuardianTreeSha256) {
     $archive = Join-Path $PSScriptRoot 'fixture.zip'
     $treeDir = Join-Path $env:ProgramFiles ('RelaxKonOS-GuardianTree-' + [guid]::NewGuid().ToString('N'))
@@ -853,6 +934,8 @@ if ($GuardianTreeSha256) {
         (Get-Item -LiteralPath $treeDir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint -or
         (Get-ChildItem -LiteralPath $treeDir -Recurse -Force -Attributes ReparsePoint)) { throw 'Unsafe tree fixture.' }
     Remove-Item -LiteralPath $treeDir -Recurse -Force
+}
+if ($GuardianTreeSha256 -or $ExerciseGuardianPending) {
     Assert-GuardianWorkloadRestart
     & $uninstall @options -ExpectedInstallationId $original[0] -RemoveData -ConfirmRemoveData
     Assert-Removed
