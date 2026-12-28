@@ -56,7 +56,7 @@ name = 'rkinterrupt' + uuid.uuid4().hex
 log = open('/tmp/service.log', 'wb')
 
 
-def api(path, payload=None, expected=200, method=None, key=None, disconnect_when=None):
+def api(path, payload=None, expected=200, method=None, key=None, disconnect_when=None, expected_problem=None):
     connection = http.client.HTTPConnection('127.0.0.1', 15514, timeout=35)
     try:
         headers = {'Content-Type': 'application/json'}
@@ -71,6 +71,8 @@ def api(path, payload=None, expected=200, method=None, key=None, disconnect_when
             return
         response = connection.getresponse()
         assert response.status == expected, (path, response.status, expected)
+        if expected_problem is not None:
+            assert expected >= 400 and json.load(response)['problemCode'] == expected_problem
         if (path.startswith('docker/image-exports/') or path.startswith('docker/proxy') or path.startswith('docker/resolutions/')) and expected == 200:
             assert 'no-store' in response.getheader('Cache-Control', '').lower()
         if path.startswith('application-deployments/applications') and payload is None and expected == 200:
@@ -592,7 +594,8 @@ def image_pull(deployment=None):
                 check(True)
 
             try:
-                deployment['verify'](api, docker, restart, data, repository, calls, env, handoff)
+                deployment['verify'](api, docker, restart, data, repository, calls, env, handoff,
+                                     **deployment.get('verification_args', {}))
             finally:
                 registry.shutdown()
             return
@@ -1692,6 +1695,12 @@ try:
             if script.is_file():
                 recovery = runpy.run_path(str(script))
                 recovery['configure'](env)
+                if feature == 'site':
+                    def grant(instance):
+                        result = api('privileged/elevation', dict(capability='NginxConfigurationWrite',
+                                     target=instance, password=password))
+                        assert result['elevated']
+                    fixture['verification_args'] = dict(grant=grant)
                 if 'verify_purge' in recovery:
                     recovery['verify_purge'](api, launch, purge_status, data, env)
                 for name in ('verify', 'worker_layer', 'entrypoint'):
@@ -1816,8 +1825,8 @@ except Exception:
     trace = Path('/tmp/service.log').read_text(errors='ignore')
     if private:
         print([line[:160] for line in trace.splitlines() if 'failed to start daemon' in line][:2])
-    print(sorted(set(re.findall(r'\b[\w.]+Exception\b', trace)))[:12])
-    print(re.findall(r' at (RelaxKonOS[\w.]+)\(', trace)[-10:])
+    print('FAIL exception types', sorted(set(re.findall(r'\b[\w.]+Exception\b', trace)))[:12])
+    print('FAIL service frames', re.findall(r' at (RelaxKonOS[\w.]+)\(', trace)[-10:])
     raise
 finally:
     for process in (core, helper_process, daemon):

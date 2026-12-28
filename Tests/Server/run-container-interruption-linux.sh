@@ -40,6 +40,12 @@ if [[ ${3:-} == --private-deployment-@(alerts|volumes|secrets|sites|detach) ]]; 
     if [[ $3 == --private-deployment-@(sites|detach) ]]; then
         [[ -x /usr/sbin/nginx ]]
         if [[ $3 == --private-deployment-detach ]]; then touch "$work/opt/site-removal-only"; fi
+        # Website publication verifies the exact Helper command through sudo in the private root.
+        mkdir -p "$work/etc/alternatives"
+        if test -L /usr/bin/sudo; then ln -s "$(readlink -f /usr/bin/sudo)" "$work/etc/alternatives/sudo"; fi
+        printf 'rktest ALL=(root) /opt/privileged-helper/RelaxKonOS.PrivilegedHelper\n' >"$work/etc/sudoers"
+        chmod 0440 "$work/etc/sudoers"
+        cp "$work/etc/pam.d/relaxkonos" "$work/etc/pam.d/sudo"
         cp "$(dirname "$0")/deployment-site-live.py" "$work/opt/"
         mkdir -p "$work/etc/systemd/system"
         cat >"$work/etc/systemd/system/nginx.service" <<'UNIT'

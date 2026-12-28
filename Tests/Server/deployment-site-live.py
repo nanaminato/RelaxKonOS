@@ -523,7 +523,7 @@ def deletion_checks(api, docker, restart, data, repository, calls):
               'exact operation replay, volume retained, other protected entries unchanged', op, flush=True)
 
 
-def site_removal_checks(api, docker, restart, data, path, cid, original, observed, snapshot, marker, proof, materialized):
+def site_removal_checks(api, docker, restart, data, path, cid, original, observed, snapshot, marker, proof, materialized, grant):
     catalog = data/'application-deployments/catalog.json'
     history = catalog.with_name('operations.json')
     ledger = Path('/opt/retained-deployment-secrets/secrets.json')
@@ -554,6 +554,11 @@ def site_removal_checks(api, docker, restart, data, path, cid, original, observe
               result['problemCode'], flush=True)
 
     # Both out-of-band edits and an actual failed Nginx configuration test must leave the worker live.
+    grant(instance)
+    website = 'website-publications'
+    publish_key = uuid.uuid4().hex
+    request = dict(applicationId=aid, webServerId=instance, domain='probe.test',
+                   certificateId=str(uuid.uuid4()), confirmed=True)
     changed = json.loads(published)
     changed[0]['updatedAt'] = '2026-01-01T00:00:00Z'
     for file, content, reason in ((site, configured.replace(b':18081;', b':18083;'), 'upstream'),
@@ -564,6 +569,16 @@ def site_removal_checks(api, docker, restart, data, path, cid, original, observe
         file.write_bytes(content)
         try:
             refuse(reason)
+            if file == metadata:
+                files = snapshot()
+                operation = api(website, request, expected=202, key=publish_key)['operationId']
+                deadline = time.monotonic()+25
+                while (receipt := api(website+'/operations/'+operation))['state'].lower() in ('queued', 'running'):
+                    assert time.monotonic() < deadline
+                    time.sleep(.1)
+                assert receipt['state'].lower() == 'failed' and receipt['problemCode'] == 'website.recheck_required', receipt.get('problemCode')
+                assert snapshot() == files and observed()[:-1] == original[:-1]
+                print('PASS publication refused on registered site version drift before certificate lookup', operation, flush=True)
         finally:
             file.write_bytes(saved)
 
@@ -574,6 +589,13 @@ def site_removal_checks(api, docker, restart, data, path, cid, original, observe
     saved = api(path, update, method='PUT', key=uuid.uuid4().hex)
     assert saved['siteId'] == 'pending' and saved['hostPort'] == 18089
     assert ledger.read_bytes() == prior and observed()[:-1] == original[:-1]
+
+    files = snapshot()
+    api(website, request, expected=409, key=uuid.uuid4().hex, expected_problem='website.recheck_required')
+    assert api(website, request, expected=202, key=publish_key) == receipt
+    assert api(website+'/applications/'+aid) == [receipt]
+    assert observed()[:-1] == original[:-1] and snapshot() == files and ledger.read_bytes() == prior
+    print('PASS changed draft rejected before website receipt, original operation replayed, worker and routes unchanged', operation, flush=True)
 
     # Stop the isolated Core after Nginx has committed the metadata, before Docker removal.
     pid = os.pidfd_open(restart(current_pid=True))
@@ -752,7 +774,7 @@ def definition_checks(api, handoff, restart, data):
     print('PASS different target and body denied for update and restore, exact replay, stopped copy', restored['id'], flush=True)
 
 
-def verify(api, docker, restart, data, repository, calls, env, handoff):
+def verify(api, docker, restart, data, repository, calls, env, handoff, grant):
     assert data.resolve() == Path('/opt/server/data')
     assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
     probe('/prior/', b'retained')
@@ -909,6 +931,6 @@ def verify(api, docker, restart, data, repository, calls, env, handoff):
         deletion_checks(api, docker, restart, data, repository, calls)
         assert observed()[:-1] == original[:-1] and snapshot() == files
         print('PASS original site, worker, mounts and routes survived both deletion cuts', aid, flush=True)
-    site_removal_checks(api, docker, restart, data, path, cid, original, observed, snapshot, marker, proof, materialized)
+    site_removal_checks(api, docker, restart, data, path, cid, original, observed, snapshot, marker, proof, materialized, grant)
     if focused:
         sole_route_checks(api, docker, repository)
