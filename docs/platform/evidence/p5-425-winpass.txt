@@ -1,0 +1,2 @@
+PASS windowsSystem failed archive preserved platform and issued grant uplan-642556a215a44e3a80770b2ccfeb95a6
+PASS windowsSystem resumed same plan with original component receipt, purge and service cleanup

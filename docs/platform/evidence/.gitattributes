@@ -213,3 +213,7 @@ p5-423-regpass.txt -text whitespace=cr-at-eol
 p5-424-boot.txt -text whitespace=cr-at-eol
 p5-424-retain2.txt -text whitespace=cr-at-eol
 p5-424-regpass.txt -text whitespace=cr-at-eol
+p5-425-winpass.txt -text whitespace=cr-at-eol
+p5-425-winclean2.txt -text whitespace=cr-at-eol
+p5-425-winpipes2.txt -text whitespace=cr-at-eol
+p5-425-receipt.txt -text whitespace=cr-at-eol

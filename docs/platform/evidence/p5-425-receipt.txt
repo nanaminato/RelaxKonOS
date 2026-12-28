@@ -1,0 +1,3 @@
+PASS component-only receipt and nine refused stage or scope mutations
+PASS platform failure receipt and nine refused plan or checkpoint mutations
+PASS earlier retry failure preserves one skipped batch and refuses seven receipt mutations

@@ -6,6 +6,7 @@ param(
     [switch] $ExerciseBusinessDataRetention,
     [switch] $ExerciseCleanupRetry,
     [switch] $ExerciseComponentBatchOnly,
+    [switch] $ExerciseComponentRetryOnly,
     [ValidatePattern('^[a-fA-F0-9]{64}$')][string] $GuardianTreeSha256,
     [switch] $ExerciseGuardianPending,
     [switch] $ExerciseGuardianHandoff,
@@ -17,6 +18,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows VM with -ConfirmMachineChanges.' }
+if ($ExerciseComponentRetryOnly -and @($PSBoundParameters.Keys | Where-Object {
+    $_ -like 'Exercise*' -and $_ -ne 'ExerciseComponentRetryOnly' -or $_ -like '*Sha256'
+}).Count) { throw 'Run the component retry case separately.' }
 if ($ExerciseComponentBatchOnly -and @($PSBoundParameters.Keys | Where-Object {
     $_ -like 'Exercise*' -and $_ -ne 'ExerciseComponentBatchOnly' -or $_ -like '*Sha256'
 }).Count) { throw 'Run the component batch case separately.' }
@@ -65,7 +69,7 @@ $options = @{Mode=$Mode; Language='en-US'; InstallRoot=$program; DataRoot=$data;
 $receiptBase = if ($personal) { $env:LOCALAPPDATA } else { $env:ProgramData }
 $receiptRoot = Join-Path $receiptBase 'RelaxKonOS-Deployment'
 $existingAudit = Test-Path -LiteralPath $receiptRoot
-if ($ExerciseComponentBatchOnly -and $existingAudit -and (
+if (($ExerciseComponentBatchOnly -or $ExerciseComponentRetryOnly) -and $existingAudit -and (
     ((Get-Item -LiteralPath $receiptRoot -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
     [IO.Directory]::GetFileSystemEntries($receiptRoot).Length)) { throw 'Expected an empty, physical receipt directory.' }
 if ($ExerciseCleanupRetry -and (Test-Path -LiteralPath $receiptRoot)) {
@@ -1203,6 +1207,44 @@ function Assert-Removed {
 }
 Install-Candidate
 $original = Read-Identity
+if ($ExerciseComponentRetryOnly) {
+    $external = Join-Path $receiptRoot 'component-cleanup.json'
+    $grant = Join-Path $program 'uninstall-retry.dpapi'
+    $local = Join-Path $data 'server\deployment\component-cleanup.json'
+    [void][IO.Directory]::CreateDirectory($external)
+    $request = @{ExpectedInstallationId=$original[0]; RemoveComponents='mihomo'; RemoveData=$true; ConfirmRemoveData=$true}
+    $records = [Collections.Generic.List[string]]::new()
+    $failure = $null
+    try { & $uninstall @options @request | ForEach-Object {
+        if ("$_" -clike 'uninstall-execution *') { $records.Add($_) }
+    } } catch { $failure = $_ }
+    if (-not $failure -or $records.Count -ne 1 -or -not [IO.File]::Exists($grant)) {
+        if ($failure) { throw $failure }
+        throw 'No verified retry grant.'
+    }
+    $first = $records[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+    if ($first.failed[0].stage -cne 'VerifyComponentReceipts' -or $first.completed[3].stage -cne 'ProcessExplicitComponents' -or
+        $first.notExecuted[0].stage -cne 'RemovePrograms' -or $first.notExecuted[-1].stage -cne 'CleanPlatformData') {
+        throw 'Unverified cleanup advanced into program removal.'
+    }
+    $digest = (Get-FileHash -LiteralPath $local).Hash
+    [IO.Directory]::Delete($external, $false)
+    Write-Output "PASS $Mode failed archive preserved platform and issued grant $($first.planId)"
+    $lines = @(& $uninstall @options @request -ResumePlan $first.planId | Where-Object { "$_" -clike 'uninstall-execution *' })
+    Assert-Removed
+    if ($lines.Count -ne 1 -or (Test-Path -LiteralPath $data) -or [IO.File]::Exists($grant) -or
+        (Get-FileHash -LiteralPath $external).Hash -cne $digest) { throw 'Missing original receipt or incomplete cleanup.' }
+    $last = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+    if (-not $last.succeeded -or $last.planId -cne $first.planId -or $last.completed[3].status -cne 'SkippedAlreadyCompleted' -or
+        $last.completed[4].stage -cne 'VerifyComponentReceipts' -or $last.completed[4].status -cne 'Completed') {
+        throw 'Expected the same plan and verified original operation.'
+    }
+    Remove-Item -LiteralPath $external
+    if (-not $existingAudit) { [IO.Directory]::Delete($receiptRoot, $false) }
+    Remove-Item -LiteralPath $outside
+    Write-Output "PASS $Mode resumed same plan with original component receipt, purge and service cleanup"
+    return
+}
 if ($ExerciseComponentBatchOnly) {
     $external = Join-Path $receiptRoot 'component-cleanup.json'
     $previous = $null
