@@ -6319,15 +6319,15 @@ Linux x64 Server 377 版 SHA-256 为 `5e71101bb03d418c3d1cc3c4045dd9c728fd5eb779
 
 #### 日志可复核范围
 
-本轮记录前，全表 114 个文件与摘要一致，1,329 个文件缺失，已找到的文件无摘要变化。第 308 轮起有 674 个文件缺失。旧记录中的通过数只描述当时的环境。可从仓库根目录运行 `python Tests/Deployment/verify_stateless_evidence.py --since windows-guard-376` 核对当前本地连续保留的记录。仓库内的本轮实机输出保留原始字节，可单独与下表中的 `docker378-systemd.log` 比对。
+本轮记录前，全表 114 个文件与摘要一致，1,329 个文件缺失，已找到的文件无摘要变化。第 308 轮起有 674 个文件缺失。旧记录中的通过数只描述当时的环境。可从仓库根目录运行 `python Tests/Deployment/verify_stateless_evidence.py --since windows-guard-376` 核对当前本地连续保留的记录。仓库内的本轮实机输出保留原始字节，运行 `python Tests/Deployment/verify_stateless_evidence.py --tracked` 可只核对表中有链接的仓库副本。该命令不读取本地日志，也不影响 `--all` 对缺失文件的报告。
 
-| 本地记录 | SHA-256 |
-| --- | --- |
-| build-linux378.log | `517fb6f8b4d0c4bd786058304bf6502b705994dc9a1aea4373f044aba82cad67` |
-| docker378-build.log | `d538a63e15636015eca3680e3369aafe400d7db6caf4d400915710a95e6f8fac` |
-| docker378-docker-control.log | `ca98d42ffb19e509987762404e2afd21f0924b613814c9a23a561431c2b16859` |
-| docker378-docker-observation.log | `0455b2d8b832e02f8eb551e1f95202d2a6c6d8a0a15a842b09ecac610dd064bd` |
-| docker378-docker-proxy.log | `3c9e4c19a58478293cae67bff1b4383e2ce0e45f38f6dc93f79f43b23ab9f265` |
-| docker378-docker-resources.log | `0eeb62ba7a7ada9ef750eb1c286840734ee3c7eb064c37d386de601a697b5362` |
-| docker378-event-alerts.log | `1c4e9217b1eb027f7153e1e00eef715eeb97697e023dd1f7a6928a88255b296c` |
-| docker378-systemd.log | `8f8803f65d61cc240f3313c349fb02e94c9e794dd9d8dee9bb76362af9f633fa` |
+| 本地记录 | SHA-256 | 仓库副本 |
+| --- | --- | --- |
+| build-linux378.log | `517fb6f8b4d0c4bd786058304bf6502b705994dc9a1aea4373f044aba82cad67` | — |
+| docker378-build.log | `d538a63e15636015eca3680e3369aafe400d7db6caf4d400915710a95e6f8fac` | — |
+| docker378-docker-control.log | `ca98d42ffb19e509987762404e2afd21f0924b613814c9a23a561431c2b16859` | — |
+| docker378-docker-observation.log | `0455b2d8b832e02f8eb551e1f95202d2a6c6d8a0a15a842b09ecac610dd064bd` | — |
+| docker378-docker-proxy.log | `3c9e4c19a58478293cae67bff1b4383e2ce0e45f38f6dc93f79f43b23ab9f265` | — |
+| docker378-docker-resources.log | `0eeb62ba7a7ada9ef750eb1c286840734ee3c7eb064c37d386de601a697b5362` | — |
+| docker378-event-alerts.log | `1c4e9217b1eb027f7153e1e00eef715eeb97697e023dd1f7a6928a88255b296c` | — |
+| docker378-systemd.log | `8f8803f65d61cc240f3313c349fb02e94c9e794dd9d8dee9bb76362af9f633fa` | [原始输出](evidence/docker378-systemd.txt) |
