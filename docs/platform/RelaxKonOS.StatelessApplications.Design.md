@@ -285,7 +285,7 @@ Linux 系统版 SSH 预览分别列出证书续期、PostgreSQL 备份和订阅�
 
 ## 6. 当前待补齐缺口
 
-- **跨端契约与移动端**：继续按领域核对客户端接入与真实服务响应，真实设备上更换主机、撤权与重连行为补验；移动端边界见 [Android 文档](../../Client/RelaxKonOS.Client.Android/docs/README.md)。
+- **跨端契约与移动端**：[第 413 轮](RelaxKonOS.StatelessApplications.Acceptance.md#alert-sync-413)已验证桌面与手机模拟器对同一 Docker 告警的状态同步。其他领域继续核对客户端接入与真实服务响应，真实设备上更换主机、撤权与重连行为补验；移动端边界见 [Android 文档](../../Client/RelaxKonOS.Client.Android/docs/README.md)。
 - **WebServers (Nginx) & Squid**：
   - Nginx：Windows 新主进程复用旧 PID 实机核查、限定域名/回环端口/预授权主备证书以外的其他字段编辑、策略外证书部署、外部监听及“磁盘已写但元数据未提交”时的自动恢复。
   - Squid：整机断电恢复验证。

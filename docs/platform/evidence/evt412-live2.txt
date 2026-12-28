@@ -1,0 +1,18 @@
+archive 76272297c0dbe41cdcc45534b6fd4736148898a6a6112da0138b47d862384b82 278855680
+bundle: OK
+PASS verified systemd runner
+PASS private channel ready
+PASS Android PAM, filtered network timeout, acknowledgement, stale action rejected, two events, automatic resolution and session invalidation
+PASS starting isolated docker check
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS Core owns host, opted-in standby idle
+PASS Core down, no Docker socket permission, enabled probes inconclusive
+PASS standby alone opened network inspection incident, holding Engine denial
+PASS Android acknowledgement committed once while network inspection was denied
+PASS one persisted Android acknowledgement and automatic Core recovery F91A62E8-F3E0-4C0D-8783-E5B1D2FD9C8F
+PASS systemd docker acceptance
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS temporary preview channel removed
+PASS upload removed

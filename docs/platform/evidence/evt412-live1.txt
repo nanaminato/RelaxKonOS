@@ -1,0 +1,17 @@
+archive cd11ea9247998e42893b7d4e89f9d0a1441a5fab3fac77244df7e2a53c3fadd2 278855680
+bundle: OK
+PASS verified systemd runner
+PASS private channel ready
+RuntimeError Android alert test failed at [b'DockerAlertLiveTest.kt:45', b'DockerAlertLiveTest.kt:41', b'DockerAlertLiveTest.kt:45']
+PASS starting isolated docker check
+Traceback (most recent call last):
+AssertionError: client aborted
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS Core owns host, opted-in standby idle
+PASS Core down, no Docker socket permission, enabled probes inconclusive
+PASS standby alone opened network inspection incident, holding Engine denial
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 1
+PASS temporary preview channel removed
+PASS upload removed

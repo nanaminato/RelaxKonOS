@@ -1,0 +1,13 @@
+red1 event-alerts/alerts?pageSize=50&status=open&severity=error HTTP 400
+green1 event-alerts/alerts?pageSize=50&status=open&severity=error HTTP 200
+green1 event-alerts/events?pageSize=50&source=deployment&severity=error&type=deployment.operation_failed HTTP 200
+green1 event-alerts/alerts?status=acknowledged&severity=error HTTP 200
+green1 event-alerts/events?source=eventCenter&severity=warning HTTP 200
+green1 event-alerts/alerts?status=Open HTTP 400
+green1 event-alerts/alerts?status=0 HTTP 400
+green1 event-alerts/alerts?status= HTTP 400
+green1 event-alerts/alerts?severity=error&severity=warning HTTP 400
+green1 event-alerts/events?source=eventcenter HTTP 400
+green1 event-alerts/events?severity=1 HTTP 400
+PASS HTTP camelCase alert status, severity and event source, exclusions and six invalid filters.
+Event projection, recovery, and authenticated alert HTTP read checks passed.
