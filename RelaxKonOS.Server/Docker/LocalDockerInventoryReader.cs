@@ -79,7 +79,7 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
         return snapshot;
     }
 
-    // An administrator may opt into this fixed read under the existing Core identity.
+    // An administrator may opt into this fixed read under the existing service identity.
     // No CLI, alternate endpoint, credentials, inventory or response leaves this method.
     internal static async Task<bool?> ProbeLocalInfoAsync(CancellationToken ct)
     {

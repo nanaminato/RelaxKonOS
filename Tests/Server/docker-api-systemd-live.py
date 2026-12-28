@@ -124,6 +124,9 @@ with Plugin(plugin_socket, Latency) as listener:
     pid = daemon_pid()
     assert pid > 1
     probe()
+    watch_test = Path('/opt/docker-watch-api-live.py')
+    if watch_test.exists():
+        exec(compile(watch_test.read_bytes(), watch_test.name, 'exec'))
     api('docker/inventory')
     verify(0)
     assert entered.is_set()

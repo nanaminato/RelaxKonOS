@@ -364,10 +364,11 @@ internal static class EventAlertChecks
             "Two confirmed heartbeats did not resolve exactly one Agent outage.");
         Console.WriteLine("PASS Guardian availability baseline, transient IPC failures, restart during outage and stable recovery.");
 
+        Directory.CreateDirectory(Path.Combine(root, "data", "module-management"));
         var dockerOptions = new EventAlertsOptions { DatabasePath = "guardian-heartbeat.db", DockerSampleSeconds = 5 };
         DockerAvailabilityMonitor DockerMonitor(IPrivilegedOperationTransport? transport = null) => new(HeartbeatStore(), dockerOptions,
             new() { InstanceId = resourceId.ToString() }, transport ?? new CapturingPrivilegedTransport(),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<DockerAvailabilityMonitor>.Instance, ApiObserver());
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<DockerAvailabilityMonitor>.Instance, ApiObserver(), new TestHostEnvironment(root));
         var activeSample = new DockerServiceSample(DockerServiceState.Running, new string('a', 64), 100, 0, 0, 90);
         var stoppedSample = activeSample with { State = DockerServiceState.Inactive, ActiveExit = 120, InactiveEnter = 130 };
         var stopped = new SystemAuthenticationTransport(new(true, DockerAvailability: stoppedSample));
@@ -576,9 +577,22 @@ internal static class EventAlertChecks
             activeSample with { ActiveEnter = 180 }), default);
         TestAssert.Assert(docker.ScheduleProbe(false, activeSample, Probe, Confirm, default) == inflight && checks == 1,
             "A stalled Engine request spawned concurrent probes.");
+        using var standby = DockerMonitor();
+        await standby.ObserveAsync(resourceId, activeSample, default);
+        await standby.ObserveAsync(resourceId, activeSample, default);
+        var foreignReads = 0;
+        Task<bool?> OtherRead(CancellationToken _) { foreignReads++; return Task.FromResult<bool?>(false); }
+        await standby.ScheduleProbe(false, activeSample, OtherRead, Confirm, default);
+        TestAssert.Assert(foreignReads == 0, "Core and standby started overlapping info reads.");
         await DockerSamples(true, true);
         stalledProbe.SetResult(false);
         await inflight;
+        var deniedCommit = false;
+        await standby.ScheduleProbe(false, activeSample, OtherRead, Confirm, default,
+            (_, _) => { deniedCommit = true; return Task.CompletedTask; });
+        TestAssert.Assert(deniedCommit && foreignReads == 1 && await ApiEvents() == 2,
+            "Lost ownership advanced a checkpoint or prevented the next owner from probing.");
+        Console.WriteLine("PASS Docker Core and standby share probe locks and reject late observations after handoff.");
         await docker.ScheduleProbe(false, activeSample, _ => throw new UnauthorizedAccessException(), Confirm, default);
         await docker.ScheduleProbe(false, activeSample, _ => Task.FromResult<bool?>(null), Confirm, default);
         TestAssert.Assert(await ApiEvents() == 2, "Inconclusive probes changed health.");

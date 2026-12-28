@@ -1,5 +1,7 @@
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.Docker;
+using RelaxKonOS.Server.Files;
+using RelaxKonOS.Server.Startup;
 using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.Server.Observability;
 
@@ -8,7 +10,7 @@ namespace RelaxKonOS.Server.EventAlerts;
 /// <summary>Sample systemd independently of any optional Engine API request.</summary>
 internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAlertsOptions options,
     ObservabilityOptions instance, IPrivilegedOperationTransport transport, ILogger<DockerAvailabilityMonitor> logger,
-    DockerApiHealth api)
+    DockerApiHealth api, IHostEnvironment environment)
     : BackgroundService
 {
     private int _consecutive;
@@ -22,7 +24,7 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
     {
         if (!OperatingSystem.IsLinux() || !Guid.TryParse(instance.InstanceId, out var id) || id == Guid.Empty) return;
         try { await MonitorAsync(id, stoppingToken); }
-        finally { await Task.WhenAll(_infoProbe, _inventoryProbe); }
+        finally { await DrainAsync(); }
     }
 
     private async Task MonitorAsync(Guid id, CancellationToken stoppingToken)
@@ -36,8 +38,7 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
                 var installed = Directory.Exists("/run/systemd/system") && File.Exists("/usr/bin/dockerd");
                 var sample = installed ? await SampleAsync(stoppingToken) : null;
                 delay = await ObserveAsync(id, sample, stoppingToken);
-                _ = ScheduleProbe(false, sample, LocalDockerInventoryReader.ProbeLocalInfoAsync, SampleAsync, stoppingToken);
-                _ = ScheduleProbe(true, sample, LocalDockerInventoryReader.ProbeLocalInventoryAsync, SampleAsync, stoppingToken);
+                ScheduleLocalProbes(sample, stoppingToken);
                 warned = false;
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
@@ -52,28 +53,53 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
         }
     }
 
+    internal Task DrainAsync() => Task.WhenAll(_infoProbe, _inventoryProbe);
+
+    // Confirm and record only under the same host generation that started the read.
+    internal delegate Task CommitGuard(Func<CancellationToken, Task> commit, CancellationToken ct);
+
+    internal void ScheduleLocalProbes(DockerServiceSample? sample, CancellationToken ct, CommitGuard? guard = null)
+    {
+        _ = ScheduleProbe(false, sample, LocalDockerInventoryReader.ProbeLocalInfoAsync, SampleAsync, ct, guard);
+        _ = ScheduleProbe(true, sample, LocalDockerInventoryReader.ProbeLocalInventoryAsync, SampleAsync, ct, guard);
+    }
+
     internal Task ScheduleProbe(bool inventory, DockerServiceSample? sample, Func<CancellationToken, Task<bool?>> read,
-        Func<CancellationToken, Task<DockerServiceSample?>> confirm, CancellationToken ct)
+        Func<CancellationToken, Task<DockerServiceSample?>> confirm, CancellationToken ct, CommitGuard? guard = null)
     {
         // An unanswered list request must not stall /info or suppress passive service checks.
         ref var probe = ref (inventory ? ref _inventoryProbe : ref _infoProbe);
         var enabled = inventory ? options.DockerInventoryProbeEnabled : options.DockerApiProbeEnabled;
         if (enabled && probe.IsCompleted && !ct.IsCancellationRequested &&
             _consecutive == 2 && sample is { State: DockerServiceState.Running } && sample == _reported)
-            probe = ProbeAsync(inventory ? api.Inventory : api.EngineInfo, sample, read, confirm, ct);
+            probe = ProbeAsync(inventory, sample, read, confirm, ct, guard);
         return probe;
     }
 
-    private static async Task ProbeAsync(DockerApiHealth.Observation source, DockerServiceSample sample,
+    private async Task ProbeAsync(bool inventory, DockerServiceSample sample,
         Func<CancellationToken, Task<bool?>> read,
-        Func<CancellationToken, Task<DockerServiceSample?>> confirm, CancellationToken ct)
+        Func<CancellationToken, Task<DockerServiceSample?>> confirm, CancellationToken ct, CommitGuard? guard)
     {
         try
         {
+            // A Core restart may overlap the tail of a read. Keep one independent
+            // flight per source across processes without blocking passive samples.
+            var data = ModuleManagementStore.DataDirectory(environment.ContentRootPath);
+            var path = Path.Combine(data, "module-management", inventory ? "docker-inventory.lock" : "docker-info.lock");
+            if (new FileInfo(path).LinkTarget != null) return;
+            using var lease = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            var files = new PinnedDirectoryReader([data]);
+            files.VerifySharedFile(path, lease.SafeFileHandle, files.IdentifySharedFile(path));
+            var source = inventory ? api.Inventory : api.EngineInfo;
             var attempt = source.Begin();
-            if (await read(ct) is not bool healthy || ct.IsCancellationRequested ||
-                await confirm(ct) != sample || ct.IsCancellationRequested) return;
-            await source.ReportAsync(attempt, healthy);
+            if (await read(ct) is not bool healthy || ct.IsCancellationRequested) return;
+            async Task CommitAsync(CancellationToken token)
+            {
+                if (await confirm(token) == sample && !token.IsCancellationRequested)
+                    await source.ReportAsync(attempt, healthy, token);
+            }
+            if (guard == null) await CommitAsync(ct);
+            else await guard(CommitAsync, ct);
         }
         catch (Exception)
         {

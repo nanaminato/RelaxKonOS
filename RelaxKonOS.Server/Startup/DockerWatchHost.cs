@@ -8,7 +8,7 @@ using RelaxKonOS.Server.UserExecution;
 
 namespace RelaxKonOS.Server.Startup;
 
-// Linux system installation only. A standby has no HTTP listener, engine client,
+// Linux system installation only. A standby has no HTTP listener, interactive grants,
 // module activation, retention job or installation coordinator.
 internal static class DockerWatchHost
 {
@@ -44,8 +44,8 @@ internal static class DockerWatchHost
         builder.Services.AddSingleton<IPrivilegedOperationTransport, UnixSocketPrivilegedOperationTransport>();
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton<EventAlertStore>();
-        builder.Services.AddSingleton<DockerApiHealth>();
-        builder.Services.AddTransient<DockerAvailabilityMonitor>();
+        builder.Services.AddScoped<DockerApiHealth>();
+        builder.Services.AddScoped<DockerAvailabilityMonitor>();
         builder.Services.AddHostedService<Standby>();
         using var host = builder.Build();
         await host.RunAsync();
@@ -55,53 +55,86 @@ internal static class DockerWatchHost
     private sealed class Standby(IHostEnvironment environment, IConfiguration config, IServiceProvider services,
         EventAlertsOptions options, ObservabilityOptions identity, ILogger<Standby> logger) : BackgroundService
     {
+        private readonly SemaphoreSlim _gate = new(1, 1);
+
+        // Serialize the short sample and commit sections. Neither waiting on the
+        // Engine nor waiting for a turn here keeps Core or another offline job out.
+        private async Task<bool> WithOwnershipAsync(Func<string, CancellationToken, Task> action, CancellationToken ct)
+        {
+            await _gate.WaitAsync(ct);
+            try
+            {
+                var root = environment.ContentRootPath;
+                using var ownership = ModuleManagementStore.AcquireOfflineOwnership(root);
+                if (ownership is null || !ownership.AllowsExecution(config, ServerModules.DockerId) ||
+                    !Directory.Exists("/run/systemd/system") || !File.Exists("/usr/bin/dockerd")) return false;
+                var data = ModuleManagementStore.DataDirectory(root);
+                var files = new PinnedDirectoryReader([data]);
+                var stamp = files.IdentifySharedFile(Path.Combine(data, "module-management", "state.json"));
+                using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                budget.CancelAfter(TimeSpan.FromSeconds(2));
+                await action(stamp, budget.Token);
+                return true;
+            }
+            finally { _gate.Release(); }
+        }
+
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
             if (!options.Enabled) return;
-            var root = environment.ContentRootPath;
             var instanceId = Guid.Parse(identity.InstanceId!);
             var cadence = TimeSpan.FromSeconds(options.DockerSampleSeconds);
-            DockerAvailabilityMonitor? monitor = null;
-            string? generation = null;
             var warned = false;
             while (!stoppingToken.IsCancellationRequested)
             {
                 var delay = cadence;
+                using var session = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+                using var scope = services.CreateScope();
+                DockerAvailabilityMonitor? monitor = null;
+                string? generation = null;
+
+                // Core atomically rewrites state on startup even at the same revision.
+                // A fresh scope resets debounce and API caches at every handoff.
+                Task CommitAsync(Func<CancellationToken, Task> commit, CancellationToken ct) =>
+                    WithOwnershipAsync((stamp, token) => stamp == generation ? commit(token) : Task.CompletedTask, ct);
+
+                async Task SampleAsync(string stamp, CancellationToken token)
+                {
+                    generation ??= stamp;
+                    if (generation != stamp)
+                    {
+                        session.Cancel();
+                        return;
+                    }
+                    monitor ??= scope.ServiceProvider.GetRequiredService<DockerAvailabilityMonitor>();
+                    var sample = await monitor.SampleAsync(token);
+                    delay = await monitor.ObserveAsync(instanceId, sample, token);
+                    monitor.ScheduleLocalProbes(sample, session.Token, CommitAsync);
+                }
+
                 try
                 {
-                    // Hold the same exclusion as Core and offline jobs only for this
-                    // sample and commit. Never hold it during the interval or backoff.
-                    using var ownership = ModuleManagementStore.AcquireOfflineOwnership(root);
-                    if (ownership is null || !ownership.AllowsExecution(config, ServerModules.DockerId) ||
-                        !Directory.Exists("/run/systemd/system") || !File.Exists("/usr/bin/dockerd"))
+                    while (await WithOwnershipAsync(SampleAsync, session.Token))
                     {
-                        monitor = null;
+                        warned = false;
+                        if (session.IsCancellationRequested) break;
+                        await Task.Delay(delay, session.Token);
+                        delay = cadence;
                     }
-                    else
-                    {
-                        var data = ModuleManagementStore.DataDirectory(root);
-                        var files = new PinnedDirectoryReader([data]);
-                        var stamp = files.IdentifySharedFile(Path.Combine(data, "module-management", "state.json"));
-                        // Core atomically rewrites state at startup, even if its desired
-                        // revision is unchanged. Discard samples spanning that handoff.
-                        if (stamp != generation) monitor = null;
-                        generation = stamp;
-                        monitor ??= services.GetRequiredService<DockerAvailabilityMonitor>();
-                        using var budget = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-                        budget.CancelAfter(TimeSpan.FromSeconds(2));
-                        var sample = await monitor.SampleAsync(budget.Token);
-                        delay = await monitor.ObserveAsync(instanceId, sample, budget.Token);
-                    }
-                    warned = false;
                 }
-                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+                catch (OperationCanceledException) when (session.IsCancellationRequested) { }
                 catch (Exception)
                 {
-                    monitor = null;
                     if (!warned) logger.LogWarning("No confirmed offline Docker service sample. Retrying.");
                     warned = true;
                 }
-                await Task.Delay(delay, stoppingToken);
+                finally
+                {
+                    await session.CancelAsync();
+                    if (monitor != null) await monitor.DrainAsync();
+                }
+                if (!stoppingToken.IsCancellationRequested)
+                    await Task.Delay(cadence, stoppingToken);
             }
         }
     }

@@ -52,26 +52,34 @@ if [[ $fixture == docker ]]; then
     test -x /usr/bin/dockerd
     test -x /usr/bin/containerd
     test -x /usr/bin/docker
-    if [[ ${4:-} == api ]]; then
+    if [[ ${4:-} == api || ${4:-} == watch-api ]]; then
         cp "$(dirname "$0")/docker-api-systemd-live.py" "$root/opt/"
         ln -s /run "$root/var/run"
     else
         cp "$(dirname "$0")/docker-alert-systemd-live.py" "$root/opt/"
-        if [[ ${4:-} == watch ]]; then
+    fi
+    if [[ ${4:-} == watch || ${4:-} == watch-api ]]; then
+        # Exercise the packaged unit. Resolve installer variables for the
+        # fixture account and private boot without starting the default target.
+        installer="$release/../../deployment/linux/install-relaxkonos-services.sh"
+        sed -n '/^# RelaxKonOS offline Docker watch$/,/^EOF$/p' "$installer" | sed \
+            -e '/^EOF$/d' -e '/^\[Unit\]$/a DefaultDependencies=no' \
+            -e 's|[$]DATA_ROOT/server-home|/opt/server/data|g' \
+            -e 's|[$]SERVICE_USER|rkserver|g' -e 's|[$]SERVICE_GROUP|rkserver|g' \
+            -e 's|[$](dirname "$SERVER_EXECUTABLE")|/opt/server|g' \
+            -e 's|[$]SERVER_EXECUTABLE|/opt/server/RelaxKonOS.Server|g' \
+            >"$root/etc/systemd/system/relaxkonos-docker-watch.service"
+        if [[ $4 == watch-api ]]; then
+            cp "$(dirname "$0")/docker-watch-api-live.py" "$root/opt/"
+        else
             cp "$(dirname "$0")/docker-watch-systemd-live.py" "$root/opt/"
-            # Exercise the packaged unit. Resolve installer variables for the
-            # fixture account and private boot without starting the default target.
-            installer="$release/../../deployment/linux/install-relaxkonos-services.sh"
-            sed -n '/^# RelaxKonOS offline Docker watch$/,/^EOF$/p' "$installer" | sed \
-                -e '/^EOF$/d' -e '/^\[Unit\]$/a DefaultDependencies=no' \
-                -e 's|[$]DATA_ROOT/server-home|/opt/server/data|g' \
-                -e 's|[$]SERVICE_USER|rkserver|g' -e 's|[$]SERVICE_GROUP|rkserver|g' \
-                -e 's|[$](dirname "$SERVER_EXECUTABLE")|/opt/server|g' \
-                -e 's|[$]SERVER_EXECUTABLE|/opt/server/RelaxKonOS.Server|g' \
-                >"$root/etc/systemd/system/relaxkonos-docker-watch.service"
         fi
     fi
-    printf 'docker:x:1102:\n' >>"$root/etc/group"
+    if [[ ${4:-} == watch-api ]]; then
+        printf 'docker:x:1102:rkserver\n' >>"$root/etc/group"
+    else
+        printf 'docker:x:1102:\n' >>"$root/etc/group"
+    fi
     cat >"$root/etc/systemd/system/docker.socket" <<'UNIT'
 [Unit]
 DefaultDependencies=no
@@ -93,7 +101,7 @@ StandardOutput=append:/opt/dockerd.log
 StandardError=inherit
 Delegate=yes
 UNIT
-    if [[ ${4:-} == api ]]; then
+    if [[ ${4:-} == api || ${4:-} == watch-api ]]; then
         sed -i 's|/usr/bin/dockerd -H|/usr/bin/dockerd --authorization-plugin=rk-latency -H|' "$root/etc/systemd/system/docker.service"
     fi
 fi

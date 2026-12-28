@@ -21,10 +21,11 @@ internal sealed class DockerApiHealth(EventAlertStore store, ObservabilityOption
 
         internal long Begin() => Interlocked.Increment(ref _started);
 
-        internal async Task ReportAsync(long attempt, bool responsive)
+        internal async Task ReportAsync(long attempt, bool responsive, CancellationToken ct = default)
         {
             if (!Guid.TryParse(instance.InstanceId, out var id) || id == Guid.Empty) return;
-            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            budget.CancelAfter(TimeSpan.FromSeconds(2));
             try
             {
                 await _gate.WaitAsync(budget.Token);

@@ -1,0 +1,107 @@
+"""Runs in docker-api-systemd-live.py with the isolated latency plugin active."""
+watch = 'relaxkonos-docker-watch.service'
+owner = Path('/run/relaxkonos-docker-watch/owner')
+assert not entered.is_set() and not list_entered.is_set()
+# Only the standby receives these options. Online Core cannot produce a probe result.
+env.update(EventAlerts__DockerApiProbeEnabled='true', EventAlerts__DockerInventoryProbeEnabled='true')
+with Path('/etc/relaxkonos/server.env').open('x') as file:
+    os.fchmod(file.fileno(), 0o600)
+    for key, value in env.items():
+        assert '\n' not in value
+        file.write(key + '=' + value + '\n')
+
+
+def unit(*args):
+    return subprocess.check_output(['systemctl', *args, watch], text=True, timeout=25).strip()
+
+
+def standby():
+    worker = int(unit('show', '--value', '-p', 'MainPID'))
+    assert worker > 1 and os.stat(f'/proc/{worker}').st_uid == 1101
+    assert Path(f'/proc/{worker}/exe').samefile(server / 'RelaxKonOS.Server')
+    return worker
+
+
+def expect_offline(info, inventory):
+    until = time.monotonic() + 42
+    while True:
+        assert processes[0].poll() is not None and processes[1].poll() is None
+        assert worker == standby() and daemon_pid() == pid
+        steps = checkpoint(), checkpoint('docker-inventory')
+        if steps == (info, inventory):
+            return
+        assert time.monotonic() < until, (steps, info, inventory, entered.is_set(), list_entered.is_set())
+        time.sleep(.4)
+
+
+unit('start')
+time.sleep(12)
+worker = standby()
+assert owner.is_file() and processes[0].poll() is None
+assert not entered.is_set() and not list_entered.is_set()
+check('Core owns host, opted-in standby idle')
+os.chmod('/run/docker.sock', 0o600)
+processes[0].terminate()
+processes[0].wait(timeout=20)
+with socket.socket() as test:
+    assert test.connect_ex(('127.0.0.1', 15514)) != 0
+time.sleep(14)
+assert not entered.is_set() and not list_entered.is_set()
+assert all((data/'module-management'/name).is_file() for name in ['docker-info.lock', 'docker-inventory.lock'])
+expect_offline(None, None)
+check('Core down, no Docker socket permission, both probes inconclusive')
+os.chmod('/run/docker.sock', 0o660)
+expect_offline(0, 0)
+assert entered.is_set() and list_entered.is_set()
+check('two offline baselines with only the standby and Helper, no login')
+
+list_stall.set()
+list_entered.clear()
+assert list_entered.wait(13)
+expect_offline(0, 1)
+probe()
+check('real networks list timeout while info remained healthy, offline sequence 0/1')
+stall.set()
+entered.clear()
+assert entered.wait(12)
+expect_offline(1, 1)
+check('info timeout during inventory outage, offline sequence 1/1')
+unit('restart')
+previous = worker
+time.sleep(3)
+worker = standby()
+assert worker != previous
+time.sleep(24)
+expect_offline(1, 1)
+check('standby restarted during both outages without duplicate events')
+stall.clear()
+expect_offline(2, 1)
+check('engine info recovery kept the list incident open, offline sequence 2/1')
+list_stall.clear()
+expect_offline(2, 2)
+check('complete inventory resolved the second incident while Core was down, sequence 2/2')
+
+# A late /info timeout must not cross the return of Core or delay serving requests.
+stall.set()
+entered.clear()
+assert entered.wait(12)
+started = time.monotonic()
+stop()
+env.update(EventAlerts__DockerApiProbeEnabled='false', EventAlerts__DockerInventoryProbeEnabled='false')
+processes = start()
+elapsed = time.monotonic() - started
+assert elapsed < 15 and worker == standby(), elapsed
+time.sleep(19)
+assert worker == standby()
+verify(2)
+verify(2, inventory=True)
+check(f'Core authenticated after {elapsed:.1f}s with stalled probe, two resolved incidents, no late timeout')
+stall.clear()
+entered.clear()
+list_entered.clear()
+time.sleep(12)
+assert not entered.is_set() and not list_entered.is_set()
+unit('stop')
+stop()
+check('systemd docker acceptance')
+raise SystemExit(0)
