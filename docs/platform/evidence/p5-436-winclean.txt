@@ -1,0 +1,2 @@
+PASS Windows system services, program and platform data absent, original empty audit directory retained
+PASS 436 staging removed

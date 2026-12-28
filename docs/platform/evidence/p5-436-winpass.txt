@@ -1,0 +1,7 @@
+PASS WindowsSystem rejected incomplete purge and committed tunnels.definitions after bookmarks
+PASS WindowsSystem rejected wrong approval and unapproved purge before stop, removed bookmarks once, purge False steps 7
+PASS reinstalled Windows Core read the account receipt and empty bookmark set
+PASS WindowsSystem draft receipt and original profile token survived reinstall
+PASS WindowsSystem rejected incomplete purge and committed tunnels.profiles after bookmarks
+PASS WindowsSystem rejected wrong approval and unapproved purge before stop, removed bookmarks once, purge True steps 10
+PASS removed temporary Windows account and profile
