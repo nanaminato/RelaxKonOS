@@ -140,7 +140,7 @@ UNIT
         --register=no --link-journal=no --resolv-conf=off --timezone=off --private-network --console=pipe \
         --directory="$work" --bind-ro=/usr --bind="$work/opt/local:/usr/local" "${engine_args[@]}" \
         --boot -- --unit=rkengine.service --show-status=no >"$workroot/boot.log" 2>&1 || { tail -6 "$workroot/boot.log"; exit 1; }
-    tail -26 "$work/opt/verify.log"
+    tail -34 "$work/opt/verify.log"
     if [[ $3 == --private-deployment-secrets ]]; then
         grep -qx 'PASS private deployment secret recovery' "$work/opt/verify.log"
     elif [[ $3 == --private-deployment-sites ]]; then

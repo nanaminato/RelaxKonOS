@@ -1,5 +1,6 @@
 """Exercise a deployed HTTP application and a retained, integrated system Nginx in private nspawn."""
 import base64
+from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 import secrets
@@ -293,13 +294,57 @@ def disconnect_checks(api, restart, data):
     assert latest['id'] == initial['id'] and latest['updatedAt'] != initial['updatedAt']
 
 
-def publication_checks(api, restart, data):
-    """Observe real file events, freeze only the private Core and verify the exact cut before killing it."""
+@contextmanager
+def freeze_publication(restart, active, published, send):
     import ctypes
     import select
     import struct
 
     libc = ctypes.CDLL(None, use_errno=True)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pid = os.pidfd_open(restart(current_pid=True))
+        fd = libc.inotify_init1(os.O_CLOEXEC)
+        stopped = False
+        try:
+            assert fd >= 0
+            # Watch the stage in its own directory, even when the catalog is on another mount.
+            # After close the prepared copy is opened twice (identity and digest). Its next
+            # open starts reconciliation after publication. The on-disk decision below is authoritative.
+            close_write, close_read, opened = 8, 16, 32
+            if libc.inotify_add_watch(fd, os.fsencode(active.parent), close_write | close_read | opened) < 0:
+                raise OSError(ctypes.get_errno(), 'cannot watch the retained directory')
+            pending = pool.submit(send)
+            remaining = 4 if published else 1
+            deadline = time.monotonic()+10
+            while remaining:
+                assert select.select([fd], [], [], max(0, deadline-time.monotonic()))[0], 'missing publication event'
+                events = os.read(fd, 16384)
+                offset = 0
+                while offset < len(events) and remaining:
+                    _, mask, _, size = struct.unpack_from('iIII', events, offset)
+                    offset += 16
+                    filename = events[offset:offset+size].rstrip(b'\0')
+                    offset += size
+                    if not filename.endswith(b'.stage'):
+                        continue
+                    if mask & close_write or (published and remaining < 4 and mask & opened):
+                        remaining -= 1
+            signal.pidfd_send_signal(pid, signal.SIGSTOP)
+            stopped = True
+            yield pending
+            restart(stop_only=True)
+            stopped = False
+            pending.result(timeout=5)
+        finally:
+            if stopped:
+                signal.pidfd_send_signal(pid, signal.SIGCONT)
+            if fd >= 0:
+                os.close(fd)
+            os.close(pid)
+
+
+def publication_checks(api, restart, data):
+    """Observe real file events, freeze only the private Core and verify the exact cut before killing it."""
     catalog = data/'application-deployments/catalog.json'
     active = Path('/opt/retained-deployment-secrets/secrets.json')
     route = 'application-deployments/applications'
@@ -328,60 +373,22 @@ def publication_checks(api, restart, data):
                 return
             raise AssertionError('request completed before credential interruption')
 
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            pid = os.pidfd_open(restart(current_pid=True))
-            fd = libc.inotify_init1(os.O_CLOEXEC)
-            stopped = False
-            try:
-                assert fd >= 0
-                # Watch the stage in its own directory, even when the catalog is on another mount.
-                # After close the prepared copy is opened twice (identity and digest). Its next
-                # open starts reconciliation after publication. The on-disk decision below is authoritative.
-                close_write, close_read, opened = 8, 16, 32
-                if libc.inotify_add_watch(fd, os.fsencode(active.parent), close_write | close_read | opened) < 0:
-                    raise OSError(ctypes.get_errno(), 'cannot watch the retained directory')
-                pending = pool.submit(send)
-                remaining = 4 if published else 1
-                deadline = time.monotonic()+10
-                while remaining:
-                    assert select.select([fd], [], [], max(0, deadline-time.monotonic()))[0], 'missing publication event'
-                    events = os.read(fd, 16384)
-                    offset = 0
-                    while offset < len(events) and remaining:
-                        _, mask, _, size = struct.unpack_from('iIII', events, offset)
-                        offset += 16
-                        filename = events[offset:offset+size].rstrip(b'\0')
-                        offset += size
-                        if not filename.endswith(b'.stage'):
-                            continue
-                        if mask & close_write or (published and remaining < 4 and mask & opened):
-                            remaining -= 1
-                signal.pidfd_send_signal(pid, signal.SIGSTOP)
-                stopped = True
-                state = json.loads(catalog.read_bytes())
-                assert state.get('secretPublication') and len(state['receipts']) == count+int(published)
-                stage, = active.parent.glob('secrets.*.stage')
-                staged = stage.read_bytes()
-                assert active.read_bytes() == before and staged != before
-                assert all(item['value'].encode() not in staged+catalog.read_bytes() for item in entries)
-                if published:
-                    receipt = state['receipts'][0]['application']
-                    assert receipt['id'] == app['id'] and receipt['name'] == name
-                    assert len(receipt['configuration']) == len(entries)
-                    assert all(v.get('value') is None and v['secretVersion'] == 2 for v in receipt['configuration'])
-                else:
-                    assert {k: v for k, v in state.items() if k != 'secretPublication'} == previous
-                assert not pending.done()
-                restart(stop_only=True)
-                stopped = False
-                pending.result(timeout=5)
-                assert json.loads(catalog.read_bytes()) == state and active.read_bytes() == before
-            finally:
-                if stopped:
-                    signal.pidfd_send_signal(pid, signal.SIGCONT)
-                if fd >= 0:
-                    os.close(fd)
-                os.close(pid)
+        with freeze_publication(restart, active, published, send) as pending:
+            state = json.loads(catalog.read_bytes())
+            assert state.get('secretPublication') and len(state['receipts']) == count+int(published)
+            stage, = active.parent.glob('secrets.*.stage')
+            staged = stage.read_bytes()
+            assert active.read_bytes() == before and staged != before
+            assert all(item['value'].encode() not in staged+catalog.read_bytes() for item in entries)
+            if published:
+                receipt = state['receipts'][0]['application']
+                assert receipt['id'] == app['id'] and receipt['name'] == name
+                assert len(receipt['configuration']) == len(entries)
+                assert all(v.get('value') is None and v['secretVersion'] == 2 for v in receipt['configuration'])
+            else:
+                assert {k: v for k, v in state.items() if k != 'secretPublication'} == previous
+            assert not pending.done()
+        assert json.loads(catalog.read_bytes()) == state and active.read_bytes() == before
 
         restart()
         assert not list(active.parent.glob('*.stage'))
@@ -403,6 +410,106 @@ def publication_checks(api, restart, data):
         print('PASS killed private Core', 'after' if published else 'before', 'catalog decision,',
               'promoted' if published else 'discarded', 'one encrypted batch, exact retry', kind,
               app['id'], len(entries), 1+int(published), flush=True)
+
+
+def deletion_checks(api, docker, restart, data, repository, calls):
+    """Remove a live worker. Crash before and after the catalog decision, keeping its named volume."""
+    catalog = data/'application-deployments/catalog.json'
+    history = catalog.with_name('operations.json')
+    active = Path('/opt/retained-deployment-secrets/secrets.json')
+    prefix = 'application-deployments/'
+    route = prefix+'applications'
+    value = secrets.token_hex(32)
+    before = json.loads(active.read_bytes())['entries']
+    app = api(route, dict(name='delete-worker', workloadKind='worker', readinessLevel='process',
+              sourceKind='image', volumes=[dict(name='state', containerPath='/state', readOnly=False)],
+              configuration=[dict(name='RK_INPUT', value=value, isSecret=True)]), key=uuid.uuid4().hex)
+    aid = app['id']
+    path = route+'/'+aid
+    body = dict(confirmed=True, deleteVolumes=False)
+
+    def await_result(operation):
+        until = time.monotonic()+55
+        while (result := api(prefix+'operations/'+operation['operationId']))['state'].lower() in ('queued', 'running'):
+            assert time.monotonic() < until
+            time.sleep(.15)
+        return result
+
+    def delete(key, expected=202, purge=False):
+        return api(path, dict(body, deleteVolumes=purge), method='DELETE', key=key, expected=expected)
+
+    result = await_result(api(path+'/deploy', dict(source=dict(imageReference=repository+':stable'),
+                          confirmed=True, expectedUpdatedAt=app['updatedAt']), expected=202, key=uuid.uuid4().hex))
+    assert result['state'].lower() == 'succeeded', (result['stage'], result.get('problemCode'))
+    cid = api(path)['application']['containerId']
+    item, = json.loads(docker('inspect', '--type', 'container', cid))
+    bind, = [m for m in item['Mounts'] if m['Type'] == 'bind']
+    volume, = [m for m in item['Mounts'] if m['Type'] == 'volume']
+    directory = Path(bind['Source'])
+    assert directory.resolve().is_relative_to(active.parent/'mounts') and not bind['RW']
+    assert Path(volume['Source']).resolve().is_relative_to('/var/lib/rk-docker/volumes')
+    marker = Path(volume['Source'])/'keep'
+    marker.write_bytes(secrets.token_bytes(32))
+    retained = marker.stat().st_ino, marker.read_bytes()
+    extra = directory/'unknown'
+    extra.write_bytes(secrets.token_bytes(32))
+    checked = extra.read_bytes()
+    original = active.read_bytes()
+    requests = len(calls)
+    denied = await_result(delete(uuid.uuid4().hex))
+    assert denied['state'].lower() == 'failed' and denied['problemCode'].endswith('resource_conflict')
+    assert extra.read_bytes() == checked and (directory/'RK_INPUT').read_text() == value
+    assert active.read_bytes() == original
+    assert docker('inspect', '--type', 'container', '--format', '{{.State.Pid}}', cid) == str(item['State']['Pid'])
+    extra.unlink()
+    print('PASS unrelated mount file blocks ordinary deletion before stopping worker', aid, cid, flush=True)
+
+    for published in (False, True):
+        key = uuid.uuid4().hex
+        count = len(json.loads(history.read_bytes())['entries'])
+        with freeze_publication(restart, active, published, lambda: delete(key)) as pending:
+            accepted = pending.result(timeout=3)
+            op = accepted['operationId']
+            state = json.loads(catalog.read_bytes())
+            assert state.get('secretPublication') and active.read_bytes() == original
+            assert not directory.exists()
+            stage, = active.parent.glob('secrets.*.stage')
+            assert json.loads(stage.read_bytes())['entries'] == before
+            assert bool([a for a in state['applications'] if a['id'] == aid]) != published
+            assert bool([r for r in state['revisions'] if r['applicationId'] == aid]) != published
+            if published:
+                witness, = state['deletions']
+                assert witness['applicationId'] == aid and witness['operationId'] == op and witness['proof']
+            else:
+                assert 'deletions' not in state
+            frozen = json.loads(history.read_bytes())['entries']
+            row, = [r['operation'] for r in frozen if r['operation']['operationId'] == op]
+            assert len(frozen) == count+1 and not row.get('completedAt')
+        assert json.loads(catalog.read_bytes()) == state and active.read_bytes() == original
+        restart()
+        terminal = api(prefix+'operations/'+op)
+        assert terminal['state'].lower() == ('succeeded' if published else 'interrupted'), (
+            terminal['state'], terminal.get('problemCode'), terminal.get('recoveryProblemCode'))
+        assert terminal['completedAt'] and terminal['applicationId'] == aid
+        assert delete(key) == terminal
+        delete(key, expected=409, purge=True)
+        assert len(json.loads(history.read_bytes())['entries']) == count+1
+        settled = json.loads(catalog.read_bytes())
+        assert 'secretPublication' not in settled and 'deletions' not in settled
+        assert not list(active.parent.glob('secrets.*.stage'))
+        assert cid not in docker('ps', '-aq', '--no-trunc').splitlines()
+        assert retained == (marker.stat().st_ino, marker.read_bytes()) and len(calls) == requests
+        if published:
+            api(path, expected=404)
+            delete(uuid.uuid4().hex, expected=404)
+            assert json.loads(active.read_bytes())['entries'] == before
+        else:
+            view = api(path)
+            assert active.read_bytes() == original and len(view['revisions']) == 1
+            assert view['application']['configuration'][0]['value'] == value
+            assert view['revisions'][0]['configuration'][0]['value'] == value
+        print('PASS ordinary deletion', 'committed' if published else 'interrupted',
+              'exact operation replay, volume retained, other protected entries unchanged', op, flush=True)
 
 
 def definition_checks(api, handoff, restart, data):
@@ -582,3 +689,6 @@ def verify(api, docker, restart, data, repository, calls, env, handoff):
     assert observed() == original and snapshot() == files
     print('PASS exact route, original worker and backend, prior traffic, same-key replay and no registry calls added',
           original, flush=True)
+    deletion_checks(api, docker, restart, data, repository, calls)
+    assert observed()[:-1] == original[:-1] and snapshot() == files
+    print('PASS original site, worker, mounts and routes survived both deletion cuts', aid, flush=True)
