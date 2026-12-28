@@ -60,6 +60,22 @@ internal sealed partial class ModuleManagementStore : IDisposable
     internal ModuleManagementStore(IConfiguration configuration, string contentRoot,
         IReadOnlyList<IServerModule>? installedModules = null) : this(configuration, contentRoot, true, installedModules: installedModules) { }
 
+    // The standby relinquishes ownership between samples. Let Linux Core ride
+    // through a bounded sample without changing maintenance commands to waiters.
+    private static FileStream OpenHostLock(string path, bool starting)
+    {
+        var deadline = Environment.TickCount64 + 3000;
+        while (true)
+        {
+            try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            catch (IOException e) when (starting && OperatingSystem.IsLinux() && e.HResult == 11 &&
+                                        Environment.TickCount64 < deadline)
+            {
+                Thread.Sleep(50);
+            }
+        }
+    }
+
     internal static ModuleManagementStore StartHost(IConfiguration configuration, string contentRoot) =>
         new(configuration, contentRoot, initializePermissions: true, recoverPackages: true);
 
@@ -108,7 +124,7 @@ internal sealed partial class ModuleManagementStore : IDisposable
             if (initializePermissions) File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
         _path = Path.Combine(directory, "state.json");
-        _hostLock = new FileStream(Path.Combine(directory, "host.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        _hostLock = OpenHostLock(Path.Combine(directory, "host.lock"), recoverPackages);
         try
         {
             if (recoverPackages)

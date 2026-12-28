@@ -202,6 +202,10 @@ Guardian Agent 心跳、Docker 服务、引擎信息和资源清单独立核对�
 
 Linux 系统版在 Docker 管理模块、Docker 能力和事件中心同时启用时注册 [DockerAvailabilityMonitor](../../RelaxKonOS.Server/EventAlerts/DockerAvailabilityMonitor.cs)。Core 使用安装实例的 Observability.InstanceId 和 Helper 的 DockerEngineAvailability 只读查询。服务状态采样仅检查本地 /usr/bin/dockerd，不打开 Docker 套接字，也不执行 CLI 或容器操作。[Helper](../../RelaxKonOS.PrivilegedHelper/DockerExecutionProbe.cs) 联合单元 FreezerState 和 Linux 进程状态区分运行、暂停及停机，不能证明可调度进程的 Engine API 一定响应。
 
+Linux 系统版同时安装 [独立监测进程](../../RelaxKonOS.Server/Startup/DockerWatchHost.cs)。Core 运行时持有宿主锁，独立进程等待。Core 退出后，独立进程每次采样前取得同一把锁，复核模块管理状态与配置，通过 Helper 被动查询服务，并在释放锁前提交事件和检查点。采样与提交共用两秒取消期限，轮询等待和退避期间释放锁。Core 启动遇到锁竞争最多重试三秒。宿主交接、模块停用或无法确认所有权会中断连续计数，已提交的告警保留。停服期间客户端不能查询事件，Core 恢复后可读取停服期间已提交的中断和恢复。
+
+独立进程不调用 Engine API。下文的 API 探测、容器清单查询仍由 Core 执行。Helper 也停服时，无法实时确认服务状态。两次采样间的短暂故障可能无法观测。更改共用的服务环境文件后应重启 Core 和独立进程。
+
 EventAlerts.DockerSampleSeconds 默认 15 秒，可设 5 至 60 秒。连续两次确认运行后才建立持久基线。连续取得相同停机或暂停样本的次数达到 EventAlerts.DockerStoppedSamples（默认 3，可设 2 至 10）时生成一条告警，连续两次运行后恢复。持续停止或状态未知时轮询间隔倍增，最长 300 秒。systemd 已加载且没有待处理任务时，主进程为零、服务状态与子状态均为 failed 的单元也计入停机。运行时缺失、Helper 忙碌、状态转换中及无法确认的单元均作为未知，中断连续计数。完整冻结或服务主线程及枚举到的全部线程均处于内核停止态 T 时，Helper 返回 `Suspended`。仅主线程为 T、线程状态混合、扫描超过 4096 个线程、调试暂停、冻结过渡或不能确认时均返回未知。暂停与停机沿用同一不可用事件，解除暂停后在原激活周期内也须连续两次确认运行。告警与恢复分别在写入事件的事务中更新 Docker 专属检查点。重新启动 Core 后按当前事实重新采样，已记录的状态不会重复发布。
 
 [API 超时观察](../../RelaxKonOS.Server/EventAlerts/DockerApiHealth.cs)与服务采样使用相同的模块和能力开关。引擎信息观察默认只接收 Docker 原生请求授权阶段已有的 `GET /v1.47/info` 结果，不发起额外连接。已建立本机 Unix 套接字连接且能识别本地 dockerd 时，首次读到非空引擎 ID 后建立基线。后续一次 HTTP 读取超过 15 秒期限就记录超时。连接失败、无法确认进程、调用端取消、HTTP 错误和无效响应均不证明 API 超时或恢复。重叠请求只采用首个确认的结果，恢复要求在确认超时后发起的读取成功。

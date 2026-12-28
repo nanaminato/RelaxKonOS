@@ -57,6 +57,19 @@ if [[ $fixture == docker ]]; then
         ln -s /run "$root/var/run"
     else
         cp "$(dirname "$0")/docker-alert-systemd-live.py" "$root/opt/"
+        if [[ ${4:-} == watch ]]; then
+            cp "$(dirname "$0")/docker-watch-systemd-live.py" "$root/opt/"
+            # Exercise the packaged unit. Resolve installer variables for the
+            # fixture account and private boot without starting the default target.
+            installer="$release/../../deployment/linux/install-relaxkonos-services.sh"
+            sed -n '/^# RelaxKonOS offline Docker watch$/,/^EOF$/p' "$installer" | sed \
+                -e '/^EOF$/d' -e '/^\[Unit\]$/a DefaultDependencies=no' \
+                -e 's|[$]DATA_ROOT/server-home|/opt/server/data|g' \
+                -e 's|[$]SERVICE_USER|rkserver|g' -e 's|[$]SERVICE_GROUP|rkserver|g' \
+                -e 's|[$](dirname "$SERVER_EXECUTABLE")|/opt/server|g' \
+                -e 's|[$]SERVER_EXECUTABLE|/opt/server/RelaxKonOS.Server|g' \
+                >"$root/etc/systemd/system/relaxkonos-docker-watch.service"
+        fi
     fi
     printf 'docker:x:1102:\n' >>"$root/etc/group"
     cat >"$root/etc/systemd/system/docker.socket" <<'UNIT'
