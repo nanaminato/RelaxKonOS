@@ -132,9 +132,31 @@ try:
     other('ip','address','add','192.0.2.2/30','dev','client0')
     other('ip','link','set','client0','up')
     import contextlib
+    import socketserver
+    import threading
+
+    @contextlib.contextmanager
+    def probe_listener(port):
+        # A listening socket alone eventually fills its accept queue. Keep
+        # consuming real connections throughout repeated guard challenges.
+        class Accept(socketserver.BaseRequestHandler):
+            def handle(self):
+                self.server.accepted += 1
+
+        with socketserver.TCPServer(('192.0.2.1', port), Accept) as service:
+            service.accepted = 0
+            worker = threading.Thread(target=service.serve_forever, args=(.05,), daemon=True)
+            worker.start()
+            try:
+                yield service
+            finally:
+                service.shutdown()
+                worker.join(timeout=2)
+                assert not worker.is_alive()
+
     with contextlib.ExitStack() as stack:
-        for port in (18181,18182):
-            stack.enter_context(socket.create_server(('192.0.2.1', port)))
+        allowed_service = stack.enter_context(probe_listener(18181))
+        denied_service = stack.enter_context(probe_listener(18182))
         synthetic = stack.enter_context(socket.create_server(('192.0.2.1', 18183)))
         def probe():
             return other('python3','-I','-c', """
@@ -236,7 +258,7 @@ print(client.getresponse().status)
         processes = start()
         check_core()
         assert not api('firewall/rules/preview', intent(rules()))['reviewId']
-        stack.enter_context(socket.create_server(('192.0.2.1', 18185)))
+        target_service = stack.enter_context(probe_listener(18185))
         def approve_defaults(change):
             preview = api('firewall/policy/preview', change)
             assert preview['reviewId'] and not preview['blockers'], preview['blockers']
@@ -330,6 +352,7 @@ print(client.getresponse().status)
         check('UFW defaults SIGKILL after first file, exact prefix reversal, fresh checks and no replay ' +
               lost['operationId'])
         change_defaults('incoming', 'deny', 'allow', 'allow')
+        allowed_policy = policy_snapshot()
         management = ('allow', 'from', '192.0.2.2', 'to', 'any', 'port', '18183', 'proto', 'tcp')
         firewall('delete', *management)
         check_core()
@@ -339,6 +362,46 @@ print(client.getresponse().status)
         firewall(*management)
         change_defaults('incoming', 'allow', 'deny', 'allow')
         assert baseline == policy_snapshot()
+        def defaults_handoff(direction):
+            import runpy
+            assert direction in ('incoming', 'outgoing')
+            incoming = direction == 'incoming'
+            port = 18185 if incoming else 18186
+            original, changed = ('deny', 'allow') if incoming else ('allow', 'deny')
+            with contextlib.ExitStack() as guards:
+                guards.enter_context(approval(port, original, changed, direction, changed))
+
+                def verified(stage):
+                    expected = changed if stage == 'desktop' else original
+                    if stage == 'desktop':
+                        assert policy_snapshot() == (allowed_policy if incoming else restricted)
+                    else:
+                        assert policy_snapshot() == baseline
+                    if incoming:
+                        observed = other('python3', '-I', '-c', """
+import socket
+try:
+    with socket.create_connection(('192.0.2.1', 18185), timeout=.9):
+        print('allow')
+except TimeoutError:
+    print('deny')
+""").strip()
+                    else:
+                        try:
+                            with socket.create_connection(('192.0.2.2', port), timeout=.9):
+                                observed = 'allow'
+                        except TimeoutError:
+                            observed = 'deny'
+                    assert observed == expected
+                    assert probe() == '101'
+                    check_core()
+                    guards.close()
+                    if stage == 'desktop':
+                        guards.enter_context(approval(port, changed, original, direction, changed))
+                    check(f'UFW {direction} {stage} native files, both filter tables, TCP {observed}, controls 101')
+
+                runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients'](password, verified, by_stage=True)
+
         listener = subprocess.Popen(['nsenter', '-t', str(peer.pid), '-n', 'python3', '-I', '-u', '-c', """
 import socket
 with socket.create_server(('192.0.2.2', 18186)) as s:
@@ -353,6 +416,9 @@ with socket.create_server(('192.0.2.2', 18186)) as s:
             firewall('reload')
             assert restricted == policy_snapshot()
             change_defaults('outgoing', 'deny', 'allow', 'deny')
+            defaults_marker = Path('/opt/ufw-defaults')
+            if defaults_marker.is_file():
+                defaults_handoff(defaults_marker.read_text())
         finally:
             listener.terminate()
             listener.wait(timeout=3)
@@ -361,7 +427,7 @@ with socket.create_server(('192.0.2.2', 18186)) as s:
         processes = start()
         assert api('firewall/policy/operations/' + compensated['operationId']) == compensated
         check('UFW dual-stack defaults persisted through reload, exact baseline and restored receipt across Core restart')
-        if Path('/opt/nginx-clients').is_dir():
+        if Path('/opt/nginx-clients').is_dir() and not defaults_marker.is_file():
             import runpy
 
             def check_target(stage):
@@ -532,6 +598,8 @@ with socket.socket() as s:
             victims = 'guard, Core and Helper' if simultaneous else 'guard'
             check(f'killed {victims} after kernel edit, TCP 100 to 101, exact rollback, fresh checks and no replay ' +
                   lost['operationId'])
+    assert allowed_service.accepted > 0 and denied_service.accepted == 0 and target_service.accepted > 0
+    check(f'TCP accepted allowed={allowed_service.accepted} denied={denied_service.accepted} target={target_service.accepted}')
     env['ASPNETCORE_URLS'] = 'http://127.0.0.1:15514'
     check('separate peer allowed and denied TCP probes, synthetic control disconnect, external restoration and rule file identity')
 finally:
