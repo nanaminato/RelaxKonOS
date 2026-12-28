@@ -1,0 +1,31 @@
+archive f79ba22fb0cd232c9596f8e81ed6acfe628c59bf2c385b2db29f4cc305818449 278794240
+bundle: OK
+PASS verified systemd runner
+PASS starting isolated docker check
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS authenticated local Docker inventory baseline pid=83
+PASS client disconnect while info was stalled did not report an API timeout
+PASS info timeout 15.1s, ping HTTP 200, same service pid=83, one API alert=961936f3-b7b9-4e98-b827-dac3da1d2fc5
+PASS API outage stayed open across Core restart and two polling intervals
+PASS info timeout 15.1s, ping HTTP 200, same service pid=83, one API alert=961936f3-b7b9-4e98-b827-dac3da1d2fc5
+PASS two real inventory reads, original API alert resolved once, no daemon outage
+PASS networks timeout 15.1s, inventory HTTP 200 unavailable, info OK, pid=83, alert=274ebd6f-9732-4459-bf8d-871b14693215
+PASS networks timeout 15.1s, inventory HTTP 200 unavailable, info OK, pid=83, alert=274ebd6f-9732-4459-bf8d-871b14693215
+PASS containers/json timeout 15.1s, inventory HTTP 200 unavailable, info OK, pid=83, alert=274ebd6f-9732-4459-bf8d-871b14693215
+PASS images/json timeout 15.1s, inventory HTTP 200 unavailable, info OK, pid=83, alert=274ebd6f-9732-4459-bf8d-871b14693215
+PASS volumes timeout 15.1s, inventory HTTP 200 unavailable, info OK, pid=83, alert=274ebd6f-9732-4459-bf8d-871b14693215
+PASS partial inventory after network read refusal did not close the inventory incident
+PASS complete reads resolved inventory once, service and info checkpoints unaffected
+PASS default configuration did not issue background info reads
+PASS no Core socket permission, no requests or API baseline
+PASS background info established its own baseline without login or inventory
+PASS unattended timeout, API sequence=1, service pid=83
+PASS Core restart and denied info reads did not resolve the incident
+PASS unattended recovery, API sequence=2, no inventory requests
+PASS one resolved API alert=c0cfbee0-a8e3-4ce5-8d0d-58eaa1eeeb43, occurrence count=1
+PASS stopped daemon remained inactive with socket listening, API sequence=2
+PASS systemd docker acceptance
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed
