@@ -2,12 +2,12 @@
 
 本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
 
-## 第 308 至 314 轮按安装模式复核
+## 第 308 至 315 轮按安装模式复核
 
 | 模式 | 应用和已验证行为 | 本轮未覆盖 |
 | --- | --- | --- |
 | WindowsSystem | 入站代理[存量连接到期](#windows-expiry-stream-308)。原生 Nginx [在线变更](#nginx-live-311)、[回滚](#nginx-rollback-312)、[清空重装](#nginx-live-purge-313)和[更换主进程后核查](#nginx-master-314) | 原生 Nginx 在线 TLS、多工作进程与旧 PID 复用 |
-| LinuxSystem | 事件告警中心与 Docker 的[停止和恢复](#docker-heartbeat-309)、[异常退出及离线恢复](#docker-heartbeat-310) | 停止和恢复全发生在 Core 离线期间的短时故障 |
+| LinuxSystem | 事件告警中心与 Docker 的[停止和恢复](#docker-heartbeat-309)、[异常退出及离线恢复](#docker-heartbeat-310)、[全程离线时补报](#docker-heartbeat-315) | 同一停机窗口内多次故障的完整重建 |
 | WindowsUser | 本轮未执行 | 仍需在非管理员桌面确认专属 Helper 的 UAC |
 | LinuxUser | 本轮未执行 | 本轮的系统级监测与服务验证未在个人版执行 |
 
@@ -193,7 +193,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | A | Terminal | 226 轮桌面验证重新登录后丢弃旧外观通知，HTTP 回归验证与 Registry 共享修订。Ubuntu 两种模式均通过 PTY 重连和关闭。Windows 本机 ConPTY 输入输出、调整尺寸、退出与启动失败清理通过 |
 | A | PortForwarding | Windows 客户端通过真实 SSH 将本地回环转发至 Ubuntu 临时回环 HTTPS 服务，指纹核对后收到 204。结束本次 SSH 子进程后列表清空且端口可重新绑定。见 [转发检查](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/PortForwardRuntimeChecks.cs) 的 RK_FORWARD_TEST_DROP_CHILD=1 |
 | B | Git | LinuxUser 未登记工作树子目录解析到真实根，引用回读修订一致。09 创建关联工作树，缺修订 428、旧修订 409、脏工作树拒绝移除、清洁工作树可移除，清空后重新发现原仓库 |
-| B | Docker | 系统版 HTTP 清单为完整，2 个容器、3 个镜像、4 个网络、0 个卷与 CLI 一致，隔离 Compose 渲染通过。LinuxUser 403。07 已通过受审发布及 Core 重启回执查询。17 通过草稿改版与旧路由退役。45 通过四种项目操作及容器原地重启后的失效检查。51 至 55 通过设备接管、独立容器七项操作、重名拒绝、派发中断和引擎确认恢复。56 通过网络完整 ID 核验和私有引擎资源归属检查。58–59 已验证网络删除和创建，64 验证独立卷创建与删除，65 验证镜像删除和中断后同标签替换。83 验证按标签和摘要拉取及中断回查。84 验证仓库缺少清单或镜像层时的拒绝与重新评审。95 验证独立容器创建，99–100 验证无标签镜像导入、导出与恢复，105 验证旧构建路由退役。118 在私有 systemd 验证引擎启停、重启和非专属套接字拒绝。桌面清单、弹窗、回查和取消通过。218 轮 SM-X510 已核对 Ubuntu 217 版真实清单、引擎评审和交接撤权。219 轮同一平板通过外部项目选源、文件变化拒绝与重新评审。220 轮已用固定样本实测平板上传、导入评审与撤权。221 版隔离环境实测容器台账异常同时阻止模块停用与清空。未验系统文件选择器与真实归档往返，未从平板发布外部项目 |
+| B | Docker | [315 版 LinuxSystem](#docker-heartbeat-315)实测平台停机期间的服务中断与恢复补报。系统版 HTTP 清单为完整，2 个容器、3 个镜像、4 个网络、0 个卷与 CLI 一致，隔离 Compose 渲染通过。LinuxUser 403。07 已通过受审发布及 Core 重启回执查询。17 通过草稿改版与旧路由退役。45 通过四种项目操作及容器原地重启后的失效检查。51 至 55 通过设备接管、独立容器七项操作、重名拒绝、派发中断和引擎确认恢复。56 通过网络完整 ID 核验和私有引擎资源归属检查。58–59 已验证网络删除和创建，64 验证独立卷创建与删除，65 验证镜像删除和中断后同标签替换。83 验证按标签和摘要拉取及中断回查。84 验证仓库缺少清单或镜像层时的拒绝与重新评审。95 验证独立容器创建，99–100 验证无标签镜像导入、导出与恢复，105 验证旧构建路由退役。118 在私有 systemd 验证引擎启停、重启和非专属套接字拒绝。桌面清单、弹窗、回查和取消通过。218 轮 SM-X510 已核对 Ubuntu 217 版真实清单、引擎评审和交接撤权。219 轮同一平板通过外部项目选源、文件变化拒绝与重新评审。220 轮已用固定样本实测平板上传、导入评审与撤权。221 版隔离环境实测容器台账异常同时阻止模块停用与清空。未验系统文件选择器与真实归档往返，未从平板发布外部项目 |
 | B | Firewall | LinuxUser 403。系统版 08 原生读取和旧直写路由退役通过。42 版私有 UFW 已验外部重排失效、同条件异动作拒绝、合成管理连接断开及外部恢复。79 版已退役独立状态读取。80 版已拒绝 12 个旧 Helper 指令，97–98 验证回执查询和无执行器时的拒绝。221 版隔离环境实测规则台账异常阻止模块停用与清空。产品条件执行器和自动恢复待验 |
 | B | Tailscale | 23 版 LinuxSystem 已切换原生状态契约，本机和 2 个对端与 CLI 一致。Windows 独立进程的真实管道读取通过。30 版已切换生产评审，31 版移除旧模块方法并修复回执重开，在 Ubuntu 验证缺独立控制台拒绝与旧请求退役。真实写入和挑战待验 |
 | B | FileServices | 系统版 SMB 服务未运行、445 未监听，共享观察为 unavailable，不能判为零共享。39–40 版另在私有 systemd 下通过外部共享备注发布、回执恢复、重载失败补偿和 SMB3 实际读写核对。185 版在相同隔离方式下通过授权读写切换、实际 SMB3 传输及失败补偿。91 版拒绝显式移除 SMB。Windows 11 另通过一次性 Helper 外部备注、共享创建和 ACL 切换实测，194 轮增加了真实 SQLite 台账与托管备注恢复。Windows 系统版另验证了删除范围重叠拒绝与无关共享保留。Linux 系统版 193 已核对静态共享重叠、配置替换拒绝及独立共享清空后读写。227 版验证 Windows 系统服务创建与修改、实际读写、两次登录交接与清空重装后独立共享的重新发现。删除定义与移除 SMB 均只验拒绝 |
@@ -208,7 +208,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | C | ProcessGuardian | LinuxUser 的 HTTP 提交与重复任务 ID、IPC 心跳、跨停服脚本完成、重启复用同一执行者通过。09 和 Windows 临时 Agent 还通过了断开后并发读取。WindowsSystem 已验证服务生命周期和 Server 自动重启。201 版 Ubuntu 个人版验证控制权交接后的管理拒绝和注销后日志协商拒绝。15 实测 LinuxUser 加密定义恢复，桌面权限撤回、取消、超限与回查通过。Android 通过本地 HTTP 契约、文件上限、切换登录和回执丢失保护测试。203 轮平板直连两套 Windows Agent 已验密文恢复和停用回读。桌面原生文件选择器和跨机身份待验 |
 | C | ComponentCenter | Windows 目录重建、签名部署恢复、来源停用和 3 语言 × 2 主题通过。76 版 Ubuntu 已验 sing-box 七步变更、传输取消、Core 重启后新进程只读复核。Windows SCM 和其他运行时仍待验 |
 | C | Browser | 241 版 Linux 两种模式和 WindowsSystem 通过[书签集合清空评审](#241-版浏览器书签清空评审)，个人版验证仅标题变化和错误确认被拒，系统版验证交接和并发提交。225 版 LinuxUser 验证从 Registry 写历史开关也需要当前控制权。224 版已在 Linux 两种模式实测观察端与控制端交接、登出撤权，LinuxUser 另验保留与加密恢复，WindowsSystem 以合成书签验证保留重装和清空拒绝。LinuxUser 05 经两次真实登录验证关闭历史后 409、缺失和错误密钥、元数据篡改、同网址冲突、清空重装后仅恢复书签。桌面 24 组布局及模拟文件选择、取消通过。195 版从 Windows 临时 HTTP 测试端向 Ubuntu 个人版转交 549 条书签通过。241 版[Ubuntu 个人版向 Windows 系统版转交书签](#241-版-ubuntu-个人版向-windows-系统版转交书签)通过。原生文件选择器与 Windows 个人版接收待验 |
-| C | EventAlerts | LinuxUser 11 关闭 Core 后由 Guardian 记录故障和健康恢复。重启后确认序号 2，HTTP 时间线恰有两条，单一告警已恢复、计数 1。13 实测 Agent 自身失联、恢复与重装。受保护 Server 的重启拒绝及恢复通过隔离检查。WindowsSystem 14 已验受控停服后自动恢复。[309 版 LinuxSystem](#docker-heartbeat-309)已验 Docker 持续停机、Core 重启和恢复。[310 版](#docker-heartbeat-310)已验异常退出和离线恢复。完全发生在 Core 停服期间的 Docker 短暂故障待验 |
+| C | EventAlerts | LinuxUser 11 关闭 Core 后由 Guardian 记录故障和健康恢复。重启后确认序号 2，HTTP 时间线恰有两条，单一告警已恢复、计数 1。13 实测 Agent 自身失联、恢复与重装。受保护 Server 的重启拒绝及恢复通过隔离检查。WindowsSystem 14 已验受控停服后自动恢复。[309 版 LinuxSystem](#docker-heartbeat-309)已验 Docker 持续停机、Core 重启和恢复。[310 版](#docker-heartbeat-310)已验异常退出和离线恢复。[315 版](#docker-heartbeat-315)已验完全离线的持续停机补报和低于阈值的重启过滤。引擎 API 无响应待验 |
 | D | Registry | 225 版 Linux 两种模式验证控制端交接，个人版复核浏览器字段修订及跨接口可见性。LinuxUser 11 真实读写语言字段，和工作区偏好共享修订，过期写入 409。清空后恢复默认，同时外部文件和仓库仍可用。桌面注册表能力测试通过 |
 | D | Settings | 226 轮桌面验证偏好、壁纸、布局与应用私有配置的目标核对和会话切换。225 版 LinuxSystem 实测工作区及应用设置交接、刷新和注销，LinuxUser 复核旧控制端不能写偏好。LinuxUser 11 偏好旧修订 409，清空后原访问令牌 401、原工作区 404，重新登录偏好重置。桌面设置、设备设置、环境及桌面动作测试通过。未验证全部高权限授权 |
 | D | ServerCenter | 预览、SSH 契约、身份及回滚自动化通过。实际安装走发行引擎。Linux Secret Service 在独立会话中通过真实写入、读回、清除和空槽复核，完整桌面登录保存操作仍待验 |
@@ -4375,3 +4375,26 @@ Windows 11 Home x64 隔离虚拟机。因正式 Helper 的本机命令、授权�
 | nginx314-live.log | `60e3214f68f52b290e0ac94d88a2f92e934b30a5d23490264e176b483f8058fa` |
 | nginx314-remove.log | `1f1e7d7d51fa15cb4b48e4573a33dd3c115e1e8a4c5ff1d6ab940f38aefb3c1c` |
 | nginx314-clean.log | `a2824e8d2fa8baea75da3f9ba482f718b6efc85ed071575f7dc2c62488d13b80` |
+
+<a id="docker-heartbeat-315"></a>
+### 315 版 · Linux 系统版补报完全发生在 Core 和 Helper 停服期间的 Docker 故障
+
+使用 `50568cf0f` 的[验收脚本](../../Tests/Server/docker-alert-systemd-live.py)，按 [309 版](#docker-heartbeat-309)运行 Ubuntu 隔离系统。共享协议、Helper 读取和 Core 事件事务同时改变，使用完整 Linux x64 Server 包 `0.3.0-dev.stateless315`，SHA-256 为 `ec2d3c72e4ecb79fa25379d6f918ab017cb965a9a26c0873c4121c24a7331d65`。先用独立实例核对正常停机和异常退出后的 systemd 单调时间。本地通过 `--event-alerts-only`、`--docker-control-only` 和 `--docker-proxy-only`，覆盖激活时间与范围变化、阈值、时钟倒退、恢复事件插入失败时的整笔回滚、重试和重启去重。
+
+私有 Docker 29.8.2，非 root Core，经 PAM 登录。每 5 秒采样，停止阈值 3 次，离线补报阈值 15 秒，产品默认 45 秒。HTTP 查询全程只有一个告警 `9e687be1-2c63-4bbd-8017-b756ca9f94e0`。
+
+| 检查点 | 真实操作 | 结果 |
+| --- | --- | --- |
+| 0 → 4 | 重跑 [310 版](#docker-heartbeat-310)正常停机、重启去重、恢复、异常退出及离线恢复。引擎 PID 依次 85、252、338 | 两次故障与恢复，计数 2，已解决 |
+| 4 → 6 | 确认 Core 和 Helper 退出，停止引擎，等待 16 秒并复查停机与套接字监听。启动引擎 449，确认检查点仍为 4，再启动平台 | 重新观察后补齐一对事件。核对本地激活检查点与 systemd 一致，告警已解决，计数 3 |
+| 6 → 6 | 重启 Core 和 Helper，等待 13 秒，复核激活时间和 PID 449 | 无重复 |
+| 6 → 6 | 平台再次停机，短时间内重启引擎，接回后等到 PID 609 的新激活时间落库 | 仍为六条事件，原告警已解决且计数不变 |
+
+私有文件和上传已清理，宿主 Docker、Nginx、Squid 仍活动且 PID 未变。补报使用重新观察时间。未覆盖跨系统启动、同一停机窗口内多次故障的完整重建、引擎 API 无响应或 Windows。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| docker315-check.log | `2f6469f4b258443b9c1b955decabc8508a971bf4741cf115383e0470cb05598a` |
+| build-linux315.log | `8bd2ee429256f1fdbf60c27528091ea13a5a73ce1a92438fd7b62673039a91e1` |
+| journal315-stamp.log | `219472a0abe3330f1297b07a75e1973d32c8bc1bc8a51c8a8c698b903e3707c9` |
+| journal315-docker.log | `62bfe2296d5885a8ce27773cddec21309d3d48458923c47eb80de4eb1e0afa48` |
