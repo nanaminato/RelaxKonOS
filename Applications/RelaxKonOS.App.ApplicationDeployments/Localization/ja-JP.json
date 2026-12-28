@@ -321,6 +321,7 @@
     "application-deployment.interrupted": "サーバーの再起動により操作が中断されました。",
     "application-deployment.not_supported": "このワークロードではこの操作はサポートされていません。",
     "application-deployment.recovery_failed": "失敗からの復旧にも失敗しました。リソースの確認が必要です。",
+    "application-deployment.candidate_unverified": "元の候補コンテナを確認できません。識別情報と名前を確認してからサーバーを再起動してください。",
     "application-deployment.recovery_unknown": "復旧の結果を判別できませんでした。",
     "application-deployment.previous_instance_restored": "以前のインスタンスを復元しました。",
     "application-deployment.orphaned_resources": "残存リソースがあり、確認が必要です。",

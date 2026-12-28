@@ -84,7 +84,7 @@ internal sealed class ApplicationManagedComposeInstall(ApplicationDeploymentCata
     {
         if (receipt.State != DockerStackOperationState.Succeeded || entry.Operation.TargetRevisionId is not { } revisionId
             || catalog.FindRevision(revisionId) is not { ManagedImages: not null, HostPort: { } port } revision
-            || revision.InputReference != entry.Compose?.PlanReference
+            || revision.Number != entry.Operation.TargetRevisionNumber || revision.InputReference != entry.Compose?.PlanReference
             || catalog.Find(entry.Operation.ApplicationId) is not { ManagedCompose: true } application
             || application.Id != revision.ApplicationId
             || application.CurrentRevisionId is { } current && current != revision.Id)

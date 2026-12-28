@@ -321,6 +321,7 @@
     "application-deployment.interrupted": "The operation was interrupted by a server restart.",
     "application-deployment.not_supported": "This action is not supported for that workload.",
     "application-deployment.recovery_failed": "Recovering from the failure also failed; the resources need attention.",
+    "application-deployment.candidate_unverified": "The original candidate container could not be verified. Check its identity and name, then restart the server to retry verification.",
     "application-deployment.recovery_unknown": "The recovery outcome could not be determined.",
     "application-deployment.previous_instance_restored": "The previous instance was restored.",
     "application-deployment.orphaned_resources": "Resources were left behind and need attention.",

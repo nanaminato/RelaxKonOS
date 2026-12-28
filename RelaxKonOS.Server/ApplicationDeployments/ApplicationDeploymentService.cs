@@ -1,6 +1,7 @@
 using RelaxKonOS.Protocol.ApplicationDeployments;
 using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.Protocol.Git;
+using RelaxKonOS.Server.Docker;
 using RelaxKonOS.Server.Proxy.Mihomo;
 using RelaxKonOS.Server.Git;
 
@@ -143,14 +144,20 @@ internal sealed class ApplicationDeploymentService(
     internal Task<bool> RecoverManagedComposeAsync(DeploymentEntry entry, DockerStackOperationDto receipt, CancellationToken ct) =>
         managedCompose?.RecoverAsync(entry, receipt, ct) ?? Task.FromResult(false);
 
+    internal static readonly ApplicationDeploymentRecovery UnverifiedCandidate =
+        new(DeploymentOperationState.Interrupted, ApplicationDeploymentProblemCodes.Interrupted,
+            ApplicationDeploymentProblemCodes.CandidateUnverified);
+
     /// <summary>
     /// Startup reconciliation. An operation that was running when the process stopped is never
     /// replayed: residue is removed, the previous instance is restored when possible, and the outcome
     /// is reported as a recovery result rather than overwriting the interrupted state.
     /// </summary>
-    public async Task<ApplicationDeploymentRecovery> RecoverAsync(DeploymentOperationDto operation, CancellationToken cancellationToken)
+    internal async Task<ApplicationDeploymentRecovery> RecoverAsync(DeploymentEntry entry, CancellationToken cancellationToken)
     {
+        var operation = entry.Operation;
         var application = catalog.Find(operation.ApplicationId);
+        if (application is null && entry.CandidateContainerId is not null) return UnverifiedCandidate;
         if (application is null)
             return new ApplicationDeploymentRecovery(DeploymentOperationState.Failed, ApplicationDeploymentProblemCodes.ApplicationNotFound, ApplicationDeploymentProblemCodes.RecoveryUnknown);
 
@@ -164,22 +171,7 @@ internal sealed class ApplicationDeploymentService(
                     RetainedOutcomeUnknown);
             }
 
-            var candidate = await runtime.FindOwnedContainerAsync(application.Id,
-                ApplicationDeploymentValidation.CandidateContainerName(application.Id), cancellationToken, operation.OperationId);
-            if (candidate is not null)
-            {
-                var details = await runtime.InspectAsync(candidate.Id, cancellationToken);
-                if (details is null || details.Id != candidate.Id || details.Name != candidate.Names
-                    || !Guid.TryParseExact(ApplicationDeploymentValidation.Label(details.Labels,
-                        ApplicationDeploymentValidation.RevisionIdLabel), "D", out var interruptedRevision)
-                    || interruptedRevision == application.CurrentRevisionId
-                    || catalog.FindRevision(interruptedRevision)?.ApplicationId != application.Id)
-                    throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
-                await runtime.StopAsync(candidate.Id, force: true, cancellationToken);
-                if (!(await runtime.RemoveAsync(candidate.Id, cancellationToken)).Success)
-                    throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ContainerRemoveFailed);
-                secrets.ReleaseMaterialized(application.Id, interruptedRevision);
-            }
+            if (!await ReconcileCandidateAsync(entry, application, cancellationToken)) return UnverifiedCandidate;
 
             var canonical = await runtime.FindBoundContainerAsync(application, cancellationToken, recovering: true);
             if (canonical is null)
@@ -213,6 +205,43 @@ internal sealed class ApplicationDeploymentService(
         {
             logger.LogWarning(exception, "Recovery of an interrupted deployment operation did not complete. OperationId={OperationId}", operation.OperationId);
             return new ApplicationDeploymentRecovery(DeploymentOperationState.Failed, ApplicationDeploymentProblemCodes.Interrupted, ApplicationDeploymentProblemCodes.RecoveryUnknown);
+        }
+    }
+
+    private async Task<bool> ReconcileCandidateAsync(DeploymentEntry entry, ApplicationRecord application, CancellationToken ct)
+    {
+        var operation = entry.Operation;
+        try
+        {
+            var candidate = await runtime.FindOwnedContainerAsync(application.Id,
+                ApplicationDeploymentValidation.CandidateContainerName(application.Id), ct,
+                operation.OperationId, operation.TargetRevisionId);
+            if (candidate is null)
+            {
+                // A candidate renamed out of our namespace is not evidence of removal.
+                return entry.CandidateContainerId is not { } original || application.ContainerId == original
+                    || !await runtime.HasContainerAsync(original, ct);
+            }
+            if (candidate.Id != entry.CandidateContainerId || operation.TargetRevisionId is not { } revisionId
+                || revisionId == application.CurrentRevisionId || catalog.FindRevision(revisionId) is not { } revision
+                || revision.ApplicationId != application.Id || revision.Number != operation.TargetRevisionNumber)
+                return false;
+            var details = await runtime.InspectAsync(candidate.Id, ct);
+            if (details is null || details.Id != candidate.Id || details.Name != candidate.Names
+                || revision.ImageId is null || details.ImageId != revision.ImageId
+                || ApplicationDeploymentValidation.Label(details.Labels, ApplicationDeploymentValidation.RevisionLabel)
+                    != revision.Number.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                return false;
+
+            await runtime.StopAsync(candidate.Id, force: true, ct);
+            if (!(await runtime.RemoveAsync(candidate.Id, ct)).Success) return false;
+            secrets.ReleaseMaterialized(application.Id, revisionId);
+            return true;
+        }
+        catch (Exception error) when (IsExpected(error) || error is DockerReadException)
+        {
+            logger.LogWarning("Candidate verification did not finish for deployment {OperationId}.", operation.OperationId);
+            return false;
         }
     }
 
@@ -346,9 +375,9 @@ internal sealed class ApplicationDeploymentService(
             await runtime.RequireRetainedVolumesAsync(application.Id, revision.Volumes, cancellationToken);
         }
 
+        await progress.ReportAsync(ApplicationDeploymentProgress.Creating(revision, cancellable: true), cancellationToken);
         try
         {
-            await progress.ReportAsync(ApplicationDeploymentProgress.Creating(revision, cancellable: true), cancellationToken);
             if (!retained)
                 foreach (var volume in revision.Volumes)
                     await runtime.EnsureVolumeAsync(definition, revision, operationId, volume.Name, cancellationToken);
@@ -368,6 +397,9 @@ internal sealed class ApplicationDeploymentService(
                 ApplicationDeploymentValidation.CandidateContainerName(application.Id), cancellationToken, operationId, revision.Id)
                 ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ContainerCreateFailed, 409);
             candidateId = candidate.Id;
+            // Persist the full inspected ID before start. A name and labels can be reused.
+            await progress.ReportAsync(ApplicationDeploymentProgress.Creating(revision, cancellable: true)
+                with { CandidateContainerId = candidate.Id }, cancellationToken);
             // Preserve the old binding for interruption recovery until activation commits.
 
             var started = await runtime.StartAsync(candidate.Id, cancellationToken);

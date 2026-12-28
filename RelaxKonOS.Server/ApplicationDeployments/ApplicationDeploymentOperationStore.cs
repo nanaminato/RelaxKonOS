@@ -13,7 +13,8 @@ internal sealed record DeploymentEntry(
     string[] Resources,
     string[]? Diagnostics = null,
     bool DiagnosticsTruncated = false,
-    ManagedComposeIntent? Compose = null);
+    ManagedComposeIntent? Compose = null,
+    string? CandidateContainerId = null);
 
 internal sealed record ManagedComposeIntent(string PlanReference, string CredentialReference, Guid? ReceiptId = null);
 
@@ -156,13 +157,20 @@ internal sealed class ApplicationDeploymentOperationStore
     /// bounded here, at the persistence boundary, so nothing unsanitized can ever be written.</param>
     /// <param name="diagnosticsTruncated">True when that output already lost its head upstream.</param>
     public DeploymentOperationDto Update(Guid operationId, Func<DeploymentOperationDto, DeploymentOperationDto> update, string eventName,
-        IReadOnlyList<string>? diagnostics = null, bool diagnosticsTruncated = false)
+        IReadOnlyList<string>? diagnostics = null, bool diagnosticsTruncated = false, string? candidateContainerId = null)
     {
         lock (_gate)
         {
             EnsureAvailable();
             var before = _ledger.Entries.Single(x => x.Operation.OperationId == operationId);
             var after = before with { Operation = update(before.Operation) };
+            if (candidateContainerId is not null)
+            {
+                if (before.Operation is not { State: DeploymentOperationState.Running, Stage: DeploymentStage.Creating }
+                    || before.CandidateContainerId is { } prior && prior != candidateContainerId)
+                    throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
+                after = after with { CandidateContainerId = candidateContainerId };
+            }
             if (diagnostics is { Count: > 0 })
             {
                 var bounded = BoundDiagnostics(diagnostics, diagnosticsTruncated);
@@ -303,7 +311,8 @@ internal sealed class ApplicationDeploymentOperationStore
         || HasUnresolvedOutcome(operation);
 
     private static bool HasUnresolvedOutcome(DeploymentOperationDto operation) => operation.RecoveryProblemCode
-        is ApplicationDeploymentService.RetainedOutcomeUnknown or ApplicationManagedComposeDispatch.OutcomeUnknown;
+        is ApplicationDeploymentService.RetainedOutcomeUnknown or ApplicationManagedComposeDispatch.OutcomeUnknown
+            or ApplicationDeploymentProblemCodes.CandidateUnverified;
 
     private void EnsureAvailable()
     {
@@ -329,6 +338,10 @@ internal sealed class ApplicationDeploymentOperationStore
         && entry.Resources is { Length: > 0 } && entry.Resources.All(x => x?.Length == 64)
         && entry.Diagnostics is null or { Length: > 0 and <= MaximumDiagnosticsLines }
         && (entry.Diagnostics is not null || !entry.DiagnosticsTruncated)
+        && (entry.CandidateContainerId is null || entry.Compose is null && entry.CandidateContainerId.Length == 64
+            && entry.CandidateContainerId.All(char.IsAsciiHexDigitLower)
+            && operation.Kind is DeploymentOperationKind.Deploy or DeploymentOperationKind.Rollback or DeploymentOperationKind.Reinstall
+            && operation.TargetRevisionId is not null && operation.TargetRevisionNumber is > 0)
         && (entry.Compose is null || operation.Kind == DeploymentOperationKind.Deploy
             && operation.TargetRevisionId is not null && !operation.Cancellable
             && ApplicationDeploymentValidation.IsValidReference(entry.Compose.PlanReference, 64)

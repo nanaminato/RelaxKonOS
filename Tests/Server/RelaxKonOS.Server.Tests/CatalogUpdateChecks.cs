@@ -283,7 +283,7 @@ internal static class CatalogUpdateChecks
             "Recovery keeps the interrupted reinstall receipt without dispatching a new Engine command.");
         Expect(() => coordinator.Start(reinstall, "catalog-test", "new-reinstall"), ApplicationDeploymentProblemCodes.ResourceConflict);
 
-        await VerifyManagedInstallAsync(http, coordinator, options, compose, controlled, clients, catalog, operations, secrets,
+        await VerifyManagedInstallAsync(http, coordinator, install, dispatch, options, compose, controlled, clients, catalog, operations, secrets,
             Path.Combine(root, options.RootDirectory, "definition-mutations.json"));
         await coordinator.StopAsync(default); await host.StopAsync(); await docker.StopAsync(default);
         Console.WriteLine("Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.");
@@ -316,7 +316,7 @@ internal static class CatalogUpdateChecks
     }
 
     private static async Task VerifyManagedInstallAsync(HttpClient http, ApplicationDeploymentCoordinator coordinator,
-        ApplicationDeploymentOptions options, FakeComposeService compose, CatalogUpdateEngine engine, FixtureHttpClientFactory clients,
+        ApplicationManagedComposeInstall install, ApplicationManagedComposeDispatch dispatch, ApplicationDeploymentOptions options, FakeComposeService compose, CatalogUpdateEngine engine, FixtureHttpClientFactory clients,
         ApplicationDeploymentCatalogStore catalog, ApplicationDeploymentOperationStore operations, ApplicationDeploymentSecretStore secrets,
         string installReceipts)
     {
@@ -388,6 +388,11 @@ internal static class CatalogUpdateChecks
             $"Activation must bind both verified images and the healthy Web service while retaining one protected secret. State={original.Operation.State}, recovery={original.Operation.RecoveryProblemCode}.");
 
         catalog.Update(application.Id, item => item with { CurrentRevisionId = null, ContainerName = null, ContainerId = null, DesiredState = ApplicationDesiredState.Stopped });
+        var originalChild = dispatch.ObserveOriginal(original.Operation.OperationId)!;
+        var mismatched = original with { Operation = original.Operation with { TargetRevisionNumber = 2 } };
+        Check(!await install.RecoverAsync(mismatched, originalChild, default)
+            && catalog.Find(application.Id)?.CurrentRevisionId is null,
+            "Recovery must not activate a revision whose number differs from the original receipt.");
         operations.Update(original.Operation.OperationId, prior => prior with
         {
             State = DeploymentOperationState.Interrupted,
@@ -445,6 +450,23 @@ internal static class CatalogUpdateChecks
             }, "test-dispatch-stage");
             return (operation, operation.TargetRevisionId!.Value, release.CompileTopology(applicationId, port), key);
         }
+
+        var binding = Prepare("candidate-binding", 18086);
+        var bindingId = binding.Operation.OperationId;
+        var candidate = new string('c', 64);
+        Expect(() => store.Update(bindingId, op => op, "candidate", candidateContainerId: "short"),
+            ApplicationDeploymentProblemCodes.InvalidRequest);
+        store.Update(bindingId, op => op, "candidate", candidateContainerId: candidate);
+        Expect(() => store.Update(bindingId, op => op, "candidate", candidateContainerId: new string('a', 64)),
+            ApplicationDeploymentProblemCodes.ResourceConflict);
+        var held = store.Update(bindingId, op => op with
+        {
+            State = DeploymentOperationState.Interrupted, Stage = DeploymentStage.Interrupted,
+            RecoveryProblemCode = ApplicationDeploymentProblemCodes.CandidateUnverified
+        }, "completed");
+        Check(ApplicationDeploymentOperationStore.BlocksMutation(held) && store.Get(bindingId)?.CandidateContainerId == candidate,
+            "An unverified candidate must keep the original full ID and block mutations.");
+        store.Update(bindingId, op => op with { RecoveryProblemCode = null }, "recovered");
 
         var normal = Prepare("normal", 18083);
         Expect(() => store.PrepareComposeDispatch(normal.Operation.OperationId, normal.Plan.InstanceId, Guid.NewGuid(),

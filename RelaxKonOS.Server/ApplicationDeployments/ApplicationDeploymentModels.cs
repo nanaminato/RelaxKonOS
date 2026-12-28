@@ -23,6 +23,7 @@ public sealed record ApplicationDeploymentProgress(DeploymentStage Stage, int? P
 {
     // Only a persisted catalog entry can supply the target. Never infer it from the
     // current application after activation, compensation or another deployment.
+    internal string? CandidateContainerId { get; init; }
     private (Guid ApplicationId, Guid Id, int Number)? Target { get; init; }
 
     internal static ApplicationDeploymentProgress Creating(RevisionRecord revision, bool cancellable) =>

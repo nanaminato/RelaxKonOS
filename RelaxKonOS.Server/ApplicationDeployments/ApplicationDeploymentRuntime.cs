@@ -105,6 +105,10 @@ internal sealed class ApplicationDeploymentRuntime(
         return container;
     }
 
+    internal async Task<bool> HasContainerAsync(string fullId, CancellationToken ct) =>
+        (await ApplicationContainerObservation.ListAsync(engine, ct))
+            .Any(item => fullId.StartsWith(item.Id, StringComparison.Ordinal));
+
     public async Task<DockerContainerDetailsDto?> InspectAsync(string containerId, CancellationToken cancellationToken)
         => await engine.GetContainerAsync(containerId, cancellationToken);
 

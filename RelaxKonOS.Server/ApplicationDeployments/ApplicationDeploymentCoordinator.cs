@@ -275,7 +275,8 @@ internal sealed class ApplicationDeploymentCoordinator(
         catch (ApplicationDeploymentException) { return; }
 
         foreach (var entry in entries.Where(x => ApplicationDeploymentOperationStore.Active(x.Operation)
-            || x.Operation.RecoveryProblemCode == ApplicationManagedComposeDispatch.OutcomeUnknown))
+            || x.Operation.RecoveryProblemCode is ApplicationManagedComposeDispatch.OutcomeUnknown
+                or ApplicationDeploymentProblemCodes.CandidateUnverified))
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (entry.Compose is not null)
@@ -301,14 +302,19 @@ internal sealed class ApplicationDeploymentCoordinator(
             // side effect exists and there is nothing to recover.
             var recovery = new ApplicationDeploymentRecovery(DeploymentOperationState.Interrupted,
                 ApplicationDeploymentProblemCodes.Interrupted, null);
-            if (entry.Operation.State == DeploymentOperationState.Running)
+            var rechecking = entry.Operation.RecoveryProblemCode == ApplicationDeploymentProblemCodes.CandidateUnverified;
+            if (entry.Operation.State == DeploymentOperationState.Running || rechecking)
             {
-                try { recovery = await service.RecoverAsync(entry.Operation, cancellationToken); }
+                try { recovery = await service.RecoverAsync(entry, cancellationToken); }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
                 catch
                 {
-                    recovery = new ApplicationDeploymentRecovery(DeploymentOperationState.Failed, ApplicationDeploymentProblemCodes.Interrupted,
-                        ApplicationDeploymentProblemCodes.RecoveryUnknown);
+                    recovery = rechecking || entry.CandidateContainerId is not null
+                        ? ApplicationDeploymentService.UnverifiedCandidate
+                        : new ApplicationDeploymentRecovery(DeploymentOperationState.Failed, ApplicationDeploymentProblemCodes.Interrupted,
+                            ApplicationDeploymentProblemCodes.RecoveryUnknown);
                 }
+                if (rechecking && recovery == ApplicationDeploymentService.UnverifiedCandidate) continue;
             }
             if (recovery.State is not (DeploymentOperationState.Succeeded or DeploymentOperationState.Failed
                 or DeploymentOperationState.Interrupted))
@@ -347,7 +353,7 @@ internal sealed class ApplicationDeploymentCoordinator(
             {
                 workerToken.ThrowIfCancellationRequested();
                 cancellationToken.ThrowIfCancellationRequested();
-                operations.Update(id, progress.ApplyTo, "stage");
+                operations.Update(id, progress.ApplyTo, "stage", candidateContainerId: progress.CandidateContainerId);
                 logs.Append(id, string.Empty, progress.Stage);
             }
             return Task.CompletedTask;

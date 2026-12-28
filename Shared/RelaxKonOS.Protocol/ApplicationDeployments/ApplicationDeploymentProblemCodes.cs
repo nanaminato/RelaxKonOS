@@ -84,6 +84,7 @@ public static class ApplicationDeploymentProblemCodes
 
     // Recovery: reported separately from the original failure.
     public const string RecoveryFailed = "application-deployment.recovery_failed";
+    public const string CandidateUnverified = "application-deployment.candidate_unverified";
     public const string RecoveryUnknown = "application-deployment.recovery_unknown";
     public const string PreviousInstanceRestored = "application-deployment.previous_instance_restored";
     public const string OrphanedResources = "application-deployment.orphaned_resources";
