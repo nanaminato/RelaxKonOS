@@ -828,6 +828,52 @@ server {
     assert count() == n+4
     restored = verify_binding('probe', 18088)
     assert restored['siteId'] == 'sole' and restored['currentRevisionId'] == initial['targetRevisionId']
+    # Export while the draft still points to sole. The rollback made probe authoritative.
+    descriptor = 'backup-recovery/applications/'+app['id']+'/'
+    encoded = api(descriptor+'export-descriptor', method='POST')['data']
+    envelope = base64.b64decode(encoded, validate=True)
+    assert all(value not in envelope for value in (b'probe.test', b'sole.test', restored['containerId'].encode()))
+    retained = api(path)['revisions']
+    assert {'missing', 'probe', 'sole'} <= {r['siteId'] for r in retained}
+    pinned = files()
+    pinned_pid = docker('inspect', '--format', '{{.State.Pid}}', restored['containerId'])
+
+    def fresh_catalog():
+        assert (data/'application-deployments/catalog.json').is_file()
+        data.rename('/opt/switch-private-data-'+uuid.uuid4().hex)
+        data.mkdir(mode=0o700)
+        os.chown(data, 1101, 1101)
+
+    restart(fresh_catalog)
+    api(path, expected=404)
+    restore = descriptor+'restore-descriptor'
+    body = dict(data=encoded, confirmed=True)
+    key = uuid.uuid4().hex
+    # This unrelated draft only collides with the active port, never with the exported draft.
+    api(route, dict(name='other-port', sourceKind='image', hostPort=18088), key=uuid.uuid4().hex)
+    api(restore, body, expected=409, key=key, expected_problem='application-deployment.definition_conflict')
+    api(path, expected=404)
+    assert count() == n+4 and files() == pinned
+    restart(fresh_catalog)
+    baseline = metadata.read_bytes()
+    changed = json.loads(baseline)
+    next(r for r in changed if r['id'] == 'probe')['updatedAt'] = '2026-01-01T00:00:00Z'
+    metadata.write_text(json.dumps(changed))
+    try:
+        api(restore, body, expected=409, key=key, expected_problem='application-deployment.drift_unowned_resource')
+        api(path, expected=404)
+    finally:
+        metadata.write_bytes(baseline)
+    reconnected = api(restore, body, expected=201, key=key)
+    assert reconnected['siteId'] == 'sole' and reconnected['hostPort'] == 18089
+    assert reconnected['containerId'] == restored['containerId']
+    assert reconnected['currentRevisionId'] == initial['targetRevisionId']
+    restart()
+    assert api(restore, body, expected=201, key=key) == reconnected and api(path)['revisions'] == retained
+    assert verify_binding('probe', 18088)['containerId'] == restored['containerId']
+    assert count() == n+4 and files() == pinned and docker('inspect', '--format', '{{.State.Pid}}', restored['containerId']) == pinned_pid
+    print('PASS independent descriptor restored active probe and pending sole, active port conflict and version drift denied, exact replay',
+          hashlib.sha256(envelope).hexdigest(), pinned_pid, len(retained), flush=True)
     change(None, 18089)
     withdrawn, _ = action()
     assert count() == n+5 and verify_binding(None, 18089)['currentRevisionId'] == withdrawn['targetRevisionId']

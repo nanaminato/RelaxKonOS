@@ -153,6 +153,7 @@ UNIT
     elif [[ $3 == --private-deployment-@(sites|detach) ]]; then
         if [[ $3 == --private-deployment-detach ]]; then
             grep -q '^PASS sole registered root ' "$work/opt/verify.log"
+            grep -q '^PASS independent descriptor restored active probe ' "$work/opt/verify.log"
             grep -q '^PASS rollback restored original route ' "$work/opt/verify.log"
         fi
         grep -qx 'PASS private deployment site recovery' "$work/opt/verify.log"
