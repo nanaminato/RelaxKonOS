@@ -95,17 +95,6 @@ internal sealed partial class ApplicationDeploymentSecretStore
         lock (_gate) { EnsureAvailable(); return _ledger.Entries.Any(x => x.ApplicationId == applicationId && x.Name == name && x.Version == version); }
     }
 
-    public void RemoveAll(Guid applicationId)
-    {
-        lock (_gate)
-        {
-            EnsureAvailable();
-            var retained = _ledger.Entries.Where(x => x.ApplicationId != applicationId).ToArray();
-            if (retained.Length == _ledger.Entries.Length) return;
-            Commit(new Ledger(retained));
-        }
-    }
-
     public int Version(Guid applicationId, string name)
     {
         lock (_gate)
@@ -143,16 +132,6 @@ internal sealed partial class ApplicationDeploymentSecretStore
     public void ReleaseMaterialized(Guid applicationId, Guid revisionId)
     {
         var directory = Path.Combine(_root, "mounts", applicationId.ToString("N"), revisionId.ToString("N"));
-        try { if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
-    }
-
-    /// <summary>Removes every secret value and mount source of one application.</summary>
-    public void RemoveApplication(Guid applicationId)
-    {
-        RemoveAll(applicationId);
-        var directory = Path.Combine(_root, "mounts", applicationId.ToString("N"));
         try { if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }

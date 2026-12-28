@@ -319,7 +319,7 @@ internal static class ModuleBackgroundOwnershipChecks
                 new TestApplicationLifetime(), NullLogger<WebsitePublicationCoordinator>.Instance, f.Source,
                 executionCreated: () => Interlocked.Increment(ref executions));
             await afterAssociation.StartAsync(default);
-            catalog.Delete(app.Id);
+            secrets.RemoveApplication(catalog.Find(app.Id)!, Guid.NewGuid(), ApplicationDeploymentValidation.Reference("fixture"));
             var original = await afterAssociation.StartAsync(request, "actor", "association");
             Check(original.OperationId == association.OperationId && original.State == WebsitePublicationState.Interrupted && applied.Calls == 1,
                 "Website startup and same-key retry preserve the original receipt after the application record disappears");
@@ -422,7 +422,7 @@ internal static class ModuleBackgroundOwnershipChecks
             await failing.StartAsync(default);
             var failedReceipt = await failing.StartAsync(failedRequest, "actor", "unknown-rollback");
             await failedApply.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            catalog.Delete(failedApp.Id);
+            secrets.RemoveApplication(catalog.Find(failedApp.Id)!, Guid.NewGuid(), ApplicationDeploymentValidation.Reference("fixture"));
             failedApply.Release.TrySetResult();
             await failedApply.Compensating.Task.WaitAsync(TimeSpan.FromSeconds(5));
             var failedDrain = failing.StopAsync(default);

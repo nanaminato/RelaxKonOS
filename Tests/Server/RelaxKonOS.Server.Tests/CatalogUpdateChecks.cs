@@ -92,6 +92,7 @@ internal static class CatalogUpdateChecks
             DateTimeOffset.UtcNow, target.Id, "0.9.0"), out _);
         catalog.Activate(app.Id, oldRevision.Id, DateTimeOffset.Parse("2026-10-01T00:00:00.1234567+00:00"));
         before = catalog.Find(app.Id)!;
+        await DeploymentRemovalChecks.RunAsync(Path.Combine(root, "delete-checks"), before, oldRevision);
         var preview = manager.CatalogUpdatePreview(app.Id, target.Version);
         Check(preview.Blockers.Count == 0 && preview.ExpectedUpdatedAt == before.UpdatedAt && preview.ExpectedRevisionId == oldRevision.Id,
             "A preview must bind exact definition ticks and current revision.");
@@ -262,7 +263,7 @@ internal static class CatalogUpdateChecks
             ApplicationDeploymentValidation.Labels(retention.Id, retention.Name, retainedRevision.Id, retainedRevision.Number, null,
                 ApplicationDeploymentValidation.RoleVolume)
                 .Select(label => label.Split('=', 2)).ToDictionary(pair => pair[0], pair => pair[1]), []);
-        var uninstall = new DeploymentRequest(retention.Id, DeploymentOperationKind.Delete);
+        var uninstall = new DeploymentRequest(retention.Id, DeploymentOperationKind.Delete, DeleteConfirmed: true);
         Expect(() => coordinator.Start(uninstall with { DeleteVolumes = true }, "catalog-test", "no-purge"), ApplicationDeploymentProblemCodes.NotSupported);
         var removed = coordinator.Start(uninstall, "catalog-test", "retention-uninstall");
         deadline = DateTimeOffset.UtcNow.AddSeconds(10);

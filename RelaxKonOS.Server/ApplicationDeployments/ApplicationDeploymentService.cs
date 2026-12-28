@@ -18,7 +18,8 @@ internal sealed record DeploymentRequest(
     bool DeleteVolumes = false,
     UpdateCatalogApplicationRequest? CatalogUpdate = null,
     DateTimeOffset? ExpectedUpdatedAt = null,
-    bool ManagedComposeInstall = false);
+    bool ManagedComposeInstall = false,
+    bool DeleteConfirmed = false);
 
 /// <summary>
 /// Executes one deployment operation against the local Docker Engine. It owns the stage sequence,
@@ -64,6 +65,7 @@ internal sealed class ApplicationDeploymentService(
         if (request.Source is { } source) parts.Add(Canonical(source));
         parts.Add(request.ExpectedUpdatedAt?.ToString("O") ?? "-");
         if (request.CatalogUpdate is { } update) parts.Add(System.Text.Json.JsonSerializer.Serialize(update));
+        if (request.Kind == DeploymentOperationKind.Delete) parts.Add(request.DeleteConfirmed ? "confirmed" : "unconfirmed");
         if (request.ManagedComposeInstall) parts.Add("managed-compose-install");
         return ApplicationDeploymentValidation.Reference(string.Join('\u001e', parts));
     }
@@ -73,6 +75,9 @@ internal sealed class ApplicationDeploymentService(
 
     internal static void ValidateCatalogLifecycle(ApplicationRecord application, DeploymentRequest request)
     {
+        if (request.Kind == DeploymentOperationKind.Delete && !request.DeleteConfirmed
+            && (request.DeleteVolumes || application.CatalogTemplateId is not null))
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ConfirmationRequired, 400);
         if (application.ManagedCompose != request.ManagedComposeInstall
             || application.ManagedCompose && (request.Kind != DeploymentOperationKind.Deploy || request.CatalogUpdate is not null))
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.NotSupported, 409);
@@ -131,7 +136,7 @@ internal sealed class ApplicationDeploymentService(
                 await ApplyLifecycleAsync(application, operationId, request, progress, cancellationToken);
                 return;
             case DeploymentOperationKind.Delete:
-                await DeleteAsync(application, operationId, progress, request.DeleteVolumes, cancellationToken);
+                await DeleteAsync(application, operationId, progress, request, cancellationToken);
                 return;
             case DeploymentOperationKind.Reinstall:
                 await ReinstallAsync(application, operationId, progress, cancellationToken);
@@ -580,7 +585,7 @@ internal sealed class ApplicationDeploymentService(
     }
 
     private async Task DeleteAsync(ApplicationRecord application, Guid operationId, IApplicationDeploymentProgress progress,
-        bool deleteVolumes, CancellationToken cancellationToken)
+        DeploymentRequest request, CancellationToken cancellationToken)
     {
         await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Preflight, null, true), cancellationToken);
         // Removing managed resources requires a reachable engine, otherwise the record would be
@@ -599,9 +604,11 @@ internal sealed class ApplicationDeploymentService(
             : null;
         if (retainedRevision is not null)
             await runtime.RequireRetainedVolumesAsync(application.Id, retainedRevision.Volumes, cancellationToken, removable);
+        else
+            secrets.CheckRemoval(application);
 
         var volumes = new List<string>();
-        if (deleteVolumes)
+        if (request.DeleteVolumes)
         {
             var declared = catalog.ReadRevisions(application.Id).SelectMany(revision => revision.Volumes)
                 .Concat(application.Volumes).Select(volume => volume.Name).Distinct(StringComparer.Ordinal);
@@ -639,13 +646,14 @@ internal sealed class ApplicationDeploymentService(
             if (!detached.Success) runtime.LogOperation("proxy-detach-failed", operationId, ("Application", application.Name), ("ProblemCode", detached.ProblemCode));
         }
 
-        secrets.RemoveApplication(application.Id);
         lock (_buildContextsGate)
             archiveExecution.PruneBuildContexts(BuildRoot, _activeBuildContexts, application.Id);
-        catalog.Delete(application.Id);
+        secrets.RemoveApplication(application, operationId, Fingerprint(request));
         runtime.LogOperation("delete", operationId, ("Application", application.Name), ("Containers", removable.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-        await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Completed, null, false), cancellationToken);
+        // Leave CleaningUp until the coordinator stores the terminal receipt.
     }
+
+    internal bool CommittedDeletion(DeploymentEntry entry) => secrets.CommittedDeletion(entry);
 
     private async Task ReinstallAsync(ApplicationRecord application, Guid operationId,
         IApplicationDeploymentProgress progress, CancellationToken cancellationToken)

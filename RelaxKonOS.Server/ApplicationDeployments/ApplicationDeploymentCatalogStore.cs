@@ -32,6 +32,11 @@ internal sealed class ApplicationDeploymentCatalogStore
             if (!File.Exists(_path)) return;
             _ledger = JsonSerializer.Deserialize<Ledger>(File.ReadAllText(_path), Json) ?? throw new JsonException();
             if (_ledger.Applications is null || _ledger.Revisions is null
+                || _ledger.Deletions is { } pending && (pending.Length == 0
+                    || pending.Any(d => d is null || d.OperationId == Guid.Empty || d.ApplicationId == Guid.Empty
+                        || string.IsNullOrEmpty(d.Proof) || _ledger.Applications.Any(a => a.Id == d.ApplicationId))
+                    || pending.Select(d => d.OperationId).Distinct().Count() != pending.Length
+                    || pending.Select(d => d.ApplicationId).Distinct().Count() != pending.Length)
                 || _ledger.Receipts is null || _ledger.Receipts.Length > MaximumReceipts
                 || _ledger.Receipts.Any(r => r is null || !r.Valid())
                 || _ledger.Receipts.Select(r => r.Write.KeyReference).Distinct(StringComparer.Ordinal).Count() != _ledger.Receipts.Length
@@ -151,16 +156,39 @@ internal sealed class ApplicationDeploymentCatalogStore
         }
     }
 
-    public ApplicationRecord Delete(Guid applicationId)
+    // A delete may outlive the worker. Keep the decision until the operation ledger is terminal.
+    internal sealed record Deletion(Guid ApplicationId, Guid OperationId, string Proof);
+
+    internal void CommitDeletion(Deletion deletion, ApplicationDeploymentSecretStore secrets)
+    {
+        if (!Monitor.IsEntered(_gate)) throw new InvalidOperationException();
+        CommitChange(_ledger with
+        {
+            Applications = [.. _ledger.Applications.Where(x => x.Id != deletion.ApplicationId)],
+            Revisions = [.. _ledger.Revisions.Where(x => x.ApplicationId != deletion.ApplicationId)],
+            Deletions = [.. _ledger.Deletions ?? [], deletion]
+        }, secrets);
+    }
+
+    internal Deletion? PendingDeletion(Guid operationId)
     {
         lock (_gate)
         {
             EnsureAvailable();
-            var application = _ledger.Applications.FirstOrDefault(x => x.Id == applicationId)
-                ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ApplicationNotFound, 404);
-            Commit(_ledger with { Applications = [.. _ledger.Applications.Where(x => x.Id != applicationId)],
-                Revisions = [.. _ledger.Revisions.Where(x => x.ApplicationId != applicationId)] });
-            return application;
+            return _ledger.Deletions?.SingleOrDefault(d => d.OperationId == operationId);
+        }
+    }
+
+    internal void AcknowledgeDeletions(IEnumerable<DeploymentOperationDto> operations)
+    {
+        lock (_gate)
+        {
+            if (_ledger.Deletions is not { } pending) return;
+            EnsureAvailable();
+            var completed = operations.Where(o => o.Kind == DeploymentOperationKind.Delete && o.State == DeploymentOperationState.Succeeded)
+                .Select(o => (o.OperationId, o.ApplicationId)).ToHashSet();
+            var retained = pending.Where(d => !completed.Contains((d.OperationId, d.ApplicationId))).ToArray();
+            if (retained.Length != pending.Length) Commit(_ledger with { Deletions = retained.Length == 0 ? null : retained });
         }
     }
 
@@ -286,6 +314,13 @@ internal sealed class ApplicationDeploymentCatalogStore
             if (!receipt.Valid()) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 400);
             next = next with { Receipts = [receipt, .. next.Receipts.Take(MaximumReceipts - 1)] };
         }
+        if (_ledger.Deletions?.Any(d => d.ApplicationId == application.Id) == true)
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
+        CommitChange(next, secrets);
+    }
+
+    private void CommitChange(Ledger next, ApplicationDeploymentSecretStore? secrets)
+    {
         if (secrets?.HasChanges == true)
         {
             secrets.Publish(Stamp(_ledger), Stamp(next),
@@ -417,5 +452,6 @@ internal sealed class ApplicationDeploymentCatalogStore
             && version is { Length: >= 1 and <= 32 } && version.All(character => char.IsAsciiLetterOrDigit(character) || character is '.' or '-'));
 
     private sealed record Ledger(ApplicationRecord[] Applications, RevisionRecord[] Revisions, [property: JsonRequired] DefinitionReceipt[] Receipts,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SecretPublication = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SecretPublication = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Deletion[]? Deletions = null);
 }

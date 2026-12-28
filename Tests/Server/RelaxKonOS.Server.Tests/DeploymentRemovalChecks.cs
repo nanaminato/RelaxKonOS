@@ -1,0 +1,102 @@
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.DataProtection;
+using RelaxKonOS.Protocol.ApplicationDeployments;
+using RelaxKonOS.Server.ApplicationDeployments;
+
+internal static class DeploymentRemovalChecks
+{
+    public static async Task RunAsync(string root, ApplicationRecord template, RevisionRecord sample)
+    {
+        var host = new TestHostEnvironment(Directory.CreateDirectory(root).FullName);
+        var options = new ApplicationDeploymentOptions();
+        var catalog = new ApplicationDeploymentCatalogStore(host, options);
+        var keys = new EphemeralDataProtectionProvider();
+        var secrets = new ApplicationDeploymentSecretStore(host, options, keys, catalog);
+        var operations = new ApplicationDeploymentOperationStore(host, options);
+        var app = template with { CatalogTemplateId = null, CatalogTemplateVersion = null, CurrentRevisionId = null };
+        var value = Guid.NewGuid().ToString();
+        var other = Guid.NewGuid();
+        catalog.Create(app);
+        secrets.Set(app.Id, "TOKEN", value);
+        secrets.Set(other, "TOKEN", value);
+        var revision = catalog.AddRevision(sample with { CatalogTemplateId = null, CatalogTemplateVersion = null }, out _);
+        var directory = secrets.Materialize(app.Id, revision.Id, revision.Configuration);
+        var input = Path.Combine(directory, "TOKEN");
+        var unknown = Path.Combine(directory, "extra");
+        File.WriteAllText(unknown, value);
+        var request = new DeploymentRequest(app.Id, DeploymentOperationKind.Delete, DeleteConfirmed: true);
+        var digest = ApplicationDeploymentService.Fingerprint(request);
+        var op = operations.Create(app.Id, app.Name, request.Kind, "actor", "delete-key", digest, ApplicationDeploymentService.Resources(app.Id), out _).Operation;
+        void Delete() => secrets.RemoveApplication(app, op.OperationId, digest);
+        Reject(Delete);
+        Check(File.ReadAllText(unknown) == value && File.ReadAllText(input) == value);
+        File.Delete(unknown);
+        File.WriteAllText(input, "modified");
+        Reject(Delete);
+        Check(File.ReadAllText(input) == "modified" && secrets.Reveal(app.Id, "TOKEN", 1) == value);
+        File.WriteAllText(input, value);
+        Reject(() => secrets.RemoveApplication(app with { Name = "changed" }, op.OperationId, digest));
+        Check(catalog.Find(app.Id) == app && File.ReadAllText(input) == value);
+        operations.Update(op.OperationId, o => o with
+        {
+            State = DeploymentOperationState.Running, Stage = DeploymentStage.CleaningUp,
+            StartedAt = DateTimeOffset.UtcNow, Cancellable = false
+        }, "started");
+        var entry = operations.Get(op.OperationId)!;
+        Check(!secrets.CommittedDeletion(entry));
+        Delete();
+        Check(!Directory.Exists(directory) && !secrets.Has(app.Id, "TOKEN", 1) && secrets.Reveal(other, "TOKEN", 1) == value);
+        Check(catalog.Find(app.Id) is null && catalog.FindRevision(revision.Id) is null && secrets.CommittedDeletion(entry));
+        Reject(() => secrets.CommittedDeletion(entry with { RequestReference = new string('0', 64) }));
+        Reject(() => catalog.Create(app));
+        catalog.AcknowledgeDeletions([entry.Operation]);
+        Check(catalog.PendingDeletion(op.OperationId) is not null);
+        var file = Path.Combine(root, options.RootDirectory, "catalog.json");
+        var proof = File.ReadAllText(file);
+        var broken = JsonNode.Parse(proof)!.AsObject();
+        broken["deletions"]![0]!["proof"] = "broken";
+        File.WriteAllText(file, broken.ToJsonString());
+        await ReopenAsync(keys, valid: false);
+        File.WriteAllText(file, proof);
+        await ReopenAsync(new EphemeralDataProtectionProvider(), valid: false);
+        await ReopenAsync(keys, valid: true);
+        Check(!File.ReadAllText(file).Contains("deletions"));
+        File.WriteAllText(file, proof); // Termination between terminal receipt and acknowledgement.
+        await ReopenAsync(keys, valid: true);
+        Check(!File.ReadAllText(file).Contains("deletions"));
+        Console.WriteLine("Deployment deletion verified mount ownership, receipt recovery, damaged proof, key loss and exact replay.");
+
+        async Task ReopenAsync(IDataProtectionProvider provider, bool valid)
+        {
+            var reopened = new ApplicationDeploymentCatalogStore(host, options);
+            var store = new ApplicationDeploymentSecretStore(host, options, provider, reopened);
+            var history = new ApplicationDeploymentOperationStore(host, options);
+            var logs = new ApplicationDeploymentLiveLogs();
+            var service = new ApplicationDeploymentService(reopened, store, null!, null!, null!, options, host,
+                logs, null!, NullLogger<ApplicationDeploymentService>.Instance, ApplicationArchiveExecution.Bundled);
+            var coordinator = new ApplicationDeploymentCoordinator(history, reopened, service, options, logs, new TestApplicationLifetime(),
+                new CatalogUpdateEventPublisher(), NullLogger<ApplicationDeploymentCoordinator>.Instance, null!);
+            await coordinator.StartAsync(default);
+            var replay = coordinator.Start(request, "actor", "delete-key");
+            Check(replay.OperationId == op.OperationId && replay.State ==
+                (valid ? DeploymentOperationState.Succeeded : DeploymentOperationState.Running));
+            Check((reopened.PendingDeletion(op.OperationId) is null) == valid && history.Read().Length == 1);
+            Reject(() => coordinator.Start(request with { DeleteVolumes = true }, "actor", "delete-key"));
+            Reject(() => coordinator.Start(request, "other-actor", "delete-key"));
+            Reject(() => coordinator.Start(request, "actor", "new-key"));
+            await coordinator.StopAsync(default);
+        }
+    }
+
+    private static void Check(bool condition)
+    {
+        if (!condition) throw new InvalidOperationException("Inconsistent deployment deletion.");
+    }
+
+    private static void Reject(Action action)
+    {
+        try { action(); }
+        catch (ApplicationDeploymentException) { return; }
+        throw new InvalidOperationException("Unverified deployment deletion accepted.");
+    }
+}

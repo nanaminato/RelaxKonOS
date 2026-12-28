@@ -277,15 +277,11 @@ public static class ApplicationDeploymentEndpoints
         // A DELETE request does not infer a complex parameter as a body, so the binding is explicit.
         group.MapDelete(ApplicationDeploymentApiRoutes.ApplicationPattern,
             (Guid applicationId, [Microsoft.AspNetCore.Mvc.FromBody] DeleteApplicationRequest request, HttpContext http,
-                ApplicationDeploymentCoordinator coordinator, ApplicationDeploymentManager manager) => Handle(() =>
+                ApplicationDeploymentCoordinator coordinator) => Handle(() =>
             {
-                if (request.DeleteVolumes && !request.Confirmed)
-                    return Problem(ApplicationDeploymentProblemCodes.ConfirmationRequired, 400);
-                var application = manager.Require(applicationId);
-                if (application.CatalogTemplateId is not null && !request.Confirmed)
-                    return Problem(ApplicationDeploymentProblemCodes.ConfirmationRequired, 400);
                 var operation = coordinator.Start(
-                    new DeploymentRequest(applicationId, DeploymentOperationKind.Delete, DeleteVolumes: request.DeleteVolumes),
+                    new DeploymentRequest(applicationId, DeploymentOperationKind.Delete,
+                        DeleteVolumes: request.DeleteVolumes, DeleteConfirmed: request.Confirmed),
                     Actor(http.User), Key(http));
                 return Accepted(operation);
             }))

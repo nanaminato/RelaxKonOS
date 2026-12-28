@@ -43,6 +43,11 @@ internal sealed class ApplicationDeploymentCoordinator(
         {
             if (!_ready || lifetime.ApplicationStopping.IsCancellationRequested)
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.StoreUnavailable, 503);
+            // A committed ordinary deletion no longer has a definition. Its original operation
+            // remains addressable only by the same actor, key, target and request.
+            if (request.Kind == DeploymentOperationKind.Delete
+                && operations.FindIdempotent(request.ApplicationId, request.Kind, actor, key, fingerprint) is { } deletion)
+                return deletion.Operation;
             return catalog.WithApplication(request.ApplicationId, application =>
             {
                 var replay = operations.FindIdempotent(application.Id, request.Kind, actor, key, fingerprint);
@@ -230,6 +235,14 @@ internal sealed class ApplicationDeploymentCoordinator(
     {
         try
         {
+            if (state != DeploymentOperationState.Succeeded && operations.Get(id) is { Operation.Kind: DeploymentOperationKind.Delete } entry
+                && service.CommittedDeletion(entry))
+            {
+                state = DeploymentOperationState.Succeeded;
+                problem = recovery = null;
+                diagnostics = null;
+                diagnosticsTruncated = false;
+            }
             var stage = state switch
             {
                 DeploymentOperationState.Succeeded => DeploymentStage.Completed,
@@ -259,6 +272,8 @@ internal sealed class ApplicationDeploymentCoordinator(
                 Cancellable = false,
             }, "completed", diagnostics, diagnosticsTruncated);
             operations.Alerts.Publish(terminal, eventPublisher, logger);
+            if (terminal is { Kind: DeploymentOperationKind.Delete, State: DeploymentOperationState.Succeeded })
+                catalog.AcknowledgeDeletions([terminal]);
         }
         catch (Exception exception) when (exception is ApplicationDeploymentException or InvalidOperationException)
         {
@@ -281,7 +296,12 @@ internal sealed class ApplicationDeploymentCoordinator(
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         DeploymentEntry[] entries;
-        try { entries = operations.Read(); }
+        try
+        {
+            entries = operations.Read();
+            if (entries.Any(e => e.Operation.Kind == DeploymentOperationKind.Delete))
+                catalog.AcknowledgeDeletions(entries.Select(e => e.Operation));
+        }
         catch (ApplicationDeploymentException) { return; }
 
         foreach (var entry in entries.Where(x => ApplicationDeploymentOperationStore.Active(x.Operation)
@@ -289,6 +309,20 @@ internal sealed class ApplicationDeploymentCoordinator(
                 or ApplicationDeploymentProblemCodes.CandidateUnverified))
         {
             cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                if (entry.Operation.Kind == DeploymentOperationKind.Delete && service.CommittedDeletion(entry))
+                {
+                    Complete(entry.Operation.OperationId, DeploymentOperationState.Succeeded, null, null);
+                    continue;
+                }
+            }
+            catch (ApplicationDeploymentException)
+            {
+                // No Docker actions or new terminal result while the commit evidence is unreadable.
+                logger.LogWarning("Cannot verify pending deployment deletion {OperationId}.", entry.Operation.OperationId);
+                continue;
+            }
             if (entry.Compose is not null)
             {
                 var receipt = ObserveCompose(entry);
