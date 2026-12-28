@@ -148,7 +148,12 @@ internal sealed partial class ShareChangeReview(ShareReadSession reads, IFileSer
                         !Hash(plan.ExpectedAfterRevision) || plan.ExpectedAfterRevision == intent.ExpectedRevision ||
                         !Hash(plan.PlatformProof) || remark != null && (plan.PlatformProof != remark.Proof ||
                         plan.ExpectedAfterRevision != remark.ExpectedAfterRevision))) return Results.StatusCode(503);
-                    if (plan != null) plan = plan with { Ownership = ownership };
+                    if (plan != null) plan = plan with
+                    {
+                        Ownership = ownership,
+                        Retained = linux && remove
+                            ? inventory.Items.Where(i => i.Resource.Value.Id != share.Id).ToArray() : null
+                    };
                 }
             }
             if (plan == null) blockers.Add(linux ? "candidate_validation_required" : "remark_preservation_unverified");

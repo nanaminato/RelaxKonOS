@@ -13,7 +13,7 @@ internal sealed record SambaPropertyPatch(int Expansion, string GraphRevision, s
     internal static SambaPropertyPatch? Remove(SambaSourceGraph graph, string section, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (graph.Gaps.Count != 0 || graph.Sections is not [var name] || name != section ||
+        if (graph.Gaps.Count != 0 || !graph.Sections.Contains(section, StringComparer.Ordinal) ||
             graph.Files is not [{ Location: "/etc/samba/smb.conf" } entry,
                 { Parent: 0, Dedicated: false, InitialSection: "global" } target] ||
             entry.Document.Lines.LastOrDefault(l => l.Kind != SambaLineKind.Trivia) != target.Include ||
@@ -22,20 +22,20 @@ internal sealed record SambaPropertyPatch(int Expansion, string GraphRevision, s
         var original = target.Document.Original.Span;
         using var output = new MemoryStream();
         if (original.StartsWith(Encoding.UTF8.Preamble)) output.Write(Encoding.UTF8.Preamble);
-        var seen = false;
+        string? current = null;
         foreach (var line in target.Document.Lines)
         {
             ct.ThrowIfCancellationRequested();
             if (line.Continued) return null;
-            switch (line.Kind)
+            if (line.Kind == SambaLineKind.Section)
             {
-                case SambaLineKind.Trivia: output.Write(original[line.Start..line.End]); break;
-                case SambaLineKind.Section when !seen && line.Value == section: seen = true; break;
-                case SambaLineKind.Assignment when seen: break;
-                default: return null;
+                if (line.Value.Equals("global", StringComparison.OrdinalIgnoreCase)) return null;
+                current = line.Value;
             }
+            if (line.Kind == SambaLineKind.Assignment && current == null) return null;
+            if (line.Kind == SambaLineKind.Trivia || current != section)
+                output.Write(original[line.Start..line.End]);
         }
-        if (!seen) return null;
         var candidate = output.ToArray();
         return new(1, graph.Revision(), Convert.ToHexString(SHA256.HashData(original)),
             Convert.ToHexString(SHA256.HashData(candidate)), candidate);

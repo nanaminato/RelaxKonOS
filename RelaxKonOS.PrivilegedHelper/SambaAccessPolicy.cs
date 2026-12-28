@@ -53,13 +53,25 @@ internal sealed class SambaAccessPolicy : LinuxTrustedFiles
         }
     }
 
-    // An explicit local authorization for this observed external definition. The revision
-    // includes inode, ctime, contents, include topology and the current service instance.
+    internal static string? RemovalTarget(CancellationToken ct) => ReadRemovalGrant(ct)?.Grant.Share;
+
+    // A digest of the include alone cannot distinguish two targets in the same file.
     internal static string? RemovalRevision(SambaCandidateTree plan, CancellationToken ct)
     {
         if (plan.Service.Pid <= 1 || plan.Patch.Expansion != 1 ||
             plan.Original.Files is not [{ Location: "/etc/samba/smb.conf" } entry,
-                { Parent: 0, Dedicated: false } target] || plan.Candidate.Sections.Count != 0) return null;
+                { Parent: 0, Dedicated: false } target] || ReadRemovalGrant(ct) is not { } policy) return null;
+        var grant = policy.Grant;
+        if (!plan.Original.Sections.Contains(grant.Share) || plan.Candidate.Sections.Contains(grant.Share) ||
+            grant.EntrySha256 != Convert.ToHexString(SHA256.HashData(entry.Document.Original.Span)) ||
+            grant.DefinitionSha256 != plan.Patch.BeforeHash ||
+            grant.Revision != SambaNativeObservation.Revision(plan.Original, plan.Service) ||
+            !Matches(plan.Original, grant.Share, grant.Path, grant.User, target.Location, null)) return null;
+        return policy.Revision;
+    }
+
+    private static (RemovalGrant Grant, string Revision)? ReadRemovalGrant(CancellationToken ct)
+    {
         try
         {
             using var file = Open(RemovalFile, false, ct);
@@ -70,13 +82,9 @@ internal sealed class SambaAccessPolicy : LinuxTrustedFiles
             if (grant == null || !Identifier(grant.Share) || !Identifier(grant.User) ||
                 grant.User.Equals("root", StringComparison.OrdinalIgnoreCase) ||
                 grant.Path == null || !grant.Path.StartsWith("/srv/", StringComparison.Ordinal) ||
-                !Identifier(grant.Path[5..]) || plan.Original.Sections is not [var section] || section != grant.Share ||
-                grant.EntrySha256 != Convert.ToHexString(SHA256.HashData(entry.Document.Original.Span)) ||
-                grant.DefinitionSha256 != plan.Patch.BeforeHash ||
-                grant.Revision != SambaNativeObservation.Revision(plan.Original, plan.Service) ||
-                !Matches(plan.Original, grant.Share, grant.Path, grant.User, target.Location, null)) return null;
+                !Identifier(grant.Path[5..])) return null;
             Recheck(RemovalFile, file, false, info.Stamp, ct);
-            return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { info.Stamp, bytes })));
+            return (grant, Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { info.Stamp, bytes }))));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -90,7 +98,7 @@ internal sealed class SambaAccessPolicy : LinuxTrustedFiles
     private static bool Matches(SambaSourceGraph graph, string name, string path, string user, string include, bool? readOnly)
     {
         var global = new Dictionary<string, string>();
-        var share = new Dictionary<string, string>();
+        var definitions = new Dictionary<string, Dictionary<string, string>>();
         foreach (var (index, section, line) in graph.Assignments)
         {
             if (line.Continued) return false;
@@ -100,21 +108,32 @@ internal sealed class SambaAccessPolicy : LinuxTrustedFiles
             {
                 if (!global.TryAdd(key, line.Value)) return false;
             }
-            else if (index == 1 && section == name && key is "comment" or "path" or "readonly"
+            else if (index == 1 && Identifier(section) && (section == name || readOnly == null) && key is "comment" or "path" or "readonly"
                 or "validusers" or "guestok" or "browseable" or "available" or "createmask")
             {
+                if (!definitions.TryGetValue(section, out var share)) definitions[section] = share = new();
                 if (!share.TryAdd(key, line.Value)) return false;
             }
             else return false;
         }
-        return global.GetValueOrDefault("security") == "user"
-            && global.GetValueOrDefault("serverrole") == "standalone server"
-            && global.GetValueOrDefault("include") == include
-            && share.GetValueOrDefault("path") == path
-            && share.GetValueOrDefault("validusers") == user
-            && share.GetValueOrDefault("guestok") == "no"
-            && share.GetValueOrDefault("available") == "yes"
-            && share.GetValueOrDefault("readonly") is "yes" or "no"
-            && (readOnly == null || share["readonly"] == (readOnly.Value ? "yes" : "no"));
+        if (global.GetValueOrDefault("security") != "user" ||
+            global.GetValueOrDefault("serverrole") != "standalone server" ||
+            global.GetValueOrDefault("include") != include || definitions.Count != graph.Sections.Count ||
+            !definitions.TryGetValue(name, out var target) || target.GetValueOrDefault("path") != path ||
+            target.GetValueOrDefault("validusers") != user) return false;
+
+        var paths = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var share in definitions.Values)
+        {
+            var location = share.GetValueOrDefault("path");
+            var account = share.GetValueOrDefault("validusers");
+            if (location == null || !location.StartsWith("/srv/", StringComparison.Ordinal) ||
+                !Identifier(location[5..]) || !paths.Add(location) || !Identifier(account) ||
+                string.Equals(account, "root", StringComparison.OrdinalIgnoreCase) ||
+                share.GetValueOrDefault("guestok") != "no" || share.GetValueOrDefault("available") != "yes" ||
+                share.GetValueOrDefault("readonly") is not ("yes" or "no") ||
+                readOnly == null && share.GetValueOrDefault("browseable") is not (null or "yes")) return false;
+        }
+        return readOnly == null || target["readonly"] == (readOnly.Value ? "yes" : "no");
     }
 }

@@ -14,7 +14,7 @@ namespace RelaxKonOS.Server.FileServices;
 
 internal sealed record SharePatchPlan(ShareChangeIntent Intent, FileShareItem Target, DirectorySecurityEvidence Directory,
     string ExpectedAfterRevision, string PlatformProof, WindowsSmbOwnershipRecord? Ownership = null,
-    SmbLinuxPatchCommand? Samba = null);
+    SmbLinuxPatchCommand? Samba = null, IReadOnlyList<FileShareItem>? Retained = null);
 
 internal sealed record SharePatchReceipt(ShareWriteOutcome Outcome, string? PublishedRevision = null);
 
@@ -42,7 +42,8 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
     private sealed record Publication(string ShareRef, FileShareItem Target, DirectorySecurityEvidence Directory,
         string ExpectedAfterRevision, WindowsSmbOwnershipRecord? Ownership, string AuditAction,
         Func<Guid, Task<SharePatchReceipt>> Publish, Func<Guid, Task<ShareVerificationState>> Verify, Func<FileShareItem, bool>? CheckReadback = null,
-        IReadOnlyList<PriorShareGrant>? PriorGrants = null, SmbLinuxPatchCommand? Samba = null) : Submission(new ShareRecovery(
+        IReadOnlyList<PriorShareGrant>? PriorGrants = null, SmbLinuxPatchCommand? Samba = null,
+        IReadOnlyList<FileShareItem>? Retained = null) : Submission(new ShareRecovery(
             Target.Resource.ProviderId, Target.Resource.Value.Name,
             PriorGrants == null ? Target.Resource.Value.Description : null,
             PriorGrants == null ? Target.Resource.Value.DiskFlags?.ReadOnly : null,
@@ -92,7 +93,7 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
                 return (null, new Publication(plan.Intent.ShareRef, plan.Target, plan.Directory, plan.ExpectedAfterRevision,
                     plan.Ownership, plan.Samba?.Query.RemoveDefinition == true ? "share-remove-definition" : "share-patch",
                     id => accepted.Publisher.PublishAsync(plan, id),
-                    id => accepted.Publisher.VerifyAsync(plan, id), Samba: plan.Samba));
+                    id => accepted.Publisher.VerifyAsync(plan, id), Samba: plan.Samba, Retained: plan.Retained));
             }, ct);
     }
 
@@ -204,8 +205,8 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
                 var directory = await directories.ReadAsync(context.User, scope, original.Value.Path, ct);
                 var removed = !compensated && plan.Samba?.Query.RemoveDefinition == true;
                 var matches = removed
-                    ? publishedRevision != null && current.Items.Count == 0 && directory == plan.Directory &&
-                      ShareReviewCoverage.CoversSambaDiskProperties(current.Summary)
+                    ? publishedRevision != null && after == null && directory == plan.Directory &&
+                      plan.Retained != null && ShareObservations.MatchesRetained(plan.Retained, current, publishedRevision)
                     : (current.Summary.Outcome == ObservationOutcome.Complete ||
                         plan.Samba != null && publishedRevision != null && ShareReviewCoverage.CoversSambaDiskProperties(current.Summary))
                     && after != null && (plan.Samba == null ||

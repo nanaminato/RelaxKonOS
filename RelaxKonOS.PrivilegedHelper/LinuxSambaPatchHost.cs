@@ -14,7 +14,9 @@ public static partial class PrivilegedOperationExecutor
         if (snapshot is not { } live) return SmbOutput(ShareObservations.Missing("samba.disk"));
         var observation = SambaNativeObservation.Project(live.Graph, CancellationToken.None, live.Entry);
         if (OperatingSystem.IsLinux() && IsSupportedDebianFamily() && live.Entry.Pid > 1 &&
-            observation.Items is [var item] && ShareReviewCoverage.CoversSambaDiskProperties(observation.Summary) &&
+            ShareReviewCoverage.CoversSambaDiskProperties(observation.Summary) &&
+            SambaAccessPolicy.RemovalTarget(CancellationToken.None) is { } name &&
+            observation.Items.SingleOrDefault(i => i.Resource.Value.Name == name) is { } item &&
             SambaCandidateTree.Plan(live.Graph, live.Entry, item.Resource.Value.Name, null, null,
                 CancellationToken.None, removeDefinition: true) is { } plan &&
             SambaAccessPolicy.RemovalRevision(plan, CancellationToken.None) != null)
@@ -22,7 +24,8 @@ public static partial class PrivilegedOperationExecutor
             var actions = item.Resource.Actions.Select(action => action.Action == "remove"
                 ? new ActionDecision("remove", ActionAvailability.RequiresConfirmation, "removal_review_required")
                 : action).ToArray();
-            observation = observation with { Items = [item with { Resource = item.Resource with { Actions = actions } }] };
+            var offered = item with { Resource = item.Resource with { Actions = actions } };
+            observation = observation with { Items = observation.Items.Select(i => i == item ? offered : i).ToArray() };
         }
         return SmbOutput(observation)
             with { SmbLinuxRevision = live.Graph.Gaps.Count == 0

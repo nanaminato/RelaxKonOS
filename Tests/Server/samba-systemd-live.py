@@ -40,14 +40,19 @@ subprocess.run(['smbpasswd', '-s', '-a', 'rktest'], input=(secret+'\n')*2, text=
 del secret
 
 
-def shares():
+sibling_names = []
+
+
+def shares(name='Documents'):
     result = api(route+'shares')
     issues = [i['code'] for s in result['summary']['sources'] for i in s['issues']]
     assert result['summary']['outcome'] == 'partial' and issues == ['effective_access_unverified'], issues
-    item, = result['items']
+    items = {i['resource']['value']['name']: i for i in result['items']}
+    assert len(items) == len(result['items']) and set(items) == {'Documents', *sibling_names}
+    item = items[name]
     assert item['ownership'] == 'noRecord'
     resource = item['resource']
-    assert resource['value']['name'] == 'Documents' and not resource['value']['managed']
+    assert resource['value']['name'] == name and not resource['value']['managed']
     return resource
 
 
@@ -314,19 +319,19 @@ expected_files = {p.name: (p.stat().st_ino, p.read_bytes()) for p in probe.paren
 
 def approve_removal():
     approval = dict(Share='Documents', Path='/srv/fixture', User='rktest', EntrySha256=digest(entry),
-                    DefinitionSha256=digest(original), Revision=shares()['revision'])
+                    DefinitionSha256=digest(source.read_bytes()), Revision=shares()['revision'])
     remove_policy.write_text(json.dumps(approval))
     remove_policy.chmod(0o600)
 
 
-def removal(allowed):
-    resource = shares()
+def removal(allowed, name='Documents'):
+    resource = shares(name)
     action, = [a for a in resource['actions'] if a['action'] == 'remove']
     intent = dict(kind='removeDefinition', shareRef=resource['resourceKey'], expectedRevision=resource['revision'])
     review = api(route+'shares/preview', intent)
     assert review['directoryPreserved'] and review['accessMayChange'] and review['reloadRequired']
     difference, = review['differences']
-    assert difference['before'] == 'Documents' and difference.get('after') is None
+    assert difference['before'] == name and difference.get('after') is None
     if allowed:
         assert action['availability'] == 'requiresConfirmation' and action['reasonCode'] == 'removal_review_required'
         assert not review['blockers'] and review['apply']['availability'] == 'requiresConfirmation', review['blockers']
@@ -384,9 +389,16 @@ assert result['stage'] == 'verified' and result['verificationState'] == 'verifie
 assert result['nativeCommitted'] and result['ledgerState'] == 'notRequired' and result['auditState'] == 'recorded'
 
 
+retained = b'# external definition\n'
+
+
 def verify_missing():
-    assert api(route+'shares')['items'] == []
-    assert source.read_bytes() == b'# external definition\n' and main.read_bytes() == entry
+    remaining = api(route+'shares')['items']
+    assert [item['resource']['value']['name'] for item in remaining] == sibling_names
+    if sibling_names:
+        assert [item['resource']['value'] for item in remaining] == controls
+        read_controls()
+    assert source.read_bytes() == retained and main.read_bytes() == entry
     assert source.stat().st_mode & 0o777 == 0o640 and source.stat().st_uid == source.stat().st_gid == 0
     assert not list(source.parent.glob('.rk-samba-*'))
     assert subprocess.check_output(['systemctl','show','-p','MainPID','--value','smbd.service'],text=True).strip() == pid
@@ -413,6 +425,84 @@ assert api(route+'shares/apply', request) == result and api(route+'shares')['ite
 assert source.stat().st_ino == removed_inode
 check('restarted Core and Helper, absent definition and idempotent removal receipt')
 
+# Three independent definitions in the same include. Only the middle one is authorized.
+sibling_names = ['Archive', 'PublicDocs']
+samples = {name: secrets.token_bytes(32) for name in sibling_names}
+
+
+def control_definition(name):
+    folder = Path('/srv') / name
+    folder.mkdir(mode=0o755)
+    os.chown(folder, 1100, 1100)
+    (folder / 'probe').write_bytes(samples[name])
+    (folder / 'probe').chmod(0o644)
+    return original.replace(b'Documents', name.encode()).replace(b'/srv/fixture', str(folder).encode()).replace(
+        b'Original remark', name.encode()+b' remark')
+
+
+def read_controls():
+    for name in sibling_names:
+        copy = Path('/opt/download')
+        subprocess.run(['smbclient', '//127.0.0.1/'+name, '-m', 'SMB3', '--option=client min protocol=SMB3',
+                        '-A', '/opt/private.auth', '-c', 'get probe /opt/download'],
+                       check=True, stdout=log, stderr=log, timeout=12)
+        assert copy.read_bytes() == samples[name]
+        copy.unlink()
+
+
+prefix, suffix = map(control_definition, sibling_names)
+combined = prefix + original + suffix
+retained = prefix + retained + suffix
+source.write_bytes(combined)
+subprocess.run(['systemctl', 'reload', 'smbd.service'], check=True, timeout=30)
+read_controls()
+controls = [shares(name)['value'] for name in sibling_names]
+approve_removal()
+for name in sibling_names:
+    removal(False, name)
+stale = removal(True)
+source.write_bytes(combined.replace(b'Archive remark', b'Changed remark'))
+api(route+'shares/apply', stale, 409)
+removal(False)
+assert source.read_bytes() == combined.replace(b'Archive remark', b'Changed remark')
+for unsafe in [prefix.replace(b'/srv/Archive', b'/srv/fixture'), prefix.replace(b'browseable = yes', b'browseable = no'),
+               prefix.replace(b'guest ok = no', b'guest ok = yes'), prefix + b'    admin users = rktest\n']:
+    source.write_bytes(unsafe + original + suffix)
+    approval = dict(Share='Documents', Path='/srv/fixture', User='rktest', EntrySha256=digest(entry),
+                    DefinitionSha256=digest(source.read_bytes()), Revision=api(route+'shares')['items'][0]['resource']['revision'])
+    remove_policy.write_text(json.dumps(approval))
+    target, = [i['resource'] for i in api(route+'shares')['items'] if i['resource']['value']['name'] == 'Documents']
+    denied = api(route+'shares/preview', dict(kind='removeDefinition', shareRef=target['resourceKey'],
+                                            expectedRevision=target['revision']))
+    assert 'removal_authorization_required' in denied['blockers']
+source.write_bytes(combined)
+check('sibling targets, changed sibling, repeated path, hidden, guest and unknown parameter denied')
+drop.write_text('[Service]\nExecReload=/usr/bin/grep -q "comment = Original remark" /etc/samba/fixture.conf\n')
+subprocess.run(['systemctl', 'daemon-reload'], check=True)
+approve_removal()
+refused = removal(True)
+failed = api(route+'shares/apply', refused)
+assert failed['stage'] == 'compensated' and failed['verificationState'] == 'verified', failed
+assert source.read_bytes() == combined
+read_controls()
+transfer()
+check('three shares, compensated '+refused['operationId']+', exact bytes and three SMB3 reads')
+drop.unlink()
+subprocess.run(['systemctl', 'daemon-reload'], check=True)
+approve_removal()
+request = removal(True)
+result = api(route+'shares/apply', request)
+assert result['stage'] == result['verificationState'] == 'verified' and result['auditState'] == 'recorded', result
+verify_missing()
+remove_policy.unlink()
+removed_inode = source.stat().st_ino
+stop()
+processes = start()
+assert api(route+'operations/'+request['operationId']) == api(route+'shares/apply', request) == result
+assert source.stat().st_ino == removed_inode
+verify_missing()
+check('middle removal '+request['operationId']+' same smbd '+pid+', BAD_NETWORK_NAME, Archive and PublicDocs SMB3 reads, replay after restart')
+
 if Path('/opt/samba-removal').is_file():
     import runpy
     assert Path('/opt/nginx-clients').is_dir()
@@ -420,19 +510,20 @@ if Path('/opt/samba-removal').is_file():
     def restore_fixture():
         # The operator, outside the product, explicitly restores this private fixture
         # before each client. Neither the old revision nor its grant is reusable.
-        assert source.read_bytes() == b'# external definition\n' and main.read_bytes() == entry
+        assert source.read_bytes() == retained and main.read_bytes() == entry
         assert not remove_policy.exists()
-        source.write_bytes(original)
+        source.write_bytes(combined)
         subprocess.run(['systemctl', 'reload', 'smbd.service'], check=True, timeout=30)
         visible('Original remark')
         transfer()
+        read_controls()
         approve_removal()
 
     def verify_removal(stage):
         verify_missing()
         if stage in ('desktop', 'android'):
             remove_policy.unlink()
-        check('verified SMB3 BAD_NETWORK_NAME, same smbd, comments, data and directory after ' + stage)
+        check('verified SMB3 BAD_NETWORK_NAME, same smbd, two sibling reads, comments, data and directory after ' + stage)
         if stage == 'desktop':
             restore_fixture()
 

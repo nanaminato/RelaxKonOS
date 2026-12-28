@@ -114,8 +114,34 @@ internal static class SambaPublicationChecks
         TestAssert.Assert(removed != null && removed.Candidate.Sections.Count == 0 &&
             Encoding.UTF8.GetString(removed.Patch.Candidate.Span) == "# keep\r\n\n; tail\n" &&
             removed.ValidationView(Guid.NewGuid(), default) != null, "Removal changed trivia or lost validation.");
-        fixture.Child += "[second]\npath=/srv/second\n";
-        TestAssert.Assert(Remove() == null, "Mixed include accepted for removal.");
+        const string first = "[first]\r\npath=/srv/one\r\n";
+        const string last = "[last]\npath=/srv/end\ncomment=été";
+        foreach (var (prefix, suffix) in new[] { ("", last), (first, last), (first, "") })
+        {
+            fixture.Child = "\uFEFF" + prefix + "# keep\r\n" + Before + "; tail\n" + suffix;
+            var multi = Remove()!;
+            TestAssert.Assert(Encoding.UTF8.GetString(multi.Patch.Candidate.Span) ==
+                "\uFEFF" + prefix + "# keep\r\n; tail\n" + suffix && multi.ValidationView(Guid.NewGuid(), default) != null,
+                "Removal altered an adjacent definition, BOM or line endings.");
+            var retained = SambaNativeObservation.Project(fixture.Capture(), default, fixture.Entry)
+                .Items.Where(i => i.Resource.Value.Name != "example").ToArray();
+            var current = SambaNativeObservation.Project(multi.Candidate, default, fixture.Entry);
+            var revision = SambaNativeObservation.Revision(multi.Candidate, fixture.Entry);
+            TestAssert.Assert(ShareObservations.MatchesRetained(retained, current, revision) &&
+                !ShareObservations.MatchesRetained(retained, current, "stale") &&
+                !ShareObservations.MatchesRetained(retained, current with { Items = [] }, revision),
+                "Verification must match every retained share and the published revision.");
+            var changed = current.Items[0];
+            var pathDrift = changed.Resource with { Value = changed.Resource.Value with { Path = "/srv/different" } };
+            TestAssert.Assert(!ShareObservations.MatchesRetained(retained,
+                current with { Items = [changed with { Resource = pathDrift }, .. current.Items.Skip(1)] }, revision),
+                "A different path for a retained share went unnoticed.");
+        }
+        foreach (var extra in new[] { "[EXAMPLE]\n", "[global]\n", "[homes]\n", "copy=first\n" })
+        {
+            fixture.Child = Before + extra;
+            TestAssert.Assert(Remove() == null, "Ambiguous or nonstatic include accepted.");
+        }
         fixture.Child = Before;
         fixture.MainText += "guest ok = yes\n";
         TestAssert.Assert(Remove() == null, "Trailing assignment could change scope on removal.");

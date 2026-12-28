@@ -10,6 +10,24 @@ internal static class ShareObservations
             [new(source, unsupported ? ObservationSourceStatus.Unsupported : ObservationSourceStatus.Failed,
                 [new(source, unsupported ? "unsupported" : "unavailable", !unsupported)])]), []);
 
+    internal static bool MatchesRetained(IReadOnlyList<FileShareItem> expected, Observation<FileShareItem> current,
+        string revision)
+    {
+        if (!ShareReviewCoverage.CoversSambaDiskProperties(current.Summary) ||
+            current.Items.Count != expected.Count) return false;
+        for (var i = 0; i < expected.Count; i++)
+        {
+            var before = expected[i];
+            var after = current.Items[i];
+            var value = after.Resource.Value;
+            if (after.Resource.ProviderId != "samba.disk" || after.Resource.Revision != revision ||
+                after.Ownership != before.Ownership || after.SharePermissionsReadable != before.SharePermissionsReadable ||
+                after.ShareAcl != before.ShareAcl || !value.Permissions.SequenceEqual(before.Resource.Value.Permissions) ||
+                value with { Permissions = before.Resource.Value.Permissions } != before.Resource.Value) return false;
+        }
+        return true;
+    }
+
     internal static FileShareItem Item(string provider, FileShareDto share, ShareOwnershipEvidence ownership,
         string? revision, bool readable, bool complete, bool permissionsLossless = false)
     {

@@ -41,9 +41,14 @@ internal sealed class SambaCandidateTree
         var candidate = SambaSourceGraph.Read(new Snapshot(inputs), service.Configuration, ct);
         if (removeDefinition)
         {
-            if (candidate.Gaps.Count != 0 || candidate.Sections.Count != 0 || candidate.Files.Count != 2 ||
-                !candidate.Assignments.SequenceEqual(original.Assignments.Where(x => x.Expansion == 0)) ||
-                candidate.Files[1].Document.Lines.Any(l => l.Kind != SambaLineKind.Trivia)) return null;
+            // Offsets shift after removing a section. All surviving assignments must
+            // still resolve to the same source and section in their original order.
+            static (int, string, string, string, bool) Fields(SambaAssignment a) =>
+                (a.Expansion, a.Section, a.Line.Key, a.Line.Value, a.Line.Continued);
+            if (candidate.Gaps.Count != 0 || candidate.Files.Count != 2 ||
+                !candidate.Sections.SequenceEqual(original.Sections.Where(s => s != section)) ||
+                !candidate.Assignments.Select(Fields).SequenceEqual(
+                    original.Assignments.Where(a => a.Section != section).Select(Fields))) return null;
             return new(patch, candidate, original, service);
         }
         if (!SameStructure(original, candidate)) return null;
