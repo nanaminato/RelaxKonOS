@@ -21,7 +21,7 @@ def configure(env):
                 binding+'SubjectId': str(uuid.uuid4()), binding+'KeyFile': str(key)})
 
 
-def verify(api, docker, restart, data, repository, calls, env, handoff):
+def verify(api, docker, restart, data, repository, calls, env, handoff, *, mobile=None):
     assert data.resolve() == Path('/opt/server/data')
     assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
     assert not docker('ps', '-aq') and not docker('volume', 'ls', '-q')
@@ -126,6 +126,36 @@ def verify(api, docker, restart, data, repository, calls, env, handoff):
     assert observed() == original
     print('PASS empty Core, confirmation, missing key, damaged ciphertext and stopped sharer refused, no entry', flush=True)
     docker('rm', extra)
+    if mobile:
+        import stat
+        returned = None
+
+        def receive(stage):
+            nonlocal returned
+            assert stage == 'android'
+            directory = Path('/opt/nginx-clients')
+            with open(directory/'exported', 'rb', opener=lambda p, f: os.open(p, f | os.O_NOFOLLOW)) as file:
+                info = os.fstat(file.fileno())
+                assert stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_uid == directory.stat().st_uid
+                assert 0 < info.st_size <= 2097152
+                returned = file.read(info.st_size)
+
+        mobile(exported, receive)
+        assert returned and returned != raw and all(s.encode() not in returned for s in [cid, share, '/assets', 'probe-volume'])
+        view = api(path)
+        assert view['application']['containerId'] == cid and view['application']['currentRevisionId'] == second
+        assert [r['id'] for r in view['revisions']] == [second, first] and not view['operations']
+        assert observed() == original
+        replay = uuid.UUID(json.loads(raw)['Manifest']['BundleId']).hex
+        restart()
+        assert api(route, req, expected=201, key=replay)['containerId'] == cid
+        assert observed() == original
+        print('PASS fresh PAM login and restarted Core replayed Android request, volumes and container unchanged', flush=True)
+        restart(fresh)
+        api(path, expected=404)
+        req = dict(data=base64.b64encode(returned).decode(), confirmed=True)
+        replay = uuid.UUID(json.loads(returned)['Manifest']['BundleId']).hex
+
     restored = api(route, req, expected=201, key=replay)
     assert restored['id'] == aid and restored['containerId'] == cid and restored['volumes'] == volumes
     api(route, req, expected=409, key=uuid.uuid4().hex)
@@ -140,6 +170,9 @@ def verify(api, docker, restart, data, repository, calls, env, handoff):
     assert observed() == original and docker('ps', '-aq', '--no-trunc') == cid
     print('PASS restored both revisions, no operation history, same-key replay after restart, unchanged files and mounts',
           original[1], original[2], 'requests', len(calls), flush=True)
+
+    if mobile:
+        print('PASS Android deployment recovery verified in a second empty catalog', flush=True)
 
     # Reopen a stopped deployment and an unrelated running application with no volumes together.
     stop = api(path+'/stop', dict(confirmed=True), expected=202, key=uuid.uuid4().hex)

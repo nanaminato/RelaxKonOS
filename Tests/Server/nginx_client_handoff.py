@@ -23,7 +23,7 @@ class CoreStream(socketserver.BaseRequestHandler):
                     (core if source is self.request else self.request).sendall(data)
 
 
-def verify_clients(secret, verify, *, core_port=15514, by_stage=False, desktop_only=False, android_only=False):
+def verify_clients(secret, verify, *, core_port=15514, by_stage=False, desktop_only=False, android_only=False, android_takeover=False):
     assert core_port in (15514, 5000)
     # Only the SSH operator can reach this directory. Never listen on a host network interface.
     root = Path('/opt/nginx-clients')
@@ -50,10 +50,13 @@ def verify_clients(secret, verify, *, core_port=15514, by_stage=False, desktop_o
                 os.fchown(credentials.fileno(), owner.st_uid, owner.st_gid)
             stages = [('desktop', 18085), ('android', 18084), ('handoff', 18084)]
             assert not (desktop_only and android_only)
+            assert not android_takeover or (android_only and by_stage)
             if desktop_only:
                 stages = stages[:1]
             elif android_only:
                 stages = stages[1:2]
+                if android_takeover:
+                    stages.insert(0, ('takeover', 18084))
             for client, port in stages:
                 deadline = time.monotonic() + 100
                 while not (root/client).exists():

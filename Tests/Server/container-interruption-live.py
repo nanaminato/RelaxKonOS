@@ -1695,6 +1695,16 @@ try:
             if script.is_file():
                 recovery = runpy.run_path(str(script))
                 recovery['configure'](env)
+                if feature == 'volume' and Path('/opt/nginx-clients').is_dir():
+                    def mobile(descriptor, verify):
+                        def stage(name):
+                            if name == 'takeover':
+                                login_as('Volume verification')
+                            else:
+                                verify(name)
+                        runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients'](
+                            password + '\n' + descriptor, stage, by_stage=True, android_only=True, android_takeover=True)
+                    fixture['verification_args'] = dict(mobile=mobile)
                 if feature == 'site':
                     def grant(instance):
                         result = api('privileged/elevation', dict(capability='NginxConfigurationWrite',

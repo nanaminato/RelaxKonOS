@@ -28,8 +28,8 @@ for dir in server privileged-helper; do
 done
 cp "$(dirname "$0")/container-interruption-live.py" "$work/opt/"
 if [[ ${3:-} == --private-deployment-@(alerts|volumes|secrets|sites|detach|tls) ]]; then
-    # Run only the fixture image in a disposable nested Engine. No host socket or client handoff.
-    [[ $# == 3 ]]
+    # No host socket. Only volume recovery can accept an SSH-only client bridge.
+    [[ $# == 3 || ( $# == 4 && $3 == --private-deployment-volumes ) ]]
     cp "$(dirname "$0")/deployment-alert-live.py" "$work/opt/"
     if [[ $3 == --private-deployment-@(volumes|secrets|sites|detach|tls) ]]; then
         cp "$(dirname "$0")/deployment-volume-live.py" "$work/opt/"
@@ -80,7 +80,7 @@ if [[ ${3:-} == --private-volumes || ${3:-} == --private-storage ]]; then
 fi
 # Optional SSH-only bridge for the two production clients. Only use with the isolated Engine.
 if [[ $# -eq 4 ]]; then
-    [[ $3 == --private-volumes ]]
+    [[ $3 == --private-volumes || $3 == --private-deployment-volumes ]]
     clients=$(realpath -e -- "$4")
     [[ $clients =~ ^/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+$ ]]
     [[ $(stat -c '%u:%a' "$clients") == "$SUDO_UID:700" ]]
@@ -164,6 +164,9 @@ UNIT
         fi
         grep -qx 'PASS private deployment site recovery' "$work/opt/verify.log"
     elif [[ $3 == --private-deployment-volumes ]]; then
+        if [[ $# == 4 ]]; then
+            grep -qx 'PASS Android deployment recovery verified in a second empty catalog' "$work/opt/verify.log"
+        fi
         grep -qx 'PASS private deployment volume recovery' "$work/opt/verify.log"
     elif [[ $3 == --private-deployment-alerts ]]; then
         grep -qx 'PASS private deployment alert recovery' "$work/opt/verify.log"

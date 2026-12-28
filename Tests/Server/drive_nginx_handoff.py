@@ -70,20 +70,20 @@ def tablet_loopback(target, port, expected_model=None):
         print('PASS removed test reverse mapping', flush=True)
 
 
-def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publication=False, tunnels=False, proxy=False, squid=False, subscription=False, docker=False, firewall=False, firewall_defaults=None, firewall_reject=False, smb=False, database=False, subscription_recovery=False, profile=False, smb_removal=False, guardian_recovery=False):
+def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publication=False, tunnels=False, proxy=False, squid=False, subscription=False, docker=False, firewall=False, firewall_defaults=None, firewall_reject=False, smb=False, database=False, subscription_recovery=False, profile=False, smb_removal=False, guardian_recovery=False, deployment_recovery=False):
     if firewall_reject and (not firewall or firewall_defaults is not None):
         raise ValueError("UFW reject requires a single rule handoff")
     if firewall_defaults is not None and (not firewall or firewall_defaults not in ('incoming', 'outgoing', 'incoming-reject', 'outgoing-reject')):
         raise ValueError("UFW defaults require a firewall scenario and direction")
     if smb_removal and not smb:
         raise ValueError("Samba removal requires the Samba scenario")
-    if sum((publication, tunnels, proxy, squid, subscription, docker, firewall, smb, database, subscription_recovery, profile, guardian_recovery)) > 1:
+    if sum((publication, tunnels, proxy, squid, subscription, docker, firewall, smb, database, subscription_recovery, profile, guardian_recovery, deployment_recovery)) > 1:
         raise ValueError("Select one handoff scenario")
     if not re.fullmatch(r'/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+', root):
         raise ValueError('Invalid private fixture directory')
     if tablet_transport is not None:
         if (not adb or device is not None or type(tablet_transport) is not int or tablet_transport < 1
-                or not (firewall or database or subscription_recovery or guardian_recovery)):
+                or not (firewall or database or subscription_recovery or guardian_recovery or deployment_recovery)):
             raise ValueError('Select one explicit tablet transport for firewall, database or mobile recovery')
         target = [str(adb), '-t', str(tablet_transport)]
     else:
@@ -143,28 +143,50 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
             with sftp.open(root + '/login', 'rb') as login:
                 secret = login.read()
             sftp.remove(root + '/login')
-            if guardian_recovery:
+            if guardian_recovery or deployment_recovery:
                 android_port, instrument_options = android_endpoint()
-                assert re.fullmatch(b'[0-9a-f]{64}', secret)
+                if guardian_recovery:
+                    assert re.fullmatch(b'[0-9a-f]{64}', secret)
+                    test, param, name, limit = 'guardian.GuardianRecoveryLiveTest', 'guardianRecoveryPort', 'guardian-recovery', 256 * 1024
+                else:
+                    parts = secret.splitlines()
+                    assert len(parts) == 2 and re.fullmatch(b'[0-9a-f]{64}', parts[0])
+                    assert re.fullmatch(rb'[A-Za-z0-9+/]{1,2796204}={0,2}', parts[1])
+                    del parts
+                    test, param, name, limit = 'deployments.DeploymentRecoveryLiveTest', 'deploymentRecoveryPort', 'deployment-recovery', 2 * 1024 * 1024
                 prefix = "run-as " + package
                 try:
-                    shell(prefix + " sh -c 'umask 077; mkdir -p files; rm -f files/guardian-recovery-export; "
-                          "cat > files/guardian-recovery'", secret)
+                    shell(prefix + f" sh -c 'umask 077; mkdir -p files; rm -f files/{name}-export files/{name}-taken; cat > files/{name}'", secret)
                     del secret
-                    result = shell("am instrument -w -e class app.relaxkonos.mobile.ui.manage.guardian.GuardianRecoveryLiveTest"
-                                   " -e guardianRecoveryPort " + android_port + instrument_options + " " + package +
-                                   ".test/androidx.test.runner.AndroidJUnitRunner")
+                    instrument = ("am instrument -w -e class app.relaxkonos.mobile.ui.manage." + test +
+                                  " -e " + param + " " + android_port + instrument_options + " " + package +
+                                  ".test/androidx.test.runner.AndroidJUnitRunner")
+                    if deployment_recovery:
+                        with concurrent.futures.ThreadPoolExecutor(1) as pool:
+                            pending = pool.submit(shell, instrument)
+                            while not pending.done():
+                                if (name + '-export').encode() in shell(prefix + " ls files").splitlines():
+                                    verify('takeover')
+                                    shell(prefix + f" touch files/{name}-taken")
+                                    break
+                                time.sleep(.2)
+                            result = pending.result()
+                    else:
+                        result = shell(instrument)
                     if b'OK (1 test)' not in result or b'FAILURES' in result:
-                        frames = re.findall(rb'GuardianRecoveryLiveTest.kt:[0-9]+', result)
-                        raise RuntimeError('Android Guardian recovery failed at ' + str(frames[:3]))
-                    backup = shell(prefix + " cat files/guardian-recovery-export")
-                    assert 0 < len(backup) <= 256 * 1024
+                        frames = re.findall(rb'(?:Guardian|Deployment)RecoveryLiveTest.kt:[0-9]+', result)
+                        raise RuntimeError('Android ' + name + ' failed at ' + str(frames[:3]))
+                    backup = shell(prefix + " cat files/" + name + "-export")
+                    assert 0 < len(backup) <= limit
                     with sftp.open(root + '/exported', 'wx') as dest:
                         dest.write(backup)
-                    print('PASS Android PAM, Guardian export, tamper, overwrite, restore, replay, logout and stale session', flush=True)
+                    if guardian_recovery:
+                        print('PASS Android PAM, Guardian export, tamper, overwrite, restore, replay, logout and stale session', flush=True)
+                    else:
+                        print('PASS Android PAM, two revisions, mounts, replay, changed payload refused, re-export, Linux takeover, observer read, replay and export forbidden, logout', flush=True)
                     verify('android')
                 finally:
-                    shell(prefix + " rm -f files/guardian-recovery files/guardian-recovery-export")
+                    shell(prefix + f" rm -f files/{name} files/{name}-export files/{name}-taken")
                 return
             if subscription_recovery:
                 android_port, instrument_options = android_endpoint()
