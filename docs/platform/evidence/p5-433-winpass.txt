@@ -1,0 +1,4 @@
+PASS WindowsSystem desktop picker reverse order, hidden codes revealed and transferred by pipe, purge False steps 7
+PASS desktop SDK verified both profile receipts and empty profile list after reinstall
+PASS WindowsSystem desktop picker reverse order, hidden codes revealed and transferred by pipe, purge True steps 10
+PASS removed temporary Windows account and profile

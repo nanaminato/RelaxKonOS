@@ -243,3 +243,6 @@ p5-431-proxypass.txt -text whitespace=cr-at-eol
 p5-431-winpipes1.txt -text whitespace=cr-at-eol
 p5-430-retain.txt -text whitespace=cr-at-eol
 p5-432-desktop.txt -text whitespace=cr-at-eol
+p5-433-winpass.txt -text whitespace=cr-at-eol
+p5-433-winclean.txt -text whitespace=cr-at-eol
+p5-433-start.txt -text whitespace=cr-at-eol
