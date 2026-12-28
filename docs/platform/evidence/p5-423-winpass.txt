@@ -1,0 +1,4 @@
+PASS windowsSystem staged batch uplan-cc7bb869ca5d4952a7d80b977fe1c391 verified FRP and Mihomo receipts purge=False
+PASS windowsSystem preserved identity after reinstall
+PASS windowsSystem staged batch uplan-909bec74f7bf4fe4b1479c623450a479 verified FRP and Mihomo receipts purge=True
+PASS windowsSystem staged component uninstall and cleanup

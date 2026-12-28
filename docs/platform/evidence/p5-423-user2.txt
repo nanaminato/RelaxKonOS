@@ -1,0 +1,12 @@
+Digest 1ac7481f8eb588115055a0572f27f1dbe1ac093c804da30735999ad1113febe8
+test_aliases_and_nested_roots_rejected_before_lock (__main__.UserRootChecks.test_aliases_and_nested_roots_rejected_before_lock) ... ok
+test_changed_manifest_after_read (__main__.UserRootChecks.test_changed_manifest_after_read) ... ok
+test_clean_private_installation (__main__.UserRootChecks.test_clean_private_installation) ... ok
+test_coordinator_cannot_skip_program_removal (__main__.UserRootChecks.test_coordinator_cannot_skip_program_removal) ... ok
+test_data_approval_cannot_authorize_program_removal (__main__.UserRootChecks.test_data_approval_cannot_authorize_program_removal) ... ok
+test_inactive_record_and_aliased_manifest (__main__.UserRootChecks.test_inactive_record_and_aliased_manifest) ... ok
+test_mihomo_data_and_unverified_parent (__main__.UserRootChecks.test_mihomo_data_and_unverified_parent) ... ok
+test_post_stop_revision_change (__main__.UserRootChecks.test_post_stop_revision_change) ... ok
+test_strict_purge_diagnostics (__main__.UserRootChecks.test_strict_purge_diagnostics) ... ok
+Ran 9 tests in 2.455s
+OK

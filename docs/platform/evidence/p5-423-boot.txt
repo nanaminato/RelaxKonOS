@@ -1,0 +1,12 @@
+archive d4bcf38e4bd0e0684e4cb9632e01133771e7641f06f1ff972b4a6aa79c9a13d5 278937600
+bundle: OK
+PASS verified systemd runner
+PASS outstanding maintenance blocked before stopping services
+PASS system uninstall uplan-c795fdd09700401088e80fb6b5535e40 steps 7 keep False purge False
+PASS retained nested receipts and reinstalled with same identity
+PASS system uninstall uplan-ab8f08c25d5947a3aa41c08686347659 steps 8 keep False purge True
+PASS LinuxSystem staged component uninstall and cleanup
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed
