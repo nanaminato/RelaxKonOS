@@ -1,0 +1,30 @@
+archive 9dbf84a3eceb690b958f53d6fcf3cee0bf448ac29f0f552d5c0669f901d11ddf 278804480
+bundle: OK
+PASS verified systemd runner
+PASS starting isolated ufw check
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS read-only Helper observation, mixed request rejected, twelve retired verbs and status route absent
+PASS active policy, missing rule and policy execution authority blocks forged requests without mutation
+PASS UFW same selector and opposite action blocked before dispatch
+PASS real UFW inactive and active observations, missing revision refused, no fictitious write authority
+PASS external rule insertion changed display position, retained semantic identity and invalidated the stale intent
+PASS UFW defaults SIGKILL after first file, exact prefix reversal, fresh checks and no replay 094f1794-820a-4516-b527-02f530799024
+PASS UFW incoming deny to allow verified, scope, peer, receipt and no replay 741aa2b1-0f7a-49c7-a486-2f576c06193f
+PASS UFW incoming allow to deny restored, scope, peer, receipt and no replay 1cd19cc4-a527-4a56-8794-25dce969a3ff
+PASS UFW incoming allow to deny verified, scope, peer, receipt and no replay 6d9885bb-b709-412f-8f14-eca221f30af8
+PASS UFW outgoing allow to deny verified, scope, peer, receipt and no replay c735f7c8-184c-4ba0-8773-330446d8535f
+PASS UFW outgoing deny to allow verified, scope, peer, receipt and no replay 8f0d5c24-bc9c-405b-bd23-b6655e0dffd5
+PASS UFW dual-stack defaults persisted through reload, exact baseline and restored receipt across Core restart
+PASS production reviews, exact elevation, UFW create, action change, delete and idempotent receipts
+PASS independent Core listener probe failed, guarded rollback restored rule order and three checks across restart
+PASS killed Core and Helper after native removal, independent restore, missing guard kept uncertainty, durable receipt resolved GET
+PASS killed guard after kernel edit, TCP 100 to 101, exact rollback, fresh checks and no replay ac9e5a89-861d-41c2-a281-dc1ff2ea053c
+PASS killed guard, Core and Helper after kernel edit, TCP 100 to 101, exact rollback, fresh checks and no replay 360a7999-24e5-4b78-ae69-5eaf849ca325
+PASS TCP accepted allowed=113 denied=0 target=20
+PASS separate peer allowed and denied TCP probes, synthetic control disconnect, external restoration and rule file identity
+PASS pending firewall journal blocked disabled startup, settled fixture allowed Core without routes, Helper and UFW unchanged
+PASS systemd ufw acceptance
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed

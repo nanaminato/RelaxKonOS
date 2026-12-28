@@ -6178,6 +6178,10 @@ Ubuntu 私有 systemd 环境通过 UFW 单条规则增改删、管理监听失�
 
 本地通过构建、观察与授权、已恢复操作的受限复核、读指令、进程中断和 31 项模块边界测试及签名包加载。实机仅覆盖 Windows 系统版的受限规则。未测试 Windows 跨端写入、物理断网、整机断电或个人版。
 
+| 本地记录 | SHA-256 | 仓库副本 |
+| --- | --- | --- |
+| fw376-recheck.log | `6bc01ba857ceba398d3f84196d4816eb92dfba9544df19e649188d1e8643d8cf` | [原始输出](evidence/fw376-recheck.txt) |
+
 | 本地记录 | SHA-256 |
 | --- | --- |
 | build-win376.log | `fd7cf7686d8e48cfd6aef5ea2929a237f9dff96343db3e19ec373ad29d103574` |
@@ -6204,7 +6208,6 @@ Ubuntu 私有 systemd 环境通过 UFW 单条规则增改删、管理监听失�
 | fw376-progress-upgrade2.log | `46c40caadf53767f069f1a464864eceebf418bce5fe53892773eee692a21a602` |
 | fw376-progress.log | `15d99de5362d34e1c83d619d62024714b0953d1ec2e89dc90cfe214d3eb52f74` |
 | fw376-purge.log | `4c53b2124602c81f27237ce44bccd88b37bd9eb58aa045c51849c40b0d357031` |
-| fw376-recheck.log | `6bc01ba857ceba398d3f84196d4816eb92dfba9544df19e649188d1e8643d8cf` |
 | fw376-recheck2.log | `e1608cb46e8b39b13ef3634c38a73ef2888b8b331a5febec31779298479fccc7` |
 | fw376-upgrade.log | `4b24f25f58949e36a3a7ff046e7fe06f5f28695c43e974ee144bf184e01cef0d` |
 | fw376-upgradepending.log | `b69c18cb6a44dd956bd7a3bce941cad0cc3abb3c6f8f3e340699a00286bfa16f` |
@@ -6248,6 +6251,11 @@ Ubuntu 私有 systemd 环境通过 UFW 单条规则增改删、管理监听失�
 
 Linux x64 Server 377 版 SHA-256 为 `5e71101bb03d418c3d1cc3c4045dd9c728fd5eb7798e0f7765f9af74786df77b`。Ubuntu 私有 systemd 网络实测 UFW 规则增改删、管理监听失联恢复、终止独立控制台、同时终止控制台和 Core 与 Helper、入站出站默认策略转换及首个文件落盘后的逆序恢复。重启后回执和原生双栈状态核对一致。放行对照成功 113 次，拒绝对照成功 0 次，目标成功 20 次。未决操作阻止停用启动，结案后停用成功。宿主 Nginx、Squid、Docker 的 PID 保持不变，私有文件和上传包已清理。
 
+| 本地记录 | SHA-256 | 仓库副本 |
+| --- | --- | --- |
+| fw377-recheck.log | `b53b7728f2129f0665b485bd0349121ee6106b4f77867ed7bb6f49172ae4ef3f` | [原始输出](evidence/fw377-recheck.txt) |
+| ufw377-live.log | `b9fcac1d8701bdc6dbe196ca23c0101f83aec7027af979f40dd6ba718d1d710f` | [原始输出](evidence/ufw377-live.txt) |
+
 | 本地记录 | SHA-256 |
 | --- | --- |
 | build-linux377.log | `525b1c7708cc971de2377e06ae5ffcfedb0a0a2af0dbe03f87438aae3f101618` |
@@ -6287,7 +6295,6 @@ Linux x64 Server 377 版 SHA-256 为 `5e71101bb03d418c3d1cc3c4045dd9c728fd5eb779
 | fw377-query.log | `fcbc2fbbb0d4413b2ba2f1d0220983705aca07f8e6d084ae4bee11d03a076443` |
 | fw377-reapk.log | `d35e2282924fff336941c539901fc367260ce1cec981839346cc3f80e95c5f6d` |
 | fw377-rebuild.log | `e11ef92b7599677f3a51b5b131faad78ebed42b54f625857247b3224c6ef8e6e` |
-| fw377-recheck.log | `b53b7728f2129f0665b485bd0349121ee6106b4f77867ed7bb6f49172ae4ef3f` |
 | fw377-retest.log | `bf7b29ef49b430f20264b8ba8d784a26c72310d4ec84735703657210cadf20eb` |
 | fw377-slow.log | `d4bbec98f9b9fde74db0acec2ab267bec8e7fb940b40ac71e641fed169b80a3a` |
 | fw377-smallapk.log | `959f1d264e0baa36937b022553f6123ccdda0392bfa8944056a5db5e27662ca3` |
@@ -6302,7 +6309,6 @@ Linux x64 Server 377 版 SHA-256 为 `5e71101bb03d418c3d1cc3c4045dd9c728fd5eb779
 | fw377-verified.log | `c7acfddd0ad8b52ea447aaa1eaabc3775f97d52eebe72e66c23f4d69f6c70674` |
 | fw377-windows-firewall-only.log | `58d7a622fb41e508c7f47cc4e26bd1c082aa8b454f8e076479c4b94654246a4c` |
 | fw377-witness.log | `21a6656acd4b967c5633a1fe1e951c9f58af6261a4d66579f0bb3ee452e37909` |
-| ufw377-live.log | `b9fcac1d8701bdc6dbe196ca23c0101f83aec7027af979f40dd6ba718d1d710f` |
 
 <a id="docker-probe-378"></a>
 ### 第 378 轮 · Linux 系统版 Docker 无登录采样与恢复
