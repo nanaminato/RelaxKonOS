@@ -2,14 +2,14 @@
 
 本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
 
-## 第 308 至 432 轮按安装模式复核
+## 第 308 至 433 轮按安装模式复核
 
 | 模式 | 应用和已验证行为 | 本轮未覆盖 |
 | --- | --- | --- |
 | WindowsSystem | [首项程序删除前续跑](#program-retry-432)、[真实 Nginx 移除](#nginx-removal-431)、[桌面隧道授权交接](#tunnel-desktop-430)、[隧道及令牌卸载](#tunnel-uninstall-429)、[桌面代理授权交接](#proxy-desktop-windows-427)、[代理和书签组合卸载](#proxy-uninstall-425)、[书签卸载与重装](#bookmark-uninstall-423)、[归档失败清理复验](#uninstall-staging-422)、[续跑与残留](#win-uninstall-retry-421)、[组件批次与清空](#component-batch-419)、[隧道凭据条件写入](#tunnel-token-418)、[隧道档案删除与清空预检](#tunnel-profile-415)、[Tailscale 全部路由](#tailscale-routes-406)、[安装和凭据授权交接](#installation-control-397)、[SMB 空清单与非空拒绝](#smb-ownership-395)、[跨机转交订阅至平板](#subscription-tablet-394)、[实体平板规则直连交接](#windows-tablet-392)、[防火墙责任记录保留](#firewall-retention-390)、[Tailscale 服务禁用与恢复](#tailscale-disable-386)、[Tailscale 台账清空检查](#tailscale-purge-384)、[清空中断与原身份重装](#purge-revision-383)、[主库原地变更时的卸载协调器](#purge-revision-382)、[防火墙跨端写入与超时后核验](#windows-guard-377)、[Core 监听失联、原身份复查和原账号删除后的结案](#windows-guard-376)、[防火墙规则写入、控制台中断恢复与清空留存](#windows-guard-375)、[防火墙应用与服务约束交接](#firewall-identity-371)、[部署器按端口复核防火墙规则](#firewall-receipt-365)。入站代理[存量连接到期](#windows-expiry-stream-308)。原生 Nginx [在线变更](#nginx-live-311)、[回滚](#nginx-rollback-312)、[清空重装](#nginx-live-purge-313)、[更换主进程后核查](#nginx-master-314)和[人工恢复原配置](#nginx-master-316)。[323–325 版启动和 TLS 失败记录](#nginx-preflight-325)。修复后通过 [HTTPS 在线变更和中断核查](#nginx-tls-326)与[未决时清空重装](#nginx-tls-purge-327)。[主备证书切换和证书目录卸载保护](#nginx-windows-350)、[三工作进程及未决时清空重装](#nginx-workers-351)、[无关进程复用旧主进程 PID 时核查证书切换](#nginx-pid-352)。[SMB 隐藏共享冲突和清空后独立访问](#smb-scope-353)、[SMB 目录身份替换与重装后重新发现](#smb-identity-354)、[桌面本机与 SSH 活动共享预览](#smb-preview-355)、[SMB 同名重建后旧评审失效](#smb-generation-356)、[防火墙配置文件与控制权交接](#firewall-profiles-357)、[原生过滤范围与交接后旧目标拒绝](#firewall-ranges-358)、[Windows 防火墙跨端双向交接](#firewall-handoff-359)、[Guardian 未决启动与控制器接管](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362)、[363 运行中交接](#guardian-live-363) | 防火墙物理断网、新主进程本身取得相同 PID 的实机核查、非空受管 SMB 定义移除 |
 | LinuxSystem | [首项程序删除前续跑](#program-retry-432)、[Nginx 文件保留](#nginx-removal-431)、[隧道和多应用混合卸载](#tunnel-uninstall-429)、[代理和书签组合卸载](#proxy-uninstall-425)、[书签卸载与重装](#bookmark-uninstall-423)、[归档失败清理复验](#uninstall-staging-422)、[跨进程续跑](#uninstall-retry-420)、[组件批次与清空](#component-batch-419)、[隧道凭据条件写入](#tunnel-token-418)、[隧道界面删除与交接](#tunnel-ui-417)、[Guardian 停服心跳](#guardian-heartbeat-416)、[隧道凭据删除与跨端接管](#tunnel-profile-415)、[隧道定义删除与交接](#tunnel-removal-414)、[桌面与移动端同步](#alert-sync-413)、[Android 告警确认](#alert-filters-412)、[网络详情超时](#docker-network-inspect-411)、[卸载归属与跨启动恢复](#worker-uninstall-410)、[SSH.NET 实际采集](#worker-ssh-409)、[桌面卸载预览与监测服务](#worker-preview-408)、[Docker 错误响应与超时](#docker-response-407)、[Tailscale 写入契约与撤权](#tailscale-routes-406)、[应用部署加密定义及卷恢复](#deployment-mobile-405)、[Guardian 加密恢复和清空重装](#guardian-mobile-404)、[Docker API 与清单停服监测](#docker-watch-api-403)、[Docker 监测升级与回退](#docker-rollback-402)、[Docker 停服监测与接回](#docker-standby-401)、[MySQL 初始化拒绝、恢复与中断](#mysql-initialize-400)、[MySQL 安装、维护交接与保留重装](#mysql-maintenance-399)、[PostgreSQL 双集群维护交接和单集群恢复](#postgresql-maintenance-398)、[Samba 共享保留复验](#smb-ownership-395)、[平板恢复跨机订阅](#subscription-tablet-394)、[实体平板双库目录与重装](#database-tablet-393)、[实体平板 UFW 交接](#ufw-tablet-391)、[防火墙责任记录保留](#firewall-retention-390)、[UFW 双向默认拒绝跨端交接](#ufw-handoff-389)、[UFW 默认主动拒绝及回滚](#ufw-default-reject-388)、[Docker 无人登录的清单超时和恢复](#docker-probe-387)、[Tailscale 禁用启动与恢复](#tailscale-disable-385)、[Tailscale 台账清空检查](#tailscale-purge-384)、[清空中断与原身份重装](#purge-revision-383)、[主库原地变更时的卸载协调器](#purge-revision-382)、[UFW 主动拒绝跨端交接](#ufw-reject-381)、[UFW 主动拒绝与管理连接恢复](#ufw-reject-380)、[Docker 请求期间暂停进程](#docker-probe-379)、[Docker 后台引擎信息超时与恢复](#docker-probe-378)、[377 版 UFW 中断与台账复验](#windows-guard-377)、[共享接口更新后 UFW 规则与默认策略回归](#windows-guard-375)、[UFW 默认策略跨端接管](#ufw-handoff-374)、[UFW 双栈默认策略与中途恢复](#ufw-defaults-373)、[UFW 独立控制台中断](#ufw-supervisor-372)、[显式 SMB 保留、清空与重装](#samba-ledger-369)、[独立 Samba 实例拦截](#samba-process-368)、[Samba 服务私有挂载与清空](#samba-namespace-367)。[UFW 原生写入与管理连接断开恢复](#ufw-control-366)。事件告警中心与 Docker 的[停止和恢复](#docker-heartbeat-309)、[异常退出及离线恢复](#docker-heartbeat-310)、[全程离线时补报](#docker-heartbeat-315)、[进程暂停和单元冻结](#docker-suspension-361)、[进程可调度时的引擎信息超时](#docker-info-364)、[四类资源清单超时](#docker-inventory-366)。文件服务[单个 Samba 定义授权移除](#samba-remove-317)、[双端交接](#samba-remove-318)、[多共享中单独移除](#samba-remove-319)、[多共享双端复核](#samba-remove-320)、[多文件中的共享定义移除](#samba-remove-321)和[交接复核](#samba-remove-322)。原生 Nginx [主备证书切换与中断恢复](#nginx-tls-linux-328)。事件告警中心[应用部署与 Compose 补报](#terminal-alert-329)、[模块停用隔离](#terminal-alert-330)、[真实镜像部署补报](#deployment-alert-331)。应用部署[中断后的候选容器核对](#deployment-candidate-332)与[首次检查前的同名替换](#deployment-create-333)。[空目录接回带卷和无卷应用](#deployment-volumes-334)、[保留秘密版本与回滚](#deployment-secrets-335)、[恢复后双会话交接](#deployment-handoff-336)、[停用模块后的秘密目录保护](#deployment-purge-336)、[已集成的 Nginx 站点接回](#deployment-site-338)、[无站点部署复验](#deployment-mounts-338)、[请求执行期间交接](#deployment-control-339)、[定义写入后断连](#deployment-disconnect-340)、[提交后强停 Core](#deployment-atomic-341)、[整批秘密的两次强停](#deployment-publication-342)、[普通应用删除中断](#deployment-removal-343)、[Nginx 站点解绑](#deployment-site-removal-344)、[网站发布冲突和重放](#website-draft-345)、[部署切换与回滚](#deployment-switch-346)、[回滚后接回原容器与草稿](#deployment-switch-347)、[双域名 HTTPS 切换和恢复](#deployment-tls-348)、[证书目录清空保护](#certificate-purge-349)、[Guardian 隔离启动与异常恢复](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362) | 宿主 AppArmor 限制下的 MySQL 初始化、同一停机窗口内多次故障的完整重建、非空的受管 SMB 定义移除 |
 | WindowsUser | [防火墙共享预检与模拟操作](#firewall-retention-390)、[共享预检与模拟操作](#tailscale-disable-386)、[Tailscale 回执变化的模拟删除](#tailscale-purge-384)、[卸载协调器程序与模拟删除](#purge-revision-382) | 仍需在非管理员桌面确认专属 Helper 的 UAC |
-| LinuxUser | [Nginx 文件保留](#nginx-removal-431)、[隧道授权拒绝](#tunnel-uninstall-429)、[代理授权拒绝](#proxy-uninstall-425)、[书签卸载与重装](#bookmark-uninstall-423)、[隧道接口权限拒绝](#tunnel-profile-415)、[Tailscale 全部路由](#tailscale-routes-406)、[防火墙责任记录保留](#firewall-retention-390)、[Tailscale 禁用启动与恢复](#tailscale-disable-385)、[Tailscale 台账清空检查](#tailscale-purge-384)、[主库原地变更与清空中断重装](#purge-revision-382)、[异常待启动记录与恢复](#guardian-user-370)、[Guardian 独立运行、业务加密恢复与卸载，浏览器和注册表交接](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362) | 未验证整机断电或台账与锁文件一起回滚 |
+| LinuxUser | [首项程序删除前续跑](#user-retry-433)、[Nginx 文件保留](#nginx-removal-431)、[隧道授权拒绝](#tunnel-uninstall-429)、[代理授权拒绝](#proxy-uninstall-425)、[书签卸载与重装](#bookmark-uninstall-423)、[隧道接口权限拒绝](#tunnel-profile-415)、[Tailscale 全部路由](#tailscale-routes-406)、[防火墙责任记录保留](#firewall-retention-390)、[Tailscale 禁用启动与恢复](#tailscale-disable-385)、[Tailscale 台账清空检查](#tailscale-purge-384)、[主库原地变更与清空中断重装](#purge-revision-382)、[异常待启动记录与恢复](#guardian-user-370)、[Guardian 独立运行、业务加密恢复与卸载，浏览器和注册表交接](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362) | 未验证整机断电或台账与锁文件一起回滚 |
 
 [桌面浏览器卸载授权专项](#bookmark-desktop-424)只计入客户端自动化。
 
@@ -7954,3 +7954,28 @@ P5。Linux 系统版 `e43d8d843`，Windows 两种模式 `91a7d9dea`。卸载协�
 | p5-442-winboot.log | `ea28d7d40280e8f85bafe149d1b224375c08ec5bddc79406db5a6986454bcfa6` |
 | build-linux441.log | `df4849eb3ae25f11e387c4cbe0064a635ea7d32ace7973086b94bef2ea52d918` |
 | build-win442.log | `0fd976ddca97d1a39fcc0050ca3b243f3daac56f5f51681277587dff84492ca5` |
+
+<a id="user-retry-433"></a>
+
+### 第 433 轮 Linux 个人版首项程序删除前拒绝与续跑
+
+P5。代码 `758006eae`，Linux x64 443 版 SHA-256 为 `421d01132807cba3727d2569a3f1a1f428c95d673b71d9b8fd0660b231bfcf08`。协调器与启动器均有修改，使用完整发行包。在 Ubuntu 普通用户下用[验收脚本](../../Tests/Deployment/linux_user_stateless_acceptance.sh)分别传入 `false --program-retry`、`true --program-retry`，两次使用独立的临时 HOME 与 XDG 目录。
+
+| 模式 | 实测结果 |
+| --- | --- |
+| LinuxUser 未启用 Guardian | 停服后在批准删除平台程序前写入测试站点，首项拒绝，程序仍在且私有回执与失败输出一致。站点阻止重试，移走后同计划同修订完成 5 步。 |
+| LinuxUser 启用 Guardian | 首项变为 Guardian，拒绝时两套程序仍在。重试未消费被站点阻止的回执，移走站点后同计划完成 6 步，两套程序与状态目录均已移除。 |
+| 隔离测试 | 普通用户 10 项脚本检查包含错误计划号、过宽权限、符号链接、硬链接、重复字段、错误边界和超限回执。宿主 Nginx、Squid、Docker 的 PID 未变。另跑服务端 P5 与组件清理专项，下列摘录仅保留 PASS 行。 |
+
+本轮无断电，不覆盖已经批准的删除中断。
+
+| 本地记录 | SHA-256 | 仓库副本 |
+| --- | --- | --- |
+| p5-443-user.log | `b341350c7a05b942feeaecb6e3af6d22761066c672c0aa637ae7ac8d889ab76f` | [原始输出](evidence/p5-443-user.txt) |
+| p5-443-scope.log | `09b862c495f660e51df5fa4bd4d31410b60e07b1c0c84dea8107fb4c553fe691` | [原始输出](evidence/p5-443-scope.txt) |
+| p5-443-resumepass.log | `d736b564efc0c06ed8fd1e8681fc7f20999e6271156ac1a037955467f2dede20` | [原始输出](evidence/p5-443-resumepass.txt) |
+
+| 其他本地记录 | SHA-256 |
+| --- | --- |
+| p5-443-resume.log | `3d873938b424fcc27fe93557a44e649d612ad1f8ef80461ae4b2cba68ddb3e0a` |
+| build-linux443.log | `8529e1d9bc57c712d2a5c9590c30893a39d464c75ab6353f7bc034055246abd2` |
