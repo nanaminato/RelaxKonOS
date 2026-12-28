@@ -553,17 +553,25 @@ function Restart-InstalledServer {
     } catch {
         # A cold image can miss the SCM dispatcher deadline. Never retry a
         # failed stop, an application crash or an unverified service registration.
-        $timeouts = @(Get-WinEvent -FilterHashtable @{
-            LogName = 'System'; ProviderName = 'Service Control Manager'; Id = 7009; StartTime = $since
-        } -ErrorAction SilentlyContinue | Where-Object {
-            $_.TimeCreated -ge $since -and $_.Properties.Count -ge 2 -and $_.Properties[1].Value -ceq $Name
-        })
-        if ($timeouts.Count -ne 1) { throw }
-        $service = @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop | Where-Object { $_.Name -ceq $Name })
-        if ($service.Count -ne 1 -or $service[0].State -ne 'Stopped' -or $service[0].ProcessId -ne 0 -or
-            $service[0].PathName -cne $ExpectedCommand -or $service[0].StartName -ine 'NT AUTHORITY\LocalService' -or
-            (Get-CimInstance -ClassName Win32_Process -Filter "Name='RelaxKonOS.Server.exe'" -ErrorAction Stop |
-                Where-Object { !$_.CommandLine -or $_.CommandLine -ieq $ExpectedCommand })) { throw }
+        # SCM can return before event 7009 becomes visible and before the
+        # disconnected process exits. Recheck the registration on every poll.
+        for ($poll = 0; $poll -lt 12; $poll++) {
+            if ($poll) { Start-Sleep -Milliseconds 500 }
+            $timeouts = @(Get-WinEvent -FilterHashtable @{
+                LogName = 'System'; ProviderName = 'Service Control Manager'; Id = 7009; StartTime = $since
+            } -ErrorAction SilentlyContinue | Where-Object {
+                $_.TimeCreated -ge $since -and $_.Properties.Count -ge 2 -and $_.Properties[1].Value -ceq $Name
+            })
+            if ($timeouts.Count -gt 1) { throw }
+            if (!$timeouts.Count) { continue }
+            $processes = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='RelaxKonOS.Server.exe'" -ErrorAction Stop |
+                Where-Object { !$_.CommandLine -or $_.CommandLine -ieq $ExpectedCommand })
+            $service = @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop | Where-Object { $_.Name -ceq $Name })
+            if ($service.Count -ne 1 -or $service[0].State -ne 'Stopped' -or $service[0].ProcessId -ne 0 -or
+                $service[0].PathName -cne $ExpectedCommand -or $service[0].StartName -ine 'NT AUTHORITY\LocalService') { throw }
+            if (!$processes.Count) { break }
+        }
+        if ($poll -ge 12) { throw }
         Write-Warning "SCM timed out waiting for $Name to connect. Retrying the verified stopped service once."
         Start-Service -Name $Name -ErrorAction Stop
     }

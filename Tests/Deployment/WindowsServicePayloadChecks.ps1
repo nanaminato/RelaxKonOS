@@ -63,7 +63,7 @@ Check ($installer.Extent.Text -notmatch "'engines\\mihomo(?:\\|')") 'Installer m
     $restart = $installer.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and
         $n.Name -eq 'Restart-InstalledServer' }, $true)
     . ([scriptblock]::Create($restart.Extent.Text))
-    $fixture = @{ Starts = 0; Failure = $true; SecondFailure = $false; Event = 'server'; Process = $null }
+    $fixture = @{ Starts = 0; Delayed = $true; Polls = 0; Failure = $true; SecondFailure = $false; Event = 'server'; Process = $null }
     $serviceRow = [pscustomobject]@{ Name = 'server'; State = 'Stopped'; ProcessId = 0; PathName = 'expected'
         StartName = 'NT AUTHORITY\LocalService' }
     function Restart-Service { [CmdletBinding()] param([string]$Name,[switch]$Force)
@@ -73,16 +73,21 @@ Check ($installer.Extent.Text -notmatch "'engines\\mihomo(?:\\|')") 'Installer m
         $fixture.Starts++
         if ($fixture.SecondFailure) { throw 'simulated retry failure' }
     }
+    function Start-Sleep { param($Milliseconds) $fixture.Polls++ }
     function Get-WinEvent { [CmdletBinding()] param($FilterHashtable)
+        if ($fixture.Delayed -and $fixture.Polls -lt 2) { return }
         if ($FilterHashtable.Id -eq 7009 -and $FilterHashtable.ProviderName -eq 'Service Control Manager') {
             [pscustomobject]@{ TimeCreated=Get-Date; Properties=@(@{},@{Value=$fixture.Event}) }
         }
     }
     function Get-CimInstance { [CmdletBinding()] param($ClassName,$Filter)
-        if ($ClassName -eq 'Win32_Service') { $serviceRow } else { $fixture.Process }
+        if ($ClassName -eq 'Win32_Service') { $serviceRow }
+        elseif ($fixture.Delayed -and $fixture.Polls -eq 2) { @{CommandLine='expected'} }
+        elseif ($fixture.Process) { $fixture.Process }
     }
     Restart-InstalledServer server expected -WarningAction SilentlyContinue
-    Check ($fixture.Starts -eq 1) 'Exactly one retry required.'
+    Check ($fixture.Starts -eq 1 -and $fixture.Polls -eq 3) 'Expected delayed event and process exit before a single retry.'
+    $fixture.Delayed = $false
     $fixture.Event = 'another'
     Reject { Restart-InstalledServer server expected } 'An unrelated event authorized a retry.'
     $fixture.Event = 'server'
