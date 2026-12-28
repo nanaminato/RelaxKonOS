@@ -18,6 +18,7 @@ internal static async Task VerifyPurgeCliAsync()
         await CreateUserStorageAsync(connection.ToString());
         await HostGlobalMigrationRunner.MigrateAsync(connection.ToString(), default);
         SeedModuleState(root);
+        VerifyNginxRetention(root);
         await FrpcRetentionChecks.RunAsync(root, connection.ToString(), allowed => CheckPurgeCli(root, allowed));
         using (var db = new Microsoft.Data.Sqlite.SqliteConnection(connection.ToString()))
         {
@@ -419,6 +420,43 @@ private static async Task VerifyDeploymentRootsAsync(string root, string connect
         sql.ExecuteNonQuery();
     }
     CheckPurgeCli(root, true);
+}
+
+private static void VerifyNginxRetention(string root)
+{
+    var parent = Path.Combine(Path.GetDirectoryName(root)!, "webserver");
+    var nginx = Path.Combine(parent, "nginx");
+    var before = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+    var path = OperatingSystem.IsWindows() ? parent : nginx;
+    Directory.CreateDirectory(path);
+    var empty = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+    TestAssert.Assert(before.CanExecute && empty.CanExecute && before.PlanRevision != empty.PlanRevision,
+        "Empty Nginx storage must bind to the purge revision.");
+    Directory.CreateDirectory(nginx);
+    foreach (var name in new[] { "nginx.exe", ".relaxkonos-managed", "private-site.conf" })
+    {
+        var file = Path.Combine(nginx, name);
+        File.WriteAllText(file, "private-sentinel");
+        var plan = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+        TestAssert.Assert(!plan.CanExecute && plan.Blockers is [{ ResourceId: "webserver.nginx" }] &&
+            !System.Text.Json.JsonSerializer.Serialize(plan).Contains("private-sentinel"), "Nginx storage was not protected.");
+        CheckPurgeCli(root, false, "retained=webserver.nginx");
+        TestAssert.Assert(File.ReadAllText(file) == "private-sentinel", "Nginx content changed during preflight.");
+        File.Delete(file);
+    }
+    Directory.Delete(nginx);
+    if (OperatingSystem.IsWindows())
+    {
+        var staging = Directory.CreateDirectory(Path.Combine(parent, ".nginx-" + Guid.NewGuid().ToString("N")));
+        CheckPurgeCli(root, false, "retained=webserver.nginx");
+        staging.Delete();
+    }
+    File.WriteAllText(nginx, "unknown");
+    CheckPurgeCli(root, false, OperatingSystem.IsWindows() ? "retained=webserver.nginx" : "unresolved=webserver.nginx");
+    File.Delete(nginx);
+    Directory.Delete(parent);
+    CheckPurgeCli(root, true);
+    Console.WriteLine("PASS Nginx retention, missing ownership, invalid path and purge revision.");
 }
 
 private static void CheckPurgeCli(string root, bool allowed, string? expectedBlockers = null)

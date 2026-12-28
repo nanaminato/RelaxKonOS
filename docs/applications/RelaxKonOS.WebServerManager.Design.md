@@ -1942,3 +1942,9 @@ Windows 安装任务遇到监听端口不可用时，组件中心会显示端口
 Helper 解包到暂存目录时，为配置的读取者 SID 显式授予 nginx.exe 读取执行权限，供 Core 使用 -V 发现实例。conf 内文件只允许读取，Helper 原子替换配置时按最终路径创建权限。完整性记录、归档收据和 FRP 私有配置不使用该授权。目录的继承规则不能替代文件创建时的 ACL。此变更不扫描或修改已有实例，不增加安装源或多版本能力。
 
 Windows 受管 Nginx 的状态、启动前后检查、配置变更以及证书重载都通过 Helper 的 ManagedRuntime Status 查询。Helper 核对独立组件服务、配置、进程启动时间和可执行路径。缺少状态或请求被拒绝时显示 Unknown，禁止据此启动或认定无需重载。由命令行单独拉起的同名进程即使有 PID 文件也不能作为该服务的运行证明。受管实例续期接回的实机验收范围见[无状态验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)，客户端首次发布、旧文件权限升级与外网监听器换证仍待验。
+
+### 平台清空与受管 Nginx
+
+[平台预检](../../RelaxKonOS.Server/Stateless/UninstallPlanCoordinator.cs)对安装数据根内的 Nginx 存储做两次目录身份和占用检查。Windows 检查 `webserver`，包括正式实例、并列的安装暂存和其他遗留内容。Linux 安装器预建空的 `webserver/nginx`，检查该目录内容，不要求服务账号能列出上级目录。
+
+非空时以 `retained=webserver.nginx` 阻止清空，路径不可验证时以 `unresolved=webserver.nginx` 阻止。无归属标记也须保护。目录身份和是否非空同时进入卸载修订及业务记录删除前后的复核。显式选择组件不会跳过预检。需要保留实例时选择保留数据卸载。清空前先独立处理组件，核对站点、配置及日志。

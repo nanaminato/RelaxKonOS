@@ -127,6 +127,7 @@ public sealed class UninstallPlanCoordinator
         var materials = new List<DeploymentStorageRoots.Snapshot>();
         var deployments = new List<DeploymentStorageRoots.Snapshot>();
         var tunnels = new List<DeploymentStorageRoots.Snapshot>();
+        DeploymentStorageRoots.Snapshot? nginx = null;
         ProxyPurgeEvidence? proxy = null;
         var files = new Dictionary<string, string?>(StringComparer.Ordinal);
         var contents = new Dictionary<string, LedgerContent>(StringComparer.Ordinal);
@@ -252,6 +253,14 @@ public sealed class UninstallPlanCoordinator
             // Avoid including their configured names in plan diagnostics.
             if (deployments.Any(d => d.Populated)) Retain(inspecting, platformRoot, "relaxkonos.application-deployments");
 
+            // The Windows helper stages packages beside nginx. Linux creates an
+            // empty nginx directory at install time and only grants traversal of
+            // its parent. Never treat a platform purge as component removal.
+            inspecting = "webserver.nginx";
+            nginx = DeploymentStorageRoots.Inspect(parent, platformRoot,
+                OperatingSystem.IsWindows() ? "webserver" : Path.Combine("webserver", "nginx"));
+            if (nginx.Populated) Retain(inspecting, platformRoot, "relaxkonos.webservers");
+
             // FRPC rendered configurations, independent recovery keys and FRPS
             // credentials may survive even after a profile has been removed.
             inspecting = "tunnels.storage";
@@ -308,6 +317,9 @@ public sealed class UninstallPlanCoordinator
             inspecting = "tunnels.storage";
             if (tunnels.Any(d => d != DeploymentStorageRoots.Inspect(parent, platformRoot, d.RelativePath)))
                 unresolved.Add(inspecting);
+            inspecting = "webserver.nginx";
+            if (nginx != DeploymentStorageRoots.Inspect(parent, platformRoot, nginx.RelativePath))
+                unresolved.Add(inspecting);
             inspecting = "application-deployments.state";
             if (deployments.Any(d => d != DeploymentStorageRoots.Inspect(parent, platformRoot, d.RelativePath)))
                 unresolved.Add(inspecting);
@@ -331,13 +343,13 @@ public sealed class UninstallPlanCoordinator
             {
                 dataDirectory, rootStamp, files = files.Where(p => !Sidecar(p.Key)),
                 contents = contents.Where(p => p.Key != main && !Sidecar(p.Key)), tailscale, compose,
-                materials, deployments, tunnels, proxy, unresolved,
+                materials, deployments, tunnels, nginx, proxy, unresolved,
                 retained = retained.Select(r => r.DataId).Where(key => key is not ("browser.bookmarks" or "proxy.profiles" or "proxy.subscriptions" or "tunnels.definitions"))
             })));
         var facts = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
         {
             dataDirectory, rootStamp, files, contents, tailscale, compose, materials,
-            deployments, tunnels, proxy, unresolved, retained = retained.Select(r => r.DataId)
+            deployments, tunnels, nginx, proxy, unresolved, retained = retained.Select(r => r.DataId)
         });
         var revision = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(facts));
         return new UninstallPlanCoordinator().BuildPlan(
