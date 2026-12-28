@@ -163,16 +163,17 @@ for port in (18181,18182,18183):
         assert Path(program).is_file()
 
         @contextlib.contextmanager
-        def approval(port, previous, desired):
-            args = ['192.0.2.2', '192.0.2.1', '18181', '18182', '18183', str(port), previous, desired]
+        def approval(port, previous, desired, *profile):
+            prefix = 'defaults-' if profile else ''
+            args = ['192.0.2.2', '192.0.2.1', '18181', '18182', '18183', str(port), previous, desired, *profile]
             cmd = ['/usr/bin/python3', '-I', '-u', program]
             endpoint = Path('/run/relaxkonos-ufw/guard.sock')
             old_socket = endpoint.stat().st_ctime_ns if endpoint.exists() else None
             a, b = socket.socketpair()
             with a, b:
-                witness = subprocess.Popen(['nsenter', '-t', str(peer.pid), '-n', *cmd, 'peer', *args],
+                witness = subprocess.Popen(['nsenter', '-t', str(peer.pid), '-n', *cmd, prefix + 'peer', *args],
                                            stdin=b, stdout=b, stderr=log)
-                guard = subprocess.Popen([*cmd, 'guard', *args], stdin=a, stdout=a, stderr=log)
+                guard = subprocess.Popen([*cmd, prefix + 'guard', *args], stdin=a, stdout=a, stderr=log)
             try:
                 for _ in range(80):
                     assert guard.poll() is None and witness.poll() is None
@@ -231,10 +232,135 @@ print(client.getresponse().status)
         synthetic.close()
         env['ASPNETCORE_URLS'] += ';http://192.0.2.1:18183'
         env['Firewall__UfwGuard__Enabled'] = 'true'
+        env['Firewall__UfwDefaultsGuard__Enabled'] = 'true'
         processes = start()
         check_core()
         assert not api('firewall/rules/preview', intent(rules()))['reviewId']
         stack.enter_context(socket.create_server(('192.0.2.1', 18185)))
+        def approve_defaults(change):
+            preview = api('firewall/policy/preview', change)
+            assert preview['reviewId'] and not preview['blockers'], preview['blockers']
+            op = uuid.uuid4()
+            request = dict(operationId=str(op), reviewId=preview['reviewId'], change=change)
+            api('firewall/policy/apply', request, 403)
+            key = 'firewall:defaults:' + hashlib.sha256((op.hex + '\n' + request['reviewId']).encode()).hexdigest().upper()
+            assert api('privileged/elevation', dict(capability='FirewallSetDefaults', target=key))['elevated']
+            return request
+
+        def change_defaults(direction, previous, desired, other_action, phase='verified'):
+            incoming = direction == 'incoming'
+            port = 18185 if incoming else 18186
+            observed = api('firewall/policy')
+            change = dict(action='setDefaults', expectedRevision=observed['revision'],
+                          incoming=desired if incoming else other_action,
+                          outgoing=other_action if incoming else desired)
+            with approval(port, previous, desired, direction, other_action):
+                if incoming and previous == 'deny':
+                    assert not api('firewall/rules/preview', edit_port(18185, 'allow'))['reviewId']
+                    assert not api('firewall/policy/preview', dict(change, outgoing='deny'))['reviewId']
+                    assert not api('firewall/policy/preview', dict(disable, expectedRevision=observed['revision']))['reviewId']
+                request = approve_defaults(change)
+                op = request['operationId']
+                result = api('firewall/policy/apply', request)
+                assert result['phase'] == phase and all(result['checks'].values()), result
+                assert api('firewall/policy/operations/' + str(op)) == result
+                assert api('firewall/policy/apply', request) == result
+            updated = api('firewall/policy')
+            row, = updated['profiles']
+            assert row[direction] == (previous if phase == 'restored' else desired)
+            assert row['outgoing' if incoming else 'incoming'] == other_action
+            assert probe() == '101'
+            check_core()
+            check(f'UFW {direction} {previous} to {desired} {phase}, scope, peer, receipt and no replay {op}')
+            return result
+
+        def policy_snapshot():
+            return native(), Path('/etc/default/ufw').read_bytes(), run('iptables', '-S'), run('ip6tables', '-S')
+
+        installation = Path('/etc/relaxkonos/ufw-server.json')
+        baseline = policy_snapshot()
+        # Stop at the first atomic rename, before either filter table changes.
+        # The supervisor can reverse this exact prefix only with the live receipt.
+        import concurrent.futures
+        import ctypes
+        import select
+        import signal
+        libc = ctypes.CDLL(None)
+        with approval(18185, 'deny', 'allow', 'incoming', 'allow') as actor:
+            change = dict(defaults, expectedRevision=api('firewall/policy')['revision'])
+            with installation.open('x') as stream:
+                os.fchmod(stream.fileno(), 0o600)
+                json.dump({'18184': dict(phase='held')}, stream)
+            assert not api('firewall/policy/preview', change)['reviewId']
+            installation.unlink()
+            lost = approve_defaults(change)
+            checkpoint = Path('/var/lib/relaxkonos-ufw') / lost['operationId']
+            with concurrent.futures.ThreadPoolExecutor(1) as pool:
+                fd = libc.inotify_init1(os.O_CLOEXEC)
+                assert fd >= 0
+                try:
+                    assert libc.inotify_add_watch(fd, b'/etc/default', 0x80) >= 0  # IN_MOVED_TO
+                    pending = pool.submit(api, 'firewall/policy/apply', lost)
+                    assert select.select([fd], [], [], 30)[0]
+                    actor.send_signal(signal.SIGSTOP)
+                    assert os.read(fd, 4096)[16:].split(b'\0')[0] == b'ufw'
+                    assert json.loads(checkpoint.read_bytes())['outcome'] == 'Unknown'
+                    partial = policy_snapshot()
+                    assert partial[1] == baseline[1].replace(b'INPUT_POLICY="DROP"', b'INPUT_POLICY="ACCEPT"')
+                    assert partial[1] != baseline[1] and partial[0] == baseline[0] and partial[2:] == baseline[2:]
+                finally:
+                    os.close(fd)
+                    actor.kill()
+                    actor.wait(timeout=4)
+                assert pending.result(timeout=10)['phase'] == 'unconfirmed'
+            for _ in range(160):
+                if json.loads(checkpoint.read_bytes())['outcome'] == 'Restored':
+                    break
+                time.sleep(.05)
+            else:
+                raise AssertionError('interrupted defaults not restored')
+        assert policy_snapshot() == baseline
+        lookup = 'firewall/policy/operations/' + lost['operationId']
+        assert api(lookup)['phase'] == 'unconfirmed'
+        with approval(18185, 'deny', 'allow', 'incoming', 'allow'):
+            confirmed = api(lookup)
+            assert confirmed['phase'] == 'restored' and all(confirmed['checks'].values())
+            assert api('firewall/policy/apply', lost) == confirmed
+        assert policy_snapshot() == baseline and probe() == '101'
+        check('UFW defaults SIGKILL after first file, exact prefix reversal, fresh checks and no replay ' +
+              lost['operationId'])
+        change_defaults('incoming', 'deny', 'allow', 'allow')
+        management = ('allow', 'from', '192.0.2.2', 'to', 'any', 'port', '18183', 'proto', 'tcp')
+        firewall('delete', *management)
+        check_core()
+        open_policy = policy_snapshot()
+        compensated = change_defaults('incoming', 'allow', 'deny', 'allow', 'restored')
+        assert policy_snapshot() == open_policy
+        firewall(*management)
+        change_defaults('incoming', 'allow', 'deny', 'allow')
+        assert baseline == policy_snapshot()
+        listener = subprocess.Popen(['nsenter', '-t', str(peer.pid), '-n', 'python3', '-I', '-u', '-c', """
+import socket
+with socket.create_server(('192.0.2.2', 18186)) as s:
+    print('ready')
+    while True:
+        s.accept()[0].close()
+"""], stdout=subprocess.PIPE, stderr=log)
+        try:
+            assert listener.stdout.readline() == b'ready\n'
+            change_defaults('outgoing', 'allow', 'deny', 'deny')
+            restricted = policy_snapshot()
+            firewall('reload')
+            assert restricted == policy_snapshot()
+            change_defaults('outgoing', 'deny', 'allow', 'deny')
+        finally:
+            listener.terminate()
+            listener.wait(timeout=3)
+        assert baseline == policy_snapshot()
+        stop()
+        processes = start()
+        assert api('firewall/policy/operations/' + compensated['operationId']) == compensated
+        check('UFW dual-stack defaults persisted through reload, exact baseline and restored receipt across Core restart')
         if Path('/opt/nginx-clients').is_dir():
             import runpy
 
@@ -278,7 +404,6 @@ with socket.socket() as s:
             stop()
             processes = start()
         with approval(18185, 'absent', 'allow'):
-            installation = Path('/etc/relaxkonos/ufw-server.json')
             with installation.open('x') as stream:
                 os.fchmod(stream.fileno(), 0o600)
                 json.dump({'18185': dict(creator=None, witness=None, dual=True, revision='a' * 64,
@@ -303,7 +428,6 @@ with socket.socket() as s:
         check_core()
         check('independent Core listener probe failed, guarded rollback restored rule order and three checks across restart')
         # The guard remains on an out-of-band channel when the caller, Core and Helper vanish.
-        import concurrent.futures
         with approval(18183, 'allow', 'absent'):
             api('firewall/rules/preview', edit_port(18181, None), 409)
             interrupted = approve(edit_port(18183, None))
@@ -349,7 +473,6 @@ with socket.socket() as s:
         check('killed Core and Helper after native removal, independent restore, missing guard kept uncertainty, durable receipt resolved GET')
         # Lose the independent console itself after kernel removal. Hold it
         # still long enough to prove the TCP outage before terminating it.
-        import signal
         for simultaneous in (False, True):
             with approval(18183, 'allow', 'absent') as actor:
                 lost = approve(edit_port(18183, None))

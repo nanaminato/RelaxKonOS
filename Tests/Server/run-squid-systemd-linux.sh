@@ -299,7 +299,7 @@ StandardError=inherit
 UNIT
 # Start only our fixture. The distribution squid.service is started inside the private boot.
 deadline=160
-if [[ $fixture == ufw ]]; then deadline=260; fi
+if [[ $fixture == ufw ]]; then deadline=390; fi
 if [[ $fixture == docker ]]; then deadline=360; fi
 if [[ $fixture == nginx ]]; then deadline=260; fi
 if [[ ( -n $clients && $fixture != tunnels ) || ( $fixture == nginx && ${4:-} == certificate ) ]]; then deadline=450; fi
