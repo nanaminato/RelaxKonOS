@@ -35,7 +35,7 @@ public static class PostgreSqlEndpoints
             if (!elevations.IsGranted(http.User, RelaxKonOS.Protocol.Privileged.HostElevationCapability.DatabaseAccountsManage, "postgresqlaccounts"))
                 return Results.Problem(statusCode: 403, title: "elevation-required");
             return Results.Ok(credentials.Stage(request, InstallationEndpoints.Actor(http.User)));
-        }).RequireAuthorization();
+        }).RequireAuthorization("DatabasesManage");
         // All mutations use the authenticated, elevated and durable InstallationCoordinator API.
     }
 }

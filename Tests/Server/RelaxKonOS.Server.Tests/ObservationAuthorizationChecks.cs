@@ -89,6 +89,7 @@ internal static class ObservationAuthorizationChecks
         await FirewallRuleObservationChecks.RunAsync(firewallScope);
         await FirewallObservationHttpChecks.RunAsync(factory, principal);
         await FrpcHttpChecks.RunAsync(factory, principal);
+        await InstallationAuthorizationChecks.RunAsync();
         await DatabaseObservationChecks.RunAsync();
         await DatabaseHttpChecks.RunAsync(factory, principal);
         await P3IntegrationChecks.RunAsync(factory, principal);
@@ -177,12 +178,12 @@ internal static class ObservationAuthorizationChecks
             throw new Exception("A running operation was mistaken for a recovery grant");
         var actor = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "owner")], "test"));
         var interrupted = pending with { State = external.State! with { RecoveryRequired = true } };
-        ComponentStateView Inspect(InstallationOperationState state, bool live, string owner = "owner")
+        ComponentStateView Inspect(InstallationOperationState state, bool live, string owner = "owner", bool control = false)
         {
             var entry = new InstallationEntry(new(pending.PendingOperationId!.Value, InstallationServiceId.Git,
                 InstallationOperationKind.Install, state, InstallationStage.Preflight, null, null, time, null,
                 live ? null : time, false), InstallationOperationStore.Reference(owner), "key", "request", [], null);
-            return ComponentObservationService.Verify(interrupted, [(entry, live)], actor).Project("git", time, true);
+            return ComponentObservationService.Verify(interrupted, [(entry, live)], actor, control).Project("git", time, true);
         }
         var active = Inspect(InstallationOperationState.Running, true);
         if (active.OperationStatus != ComponentOperationStatus.Active || active.CanEnter("recover", mode)
@@ -191,8 +192,17 @@ internal static class ObservationAuthorizationChecks
             || Inspect(InstallationOperationState.Running, false).OperationStatus != ComponentOperationStatus.ReviewRequired
             || Inspect(InstallationOperationState.Succeeded, false).OperationStatus != ComponentOperationStatus.ReviewRequired
             || Inspect(InstallationOperationState.Interrupted, false, "other").PendingOperationId != null
-            || ComponentObservationService.Verify(interrupted, [], actor).OperationStatus != ComponentOperationStatus.ReviewRequired)
+            || ComponentObservationService.Verify(interrupted, [], actor, false).OperationStatus != ComponentOperationStatus.ReviewRequired)
             throw new Exception("Component recovery did not respect live execution, ownership or terminal evidence");
+        ((ClaimsIdentity)actor.Identity!).AddClaim(new Claim("role", "controller"));
+        if (Inspect(InstallationOperationState.Interrupted, false, "other").PendingOperationId != null ||
+            Inspect(InstallationOperationState.Interrupted, false, "other", true).PendingOperationId != pending.PendingOperationId ||
+            Inspect(InstallationOperationState.Interrupted, false).PendingOperationId != pending.PendingOperationId)
+            throw new Exception("Stale controller claim or missing workspace control exposed a foreign receipt");
+        ((ClaimsIdentity)actor.Identity!).AddClaim(new Claim("installation:install", "nginx"));
+        if (Inspect(InstallationOperationState.Interrupted, false, "other", true).PendingOperationId != null)
+            throw new Exception("A different service claim exposed a foreign receipt");
+        Console.WriteLine("PASS installation receipt visibility after handoff, own operation and restricted service.");
         var indexFailure = (external with { Problems = [ComponentProblemCodes.PackageIndexUnavailable] })
             .From("systemPackage").Project("git", time, true);
         if (!indexFailure.CanEnter("repair", mode) || active.CanEnter("repair", mode) || readOnly.CanEnter("repair", mode))

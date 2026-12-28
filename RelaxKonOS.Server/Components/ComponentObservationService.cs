@@ -24,7 +24,7 @@ internal sealed class ComponentObservationService(ComponentLifecycleRegistry reg
         ct.ThrowIfCancellationRequested();
         try
         {
-            facts = Verify(facts, coordinator.Inspect(ComponentEndpoints.ManageRights[id]), principal);
+            facts = Verify(facts, coordinator.Inspect(ComponentEndpoints.ManageRights[id]), principal, manage);
         }
         catch (Exception ex) when (ex is InstallationException or UnauthorizedAccessException)
         {
@@ -35,7 +35,7 @@ internal sealed class ComponentObservationService(ComponentLifecycleRegistry reg
     }
 
     internal static ComponentObservationFacts Verify(ComponentObservationFacts facts,
-        (InstallationEntry Entry, bool Live)[] entries, ClaimsPrincipal user)
+        (InstallationEntry Entry, bool Live)[] entries, ClaimsPrincipal user, bool control)
     {
         var status = ComponentOperationStatus.ReviewRequired;
         var pending = facts.PendingOperationId;
@@ -44,7 +44,7 @@ internal sealed class ComponentObservationService(ComponentLifecycleRegistry reg
             (x.Live || InstallationOperationStore.Active(x.Entry.Operation)));
         if (pending is null && !conflict && facts.State?.RecoveryRequired != true)
             status = ComponentOperationStatus.None;
-        else if (match.Entry is null || !InstallationEndpoints.CanObserve(user, match.Entry))
+        else if (match.Entry is null || !InstallationEndpoints.CanObserve(user, match.Entry, control))
             pending = null;
         else if (!conflict && match.Live && InstallationOperationStore.Active(match.Entry.Operation))
             status = ComponentOperationStatus.Active;
@@ -54,7 +54,7 @@ internal sealed class ComponentObservationService(ComponentLifecycleRegistry reg
 
         return facts with { VerifiedOperation = status, PendingOperationId = pending,
             CommittedOperationId = entries.Any(x => x.Entry.Operation.OperationId == facts.CommittedOperationId
-                && InstallationEndpoints.CanObserve(user, x.Entry)) ? facts.CommittedOperationId : null };
+                && InstallationEndpoints.CanObserve(user, x.Entry, control)) ? facts.CommittedOperationId : null };
     }
 }
 

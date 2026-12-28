@@ -28,7 +28,7 @@ internal static class DatabaseEndpoints
             if (state.InstanceId != request.InstanceId || state.PendingOperationId is not null)
                 return Results.Problem(statusCode: 409, title: "database.instance_invalid");
             return Results.Ok(credentials.Stage(request, InstallationEndpoints.Actor(http.User)));
-        }).RequireAuthorization();
+        }).RequireAuthorization("DatabasesManage");
     }
 
     internal static void MapDatabaseObservationEndpoints(this IEndpointRouteBuilder endpoints)

@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Net.Http.Headers;
@@ -15,8 +16,10 @@ public static class InstallationEndpoints
 {
     public static IEndpointRouteBuilder MapInstallationEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup(InstallationApiRoutes.Root).RequireAuthorization().WithTags("Installations").RequireHostFeature(ServerHostFeature.AgentInstallation);
-        group.MapPost(InstallationApiRoutes.StartPattern, (string service, string kind, JsonElement request,
+        var group = app.MapGroup(InstallationApiRoutes.Root).WithTags("Installations").RequireHostFeature(ServerHostFeature.AgentInstallation);
+        var changes = group.MapGroup("").RequireAuthorization(RuntimeCatalogEndpoints.ManagePolicy);
+        var reads = group.MapGroup("").RequireAuthorization(RuntimeCatalogEndpoints.ReadPolicy);
+        changes.MapPost(InstallationApiRoutes.StartPattern, (string service, string kind, JsonElement request,
             HttpContext http, InstallationCoordinator coordinator, IHostElevationSessionStore elevations) =>
         {
             if (!TryEnum(service, out InstallationServiceId id) || !TryEnum(kind, out InstallationOperationKind operationKind))
@@ -26,14 +29,14 @@ public static class InstallationEndpoints
             var operation = coordinator.Start(id, operationKind, request, Actor(http.User), http.Request.Headers["Idempotency-Key"].ToString());
             return Results.Accepted(InstallationApiRoutes.Operation(operation.OperationId), operation);
         });
-        group.MapPost(InstallationApiRoutes.FileReferencePattern, (string service, CreateInstallationFileReferenceRequest request,
+        changes.MapPost(InstallationApiRoutes.FileReferencePattern, (string service, CreateInstallationFileReferenceRequest request,
             HttpContext http, InstallationFileReferenceStore references) =>
         {
             if (!TryEnum(service, out InstallationServiceId id) || !CanInstall(http.User, id))
                 return ProblemMapping.Create("installation.permission_denied", 403);
             return Results.Ok(references.Create(id, Actor(http.User), request.Path));
         });
-        group.MapPost(InstallationApiRoutes.PackagePattern, async (string service, HttpContext http,
+        changes.MapPost(InstallationApiRoutes.PackagePattern, async (string service, HttpContext http,
             InstallationFileReferenceStore references) =>
         {
             if (!TryEnum(service, out InstallationServiceId id) || !CanInstall(http.User, id))
@@ -63,23 +66,29 @@ public static class InstallationEndpoints
             }
             catch (InvalidDataException) { return ProblemMapping.Create(InstallationProblemCodes.FileReferenceUnavailable, 400); }
         });
-        group.MapGet(InstallationApiRoutes.ActivePattern, (string service, HttpContext http, InstallationCoordinator coordinator) =>
+        reads.MapGet(InstallationApiRoutes.ActivePattern, async (string service, HttpContext http,
+            InstallationCoordinator coordinator, IAuthorizationService authorization) =>
         {
             if (!TryEnum(service, out InstallationServiceId id)) return ProblemMapping.Create(InstallationProblemCodes.InvalidRequest, 400);
-            var entry = coordinator.GetActive(id, Actor(http.User), CanInstall(http.User, id));
+            var manage = CanInstall(http.User, id) &&
+                (await authorization.AuthorizeAsync(http.User, null, RuntimeCatalogEndpoints.ManagePolicy)).Succeeded;
+            var entry = coordinator.GetActive(id, Actor(http.User), manage);
             return entry is null ? Results.NotFound() : Results.Ok(entry.Operation);
         });
-        group.MapGet(InstallationApiRoutes.OperationPattern, (Guid operationId, HttpContext http, InstallationCoordinator coordinator) =>
+        reads.MapGet(InstallationApiRoutes.OperationPattern, async (Guid operationId, HttpContext http,
+            InstallationCoordinator coordinator, IAuthorizationService authorization) =>
         {
             var entry = coordinator.Get(operationId);
-            return entry is null || !CanObserve(http.User, entry) ? Results.NotFound() : Results.Ok(entry.Operation);
+            if (entry is null) return Results.NotFound();
+            var control = (await authorization.AuthorizeAsync(http.User, null, RuntimeCatalogEndpoints.ManagePolicy)).Succeeded;
+            return CanObserve(http.User, entry, control) ? Results.Ok(entry.Operation) : Results.NotFound();
         });
-        group.MapPost(InstallationApiRoutes.CancelPattern, async (Guid operationId, HttpContext http, InstallationCoordinator coordinator) =>
+        changes.MapPost(InstallationApiRoutes.CancelPattern, async (Guid operationId, HttpContext http, InstallationCoordinator coordinator) =>
         {
             var key = http.Request.Headers["Idempotency-Key"].ToString();
             if (string.IsNullOrWhiteSpace(key) || key.Length > 128) return ProblemMapping.Create(InstallationProblemCodes.IdempotencyRequired, 400);
             var entry = coordinator.Get(operationId);
-            if (entry is null || !CanObserve(http.User, entry)) return Results.NotFound();
+            if (entry is null || !CanInstall(http.User, entry.Operation.Service)) return Results.NotFound();
             return Results.Ok(await coordinator.CancelAsync(operationId, http.RequestAborted));
         });
         return app;
@@ -89,8 +98,8 @@ public static class InstallationEndpoints
     public static bool CanInstall(ClaimsPrincipal user, InstallationServiceId service) =>
         (user.IsInRole("controller") || user.HasClaim("role", "controller"))
         && (!user.HasClaim(x => x.Type == "installation:install") || user.HasClaim("installation:install", Target(service)));
-    internal static bool CanObserve(ClaimsPrincipal user, InstallationEntry entry) =>
-        entry.ActorReference == InstallationOperationStore.Reference(Actor(user)) || CanInstall(user, entry.Operation.Service);
+    internal static bool CanObserve(ClaimsPrincipal user, InstallationEntry entry, bool control) =>
+        entry.ActorReference == InstallationOperationStore.Reference(Actor(user)) || control && CanInstall(user, entry.Operation.Service);
     public static string Actor(ClaimsPrincipal user) => user.FindFirstValue(ClaimTypes.NameIdentifier) ?? user.FindFirstValue("sub") ?? throw new UnauthorizedAccessException();
     private static bool TryEnum<T>(string value, out T result) where T : struct, Enum => Enum.TryParse(value, true, out result)
         && Enum.IsDefined(result) && !int.TryParse(value, out _);
