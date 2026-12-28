@@ -167,7 +167,12 @@ private class FirewallLeaveReview(val action: () -> Unit)
                         else if (facts.rules.isEmpty()) Text(stringResource(R.string.firewall_empty))
                         facts.rules.forEach { rule ->
                             ManagementCard {
-                            ListRow(title = "${rule.displayName ?: rule.number} · ${firewallValue(rule.action)} · ${firewallValue(rule.direction)}", subtitle = "${rule.source} → ${rule.destination}:${rule.port}",
+                            ListRow(title = "${rule.displayName ?: rule.number} · ${firewallValue(rule.action)} · ${firewallValue(rule.direction)}", subtitle = rule.windows?.let { windowsScopeText(it) } ?: "${rule.source} → ${rule.destination}:${rule.port}",
+                                subtitleMaxLines = when {
+                                    rule.windows == null -> 2
+                                    selected == rule.resourceKey -> Int.MAX_VALUE
+                                    else -> 3
+                                },
                                 supporting = "${firewallValue(rule.protocol)} · ${rule.addressFamily}", selected = selected != null && selected == rule.resourceKey,
                                 onClick = { navigate { selected = rule.resourceKey; draft = null; defaults = null } })
                             if (selected != null && selected == rule.resourceKey && rule.actions.isNotEmpty()) {
@@ -224,7 +229,7 @@ private class FirewallLeaveReview(val action: () -> Unit)
             pending.change.original?.let { old ->
                 Text(stringResource(R.string.firewall_before))
                 Text("${old.displayName ?: old.number} · ${firewallValue(old.action)} · ${firewallValue(old.direction)} · ${old.addressFamily}")
-                Text("${old.source} → ${old.destination} · ${old.port}/${old.protocol}")
+                Text(old.windows?.let { windowsScopeText(it) } ?: "${old.source} → ${old.destination} · ${old.port}/${old.protocol}")
             }
             pending.change.rule?.let {
                 if (pending.change.original != null) Text(stringResource(R.string.firewall_after))
@@ -303,6 +308,24 @@ private class FirewallLeaveReview(val action: () -> Unit)
     "elevation-required", "firewall.elevation_required", "firewall.permission_denied", "firewall.privileged_proxy_required" -> R.string.firewall_permission
     else -> R.string.firewall_unverified
 })
+
+@Composable private fun windowsScopeText(scope: WindowsFirewallScope): String {
+    val any = stringResource(R.string.firewall_any)
+    @Composable fun describe(range: WindowsFirewallRange): String {
+        if (range.values.isEmpty()) return stringResource(R.string.firewall_unknown_value)
+        val text = range.values.joinToString(", ") { if (it == "Any" || it == "*") any else it }
+        return when (range.negated) {
+            false -> text
+            true -> stringResource(R.string.firewall_excluded_range, text)
+            null -> stringResource(R.string.firewall_unknown_negation, text)
+        }
+    }
+    return listOf(
+        stringResource(R.string.firewall_local_range, describe(scope.localAddress), describe(scope.localPort)),
+        stringResource(R.string.firewall_remote_range, describe(scope.remoteAddress), describe(scope.remotePort)),
+        stringResource(R.string.firewall_interfaces, describe(scope.interfaces))
+    ).joinToString("\n")
+}
 
 @Composable private fun FirewallProfiles(policy: FirewallPolicy) {
     policy.profiles.forEach { profile ->

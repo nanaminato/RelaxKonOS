@@ -56,4 +56,9 @@
     <string name="firewall_review_blocked">The host blocked the review. No change was sent.</string>
     <string name="firewall_restored">The host restored the previous firewall configuration.</string>
     <string name="firewall_not_dispatched">The host did not dispatch this change.</string>
+    <string name="firewall_excluded_range">Except %1$s</string>
+    <string name="firewall_unknown_negation">%1$s (exclusion unknown)</string>
+    <string name="firewall_local_range">Local · %1$s · Port %2$s</string>
+    <string name="firewall_remote_range">Remote · %1$s · Port %2$s</string>
+    <string name="firewall_interfaces">Interfaces · %1$s</string>
 </resources>

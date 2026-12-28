@@ -20,10 +20,17 @@ data class FirewallPolicy(val revision: String?, val canReview: Boolean, val pro
     val defaultOutgoingPolicy get() = profiles.map { it.outgoing }.distinct().singleOrNull()
 }
 
+data class WindowsFirewallRange(val values: List<String>, val negated: Boolean?)
+data class WindowsFirewallScope(
+    val localAddress: WindowsFirewallRange, val remoteAddress: WindowsFirewallRange,
+    val localPort: WindowsFirewallRange, val remotePort: WindowsFirewallRange, val interfaces: WindowsFirewallRange
+)
+
 data class FirewallRule(val number: Int, val action: String, val direction: String, val protocol: String,
     val source: String, val destination: String, val port: String, val addressFamily: String,
     val resourceKey: String? = null, val displayName: String? = null,
-    val revision: String? = null, val actions: Set<String> = emptySet(), val native: String? = null) {
+    val revision: String? = null, val actions: Set<String> = emptySet(), val native: String? = null,
+    val windows: WindowsFirewallScope? = null) {
     fun editable(): FirewallRule {
         fun normalize(value: String) = if (value in setOf("Anywhere", "Any", "*")) "any" else value
         return copy(source = normalize(source), destination = normalize(destination), protocol = protocol.lowercase(),
@@ -36,9 +43,10 @@ data class FirewallResult(val success: Boolean, val problemCode: String) {
 data class FirewallRules(val items: List<FirewallRule>, val revision: String?, val outcome: String, val canReview: Boolean)
 data class FirewallFacts(val policy: FirewallPolicy, val snapshot: FirewallRules) {
     fun revisionFor(kind: FirewallChangeKind): String? {
-        if (snapshot.revision != policy.revision) return null
-        return if (kind.isRule) snapshot.revision.takeIf { snapshot.canReview }
-        else policy.revision.takeIf { policy.canReview }
+        if (snapshot.revision != policy.revision && (policy.revision != null || policy.backend != "windows-defender")) return null
+        // A Windows profile can have unconfigured defaults while the rule inventory is complete.
+        if (kind.isRule) return snapshot.revision.takeIf { snapshot.canReview && snapshot.outcome == "complete" }
+        return policy.revision.takeIf { policy.canReview }
     }
     fun permits(change: FirewallChange): Boolean =
         revisionFor(change.kind) != null && (change.original == null || rules.singleOrNull {
@@ -139,6 +147,15 @@ object FirewallRoutes {
 
 internal object FirewallWire {
     private val token = Regex("[A-F0-9]{64}")
+    private fun range(filter: JSONObject?, key: String): WindowsFirewallRange {
+        val negated = filter?.opt("negated")?.takeUnless { it === JSONObject.NULL }?.let { it as Boolean }
+        val array = filter?.optJSONArray(key) ?: return WindowsFirewallRange(emptyList(), negated)
+        require(array.length() <= 1024)
+        return WindowsFirewallRange(List(array.length()) { index ->
+            (array.get(index) as String).also { require(it.isNotBlank() && it.length <= 4096 && it.none(Char::isISOControl)) }
+        }, negated)
+    }
+
     fun rules(payload: String): FirewallRules {
         val root = JSONObject(payload)
         val rules = root.getJSONObject("rules")
@@ -168,11 +185,17 @@ internal object FirewallWire {
                 val ports = requireNotNull(windows).optJSONObject("ports")
                 val addresses = windows.optJSONObject("addresses")
                 val inbound = direction == "in"
-                fun range(field: String) = addresses?.optJSONArray(field)?.join(", ")?.replace("\"", "") ?: "—"
-                FirewallRule(index + 1, action, direction, ports?.optString("protocol") ?: "—",
-                    range(if (inbound) "remote" else "local"), range(if (inbound) "local" else "remote"),
-                    ports?.optJSONArray(if (inbound) "local" else "remote")?.join(", ")?.replace("\"", "") ?: "—",
-                    "Windows", key, row.optString("displayName", "Windows"))
+                val scope = WindowsFirewallScope(range(addresses, "local"), range(addresses, "remote"),
+                    range(ports, "local"), range(ports, "remote"), range(windows.optJSONObject("interfaces"), "aliases"))
+                val protocol = ports?.opt("protocol") as? String
+                if (revision != null) require(!protocol.isNullOrBlank() && listOf(scope.localAddress, scope.remoteAddress,
+                    scope.localPort, scope.remotePort, scope.interfaces).all { it.values.isNotEmpty() })
+                fun WindowsFirewallRange.draftValue() = if (negated == false) values.singleOrNull() ?: "—" else "—"
+                FirewallRule(index + 1, action, direction, protocol?.lowercase() ?: "—",
+                    (if (inbound) scope.remoteAddress else scope.localAddress).draftValue(),
+                    (if (inbound) scope.localAddress else scope.remoteAddress).draftValue(),
+                    (if (inbound) scope.localPort else scope.remotePort).draftValue(),
+                    "Windows", key, row.opt("displayName") as? String ?: "Windows", windows = scope)
             }
             val itemRevision = if (entry.isNull("revision")) null else entry.get("revision") as String
             require(if (revision != null && !(row.get("ambiguous") as Boolean))
@@ -190,6 +213,12 @@ internal object FirewallWire {
                     "requiresConfirmation" -> {
                         require(itemRevision != null && entry.getString("origin") in setOf("native", "local") &&
                             decision.getString("reasonCode") == "review_required")
+                        observed.windows?.let { scope ->
+                            require(listOf(scope.localAddress, scope.remoteAddress, scope.localPort, scope.remotePort,
+                                scope.interfaces).all { it.negated == false && it.values.size == 1 })
+                            require(scope.interfaces.values.single() == "Any" &&
+                                (if (direction == "in") scope.remotePort else scope.localPort).values.single() in setOf("Any", "*"))
+                        }
                         allowed.add(name)
                     }
                     else -> error("Invalid rule decision")

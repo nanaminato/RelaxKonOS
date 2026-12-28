@@ -56,4 +56,9 @@
     <string name="firewall_review_blocked">ホストが審査を拒否したため、変更は送信されませんでした。</string>
     <string name="firewall_restored">ホストが変更前のファイアウォール設定を復元しました。</string>
     <string name="firewall_not_dispatched">ホストは変更を実行しませんでした。</string>
+    <string name="firewall_excluded_range">%1$s を除外</string>
+    <string name="firewall_unknown_negation">%1$s（除外の有無は不明）</string>
+    <string name="firewall_local_range">ローカル · %1$s · ポート %2$s</string>
+    <string name="firewall_remote_range">リモート · %1$s · ポート %2$s</string>
+    <string name="firewall_interfaces">インターフェイス · %1$s</string>
 </resources>

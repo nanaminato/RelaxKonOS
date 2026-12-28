@@ -56,4 +56,9 @@
     <string name="firewall_review_blocked">宿主阻止了本次评审，未发送变更。</string>
     <string name="firewall_restored">宿主已恢复变更前的防火墙配置。</string>
     <string name="firewall_not_dispatched">宿主未执行本次变更。</string>
+    <string name="firewall_excluded_range">排除 %1$s</string>
+    <string name="firewall_unknown_negation">%1$s（是否排除未知）</string>
+    <string name="firewall_local_range">本地 · %1$s · 端口 %2$s</string>
+    <string name="firewall_remote_range">远端 · %1$s · 端口 %2$s</string>
+    <string name="firewall_interfaces">接口 · %1$s</string>
 </resources>

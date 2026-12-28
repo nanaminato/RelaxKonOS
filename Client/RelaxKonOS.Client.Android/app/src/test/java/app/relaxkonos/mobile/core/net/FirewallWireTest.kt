@@ -4,6 +4,37 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FirewallWireTest {
+    @Test fun `windows complete ranges allow rule preview independently of unconfigured policy`() {
+        val revision = "A".repeat(64)
+        val key = "B".repeat(64)
+        val policy = FirewallPolicy(null, false, listOf("domain", "public", "private").map {
+            FirewallProfile(it, it == "domain", null, null)
+        })
+        val json = """{"ruleSetRevision":"$revision","create":{"action":"create","availability":"requiresConfirmation","reasonCode":"review_required"},
+          "rules":{"summary":{"outcome":"complete"},"items":[{"resourceKey":"$key","revision":"$revision","origin":"local",
+          "providerId":"firewall.windows","actions":[{"action":"update","availability":"denied"},{"action":"remove","availability":"denied"}],
+          "value":{"action":"allow","direction":"in","ambiguous":false,"windows":{
+          "ports":{"protocol":"TCP","local":["443"],"remote":["Any"],"negated":null},
+          "addresses":{"local":["Any"],"remote":["192.0.2.1","192.0.2.2"],"negated":true},
+          "interfaces":{"aliases":["Any"],"negated":false}}}}]}}"""
+        val snapshot = FirewallWire.rules(json)
+        val item = snapshot.items.single()
+        val scope = requireNotNull(item.windows)
+        assertEquals("tcp", item.protocol)
+        assertEquals(listOf("443"), scope.localPort.values)
+        assertNull(scope.localPort.negated)
+        assertEquals(true, scope.remoteAddress.negated)
+        assertEquals(listOf("192.0.2.1", "192.0.2.2"), scope.remoteAddress.values)
+        assertTrue(item.actions.isEmpty())
+        val facts = FirewallFacts(policy, snapshot)
+        assertEquals(revision, facts.revisionFor(FirewallChangeKind.Create))
+        assertNull(facts.revisionFor(FirewallChangeKind.Defaults))
+        assertNull(facts.copy(policy = policy.copy(revision = key)).revisionFor(FirewallChangeKind.Create))
+        assertNull(facts.copy(snapshot = snapshot.copy(canReview = false)).revisionFor(FirewallChangeKind.Create))
+        assertTrue(runCatching { FirewallWire.rules(json.replace("[\"443\"]", "null")) }.isFailure)
+        assertTrue(runCatching { FirewallWire.rules(json.replace("\"denied\"", "\"requiresConfirmation\",\"reasonCode\":\"review_required\"")) }.isFailure)
+    }
+
     @Test fun `inactive missing and mixed profiles stay distinct and cannot invent a policy`() {
         val disabled = """{"summary":{"outcome":"unavailable"},"profiles":[{"profile":"ufw","enabled":false,"incoming":null,"outgoing":null}],"revision":null,"canReview":false}"""
         val policy = FirewallWire.policy(disabled)

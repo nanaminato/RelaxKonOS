@@ -356,6 +356,28 @@ class FirewallCancellationFlowTest {
         rule.runOnIdle { assertNull(model.confirmation) }
     }
 
+    @Test fun windowsRangesPreserveUnknownExclusionAndIndependentReview() {
+        currentStatus = FirewallPolicy(null, false, listOf("domain", "public", "private").map {
+            FirewallProfile(it, it == "domain", null, null)
+        })
+        val scope = WindowsFirewallScope(
+            WindowsFirewallRange(listOf("Any"), false), WindowsFirewallRange(listOf("192.0.2.8"), true),
+            WindowsFirewallRange(listOf("443"), null), WindowsFirewallRange(listOf("51302"), false),
+            WindowsFirewallRange(listOf("Ethernet"), false))
+        currentRules = listOf(FirewallRule(1, "allow", "in", "tcp", "—", "—", "—", "Windows",
+            "B".repeat(64), "Windows range", "C".repeat(64), windows = scope))
+        show()
+        rule.onNodeWithText(text(R.string.firewall_defaults)).performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithText(text(R.string.firewall_create)).performScrollTo().assertIsEnabled()
+        rule.onNode(hasText("Windows range", substring = true)).performScrollTo().performClick()
+        listOf(context.getString(R.string.firewall_excluded_range, "192.0.2.8"),
+            context.getString(R.string.firewall_unknown_negation, "443"), "51302", "Ethernet").forEach {
+            rule.onNode(hasText(it, substring = true)).performScrollTo().assertIsDisplayed()
+        }
+        rule.onNodeWithText(text(R.string.common_delete)).assertDoesNotExist()
+        rule.runOnIdle { assertEquals(0, writes) }
+    }
+
     @Test fun nativeRuleShowsEndpointsAndDoesNotOfferNumberBasedMutation() {
         val target = FirewallRule(7, "allow", "in", "tcp", "2001:db8:1234:5678::1/128", "2001:db8:abcd:ffff::2/128", "5000", "IPv6")
         currentRules = listOf(target)
