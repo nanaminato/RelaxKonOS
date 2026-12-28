@@ -1,0 +1,8 @@
+PASS tailscale.operations blocked windowsSystem purge before shutdown, retained settled fixture for later purge
+PASS tailscale.login blocked windowsSystem purge before shutdown, retained settled fixture for later purge
+receipt uplan-7b35b364ea91494bb685056b3c90c7e2 False uninstall.system_purge_drift
+PASS in-place SQLite metadata retained, quick_check ok, journal delete
+PASS late data change refused after program removal, original identity reinstalled, change sqlite
+receipt uplan-17296571abb34a15b3fc8a0a3ae63f69 True
+PASS windowsSystem SQLite recovery and cleanup
+PASS finished WindowsSystem

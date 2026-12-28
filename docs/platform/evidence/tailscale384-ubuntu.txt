@@ -1,0 +1,30 @@
+PASS equal canonical roots, conflicting options and mismatched active version refused before stop
+PASS unconfirmed data removal refused before shutdown
+PASS nested Mihomo ledger blocked before shutdown
+PASS nested component and pending transaction blocked before shutdown
+PASS pending module startup blocked user purge before shutdown
+PASS tailscale.operations blocked user purge before stop, retained settled fixture for later purge
+PASS tailscale.login blocked user purge before stop, retained settled fixture for later purge
+PASS retained ACME material blocked user purge before shutdown
+PASS user host registered custom deployment root and blocked purge without ambient configuration
+PASS default and previous backup roots independently blocked user purge before shutdown
+PASS retained deployment catalog blocked user purge before shutdown
+PASS both Compose paths preserved hidden sources and dangling ledgers before shutdown
+PASS orphan tunnel credential blocked purge before shutdown
+PASS proxy profile, running operation, TUN staging and publication independently blocked purge before shutdown
+PASS LinuxUser reported both retained subscription and profile before stop
+PASS all twelve pending Docker operations and both orphan and settled subscription states blocked user purge before shutdown
+PASS user uninstall receipt uplan-a1e3f9fb76cb4d11b204d145bd128510 retain guardian false 4
+PASS retained identity and state after reinstall
+PASS FRPC recovery file survived retain and reinstall and blocked user purge before shutdown
+PASS user uninstall receipt uplan-f98682ebb60e4499a40ec0357e9361a5 delete guardian false 5
+PASS fresh identity after explicit purge and independent data retained
+PASS manifest replacement during stop prevented removal uplan-0789c95d5eac45bb8e54e5c97df326b2
+PASS change after program removal prevented data purge operation uplan-e3d3d9133e7b4a11be93cce220773ceb
+PASS repaired installation after incomplete purge preserved identity
+PASS change after program removal prevented data purge directory uplan-faa593fbc8954f7f90b39b4f44a2c949
+PASS repaired installation after incomplete purge preserved identity
+PASS change after program removal prevented data purge content uplan-fa662be9491741fe84f2582ae84f030c
+PASS repaired installation after incomplete purge preserved identity
+PASS change after program removal prevented data purge sqlite uplan-d0198a690224444690e9d5b4a3f177f3
+PASS repaired installation after incomplete purge preserved identity
