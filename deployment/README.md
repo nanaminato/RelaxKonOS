@@ -244,6 +244,8 @@ Linux 个人版卸载由安装引擎持有 launcher.lock，并通过私有管道
 
 Linux 个人版在获准清空后先将安装登记更新为未安装，依次处理缓存、一般配置和状态，之后才处理执行器数据、Server 数据库目录、身份密钥和安装记录。清理缓存时因权限不足失败，须先核对数据库、配置与密钥，修复权限后可按原安装身份重装。后续目录内发生的部分删除无法整体回滚，勿通过修改回执强制重试。
 
+在隔离 Windows 虚拟机中可单独运行 `WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <解压目录> -ExercisePartialDataOnly -ConfirmMachineChanges`。脚本持有部署目录测试文件的句柄，让 Windows 拒绝删除该文件。它会清除测试数据库，验证安装 ID、JWT 密钥、实例 ID 与审计密钥是否仍可用于重装，再用新计划清空。此项不证明数据库可恢复。个人版须使用 `windowsUser` 并在非管理员桌面确认 Helper 的 UAC。
+
 ### Linux 个人版续跑
 
 普通用户在原安装的 XDG 环境运行 `relaxkon uninstall --delete-data --confirm-delete-data --resume-plan <原计划号>`。仅在退出码 66、失败回执为首次程序移除前的 `uninstall.user_purge_drift`、且已查清并消除冲突时使用。请先确认受保护的内容已妥善保留。不能同时保留 Guardian 或授权删除书签。目录仍有受保护内容时预检会继续拒绝。

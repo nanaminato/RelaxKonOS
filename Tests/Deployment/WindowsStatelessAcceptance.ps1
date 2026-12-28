@@ -5,6 +5,7 @@ param(
     [ValidatePattern('^[a-fA-F0-9]{64}$')][string] $ExpiryFixtureSha256,
     [switch] $ExerciseBusinessDataRetention,
     [switch] $ExerciseCleanupRetry,
+    [switch] $ExercisePartialDataOnly,
     [switch] $ExerciseComponentBatchOnly,
     [switch] $ExerciseComponentRetryOnly,
     [switch] $ExerciseBookmarkUninstallOnly,
@@ -34,6 +35,9 @@ if ($exerciseRecords -and ($Mode -ne 'windowsSystem' -or $PSVersionTable.PSVersi
     @($PSBoundParameters.Keys | Where-Object {
         $_ -like 'Exercise*' -or $_ -like '*Sha256'
     }).Count -ne 1)) { throw 'Run the account removal case separately on an isolated system VM with pwsh.' }
+if ($ExercisePartialDataOnly -and @($PSBoundParameters.Keys | Where-Object {
+    $_ -like 'Exercise*' -and $_ -ne 'ExercisePartialDataOnly' -or $_ -like '*Sha256'
+}).Count) { throw 'Run the locked file test separately.' }
 if ($ExerciseComponentRetryOnly -and @($PSBoundParameters.Keys | Where-Object {
     $_ -like 'Exercise*' -and $_ -ne 'ExerciseComponentRetryOnly' -or $_ -like '*Sha256'
 }).Count) { throw 'Run the component retry case separately.' }
@@ -1641,6 +1645,58 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
         }
         Write-Output 'PASS removed temporary Windows account and profile'
     }
+    return
+}
+if ($ExercisePartialDataOnly) {
+    # This disposable file shares the retained identity directory. Keep the
+    # handle open without Delete sharing while the production engine runs.
+    $deployment = Join-Path $data 'deployment'
+    [void][IO.Directory]::CreateDirectory($deployment)
+    $held = Join-Path $deployment '.held'
+    $stream = [IO.File]::Open($held, 'CreateNew', 'Write', 'Read')
+    $records = [Collections.Generic.List[string]]::new()
+    $sharingViolation = $false
+    try {
+        $stream.WriteByte(42)
+        $stream.Flush($true)
+        & $uninstall @options -ExpectedInstallationId $original[0] -RemoveData -ConfirmRemoveData | ForEach-Object {
+            if ("$_" -clike 'uninstall-execution *') { $records.Add($_) }
+        }
+    } catch {
+        $sharingViolation = ($_.Exception.GetBaseException().HResult -band 0xffff) -eq 32
+        if (!$sharingViolation) { throw }
+    } finally { $stream.Dispose() }
+    if (!$sharingViolation -or $records.Count -ne 1) { throw 'Expected one interrupted purge.' }
+    $failed = $records[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+    $expectedCode = if ($personal) { 'uninstall.user_data_failed' } else { 'uninstall.system_data_failed' }
+    Assert-Removed
+    $record = Read-Record
+    if ($failed.succeeded -ne $false -or $failed.recoveryMaterialPreserved -ne $false -or
+        $failed.completed[-1].targetId -cne 'platform.binaries' -or $failed.failed.Count -ne 1 -or
+        $failed.failed[0].errorCode -cne $expectedCode -or $failed.failed[0].stage -cne 'CleanPlatformData' -or
+        $failed.notExecuted.Count -or $record.installed -ne $false -or $record.installationId -cne $original[0] -or
+        [IO.File]::ReadAllBytes($held)[0] -ne 42 -or (Test-Path -LiteralPath "$data\server\relaxkonos.db")) {
+        throw 'Unexpected partial data state.'
+    }
+    $hostSettings = [IO.File]::ReadAllText("$deployment\appsettings.host.json") | ConvertFrom-Json
+    if ($hostSettings.Jwt.Secret -cne $original[1] -or $hostSettings.Observability.InstanceId -cne $original[2] -or
+        $hostSettings.Observability.AuditHmacKey -cne $original[3]) { throw 'Lost host identity.' }
+    Write-Output "PASS $Mode real sharing violation after database deletion, recovery unconfirmed, retained host identity and installation record $($failed.planId)"
+    [IO.File]::Delete($held)
+    Install-Candidate
+    $after = Read-Identity
+    foreach ($index in 0..3) {
+        if ($after[$index] -cne $original[$index]) { throw 'Reinstalled host identity differs.' }
+    }
+    $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -RemoveData -ConfirmRemoveData |
+        Where-Object { "$_" -clike 'uninstall-execution *' })
+    Assert-Removed
+    if ($lines.Count -ne 1 -or (Test-Path -LiteralPath $data)) { throw 'Missing fresh purge receipt.' }
+    $final = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+    if (!$final.succeeded -or $final.recoveryMaterialPreserved -ne $false -or $final.planId -ceq $failed.planId -or
+        $final.completed[-1].stage -cne 'CleanPlatformData') { throw 'Expected a new completed data removal.' }
+    Remove-Item -LiteralPath $outside
+    Write-Output "PASS $Mode healthy same-host reinstall, new confirmed purge removed platform data $($final.planId)"
     return
 }
 if ($ExerciseComponentRetryOnly) {
