@@ -52,8 +52,10 @@ internal sealed class WebsitePublicationCoordinator(
             {
                 operation = store.Start(request, actor, idempotencyKey, () =>
                 {
-                    if (catalog.Find(request.ApplicationId) is null)
-                        throw new WebsitePublicationException(ApplicationDeploymentProblemCodes.ApplicationNotFound, 404);
+                    var target = catalog.Find(request.ApplicationId)
+                        ?? throw new WebsitePublicationException(ApplicationDeploymentProblemCodes.ApplicationNotFound, 404);
+                    if (!catalog.CanPublishWebsite(target))
+                        throw new WebsitePublicationException("website.recheck_required");
                 }, out created);
             }
             catch (Exception error) when (error is not WebsitePublicationException rejected || rejected.ProblemCode == "website.operation_store_unavailable")

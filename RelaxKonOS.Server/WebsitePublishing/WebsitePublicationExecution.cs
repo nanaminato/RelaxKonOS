@@ -69,13 +69,23 @@ internal sealed class WebsitePublicationExecution : IDisposable
         public WebsiteBootstrapBinding? GetBootstrapBinding(Guid operationId) => store.GetBootstrapBinding(operationId);
         public Guid RecordBootstrapBinding(Guid operationId, WebsiteBootstrapBinding binding) => store.RecordBootstrapBinding(operationId, binding);
 
-        private static WebsiteApplication Project(ApplicationRecord item) => new(item.Id, item.Name, item.HostPort, item.BindAddress, item.SiteInstanceId, item.SiteId);
-        public WebsiteApplication RequireApplication(Guid id) => Project(RequireRecord(id));
-        public WebsiteApplication? FindApplication(Guid id) => catalog.Find(id) is { } item ? Project(item) : null;
+        private ApplicationRecord? _target;
+        private static WebsiteApplication Project(ApplicationRecord item) => new(item.Id, item.Name,
+            item.PublishedRoute?.Port ?? item.HostPort, item.BindAddress,
+            item.PublishedRoute?.InstanceId ?? item.SiteInstanceId, item.PublishedRoute?.SiteId ?? item.SiteId);
+        private WebsiteApplication ObserveTarget(ApplicationRecord item)
+        {
+            if (!catalog.CanPublishWebsite(item)) throw new WebsitePublicationException("website.recheck_required");
+            _target = item;
+            return Project(item);
+        }
+        public WebsiteApplication RequireApplication(Guid id) => ObserveTarget(RequireRecord(id));
+        public WebsiteApplication? FindApplication(Guid id) => catalog.Find(id) is { } item ? ObserveTarget(item) : null;
         public IReadOnlyList<WebsiteApplication> ReadApplications() => catalog.ReadApplications().Select(Project).ToArray();
         public async Task<bool> IsApplicationRunningAsync(Guid id, CancellationToken ct)
         {
             var application = RequireRecord(id);
+            if (application != _target) return false;
             var view = await observation.ObserveAsync(application, ct);
             return ApplicationDeploymentMapper.ActualState(application, view.Container, view.EngineAvailable) == ApplicationActualState.Running;
         }
@@ -83,17 +93,26 @@ internal sealed class WebsitePublicationExecution : IDisposable
             ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ApplicationNotFound, 404);
         public void BindSite(Guid applicationId, string instanceId, WebServerSiteDto site)
         {
-            try { catalog.BindSite(applicationId, instanceId, site); }
+            if (_target is null || _target.Id != applicationId) throw new WebsiteAssociationException();
+            try { catalog.BindSite(_target, instanceId, site); }
             catch (ApplicationDeploymentException) { throw new WebsiteAssociationException(); }
         }
 
         public Task<IReadOnlyList<WebServerDto>> ListWebServersAsync(CancellationToken ct) => webServers.ListAsync(ct);
-        public Task<IReadOnlyList<WebServerSiteDto>?> ListSitesAsync(string instanceId, CancellationToken ct) => webServers.ListSitesAsync(instanceId, ct);
+        public async Task<IReadOnlyList<WebServerSiteDto>?> ListSitesAsync(string instanceId, CancellationToken ct)
+        {
+            var sites = await webServers.ListSitesAsync(instanceId, ct);
+            if (_target?.PublishedRoute is { } route && (sites is null || sites.Count(route.Matches) != 1))
+                throw new WebsitePublicationException("website.recheck_required");
+            return sites;
+        }
         public async Task<WebServerSiteDto?> UpsertSiteAsync(string instanceId, UpsertWebServerSiteRequest request, Guid? bootstrapId,
             CancellationToken ct, Func<WebServerSiteDto, string, Guid>? recordTrackedBinding = null)
         {
             try
             {
+                if (_target is null || !catalog.CanPublishWebsite(_target))
+                    throw new WebsitePublicationException("website.recheck_required");
                 return bootstrapId.HasValue
                     ? await nginx!.UpsertSiteAsync(instanceId, request, bootstrapId, ct, recordTrackedBinding)
                     : await webServers.UpsertSiteAsync(instanceId, request, ct);
@@ -119,11 +138,16 @@ internal sealed class WebsitePublicationExecution : IDisposable
                 return await nginx!.ReconcileWebsiteBindingAsync(instance, operation.OperationId, bindingId, plan.Site, plan.ConfigurationSha256,
                     hasBackup => catalog.Update(applicationId, current =>
                     {
-                        bool HasOriginalAssociation(ApplicationRecord item) => item.SiteInstanceId == operation.WebServerId && item.SiteId == operation.SiteId;
-                        if (current.HostPort != hostPort || current.BindAddress != "127.0.0.1"
+                        bool HasOriginalAssociation(ApplicationRecord item)
+                        {
+                            var projected = Project(item);
+                            return projected.SiteInstanceId == operation.WebServerId && projected.SiteId == operation.SiteId;
+                        }
+                        if (current != _target || !catalog.CanPublishWebsite(current) || current.HostPort != hostPort || current.BindAddress != "127.0.0.1"
                             || catalog.ReadApplications().Any(item => item.Id != current.Id && HasOriginalAssociation(item)))
                             throw new WebsitePublicationException("website.recheck_required");
-                        if (HasOriginalAssociation(current) && current.Domain == plan.Site.DomainsDisplay) return current;
+                        if (HasOriginalAssociation(current) && current.Domain == plan.Site.DomainsDisplay
+                            && current.PublishedRoute?.Matches(plan.Site) == true) return current;
                         if (!hasBackup || current.SiteId is not null)
                             throw new WebsitePublicationException("website.recheck_required");
                         return current with

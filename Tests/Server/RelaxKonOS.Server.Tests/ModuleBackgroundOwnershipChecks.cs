@@ -319,6 +319,26 @@ internal static class ModuleBackgroundOwnershipChecks
                 new TestApplicationLifetime(), NullLogger<WebsitePublicationCoordinator>.Instance, f.Source,
                 executionCreated: () => Interlocked.Increment(ref executions));
             await afterAssociation.StartAsync(default);
+            var linked = catalog.Find(app.Id)!;
+            var draft = catalog.Update(app.Id, current => current with
+            {
+                HostPort = 9086, SiteId = null, SiteInstanceId = null, Domain = null,
+            });
+            var candidate = catalog.Find(competingApp.Id)! with { SiteId = linked.SiteId, SiteInstanceId = linked.SiteInstanceId };
+            Check(!catalog.CanPublishWebsite(linked) && !catalog.CanPublishWebsite(draft)
+                && ApplicationDeploymentCatalogStore.ConflictsWithBinding(draft, candidate)
+                && ApplicationDeploymentCatalogStore.ConflictsWithBinding(draft, candidate with { SiteId = "another", HostPort = linked.HostPort })
+                && !ApplicationDeploymentCatalogStore.ConflictsWithBinding(draft, candidate with { SiteInstanceId = "another" }),
+                "A draft cannot release a published site or its loopback port for descriptor recovery");
+            try
+            {
+                await afterAssociation.StartAsync(request, "actor", "changed-port");
+                throw new InvalidOperationException("A website publication used the pending port.");
+            }
+            catch (WebsitePublicationException error) when (error.ProblemCode == "website.recheck_required") { }
+            Check((await afterAssociation.StartAsync(request, "actor", "association")).OperationId == association.OperationId
+                && reopened.History(app.Id, 20).Count == 2 && applied.Calls == 1,
+                "A mismatched draft prevents publication before a new receipt but still allows exact replay");
             secrets.RemoveApplication(catalog.Find(app.Id)!, Guid.NewGuid(), ApplicationDeploymentValidation.Reference("fixture"));
             var original = await afterAssociation.StartAsync(request, "actor", "association");
             Check(original.OperationId == association.OperationId && original.State == WebsitePublicationState.Interrupted && applied.Calls == 1,

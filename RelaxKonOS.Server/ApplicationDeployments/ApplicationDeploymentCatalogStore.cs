@@ -89,7 +89,26 @@ internal sealed class ApplicationDeploymentCatalogStore
     internal static bool ConflictsWithBinding(ApplicationRecord existing, ApplicationRecord restored) =>
         existing.Id != restored.Id && restored.SiteId is not null
         && (existing.HostPort == restored.HostPort || existing.SiteId == restored.SiteId &&
-            (existing.SiteInstanceId is null || existing.SiteInstanceId == restored.SiteInstanceId));
+            (existing.SiteInstanceId is null || existing.SiteInstanceId == restored.SiteInstanceId)
+            || existing.PublishedRoute is { } route && (route.Port == restored.HostPort
+                || route.InstanceId == restored.SiteInstanceId && route.SiteId == restored.SiteId));
+
+    // Publishing a website does not activate a deployment draft. Verify the active port and
+    // the last published site independently of the editable definition.
+    internal bool CanPublishWebsite(ApplicationRecord target)
+    {
+        lock (_gate)
+        {
+            EnsureAvailable();
+            if (!_ledger.Applications.Contains(target)) return false;
+            if (target.PublishedRoute is { } route && (route.DetachVersion is not null
+                || route.InstanceId != target.SiteInstanceId || route.SiteId != target.SiteId || route.Port != target.HostPort))
+                return false;
+            return target.CurrentRevisionId is null || _ledger.Revisions.Any(r => r.ApplicationId == target.Id
+                && r.Id == target.CurrentRevisionId && r.HostPort == target.HostPort && r.ContainerPort == target.ContainerPort
+                && r.BindAddress == target.BindAddress);
+        }
+    }
 
     internal void RestoreDescriptor(ApplicationRecord application, RevisionRecord[] revisions, DefinitionWrite write)
     {
@@ -275,14 +294,22 @@ internal sealed class ApplicationDeploymentCatalogStore
     });
 
     /// <summary>Records the optional reverse-proxy association resolved by the server.</summary>
-    public ApplicationRecord BindSite(Guid applicationId, string instance, Protocol.WebServers.WebServerSiteDto site)
-        => Update(applicationId, application => application with
+    public ApplicationRecord BindSite(ApplicationRecord target, string instance, Protocol.WebServers.WebServerSiteDto site)
+        => Update(target.Id, application =>
         {
-            PublishedRoute = DeploymentSiteBinding.Capture(instance, site, application.HostPort ?? 0),
-            SiteInstanceId = instance,
-            SiteId = site.Id,
-            Domain = site.DomainsDisplay,
-            UpdatedAt = DateTimeOffset.UtcNow,
+            if (application != target || !CanPublishWebsite(application)
+                || application.SiteId is not null && (application.SiteInstanceId != instance || application.SiteId != site.Id)
+                || _ledger.Applications.Any(a => a.Id != target.Id && a.PublishedRoute is { } route
+                    && route.InstanceId == instance && route.SiteId == site.Id))
+                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DefinitionConflict);
+            return application with
+            {
+                PublishedRoute = DeploymentSiteBinding.Capture(instance, site, application.HostPort ?? 0),
+                SiteInstanceId = instance,
+                SiteId = site.Id,
+                Domain = site.DomainsDisplay,
+                UpdatedAt = DateTimeOffset.UtcNow,
+            };
         });
 
     internal DefinitionReceipt? FindReceipt(DefinitionWrite write)
