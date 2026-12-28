@@ -126,7 +126,7 @@ def api(path, payload=None, expected=200, method=None):
         client.close()
 
 
-def start():
+def start(*, login=True, docker_access=True):
     global token
     token = None
     daemon = subprocess.Popen([helper, '--linux-service', '--config', config], stdout=log, stderr=log)
@@ -135,7 +135,7 @@ def start():
             break
         assert daemon.poll() is None, ('Helper', daemon.returncode)
         time.sleep(.1)
-    core = subprocess.Popen([server/'RelaxKonOS.Server'], env=env, user=1101, group=1101, extra_groups=[1102] if docker_api else [],
+    core = subprocess.Popen([server/'RelaxKonOS.Server'], env=env, user=1101, group=1101, extra_groups=[1102] if docker_api and docker_access else [],
                             cwd=server, stdout=log, stderr=log)
     for _ in range(180):
         assert core.poll() is None, ('Core', core.returncode)
@@ -145,8 +145,9 @@ def start():
             break
         except OSError:
             time.sleep(.15)
-    token = api('auth/login', dict(identifier='rktest', password=password, clientPlatform='linux',
-                                  deviceName='Native acceptance', clientVersion='1.0'))['tokens']['accessToken']
+    if login:
+        token = api('auth/login', dict(identifier='rktest', password=password, clientPlatform='linux',
+                                      deviceName='Native acceptance', clientVersion='1.0'))['tokens']['accessToken']
     return core, daemon
 
 

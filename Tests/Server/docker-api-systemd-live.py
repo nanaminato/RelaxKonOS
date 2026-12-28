@@ -10,6 +10,7 @@ assert {item[1] for item in socket.if_nameindex()} == {'lo'}
 assert '--authorization-plugin=rk-latency' in Path('/etc/systemd/system/docker.service').read_text()
 assert not Path('/run/docker.sock').exists()
 stall = threading.Event()
+info_error = threading.Event()
 list_path = '/v1.47/networks'
 list_stall = threading.Event()
 list_error = threading.Event()
@@ -30,8 +31,9 @@ class Latency(http.server.BaseHTTPRequestHandler):
             response = dict(Implements=['authz'])
         else:
             assert self.path in ('/AuthZPlugin.AuthZReq', '/AuthZPlugin.AuthZRes')
-            if (self.path == '/AuthZPlugin.AuthZReq' and request.get('RequestMethod') == 'GET'
-                    and request.get('RequestUri') == '/v1.47/info'):
+            info = (self.path == '/AuthZPlugin.AuthZReq' and request.get('RequestMethod') == 'GET'
+                    and request.get('RequestUri') == '/v1.47/info')
+            if info:
                 entered.set()
                 if stall.is_set():
                     time.sleep(18)
@@ -42,7 +44,7 @@ class Latency(http.server.BaseHTTPRequestHandler):
                 if list_stall.is_set():
                     time.sleep(18)
             response = dict(Allow=request.get('RequestMethod') in ('GET', 'HEAD')
-                            and not (resource and list_error.is_set()))
+                            and not (info and info_error.is_set()) and not (resource and list_error.is_set()))
         body = json.dumps(response).encode()
         self.send_response(200)
         self.send_header('Content-Type', 'application/vnd.docker.plugins.v1.1+json')
@@ -75,7 +77,7 @@ def verify(step, incident=None, inventory=False):
     source = 'docker-inventory' if inventory else 'docker-api'
     event_type = 'docker.inventory_timeout' if inventory else 'docker.api_timeout'
     recovery = 'docker.inventory_recovered' if inventory else 'docker.api_recovered'
-    with sqlite3.connect(f'file:{data}/event-alerts.db?mode=ro', uri=True) as db:
+    with sqlite3.connect(f"file:{server / env['EventAlerts__DatabasePath']}?mode=ro", uri=True) as db:
         row = db.execute("SELECT sequence FROM event_source_checkpoints WHERE source_name=? "
                          "AND source_instance_id=?", (source, uuid.UUID(env['Observability__InstanceId']).hex)).fetchone()
         assert row == (step,), (row, step)
@@ -91,6 +93,23 @@ def verify(step, incident=None, inventory=False):
     assert alert['status'].lower() == ('open' if step == 1 else 'resolved') and alert['occurrenceCount'] == 1
     assert incident is None or incident == alert['alertId']
     return alert['alertId']
+
+
+def checkpoint():
+    with sqlite3.connect(f"file:{server / env['EventAlerts__DatabasePath']}?mode=ro", uri=True) as db:
+        rows = dict(db.execute("SELECT source_name,sequence FROM event_source_checkpoints "
+                               "WHERE source_instance_id=?", (uuid.UUID(env['Observability__InstanceId']).hex,)))
+        assert 'docker-inventory' not in rows and not list_entered.is_set()
+        return rows.get('docker-api')
+
+
+def expect_sequence(step):
+    deadline = time.monotonic() + 38
+    while checkpoint() != step:
+        assert time.monotonic() < deadline, (checkpoint(), step)
+        assert processes[0].poll() is None
+        time.sleep(.25)
+    assert token is None and daemon_pid() == pid
 
 
 with Plugin(plugin_socket, Latency) as listener:
@@ -184,5 +203,47 @@ with Plugin(plugin_socket, Latency) as listener:
         verify(2, inventory_incident, inventory=True)
         verify(2, incident)
     check('complete reads resolved inventory once, service and info checkpoints unaffected')
-    subprocess.run(['systemctl', 'stop', 'docker.service', 'docker.socket'], check=True, timeout=35)
+    entered.clear()
+    assert not entered.wait(12)
+    check('default configuration did not issue background info reads')
+    stop()
+    list_entered.clear()
+    env.update(EventAlerts__DatabasePath='data/docker-probe.db', EventAlerts__DockerApiProbeEnabled='true')
+    processes = start(login=False, docker_access=False)
+    assert not entered.wait(13) and checkpoint() is None
+    check('no Core socket permission, no requests or API baseline')
+    stop()
+    processes = start(login=False)
+    assert entered.wait(22)
+    expect_sequence(0)
+    check('background info established its own baseline without login or inventory')
+    entered.clear()
+    stall.set()
+    assert entered.wait(12)
+    expect_sequence(1)
+    check(f'unattended timeout, API sequence=1, service pid={pid}')
+    stop()
+    stall.clear()
+    info_error.set()
+    entered.clear()
+    processes = start(login=False)
+    assert entered.wait(22)
+    time.sleep(7)
+    assert checkpoint() == 1 and token is None
+    check('Core restart and denied info reads did not resolve the incident')
+    info_error.clear()
+    expect_sequence(2)
+    check('unattended recovery, API sequence=2, no inventory requests')
+    stop()
+    processes = start()
+    background_id = verify(2)
+    check(f'one resolved API alert={background_id}, occurrence count=1')
+    subprocess.run(['systemctl', 'stop', 'docker.service'], check=True, timeout=35)
+    subprocess.run(['systemctl', 'start', 'docker.socket'], check=True, timeout=10)
+    entered.clear()
+    assert daemon_pid() == 0 and not entered.wait(17) and daemon_pid() == 0
+    subprocess.run(['systemctl', 'is-active', '--quiet', 'docker.socket'], check=True)
+    assert checkpoint() == 2 and processes[0].poll() is None
+    check('stopped daemon remained inactive with socket listening, API sequence=2')
+    subprocess.run(['systemctl', 'stop', 'docker.socket'], check=True, timeout=10)
     listener.shutdown()
