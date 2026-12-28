@@ -92,6 +92,54 @@ PY
 fi
 ApplicationDeployments__RootDirectory=data/custom/history BackupRecovery__RootDirectory=data/custom/backups install_candidate
 unset ApplicationDeployments__RootDirectory BackupRecovery__RootDirectory
+if [[ ${4:-} == --partial-program ]]; then
+    [[ $# == 4 && $guardian == false ]]
+    before=$(installation_id)
+    keys=$(identity_digest)
+    payload=$(realpath -e "$data/server/current")
+    [[ $payload == "$data/server/versions/"* && -d $payload/guardian ]]
+    "$engine" stop
+    printf retained > "$state/server/acceptance-marker"
+    # An actual non-writable subdirectory leaves part of the version behind.
+    chmod 500 "$payload/guardian"
+    status=0
+    "$engine" uninstall --delete-data --confirm-delete-data > failed 2> reason || status=$?
+    chmod 700 "$payload/guardian"
+    [[ $status == 66 && ! -e $payload/user/relaxkon && ! -e $payload/verify-release-inventory.py &&
+       -e $payload/guardian/RelaxKonOS.Guardian.Agent && -f $state/server/relaxkonos.db ]]
+    python3 -I - <<'PY'
+import json, pathlib
+receipt, = [json.loads(line.split(" ",1)[1]) for line in pathlib.Path("failed").read_text().splitlines() if line.startswith("uninstall-execution ")]
+assert not receipt["succeeded"] and receipt["recoveryMaterialPreserved"] is True
+failure, = receipt["failed"]
+assert failure["stage"] == "RemovePrograms" and failure["errorCode"] == "uninstall.user_programs_failed"
+assert failure["targetId"] == "platform.binaries"
+assert [item["stage"] for item in receipt["notExecuted"]] == ["CleanPlatformData"]
+print("PASS LinuxUser real program directory unlink denied, launcher and verifier gone, data cleanup skipped", receipt["planId"])
+PY
+    # Refuse to follow a redirected repair destination. Replacing an ordinary
+    # hard link must leave its other name and contents untouched.
+    mkdir "$work/foreign"
+    ln -s "$work/foreign" "$payload/user"
+    if "$engine" repair --bundle "$bundle" > first 2>&1; then exit 1; fi
+    grep -Fxq 'Unsafe repair destination' first
+    [[ ! -e $work/foreign/relaxkon ]]
+    unlink "$payload/user"
+    mkdir "$payload/user"
+    ln "$work/business.txt" "$payload/user/relaxkon"
+    "$engine" repair --bundle "$bundle"
+    [[ $(installation_id) == "$before" && $(identity_digest) == "$keys" && $(cat "$work/business.txt") == keep &&
+       $(cat "$state/server/acceptance-marker") == retained && -x $data/bin/relaxkon ]]
+    cmp "$data/bin/relaxkon" "$engine"
+    cmp "$payload/verify-release-inventory.py" "$bundle/deployment/verify-release-inventory.py"
+    "$data/bin/relaxkon" status
+    curl -fsS --max-time 5 "http://127.0.0.1:$port/healthz" >/dev/null
+    echo 'PASS LinuxUser redirected launcher refused, hard link intact, same-version repair restored launcher, verifier, original identity and healthy service'
+    "$data/bin/relaxkon" uninstall --delete-data --confirm-delete-data
+    [[ ! -e $state && ! -e $data/server && $(cat "$work/business.txt") == keep ]]
+    echo 'PASS repaired LinuxUser launcher completed fresh purge, independent file unchanged'
+    exit 0
+fi
 if [[ ${4:-} == --partial-data ]]; then
     [[ $# == 4 && $guardian == false ]]
     before=$(installation_id)

@@ -671,7 +671,7 @@ repair() {
   acquire_lifecycle_lock
   [[ -f $state_root/install-state.json ]] || fail "cannot repair without an installation"
   version=$(read_state_field version)
-  [[ -n $version && -d $data_root/server/versions/$version ]] || fail "the active version payload is missing"
+  [[ $version =~ ^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$ && -d $data_root/server/versions/$version ]] || fail "the active version payload is missing"
   previous_version=$(read_state_field previousVersion)
   if [[ -n $bundle ]]; then
     verify_bundle "$bundle"
@@ -681,18 +681,42 @@ repair() {
   fi
   stop >/dev/null || return 1
   if [[ -n $bundle ]]; then
-    python3 - "$bundle" "$data_root/server/versions/$version" <<'USER_REPAIR'
-import json,pathlib,shutil,sys
-bundle,version=pathlib.Path(sys.argv[1]),pathlib.Path(sys.argv[2])
-for item in json.loads((bundle/'manifest.json').read_text())['files']:
-    path=item['path']
-    if not path.startswith('payload/linux/'):continue
-    relative=path[len('payload/linux/'):]
-    if relative.split('/')[0] not in ('server','guardian'):continue
-    target=version/relative
-    if target.is_symlink() or not target.resolve().is_relative_to(version.resolve()):raise ValueError('Unsafe repair destination')
-    target.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(bundle/path,target)
-    target.chmod(0o700 if target.name in ('RelaxKonOS.Server','RelaxKonOS.Guardian.Agent') or relative in ('server/Assets/SevenZip/linux-x64/7zz','server/Assets/SevenZip/linux-arm64/7zz') else 0o600)
+    python3 -I - "$bundle" "$data_root/server/versions/$version" <<'USER_REPAIR'
+import json, os, pathlib, shutil, stat, sys, tempfile
+bundle, version = map(pathlib.Path, sys.argv[1:])
+if version.resolve(strict=True) != version or version.stat().st_uid != os.getuid():
+    sys.exit('Unsafe version directory')
+for item in json.loads((bundle/'manifest.json').read_text(encoding='utf-8-sig'))['files']:
+    path = item['path']
+    if path.startswith('payload/linux/'):
+        relative = path[len('payload/linux/'):]
+        if relative.split('/')[0] not in ('server', 'guardian'):
+            continue
+    elif path.startswith('deployment/user/') or path == 'deployment/verify-release-inventory.py':
+        relative = path[len('deployment/'):]
+    else:
+        continue
+    target = version/relative
+    if not target.is_relative_to(version) or target.resolve() != target:
+        sys.exit('Unsafe repair destination')
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if target.exists() and not stat.S_ISREG(target.lstat().st_mode):
+        sys.exit('Unexpected repair destination type')
+    # A failed program removal may have left only part of this directory.
+    # Publish each checked file by replacement, never truncate a linked file.
+    executable = (relative.startswith('user/') or relative in (
+        'server/RelaxKonOS.Server', 'guardian/RelaxKonOS.Guardian.Agent',
+        'server/Assets/SevenZip/linux-x64/7zz', 'server/Assets/SevenZip/linux-arm64/7zz'))
+    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as output:
+        try:
+            with (bundle/path).open('rb') as source:
+                shutil.copyfileobj(source, output)
+            output.flush()
+            os.fchmod(output.fileno(), 0o700 if executable else 0o600)
+            os.replace(output.name, target)
+        except BaseException:
+            pathlib.Path(output.name).unlink(missing_ok=True)
+            raise
 USER_REPAIR
   fi
   activate_version "$version"
