@@ -25,3 +25,5 @@ tailscale386-windows.txt -text whitespace=cr-at-eol
 tailscale385-events.txt -text whitespace=cr-at-eol
 tailscale386-engine.txt -text whitespace=cr-at-eol
 tailscale385-clean.txt -text whitespace=cr-at-eol
+docker387-systemd.txt -text whitespace=cr-at-eol
+docker387-focused.txt -text whitespace=cr-at-eol

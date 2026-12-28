@@ -1,0 +1,20 @@
+--event-alerts-only
+PASS Docker service baseline, unknown observations, retry cap, restart and recovery.
+PASS Docker activation scope, duration, atomic rollback, crash retry and restart deduplication.
+PASS Docker group stop, unit freeze, uncertain samples, stable same-activation recovery.
+PASS Docker inventory timeout has an independent baseline and recovery.
+PASS Docker API baseline, concurrent results, persisted timeout and independent recovery.
+PASS Docker opt-in probe, stable activation, single flight, denied read, shutdown and recovery.
+PASS Docker opt-in inventory, independent single flights, activation drift and isolated recovery.
+--docker-observation-only
+PASS Docker local Engine wire, fixed connection, warning, redirect and duplicate rejection.
+PASS Docker background read requires four complete lists and matching engine identity.
+PASS Docker review binding, changed render, authorization and expiry during execution preflight.
+PASS Docker explicit ordered files, excluded ambient env, scoped expiry, revocation and physical replacement.
+PASS Docker Compose member grouping, source gaps, conflicting labels and generation isolation.
+PASS Docker scoped native inventory, volume consumers, missing evidence and endpoint switch.
+--docker-resources-only
+PASS Docker standalone structured arguments and rejected host inputs.
+PASS Docker build context confinement, recipe validation and full native acknowledgement.
+PASS Docker import archive binds config and layers, discards all tags and alternate metadata.
+PASS Docker pull target normalization and bounded digest acknowledgement.
