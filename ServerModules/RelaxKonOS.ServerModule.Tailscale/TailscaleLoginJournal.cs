@@ -29,7 +29,7 @@ public sealed class TailscaleLoginJournal
         _protector = protection.CreateProtector("RelaxKonOS.Tailscale.Login.v1");
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "CREATE TABLE IF NOT EXISTS login_operations (id TEXT PRIMARY KEY, document BLOB NOT NULL)";
+        command.CommandText = "CREATE TABLE IF NOT EXISTS login_operations (id TEXT PRIMARY KEY, document BLOB NOT NULL, pending INTEGER NOT NULL CHECK(pending IN (0,1)))";
         command.ExecuteNonQuery();
     }
 
@@ -43,16 +43,23 @@ public sealed class TailscaleLoginJournal
         }
     }
 
+    // Offline cleanup cannot open this service account's encrypted receipts.
+    private static int Pending(TailscaleLoginOperation operation) =>
+        operation.Closure is not null || operation.State is TailscaleLoginState.Completed or TailscaleLoginState.Rejected ? 0 : 1;
+
     internal StoredTailscaleLoginOperation? Read(Guid id)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT document FROM login_operations WHERE id = $id";
+        command.CommandText = "SELECT document, pending FROM login_operations WHERE id = $id";
         command.Parameters.AddWithValue("$id", id.ToString("D"));
-        if (command.ExecuteScalar() is not byte[] bytes) return null;
+        using var row = command.ExecuteReader();
+        if (!row.Read()) return null;
+        if (row.GetValue(0) is not byte[] bytes || row.GetValue(1) is not long pending)
+            throw new InvalidDataException("tailscale.invalid_record");
         var stored = JsonSerializer.Deserialize(_protector.Unprotect(bytes),
             TailscaleJournalJsonContext.Format.StoredTailscaleLoginOperation);
-        if (stored?.Operation?.OperationId != id || stored.Review?.Request.OperationId != id ||
+        if (stored?.Operation?.OperationId != id || pending != Pending(stored.Operation) || stored.Review?.Request.OperationId != id ||
             stored.Review.Request.Action != "login" ||
             stored.Review.ExpiresAt != stored.Operation.ExpiresAt)
             throw new InvalidDataException("tailscale.login.invalid_record");
@@ -64,9 +71,10 @@ public sealed class TailscaleLoginJournal
         var bytes = _protector.Protect(JsonSerializer.SerializeToUtf8Bytes(stored, TailscaleJournalJsonContext.Format.StoredTailscaleLoginOperation));
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "INSERT INTO login_operations(id, document) VALUES ($id, $document) ON CONFLICT(id) DO UPDATE SET document = excluded.document";
+        command.CommandText = "INSERT INTO login_operations(id, document, pending) VALUES ($id, $document, $pending) ON CONFLICT(id) DO UPDATE SET document = excluded.document, pending = excluded.pending";
         command.Parameters.AddWithValue("$id", stored.Operation.OperationId.ToString("D"));
         command.Parameters.AddWithValue("$document", bytes);
+        command.Parameters.AddWithValue("$pending", Pending(stored.Operation));
         command.ExecuteNonQuery();
     }
 

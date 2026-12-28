@@ -65,6 +65,30 @@ internal static class PurgeSafety
         return present;
     }
 
+    internal static bool TailscaleSettled(string path, bool login)
+    {
+        try
+        {
+            if (!HasDatabase(path)) return false;
+            using var db = Open(path);
+            using var snapshot = db.BeginTransaction(deferred: true);
+            using var check = db.CreateCommand();
+            check.Transaction = snapshot;
+            var table = login ? "login_operations" : "operations";
+            if (ReadTables(check).GetValueOrDefault(table) != table) return false;
+            check.CommandText = $"""
+                SELECT EXISTS (SELECT 1 FROM pragma_table_xinfo('{table}')
+                    WHERE name='pending' AND type='INTEGER' AND "notnull"=1 AND hidden=0)
+                    AND NOT EXISTS (SELECT 1 FROM {table} NOT INDEXED
+                        WHERE typeof(pending)<>'integer' OR pending<>0
+                            OR typeof(id)<>'text' OR length(id)<>36
+                            OR typeof(document)<>'blob' OR length(document)=0)
+                """;
+            return check.ExecuteScalar() is 1L;
+        }
+        catch (SqliteException) { return false; }
+    }
+
     internal static bool TaskRunsSettled(string path)
     {
         try

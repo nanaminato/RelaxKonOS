@@ -1,5 +1,13 @@
 # Tailscale 管理器
 
+## 平台清空与未决回执
+
+控制与登录分别使用 Server 数据目录下的 `tailscale-operations/operations.db` 和 `tailscale-login/operations.db`。每次写入在同一条 SQLite 语句里保存加密文档和 `pending`。读取回执时，模块解密文档并核对标记。控制已应用、登录已完成、明确拒绝或已有结案回执时标记为 0。执行中、结果未知、已发出登录挑战和等待设备批准都保持未决。挑战过期本身不会结案。
+
+[清空预检](../../RelaxKonOS.Server/Storage/Sqlite/PurgeSafety.cs)只读检查两份台账的表、待处理标记和记录形状。尚未创建目录允许通过。已有目录缺少数据库、表不符合当前结构、无法读取或存在未决记录时，返回 `unresolved=tailscale.operations` 或 `unresolved=tailscale.login`。不接受缺少标记的旧表。保留数据卸载不依赖这项清空许可。
+
+[卸载协调器](../../RelaxKonOS.Server/Stateless/UninstallPlanCoordinator.cs)把目录和数据库文件身份、主库及持久日志内容计入修订。离线检查信任受保护数据目录中的标记，不解密回执，也不能独立证明标记与密文一致。核对结果未知的操作时，先读原编号，核对现场后按应用恢复流程结案。卸载器不会调用 Tailscale 命令、领取挑战或让设备退出网络。
+
 ## 控制与登录异常的模块边界
 
 [TailscaleServiceBoundary](../../RelaxKonOS.Server/Tailscale/TailscaleServiceBoundary.cs) 位于 Core 对控制与登录代理的外层。宿主重新构造业务异常和取消异常，未知故障统一返回 503，不携带模块的原始堆栈或内部异常。调用方持有被拒绝的登录挑战、控制任务时，旧执行程序集仍可回收。此修复适用于现有服务注册，不改变原生控制或登录流程。Core 注册发生变化，真机部署时需同步更新 Server。

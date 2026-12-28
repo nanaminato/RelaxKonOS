@@ -34,6 +34,7 @@ internal static async Task VerifyPurgeCliAsync()
         VerifyPurgeLedgers(root, expected => CheckPurgeCli(root, expected));
         ProxyPurgeChecks.Run(root, expected => CheckPurgeCli(root, expected));
         await VerifyDeploymentRootsAsync(root, connection.ToString());
+        VerifyTailscalePurge(root);
         VerifyTaskRunPurge(root);
         await VerifyEncryptedBackupRetentionAsync(root);
     }
@@ -199,6 +200,48 @@ private static void VerifyMainLedgerRevision(Microsoft.Data.Sqlite.SqliteConnect
         "In-place main database change with empty WAL did not invalidate the purge revision.");
     Execute("DELETE FROM firewall_rule_operations WHERE operation_id='drift-case'; PRAGMA wal_autocheckpoint=1000;");
     Console.WriteLine("PASS Settled receipt changes in the host WAL and checkpointed database invalidate purge approval.");
+}
+
+private static void VerifyTailscalePurge(string root)
+{
+    foreach (var (folder, table, blocker) in new[]
+    {
+        ("tailscale-operations", "operations", "unresolved=tailscale.operations"),
+        ("tailscale-login", "login_operations", "unresolved=tailscale.login")
+    })
+    {
+        var directory = Directory.CreateDirectory(Path.Combine(root, folder));
+        var path = Path.Combine(directory.FullName, "operations.db");
+        using (var db = new Microsoft.Data.Sqlite.SqliteConnection(
+            new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString()))
+        {
+            db.Open();
+            using var sql = db.CreateCommand();
+            void Write(string text) { sql.CommandText = text; sql.ExecuteNonQuery(); }
+            Write($"""
+                PRAGMA journal_mode=WAL;
+                CREATE TABLE {table} (id TEXT PRIMARY KEY, document BLOB NOT NULL, pending INTEGER NOT NULL CHECK(pending IN (0,1)));
+                INSERT INTO {table} VALUES ('{Guid.NewGuid():D}', randomblob(120), 1);
+                """);
+            CheckPurgeCli(root, false, blocker);
+            Write($"UPDATE {table} SET pending=0");
+            CheckPurgeCli(root, true);
+            var settled = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+            Write($"UPDATE {table} SET document=randomblob(120)");
+            var changed = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+            TestAssert.Assert(changed.CanExecute && settled.PlanRevision != changed.PlanRevision,
+                "Changed Tailscale receipt did not invalidate purge approval.");
+            Write($"DROP TABLE {table}; CREATE TABLE {table} (id TEXT PRIMARY KEY, document BLOB NOT NULL)");
+            CheckPurgeCli(root, false, blocker);
+            Write($"DROP TABLE {table}; CREATE VIEW {table} AS SELECT 0 AS pending");
+            CheckPurgeCli(root, false, blocker);
+        }
+        File.Delete(path);
+        CheckPurgeCli(root, false, blocker);
+        directory.Delete();
+        CheckPurgeCli(root, true);
+        Console.WriteLine($"PASS {folder} refused pending, missing, unindexed and view journals, approved settled rows and revised changed receipts.");
+    }
 }
 
 private static void VerifyTaskRunPurge(string root)

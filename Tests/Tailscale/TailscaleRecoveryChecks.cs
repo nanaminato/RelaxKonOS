@@ -34,6 +34,9 @@ internal static class TailscaleRecoveryChecks
             var environment=WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath=folder.FullName }).Environment;
             var protection=new EphemeralDataProtectionProvider();
             var journal=new TailscaleOperationJournal(environment,protection);
+            bool Settled() => RelaxKonOS.Server.Storage.Sqlite.PurgeSafety.TailscaleSettled(
+                Path.Combine(folder.FullName, "data", "tailscale-operations", "operations.db"), login: false);
+            Check(Settled());
             var grants=new StubGrants { Allowed=true };
             var coordinator=new TailscaleOperationCoordinator(journal,host,grants);
             var actor=Guid.NewGuid().ToString("D");
@@ -43,6 +46,7 @@ internal static class TailscaleRecoveryChecks
             var connect = TailscaleReviewedFixture.Plan("connect", request.OperationId);
             native.Fail=true;
             var unknown=await coordinator.ExecuteReviewedAsync(principal, connect, _ => Task.FromResult(request.ExpectedRevision), default);
+            Check(!Settled());
             Check(unknown.State==TailscaleOperationState.Unknown && unknown.Closure is null && native.Executions==1);
             string Evidence(string suffix)=>Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(helperRoot,request.OperationId.ToString("N")+"."+suffix+".json"))));
             var intentHash=Evidence("intent");var resultHash=Evidence("result");
@@ -88,6 +92,7 @@ internal static class TailscaleRecoveryChecks
             var reads=native.Reads;
             var reopened=new TailscaleOperationCoordinator(new(environment,protection),host,grants);
             var closed=await reopened.GetAsync(principal,request.OperationId,default);
+            Check(Settled());
             Check(closed.State==TailscaleOperationState.Unknown && closed.ProblemCode==unknown.ProblemCode && closed.Closure?.Actor==actor);
             Check(closed.Closure?.OperationId==request.OperationId && closed.Closure.Observation.Revision==close.ExpectedRevision && native.Reads==reads);
             var closedHash=Evidence("closed");

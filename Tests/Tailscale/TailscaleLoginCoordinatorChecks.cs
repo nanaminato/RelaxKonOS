@@ -26,6 +26,9 @@ internal static class TailscaleLoginCoordinatorChecks
             var environment = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = folder.FullName }).Environment;
             var protection = new EphemeralDataProtectionProvider();
             var journal = new TailscaleLoginJournal(environment, protection);
+            bool Settled() => RelaxKonOS.Server.Storage.Sqlite.PurgeSafety.TailscaleSettled(
+                Path.Combine(folder.FullName, "data", "tailscale-login", "operations.db"), login: true);
+            Check(Settled());
             var settings = new ServerRuntimeSettingsStore(Path.Combine(folder.FullName, "settings.json"));
             var host = new LoginHost();
             var grants = new Grants { Allowed = true };
@@ -82,6 +85,7 @@ internal static class TailscaleLoginCoordinatorChecks
                 && command.Intent.HostId == settings.Current.InstanceId && command.Intent.Actor == actor && command.Intent.SessionId == session
                 && command.Intent.ExpectedRevision == host.Observation.Revision && command.Intent.ExpiresAt == issuedPrepared.ExpiresAt);
             Check((await Submit(principal,successRequest.OperationId)).State == TailscaleLoginState.Issued && host.Begins == 1);
+            Check(!Settled());
             var persisted = journal.Read(successRequest.OperationId)!;
             Check(JsonSerializer.SerializeToUtf8Bytes(persisted, RelaxKonOsJsonOptions.Default)
                 .SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(persisted, TailscaleJournalJsonContext.Format.StoredTailscaleLoginOperation)));
@@ -141,6 +145,7 @@ internal static class TailscaleLoginCoordinatorChecks
             Check(closure.State == TailscaleLoginState.Issued && closure.Closure is { } accepted
                 && accepted.Observation.Revision == host.Observation.Revision && accepted.Intent.Actor == actor && accepted.Intent.SessionId == session && host.Closes == 1);
             Check((await coordinator.GetAsync(principal, successRequest.OperationId, default)).Closure == closure.Closure);
+            Check(Settled());
             var closedRecovery = await coordinator.ReadRecoveryAsync(principal, successRequest.OperationId, default);
             Check(!closedRecovery.CanClose && closedRecovery.Closure == closure.Closure && host.Recoveries == 3);
             await Reject(() => Close(reconnected,successRequest.OperationId,recovery),409,"tailscale.recovery.preview_required");

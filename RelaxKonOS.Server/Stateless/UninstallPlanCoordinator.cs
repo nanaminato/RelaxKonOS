@@ -119,6 +119,7 @@ public sealed class UninstallPlanCoordinator
         var retained = new List<UninstallBusinessDataDescriptor>();
         string? rootStamp = null;
         var platformRoot = dataDirectory;
+        var tailscale = new Dictionary<string, string?>();
         var compose = new Dictionary<string, ComposeInspection>();
         var materials = new List<DeploymentStorageRoots.Snapshot>();
         var deployments = new List<DeploymentStorageRoots.Snapshot>();
@@ -187,6 +188,21 @@ public sealed class UninstallPlanCoordinator
             CaptureDatabase(tasks, required: false);
             if (!PurgeSafety.TaskRunsSettled(tasks)) unresolved.Add(inspecting);
             BindColdWal(tasks);
+
+            // The module creates each encrypted journal lazily. A missing directory is
+            // normal, but a directory without its journal cannot prove settlement.
+            foreach (var login in new[] { false, true })
+            {
+                inspecting = login ? "tailscale.login" : "tailscale.operations";
+                var directory = Path.Combine(dataDirectory, login ? "tailscale-login" : "tailscale-operations");
+                var (stamp, _) = InspectDirectory(pinned, directory);
+                tailscale.Add(directory, stamp);
+                if (stamp == null) continue;
+                var journal = Path.Combine(directory, "operations.db");
+                CaptureDatabase(journal, required: true);
+                if (!PurgeSafety.TailscaleSettled(journal, login)) unresolved.Add(inspecting);
+                BindColdWal(journal);
+            }
 
             inspecting = "platform.modules";
             var modules = Path.Combine(dataDirectory, "module-management");
@@ -265,6 +281,8 @@ public sealed class UninstallPlanCoordinator
             inspecting = "tasks.runs";
             if (!unresolved.Contains(inspecting) && !PurgeSafety.TaskRunsSettled(tasks)) unresolved.Add(inspecting);
             inspecting = "platform.path";
+            foreach (var (directory, stamp) in tailscale)
+                if (InspectDirectory(pinned, directory).Stamp != stamp) unresolved.Add(inspecting);
             foreach (var (path, stamp) in files)
             {
                 if ((stamp != null ? pinned.IdentifySharedFile(path) != stamp : OptionalFile(pinned, path) != null) ||
@@ -298,7 +316,7 @@ public sealed class UninstallPlanCoordinator
 
         var facts = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
         {
-            dataDirectory, rootStamp, files, contents, compose, materials,
+            dataDirectory, rootStamp, files, contents, tailscale, compose, materials,
             deployments, tunnels, proxy, unresolved, retained = retained.Select(r => r.DataId)
         });
         var revision = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(facts));

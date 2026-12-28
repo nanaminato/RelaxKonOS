@@ -25,6 +25,9 @@ internal static class TailscaleControlChecks
             var environment = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = folder.FullName }).Environment;
             var protection = new EphemeralDataProtectionProvider();
             var journal = new TailscaleOperationJournal(environment, protection);
+            bool Settled() => RelaxKonOS.Server.Storage.Sqlite.PurgeSafety.TailscaleSettled(
+                Path.Combine(folder.FullName, "data", "tailscale-operations", "operations.db"), login: false);
+            Check(Settled());
             var host = new ControlHost();
             var grants = new StubGrants { Allowed = true };
             var coordinator = new TailscaleOperationCoordinator(journal, host, grants);
@@ -69,10 +72,12 @@ internal static class TailscaleControlChecks
             host.OnExecute = () =>
             {
                 Check(journal.Read(id)?.Operation.State == TailscaleOperationState.Applying);
+                Check(!Settled());
                 cancellation.Cancel();
             };
             var applied = await Submit(plan,cancellation.Token);
             Check(applied.State == TailscaleOperationState.Applied && host.Executions == 1 && !host.LastToken.CanBeCanceled);
+            Check(Settled());
             var persisted = journal.Read(id)!;
             Check(persisted.Review == plan.Plan);
             Check(JsonSerializer.SerializeToUtf8Bytes(persisted, RelaxKonOsJsonOptions.Default)
