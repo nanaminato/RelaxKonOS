@@ -293,6 +293,118 @@ def disconnect_checks(api, restart, data):
     assert latest['id'] == initial['id'] and latest['updatedAt'] != initial['updatedAt']
 
 
+def publication_checks(api, restart, data):
+    """Observe real file events, freeze only the private Core and verify the exact cut before killing it."""
+    import ctypes
+    import select
+    import struct
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    catalog = data/'application-deployments/catalog.json'
+    active = Path('/opt/retained-deployment-secrets/secrets.json')
+    route = 'application-deployments/applications'
+    app = None
+    for published in (False, True):
+        path = route+'/'+app['id'] if app else route
+        method = 'PUT' if app else 'POST'
+        kind = 'update' if app else 'create'
+        key = uuid.uuid4().hex
+        name = 'batch-'+kind
+        entries = [dict(name='RK_BATCH_%02d' % i, isSecret=True, value=secrets.token_hex(1800)) for i in range(24)]
+        payload = dict(name=name, workloadKind='worker', readinessLevel='process', configuration=entries)
+        if app:
+            payload['expectedUpdatedAt'] = app['updatedAt']
+        else:
+            payload['sourceKind'] = 'image'
+        before = active.read_bytes()
+        previous = json.loads(catalog.read_bytes())
+        count = len(previous['receipts'])
+        assert not list(active.parent.glob('*.stage')) and 'secretPublication' not in previous
+
+        def send():
+            try:
+                api(path, payload, method=method, key=key)
+            except (http.client.RemoteDisconnected, ConnectionResetError):
+                return
+            raise AssertionError('request completed before credential interruption')
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pid = os.pidfd_open(restart(current_pid=True))
+            fd = libc.inotify_init1(os.O_CLOEXEC)
+            stopped = False
+            try:
+                assert fd >= 0
+                # Watch the stage in its own directory, even when the catalog is on another mount.
+                # After close the prepared copy is opened twice (identity and digest). Its next
+                # open starts reconciliation after publication. The on-disk decision below is authoritative.
+                close_write, close_read, opened = 8, 16, 32
+                if libc.inotify_add_watch(fd, os.fsencode(active.parent), close_write | close_read | opened) < 0:
+                    raise OSError(ctypes.get_errno(), 'cannot watch the retained directory')
+                pending = pool.submit(send)
+                remaining = 4 if published else 1
+                deadline = time.monotonic()+10
+                while remaining:
+                    assert select.select([fd], [], [], max(0, deadline-time.monotonic()))[0], 'missing publication event'
+                    events = os.read(fd, 16384)
+                    offset = 0
+                    while offset < len(events) and remaining:
+                        _, mask, _, size = struct.unpack_from('iIII', events, offset)
+                        offset += 16
+                        filename = events[offset:offset+size].rstrip(b'\0')
+                        offset += size
+                        if not filename.endswith(b'.stage'):
+                            continue
+                        if mask & close_write or (published and remaining < 4 and mask & opened):
+                            remaining -= 1
+                signal.pidfd_send_signal(pid, signal.SIGSTOP)
+                stopped = True
+                state = json.loads(catalog.read_bytes())
+                assert state.get('secretPublication') and len(state['receipts']) == count+int(published)
+                stage, = active.parent.glob('secrets.*.stage')
+                staged = stage.read_bytes()
+                assert active.read_bytes() == before and staged != before
+                assert all(item['value'].encode() not in staged+catalog.read_bytes() for item in entries)
+                if published:
+                    receipt = state['receipts'][0]['application']
+                    assert receipt['id'] == app['id'] and receipt['name'] == name
+                    assert len(receipt['configuration']) == len(entries)
+                    assert all(v.get('value') is None and v['secretVersion'] == 2 for v in receipt['configuration'])
+                else:
+                    assert {k: v for k, v in state.items() if k != 'secretPublication'} == previous
+                assert not pending.done()
+                restart(stop_only=True)
+                stopped = False
+                pending.result(timeout=5)
+                assert json.loads(catalog.read_bytes()) == state and active.read_bytes() == before
+            finally:
+                if stopped:
+                    signal.pidfd_send_signal(pid, signal.SIGCONT)
+                if fd >= 0:
+                    os.close(fd)
+                os.close(pid)
+
+        restart()
+        assert not list(active.parent.glob('*.stage'))
+        settled = json.loads(catalog.read_bytes())
+        assert settled == {k: v for k, v in state.items() if k != 'secretPublication'}
+        assert active.read_bytes() == (staged if published else before)
+        stored = [item for item in api(route) if item['name'] == name]
+        assert len(stored) == int(published)
+        app = api(path, payload, method=method, key=key)
+        if published:
+            assert app['updatedAt'] == receipt['updatedAt'] and app['id'] == receipt['id']
+            assert active.read_bytes() == staged
+        assert [(v['name'], v['value'], v['secretVersion']) for v in app['configuration']] == [
+            (v['name'], v['value'], 1+int(published)) for v in entries]
+        final = json.loads(catalog.read_bytes())
+        assert 'secretPublication' not in final and len(final['receipts']) == count+1
+        assert not list(active.parent.glob('*.stage'))
+        assert [x['id'] for x in final['applications'] if x['name'] == name] == [app['id']]
+        print('PASS killed private Core', 'after' if published else 'before', 'catalog decision,',
+              'promoted' if published else 'discarded', 'one encrypted batch, exact retry', kind,
+              app['id'], len(entries), 1+int(published), flush=True)
+
+
 def definition_checks(api, handoff, restart, data):
     prefix = 'application-deployments/applications'
     key = uuid.uuid4().hex
@@ -466,6 +578,7 @@ def verify(api, docker, restart, data, repository, calls, env, handoff):
     print('PASS both sessions read original site and only new controller can export and replay', flush=True)
     definition_checks(api, handoff, restart, data)
     disconnect_checks(api, restart, data)
+    publication_checks(api, restart, data)
     assert observed() == original and snapshot() == files
     print('PASS exact route, original worker and backend, prior traffic, same-key replay and no registry calls added',
           original, flush=True)

@@ -563,8 +563,11 @@ def image_pull(deployment=None):
         if deployment:
             missing_layer = False
 
-            def restart(offline=None, *, stop_only=False):
+            def restart(offline=None, *, stop_only=False, current_pid=False):
                 global core
+                if current_pid:
+                    assert core.poll() is None
+                    return core.pid
                 if core.poll() is None:
                     core.kill()
                     core.wait(timeout=10)
