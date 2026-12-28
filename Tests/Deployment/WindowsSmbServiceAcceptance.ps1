@@ -5,6 +5,7 @@
 param(
     [Parameter(Mandatory)][ValidatePattern('^rki-[0-9a-f]{32}$')][string]$ExpectedInstallationId,
     [switch]$ExerciseMissingDocker,
+    [switch]$ExerciseFirewallObservation,
     [switch]$ExerciseIdentityRestart,
     [switch]$ConfirmDatabasePurgeAndReinstall,
     [string]$PostgreSqlArchive,
@@ -67,6 +68,9 @@ if ($ExerciseNativeNginxTls -and !$ExerciseNativeNginxWrites) { throw 'TLS check
 if ($ExerciseNativeNginxWrites -and (!$NativeNginxArchive -or ($PSBoundParameters.Keys | Where-Object {
     $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseNativeNginxWrites','ExerciseNativeNginxTls','ExerciseNativeNginxWorkers','ExerciseNativeNginxRecovery','ExerciseNativeNginxPidReuse','PurgeWithLiveNginx','NativeNginxArchive','ExerciseManagement','ConfirmNativePurgeAndReinstall','BundlePath'
 }))) { throw 'Use a separate system Nginx edit fixture.' }
+if ($ExerciseFirewallObservation -and ($PSBoundParameters.Keys | Where-Object {
+    $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseFirewallObservation'
+})) { throw 'Use an independent firewall observation fixture.' }
 if ($ExerciseIdentityRestart -and ($PSBoundParameters.Keys | Where-Object {
     $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseIdentityRestart'
 })) { throw 'Use an independent account restart fixture.' }
@@ -135,7 +139,7 @@ function Invoke-FixtureRequest([string]$Route, $Body = $null, [int]$Expected = 2
         if ($reason -cnotmatch '^[a-z0-9._-]{1,90}$') { throw "Missing denial reason at HTTP $Expected." }
         if ($reason -cne $Problem) { throw "Unexpected denial reason $reason." }
     }
-    if ($Expected -eq 200 -and ($Route.StartsWith("$smb/") -or $Route.StartsWith("databases/") -or $Route.StartsWith("webservers/native") -or $Route.StartsWith("tunnels/") -or $Route.StartsWith("browser/bookmarks/removal/") -or
+    if ($Expected -eq 200 -and ($Route.StartsWith("$smb/") -or $Route.StartsWith("firewall/") -or $Route.StartsWith("databases/") -or $Route.StartsWith("webservers/native") -or $Route.StartsWith("tunnels/") -or $Route.StartsWith("browser/bookmarks/removal/") -or
         $Route.StartsWith("proxy/profiles/") -and $Route.Contains("/removal/")) -and
         ($response.Headers['Cache-Control'] -join ',') -notmatch 'no-store') { throw 'Missing cache protection.' }
     if ($Expected -in 200,201) { return ConvertFrom-Json -InputObject $json }
@@ -146,6 +150,10 @@ function Connect-FixtureUser([string]$Device = 'SMB acceptance', [ref]$Scope) {
     if ($ExerciseMissingDocker) {
         Invoke-FixtureRequest 'docker/resolutions/pending' $null 401
         Invoke-FixtureRequest ('docker/image-builds/operations/'+[guid]::NewGuid().ToString('D')) $null 401
+    }
+    elseif ($ExerciseFirewallObservation) {
+        Invoke-FixtureRequest 'firewall/rules' $null 401
+        Invoke-FixtureRequest 'firewall/policy' $null 401
     }
     elseif ($ConfirmDatabasePurgeAndReinstall) { Invoke-FixtureRequest 'databases/mysql/instances' $null 401 }
     elseif ($ReceiveSubscriptionTransfer) { Invoke-FixtureRequest 'proxy/subscriptions' $null 401 }
@@ -921,8 +929,9 @@ $random = $null
 $testUser = New-LocalUser -Name $testName -Password $secure -AccountExpires (Get-Date).AddMinutes(15)
 try {
     $credential = Initialize-FixtureIdentity $testUser $secure
-    if ($ExerciseManagement -or $ExerciseFrpcAccess) { Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $testUser }
+    if ($ExerciseManagement -or $ExerciseFrpcAccess -or $ExerciseFirewallObservation) { Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $testUser }
     if ($ReceiveBookmarkTransfer -or $ReceiveSubscriptionTransfer) { & "$PSScriptRoot\WindowsBusinessTransfer.ps1" -Account $testUser -Credential $credential }
+    elseif ($ExerciseFirewallObservation) { & "$PSScriptRoot\WindowsFirewallObservation.ps1" }
     elseif ($ExerciseIdentityRestart) { & "$PSScriptRoot\WindowsIdentityRestart.ps1" }
     elseif ($ConfirmDatabasePurgeAndReinstall) { & "$PSScriptRoot\WindowsDatabaseObservation.ps1" }
     elseif ($ExerciseMissingDocker) { Invoke-MissingDockerChecks $credential }
