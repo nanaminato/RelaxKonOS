@@ -1,4 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Data.Sqlite;
+using RelaxKonOS.Server.Storage.Sqlite;
 using RelaxKonOS.Server.Installations;
 using RelaxKonOS.Server.Startup;
 using RelaxKonOS.Server.Proxy;
@@ -68,6 +70,48 @@ static class ManagedComponentCleanupChecks
             Directory.Delete(path);
             TestAssert.Assert(ManagedComponentCleanup.CanBegin(selected, paths), "Selection remained blocked after reconciliation.");
         }
+    }
+
+    private static async Task CheckLinuxSmbLedgerAsync(string root)
+    {
+        var probe = LinuxSmbCleanupInspection.Probe();
+        TestAssert.Assert(probe.StartsWith("import hashlib", StringComparison.Ordinal) &&
+            probe.Contains("def verify_smbd_tree(") && probe.Contains("def check_mount_scope(") &&
+            !probe.Contains("<<") && !probe.Contains("cleanup_selected_components"),
+            "Maintenance must use only the standalone Samba probe.");
+        var directory = Directory.CreateDirectory(Path.Combine(root, "server")).FullName;
+        var path = Path.Combine(directory, "relaxkonos.db");
+        bool Empty() => LinuxSmbCleanupInspection.LedgersEmpty(root);
+        TestAssert.Assert(!Empty() && !File.Exists(path), "A missing SMB ledger was provisioned or accepted.");
+        var connection = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
+        await HostGlobalMigrationRunner.MigrateAsync(connection, default);
+        await using var writer = new SqliteConnection(connection);
+        await writer.OpenAsync();
+        await using var change = writer.CreateCommand();
+        async Task Write(string sql)
+        {
+            change.CommandText = sql;
+            await change.ExecuteNonQueryAsync();
+        }
+        await Write("PRAGMA journal_mode=WAL;");
+        TestAssert.Assert(Empty(), "Freshly migrated SMB ledgers were refused.");
+        await Write("INSERT INTO smb_share_operations VALUES('id','owner','target',1,0,X'01')");
+        TestAssert.Assert(!Empty(), "Pending SMB work did not block component selection.");
+        await Write("UPDATE smb_share_operations SET pending=0");
+        TestAssert.Assert(Empty(), "A completed external edit was mistaken for ownership.");
+        await Write("INSERT INTO smb_windows_server_security_ledger VALUES(1,'hash',0,'now')");
+        TestAssert.Assert(!Empty(), "Foreign SMB security state was ignored.");
+        await Write("DELETE FROM smb_windows_server_security_ledger");
+        await Write("INSERT INTO smb_windows_ownership_ledger(share_id,share_name,path_hash,snapshot_hash,reconciliation_required,updated_at) VALUES('id','test','p','s',0,'now')");
+        TestAssert.Assert(!Empty(), "Foreign ownership was ignored.");
+        await Write("DROP TABLE smb_windows_ownership_ledger");
+        TestAssert.Assert(!Empty(), "A missing SMB ownership table was accepted.");
+        await Write("CREATE VIEW smb_windows_ownership_ledger AS SELECT 1 WHERE 0");
+        TestAssert.Assert(!Empty(), "A view substituted for the SMB ownership table.");
+        await Write("DROP VIEW smb_windows_ownership_ledger");
+        await Write("CREATE TABLE smb_windows_ownership_ledger(share_id TEXT PRIMARY KEY)");
+        TestAssert.Assert(!Empty(), "An incomplete SMB ownership table was accepted.");
+        Console.WriteLine("PASS Linux SMB maintenance probe, WAL, pending work, foreign receipts and malformed ledgers.");
     }
 
     private static async Task CheckSharesAsync(string root)
@@ -201,6 +245,7 @@ static class ManagedComponentCleanupChecks
             catch (ArgumentException ex) when (ex.ParamName == "components") { }
         }
         TestAssert.Assert(!File.Exists(rejected), "Invalid cleanup wrote a receipt.");
+        await CheckLinuxSmbLedgerAsync(Path.Combine(root, "linux-smb"));
         await CheckSharesAsync(root);
         TestAssert.Assert(ManagedComponentCleanup.SharedPathOverlapsDataRoot(Path.Combine(root, "shared"), root)
             && ManagedComponentCleanup.SharedPathOverlapsDataRoot(root, Path.Combine(root, "data"))

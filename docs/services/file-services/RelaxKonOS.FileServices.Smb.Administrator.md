@@ -86,7 +86,9 @@ fi
 - `file-services.smb.reconciliation_required`：检查 Windows share API 实际状态与 ACL，选择保持外部修改或在 UI 中重新确认新的受管资源；不要编辑数据库账本。
 - `file-services.smb.system_account_not_found`：先在宿主操作系统中准备用户；V1 不提供账户创建。
 
-系统模式下，卸载维护必须先核对所有共享对数据根的引用，再独立核对创建收据。业务列表、Windows 台账或 Linux 专属 include 都不能单独授权删除。Windows 系统版显式选择 SMB 时，即使保留数据也会核对程序根和数据根。卸载程序核对注册表持久项，并在服务运行时读取 SMB 原生提供程序和 Win32 共享清单。已确认的路径冲突返回 `deployment.smb_path_in_use`。未发现冲突仍无法证明创建连续性，返回 `deployment.smb_references_unknown`。Linux 系统版选择 SMB 仍返回后者。两种系统版均在停服前停止后续清理。清空平台数据不会自动选择 SMB。只有显式选择 smb 才会触发此维护步骤。请保留数据和共享，勿手动绕过失败回执。个人模式仍跳过该步骤。
+系统模式下，卸载维护必须先核对所有共享对数据根的引用，再独立核对创建收据。业务列表、Windows 台账或 Linux 专属 include 都不能单独授权删除。Windows 系统版显式选择 SMB 时，即使保留数据也会核对程序根和数据根。卸载程序核对注册表持久项，并在服务运行时读取 SMB 原生提供程序和 Win32 共享清单。已确认的路径冲突返回 `deployment.smb_path_in_use`。未发现冲突仍无法证明创建连续性，返回 `deployment.smb_references_unknown`。Windows 系统版在停服前拒绝整个选择。清空平台数据不会自动选择 SMB。只有显式选择 smb 才会触发此维护步骤。请保留数据和共享，勿手动绕过失败回执。个人模式仍跳过该步骤。
+
+Linux 系统版目前只修改或经单独授权移除既有外部定义，未提供创建受管共享的入口。选择 `smb` 时，即使保留数据也要确认共享与程序根和数据根均无重叠。发现 `/etc/samba/relaxkonos.conf`、可达配置中的专属标记、未决共享操作或 Windows 归属及安全记录时停止。服务缺失但留有默认配置或 usershares 目录也会阻止此选择。请核对来源和未决操作，勿删除台账来绕过预检。停服后维护进程两次复查共享和台账，只有确认没有待移除的受管定义才会写入成功回执。
 
 此维护步骤不会删除 share、marker、专属配置、Samba 包、宿主用户、共享目录或 Windows File Server role。SFTP、FTP/FTPS、WebDAV 和 NFS 均不属于 V1。
 

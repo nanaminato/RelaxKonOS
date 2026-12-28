@@ -70,7 +70,7 @@ internal static class UninstallImpactEvaluator
         if (user && evidence.ManifestInScope == Finding.Unknown) Gap("uninstall.manifest.unknown", true);
         var system = !user && !personal;
         var shareConflict = evidence.ProgramShareConflict;
-        var inspectShareData = delete || mode == ServerInstallMode.WindowsSystem && plan.Engine.HasFlag(Removal.Smb);
+        var inspectShareData = delete || system && plan.Engine.HasFlag(Removal.Smb);
         if (inspectShareData && shareConflict != Finding.Present && evidence.DataShareConflict != Finding.Absent)
             shareConflict = evidence.DataShareConflict;
         if (system && evidence.ProxyServerRegistered == Finding.Unknown) Gap("uninstall.service.unknown", true);
@@ -97,7 +97,7 @@ internal static class UninstallImpactEvaluator
             mode == ServerInstallMode.LinuxSystem && evidence.Payload == Finding.Absent ? Failure.UnrecognizedPayload :
             user && evidence.ManifestInScope == Finding.Absent ? Failure.ScopeRejected :
             system && shareConflict == Finding.Present ? Failure.ShareConflict :
-            system && plan.Engine.HasFlag(Removal.Smb) ? Failure.ShareReferencesUnknown :
+            mode == ServerInstallMode.WindowsSystem && plan.Engine.HasFlag(Removal.Smb) ? Failure.ShareReferencesUnknown :
             system && evidence.OfflineJobBlocked == Finding.Present ? Failure.OfflineJobBlocked :
             system && evidence.ProxyServerRegistered == Finding.Present ? Failure.ProxyServerRegistered :
             checksGuardian && (evidence.GuardianScriptsBusy == Finding.Present ||
@@ -117,7 +117,10 @@ internal static class UninstallImpactEvaluator
         if (!user)
         {
             var smb = (plan.Engine & ~plan.Skipped).HasFlag(Removal.Smb);
-            if (system && (!smb || !rules.Known) && shareConflict == Finding.Unknown)
+            // The unprivileged Linux preview cannot attest to the private
+            // Samba view, reserved includes or the maintenance ledgers.
+            if (mode == ServerInstallMode.LinuxSystem && smb ||
+                system && (!smb || !rules.Known) && shareConflict == Finding.Unknown)
                 Gap("uninstall.share.unknown", true);
             Step(ActionStep.Smb, skip: !smb);
             Step(ActionStep.Nginx, skip: !plan.Engine.HasFlag(Removal.Nginx));

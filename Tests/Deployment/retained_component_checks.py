@@ -214,8 +214,11 @@ echo guardian-uninstall-ok
 
     def test_bind_alias_of_data_is_blocked_before_service_stop(self):
         self.command[1:1] = ["--ro-bind", self.data / "server", "/published"]
+        # The mount preflight now runs before the first managed unit query.
+        calls = self.root / "calls"
+        calls.touch()
         self.uninstall("--remove-data", expected=66)
-        self.assertNotIn("stop ", (self.root / "calls").read_text())
+        self.assertNotIn("stop ", calls.read_text())
         self.assertTrue(self.database.is_file())
 
     def test_guardian_evidence_refusal_blocks_before_service_stop(self):
@@ -443,7 +446,7 @@ echo guardian-uninstall-ok
         self.assertNotIn("stop ", (self.root / "calls").read_text())
         self.assertFalse(self.receipt.exists())
 
-    def test_smb_without_complete_ownership_stops_before_any_unit(self):
+    def test_smb_without_explicit_ledger_confirmation_stops_before_any_unit(self):
         self.uninstall("--remove-components", "smb", expected=66)
         self.uninstall("--remove-data", "--remove-components", "frp,smb", expected=66)
         self.assertNotIn("stop ", (self.root / "calls").read_text() if (self.root / "calls").exists() else "")

@@ -71,11 +71,12 @@ remaining_revision=
 # Independent of the installation and Helper: the last check runs after program removal.
 # Only static, root-controlled Samba disk definitions can establish disjoint paths.
 samba_scope() {
-  python3 -I - "$INSTALL_ROOT" "$DATA_ROOT" "$REMOVE_DATA" "$KEEP_GUARDIAN" <<'SAMBA'
+  python3 -I - "$INSTALL_ROOT" "$DATA_ROOT" "$REMOVE_DATA" "$KEEP_GUARDIAN" "$REMOVE_COMPONENTS" revision <<'SAMBA'
 import hashlib, json, os, re, stat, subprocess, sys
-program, data, purge, keep = sys.argv[1:]
+program, data, purge, keep, selected, report = sys.argv[1:]
+cleanup = "smb" in selected.split(",")
 roots = [program, "/usr/local/lib/relaxkonos", "/etc/relaxkonos"]
-if purge == "true":
+if purge == "true" or cleanup:
     roots.append(data)
 elif keep == "false":
     roots.append(data + "/guardian/program")
@@ -119,6 +120,8 @@ def inspect(entry):
         nonlocal section
         verify(len(stamps) < 32 and path not in stamps)
         raw, stamps[path] = read_config(path)
+        if cleanup:
+            verify(b"relaxkonos smb managed include" not in raw.lower())
         for text in raw.decode("utf-8-sig").split("\n"):
             line = text.strip(" \t\r")
             verify(not line.endswith("\\") and not re.search(r"[\x00-\x08\x0a-\x1f]", line))
@@ -307,10 +310,29 @@ def service_view(unit, stamps, shares, users):
 
 def snapshot():
     instance = service()
+    users = "/var/lib/samba/usershares"
+    if cleanup:
+        # Linux has no creator of managed shares. Never infer ownership from
+        # a dedicated include, even if it is detached from the active graph.
+        reserved = ["/etc/samba/relaxkonos.conf"]
+        if not instance:
+            # A dangling parent link must not look like an absent configuration.
+            for parent in ("/etc", "/etc/samba", "/var", "/var/lib", "/var/lib/samba"):
+                try:
+                    meta = os.lstat(parent)
+                except FileNotFoundError:
+                    continue
+                verify(stat.S_ISDIR(meta.st_mode) and not meta.st_uid and not meta.st_mode & 0o022)
+            reserved.extend(["/etc/samba/smb.conf", users])
+        for path in reserved:
+            try:
+                os.lstat(path)
+            except FileNotFoundError:
+                continue
+            raise ValueError()
     if not instance:
         return None
     entry, unit = instance
-    users = "/var/lib/samba/usershares"
     def check_usershares():
         if os.path.lexists(users):
             verify(not os.path.islink(users) and not os.listdir(users))
@@ -335,7 +357,67 @@ def snapshot():
     return unit, stamps, shares, view
 
 try:
-    print(hashlib.sha256(json.dumps(snapshot(), sort_keys=True).encode()).hexdigest())
+    native = snapshot()
+    targets = [program, "/usr/local/lib/relaxkonos", data + "/guardian"]
+    if purge == "true" or cleanup:
+        targets.append(data)
+    # Inspect both mount destinations and sources. A bind outside the removed
+    # tree can expose the very same directory under a different share path.
+    def check_mount_scope(lines, roots, verify):
+        def inside(child, parent):
+            return child == parent or child.startswith(parent.rstrip("/") + "/")
+        def decode(value):
+            path = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), value)
+            verify(path.startswith("/") and not path.startswith("//") and os.path.normpath(path) == path)
+            return path
+        table = []
+        for line in lines:
+            fields = line.split()
+            verify(len(fields) >= 10 and "-" in fields[6:] and re.fullmatch(r"\d+:\d+", fields[2]))
+            # nsfs names an in-kernel namespace rather than a directory. Its
+            # destination is still a mount and must participate in the target check.
+            separator = fields.index("-", 6)
+            verify(separator + 3 < len(fields))
+            namespace = fields[separator + 1] == "nsfs" and re.fullmatch(r"[a-z]+:\[[0-9]+\]", fields[3])
+            # systemd-nspawn binds unlinked tmpfs files over proc entries.
+            # Preserve that uncertainty for the whole device and the destination.
+            origin = fields[3]
+            if fields[separator + 1] == "tmpfs" and origin.endswith("//deleted"):
+                source = decode(origin[:-len("//deleted")]) + "//deleted"
+            else:
+                source = None if namespace else decode(origin)
+            table.append((fields[2], source, decode(fields[4])))
+        verify(any(point == "/" for _, _, point in table))
+        for target in roots:
+            verify(target.startswith("/") and target != "/" and os.path.normpath(target) == target)
+            verify(not any(inside(point, target) for _, _, point in table))
+            parents = [row for row in table if inside(target, row[2])]
+            device, source, point = max(parents, key=lambda row: len(row[2]))
+            verify(sum(row[2] == point for row in parents) == 1)
+            verify(source is not None and not any(other == device and origin is not None and origin.endswith("//deleted")
+                                                  for other, origin, _ in table))
+            physical = os.path.join(source, os.path.relpath(target, point))
+            for other, origin, destination in table:
+                if origin is None or device != other or inside(target, destination):
+                    continue
+                verify(not inside(origin, physical) and not inside(physical, origin))
+    def guard_mount(ok):
+        if not ok:
+            sys.exit("Unresolved transaction, workload, mount or retained component dependency.")
+    with open("/proc/self/mountinfo", encoding="utf-8") as mounts:
+        check_mount_scope(mounts, targets, guard_mount)
+    revision = hashlib.sha256(json.dumps(native, sort_keys=True).encode()).hexdigest()
+    if report == "references":
+        verify(cleanup and os.path.realpath(data, strict=True) == data)
+        rows = [] if not native else [
+            dict(Identity=key, Snapshot=revision, Path=item[0], PhysicalPath=item[1])
+            for key, item in sorted(native[2].items())]
+        payload = json.dumps(dict(Revision=revision, PhysicalDataRoot=data, Items=rows), ensure_ascii=True)
+        verify(len(payload) <= 1048576)
+        print(payload)
+    else:
+        verify(report == "revision")
+        print(revision)
 except (OSError, ValueError, KeyError, subprocess.SubprocessError, UnboundLocalError):
     sys.exit("deployment.smb_references_unknown")
 SAMBA
@@ -434,9 +516,6 @@ try:
         return hashlib.sha256(json.dumps([keys[n] for n in ("Jwt__Secret","Observability__InstanceId","Observability__AuditHmacKey")]).encode()).hexdigest()
     recovery_identity = identity_digest("/etc/relaxkonos/server.env" if installed else deployment+"/server.env")
     require(re.fullmatch(r"rki-[0-9a-f]{32}", record["installationId"]) and (not expected or expected == record["installationId"]))
-    # The installed maintenance host has no complete SMB ownership and physical
-    # reference provider. Do not stop any unit for a cleanup it cannot verify.
-    require("smb" not in selected.split(","), "deployment.smb_references_unknown", 66)
     version = record["version"]
     require(re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z._-]{0,63}", version))
     if installed:
@@ -637,7 +716,6 @@ try:
                                    cwd="/", env={"PATH":"/usr/bin:/bin"}, stdin=subprocess.DEVNULL,
                                    capture_output=True, timeout=15)
             guard(check.returncode == 0 and check.stdout == b"guardian-uninstall-ok\n")
-    targets = [program, "/usr/local/lib/relaxkonos", guardian]
     if installed and (selected or purge == "true"):
         import pwd
         account = subprocess.check_output(["systemctl","show","relaxkonos-server.service","-p","User","--value"],
@@ -664,10 +742,11 @@ try:
                                 cwd="/", env={"PATH":"/usr/bin:/bin", "DOTNET_ENVIRONMENT":"Production", **module_env},
                                 user=owner.pw_uid, group=owner.pw_gid, extra_groups=[] if owner.pw_uid else None,
                                 capture_output=True, timeout=20)
-        require(result.returncode == 0 and result.stdout.strip() == b"component-check-ok",
+        # Require positive ledger verification from the installed maintenance host.
+        token = b"component-check-ok smb-ledgers-empty" if "smb" in selected.split(",") else b"component-check-ok"
+        require(result.returncode == 0 and result.stdout.strip() == token,
                 "Module recovery, unreadable state or retained runtime files prevent component cleanup.", 66)
     if purge == "true":
-        targets.append(data)
         if installed:
             result = subprocess.run([active+"/server/RelaxKonOS.Server", "check-data-purge", data+"/server"],
                                     cwd="/", env={"PATH":"/usr/bin:/bin"}, user=owner.pw_uid, group=owner.pw_gid,
@@ -717,48 +796,6 @@ try:
                     except OSError:
                         guard(False)
                     guard(candidate != base + "/" + child and stat.S_ISDIR(info.st_mode))
-    # Inspect both mount destinations and sources. A bind outside the removed
-    # tree can expose the very same directory under a different share path.
-    def check_mount_scope(lines, roots, verify):
-        def inside(child, parent):
-            return child == parent or child.startswith(parent.rstrip("/") + "/")
-        def decode(value):
-            path = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), value)
-            verify(path.startswith("/") and not path.startswith("//") and os.path.normpath(path) == path)
-            return path
-        table = []
-        for line in lines:
-            fields = line.split()
-            verify(len(fields) >= 10 and "-" in fields[6:] and re.fullmatch(r"\d+:\d+", fields[2]))
-            # nsfs names an in-kernel namespace rather than a directory. Its
-            # destination is still a mount and must participate in the target check.
-            separator = fields.index("-", 6)
-            verify(separator + 3 < len(fields))
-            namespace = fields[separator + 1] == "nsfs" and re.fullmatch(r"[a-z]+:\[[0-9]+\]", fields[3])
-            # systemd-nspawn binds unlinked tmpfs files over proc entries.
-            # Preserve that uncertainty for the whole device and the destination.
-            origin = fields[3]
-            if fields[separator + 1] == "tmpfs" and origin.endswith("//deleted"):
-                source = decode(origin[:-len("//deleted")]) + "//deleted"
-            else:
-                source = None if namespace else decode(origin)
-            table.append((fields[2], source, decode(fields[4])))
-        verify(any(point == "/" for _, _, point in table))
-        for target in roots:
-            verify(target.startswith("/") and target != "/" and os.path.normpath(target) == target)
-            verify(not any(inside(point, target) for _, _, point in table))
-            parents = [row for row in table if inside(target, row[2])]
-            device, source, point = max(parents, key=lambda row: len(row[2]))
-            verify(sum(row[2] == point for row in parents) == 1)
-            verify(source is not None and not any(other == device and origin is not None and origin.endswith("//deleted")
-                                                  for other, origin, _ in table))
-            physical = os.path.join(source, os.path.relpath(target, point))
-            for other, origin, destination in table:
-                if origin is None or device != other or inside(target, destination):
-                    continue
-                verify(not inside(origin, physical) and not inside(physical, origin))
-    with open("/proc/self/mountinfo", encoding="utf-8") as mounts:
-        check_mount_scope(mounts, targets, guard)
     guard(observed == revision())
     print(observed, platform, remaining)
     if phase == "detach" and keep == "true" and not os.path.lexists(marker):
@@ -776,6 +813,7 @@ except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError):
     sys.exit(fail("Installation or retained resource state is unreadable.", 65))
 PY
   ) || return $?
+  check_samba_scope || return 66
   [[ $observed =~ ^[0-9a-f]{64}\ [0-9a-f]{64}\ [0-9a-f]{64}$ ]] || return 66
   if [[ -z $removal_revision ]]; then
     read -r removal_revision platform_revision remaining_revision <<< "$observed"
@@ -801,6 +839,7 @@ cleanup_selected_components() {
       echo "Could not stop $unit; preserving installation and data." >&2; exit 70
     fi
   done
+  check_samba_scope || exit 66
   cleanup_server="$INSTALL_ROOT/current/server/RelaxKonOS.Server"
   [[ -x "$cleanup_server" ]] || { echo 'Managed component cleanup requires the installed Server executable; data was preserved.' >&2; exit 70; }
   maintenance_output=$(

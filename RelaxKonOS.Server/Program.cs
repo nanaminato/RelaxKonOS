@@ -104,7 +104,8 @@ if (removal is { InspectOnly: true })
 {
     if (ModuleManagementStore.CanCleanComponents(builder.Configuration, builder.Environment.ContentRootPath) &&
         ManagedComponentCleanup.CanBegin(removal, new ProxyPlatformPaths(builder.Configuration)))
-        Console.WriteLine("component-check-ok");
+        Console.WriteLine(OperatingSystem.IsLinux() && removal.Components.Split(',').Contains("smb", StringComparer.Ordinal)
+            ? "component-check-ok smb-ledgers-empty" : "component-check-ok");
     else Environment.ExitCode = 66;
     return;
 }
@@ -182,6 +183,9 @@ try
     builder.Services.AddSingleton(serverModuleContext);
     startupStage = "configuration";
     serverModules.ConfigureServices(builder, serverModuleContext, moduleManagement.EffectivePolicies);
+
+    if (OperatingSystem.IsLinux() && removal is not null && removal.Components.Split(',').Contains("smb", StringComparer.Ordinal))
+        builder.Services.AddTransient<ISmbCleanupInspection>(_ => new LinuxSmbCleanupInspection(removal.DataRoot));
 
     startupStage = "build";
     var app = builder.Build();

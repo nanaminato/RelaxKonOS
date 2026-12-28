@@ -74,6 +74,8 @@ public static class ManagedComponentCleanup
     /// report the remaining footprint; it never deletes ledger-owned bytes or claims a clean removal.
     /// </summary>
     internal static bool CanBegin(ComponentRemovalCommand command, IProxyPlatformPaths paths) =>
+        (!OperatingSystem.IsLinux() || !command.Components.Split(',').Contains("smb", StringComparer.Ordinal) ||
+            LinuxSmbCleanupInspection.LedgersEmpty(command.DataRoot)) &&
         (!command.Components.Split(',').Contains("frp", StringComparer.Ordinal) || FrpcSettled(command.DataRoot)) &&
         (!command.Components.Split(',').Contains("mihomo", StringComparer.Ordinal) || CheckMihomo(command.DataRoot, paths) == null);
 

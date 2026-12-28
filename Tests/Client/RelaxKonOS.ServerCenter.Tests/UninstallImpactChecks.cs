@@ -46,7 +46,7 @@ internal static class UninstallImpactChecks
              new(ResourceKind.Certificate, Path("/var/lib/relaxkonos/cert"), ResourceKind.Site, UsePhase.Reload),
              new(ResourceKind.Job, Path("/srv/tasks"), null, UsePhase.Schedule, PlatformExecutor: true)],
             "4A3E5E605A33842BCE055A8C4CFDC167AA6E02CA5EE062F7E1F51A402365453C",
-            "FD07DFE1BCAAB6A83E58CD1EDA0D97EC88A2255EC58AF1E7C99F05E329E62352",
+            "19001CAF3700FF4A3694FB8C45E0D3A05785E13DF446F19077827E1A0325742B",
             EngineSource.Installed, Finding.Present, Finding.Present, Finding.Present, Finding.Absent, Finding.Present,
             ReferenceInventoryComplete: true, DataShareConflict: Finding.Absent, CleanupPending: Finding.Absent, GuardianWorkloads: Finding.Absent, GuardianScriptsBusy: Finding.Absent, DataBlocked: Finding.Absent, NestedMihomo: Finding.Absent,
             ProxyServerRegistered: Finding.Absent, OfflineJobBlocked: Finding.Absent);
@@ -219,8 +219,7 @@ internal static class UninstallImpactChecks
             var dataConflict = Evaluate(sample with { DataShareConflict = Finding.Present }, purge);
             Check((dataConflict.Steps.First().Failure == Failure.ShareConflict) == purge);
             var explicitSmb = Evaluate(sample with { DataShareConflict = Finding.Present }, purge, Removal.Smb);
-            Check(explicitSmb.Steps.First().Failure == (purge || sample.Mode == ServerInstallMode.WindowsSystem
-                ? Failure.ShareConflict : Failure.ShareReferencesUnknown));
+            Check(explicitSmb.Steps.First().Failure == Failure.ShareConflict);
             var dataUnknown = Evaluate(sample with { DataShareConflict = Finding.Unknown }, purge);
             Check(dataUnknown.Issues.Any(i => i.Code == "uninstall.share.unknown") == purge);
             var conflict = Evaluate(sample with { ProgramShareConflict = Finding.Present }, purge);
@@ -230,10 +229,14 @@ internal static class UninstallImpactChecks
                 .Issues.Any(i => i.Code == "uninstall.share.unknown"));
             foreach (var personalMode in new[] { user, windows })
                 Check(!Evaluate(personalMode with { ProgramShareConflict = Finding.Unknown }, purge).Issues.Any(i => i.Code == "uninstall.share.unknown"));
-            var blocked = Evaluate(sample, purge, Removal.All);
-            Check(blocked.Disposition == Disposition.ExpectedRefusal &&
-                  blocked.Steps.First() is { Action: ActionStep.Preflight, Failure: Failure.ShareReferencesUnknown } &&
-                  blocked.Steps.Single(s => s.Action == ActionStep.StopPlatform).Reach == Reach.Blocked);
+            var scoped = Evaluate(sample, purge, Removal.Smb);
+            if (sample.Mode == ServerInstallMode.WindowsSystem)
+                Check(scoped.Disposition == Disposition.ExpectedRefusal &&
+                      scoped.Steps.First() is { Action: ActionStep.Preflight, Failure: Failure.ShareReferencesUnknown } &&
+                      scoped.Steps.Single(s => s.Action == ActionStep.StopPlatform).Reach == Reach.Blocked);
+            else
+                Check(scoped.Disposition == Disposition.Indeterminate && scoped.Steps.First().Failure == Failure.None &&
+                      scoped.Issues.Any(i => i.Code == "uninstall.share.unknown"));
             Check(Evaluate(sample with { EngineHash = null }, purge, Removal.Smb).Disposition == Disposition.Indeterminate);
             Check(Evaluate(windows, purge, Removal.Smb).Steps.Single(s => s.Action == ActionStep.Smb).Reach == Reach.Skipped);
         }

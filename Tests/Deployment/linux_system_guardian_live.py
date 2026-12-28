@@ -479,11 +479,17 @@ for args in ([], ['--maintenance=check-component-state'], selection, [*selection
     assert result.returncode == 64 and not receipt_path.exists() and not outside.exists(), result.returncode
     assert pid('server') == core and pid('guardian') == agent
 print('PASS ambient, omitted, empty, malformed and repeated cleanup selections rejected before host startup')
+# An orphan dedicated include cannot establish that its definitions are ours.
+reserved = Path('/etc/samba/relaxkonos.conf')
+reserved.parent.mkdir(exist_ok=True)
+with reserved.open('x') as stream:
+    stream.write('[Orphan]\npath = /srv/private\n')
 for flags in [('--remove-components', 'smb'), ('--remove-data', '--remove-components', 'frp,smb')]:
     remove(*flags, expect=66)
     assert pid('server') == core and pid('guardian') == agent
     assert not marker.exists() and not receipt_path.exists()
     assert subprocess.run(['systemctl', 'is-active', '--quiet', 'relaxkonos-subscription-refresh.timer']).returncode == 0
+reserved.unlink()
 print('PASS unverifiable SMB retain and purge rejected before stop, detach or cleanup')
 certificates = data/'server/managed-certificates'
 assert certificates.is_dir() and not any(certificates.iterdir())

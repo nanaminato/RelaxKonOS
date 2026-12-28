@@ -13,7 +13,7 @@ INCLUDE = "/etc/samba/external.conf"
 PROGRAM = "/opt/relaxkonos"
 DATA = "/var/lib/relaxkonos"
 SCRIPT = (Path(__file__).resolve().parents[2] / "deployment/bootstrap/uninstall-relaxkonos.sh").read_text(encoding="utf-8")
-SOURCE = SCRIPT.split("<<'SAMBA'\n", 1)[1].split("\ntry:\n    print(hashlib.sha256(json.dumps(snapshot()", 1)[0]
+SOURCE = SCRIPT.split("<<'SAMBA'\n", 1)[1].split("\ntry:\n    native = snapshot()", 1)[0]
 
 
 class SambaRemoval(unittest.TestCase):
@@ -22,7 +22,7 @@ class SambaRemoval(unittest.TestCase):
 
     def load(self, purge, keep):
         ns = self.ns = {}
-        with patch.object(sys, "argv", ["-", PROGRAM, DATA, purge, keep]):
+        with patch.object(sys, "argv", ["-", PROGRAM, DATA, purge, keep, "", "revision"]):
             exec(SOURCE, ns)
         self.config = {ENTRY: "[global]\ninclude = " + INCLUDE,
                        INCLUDE: "[External$]\nbrowseable=no\ndirectory=/srv/team"}
@@ -90,6 +90,35 @@ class SambaRemoval(unittest.TestCase):
         self.native += "[late]\n\tpath = " + DATA + "\n"
         with self.assertRaises(SystemExit):
             snapshot()
+
+    def test_explicit_component_requires_no_reserved_source_and_checks_retained_data(self):
+        self.ns["cleanup"] = True
+        system = self.ns["os"]
+        def absent(path):
+            raise FileNotFoundError()
+        system.lstat = absent
+        self.ns["snapshot"]()
+        system.lstat = lambda _: object()
+        with self.assertRaises(ValueError):
+            self.ns["snapshot"]()
+        system.lstat = absent
+        self.config[INCLUDE] += "\n# RelaxKonOS SMB managed include - do not edit"
+        with self.assertRaises(ValueError):
+            self.ns["snapshot"]()
+        with patch.object(sys, "argv", ["-", PROGRAM, DATA, "false", "false", "smb,mihomo", "revision"]):
+            exec(SOURCE, self.ns)
+        self.assertIn(DATA, self.ns["roots"])
+
+    def test_no_service_cannot_hide_dangling_configuration_parent(self):
+        self.ns["cleanup"] = True
+        self.ns["service"] = lambda: None
+        def lookup(path):
+            if path == "/etc/samba":
+                return SimpleNamespace(st_mode=0o120777, st_uid=0)
+            raise FileNotFoundError()
+        self.ns["os"].lstat = lookup
+        with self.assertRaises(ValueError):
+            self.ns["snapshot"]()
 
     def test_service_mount_projection(self):
         project = self.ns["mount_view"]

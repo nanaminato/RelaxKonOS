@@ -156,6 +156,30 @@ internal static class PurgeSafety
         return true;
     }
 
+    // Linux cannot create owned SMB definitions. Imported Windows ownership or
+    // security receipts and unfinished share operations invalidate an empty plan.
+    internal static bool LinuxSmbSettled(string path)
+    {
+        if (!HasDatabase(path)) return false;
+        using var db = Open(path);
+        using var snapshot = db.BeginTransaction(deferred: true);
+        using var check = db.CreateCommand();
+        check.Transaction = snapshot;
+        var tables = ReadTables(check);
+        string[] required = ["smb_share_operations", "smb_windows_ownership_ledger", "smb_windows_server_security_ledger"];
+        if (SchemaVersion(check, tables) != 42 || required.Any(n => tables.GetValueOrDefault(n) != n)) return false;
+        check.CommandText = """
+            SELECT NOT EXISTS (SELECT operation_id, owner_hash, target_hash, generation, protected_record
+                               FROM smb_share_operations WHERE typeof(pending) <> 'integer' OR pending <> 0)
+               AND NOT EXISTS (SELECT share_id, share_name, path_hash, snapshot_hash, reconciliation_required,
+                                      updated_at, creation_operation, creation_snapshot, pending_operation, normalized_name
+                               FROM smb_windows_ownership_ledger)
+               AND NOT EXISTS (SELECT ledger_id, snapshot_hash, reconciliation_required, updated_at
+                               FROM smb_windows_server_security_ledger)
+            """;
+        return check.ExecuteScalar() is 1L;
+    }
+
     internal static bool FrpcSettled(string path, bool allowMissing)
     {
         if (!HasDatabase(path)) return allowMissing;
