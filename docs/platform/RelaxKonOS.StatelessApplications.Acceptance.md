@@ -2,12 +2,12 @@
 
 本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
 
-## 第 308 至 376 轮按安装模式复核
+## 第 308 至 377 轮按安装模式复核
 
 | 模式 | 应用和已验证行为 | 本轮未覆盖 |
 | --- | --- | --- |
-| WindowsSystem | [Core 监听失联、原身份复查和原账号删除后的结案](#windows-guard-376)、[防火墙规则写入、控制台中断恢复与清空留存](#windows-guard-375)、[防火墙应用与服务约束交接](#firewall-identity-371)、[部署器按端口复核防火墙规则](#firewall-receipt-365)。入站代理[存量连接到期](#windows-expiry-stream-308)。原生 Nginx [在线变更](#nginx-live-311)、[回滚](#nginx-rollback-312)、[清空重装](#nginx-live-purge-313)、[更换主进程后核查](#nginx-master-314)和[人工恢复原配置](#nginx-master-316)。[323–325 版启动和 TLS 失败记录](#nginx-preflight-325)。修复后通过 [HTTPS 在线变更和中断核查](#nginx-tls-326)与[未决时清空重装](#nginx-tls-purge-327)。[主备证书切换和证书目录卸载保护](#nginx-windows-350)、[三工作进程及未决时清空重装](#nginx-workers-351)、[无关进程复用旧主进程 PID 时核查证书切换](#nginx-pid-352)。[SMB 隐藏共享冲突和清空后独立访问](#smb-scope-353)、[SMB 目录身份替换与重装后重新发现](#smb-identity-354)、[桌面本机与 SSH 活动共享预览](#smb-preview-355)、[SMB 同名重建后旧评审失效](#smb-generation-356)、[防火墙配置文件与控制权交接](#firewall-profiles-357)、[原生过滤范围与交接后旧目标拒绝](#firewall-ranges-358)、[Windows 防火墙跨端双向交接](#firewall-handoff-359)、[Guardian 未决启动与控制器接管](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362)、[363 运行中交接](#guardian-live-363) | 防火墙物理断网及跨端写入、新主进程本身取得相同 PID 的实机核查、SMB 组件归属清理 |
-| LinuxSystem | [共享接口更新后 UFW 规则与默认策略回归](#windows-guard-375)、[UFW 默认策略跨端接管](#ufw-handoff-374)、[UFW 双栈默认策略与中途恢复](#ufw-defaults-373)、[UFW 独立控制台中断](#ufw-supervisor-372)、[显式 SMB 保留、清空与重装](#samba-ledger-369)、[独立 Samba 实例拦截](#samba-process-368)、[Samba 服务私有挂载与清空](#samba-namespace-367)。[UFW 原生写入与管理连接断开恢复](#ufw-control-366)。事件告警中心与 Docker 的[停止和恢复](#docker-heartbeat-309)、[异常退出及离线恢复](#docker-heartbeat-310)、[全程离线时补报](#docker-heartbeat-315)、[进程暂停和单元冻结](#docker-suspension-361)、[进程可调度时的引擎信息超时](#docker-info-364)、[四类资源清单超时](#docker-inventory-366)。文件服务[单个 Samba 定义授权移除](#samba-remove-317)、[双端交接](#samba-remove-318)、[多共享中单独移除](#samba-remove-319)、[多共享双端复核](#samba-remove-320)、[多文件中的共享定义移除](#samba-remove-321)和[交接复核](#samba-remove-322)。原生 Nginx [主备证书切换与中断恢复](#nginx-tls-linux-328)。事件告警中心[应用部署与 Compose 补报](#terminal-alert-329)、[模块停用隔离](#terminal-alert-330)、[真实镜像部署补报](#deployment-alert-331)。应用部署[中断后的候选容器核对](#deployment-candidate-332)与[首次检查前的同名替换](#deployment-create-333)。[空目录接回带卷和无卷应用](#deployment-volumes-334)、[保留秘密版本与回滚](#deployment-secrets-335)、[恢复后双会话交接](#deployment-handoff-336)、[停用模块后的秘密目录保护](#deployment-purge-336)、[已集成的 Nginx 站点接回](#deployment-site-338)、[无站点部署复验](#deployment-mounts-338)、[请求执行期间交接](#deployment-control-339)、[定义写入后断连](#deployment-disconnect-340)、[提交后强停 Core](#deployment-atomic-341)、[整批秘密的两次强停](#deployment-publication-342)、[普通应用删除中断](#deployment-removal-343)、[Nginx 站点解绑](#deployment-site-removal-344)、[网站发布冲突和重放](#website-draft-345)、[部署切换与回滚](#deployment-switch-346)、[回滚后接回原容器与草稿](#deployment-switch-347)、[双域名 HTTPS 切换和恢复](#deployment-tls-348)、[证书目录清空保护](#certificate-purge-349)、[Guardian 隔离启动与异常恢复](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362) | 同一停机窗口内多次故障的完整重建、非空的受管 SMB 定义移除 |
+| WindowsSystem | [防火墙跨端写入与超时后核验](#windows-guard-377)、[Core 监听失联、原身份复查和原账号删除后的结案](#windows-guard-376)、[防火墙规则写入、控制台中断恢复与清空留存](#windows-guard-375)、[防火墙应用与服务约束交接](#firewall-identity-371)、[部署器按端口复核防火墙规则](#firewall-receipt-365)。入站代理[存量连接到期](#windows-expiry-stream-308)。原生 Nginx [在线变更](#nginx-live-311)、[回滚](#nginx-rollback-312)、[清空重装](#nginx-live-purge-313)、[更换主进程后核查](#nginx-master-314)和[人工恢复原配置](#nginx-master-316)。[323–325 版启动和 TLS 失败记录](#nginx-preflight-325)。修复后通过 [HTTPS 在线变更和中断核查](#nginx-tls-326)与[未决时清空重装](#nginx-tls-purge-327)。[主备证书切换和证书目录卸载保护](#nginx-windows-350)、[三工作进程及未决时清空重装](#nginx-workers-351)、[无关进程复用旧主进程 PID 时核查证书切换](#nginx-pid-352)。[SMB 隐藏共享冲突和清空后独立访问](#smb-scope-353)、[SMB 目录身份替换与重装后重新发现](#smb-identity-354)、[桌面本机与 SSH 活动共享预览](#smb-preview-355)、[SMB 同名重建后旧评审失效](#smb-generation-356)、[防火墙配置文件与控制权交接](#firewall-profiles-357)、[原生过滤范围与交接后旧目标拒绝](#firewall-ranges-358)、[Windows 防火墙跨端双向交接](#firewall-handoff-359)、[Guardian 未决启动与控制器接管](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362)、[363 运行中交接](#guardian-live-363) | 防火墙物理断网及实体移动端写入、新主进程本身取得相同 PID 的实机核查、SMB 组件归属清理 |
+| LinuxSystem | [377 版 UFW 中断与台账复验](#windows-guard-377)、[共享接口更新后 UFW 规则与默认策略回归](#windows-guard-375)、[UFW 默认策略跨端接管](#ufw-handoff-374)、[UFW 双栈默认策略与中途恢复](#ufw-defaults-373)、[UFW 独立控制台中断](#ufw-supervisor-372)、[显式 SMB 保留、清空与重装](#samba-ledger-369)、[独立 Samba 实例拦截](#samba-process-368)、[Samba 服务私有挂载与清空](#samba-namespace-367)。[UFW 原生写入与管理连接断开恢复](#ufw-control-366)。事件告警中心与 Docker 的[停止和恢复](#docker-heartbeat-309)、[异常退出及离线恢复](#docker-heartbeat-310)、[全程离线时补报](#docker-heartbeat-315)、[进程暂停和单元冻结](#docker-suspension-361)、[进程可调度时的引擎信息超时](#docker-info-364)、[四类资源清单超时](#docker-inventory-366)。文件服务[单个 Samba 定义授权移除](#samba-remove-317)、[双端交接](#samba-remove-318)、[多共享中单独移除](#samba-remove-319)、[多共享双端复核](#samba-remove-320)、[多文件中的共享定义移除](#samba-remove-321)和[交接复核](#samba-remove-322)。原生 Nginx [主备证书切换与中断恢复](#nginx-tls-linux-328)。事件告警中心[应用部署与 Compose 补报](#terminal-alert-329)、[模块停用隔离](#terminal-alert-330)、[真实镜像部署补报](#deployment-alert-331)。应用部署[中断后的候选容器核对](#deployment-candidate-332)与[首次检查前的同名替换](#deployment-create-333)。[空目录接回带卷和无卷应用](#deployment-volumes-334)、[保留秘密版本与回滚](#deployment-secrets-335)、[恢复后双会话交接](#deployment-handoff-336)、[停用模块后的秘密目录保护](#deployment-purge-336)、[已集成的 Nginx 站点接回](#deployment-site-338)、[无站点部署复验](#deployment-mounts-338)、[请求执行期间交接](#deployment-control-339)、[定义写入后断连](#deployment-disconnect-340)、[提交后强停 Core](#deployment-atomic-341)、[整批秘密的两次强停](#deployment-publication-342)、[普通应用删除中断](#deployment-removal-343)、[Nginx 站点解绑](#deployment-site-removal-344)、[网站发布冲突和重放](#website-draft-345)、[部署切换与回滚](#deployment-switch-346)、[回滚后接回原容器与草稿](#deployment-switch-347)、[双域名 HTTPS 切换和恢复](#deployment-tls-348)、[证书目录清空保护](#certificate-purge-349)、[Guardian 隔离启动与异常恢复](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362) | 同一停机窗口内多次故障的完整重建、非空的受管 SMB 定义移除 |
 | WindowsUser | 本轮未执行 | 仍需在非管理员桌面确认专属 Helper 的 UAC |
 | LinuxUser | [异常待启动记录与恢复](#guardian-user-370)、[Guardian 独立运行、业务加密恢复与卸载，浏览器和注册表交接](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362) | 未验证整机断电或台账与锁文件一起回滚 |
 
@@ -17,7 +17,7 @@
 | --- | --- | --- | --- |
 | LinuxSystem | Ubuntu 26.04，Linux x64 06、50、53、55、56、58、59、62、64、65、76、77、79、80、83、84、86、88、89、90、91、92、93、95、96、98、99、100、106、107、108、111、113、117、118、120、122、124、125、126、127、128、129、130、131、132、133、134、135、136、138、139、143、146、148、150、181、193、196、197、200、217、221、222、223、224、225、226、228、229、230、231、232（含隔离验收）、239、241、242、243、[360（隔离启动）](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362) | 243 版经隔离系统启动验证已恢复订阅的档案引用及重启后保护。 242 版验证[清空阻断项](#242-版清空阻断项)中的模块和部署目录。 241 版隔离验证书签评审的控制权交接与并发确认。239 版独立代理配置、运行中操作、TUN 暂存与发布文件逐项阻止清空。232 版隔离回归主备证书切换及三种中断。231 版验证主备证书切换、桌面与 Android 模拟器交接及三种中断核对。230 版验证自定义部署目录跨配置保留。229 版隔离验证证书续期双向交接、断点恢复和密钥恢复。228 版隔离验证 PostgreSQL 备份双向交接与强停后结案。217 至 221、221 至 222、222 至 223、223 至 224、224 至 225、225 至 226、226 至 228、228 至 229、229 至 230、230 至 231 原位升级通过，身份不变，独立服务连续。226 版隔离启动核对订阅及部署目录保留和 Guardian 接回。200 版核对清空前残留草稿及删除途中两次范围变化，重装保留身份。已清空 p5accept，三次重装健康。核对错误 ID、保留依赖 Guardian、嵌套组件及未决事务均在停服前拒绝。保留重装四项身份值一致，清空重装四项均改变。第三方服务状态及主进程连续 | 宿主未选第三方组件。44 版在私有 systemd 中选择移除 FRP 并核对保留与重试，未重启整机 |
 | LinuxUser | Ubuntu 26.04，Linux x64 02 至 05、08 至 15、53、55、62、65、77、84、93、95、99、107、121、122、127、128、132、135、148、150、178、195、200、201、224、225、226、230、231、239、241、242、243、[360](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362) | 243 版验证代理模式拒绝与订阅、档案两项保留。 242 版验证[清空阻断项](#242-版清空阻断项)中的模块和书签。 241 版通过书签集合独立评审、保留重装、清空后加密恢复及跨机发送。239 版独立代理配置、运行中操作、TUN 暂存与发布文件逐项阻止清空。231 版保留和清空重装前后，七条 Nginx 请求均被安装模式拒绝。230 版自定义部署目录阻止清空。226 版核对无待处理草稿的订阅及部署目录保留。225 版验证 Registry 交接与条件写，224 版已验证书签保留、明确删除、清空后加密恢复与会话交接。200 版程序已移除后，未决操作和空证书目录替换均阻止数据清空。02 和 15 关闭 Guardian，03 至 05 开启。保留重装沿用身份与密钥，显式清空后重装得到新身份。未确认、嵌套组件、未决事务、保留内置执行器与未交接负载均在停服前拒绝 | 仅支持用户目录内平台卸载，不接管系统组件。14、55、62、77、84、93、107、121、122、127、128、132、135、148 和 150 已验证同版本独立 Guardian 保留与接回。77 版已验拒绝 76 版程序，跨版本交接与整机重启待测 |
-| WindowsSystem | Windows 11 Home VMware，Windows x64 04、14、21、22、24、158、161–163、165–167、168、170–176、182、200、222、224、226、227、229、230、231、232、239、241、242、326、[360](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362)、[363](#guardian-live-363)、[375](#windows-guard-375)、[376](#windows-guard-376) | 376 版原地升级后复核已恢复的未决操作。375 版平台清空后原生拒绝规则与六份执行回执保持原值。[第 327 轮](#nginx-tls-purge-327)验证 326 版未决 HTTPS 站点在清空及重装后保留，旧安装授权隔离。242 版验证[清空阻断项](#242-版清空阻断项)中的模块、书签与订阅组合、代理、隧道及部署目录。 241 版验证真实书签清空前后预检、控制权交接和跨机接收。239 版独立代理配置、运行中操作、TUN 暂存与发布文件逐项阻止清空。232 版独立 Nginx 原生读取和平台清空重装后重新发现通过。231 版原生 Nginx 清单不可用，三条旧接口已退役，普通账户 SMB 拒绝提权，六步清空通过。230 版自定义部署目录切回默认配置并保留重装后阻止清空。229 版停服空扫描、模拟双向交接与清空阻断通过。227 版通过 Windows SMB 服务管道、权限切换与平台清空后的文件读写核对。226 版验证书签与订阅保留重装、单独存在订阅或部署文件时拒绝清空。224 版已验书签保留、3 类卸载中途变更与 Guardian 接回。222 版已验订阅双向交接、策略阻止两种卸载与清空回执。200 版已验晚到未决事务、空证书目录替换、原身份重装和显式组件失败重试。167 版订阅独立运行及真实下载通过。163 版六服务、自动拉起、保留与清空重装通过。两种卸载均可保留独立 Guardian 并在同版本接回 | 24 版验证显式选择 Mihomo 时的拒绝、修复重试与回执。未删除真实第三方组件 |
+| WindowsSystem | Windows 11 Home VMware，Windows x64 04、14、21、22、24、158、161–163、165–167、168、170–176、182、200、222、224、226、227、229、230、231、232、239、241、242、326、[360](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362)、[363](#guardian-live-363)、[375](#windows-guard-375)、[376](#windows-guard-376)、[377](#windows-guard-377) | 376 版原地升级后复核已恢复的未决操作。375 版平台清空后原生拒绝规则与六份执行回执保持原值。[第 327 轮](#nginx-tls-purge-327)验证 326 版未决 HTTPS 站点在清空及重装后保留，旧安装授权隔离。242 版验证[清空阻断项](#242-版清空阻断项)中的模块、书签与订阅组合、代理、隧道及部署目录。 241 版验证真实书签清空前后预检、控制权交接和跨机接收。239 版独立代理配置、运行中操作、TUN 暂存与发布文件逐项阻止清空。232 版独立 Nginx 原生读取和平台清空重装后重新发现通过。231 版原生 Nginx 清单不可用，三条旧接口已退役，普通账户 SMB 拒绝提权，六步清空通过。230 版自定义部署目录切回默认配置并保留重装后阻止清空。229 版停服空扫描、模拟双向交接与清空阻断通过。227 版通过 Windows SMB 服务管道、权限切换与平台清空后的文件读写核对。226 版验证书签与订阅保留重装、单独存在订阅或部署文件时拒绝清空。224 版已验书签保留、3 类卸载中途变更与 Guardian 接回。222 版已验订阅双向交接、策略阻止两种卸载与清空回执。200 版已验晚到未决事务、空证书目录替换、原身份重装和显式组件失败重试。167 版订阅独立运行及真实下载通过。163 版六服务、自动拉起、保留与清空重装通过。两种卸载均可保留独立 Guardian 并在同版本接回 | 24 版验证显式选择 Mihomo 时的拒绝、修复重试与回执。未删除真实第三方组件 |
 | WindowsUser | 同一虚拟机，全新普通权限交互会话，Windows x64 04 | 用户确认专属 Helper 的 UAC。启动项、服务、健康检查、两项停服前拒绝、保留重装和清空重装通过。此模式不提供 Guardian | 04 版未选第三方组件，200 版新增验收分支尚未在非管理员交互会话复测，未验证跨账号提权 |
 
 04 版两种 Windows 模式各安装三次，比较安装 ID、JWT 密钥、审计实例 ID 和审计 HMAC 密钥。保留后四项一致，显式清空后四项均改变。独立文件内容不变。末次卸载后复核无测试服务、进程、自启动项、程序和数据目录。临时验收任务已注销。
@@ -194,7 +194,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | A | PortForwarding | Windows 客户端通过真实 SSH 将本地回环转发至 Ubuntu 临时回环 HTTPS 服务，指纹核对后收到 204。结束本次 SSH 子进程后列表清空且端口可重新绑定。见 [转发检查](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/PortForwardRuntimeChecks.cs) 的 RK_FORWARD_TEST_DROP_CHILD=1 |
 | B | Git | LinuxUser 未登记工作树子目录解析到真实根，引用回读修订一致。09 创建关联工作树，缺修订 428、旧修订 409、脏工作树拒绝移除、清洁工作树可移除，清空后重新发现原仓库 |
 | B | Docker | [366 版 LinuxSystem](#docker-inventory-366)复核原生资源清单超时，区分 HTTP 状态和清单覆盖。[364 版 LinuxSystem](#docker-info-364)核对真实引擎信息读取超时、调用端断开和读取恢复，服务可用性独立。[361 版 LinuxSystem](#docker-suspension-361)复验暂停与单元冻结导致 API 超时、原进程恢复。[329 版 LinuxSystem](#terminal-alert-329)复验 Compose 部分失败与成功恢复告警。[315 版 LinuxSystem](#docker-heartbeat-315)实测平台停机期间的服务中断与恢复补报。系统版 HTTP 清单为完整，2 个容器、3 个镜像、4 个网络、0 个卷与 CLI 一致，隔离 Compose 渲染通过。LinuxUser 403。07 已通过受审发布及 Core 重启回执查询。17 通过草稿改版与旧路由退役。45 通过四种项目操作及容器原地重启后的失效检查。51 至 55 通过设备接管、独立容器七项操作、重名拒绝、派发中断和引擎确认恢复。56 通过网络完整 ID 核验和私有引擎资源归属检查。58–59 已验证网络删除和创建，64 验证独立卷创建与删除，65 验证镜像删除和中断后同标签替换。83 验证按标签和摘要拉取及中断回查。84 验证仓库缺少清单或镜像层时的拒绝与重新评审。95 验证独立容器创建，99–100 验证无标签镜像导入、导出与恢复，105 验证旧构建路由退役。118 在私有 systemd 验证引擎启停、重启和非专属套接字拒绝。桌面清单、弹窗、回查和取消通过。218 轮 SM-X510 已核对 Ubuntu 217 版真实清单、引擎评审和交接撤权。219 轮同一平板通过外部项目选源、文件变化拒绝与重新评审。220 轮已用固定样本实测平板上传、导入评审与撤权。221 版隔离环境实测容器台账异常同时阻止模块停用与清空。未验系统文件选择器与真实归档往返，未从平板发布外部项目 |
-| B | Firewall | [第 376 轮 WindowsSystem](#windows-guard-376)实测 Core 退出、管理端口超时、原登录失效、独立恢复与重新登录查回执，验证删除账号后按原操作号核对已恢复的操作。[375 版](#windows-guard-375)在 WindowsSystem 实测受限 TCP 入站规则增改删、独立对端探测、控制台退出恢复及平台清空留存，在 LinuxSystem 回归 UFW。[第 374 轮 LinuxSystem](#ufw-handoff-374)桌面 SDK 与 Android 模拟器完成入站和出站默认策略交接，核对原生规则、控制权和回执隔离。[373 版 LinuxSystem](#ufw-defaults-373)复验默认策略两个方向、管理路径失联与分步恢复。[372b 版 LinuxSystem](#ufw-supervisor-372)实测控制台被杀和三个进程同时退出后的规则恢复与复查。[371 版 WindowsSystem](#firewall-identity-371)复验 491 条规则的程序和服务约束、未知否定状态与双向控制权交接。[366 版 LinuxSystem](#ufw-control-366)复验单条 UFW 规则、Core 真实监听断连、双进程退出及独立恢复。[第 365 轮 WindowsSystem](#firewall-receipt-365)验证部署器的共享、释放和中断保护。[第 359 轮 WindowsSystem](#firewall-handoff-359)验证桌面与 Android 模拟器直连同一系统服务，双向交接和旧连接拒绝通过。[358 版 WindowsSystem](#firewall-ranges-358)完整比对规则和五类范围，否定标志未知时保持只读。[357 版 WindowsSystem](#firewall-profiles-357)核对 491 条规则、三个网络配置文件及交接后旧会话撤权，端口与地址证据不完整。LinuxUser 403。系统版 08 原生读取和旧直写路由退役通过。42 版私有 UFW 已验外部重排失效、同条件异动作拒绝、合成管理连接断开及外部恢复。79 版已退役独立状态读取。80 版已拒绝 12 个旧 Helper 指令，97–98 验证回执查询和无执行器时的拒绝。221 版隔离环境实测规则台账异常阻止模块停用与清空。UFW 启停、reject、实体移动端、Windows 跨端写入、物理断网及全局策略待验 |
+| B | Firewall | [377 版 WindowsSystem](#windows-guard-377)桌面 SDK 新增、Android 模拟器更新、桌面接管移除，核对实际 TCP、回执隔离、旧控制权撤销及超时后的原生事件复核。[第 376 轮 WindowsSystem](#windows-guard-376)实测 Core 退出、管理端口超时、原登录失效、独立恢复与重新登录查回执，验证删除账号后按原操作号核对已恢复的操作。[375 版](#windows-guard-375)在 WindowsSystem 实测受限 TCP 入站规则增改删、独立对端探测、控制台退出恢复及平台清空留存，在 LinuxSystem 回归 UFW。[第 374 轮 LinuxSystem](#ufw-handoff-374)桌面 SDK 与 Android 模拟器完成入站和出站默认策略交接，核对原生规则、控制权和回执隔离。[373 版 LinuxSystem](#ufw-defaults-373)复验默认策略两个方向、管理路径失联与分步恢复。[372b 版 LinuxSystem](#ufw-supervisor-372)实测控制台被杀和三个进程同时退出后的规则恢复与复查。[371 版 WindowsSystem](#firewall-identity-371)复验 491 条规则的程序和服务约束、未知否定状态与双向控制权交接。[366 版 LinuxSystem](#ufw-control-366)复验单条 UFW 规则、Core 真实监听断连、双进程退出及独立恢复。[第 365 轮 WindowsSystem](#firewall-receipt-365)验证部署器的共享、释放和中断保护。[第 359 轮 WindowsSystem](#firewall-handoff-359)验证桌面与 Android 模拟器直连同一系统服务，双向交接和旧连接拒绝通过。[358 版 WindowsSystem](#firewall-ranges-358)完整比对规则和五类范围，否定标志未知时保持只读。[357 版 WindowsSystem](#firewall-profiles-357)核对 491 条规则、三个网络配置文件及交接后旧会话撤权，端口与地址证据不完整。LinuxUser 403。系统版 08 原生读取和旧直写路由退役通过。42 版私有 UFW 已验外部重排失效、同条件异动作拒绝、合成管理连接断开及外部恢复。79 版已退役独立状态读取。80 版已拒绝 12 个旧 Helper 指令，97–98 验证回执查询和无执行器时的拒绝。221 版隔离环境实测规则台账异常阻止模块停用与清空。UFW 启停、reject、实体移动端、Windows 物理断网及全局策略待验 |
 | B | Tailscale | 23 版 LinuxSystem 已切换原生状态契约，本机和 2 个对端与 CLI 一致。Windows 独立进程的真实管道读取通过。30 版已切换生产评审，31 版移除旧模块方法并修复回执重开，在 Ubuntu 验证缺独立控制台拒绝与旧请求退役。真实写入和挑战待验 |
 | B | FileServices | [369b 版 LinuxSystem](#samba-ledger-369)显式选择 SMB，核对空归属、保留重装、清空及外部 SMB3 读写。[368 版 LinuxSystem](#samba-process-368)复验同机第二个 smbd 指向平台数据时阻止清空。[367 版 LinuxSystem](#samba-namespace-367)验收服务私有挂载、配置重定向拒绝及平台清空后 SMB3 读写。[356 版 WindowsSystem](#smb-generation-356)核对同名共享重建、旧评审作废和重装后的外部共享。[第 355 轮](#smb-preview-355)覆盖 Windows 系统版共享逻辑路径预览。[354 版 WindowsSystem](#smb-identity-354)验证物理目录替换、权限交接和清空后重新发现。[353 版 WindowsSystem](#smb-scope-353)验证临时和持久隐藏共享阻止卸载，根外独立共享在平台清空后保持可读。系统版 SMB 服务未运行、445 未监听，共享观察为 unavailable，不能判为零共享。39–40 版另在私有 systemd 下通过外部共享备注发布、回执恢复、重载失败补偿和 SMB3 实际读写核对。185 版在相同隔离方式下通过授权读写切换、实际 SMB3 传输及失败补偿。91 版拒绝显式移除 SMB。Windows 11 另通过一次性 Helper 外部备注、共享创建和 ACL 切换实测，194 轮增加了真实 SQLite 台账与托管备注恢复。Windows 系统版另验证了删除范围重叠拒绝与无关共享保留。Linux 系统版 193 已核对静态共享重叠、配置替换拒绝及独立共享清空后读写。227 版验证 Windows 系统服务创建与修改、实际读写、两次登录交接与清空重装后独立共享的重新发现。[317 版](#samba-remove-317)已验 Linux 系统版单共享定义授权移除。[第 318 轮](#samba-remove-318)验证跨端移除与控制权交接。[319 版](#samba-remove-319)核对同文件多共享移除、失败补偿和保留项访问。[第 320 轮](#samba-remove-320)验证双端交接和保留项回读。[321 版](#samba-remove-321)验证多个独立文件中的单项移除，[第 322 轮](#samba-remove-322)复核双端交接。Windows 删除定义与 SMB 组件清理均只验拒绝 |
 | B | WebServers | [352 版 WindowsSystem](#nginx-pid-352)已验无关进程复用原主进程 PID 时的恢复。[351 版 WindowsSystem](#nginx-workers-351)验证三进程 HTTPS 切换、子进程补位、回滚、重启核查及未决时清空重装。[350 版 WindowsSystem](#nginx-windows-350)实测独立 Nginx 在线主备证书切换、错误响应回滚及更换主进程后核查。[348 版 LinuxSystem](#deployment-tls-348)实测两个 HTTPS 站点共用 443 端口，切换和补偿后逐域名核对证书与响应。[346 版 LinuxSystem](#deployment-switch-346)实测同实例两站点共用一次重载，明确失败后补偿。[345 版 LinuxSystem](#website-draft-345)实测站点登记版本漂移时拒绝发布。[344 版 LinuxSystem](#deployment-site-removal-344)实测应用删除时保留相邻路由，撤下唯一根路由后原站点返回 404。35 版 LinuxSystem 已通过 PAM 与 Helper 原生配置读取。私有 systemd 验证未登记站点、越界链接拒绝、外部编辑与重载前后实际流量。37 版通过限定域名发布、重复提交与中断回查。38 版验证旧站点路由退役、受管发布与漂移保护。184 版已测回环端口在线切换与失败恢复。213 版 LinuxSystem 静态 HTTPS 域名和端口变更、SNI 指纹、错误响应回滚通过。215 版 LinuxSystem 完成在线候选、回滚与停服候选的中断核对、同内容文件替换拒绝和独立冲突回执复验。216 版 LinuxSystem 完成桌面与 Android 模拟器双向端口变更、回执读取和旧控制端撤权复验。217 版在上述跨端复验之外通过 LinuxSystem 受管实例八项操作和受管发布的交接撤权检查。安装后刷新旧令牌和注销复验通过。231 版 LinuxSystem 验证原生站点主备证书切换、交接撤权、在线及停服中断核对。LinuxUser 按宿主模式禁用该组接口。232 版 WindowsSystem 验证两个未登记站点、外部改名与重载、停服 SCM 读取及清空后独立 Nginx 保留。[311 版 WindowsSystem](#nginx-live-311)已验停服及在线域名和端口写入、回执中断与清空重装。[第 313 轮](#nginx-live-purge-313)已验在线变更未决时清空平台、重装隔离和接回。[第 316 轮](#nginx-master-316)已验主进程更换后的原配置与候选核查。LinuxSystem 233 版已验受管发布持久回执。[326 版](#nginx-tls-326)实测 WindowsSystem 在线 HTTPS 域名、端口、回滚与中断核查，[第 327 轮](#nginx-tls-purge-327)实测平台清空与重装。[328 版](#nginx-tls-linux-328)复验 LinuxSystem 共用证书校验后的主备切换和中断恢复。外部监听、策略外证书部署和 Windows 新主进程本身复用旧 PID 的实机核查未验 |
@@ -6210,3 +6210,96 @@ Ubuntu 私有 systemd 环境通过 UFW 单条规则增改删、管理监听失�
 | fw376-upgradepending.log | `b69c18cb6a44dd956bd7a3bce941cad0cc3abb3c6f8f3e340699a00286bfa16f` |
 | fw376-windows-firewall-only.log | `58d7a622fb41e508c7f47cc4e26bd1c082aa8b454f8e076479c4b94654246a4c` |
 | fw376-witness.log | `1e2fe74cd483ce367d430a965144bf30d630a4b1f6a56ef7d64b81a12e008ab6` |
+
+<a id="windows-guard-377"></a>
+### 第 377 轮 · Windows 系统版防火墙跨端写入与超时后核验
+
+提交 `0c4bf2386`、`e15507e89`、`26c8ab959`、`fce73d661`。Windows 11 Home 隔离虚拟机，安装号 `rki-f8dd27cf6b5f8deaab49112321766e2c`。沿用[第 376 轮](#windows-guard-376)的发布包首测。涉及 Core 受保护台账与 Helper 独立执行进程，使用正式升级流程更换整套服务，377 版 Windows x64 Server SHA-256 为 `5d1828da230c0dbb4523dfdae8407876e16454f06772c3b1e94546278bb11d07`。升级前后安装号与 HTTPS 证书指纹一致。
+
+#### 首次失败与独立恢复核查 · P3
+
+- 376 版桌面创建操作 `863f3f72-e96e-464d-9155-e5ce68680594` 超时，桌面退出码 152，未取得 Verified。控制台报告 TimeoutException。Windows 事件 2097、2052 表明专用规则 `e5f809dea6f241078397aa186817679e` 被创建和移除，事件记录号分别是 1767、1772。原生回执为 Unknown，Core 为 pending=1、generation=2。无法据此判断由哪个进程移除，首次写入未通过。
+- 独立执行进程改为持锁等到系统命令真实退出，避免命令仍可能提交时提前解除保护。增加仅限新建后已移除的[原生事件复核](../applications/RelaxKonOS.Firewall.md#新建规则超时后核验原生移除事件)。未直接修改数据库或重写原生回执。首次升级时解包参数指向错误文件，二次检查阻止使用已存在目录。核对空目录、重解析点和正确包哈希后升级通过，六项服务运行。
+- 377 版按原操作号复核，缺少独立控制台时仍为 pending=1、generation=2。使用 [验收驱动](../../Tests/Server/windows_firewall_guard.py) 的 `--witness-restored-rule <规则 GUID> --verify-removal <操作号>`，再以同一操作号触发受限主机核查。原生记录、受保护派发时间、事件顺序、写前修订及三项探测通过。放行与管理端口连通，拒绝与目标端口超时，台账变为 pending=0、generation=4。原生 Unknown 回执 SHA-256 与首次失败时相同。
+
+#### 客户端与原生状态 · P1、P3
+
+桌面验收程序集 SHA-256 为 `d28e1669586e0b2de3ae8763da68ff82a8085e3d74a613e96c1e8f1e657609f2`。Android 使用独立调试包和插桩包，摘要见 `fw377-smallapk.log`。以较小内存参数重启后模拟器实际将内存调整为 4096 MB。首次重跑约束测试时插桩进程崩溃，单独重跑同一测试通过。启用 `RK_FIREWALL_SLOW_APPLY=1` 后，Android HTTP 测试延迟首个规则提交响应 21 秒，验证操作号与单次提交、查询顺序。
+
+使用 `--clients emulator-5582`、[桌面 SDK 验收程序](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/FirewallHandoffChecks.cs)和 [Android 应用服务层测试](../../Client/RelaxKonOS.Client.Android/app/src/androidTest/java/app/relaxkonos/mobile/ui/manage/firewall/WindowsFirewallHandoffTest.kt)。固定 SSH 主机与服务器证书，局域网 HTTPS 直连。三个操作都针对 `RelaxKonOS-Rule-66b0d641738849869e689c6fedaa57c5`，每一步单独启用限定的控制台。
+
+| 操作号 | 结果和交接证据 |
+| --- | --- |
+| `5504c20b-214f-409b-8890-f7e1a2223a0e` | 桌面 SDK 创建单一来源入站 TCP 放行，查询 verified，规则共 495 条。实际 48585 从超时变为可连接 |
+| `4ffa8112-f4e0-4a5b-92e0-e4068da30ab1` | Android 接管后核对公开范围摘要，桌面回执被拒，旧修订 409。更新拒绝并用原操作号核对回执，无本地未决项，目标再次超时。旧桌面仍可读且摘要一致，回执、评审及旧审批提交被拒 |
+| `556ed805-225a-4021-a8e2-84945c7f893e` | 桌面重新登录取得新资源引用和修订，旧 SDK 失效，Android 回执不可读。桌面移除并核对 verified，目标规则从持久存储消失，原始摘要恢复。Android 仍可读，原回执和再预览均为 403 |
+
+三个操作的独立回执均为 Applied，Core 台账均为 pending=0、generation=3。各检查点的放行对照和管理端口保持可连，拒绝对照超时。Core PID 不变。验证范围为桌面 SDK、Android 模拟器应用服务、系统版 Server 与独立对端，未验实体手机和逐页操作。
+
+#### 中断恢复和卸载 · P3、P5
+
+另用 `--interrupt-core` 复验操作 `fe72836c-9ea2-4e86-a8f7-cd997ed5c2e3`。写入生效后终止 Core，管理端口超时、目标可连接。独立进程移除放行，目标重新超时。Core 从 8336 换为 3128，原会话被拒。原账号再次登录，无控制台时仍为 unconfirmed，重开后按原操作号查得 restored。同号重试未重放。
+
+五笔台账均已结案。正式清空计划 `uplan-8655d668df6d43e4a7b989f13ed667cc` 完成六阶段，最后为 `platform.data`。服务、安装及数据目录已经移除。独立回执按五个操作号逐个复核清空前后的 SHA-256，包括首笔 Unknown，均保持不变。按哈希分别清理本轮回执和测试暂存。公用配置恢复关闭。
+
+本地通过桌面 `--firewall-only`、Android 防火墙单元测试与独立模拟器约束测试、Server 原生读取、观察授权、进程中断、31 项边界及签名包加载。首次检查新增断言时发现 `--observations-only` 不包含主机台账测试，后以 `--host-storage-only` 确认同一未决记录在事件错序、管理通路失败、原值不匹配时保持保护，有效证据只结案一次。仍未验证整机掉电、物理网络切断、系统命令永久挂起和个人版。
+
+#### LinuxSystem · Firewall 共享接口回归
+
+Linux x64 Server 377 版 SHA-256 为 `5e71101bb03d418c3d1cc3c4045dd9c728fd5eb7798e0f7765f9af74786df77b`。Ubuntu 私有 systemd 网络实测 UFW 规则增改删、管理监听失联恢复、终止独立控制台、同时终止控制台和 Core 与 Helper、入站出站默认策略转换及首个文件落盘后的逆序恢复。重启后回执和原生双栈状态核对一致。放行对照成功 113 次，拒绝对照成功 0 次，目标成功 20 次。未决操作阻止停用启动，结案后停用成功。宿主 Nginx、Squid、Docker 的 PID 保持不变，私有文件和上传包已清理。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| build-linux377.log | `525b1c7708cc971de2377e06ae5ffcfedb0a0a2af0dbe03f87438aae3f101618` |
+| build-win377.log | `e7814a7d2bc40a50005edb71de96c466a034b142b33e71a61bf37da448c696e3` |
+| fw377-after.log | `1cc159ce37dcf043bfef62c908fc0ced6683b8b2015480fa2ecc14d298048778` |
+| fw377-android.log | `f9c7aa50c0448b35632ad7908cbe3ad67d7949fe275997119588a03ccaaa7fb1` |
+| fw377-apk.log | `c07772332e0c55aabfd3573c539a40088036138a54cc5be8d36d2339477d005f` |
+| fw377-audit.log | `8f8d94df76289ed18d9b53f2ebdacd5b8bd85917609d19d6605d7c4907c06a40` |
+| fw377-auditdata.log | `8f621ccaf5ba2b254739994364f7776c0fb4d68d502c09726ac92d51199bc103` |
+| fw377-buildtest.log | `3968003e91e3867acafea2cd87f8c68840b9b9ce7a76ed81a5b8d29c2052c744` |
+| fw377-checkupgrade.log | `5a484fae8af26fa80e5d8b86a55c5a1d7f223b681e759d8c559174288b48dd93` |
+| fw377-clean377.log | `b5118c2b0943341c55a8874896a5449aec429d51d3d8849b15e78f6afeca4c2d` |
+| fw377-clean377u.log | `b5118c2b0943341c55a8874896a5449aec429d51d3d8849b15e78f6afeca4c2d` |
+| fw377-desktest.log | `0155b04a8158c368cba0e47e420695586d2dafd4fc9919c8f68006096fe9bd81` |
+| fw377-desktop.log | `d98fc6a09f0212e21dc3a806d81c5db7655fc238a5bc44e08949977c88b950dc` |
+| fw377-desktopsha.log | `0a9a68a69d238a4340a8e28c54ac5b65edd5fa0a5c8a87bda88ad0103b84d294` |
+| fw377-enable.log | `e0ee11d9dfcdb09fd53e5c6645201a57615a09ce58ede83101370e35f721fac0` |
+| fw377-eventbuild.log | `068f19fa94f185acf4b61dd1607be3c8463e043454105c1c10ff60ec34ba9940` |
+| fw377-events.log | `0b7477c1783908b4183c7ff602f4ed9e90f93fe08bd4090ac1371d4343a35a8e` |
+| fw377-eventtest.log | `50c5a5e047c81fc769704120401a88da2385f0b4a32595b172e6744aee90b9b0` |
+| fw377-finalcheck.log | `2c91ebf1e84760e60a7f8ed630fd7fd7201eb77346d710c80303fffffe4454e3` |
+| fw377-firewall-boundary-only.log | `7308ea25619fbf8bbfc08883f1a01cab6a373913dc0ed70f015156a34fe15aec` |
+| fw377-firewall-read-only.log | `a8d6761bcdf539798373ebababb05c9f15a6c87c4f562ce20531b8723a2978b0` |
+| fw377-firewall-reviewed-recovery-only.log | `08489c7db8fe4f4e6137a27125a3e4feddd6a717dc1a376fc7543bc2ef4a73c7` |
+| fw377-install.log | `e06676a0b4087201f587a4e8a057eba9ad052a7619775bee97f9c152ac5c482e` |
+| fw377-interrupt.log | `a39480128c35aa438bdf4734adf08578a50ce103f9248ceb3af61d2d0c1bc5e9` |
+| fw377-ledger.log | `1f914341baf2d7ff3204c4f1ee1d7956881485e9b40275fa8f1e031ac3c42e87` |
+| fw377-live.log | `629784a426811291ec33734fce11663b7d39111e6ebc03b791a89ddb1f634ddd` |
+| fw377-live2.log | `12047f9b252a755aebfd93963cfb2a26b32deac7e5d53889b04bb2a584ad5f4e` |
+| fw377-memory.log | `bbb84a6394a03862d5a675500e544a0d5d0d6e679eed7167c485333d0c07615d` |
+| fw377-missingproof.log | `64fe3a66072b3c47b3c73c1364f98ebfb9cb31ed6f385765128d5dc65941d71d` |
+| fw377-observations-only.log | `5465f9a2881d789f5d87e7913a01e504a73575492f839bbc9fc85ce613b4db61` |
+| fw377-postpurge.log | `498a8b728c6ecdaa1b7a273011843fe5bc0f2fc28e394d71a6c6410ddc522dc7` |
+| fw377-probe.log | `2412087444fe66f88ab1af6a36d4eca3212bc7d00afe92f5673986edd0785bc6` |
+| fw377-progress.log | `98dc8c895d00f8a0f8cbfe6de08d7ae10107998644a8527ef0afb2714473e2cb` |
+| fw377-purge.log | `a925457ee43ab86492164165d7fae06e472882120de8fc6366555cd9af84fa38` |
+| fw377-query.log | `fcbc2fbbb0d4413b2ba2f1d0220983705aca07f8e6d084ae4bee11d03a076443` |
+| fw377-reapk.log | `d35e2282924fff336941c539901fc367260ce1cec981839346cc3f80e95c5f6d` |
+| fw377-rebuild.log | `e11ef92b7599677f3a51b5b131faad78ebed42b54f625857247b3224c6ef8e6e` |
+| fw377-recheck.log | `b53b7728f2129f0665b485bd0349121ee6106b4f77867ed7bb6f49172ae4ef3f` |
+| fw377-retest.log | `bf7b29ef49b430f20264b8ba8d784a26c72310d4ec84735703657210cadf20eb` |
+| fw377-slow.log | `d4bbec98f9b9fde74db0acec2ab267bec8e7fb940b40ac71e641fed169b80a3a` |
+| fw377-smallapk.log | `959f1d264e0baa36937b022553f6123ccdda0392bfa8944056a5db5e27662ca3` |
+| fw377-stage.log | `c03e0d62e776f57aec786729513493f9a67b351018916165616beab3e6b02fa9` |
+| fw377-stageu.log | `c03e0d62e776f57aec786729513493f9a67b351018916165616beab3e6b02fa9` |
+| fw377-switch.log | `42c2d61fc129af87c3888dbec30c116cea3e548bd62709863a04511ac0209a9f` |
+| fw377-upgrade-probe.log | `f9a50b77bcab377ea4ab83dbb8271ae34801fce39b1ca2da113eac3879e4c757` |
+| fw377-upgrade-progress.log | `f4a6e428f283e84a90b8114ad9c9dfadeda88ee3ad1979f726745a7fc54fa4e3` |
+| fw377-upgrade.log | `f0dd8e9f38797a42bc5764ce7276c4b0b8c7b36435143be1b4c21e2d13bf2342` |
+| fw377-upgrade2.log | `41fcb9ad389d4a45e5fc5c42c7c037472acc7c737658fc91c052bb7a79b74067` |
+| fw377-upgrade3.log | `2f28a0baa7e3f5e572dfd075c976240a7fd584943ee719aa2dc16a246268f80f` |
+| fw377-verified.log | `c7acfddd0ad8b52ea447aaa1eaabc3775f97d52eebe72e66c23f4d69f6c70674` |
+| fw377-windows-firewall-only.log | `58d7a622fb41e508c7f47cc4e26bd1c082aa8b454f8e076479c4b94654246a4c` |
+| fw377-witness.log | `21a6656acd4b967c5633a1fe1e951c9f58af6261a4d66579f0bb3ee452e37909` |
+| ufw377-live.log | `b9fcac1d8701bdc6dbe196ca23c0101f83aec7027af979f40dd6ba718d1d710f` |

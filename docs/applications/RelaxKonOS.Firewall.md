@@ -108,6 +108,8 @@ Windows 原生命令可能在客户端超时后写入。控制台等待有上限
 2. 按上一节临时指定同一操作号并重启 Core。控制台要求受保护原生回执的操作号、参数摘要和恢复修订匹配。Windows 防火墙日志中该 GUID 必须恰有一次创建与一次删除，事件 2097 与 2052 顺序、名称、动作、协议及范围均需匹配。Core 还核对创建时刻不早于受保护台账的派发时间。缺失、重复、乱序、命令尚未结束或任何不确定状态均保留未决。
 3. 只有两次原生检查均与写前修订相同、事件记录未变且对端重新核对放行、拒绝及管理通路通过，才会按已恢复的现场结案。此操作不改写原生 `Unknown` 记录，不推断哪个进程删除了规则。更新、删除、策略操作和无法核实历史的规则不适用。
 
+自动化复核需分别运行 Server.Tests 的 `--host-storage-only`、`--observations-only` 和 `--firewall-reviewed-recovery-only`。台账测试验证事件时序、写前修订、管理通路及仅结案一次，观察测试验证授权和读接口，中断测试验证各阶段进程退出后的处理。
+
 ### Linux 独立控制台
 
 在系统版配置 `Firewall__UfwGuard__Enabled=true` 并重启 Core。默认关闭。使用同版 Helper 发布目录下的 [ufw_guard.py](../../RelaxKonOS.PrivilegedHelper/ufw_guard.py)。要求 Ubuntu 的系统 Python、UFW 和 iptables，UFW 已启用，默认拒绝入站。操作员须独立核实管理服务、允许服务和预期被拦截的服务均正常监听。只支持单 IPv4 源到任意本地地址的入站 TCP 单端口，动作可从 absent、allow、deny 之一变为另一个。更新只改动作。带注释、接口限定、重复或受安装引用保护的目标不授权。
@@ -184,6 +186,7 @@ Windows 原生命令可能在客户端超时后写入。控制台等待有上限
 
 - 正式模块提供原生观察和评审，未配置 `IFirewallSafetyAuthority` 或对应条件执行器时不得签发可执行评审或派发变更。原先独立的 GET /api/v1.0/firewall/status 和直接写接口均已移除。状态读取统一走受工作区授权的 policy 与 rules。性能探针分别记录策略和规则的覆盖情况，停用只看策略中实际观察到的配置。部署脚本尚未与 Core 共享自动规则的引用台账。
 - Ubuntu 系统版实测停用 UFW 会保留停用状态，规则不可用且无写修订。261 版在 Ubuntu 私有网络内实测单条 UFW 规则增改删、切断 Core 端口后自动恢复、Core 与 Helper 同时退出后重查回执。Windows 原生只读测试存在部分覆盖。见[逐项记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)。
+- [第 377 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-guard-377)在 Windows 系统版实测桌面 SDK 与 Android 模拟器双向接管同一专用规则，对照原生持久存储和四端口 TCP 探测，另验超时后核对移除事件。未覆盖实体手机和整机网络断开。
 - [第 376 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-guard-376)在 Windows 系统版实测写入生效后终止 Core，管理端口失联、独立恢复、原账号重新登录查询和已删除账号的受限主机复核。未切断整机网络。
 - [第 375 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-guard-375)在 Windows 系统版通过生产 API 增改删专用入站规则，实测 TCP 放行、拒绝和控制台终止后的恢复，平台清空后复核规则与独立回执。未覆盖管理链路中断或桌面与 Android 交接写入。同版回归 Linux UFW。
 - [第 374 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#ufw-handoff-374)在 Ubuntu 隔离环境以桌面 SDK 和 Android 模拟器分别接管入站、出站默认策略，核对真实 TCP 连接和双栈快照。策略回到原值后，旧控制端保留观察权，原审批失效且无法读取受限回执。
