@@ -118,11 +118,7 @@ public sealed class LocalizationService : ObservableObject, ISystemLanguage
         var assembly = typeof(LocalizationService).Assembly;
         foreach (var resource in assembly.GetManifestResourceNames()
             .Where(name => name.StartsWith("ComponentCenter.Localization.", StringComparison.Ordinal)
-                || name.StartsWith("Terminal.Localization.", StringComparison.Ordinal)
-                || name.StartsWith("CodeEditor.Localization.", StringComparison.Ordinal)
-                || name.StartsWith("Git.Localization.", StringComparison.Ordinal)
                 || name.StartsWith("FileServices.Localization.", StringComparison.Ordinal)
-                || name.StartsWith("Certificates.Localization.", StringComparison.Ordinal)
                 || name.StartsWith("WebServers.Localization.", StringComparison.Ordinal)))
         {
             using var source = assembly.GetManifestResourceStream(resource)

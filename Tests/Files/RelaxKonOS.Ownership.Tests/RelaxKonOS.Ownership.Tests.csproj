@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/LinuxUserFileOperations.cs" Link="LinuxUserFileOperations.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/LinuxUserFileOperations*.cs" Link="%(Filename)%(Extension)" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/LinuxFileOwnership.cs" Link="LinuxFileOwnership.cs" />
   </ItemGroup>
 </Project>

@@ -23,7 +23,7 @@ settings_app = repo / "Applications" / "RelaxKonOS.App.Settings"
 component_center = repo / "Applications" / "RelaxKonOS.App.ComponentCenter"
 # LocalizationService merges these embedded resource sets. The Proxy Server and
 # Databases shared sets are linked into the host's published Localization directory.
-host_embedded_apps = ("CodeEditor", "Git", "FileServices", "Certificates", "WebServers", "Terminal", "Settings", "ComponentCenter")
+host_embedded_apps = ("FileServices", "WebServers", "Settings", "ComponentCenter")
 # Resource segments may use protocol enum names (for example `install_state.Idle`).
 # Keep the namespace segment lowercase while accepting those established enum suffixes.
 valid_key = re.compile(r"[a-z][a-z0-9-]*(?:[._][A-Za-z0-9-]+)*$")
