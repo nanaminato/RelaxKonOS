@@ -1,0 +1,7 @@
+PASS firewall responsibility alone blocked windowsSystem purge before shutdown
+PASS tailscale.operations blocked windowsSystem purge before shutdown, retained settled fixture for later purge
+PASS tailscale.login blocked windowsSystem purge before shutdown, retained settled fixture for later purge
+PASS in-place SQLite metadata retained, quick_check ok, journal delete
+PASS late data change refused after program removal, original identity reinstalled, change sqlite
+PASS windowsSystem SQLite recovery and cleanup
+PASS WindowsSystem no services left
