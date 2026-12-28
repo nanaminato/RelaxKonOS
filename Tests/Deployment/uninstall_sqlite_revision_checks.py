@@ -78,7 +78,17 @@ def exercise(binary, mode, change, stage):
                 if change == "wal":
                     db.execute("UPDATE firewall_rule_operations SET rowid=2")
                     assert db.execute("PRAGMA wal_checkpoint(RESTART)").fetchone()[0] == 0
-            files = (main, sidecar)
+            table = {"tailscale-operations": "operations", "tailscale-login": "login_operations"}.get(change)
+            if table:
+                ledger = server / change / "operations.db"
+                ledger.parent.mkdir()
+                with closing(sqlite3.connect(ledger, isolation_level=None)) as index:
+                    index.execute(f"CREATE TABLE {table}(id TEXT PRIMARY KEY, document BLOB NOT NULL, "
+                                  "pending INTEGER NOT NULL CHECK(pending IN (0,1)))")
+                    index.execute(f"INSERT INTO {table} VALUES (?,randomblob(120),0)", (str(uuid.uuid4()),))
+                files = (main, sidecar, ledger)
+            else:
+                files = (main, sidecar)
             stamps = [f.stat() for f in files]
             original = [f.read_bytes() for f in files]
             revision = "a" * 64
@@ -103,7 +113,12 @@ def exercise(binary, mode, change, stage):
                     reply("independence", "independence ok")
                     for step in ("programs", "data"):
                         if step == stage:
-                            if change == "journal":
+                            if table:
+                                with closing(sqlite3.connect(ledger, isolation_level=None)) as index:
+                                    assert index.execute(f"UPDATE {table} SET document=randomblob(120) "
+                                                         "WHERE pending=0").rowcount == 1
+                                assert list(ledger.parent.iterdir()) == [ledger]
+                            elif change == "journal":
                                 # A PERSIST commit zeros the header. Change one inactive
                                 # trailing byte only in this disposable, non-hot journal.
                                 assert len(original[1]) > 512 and original[1][:8] == bytes(8)
@@ -117,7 +132,8 @@ def exercise(binary, mode, change, stage):
                             for stamp, file in zip(stamps, files):
                                 assert os.path.samestat(stamp, file.stat()) and stamp.st_size == file.stat().st_size
                             changed = [old != f.read_bytes() for old, f in zip(original, files)]
-                            assert changed == [change == "main", change != "main"], changed
+                            expected = [False, False, True] if table else [change == "main", change != "main"]
+                            assert changed == expected, changed
                             # A fresh plan can proceed. Only the old approval must fail.
                             result = subprocess.run([binary, "check-data-purge", server], cwd=root,
                                                     capture_output=True, text=True, timeout=15, check=True)
@@ -138,7 +154,8 @@ def exercise(binary, mode, change, stage):
                         assert failure["targetId"] == ("platform.binaries" if stage == "programs" else "platform.data")
                         assert [r["targetId"] for r in receipt["notExecuted"]] == (
                             ["platform.data"] if stage == "programs" else [])
-                    assert db.execute("SELECT count(*) FROM firewall_rule_operations").fetchone()[0] == (2 if stage and change != "journal" else 1)
+                    expected_rows = 2 if change in ("main", "wal") else 1
+                    assert db.execute("SELECT count(*) FROM firewall_rule_operations").fetchone()[0] == expected_rows
                 finally:
                     timer.cancel()
                     if proc.poll() is None:
@@ -153,5 +170,5 @@ if __name__ == "__main__":
     for mode in ("user", "system"):
         exercise(binary, mode, None, None)
         for target in ("programs", "data"):
-            for variant in ("wal", "main", "journal"):
+            for variant in ("wal", "main", "journal", "tailscale-operations", "tailscale-login"):
                 exercise(binary, mode, variant, target)

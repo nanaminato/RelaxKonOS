@@ -753,6 +753,29 @@ with sqlite3.connect(data/'server/relaxkonos.db') as db:
         assert db.execute(f"DELETE FROM {table} WHERE operation_id=? AND pending=1", (operation,)).rowcount == 1
         db.commit()
     print("PASS all twelve pending Docker operations blocked system purge before shutdown")
+    for folder, ledger, resource in (('tailscale-operations', 'operations', 'tailscale.operations'),
+                                     ('tailscale-login', 'login_operations', 'tailscale.login')):
+        # Offline status projection only. Never start a login or change the node.
+        directory = data/'server'/folder
+        directory.mkdir(mode=0o700)
+        database = directory/'operations.db'
+        index = sqlite3.connect(database)
+        try:
+            index.execute(f'CREATE TABLE {ledger}(id TEXT PRIMARY KEY, document BLOB NOT NULL, '
+                          'pending INTEGER NOT NULL CHECK(pending IN (0,1)))')
+            index.execute(f'INSERT INTO {ledger} VALUES (?,randomblob(120),1)', (str(uuid.uuid4()),))
+            index.commit()
+            denial = remove('--remove-data', '--keep-guardian', expect=66)
+            assert f'purge-blocked unresolved={resource}. Data was preserved.' in denial.splitlines()
+            assert pid('server') == core and pid('guardian') == agent and not marker.exists()
+            assert index.execute(f'UPDATE {ledger} SET pending=0 WHERE pending=1').rowcount == 1
+            index.commit()
+            purge_probe(data/'server', 0)
+        finally:
+            index.close()
+        database.unlink()
+        directory.rmdir()
+        print('PASS', resource, 'pending index blocked system purge before shutdown, settled index allowed review')
     record = uuid.uuid4().hex
     db.execute("""INSERT INTO proxy_subscriptions(subscription_id,name,profile_id,protected_url,created_at,
                 updated_at,pending_draft_retrieved_at)

@@ -911,6 +911,28 @@ function Test-LiveGuardianHandoff {
     }
     Write-Output "PASS handoff child retired and journal empty $runIdentity"
 }
+function Assert-TailscalePurgeRefusal {
+    Import-AcceptanceSqlite
+    foreach ($kind in 'operations','login') {
+        $directory = Join-Path $data "server\tailscale-$kind"
+        $table = if ($kind -eq 'login') { 'login_operations' } else { 'operations' }
+        New-Item -ItemType Directory -Path $directory -ErrorAction Stop | Out-Null
+        $path = Join-Path $directory 'operations.db'
+        $db = [Microsoft.Data.Sqlite.SqliteConnection]::new("Data Source=$path;Pooling=False")
+        try {
+            $db.Open()
+            $query = $db.CreateCommand()
+            $query.CommandText = "CREATE TABLE $table (id TEXT PRIMARY KEY, document BLOB NOT NULL, pending INTEGER NOT NULL CHECK(pending IN (0,1)));"
+            [void]$query.ExecuteNonQuery()
+            $query.CommandText = "INSERT INTO $table VALUES ('$([guid]::NewGuid().ToString('D'))',randomblob(120),1)"
+            if ($query.ExecuteNonQuery() -ne 1) { throw 'Cannot seed the Tailscale purge fixture.' }
+            Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} "purge-blocked unresolved=tailscale.$kind. Data was preserved."
+            $query.CommandText = "UPDATE $table SET pending=0 WHERE pending=1"
+            if ($query.ExecuteNonQuery() -ne 1) { throw 'Lost the pending Tailscale test row.' }
+        } finally { $db.Dispose() }
+        Write-Output "PASS tailscale.$kind blocked $Mode purge before shutdown, retained settled fixture for later purge"
+    }
+}
 # Pin the stopped SQLite files against replacement during the update. Keep
 # the connection until the receipt arrives so closing it cannot unlink the WAL.
 function Set-LateSqliteChange([hashtable] $Fixture) {
@@ -1077,6 +1099,7 @@ Install-Candidate
 $original = Read-Identity
 if ($ExerciseSqlitePurgeOnly) {
     [IO.File]::WriteAllText($marker,'retained')
+    Assert-TailscalePurgeRefusal
     Assert-LatePurgeRefusal sqlite
     & $uninstall @options -ExpectedInstallationId $original[0] -RemoveData -ConfirmRemoveData
     Assert-Removed
@@ -1252,6 +1275,7 @@ if ($ExerciseLatePurgeRefusal) {
     Assert-LatePurgeRefusal operation
     Assert-LatePurgeRefusal directory
     Assert-LatePurgeRefusal content
+    Assert-TailscalePurgeRefusal
     Assert-LatePurgeRefusal sqlite
 }
 if ($ExerciseCleanupRetry) { Assert-CleanupRetry }

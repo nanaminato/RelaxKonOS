@@ -671,6 +671,33 @@ grep -Fx 'purge-blocked unresolved=platform.modules. Data was preserved.' "$work
 [[ $(cat "$startup") == fixture ]]
 rm -- "$startup"
 echo "PASS pending module startup blocked user purge before shutdown"
+python3 -I - "$state" "$engine" <<'PY'
+import os, sqlite3, subprocess, sys, uuid
+from pathlib import Path
+state = Path(sys.argv[1])
+server = state/'run/server.pid'
+pid = server.read_bytes()
+for folder, table, resource in (('tailscale-operations', 'operations', 'tailscale.operations'),
+                                ('tailscale-login', 'login_operations', 'tailscale.login')):
+    directory = state/'server'/folder
+    directory.mkdir(mode=0o700)
+    db = sqlite3.connect(directory/'operations.db')
+    try:
+        db.execute(f'CREATE TABLE {table}(id TEXT PRIMARY KEY, document BLOB NOT NULL, '
+                   'pending INTEGER NOT NULL CHECK(pending IN (0,1)))')
+        db.execute(f'INSERT INTO {table} VALUES (?,randomblob(120),1)', (str(uuid.uuid4()),))
+        db.commit()
+        result = subprocess.run([sys.argv[2], 'uninstall', '--delete-data', '--confirm-delete-data'],
+                                capture_output=True, text=True, timeout=90)
+        assert result.returncode == 66 and f'purge-blocked unresolved={resource}. Data was preserved.' in result.stderr.splitlines()
+        assert server.read_bytes() == pid
+        os.kill(int(pid), 0)
+        assert db.execute(f'UPDATE {table} SET pending=0 WHERE pending=1').rowcount == 1
+        db.commit()
+    finally:
+        db.close()
+    print('PASS', resource, 'blocked user purge before stop, retained settled fixture for later purge')
+PY
 mkdir -p "$state/server/managed-certificates/acme"
 if "$engine" uninstall --delete-data --confirm-delete-data; then exit 1; else test "$?" = 66; fi
 "$engine" status
