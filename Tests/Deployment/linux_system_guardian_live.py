@@ -8,6 +8,7 @@ import re
 import socket
 import sqlite3
 import struct
+import sys
 import subprocess
 import time
 import uuid
@@ -76,6 +77,8 @@ def remove(*options, expect=0):
         selected = options[options.index("--remove-components") + 1].split(",")
         target = "batch." + ",".join(name for name in ("smb", "nginx", "frp", "mihomo") if name in selected)
         expected.extend([("ProcessExplicitComponents", target), ("VerifyComponentReceipts", target)])
+    if "--bookmark-authorization" in options:
+        expected.append(("ProcessExplicitBusinessData", "browser.bookmarks"))
     if "--keep-guardian" not in options:
         expected.append(("RemovePrograms","executor.guardian"))
     expected.append(("RemovePrograms","platform.binaries"))
@@ -390,6 +393,41 @@ if Path('/opt/test-docker-watch-rollback').is_file():
     raise SystemExit(0)
 
 identity = install(tls=receiving)
+if Path('/opt/test-bookmark-uninstall').is_file():
+    import secrets
+    password = secrets.token_urlsafe(32)
+    subprocess.run(['chpasswd'], input='rktest:' + password + '\n', text=True, check=True, timeout=15)
+    control = Path('/opt/bookmark-test')
+
+    def review_bookmarks(action):
+        version = Path(f'/proc/{pid("server")}/exe').resolve(strict=True).parent.parent.name
+        subprocess.run([sys.executable, '/opt/recovery-roles.py', version, 'rktest', action],
+                       input=password + '\n', text=True, check=True, timeout=60)
+        return json.loads(control.read_text())
+
+    original = [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
+    invalid = review_bookmarks('--bookmark-uninstall')
+    remove('--remove-data', expect=66)
+    for value in invalid.values():
+        remove('--bookmark-authorization', value, expect=66)
+    assert original == [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
+    print('PASS unapproved purge, revoked and changed bookmark sets blocked before stop')
+    # Reauthenticate after a clean restart to discard the first session.
+    subprocess.run(['systemctl', 'restart', 'relaxkonos-server'], check=True, timeout=45)
+    for _ in range(120):
+        if subprocess.run(['curl', '-fsS', '--max-time', '2', '-o', '/dev/null',
+                           'http://127.0.0.1:5000/healthz'], stderr=subprocess.DEVNULL).returncode == 0:
+            break
+        time.sleep(.25)
+    approved = review_bookmarks('--bookmark-refresh')
+    remove('--bookmark-authorization', approved['authorizationId'])
+    assert data.exists() and not program.exists()
+    identity = install()
+    approved = review_bookmarks('--bookmark-uninstall')
+    remove('--remove-components', 'mihomo', '--bookmark-authorization', approved['authorizationId'], '--remove-data')
+    assert not data.exists() and not program.exists()
+    print('PASS LinuxSystem account bookmark uninstall and cleanup')
+    raise SystemExit(0)
 if Path('/opt/test-component-uninstall').is_file():
     audit = Path('/var/lib/relaxkonos-deployment/component-cleanup.json')
     pending = data/'server/deployment/pending-transaction.json'

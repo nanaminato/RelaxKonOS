@@ -7,6 +7,7 @@ param(
     [switch] $ExerciseCleanupRetry,
     [switch] $ExerciseComponentBatchOnly,
     [switch] $ExerciseComponentRetryOnly,
+    [switch] $ExerciseBookmarkUninstallOnly,
     [ValidatePattern('^[a-fA-F0-9]{64}$')][string] $GuardianTreeSha256,
     [switch] $ExerciseGuardianPending,
     [switch] $ExerciseGuardianHandoff,
@@ -18,6 +19,10 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows VM with -ConfirmMachineChanges.' }
+if ($ExerciseBookmarkUninstallOnly -and ($Mode -ne 'windowsSystem' -or $PSVersionTable.PSVersion.Major -lt 7 -or
+    @($PSBoundParameters.Keys | Where-Object {
+        $_ -like 'Exercise*' -and $_ -ne 'ExerciseBookmarkUninstallOnly' -or $_ -like '*Sha256'
+    }).Count)) { throw 'Run the account bookmark case separately on an isolated system VM with pwsh.' }
 if ($ExerciseComponentRetryOnly -and @($PSBoundParameters.Keys | Where-Object {
     $_ -like 'Exercise*' -and $_ -ne 'ExerciseComponentRetryOnly' -or $_ -like '*Sha256'
 }).Count) { throw 'Run the component retry case separately.' }
@@ -69,7 +74,7 @@ $options = @{Mode=$Mode; Language='en-US'; InstallRoot=$program; DataRoot=$data;
 $receiptBase = if ($personal) { $env:LOCALAPPDATA } else { $env:ProgramData }
 $receiptRoot = Join-Path $receiptBase 'RelaxKonOS-Deployment'
 $existingAudit = Test-Path -LiteralPath $receiptRoot
-if (($ExerciseComponentBatchOnly -or $ExerciseComponentRetryOnly) -and $existingAudit -and (
+if (($ExerciseComponentBatchOnly -or $ExerciseComponentRetryOnly -or $ExerciseBookmarkUninstallOnly) -and $existingAudit -and (
     ((Get-Item -LiteralPath $receiptRoot -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
     [IO.Directory]::GetFileSystemEntries($receiptRoot).Length)) { throw 'Expected an empty, physical receipt directory.' }
 if ($ExerciseCleanupRetry -and (Test-Path -LiteralPath $receiptRoot)) {
@@ -1207,6 +1212,99 @@ function Assert-Removed {
 }
 Install-Candidate
 $original = Read-Identity
+if ($ExerciseBookmarkUninstallOnly) {
+    $accountName = 'rkbook' + [guid]::NewGuid().ToString('N').Substring(0,12)
+    $profilePath = Join-Path "$env:SystemDrive\Users" $accountName
+    if (Test-Path -LiteralPath $profilePath) { throw 'Unexpected profile.' }
+    $secret = 'Aa1!' + [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(30))
+    $secure = ConvertTo-SecureString $secret -AsPlainText -Force
+    $account = New-LocalUser -Name $accountName -Password $secure -AccountExpires (Get-Date).AddMinutes(15)
+    $headers = @{}
+    function Invoke-BookmarkTest([string]$Route, [string]$Json, [int]$Expected=200, [string]$Method='POST') {
+        $owner = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'"
+        $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $port)
+        if ($owner.State -ne 'Running' -or !$listeners.Count -or @($listeners | Where-Object {
+            $_.LocalAddress -notin @('127.0.0.1','::1') -or $_.OwningProcess -ne $owner.ProcessId
+        }).Count) { throw 'Unexpected local listener.' }
+        $argsForRequest = @{Uri="http://127.0.0.1:$port/api/v1.0/$Route"; Method=$Method; Headers=$headers
+            TimeoutSec=20; MaximumRedirection=0; NoProxy=$true; SkipHttpErrorCheck=$true}
+        if ($Json) { $argsForRequest.ContentType = 'application/json'; $argsForRequest.Body = $Json }
+        $response = Invoke-WebRequest @argsForRequest
+        if ($response.StatusCode -ne $Expected) { throw "Unexpected $Route status $($response.StatusCode)" }
+        if ($Expected -eq 200) { return [Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray()) }
+    }
+    try {
+        Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $account
+        $credential = [pscredential]::new($accountName, $secure)
+        $null = Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -ArgumentList '/d','/c','exit 0' `
+            -Credential $credential -LoadUserProfile -WorkingDirectory $env:SystemRoot -WindowStyle Hidden -Wait -PassThru
+        $profile = Get-CimInstance Win32_UserProfile -Filter "SID='$($account.SID.Value)'"
+        if (!$profile -or $profile.Special -or $profile.LocalPath -ne $profilePath) { throw 'Test identity missing.' }
+        $receiptId = $null
+        foreach ($purge in @($false,$true)) {
+            $headers.Clear()
+            $body = @{identifier=$accountName; password=$secret; deviceName='P5'; clientPlatform='windows'; clientVersion='1.0.0'}
+            $login = Invoke-BookmarkTest 'auth/login' ($body | ConvertTo-Json -Compress) | ConvertFrom-Json
+            $headers.Authorization = 'Bearer ' + $login.tokens.accessToken
+            $route = 'browser/bookmarks'
+            if ($purge) {
+                $receipt = Invoke-BookmarkTest "$route/removal/receipts/$receiptId" '' 200 GET | ConvertFrom-Json
+                if ($receipt.planId -cne $receiptId -or $receipt.removed -ne 1 -or $receipt.dataId -cne 'browser.bookmarks' -or
+                    (Invoke-BookmarkTest $route '' 200 GET) -cne '[]') { throw 'Bookmark removal not durable.' }
+                Write-Output 'PASS reinstalled Windows Core read the account receipt and empty bookmark set'
+            }
+            Invoke-BookmarkTest $route '{"title":"Test","url":"https://one.example/"}' 201
+            $review = Invoke-BookmarkTest "$route/uninstall/review" ''
+            $body = '{"review":' + $review + ',"confirmedDataId":"browser.bookmarks"}'
+            Invoke-BookmarkTest "$route/removal/apply" $body 409
+            $approval = Invoke-BookmarkTest "$route/uninstall/authorize" $body | ConvertFrom-Json
+            $receiptId = $approval.planId
+            if ($approval.count -ne 1 -or $approval.authorizationId -cnotmatch '^bkm-[a-f0-9]{64}$') { throw 'Missing approval.' }
+            Assert-Blocked @{BookmarkAuthorization=('bkm-' + ('0' * 64))} 'Bookmark approval or purge blocked.'
+            Assert-Blocked @{RemoveData=$true; ConfirmRemoveData=$true} '*browser.bookmarks*'
+            $request = @{ExpectedInstallationId=(Read-Record).installationId; BookmarkAuthorization=$approval.authorizationId}
+            if ($purge) { $request.RemoveData=$true; $request.ConfirmRemoveData=$true; $request.RemoveComponents='mihomo' }
+            $lines = @(& $uninstall @options @request | Where-Object { "$_" -clike 'uninstall-execution *' })
+            Assert-Removed
+            if ($lines.Count -ne 1 -or (Test-Path -LiteralPath $data) -eq $purge) { throw 'Incomplete uninstall.' }
+            $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+            $index = if ($purge) { 5 } else { 3 }
+            if (!$result.succeeded -or $result.completed[$index].stage -cne 'ProcessExplicitBusinessData' -or
+                $result.completed[$index].targetId -cne 'browser.bookmarks' -or $result.completed[$index+1].stage -cne 'RemovePrograms' -or
+                ($purge -and ($result.completed[4].stage -cne 'VerifyComponentReceipts' -or $result.completed[-1].stage -cne 'CleanPlatformData'))) {
+                throw 'Unexpected business removal order.'
+            }
+            Write-Output "PASS WindowsSystem rejected wrong approval and unapproved purge before stop, removed bookmarks once, purge $purge steps $($result.completed.Count)"
+            if (!$purge) { Install-Candidate; $original = Read-Identity }
+        }
+        Remove-Item -LiteralPath (Join-Path $receiptRoot 'component-cleanup.json')
+        if (!$existingAudit) { [IO.Directory]::Delete($receiptRoot, $false) }
+        Remove-Item -LiteralPath $outside
+    } finally {
+        $id = $account.SID
+        if ((Get-LocalUser -SID $id).Name -cne $accountName) { throw 'Test account changed.' }
+        Disable-LocalUser -SID $id
+        try {
+            for ($i = 0; $i -lt 60; $i++) {
+                $profile = Get-CimInstance Win32_UserProfile -Filter "SID='$($id.Value)'"
+                if (!$profile.Loaded) { break }
+                Start-Sleep -Milliseconds 250
+            }
+            if ($profile) {
+                if ($profile.Special -or $profile.Loaded -or $profile.LocalPath -ne $profilePath -or
+                    (Get-Item -LiteralPath $profilePath -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                    throw 'Profile ownership uncertain.'
+                }
+                $profile | Remove-CimInstance
+            }
+        } finally { Remove-LocalUser -SID $id }
+        if ((Test-Path -LiteralPath $profilePath) -or (Get-LocalUser -SID $id -ErrorAction SilentlyContinue)) {
+            throw 'Temporary identity remains.'
+        }
+        Write-Output 'PASS removed temporary Windows account and profile'
+    }
+    return
+}
 if ($ExerciseComponentRetryOnly) {
     $external = Join-Path $receiptRoot 'component-cleanup.json'
     $grant = Join-Path $program 'uninstall-retry.dpapi'

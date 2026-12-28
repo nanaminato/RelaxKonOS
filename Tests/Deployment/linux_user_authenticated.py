@@ -171,6 +171,54 @@ token = login["tokens"]["accessToken"]
 workspace = login["workspace"]["id"]
 subject = login["user"]["id"]
 desktop = sys.argv[4] in ("desktop-first", "desktop-fresh")
+if sys.argv[4] in ("bookmark-logout", "bookmark-retain", "bookmark-purge"):
+    phase = sys.argv[4]
+    path = "browser/bookmarks"
+    engine = str(work / "bundle/deployment/user/relaxkon")
+    saved = work / "bookmark-plan"
+    if phase == "bookmark-purge":
+        plan = saved.read_text()
+        assert api(path + "/removal/receipts/" + plan) == dict(planId=plan, dataId="browser.bookmarks", removed=1)
+        print("PASS reinstalled LinuxUser read the account bookmark receipt", flush=True)
+    if phase == "bookmark-retain":
+        assert [item["title"] for item in api(path)] == ["Test"]
+    else:
+        assert api(path) == []
+        api(path, "POST", dict(title="Test", url="https://one.example/"), 201)
+    review = api(path + "/uninstall/review", "POST")
+    assert review["count"] == 1
+    confirmation = dict(review=review, confirmedDataId="browser.bookmarks")
+    approval = api(path + "/uninstall/authorize", "POST", confirmation)
+    assert approval["planId"] == review["planId"]
+    flags = ["--retain-data"]
+    if phase == "bookmark-logout":
+        api("auth/logout", "POST", dict(refreshToken=login["tokens"]["refreshToken"]), 204)
+    elif phase == "bookmark-retain":
+        saved.write_text(review["planId"])
+    else:
+        flags = ["--delete-data", "--confirm-delete-data"]
+    result = subprocess.run([engine, "uninstall", "--bookmark-authorization", approval["authorizationId"], *flags],
+                            capture_output=True, text=True, timeout=80)
+    rows = [json.loads(line.removeprefix("uninstall-execution ")) for line in result.stdout.splitlines()
+            if line.startswith("uninstall-execution ")]
+    assert len(rows) == 1, (phase, result.returncode, len(rows))
+    receipt = rows[0]
+    if phase == "bookmark-logout":
+        assert result.returncode == 66 and not receipt["succeeded"]
+        assert [row["stage"] for row in receipt["failed"]] == ["ReverifyPlanRevision"]
+        assert [row["stage"] for row in receipt["notExecuted"]] == [
+            "VerifyRetainedIndependence", "ProcessExplicitBusinessData", "RemovePrograms"]
+        assert (data / "server").exists() and not (state / "run/server.pid").exists()
+        print("PASS LinuxUser logout blocked the stopped plan before destruction", flush=True)
+    else:
+        assert result.returncode == 0 and receipt["succeeded"]
+        assert [row["stage"] for row in receipt["completed"]] == [
+            "FreezeConflictingWrites", "ReverifyPlanRevision", "VerifyRetainedIndependence",
+            "ProcessExplicitBusinessData", "RemovePrograms"] + (["CleanPlatformData"] if phase == "bookmark-purge" else [])
+        assert receipt["completed"][3]["targetId"] == "browser.bookmarks"
+        print("PASS LinuxUser", phase, receipt["planId"], len(receipt["completed"]), "steps", flush=True)
+    sys.exit(0)
+
 if desktop:
     refresh = login["tokens"]["refreshToken"]
 del login

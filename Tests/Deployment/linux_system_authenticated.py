@@ -57,7 +57,7 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
             if route == "privileged/elevation":
                 raise RuntimeError(f"Elevation failed: {json.loads(raw).get('problemCode')}")
             raise RuntimeError(f"{route} status {resp.status}, expected {expected}")
-        if route.startswith("browser/bookmarks/removal/") and resp.status == 200:
+        if route.startswith(("browser/bookmarks/removal/", "browser/bookmarks/uninstall/")) and resp.status == 200:
             assert "no-store" in resp.getheader("Cache-Control", "").lower()
         if return_wire:
             return resp.status, raw
@@ -158,6 +158,60 @@ if sys.argv[3:] in (["--guardian-mobile"], ["--guardian-reinstall"], ["--guardia
     script = Path('/opt/linux_guardian_mobile.py')
     exec(compile(script.read_bytes(), script.name, 'exec'))
     raise SystemExit(0)
+
+if sys.argv[3:] == ["--bookmark-uninstall"]:
+    assert user == "rktest" and Path(__file__) == Path("/opt/recovery-roles.py")
+    assert Path("/run/systemd/container").read_text().strip() == "systemd-nspawn"
+    control = Path("/opt/bookmark-test")
+    previous = json.loads(control.read_text()) if control.exists() else None
+    bookmarks = "browser/bookmarks"
+    endpoint = bookmarks + "/uninstall/"
+    api(endpoint + "review", method="POST", expected=401)
+    token = sign_in("Bookmark uninstall")["accessToken"]
+    assert api(bookmarks) == []
+    if previous:
+        receipt = api(bookmarks + "/removal/receipts/" + previous["planId"])
+        assert receipt == dict(planId=previous["planId"], dataId="browser.bookmarks", removed=2)
+        print("PASS reinstalled Core read exact content-free step 6 receipt", flush=True)
+    api(bookmarks, dict(title="First", url="https://first.example.test/"), 201)
+
+    def review(kind="uninstall"):
+        plan = api(bookmarks + "/" + kind + "/review", method="POST")
+        return dict(review=plan, confirmedDataId="browser.bookmarks")
+
+    def authorize(req):
+        approval = api(endpoint + "authorize", req)
+        assert approval["planId"] == req["review"]["planId"] and approval["count"] == req["review"]["count"]
+        assert re.fullmatch("bkm-[a-f0-9]{64}", approval["authorizationId"])
+        return approval
+
+    api(endpoint + "authorize", review("removal"), 409)
+    pending = review()
+    api(bookmarks + "/removal/apply", pending, 409)
+    api(endpoint + "authorize", dict(pending, confirmedDataId="platform.data"), 409)
+    revoked = authorize(pending)["authorizationId"]
+    api(endpoint + "authorizations/" + revoked, method="DELETE", expected=204)
+    api(endpoint + "authorize", pending, 409)
+    changed = authorize(review())["authorizationId"]
+    api(bookmarks, dict(title="Second", url="https://second.example.test/"), 201)
+    if not previous:
+        with control.open("x") as f:
+            os.fchmod(f.fileno(), 0o600)
+            json.dump(dict(revoked=revoked, changed=changed), f)
+    else:
+        control.write_text(json.dumps(authorize(review())))
+    print("PASS wrong purpose, wrong target and cancelled approval replay rejected", flush=True)
+    sys.exit(0)
+
+if sys.argv[3:] == ["--bookmark-refresh"]:
+    assert user == "rktest" and Path(__file__) == Path("/opt/recovery-roles.py")
+    assert Path("/run/systemd/container").read_text().strip() == "systemd-nspawn"
+    token = sign_in("Bookmark refresh")["accessToken"]
+    approval = api("browser/bookmarks/uninstall/review", method="POST")
+    assert approval["count"] == 2
+    Path("/opt/bookmark-test").write_text(json.dumps(api("browser/bookmarks/uninstall/authorize",
+        dict(review=approval, confirmedDataId="browser.bookmarks"))))
+    sys.exit(0)
 
 if sys.argv[3:] == ["--external-mihomo"]:
     assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'

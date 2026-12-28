@@ -420,6 +420,12 @@ Windows 两种模式在命名互斥锁内启动独立的卸载协调进程。系
 
 清空前，协调器在停服后建立台账基准，每项删除开始前再次检查。平台程序移除前保存重装身份和允许保留的证书策略，程序移除后将原安装记录标成已卸载。若此时发现新的未决事务，数据清空步骤失败，已确认的程序移除仍记入回执。排除未决事务后可按原身份重装。成功清空时上述身份随数据一同删除。协调器退出后核对并回收临时目录。强行终止进程时临时目录可能残留。
 
+复核卸载时删除书签可使用以下专项入口。系统版用空白一次性实例，个人版用全新的普通用户测试目录。均需真实安装、停服和清空。
+
+- Linux 系统版在 [systemd 隔离引导](../Tests/Deployment/linux_system_guardian_boot.sh)的包摘要后追加 `--bookmark-uninstall`。只在隔离环境生成短期 PAM 身份。
+- Linux 个人版向[个人版验收脚本](../Tests/Deployment/linux_user_stateless_acceptance.sh)传入包、摘要和 `false --bookmark-uninstall`。三次就绪提示分别对应注销中止、保留卸载与重装清空。仅向标准输入提供本机测试账号凭据。
+- Windows 系统版使用下述脚本的 `-ExerciseBookmarkUninstallOnly`，指定 `-Mode windowsSystem`、解压包位置 `-Bundle` 和 `-ConfirmMachineChanges`。脚本在虚拟机内创建限时普通账号，退出时核对并删除该账号和配置目录。
+
 使用空白隔离 Windows 虚拟机运行 [Windows 卸载验收](../Tests/Deployment/WindowsStatelessAcceptance.ps1)。使用 PowerShell 7.6 和 -ExerciseBusinessDataRetention 在空表写入合成书签和订阅。验证保留重装前后拒绝平台清空，分别核对并移除测试行，再核对仅有部署目录文件时也拒绝清空。系统版加 -ExerciseLatePurgeRefusal 可在程序已删除、写回安装记录时注入未决模块事务，检查平台程序成功而清空失败的回执、未决事务保留与原身份重装。可同时传 -ExerciseCleanupRetry 核对显式组件的独立回执。
 
 ### Windows 清空中途失败

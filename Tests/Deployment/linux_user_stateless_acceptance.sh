@@ -174,6 +174,20 @@ PY
     echo "PASS LinuxUser Tailscale disabled startup checks and final purge"
     exit 0
 fi
+if [[ ${4:-} == --bookmark-uninstall ]]; then
+    [[ $# == 4 && $guardian == false ]]
+    python3 -I -B "$auth_check" "$state" "$data" "$work" bookmark-logout
+    "$engine" start
+    curl -fsS --unix-socket "$state/run/server.sock" --retry 30 --retry-delay 1 --retry-connrefused --retry-all-errors \
+        --max-time 3 http://localhost/healthz >/dev/null 2>&1
+    python3 -I -B "$auth_check" "$state" "$data" "$work" bookmark-retain
+    [[ -e "$state" && ! -e "$data/server" ]]
+    install_candidate
+    python3 -I -B "$auth_check" "$state" "$data" "$work" bookmark-purge
+    [[ ! -e "$state" && ! -e "$work/config/relaxkonos" && ! -e "$work/cache/relaxkonos" && ! -e "$data/server" ]]
+    echo "PASS LinuxUser bookmark uninstall and cleanup"
+    exit 0
+fi
 if [[ ${4:-} == --proxy-profile ]]; then
     [[ $# == 4 && $guardian == false ]]
     python3 -I -B "$auth_check" "$state" "$data" "$work" profile
