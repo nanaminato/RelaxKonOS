@@ -12,7 +12,7 @@ internal sealed class FirewallPolicyReviewChecks : TimeProvider, IUfwObservation
     private readonly WindowsPolicyProfile[] profiles =
     [
         new("domain", 1, 4, 2, 1, 1, []),
-        new("public", 2, 4, 4, 1, 1, []),
+        new("Public", 0, 4, 4, 1, 1, []),
         new("private", 1, 2, 2, 1, 1, [])
     ];
     public Task<UfwSnapshot> ObserveUfwAsync(CancellationToken ct) => Task.FromResult(linux);
@@ -89,12 +89,23 @@ internal sealed class FirewallPolicyReviewChecks : TimeProvider, IUfwObservation
             return await Preview(defaults with { ExpectedRevision = current });
         }
         var mixed = await Windows();
-        TestAssert.Assert(mixed is { ReviewId: not null, Before.Profiles: [{ Enabled: 1 }, { Enabled: 2 }, { Enabled: 1 }] }
+        TestAssert.Assert(mixed is { ReviewId: not null, Before.Profiles: [{ Enabled: 1 }, { Enabled: 0 }, { Enabled: 1 }] }
             && mixed.ExpiresAt == source.now.AddMinutes(2), "Windows mixed profiles flattened or review unbounded");
         var verified = await service.RevalidateAsync(grant, mixed.Change, mixed.ReviewId!, default);
         TestAssert.Assert(verified.ValidUntil == mixed.ExpiresAt, "Revalidation extended policy approval");
         await Reject(() => Preview(defaults with { Incoming = "reject" }), 400);
-        source.profiles[1] = source.profiles[1] with { AllowLocalRules = 2 };
+        TestAssert.Assert(mixed.Before.Project()[1] is { Profile: "public", Enabled: false },
+            "Disabled public profile was not projected");
+        var originalProfile = source.profiles[1];
+        foreach (ushort? unknown in new ushort?[] { 2, 3, null })
+        {
+            source.profiles[1] = originalProfile with { Enabled = unknown };
+            var unavailable = await Windows();
+            TestAssert.Assert(unavailable is { ReviewId: null, Blockers: [var reason] } &&
+                reason == (unknown == null ? "incomplete_policy" : "unsupported_profile") &&
+                unavailable.Before.Project()[1].Enabled == null, "Unconfigured profile inferred a disabled policy");
+        }
+        source.profiles[1] = originalProfile with { AllowLocalRules = 2 };
         TestAssert.Assert(await Windows() is { ReviewId: null, Blockers: ["unsupported_profile"] },
             "Managed Windows profile received approval");
         Console.WriteLine("PASS Firewall policy review separation, stale grants, evidence, inactive UFW and mixed Windows profiles.");

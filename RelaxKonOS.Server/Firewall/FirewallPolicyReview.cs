@@ -15,10 +15,11 @@ internal sealed record FirewallPolicyState(bool? Enabled, string? Incoming, stri
         "domain" => "domain", "public" => "public", "private" => "private", _ => "unknown"
     };
 
+    // Profile Enabled is a GPO boolean (0 false, 1 true, 2 not configured), unlike rule Enabled.
     internal bool Supported => Profiles == null
         ? Enabled == true && Incoming is "allow" or "deny" or "reject" && Outgoing is "allow" or "deny" or "reject"
         : Profiles.Length == 3 && Profiles.Select(p => Name(p.Id)).ToHashSet().SetEquals(["domain", "public", "private"]) &&
-            Profiles.All(p => p.Enabled is 1 or 2 && p.Incoming is 2 or 4 && p.Outgoing is 2 or 4 &&
+            Profiles.All(p => p.Enabled is 0 or 1 && p.Incoming is 2 or 4 && p.Outgoing is 2 or 4 &&
                 p.AllowLocalRules == 1 && p.AllowInboundRules == 1 && p.ExcludedInterfaces is { Length: 0 });
 
     internal FirewallPolicyProfile[] Project()
@@ -27,7 +28,7 @@ internal sealed record FirewallPolicyState(bool? Enabled, string? Incoming, stri
         static string? Default(string? value) => value is "allow" or "deny" or "reject" ? value : null;
         if (Profiles == null) return Enabled == null ? [] : [new("ufw", Enabled, Default(Incoming), Default(Outgoing))];
         return Profiles.Select(p => new FirewallPolicyProfile(Name(p.Id),
-            p.Enabled switch { 1 => true, 2 => false, _ => null }, Action(p.Incoming), Action(p.Outgoing))).ToArray();
+            p.Enabled switch { 1 => true, 0 => false, _ => null }, Action(p.Incoming), Action(p.Outgoing))).ToArray();
     }
 }
 

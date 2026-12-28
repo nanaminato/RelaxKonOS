@@ -19,7 +19,9 @@ internal static class WindowsFirewallObservation
             r["Action"] as ushort?, r["Direction"] as ushort?, r["Profiles"] as ushort?, false,
             null, null, null, null, null, null));
 
-        var profiles = Optional(scope, "MSFT_NetFirewallProfile", r => new WindowsPolicyProfile(Id(r),
+        var profiles = Optional(scope, "MSFT_NetFirewallProfile", r => new WindowsPolicyProfile(
+            // InstanceID includes a provider prefix. Name identifies the Windows network profile.
+            Text(r, "Name") is { Length: > 0 } name && !string.IsNullOrWhiteSpace(name) ? name : throw new InvalidDataException(),
             r["Enabled"] as ushort?, r["DefaultInboundAction"] as ushort?, r["DefaultOutboundAction"] as ushort?,
             r["AllowLocalFirewallRules"] as ushort?, r["AllowInboundRules"] as ushort?, Values(r, "DisabledInterfaceAliases")));
         WindowsFilterSources available = WindowsFilterSources.None;

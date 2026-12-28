@@ -61,6 +61,13 @@ internal static class WindowsFirewallChecks
         TestAssert.Assert(transport.Result.Success, "Windows native observation failed: " + transport.Result.ProblemCode);
         var real = await observer.ObserveWindowsAsync(default);
         await FirewallRuleObservationChecks.CheckNativeAsync(real);
+        if (real.Profiles is { Length: 3 } profiles)
+        {
+            var policy = new RelaxKonOS.Server.Firewall.FirewallPolicyState(null, null, null, profiles);
+            TestAssert.Assert(policy.Project().Select(p => p.Profile).ToHashSet().SetEquals(["domain", "private", "public"]),
+                "Windows native profile identities were not recognized");
+            Console.WriteLine("PASS Windows domain, private and public profiles identified.");
+        }
         Console.WriteLine($"PASS Windows native read: rules={real.Rules.Length}, profiles={real.Profiles?.Length}, tables={real.ReadFilters}, " +
             $"application={real.Rules.Count(r => r.Application != null)}, service={real.Rules.Count(r => r.Service != null)}, " +
             $"ports={real.Rules.Count(r => r.Ports != null)}, addresses={real.Rules.Count(r => r.Addresses != null)}, " +
