@@ -70,7 +70,7 @@ http {
 
 314 版在加密的待核查快照中记录原独立主进程号。升级前须用原版本处理完 Windows 原生站点的所有未决操作。当前版本不解析旧快照。
 
-[311 版在线实测](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-live-311)覆盖域名、端口、进程换代和中断核查。[312 版](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-rollback-312)验证了候选响应错误时回滚及原路由恢复。[第 313 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-live-purge-313)在在线变更未结案时清空并重装平台，独立进程与路由在清空和重装后均保持不变。[314 版](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-master-314)实测原主进程退出后，管理员按新主进程号核对候选。已有最终回执时，相同操作号与结论只返回历史结果，不能用于证明当前进程状态。此路径未覆盖 TLS、外部监听、受管实例或多工作进程。
+[311 版在线实测](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-live-311)覆盖域名、端口、进程换代和中断核查。[312 版](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-rollback-312)验证了候选响应错误时回滚及原路由恢复。[第 313 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-live-purge-313)在在线变更未结案时清空并重装平台，独立进程与路由在清空和重装后均保持不变。[314 版](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-master-314)实测原主进程退出后，管理员按新主进程号核对候选。[第 316 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-master-316)复验人工恢复原配置和保留候选两种结果。已有最终回执时，相同操作号与结论只返回历史结果，不能用于证明当前进程状态。此路径未覆盖 TLS、外部监听、受管实例或多工作进程。
 
 [平台清空重装复验](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-retention-302)确认外部日志和配置随主机保留。重装不会解除未决写入的阻塞。新平台身份不能读取原操作的回执，须由本机管理员用新安装的 Helper 核对现有配置，再重新发现站点并提交新评审。
 
