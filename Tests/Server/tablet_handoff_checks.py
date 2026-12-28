@@ -1,7 +1,7 @@
 """Check the handoff driver without accessing any Android device or server."""
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from drive_nginx_handoff import exercise, tablet_loopback
 from windows_firewall_guard import tablet_address
@@ -54,6 +54,34 @@ class TabletTransportTests(unittest.TestCase):
         with patch("drive_nginx_handoff.subprocess.run", self.adb), self.assertRaisesRegex(RuntimeError, "primary user"):
             with tablet_loopback(self.target, "41234"):
                 self.fail("accepted wrong user")
+        self.assertEqual(self.existing, [self.previous])
+
+    def test_recovery_uses_mapped_port_and_isolated_package(self):
+        ssh = MagicMock()
+        sftp = ssh.open_sftp.return_value.__enter__.return_value
+        sftp.open.return_value.__enter__.return_value.read.return_value = b"a" * 64 + b"\nYQ==\nYg==\nYw=="
+        relay = MagicMock()
+        relay.return_value.__enter__.return_value.server_address = ("127.0.0.1", 41234)
+        commands = []
+
+        def run(command, **options):
+            if command[3:5] != ["shell", "-T"]:
+                return self.adb(command, **options)
+            self.assertEqual(command[:3], self.target)
+            commands.append(command[5])
+            result = b"OK (1 test)" if command[5].startswith("am instrument") else b"test export"
+            return SimpleNamespace(stdout=result)
+
+        with patch("drive_nginx_handoff.subprocess.run", run), patch(
+                "drive_nginx_handoff.socketserver.ThreadingTCPServer", relay):
+            exercise(ssh, "/var/tmp/rk-nginx-clients.example", None, "adb", None,
+                     tablet_transport=51, subscription_recovery=True)
+        self.assertEqual(len(commands), 4)
+        self.assertIn("subscriptionRecoveryPort 9011 -e useTestLoopback true", commands[1])
+        self.assertIn(".statelesscheck.tablet.test/", commands[1])
+        for index in (0, 2, 3):
+            self.assertTrue(commands[index].startswith("run-as app.relaxkonos.mobile.statelesscheck.tablet "))
+        self.assertIn("rm -f files/subscription-recovery files/subscription-recovery-export", commands[-1])
         self.assertEqual(self.existing, [self.previous])
 
     def test_reject_ambiguous_selection_before_ssh(self):

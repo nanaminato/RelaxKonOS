@@ -18,7 +18,9 @@ class SubscriptionRecoveryLiveTest {
         val port = requireNotNull(args.getString("subscriptionRecoveryPort")).toInt()
         require(port in 1024..65535)
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
-        require(app.packageName == "app.relaxkonos.mobile.statelesscheck")
+        val loopback = args.getString("useTestLoopback") == "true"
+        val testPackage = "app.relaxkonos.mobile.statelesscheck"
+        require(app.packageName == if (loopback) "$testPackage.tablet" else testPackage)
         val input = File(app.filesDir, "subscription-recovery")
         val lines = input.readLines()
         check(input.delete() && lines.size == 4)
@@ -27,7 +29,8 @@ class SubscriptionRecoveryLiveTest {
         val password = lines.first().toCharArray()
         val owner = try {
             runBlocking {
-                val address = ServerConnectionIdentityRules.direct("http://10.0.2.2:$port")
+                val host = if (loopback) "127.0.0.1" else "10.0.2.2"
+                val address = ServerConnectionIdentityRules.direct("http://$host:$port")
                 check(session.login(address, "rktest", password) {} is ApiResult.Success)
                 session.state.value as SessionState.Active
             }

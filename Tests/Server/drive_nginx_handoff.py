@@ -74,8 +74,8 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
         raise ValueError('Invalid private fixture directory')
     if tablet_transport is not None:
         if (not adb or device is not None or type(tablet_transport) is not int or tablet_transport < 1
-                or not (firewall or database)):
-            raise ValueError('Select one explicit tablet transport for firewall or database')
+                or not (firewall or database or subscription_recovery)):
+            raise ValueError('Select one explicit tablet transport for firewall, database or subscription recovery')
         target = [str(adb), '-t', str(tablet_transport)]
     else:
         if (not database or adb is not None or device is not None) and (
@@ -145,7 +145,7 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
                           "cat > files/subscription-recovery'", secret)
                     del secret, parts
                     result = shell("am instrument -w -e class app.relaxkonos.mobile.ui.manage.proxy.SubscriptionRecoveryLiveTest"
-                                   " -e subscriptionRecoveryPort " + port + " " + package +
+                                   " -e subscriptionRecoveryPort " + android_port + instrument_options + " " + package +
                                    ".test/androidx.test.runner.AndroidJUnitRunner")
                     if b'OK (1 test)' not in result or b'FAILURES' in result:
                         frames = re.findall(rb'SubscriptionRecoveryLiveTest.kt:[0-9]+', result)

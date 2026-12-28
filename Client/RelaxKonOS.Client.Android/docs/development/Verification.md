@@ -121,7 +121,7 @@ JVM 证书握手回调夹具须保留真实 DER/签名验证，允许 PKIX 用 n
 
 ## 跨主机订阅定义恢复
 
-独立验收包的 `SubscriptionRecoveryLiveTest` 通过 `subscriptionRecoveryPort` 和应用私有文件接入隔离的系统版接收端。流程见[跨宿主转交](../../../../docs/platform/RelaxKonOS.BusinessTransfer.md#跨机订阅转交验收)。接收端必须配置独立的主体绑定和密钥，不得把长期恢复密钥或转交密钥交给移动端。
+独立验收包的 `SubscriptionRecoveryLiveTest` 通过 `subscriptionRecoveryPort` 和应用私有文件接入隔离的系统版接收端。模拟器访问 `10.0.2.2`。实体平板同时使用 `-PrelaxkonIsolatedReview=true -PrelaxkonTabletReview=true` 构建应用和测试包，由驱动指定主用户的 ADB transport ID、临时回环端口及 `useTestLoopback=true`，只在独立平板包运行。完成后复核两份交接文件和本轮映射已清除。流程见[跨宿主转交](../../../../docs/platform/RelaxKonOS.BusinessTransfer.md#跨机订阅转交验收)。接收端必须配置独立的主体绑定和密钥，不得把长期恢复密钥或转交密钥交给移动端。
 
 - 使用真实 PAM 登录，拒绝源主机备份、中间密文和来源不符的目标文件，核对列表为空且没有未决写入。
 - 恢复目标文件后核对订阅和档案均未激活、没有下载时间。重复恢复必须冲突，原记录保持不变。
