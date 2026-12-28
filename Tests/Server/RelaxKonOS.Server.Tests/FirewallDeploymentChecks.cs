@@ -6,6 +6,11 @@ using static RelaxKonOS.Protocol.Firewall.FirewallOperationPhase;
 
 internal static class FirewallDeploymentChecks
 {
+    private sealed class CheckTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
     internal static async Task RunAsync(FirewallReadGrant grant, FirewallRuleReview review,
         FirewallRuleChange change, FirewallReferenceLedger ledger, DirectoryInfo keys, TimeProvider clock)
     {
@@ -169,8 +174,21 @@ internal static class FirewallDeploymentChecks
         TestAssert.Assert(!await VerifyRemoval(), "Events before dispatch accepted");
         host.Last = evidence with { RemovedAt = now.AddDays(1) };
         TestAssert.Assert(!await VerifyRemoval(), "Future event accepted");
-        host.Last = restored with { OperationId = checkId };
-        TestAssert.Assert(await VerifyRemoval(), "Matching independent restoration rejected");
+        var later = new FirewallOperationJournal<VerifiedFirewallChange>(ledger, DataProtectionProvider.Create(keys),
+            new CheckTime(now.AddSeconds(20)));
+        Task<bool> ConfirmRemoval() => later.RecheckRestoredAsync(checkId, host, default);
+        host.Last = evidence with { RemovedAt = now.AddSeconds(8) };
+        host.FailRestoreCheck = true;
+        TestAssert.Assert(!await ConfirmRemoval(), "Matching native events bypassed management checks");
+        host.FailRestoreCheck = false;
+        var paired = host.Last;
+        host.Last = paired with { NativeRevision = "another baseline" };
+        TestAssert.Assert(!await ConfirmRemoval(), "Matching events bypassed the original snapshot");
+        host.Last = paired;
+        TestAssert.Assert(await ConfirmRemoval() && !await ConfirmRemoval() &&
+            (await Query(checkId))?.Phase == Restored && host.Restores == 3 && host.Writes == writes + 2,
+            "Audited removal was not confirmed exactly once without replay");
+        Console.WriteLine("PASS Firewall event chronology, exact before-state, probe failure and one-shot removal confirmation.");
         host.Mode = "";
 
         await PolicyAsync(grant, ledger, keys, clock, live.OperationId, Query, async () => { await Apply(await Request()); });
