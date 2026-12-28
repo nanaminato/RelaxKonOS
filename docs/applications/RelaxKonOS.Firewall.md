@@ -151,6 +151,7 @@ desired 仅含动作、方向、协议、源地址、目标地址和端口。仅
 
 - 正式模块提供原生观察和评审，未配置 `IFirewallSafetyAuthority` 或对应条件执行器时不得签发可执行评审或派发变更。原先独立的 GET /api/v1.0/firewall/status 和直接写接口均已移除。状态读取统一走受工作区授权的 policy 与 rules。性能探针分别记录策略和规则的覆盖情况，停用只看策略中实际观察到的配置。部署脚本尚未与 Core 共享自动规则的引用台账。
 - Ubuntu 系统版实测停用 UFW 会保留停用状态，规则不可用且无写修订。261 版在 Ubuntu 私有网络内实测单条 UFW 规则增改删、切断 Core 端口后自动恢复、Core 与 Helper 同时退出后重查回执。Windows 原生只读测试存在部分覆盖。见[逐项记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)。
+- [第 373 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#ufw-defaults-373)实测 Linux 系统版默认入站及出站变更、管理通路丢失后的自动恢复、首个文件替换后终止控制台的分步恢复。IPv6 核对内核和配置，未发起 IPv6 流量。
 - [第 372 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#ufw-supervisor-372)复验写入后控制台被杀和三个进程同时中断。新控制台取得同一操作的恢复回执并重新探测。
 - [第 366 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#ufw-control-366)在独立网络复验 Linux 系统版 UFW 单条规则与管理端口恢复。未覆盖实体网络断连、全局策略写入和 Windows 应用内规则变更。[Windows 系统版部署器测试](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#firewall-receipt-365)仅使用未接入的网络配置，未验证活跃网络上的流量。
 
