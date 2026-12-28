@@ -49,6 +49,8 @@ public sealed partial class FileServicesViewModel
         OnPropertyChanged(nameof(HasPatchConflict));
         OnPropertyChanged(nameof(PatchComparison));
         OnPropertyChanged(nameof(ShowPatch));
+        OnPropertyChanged(nameof(ShowRemoval));
+        PreviewRemovalCommand.NotifyCanExecuteChanged();
         RestorePatchCommand.NotifyCanExecuteChanged();
     }
 
@@ -72,6 +74,7 @@ public sealed partial class FileServicesViewModel
 
     private long _patchVersion;
     private ShareChangePreview? _patchPreview;
+    private ShareChangeIntent? _reviewedIntent;
     private string? _patchFailure;
 
     [ObservableProperty] private string _patchDescription = "";
@@ -113,6 +116,8 @@ public sealed partial class FileServicesViewModel
     {
         _patchVersion++;
         _patchPreview = null;
+        _reviewedIntent = null;
+        PreviewRemovalCommand.NotifyCanExecuteChanged();
         _patchFailure = null;
         OnPropertyChanged(nameof(PatchSummary));
         PreviewPatchCommand.NotifyCanExecuteChanged();
@@ -131,31 +136,59 @@ public sealed partial class FileServicesViewModel
         return intent.ValidShape() ? intent : null;
     }
 
+    public bool ShowRemoval => ShowPatch && RuntimeState == FileServiceRuntimeState.Running && Capabilities?.ShareRemovalSupported == true &&
+        _shareObservation is { Items.Count: 1 } observation &&
+        ShareReviewCoverage.CoversSambaDiskProperties(observation.Summary) &&
+        PermissionTarget()?.Resource is { ProviderId: "samba.disk",
+            Value.DiskFlags: { Available: true, GuestAllowed: false, ReadOnly: not null } } resource &&
+        resource.Actions.Any(a => a is { Action: "remove", Availability: ActionAvailability.RequiresConfirmation,
+            ReasonCode: "removal_review_required" });
+
+    private ShareChangeIntent? RemovalIntent()
+    {
+        if (!ShowRemoval || PermissionTarget()?.Resource is not { } resource ||
+            PatchDescription != (resource.Value.Description ?? "") || PatchReadOnly != resource.Value.DiskFlags?.ReadOnly)
+            return null;
+        return new(ShareChangeKind.RemoveDefinition, resource.ResourceKey, resource.Revision);
+    }
+
+    private bool CanPreviewRemoval() => RemovalIntent() != null;
+
+    [RelayCommand(CanExecute = nameof(CanPreviewRemoval))]
+    private Task PreviewRemovalAsync() => PreviewChangeAsync(RemovalIntent());
+
     private bool CanPreviewPatch() => PatchIntent() != null;
 
     [RelayCommand(CanExecute = nameof(CanPreviewPatch))]
-    private async Task PreviewPatchAsync()
+    private Task PreviewPatchAsync() => PreviewChangeAsync(PatchIntent());
+
+    private async Task PreviewChangeAsync(ShareChangeIntent? intent)
     {
-        if (PatchIntent() is not { Patch: { } patch } intent || PermissionTarget() is not { } target) return;
+        if (intent == null || PermissionTarget() is not { } target) return;
+        var patch = intent.Patch;
+        var removing = intent.Kind == ShareChangeKind.RemoveDefinition;
         InvalidatePatch();
         var version = _patchVersion;
-        bool Current() => version == _patchVersion && ReferenceEquals(PermissionTarget(), target) && PatchIntent() == intent;
+        bool Current() => version == _patchVersion && ReferenceEquals(PermissionTarget(), target) &&
+            (removing ? RemovalIntent() : PatchIntent()) == intent;
         try
         {
             var preview = await client.PreviewShareChangeAsync(intent);
             if (!Current()) return;
             var expected = new List<SharePropertyDifference>();
             var share = target.Resource.Value;
-            if (patch.Description != null) expected.Add(new("description", share.Description, patch.Description));
-            if (patch.ReadOnly is { } readOnly) expected.Add(new("readOnly", share.DiskFlags!.ReadOnly == true ? "true" : "false",
+            if (removing) expected.Add(new("definition", share.Name, null));
+            if (patch?.Description != null) expected.Add(new("description", share.Description, patch.Description));
+            if (patch?.ReadOnly is { } readOnly) expected.Add(new("readOnly", share.DiskFlags!.ReadOnly == true ? "true" : "false",
                 readOnly ? "true" : "false"));
-            if (!preview.DirectoryPreserved || preview.AccessMayChange != (patch.ReadOnly != null) ||
+            if (!preview.DirectoryPreserved || preview.AccessMayChange != (removing || patch?.ReadOnly != null) ||
+                removing && preview.ReloadRequired != true ||
                 !expected.SequenceEqual(preview.Differences) || preview.ExpiresAtUtc <= DateTimeOffset.UtcNow ||
                 string.IsNullOrWhiteSpace(preview.ReviewId) || preview.Apply.Action != "apply" ||
                 preview.Apply.Availability != (preview.Blockers.Count == 0
                     ? ActionAvailability.RequiresConfirmation : ActionAvailability.Denied))
                 _patchFailure = "preview_failed";
-            else _patchPreview = preview;
+            else { _patchPreview = preview; _reviewedIntent = intent; }
         }
         catch (Exception ex)
         {
@@ -163,7 +196,7 @@ public sealed partial class FileServicesViewModel
             if (ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Conflict or System.Net.HttpStatusCode.NotFound })
             {
                 _patchRefreshRequired = true;
-                _detached = Detach(target, patch);
+                _detached = patch == null ? null : Detach(target, patch);
                 ResetPatch();
                 await RefreshAsync();
             }
@@ -187,7 +220,9 @@ public sealed partial class FileServicesViewModel
             if (ShowPatch && MixedPatch) return T("patch_separate");
             if (_patchFailure != null) return T(_patchFailure);
             if (_patchPreview is not { } preview) return "";
-            var lines = preview.Differences.Select(d => T(d.Field == "description" ? "share_description" : "share_read_only")
+            var lines = preview.Differences.Select(d => d.Field == "definition"
+                ? T("remove_definition") + " · " + d.Before
+                : T(d.Field == "description" ? "share_description" : "share_read_only")
                 + " · " + Display(d, d.Before) + " → " + Display(d, d.After)).ToList();
             lines.Add(T("preview_directory"));
             if (preview.AccessMayChange) lines.Add(T("preview_access"));
@@ -197,7 +232,8 @@ public sealed partial class FileServicesViewModel
                 lines.Add(T("preview_blocked"));
                 foreach (var reason in preview.Blockers)
                     if (reason is "directory_unverified" or "coverage_incomplete" or "patch_not_isolated" or
-                        "remark_not_reversible" or "candidate_validation_required" or "remark_preservation_unverified")
+                        "remark_not_reversible" or "candidate_validation_required" or "remark_preservation_unverified" or
+                        "removal_authorization_required")
                         lines.Add(T("preview_" + reason));
             }
             return string.Join(Environment.NewLine, lines);

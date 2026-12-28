@@ -8,7 +8,7 @@ namespace RelaxKonOS.App.FileServices;
 public sealed partial class FileServicesViewModel
 {
     public Func<string, Task<bool>>? ConfirmPatchAsync { get; set; }
-    private sealed record PendingPatch(Guid Id, DetachedPatch? Draft, bool? Managed = null);
+    private sealed record PendingPatch(Guid Id, DetachedPatch? Draft, bool? Managed = null, bool Removing = false);
     private PendingPatch? _pendingPatch;
     private Guid? _lastPatchId;
     private string? _patchResult;
@@ -35,7 +35,7 @@ public sealed partial class FileServicesViewModel
     }
 
     private bool CanDiscover() => CanRead() && permissions.IsGranted(AppPermissions.ServerFileServicesManage)
-        && _pendingPatch?.Draft == null;
+        && _pendingPatch?.Managed == null;
 
     private bool CanNextPage() => CanDiscover() && _recoveredIds.Count == 32;
     private bool CanInspectRecovered() => CanDiscover() && SelectedOperation is { } id && _recoveredIds.Contains(id);
@@ -103,14 +103,15 @@ public sealed partial class FileServicesViewModel
     }
 
     private bool CanSubmitPatch() => ConfirmPatchAsync != null && CanManage && _shareObservation != null &&
-        PatchIntent() is { Patch: { } patch } && PermissionTarget() is { } target &&
+        _reviewedIntent is { } intent && PermissionTarget() is { } target &&
+        (intent.Kind == ShareChangeKind.RemoveDefinition ? RemovalIntent() : PatchIntent()) == intent &&
         _patchPreview is { Blockers.Count: 0, Apply.Availability: ActionAvailability.RequiresConfirmation,
             Apply.ReasonCode: "host_elevation", ReloadRequired: not null } review &&
         review.ExpiresAtUtc > DateTimeOffset.UtcNow &&
         (_shareObservation.Summary.Outcome == ObservationOutcome.Complete ||
             ShareReviewCoverage.CoversSambaDiskProperties(_shareObservation.Summary) &&
             target.Resource.ProviderId == "samba.disk") &&
-        (patch.ReadOnly == null || patch.Description == null && review.ReloadRequired == true &&
+        (intent.Patch is { ReadOnly: null } || intent.Patch?.Description == null && review.ReloadRequired == true &&
             target.Resource is { ProviderId: "samba.disk", Value.DiskFlags: { Available: true, GuestAllowed: false } });
 
     private static DetachedPatch Detach(FileShareItem item, SharePropertyPatch patch)
@@ -124,8 +125,9 @@ public sealed partial class FileServicesViewModel
     private async Task SubmitPatchAsync()
     {
         if (!CanSubmitPatch() || _patchPreview is not { } review || ConfirmPatchAsync is not { } confirm ||
-            PatchIntent() is not { Patch: { } patch } intent || PermissionTarget() is not { } target) return;
-        var draft = Detach(target, patch);
+            _reviewedIntent is not { } intent || PermissionTarget() is not { } target) return;
+        var draft = intent.Patch is { } patch ? Detach(target, patch) : null;
+        var share = target.Resource.Value;
         var version = _patchVersion;
         bool Current() => isWindowSessionCurrent() && FactsAvailable && version == _patchVersion &&
             ReferenceEquals(PermissionTarget(), target) && ReferenceEquals(_patchPreview, review) &&
@@ -135,13 +137,13 @@ public sealed partial class FileServicesViewModel
         NotifyActions();
         try
         {
-            if (!await confirm(draft.Name + " · " + draft.Path + Environment.NewLine + PatchSummary))
+            if (!await confirm(share.Name + " · " + share.Path + Environment.NewLine + PatchSummary))
             { Status = Ref("share_cancelled"); return; }
             if (!Current()) { Status = Ref("share_target_changed"); return; }
             if (!await EnsureElevatedAsync()) { Status = Ref("status.manage_required"); return; }
             if (!Current()) { Status = Ref("share_target_changed"); return; }
             var request = new ApplyShareChange(Guid.NewGuid(), review.ReviewId, intent);
-            _pendingPatch = new(request.OperationId, draft, target.Resource.Value.Managed);
+            _pendingPatch = new(request.OperationId, draft, target.Resource.Value.Managed, intent.Kind == ShareChangeKind.RemoveDefinition);
             _lastPatchId = request.OperationId;
             _patchResult = null;
             IsBusy = true;
@@ -181,7 +183,7 @@ public sealed partial class FileServicesViewModel
         }
     }
 
-    private void HoldForReview(DetachedPatch draft)
+    private void HoldForReview(DetachedPatch? draft)
     {
         _pendingPatch = null;
         _patchResult = "preview_conflict";
@@ -201,6 +203,7 @@ public sealed partial class FileServicesViewModel
             result.LedgerState is not (ShareRecordState.NotRequired or ShareRecordState.Recorded)) return;
         if (result.NativeCommitted == true && pending.Managed is { } managed &&
             managed != (result.LedgerState == ShareRecordState.Recorded)) return;
+        if (pending.Removing && result.Stage == ShareOperationStage.ConfigurationOnly) return;
         switch (result.Stage, result.NativeCommitted, result.VerificationState)
         {
             case (ShareOperationStage.Compensated, true, ShareVerificationState.Verified):

@@ -64,6 +64,8 @@
                                       Content="{loc:Loc file_services.share_read_only}" />
                             <Button Grid.Row="1" Grid.ColumnSpan="2" Command="{Binding PreviewPatchCommand}" Content="{loc:Loc file_services.preview}" />
                         </Grid>
+                        <Button IsVisible="{Binding ShowRemoval}" Command="{Binding PreviewRemovalCommand}"
+                                Content="{loc:Loc file_services.preview_removal}" />
                         <TextBlock Text="{Binding PatchSummary}" TextWrapping="Wrap" />
                         <Button Content="{loc:Loc file_services.patch_submit}" Command="{Binding SubmitPatchCommand}" />
                     </StackPanel>

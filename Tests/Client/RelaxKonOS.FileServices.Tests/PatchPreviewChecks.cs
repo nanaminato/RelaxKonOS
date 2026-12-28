@@ -122,6 +122,49 @@ internal static class PatchPreviewChecks
         grant = grant with { ReloadRequired = false };
         await editor.PreviewPatchCommand.ExecuteAsync(null);
         Check(!editor.SubmitPatchCommand.CanExecute(null), "Stopped Samba cannot publish an access change");
+        Check(!editor.ShowRemoval, "Share without local approval offered removal");
+        linux.RemovalOffered = true;
+        await editor.RefreshCommand.ExecuteAsync(null);
+        editor.SelectedShare = disk;
+        Check(editor.ShowRemoval && editor.PreviewRemovalCommand.CanExecute(null), "Authorized removal unavailable");
+        editor.PatchDescription = "unsaved";
+        Check(!editor.PreviewRemovalCommand.CanExecute(null), "Removal discarded a draft");
+        editor.PatchDescription = disk.Description!;
+        await editor.PreviewRemovalCommand.ExecuteAsync(null);
+        Check(!editor.SubmitPatchCommand.CanExecute(null), "Unrelated access review authorized removal");
+        var removeIntent = new ShareChangeIntent(ShareChangeKind.RemoveDefinition, disk.Id, linux.ShareRevision);
+        var removeReview = grant with { Differences = [new("definition", disk.Name, null)], ReloadRequired = true };
+        linux.PreviewReader = input =>
+        {
+            Check(input == removeIntent, "Removal sent an unrelated field or target");
+            return Task.FromResult(removeReview);
+        };
+        await editor.PreviewRemovalCommand.ExecuteAsync(null);
+        Check(editor.SubmitPatchCommand.CanExecute(null) && editor.PatchSummary.Contains("remove_definition") &&
+            editor.PatchSummary.Contains("preview_directory"), "Missing reviewed removal consequences");
+        editor.PatchReadOnly = true;
+        Check(!editor.SubmitPatchCommand.CanExecute(null), "A changed draft reused removal approval");
+        editor.PatchReadOnly = false;
+        await editor.PreviewRemovalCommand.ExecuteAsync(null);
+        editor.RequestHostAdministratorCredentialsAsync = _ =>
+            Task.FromResult<RelaxKonOS.AppSDK.HostAdministratorCredentials?>(new("test", "test"));
+        var submittedRemovals = 0;
+        linux.SubmitPatch = request =>
+        {
+            submittedRemovals++;
+            Check(request.Intent == removeIntent && request.ReviewId == removeReview.ReviewId, "Wrong removal submitted");
+            linux.ShareData = [];
+            return Task.FromResult(new ShareChangeResult(request.OperationId, ShareOperationStage.Verified, true,
+                ShareRecordState.NotRequired, ShareRecordState.Recorded, ShareVerificationState.Verified, true));
+        };
+        await editor.SubmitPatchCommand.ExecuteAsync(null);
+        Check(submittedRemovals == 0 && linux.ElevationCredentials.Count == 0, "Cancelled removal submitted");
+        editor.ConfirmPatchAsync = summary => Task.FromResult(summary.Contains(disk.Name) && summary.Contains(disk.Path)
+            && summary.Contains("remove_definition") && summary.Contains("preview_reload"));
+        await editor.SubmitPatchCommand.ExecuteAsync(null);
+        Check(submittedRemovals == 1 && linux.ElevationCredentials.Count == 1 && !editor.HasPendingPatch && editor.Shares.Count == 0 &&
+            !editor.ShowRemoval && editor.PatchReceipt.Contains("patch_verified"), "Removal not confirmed and refreshed");
+        Console.WriteLine("PASS: Samba removal review, target, unsaved draft, cancellation and refreshed empty inventory.");
         editor.InvalidateWindowSession();
 
         client.PartialShares = false;
