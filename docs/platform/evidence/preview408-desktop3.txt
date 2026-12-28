@@ -1,0 +1,9 @@
+PASS: 128 decoupled uninstall combinations, invalid requests, platform order and independent UI selection.
+PASS: Target paths, database and backup, dependency timing, cleanup order and personal modes.
+PASS: Preview supersession, stale error, invalidation, cancellation, disposal and redaction.
+PASS: Remote preview initial state, refresh, option invalidation, two cancellations and target change.
+PASS: SSH preview requires existing trust, rejects changed key and credential, preserves target and trust files.
+PASS: Fixed Linux check, strict evidence decoding and combined SSH stream limit.
+PASS: Local Windows metadata, locked database, read-only snapshots, identity isolation and bounded state.
+PASS: Windows PowerShell stdin probe, relocated roots, locked database, invalid actor, ID and duplicate locator.
+PASS: Source launcher and engine digests for four modes.

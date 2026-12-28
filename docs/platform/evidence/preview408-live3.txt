@@ -1,0 +1,19 @@
+archive 41980a8c544b3c3a99824f5d7f25d0aeb4b4bacf15f088570d9109288f8d0fdb 278855680
+bundle: OK
+PASS starting isolated LinuxSystem release install
+PASS LinuxSystem preview DockerWatch True ProxyExpiry True
+PASS LinuxSystem preview DockerWatch None ProxyExpiry True
+PASS LinuxSystem preview DockerWatch False ProxyExpiry True
+PASS LinuxSystem preview DockerWatch True ProxyExpiry True
+PASS non-root private Docker watch and Helper survived Core stop and start 651 345
+PASS system uninstall uplan-bbc2c9c17edf417989a988a9a0d6d9f4 steps 5 keep False purge False
+PASS platform retention and reinstall preserved installation ID
+PASS LinuxSystem preview DockerWatch True ProxyExpiry True
+PASS non-root private Docker watch and Helper survived Core stop and start 1827 1814
+PASS system uninstall uplan-b8bfc9543e4846ceae67d1da74bf6788 steps 6 keep False purge True
+PASS LinuxSystem Docker standby registration and removal
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS LinuxSystem desktop parsed five live worker snapshots, ten retention and purge previews.
+PASS upload removed
