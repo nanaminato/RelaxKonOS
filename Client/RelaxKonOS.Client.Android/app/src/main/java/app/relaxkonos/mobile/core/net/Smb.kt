@@ -46,7 +46,9 @@ data class SmbFacts(val capabilities: SmbCapabilities, val status: SmbStatus, va
     fun canReviewRemoval(share: SmbShare): Boolean =
         capabilities.supported && capabilities.configurationValidationSupported && capabilities.shareRemovalSupported &&
             status.state == SmbRuntimeState.Running && shareOutcome == "partial" && diskPropertiesCovered &&
-            shares?.singleOrNull() == share && share.removalEligible
+            share.removalEligible && shares?.singleOrNull { it.removalOffered } == share &&
+            shares.all { it.providerId == "samba.disk" && it.patchEligible && it.revision == share.revision &&
+                it.diskFlags?.available == true && it.diskFlags.guestAllowed == false && it.diskFlags.readOnly != null }
 
     fun covers(review: SmbReviewedChange): Boolean {
         if (review !is SmbPatchReview) return completeShares

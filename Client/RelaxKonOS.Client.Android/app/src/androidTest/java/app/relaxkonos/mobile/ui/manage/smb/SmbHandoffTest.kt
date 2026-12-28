@@ -42,7 +42,13 @@ class SmbHandoffTest {
             }
             val facts = (smb.facts(owner) as ApiResult.Success).value
             check(facts.shareOutcome == "partial" && facts.diskPropertiesCovered && !facts.usersUnavailable)
-            val target = requireNotNull(facts.shares).single()
+            val initial = requireNotNull(facts.shares)
+            val target = initial.single { it.name == "Documents" }
+            val retained = initial.filter { it != target }
+            if (removing) {
+                check(retained.map { it.name }.sorted() == listOf("Archive", "PublicDocs"))
+                check(retained.none { facts.canReviewRemoval(it) })
+            } else check(retained.isEmpty())
             check(target.name == "Documents" && target.providerId == "samba.disk" && !target.managed)
             check(target.diskFlags?.readOnly == removing && target.description == "Original remark")
             val change = if (removing) {
@@ -65,7 +71,13 @@ class SmbHandoffTest {
             check(gateway.smbPatchOperation(owner.effectiveBaseUrl, token, receipt.id) == result)
             val current = (smb.facts(owner) as ApiResult.Success).value
             if (removing) {
-                check(current.diskPropertiesCovered && requireNotNull(current.shares).isEmpty())
+                val remaining = requireNotNull(current.shares)
+                check(current.diskPropertiesCovered && remaining.size == retained.size)
+                for (item in retained) {
+                    val after = remaining.single { it.id == item.id }
+                    check(after.revision != item.revision && !after.removalOffered)
+                    check(after.copy(revision = item.revision, shareRef = item.shareRef) == item)
+                }
             } else {
                 val restored = requireNotNull(current.shares).single()
                 check(restored.diskFlags?.readOnly == true && restored.revision != target.revision)

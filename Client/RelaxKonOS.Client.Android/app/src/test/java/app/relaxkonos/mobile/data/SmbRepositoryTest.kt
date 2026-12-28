@@ -190,6 +190,13 @@ class SmbRepositoryTest {
         assertTrue(snapshot.covers(review))
         assertFalse(snapshot.copy(capabilities = facts.capabilities.copy(shareRemovalSupported = false)).covers(review))
         assertFalse(snapshot.copy(status = facts.status.copy(state = SmbRuntimeState.Stopped)).covers(review))
+        val sibling = target.copy(id = "other", name = "Archive", path = "/srv/other",
+            shareRef = "sh_" + "e".repeat(118), removalOffered = false)
+        val multi = snapshot.copy(shares = listOf(sibling, target))
+        assertTrue(multi.covers(review))
+        assertFalse(multi.canReviewRemoval(sibling))
+        assertFalse(snapshot.copy(shares = listOf(target, sibling.copy(removalOffered = true))).covers(review))
+        assertFalse(snapshot.copy(shares = listOf(target, sibling.copy(revision = "v2"))).covers(review))
         assertFalse(snapshot.copy(shares = listOf(target, owned)).covers(review))
         assertFalse(snapshot.copy(diskPropertiesCovered = false).covers(review))
         assertFalse(snapshot.covers(review.copy(reload = false)))

@@ -4,7 +4,7 @@
 
 ## 移除单个 Samba 定义
 
-Linux 系统版独立 smbd 运行中，只有当前原生列表恰含一个非托管目标、唯一缺口为有效访问权限未核验，且配置评审与移除能力均可用时，才检查目标的移除动作。动作须为 `requiresConfirmation` 且原因为 `removal_review_required`，表示[主机管理员已授权当前定义](../../../../docs/services/file-services/RelaxKonOS.FileServices.Smb.Administrator.md#单独授权移除-samba-共享定义)。Windows 不开放此入口。
+Linux 系统版独立 smbd 运行中，只有当前原生列表由同一修订的静态外部共享组成且只有所选目标获准移除、唯一缺口为有效访问权限未核验，且配置评审与移除能力均可用时，才检查目标的移除动作。动作须为 `requiresConfirmation` 且原因为 `removal_review_required`，表示[主机管理员已授权当前定义](../../../../docs/services/file-services/RelaxKonOS.FileServices.Smb.Administrator.md#单独授权移除-samba-共享定义)。Windows 不开放此入口。
 
 修改过备注或只读设置时禁止移除。评审请求只发送 `removeDefinition`、当前引用及修订。回包应只含一项从当前共享名到 null 的定义差异，并要求保留目录、提示访问变化和重载。用户确认后经主机提权再评审，撤权或现场变化时停止。提交前按原操作号登记 RemoveDefinition，记录中没有目录、授权文件或共享名称。已有连接可能继续使用。断连后按原操作号查询，只有配置写入的回执不能解除移除待核对状态。
 
