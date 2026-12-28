@@ -213,6 +213,17 @@ internal static class DeploymentDefinitionChecks
             Check(replay.IsSuccessStatusCode && replayed!.UpdatedAt == saved.UpdatedAt && replayed.Configuration.Single(x => x.IsSecret).SecretVersion == 2,
                 "A repeated key must return the original response without rotating or updating again.");
         }
+        foreach (var (target, draft) in new[]
+        {
+            (route, request with { Name = "different" }),
+            (ApplicationDeploymentApiRoutes.Application(Guid.NewGuid()), request)
+        })
+        {
+            using var changed = await http.PutAsJsonAsync(target, draft, RelaxKonOsJsonOptions.Default);
+            var body = await changed.Content.ReadAsStringAsync();
+            Check(changed.StatusCode == HttpStatusCode.Conflict && body.Contains(ApplicationDeploymentProblemCodes.IdempotencyConflict)
+                && !body.Contains("rotated_secret"), "An update key cannot replay another application or draft.");
+        }
         http.DefaultRequestHeaders.Remove("Idempotency-Key"); http.DefaultRequestHeaders.Add("Idempotency-Key", "stale-save");
         using (var conflict = await http.PutAsJsonAsync(route, request, RelaxKonOsJsonOptions.Default))
             Check(conflict.StatusCode == HttpStatusCode.Conflict && (await conflict.Content.ReadAsStringAsync()).Contains(ApplicationDeploymentProblemCodes.DefinitionConflict),

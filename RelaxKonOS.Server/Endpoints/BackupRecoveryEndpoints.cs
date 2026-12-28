@@ -89,7 +89,7 @@ public static class BackupRecoveryEndpoints
                 var actor = http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? http.User.FindFirstValue("sub")
                     ?? throw new UnauthorizedAccessException();
                 var restored = await mutations.ExecuteAsync(actor, http.Request.Headers["Idempotency-Key"].ToString(), "restore",
-                    ApplicationDeploymentValidation.Reference(JsonSerializer.Serialize((backupId, request))),
+                    ApplicationDeploymentValidation.Reference(JsonSerializer.Serialize(new { backupId, request })),
                     () => backups.RestoreDefinitionAsync(backupId, request, actor, ct), manager.ReadReceipt);
                 return Results.Created(ApplicationDeploymentApiRoutes.Application(restored.Id), restored);
             }))

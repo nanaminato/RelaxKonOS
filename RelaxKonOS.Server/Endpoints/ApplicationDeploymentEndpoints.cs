@@ -142,7 +142,7 @@ public static class ApplicationDeploymentEndpoints
             (Guid applicationId, UpdateApplicationRequest request, HttpContext http, ApplicationDeploymentManager manager,
                 ApplicationDeploymentDefinitionMutationStore mutations, CancellationToken ct) =>
                 HandleAsync(async () => Results.Ok(await mutations.ExecuteAsync(Actor(http.User), Key(http), "update",
-                    RequestReference((applicationId, request)), () => manager.UpdateAsync(applicationId, request, ct), manager.ReadReceipt))))
+                    RequestReference(new { applicationId, request }), () => manager.UpdateAsync(applicationId, request, ct), manager.ReadReceipt))))
             .RequireAuthorization(ManagePolicy);
 
         group.MapGet(ApplicationDeploymentApiRoutes.RevisionsPattern,
