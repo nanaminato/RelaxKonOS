@@ -46,8 +46,8 @@ internal static class UninstallImpactChecks
              Ref(ResourceKind.Share, "/var/lib"),
              new(ResourceKind.Certificate, Path("/var/lib/relaxkonos/cert"), ResourceKind.Site, UsePhase.Reload),
              new(ResourceKind.Job, Path("/srv/tasks"), null, UsePhase.Schedule, PlatformExecutor: true)],
-            "13EEA8441FE918DCFB8F55B311B1EEB301B871F5DD1A0A3DC758DD7F59F83254",
-            "08FC0FCF0B0C62D51D95A41EC1DAF494D098DF5449704C3A50808E91C76C6B9E",
+            UninstallRuleDigests.LinuxLauncher,
+            UninstallRuleDigests.LinuxSystemEngine,
             EngineSource.Installed, Finding.Present, Finding.Present, Finding.Present, Finding.Absent, Finding.Present,
             ReferenceInventoryComplete: true, DataShareConflict: Finding.Absent, CleanupPending: Finding.Absent, GuardianWorkloads: Finding.Absent, GuardianScriptsBusy: Finding.Absent, DataBlocked: Finding.Absent, NestedMihomo: Finding.Absent,
             ProxyServerRegistered: Finding.Absent, OfflineJobBlocked: Finding.Absent);
@@ -118,7 +118,7 @@ internal static class UninstallImpactChecks
         var user = facts with
         {
             Target = target with { Mode = ServerInstallMode.LinuxUser }, Mode = ServerInstallMode.LinuxUser,
-            EngineHash = "690F74D27DC46E35ACD15BC9CCD1FD7DA3C407D96EE9DCCA65B87004C8D2FB4E",
+            EngineHash = UninstallRuleDigests.LinuxUserEngine,
             PersonalIdentityMatches = Finding.Present, ManifestInScope = Finding.Present,
             GuardianWorkloads = Finding.Absent, DataBlocked = Finding.Absent,
             Roots = [Root(RootRole.Data, "/d"), Root(RootRole.Config, "/cfg"), Root(RootRole.State, "/state"), Root(RootRole.Cache, "/cache")],
@@ -184,8 +184,8 @@ internal static class UninstallImpactChecks
         var windows = facts with
         {
             Target = target with { Mode = ServerInstallMode.WindowsUser }, Mode = ServerInstallMode.WindowsUser,
-            LauncherHash = "CC3918997C9636BC67DFD69CB094CAE0000D05DBDF74D827D07C33F1DC795E85",
-            EngineHash = "1DFB60AD94A8BE516699E269B363591EB02B341A1B1698B04D393727C2950514",
+            LauncherHash = UninstallRuleDigests.WindowsLauncherLf,
+            EngineHash = UninstallRuleDigests.WindowsEngineCrLf,
             Roots = [Root(RootRole.Data, "C:/Data"), Root(RootRole.Program, "C:/App")],
             Resources = [Ref(ResourceKind.PlatformDatabase, "c:/data/server/file")],
             PersonalIdentityMatches = Finding.Present, MihomoRemnants = Finding.Absent, Junction = LinkState.Expected

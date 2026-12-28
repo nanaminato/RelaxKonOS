@@ -973,6 +973,9 @@ foreach (var enabled in new[] { true, false })
         ["Modules:Git:Enabled"] = enabled.ToString(),
         ["Modules:Docker:Enabled"] = enabled.ToString(),
         ["Modules:Certificates:Enabled"] = enabled.ToString(),
+        // This synthetic routing host does not provision a SQLite database file; keep the certificate
+        // operation journal disabled so startup recovery does not fail on a missing database during StopAsync.
+        ["Storage:Provider"] = "memory",
         // The publication coordinator is bound to the application-deployment domain, which this
         // synthetic host does not reconstruct; its routes are covered by the real-process matrix
         // instead. Registration and capability behaviour of that module is asserted below without a host.
