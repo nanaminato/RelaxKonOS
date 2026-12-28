@@ -482,6 +482,19 @@ internal static class EventAlertChecks
             Execution("running", 'T', Enumerable.Repeat('T', 4097).ToArray()) == null,
             "Ambiguous task states must not establish an engine outage or recovery.");
         var suspended = activeSample with { State = DockerServiceState.Suspended };
+        var wireSample = JsonSerializer.SerializeToNode(suspended, RelaxKonOsJsonOptions.Default)!.AsObject();
+        TestAssert.Assert(wireSample.Deserialize<DockerServiceSample>(RelaxKonOsJsonOptions.Default) == suspended &&
+            wireSample.Remove("state"), "The Helper must send the explicit Docker service state.");
+        foreach (var field in new[] { "missing", "running" })
+        {
+            if (field == "running") wireSample["running"] = true;
+            try
+            {
+                wireSample.Deserialize<DockerServiceSample>(RelaxKonOsJsonOptions.Default);
+                throw new InvalidOperationException("An incomplete or obsolete Helper observation was accepted.");
+            }
+            catch (JsonException) { }
+        }
         async Task SampleDocker(DockerServiceSample value) => await docker.ObserveAsync(resourceId, value, default);
         await SampleDocker(suspended);
         await SampleDocker(suspended);
