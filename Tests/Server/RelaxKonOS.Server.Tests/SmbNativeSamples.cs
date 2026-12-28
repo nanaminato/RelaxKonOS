@@ -378,14 +378,15 @@ internal static class SmbNativeSamples
     [SupportedOSPlatform("windows")]
     private static void CheckRemarks(WindowsShareRow original, byte[] reordered)
     {
-        var baseline = new WindowsShareSnapshot(original, 0, new string('A', 64), true);
+        var baseline = new WindowsShareSnapshot(original, 0, new string('A', 64), true, new(10, 20));
         var query = new SmbWindowsRemarkQuery(original.Name!,
             WindowsSmbInventory.Describe(original).Fingerprint()!, "updated");
         var current = baseline;
         var writes = new List<string>();
         var transaction = new WindowsRemarkTransaction(_ => current, Write);
-        bool Write(WindowsShareRow row, string value)
+        bool Write(WindowsShareSnapshot target, string value)
         {
+            var row = target.Row;
             TestAssert.Assert(row.Name == original.Name && row.DirectoryIdentity == original.DirectoryIdentity, "Unexpected share target.");
             writes.Add(value);
             current = current with { Row = current.Row with { Remark = value } };
@@ -405,6 +406,8 @@ internal static class SmbNativeSamples
                 { ExpectedAfterRevision = new string('F', 64) }) })?.Outcome == RemarkOutcome.Conflict &&
             writes.Count == 0, "Malformed or unbound remark write reached setter.");
         foreach (var changed in new[] {
+            baseline with { Generation = default }, baseline with { Generation = new(11, 20) },
+            baseline with { Generation = new(10, 21) }, baseline with { Generation = new(10, null) },
             baseline with { Flags = 1 }, baseline with { Flags = 16 }, baseline with { Healthy = false },
             baseline with { SecurityPolicy = new string('B', 64) },
             baseline with { Row = original with { Path = @"D:\other" } },
@@ -430,6 +433,10 @@ internal static class SmbNativeSamples
             int count = 0;
             return new WindowsRemarkTransaction(_ => read(++count), Write).Apply(query, evidence);
         }
+        TestAssert.Assert(Run(n => n == 2 ? current with { Generation = new(11, 20) } : current)
+            == RemarkOutcome.Conflict && writes.Count == 0, "Late share recreation reached remark setter.");
+        TestAssert.Assert(Run(n => current with { Healthy = n < 3, Generation = n < 3 ? new(10, 20) : new(n, 20) })
+            == RemarkOutcome.ReconciliationRequired && writes.Count == 1, "Remark rollback crossed a registry change.");
         TestAssert.Assert(Run(n => current with { Healthy = n is not (3 or 4) }) == RemarkOutcome.Compensated &&
             writes.SequenceEqual(["updated", original.Remark!]) && current == baseline, "Rollback failed.");
         TestAssert.Assert(Run(n => n switch
@@ -449,7 +456,7 @@ internal static class SmbNativeSamples
     [SupportedOSPlatform("windows")]
     private static void CheckPermissionTransaction(WindowsShareRow original)
     {
-        var baseline = new WindowsShareSnapshot(original, 0, new string('A', 64), true);
+        var baseline = new WindowsShareSnapshot(original, 0, new string('A', 64), true, new(10, 20));
         const string extra = "S-1-5-21-101-202-303-2299";
         var query = new SmbWindowsPermissionsQuery(original.Name!, WindowsSmbInventory.Describe(original).Fingerprint()!,
             [new(extra, null, FileShareAccess.Read)]);
@@ -461,8 +468,9 @@ internal static class SmbNativeSamples
         var unresolved = false;
         Func<int, WindowsShareSnapshot, WindowsShareSnapshot> alter = (_, state) => state;
         var transaction = new WindowsPermissionTransaction(_ => alter(++reads, current),
-            sid => !unresolved || sid != extra, (row, bytes) =>
+            sid => !unresolved || sid != extra, (target, bytes) =>
             {
+                var row = target.Row;
                 TestAssert.Assert(row == current.Row && row.Name == original.Name, "Wrong native row for permission change.");
                 writes++;
                 current = current with { Row = current.Row with { Descriptor = bytes }, Healthy = !failedHealth || writes == 2 };
@@ -496,6 +504,10 @@ internal static class SmbNativeSamples
         unresolved = false;
         alter = (n, state) => n == 2 ? state with { Row = state.Row with { DirectoryIdentity = new string('F', 64) } } : state;
         TestAssert.Assert(Run() == PermissionOutcome.Conflict && writes == 0, "A replaced directory received the original ACL.");
+        alter = (_, state) => state with { Generation = new(10, 21) };
+        TestAssert.Assert(Run() == PermissionOutcome.Conflict && writes == 0, "Old permission proof survived recreation.");
+        alter = (n, state) => n == 2 ? state with { Generation = new(11, 20) } : state;
+        TestAssert.Assert(Run() == PermissionOutcome.Conflict && writes == 0, "Late share recreation reached permission setter.");
         alter = (_, state) => state with { Flags = 8 };
         TestAssert.Assert(Run() == PermissionOutcome.Conflict && writes == 0, "Share flags were not bound to the proof.");
         alter = (n, state) => n == 2 ? state with { SecurityPolicy = new string('B', 64) } : state;
@@ -503,6 +515,8 @@ internal static class SmbNativeSamples
         alter = (n, state) => n == 3 ? state with { Row = state.Row with { Remark = "external" } } : state;
         TestAssert.Assert(Run() == PermissionOutcome.ReconciliationRequired && writes == 1, "Overwrote an external change.");
         failedHealth = true;
+        alter = (n, state) => n == 4 ? state with { Generation = new(10, 21) } : state;
+        TestAssert.Assert(Run() == PermissionOutcome.ReconciliationRequired && writes == 1, "Permission rollback crossed recreation.");
         alter = (_, state) => state;
         TestAssert.Assert(Run() == PermissionOutcome.Compensated && writes == 2 &&
             current.Row.Descriptor!.SequenceEqual(original.Descriptor!), "Failed to restore the exact prior descriptor.");
@@ -539,20 +553,27 @@ internal static class SmbNativeSamples
             [new("S-1-5-32-544", "Read")]);
         var policy = new string('A', 64);
         var directoryIdentity = new string('D', 64);
-        var candidate = WindowsShareCreationPlan.Prepare(creation, policy, directoryIdentity, _ => true)!;
-        var changedPolicy = WindowsShareCreationPlan.Prepare(creation, new string('B', 64), directoryIdentity, _ => true)!;
+        var generation = new WindowsShareGeneration(10, 20);
+        var candidate = WindowsShareCreationPlan.Prepare(creation, policy, directoryIdentity, generation, _ => true)!;
+        var changedPolicy = WindowsShareCreationPlan.Prepare(creation, new string('B', 64), directoryIdentity, generation, _ => true)!;
+        var recreated = WindowsShareCreationPlan.Prepare(creation, policy, directoryIdentity, new(11, 21), _ => true)!;
+        TestAssert.Assert(recreated.Evidence.Fingerprint == candidate.Evidence.Fingerprint &&
+            recreated.Evidence.Proof != candidate.Evidence.Proof &&
+            WindowsShareCreationPlan.Prepare(creation, policy, directoryIdentity, default, _ => true) == null,
+            "Creation failed to distinguish equivalent definitions across generations.");
+        Console.WriteLine("PASS Windows SMB generation invalidated creation, remark, ACL and compensation proofs.");
         TestAssert.Assert(candidate.Evidence.IsValid() && candidate.Evidence.DirectoryIdentity == directoryIdentity &&
-            WindowsShareCreationPlan.Prepare(creation, policy, new string('E', 64), _ => true)!.Evidence.Proof != candidate.Evidence.Proof &&
-            WindowsShareCreationPlan.Prepare(creation, policy, "", _ => true) == null && candidate.Evidence.Fingerprint ==
+            WindowsShareCreationPlan.Prepare(creation, policy, new string('E', 64), generation, _ => true)!.Evidence.Proof != candidate.Evidence.Proof &&
+            WindowsShareCreationPlan.Prepare(creation, policy, "", generation, _ => true) == null && candidate.Evidence.Fingerprint ==
             WindowsSmbInventory.Describe(new("New", canonical.Path, 0, "example", candidate.Descriptor, directoryIdentity)).Fingerprint() &&
-            WindowsShareCreationPlan.Prepare(creation, policy, new string('E', 64), _ => true)!.Evidence.Fingerprint != candidate.Evidence.Fingerprint &&
+            WindowsShareCreationPlan.Prepare(creation, policy, new string('E', 64), generation, _ => true)!.Evidence.Fingerprint != candidate.Evidence.Fingerprint &&
             candidate.Evidence.Proof != changedPolicy.Evidence.Proof &&
             candidate.Evidence.Fingerprint == changedPolicy.Evidence.Fingerprint &&
-            WindowsShareCreationPlan.Prepare(creation, policy, directoryIdentity, _ => false) == null &&
-            WindowsShareCreationPlan.Prepare(creation with { Permissions = [] }, policy, directoryIdentity, _ => true) == null &&
-            WindowsShareCreationPlan.Prepare(creation with { Enabled = false }, policy, directoryIdentity, _ => true) == null &&
+            WindowsShareCreationPlan.Prepare(creation, policy, directoryIdentity, generation, _ => false) == null &&
+            WindowsShareCreationPlan.Prepare(creation with { Permissions = [] }, policy, directoryIdentity, generation, _ => true) == null &&
+            WindowsShareCreationPlan.Prepare(creation with { Enabled = false }, policy, directoryIdentity, generation, _ => true) == null &&
             WindowsShareCreationPlan.Prepare(creation with { Permissions = [creation.Permissions[0], creation.Permissions[0]] },
-                policy, directoryIdentity, _ => true) == null, "Exclusive creation failed to bind the ACL, policy or resolved principals.");
+                policy, directoryIdentity, generation, _ => true) == null, "Exclusive creation failed to bind the ACL, policy or resolved principals.");
         var initialPermissions = WindowsSmbInventory.Describe(canonical);
         var revision = initialPermissions.Fingerprint()!;
         var reader = initialPermissions.Share.Permissions.Single().Principal;

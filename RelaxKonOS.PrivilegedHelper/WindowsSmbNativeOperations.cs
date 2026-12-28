@@ -11,8 +11,8 @@ using RelaxKonOS.Protocol.Privileged;
 namespace RelaxKonOS.PrivilegedHelper;
 
 /// <summary>Windows SMB service detection/lifecycle through compiled ServiceController APIs.
-/// It intentionally has no PowerShell, registry, command, or arbitrary service surface; the only
-/// server-configuration path is the fixed WMI binding in <see cref="WindowsSmbServerSecurity"/>.</summary>
+/// Share publication reads fixed registry timestamps and the SMB configuration through WMI.
+/// No caller-supplied registry path, command, or service name is accepted.</summary>
 [SupportedOSPlatform("windows")]
 internal static class WindowsSmbNativeOperations
 {
@@ -76,6 +76,7 @@ internal static class WindowsSmbNativeOperations
 
     private static WindowsShareSnapshot? ReadShareSnapshot(string name)
     {
+        var generation = WindowsShareRegistry.Read();
         var row = GetShare(name);
         if (row == null) return null;
         var status = NetShareGetInfo(null, name, 1005, out var buffer);
@@ -90,8 +91,8 @@ internal static class WindowsSmbNativeOperations
         if (!security.Success || DecodeSecuritySnapshot(security) is not { } snapshot) return null;
         var healthy = IsLanmanServerRunning() && IsTcpPortListening();
         var confirmed = GetShare(name);
-        return confirmed != null && Fingerprint(confirmed) == Fingerprint(row)
-            ? new(confirmed, flags, snapshot.SnapshotHash, healthy) : null;
+        return confirmed != null && Fingerprint(confirmed) == Fingerprint(row) && WindowsShareRegistry.Read() == generation
+            ? new(confirmed, flags, snapshot.SnapshotHash, healthy, generation) : null;
     }
 
     internal static readonly WindowsPermissionTransaction Permissions = new(ReadShareSnapshot, ResolvesSid, SetPermissions);
@@ -107,20 +108,21 @@ internal static class WindowsSmbNativeOperations
         catch (IdentityNotMappedException) { return false; }
     }
 
-    private static bool SetPermissions(WindowsShareRow source, byte[] descriptor)
+    private static bool SetPermissions(WindowsShareSnapshot snapshot, byte[] descriptor)
     {
+        var source = snapshot.Row;
         // Level 1501 cleared the existing remark on a live Windows host. At level 502
         // every non-ACL field comes from the just-verified row, never from the client.
         if (source.Type != 0 || source.Name == null || source.Path == null || IsDefaultShare(source.Name))
             return false;
         using var directory = ShareDirectorySecurity.PinForPublication(source.Path);
-        if (!SameTarget(source, directory)) return false;
         var pinned = GCHandle.Alloc(descriptor, GCHandleType.Pinned);
         try
         {
             var value = new ShareInfo502(source.Name, source.Type, source.Remark, source.Path, null, 0,
                 pinned.AddrOfPinnedObject()) { MaxUses = source.MaxUses, Permissions = source.NativePermissions };
-            return SetSharePermissions(null, source.Name, 502, ref value, out _) == 0;
+            return SameTarget(source, directory) && WindowsShareRegistry.Read() == snapshot.Generation &&
+                SetSharePermissions(null, source.Name, 502, ref value, out _) == 0;
         }
         finally { pinned.Free(); }
     }
@@ -134,14 +136,15 @@ internal static class WindowsSmbNativeOperations
         directory.Identity == source.DirectoryIdentity && source.Name is { } name &&
         Fingerprint(source) is { } revision && GetShare(name) is { } current && Fingerprint(current) == revision;
 
-    private static bool SetRemark(WindowsShareRow source, string remark)
+    private static bool SetRemark(WindowsShareSnapshot snapshot, string remark)
     {
+        var source = snapshot.Row;
         if (source.Type != 0 || source.Name == null || source.Path == null || IsDefaultShare(source.Name))
             return false;
         using var directory = ShareDirectorySecurity.PinForPublication(source.Path);
-        if (!SameTarget(source, directory)) return false;
         var value = new ShareInfo1004 { Remark = remark };
-        return SetShareRemark(null, source.Name, 1004, ref value, out _) == 0;
+        return SameTarget(source, directory) && WindowsShareRegistry.Read() == snapshot.Generation &&
+            SetShareRemark(null, source.Name, 1004, ref value, out _) == 0;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -255,6 +258,7 @@ internal static class WindowsSmbNativeOperations
             return Fail(PrivilegedProblemCode.InvalidRequest, "Invalid Windows SMB creation.");
         try
         {
+            var generation = WindowsShareRegistry.Read();
             if (GetShare(request.Name) != null)
                 return Fail(PrivilegedProblemCode.Conflict, "Windows SMB share already exists.");
             var security = WindowsSmbServerSecurity.Read();
@@ -262,8 +266,8 @@ internal static class WindowsSmbNativeOperations
                 !IsLanmanServerRunning() || !IsTcpPortListening())
                 return Fail(PrivilegedProblemCode.Conflict, "Windows SMB service evidence unavailable.");
             using var directory = ShareDirectorySecurity.PinForPublication(request.Path);
-            var plan = WindowsShareCreationPlan.Prepare(request, policy.SnapshotHash, directory.Identity, ResolvesSid);
-            if (plan == null || !preview && plan.Evidence != envelope.SmbCreationEvidence)
+            var plan = WindowsShareCreationPlan.Prepare(request, policy.SnapshotHash, directory.Identity, generation, ResolvesSid);
+            if (plan == null || WindowsShareRegistry.Read() != generation || !preview && plan.Evidence != envelope.SmbCreationEvidence)
                 return Fail(PrivilegedProblemCode.Conflict, "Windows SMB creation evidence changed.");
             if (preview) return Output(plan.Evidence);
             var descriptor = plan.Descriptor;
@@ -276,6 +280,8 @@ internal static class WindowsSmbNativeOperations
                     MaxUses = uint.MaxValue,
                     Permissions = 0
                 };
+                if (WindowsShareRegistry.Read() != generation)
+                    return Fail(PrivilegedProblemCode.Conflict, "Windows SMB creation evidence changed.");
                 var status = NetShareAdd(null, 502, ref info, out _);
                 if (status != 0) return Fail(status is ErrorAccessDenied ? PrivilegedProblemCode.AccessDenied : status is ErrorAlreadyExists ? PrivilegedProblemCode.Conflict : PrivilegedProblemCode.InternalError, "Windows SMB share apply failed");
             }

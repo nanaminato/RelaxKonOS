@@ -9,9 +9,9 @@ namespace RelaxKonOS.PrivilegedHelper;
 internal sealed record WindowsShareCreationPlan(byte[] Descriptor, SmbWindowsCreationEvidence Evidence)
 {
     internal static WindowsShareCreationPlan? Prepare(SmbManagedShareRequest request, string policy,
-        string directoryIdentity, Func<string, bool> resolves)
+        string directoryIdentity, WindowsShareGeneration generation, Func<string, bool> resolves)
     {
-        if (!request.Enabled || request.Id != request.Name || request.Name is not { Length: > 0 and <= 80 } ||
+        if (!generation.Valid || !request.Enabled || request.Id != request.Name || request.Name is not { Length: > 0 and <= 80 } ||
             request.Name.EndsWith('$') || request.Permissions is not { Count: <= 128 } ||
             request.Permissions.Count == 0 && !request.GuestAllowed || policy is not { Length: 64 } ||
             !policy.All(Uri.IsHexDigit) || directoryIdentity is not { Length: 64 } || !directoryIdentity.All(Uri.IsHexDigit)) return null;
@@ -27,7 +27,7 @@ internal sealed record WindowsShareCreationPlan(byte[] Descriptor, SmbWindowsCre
         if (candidate.Fingerprint() is not { } fingerprint) return null;
         var proof = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {
-            Domain = "windows-smb-create-2", request, policy, fingerprint, directoryIdentity
+            Domain = "windows-smb-create-3", request, policy, fingerprint, directoryIdentity, generation
         })));
         return new(descriptor, new(fingerprint, proof, directoryIdentity));
     }

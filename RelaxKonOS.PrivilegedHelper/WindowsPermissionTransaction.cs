@@ -9,7 +9,7 @@ namespace RelaxKonOS.PrivilegedHelper;
 // with the Server's impersonated reader, never a LocalSystem ACL fallback.
 [SupportedOSPlatform("windows")]
 internal sealed class WindowsPermissionTransaction(Func<string, WindowsShareSnapshot?> observe,
-    Func<string, bool> resolves, Func<WindowsShareRow, byte[], bool> set)
+    Func<string, bool> resolves, Func<WindowsShareSnapshot, byte[], bool> set)
 {
     private sealed record Candidate(WindowsShareSnapshot Source, WindowsSharePermissionPlan Plan,
         SmbWindowsPermissionsEvidence Evidence);
@@ -19,7 +19,7 @@ internal sealed class WindowsPermissionTransaction(Func<string, WindowsShareSnap
     private Candidate? Prepare(SmbWindowsPermissionsQuery query)
     {
         if (!query.IsValid() || observe(query.Name) is not { Healthy: true } source ||
-            source.Row.Name != query.Name || (source.Flags & 3) != 0 ||
+            !source.Generation.Valid || source.Row.Name != query.Name || (source.Flags & 3) != 0 ||
             source.SecurityPolicy is not { Length: 64 } || !source.SecurityPolicy.All(Uri.IsHexDigit)) return null;
         var plan = WindowsSharePermissionPlan.Prepare(source.Row, query.ExpectedRevision, query.Changes);
         if (plan == null) return null;
@@ -28,7 +28,7 @@ internal sealed class WindowsPermissionTransaction(Func<string, WindowsShareSnap
         if (!principals.All(resolves)) return null;
         var proof = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {
-            Domain = "windows-share-permissions-1", query, source.Flags, source.SecurityPolicy, plan.ResultFingerprint
+            Domain = "windows-share-permissions-2", query, source.Flags, source.SecurityPolicy, source.Generation, plan.ResultFingerprint
         })));
         return new(source, plan, new(plan.ExpectedFingerprint, plan.ResultFingerprint, proof));
     }
@@ -54,14 +54,15 @@ internal sealed class WindowsPermissionTransaction(Func<string, WindowsShareSnap
             if (candidate == null || candidate.Evidence != expected) return PermissionOutcome.Conflict;
             var original = candidate.Source;
             bool Matches(WindowsShareSnapshot? current, string revision) =>
-                current != null && current.Row.Name == query.Name && current.Row.Type == 0 &&
+                current != null && current.Generation.Valid && current.Row.Name == query.Name && current.Row.Type == 0 &&
                 current.Flags == original.Flags && current.SecurityPolicy == original.SecurityPolicy &&
                 WindowsSmbInventory.Describe(current.Row).Fingerprint() == revision;
 
             var before = observe(query.Name);
-            if (!Matches(before, expected.Before) || !before!.Healthy) return PermissionOutcome.Conflict;
+            if (!Matches(before, expected.Before) || !before!.Healthy || before.Generation != original.Generation)
+                return PermissionOutcome.Conflict;
             dispatched = true;
-            if (!set(before.Row, candidate.Plan.Descriptor)) return PermissionOutcome.Unknown;
+            if (!set(before, candidate.Plan.Descriptor)) return PermissionOutcome.Unknown;
             acknowledged = true;
             var after = observe(query.Name);
             if (!Matches(after, expected.After)) return PermissionOutcome.ReconciliationRequired;
@@ -69,9 +70,10 @@ internal sealed class WindowsPermissionTransaction(Func<string, WindowsShareSnap
 
             // Only compensate a persistent health failure on our exact post-image.
             var confirm = observe(query.Name);
-            if (!Matches(confirm, expected.After)) return PermissionOutcome.ReconciliationRequired;
-            if (confirm!.Healthy) return PermissionOutcome.Committed;
-            if (!set(confirm.Row, original.Row.Descriptor!)) return PermissionOutcome.ReconciliationRequired;
+            if (!Matches(confirm, expected.After) || confirm!.Generation != after.Generation)
+                return PermissionOutcome.ReconciliationRequired;
+            if (confirm.Healthy) return PermissionOutcome.Committed;
+            if (!set(confirm, original.Row.Descriptor!)) return PermissionOutcome.ReconciliationRequired;
             var restored = observe(query.Name);
             return Matches(restored, expected.Before) && restored!.Healthy
                 ? PermissionOutcome.Compensated : PermissionOutcome.ReconciliationRequired;

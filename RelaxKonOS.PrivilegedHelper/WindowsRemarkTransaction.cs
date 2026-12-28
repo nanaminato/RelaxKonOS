@@ -5,14 +5,19 @@ using RelaxKonOS.Protocol.Privileged;
 
 namespace RelaxKonOS.PrivilegedHelper;
 
-internal sealed record WindowsShareSnapshot(WindowsShareRow Row, uint Flags, string SecurityPolicy, bool Healthy);
+internal readonly record struct WindowsShareGeneration(long Shares, long? Security)
+{
+    internal bool Valid => Shares > 0 && Security is null or > 0;
+}
+internal sealed record WindowsShareSnapshot(WindowsShareRow Row, uint Flags, string SecurityPolicy, bool Healthy,
+    WindowsShareGeneration Generation);
 internal sealed record WindowsRemarkPlan(string Name, string Before, string After, string Desired,
-    string Policy, uint Flags, string Proof);
+    string Policy, uint Flags, WindowsShareGeneration Generation, string Proof);
 
 // The setter verifies the observed target and may only update its remark.
 // The Server independently checks directory evidence under the requesting user's identity.
 [SupportedOSPlatform("windows")]
-internal sealed class WindowsRemarkTransaction(Func<string, WindowsShareSnapshot?> observe, Func<WindowsShareRow, string, bool> set)
+internal sealed class WindowsRemarkTransaction(Func<string, WindowsShareSnapshot?> observe, Func<WindowsShareSnapshot, string, bool> set)
 {
     internal WindowsRemarkPlan? Prepare(SmbWindowsRemarkQuery query)
     {
@@ -28,9 +33,9 @@ internal sealed class WindowsRemarkTransaction(Func<string, WindowsShareSnapshot
         if (after == null || after == before) return null;
         var proof = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {
-            Version = 1, query.Name, before, after, state.Flags, state.SecurityPolicy
+            Version = 2, query.Name, before, after, state.Flags, state.SecurityPolicy, state.Generation
         })));
-        return new(query.Name, before, after, query.Description, state.SecurityPolicy, state.Flags, proof);
+        return new(query.Name, before, after, query.Description, state.SecurityPolicy, state.Flags, state.Generation, proof);
     }
 
     internal SmbWindowsRemarkReceipt? Dispatch(PrivilegedOperationRequest request)
@@ -49,12 +54,13 @@ internal sealed class WindowsRemarkTransaction(Func<string, WindowsShareSnapshot
         var plan = Prepare(query);
         if (plan == null || plan.Proof != expected.Proof || plan.After != expected.ExpectedAfterRevision) return RemarkOutcome.Conflict;
         var current = observe(plan.Name);
-        if (!Matches(current, plan, plan.Before) || !current!.Healthy) return RemarkOutcome.Conflict;
+        if (!Matches(current, plan, plan.Before) || !current!.Healthy || current.Generation != plan.Generation)
+            return RemarkOutcome.Conflict;
         var prior = current.Row.Remark!;
         var acknowledged = false;
         try
         {
-            if (!set(current.Row, plan.Desired)) return RemarkOutcome.Unknown;
+            if (!set(current, plan.Desired)) return RemarkOutcome.Unknown;
             acknowledged = true;
             var readback = observe(plan.Name);
             if (!Matches(readback, plan, plan.After)) return RemarkOutcome.ReconciliationRequired;
@@ -62,7 +68,7 @@ internal sealed class WindowsRemarkTransaction(Func<string, WindowsShareSnapshot
 
             // Only undo our own exact write. Changed native evidence always stops compensation.
             var confirm = observe(plan.Name);
-            if (!Matches(confirm, plan, plan.After) || !set(confirm!.Row, prior))
+            if (!Matches(confirm, plan, plan.After) || confirm!.Generation != readback.Generation || !set(confirm, prior))
                 return RemarkOutcome.ReconciliationRequired;
             var restored = observe(plan.Name);
             return Matches(restored, plan, plan.Before) && restored!.Healthy
@@ -80,7 +86,7 @@ internal sealed class WindowsRemarkTransaction(Func<string, WindowsShareSnapshot
         snapshot.SecurityPolicy == plan.Policy && Fingerprint(snapshot.Row) == revision;
 
     private static bool Ordinary(WindowsShareSnapshot state, string name) =>
-        state.Row.Type == 0 && state.Row.Name == name && !string.IsNullOrWhiteSpace(state.Row.Path)
+        state.Generation.Valid && state.Row.Type == 0 && state.Row.Name == name && !string.IsNullOrWhiteSpace(state.Row.Path)
         && (state.Flags & 3) == 0; // DFS and DFS root are not ordinary single-host shares.
 
     private static string? Fingerprint(WindowsShareRow row) => WindowsSmbInventory.Describe(row).Fingerprint();
