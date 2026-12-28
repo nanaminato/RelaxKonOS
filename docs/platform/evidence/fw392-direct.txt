@@ -1,0 +1,16 @@
+PASS bound SM-X510 and APK hashes
+Guard rule ID 06edd03a5f4448f5950c93c53cb4e2b3
+PASS Public profile and timed recovery armed
+PASS native absent TCP open timeout open timeout
+PASS native allow TCP open timeout open open
+PASS desktop verified allow 5b03efde-02cb-46c4-991b-7b5c29807310 rows 495
+PASS native allow TCP open timeout open open
+PASS native deny TCP open timeout open timeout
+PASS Android matched desktop inventory, rejected old revision and verified deny 6953695e-193b-459d-9fa2-9cfbcc2bbda9
+PASS native deny TCP open timeout open timeout
+PASS desktop observed Android digest, lost receipt, preview and stale approval access
+PASS native absent TCP open timeout open timeout
+PASS fresh desktop removed 3d63abb3-4f40-4a92-b007-17eb7289ee08 baseline restored, both foreign receipts denied, old SDK retired, Android read-only with receipt and review revoked
+Desktop exit 0
+PASS Core lifetime verified, temporary user and profile removed
+PASS original Public profile, temporary controls and scheduled task removed

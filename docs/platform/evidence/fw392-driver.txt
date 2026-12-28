@@ -1,0 +1,15 @@
+PASS Android physical transport Test tablet private loopback
+PASS removed test reverse mapping
+test_interruption_only_removes_created_listener (__main__.TabletTransportTests.test_interruption_only_removes_created_listener) ... ok
+test_refuse_secondary_user_before_opening_listener (__main__.TabletTransportTests.test_refuse_secondary_user_before_opening_listener) ... ok
+test_reject_ambiguous_selection_before_ssh (__main__.TabletTransportTests.test_reject_ambiguous_selection_before_ssh) ... ok
+PASS Android physical transport Test tablet private loopback
+test_replaced_listener_is_never_removed (__main__.TabletTransportTests.test_replaced_listener_is_never_removed) ... ok
+test_address_from_selected_primary_user_route (__main__.WindowsDirectTests.test_address_from_selected_primary_user_route) ... ok
+test_reject_ambiguous_or_unexpected_address (__main__.WindowsDirectTests.test_reject_ambiguous_or_unexpected_address) ... ok
+test_reject_public_network_and_secondary_user (__main__.WindowsDirectTests.test_reject_public_network_and_secondary_user) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.002s
+
+OK
