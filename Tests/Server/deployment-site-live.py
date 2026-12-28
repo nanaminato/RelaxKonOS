@@ -295,40 +295,44 @@ def disconnect_checks(api, restart, data):
 
 
 @contextmanager
-def freeze_publication(restart, active, published, send):
-    import ctypes
-    import select
-    import struct
-
-    libc = ctypes.CDLL(None, use_errno=True)
+def freeze_publication(restart, catalog, active, published, send):
+    """Observe the two atomic catalog renames without consuming host inotify watches."""
+    assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
+    assert not list(active.parent.glob('secrets.*.stage'))
     with ThreadPoolExecutor(max_workers=1) as pool:
         pid = os.pidfd_open(restart(current_pid=True))
-        fd = libc.inotify_init1(os.O_CLOEXEC)
         stopped = False
         try:
-            assert fd >= 0
-            # Watch the stage in its own directory, even when the catalog is on another mount.
-            # After close the prepared copy is opened twice (identity and digest). Its next
-            # open starts reconciliation after publication. The on-disk decision below is authoritative.
-            close_write, close_read, opened = 8, 16, 32
-            if libc.inotify_add_watch(fd, os.fsencode(active.parent), close_write | close_read | opened) < 0:
-                raise OSError(ctypes.get_errno(), 'cannot watch the retained directory')
+            deadline = time.monotonic()+12
+            initial = catalog.stat().st_ino
             pending = pool.submit(send)
-            remaining = 4 if published else 1
-            deadline = time.monotonic()+10
-            while remaining:
-                assert select.select([fd], [], [], max(0, deadline-time.monotonic()))[0], 'missing publication event'
-                events = os.read(fd, 16384)
-                offset = 0
-                while offset < len(events) and remaining:
-                    _, mask, _, size = struct.unpack_from('iIII', events, offset)
-                    offset += 16
-                    filename = events[offset:offset+size].rstrip(b'\0')
-                    offset += size
-                    if not filename.endswith(b'.stage'):
+            while (prepared := catalog.stat().st_ino) == initial:
+                assert time.monotonic() < deadline, 'missing prepare rename'
+                time.sleep(.0002)
+            if published:
+                # The next catalog rename makes the decision durable. Hashing the full stage
+                # and the previous ledger still precedes promotion.
+                while catalog.stat().st_ino == prepared:
+                    assert time.monotonic() < deadline, 'missing commit rename'
+            else:
+                # The writer holds an exclusive share lock until the entire stage has been
+                # flushed. Read only the JSON terminator here; verify all bytes after stopping.
+                import fcntl
+                while True:
+                    assert time.monotonic() < deadline, 'missing completed stage'
+                    stage = next(active.parent.glob('secrets.*.stage'), None)
+                    if stage is None or stage.stat().st_size < 2:
                         continue
-                    if mask & close_write or (published and remaining < 4 and mask & opened):
-                        remaining -= 1
+                    with stage.open('rb') as stream:
+                        try:
+                            fcntl.flock(stream, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                        except BlockingIOError:
+                            continue
+                        if stream.seek(0, os.SEEK_END) < 2:
+                            continue
+                        stream.seek(-2, os.SEEK_END)
+                        if stream.read() == b']}':
+                            break
             signal.pidfd_send_signal(pid, signal.SIGSTOP)
             stopped = True
             yield pending
@@ -338,8 +342,6 @@ def freeze_publication(restart, active, published, send):
         finally:
             if stopped:
                 signal.pidfd_send_signal(pid, signal.SIGCONT)
-            if fd >= 0:
-                os.close(fd)
             os.close(pid)
 
 
@@ -348,6 +350,15 @@ def publication_checks(api, restart, data):
     catalog = data/'application-deployments/catalog.json'
     active = Path('/opt/retained-deployment-secrets/secrets.json')
     route = 'application-deployments/applications'
+    # Keep the second on-disk digest observable under VM scheduling jitter. These are
+    # ordinary protected entries and must survive the batch changes and both deletions.
+    for index in range(12):
+        fields = [dict(name='RK_KEEP_%02d' % i, isSecret=True, value=secrets.token_hex(1800)) for i in range(24)]
+        kept = api(route, dict(name='keep-inputs-%02d' % index, sourceKind='image', workloadKind='worker',
+                   readinessLevel='process', configuration=fields), key=uuid.uuid4().hex)
+        assert len(kept['configuration']) == len(fields)
+    assert active.stat().st_size > 1024 * 1024
+    print('PASS populated protected ledger before interruption checks', active.stat().st_size, flush=True)
     app = None
     for published in (False, True):
         path = route+'/'+app['id'] if app else route
@@ -373,7 +384,7 @@ def publication_checks(api, restart, data):
                 return
             raise AssertionError('request completed before credential interruption')
 
-        with freeze_publication(restart, active, published, send) as pending:
+        with freeze_publication(restart, catalog, active, published, send) as pending:
             state = json.loads(catalog.read_bytes())
             assert state.get('secretPublication') and len(state['receipts']) == count+int(published)
             stage, = active.parent.glob('secrets.*.stage')
@@ -467,7 +478,7 @@ def deletion_checks(api, docker, restart, data, repository, calls):
     for published in (False, True):
         key = uuid.uuid4().hex
         count = len(json.loads(history.read_bytes())['entries'])
-        with freeze_publication(restart, active, published, lambda: delete(key)) as pending:
+        with freeze_publication(restart, catalog, active, published, lambda: delete(key)) as pending:
             accepted = pending.result(timeout=3)
             op = accepted['operationId']
             state = json.loads(catalog.read_bytes())
@@ -510,6 +521,202 @@ def deletion_checks(api, docker, restart, data, repository, calls):
             assert view['revisions'][0]['configuration'][0]['value'] == value
         print('PASS ordinary deletion', 'committed' if published else 'interrupted',
               'exact operation replay, volume retained, other protected entries unchanged', op, flush=True)
+
+
+def site_removal_checks(api, docker, restart, data, path, cid, original, observed, snapshot, marker, proof, materialized):
+    catalog = data/'application-deployments/catalog.json'
+    history = catalog.with_name('operations.json')
+    ledger = Path('/opt/retained-deployment-secrets/secrets.json')
+    prior = ledger.read_bytes()
+    published = metadata.read_bytes()
+    configured = site.read_bytes()
+    control = include/'control.conf'
+    control_file = control.read_bytes()
+    aid = path.rsplit('/', 1)[-1]
+
+    def delete(key):
+        return api(path, dict(confirmed=True), method='DELETE', expected=202, key=key)
+
+    def terminal(op):
+        until = time.monotonic()+45
+        while (result := api('application-deployments/operations/'+op))['state'].lower() in ('queued', 'running'):
+            assert time.monotonic() < until
+            time.sleep(.1)
+        return result
+
+    def refuse(reason):
+        files = snapshot()
+        result = terminal(delete(uuid.uuid4().hex)['operationId'])
+        assert result['state'].lower() == 'failed', (reason, result.get('problemCode'))
+        assert snapshot() == files and observed()[:-1] == original[:-1]
+        assert ledger.read_bytes() == prior and api(path)['application']['containerId'] == cid
+        print('PASS site deletion refused, worker, volume, protected values and routes unchanged', reason,
+              result['problemCode'], flush=True)
+
+    # Both out-of-band edits and an actual failed Nginx configuration test must leave the worker live.
+    changed = json.loads(published)
+    changed[0]['updatedAt'] = '2026-01-01T00:00:00Z'
+    for file, content, reason in ((site, configured.replace(b':18081;', b':18083;'), 'upstream'),
+                                  (metadata, json.dumps(changed).encode(), 'site version'),
+                                  (control, control_file+b'unknown_test_directive on;\n', 'invalid include')):
+        saved = file.read_bytes()
+        assert saved != content
+        file.write_bytes(content)
+        try:
+            refuse(reason)
+        finally:
+            file.write_bytes(saved)
+
+    # A pending draft may point elsewhere. Only the stored route from the original publication is owned.
+    app = api(path)['application']
+    update = dict(name=app['name'], workloadKind='web', readinessLevel='process', expectedUpdatedAt=app['updatedAt'],
+                  hostPort=18089, siteId='pending', volumes=app['volumes'], configuration=app['configuration'])
+    saved = api(path, update, method='PUT', key=uuid.uuid4().hex)
+    assert saved['siteId'] == 'pending' and saved['hostPort'] == 18089
+    assert ledger.read_bytes() == prior and observed()[:-1] == original[:-1]
+
+    # Stop the isolated Core after Nginx has committed the metadata, before Docker removal.
+    pid = os.pidfd_open(restart(current_pid=True))
+    frozen = False
+    try:
+        key = uuid.uuid4().hex
+        op = delete(key)['operationId']
+        until = time.monotonic()+25
+        while metadata.read_bytes() == published:
+            if time.monotonic() >= until:
+                status = api('application-deployments/operations/'+op)
+                raise AssertionError(('missing site withdrawal', status['state'], status.get('problemCode')))
+            time.sleep(.002)
+        signal.pidfd_send_signal(pid, signal.SIGSTOP)
+        frozen = True
+        saved_site, = json.loads(metadata.read_bytes())
+        assert [r['path'] for r in saved_site['routes']] == ['/prior/']
+        item, = [a for a in json.loads(catalog.read_bytes())['applications'] if a['id'] == aid]
+        binding = item['publishedRoute']
+        assert binding['siteId'] == 'probe' and binding['port'] == 18081 and binding['instanceId'] == instance
+        assert binding['detachVersion'] == saved_site['updatedAt'] and item['siteId'] == 'pending'
+        row, = [r['operation'] for r in json.loads(history.read_bytes())['entries'] if r['operation']['operationId'] == op]
+        assert not row.get('completedAt') and ledger.read_bytes() == prior
+        assert docker('inspect', '--type', 'container', '--format', '{{.State.Pid}}', cid) == str(original[2])
+        restart(stop_only=True)
+        frozen = False
+    finally:
+        if frozen:
+            signal.pidfd_send_signal(pid, signal.SIGCONT)
+        os.close(pid)
+
+    def detached():
+        probe('/prior/', b'retained')
+        client = http.client.HTTPConnection('127.0.0.1', 18080, timeout=3)
+        try:
+            client.request('GET', '/', headers={'Host': 'probe.test'})
+            response = client.getresponse()
+            assert response.status == 404, response.status
+            response.read()
+        finally:
+            client.close()
+        assert (marker.stat().st_ino, marker.read_bytes()) == proof[:2]
+        master = int(Path('/run/nginx.pid').read_text())
+        assert master == original[0]
+        return Path(f'/proc/{master}/task/{master}/children').read_text().strip()
+
+    restart()
+    interrupted = terminal(op)
+    assert interrupted['state'].lower() == 'interrupted' and delete(key) == interrupted
+    assert api(path)['application']['containerId'] == cid and materialized.exists() and ledger.read_bytes() == prior
+    workers = detached()
+    assert workers and workers != original[1]
+    print('PASS confirmed site withdrawal, Core killed before worker removal, original operation interrupted',
+          op, original[1], workers, flush=True)
+
+    # Same contents with a different version cannot authorize final cleanup.
+    detached_metadata = metadata.read_bytes()
+    edited, = json.loads(detached_metadata)
+    edited['updatedAt'] = '2026-01-01T00:00:00Z'
+    metadata.write_text(json.dumps([edited]))
+    try:
+        reject = terminal(delete(uuid.uuid4().hex)['operationId'])
+        assert reject['state'].lower() == 'failed' and detached() == workers
+        assert materialized.exists() and ledger.read_bytes() == prior
+        assert docker('inspect', '--type', 'container', '--format', '{{.State.Pid}}', cid) == str(original[2])
+    finally:
+        metadata.write_bytes(detached_metadata)
+    files = snapshot()
+    key = uuid.uuid4().hex
+    done = terminal(delete(key)['operationId'])
+    assert done['state'].lower() == 'succeeded', (done['state'], done.get('problemCode'))
+    assert delete(key) == done and not materialized.exists() and snapshot() == files
+    assert cid not in docker('ps', '-aq', '--no-trunc').splitlines()
+    api(path, expected=404)
+    assert detached() == workers and control.read_bytes() == control_file
+    assert json.loads(ledger.read_bytes())['entries'] == [
+        e for e in json.loads(prior)['entries'] if e['applicationId'] != aid]
+    print('PASS detached version drift blocked, original site kept, no second reload, root 404, prior 200, volume retained',
+          done['operationId'], workers, flush=True)
+
+
+def sole_route_checks(api, docker, repository):
+    """Exercise the native 404 fallback on a dedicated site with no sibling route."""
+    assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
+    before = site.read_bytes()
+    original, = json.loads(metadata.read_bytes())
+    blank = sites/'sole.conf'
+    with blank.open('x') as stream:
+        stream.write('''# Managed by RelaxKonOS. Site: sole
+server {
+    listen 18086;
+    server_name sole.test;
+    location / { return 404; }
+}
+''')
+    os.chown(blank, 1101, 1101)
+    empty = blank.read_bytes()
+    metadata.write_text(json.dumps([original, dict(id='sole', serverId=instance, name='sole', routes=[],
+                        bindings=[dict(domain='sole.test', port=18086)], updatedAt='2026-01-01T00:00:00Z')]))
+    subprocess.run(['nginx', '-t'], check=True, timeout=10)
+    subprocess.run(['systemctl', 'reload', 'nginx'], check=True, timeout=10)
+
+    def status(expected):
+        until = time.monotonic()+10
+        while time.monotonic() < until:
+            client = http.client.HTTPConnection('127.0.0.1', 18086, timeout=2)
+            try:
+                client.request('GET', '/', headers={'Host': 'sole.test'})
+                response = client.getresponse()
+                body = response.read()
+                if response.status == expected:
+                    assert expected == 404 or body == b'probe-live'
+                    return
+            except ConnectionRefusedError:
+                pass
+            finally:
+                client.close()
+            time.sleep(.1)
+        raise AssertionError(('unverified sole site', expected))
+
+    def finish(operation):
+        until = time.monotonic()+55
+        while (result := api('application-deployments/operations/'+operation['operationId']))['state'].lower() in ('queued', 'running'):
+            assert time.monotonic() < until
+            time.sleep(.1)
+        assert result['state'].lower() == 'succeeded', (result['stage'], result.get('problemCode'))
+
+    status(404)
+    route = 'application-deployments/applications'
+    app = api(route, dict(name='sole-site', sourceKind='image', hostPort=18087, siteId='sole'), key=uuid.uuid4().hex)
+    path = route+'/'+app['id']
+    finish(api(path+'/deploy', dict(confirmed=True, source=dict(imageReference=repository+':stable'),
+           expectedUpdatedAt=app['updatedAt']), expected=202, key=uuid.uuid4().hex))
+    status(200)
+    cid = api(path)['application']['containerId']
+    finish(api(path, dict(confirmed=True), method='DELETE', expected=202, key=uuid.uuid4().hex))
+    status(404)
+    assert cid not in docker('ps', '-aq', '--no-trunc').splitlines()
+    prior, sole = json.loads(metadata.read_bytes())
+    assert prior == original and site.read_bytes() == before and sole['routes'] == []
+    assert blank.read_bytes() == empty and sole['bindings'] == [dict(domain='sole.test', port=18086)]
+    probe('/prior/', b'retained')
+    print('PASS sole registered root 404 to 200 to 404, binding preserved and sibling site unchanged', app['id'], flush=True)
 
 
 def definition_checks(api, handoff, restart, data):
@@ -634,11 +841,19 @@ def verify(api, docker, restart, data, repository, calls, env, handoff):
     route = backup+'restore-descriptor'
     replay = uuid.uuid4().hex
     # A second application's pending definition can claim the site even without a live container.
-    other = api(prefix+'applications', dict(name='other-site', sourceKind='image', hostPort=18084,
+    other = api(prefix+'applications', dict(name='other-site', sourceKind='image', hostPort=18081,
                 siteId='probe'), key=uuid.uuid4().hex)
     api(route, req, expected=409, key=replay)
     api(path, expected=404)
     assert api(prefix+'applications/'+other['id'])['application']['siteId'] == 'probe'
+    other_path = prefix+'applications/'+other['id']
+    remove = api(other_path, dict(confirmed=True), method='DELETE', expected=202, key=uuid.uuid4().hex)
+    until = time.monotonic()+25
+    while (result := api(prefix+'operations/'+remove['operationId']))['state'].lower() in ('queued', 'running'):
+        assert time.monotonic() < until
+        time.sleep(.1)
+    assert result['state'].lower() == 'succeeded' and observed() == original and snapshot() == files
+    print('PASS unpublished draft with same site and port removed without touching running site', other['id'], flush=True)
     restart(fresh)
     api(path, expected=404)
     print('PASS existing application association blocks restore', flush=True)
@@ -683,12 +898,17 @@ def verify(api, docker, restart, data, repository, calls, env, handoff):
 
     handoff(check_session)
     print('PASS both sessions read original site and only new controller can export and replay', flush=True)
-    definition_checks(api, handoff, restart, data)
-    disconnect_checks(api, restart, data)
-    publication_checks(api, restart, data)
-    assert observed() == original and snapshot() == files
-    print('PASS exact route, original worker and backend, prior traffic, same-key replay and no registry calls added',
-          original, flush=True)
-    deletion_checks(api, docker, restart, data, repository, calls)
-    assert observed()[:-1] == original[:-1] and snapshot() == files
-    print('PASS original site, worker, mounts and routes survived both deletion cuts', aid, flush=True)
+    focused = Path('/opt/site-removal-only').exists()
+    if not focused:
+        definition_checks(api, handoff, restart, data)
+        disconnect_checks(api, restart, data)
+        publication_checks(api, restart, data)
+        assert observed() == original and snapshot() == files
+        print('PASS exact route, original worker and backend, prior traffic, same-key replay and no registry calls added',
+              original, flush=True)
+        deletion_checks(api, docker, restart, data, repository, calls)
+        assert observed()[:-1] == original[:-1] and snapshot() == files
+        print('PASS original site, worker, mounts and routes survived both deletion cuts', aid, flush=True)
+    site_removal_checks(api, docker, restart, data, path, cid, original, observed, snapshot, marker, proof, materialized)
+    if focused:
+        sole_route_checks(api, docker, repository)
