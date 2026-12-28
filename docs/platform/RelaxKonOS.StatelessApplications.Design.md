@@ -200,7 +200,7 @@ Tailscale 模块停用与平台清空复用同一台账检查：未结案、缺�
 
 Linux 系统版生命周期引擎独占 `/run/relaxkonos-bootstrap.lock`，从首次预检到退出全程持锁，并在停服前、停定时器后、停 Core 后及删服务/程序前复核同轮修订（路径、选择项、目录权限、文件大小/时间、systemd 单元与环境文件身份），发现替换或待重载单元即停止。Linux 个人版对四个 XDG 根解析真实路径（禁止相同、嵌套或为文件系统根，禁止控制字符/引号/反斜杠），默认保留数据，不能混用 `--retain-data` 与 `--delete-data`（仅后者可配 `--confirm-delete-data`）。
 
-Linux 个人版由安装引擎持 `launcher.lock` 通过私有管道启动 `coordinate-user-uninstall`，系统版由持 `/run/relaxkonos-bootstrap.lock` 的卸载器按 systemd Server 账户通过私有管道启动 `coordinate-system-uninstall`。明确清空时，停服前先运行 `check-data-purge`，停服后在协调器内重新建立清空基准（含 SQLite、模块、证书与自定义证书目录、WebServer、Compose 目录及 JSON 台账内容），每次删除前复核，漂移时以 `uninstall.user_purge_drift` 失败。系统版移除平台配置前将原身份三字段保存到仅 root 可读的 `deployment/server.env`（确认清空时一并移除），显式第三方组件走独立组件计划与回执，校验失败阻断平台移除。两种 Linux 引擎与桌面预览均核对挂载来源与目标（允许 `systemd-nspawn` 在 `/proc` 上带 `//deleted` 的 tmpfs 临时文件，但同文件系统仍拒绝）。校验完成后输出 `uninstall-execution <JSON>`（区分 `completed`、`failed`、`notExecuted`），步骤失败即停，不自动回滚。
+Linux 个人版由安装引擎持 `launcher.lock` 通过私有管道启动 `coordinate-user-uninstall`，系统版由持 `/run/relaxkonos-bootstrap.lock` 的卸载器按 systemd Server 账户通过私有管道启动 `coordinate-system-uninstall`。明确清空时，停服前先运行 `check-data-purge`，停服后在协调器内重新建立清空基准（含 SQLite、模块、证书与自定义证书目录、WebServer、Compose 目录及 JSON 台账内容），每次删除前复核，漂移时以 `uninstall.user_purge_drift` 失败。系统版移除平台配置前将原身份三字段保存到仅 root 可读的 `deployment/server.env`（确认清空时一并移除），显式第三方组件由平台计划调度嵌套的组件计划与回执，校验失败阻断平台移除。两种 Linux 引擎与桌面预览均核对挂载来源与目标（允许 `systemd-nspawn` 在 `/proc` 上带 `//deleted` 的 tmpfs 临时文件，但同文件系统仍拒绝）。校验完成后输出 `uninstall-execution <JSON>`（区分 `completed`、`failed`、`notExecuted`），步骤失败即停，不自动回滚。
 
 1. **平台程序**（`RemovePlatformBinaries`）
 2. **平台数据**（`RemovePlatformData`）
@@ -222,6 +222,8 @@ Linux 个人版由安装引擎持 `launcher.lock` 通过私有管道启动 `coor
 | `BusinessDataSafety` | 缺少逐项显式确认；存在活跃共享引用；目标修订漂移；前次清理回执不完整 |
 
 协调器将组件程序和组件数据分别处理。即使明确选择移除组件，也必须保护其保留目录和独占密钥。平台程序与数据清理根不能覆盖保留资源，待销毁的业务数据项之间不能重叠。计划按目标操作系统识别路径，拒绝相对路径、文件系统根与不明确的层级。该检查只能证明路径字符串之间的关系，执行时仍须核对真实目录、文件标识及挂载关系。
+
+平台计划在停服前绑定规范顺序的组件清单。Linux 个人版只允许空清单。其他引擎冻结写入时只为选中的组件保留所需的 Helper，复核安装修订和独立性后，再发起一次完整维护请求。第 4 阶段记录批次目标 `batch.<清单>`，确认清空时在调用前再次核对停服后的数据修订。第 5 阶段核对本次进程提供的摘要和逐项回执，归档后停止 Helper。批次内的部分成功以组件回执为准。外层回执区分组件执行失败与回执核实失败，均阻止移除 Guardian、平台程序和数据。业务记录删除仍独立执行。
 
 组件维护的 ComponentCleanupDriver 在调用组件前由 UninstallPlanCoordinator.ExecuteAsync 顺序完成独占意图、复核修订、检查范围与保留条件。修订绑定本轮操作号、回执路径、目录身份和规范顺序的组件名。驱动只接受同一进程内的原始计划。组件回调仍须核实原生归属和安装凭据，计划修订不代表已核对原生文件内容。该驱动禁止执行平台卸载、移除独立执行器或销毁业务数据。平台脚本仍负责其他维度。
 
@@ -248,7 +250,7 @@ SQLite 互斥与离线清空核验：
 
 ### 5.3 失败即停 8 阶段执行顺序
 
-计划生成时复制所选清单，区分大小写，拒绝清单外的执行器、重复项与无对应目标的确认。宿主修订、资源身份不完整或重复，以及销毁目标没有有效修订时，计划不可执行。移除平台程序时，保留任务须有独立执行器证明并能在清单中定位。存在共享依赖时，依赖方必须先于被依赖组件移除，避免中途失败留下失去依赖的服务。第七阶段的每个独立执行器单独执行并以 executor.<ID> 记录结果，仅当显式选择平台程序时才执行 platform.binaries。仅移除执行器不能触发平台程序删除。Linux 两种安装模式已使用协调器执行第 1 至 3、7 和可选的第 8 阶段。系统版显式组件清理另有第 4、5 阶段的独立回执。Windows 两种安装模式仍由各自引擎处理 Guardian。
+计划生成时复制所选清单，区分大小写，拒绝清单外的执行器、重复项与无对应目标的确认。宿主修订、资源身份不完整或重复，以及销毁目标没有有效修订时，计划不可执行。移除平台程序时，保留任务须有独立执行器证明并能在清单中定位。存在共享依赖时，依赖方必须先于被依赖组件移除，避免中途失败留下失去依赖的服务。第七阶段的每个独立执行器单独执行并以 executor.<ID> 记录结果，仅当显式选择平台程序时才执行 platform.binaries。仅移除执行器不能触发平台程序删除。Linux 两种安装模式已使用协调器执行第 1 至 3、7 和可选的第 8 阶段。Linux 系统版和 Windows 两种模式将显式组件批次纳入第 4、5 阶段。Windows 的 Guardian 选择也由同一个平台协调器调度，本机引擎核对服务与文件并执行。
 
 ```mermaid
 flowchart TD
@@ -298,6 +300,6 @@ Linux 系统版 SSH 预览分别列出证书续期、PostgreSQL 备份和订阅�
   - 数据库：已有归属丢失后的核验与恢复、Windows 个人版联调、平板维护操作与物理断电恢复。
   - 持续任务与恢复：独立物理机恢复、完整安装身份/密钥/授权头与台账同步回退后的外部撤销证据、未报告启动的运行与已脱离后代进程、Windows 整机断电、除 [Docker 引擎信息、清单和内置 none 网络详情](RelaxKonOS.StatelessApplications.Acceptance.md#docker-network-inspect-411)外的其他请求卡死、其余监测源的停服覆盖，以及订阅以外业务域的实体移动端生产身份恢复。
 - **五维卸载与业务数据销毁**：
-  - 其余业务数据项的独立销毁界面/端点与平台引擎多维合并执行、生产授权存储与跨进程断点续跑。
+  - 其余业务数据项的独立销毁界面/端点与第 6 阶段接入平台计划、生产授权存储与跨进程断点续跑。
   - Windows 真实第三方组件移除、清理中途断电、最后两个身份文件删除期间中断，以及 Windows 个人版整机与失败重试复验。
   - 升级前已弃用且从未登记的自定义部署目录仍须人工核对。

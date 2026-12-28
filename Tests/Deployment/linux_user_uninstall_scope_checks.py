@@ -34,10 +34,11 @@ class UserRootChecks(unittest.TestCase):
         self.server.parent.mkdir(parents=True)
         (self.home / "data/server/current").symlink_to("versions/1")
         (self.home / "driver.py").write_text("""import json, pathlib, sys
-revision, retention, guardian, data, state = sys.argv[1:]
+revision, retention, guardian, data, state, components = sys.argv[1:]
+assert components == 'none'
 home = pathlib.Path(state).parent
 plan = 'uplan-' + 'a'*32
-print('plan', json.dumps(dict(planId=plan, revision=revision, retention=retention, guardian=guardian)), flush=True)
+print('plan', json.dumps(dict(planId=plan, revision=revision, retention=retention, guardian=guardian, components=components)), flush=True)
 completed = []
 for step, stage, target in [('freeze','FreezeConflictingWrites',plan),('revision','ReverifyPlanRevision',revision),
                             ('independence','VerifyRetainedIndependence',plan),('programs','RemovePrograms','platform.binaries'),

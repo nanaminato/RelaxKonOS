@@ -96,13 +96,16 @@ PY
 
 COORDINATOR = r"""
 import json, pathlib, sys
-_, command, revision, retention, choice, program, data = sys.argv
+_, command, revision, retention, choice, program, data, components = sys.argv
 assert (command,program,data)==("coordinate-system-uninstall","/case/program","/case/data")
 root = pathlib.Path("/case")
 plan = "uplan-" + "a"*32
-print("plan",json.dumps(dict(planId=plan,revision=revision,retention=retention,guardian=choice)),flush=True)
+print("plan",json.dumps(dict(planId=plan,revision=revision,retention=retention,guardian=choice,components=components)),flush=True)
 steps = [("freeze","FreezeConflictingWrites",plan),("revision","ReverifyPlanRevision",revision),
          ("independence","VerifyRetainedIndependence",plan)]
+if components!="none":
+    steps.extend([("components","ProcessExplicitComponents","batch."+components),
+                  ("verify-components","VerifyComponentReceipts","batch."+components)])
 if choice=="remove":
     steps.append(("guardian","RemovePrograms","executor.guardian"))
 steps.append(("programs","RemovePrograms","platform.binaries"))
@@ -119,7 +122,7 @@ for name,stage,target in steps:
     print(name,flush=True)
     result = input()
     if result == name+" ready":
-        assert name in ("guardian","programs","data") and retention=="delete"
+        assert name in ("components","guardian","programs","data") and retention=="delete"
         if name == "programs" and (root/"late-unit").exists():
             (root/"etc/systemd/system/relaxkonos-docker-watch.service").write_text("# foreign\n")
         allow = not (root/("block-"+name)).exists()
@@ -465,6 +468,12 @@ echo guardian-uninstall-ok
     def test_purge_does_not_select_components(self):
         self.uninstall("--remove-data")
         self.assertFalse(self.program.exists() or self.data.exists() or self.receipt.exists())
+
+    def test_refusal_before_component_batch_preserves_install(self):
+        (self.root / "block-components").touch()
+        self.uninstall("--remove-data", "--remove-components", "mihomo", expected=66)
+        self.assertFalse((self.data / "server/deployment/component-cleanup.json").exists())
+        self.assertTrue(self.record.is_file() and self.program.exists())
 
     def test_selective_cleanup_preserves_platform_data(self):
         self.uninstall("--remove-components", "mihomo,nginx")

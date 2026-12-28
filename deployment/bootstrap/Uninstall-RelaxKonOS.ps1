@@ -209,7 +209,7 @@ function Get-ServiceStamp($Service) {
     return Get-RemovalHash @($Service.Name, $Service.PathName, $Service.StartName, $Service.StartMode)
 }
 $registrations = @{}
-function Assert-Registrations([switch] $Stopped) {
+function Assert-Registrations([switch] $Stopped, [switch] $AllowMaintenanceHelper) {
     if ($Mode -eq 'windowsUser') {
         if ($Stopped -and (Test-Path -LiteralPath (Join-Path $DataRoot 'runtime.json'))) { throw 'Personal Server restarted.' }
         return
@@ -218,7 +218,8 @@ function Assert-Registrations([switch] $Stopped) {
         $service = Get-CimInstance Win32_Service -Filter "Name='$name'" -ErrorAction Stop
         if ($service) {
             if ((Get-ServiceStamp $service) -cne $registrations[$name]) { throw "Service changed: $name" }
-            if ($Stopped -and $service.State -ne 'Stopped' -and -not ($KeepGuardian -and $name -eq 'RelaxKonOSGuardian')) {
+            if ($Stopped -and $service.State -ne 'Stopped' -and
+                -not ($AllowMaintenanceHelper -and $name -eq 'RelaxKonOSPrivilegedHelper') -and -not ($KeepGuardian -and $name -eq 'RelaxKonOSGuardian')) {
                 throw "Service still running: $name"
             }
         } elseif ($registrations.ContainsKey($name)) { throw "Missing service: $name" }
@@ -656,15 +657,22 @@ function Invoke-ManagedComponentCleanup {
         $env:DOTNET_ENVIRONMENT = $originalDotnetEnvironment
         $env:ASPNETCORE_ENVIRONMENT = $originalAspnetEnvironment
     }
+    $confirmation = @($maintenanceOutput | Where-Object { $_ -cmatch '^cleanup-ok ' })
+    if ($confirmation.Count -ne 1 -or $confirmation[0] -cnotmatch '^cleanup-ok [A-F0-9]{64}$') {
+        throw 'Missing component cleanup confirmation.'
+    }
+    return $confirmation[0]
+}
+
+function Confirm-ManagedComponentCleanup([string] $Confirmation) {
     $receipt = Join-Path $DataRoot 'server\deployment\component-cleanup.json'
     if (-not (Test-Path -LiteralPath $receipt -PathType Leaf)) { throw 'Managed component cleanup produced no receipt; data was preserved.' }
-    $confirmation = @($maintenanceOutput | Where-Object { $_ -cmatch '^cleanup-ok ' })
     $file = Get-Item -LiteralPath $receipt -Force
     if ($file.Length -gt 65536 -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unsafe cleanup receipt.' }
     $content = [IO.File]::ReadAllBytes($receipt)
     $sha = [Security.Cryptography.SHA256]::Create()
     try { $digest = [BitConverter]::ToString($sha.ComputeHash($content)).Replace('-', '') } finally { $sha.Dispose() }
-    if ($confirmation.Count -ne 1 -or $confirmation[0] -cne "cleanup-ok $digest") {
+    if ($Confirmation -cne "cleanup-ok $digest") {
         throw 'Managed component cleanup receipt does not match this operation.'
     }
     $cleanupReceipt = [Text.Encoding]::UTF8.GetString($content) | ConvertFrom-Json
@@ -743,16 +751,21 @@ function Stop-PlatformWrites {
         }
     }
     Assert-PurgeSafety
-    if ($RemoveComponents) {
-        Assert-ProxyServerIndependent
-        if ($Mode -eq 'windowsSystem' -and 'smb' -in $selectedComponents) {
-            Assert-SharedFoldersDetached $removalRoots
-        }
-        Invoke-ManagedComponentCleanup
-        if ($registrations.ContainsKey('RelaxKonOSPrivilegedHelper')) { Stop-RegisteredService 'RelaxKonOSPrivilegedHelper' }
-        Assert-PurgeSafety
-    }
+    Assert-Registrations -Stopped -AllowMaintenanceHelper:([bool]$RemoveComponents)
+}
+
+function Assert-MaintenanceScope {
+    if (-not $RemoveComponents -or (Get-RemovalRevision) -cne $revision) { throw 'Component scope changed.' }
+    Assert-Registrations -Stopped -AllowMaintenanceHelper
+    Assert-ProxyServerIndependent
+    Assert-ComponentState
+}
+
+function Complete-Maintenance([string] $Confirmation) {
+    Confirm-ManagedComponentCleanup $Confirmation
+    if ($registrations.ContainsKey('RelaxKonOSPrivilegedHelper')) { Stop-RegisteredService 'RelaxKonOSPrivilegedHelper' }
     Assert-Registrations -Stopped
+    Assert-PurgeSafety
 }
 
 function Publish-GuardianHandoff {
@@ -768,7 +781,7 @@ function Publish-GuardianHandoff {
     }
 }
 function Assert-IndependentRemoval {
-    Assert-Registrations -Stopped
+    Assert-Registrations -Stopped -AllowMaintenanceHelper:([bool]$RemoveComponents)
     Assert-ProxyServerIndependent
     if ($Mode -eq 'windowsSystem') { Assert-GuardianTasks; Assert-GuardianJournals }
     if ($KeepGuardian) {
@@ -910,6 +923,8 @@ function Assert-PlanReceipt($Receipt, $Plan, $Steps, [int] $Completed) {
         freeze = "FreezeConflictingWrites/$($Plan.planId)"
         revision = "ReverifyPlanRevision/$($Plan.revision)"
         independence = "VerifyRetainedIndependence/$($Plan.planId)"
+        components = "ProcessExplicitComponents/batch.$($Plan.components)"
+        'verify-components' = "VerifyComponentReceipts/batch.$($Plan.components)"
         guardian = 'RemovePrograms/executor.guardian'
         programs = 'RemovePrograms/platform.binaries'
         data = 'CleanPlatformData/platform.data'
@@ -936,8 +951,9 @@ function Invoke-RemovalPlan($Process) {
     if (-not $line.StartsWith('plan ')) { throw 'Missing uninstall plan.' }
     $plan = $line.Substring(5) | ConvertFrom-Json
     if ($plan.planId -cnotmatch '^uplan-[a-f0-9]{32}$' -or $plan.revision -cne $revision -or
-        $plan.retention -cne $retention -or $plan.guardian -cne $choice) { throw 'Unexpected uninstall selection.' }
+        $plan.retention -cne $retention -or $plan.guardian -cne $choice -or $plan.components -cne $componentBatch) { throw 'Unexpected uninstall selection.' }
     $steps = @('freeze','revision','independence')
+    if ($componentBatch -cne 'none') { $steps += @('components','verify-components') }
     if ($choice -eq 'remove') { $steps += 'guardian' }
     $steps += 'programs'
     if ($RemoveData) { $steps += 'data' }
@@ -958,6 +974,16 @@ function Invoke-RemovalPlan($Process) {
                 'freeze' { Stop-PlatformWrites }
                 'revision' { $reply = 'revision ' + (Get-RemovalRevision) }
                 'independence' { Assert-IndependentRemoval }
+                'components' {
+                    Assert-MaintenanceScope
+                    if ($RemoveData) {
+                        $Process.StandardInput.WriteLine("$step ready")
+                        if ((Read-PlanLine $Process) -cne "$step approved") { throw 'Platform purge safety changed.' }
+                        Assert-MaintenanceScope
+                    }
+                    $confirmation = Invoke-ManagedComponentCleanup
+                }
+                'verify-components' { Complete-Maintenance $confirmation }
                 default {
                     Assert-RemovalScope $step
                     if ($RemoveData) {
@@ -996,6 +1022,7 @@ function Invoke-RemovalPlan($Process) {
 # Windows locks the executable and loaded libraries until exit. Run only the
 # release runtime and assemblies outside both trees, without host configuration.
 $revision = Get-RemovalRevision
+$componentBatch = if ($RemoveComponents) { $RemoveComponents } else { 'none' }
 $parent = if ($Mode -eq 'windowsUser') { [Environment]::GetFolderPath('LocalApplicationData') } else { [Environment]::GetFolderPath('ProgramFiles') }
 [void](Get-PhysicalDirectory $parent)
 $work = Join-Path $parent ('RelaxKonOS-Uninstall-' + [guid]::NewGuid().ToString('N'))
@@ -1017,7 +1044,7 @@ try {
     $start.WorkingDirectory = $work
     $start.FileName = Join-Path $work 'RelaxKonOS.Server.exe'
     $action = if ($Mode -eq 'windowsUser') { 'coordinate-user-uninstall' } else { 'coordinate-system-uninstall' }
-    $start.Arguments = @($action,$revision,$retention,$choice,(Quote-Argument $InstallRoot),(Quote-Argument $DataRoot)) -join ' '
+    $start.Arguments = @($action,$revision,$retention,$choice,(Quote-Argument $InstallRoot),(Quote-Argument $DataRoot),$componentBatch) -join ' '
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
     $start.RedirectStandardInput = $true

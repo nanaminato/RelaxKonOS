@@ -332,13 +332,13 @@ internal static class P5UninstallDecouplingChecks
     {
         var revision = new string('a', 64);
         async Task<UninstallExecutionReceipt> Check(string retention, string guardian, string[] replies, string[] expected, bool success,
-            Func<string, string?>? review = null, bool system = false, bool windows = false)
+            Func<string, string?>? review = null, bool system = false, bool windows = false, string components = "none")
         {
             var mode = windows ? system ? ServerInstallMode.WindowsSystem : ServerInstallMode.WindowsUser
                 : system ? ServerInstallMode.LinuxSystem : ServerInstallMode.LinuxUser;
             using var output = new StringWriter();
             var rc = await RelaxKonOS.Server.Installations.PlatformUninstallDriver.RunAsync(
-                [revision, retention, guardian, windows ? @"C:\Program Files\RK" : "/home/u/data", windows ? @"C:\State" : "/home/u/state"],
+                [revision, retention, guardian, windows ? @"C:\Program Files\RK" : "/home/u/data", windows ? @"C:\State" : "/home/u/state", components],
                 new StringReader(string.Join('\n', replies)), output, mode, path =>
                 {
                     TestAssert.Assert(retention == "delete" && path == (windows ? @"C:\State\server" : "/home/u/state/server"), "Wrong purge review scope.");
@@ -350,11 +350,29 @@ internal static class P5UninstallDecouplingChecks
                 "Platform uninstall sent actions outside the selected scope or after failure.");
             var receipt = System.Text.Json.JsonSerializer.Deserialize<UninstallExecutionReceipt>(lines[^1][8..])!;
             TestAssert.Assert(receipt.PlanRevision == revision && receipt.Succeeded == success &&
-                lines[0].Contains(receipt.PlanId, StringComparison.Ordinal), "Incorrect user uninstall receipt.");
+                lines[0].Contains(receipt.PlanId, StringComparison.Ordinal) &&
+                lines[0].Contains($"\"components\":\"{components}\"", StringComparison.Ordinal), "Incorrect user uninstall receipt.");
             return receipt;
         }
         string[] verified = ["freeze ok", "revision " + revision, "independence ok"];
         string[] prefix = ["freeze", "revision", "independence"];
+        foreach (var (system, windows) in new[] { (true, false), (true, true), (false, true) })
+        {
+            var combined = await Check("retain", "absent", [.. verified, "components ok", "verify-components ok", "programs ok"],
+                [.. prefix, "components", "verify-components", "programs"], true, system: system, windows: windows, components: "nginx,frp");
+            TestAssert.Assert(combined.Completed[3] is { Stage: UninstallExecutionStage.ProcessExplicitComponents, TargetId: "batch.nginx,frp" }
+                && combined.Completed[4] is { Stage: UninstallExecutionStage.VerifyComponentReceipts, TargetId: "batch.nginx,frp" },
+                "Missing component batch evidence.");
+            var invalid = await Check("delete", "absent", [.. verified, "components ready", "components ok", "verify-components failed"],
+                [.. prefix, "components", "components approved", "verify-components"], false, system: system, windows: windows, components: "mihomo");
+            TestAssert.Assert(invalid.Failed.Single().Stage == UninstallExecutionStage.VerifyComponentReceipts && invalid.NotExecuted.Count == 2,
+                "Invalid maintenance receipt allowed platform removal.");
+        }
+        var changing = new Queue<string?>(["initial", "drift"]);
+        var denied = await Check("delete", "remove", [.. verified, "components ready", "components failed"],
+            [.. prefix, "components", "components denied"], false, _ => changing.Dequeue(), true, components: "frp");
+        TestAssert.Assert(denied.Failed.Single().ErrorCode == "uninstall.system_purge_drift" && denied.NotExecuted.Count == 4,
+            "Component removal was authorized with stale data.");
         var retain = await Check("retain", "keep", [.. verified, "programs ok"], [.. prefix, "programs"], true);
         TestAssert.Assert(retain.Completed.Count == 4 && retain.Completed[^1].TargetId == "platform.binaries",
             "Retain mode removed an unselected executor or data.");
@@ -394,10 +412,13 @@ internal static class P5UninstallDecouplingChecks
             "Windows purge missed replacement after deleting binaries.");
         foreach (var args in new string[][]
         {
-            [revision, "delete", "absent", @"C:\Program", @"c:\PROGRAM\state"],
-            [revision, "delete", "absent", @"C:\Program", @"C:\State\..\Other"],
-            [revision, "delete", "absent", @"\\share\Program", @"C:\State"],
-            [revision, "delete", "remove", @"C:\Program", @"C:\State"]
+            [revision, "delete", "absent", @"C:\Program", @"c:\PROGRAM\state", "none"],
+            [revision, "delete", "absent", @"C:\Program", @"C:\State\..\Other", "none"],
+            [revision, "delete", "absent", @"\\share\Program", @"C:\State", "none"],
+            [revision, "retain", "absent", @"C:\Program", @"C:\State", "frp,nginx"],
+            [revision, "retain", "absent", @"C:\Program", @"C:\State", "frp,frp"],
+            [revision, "retain", "absent", @"C:\Program", @"C:\State", "all"],
+            [revision, "delete", "remove", @"C:\Program", @"C:\State", "none"]
         })
         {
             using var output = new StringWriter();
@@ -418,10 +439,11 @@ internal static class P5UninstallDecouplingChecks
         await Check("delete", "remove", ["freeze ok", "revision " + revision, "independence failed"], prefix, false);
         foreach (var args in new string[][]
         {
-            [revision, "delete", "unknown", "/data", "/state"],
-            [revision, "delete", "keep", "/data", "/data/state"],
+            [revision, "delete", "unknown", "/data", "/state", "none"],
+            [revision, "delete", "keep", "/data", "/data/state", "none"],
             [revision, "delete", "keep", "/data", "/state", "extra"],
-            ["abc", "delete", "keep", "/data", "/state"]
+            [revision, "delete", "absent", "/data", "/state", "frp"],
+            ["abc", "delete", "keep", "/data", "/state", "none"]
         })
         {
             using var output = new StringWriter();

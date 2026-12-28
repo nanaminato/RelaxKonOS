@@ -52,6 +52,8 @@ try {
     if ($errors) { throw ($errors | Out-String) }
     $verify = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Assert-ComponentExecutionReceipt' }, $true)
     . ([scriptblock]::Create($verify.Extent.Text))
+    $confirm = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Confirm-ManagedComponentCleanup' }, $true)
+    . ([scriptblock]::Create($confirm.Extent.Text))
     $definition = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Invoke-ManagedComponentCleanup' }, $true)
     $purge = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Assert-PurgePaths' }, $true)
     . ([scriptblock]::Create($purge.Extent.Text))
@@ -81,22 +83,22 @@ try {
     Invoke-Expression $definition.Extent.Text.Replace('& $cleanupServer', 'Invoke-TestCleanup $cleanupServer')
     $script:failCleanup = $true
     $failed = $false
-    try { Invoke-ManagedComponentCleanup } catch { $failed = $true }
+    try { Confirm-ManagedComponentCleanup (Invoke-ManagedComponentCleanup) } catch { $failed = $true }
     if (-not $failed) { throw 'Cleanup failure was accepted.' }
     if (-not (Test-Path -LiteralPath $InstallRoot) -or [IO.File]::ReadAllText((Join-Path $DataRoot 'server/relaxkonos.db')) -ne 'ownership-fixture') { throw 'Failed cleanup removed program or ownership data.' }
     if (Test-Path -LiteralPath (Join-Path $env:ProgramData 'RelaxKonOS-Deployment/component-cleanup.json')) { throw 'Failed cleanup published a successful receipt.' }
     $script:failCleanup = $false
-    Invoke-ManagedComponentCleanup
+    Confirm-ManagedComponentCleanup (Invoke-ManagedComponentCleanup)
     $savedReceipt = Get-Content -LiteralPath (Join-Path $env:ProgramData 'RelaxKonOS-Deployment/component-cleanup.json') -Raw | ConvertFrom-Json
     if (-not $savedReceipt.Succeeded) { throw 'Successful receipt was not preserved outside the data root.' }
     if ($env:DOTNET_ENVIRONMENT -ne 'FixtureEnvironment' -or $env:ASPNETCORE_ENVIRONMENT -ne 'FixtureEnvironment') { throw 'Cleanup leaked environment changes.' }
     $script:stale = $true
     $failed = $false
-    try { Invoke-ManagedComponentCleanup } catch { $failed = $_.Exception.Message -like '*does not match this operation*' }
+    try { Confirm-ManagedComponentCleanup (Invoke-ManagedComponentCleanup) } catch { $failed = $_.Exception.Message -like '*does not match this operation*' }
     if (-not $failed) { throw 'Another operation could reuse a stale successful receipt.' }
     $script:stale = $false
     $RemoveComponents = 'nginx,mihomo'
-    Invoke-ManagedComponentCleanup
+    Confirm-ManagedComponentCleanup (Invoke-ManagedComponentCleanup)
     $selectedReceipt = Get-Content -LiteralPath (Join-Path $env:ProgramData 'RelaxKonOS-Deployment/component-cleanup.json') -Raw | ConvertFrom-Json
     if ((@($selectedReceipt.Components | ForEach-Object { $_.Component }) -join ',') -ne 'nginx,mihomo') { throw 'Unselected components were cleaned up.' }
     Write-Output 'PASS: Windows cleanup refuses failed maintenance and preserves successful receipts.'

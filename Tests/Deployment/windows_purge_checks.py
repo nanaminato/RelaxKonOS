@@ -80,6 +80,12 @@ $dir = (Get-Location).Path
 $marker = Join-Path $dir 'data\server\module-management\package-startup.json'
 $revision = 'b' * 64
 $choice = 'absent'
+function Assert-MaintenanceScope { if ($componentBatch -ne 'nginx,frp') { throw 'Wrong batch.' } }
+function Invoke-ManagedComponentCleanup { $calls.Add('components'); return 'proof' }
+function Complete-Maintenance($confirmation) {
+    $calls.Add('verify')
+    if ($confirmation -cne 'proof' -or $case -eq 'invalid') { throw 'Unverified batch.' }
+}
 function Stop-PlatformWrites { $calls.Add('freeze') }
 function Get-RemovalRevision { $calls.Add('revision'); return $revision }
 function Assert-IndependentRemoval { $calls.Add('independence') }
@@ -99,7 +105,8 @@ function Remove-PlatformPrograms {
 function Remove-PlatformData { $calls.Add('data') }
 $materials = Join-Path $dir 'data\server\managed-certificates'
 [IO.Directory]::CreateDirectory($materials) | Out-Null
-foreach ($case in @('retain','cancel','delete','replaced','content','late','blocked')) {
+foreach ($case in @('retain','batch','invalid','cancel','delete','replaced','content','late','blocked')) {
+    $componentBatch = if ($case -in @('batch','invalid')) { 'nginx,frp' } else { 'none' }
     $RemoveData = $case -ne 'retain'
     $retention = if ($RemoveData) { 'delete' } else { 'retain' }
     $calls = [Collections.Generic.List[string]]::new()
@@ -108,7 +115,7 @@ foreach ($case in @('retain','cancel','delete','replaced','content','late','bloc
     $start = $driver.StartInfo
     $start.FileName = Join-Path $dir 'server\RelaxKonOS.Server.exe'
     $start.WorkingDirectory = $dir
-    $start.Arguments = 'coordinate-user-uninstall ' + $revision + ' ' + $retention + ' absent "' + $dir + '\server" "' + $dir + '\data"'
+    $start.Arguments = 'coordinate-user-uninstall ' + $revision + ' ' + $retention + ' absent "' + $dir + '\server" "' + $dir + '\data" ' + $componentBatch
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
     $start.RedirectStandardInput = $true
@@ -128,9 +135,15 @@ foreach ($case in @('retain','cancel','delete','replaced','content','late','bloc
     $r = $records[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
     $expected = 'freeze revision independence programs'
     if ($case -eq 'delete') { $expected += ' data' }
+    if ($case -eq 'batch') { $expected = 'freeze revision independence components verify programs data' }
+    if ($case -eq 'invalid') { $expected = 'freeze revision independence components verify' }
     if ($case -eq 'blocked') { $expected = 'freeze revision' }
     if (($calls -join ' ') -cne $expected) { throw "Unexpected actions for $case" }
     switch ($case) {
+        'invalid' {
+            if ($failure -ne 'Unverified batch.' -or $r.failed[0].stage -ne 'VerifyComponentReceipts' -or
+                $r.notExecuted.Count -ne 2) { throw 'Invalid receipt advanced.' }
+        }
         'cancel' {
             if ($failure -ne 'Fixture declined authorization.' -or $r.failed[0].targetId -ne 'platform.binaries' -or
                 $r.notExecuted[0].targetId -ne 'platform.data') { throw 'Cancellation did not stop data cleanup.' }

@@ -803,7 +803,7 @@ uninstall() {
   if [[ $retention == delete ]]; then steps+=(data); fi
   local coordinator reader writer line step plan_id result=0 status=0 binary
   binary=$(server_binary) || exit 66
-  coproc USER_PLAN { exec "$binary" coordinate-user-uninstall "$removal_revision" "$retention" "$choice" "$data_root" "$state_root" 9>&-; }
+  coproc USER_PLAN { exec "$binary" coordinate-user-uninstall "$removal_revision" "$retention" "$choice" "$data_root" "$state_root" none 9>&-; }
   coordinator=$USER_PLAN_PID
   exec {reader}<&"${USER_PLAN[0]}" {writer}>&"${USER_PLAN[1]}"
   IFS= read -r -t 30 -u "$reader" line || exit 66
@@ -814,7 +814,7 @@ revision, retention, guardian, line = sys.argv[1:]
 plan = json.loads(line)
 identifier = plan["planId"]
 if not re.fullmatch("uplan-[0-9a-f]{32}", identifier) or plan != dict(
-        planId=identifier, revision=revision, retention=retention, guardian=guardian):
+        planId=identifier, revision=revision, retention=retention, guardian=guardian, components="none"):
     sys.exit(66)
 print(identifier)
 PY

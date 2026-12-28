@@ -116,6 +116,8 @@ Linux Mihomo 保留 systemd 策略和 `/etc/relaxkonos/proxy/`，重装不擅自
 
 Linux 系统版清空数据前检查安装数据根和其 server 子目录下的 postgresql-control 与 mysql-control。控制目录包含实例、授权、备份或其他文件时，即使没有数据库内容目录，也会阻止清空。仅允许空目录或单个空闲、零字节、root 所有且无其他硬链接的普通 lock 文件。实际卸载器检查文件锁，SSH 预览只检查目录和文件元数据，不能证明执行时没有并发任务。 需要保留这些记录时使用保留数据卸载。
 
+Linux 系统版和 Windows 两种模式在停服前确认组件选择。私有协调命令的最后一个参数为按 smb、nginx、frp、mihomo 排序的逗号分隔清单，未选组件时传 `none`，Linux 个人版只接受 `none`。卸载器核对计划中的相同选择，先停写、复核修订与保留条件，再请求维护进程处理整个批次。平台回执的 `ProcessExplicitComponents` 和 `VerifyComponentReceipts` 使用相同的 `batch.<清单>` 目标。批次内已完成、失败与未处理的项目分别查看组件回执。明确清空数据时，调用组件维护前也要重新核对停服后的数据修订。
+
 任何组件清理失败、标记损坏、共享外部修改、Server 无法停止或维护入口缺失，都中止卸载并保留程序、Helper 和数据。失败前已完成的清理不会回滚，停止的 Server 也不会自动重启；修复冲突后可重试卸载，或手动启动 Server 继续维护。清理回执保存在 `server/deployment/component-cleanup.json`；完整回执与未决标记共用本次操作号。维护进程在每个组件执行前后、发布下一步回执前和解除未决标记前，重新核对本次意图和已写入回执的目录身份、文件身份、单链接和完整字节。文件被同内容副本替换也会中止。中断后保留现场供人工核实，不自动重放。全部成功后，维护进程输出唯一一行 `cleanup-ok <SHA-256>` 作为完成凭据。卸载器核对回执原始字节、非空操作号、组件顺序和逐项结果，缺失、重复或错配均停止，不能复用上次同一清单的成功回执。校验通过后将已核对的同一份字节原子写入 Linux `/var/lib/relaxkonos-deployment/component-cleanup.json` 或 Windows `%ProgramData%\RelaxKonOS-Deployment\component-cleanup.json`（个人安装使用 `%LOCALAPPDATA%`），之后移除程序，并按原选择决定是否清空平台数据。
 
 组件清理的最终回执包含 Execution，记录计划号、修订号、已完成、失败和未执行的阶段。卸载器只接受同一操作号、同一有序组件清单的完整回执。前三步是 FreezeConflictingWrites、ReverifyPlanRevision、VerifyRetainedIndependence。此后每项组件都必须依次出现 ProcessExplicitComponents 和 VerifyComponentReceipts。缺少阶段、顺序错乱、使用已跳过状态或混入其他目标都会阻止归档和卸载。组件计划不能隐式删除程序、业务数据或独立执行器。Windows 可运行 Tests/Deployment/ComponentReceiptChecks.ps1 单独验证回执解析。

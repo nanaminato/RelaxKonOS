@@ -36,10 +36,13 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
     {
         var windows = mode is ServerInstallMode.WindowsSystem or ServerInstallMode.WindowsUser;
         var system = mode is ServerInstallMode.LinuxSystem or ServerInstallMode.WindowsSystem;
-        if (!Enum.IsDefined(mode) || args is not [var revision, var retention, var guardian, var data, var state]
+        if (!Enum.IsDefined(mode) || args is not [var revision, var retention, var guardian, var data, var state, var components]
             || revision.Length != 64 || !revision.All(char.IsAsciiHexDigitLower)
             || retention is not ("retain" or "delete") || guardian is not ("absent" or "remove" or "keep")
             || (mode == ServerInstallMode.WindowsUser && guardian != "absent")
+            || (components != "none" && (mode == ServerInstallMode.LinuxUser || guardian == "keep" ||
+                !ManagedComponentCleanup.ValidSelection(components) ||
+                components != string.Join(",", new[] { "smb", "nginx", "frp", "mihomo" }.Intersect(components.Split(',')))))
             || UninstallPlanCoordinator.MayOverlap(data, state, windows)) return 64;
 
         var coordinator = new UninstallPlanCoordinator();
@@ -52,13 +55,18 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
             [], [], [], []);
         var plan = coordinator.BuildPlan(selection, inventory);
         if (!plan.CanExecute) return 66;
+        // The privileged engine dispatches one indivisible maintenance request.
+        // Its nested plan owns per-component checks and partial failure receipts.
+        // Do not invent a verified host inventory for resources this process cannot inspect.
+        if (components != "none")
+            plan = plan with { Selection = plan.Selection with { RemoveComponents = ["batch." + components] } };
         var driver = new PlatformUninstallDriver(plan, guardian, input, output,
             () => (review ?? InspectPurge)(state + (windows ? @"\server" : "/server")), system);
         // Bind the pipe to the selection before the first stop. Serialize here,
         // while the release directory is still present.
         await output.WriteLineAsync("plan " + JsonSerializer.Serialize(new
         {
-            planId = plan.PlanId, revision, retention, guardian
+            planId = plan.PlanId, revision, retention, guardian, components
         }));
         await output.FlushAsync();
         var receipt = await coordinator.ExecuteAsync(plan, driver);
@@ -130,7 +138,13 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
     Task<Step> IUninstallExecutionDriver.CleanPlatformDataAsync(CancellationToken ct) =>
         plan.Selection.RemovePlatformData ? RemoveAsync("data", ct) : throw new InvalidDataException();
 
-    Task<Step> IUninstallExecutionDriver.RemoveComponentAsync(string id, CancellationToken ct) => throw new InvalidOperationException();
-    Task<Step> IUninstallExecutionDriver.VerifyComponentReceiptAsync(string id, CancellationToken ct) => throw new InvalidOperationException();
+    Task<Step> IUninstallExecutionDriver.RemoveComponentAsync(string id, CancellationToken ct) =>
+        plan.Selection.RemoveComponents is [var target] && target == id
+            ? RemoveAsync("components", ct) : throw new InvalidDataException();
+
+    Task<Step> IUninstallExecutionDriver.VerifyComponentReceiptAsync(string id, CancellationToken ct) =>
+        plan.Selection.RemoveComponents is [var target] && target == id
+            ? ApplyAsync("verify-components", ct) : throw new InvalidDataException();
+
     Task<Step> IUninstallExecutionDriver.DestroyBusinessDataAsync(string id, CancellationToken ct) => throw new InvalidOperationException();
 }

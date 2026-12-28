@@ -869,13 +869,11 @@ fi
 # The component operation has its own plan, Helper lease and durable receipt.
 # Require its verified outcome before removing any platform executors.
 cleanup_selected_components() {
-  # Keep Helper and ownership records available until every cleanup step succeeds.
-  for unit in relaxkonos-server.service relaxkonos-guardian.service; do
-    if systemctl is-active --quiet "$unit" && ! systemctl stop "$unit"; then
-      echo "Could not stop $unit; preserving installation and data." >&2; exit 70
-    fi
-  done
-  check_samba_scope || exit 66
+  check_removal
+  require_stopped "${frozen_units[@]}"
+  confirm_purge_step components
+  check_removal
+  require_stopped "${frozen_units[@]}"
   cleanup_server="$INSTALL_ROOT/current/server/RelaxKonOS.Server"
   [[ -x "$cleanup_server" ]] || { echo 'Managed component cleanup requires the installed Server executable; data was preserved.' >&2; exit 70; }
   maintenance_output=$(
@@ -887,9 +885,14 @@ cleanup_selected_components() {
     export DOTNET_ENVIRONMENT=Production ASPNETCORE_ENVIRONMENT=Production
     "$cleanup_server" --contentRoot "$(dirname "$cleanup_server")" --maintenance=remove-managed-components --maintenanceDataRoot "$DATA_ROOT" --maintenanceComponents "$REMOVE_COMPONENTS"
   ) || { echo 'Managed component cleanup failed; program files and data were preserved for repair.' >&2; exit 70; }
-  receipt="$DATA_ROOT/server/deployment/component-cleanup.json"
-  [[ -f "$receipt" ]] || { echo 'Managed component cleanup produced no receipt; data was preserved.' >&2; exit 70; }
   confirmation=$(printf '%s\n' "$maintenance_output" | grep -E '^cleanup-ok ' || :)
+  [[ $confirmation =~ ^cleanup-ok\ [A-F0-9]{64}$ ]] || exit 70
+  printf '%s\n' "$confirmation"
+}
+
+verify_component_batch() {
+  local receipt="$DATA_ROOT/server/deployment/component-cleanup.json"
+  [[ -f "$receipt" ]] || { echo 'Managed component cleanup produced no receipt; data was preserved.' >&2; exit 70; }
   [[ ! -e /var/lib/relaxkonos-components/frp-removal.json && ! -L /var/lib/relaxkonos-components/frp-removal.json ]] || exit 70
   python3 -I - "$receipt" "$REMOVE_COMPONENTS" "$confirmation" <<'PY' || { echo 'Managed component cleanup receipt is incomplete; data was preserved.' >&2; exit 70; }
 import hashlib, json, os, re, stat, sys, tempfile, uuid
@@ -937,6 +940,9 @@ try:
 except (OSError, ValueError, KeyError, TypeError, AttributeError):
     sys.exit(70)
 PY
+  systemctl stop relaxkonos-privileged-helper.service || exit 70
+  require_stopped "${stopping[@]}"
+  check_removal
 }
 
 units=(relaxkonos-server.service relaxkonos-proxy-expiry.service relaxkonos-docker-watch.service relaxkonos-guardian-watch.service relaxkonos-certificate-renewal.timer relaxkonos-postgresql-backup.timer relaxkonos-subscription-refresh.timer relaxkonos-privileged-helper.service)
@@ -951,14 +957,20 @@ if [[ $choice == remove && -f /etc/systemd/system/relaxkonos-guardian.service ]]
   stopping+=(relaxkonos-guardian.service)
 fi
 
+# Only the registered Helper may remain available for privileged maintenance.
+frozen_units=()
+for unit in "${stopping[@]}"; do
+  if [[ -n $REMOVE_COMPONENTS && $unit == relaxkonos-privileged-helper.service ]]; then continue; fi
+  frozen_units+=("$unit")
+done
+
 freeze_system() {
   check_removal detach
   systemctl stop relaxkonos-docker-watch.service relaxkonos-guardian-watch.service relaxkonos-certificate-renewal.timer relaxkonos-postgresql-backup.timer relaxkonos-subscription-refresh.timer || exit 70
   check_removal
   systemctl stop relaxkonos-server.service || exit 70
   check_removal
-  if [[ -n $REMOVE_COMPONENTS ]]; then cleanup_selected_components; fi
-  systemctl stop "${stopping[@]}" || exit 70
+  systemctl stop "${frozen_units[@]}" || exit 70
 }
 
 require_stopped() {
@@ -1074,7 +1086,9 @@ system_uninstall_step() {
   case "$1" in
     freeze) freeze_system ;;
     revision) check_removal ;;
-    independence) require_stopped "${stopping[@]}"; check_removal ;;
+    independence) require_stopped "${frozen_units[@]}"; check_removal ;;
+    components) cleanup_selected_components ;;
+    verify-components) verify_component_batch ;;
     guardian) remove_system_guardian ;;
     programs) remove_system_programs ;;
     data) remove_system_data ;;
@@ -1088,6 +1102,7 @@ check_removal
 retention=retain
 if [[ $REMOVE_DATA == true ]]; then retention=delete; fi
 steps=(freeze revision independence)
+if [[ -n $REMOVE_COMPONENTS ]]; then steps+=(components verify-components); fi
 if [[ $choice == remove ]]; then steps+=(guardian); fi
 steps+=(programs)
 if [[ $REMOVE_DATA == true ]]; then steps+=(data); fi
@@ -1104,7 +1119,7 @@ os.setgid(owner.pw_gid)
 os.setuid(owner.pw_uid)
 binary = os.path.realpath(sys.argv[4]+"/current/server/RelaxKonOS.Server")
 os.execve(binary, [binary,"coordinate-system-uninstall",*sys.argv[1:]], {"PATH":"/usr/bin:/bin"})
-' "$removal_revision" "$retention" "$choice" "$INSTALL_ROOT" "$DATA_ROOT"
+' "$removal_revision" "$retention" "$choice" "$INSTALL_ROOT" "$DATA_ROOT" "${REMOVE_COMPONENTS:-none}"
 }
 coordinator=$SYSTEM_PLAN_PID
 exec {reader}<&"${SYSTEM_PLAN[0]}" {writer}>&"${SYSTEM_PLAN[1]}"
@@ -1112,13 +1127,13 @@ status=0
 result=0
 IFS= read -r -t 30 -n 16384 -u "$reader" line || exit 66
 [[ $line == "plan "* ]] || exit 66
-plan_id=$(python3 -I - "$removal_revision" "$retention" "$choice" "${line#plan }" <<'PY'
+plan_id=$(python3 -I - "$removal_revision" "$retention" "$choice" "${REMOVE_COMPONENTS:-none}" "${line#plan }" <<'PY'
 import json, re, sys
-revision, retention, guardian, line = sys.argv[1:]
+revision, retention, guardian, components, line = sys.argv[1:]
 plan = json.loads(line)
 identifier = plan["planId"]
 if not re.fullmatch("uplan-[0-9a-f]{32}", identifier) or plan != dict(
-        planId=identifier, revision=revision, retention=retention, guardian=guardian):
+        planId=identifier, revision=revision, retention=retention, guardian=guardian, components=components):
     sys.exit(66)
 print(identifier)
 PY
@@ -1136,8 +1151,13 @@ for step in "${steps[@]}"; do
   # Keep errexit inside the action. An if-condition around a shell
   # function would suppress errexit even inside nested calls.
   set +e
-  (set -e; system_uninstall_step "$step")
-  result=$?
+  if [[ $step == components ]]; then
+    confirmation=$(set -e; system_uninstall_step "$step")
+    result=$?
+  else
+    (set -e; system_uninstall_step "$step")
+    result=$?
+  fi
   set -e
   if (( result == 0 )); then
     if [[ $step == revision ]]; then
@@ -1155,12 +1175,15 @@ if [[ $line != "receipt "* ]]; then
 fi
 wait "$coordinator" || status=$?
 (( (result == 0 && status == 0) || (result != 0 && status == 66) )) || exit 66
-python3 -I - "$plan_id" "$removal_revision" "$choice" "$retention" "$result" "$step" "${line#receipt }" <<'PY' || exit 66
+python3 -I - "$plan_id" "$removal_revision" "$choice" "$retention" "$REMOVE_COMPONENTS" "$result" "$step" "${line#receipt }" <<'PY' || exit 66
 import json, sys
-plan, revision, guardian, retention, result, last, line = sys.argv[1:]
+plan, revision, guardian, retention, components, result, last, line = sys.argv[1:]
 receipt = json.loads(line)
 expected = [("freeze","FreezeConflictingWrites",plan), ("revision","ReverifyPlanRevision",revision),
             ("independence","VerifyRetainedIndependence",plan)]
+if components:
+    expected.extend([("components","ProcessExplicitComponents","batch."+components),
+                     ("verify-components","VerifyComponentReceipts","batch."+components)])
 if guardian == "remove":
     expected.append(("guardian","RemovePrograms","executor.guardian"))
 expected.append(("programs","RemovePrograms","platform.binaries"))
