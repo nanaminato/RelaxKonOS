@@ -694,9 +694,18 @@ function Confirm-ManagedComponentCleanup([string] $Confirmation) {
     $destination = Join-Path $receiptRoot 'component-cleanup.json'
     $temporary = Join-Path $receiptRoot ([guid]::NewGuid().ToString('N') + '.tmp')
     $stream = [IO.File]::Open($temporary, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
-    try { $stream.Write($content, 0, $content.Length); $stream.Flush($true) } finally { $stream.Dispose() }
-    if ([IO.File]::Exists($destination)) { [IO.File]::Replace($temporary, $destination, [System.Management.Automation.Language.NullString]::Value) }
-    else { [IO.File]::Move($temporary, $destination) }
+    try {
+        try { $stream.Write($content, 0, $content.Length); $stream.Flush($true) } finally { $stream.Dispose() }
+        if ([IO.File]::Exists($destination)) { [IO.File]::Replace($temporary, $destination, [System.Management.Automation.Language.NullString]::Value) }
+        else { [IO.File]::Move($temporary, $destination) }
+    } catch {
+        # The local receipt and grant must survive an archive failure, but
+        # the private staging copy created above has no recovery role.
+        if (-not ((Get-Item -LiteralPath $receiptRoot -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            [IO.File]::Delete($temporary)
+        }
+        throw
+    }
 }
 if ($Mode -eq 'windowsUser') {
     if (Test-Administrator) { throw 'Personal uninstall must run without elevation.' }

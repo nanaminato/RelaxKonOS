@@ -486,6 +486,7 @@ echo guardian-uninstall-ok
         first = self.uninstall(*args, expected=70)
         self.assertEqual(first["failed"][0]["stage"], "VerifyComponentReceipts")
         retry = ("--resume-plan", first["planId"])
+        self.assertEqual(sorted(p.name for p in self.receipt.parent.iterdir()), ["component-cleanup.json", "uninstall.json"])
         self.receipt.rmdir()
         local = self.data / "server/deployment/component-cleanup.json"
         original = local.read_bytes()

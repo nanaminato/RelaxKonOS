@@ -88,6 +88,17 @@ try {
     if (-not (Test-Path -LiteralPath $InstallRoot) -or [IO.File]::ReadAllText((Join-Path $DataRoot 'server/relaxkonos.db')) -ne 'ownership-fixture') { throw 'Failed cleanup removed program or ownership data.' }
     if (Test-Path -LiteralPath (Join-Path $env:ProgramData 'RelaxKonOS-Deployment/component-cleanup.json')) { throw 'Failed cleanup published a successful receipt.' }
     $script:failCleanup = $false
+    $audit = Join-Path $env:ProgramData 'RelaxKonOS-Deployment'
+    $blocked = Join-Path $audit 'component-cleanup.json'
+    [void][IO.Directory]::CreateDirectory($blocked)
+    $proof = Invoke-ManagedComponentCleanup
+    $failed = $false
+    try { Confirm-ManagedComponentCleanup $proof } catch { $failed = $true }
+    if (-not $failed -or [IO.Directory]::GetFileSystemEntries($audit).Length -ne 1) {
+        throw 'Failed archive left temporary files.'
+    }
+    [IO.Directory]::Delete($blocked, $false)
+    Write-Output 'PASS failed Windows archive preserved only the original destination'
     Confirm-ManagedComponentCleanup (Invoke-ManagedComponentCleanup)
     $savedReceipt = Get-Content -LiteralPath (Join-Path $env:ProgramData 'RelaxKonOS-Deployment/component-cleanup.json') -Raw | ConvertFrom-Json
     if (-not $savedReceipt.Succeeded) { throw 'Successful receipt was not preserved outside the data root.' }

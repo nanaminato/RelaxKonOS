@@ -1228,7 +1228,9 @@ if ($ExerciseComponentRetryOnly) {
         throw 'Unverified cleanup advanced into program removal.'
     }
     $digest = (Get-FileHash -LiteralPath $local).Hash
+    if ([IO.Directory]::GetFileSystemEntries($receiptRoot).Length -ne 1) { throw 'Stale archive staging copy.' }
     [IO.Directory]::Delete($external, $false)
+    Write-Output "PASS $Mode failed archive left no temporary receipt"
     Write-Output "PASS $Mode failed archive preserved platform and issued grant $($first.planId)"
     $lines = @(& $uninstall @options @request -ResumePlan $first.planId | Where-Object { "$_" -clike 'uninstall-execution *' })
     Assert-Removed

@@ -932,11 +932,16 @@ try:
     folder = os.lstat(directory)
     if not stat.S_ISDIR(folder.st_mode) or folder.st_uid or folder.st_mode & 0o022:
         sys.exit(70)
-    with tempfile.NamedTemporaryFile(dir=directory, delete=False) as saved:
-        saved.write(content)
-        saved.flush()
-        os.fsync(saved.fileno())
-    os.replace(saved.name, directory + '/component-cleanup.json')
+    temporary = tempfile.NamedTemporaryFile(dir=directory, delete=False)
+    try:
+        with temporary as saved:
+            saved.write(content)
+            saved.flush()
+            os.fsync(saved.fileno())
+        os.replace(saved.name, directory + '/component-cleanup.json')
+    except OSError:
+        os.unlink(temporary.name)
+        raise
     fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
     try:
         os.fsync(fd)
@@ -1166,11 +1171,16 @@ try:
         require(action == 'begin')
         if os.path.lexists(path):
             regular(path, True)
-    with tempfile.NamedTemporaryFile(dir=directory, delete=False) as out:
-        out.write(json.dumps(record, separators=(',', ':')).encode())
-        out.flush()
-        os.fsync(out.fileno())
-    os.replace(out.name, path)
+    temporary = tempfile.NamedTemporaryFile(dir=directory, delete=False)
+    try:
+        with temporary as out:
+            out.write(json.dumps(record, separators=(',', ':')).encode())
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(out.name, path)
+    except OSError:
+        os.unlink(temporary.name)
+        raise
     fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
     try:
         os.fsync(fd)

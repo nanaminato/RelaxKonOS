@@ -442,6 +442,8 @@ if Path('/opt/test-component-uninstall').is_file():
     proof = local.read_bytes()
     assert json.loads(proof)['Succeeded'] and not pending.exists()
     retry = ('--resume-plan', failure['planId'])
+    assert {p.name for p in audit.parent.iterdir()} == {'uninstall.json', 'first-batch.json', 'component-cleanup.json'}
+    print('PASS failed archive left no temporary receipt')
     audit.rmdir()
     remove('--remove-components', 'mihomo', *retry, expect=66)
     local.write_bytes(proof + b' ')
