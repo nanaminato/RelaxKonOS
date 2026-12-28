@@ -148,7 +148,7 @@ def exercise_publication():
                                               expires=expiry, access='publish', confirmed=True))
     draft, = api('tunnels/drafts')
     profile = draft['id']
-    api(f'tunnels/profiles/{profile}/secret', dict(token='isolated-acceptance-token'), 204, 'PUT')
+    api(f'tunnels/profiles/{profile}/secret', dict(token='isolated-acceptance-token', expectedRevision=draft['revision']), 204, 'PUT')
     draft, = api('tunnels/drafts')
     definition = dict(serverProfileId=profile, name='acceptance0', protocol='tcp', localHost='127.0.0.1',
                       localPort=19998, remotePort=19090, domain=None, enabled=True, encryption=False, compression=False)

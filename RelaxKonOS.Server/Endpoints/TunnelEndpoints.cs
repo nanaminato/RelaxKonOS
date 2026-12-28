@@ -44,8 +44,9 @@ public static class TunnelEndpoints
         // This dedicated write-only endpoint is the sole credential ingress. Its response never reflects the request body.
         group.MapPut(TunnelApiRoutes.ProfileSecretPattern, async (Guid profileId, SetTunnelProfileTokenRequest request, ClaimsPrincipal user, ITunnelService service, CancellationToken ct) =>
         {
-            try { await service.SetProfileTokenAsync(profileId, request.Token, UserId(user), ct); return Results.NoContent(); }
+            try { await service.SetProfileTokenAsync(profileId, request, UserId(user), ct); return Results.NoContent(); }
             catch (TunnelNotFoundException) { return Results.NotFound(); }
+            catch (TunnelRevisionConflictException) { return Problem("tunnel.revision_conflict", StatusCodes.Status409Conflict); }
             catch (SecretValidationException ex) { return Problem(ex.ProblemCode, StatusCodes.Status400BadRequest); }
             catch (TunnelValidationException ex) { return Problem(ex.ProblemCode, StatusCodes.Status400BadRequest); }
         }).RequireAuthorization("TunnelsManage");

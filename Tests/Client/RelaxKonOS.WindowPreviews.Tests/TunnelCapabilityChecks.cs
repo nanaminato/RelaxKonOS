@@ -172,7 +172,7 @@ internal static class TunnelCapabilityChecks
                 profileEditor.StatusText.Resolve().Contains(Label("tunnels.status.failed")), "Partial profile failure lost draft.");
             calls.TokenWrite = Task.CompletedTask;
             SaveProfile();
-            Check(profileClosed && calls.ProfileCreates == 1 && calls.ProfileUpdates == 0 && calls.TokenTargets.SequenceEqual(new[] { server.Id, server.Id }),
+            Check(profileClosed && calls.ProfileCreates == 1 && calls.ProfileUpdates == 0 && calls.TokenTargets.SequenceEqual(new[] { (server.Id, 7L), (server.Id, 7L) }),
                 "Token retry recreated or rewrote the profile.");
             var existing = new TunnelProfileEditorViewModel(client, savedProfile with { Token = "fixture", TokenConfigured = true },
                 Label, profileLifetime.Token);
@@ -703,7 +703,7 @@ public class TunnelCapabilityClient : DispatchProxy
     public int ProfileCreates, ProfileUpdates;
     public UpsertTunnelServerProfileRequest? ProfileRequest;
     public Task? TokenWrite;
-    public List<Guid> TokenTargets = [];
+    public List<(Guid, long)> TokenTargets = [];
     public int EditorReads { get; private set; }
 
     protected override object Invoke(MethodInfo? method, object?[]? args)
@@ -754,7 +754,7 @@ public class TunnelCapabilityClient : DispatchProxy
                 ProfileRequest = (UpsertTunnelServerProfileRequest)args![1]!;
                 return Task.FromResult(Profile!);
             case nameof(IServerTunnels.SetProfileTokenAsync):
-                TokenTargets.Add((Guid)args![0]!);
+                TokenTargets.Add(((Guid)args![0]!, ((SetTunnelProfileTokenRequest)args[1]!).ExpectedRevision));
                 return TokenWrite!;
             case nameof(IServerTunnels.GetProfileAsync):
                 EditorReads++;

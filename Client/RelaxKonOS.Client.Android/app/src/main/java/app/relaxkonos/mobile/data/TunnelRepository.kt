@@ -122,7 +122,10 @@ class TunnelRepository(private val gateway: RelaxKonGateway, private val session
         }
         read(owner) { u, t -> gateway.removeTunnelRecord(u, t, TunnelRemovalTarget(profile), TunnelRoutes.PROFILE_TARGET) }
     }
-    suspend fun setToken(owner: SessionState.Active, id: String, token: String) = mutate(owner, TunnelMutation.SetToken, id, id) { read(owner) { u, t -> gateway.setTunnelToken(u, t, id, token) } }
+    suspend fun setToken(owner: SessionState.Active, profile: TunnelProfile, token: String) =
+        mutate(owner, TunnelMutation.SetToken, profile.id, profile.id) {
+            read(owner) { u, t -> gateway.setTunnelToken(u, t, profile.id, token, profile.revision) }
+        }
     suspend fun saveDefinition(owner: SessionState.Active, id: String?, request: TunnelDefinitionRequest): ApiResult<TunnelDefinition> =
         mutate(owner, TunnelMutation.SaveDefinition, id, request.profileId) {
             read(owner) { u, t -> gateway.saveTunnelDefinition(u, t, id, request) }.let {

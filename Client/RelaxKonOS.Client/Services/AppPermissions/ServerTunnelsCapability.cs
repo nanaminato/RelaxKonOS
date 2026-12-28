@@ -35,8 +35,8 @@ internal sealed class ServerTunnelsCapability(AppId appId, IAppPermissionManager
     public Task<TunnelServerProfileDto> UpdateProfileAsync(Guid profileId, UpsertTunnelServerProfileRequest request, CancellationToken cancellationToken = default) =>
         InvokeAsync(requestToken => Client.UpdateProfileAsync(profileId, request, requestToken), manage: true, cancellationToken);
 
-    public Task SetProfileTokenAsync(Guid profileId, string token, CancellationToken cancellationToken = default) =>
-        InvokeAsync(requestToken => Client.SetProfileTokenAsync(profileId, token, requestToken), manage: true, cancellationToken);
+    public Task SetProfileTokenAsync(Guid profileId, SetTunnelProfileTokenRequest request, CancellationToken cancellationToken = default) =>
+        InvokeAsync(requestToken => Client.SetProfileTokenAsync(profileId, request, requestToken), manage: true, cancellationToken);
 
     public Task<TunnelDefinitionDto> CreateTunnelAsync(UpsertTunnelDefinitionRequest request, CancellationToken cancellationToken = default) =>
         InvokeAsync(requestToken => Client.CreateTunnelAsync(request, requestToken), manage: true, cancellationToken);

@@ -38,7 +38,7 @@ frps 尚未配置时显示未配置状态，不显示已有配置“未运行”
 
 [Tunnels.kt](../../app/src/main/java/app/relaxkonos/mobile/core/net/Tunnels.kt)、Gateway/API 和 [TunnelRepository](../../app/src/main/java/app/relaxkonos/mobile/data/TunnelRepository.kt) 直接采用共享 [TunnelContracts](../../../../Shared/RelaxKonOS.Protocol/Tunnels/TunnelContracts.cs) 和当前路由，不提供旧接口。
 
-安全列表展示服务器名、主机/端口、认证/TLS、受管/外部路径、Token 是否已设置、revision 与隧道状态；列表进入页面状态前丢弃 Token。只有打开 Token 编辑对话框时才通过单项读取取得最新值，并核对活动会话、目标、认证方式与修订。切换配置、离开页面或退到后台后清除对话框内容。只读身份可读取列表、运行时和日志；写入按钮与 Repository 要求宿主特权能力，Server 仍独立检查 Controller、资源归属及实际宿主条件。
+安全列表展示服务器名、主机/端口、认证/TLS、受管/外部路径、Token 是否已设置、revision 与隧道状态；列表进入页面状态前丢弃 Token。只有打开 Token 编辑对话框时才通过单项读取取得最新值，并核对活动会话、目标、认证方式与修订。保存时传入该档案快照的修订，成功后重新读取列表。即使新值相同，旧修订也会失效。发生 409 后须刷新并重新核对，客户端不自动套用新修订重试。切换配置、离开页面或退到后台后清除对话框内容。只读身份可读取列表、运行时和日志；写入按钮与 Repository 要求宿主特权能力，Server 仍独立检查 Controller、资源归属及实际宿主条件。
 
 配置编辑支持主机名/IDN/IP、服务器端口、None/Token、默认/禁用/强制 TLS、受管运行时或外部绝对路径。外部检测为显式请求，只验证指定宿主文件，不扫描手机 PATH；结果不自动改变配置。Token 在独立掩码表单替换，提交后清空界面值，只在当前请求内存中持有，不进入草稿、持久摘要、日志、诊断、OperationIndex 或保险箱。普通配置保存不设置 Token、不启动进程。
 

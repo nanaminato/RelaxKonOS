@@ -26,15 +26,23 @@ internal static class TunnelHandoffChecks
         permissions.Granted.Add(AppPermissions.ServerTunnelsManage);
         var temporary = await sdk.CreateProfileAsync(new("desktop-profile", "127.0.0.1", 18088, TunnelAuthKind.Token,
             TunnelTlsMode.Default, TunnelRuntimeMode.Managed, null), ct);
-        await sdk.SetProfileTokenAsync(temporary.Id, Guid.NewGuid().ToString("N"), ct);
+        await sdk.SetProfileTokenAsync(temporary.Id, new(Guid.NewGuid().ToString("N"), temporary.Revision), ct);
+        temporary = await sdk.GetProfileAsync(temporary.Id, ct) ?? throw new InvalidOperationException();
+        if (temporary.Revision != 2) return 83;
         await sdk.RemoveRecordAsync(new(temporary.Id, temporary.Id, temporary.Revision, TunnelRemovalReview.Profile),
             TunnelRemovalReview.Profile, ct);
         if ((await sdk.ListProfilesAsync(ct)).Count != 0) return 82;
         var created = await sdk.CreateProfileAsync(new("handoff", "127.0.0.1", 18085, TunnelAuthKind.Token,
             TunnelTlsMode.Default, TunnelRuntimeMode.Managed, null), ct);
         var value = Guid.NewGuid().ToString("N");
-        await sdk.SetProfileTokenAsync(created.Id, value, ct);
-        if ((await sdk.GetProfileAsync(created.Id, ct))?.Token != value) return 72;
+        await sdk.SetProfileTokenAsync(created.Id, new(value, created.Revision), ct);
+        try
+        {
+            await sdk.SetProfileTokenAsync(created.Id, new(Guid.NewGuid().ToString("N"), created.Revision), ct);
+            return 84;
+        }
+        catch (TunnelRequestException error) when (error.ProblemCode == "tunnel.revision_conflict") { }
+        if (await sdk.GetProfileAsync(created.Id, ct) is not { Revision: 2, Token: var stored } || stored != value) return 72;
         permissions.Granted.Remove(AppPermissions.ServerTunnelsManage);
         if ((await sdk.ListProfilesAsync(ct)).Single() is not { Token: null, TokenConfigured: true }) return 73;
         try { await sdk.GetProfileAsync(created.Id, ct); return 74; }
@@ -50,11 +58,17 @@ internal static class TunnelHandoffChecks
         Console.Out.Flush();
         if (await Console.In.ReadLineAsync(ct) != "handoff") return 75;
         var after = (await sdk.ListProfilesAsync(ct)).Single();
-        if (after.Id != created.Id || after is not { Port: 18084, Revision: 2, Token: null, TokenConfigured: true }) return 76;
+        if (after.Id != created.Id || after is not { Port: 18084, Revision: 4, Token: null, TokenConfigured: true }) return 76;
         if ((await transport.ListProfilesAsync(ct)).Single().Token != null) return 77;
         try { await sdk.GetProfileAsync(created.Id, ct); return 78; }
         catch (TunnelRequestException error) when (error.ProblemCode == "tunnel.http_403") { }
         if ((await sdk.ListAsync(ct)).Count != 0) return 80;
+        try
+        {
+            await sdk.SetProfileTokenAsync(after.Id, new(Guid.NewGuid().ToString("N"), after.Revision), ct);
+            return 85;
+        }
+        catch (TunnelRequestException error) when (error.ProblemCode == "tunnel.http_403") { }
         try
         {
             await sdk.RemoveRecordAsync(new(second.Id, created.Id, second.Revision, TunnelRemovalReview.Definition), TunnelRemovalReview.Definition, ct);

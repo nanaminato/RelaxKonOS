@@ -35,9 +35,9 @@ class TunnelHttpTest {
     }
     @Test fun `token goes only to dedicated write only endpoint and 204 has no reflection`() = runTest {
         serve(204, "") { url, requests ->
-            assertTrue(RelaxKonApi("test", "test").setTunnelToken(url, "token", TUNNEL_PROFILE_ID, "private-token") is ApiResult.Success)
+            assertTrue(RelaxKonApi("test", "test").setTunnelToken(url, "token", TUNNEL_PROFILE_ID, "private-token", 7L) is ApiResult.Success)
             assertEquals("/api/v1.0/tunnels/profiles/$TUNNEL_PROFILE_ID/secret", requests.single()[1])
-            assertEquals("{\"token\":\"private-token\"}", requests.single()[2])
+            assertEquals("{\"token\":\"private-token\",\"expectedRevision\":7}", requests.single()[2])
         }
     }
     @Test fun `apply reports actual starting while external detection uses explicit host path`() = runTest {

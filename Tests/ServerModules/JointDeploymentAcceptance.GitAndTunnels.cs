@@ -262,7 +262,7 @@ internal static partial class JointDeploymentAcceptance
         if (managedHelper is not null)
         {
             var secretPath = TunnelApiRoutes.ProfileSecret.Replace("{profileId}", profile.Id.ToString("D"));
-            using var secret = await client.PutAsJsonAsync(secretPath, new SetTunnelProfileTokenRequest(fixtureToken),
+            using var secret = await client.PutAsJsonAsync(secretPath, new SetTunnelProfileTokenRequest(fixtureToken, profile.Revision),
                 RelaxKonOsJsonOptions.Default);
             secret.EnsureSuccessStatusCode();
         }

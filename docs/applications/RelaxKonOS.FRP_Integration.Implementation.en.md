@@ -87,6 +87,10 @@ Profiles, definitions, secrets, instance bindings, rendered files, recovery mate
 
 Build 415 uses the [review, apply and receipt endpoints](../architecture/RelaxKonOS.Protocol.md). Stop the profile and resolve bindings and pending publications first. Both phases hold the same profile lock as apply and stop. On Linux and Windows the Helper must confirm the absence of an active managed process even if the profile now selects an external executable. The server rechecks ownership, session authority, revision and the contents of both records. It commits the selected deletion, audit entry and receipt together. Retrieve the receipt after an uncertain response. Other definitions, profile, secrets and native files remain intact. Profile deletion is a separate operation.
 
+### Conditional token writes
+
+Build 421 requires both `token` and `expectedRevision` at `PUT /api/v1.0/tunnels/profiles/{profileId}/secret`. The desktop editor sends the revision read or saved for that profile. The server checks ownership and the revision inside the SQLite write transaction. It commits the encrypted value, updated timestamp, incremented profile revision and audit entry together. A successful write returns 204 and invalidates earlier profile edits, deletion reviews and publication inputs even when the value is unchanged. Missing or extra fields return 400. A revision conflict returns 409. After an uncertain response, reread the profile before deciding whether to retry.
+
 ### Removing an empty profile and its saved token
 
 Build 416 uses `dataId`, `recordId`, `profileId` and `revision` for both targets. Select `tunnels.profiles` and supply the profile ID in both ID fields to remove one empty profile and its saved token. Any linked definition, binding, pending publication, unknown or running process, changed ciphertext or lost authority blocks deletion. The audit entry and receipt commit with the deletion. Stopping services and removing native files remain separate operations. The platform purge check reports the entire retained domain as `tunnels.definitions`.

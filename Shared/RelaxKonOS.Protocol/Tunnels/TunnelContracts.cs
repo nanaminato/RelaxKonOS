@@ -50,7 +50,11 @@ public sealed record UpsertTunnelServerProfileRequest(
     string Name, string Host, int Port, TunnelAuthKind AuthKind, TunnelTlsMode TlsMode,
     TunnelRuntimeMode RuntimeMode, string? ExternalExecutablePath, long? ExpectedRevision = null);
 
-public sealed record SetTunnelProfileTokenRequest(string Token);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SetTunnelProfileTokenRequest([property: JsonRequired] string Token, [property: JsonRequired] long ExpectedRevision)
+{
+    public override string ToString() => nameof(SetTunnelProfileTokenRequest);
+}
 
 public sealed record UpsertTunnelDefinitionRequest(
     Guid ServerProfileId, string Name, TunnelProtocol Protocol, string LocalHost, int LocalPort,

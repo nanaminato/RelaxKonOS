@@ -60,8 +60,12 @@ class TunnelRepositoryTest {
         assertTrue(journal.pending(owner).isEmpty())
     }
     @Test fun `Token is not persisted hashed or inferred successful from configured flag`() = runTest {
-        val owner = signIn(); gateway.onTunnelToken = { _, _ -> ApiResult.Transport(null) }
-        repository.setToken(owner, profile.id, "private-token-value"); facts()
+        val owner = signIn(); gateway.onTunnelToken = { id, _, revision ->
+            assertEquals(profile.id, id)
+            assertEquals(profile.revision, revision)
+            ApiResult.Transport(null)
+        }
+        repository.setToken(owner, profile, "private-token-value"); facts()
         assertTrue(repository.facts(owner) is ApiResult.Success)
         val pending = TunnelMutationJournal(storage).pending(owner).single()
         assertEquals(TunnelMutation.SetToken, pending.action)
@@ -103,8 +107,8 @@ class TunnelRepositoryTest {
         assertEquals(TunnelMutation.DeleteProfile, journal.pending(owner).single().action)
     }
     @Test fun `readonly session cannot submit Token and wrong download version stays unverified`() = runTest {
-        val owner = signIn(false); var writes = 0; gateway.onTunnelToken = { _, _ -> writes++; ApiResult.Success(Unit) }
-        assertTrue(runCatching { repository.setToken(owner, profile.id, "token") }.isFailure); assertEquals(0, writes)
+        val owner = signIn(false); var writes = 0; gateway.onTunnelToken = { _, _, _ -> writes++; ApiResult.Success(Unit) }
+        assertTrue(runCatching { repository.setToken(owner, profile, "token") }.isFailure); assertEquals(0, writes)
         gateway.onTunnelDownload = { ApiResult.Success(TunnelRuntimeDownload("different", "https://example.test/frp")) }
         assertTrue(repository.download(owner, "v0.71.1") is ApiResult.Transport)
     }

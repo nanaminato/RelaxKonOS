@@ -43,8 +43,7 @@ public sealed class TunnelService(RelaxKonOsDbContext db, ISecretStore secrets, 
         }
         else
         {
-            entity = await db.TunnelServerProfiles.SingleOrDefaultAsync(x => x.Id == id && x.UserId == userId, ct) ?? throw new TunnelNotFoundException();
-            EnsureRevision(request.ExpectedRevision, entity.Revision);
+            entity = await ProfileForWriteAsync(id.Value, userId, request.ExpectedRevision, ct);
             entity.Revision++;
         }
         entity.Name = request.Name.Trim(); entity.Host = request.Host.TrimEnd('.'); entity.Port = request.Port;
@@ -61,12 +60,28 @@ public sealed class TunnelService(RelaxKonOsDbContext db, ISecretStore secrets, 
         return response;
     }
 
-    public async Task SetProfileTokenAsync(Guid id, string token, string userId, CancellationToken ct)
+    // Both writes hold the SQLite writer reservation. A reused context may
+    // still track the version from an earlier transaction.
+    private async Task<TunnelServerProfile> ProfileForWriteAsync(Guid id, string userId, long? expected, CancellationToken ct)
+    {
+        if (db.TunnelServerProfiles.Local.FirstOrDefault(p => p.Id == id) is { } cached)
+            await db.Entry(cached).ReloadAsync(ct);
+        var profile = await db.TunnelServerProfiles.SingleOrDefaultAsync(p => p.Id == id && p.UserId == userId, ct)
+            ?? throw new TunnelNotFoundException();
+        EnsureRevision(expected, profile.Revision);
+        if (profile.Revision is < 1 or long.MaxValue) throw new TunnelRevisionConflictException();
+        return profile;
+    }
+
+    public async Task SetProfileTokenAsync(Guid id, SetTunnelProfileTokenRequest request, string userId, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var profile = await db.TunnelServerProfiles.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.UserId == userId, ct) ?? throw new TunnelNotFoundException();
+        var profile = await ProfileForWriteAsync(id, userId, request.ExpectedRevision, ct);
         if (profile.AuthKind != TunnelAuthKind.Token) throw new TunnelValidationException("tunnel.token_not_applicable");
-        await secrets.SetProfileTokenAsync(id, token, ct);
+        await secrets.SetProfileTokenAsync(id, request.Token, ct);
+        profile.Revision++;
+        profile.UpdatedAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync(ct);
         await audit.RecordAsync(userId, "profile.token.write", id, "succeeded", null, ct);
         await transaction.CommitAsync(ct);
     }

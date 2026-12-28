@@ -1200,7 +1200,9 @@ with open('/opt/private.log', 'xb') as log:
             check(f'{removals} distinct audited tunnel removals, {2-removals} drafts remain')
             assert edits == (1 if snapshots else 0)
             check(f'FRPS observer saw only credential flags, {edits} authorized editor reads')
-            assert current == port and revision == writes == (1 if not snapshots else 2)
+            assert current == port and writes == (1 if not snapshots else 2)
+            assert revision == (2 if not snapshots else 4)
+            check(f'profile revision {revision}, audited rotations {writes}')
             assert len(protected) > 36
             if snapshots:
                 assert snapshots[0][0] == identity and protected != snapshots[0][1]

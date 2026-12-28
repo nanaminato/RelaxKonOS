@@ -4,7 +4,14 @@ profile = api('tunnels/profiles', dict(name='draft', host='127.0.0.1', port=1700
               tlsMode='force', runtimeMode='external', externalExecutablePath='/opt/fixture/frpc'), 201)
 pid = profile['id']
 secret = secrets.token_hex(24)
-api('tunnels/profiles/' + pid + '/secret', dict(token=secret), 204, 'PUT')
+token_path = 'tunnels/profiles/' + pid + '/secret'
+api(token_path, dict(token=secret), 400, 'PUT')
+api(token_path, dict(token=secret, expectedRevision=profile['revision'], extra=True), 400, 'PUT')
+api(token_path, dict(token=secret, expectedRevision=0), 409, 'PUT')
+api(token_path, dict(token=secret, expectedRevision=profile['revision']), 204, 'PUT')
+profile = api('tunnels/profiles/' + pid)
+assert profile['revision'] == 2 and profile['token'] == secret
+check('unversioned and unknown fields rejected, first protected value advanced revision to 2')
 draft = dict(serverProfileId=pid, name='ssh', protocol='tcp', localHost='127.0.0.1', localPort=22,
              remotePort=18081, domain=None, enabled=True, encryption=True, compression=False)
 first = api('tunnels', draft, 201)
@@ -61,14 +68,23 @@ managed_path = 'tunnels/profiles/' + managed['id']
 changed = api(managed_path, dict(name='managed', host='127.0.0.1', port=17001, authKind='token',
               tlsMode='force', runtimeMode='managed', externalExecutablePath=None,
               expectedRevision=managed['revision']), method='PUT')
-api(managed_path + '/secret', dict(token=secrets.token_hex(24)), 204, 'PUT')
+api(managed_path + '/secret', dict(token=secrets.token_hex(24), expectedRevision=changed['revision']), 204, 'PUT')
+changed = api(managed_path)
+assert changed['revision'] == 3
 selection = dict(recordId=managed['id'], profileId=managed['id'], dataId=profile_id, revision=changed['revision'])
 api(base + 'review', dict(selection, profileId=pid), 409)
 before = api(base + 'review', selection)
 rotated = secrets.token_hex(24)
-api(managed_path + '/secret', dict(token=rotated), 204, 'PUT')
+api(managed_path + '/secret', dict(token=rotated, expectedRevision=changed['revision']), 204, 'PUT')
+api(managed_path + '/secret', dict(token=secrets.token_hex(24), expectedRevision=changed['revision']), 409, 'PUT')
+api(managed_path, dict(name='managed', host='127.0.0.1', port=17001, authKind='none', tlsMode='force',
+                      runtimeMode='managed', externalExecutablePath=None, expectedRevision=changed['revision']), 409, 'PUT')
+api(base + 'review', selection, 409)
 api(apply_path, dict(review=before, confirmedDataId=profile_id), 409)
-assert api(managed_path)['token'] == rotated
+changed = api(managed_path)
+assert changed['token'] == rotated and changed['revision'] == 4 and changed['authKind'] == 'token'
+selection['revision'] = changed['revision']
+check('rotation fenced stale replacement, auth disable, removal review and apply at revision 4')
 api(base + before['operationId'], expected=404)
 fresh = api(base + 'review', selection)
 api(apply_path, dict(review=fresh, confirmedDataId=data_id), 409)

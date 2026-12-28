@@ -126,7 +126,7 @@ public sealed partial class TunnelProfileEditorViewModel : TunnelObservableObjec
             }
             if (TokenChanged)
             {
-                try { await _client.SetProfileTokenAsync(_original.Id, Token, _lifetime); }
+                try { await _client.SetProfileTokenAsync(_original.Id, new(Token, _original.Revision), _lifetime); }
                 catch (Exception ex) when (!_lifetime.IsCancellationRequested)
                 {
                     _tokenPending = true;
@@ -135,6 +135,8 @@ public sealed partial class TunnelProfileEditorViewModel : TunnelObservableObjec
                     return;
                 }
                 _lifetime.ThrowIfCancellationRequested();
+                _original = _original with { Revision = checked(_original.Revision + 1), TokenConfigured = true };
+                _baseline = _baseline with { ExpectedRevision = _original.Revision };
                 _savedToken = Token;
             }
             _tokenPending = false;

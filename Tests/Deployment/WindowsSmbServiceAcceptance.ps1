@@ -711,7 +711,7 @@ function Invoke-FrpcAccessChecks([pscredential]$Credential) {
     }
     function Assert-TunnelProfile([bool]$Controller) {
         $rows = @(Invoke-FixtureRequest 'tunnels/profiles')
-        if ($rows.Count -ne 1 -or $rows[0].id -ne $profileId -or !$rows[0].tokenConfigured -or $rows[0].revision -ne 1) {
+        if ($rows.Count -ne 1 -or $rows[0].id -ne $profileId -or !$rows[0].tokenConfigured -or $rows[0].revision -ne 2) {
             throw 'Unexpected FRPC profile inventory.'
         }
         if ($Controller) {
@@ -721,7 +721,7 @@ function Invoke-FrpcAccessChecks([pscredential]$Credential) {
         } else {
             if ($null -ne $rows[0].token) { throw 'Observer received the saved credential.' }
             Invoke-FixtureRequest $profileRoute $null 403
-            Invoke-FixtureRequest "$profileRoute/secret" @{token=[guid]::NewGuid().ToString('N')} 403 -Put
+            Invoke-FixtureRequest "$profileRoute/secret" @{token=[guid]::NewGuid().ToString('N');expectedRevision=2} 403 -Put
             Invoke-FixtureRequest 'tunnels/frps/editor' $null 403
         }
     }
@@ -763,7 +763,10 @@ function Invoke-FrpcAccessChecks([pscredential]$Credential) {
         $profileId = ([guid]$created.id).ToString('D')
         $profileRoute = "tunnels/profiles/$profileId"
         $value = [guid]::NewGuid().ToString('N')
-        Invoke-FixtureRequest "$profileRoute/secret" @{token=$value} 204 -Put
+        Invoke-FixtureRequest "$profileRoute/secret" @{token=$value} 400 -Put
+        Invoke-FixtureRequest "$profileRoute/secret" @{token=$value;expectedRevision=$created.revision} 204 -Put
+        Invoke-FixtureRequest "$profileRoute/secret" @{token=[guid]::NewGuid().ToString('N');expectedRevision=$created.revision} 409 -Put
+        Write-Output "PASS Windows FRPC rejected unversioned and stale token writes."
         Assert-TunnelProfile $true
         Assert-FixturePurge 66
         $first = $headers.Authorization
@@ -781,7 +784,7 @@ function Invoke-FrpcAccessChecks([pscredential]$Credential) {
             Assert-TunnelProfile $true
             if ((Invoke-FixtureRequest $profileRoute).name -cne $fixtureName) { throw 'Unexpected draft.' }
             Invoke-FixtureRequest $profileRoute @{} 405 -Delete
-            $target = @{recordId=$profileId;profileId=$profileId;revision=1;dataId='tunnels.profiles'}
+            $target = @{recordId=$profileId;profileId=$profileId;revision=2;dataId='tunnels.profiles'}
             $draft = Invoke-FixtureRequest 'tunnels' @{serverProfileId=$profileId;name='ssh';protocol='tcp'
                 localHost='127.0.0.1';localPort=22;remotePort=18081;domain=$null;enabled=$true;encryption=$true;compression=$false} 201
             $draftRoute = "tunnels/$($draft.id)"
@@ -802,12 +805,12 @@ function Invoke-FrpcAccessChecks([pscredential]$Credential) {
             Write-Output 'PASS Windows FRPC retired DELETE, linked profile blocked, reviewed definition removed, replay refused and remaining profile retained.'
             $review = Invoke-FixtureRequest 'tunnels/removals/review' $target
             if ($review.dataId -cne $target.dataId -or $review.recordId -ne $profileId -or
-                $review.profileId -ne $profileId -or $review.revision -ne 1) { throw 'Wrong FRPC profile review.' }
+                $review.profileId -ne $profileId -or $review.revision -ne 2) { throw 'Wrong FRPC profile review.' }
             $removed = Invoke-FixtureRequest 'tunnels/removals/apply' @{review=$review;confirmedDataId=$target.dataId}
             $found = Invoke-FixtureRequest "tunnels/removals/$($review.operationId)"
             foreach ($row in @($removed,$found)) {
                 if ($row.operationId -ne $review.operationId -or $row.dataId -cne $target.dataId -or
-                    $row.recordId -ne $profileId -or $row.revision -ne 1) { throw 'Wrong FRPC profile receipt.' }
+                    $row.recordId -ne $profileId -or $row.revision -ne 2) { throw 'Wrong FRPC profile receipt.' }
             }
             Assert-FixturePurge 0
             Write-Output "PASS Windows FRPC $profileId credential isolation across handover, purge blocked then released after deletion."

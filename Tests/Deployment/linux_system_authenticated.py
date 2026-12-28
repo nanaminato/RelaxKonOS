@@ -551,7 +551,7 @@ if sys.argv[3:] == ["--tunnel-roles"]:
         else:
             assert row.get("token") is None and value.encode() not in body
             api(profile, expected=403)
-            api(profile + "/secret", dict(token=uuid.uuid4().hex), 403, "PUT")
+            api(profile + "/secret", dict(token=uuid.uuid4().hex, expectedRevision=row["revision"]), 403, "PUT")
             api("tunnels/frps/editor", expected=403)
             status, body = api("tunnels/frps", return_wire=True)
             assert all(json.loads(body).get(k) is None for k in ("token", "dashboardPassword"))
@@ -570,7 +570,9 @@ if sys.argv[3:] == ["--tunnel-roles"]:
     try:
         purge_check(66)
         value = uuid.uuid4().hex
-        api(profile + "/secret", dict(token=value), 204, "PUT")
+        api(profile + "/secret", dict(token=value), 400, "PUT")
+        api(profile + "/secret", dict(token=value, expectedRevision=1), 204, "PUT")
+        api(profile + "/secret", dict(token=uuid.uuid4().hex, expectedRevision=1), 409, "PUT")
         check_role(True)
         purge_check(66)
         token = None
@@ -589,7 +591,7 @@ if sys.argv[3:] == ["--tunnel-roles"]:
     finally:
         token = owner["accessToken"]
         current = api(profile)
-        assert current["name"] == name and current["id"] == identity and current["revision"] == 1
+        assert current["name"] == name and current["id"] == identity and current["revision"] == 2
         api(profile, method="DELETE", expected=405)
         selection = dict(recordId=identity, profileId=identity, revision=current["revision"], dataId="tunnels.profiles")
         review = api("tunnels/removals/review", selection)

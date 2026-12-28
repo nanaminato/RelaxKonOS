@@ -172,7 +172,7 @@ internal class TunnelsViewModel(private val session: AuthSession, private val tu
         }
     }
     fun setToken(profile: TunnelProfile, token: String) {
-        if (currentProfile(profile)) mutation { active -> tunnels.setToken(active, profile.id, token) }
+        if (currentProfile(profile)) mutation { active -> tunnels.setToken(active, profile, token) }
     }
     private fun mutation(removedProfile: String? = null, call: suspend (SessionState.Active) -> ApiResult<Unit>) = work { active ->
         val result = call(active)

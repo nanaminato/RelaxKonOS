@@ -82,7 +82,7 @@ class TunnelHandoffTest {
                 check(editing.token?.size == 32 && editing.configuration.dashboardPassword?.length == 48)
             } finally { editing.token?.fill('\u0000') }
             val profile = (tunnels.facts(owner) as ApiResult.Success).value.profiles.single()
-            check(profile.id == id && profile.port == 18085 && profile.revision == 1L)
+            check(profile.id == id && profile.port == 18085 && profile.revision == 2L)
             check(profile.token == null && profile.tokenConfigured)
             val token = (tunnels.tokenForEditing(owner, profile) as ApiResult.Success).value
             check(token.matches(Regex("[0-9a-f]{32}")))
@@ -90,18 +90,23 @@ class TunnelHandoffTest {
                 profile.runtimeMode, profile.externalPath, profile.revision)
             check(tunnels.saveProfile(owner, id, request) is ApiResult.Success)
             val updated = (tunnels.facts(owner) as ApiResult.Success).value.profiles.single()
-            check(updated.id == id && updated.port == 18084 && updated.revision == 2L && updated.token == null)
+            check(updated.id == id && updated.port == 18084 && updated.revision == 3L && updated.token == null)
             check(tunnels.tokenForEditing(owner, profile) is ApiResult.Problem)
             val next = UUID.randomUUID().toString()
-            check(tunnels.setToken(owner, id, next) is ApiResult.Success)
-            check((tunnels.tokenForEditing(owner, updated) as ApiResult.Success).value == next)
+            check(tunnels.setToken(owner, updated, next) is ApiResult.Success)
+            val conflict = tunnels.setToken(owner, updated, UUID.randomUUID().toString()) as ApiResult.Problem
+            check(conflict.status == 409 && conflict.code == "tunnel.revision_conflict")
+            check(tunnels.tokenForEditing(owner, updated) is ApiResult.Problem)
+            val rotated = (tunnels.facts(owner) as ApiResult.Success).value.profiles.single()
+            check(rotated.revision == 4L && rotated.token == null)
+            check((tunnels.tokenForEditing(owner, rotated) as ApiResult.Success).value == next)
             val draft = (tunnels.facts(owner) as ApiResult.Success).value.definitions.single()
             check(draft.profileId == id && draft.name == "android" && draft.revision == 1L)
             val temporary = (tunnels.saveProfile(owner, null, request.copy(name = "android-profile",
                 port = 18089, expectedRevision = null)) as ApiResult.Success).value
-            check(tunnels.setToken(owner, temporary.id, UUID.randomUUID().toString()) is ApiResult.Success)
+            check(tunnels.setToken(owner, temporary, UUID.randomUUID().toString()) is ApiResult.Success)
             val selected = (tunnels.facts(owner) as ApiResult.Success).value.profiles.single { it.id == temporary.id }
-            check(selected.tokenConfigured)
+            check(selected.tokenConfigured && selected.revision == 2L)
 
             rule.setContent {
                 CompositionLocalProvider(LocalAppContainer provides app.container) {
@@ -114,7 +119,7 @@ class TunnelHandoffTest {
             confirmDeletion(R.string.tunnels_definition_delete_confirm, "${draft.name} · ${draft.id} · r${draft.revision}")
             awaitOne(hasText(text(R.string.tunnels_definitions_empty)))
             check((tunnels.facts(owner) as ApiResult.Success).value.definitions.isEmpty())
-            check((tunnels.tokenForEditing(owner, updated) as ApiResult.Success).value == next)
+            check((tunnels.tokenForEditing(owner, rotated) as ApiResult.Success).value == next)
             val back = button(R.string.common_back)
             if (rule.onAllNodes(back).fetchSemanticsNodes().isNotEmpty()) {
                 rule.onNode(back).performScrollTo().performClick()
@@ -124,7 +129,7 @@ class TunnelHandoffTest {
             awaitOne(hasText(updated.name) and hasClickAction() and isEnabled())
             rule.onNodeWithText(selected.name).assertDoesNotExist()
             rule.onNodeWithText(text(R.string.tunnels_missing)).assertDoesNotExist()
-            check((tunnels.tokenForEditing(owner, updated) as ApiResult.Success).value == next)
+            check((tunnels.tokenForEditing(owner, rotated) as ApiResult.Success).value == next)
             check((tunnels.facts(owner) as ApiResult.Success).value.profiles.single().id == id)
             check(tunnels.pending(owner).isEmpty())
         }

@@ -439,7 +439,7 @@ Compose 编排的**每个变更都是持久操作，不是同步结果**（`comp
 | GET | `/api/v1.0/tunnels/profiles` | `TunnelServerProfileDto[]` ，控制会话可读已存 Token，观察会话仅有 `tokenConfigured` | TunnelsRead |
 | GET | `/api/v1.0/tunnels/profiles/{profileId}` | `TunnelServerProfileDto`，可返回所存 Token | TunnelsManage |
 | POST / PUT | `/api/v1.0/tunnels/profiles` / `/api/v1.0/tunnels/profiles/{profileId}` | `UpsertTunnelServerProfileRequest` → profile；创建 201，更新 200，`expectedRevision` 冲突 409 | TunnelsManage |
-| PUT | `/api/v1.0/tunnels/profiles/{profileId}/secret` | JSON `SetTunnelProfileTokenRequest` → 204；独立写入式入口，不反射正文 | TunnelsManage |
+| PUT | `/api/v1.0/tunnels/profiles/{profileId}/secret` | JSON `SetTunnelProfileTokenRequest` 要求 `token` 和当前档案 `expectedRevision`，成功返回 204 并将档案修订加一，无响应正文。缺字段或多余字段 400，修订冲突 409（`tunnel.revision_conflict`）。响应丢失时重新读取后再决策 | TunnelsManage |
 | POST | `/api/v1.0/tunnels/profiles/{profileId}/apply`、`/stop` | 无正文 → `TunnelOperationResultDto { succeeded, state, problemCode }` | TunnelsManage |
 | GET | `/api/v1.0/tunnels/profiles/{profileId}/logs` | `TunnelLogEntryDto[]`，最多 200 行脱敏日志，无 tail 参数 | TunnelsRead |
 | POST | `/api/v1.0/tunnels/instance-access/grant` | Linux 与 Windows 系统版管理员按服务、请求 ID、权利和截止时间授权给当前身份，返回授权代次 | TunnelsManage + FrpcInstanceAccess |

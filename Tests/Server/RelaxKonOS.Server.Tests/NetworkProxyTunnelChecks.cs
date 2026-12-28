@@ -647,11 +647,38 @@ internal static async Task VerifyTunnelSecretLifecycleAsync(string root)
         throw new InvalidOperationException("Invalid HTTP tunnel was accepted.");
     }
     catch (TunnelValidationException exception) { TestAssert.Assert(exception.ProblemCode == "tunnel.domain_required", "Invalid tunnel did not return stable problem code."); }
-    await service.SetProfileTokenAsync(created.Id, "saved-profile-token", user, CancellationToken.None);
+    await service.SetProfileTokenAsync(created.Id, new("saved-profile-token", created.Revision), user, CancellationToken.None);
     var safe = await service.GetProfileAsync(created.Id, user, CancellationToken.None) ?? throw new InvalidOperationException("Tunnel profile disappeared.");
     TestAssert.Assert(safe.TokenConfigured && safe.Token == "saved-profile-token", "Profile reads omitted the saved Token.");
     var stale = await Review(safe);
-    await service.SetProfileTokenAsync(created.Id, "saved-profile-token", user, default);
+    TestAssert.Assert(safe.Revision == 2, "Initial token did not advance the profile revision.");
+    await using (var concurrent = new RelaxKonOsDbContext(dbOptions))
+    {
+        var successor = new TunnelService(concurrent, new DataProtectionSecretStore(concurrent, protection),
+            new TunnelAudit(concurrent), execution.Module);
+        await successor.SetProfileTokenAsync(created.Id, new("saved-profile-token", safe.Revision), user, default);
+    }
+    foreach (var expected in new[] { 0, created.Revision, safe.Revision })
+    {
+        try
+        {
+            await service.SetProfileTokenAsync(created.Id, new("unexpected", expected), user, default);
+            throw new InvalidOperationException("Stale token overwrote another writer.");
+        }
+        catch (TunnelRevisionConflictException) { }
+    }
+    try
+    {
+        await service.UpsertProfileAsync(created.Id, new("edge", "frps.example.test", 7000, TunnelAuthKind.None,
+            TunnelTlsMode.Default, TunnelRuntimeMode.Managed, null, safe.Revision), user, default);
+        throw new InvalidOperationException("Stale profile disabled token authentication.");
+    }
+    catch (TunnelRevisionConflictException) { }
+    safe = await service.GetProfileAsync(created.Id, user, default) ?? throw new InvalidOperationException();
+    TestAssert.Assert(safe.Revision == 3 && safe.Token == "saved-profile-token" &&
+        await db.TunnelAuditEntries.CountAsync(a => a.Action == "profile.token.write") == 2,
+        "Rejected writes changed the token, revision or audit count.");
+    Console.WriteLine("PASS conditional token rotation across contexts, stale token and profile rejection, unchanged audit count.");
     TestAssert.Assert(await store.ApplyRemovalAsync(actor, stale, Lease, Authorized, default) == null,
         "Ciphertext rotation did not invalidate a reviewed removal.");
     var approved = await Review(safe);
@@ -668,7 +695,7 @@ internal static async Task VerifyTunnelSecretLifecycleAsync(string root)
                 new TunnelAudit(writer), execution.Module);
             try
             {
-                if (action == "rotate") await rejected.SetProfileTokenAsync(created.Id, "replacement", user, default);
+                if (action == "rotate") await rejected.SetProfileTokenAsync(created.Id, new("replacement", safe.Revision), user, default);
                 else if (action == "delete")
                     await new FrpcAccessStore(writer, TimeProvider.System).ApplyRemovalAsync(actor, approved, Lease, Authorized, default);
                 else await rejected.UpsertProfileAsync(created.Id, new UpsertTunnelServerProfileRequest("edge",
