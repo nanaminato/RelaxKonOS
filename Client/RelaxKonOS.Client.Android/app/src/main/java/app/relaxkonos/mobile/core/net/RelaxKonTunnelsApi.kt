@@ -37,7 +37,7 @@ interface RelaxKonTunnelsGateway {
     suspend fun deleteTunnelProfile(serverUrl: String, accessToken: String, id: String): ApiResult<Unit>
     suspend fun setTunnelToken(serverUrl: String, accessToken: String, id: String, secret: String): ApiResult<Unit>
     suspend fun saveTunnelDefinition(serverUrl: String, accessToken: String, id: String?, request: TunnelDefinitionRequest): ApiResult<TunnelDefinition>
-    suspend fun deleteTunnelDefinition(serverUrl: String, accessToken: String, id: String): ApiResult<Unit>
+    suspend fun deleteTunnelDefinition(serverUrl: String, accessToken: String, definition: TunnelDefinition, confirmedDataId: String): ApiResult<Unit>
     suspend fun applyTunnelProfile(serverUrl: String, accessToken: String, id: String): ApiResult<TunnelResult>
     suspend fun stopTunnelProfile(serverUrl: String, accessToken: String, id: String): ApiResult<TunnelResult>
     suspend fun tunnelLogs(serverUrl: String, accessToken: String, id: String): ApiResult<List<TunnelLog>>
@@ -90,7 +90,23 @@ internal object RelaxKonTunnelsApi : RelaxKonTunnelsGateway {
     override suspend fun deleteTunnelProfile(serverUrl: String, accessToken: String, id: String) = requestEmptyResponse("DELETE", serverUrl, accessToken, TunnelRoutes.profile(id))
     override suspend fun setTunnelToken(serverUrl: String, accessToken: String, id: String, secret: String) = requestEmptyResponse("PUT", serverUrl, accessToken, TunnelRoutes.token(id), JsonBody().string("token", secret))
     override suspend fun saveTunnelDefinition(serverUrl: String, accessToken: String, id: String?, request: TunnelDefinitionRequest) = webPublishingCall(if (id == null) "POST" else "PUT", serverUrl, id?.let(TunnelRoutes::definition) ?: TunnelRoutes.ROOT, accessToken, request.body(), TunnelWire::definition)
-    override suspend fun deleteTunnelDefinition(serverUrl: String, accessToken: String, id: String) = requestEmptyResponse("DELETE", serverUrl, accessToken, TunnelRoutes.definition(id))
+    override suspend fun deleteTunnelDefinition(serverUrl: String, accessToken: String, definition: TunnelDefinition, confirmedDataId: String): ApiResult<Unit> {
+        if (confirmedDataId != TunnelRoutes.REMOVAL_TARGET) return ApiResult.Problem(409, "tunnel.removal_blocked", null)
+        val request = JsonBody().string("definitionId", definition.id).string("profileId", definition.profileId)
+            .raw("revision", definition.revision.toString())
+        val (operation, review) = when (val result = webPublishingCall("POST", serverUrl, TunnelRoutes.REVIEW_REMOVAL,
+            accessToken, request) { TunnelWire.removalReview(it, definition) }) {
+            is ApiResult.Success -> result.value
+            is ApiResult.Problem -> return result
+            is ApiResult.Transport -> return result
+        }
+        val body = JsonBody().objectField("review", review).string("confirmedDataId", confirmedDataId)
+        val receipt: (String) -> Unit = { TunnelWire.removalReceipt(it, definition, operation) }
+        val applied = webPublishingCall("POST", serverUrl, TunnelRoutes.APPLY_REMOVAL, accessToken, body, receipt)
+        if (applied !is ApiResult.Transport) return applied
+        val lookup = webPublishingRead(serverUrl, accessToken, TunnelRoutes.removalReceipt(operation), receipt)
+        return if (lookup is ApiResult.Success) lookup else applied
+    }
     override suspend fun applyTunnelProfile(serverUrl: String, accessToken: String, id: String) = webPublishingCall("POST", serverUrl, TunnelRoutes.apply(id), accessToken, JsonBody(), TunnelWire::result)
     override suspend fun stopTunnelProfile(serverUrl: String, accessToken: String, id: String) = webPublishingCall("POST", serverUrl, TunnelRoutes.stop(id), accessToken, JsonBody(), TunnelWire::result)
     override suspend fun tunnelLogs(serverUrl: String, accessToken: String, id: String) = webPublishingRead(serverUrl, accessToken, TunnelRoutes.logs(id), TunnelWire::logs)

@@ -12,5 +12,4 @@ public interface ITunnelService
     Task<IReadOnlyList<TunnelDefinitionDto>> ListTunnelsAsync(string userId, CancellationToken cancellationToken);
     Task<TunnelDefinitionDto?> GetTunnelAsync(Guid id, string userId, CancellationToken cancellationToken);
     Task<TunnelDefinitionDto> UpsertTunnelAsync(Guid? id, UpsertTunnelDefinitionRequest request, string userId, CancellationToken cancellationToken);
-    Task<bool> DeleteTunnelAsync(Guid id, string userId, CancellationToken cancellationToken);
 }

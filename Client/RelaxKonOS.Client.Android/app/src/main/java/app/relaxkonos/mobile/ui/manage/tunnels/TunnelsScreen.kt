@@ -285,7 +285,7 @@ WorkspaceSection(section != "logs") {
         definition.problemCode.takeIf(String::isNotBlank)?.let { Text(tunnelProblemLabel(it), color = MaterialTheme.colorScheme.error) }
         if (canManage) FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             TextButton(enabled = enabled, onClick = { model.editDefinition(profile.id, definition) }) { Text(stringResource(R.string.tunnels_edit)) }
-            TextButton(enabled = enabled, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { confirm(R.string.tunnels_definition_delete_confirm, definition.name + " · " + definition.id) { model.deleteDefinition(definition) } }) { ActionLabel(R.string.common_delete) }
+            TextButton(enabled = enabled, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { confirm(R.string.tunnels_definition_delete_confirm, definition.name + " · " + definition.id + " · r" + definition.revision) { model.deleteDefinition(definition) } }) { ActionLabel(R.string.common_delete) }
         }
         }
     }

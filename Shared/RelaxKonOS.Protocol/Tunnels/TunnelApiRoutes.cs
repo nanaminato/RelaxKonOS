@@ -9,6 +9,10 @@ public static class TunnelApiRoutes
     public const string Tunnels = $"/{V1}/tunnels";
     public const string GrantAccess = $"{Tunnels}/instance-access/grant";
     public const string RevokeAccess = $"{Tunnels}/instance-access/revoke";
+    public const string ReviewRemoval = $"{Tunnels}/removals/review";
+    public const string ApplyRemoval = $"{Tunnels}/removals/apply";
+    public const string RemovalReceipt = $"{Tunnels}/removals/{{operationId:guid}}";
+    public static string ReceiptForRemoval(Guid operationId) => $"{Tunnels}/removals/{operationId:D}";
     public const string Drafts = $"{Tunnels}/drafts";
     public const string Instances = $"{Tunnels}/instances";
     public const string InstanceProxies = $"{Instances}/{{instanceRef}}/proxies";

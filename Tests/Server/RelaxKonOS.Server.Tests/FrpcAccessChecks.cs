@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using RelaxKonOS.Protocol.Tunnels;
 using Microsoft.EntityFrameworkCore;
 using RelaxKonOS.Server.Domain;
 using RelaxKonOS.Server.Endpoints;
@@ -64,6 +65,61 @@ internal static class FrpcAccessChecks
                 UserId = admin.SubjectId.ToString("D"), Revision = 1 };
             db.TunnelServerProfiles.Add(otherProfile);
             await db.SaveChangesAsync();
+            var definition = new TunnelDefinition { Id = Guid.NewGuid(), ServerProfileId = profile.Id,
+                UserId = profile.UserId, Name = "ssh", Revision = 1, LocalPort = 22, RemotePort = 2022 };
+            db.TunnelDefinitions.Add(definition);
+            await db.SaveChangesAsync();
+            var removal = new ReviewTunnelRemovalRequest(definition.Id, profile.Id, 1);
+            Task<IDisposable?> Lease(Guid id, TunnelRuntimeMode mode, CancellationToken _) =>
+                Task.FromResult<IDisposable?>(id == profile.Id && profile.RuntimeMode == mode ? new MemoryStream() : null);
+            Task<bool> Authorized() => Task.FromResult(true);
+            Task<TunnelRemovalReview?> Review() => store.ReviewRemovalAsync(user, removal, Lease, Authorized, default);
+            if (await store.ReviewRemovalAsync(admin, removal, Lease, Authorized, default) != null ||
+                await store.ReviewRemovalAsync(user, removal, (_, _, _) => Task.FromResult<IDisposable?>(null), Authorized, default) != null)
+                throw new Exception("Foreign draft or missing stopped lease accepted");
+            var reviewed = await Review() ?? throw new Exception("No deletion review");
+            var request = new ApplyTunnelRemovalRequest(reviewed, TunnelRemovalReview.Target);
+            Task<TunnelRemovalReceipt?> Apply() => store.ApplyRemovalAsync(user, request, Lease, Authorized, default);
+            var reauth = 0;
+            if (await store.ApplyRemovalAsync(user with { SessionId = Guid.NewGuid() }, request, Lease, Authorized, default) != null ||
+                await store.ApplyRemovalAsync(user, request, Lease, () => Task.FromResult(++reauth < 3), default) != null ||
+                reauth != 3 || await store.RemovalReceiptAsync(user, reviewed.OperationId, default) != null)
+                throw new Exception("Session switch or late revocation did not roll back");
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE TRIGGER deny_audit BEFORE INSERT ON tunnel_audit_entries
+                BEGIN SELECT RAISE(ABORT, 'fixture'); END;
+                """);
+            try { await Apply(); throw new Exception("Missing audit tolerated"); }
+            catch (SqliteException e) when (e.SqliteErrorCode == 19) { }
+            await db.Database.ExecuteSqlRawAsync("DROP TRIGGER deny_audit");
+            if (!await db.TunnelDefinitions.AsNoTracking().AnyAsync(d => d.Id == definition.Id) ||
+                await store.RemovalReceiptAsync(user, reviewed.OperationId, default) != null)
+                throw new Exception("Failed deletion committed");
+            definition.LocalPort++;
+            await db.SaveChangesAsync();
+            if (await Apply() != null) throw new Exception("Same revision drift accepted");
+            definition.LocalPort--;
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO frpc_publications VALUES ({Guid.NewGuid()},'fixture',{generation},1,'demo',{profile.Id},'hash',0,'Pending')
+                """);
+            if (await Review() != null || await Apply() != null) throw new Exception("Pending publication ignored");
+            await db.Database.ExecuteSqlRawAsync("DELETE FROM frpc_publications WHERE Principal='fixture'");
+            clock.Now = reviewed.ExpiresAt;
+            if (await Apply() != null) throw new Exception("Expired review");
+            clock.Now = DateTimeOffset.UtcNow;
+            var confirmed = await Review() ?? throw new Exception("No fresh review");
+            request = new(confirmed, TunnelRemovalReview.Target);
+            if (await Apply() is not { } receipt || receipt.OperationId != confirmed.OperationId || await Apply() != null ||
+                await store.RemovalReceiptAsync(admin, confirmed.OperationId, default) != null ||
+                await store.RemovalReceiptAsync(user with { SessionId = Guid.NewGuid() }, confirmed.OperationId, default) != receipt)
+                throw new Exception("Receipt scope or replay");
+            db.Entry(definition).State = EntityState.Detached;
+            definition.Id = Guid.NewGuid();
+            db.TunnelDefinitions.Add(definition);
+            await db.SaveChangesAsync();
+            removal = removal with { DefinitionId = definition.Id };
+            request = new(await Review() ?? throw new Exception("Unbound review"), TunnelRemovalReview.Target);
             if (await store.BindingAsync(user, target, default) != null) throw new Exception("Draft auto-bound");
             foreach (var bad in new[] { intent with { ProfileId = otherProfile.Id }, intent with { ProfileRevision = 2 },
                 intent with { InstanceRef = new('1', 64) }, intent with { Revision = new('2', 64) } })
@@ -72,6 +128,8 @@ internal static class FrpcAccessChecks
             if (await store.BindAsync(user, target, intent, observer, _ => Task.FromResult(++checks == 1), default) != null ||
                 await store.BindingAsync(user, target, default) != null) throw new Exception("Late revocation ignored");
             binding = await store.BindAsync(user, target, intent, observer, Manage, default) ?? throw new Exception("Bind failed");
+            if (await Review() != null || await Apply() != null) throw new Exception("Bound profile ignored");
+            Console.WriteLine("PASS tunnel removal lease, binding, pending publication, revision drift, expiry, receipt, audit and authorization rollback.");
         }
 
         await using (var db = Open())

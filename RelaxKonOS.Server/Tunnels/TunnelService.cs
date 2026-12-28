@@ -122,17 +122,6 @@ public sealed class TunnelService(RelaxKonOsDbContext db, ISecretStore secrets, 
         return ToDto(entity);
     }
 
-    public async Task<bool> DeleteTunnelAsync(Guid id, string userId, CancellationToken ct)
-    {
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var entity = await db.TunnelDefinitions.SingleOrDefaultAsync(x => x.Id == id && x.UserId == userId, ct);
-        if (entity is null) return false;
-        db.TunnelDefinitions.Remove(entity); await db.SaveChangesAsync(ct);
-        await audit.RecordAsync(userId, "tunnel.delete", id, "succeeded", null, ct);
-        await transaction.CommitAsync(ct);
-        return true;
-    }
-
     private static void EnsureRevision(long? expected, long actual)
     {
         if (expected is null || expected != actual) throw new TunnelRevisionConflictException();

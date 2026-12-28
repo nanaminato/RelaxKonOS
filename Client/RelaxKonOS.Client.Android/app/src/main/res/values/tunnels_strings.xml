@@ -23,7 +23,8 @@
     <string name="tunnels_connection_note">Connected describes the profile frpc server login. It does not prove individual proxy registration, DNS, TLS trust or public reachability. Disabled definitions are not forwarded after apply.</string>
     <string name="tunnels_definition_create">Add tunnel</string>
     <string name="tunnels_definition_delete">Delete tunnel</string>
-    <string name="tunnels_definition_delete_confirm">Delete this saved tunnel definition? The current frpc process can retain its old forwarding until you apply or stop the profile.</string>
+    <string name="tunnels_definition_delete_confirm">Delete this tunnel definition? This cannot be undone. The profile, credentials and native files will be kept.</string>
+    <string name="tunnels_removal_blocked">Refresh and check the revision. The profile must be stopped, unbound and have no pending publication.</string>
     <string name="tunnels_definition_editor">Edit tunnel</string>
     <string name="tunnels_definition_save">Save tunnel</string>
     <string name="tunnels_definition_save_confirm">Save this tunnel only? Apply the affected profiles separately to change forwarding. Moving a tunnel between profiles can leave the old process forwarding until it is stopped or applied.</string>

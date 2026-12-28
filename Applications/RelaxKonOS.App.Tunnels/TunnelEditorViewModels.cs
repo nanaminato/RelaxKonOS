@@ -224,7 +224,7 @@ public sealed partial class TunnelDefinitionEditorViewModel : TunnelObservableOb
     public bool HasChanges => Draft != _baseline || LocalPort != _initialLocalPort
         || UsesRemotePort && RemotePort != _initialRemotePort;
     public string ConfirmationText => ConfirmDelete
-        ? Format("tunnels.tunnel.delete_confirmation", _original?.Name) : Localize("tunnels.tunnel.discard_prompt");
+        ? Format("tunnels.tunnel.delete_confirmation", _original?.Name, _original?.Id, _original?.Revision) : Localize("tunnels.tunnel.discard_prompt");
     public string ConfirmLabel => Localize(ConfirmDelete ? "common.delete" : "tunnels.tunnel.discard");
     private static int Port(string text) => int.TryParse(text, System.Globalization.NumberStyles.None,
         System.Globalization.CultureInfo.InvariantCulture, out var value) ? value : 0;
@@ -319,7 +319,8 @@ public sealed partial class TunnelDefinitionEditorViewModel : TunnelObservableOb
         ConfirmDelete = false;
         try
         {
-            await _client.DeleteTunnelAsync(_original.Id);
+            await _client.DeleteTunnelAsync(new(_original.Id, _original.ServerProfileId, _original.Revision),
+                TunnelRemovalReview.Target);
             await FinishAsync();
         }
         catch (Exception ex) { StatusText = Problem(ex); }

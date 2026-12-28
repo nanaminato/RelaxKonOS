@@ -15,7 +15,7 @@ public interface IServerTunnels
     Task SetProfileTokenAsync(Guid profileId, string token, CancellationToken cancellationToken = default);
     Task<TunnelDefinitionDto> CreateTunnelAsync(UpsertTunnelDefinitionRequest request, CancellationToken cancellationToken = default);
     Task<TunnelDefinitionDto> UpdateTunnelAsync(Guid tunnelId, UpsertTunnelDefinitionRequest request, CancellationToken cancellationToken = default);
-    Task DeleteTunnelAsync(Guid tunnelId, CancellationToken cancellationToken = default);
+    Task DeleteTunnelAsync(ReviewTunnelRemovalRequest target, string confirmedDataId, CancellationToken cancellationToken = default);
     Task<TunnelOperationResultDto> ApplyAsync(Guid profileId, CancellationToken cancellationToken = default);
     Task<TunnelOperationResultDto> StopAsync(Guid profileId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<TunnelLogEntryDto>> GetLogsAsync(Guid profileId, CancellationToken cancellationToken = default);

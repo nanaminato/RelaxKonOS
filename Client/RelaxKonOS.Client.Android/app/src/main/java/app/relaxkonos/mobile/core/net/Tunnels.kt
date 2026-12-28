@@ -36,6 +36,10 @@ data class TunnelDefinitionRequest(val profileId: String, val name: String, val 
 }
 object TunnelRoutes {
     const val ROOT = "/api/v1.0/tunnels"
+    const val REMOVAL_TARGET = "tunnels.definitions"
+    const val REVIEW_REMOVAL = "$ROOT/removals/review"
+    const val APPLY_REMOVAL = "$ROOT/removals/apply"
+    fun removalReceipt(operation: String) = "$ROOT/removals/${InstallationRoutes.canonicalId(operation)}"
     const val PROFILES = "$ROOT/profiles"
     const val RUNTIME = "$ROOT/runtime"
     const val DETECT = "$RUNTIME/external/detect"
@@ -48,6 +52,27 @@ object TunnelRoutes {
     fun download(version: String) = "$RUNTIME/download?version=${java.net.URLEncoder.encode(version, "UTF-8")}"
 }
 object TunnelWire {
+    private fun JSONObject.matchesRemoval(definition: TunnelDefinition): String {
+        require(get("dataId") == TunnelRoutes.REMOVAL_TARGET && id("definitionId") == definition.id)
+        val revision = get("revision")
+        require((revision is Int || revision is Long) && getLong("revision") == definition.revision)
+        return id("operationId")
+    }
+    fun removalReview(raw: String, definition: TunnelDefinition): Pair<String, JsonBody> {
+        val row = JSONObject(raw)
+        val operation = row.matchesRemoval(definition)
+        require(row.length() == 7 && row.id("profileId") == definition.profileId)
+        row.time("expiresAt")
+        val proof = row.get("proof") as String
+        require(proof.isNotBlank() && proof.length <= 2048)
+        return operation to JsonBody().string("operationId", operation).string("dataId", TunnelRoutes.REMOVAL_TARGET)
+            .string("definitionId", definition.id).string("profileId", definition.profileId)
+            .raw("revision", definition.revision.toString()).string("expiresAt", row.getString("expiresAt")).string("proof", proof)
+    }
+    fun removalReceipt(raw: String, definition: TunnelDefinition, operation: String) {
+        val row = JSONObject(raw)
+        require(row.length() == 4 && row.matchesRemoval(definition) == operation)
+    }
     private inline fun <reified T : Enum<T>> enum(value: String, wire: (T) -> String): T = enumValues<T>().single { wire(it) == value }
     private fun JSONObject.id(key: String) = InstallationRoutes.canonicalId(getString(key)).also { require(it != "00000000-0000-0000-0000-000000000000") }
     private fun JSONObject.time(key: String) = IsoInstant.requireEpochMillis(getString(key))

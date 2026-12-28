@@ -21,6 +21,9 @@ internal sealed partial class FrpcAccessStore(RelaxKonOsDbContext db, TimeProvid
     private const FrpcAccess All = FrpcAccess.Read | FrpcAccess.Bind | FrpcAccess.Publish | FrpcAccess.Stop | FrpcAccess.Logs;
 
     internal Task ProvisionAsync(CancellationToken ct) => db.Database.ExecuteSqlRawAsync("""
+        CREATE TABLE IF NOT EXISTS tunnel_removal_receipts (
+            OperationId TEXT PRIMARY KEY NOT NULL, SubjectId TEXT NOT NULL, WorkspaceId TEXT NOT NULL,
+            DefinitionId TEXT NOT NULL, Revision INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS frpc_grants (
             Generation TEXT PRIMARY KEY NOT NULL, Principal TEXT NOT NULL, Owner INTEGER NOT NULL,
             Service TEXT NOT NULL, Rights INTEGER NOT NULL, Expires INTEGER NOT NULL,

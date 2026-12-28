@@ -40,6 +40,7 @@ import app.relaxkonos.mobile.ui.manage.operations.installationProblemLabel
 @Composable internal fun tunnelModeLabel(mode: TunnelRuntimeMode) = stringResource(if (mode == TunnelRuntimeMode.Managed) R.string.tunnels_managed else R.string.tunnels_external)
 @Composable internal fun tunnelTlsLabel(tls: TunnelTls) = stringResource(when (tls) { TunnelTls.Default -> R.string.tunnels_tls_default; TunnelTls.Disable -> R.string.tunnels_tls_disable; TunnelTls.Force -> R.string.tunnels_tls_force })
 @Composable internal fun tunnelProblemLabel(code: String): String = if (code.startsWith("installation.")) installationProblemLabel(code) else stringResource(when (code) {
+    "tunnel.removal_blocked" -> R.string.tunnels_removal_blocked
     "tunnel.revision_conflict", "tunnel.profile_conflict", "tunnel.endpoint_conflict" -> R.string.tunnels_conflict
     "tunnel.observation_pending", "tunnel.applied_revision_unknown" -> R.string.tunnels_uncertain
     "tunnel.definition_not_applied" -> R.string.tunnels_saved

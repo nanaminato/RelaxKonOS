@@ -10,6 +10,23 @@ internal const val TUNNEL_PROFILE_JSON = """{"id":"17f5a44e-5526-410d-a6f8-abc01
 internal const val TUNNEL_JSON = """{"id":"27f5a44e-5526-410d-a6f8-abc012345678","serverProfileId":"17f5a44e-5526-410d-a6f8-abc012345678","name":"ssh","providerId":"frp","protocol":"tcp","localHost":"127.0.0.1","localPort":22,"remotePort":6000,"domain":null,"enabled":true,"encryption":true,"compression":false,"revision":2,"createdAt":"2026-09-01T00:00:00Z","updatedAt":"2026-09-30T00:00:00Z","state":"savedNotApplied","problemCode":"tunnel.definition_not_applied"}"""
 internal const val TUNNEL_RUNTIME_JSON = """{"runtimeId":"frp","mode":"managed","state":"available","version":"v0.71.1","executablePath":"/opt/frp/frpc","problemCode":"","startedAt":null,"previousVersion":"v0.71.0","integrityVerified":true}"""
 class TunnelWireTest {
+    @Test fun removalChecksTheConfirmedRevisionAndOperation() {
+        val target = TunnelWire.definitions("[$TUNNEL_JSON]").single()
+        val operation = "37f5a44e-5526-410d-a6f8-abc012345678"
+        val receipt = JSONObject().put("operationId", operation).put("dataId", "tunnels.definitions")
+            .put("definitionId", target.id).put("revision", target.revision)
+        val review = JSONObject(receipt.toString()).put("profileId", target.profileId)
+            .put("expiresAt", "2026-10-01T10:00:00.1234567+00:00").put("proof", "opaque")
+        assertEquals(operation, TunnelWire.removalReview(review.toString(), target).first)
+        TunnelWire.removalReceipt(receipt.toString(), target, operation)
+        for ((key, replacement) in listOf("revision" to 3L, "dataId" to "tunnels.profiles", "definitionId" to operation,
+            "profileId" to operation, "proof" to "", "revision" to "2")) {
+            val changed = JSONObject(review.toString()).put(key, replacement)
+            assertTrue(runCatching { TunnelWire.removalReview(changed.toString(), target) }.isFailure)
+        }
+        assertTrue(runCatching { TunnelWire.removalReceipt(receipt.toString(), target, target.id) }.isFailure)
+    }
+
     @Test fun `FRP rollback maps to repair and package sources only apply to install`() {
         val rollback = org.json.JSONObject(InstallationWire.request(FrpInstallationRequest(true, rollback = true), InstallationKind.Repair).toByteArray().decodeToString())
         assertTrue(rollback.getBoolean("rollback")); assertTrue(rollback.isNull("version"))

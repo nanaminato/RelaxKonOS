@@ -63,8 +63,6 @@ public static class TunnelEndpoints
             await HandleAsync(() => service.UpsertTunnelAsync(null, request, UserId(user), ct), created: true)).RequireAuthorization("TunnelsManage");
         group.MapPut(TunnelApiRoutes.TunnelPattern, async (Guid tunnelId, UpsertTunnelDefinitionRequest request, ClaimsPrincipal user, ITunnelService service, CancellationToken ct) =>
             await HandleAsync(() => service.UpsertTunnelAsync(tunnelId, request, UserId(user), ct))).RequireAuthorization("TunnelsManage");
-        group.MapDelete(TunnelApiRoutes.TunnelPattern, async (Guid tunnelId, ClaimsPrincipal user, ITunnelService service, CancellationToken ct) =>
-            await HandleDeleteAsync(() => service.DeleteTunnelAsync(tunnelId, UserId(user), ct))).RequireAuthorization("TunnelsManage");
         group.MapPost(TunnelApiRoutes.ApplyProfilePattern, (Guid profileId, HttpContext http, ITunnelProvider provider, ITunnelService service,
             IHostElevationSessionStore grants, CancellationToken ct) => ProfileLifecycleAsync(profileId, http, service, grants,
                 () => provider.ApplyAsync(profileId, UserId(http.User), ct), ct)).RequireAuthorization("TunnelsManage");

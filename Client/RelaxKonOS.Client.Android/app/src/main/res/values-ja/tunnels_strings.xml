@@ -23,7 +23,8 @@
     <string name="tunnels_connection_note">接続済みは、この設定の frpc のサーバーログインを示します。各プロキシの登録、DNS、TLS の信頼、公開到達性は保証しません。無効な定義は適用後に転送されません。</string>
     <string name="tunnels_definition_create">トンネルを追加</string>
     <string name="tunnels_definition_delete">トンネルを削除</string>
-    <string name="tunnels_definition_delete_confirm">この保存済みトンネル定義を削除しますか？サーバー設定を適用または停止するまで、現在の frpc は古い転送を続ける場合があります。</string>
+    <string name="tunnels_definition_delete_confirm">このトンネル定義を削除しますか？ 元に戻せません。プロファイル、認証情報、ネイティブファイルは残ります。</string>
+    <string name="tunnels_removal_blocked">更新してリビジョンを確認してください。停止済みで、バインドも保留中の公開もないプロファイルが必要です。</string>
     <string name="tunnels_definition_editor">トンネルを編集</string>
     <string name="tunnels_definition_save">トンネルを保存</string>
     <string name="tunnels_definition_save_confirm">このトンネルのみ保存しますか？転送の変更には関連するサーバー設定の適用が必要です。別の設定に移動した場合、元のプロセスは停止または適用するまで転送を続ける場合があります。</string>

@@ -450,7 +450,11 @@ Compose 编排的**每个变更都是持久操作，不是同步结果**（`comp
 | GET | `/api/v1.0/tunnels` | `TunnelDefinitionDto[]`，provider 增补当前运行/应用状态 | TunnelsRead |
 | GET | `/api/v1.0/tunnels/{tunnelId}` | 单项期望状态 `TunnelDefinitionDto` | TunnelsRead |
 | POST / PUT | `/api/v1.0/tunnels` / `/api/v1.0/tunnels/{tunnelId}` | `UpsertTunnelDefinitionRequest` → definition；创建 201，更新 200，revision 冲突 409 | TunnelsManage |
-| DELETE | `/api/v1.0/tunnels/{tunnelId}` | 204，不隐式应用运行配置，不提供 revision CAS | TunnelsManage |
+| POST | `/api/v1.0/tunnels/removals/review` | 用 `definitionId`、`profileId` 和 `revision` 评审一条已停止、未绑定且无待处理发布的定义。返回 `TunnelRemovalReview`，有效期两分钟 | TunnelsManage |
+| POST | `/api/v1.0/tunnels/removals/apply` | 原样提交 `review` 和 `confirmedDataId=tunnels.definitions`。重查控制权、内容和进程状态，成功返回 `TunnelRemovalReceipt`，过期、冲突、重放或无法证明已停止返回 409 | TunnelsManage |
+| GET | `/api/v1.0/tunnels/removals/{operationId}` | 同主体与工作区查询已提交的收据，包含操作 ID、数据类别、定义 ID 和修订号。无对应收据返回 404 | TunnelsManage |
+
+定义删除不接受额外字段或查询参数。评审凭据与当前主机、主体、工作区、设备、应用和会话绑定，Core 重启后须重新评审。执行时只删除已确认的定义，同时提交审计与收据。响应丢失后按操作 ID 回查，禁止自动重发删除。
 
 服务归属由宿主选择。Windows 系统版仅接受组件服务的 `read` 和 `bind`，拒绝 `publish`。Linux 系统版接受 systemd 服务的三种权限。两端个人版均不发放独立服务授权。
 

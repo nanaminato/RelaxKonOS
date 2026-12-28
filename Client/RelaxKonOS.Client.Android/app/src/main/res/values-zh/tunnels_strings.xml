@@ -23,7 +23,8 @@
     <string name="tunnels_connection_note">已连接表示该配置的 frpc 服务器登录状态，不证明单条代理注册、DNS、TLS 信任或公网可达。禁用定义在应用后不再转发。</string>
     <string name="tunnels_definition_create">添加隧道</string>
     <string name="tunnels_definition_delete">删除隧道</string>
-    <string name="tunnels_definition_delete_confirm">删除此已保存隧道定义？当前 frpc 可能继续旧转发，直到应用或停止服务器配置。</string>
+    <string name="tunnels_definition_delete_confirm">删除此隧道定义？ 此操作无法撤销。配置档案、凭据和原生文件会保留。</string>
+    <string name="tunnels_removal_blocked">请刷新并核对修订号。配置必须已停止、未绑定且没有待完成的发布。</string>
     <string name="tunnels_definition_editor">编辑隧道</string>
     <string name="tunnels_definition_save">保存隧道</string>
     <string name="tunnels_definition_save_confirm">仅保存此隧道？转发变更需单独应用受影响的服务器配置。跨配置移动隧道时，旧进程可能继续转发，直到停止或应用旧配置。</string>

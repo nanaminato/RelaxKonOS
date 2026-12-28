@@ -69,6 +69,7 @@ internal class TunnelsModule : IServerModule, IServerModuleDeactivationGuard
             endpoints.MapTunnelEndpoints();
             var native = endpoints.MapGroup("").RequireHostFeature(ServerHostFeature.Tunnels);
             native.MapFrpcObservation();
+            native.MapTunnelRemovals();
             native.MapFrpcAdministration();
             native.MapFrpcPublication();
         }

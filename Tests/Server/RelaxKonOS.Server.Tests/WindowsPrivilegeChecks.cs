@@ -232,6 +232,5 @@ internal static class WindowsPrivilegeChecks
         public Task<IReadOnlyList<TunnelDefinitionDto>> ListTunnelsAsync(string user, CancellationToken ct) => throw new NotSupportedException();
         public Task<TunnelDefinitionDto?> GetTunnelAsync(Guid id, string user, CancellationToken ct) => throw new NotSupportedException();
         public Task<TunnelDefinitionDto> UpsertTunnelAsync(Guid? id, UpsertTunnelDefinitionRequest request, string user, CancellationToken ct) => throw new NotSupportedException();
-        public Task<bool> DeleteTunnelAsync(Guid id, string user, CancellationToken ct) => throw new NotSupportedException();
     }
 }
