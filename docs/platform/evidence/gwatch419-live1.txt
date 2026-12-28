@@ -1,0 +1,13 @@
+archive 840d38001f8f1d2075852272a01904fe81cb9a0a38df7a7f200e4e0c2603c21c 278927360
+bundle: OK
+PASS verified systemd runner
+PASS LinuxSystem independent Guardian watch pinned executable, non-root role, singleton and healthy Core baseline
+PASS stopped Core and Agent, exactly one Guardian incident persisted while both were down
+PASS standby restart deduplicated outage, real Agent recovery committed while Core stayed offline
+PASS Core reacquired heartbeat without duplicate alert or recovery
+PASS system uninstall uplan-64342e570c2c4258a739d1e5abfa14d9 steps 6 keep False purge True
+PASS LinuxSystem Guardian heartbeat handoff and cleanup
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed

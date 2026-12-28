@@ -1,0 +1,25 @@
+archive a7f1f2f0656a1af36681c1a88b80f0ad6a531c131282a6720100f7128d062fb0 278886400
+bundle: OK
+PASS private channel ready
+PASS Desktop SSH transport, embedded probe, installed engine hash, retain and purge worker impacts.
+PASS starting isolated LinuxSystem release install
+PASS LinuxSystem preview DockerWatch True GuardianWatch True ProxyExpiry True
+PASS two client previews through isolated pinned OpenSSH
+PASS rejected modified relaxkonos-docker-watch.service before any stop, detach or data change [429, 393, 349, 363, 377, 352]
+PASS rejected modified relaxkonos-guardian-watch.service before any stop, detach or data change [429, 393, 349, 363, 377, 352]
+PASS rejected modified relaxkonos-proxy-expiry.service before any stop, detach or data change [429, 393, 349, 363, 377, 352]
+PASS LinuxSystem preview DockerWatch None GuardianWatch True ProxyExpiry True
+PASS LinuxSystem preview DockerWatch False GuardianWatch True ProxyExpiry True
+PASS LinuxSystem preview DockerWatch True GuardianWatch True ProxyExpiry True
+PASS non-root private Docker watch and Helper survived Core stop and start 1076 349
+PASS system uninstall uplan-c67e8274379442219c5a560a99e9aba0 steps 5 keep False purge False
+PASS platform retention and reinstall preserved installation ID
+PASS LinuxSystem preview DockerWatch True GuardianWatch True ProxyExpiry True
+PASS non-root private Docker watch and Helper survived Core stop and start 2343 2330
+PASS system uninstall uplan-7d4083ec39f84a7985f6556bba50b36d steps 6 keep False purge True
+PASS LinuxSystem Docker standby registration and removal
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS temporary preview channel removed
+PASS upload removed
