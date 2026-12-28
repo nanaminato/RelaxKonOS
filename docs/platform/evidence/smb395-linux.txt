@@ -1,0 +1,24 @@
+archive 04571b0dcb983fb2e9eb21a416cecea3f7153ebccb889c87a0f07b551f8e3d8c 278804480
+bundle: OK
+PASS verified systemd runner
+PASS extracted Samba, isolated mount and network boot
+PASS independent SMB3 client read the private bind absent in the uninstall namespace
+PASS private bind below a hidden share blocked purge before confirmation and service stop
+PASS private Samba include mapping blocked purge without deleting the referenced data
+PASS independent smbd published Second on loopback while the system service stayed active
+PASS independent smbd blocked purge without stopping either server
+PASS hidden nested include protected programs, data, parent and symlink target before stop
+PASS dynamic, missing include, copied and usershare sources refused before stop
+PASS same bytes on a replacement inode invalidated the reviewed removal
+PASS explicit SMB selection protected retained data, dedicated include and orphan marker before stop
+PASS pending share transaction and foreign ownership stopped the entire component selection before service stop
+PASS system uninstall uplan-f99daaae6f7d482bb29c3729d5ee89e6 steps 5 keep False purge False
+PASS explicit SMB empty ownership, receipt verified and same identity reinstalled 34701f0e-933f-406f-8974-03b63a63b42e
+PASS system uninstall uplan-66e182cb3a1443d396a5ef7b4bf3a6bf steps 6 keep False purge True
+PASS independent ordered SMB and Mihomo receipts after purge 851d488b-8281-4885-a0b0-5ca80b071904
+PASS independent Samba master, include, authenticated SMB3 upload and download after purge
+PASS isolated Samba uninstall
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed

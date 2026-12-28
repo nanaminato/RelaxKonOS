@@ -1,0 +1,15 @@
+PASS hidden share protected before stop, underData=False, temporary=False, registry=True, purge=False, components=.
+PASS hidden share protected before stop, underData=False, temporary=False, registry=True, purge=False, components=smb.
+PASS hidden share protected before stop, underData=False, temporary=False, registry=True, purge=False, components=frp,smb.
+PASS hidden share protected before stop, underData=True, temporary=False, registry=True, purge=True, components=.
+PASS hidden share protected before stop, underData=True, temporary=False, registry=True, purge=False, components=smb.
+PASS hidden share protected before stop, underData=True, temporary=False, registry=True, purge=True, components=frp,smb.
+PASS hidden share protected before stop, underData=False, temporary=True, registry=True, purge=False, components=.
+PASS hidden share protected before stop, underData=False, temporary=True, registry=True, purge=False, components=smb.
+PASS hidden share protected before stop, underData=False, temporary=True, registry=True, purge=False, components=frp,smb.
+PASS hidden share protected before stop, underData=True, temporary=True, registry=True, purge=True, components=.
+PASS hidden share protected before stop, underData=True, temporary=True, registry=True, purge=False, components=smb.
+PASS hidden share protected before stop, underData=True, temporary=True, registry=True, purge=True, components=frp,smb.
+PASS plan uplan-f05206dc7cf14bbdb1cb288758714a41 completed 6 stages, platform.data last.
+PASS explicit SMB empty plan 896397ae-0bd2-4df1-8a49-34ebc8363826 verified five stages, receipt C078FD42DA9A4D85D6C457098A6472CE6C6619940223D18C5C03757C27FA6026
+PASS removed system programs and data, independent hidden SMB share and UNC read preserved.

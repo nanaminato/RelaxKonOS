@@ -1,0 +1,5 @@
+PASS no test shares, same LanmanServer PID 3140, receipt 4A1EC16F4C66B4C7EE9E8334AEEE66C7D6447A88105750422D75A5FA79F6D3C9 retained through platform purge
+PASS staging removed, no platform services, test listeners or temporary accounts
+Domain enabled=True
+Private enabled=False
+Public enabled=False

@@ -1,0 +1,2 @@
+PASS Windows and Linux SMB maintenance probe, WAL, pending work, foreign receipts and malformed ledgers.
+Managed component cleanup failure/receipt checks passed.

@@ -1,0 +1,2 @@
+PASS: 64 Windows launcher selections, 32 bootstrap normalizations, 64 SMB preflight decisions and 5 malformed requests.
+PASS Windows Guardian selection requires explicit retention, identity, confirmation and no third-party cleanup.

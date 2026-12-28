@@ -1,0 +1,31 @@
+PASS authenticated Windows SMB inventory, empty native and ownership sources.
+PASS service directory access denied before reservation.
+PASS empty inventory restored after intervening creation, stale creation baa32150-829a-44c6-b767-dca73173f20f denied before reservation.
+PASS operation a290491b-2922-48e6-a5a5-101d0f576948 configurationOnly, recorded ledger and audit, replay matched
+PASS reviewed creation, audit, ownership and replay.
+PASS operation ab0ad7dd-5a61-4071-9a5b-0a0151f92d30 verified, recorded ledger and audit, replay matched
+PASS managed remark publication.
+PASS missing directory retained native row with partial coverage and no revision.
+PASS same path and ACL, different directory, stale remark 92ce93d3-8ad0-444a-9729-ffdc8f25a95d and grant 49e02e7b-72a9-40a2-8372-265aa263d389 refused, no receipt or adoption.
+PASS original directory restored exact native revision without Core restart.
+PASS recreated identical share on original directory, stable revisions, old remark 2363bf63-cafe-45c4-b094-1de437e54cc8 and ACL 0d9ca9b0-1f71-4fbb-8018-393dfa6838ab refused without receipts.
+PASS loopback SMB read and verified writable=False.
+PASS operation a5224843-48f1-427a-962c-458773956cb0 configurationOnly, recorded ledger and audit, replay matched
+PASS loopback SMB read and verified writable=True.
+PASS reviewed permission read to readWrite and preserved directory ACL.
+PASS operation 281361d4-138e-4895-8e14-060a60f51f6c configurationOnly, recorded ledger and audit, replay matched
+PASS loopback SMB read and verified writable=False.
+PASS reviewed permission readWrite to read and preserved directory ACL.
+PASS original receipt lookup.
+PASS removal blocked, no new receipt, unchanged share and directory.
+PASS new controller sees same revision, old references rejected, old session read only.
+PASS explicit SMB removal refused before stopping Server.
+PASS loopback SMB read and verified writable=False.
+PASS purge uplan-003c2dbc55bc4cc4a54dbf8eb4f9e84c completed 6 steps.
+PASS loopback SMB read and verified writable=False.
+PASS unchanged LanmanServer, share descriptor, directory ACL and marker over SMB after purge.
+PASS new installation rki-0f75bb53ee5b8dc3778799b0315e7fa0.
+PASS loopback SMB read and verified writable=False.
+PASS external share rediscovered unchanged without ownership or old receipt, original bytes readable.
+PASS test share and empty directory removed.
+PASS removed temporary Windows account and profile

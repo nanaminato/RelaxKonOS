@@ -1,0 +1,2 @@
+PASS scoped and temporary shares, no local IPC evidence and missing disk path.
+PASS Windows SMB parent, child, same path, junction, retain, unrelated, unknown and personal scope.
