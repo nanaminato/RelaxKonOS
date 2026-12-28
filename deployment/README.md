@@ -119,7 +119,7 @@ Linux Mihomo 保留 systemd 策略和 `/etc/relaxkonos/proxy/`，重装不擅自
 | Linux 系统版 `uninstall-relaxkonos.sh`、个人版 `relaxkon uninstall` | `--bookmark-authorization "$approval"` |
 | Windows 系统版、个人版 `Uninstall-RelaxKonOS.ps1` | `-BookmarkAuthorization $approval` |
 
-保留平台数据时，这项操作也会删除获批书签。未提供参数时不会删除书签。清空平台数据还须通过其他业务数据及所有台账的检查。卸载第 6 阶段提交后，即使后续移除程序失败，书签也已删除。核对 `ProcessExplicitBusinessData` 的 `browser.bookmarks` 行。保留平台数据时还可在重装后查询该账号的书签回执。授权不可用于 `--resume-plan` 或 `-ResumePlan`。图形卸载入口尚未提供此选项。
+保留平台数据时，这项操作也会删除获批书签。未提供参数时不会删除书签。清空平台数据还须通过其他业务数据及所有台账的检查。卸载第 6 阶段提交后，即使后续移除程序失败，书签也已删除。核对 `ProcessExplicitBusinessData` 的 `browser.bookmarks` 行。保留平台数据时还可在重装后查询该账号的书签回执。授权不可用于 `--resume-plan` 或 `-ResumePlan`。桌面浏览器 1.0.8 可从书签侧栏的列表菜单获取授权码。图形卸载入口尚未提供传入此码的选项。
 
 Windows 个人版带此授权时，从原账号和桌面会话执行。引擎核对进程路径、PID 和创建时间后请求正常停服，等待最多 30 秒。等待超时或停止信号不可用时终止计划，不会强制结束进程来完成授权。系统版由服务管理器请求停服。Core 在请求处理结束后、报告已停止前封存授权，停服取消时不交接。
 

@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.Browser;
 using RelaxKonOS.Protocol.ServerCenter;
 using System.Text.Json;
 using RelaxKonOS.Protocol.Stateless;
@@ -45,7 +46,7 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
             || (components != "none" && (mode == ServerInstallMode.LinuxUser || guardian == "keep" ||
                 !ManagedComponentCleanup.ValidSelection(components) ||
                 components != string.Join(",", new[] { "smb", "nginx", "frp", "mihomo" }.Intersect(components.Split(',')))))
-            || (bookmarkAuthorization != "none" && (!BookmarkUninstall.ValidId(bookmarkAuthorization) || resumeComponentVerification))
+            || (bookmarkAuthorization != "none" && (!BrowserApiRoutes.IsUninstallAuthorizationId(bookmarkAuthorization) || resumeComponentVerification))
             || UninstallPlanCoordinator.MayOverlap(data, state, windows)) return 64;
 
         var directory = state + (windows ? @"\server" : "/server");

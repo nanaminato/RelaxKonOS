@@ -1,0 +1,34 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:RelaxKonOS.App.Browser"
+             x:Class="RelaxKonOS.App.Browser.Views.BookmarkAuthorizationView"
+             Classes="builtin-app" Background="{DynamicResource SurfaceBrush}">
+    <Grid RowDefinitions="*,Auto" Margin="20" RowSpacing="14">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="8">
+                <TextBlock Text="{loc:Loc browser.uninstall.instructions}" TextWrapping="Wrap" />
+                <Border Background="{DynamicResource SurfaceSunkenBrush}" CornerRadius="{DynamicResource ControlCornerRadius}"
+                        Padding="12,8" Margin="0,2,0,4">
+                    <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="Auto,*" ColumnSpacing="16" RowSpacing="4">
+                        <TextBlock Text="Linux" Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <SelectableTextBlock Grid.Column="1" Text="--bookmark-authorization" TextWrapping="Wrap" />
+                        <TextBlock Grid.Row="1" Text="Windows" Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <SelectableTextBlock Grid.Row="1" Grid.Column="1" Text="-BookmarkAuthorization" TextWrapping="Wrap" />
+                    </Grid>
+                </Border>
+                <TextBlock Text="{loc:Loc browser.uninstall.plan}" FontWeight="SemiBold" />
+                <SelectableTextBlock x:Name="Plan" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+                <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="{loc:Loc browser.uninstall.expires}" TextWrapping="Wrap" />
+                    <TextBlock x:Name="Deadline" Grid.Column="1" FontWeight="SemiBold" />
+                </Grid>
+                <CheckBox x:Name="Reveal" Content="{loc:Loc browser.uninstall.reveal}" />
+                <TextBox x:Name="Code" IsReadOnly="True" TextWrapping="Wrap" IsVisible="False"
+                         AutomationProperties.Name="{loc:Loc browser.uninstall.reveal}" />
+                <TextBlock Text="{loc:Loc browser.uninstall.notice}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+            </StackPanel>
+        </ScrollViewer>
+        <Button x:Name="Revoke" Grid.Row="1" Classes="primary" Content="{loc:Loc browser.uninstall.revoke}" Click="RevokeClick"
+                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsCancel="True" />
+    </Grid>
+</UserControl>

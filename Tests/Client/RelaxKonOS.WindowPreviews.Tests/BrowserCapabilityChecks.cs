@@ -43,6 +43,12 @@ internal static class BrowserCapabilityChecks
         await browser.ListBookmarksAsync();
         var plan = $"uplan-{Guid.NewGuid():N}";
         await RejectAsync(() => browser.GetBookmarkRemovalReceiptAsync(plan));
+        var selection = "bkm-" + new string('b', 64);
+        var review = new BookmarkRemovalReview(plan, BookmarkRemovalReview.Target, 7, DateTimeOffset.UtcNow.AddMinutes(2), "proof");
+        var confirmation = new BookmarkRemovalRequest(review, BookmarkRemovalReview.Target);
+        await RejectAsync(() => browser.ReviewBookmarkUninstallAsync());
+        await RejectAsync(() => browser.AuthorizeBookmarkUninstallAsync(confirmation));
+        await RejectAsync(() => browser.RevokeBookmarkUninstallAsync(selection));
         await RejectAsync(() => browser.ReviewBookmarkRemovalAsync());
         await RejectAsync(() => browser.RemoveBookmarksAsync(new(new("x", BookmarkRemovalReview.Target,
             1, DateTimeOffset.UtcNow.AddMinutes(1), "proof"), BookmarkRemovalReview.Target)));
@@ -74,11 +80,25 @@ internal static class BrowserCapabilityChecks
         wire.Receipt = new(plan, BookmarkRemovalReview.Target, 7);
         if (await browser.GetBookmarkRemovalReceiptAsync(plan) != wire.Receipt || wire.Requests != 6)
             throw new InvalidOperationException("Receipt lookup lost its binding.");
+        wire.Receipt = null;
+        wire.Expect = (HttpMethod.Post, BrowserApiRoutes.UninstallReview, review);
+        if (await browser.ReviewBookmarkUninstallAsync() != review) throw new InvalidOperationException();
+        var authorization = new BookmarkUninstallAuthorization(plan, selection, review.Count, review.ExpiresAt);
+        wire.Expect = (HttpMethod.Post, BrowserApiRoutes.UninstallAuthorize, authorization);
+        if (await browser.AuthorizeBookmarkUninstallAsync(confirmation) != authorization ||
+            authorization.ToString().Contains(selection)) throw new InvalidOperationException();
+        wire.Expect = (HttpMethod.Delete, BrowserApiRoutes.UninstallRevoke.Replace("{authorizationId}", selection), null);
+        await browser.RevokeBookmarkUninstallAsync(selection);
+        try { await browser.RevokeBookmarkUninstallAsync(selection + "/other"); throw new InvalidOperationException(); }
+        catch (ArgumentException) { }
+        if (wire.Requests != 9) throw new InvalidOperationException("Unexpected authorization request count.");
+        Console.WriteLine("PASS Browser uninstall review, authorization and scoped revocation, including observer rejection.");
         Console.WriteLine("Browser HTTP verified scoped receipt GET, rejected observer access, endpoint drift and stale responses.");
     }
 
     private sealed class BrowserWire : HttpMessageHandler
     {
+        internal (HttpMethod Method, string Route, object? Result)? Expect;
         internal BookmarkRemovalReceipt? Receipt;
         internal int Requests;
         internal Action? OnSend;
@@ -89,6 +109,15 @@ internal static class BrowserCapabilityChecks
             if (request.RequestUri!.Host != "fixture.invalid" || request.Headers.Authorization?.Parameter != "fixture-token")
                 throw new Exception("Unexpected browser transport binding.");
             Requests++;
+            if (Expect is { } step)
+            {
+                Expect = null;
+                if (request.Method != step.Method || request.RequestUri.PathAndQuery != step.Route ||
+                    (request.Content != null) != (step.Route == BrowserApiRoutes.UninstallAuthorize))
+                    throw new InvalidOperationException("Unexpected uninstall request.");
+                return Task.FromResult(step.Result == null ? new HttpResponseMessage(HttpStatusCode.NoContent) :
+                    new HttpResponseMessage(HttpStatusCode.OK) { Content = System.Net.Http.Json.JsonContent.Create(step.Result) });
+            }
             if (Receipt is { } receipt)
             {
                 if (request.Method != HttpMethod.Get || request.Content != null ||

@@ -22,7 +22,7 @@ public sealed class BrowserPackageApp : IExternalRemoteApplication
     public ApplicationManifest Manifest { get; } = new(
         Id: new AppId("relaxkonos.browser"),
         DisplayName: "RemoteBrowser",
-        Version: "1.0.7",
+        Version: "1.0.8",
         IconGlyph: "🌐",
         Description: "Web browser (bookmarks and history are stored on the server)");
 
@@ -125,6 +125,18 @@ public sealed class BrowserPackageApp : IExternalRemoteApplication
             try
             {
                 return await owner.ConfirmAsync(title, message, action) && !owner.Closed.IsCancellationRequested;
+            }
+            finally { view.SetWebViewVisible(window.IsActive && window.IsOnScreen); }
+        };
+        viewModel.ShowUninstallAuthorizationAsync = async approval =>
+        {
+            if (owner.Closed.IsCancellationRequested) return;
+            view.SetWebViewVisible(false);
+            try
+            {
+                await owner.ShowDialogAsync<bool>(Label("browser.uninstall.title"), dialog =>
+                    new BookmarkAuthorizationView(approval, () => dialog.Close(false)) { DataContext = viewModel },
+                    new RelaxKonOS.Core.Primitives.Size(500, 468));
             }
             finally { view.SetWebViewVisible(window.IsActive && window.IsOnScreen); }
         };

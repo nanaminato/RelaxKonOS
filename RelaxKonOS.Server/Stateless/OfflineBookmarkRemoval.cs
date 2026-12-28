@@ -19,7 +19,7 @@ internal sealed class OfflineBookmarkRemoval(string directory, string id, bool p
 
     private RelaxKonOsDbContext Open(bool writable)
     {
-        if (!BookmarkUninstall.ValidId(id)) throw new InvalidDataException();
+        if (!BrowserApiRoutes.IsUninstallAuthorizationId(id)) throw new InvalidDataException();
         var reader = new PinnedDirectoryReader([directory]);
         reader.IdentifySharedFile(DatabasePath);
         foreach (var suffix in new[] { "-wal", "-shm", "-journal" })

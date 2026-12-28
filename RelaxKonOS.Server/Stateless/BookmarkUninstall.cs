@@ -89,14 +89,11 @@ internal sealed class BookmarkUninstall(IDbContextFactory<RelaxKonOsDbContext> f
         return Task.CompletedTask;
     }
 
-    internal static bool ValidId(string id) => id is { Length: 68 } && id.StartsWith("bkm-", StringComparison.Ordinal)
-        && id[4..].All(char.IsAsciiHexDigitLower);
-
     private static string Id(string json) => "bkm-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(json)));
 
     internal static Grant? Read(RelaxKonOsDbContext db, string id, bool requireSealed)
     {
-        if (!ValidId(id) || !Exists(db)) return null;
+        if (!BrowserApiRoutes.IsUninstallAuthorizationId(id) || !Exists(db)) return null;
         var state = requireSealed ? 1 : 0;
         var json = db.Database.SqlQuery<string>($"""
             SELECT document AS Value FROM main.bookmark_uninstall_grants

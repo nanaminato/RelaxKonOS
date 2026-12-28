@@ -23,6 +23,7 @@ internal static class BrowserChecks
     private static RelaxKonOS.AppSDK.ISystemLanguage Language => (RelaxKonOS.AppSDK.ISystemLanguage)RelaxKonOS.Client.App.Services.GetService(typeof(RelaxKonOS.Client.Services.LocalizationService))!;
     public static void Run(Window host, ShellSettings settings, AppearanceService appearance, string output)
     {
+        VerifyBookmarkUninstall();
         VerifyAddressInput();
         VerifyHistoryGrouping();
         VerifyClearConfirmation();
@@ -108,7 +109,11 @@ internal static class BrowserChecks
         {
             settings.Language = culture;
             appearance.Apply(theme, AppearancePreferencesDto.Default, SystemStyleIds.WindowsLike);
-            if (width == 480) VerifySettings(host, output, culture, theme);
+            if (width == 480)
+            {
+                VerifySettings(host, output, culture, theme);
+                VerifyAuthorizationView(host, output, culture, theme, model);
+            }
             var browser = new BrowserMainView { DataContext = model };
             host.Width = width; host.Height = 620; host.Content = browser;
             Dispatcher.UIThread.RunJobs();
@@ -374,6 +379,85 @@ internal static class BrowserChecks
             browser.ClosePlatformBrowser();
         }
         Console.WriteLine("PASS: Browser pagination, tab state and 24 language/theme/width layouts.");
+    }
+
+    private static void VerifyAuthorizationView(Window host, string output, string culture, ThemeKind theme, BrowserViewModel model)
+    {
+        var approval = new BookmarkUninstallAuthorization("uplan-" + new string('1', 32),
+            "bkm-" + new string('a', 64), 5, DateTimeOffset.Now.AddMinutes(1));
+        var closed = false;
+        var view = new BookmarkAuthorizationView(approval, () => closed = true) { DataContext = model };
+        host.Width = 500;
+        host.Height = 468;
+        host.Content = view;
+        Dispatcher.UIThread.RunJobs();
+        var code = view.FindControl<TextBox>("Code")!;
+        var reveal = view.FindControl<CheckBox>("Reveal")!;
+        var revoke = view.FindControl<Button>("Revoke")!;
+        Check(!code.IsVisible && string.IsNullOrEmpty(code.Text) && code.IsReadOnly, "Code starts hidden.");
+        Check(Equals(reveal.Content, model.Text.Get("browser.uninstall.reveal")) &&
+            Equals(revoke.Content, model.Text.Get("browser.uninstall.revoke")) &&
+            !Equals(revoke.Content, "browser.uninstall.revoke"), "Localized approval controls.");
+        using (var bitmap = new RenderTargetBitmap(new PixelSize(500, 468)))
+        {
+            bitmap.Render(view);
+            bitmap.Save(Path.Combine(output, $"Browser-Uninstall-{culture}-{theme}.png"), PngBitmapEncoderOptions.Default);
+        }
+        reveal.IsChecked = true;
+        Dispatcher.UIThread.RunJobs();
+        Check(code.IsEffectivelyVisible && code.Text == approval.AuthorizationId && code.Bounds.Width > 250, "Reveal code.");
+        reveal.IsChecked = false;
+        Check(!code.IsVisible && string.IsNullOrEmpty(code.Text), "Hiding must clear the field.");
+        reveal.IsChecked = true;
+        host.Width = 320;
+        host.Height = 200;
+        Dispatcher.UIThread.RunJobs();
+        Check(revoke.IsEffectivelyVisible && revoke.Bounds.Width > 200, "Revocation remains accessible at low height.");
+        revoke.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(closed && string.IsNullOrEmpty(code.Text), "Revocation must close and clear.");
+    }
+
+    private static void VerifyBookmarkUninstall()
+    {
+        var data = new BrowserFixtureClient();
+        var model = new BrowserViewModel(data, Language);
+        model.LoadAsync().GetAwaiter().GetResult();
+        void Run() => model.AuthorizeBookmarkUninstallCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        var allowed = false;
+        var prompts = 0;
+        var views = 0;
+        model.ConfirmClearAsync = (title, message, action) =>
+        {
+            prompts++;
+            Check(title == model.Text.Get("browser.uninstall.title") &&
+                message == model.Text.Format("browser.uninstall.confirm", 150) && message.Contains("150") &&
+                action == model.Text.Get("browser.uninstall.authorize"), "Confirm all bookmarks before uninstall approval.");
+            return Task.FromResult(allowed);
+        };
+        Run();
+        Check(prompts == 0 && data.Approvals == 0, "Missing dialog must prevent authorization.");
+        model.ShowUninstallAuthorizationAsync = approval =>
+        {
+            views++;
+            Check(approval == data.LastApproval, "Unexpected approval.");
+            return Task.CompletedTask;
+        };
+        Run();
+        Check(prompts == 1 && data.Approvals == 0 && views == 0, "Cancelled approval submitted.");
+        allowed = true;
+        Run();
+        Check(views == 1 && data.Revocations == 1 && data.Approvals == 1 &&
+            model.StatusText.ToString() == model.Text.Get("browser.uninstall.revoked"), "Closing requests revocation.");
+        data.Mismatch = true;
+        Run();
+        Check(views == 1 && data.Revocations == 2, "Mismatched approval should be revoked without display.");
+        data.Mismatch = false;
+        data.LostRevocation = true;
+        Run();
+        Check(views == 2 && data.Revocations == 3 && data.RemovalCalls == 0 && data.Bookmarks.Count == 150 &&
+            model.StatusText.ToString() == model.Text.Format("browser.uninstall.revoke_unconfirmed", data.LastApproval!.PlanId),
+            "Uncertain revocation must not leak the code or erase bookmarks.");
+        Console.WriteLine("PASS Browser uninstall dialog confirmation, masked disclosure, revocation and offline uncertainty.");
     }
 
     private static void VerifyClearConfirmation()
@@ -662,6 +746,29 @@ internal sealed class BrowserFixtureClient : IBrowserData
     }
     public Task DeleteBookmarkAsync(Guid id, CancellationToken ct = default) { Bookmarks.RemoveAll(x => x.Id == id); return Task.CompletedTask; }
     public Task DeleteHistoryAsync(Guid id, CancellationToken ct = default) { History.RemoveAll(x => x.Id == id); return Task.CompletedTask; }
+    public int Approvals { get; private set; }
+    public int Revocations { get; private set; }
+    public bool Mismatch { get; set; }
+    public bool LostRevocation { get; set; }
+    public BookmarkUninstallAuthorization? LastApproval { get; private set; }
+    public Task<BookmarkRemovalReview> ReviewBookmarkUninstallAsync(CancellationToken ct = default) =>
+        Task.FromResult(new BookmarkRemovalReview($"uplan-{Guid.NewGuid():N}", BookmarkRemovalReview.Target, Bookmarks.Count,
+            DateTimeOffset.UtcNow.AddMinutes(2), "uninstall-proof"));
+    public Task<BookmarkUninstallAuthorization> AuthorizeBookmarkUninstallAsync(BookmarkRemovalRequest request, CancellationToken ct = default)
+    {
+        if (request.ConfirmedDataId != BookmarkRemovalReview.Target || request.Review.Proof != "uninstall-proof")
+            throw new InvalidOperationException();
+        Approvals++;
+        LastApproval = new(request.Review.PlanId, "bkm-" + new string('b', 64), Bookmarks.Count + (Mismatch ? 1 : 0), request.Review.ExpiresAt);
+        return Task.FromResult(LastApproval);
+    }
+    public Task RevokeBookmarkUninstallAsync(string authorizationId, CancellationToken ct = default)
+    {
+        if (authorizationId != LastApproval?.AuthorizationId) throw new InvalidOperationException();
+        Revocations++;
+        if (LostRevocation) throw new IOException(authorizationId);
+        return Task.CompletedTask;
+    }
     public Task<BookmarkRemovalReview> ReviewBookmarkRemovalAsync(CancellationToken ct = default) =>
         Task.FromResult(new BookmarkRemovalReview($"uplan-{Guid.NewGuid():N}", BookmarkRemovalReview.Target, Bookmarks.Count,
             DateTimeOffset.UtcNow.AddMinutes(1), "proof"));

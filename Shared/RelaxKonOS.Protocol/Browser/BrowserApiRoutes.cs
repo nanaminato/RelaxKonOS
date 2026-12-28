@@ -34,6 +34,10 @@ public static class BrowserApiRoutes
 
     public const string RemovalReceipt = $"{Bookmarks}/removal/receipts/{{planId}}";
 
+    public static bool IsUninstallAuthorizationId(string? value) =>
+        value is { Length: 68 } && value.StartsWith("bkm-", StringComparison.Ordinal) &&
+        value[4..].All(char.IsAsciiHexDigitLower);
+
     public static bool IsRemovalPlanId(string? value) =>
         value is { Length: 38 } && value.StartsWith("uplan-", StringComparison.Ordinal) &&
         Guid.TryParseExact(value.AsSpan(6), "N", out var id) && id != Guid.Empty && value == $"uplan-{id:N}";
@@ -72,6 +76,9 @@ public sealed record BookmarkRemovalReview(string PlanId, string DataId, int Cou
 public sealed record BookmarkRemovalRequest(BookmarkRemovalReview Review, string ConfirmedDataId);
 
 /// <summary>A short-lived selection for the local installer. This is not a removal receipt.</summary>
-public sealed record BookmarkUninstallAuthorization(string PlanId, string AuthorizationId, int Count, DateTimeOffset ExpiresAt);
+public sealed record BookmarkUninstallAuthorization(string PlanId, string AuthorizationId, int Count, DateTimeOffset ExpiresAt)
+{
+    public override string ToString() => $"{PlanId} ({Count})";
+}
 
 public sealed record BookmarkRemovalReceipt(string PlanId, string DataId, int Removed);

@@ -52,6 +52,18 @@ public sealed class BrowserClient : IBrowserData
     public Task<BrowserRestoreResult> RestoreBookmarksAsync(BrowserBackup backup, CancellationToken ct = default) =>
         SendAsync<BrowserRestoreResult>(HttpMethod.Post, BrowserApiRoutes.Restore, body: backup, ct: ct);
 
+    public Task<BookmarkRemovalReview> ReviewBookmarkUninstallAsync(CancellationToken ct = default) =>
+        SendAsync<BookmarkRemovalReview>(HttpMethod.Post, BrowserApiRoutes.UninstallReview, ct: ct);
+
+    public Task<BookmarkUninstallAuthorization> AuthorizeBookmarkUninstallAsync(BookmarkRemovalRequest request, CancellationToken ct = default) =>
+        SendAsync<BookmarkUninstallAuthorization>(HttpMethod.Post, BrowserApiRoutes.UninstallAuthorize, request, ct);
+
+    public Task RevokeBookmarkUninstallAsync(string authorizationId, CancellationToken ct = default)
+    {
+        if (!BrowserApiRoutes.IsUninstallAuthorizationId(authorizationId)) throw new ArgumentException(nameof(authorizationId));
+        return DeleteAsync(BrowserApiRoutes.UninstallRevoke.Replace("{authorizationId}", authorizationId), ct);
+    }
+
     public Task<BookmarkRemovalReview> ReviewBookmarkRemovalAsync(CancellationToken ct = default) =>
         SendAsync<BookmarkRemovalReview>(HttpMethod.Post, BrowserApiRoutes.RemovalReview, ct: ct);
 
