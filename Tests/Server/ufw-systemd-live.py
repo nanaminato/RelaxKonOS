@@ -181,7 +181,7 @@ for port in (18181,18182,18183):
                     time.sleep(.05)
                 else:
                     raise RuntimeError('missing guard')
-                yield
+                yield guard
             finally:
                 for child in (guard, witness):
                     child.terminate()
@@ -347,6 +347,68 @@ with socket.socket() as s:
         assert native() == before and probe() == '101'
         check_core()
         check('killed Core and Helper after native removal, independent restore, missing guard kept uncertainty, durable receipt resolved GET')
+        # Lose the independent console itself after kernel removal. Hold it
+        # still long enough to prove the TCP outage before terminating it.
+        import signal
+        for simultaneous in (False, True):
+            with approval(18183, 'allow', 'absent') as actor:
+                lost = approve(edit_port(18183, None))
+                checkpoint = Path('/var/lib/relaxkonos-ufw') / lost['operationId']
+                with concurrent.futures.ThreadPoolExecutor(1) as pool:
+                    result = pool.submit(api, 'firewall/rules/apply', lost)
+                    try:
+                        for _ in range(1200):
+                            if result.done():
+                                raise AssertionError(('missed console loss', result.result()['phase']))
+                            if checkpoint.exists() and b'18183' not in native()[0] and '18183' not in run(
+                                    'iptables', '-S', 'ufw-user-input'):
+                                actor.send_signal(signal.SIGSTOP)
+                                break
+                            time.sleep(.015)
+                        else:
+                            raise RuntimeError('kernel rule unchanged')
+                        assert json.loads(checkpoint.read_bytes())['outcome'] == 'Unknown'
+                        assert probe() == '100'
+                        assert all(child.poll() is None for child in processes)
+                        if simultaneous:
+                            for process in processes:
+                                process.kill()
+                                assert process.wait(timeout=6) == -signal.SIGKILL
+                    finally:
+                        actor.kill()
+                        actor.wait(timeout=4)
+                    assert actor.returncode == -signal.SIGKILL
+                    if simultaneous:
+                        try:
+                            result.result(timeout=10)
+                            raise AssertionError('unexpected acknowledgement after loss of all three processes')
+                        except (http.client.RemoteDisconnected, ConnectionResetError):
+                            pass
+                    else:
+                        assert result.result(timeout=10)['phase'] == 'unconfirmed'
+                for _ in range(160):
+                    durable = json.loads(checkpoint.read_bytes())
+                    if durable['outcome'] == 'Restored':
+                        break
+                    time.sleep(.05)
+                assert durable['outcome'] == 'Restored' and durable['operationId'] == lost['operationId']
+                assert native() == before
+                if simultaneous:
+                    assert probe() == '100'
+                    processes = start()
+                check_core()
+                assert probe() == '101'
+            lookup = 'firewall/operations/' + lost['operationId']
+            assert api(lookup)['phase'] == 'unconfirmed'
+            with approval(18183, 'allow', 'absent'):
+                resolved = api(lookup)
+                assert resolved['phase'] == 'restored' and all(resolved['checks'].values()), resolved
+                assert api('firewall/rules/apply', lost) == resolved
+            assert native() == before and probe() == '101'
+            check_core()
+            victims = 'guard, Core and Helper' if simultaneous else 'guard'
+            check(f'killed {victims} after kernel edit, TCP 100 to 101, exact rollback, fresh checks and no replay ' +
+                  lost['operationId'])
     env['ASPNETCORE_URLS'] = 'http://127.0.0.1:15514'
     check('separate peer allowed and denied TCP probes, synthetic control disconnect, external restoration and rule file identity')
 finally:
