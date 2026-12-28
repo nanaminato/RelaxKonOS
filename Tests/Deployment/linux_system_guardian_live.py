@@ -72,6 +72,10 @@ def remove(*options, expect=0):
     plan, revision = receipt["planId"], receipt["planRevision"]
     assert re.fullmatch("uplan-[0-9a-f]{32}", plan) and re.fullmatch("[0-9a-f]{64}", revision)
     expected = [("FreezeConflictingWrites",plan),("ReverifyPlanRevision",revision),("VerifyRetainedIndependence",plan)]
+    if "--remove-components" in options:
+        selected = options[options.index("--remove-components") + 1].split(",")
+        target = "batch." + ",".join(name for name in ("smb", "nginx", "frp", "mihomo") if name in selected)
+        expected.extend([("ProcessExplicitComponents", target), ("VerifyComponentReceipts", target)])
     if "--keep-guardian" not in options:
         expected.append(("RemovePrograms","executor.guardian"))
     expected.append(("RemovePrograms","platform.binaries"))
@@ -382,6 +386,40 @@ if Path('/opt/test-docker-watch-rollback').is_file():
     raise SystemExit(0)
 
 identity = install(tls=receiving)
+if Path('/opt/test-component-uninstall').is_file():
+    audit = Path('/var/lib/relaxkonos-deployment/component-cleanup.json')
+    pending = data/'server/deployment/pending-transaction.json'
+    assert not audit.exists() and not pending.exists()
+    pending.parent.mkdir(exist_ok=True)
+    pending.write_bytes(b'{}')
+    original = [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
+    assert all(original)
+    remove('--remove-components', 'mihomo', expect=66)
+    assert pending.read_bytes() == b'{}' and not audit.exists()
+    assert [pid(role) for role in ('server', 'guardian', 'privileged-helper')] == original
+    pending.unlink()
+    print('PASS outstanding maintenance blocked before stopping services')
+    operations = set()
+    for purge in (False, True):
+        remove('--remove-components', 'mihomo,frp', *(['--remove-data'] if purge else []))
+        receipt = json.loads(audit.read_bytes())
+        assert receipt['Succeeded'] and not program.exists() and data.exists() != purge
+        operation = receipt['OperationId']
+        assert uuid.UUID(operation).int and operation not in operations
+        operations.add(operation)
+        execution = receipt['Execution']
+        assert execution['planId'] == operation and execution['succeeded']
+        assert [(row['Component'], row['Succeeded']) for row in receipt['Components']] == [('frp', True), ('mihomo', True)]
+        assert [(row['stage'], row['targetId'], row['status']) for row in execution['completed'][3:]] == [
+            (stage, target, 'Completed') for target in ('frp', 'mihomo')
+            for stage in ('ProcessExplicitComponents', 'VerifyComponentReceipts')]
+        assert not pending.exists()
+        if not purge:
+            assert audit.read_bytes() == (data/'server/deployment/component-cleanup.json').read_bytes()
+            assert install() == identity
+            print('PASS retained nested receipts and reinstalled with same identity')
+    print('PASS LinuxSystem staged component uninstall and cleanup')
+    raise SystemExit(0)
 if Path('/opt/test-guardian-watch').is_file():
     unit = 'relaxkonos-guardian-watch.service'
     fragment = Path('/etc/systemd/system')/unit

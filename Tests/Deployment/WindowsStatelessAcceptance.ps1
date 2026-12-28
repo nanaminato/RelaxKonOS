@@ -5,6 +5,7 @@ param(
     [ValidatePattern('^[a-fA-F0-9]{64}$')][string] $ExpiryFixtureSha256,
     [switch] $ExerciseBusinessDataRetention,
     [switch] $ExerciseCleanupRetry,
+    [switch] $ExerciseComponentBatchOnly,
     [ValidatePattern('^[a-fA-F0-9]{64}$')][string] $GuardianTreeSha256,
     [switch] $ExerciseGuardianPending,
     [switch] $ExerciseGuardianHandoff,
@@ -16,6 +17,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows VM with -ConfirmMachineChanges.' }
+if ($ExerciseComponentBatchOnly -and @($PSBoundParameters.Keys | Where-Object {
+    $_ -like 'Exercise*' -and $_ -ne 'ExerciseComponentBatchOnly' -or $_ -like '*Sha256'
+}).Count) { throw 'Run the component batch case separately.' }
 $personal = $Mode -eq 'windowsUser'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $admin = ([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -60,6 +64,10 @@ $listener.Stop()
 $options = @{Mode=$Mode; Language='en-US'; InstallRoot=$program; DataRoot=$data; NonInteractive=$true}
 $receiptBase = if ($personal) { $env:LOCALAPPDATA } else { $env:ProgramData }
 $receiptRoot = Join-Path $receiptBase 'RelaxKonOS-Deployment'
+$existingAudit = Test-Path -LiteralPath $receiptRoot
+if ($ExerciseComponentBatchOnly -and $existingAudit -and (
+    ((Get-Item -LiteralPath $receiptRoot -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+    [IO.Directory]::GetFileSystemEntries($receiptRoot).Length)) { throw 'Expected an empty, physical receipt directory.' }
 if ($ExerciseCleanupRetry -and (Test-Path -LiteralPath $receiptRoot)) {
     throw 'The cleanup retry requires a clean VM without existing external receipts.'
 }
@@ -1195,6 +1203,47 @@ function Assert-Removed {
 }
 Install-Candidate
 $original = Read-Identity
+if ($ExerciseComponentBatchOnly) {
+    $external = Join-Path $receiptRoot 'component-cleanup.json'
+    $previous = $null
+    foreach ($purge in @($false,$true)) {
+        $request = @{ExpectedInstallationId=$original[0]; RemoveComponents='mihomo,frp'}
+        if ($purge) { $request.RemoveData=$true; $request.ConfirmRemoveData=$true }
+        $lines = @(& $uninstall @options @request | Where-Object { "$_" -clike 'uninstall-execution *' })
+        Assert-Removed
+        if ($lines.Count -ne 1 -or (Test-Path -LiteralPath $data) -eq $purge) { throw 'Incomplete platform removal.' }
+        $outer = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+        if (-not $outer.succeeded -or $outer.completed[3].stage -cne 'ProcessExplicitComponents' -or
+            $outer.completed[4].stage -cne 'VerifyComponentReceipts' -or
+            $outer.completed[3].targetId -cne 'batch.frp,mihomo' -or $outer.completed[4].targetId -cne 'batch.frp,mihomo' -or
+            $outer.completed[5].stage -cne 'RemovePrograms') { throw 'Missing component batch.' }
+        $inner = [IO.File]::ReadAllText($external) | ConvertFrom-Json
+        if (-not $inner.Succeeded -or $inner.OperationId -ceq $previous -or $inner.Execution.planId -cne $inner.OperationId -or
+            -not $inner.Execution.succeeded -or $inner.Execution.completed.Count -ne 7 -or
+            ($inner.Components.Component -join ',') -cne 'frp,mihomo' -or $inner.Components.Succeeded -contains $false) {
+            throw 'Missing component evidence.'
+        }
+        $previous = $inner.OperationId
+        Write-Output "PASS $Mode staged batch $($outer.planId) verified FRP and Mihomo receipts purge=$purge"
+        if (-not $purge) {
+            if ((Get-FileHash -LiteralPath $external).Hash -cne
+                (Get-FileHash -LiteralPath (Join-Path $data 'server\deployment\component-cleanup.json')).Hash) {
+                throw 'Archived receipt changed.'
+            }
+            Install-Candidate
+            $current = Read-Identity
+            for ($i=0; $i -lt $original.Count; $i++) {
+                if ($original[$i] -cne $current[$i]) { throw 'Identity changed.' }
+            }
+            Write-Output "PASS $Mode preserved identity after reinstall"
+        }
+    }
+    Remove-Item -LiteralPath $external
+    if (-not $existingAudit) { [IO.Directory]::Delete($receiptRoot, $false) }
+    Remove-Item -LiteralPath $outside
+    Write-Output "PASS $Mode staged component uninstall and cleanup"
+    return
+}
 if ($ExerciseSqlitePurgeOnly) {
     [IO.File]::WriteAllText($marker,'retained')
     Assert-FirewallResponsibilityRetention
