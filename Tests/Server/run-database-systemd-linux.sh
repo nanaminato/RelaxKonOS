@@ -2,6 +2,9 @@
 # Root on the Ubuntu acceptance host. Use an offline, disposable Ubuntu 24.04 amd64
 # debootstrap root with systemd-sysv, python3, openssl, procps, libicu74, libkrb5-3, dbus,
 # postgresql-16, mysql-server-core-8.0 and mysql-client-core-8.0. Do not bind host data.
+# --mysql-maintenance uses a clean Noble base without either database. Keep signed
+# noble{,-updates,-security} main + universe APT lists and the dependencies of
+# the three pinned Oracle core packages installed. Put those .debs in ../mysql/ (relative to base).
 set -euo pipefail
 modules=
 system_install=false
@@ -9,6 +12,9 @@ personal=false
 database_test=database-systemd-live.py
 if [[ ${1:-} == --personal ]]; then
     personal=true
+    shift
+elif [[ ${1:-} == --mysql-maintenance ]]; then
+    database_test=mysql-maintenance-live.py
     shift
 elif [[ ${1:-} == --maintenance ]]; then
     database_test=database-maintenance-live.py
@@ -26,7 +32,12 @@ release=$(realpath -e "$2")
 base=$(realpath -e "$3")
 [[ $base == /var/tmp/rk-db-noble-*/base && $(stat -c %u:%a "$(dirname "$base")") == 0:700 ]]
 grep -qx 'VERSION_ID="24.04"' "$base/usr/lib/os-release"
-test -x "$nspawn" && test -x "$base/usr/sbin/mysqld" && test -x "$base/usr/lib/postgresql/16/bin/postgres"
+test -x "$nspawn"
+if [[ $database_test == mysql-maintenance-live.py ]]; then
+    [[ $# == 3 && ! -e "$base/usr/sbin/mysqld" && ! -e "$base/usr/bin/mysql" ]]
+else
+    test -x "$base/usr/sbin/mysqld" && test -x "$base/usr/lib/postgresql/16/bin/postgres"
+fi
 test -x "$base/usr/bin/dbus-daemon"
 test ! -e "$base/var/lib/relaxkonos"
 test ! -e "$base/opt/server"
@@ -46,6 +57,16 @@ chroot "$root" usermod -aG sudo rktest
 printf 'auth required pam_unix.so\naccount required pam_unix.so\n' >"$root/etc/pam.d/relaxkonos"
 cp "$(dirname "$0")/squid-systemd-live.py" "$root/opt/"
 cp "$(dirname "$0")/$database_test" "$root/opt/database-systemd-live.py"
+if [[ $database_test == mysql-maintenance-live.py ]]; then
+    cache="$(dirname "$base")/mysql"
+    [[ -d $cache && ! -L $cache ]]
+    mkdir -m 700 "$root/opt/archives"
+    for package in server-core client-core client-plugins; do
+        file="$cache/mysql-community-${package}_8.4.13-1ubuntu24.04_amd64.deb"
+        [[ -f $file && ! -L $file ]]
+        cp -- "$file" "$root/opt/archives/"
+    done
+fi
 if [[ $personal == true ]]; then
     test -x "$root/usr/bin/curl"
     test -x "$release/../../deployment/user/relaxkon"
