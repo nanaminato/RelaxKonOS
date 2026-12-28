@@ -217,7 +217,7 @@ public static class NginxTlsFixture
         for ($attempt = 0; $attempt -lt 32; $attempt++) {
             $owners = @(Get-Owners)
             $victim = $untouched | Where-Object { [int]$_.Split('/')[0] -notin $owners } | Select-Object -First 1
-            if (!$victim) { throw 'Missing child outside the listener sample.' }
+            if (!$victim) { continue }
             $process = Get-Process -Id ([int]$victim.Split('/')[0]) -ErrorAction Stop
             try {
                 if ($process.Path -ine $exe -or "$($process.Id)/$($process.StartTime.ToUniversalTime().Ticks)" -cne $victim -or
@@ -330,7 +330,9 @@ public static class NginxTlsFixture
             (Get-Process nginx -ErrorAction SilentlyContinue)) { throw 'Receipt, config, ACL or service drift.' }
         Write-Output "PASS Windows diskVerified $($Request.intent.changes[0].kind) $($Request.operationId) replay, readback, exact bytes, ACL and stopped service"
     }
-    function Test-PendingReinstall([string]$Operation, [string]$Verifier) {
+    function Test-PendingReinstall([string]$Operation, [string]$Verifier, [string]$Expected, [switch]$Certificate) {
+        $activeHost = if ($Certificate) { $rules.First } else { $rules.Second }
+        $activeSlot = if ($Certificate) { 'alternate' } else { 'primary' }
         $marker = "$recovery\pending"
         $key = "$recovery\.journal.key"
         $files = @($config,$exe,$policy,$marker,$key)
@@ -345,7 +347,7 @@ public static class NginxTlsFixture
         function Assert-PendingFixture {
             $service = Get-CimInstance Win32_Service -Filter "Name='nginx'"
             if ($Online) {
-                Assert-LiveRoutes $rules.Second $rules.Port
+                Assert-LiveRoutes $activeHost $rules.Port $activeSlot
                 if ($service -or (Get-WorkerGeneration) -ne $workerGeneration) {
                     throw 'Live worker or service changed.'
                 }
@@ -362,7 +364,7 @@ public static class NginxTlsFixture
         Assert-PendingFixture
         $purge = Remove-FixturePlatform
         Assert-PendingFixture
-        $runtime = if ($Online) { "master=$($running.Id) worker=$workerGeneration six routes" } else { 'stopped service' }
+        $runtime = if ($Online) { "master=$($running.Id) worker=$workerGeneration slot=$activeSlot six routes" } else { 'stopped service' }
         Write-Output "PASS $($purge.planId) purged $($purge.completed.Count) steps, $runtime, configuration, program, policy, key and pending snapshot intact"
         $newId = Install-FixturePlatform
         Assert-PendingFixture
@@ -379,20 +381,22 @@ public static class NginxTlsFixture
             $endpoint = "$native/$ref/sites"
             $uri = "$native/operations/$Operation"
             Invoke-FixtureRequest $uri $null 404
-            Invoke-FixtureRequest $endpoint (New-Review $rules.First) 409
+            $competing = if ($Certificate) { New-CertificateReview 'primary' } else { New-Review $rules.First }
+            Invoke-FixtureRequest $endpoint $competing 409
             Assert-PendingFixture
             $pendingId = & $Verifier --nginx-reconcile pending
             if ($LASTEXITCODE -or $pendingId -cne $Operation) { throw 'Pending record lost after reinstall.' }
             & $Verifier --nginx-reconcile $Operation candidate
-            if ($LASTEXITCODE -or (Test-Path -LiteralPath $marker) -or [IO.File]::ReadAllText($config) -cne $renamed) {
+            if ($LASTEXITCODE -or (Test-Path -LiteralPath $marker) -or [IO.File]::ReadAllText($config) -cne $Expected) {
                 throw 'Reinstalled Helper could not confirm candidate.'
             }
             Invoke-FixtureRequest $uri $null 404
             Write-Output "PASS old session, reference and receipt isolated, blocked competing request, local confirmation $Operation"
             if ($Online) {
-                Assert-LiveRoutes $rules.Second $rules.Port
+                Assert-LiveRoutes $activeHost $rules.Port $activeSlot
                 if ((Get-WorkerGeneration) -ne $workerGeneration) { throw 'Local confirmation reloaded the worker.' }
-                Confirm-LiveEdit (New-Review $rules.First) $original $rules.First $rules.Port
+                $restore = if ($Certificate) { New-CertificateReview 'primary' } else { New-Review $rules.First }
+                Confirm-LiveEdit $restore $original $rules.First $rules.Port
             } else { Confirm-Edit (New-Review $rules.First) $original }
         } finally {
             Invoke-FixtureRequest 'auth/logout' @{refreshToken=$newRefresh} 204
@@ -454,8 +458,8 @@ public static class NginxTlsFixture
         Invoke-FixtureRequest $endpoint $competing 409
         if ([IO.File]::ReadAllText($config) -cne $candidateText) { throw 'Second edit changed configuration.' }
         Write-Output "PASS Helper restart $before to $after, Core $initialPid, pending lookup, replay and competing edit blocked"
-        if (!$Certificate -and $ConfirmNativePurgeAndReinstall -and $Online -eq [bool]$PurgeWithLiveNginx -and $Decision -eq 'candidate') {
-            Test-PendingReinstall $id $helperPath
+        if ($ConfirmNativePurgeAndReinstall -and $Online -eq [bool]$PurgeWithLiveNginx -and $Decision -eq 'candidate') {
+            Test-PendingReinstall $id $helperPath $candidateText -Certificate:$Certificate
             return
         }
         $expectedHost = if ($Certificate) { $rules.First } else { $rules.Second }
@@ -689,7 +693,9 @@ public static class NginxTlsFixture
             Write-Output 'PASS online worker replacement and HTTP response drift both invalidated review'
             if ($ExerciseNativeNginxRecovery) {
                 Test-LiveRollback
-                Test-InterruptedEdit candidate
+                # Retain the original name-change case for HTTP and single-worker runs.
+                $purgeCertificate = $PurgeWithLiveNginx -and $tlsMode -and $ExerciseNativeNginxWorkers
+                Test-InterruptedEdit candidate -Certificate:$purgeCertificate
                 if ($PurgeWithLiveNginx) { return }
                 Confirm-LiveEdit (New-Review $rules.First) $original $rules.First $rules.Port
                 Test-InterruptedEdit original -ReplaceMaster
