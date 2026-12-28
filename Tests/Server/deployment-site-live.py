@@ -1,6 +1,7 @@
 """Exercise a deployed HTTP application and a retained, integrated system Nginx in private nspawn."""
 import base64
 from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 import secrets
 import signal
 import hashlib
@@ -132,8 +133,8 @@ def probe(path, body):
         connection.close()
 
 
-def interrupt_inspection(handoff, request):
-    """Wait for a real Server Docker read, then transfer control before unblocking it."""
+def interrupt_inspection(handoff, request, disconnect=None):
+    """Wait for a real Server Docker read, then transfer control or close the connection."""
     assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
     pid = int(subprocess.check_output(['systemctl', 'show', '-p', 'MainPID', '--value', 'docker.service'], timeout=5))
     assert pid > 1
@@ -165,8 +166,11 @@ def interrupt_inspection(handoff, request):
                 while not observations()-before:
                     assert not pending.done() and time.monotonic() < until, 'missing in-flight Engine inspection'
                     time.sleep(.01)
-                handoff(lambda _: None)
-                assert not pending.done()
+                if disconnect is not None:
+                    disconnect(pending)
+                else:
+                    handoff(lambda _: None)
+                    assert not pending.done()
                 probe('/', b'probe-live')
                 probe('/prior/', b'retained')
             finally:
@@ -174,6 +178,64 @@ def interrupt_inspection(handoff, request):
             pending.result(timeout=25)
     finally:
         os.close(handle)
+
+
+def disconnect_checks(api, restart, data):
+    """Drop the HTTP connection with the catalog committed and Docker still waiting."""
+    prefix = 'application-deployments/applications'
+    receipts = data/'application-deployments/definition-mutations.json'
+    protected = Path('/opt/retained-deployment-secrets/secrets.json')
+    values = [secrets.token_hex(28) for _ in range(2)]
+
+    def config(version):
+        return [dict(name='RK_TRIAL', isSecret=True, value=values[version-1])]
+
+    create = dict(name='probe-abort', sourceKind='image', workloadKind='worker',
+                  readinessLevel='process', configuration=config(1))
+    before = protected.read_bytes()
+    api(prefix, dict(create, containerPort=0), expected=400, key=uuid.uuid4().hex)
+    api(prefix, dict(create, name='probe-site'), expected=409, key=uuid.uuid4().hex)
+    assert protected.read_bytes() == before
+    print('PASS invalid and duplicate creates retain no provisional entries', flush=True)
+
+    def lose(path, payload, method, kind, version):
+        key = uuid.uuid4().hex
+        drop = Event()
+        count = len(json.loads(receipts.read_bytes())['entries'])
+
+        def close(pending):
+            drop.set()
+            pending.result(timeout=3)
+            until = time.monotonic()+8
+            while len(json.loads(receipts.read_bytes())['entries']) == count:
+                assert time.monotonic() < until, 'missing receipt after client disconnect'
+                time.sleep(.05)
+            rows = json.loads(receipts.read_bytes())['entries']
+            assert len(rows) == count+1 and rows[0]['kind'] == kind
+            body = json.loads(rows[0]['response'])
+            assert body['name'] == payload['name'] and body['actualState'].lower() == 'unknown'
+            assert body['configuration'][0].get('value') is None
+            assert body['configuration'][0]['secretVersion'] == version
+            assert all(v.encode() not in receipts.read_bytes()+protected.read_bytes() for v in values)
+
+        interrupt_inspection(None, lambda: api(path, payload, method=method, key=key, disconnect_when=drop), close)
+        receipt = json.loads(json.loads(receipts.read_bytes())['entries'][0]['response'])
+        restart()
+        replay = api(path, payload, method=method, key=key)
+        assert replay['id'] == receipt['id'] and replay['updatedAt'] == receipt['updatedAt']
+        saved, = replay['configuration']
+        assert saved['secretVersion'] == version and saved['value'] == values[version-1]
+        view, = [item for item in api(prefix) if item['name'] == payload['name']]
+        assert view['id'] == replay['id'] and view['configuration'] == replay['configuration']
+        assert len(json.loads(receipts.read_bytes())['entries']) == count+1
+        print('PASS disconnect, durable masked receipt, Core restart and exact replay', kind, replay['id'], version, flush=True)
+        return replay
+
+    app = lose(prefix, create, 'POST', 'create', 1)
+    update = dict(name='probe-abort-saved', workloadKind='worker', readinessLevel='process',
+                  configuration=config(2), expectedUpdatedAt=app['updatedAt'])
+    saved = lose(prefix+'/'+app['id'], update, 'PUT', 'update', 2)
+    assert saved['id'] == app['id'] and saved['updatedAt'] != app['updatedAt']
 
 
 def definition_checks(api, handoff):
@@ -347,6 +409,7 @@ def verify(api, docker, restart, data, repository, calls, env, handoff):
     handoff(check_session)
     print('PASS both sessions read original site and only new controller can export and replay', flush=True)
     definition_checks(api, handoff)
+    disconnect_checks(api, restart, data)
     assert observed() == original and snapshot() == files
     print('PASS exact route, original worker and backend, prior traffic, same-key replay and no registry calls added',
           original, flush=True)

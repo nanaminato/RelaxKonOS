@@ -56,7 +56,7 @@ name = 'rkinterrupt' + uuid.uuid4().hex
 log = open('/tmp/service.log', 'wb')
 
 
-def api(path, payload=None, expected=200, method=None, key=None):
+def api(path, payload=None, expected=200, method=None, key=None, disconnect_when=None):
     connection = http.client.HTTPConnection('127.0.0.1', 15514, timeout=35)
     try:
         headers = {'Content-Type': 'application/json'}
@@ -66,6 +66,9 @@ def api(path, payload=None, expected=200, method=None, key=None):
             headers['Authorization'] = 'Bearer ' + token
         connection.request(method or ('POST' if payload else 'GET'), '/api/v1.0/' + path,
                            json.dumps(payload) if payload else None, headers)
+        if disconnect_when is not None:
+            assert disconnect_when.wait(8), 'missing disconnect signal'
+            return
         response = connection.getresponse()
         assert response.status == expected, (path, response.status, expected)
         if (path.startswith('docker/image-exports/') or path.startswith('docker/proxy') or path.startswith('docker/resolutions/')) and expected == 200:
