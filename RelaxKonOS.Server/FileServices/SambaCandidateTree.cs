@@ -45,7 +45,9 @@ internal sealed class SambaCandidateTree
             // still resolve to the same source and section in their original order.
             static (int, string, string, string, bool) Fields(SambaAssignment a) =>
                 (a.Expansion, a.Section, a.Line.Key, a.Line.Value, a.Line.Continued);
-            if (candidate.Gaps.Count != 0 || candidate.Files.Count != 2 ||
+            if (candidate.Gaps.Count != 0 || candidate.Files.Count != original.Files.Count ||
+                !candidate.Files.Select(f => (f.Location, f.Parent, f.InitialSection, f.Input.Identity))
+                    .SequenceEqual(original.Files.Select(f => (f.Location, f.Parent, f.InitialSection, f.Input.Identity))) ||
                 !candidate.Sections.SequenceEqual(original.Sections.Where(s => s != section)) ||
                 !candidate.Assignments.Select(Fields).SequenceEqual(
                     original.Assignments.Where(a => a.Section != section).Select(Fields))) return null;

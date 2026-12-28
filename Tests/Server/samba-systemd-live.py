@@ -390,9 +390,13 @@ assert result['nativeCommitted'] and result['ledgerState'] == 'notRequired' and 
 
 
 retained = b'# external definition\n'
+independent = {}
 
 
 def verify_missing():
+    for path, (stamp, data) in independent.items():
+        assert path.stat().st_ino == stamp.st_ino and path.stat().st_ctime_ns == stamp.st_ctime_ns
+        assert path.read_bytes() == data
     remaining = api(route+'shares')['items']
     assert [item['resource']['value']['name'] for item in remaining] == sibling_names
     if sibling_names:
@@ -477,31 +481,78 @@ for unsafe in [prefix.replace(b'/srv/Archive', b'/srv/fixture'), prefix.replace(
     assert 'removal_authorization_required' in denied['blockers']
 source.write_bytes(combined)
 check('sibling targets, changed sibling, repeated path, hidden, guest and unknown parameter denied')
-drop.write_text('[Service]\nExecReload=/usr/bin/grep -q "comment = Original remark" /etc/samba/fixture.conf\n')
-subprocess.run(['systemctl', 'daemon-reload'], check=True)
-approve_removal()
-refused = removal(True)
-failed = api(route+'shares/apply', refused)
-assert failed['stage'] == 'compensated' and failed['verificationState'] == 'verified', failed
-assert source.read_bytes() == combined
+
+
+def exercise_removal(label):
+    global processes
+    drop.write_text('[Service]\nExecReload=/usr/bin/grep -q "comment = Original remark" /etc/samba/fixture.conf\n')
+    subprocess.run(['systemctl', 'daemon-reload'], check=True)
+    approve_removal()
+    refused = removal(True)
+    failed = api(route+'shares/apply', refused)
+    assert failed['stage'] == 'compensated' and failed['verificationState'] == 'verified', failed
+    assert source.read_bytes() == combined
+    read_controls()
+    transfer()
+    check(label+', compensated '+refused['operationId']+', exact bytes and three SMB3 reads')
+    drop.unlink()
+    subprocess.run(['systemctl', 'daemon-reload'], check=True)
+    approve_removal()
+    request = removal(True)
+    result = api(route+'shares/apply', request)
+    assert result['stage'] == result['verificationState'] == 'verified' and result['auditState'] == 'recorded', result
+    verify_missing()
+    remove_policy.unlink()
+    removed_inode = source.stat().st_ino
+    stop()
+    processes = start()
+    assert api(route+'operations/'+request['operationId']) == api(route+'shares/apply', request) == result
+    assert source.stat().st_ino == removed_inode
+    verify_missing()
+    return request['operationId']
+
+
+operation = exercise_removal('three shares')
+check('middle removal '+operation+' same smbd '+pid+', BAD_NETWORK_NAME, Archive and PublicDocs SMB3 reads, replay after restart')
+
+# Move the static shares to three direct, separately scoped includes. The grant
+# must bind the second file and the current identities of both adjacent files.
+left = source.with_name('archive.conf')
+right = source.with_name('public.conf')
+left.write_bytes(prefix)
+right.write_bytes(suffix)
+for path in (left, right):
+    path.chmod(0o640)
+combined = original
+retained = b'# external definition\n'
+source.write_bytes(combined)
+entry = entry.replace(b'    include = /etc/samba/fixture.conf\n',
+                      b'    include = /etc/samba/archive.conf\n[global]\n    include = /etc/samba/fixture.conf\n'
+                      b'[global]\n    include = /etc/samba/public.conf\n')
+main.write_bytes(entry)
+subprocess.run(['systemctl', 'reload', 'smbd.service'], check=True, timeout=30)
+visible('Original remark')
 read_controls()
 transfer()
-check('three shares, compensated '+refused['operationId']+', exact bytes and three SMB3 reads')
-drop.unlink()
-subprocess.run(['systemctl', 'daemon-reload'], check=True)
 approve_removal()
-request = removal(True)
-result = api(route+'shares/apply', request)
-assert result['stage'] == result['verificationState'] == 'verified' and result['auditState'] == 'recorded', result
-verify_missing()
-remove_policy.unlink()
-removed_inode = source.stat().st_ino
-stop()
-processes = start()
-assert api(route+'operations/'+request['operationId']) == api(route+'shares/apply', request) == result
-assert source.stat().st_ino == removed_inode
-verify_missing()
-check('middle removal '+request['operationId']+' same smbd '+pid+', BAD_NETWORK_NAME, Archive and PublicDocs SMB3 reads, replay after restart')
+for name in sibling_names:
+    removal(False, name)
+stale = removal(True)
+duplicate.write_bytes(suffix)
+duplicate.chmod(0o640)
+os.replace(duplicate, right)
+api(route+'shares/apply', stale, 409)
+removal(False)
+assert source.read_bytes() == combined
+approve_removal()
+wrong_file = json.loads(remove_policy.read_text())
+wrong_file['DefinitionSha256'] = digest(prefix)
+remove_policy.write_text(json.dumps(wrong_file))
+removal(False)
+check('three files, unauthorized targets, adjacent inode replacement and wrong target file digest denied')
+independent = {p: (p.stat(), p.read_bytes()) for p in (main, left, right)}
+operation = exercise_removal('three files')
+check('second file removal '+operation+' same smbd '+pid+', BAD_NETWORK_NAME, entry and adjacent inodes, ctimes and bytes unchanged, SMB3 reads and replay')
 
 if Path('/opt/samba-removal').is_file():
     import runpy

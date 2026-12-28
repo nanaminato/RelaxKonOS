@@ -13,6 +13,7 @@ internal static class SambaPublicationChecks
         public SambaServiceEntry Entry = new(Main, 42, "instance", "smbd");
         public string MainText = "[global]\ninclude = " + Target + "\n";
         public string Child = Before;
+        public string Other = "[other]\npath=/srv/other\n";
         public int Writes, Reloads, Checks, Generation;
         public Action? Validating, Switching, Switched, Reloading;
         public bool Invalid, Unhealthy, RefuseRollback, BadLive;
@@ -21,6 +22,7 @@ internal static class SambaPublicationChecks
             location switch
             {
                 Main => new("main", "root", Encoding.UTF8.GetBytes(MainText)),
+                "/etc/samba/other.conf" => new("other", "rev-x", Encoding.UTF8.GetBytes(Other)),
                 Target => new("inode-" + Generation, "rev-" + Generation, Encoding.UTF8.GetBytes(Child)),
                 _ => null
             };
@@ -145,6 +147,26 @@ internal static class SambaPublicationChecks
         fixture.Child = Before;
         fixture.MainText += "guest ok = yes\n";
         TestAssert.Assert(Remove() == null, "Trailing assignment could change scope on removal.");
+        const string sibling = "[global]\ninclude = /etc/samba/other.conf\n";
+        var primary = new Fixture().MainText;
+        foreach (var text in new[] { sibling + primary, primary + sibling })
+        {
+            fixture.MainText = text;
+            var split = Remove()!;
+            var source = text.StartsWith(sibling, StringComparison.Ordinal) ? 2 : 1;
+            TestAssert.Assert(split.Patch.Expansion == source && split.Patch.Candidate.IsEmpty &&
+                split.Candidate.Sections.SequenceEqual(["other"]) && split.ValidationView(Guid.NewGuid(), default)?.Count == 3 &&
+                split.Candidate.Files[3 - source].Input == split.Original.Files[3 - source].Input,
+                "Removal must bind the correct independent include, even when it is not first.");
+        }
+        fixture.MainText = primary + sibling["[global]\n".Length..];
+        TestAssert.Assert(Remove() == null, "An include inherited the target section.");
+        fixture.MainText = primary + sibling;
+        fixture.Other = "guest ok = yes\n[other]\npath=/srv/other\n";
+        TestAssert.Assert(Remove() == null, "Directive outside a share accepted.");
+        fixture.MainText = primary;
+        fixture.Child = Before + "[global]\ninclude=/etc/samba/other.conf\n";
+        TestAssert.Assert(Remove() == null, "Nested include accepted.");
         var revoked = new Fixture();
         revoked.Switching = () => revoked.Authorized = false;
         TestAssert.Assert(await revoked.Apply() == SambaPatchOutcome.Conflict && revoked.Writes == 0,

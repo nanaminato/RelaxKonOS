@@ -9,16 +9,61 @@ internal sealed record SambaPropertyPatch(int Expansion, string GraphRevision, s
 {
     private static readonly UTF8Encoding Strict = new(false, true);
 
-    // Only a standalone external include. Preserve every comment, blank line and UTF-8 signature.
+    // Every include must start independently. A following directive can otherwise
+    // move into a different section when the last definition in a file disappears.
+    private static int RemovalSource(SambaSourceGraph graph, string section, CancellationToken ct)
+    {
+        if (graph.Files is not [{ Location: "/etc/samba/smb.conf" } entry, _, ..]) return -1;
+        var child = 0;
+        var expansion = -1;
+        var reset = true;
+        foreach (var line in entry.Document.Lines)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (line.Continued) return -1;
+            if (line.Kind == SambaLineKind.Trivia) continue;
+            if (line is { Kind: SambaLineKind.Section, Value: "global" })
+            {
+                reset = true;
+                continue;
+            }
+            if (!reset || line.Kind != SambaLineKind.Assignment) return -1;
+            if (line.Parameter != "include")
+            {
+                if (child != 0) return -1;
+                continue;
+            }
+            reset = false;
+            if (++child >= graph.Files.Count ||
+                graph.Files[child] is not { Parent: 0, Dedicated: false, InitialSection: "global" } file ||
+                file.Include != line) return -1;
+            var inShare = false;
+            foreach (var item in file.Document.Lines)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (item.Continued) return -1;
+                if (item.Kind == SambaLineKind.Section)
+                {
+                    if (item.Value.Equals("global", StringComparison.OrdinalIgnoreCase)) return -1;
+                    inShare = true;
+                    if (item.Value == section) expansion = child;
+                }
+                if (item.Kind == SambaLineKind.Assignment && (!inShare || item.Parameter == "include")) return -1;
+            }
+        }
+        return !reset && child == graph.Files.Count - 1 ? expansion : -1;
+    }
+
+    // Preserve every comment, blank line and UTF-8 signature.
     internal static SambaPropertyPatch? Remove(SambaSourceGraph graph, string section, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (graph.Gaps.Count != 0 || !graph.Sections.Contains(section, StringComparer.Ordinal) ||
-            graph.Files is not [{ Location: "/etc/samba/smb.conf" } entry,
-                { Parent: 0, Dedicated: false, InitialSection: "global" } target] ||
-            entry.Document.Lines.LastOrDefault(l => l.Kind != SambaLineKind.Trivia) != target.Include ||
             new SambaFields(graph).Ownership(section) != RelaxKonOS.Protocol.FileServices.ShareOwnershipEvidence.NoRecord)
             return null;
+        var expansion = RemovalSource(graph, section, ct);
+        if (expansion < 1) return null;
+        var target = graph.Files[expansion];
         var original = target.Document.Original.Span;
         using var output = new MemoryStream();
         if (original.StartsWith(Encoding.UTF8.Preamble)) output.Write(Encoding.UTF8.Preamble);
@@ -26,18 +71,12 @@ internal sealed record SambaPropertyPatch(int Expansion, string GraphRevision, s
         foreach (var line in target.Document.Lines)
         {
             ct.ThrowIfCancellationRequested();
-            if (line.Continued) return null;
-            if (line.Kind == SambaLineKind.Section)
-            {
-                if (line.Value.Equals("global", StringComparison.OrdinalIgnoreCase)) return null;
-                current = line.Value;
-            }
-            if (line.Kind == SambaLineKind.Assignment && current == null) return null;
+            if (line.Kind == SambaLineKind.Section) current = line.Value;
             if (line.Kind == SambaLineKind.Trivia || current != section)
                 output.Write(original[line.Start..line.End]);
         }
         var candidate = output.ToArray();
-        return new(1, graph.Revision(), Convert.ToHexString(SHA256.HashData(original)),
+        return new(expansion, graph.Revision(), Convert.ToHexString(SHA256.HashData(original)),
             Convert.ToHexString(SHA256.HashData(candidate)), candidate);
     }
 

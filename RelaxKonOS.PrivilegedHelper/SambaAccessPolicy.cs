@@ -58,9 +58,10 @@ internal sealed class SambaAccessPolicy : LinuxTrustedFiles
     // A digest of the include alone cannot distinguish two targets in the same file.
     internal static string? RemovalRevision(SambaCandidateTree plan, CancellationToken ct)
     {
-        if (plan.Service.Pid <= 1 || plan.Patch.Expansion != 1 ||
-            plan.Original.Files is not [{ Location: "/etc/samba/smb.conf" } entry,
-                { Parent: 0, Dedicated: false } target] || ReadRemovalGrant(ct) is not { } policy) return null;
+        if (plan.Service.Pid <= 1 || plan.Patch.Expansion < 1 ||
+            plan.Original.Files is not [{ Location: "/etc/samba/smb.conf" } entry, ..] ||
+            plan.Original.Files[plan.Patch.Expansion] is not { Parent: 0, Dedicated: false } target ||
+            ReadRemovalGrant(ct) is not { } policy) return null;
         var grant = policy.Grant;
         if (!plan.Original.Sections.Contains(grant.Share) || plan.Candidate.Sections.Contains(grant.Share) ||
             grant.EntrySha256 != Convert.ToHexString(SHA256.HashData(entry.Document.Original.Span)) ||
@@ -98,6 +99,7 @@ internal sealed class SambaAccessPolicy : LinuxTrustedFiles
     private static bool Matches(SambaSourceGraph graph, string name, string path, string user, string include, bool? readOnly)
     {
         var global = new Dictionary<string, string>();
+        var includes = new List<string>();
         var definitions = new Dictionary<string, Dictionary<string, string>>();
         foreach (var (index, section, line) in graph.Assignments)
         {
@@ -106,9 +108,11 @@ internal sealed class SambaAccessPolicy : LinuxTrustedFiles
             if (index == 0 && section == "global" && key is "security" or "serverrole" or "workgroup"
                 or "netbiosname" or "interfaces" or "bindinterfacesonly" or "smbports" or "include")
             {
-                if (!global.TryAdd(key, line.Value)) return false;
+                if (key == "include") includes.Add(line.Value);
+                else if (!global.TryAdd(key, line.Value)) return false;
             }
-            else if (index == 1 && Identifier(section) && (section == name || readOnly == null) && key is "comment" or "path" or "readonly"
+            else if (index > 0 && Identifier(section) && (section == name
+                ? graph.Files[index].Location == include : readOnly == null) && key is "comment" or "path" or "readonly"
                 or "validusers" or "guestok" or "browseable" or "available" or "createmask")
             {
                 if (!definitions.TryGetValue(section, out var share)) definitions[section] = share = new();
@@ -118,7 +122,8 @@ internal sealed class SambaAccessPolicy : LinuxTrustedFiles
         }
         if (global.GetValueOrDefault("security") != "user" ||
             global.GetValueOrDefault("serverrole") != "standalone server" ||
-            global.GetValueOrDefault("include") != include || definitions.Count != graph.Sections.Count ||
+            !includes.SequenceEqual(graph.Files.Skip(1).Select(f => f.Location)) ||
+            definitions.Count != graph.Sections.Count ||
             !definitions.TryGetValue(name, out var target) || target.GetValueOrDefault("path") != path ||
             target.GetValueOrDefault("validusers") != user) return false;
 
