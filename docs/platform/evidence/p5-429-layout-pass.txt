@@ -1,0 +1,6 @@
+PASS Browser uninstall dialog confirmation, masked disclosure, revocation and offline uncertainty.
+PASS: Browser malformed-address regression and URL/search normalization.
+PASS: Browser collection clear confirmation, cancellation, pagination and lost response recovery.
+Browser UI fixture 1000 rows: first-page load/layout 397.09 ms (in-memory transport)
+Browser UI fixture 10000 rows: first-page load/layout 45.33 ms (in-memory transport)
+PASS: Browser pagination, tab state and 24 language/theme/width layouts.

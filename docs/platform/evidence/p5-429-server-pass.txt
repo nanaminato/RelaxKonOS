@@ -1,0 +1,3 @@
+PASS: P5 decoupled uninstall planning, mandatory blockers, fail-stop execution, and retry receipt reconciliation.
+PASS: Windows personal stop signal shuts down the current user's test host.
+PASS: P5 bookmark handoff, logout, supersession, drift, account isolation and single-use commit.

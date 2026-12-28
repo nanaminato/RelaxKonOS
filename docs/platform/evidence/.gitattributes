@@ -231,3 +231,6 @@ p5-427-winclean3.txt -text whitespace=cr-at-eol
 p5-428-regpass.txt -text whitespace=cr-at-eol
 p5-427-winpipes1.txt -text whitespace=cr-at-eol
 p5-427-retain.txt -text whitespace=cr-at-eol
+p5-429-cap-pass.txt -text whitespace=cr-at-eol
+p5-429-layout-pass.txt -text whitespace=cr-at-eol
+p5-429-server-pass.txt -text whitespace=cr-at-eol

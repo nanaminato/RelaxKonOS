@@ -1,0 +1,3 @@
+Browser SDK rejects stale reads and writes after a server change.
+PASS Browser uninstall review, authorization and scoped revocation, including observer rejection.
+Browser HTTP verified scoped receipt GET, rejected observer access, endpoint drift and stale responses.

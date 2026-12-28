@@ -2,7 +2,7 @@
 
 本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
 
-## 第 308 至 423 轮按安装模式复核
+## 第 308 至 424 轮按安装模式复核
 
 | 模式 | 应用和已验证行为 | 本轮未覆盖 |
 | --- | --- | --- |
@@ -10,6 +10,8 @@
 | LinuxSystem | [书签卸载与重装](#bookmark-uninstall-423)、[归档失败清理复验](#uninstall-staging-422)、[跨进程续跑](#uninstall-retry-420)、[组件批次与清空](#component-batch-419)、[隧道凭据条件写入](#tunnel-token-418)、[隧道界面删除与交接](#tunnel-ui-417)、[Guardian 停服心跳](#guardian-heartbeat-416)、[隧道凭据删除与跨端接管](#tunnel-profile-415)、[隧道定义删除与交接](#tunnel-removal-414)、[桌面与移动端同步](#alert-sync-413)、[Android 告警确认](#alert-filters-412)、[网络详情超时](#docker-network-inspect-411)、[卸载归属与跨启动恢复](#worker-uninstall-410)、[SSH.NET 实际采集](#worker-ssh-409)、[桌面卸载预览与监测服务](#worker-preview-408)、[Docker 错误响应与超时](#docker-response-407)、[Tailscale 写入契约与撤权](#tailscale-routes-406)、[应用部署加密定义及卷恢复](#deployment-mobile-405)、[Guardian 加密恢复和清空重装](#guardian-mobile-404)、[Docker API 与清单停服监测](#docker-watch-api-403)、[Docker 监测升级与回退](#docker-rollback-402)、[Docker 停服监测与接回](#docker-standby-401)、[MySQL 初始化拒绝、恢复与中断](#mysql-initialize-400)、[MySQL 安装、维护交接与保留重装](#mysql-maintenance-399)、[PostgreSQL 双集群维护交接和单集群恢复](#postgresql-maintenance-398)、[Samba 共享保留复验](#smb-ownership-395)、[平板恢复跨机订阅](#subscription-tablet-394)、[实体平板双库目录与重装](#database-tablet-393)、[实体平板 UFW 交接](#ufw-tablet-391)、[防火墙责任记录保留](#firewall-retention-390)、[UFW 双向默认拒绝跨端交接](#ufw-handoff-389)、[UFW 默认主动拒绝及回滚](#ufw-default-reject-388)、[Docker 无人登录的清单超时和恢复](#docker-probe-387)、[Tailscale 禁用启动与恢复](#tailscale-disable-385)、[Tailscale 台账清空检查](#tailscale-purge-384)、[清空中断与原身份重装](#purge-revision-383)、[主库原地变更时的卸载协调器](#purge-revision-382)、[UFW 主动拒绝跨端交接](#ufw-reject-381)、[UFW 主动拒绝与管理连接恢复](#ufw-reject-380)、[Docker 请求期间暂停进程](#docker-probe-379)、[Docker 后台引擎信息超时与恢复](#docker-probe-378)、[377 版 UFW 中断与台账复验](#windows-guard-377)、[共享接口更新后 UFW 规则与默认策略回归](#windows-guard-375)、[UFW 默认策略跨端接管](#ufw-handoff-374)、[UFW 双栈默认策略与中途恢复](#ufw-defaults-373)、[UFW 独立控制台中断](#ufw-supervisor-372)、[显式 SMB 保留、清空与重装](#samba-ledger-369)、[独立 Samba 实例拦截](#samba-process-368)、[Samba 服务私有挂载与清空](#samba-namespace-367)。[UFW 原生写入与管理连接断开恢复](#ufw-control-366)。事件告警中心与 Docker 的[停止和恢复](#docker-heartbeat-309)、[异常退出及离线恢复](#docker-heartbeat-310)、[全程离线时补报](#docker-heartbeat-315)、[进程暂停和单元冻结](#docker-suspension-361)、[进程可调度时的引擎信息超时](#docker-info-364)、[四类资源清单超时](#docker-inventory-366)。文件服务[单个 Samba 定义授权移除](#samba-remove-317)、[双端交接](#samba-remove-318)、[多共享中单独移除](#samba-remove-319)、[多共享双端复核](#samba-remove-320)、[多文件中的共享定义移除](#samba-remove-321)和[交接复核](#samba-remove-322)。原生 Nginx [主备证书切换与中断恢复](#nginx-tls-linux-328)。事件告警中心[应用部署与 Compose 补报](#terminal-alert-329)、[模块停用隔离](#terminal-alert-330)、[真实镜像部署补报](#deployment-alert-331)。应用部署[中断后的候选容器核对](#deployment-candidate-332)与[首次检查前的同名替换](#deployment-create-333)。[空目录接回带卷和无卷应用](#deployment-volumes-334)、[保留秘密版本与回滚](#deployment-secrets-335)、[恢复后双会话交接](#deployment-handoff-336)、[停用模块后的秘密目录保护](#deployment-purge-336)、[已集成的 Nginx 站点接回](#deployment-site-338)、[无站点部署复验](#deployment-mounts-338)、[请求执行期间交接](#deployment-control-339)、[定义写入后断连](#deployment-disconnect-340)、[提交后强停 Core](#deployment-atomic-341)、[整批秘密的两次强停](#deployment-publication-342)、[普通应用删除中断](#deployment-removal-343)、[Nginx 站点解绑](#deployment-site-removal-344)、[网站发布冲突和重放](#website-draft-345)、[部署切换与回滚](#deployment-switch-346)、[回滚后接回原容器与草稿](#deployment-switch-347)、[双域名 HTTPS 切换和恢复](#deployment-tls-348)、[证书目录清空保护](#certificate-purge-349)、[Guardian 隔离启动与异常恢复](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362) | 宿主 AppArmor 限制下的 MySQL 初始化、同一停机窗口内多次故障的完整重建、非空的受管 SMB 定义移除 |
 | WindowsUser | [防火墙共享预检与模拟操作](#firewall-retention-390)、[共享预检与模拟操作](#tailscale-disable-386)、[Tailscale 回执变化的模拟删除](#tailscale-purge-384)、[卸载协调器程序与模拟删除](#purge-revision-382) | 仍需在非管理员桌面确认专属 Helper 的 UAC |
 | LinuxUser | [书签卸载与重装](#bookmark-uninstall-423)、[隧道接口权限拒绝](#tunnel-profile-415)、[Tailscale 全部路由](#tailscale-routes-406)、[防火墙责任记录保留](#firewall-retention-390)、[Tailscale 禁用启动与恢复](#tailscale-disable-385)、[Tailscale 台账清空检查](#tailscale-purge-384)、[主库原地变更与清空中断重装](#purge-revision-382)、[异常待启动记录与恢复](#guardian-user-370)、[Guardian 独立运行、业务加密恢复与卸载，浏览器和注册表交接](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362) | 未验证整机断电或台账与锁文件一起回滚 |
+
+[桌面浏览器卸载授权专项](#bookmark-desktop-424)只计入客户端自动化。
 
 ## 安装与卸载
 
@@ -7711,3 +7713,25 @@ P5。服务端与事务检查 `a84a0cf3e`，平台协调器和引擎 `63de6a97e`
 | p5-427-user.log | `3f2ec92a7886a526a34f2d4b1fb6b5f3f028162407104e6e5fbecd2acd00d83d` |
 | p5-428-u1.log | `a0ebcd588ff1dff01a0d0fc052a7ecec3a315c02c4b97fceda1a1780eb4dec2a` |
 | p5-428-u2.log | `1301d12f786ea5196d8b99418f10c8605a220919611f004a5e6bcc2275780de2` |
+
+<a id="bookmark-desktop-424"></a>
+### 第 424 轮 桌面浏览器卸载授权
+
+P5，`4e7a9ddda`。Browser 1.0.8 使用独立的卸载评审、授权和撤销。授权窗口默认不显示一次性码。关闭时按当前连接尝试撤销，失联提示只提供书签计划号。部署脚本仍需操作者在本机调用。
+
+- WindowPreviews 的 `--browser-capability-only` 使用模拟 HTTP 核对三个请求的路径和方法、观察端拒绝、非法授权标识拒绝及连接替换。
+- ApplicationLayout 的 `--browser-only` 检查数量确认、取消、授权不匹配、失联、关闭与隐藏。第一次实际挂载时发现未传入语言上下文。修复后分别渲染中文、英文、日文和明暗主题，500×468 窗口中分行显示系统参数，320×200 下检查撤销按钮可用。另有 24 组浏览器主视图布局通过。
+- Server 的 `--p5-uninstall-only` 核对共用授权标识格式后的回归。下面三个仓库文件摘录成功输出。没有将桌面端与远程安装包联机，四种模式均未增加实机计数。系统版与 Linux 个人版的命令行记录见[第 423 轮](#bookmark-uninstall-423)。
+
+| 本地记录 | SHA-256 | 仓库副本 |
+| --- | --- | --- |
+| p5-429-cap-pass.log | `5b22c1d81f5c5327ad4ca2ba6ea9d4769d19aecf1fe2026e48b2e3724cf36586` | [原始输出](evidence/p5-429-cap-pass.txt) |
+| p5-429-layout-pass.log | `bbc91183b8f91fa5a3d705e98b6843d2c876b660781cefa4ce245617723ec186` | [原始输出](evidence/p5-429-layout-pass.txt) |
+| p5-429-server-pass.log | `f565d917e723a8b670f6ac6af300e5609d3207c80689277b33e208d8c6903011` | [原始输出](evidence/p5-429-server-pass.txt) |
+
+| 其他本地记录 | SHA-256 |
+| --- | --- |
+| p5-429-cap.log | `0a561951443d6f5ca9c3ca947d592746a0efe1c91cbaf0cca9b141a4196e9126` |
+| p5-429d-layout.log | `a341fdd3e8c89760a5ff8f3e43e1e8e7bcf9bf39e820ce78cff0f7eba9524879` |
+| p5-429.log | `18205a27315d3a2025bb59c6fdc2729ef4b45bc3fe56a5551dd4b392a5aa50bc` |
+| p5-429b-layout.log | `8095a705107c98623a303f85d8f7011106c1dd26ac0006d9d07867bea8b23831` |
