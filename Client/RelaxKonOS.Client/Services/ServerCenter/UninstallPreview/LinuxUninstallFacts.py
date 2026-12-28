@@ -272,12 +272,29 @@ def unit_status(unit):
                 child.kill()
 
 
+def visible_smbd():
+    # A standalone or still running, unlinked daemon need not have a unit.
+    # Read task names only. Never expose process metadata through the preview.
+    with open("/proc/self/mountinfo", "rb") as mounts:
+        if any(re.search(rb"\bhidepid=(?!0\b|off\b)", line) for line in mounts if b" - proc " in line):
+            return True
+    for pid in os.listdir("/proc"):
+        if not pid.isdecimal():
+            continue
+        try:
+            with open("/proc/" + pid + "/comm", "rb") as task:
+                if task.read(64).startswith(b"smbd"):
+                    return True
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+    return False
+
+
 def share_conflict():
-    # Without trusted access to config, only a missing service AND binary
-    # establish absence. Never import Samba tools into this read-only probe.
+    # Never import Samba tools into this read-only probe.
     state = unit_status("smbd.service")
     if (state["LoadState"] == "not-found" and state["ActiveState"] == "inactive"
-            and state["MainPID"] == "0" and not exists("/usr/sbin/smbd")):
+            and state["MainPID"] == "0" and not exists("/usr/sbin/smbd") and not visible_smbd()):
         return False
     return None
 

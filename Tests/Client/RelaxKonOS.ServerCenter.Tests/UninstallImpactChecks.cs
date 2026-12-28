@@ -46,7 +46,7 @@ internal static class UninstallImpactChecks
              new(ResourceKind.Certificate, Path("/var/lib/relaxkonos/cert"), ResourceKind.Site, UsePhase.Reload),
              new(ResourceKind.Job, Path("/srv/tasks"), null, UsePhase.Schedule, PlatformExecutor: true)],
             "4A3E5E605A33842BCE055A8C4CFDC167AA6E02CA5EE062F7E1F51A402365453C",
-            "922D8E8E53BDA9796777E022881DF9E9C56D36BE171A5B68C46EC24273F0D464",
+            "FD07DFE1BCAAB6A83E58CD1EDA0D97EC88A2255EC58AF1E7C99F05E329E62352",
             EngineSource.Installed, Finding.Present, Finding.Present, Finding.Present, Finding.Absent, Finding.Present,
             ReferenceInventoryComplete: true, DataShareConflict: Finding.Absent, CleanupPending: Finding.Absent, GuardianWorkloads: Finding.Absent, GuardianScriptsBusy: Finding.Absent, DataBlocked: Finding.Absent, NestedMihomo: Finding.Absent,
             ProxyServerRegistered: Finding.Absent, OfflineJobBlocked: Finding.Absent);

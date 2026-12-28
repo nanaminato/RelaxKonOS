@@ -162,13 +162,19 @@ class PreviewTests(unittest.TestCase):
                             DropInPaths="/foreign" if unit == override else "", NeedDaemonReload="no")
             return dict(LoadState="not-found", ActiveState="inactive", MainPID="0", FragmentPath="")
 
-        with patch.dict(world, inspect=inspect, os=fake, mount_boundaries=lambda: table, unit_status=status), \
+        def standalone():
+            if user:
+                raise AssertionError("Personal preview inspected system processes")
+            return samba == "standalone"
+
+        with patch.dict(world, inspect=inspect, os=fake, mount_boundaries=lambda: table,
+                        unit_status=status, visible_smbd=standalone), \
                 patch.object(sys, "stdin", io.StringIO(json.dumps(request))), contextlib.redirect_stdout(result):
             main()
         return json.loads(result.getvalue()), observed
 
-    def test_samba_absence_needs_both_sources(self):
-        for scenario, expected in [(None, False), ("binary", None), ("running", None), ("denied", None)]:
+    def test_samba_absence_needs_service_binary_and_process_checks(self):
+        for scenario, expected in [(None, False), ("binary", None), ("running", None), ("standalone", None), ("denied", None)]:
             result, _ = self.collect(samba=scenario)
             self.assertIs(result["programShareConflict"], expected)
             self.assertIs(result["dataShareConflict"], expected)
@@ -179,6 +185,18 @@ class PreviewTests(unittest.TestCase):
         self.assertIsNone(result["programShareConflict"])
         self.assertIsNone(result["dataShareConflict"])
         self.assertNotIn(("/usr/sbin/smbd", "stat"), observed)
+
+    def test_visible_smbd_and_hidden_process_table(self):
+        probe = runpy.run_path(str(SOURCE))["visible_smbd"]
+        for mount, name, expected in [(b"rw", b"python", False), (b"rw,hidepid=0", b"smbd[notifyd]", True),
+                                      (b"rw,hidepid=2", b"python", True), (b"rw", b"smbd", True)]:
+            def opened(path, mode):
+                self.assertEqual(mode, "rb")
+                self.assertIn(path, ("/proc/self/mountinfo", "/proc/12/comm"))
+                return io.BytesIO(b"1 0 0:1 / /proc rw - proc proc " + mount + b"\n"
+                                  if path.endswith("mountinfo") else name + b"\n")
+            with patch.dict(probe.__globals__, open=opened, os=SimpleNamespace(listdir=lambda _: ["self", "12"])):
+                self.assertIs(probe(), expected)
 
     def test_certificate_material_without_reading_keys(self):
         for user in (True, False):

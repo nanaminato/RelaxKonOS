@@ -157,6 +157,54 @@ def output(args):
     verify(len(result.stdout) <= 4194304)
     return result.stdout.decode()
 
+def smbd_processes():
+    # A second smbd can use another config and port even with a healthy unit.
+    # No command lines, paths or account information leave this check.
+    with open("/proc/self/mountinfo", "rb") as mounts:
+        verify(not any(re.search(rb"\bhidepid=(?!0\b|off\b)", line)
+                       for line in mounts if b" - proc " in line))
+    for pid in os.listdir("/proc"):
+        if not pid.isdecimal():
+            continue
+        base = "/proc/" + pid
+        try:
+            try:
+                image = os.readlink(base + "/exe")
+            except PermissionError:
+                # A non-dumpable task may hide its image. Do not ignore a
+                # protected Samba process or require access to unrelated images.
+                with open(base + "/comm", "rb") as task:
+                    verify(not task.read(64).startswith(b"smbd"))
+                continue
+            if os.path.basename(image.removesuffix(" (deleted)")) != "smbd":
+                continue
+            verify(image == "/usr/sbin/smbd" and os.path.isfile(image) and os.path.samefile(base + "/exe", image))
+            with open(base + "/stat", "rb") as task:
+                fields = task.read(4096).rpartition(b") ")[2].split()
+            verify(len(fields) >= 2 and fields[1].isdigit())
+            yield pid, fields[1].decode(), os.readlink(base + "/ns/mnt")
+        except (FileNotFoundError, ProcessLookupError):
+            # A vanished worker or a kernel thread has no executable.
+            continue
+
+def verify_smbd_tree(unit):
+    main = unit["MainPID"]
+    parents = {}
+    for pid, parent, namespace in smbd_processes():
+        verify(main != "0" and namespace == unit["MountNamespace"] and pid not in parents)
+        parents[pid] = parent
+    if main == "0":
+        return
+    verify(main in parents)
+    known = {main}
+    for pid in parents:
+        chain = set()
+        while pid not in known:
+            verify(pid in parents and pid not in chain)
+            chain.add(pid)
+            pid = parents[pid]
+        known.update(chain)
+
 def service():
     lines = output(["/usr/bin/systemctl","show","smbd.service","-p",
                     "LoadState,NeedDaemonReload,ActiveState,SubState,MainPID,InvocationID,ExecStart"])
@@ -164,6 +212,7 @@ def service():
     binary = "/usr/sbin/smbd"
     if state["LoadState"] == "not-found":
         verify(state["ActiveState"] == "inactive" and state["MainPID"] == "0" and not os.path.lexists(binary))
+        verify_smbd_tree(state)
         return None
     verify(state["LoadState"] == "loaded" and state["NeedDaemonReload"] == "no")
     command = state["ExecStart"]
@@ -199,6 +248,7 @@ def service():
         verify(len(actual) <= 32768 and actual.endswith(b"\0") and config(actual[:-1].decode().split("\0")) == config(args))
     else:
         verify((pid,state["ActiveState"],state["SubState"]) == (0,"inactive","dead"))
+    verify_smbd_tree(state)
     path = config(args)
     if not path:
         verify(re.findall(r"(?m)^\s*CONFIGFILE:\s*(\S+)", output([binary,"--build-options"])) == ["/etc/samba/smb.conf"])

@@ -1,5 +1,5 @@
 """Exercise the production LinuxSystem uninstall preflight, even on a Windows build host."""
-from io import StringIO
+from io import BytesIO, StringIO
 from pathlib import Path
 import posixpath
 from types import SimpleNamespace
@@ -39,6 +39,8 @@ class SambaRemoval(unittest.TestCase):
             stat=lambda _: SimpleNamespace(st_dev=1, st_ino=self.inode), listdir=lambda _: self.users)
         ns["read_config"] = lambda path: (self.config[path].encode(), self.inode)
         ns["output"] = self.output
+        self.processes = ns["smbd_processes"]
+        ns["smbd_processes"] = lambda: []
 
     def output(self, args):
         if args[0] == "/usr/bin/systemctl":
@@ -141,6 +143,54 @@ class SambaRemoval(unittest.TestCase):
         self.command = self.command.replace("--daemon", "--foreground")
         self.state += "InvocationID=changed\n"
         self.assertNotEqual(service(), before)
+
+    def test_process_evidence_for_unlinked_and_inaccessible_daemons(self):
+        system = self.ns["os"]
+        system.listdir = lambda _: ["self", "105"]
+        system.path.basename = posixpath.basename
+        system.path.isfile = lambda _: True
+        system.path.samefile = lambda a, b: True
+        image = "/usr/sbin/smbd"
+        table = b"1 0 0:1 / /proc rw - proc proc rw\n"
+        name = b"smbd\n"
+
+        def task(path, mode):
+            self.assertEqual(mode, "rb")
+            return BytesIO({"/proc/self/mountinfo": table, "/proc/105/comm": name,
+                            "/proc/105/stat": b"105 (worker ) name) S 55 0 0\n"}[path])
+
+        self.ns["open"] = task
+        system.readlink = lambda path: image if path.endswith("/exe") else "mnt:[2]"
+        self.assertEqual(list(self.processes()), [("105", "55", "mnt:[2]")])
+        for image in ("/usr/sbin/smbd (deleted)", "/opt/other/smbd"):
+            with self.assertRaises(ValueError):
+                list(self.processes())
+        system.readlink = lambda _: (_ for _ in ()).throw(PermissionError())
+        with self.assertRaises(ValueError):
+            list(self.processes())
+        name = b"other\n"
+        self.assertEqual(list(self.processes()), [])
+        table = table.rstrip() + b",hidepid=2\n"
+        with self.assertRaises(ValueError):
+            list(self.processes())
+
+    def test_service_tree_requires_one_master_in_one_namespace(self):
+        main = {"MainPID": "55", "MountNamespace": "mnt:[2]"}
+        check = self.ns["verify_smbd_tree"]
+        workers = [("57", "56", "mnt:[2]"), ("55", "1", "mnt:[2]"), ("56", "55", "mnt:[2]")]
+        self.ns["smbd_processes"] = lambda: workers
+        check(main)
+        with self.assertRaises(ValueError):
+            self.ns["service"]()
+        self.state = "LoadState=not-found\nActiveState=inactive\nMainPID=0\n"
+        with self.assertRaises(ValueError):
+            self.ns["service"]()
+        for rows in ([], workers + [("58", "1", "mnt:[2]")],
+                     workers + [("58", "55", "mnt:[3]")], workers + [("58", "58", "mnt:[2]")],
+                     workers + [("58", "59", "mnt:[2]"), ("59", "58", "mnt:[2]")]):
+            self.ns["smbd_processes"] = lambda: rows
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                check(main)
 
     def test_service_evidence(self):
         service = self.ns["service"]
