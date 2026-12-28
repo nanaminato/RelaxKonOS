@@ -173,6 +173,73 @@ function Get-FixtureShare {
     return $item.resource
 }
 
+function Test-ShareDirectoryIdentity($Original) {
+    $saved = "$directory-original"
+    if ($directory -cnotmatch '^C:\\RKApi[a-f0-9]{32}$' -or (Test-Path -LiteralPath $saved) -or
+        (Get-Item -LiteralPath $directory).Attributes.HasFlag([IO.FileAttributes]::ReparsePoint) -or
+        (Get-ChildItem -LiteralPath $directory -Force)) { throw 'Unexpected test directory.' }
+    $native = Get-SmbShare -Name $name
+    $intent = @{kind='patch';shareRef=$Original.resourceKey;expectedRevision=$Original.revision
+        patch=@{description='RK stale'}}
+    $review = Invoke-FixtureRequest "$shares/preview" $intent
+    if (!$review.reviewId -or $review.apply.availability -ne 'requiresConfirmation') { throw 'Missing initial remark review.' }
+    $request = @{operationId=[guid]::NewGuid().ToString('D');reviewId=$review.reviewId;intent=$intent}
+    $route = "$shares/$($Original.resourceKey)/permissions"
+    $details = Invoke-FixtureRequest $route
+    $delta = @{expectedRevision=$Original.revision;permissionRevision=$details.permissionRevision
+        changes=@(@{sid=$sid;before='read';after='readWrite'})}
+    $permission = Invoke-FixtureRequest "$route/preview" $delta
+    if (!$permission.reviewId -or $permission.apply.availability -ne 'requiresConfirmation') { throw 'Missing initial permission review.' }
+    $grant = @{operationId=[guid]::NewGuid().ToString('D');reviewId=$permission.reviewId;intent=$delta}
+    $replacement = $null
+    [IO.Directory]::Move($directory, $saved)
+    try {
+        $missing = Invoke-FixtureRequest $shares
+        if ($missing.summary.outcome -ne 'partial' -or $missing.items.Count -ne 1 -or
+            $missing.items[0].resource.value.name -cne $name -or $missing.items[0].resource.revision -or
+            'directory_identity_unavailable' -notin $missing.summary.sources.issues.code) {
+            throw 'Missing directory was hidden or writable.'
+        }
+        Write-Output 'PASS missing directory retained native row with partial coverage and no revision.'
+        $replacement = New-Item -ItemType Directory -Path $directory
+        Set-Acl -LiteralPath $directory -AclObject $acl
+        if ($before -cne (Get-Acl -LiteralPath $directory).Sddl) { throw 'Replacement ACL differs.' }
+        $inventory = Invoke-FixtureRequest $shares
+        $row = $inventory.items[0]
+        if ($inventory.summary.outcome -ne 'complete' -or $inventory.items.Count -ne 1 -or
+            $row.ownership -ne 'recorded' -or !$row.resource.value.drifted -or
+            $row.resource.value.name -cne $name -or $row.resource.value.path -cne $directory -or
+            !$row.resource.revision -or $row.resource.revision -ceq $Original.revision) { throw 'Directory replacement not detected.' }
+        Invoke-FixtureRequest "$shares/apply" $request 409
+        Invoke-FixtureRequest "$route/apply" $grant 409
+        foreach ($id in $request.operationId,$grant.operationId) { Invoke-FixtureRequest "$smb/operations/$id" $null 404 }
+        $fresh = Invoke-FixtureRequest "$shares/preview" @{kind='patch';shareRef=$row.resource.resourceKey
+            expectedRevision=$row.resource.revision;patch=$intent.patch}
+        if ($fresh.apply.availability -ne 'denied' -or 'reconciliation_required' -notin $fresh.blockers) {
+            throw 'Fresh review adopted a different directory.'
+        }
+        Assert-NoPending
+        $current = Get-SmbShare -Name $name
+        if ($current.SecurityDescriptor -cne $native.SecurityDescriptor -or $current.Description -cne $native.Description -or
+            $current.Path -cne $native.Path -or $before -cne (Get-Acl -LiteralPath $directory).Sddl) { throw 'Stale review affected share.' }
+        Write-Output "PASS same path and ACL, different directory, stale remark $($request.operationId) and grant $($grant.operationId) refused, no receipt or adoption."
+    } finally {
+        if ($replacement) {
+            if ($replacement.FullName -cne $directory -or (Get-Item -LiteralPath $directory).Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
+                throw 'Fixture replacement changed.'
+            }
+            [IO.Directory]::Delete($directory, $false)
+        }
+        if ((Get-Item -LiteralPath $saved).Attributes.HasFlag([IO.FileAttributes]::ReparsePoint) -or
+            (Get-Acl -LiteralPath $saved).Sddl -cne $before) { throw 'Saved fixture changed.' }
+        [IO.Directory]::Move($saved, $directory)
+    }
+    if ((Get-FixtureShare).revision -cne $Original.revision -or (Assert-FixtureServer) -ne $initialPid) {
+        throw 'Directory restoration lost the original revision.'
+    }
+    Write-Output 'PASS original directory restored exact native revision without Core restart.'
+}
+
 function Submit-FixtureIntent([string]$Route, $Intent, [string]$Stage) {
     $review = Invoke-FixtureRequest "$Route/preview" $Intent
     if ($review.apply.availability -ne 'requiresConfirmation' -or $review.apply.reasonCode -ne 'host_elevation' -or
@@ -678,6 +745,7 @@ function Invoke-ShareChecks([pscredential]$Credential) {
             throw 'Remark change was not observed.'
         }
         Write-Output 'PASS managed remark publication.'
+        Test-ShareDirectoryIdentity $patched
         Assert-FixtureAccess $false
         foreach ($from in 'read', 'readWrite') {
             $to = if ($from -eq 'read') { 'readWrite' } else { 'read' }
