@@ -177,7 +177,10 @@ internal sealed partial class NginxWebServerManager
                 logger.LogWarning("Could not remove the APT-installed Nginx package for a managed installation. Executable={Executable}", layout.ExecutablePath);
                 return new WebServerOperationResult(ToWebServerProblem(uninstall.ProblemCode, "webserver.uninstall_failed"));
             }
-            if (isManaged) Directory.Delete(layout.Root, recursive: true);
+            // The package manager owns the binary. The marker does not
+            // authorize removing a site's data or any other directory entry.
+            if (isManaged && !ReleaseManagedMarker(layout.Root))
+                return new WebServerOperationResult("webserver.configuration_changed");
             return new WebServerOperationResult("");
         }
         catch (UnauthorizedAccessException) { return new WebServerOperationResult("webserver.install_elevation_required"); }
@@ -362,6 +365,15 @@ internal sealed partial class NginxWebServerManager
     private static string ResolveManagedConfigurationPath(string root, bool useSystemPackageService) => useSystemPackageService
         ? "/etc/nginx/nginx.conf"
         : Path.Combine(root, "conf", "nginx.conf");
+
+    internal static bool ReleaseManagedMarker(string root)
+    {
+        var marker = Path.Combine(root, ManagedMarkerName);
+        if (IsSymbolicLink(root) || IsSymbolicLink(marker) || !File.Exists(marker) ||
+            File.ReadAllText(marker) != ManagedMarkerContent) return false;
+        File.Delete(marker);
+        return true;
+    }
 
     private static bool IsManagedInstallation(ManagedLayout layout)
     {

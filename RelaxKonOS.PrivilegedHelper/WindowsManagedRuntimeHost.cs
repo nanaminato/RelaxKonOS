@@ -163,7 +163,13 @@ internal static partial class WindowsManagedRuntimeHost
             for (var i = 0; i < 40 && NginxRunning(root); i++) await Task.Delay(100);
             if (NginxRunning(root)) return Failure(PrivilegedProblemCode.Conflict);
             RequireTreeWithoutLinks(root);
-            Directory.Delete(root, recursive: true);
+            // A binary receipt is not proof of ownership of sites, keys, logs
+            // or changes to the distribution's sample files. Keep their ACLs
+            // and make room for a new installation without copying the tree.
+            if (!await VerifyIntegrityAsync(root, "nginx.exe")) return Failure(PrivilegedProblemCode.ResourceNotAllowed);
+            var retained = Path.Combine(Path.GetDirectoryName(root)!, "nginx-retained-" + Guid.NewGuid().ToString("N"));
+            File.Delete(Path.Combine(root, "nginx.exe"));
+            Directory.Move(root, retained);
             return new PrivilegedOperationResult(true);
         }
         foreach (var config in Directory.EnumerateFiles(Path.Combine(root, "conf"), "*.conf", SearchOption.AllDirectories))

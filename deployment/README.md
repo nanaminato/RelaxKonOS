@@ -139,7 +139,7 @@ Linux 系统版使用 `--tunnel-authorizations "$codes"`，Windows 系统版使�
 
 `--remove-components` / `-RemoveComponents` 单独指定要清理的组件。系统版选择 `smb` 时，即便保留数据也核对程序根和数据根。共享重叠报告 `deployment.smb_path_in_use`，引用无法核实报告 `deployment.smb_references_unknown`。Windows 和 Linux 系统版仅在能够证明没有归属本安装的共享时通过此步骤。发现归属记录或无法核实时，在停服前拒绝整个选择。其余选择按 Nginx、FRP、Mihomo 的顺序处理。进入清理时停 Server 和 Guardian，保留 Helper，Windows 使用安装记录指定版本的 Server 执行本地维护。发现 Mihomo 运行记录、受管目录或引擎目录嵌套在待清空数据根下时，停服前阻断。显式选择 Mihomo 也不能解除此限制。维护进程仅检查残留，受管运行时应先在组件中心核实归属。
 
-受管理 Nginx 使用已有卸载器。系统 Nginx 的集成锚点和共享路径需要独立核查。平台不卸载宿主 SMB/Samba。Linux 系统版在运行中的 smbd 使用独立挂载命名空间时，还会比较两边的共享及其下级挂载、静态配置、usershares、服务程序和卸载范围。相关视图不一致、无法读取或不能排除中间符号链接改向时返回 `deployment.smb_references_unknown`。详见 [Samba 卸载诊断](../docs/services/file-services/RelaxKonOS.FileServices.Smb.Administrator.md#故障诊断与卸载)。即使未选择 SMB，系统版也会核对本机共享引用。清空前须另外核实各共享的实际路径，先迁出位于待删除数据根内的共享数据。个人 Windows 安装仅清理本安装的组件，跳过系统 SMB 与其他 Nginx 实例。
+受管理 Nginx 使用已有卸载器。Windows 显式移除后保留 `webserver/nginx-retained-*` 下的站点和配置。Linux 移除受管包后只清除核实过的归属标记。两端都需单独核对保留文件。系统 Nginx 的集成锚点和共享路径需要独立核查。平台不卸载宿主 SMB/Samba。Linux 系统版在运行中的 smbd 使用独立挂载命名空间时，还会比较两边的共享及其下级挂载、静态配置、usershares、服务程序和卸载范围。相关视图不一致、无法读取或不能排除中间符号链接改向时返回 `deployment.smb_references_unknown`。详见 [Samba 卸载诊断](../docs/services/file-services/RelaxKonOS.FileServices.Smb.Administrator.md#故障诊断与卸载)。即使未选择 SMB，系统版也会核对本机共享引用。清空前须另外核实各共享的实际路径，先迁出位于待删除数据根内的共享数据。个人 Windows 安装仅清理本安装的组件，跳过系统 SMB 与其他 Nginx 实例。
 
 Linux 系统版清空数据前检查安装数据根和其 server 子目录下的 postgresql-control 与 mysql-control。控制目录包含实例、授权、备份或其他文件时，即使没有数据库内容目录，也会阻止清空。仅允许空目录或单个空闲、零字节、root 所有且无其他硬链接的普通 lock 文件。实际卸载器检查文件锁，SSH 预览只检查目录和文件元数据，不能证明执行时没有并发任务。 需要保留这些记录时使用保留数据卸载。
 

@@ -21,6 +21,14 @@ internal static void VerifyUninstallCapabilities()
     {
         var external = Path.Combine(fixture.FullName, "external.conf");
         File.WriteAllText(external, "server { listen 8080; }");
+        var marker = Path.Combine(fixture.FullName, NginxManagedPaths.MarkerName);
+        File.WriteAllText(marker, "replaced");
+        TestAssert.Assert(!NginxWebServerManager.ReleaseManagedMarker(fixture.FullName) && File.ReadAllText(marker) == "replaced",
+            "Package cleanup removed a replaced marker.");
+        File.WriteAllText(marker, NginxManagedPaths.MarkerContent);
+        TestAssert.Assert(NginxWebServerManager.ReleaseManagedMarker(fixture.FullName) && !File.Exists(marker) &&
+            File.ReadAllText(external) == "server { listen 8080; }", "Package removal must preserve business files.");
+        Console.WriteLine("PASS Nginx package cleanup preserves external files and refuses a replaced marker.");
         TestAssert.Assert(NginxWebServerManager.CheckIntegratedCleanup(fixture.FullName) is null,
             "External configuration alone is outside the integration cleanup boundary.");
         var anchor = Path.Combine(fixture.FullName, "relaxkonos.conf");
