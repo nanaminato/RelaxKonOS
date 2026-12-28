@@ -1,4 +1,5 @@
 """Exercise the production LinuxSystem uninstall preflight, even on a Windows build host."""
+from io import StringIO
 from pathlib import Path
 import posixpath
 from types import SimpleNamespace
@@ -32,7 +33,7 @@ class SambaRemoval(unittest.TestCase):
         self.command = "/usr/sbin/smbd --foreground --configfile=" + ENTRY
         self.targets = {"/srv/alias": DATA + "/server"}
         ns["os"] = SimpleNamespace(path=SimpleNamespace(
-            normpath=posixpath.normpath, commonpath=posixpath.commonpath,
+            dirname=posixpath.dirname, normpath=posixpath.normpath, commonpath=posixpath.commonpath,
             lexists=lambda path: path.endswith("usershares"), isdir=lambda _: True, islink=lambda _: False,
             realpath=lambda path, strict: self.targets.get(path, posixpath.normpath(path))),
             stat=lambda _: SimpleNamespace(st_dev=1, st_ino=self.inode), listdir=lambda _: self.users)
@@ -87,6 +88,47 @@ class SambaRemoval(unittest.TestCase):
         self.native += "[late]\n\tpath = " + DATA + "\n"
         with self.assertRaises(SystemExit):
             snapshot()
+
+    def test_service_mount_projection(self):
+        project = self.ns["mount_view"]
+        paths = {INCLUDE, "/srv/team", "/srv/team work", DATA}
+        root = "1 0 8:1 / / rw - ext4 /dev/root rw\n"
+        clone = "23 0 8:1 / / ro - ext4 /dev/root ro\n"
+        def mount(source, target):
+            return f"24 23 8:1 {source} {target} ro - ext4 /dev/root ro\n"
+
+        baseline = project([root], paths)
+        self.assertEqual(project([clone, mount("/private/tmp", "/tmp"), mount(DATA, "/srv/teams")], paths), baseline)
+        for target in ["/etc", INCLUDE, "/srv", "/srv/team", "/srv/team/sub", "/srv/team\\040work/sub",
+                       DATA + "/child"]:
+            with self.subTest(target=target):
+                self.assertNotEqual(project([clone, mount(DATA, target)], paths), baseline)
+        self.assertNotEqual(project([clone, mount("/clean", "/srv")], paths),
+                            project([clone, mount("/private", "/srv")], paths))
+        for rows in ([], [root, root], [root, "malformed"], [root, mount(DATA, "/srv/../srv")]):
+            with self.assertRaises(ValueError):
+                project(rows, paths)
+
+    def test_service_view_rechecks_after_testparm(self):
+        system = self.ns["os"]
+        system.readlink = lambda _: "mnt:[1]"
+        state = {"MainPID": "55", "MountNamespace": "mnt:[2]"}
+        self.ns["service"] = lambda: (ENTRY, state)
+        root = "1 0 8:1 / / rw - ext4 /dev/root rw\n"
+        bind = "2 1 8:1 /var/lib/relaxkonos /srv/team/sub rw - ext4 /dev/root rw\n"
+        opened = []
+        def mounts(path, **kwargs):
+            opened.append(path)
+            return StringIO(root + (bind if len(opened) == 4 else ""))
+        self.ns["open"] = mounts
+        with self.assertRaises(ValueError):
+            self.ns["snapshot"]()
+        self.assertEqual(opened, ["/proc/self/mountinfo", "/proc/55/mountinfo"] * 2)
+        self.ns["open"] = lambda *args, **kwargs: StringIO(root)
+        self.ns["snapshot"]()
+        system.stat = lambda p: SimpleNamespace(st_dev=1, st_ino=11 if p == "/proc/55/root" + INCLUDE else self.inode)
+        with self.assertRaises(ValueError):
+            self.ns["snapshot"]()
 
     def test_daemon_reload_and_changed_command(self):
         service = self.ns["service"]

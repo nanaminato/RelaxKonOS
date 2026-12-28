@@ -65,6 +65,20 @@ Windows principal 必须是现有 SID，且只能用于 share ACL；V1 不管理
 
 ## 故障诊断与卸载
 
+Linux 系统版卸载前，先核对 `smbd.service` 的主进程、配置入口和所有静态 include。服务可以通过 `BindPaths` 或 `BindReadOnlyPaths` 看到卸载进程看不到的文件。即使共享目录本身相同，共享内部也可能另行挂载了平台数据。遇到 `deployment.smb_references_unknown` 时，可通过以下只读命令核对主进程和两边的挂载视图。只在本机查看输出，挂载表可能包含私有路径。
+
+```sh
+pid=$(systemctl show smbd.service -p MainPID --value)
+if [ "$pid" -gt 1 ]; then
+    readlink /proc/self/ns/mnt
+    sudo readlink "/proc/$pid/ns/mnt"
+    cat /proc/self/mountinfo
+    sudo cat "/proc/$pid/mountinfo"
+fi
+```
+
+对比挂载表中的设备号、文件系统内源路径和挂载位置。独立命名空间中的挂载编号可以不同。核实服务实际使用的目录及配置，迁出需保留的文件并验证新连接读写后再复核。私有视图中无法排除中间符号链接改向的共享路径会阻止卸载。此检查不授权删除共享、账号或宿主软件包。
+
 - `file-services.smb.helper_unavailable`：确认 Helper 已按平台安装、Linux sudoers 规则/Windows service SID 和 pipe shared secret 完整；不要通过放宽 sudoers 或 pipe ACL 解决。
 - `file-services.smb.detection_failed`：检测未能确认 Samba 是否已安装；这不是“共享配置无效”或安装成功的结论。检查 Helper 后刷新；只有状态明确为 `NotInstalled` 时才会启用安装操作。
 - `file-services.smb.port_in_use`：使用现有宿主诊断识别占用 TCP 445 的服务；本模块不终止其他服务。

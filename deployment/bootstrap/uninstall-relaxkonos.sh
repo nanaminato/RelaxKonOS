@@ -191,7 +191,9 @@ def service():
         if args[-1:] == ["$SMBDOPTIONS"]:
             args.pop()
         proc = f"/proc/{pid}"
-        verify(os.readlink(proc + "/exe") == binary and os.path.samefile(proc + "/root", "/"))
+        verify(os.readlink(proc + "/exe") == binary and os.path.samefile(proc + "/exe", binary)
+               and os.path.samefile(proc + "/root", "/"))
+        state["MountNamespace"] = os.readlink(proc + "/ns/mnt")
         with open(proc + "/cmdline", "rb") as stream:
             actual = stream.read(32769)
         verify(len(actual) <= 32768 and actual.endswith(b"\0") and config(actual[:-1].decode().split("\0")) == config(args))
@@ -205,6 +207,54 @@ def service():
     state["ExecStart"] = command.split(" ; start_time=", 1)[0]
     return path or "/etc/samba/smb.conf", state
 
+def mount_view(lines, paths):
+    # Mount IDs differ across cloned namespaces. Compare device, bind source and
+    # destination for every enclosing mount and every nested mount in scope.
+    def parents(path):
+        while path != "/":
+            yield path
+            path = os.path.dirname(path)
+        yield "/"
+    ancestors = {p for path in paths for p in parents(path)}
+    view = {}
+    for line in lines:
+        fields = line.split()
+        verify(len(fields) >= 10 and "-" in fields[6:] and re.fullmatch(r"\d+:\d+", fields[2]))
+        point = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), fields[4])
+        verify(point.startswith("/") and not point.startswith("//") and os.path.normpath(point) == point)
+        if point in ancestors or any(p in paths for p in parents(point)):
+            verify(point not in view)
+            view[point] = (fields[2], fields[3])
+    verify("/" in view)
+    return view
+
+def service_view(unit, stamps, shares, users):
+    if not int(unit["MainPID"]) or unit["MountNamespace"] == os.readlink("/proc/self/ns/mnt"):
+        return None
+    proc = "/proc/" + unit["MainPID"]
+    # In a private mount namespace the same root inode and the same visible
+    # share directory do not rule out a bind beneath it or a redirected include.
+    paths = set(roots) | set(stamps) | {"/usr/sbin/smbd", users}
+    for path, resolved, _, _ in shares.values():
+        # An intermediate symlink can be redirected in the other namespace.
+        verify(os.path.normpath(path) == resolved and ".." not in path.split("/"))
+        paths.add(resolved)
+    for path in paths:
+        verify(path.startswith("/") and not path.startswith("//") and os.path.normpath(path) == path)
+    with open("/proc/self/mountinfo", encoding="utf-8") as table:
+        local = mount_view(table, paths)
+    with open(proc + "/mountinfo", encoding="utf-8") as table:
+        verify(local == mount_view(table, paths))
+    def identity(filename):
+        try:
+            info = os.stat(filename)
+            return info.st_dev, info.st_ino
+        except FileNotFoundError:
+            return None
+    for path in paths:
+        verify(identity(path) == identity(proc + "/root" + path))
+    return local
+
 def snapshot():
     instance = service()
     if not instance:
@@ -216,6 +266,7 @@ def snapshot():
             verify(not os.path.islink(users) and not os.listdir(users))
     check_usershares()
     stamps, shares = inspect(entry)
+    view = service_view(unit, stamps, shares, users)
     # Cross-check the static projection against Samba's own effective section list.
     native = output(["/usr/bin/testparm", "-s", entry])
     observed = {}
@@ -229,8 +280,9 @@ def snapshot():
             verify(section in observed and observed[section] is None)
             observed[section] = check_folder(text.split("=", 1)[1].strip())
     verify(observed == shares and (stamps, shares) == inspect(entry) and instance == service())
+    verify(view == service_view(unit, stamps, shares, users))
     check_usershares()
-    return unit, stamps, shares
+    return unit, stamps, shares, view
 
 try:
     print(hashlib.sha256(json.dumps(snapshot(), sort_keys=True).encode()).hexdigest())

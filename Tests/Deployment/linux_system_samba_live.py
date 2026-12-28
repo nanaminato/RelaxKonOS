@@ -54,6 +54,48 @@ def unchanged():
     assert not marker.exists() and program.is_dir() and data.is_dir()
     assert subprocess.check_output(['systemctl', 'show', 'smbd.service', '-p', 'MainPID', '--value']) == master
 
+# A service may see a private bind below the share while the host sees only an empty folder.
+hidden = data/'samba-private'
+hidden.mkdir(mode=0o755)
+(hidden/'marker').write_bytes(probe.read_bytes())
+(hidden/'marker').chmod(0o644)
+nested = outside/'nested'
+nested.mkdir()
+override = Path('/etc/systemd/system/smbd.service.d/view.conf')
+
+def restart_samba(options):
+    global master
+    override.write_text('[Service]\nPrivateMounts=yes\n' + options)
+    subprocess.run(['systemctl', 'daemon-reload'], check=True, timeout=20)
+    subprocess.run(['systemctl', 'restart', 'smbd.service'], check=True, timeout=30)
+    master = subprocess.check_output(['systemctl', 'show', 'smbd.service', '-p', 'MainPID', '--value'])
+    assert int(master) > 1 and not Path(f'/proc/{int(master)}/ns/mnt').samefile('/proc/self/ns/mnt')
+    unchanged()
+
+restart_samba(f'BindReadOnlyPaths={hidden}:{nested}\n')
+assert not (nested/'marker').exists()
+subprocess.run(client+['get nested/marker /opt/observed'], check=True, capture_output=True, timeout=10)
+assert Path('/opt/observed').read_bytes() == probe.read_bytes()
+print('PASS independent SMB3 client read the private bind absent in the uninstall namespace')
+request = ['bash', bundle/'deployment/bootstrap/uninstall-relaxkonos.sh',
+           '--expected-installation-id', identity, '--remove-data']
+def assert_blocked():
+    # Even a regression must never approve a purge of the fixture.
+    result = subprocess.run(request, input='n\n', capture_output=True, text=True, timeout=45)
+    assert result.returncode == 66 and 'deployment.smb_references_unknown' in result.stderr, (
+        result.returncode, 'confirmation reached' if 'removes RelaxKonOS' in result.stdout else 'unexpected result')
+    unchanged()
+    assert (hidden/'marker').read_bytes() == probe.read_bytes()
+
+assert_blocked()
+print('PASS private bind below a hidden share blocked purge before confirmation and service stop')
+private_config = Path('/opt/redirected.conf')
+private_config.write_text(original.replace('/srv/fixture', str(hidden)))
+restart_samba(f'BindReadOnlyPaths={private_config}:{source}\n')
+assert not source.samefile(f'/proc/{int(master)}/root{source}')
+assert_blocked()
+print('PASS private Samba include mapping blocked purge without deleting the referenced data')
+restart_samba('')
 for location, options in [(program, []), (program/'current/server', []), (data/'server', ['--remove-data']),
                           (alias, ['--remove-data']), (data.parent, ['--remove-data'])]:
     source.write_text(original.replace('/srv/fixture', str(location)))
