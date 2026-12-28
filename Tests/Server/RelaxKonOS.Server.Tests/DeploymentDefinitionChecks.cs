@@ -151,10 +151,18 @@ internal static class DeploymentDefinitionChecks
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = root });
         builder.Logging.ClearProviders(); builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", _ => { });
+        var hasControl = true;
+        var queued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         builder.Services.AddAuthorization(policies =>
         {
             policies.AddPolicy(ApplicationDeploymentEndpoints.ReadPolicy, p => p.RequireRole("controller", "reader"));
-            policies.AddPolicy(ApplicationDeploymentEndpoints.ManagePolicy, p => p.RequireRole("controller"));
+            policies.AddPolicy(ApplicationDeploymentEndpoints.ManagePolicy, p => p.RequireRole("controller").RequireAssertion(context =>
+            {
+                var active = Volatile.Read(ref hasControl);
+                if (context.Resource is Microsoft.AspNetCore.Http.HttpContext http &&
+                    http.Request.Headers["Idempotency-Key"] == "queued-create") queued.TrySetResult();
+                return active;
+            }));
         });
         builder.Services.AddSingleton<IServerModeResolver, ProgressTestMode>();
         builder.Services.AddSingleton(options); builder.Services.AddSingleton(manager);
@@ -236,7 +244,8 @@ internal static class DeploymentDefinitionChecks
         var ledger = File.ReadAllText(Path.Combine(root, options.RootDirectory, "definition-mutations.json"));
         Check(!ledger.Contains("rotated_secret") && !ledger.Contains("original_secret"), "The real idempotency ledger must never contain secret bodies.");
         var unchanged = await manager.UpdateAsync(created.Id, request with { ExpectedUpdatedAt = saved.UpdatedAt, Configuration = saved.Configuration }, CancellationToken.None);
-        Check(unchanged.Configuration.Single(x => x.IsSecret) is { Value: "rotated_secret", SecretVersion: 2 },
+        Check(unchanged.Configuration.Single(x => x.IsSecret) is { Value: null, SecretVersion: 2 }
+            && manager.ReadReceipt(unchanged).Configuration.Single(x => x.IsSecret).Value == "rotated_secret",
             "Saving a displayed secret without changes must preserve its value and version.");
         saved = unchanged;
         operations.Create(created.Id, saved.Name, DeploymentOperationKind.Deploy, "fixture", "active-fixture", ApplicationDeploymentValidation.Reference("active"), [], out _);
@@ -282,6 +291,38 @@ internal static class DeploymentDefinitionChecks
             Check(readEngine.Calls.All(call => call == nameof(IDockerEngineService.ListContainersAsync)),
                 "The read-only packaged workspace must not execute Docker actions.");
         }
+        // The first create has committed and is inspecting Docker. The next one is authorized but still queued.
+        using var second = new HttpClient { BaseAddress = http.BaseAddress, Timeout = http.Timeout };
+        second.DefaultRequestHeaders.Add("X-Test-Role", "controller");
+        second.DefaultRequestHeaders.Add("Idempotency-Key", "queued-create");
+        http.DefaultRequestHeaders.Remove("Idempotency-Key"); http.DefaultRequestHeaders.Add("Idempotency-Key", "committed-create");
+        var inspecting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource<IReadOnlyList<DockerContainerDto>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        readEngine.OnList = () => { inspecting.TrySetResult(); return resume.Task; };
+        var draftCreate = new CreateApplicationRequest("handoff-app", ApplicationSourceKind.Image,
+            ApplicationWorkloadKind.Worker, ApplicationReadinessLevel.Process, Configuration: [new("KEY", "handoff-value", true)]);
+        var committed = http.PostAsJsonAsync(ApplicationDeploymentApiRoutes.Applications, draftCreate, RelaxKonOsJsonOptions.Default);
+        await inspecting.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var waiting = second.PostAsJsonAsync(ApplicationDeploymentApiRoutes.Applications,
+            draftCreate with { Name = "queued-app" }, RelaxKonOsJsonOptions.Default);
+        await queued.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Volatile.Write(ref hasControl, false);
+        resume.SetResult([]);
+        foreach (var pending in new[] { committed, waiting })
+        {
+            using var response = await pending;
+            Check(response.StatusCode == HttpStatusCode.Forbidden && response.Headers.CacheControl?.NoStore == true
+                && !(await response.Content.ReadAsStringAsync()).Contains("handoff-value"), "Lost control must withhold receipts.");
+        }
+        var prior = catalog.FindByName("handoff-app")!;
+        Check(prior is not null && catalog.FindByName("queued-app") is null, "Only the committed create can survive handoff.");
+        readEngine.OnList = null;
+        Volatile.Write(ref hasControl, true);
+        using var retried = await http.PostAsJsonAsync(ApplicationDeploymentApiRoutes.Applications, draftCreate, RelaxKonOsJsonOptions.Default);
+        var resultDto = await retried.Content.ReadFromJsonAsync<ApplicationDto>(RelaxKonOsJsonOptions.Default);
+        Check(retried.IsSuccessStatusCode && resultDto!.Id == prior!.Id && retried.Headers.CacheControl?.NoStore == true
+            && resultDto.Configuration.Single().Value == "handoff-value", "The new controller must recover the exact committed receipt.");
+        Console.WriteLine("PASS control handoff during inspection denies queued create and withholds committed response, then exact replay.");
         await app.StopAsync();
         Console.WriteLine("BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.");
     }
@@ -293,13 +334,14 @@ public class DefinitionReadEngine : DispatchProxy
 {
     public List<string> Calls { get; } = [];
     public string? ReadProblem { get; set; }
+    public Func<Task<IReadOnlyList<DockerContainerDto>>>? OnList { get; set; }
     protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
     {
         Calls.Add(targetMethod!.Name);
         if (targetMethod.Name == nameof(IDockerEngineService.ListContainersAsync) && ReadProblem is { } problem)
             throw new DockerReadException(problem);
         return targetMethod.Name == nameof(IDockerEngineService.ListContainersAsync)
-            ? Task.FromResult<IReadOnlyList<DockerContainerDto>>([])
+            ? OnList?.Invoke() ?? Task.FromResult<IReadOnlyList<DockerContainerDto>>([])
             : throw new NotSupportedException("Docker writes are outside the definition fixture.");
     }
 }

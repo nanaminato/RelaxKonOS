@@ -23,7 +23,9 @@ public static class BackupRecoveryEndpoints
             DeploymentCatalogRecovery recovery, CancellationToken ct) => HandleAsync(async () =>
             {
                 using var scope = OpenScope(http, out _);
-                return Results.Ok(await recovery.ExportAsync(applicationId, scope, ct));
+                var descriptor = await recovery.ExportAsync(applicationId, scope, ct);
+                await ApplicationDeploymentEndpoints.RequireControlAsync(http);
+                return Results.Ok(descriptor);
             })).RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy);
         group.MapPost(BackupRecoveryApiRoutes.RestoreDeploymentPattern, (Guid applicationId, HttpContext http,
             RestoreDeploymentDescriptorRequest request, DeploymentCatalogRecovery recovery,
@@ -39,9 +41,10 @@ public static class BackupRecoveryEndpoints
                     applicationId, scope.HostId, scope.SubjectId, Key = EncryptedBusinessStateVault.KeyFingerprint(scope.Key),
                     Digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(request.Data)),
                 }));
+                Task RequireControl() => ApplicationDeploymentEndpoints.RequireControlAsync(http);
                 var restored = await mutations.ExecuteAsync(actor, http.Request.Headers["Idempotency-Key"].ToString(),
-                    "rebind", fingerprint, () => recovery.RestoreAsync(applicationId, request.Data, actor, scope, ct),
-                    static receipt => receipt);
+                    "rebind", fingerprint, RequireControl, () => recovery.RestoreAsync(applicationId, request.Data, actor, scope, RequireControl, ct), ct);
+                await RequireControl();
                 return Results.Created(ApplicationDeploymentApiRoutes.Application(restored.Id), restored);
             })).RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy)
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(3 * 1024 * 1024));
@@ -80,7 +83,7 @@ public static class BackupRecoveryEndpoints
             await HandleAsync(async () => Results.Ok(await backups.PreflightAsync(backupId, ct))))
             .RequireAuthorization(ApplicationDeploymentEndpoints.ReadPolicy);
         group.MapPost(BackupRecoveryApiRoutes.RestoreDefinitionPattern, async (Guid backupId, RestoreApplicationDefinitionRequest request,
-            HttpContext http, ApplicationDefinitionBackupService backups, ApplicationDeploymentDefinitionMutationStore mutations, ApplicationDeploymentManager manager, CancellationToken ct) =>
+            HttpContext http, ApplicationDefinitionBackupService backups, ApplicationDeploymentDefinitionMutationStore mutations, CancellationToken ct) =>
             await HandleAsync(async () =>
             {
                 if (string.IsNullOrWhiteSpace(http.Request.Headers["Idempotency-Key"]))
@@ -88,9 +91,11 @@ public static class BackupRecoveryEndpoints
                 if (!request.Confirmed) return Problem(BackupRecoveryProblemCodes.RestoreConfirmationRequired, 400);
                 var actor = http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? http.User.FindFirstValue("sub")
                     ?? throw new UnauthorizedAccessException();
+                Task RequireControl() => ApplicationDeploymentEndpoints.RequireControlAsync(http);
                 var restored = await mutations.ExecuteAsync(actor, http.Request.Headers["Idempotency-Key"].ToString(), "restore",
                     ApplicationDeploymentValidation.Reference(JsonSerializer.Serialize(new { backupId, request })),
-                    () => backups.RestoreDefinitionAsync(backupId, request, actor, ct), manager.ReadReceipt);
+                    RequireControl, () => backups.RestoreDefinitionAsync(backupId, request, actor, RequireControl, ct), ct);
+                await RequireControl();
                 return Results.Created(ApplicationDeploymentApiRoutes.Application(restored.Id), restored);
             }))
             .RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy);

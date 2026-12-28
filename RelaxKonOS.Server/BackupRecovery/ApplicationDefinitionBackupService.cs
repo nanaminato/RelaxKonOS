@@ -103,7 +103,7 @@ internal sealed class ApplicationDefinitionBackupService(
     }
 
     public async Task<ApplicationDto> RestoreDefinitionAsync(Guid backupId, RestoreApplicationDefinitionRequest request,
-        string actor, CancellationToken cancellationToken)
+        string actor, Func<Task> requireControl, CancellationToken cancellationToken)
     {
         if (!request.Confirmed) throw new BackupRecoveryException(BackupRecoveryProblemCodes.RestoreConfirmationRequired);
         var payload = await ReadPayloadAsync(backupId, cancellationToken);
@@ -114,6 +114,7 @@ internal sealed class ApplicationDefinitionBackupService(
         var restored = new CreateApplicationRequest(request.NewApplicationName, source.SourceKind, source.WorkloadKind,
             source.ReadinessLevel, source.HealthCheckPath, source.ContainerPort, null, source.BindAddress, source.Limits,
             [], [.. source.Configuration.Where(x => !x.IsSecret)], null);
+        await requireControl();
         return await applications.CreateAsync(restored, actor, cancellationToken);
     }
 

@@ -24,6 +24,7 @@ internal sealed class DeploymentCatalogRecovery(ApplicationDeploymentCatalogStor
         var reference = await WithResourcesAsync(app, volumes, stamp =>
         {
             if (catalog.Find(id) != app) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DefinitionConflict);
+            return Task.CompletedTask;
         }, ct);
         var descriptor = new Descriptor(app, revisions, reference);
         var data = EncryptedBusinessStateVault.Encode(EncryptedBusinessStateVault.Export(
@@ -33,7 +34,8 @@ internal sealed class DeploymentCatalogRecovery(ApplicationDeploymentCatalogStor
         return new(data);
     }
 
-    public async Task<ApplicationDto> RestoreAsync(Guid id, byte[] data, string actor, BusinessRecovery scope, CancellationToken ct)
+    public async Task<ApplicationDto> RestoreAsync(Guid id, byte[] data, string actor, BusinessRecovery scope,
+        Func<Task> requireControl, CancellationToken ct)
     {
         StateRestoreResult<Descriptor> result;
         try
@@ -52,21 +54,22 @@ internal sealed class DeploymentCatalogRecovery(ApplicationDeploymentCatalogStor
             OwnerReference = ApplicationDeploymentValidation.Reference(actor),
             UpdatedAt = DateTimeOffset.UtcNow,
         };
-        await WithResourcesAsync(app, volumes, stamp =>
+        await WithResourcesAsync(app, volumes, async stamp =>
         {
             if (stamp != descriptor.VolumeReference)
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
+            await requireControl();
             catalog.RestoreDescriptor(app, descriptor.Revisions);
         }, ct);
         return ApplicationDeploymentMapper.Describe(app, current, container, true, true, secrets: null);
     }
 
-    private async Task<string> WithResourcesAsync(ApplicationRecord app, string reference, Action<string> accept, CancellationToken ct)
+    private async Task<string> WithResourcesAsync(ApplicationRecord app, string reference, Func<string, Task> accept, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (app.SiteId is null)
         {
-            accept(reference);
+            await accept(reference);
             return reference;
         }
         if (catalog.ReadApplications().Any(existing => ApplicationDeploymentCatalogStore.ConflictsWithBinding(existing, app)))
@@ -76,7 +79,7 @@ internal sealed class DeploymentCatalogRecovery(ApplicationDeploymentCatalogStor
             app.HostPort!.Value, revision =>
             {
                 reference = ApplicationDeploymentValidation.Reference(reference + ":" + revision);
-                accept(reference);
+                return accept(reference);
             }, ct)) return reference;
         throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
     }

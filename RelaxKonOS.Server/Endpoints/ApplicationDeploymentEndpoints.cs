@@ -73,7 +73,8 @@ public static class ApplicationDeploymentEndpoints
                     CatalogApplicationInstallDto installed;
                     try
                     {
-                        installed = await mutations.ExecuteAsync(actor, Key(http), "install", RequestReference(request), async () =>
+                        installed = await mutations.ExecuteAsync(actor, Key(http), "install", RequestReference(request),
+                            () => RequireControlAsync(http), async () =>
                         {
                             var template = ApplicationCatalog.Require(request.TemplateId, request.TemplateVersion);
                             var bound = template.Bind(request, options.EnableManagedComposePreview && dispatch.Available);
@@ -83,16 +84,13 @@ public static class ApplicationDeploymentEndpoints
                                 var fields = (bound.Definition.Configuration ?? []).Select(field => field.Name).ToHashSet(StringComparer.Ordinal);
                                 await dispatch.PreflightAsync(template.CompileTopology(Guid.NewGuid(), request.HostPort, fields), ct);
                             }
+                            await RequireControlAsync(http);
                             var application = await manager.CreateAsync(bound.Definition, actor, ct, template);
                             var operation = coordinator.Start(new DeploymentRequest(application.Id, DeploymentOperationKind.Deploy,
                                 bound.Source, ExpectedUpdatedAt: application.UpdatedAt, ManagedComposeInstall: template.IsMultiService), actor, Key(http));
                             if (template.IsMultiService) waitingForReceipt = operation.OperationId;
-                            var visible = application with
-                            {
-                                Configuration = [.. application.Configuration.Select(field => field.IsSecret ? field with { Value = null } : field)],
-                            };
-                            return new CatalogApplicationInstallDto(visible, operation, template.Id, template.Version);
-                        }, receipt => receipt);
+                            return new CatalogApplicationInstallDto(application, operation, template.Id, template.Version);
+                        }, ct);
                     }
                     catch
                     {
@@ -100,6 +98,7 @@ public static class ApplicationDeploymentEndpoints
                         throw;
                     }
                     coordinator.ReleaseCatalogInstall(installed.Operation.OperationId);
+                    await RequireControlAsync(http);
                     return Results.Accepted(ApplicationDeploymentApiRoutes.Operation(installed.Operation.OperationId), installed);
                 }))
             .RequireAuthorization(ManagePolicy);
@@ -114,15 +113,20 @@ public static class ApplicationDeploymentEndpoints
                 HandleAsync(async () =>
                 {
                     var applications = await manager.ListAsync(ct);
-                    return Results.Ok(await CanRevealAsync(http) ? applications.Select(manager.ReadReceipt).ToArray() : applications);
+                    return Results.Ok(await CanManageAsync(http) ? applications.Select(manager.ReadReceipt).ToArray() : applications);
                 }))
             .RequireAuthorization(ReadPolicy);
 
         group.MapPost(ApplicationDeploymentApiRoutes.ApplicationsPattern,
             (CreateApplicationRequest request, HttpContext http, ApplicationDeploymentManager manager,
                 ApplicationDeploymentDefinitionMutationStore mutations, CancellationToken ct) =>
-                HandleAsync(async () => Results.Ok(await mutations.ExecuteAsync(Actor(http.User), Key(http), "create",
-                    RequestReference(request), () => manager.CreateAsync(request, Actor(http.User), ct), manager.ReadReceipt))))
+                HandleAsync(async () =>
+                {
+                    var receipt = await mutations.ExecuteAsync(Actor(http.User), Key(http), "create", RequestReference(request),
+                        () => RequireControlAsync(http), () => manager.CreateAsync(request, Actor(http.User), ct), ct);
+                    await RequireControlAsync(http);
+                    return Results.Ok(manager.ReadReceipt(receipt));
+                }))
             .RequireAuthorization(ManagePolicy);
 
         group.MapGet(ApplicationDeploymentApiRoutes.ApplicationPattern,
@@ -130,7 +134,7 @@ public static class ApplicationDeploymentEndpoints
                 HandleAsync(async () =>
                 {
                     var snapshot = await manager.SnapshotAsync(applicationId, ct);
-                    return Results.Ok(await CanRevealAsync(http) ? snapshot with
+                    return Results.Ok(await CanManageAsync(http) ? snapshot with
                     {
                         Application = manager.ReadReceipt(snapshot.Application),
                         Revisions = [.. snapshot.Revisions.Select(manager.ReadRevisionValues)]
@@ -141,8 +145,14 @@ public static class ApplicationDeploymentEndpoints
         group.MapPut(ApplicationDeploymentApiRoutes.ApplicationPattern,
             (Guid applicationId, UpdateApplicationRequest request, HttpContext http, ApplicationDeploymentManager manager,
                 ApplicationDeploymentDefinitionMutationStore mutations, CancellationToken ct) =>
-                HandleAsync(async () => Results.Ok(await mutations.ExecuteAsync(Actor(http.User), Key(http), "update",
-                    RequestReference(new { applicationId, request }), () => manager.UpdateAsync(applicationId, request, ct), manager.ReadReceipt))))
+                HandleAsync(async () =>
+                {
+                    var receipt = await mutations.ExecuteAsync(Actor(http.User), Key(http), "update",
+                        RequestReference(new { applicationId, request }), () => RequireControlAsync(http),
+                        () => manager.UpdateAsync(applicationId, request, ct), ct);
+                    await RequireControlAsync(http);
+                    return Results.Ok(manager.ReadReceipt(receipt));
+                }))
             .RequireAuthorization(ManagePolicy);
 
         group.MapGet(ApplicationDeploymentApiRoutes.RevisionsPattern,
@@ -150,7 +160,7 @@ public static class ApplicationDeploymentEndpoints
                 HandleAsync(async () =>
                 {
                     var revisions = manager.Revisions(applicationId);
-                    return Results.Ok(await CanRevealAsync(http) ? revisions.Select(manager.ReadRevisionValues).ToArray() : revisions);
+                    return Results.Ok(await CanManageAsync(http) ? revisions.Select(manager.ReadRevisionValues).ToArray() : revisions);
                 }))
             .RequireAuthorization(ReadPolicy);
 
@@ -367,11 +377,18 @@ public static class ApplicationDeploymentEndpoints
 
     // Check current control after any slow Engine inspection. A stale controller token can
     // retain read access, but must not cause a secret to be unprotected.
-    private static async Task<bool> CanRevealAsync(HttpContext http)
+    private static async Task<bool> CanManageAsync(HttpContext http)
     {
         http.Response.Headers.CacheControl = "no-store";
         var authorization = http.RequestServices.GetRequiredService<IAuthorizationService>();
         return (await authorization.AuthorizeAsync(http.User, http, ManagePolicy)).Succeeded;
+    }
+
+    internal static async Task RequireControlAsync(HttpContext http)
+    {
+        if (!await CanManageAsync(http))
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.PermissionDenied, 403);
+        http.RequestAborted.ThrowIfCancellationRequested();
     }
 
     private static IResult Accepted(DeploymentOperationDto operation) =>

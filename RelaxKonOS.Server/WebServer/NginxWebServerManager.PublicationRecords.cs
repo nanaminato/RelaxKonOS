@@ -13,7 +13,7 @@ internal sealed partial class NginxWebServerManager
 
     // Hold the same gate as site publication until the application catalog has committed.
     internal async Task<bool> WithDeploymentSiteAsync(string instanceId, string siteId, string domains, int port,
-        Action<string> accept, CancellationToken ct)
+        Func<string, Task> accept, CancellationToken ct)
     {
         await IntegrationGate.WaitAsync(ct);
         try
@@ -43,7 +43,7 @@ internal sealed partial class NginxWebServerManager
                 return false;
             }
             ct.ThrowIfCancellationRequested();
-            accept(revision);
+            await accept(revision);
             return true;
         }
         finally { IntegrationGate.Release(); }

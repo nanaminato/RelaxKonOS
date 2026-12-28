@@ -33,12 +33,16 @@ internal sealed class ApplicationDeploymentDefinitionMutationStore
         catch { _unavailable = true; }
     }
 
-    public async Task<T> ExecuteAsync<T>(string actor, string key, string kind, string requestReference, Func<Task<T>> action, Func<T, T> readReceipt)
+    public async Task<T> ExecuteAsync<T>(string actor, string key, string kind, string requestReference,
+        Func<Task> requireControl, Func<Task<T>> action, CancellationToken ct)
     {
         ValidateKey(key);
-        await _gate.WaitAsync();
+        await _gate.WaitAsync(ct);
         try
         {
+            // Another device may have taken control while this request waited behind a slow restore.
+            await requireControl();
+            ct.ThrowIfCancellationRequested();
             EnsureAvailable();
             var actorReference = ApplicationDeploymentValidation.Reference(actor);
             var keyReference = ApplicationDeploymentValidation.Reference(actorReference + "\n" + key);
@@ -47,8 +51,8 @@ internal sealed class ApplicationDeploymentDefinitionMutationStore
             {
                 if (existing.ActorReference != actorReference || existing.Kind != kind || existing.RequestReference != requestReference)
                     throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.IdempotencyConflict);
-                return readReceipt(JsonSerializer.Deserialize<T>(existing.Response, Json)
-                    ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.StoreUnavailable, 503));
+                return JsonSerializer.Deserialize<T>(existing.Response, Json)
+                    ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.StoreUnavailable, 503);
             }
 
             var response = await action();

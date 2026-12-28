@@ -235,7 +235,7 @@ internal sealed class ApplicationDeploymentManager(
     {
         var view = await observation.ObserveAsync(application, cancellationToken);
         var current = application.CurrentRevisionId is { } id ? catalog.FindRevision(id) : null;
-        return ApplicationDeploymentMapper.Describe(application, current, view.Container, view.EngineAvailable, view.Owned, secrets);
+        return ApplicationDeploymentMapper.Describe(application, current, view.Container, view.EngineAvailable, view.Owned, secrets: null);
     }
 
     private static ApplicationVolumeRecord[] Volumes(IReadOnlyList<ApplicationVolumeDto>? volumes) => volumes is null
