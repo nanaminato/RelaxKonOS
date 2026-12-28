@@ -1,0 +1,1 @@
+PASS desktop runtime initialised and rejected missing fixture identity
