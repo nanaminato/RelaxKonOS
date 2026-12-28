@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
 using RelaxKonOS.Protocol.ProcessGuardian;
 using static RelaxKonOS.Guardian.Agent.WorkloadJournal;
 
@@ -31,6 +32,12 @@ internal sealed class WorkloadHost(Reservation ticket)
 
     private static string LockPath(string root, string run) => Path.Combine(root, ".run-" + run);
 
+    internal static bool HasRunFile(string root, string run)
+    {
+        try { File.GetAttributes(LockPath(root, run)); return true; }
+        catch (FileNotFoundException) { return false; }
+    }
+
     internal static bool IsHeld(string root, string run)
     {
         try
@@ -49,8 +56,10 @@ internal sealed class WorkloadHost(Reservation ticket)
             var ticket = await JsonSerializer.DeserializeAsync<Reservation>(Console.OpenStandardInput());
             if (ticket == null || !Guid.TryParseExact(ticket.Run, "N", out _)) return;
             var path = LockPath(ticket.Root, ticket.Run);
-            using var handle = File.Open(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
-            await new WorkloadHost(ticket).SuperviseAsync(handle);
+            using var db = Open(ticket.Root);
+            using var handle = Claim(db, ticket, path);
+            if (handle == null) return;
+            await new WorkloadHost(ticket).SuperviseAsync(db, handle);
             handle.Dispose();
             File.Delete(path);
         }
@@ -61,21 +70,26 @@ internal sealed class WorkloadHost(Reservation ticket)
         }
     }
 
-    private async Task SuperviseAsync(FileStream handle)
+    // Never create the run file for a cancelled ticket. The controller
+    // checks for this file under the same SQLite write lock before revoking.
+    private static FileStream? Claim(SqliteConnection db, Reservation ticket, string path)
+    {
+        using var tx = db.BeginTransaction(deferred: false);
+        using var cmd = db.CreateCommand();
+        cmd.Transaction = tx;
+        if (!TryClaim(cmd, ticket)) return null;
+        var handle = File.Open(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+        try { tx.Commit(); return handle; }
+        catch { handle.Dispose(); throw; }
+    }
+
+    private async Task SuperviseAsync(SqliteConnection db, FileStream handle)
     {
         using var shutdown = new CancellationTokenSource();
         using var signal = OperatingSystem.IsLinux() ? PosixSignalRegistration.Create(
             PosixSignal.SIGTERM, context => { context.Cancel = true; shutdown.Cancel(); }) : null;
-        using var db = Open(ticket.Root);
         using var cmd = db.CreateCommand();
-        cmd.CommandText = """
-            UPDATE runs SET state='starting' WHERE run=$run AND intent=$intent AND state='pending'
-                AND EXISTS (SELECT 1 FROM supervisor WHERE executor=$executor)
-            """;
         cmd.Parameters.AddWithValue("$run", ticket.Run);
-        cmd.Parameters.AddWithValue("$intent", Proof(ticket.Key, "intent:" + ticket.Boot));
-        cmd.Parameters.AddWithValue("$executor", ticket.Controller);
-        if (cmd.ExecuteNonQuery() != 1) return;
 
         var definition = ticket.Definition;
         Process? child = null;

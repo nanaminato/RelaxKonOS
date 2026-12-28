@@ -12,7 +12,7 @@ namespace RelaxKonOS.Guardian.Agent;
 // boundary only once, in a write transaction shared with controller takeover.
 internal sealed partial class WorkloadJournal(GuardianAgentOptions options, GuardianControllerLease lease)
 {
-    internal sealed record Reservation(string Boot, string Root, string Run, string Controller, ProcessDefinitionDto Definition, byte[] Key);
+    internal sealed record Reservation(string Boot, string Root, string Run, string Controller, ProcessDefinitionDto Definition, byte[] Key, int Restarts);
     internal sealed record Snapshot(string Run, string State, int? Pid, int? Exit, bool Stop, int Restarts,
         GuardianLogEntryDto[]? Logs);
 
@@ -154,12 +154,9 @@ internal sealed partial class WorkloadJournal(GuardianAgentOptions options, Guar
 
         public Task<bool> VerifyLastBatchCompletedAsync(Guid id, string executor, CancellationToken ct)
         {
-            // A pending worker has not obtained launch authority. Revoke its ticket
-            // atomically. Starting and running tickets are never issued a second time.
-            cmd.CommandText = "DELETE FROM runs WHERE state='pending'";
-            cmd.ExecuteNonQuery();
             var boot = BootId();
-            cmd.CommandText = "SELECT workload,run,intent,boot FROM runs";
+            var pending = new List<Reservation>();
+            cmd.CommandText = "SELECT workload,run,intent,boot,state,restarts FROM runs";
             var expired = new List<string>();
             using var row = cmd.ExecuteReader();
             while (row.Read())
@@ -171,12 +168,25 @@ internal sealed partial class WorkloadJournal(GuardianAgentOptions options, Guar
                         Proof(journal.Key(row.GetString(1), definition), "intent:" + row.GetString(3)))) return Task.FromResult(false);
                 if (!Guid.TryParseExact(row.GetString(3), "N", out var prior) || prior == Guid.Empty)
                     return Task.FromResult(false);
-                if (boot == prior) continue;
                 var run = row.GetString(1);
+                if (row.GetString(4) == "pending")
+                {
+                    if (row[5] is not long count || count is < 0 or > int.MaxValue) return Task.FromResult(false);
+                    pending.Add(journal.Ticket(row.GetString(3), run, from, definition, (int)count));
+                    continue;
+                }
+                if (boot == prior) continue;
                 if (journal.HolderActive(run)) return Task.FromResult(false);
                 expired.Add(run);
             }
             row.Close();
+            foreach (var ticket in pending)
+            {
+                ct.ThrowIfCancellationRequested();
+                using var revoke = cmd.Connection!.CreateCommand();
+                revoke.Transaction = cmd.Transaction;
+                if (!Revoke(revoke, ticket)) return Task.FromResult(false);
+            }
             // Only a verified change of OS boot can retire an unacknowledged launch.
             foreach (var run in expired)
             {
@@ -230,23 +240,57 @@ internal sealed partial class WorkloadJournal(GuardianAgentOptions options, Guar
         return result;
     }
 
+    private Reservation Ticket(string boot, string run, string controller, ProcessDefinitionDto definition, int restarts)
+        => new(boot, options.DataDirectory, run, controller, definition, Key(run, definition), restarts);
+
+    // Only an unused ticket carries the pending proof. Claim and revocation
+    // compete for exactly the same row, including its issuing controller.
+    private const string PendingMatch = """
+        workload=$id AND run=$run AND state='pending' AND boot=$boot AND restarts=$restarts
+        AND intent=$intent AND proof=$pending AND stop=0 AND pid IS NULL AND exit_code IS NULL
+        AND observed IS NULL AND logs IS NULL
+        AND EXISTS (SELECT 1 FROM supervisor WHERE singleton=1 AND executor=$executor)
+        """;
+
+    private static void BindTicket(SqliteCommand cmd, Reservation ticket)
+    {
+        cmd.Parameters.AddWithValue("$id", ticket.Definition.Id);
+        cmd.Parameters.AddWithValue("$run", ticket.Run);
+        cmd.Parameters.AddWithValue("$boot", ticket.Boot);
+        cmd.Parameters.AddWithValue("$restarts", ticket.Restarts);
+        cmd.Parameters.AddWithValue("$executor", ticket.Controller);
+        cmd.Parameters.AddWithValue("$intent", Proof(ticket.Key, "intent:" + ticket.Boot));
+        cmd.Parameters.AddWithValue("$pending", Proof(ticket.Key,
+            FormattableString.Invariant($"pending:{ticket.Boot}:{ticket.Controller}:{ticket.Restarts}")));
+    }
+
     internal Reservation Reserve(ProcessDefinitionDto definition, int restarts) => Owned(cmd =>
     {
-        var run = Guid.NewGuid().ToString("N");
-        var key = Key(run, definition);
+        var ticket = Ticket(BootId().ToString("N"), Guid.NewGuid().ToString("N"), _controller, definition, restarts);
+        BindTicket(cmd, ticket);
         cmd.CommandText = """
-            INSERT INTO runs(workload,run,intent,state,restarts,boot) VALUES($id,$run,$intent,'pending',$restarts,$boot)
+            INSERT INTO runs(workload,run,intent,state,restarts,boot,proof)
+            VALUES($id,$run,$intent,'pending',$restarts,$boot,$pending)
             """;
-        cmd.Parameters.AddWithValue("$id", definition.Id);
-        cmd.Parameters.AddWithValue("$run", run);
-        var boot = BootId().ToString("N");
-        cmd.Parameters.AddWithValue("$boot", boot);
-        cmd.Parameters.AddWithValue("$intent", Proof(key, "intent:" + boot));
-        cmd.Parameters.AddWithValue("$restarts", restarts);
         cmd.ExecuteNonQuery();
-        return new Reservation(boot, options.DataDirectory, run, _controller, definition, key);
+        return ticket;
     });
 
+    internal static bool TryClaim(SqliteCommand cmd, Reservation ticket)
+    {
+        if (ticket.Boot != BootId().ToString("N")) return false;
+        BindTicket(cmd, ticket);
+        cmd.CommandText = "UPDATE runs SET state='starting',proof=NULL WHERE " + PendingMatch;
+        return cmd.ExecuteNonQuery() == 1;
+    }
+
+    private static bool Revoke(SqliteCommand cmd, Reservation ticket)
+    {
+        if (WorkloadHost.HasRunFile(ticket.Root, ticket.Run)) return false;
+        BindTicket(cmd, ticket);
+        cmd.CommandText = "DELETE FROM runs WHERE " + PendingMatch;
+        return cmd.ExecuteNonQuery() == 1;
+    }
 
     internal Snapshot? Read(ProcessDefinitionDto definition, bool includeLogs = false) => Owned<Snapshot?>(cmd =>
     {
@@ -277,12 +321,13 @@ internal sealed partial class WorkloadJournal(GuardianAgentOptions options, Guar
             row.IsDBNull(9) ? null : DecryptLogs(key, (byte[])row[9]));
     });
 
-    internal bool RequestStop(string run) => Owned(cmd =>
+    internal bool RequestStop(string run, ProcessDefinitionDto definition, int restarts) => Owned(cmd =>
     {
+        if (Revoke(cmd, Ticket(BootId().ToString("N"), run, _controller, definition, restarts))) return true;
+        cmd.Parameters.Clear();
         cmd.Parameters.AddWithValue("$run", run);
-        cmd.CommandText = "DELETE FROM runs WHERE run=$run AND state='pending'";
-        if (cmd.ExecuteNonQuery() == 1) return true;
-        cmd.CommandText = "UPDATE runs SET stop=1 WHERE run=$run AND state IN ('starting','running')";
+        cmd.Parameters.AddWithValue("$id", definition.Id);
+        cmd.CommandText = "UPDATE runs SET stop=1 WHERE workload=$id AND run=$run AND state IN ('starting','running')";
         cmd.ExecuteNonQuery();
         return false;
     });

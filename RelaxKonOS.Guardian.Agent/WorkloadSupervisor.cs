@@ -275,7 +275,7 @@ internal sealed partial class WorkloadSupervisor
         catch (Exception ex) when (WorkloadJournal.Failed(ex) || ex is InvalidOperationException)
         {
             MarkUnverified(workload);
-            if (_journal.RequestStop(ticket.Run))
+            if (_journal.RequestStop(ticket.Run, ticket.Definition, ticket.Restarts))
             {
                 workload.Run = null;
                 workload.LastProblemCode = "guardian.run_as_launch_failed";
@@ -354,7 +354,7 @@ internal sealed partial class WorkloadSupervisor
         workload.RestartAfter = null;
         if (workload.Run is { } run)
         {
-            if (!_journal.RequestStop(run))
+            if (!_journal.RequestStop(run, workload.Definition, workload.RestartCount))
             {
                 var deadline = Environment.TickCount64 + workload.Definition.StopTimeoutSeconds * 1000L + 3000;
                 do

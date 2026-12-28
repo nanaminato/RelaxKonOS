@@ -237,11 +237,33 @@ public static class GuardianReadChecks
             };
             byte[] Duplicates(string second) => JsonSerializer.SerializeToUtf8Bytes(
                 new[] { duplicate, duplicate with { Id = second, Name = "Conflicting workload" } }, RelaxKonOsJsonOptions.Default);
+            // Recreate the failure window between authorization and Process.Start
+            // in a separate journal, then start the real Agent with boot enabled.
+            var journalPath = Path.Combine(root.FullName, "workload-runs.db");
+            File.Move(journalPath, journalPath + ".original");
+            var journalOptions = new GuardianRuntime.GuardianAgentOptions(pipe, secret, root.FullName,
+                !OperatingSystem.IsWindows(), new GuardianRuntime.ProtectedServerMonitorOptions());
+            using var owner = File.Open(Path.Combine(root.FullName, ".owner.lock"), FileMode.OpenOrCreate,
+                FileAccess.ReadWrite, FileShare.None);
+            var journal = new GuardianRuntime.WorkloadJournal(journalOptions, new(owner));
+            await journal.TakeOverAsync(new Dictionary<string, ProcessDefinitionDto>(), CancellationToken.None);
+            var unused = journal.Reserve(definition, 0);
+            var consumed = journal.Reserve(duplicate, 0);
+            using (var db = GuardianRuntime.WorkloadJournal.Open(root.FullName))
+            using (var cmd = db.CreateCommand())
+            {
+                if (!GuardianRuntime.WorkloadJournal.TryClaim(cmd, consumed)) throw new InvalidOperationException();
+                cmd.CommandText = "UPDATE runs SET state='pending' WHERE run=$run AND state='starting' AND proof IS NULL";
+                if (cmd.ExecuteNonQuery() != 1) throw new InvalidOperationException("Launch proof was not consumed.");
+            }
+            owner.Dispose();
             foreach (var (conflicting, problem) in new[]
             {
                 (Duplicates(duplicate.Id), "guardian.definition_conflict"),
                 (Duplicates(workloadKey.ToString("N")), "guardian.definition_conflict"),
-                ("[{"u8.ToArray(), "guardian.definitions_unavailable")
+                ("[{"u8.ToArray(), "guardian.definitions_unavailable"),
+                (JsonSerializer.SerializeToUtf8Bytes(new[] { definition, duplicate }, RelaxKonOsJsonOptions.Default),
+                    "guardian.workload_ledger_unavailable")
             })
             {
                 await File.WriteAllBytesAsync(snapshot, conflicting);
@@ -280,6 +302,20 @@ public static class GuardianReadChecks
                     await ambiguous.WaitForExitAsync();
                 }
             }
+            using (var db = GuardianRuntime.WorkloadJournal.Open(root.FullName))
+            using (var cmd = db.CreateCommand())
+            {
+                cmd.CommandText = """
+                    SELECT count(*) FROM runs,supervisor WHERE state='pending' AND executor=$issuer AND generation=1
+                    AND ((run=$unused AND proof IS NOT NULL) OR (run=$consumed AND proof IS NULL))
+                    """;
+                cmd.Parameters.AddWithValue("$issuer", unused.Controller);
+                cmd.Parameters.AddWithValue("$unused", unused.Run);
+                cmd.Parameters.AddWithValue("$consumed", consumed.Run);
+                if ((long)cmd.ExecuteScalar()! != 2) throw new InvalidOperationException("Partial launch revocation.");
+            }
+            Console.WriteLine("PASS consumed authorization reverted to pending blocks Agent boot launches and writes, preserving both runs and original controller.");
+            File.Move(journalPath + ".original", journalPath, overwrite: true);
             await File.WriteAllBytesAsync(snapshot, original);
             Console.WriteLine("PASS malformed snapshots, duplicate and equivalent workload IDs block boot and writes, preserving definitions and script receipts.");
 
@@ -478,7 +514,7 @@ public static class GuardianReadChecks
                 Check(next.Read(receipt) == null, "Pending launch permission is revoked on takeover");
                 try
                 {
-                    first.RequestStop(pending.Run);
+                    first.RequestStop(pending.Run, receipt, 0);
                     throw new InvalidOperationException("Obsolete controller still has authority.");
                 }
                 catch (InvalidDataException) { Check(true, "Obsolete controller cannot send a stop"); }
@@ -490,7 +526,7 @@ public static class GuardianReadChecks
                 {
                     using var db = GuardianRuntime.WorkloadJournal.Open(root);
                     using var mark = db.CreateCommand();
-                    mark.CommandText = "UPDATE runs SET state='starting',boot=$boot,intent=$proof WHERE run=$run";
+                    mark.CommandText = "UPDATE runs SET state='starting',proof=NULL,boot=$boot,intent=$proof WHERE run=$run";
                     mark.Parameters.AddWithValue("$run", interrupted.Run);
                     mark.Parameters.AddWithValue("$boot", otherBoot);
                     mark.Parameters.AddWithValue("$proof", proof);
@@ -514,14 +550,44 @@ public static class GuardianReadChecks
                 next = new GuardianRuntime.WorkloadJournal(options, lease);
                 await next.TakeOverAsync(definitions, ct);
                 Check(next.Read(receipt) == null, "Verified different boot with no holder retires an interrupted launch");
-                var live = next.Reserve(receipt, 1);
-                using (var db = GuardianRuntime.WorkloadJournal.Open(root))
-                using (var mark = db.CreateCommand())
+                bool Claim(GuardianRuntime.WorkloadJournal.Reservation ticket)
                 {
-                    mark.CommandText = "UPDATE runs SET state='starting' WHERE run=$run";
-                    mark.Parameters.AddWithValue("$run", live.Run);
-                    Check(mark.ExecuteNonQuery() == 1, "Prepared an interrupted launch after authorization");
+                    using var db = GuardianRuntime.WorkloadJournal.Open(root);
+                    using var cmd = db.CreateCommand();
+                    return GuardianRuntime.WorkloadJournal.TryClaim(cmd, ticket);
                 }
+                var cancelled = next.Reserve(receipt, 2);
+                var runFile = Path.Combine(root, ".run-" + cancelled.Run);
+                File.WriteAllBytes(runFile, []);
+                await ExpectRefusal("A retained run file contradicts even a valid pending ticket");
+                Check(!next.RequestStop(cancelled.Run, receipt, 2), "Contradictory run file blocks cancellation");
+                File.Delete(runFile);
+                Check(!next.RequestStop(cancelled.Run, receipt, 1) && next.RequestStop(cancelled.Run, receipt, 2) &&
+                    !Claim(cancelled), "Only the matching pending reservation can be revoked and it cannot launch later");
+
+                var live = next.Reserve(receipt, 1);
+                void ChangeRow(string fields)
+                {
+                    using var db = GuardianRuntime.WorkloadJournal.Open(root);
+                    using var mark = db.CreateCommand();
+                    mark.CommandText = $"UPDATE runs SET {fields} WHERE run=$run";
+                    mark.Parameters.AddWithValue("$run", live.Run);
+                    Check(mark.ExecuteNonQuery() == 1, "Prepared inconsistent reservation");
+                }
+                ChangeRow("restarts=2");
+                await ExpectRefusal("A changed restart count cannot be revoked on takeover");
+                Check(!Claim(live with { Restarts = 2 }), "Restart count is authenticated");
+                ChangeRow("restarts=1,pid=42");
+                await ExpectRefusal("A pending row with a PID blocks takeover");
+                Check(!Claim(live), "Residual process evidence blocks launch");
+                ChangeRow("pid=NULL");
+                Check(Claim(live) && !Claim(live), "Launch permission can be consumed only once");
+                ChangeRow("state='pending'");
+                Check(!Claim(live) && !next.RequestStop(live.Run, receipt, 1),
+                    "Reverting the state alone cannot reissue or revoke a consumed ticket");
+                await ExpectRefusal("Unverified pending launch blocks controller transfer");
+                Check(next.Read(receipt)?.Run == live.Run, "Rejected transfer preserves the run and executor");
+                ChangeRow("state='starting'");
                 var changed = new GuardianRuntime.WorkloadJournal(options, lease);
                 try
                 {
