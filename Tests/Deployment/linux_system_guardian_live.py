@@ -1334,6 +1334,30 @@ if [[ $# == 3 && $1 == -rf && $2 == -- && $3 == /opt/relaxkonos ]]; then
         printf ' ' >> state.json
         exit 0
     fi
+    if [[ $RK_TEST_CHANGE == sqlite ]]; then
+        /usr/bin/python3 -I - <<'PY'
+from pathlib import Path
+import hashlib, sqlite3
+main = Path('/var/lib/relaxkonos/server/relaxkonos.db')
+def evidence():
+    files = [Path(str(main) + suffix) for suffix in ('', '-wal', '-shm', '-journal')]
+    return {p: (p.stat().st_dev, p.stat().st_ino, p.stat().st_size) for p in files if p.exists()}
+before = evidence()
+original = hashlib.sha256(main.read_bytes()).digest()
+db = sqlite3.connect(main.as_uri()+'?mode=rw', uri=True)
+try:
+    db.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
+    version, = db.execute('PRAGMA user_version').fetchone()
+    db.execute(f'PRAGMA user_version={version ^ 1}')
+    db.commit()
+    assert db.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone()[0] == 0
+finally:
+    db.close()
+assert before == evidence() and hashlib.sha256(main.read_bytes()).digest() != original
+Path('/opt/late-transaction/sqlite-version').write_text(str(version))
+PY
+        exit 0
+    fi
     [[ $RK_TEST_CHANGE == operation ]]
     /usr/bin/python3 -I - <<'PY'
 import sqlite3
@@ -1345,7 +1369,7 @@ else
 fi
 """)
 (hook/'rm').chmod(0o700)
-for change in ('operation', 'directory', 'content'):
+for change in ('operation', 'directory', 'content', 'sqlite'):
     result = subprocess.run(['bash',bundle/'deployment/bootstrap/uninstall-relaxkonos.sh',
                              '--expected-installation-id', identity, '--non-interactive', '--remove-data'],
                             env=dict(os.environ,PATH=str(hook)+':'+os.environ['PATH'],RK_TEST_CHANGE=change),
@@ -1373,6 +1397,13 @@ for change in ('operation', 'directory', 'content'):
             assert isinstance(json.loads(updated), dict) and updated.endswith(b' ')
             assert hashlib.sha256(updated[:-1]).hexdigest() == (hook/'sha').read_text().split()[0]
             f.truncate(len(updated)-1)
+    elif change == 'sqlite':
+        version = int((hook/'sqlite-version').read_text())
+        with sqlite3.connect((data/'server/relaxkonos.db').as_uri()+'?mode=rw',uri=True) as db:
+            assert db.execute('PRAGMA user_version').fetchone() == (version ^ 1,)
+            assert db.execute('PRAGMA quick_check').fetchone() == ('ok',)
+            db.execute(f'PRAGMA user_version={version}')
+        db.close()
     else:
         with sqlite3.connect('file:/var/lib/relaxkonos/server/relaxkonos.db?mode=rw',uri=True) as db:
             assert db.execute("DELETE FROM docker_container_operations WHERE operation_id='late-test' AND pending=1").rowcount == 1
