@@ -131,33 +131,31 @@ internal sealed class ApplicationDeploymentManager(
         if (!Enum.IsDefined(request.SourceKind))
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 400);
 
+        cancellationToken.ThrowIfCancellationRequested();
         var identity = Guid.NewGuid();
-        var volumes = Volumes(request.Volumes);
-        var configuration = Configuration(identity, request.Configuration, allowExistingVersions: false);
-        var definition = Validate(identity, request.Name, request.WorkloadKind, request.ReadinessLevel, request.HealthCheckPath,
-            request.ContainerPort, request.HostPort, request.BindAddress, request.Limits, volumes, configuration, request.SiteId);
-
-        // The name conflict is decided before a secret version is written, and the secret store is
-        // rolled back if the catalog write still fails, so a rejected request leaves no residue.
-        if (catalog.FindByName(definition.Name) is not null)
-            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.NameConflict);
+        ApplicationRecord application;
         try
         {
+            var volumes = Volumes(request.Volumes);
+            var configuration = Configuration(identity, request.Configuration, allowExistingVersions: false);
+            var definition = Validate(identity, request.Name, request.WorkloadKind, request.ReadinessLevel, request.HealthCheckPath,
+                request.ContainerPort, request.HostPort, request.BindAddress, request.Limits, volumes, configuration, request.SiteId);
+            cancellationToken.ThrowIfCancellationRequested();
             var now = DateTimeOffset.UtcNow;
-            var application = new ApplicationRecord(identity, definition.Name,
+            application = new ApplicationRecord(identity, definition.Name,
                 ApplicationDeploymentValidation.Reference(actor), request.SourceKind, definition.WorkloadKind,
                 ApplicationDesiredState.Stopped, definition.ReadinessLevel, definition.HealthCheckPath,
                 definition.ContainerPort, definition.HostPort, definition.BindAddress, definition.Limits,
                 volumes, configuration, null, null, null, null, definition.SiteId, null, now, now, null,
                 catalogTemplate?.Id, catalogTemplate?.Version, catalogTemplate?.IsMultiService == true);
             catalog.Create(application);
-            return await DescribeOneAsync(application, cancellationToken);
         }
         catch
         {
             secrets.RemoveApplication(identity);
             throw;
         }
+        return await DescribeCommittedAsync(application, cancellationToken);
     }
 
     internal async Task PreflightCatalogInstallAsync(CreateApplicationRequest definition, CancellationToken cancellationToken,
@@ -175,6 +173,7 @@ internal sealed class ApplicationDeploymentManager(
     /// </summary>
     public async Task<ApplicationDto> UpdateAsync(Guid applicationId, UpdateApplicationRequest request, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var baseline = Require(applicationId);
         if (baseline.DesiredState == ApplicationDesiredState.Retained || baseline.ManagedCompose)
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.NotSupported, 409);
@@ -217,7 +216,7 @@ internal sealed class ApplicationDeploymentManager(
                 UpdatedAt = now > application.UpdatedAt ? now : application.UpdatedAt.AddTicks(1),
             };
         });
-        return await DescribeOneAsync(updated, cancellationToken);
+        return await DescribeCommittedAsync(updated, cancellationToken);
     }
 
     public CatalogApplicationUpdatePreviewDto CatalogUpdatePreview(Guid applicationId, string templateVersion)
@@ -231,9 +230,13 @@ internal sealed class ApplicationDeploymentManager(
     public ApplicationRecord Require(Guid applicationId) => catalog.Find(applicationId)
         ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ApplicationNotFound, 404);
 
-    private async Task<ApplicationDto> DescribeOneAsync(ApplicationRecord application, CancellationToken cancellationToken)
+    private async Task<ApplicationDto> DescribeCommittedAsync(ApplicationRecord application, CancellationToken cancellationToken)
     {
-        var view = await observation.ObserveAsync(application, cancellationToken);
+        // A disconnected caller may cancel observation, but the durable definition already owns
+        // its secret versions. Finish the receipt so a retry never rotates or creates again.
+        ApplicationContainerObservation.RuntimeView view;
+        try { view = await observation.ObserveAsync(application, cancellationToken); }
+        catch (OperationCanceledException) { view = new(null, false, false); }
         var current = application.CurrentRevisionId is { } id ? catalog.FindRevision(id) : null;
         return ApplicationDeploymentMapper.Describe(application, current, view.Container, view.EngineAvailable, view.Owned, secrets: null);
     }

@@ -323,6 +323,37 @@ internal static class DeploymentDefinitionChecks
         Check(retried.IsSuccessStatusCode && resultDto!.Id == prior!.Id && retried.Headers.CacheControl?.NoStore == true
             && resultDto.Configuration.Single().Value == "handoff-value", "The new controller must recover the exact committed receipt.");
         Console.WriteLine("PASS control handoff during inspection denies queued create and withholds committed response, then exact replay.");
+        var pendingDraft = draftCreate with { Name = "interrupted-app" };
+        var listingCancelled = new CancellationToken(canceled: true);
+        readEngine.OnList = () => Task.FromCanceled<IReadOnlyList<DockerContainerDto>>(listingCancelled);
+        http.DefaultRequestHeaders.Remove("Idempotency-Key"); http.DefaultRequestHeaders.Add("Idempotency-Key", "interrupted-create");
+        using var interrupted = await http.PostAsJsonAsync(ApplicationDeploymentApiRoutes.Applications, pendingDraft, RelaxKonOsJsonOptions.Default);
+        var interruptedRecord = catalog.FindByName(pendingDraft.Name)!;
+        Check(interruptedRecord is not null && secrets.Has(interruptedRecord.Id, "KEY", 1),
+            "Cancelled observation must never delete a committed application's secret.");
+        Check(interrupted.IsSuccessStatusCode, "Cancelled observation must not erase a committed create receipt.");
+        var interruptedDto = await interrupted.Content.ReadFromJsonAsync<ApplicationDto>(RelaxKonOsJsonOptions.Default);
+        Check(interruptedDto!.ActualState == ApplicationActualState.Unknown, "Cancelled observation cannot claim a running or stopped container.");
+        var edit = new UpdateApplicationRequest("interrupted-saved", pendingDraft.WorkloadKind, pendingDraft.ReadinessLevel,
+            interruptedDto.UpdatedAt, Configuration: [new("KEY", "saved-after-cancel", true)]);
+        var updateRoute = ApplicationDeploymentApiRoutes.Application(interruptedDto.Id);
+        http.DefaultRequestHeaders.Remove("Idempotency-Key"); http.DefaultRequestHeaders.Add("Idempotency-Key", "interrupted-update");
+        using var rotated = await http.PutAsJsonAsync(updateRoute, edit, RelaxKonOsJsonOptions.Default);
+        Check(rotated.IsSuccessStatusCode, "Cancelled observation must not erase a committed update receipt.");
+        readEngine.OnList = null;
+        using var savedAgain = await http.PutAsJsonAsync(updateRoute, edit, RelaxKonOsJsonOptions.Default);
+        var repeated = await savedAgain.Content.ReadFromJsonAsync<ApplicationDto>(RelaxKonOsJsonOptions.Default);
+        Check(savedAgain.IsSuccessStatusCode && repeated!.Configuration.Single() is { Value: "saved-after-cancel", SecretVersion: 2 }
+            && repeated.ActualState == ApplicationActualState.Unknown && !secrets.Has(interruptedDto.Id, "KEY", 3),
+            "Replaying an interrupted update must preserve its original secret version and observation.");
+        var secretPath = Path.Combine(root, options.RootDirectory, "secrets.json");
+        var beforeInvalid = File.ReadAllBytes(secretPath);
+        http.DefaultRequestHeaders.Remove("Idempotency-Key"); http.DefaultRequestHeaders.Add("Idempotency-Key", "invalid-create");
+        using var invalid = await http.PostAsJsonAsync(ApplicationDeploymentApiRoutes.Applications,
+            pendingDraft with { Name = "invalid-app", ContainerPort = 0 }, RelaxKonOsJsonOptions.Default);
+        Check(invalid.StatusCode == HttpStatusCode.BadRequest && beforeInvalid.SequenceEqual(File.ReadAllBytes(secretPath)),
+            "An invalid draft must leave no orphaned secret.");
+        Console.WriteLine("PASS cancelled observation keeps committed secrets and receipts, invalid creation cleans provisional entries.");
         await app.StopAsync();
         Console.WriteLine("BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.");
     }
