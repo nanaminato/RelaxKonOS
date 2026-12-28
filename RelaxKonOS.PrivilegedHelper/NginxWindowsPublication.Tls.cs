@@ -43,6 +43,8 @@ internal static partial class NginxWindowsPublication
                 }
                 files.Verify("fallback", leaves.ControlSha256, [policy.DefaultHost, policy.First, policy.Second], ct);
                 files.Verify("site", leaves.SiteSha256, [policy.First, policy.Second], ct);
+                if (leaves.AlternateSha256 is { } alternate)
+                    files.Verify("alternate", alternate, [policy.First, policy.Second], ct);
                 return files;
             }
             catch

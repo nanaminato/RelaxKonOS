@@ -62,7 +62,7 @@ internal static partial class NginxWindowsPublication
     private static async Task<bool> RunPinnedAsync(Grant grant, ReadOnlyMemory<byte> bytes,
         Func<bool>? beforeSignal, CancellationToken ct)
     {
-        grant.Policy.Inspect(bytes, ct, grant.TlsDirectory);
+        grant.Policy.Inspect(bytes, ct, grant.TlsDirectory, grant.Offer.NextSlot != null);
         using var materials = TlsFiles.Pin(grant, ct);
         VerifyPrivate(Recovery, true);
         var prefix = Path.Combine(Recovery, "validate-" + Guid.NewGuid().ToString("N"));

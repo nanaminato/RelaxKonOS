@@ -129,13 +129,42 @@ public static class NginxTlsFixture
         if ($preview.requiresReload -ne $Online -or !$preview.reviewId -or $preview.expectedRevision -cne $row.revision) { throw 'Unexpected review.' }
         return @{intent=$intent;reviewId=$preview.reviewId;operationId=[guid]::NewGuid().ToString('D')}
     }
-    function Assert-LiveRoutes([string]$ActiveHost, [int]$ActivePort) {
+    function New-CertificateReview([string]$Slot) {
+        $row = Read-Offer $true
+        $field = $row.certificate
+        $before = if ($Slot -eq 'alternate') { 'primary' } else { 'alternate' }
+        if ($field.value -cne $before -or !$field.fieldRef -or $field.isIncluded -or $field.isInherited -or
+            !($row.actions | Where-Object { $_.action -eq 'previewCertificate' -and $_.availability -eq 'allowed' })) {
+            throw 'Missing certificate offer.'
+        }
+        $patch = @{kind='certificate';fieldRef=$field.fieldRef;certificateSlot=$Slot}
+        $intent = @{kind='update';siteRef=$row.siteRef;expectedRevision=$row.revision;changes=@($patch)}
+        $patch.certificateSlot = 'C:/nginx/conf/tls/site.pem'
+        Invoke-FixtureRequest "$endpoint/preview" $intent 400
+        $patch.certificateSlot = $before
+        Invoke-FixtureRequest "$endpoint/preview" $intent 409
+        $patch.certificateSlot = $Slot
+        $patch.fieldRef = $row.listeners[0].fieldRef
+        Invoke-FixtureRequest "$endpoint/preview" $intent 409
+        $patch.fieldRef = $field.fieldRef
+        $preview = Invoke-FixtureRequest "$endpoint/preview" $intent
+        $difference = $preview.differences[0]
+        if (!$preview.requiresReload -or !$preview.reviewId -or $preview.expectedRevision -cne $row.revision -or
+            $preview.differences.Count -ne 1 -or $difference.field -cne 'Certificate' -or $difference.redacted -or
+            $difference.before -cne $before -or $difference.after -cne $Slot) { throw 'Unexpected certificate preview.' }
+        $wire = ConvertTo-Json -InputObject @($row,$preview) -Depth 12
+        if ($wire -match 'PRIVATE KEY|alternate\.key|site\.pem|conf/tls' -or
+            ($leaves.Values | Where-Object { $wire.Contains($_) })) { throw 'TLS material disclosed.' }
+        return @{intent=$intent;reviewId=$preview.reviewId;operationId=[guid]::NewGuid().ToString('D')}
+    }
+    function Assert-LiveRoutes([string]$ActiveHost, [int]$ActivePort, [string]$Slot='primary') {
         if ($running.HasExited -or [int](Get-Content -LiteralPath $pidFile) -ne $running.Id) { throw 'Master changed.' }
         foreach ($address in $rules.First,$rules.Second,$rules.DefaultHost) {
             foreach ($listen in $rules.Port,$rules.AlternatePort) {
                 $body = if ($address -eq $ActiveHost -and $listen -eq $ActivePort) { 'site' } else { 'fallback' }
                 if ($tlsMode) {
-                    $hash = if ($body -eq 'site') { $leaves.SiteSha256 } else { $leaves.ControlSha256 }
+                    $hash = if ($body -eq 'fallback') { $leaves.ControlSha256 }
+                            elseif ($Slot -eq 'alternate') { $leaves.AlternateSha256 } else { $leaves.SiteSha256 }
                     [NginxTlsFixture]::Check($address,$listen,$body,$hash)
                     continue
                 }
@@ -149,13 +178,13 @@ public static class NginxTlsFixture
         if ($workers.Count -ne 1 -or $workers[0].ExecutablePath -ne $exe) { throw 'Expected one direct worker.' }
         return $workers[0].ProcessId
     }
-    function Confirm-LiveEdit($Request, [string]$Expected, [string]$Domain, [int]$ExpectedPort) {
+    function Confirm-LiveEdit($Request, [string]$Expected, [string]$Domain, [int]$ExpectedPort, [string]$Slot='primary') {
         $old = Get-DirectWorker
         $result = Invoke-FixtureRequest $endpoint $Request
         if ($result.outcome -cne 'verified' -or $result.operationId -ne $Request.operationId -or !$result.switched -or
             !$result.validationPassed -or !$result.reloadConfirmed -or !$result.probePassed) { throw "Unexpected apply outcome $($result.outcome)" }
         $next = Get-DirectWorker
-        Assert-LiveRoutes $Domain $ExpectedPort
+        Assert-LiveRoutes $Domain $ExpectedPort $Slot
         $again = Invoke-FixtureRequest $endpoint $Request
         $read = Invoke-FixtureRequest "$native/operations/$($Request.operationId)"
         if ($old -eq $next -or (Get-DirectWorker) -ne $next -or ($result | ConvertTo-Json) -cne ($again | ConvertTo-Json) -or
@@ -449,7 +478,8 @@ public static class NginxTlsFixture
         if ($tlsMode) {
             $null = New-Item -ItemType Directory -Path $tlsDir
             Set-Acl -LiteralPath $tlsDir -AclObject $acl
-            $leaves = @{ ControlSha256=(New-FixtureLeaf 'fallback'); SiteSha256=(New-FixtureLeaf 'site') }
+            $leaves = @{ ControlSha256=(New-FixtureLeaf 'fallback'); SiteSha256=(New-FixtureLeaf 'site')
+                        AlternateSha256=(New-FixtureLeaf 'alternate') }
         }
         [IO.File]::WriteAllText($config, $original)
         $rights = (Get-Acl -LiteralPath $config).Sddl
@@ -482,6 +512,21 @@ public static class NginxTlsFixture
         }
         if ($tlsMode) {
             $null = Read-Offer $true
+            $backupPin = $leaves.AlternateSha256
+            try {
+                $leaves.AlternateSha256 = $null
+                [IO.File]::WriteAllText($reloadPolicy, ($markers | ConvertTo-Json -Compress))
+                $limited = Read-Offer $true
+                if ($limited.certificate -or $limited.actions.action -contains 'previewCertificate') {
+                    throw 'Unexpected certificate grant.'
+                }
+                $leaves.AlternateSha256 = $leaves.SiteSha256
+                [IO.File]::WriteAllText($reloadPolicy, ($markers | ConvertTo-Json -Compress))
+                $null = Read-Offer $false
+            } finally {
+                $leaves.AlternateSha256 = $backupPin
+                [IO.File]::WriteAllText($reloadPolicy, ($markers | ConvertTo-Json -Compress))
+            }
             $saved = $markers.Tls.SiteSha256
             try {
                 $markers.Tls.SiteSha256 = 'a' * 64
@@ -574,7 +619,30 @@ public static class NginxTlsFixture
             }
             Confirm-LiveEdit (New-Review $rules.Second) $renamed $rules.Second $rules.Port
             Confirm-LiveEdit (New-Review '' 18281) $move $rules.Second $rules.AlternatePort
-            if ($tlsMode) { Write-Output 'PASS TLS name and port edits, six SNI leaf fingerprints and bodies verified after each edit' }
+            if ($tlsMode) {
+                Write-Output 'PASS TLS name and port edits, six SNI leaf fingerprints and bodies verified after each edit'
+                $inactive = "$tlsDir\alternate.key"
+                $staleSlot = New-CertificateReview 'alternate'
+                $unchanged = Get-DirectWorker
+                [IO.File]::Move($inactive,"$inactive.saved")
+                try {
+                    [IO.File]::Copy("$tlsDir\site.key",$inactive)
+                    $null = Read-Offer $false
+                } finally {
+                    [IO.File]::Copy("$inactive.saved",$inactive,$true)
+                    [IO.File]::Delete("$inactive.saved")
+                }
+                Invoke-FixtureRequest $endpoint $staleSlot 403
+                if ((Get-DirectWorker) -ne $unchanged -or [IO.File]::ReadAllText($config) -cne $move) {
+                    throw 'Stale certificate review changed state.'
+                }
+                Assert-LiveRoutes $rules.Second $rules.AlternatePort
+                Write-Output 'PASS absent grant, duplicate pin, wrong slot, field, path and swapped inactive key denied without reload'
+                $rotated = $move.Replace('/tls/site.', '/tls/alternate.')
+                Confirm-LiveEdit (New-CertificateReview 'alternate') $rotated $rules.Second $rules.AlternatePort 'alternate'
+                Confirm-LiveEdit (New-CertificateReview 'primary') $move $rules.Second $rules.AlternatePort
+                Write-Output 'PASS primary to alternate to primary, six pinned SNI handshakes after each switch'
+            }
             return
         }
         Confirm-Edit (New-Review $rules.Second) $renamed

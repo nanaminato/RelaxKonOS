@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using RelaxKonOS.Server.WebServer.Native;
+using RelaxKonOS.Protocol.WebServers;
 
 namespace RelaxKonOS.PrivilegedHelper;
 
@@ -10,7 +11,17 @@ namespace RelaxKonOS.PrivilegedHelper;
 internal sealed record NginxStaticSitePolicy(string First, string Second, string DefaultHost, int Port, int? AlternatePort,
     string ExecutableSha256)
 {
-    internal sealed record Selection(string Name, int Port, string NextName, int? NextPort, string ControlRoot, string SiteRoot);
+    internal sealed record Selection(string Name, int Port, string NextName, int? NextPort, string ControlRoot,
+        string SiteRoot, string? Slot, string? NextSlot)
+    {
+        internal NginxCertificateSwitch Switch(string siteRef, string directory)
+        {
+            if (Slot == null || NextSlot == null) throw new UnauthorizedAccessException();
+            var before = directory + (Slot == "primary" ? "/site" : "/alternate");
+            var after = directory + (NextSlot == "primary" ? "/site" : "/alternate");
+            return new(siteRef, Slot, NextSlot, before + ".pem", before + ".key", after + ".pem", after + ".key");
+        }
+    }
 
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -33,23 +44,36 @@ internal sealed record NginxStaticSitePolicy(string First, string Second, string
     }
 
     // A separate admin-owned grant is required to probe and reload a live process.
-    internal sealed record Leaves(string ControlSha256, string SiteSha256);
+    internal sealed record Leaves(string ControlSha256, string SiteSha256, string? AlternateSha256);
     internal sealed record Probes(string ControlSha256, string SiteSha256, Leaves? Tls)
     {
-        internal NginxRouteCheck[] Checks(NginxStaticSitePolicy policy, Selection current, bool movePort)
+        internal NginxRouteCheck[] Checks(NginxStaticSitePolicy policy, Selection current, SiteFieldKind kind)
         {
-            if (movePort && current.NextPort == null) throw new InvalidDataException();
-            var nextName = movePort ? current.Name : current.NextName;
-            var nextPort = movePort ? current.NextPort!.Value : current.Port;
+            var nextName = current.Name;
+            var nextPort = current.Port;
+            var nextSlot = current.Slot;
+            switch (kind)
+            {
+                case SiteFieldKind.ListenPort: nextPort = current.NextPort ?? throw new InvalidDataException(); break;
+                case SiteFieldKind.ServerName: nextName = current.NextName; break;
+                case SiteFieldKind.Certificate when Tls?.AlternateSha256 != null && current.NextSlot != null:
+                    nextSlot = current.NextSlot;
+                    break;
+                default: throw new InvalidDataException();
+            }
+            NginxRouteMarker Target(string? slot) =>
+                new(200, SiteSha256, slot == "alternate" ? Tls?.AlternateSha256 : Tls?.SiteSha256);
             var control = new NginxRouteMarker(200, ControlSha256, Tls?.ControlSha256);
-            var site = new NginxRouteMarker(200, SiteSha256, Tls?.SiteSha256);
+            var site = Target(current.Slot);
+            var candidate = Target(nextSlot);
             int[] ports = policy.AlternatePort is int second ? [policy.Port, second] : [policy.Port];
             var checks = (from port in ports
                           from host in new[] { policy.DefaultHost, policy.First, policy.Second }
                           let before = host == current.Name && port == current.Port
                           let after = host == nextName && port == nextPort
                           select new NginxRouteCheck(host, port, "/relaxkonos-probe", false,
-                              !before && !after, before ? site : control, after ? site : control)).ToArray();
+                              !before && !after, before ? site : control, after ? candidate : control,
+                              CertificateOnly: before && after)).ToArray();
             if (!NginxRouteChecks.Valid(checks)) throw new InvalidDataException();
             return checks;
         }
@@ -63,12 +87,14 @@ internal sealed record NginxStaticSitePolicy(string First, string Second, string
         var probes = JsonSerializer.Deserialize<Probes>(data, Json) ?? throw new InvalidDataException();
         static bool Valid(string? digest) => digest is { Length: 64 } && digest.All(char.IsAsciiHexDigitLower);
         if (!Valid(probes.SiteSha256) || !Valid(probes.ControlSha256) || probes.SiteSha256 == probes.ControlSha256 ||
-            probes.Tls is { } tls && (!Valid(tls.ControlSha256) || !Valid(tls.SiteSha256)))
+            probes.Tls is { } tls && (!Valid(tls.ControlSha256) || !Valid(tls.SiteSha256) ||
+                tls.AlternateSha256 is { } alternate && (!Valid(alternate) || alternate == tls.SiteSha256 ||
+                    alternate == tls.ControlSha256)))
             throw new InvalidDataException();
         return probes;
     }
 
-    internal Selection Inspect(ReadOnlyMemory<byte> entry, CancellationToken ct, string? tlsDirectory = null)
+    internal Selection Inspect(ReadOnlyMemory<byte> entry, CancellationToken ct, string? tlsDirectory = null, bool allowAlternate = false)
     {
         var syntax = NginxSyntax.Parse(entry, ct);
         static bool Simple(NginxWord word) => word.IsLiteral && !word.Quoted;
@@ -80,6 +106,7 @@ internal sealed record NginxStaticSitePolicy(string First, string Second, string
             throw new InvalidDataException();
 
         static string Socket(int port) => "127.0.0.1:" + port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        string? current = null;
         (string Name, string[] Listeners, string Root) Site(NginxDirective site, string slot)
         {
             if (site.Name.Value != "server" || !Simple(site.Name) || site.Arguments.Count != 0 ||
@@ -94,11 +121,19 @@ internal sealed record NginxStaticSitePolicy(string First, string Second, string
             if (Values("root") is not [var root] || root.Length is 0 or > 64 ||
                 !root.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') ||
                 Values("server_name") is not [var name]) throw new InvalidDataException();
-            if (tlsDirectory != null && (root.Equals("conf", StringComparison.OrdinalIgnoreCase) ||
-                Values("ssl_certificate") is not [var chain] ||
-                Values("ssl_certificate_key") is not [var key] ||
-                chain != $"{tlsDirectory}/{slot}.pem" || key != $"{tlsDirectory}/{slot}.key"))
-                throw new InvalidDataException();
+            if (tlsDirectory != null)
+            {
+                if (root.Equals("conf", StringComparison.OrdinalIgnoreCase) ||
+                    Values("ssl_certificate") is not [var chain] || Values("ssl_certificate_key") is not [var key])
+                    throw new InvalidDataException();
+                if (slot == "site")
+                {
+                    if (allowAlternate && chain == $"{tlsDirectory}/alternate.pem") slot = "alternate";
+                    current = slot == "site" ? "primary" : "alternate";
+                }
+                if (chain != $"{tlsDirectory}/{slot}.pem" || key != $"{tlsDirectory}/{slot}.key")
+                    throw new InvalidDataException();
+            }
             return (name, Values("listen"), root);
         }
 
@@ -110,6 +145,7 @@ internal sealed record NginxStaticSitePolicy(string First, string Second, string
             selected.Name != First && selected.Name != Second) throw new InvalidDataException();
         return new(selected.Name, socket == Socket(Port) ? Port : AlternatePort!.Value,
             selected.Name == First ? Second : First, socket == Socket(Port) ? AlternatePort : Port,
-            fallback.Root, selected.Root);
+            fallback.Root, selected.Root, current,
+            !allowAlternate || current == null ? null : current == "primary" ? "alternate" : "primary");
     }
 }

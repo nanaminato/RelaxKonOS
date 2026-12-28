@@ -74,7 +74,7 @@ internal static partial class NginxWindowsPublication
             stamp = Hash(JsonSerializer.SerializeToUtf8Bytes(new { stamp, consent.PathStamp, Reload = Hash(consent.Bytes.Span) }));
         }
         var tlsDirectory = probes?.Tls == null ? null : Path.Combine(root, "conf", "tls").Replace('\\', '/');
-        var offer = policy.Inspect(original.Bytes, ct, tlsDirectory);
+        var offer = policy.Inspect(original.Bytes, ct, tlsDirectory, probes?.Tls?.AlternateSha256 != null);
         using var tls = probes?.Tls is { } leaves ? TlsFiles.OpenPairSet(tlsDirectory!, leaves, policy, offer, ct) : null;
         if (tls != null) stamp = NginxStaticSitePolicy.BindTls(stamp, tls.Stamp);
         return new(stamp, definition.Executable, policy, offer, original, candidate.IndependentMaster, probes,
@@ -82,18 +82,24 @@ internal static partial class NginxWindowsPublication
     }
 
     internal static async Task<WebServerSiteObservation> OfferAsync(NginxNativeInventory.WindowsCandidate candidate,
-        NginxGraph graph, WindowsManagedRuntimePolicy runtimes, WebServerSiteObservation view, CancellationToken ct)
+        NginxGraph graph, WindowsManagedRuntimePolicy runtimes, WebServerSiteObservation view, NginxSiteWriter writer, CancellationToken ct)
     {
         if (view.Revision == null || view.Items.Count != 2) return view;
         try
         {
             var grant = await AuthorizeAsync(candidate, graph, runtimes, ct);
-            if (grant.Probes is { } probes)
-            {
-                using var live = new Live(grant, probes.Checks(grant.Policy, grant.Offer, false), ct);
-            }
             var items = view.Items.ToArray();
             var actions = items[1].Actions.ToList();
+            if (grant.Probes is { } probes)
+            {
+                using var live = new Live(grant, probes.Checks(grant.Policy, grant.Offer, SiteFieldKind.ServerName), ct);
+                if (grant.Offer.NextSlot != null)
+                {
+                    var field = writer.CertificateRef(items[1].SiteRef, grant.Stamp + live.Generation);
+                    items[1] = items[1] with { Certificate = new(field, grant.Offer.Slot, false, false) };
+                    actions.Add(new("previewCertificate", ActionAvailability.Allowed, null));
+                }
+            }
             actions.Add(new("previewName", ActionAvailability.Allowed, null));
             if (grant.Offer.NextPort != null) actions.Add(new("previewPort", ActionAvailability.Allowed, null));
             items[1] = items[1] with { Actions = actions };
@@ -124,25 +130,30 @@ internal static partial class NginxWindowsPublication
             !(edit.Kind switch
             {
                 SiteFieldKind.ServerName => edit.FieldRef == target.Names.Single().FieldRef && edit.Name == grant.Offer.NextName,
+                SiteFieldKind.Certificate => grant.Offer.NextSlot != null && edit.CertificateSlot == grant.Offer.NextSlot,
                 SiteFieldKind.ListenPort => edit.FieldRef == target.Listeners.Single().FieldRef && edit.Port == grant.Offer.NextPort,
                 _ => false
             })) throw new UnauthorizedAccessException();
         var summary = ObservationSummary.Create(DateTimeOffset.UtcNow, [new("nginx.instances", ObservationSourceStatus.Succeeded, [])]);
         var coverage = NginxFileCoverage.Build(new(summary, [instance]), new Dictionary<string, NginxGraph>
             { [instance.Stamp] = graph }, instance, ct) ?? throw new InvalidOperationException();
-        var checks = grant.Probes?.Checks(grant.Policy, grant.Offer, edit.Kind == SiteFieldKind.ListenPort) ?? [];
+        var checks = grant.Probes?.Checks(grant.Policy, grant.Offer, edit.Kind) ?? [];
         using var live = grant.Master == null ? null : new Live(grant, checks, ct);
         var generation = live?.Generation;
         if (live != null && !await live.VerifyAsync(true, ct)) throw new InvalidOperationException();
         var permission = new NginxEditGrant(grant.Stamp + generation, coverage, live != null, checks,
             new Dictionary<string, NginxDirectoryBinding>(), _ => false, _ => false)
         {
-            VerifiedTlsRevision = grant.TlsStamp != null ? graph.Revision : null
+            VerifiedTlsRevision = grant.TlsStamp != null ? graph.Revision : null,
+            Certificate = edit.Kind == SiteFieldKind.Certificate
+                ? grant.Offer.Switch(target.SiteRef, grant.TlsDirectory!) : null
         };
         var plan = await new NginxPlanBuilder(writer, TimeProvider.System,
             HMACSHA256.HashData(key, "nginx.site.review.v1"u8))
             .PlanAsync(instance, configs, permission, intent, command.ReviewId, ct);
-        grant.Policy.Inspect(plan.Patch.Candidate, ct, grant.TlsDirectory);
+        var candidate = grant.Policy.Inspect(plan.Patch.Candidate, ct, grant.TlsDirectory, grant.Offer.NextSlot != null);
+        if (candidate.Slot != (edit.Kind == SiteFieldKind.Certificate ? grant.Offer.NextSlot : grant.Offer.Slot))
+            throw new InvalidOperationException();
         return new(grant, plan, configs, generation);
     }
 }

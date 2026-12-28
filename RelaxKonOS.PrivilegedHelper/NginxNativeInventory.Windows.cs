@@ -40,7 +40,7 @@ internal static partial class NginxNativeInventory
         if (!policy.NativeNginxPublication || before.Count != 1 || issues.Count != 0) return sample;
         var id = sample.Instances.Items.Single().InstanceRef;
         var projection = await NginxWindowsPublication.OfferAsync(before[0], graphs[before[0].Instance.Stamp],
-            policy, sample.Sites[id], ct);
+            policy, sample.Sites[id], new NginxSiteWriter(key, TimeProvider.System), ct);
         return sample with { Sites = new Dictionary<string, WebServerSiteObservation> { [id] = projection } };
     }
 

@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using RelaxKonOS.PrivilegedHelper;
+using RelaxKonOS.Protocol.WebServers;
 
 internal static partial class NginxNativeChecks
 {
@@ -49,7 +50,7 @@ internal static partial class NginxNativeChecks
         var grant = NginxStaticSitePolicy.ReadProbes(JsonSerializer.SerializeToUtf8Bytes(probes));
         foreach (var movePort in new[] { true, false })
         {
-            var checks = grant.Checks(parsed, selected, movePort);
+            var checks = grant.Checks(parsed, selected, movePort ? SiteFieldKind.ListenPort : SiteFieldKind.ServerName);
             var next = checks.Single(c => c.After.BodyHash == probes.SiteSha256);
             TestAssert.Assert(checks.Length == 6 && checks.Count(c => c.Control) == 4 &&
                 checks.All(c => !c.IPv6 && c.Path == "/relaxkonos-probe" && c.Before.Status == 200 && c.After.Status == 200) &&
@@ -70,7 +71,7 @@ internal static partial class NginxNativeChecks
             tls = tls.Replace($"root {slot};", $"root {slot}; ssl_certificate {directory}/{slot}.pem; " +
                 $"ssl_certificate_key {directory}/{slot}.key;");
         var secured = policy.Inspect(Encoding.UTF8.GetBytes(tls), default, directory);
-        var leaves = new NginxStaticSitePolicy.Leaves(new string('c', 64), new string('d', 64));
+        var leaves = new NginxStaticSitePolicy.Leaves(new string('c', 64), new string('d', 64), null);
         var bound = NginxStaticSitePolicy.BindTls(probes.SiteSha256, leaves.SiteSha256);
         TestAssert.Assert(bound.Length == 64 && bound == NginxStaticSitePolicy.BindTls(probes.SiteSha256, leaves.SiteSha256) &&
             bound != NginxStaticSitePolicy.BindTls(probes.ControlSha256, leaves.SiteSha256) &&
@@ -79,13 +80,50 @@ internal static partial class NginxNativeChecks
         var consent = NginxStaticSitePolicy.ReadProbes(JsonSerializer.SerializeToUtf8Bytes(probes with { Tls = leaves }));
         foreach (var move in new[] { true, false })
         {
-            var checks = consent.Checks(policy, secured, move);
+            var checks = consent.Checks(policy, secured, move ? SiteFieldKind.ListenPort : SiteFieldKind.ServerName);
             TestAssert.Assert(checks.Length == 6 && checks.All(c =>
                 c.Before.CertificateHash == (c.Before.BodyHash == probes.SiteSha256 ? leaves.SiteSha256 : leaves.ControlSha256) &&
                 c.After.CertificateHash == (c.After.BodyHash == probes.SiteSha256 ? leaves.SiteSha256 : leaves.ControlSha256)),
                 "An SNI check lost the leaf for its route.");
         }
-        foreach (var invalid in new[] { config, tls.Replace("8124 ssl", "8124"),
+        var rotation = consent with { Tls = leaves with { AlternateSha256 = new string('e', 64) } };
+        var alternate = tls.Replace("site.pem", "alternate.pem").Replace("site.key", "alternate.key");
+        foreach (var source in new[] { tls, alternate })
+        {
+            var active = parsed.Inspect(Encoding.UTF8.GetBytes(source), default, directory, true);
+            var pair = active.Switch("site", directory);
+            var primary = source == tls;
+            TestAssert.Assert(pair.Before == (primary ? "primary" : "alternate") &&
+                pair.After == (primary ? "alternate" : "primary") &&
+                source.Replace(pair.OriginalChain, pair.ReplacementChain).Replace(pair.OriginalKey, pair.ReplacementKey)
+                    == (primary ? alternate : tls), "Wrong chain/key pair selected.");
+            var matrix = rotation.Checks(policy, active, SiteFieldKind.Certificate);
+            var target = matrix.Single(c => c.CertificateOnly);
+            TestAssert.Assert(matrix.Length == 6 && matrix.Count(c => c.Control && c.Before == c.After) == 5 &&
+                target.Host == "one.test" && target.Port == 8123 && target.Before.BodyHash == target.After.BodyHash &&
+                target.Before.CertificateHash == (primary ? leaves.SiteSha256 : rotation.Tls.AlternateSha256) &&
+                target.After.CertificateHash == (primary ? rotation.Tls.AlternateSha256 : leaves.SiteSha256) &&
+                rotation.Checks(policy, active, SiteFieldKind.ListenPort).Single(c => c.After.BodyHash == probes.SiteSha256)
+                    .After == target.Before, "Wrong leaf during switch or subsequent port move.");
+        }
+        try { consent.Checks(policy, secured, SiteFieldKind.Certificate); throw new Exception("Missing alternate accepted."); }
+        catch (InvalidDataException) { }
+        foreach (var mixed in new[] { alternate.Replace("alternate.key", "site.key"), tls.Replace("site.key", "alternate.key"),
+            alternate.Replace("fallback.", "alternate.") })
+        {
+            try { parsed.Inspect(Encoding.UTF8.GetBytes(mixed), default, directory, true); }
+            catch (InvalidDataException) { continue; }
+            throw new Exception("Crossed TLS slots accepted.");
+        }
+        try
+        {
+            NginxStaticSitePolicy.ReadProbes(JsonSerializer.SerializeToUtf8Bytes(new { probes.SiteSha256, probes.ControlSha256,
+                Tls = new { leaves.SiteSha256, leaves.ControlSha256 } }));
+            throw new Exception("Implicit alternate permission accepted.");
+        }
+        catch (JsonException) { }
+        Console.WriteLine("PASS Windows Nginx primary and alternate slot edits, pinned SNI and crossed pair denial.");
+        foreach (var invalid in new[] { config, alternate, tls.Replace("8124 ssl", "8124"),
             tls.Replace("root site;", "root CoNf;"), tls.Replace("site.key", "fallback.key"), tls.Replace("site.pem", "../site.pem"),
             tls.Replace("ssl_certificate_key", "ssl_password_file"), tls.Replace("ssl;", "ssl http2;"),
             tls.Replace("root site;", $"root site; ssl_certificate {directory}/site.pem;") })
@@ -94,7 +132,8 @@ internal static partial class NginxNativeChecks
             catch (InvalidDataException) { continue; }
             throw new Exception("Unbound TLS input accepted.");
         }
-        foreach (var invalid in new[] { leaves with { SiteSha256 = "" }, leaves with { ControlSha256 = new string('A', 64) } })
+        foreach (var invalid in new[] { leaves with { AlternateSha256 = "" }, leaves with { AlternateSha256 = leaves.SiteSha256 },
+            leaves with { AlternateSha256 = leaves.ControlSha256 }, leaves with { SiteSha256 = "" }, leaves with { ControlSha256 = new string('A', 64) } })
         {
             try { NginxStaticSitePolicy.ReadProbes(JsonSerializer.SerializeToUtf8Bytes(probes with { Tls = invalid })); }
             catch (InvalidDataException) { continue; }
