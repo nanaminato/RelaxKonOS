@@ -14,7 +14,7 @@ namespace RelaxKonOS.Server.Stateless;
 // The web process owns session validity. A pending authorization is never
 // executable until that process has drained requests and rechecked control.
 internal sealed class BookmarkUninstall(IDbContextFactory<RelaxKonOsDbContext> factory,
-    SessionValidityService validity, ILogger<BookmarkUninstall> logger)
+    SessionValidityService validity, ILogger<BookmarkUninstall> logger) : IHostedLifecycleService
 {
     internal sealed record Grant(string PlanId, BookmarkRemovalScope Scope, BookmarkInventory Inventory,
         long SecurityVersion, string Method, DateTimeOffset GrantedAt, DateTimeOffset ExpiresAt, string DatabaseStamp)
@@ -67,13 +67,26 @@ internal sealed class BookmarkUninstall(IDbContextFactory<RelaxKonOsDbContext> f
         return true;
     }
 
-    internal void Initialize(RelaxKonOsDbContext db, IHostApplicationLifetime lifetime)
+    internal void Initialize(RelaxKonOsDbContext db)
     {
         // A restart is not an uninstall. Never inherit authority from a previous web host.
         using var tx = db.Database.BeginTransaction();
         if (Exists(db)) db.Database.ExecuteSqlRaw("DELETE FROM main.bookmark_uninstall_grants");
         tx.Commit();
-        lifetime.ApplicationStopped.Register(Seal);
+    }
+
+    public Task StartingAsync(CancellationToken ct) => Task.CompletedTask;
+    public Task StartAsync(CancellationToken ct) => Task.CompletedTask;
+    public Task StartedAsync(CancellationToken ct) => Task.CompletedTask;
+    public Task StoppingAsync(CancellationToken ct) => Task.CompletedTask;
+    public Task StopAsync(CancellationToken ct) => Task.CompletedTask;
+
+    // All hosted services, including Kestrel, have stopped. Finish the handoff
+    // before ApplicationStopped releases the Windows SCM lifetime.
+    public Task StoppedAsync(CancellationToken ct)
+    {
+        if (!ct.IsCancellationRequested) Seal();
+        return Task.CompletedTask;
     }
 
     internal static bool ValidId(string id) => id is { Length: 68 } && id.StartsWith("bkm-", StringComparison.Ordinal)

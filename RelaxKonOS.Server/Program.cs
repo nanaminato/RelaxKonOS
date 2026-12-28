@@ -259,6 +259,9 @@ try
         startupVerified = true;
     });
     startupStage = "host";
+    using var personalStop = OperatingSystem.IsWindows() &&
+        serverModeResolver.Mode == RelaxKonOS.Protocol.Common.ServerMode.User
+        ? new WindowsPersonalStop(app.Lifetime) : null;
     app.Run();
 }
 catch

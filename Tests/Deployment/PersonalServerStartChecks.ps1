@@ -30,6 +30,14 @@ foreach ($call in $calls) {
     }
 }
 
+$stop = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Stop-PersonalServer' }, $true)
+$drain = $stop.Find({ param($n) $n -is [Management.Automation.Language.IfStatementAst] -and
+    $n.Clauses[0].Item1.Extent.Text -eq '$Drain' }, $true)
+$branch = $drain.Clauses[0].Item2.Extent.Text
+if (!$branch.Contains('RelaxKonOS.Personal.Stop.$($process.Id).$($process.StartTime.ToFileTimeUtc())') -or
+    !$branch.Contains('$signal.Set()') -or !$branch.Contains('$process.WaitForExit(30000)') -or
+    $branch.Contains('Stop-Process')) { throw 'The bookmark handoff requires a graceful, bounded personal shutdown.' }
+
 # Stop-PersonalServer trusts a pid only through this record; every field must stay written.
 $tables = @($ast.FindAll({ param($node) $node -is [Management.Automation.Language.HashtableAst] }, $true) |
     Where-Object { @($_.KeyValuePairs | ForEach-Object { $_.Item1.Extent.Text }) -contains 'startedAtUtc' })

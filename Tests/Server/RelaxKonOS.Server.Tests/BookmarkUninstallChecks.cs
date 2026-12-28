@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using System.Security.Claims;
+using Microsoft.Extensions.Hosting;
+using RelaxKonOS.Server.Startup;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using RelaxKonOS.Protocol.Browser;
 using RelaxKonOS.Protocol.Workspace;
@@ -12,18 +14,20 @@ using RelaxKonOS.Server.Storage.Sqlite;
 
 internal static class BookmarkUninstallChecks
 {
-    private sealed class Lifetime : IHostApplicationLifetime, IDisposable
-    {
-        private readonly CancellationTokenSource stopped = new();
-        public CancellationToken ApplicationStarted => default;
-        public CancellationToken ApplicationStopping => default;
-        public CancellationToken ApplicationStopped => stopped.Token;
-        public void StopApplication() => stopped.Cancel();
-        public void Dispose() => stopped.Dispose();
-    }
-
     internal static void Run()
     {
+        if (OperatingSystem.IsWindows())
+        {
+            using var host = new HostBuilder().Build();
+            var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
+            using var personal = new WindowsPersonalStop(lifetime);
+            using var process = Process.GetCurrentProcess();
+            var name = $"RelaxKonOS.Personal.Stop.{process.Id}.{process.StartTime.ToFileTimeUtc()}";
+            using var signal = EventWaitHandle.OpenExisting(name);
+            TestAssert.True(!lifetime.ApplicationStopping.IsCancellationRequested && signal.Set() &&
+                lifetime.ApplicationStopping.WaitHandle.WaitOne(TimeSpan.FromSeconds(5)), "Graceful personal shutdown failed.");
+            Console.WriteLine("PASS: Windows personal stop signal shuts down the current user's test host.");
+        }
         var root = Directory.CreateTempSubdirectory("p5bookmarks-");
         try
         {
@@ -62,11 +66,10 @@ internal static class BookmarkUninstallChecks
             BookmarkRemovalRequest Review() => new(BookmarkRemoval.Review(scope,
                 repo.InspectBookmarks(scope.UserId), uninstall: true), BookmarkRemovalReview.Target);
 
-            OfflineBookmarkRemoval Handoff(bool expire)
+            OfflineBookmarkRemoval Handoff(bool expire, bool timeout = false)
             {
-                using var lifetime = new Lifetime();
                 var service = new BookmarkUninstall(factory, validity, NullLogger<BookmarkUninstall>.Instance);
-                service.Initialize(db, lifetime);
+                service.Initialize(db);
                 var first = Review();
                 var obsolete = service.Authorize(scope, user, first, default)!;
                 var request = Review();
@@ -77,10 +80,12 @@ internal static class BookmarkUninstallChecks
                     offline.Inspect(false)?.PlanId == request.Review.PlanId && offline.Inspect(true) == null &&
                     !offline.Apply(null, default), "Only the latest approval can be handed off after stop.");
                 if (expire) validity.ExpireSession(user);
-                lifetime.StopApplication();
+                service.StoppedAsync(new CancellationToken(timeout)).GetAwaiter().GetResult();
                 return offline;
             }
 
+            var interrupted = Handoff(false, timeout: true);
+            TestAssert.True(interrupted.Inspect(true) == null, "Interrupted shutdown must not seal.");
             var loggedOut = Handoff(true);
             TestAssert.True(loggedOut.Inspect(true) == null && !loggedOut.Apply(null, default), "Logout must prevent sealing.");
             session.Status = SessionStatus.Active;

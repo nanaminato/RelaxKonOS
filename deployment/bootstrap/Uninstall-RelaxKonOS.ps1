@@ -766,7 +766,7 @@ function Stop-PlatformWrites {
     Assert-ProxyServerIndependent
     Assert-PurgeSafety
     if ($Mode -eq 'windowsSystem' -and 'smb' -in $selectedComponents) { Assert-ComponentState }
-    if ($Mode -eq 'windowsUser') { Stop-PersonalServer $InstallRoot $DataRoot }
+    if ($Mode -eq 'windowsUser') { Stop-PersonalServer $InstallRoot $DataRoot -Drain:([bool]$BookmarkAuthorization) }
     else {
         if ($KeepGuardian) { Disable-GuardianServerMonitor $guardianDirectory }
         foreach ($name in $serviceNames) {

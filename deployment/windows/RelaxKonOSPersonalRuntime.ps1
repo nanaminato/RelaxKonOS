@@ -1,5 +1,5 @@
 ﻿# Fixed per-user runtime. Never stop a PID without verifying its executable and start time.
-function Stop-PersonalServer([string] $InstallRoot, [string] $DataRoot) {
+function Stop-PersonalServer([string] $InstallRoot, [string] $DataRoot, [switch] $Drain) {
     $record = Join-Path $DataRoot 'runtime.json'
     if (-not (Test-Path -LiteralPath $record)) { return }
     $runtime = Get-Content -LiteralPath $record -Raw | ConvertFrom-Json
@@ -12,8 +12,18 @@ function Stop-PersonalServer([string] $InstallRoot, [string] $DataRoot) {
             $process.StartTime.ToUniversalTime().ToString('O') -ne $recordedStart) {
             throw 'Personal runtime identity changed; refusing to stop this process.'
         }
-        Stop-Process -Id $process.Id -ErrorAction Stop
-        $process.WaitForExit()
+        if ($Drain) {
+            $name = "RelaxKonOS.Personal.Stop.$($process.Id).$($process.StartTime.ToFileTimeUtc())"
+            $signal = [Threading.EventWaitHandle]::OpenExisting($name)
+            try {
+                if (!$signal.Set() -or !$process.WaitForExit(30000) -or $process.ExitCode -ne 0) {
+                    throw 'Personal shutdown did not complete.'
+                }
+            } finally { $signal.Dispose() }
+        } else {
+            Stop-Process -Id $process.Id -ErrorAction Stop
+            $process.WaitForExit()
+        }
     }
     Remove-Item -LiteralPath $record -Force
 }
