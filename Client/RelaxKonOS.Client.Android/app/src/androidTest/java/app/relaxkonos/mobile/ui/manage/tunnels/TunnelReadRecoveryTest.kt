@@ -35,6 +35,7 @@ class TunnelReadRecoveryTest {
     @Volatile private var profileReads = 0
     @Volatile private var installationReads = 0
     private var runningConnection = false
+    private var savedDefinition = false
     private var configuredToken = false
     private var tokenReads = 0
     private var runningInstallation = false
@@ -44,6 +45,7 @@ class TunnelReadRecoveryTest {
     private var installationStarts = 0
     private val cancelledInstallationIds = mutableListOf<String>()
     private var lifecycleWrites = 0
+    private val removals = mutableListOf<String>()
     private val profileWrites = mutableListOf<TunnelProfileRequest>()
     private val definitionWrites = mutableListOf<TunnelDefinitionRequest>()
     private val queriedInstallationIds = mutableListOf<String>()
@@ -88,6 +90,11 @@ class TunnelReadRecoveryTest {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
                 LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.TUNNELS), true),
                     AuthTokens("test-access", "test-refresh", null, null), workspaceId = "11111111-1111-1111-1111-111111111111"))
+            override suspend fun removeTunnelRecord(serverUrl: String, accessToken: String, target: TunnelRemovalTarget,
+                                                    confirmedDataId: String): ApiResult<Unit> {
+                removals += confirmedDataId
+                return ApiResult.Problem(409, "tunnel.revision_conflict", null)
+            }
             override suspend fun tunnelProfile(serverUrl: String, accessToken: String, id: String): ApiResult<TunnelProfile> {
                 require(configuredToken && id == profileId)
                 tokenReads++
@@ -98,10 +105,15 @@ class TunnelReadRecoveryTest {
                 cancelAt("profiles")
                 if (configuredToken) return ApiResult.Success(listOf(
                     profile.copy(auth = TunnelAuth.Token, tokenConfigured = true, token = "stale-value")))
-                return ApiResult.Success(if (runningConnection) listOf(profile) else emptyList())
+                return ApiResult.Success(if (runningConnection || savedDefinition) listOf(profile) else emptyList())
             }
             override suspend fun tunnelDefinitions(serverUrl: String, accessToken: String): ApiResult<List<TunnelDefinition>> {
-                cancelAt("definitions"); return ApiResult.Success(if (runningConnection) listOf(definition) else emptyList())
+                cancelAt("definitions")
+                return ApiResult.Success(when {
+                    runningConnection -> listOf(definition)
+                    savedDefinition -> listOf(definition.copy(state = TunnelConnectionState.SavedNotApplied))
+                    else -> emptyList()
+                })
             }
             override suspend fun tunnelRuntime(serverUrl: String, accessToken: String): ApiResult<TunnelRuntime> {
                 cancelAt("runtime"); return ApiResult.Success(runtime)
@@ -198,6 +210,7 @@ class TunnelReadRecoveryTest {
     }
 
     @Test fun definitionReplacementRevokesReviewAndCurrentSavePreservesPorts() {
+        savedDefinition = true
         start(); showPage()
         rule.runOnIdle { model.editDefinition(profileId, definition) }
         rule.onNodeWithText(text(R.string.common_save)).performClick()
@@ -223,6 +236,7 @@ class TunnelReadRecoveryTest {
     }
 
     @Test fun definitionPauseAndResumeRejectOldFieldsSaveCloseAndReload() {
+        savedDefinition = true
         start(); showPage()
         rule.runOnIdle { model.editDefinition(profileId, definition) }
         val draft = requireNotNull(model.state.definitionDraft)
@@ -345,6 +359,30 @@ class TunnelReadRecoveryTest {
             refresh()
             rule.runOnIdle { assertTrue(model.state.facts is ApiResult.Success); assertTrue(model.state.frps is ApiResult.Success) }
         }
+    }
+
+    @Test fun frpsEditorReloadReviewExpiresOnPauseAndCannotConsumeReplacement() {
+        savedCredentials = true
+        start()
+        showPage()
+        rule.runOnIdle { model.editFrps() }
+        rule.waitUntil(5_000) { !model.state.busy }
+        fun open() {
+            rule.onNodeWithText(text(R.string.tunnels_reload)).performScrollTo().performClick()
+            rule.onNodeWithText(text(R.string.tunnels_reload_confirm)).assertExists()
+        }
+        open()
+        val stale = click(editorConfirm())
+        rule.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        rule.onNodeWithText(text(R.string.tunnels_reload_confirm)).assertDoesNotExist()
+        open()
+        rule.runOnIdle { stale() }
+        rule.onNodeWithText(text(R.string.tunnels_reload_confirm)).assertExists()
+        rule.runOnIdle { editingRevision++ }
+        editorConfirm().performClick()
+        rule.waitUntil(5_000) { !model.state.busy }
+        rule.runOnIdle { assertEquals("tunnel.revision_conflict", model.state.problemCode) }
     }
 
     @Test fun frpsEditorUsesCurrentRevisionWithoutCachingSecretsInOverview() {
@@ -585,6 +623,41 @@ class TunnelReadRecoveryTest {
         rule.onNodeWithText(text(R.string.frps_stop_confirm)).assertDoesNotExist()
         rule.runOnIdle { assertEquals(0, lifecycleWrites) }
     }
+    @Test fun dismissedOrReplacedProfileConfirmationCannotDeleteOrCloseTheNextReview() {
+        configuredToken = true
+        start()
+        showPage()
+        rule.onAllNodesWithText(text(R.string.workspace_tunnels)).filter(hasClickAction()).onFirst().performClick()
+        rule.runOnIdle { model.select(profileId) }
+        fun open() {
+            rule.onNodeWithText(text(R.string.common_delete)).performScrollTo().performClick()
+            rule.onNodeWithText(text(R.string.tunnels_profile_delete_confirm)).assertExists()
+        }
+        open()
+        val oldConfirm = click(editorConfirm())
+        val oldDismiss = click(rule.onNodeWithText(text(R.string.common_cancel)))
+        rule.runOnIdle { oldDismiss() }
+        open()
+        rule.runOnIdle { oldConfirm(); oldDismiss() }
+        rule.runOnIdle { assertTrue(removals.isEmpty()); assertEquals(profileId, model.state.selectedId) }
+        rule.onNodeWithText(text(R.string.tunnels_profile_delete_confirm)).assertExists()
+        val stale = click(editorConfirm())
+        rule.runOnIdle { model.select(null) }
+        rule.onNodeWithText(text(R.string.tunnels_profile_delete_confirm)).assertDoesNotExist()
+        rule.runOnIdle { model.select(profileId) }
+        open()
+        rule.runOnIdle { stale() }
+        rule.runOnIdle { assertTrue(removals.isEmpty()) }
+        val current = click(editorConfirm())
+        rule.runOnIdle { current(); current() }
+        rule.waitUntil(5_000) { !model.state.busy }
+        rule.runOnIdle {
+            assertEquals(listOf(TunnelRoutes.PROFILE_TARGET), removals)
+            assertEquals(profileId, model.state.selectedId)
+            assertNotNull(model.state.problemCode)
+        }
+    }
+
     @Test fun profileConfirmationPausesObservationAndIsWithdrawnAfterBackgroundOrRefresh() {
         runningConnection = true
         start(); showPage()

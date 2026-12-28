@@ -28,7 +28,8 @@ import androidx.lifecycle.compose.currentStateAsState
     val current = (state.frps as? ApiResult.Success)?.value
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val resumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
-    var confirm by remember(active, records, resumed, state.busy, current, state.frpsAtMillis, state.pending) { mutableStateOf<Triple<Int, String, () -> Unit>?>(null) }
+    val confirmation = remember(active, records, resumed, state.busy, current, state.frpsAtMillis, state.pending) { mutableStateOf<TunnelConfirmation?>(null) }
+    var confirm by confirmation
     LaunchedEffect(active, current?.state, state.frpsAtMillis, state.busy, state.editorOpen, resumed, state.uncertain, state.problemCode, confirm != null) {
         if (resumed && active && current?.state?.active == true && !state.busy && !state.editorOpen && !state.uncertain && state.problemCode == null && confirm == null) { delay(3000); model.observeFrps() }
     }
@@ -51,9 +52,9 @@ import androidx.lifecycle.compose.currentStateAsState
         if (canManage) FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             val enabled = !state.busy && state.pending.isEmpty() && state.installation?.state?.active != true
             Button(enabled = enabled, onClick = model::editFrps) { Text(stringResource(R.string.tunnels_edit)) }
-            OutlinedButton(enabled = enabled && !current.state.active && current.revision > 0, onClick = { confirm = Triple(R.string.frps_start_confirm, "frps · " + current.bindAddress + ":" + current.bindPort) { model.lifecycleFrps(TunnelMutation.StartFrps) } }) { Text(stringResource(R.string.frps_start)) }
-            OutlinedButton(enabled = enabled && current.revision > 0, onClick = { confirm = Triple(R.string.frps_stop_confirm, "frps · " + current.bindAddress + ":" + current.bindPort) { model.lifecycleFrps(TunnelMutation.StopFrps) } }) { Text(stringResource(R.string.frps_stop)) }
-            OutlinedButton(enabled = enabled && current.revision > 0, onClick = { confirm = Triple(R.string.frps_restart_confirm, "frps · " + current.bindAddress + ":" + current.bindPort) { model.lifecycleFrps(TunnelMutation.RestartFrps) } }) { Text(stringResource(R.string.frps_restart)) }
+            OutlinedButton(enabled = enabled && !current.state.active && current.revision > 0, onClick = { confirm = TunnelConfirmation(R.string.frps_start_confirm, "frps · " + current.bindAddress + ":" + current.bindPort) { model.lifecycleFrps(TunnelMutation.StartFrps) } }) { Text(stringResource(R.string.frps_start)) }
+            OutlinedButton(enabled = enabled && current.revision > 0, onClick = { confirm = TunnelConfirmation(R.string.frps_stop_confirm, "frps · " + current.bindAddress + ":" + current.bindPort) { model.lifecycleFrps(TunnelMutation.StopFrps) } }) { Text(stringResource(R.string.frps_stop)) }
+            OutlinedButton(enabled = enabled && current.revision > 0, onClick = { confirm = TunnelConfirmation(R.string.frps_restart_confirm, "frps · " + current.bindAddress + ":" + current.bindPort) { model.lifecycleFrps(TunnelMutation.RestartFrps) } }) { Text(stringResource(R.string.frps_restart)) }
         }
         }
         TunnelCard {
@@ -117,16 +118,23 @@ import androidx.lifecycle.compose.currentStateAsState
     state.frpsDiagnosticsAtMillis?.let { Text(stringResource(R.string.tunnels_checked, tunnelDate(it))) }
     }
     }
-    confirm?.let { request -> AlertDialog(onDismissRequest = { confirm = null }, title = { Text(stringResource(R.string.tunnels_confirm)) },
-        text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(request.second); Text(stringResource(request.first)) } },
-        confirmButton = { Button(enabled = !state.busy && resumed, onClick = { confirm = null; request.third() }) { Text(stringResource(R.string.tunnels_confirm)) } },
-        dismissButton = { TextButton(onClick = { confirm = null }) { Text(stringResource(R.string.common_cancel)) } }) }
+    TunnelConfirmationDialog(model, confirmation)
 }
 @Composable internal fun ManagedFrpsEditor(model: TunnelsViewModel, state: TunnelsState) {
     val draft = state.frpsDraft ?: return
-    var confirm by remember { mutableStateOf<Int?>(null) }
+    val confirmation = remember(draft, state.busy, state.pending) { mutableStateOf<TunnelConfirmation?>(null) }
+    fun review(message: Int) {
+        if (model.state.frpsDraft !== draft || model.state.busy) return
+        confirmation.value = TunnelConfirmation(message, "frps · " + draft.bindAddress + ":" + draft.bindPort) {
+            if (model.state.frpsDraft === draft) when (message) {
+                R.string.frps_save_confirm -> model.saveFrps(draft.token.toCharArray(), draft.password.toCharArray())
+                R.string.tunnels_reload_confirm -> model.reloadFrpsDraft()
+                R.string.tunnels_discard_confirm -> model.closeFrps()
+            }
+        }
+    }
     val locked = state.busy || state.pending.isNotEmpty()
-    fun close() { if (!state.busy) { if (draft != state.initialFrps) confirm = R.string.tunnels_discard_confirm else model.closeFrps() } }
+    fun close() { if (!state.busy) { if (draft != state.initialFrps) review(R.string.tunnels_discard_confirm) else model.closeFrps() } }
     AlertDialog(onDismissRequest = ::close, modifier = Modifier.imePadding(), title = { Text(stringResource(R.string.frps_editor)) },
         text = { Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             Text(stringResource(R.string.frps_editor_note)); Text(stringResource(R.string.frps_revision, draft.revision))
@@ -155,18 +163,8 @@ import androidx.lifecycle.compose.currentStateAsState
             if (draft.request(draft.token.toCharArray(), draft.password.toCharArray()) == null) Text(stringResource(R.string.frps_invalid), color = MaterialTheme.colorScheme.error)
 
             TunnelEditorFeedback(state)
-            TextButton(enabled = !locked, onClick = { confirm = R.string.tunnels_reload_confirm }) { Text(stringResource(R.string.tunnels_reload)) }
-        } }, confirmButton = { Button(enabled = !locked && draft.request(draft.token.toCharArray(), draft.password.toCharArray()) != null, onClick = { confirm = R.string.frps_save_confirm }) { ActionLabel(R.string.common_save) } },
+            TextButton(enabled = !locked, onClick = { review(R.string.tunnels_reload_confirm) }) { Text(stringResource(R.string.tunnels_reload)) }
+        } }, confirmButton = { Button(enabled = !locked && draft.request(draft.token.toCharArray(), draft.password.toCharArray()) != null, onClick = { review(R.string.frps_save_confirm) }) { ActionLabel(R.string.common_save) } },
         dismissButton = { TextButton(enabled = !state.busy, onClick = ::close) { Text(stringResource(R.string.common_close)) } })
-    confirm?.let { message -> AlertDialog(onDismissRequest = { confirm = null }, title = { Text(stringResource(R.string.tunnels_confirm)) },
-        text = { Column { Text("frps · " + draft.bindAddress + ":" + draft.bindPort); Text(stringResource(message)) } }, confirmButton = {
-            Button(enabled = !state.busy, onClick = {
-                confirm = null
-                when (message) {
-                    R.string.frps_save_confirm -> { model.saveFrps(draft.token.toCharArray(), draft.password.toCharArray()) }
-                    R.string.tunnels_reload_confirm -> model.reloadFrpsDraft()
-                    else -> model.closeFrps()
-                }
-            }) { Text(stringResource(R.string.tunnels_confirm)) }
-        }, dismissButton = { TextButton(onClick = { confirm = null }) { Text(stringResource(R.string.common_cancel)) } }) }
+    TunnelConfirmationDialog(model, confirmation)
 }

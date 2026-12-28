@@ -61,8 +61,9 @@ import java.util.Date
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer); model.dismissInstallationCancellation() }
     }
-    var confirm by remember(owner, epoch, section, resumed, state.busy, state.facts, state.frpsAtMillis,
+    val confirmation = remember(owner, epoch, section, resumed, state.selectedId, state.busy, state.facts, state.frpsAtMillis,
         state.installation, state.installationVerified, state.installationReadGeneration, state.pending) { mutableStateOf<TunnelConfirmation?>(null) }
+    var confirm by confirmation
     var advanced by rememberSaveable(owner, epoch) { mutableStateOf(false) }
     val frpsSection = section == "frps"
     var tokenProfile by remember(owner, epoch, section, resumed, state.selectedId, state.facts) { mutableStateOf<TunnelProfile?>(null) }
@@ -226,9 +227,7 @@ WorkspaceSection(section in setOf("profiles", "logs")) {
         text = { Column { Text(review.operation.operationId); Text(stringResource(R.string.tunnels_cancel_install_confirm)) } },
         confirmButton = { Button(enabled = !state.busy && resumed, onClick = { model.cancelInstall(review) }) { Text(stringResource(R.string.tunnels_confirm)) } },
         dismissButton = { TextButton(onClick = model::dismissInstallationCancellation) { Text(stringResource(R.string.common_cancel)) } }) }
-    confirm?.let { request -> AlertDialog(onDismissRequest = { confirm = null }, title = { Text(stringResource(R.string.tunnels_confirm)) },
-        text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(request.target); Text(stringResource(request.message)) } }, confirmButton = { Button(enabled = !state.busy && resumed, onClick = { confirm = null; request.action() }) { Text(stringResource(R.string.tunnels_confirm)) } },
-        dismissButton = { TextButton(onClick = { confirm = null }) { Text(stringResource(R.string.common_cancel)) } }) }
+    TunnelConfirmationDialog(model, confirmation)
 }
 @OptIn(ExperimentalLayoutApi::class)
 @Composable private fun ProfileList(facts: TunnelFacts, state: TunnelsState, model: TunnelsViewModel) {
@@ -307,4 +306,45 @@ WorkspaceSection(section != "logs") {
 }
 internal fun tunnelDate(value: Long) = DateFormat.getDateTimeInstance().format(Date(value))
 
-private data class TunnelConfirmation(val message: Int, val target: String, val action: () -> Unit)
+internal class TunnelConfirmation(val message: Int, val target: String, val action: () -> Unit)
+
+@Composable
+internal fun TunnelConfirmationDialog(model: TunnelsViewModel, confirmation: MutableState<TunnelConfirmation?>) {
+    var confirm by confirmation
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val lifecycleState by lifecycle.currentStateAsState()
+    val resumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    confirm?.let { request ->
+        // A disposed dialog can still have a queued click. Only its own visible
+        // confirmation may consume the selection, and it may do so just once.
+        val dismiss: () -> Unit = { if (confirm === request) confirm = null }
+        DisposableEffect(request, lifecycle) {
+            // A fast pause/resume can be coalesced into one Compose frame.
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_PAUSE) dismiss()
+            }
+            lifecycle.addObserver(observer)
+            onDispose {
+                lifecycle.removeObserver(observer)
+                dismiss()
+            }
+        }
+        AlertDialog(
+            onDismissRequest = dismiss,
+            title = { Text(stringResource(R.string.tunnels_confirm)) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(request.target)
+                Text(stringResource(request.message))
+            } },
+            confirmButton = {
+                Button(enabled = !model.state.busy && resumed, onClick = {
+                    if (confirm === request && !model.state.busy && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                        confirm = null
+                        request.action()
+                    }
+                }) { Text(stringResource(R.string.tunnels_confirm)) }
+            },
+            dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.common_cancel)) } },
+        )
+    }
+}

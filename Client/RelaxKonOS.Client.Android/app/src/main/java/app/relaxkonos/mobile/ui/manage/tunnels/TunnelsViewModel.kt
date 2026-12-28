@@ -145,8 +145,18 @@ internal class TunnelsViewModel(private val session: AuthSession, private val tu
         if (profileIsCurrent(profile)) profile?.id?.let { id -> facts.profiles.firstOrNull { it.id == id }?.let { current -> val draft = TunnelProfileDraft.from(current); state = state.copy(profileDraft = draft, initialProfile = draft, editorVersion = ++editorSequence) } }
         if (definitionIsCurrent(definition)) definition?.id?.let { id -> facts.definitions.firstOrNull { it.id == id }?.let { current -> val draft = TunnelDefinitionDraft.from(current); state = state.copy(definitionDraft = draft, initialDefinition = draft, editorVersion = ++editorSequence) } }
     }
-    fun deleteProfile(profile: TunnelProfile) = mutation { active -> tunnels.deleteProfile(active, profile) }
-    fun deleteDefinition(definition: TunnelDefinition) = mutation { active -> tunnels.deleteDefinition(active, definition) }
+    fun deleteProfile(profile: TunnelProfile) {
+        if (!currentProfile(profile) || state.busy ||
+            (state.facts as? ApiResult.Success)?.value?.definitions?.none { it.profileId == profile.id } != true) return
+        mutation(removedProfile = profile.id) { active -> tunnels.deleteProfile(active, profile) }
+    }
+
+    fun deleteDefinition(definition: TunnelDefinition) {
+        val facts = (state.facts as? ApiResult.Success)?.value ?: return
+        val profile = facts.profiles.singleOrNull { it.id == definition.profileId } ?: return
+        if (!currentProfile(profile) || state.busy || facts.definitions.none { it === definition }) return
+        mutation { active -> tunnels.deleteDefinition(active, definition) }
+    }
     private fun currentProfile(profile: TunnelProfile) = activeSession === owner && owner?.privilegedOperations == true &&
         state.selectedId == profile.id && state.pending.isEmpty() &&
         (state.facts as? ApiResult.Success)?.value?.profiles?.any { it === profile } == true
@@ -164,8 +174,14 @@ internal class TunnelsViewModel(private val session: AuthSession, private val tu
     fun setToken(profile: TunnelProfile, token: String) {
         if (currentProfile(profile)) mutation { active -> tunnels.setToken(active, profile.id, token) }
     }
-    private fun mutation(call: suspend (SessionState.Active) -> ApiResult<Unit>) = work { active ->
-        val result = call(active); verify(active); failure(result); state = state.copy(pending = tunnels.pending(active))
+    private fun mutation(removedProfile: String? = null, call: suspend (SessionState.Active) -> ApiResult<Unit>) = work { active ->
+        val result = call(active)
+        verify(active)
+        failure(result)
+        if (result is ApiResult.Success && removedProfile != null && state.selectedId == removedProfile) {
+            state = state.copy(selectedId = null, logs = null, logsAtMillis = null, action = null)
+        }
+        state = state.copy(pending = tunnels.pending(active))
         if (result is ApiResult.Success) load(active)
     }
     fun lifecycle(profile: TunnelProfile, apply: Boolean) = work { active ->
