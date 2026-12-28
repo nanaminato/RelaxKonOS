@@ -9,6 +9,7 @@ param(
     [switch] $ExerciseComponentRetryOnly,
     [switch] $ExerciseBookmarkUninstallOnly,
     [switch] $ExerciseProxyUninstallOnly,
+    [switch] $ExerciseTunnelUninstallOnly,
     [switch] $ExerciseProxyDesktopOnly,
     [ValidatePattern('^[a-fA-F0-9]{64}$')][string] $GuardianTreeSha256,
     [switch] $ExerciseGuardianPending,
@@ -21,7 +22,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows VM with -ConfirmMachineChanges.' }
-$exerciseRecords = $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $ExerciseProxyDesktopOnly
+$exerciseRecords = $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelUninstallOnly
 $desktopFixture = Join-Path $PSScriptRoot 'desktop\RelaxKonOS.WindowPreviews.Tests.exe'
 if ($ExerciseProxyDesktopOnly -and !(Test-Path -LiteralPath $desktopFixture -PathType Leaf)) { throw 'Missing desktop fixture.' }
 if ($exerciseRecords -and ($Mode -ne 'windowsSystem' -or $PSVersionTable.PSVersion.Major -lt 7 -or
@@ -1239,7 +1240,7 @@ if ($exerciseRecords) {
         if ($Json) { $argsForRequest.ContentType = 'application/json'; $argsForRequest.Body = $Json }
         $response = Invoke-WebRequest @argsForRequest
         if ($response.StatusCode -ne $Expected) { throw "Unexpected $Route status $($response.StatusCode)" }
-        if ($Expected -eq 200 -or $Route -ceq 'proxy/profiles') { return [Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray()) }
+        if ($Expected -eq 200 -or $Route -cin @('proxy/profiles','tunnels/profiles','tunnels')) { return [Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray()) }
     }
     try {
         Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $account
@@ -1327,6 +1328,47 @@ if ($exerciseRecords) {
             Assert-Blocked @{BookmarkAuthorization=('bkm-' + ('0' * 64))} 'Business approval or purge blocked.'
             Assert-Blocked @{RemoveData=$true; ConfirmRemoveData=$true} '*browser.bookmarks*'
             $request = @{ExpectedInstallationId=(Read-Record).installationId; BookmarkAuthorization=$approval.authorizationId}
+            if ($ExerciseTunnelUninstallOnly) {
+                if ($purge) {
+                    $previousDraft = Invoke-BookmarkTest "tunnels/removals/$($tunnelGrant.operationId)" '' 200 GET | ConvertFrom-Json
+                    $current = Invoke-BookmarkTest "tunnels/profiles/$profileId" '' 200 GET | ConvertFrom-Json
+                    if ($previousDraft.operationId -cne $tunnelGrant.operationId -or $previousDraft.dataId -cne 'tunnels.definitions' -or
+                        $previousDraft.recordId -cne $draft.id -or $previousDraft.revision -ne $draft.revision -or
+                        $current.id -cne $profileId -or !$current.tokenConfigured -or $current.token -cne $testValue) {
+                        throw 'Draft receipt or retained profile mismatch.'
+                    }
+                    Write-Output 'PASS WindowsSystem draft receipt and original profile token survived reinstall'
+                    $target = @{recordId=$profileId;profileId=$profileId;revision=$current.revision;dataId='tunnels.profiles'}
+                    $prefix = 'tpf'
+                } else {
+                    $config = @{name='Fixture';host='127.0.0.1';port=17099;authKind='token';tlsMode='default';runtimeMode='managed'}
+                    $entry = Invoke-BookmarkTest 'tunnels/profiles' ($config|ConvertTo-Json -Compress) 201 | ConvertFrom-Json
+                    $profileId = $entry.id
+                    $testValue = [guid]::NewGuid().ToString('N')
+                    $change = @{token=$testValue;expectedRevision=$entry.revision}
+                    Invoke-BookmarkTest "tunnels/profiles/$profileId/secret" ($change|ConvertTo-Json -Compress) 204 PUT
+                    $definition = @{serverProfileId=$profileId; name='Draft';protocol='tcp';localHost='127.0.0.1'
+                        localPort=2021;remotePort=2201;enabled=$false;encryption=$false;compression=$false}
+                    $draft = Invoke-BookmarkTest 'tunnels' ($definition|ConvertTo-Json -Compress) 201 | ConvertFrom-Json
+                    $target = @{recordId=$draft.id;profileId=$profileId;revision=$draft.revision;dataId='tunnels.definitions'}
+                    $prefix = 'tdf'
+                }
+                $review = Invoke-BookmarkTest 'tunnels/uninstall/review' ($target | ConvertTo-Json -Compress)
+                $body = '{"review":' + $review + ',"confirmedDataId":"' + $target.dataId + '"}'
+                Invoke-BookmarkTest 'tunnels/removals/apply' $body 409
+                $tunnelGrant = Invoke-BookmarkTest 'tunnels/uninstall/authorize' $body | ConvertFrom-Json
+                $hex = $target.recordId.Replace('-','')
+                if ($tunnelGrant.authorizationId -cnotmatch ("^$prefix-$hex-" + '[0-9a-f]{64}$') -or
+                    $tunnelGrant.dataId -cne $target.dataId -or $tunnelGrant.recordId -cne $target.recordId) {
+                    throw 'Wrong tunnel authorization.'
+                }
+                $request.TunnelAuthorizations = $tunnelGrant.authorizationId
+                Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true;BookmarkAuthorization=$approval.authorizationId} 'Business approval or purge blocked.'
+                if (!$purge) {
+                    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true;BookmarkAuthorization=$approval.authorizationId;
+                        TunnelAuthorizations=$tunnelGrant.authorizationId} 'Business approval or purge blocked.'
+                }
+            }
             if ($ExerciseProxyUninstallOnly) {
                 if ($purge) {
                     foreach ($item in $items) {
@@ -1371,6 +1413,13 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
             $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
             $index = if ($purge) { 5 } else { 3 }
             $programIndex = $index+1
+            if ($ExerciseTunnelUninstallOnly) {
+                $row = $result.completed[$programIndex++]
+                if ($row.stage -cne 'ProcessExplicitBusinessData' -or $row.targetId -cne ($target.dataId + '.' + $hex)) {
+                    throw 'Unexpected tunnel receipt.'
+                }
+                Write-Output "PASS WindowsSystem rejected incomplete purge and committed $($target.dataId) after bookmarks"
+            }
             if ($ExerciseProxyUninstallOnly) {
                 if (!$purge) { $audit = Get-Content -LiteralPath "$data\Proxy\state\proxy-audit.jsonl" | ConvertFrom-Json }
                 foreach ($item in $items) {

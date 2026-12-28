@@ -175,6 +175,9 @@ for route, method, payload in (
     ("proxy/profiles/" + str(uuid.uuid4()) + "/removal/review", "POST", None),
     ("proxy/profiles/" + str(uuid.uuid4()) + "/removal/apply", "POST", {}),
     ("proxy/profiles/removal/receipts/uplan-" + uuid.uuid4().hex, "GET", None),
+    ("tunnels/uninstall/review", "POST", {}),
+    ("tunnels/uninstall/authorize", "POST", {}),
+    ("tunnels/uninstall/authorizations/tpf-" + uuid.uuid4().hex + "-" + "0"*64, "DELETE", None),
     ("proxy/profiles/" + str(uuid.uuid4()) + "/uninstall/review", "POST", None),
     ("proxy/profiles/" + str(uuid.uuid4()) + "/uninstall/authorize", "POST", {}),
     ("proxy/subscriptions/" + str(uuid.uuid4()) + "/uninstall/review", "POST", None),
@@ -183,7 +186,7 @@ for route, method, payload in (
 ):
     refusal = json.loads(api(route, method, payload, 403))
     assert refusal["type"] == "https://relaxkonos.app/problems/privileged-feature-unavailable"
-print("PASS LinuxUser refused profile review, apply, receipts and five proxy uninstall routes at host mode boundary", flush=True)
+print("PASS LinuxUser refused profile review, apply, receipts, five proxy and three tunnel uninstall routes at host mode boundary", flush=True)
 
 if sys.argv[4] in ("bookmark-logout", "bookmark-retain", "bookmark-purge"):
     phase = sys.argv[4]

@@ -92,6 +92,11 @@ def remove(*options, expect=0):
             kind, resource, _ = code.split("-")
             target = ("proxy.profiles." if kind == "prf" else "proxy.subscriptions.") + resource
             expected.append(("ProcessExplicitBusinessData", target))
+    if "--tunnel-authorizations" in options:
+        for code in options[options.index("--tunnel-authorizations") + 1].split(","):
+            kind, resource, _ = code.split("-")
+            target = ("tunnels.profiles." if kind == "tpf" else "tunnels.definitions.") + resource
+            expected.append(("ProcessExplicitBusinessData", target))
     if "--keep-guardian" not in options:
         expected.append(("RemovePrograms","executor.guardian"))
     expected.append(("RemovePrograms","platform.binaries"))
@@ -465,7 +470,17 @@ if Path('/opt/test-bookmark-uninstall').is_file():
         remove(*base, ids[0] + ',' + ids[0], expect=64)
         assert before == [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
         print('PASS unselected subscriptions, unselected profiles and duplicate targets blocked before stop')
-        return ['--proxy-authorizations', ','.join(ids)]
+        args = ['--proxy-authorizations', ','.join(ids)]
+        if 'tunnels' in approved:
+            codes = [x['authorizationId'] for x in approved['tunnels']]
+            args.extend(['--tunnel-authorizations', ','.join(codes)])
+            remove(*base, ','.join(ids), '--tunnel-authorizations', codes[0]+','+codes[0], expect=64)
+            remove(*base, ','.join(ids), '--remove-data', expect=66)
+            if len(codes) == 2:
+                remove(*base[:2], *args, '--remove-data', expect=66)
+            assert before == [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
+            print('PASS tunnel duplicate, omitted or incomplete purge refused before stop')
+        return args
 
     orphan()
     approved = review_bookmarks('--bookmark-refresh')

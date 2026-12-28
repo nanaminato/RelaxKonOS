@@ -57,7 +57,7 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
             if route == "privileged/elevation":
                 raise RuntimeError(f"Elevation failed: {json.loads(raw).get('problemCode')}")
             raise RuntimeError(f"{route} status {resp.status}, expected {expected}")
-        if route.startswith(("browser/bookmarks/removal/", "browser/bookmarks/uninstall/")) and resp.status == 200:
+        if route.startswith(("browser/bookmarks/removal/", "browser/bookmarks/uninstall/", "tunnels/uninstall/")) and resp.status == 200:
             assert "no-store" in resp.getheader("Cache-Control", "").lower()
         if return_wire:
             return resp.status, raw
@@ -159,6 +159,60 @@ if sys.argv[3:] in (["--guardian-mobile"], ["--guardian-reinstall"], ["--guardia
     exec(compile(script.read_bytes(), script.name, 'exec'))
     raise SystemExit(0)
 
+def tunnel_approvals():
+    import hashlib
+    fixed = Path("/opt/tunnel-handoff")
+    route = "tunnels/profiles"
+    def select(target):
+        kind = target["dataId"]
+        def confirm(path):
+            response = api("tunnels/" + path + "/review", target)
+            assert all(response[k] == v for k, v in target.items())
+            return dict(review=response, confirmedDataId=kind)
+        authorize = "tunnels/uninstall/authorize"
+        api(authorize, confirm("removals"), 409)
+        request = confirm("uninstall")
+        api("tunnels/removals/apply", request, 409)
+        revoked = api(authorize, request)
+        api("tunnels/uninstall/authorizations/" + revoked["authorizationId"], expected=204, method="DELETE")
+        api(authorize, request, 409)
+        grant = api(authorize, confirm("uninstall"))
+        prefix = "tdf-" if kind == "tunnels.definitions" else "tpf-"
+        assert grant["recordId"] == target["recordId"] and grant["dataId"] == kind
+        assert re.fullmatch(prefix + uuid.UUID(target["recordId"]).hex + "-[0-9a-f]{64}", grant["authorizationId"])
+        return grant
+    if fixed.exists():
+        saved = json.loads(fixed.read_text())
+        for expected in saved["receipts"]:
+            assert api("tunnels/removals/" + expected["operationId"]) == expected
+        current = api(route + "/" + saved["id"])
+        assert current["tokenConfigured"] and hashlib.sha256(current["token"].encode()).hexdigest() == saved["digest"]
+        print("PASS reinstalled Core read both tunnel receipts and retained the original profile token", flush=True)
+        return [select(dict(recordId=saved["id"], profileId=saved["id"], revision=current["revision"],
+                            dataId="tunnels.profiles"))]
+    assert not api(route)
+    _, body = api(route, dict(name="Offline", host="127.0.0.1", port=17099, authKind="token", tlsMode="default",
+                              runtimeMode="managed", externalExecutablePath=None), 201, return_wire=True)
+    identity = json.loads(body)["id"]
+    value = uuid.uuid4().hex
+    api(route + "/" + identity + "/secret", dict(token=value, expectedRevision=1), 204, "PUT")
+    grants, receipts = [], []
+    for index in (1, 2):
+        _, wire = api("tunnels", dict(serverProfileId=identity, name="Draft" + str(index), protocol="tcp",
+            localHost="127.0.0.1", localPort=2020+index, remotePort=2200+index, domain=None,
+            enabled=False, encryption=False, compression=False), 201, return_wire=True)
+        draft = json.loads(wire)
+        target = dict(recordId=draft["id"], profileId=identity, revision=draft["revision"], dataId="tunnels.definitions")
+        grant = select(target)
+        receipts.append(dict(operationId=grant["operationId"], dataId=grant["dataId"], recordId=grant["recordId"],
+                             revision=draft["revision"]))
+        grants.append(grant)
+    api("tunnels/uninstall/review", dict(recordId=identity, profileId=identity, revision=2, dataId="tunnels.profiles"), 409)
+    fixed.write_text(json.dumps(dict(id=identity, digest=hashlib.sha256(value.encode()).hexdigest(), receipts=receipts)))
+    print("PASS live tunnel review purpose, replay and non-empty profile refusal", flush=True)
+    return grants
+
+
 def proxy_approvals(bookmark):
     if not Path("/opt/test-proxy-uninstall").is_file():
         return bookmark
@@ -198,6 +252,8 @@ def proxy_approvals(bookmark):
         approved[kind]["property"] = field[0].lower()+field[1:]
     print("PASS proxy profile and orphan subscription purpose isolation, cancellation and replay refusal", flush=True)
     bookmark["proxy"] = approved
+    if Path("/opt/test-tunnel-uninstall").is_file():
+        bookmark["tunnels"] = tunnel_approvals()
     return bookmark
 
 
