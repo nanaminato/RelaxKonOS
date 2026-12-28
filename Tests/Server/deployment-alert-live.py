@@ -31,7 +31,7 @@ def worker_layer():
     return buffer.getvalue()
 
 
-def verify(api, docker, restart, data, repository, calls, env):
+def verify(api, docker, restart, data, repository, calls, env, handoff):
     assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
     assert not docker('ps', '-aq') and not docker('image', 'ls', '-q')
     kind = 'deployment.operation_failed'

@@ -21,7 +21,7 @@ def configure(env):
                 binding+'SubjectId': str(uuid.uuid4()), binding+'KeyFile': str(key)})
 
 
-def verify(api, docker, restart, data, repository, calls, env):
+def verify(api, docker, restart, data, repository, calls, env, handoff):
     assert data.resolve() == Path('/opt/server/data')
     assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
     assert not docker('ps', '-aq') and not docker('volume', 'ls', '-q')

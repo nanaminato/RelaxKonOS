@@ -70,6 +70,8 @@ def api(path, payload=None, expected=200, method=None, key=None):
         assert response.status == expected, (path, response.status, expected)
         if (path.startswith('docker/image-exports/') or path.startswith('docker/proxy') or path.startswith('docker/resolutions/')) and expected == 200:
             assert 'no-store' in response.getheader('Cache-Control', '').lower()
+        if path.startswith('application-deployments/applications') and payload is None and expected == 200:
+            assert 'no-store' in response.getheader('Cache-Control', '').lower()
         if expected in (200, 201, 202):
             return json.load(response)
     finally:
@@ -567,8 +569,20 @@ def image_pull(deployment=None):
                 core = launch()
                 return core.pid
 
+            def handoff(check):
+                global token
+                old = token
+                login_as("Deployment recovery second device")
+                active = token
+                try:
+                    token = old
+                    check(False)
+                finally:
+                    token = active
+                check(True)
+
             try:
-                deployment['verify'](api, docker, restart, data, repository, calls, env)
+                deployment['verify'](api, docker, restart, data, repository, calls, env, handoff)
             finally:
                 registry.shutdown()
             return

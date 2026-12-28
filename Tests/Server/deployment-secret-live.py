@@ -21,7 +21,7 @@ def configure(env):
     env.update(HOME=str(profile), ApplicationDeployments__SecretDirectory=str(root))
 
 
-def verify(api, docker, restart, data, repository, calls, env):
+def verify(api, docker, restart, data, repository, calls, env, handoff):
     assert data.resolve() == Path('/opt/server/data')
     assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
     assert not docker('ps', '-aq') and not docker('volume', 'ls', '-q')
@@ -41,7 +41,7 @@ def verify(api, docker, restart, data, repository, calls, env):
     aid = str(uuid.UUID(app['id']))
     path = prefix+'applications/'+aid
     backup = 'backup-recovery/applications/'+aid+'/'
-    print('PASS created secret and volume application', aid, flush=True)
+    print('PASS created versioned configuration and volume application', aid, flush=True)
 
     def rotate(index):
         update = dict(definition, configuration=config(index), expectedUpdatedAt=api(path)['application']['updatedAt'])
@@ -159,10 +159,31 @@ def verify(api, docker, restart, data, repository, calls, env):
     assert not snapshot['operations'] and [row['id'] for row in snapshot['revisions']] == [second, first]
     assert [row['configuration'][0]['secretVersion'] for row in snapshot['revisions']] == [2, 1]
     check_disk()
-    print('PASS rebind and replay excluded secret values, worker and file unchanged, requests', requests, flush=True)
+    print('PASS rebind and replay masked values, worker and file unchanged, requests', requests, flush=True)
+    def access(control):
+        listing = api(prefix+'applications')
+        detail = api(path)
+        history = api(path+'/revisions')
+        assert [row['id'] for row in listing] == [aid]
+        assert [row['id'] for row in history] == [second, first]
+        for row, version in [(listing[0], 3), (detail['application'], 3), (history[0], 2), (history[1], 1),
+                             (detail['revisions'][0], 2), (detail['revisions'][1], 1)]:
+            entry, = row['configuration']
+            assert entry['isSecret'] and entry['name'] == variable and entry['secretVersion'] == version
+            assert entry.get('value') == (values[version-1] if control else None)
+        if not control:
+            private(json.dumps([listing, detail, history]).encode())
+            api(backup+'export-descriptor', method='POST', expected=403)
+            api(route, latest, expected=403, key=replay)
+            api(path+'/stop', dict(confirmed=True), expected=403, key=uuid.uuid4().hex)
+
+    access(True)
+    handoff(access)
+    assert current == check_mount(1, second) and len(calls) == requests
+    print('PASS old session masked all deployment reads and denied export, restore and stop; new controller verified 3 versions', flush=True)
     assert run(first) == first
     rolled = check_mount(0, first)
     assert rolled[0] != current[0] and rolled[-1] == current[-1] and not material.exists()
     assert docker('ps', '-aq', '--no-trunc') == rolled[0]
     check_disk()
-    print('PASS real rollback to original secret version 1, same volume, replacement', rolled[0], flush=True)
+    print('PASS real rollback to original version 1, same volume, replacement', rolled[0], flush=True)
