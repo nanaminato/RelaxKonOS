@@ -134,34 +134,6 @@ public sealed class UninstallPlanCoordinator
             platformRoot = Path.GetDirectoryName(dataDirectory)!;
             var parent = new PinnedDirectoryReader([platformRoot]);
             if (parent.IdentifyDirectory(dataDirectory) != rootStamp) throw new IOException();
-            inspecting = "platform.database";
-            var db = Path.Combine(dataDirectory, "relaxkonos.db");
-            files[db] = pinned.IdentifySharedFile(db);
-            foreach (var suffix in new[] { "-wal", "-shm", "-journal" })
-                files[db + suffix] = OptionalFile(pinned, db + suffix);
-            var database = PurgeSafety.InspectDatabase(dataDirectory);
-            // SQLite can create both empty-WAL sidecars on the very first read
-            // after a clean shutdown. Bind that pair only after a second, matching
-            // snapshot. Never accept a new journal, committed frames or replacements.
-            var wal = db + "-wal";
-            var shm = db + "-shm";
-            if (database.Settled && files[wal] == null && files[shm] == null && files[db + "-journal"] == null &&
-                OptionalFile(pinned, wal) is { } newWal && OptionalFile(pinned, shm) is { } newShm)
-            {
-                if (pinned.IdentifySharedFile(db) != files[db]) throw new IOException();
-                _ = pinned.Digest(wal, newWal, 0);
-                if (PurgeSafety.InspectDatabase(dataDirectory) != database) throw new IOException();
-                _ = pinned.Digest(wal, newWal, 0);
-                files[wal] = newWal;
-                files[shm] = newShm;
-            }
-            if (!database.Settled) unresolved.Add(inspecting);
-            if (database.CertificateState) Retain("certificates.metadata", db);
-            if (database.Subscriptions) Retain("proxy.subscriptions", db, "relaxkonos.proxy");
-            if (database.ProxyProfiles) Retain("proxy.profiles", db, "relaxkonos.proxy");
-            if (database.Tunnels) Retain("tunnels.definitions", db, "relaxkonos.tunnels");
-            if (database.Bookmarks) Retain("browser.bookmarks", db, "relaxkonos.browser");
-
             // The pre-validation read and the validated ledger must agree on presence
             // as well as bytes. Missing ledgers may not appear during inspection.
             void Capture(string path, long limit = long.MaxValue, bool required = false, bool allowWriters = false)
@@ -171,25 +143,50 @@ public sealed class UninstallPlanCoordinator
                 files[path] = stamp;
             }
 
+            void CaptureDatabase(string path, bool required)
+            {
+                Capture(path, required: required, allowWriters: true);
+                Capture(path + "-wal", allowWriters: true);
+                Capture(path + "-journal", allowWriters: true);
+                // The shared index contains mutable reader slots.
+                files[path + "-shm"] = OptionalFile(pinned, path + "-shm");
+            }
+
+            // After a clean shutdown, even a read-only SQLite open can create an
+            // empty WAL and its index. Keep the same revision as a subsequent
+            // inspection of that pair. Never adopt frames or a new rollback log.
+            bool BindColdWal(string path)
+            {
+                var wal = path + "-wal";
+                var shm = path + "-shm";
+                if (files[path] == null || files[wal] != null || files[shm] != null || files[path + "-journal"] != null ||
+                    OptionalFile(pinned, wal) is not { } newWal || OptionalFile(pinned, shm) is not { } newShm)
+                    return false;
+                contents.Add(wal, new(pinned.Digest(wal, newWal, 0, true), long.MaxValue, true));
+                files[wal] = newWal;
+                files[shm] = newShm;
+                return true;
+            }
+
+            inspecting = "platform.database";
+            var db = Path.Combine(dataDirectory, "relaxkonos.db");
+            CaptureDatabase(db, required: true);
+            var database = PurgeSafety.InspectDatabase(dataDirectory);
+            if (database.Settled && BindColdWal(db) &&
+                (pinned.IdentifySharedFile(db) != files[db] || PurgeSafety.InspectDatabase(dataDirectory) != database))
+                throw new IOException();
+            if (!database.Settled) unresolved.Add(inspecting);
+            if (database.CertificateState) Retain("certificates.metadata", db);
+            if (database.Subscriptions) Retain("proxy.subscriptions", db, "relaxkonos.proxy");
+            if (database.ProxyProfiles) Retain("proxy.profiles", db, "relaxkonos.proxy");
+            if (database.Tunnels) Retain("tunnels.definitions", db, "relaxkonos.tunnels");
+            if (database.Bookmarks) Retain("browser.bookmarks", db, "relaxkonos.browser");
+
             inspecting = "tasks.runs";
             var tasks = Path.Combine(dataDirectory, TaskPlanStore.DatabaseFileName);
-            Capture(tasks, allowWriters: true);
-            Capture(tasks + "-wal", allowWriters: true);
-            Capture(tasks + "-journal", allowWriters: true);
-            files[tasks + "-shm"] = OptionalFile(pinned, tasks + "-shm");
+            CaptureDatabase(tasks, required: false);
             if (!PurgeSafety.TaskRunsSettled(tasks)) unresolved.Add(inspecting);
-            // A read-only cold WAL open may materialize an empty pair. Accept
-            // only that transition. The shared index has mutable reader slots.
-            var taskWal = tasks + "-wal";
-            var taskShm = tasks + "-shm";
-            if (files[tasks] != null && files[taskWal] == null && files[taskShm] == null &&
-                files[tasks + "-journal"] == null && OptionalFile(pinned, taskWal) is { } coldWal &&
-                OptionalFile(pinned, taskShm) is { } coldShm)
-            {
-                files[taskWal] = coldWal;
-                files[taskShm] = coldShm;
-                contents.Add(taskWal, new(pinned.Digest(taskWal, coldWal, 0, true), long.MaxValue, true));
-            }
+            BindColdWal(tasks);
 
             inspecting = "platform.modules";
             var modules = Path.Combine(dataDirectory, "module-management");

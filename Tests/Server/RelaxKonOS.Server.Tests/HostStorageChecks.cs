@@ -22,6 +22,7 @@ internal static async Task VerifyPurgeCliAsync()
         using (var db = new Microsoft.Data.Sqlite.SqliteConnection(connection.ToString()))
         {
             db.Open();
+            VerifyMainLedgerRevision(db, root);
             CheckIncompleteLedgerEvidence(db, root, expected => CheckPurgeCli(root, expected));
         }
         // Closing the last writer removes the WAL sidecars. The first read-only
@@ -164,6 +165,40 @@ private static void CheckIncompleteLedgerEvidence(Microsoft.Data.Sqlite.SqliteCo
     Directory.Delete(backups);
     TestAssert.Assert(UninstallPlanCoordinator.ReviewPlatformPurge(root).CanExecute, "Repair did not clear purge block.");
     checkCli?.Invoke(true);
+}
+
+private static void VerifyMainLedgerRevision(Microsoft.Data.Sqlite.SqliteConnection db, string root)
+{
+    using var command = db.CreateCommand();
+    void Execute(string sql)
+    {
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
+    }
+    string Revision()
+    {
+        var plan = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+        TestAssert.Assert(plan.CanExecute, "Settled operation blocked an otherwise valid purge.");
+        return plan.PlanRevision;
+    }
+    // Keep the same connection and file identities. Only a settled receipt changes.
+    Execute("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;");
+    Execute("""
+        INSERT INTO firewall_rule_operations(operation_id,owner_hash,request_hash,pending,generation,protected_record)
+        VALUES('drift-case','owner','request',0,1,x'11');
+        PRAGMA wal_checkpoint(TRUNCATE);
+        """);
+    var initial = Revision();
+    Execute("UPDATE firewall_rule_operations SET protected_record=x'22' WHERE operation_id='drift-case'");
+    var committed = Revision();
+    TestAssert.Assert(committed != initial && committed == Revision(),
+        "Committed WAL update to a settled receipt did not invalidate the previous purge revision.");
+    Execute("PRAGMA wal_checkpoint(TRUNCATE)");
+    var checkpointed = Revision();
+    TestAssert.Assert(checkpointed != initial && checkpointed == Revision(),
+        "In-place main database change with empty WAL did not invalidate the purge revision.");
+    Execute("DELETE FROM firewall_rule_operations WHERE operation_id='drift-case'; PRAGMA wal_autocheckpoint=1000;");
+    Console.WriteLine("PASS Settled receipt changes in the host WAL and checkpointed database invalidate purge approval.");
 }
 
 private static void VerifyTaskRunPurge(string root)
