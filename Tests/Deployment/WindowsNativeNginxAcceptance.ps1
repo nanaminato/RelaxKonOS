@@ -287,9 +287,10 @@ http {
             Test-PendingReinstall $id $helperPath
             return
         }
+        $expectedHost = $rules.Second
         $extra = @()
         if ($ReplaceMaster) {
-            if (!$Online -or $Decision -ne 'candidate') { throw 'Expected online candidate.' }
+            if (!$Online) { throw 'Expected online master.' }
             $old = $running.Id
             & $helperPath --nginx-reconcile $id $Decision --new-master $old
             if ($LASTEXITCODE -ne 78 -or !(Test-Path "$recovery\pending")) { throw 'Original process accepted as replacement.' }
@@ -297,11 +298,17 @@ http {
             & $exe @arguments -s quit
             if ($LASTEXITCODE -or !$running.WaitForExit(15000)) { throw 'Master did not quit.' }
             $running.Dispose()
+            if ($Decision -eq 'original') {
+                # Restore only the fixture file with the master stopped. Verification
+                # must observe the replacement serving the original bytes and routes.
+                [IO.File]::WriteAllText($config, $original)
+                $expectedHost = $rules.First
+            }
             $replacement = Start-Process -FilePath $exe -ArgumentList $arguments -WorkingDirectory $homePath -WindowStyle Hidden -PassThru
             # The owning scope must clean up this process even when a later assertion fails.
             Set-Variable -Scope 1 -Name running -Value $replacement
             for ($index = 0; $index -lt 60; $index++) {
-                try { Assert-LiveRoutes $rules.Second $rules.Port; break }
+                try { Assert-LiveRoutes $expectedHost $rules.Port; break }
                 catch { if ($replacement.HasExited -or $index -eq 59) { throw }; Start-Sleep -Milliseconds 125 }
             }
             if ($old -eq $replacement.Id) { throw 'PID reused.' }
@@ -326,7 +333,7 @@ http {
         $wrong = 'original'
         $expected = $renamed
         if ($Decision -eq 'original') {
-            [IO.File]::WriteAllText($config, $original)
+            if (!$ReplaceMaster) { [IO.File]::WriteAllText($config, $original) }
             $wrong = 'candidate'
             $expected = $original
         }
@@ -334,7 +341,7 @@ http {
         if ($LASTEXITCODE -ne 78 -or !(Test-Path "$recovery\pending")) { throw 'Mismatched decision allowed.' }
         if ($Online) {
             $worker = Get-DirectWorker
-            Assert-LiveRoutes $rules.Second $rules.Port
+            Assert-LiveRoutes $expectedHost $rules.Port
             $probe = "$homePath\site\relaxkonos-probe"
             try {
                 [IO.File]::WriteAllText($probe,'unexpected')
@@ -358,7 +365,7 @@ http {
             throw 'Unexpected reconciliation receipt.'
         }
         if ($Online) {
-            Assert-LiveRoutes $rules.Second $rules.Port
+            Assert-LiveRoutes $expectedHost $rules.Port
             if ($ReplaceMaster) {
                 Set-Variable -Scope 1 -Name Instance -Value $freshRef
                 Set-Variable -Scope 1 -Name endpoint -Value "$native/$freshRef/sites"
@@ -456,6 +463,7 @@ http {
                 Test-InterruptedEdit candidate
                 if ($PurgeWithLiveNginx) { return }
                 Confirm-LiveEdit (New-Review $rules.First) $original $rules.First $rules.Port
+                Test-InterruptedEdit original -ReplaceMaster
                 Test-InterruptedEdit candidate -ReplaceMaster
                 Confirm-LiveEdit (New-Review $rules.First) $original $rules.First $rules.Port
             }
