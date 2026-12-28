@@ -47,6 +47,9 @@ RemoteBrowser 只负责网页导航、展示以及书签、历史和主页等浏
 | POST | `/api/v1.0/browser/bookmarks/removal/review` | 核对当前账号全部书签数量，获取两分钟有效的计划 |
 | POST | `/api/v1.0/browser/bookmarks/removal/apply` | 确认并删除本次评审中的书签集合 |
 | GET | `/api/v1.0/browser/bookmarks/removal/receipts/{planId}` | 当前控制端查询本账号、本工作区的清空回执 |
+| POST | `/api/v1.0/browser/bookmarks/uninstall/review` | 为下一次平台卸载评审本账号书签 |
+| POST | `/api/v1.0/browser/bookmarks/uninstall/authorize` | 复核书签和控制权，签发一次性卸载授权 |
+| DELETE | `/api/v1.0/browser/bookmarks/uninstall/authorizations/{authorizationId}` | 停服前撤销该账号的待用授权 |
 | DELETE | `/api/v1.0/browser/bookmarks/{id}` | 删除单个书签 |
 | GET / POST / DELETE | `/api/v1.0/browser/history` | 管理当前用户历史 |
 | DELETE | `/api/v1.0/browser/history/{id}` | 删除单条历史 |
@@ -69,7 +72,11 @@ Browser 1.0.7 的设置页可导出或选择本地 `.rkbookmarks` 文件。导�
 - `BusinessRecovery:Subjects:<Linux 或 Windows>:<UID 或 SID>` 下的 `Username` 为规范系统用户名，`SubjectId` 为该账号独占的稳定 UUID，`KeyFile` 为单独保管的 32 字节随机二进制密钥文件绝对路径。目录须防止其他账号写入，Linux 文件仅限所有者读写，Windows 限制 ACL。更换账号或重用 UID 时重新分配绑定。
 - 服务器不会补建丢失的密钥。清空重装后，管理员重新提供原绑定与原密钥，用户重新登录并手动选择原备份。恢复失败不修改现有收藏。
 
-卸载时可保留平台数据。任一用户仍有书签时，清空平台数据会被拒绝。需要清空时，各用户先在控制端备份需要保留的书签并确认备份可用，再明确删除各自的书签。导出备份不会自动授权删除，清除历史也不会移除书签。
+### 在平台卸载时删除本账号书签
+
+默认卸载保留书签。使用 SQLite 的 Server 支持把本账号的删除操作交给[卸载脚本](../../deployment/README.md#bookmark-uninstall)。当前控制端先请求 `uninstall/review`，核对 `dataId`、数量与到期时间。确认后向 `uninstall/authorize` 提交原始 `review` 和 `confirmedDataId` 值 `browser.bookmarks`。响应给出 `planId`、`authorizationId`、`count` 和 `expiresAt`。用 `planId` 查询书签回执，平台卸载另有独立计划号。立即清空和卸载评审的证明不可互用。重新签发会替换同账号待用授权，撤销成功返回 204，重复撤销返回 404。不要记录授权标识或证明。
+
+授权只在原账号、工作区、设备、登录会话、控制权和书签集合仍有效时交接。期限取评审两分钟、令牌有效期和控制租约的最早截止点。正常停服前可以撤销，异常退出不能交接，Core 重新启动会清空未用授权。授权过期或书签变化时请重新评审。没有授权或仍有其他用户的书签时，平台清空会被拒绝。需要清空时，各用户先在控制端备份需要保留的书签并确认备份可用，再明确删除各自的书签。导出备份不会自动授权删除，清除历史也不会移除书签。
 
 迁往另一台主机时使用[离线转交](../platform/RelaxKonOS.BusinessTransfer.md)。接收方用自己的绑定和密钥生成普通书签备份，再从设置页恢复。
 

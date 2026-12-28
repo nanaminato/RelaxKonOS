@@ -40,6 +40,7 @@ internal static class StorageStartup
             builder.Services.AddHostedService(sp => sp.GetRequiredService<CachedSqliteRegistryRepository>());
             if (!identityOnly)
             {
+                builder.Services.AddSingleton<RelaxKonOS.Server.Stateless.BookmarkUninstall>();
                 builder.Services.AddScoped<IImageMirrorRepository, SqliteImageMirrorRepository>();
                 builder.Services.AddScoped<RelaxKonOS.Server.Secrets.DataProtectionSecretStore>();
                 builder.Services.AddScoped<RelaxKonOS.Server.Secrets.ISecretStore>(sp =>
@@ -275,6 +276,7 @@ internal static class StorageStartup
             await HostGlobalMigrationRunner.MigrateAsync(db.Database.GetDbConnection().ConnectionString,
                 app.Lifetime.ApplicationStopping, deploymentRoots, certificateRoot);
             IdentityMigrationRunner.Migrate(db, scope.ServiceProvider.GetRequiredService<IIdentityProvider>());
+            app.Services.GetService<RelaxKonOS.Server.Stateless.BookmarkUninstall>()?.Initialize(db, app.Lifetime);
             if (scope.ServiceProvider.GetService<RelaxKonOS.Server.Tunnels.FrpcAccessStore>() is { } frpc)
                 await frpc.ProvisionAsync(app.Lifetime.ApplicationStopping);
         }

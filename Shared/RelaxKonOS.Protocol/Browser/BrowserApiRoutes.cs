@@ -28,6 +28,10 @@ public static class BrowserApiRoutes
     public const string RemovalReview = $"{Bookmarks}/removal/review";
     public const string RemovalApply = $"{Bookmarks}/removal/apply";
 
+    public const string UninstallReview = $"{Bookmarks}/uninstall/review";
+    public const string UninstallAuthorize = $"{Bookmarks}/uninstall/authorize";
+    public const string UninstallRevoke = $"{Bookmarks}/uninstall/authorizations/{{authorizationId}}";
+
     public const string RemovalReceipt = $"{Bookmarks}/removal/receipts/{{planId}}";
 
     public static bool IsRemovalPlanId(string? value) =>
@@ -66,5 +70,8 @@ public sealed record BookmarkRemovalReview(string PlanId, string DataId, int Cou
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record BookmarkRemovalRequest(BookmarkRemovalReview Review, string ConfirmedDataId);
+
+/// <summary>A short-lived selection for the local installer. This is not a removal receipt.</summary>
+public sealed record BookmarkUninstallAuthorization(string PlanId, string AuthorizationId, int Count, DateTimeOffset ExpiresAt);
 
 public sealed record BookmarkRemovalReceipt(string PlanId, string DataId, int Removed);

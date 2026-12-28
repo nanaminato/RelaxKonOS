@@ -70,6 +70,7 @@ if (args is ["--observations-only"])
 if (args is ["--p5-uninstall-only"])
 {
     await P5UninstallDecouplingChecks.RunAsync();
+    BookmarkUninstallChecks.Run();
     return;
 }
 if (args is ["--logs-timeline-only"])

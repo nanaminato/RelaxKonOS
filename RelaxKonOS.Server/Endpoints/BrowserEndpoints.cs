@@ -119,6 +119,31 @@ public static class BrowserEndpoints
         .RequireAuthorization(ManagePolicy)
         .WithTags("Browser");
 
+        app.MapPost(BrowserApiRoutes.UninstallReview, (HttpContext context, IBrowserRepository repo) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (RemovalScope(context.User) is not { } scope) return Results.Forbid();
+            if (context.RequestServices.GetService<BookmarkUninstall>() == null) return Results.Conflict();
+            return Results.Ok(BookmarkRemoval.Review(scope, repo.InspectBookmarks(scope.UserId), uninstall: true));
+        }).RequireAuthorization(ManagePolicy).WithTags("Browser");
+
+        app.MapPost(BrowserApiRoutes.UninstallAuthorize, (HttpContext context, BookmarkRemovalRequest request) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (RemovalScope(context.User) is not { } scope) return Results.Forbid();
+            var result = context.RequestServices.GetService<BookmarkUninstall>()?
+                .Authorize(scope, context.User, request, context.RequestAborted);
+            return result == null ? Results.Conflict() : Results.Ok(result);
+        }).WithMetadata(new RequestSizeLimitAttribute(8192)).RequireAuthorization(ManagePolicy).WithTags("Browser");
+
+        app.MapDelete(BrowserApiRoutes.UninstallRevoke, (HttpContext context, string authorizationId) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (RemovalScope(context.User) is not { } scope) return Results.Forbid();
+            return context.RequestServices.GetService<BookmarkUninstall>()?.Revoke(scope, context.User, authorizationId) == true
+                ? Results.NoContent() : Results.NotFound();
+        }).RequireAuthorization(ManagePolicy).WithTags("Browser");
+
         app.MapPost(BrowserApiRoutes.RemovalReview, (HttpContext context, IBrowserRepository repo) =>
         {
             context.Response.Headers.CacheControl = "no-store";

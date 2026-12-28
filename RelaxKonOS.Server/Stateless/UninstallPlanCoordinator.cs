@@ -113,7 +113,10 @@ public sealed class UninstallPlanCoordinator
 
     // The CLI receives the Server directory. Installers purge its parent, including
     // both possible sibling Compose locations. This plan cannot authorize execution.
-    internal static DecoupledUninstallPlan ReviewPlatformPurge(string dataDirectory)
+    internal static DecoupledUninstallPlan ReviewPlatformPurge(string dataDirectory) =>
+        ReviewPlatformPurge(dataDirectory, out _);
+
+    internal static DecoupledUninstallPlan ReviewPlatformPurge(string dataDirectory, out string surroundingRevision)
     {
         var unresolved = new List<string>();
         var retained = new List<UninstallBusinessDataDescriptor>();
@@ -318,6 +321,19 @@ public sealed class UninstallPlanCoordinator
             unresolved.Add(inspecting);
         }
 
+        // A reviewed bookmark write can change only the primary SQLite database
+        // and its sidecars. Keep its file identity and every other captured fact
+        // across the transition to the post-removal purge baseline.
+        var main = Path.Combine(dataDirectory, "relaxkonos.db");
+        bool Sidecar(string file) => file == main + "-wal" || file == main + "-shm" || file == main + "-journal";
+        surroundingRevision = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                dataDirectory, rootStamp, files = files.Where(p => !Sidecar(p.Key)),
+                contents = contents.Where(p => p.Key != main && !Sidecar(p.Key)), tailscale, compose,
+                materials, deployments, tunnels, proxy, unresolved,
+                retained = retained.Select(r => r.DataId).Where(key => key != OfflineBookmarkRemoval.Target)
+            })));
         var facts = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
         {
             dataDirectory, rootStamp, files, contents, tailscale, compose, materials,
