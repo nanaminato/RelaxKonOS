@@ -85,10 +85,11 @@ internal object RelaxKonHttpTransport {
         body: JsonBody?,
         headers: Map<String, String> = emptyMap(),
         sensitive: Boolean = false,
+        readTimeoutMillis: Int = READ_TIMEOUT_MILLIS,
     ): ApiResult<String> = withContext(Dispatchers.IO) {
         var connection: HttpURLConnection? = null
         try {
-            connection = openConnection(serverUrl, path, method, accessToken)
+            connection = openConnection(serverUrl, path, method, accessToken, readTimeoutMillis)
             connection.instanceFollowRedirects = false
             if (sensitive) connection.useCaches = false
             for ((name, value) in headers) {

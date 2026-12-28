@@ -160,8 +160,16 @@ internal object RelaxKonHostApi : RelaxKonHostGateway {
         require(review.blockers.isEmpty() && review.expiresAt?.isAfter(java.time.Instant.now()) == true)
         val body = JsonBody().string("operationId", id.toString()).string("reviewId", requireNotNull(review.reviewId))
             .raw("change", review.change.intent(review.revision).toString())
-        return webPublishingCall("POST", serverUrl, "${FirewallRoutes.ROOT}/${review.change.route}/apply",
-            accessToken, body) { FirewallWire.result(it, id) }
+        // The server can spend two minutes verifying or compensating a dispatched
+        // change. A lost reply still goes through the pending receipt, never a retry.
+        val result = execute("POST", serverUrl, "${FirewallRoutes.ROOT}/${review.change.route}/apply",
+            accessToken, body, readTimeoutMillis = 150_000)
+        return when (result) {
+            is ApiResult.Success -> runCatching { FirewallWire.result(result.value, id) }
+                .fold({ ApiResult.Success(it) }, { ApiResult.Transport("Malformed firewall response.") })
+            is ApiResult.Problem -> result
+            is ApiResult.Transport -> result
+        }
     }
     override suspend fun firewallReceipt(serverUrl: String, accessToken: String, kind: FirewallChangeKind, id: java.util.UUID): ApiResult<FirewallResult> {
         val prefix = if (kind.isRule) "" else "/policy"

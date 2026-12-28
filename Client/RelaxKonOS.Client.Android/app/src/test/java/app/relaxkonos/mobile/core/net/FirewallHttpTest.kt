@@ -16,6 +16,12 @@ class FirewallHttpTest {
                 exchange.requestHeaders.getFirst("Authorization"), exchange.requestHeaders.getFirst("Idempotency-Key").orEmpty())
             val path = exchange.requestURI.path
             val body = requests.last()[2]
+            // Opt-in integration run with a real socket delay beyond the generic read timeout.
+            if (System.getenv("RK_FIREWALL_SLOW_APPLY") == "1" && path.endsWith("/rules/apply") &&
+                requests.count { it[1].endsWith("/rules/apply") } == 1) {
+                Thread.sleep(21_000)
+                println("Delayed first firewall rule receipt by 21 seconds")
+            }
             val bytes = if (path.endsWith("/preview")) {
                 val change = JSONObject(body)
                 val affected = org.json.JSONArray()
