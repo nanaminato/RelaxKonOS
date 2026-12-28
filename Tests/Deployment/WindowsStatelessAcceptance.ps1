@@ -7,6 +7,7 @@ param(
     [switch] $ExerciseCleanupRetry,
     [ValidatePattern('^[a-fA-F0-9]{64}$')][string] $GuardianTreeSha256,
     [switch] $ExerciseGuardianPending,
+    [switch] $ExerciseGuardianHandoff,
     [switch] $ExerciseLatePurgeRefusal,
     [switch] $ConfirmMachineChanges
 )
@@ -16,7 +17,10 @@ if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows 
 $personal = $Mode -eq 'windowsUser'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $admin = ([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-if (($GuardianTreeSha256 -or $ExerciseGuardianPending) -and ($personal -or $ExerciseCleanupRetry -or $ExerciseBusinessDataRetention -or
+if ($ExerciseGuardianHandoff -and ($GuardianTreeSha256 -or $ExerciseGuardianPending)) {
+    throw 'Run live handoff separately from controller recovery.'
+}
+if (($GuardianTreeSha256 -or $ExerciseGuardianPending -or $ExerciseGuardianHandoff) -and ($personal -or $ExerciseCleanupRetry -or $ExerciseBusinessDataRetention -or
     $ExerciseLatePurgeRefusal -or $ExpiryFixtureSha256)) { throw 'Select only Guardian recovery on an empty system VM.' }
 if ($admin -eq $personal) { throw 'System requires elevation. Personal requires an interactive standard token.' }
 $install = Join-Path $Bundle 'deployment\bootstrap\Install-RelaxKonOS.ps1'
@@ -816,39 +820,91 @@ function Test-GuardianScriptRestart([hashtable]$Job) {
     Write-Host "PASS Windows system script $($Job.id) after Guardian restart $before -> $after with Core $core"
     return $result
 }
-function Assert-IndependentGuardian([bool] $Purge) {
-    $before = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'"
-    $guardianRoot = Join-Path $data 'guardian'
-    $savedHash = (Get-FileHash -LiteralPath (Join-Path $guardianRoot 'guardian.json')).Hash
-    $record = Join-Path $guardianRoot 'handoff.json'
-    $authorization = Join-Path $guardianRoot 'server-monitor.enabled'
-    $id = (Read-Record).installationId
-    & $uninstall @options -ExpectedInstallationId $id -KeepGuardian -RemoveData:$Purge -ConfirmRemoveData:$Purge
-    if (-not (Test-Path -LiteralPath $record -PathType Leaf) -or (Test-Path -LiteralPath $authorization) -or
-        (Test-Path -LiteralPath (Join-Path $program 'versions')) -or (Test-Path -LiteralPath (Join-Path $program 'deployment')) -or
-        (Test-Path -LiteralPath (Join-Path $data 'server')) -eq $Purge -or (Test-Path -LiteralPath $stateFile) -eq $Purge) {
-        throw 'Guardian detach retained incorrect files.'
+function Test-LiveGuardianHandoff {
+    $scriptJob = @{
+        id=[guid]::NewGuid().ToString('D'); ownerIdentity=$identity.User.Value
+        workingDirectory=[Environment]::SystemDirectory; executablePath=(Join-Path ([Environment]::SystemDirectory) 'whoami.exe')
+        arguments=@('/user'); environment=@{}; timeoutSeconds=15; runAs='SYSTEM'; runAsIdentity='S-1-5-18'
     }
-    foreach ($name in $services) {
-        if ($name -ne 'RelaxKonOSGuardian' -and (Get-Service -Name $name -ErrorAction SilentlyContinue)) {
-            throw 'Platform service survived Guardian detach.'
-        }
+    $scriptReceipt = Test-GuardianScriptRestart $scriptJob
+    if ($ExerciseGuardianHandoff) { Import-AcceptanceSqlite }
+    else {
+        Assert-GuardianWorkloadRestart
+        Assert-GuardianEventRestart
     }
-    foreach ($stage in @('detached','attached')) {
-        if ($stage -eq 'attached') {
-            Install-Candidate
-            if ((Test-Path -LiteralPath $record) -or -not (Test-Path -LiteralPath $authorization) -or
-                ((Read-Record).installationId -eq $id) -eq $Purge) { throw 'Unexpected reattachment state.' }
-        }
-        $after = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'"
-        if ($after.ProcessId -ne $before.ProcessId -or $after.State -ne 'Running' -or $after.PathName -ne $before.PathName -or
-            (Get-FileHash -LiteralPath (Join-Path $guardianRoot 'guardian.json')).Hash -ne $savedHash) {
-            throw 'Guardian continuity lost.'
-        }
-        Assert-GuardianReceipt $scriptJob $scriptReceipt
-        Write-Output "PASS Windows system script $($scriptJob.id) $stage purge=$Purge retained receipt and rejected changed timeout"
+    $workId = [guid]::NewGuid().ToString('D')
+    $root = [Environment]::SystemDirectory
+    $job = @{
+        id=$workId; name='Handoff continuity'; runAs='SYSTEM'; runAsIdentity='S-1-5-18'
+        executablePath=(Join-Path $root 'ping.exe'); workingDirectory=$root
+        arguments=@('-4','-n','900','localhost'); maxRestartAttempts=0; enabledOnBoot=$false
     }
-    Write-Output "PASS independent Windows Guardian retained and reattached, purge=$Purge"
+    $journal = 'guardian\workload-runs.db'
+    $query = "SELECT run||':'||pid||':'||boot||':'||generation FROM runs,supervisor WHERE workload='$workId' AND state='running' AND stop=0 AND observed=executor"
+    $null = Invoke-GuardianCheck @{command='upsert';definition=$job}
+    $null = Invoke-GuardianCheck @{command='start';workloadId=$workId}
+    $runIdentity = Read-GuardianScalar $journal $query
+    if ($runIdentity -cnotmatch '^[a-f0-9]{32}:[1-9][0-9]*:[a-f0-9]{32}:[1-9][0-9]*$') { throw 'Missing live workload.' }
+    $child = Get-Process -Id ([int]$runIdentity.Split(':')[1])
+    if ($child.Path -ne $job.executablePath) { throw 'Unexpected handoff child.' }
+    $created = $child.StartTime
+    function Assert-ContinuousOutput {
+        if ($child.HasExited -or (Get-Process -Id $child.Id).StartTime -ne $created -or
+            (Read-GuardianScalar $journal $query) -cne $runIdentity) { throw 'Handoff changed workload identity.' }
+        $lines = (Invoke-GuardianCheck @{command='logs';workloadId=$workId}).logs
+        $last = if ($lines.Count) { $lines[-1].timestamp }
+        $until = [DateTime]::UtcNow.AddSeconds(12)
+        do {
+            Start-Sleep -Milliseconds 400
+            $next = (Invoke-GuardianCheck @{command='logs';workloadId=$workId}).logs
+            if ($next.Count -and $next[-1].timestamp -ne $last) { return }
+        } while ([DateTime]::UtcNow -lt $until)
+        throw 'No new workload output.'
+    }
+    function Assert-IndependentGuardian([bool] $Purge) {
+        $before = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'"
+        $guardianRoot = Join-Path $data 'guardian'
+        $savedHash = (Get-FileHash -LiteralPath (Join-Path $guardianRoot 'guardian.json')).Hash
+        $record = Join-Path $guardianRoot 'handoff.json'
+        $authorization = Join-Path $guardianRoot 'server-monitor.enabled'
+        $id = (Read-Record).installationId
+        & $uninstall @options -ExpectedInstallationId $id -KeepGuardian -RemoveData:$Purge -ConfirmRemoveData:$Purge
+        if (-not (Test-Path -LiteralPath $record -PathType Leaf) -or (Test-Path -LiteralPath $authorization) -or
+            (Test-Path -LiteralPath (Join-Path $program 'versions')) -or (Test-Path -LiteralPath (Join-Path $program 'deployment')) -or
+            (Test-Path -LiteralPath (Join-Path $data 'server')) -eq $Purge -or (Test-Path -LiteralPath $stateFile) -eq $Purge) {
+            throw 'Guardian detach retained incorrect files.'
+        }
+        foreach ($name in $services) {
+            if ($name -ne 'RelaxKonOSGuardian' -and (Get-Service -Name $name -ErrorAction SilentlyContinue)) {
+                throw 'Platform service survived Guardian detach.'
+            }
+        }
+        foreach ($stage in @('detached','attached')) {
+            if ($stage -eq 'attached') {
+                Install-Candidate
+                if ((Test-Path -LiteralPath $record) -or -not (Test-Path -LiteralPath $authorization) -or
+                    ((Read-Record).installationId -eq $id) -eq $Purge) { throw 'Unexpected reattachment state.' }
+            }
+            $after = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'"
+            if ($after.ProcessId -ne $before.ProcessId -or $after.State -ne 'Running' -or $after.PathName -ne $before.PathName -or
+                (Get-FileHash -LiteralPath (Join-Path $guardianRoot 'guardian.json')).Hash -ne $savedHash) {
+                throw 'Guardian continuity lost.'
+            }
+            Assert-ContinuousOutput
+            Write-Output "PASS live Windows workload $runIdentity $stage purge=$Purge stable creation time and fresh output"
+            Assert-GuardianReceipt $scriptJob $scriptReceipt
+            Write-Output "PASS Windows system script $($scriptJob.id) $stage purge=$Purge retained receipt and rejected changed timeout"
+        }
+        Write-Output "PASS independent Windows Guardian retained and reattached, purge=$Purge"
+    }
+    Assert-ContinuousOutput
+    Assert-IndependentGuardian $false
+    Assert-IndependentGuardian $true
+    $null = Invoke-GuardianCheck @{command='delete';workloadId=$workId}
+    if (!$child.WaitForExit(10000) -or (Read-GuardianScalar $journal 'SELECT count(*) FROM runs') -ne 0) {
+        throw 'Handoff workload did not retire.'
+    }
+    Write-Output "PASS handoff child retired and journal empty $runIdentity"
 }
 function Assert-LatePurgeRefusal([ValidateSet('operation','directory','content')][string] $LateChangeKind) {
     $lateLedger = Join-Path $data 'server\module-management\state.json'
@@ -933,6 +989,17 @@ function Assert-Removed {
 }
 Install-Candidate
 $original = Read-Identity
+if ($ExerciseGuardianHandoff) {
+    Test-LiveGuardianHandoff
+    $current = Read-Record
+    if (!$current.installed -or $current.installationId -eq $original[0]) { throw 'Expected a fresh installation.' }
+    & $uninstall @options -ExpectedInstallationId $current.installationId -RemoveData -ConfirmRemoveData
+    Assert-Removed
+    if (Test-Path -LiteralPath $data) { throw 'Handoff cleanup incomplete.' }
+    Remove-Item -LiteralPath $outside
+    Write-Output "PASS Windows live Guardian handoff cleanup $($current.installationId)"
+    return
+}
 if ($ExerciseGuardianPending) { Assert-GuardianPendingRefusal }
 if ($GuardianTreeSha256) {
     $archive = Join-Path $PSScriptRoot 'fixture.zip'
@@ -1099,16 +1166,7 @@ $fresh = Read-Identity
 for ($i=0; $i -lt $original.Count; $i++) { if ($original[$i] -ceq $fresh[$i]) { throw "Fresh identity was reused at $i." } }
 if (Test-Path -LiteralPath $marker) { throw 'Old data reappeared.' }
 if (-not $personal) {
-    $scriptJob = @{
-        id=[guid]::NewGuid().ToString('D'); ownerIdentity=$identity.User.Value
-        workingDirectory=[Environment]::SystemDirectory; executablePath=(Join-Path ([Environment]::SystemDirectory) 'whoami.exe')
-        arguments=@('/user'); environment=@{}; timeoutSeconds=15; runAs='SYSTEM'; runAsIdentity='S-1-5-18'
-    }
-    $scriptReceipt = Test-GuardianScriptRestart $scriptJob
-    Assert-GuardianWorkloadRestart
-    Assert-GuardianEventRestart
-    Assert-IndependentGuardian $false
-    Assert-IndependentGuardian $true
+    Test-LiveGuardianHandoff
     $fresh = Read-Identity
 }
 & $uninstall @options -ExpectedInstallationId $fresh[0] -RemoveData -ConfirmRemoveData
