@@ -1,0 +1,6 @@
+operation="open" profile="/usr/sbin/mysqld" name="/usr/share/mysql-8.4/english/errmsg.sys" denied_mask="r" operation="open" profile="/usr/sbin/mysqld" name="/var/lib/relaxkonos/diagnostic/" denied_mask="r" operation="open" profile="/usr/sbin/mysqld" name="/usr/share/mysql-8.4/english/errmsg.sys" denied_mask="r" operation="open" profile="/usr/sbin/mysqld" name="/var/lib/relaxkonos/mysql/d8732d6a0f90434487d7c823ec26a743/data/" denied_mask="r" operation="open" profile="/usr/sbin/mysqld" name="/usr/share/mysql-8.4/english/errmsg.sys" denied_mask="r" operation="open" profile="/usr/sbin/mysqld" name="/var/lib/relaxkonos/diagnostic/" denied_mask="r"
+/boot/vmlinuz
+/boot/vmlinuz-7.0.0-44-generic
+/boot/vmlinuz-7.0.0-48-generic
+/boot/vmlinuz.old
+/usr/sbin/mysqld (enforce)

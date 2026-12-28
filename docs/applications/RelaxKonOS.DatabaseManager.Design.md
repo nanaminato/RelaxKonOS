@@ -265,7 +265,7 @@ RelaxKonOS.Server mysql-cluster restore <源主机摘要> <目标主机摘要> <
 
 ## 6. 当前待补齐缺口
 
-- **实机范围**：Linux 系统版/个人版与 Windows 系统版的双引擎（PostgreSQL / MySQL）原生观察、按用户授权 TLS 表清单、独立观察 ModuleHost 包换代、保留与清空重装以及桌面/Android/实体平板交接的逐轮实测见[无状态验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)。[Linux 系统版受管 PostgreSQL](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#postgresql-maintenance-398)已验证双集群维护资格、控制端交接、离线备份和单集群恢复。起点预置发行版软件包记录，集群均由正式接口初始化。MySQL 受管维护交接、台账丢失后的归属恢复、Windows 个人版联调和物理断电仍待验。
+- **实机范围**：Linux 系统版/个人版与 Windows 系统版的双引擎（PostgreSQL / MySQL）原生观察、按用户授权 TLS 表清单、独立观察 ModuleHost 包换代、保留与清空重装以及桌面/Android/实体平板交接的逐轮实测见[无状态验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)。[Linux 系统版受管 PostgreSQL](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#postgresql-maintenance-398)已验证双集群维护资格、控制端交接、离线备份和单集群恢复。起点预置发行版软件包记录，集群均由正式接口初始化。[Linux 系统版受管 MySQL 8.4.13](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#mysql-maintenance-399)在 WSL 2 内从空白 Ubuntu 副本安装并初始化，已验证控制权交接、错误目标拒绝、冷备恢复、保留数据与凭据重装和确认清空。另一 Ubuntu 宿主的 AppArmor 拒绝 mysqld 读取消息文件与实例目录，初始化未通过。台账丢失后的归属恢复、Windows 个人版联调和物理断电仍待验。
 - **平台与模式扩展**：Windows x64 原生支持、Linux Docker 容器部署模式、ARM64 及更多发行版（含 Ubuntu 26.04 / Debian 13 补丁与远程访问、MySQL 多发行版适配）均待实施；其他引擎（MariaDB、Redis/Valkey、SQLite、SQL Server、MongoDB）未实现。
 - **备份与凭据体系**：已提供 PostgreSQL 18 限定普通表的异机加密逻辑转交。Linux x64 同工具版本已接入 PostgreSQL 18 与 MySQL 8.4 完整物理实例的停机加密转交和隔离还原。受管实例自动接回、在线 `pg_basebackup`/PITR、加密凭据引用自动轮换/清理以及 Helper 异常强杀后 `/run` 临时 passfile 崩溃清扫待补齐。
 - **运维自动化**：证书续期/吊销自动同步、外部探测 CLI 结果回传、多实例共享包维护与第二实例自动备份/远程访问、单个逻辑库/账号删除等尚未实现。

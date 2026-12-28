@@ -1,0 +1,17 @@
+server.zip: OK
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS official 8.4.13 package set installed via Core and Helper using nine signed repository inputs, installations/5d1c79b8-eca6-4173-bcc7-31e1d9e24aa5
+PASS product initialized instance e84a11b1e439463c9f5270e57a2c208f, installations/d795a4c7-ac8c-47e6-ba8e-676cf2a35154
+PASS missing instance HTTP 400, stale revision and wrong instance plan_changed, no pending intent or PID change
+PASS staged credential absent in plaintext from sealed file, managed reader verified row 84
+PASS old controller kept read access, stop, backup and credential staging HTTP 403, successor eligible
+PASS successor Stop confirmed on instance e84a11b1e439463c9f5270e57a2c208f, installations/e658db65-1dfa-428f-af44-472b9a0fce20
+PASS successor Start confirmed on instance e84a11b1e439463c9f5270e57a2c208f, installations/8b83504a-1650-4f27-8dba-62193bee3f44
+PASS external default data directory blocked managed backup before intent
+PASS cold backup and restore row 84 -> 99 -> 84, installations/d050fd9d-3b74-42e6-b63f-f9b242e289a9, installations/da398f9b-9bc9-466a-aaee-63cbb5e36d5e
+PASS Core and Helper restart, same database PID, row, receipts and backup recovered
+PASS inconsistent saved target returned HTTP 503, native row retained without authority, exact ledger recovered
+PASS unit drift, busy lock and missing ledger denied maintenance without hiding or adopting native MySQL
+PASS keep-data uninstall and reinstall recovered same instance, sealed credential and reader row 84
+PASS confirmed delete removed managed packages, unit, data, sealed credential, backup listing and instance
+PASS systemd database acceptance

@@ -1,0 +1,9 @@
+PASS Database MySQL target replacement at the same revision during confirmation blocks submission
+PASS Database MySQL stop carries the reviewed instance and revision
+PASS Database MySQL retry keeps the original target and key
+PASS MySQL Start binds exactly one reviewed instance
+PASS MySQL Stop binds exactly one reviewed instance
+PASS MySQL Verify binds exactly one reviewed instance
+PASS MySQL RecoverAdministrator binds exactly one reviewed instance
+PASS MySQL provisioning and receipt recovery cannot override the instance
+PostgreSQL checks passed: 65

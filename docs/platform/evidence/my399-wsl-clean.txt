@@ -1,0 +1,1 @@
+PASS temporary WSL 2 distribution unregistered, base and three cached packages removed

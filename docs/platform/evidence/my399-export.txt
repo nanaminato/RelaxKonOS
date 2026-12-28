@@ -1,0 +1,7 @@
+noble.tar.gz 636140d44a7400a0b765bbebe02e94620f3cf9bca5796378caf4c23e4c6502f1
+mysql-community-client-core_8.4.13-1ubuntu24.04_amd64.deb 2bcb554edd33141ac5d54579fd8ab9dc5dbeca255a0a5e29cca7ece9afa7d21e
+mysql-community-client-plugins_8.4.13-1ubuntu24.04_amd64.deb 6812f8ab63482a3065da19a7cf807f0999073476ed6131561799e6ba9ec8bcc7
+mysql-community-server-core_8.4.13-1ubuntu24.04_amd64.deb 66269aaf941bee02390df98c7b69ee01eb918298a18f10882202d113aa0f1e62
+
+636140d44a7400a0b765bbebe02e94620f3cf9bca5796378caf4c23e4c6502f1  noble.tar.gz
+

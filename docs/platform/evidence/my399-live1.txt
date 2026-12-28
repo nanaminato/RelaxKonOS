@@ -1,0 +1,13 @@
+Transferred
+/var/tmp/rk-db-noble-39986928e659ce368/server.zip: OK
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS official 8.4.13 package set installed via Core and Helper using nine signed repository inputs, installations/78a5f2a0-edb4-48bb-a1f3-f842c399d298
+Traceback (most recent call last):
+File "/opt/squid-systemd-live.py", line 1153, in <module>
+exec(compile(Path('/opt/database-systemd-live.py').read_bytes(), 'database-systemd-live.py', 'exec'))
+File "database-systemd-live.py", line 126, in <module>
+File "database-systemd-live.py", line 54, in submit
+AssertionError: ('installations/7f829992-18f3-4f72-82ef-0d4715f478b6', 'Initialize', 'interrupted', 'database.recovery_required')
+
+
+Status 1 PAM checks 0
