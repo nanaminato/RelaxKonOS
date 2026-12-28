@@ -185,8 +185,69 @@ with subprocess.Popen(['bash', bundle/'deployment/bootstrap/uninstall-relaxkonos
     assert job.returncode == 66 and 'smb_references_unknown' in error
 unchanged()
 print('PASS same bytes on a replacement inode invalidated the reviewed removal')
+# Selecting SMB checks both roots even when platform data would be retained.
+source.write_text(original.replace('/srv/fixture', str(hidden)))
+assert 'deployment.smb_path_in_use' in remove('--remove-components', 'smb', expect=66)
+source.write_text(original)
+unchanged()
+reserved = entry.with_name('relaxkonos.conf')
+with reserved.open('x') as managed:
+    managed.write('[Orphan]\npath = /srv/fixture\n')
+assert 'deployment.smb_references_unknown' in remove('--remove-components', 'smb,mihomo', expect=66)
+unchanged()
+reserved.unlink()
+source.write_text('# RelaxKonOS SMB managed include - do not edit\n' + original)
+assert 'deployment.smb_references_unknown' in remove('--remove-components', 'smb', '--remove-data', expect=66)
+source.write_text(original)
+unchanged()
+print('PASS explicit SMB selection protected retained data, dedicated include and orphan marker before stop')
+
+receipt_path = Path('/var/lib/relaxkonos-deployment/component-cleanup.json')
+db = sqlite3.connect(data/'server/relaxkonos.db')
+try:
+    for insert, delete in [
+        ("INSERT INTO smb_share_operations VALUES(?, 'fixture', 'test', 1, 0, X'01')",
+         "DELETE FROM smb_share_operations WHERE operation_id=?"),
+        ("INSERT INTO smb_windows_ownership_ledger (share_id,share_name,path_hash,snapshot_hash,reconciliation_required,updated_at)"
+         " VALUES(?, 'foreign', 'test', 'other', 0, CURRENT_TIMESTAMP)",
+         "DELETE FROM smb_windows_ownership_ledger WHERE share_id=?")]:
+        key = str(uuid.uuid4())
+        with db:
+            db.execute(insert, (key,))
+        try:
+            assert 'component cleanup' in remove('--remove-components', 'smb,mihomo', expect=66)
+            unchanged()
+            assert not receipt_path.exists() and not (data/'server/deployment/component-cleanup.json').exists()
+        finally:
+            with db:
+                assert db.execute(delete, (key,)).rowcount == 1
+finally:
+    db.close()
+print('PASS pending share transaction and foreign ownership stopped the entire component selection before service stop')
+
+def component_receipt(names):
+    receipt = json.loads(receipt_path.read_bytes())
+    execution = receipt['Execution']
+    assert receipt['Succeeded'] and execution['succeeded'] and receipt['OperationId'] == execution['planId']
+    assert [item['Component'] for item in receipt['Components']] == names
+    assert all(item['Succeeded'] for item in receipt['Components'])
+    assert [(item['stage'], item['targetId']) for item in execution['completed'][3:]] == [
+        (stage, name) for name in names for stage in ('ProcessExplicitComponents', 'VerifyComponentReceipts')]
+    return receipt['OperationId']
+
 config = [(p.stat().st_ino, p.read_bytes()) for p in (entry, source)]
-remove('--remove-data')
+remove('--remove-components', 'smb')
+first = component_receipt(['smb'])
+assert not program.exists() and data.is_dir()
+assert (data/'server/deployment/component-cleanup.json').read_bytes() == receipt_path.read_bytes()
+assert install() == identity
+assert subprocess.check_output(['systemctl', 'show', 'smbd.service', '-p', 'MainPID', '--value']) == master
+assert [(p.stat().st_ino, p.read_bytes()) for p in (entry, source)] == config
+print('PASS explicit SMB empty ownership, receipt verified and same identity reinstalled', first)
+remove('--remove-data', '--remove-components', 'mihomo,smb')
+final = component_receipt(['smb', 'mihomo'])
+assert final != first
+print('PASS independent ordered SMB and Mihomo receipts after purge', final)
 assert not program.exists() and not data.exists()
 assert subprocess.check_output(['systemctl', 'show', 'smbd.service', '-p', 'MainPID', '--value']) == master
 assert [(p.stat().st_ino, p.read_bytes()) for p in (entry, source)] == config
