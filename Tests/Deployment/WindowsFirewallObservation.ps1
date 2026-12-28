@@ -3,6 +3,46 @@ $rulesPath = 'firewall/rules'
 $policyPath = 'firewall/policy'
 $native = @(Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetFirewallRule)
 if (!$native.Count) { throw 'Expected native Windows rules.' }
+function Assert-FilterRange($Observed, $Expected) {
+    if (!$Observed -or !$Expected) { throw 'Missing native or projected range.' }
+    $values = [string[]]@($Expected)
+    [Array]::Sort($values, [StringComparer]::Ordinal)
+    if ($Observed.Count -ne $values.Length) { throw 'Unexpected range size.' }
+    for ($i = 0; $i -lt $values.Length; $i++) {
+        if ($Observed[$i] -cne $values[$i]) { throw 'Projected value differs from Windows.' }
+    }
+}
+
+function Assert-WindowsRanges($Rows) {
+    # Helper publishes rules in ordinal InstanceID order, never by display name.
+    $ids = [string[]]$native.InstanceID
+    [Array]::Sort($ids, [StringComparer]::Ordinal)
+    $ports = @{}
+    $addresses = @{}
+    $interfaces = @{}
+    foreach ($entry in Get-NetFirewallPortFilter) { $ports.Add($entry.InstanceID, $entry) }
+    foreach ($entry in Get-NetFirewallAddressFilter) { $addresses.Add($entry.InstanceID, $entry) }
+    foreach ($entry in Get-NetFirewallInterfaceFilter) { $interfaces.Add($entry.InstanceID, $entry) }
+    $unknown = 0
+    for ($i = 0; $i -lt $ids.Length; $i++) {
+        $id = $ids[$i]
+        $w = $Rows[$i].value.windows
+        if (!$Rows[$i].revision -or $w.ports.protocol -cne $ports[$id].Protocol) { throw 'Missing rule or protocol.' }
+        Assert-FilterRange $w.ports.local $ports[$id].LocalPort
+        Assert-FilterRange $w.ports.remote $ports[$id].RemotePort
+        Assert-FilterRange $w.addresses.local $addresses[$id].LocalAddress
+        Assert-FilterRange $w.addresses.remote $addresses[$id].RemoteAddress
+        Assert-FilterRange $w.interfaces.aliases $interfaces[$id].InterfaceAlias
+        if ($null -eq $ports[$id].CimInstanceProperties['IsNegated'].Value) {
+            if ($null -ne $w.ports.negated -or ($Rows[$i].actions | Where-Object availability -ne 'denied')) {
+                throw 'Unknown negation widened rule scope.'
+            }
+            $unknown++
+        }
+    }
+    Write-Output "PASS matched $($ids.Length) protocols and $($ids.Length * 5) Windows ranges. Unknown port negation on $unknown rules remained read only."
+}
+
 function Read-FirewallView([bool]$Controller) {
     $set = Invoke-FixtureRequest $rulesPath
     $policy = Invoke-FixtureRequest $policyPath
@@ -49,9 +89,19 @@ try {
         desired=@{action='deny';direction='in';protocol='tcp';source='192.0.2.1';destination='any';port='49251'}}
     $intent = @{action='setEnabled';enabled=$true;expectedRevision=$expected}
     if ($revision) {
+        Assert-WindowsRanges $initial.Set.rules.items
         $review = Invoke-FixtureRequest "$rulesPath/preview" $rule
         if (!$review.blockers.Count -or $review.reviewId -or $review.expiresAt) { throw 'Unexpected rule ticket.' }
         Write-Output "PASS rule review blocked by $($review.blockers -join ',')."
+        $target = $initial.Set.rules.items | Where-Object { $null -eq $_.value.windows.ports.negated } | Select-Object -First 1
+        if ($target) {
+            $remove = @{kind='remove';expectedRuleSetRevision=$revision;ruleRef=$target.resourceKey;expectedRevision=$target.revision}
+            $denied = Invoke-FixtureRequest "$rulesPath/preview" $remove
+            if ('unsupported_scope' -notin $denied.blockers -or $denied.reviewId -or $denied.expiresAt) {
+                throw 'Unknown native scope received removal approval.'
+            }
+            Write-Output 'PASS removal preview refused unknown negation.'
+        }
     } else {
         Invoke-FixtureRequest "$rulesPath/preview" $rule 409
         Write-Output 'PASS missing native revision, rule review refused with conflict.'
@@ -67,6 +117,14 @@ try {
         $oldKeys = [Collections.Generic.HashSet[string]]::new([string[]]$initial.Set.rules.items.resourceKey)
         if ($oldKeys.Overlaps([string[]]$next.Set.rules.items.resourceKey)) { throw 'Session reused rule identities.' }
         Invoke-FixtureRequest "$rulesPath/preview" $rule 409
+        if ($revision) {
+            if (!$next.Set.ruleSetRevision -or $revision -eq $next.Set.ruleSetRevision) { throw 'Missing fresh revision.' }
+            if ($target) {
+                $remove.expectedRuleSetRevision = $next.Set.ruleSetRevision
+                Invoke-FixtureRequest "$rulesPath/preview" $remove 409
+                Write-Output 'PASS old target refused with new controller revision.'
+            }
+        }
         $headers.Authorization = $first
         $null = Read-FirewallView $false
         Invoke-FixtureRequest "$rulesPath/preview" $rule 403
