@@ -1,0 +1,5 @@
+PASS tunnel removal requires an outer transaction, exact owner, session and fingerprint. Rollback restored draft, audit and receipt.
+PASS tunnel removal rejected a replaced binding trigger, extra audit trigger and foreign cascade.
+PASS tunnel removal lease, binding, pending publication, revision drift, expiry, receipt, audit and authorization rollback.
+PASS tunnel profile, encrypted token and receipt rolled back on audit insert conflict.
+PASS profile removal rejected ciphertext rotation and revision drift, refused an unexpected audit trigger and committed the fresh review.

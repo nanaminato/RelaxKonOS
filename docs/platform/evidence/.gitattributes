@@ -246,3 +246,5 @@ p5-432-desktop.txt -text whitespace=cr-at-eol
 p5-433-winpass.txt -text whitespace=cr-at-eol
 p5-433-winclean.txt -text whitespace=cr-at-eol
 p5-433-start.txt -text whitespace=cr-at-eol
+p5-435-tunnel.txt -text whitespace=cr-at-eol
+p5-435-reg.txt -text whitespace=cr-at-eol
