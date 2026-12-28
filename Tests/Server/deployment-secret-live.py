@@ -1,0 +1,168 @@
+"""Retained protected secrets and read-only mounts in the private deployment fixture."""
+import base64
+import json
+import os
+from pathlib import Path
+import secrets
+import time
+import uuid
+
+
+root = Path('/opt/retained-deployment-secrets')
+profile = Path('/opt/retained-service-profile')
+destination = '/run/relaxkonos/secrets'
+
+
+def configure(env):
+    assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
+    for directory in (profile, root):
+        directory.mkdir(mode=0o700)
+        os.chown(directory, 1101, 1101)
+    env.update(HOME=str(profile), ApplicationDeployments__SecretDirectory=str(root))
+
+
+def verify(api, docker, restart, data, repository, calls, env):
+    assert data.resolve() == Path('/opt/server/data')
+    assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
+    assert not docker('ps', '-aq') and not docker('volume', 'ls', '-q')
+    prefix = 'application-deployments/'
+    values = [secrets.token_hex(32) for _ in range(3)]
+    variable = 'RK_FIXTURE'
+    definition = dict(name='probe-secret', workloadKind='worker', readinessLevel='process',
+                      healthCheckPath=None, volumes=[dict(name='state', containerPath='/state', readOnly=False)])
+
+    def config(index):
+        return [dict(name=variable, isSecret=True, value=values[index])]
+
+    def private(raw):
+        assert all(value.encode() not in raw for value in values), 'secret present outside protected data'
+
+    app = api(prefix+'applications', dict(definition, sourceKind='image', configuration=config(0)), key=uuid.uuid4().hex)
+    aid = str(uuid.UUID(app['id']))
+    path = prefix+'applications/'+aid
+    backup = 'backup-recovery/applications/'+aid+'/'
+    print('PASS created secret and volume application', aid, flush=True)
+
+    def rotate(index):
+        update = dict(definition, configuration=config(index), expectedUpdatedAt=api(path)['application']['updatedAt'])
+        response = api(path, update, method='PUT', key=uuid.uuid4().hex)
+        assert response['configuration'][0]['secretVersion'] == index+1
+
+    def run(revision=None):
+        if revision:
+            action, body = 'rollback', dict(revisionId=revision, confirmed=True)
+        else:
+            action = 'deploy'
+            body = dict(confirmed=True, source=dict(imageReference=repository+':stable'),
+                        expectedUpdatedAt=api(path)['application']['updatedAt'])
+        operation = api(path+'/'+action, body, expected=202, key=uuid.uuid4().hex)['operationId']
+        until = time.monotonic()+75
+        while (result := api(prefix+'operations/'+operation))['state'].lower() in ('queued', 'running'):
+            assert time.monotonic() < until
+            time.sleep(.2)
+        assert result['state'].lower() == 'succeeded', (action, result['stage'], result.get('problemCode'))
+        return result['targetRevisionId']
+
+    def check_mount(index, revision):
+        view = api(path)['application']
+        assert view['currentRevisionId'] == revision
+        cid = view['containerId']
+        raw = docker('inspect', '--type', 'container', cid)
+        private(raw.encode())
+        item, = json.loads(raw)
+        assert item['Id'] == cid and item['State']['Running'] and item['RestartCount'] == 0
+        assert variable+'_FILE='+destination+'/'+variable in item['Config']['Env']
+        bind, = (mount for mount in item['Mounts'] if mount['Type'] == 'bind')
+        volume, = (mount for mount in item['Mounts'] if mount['Type'] == 'volume')
+        directory = root/'mounts'/uuid.UUID(aid).hex/uuid.UUID(revision).hex
+        assert Path(bind['Source']) == directory and bind['Destination'] == destination and not bind['RW']
+        file = directory/variable
+        assert file.read_text() == values[index] and file.stat().st_mode & 0o777 == 0o600
+        return cid, item['State']['Pid'], item['State']['StartedAt'], file, file.stat().st_ino, volume['Name']
+
+    def export():
+        payload = api(backup+'export-descriptor', method='POST')['data']
+        private(base64.b64decode(payload, validate=True))
+        return dict(confirmed=True, data=payload)
+
+    first = run()
+    initial = check_mount(0, first)
+    rotate(1)
+    second = run()
+    current = check_mount(1, second)
+    assert first != second and initial[0] != current[0] and initial[-1] == current[-1]
+    old = export()
+    rotate(2)
+    latest = export()
+    assert check_mount(1, second) == current
+    requests = len(calls)
+    print('PASS revisions', first, second, 'mounted version 2, definition version 3, worker', current[0], current[1], flush=True)
+
+    def check_disk():
+        for file in (data/'application-deployments').glob('*.json'):
+            private(file.read_bytes())
+        private((root/'secrets.json').read_bytes())
+        assert not (data/'application-deployments/secrets.json').exists()
+
+    check_disk()
+
+    def fresh():
+        assert (data/'application-deployments/catalog.json').is_file()
+        data.rename('/opt/old-secret-data')
+        data.mkdir(mode=0o700)
+        os.chown(data, 1101, 1101)
+
+    restart(fresh)
+    api(path, expected=404)
+    route = backup+'restore-descriptor'
+    replay = uuid.uuid4().hex
+
+    def reject():
+        api(route, latest, expected=409, key=replay)
+        api(path, expected=404)
+
+    api(route, old, expected=409, key=uuid.uuid4().hex)
+    api(path, expected=404)
+    material = current[3]
+    saved = root/'saved-material'
+    material.rename(saved)
+    reject()
+    material.symlink_to(saved)
+    reject()
+    material.unlink()
+    saved.rename(material)
+    material.write_text('changed')
+    reject()
+    material.write_text(values[1])
+    material.chmod(0o644)
+    reject()
+    material.chmod(0o600)
+    ledger = root/'secrets.json'
+    ledger.rename(root/'saved-ledger')
+    reject()
+    (root/'saved-ledger').rename(ledger)
+    print('PASS pre-rotation descriptor, absent file, link, changed value, open permissions and missing ledger refused', flush=True)
+
+    def restore():
+        response = api(route, latest, expected=201, key=replay)
+        private(json.dumps(response).encode())
+        entry, = response['configuration']
+        assert entry['isSecret'] and entry['secretVersion'] == 3 and entry.get('value') is None
+        assert response['id'] == aid and response['containerId'] == current[0]
+
+    restore()
+    assert check_mount(1, second) == current
+    restart()
+    restore()
+    assert check_mount(1, second) == current and len(calls) == requests
+    snapshot = api(path)
+    assert not snapshot['operations'] and [row['id'] for row in snapshot['revisions']] == [second, first]
+    assert [row['configuration'][0]['secretVersion'] for row in snapshot['revisions']] == [2, 1]
+    check_disk()
+    print('PASS rebind and replay excluded secret values, worker and file unchanged, requests', requests, flush=True)
+    assert run(first) == first
+    rolled = check_mount(0, first)
+    assert rolled[0] != current[0] and rolled[-1] == current[-1] and not material.exists()
+    assert docker('ps', '-aq', '--no-trunc') == rolled[0]
+    check_disk()
+    print('PASS real rollback to original secret version 1, same volume, replacement', rolled[0], flush=True)

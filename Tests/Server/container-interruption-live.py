@@ -1662,16 +1662,16 @@ try:
         env['EventAlerts__DatabasePath'] = 'data/event-alerts.db'
         fixture = runpy.run_path('/opt/deployment-alert-live.py')
         volumes = Path('/opt/deployment-volume-live.py')
-        if volumes.is_file():
-            recovery = runpy.run_path(str(volumes))
-            recovery['configure'](env)
-            fixture['verify'] = recovery['verify']
+        success = 'PASS private deployment alert recovery'
+        for script, feature in ((volumes, 'volume'), (Path('/opt/deployment-secret-live.py'), 'secret')):
+            if script.is_file():
+                recovery = runpy.run_path(str(script))
+                recovery['configure'](env)
+                fixture['verify'] = recovery['verify']
+                success = 'PASS private deployment ' + feature + ' recovery'
         core = launch()
         image_pull(fixture)
-        if volumes.is_file():
-            print('PASS private deployment volume recovery')
-        else:
-            print('PASS private deployment alert recovery')
+        print(success)
         raise SystemExit(0)
     core = launch()
     assert purge_status() == 0
