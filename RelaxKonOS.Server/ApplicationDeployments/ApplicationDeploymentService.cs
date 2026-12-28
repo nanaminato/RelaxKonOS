@@ -348,13 +348,13 @@ internal sealed class ApplicationDeploymentService(
 
         try
         {
+            await progress.ReportAsync(ApplicationDeploymentProgress.Creating(revision, cancellable: true), cancellationToken);
             if (!retained)
                 foreach (var volume in revision.Volumes)
                     await runtime.EnsureVolumeAsync(definition, revision, operationId, volume.Name, cancellationToken);
 
             // Candidate creation, start, and readiness all have a safe cleanup path. Cancellation is
             // withheld only once activation begins to alter the canonical instance and proxy route.
-            await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Creating, null, true), cancellationToken);
             var secretsDirectory = secrets.Materialize(application.Id, revision.Id, revision.Configuration);
             if (previousWasRunning) await StopOrThrowAsync(previous!.Id, cancellationToken);
 

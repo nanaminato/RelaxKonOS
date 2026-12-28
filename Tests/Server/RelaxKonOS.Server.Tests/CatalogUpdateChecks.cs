@@ -210,9 +210,18 @@ internal static class CatalogUpdateChecks
         controlled.Status.SetResult(new(false, "docker.unavailable", null, null, null));
         var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
         while (coordinator.Get(queued.OperationId)!.State is DeploymentOperationState.Queued or DeploymentOperationState.Running && DateTimeOffset.UtcNow < deadline) await Task.Delay(10);
-        Check(coordinator.Get(queued.OperationId)!.State == DeploymentOperationState.Failed && catalog.Find(app.Id) == before && catalog.ReadRevisions(app.Id).Length == 1,
+        Check(coordinator.Get(queued.OperationId) is { State: DeploymentOperationState.Failed, TargetRevisionId: null, TargetRevisionNumber: null }
+            && catalog.Find(app.Id) == before && catalog.ReadRevisions(app.Id).Length == 1,
             "A failed worker retains old binding, definition, data references and immutable revision.");
         var published = catalog.AddRevision(oldRevision with { Id = Guid.NewGuid(), Number = 0, CatalogTemplateVersion = target.Version, ImageReference = target.ImageReference }, out _);
+        var creating = ApplicationDeploymentProgress.Creating(published, cancellable: true).ApplyTo(queued);
+        var activating = new ApplicationDeploymentProgress(DeploymentStage.Activating).ApplyTo(creating);
+        Check(activating.TargetRevisionId == published.Id && activating.TargetRevisionNumber == published.Number,
+            "A later stage dropped the revision selected before creation.");
+        Expect(() => ApplicationDeploymentProgress.Creating(oldRevision, true).ApplyTo(activating),
+            ApplicationDeploymentProblemCodes.ResourceConflict);
+        Expect(() => ApplicationDeploymentProgress.Creating(published with { ApplicationId = Guid.NewGuid() }, false).ApplyTo(queued),
+            ApplicationDeploymentProblemCodes.ResourceConflict);
         catalog.Activate(app.Id, published.Id, DateTimeOffset.UtcNow);
         var activated = catalog.Find(app.Id)!;
         Check(activated.CatalogTemplateVersion == target.Version && activated.Limits == before.Limits && activated.Configuration.SequenceEqual(before.Configuration) && activated.Volumes.SequenceEqual(before.Volumes) && activated.SiteId == before.SiteId,
@@ -371,6 +380,7 @@ internal static class CatalogUpdateChecks
         var original = operations.Get(accepted.Operation.OperationId)!;
         var application = catalog.Find(accepted.Application.Id)!;
         Check(original.Operation.State == DeploymentOperationState.Succeeded && original.Compose?.ReceiptId is not null
+            && original.Operation.TargetRevisionNumber == 1
             && application.CurrentRevisionId == original.Operation.TargetRevisionId && application.ContainerName?.EndsWith("-web-1") == true
             && catalog.FindRevision(application.CurrentRevisionId!.Value)?.ManagedImages is { Length: 2 }
             && sameSecret && receiptPrecededDispatch && application.Configuration is [{ IsSecret: true, SecretVersion: 1, Value: null }]
@@ -430,11 +440,15 @@ internal static class CatalogUpdateChecks
                 State = DeploymentOperationState.Running,
                 Stage = DeploymentStage.Creating,
                 Cancellable = false,
+                TargetRevisionId = Guid.NewGuid(),
+                TargetRevisionNumber = 1,
             }, "test-dispatch-stage");
-            return (operation, Guid.NewGuid(), release.CompileTopology(applicationId, port), key);
+            return (operation, operation.TargetRevisionId!.Value, release.CompileTopology(applicationId, port), key);
         }
 
         var normal = Prepare("normal", 18083);
+        Expect(() => store.PrepareComposeDispatch(normal.Operation.OperationId, normal.Plan.InstanceId, Guid.NewGuid(),
+            new(fingerprint, fingerprint)), ApplicationDeploymentProblemCodes.IdempotencyConflict);
         var receipt = await dispatcher.DispatchAsync(normal.Operation.OperationId, normal.RevisionId, normal.Plan, inputs, revision, default);
         Check(store.Get(normal.Operation.OperationId)?.Compose?.ReceiptId == receipt.OperationId,
             "Normal acceptance must persist the child ID.");

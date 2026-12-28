@@ -31,10 +31,13 @@ internal static class CatalogComposeCrashChecks
         {
             var initial = operations.Create(InstanceId, "compose-crash", DeploymentOperationKind.Deploy, Actor, Key,
                 RequestReference, ApplicationDeploymentService.Resources(InstanceId), out _).Operation;
+            var revision = Guid.NewGuid();
             operations.Update(initial.OperationId, prior => prior with
             {
                 State = DeploymentOperationState.Running,
                 Stage = DeploymentStage.Creating,
+                TargetRevisionId = revision,
+                TargetRevisionNumber = 1,
                 Cancellable = false,
             }, "fixture-dispatch-stage");
             File.WriteAllText(idPath, initial.OperationId.ToString("D"));
@@ -43,7 +46,7 @@ internal static class CatalogComposeCrashChecks
                 ["web"] = new Dictionary<string, string> { ["DB_PASSWORD"] = "synthetic-crash-fixture" },
                 ["db"] = new Dictionary<string, string> { ["POSTGRES_PASSWORD"] = "synthetic-crash-fixture" },
             };
-            await dispatch.DispatchAsync(initial.OperationId, Guid.NewGuid(), plan, inputs, CredentialVersion, default);
+            await dispatch.DispatchAsync(initial.OperationId, revision, plan, inputs, CredentialVersion, default);
             throw new InvalidOperationException("The child must be killed before writing the association.");
         }
 

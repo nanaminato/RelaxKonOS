@@ -347,12 +347,7 @@ internal sealed class ApplicationDeploymentCoordinator(
             {
                 workerToken.ThrowIfCancellationRequested();
                 cancellationToken.ThrowIfCancellationRequested();
-                operations.Update(id, operation => operation with
-                {
-                    Stage = progress.Stage,
-                    Progress = progress.Progress,
-                    Cancellable = progress.Cancellable,
-                }, "stage");
+                operations.Update(id, progress.ApplyTo, "stage");
                 logs.Append(id, string.Empty, progress.Stage);
             }
             return Task.CompletedTask;

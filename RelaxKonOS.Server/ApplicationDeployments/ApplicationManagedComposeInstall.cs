@@ -53,7 +53,7 @@ internal sealed class ApplicationManagedComposeInstall(ApplicationDeploymentCata
             application.Volumes, application.Configuration, application.SiteId, ApplicationDeploymentValidation.Reference(actor),
             DateTimeOffset.UtcNow, release.Id, release.Version, ManagedImages: [.. images]), out _);
 
-        await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Creating, Cancellable: false), ct);
+        await progress.ReportAsync(ApplicationDeploymentProgress.Creating(revision, cancellable: false), ct);
         // The immutable revision binds both protected versions and public fields.
         var receipt = await dispatch.DispatchAsync(operationId, revision.Id, plan, environment, revision.Id.ToString("N"), ct);
         await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.HealthChecking, Cancellable: false), ct);

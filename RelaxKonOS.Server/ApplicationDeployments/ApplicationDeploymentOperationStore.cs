@@ -189,9 +189,11 @@ internal sealed class ApplicationDeploymentOperationStore
             if (entry.Operation.ApplicationId != applicationId || entry.Operation.Kind != DeploymentOperationKind.Deploy
                 || revisionId == Guid.Empty || intent.ReceiptId is not null)
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 500);
+            if (entry.Operation.TargetRevisionId != revisionId || entry.Operation.TargetRevisionNumber is not > 0)
+                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.IdempotencyConflict);
             if (entry.Compose is { } prior)
             {
-                if (entry.Operation.TargetRevisionId != revisionId || prior.PlanReference != intent.PlanReference
+                if (prior.PlanReference != intent.PlanReference
                     || prior.CredentialReference != intent.CredentialReference)
                     throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.IdempotencyConflict);
                 return false;
@@ -199,11 +201,7 @@ internal sealed class ApplicationDeploymentOperationStore
             if (entry.Operation.State != DeploymentOperationState.Running || entry.Operation.Cancellable
                 || entry.Operation.Stage != DeploymentStage.Creating)
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
-            SaveComposeEntry(entry with
-            {
-                Compose = intent,
-                Operation = entry.Operation with { TargetRevisionId = revisionId },
-            }, "compose-dispatch-intent");
+            SaveComposeEntry(entry with { Compose = intent }, "compose-dispatch-intent");
             return true;
         }
     }

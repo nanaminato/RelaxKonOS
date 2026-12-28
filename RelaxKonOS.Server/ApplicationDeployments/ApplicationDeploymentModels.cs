@@ -19,7 +19,32 @@ public sealed class ApplicationDeploymentException(string problemCode, int statu
 
 /// <param name="Progress">Verified in-stage work. Null means no reliable denominator exists, and the
 /// operation must not fabricate a cumulative percentage.</param>
-public sealed record ApplicationDeploymentProgress(DeploymentStage Stage, int? Progress = null, bool Cancellable = false);
+public sealed record ApplicationDeploymentProgress(DeploymentStage Stage, int? Progress = null, bool Cancellable = false)
+{
+    // Only a persisted catalog entry can supply the target. Never infer it from the
+    // current application after activation, compensation or another deployment.
+    private (Guid ApplicationId, Guid Id, int Number)? Target { get; init; }
+
+    internal static ApplicationDeploymentProgress Creating(RevisionRecord revision, bool cancellable) =>
+        new(DeploymentStage.Creating, Cancellable: cancellable)
+        {
+            Target = (revision.ApplicationId, revision.Id, revision.Number)
+        };
+
+    internal DeploymentOperationDto ApplyTo(DeploymentOperationDto operation)
+    {
+        if (Target is { } target && (target.ApplicationId != operation.ApplicationId || target.Id == Guid.Empty
+            || target.Number <= 0 || operation.TargetRevisionId is { } id && id != target.Id
+            || operation.TargetRevisionNumber is { } number && number != target.Number))
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
+        return operation with
+        {
+            Stage = Stage, Progress = Progress, Cancellable = Cancellable,
+            TargetRevisionId = Target?.Id ?? operation.TargetRevisionId,
+            TargetRevisionNumber = Target?.Number ?? operation.TargetRevisionNumber
+        };
+    }
+}
 
 public interface IApplicationDeploymentProgress
 {
