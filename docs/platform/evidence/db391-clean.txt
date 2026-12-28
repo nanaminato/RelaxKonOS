@@ -1,0 +1,1 @@
+PASS removed private fixture root and verified release copy

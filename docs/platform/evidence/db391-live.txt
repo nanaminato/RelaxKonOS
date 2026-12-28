@@ -1,0 +1,28 @@
+Transferred
+private fixture ready
+PASS Android physical transport SM-X510 private loopback
+PASS Android workspace observed both native SQL catalogs and cleared results after logout
+PASS desktop observed both native SQL catalogs and cleared results after revocation
+PASS removed test reverse mapping
+/var/tmp/rk-db-noble-3919bf345dc0c92fbd/server.zip: OK
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS MySQL no root, empty root and locked state unchanged; missing lock, contention, unsafe mode and link rejected
+PASS two PostgreSQL 16 services answered SQL, neither inherited maintenance or a schedule, no ledger created
+PASS two MySQL services answered SQL; wrong package, unreadable and missing ledger kept both visible without maintenance
+PASS Helper stopped independently, non-root Core retained all four instances with partial evidence
+PASS four native PIDs and distinct SQL rows survived Core and Helper downtime and fresh platform identity
+PASS old reference rejected, neither engine issued a connection reference without credentials
+PASS both engines passed first catalog read with a signed private CRL
+PASS SQL profiles ignored another user; missing key, header tampering, wrong passwords and wrong server IDs denied
+PASS TLS PostgreSQL and MySQL native profiles and explicit PostgreSQL endpoint returned only granted table metadata
+PASS shipped system installer, non-root service and Helper read both TLS SQL catalogs
+PASS desktop read installed system SQL catalogs
+PASS system retain uplan-38155f291367446d8c4af5d25bced3c7 kept native database PIDs and data
+PASS retained system identity and encrypted SQL profiles reopened both catalogs with fresh connections
+PASS system purge uplan-ebec994570204a84927f1bcb0e3d7026 kept native database PIDs and data
+PASS new system installation rejected old encrypted profiles and SQL connection before reauthorization
+PASS system purge uplan-656b11dfe4d348d9960b7fc1a831e630 kept native database PIDs and data
+PASS systemd database acceptance
+PASS: existing service PIDs unchanged
+Status 0 PAM checks 0
+PASS removed test uploads and private directory

@@ -51,3 +51,6 @@ fw392-postpurge.txt -text whitespace=cr-at-eol
 fw392-clean.txt -text whitespace=cr-at-eol
 fw392-apk.txt -text whitespace=cr-at-eol
 fw392-driver.txt -text whitespace=cr-at-eol
+db391-live.txt -text whitespace=cr-at-eol
+db391-clean.txt -text whitespace=cr-at-eol
+db391-base.txt -text whitespace=cr-at-eol
