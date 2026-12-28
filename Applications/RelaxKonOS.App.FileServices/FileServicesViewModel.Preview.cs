@@ -136,13 +136,18 @@ public sealed partial class FileServicesViewModel
         return intent.ValidShape() ? intent : null;
     }
 
-    public bool ShowRemoval => ShowPatch && RuntimeState == FileServiceRuntimeState.Running && Capabilities?.ShareRemovalSupported == true &&
-        _shareObservation is { Items.Count: 1 } observation &&
-        ShareReviewCoverage.CoversSambaDiskProperties(observation.Summary) &&
-        PermissionTarget()?.Resource is { ProviderId: "samba.disk",
-            Value.DiskFlags: { Available: true, GuestAllowed: false, ReadOnly: not null } } resource &&
-        resource.Actions.Any(a => a is { Action: "remove", Availability: ActionAvailability.RequiresConfirmation,
+    private static bool OffersRemoval(FileShareItem item) =>
+        item.Resource.Actions.Any(a => a is { Action: "remove", Availability: ActionAvailability.RequiresConfirmation,
             ReasonCode: "removal_review_required" });
+
+    public bool ShowRemoval => ShowPatch && RuntimeState == FileServiceRuntimeState.Running && Capabilities?.ShareRemovalSupported == true &&
+        _shareObservation is { } observation && ShareReviewCoverage.CoversSambaDiskProperties(observation.Summary) &&
+        PermissionTarget() is { } target && OffersRemoval(target) &&
+        observation.Items.Count(OffersRemoval) == 1 &&
+        observation.Items.All(i => i is { Ownership: ShareOwnershipEvidence.NoRecord, Resource.ProviderId: "samba.disk",
+            Resource.Value: { Managed: false, Drifted: false,
+                DiskFlags: { Available: true, GuestAllowed: false, ReadOnly: not null } } } &&
+            i.Resource.Revision == target.Resource.Revision);
 
     private ShareChangeIntent? RemovalIntent()
     {

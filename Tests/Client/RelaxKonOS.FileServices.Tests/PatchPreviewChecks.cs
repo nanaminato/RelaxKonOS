@@ -126,6 +126,17 @@ internal static class PatchPreviewChecks
         linux.RemovalOffered = true;
         await editor.RefreshCommand.ExecuteAsync(null);
         editor.SelectedShare = disk;
+        Check(editor.ShowRemoval, "Single approved share hidden");
+        var sibling = disk with { Id = "sibling", Name = "Archive", Path = "/srv/archive" };
+        linux.ShareData = [sibling, disk];
+        await editor.RefreshCommand.ExecuteAsync(null);
+        editor.SelectedShare = disk;
+        Check(!editor.ShowRemoval, "Two simultaneous approvals accepted");
+        linux.RemovalTargetId = disk.Id;
+        await editor.RefreshCommand.ExecuteAsync(null);
+        editor.SelectedShare = sibling;
+        Check(!editor.ShowRemoval, "Sibling inherited removal approval");
+        editor.SelectedShare = disk;
         Check(editor.ShowRemoval && editor.PreviewRemovalCommand.CanExecute(null), "Authorized removal unavailable");
         editor.PatchDescription = "unsaved";
         Check(!editor.PreviewRemovalCommand.CanExecute(null), "Removal discarded a draft");
@@ -153,7 +164,7 @@ internal static class PatchPreviewChecks
         {
             submittedRemovals++;
             Check(request.Intent == removeIntent && request.ReviewId == removeReview.ReviewId, "Wrong removal submitted");
-            linux.ShareData = [];
+            linux.ShareData = [sibling];
             return Task.FromResult(new ShareChangeResult(request.OperationId, ShareOperationStage.Verified, true,
                 ShareRecordState.NotRequired, ShareRecordState.Recorded, ShareVerificationState.Verified, true));
         };
@@ -162,9 +173,9 @@ internal static class PatchPreviewChecks
         editor.ConfirmPatchAsync = summary => Task.FromResult(summary.Contains(disk.Name) && summary.Contains(disk.Path)
             && summary.Contains("remove_definition") && summary.Contains("preview_reload"));
         await editor.SubmitPatchCommand.ExecuteAsync(null);
-        Check(submittedRemovals == 1 && linux.ElevationCredentials.Count == 1 && !editor.HasPendingPatch && editor.Shares.Count == 0 &&
+        Check(submittedRemovals == 1 && linux.ElevationCredentials.Count == 1 && !editor.HasPendingPatch && editor.Shares.Single() == sibling &&
             !editor.ShowRemoval && editor.PatchReceipt.Contains("patch_verified"), "Removal not confirmed and refreshed");
-        Console.WriteLine("PASS: Samba removal review, target, unsaved draft, cancellation and refreshed empty inventory.");
+        Console.WriteLine("PASS: Samba removal review, target, unsaved draft, cancellation and retained sibling.");
         editor.InvalidateWindowSession();
 
         client.PartialShares = false;

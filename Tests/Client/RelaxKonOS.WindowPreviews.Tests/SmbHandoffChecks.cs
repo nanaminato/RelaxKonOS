@@ -46,14 +46,23 @@ internal static class SmbHandoffChecks
                 error == null ? new("rktest", secret) : null)
         };
         await vm.StartAsync();
-        if (!vm.FactsAvailable || !vm.ShareCoverageIncomplete || vm.Shares.Count != 1) return 131;
-        vm.SelectedShare = vm.Shares.Single();
+        if (!vm.FactsAvailable || !vm.ShareCoverageIncomplete || vm.Shares.Count != (removing ? 3 : 1)) return 131;
+        if (removing)
+        {
+            vm.SelectedShare = vm.Shares.Single(x => x.Name == "Archive");
+            if (vm.ShowRemoval || vm.PreviewRemovalCommand.CanExecute(null)) return 148;
+        }
+        vm.SelectedShare = vm.Shares.Single(x => x.Name == "Documents");
         if (vm.SelectedShare is not { Name: "Documents", Managed: false, DiskFlags.ReadOnly: true } ||
             !vm.ShowPatchReadOnly || vm.ShowRemoval != removing) return 132;
         if (removing)
         {
             if (vm.SelectedShare.Path != "/srv/fixture") return 140;
-            var resource = (await sdk.ObserveSharesAsync(ct)).Items.Single().Resource;
+            var initial = (await sdk.ObserveSharesAsync(ct)).Items;
+            var resource = initial.Single(i => i.Resource.Value.Name == "Documents").Resource;
+            var retained = initial.Where(i => i.Resource.Value.Name != "Documents")
+                .Select(i => i.Resource.Value.Name).Order().ToArray();
+            if (!retained.SequenceEqual(["Archive", "PublicDocs"])) return 149;
             var remove = new ShareChangeIntent(ShareChangeKind.RemoveDefinition, resource.ResourceKey, resource.Revision);
             var preview = await sdk.PreviewShareChangeAsync(remove, ct);
             if (preview.Blockers.Count != 0 || preview.ReloadRequired != true || !preview.DirectoryPreserved) return 141;
@@ -62,7 +71,7 @@ internal static class SmbHandoffChecks
             await vm.PreviewRemovalCommand.ExecuteAsync(null);
             if (!vm.SubmitPatchCommand.CanExecute(null)) return 142;
             await vm.SubmitPatchCommand.ExecuteAsync(null);
-            if (vm.HasPendingPatch || vm.Shares.Count != 0 || vm.ShowRemoval || !vm.FactsAvailable ||
+            if (vm.HasPendingPatch || !vm.Shares.Select(x => x.Name).Order().SequenceEqual(retained) || vm.ShowRemoval || !vm.FactsAvailable ||
                 !Guid.TryParse(vm.PatchReceipt.Split(" · ").Last(), out var operation)) return 143;
             var removed = await sdk.GetShareOperationAsync(operation, ct);
             if (removed is not { Stage: ShareOperationStage.Verified, NativeCommitted: true,
@@ -72,7 +81,9 @@ internal static class SmbHandoffChecks
             Console.Out.Flush();
             if (await Console.In.ReadLineAsync(ct) != "handoff") return 145;
             var absent = await sdk.ObserveSharesAsync(ct);
-            if (absent.Items.Count != 0 || !ShareReviewCoverage.CoversSambaDiskProperties(absent.Summary)) return 146;
+            if (!absent.Items.Select(i => i.Resource.Value.Name).Order().SequenceEqual(retained) ||
+                absent.Items.Any(i => i.Resource.Revision == resource.Revision) ||
+                !ShareReviewCoverage.CoversSambaDiskProperties(absent.Summary)) return 146;
             await Denied(() => sdk.GetShareOperationAsync(operation, ct));
             await Denied(() => sdk.PreviewShareChangeAsync(remove, ct));
             await Denied(() => sdk.ApplyShareChangeAsync(new(Guid.NewGuid(), preview.ReviewId, remove), ct));

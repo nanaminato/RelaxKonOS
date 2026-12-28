@@ -386,6 +386,7 @@ sealed class FakeClient : IServerFileServices
      PermissionReader?.Invoke(shareRef) ?? throw new InvalidOperationException();
  public Func<string, Task<SharePermissionDetails>>? PermissionReader;
  public bool PartialShares, OnlyAccessMissing, RemovalOffered;
+ public string? RemovalTargetId;
  public Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct = default)
  {
      Read("shares");
@@ -395,7 +396,7 @@ sealed class FakeClient : IServerFileServices
          PartialShares ? [new(source, "partial", true)] : [])]);
      return Task.FromResult(new Observation<FileShareItem>(summary, ShareData.Select(x =>
          new FileShareItem(new(ProviderId, ShareReference ?? x.Id, "fixture", ShareRevision, x,
-             [new("edit", ActionAvailability.RequiresConfirmation, "test"), RemovalOffered
+             [new("edit", ActionAvailability.RequiresConfirmation, "test"), RemovalOffered && (RemovalTargetId == null || RemovalTargetId == x.Id)
                  ? new("remove", ActionAvailability.RequiresConfirmation, "removal_review_required")
                  : new("remove", PartialShares ? ActionAvailability.Unknown : ActionAvailability.Denied,
                  PartialShares ? "evidence_incomplete" : "creation_continuity_unverified")]),
