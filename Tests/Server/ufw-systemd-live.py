@@ -485,6 +485,49 @@ with socket.socket() as s:
             execute(edit_port(18185, None), 'verified')
         assert before == native() and probe() == '101'
         check('production reviews, exact elevation, UFW create, action change, delete and idempotent receipts')
+        # Verify TCP reset separately from packet loss, including a masked rule.
+        def expect_reject():
+            assert other('python3', '-I', '-c', """
+import errno, socket
+with socket.socket() as s:
+    s.settimeout(.9)
+    assert s.connect_ex(('192.0.2.1',18185)) == errno.ECONNREFUSED
+    print('refused')
+""").strip() == 'refused'
+            assert 'REJECT' in next(l for l in firewall('status').splitlines() if '18185/tcp' in l)
+            assert probe() == '101'
+
+        with approval(18185, 'absent', 'reject'):
+            assert not api('firewall/rules/preview', edit_port(18185, 'deny'))['reviewId']
+            created = execute(edit_port(18185, 'reject'), 'verified')
+        expect_reject()
+        shadow = ('ufw-user-input', '-d', '192.0.2.1', '-p', 'tcp', '--dport', '18185',
+                  '-j', 'REJECT', '--reject-with', 'tcp-reset')
+        run('iptables', '-I', *shadow)
+        try:
+            expect_reject()
+            with approval(18185, 'reject', 'absent'):
+                assert not api('firewall/rules/preview', edit_port(18185, None))['reviewId']
+        finally:
+            run('iptables', '-D', *shadow)
+        check('UFW reject TCP reset and prior matching reset without target counter increment refused')
+        with approval(18185, 'reject', 'deny'):
+            execute(edit_port(18185, 'deny'), 'verified')
+        with approval(18185, 'deny', 'reject'):
+            execute(edit_port(18185, 'reject'), 'verified')
+        expect_reject()
+        stop()
+        processes = start()
+        assert api('firewall/operations/' + created['operationId']) == created
+        with approval(18185, 'reject', 'absent'):
+            execute(edit_port(18185, None), 'verified')
+        assert before == native() and probe() == '101'
+        check('UFW reject create, deny transition, reset restored, restart and delete ' + created['operationId'])
+        with approval(18183, 'allow', 'reject'):
+            reverted = execute(edit_port(18183, 'reject'), 'restored')
+        assert before == native() and probe() == '101'
+        check_core()
+        check('UFW reject management path lost, exact allow restored ' + reverted['operationId'])
         with approval(18183, 'allow', 'absent'):
             restored = execute(edit_port(18183, None), 'restored')
         assert before == native() and probe() == '101'
