@@ -21,7 +21,7 @@ public static partial class PrivilegedOperationExecutor
 
         try
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(windows && command.Phase == "apply" ? 75 : 25));
             if (OperatingSystem.IsWindows())
             {
                 using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();

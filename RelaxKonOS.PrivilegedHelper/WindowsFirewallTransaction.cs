@@ -14,7 +14,7 @@ namespace RelaxKonOS.PrivilegedHelper;
 [SupportedOSPlatform("windows")]
 internal sealed partial class WindowsFirewallGuard
 {
-    private enum Outcome { Unknown, Rejected, Applied, Restored }
+    private enum Outcome { Unknown, Rejected, Applied, Restored, RemovalObserved }
     private sealed record Receipt(Guid OperationId, string Profile, string RecoveryRevision, Outcome Outcome, string NativeRevision)
     {
         internal object Public() => new { OperationId, RecoveryRevision, Outcome, NativeRevision };
@@ -178,7 +178,10 @@ internal sealed partial class WindowsFirewallGuard
         process.StandardInput.Close();
         _ = process.StandardOutput.ReadToEndAsync();
         _ = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(10000)) throw new TimeoutException();
+        // The pipe and guard have bounded deadlines. The independent worker must
+        // retain its lock until NetSecurity actually exits: a timed-out child can
+        // still commit. On lost confirmation the worker will compensate.
+        process.WaitForExit();
         // A failed native command can still have committed. Never retry it.
         Require(Snapshot(p, after, review.Console, review.Expires) == review);
     }

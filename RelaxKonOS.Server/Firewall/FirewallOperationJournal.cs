@@ -65,10 +65,21 @@ internal sealed class FirewallOperationJournal<TApproval>(FirewallReferenceLedge
             (Dispatching or Unconfirmed or Committed or Restoring or RecoveryRequired)) return false;
         var plan = entry.Plan;
         var receipt = await host.ReadReceiptAsync(plan, ct);
-        if (receipt is not { Outcome: FirewallNativeOutcome.Restored } || receipt.OperationId != id ||
+        if (receipt == null || receipt.OperationId != id ||
             string.IsNullOrWhiteSpace(receipt.RecoveryRevision) || receipt.RecoveryRevision != plan.Approved.RecoveryRevision ||
             string.IsNullOrWhiteSpace(receipt.NativeRevision) || receipt.NativeRevision != plan.Approved.NativeRevision)
             return false;
+        if (receipt.Outcome == FirewallNativeOutcome.RemovalObserved)
+        {
+            // A separate, explicitly read-only Windows console verified the
+            // original Unknown record and a unique native create/delete pair.
+            if (entry.Phase is not (Dispatching or Unconfirmed or Restoring) ||
+                plan.Approved is not VerifiedFirewallChange { Change.Kind: FirewallRuleChangeKind.Create } ||
+                receipt.CreatedAt is not { } created || receipt.RemovedAt is not { } removed ||
+                entry.History.Single(h => h.Phase == Dispatching).At > created ||
+                created >= removed || removed > clock.GetUtcNow()) return false;
+        }
+        else if (receipt.Outcome != FirewallNativeOutcome.Restored) return false;
         var checks = await host.CheckAsync(plan, true, ct);
         if (!checks.Passed || checks.NativeRevision != receipt.NativeRevision) return false;
         if (!entry.RestorationStarted) entry = await AdvanceAsync(entry, Restoring, null, ct);

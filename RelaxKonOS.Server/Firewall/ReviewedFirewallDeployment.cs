@@ -7,9 +7,13 @@ namespace RelaxKonOS.Server.Firewall;
 // The restricted executor seals the original native state before dispatch. No raw commands or caller paths.
 internal sealed record FirewallRecoveryPlan<TApproval>(Guid OperationId, TApproval Approved,
     string ExpectedAfter, string ProtectedOriginal);
-internal enum FirewallNativeOutcome { Unknown, Rejected, Applied, Restored }
+internal enum FirewallNativeOutcome { Unknown, Rejected, Applied, Restored, RemovalObserved }
 internal sealed record FirewallNativeReceipt(Guid OperationId, string RecoveryRevision, FirewallNativeOutcome Outcome,
-    string NativeRevision);
+    string NativeRevision)
+{
+    public DateTimeOffset? CreatedAt { get; init; }
+    public DateTimeOffset? RemovedAt { get; init; }
+}
 internal sealed record FirewallChecks(string NativeRevision, bool AllowedPath, bool DeniedPath, bool ManagementPath)
 {
     internal bool Passed => AllowedPath && DeniedPath && ManagementPath;

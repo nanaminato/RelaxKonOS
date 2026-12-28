@@ -52,7 +52,10 @@ internal sealed partial class WindowsFirewallGuard
     private Review? review;
     private bool used;
 
-    private WindowsFirewallGuard(Profile profile) => this.profile = profile;
+    private readonly Guid? verifyRemoval;
+
+    private WindowsFirewallGuard(Profile profile, Guid? verifyRemoval) =>
+        (this.profile, this.verifyRemoval) = (profile, verifyRemoval);
 
     internal static async Task<int> RunAsync(string[] args)
     {
@@ -62,11 +65,18 @@ internal sealed partial class WindowsFirewallGuard
             Require(new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator) &&
                 Console.IsInputRedirected && Console.IsOutputRedirected);
             if (args is ["--windows-firewall-transaction"]) return Transaction();
-            Require(args.Length == 10 && args[0] == "--windows-firewall-guard");
+            Require(args.Length is 10 or 12 && args[0] == "--windows-firewall-guard");
             var p = new Profile(Guid.ParseExact(args[1], "N"), args[2], args[3], int.Parse(args[4]), int.Parse(args[5]),
                 int.Parse(args[6]), int.Parse(args[7]), args[8], args[9]);
             p.Validate();
-            await new WindowsFirewallGuard(p).ListenAsync();
+            Guid? removal = null;
+            if (args.Length == 12)
+            {
+                Require(args[10] == "--verify-removal" && p.Before == "absent");
+                removal = Guid.ParseExact(args[11], "D");
+                Require(removal != Guid.Empty);
+            }
+            await new WindowsFirewallGuard(p, removal).ListenAsync();
             return 0;
         }
         catch (Exception e)
@@ -147,6 +157,12 @@ internal sealed partial class WindowsFirewallGuard
 
     private async Task<object> HandleAsync(FirewallGuardRequest request)
     {
+        if (verifyRemoval is Guid selected)
+        {
+            Require(request.Id == selected && request.Phase is "receipt" or "check" &&
+                age.Elapsed < TimeSpan.FromMinutes(5) && request.Deadline == null);
+            return await VerifyRemovalAsync(selected, request);
+        }
         if (request == new FirewallGuardRequest("inspect"))
         {
             Require(!used && age.Elapsed < TimeSpan.FromMinutes(5) && (await ChallengeAsync(profile.Before)).Passed);
@@ -194,12 +210,12 @@ internal sealed partial class WindowsFirewallGuard
         try
         {
             await worker.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new Job(id, review!, request.Deadline!.Value)));
-            var result = await worker.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(14));
+            var result = await worker.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(32));
             if (result == "applied" && (await ChallengeAsync(profile.After)).Passed)
                 await worker.StandardInput.WriteLineAsync("confirm");
         }
         finally { worker.StandardInput.Close(); }
-        await worker.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        await worker.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
         receipt = ReadReceipt(id) ?? throw new InvalidDataException();
         Require(receipt.Profile == Hash(profile) && receipt.RecoveryRevision == request.Recovery);
         return receipt.Public();

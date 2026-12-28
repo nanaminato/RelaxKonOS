@@ -150,6 +150,27 @@ internal static class FirewallDeploymentChecks
         manage = true;
         TestAssert.Assert((await Query(operation))?.Phase == Restored && host.Restores == 3 &&
             host.Writes == writes + 2, "Host confirmation dispatched another edit");
+        var checkId = Guid.NewGuid();
+        var create = new FirewallRuleChange(FirewallRuleChangeKind.Create, change.ExpectedRuleSetRevision, null, null,
+            new("allow", "in", "tcp", "192.0.2.8", "any", "18084"));
+        var journal = Journal();
+        var test = await journal.ReserveAsync(grant, new FirewallOperationRequest(checkId, create, "ticket"),
+            pending.Plan with { OperationId = checkId, Approved = pending.Plan.Approved with { Change = create } }, default);
+        await journal.AdvanceAsync(test, Dispatching, null, default);
+        Task<bool> VerifyRemoval() => journal.RecheckRestoredAsync(checkId, host, default);
+        host.Last = restored with { OperationId = checkId, Outcome = FirewallNativeOutcome.Unknown };
+        TestAssert.Assert(!await VerifyRemoval(), "Unknown native state was sufficient to confirm removal");
+        var now = clock.GetUtcNow();
+        var evidence = host.Last with { Outcome = FirewallNativeOutcome.RemovalObserved,
+            CreatedAt = now, RemovedAt = now.AddSeconds(-1) };
+        host.Last = evidence;
+        TestAssert.Assert(!await VerifyRemoval(), "Unordered firewall events accepted");
+        host.Last = evidence with { CreatedAt = now.AddMinutes(-3), RemovedAt = now.AddMinutes(-2) };
+        TestAssert.Assert(!await VerifyRemoval(), "Events before dispatch accepted");
+        host.Last = evidence with { RemovedAt = now.AddDays(1) };
+        TestAssert.Assert(!await VerifyRemoval(), "Future event accepted");
+        host.Last = restored with { OperationId = checkId };
+        TestAssert.Assert(await VerifyRemoval(), "Matching independent restoration rejected");
         host.Mode = "";
 
         await PolicyAsync(grant, ledger, keys, clock, live.OperationId, Query, async () => { await Apply(await Request()); });
