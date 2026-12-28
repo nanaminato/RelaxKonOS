@@ -708,7 +708,7 @@ mode_service_names() {
   case "$1" in
     linuxSystem)
       local file unit fragment separator=''
-      local -a units=(relaxkonos-server.service relaxkonos-privileged-helper.service relaxkonos-proxy-expiry.service relaxkonos-docker-watch.service
+      local -a units=(relaxkonos-server.service relaxkonos-privileged-helper.service relaxkonos-proxy-expiry.service relaxkonos-docker-watch.service relaxkonos-guardian-watch.service
         relaxkonos-certificate-renewal.{timer,service} relaxkonos-postgresql-backup.{timer,service}
         relaxkonos-subscription-refresh.{timer,service})
       file=$(mode_install_state "$1")

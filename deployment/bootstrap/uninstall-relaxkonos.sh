@@ -461,7 +461,8 @@ def guard(condition):
 def verify_worker(unit, fragment, binary, execution):
     import pwd
     marker = {"proxy-expiry": b"# RelaxKonOS proxy credential expiry",
-              "docker-watch": b"# RelaxKonOS offline Docker watch"}[unit]
+              "docker-watch": b"# RelaxKonOS offline Docker watch",
+              "guardian-watch": b"# RelaxKonOS offline Guardian watch"}[unit]
     fd = os.open(fragment, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as stream:
         info = os.fstat(fd)
@@ -522,7 +523,7 @@ try:
              data+"/install-state.json", data+"/guardian", "/usr/local/lib/relaxkonos",
              "/etc/relaxkonos/server.env", "/etc/relaxkonos/guardian.env",
              "/etc/relaxkonos/privileged-helper.json"}
-    for unit in ("server", "proxy-expiry", "docker-watch", "guardian", "privileged-helper",
+    for unit in ("server", "proxy-expiry", "docker-watch", "guardian-watch", "guardian", "privileged-helper",
                  "certificate-renewal", "postgresql-backup", "subscription-refresh"):
         paths.add("/etc/systemd/system/relaxkonos-"+unit+".service")
     for job in ("certificate-renewal", "postgresql-backup", "subscription-refresh"):
@@ -579,6 +580,7 @@ try:
     for unit, binary in (("server", active+"/server/RelaxKonOS.Server"),
                          ("proxy-expiry", active+"/server/RelaxKonOS.Server"),
                          ("docker-watch", active+"/server/RelaxKonOS.Server"),
+                         ("guardian-watch", active+"/server/RelaxKonOS.Server"),
                          ("guardian", data+"/guardian/program/RelaxKonOS.Guardian.Agent"),
                          ("privileged-helper", "/usr/local/lib/relaxkonos/privileged-helper/RelaxKonOS.PrivilegedHelper")):
         name = "relaxkonos-"+unit+".service"
@@ -595,7 +597,7 @@ try:
             guard(subprocess.check_output(["systemctl","show",name,"-p",key,"--value"], text=True).strip() == value)
         execution = subprocess.check_output(["systemctl","show",name,"-p","ExecStart","--value"], text=True)
         require(execution.startswith("{ path="+binary+" ;"))
-        if unit in ("proxy-expiry", "docker-watch"):
+        if unit in ("proxy-expiry", "docker-watch", "guardian-watch"):
             verify_worker(unit, fragment, binary, execution)
         if unit == "guardian":
             guard(record["guardianEnabled"] is True)
@@ -937,7 +939,7 @@ except (OSError, ValueError, KeyError, TypeError, AttributeError):
 PY
 }
 
-units=(relaxkonos-server.service relaxkonos-proxy-expiry.service relaxkonos-docker-watch.service relaxkonos-certificate-renewal.timer relaxkonos-postgresql-backup.timer relaxkonos-subscription-refresh.timer relaxkonos-privileged-helper.service)
+units=(relaxkonos-server.service relaxkonos-proxy-expiry.service relaxkonos-docker-watch.service relaxkonos-guardian-watch.service relaxkonos-certificate-renewal.timer relaxkonos-postgresql-backup.timer relaxkonos-subscription-refresh.timer relaxkonos-privileged-helper.service)
 choice=absent
 if [[ $KEEP_GUARDIAN == true ]]; then
   choice=keep
@@ -951,7 +953,7 @@ fi
 
 freeze_system() {
   check_removal detach
-  systemctl stop relaxkonos-docker-watch.service relaxkonos-certificate-renewal.timer relaxkonos-postgresql-backup.timer relaxkonos-subscription-refresh.timer || exit 70
+  systemctl stop relaxkonos-docker-watch.service relaxkonos-guardian-watch.service relaxkonos-certificate-renewal.timer relaxkonos-postgresql-backup.timer relaxkonos-subscription-refresh.timer || exit 70
   check_removal
   systemctl stop relaxkonos-server.service || exit 70
   check_removal

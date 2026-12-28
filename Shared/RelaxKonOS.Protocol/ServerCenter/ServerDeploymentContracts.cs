@@ -130,7 +130,8 @@ public static class ServerDeploymentModeMatrix
         DefaultLoopbackOnly: true, DefaultInstallRootToken: "/opt/relaxkonos", DefaultDataRootToken: "/var/lib/relaxkonos",
         HealthPath: "/healthz", ServiceNames: [
             "relaxkonos-server.service", "relaxkonos-privileged-helper.service",
-            "relaxkonos-proxy-expiry.service", "relaxkonos-docker-watch.service", "relaxkonos-certificate-renewal.timer",
+            "relaxkonos-proxy-expiry.service", "relaxkonos-docker-watch.service", "relaxkonos-guardian-watch.service",
+            "relaxkonos-certificate-renewal.timer",
             "relaxkonos-certificate-renewal.service", "relaxkonos-postgresql-backup.timer",
             "relaxkonos-postgresql-backup.service", "relaxkonos-subscription-refresh.timer",
             "relaxkonos-subscription-refresh.service", "relaxkonos-guardian.service",

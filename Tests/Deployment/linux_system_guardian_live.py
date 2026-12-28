@@ -34,9 +34,15 @@ def run(script, *args, expect=0):
     result = subprocess.run(['bash', bundle/'deployment/bootstrap'/script, '--non-interactive', *args],
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=100, text=True)
     if result.returncode != expect:
+        if Path('/opt/test-guardian-watch').is_file():
+            for role in ('guardian-watch', 'docker-watch', 'server', 'guardian'):
+                key = 'relaxkonos-' + role + '.service'
+                status = subprocess.check_output(['systemctl', 'show', key, '-p',
+                    'MainPID,ExecMainCode,ExecMainStatus,ActiveState,SubState,NRestarts'], text=True)
+                print('FAIL', key, ' '.join(status.splitlines()))
         for line in result.stdout.splitlines()[-12:]:
             if not re.search('secret|password|token|key|credential|authorization', line, re.I):
-                print(line[:180])
+                print(('FAIL deploy ' if Path('/opt/test-guardian-watch').is_file() else '') + line[:180])
         raise AssertionError((script, result.returncode, expect))
     return result.stdout
 
@@ -324,9 +330,7 @@ if Path('/opt/test-docker-watch-rollback').is_file():
     new = json.loads((current/'manifest.json').read_bytes())['version']
     assert old != new
     identity = install(source=bundle)
-    unit = 'relaxkonos-docker-watch.service'
-    fragment = Path('/etc/systemd/system')/unit
-    owner = Path('/run/relaxkonos-docker-watch/owner')
+    roles = ['docker-watch', 'guardian-watch']
 
     def check_version(version, watch):
         record = json.loads((data/'install-state.json').read_bytes())
@@ -340,19 +344,23 @@ if Path('/opt/test-docker-watch-rollback').is_file():
         assert Path(str(helper)+'.dll').read_bytes() == (active/'privileged-helper'/(helper.name+'.dll')).read_bytes()
         subprocess.run(['curl', '-fsS', '--max-time', '4', '-o', '/dev/null',
                         'http://127.0.0.1:5000/healthz'], check=True)
-        assert fragment.exists() == watch
-        link = fragment.parent/'multi-user.target.wants'/unit
-        if watch:
-            assert link.samefile(fragment) and owner.is_file()
-            worker = pid('docker-watch')
-            assert (Path('/proc')/str(worker)/'exe').samefile(active/'server/RelaxKonOS.Server')
-        else:
-            assert not os.path.lexists(link) and not owner.parent.exists()
-            for command in ['list-unit-files', 'list-units']:
-                rows = subprocess.check_output(['systemctl', command, '--all', '--no-legend',
-                                                '--no-pager', '--plain', '--full'], text=True)
-                assert not any(line.split()[:1] == [unit] for line in rows.splitlines()), command
-        print('PASS active Core and Helper, stable installation, healthy HTTP', version, 'watch', watch)
+        for role in roles:
+            unit = f'relaxkonos-{role}.service'
+            fragment = Path('/etc/systemd/system')/unit
+            owner = Path('/run')/f'relaxkonos-{role}'/'owner'
+            assert fragment.exists() == watch
+            link = fragment.parent/'multi-user.target.wants'/unit
+            if watch:
+                assert link.samefile(fragment) and owner.is_file()
+                worker = pid(role)
+                assert (Path('/proc')/str(worker)/'exe').samefile(active/'server/RelaxKonOS.Server')
+            else:
+                assert not os.path.lexists(link) and not owner.parent.exists()
+                for command in ['list-unit-files', 'list-units']:
+                    rows = subprocess.check_output(['systemctl', command, '--all', '--no-legend',
+                                                    '--no-pager', '--plain', '--full'], text=True)
+                    assert not any(line.split()[:1] == [unit] for line in rows.splitlines()), command
+        print('PASS active Core and Helper, stable installation, healthy HTTP', version, 'Docker and Guardian watches', watch)
 
     check_version(old, False)
     for cycle in range(2):
@@ -361,18 +369,110 @@ if Path('/opt/test-docker-watch-rollback').is_file():
             '--expected-installation-id', identity)
         check_version(new, True)
         if cycle == 0:
-            worker = pid('docker-watch')
+            workers = [pid(role) for role in roles]
             bundle = program/'current'
             run('install-relaxkonos.sh', '--mode', 'system', '--action', 'rollback',
                 '--expected-installation-id', identity)
             check_version(old, False)
-            assert not Path(f'/proc/{worker}').exists()
+            assert all(not Path(f'/proc/{worker}').exists() for worker in workers)
     remove('--remove-data')
-    assert not program.exists() and not data.exists() and not fragment.exists()
+    assert not program.exists() and not data.exists()
+    assert all(not Path(f'/etc/systemd/system/relaxkonos-{role}.service').exists() for role in roles)
     print('PASS LinuxSystem Docker watch upgrade and rollback')
     raise SystemExit(0)
 
 identity = install(tls=receiving)
+if Path('/opt/test-guardian-watch').is_file():
+    unit = 'relaxkonos-guardian-watch.service'
+    fragment = Path('/etc/systemd/system')/unit
+    worker = pid('guardian-watch')
+    agent = pid('guardian')
+    core = pid('server')
+    assert worker > 1 and len({worker, agent, core}) == 3
+    proc = Path('/proc')/str(worker)
+    assert proc.stat().st_uid == (Path('/proc')/str(core)).stat().st_uid != 0
+    assert (proc/'exe').samefile(Path('/proc')/str(core)/'exe')
+    assert (proc/'cmdline').read_bytes().split(b'\0')[1:] == [b'guardian-watch-worker', b'']
+    assert fragment.is_file() and not fragment.is_symlink()
+    assert subprocess.run(['systemctl', 'is-enabled', '--quiet', unit]).returncode == 0
+    assert (proc/'ns/net').stat().st_ino != Path('/proc/self/ns/net').stat().st_ino
+    keys = {entry.partition(b'=')[0].lower() for entry in (proc/'environ').read_bytes().split(b'\0')}
+    assert not keys.intersection({b'jwt__secret', b'kestrel__certificates__default__password', b'observability__audithmackey'})
+    dbpath = data/'server/event-alerts.db'
+    owner = Path('/run/relaxkonos-guardian-watch/owner')
+
+    def control(*args):
+        subprocess.run(['systemctl', *args], check=True, capture_output=True, timeout=45)
+
+    def state():
+        if not dbpath.is_file():
+            return None
+        with sqlite3.connect('file:' + str(dbpath) + '?mode=ro', uri=True) as db:
+            seq = db.execute("SELECT sequence FROM event_source_checkpoints WHERE source_name='guardian-heartbeat'").fetchall()
+            rows = db.execute("SELECT status,occurrence_count FROM operational_alerts WHERE type='guardian.agent_unavailable'").fetchall()
+            count, = db.execute("SELECT COUNT(*) FROM operational_events WHERE source_event_key LIKE 'guardian-heartbeat:%'").fetchone()
+            return seq, rows, count
+
+    def expect(expected, online, limit=45):
+        deadline = time.monotonic() + limit
+        while time.monotonic() < deadline:
+            assert pid('guardian-watch') == worker and bool(pid('server')) == online
+            if state() == expected:
+                return
+            time.sleep(.5)
+        raise AssertionError(('heartbeat', state(), expected))
+
+    expect(([(0,)], [], 0), True)
+    assert owner.is_file()
+    with owner.open('rb') as stream:
+        try:
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            raise AssertionError('missing singleton lock')
+        except BlockingIOError:
+            pass
+    print('PASS LinuxSystem independent Guardian watch pinned executable, non-root role, singleton and healthy Core baseline')
+    # Prevent the real Agent watchdog from starting Core during the offline checks.
+    drop = Path('/run/systemd/system/relaxkonos-server.service.d')
+    drop.mkdir(parents=True)
+    lockout = drop/'test.conf'
+    lockout.write_text('[Unit]\nConditionPathExists=/run/rk-offline-fixture-ready\n')
+    control('daemon-reload')
+    control('stop', 'relaxkonos-server.service')
+    assert pid('guardian') == agent
+    control('stop', 'relaxkonos-guardian.service')
+    expect(([(1,)], [(0, 1)], 1), False)
+    print('PASS stopped Core and Agent, exactly one Guardian incident persisted while both were down')
+    control('restart', unit)
+    previous, worker = worker, pid('guardian-watch')
+    assert previous != worker and worker > 1
+    time.sleep(26)
+    expect(([(1,)], [(0, 1)], 1), False)
+    control('start', 'relaxkonos-guardian.service')
+    expect(([(2,)], [(2, 1)], 2), False)
+    print('PASS standby restart deduplicated outage, real Agent recovery committed while Core stayed offline')
+    lockout.unlink()
+    drop.rmdir()
+    control('daemon-reload')
+    control('start', 'relaxkonos-server.service')
+    time.sleep(12)
+    expect(([(2,)], [(2, 1)], 2), True)
+    print('PASS Core reacquired heartbeat without duplicate alert or recovery')
+    agent = pid('guardian')
+    assert agent > 1
+    remove('--keep-guardian')
+    assert marker.is_file() and not program.exists() and pid('guardian') == agent
+    assert not fragment.exists() and not owner.parent.exists() and not Path('/proc', str(worker)).exists()
+    assert install() == identity and pid('guardian') == agent
+    previous, worker = worker, pid('guardian-watch')
+    assert previous != worker and worker > 1
+    time.sleep(12)
+    expect(([(2,)], [(2, 1)], 2), True)
+    print('PASS retained Agent PID, removed watch, reattached identical installation and preserved resolved incident')
+    remove('--remove-data')
+    assert not fragment.exists() and not owner.parent.exists() and not Path('/proc', str(worker)).exists()
+    assert not program.exists() and not data.exists()
+    print('PASS LinuxSystem Guardian heartbeat handoff and cleanup')
+    raise SystemExit(0)
 if Path('/opt/test-docker-watch').is_file():
     unit = 'relaxkonos-docker-watch.service'
     fragment = Path('/etc/systemd/system')/unit
@@ -402,12 +502,12 @@ if Path('/opt/test-docker-watch').is_file():
         response = json.loads(snapshot)
         assert response['id'] == identity and response['version'] == version
         rows = response['integrations']
-        assert len(rows) == len({r['kind'] for r in rows}) == 8
-        for kind, active in [('DockerWatch', watch), ('ProxyExpiry', proxy)]:
+        assert len(rows) == len({r['kind'] for r in rows}) == 9
+        for kind, active in [('DockerWatch', watch), ('GuardianWatch', True), ('ProxyExpiry', proxy)]:
             row, = [r for r in rows if r['kind'] == kind]
             known = True if active is not None else None
             assert row == dict(kind=kind, installed=known, associated=known, running=active), (kind, active, row)
-        assert b'docker-watch-worker' not in snapshot and b'proxy-expiry-worker' not in snapshot
+        assert b'guardian-watch-worker' not in snapshot and b'docker-watch-worker' not in snapshot and b'proxy-expiry-worker' not in snapshot
         if Path('/opt/test-preview-stream').is_file():
             private = Path('/opt/preview-samples')
             if not private.exists():
@@ -416,7 +516,7 @@ if Path('/opt/test-docker-watch').is_file():
                     channel.write(f'{identity} {version}\n'.encode())
             with private.open('ab') as channel:
                 channel.write(snapshot.rstrip() + b'\n')
-        print('PASS LinuxSystem preview DockerWatch', watch, 'ProxyExpiry', proxy)
+        print('PASS LinuxSystem preview DockerWatch', watch, 'GuardianWatch', True, 'ProxyExpiry', proxy)
 
     for purge in (False, True):
         standby = require_standby()
@@ -428,13 +528,15 @@ if Path('/opt/test-docker-watch').is_file():
                 version = json.loads((data/'install-state.json').read_bytes())['version']
                 runpy.run_path('/opt/linux_worker_preview_ssh.py')['serve'](identity, version)
                 assert (core, standby) == (pid('server'), pid('docker-watch'))
-            services = ['server', 'guardian', 'privileged-helper', 'docker-watch', 'proxy-expiry']
+            services = ['server', 'guardian', 'privileged-helper', 'docker-watch', 'guardian-watch', 'proxy-expiry']
             before = [pid(name) for name in services]
             assert min(before) > 1
             state = (data/'install-state.json').read_bytes()
             expiry = fragment.with_name('relaxkonos-proxy-expiry.service')
             for target, old, new, options in [
                     (fragment, b'# RelaxKonOS offline Docker watch', b'# foreign', ()),
+                    (fragment.with_name('relaxkonos-guardian-watch.service'), b'guardian-watch-worker',
+                     b'docker-watch-worker', ('--keep-guardian',)),
                     (expiry, b'User=relaxkonos-server', b'User=root', ('--remove-data',))]:
                 original = target.read_bytes()
                 assert original.count(old) == 1

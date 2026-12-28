@@ -76,6 +76,7 @@
     "uninstall_preview.NotInstalled": "Installation not found",
     "uninstall_preview.NoEngine": "Missing uninstall engine",
     "uninstall_preview.ScopeRejected": "Manifest outside managed roots",
+    "uninstall_preview.GuardianWatch": "Guardian heartbeat monitor",
     "uninstall_preview.DockerWatch": "Docker monitoring service",
     "uninstall_preview.ProxyExpiry": "Proxy credential expiry service",
     "uninstall_preview.CertificateRenewalService": "Certificate renewal service",

@@ -507,6 +507,19 @@ run_services_installer() { # version listenUrl
       systemctl daemon-reload || return 1
     fi
   fi
+  watch=/etc/systemd/system/relaxkonos-guardian-watch.service
+  if [[ -e "$watch" || -L "$watch" ]]; then
+    [[ -f "$watch" && ! -L "$watch" ]] && grep -Fxq '# RelaxKonOS offline Guardian watch' "$watch" || return 65
+    [[ $(systemctl show relaxkonos-guardian-watch.service -p FragmentPath --value) == "$watch" ]] || return 65
+    overrides=$(systemctl show relaxkonos-guardian-watch.service -p DropInPaths --value) || return 65
+    [[ -z "$overrides" ]] || return 65
+    systemctl stop relaxkonos-guardian-watch.service || return 1
+    if ! grep -Fq 'guardian-watch-worker' "$engine"; then
+      systemctl disable relaxkonos-guardian-watch.service || return 1
+      rm -f -- "$watch"
+      systemctl daemon-reload || return 1
+    fi
+  fi
   if [[ -f /etc/systemd/system/relaxkonos-certificate-renewal.timer ]] && ! grep -Fq 'certificate-renewal-once' "$engine"; then
     systemctl disable relaxkonos-certificate-renewal.timer || return 1
     rm -f -- /etc/systemd/system/relaxkonos-certificate-renewal.{timer,service}
@@ -546,6 +559,9 @@ verify_health() {
       verify_service_payload relaxkonos-proxy-expiry.service "$(version_root "$TARGET_VERSION")/server/RelaxKonOS.Server" || return 1
       if grep -Fq 'docker-watch-worker' "$(version_root "$TARGET_VERSION")/deployment/linux/install-relaxkonos-services.sh"; then
         verify_service_payload relaxkonos-docker-watch.service "$(version_root "$TARGET_VERSION")/server/RelaxKonOS.Server" || return 1
+      fi
+      if grep -Fq 'guardian-watch-worker' "$(version_root "$TARGET_VERSION")/deployment/linux/install-relaxkonos-services.sh"; then
+        verify_service_payload relaxkonos-guardian-watch.service "$(version_root "$TARGET_VERSION")/server/RelaxKonOS.Server" || return 1
       fi
       if [[ "$GUARDIAN_ENABLED" == true ]]; then
         verify_service_payload relaxkonos-guardian.service "$DATA_ROOT/guardian/program/RelaxKonOS.Guardian.Agent" || return 1

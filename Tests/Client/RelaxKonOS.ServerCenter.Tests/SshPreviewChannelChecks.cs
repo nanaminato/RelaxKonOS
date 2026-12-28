@@ -19,8 +19,8 @@ internal static class SshPreviewChannelChecks
             mode = "LinuxSystem", id = binding.InstallationId, version = "1.0", engine = new string('a', 64),
             roots = new[] { new { kind = "Data", path = "/data", volume = "1" }, new { kind = "Program", path = "/app", volume = "1" } },
             resources = new[] { new { kind = "PostgreSql", path = "/data/pg", volume = "1" } },
-            integrations = new[] { "Server", "Guardian", "ProxyExpiry", "DockerWatch", "Helper", "CertificateRenewal", "PostgreSqlSchedule", "SubscriptionRefresh" }.Select(kind =>
-                new { kind, installed = true, associated = true, running = kind is "Server" or "DockerWatch" or "CertificateRenewal" }),
+            integrations = new[] { "Server", "Guardian", "ProxyExpiry", "DockerWatch", "GuardianWatch", "Helper", "CertificateRenewal", "PostgreSqlSchedule", "SubscriptionRefresh" }.Select(kind =>
+                new { kind, installed = true, associated = true, running = kind is "Server" or "DockerWatch" or "GuardianWatch" or "CertificateRenewal" }),
             windowsConfiguration = (object?)null, unverified = new[] { "MySql" }, truncated = true,
             programShareConflict = false, dataShareConflict = false,
             cleanupPending = (bool?)null, guardianWorkloads = (bool?)null, guardianScriptsBusy = (bool?)null, dataBlocked = (bool?)null, nestedMihomo = (bool?)null, proxyServerRegistered = (bool?)null, offlineJobBlocked = (bool?)null,
@@ -33,7 +33,11 @@ internal static class SshPreviewChannelChecks
         Check(Parse(body) is { ProgramShareConflict: Finding.Absent, DataShareConflict: Finding.Absent });
         var report = UninstallImpactEvaluator.Evaluate(new(binding, new(ServerDataRetention.Retain,
             Removal.None, SelectionOrigin.Initial), 1), Parse(body));
-        Check(report.Impacts.Count(i => i.Effect == ImpactKind.Stop) == 3);
+        Check(report.Impacts.Count(i => i.Effect == ImpactKind.Stop) == 4);
+        Check(report.Impacts.Single(i => i.Resource == ResourceKind.GuardianWatch && i.Effect == ImpactKind.Stop)
+            is { Step: ActionStep.StopPlatform, Phase: UsePhase.Current });
+        Check(report.Impacts.Single(i => i.Resource == ResourceKind.GuardianWatch && i.Effect == ImpactKind.Delete)
+            is { Step: ActionStep.Integration, Phase: UsePhase.Restart });
         Check(report.Impacts.Single(i => i.Resource == ResourceKind.DockerWatch && i.Effect == ImpactKind.Stop)
             is { Step: ActionStep.StopPlatform, Phase: UsePhase.Current });
         Check(report.Impacts.Single(i => i.Resource == ResourceKind.DockerWatch && i.Effect == ImpactKind.Delete)
@@ -68,7 +72,7 @@ internal static class SshPreviewChannelChecks
         Check(!deleting.Impacts.Any(i => i.Effect is ImpactKind.CopyToData or ImpactKind.Replace));
         Check(deleting.Impacts.Single(i => i.Resource == ResourceKind.RetainedEnvironment).Step == ActionStep.Data);
         var watchRow = JsonSerializer.Serialize(new { kind = "DockerWatch", installed = true, associated = true, running = true });
-        foreach (var bad in new[] { "{}", body.Replace("Helper", "Server"), body.Replace("DockerWatch", "ProxyExpiry"),
+        foreach (var bad in new[] { "{}", body.Replace("Helper", "Server"), body.Replace("GuardianWatch", "Guardian"), body.Replace("DockerWatch", "ProxyExpiry"),
                      body.Replace(watchRow, watchRow.Replace("true", "false")),
                      body.Replace(watchRow, watchRow.Replace("true", "null").Replace("\"running\":null", "\"running\":true")),
                      body.Replace(watchRow + ",", ""),
@@ -121,10 +125,10 @@ internal static class SshPreviewChannelChecks
             Check(UninstallRules.Resolve(target.Entry, target.Mode, evidence.LauncherHash, evidence.EngineHash, evidence.Source).Known);
             var report = UninstallImpactEvaluator.Evaluate(new(target, new(generation == 1
                 ? ServerDataRetention.Retain : ServerDataRetention.Delete, Removal.None, SelectionOrigin.Initial), generation), evidence);
-            foreach (var worker in new[] { ResourceKind.DockerWatch, ResourceKind.ProxyExpiry })
+            foreach (var worker in new[] { ResourceKind.DockerWatch, ResourceKind.GuardianWatch, ResourceKind.ProxyExpiry })
             {
                 Check(report.Impacts.Single(i => i.Resource == worker && i.Effect == ImpactKind.Stop).Step ==
-                    (worker == ResourceKind.DockerWatch ? ActionStep.StopPlatform : ActionStep.Integration));
+                    (worker is ResourceKind.DockerWatch or ResourceKind.GuardianWatch ? ActionStep.StopPlatform : ActionStep.Integration));
                 Check(report.Impacts.Single(i => i.Resource == worker && i.Effect == ImpactKind.Delete).Step == ActionStep.Integration);
             }
         }

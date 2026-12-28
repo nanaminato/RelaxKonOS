@@ -170,7 +170,7 @@ public sealed partial class SshNetServerCenterTransport
         {
             ServerInstallMode.LinuxUser => [ResourceKind.Server, ResourceKind.Guardian],
             ServerInstallMode.WindowsUser => [ResourceKind.Server, ResourceKind.Startup],
-            ServerInstallMode.LinuxSystem => [ResourceKind.Server, ResourceKind.Guardian, ResourceKind.ProxyExpiry, ResourceKind.DockerWatch, ResourceKind.Helper,
+            ServerInstallMode.LinuxSystem => [ResourceKind.Server, ResourceKind.Guardian, ResourceKind.ProxyExpiry, ResourceKind.DockerWatch, ResourceKind.GuardianWatch, ResourceKind.Helper,
                 ResourceKind.CertificateRenewal, ResourceKind.PostgreSqlSchedule, ResourceKind.SubscriptionRefresh],
             ServerInstallMode.WindowsSystem => [ResourceKind.Server, ResourceKind.Guardian, ResourceKind.ProxyExpiry, ResourceKind.Helper, ResourceKind.CertificateRenewalService, ResourceKind.SubscriptionRefreshService],
             _ => throw new InvalidDataException()
@@ -183,7 +183,7 @@ public sealed partial class SshNetServerCenterTransport
             if (row is null || row.Installed != true && (row.Running == true || row.Associated == true) ||
                 kind == ResourceKind.Startup && row.Running.HasValue)
                 throw new InvalidDataException();
-            if (binding.Mode == ServerInstallMode.LinuxSystem && kind is ResourceKind.DockerWatch or ResourceKind.ProxyExpiry
+            if (binding.Mode == ServerInstallMode.LinuxSystem && kind is ResourceKind.DockerWatch or ResourceKind.GuardianWatch or ResourceKind.ProxyExpiry
                 && (row.Installed, row.Associated, row.Running) is not ((true, true, bool) or (null, null, null)))
                 throw new InvalidDataException();
             integrations.Add(new(kind, FindingOf(row.Installed), FindingOf(row.Associated), FindingOf(row.Running)));

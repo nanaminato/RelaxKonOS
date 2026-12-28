@@ -16,14 +16,14 @@ internal sealed record UninstallRules(string Id, bool LauncherKnown, bool Engine
         if (!Enum.IsDefined(entry) || !Enum.IsDefined(mode) || linux && entry == PreviewEntry.LocalWindows)
             return new("unsupported", false, false, EngineSource.Unknown);
         var launcherKnown = linux
-            ? string.Equals(launcher, "ED3871394FEC26935262C7054963982E2C3F6E8CB22368FF7FABEB5C7212837C", StringComparison.OrdinalIgnoreCase)
+            ? string.Equals(launcher, "13EEA8441FE918DCFB8F55B311B1EEB301B871F5DD1A0A3DC758DD7F59F83254", StringComparison.OrdinalIgnoreCase)
             : launcher?.ToUpperInvariant() is
                 "CC3918997C9636BC67DFD69CB094CAE0000D05DBDF74D827D07C33F1DC795E85" or
                 "8D9D572FBE38EB82434307A52437330FD3162D41B1D9D919CC61442AD522CDB3";
         var engineKnown = source is EngineSource.Bundled or EngineSource.Installed &&
             (mode, engine?.ToUpperInvariant()) switch
             {
-                (ServerInstallMode.LinuxSystem, "D860C56A49EE0B66B41BF0817D0A912F745178AB11525E32E53382436E7392F2") => true,
+                (ServerInstallMode.LinuxSystem, "08FC0FCF0B0C62D51D95A41EC1DAF494D098DF5449704C3A50808E91C76C6B9E") => true,
                 (ServerInstallMode.LinuxUser, "690F74D27DC46E35ACD15BC9CCD1FD7DA3C407D96EE9DCCA65B87004C8D2FB4E") => true,
                 (ServerInstallMode.WindowsSystem or ServerInstallMode.WindowsUser,
                     "1DCB224057839F6955F6738D63A5B942005CB1EF3B7A4BE7BF6B1E7FF4C06EB0" or

@@ -300,25 +300,32 @@ class PreviewTests(unittest.TestCase):
             self.assertEqual(json.loads(record.read_text()), document)
 
     def test_worker_registration_and_process_must_match(self):
+        for kind in ("Docker", "Guardian"):
+            with self.subTest(kind=kind):
+                self.check_worker_registration(kind)
+
+    def check_worker_registration(self, kind):
+        service = kind.lower()
+        marker = f"# RelaxKonOS offline {kind} watch\n".encode()
         api = runpy.run_path(str(SOURCE))
         workers = api["worker_evidence"]
         binary = "/program/versions/v1/server/RelaxKonOS.Server"
-        fragment = "/etc/systemd/system/relaxkonos-docker-watch.service"
+        fragment = f"/etc/systemd/system/relaxkonos-{service}-watch.service"
         status = dict(LoadState="loaded", ActiveState="active", MainPID="212", DropInPaths="",
                       FragmentPath=fragment, NeedDaemonReload="no", User="relaxkonos-server", Group="relaxkonos-server",
-                      ExecStart="{ path=" + binary + " ; argv[]=" + binary + " docker-watch-worker ; }")
-        content = Mock(return_value=b"# RelaxKonOS offline Docker watch\n")
+                      ExecStart="{ path=" + binary + " ; argv[]=" + binary + f" {service}-watch-worker ; }}")
+        content = Mock(return_value=marker)
         process = Mock(return_value=(991, "98765", binary))
         image = SimpleNamespace(st_dev=1, st_ino=2, st_mode=stat.S_IFREG | 0o755, st_uid=0, st_gid=0,
                                 st_size=1024, st_mtime_ns=1, st_ctime_ns=2)
         def inspect(path, *args, **kwargs):
             return image if path == binary else content(path, *args, **kwargs)
 
-        command = (binary + "\0docker-watch-worker\0").encode()
+        command = (binary + f"\0{service}-watch-worker\0").encode()
         account = SimpleNamespace(getpwnam=lambda _: SimpleNamespace(pw_uid=991))
 
         def observe():
-            return workers("/program/versions/v1")["DockerWatch"]
+            return workers("/program/versions/v1")[kind + "Watch"]
 
         fake_os = SimpleNamespace(path=os.path, stat=Mock(return_value=image), fsencode=os.fsencode)
         with patch.dict(workers.__globals__, unit_status=lambda _: status, inspect=inspect, process_identity=process, os=fake_os), \
@@ -328,7 +335,7 @@ class PreviewTests(unittest.TestCase):
             for override in (dict(MainPID="0", ActiveState="activating"), dict(DropInPaths="override.conf"),
                              dict(FragmentPath=fragment + ".other"), dict(NeedDaemonReload="yes"),
                              dict(User="root"), dict(Group="root"), dict(LoadState="not-found"),
-                             dict(ExecStart=status["ExecStart"].replace("docker-watch", "proxy-expiry")),
+                             dict(ExecStart=status["ExecStart"].replace(service + "-watch", "proxy-expiry")),
                              dict(ExecStart=status["ExecStart"] * 2)):
                 with patch.dict(status, override):
                     self.assertIsNone(observe())
@@ -340,7 +347,7 @@ class PreviewTests(unittest.TestCase):
                 self.assertIsNone(observe())
             content.return_value = b"# RelaxKonOS proxy credential expiry\n"
             self.assertIsNone(observe())
-            content.return_value = b"# RelaxKonOS offline Docker watch\n"
+            content.return_value = marker
             process.side_effect = [(991, "1", binary), (991, "2", binary)]
             self.assertIsNone(observe())
             process.side_effect = None

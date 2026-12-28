@@ -301,10 +301,11 @@ def share_conflict():
     return None
 
 
-# These two units run the same binary as Core. Its path alone proves neither role.
+# These units run the same binary as Core. Its path alone proves neither role.
 SYSTEM_WORKERS = (
     ("ProxyExpiry", "proxy-expiry", b"# RelaxKonOS proxy credential expiry"),
     ("DockerWatch", "docker-watch", b"# RelaxKonOS offline Docker watch"),
+    ("GuardianWatch", "guardian-watch", b"# RelaxKonOS offline Guardian watch"),
 )
 
 

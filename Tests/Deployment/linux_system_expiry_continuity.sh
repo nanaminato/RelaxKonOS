@@ -5,7 +5,7 @@ set -euo pipefail
 [[ $(readlink /opt/relaxkonos/current) == "versions/$1" ]]
 health() { curl --noproxy '*' --max-time 2 -fsS http://127.0.0.1:5000/healthz >/dev/null 2>&1; }
 pid() { systemctl show "$1" -p MainPID --value; }
-stable=(relaxkonos-proxy-expiry relaxkonos-docker-watch relaxkonos-guardian relaxkonos-privileged-helper docker nginx squid)
+stable=(relaxkonos-proxy-expiry relaxkonos-docker-watch relaxkonos-guardian-watch relaxkonos-guardian relaxkonos-privileged-helper docker nginx squid)
 snapshot() { systemctl show "${stable[@]}" -p Id,MainPID,ActiveState,NRestarts; }
 for service in "${stable[@]}" relaxkonos-server; do systemctl is-active --quiet "$service"; done
 health
