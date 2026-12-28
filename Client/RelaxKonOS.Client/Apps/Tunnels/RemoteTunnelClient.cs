@@ -27,6 +27,15 @@ public sealed class RemoteTunnelClient(HttpClient http, IAuthSession session, IH
     public Task SetProfileTokenAsync(Guid id, SetTunnelProfileTokenRequest request, CancellationToken ct = default) => SendNoContentAsync(HttpMethod.Put, SecretRoute(id), request, ct);
     public Task<TunnelDefinitionDto> CreateTunnelAsync(UpsertTunnelDefinitionRequest request, CancellationToken ct = default) => SendRequiredAsync<TunnelDefinitionDto>(HttpMethod.Post, TunnelApiRoutes.Tunnels, request, ct);
     public Task<TunnelDefinitionDto> UpdateTunnelAsync(Guid id, UpsertTunnelDefinitionRequest request, CancellationToken ct = default) => SendRequiredAsync<TunnelDefinitionDto>(HttpMethod.Put, TunnelRoute(id), request, ct);
+    public Task<TunnelRemovalReview> ReviewUninstallAsync(ReviewTunnelRemovalRequest target, CancellationToken ct = default) =>
+        SendRequiredAsync<TunnelRemovalReview>(HttpMethod.Post, TunnelApiRoutes.ReviewUninstall, target, ct);
+    public Task<TunnelUninstallAuthorization> AuthorizeUninstallAsync(ApplyTunnelRemovalRequest request, CancellationToken ct = default) =>
+        SendRequiredAsync<TunnelUninstallAuthorization>(HttpMethod.Post, TunnelApiRoutes.AuthorizeUninstall, request, ct);
+    public Task RevokeUninstallAsync(string authorizationId, CancellationToken ct = default) =>
+        SendNoContentAsync(HttpMethod.Delete, TunnelApiRoutes.RevokeUninstallFor(authorizationId), null, ct);
+    public Task<TunnelRemovalReceipt> GetRemovalReceiptAsync(Guid operationId, CancellationToken ct = default) =>
+        SendRequiredAsync<TunnelRemovalReceipt>(HttpMethod.Get, TunnelApiRoutes.ReceiptForRemoval(operationId), null, ct);
+
     public async Task RemoveRecordAsync(ReviewTunnelRemovalRequest target, string confirmedDataId, CancellationToken ct = default)
     {
         if (confirmedDataId != target.DataId || confirmedDataId is not (TunnelRemovalReview.Definition or TunnelRemovalReview.Profile)) throw new TunnelRequestException("tunnel.removal_blocked");
@@ -42,7 +51,7 @@ public sealed class RemoteTunnelClient(HttpClient http, IAuthSession session, IH
         }
         catch (Exception e) when (!ct.IsCancellationRequested && e is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException)
         {
-            receipt = await SendRequiredAsync<TunnelRemovalReceipt>(HttpMethod.Get, TunnelApiRoutes.ReceiptForRemoval(review.OperationId), null, ct);
+            receipt = await GetRemovalReceiptAsync(review.OperationId, ct);
         }
         if (receipt != new TunnelRemovalReceipt(review.OperationId, confirmedDataId, target.RecordId, target.Revision))
             throw new TunnelRequestException("tunnel.removal_blocked");

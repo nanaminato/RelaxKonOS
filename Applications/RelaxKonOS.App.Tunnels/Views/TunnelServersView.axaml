@@ -4,6 +4,7 @@
       <WrapPanel>
         <Button Classes="primary" Content="{loc:Loc tunnels.new_server}" Command="{Binding NewProfileCommand}" IsVisible="{Binding CanManage}" Margin="0,0,8,4"/>
         <Button Content="{loc:Loc tunnels.edit_server}" Command="{Binding EditProfileCommand}" IsVisible="{Binding CanManage}" Margin="0,0,8,4"/>
+        <Button Content="{loc:Loc tunnels.uninstall}" Command="{Binding PrepareUninstallCommand}" IsVisible="{Binding CanManage}" Margin="0,0,8,4"/>
         <Button Content="{loc:Loc tunnels.view_logs}" Command="{Binding OpenLogsCommand}" Margin="0,0,8,4"/>
       </WrapPanel>
       <WrapPanel Grid.Row="1" IsVisible="{Binding ProfilesFailed}">

@@ -18,7 +18,7 @@
       { "appId": "relaxkonos.application-deployments", "minimumVersion": "1.0.0", "installPolicy": "interactive" },
       { "appId": "relaxkonos.port-forwarding", "minimumVersion": "1.0.0", "installPolicy": "interactive" },
       { "appId": "relaxkonos.processguardian", "minimumVersion": "1.1.4", "installPolicy": "interactive" },
-      { "appId": "relaxkonos.tunnels", "minimumVersion": "1.1.0", "installPolicy": "interactive" },
+      { "appId": "relaxkonos.tunnels", "minimumVersion": "1.1.2", "installPolicy": "interactive" },
       { "appId": "relaxkonos.squid", "minimumVersion": "1.0.0", "installPolicy": "interactive" },
       { "appId": "relaxkonos.proxy", "minimumVersion": "1.0.1", "installPolicy": "interactive" },
       { "appId": "relaxkonos.database", "minimumVersion": "0.3.0", "installPolicy": "interactive" },

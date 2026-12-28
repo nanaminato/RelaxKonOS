@@ -11,5 +11,7 @@
         <AvaloniaResource Include="Assets/tunnels.png" />
         <EmbeddedResource Include="Localization/*.json" LogicalName="Tunnels.Localization.%(Filename).json" />
         <EmbeddedResource Include="Localization/Package/*.json" LogicalName="Tunnels.PackageLocalization.%(Filename).json" />
+        <InternalsVisibleTo Include="RelaxKonOS.WindowPreviews.Tests" />
+        <Compile Include="../../Framework/Shared/UninstallDialogs.cs" Link="Views/UninstallDialogs.cs" />
     </ItemGroup>
 </Project>

@@ -122,6 +122,10 @@ Helper 在生命周期锁内验证原流量，使用独立服务身份执行 `fr
 
 ### 平台卸载时处理隧道记录
 
+桌面隧道管理器 1.1.2 在服务器和隧道列表提供“卸载时删除…”入口。刷新两份列表后，按执行顺序勾选记录，核对名称、标识、修订以及令牌去留，再确认授权。没有默认选项。已连接或正在启动的档案下不列出定义。是否确实停止且可以删除由主机复核。
+
+[桌面 SDK](../../Framework/RelaxKonOS.App.SDK/ServerTunnelContracts.cs) 的 `ReviewUninstallAsync`、`AuthorizeUninstallAsync`、`RevokeUninstallAsync` 和 `GetRemovalReceiptAsync` 均需读取和管理权限。授权码默认隐藏。显示后将整串交给本机卸载脚本，保持窗口打开。关闭时尝试撤销，断线或撤权后不能保证撤销成功。签发结果不明时不重试，先核对卸载回执并等待授权过期。
+
 在开启隧道模块的系统版主机上，由当前控制会话调用[卸载评审和授权](../architecture/RelaxKonOS.Protocol.md)。与立即移除使用同样的记录选择和确认字段，分别请求 `POST /api/v1.0/tunnels/uninstall/review` 和 `POST /api/v1.0/tunnels/uninstall/authorize`。保留 `operationId` 用于核对回执。授权码 `authorizationId` 仅交给[本机卸载脚本](../../deployment/README.md#随卸载删除指定隧道记录)。停服前可撤销，撤销和重复签发后需要重新评审。
 
 定义和档案是分开的目标。授权删除定义会保留档案和令牌。删除档案要求其下已经没有定义，同时删除其保存的加密令牌。含定义的档案须先处理定义，再读回档案并评审。不会自动停止、解绑、修改外部配置或删除原生文件。

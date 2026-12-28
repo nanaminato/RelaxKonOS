@@ -4,6 +4,7 @@
       <WrapPanel>
         <Button Classes="primary" Content="{loc:Loc tunnels.new_tunnel}" Command="{Binding NewTunnelCommand}" Margin="0,0,8,4"/>
         <Button Content="{loc:Loc tunnels.edit_tunnel}" Command="{Binding EditTunnelCommand}" Margin="0,0,8,4"/>
+        <Button Content="{loc:Loc tunnels.uninstall}" Command="{Binding PrepareUninstallCommand}" IsVisible="{Binding CanManage}" Margin="0,0,8,4"/>
         <Button Content="{loc:Loc tunnels.new_server}" IsVisible="{Binding NeedsServer}" Command="{Binding NewProfileCommand}" Margin="0,0,8,4"/>
       </WrapPanel>
       <StackPanel Grid.Row="1" Spacing="4">

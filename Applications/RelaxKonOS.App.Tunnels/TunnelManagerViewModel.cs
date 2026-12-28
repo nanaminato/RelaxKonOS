@@ -280,6 +280,7 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
         OnPropertyChanged(nameof(OverviewIncomplete));
         OnPropertyChanged(nameof(ShowEmptyDefinitions));
         OnPropertyChanged(nameof(NeedsServer));
+        PrepareUninstallCommand.NotifyCanExecuteChanged();
         NewTunnelCommand.NotifyCanExecuteChanged();
         EditTunnelCommand.NotifyCanExecuteChanged();
     }
@@ -494,6 +495,7 @@ public sealed partial class TunnelManagerViewModel(IServerTunnels client, bool c
     public void Dispose()
     {
         _lifetime.Cancel();
+        PrepareUninstallCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(IsConnected));
         NotifyProfileCommands();
         IsFrpsLoaded = false;

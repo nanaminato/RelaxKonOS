@@ -44,6 +44,15 @@ internal sealed class ServerTunnelsCapability(AppId appId, IAppPermissionManager
     public Task<TunnelDefinitionDto> UpdateTunnelAsync(Guid tunnelId, UpsertTunnelDefinitionRequest request, CancellationToken cancellationToken = default) =>
         InvokeAsync(requestToken => Client.UpdateTunnelAsync(tunnelId, request, requestToken), manage: true, cancellationToken);
 
+    public Task<TunnelRemovalReview> ReviewUninstallAsync(ReviewTunnelRemovalRequest target, CancellationToken cancellationToken = default) =>
+        InvokeAsync(token => Client.ReviewUninstallAsync(target, token), manage: true, cancellationToken);
+    public Task<TunnelUninstallAuthorization> AuthorizeUninstallAsync(ApplyTunnelRemovalRequest request, CancellationToken cancellationToken = default) =>
+        InvokeAsync(token => Client.AuthorizeUninstallAsync(request, token), manage: true, cancellationToken);
+    public Task RevokeUninstallAsync(string authorizationId, CancellationToken cancellationToken = default) =>
+        InvokeAsync(token => Client.RevokeUninstallAsync(authorizationId, token), manage: true, cancellationToken);
+    public Task<TunnelRemovalReceipt> GetRemovalReceiptAsync(Guid operationId, CancellationToken cancellationToken = default) =>
+        InvokeAsync(token => Client.GetRemovalReceiptAsync(operationId, token), manage: true, cancellationToken);
+
     public Task RemoveRecordAsync(ReviewTunnelRemovalRequest target, string confirmedDataId, CancellationToken cancellationToken = default) =>
         InvokeAsync(requestToken => Client.RemoveRecordAsync(target, confirmedDataId, requestToken), manage: true, cancellationToken);
 

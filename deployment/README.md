@@ -131,7 +131,7 @@ Windows 个人版带此授权时，从原账号和桌面会话执行。引擎核
 
 ### 随卸载删除指定隧道记录
 
-Linux 系统版使用 `--tunnel-authorizations "$codes"`，Windows 系统版使用 `-TunnelAuthorizations $codes`。先在[隧道管理接口](../docs/applications/RelaxKonOS.FRP_Integration.Implementation.md#平台卸载时处理隧道记录)逐项授权。用英文逗号连接同一主机的授权码，避免写入文件、历史记录或日志。仅在可信的本机使用，其他具备权限的用户可能看到进程参数。
+Linux 系统版使用 `--tunnel-authorizations "$codes"`，Windows 系统版使用 `-TunnelAuthorizations $codes`。先在桌面隧道管理器中选择“卸载时删除…”，确认后显示整串授权码。保持窗口打开直到交接完成。也可以通过[隧道管理接口](../docs/applications/RelaxKonOS.FRP_Integration.Implementation.md#平台卸载时处理隧道记录)逐项授权。用英文逗号连接同一主机的授权码，避免写入文件、历史记录或日志。仅在可信的本机使用，其他具备权限的用户可能看到进程参数。
 
 代理与隧道合计最多 16 项。按书签、代理、隧道的顺序执行，同一类别按传入顺序逐项提交。核对 `tunnels.definitions.<记录ID>` 和 `tunnels.profiles.<记录ID>`，记录 ID 是 32 位小写十六进制。保留数据时也会删除明确选择的记录。含定义的档案不能与其定义一并删除。未选档案、定义、令牌或绑定仍会阻止清空。清空前先处理保留项，重新读取档案并授权。
 

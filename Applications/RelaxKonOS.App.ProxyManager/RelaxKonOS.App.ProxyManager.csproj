@@ -10,5 +10,6 @@
         <AvaloniaResource Include="Assets/proxy.png" />
         <EmbeddedResource Include="Localization/*.json" LogicalName="ProxyManager.Localization.%(Filename).json" />
         <InternalsVisibleTo Include="RelaxKonOS.WindowPreviews.Tests" />
+        <Compile Include="../../Framework/Shared/UninstallDialogs.cs" Link="Views/UninstallDialogs.cs" />
     </ItemGroup>
 </Project>

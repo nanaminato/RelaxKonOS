@@ -1,6 +1,7 @@
 using System.Reflection;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using RelaxKonOS.App.Tunnels;
 using RelaxKonOS.App.Tunnels.Views;
 using RelaxKonOS.AppSDK;
@@ -21,6 +22,7 @@ internal static class TunnelCapabilityChecks
         var original = new TunnelDefinitionDto(Guid.NewGuid(), server.Id, "existing", "frp", TunnelProtocol.Tcp,
             "localhost", 8080, 8081, null, true, false, false, 42, now, now);
         string Label(string key) => TunnelsLocalization.Resolve(language, key, key);
+        CheckUninstall(server, original, Label);
         var missing = new TunnelDefinitionEditorViewModel(client, [server with { Id = Guid.NewGuid() }], original, Label);
         Check(missing.MissingProfile && !missing.CanSave, "A missing server was silently reassigned.");
         var savedLanguage = settings.Language;
@@ -627,6 +629,102 @@ internal static class TunnelCapabilityChecks
         }
     }
 
+    private static void CheckUninstall(TunnelServerProfileDto profile, TunnelDefinitionDto draft, Func<string, string> label)
+    {
+        var client = DispatchProxy.Create<IServerTunnels, TunnelCapabilityClient>();
+        var api = (TunnelCapabilityClient)(object)client;
+        var empty = profile with { Id = Guid.NewGuid(), TokenConfigured = true, Token = "private-fixture" };
+        var busy = profile with { Id = Guid.NewGuid() };
+        api.Profiles = [profile, empty, busy];
+        api.Items = [draft, draft with { Id = Guid.NewGuid(), ServerProfileId = busy.Id, State = TunnelConnectionState.Connected }];
+        api.UseOverview = true;
+        using var model = new TunnelManagerViewModel(client, true, label);
+        void Check(bool ok)
+        {
+            if (!ok) throw new InvalidOperationException("Tunnel uninstall selection or authorization boundary failed.");
+        }
+        void Run() => model.PrepareUninstallCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(!model.PrepareUninstallCommand.CanExecute(null));
+        model.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(model.PrepareUninstallCommand.CanExecute(null));
+        int confirmed = 0, authorized = 0, displayed = 0;
+        string scenario = "cancel";
+        api.Review = t => new(Guid.NewGuid(), t.DataId, t.RecordId, t.ProfileId,
+            scenario == "foreign" ? t.Revision + 1 : t.Revision, DateTimeOffset.UtcNow.AddMinutes(1), "proof");
+        api.Authorize = request =>
+        {
+            authorized++;
+            var r = request.Review;
+            if (request.ConfirmedDataId != r.DataId || scenario == "lost" && r.RecordId == draft.Id)
+                throw new IOException("private-fixture");
+            var id = (r.RecordId == empty.Id ? "tpf-" : "tdf-") + r.RecordId.ToString("N") + "-" + new string('a', 64);
+            return new(scenario == "mismatch" ? Guid.NewGuid() : r.OperationId, r.DataId, r.RecordId, id, r.ExpiresAt);
+        };
+        model.SelectUninstallAsync = items =>
+        {
+            Check(items.Length == 2 && items[0].Target.RecordId == draft.Id && items[1].Target.RecordId == empty.Id &&
+                !items[1].ToString().Contains("private-fixture"));
+            return Task.FromResult<TunnelUninstallItem[]?>([items[1], items[0]]);
+        };
+        model.ConfirmUninstallAsync = items =>
+        {
+            confirmed++;
+            if (scenario == "stale") model.Profiles[0] = profile with { Revision = profile.Revision + 1 };
+            return Task.FromResult(scenario != "cancel");
+        };
+        model.ShowAuthorizationsAsync = grants =>
+        {
+            var allowed = true;
+            var view = TunnelUninstallDialogs.Codes(grants, label, () => allowed, () => { });
+            var window = new Window { Width = 610, Height = 472, Content = view };
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                var reveal = view.GetVisualDescendants().OfType<CheckBox>().Single();
+                var text = view.GetVisualDescendants().OfType<SelectableTextBlock>().Single();
+                Check(grants.Length == 2 && grants[0].RecordId == empty.Id && grants[1].RecordId == draft.Id &&
+                    !text.IsVisible && string.IsNullOrEmpty(text.Text));
+                allowed = false;
+                reveal.IsChecked = true;
+                Check(string.IsNullOrEmpty(text.Text));
+                reveal.IsChecked = false;
+                allowed = true;
+                reveal.IsChecked = true;
+                Check(text.IsVisible && text.Text == string.Join(",", grants.Select(g => g.AuthorizationId)));
+                window.Content = null;
+                Check(string.IsNullOrEmpty(text.Text));
+                displayed++;
+            }
+            finally { window.Close(); }
+            return Task.CompletedTask;
+        };
+        Run();
+        Check(confirmed == 1 && authorized == 0);
+        scenario = "foreign";
+        Run();
+        Check(confirmed == 1 && authorized == 0);
+        scenario = "stale";
+        Run();
+        Check(confirmed == 2 && authorized == 0);
+        model.Profiles[0] = profile;
+        scenario = "mismatch";
+        Run();
+        Check(authorized == 1 && api.Revoked.Count == 1 && displayed == 0);
+        scenario = "lost";
+        Run();
+        Check(authorized == 3 && api.Revoked.Count == 2 && displayed == 0 &&
+            model.StatusText.Resolve() == label("tunnels.uninstall_uncertain"));
+        scenario = "ok";
+        Run();
+        Check(authorized == 5 && api.Revoked.Count == 4 && displayed == 1 && api.Deleted == null &&
+            !model.OperationLog.Contains("private-fixture") && !api.Revoked.Any(model.OperationLog.Contains));
+        api.FailList = true;
+        model.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(!model.PrepareUninstallCommand.CanExecute(null));
+        Console.WriteLine("PASS Tunnel uninstall UI: stopped candidates, ordered grants, refusal, stale review, loss, redaction and revocation");
+    }
+
     public static async Task RunAsync()
     {
         var id = new AppId("relaxkonos.tunnels");
@@ -653,6 +751,11 @@ internal static class TunnelCapabilityChecks
         await RejectAsync<UnauthorizedAccessException>(() => tunnels.GetManagedFrpsForEditingAsync());
         await RejectAsync<UnauthorizedAccessException>(() => tunnels.RemoveRecordAsync(
             new(profile, profile, 1, TunnelRemovalReview.Profile), TunnelRemovalReview.Profile));
+        await RejectAsync<UnauthorizedAccessException>(() => tunnels.ReviewUninstallAsync(
+            new(profile, profile, 1, TunnelRemovalReview.Profile)));
+        await RejectAsync<UnauthorizedAccessException>(() => tunnels.AuthorizeUninstallAsync(null!));
+        await RejectAsync<UnauthorizedAccessException>(() => tunnels.RevokeUninstallAsync("denied"));
+        await RejectAsync<UnauthorizedAccessException>(() => tunnels.GetRemovalReceiptAsync(profile));
         if (calls.EditorReads != 0) throw new InvalidOperationException("Tunnel edit data reached a read-only application.");
 
         permissions.Granted.Add(AppPermissions.ServerTunnelsManage);
@@ -692,6 +795,9 @@ public class TunnelCapabilityClient : DispatchProxy
     public Task<IReadOnlyList<TunnelLogEntryDto>>? FrpsLogs;
     public Task<ManagedFrpsConfigurationDto>? Overview;
     public int Starts, Stops;
+    public Func<ReviewTunnelRemovalRequest, TunnelRemovalReview>? Review;
+    public Func<ApplyTunnelRemovalRequest, TunnelUninstallAuthorization>? Authorize;
+    public List<string> Revoked = [];
     public bool FailProfiles;
     public Guid? StoppedProfile;
     public bool FailList;
@@ -710,6 +816,13 @@ public class TunnelCapabilityClient : DispatchProxy
     {
         switch (method?.Name)
         {
+            case nameof(IServerTunnels.ReviewUninstallAsync):
+                return Task.FromResult(Review!((ReviewTunnelRemovalRequest)args![0]!));
+            case nameof(IServerTunnels.AuthorizeUninstallAsync):
+                return Task.FromResult(Authorize!((ApplyTunnelRemovalRequest)args![0]!));
+            case nameof(IServerTunnels.RevokeUninstallAsync):
+                Revoked.Add((string)args![0]!);
+                return Task.CompletedTask;
             case nameof(IServerTunnels.RemoveRecordAsync):
                 Deleted = (ReviewTunnelRemovalRequest)args![0]!;
                 ConfirmedDataId = (string)args[1]!;

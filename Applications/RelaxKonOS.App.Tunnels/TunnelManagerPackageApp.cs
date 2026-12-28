@@ -10,7 +10,7 @@ namespace RelaxKonOS.App.Tunnels;
 public sealed class TunnelManagerPackageApp : IExternalRemoteApplication
 {
     public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.tunnels"),
-        "Tunnel Manager", "1.1.1", "↔", "Manage FRP tunnel desired state and runtime status",
+        "Tunnel Manager", "1.1.2", "↔", "Manage FRP tunnel desired state and runtime status",
         [AppPermissions.ServerTunnelsRead, AppPermissions.ServerTunnelsManage, AppPermissions.ServerComponentsRead],
         ServerRequirements: new ApplicationServerRequirements(Capabilities: [ServerCapabilities.Tunnels]),
         InstancePolicy: ApplicationInstancePolicy.SingleWindow);
@@ -92,6 +92,9 @@ public sealed class TunnelManagerPackageApp : IExternalRemoteApplication
         var window = context.Windows.ShowWindow(Label("tunnels.title"), view, new Rect(90, 65, 1040, 680), Manifest.IconGlyph);
         if (nativeVm is not null) window.Closed.Register(nativeVm.Dispose);
         owner = window;
+        TunnelUninstallDialogs.Connect(window, vm, Label, () => vm.IsConnected && connection.IsCurrent && connection.IsController &&
+            !window.Closed.IsCancellationRequested && permissions.IsGranted(AppPermissions.ServerTunnelsRead) &&
+            permissions.IsGranted(AppPermissions.ServerTunnelsManage));
         view.AttachWindowHeader(window.Window);
 
         Task<bool> ConfirmAsync(string title, string message, string confirmLabel) =>
