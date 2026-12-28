@@ -76,6 +76,22 @@ internal static class LocalUninstallEvidenceChecks
             Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Present);
             nested.Delete();
         }
+        var webRoot = Path.Combine(data, "webserver");
+        Directory.CreateDirectory(webRoot);
+        Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Absent);
+        foreach (var siteFolder in new[] { "nginx", "nginx-retained-" + Guid.NewGuid().ToString("N"), ".nginx-install" })
+        {
+            var instance = Directory.CreateDirectory(Path.Combine(webRoot, siteFolder));
+            var site = Path.Combine(instance.FullName, "site.conf");
+            using (File.Open(site, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+                Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Present);
+            File.Delete(site);
+            instance.Delete();
+        }
+        Directory.Delete(webRoot);
+        File.WriteAllText(webRoot, "unexpected");
+        Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Present);
+        File.Delete(webRoot);
         foreach (var composeFolder in new[] { "compose", "docker-compose" })
         {
             var stacks = Path.Combine(data, composeFolder);
@@ -236,7 +252,7 @@ internal static class LocalUninstallEvidenceChecks
         await view.RefreshAsync(new(target, UninstallSelection.Local(ServerDataRetention.Delete), 1));
         Check(view.Status == PreviewStatus.Unavailable && view.Result!.Report.Issues.Any(i => i.Code == "uninstall.invalid"));
         view.Dispose();
-        Console.WriteLine("PASS: Local Windows metadata, locked database, read-only snapshots, identity isolation and bounded state.");
+        Console.WriteLine("PASS: Local Windows metadata, locked database, Nginx storage, read-only snapshots, identity isolation and bounded state.");
     }
 
     private static void Check(bool ok, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)

@@ -124,6 +124,11 @@ function Test-InvalidLedgerPath {
     return $false
 }
 
+function Test-RetainedDirectory([string] $path) {
+    $kind = Get-Entry $path $true
+    return $null -ne $kind -and ($kind -ne 'directory' -or
+        [Linq.Enumerable]::Any([IO.Directory]::EnumerateFileSystemEntries($path)))
+}
 function Test-ComposeMaterial([string] $path) {
     $entry = Get-Entry $path $true
     if ($null -eq $entry) { return $false }
@@ -216,10 +221,8 @@ function Get-Blockers {
     $workloads = Get-GuardianBusy 'workloads.json'
     $scriptsBusy = Get-GuardianBusy 'scripts.json'
     try {
-        $managed = "$data\server\managed-certificates"
-        $kind = Get-Entry $managed $true
-        $blocked = ($null -ne $kind -and ($kind -ne 'directory' -or
-            [Linq.Enumerable]::Any([IO.Directory]::EnumerateFileSystemEntries($managed)))) -or
+        $blocked = (Test-RetainedDirectory "$data\server\managed-certificates") -or
+            (Test-RetainedDirectory "$data\webserver") -or
             $null -ne (Get-Entry "$data\databases" $true) -or
             $null -ne (Get-Entry "$data\server\databases" $true) -or
             $null -ne (Get-Entry "$data\managed-mihomo") -or

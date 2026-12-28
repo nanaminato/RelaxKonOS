@@ -1947,6 +1947,8 @@ Windows 受管 Nginx 的状态、启动前后检查、配置变更以及证书�
 
 [平台预检](../../RelaxKonOS.Server/Stateless/UninstallPlanCoordinator.cs)对安装数据根内的 Nginx 存储做两次目录身份和占用检查。Windows 检查 `webserver`，包括正式实例、并列的安装暂存和其他遗留内容。Linux 安装器预建空的 `webserver/nginx`，检查该目录内容，不要求服务账号能列出上级目录。
 
+桌面本机 Windows、Windows SSH 和 Linux SSH 卸载预览在计算清空阻断条件时检查相同位置。只检查目录是否有条目，不读取站点文件或回传文件名。权限不足时不能断言清空安全。
+
 非空时以 `retained=webserver.nginx` 阻止清空，路径不可验证时以 `unresolved=webserver.nginx` 阻止。无归属标记也须保护。目录身份和是否非空同时进入卸载修订及业务记录删除前后的复核。显式选择组件不会跳过预检。需要保留实例时选择保留数据卸载。清空前先独立处理组件，核对站点、配置及日志。
 
 ### 显式删除受管程序时保留站点

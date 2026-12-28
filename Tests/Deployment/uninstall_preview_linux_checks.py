@@ -21,7 +21,7 @@ class PreviewTests(unittest.TestCase):
                 drift=False, state_fields=None, pam=b"local", private=False, database_error=None, count=1,
                 guardian=None, pending=False, db_control=None, sing_box=None, proxy_state=False, pg=None, running=None, ledger=None,
                 subscription_policy=False, override=None, missing_active=False, runtime_path=None, certificates=False,
-                changed_job=None, compose=False, samba=None):
+                changed_job=None, compose=False, samba=None, nginx=False):
         main = runpy.run_path(str(SOURCE))["main"]
         world = main.__globals__
         request = dict(mode="LinuxUser" if user else "LinuxSystem", id="rki-" + "1" * 32, version="v1")
@@ -50,6 +50,12 @@ class PreviewTests(unittest.TestCase):
                 if certificates is None:
                     raise PermissionError()
                 return certificates
+            if operation == "nonempty" and path.endswith("/webserver/nginx"):
+                if nginx is None:
+                    raise PermissionError()
+                if nginx == "absent":
+                    raise FileNotFoundError()
+                return nginx
             if operation == "compose":
                 if compose is None:
                     raise PermissionError()
@@ -207,6 +213,15 @@ class PreviewTests(unittest.TestCase):
                 self.assertIn((target, "nonempty"), observed)
                 self.assertFalse(any(path.startswith(target + "/") for path, operation in observed))
 
+    def test_nginx_metadata_only(self):
+        for user in (True, False):
+            for present in (True, False, None, "absent"):
+                facts, observed = self.collect(user, nginx=present)
+                self.assertIs(facts["dataBlocked"], False if present == "absent" else present)
+                target = ("/state" if user else "/data") + "/webserver/nginx"
+                self.assertIn((target, "nonempty"), observed)
+                self.assertFalse(any(path.startswith(target + "/") for path, operation in observed))
+
     def test_compose_metadata_only(self):
         for user in (True, False):
             for name in ("compose", "docker-compose", False, None):
@@ -257,6 +272,25 @@ class PreviewTests(unittest.TestCase):
 
             check(True)
             database.touch(mode=0)
+            check(False)
+            web = state / "webserver"
+            nginx = web / "nginx"
+            nginx.mkdir(parents=True)
+            web.chmod(0o100)
+            try:
+                check(False)
+                (nginx / "site.conf").touch(mode=0)
+                check(True)
+                nginx.chmod(0)
+                check(None)
+            finally:
+                web.chmod(0o700)
+                nginx.chmod(0o700)
+            (nginx / "site.conf").unlink()
+            nginx.rmdir()
+            nginx.symlink_to(database.parent)
+            check(None)
+            nginx.unlink()
             check(False)
             guardian = Path(roots["Data"]) / "guardian/state"
             guardian.mkdir(parents=True)

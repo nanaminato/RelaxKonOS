@@ -530,11 +530,12 @@ def main():
         return False
 
     def data_blocked():
-        try:
-            if inspect(state + "/server/managed-certificates", "nonempty"):
-                return True
-        except FileNotFoundError:
-            pass
+        for name in ("server/managed-certificates", "webserver/nginx"):
+            try:
+                if inspect(state + "/" + name, "nonempty"):
+                    return True
+            except FileNotFoundError:
+                pass
         for name in ("docker-compose", "compose"):
             try:
                 if inspect(state + "/" + name, "compose"):

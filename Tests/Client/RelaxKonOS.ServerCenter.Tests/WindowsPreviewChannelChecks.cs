@@ -99,6 +99,22 @@ internal static class WindowsPreviewChannelChecks
             Check((await Probe(binding))?.DataBlocked == Finding.Present);
             nested.Delete();
         }
+        var webRoot = Path.Combine(dataRoot, "webserver");
+        Directory.CreateDirectory(webRoot);
+        Check((await Probe(binding))?.DataBlocked == Finding.Absent);
+        foreach (var siteFolder in new[] { "nginx", "nginx-retained-" + Guid.NewGuid().ToString("N"), ".nginx-install" })
+        {
+            var instance = Directory.CreateDirectory(Path.Combine(webRoot, siteFolder));
+            var site = Path.Combine(instance.FullName, "site.conf");
+            using (File.Open(site, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+                Check((await Probe(binding))?.DataBlocked == Finding.Present);
+            File.Delete(site);
+            instance.Delete();
+        }
+        Directory.Delete(webRoot);
+        File.WriteAllText(webRoot, "unexpected");
+        Check((await Probe(binding))?.DataBlocked == Finding.Present);
+        File.Delete(webRoot);
         foreach (var composeFolder in new[] { "compose", "docker-compose" })
         {
             var stacks = Path.Combine(dataRoot, composeFolder);
@@ -163,7 +179,7 @@ internal static class WindowsPreviewChannelChecks
         Check(await Probe(binding with { InstallationId = ServerInstallationId.NewId() }) is null);
         File.WriteAllText(config, "{\"dataRoot\":\"x\",\"dataRoot\":\"y\"}");
         Check(await Probe(binding) is null);
-        Console.WriteLine("PASS: Windows PowerShell stdin probe, relocated roots, locked database, invalid actor, ID and duplicate locator.");
+        Console.WriteLine("PASS: Windows PowerShell stdin probe, relocated roots, locked database, Nginx storage, invalid actor, ID and duplicate locator.");
     }
 
     private static void Check(bool ok, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
