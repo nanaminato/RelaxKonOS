@@ -1,0 +1,9 @@
+archive 17268f1c26e28136ae1d071d204ca8c9bcb8597cfa426a2aba7771f7657c3f56 557506560
+bundle: OK
+PASS starting isolated LinuxSystem release install
+Traceback (most recent call last):
+AssertionError
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 1
+PASS upload removed

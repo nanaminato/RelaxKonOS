@@ -1,7 +1,7 @@
 #!/bin/bash
 # Requires root on Ubuntu. Run only the supplied release in a disposable private boot.
 set -euo pipefail
-[[ $# == 3 || ( $# == 4 && ( $4 == --recovery-roles || $4 == --guardian-reboot || $4 == --tailscale-disable || $4 == --docker-watch ) ) || ( $# == 5 && ( $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --external-mihomo || $4 == --samba || $4 == --task-purge ) ) || ( $# == 7 && $4 == --managed-expiry ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --expiry-replay || $4 == --guardian-mismatch ) ) ]] || exit 64
+[[ $# == 3 || ( $# == 4 && ( $4 == --recovery-roles || $4 == --guardian-reboot || $4 == --tailscale-disable || $4 == --docker-watch ) ) || ( $# == 5 && ( $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --external-mihomo || $4 == --samba || $4 == --task-purge ) ) || ( $# == 7 && $4 == --managed-expiry ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --expiry-replay || $4 == --guardian-mismatch || $4 == --docker-watch-rollback ) ) ]] || exit 64
 nspawn=$(realpath -- "$1")
 bundle=$(realpath -- "$2")
 [[ $(id -u) == 0 && -x $nspawn && -f $bundle && $3 =~ ^[0-9a-f]{64}$ ]]
@@ -142,7 +142,11 @@ else
         echo first >"$root/opt/boot-phase"
         success='PASS isolated Guardian boot recovery'
     fi
-    if [[ ${4:-} == --guardian-mismatch ]]; then
+    if [[ ${4:-} == --docker-watch-rollback ]]; then
+        touch "$root/opt/test-docker-watch-rollback"
+        success='PASS LinuxSystem Docker watch upgrade and rollback'
+    fi
+    if [[ ${4:-} == --guardian-mismatch || ${4:-} == --docker-watch-rollback ]]; then
         [[ $6 =~ ^[0-9a-f]{64}$ ]]
         other=$(realpath -e -- "$5")
         printf '%s  %s\n' "$6" "$other" | sha256sum -c --status

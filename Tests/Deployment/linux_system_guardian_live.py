@@ -317,6 +317,61 @@ if phase:
 
 
 receiving = Path("/opt/exchange").is_dir()
+if Path('/opt/test-docker-watch-rollback').is_file():
+    current = bundle
+    bundle = Path('/opt/alternate')
+    old = json.loads((bundle/'manifest.json').read_bytes())['version']
+    new = json.loads((current/'manifest.json').read_bytes())['version']
+    assert old != new
+    identity = install(source=bundle)
+    unit = 'relaxkonos-docker-watch.service'
+    fragment = Path('/etc/systemd/system')/unit
+    owner = Path('/run/relaxkonos-docker-watch/owner')
+
+    def check_version(version, watch):
+        record = json.loads((data/'install-state.json').read_bytes())
+        assert record['installed'] and record['version'] == version and record['installationId'] == identity
+        active = program/'versions'/version
+        assert (program/'current').samefile(active)
+        assert (Path('/proc')/str(pid('server'))/'exe').samefile(active/'server/RelaxKonOS.Server')
+        helper = Path('/usr/local/lib/relaxkonos/privileged-helper/RelaxKonOS.PrivilegedHelper')
+        assert (Path('/proc')/str(pid('privileged-helper'))/'exe').samefile(helper)
+        assert helper.read_bytes() == (active/'privileged-helper'/helper.name).read_bytes()
+        assert Path(str(helper)+'.dll').read_bytes() == (active/'privileged-helper'/(helper.name+'.dll')).read_bytes()
+        subprocess.run(['curl', '-fsS', '--max-time', '4', '-o', '/dev/null',
+                        'http://127.0.0.1:5000/healthz'], check=True)
+        assert fragment.exists() == watch
+        link = fragment.parent/'multi-user.target.wants'/unit
+        if watch:
+            assert link.samefile(fragment) and owner.is_file()
+            worker = pid('docker-watch')
+            assert (Path('/proc')/str(worker)/'exe').samefile(active/'server/RelaxKonOS.Server')
+        else:
+            assert not os.path.lexists(link) and not owner.parent.exists()
+            for command in ['list-unit-files', 'list-units']:
+                rows = subprocess.check_output(['systemctl', command, '--all', '--no-legend',
+                                                '--no-pager', '--plain', '--full'], text=True)
+                assert not any(line.split()[:1] == [unit] for line in rows.splitlines()), command
+        print('PASS active Core and Helper, stable installation, healthy HTTP', version, 'watch', watch)
+
+    check_version(old, False)
+    for cycle in range(2):
+        bundle = current
+        run('install-relaxkonos.sh', '--mode', 'system', '--action', 'upgrade', '--bundle', str(current),
+            '--expected-installation-id', identity)
+        check_version(new, True)
+        if cycle == 0:
+            worker = pid('docker-watch')
+            bundle = program/'current'
+            run('install-relaxkonos.sh', '--mode', 'system', '--action', 'rollback',
+                '--expected-installation-id', identity)
+            check_version(old, False)
+            assert not Path(f'/proc/{worker}').exists()
+    remove('--remove-data')
+    assert not program.exists() and not data.exists() and not fragment.exists()
+    print('PASS LinuxSystem Docker watch upgrade and rollback')
+    raise SystemExit(0)
+
 identity = install(tls=receiving)
 if Path('/opt/test-docker-watch').is_file():
     unit = 'relaxkonos-docker-watch.service'

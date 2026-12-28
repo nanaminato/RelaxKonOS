@@ -1,0 +1,12 @@
+archive 49dba5e4662208f034f04cc4084817e5b780c3896477e4955297385d36a36da7 557506560
+bundle: OK
+PASS starting isolated LinuxSystem release install
+Traceback (most recent call last):
+File "/opt/verify.py", line 357, in <module>
+File "/opt/verify.py", line 333, in check_version
+assert record['installed'] and record['version'] == version and record['installationId'] == identity
+AssertionError
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 1
+PASS upload removed

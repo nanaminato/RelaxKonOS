@@ -107,3 +107,6 @@ evt401-install2.txt -text whitespace=cr-at-eol
 evt401-focused.txt -text whitespace=cr-at-eol
 evt401-launcher.txt -text whitespace=cr-at-eol
 evt401-center3.txt -text whitespace=cr-at-eol
+evt402-rollback1.txt -text whitespace=cr-at-eol
+evt402-rollback2.txt -text whitespace=cr-at-eol
+evt402-rollback3.txt -text whitespace=cr-at-eol

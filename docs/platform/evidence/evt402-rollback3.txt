@@ -1,0 +1,13 @@
+archive 53e5c674231d1179868248ea29426e5c369f325d73ec204d77e7a90b16793b18 557506560
+bundle: OK
+PASS starting isolated LinuxSystem release install
+PASS active Core and Helper, stable installation, healthy HTTP 0.3.0-dev.stateless400b watch False
+PASS active Core and Helper, stable installation, healthy HTTP 0.3.0-dev.stateless401 watch True
+PASS active Core and Helper, stable installation, healthy HTTP 0.3.0-dev.stateless400b watch False
+PASS active Core and Helper, stable installation, healthy HTTP 0.3.0-dev.stateless401 watch True
+PASS system uninstall uplan-6c10528805a24e398e506c72a58fc017 steps 6 keep False purge True
+PASS LinuxSystem Docker watch upgrade and rollback
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed
