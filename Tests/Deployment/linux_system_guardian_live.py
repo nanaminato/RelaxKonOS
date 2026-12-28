@@ -424,6 +424,17 @@ if Path('/opt/test-bookmark-uninstall').is_file():
         return json.loads(control.read_text())
 
     original = [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
+    nginx = data / 'webserver/nginx'
+    assert nginx.is_dir() and not nginx.is_symlink() and not any(nginx.iterdir())
+    site = nginx / 'fixture.conf'
+    with site.open('xb') as stream:
+        stream.write(b'private site')
+    denial = remove('--remove-data', expect=66)
+    assert 'purge-blocked retained=webserver.nginx. Data was preserved.' in denial.splitlines()
+    assert original == [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
+    assert site.read_bytes() == b'private site'
+    site.unlink()
+    print('PASS LinuxSystem unmarked Nginx site blocked purge before any service stopped')
     invalid = review_bookmarks('--bookmark-uninstall')
     remove('--remove-data', expect=66)
     for value in invalid.values():

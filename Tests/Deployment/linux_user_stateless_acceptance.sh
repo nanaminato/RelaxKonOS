@@ -176,6 +176,16 @@ PY
 fi
 if [[ ${4:-} == --bookmark-uninstall ]]; then
     [[ $# == 4 && $guardian == false ]]
+    pid=$(cat "$state/run/server.pid")
+    mkdir "$state/webserver" "$state/webserver/nginx"
+    printf 'fixture' > "$state/webserver/nginx/site.conf"
+    if "$engine" uninstall --delete-data --confirm-delete-data 2>"$work/refusal"; then exit 1; else test "$?" = 66; fi
+    grep -Fx 'purge-blocked retained=webserver.nginx. Data was preserved.' "$work/refusal"
+    [[ $(cat "$state/run/server.pid") == "$pid" && $(cat "$state/webserver/nginx/site.conf") == fixture ]]
+    kill -0 "$pid"
+    rm -- "$state/webserver/nginx/site.conf"
+    rmdir "$state/webserver/nginx" "$state/webserver"
+    echo "PASS LinuxUser unmarked Nginx file blocked purge before Core stopped"
     python3 -I -B "$auth_check" "$state" "$data" "$work" bookmark-logout
     "$engine" start
     curl -fsS --unix-socket "$state/run/server.sock" --retry 30 --retry-delay 1 --retry-connrefused --retry-all-errors \

@@ -12,6 +12,7 @@ param(
     [switch] $ExerciseTunnelUninstallOnly,
     [switch] $ExerciseProxyDesktopOnly,
     [switch] $ExerciseTunnelDesktopOnly,
+    [switch] $ExerciseNginxOnly,
     [ValidatePattern('^[a-fA-F0-9]{64}$')][string] $GuardianTreeSha256,
     [switch] $ExerciseGuardianPending,
     [switch] $ExerciseGuardianHandoff,
@@ -24,7 +25,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows VM with -ConfirmMachineChanges.' }
 $desktopRecords = $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
-$exerciseRecords = $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
+$exerciseRecords = $ExerciseNginxOnly -or $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
 $desktopFixture = Join-Path $PSScriptRoot 'desktop\RelaxKonOS.WindowPreviews.Tests.exe'
 if ($desktopRecords -and !(Test-Path -LiteralPath $desktopFixture -PathType Leaf)) { throw 'Missing desktop fixture.' }
 if ($exerciseRecords -and ($Mode -ne 'windowsSystem' -or $PSVersionTable.PSVersion.Major -lt 7 -or
@@ -37,6 +38,14 @@ if ($ExerciseComponentRetryOnly -and @($PSBoundParameters.Keys | Where-Object {
 if ($ExerciseComponentBatchOnly -and @($PSBoundParameters.Keys | Where-Object {
     $_ -like 'Exercise*' -and $_ -ne 'ExerciseComponentBatchOnly' -or $_ -like '*Sha256'
 }).Count) { throw 'Run the component batch case separately.' }
+if ($ExerciseNginxOnly) {
+    $nginxArchive = Join-Path $PSScriptRoot 'nginx-1.30.6.zip'
+    if ((Get-FileHash -LiteralPath $nginxArchive).Hash -ne 'c6ee35edb0a861063323f709192ae50d1eefaf2ea7d00678bd2b22d8542dc61e' -or
+        (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'retained-nginx')) -or
+        (Get-Process nginx -ErrorAction SilentlyContinue) -or (Get-Service '*nginx*' -ErrorAction SilentlyContinue)) {
+        throw 'Expected a clean VM and pinned Nginx archive.'
+    }
+}
 $personal = $Mode -eq 'windowsUser'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $admin = ([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -1218,6 +1227,98 @@ function Assert-Removed {
     }
     if ([IO.File]::ReadAllText($outside) -ne 'independent') { throw 'Independent data was changed.' }
 }
+function Test-ManagedNginxUninstall {
+    $nginx = Join-Path $data 'webserver\nginx'
+    $saved = Join-Path $PSScriptRoot 'retained-nginx'
+    $external = Join-Path $receiptRoot 'component-cleanup.json'
+    $marker = [guid]::NewGuid().ToString('N')
+    function Check-Site([string]$root, [bool]$installed) {
+        if ((Get-Item -LiteralPath $root -Force).Attributes -band [IO.FileAttributes]::ReparsePoint -or
+            (Get-ChildItem -LiteralPath $root -Recurse -Force -Attributes ReparsePoint) -or
+            [IO.File]::ReadAllText((Join-Path $root 'html\fixture.txt')) -cne $marker -or
+            (Get-FileHash -LiteralPath (Join-Path $root 'conf\nginx.conf')).Hash -cne $configHash -or
+            (Test-Path -LiteralPath (Join-Path $root 'nginx.exe')) -ne $installed) { throw 'Unexpected Nginx data.' }
+        if ($installed -and (Get-FileHash -LiteralPath (Join-Path $root 'nginx.exe')).Hash -ne
+            'fb41500aa2508f3d9f791e0888c75cacdbf21cd904826ae42a577e762e5858f5') { throw 'Wrong Nginx program.' }
+    }
+    function Check-PurgeRefused {
+        Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} 'purge-blocked retained=webserver.nginx. Data was preserved.'
+    }
+    function Invoke-Removal([hashtable]$flags) {
+        $lines = @(& $uninstall @options @flags -ExpectedInstallationId $original[0] | Where-Object { "$_" -clike 'uninstall-execution *' })
+        Assert-Removed
+        if ($lines.Count -ne 1) { throw 'Missing uninstall receipt.' }
+        $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+        if (!$result.succeeded -or $result.failed.Count -or $result.notExecuted.Count) { throw 'Incomplete uninstall.' }
+        return $result
+    }
+
+    $body = @{identifier=$accountName; password=$secret; deviceName='P5-Nginx'; clientPlatform='windows'; clientVersion='1.0.0'}
+    $login = Invoke-BookmarkTest 'auth/login' ($body | ConvertTo-Json -Compress) | ConvertFrom-Json
+    $headers.Authorization = 'Bearer ' + $login.tokens.accessToken
+    $null = Invoke-BookmarkTest 'privileged/elevation' '{"capability":"NginxInstall","target":"nginx"}'
+    Assert-TestListener
+    $http = @{Headers=$headers;TimeoutSec=60;MaximumRedirection=0;NoProxy=$true;SkipHttpErrorCheck=$true;Method='POST'}
+    $base = "http://127.0.0.1:$port/api/v1.0/installations"
+    $upload = Invoke-WebRequest @http -Uri "$base/Nginx/package" -Form @{package=Get-Item -LiteralPath $nginxArchive}
+    if ($upload.StatusCode -ne 200) { throw "Nginx upload status $($upload.StatusCode)" }
+    $reference = $upload.Content | ConvertFrom-Json
+    $headers['Idempotency-Key'] = [guid]::NewGuid().ToString('N')
+    $request = @{confirmed=$true; version='1.30.6'; fileReferenceId=$reference.id} | ConvertTo-Json -Compress
+    Assert-TestListener
+    $started = Invoke-WebRequest @http -Uri "$base/Nginx/Install" -Body $request -ContentType 'application/json'
+    if ($started.StatusCode -ne 202) { throw "Nginx start status $($started.StatusCode)" }
+    $operation = [guid]($started.Content | ConvertFrom-Json).operationId
+    $headers.Remove('Idempotency-Key')
+    $limit = [DateTime]::UtcNow.AddSeconds(100)
+    do {
+        Start-Sleep -Milliseconds 500
+        $status = Invoke-BookmarkTest "installations/$operation" '' 200 GET | ConvertFrom-Json
+    } while ($status.state -in 'Queued','Running' -and [DateTime]::UtcNow -lt $limit)
+    $headers.Clear()
+    if ($status.state -ne 'Succeeded' -or $status.operationId -ne "$operation" -or $status.service -ne 'Nginx') {
+        if ($status.problemCode -cmatch '^[a-z._]{1,80}$') { throw "Nginx install failed $($status.problemCode)" }
+        throw 'Nginx operation did not complete.'
+    }
+    $configHash = (Get-FileHash -LiteralPath "$nginx\conf\nginx.conf").Hash
+    New-Item -ItemType File -Path "$nginx\html\fixture.txt" -Value $marker | Out-Null
+    Check-Site $nginx $true
+    Check-PurgeRefused
+    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true;RemoveComponents='nginx'} 'purge-blocked retained=webserver.nginx. Data was preserved.'
+    Write-Output 'PASS WindowsSystem Nginx 1.30.6 package upload, installation receipt, binary hash and two pre-stop purge refusals'
+    $first = Invoke-Removal @{}
+    if ($first.completed.stage -contains 'ProcessExplicitComponents') { throw 'Implicit component removal.' }
+    Check-Site $nginx $true
+    Install-Candidate
+    $original = Read-Identity
+    Check-Site $nginx $true
+    Write-Output 'PASS default platform uninstall and reinstall retained Nginx program, site and configuration'
+
+    $second = Invoke-Removal @{RemoveComponents='nginx'}
+    $inner = [IO.File]::ReadAllText($external) | ConvertFrom-Json
+    if ($second.completed[3].stage -cne 'ProcessExplicitComponents' -or $second.completed[3].targetId -cne 'batch.nginx' -or
+        $second.completed[4].stage -cne 'VerifyComponentReceipts' -or $second.completed[4].targetId -cne 'batch.nginx' -or
+        !$inner.Succeeded -or !$inner.Execution.succeeded -or $inner.Execution.planId -cne $inner.OperationId -or
+        $inner.Components.Count -ne 1 -or $inner.Components[0].Component -cne 'nginx' -or !$inner.Components[0].Succeeded -or
+        (Get-FileHash -LiteralPath $external).Hash -cne (Get-FileHash -LiteralPath "$data\server\deployment\component-cleanup.json").Hash -or
+        (Test-Path -LiteralPath $nginx) -or (Get-Process nginx -ErrorAction SilentlyContinue) -or
+        (Get-Service 'RelaxKonOSComponent-Nginx-*' -ErrorAction SilentlyContinue)) { throw 'Unexpected component removal.' }
+    $folders = @(Get-ChildItem -LiteralPath "$data\webserver" -Force)
+    if ($folders.Count -ne 1 -or $folders[0].Name -cnotmatch '^nginx-retained-[0-9a-f]{32}$') { throw 'Missing retained directory.' }
+    $retained = $folders[0].FullName
+    Check-Site $retained $false
+    Write-Output 'PASS explicit Nginx removal, nested and external receipts matched, binary absent, configuration and site intact'
+    Install-Candidate
+    $original = Read-Identity
+    Check-PurgeRefused
+    Check-Site $retained $false
+    [IO.Directory]::Move($retained, $saved)
+    $last = Invoke-Removal @{RemoveData=$true;ConfirmRemoveData=$true}
+    if ($last.completed[-1].stage -ne 'CleanPlatformData' -or (Test-Path -LiteralPath $data)) { throw 'Purge incomplete.' }
+    Check-Site $saved $false
+    Write-Output 'PASS retained Nginx data blocked purge after reinstall, isolated fixture handoff survived final platform purge'
+    Remove-Item -LiteralPath $saved -Recurse -Force
+}
 Install-Candidate
 $original = Read-Identity
 if ($exerciseRecords) {
@@ -1251,6 +1352,14 @@ if ($exerciseRecords) {
             -Credential $credential -LoadUserProfile -WorkingDirectory $env:SystemRoot -WindowStyle Hidden -Wait -PassThru
         $profile = Get-CimInstance Win32_UserProfile -Filter "SID='$($account.SID.Value)'"
         if (!$profile -or $profile.Special -or $profile.LocalPath -ne $profilePath) { throw 'Test identity missing.' }
+        if ($ExerciseNginxOnly) {
+            Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $account
+            Test-ManagedNginxUninstall
+            Remove-Item -LiteralPath (Join-Path $receiptRoot 'component-cleanup.json')
+            if (!$existingAudit) { [IO.Directory]::Delete($receiptRoot, $false) }
+            Remove-Item -LiteralPath $outside
+            return
+        }
         $receiptId = $null
         if ($ExerciseProxyUninstallOnly) { Import-AcceptanceSqlite }
         $previous = '[]'

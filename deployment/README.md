@@ -438,6 +438,8 @@ Windows 两种模式在命名互斥锁内启动独立的卸载协调进程。系
 - Linux 个人版向[个人版验收脚本](../Tests/Deployment/linux_user_stateless_acceptance.sh)传入包、摘要和 `false --bookmark-uninstall`。三次就绪提示分别对应注销中止、保留卸载与重装清空。仅向标准输入提供本机测试账号凭据。
 - Windows 系统版使用下述脚本的 `-ExerciseBookmarkUninstallOnly`，指定 `-Mode windowsSystem`、解压包位置 `-Bundle` 和 `-ConfirmMachineChanges`。脚本在虚拟机内创建限时普通账号，退出时核对并删除该账号和配置目录。
 
+要核对受管 Nginx 的保留和移除，在空白 Windows 系统版虚拟机上使用 PowerShell 7，将 `nginx-1.30.6.zip` 放在验收脚本旁。脚本与数据根须位于同一卷，确保本机没有 Nginx 服务、进程或已有站点。安装包 SHA-256 须等于 `c6ee35edb0a861063323f709192ae50d1eefaf2ea7d00678bd2b22d8542dc61e`。单独运行 `WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <解压目录> -ExerciseNginxOnly -ConfirmMachineChanges`。测试会创建限时本机管理员，经回环接口上传安装包并安装，不启动监听。检查默认保留重装、显式选择、组件内外回执、保留文件阻断清空和转移测试站点后的平台清空。验收工具仅在核实夹具后清理本轮测试站点。Linux 两种模式的书签卸载验收还会放入无归属标记的模拟站点文件，验证清空被拒绝且服务进程不变。
+
 要核对卸载时删除隧道记录，Linux 系统版可传入 `--tunnel-uninstall`，Windows 系统版可单独使用 `-ExerciseTunnelUninstallOnly`。脚本通过 HTTP 创建停用定义和带测试令牌的档案。先保留数据卸载，再重装核对定义回执和令牌，最后单独授权删除空档案并清空。
 
 要验证书签和代理记录组合删除，Linux 系统版改用 `--proxy-uninstall`，Windows 系统版改用 `-ExerciseProxyUninstallOnly`。两者通过 HTTP 创建停用档案，并在隔离库写入一条合成失联订阅。重装后检查三份回执，再执行清空。
