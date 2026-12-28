@@ -140,9 +140,9 @@ internal sealed class FirewallRuleObservation(IUfwObservation linux, IWindowsFir
         }
         Filter(WindowsFilterSources.Application, "firewall.application", r => r.Application != null);
         Filter(WindowsFilterSources.Service, "firewall.service", r => r.Service != null);
-        Filter(WindowsFilterSources.Address, "firewall.address", r => r.Addresses is { Local: not null, Remote: not null });
-        Filter(WindowsFilterSources.Port, "firewall.port", r => r.Ports is { Protocol: not null, Local: not null, Remote: not null });
-        Filter(WindowsFilterSources.Interface, "firewall.interface", r => r.Interfaces != null);
+        Filter(WindowsFilterSources.Address, "firewall.address", r => r.Addresses is { Local.Length: > 0, Remote.Length: > 0 });
+        Filter(WindowsFilterSources.Port, "firewall.port", r => r.Ports is { Protocol.Length: > 0, Local.Length: > 0, Remote.Length: > 0 });
+        Filter(WindowsFilterSources.Interface, "firewall.interface", r => r.Interfaces?.Aliases is { Length: > 0 });
         Filter(WindowsFilterSources.InterfaceType, "firewall.interface_type", r => r.InterfaceType?.Types != null);
         var summary = ObservationSummary.Create(clock.GetUtcNow(), sources);
         var revision = summary.Outcome == ObservationOutcome.Complete ? Hash(binding, data) : null;

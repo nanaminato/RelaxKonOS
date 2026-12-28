@@ -14,10 +14,18 @@ internal static class WindowsFirewallObservation
     {
         var scope = new ManagementScope(@"\\.\root\StandardCimv2");
         scope.Connect();
-        var rules = Query(scope, "MSFT_NetFirewallRule", r => new WindowsNativeRule(Id(r), DisplayName(r["DisplayName"] as string),
-            Text(r, "PolicyStoreSource"), r["PolicyStoreSourceType"] as ushort?, r["Enabled"] as ushort?,
-            r["Action"] as ushort?, r["Direction"] as ushort?, r["Profiles"] as ushort?, false,
-            null, null, null, null, null, null));
+        var unresolvedAddresses = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var rules = Query(scope, "MSFT_NetFirewallRule", r =>
+        {
+            var id = Id(r);
+            // Dynamic keywords live on the rule, outside the address filter.
+            // Never publish the static part as the entire remote scope.
+            if (!StaticRemoteScope(r)) unresolvedAddresses.Add(id);
+            return new WindowsNativeRule(id, DisplayName(r["DisplayName"] as string),
+                Text(r, "PolicyStoreSource"), r["PolicyStoreSourceType"] as ushort?, r["Enabled"] as ushort?,
+                r["Action"] as ushort?, r["Direction"] as ushort?, r["Profiles"] as ushort?, false,
+                null, null, null, null, null, null);
+        });
 
         var profiles = Optional(scope, "MSFT_NetFirewallProfile", r => new WindowsPolicyProfile(
             // InstanceID includes a provider prefix. Name identifies the Windows network profile.
@@ -30,18 +38,19 @@ internal static class WindowsFirewallObservation
         var services = Filters(scope, ref available, WindowsFilterSources.Service, "MSFT_NetServiceFilter", r =>
             new WindowsServiceFilter(Text(r, "ServiceName"), r["IsNegated"] as bool?));
         var ports = Filters(scope, ref available, WindowsFilterSources.Port, "MSFT_NetProtocolPortFilter", r => new WindowsPortFilter(Text(r, "Protocol"),
-            Values(r, "LocalPort"), Values(r, "RemotePort"), Values(r, "IcmpType"),
+            Scope(r, "LocalPort"), Scope(r, "RemotePort"), Values(r, "IcmpType"),
             r["DynamicTransport"] as uint?, r["IsNegated"] as bool?));
         var addresses = Filters(scope, ref available, WindowsFilterSources.Address, "MSFT_NetAddressFilter", r =>
-            new WindowsAddressFilter(Values(r, "LocalAddress"), Values(r, "RemoteAddress"), r["IsNegated"] as bool?));
+            new WindowsAddressFilter(Scope(r, "LocalAddress"), Scope(r, "RemoteAddress"), r["IsNegated"] as bool?));
         var interfaces = Filters(scope, ref available, WindowsFilterSources.Interface, "MSFT_NetInterfaceFilter", r =>
-            new WindowsInterfaceFilter(Values(r, "InterfaceAlias"), r["IsNegated"] as bool?));
+            new WindowsInterfaceFilter(Scope(r, "InterfaceAlias"), r["IsNegated"] as bool?));
         var types = Filters(scope, ref available, WindowsFilterSources.InterfaceType, "MSFT_NetInterfaceTypeFilter", r =>
             new WindowsInterfaceTypeFilter(r["InterfaceType"] as uint?, r["IsNegated"] as bool?));
 
         return new(profiles?.OrderBy(p => p.Id, StringComparer.Ordinal).ToArray(),
             Join(rules, id => new(apps.GetValueOrDefault(id), services.GetValueOrDefault(id),
-                ports.GetValueOrDefault(id), addresses.GetValueOrDefault(id), interfaces.GetValueOrDefault(id),
+                ports.GetValueOrDefault(id), unresolvedAddresses.Contains(id) ? null : addresses.GetValueOrDefault(id),
+                interfaces.GetValueOrDefault(id),
                 types.GetValueOrDefault(id))), available);
     }
 
@@ -114,6 +123,33 @@ internal static class WindowsFirewallObservation
 
     private static string Bounded(string s) =>
         s.Length <= 4096 && !s.Any(char.IsControl) ? s : throw new InvalidDataException();
+
+    private static bool StaticRemoteScope(ManagementObject row)
+    {
+        try
+        {
+            var property = row.Properties["RemoteDynamicKeywordAddresses"];
+            return property is { Type: CimType.String, IsArray: true, Value: null or string[] { Length: 0 } };
+        }
+        catch (ManagementException e) when (e.ErrorCode == ManagementStatus.NotFound) { return false; }
+    }
+
+    // NetSecurity projects a null string array on these specific filter members as Any.
+    // A failed query, missing property or missing join must never go through this conversion.
+    private static string[] Scope(ManagementObject row, string name)
+    {
+        var property = row.Properties[name];
+        return FilterRange(property.Type == CimType.String && property.IsArray, property.Value);
+    }
+
+    internal static string[] FilterRange(bool stringArray, object? value)
+    {
+        if (!stringArray) throw new InvalidDataException();
+        if (value == null) return ["Any"];
+        if (value is not string[] { Length: > 0 and <= 1024 } values || values.Any(string.IsNullOrWhiteSpace))
+            throw new InvalidDataException();
+        return values.Select(Bounded).Order(StringComparer.Ordinal).ToArray();
+    }
 
     private static string[]? Values(ManagementObject row, string name) =>
         row[name] is string[] values ? values.Length <= 1024

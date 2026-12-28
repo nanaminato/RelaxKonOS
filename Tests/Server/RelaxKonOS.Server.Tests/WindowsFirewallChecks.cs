@@ -40,6 +40,16 @@ internal static class WindowsFirewallChecks
 
         WindowsNativeRule Rule(string id) => new(id, "Repeated name", "Store", 1, 1, 2, 1, 7,
             false, null, null, null, null, null, null);
+        static string[] Range(bool typed, object? value) =>
+            RelaxKonOS.PrivilegedHelper.WindowsFirewallObservation.FilterRange(typed, value);
+        TestAssert.Assert(Range(true, null) is ["Any"] &&
+            Range(true, new[] { "443", "123" }) is ["123", "443"], "Typed Windows filter range changed");
+        foreach (var (typed, raw) in new (bool, object?)[]
+            { (false, null), (true, "Any"), (true, Array.Empty<string>()), (true, new[] { " " }), (true, new[] { "a\nb" }) })
+        {
+            try { Range(typed, raw); throw new Exception("Malformed scope admitted"); }
+            catch (InvalidDataException) { }
+        }
         var joined = RelaxKonOS.PrivilegedHelper.WindowsFirewallObservation.Join(
             [Rule("a"), Rule("b"), Rule("C"), Rule("c")], id => new(
                 new(id + ".exe", null, false), new(id, false), new("TCP", ["443"], ["Any"], null, 0, false),

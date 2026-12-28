@@ -12,6 +12,8 @@ Linux 执行模块的 [IUfwObservation](../../Shared/RelaxKonOS.ServerModule.Fir
 
 Windows 从 IWindowsFirewallObservation 经 WindowsObserveRules 端口发出固定的 FirewallObserveWindowsRules 请求。Helper [本机 CIM 读取器](../../RelaxKonOS.PrivilegedHelper/WindowsFirewallObservation.cs) 仅访问本机 root/StandardCimv2 的预定义表。读取规则与配置文件的策略值，按 InstanceID 关联应用、服务、端口、地址、接口及接口类型。显示名仅作展示，控制字符导致该字段缺失。同名规则逐条保留。原生 ID 重复时不关联过滤条件，单表重复匹配也不任选一条。返回的 ReadFilters 标识成功读取的表，过滤条件为 null 时不能推断为不受限制。策略来源字段按提供程序原值保留，不能据此断言本地规则一定生效或可修改。
 
+针对端口、地址和接口别名，只有唯一匹配到过滤器且相应 CIM 属性确认为字符串数组时，Helper 才按 Windows NetSecurity 的显示方式把原生空值投影为 `Any`。零长度数组、类型不符、空白元素、读取失败或关联不唯一不能据此获得修订。存在远端动态关键字或无法确认该字段时，不把静态地址当作完整范围。传输中的过滤器缺失仍表示未知。原生否定标志为空时保留未知，规则不可编辑。规则集合可以有修订，同时配置文件因默认动作未配置而没有策略修订。两者均不表示已授权执行。
+
 Windows 网络配置文件按 `MSFT_NetFirewallProfile.Name` 识别域、专用和公用网络。配置文件的 `Enabled` 值 0 表示关闭，1 表示启用，2 表示未配置。未配置和无法识别的值在公开观察中返回空值，不能用于策略审批。单条规则的 `Enabled` 使用独立的原生枚举。配置文件的默认动作未配置时同样保留空值，不推断流量实际放行或拦截。
 
 此操作仅供内部证据采集。单表上限 16384 条，原生响应编码前不超过 8 MiB。规则主表失败时报告不可用，其他表不可读时保留规则并标注缺口。宿主不接受附加写入字段，模块拒绝重复字段、缺字段或来源标志矛盾的响应。涉及 Helper、Core 及共享契约，后续设备验证须部署匹配构建，单独更新执行模块不能覆盖这条链路。

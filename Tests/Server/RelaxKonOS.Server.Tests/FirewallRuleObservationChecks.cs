@@ -120,6 +120,24 @@ internal static class FirewallRuleObservationChecks
             policy.RuleSetRevision, managed.ResourceKey, managed.Revision, null), default);
         TestAssert.Assert(blocked.ReviewId == null && blocked.Blockers.Contains("managed_policy") &&
             blocked.Blockers.Contains("unsupported_scope"), "Managed or application-restricted rule was approved");
+        var observed = windows.Rules[0];
+        foreach (var unknown in new[]
+        {
+            observed with { Addresses = null },
+            observed with { Addresses = observed.Addresses! with { Remote = [] } },
+            observed with { Interfaces = new(null, false) },
+            observed with { Ports = observed.Ports! with { Local = null } }
+        })
+        {
+            source.Windows = windows with { Rules = [unknown] };
+            var gap = await Read();
+            CheckWire(gap);
+            TestAssert.Assert(gap.RuleSetRevision == null && gap.Rules.Summary.Outcome == ObservationOutcome.Partial &&
+                gap.Rules.Items.Single().Revision == null, "Unresolved Windows scope granted a revision");
+        }
+        TestAssert.Assert((simple with { Windows = range with { Addresses = range.Addresses! with { Negated = null } } })
+            .EditableSpec() == null, "Unknown filter negation became editable");
+        Console.WriteLine("PASS Windows missing or empty scope withheld revisions, unknown negation refused editing.");
         source.Windows = windows with { ReadFilters = WindowsFilterSources.All & ~WindowsFilterSources.Port,
             Rules = [windows.Rules[0] with { Ports = null }] };
         partial = await Read();
