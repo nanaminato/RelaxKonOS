@@ -56,16 +56,29 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
     internal Task DrainAsync() => Task.WhenAll(_infoProbe, _inventoryProbe);
 
     // Confirm and record only under the same host generation that started the read.
-    internal delegate Task CommitGuard(Func<CancellationToken, Task> commit, CancellationToken ct);
+    internal delegate Task OwnershipGuard(Func<CancellationToken, Task> commit, CancellationToken ct);
 
-    internal void ScheduleLocalProbes(DockerServiceSample? sample, CancellationToken ct, CommitGuard? guard = null)
+    internal void ScheduleLocalProbes(DockerServiceSample? sample, CancellationToken ct, OwnershipGuard? guard = null)
     {
         _ = ScheduleProbe(false, sample, LocalDockerInventoryReader.ProbeLocalInfoAsync, SampleAsync, ct, guard);
-        _ = ScheduleProbe(true, sample, LocalDockerInventoryReader.ProbeLocalInventoryAsync, SampleAsync, ct, guard);
+        _ = ScheduleProbe(true, sample, token => LocalDockerInventoryReader.ProbeLocalInventoryAsync(token,
+            StillOwnerAsync), SampleAsync, ct, guard);
+
+        async Task<bool> StillOwnerAsync(CancellationToken token)
+        {
+            if (guard == null) return true;
+            var current = false;
+            await guard(budget =>
+            {
+                current = !budget.IsCancellationRequested;
+                return Task.CompletedTask;
+            }, token);
+            return current && !token.IsCancellationRequested;
+        }
     }
 
     internal Task ScheduleProbe(bool inventory, DockerServiceSample? sample, Func<CancellationToken, Task<bool?>> read,
-        Func<CancellationToken, Task<DockerServiceSample?>> confirm, CancellationToken ct, CommitGuard? guard = null)
+        Func<CancellationToken, Task<DockerServiceSample?>> confirm, CancellationToken ct, OwnershipGuard? guard = null)
     {
         // An unanswered list request must not stall /info or suppress passive service checks.
         ref var probe = ref (inventory ? ref _inventoryProbe : ref _infoProbe);
@@ -78,7 +91,7 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
 
     private async Task ProbeAsync(bool inventory, DockerServiceSample sample,
         Func<CancellationToken, Task<bool?>> read,
-        Func<CancellationToken, Task<DockerServiceSample?>> confirm, CancellationToken ct, CommitGuard? guard)
+        Func<CancellationToken, Task<DockerServiceSample?>> confirm, CancellationToken ct, OwnershipGuard? guard)
     {
         try
         {

@@ -1,4 +1,6 @@
 """Runs in docker-api-systemd-live.py with the isolated latency plugin active."""
+import fcntl
+
 watch = 'relaxkonos-docker-watch.service'
 owner = Path('/run/relaxkonos-docker-watch/owner')
 assert not entered.is_set() and not list_entered.is_set()
@@ -54,6 +56,21 @@ os.chmod('/run/docker.sock', 0o660)
 expect_offline(0, 0)
 assert entered.is_set() and list_entered.is_set()
 check('two offline baselines with only the standby and Helper, no login')
+
+# Take the real host lock between two requests on an already connected
+# inventory reader, then release it before the next scheduled sample.
+hold_containers.set()
+assert containers_waiting.wait(15)
+with (data/'module-management/host.lock').open('r+b') as host_lock:
+    fcntl.flock(host_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    release_containers.set()
+    assert not images_requested.wait(2), 'standby continued into image list after handoff'
+    with (data/'module-management/docker-inventory.lock').open('r+b') as inventory_lock:
+        fcntl.flock(inventory_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+assert images_requested.wait(15)
+hold_containers.clear()
+expect_offline(0, 0)
+check('handoff after containers aborted images and freed inventory lock, next sample resumed')
 
 list_stall.set()
 list_entered.clear()

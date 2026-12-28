@@ -102,22 +102,27 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
     }
 
     // No interactive grant or resource keys. Only a health result can leave the probe.
-    internal static async Task<bool?> ProbeLocalInventoryAsync(CancellationToken ct)
+    internal static async Task<bool?> ProbeLocalInventoryAsync(CancellationToken ct,
+        Func<CancellationToken, Task<bool>>? stillOwner)
     {
         const string local = "unix:///var/run/docker.sock";
         var expected = DockerProcessStamp.RunningService();
         if (expected == null) return null;
         using var reader = Open(local, trackProcess: true, expected);
-        var healthy = await reader.CheckInventoryAsync(ct);
+        var healthy = await reader.CheckInventoryAsync(ct, stillOwner);
         return reader.DaemonProcess == expected && DockerProcessStamp.RunningService() == expected ? healthy : null;
     }
 
-    internal async Task<bool?> CheckInventoryAsync(CancellationToken ct)
+    internal async Task<bool?> CheckInventoryAsync(CancellationToken ct,
+        Func<CancellationToken, Task<bool>>? stillOwner = null)
     {
         var engine = await ReadIdAsync(endpoint, ct);
         if (string.IsNullOrWhiteSpace(engine)) return null;
         foreach (var kind in Enum.GetValues<EngineResourceKind>())
         {
+            // The previous response may have crossed a Core handoff. Do not send
+            // another request on that connection once the standby lost ownership.
+            if (stillOwner != null && !await stillOwner(ct)) return null;
             try
             {
                 var rows = await ReadRowsAsync(endpoint, kind, ct);
@@ -125,6 +130,7 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
             }
             catch (TimeoutException) when (inventoryTimedOut && !ct.IsCancellationRequested) { return false; }
         }
+        if (stillOwner != null && !await stillOwner(ct)) return null;
         return await ReadIdAsync(endpoint, ct) == engine ? true : null;
     }
 

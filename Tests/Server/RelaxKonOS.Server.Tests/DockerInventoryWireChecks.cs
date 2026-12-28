@@ -146,6 +146,15 @@ internal static class DockerInventoryWireChecks
         TestAssert.Assert(await Probe("ok") == true && connections == before + 1 &&
             calls.SequenceEqual(["GET /v1.47/info", "GET /v1.47/containers/json?all=1", "GET /v1.47/images/json?all=1",
                 "GET /v1.47/networks", "GET /v1.47/volumes", "GET /v1.47/info"]), "Incomplete unattended inventory.");
+        for (var cutoff = 1; cutoff <= 5; cutoff++)
+        {
+            calls.Clear();
+            var approvals = 0;
+            using var reader = new LocalDockerInventoryReader(grant.Endpoint, Connect);
+            TestAssert.Assert(await reader.CheckInventoryAsync(default, _ => Task.FromResult(++approvals < cutoff)) == null
+                && calls.Count == cutoff && approvals == cutoff, "A follow-up request crossed the standby handoff.");
+        }
+        Console.WriteLine("PASS Docker handoff stopped all five follow-up requests at their individual boundaries.");
         TestAssert.Assert(await Probe("restart") == null, "Changed identity established a healthy baseline.");
         foreach (var scenario in new[] { "warnings", "duplicates", "redirect", "disconnect", "duplicate" })
         {

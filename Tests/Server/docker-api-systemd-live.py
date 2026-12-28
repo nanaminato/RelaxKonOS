@@ -16,6 +16,10 @@ list_path = '/v1.47/networks'
 list_stall = threading.Event()
 list_error = threading.Event()
 list_entered = threading.Event()
+hold_containers = threading.Event()
+containers_waiting = threading.Event()
+release_containers = threading.Event()
+images_requested = threading.Event()
 entered = threading.Event()
 plugin_socket = '/run/rk-latency.sock'
 
@@ -34,6 +38,14 @@ class Latency(http.server.BaseHTTPRequestHandler):
             assert self.path in ('/AuthZPlugin.AuthZReq', '/AuthZPlugin.AuthZRes')
             info = (self.path == '/AuthZPlugin.AuthZReq' and request.get('RequestMethod') == 'GET'
                     and request.get('RequestUri') == '/v1.47/info')
+            if (hold_containers.is_set() and self.path == '/AuthZPlugin.AuthZReq'
+                    and request.get('RequestMethod') == 'GET'):
+                route = request.get('RequestUri', '').partition('?')[0]
+                if route == '/v1.47/containers/json':
+                    containers_waiting.set()
+                    assert release_containers.wait(10)
+                if route == '/v1.47/images/json':
+                    images_requested.set()
             if info:
                 entered.set()
                 if stall.is_set():
