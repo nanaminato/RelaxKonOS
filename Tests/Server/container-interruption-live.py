@@ -1681,6 +1681,8 @@ try:
             if script.is_file():
                 recovery = runpy.run_path(str(script))
                 recovery['configure'](env)
+                if 'verify_purge' in recovery:
+                    recovery['verify_purge'](api, launch, purge_status, data, env)
                 fixture['verify'] = recovery['verify']
                 success = 'PASS private deployment ' + feature + ' recovery'
         core = launch()

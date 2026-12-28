@@ -21,6 +21,61 @@ def configure(env):
     env.update(HOME=str(profile), ApplicationDeployments__SecretDirectory=str(root))
 
 
+def verify_purge(api, launch, purge_status, data, env):
+    """Check the real purge command with Core stopped. Only the private deployment ledger moves."""
+    import sqlite3
+    assert data.resolve() == Path('/opt/server/data')
+    assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
+    managed = data/'retained-config'
+    managed.mkdir(mode=0o700)
+    os.chown(managed, 1101, 1101)
+    setting = 'ApplicationDeployments__SecretDirectory'
+    previous = env[setting]
+    env[setting] = str(managed)
+    process = launch()
+    try:
+        value = secrets.token_hex(24)
+        app = api('application-deployments/applications', dict(name='probe-clear', workloadKind='worker',
+                  sourceKind='image', readinessLevel='process', healthCheckPath=None,
+                  configuration=[dict(name='RK_PRIVATE', isSecret=True, value=value)]), key=uuid.uuid4().hex)
+        assert app['configuration'][0]['secretVersion'] == 1
+    finally:
+        process.terminate()
+        process.wait(timeout=25)
+    ledger = managed/'secrets.json'
+    assert list(managed.iterdir()) == [ledger]
+    before = ledger.stat().st_ino, ledger.read_bytes()
+    assert before[1] and value.encode() not in before[1]
+    (data/'application-deployments').rename('/opt/isolated-purge-catalog')
+    env[setting] = previous
+    env['Modules__ApplicationDeployments__Enabled'] = 'false'
+    process = launch()
+    try:
+        api('application-deployments/applications', expected=404)
+    finally:
+        process.terminate()
+        process.wait(timeout=25)
+    with sqlite3.connect(data/'relaxkonos.db') as db:
+        rows = db.execute('SELECT relative_path FROM application_deployment_roots').fetchall()
+        assert ('data/retained-config',) in rows and not any(str(root) in row for row in rows)
+    db.close()
+    print('PASS retired configuration directory recorded with module disabled', flush=True)
+    assert purge_status() == 66, 'retained directory did not block purge'
+    held = Path('/opt/isolated-configuration')
+    managed.rename(held)
+    assert purge_status() == 0, 'empty platform should admit preview'
+    managed.symlink_to(held, target_is_directory=True)
+    assert purge_status() == 66, 'link must block purge'
+    managed.unlink()
+    held.rename(managed)
+    assert purge_status() == 66
+    assert (ledger.stat().st_ino, ledger.read_bytes()) == before
+    managed.rename(held)
+    assert purge_status() == 0
+    del env['Modules__ApplicationDeployments__Enabled']
+    print('PASS offline purge gate 66/0/66/66/0, retained ledger unchanged, symlink refused', flush=True)
+
+
 def verify(api, docker, restart, data, repository, calls, env, handoff):
     assert data.resolve() == Path('/opt/server/data')
     assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'

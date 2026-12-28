@@ -66,7 +66,7 @@ Goal §2 把「单服务 Compose 项目」列入第一阶段范围，实施清�
 
 #### 自定义根与平台清空
 
-从主机数据库迁移 39 开始，SQLite 宿主在存储初始化时使用与部署服务相同的 `ApplicationDeployments:RootDirectory`。安装器设置的 `data` 链接先映射到实际的 Server 数据目录。落在平台数据根内的自定义目录以相对路径登记到 `application_deployment_roots`。切回默认配置、选择另一目录或停用部署模块不会取消旧目录的保护。294 版起，[部署定义备份](RelaxKonOS.BackupRecovery.Contract.md#3-存储与密钥)的自定义目录也在同一事务中登记，两类目录共享记录上限。两个默认目录始终单独检查。真正独立于平台数据根的外部目录不写入此表，平台数据清空指令不会以它为删除目标。
+从主机数据库迁移 39 开始，SQLite 宿主在存储初始化时使用与部署服务相同的 `ApplicationDeployments:RootDirectory`。安装器设置的 `data` 链接先映射到实际的 Server 数据目录。落在平台数据根内的自定义目录以相对路径登记到 `application_deployment_roots`。切回默认配置、选择另一目录或停用部署模块不会取消旧目录的保护。294 版起，[部署定义备份](RelaxKonOS.BackupRecovery.Contract.md#3-存储与密钥)的自定义目录也在同一事务中登记，两类目录共享记录上限。两个默认目录始终单独检查。自定义 `ApplicationDeployments:SecretDirectory` 位于平台数据树内时同样登记，变更配置和停用部署模块后仍检查旧目录。[336 版停服预检](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#deployment-purge-336)已核对目录移动、链接替换和原位恢复。真正独立于平台数据根的外部目录不写入此表，平台数据清空指令不会以它为删除目标。
 
 卸载预检只在平台数据根内逐层核对路径。目录有任何条目即保留 `application-deployments.state` 并阻止清空。缺失或空目录的现存祖先及目录身份参与计划修订。无法核对的链接、非法记录或缺表也会阻止清空。目录表最多记录 128 个不同的自定义相对路径，超过时拒绝启动新的配置。卸载器不从这些记录获得删除业务数据的权限。
 
