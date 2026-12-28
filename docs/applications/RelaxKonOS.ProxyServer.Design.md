@@ -4,7 +4,7 @@ Linux 系统版的 `relaxkonos-proxy-expiry.service` 和 Windows 系统版的 `R
 
 管理端读取、导出、签发订阅和提交队列操作时，如果入站台账缺失对应授权头、与授权头不匹配、无法解密或无法解析，返回 HTTP 409 和 `proxy_server.recovery_required`。不会把不可读的台账当成新安装，也不会借此重建凭据。匿名订阅下载仍统一返回 404。恢复前核对服务状态和最近可信的授权头，确认原安装密钥可用。不要用旧备份覆盖当前授权头。即使一同带上源密钥环，另一实例也不能使用复制的加密台账、到期索引和授权头。
 
-从 274 版起，Core、到期服务和孤立任务检查使用安装配置中的 `Observability:InstanceId`（非空 GUID，D 格式）。授权头使用 `RelaxKonOS.ProxyServer.AuthorizationHead.v2` 和该 GUID 的 N 格式作为 Data Protection 用途。缺失或无效的实例 ID 不能打开已有授权或写入新授权。执行器先核对授权头与台账，再采信到期索引。旧格式授权头不再读取，不自动升级或重签。升级前应先在原版本安全停用旧授权并安排重新签发。
+Core、到期服务和孤立任务检查使用安装配置中的 `Observability:InstanceId`（非空 GUID，D 格式）。授权头使用 `RelaxKonOS.ProxyServer.AuthorizationHead.v2` 和该 GUID 的 N 格式作为 Data Protection 用途。缺失或无效的实例 ID 不能打开已有授权或写入新授权。执行器先核对授权头与台账，再采信到期索引。旧格式授权头不再读取，不自动升级或重签。升级前应先在原版本安全停用旧授权并安排重新签发。
 
 实例 ID 不是密钥，也不证明备份新旧。若同时回退实例 ID、密钥环、授权头和匹配的旧台账，系统无法仅凭这些副本识别后续撤销。不要从业务备份覆盖安装身份或授权目录。无法确认撤销进度时应保持停用，核实后重新签发。
 
@@ -20,9 +20,9 @@ Linux 系统版的 `relaxkonos-proxy-expiry.service` 和 Windows 系统版的 `R
 
 授权目录中的 `proxy-server.head` 使用宿主密钥环和保留的安装实例 ID 保护，记录最近提交的密文摘要，独立于状态目录中的 `proxy-server.protected` 与到期索引。写入先同步暂存文件，再更新授权记录，最后替换主文件。中断后只接受匹配授权记录的主文件或暂存文件。旧状态、缺少授权记录或缺少密钥时不能导出或使用原凭据。不把授权目录随业务文件回退，整机同步回滚不在此保护范围内。清空 Linux 平台数据前还会检查嵌套的代理状态文件。
 
-命中到期时间到运行时重载完成之间存在调度与执行延迟。密钥、审计或 Helper 不可用时无法保证立即断开连接。当前系统版卸载仍会移除该执行器，存在受管 sing-box 服务注册时必须先解决依赖。Windows 到期服务使用 LocalService 和独立服务 SID。安装器向该 SID 授予两个 inbound 子目录及专用审计目录的修改权。专用管道另用随机密钥，仅接受状态、原发布回执和结构化应用请求。到期服务不接收管理管道密钥或 JWT。Core 仍会检查到期，两者共用发布锁。237 版 Windows 系统版已通过[正式 Helper 注册和运行中重载](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#237-版-windows-系统版入站代理到期发布)，测试使用预置归档和回环 TLS。[第 307 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-expiry-307)在 Windows 系统版核对三次到期后的 VLESS/TLS 新连接。独立执行器、Core、独立执行器依次续接后，剩余授权均能转发，过期授权均被拒。测试仅将文档地址临时绑定在软件回环接口，不改动生产路由策略。[第 308 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-expiry-stream-308)实测 Core 和独立服务各自执行到期发布时，原连接在到期前两秒仍可双向收发，到期后客户端与接收端均断开。两次发布均替换了 sing-box 进程，未证明其他授权的存量连接可无损继续。Linux 系统版的真实授权转发见[独立执行实测](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#19-版-linux-系统凭据到期)。
+命中到期时间到运行时重载完成之间存在调度与执行延迟。密钥、审计或 Helper 不可用时无法保证立即断开连接。当前系统版卸载仍会移除该执行器，存在受管 sing-box 服务注册时必须先解决依赖。Windows 到期服务使用 LocalService 和独立服务 SID，安装器向该 SID 授予两个 inbound 子目录及专用审计目录的修改权；专用管道另用随机密钥，仅接受状态、原发布回执和结构化应用请求，不接收管理管道密钥或 JWT。Core 仍会检查到期，两者共用发布锁。到期发布替换 sing-box 进程会关闭已到期存量连接，但不保证其他授权的存量连接无损继续（Linux 与 Windows 系统版独立到期实机验收见[无状态验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)）。
 
-组件中心通过安装操作号回查 sing-box 回执。76 版起，Linux 套接字与 Windows 管道均允许 SingBoxRuntimeQuery 使用已执行的原操作号读取台账。执行、恢复与关闭恢复命令仍受通信层防重放保护。Ubuntu 私有 systemd 环境已验证 1.13.21 与 1.14.3 的安装、更新、修复、回退、保留数据重装、清空卸载及传输阶段取消。Windows 管道尚未复测。
+组件中心通过安装操作号回查 sing-box 回执。Linux 套接字与 Windows 管道均允许 SingBoxRuntimeQuery 使用已执行的原操作号读取台账；执行、恢复与关闭恢复命令仍受通信层防重放保护。Ubuntu 私有 systemd 环境已验证安装、更新、修复、回退、保留数据重装、清空卸载及传输阶段取消，Windows 管道尚未复测。
 
 桌面组件中心的 sing-box 运行时读取绑定读取许可修订，冻结计划确认与提权重试绑定管理许可修订。等待确认期间撤权再授权，原确认失效。已受理事务仍由宿主处理。
 
@@ -405,7 +405,7 @@ Linux 私有 systemd 的联合验收同时启用系统代理。独立 Helper 中
 
 同一 Linux 隔离宿主已联合验证 TUN 恢复、系统代理与授权到期。Helper 中断期间保留 TUN 标记，非 root 完整 Server 重启后由 Core 移除设备并恢复原路由规则。Mihomo 继续转发，入站原候选按台账确认，后续到期各自提交一次。
 
-Linux 系统版的独立到期服务已在 65 版私有 systemd 环境实测。Core 停止期间，非 root 工作进程通过正式 Helper 切换受管 sing-box，撤销已到期授权并关闭旧连接。重新启动 Core 后，受管修订、进程号与原回执不变，过期凭据无法重新连接，保留凭据仍能通过 TLS 访问隔离源站。测试预置受管归档状态，使用固定摘要的 1.14.3 二进制。[复验方法和边界](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#65-版独立到期服务与真实-helper)
+Linux 系统版独立到期服务在 Core 停止期间通过非 root 工作进程与正式 Helper 切换受管 sing-box，撤销到期授权并关闭旧连接，重启 Core 后受管修订、进程号与原回执不变（实测边界见[无状态验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#65-版独立到期服务与真实-helper)）。
 
 到期发布的候选落盘后，原任务继续接收 Helper 响应并提交终态。Core 停机等待原任务及异步作用域清理。原受保护台账和到期索引继续承载恢复与调度责任。见[模块边界台账](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 

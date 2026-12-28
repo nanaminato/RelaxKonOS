@@ -162,7 +162,7 @@ stateDiagram-v2
 - **停机物理备份与恢复演练**：持久 systemd mask 停机 → 完整复制数据/WAL/配置并生成逐文件 SHA-256 清单 → 将备份的数据和配置一起复制到独立演练目录，核对配置摘要并执行 `pg_checksums --check` → 显式使用演练目录的主配置、HBA 与 ident，关闭 TCP 和 TLS，查询实例实际使用的文件、数据目录、套接字和监听设置 → 普通表读取及库/角色 OID 与权限核验 → 清理演练实例后再核对原清单摘要及两组文件，成功后标记可恢复。演练不验证远程 TLS，也不授权恢复旧凭据。
 - **恢复门禁**：恢复前先为当前数据生成已验证备份，严格校验同实例、同精确包版本、同配置摘要及同账号/凭据引用（备份后改密或账号变更将拒绝恢复，防止复活旧凭据；禁止跨版本降级）。
 
-- **目录切换与接回**：113 版要求待切换目录的父目录位于独立支持目录改名的文件系统。叠加文件系统可能在第一次改名时返回 EXDEV，恢复预检与接回均拒绝 overlayfs。此限制只针对 PostgreSQL 物理恢复。备份演练仍可在叠加层运行。切换前核对本次停机备份和指定恢复点的文件清单，接回时只接受第一次改名前、两次改名之间、第二次改名后的目录组合。未知文件或摘要漂移时保留隔离和原事务。核实新实例后记录清理阶段，只删除仍与原清单一致的旧文件。该检查不提供跨进程的文件系统原子快照，未验证供电中断。
+- **目录切换与接回**：要求待切换目录的父目录位于独立支持目录改名的文件系统。叠加文件系统可能在第一次改名时返回 EXDEV，恢复预检与接回均拒绝 overlayfs。此限制只针对 PostgreSQL 物理恢复。备份演练仍可在叠加层运行。切换前核对本次停机备份和指定恢复点的文件清单，接回时只接受第一次改名前、两次改名之间、第二次改名后的目录组合。未知文件或摘要漂移时保留隔离和原事务。核实新实例后记录清理阶段，只删除仍与原清单一致的旧文件。该检查不提供跨进程的文件系统原子快照，未验证供电中断。
 
 #### 异机逻辑数据转交
 
@@ -210,7 +210,7 @@ RelaxKonOS.Server postgresql-cluster restore <源主机摘要> <目标主机摘�
 - 策略绑定实例、当前包版本与配置操作 ID：间隔 1–168 小时、保留 1–6 份自动备份、是否授权停机（默认仅备份已停止实例，授权停机时备份后恢复原运行状态；远程访问开启时跳过）。更新或卸载自动停用策略。
 - Core 后台每分钟经只读路径轻量查询到期策略，按“策略 ID + UTC 时段”幂等键提交共享安装队列；不补跑历史错过时段，时钟前跳最多合并一次。
 - Linux 系统版启用自动启动后，`relaxkonos-postgresql-backup.timer` 每 5 分钟尝试执行一次 `postgresql-backup-once`。只处理生产 SQLite 和已启用的内置数据库模块。独占已有 `host.lock`，与 Core、证书续期互斥。发现模块变更未完成、独立模块包或安装任务未完成时不派发。执行器不启动 HTTP，使用同一审计库和本地 Helper 套接字。主动暂停离线检查可停止该计时器，撤销持续授权应在数据库管理器关闭策略。系统版卸载前会检查固定控制目录内的授权和待处理事务，保留与清空两种选择都要求先撤销授权、完成事务。
-- 228 版起，Core 和停服执行器在实例的下一次实际领取时检查交接。SQLite 的 `db_backup_executors` 按实例保存最近领取的操作号与执行者 `postgresql.core` 或 `postgresql.offline`，与 `db_backup_claims` 的新占位在同一写事务提交。仅查询、重放或重启不转移归属。首次登记仍受全部已有占位约束。执行者变化时通用协调器核对原操作结案、当前到期条件、目标占位和归属回读。核对失败会回滚事务，提交之后若队列写入失败则保留未决占位。Helper 在真正执行前再次验证策略。这里记录的是最近一次领取，不是永久授权。
+- Core 和停服执行器在实例的下一次实际领取时检查交接。SQLite 的 `db_backup_executors` 按实例保存最近领取的操作号与执行者 `postgresql.core` 或 `postgresql.offline`，与 `db_backup_claims` 的新占位在同一写事务提交。仅查询、重放或重启不转移归属。首次登记仍受全部已有占位约束。执行者变化时通用协调器核对原操作结案、当前到期条件、目标占位和归属回读。核对失败会回滚事务，提交之后若队列写入失败则保留未决占位。Helper 在真正执行前再次验证策略。这里记录的是最近一次领取，不是永久授权。
 - 入队先校验请求与资源冲突，再用实际操作 ID 占用 SQLite 的实例、策略、到期时段。缺少入队回执的占位保持待核对，自动调度不会重做。同一实例存在未决占位或已完成记录的清单摘要格式不合法时，SQLite 在写入新占位前拒绝派发，后续时段与替换策略也受限。同一策略不能倒退领取更早的时段。其他实例独立检查。离线执行器遇到调度宿主无法确认的情况返回 database.backup_unverified 和退出码 75。查询时核对上次操作和 Helper 返回的同 ID 自动副本。只有通过恢复演练且带有效清单摘要的成功操作才记为完成。时段已推进或策略已停用时也会核对已有记录。
 - **保留淘汰**：新副本校验通过后优先保留本次副本，按时间与稳定 ID 仅淘汰超额已验证自动备份（不淘汰手工或更新/修复前备份）；删除前先将归属写入 root 持久清理清单并从可恢复列表移除，再安全删除目录，中断后由原事务续清。
 
@@ -263,7 +263,7 @@ RelaxKonOS.Server mysql-cluster restore <源主机摘要> <目标主机摘要> <
 
 ## 6. 当前待补齐缺口
 
-- **实机范围**  [第 393 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#database-tablet-393)在 Linux 系统版复核桌面 SDK 与实体平板的授权表清单、注销和两种重装路径。范围限原生观察，受管维护与接管仍待验。284 版 Linux 系统版的内置模块已用 PostgreSQL 16.16、MySQL 8.0.46 和 Windows 桌面 SDK 验证按用户授权的 TLS 连接、基础表清单与失效处理，见[实机记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#database-sql-284)。285 版 Windows 系统版验证了禁用服务的发现、清空保留与旧引用失效。[第 286 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#database-module-286)验证了 Linux 系统版独立观察 ModuleHost 包接管、在线换代、健康失败回退与信任撤销。[第 287 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#database-personal-287)验证了 Linux 个人版无 Helper 读取、保留与清空重装。[第 288 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#database-pg-288)验证了 Windows 系统版 PostgreSQL 18.7 的 TLS 授权表、重装隔离与重新授权。[第 291 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#database-system-291)验证了 Linux 系统版正式保留、清空重装与重新授权。[第 292 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#database-windows-292)在 Windows 系统版分别验证 MySQL 8.4.13.1 与 PostgreSQL 18.7 服务、TLS、清空和重新绑定。Windows 个人版和物理断电仍待验。
+- **实机范围**：Linux 系统版/个人版与 Windows 系统版的双引擎（PostgreSQL / MySQL）原生观察、按用户授权 TLS 表清单、独立观察 ModuleHost 包换代、保留与清空重装以及桌面/Android/实体平板交接的逐轮实测见[无状态验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)。受管维护与接管、Windows 个人版联调和物理断电仍待验。
 - **平台与模式扩展**：Windows x64 原生支持、Linux Docker 容器部署模式、ARM64 及更多发行版（含 Ubuntu 26.04 / Debian 13 补丁与远程访问、MySQL 多发行版适配）均待实施；其他引擎（MariaDB、Redis/Valkey、SQLite、SQL Server、MongoDB）未实现。
 - **备份与凭据体系**：已提供 PostgreSQL 18 限定普通表的异机加密逻辑转交。Linux x64 同工具版本已接入 PostgreSQL 18 与 MySQL 8.4 完整物理实例的停机加密转交和隔离还原。受管实例自动接回、在线 `pg_basebackup`/PITR、加密凭据引用自动轮换/清理以及 Helper 异常强杀后 `/run` 临时 passfile 崩溃清扫待补齐。
 - **运维自动化**：证书续期/吊销自动同步、外部探测 CLI 结果回传、多实例共享包维护与第二实例自动备份/远程访问、单个逻辑库/账号删除等尚未实现。

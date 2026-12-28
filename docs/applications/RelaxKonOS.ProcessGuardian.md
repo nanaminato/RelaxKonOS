@@ -47,13 +47,13 @@ sudo "$agent" --retire-interrupted-workload "$run" --verified-exit-and-effects
 
 该命令无需传递密钥。它重新核对安装器登记的环境文件和服务文件摘要、开机标识、进程与控制组命名空间、定义及启动应答。核查失败或运行号已退役时返回 66。成功时在同一事务写入 `workload-runs.db` 的 `retirements` 回执并删除对应运行记录及其日志，保留定义。命令不启动、停止或认领进程。恢复服务前再次检查自动启动选项。尚未报告启动的 `starting` 记录不允许用此命令退役。
 
-277 版采用包含运行环境的应答认证，并在新建运行库中建立退役回执表。不解析旧格式应答，不自动修改旧库。升级前须核清未决工作。缺少回执表时不能执行人工退役。
+系统采用包含运行环境的应答认证，并在新建运行库中建立退役回执表；不解析旧格式应答，不自动修改旧库，缺少回执表时不能执行人工退役。
 
 #### Linux 个人版同次开机人工核查
 
-[Linux 个人版实机检查](../../Tests/Deployment/linux_user_stateless_acceptance.sh)在独立的临时用户目录验证缺少许可的 `pending` 记录。此时控制器不能接管，任务操作报告 `guardian.workload_ledger_unavailable`，保留数据时无论是否保留 Guardian 都会拒绝卸载。测试只移除自己在停机状态下注入的记录。真实安装遇到该状态时应保留台账与运行锁，不能按测试步骤删行。下述人工核查只适用于满足条件的已启动任务。
+[Linux 个人版实机检查](../../Tests/Deployment/linux_user_stateless_acceptance.sh)在独立的临时用户目录验证缺少许可的 `pending` 记录。此时控制器不能接管，任务操作报告 `guardian.workload_ledger_unavailable`，保留数据时无论是否保留 Guardian 都会拒绝卸载。真实安装遇到该状态时应保留台账与运行锁，不能手动删行。下述人工核查只适用于满足条件的已启动任务。
 
-279 版将每个长期负载的托管进程置于[独立会话和进程组](https://man7.org/linux/man-pages/man2/setsid.2.html)。托管进程在启动子进程前，把组号及其认证摘要写入该运行的 `.run-<运行号>` 锁文件并同步到磁盘。认证范围包括本次运行、定义、开机标识、普通用户 UID、PID 命名空间、安装归属摘要和独立目录的位置与 inode。不能用另一个安装的锁文件填补丢失的证据。
+每个长期负载的托管进程运行于[独立会话和进程组](https://man7.org/linux/man-pages/man2/setsid.2.html)。托管进程在启动子进程前，把组号及其认证摘要写入该运行的 `.run-<运行号>` 锁文件并同步到磁盘。认证范围包括本次运行、定义、开机标识、普通用户 UID、PID 命名空间、安装归属摘要和独立目录的位置与 inode。不能用另一个安装的锁文件填补丢失的证据。
 
 使用原安装用户和独立目录里的程序。默认位置如下，自定义数据根时将第一行替换为实际安装根。即使卸载时保留了 Guardian 且已清空平台数据，也无需重新安装 Server 或提供共享密钥。
 
@@ -75,7 +75,7 @@ agent="$data/guardian/program/RelaxKonOS.Guardian.Agent"
 
 #### Windows 系统版同次开机人工核查
 
-278 版使用已注册的 `RelaxKonOSGuardian` 服务程序提供相同的本机核查命令。仅供提升权限的管理员使用。先核实服务已停止，并确认服务程序和配置路径属于当前安装。示例使用默认安装目录，版本号从安装记录读取。
+使用已注册的 `RelaxKonOSGuardian` 服务程序提供相同的本机核查命令。仅供提升权限的管理员使用。先核实服务已停止，并确认服务程序和配置路径属于当前安装。示例使用默认安装目录，版本号从安装记录读取。
 
 ```powershell
 $record = Get-Content -Raw -LiteralPath "$env:ProgramData\RelaxKonOS\install-state.json" | ConvertFrom-Json

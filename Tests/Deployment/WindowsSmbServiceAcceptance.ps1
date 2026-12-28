@@ -9,6 +9,7 @@ param(
     [switch]$ExerciseFirewallHandoff,
     [switch]$ExpectFirewallCoreRestart,
     [switch]$ExerciseIdentityRestart,
+    [switch]$ExerciseInstallationHandoff,
     [switch]$ConfirmDatabasePurgeAndReinstall,
     [string]$PostgreSqlArchive,
     [string]$MySqlArchive,
@@ -81,6 +82,9 @@ if ($ExerciseNativeNginxWrites -and (!$NativeNginxArchive -or ($PSBoundParameter
 if ($ExerciseFirewallObservation -and ($PSBoundParameters.Keys | Where-Object {
     $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseFirewallObservation'
 })) { throw 'Use an independent firewall observation fixture.' }
+if ($ExerciseInstallationHandoff -and ($PSBoundParameters.Keys | Where-Object {
+    $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseInstallationHandoff'
+})) { throw 'Use the dedicated installation handoff mode.' }
 if ($ExerciseIdentityRestart -and ($PSBoundParameters.Keys | Where-Object {
     $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseIdentityRestart'
 })) { throw 'Use an independent account restart fixture.' }
@@ -385,6 +389,40 @@ function Assert-FixtureAccess([bool]$Writable, [string]$MarkerHash = '') {
                 [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($replacement))
             )) { throw 'Probe changed externally.' }
         Remove-Item -LiteralPath $probe
+    }
+}
+
+function Invoke-InstallationHandoff([pscredential]$Credential) {
+    $active = 'installations/active?service=PostgreSql'
+    $cancel = 'installations/' + [guid]::NewGuid().ToString('D') + '/cancel'
+    $firstRefresh = Connect-FixtureUser 'Installation first'
+    $previous = $headers.Authorization
+    try {
+        Invoke-FixtureRequest $active $null 404
+        # No idempotency key. The active controller reaches validation without creating an operation.
+        Invoke-FixtureRequest $cancel @{} 400
+        $secondRefresh = Connect-FixtureUser 'Installation successor'
+        $next = $headers.Authorization
+        try {
+            $headers.Authorization = $previous
+            Invoke-FixtureRequest $active $null 404
+            foreach ($path in @('installations/PostgreSql/Configure', $cancel, 'installations/Mihomo/package',
+                'installations/Frp/file-reference', 'databases/postgresql/credentials', 'databases/mysql/credentials')) {
+                Invoke-FixtureRequest $path @{} 403
+            }
+            Write-Output 'PASS prior controller retained active query, six installation and credential writes denied.'
+        } finally {
+            $headers.Authorization = $next
+            Invoke-FixtureRequest $cancel @{} 400
+            Invoke-FixtureRequest $active $null 404
+            Write-Output 'PASS successor reached cancel validation, no PostgreSQL operation started.'
+            Invoke-FixtureRequest 'auth/logout' @{refreshToken=$secondRefresh} 204
+        }
+    } finally {
+        $headers.Authorization = $previous
+        Invoke-FixtureRequest 'auth/logout' @{refreshToken=$firstRefresh} 204
+        Invoke-FixtureRequest $active $null 403
+        Write-Output 'PASS expired original session denied active operation lookup.'
     }
 }
 
@@ -944,7 +982,7 @@ $random = $null
 $testUser = New-LocalUser -Name $testName -Password $secure -AccountExpires (Get-Date).AddMinutes(15)
 try {
     $credential = Initialize-FixtureIdentity $testUser $secure
-    if ($ExerciseManagement -or $ExerciseFrpcAccess -or $ExerciseFirewallObservation -or $ExerciseFirewallHandoff) { Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $testUser }
+    if ($ExerciseManagement -or $ExerciseFrpcAccess -or $ExerciseFirewallObservation -or $ExerciseFirewallHandoff -or $ExerciseInstallationHandoff) { Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $testUser }
     if ($ReceiveBookmarkTransfer -or $ReceiveSubscriptionTransfer) { & "$PSScriptRoot\WindowsBusinessTransfer.ps1" -Account $testUser -Credential $credential }
     elseif ($ExerciseFirewallHandoff) {
         [Console]::WriteLine("READY $testName")
@@ -956,6 +994,7 @@ try {
         else { Write-Output 'PASS same Core process after direct TLS handoff' }
     }
     elseif ($ExerciseFirewallObservation) { & "$PSScriptRoot\WindowsFirewallObservation.ps1" }
+    elseif ($ExerciseInstallationHandoff) { Invoke-InstallationHandoff $credential }
     elseif ($ExerciseIdentityRestart) { & "$PSScriptRoot\WindowsIdentityRestart.ps1" }
     elseif ($ConfirmDatabasePurgeAndReinstall) { & "$PSScriptRoot\WindowsDatabaseObservation.ps1" }
     elseif ($ExerciseMissingDocker) { Invoke-MissingDockerChecks $credential }

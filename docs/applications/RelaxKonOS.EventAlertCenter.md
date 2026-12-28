@@ -174,17 +174,15 @@ Client/RelaxKonOS.Client/Apps/EventAlerts/
 
 `ApplicationDeploymentCoordinator` 在操作台账提交 `Failed` 后发布失败，提交 `Succeeded` 后发布恢复。告警按应用 ID 聚合，事件携带原操作号和完成时间。取消、中断、未完成、缺失完成时间的操作均不发布。采集器不复制应用名或诊断数组。
 
-[部署和 Compose 采集器](../../RelaxKonOS.Server/EventAlerts/TerminalOperationAlertCollector.cs)在对应模块和告警中心启用时分别注册。启动时按完成时间从早到晚读取各自台账中仍在事件保留期内的终态。即时发布和补报共用来源、操作号、终态组成的幂等键。即时写入失败只发送一次待扫描通知，多个通知可合并。扫描中断后等待 30 秒再试。补报只调用事件发布器，不执行部署或 Compose。告警库已保存更晚的恢复事件时，迟到的旧失败只进入时间线，即使恢复时尚无告警记录也不会重新开启故障。
-
-[329 版 Linux 系统版验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#terminal-alert-329)覆盖启动补报、写入阻断与重试、重启去重，[第 330 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#terminal-alert-330)复验模块停用及新库基线。[331 版](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#deployment-alert-331)通过真实镜像拉取失败、成功部署、强停 Core 和重新登录后的补报与去重检查。事件库的投影基线仍然生效。无法补回在重试前已被领域台账裁剪或清空的操作，也不从诊断日志推测结果。
+[部署和 Compose 采集器](../../RelaxKonOS.Server/EventAlerts/TerminalOperationAlertCollector.cs)在对应模块和告警中心启用时分别注册。启动时按完成时间从早到晚读取各自台账中仍在事件保留期内的终态。即时发布和补报共用来源、操作号、终态组成的幂等键。即时写入失败只发送一次待扫描通知，多个通知可合并。扫描中断后等待 30 秒再试。补报只调用事件发布器，不执行部署或 Compose。告警库已保存更晚的恢复事件时，迟到的旧失败只进入时间线，即使恢复时尚无告警记录也不会重新开启故障。事件库的投影基线仍然生效；无法补回在重试前已被领域台账裁剪或清空的操作，也不从诊断日志推测结果（实机验收见[无状态验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)）。
 
 ### 8.2 证书
 
-[续期采集器](../../RelaxKonOS.Server/EventAlerts/CertificateRenewalAlertCollector.cs)只在证书模块和事件中心均启用的 Core 内运行。手工和自动续期共用 `CertificateRenewalAttemptRepository`。每次尝试落库后发出唤醒信号，采集器读取已提交结果。离线执行器只写领域台账，无需事件库的密钥或写权限。下次启动从持久台账重放每张证书的失败和恢复。宿主迁移 41 在尝试表新增 `reached_retry_limit`，已存在的尝试不推断历史上限。[299 版 Linux 系统版](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#renewal-attempt-299) 已实测离线执行器在尝试提交前退出，Core 按操作台账留存的策略补齐尝试后重放两类事件。内存存储只覆盖当前进程。
+[续期采集器](../../RelaxKonOS.Server/EventAlerts/CertificateRenewalAlertCollector.cs)只在证书模块和事件中心均启用的 Core 内运行。手工和自动续期共用 `CertificateRenewalAttemptRepository`。每次尝试落库后发出唤醒信号，采集器读取已提交结果。离线执行器只写领域台账，无需事件库的密钥或写权限。下次启动从持久台账重放每张证书的失败和恢复。宿主迁移 41 在尝试表新增 `reached_retry_limit`，已存在的尝试不推断历史上限。内存存储只覆盖当前进程。
 
 每批最多读取 128 条。行号仅用于本进程内翻页。来源键由类型和操作号组成，告警按类型与证书号聚合。失败触发 `certificate.renewal_failed`，连续失败首次达到该次执行的重试上限时记录标记并触发 `certificate.renewal_exhausted`。失败后的首次成功为已出现的类型提供恢复依据，以便重试上限变化后仍能关闭已有告警。取消和没有已提交尝试的中断不能证明恢复。事件只记录目录问题码、原操作号和证书号，不转发 CA 原文、域名、邮箱、路径或密钥。
 
-发布中断时不前进游标，等待 30 秒重试。已提交的事件按来源键去重。超过事件保留期的历史仅参与失败计数，早于投影基线的事件不能开启旧告警。事件库写入失败不会触发新的 CA 请求。[Windows 系统版 298](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#renewal-alerts-298) 已在 Core 停止时让 HTTP-01 验证失败，并验证重启补报、授权换证、两条告警解除和再次启动去重。证书临近过期的独立扫描、删除与吊销后的告警处理仍待接入。
+发布中断时不前进游标，等待 30 秒重试。已提交的事件按来源键去重。超过事件保留期的历史仅参与失败计数，早于投影基线的事件不能开启旧告警。事件库写入失败不会触发新的 CA 请求。证书临近过期的独立扫描、删除与吊销后的告警处理仍待接入。
 
 ### 8.3 Guardian
 
@@ -220,13 +218,7 @@ API 单独使用 `docker-api` 检查点，与事件、告警在同一事务写�
 
 资源列表另用 `docker-inventory` 检查点。Linux 系统版在已授权的[单连接原生读取](../../RelaxKonOS.Server/Docker/LocalDockerInventoryReader.cs)中确认本机进程。前后引擎身份一致、四类列表均完整时建立基线。之后任一列表的 HTTP 读取超时即记录一次故障，即使清单路由返回 HTTP 200 且标明观察不完整。服务采样、引擎信息成功、读取被取消、HTTP 拒绝和其他不完整清单均不触发自动恢复。仅后续完整读取资源列表时写入 `docker.inventory_recovered`。所有列表共用一个告警，不记录具体资源。此路径适用于清单、选源和 Compose 评审中调用的原生清单观察，不覆盖其他独立命令。
 
-[309 版实测](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#docker-heartbeat-309)在 Core 停服期间停止引擎，重启后生成一次告警，第二次重启未重复，显式启动后原告警恢复。[310 版复验](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#docker-heartbeat-310)确认引擎异常退出后重新打开原告警，在 Core 离线时启动引擎，接回后恢复。
-
-Core 和 Helper 同时停服时，systemd 仍可保留服务最近一次进入和离开非活动状态的单调时间。连续两次读取同一运行实例后，Core 将当前激活时间与 SQLite 中的上次运行基线比较。仅在安装实例、系统启动标识及单元路径、启用状态、附加配置路径的摘要一致，且上次激活、退出、停机、启动、当前激活的次序成立时补报。停机时长至少为 DockerSampleSeconds 乘 DockerStoppedSamples，默认 45 秒。已记过停机时只补恢复。故障、恢复、告警投影和激活检查点在同一事务内提交，订阅端只收到最终状态。事件时间为重新观察确认的时间。
-
-[361 版实测](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#docker-suspension-361)在隔离启动中暂停 dockerd、冻结整个服务，两次均保持 systemd active。独立测试客户端确认 Engine API 超时，恢复后读到 HTTP 200。生产监测未调用 API。
-
-[315 版实测](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#docker-heartbeat-315)已验证两个进程均退出期间的停机和恢复。仅能补报最近一段有完整时间记录的持续停机。系统重启、单元被回收、初次观察及时间证据缺失时重新建立运行基线。摘要不验证单元文件内容。更早的多次故障和低于阈值的离线间隔不会按次数重建。暂停不会改变单元激活时间，若整个暂停区间均无平台采样，同样无法补报。
+Core 和 Helper 同时停服时，systemd 仍可保留服务最近一次进入和离开非活动状态的单调时间。连续两次读取同一运行实例后，Core 将当前激活时间与 SQLite 中的上次运行基线比较。仅在安装实例、系统启动标识及单元路径、启用状态、附加配置路径的摘要一致，且上次激活、退出、停机、启动、当前激活的次序成立时补报。停机时长至少为 DockerSampleSeconds 乘 DockerStoppedSamples，默认 45 秒。已记过停机时只补恢复。故障、恢复、告警投影和激活检查点在同一事务内提交，订阅端只收到最终状态，事件时间为重新观察确认的时间。仅能补报最近一段有完整时间记录的持续停机；系统重启、单元被回收、初次观察或时间证据缺失时重新建立运行基线，摘要不验证单元文件内容，更早的多次故障和低于阈值的离线间隔不会按次数重建；暂停不改变单元激活时间，若整个暂停区间均无平台采样则无法补报（实机验收见[无状态验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)）。
 
 Compose 台账的 `Failed` 与 `PartialFailed` 都计为失败，`Succeeded` 表示恢复。事件按项目名派生的稳定 ID 聚合，沿用[部署补报规则](#81-应用部署)。不支持 Docker 的宿主不读取 Compose 台账。Windows Docker Desktop、远端 Engine、其他 Docker 操作失败的完整接入仍待完成。CLI 输出、镜像名、容器名、挂载路径、命令行和 registry 凭据不得进入中心。
 

@@ -48,21 +48,19 @@ http {
 }
 ```
 
-本机管理员另行创建 `%ProgramData%\RelaxKonOS-NginxNative`，禁用权限继承，仅允许 SYSTEM 和 Administrators 完全控制。此目录独立于平台安装与数据目录，保存受 ACL 保护的本地密钥、加密的待处理快照和按操作号索引的加密回执。保留整个目录才能回查，不要单独删除密钥或未结案记录。303 版起，日志目录也必须支持 NTFS 事务。首次创建密钥、保存待核对快照和写入最终回执时，先写入并刷盘，经目录复核后再提交事务。每项单独提交，已有文件不得覆盖。配置变更和回执写入之间中断时仍需本机核对。只读查询不会初始化新密钥。
+本机管理员另行创建 `%ProgramData%\RelaxKonOS-NginxNative`，禁用权限继承，仅允许 SYSTEM 和 Administrators 完全控制。此目录独立于平台安装与数据目录，保存受 ACL 保护的本地密钥、加密的待处理快照和按操作号索引的加密回执。保留整个目录才能回查，不要单独删除密钥或未结案记录。日志目录也必须支持 NTFS 事务：首次创建密钥、保存待核对快照和写入最终回执时，先写入并刷盘，经目录复核后再提交事务；每项单独提交，已有文件不得覆盖。配置变更和回执写入之间中断时仍需本机核对。只读查询在空目录中不会初始化新密钥，未知操作返回 404，目录有历史但缺失密钥时返回 503。
 
 通过现有原生站点预览、提交及操作回执接口每次改一个字段。提交要求当前控制权、文件写权限和针对实例的 `NginxConfigurationWrite` 提权。Helper 在私有临时前缀内使用经摘要核验的程序对候选和实际写入的配置副本运行 `nginx -t`。提交前重新评审，使用 NTFS 事务复查文件身份、安全描述符和原始内容。事务能力不可用时拒绝写入。磁盘验证通过仅返回 `DiskVerified`，不会启动服务或声称已验证流量。若写入后校验明确失败，在身份和内容仍一致时按原字节回滚。无法确定结果时保留证据，阻止后续写入。
 
 在本机提升权限后用已安装的 Helper 运行 `--nginx-reconcile pending` 查询待核对操作号。现场确认当前文件应为原内容或候选内容后，运行 `--nginx-reconcile <操作号> original` 或 `--nginx-reconcile <操作号> candidate`。此命令核对本机安装配置、程序、服务状态、策略及文件内容，再验证磁盘副本，只登记核查结果，不写入 Nginx 配置或重载服务。
 
-[302 版实测记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-native-302)覆盖 Windows 11 家庭版系统安装的普通账号拒绝、管理员往返修改和磁盘回执重放。只读查询在空目录中不会生成密钥，未知操作返回 404。目录有历史但缺失密钥时返回 503。[同版恢复测试](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-recovery-302)已验证最终回执创建失败、Helper 重启后查询、核对原配置和候选配置。未模拟整机断电。
-
 ### Windows 系统版独立进程在线变更
 
-直接启动的独立实例支持域名和端口变更。在线 HTTPS 还可授权目标站在主证书和备用证书之间切换。沿用上方的受保护目录、二进制摘要、启动参数、发布策略、单文件静态配置和回执目录。不允许存在同名 SCM 服务，且必须能从受保护的 PID 文件核对唯一主进程。351 版允许配置中显式指定 1 至 32 个工作进程。`worker_processes` 必须为无引号、无前导零的十进制正整数，不接受 `auto`。该字段只供核对，客户端不能修改。Helper 检查创建时间、父子关系、程序路径和每个回环监听端口的实际归属。主进程的直接子进程数量必须与配置一致。不同端口可以归属同组的不同工作进程，端口不能由组外进程或通配地址监听。有其他无法核对的 Nginx 进程或监听者时拒绝变更。
+直接启动的独立实例支持域名和端口变更。在线 HTTPS 还可授权目标站在主证书和备用证书之间切换。沿用上方的受保护目录、二进制摘要、启动参数、发布策略、单文件静态配置和回执目录。不允许存在同名 SCM 服务，且必须能从受保护的 PID 文件核对唯一主进程。配置允许显式指定 1 至 32 个工作进程，`worker_processes` 必须为无引号、无前导零的十进制正整数，不接受 `auto`。该字段只供核对，客户端不能修改。Helper 检查创建时间、父子关系、程序路径和每个回环监听端口的实际归属。主进程的直接子进程数量必须与配置一致。不同端口可以归属同组的不同工作进程，端口不能由组外进程或通配地址监听。有其他无法核对的 Nginx 进程或监听者时拒绝变更。
 
 管理员在默认站点和目标站点的根目录各放置一个不同的、无敏感内容的 `relaxkonos-probe` 静态文件。在同一个受保护的 conf 目录另建 `relaxkonos-reload.json`，必填 `ControlSha256`、`SiteSha256` 和 `Tls`。前两项分别为默认与目标站点响应正文的 64 位小写十六进制 SHA-256。两个摘要必须不同。域名使用小写。移除此授权文件会撤下在线编辑入口。仅在没有未决变更时调整策略和探测文件。
 
-350 版更新本机 HTTPS 授权格式。升级前请先用原版本核清未决操作，再更新授权。HTTP 写明 `"Tls": null`，漏填时不允许发布。HTTPS 的 `Tls` 对象包含必填字符串 `ControlSha256` 和 `SiteSha256`，分别是默认和目标叶证书 DER 的 SHA-256，小写 64 位十六进制。外层两个摘要仍绑定正文。HTTPS 还须在 `Tls` 内显式填写 `AlternateSha256`。不允许切换时填 `null`。允许切换时填备用叶证书的同格式摘要，必须与默认站和主证书的摘要均不同。缺少此字段的旧 HTTPS 授权不再接受。
+本机 HTTPS 授权格式要求：HTTP 写明 `"Tls": null`，漏填时不允许发布。HTTPS 的 `Tls` 对象包含必填字符串 `ControlSha256` 和 `SiteSha256`，分别是默认和目标叶证书 DER 的 SHA-256，小写 64 位十六进制。外层两个摘要仍绑定正文。HTTPS 还须在 `Tls` 内显式填写 `AlternateSha256`。不允许切换时填 `null`。允许切换时填备用叶证书的同格式摘要，必须与默认站和主证书的摘要均不同。缺少此字段的旧 HTTPS 授权不再接受。
 
 - HTTPS 限在线独立进程。两个站点的每个 listen 均使用 `127.0.0.1:端口 ssl`，每站显式配置一对证书及私钥。以 `C:/nginx` 为安装前缀，默认站使用 `ssl_certificate C:/nginx/conf/tls/fallback.pem;` 和 `ssl_certificate_key C:/nginx/conf/tls/fallback.key;`，目标站主证书使用同目录的 `site.pem` 与 `site.key`，备用证书使用 `alternate.pem` 与 `alternate.key`。路径必须与前缀一致，使用正斜杠、无引号的绝对路径。禁止混合监听、变量、继承和额外证书指令。两个站点的根目录必须是前缀下实际存在且受保护的目录，不能使用 conf、链接或别名。
 - tls 目录须关闭 ACL 继承，目录与文件只允许 SYSTEM 和本机 Administrators 访问，禁止链接。证书链使用 PEM，最多 16 张、总计不超过 1 MiB。未加密的 PEM 私钥只含一项且不超过 16 KiB。叶证书须与私钥配对且在有效期内，不能是 CA，若有增强密钥用法须允许服务器认证。默认站 SAN 覆盖三个域名，目标站 SAN 覆盖两个可切换域名。
@@ -75,13 +73,7 @@ http {
 
 原主进程退出后，普通核查仍会拒绝。管理员先用原启动参数独立恢复 Nginx，确认新主进程及预期文件内容，再于提升权限的本机终端运行 `RelaxKonOS.PrivilegedHelper.exe --nginx-reconcile <操作号> candidate --new-master <新主进程号>`。如已人工恢复原配置且流量一致，选择 `original`。该选项仅用于核对当前状态，不能重新执行变更。核查要求新主进程启动晚于待核查快照且实例指纹已变化，旧 PID 如仍存在，其当前进程也必须严格晚于快照启动。程序身份、参数、配置身份、ACL、两份授权和内容摘要均吻合。启动时间不可读、等于或早于快照、主进程身份不明或响应不一致时保留现场。Windows 将旧 PID 分配给其他进程或新主进程时，仍须显式指定当前主进程。核查前后复核主进程及全体工作进程，不发送重载信号。
 
-314 版在加密的待核查快照中记录原独立主进程号。升级前须用原版本处理完 Windows 原生站点的所有未决操作。当前版本不解析旧快照。
-
-[311 版在线实测](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-live-311)覆盖域名、端口、进程换代和中断核查。[312 版](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-rollback-312)验证了候选响应错误时回滚及原路由恢复。[第 313 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-live-purge-313)在在线变更未结案时清空并重装平台，独立进程与路由在清空和重装后均保持不变。[314 版](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-master-314)实测原主进程退出后，管理员按新主进程号核对候选。[第 316 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-master-316)复验人工恢复原配置和保留候选两种结果。已有最终回执时，相同操作号与结论只返回历史结果，不能用于证明当前进程状态。
-
-[326 版](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-tls-326)实测在线 HTTPS 域名和端口变更、私钥权限和材料身份核对、错误响应回滚及更换主进程后的本机核查。[第 327 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-tls-purge-327)复验未决时清空及重装，六组 SNI 指纹和正文在各阶段均通过。350 版在 Windows 系统版实测主备证书双向切换、拒绝未授权材料及相同内容更换备用私钥后拒绝旧评审。[351 版](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-workers-351)验证三个工作进程下的证书切换、回滚、单个进程补位后的评审拒绝、未决时平台清空重装及现场核查。[352 版](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-pid-352)实测无关进程取得旧主进程号后，指定该进程被拒绝，指定新主进程通过。新主进程本身复用旧编号仅测过时间判定。外部监听、受管实例和 4 至 32 个工作进程尚未实测。
-
-[平台清空重装复验](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-retention-302)确认外部日志和配置随主机保留。重装不会解除未决写入的阻塞。新平台身份不能读取原操作的回执，须由本机管理员用新安装的 Helper 核对现有配置，再重新发现站点并提交新评审。
+加密的待核查快照同时记录原独立主进程号，不解析旧格式快照。已有最终回执时，相同操作号与结论只返回历史结果，不能用于证明当前进程状态。外部日志和配置随主机保留，平台清空重装不会解除未决写入阻塞；新平台身份不能读取原操作回执，须由本机管理员用新安装的 Helper 核对现有配置后再重新发现站点并提交新评审。外部监听、受管实例、4 至 32 个工作进程、新主进程本身复用旧 PID 及整机断电尚未实测；其余逐轮实测记录见[无状态验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)。
 
 ## Linux 系统版域名、端口和证书切换
 
@@ -104,13 +96,11 @@ HTTPS 只支持两个站点的所有监听都显式使用 `listen 127.0.0.1:端�
 
 备用证书与主证书适用相同的校验规则。启用切换时，六个文件名须各不相同，三张叶证书的指纹也须各不相同。两个目标证书的文件身份均参与授权。即便只替换了未启用的私钥文件，旧字段授权也失效。切换在一次配置交换中同时修改目标站点的两条证书路径，保留其他配置字节，不写入证书和私钥文件。在线探测要求目标的叶证书变为指定证书，响应状态与正文保持一致，对照路由的证书和正文均不变。
 
-[328 版 Linux 系统版验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-tls-linux-328)复验了主备切换、备用私钥替换后旧授权失效，以及在线切换、回滚与停服写入中断后的核查。
-
 Helper 将文件身份纳入评审，隔离检查只读挂载获准的文件。运行中按 Host 发送 SNI，每个端口、每次探测都要求全新握手，核对叶证书指纹、域名、有效期和正文。指纹由本机管理员指定，允许私有证书。此核验不证明公共 CA 信任链有效。更换材料后须重新评审。
 
 官方桌面应用通过 `IExternalAppContext.NativeWebSites` 获取 `INativeWebSites`。观察中允许的 `previewName` 和 `previewPort` 分别开放域名和监听端口。站点投影必含 `certificate`，未授权时为 `null`。仅当 `previewCertificate` 允许且证书字段可直接编辑时，以 `kind=certificate`、该字段的 `fieldRef` 和另一项 `certificateSlot`（`primary` 或 `alternate`）提交。评审只显示 `Certificate` 的前后选择。文件路径、密钥和指纹不进入客户端协议。端口变更提交 kind 为 listenPort、目标监听的 fieldRef 和整数 port。只有策略中的另一个端口可通过评审，不能改变监听地址。桌面确认前核对唯一差异的字段、原值和目标值，端口差异必须保留完整监听地址。控制者通过 POST `/{id}/sites/preview` 评审，确认后以原意图、评审编号和唯一操作编号 POST `/{id}/sites`。提交需要实例范围内的 `NginxConfigurationWrite` 授权。以 GET `/operations/{operationId}` 回查。所有相对路径均基于 `/api/v1.0/webservers/native`。
 
-Helper 在隔离环境运行 nginx -t，复核原始文件身份后原子交换。停服只确认磁盘，不自动启动。在线需核对所有授权端口均由同一主进程独占监听。重载前记录工作进程 PID 和启动时刻，重载后要求新旧工作进程集合不交叠。对每个授权端口分别探测三个 Host 的响应，探测前后工作进程集合须保持一致。域名或端口切换仅允许目标路由发生预期变化。证书切换只允许目标路由的叶证书指纹变化。回滚重载同样核对工作进程和原有路由。恢复目录为 `/var/lib/relaxkonos-nginx-recovery`，密钥与加密事务记录需一并保留。304 版起，Helper 通过 `O_TMPFILE` 在同目录创建匿名文件，刷盘并复核目录身份后以 `linkat` 发布，随后同步目录。要求文件系统支持匿名临时文件并允许通过 `/proc/self/fd` 建立链接。无法确认发布时保留现场并核对原操作，不会用半份文件覆盖既有证据。若结果未知或要求恢复核对，先核对原编号、配置和实际服务，禁止用新编号重放。
+Helper 在隔离环境运行 nginx -t，复核原始文件身份后原子交换。停服只确认磁盘，不自动启动。在线需核对所有授权端口均由同一主进程独占监听。重载前记录工作进程 PID 和启动时刻，重载后要求新旧工作进程集合不交叠。对每个授权端口分别探测三个 Host 的响应，探测前后工作进程集合须保持一致。域名或端口切换仅允许目标路由发生预期变化。证书切换只允许目标路由的叶证书指纹变化。回滚重载同样核对工作进程和原有路由。恢复目录为 `/var/lib/relaxkonos-nginx-recovery`，密钥与加密事务记录需一并保留。Helper 通过 `O_TMPFILE` 在同目录创建匿名文件，刷盘并复核目录身份后以 `linkat` 发布，随后同步目录，要求文件系统支持匿名临时文件并允许通过 `/proc/self/fd` 建立链接。无法确认发布时保留现场并核对原操作，不会用半份文件覆盖既有证据。若结果未知或要求恢复核对，先核对原编号、配置和实际服务，禁止用新编号重放。
 
 未决操作保留原编号。相同身份和原请求重提时只能取得待核对状态或已有回执。使用已占用的编号更改请求会收到冲突。不同编号的新请求若在旧操作未决期间到达 Helper 并取得发布锁，会被明确拒绝，返回 409，保存独立的 conflict 回执。旧操作完成核对后，这个编号仍不能触发发布。若无法取得锁或读取台账，仍须核查原编号。
 
@@ -1821,11 +1811,7 @@ CC-01：Linux 桌面组件中心提供当前 Nginx 的发现、外部实例显�
 
 桌面端停止和重启前显示当前程序路径及站点中断影响。启动、停止、重启和重载在授权后重新读取实例运行状态及当前选择。仅已停止的实例可启动，其他三项要求仍在运行。状态不符或无法确认时不提交，并刷新状态。当前实例切换时清除旧操作目标。
 
-Linux 桌面 Web 服务器管理器隐藏实例选择、发现、集成、安装和卸载入口，提供组件中心跳转；保留服务器状态、配置检查、启停/重载和站点管理。窗口打开与刷新时读取当前选择，并每三秒检查变化，变化时清空旧站点目标并重新读取。未配置或不可用时提示到组件中心处理。Windows 入口保持现有行为。此变更不增加系统包更新、回滚或补偿能力，也不改变外部实例的所有权。Android UI 尚未迁移，仍按 Android 自有文档追踪。当前验证范围为本地构建与自动化，尚无 Linux 桌面实机验收。
-
-验证：Server/Client 构建通过；`RelaxKonOS.Server.Tests --current-nginx-only` 的 8 项持久化/解析断言与桌面 `--current-nginx-only` 的 7 项联动/门禁断言通过，并检查 1060/520 宽度的四张布局预览。完整 `--webserver-only` 在既有 Windows 静态目录验证断言处失败，未据此宣称整组通过。
-
-217 轮在 Windows 重新运行 Server 测试，`--webserver-only` 与 `--current-nginx-only` 均通过，包含静态目录校验。Ubuntu LinuxSystem 的双会话验收另见[无状态验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)。
+Linux 桌面 Web 服务器管理器隐藏实例选择、发现、集成、安装和卸载入口，提供组件中心跳转；保留服务器状态、配置检查、启停/重载和站点管理。窗口打开与刷新时读取当前选择，并每三秒检查变化，变化时清空旧站点目标并重新读取。未配置或不可用时提示到组件中心处理。Windows 入口保持现有行为。此变更不增加系统包更新、回滚或补偿能力，也不改变外部实例的所有权。Android UI 仍按 Android 自有文档追踪，当前尚未完成 Linux 桌面实机验收；相关实机验收记录见[无状态验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)。
 
 
 ### 桌面安装入口（2026-10-26）
@@ -1917,7 +1903,7 @@ Linux 系统包 Nginx 的 WebRoot 启用中断后，Server 用原站点 Helper �
 
 签发和清理完成后才进入站点配置。管理进程在签发中断时，原发布与证书回执可关联查询，证书台账负责清理原挑战文件和查询原 CA 订单。同键请求返回原发布回执。实机证据见[模块边界台账](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
-348 版起，站点发布修订同时记录[受管证书版本](RelaxKonOS.CertificateManager.md#348-版受管证书的稳定文件)。稳定路径的证书与私钥发生替换时，即便 Nginx 配置测试通过，发布和部署接回仍须核对实际材料。
+站点发布修订同时记录[受管证书版本](RelaxKonOS.CertificateManager.md#348-版受管证书的稳定文件)。稳定路径的证书与私钥发生替换时，即便 Nginx 配置测试通过，发布和部署接回仍须核对实际材料。
 
 应用部署可以在[同一 Nginx 实例切换应用根路由](RelaxKonOS.ApplicationDeployment.Design.md#346-版切换站点)。两处站点共用一次配置检查和重载，保留原站点及相邻路径。
 
@@ -1955,6 +1941,4 @@ Windows 安装任务遇到监听端口不可用时，组件中心会显示端口
 
 Helper 解包到暂存目录时，为配置的读取者 SID 显式授予 nginx.exe 读取执行权限，供 Core 使用 -V 发现实例。conf 内文件只允许读取，Helper 原子替换配置时按最终路径创建权限。完整性记录、归档收据和 FRP 私有配置不使用该授权。目录的继承规则不能替代文件创建时的 ACL。此变更不扫描或修改已有实例，不增加安装源或多版本能力。
 
-Windows 受管 Nginx 的状态、启动前后检查、配置变更以及证书重载都通过 Helper 的 ManagedRuntime Status 查询。Helper 核对独立组件服务、配置、进程启动时间和可执行路径。缺少状态或请求被拒绝时显示 Unknown，禁止据此启动或认定无需重载。由命令行单独拉起的同名进程即使有 PID 文件也不能作为该服务的运行证明。
-
-175 版 WindowsSystem 的[实机验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#175-版-windowssystem-受管-nginx-续期接回)覆盖独立组件服务、Core 停止时继续提供原证书、恢复后单次重载和新叶证书握手。首次站点与证书绑定由测试程序准备。未验证客户端首次发布、升级旧文件权限或对外网监听器的换证。
+Windows 受管 Nginx 的状态、启动前后检查、配置变更以及证书重载都通过 Helper 的 ManagedRuntime Status 查询。Helper 核对独立组件服务、配置、进程启动时间和可执行路径。缺少状态或请求被拒绝时显示 Unknown，禁止据此启动或认定无需重载。由命令行单独拉起的同名进程即使有 PID 文件也不能作为该服务的运行证明。受管实例续期接回的实机验收范围见[无状态验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)，客户端首次发布、旧文件权限升级与外网监听器换证仍待验。

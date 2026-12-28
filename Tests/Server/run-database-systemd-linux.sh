@@ -6,8 +6,12 @@ set -euo pipefail
 modules=
 system_install=false
 personal=false
+database_test=database-systemd-live.py
 if [[ ${1:-} == --personal ]]; then
     personal=true
+    shift
+elif [[ ${1:-} == --maintenance ]]; then
+    database_test=database-maintenance-live.py
     shift
 elif [[ ${1:-} == --system-install ]]; then
     system_install=true
@@ -40,7 +44,8 @@ for account in rktest:1100 rkserver:1101 dbmysql:1102; do
 done
 chroot "$root" usermod -aG sudo rktest
 printf 'auth required pam_unix.so\naccount required pam_unix.so\n' >"$root/etc/pam.d/relaxkonos"
-cp "$(dirname "$0")"/{squid-systemd-live.py,database-systemd-live.py} "$root/opt/"
+cp "$(dirname "$0")/squid-systemd-live.py" "$root/opt/"
+cp "$(dirname "$0")/$database_test" "$root/opt/database-systemd-live.py"
 if [[ $personal == true ]]; then
     test -x "$root/usr/bin/curl"
     test -x "$release/../../deployment/user/relaxkon"

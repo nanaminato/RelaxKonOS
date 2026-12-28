@@ -62,9 +62,9 @@ desired 仅含动作、方向、协议、源地址、目标地址和端口。仅
 - 显式变更评审在同一只读事务中检查目标与关联规则。外部来源覆盖缺失、发现引用、创建凭据丢失、记录漂移或无法解密时阻断。引用增加后再释放也会改变修订，旧评审不能复用。
 - [Linux 系统版安装器](../../deployment/launcher/src/linux/actions.inc.sh)在 Core 启动前后都能独立运行。它将 Server TCP 放行规则的部署责任记在宿主 root 专有的 `/etc/relaxkonos/ufw-server.json`，按端口和安装 ID 集合去重。该文件独立于 HostGlobal。普通卸载、清空平台数据和停用模块都不释放引用。安装器不会向 Core 写入受保护记录。应用评审仍缺少部署台账覆盖，不能据此放行。
 - UFW 使用发行版 Python 前端的原生锁和结构化规则。安装器核对活动状态、地址族、入站 TCP 规则及内核链中的精确匹配数。已有放行只记复用，拒绝或日志策略冲突时停止。新建前先原子写入创建方、随机凭据、预期修订和阶段，完成后重新读取。只有明确请求移除、最后一个引用、凭据和双栈状态相符时才按规则内容删除。回执丢失时只按完整写后事实核销。缺失已登记对象或外部改写需现场检查。历史注释、端口或序号不能证明归属。
-- 255 版双栈派发前在独立会话启动恢复子进程。写入者持锁等候就绪。管道意外关闭后子进程重新获取 UFW 原生锁，复核落盘记录、策略摘要、两族有序规则和两条内核输入链。只有写前状态或精确的 IPv4 中间态才可清除未决记录。中间态按原内容撤回新增或按原位置恢复删除，再复读校验。两族都已写完时留给下次显式请求核对。非预期变化、恢复进程同时退出、整机重启或原生工具内部中断都可能留下部分规则和未决记录。此保护范围限于安装器的双栈放行，不能证明管理通道连通。
-- 256 版[Windows 系统模式](../../deployment/launcher/src/windows/actions.inc.ps1)为 TCP 端口新建随机名称和独立描述凭据的本地规则。在 64 位 `HKLM\SOFTWARE\RelaxKonOS.Server.Firewall` 中按端口保存创建者、引用方、网络配置、阶段及本地 PersistentStore 原生定义摘要。检查记录键的所有者与写权限，仅信任本机管理员组和 SYSTEM。策略由 NetSecurity 管理，Rules 注册表值仅读取。相同安装重复申请不增加引用。不同配置、过滤器变化、凭据缺失或 creating 未决均拒绝操作。只有显式移除且没有其他引用时才核对原生对象后释放。removing 阶段对象已消失时可核销。分组、显示名或旧名称均不授予修改和移除权限。
-- 从第 365 轮起，系统版在复用、释放和最后删除前重新核对本地规则的网络配置、启用状态、方向、动作、TCP 本地端口及完整原生摘要。只接受部署器写出的紧凑 JSON 字符串和规范字段类型，拒绝重复键。释放前检查端口记录是否重复指向同一原生对象。写入前后及核销前比对台账原文。已有 removing 记录仍能查到原生对象时停止，避免重复删除。
+- 双栈派发前在独立会话启动恢复子进程。写入者持锁等候就绪。管道意外关闭后子进程重新获取 UFW 原生锁，复核落盘记录、策略摘要、两族有序规则和两条内核输入链。只有写前状态或精确的 IPv4 中间态才可清除未决记录。中间态按原内容撤回新增或按原位置恢复删除，再复读校验。两族都已写完时留给下次显式请求核对。非预期变化、恢复进程同时退出、整机重启或原生工具内部中断都可能留下部分规则和未决记录。此保护范围限于安装器的双栈放行，不能证明管理通道连通。
+- [Windows 系统模式](../../deployment/launcher/src/windows/actions.inc.ps1)为 TCP 端口新建随机名称和独立描述凭据的本地规则。在 64 位 `HKLM\SOFTWARE\RelaxKonOS.Server.Firewall` 中按端口保存创建者、引用方、网络配置、阶段及本地 PersistentStore 原生定义摘要。检查记录键的所有者与写权限，仅信任本机管理员组和 SYSTEM。策略由 NetSecurity 管理，Rules 注册表值仅读取。相同安装重复申请不增加引用。不同配置、过滤器变化、凭据缺失或 creating 未决均拒绝操作。只有显式移除且没有其他引用时才核对原生对象后释放。removing 阶段对象已消失时可核销。分组、显示名或旧名称均不授予修改和移除权限。
+- 系统版在复用、释放和最后删除前重新核对本地规则的网络配置、启用状态、方向、动作、TCP 本地端口及完整原生摘要。只接受部署器写出的紧凑 JSON 字符串和规范字段类型，拒绝重复键。释放前检查端口记录是否重复指向同一原生对象。写入前后及核销前比对台账原文。已有 removing 记录仍能查到原生对象时停止，避免重复删除。
 - 部署锁只排除并发安装器，Windows 在核对和移除之间不能排除第三方同时改写。上述行为不提供规则对实际流量生效的证明。个人版的专属 Helper 仍按用户 SID 管理，未共用系统版台账。firewalld、nftables 与 iptables 的部署记录未与 UFW 或 HostGlobal 共用。跨后端切换须分别核对。
 
 ### 条件执行和中断恢复
@@ -190,20 +190,7 @@ Windows 原生命令可能在客户端超时后写入。控制台等待有上限
 [Windows 规则写入验收](../../Tests/Server/windows_firewall_guard.py)需要可清空的系统版虚拟机、匹配安装的 Helper、已开启的 WindowsGuard 和独立管理路径。将 [控制台脚本](../../Tests/Deployment/WindowsFirewallGuardLive.ps1)和账号测试脚本放入同一独立目录。按 `--help` 指定固定 SSH 配置、安装 ID、证书指纹与测试端点。客户端交接可选 `--clients` 指定隔离模拟器，或用 `--tablet-transport` 指定[隔离平板包](../../Client/RelaxKonOS.Client.Android/docs/development/Verification.md)。平板直接连接服务器的局域网 HTTPS 地址。仅允许桌面来源探测受测端口。测试前 Public 须关闭，脚本预置定时恢复任务，结束后复核配置、规则及任务。
 
 - 正式模块提供原生观察和评审，未配置 `IFirewallSafetyAuthority` 或对应条件执行器时不得签发可执行评审或派发变更。原先独立的 GET /api/v1.0/firewall/status 和直接写接口均已移除。状态读取统一走受工作区授权的 policy 与 rules。性能探针分别记录策略和规则的覆盖情况，停用只看策略中实际观察到的配置。部署脚本尚未与 Core 共享自动规则的引用台账。
-- Ubuntu 系统版实测停用 UFW 会保留停用状态，规则不可用且无写修订。261 版在 Ubuntu 私有网络内实测单条 UFW 规则增改删、切断 Core 端口后自动恢复、Core 与 Helper 同时退出后重查回执。Windows 原生只读测试存在部分覆盖。见[逐项记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)。
-- [第 392 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-tablet-392)核对 Windows 系统版桌面与实体平板直连写入、双向接管及平台清空后回执保留。
-- [第 391 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#ufw-tablet-391)核对 Linux 系统版 UFW 规则和双向默认策略的实体平板交接。
-- [第 390 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#firewall-retention-390)核对应用责任记录与平台清空解耦，覆盖两种 Linux 模式及 Windows 系统版。
-- [第 389 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#ufw-handoff-389)核对入站和出站默认主动拒绝的跨端恢复及旧控制端撤权。
-- [第 388 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#ufw-default-reject-388)核对默认策略主动拒绝、显式规则遮蔽、双栈重载与管理路径恢复。
-- [第 380 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#ufw-reject-380)核对单条 UFW 主动拒绝、前置规则遮蔽和管理路径恢复。[第 381 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#ufw-reject-381)核对桌面 SDK 和 Android 模拟器交接，独立对端依次观察到允许、主动拒绝和移除后默认丢弃。
-- [第 377 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-guard-377)在 Windows 系统版实测桌面 SDK 与 Android 模拟器双向接管同一专用规则，对照原生持久存储和四端口 TCP 探测，另验超时后核对移除事件。未覆盖实体手机和整机网络断开。
-- [第 376 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-guard-376)在 Windows 系统版实测写入生效后终止 Core，管理端口失联、独立恢复、原账号重新登录查询和已删除账号的受限主机复核。未切断整机网络。
-- [第 375 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-guard-375)在 Windows 系统版通过生产 API 增改删专用入站规则，实测 TCP 放行、拒绝和控制台终止后的恢复，平台清空后复核规则与独立回执。未覆盖管理链路中断或桌面与 Android 交接写入。同版回归 Linux UFW。
-- [第 374 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#ufw-handoff-374)在 Ubuntu 隔离环境以桌面 SDK 和 Android 模拟器分别接管入站、出站默认策略，核对真实 TCP 连接和双栈快照。策略回到原值后，旧控制端保留观察权，原审批失效且无法读取受限回执。
-- [第 373 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#ufw-defaults-373)实测 Linux 系统版默认入站及出站变更、管理通路丢失后的自动恢复、首个文件替换后终止控制台的分步恢复。IPv6 核对内核和配置，未发起 IPv6 流量。
-- [第 372 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#ufw-supervisor-372)复验写入后控制台被杀和三个进程同时中断。新控制台取得同一操作的恢复回执并重新探测。
-- [第 366 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#ufw-control-366)在独立网络复验 Linux 系统版 UFW 单条规则与管理端口恢复。未覆盖实体网络断连、全局策略写入和 Windows 应用内规则变更。[Windows 系统版部署器测试](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#firewall-receipt-365)仅使用未接入的网络配置，未验证活跃网络上的流量。
+- **实机验证与未覆盖边界**：Linux 系统版（UFW 单条规则增改删/主动拒绝、入站与出站默认策略、管理通道断连与 Core/Helper/控制台中断恢复、桌面与 Android/实体平板交接）以及 Windows 系统版（受限单源入站 TCP 规则增改删、跨端接管、管理端口失联/已删账号恢复、超时移除事件核验与平台清空后回执保留）的逐轮实测证据见[逐项实测记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)。尚未验证：整机物理断网、IPv6 实际流量、UFW 启停、Windows 全局策略与活跃网络上的部署器流量验收。
 
 ### Server资源基线（2026-11-05）
 
