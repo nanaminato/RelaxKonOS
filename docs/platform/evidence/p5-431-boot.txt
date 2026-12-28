@@ -1,0 +1,20 @@
+archive 352093f37c47c815b424c4fcd7d0804f3f93893ce6bfb0d661563f614b607cf3 278988800
+bundle: OK
+PASS verified systemd runner
+PASS wrong purpose, wrong target and cancelled approval replay rejected
+PASS unapproved purge, revoked and changed bookmark sets blocked before stop
+PASS proxy profile and orphan subscription purpose isolation, cancellation and replay refusal
+PASS unselected subscriptions, unselected profiles and duplicate targets blocked before stop
+PASS system uninstall uplan-1a367432530e470eab9de7178e6371ae steps 8 keep False purge False
+PASS per-record proxy audit started and succeeded in retained installation
+PASS reinstalled Core read exact content-free step 6 receipt
+PASS reinstalled LinuxSystem verified both proxy receipts
+PASS proxy profile and orphan subscription purpose isolation, cancellation and replay refusal
+PASS wrong purpose, wrong target and cancelled approval replay rejected
+PASS unselected subscriptions, unselected profiles and duplicate targets blocked before stop
+PASS system uninstall uplan-5ab951d7249e4f99950aa770688d64ca steps 11 keep False purge True
+PASS LinuxSystem account bookmark uninstall and cleanup
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed

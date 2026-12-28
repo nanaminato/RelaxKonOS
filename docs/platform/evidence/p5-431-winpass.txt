@@ -1,0 +1,7 @@
+PASS WindowsSystem blocked incomplete selection, removed profile and orphan in order, purge False
+PASS WindowsSystem rejected wrong approval and unapproved purge before stop, removed bookmarks once, purge False steps 8
+PASS reinstalled Windows Core read the account receipt and empty bookmark set
+PASS reinstalled Windows Core verified both proxy receipts
+PASS WindowsSystem blocked incomplete selection, removed profile and orphan in order, purge True
+PASS WindowsSystem rejected wrong approval and unapproved purge before stop, removed bookmarks once, purge True steps 11
+PASS removed temporary Windows account and profile

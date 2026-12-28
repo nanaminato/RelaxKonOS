@@ -1,0 +1,14 @@
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS LinuxUser refused profile review, apply, receipts and five proxy uninstall routes at host mode boundary
+PASS LinuxUser logout blocked the stopped plan before destruction
+PASS LinuxUser refused profile review, apply, receipts and five proxy uninstall routes at host mode boundary
+PASS LinuxUser bookmark-retain uplan-10c45a817ed247889993ff992e683d2d 5 steps
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS LinuxUser refused profile review, apply, receipts and five proxy uninstall routes at host mode boundary
+PASS reinstalled LinuxUser read the account bookmark receipt
+PASS LinuxUser bookmark-purge uplan-e23f2d00aab04e509da01124d8998938 6 steps
+PASS LinuxUser bookmark uninstall and cleanup
+status 0
+PASS LinuxUser temporary uploads removed
