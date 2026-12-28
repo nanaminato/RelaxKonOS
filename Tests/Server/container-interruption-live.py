@@ -568,7 +568,7 @@ def image_pull(deployment=None):
                 return core.pid
 
             try:
-                deployment['verify'](api, docker, restart, data, repository, calls)
+                deployment['verify'](api, docker, restart, data, repository, calls, env)
             finally:
                 registry.shutdown()
             return

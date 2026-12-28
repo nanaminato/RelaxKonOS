@@ -110,7 +110,13 @@ ExecStart=/usr/bin/python3 -IBu /opt/container-interruption-live.py
 StandardOutput=append:/opt/verify.log
 StandardError=inherit
 UNIT
-    timeout -k 10 220 "$nspawn" --quiet --settings=no --machine="rk-engine-$RANDOM-$$" \
+    boot_limit=220
+    if [[ $3 == --private-deployment-alerts ]]; then
+        # Multiple complete Core boots and PAM logins in one Engine lifetime.
+        sed -i 's/^TimeoutStartSec=180$/TimeoutStartSec=260/' "$work/etc/systemd/system/rkengine.service"
+        boot_limit=300
+    fi
+    timeout -k 10 "$boot_limit" "$nspawn" --quiet --settings=no --machine="rk-engine-$RANDOM-$$" \
         --register=no --link-journal=no --resolv-conf=off --timezone=off --private-network --console=pipe \
         --directory="$work" --bind-ro=/usr --bind="$work/opt/local:/usr/local" "${engine_args[@]}" \
         --boot -- --unit=rkengine.service --show-status=no >"$workroot/boot.log" 2>&1 || { tail -6 "$workroot/boot.log"; exit 1; }

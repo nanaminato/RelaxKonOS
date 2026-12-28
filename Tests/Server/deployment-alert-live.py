@@ -31,7 +31,7 @@ def worker_layer():
     return buffer.getvalue()
 
 
-def verify(api, docker, restart, data, repository, calls):
+def verify(api, docker, restart, data, repository, calls, env):
     assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
     assert not docker('ps', '-aq') and not docker('image', 'ls', '-q')
     kind = 'deployment.operation_failed'
@@ -236,3 +236,81 @@ def verify(api, docker, restart, data, repository, calls):
     edit_definition(200)
     assert api(delayed)['application']['name'] == 'probe-edited'
     print('PASS only original removed, definition editable, replacement and worker unchanged, requests', requests, flush=True)
+
+    # Hold the real CLI between container creation and returning stdout. Only this private
+    # Core uses the gate. The test driver talks directly to /usr/bin/docker throughout.
+    gate = Path('/opt/create-gate')
+    gate.write_text("""#!/bin/sh
+set -eu
+if [ "$1" != create ]; then exec /usr/bin/docker "$@"; fi
+/usr/bin/docker "$@" >/tmp/rk-create-output
+touch /tmp/rk-created
+while [ ! -e /tmp/rk-return ]; do sleep 0.05; done
+cat /tmp/rk-create-output
+""")
+    gate.chmod(0o755)
+    env['DockerEngine__ExecutablePath'] = str(gate)
+    restart()
+    third = api(prefix+'applications', dict(name='probe-create', sourceKind='image', workloadKind='worker',
+                readinessLevel='process', healthCheckPath=None), key=uuid.uuid4().hex)
+    create_path = prefix+'applications/'+str(uuid.UUID(third['id']))+'/deploy'
+    body = dict(confirmed=True, source=dict(imageReference=repository+':stable'), expectedUpdatedAt=third['updatedAt'])
+    create_key = uuid.uuid4().hex
+    create_id = api(create_path, body, expected=202, key=create_key)['operationId']
+    check = prefix+'operations/'+str(uuid.UUID(create_id))
+    until = time.monotonic()+50
+    try:
+        while not Path('/tmp/rk-created').exists():
+            phase = api(check)
+            assert phase['state'].lower() in ('queued', 'running'), (phase['stage'], phase.get('problemCode'))
+            assert time.monotonic() < until, 'Docker create not observed'
+            time.sleep(.1)
+        actual = Path('/tmp/rk-create-output').read_text().strip()
+        assert re.fullmatch('[0-9a-f]{64}', actual)
+        first_view = inspect(actual)
+        first_name = first_view['Name'].lstrip('/')
+        first_labels = first_view['Config']['Labels']
+        assert first_labels['relaxkonos.operation-id'] == create_id
+        docker('rename', actual, 'rk-before-inspect')
+        args = ['create', '--name', first_name, '--network=none', '--pull=never']
+        for label, value in first_labels.items():
+            args.extend(['--label', label+'='+value])
+        other = docker(*args, first_view['Image'])
+        assert other != actual and inspect(first_name)['Config']['Labels'] == first_labels
+        baseline = len(calls)
+    finally:
+        Path('/tmp/rk-return').touch()
+
+    def never_started(container):
+        state = inspect(container)['State']
+        assert state['Status'] == 'created' and state['Pid'] == 0 and state['StartedAt'].startswith('0001-')
+
+    until = time.monotonic()+15
+    while (before := api(check))['state'].lower() in ('queued', 'running'):
+        assert time.monotonic() < until
+        time.sleep(.1)
+    assert before['state'].lower() == 'interrupted', (before['state'], before.get('problemCode'))
+    assert before['recoveryProblemCode'] == 'application-deployment.candidate_unverified'
+    row, = (e for e in json.loads(ledger.read_bytes())['entries'] if e['operation']['operationId'] == create_id)
+    assert row['candidateContainerId'] == actual
+    never_started(actual)
+    never_started(other)
+    print('PASS replaced before first inspection', create_id, 'original', actual, 'replacement', other, flush=True)
+    del env['DockerEngine__ExecutablePath']
+    restart()
+    assert api(check) == before and api(create_path, body, expected=202, key=create_key) == before
+    api(create_path, body, expected=409, key=uuid.uuid4().hex)
+    never_started(actual)
+    never_started(other)
+
+    def restore_created():
+        docker('rename', other, 'rk-before-inspect-decoy')
+        docker('rename', actual, first_name)
+
+    restart(restore_created)
+    assert api(check)['recoveryProblemCode'] == 'application-deployment.orphaned_resources'
+    never_started(other)
+    assert set(docker('ps', '-aq', '--no-trunc').splitlines()) == {original[0], substitute.id, other}
+    assert identity(substitute.id) == substitute.identity and identity(original[0]) == original
+    assert len(calls) == baseline and projection(succeeded, 2, 'resolved') == (resolved, both)
+    print('PASS create receipt preserved, neither started, only original removed, requests', baseline, flush=True)
