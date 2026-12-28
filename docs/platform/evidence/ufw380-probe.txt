@@ -1,0 +1,19 @@
+archive 00bf950ef07c3dcf1ac0f6b69047492410dd68168c6beb564dfb1cb34b358b5b 278804480
+bundle: OK
+PASS verified systemd runner
+PASS starting isolated ufw check
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS read-only Helper observation, mixed request rejected, twelve retired verbs and status route absent
+PASS active policy, missing rule and policy execution authority blocks forged requests without mutation
+PASS UFW same selector and opposite action blocked before dispatch
+PASS real UFW inactive and active observations, missing revision refused, no fictitious write authority
+PASS external rule insertion changed display position, retained semantic identity and invalidated the stale intent
+PASS UFW native reject shape ['-A ufw-user-input -s 192.0.2.2/32 -p tcp -m tcp --dport 18185 -j REJECT --reject-with tcp-reset']
+PASS UFW file reject shape ['### tuple ### reject tcp 18185 0.0.0.0/0 any 192.0.2.2 in', '-A ufw-user-input -p tcp --dport 18185 -s 192.0.2.2 -j REJECT --reject-with tcp-reset']
+PASS UFW status ['[ 5] 18185/tcp                  REJECT IN   192.0.2.2                 ']
+PASS UFW socket result ECONNREFUSED
+PASS native reject characterization
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed
