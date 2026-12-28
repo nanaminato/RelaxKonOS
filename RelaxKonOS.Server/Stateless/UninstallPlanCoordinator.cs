@@ -181,6 +181,10 @@ public sealed class UninstallPlanCoordinator
             if (database.Subscriptions) Retain("proxy.subscriptions", db, "relaxkonos.proxy");
             if (database.ProxyProfiles) Retain("proxy.profiles", db, "relaxkonos.proxy");
             if (database.Tunnels) Retain("tunnels.definitions", db, "relaxkonos.tunnels");
+            // Even a released reference can still be the only evidence of
+            // ownership, external reuse or drift. An operation receipt does
+            // not authorize erasing it or changing the native rule.
+            if (database.FirewallResponsibilities) Retain("firewall.responsibilities", db, "relaxkonos.firewall");
             if (database.Bookmarks) Retain("browser.bookmarks", db, "relaxkonos.browser");
 
             inspecting = "tasks.runs";

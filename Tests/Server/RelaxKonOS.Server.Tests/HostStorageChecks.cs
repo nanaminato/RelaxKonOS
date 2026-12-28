@@ -587,6 +587,21 @@ private static async Task VerifyPurgeSafetyAsync(string root)
     SeedModuleState(root);
     var json = RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default;
     TestAssert.Assert(Inspect().Count == 0, "Clean module and database state blocked purge.");
+    Run("INSERT INTO firewall_rule_responsibilities VALUES ('private-binding','private-receipt',2,zeroblob(32))");
+    TestAssert.Assert(PurgeSafety.FirewallSettled(file) &&
+        UninstallPlanCoordinator.CheckPlatformPurge(root) == (66, "purge-blocked retained=firewall.responsibilities"),
+        "A completed operation allowed loss of a protected firewall responsibility or leaked its identity.");
+    Run("ALTER TABLE firewall_rule_responsibilities RENAME TO held_reference");
+    TestAssert.Assert(!PurgeSafety.InspectDatabase(root).Settled, "Missing firewall responsibilities allowed purge.");
+    Run("CREATE VIEW firewall_rule_responsibilities AS SELECT * FROM held_reference WHERE 0");
+    TestAssert.Assert(!PurgeSafety.InspectDatabase(root).Settled, "A filtered view hid a firewall responsibility.");
+    Run("DROP VIEW firewall_rule_responsibilities; ALTER TABLE held_reference RENAME TO FIREWALL_RULE_RESPONSIBILITIES");
+    TestAssert.Assert(!PurgeSafety.InspectDatabase(root).Settled, "A noncanonical firewall ledger was accepted.");
+    Run("ALTER TABLE FIREWALL_RULE_RESPONSIBILITIES RENAME TO held_reference; " +
+        "ALTER TABLE held_reference RENAME TO firewall_rule_responsibilities; " +
+        "DELETE FROM firewall_rule_responsibilities WHERE receipt_id='private-receipt'");
+    TestAssert.Assert(Inspect().Count == 0, "Empty responsibility ledger blocked purge.");
+    Console.WriteLine("PASS firewall responsibilities retained independently of operation settlement, missing, view and case checks.");
     VerifyPurgeLedgers(root);
     CheckIncompleteLedgerEvidence(db, root);
     void CheckEmptyDirectoryReplacement(string path)

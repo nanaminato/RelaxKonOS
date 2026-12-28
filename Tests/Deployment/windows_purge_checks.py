@@ -541,7 +541,15 @@ exit 0
             nested.rmdir()
             verify(True, 0)
         print('PASS both retained database locations rejected purge and retained their original bytes')
-        for ledger in ("docker_container_operations", "firewall_rule_operations"):
+        db.execute("INSERT INTO firewall_rule_responsibilities VALUES ('private-binding','private-receipt',2,zeroblob(32))")
+        db.commit()
+        verify(False, 0)
+        verify(True, 66, 'retained=firewall.responsibilities')
+        assert db.execute("DELETE FROM firewall_rule_responsibilities WHERE receipt_id='private-receipt'").rowcount == 1
+        db.commit()
+        verify(True, 0)
+        print("PASS firewall responsibility retained independently of pending operations")
+        for ledger in ("docker_container_operations", "firewall_rule_operations", "firewall_rule_responsibilities"):
             db.executescript(f"BEGIN; ALTER TABLE {ledger} RENAME TO held; "
                              f"CREATE VIEW {ledger} AS SELECT * FROM held WHERE 0; COMMIT;")
             verify(False, 0)

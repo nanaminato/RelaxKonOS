@@ -32,6 +32,7 @@ def seed_ledger(db):
         CREATE TABLE docker_proxy_operations(pending);
         CREATE TABLE docker_compose_operations(pending);
         CREATE TABLE firewall_rule_operations(pending);
+        CREATE TABLE firewall_rule_responsibilities(binding_hash,receipt_id,generation,protected_record);
         CREATE TABLE smb_share_operations(pending);
         CREATE TABLE smb_windows_ownership_ledger(pending_operation,reconciliation_required);
         CREATE TABLE smb_windows_server_security_ledger(reconciliation_required);
