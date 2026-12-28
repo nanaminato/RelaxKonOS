@@ -14,7 +14,8 @@ operation = str(uuid.uuid4())
 request = {
     "operation": "MySqlExecute",
     "operationId": operation,
-    "mySql": {"Confirmed": True, "Action": "Start", "Revision": state["Revision"]},
+    "mySql": {"Confirmed": True, "Action": "Start", "Revision": state["Revision"],
+              "InstanceId": state["Instance"]},
 }
 with subprocess.Popen([sys.argv[1], "helper-stdin"], stdin=subprocess.PIPE,
                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as helper:
@@ -24,6 +25,7 @@ with subprocess.Popen([sys.argv[1], "helper-stdin"], stdin=subprocess.PIPE,
     while time.monotonic() < deadline and helper.poll() is None:
         recorded = json.loads(path.read_text())["Pending"]
         if recorded and recorded["Id"] == operation and recorded["Phase"] == "Prepared":
+            assert recorded["Instance"] == recorded["Request"]["InstanceId"] == state["Instance"]
             helper.kill()
             helper.wait()
             break
