@@ -1,0 +1,13 @@
+archive ec24a04996f081238f5ff70efd087302c71ea2b23c2c89c7e8d1b93e5a37f4c1 278804480
+bundle: OK
+PASS starting isolated LinuxSystem release install
+PASS non-root private Docker watch and Helper survived Core stop and start 365 345
+PASS system uninstall uplan-9c78cbc705054591a7c6c74b177aadd7 steps 5 keep False purge False
+PASS platform retention and reinstall preserved installation ID
+PASS non-root private Docker watch and Helper survived Core stop and start 1617 1604
+Traceback (most recent call last):
+AssertionError: ('uninstall-relaxkonos.sh', 66, 0)
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 1
+PASS upload removed

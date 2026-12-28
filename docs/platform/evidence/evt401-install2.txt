@@ -1,0 +1,13 @@
+archive 35d5f23d01b49ac2ae75e421d01f1f574fb272b0dbe592c89d59b245e624ad2c 278804480
+bundle: OK
+PASS starting isolated LinuxSystem release install
+PASS non-root private Docker watch and Helper survived Core stop and start 360 345
+PASS system uninstall uplan-2366b1a40d974d8abd542994607e07ab steps 5 keep False purge False
+PASS platform retention and reinstall preserved installation ID
+PASS non-root private Docker watch and Helper survived Core stop and start 1632 1618
+PASS system uninstall uplan-7d3dfae5e0ba453f81e873ab95f6ccb4 steps 6 keep False purge True
+PASS LinuxSystem Docker standby registration and removal
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed

@@ -1,0 +1,23 @@
+SHA-256 d40efefe5f1da0d601dcf4b578004a932e3e54c3cc4d80beb30efdf41563774d  RelaxKonOS-0.3.0-dev.stateless401-linux-x64-server.zip
+PASS package bytes equal source deployment/linux/install-relaxkonos-services.sh
+PASS package bytes equal source deployment/bootstrap/install-relaxkonos.sh
+PASS package bytes equal source deployment/bootstrap/uninstall-relaxkonos.sh
+Android app.relaxkonos.mobile.servercenter.ServerInstallationOptionsWireTest tests=4 failures=0 errors=0 skipped=0
+PASS advanced options preserve types and escaped paths for the host launcher
+PASS systemModesIncludeOfflineRenewal
+PASS explicitly skipped Guardian stays false rather than preserve null
+PASS user roots and Windows paths survive the same wire format
+BUILD SUCCESSFUL in 4m 25s
+Initial regression
+Unhandled exception. System.InvalidOperationException: Inventory change lost after clock rollback.
+After fix
+PASS Guardian availability baseline, transient IPC failures, restart during outage and stable recovery.
+PASS Docker service baseline, unknown observations, retry cap, restart and recovery.
+PASS Docker activation scope, duration, atomic rollback, crash retry and restart deduplication.
+PASS Docker group stop, unit freeze, uncertain samples, stable same-activation recovery.
+PASS Docker inventory timeout has an independent baseline and recovery.
+PASS Docker API baseline, concurrent results, persisted timeout and independent recovery.
+PASS Docker opt-in probe, stable activation, single flight, denied read, shutdown and recovery.
+PASS Docker opt-in inventory, independent single flights, activation drift and isolated recovery.
+PASS Inventory and Guardian retry backdated transitions once after clock recovery.
+Event projection, recovery, and authenticated alert HTTP read checks passed.

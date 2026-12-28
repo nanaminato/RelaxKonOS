@@ -1,0 +1,16 @@
+PASS bash -n deployment/bootstrap/install-relaxkonos.sh
+PASS bash -n deployment/bootstrap/uninstall-relaxkonos.sh
+PASS bash -n deployment/linux/install-relaxkonos-services.sh
+PASS bash -n Tests/Deployment/linux_system_expiry_continuity.sh
+PASS bash -n Tests/Deployment/linux_system_stateless_acceptance.sh
+PASS bash -n Tests/Server/run-squid-systemd-linux.sh
+...
+----------------------------------------------------------------------
+Ran 3 tests in 2.406s
+
+OK
+........
+----------------------------------------------------------------------
+Ran 8 tests in 26.426s
+
+OK

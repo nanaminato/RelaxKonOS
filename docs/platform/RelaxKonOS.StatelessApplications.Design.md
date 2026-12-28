@@ -13,7 +13,7 @@
 | P1 公共边界 | `ObservationScope`、工作区控制权交接与旧控制端撤权、账号删除身份隔离、条件写入与修订冲突校验、桌面与 Android 跨端授权隔离 | 真实设备更换主机、撤权与重连的边界补验 |
 | P2 原生试点 | Git 工作树解析、Linux/Windows Nginx 原生配置图解析与限定字段（域名/回环端口/预授权主备 TLS 证书）条件写入与回滚、Linux/Windows SMB 原生共享观察、备注/只读/权限变更与移除 | Windows 新主进程复用旧 PID、Nginx 其他字段与外部监听、非空 SMB 归属清理与 Windows 共享移除 |
 | P3 其他原生资源 | Docker/Compose 受审变更与离线构建、Linux UFW 与 Windows 受限防火墙规则/默认策略跨端写入与断连恢复、Tailscale 原生读取与评审计划、Squid/FRPC 受限发布、PostgreSQL/MySQL 独立观察与授权目录、Linux 受管 PostgreSQL 双集群与 MySQL 8.4.13 的维护权限交接、MySQL 空目录初始化恢复与不确定派发保护 | Docker 联网构建与第三方卷插件、Windows 防火墙物理断网/全局策略与 UFW 启停、Tailscale 真实登录、MySQL 在宿主 AppArmor 限制下的初始化、数据库归属恢复与 Windows 个人版联调 |
-| P4 持续任务与恢复 | 7 类持续任务单执行者交接、独立服务停服执行（证书续期、订阅刷新、入站代理到期、PostgreSQL 备份、Guardian 负载与脚本、Docker/事件监测补报）、书签/订阅/Guardian/部署定义加密导出恢复与跨宿主转交 | 整机断电恢复、完整身份与台账同步回退后的撤销核查、其余监测源停服覆盖、订阅外业务域的实体移动端恢复 |
+| P4 持续任务与恢复 | 7 类持续任务单执行者交接、独立服务停服执行（证书续期、订阅刷新、入站代理到期、PostgreSQL 备份、Guardian 负载与脚本、Linux 系统版 Docker 服务停服监测与事件补报）、书签/订阅/Guardian/部署定义加密导出恢复与跨宿主转交 | 整机断电恢复、完整身份与台账同步回退后的撤销核查、Docker API、清单与其余监测源停服覆盖、订阅外业务域的实体移动端恢复 |
 | P5 卸载 | Linux/Windows 四种安装模式的保留与清空卸载协调、`check-data-purge` 只读预检、SMB/挂载命名空间/SQLite/JSON 台账/模块状态防漂移保护、独立 Guardian 保留与重装交接、书签与代理档案/订阅独立销毁 | 其余业务数据项独立销毁界面与多维合并执行、Windows 个人版整机与失败重试复验 |
 
 ## 1. 核心原则与状态分类
@@ -134,7 +134,7 @@ sequenceDiagram
 - **ProxyManager (Mihomo) & ProxyServer (sing-box)**：外部 Mihomo 仅有运行 YAML 与控制 API 时只展示运行态，禁止虚构订阅定义。已登记的订阅可[独立备份定义并重新绑定来源](../proxy/recovery.md#跨安装恢复订阅定义)，Linux 系统版支持[按 ID 授权的停用草稿更新](../proxy/recovery.md#linux-系统版定时更新草稿)。sing-box 的生产保护由独立到期服务、Helper 与卸载脚本承担；持续任务直接调用 [ProxyServerPublicationService](../../RelaxKonOS.Server/ProxyServer/ProxyServerPublicationService.cs) 核对授权有效期、凭据唯一性、值与入站范围，平台清空由 [ProxyPurgeEvidence](../../RelaxKonOS.Server/Stateless/ProxyPurgeEvidence.cs) 检查入站台账、预备文件与授权头。跨安装副本缺少授权头、携带外来授权头或实例 ID 不匹配时均拒绝读取、导出、签发、调度与重启；整套身份和授权记录同步回退仍无法识别。
 - **ApplicationDeployments**：普通镜像实例可凭[独立加密描述符](../applications/RelaxKonOS.BackupRecovery.Contract.md#独立部署描述符)恢复目录和修订。只接回原容器，核验完整 ID、规范名、修订标签和镜像 ID。发现进程、名称前缀或复制标签都不足以回滚或删除。[受管命名卷](../applications/RelaxKonOS.BackupRecovery.Contract.md#接回原容器挂载的命名卷)须由原容器独占并匹配密文中的卷身份摘要。[秘密版本](../applications/RelaxKonOS.BackupRecovery.Contract.md#接回保留的秘密版本)按独立保管的密文台账和活动容器只读挂载接回。定义文件不含秘密正文和卷内容。站点及受管模板仍须单独恢复。
 - **Browser** 的读取和管理逐次核对当前工作区角色。交接后，旧控制端可读取本用户的数据，不能再变更、备份或恢复。关闭历史后客户端停止上报，服务端拒绝新历史写入。独立加密备份仅含 HTTP(S) 书签，不导出或恢复历史、会话和 Cookie。见[宿主配置与恢复步骤](../applications/RelaxKonOS.Browser.md#独立书签恢复)。
-- **EventAlerts**：`EventAlertBoundary` 的 `CanProject` 已接入事件存储。空库持久化投影基线，早于基线或已有告警最新时间的信号仅进入时间线。Guardian 在 Core 停机时保存工作负载故障和恢复信号，Core 将来源游标、事件与告警变更放在同一个事务中，提交后才回传确认。Core 同时从证书续期尝试表补读停服期间的结果并按操作号和类型去重（宿主迁移 41 将达到上限的证据与尝试同时提交，清空评审要求已完成迁移，见[续期告警](../applications/RelaxKonOS.EventAlertCenter.md#82-证书)）。Linux 系统版 [Docker 状态采集](../applications/RelaxKonOS.EventAlertCenter.md#84-docker)按安装身份保存运行基线和状态，支持同次开机补报最近一次有完整时间证据的持续停机。应用部署与 Compose 采集器按原操作号和完成时间[补报保留的终态](../applications/RelaxKonOS.EventAlertCenter.md#81-应用部署)，已裁剪的操作无法重建。
+- **EventAlerts**：`EventAlertBoundary` 的 `CanProject` 已接入事件存储。空库持久化投影基线，早于基线或已有告警最新时间的信号仅进入时间线。Guardian 在 Core 停机时保存工作负载故障和恢复信号，Core 将来源游标、事件与告警变更放在同一个事务中，提交后才回传确认。Core 同时从证书续期尝试表补读停服期间的结果并按操作号和类型去重（宿主迁移 41 将达到上限的证据与尝试同时提交，清空评审要求已完成迁移，见[续期告警](../applications/RelaxKonOS.EventAlertCenter.md#82-证书)）。Linux 系统版 [Docker 状态采集](../applications/RelaxKonOS.EventAlertCenter.md#84-docker)按安装身份保存运行基线和状态，Core 停服期间由独立进程取得宿主锁后通过 Helper 被动采样，按同一检查点写入中断和恢复。Core 和 Helper 同时停服时仍支持同次开机补报最近一次有完整时间证据的持续停机。应用部署与 Compose 采集器按原操作号和完成时间[补报保留的终态](../applications/RelaxKonOS.EventAlertCenter.md#81-应用部署)，已裁剪的操作无法重建。
 
 ---
 

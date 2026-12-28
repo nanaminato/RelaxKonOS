@@ -1,0 +1,19 @@
+archive a10432867c9d650d489b1257a7c9cc16bfc2e90d106fcf34fa36c96e60917c2c 278814720
+bundle: OK
+PASS verified systemd runner
+PASS starting isolated docker check
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS private dockerd 29.8.2 pid=84 running
+PASS verified local running baseline with no initial incident
+PASS packaged standby running as uid 1101, second process refused, Core healthy
+PASS Core down, outage committed by standalone watch, activation socket stayed idle, sequence 1
+PASS standby restart during outage did not duplicate event
+PASS private dockerd 29.8.2 pid=233 running
+PASS new activation and two running samples resolved outage before Core restart, sequence 2
+PASS Core resumed, authenticated replay of one resolved incident 6e25ed93-179d-4a94-bbf8-21a51161883f
+PASS persisted Docker module disable blocked offline observation, no socket activation
+PASS systemd docker acceptance
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed
