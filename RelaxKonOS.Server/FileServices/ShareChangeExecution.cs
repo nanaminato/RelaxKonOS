@@ -90,7 +90,8 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
                     return (Results.Conflict(accepted.Preview), null);
                 var plan = accepted.Plan;
                 return (null, new Publication(plan.Intent.ShareRef, plan.Target, plan.Directory, plan.ExpectedAfterRevision,
-                    plan.Ownership, "share-patch", id => accepted.Publisher.PublishAsync(plan, id),
+                    plan.Ownership, plan.Samba?.Query.RemoveDefinition == true ? "share-remove-definition" : "share-patch",
+                    id => accepted.Publisher.PublishAsync(plan, id),
                     id => accepted.Publisher.VerifyAsync(plan, id), Samba: plan.Samba));
             }, ct);
     }
@@ -201,7 +202,11 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
                 var after = current.Items.SingleOrDefault(x => x.Resource.ProviderId == original.ProviderId &&
                     x.Resource.Value.Id == original.Value.Id);
                 var directory = await directories.ReadAsync(context.User, scope, original.Value.Path, ct);
-                var matches = (current.Summary.Outcome == ObservationOutcome.Complete ||
+                var removed = !compensated && plan.Samba?.Query.RemoveDefinition == true;
+                var matches = removed
+                    ? publishedRevision != null && current.Items.Count == 0 && directory == plan.Directory &&
+                      ShareReviewCoverage.CoversSambaDiskProperties(current.Summary)
+                    : (current.Summary.Outcome == ObservationOutcome.Complete ||
                         plan.Samba != null && publishedRevision != null && ShareReviewCoverage.CoversSambaDiskProperties(current.Summary))
                     && after != null && (plan.Samba == null ||
                         after.Resource.Value.Description == (compensated ? original.Value.Description :

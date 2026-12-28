@@ -3,7 +3,7 @@ using RelaxKonOS.Server.FileServices;
 
 internal static class SambaPublicationChecks
 {
-    private const string Main = "/etc/samba/main.conf";
+    private const string Main = "/etc/samba/smb.conf";
     private const string Target = "/etc/samba/child.conf";
     private const string Before = "[example]\r\npath=/srv/data\r\ncomment=before\r\n";
     private const string After = "[example]\r\npath=/srv/data\r\ncomment=after\r\n";
@@ -89,7 +89,7 @@ internal static class SambaPublicationChecks
             !RelaxKonOS.Protocol.FileServices.ShareReviewCoverage.CoversSambaDiskProperties(coverage with
                 { Sources = [coverage.Sources[0] with { Issues = [.. coverage.Sources[0].Issues, new("samba.disk", "unresolved", false)] }] }),
             "Only the effective access gap can be independent of a comment.");
-        var command = new SmbLinuxPatchCommand(new("disk-" + new string('B', 64), new string('C', 64), "new", null),
+        var command = new SmbLinuxPatchCommand(new("disk-" + new string('B', 64), new string('C', 64), "new", null, false),
             new(new string('D', 64), new string('E', 64), true, null, true));
         TestAssert.Assert(command.IsValid() && !(command with { Query = command.Query with { ReadOnly = false } }).IsValid()
             && !(command with { Evidence = command.Evidence with { CandidateValidated = false } }).IsValid(),
@@ -100,6 +100,25 @@ internal static class SambaPublicationChecks
             && !(command with { Evidence = granted.Evidence }).IsValid()
             && !(granted with { Query = granted.Query with { Description = "mixed" } }).IsValid(),
             "Access grants must bind exactly one read-only change.");
+        var removal = granted with { Query = granted.Query with { ReadOnly = null, RemoveDefinition = true } };
+        TestAssert.Assert(removal.IsValid() &&
+            !(removal with { Evidence = command.Evidence }).IsValid() &&
+            !(removal with { Evidence = granted.Evidence with { ReloadRequired = false } }).IsValid() &&
+            !(removal with { Query = removal.Query with { ReadOnly = true } }).IsValid() &&
+            !(removal with { Query = removal.Query with { Description = "extra" } }).IsValid(),
+            "Definition removal requires a separate, authorized, running-service command.");
+        var fixture = new Fixture { Child = "# keep\r\n" + Before + "\n; tail\n" };
+        SambaCandidateTree? Remove() => SambaCandidateTree.Plan(fixture.Capture(), fixture.Entry, "example",
+            null, null, default, removeDefinition: true);
+        var removed = Remove();
+        TestAssert.Assert(removed != null && removed.Candidate.Sections.Count == 0 &&
+            Encoding.UTF8.GetString(removed.Patch.Candidate.Span) == "# keep\r\n\n; tail\n" &&
+            removed.ValidationView(Guid.NewGuid(), default) != null, "Removal changed trivia or lost validation.");
+        fixture.Child += "[second]\npath=/srv/second\n";
+        TestAssert.Assert(Remove() == null, "Mixed include accepted for removal.");
+        fixture.Child = Before;
+        fixture.MainText += "guest ok = yes\n";
+        TestAssert.Assert(Remove() == null, "Trailing assignment could change scope on removal.");
         var revoked = new Fixture();
         revoked.Switching = () => revoked.Authorized = false;
         TestAssert.Assert(await revoked.Apply() == SambaPatchOutcome.Conflict && revoked.Writes == 0,

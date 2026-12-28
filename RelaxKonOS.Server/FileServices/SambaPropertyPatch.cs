@@ -9,6 +9,38 @@ internal sealed record SambaPropertyPatch(int Expansion, string GraphRevision, s
 {
     private static readonly UTF8Encoding Strict = new(false, true);
 
+    // Only a standalone external include. Preserve every comment, blank line and UTF-8 signature.
+    internal static SambaPropertyPatch? Remove(SambaSourceGraph graph, string section, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (graph.Gaps.Count != 0 || graph.Sections is not [var name] || name != section ||
+            graph.Files is not [{ Location: "/etc/samba/smb.conf" } entry,
+                { Parent: 0, Dedicated: false, InitialSection: "global" } target] ||
+            entry.Document.Lines.LastOrDefault(l => l.Kind != SambaLineKind.Trivia) != target.Include ||
+            new SambaFields(graph).Ownership(section) != RelaxKonOS.Protocol.FileServices.ShareOwnershipEvidence.NoRecord)
+            return null;
+        var original = target.Document.Original.Span;
+        using var output = new MemoryStream();
+        if (original.StartsWith(Encoding.UTF8.Preamble)) output.Write(Encoding.UTF8.Preamble);
+        var seen = false;
+        foreach (var line in target.Document.Lines)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (line.Continued) return null;
+            switch (line.Kind)
+            {
+                case SambaLineKind.Trivia: output.Write(original[line.Start..line.End]); break;
+                case SambaLineKind.Section when !seen && line.Value == section: seen = true; break;
+                case SambaLineKind.Assignment when seen: break;
+                default: return null;
+            }
+        }
+        if (!seen) return null;
+        var candidate = output.ToArray();
+        return new(1, graph.Revision(), Convert.ToHexString(SHA256.HashData(original)),
+            Convert.ToHexString(SHA256.HashData(candidate)), candidate);
+    }
+
     internal static SambaPropertyPatch? Plan(SambaSourceGraph graph, string expectedRevision,
         string section, string? description, bool? readOnly, CancellationToken ct)
     {

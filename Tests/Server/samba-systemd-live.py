@@ -63,7 +63,7 @@ def preview(label):
         denied = api(route+'shares/preview', dict(change, patch=dict(readOnly=False)))
         assert 'coverage_incomplete' in denied['blockers']
         denied = api(route+'shares/preview', {**{k:v for k,v in change.items() if k != 'patch'}, 'kind':'removeDefinition'})
-        assert 'creation_continuity_unverified' in denied['blockers']
+        assert 'removal_authorization_required' in denied['blockers']
     return dict(operationId=str(uuid.uuid4()), reviewId=review['reviewId'], intent=change)
 
 
@@ -304,3 +304,105 @@ if Path('/opt/nginx-clients').is_dir():
     visible('Original remark')
     verify_handoff('new platform')
     check('fresh Core data and signing identity, old login, operation and share reference rejected, new review verified')
+
+# Remove only this boot's exact external definition, never the directory or its contents.
+remove_policy = Path('/etc/samba/relaxkonos-remove.json')
+assert api(route+'capabilities')['shareRemovalSupported']
+assert not remove_policy.exists()
+expected_files = {p.name: (p.stat().st_ino, p.read_bytes()) for p in probe.parent.iterdir()}
+
+
+def approve_removal():
+    approval = dict(Share='Documents', Path='/srv/fixture', User='rktest', EntrySha256=digest(entry),
+                    DefinitionSha256=digest(original), Revision=shares()['revision'])
+    remove_policy.write_text(json.dumps(approval))
+    remove_policy.chmod(0o600)
+
+
+def removal(allowed):
+    resource = shares()
+    action, = [a for a in resource['actions'] if a['action'] == 'remove']
+    intent = dict(kind='removeDefinition', shareRef=resource['resourceKey'], expectedRevision=resource['revision'])
+    review = api(route+'shares/preview', intent)
+    assert review['directoryPreserved'] and review['accessMayChange'] and review['reloadRequired']
+    difference, = review['differences']
+    assert difference['before'] == 'Documents' and difference.get('after') is None
+    if allowed:
+        assert action['availability'] == 'requiresConfirmation' and action['reasonCode'] == 'removal_review_required'
+        assert not review['blockers'] and review['apply']['availability'] == 'requiresConfirmation', review['blockers']
+    else:
+        assert action['availability'] != 'requiresConfirmation'
+        assert 'removal_authorization_required' in review['blockers'] and review['apply']['availability'] == 'denied'
+    request = dict(operationId=str(uuid.uuid4()), reviewId=review['reviewId'], intent=intent)
+    if not allowed:
+        api(route+'shares/apply', request, 409)
+    return request
+
+
+removal(False)
+approve_removal()
+remove_policy.chmod(0o644)
+removal(False)
+remove_policy.chmod(0o600)
+revoked = removal(True)
+remove_policy.unlink()
+api(route+'shares/apply', revoked, 409)
+approve_removal()
+replaced = removal(True)
+duplicate = source.with_suffix('.new')
+duplicate.write_bytes(original)
+duplicate.chmod(0o640)
+os.replace(duplicate, source)
+api(route+'shares/apply', replaced, 409)
+removal(False)
+assert source.read_bytes() == original
+transfer()
+check('removal denied for absent, public, revoked and byte-identical replaced definitions')
+
+if not drop.exists():
+    drop.write_text('[Service]\nExecReload=/usr/bin/grep -q "comment = Original remark" /etc/samba/fixture.conf\n')
+    subprocess.run(['systemctl', 'daemon-reload'], check=True)
+approve_removal()
+refused = removal(True)
+failed = api(route+'shares/apply', refused)
+assert failed['stage'] == 'compensated' and failed['verificationState'] == 'verified', failed
+assert failed['auditState'] == 'recorded' and failed['nativeCommitted']
+assert source.read_bytes() == original and main.read_bytes() == entry
+assert api(route+'shares/apply', refused) == failed
+removal(False)
+visible('Original remark')
+transfer()
+check('removal reload refused, original definition and SMB3 read restored, spent authorization denied')
+
+drop.unlink()
+subprocess.run(['systemctl', 'daemon-reload'], check=True)
+approve_removal()
+request = removal(True)
+api(route+'shares/apply', dict(request, reviewId='sr_'+'0'*43), 409)
+result = api(route+'shares/apply', request)
+assert result['stage'] == 'verified' and result['verificationState'] == 'verified', result
+assert result['nativeCommitted'] and result['ledgerState'] == 'notRequired' and result['auditState'] == 'recorded'
+assert api(route+'shares')['items'] == []
+assert source.read_bytes() == b'# external definition\n' and main.read_bytes() == entry
+assert source.stat().st_mode & 0o777 == 0o640 and source.stat().st_uid == source.stat().st_gid == 0
+assert not list(source.parent.glob('.rk-samba-*'))
+assert subprocess.check_output(['systemctl','show','-p','MainPID','--value','smbd.service'],text=True).strip() == pid
+for _ in range(15):
+    unavailable = subprocess.run(['smbclient','//127.0.0.1/Documents','-m','SMB3','--option=client min protocol=SMB3',
+                                  '-A','/opt/private.auth','-c','ls'], capture_output=True, timeout=10)
+    if unavailable.returncode != 0 and b'NT_STATUS_BAD_NETWORK_NAME' in unavailable.stdout + unavailable.stderr:
+        break
+    time.sleep(.2)
+else:
+    raise AssertionError('Expected explicit missing SMB3 share')
+assert probe.parent.stat().st_ino == directory.st_ino
+assert {p.name: (p.stat().st_ino, p.read_bytes()) for p in probe.parent.iterdir()} == expected_files
+check('authorized removal '+request['operationId']+' same smbd '+pid+', SMB3 BAD_NETWORK_NAME, data and comments preserved')
+removed_inode = source.stat().st_ino
+remove_policy.unlink()
+stop()
+processes = start()
+assert api(route+'operations/'+request['operationId']) == result
+assert api(route+'shares/apply', request) == result and api(route+'shares')['items'] == []
+assert source.stat().st_ino == removed_inode
+check('restarted Core and Helper, absent definition and idempotent removal receipt')

@@ -356,11 +356,13 @@ public sealed record SmbWindowsItem(FileServices.FileShareDto Share, SmbDaclStat
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record SmbLinuxPatchQuery(string TargetId, string ExpectedRevision, string? Description, bool? ReadOnly)
+public sealed record SmbLinuxPatchQuery(string TargetId, string ExpectedRevision, string? Description, bool? ReadOnly,
+    [property: JsonRequired] bool RemoveDefinition)
 {
     public bool IsValid() => TargetId is { Length: 69 } && TargetId.StartsWith("disk-", StringComparison.Ordinal)
         && TargetId[5..].All(Uri.IsHexDigit) && ExpectedRevision is { Length: 64 } && ExpectedRevision.All(Uri.IsHexDigit)
-        && (Description != null || ReadOnly != null) && (Description == null ||
+        && (RemoveDefinition ? Description == null && ReadOnly == null : Description != null || ReadOnly != null)
+        && (Description == null ||
             Description.Length <= 255 && !Description.Any(char.IsControl));
 }
 
@@ -372,7 +374,7 @@ public sealed record SmbLinuxPatchCommand(SmbLinuxPatchQuery Query, SmbLinuxPatc
 {
     public bool IsValid() => Query is not null && Query.IsValid()
         && (Query is { Description.Length: > 0, ReadOnly: null } && Evidence is { AccessPolicyRevision: null }
-            || Query is { Description: null, ReadOnly: not null }
+            || Query is { Description: null, ReadOnly: not null } or { RemoveDefinition: true }
                 && Evidence is { ReloadRequired: true } && Evidence.AccessPolicyRevision is { Length: 64 } revision && revision.All(Uri.IsHexDigit))
         && Evidence is { BeforeHash.Length: 64, AfterHash.Length: 64, ReloadRequired: not null, Blocker: null, CandidateValidated: true }
         && Evidence.BeforeHash != Evidence.AfterHash && Evidence.BeforeHash.All(Uri.IsHexDigit) && Evidence.AfterHash.All(Uri.IsHexDigit);
@@ -695,7 +697,8 @@ public sealed record PrivilegedOperationResult(
     [property: JsonPropertyName("frpcPublicationReceipt")] FrpcServicePublicationReceipt? FrpcPublicationReceipt = null,
     [property: JsonPropertyName("dockerDaemon")] DockerDaemonObservation? DockerDaemon = null,
     [property: JsonPropertyName("dockerProxyState")] DockerProxyObservation? DockerProxyState = null,
-    [property: JsonPropertyName("dockerAvailability")] DockerServiceSample? DockerAvailability = null);
+    [property: JsonPropertyName("dockerAvailability")] DockerServiceSample? DockerAvailability = null,
+    [property: JsonPropertyName("smbLinuxRevision")] string? SmbLinuxRevision = null);
 
 /// <summary>Root-owned terminal evidence for a fixed Nginx reload.</summary>
 public sealed record NginxNativeReloadReceipt(Guid OperationId, [property: JsonRequired] bool Succeeded);

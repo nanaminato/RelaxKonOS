@@ -15,16 +15,18 @@ internal sealed class SambaPatchPublisher(IPrivilegedOperationTransport transpor
         DirectorySecurityEvidence directory, SmbLinuxPatchEvidence? candidate, SmbWindowsRemarkEvidence? remark, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        var patch = intent.Patch;
+        var remove = intent.Kind == ShareChangeKind.RemoveDefinition;
         if (candidate == null || remark != null || directory.Unix == null || directory.Windows != null ||
-            intent.Kind != ShareChangeKind.Patch || intent.Patch is not { } patch ||
+            !intent.ValidShape() || !remove && intent.Kind != ShareChangeKind.Patch ||
             target.Resource.ProviderId != ProviderId || target.Ownership != ShareOwnershipEvidence.NoRecord ||
             target.Resource.Value.Managed || target.Resource.Value.Drifted || target.Resource.Revision != intent.ExpectedRevision ||
-            intent.ExpectedRevision == null || patch.Description != null && target.Resource.Value.Description == null ||
-            patch.ReadOnly != null && (target.Resource.Value.DiskFlags is not
+            intent.ExpectedRevision == null || patch?.Description != null && target.Resource.Value.Description == null ||
+            patch?.ReadOnly != null && (target.Resource.Value.DiskFlags is not
                 { ReadOnly: not null, Available: true, GuestAllowed: false } flags || flags.ReadOnly == patch.ReadOnly))
             return Task.FromResult<SharePatchPlan?>(null);
         var command = new SmbLinuxPatchCommand(
-            new(target.Resource.Value.Id, intent.ExpectedRevision, patch.Description, patch.ReadOnly), candidate);
+            new(target.Resource.Value.Id, intent.ExpectedRevision, patch?.Description, patch?.ReadOnly, remove), candidate);
         return Task.FromResult(command.IsValid() ? new SharePatchPlan(intent, target, directory,
             candidate.AfterHash!, candidate.BeforeHash!, Samba: command) : null);
     }
@@ -43,6 +45,15 @@ internal sealed class SambaPatchPublisher(IPrivilegedOperationTransport transpor
         if (receipt.Outcome == SambaPatchOutcome.Rejected) return new(ShareWriteOutcome.Rejected);
         if (receipt.PublishedRevision is not { Length: 64 } revision || !revision.All(Uri.IsHexDigit)
             || revision == command.Query.ExpectedRevision) return new(ShareWriteOutcome.Unknown);
+        if (command.Query.RemoveDefinition && receipt.Outcome == SambaPatchOutcome.Reloaded)
+        {
+            // Empty listings have no per-resource revision. Independently read the full graph
+            // and compare it with the actual post-exchange inode recorded by the transaction.
+            var check = await transport.ExecuteAsync(new(PrivilegedOperationKind.SmbObserveLinuxShares,
+                OperationId: Guid.NewGuid()), CancellationToken.None);
+            if (!check.Success || check.SmbLinuxRevision != revision)
+                return new(ShareWriteOutcome.CommittedUnverified, revision);
+        }
         return receipt.Outcome switch
         {
             SambaPatchOutcome.ConfigurationOnly when command.Evidence.ReloadRequired == false =>

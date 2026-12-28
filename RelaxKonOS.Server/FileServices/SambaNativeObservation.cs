@@ -11,12 +11,6 @@ internal static class SambaNativeObservation
 {
     private const string Source = "samba.disk";
 
-    internal static async Task<Observation<FileShareItem>> ReadAsync(CancellationToken ct)
-    {
-        var snapshot = await CaptureAsync(ct);
-        return snapshot is { } current ? Project(current.Graph, ct, current.Entry) : ShareObservations.Missing(Source);
-    }
-
     internal static async Task<SmbLinuxPatchEvidence> PreviewAsync(SmbLinuxPatchQuery query, CancellationToken ct)
     {
         var snapshot = await CaptureAsync(ct);
@@ -35,7 +29,7 @@ internal static class SambaNativeObservation
             return new(null, null, null, "revision_changed");
         var item = Project(graph, ct, entry).Items.SingleOrDefault(x => x.Resource.Value.Id == query.TargetId);
         if (item == null) return new(null, null, null, "target_unavailable");
-        var tree = SambaCandidateTree.Plan(graph, entry, item.Resource.Value.Name, query.Description, query.ReadOnly, ct);
+        var tree = SambaCandidateTree.Plan(graph, entry, item.Resource.Value.Name, query.Description, query.ReadOnly, ct, query.RemoveDefinition);
         if (tree?.ValidationView(Guid.NewGuid(), ct) == null) return new(null, null, null, "patch_not_isolated");
         plan = tree;
         return new(tree.Patch.BeforeHash, tree.Patch.AfterHash, entry.Pid != 0, null);

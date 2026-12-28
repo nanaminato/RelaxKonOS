@@ -49,8 +49,8 @@ internal sealed partial class ShareChangeReview(ShareReadSession reads, IFileSer
         if (remove)
         {
             changes.Add(new("definition", share.Name, null));
-            // A ledger digest alone cannot establish continuity across a same-name recreation.
-            blockers.Add("creation_continuity_unverified");
+            // Linux can authorize an exact external config graph independently of ownership.
+            if (!linux) blockers.Add("creation_continuity_unverified");
         }
         else
         {
@@ -72,9 +72,9 @@ internal sealed partial class ShareChangeReview(ShareReadSession reads, IFileSer
         if (!await Current()) return Results.Forbid();
         if (directory == null) blockers.Add("directory_unverified");
         SmbLinuxPatchEvidence? evidence = null;
-        if (linux && !remove)
+        if (linux)
         {
-            var query = new SmbLinuxPatchQuery(share.Id, intent.ExpectedRevision, intent.Patch!.Description, intent.Patch.ReadOnly);
+            var query = new SmbLinuxPatchQuery(share.Id, intent.ExpectedRevision, intent.Patch?.Description, intent.Patch?.ReadOnly, remove);
             if (!query.IsValid()) return Results.BadRequest();
             var response = await helper.PreviewLinuxPatchAsync(query, Guid.NewGuid(), ct);
             if (!await Current()) return Results.Forbid();
@@ -89,10 +89,13 @@ internal sealed partial class ShareChangeReview(ShareReadSession reads, IFileSer
                 return Results.StatusCode(503);
         }
 
+        if (remove && linux && !(evidence is { CandidateValidated: true, ReloadRequired: true } &&
+                Hash(evidence.AccessPolicyRevision))) blockers.Add("removal_authorization_required");
+
         if (inventory.Summary.Outcome != ObservationOutcome.Complete &&
             !(linux && ShareReviewCoverage.CoversSambaDiskProperties(inventory.Summary) &&
                 (intent.Patch is { Description.Length: > 0, ReadOnly: null } ||
-                 intent.Patch is { Description: null, ReadOnly: not null } &&
+                 (remove || intent.Patch is { Description: null, ReadOnly: not null }) &&
                  evidence is { CandidateValidated: true } && Hash(evidence.AccessPolicyRevision))))
             blockers.Add("coverage_incomplete");
 
@@ -116,7 +119,7 @@ internal sealed partial class ShareChangeReview(ShareReadSession reads, IFileSer
 
         SharePatchPlan? plan = null;
         ISharePatchPublisher? publisher = null;
-        if (!remove)
+        if (!remove || linux)
         {
             WindowsSmbOwnershipRecord? ownership = null;
             if (share.Managed && item.Resource.ProviderId == "windows.netshare" &&

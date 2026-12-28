@@ -46,7 +46,7 @@ Samba 用户列表、启用/禁用和密码更新路由只在 Linux 进程映射
 
 输入校验拒绝控制字符、换行、`[global]`、`include`、`=`、路径分隔符、option 前缀和默认 Windows share。Helper 再次校验所有固定枚举、用户名、share、路径和 SID，且没有 command、shell、PowerShell、任意服务/包/路径/SID 或通用配置写入字段。
 
-Linux 已撤销私有共享列表创建指令。读取旧配置不会触发写入。Linux 系统版接入外部静态共享的非空备注替换和单独授权的只读切换。仅当 samba.disk 读取成功且唯一缺口为 effective_access_unverified 时允许在部分列表上评审。Helper 重新生成和验证候选，核对来源图，使用 renameat2 的 RENAME_EXCHANGE 交换并验证新旧文件，无法证明旧文件匹配时保留现场。Core 独立核对实际写后修订、目录、备注和磁盘标志。未授权其他字段或移除。Windows 每次写前读取实际对象与完整描述符摘要。旧的简化指纹、待核对记录或外部改动会阻止覆盖。写后回执须与独立读取一致，删除后不按名称重建。两者均将端口冲突、TOCTOU、Helper/pipe 认证失败、JWT jti/target/capability/TTL 不匹配和回滚失败映射为稳定 problem code。
+Linux 已撤销私有共享列表创建指令。读取旧配置不会触发写入。Linux 系统版接入外部静态共享的非空备注替换、单独授权的只读切换和[独立授权的定义移除](RelaxKonOS.FileServices.Smb.Administrator.md#单独授权移除-samba-共享定义)。私有 Helper 查询必须显式指定 RemoveDefinition，移除与属性修改互斥。移除后即使列表为空，也要用新一次原生读取的 smbLinuxRevision 核对落盘文件、服务和配置图修订。审计动作为 share-remove-definition。Helper 与 Server 需同步升级。仅当 samba.disk 读取成功且唯一缺口为 effective_access_unverified 时允许在部分列表上评审。Helper 重新生成和验证候选，核对来源图，使用 renameat2 的 RENAME_EXCHANGE 交换并验证新旧文件，无法证明旧文件匹配时保留现场。Core 独立核对实际写后修订、目录、备注和磁盘标志。其他字段不开放。移除后仍保留配置文件，不能从列表为空推断所有连接已断开。Windows 每次写前读取实际对象与完整描述符摘要。旧的简化指纹、待核对记录或外部改动会阻止覆盖。写后回执须与独立读取一致，删除后不按名称重建。两者均将端口冲突、TOCTOU、Helper/pipe 认证失败、JWT jti/target/capability/TTL 不匹配和回滚失败映射为稳定 problem code。
 
 ## 受控集成测试
 

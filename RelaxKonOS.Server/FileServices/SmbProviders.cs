@@ -27,7 +27,7 @@ public sealed class LinuxSambaFileServiceProvider(ISambaPlatformAdapter platform
             ConfigurationValidationSupported: supported,
             SharePermissionReadSupported: supported,
             SharePermissionChangeSupported: false,
-            ShareRemovalSupported: false,
+            ShareRemovalSupported: supported,
             ServiceControlSupported: supported,
             ProblemCode: status.HealthProblemCode);
     }

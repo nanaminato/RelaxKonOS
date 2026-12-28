@@ -200,7 +200,7 @@ internal static class SmbNativeSamples
             SambaCandidateTree.Plan(full, entry with { Configuration = "/etc/samba/other.conf" },
                 "External", "new", null, default) == null, "Isolated entry lost a nested include or rewrote live bytes.");
         var resource = SambaNativeObservation.Project(full, default, entry).Items[0].Resource;
-        var query = new SmbLinuxPatchQuery(resource.Value.Id, resource.Revision!, "new", null);
+        var query = new SmbLinuxPatchQuery(resource.Value.Id, resource.Revision!, "new", null, false);
         var proof = SambaNativeObservation.Preview(full, entry, query, default);
         var prepared = SambaNativeObservation.Prepare(full, entry, query, default, out var publication);
         var changed = full.Files.ToArray();

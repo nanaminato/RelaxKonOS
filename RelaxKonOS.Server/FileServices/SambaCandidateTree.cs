@@ -20,7 +20,7 @@ internal sealed class SambaCandidateTree
     }
 
     internal static SambaCandidateTree? Plan(SambaSourceGraph original, SambaServiceEntry service,
-        string section, string? description, bool? readOnly, CancellationToken ct)
+        string section, string? description, bool? readOnly, CancellationToken ct, bool removeDefinition = false)
     {
         ct.ThrowIfCancellationRequested();
         if (original.Gaps.Count != 0 || original.Files.Count == 0 ||
@@ -29,7 +29,9 @@ internal sealed class SambaCandidateTree
             original.Files.DistinctBy(f => f.Input.Identity, StringComparer.Ordinal).Count() != original.Files.Count ||
             original.Files.DistinctBy(f => f.Location, StringComparer.Ordinal).Count() != original.Files.Count)
             return null;
-        var patch = SambaPropertyPatch.Plan(original, original.Revision(), section, description, readOnly, ct);
+        var patch = removeDefinition
+            ? description == null && readOnly == null ? SambaPropertyPatch.Remove(original, section, ct) : null
+            : SambaPropertyPatch.Plan(original, original.Revision(), section, description, readOnly, ct);
         if (patch == null) return null;
 
         // Re-expand the main entry from captured bytes only. Do not consult live includes.
@@ -37,6 +39,13 @@ internal sealed class SambaCandidateTree
         var target = original.Files[patch.Expansion];
         inputs[target.Location] = target.Input with { Bytes = patch.Candidate, Revision = patch.AfterHash };
         var candidate = SambaSourceGraph.Read(new Snapshot(inputs), service.Configuration, ct);
+        if (removeDefinition)
+        {
+            if (candidate.Gaps.Count != 0 || candidate.Sections.Count != 0 || candidate.Files.Count != 2 ||
+                !candidate.Assignments.SequenceEqual(original.Assignments.Where(x => x.Expansion == 0)) ||
+                candidate.Files[1].Document.Lines.Any(l => l.Kind != SambaLineKind.Trivia)) return null;
+            return new(patch, candidate, original, service);
+        }
         if (!SameStructure(original, candidate)) return null;
         var fields = new SambaFields(candidate);
         if (description != null && fields.Get(section, SambaField.Comment).Resolved?.Line.Value != description ||
