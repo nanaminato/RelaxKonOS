@@ -491,6 +491,19 @@ function Assert-GuardianPendingRefusal {
         $intent -cnotmatch '^[A-F0-9]{64}$' -or $generation -notmatch '^[1-9][0-9]*$') { throw 'Unexpected launch.' }
     $child = Get-Process -Id ([int]$childId)
     if ($child.Path -ne $job.executablePath) { throw 'Unexpected workload.' }
+    $check = Join-Path $program ('guardian-service\' + (Read-Record).version + '\RelaxKonOS.Guardian.Agent.exe')
+    $directory = Join-Path $data 'guardian'
+    $verified = & $check '--check-uninstall' 'keep' $directory
+    if ($LASTEXITCODE -ne 0 -or $verified -cne 'guardian-uninstall-ok') { throw 'Live journal rejected.' }
+    $snapshot = Join-Path $directory 'workloads.json'
+    $saved = [IO.File]::ReadAllBytes($snapshot)
+    try {
+        [IO.File]::WriteAllText($snapshot,'[]')
+        Assert-Blocked @{} '*Guardian workload or script journal*'
+        Assert-Blocked @{KeepGuardian=$true} '*Guardian workload or script journal*'
+    } finally { [IO.File]::WriteAllBytes($snapshot,$saved) }
+    if ($child.HasExited -or $core.HasExited) { throw 'Guardian preflight stopped the workload or Core.' }
+    Write-Output 'PASS Windows system validated live Guardian and rejected both uninstall choices with hidden workload'
     $null = Invoke-GuardianCheck @{command='stop';workloadId=$id}
     if (!$child.WaitForExit(10000) -or (Read-GuardianScalar $journal 'SELECT count(*) FROM runs') -ne 0) {
         throw 'Expected an empty journal and verified child exit.'

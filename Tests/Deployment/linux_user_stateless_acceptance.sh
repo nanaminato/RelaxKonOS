@@ -253,6 +253,29 @@ request("upsert",definition=dict(id="clock",name="Clock",arguments=[str(runner)]
 request("start",workloadId="clock")
 wait_for(lambda: heartbeat.exists() and heartbeat.stat().st_size)
 blocked()
+snapshot = independent/"state/workloads.json"
+saved = snapshot.read_bytes()
+try:
+    snapshot.write_bytes(b"[]")
+    blocked()
+    blocked("--keep-guardian")
+    changed = json.loads(saved)
+    next(d for d in changed if d["id"] == "clock")["name"] = "changed"
+    snapshot.write_text(json.dumps(changed))
+    blocked("--keep-guardian")
+finally:
+    snapshot.write_bytes(saved)
+import sqlite3
+claim = str(uuid.uuid4())
+with sqlite3.connect(independent/"state/script-claims.db") as db:
+    assert db.execute("INSERT INTO claims SELECT ?,zeroblob(32),executor,'claimed' FROM queue", (claim,)).rowcount == 1
+try:
+    blocked("--keep-guardian")
+finally:
+    with db:
+        assert db.execute("DELETE FROM claims WHERE id=? AND state='claimed'", (claim,)).rowcount == 1
+    db.close()
+print("PASS Guardian blocked hidden and changed live workload and unpublished script claim before stopping services")
 def detach():
     key = (independent/"ipc.secret").read_bytes()
     initial = json.loads((state/"install-state.json").read_text())["installationId"]

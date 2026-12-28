@@ -1013,6 +1013,21 @@ request('upsert', definition=dict(id='clock', name='Clock', arguments=[str(runne
 request('start', workloadId='clock')
 check_beats()
 remove(expect=66)
+snapshot = guardian/'workloads.json'
+saved = snapshot.read_bytes()
+try:
+    snapshot.write_bytes(b'[]')
+    remove(expect=66)
+    remove('--keep-guardian', expect=66)
+    changed = json.loads(saved)
+    next(d for d in changed if d['id'] == 'clock')['name'] = 'changed'
+    snapshot.write_text(json.dumps(changed))
+    remove('--keep-guardian', expect=66)
+finally:
+    snapshot.write_bytes(saved)
+assert pid('server') == core and not marker.exists()
+check_beats()
+print('PASS Guardian blocked hidden and changed live workload before stopping services')
 remove('--keep-guardian', '--remove-components', 'frp', expect=66)
 assert pid('server') == core and not marker.exists()
 print('PASS dependent workload, implicit stop and mixed removal blocked before service stop')
