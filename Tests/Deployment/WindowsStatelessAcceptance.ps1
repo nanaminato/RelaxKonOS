@@ -9,6 +9,7 @@ param(
     [switch] $ExerciseGuardianPending,
     [switch] $ExerciseGuardianHandoff,
     [switch] $ExerciseLatePurgeRefusal,
+    [switch] $ExerciseSqlitePurgeOnly,
     [switch] $ConfirmMachineChanges
 )
 $ErrorActionPreference = 'Stop'
@@ -17,6 +18,10 @@ if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows 
 $personal = $Mode -eq 'windowsUser'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $admin = ([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if ($ExerciseSqlitePurgeOnly -and ($ExerciseGuardianHandoff -or $GuardianTreeSha256 -or $ExerciseGuardianPending -or
+    $ExerciseLatePurgeRefusal -or $ExerciseCleanupRetry -or $ExerciseBusinessDataRetention -or $ExpiryFixtureSha256)) {
+    throw 'Run the SQLite purge case separately.'
+}
 if ($ExerciseGuardianHandoff -and ($GuardianTreeSha256 -or $ExerciseGuardianPending)) {
     throw 'Run live handoff separately from controller recovery.'
 }
@@ -906,7 +911,61 @@ function Test-LiveGuardianHandoff {
     }
     Write-Output "PASS handoff child retired and journal empty $runIdentity"
 }
-function Assert-LatePurgeRefusal([ValidateSet('operation','directory','content')][string] $LateChangeKind) {
+# Pin the stopped SQLite files against replacement during the update. Keep
+# the connection until the receipt arrives so closing it cannot unlink the WAL.
+function Set-LateSqliteChange([hashtable] $Fixture) {
+    $path = $Fixture.Path
+    $files = [Collections.Generic.List[IO.FileStream]]::new()
+    try {
+        $names = @($path)
+        if (Test-Path -LiteralPath "${path}-wal") { $names += "${path}-wal","${path}-shm" }
+        foreach ($name in $names) {
+            if ((Get-Item -LiteralPath $name).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw 'Unexpected SQLite fixture link.'
+            }
+            $files.Add([IO.File]::Open($name, 'Open', 'Read', 'ReadWrite'))
+        }
+        $lengths = @($files | ForEach-Object { $_.Length })
+        if (($files.Count -gt 1 -and $lengths[1] -ne 0) -or (Test-Path -LiteralPath "${path}-journal")) { throw 'Expected a clean checkpoint.' }
+        $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($files[0]))
+        $Fixture.Database.Open()
+        $sql = $Fixture.Database.CreateCommand()
+        $sql.CommandText = 'PRAGMA journal_mode'
+        $Fixture.Mode = $sql.ExecuteScalar()
+        if (($Fixture.Mode -eq 'delete' -and $files.Count -ne 1) -or
+            ($Fixture.Mode -eq 'wal' -and $files.Count -ne 3) -or $Fixture.Mode -notin 'delete','wal') {
+            throw 'Unexpected SQLite journal layout.'
+        }
+        $sql.CommandText = 'PRAGMA user_version'
+        $Fixture.Version = [int]$sql.ExecuteScalar()
+        $sql.CommandText = 'PRAGMA user_version=' + ($Fixture.Version -bxor 1)
+        [void]$sql.ExecuteNonQuery()
+        if ($Fixture.Mode -eq 'wal') {
+            $sql.CommandText = 'PRAGMA wal_checkpoint(TRUNCATE)'
+            if ($sql.ExecuteScalar() -ne 0) { throw 'Cannot checkpoint SQLite fixture.' }
+        } else {
+            $Fixture.Database.Close()
+            if ((Test-Path -LiteralPath "${path}-wal") -or (Test-Path -LiteralPath "${path}-shm")) {
+                throw 'Unexpected SQLite sidecar.'
+            }
+        }
+        $files[0].Position = 0
+        if ($hash -ceq [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($files[0])) -or
+            ($lengths -join ',') -cne (($files | ForEach-Object { $_.Length }) -join ',') -or
+            (Test-Path -LiteralPath "${path}-journal")) { throw 'Expected only an in-place SQLite change.' }
+        $Fixture.Changed = $true
+    } finally { foreach ($file in $files) { $file.Dispose() } }
+}
+function Assert-LatePurgeRefusal([ValidateSet('operation','directory','content','sqlite')][string] $LateChangeKind) {
+    if ($LateChangeKind -eq 'sqlite') {
+        Import-AcceptanceSqlite
+        $sqlitePath = Join-Path $data 'server\relaxkonos.db'
+        $sqliteFixture = @{
+            Path = $sqlitePath
+            Database = [Microsoft.Data.Sqlite.SqliteConnection]::new("Data Source=$sqlitePath;Mode=ReadWrite;Pooling=False")
+            Changed = $false
+        }
+    }
     $lateLedger = Join-Path $data 'server\module-management\state.json'
     $observedLedgerHashes = [Collections.Generic.List[string]]::new()
     $materials = Join-Path $data 'server\managed-certificates'
@@ -919,6 +978,7 @@ function Assert-LatePurgeRefusal([ValidateSet('operation','directory','content')
     if (Test-Path -LiteralPath $pending) { throw 'Expected empty module startup state.' }
     $seen = [Collections.Generic.List[string]]::new()
     # Inject only after programs have been removed, before the final data approval.
+    # Breakpoint actions can swallow exceptions. Surface failures to the caller.
     $pause = Set-PSBreakpoint -Script $uninstall -Command Write-InstallationFile -Action {
         if (-not [IO.Directory]::Exists($program) -and -not [IO.File]::Exists($pending)) {
             if ($LateChangeKind -eq 'directory') {
@@ -934,6 +994,11 @@ function Assert-LatePurgeRefusal([ValidateSet('operation','directory','content')
                     $observedLedgerHashes.Add((Get-FileHash -LiteralPath $lateLedger).Hash)
                     [IO.File]::AppendAllText($lateLedger, ' ')
                 }
+            } elseif ($LateChangeKind -eq 'sqlite') {
+                if (!$sqliteFixture.Changed -and !$sqliteFixture.Failure) {
+                    try { Set-LateSqliteChange $sqliteFixture }
+                    catch { $sqliteFixture.Failure = $_ }
+                }
             } else { [IO.File]::WriteAllText($pending,'late-transaction') }
         }
     }
@@ -945,7 +1010,14 @@ function Assert-LatePurgeRefusal([ValidateSet('operation','directory','content')
         throw 'Changed stopped state did not block purge.'
     } catch {
         if ($_.Exception.Message -ne 'Platform purge safety changed.') { throw }
-    } finally { Remove-PSBreakpoint $pause }
+    } finally {
+        Remove-PSBreakpoint $pause
+        if ($LateChangeKind -eq 'sqlite') {
+            $sqliteFixture.Database.Dispose()
+            if ($sqliteFixture.Failure) { throw $sqliteFixture.Failure }
+            if (!$sqliteFixture.Changed) { throw 'SQLite fixture did not run.' }
+        }
+    }
     if ($seen.Count -ne 1) { throw 'Missing late refusal receipt.' }
     $receipt = $seen[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
     $expectedCode = if ($personal) { 'uninstall.user_purge_drift' } else { 'uninstall.system_purge_drift' }
@@ -971,6 +1043,20 @@ function Assert-LatePurgeRefusal([ValidateSet('operation','directory','content')
             }
             $stream.SetLength($bytes.Length)
         } finally { $stream.Dispose() }
+    } elseif ($LateChangeKind -eq 'sqlite') {
+        if (!$sqliteFixture.Changed -or (Test-Path -LiteralPath $pending)) { throw 'Missing SQLite change.' }
+        $connection = [Microsoft.Data.Sqlite.SqliteConnection]::new("Data Source=$sqlitePath;Mode=ReadWrite;Pooling=False")
+        try {
+            $connection.Open()
+            $sql = $connection.CreateCommand()
+            $sql.CommandText = 'PRAGMA quick_check'
+            if ($sql.ExecuteScalar() -cne 'ok') { throw 'Retained database damaged.' }
+            $sql.CommandText = 'PRAGMA user_version'
+            if ($sql.ExecuteScalar() -ne ($sqliteFixture.Version -bxor 1)) { throw 'Missing retained metadata.' }
+            $sql.CommandText = 'PRAGMA user_version=' + $sqliteFixture.Version
+            [void]$sql.ExecuteNonQuery()
+        } finally { $connection.Dispose() }
+        Write-Output "PASS in-place SQLite metadata retained, quick_check ok, journal $($sqliteFixture.Mode)"
     } else {
         if ([IO.File]::ReadAllText($pending) -cne 'late-transaction') { throw 'Lost pending transaction.' }
         [IO.File]::Delete($pending)
@@ -989,6 +1075,16 @@ function Assert-Removed {
 }
 Install-Candidate
 $original = Read-Identity
+if ($ExerciseSqlitePurgeOnly) {
+    [IO.File]::WriteAllText($marker,'retained')
+    Assert-LatePurgeRefusal sqlite
+    & $uninstall @options -ExpectedInstallationId $original[0] -RemoveData -ConfirmRemoveData
+    Assert-Removed
+    if (Test-Path -LiteralPath $data) { throw 'SQLite recovery purge incomplete.' }
+    Remove-Item -LiteralPath $outside
+    Write-Output "PASS $Mode SQLite recovery and cleanup"
+    return
+}
 if ($ExerciseGuardianHandoff) {
     Test-LiveGuardianHandoff
     $current = Read-Record
@@ -1156,6 +1252,7 @@ if ($ExerciseLatePurgeRefusal) {
     Assert-LatePurgeRefusal operation
     Assert-LatePurgeRefusal directory
     Assert-LatePurgeRefusal content
+    Assert-LatePurgeRefusal sqlite
 }
 if ($ExerciseCleanupRetry) { Assert-CleanupRetry }
 else { & $uninstall @options -ExpectedInstallationId $original[0] -RemoveData -ConfirmRemoveData }
