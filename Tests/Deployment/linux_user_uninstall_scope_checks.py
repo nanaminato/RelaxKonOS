@@ -79,7 +79,7 @@ for step, stage, target in [('freeze','FreezeConflictingWrites',plan),('revision
     if reply != step+' '+(revision if step == 'revision' else 'ok'):
         sys.exit(66)
     completed.append(dict(stage=stage,targetId=target,status='Completed'))
-print('receipt', json.dumps(dict(planId=plan,planRevision=revision,succeeded=True,completed=completed,failed=[],notExecuted=[])))
+print('receipt', json.dumps(dict(planId=plan,planRevision=revision,succeeded=True,recoveryMaterialPreserved=False,completed=completed,failed=[],notExecuted=[])))
 """)
         self.server.write_text("""#!/bin/bash
 set -eu

@@ -287,6 +287,7 @@ internal static class P5UninstallDecouplingChecks
 
         foreach (var invalid in new[]
         {
+            failReceipt with { RecoveryMaterialPreserved = false },
             failReceipt with { PlanId = "unrelated" }, failReceipt with { PlanRevision = "other" },
             failReceipt with { Succeeded = true }, failReceipt with { Completed = failReceipt.Completed.Reverse().ToArray() },
             failReceipt with { NotExecuted = [] }, failReceipt with { Failed = [] },
@@ -317,6 +318,7 @@ internal static class P5UninstallDecouplingChecks
         // 3c. Retry with prior receipt skips already-completed smb and finishes cleanly in exact order.
         var retryDriver = new StubUninstallDriver(cleanInventory.HostRevision);
         var retryReceipt = await coordinator.ExecuteAsync(explicitPlan, retryDriver, priorReceipt: delayed);
+        Check(!retryReceipt.RecoveryMaterialPreserved, "Cleaned data cannot be claimed as preserved.");
         Check(retryReceipt.Succeeded, "Retry should succeed once failure is resolved.");
         Check(!retryDriver.RemovedComponents.Contains("smb"), "Retry must not re-run already-completed smb removal.");
         Check(retryDriver.RemovedComponents.SequenceEqual(["frp"]), "Retry should only remove remaining component frp.");
@@ -349,6 +351,8 @@ internal static class P5UninstallDecouplingChecks
                 lines[^1].StartsWith("receipt ") && lines[1..^1].SequenceEqual(expected),
                 "Platform uninstall sent actions outside the selected scope or after failure.");
             var receipt = System.Text.Json.JsonSerializer.Deserialize<UninstallExecutionReceipt>(lines[^1][8..])!;
+            TestAssert.Assert(receipt.RecoveryMaterialPreserved == !expected.Contains("data approved"),
+                "The receipt must distinguish denial from an approved purge with an uncertain result.");
             TestAssert.Assert(receipt.PlanRevision == revision && receipt.Succeeded == success &&
                 lines[0].Contains(receipt.PlanId, StringComparison.Ordinal) &&
                 lines[0].Contains($"\"components\":\"{components}\"", StringComparison.Ordinal), "Incorrect user uninstall receipt.");
@@ -356,6 +360,14 @@ internal static class P5UninstallDecouplingChecks
         }
         string[] verified = ["freeze ok", "revision " + revision, "independence ok"];
         string[] prefix = ["freeze", "revision", "independence"];
+        foreach (var (system, windows) in new[] { (false, false), (true, false), (false, true), (true, true) })
+        {
+            var partial = await Check("delete", "absent", [.. verified, "programs ready", "programs ok", "data ready", "data failed"],
+                [.. prefix, "programs", "programs approved", "data", "data approved"], false, system: system, windows: windows);
+            TestAssert.Assert(partial.Failed.Single().Stage == UninstallExecutionStage.CleanPlatformData &&
+                !partial.RecoveryMaterialPreserved, "Partial cleanup reported a recovery guarantee.");
+        }
+        Console.WriteLine("PASS all four platform modes report uncertain recovery after approved data cleanup fails.");
         foreach (var (system, windows) in new[] { (true, false), (true, true), (false, true) })
         {
             var combined = await Check("retain", "absent", [.. verified, "components ok", "verify-components ok", "programs ok"],
@@ -630,6 +642,8 @@ internal static class P5UninstallDecouplingChecks
             PlatformBinariesRemoved = true;
             return Task.FromResult<(bool, string?, string?)>((true, null, "Removed platform binaries"));
         }
+
+        public bool PlatformDataDeletionAuthorized => PlatformDataCleaned;
 
         public Task<(bool, string?, string?)> CleanPlatformDataAsync(CancellationToken ct)
         {

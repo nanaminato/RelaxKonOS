@@ -13,6 +13,7 @@ namespace RelaxKonOS.Server.Installations;
 // managers must still verify ownership, dependencies and the native state.
 internal sealed class ComponentCleanupDriver : IUninstallExecutionDriver
 {
+    public bool PlatformDataDeletionAuthorized => false;
     private readonly (string Name, Func<CancellationToken, Task<string?>> Execute)[] steps;
     private readonly Func<bool>? recheck;
     private readonly Guid operation = Guid.NewGuid();

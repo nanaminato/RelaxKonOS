@@ -122,6 +122,8 @@ public sealed record UninstallExecutionReceipt(
     [property: JsonPropertyName("planRevision")] string PlanRevision,
     [property: JsonPropertyName("executedAtUtc")] DateTimeOffset ExecutedAtUtc,
     [property: JsonPropertyName("succeeded")] bool Succeeded,
+    // False once the engine has permission to erase platform data, even on a
+    // failed acknowledgement. True does not attest to a complete user backup.
     [property: JsonPropertyName("recoveryMaterialPreserved")] bool RecoveryMaterialPreserved,
     [property: JsonPropertyName("completed")] IReadOnlyList<UninstallStepReceipt> Completed,
     [property: JsonPropertyName("failed")] IReadOnlyList<UninstallStepReceipt> Failed,

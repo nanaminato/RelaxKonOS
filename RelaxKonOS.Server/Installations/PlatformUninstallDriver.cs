@@ -20,6 +20,7 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
     private string? stoppedRevision;
     private readonly string errorPrefix;
     private bool frozen;
+    public bool PlatformDataDeletionAuthorized { get; private set; }
     private string? previousExecution;
     private OfflineBusinessRemoval? records;
 
@@ -139,6 +140,7 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
             await RequestAsync(step + " denied", ct);
             return (false, errorPrefix + "purge_drift", "Data changed or purge is no longer safe.");
         }
+        if (step == "data") PlatformDataDeletionAuthorized = true;
         return await RequestAsync(step + " approved", ct) == step + " ok" ? (true, null, null)
             : (false, errorPrefix + step + "_failed", "The local engine did not confirm removal.");
     }

@@ -59,6 +59,8 @@ public sealed record UninstallHostInventory(
 
 public interface IUninstallExecutionDriver
 {
+    // Set before sending irreversible approval, even if the reply never arrives.
+    bool PlatformDataDeletionAuthorized { get; }
     Task<(bool Succeeded, string? ErrorCode, string? Message)> FreezeConflictingWritesAsync(string planId, CancellationToken cancellationToken);
     // Compare against the authorized local plan and its latest durable receipt under the write freeze.
     // Matching public IDs alone cannot prove approval or the outcome of a destructive step.
@@ -876,7 +878,7 @@ public sealed class UninstallPlanCoordinator
             return new UninstallExecutionReceipt(
                 plan.PlanId, plan.PlanRevision, _clock(),
                 Succeeded: false,
-                RecoveryMaterialPreserved: true,
+                RecoveryMaterialPreserved: priorReceipt?.RecoveryMaterialPreserved ?? true,
                 Completed: completed,
                 Failed: failed,
                 NotExecuted: notExecuted);
@@ -952,7 +954,8 @@ public sealed class UninstallPlanCoordinator
             plan.PlanRevision,
             _clock(),
             Succeeded: failed.Count == 0,
-            RecoveryMaterialPreserved: true,
+            RecoveryMaterialPreserved: !driver.PlatformDataDeletionAuthorized &&
+                !completed.Any(item => item.Stage == UninstallExecutionStage.CleanPlatformData),
             Completed: completed,
             Failed: failed,
             NotExecuted: notExecuted);
@@ -969,7 +972,11 @@ public sealed class UninstallPlanCoordinator
         {
             if (!condition) throw new InvalidDataException("Uninstall receipt does not match the ordered plan.");
         }
-        Require(prior.PlanId == plan.PlanId && prior.PlanRevision == plan.PlanRevision &&
+        // An approved data cleanup may have removed the very evidence needed
+        // to verify a retry. Never treat such a checkpoint as resumable.
+        Require(prior.RecoveryMaterialPreserved &&
+            !prior.Completed.Any(item => item.Stage == UninstallExecutionStage.CleanPlatformData) &&
+            prior.PlanId == plan.PlanId && prior.PlanRevision == plan.PlanRevision &&
             prior.Failed.Count == (prior.Succeeded ? 0 : 1) &&
             prior.Completed.Count + prior.Failed.Count + prior.NotExecuted.Count == steps.Count);
         var completed = new Queue<UninstallStepReceipt>(prior.Completed);

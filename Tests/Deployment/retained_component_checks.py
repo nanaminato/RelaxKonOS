@@ -114,6 +114,7 @@ steps.append(("programs","RemovePrograms","platform.binaries"))
 if retention=="delete":
     steps.append(("data","CleanPlatformData","platform.data"))
 done,failed,pending=[],[],[]
+data_approved=False
 for name,stage,target in steps:
     if prior and name == "components":
         done.append(dict(stage=stage,targetId=target,status="SkippedAlreadyCompleted"))
@@ -132,6 +133,7 @@ for name,stage,target in steps:
         if name == "programs" and (root/"late-unit").exists():
             (root/"etc/systemd/system/relaxkonos-docker-watch.service").write_text("# foreign\n")
         allow = not (root/("block-"+name)).exists()
+        if name == "data": data_approved = allow
         print(name+(" approved" if allow else " denied"),flush=True)
         result = input()
         if not allow:
@@ -142,7 +144,7 @@ for name,stage,target in steps:
     else:
         assert result == name+" "+(revision if name=="revision" else "ok")
         done.append(dict(stage=stage,targetId=target,status="Completed"))
-print("receipt",json.dumps(dict(planId=plan,planRevision=revision,succeeded=not failed,recoveryMaterialPreserved=True,
+print("receipt",json.dumps(dict(planId=plan,planRevision=revision,succeeded=not failed,recoveryMaterialPreserved=not data_approved,
                                  completed=done,failed=failed,notExecuted=pending)))
 sys.exit(66 if failed else 0)
 """

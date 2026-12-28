@@ -238,6 +238,10 @@ Linux 个人版卸载由安装引擎持有 launcher.lock，并通过私有管道
 
 可在空白隔离虚拟机上单独运行 `WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <解压目录> -ExerciseComponentRetryOnly -ConfirmMachineChanges`。脚本先制造组件回执无法归档，再在原计划重试时替换空证书目录，核对第二次被拒绝的位置、续跑授权更新和最终同计划清空。个人版更改为 `windowsUser` 并在普通用户桌面按提示确认。
 
+### 核对清空结果
+
+卸载回执的 `recoveryMaterialPreserved` 为 false 时，引擎已获准清理平台数据。此时即使 `succeeded` 为 false，也可能已删除部分文件。禁止用该回执续跑。先核对注册记录、主机身份材料、数据库与组件回执，再决定是否按原身份重装。成功清空也返回 false。true 只说明计划未授权清空平台数据，已明确授权的业务操作可能已提交。
+
 ### Linux 个人版续跑
 
 普通用户在原安装的 XDG 环境运行 `relaxkon uninstall --delete-data --confirm-delete-data --resume-plan <原计划号>`。仅在退出码 66、失败回执为首次程序移除前的 `uninstall.user_purge_drift`、且已查清并消除冲突时使用。请先确认受保护的内容已妥善保留。不能同时保留 Guardian 或授权删除书签。目录仍有受保护内容时预检会继续拒绝。

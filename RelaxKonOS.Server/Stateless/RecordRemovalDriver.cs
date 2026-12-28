@@ -8,6 +8,7 @@ namespace RelaxKonOS.Server.Stateless;
 // succeeded. No client-supplied path, selection, or previous receipt is accepted.
 internal sealed class RecordRemovalDriver : IUninstallExecutionDriver
 {
+    public bool PlatformDataDeletionAuthorized => false;
     internal sealed record Selection(string Target, string Owner, string Consequence);
     internal static readonly Selection Profile = new("proxy.profiles", "relaxkonos.proxy",
         "Remove the reviewed inactive profile record. Preserve configuration files and running services.");

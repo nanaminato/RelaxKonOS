@@ -269,6 +269,8 @@ flowchart TD
     S6 -. 失败即停 .-> Halt
 ```
 
+`recoveryMaterialPreserved` 表示本计划尚未批准清空平台数据。第 8 阶段发出批准前置为 false，即使没有收到引擎的成功确认也保持 false。成功清空同样返回 false。收到此值或存在已完成的清空步骤时，协调器拒绝用该回执重放。true 不能证明外部文件完好，也不恢复已经提交的第 6 阶段业务删除。
+
 协调器重试先核对前次回执的计划号、修订、步骤顺序、目标、状态和完整性。冻结写入后还要求执行驱动以本地授权记录核对计划和最新回执。已完成的不可逆项标记为 `SkippedAlreadyCompleted`，本次重试若在更早的修订检查失败也保留这些记录。[Linux 系统版已验证](RelaxKonOS.StatelessApplications.Acceptance.md#uninstall-retry-420)一种有明确失败回执的续跑路径。Windows 系统版和个人版也已接入回执核验失败后的受限续跑。Linux 个人版不接受显式组件批次。书签可与组件批次、程序、独立执行器及平台数据组合，带书签的计划不允许跨进程续跑。
 
 Linux 系统卸载器持部署锁，将安装修订、操作号、保留选择、Guardian 选择和有序组件清单写入 root 私有的 `/var/lib/relaxkonos-deployment/uninstall.json`。原子替换前刷盘，替换后刷新目录。新计划使上一个续跑授权失效。仅在核实协调器退出码和阶段结果后才将最后一次回执及本进程获得的组件完成凭据写入完成记录，完成记录也可能是失败结果。
