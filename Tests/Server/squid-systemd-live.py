@@ -118,7 +118,7 @@ def api(path, payload=None, expected=200, method=None):
             result = json.load(response)
             assert result['operationId'] == payload['operationId'] and result['outcome'] == 'rejected'
         if expected in (200,201):
-            if (path.startswith('proxy/profiles/') and '/removal/' in path or
+            if (path.startswith('tunnels/removals/') or path.startswith('proxy/profiles/') and '/removal/' in path or
                     path.startswith(route) and not samba and not subscription and not transfer):
                 assert 'no-store' in response.getheader('Cache-Control', '').lower()
             return json.load(response)
@@ -1154,6 +1154,11 @@ with open('/opt/private.log', 'xb') as log:
         stop()
         check('systemd database acceptance')
         raise SystemExit(0)
+    if Path('/opt/tunnel-removal-live.py').exists():
+        exec(compile(Path('/opt/tunnel-removal-live.py').read_bytes(), 'tunnel-removal-live.py', 'exec'))
+        stop()
+        check('systemd tunnel-removal acceptance')
+        raise SystemExit(0)
     if Path('/opt/tunnel-clients').exists():
         import runpy
         import sqlite3
@@ -1180,6 +1185,13 @@ with open('/opt/private.log', 'xb') as log:
                                      "AND Action='profile.token.write' AND Result='succeeded'", (identity,)).fetchone()
                 edits, = db.execute("SELECT COUNT(*) FROM tunnel_audit_entries WHERE Action='frps.token.read' "
                                     "AND Result='succeeded'").fetchone()
+                removals, = db.execute("SELECT COUNT(DISTINCT r.DefinitionId) FROM tunnel_removal_receipts r "
+                                        "JOIN tunnel_audit_entries a ON a.TargetId=r.DefinitionId "
+                                        "WHERE a.Action='tunnel.delete' AND a.Result='succeeded' AND r.Revision=1").fetchone()
+                assert removals == (1 if not snapshots else 2)
+                assert db.execute("SELECT COUNT(*) FROM tunnel_removal_receipts").fetchone() == (removals,)
+                assert db.execute("SELECT COUNT(*) FROM tunnel_definitions").fetchone() == (2-removals,)
+            check(f'{removals} distinct audited tunnel removals, {2-removals} drafts remain')
             assert edits == (1 if snapshots else 0)
             check(f'FRPS observer saw only credential flags, {edits} authorized editor reads')
             assert current == port and revision == writes == (1 if not snapshots else 2)

@@ -586,6 +586,11 @@ internal static async Task VerifyFrpApplyLifecycleAsync(string root, IHostEnviro
                 new RelaxKonOS.Server.Privileged.ManagedRuntimeOperations(independentTransport), () => execution.Module, options);
             TestAssert.Assert((await reopened.ListAsync("apply-user", CancellationToken.None)).Single().State == TunnelConnectionState.Connected,
                 "Reopening the FRPC provider lost its independent service applied identity.");
+            foreach (var mode in new[] { TunnelRuntimeMode.Managed, TunnelRuntimeMode.External })
+            {
+                using var unsafeLease = await reopened.HoldStoppedAsync(profile.Id, mode, default);
+                TestAssert.Assert(unsafeLease == null, "Changing draft mode hid the active managed process from removal.");
+            }
             var original = current.Single();
             await service.UpsertTunnelAsync(original.Id, new UpsertTunnelDefinitionRequest(profile.Id, original.Name, original.Protocol,
                 original.LocalHost, 23, original.RemotePort, null, true, false, false, original.Revision), "apply-user", CancellationToken.None);
@@ -602,6 +607,9 @@ internal static async Task VerifyFrpApplyLifecycleAsync(string root, IHostEnviro
             TestAssert.Assert(current.Single().State == TunnelConnectionState.Connected, "Reapplied desired revision did not connect.");
             TestAssert.Assert((await provider.GetLogsAsync(profile.Id, "apply-user", CancellationToken.None))?.All(entry => !entry.Message.Contains("token", StringComparison.OrdinalIgnoreCase)) == true, "Runtime log exposed a token.");
             TestAssert.Assert((await provider.StopAsync(profile.Id, "apply-user", CancellationToken.None)).Succeeded, "Managed FRP process could not be stopped.");
+            using var stopped = await reopened.HoldStoppedAsync(profile.Id, TunnelRuntimeMode.External, default);
+            TestAssert.Assert(stopped != null, "A stopped process retained a false removal block.");
+            Console.WriteLine("PASS simulated managed instance blocks removal after reopen and draft mode change until stopped.");
         }
         finally { await provider.StopAsync(profile.Id, "apply-user", CancellationToken.None); }
     }

@@ -15,7 +15,7 @@ test "$(id -u)" = 0
 nspawn=$(realpath -- "$1")
 release=$(realpath -- "$2")
 fixture=${3:-squid}
-[[ $fixture == docker || $fixture == terminal || $fixture == identity || $fixture == squid || $fixture == nginx || $fixture == samba || $fixture == ufw || $fixture == subscription || $fixture == frp || $fixture == transfer || $fixture == tunnels ]]
+[[ $fixture == docker || $fixture == terminal || $fixture == identity || $fixture == squid || $fixture == nginx || $fixture == samba || $fixture == ufw || $fixture == subscription || $fixture == frp || $fixture == transfer || $fixture == tunnels || $fixture == tunnel-removal ]]
 test -x "$nspawn"
 test -x "$release/server/RelaxKonOS.Server"
 test -x "$release/privileged-helper/RelaxKonOS.PrivilegedHelper"
@@ -198,6 +198,9 @@ fi
 if [[ $fixture == samba && $# == 6 && $6 == removal ]]; then
     touch "$root/opt/samba-removal"
     set -- "$1" "$2" "$3" "$4" "$5"
+fi
+if [[ $fixture == tunnel-removal ]]; then
+    cp "$(dirname "$0")/tunnel-removal-live.py" "$root/opt/"
 fi
 if [[ $fixture == tunnels || ( ( $fixture == squid || $fixture == ufw || $fixture == identity ) && ${4:-} == clients ) || ( ( $fixture == transfer || $fixture == samba || ( $fixture == docker && ${4:-} == watch-api ) ) && $# == 5 ) ]]; then
     if [[ $fixture == tunnels ]]; then

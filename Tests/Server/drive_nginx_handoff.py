@@ -439,7 +439,7 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
                         assert response not in ids
                         print('PASS Android PAM, desktop receipt, export restrictions and restart', response.decode(), flush=True)
                     elif tunnels:
-                        print('PASS Android PAM, current token, port update, stale editor rejection and rotation', flush=True)
+                        print('PASS Android PAM, port update, stale editor rejection, rotation and reviewed draft removal', flush=True)
                         response = b'handoff'
                     elif publication:
                         result = shell("run-as " + package + " cat files/nginx-withdrawal")

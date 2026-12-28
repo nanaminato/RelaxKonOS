@@ -34,6 +34,12 @@ internal static class TunnelHandoffChecks
         try { await sdk.GetProfileAsync(created.Id, ct); return 74; }
         catch (UnauthorizedAccessException) { }
         permissions.Granted.Add(AppPermissions.ServerTunnelsManage);
+        Task<TunnelDefinitionDto> Draft(string name, int port) => sdk.CreateTunnelAsync(
+            new(created.Id, name, TunnelProtocol.Tcp, "127.0.0.1", 22, port, null, true, true, false), ct);
+        var first = await Draft("desktop", 18086);
+        var second = await Draft("android", 18087);
+        await sdk.DeleteTunnelAsync(new(first.Id, created.Id, first.Revision), TunnelRemovalReview.Target, ct);
+        if ((await sdk.ListAsync(ct)).Single().Id != second.Id) return 79;
         Console.WriteLine($"verified {created.Id:D}");
         Console.Out.Flush();
         if (await Console.In.ReadLineAsync(ct) != "handoff") return 75;
@@ -42,8 +48,15 @@ internal static class TunnelHandoffChecks
         if ((await transport.ListProfilesAsync(ct)).Single().Token != null) return 77;
         try { await sdk.GetProfileAsync(created.Id, ct); return 78; }
         catch (TunnelRequestException error) when (error.ProblemCode == "tunnel.http_403") { }
+        if ((await sdk.ListAsync(ct)).Count != 0) return 80;
+        try
+        {
+            await sdk.DeleteTunnelAsync(new(second.Id, created.Id, second.Revision), TunnelRemovalReview.Target, ct);
+            return 81;
+        }
+        catch (TunnelRequestException error) when (error.ProblemCode == "tunnel.http_403") { }
         await session.LogoutAsync(ct);
-        Console.WriteLine("PASS desktop observed Android revision, delegated reads and former controller received no token");
+        Console.WriteLine("PASS desktop observed Android revision and removal, delegated reads and former control denial");
         return 0;
     }
 }
