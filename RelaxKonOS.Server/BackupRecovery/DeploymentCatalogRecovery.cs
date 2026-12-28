@@ -4,13 +4,15 @@ using RelaxKonOS.Protocol.BackupRecovery;
 using RelaxKonOS.Server.ApplicationDeployments;
 using RelaxKonOS.Server.Stateless;
 using RelaxKonOS.Server.Docker;
+using RelaxKonOS.Server.WebServer;
 
 namespace RelaxKonOS.Server.BackupRecovery;
 
 /// <summary>Rebuilds a missing catalog entry only for the exact live container covered by a
 /// subject-bound descriptor. Docker access is inspection only.</summary>
 internal sealed class DeploymentCatalogRecovery(ApplicationDeploymentCatalogStore catalog,
-    ApplicationDeploymentOperationStore operations, ApplicationDeploymentRuntime runtime, ApplicationDeploymentSecretStore secrets)
+    ApplicationDeploymentOperationStore operations, ApplicationDeploymentRuntime runtime, ApplicationDeploymentSecretStore secrets,
+    IEnumerable<NginxWebServerManager> nginx)
 {
     private sealed record Descriptor(ApplicationRecord Application, RevisionRecord[] Revisions, string VolumeReference);
     private static string Domain(Guid id) => $"application-deployments.descriptor.{id:D}";
@@ -19,8 +21,11 @@ internal sealed class DeploymentCatalogRecovery(ApplicationDeploymentCatalogStor
     {
         var (app, revisions) = catalog.ReadBackupSnapshot(id);
         var (_, _, volumes) = await VerifyAsync(id, app, revisions, ct);
-        var descriptor = new Descriptor(app, revisions, volumes);
-        if (catalog.Find(id) != app) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DefinitionConflict);
+        var reference = await WithResourcesAsync(app, volumes, stamp =>
+        {
+            if (catalog.Find(id) != app) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DefinitionConflict);
+        }, ct);
+        var descriptor = new Descriptor(app, revisions, reference);
         var data = EncryptedBusinessStateVault.Encode(EncryptedBusinessStateVault.Export(
             Domain(id), scope.HostId, scope.SubjectId, 0, scope.Key, descriptor));
         if (data.Length > DeploymentDescriptorBackup.MaximumBytes)
@@ -42,16 +47,38 @@ internal sealed class DeploymentCatalogRecovery(ApplicationDeploymentCatalogStor
         if (result.Outcome != StateRestoreOutcome.Restored || result.Value is not { } descriptor)
             throw new BackupRecoveryException(BackupRecoveryProblemCodes.BackupCorrupt);
         var (container, current, volumes) = await VerifyAsync(id, descriptor.Application, descriptor.Revisions, ct);
-        if (volumes != descriptor.VolumeReference)
-            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
         var app = descriptor.Application with
         {
             OwnerReference = ApplicationDeploymentValidation.Reference(actor),
             UpdatedAt = DateTimeOffset.UtcNow,
         };
-        ct.ThrowIfCancellationRequested();
-        catalog.RestoreDescriptor(app, descriptor.Revisions);
+        await WithResourcesAsync(app, volumes, stamp =>
+        {
+            if (stamp != descriptor.VolumeReference)
+                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
+            catalog.RestoreDescriptor(app, descriptor.Revisions);
+        }, ct);
         return ApplicationDeploymentMapper.Describe(app, current, container, true, true, secrets: null);
+    }
+
+    private async Task<string> WithResourcesAsync(ApplicationRecord app, string reference, Action<string> accept, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (app.SiteId is null)
+        {
+            accept(reference);
+            return reference;
+        }
+        if (catalog.ReadApplications().Any(existing => ApplicationDeploymentCatalogStore.ConflictsWithBinding(existing, app)))
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DefinitionConflict);
+        var manager = nginx.SingleOrDefault();
+        if (manager is not null && await manager.WithDeploymentSiteAsync(app.SiteInstanceId!, app.SiteId, app.Domain!,
+            app.HostPort!.Value, revision =>
+            {
+                reference = ApplicationDeploymentValidation.Reference(reference + ":" + revision);
+                accept(reference);
+            }, ct)) return reference;
+        throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
     }
 
     private async Task<(Protocol.Docker.DockerContainerDto Container, RevisionRecord Current, string Volumes)> VerifyAsync(
@@ -61,17 +88,22 @@ internal sealed class DeploymentCatalogRecovery(ApplicationDeploymentCatalogStor
         if (app is null || app.Id != id || app.CurrentRevisionId is null || app.ContainerId is not { Length: 64 }
             || app.ContainerName != ApplicationDeploymentValidation.ContainerName(id)
             || app.SourceKind != ApplicationSourceKind.Image || app.ManagedCompose || app.CatalogTemplateId is not null
-            || app.SiteId is not null || app.SiteInstanceId is not null || app.Domain is not null
+            || (app.SiteId is null ? app.SiteInstanceId is not null || app.Domain is not null
+                : string.IsNullOrWhiteSpace(app.SiteId) || string.IsNullOrWhiteSpace(app.SiteInstanceId)
+                    || string.IsNullOrWhiteSpace(app.Domain) || app.HostPort is null || app.BindAddress != "127.0.0.1")
             || !ValidVolumes(app.Volumes) || !Portable(app.Configuration)
             || app.DesiredState is not (ApplicationDesiredState.Stopped or ApplicationDesiredState.Running)
             || revisions is not { Length: > 0 } || revisions.Any(r => r is null || r.ApplicationId != id
                 || r.SourceKind != ApplicationSourceKind.Image || r.CatalogTemplateId is not null || r.GitBuildId is not null
-                || r.SiteId is not null || !ValidVolumes(r.Volumes) || !Portable(r.Configuration)
+                || (r.SiteId is not null && r.SiteId != app.SiteId) || !ValidVolumes(r.Volumes) || !Portable(r.Configuration)
                 || r.ImageId is not { Length: 71 } || !r.ImageId.StartsWith("sha256:", StringComparison.Ordinal)
                 || !r.ImageId[7..].All(char.IsAsciiHexDigitLower)))
             throw new BackupRecoveryException(BackupRecoveryProblemCodes.RestoreNotAdmissible);
         var current = revisions.FirstOrDefault(r => r.Id == app.CurrentRevisionId)
             ?? throw new BackupRecoveryException(BackupRecoveryProblemCodes.BackupCorrupt);
+        if (app.SiteId is not null && (app.HostPort != current.HostPort || app.ContainerPort != current.ContainerPort
+                || app.BindAddress != current.BindAddress || app.DesiredState != ApplicationDesiredState.Running))
+            throw new BackupRecoveryException(BackupRecoveryProblemCodes.RestoreNotAdmissible);
         if (operations.Read().Any(e => e.Operation.ApplicationId == id && ApplicationDeploymentOperationStore.BlocksMutation(e.Operation)))
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
         var container = await runtime.FindBoundContainerAsync(app, ct)
@@ -88,7 +120,10 @@ internal sealed class DeploymentCatalogRecovery(ApplicationDeploymentCatalogStor
             || details.Mounts.Count != current.Volumes.Length + (bind is null ? 0 : 1) || details.State is not ("running" or "exited" or "created"))
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
         IReadOnlyList<DockerDeploymentMount> mounts;
-        try { mounts = await runtime.InspectDeploymentMountsAsync(container.Id, bind, ct); }
+        var port = app.SiteId is null ? null : new DockerDeploymentPort(current.ContainerPort, current.HostPort!.Value);
+        if (port is not null && details.State != "running")
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
+        try { mounts = await runtime.InspectDeploymentMountsAsync(container.Id, bind, port, ct); }
         catch (DockerReadException)
         {
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);

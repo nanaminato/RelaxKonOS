@@ -77,13 +77,19 @@ internal sealed class ApplicationDeploymentCatalogStore
         lock (_gate) { EnsureAvailable(); return [.. _ledger.Revisions]; }
     }
 
+    internal static bool ConflictsWithBinding(ApplicationRecord existing, ApplicationRecord restored) =>
+        existing.Id != restored.Id && restored.SiteId is not null
+        && (existing.HostPort == restored.HostPort || existing.SiteId == restored.SiteId &&
+            (existing.SiteInstanceId is null || existing.SiteInstanceId == restored.SiteInstanceId));
+
     internal void RestoreDescriptor(ApplicationRecord application, RevisionRecord[] revisions)
     {
         lock (_gate)
         {
             EnsureAvailable();
             if (_ledger.Applications.Any(a => a.Id == application.Id || a.Name == application.Name
-                    || a.ContainerId == application.ContainerId || a.ContainerName == application.ContainerName)
+                    || a.ContainerId == application.ContainerId || a.ContainerName == application.ContainerName
+                    || ConflictsWithBinding(a, application))
                 || _ledger.Revisions.Any(existing => revisions.Any(r => r.Id == existing.Id)))
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DefinitionConflict);
             if (revisions.Length > _maximumRevisions || !Valid(application)

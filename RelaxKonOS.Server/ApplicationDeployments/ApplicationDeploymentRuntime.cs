@@ -249,8 +249,8 @@ internal sealed class ApplicationDeploymentRuntime(
     }
 
     internal Task<IReadOnlyList<DockerDeploymentMount>> InspectDeploymentMountsAsync(
-        string containerId, DockerDeploymentSecretMount? secrets, CancellationToken ct) =>
-        engine.InspectDeploymentMountsAsync(containerId, secrets, ct);
+        string containerId, DockerDeploymentSecretMount? secrets, DockerDeploymentPort? port, CancellationToken ct) =>
+        engine.InspectDeploymentMountsAsync(containerId, secrets, port, ct);
 
     internal async Task RequireRetainedVolumesAsync(Guid applicationId, IReadOnlyList<ApplicationVolumeRecord> volumes,
         CancellationToken cancellationToken, IReadOnlySet<string>? removableContainers = null)

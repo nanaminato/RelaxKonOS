@@ -137,13 +137,17 @@ internal sealed class ApplicationDeploymentProxyIntegration(
     private async Task<(string InstanceId, WebServerSiteDto Site)?> LocateAsync(ApplicationRecord application, CancellationToken cancellationToken)
     {
         var instances = await manager.ListAsync(cancellationToken);
-        foreach (var instance in instances.Where(instance => !string.IsNullOrWhiteSpace(instance.Id)))
+        (string InstanceId, WebServerSiteDto Site)? found = null;
+        foreach (var instance in instances.Where(instance => !string.IsNullOrWhiteSpace(instance.Id)
+                     && (application.SiteInstanceId is null || application.SiteInstanceId == instance.Id)))
         {
             var sites = await manager.ListSitesAsync(instance.Id, cancellationToken);
             var site = sites?.FirstOrDefault(site => string.Equals(site.Id, application.SiteId, StringComparison.Ordinal));
-            if (site is not null) return (instance.Id, site);
+            if (site is null) continue;
+            if (site.ServerId != instance.Id || found is not null) return null;
+            found = (instance.Id, site);
         }
-        return null;
+        return found;
     }
 
     private static string Describe(WebServerSiteDto site, DateTimeOffset appliedUpdatedAt) => System.Text.Json.JsonSerializer.Serialize(new UpsertWebServerSiteRequest(

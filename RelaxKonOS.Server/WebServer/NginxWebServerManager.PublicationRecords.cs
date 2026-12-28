@@ -11,6 +11,49 @@ internal sealed partial class NginxWebServerManager
 {
     internal sealed record PublicationFence(string Revision, Func<CancellationToken, Task<bool>> Authorized, Func<CancellationToken, Task> Begin);
 
+    // Hold the same gate as site publication until the application catalog has committed.
+    internal async Task<bool> WithDeploymentSiteAsync(string instanceId, string siteId, string domains, int port,
+        Action<string> accept, CancellationToken ct)
+    {
+        await IntegrationGate.WaitAsync(ct);
+        try
+        {
+            string? revision;
+            try
+            {
+                var layout = GetManagedLayout();
+                var managed = InstanceId(layout.ExecutablePath) == instanceId && IsManagedInstallation(layout);
+                var executable = managed ? layout.ExecutablePath
+                    : FindNginxExecutables().SingleOrDefault(path => InstanceId(path) == instanceId);
+                if (executable is null) return false;
+                var instance = await DetectAsync(executable, managed ? WebServerManagementMode.Managed : null, ct, observeOnly: true);
+                if (instance?.ManagementMode is not (WebServerManagementMode.Managed or WebServerManagementMode.Integrated))
+                    return false;
+                var records = await ReadSiteMetadataAsync(instance, ct);
+                if (records.Any(s => s.Bindings.Any(b => b is null) || s.Routes.Any(r => r is null))) return false;
+                var site = records.SingleOrDefault(s => s.Id == siteId);
+                if (site is null || !MatchesDeploymentSite(site, instanceId, domains, port)
+                    || FindRoutingConflict(records, site) != null) return false;
+                revision = await PublicationRevisionAsync(instance, records, ct, observeOnly: true);
+                if (revision is null) return false;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                ct.ThrowIfCancellationRequested();
+                return false;
+            }
+            ct.ThrowIfCancellationRequested();
+            accept(revision);
+            return true;
+        }
+        finally { IntegrationGate.Release(); }
+    }
+
+    internal static bool MatchesDeploymentSite(WebServerSiteDto site, string instanceId, string domains, int port) =>
+        site.ServerId == instanceId && site.DomainsDisplay == domains && site.RootPath is null
+        && site.Routes.Where(route => route.Path == "/").ToArray() is [var root]
+        && root.Upstream == $"http://127.0.0.1:{port}";
+
     internal async Task<NginxPublicationRecords?> PublicationsAsync(string id, string actor, CancellationToken ct)
     {
         var instance = (await DiscoverAsync(ct)).SingleOrDefault(i => i.Id == id);

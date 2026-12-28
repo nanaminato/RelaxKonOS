@@ -51,6 +51,7 @@ internal static class CatalogUpdateChecks
             Check(DockerContainerCreation.FromOutput(bad) is { Success: false, OutcomeUnknown: true, ContainerId: null },
                 "An ambiguous create receipt must never select a container.");
         DeploymentVolumeRecoveryChecks.Run();
+        DeploymentSiteRecoveryChecks.Run();
         DeploymentSecretRecoveryChecks.Run(root);
         VerifyManifestDirectory(root);
         VerifyTopologyManifest();

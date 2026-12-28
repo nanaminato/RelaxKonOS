@@ -211,6 +211,8 @@ internal sealed class ApplicationDeploymentManager(
                 Limits = definition.Limits,
                 Volumes = volumes,
                 Configuration = configuration,
+                SiteInstanceId = application.SiteId == definition.SiteId ? application.SiteInstanceId : null,
+                Domain = application.SiteId == definition.SiteId ? application.Domain : null,
                 SiteId = definition.SiteId,
                 UpdatedAt = now > application.UpdatedAt ? now : application.UpdatedAt.AddTicks(1),
             };

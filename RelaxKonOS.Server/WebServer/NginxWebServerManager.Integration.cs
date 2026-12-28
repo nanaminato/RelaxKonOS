@@ -21,7 +21,8 @@ namespace RelaxKonOS.Server.WebServer;
 
 internal sealed partial class NginxWebServerManager
 {
-    private async Task<WebServerDto?> DetectAsync(string executable, WebServerManagementMode? forcedMode, CancellationToken cancellationToken)
+    private async Task<WebServerDto?> DetectAsync(string executable, WebServerManagementMode? forcedMode, CancellationToken cancellationToken,
+        bool observeOnly = false)
     {
         var details = await RunNginxAsync(executable, ["-V"], cancellationToken);
         if (!details.Success && string.IsNullOrWhiteSpace(details.Output)) return null;
@@ -44,7 +45,7 @@ internal sealed partial class NginxWebServerManager
             CanRestart: isManaged,
             CanUninstall: CanUninstallInstallation(isManaged, CanUseBuiltInInstaller(), integrated, executable, configPath));
         var instance = new WebServerDto(InstanceId(executable), ProviderKey, WebServerType.Nginx, mode, executable, configPath, version, DateTimeOffset.UtcNow, capabilities);
-        await metadata.UpsertInstanceAsync(instance, cancellationToken);
+        if (!observeOnly) await metadata.UpsertInstanceAsync(instance, cancellationToken);
         return instance;
     }
 

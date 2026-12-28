@@ -8,10 +8,12 @@ public sealed record DockerDeploymentMount(string Name, string Destination, bool
 
 public sealed record DockerDeploymentSecretMount(string Source, string Destination, string[] Names);
 
+public sealed record DockerDeploymentPort(int ContainerPort, int HostPort);
+
 public sealed partial class DockerCliEngineService
 {
     public async Task<IReadOnlyList<DockerDeploymentMount>> InspectDeploymentMountsAsync(
-        string containerId, DockerDeploymentSecretMount? secrets, CancellationToken cancellationToken = default)
+        string containerId, DockerDeploymentSecretMount? secrets, DockerDeploymentPort? port, CancellationToken cancellationToken = default)
     {
         if (containerId.Length != 64 || !containerId.All(char.IsAsciiHexDigitLower))
             throw new DockerReadException("docker.validation_failed");
@@ -25,12 +27,14 @@ public sealed partial class DockerCliEngineService
 
         try
         {
-            if (secrets is not null && await SelectedLocalEndpointAsync(cancellationToken) is null)
+            if ((secrets is not null || port is not null) && await SelectedLocalEndpointAsync(cancellationToken) is null)
                 throw new DockerReadException("docker.connection_failed");
             using var document = JsonDocument.Parse(await Observe(["container", "inspect", containerId, "--format", "{{json .}}"]));
             var root = document.RootElement;
             if (Read(root, "Id") != containerId || !root.TryGetProperty("Mounts", out var mounts)
                 || mounts.ValueKind != JsonValueKind.Array || mounts.GetArrayLength() > (secrets is null ? 8 : 9))
+                throw new DockerReadException("docker.api_incompatible");
+            if (port is not null && !MatchesDeploymentPort(root, port))
                 throw new DockerReadException("docker.api_incompatible");
             var observations = new List<DockerDeploymentMount>();
             var verifiedBind = false;
@@ -57,6 +61,21 @@ public sealed partial class DockerCliEngineService
         {
             throw new DockerReadException("docker.api_incompatible");
         }
+    }
+
+    internal static bool MatchesDeploymentPort(JsonElement root, DockerDeploymentPort expected)
+    {
+        // Only a live, local, exclusively loopback-published TCP binding can back a recovered route.
+        bool Matches(JsonElement bindings)
+        {
+            if (bindings.ValueKind != JsonValueKind.Object ||
+                !bindings.TryGetProperty($"{expected.ContainerPort}/tcp", out var rows) ||
+                rows.ValueKind != JsonValueKind.Array || rows.GetArrayLength() != 1) return false;
+            return Read(rows[0], "HostIp") == "127.0.0.1"
+                && Read(rows[0], "HostPort") == expected.HostPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        return Matches(Object(Object(root, "HostConfig"), "PortBindings"))
+            && Matches(Object(Object(root, "NetworkSettings"), "Ports"));
     }
 
     internal static void VerifySecretMount(JsonElement mount, JsonElement config, DockerDeploymentSecretMount expected)
