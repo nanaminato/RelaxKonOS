@@ -7,7 +7,8 @@ namespace RelaxKonOS.Server.Storage.Sqlite;
 /// user/workspace DbContext: certificates and web servers are machine resources, not tenants.</summary>
 internal static class HostGlobalMigrationRunner
 {
-    public static async Task MigrateAsync(string connectionString, CancellationToken cancellationToken, params string[] deploymentRoots)
+    public static async Task MigrateAsync(string connectionString, CancellationToken cancellationToken,
+        string[]? deploymentRoots = null, string? certificateRoot = null)
     {
         await using var connection = new SqliteConnection(connectionString);
         await connection.OpenAsync(cancellationToken);
@@ -646,24 +647,38 @@ internal static class HostGlobalMigrationRunner
                 INSERT INTO relaxkonos_host_schema_migrations(version, applied_at) VALUES (41, CURRENT_TIMESTAMP);
                 """, cancellationToken);
         }
+        if (!await IsAppliedAsync(connection, transaction, 42, cancellationToken))
+        {
+            await ExecuteAsync(connection, transaction, """
+                CREATE TABLE certificate_material_roots (
+                    relative_path TEXT NOT NULL PRIMARY KEY
+                ) STRICT;
+                INSERT INTO relaxkonos_host_schema_migrations(version, applied_at) VALUES (42, CURRENT_TIMESTAMP);
+                """, cancellationToken);
+        }
         // Record before a writer can start. Configuration changes never relinquish
         // protection of a previous location, including when the module is disabled.
-        foreach (var deploymentRoot in deploymentRoots)
+        foreach (var root in deploymentRoots ?? [])
+            await RegisterAsync("application_deployment_roots", root);
+        if (certificateRoot is not null)
+            await RegisterAsync("certificate_material_roots", certificateRoot);
+        transaction.Commit();
+
+        async Task RegisterAsync(string table, string relative)
         {
-            DeploymentStorageRoots.Validate(deploymentRoot);
+            DeploymentStorageRoots.Validate(relative);
             await using var record = connection.CreateCommand();
             record.Transaction = transaction;
-            record.CommandText = """
-                INSERT INTO application_deployment_roots(relative_path) VALUES ($root)
+            record.CommandText = $"""
+                INSERT INTO {table}(relative_path) VALUES ($root)
                 ON CONFLICT(relative_path) DO NOTHING;
                 """;
-            record.Parameters.AddWithValue("$root", deploymentRoot);
+            record.Parameters.AddWithValue("$root", relative);
             await record.ExecuteNonQueryAsync(cancellationToken);
-            record.CommandText = "SELECT COUNT(*) FROM application_deployment_roots";
+            record.CommandText = $"SELECT COUNT(*) FROM {table}";
             if (Convert.ToInt64(await record.ExecuteScalarAsync(cancellationToken)) > DeploymentStorageRoots.Limit)
-                throw new InvalidDataException("Too many recorded deployment directories.");
+                throw new InvalidDataException("Too many recorded storage directories.");
         }
-        transaction.Commit();
     }
 
     private static async Task<bool> IsAppliedAsync(SqliteConnection connection, SqliteTransaction transaction, int version, CancellationToken ct)

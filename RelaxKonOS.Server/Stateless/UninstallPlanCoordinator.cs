@@ -120,7 +120,7 @@ public sealed class UninstallPlanCoordinator
         string? rootStamp = null;
         var platformRoot = dataDirectory;
         var compose = new Dictionary<string, ComposeInspection>();
-        (string? Stamp, bool HasData) materials = default;
+        var materials = new List<DeploymentStorageRoots.Snapshot>();
         var deployments = new List<DeploymentStorageRoots.Snapshot>();
         var tunnels = new List<DeploymentStorageRoots.Snapshot>();
         ProxyPurgeEvidence? proxy = null;
@@ -249,9 +249,11 @@ public sealed class UninstallPlanCoordinator
             if (proxy.HasConfiguration) Retain("proxy.configuration", platformRoot, "relaxkonos.proxy");
 
             inspecting = "certificates.material";
-            var certificateRoot = Path.Combine(dataDirectory, "managed-certificates");
-            materials = InspectDirectory(pinned, certificateRoot);
-            if (materials.HasData) Retain(inspecting, certificateRoot);
+            materials.Add(DeploymentStorageRoots.Inspect(parent, platformRoot, Path.Combine(server, "managed-certificates")));
+            if (database.CertificateRoots is { Length: > 0 } certificateRoots)
+                foreach (var relative in certificateRoots.Split('\n'))
+                    materials.Add(DeploymentStorageRoots.Inspect(parent, platformRoot, relative));
+            if (materials.Any(d => d.Populated)) Retain(inspecting, platformRoot);
 
             foreach (var name in new[] { "docker-compose", "compose" })
             {
@@ -277,7 +279,8 @@ public sealed class UninstallPlanCoordinator
             }
             if (parent.IdentifyDirectory(dataDirectory) != rootStamp) unresolved.Add(inspecting);
             inspecting = "certificates.material";
-            if (materials != InspectDirectory(pinned, certificateRoot)) unresolved.Add(inspecting);
+            if (materials.Any(d => d != DeploymentStorageRoots.Inspect(parent, platformRoot, d.RelativePath)))
+                unresolved.Add(inspecting);
             inspecting = "proxy.operations";
             if (proxy != ProxyPurgeEvidence.Inspect(parent, platformRoot)) unresolved.Add(inspecting);
             inspecting = "tunnels.storage";
@@ -298,7 +301,7 @@ public sealed class UninstallPlanCoordinator
 
         var facts = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
         {
-            dataDirectory, rootStamp, files, contents, compose, certificateRootStamp = materials.Stamp,
+            dataDirectory, rootStamp, files, contents, compose, materials,
             deployments, tunnels, proxy, unresolved, retained = retained.Select(r => r.DataId)
         });
         var revision = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(facts));

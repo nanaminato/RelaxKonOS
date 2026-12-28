@@ -43,7 +43,7 @@ internal sealed partial class FileCertificateStore : ICertificateStore
 
     public FileCertificateStore(IHostEnvironment environment, CertificateOptions options, CertificateMetadataRepository metadata)
     {
-        _root = Path.GetFullPath(options.StorageRoot ?? DefaultRoot(environment));
+        _root = ResolveRoot(options.StorageRoot);
         _metadata = metadata;
         _versionRetention = Math.Clamp(options.VersionRetentionCount, 2, 12);
     }
@@ -425,9 +425,10 @@ internal sealed partial class FileCertificateStore : ICertificateStore
         catch (UnauthorizedAccessException) { }
     }
 
-    private static string DefaultRoot(IHostEnvironment environment) => OperatingSystem.IsWindows()
+    internal static string ResolveRoot(string? configured) =>
+        Path.GetFullPath(configured ?? (OperatingSystem.IsWindows()
         ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "RelaxKonOS", "certificates")
-        : "/var/lib/relaxkonos/certificates";
+        : "/var/lib/relaxkonos/certificates"));
 
     private static void CreateProtectedDirectory(string path)
     {

@@ -206,7 +206,7 @@ Linux 个人版对四个 XDG 根分别解析实际路径。相同、嵌套或解
 
 Linux 个人版卸载由安装引擎持有 launcher.lock，并通过私有管道启动已安装 Server 的 `coordinate-user-uninstall` 子命令。引擎在停服前核对计划号、修订、数据选择与 Guardian 选择。协调器依次请求停写、修订复核和保留项独立性核验，再按选择移除 Guardian 程序和平台程序。只有明确确认清空才会进入平台数据阶段。引擎自行核对动作顺序和目标，程序删除后再次核对剩余目录、挂载及安装记录身份。保留独立 Guardian 时，最后清空平台数据仍须保留 Guardian 目录和运行进程。
 
-明确清空时，停服前先运行 check-data-purge，停服后在协调器进程内重新检查 SQLite、模块、证书、WebServer 和 Compose 状态。停服可能引起 SQLite 写回，因此仅在停服后建立清空复核基准。200 版将 managed-certificates 以及两个 Compose 根下的 managed、preview 空目录身份纳入基准，目录的出现、消失或替换均会使原基准失效。208 版在每次批准删除前同时复核上述 JSON 台账的内容。每次删除前引擎先核对本地范围，再等待协调器核对该基准并批准当前动作。即使安装目录里的程序已删除，协调器仍在运行。发现新的未决事务或文件身份变化时，当前动作失败，错误码为 `uninstall.user_purge_drift`。清空基准仅在进程内持有，回执的 planRevision 标识安装范围。批准与实际删除之间仍有时间差，外部进程不受生命周期锁约束。
+明确清空时，停服前先运行 check-data-purge，停服后在协调器进程内重新检查 SQLite、模块、证书、WebServer 和 Compose 状态。停服可能引起 SQLite 写回，因此仅在停服后建立清空复核基准。200 版将 managed-certificates 以及两个 Compose 根下的 managed、preview 空目录身份纳入基准，目录的出现、消失或替换均会使原基准失效。208 版在每次批准删除前同时复核上述 JSON 台账的内容。349 版把数据树内的[已登记自定义证书目录](../applications/RelaxKonOS.CertificateManager.md#卸载时保留证书)纳入同一基准，并在停用模块和更改存储位置后继续核对。每次删除前引擎先核对本地范围，再等待协调器核对该基准并批准当前动作。即使安装目录里的程序已删除，协调器仍在运行。发现新的未决事务或文件身份变化时，当前动作失败，错误码为 `uninstall.user_purge_drift`。清空基准仅在进程内持有，回执的 planRevision 标识安装范围。批准与实际删除之间仍有时间差，外部进程不受生命周期锁约束。
 
 Linux 系统版由持有 /run/relaxkonos-bootstrap.lock 的卸载器核对安装记录、服务与定时器归属、独立负载和挂载。在确认后、停服前再次核对，按 systemd 记录的 Server 账户通过私有管道运行已安装的 `coordinate-system-uninstall`。协调器不接收待删除路径清单。卸载器按本地选择依次停写、复核、检查独立性、移除选中的 Guardian 及平台程序、按需清空。每一步只能请求本地预定动作。某步失败时保留退出码，后续删除停止。引擎在校验计划号、修订、阶段、目标和结果后输出 `uninstall-execution` 回执。部署启动器另行记录整体操作结果。
 

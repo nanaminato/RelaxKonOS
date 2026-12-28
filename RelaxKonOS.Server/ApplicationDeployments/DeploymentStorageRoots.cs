@@ -3,7 +3,7 @@ using RelaxKonOS.Server.Files;
 
 namespace RelaxKonOS.Server.ApplicationDeployments;
 
-// Only the part of deployment storage inside the installer's data tree belongs
+// Only the part of business storage inside the installer's data tree belongs
 // in this inventory. A recorded path is never authority to remove a directory.
 internal static class DeploymentStorageRoots
 {
@@ -15,7 +15,13 @@ internal static class DeploymentStorageRoots
     internal const int Limit = 128;
     internal sealed record Snapshot(string RelativePath, string LastDirectory, string Stamp, bool Populated);
 
-    internal static string? Capture(string contentRoot, string configured)
+    internal static string? Capture(string contentRoot, string configured) =>
+        Capture(contentRoot, configured, Defaults);
+
+    internal static string? CaptureCertificate(string contentRoot, string configured) =>
+        Capture(contentRoot, configured, ["managed-certificates"]);
+
+    private static string? Capture(string contentRoot, string configured, IReadOnlyList<string> defaults)
     {
         var data = new DirectoryInfo(Path.Combine(contentRoot, "data"));
         var physical = ResolveDirectory(data);
@@ -34,8 +40,8 @@ internal static class DeploymentStorageRoots
             relative = Path.GetRelativePath(platform, path);
             if (!Inside(relative)) return null;
         }
-        if (relative == ".") throw new InvalidDataException("Deployment storage cannot be the entire platform data root.");
-        if (Defaults.Any(name => path == Path.Combine(physical, name))) return null;
+        if (relative == ".") throw new InvalidDataException("Business storage cannot be the entire platform data root.");
+        if (defaults.Any(name => path == Path.Combine(physical, name))) return null;
         Validate(relative);
         return relative;
     }
@@ -57,7 +63,7 @@ internal static class DeploymentStorageRoots
             }
             if (!redirected) return path;
         }
-        throw new IOException("Ambiguous deployment directory links.");
+        throw new IOException("Ambiguous storage directory links.");
     }
 
     private static string ResolveDirectory(DirectoryInfo directory) =>
@@ -73,7 +79,7 @@ internal static class DeploymentStorageRoots
             Path.IsPathRooted(relative) || relative.Split(Path.DirectorySeparatorChar).Any(s => s is "" or "." or "..") ||
             OperatingSystem.IsWindows() && (relative.Contains('/') || relative.Contains(':') ||
                 relative.Split('\\').Any(s => s.EndsWith('.') || s.EndsWith(' '))))
-            throw new InvalidDataException("Invalid deployment directory evidence.");
+            throw new InvalidDataException("Invalid storage directory evidence.");
     }
 
     internal static Snapshot Inspect(PinnedDirectoryReader reader, string platform, string relative)

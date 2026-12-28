@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using RelaxKonOS.Server.Identity;
 using RelaxKonOS.Server.ApplicationDeployments;
 using RelaxKonOS.Server.BackupRecovery;
+using RelaxKonOS.Server.Certificate;
 using RelaxKonOS.Server.Registry;
 using RelaxKonOS.Server.Storage;
 using RelaxKonOS.Server.Storage.Sqlite;
@@ -266,8 +267,13 @@ internal static class StorageStartup
             var deploymentRoots = new[] { configuredRoot, backupRoot, secretRoot }.OfType<string>()
                 .Select(path => DeploymentStorageRoots.Capture(app.Environment.ContentRootPath, path))
                 .OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
+            // The PEM store resolves relative paths against the process working directory.
+            var certificateOptions = scope.ServiceProvider.GetService<CertificateOptions>();
+            var material = FileCertificateStore.ResolveRoot(certificateOptions is null
+                ? app.Configuration["Certificate:StorageRoot"] : certificateOptions.StorageRoot);
+            var certificateRoot = DeploymentStorageRoots.CaptureCertificate(app.Environment.ContentRootPath, material);
             await HostGlobalMigrationRunner.MigrateAsync(db.Database.GetDbConnection().ConnectionString,
-                app.Lifetime.ApplicationStopping, deploymentRoots);
+                app.Lifetime.ApplicationStopping, deploymentRoots, certificateRoot);
             IdentityMigrationRunner.Migrate(db, scope.ServiceProvider.GetRequiredService<IIdentityProvider>());
             if (scope.ServiceProvider.GetService<RelaxKonOS.Server.Tunnels.FrpcAccessStore>() is { } frpc)
                 await frpc.ProvisionAsync(app.Lifetime.ApplicationStopping);

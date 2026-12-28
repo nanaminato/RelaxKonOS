@@ -304,7 +304,8 @@ exit 0
         db.executescript("""
             PRAGMA journal_mode=WAL;
             CREATE TABLE relaxkonos_host_schema_migrations(version);
-            INSERT INTO relaxkonos_host_schema_migrations VALUES(41);
+            INSERT INTO relaxkonos_host_schema_migrations VALUES(42);
+            CREATE TABLE certificate_material_roots(relative_path TEXT PRIMARY KEY NOT NULL) STRICT;
             CREATE TABLE application_deployment_roots(relative_path TEXT PRIMARY KEY NOT NULL) STRICT;
             CREATE TABLE docker_container_operations(pending);
             CREATE TABLE docker_network_operations(pending);
@@ -410,6 +411,21 @@ exit 0
         verify(True, 0)
         deployments.rmdir()
         print('PASS settled subscriptions and deployment state each required retention on Windows')
+        material = server.parent/'private-certs'/'nested'
+        material.mkdir(parents=True)
+        db.execute("INSERT INTO certificate_material_roots VALUES(?)", (str(material.relative_to(server.parent)),))
+        db.commit()
+        verify(True, 0)
+        key = material/'nginx-private.key'
+        key.write_bytes(b'fixture')
+        verify(True, 66)
+        verify(False, 0)
+        assert key.read_bytes() == b'fixture'
+        key.unlink()
+        material.rmdir()
+        material.parent.rmdir()
+        verify(True, 0)
+        print('PASS retained custom certificate material blocked purge with empty certificate metadata')
         custom = server/'private'/'nested'
         custom.mkdir(parents=True)
         db.execute("INSERT INTO application_deployment_roots VALUES(?)", (str(custom.relative_to(server.parent)),))

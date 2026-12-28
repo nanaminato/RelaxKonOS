@@ -93,7 +93,7 @@ private static void CheckIncompleteLedgerEvidence(Microsoft.Data.Sqlite.SqliteCo
     }
     checkCli?.Invoke(true);
     foreach (var name in new[] { "bookmarks", "tunnel_server_profiles", "tunnel_definitions", "tunnel_secrets", "docker_volume_operations", "smb_share_operations", "proxy_subscriptions",
-        "proxy_profiles", "proxy_profile_publication", "webserver_operations", "certificate_operations", "application_deployment_roots", "relaxkonos_host_schema_migrations" })
+        "proxy_profiles", "proxy_profile_publication", "webserver_operations", "certificate_operations", "application_deployment_roots", "certificate_material_roots", "relaxkonos_host_schema_migrations" })
     {
         Run($"ALTER TABLE {name} RENAME TO original; CREATE VIEW {name} AS SELECT * FROM original;");
         Deny(name);
@@ -251,8 +251,8 @@ private static async Task VerifyDeploymentRootsAsync(string root, string connect
         Capture(Path.GetDirectoryName(platform)!) == null,
         "Unexpected deployment root classification.");
     var before = UninstallPlanCoordinator.ReviewPlatformPurge(root);
-    await HostGlobalMigrationRunner.MigrateAsync(connection, default, a!, b!);
-    await HostGlobalMigrationRunner.MigrateAsync(connection, default, a!);
+    await HostGlobalMigrationRunner.MigrateAsync(connection, default, [a!, b!]);
+    await HostGlobalMigrationRunner.MigrateAsync(connection, default, [a!]);
     await HostGlobalMigrationRunner.MigrateAsync(connection, default);
     var missing = UninstallPlanCoordinator.ReviewPlatformPurge(root);
     TestAssert.Assert(before.CanExecute && missing.CanExecute && before.PlanRevision != missing.PlanRevision &&
@@ -300,17 +300,44 @@ private static async Task VerifyDeploymentRootsAsync(string root, string connect
         }
         Directory.Delete(Path.Combine(content, "data"));
     }
+    var certs = Path.Combine(platform, "private-certs", "nested");
+    var registered = DeploymentStorageRoots.CaptureCertificate(content, certs);
+    TestAssert.Assert(registered == Path.GetRelativePath(platform, certs) &&
+        DeploymentStorageRoots.CaptureCertificate(content, "data/managed-certificates") == null,
+        "Incorrect certificate material root classification.");
+    await HostGlobalMigrationRunner.MigrateAsync(connection, default, certificateRoot: registered);
+    await HostGlobalMigrationRunner.MigrateAsync(connection, default, certificateRoot: registered);
+    await HostGlobalMigrationRunner.MigrateAsync(connection, default);
+    var absent = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+    Directory.CreateDirectory(certs);
+    var vacant = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+    TestAssert.Assert(absent.CanExecute && vacant.CanExecute && absent.PlanRevision != vacant.PlanRevision,
+        "Empty certificate root not bound to the plan.");
+    var key = Path.Combine(certs, "nginx-private.key");
+    File.WriteAllText(key, "fixture");
+    var kept = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+    TestAssert.Assert(!kept.CanExecute && kept.Blockers is [{ ResourceId: "certificates.material" }] &&
+        !JsonSerializer.Serialize(kept).Contains("private-certs") && kept.Selection.DestroyBusinessDataIds.Count == 0,
+        "Custom certificate files were disclosed or lost after configuration change.");
+    CheckPurgeCli(root, false);
+    TestAssert.Assert(File.ReadAllText(key) == "fixture", "Review changed certificate files.");
+    File.Delete(key);
+    Directory.Delete(certs);
+    Directory.Delete(Path.GetDirectoryName(certs)!);
+    CheckPurgeCli(root, true);
+    Console.WriteLine("PASS retained custom certificate directory after configuration change and empty metadata.");
     using var db = new Microsoft.Data.Sqlite.SqliteConnection(connection);
     db.Open();
     using var sql = db.CreateCommand();
+    foreach (var table in new[] { "application_deployment_roots", "certificate_material_roots" })
     foreach (var invalid in new[] { "../outside", ".", "", Path.GetFullPath(root), "a\nb", "a/../b", "a//b" })
     {
-        sql.CommandText = "INSERT INTO application_deployment_roots VALUES($path)";
+        sql.CommandText = $"INSERT INTO {table} VALUES($path)";
         sql.Parameters.Clear();
         sql.Parameters.AddWithValue("$path", invalid);
         sql.ExecuteNonQuery();
         TestAssert.Assert(!UninstallPlanCoordinator.ReviewPlatformPurge(root).CanExecute, "Unsafe registered directory allowed purge.");
-        sql.CommandText = "DELETE FROM application_deployment_roots WHERE relative_path=$path";
+        sql.CommandText = $"DELETE FROM {table} WHERE relative_path=$path";
         sql.ExecuteNonQuery();
     }
     CheckPurgeCli(root, true);
@@ -687,6 +714,9 @@ private static async Task VerifyPurgeSafetyAsync(string root)
         && !PurgeSafety.InspectDatabase(root).Settled, "Migration evidence must come from the host table.");
     Run("BEGIN; DROP VIEW relaxkonos_host_schema_migrations; " +
         "ALTER TABLE held RENAME TO relaxkonos_host_schema_migrations; COMMIT");
+    Run("DELETE FROM relaxkonos_host_schema_migrations WHERE version=42; DROP TABLE certificate_material_roots");
+    TestAssert.Assert(PurgeSafety.DockerSettled(file) && !PurgeSafety.InspectDatabase(root).Settled,
+        "Pre-material inventory schema can migrate but cannot purge.");
     Run("DELETE FROM relaxkonos_host_schema_migrations WHERE version=41; " +
         "ALTER TABLE certificate_renewal_attempts DROP COLUMN reached_retry_limit");
     TestAssert.Assert(PurgeSafety.DockerSettled(file) && !PurgeSafety.InspectDatabase(root).Settled,
@@ -785,7 +815,7 @@ internal static async Task VerifyHostGlobalMigrationAsync(string root)
     await connection.OpenAsync();
     await using var command = connection.CreateCommand();
     command.CommandText = "SELECT MAX(version) FROM relaxkonos_host_schema_migrations;";
-    TestAssert.Assert(Convert.ToInt32(await command.ExecuteScalarAsync()) == 41, "HostGlobal migrations did not reach the expected version.");
+    TestAssert.Assert(Convert.ToInt32(await command.ExecuteScalarAsync()) == 42, "HostGlobal migrations did not reach the expected version.");
     command.CommandText = "SELECT EXISTS(SELECT 1 FROM pragma_table_info('certificate_deployment_records') WHERE name='kestrel_chain_sha256');";
     TestAssert.Assert(Convert.ToInt64(await command.ExecuteScalarAsync()) == 1, "Kestrel deployment chain digest was not migrated.");
     command.CommandText = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='docker_proxy_settings');";
