@@ -311,6 +311,32 @@ exit 0
         (ledger/'host.lock').touch()
         (ledger/'state.json').write_bytes(initial[0])
         verify(True, 0)
+        for folder, table, resource in (('tailscale-operations', 'operations', 'tailscale.operations'),
+                                        ('tailscale-login', 'login_operations', 'tailscale.login')):
+            directory = server/folder
+            directory.mkdir()
+            path = directory/'operations.db'
+            verify(False, 0)
+            verify(True, 66, 'unresolved=' + resource)
+            assert not path.exists()
+            index = sqlite3.connect(path)
+            try:
+                index.execute(f'CREATE TABLE {table}(id TEXT PRIMARY KEY, document BLOB NOT NULL, '
+                              'pending INTEGER NOT NULL CHECK(pending IN (0,1)))')
+                index.execute(f'INSERT INTO {table} VALUES (?,randomblob(120),1)', (str(uuid.uuid4()),))
+                index.commit()
+                snapshot = path.read_bytes()
+                verify(False, 0)
+                verify(True, 66, 'unresolved=' + resource)
+                assert path.read_bytes() == snapshot
+                assert index.execute(f'UPDATE {table} SET pending=0 WHERE pending=1').rowcount == 1
+                index.commit()
+                verify(True, 0)
+            finally:
+                index.close()
+            path.unlink()
+            directory.rmdir()
+            print('PASS Windows PowerShell', resource, 'missing and pending blocked purge only, settled approved')
         for table in ('proxy_profiles', 'proxy_profile_publication'):
             db.execute(f"INSERT INTO {table} VALUES('private-profile')")
             db.commit()

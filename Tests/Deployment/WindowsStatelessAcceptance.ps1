@@ -10,6 +10,7 @@ param(
     [switch] $ExerciseGuardianHandoff,
     [switch] $ExerciseLatePurgeRefusal,
     [switch] $ExerciseSqlitePurgeOnly,
+    [switch] $ExerciseTailscaleDisable,
     [switch] $ConfirmMachineChanges
 )
 $ErrorActionPreference = 'Stop'
@@ -18,6 +19,9 @@ if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows 
 $personal = $Mode -eq 'windowsUser'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $admin = ([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if ($ExerciseTailscaleDisable -and ($personal -or !$ExerciseSqlitePurgeOnly)) {
+    throw 'The SCM disable test requires windowsSystem and ExerciseSqlitePurgeOnly.'
+}
 if ($ExerciseSqlitePurgeOnly -and ($ExerciseGuardianHandoff -or $GuardianTreeSha256 -or $ExerciseGuardianPending -or
     $ExerciseLatePurgeRefusal -or $ExerciseCleanupRetry -or $ExerciseBusinessDataRetention -or $ExpiryFixtureSha256)) {
     throw 'Run the SQLite purge case separately.'
@@ -911,6 +915,61 @@ function Test-LiveGuardianHandoff {
     }
     Write-Output "PASS handoff child retired and journal empty $runIdentity"
 }
+function Assert-TailscaleDisabledStartup([string] $Kind, [string] $Journal, [switch] $Settled) {
+    $key = 'HKLM:\SYSTEM\CurrentControlSet\Services\RelaxKonOSServer'
+    if ((Get-Item -LiteralPath $key).GetValueNames() -contains 'Environment') {
+        throw 'Refusing to replace existing Server environment.'
+    }
+    function Confirm-StatusRoute([int] $Expected) {
+        $until = [DateTime]::UtcNow.AddSeconds(40)
+        do {
+            try {
+                $result = Invoke-WebRequest -Uri "http://127.0.0.1:$port/api/v1.0/tailscale/status" -SkipHttpErrorCheck -TimeoutSec 12
+                if ($result.StatusCode -ne $Expected) { throw "Unexpected Tailscale HTTP status $($result.StatusCode)" }
+                Assert-Health
+                return
+            } catch [System.Net.Http.HttpRequestException], [System.Threading.Tasks.TaskCanceledException] { Start-Sleep -Milliseconds 300 }
+        } while ([DateTime]::UtcNow -lt $until)
+        throw 'Tailscale status route unavailable.'
+    }
+    $before = (Get-FileHash -LiteralPath $Journal).Hash
+    $other = @(foreach ($name in 'RelaxKonOSGuardian','RelaxKonOSPrivilegedHelper') {
+        (Get-CimInstance Win32_Service -Filter "Name='$name'").ProcessId
+    })
+    Stop-Service RelaxKonOSServer
+    New-ItemProperty -LiteralPath $key -Name Environment -PropertyType MultiString -Value @('Modules__Tailscale__Enabled=false') | Out-Null
+    try {
+        if ($Settled) {
+            Start-Service RelaxKonOSServer
+            Confirm-StatusRoute 404
+        } else {
+            $reason = if ($Kind -eq 'login') { 'login' } else { 'control' }
+            $since = Get-Date
+            try { Start-Service RelaxKonOSServer -ErrorAction Stop } catch [Microsoft.PowerShell.Commands.ServiceCommandException] {}
+            $until = [DateTime]::UtcNow.AddSeconds(18)
+            do {
+                $failure = Get-WinEvent -FilterHashtable @{LogName='Application';Id=1026;StartTime=$since} -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Message -like "*relaxkonos.tailscale is disabled*Tailscale $reason receipts require verification.*" }
+                if ($failure -and (Get-Service RelaxKonOSServer).Status -eq 'Stopped') { break }
+                Start-Sleep -Milliseconds 300
+            } while ([DateTime]::UtcNow -lt $until)
+            if (!$failure -or (Get-Service RelaxKonOSServer).Status -ne 'Stopped') { throw 'Missing Tailscale disabled startup failure.' }
+        }
+    } finally {
+        Remove-ItemProperty -LiteralPath $key -Name Environment
+        if ((Get-Service RelaxKonOSServer).Status -ne 'Stopped') { Stop-Service RelaxKonOSServer }
+        Start-Service RelaxKonOSServer
+        Confirm-StatusRoute 401
+    }
+    $after = @(foreach ($name in 'RelaxKonOSGuardian','RelaxKonOSPrivilegedHelper') {
+        (Get-CimInstance Win32_Service -Filter "Name='$name'").ProcessId
+    })
+    if ((Compare-Object $other $after) -or $before -cne (Get-FileHash -LiteralPath $Journal).Hash) {
+        throw 'Independent service or Tailscale journal changed.'
+    }
+    if ($Settled) { Write-Output "PASS WindowsSystem tailscale.$Kind settled disabled HTTP 404, enabled HTTP 401, same journal and independent services" }
+    else { Write-Output "PASS WindowsSystem tailscale.$Kind disabled startup refused with matching event 1026, enabled HTTP 401, same journal and independent services" }
+}
 function Assert-TailscalePurgeRefusal {
     Import-AcceptanceSqlite
     foreach ($kind in 'operations','login') {
@@ -927,9 +986,17 @@ function Assert-TailscalePurgeRefusal {
             $query.CommandText = "INSERT INTO $table VALUES ('$([guid]::NewGuid().ToString('D'))',randomblob(120),1)"
             if ($query.ExecuteNonQuery() -ne 1) { throw 'Cannot seed the Tailscale purge fixture.' }
             Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} "purge-blocked unresolved=tailscale.$kind. Data was preserved."
+            if ($ExerciseTailscaleDisable) {
+                $query.Dispose()
+                $db.Close()
+                Assert-TailscaleDisabledStartup $kind $path
+                $db.Open()
+                $query = $db.CreateCommand()
+            }
             $query.CommandText = "UPDATE $table SET pending=0 WHERE pending=1"
             if ($query.ExecuteNonQuery() -ne 1) { throw 'Lost the pending Tailscale test row.' }
         } finally { $db.Dispose() }
+        if ($ExerciseTailscaleDisable) { Assert-TailscaleDisabledStartup $kind $path -Settled }
         Write-Output "PASS tailscale.$kind blocked $Mode purge before shutdown, retained settled fixture for later purge"
     }
 }
