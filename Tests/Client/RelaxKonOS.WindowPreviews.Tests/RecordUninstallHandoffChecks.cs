@@ -1,0 +1,190 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using RelaxKonOS.App.ProxyManager;
+using RelaxKonOS.App.ProxyManager.Views;
+using RelaxKonOS.AppSDK;
+using RelaxKonOS.App.Tunnels;
+using RelaxKonOS.App.Tunnels.Views;
+using RelaxKonOS.Client.Apps.Tunnels;
+using RelaxKonOS.Protocol.Tunnels;
+using RelaxKonOS.Client.Apps.Proxy;
+using RelaxKonOS.Client.Services;
+using RelaxKonOS.Client.Services.AppPermissions;
+using RelaxKonOS.Client.Services.Auth;
+using RelaxKonOS.Client.Services.Privileged;
+using RelaxKonOS.Core.Applications;
+using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.ServerCenter;
+
+// Only called by the isolated Windows fixture. Both streams are private,
+// redirected pipes. Never send login material or approvals to a test log.
+internal static class RecordUninstallHandoffChecks
+{
+    private sealed record Prior(Guid Id, string Plan);
+    internal static async Task<int> RunAsync(string address, bool tunnels, ISystemLanguage language, CancellationToken ct)
+    {
+        if (!OperatingSystem.IsWindows() || !Console.IsOutputRedirected || !Console.IsInputRedirected) return 64;
+        var account = await Console.In.ReadLineAsync(ct);
+        var password = await Console.In.ReadLineAsync(ct);
+        if (account == null || !Regex.IsMatch(account, "^rkbook[a-f0-9]{12}$") ||
+            password is not { Length: 44 } || !password.StartsWith("Aa1!", StringComparison.Ordinal)) return 64;
+        var prior = JsonSerializer.Deserialize<Prior[]>(await Console.In.ReadLineAsync(ct) ?? "");
+        if (prior is not { Length: 0 or 2 }) return 64;
+        using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
+        var session = new AuthSession(new RelaxKonOsClient(client), null!, null!);
+        await session.LoginAsync(ServerConnectionIdentityRules.Direct(address),
+            new(account, password, ClientPlatformKind.Windows, tunnels ? "tunnels-desktop" : "proxy-desktop", "1.0.1"), false, false, ct);
+        if (tunnels) return await TunnelsAsync(client, session, language, prior, ct);
+
+        var app = new AppId("relaxkonos.proxy");
+        var permissions = new CertificateCapabilityChecks.Permission(app.Value);
+        permissions.Granted.Add(AppPermissions.ServerProxyRead);
+        permissions.Granted.Add(AppPermissions.ServerProxyManage);
+        var memory = new UsageMemoryStore(Path.Combine(Path.GetTempPath(), $"proxy-{Guid.NewGuid():N}.json"));
+        var connection = new ExternalServerConnection(memory.Capture(session));
+        IServerProxy sdk = new ServerProxyCapability(app, permissions, connection,
+            () => new RemoteProxyRepository(client, session, new HostElevationBroker(client, session, null!, memory)), ct);
+        if ((await sdk.ListProfilesAsync(ct)).Count != 0 || (await sdk.ListSubscriptionsAsync(ct)).Count != 0) return 110;
+        foreach (var row in prior)
+        {
+            var receipt = await sdk.GetProfileRemovalReceiptAsync(row.Plan, ct);
+            if (receipt.ProfileId != row.Id || receipt.PlanId != row.Plan || receipt.Revision != 1) return 111;
+        }
+
+        var model = new ProxyManagerViewModel(sdk,
+            (key, fallback) => ProxyManagerLocalization.Resolve(language, key, fallback), true, false);
+        foreach (var name in new[] { "Fixture A", "Fixture B" })
+        {
+            var profile = await sdk.CreateProfileAsync(name, "mihomo", ct);
+            if (profile.IsActive || profile.Revision != 1) return 112;
+            model.Profiles.Add(profile);
+        }
+        var expected = model.Profiles.Reverse().Select(p => p.Id).ToArray();
+        bool Current() => connection.IsCurrent && connection.IsController && !ct.IsCancellationRequested;
+        model.SelectUninstallAsync = items =>
+        {
+            ProxyUninstallItem[]? selection = null;
+            var picker = ProxyUninstallDialogs.Picker(items, model.Labels, Current, rows => selection = rows, () => { });
+            Choose(picker);
+            return Task.FromResult(selection);
+        };
+        model.ConfirmUninstallAsync = rows => Task.FromResult(Current() && rows.Select(row => row.Id).SequenceEqual(expected));
+        var submitted = false;
+        model.ShowAuthorizationsAsync = async grants =>
+        {
+            if (!grants.Select(g => g.RecordId).SequenceEqual(expected)) return;
+            var view = ProxyUninstallDialogs.Codes(grants, model.Labels, Current, () => { });
+            submitted = await SubmitAsync(view, grants.Select(g => g.AuthorizationId),
+                grants.Select(g => new Prior(g.RecordId, g.PlanId)), ct);
+        };
+        await model.PrepareUninstallCommand.ExecuteAsync(null);
+        model.InvalidateSession();
+        return submitted ? 0 : 113;
+    }
+
+    private static async Task<int> TunnelsAsync(HttpClient http, AuthSession session, ISystemLanguage language,
+        Prior[] prior, CancellationToken ct)
+    {
+        var app = new AppId("relaxkonos.tunnels");
+        var permissions = new CertificateCapabilityChecks.Permission(app.Value);
+        permissions.Granted.Add(AppPermissions.ServerTunnelsRead);
+        permissions.Granted.Add(AppPermissions.ServerTunnelsManage);
+        var memory = new UsageMemoryStore(Path.Combine(Path.GetTempPath(), $"tunnels-{Guid.NewGuid():N}.json"));
+        var connection = new ExternalServerConnection(memory.Capture(session));
+        using var authenticated = new HttpClient(new AuthenticatedHttpHandler(session)
+        {
+            InnerHandler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false }
+        });
+        var transport = new RemoteTunnelClient(authenticated, session, new HostElevationBroker(http, session, null!, memory));
+        IServerTunnels sdk = new ServerTunnelsCapability(app, permissions, connection, transport, ct);
+        if ((await sdk.ListProfilesAsync(ct)).Count != 0 || (await sdk.ListAsync(ct)).Count != 0) return 120;
+        foreach (var row in prior)
+        {
+            var operation = Guid.ParseExact(row.Plan, "D");
+            var receipt = await sdk.GetRemovalReceiptAsync(operation, ct);
+            if (receipt != new TunnelRemovalReceipt(operation, TunnelRemovalReview.Profile, row.Id, 2)) return 121;
+        }
+        var ids = new HashSet<Guid>();
+        foreach (var name in new[] { "Fixture-A", "Fixture-B" })
+        {
+            var profile = await sdk.CreateProfileAsync(new(name, "127.0.0.1", 17099 + ids.Count, TunnelAuthKind.Token,
+                TunnelTlsMode.Default, TunnelRuntimeMode.Managed, null), ct);
+            await sdk.SetProfileTokenAsync(profile.Id, new(Guid.NewGuid().ToString("N"), profile.Revision), ct);
+            ids.Add(profile.Id);
+        }
+
+        bool Current() => connection.IsCurrent && connection.IsController && !ct.IsCancellationRequested;
+        string Label(string key) => TunnelsLocalization.Resolve(language, key, key);
+        using var model = new TunnelManagerViewModel(sdk, true, Label);
+        await model.RefreshCommand.ExecuteAsync(null);
+        if (model.Profiles.Count != 2 || model.Profiles.Any(p => !ids.Contains(p.Id) ||
+            p.Revision != 2 || !p.TokenConfigured || p.Token != null)) return 122;
+        var expected = model.Profiles.Reverse().Select(p => p.Id).ToArray();
+        var stage = 123;
+        model.SelectUninstallAsync = items =>
+        {
+            stage = 124;
+            TunnelUninstallItem[]? selection = null;
+            Choose(TunnelUninstallDialogs.Picker(items, Label, Current, rows => selection = rows, () => { }));
+            return Task.FromResult(selection);
+        };
+        model.ConfirmUninstallAsync = rows =>
+        {
+            stage = 125;
+            return Task.FromResult(Current() && rows.All(row => row.Target.DataId == TunnelRemovalReview.Profile) &&
+                rows.Select(row => row.Target.RecordId).SequenceEqual(expected));
+        };
+        model.ShowAuthorizationsAsync = async grants =>
+        {
+            stage = 126;
+            if (!grants.Select(g => g.RecordId).SequenceEqual(expected)) return;
+            var view = TunnelUninstallDialogs.Codes(grants, Label, Current, () => { });
+            if (await SubmitAsync(view, grants.Select(g => g.AuthorizationId),
+                grants.Select(g => new Prior(g.RecordId, g.OperationId.ToString("D"))), ct)) stage = 0;
+        };
+        await model.PrepareUninstallCommand.ExecuteAsync(null);
+        return stage;
+    }
+
+    private static void Choose(Control picker)
+    {
+        var window = new Window { Width = 610, Height = 460, Content = picker };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var boxes = picker.GetVisualDescendants().OfType<CheckBox>().ToArray();
+            if (boxes.Length != 2 || boxes.Any(box => box.IsChecked == true)) throw new InvalidDataException();
+            foreach (var box in boxes.Reverse()) box.IsChecked = true;
+            picker.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("primary"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        finally { window.Close(); }
+    }
+
+    private static async Task<bool> SubmitAsync(Control view, IEnumerable<string> codes, IEnumerable<Prior> rows, CancellationToken ct)
+    {
+        var window = new Window { Width = 610, Height = 472, Content = view };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var field = view.GetVisualDescendants().OfType<SelectableTextBlock>().Single();
+            if (!string.IsNullOrEmpty(field.Text)) return false;
+            view.GetVisualDescendants().OfType<CheckBox>().Single().IsChecked = true;
+            if (field.Text != string.Join(",", codes)) return false;
+            // Read only from the actual control, never reconstruct the
+            // command argument from a separate server response.
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                Codes = field.Text, Rows = rows.ToArray()
+            }));
+            Console.Out.Flush();
+            return await Task.Run(() => Console.ReadLine(), ct).WaitAsync(ct) == "completed";
+        }
+        finally { window.Close(); }
+    }
+}

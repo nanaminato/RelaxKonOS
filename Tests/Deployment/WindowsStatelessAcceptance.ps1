@@ -11,6 +11,7 @@ param(
     [switch] $ExerciseProxyUninstallOnly,
     [switch] $ExerciseTunnelUninstallOnly,
     [switch] $ExerciseProxyDesktopOnly,
+    [switch] $ExerciseTunnelDesktopOnly,
     [ValidatePattern('^[a-fA-F0-9]{64}$')][string] $GuardianTreeSha256,
     [switch] $ExerciseGuardianPending,
     [switch] $ExerciseGuardianHandoff,
@@ -22,9 +23,10 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows VM with -ConfirmMachineChanges.' }
-$exerciseRecords = $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelUninstallOnly
+$desktopRecords = $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
+$exerciseRecords = $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
 $desktopFixture = Join-Path $PSScriptRoot 'desktop\RelaxKonOS.WindowPreviews.Tests.exe'
-if ($ExerciseProxyDesktopOnly -and !(Test-Path -LiteralPath $desktopFixture -PathType Leaf)) { throw 'Missing desktop fixture.' }
+if ($desktopRecords -and !(Test-Path -LiteralPath $desktopFixture -PathType Leaf)) { throw 'Missing desktop fixture.' }
 if ($exerciseRecords -and ($Mode -ne 'windowsSystem' -or $PSVersionTable.PSVersion.Major -lt 7 -or
     @($PSBoundParameters.Keys | Where-Object {
         $_ -like 'Exercise*' -or $_ -like '*Sha256'
@@ -1253,14 +1255,17 @@ if ($exerciseRecords) {
         if ($ExerciseProxyUninstallOnly) { Import-AcceptanceSqlite }
         $previous = '[]'
         foreach ($purge in @($false,$true)) {
-            if ($ExerciseProxyDesktopOnly) {
+            if ($desktopRecords) {
+                $scenario = if ($ExerciseTunnelDesktopOnly) { 'tunnel' } else { 'proxy' }
+                $profileType = if ($ExerciseTunnelDesktopOnly) { 'tunnels.profiles.' } else { 'proxy.profiles.' }
+                $prefix = if ($ExerciseTunnelDesktopOnly) { 'tpf' } else { 'prf' }
                 Assert-TestListener
                 $start = [Diagnostics.ProcessStartInfo]::new($desktopFixture)
                 $start.WorkingDirectory = Split-Path -Parent $desktopFixture
                 $start.UseShellExecute = $false
                 $start.CreateNoWindow = $true
                 $start.RedirectStandardInput = $start.RedirectStandardOutput = $start.RedirectStandardError = $true
-                $start.ArgumentList.Add('--proxy-uninstall-handoff')
+                $start.ArgumentList.Add("--$scenario-uninstall-handoff")
                 $start.ArgumentList.Add("http://127.0.0.1:$port/")
                 $child = [Diagnostics.Process]::Start($start)
                 try {
@@ -1276,12 +1281,15 @@ if ($exerciseRecords) {
                     }
                     try { $selection = $pipe.Result | ConvertFrom-Json }
                     catch { throw 'Invalid private desktop response.' }
-                    if ($selection.Rows.Count -ne 2 -or $selection.Codes -cnotmatch '^prf-[0-9a-f]{32}-[0-9a-f]{64},prf-[0-9a-f]{32}-[0-9a-f]{64}$') {
+                    if ($selection.Rows.Count -ne 2 -or $selection.Rows[0].Id -eq $selection.Rows[1].Id -or
+                        $selection.Codes -cnotmatch ("^$prefix-" + '[0-9a-f]{32}-[0-9a-f]{64},' + "$prefix-" + '[0-9a-f]{32}-[0-9a-f]{64}$')) {
                         throw 'Expected two desktop profile approvals.'
                     }
-                    if ($purge) { Write-Output 'PASS desktop SDK verified both profile receipts and empty profile list after reinstall' }
+                    if ($purge) { Write-Output "PASS $scenario desktop SDK verified both profile receipts and empty profile list after reinstall" }
                     $previous = ConvertTo-Json -InputObject $selection.Rows -Compress
-                    $request = @{ExpectedInstallationId=$original[0]; ProxyAuthorizations=$selection.Codes}
+                    $request = @{ExpectedInstallationId=$original[0]}
+                    if ($ExerciseTunnelDesktopOnly) { $request.TunnelAuthorizations = $selection.Codes }
+                    else { $request.ProxyAuthorizations = $selection.Codes }
                     if ($purge) { $request.RemoveData=$true; $request.ConfirmRemoveData=$true; $request.RemoveComponents='mihomo' }
                     $lines = @(& $uninstall @options @request | Where-Object { "$_" -clike 'uninstall-execution *' })
                     $child.StandardInput.WriteLine('completed')
@@ -1298,12 +1306,12 @@ if ($exerciseRecords) {
                 if (!$result.succeeded) { throw 'Desktop handoff refused.' }
                 foreach ($item in $selection.Rows) {
                     $row = $result.completed[$index++]
-                    if ($row.stage -cne 'ProcessExplicitBusinessData' -or $row.targetId -cne ('proxy.profiles.' + $item.Id.Replace('-',''))) {
+                    if ($row.stage -cne 'ProcessExplicitBusinessData' -or $row.targetId -cne ($profileType + $item.Id.Replace('-',''))) {
                         throw 'Wrong profile or uninstall order.'
                     }
                 }
                 if ($result.completed[$index].stage -cne 'RemovePrograms') { throw 'Unexpected platform order.' }
-                Write-Output "PASS WindowsSystem desktop picker reverse order, hidden codes revealed and transferred by pipe, purge $purge steps $($result.completed.Count)"
+                Write-Output "PASS WindowsSystem $scenario desktop picker reverse order, hidden codes revealed and transferred by pipe, purge $purge steps $($result.completed.Count)"
                 if (!$purge) { Install-Candidate; $original = Read-Identity }
                 continue
             }
