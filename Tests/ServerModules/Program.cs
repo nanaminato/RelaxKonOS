@@ -1561,6 +1561,7 @@ sealed class NoDockerEngine : RelaxKonOS.Server.Docker.IDockerEngineService
     public Task<RelaxKonOS.Protocol.Docker.DockerOperationResult> UpdateContainerAsync(string id,
         RelaxKonOS.Server.Docker.DockerContainerUpdateRequest request, CancellationToken ct = default) => throw Missing();
     public Task<RelaxKonOS.Protocol.Docker.DockerNetworkDetailsDto?> GetNetworkAsync(string id, CancellationToken ct = default) => throw Missing();
+    public Task<IReadOnlyList<RelaxKonOS.Server.Docker.DockerDeploymentMount>> InspectDeploymentMountsAsync(string containerId, CancellationToken ct = default) => throw Missing();
     public Task<RelaxKonOS.Protocol.Docker.DockerVolumeDetailsDto?> GetVolumeAsync(string name, CancellationToken ct = default) => throw Missing();
     public Task<RelaxKonOS.Protocol.Docker.DockerOperationResult> CreateVolumeAsync(
         RelaxKonOS.Server.Docker.ManagedVolumeCreateRequest request, CancellationToken ct = default) => throw Missing();

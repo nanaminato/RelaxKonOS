@@ -11,7 +11,7 @@ namespace RelaxKonOS.Server.Docker;
 /// socket, keeping all transport details out of endpoints and clients. It deliberately uses
 /// fixed argument lists (never user-provided shell strings).
 /// </summary>
-public sealed class DockerCliEngineService(DockerCliEngineOptions options, IDockerProxyResolver proxyResolver, ILogger<DockerCliEngineService> logger) : IDockerEngineService
+public sealed partial class DockerCliEngineService(DockerCliEngineOptions options, IDockerProxyResolver proxyResolver, ILogger<DockerCliEngineService> logger) : IDockerEngineService
 {
     internal async Task<string?> SelectedLocalEndpointAsync(CancellationToken ct)
     {

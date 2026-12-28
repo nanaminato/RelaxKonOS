@@ -50,6 +50,7 @@ internal static class CatalogUpdateChecks
         foreach (var bad in new[] { "", id[..12], id + "\n" + id, "warning\n" + id, id.ToUpperInvariant(), " " + id })
             Check(DockerContainerCreation.FromOutput(bad) is { Success: false, OutcomeUnknown: true, ContainerId: null },
                 "An ambiguous create receipt must never select a container.");
+        DeploymentVolumeRecoveryChecks.Run();
         VerifyManifestDirectory(root);
         VerifyTopologyManifest();
         VerifyComposeCapability();

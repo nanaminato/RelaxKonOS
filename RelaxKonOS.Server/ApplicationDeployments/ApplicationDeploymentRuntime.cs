@@ -248,6 +248,9 @@ internal sealed class ApplicationDeploymentRuntime(
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
     }
 
+    internal Task<IReadOnlyList<DockerDeploymentMount>> InspectDeploymentMountsAsync(string containerId, CancellationToken ct) =>
+        engine.InspectDeploymentMountsAsync(containerId, ct);
+
     internal async Task RequireRetainedVolumesAsync(Guid applicationId, IReadOnlyList<ApplicationVolumeRecord> volumes,
         CancellationToken cancellationToken, IReadOnlySet<string>? removableContainers = null)
     {

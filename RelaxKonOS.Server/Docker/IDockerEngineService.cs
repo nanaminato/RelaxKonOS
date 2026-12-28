@@ -60,6 +60,7 @@ public interface IDockerEngineService
     Task<DockerContainerCreation> CreateContainerAsync(DockerContainerCreateRequest request, CancellationToken cancellationToken = default);
     Task<DockerOperationResult> UpdateContainerAsync(string id, DockerContainerUpdateRequest request, CancellationToken cancellationToken = default);
     Task<DockerNetworkDetailsDto?> GetNetworkAsync(string id, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<DockerDeploymentMount>> InspectDeploymentMountsAsync(string containerId, CancellationToken cancellationToken = default);
     Task<DockerVolumeDetailsDto?> GetVolumeAsync(string name, CancellationToken cancellationToken = default);
     Task<DockerOperationResult> CreateVolumeAsync(ManagedVolumeCreateRequest request, CancellationToken cancellationToken = default);
     Task<DockerOperationResult> DeleteVolumeAsync(string name, bool confirmed, CancellationToken cancellationToken = default);
