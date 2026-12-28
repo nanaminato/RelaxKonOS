@@ -18,6 +18,7 @@ param(
     [string]$NativeNginxArchive,
     [switch]$ExerciseNativeNginxWrites,
     [switch]$ExerciseNativeNginxTls,
+    [switch]$ExerciseNativeNginxWorkers,
     [switch]$ExerciseNativeNginxRecovery,
     [switch]$ConfirmNativePurgeAndReinstall,
     [switch]$PurgeWithLiveNginx,
@@ -57,9 +58,10 @@ if ($PurgeWithLiveNginx -and (!$ConfirmNativePurgeAndReinstall -or !$ExerciseNat
 if ($ExerciseNativeNginxRecovery -and (!$ExerciseNativeNginxWrites -or !$ExerciseManagement)) {
     throw 'Use a dedicated administrator edit fixture for Helper restarts.'
 }
+if ($ExerciseNativeNginxWorkers -and (!$ExerciseNativeNginxWrites -or !$ExerciseManagement)) { throw 'Multi-worker testing requires the administrator edit fixture.' }
 if ($ExerciseNativeNginxTls -and !$ExerciseNativeNginxWrites) { throw 'TLS checks require the native write fixture.' }
 if ($ExerciseNativeNginxWrites -and (!$NativeNginxArchive -or ($PSBoundParameters.Keys | Where-Object {
-    $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseNativeNginxWrites','ExerciseNativeNginxTls','ExerciseNativeNginxRecovery','PurgeWithLiveNginx','NativeNginxArchive','ExerciseManagement','ConfirmNativePurgeAndReinstall','BundlePath'
+    $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseNativeNginxWrites','ExerciseNativeNginxTls','ExerciseNativeNginxWorkers','ExerciseNativeNginxRecovery','PurgeWithLiveNginx','NativeNginxArchive','ExerciseManagement','ConfirmNativePurgeAndReinstall','BundlePath'
 }))) { throw 'Use a separate system Nginx edit fixture.' }
 if ($ExerciseIdentityRestart -and ($PSBoundParameters.Keys | Where-Object {
     $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseIdentityRestart'

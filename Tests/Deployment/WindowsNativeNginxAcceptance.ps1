@@ -52,6 +52,8 @@ http {
     server { listen 127.0.0.1:18280; server_name first.example.test; root site; }
 }
 '@
+    $workerCount = if ($Online -and $ExerciseNativeNginxWorkers) { 3 } else { 1 }
+    $original = $original.Replace('worker_processes 1;', "worker_processes $workerCount;")
     $tlsMode = $Online -and $ExerciseNativeNginxTls
     $tlsDir = "$homePath\conf\tls"
     $leaves = $null
@@ -173,21 +175,93 @@ public static class NginxTlsFixture
             }
         }
     }
-    function Get-DirectWorker {
-        $workers = @(Get-CimInstance Win32_Process -Filter "Name='nginx.exe' AND ParentProcessId=$($running.Id)")
-        if ($workers.Count -ne 1 -or $workers[0].ExecutablePath -ne $exe) { throw 'Expected one direct worker.' }
-        return $workers[0].ProcessId
+    function Get-WorkerGeneration {
+        $workers = @(Get-CimInstance Win32_Process -Filter "Name='nginx.exe' AND ParentProcessId=$($running.Id)" |
+            Sort-Object ProcessId)
+        if ($workers.Count -ne $workerCount -or $running.HasExited) { throw 'Wrong worker count.' }
+        $members = foreach ($child in $workers) {
+            $process = Get-Process -Id $child.ProcessId -ErrorAction Stop
+            try {
+                if ($child.ExecutablePath -ine $exe -or $process.Path -ine $exe -or $process.StartTime -lt $running.StartTime) {
+                    throw 'Unexpected direct worker.'
+                }
+                "$($child.ProcessId)/$($process.StartTime.ToUniversalTime().Ticks)"
+            } finally { $process.Dispose() }
+        }
+        return $members -join ','
+    }
+    function Assert-WorkersReplaced([string]$Previous, [string]$Current) {
+        foreach ($member in $Previous.Split(',')) {
+            if ($member -in $Current.Split(',')) { throw 'A worker survived the reload.' }
+        }
+    }
+    function Test-PartialWorkerChange {
+        # Preserve the other workers and the entire configuration during the review.
+        # An unobserved child exit must invalidate a review even with identical responses.
+        try {
+            [IO.File]::WriteAllText($config,$original.Replace('worker_processes 3;', 'worker_processes 2;'))
+            $null = Read-Offer $false
+        } finally { [IO.File]::WriteAllText($config,$original) }
+        $request = New-Review $rules.Second
+        $old = Get-WorkerGeneration
+        $ports = @($rules.Port,$rules.AlternatePort)
+        function Get-Owners {
+            $rows = @(Get-NetTCPConnection -State Listen -LocalPort $ports -LocalAddress '127.0.0.1' -ErrorAction Stop |
+                Sort-Object LocalPort,OwningProcess)
+            if (($rows.LocalPort | Sort-Object -Unique) -join ',' -ne ($ports -join ',')) { throw 'Unexpected listeners.' }
+            return $rows.OwningProcess
+        }
+        $untouched = $old.Split(',')
+        # Windows can attribute a shared socket to different members on successive reads.
+        # Require two matching samples around identity validation before stopping a child.
+        for ($attempt = 0; $attempt -lt 32; $attempt++) {
+            $owners = @(Get-Owners)
+            $victim = $untouched | Where-Object { [int]$_.Split('/')[0] -notin $owners } | Select-Object -First 1
+            if (!$victim) { throw 'Missing child outside the listener sample.' }
+            $process = Get-Process -Id ([int]$victim.Split('/')[0]) -ErrorAction Stop
+            try {
+                if ($process.Path -ine $exe -or "$($process.Id)/$($process.StartTime.ToUniversalTime().Ticks)" -cne $victim -or
+                    (Get-WorkerGeneration) -cne $old -or $running.HasExited) {
+                    throw 'Interrupted worker identity changed.'
+                }
+                if ((@(Get-Owners) -join ',') -cne ($owners -join ',')) { continue }
+                $process.Kill()
+                if (!$process.WaitForExit(5000)) { throw 'Fixture child did not exit.' }
+                break
+            } finally { $process.Dispose() }
+        }
+        if ($attempt -eq 32) { throw 'No repeatable listener sample.' }
+        for ($i=0; $i -lt 60; $i++) {
+            Start-Sleep -Milliseconds 150
+            try { $new = Get-WorkerGeneration } catch { continue }
+            if ($victim -notin $new.Split(',')) { break }
+        }
+        if ($i -eq 60) { throw 'Missing worker replacement.' }
+        for ($sample = 0; $sample -lt 48; $sample++) {
+            if ((@(Get-Owners) -join ',') -ceq ($owners -join ',')) { break }
+        }
+        if ($sample -eq 48 -or (Get-WorkerGeneration) -cne $new) { throw 'Cannot reproduce listener evidence.' }
+        foreach ($member in $untouched) {
+            if ($member -cne $victim -and $member -notin $new.Split(',')) { throw 'Additional worker changed.' }
+        }
+        Assert-LiveRoutes $rules.First $rules.Port
+        Invoke-FixtureRequest $endpoint $request 409
+        if ((Get-WorkerGeneration) -cne $new -or [IO.File]::ReadAllText($config) -cne $original) {
+            throw 'Worker drift changed the site.'
+        }
+        Write-Output "PASS wrong worker count refused, child replaced $old -> $new, matching listener samples $owners, stale review 409 $($request.operationId)"
     }
     function Confirm-LiveEdit($Request, [string]$Expected, [string]$Domain, [int]$ExpectedPort, [string]$Slot='primary') {
-        $old = Get-DirectWorker
+        $old = Get-WorkerGeneration
         $result = Invoke-FixtureRequest $endpoint $Request
         if ($result.outcome -cne 'verified' -or $result.operationId -ne $Request.operationId -or !$result.switched -or
             !$result.validationPassed -or !$result.reloadConfirmed -or !$result.probePassed) { throw "Unexpected apply outcome $($result.outcome)" }
-        $next = Get-DirectWorker
+        $next = Get-WorkerGeneration
+        Assert-WorkersReplaced $old $next
         Assert-LiveRoutes $Domain $ExpectedPort $Slot
         $again = Invoke-FixtureRequest $endpoint $Request
         $read = Invoke-FixtureRequest "$native/operations/$($Request.operationId)"
-        if ($old -eq $next -or (Get-DirectWorker) -ne $next -or ($result | ConvertTo-Json) -cne ($again | ConvertTo-Json) -or
+        if ($old -eq $next -or (Get-WorkerGeneration) -ne $next -or ($result | ConvertTo-Json) -cne ($again | ConvertTo-Json) -or
             ($result | ConvertTo-Json) -cne ($read | ConvertTo-Json) -or (Get-Acl -LiteralPath $config).Sddl -cne $rights -or
             [IO.File]::ReadAllText($config) -cne $Expected) { throw 'Online receipt or worker changed.' }
         Write-Output "PASS online $($Request.intent.changes[0].kind) $($Request.operationId) master=$($running.Id) worker=$old->$next six routes, replay, ACL and exact configuration"
@@ -195,7 +269,7 @@ public static class NginxTlsFixture
     function Test-LiveRollback([switch]$Certificate) {
         $request = if ($Certificate) { New-CertificateReview 'alternate' } else { New-Review $rules.Second }
         $candidateText = if ($Certificate) { $original.Replace('/tls/site.', '/tls/alternate.') } else { $renamed }
-        $before = Get-DirectWorker
+        $before = Get-WorkerGeneration
         $probe = "$homePath\site\relaxkonos-probe"
         # Change only the fixture response, after the actual transactional write.
         # Leave the candidate and the protected journal entirely to the Helper.
@@ -230,7 +304,8 @@ public static class NginxTlsFixture
             $ready.Dispose()
             [IO.File]::WriteAllText($probe,'site')
         }
-        $after = Get-DirectWorker
+        $after = Get-WorkerGeneration
+        Assert-WorkersReplaced $before $after
         if ($result.operationId -ne $request.operationId -or $result.outcome -cne 'restored' -or
             !$result.switched -or !$result.validationPassed -or !$result.reloadConfirmed -or $result.probePassed -ne $false -or
             [IO.File]::ReadAllText($config) -cne $original -or (Get-Acl -LiteralPath $config).Sddl -cne $rights -or
@@ -238,7 +313,7 @@ public static class NginxTlsFixture
         $again = Invoke-FixtureRequest $endpoint $request
         $read = Invoke-FixtureRequest "$native/operations/$($request.operationId)"
         if (($read | ConvertTo-Json) -cne ($result | ConvertTo-Json) -or ($again | ConvertTo-Json) -cne ($result | ConvertTo-Json) -or
-            (Get-DirectWorker) -ne $after) { throw 'Rollback replay changed worker or receipt.' }
+            (Get-WorkerGeneration) -ne $after) { throw 'Rollback replay changed worker or receipt.' }
         Assert-LiveRoutes $rules.First $rules.Port
         Write-Output "PASS live rollback $($request.operationId) kind=$($request.intent.changes[0].kind) master=$($running.Id) worker=$before->$after candidate probe false, original bytes, ACL and all routes restored, replay unchanged"
     }
@@ -262,8 +337,7 @@ public static class NginxTlsFixture
         if ($Online) {
             $files += @($reloadPolicy,$pidFile,"$homePath\site\relaxkonos-probe","$homePath\fallback\relaxkonos-probe")
             if ($tlsMode) { $files += @(Get-ChildItem -LiteralPath $tlsDir -File | Select-Object -ExpandProperty FullName) }
-            $workerPid = Get-DirectWorker
-            $workerTime = (Get-Process -Id $workerPid).StartTime
+            $workerGeneration = Get-WorkerGeneration
         }
         $hashes = (Get-FileHash -LiteralPath $files).Hash
         $directoryAcl = (Get-Acl -LiteralPath $recovery).Sddl
@@ -272,7 +346,7 @@ public static class NginxTlsFixture
             $service = Get-CimInstance Win32_Service -Filter "Name='nginx'"
             if ($Online) {
                 Assert-LiveRoutes $rules.Second $rules.Port
-                if ($service -or (Get-DirectWorker) -ne $workerPid -or (Get-Process -Id $workerPid).StartTime -ne $workerTime) {
+                if ($service -or (Get-WorkerGeneration) -ne $workerGeneration) {
                     throw 'Live worker or service changed.'
                 }
             } elseif ($service.PathName -cne $servicePath -or $service.StartMode -ne 'Disabled' -or
@@ -288,7 +362,7 @@ public static class NginxTlsFixture
         Assert-PendingFixture
         $purge = Remove-FixturePlatform
         Assert-PendingFixture
-        $runtime = if ($Online) { "master=$($running.Id) worker=$workerPid six routes" } else { 'stopped service' }
+        $runtime = if ($Online) { "master=$($running.Id) worker=$workerGeneration six routes" } else { 'stopped service' }
         Write-Output "PASS $($purge.planId) purged $($purge.completed.Count) steps, $runtime, configuration, program, policy, key and pending snapshot intact"
         $newId = Install-FixturePlatform
         Assert-PendingFixture
@@ -317,7 +391,7 @@ public static class NginxTlsFixture
             Write-Output "PASS old session, reference and receipt isolated, blocked competing request, local confirmation $Operation"
             if ($Online) {
                 Assert-LiveRoutes $rules.Second $rules.Port
-                if ((Get-DirectWorker) -ne $workerPid) { throw 'Local confirmation reloaded the worker.' }
+                if ((Get-WorkerGeneration) -ne $workerGeneration) { throw 'Local confirmation reloaded the worker.' }
                 Confirm-LiveEdit (New-Review $rules.First) $original $rules.First $rules.Port
             } else { Confirm-Edit (New-Review $rules.First) $original }
         } finally {
@@ -417,7 +491,7 @@ public static class NginxTlsFixture
             Invoke-FixtureRequest $endpoint $null 404
             & $helperPath --nginx-reconcile $id $Decision
             if ($LASTEXITCODE -ne 78) { throw 'Implicit replacement accepted.' }
-            & $helperPath --nginx-reconcile $id $Decision --new-master (Get-DirectWorker)
+            & $helperPath --nginx-reconcile $id $Decision --new-master ((Get-WorkerGeneration).Split('/')[0])
             if ($LASTEXITCODE -ne 78) { throw 'Worker accepted as replacement.' }
             $extra = @('--new-master', $replacement.Id)
             $savedPolicy = [IO.File]::ReadAllBytes($reloadPolicy)
@@ -438,7 +512,7 @@ public static class NginxTlsFixture
         & $helperPath --nginx-reconcile $id $wrong @extra
         if ($LASTEXITCODE -ne 78 -or !(Test-Path "$recovery\pending")) { throw 'Mismatched decision allowed.' }
         if ($Online) {
-            $worker = Get-DirectWorker
+            $worker = Get-WorkerGeneration
             Assert-LiveRoutes $expectedHost $rules.Port $expectedSlot
             $probe = "$homePath\site\relaxkonos-probe"
             try {
@@ -458,7 +532,7 @@ public static class NginxTlsFixture
             ($again | ConvertTo-Json) -cne ($final | ConvertTo-Json) -or !$final.validationPassed -or
             $null -ne $final.reloadConfirmed -or
             [IO.File]::ReadAllText($config) -cne $expected -or (Get-Acl -LiteralPath $config).Sddl -cne $rights -or
-            ($Online -and ($final.probePassed -ne $true -or (Get-DirectWorker) -ne $worker)) -or
+            ($Online -and ($final.probePassed -ne $true -or (Get-WorkerGeneration) -ne $worker)) -or
             (!$Online -and ($null -ne $final.probePassed -or (Get-Service nginx).Status -ne 'Stopped'))) {
             throw 'Unexpected reconciliation receipt.'
         }
@@ -594,13 +668,14 @@ public static class NginxTlsFixture
         if ($Online) {
             $option = if ($tlsMode) { ' ssl' } else { '' }
             $move = $renamed.Replace("18280$option; server_name $($rules.Second)", "18281$option; server_name $($rules.Second)")
+            if ($workerCount -eq 3) { Test-PartialWorkerChange }
             $staleWorker = New-Review $rules.Second
-            $prior = Get-DirectWorker
+            $prior = Get-WorkerGeneration
             & $exe @arguments -s reload
             if ($LASTEXITCODE) { throw 'External reload failed.' }
             for ($index = 0; $index -lt 60; $index++) {
                 Start-Sleep -Milliseconds 125
-                try { if ((Get-DirectWorker) -ne $prior) { break } } catch {}
+                try { if ((Get-WorkerGeneration) -ne $prior) { break } } catch {}
             }
             if ($index -eq 60) { throw 'External reload not observed.' }
             Invoke-FixtureRequest $endpoint $staleWorker 409
@@ -633,7 +708,7 @@ public static class NginxTlsFixture
                 Write-Output 'PASS TLS name and port edits, six SNI leaf fingerprints and bodies verified after each edit'
                 $inactive = "$tlsDir\alternate.key"
                 $staleSlot = New-CertificateReview 'alternate'
-                $unchanged = Get-DirectWorker
+                $unchanged = Get-WorkerGeneration
                 [IO.File]::Move($inactive,"$inactive.saved")
                 try {
                     [IO.File]::Copy("$tlsDir\site.key",$inactive)
@@ -643,7 +718,7 @@ public static class NginxTlsFixture
                     [IO.File]::Delete("$inactive.saved")
                 }
                 Invoke-FixtureRequest $endpoint $staleSlot 403
-                if ((Get-DirectWorker) -ne $unchanged -or [IO.File]::ReadAllText($config) -cne $move) {
+                if ((Get-WorkerGeneration) -ne $unchanged -or [IO.File]::ReadAllText($config) -cne $move) {
                     throw 'Stale certificate review changed state.'
                 }
                 Assert-LiveRoutes $rules.Second $rules.AlternatePort
