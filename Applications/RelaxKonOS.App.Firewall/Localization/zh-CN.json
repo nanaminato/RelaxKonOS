@@ -37,6 +37,7 @@
     "firewall.observe.domain": "域",
     "firewall.observe.private": "专用",
     "firewall.observe.public": "公用",
+    "firewall.observe.unknown_negation": "{0}（是否排除未知）",
     "firewall.observe.excluded": "排除 {0}",
     "firewall.observe.program": "应用程序限制",
     "firewall.observe.service": "服务限制",

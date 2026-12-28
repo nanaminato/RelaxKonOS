@@ -37,6 +37,7 @@
     "firewall.observe.domain": "Domain",
     "firewall.observe.private": "Private",
     "firewall.observe.public": "Public",
+    "firewall.observe.unknown_negation": "{0} (exclusion unknown)",
     "firewall.observe.excluded": "Except {0}",
     "firewall.observe.program": "Application constraints",
     "firewall.observe.service": "Service constraints",

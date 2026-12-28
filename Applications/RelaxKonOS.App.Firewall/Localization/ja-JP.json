@@ -37,6 +37,7 @@
     "firewall.observe.domain": "ドメイン",
     "firewall.observe.private": "プライベート",
     "firewall.observe.public": "パブリック",
+    "firewall.observe.unknown_negation": "{0}（除外の有無は不明）",
     "firewall.observe.excluded": "{0} を除外",
     "firewall.observe.program": "アプリケーション制限",
     "firewall.observe.service": "サービス制限",

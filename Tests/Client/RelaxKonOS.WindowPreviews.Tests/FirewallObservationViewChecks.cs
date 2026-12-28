@@ -36,7 +36,7 @@ internal static class FirewallObservationViewChecks
         var rows = keys.Select((key, i) => new ObservedResource<FirewallRuleItem>(provider, new string(key, 64),
             windows ? "policy" : "native", partial || ambiguous ? null : new string('D', 64),
             windows ? new(null, "Same display name", "deny", "out", ambiguous, null,
-                new(true, 7, 2, true, false, null, new(["Any"], ["192.0.2.1"], false), null, null))
+                new(true, 7, 2, true, false, null, new(["Any"], ["192.0.2.1"], null), new(["Ethernet"], true), null))
             : new(i + 1, null, "allow", "in", ambiguous, new("IPv4", "Anywhere", "Anywhere",
                 key == 'A' ? "443" : "22", "tcp", null, "eth0"), null),
             [new("update", ActionAvailability.Denied, "read_only"), new("remove", ActionAvailability.Denied, "read_only")])).ToArray();
@@ -47,7 +47,13 @@ internal static class FirewallObservationViewChecks
     public static async Task RunAsync()
     {
         var reader = new Reader();
-        var vm = new FirewallObservationViewModel(reader, key => key);
+        var vm = new FirewallObservationViewModel(reader, key => key switch
+        {
+            "firewall.observe.remote" => "Remote {0}",
+            "firewall.observe.unknown_negation" => "Unknown exclusion {0}",
+            "firewall.observe.excluded" => "Excluded {0}",
+            _ => key
+        });
         await vm.RefreshAsync();
         vm.Selected = vm.Rows[0];
         reader.Next = Task.FromResult(Snapshot("BA"));
@@ -57,6 +63,10 @@ internal static class FirewallObservationViewChecks
         await vm.RefreshAsync();
         if (vm.Selected != null || vm.Rows.Count != 2 || vm.Status != "firewall.observe.partial")
             throw new Exception("Missing selection or partial rules hidden");
+        if (!vm.Rows[0].Detail.Contains("Unknown exclusion 192.0.2.1") ||
+            !vm.Rows[0].Detail.Contains("Excluded Ethernet") || !vm.Rows[0].Detail.Contains("firewall.value.unknown"))
+            throw new Exception("Missing, excluded and unconfirmed Windows ranges were conflated");
+        Console.WriteLine("PASS Windows filter values retain unknown negation and explicit exclusions.");
         vm.Selected = vm.Rows[0];
         reader.Next = Task.FromResult(Snapshot("CB", true, true));
         await vm.RefreshAsync();

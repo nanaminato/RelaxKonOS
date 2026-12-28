@@ -171,9 +171,14 @@ public sealed partial class FirewallObservationViewModel(IServerFirewallObservat
         var unknown = label("firewall.value.unknown");
         string Join(string[]? values, bool? negated)
         {
-            if (values is not { Length: > 0 } || negated == null) return unknown;
+            if (values is not { Length: > 0 }) return unknown;
             var range = string.Join(", ", values.Select(v => v is "Any" or "*" ? label("firewall.value.any") : v));
-            return negated.Value ? Format("excluded", range) : range;
+            return negated switch
+            {
+                true => Format("excluded", range),
+                false => range,
+                null => Format("unknown_negation", range)
+            };
         }
         string Side(string[]? addresses, string[]? ports) =>
             Join(addresses, w.Addresses?.Negated) + " · " + Join(ports, w.Ports?.Negated);
