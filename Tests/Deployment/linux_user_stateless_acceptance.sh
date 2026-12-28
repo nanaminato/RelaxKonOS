@@ -578,6 +578,64 @@ request("script-submit", expected="guardian.script_result_unavailable", ownerIde
 assert (work/"script-done").read_text()=="done"
 print("PASS LinuxUser observer restart retained committed cursor and evicted claim",
       current[0],old_agent,agent,prior[3],current[3],current[4],flush=True)
+
+# Simulate an incomplete restore in the disposable user home. Reuse the
+# boot-bound intent only after the original workload and its host are gone.
+journal = independent/"state/workload-runs.db"
+starts = work/"pending-starts"
+key = "pending-restore"
+request("upsert", definition=dict(id=key, name="Pending restore", enabledOnBoot=True,
+    arguments=["-c", 'import os,time\nwith open("pending-starts","a") as f: print(os.getpid(),file=f)\ntime.sleep(180)'],
+    **launch))
+request("start", workloadId=key)
+wait_for(lambda: starts.exists() and starts.stat().st_size)
+def ledger_rows(sql):
+    with sqlite3.connect(journal.as_uri()+"?mode=ro", uri=True) as db:
+        return db.execute(sql).fetchall()
+supervisor = "SELECT task,executor,previous,generation FROM supervisor"
+pending = "SELECT workload,run,intent,restarts,boot FROM runs WHERE state='pending' AND proof IS NULL"
+running = "SELECT workload,run,intent,restarts,boot,pid FROM supervisor,runs WHERE state='running' AND executor=observed"
+previous, = ledger_rows(supervisor)
+active, = ledger_rows(running)
+assert active[0] == key and len(active[2]) == 32 and starts.read_text() == f"{active[5]}\n"
+host = os.getsid(active[5])
+assert host != agent and executable(host).samefile(independent/"program/RelaxKonOS.Guardian.Agent")
+request("stop", workloadId=key)
+wait_for(lambda: all(not pathlib.Path(f"/proc/{p}").exists() for p in (active[5],host)))
+original = starts.read_bytes()
+for inject in (True, False):
+    subprocess.run([engine,"stop"], check=True, timeout=45)
+    assert not executable(agent).exists() and not (independent/"state"/(".run-"+active[1])).exists()
+    with sqlite3.connect(journal.as_uri()+"?mode=rw", uri=True) as db:
+        if inject:
+            assert not db.execute("SELECT 1 FROM runs").fetchall()
+            db.execute("INSERT INTO runs(workload,run,intent,restarts,boot,state) VALUES(?,?,?,?,?,'pending')", active[:5])
+        else:
+            assert db.execute(pending).fetchall() == [active[:5]]
+            assert db.execute("DELETE FROM runs WHERE workload=? AND run=? AND state='pending' AND proof IS NULL",
+                              active[:2]).rowcount == 1
+    subprocess.run([engine,"start"], check=True, timeout=45)
+    wait_for(lambda: subprocess.run([engine,"status"], stdout=subprocess.DEVNULL).returncode == 0)
+    agent, server = pid("guardian"), pid("server")
+    if inject:
+        for command in ("list", "start", "stop", "restart", "delete"):
+            request(command, expected="guardian.workload_ledger_unavailable", workloadId=key)
+        blocked()
+        blocked("--keep-guardian")
+        assert starts.read_bytes() == original and ledger_rows(pending) == [active[:5]]
+        assert ledger_rows(supervisor) == [previous] and not ledger_rows(running)
+        print("PASS LinuxUser partial restore blocked five actions and both uninstall paths without transfer or launch",
+              previous[3],active[1],flush=True)
+wait_for(lambda: ledger_rows(running) and starts.read_bytes() != original)
+new, = ledger_rows(supervisor)
+resumed, = ledger_rows(running)
+assert new[0] == previous[0] and new[1] != previous[1] and new[2:] == (previous[1],previous[3]+1)
+assert resumed[0] == key and resumed[1] != active[1] and resumed[4] == active[4]
+assert starts.read_bytes() == original + f"{resumed[5]}\n".encode() and not ledger_rows(pending)
+request("delete", workloadId=key)
+wait_for(lambda: not executable(resumed[5]).exists())
+assert not ledger_rows(running) and starts.read_bytes() == original + f"{resumed[5]}\n".encode()
+print("PASS LinuxUser offline fixture removed, one new executor generation and one new launch",new[3],resumed[1],flush=True)
 PY
     python3 -I -B "$work/check-agent.py" "$state" "$engine" "$work" "$data" "$port" retain
 if [[ ${4:-} == --authenticated ]]; then
