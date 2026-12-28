@@ -84,6 +84,8 @@ Debian 13 实机发现 0.1.4 已发布、Helper 已更新，但 Server/Guardian 
 
 ### Windows 运行版本核验
 
+系统版启动 Server 超时时，安装器最多额外调用一次 Start-Service。只接受本次启动以来系统日志中唯一对应服务的 Service Control Manager 7009 事件。最多检查 12 次，间隔 500 毫秒，等待事件可读和原进程退出。每次发现该事件后都要确认服务已停止、PID 为零、命令行与安装目标相同且账户为 LocalService。若仍有相同命令或无法读取命令行的 Server 进程，则继续等待。证据缺失、注册不符、事件重复或再次启动失败时，安装仍失败。该处理不修改系统级超时时间，后续进程版本和健康核验保持不变。
+
 系统模式的安装引擎在启动服务后，以及 bootstrap 的 HTTP 健康检查通过后，均核验 Server、特权 Helper 和已选择的 Guardian。共享脚本 `deployment/windows/RelaxKonOSDeploymentVerification.ps1` 读取 `Win32_Service.PathName` 与服务 PID 对应的 `Win32_Process.ExecutablePath`，要求配置与实际进程均指向目标版本目录。带空格的服务执行路径必须引用；路径不可读、进程缺失、服务在核验期间切换 PID 均失败，不以 HTTP 健康替代版本一致性。失败沿用已有升级回退和配置恢复流程。
 
 个人模式核对 `runtime.json` 的目标执行路径、PID、实际进程路径和启动时间，防止旧记录、旧版本或 PID 复用。独立启动命令不再直接复用仍在运行的其他版本；正常部署先安全停止已记录的旧实例再启动目标版本。个人 Helper 的配置和实际进程由现有 UAC 管理员安装步骤核验，检查失败进入现有 Helper 恢复分支，个人 Server 不因此提权。日期核验同时适用于 PowerShell 5.1 的 JSON 字符串和 PowerShell 7 的 DateTime 值。

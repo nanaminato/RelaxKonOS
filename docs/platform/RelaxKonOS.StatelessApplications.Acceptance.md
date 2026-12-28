@@ -2,11 +2,11 @@
 
 本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
 
-## 第 308 至 322 轮按安装模式复核
+## 第 308 至 325 轮按安装模式复核
 
 | 模式 | 应用和已验证行为 | 本轮未覆盖 |
 | --- | --- | --- |
-| WindowsSystem | 入站代理[存量连接到期](#windows-expiry-stream-308)。原生 Nginx [在线变更](#nginx-live-311)、[回滚](#nginx-rollback-312)、[清空重装](#nginx-live-purge-313)、[更换主进程后核查](#nginx-master-314)和[人工恢复原配置](#nginx-master-316) | 原生 Nginx 在线 TLS、多工作进程与旧 PID 复用 |
+| WindowsSystem | 入站代理[存量连接到期](#windows-expiry-stream-308)。原生 Nginx [在线变更](#nginx-live-311)、[回滚](#nginx-rollback-312)、[清空重装](#nginx-live-purge-313)、[更换主进程后核查](#nginx-master-314)和[人工恢复原配置](#nginx-master-316)。[323–325 版启动和 TLS 失败记录](#nginx-preflight-325) | 原生 Nginx 在线 TLS、多工作进程与旧 PID 复用 |
 | LinuxSystem | 事件告警中心与 Docker 的[停止和恢复](#docker-heartbeat-309)、[异常退出及离线恢复](#docker-heartbeat-310)、[全程离线时补报](#docker-heartbeat-315)。文件服务[单个 Samba 定义授权移除](#samba-remove-317)、[双端交接](#samba-remove-318)、[多共享中单独移除](#samba-remove-319)、[多共享双端复核](#samba-remove-320)、[多文件中的共享定义移除](#samba-remove-321)和[交接复核](#samba-remove-322) | 同一停机窗口内多次故障的完整重建和 SMB 组件清理 |
 | WindowsUser | 本轮未执行 | 仍需在非管理员桌面确认专属 Helper 的 UAC |
 | LinuxUser | 本轮未执行 | 本轮的系统级监测与服务验证未在个人版执行 |
@@ -4551,3 +4551,33 @@ Ubuntu 私有 systemd，真实 PAM、非 root Core、正式 Helper 和独立运�
 | --- | --- |
 | journal322-samba.log | `f4e1a0e2a688ee1ccc69f2993495ed8d762caf415a688b40e6855c19331022bb` |
 | smb322-emu-clean.log | `3fbbfad31ee4bef84f0de44786186df20dacafc796740d427b5111b6867659aa` |
+
+<a id="nginx-preflight-325"></a>
+### 323–325 版 · Windows 系统版启动时序与首次 TLS 评审失败
+
+隔离 Windows 11 家庭版虚拟机，初始没有平台服务、安装目录、Nginx 服务或测试进程。变更涉及系统版安装脚本和正式特权 Helper，使用完整 win-x64 Server 包。以下均为未通过的尝试。
+
+| 版本 | 证据与处理 |
+| --- | --- |
+| 323 | 首次启动脚本误用 314 版摘要，安装前阻断。修正后两次安装在服务管理器连接超时处中断，7009 对应 30 秒，7000 返回 1053。单独启动同一注册的 Server 用时约 3.4 秒，未将此视为完成安装 |
+| 324 | `9b08df102` 新增一次受限重试，立即检查仍未通过。第二次实测记录到 09:14:51.507 安装报错，09:14:51.760 服务显示停止但仍有原进程且未见 7009，09:14:52.725 原进程消失并读到一次超时事件。两版均未生成安装记录，核对包摘要、服务命令、联接与目录后清理本轮残留 |
+| 325 | `964a89f09` 改为有界等待，保留原来的重试次数与身份检查。首次启动约 20 秒，五服务运行，未触发重试。已验证站点发现、旧路由拒绝、越界 include 和额外主进程阻断。TLS 未提供评审入口。使用已安装程序集进行隔离诊断，证书对、站点配置、实例和配置图通过检查，授权时序列化匿名对象的 stamp 和 Stamp 引发名称冲突。正式清空回执 `uplan-baffd760b6854b27989876d648db7710`，临时账号及测试目录已清理 |
+
+[服务安装器](../../deployment/windows/Install-RelaxKonOSServices.ps1)没有修改全机超时时间。延迟事件与进程退出、拒绝其他服务或错误路径、重复启动失败均由模拟测试核对。117 项安装载荷、94 项激活和恢复检查及启动器失败检查通过。此处不计在线 TLS 通过。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| build-win323.log | `ee6d6b3e40c75e06743838d9726d9a5d5631347df2954f6e64163de3cf2001c0` |
+| nginx323-diag2.log | `7282c6ae407cb7db0afe76a6bc22a5e91c4247a553bae372085972004bf62f46` |
+| nginx323-start.log | `f86ff2fae6ac64489715f8852d382b9bdb52e5af02de1e4943564afeaca53e38` |
+| nginx323-partial-clean2.log | `882a459ea75a6428d869479cd95b6c52bdfadd785dd2a696a38a947f8984dd4a` |
+| build-win324.log | `5a93f926f7efae34fb2047ea84b64e8f97b2892d21bc040c4f50eae31f700560` |
+| nginx324-timeline3.log | `fc4bfad3b817e3dca5928414c2c31a5a91a595b788805c0e17ac462c5152205e` |
+| nginx324-partial-clean.log | `e8f8debbba7983729480d608356917a2e20456452584e735f777043dc44c2a33` |
+| installer325-check.log | `19da36c789838d23e1d2a5a368f3758d3e53faf4868131916a7bf644de5d1842` |
+| build-win325.log | `84988c637934a0a9f0ebc2b67718acf43bd22f986374308ba8ee3749b93a86ad` |
+| nginx325-status2.log | `52c3f9cdeb762faa4024313d9dc6b10430d4f71bb6968aa45545edfbc1faa722` |
+| nginx325-live.log | `2e242ea0bc4886b7e255fd19c1a1d1feb9ec92d624079d997b39a83d21aee43b` |
+| nginx325-diag3.log | `783d6de1362be19623485f0362a8734899ce91bed24bc65442a7b188befe27ee` |
+| nginx325-remove.log | `9cba638c5597f2f23d19ff20bc0cc26e8c28eb9cccf6d368d8a36f2bd7cf270d` |
+| nginx325-clean.log | `a2824e8d2fa8baea75da3f9ba482f718b6efc85ed071575f7dc2c62488d13b80` |
