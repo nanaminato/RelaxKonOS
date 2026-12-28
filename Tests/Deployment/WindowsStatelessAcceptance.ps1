@@ -1609,6 +1609,44 @@ if ($ExerciseComponentRetryOnly) {
     [IO.Directory]::Delete($external, $false)
     Write-Output "PASS $Mode failed archive left no temporary receipt"
     Write-Output "PASS $Mode failed archive preserved platform and issued grant $($first.planId)"
+    # Replace an empty directory just before the first program approval.
+    # A fresh grant must be bound to the same plan and original batch.
+    $materials = Join-Path $data 'server\managed-certificates'
+    $moved = Join-Path $data 'server\original-certificates'
+    if ((Test-Path -LiteralPath $moved) -or !(Test-Path -LiteralPath $materials -PathType Container) -or
+        (Get-ChildItem -LiteralPath $materials -Force) -or
+        ((Get-Item -LiteralPath $materials).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'Expected empty certificate storage.'
+    }
+    $oldGrant = (Get-FileHash -LiteralPath $grant).Hash
+    $pause = Set-PSBreakpoint -Script $uninstall -Command Assert-RemovalScope -Action {
+        if (![IO.Directory]::Exists($moved)) {
+            [IO.Directory]::Move($materials, $moved)
+            [void][IO.Directory]::CreateDirectory($materials)
+        }
+    }
+    $records.Clear()
+    $failure = $null
+    try { & $uninstall @options @request -ResumePlan $first.planId | ForEach-Object {
+        if ("$_" -clike 'uninstall-execution *') { $records.Add($_) }
+    } } catch { $failure = $_ }
+    finally { Remove-PSBreakpoint $pause }
+    if (!$failure -or $records.Count -ne 1 -or ![IO.Directory]::Exists($moved) -or
+        !(Test-Path -LiteralPath $program) -or ![IO.File]::Exists($grant)) {
+        if ($failure) { throw $failure }
+        throw 'Missing program refusal evidence.'
+    }
+    $refusal = $records[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+    $target = if ($personal) { 'platform.binaries' } else { 'executor.guardian' }
+    $code = if ($personal) { 'uninstall.user_purge_drift' } else { 'uninstall.system_purge_drift' }
+    if ($refusal.planId -cne $first.planId -or $refusal.succeeded -or $refusal.completed.Count -ne 5 -or
+        $refusal.completed[3].status -cne 'SkippedAlreadyCompleted' -or $refusal.completed[4].status -cne 'Completed' -or
+        $refusal.failed[0].stage -cne 'RemovePrograms' -or $refusal.failed[0].targetId -cne $target -or
+        $refusal.failed[0].errorCode -cne $code -or (Get-FileHash -LiteralPath $grant).Hash -ceq $oldGrant -or
+        (Get-FileHash -LiteralPath $external).Hash -cne $digest) { throw 'Unexpected program refusal.' }
+    [IO.Directory]::Delete($materials, $false)
+    [IO.Directory]::Move($moved, $materials)
+    Write-Output "PASS $Mode same plan refused before $target, original batch retained and new grant issued"
     $lines = @(& $uninstall @options @request -ResumePlan $first.planId | Where-Object { "$_" -clike 'uninstall-execution *' })
     Assert-Removed
     if ($lines.Count -ne 1 -or (Test-Path -LiteralPath $data) -or [IO.File]::Exists($grant) -or

@@ -80,6 +80,8 @@ $dir = (Get-Location).Path
 $marker = Join-Path $dir 'data\server\module-management\package-startup.json'
 $revision = 'b' * 64
 $choice = 'absent'
+$Mode = 'windowsUser'
+$KeepGuardian = $false
 $InstallRoot = Join-Path $dir 'server'
 $DataRoot = Join-Path $dir 'data'
 $grantPath = Join-Path $InstallRoot 'uninstall-retry.dpapi'
@@ -101,6 +103,10 @@ function Get-RemovalRevision { $calls.Add('revision'); return $revision }
 function Assert-IndependentRemoval { $calls.Add('independence') }
 function Assert-RemovalScope([string] $Step) {
     if ($Step -notin @('data','programs')) { throw 'Out of scope.' }
+    if ($case -eq 'preapproval' -and $Step -eq 'programs') {
+        [IO.Directory]::Move($materials, (Join-Path $dir 'temporarily-moved'))
+        [IO.Directory]::CreateDirectory($materials) | Out-Null
+    }
 }
 function Remove-PlatformPrograms {
     $calls.Add('programs')
@@ -115,12 +121,12 @@ function Remove-PlatformPrograms {
 function Remove-PlatformData { $calls.Add('data') }
 $materials = Join-Path $dir 'data\server\managed-certificates'
 [IO.Directory]::CreateDirectory($materials) | Out-Null
-foreach ($case in @('retain','batch','invalid','resume','cancel','delete','replaced','content','late','blocked')) {
-    $retryEligible = $case -in @('invalid','resume')
+foreach ($case in @('retain','batch','invalid','resume','preapproval','retry-program','cancel','delete','replaced','content','late','blocked')) {
+    $retryEligible = $case -in @('invalid','resume','preapproval','retry-program','cancel','late')
     $businessTargets = @()
     $businessSelection = 'none'
-    $componentBatch = if ($retryEligible) { 'mihomo' } elseif ($case -eq 'batch') { 'nginx,frp' } else { 'none' }
-    $ResumePlan = if ($case -eq 'resume') { $r.planId }
+    $componentBatch = if ($case -in @('invalid','resume')) { 'mihomo' } elseif ($case -eq 'batch') { 'nginx,frp' } else { 'none' }
+    $ResumePlan = if ($case -in @('resume','retry-program')) { $r.planId }
     $RemoveData = $case -ne 'retain'
     $retention = if ($RemoveData) { 'delete' } else { 'retain' }
     $calls = [Collections.Generic.List[string]]::new()
@@ -149,7 +155,8 @@ foreach ($case in @('retain','batch','invalid','resume','cancel','delete','repla
     }
     $r = $records[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
     $expected = 'freeze revision independence programs'
-    if ($case -eq 'delete') { $expected += ' data' }
+    if ($case -in @('delete','retry-program')) { $expected += ' data' }
+    if ($case -eq 'preapproval') { $expected = 'freeze revision independence' }
     if ($case -eq 'resume') { $expected = 'freeze revision independence verify programs data' }
     if ($case -eq 'batch') { $expected = 'freeze revision independence components verify programs data' }
     if ($case -eq 'invalid') { $expected = 'freeze revision independence components verify' }
@@ -180,11 +187,25 @@ foreach ($case in @('retain','batch','invalid','resume','cancel','delete','repla
             if ($failure -ne 'Unverified batch.' -or $r.failed[0].stage -ne 'VerifyComponentReceipts' -or
                 $r.notExecuted.Count -ne 2) { throw 'Invalid receipt advanced.' }
         }
+        'preapproval' {
+            if ($failure -ne 'Platform purge safety changed.' -or $r.failed[0].targetId -cne 'platform.binaries' -or
+                $r.failed[0].errorCode -ne 'uninstall.user_purge_drift' -or ![IO.File]::Exists($grantPath)) {
+                throw 'Expected grant before first personal program removal.'
+            }
+            [IO.Directory]::Delete($materials, $false)
+            [IO.Directory]::Move((Join-Path $dir 'temporarily-moved'), $materials)
+        }
+        'retry-program' {
+            if ($failure -or !$r.succeeded -or $r.planId -cne $ResumePlan -or [IO.File]::Exists($grantPath) -or
+                $r.completed[3].status -cne 'Completed') { throw 'Incorrect personal program retry.' }
+        }
         'cancel' {
+            if ([IO.File]::Exists($grantPath)) { throw 'Unsafe grant after program approval.' }
             if ($failure -ne 'Fixture declined authorization.' -or $r.failed[0].targetId -ne 'platform.binaries' -or
                 $r.notExecuted[0].targetId -ne 'platform.data') { throw 'Cancellation did not stop data cleanup.' }
         }
         { $_ -in @('late', 'replaced', 'content') } {
+            if ([IO.File]::Exists($grantPath)) { throw 'Unsafe grant after program removal.' }
             if ($failure -ne 'Platform purge safety changed.' -or $r.failed[0].errorCode -ne 'uninstall.user_purge_drift') {
                 throw 'Missing personal purge drift receipt.'
             }
@@ -214,6 +235,7 @@ foreach ($case in @('retain','batch','invalid','resume','cancel','delete','repla
     marker.unlink()
     (root/'original-materials').rmdir()
     (root/'data/server/managed-certificates').rmdir()
+    print('PASS personal pre-approval purge refusal and retry, no grant after cancellation or program removal')
     print('PASS personal retry across processes, one-use grant, changed proof, revision, plan and protected bytes rejected')
     print('PASS personal coordinator pipe with simulated actions: retain, cancellation, purge, in-place ledger update, late and post-stop refusal')
 

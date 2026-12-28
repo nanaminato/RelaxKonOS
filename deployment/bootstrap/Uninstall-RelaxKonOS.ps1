@@ -994,7 +994,9 @@ function Clear-RetryGrant {
     }
 }
 function Save-RetryGrant([string] $Id, [string] $Proof, [string] $Receipt) {
-    if ((Get-InstallationStamp) -cne $initialInstallation -or $Proof -cnotmatch '^cleanup-ok [A-F0-9]{64}$') {
+    if ((Get-InstallationStamp) -cne $initialInstallation -or
+        ($componentBatch -ceq 'none' -and $Proof) -or
+        ($componentBatch -cne 'none' -and $Proof -cnotmatch '^cleanup-ok [A-F0-9]{64}$')) {
         throw 'Cannot authorize changed installation.'
     }
     Add-Type -AssemblyName System.Security
@@ -1014,10 +1016,14 @@ function Read-RetryGrant {
     $bytes = [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($grantPath),
         [Text.Encoding]::UTF8.GetBytes($revision), [Security.Cryptography.DataProtectionScope]::CurrentUser)
     $grant = [Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json
-    $folder = Join-Path $DataRoot 'server\deployment'
-    [void](Get-PhysicalDirectory $folder)
-    $digest = Get-FileStamp (Join-Path $folder 'component-cleanup.json')
-    if ($grant.id -cne $ResumePlan -or $grant.proof -cne "cleanup-ok $digest" -or
+    $expectedProof = ''
+    if ($componentBatch -cne 'none') {
+        $folder = Join-Path $DataRoot 'server\deployment'
+        [void](Get-PhysicalDirectory $folder)
+        $digest = Get-FileStamp (Join-Path $folder 'component-cleanup.json')
+        $expectedProof = "cleanup-ok $digest"
+    }
+    if ($grant.id -cne $ResumePlan -or $grant.proof -cne $expectedProof -or
         $grant.components -cne $componentBatch -or $grant.receipt -isnot [string] -or
         $grant.receipt.Length -gt 16384 -or $grant.receipt -match '[\r\n]') { throw 'Retry evidence mismatch.' }
     return $grant
@@ -1080,7 +1086,7 @@ function Invoke-RemovalPlan($Process) {
     $steps = @('freeze','revision','independence')
     if ($ResumePlan) {
         if ($plan.planId -cne $ResumePlan) { throw 'Wrong retry plan.' }
-        $steps += 'verify-components'
+        if ($componentBatch -cne 'none') { $steps += 'verify-components' }
     } elseif ($componentBatch -cne 'none') { $steps += @('components','verify-components') }
     foreach ($target in $businessTargets) {
         if ($target -ceq 'browser.bookmarks') { $steps += 'bookmarks' } else { $steps += $target }
@@ -1160,8 +1166,15 @@ function Invoke-RemovalPlan($Process) {
     $expectedCode = if ($failure) { 66 } else { 0 }
     if (-not $line.StartsWith('receipt ') -or -not $Process.WaitForExit(30000) -or
         $Process.ExitCode -ne $expectedCode -or $Process.StandardOutput.ReadToEnd().Length) { throw 'Missing final uninstall receipt.' }
-    Assert-PlanReceipt ($line.Substring(8) | ConvertFrom-Json) $plan $steps $completed -Resumed:([bool]$ResumePlan)
-    if ($failure -and $step -eq 'verify-components' -and $retryEligible) {
+    $receipt = $line.Substring(8) | ConvertFrom-Json
+    Assert-PlanReceipt $receipt $plan $steps $completed -Resumed:([bool]$ResumePlan -and $componentBatch -cne 'none')
+    $firstProgram = if ($choice -eq 'remove') { 'guardian' } else { 'programs' }
+    $drift = if ($Mode -eq 'windowsSystem') { 'uninstall.system_purge_drift' } else { 'uninstall.user_purge_drift' }
+    # A denied approval precedes the first removal. Exceptions during removal
+    # must not issue a new grant even if the installation stamp still matches.
+    if ($failure -and $retryEligible -and ($step -eq 'verify-components' -or
+        ($RemoveData -and !$KeepGuardian -and $step -ceq $firstProgram -and
+            $receipt.failed.Count -eq 1 -and $receipt.failed[0].errorCode -ceq $drift))) {
         Save-RetryGrant $plan.planId $confirmation $line.Substring(8)
     }
     Write-Output ('uninstall-execution ' + $line.Substring(8))
@@ -1172,7 +1185,8 @@ function Invoke-RemovalPlan($Process) {
 # release runtime and assemblies outside both trees, without host configuration.
 $revision = Get-RemovalRevision
 $componentBatch = if ($RemoveComponents) { $RemoveComponents } else { 'none' }
-$retryEligible = -not ($BookmarkAuthorization -or $ProxyAuthorizations -or $TunnelAuthorizations) -and ($componentBatch -ceq 'mihomo' -or
+$retryEligible = -not ($BookmarkAuthorization -or $ProxyAuthorizations -or $TunnelAuthorizations) -and (
+    ($RemoveData -and !$KeepGuardian -and $componentBatch -ceq 'none') -or $componentBatch -ceq 'mihomo' -or
     ($Mode -eq 'windowsSystem' -and $componentBatch -cin @('smb','smb,mihomo')))
 $grantPath = Join-Path $InstallRoot 'uninstall-retry.dpapi'
 if ($ResumePlan -and (-not $retryEligible -or $ResumePlan -cnotmatch '^uplan-[a-f0-9]{32}$')) { throw 'Unsupported retry scope.' }

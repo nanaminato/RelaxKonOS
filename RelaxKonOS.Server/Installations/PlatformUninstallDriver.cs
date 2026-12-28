@@ -77,10 +77,10 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
         {
             // Only the bootstrapper holding the deployment lock can authorize a
             // resume. It rechecks the local authorization before acknowledging freeze.
-            var linuxPurge = mode == ServerInstallMode.LinuxSystem && retention == "delete" && guardian != "keep";
+            var programReview = mode != ServerInstallMode.LinuxUser && retention == "delete" && guardian != "keep";
             if (mode == ServerInstallMode.LinuxUser ||
-                components is not ("mihomo" or "smb" or "smb,mihomo") && !(linuxPurge && components == "none") ||
-                mode == ServerInstallMode.WindowsUser && components != "mihomo")
+                components is not ("mihomo" or "smb" or "smb,mihomo") && !(programReview && components == "none") ||
+                mode == ServerInstallMode.WindowsUser && components is not ("mihomo" or "none"))
                 return 64;
             var line = await input.ReadLineAsync();
             if (line is not { Length: > 0 and <= 16384 }) return 66;
@@ -94,8 +94,8 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
                 previous.Completed is [_, _, _, { Stage: UninstallExecutionStage.ProcessExplicitComponents }];
             // Only this refusal proves the engine never received approval for
             // the first program removal. Never replay partial filesystem work.
-            var refused = linuxPurge && failure is { Stage: UninstallExecutionStage.RemovePrograms,
-                ErrorCode: "uninstall.system_purge_drift" } &&
+            var refused = programReview && failure is { Stage: UninstallExecutionStage.RemovePrograms,
+                ErrorCode: var error } && error == (system ? "uninstall.system_purge_drift" : "uninstall.user_purge_drift") &&
                 failure.TargetId == (guardian == "remove" ? "executor.guardian" : "platform.binaries") &&
                 (components == "none" ? previous.Completed is [_, _, _] :
                     previous.Completed is [_, _, _, { Stage: UninstallExecutionStage.ProcessExplicitComponents },

@@ -232,7 +232,11 @@ Linux 个人版卸载由安装引擎持有 launcher.lock，并通过私有管道
 
 直接调用 `Uninstall-RelaxKonOS.ps1` 时，如果平台回执报告 `VerifyComponentReceipts` 失败，且组件维护已成功，可以在核实本机状态和修复归档路径后，用原 Windows 账户和同样的安装模式重新执行原命令，并追加 `-ResumePlan <原回执的 planId>`。系统版支持只含 smb、mihomo 的清单，个人版支持仅选择 mihomo。个人版仍须从非提权桌面启动。
 
-一次性授权文件为安装根下的 `uninstall-retry.dpapi`，由 Windows 当前账户保护。原本地组件回执、计划号、安装修订、服务登记和数据选择必须一致。停写后复核并消费授权，重新检查组件回执，最后按原选择移除程序和数据。普通卸载一旦开始停写就撤销旧授权。不要复制、还原或修改授权文件。进程中断、未决事务或缺少核实过的失败回执时需人工核对。
+清空计划还可在第一项程序删除批准前续跑。仅限未保留 Guardian、未选择业务记录，且第一项 `RemovePrograms` 由系统版 `uninstall.system_purge_drift` 或个人版 `uninstall.user_purge_drift` 明确拒绝的计划。可不选组件，或只带上述检查批次。若有批次，必须已执行成功且通过核验。先确认变化来源、检查待清空范围并恢复现场，再显式指定原计划号。重新停服后重建清空基准。程序操作获批后发生错误或平台数据已部分删除时不能用此方式续跑。
+
+一次性授权文件为安装根下的 `uninstall-retry.dpapi`，由 Windows 当前账户保护。原本地组件回执、计划号、安装修订、服务登记和数据选择必须一致。停写后复核并消费授权，如有组件检查会再次核验回执，最后按原选择移除程序和数据。普通卸载一旦开始停写就撤销旧授权。不要复制、还原或修改授权文件。进程中断、未决事务或缺少核实过的失败回执时需人工核对。
+
+可在空白隔离虚拟机上单独运行 `WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <解压目录> -ExerciseComponentRetryOnly -ConfirmMachineChanges`。脚本先制造组件回执无法归档，再在原计划重试时替换空证书目录，核对第二次被拒绝的位置、续跑授权更新和最终同计划清空。个人版更改为 `windowsUser` 并在普通用户桌面按提示确认。
 
 ### Linux 系统版续跑
 
