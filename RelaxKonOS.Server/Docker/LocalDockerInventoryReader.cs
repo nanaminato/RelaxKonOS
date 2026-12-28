@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Principal;
 using System.Text.Json;
+using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.Server.EventAlerts;
 
@@ -14,6 +15,7 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
     private readonly string endpoint;
     private readonly HttpClient http;
     private int disconnected;
+    private bool inventoryTimedOut;
     internal DockerProcessStamp? DaemonProcess { get; private set; }
 
     internal static bool Supports(string selected) =>
@@ -41,28 +43,40 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
         if (service == null) return null;
         var selected = service.Endpoint;
         using var reader = Open(selected, trackProcess: health != null);
-        var attempt = health?.Begin();
+        var attempt = health?.EngineInfo.Begin();
         try
         {
             using var document = await reader.GetAsync(selected, "info", ct);
             var id = Text(document.RootElement, "ID");
             if (string.IsNullOrWhiteSpace(id)) throw Invalid();
             ct.ThrowIfCancellationRequested();
-            if (reader.DaemonProcess != null && attempt is long number) await health!.ReportAsync(number, true);
+            if (reader.DaemonProcess != null && attempt is long number) await health!.EngineInfo.ReportAsync(number, true);
             ct.ThrowIfCancellationRequested();
             return service with { EngineId = id };
         }
         catch (TimeoutException) when (reader.DaemonProcess != null && !ct.IsCancellationRequested)
         {
-            if (attempt is long number) await health!.ReportAsync(number, false);
+            if (attempt is long number) await health!.EngineInfo.ReportAsync(number, false);
             throw;
         }
     }
 
-    internal static async Task<DockerInventorySnapshot> ObserveAsync(DockerReadGrant grant, CancellationToken ct)
+    internal static async Task<DockerInventorySnapshot> ObserveAsync(DockerReadGrant grant, DockerApiHealth? health, CancellationToken ct)
     {
-        using var reader = Open(grant.Endpoint);
-        return await new DockerEngineObservation(reader, TimeProvider.System).ObserveAsync(grant, ct);
+        using var reader = Open(grant.Endpoint, trackProcess: health != null);
+        var attempt = health?.Inventory.Begin();
+        var snapshot = await new DockerEngineObservation(reader, TimeProvider.System).ObserveAsync(grant, ct);
+        ct.ThrowIfCancellationRequested();
+        if (reader.DaemonProcess != null && attempt is long number)
+        {
+            // Timeouts may surface as an incomplete snapshot after the single connection is lost.
+            // Other incomplete reads are inconclusive and must not resolve an existing incident.
+            if (reader.inventoryTimedOut) await health!.Inventory.ReportAsync(number, false);
+            else if (snapshot.Resources.Summary.Outcome == ObservationOutcome.Complete)
+                await health!.Inventory.ReportAsync(number, true);
+            ct.ThrowIfCancellationRequested();
+        }
+        return snapshot;
     }
 
     internal static LocalDockerInventoryReader Open(string endpoint, bool trackProcess = false)
@@ -132,7 +146,11 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
             return JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct),
                 new JsonDocumentOptions { MaxDepth = 48, AllowDuplicateProperties = false });
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimeoutException(); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            if (path != "info") inventoryTimedOut = true;
+            throw new TimeoutException();
+        }
         catch (HttpRequestException) { throw new DockerReadException("docker.connection_failed"); }
     }
 

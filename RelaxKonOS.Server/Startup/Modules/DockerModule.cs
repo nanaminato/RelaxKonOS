@@ -162,13 +162,15 @@ internal class DockerModule : IServerModule, IServerModuleDeactivationGuard, ISe
         Task<DockerReadGrant?> Authorize(Observations.ObservationScope scope, CancellationToken ct) =>
             LocalDockerInventoryReader.AuthorizeAsync(endpoints.ServiceProvider.GetRequiredService<IDockerEngineService>(),
                 scope, endpoints.ServiceProvider.GetService<DockerApiHealth>(), ct);
+        Task<DockerInventorySnapshot> Observe(DockerReadGrant grant, CancellationToken ct) =>
+            LocalDockerInventoryReader.ObserveAsync(grant, endpoints.ServiceProvider.GetService<DockerApiHealth>(), ct);
         native.MapDockerChanges(Authorize);
         native.MapDockerProxyChanges();
         native.MapDockerEngineChanges((scope, ct) => LocalDockerInventoryReader.AuthorizeServiceAsync(
             endpoints.ServiceProvider.GetRequiredService<IDockerEngineService>(), scope, ct));
         native.MapDockerImageExport(Authorize);
-        native.MapDockerInventory(Authorize, LocalDockerInventoryReader.ObserveAsync);
-        native.MapDockerSourceReview(Authorize, LocalDockerInventoryReader.ObserveAsync);
-        native.MapReviewedCompose(Authorize, LocalDockerInventoryReader.ObserveAsync);
+        native.MapDockerInventory(Authorize, Observe);
+        native.MapDockerSourceReview(Authorize, Observe);
+        native.MapReviewedCompose(Authorize, Observe);
     }
 }

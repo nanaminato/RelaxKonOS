@@ -16,7 +16,7 @@ internal static class DockerObservationChecks
             Microsoft.Extensions.Logging.Abstractions.NullLogger<DockerCliEngineService>.Instance);
         var grant = await LocalDockerInventoryReader.AuthorizeAsync(engine, scope, null, ct)
             ?? throw new Exception("Local Engine was not authorized.");
-        var snapshot = await LocalDockerInventoryReader.ObserveAsync(grant, ct);
+        var snapshot = await LocalDockerInventoryReader.ObserveAsync(grant, null, ct);
         snapshot.OnDeserialized();
         foreach (var source in snapshot.Resources.Summary.Sources)
             Console.WriteLine($"{source.SourceId} {source.Status}");

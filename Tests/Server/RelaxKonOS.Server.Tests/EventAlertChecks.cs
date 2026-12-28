@@ -519,7 +519,10 @@ internal static class EventAlertChecks
             Microsoft.Extensions.Logging.Abstractions.NullLogger<DockerApiHealth>.Instance);
         async Task<int> ApiEvents() => (await HeartbeatStore().ListEventsAsync(10, null,
             "docker.api_timeout", null, null, default)).Items.Count;
-        var apiObserver = ApiObserver();
+        async Task<int> InventoryEvents() => (await HeartbeatStore().ListEventsAsync(10, null,
+            "docker.inventory_timeout", null, null, default)).Items.Count;
+        var health = ApiObserver();
+        var apiObserver = health.EngineInfo;
         await apiObserver.ReportAsync(apiObserver.Begin(), false);
         TestAssert.Assert(await ApiEvents() == 0, "A service heartbeat cannot establish API health.");
         await apiObserver.ReportAsync(apiObserver.Begin(), true);
@@ -527,7 +530,7 @@ internal static class EventAlertChecks
         var concurrent = apiObserver.Begin();
         await apiObserver.ReportAsync(slow, false);
         await apiObserver.ReportAsync(concurrent, true);
-        apiObserver = ApiObserver();
+        apiObserver = ApiObserver().EngineInfo;
         await apiObserver.ReportAsync(apiObserver.Begin(), false);
         docker = DockerMonitor();
         await SampleDocker(activeSample);
@@ -537,6 +540,22 @@ internal static class EventAlertChecks
         await apiObserver.ReportAsync(apiObserver.Begin(), true);
         await apiObserver.ReportAsync(apiObserver.Begin(), true);
         TestAssert.Assert(await ApiEvents() == 2 && await DockerEvents() == 8, "Expected a single API recovery.");
+        var inventory = health.Inventory;
+        await inventory.ReportAsync(inventory.Begin(), false);
+        TestAssert.Assert(await InventoryEvents() == 0, "Engine information established a resource list baseline.");
+        await inventory.ReportAsync(inventory.Begin(), true);
+        var pending = inventory.Begin();
+        var overlap = inventory.Begin();
+        await inventory.ReportAsync(pending, false);
+        await inventory.ReportAsync(overlap, true);
+        var restarted = ApiObserver();
+        await restarted.EngineInfo.ReportAsync(restarted.EngineInfo.Begin(), true);
+        await restarted.Inventory.ReportAsync(restarted.Inventory.Begin(), false);
+        TestAssert.Assert(await InventoryEvents() == 1, "Restart or engine information changed a resource list incident.");
+        await restarted.Inventory.ReportAsync(restarted.Inventory.Begin(), true);
+        TestAssert.Assert(await InventoryEvents() == 2 && await ApiEvents() == 2 && await DockerEvents() == 8,
+            "Resource list recovery affected another checkpoint.");
+        Console.WriteLine("PASS Docker inventory timeout has an independent baseline and recovery.");
         Console.WriteLine("PASS Docker API baseline, concurrent results, persisted timeout and independent recovery.");
 
         await publisher.PublishAsync(new("deployment-failure-1", "deployment.operation_failed", resourceId, correlationId,

@@ -389,6 +389,7 @@ private fun alertTitle(type: String): String {
         "guardian.server_restart_failed" -> R.string.alert_guardian_restart_failed
         "docker.engine_unavailable" -> R.string.alert_docker_unavailable
         "docker.api_timeout" -> R.string.alert_docker_api_timeout
+        "docker.inventory_timeout" -> R.string.alert_docker_inventory_timeout
         "docker.operation_failed" -> R.string.alert_docker_operation_failed
         "tunnel.disconnected" -> R.string.alert_tunnel_disconnected
         "event-center.source_degraded" -> R.string.alert_source_degraded

@@ -22,6 +22,7 @@
   "alert.guardian.server_restart_failed": "Guardian サーバーの再起動に失敗",
   "alert.docker.engine_unavailable": "Docker エンジンが利用できません",
   "alert.docker.api_timeout": "Docker エンジン情報の取得がタイムアウトしました",
+  "alert.docker.inventory_timeout": "Docker リソース一覧の取得がタイムアウトしました",
   "alert.docker.operation_failed": "Docker 操作に失敗",
   "alert.tunnel.disconnected": "トンネルが切断されました",
   "alert.event-center.source_degraded": "アラートの取得元が異常",

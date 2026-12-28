@@ -22,6 +22,7 @@
   "alert.guardian.server_restart_failed": "Guardian server restart failed",
   "alert.docker.engine_unavailable": "Docker engine unavailable",
   "alert.docker.api_timeout": "Docker engine information request timed out",
+  "alert.docker.inventory_timeout": "Docker resource list request timed out",
   "alert.docker.operation_failed": "Docker operation failed",
   "alert.tunnel.disconnected": "Tunnel disconnected",
   "alert.event-center.source_degraded": "Alert source degraded",

@@ -401,6 +401,7 @@ Linux 系统版从 131 版开始对守护进程的代理配置执行以下检查
 - 评审必须包含 action 和 stopActivationSocket。只有 stop 要求后者为真。提交原评审和 confirmed=true。CLI 指向非本机端点、实例或会话变化时拒绝。Windows 按当前会话中 Docker Desktop 后端进程及启动时间核对，无法区分会话时拒绝。
 - **Linux init 识别**：控制路径先确认 systemd 运行时存在；没有 systemd 时依次使用固定的 OpenRC、`/etc/init.d/docker` 或 SysV `service docker` 入口。Docker 首次安装仍仅支持文档列出的 Ubuntu + systemd 路径，但已运行的原生 Docker 引擎不应因 init 系统不同而被误报为平台不支持。
 - Linux 系统版的原生资源授权读取引擎信息时，会将已核实本机进程的超时和后续成功交给[事件中心](RelaxKonOS.EventAlertCenter.md#84-docker)。已有成功基线时，15 秒的读取超时产生 `docker.api_timeout`，与服务停机分别计算。调用方取消、没有套接字权限和远程上下文不产生该告警。后台不为这项观察建立新连接。
+- Linux 系统版在相同授权范围内独立记录 `docker.inventory_timeout`。容器、镜像、网络或卷列表的单次读取超过 15 秒时，即使引擎信息仍可用，也会在已有完整清单基线的前提下报告清单超时。只有后续完整读取四类资源后才自动解除。HTTP 200 仍需检查观察结果，不完整时不能推断资源已移除。
 - [事件中心](RelaxKonOS.EventAlertCenter.md#84-docker)使用独立的 DockerEngineAvailability 查询。它复用服务和激活套接字检查，返回必填的服务执行状态（`Inactive`、`Running`、`Suspended`）、启动与单元范围摘要及 systemd 单调时间。暂停采样只供告警使用，不改变服务控制修订。确认整个线程组停止或单元被冻结时，服务仍可能报告 active，但不能据此清除不可用告警。Core 恢复时可补记同一次系统启动内最近一段达到阈值的完整停机。Helper 与 Core 需同时更新。主进程为零且服务和子状态同时为 failed 时可作为告警证据。引擎控制和代理发布仍拒绝该状态，告警查询不提供操作修订。
 - systemd 路径串行执行固定服务动作。只接受已加载且无需重载、没有排队任务的 docker.service。运行时核对主进程、/usr/bin/dockerd 和 InvocationID。只有服务要求 docker.socket、套接字仅触发该服务且监听 /run/docker.sock 时才会联动。未使用激活套接字的服务仅操作自身。其他触发关系、非标准程序位置或状态不明均拒绝。启动和重启后要求新服务实例运行，停止后要求服务不再运行且专用套接字不再监听。前后核对单元路径、覆盖文件路径和启动策略。Helper 在动作前重新读取本次启动标识、服务实例及服务和套接字状态变更时间，修订不一致则拒绝。OpenRC/SysV 通过固定入口、唯一 dockerd 进程、标准 PID 文件和进程启动时间复核运行实例。无法证明状态时拒绝。观察不连接 Docker API。外部管理程序仍能在最终检查与命令之间改变状态。
 - **不改变开机策略**：这些动作不会 `enable`/`disable` 单元，也不会改动宿主上的任何配置文件，仅改变当前运行状态。

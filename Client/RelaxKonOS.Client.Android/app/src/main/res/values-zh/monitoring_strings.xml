@@ -9,6 +9,7 @@
     <string name="alert_docker_operation_failed">Docker 操作失败</string>
     <string name="alert_docker_unavailable">Docker 引擎不可用</string>
     <string name="alert_docker_api_timeout">Docker 引擎信息请求超时</string>
+    <string name="alert_docker_inventory_timeout">Docker 资源列表读取超时</string>
     <string name="alert_guardian_restart_failed">守护服务重启失败</string>
     <string name="alert_guardian_unavailable">守护代理不可用</string>
     <string name="alert_guardian_workload_failed">受守护守护程序失败</string>

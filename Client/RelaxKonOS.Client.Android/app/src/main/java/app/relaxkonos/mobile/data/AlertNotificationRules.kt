@@ -10,7 +10,7 @@ object AlertNotificationCategories {
         "deployment.operation_failed", "docker.operation_failed", "backup.definition_failed" -> AlertNotificationCategory.Deployments
         "certificate.renewal_failed", "certificate.renewal_exhausted", "certificate.expiring_soon" ->
             AlertNotificationCategory.Certificates
-        "docker.engine_unavailable", "docker.api_timeout", "tunnel.disconnected", "event-center.source_degraded" ->
+        "docker.engine_unavailable", "docker.api_timeout", "docker.inventory_timeout", "tunnel.disconnected", "event-center.source_degraded" ->
             AlertNotificationCategory.Infrastructure
         "guardian.agent_unavailable", "guardian.workload_failed", "guardian.server_restart_failed" ->
             AlertNotificationCategory.Guardian

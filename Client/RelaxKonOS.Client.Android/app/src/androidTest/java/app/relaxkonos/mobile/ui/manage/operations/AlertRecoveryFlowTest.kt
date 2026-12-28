@@ -162,6 +162,15 @@ class AlertRecoveryFlowTest {
         assertEquals(0, writes)
     }
 
+    @Test fun dockerInventoryTimeoutIsDistinctFromInfoTimeout() {
+        current = current.copy(type = "docker.inventory_timeout", problemCode = "docker.inventory_timeout", targetKind = "dockerOverview")
+        show()
+        rule.onNodeWithText(text(R.string.alert_docker_api_timeout)).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.alert_docker_inventory_timeout)).performScrollTo().assertIsDisplayed().performClick()
+        rule.onNodeWithText(text(R.string.event_center_resolve)).performScrollTo().assertIsDisplayed().assertIsEnabled()
+        assertEquals(0, writes)
+    }
+
     @Test fun alertDraftLimitAndCriticalWarningFollowTheSelectedAction() {
         current = current.copy(severity = "critical")
         show()
