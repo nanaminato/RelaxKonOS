@@ -174,6 +174,7 @@ desired 仅含动作、方向、协议、源地址、目标地址和端口。仅
 
 - 正式模块提供原生观察和评审，未配置 `IFirewallSafetyAuthority` 或对应条件执行器时不得签发可执行评审或派发变更。原先独立的 GET /api/v1.0/firewall/status 和直接写接口均已移除。状态读取统一走受工作区授权的 policy 与 rules。性能探针分别记录策略和规则的覆盖情况，停用只看策略中实际观察到的配置。部署脚本尚未与 Core 共享自动规则的引用台账。
 - Ubuntu 系统版实测停用 UFW 会保留停用状态，规则不可用且无写修订。261 版在 Ubuntu 私有网络内实测单条 UFW 规则增改删、切断 Core 端口后自动恢复、Core 与 Helper 同时退出后重查回执。Windows 原生只读测试存在部分覆盖。见[逐项记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)。
+- [第 376 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-guard-376)在 Windows 系统版实测写入生效后终止 Core，管理端口失联、独立恢复、原账号重新登录查询和已删除账号的受限主机复核。未切断整机网络。
 - [第 375 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-guard-375)在 Windows 系统版通过生产 API 增改删专用入站规则，实测 TCP 放行、拒绝和控制台终止后的恢复，平台清空后复核规则与独立回执。未覆盖管理链路中断或桌面与 Android 交接写入。同版回归 Linux UFW。
 - [第 374 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#ufw-handoff-374)在 Ubuntu 隔离环境以桌面 SDK 和 Android 模拟器分别接管入站、出站默认策略，核对真实 TCP 连接和双栈快照。策略回到原值后，旧控制端保留观察权，原审批失效且无法读取受限回执。
 - [第 373 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#ufw-defaults-373)实测 Linux 系统版默认入站及出站变更、管理通路丢失后的自动恢复、首个文件替换后终止控制台的分步恢复。IPv6 核对内核和配置，未发起 IPv6 流量。
