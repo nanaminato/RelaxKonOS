@@ -29,7 +29,11 @@ $before = Get-FixtureServices
 $account = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $breakpoint = Set-PSBreakpoint -Script $Uninstaller -Command Stop-PlatformWrites -Action { throw 'Preflight missed a live share.' }
 try {
-    foreach ($root in $program,$data) {
+    foreach ($case in @(
+        @{Root=$program; Temporary=$false}, @{Root=$data; Temporary=$false},
+        @{Root=$program; Temporary=$true}, @{Root=$data; Temporary=$true}
+    )) {
+        $root = $case.Root
         $tag = 'RKScope' + [guid]::NewGuid().ToString('N')
         $name = $tag + '$'
         $folder = New-Item -ItemType Directory -Path (Join-Path $root $tag)
@@ -37,18 +41,34 @@ try {
         $share = $null
         try {
             [IO.File]::WriteAllText($marker, $tag)
-            $share = New-SmbShare -Name $name -Path $folder.FullName -ReadAccess $account -Description 'RK scope'
-            $purge = $root -eq $data
+            $share = New-SmbShare -Name $name -Path $folder.FullName -ReadAccess $account -Description 'RK scope' -Temporary:$case.Temporary
+            $native = Get-SmbShare -Name $name
+            if ($native.Temporary -ne $case.Temporary -or $native.Path -cne $folder.FullName) { throw 'Unexpected share.' }
+            $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Services\LanmanServer\Shares')
             try {
-                & $Uninstaller -Mode windowsSystem -Language en-US -NonInteractive -ExpectedInstallationId $ExpectedInstallationId -RemoveData:$purge -ConfirmRemoveData:$purge
-                throw 'Uninstall unexpectedly succeeded.'
-            } catch {
-                if ($_.Exception.Message -cne 'deployment.smb_path_in_use') { throw }
+                # Temporary describes the native share lifetime. Its path can still
+                # be visible in LanmanServer\Shares until the share is removed.
+                $registered = $key -and $key.GetValueNames() -contains $name
+                if ((!$registered -and !$case.Temporary) -or
+                    ($registered -and $key.GetValue($name) -notcontains ('Path=' + $folder.FullName))) {
+                    throw 'Unexpected share registration.'
+                }
+            } finally { if ($key) { $key.Dispose() } }
+            foreach ($options in @(@{}, @{RemoveComponents='smb'}, @{RemoveComponents='frp,smb'})) {
+                $purge = $root -eq $data -and $options.RemoveComponents -ne 'smb'
+                try {
+                    & $Uninstaller -Mode windowsSystem -Language en-US -NonInteractive -ExpectedInstallationId $ExpectedInstallationId -RemoveData:$purge -ConfirmRemoveData:$purge @options
+                    throw 'Uninstall unexpectedly succeeded.'
+                } catch {
+                    if ($_.Exception.Message -cne 'deployment.smb_path_in_use') { throw }
+                }
+                $current = Get-SmbShare -Name $name
+                if ($current.SecurityDescriptor -cne $native.SecurityDescriptor -or $current.Path -cne $native.Path -or
+                    [IO.File]::ReadAllText($marker) -cne $tag -or (Compare-Object $before (Get-FixtureServices))) {
+                    throw 'Preflight disturbed an existing service, share or shared file.'
+                }
+                Write-Output "PASS hidden share protected before stop, underData=$($root -eq $data), temporary=$($case.Temporary), registry=$registered, purge=$purge, components=$($options.RemoveComponents)."
             }
-            if ([IO.File]::ReadAllText($marker) -cne $tag -or (Compare-Object $before (Get-FixtureServices))) {
-                throw 'Preflight disturbed an existing service or shared file.'
-            }
-            Write-Output "PASS hidden share protected before stop, purge=$purge."
         } finally {
             if ($share) {
                 $actual = Get-SmbShare -Name $name
@@ -76,7 +96,13 @@ if ($PurgeTestInstall) {
         [IO.File]::WriteAllText($marker, $tag)
         $share = New-SmbShare -Name $name -Path $folder.FullName -ReadAccess $account -Description 'RK retain'
         $before = (Get-SmbShare -Name $name).SecurityDescriptor
-        & $Uninstaller -Mode windowsSystem -Language en-US -NonInteractive -ExpectedInstallationId $ExpectedInstallationId -RemoveData -ConfirmRemoveData
+        $lines = @(& $Uninstaller -Mode windowsSystem -Language en-US -NonInteractive -ExpectedInstallationId $ExpectedInstallationId -RemoveData -ConfirmRemoveData *>&1 |
+            Where-Object { "$_".StartsWith('uninstall-execution ') })
+        if ($lines.Count -ne 1) { throw 'Missing purge receipt.' }
+        $receipt = "$($lines[0])".Substring('uninstall-execution '.Length) | ConvertFrom-Json
+        if (!$receipt.succeeded -or $receipt.failed.Count -or $receipt.notExecuted.Count -or
+            $receipt.completed[-1].targetId -ne 'platform.data') { throw 'Unexpected purge stages.' }
+        Write-Output "PASS plan $($receipt.planId) completed $($receipt.completed.Count) stages, platform.data last."
         if ((Test-Path -LiteralPath $program) -or (Test-Path -LiteralPath $data) -or
             (Get-Service -Name 'RelaxKonOS*' -ErrorAction SilentlyContinue)) { throw 'Incomplete uninstall.' }
         $live = Get-SmbShare -Name $name
