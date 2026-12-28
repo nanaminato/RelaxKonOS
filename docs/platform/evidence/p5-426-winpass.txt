@@ -1,0 +1,3 @@
+PASS windowsSystem failed archive left no temporary receipt
+PASS windowsSystem failed archive preserved platform and issued grant uplan-43882e32776b4b79a6693c3977f683b0
+PASS windowsSystem resumed same plan with original component receipt, purge and service cleanup
