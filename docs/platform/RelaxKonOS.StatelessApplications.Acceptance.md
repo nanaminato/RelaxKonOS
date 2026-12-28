@@ -2,12 +2,12 @@
 
 本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
 
-## 第 308 至 328 轮按安装模式复核
+## 第 308 至 330 轮按安装模式复核
 
 | 模式 | 应用和已验证行为 | 本轮未覆盖 |
 | --- | --- | --- |
 | WindowsSystem | 入站代理[存量连接到期](#windows-expiry-stream-308)。原生 Nginx [在线变更](#nginx-live-311)、[回滚](#nginx-rollback-312)、[清空重装](#nginx-live-purge-313)、[更换主进程后核查](#nginx-master-314)和[人工恢复原配置](#nginx-master-316)。[323–325 版启动和 TLS 失败记录](#nginx-preflight-325)。修复后通过 [HTTPS 在线变更和中断核查](#nginx-tls-326)与[未决时清空重装](#nginx-tls-purge-327) | Windows 原生 Nginx 证书切换、多工作进程与旧 PID 复用 |
-| LinuxSystem | 事件告警中心与 Docker 的[停止和恢复](#docker-heartbeat-309)、[异常退出及离线恢复](#docker-heartbeat-310)、[全程离线时补报](#docker-heartbeat-315)。文件服务[单个 Samba 定义授权移除](#samba-remove-317)、[双端交接](#samba-remove-318)、[多共享中单独移除](#samba-remove-319)、[多共享双端复核](#samba-remove-320)、[多文件中的共享定义移除](#samba-remove-321)和[交接复核](#samba-remove-322)。原生 Nginx [主备证书切换与中断恢复](#nginx-tls-linux-328) | 同一停机窗口内多次故障的完整重建和 SMB 组件清理 |
+| LinuxSystem | 事件告警中心与 Docker 的[停止和恢复](#docker-heartbeat-309)、[异常退出及离线恢复](#docker-heartbeat-310)、[全程离线时补报](#docker-heartbeat-315)。文件服务[单个 Samba 定义授权移除](#samba-remove-317)、[双端交接](#samba-remove-318)、[多共享中单独移除](#samba-remove-319)、[多共享双端复核](#samba-remove-320)、[多文件中的共享定义移除](#samba-remove-321)和[交接复核](#samba-remove-322)。原生 Nginx [主备证书切换与中断恢复](#nginx-tls-linux-328)。事件告警中心[应用部署与 Compose 补报](#terminal-alert-329)、[模块停用隔离](#terminal-alert-330) | 同一停机窗口内多次故障的完整重建和 SMB 组件清理 |
 | WindowsUser | 本轮未执行 | 仍需在非管理员桌面确认专属 Helper 的 UAC |
 | LinuxUser | 本轮未执行 | 本轮的系统级监测与服务验证未在个人版执行 |
 
@@ -193,7 +193,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | A | Terminal | 226 轮桌面验证重新登录后丢弃旧外观通知，HTTP 回归验证与 Registry 共享修订。Ubuntu 两种模式均通过 PTY 重连和关闭。Windows 本机 ConPTY 输入输出、调整尺寸、退出与启动失败清理通过 |
 | A | PortForwarding | Windows 客户端通过真实 SSH 将本地回环转发至 Ubuntu 临时回环 HTTPS 服务，指纹核对后收到 204。结束本次 SSH 子进程后列表清空且端口可重新绑定。见 [转发检查](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/PortForwardRuntimeChecks.cs) 的 RK_FORWARD_TEST_DROP_CHILD=1 |
 | B | Git | LinuxUser 未登记工作树子目录解析到真实根，引用回读修订一致。09 创建关联工作树，缺修订 428、旧修订 409、脏工作树拒绝移除、清洁工作树可移除，清空后重新发现原仓库 |
-| B | Docker | [315 版 LinuxSystem](#docker-heartbeat-315)实测平台停机期间的服务中断与恢复补报。系统版 HTTP 清单为完整，2 个容器、3 个镜像、4 个网络、0 个卷与 CLI 一致，隔离 Compose 渲染通过。LinuxUser 403。07 已通过受审发布及 Core 重启回执查询。17 通过草稿改版与旧路由退役。45 通过四种项目操作及容器原地重启后的失效检查。51 至 55 通过设备接管、独立容器七项操作、重名拒绝、派发中断和引擎确认恢复。56 通过网络完整 ID 核验和私有引擎资源归属检查。58–59 已验证网络删除和创建，64 验证独立卷创建与删除，65 验证镜像删除和中断后同标签替换。83 验证按标签和摘要拉取及中断回查。84 验证仓库缺少清单或镜像层时的拒绝与重新评审。95 验证独立容器创建，99–100 验证无标签镜像导入、导出与恢复，105 验证旧构建路由退役。118 在私有 systemd 验证引擎启停、重启和非专属套接字拒绝。桌面清单、弹窗、回查和取消通过。218 轮 SM-X510 已核对 Ubuntu 217 版真实清单、引擎评审和交接撤权。219 轮同一平板通过外部项目选源、文件变化拒绝与重新评审。220 轮已用固定样本实测平板上传、导入评审与撤权。221 版隔离环境实测容器台账异常同时阻止模块停用与清空。未验系统文件选择器与真实归档往返，未从平板发布外部项目 |
+| B | Docker | [329 版 LinuxSystem](#terminal-alert-329)复验 Compose 部分失败与成功恢复告警。[315 版 LinuxSystem](#docker-heartbeat-315)实测平台停机期间的服务中断与恢复补报。系统版 HTTP 清单为完整，2 个容器、3 个镜像、4 个网络、0 个卷与 CLI 一致，隔离 Compose 渲染通过。LinuxUser 403。07 已通过受审发布及 Core 重启回执查询。17 通过草稿改版与旧路由退役。45 通过四种项目操作及容器原地重启后的失效检查。51 至 55 通过设备接管、独立容器七项操作、重名拒绝、派发中断和引擎确认恢复。56 通过网络完整 ID 核验和私有引擎资源归属检查。58–59 已验证网络删除和创建，64 验证独立卷创建与删除，65 验证镜像删除和中断后同标签替换。83 验证按标签和摘要拉取及中断回查。84 验证仓库缺少清单或镜像层时的拒绝与重新评审。95 验证独立容器创建，99–100 验证无标签镜像导入、导出与恢复，105 验证旧构建路由退役。118 在私有 systemd 验证引擎启停、重启和非专属套接字拒绝。桌面清单、弹窗、回查和取消通过。218 轮 SM-X510 已核对 Ubuntu 217 版真实清单、引擎评审和交接撤权。219 轮同一平板通过外部项目选源、文件变化拒绝与重新评审。220 轮已用固定样本实测平板上传、导入评审与撤权。221 版隔离环境实测容器台账异常同时阻止模块停用与清空。未验系统文件选择器与真实归档往返，未从平板发布外部项目 |
 | B | Firewall | LinuxUser 403。系统版 08 原生读取和旧直写路由退役通过。42 版私有 UFW 已验外部重排失效、同条件异动作拒绝、合成管理连接断开及外部恢复。79 版已退役独立状态读取。80 版已拒绝 12 个旧 Helper 指令，97–98 验证回执查询和无执行器时的拒绝。221 版隔离环境实测规则台账异常阻止模块停用与清空。产品条件执行器和自动恢复待验 |
 | B | Tailscale | 23 版 LinuxSystem 已切换原生状态契约，本机和 2 个对端与 CLI 一致。Windows 独立进程的真实管道读取通过。30 版已切换生产评审，31 版移除旧模块方法并修复回执重开，在 Ubuntu 验证缺独立控制台拒绝与旧请求退役。真实写入和挑战待验 |
 | B | FileServices | 系统版 SMB 服务未运行、445 未监听，共享观察为 unavailable，不能判为零共享。39–40 版另在私有 systemd 下通过外部共享备注发布、回执恢复、重载失败补偿和 SMB3 实际读写核对。185 版在相同隔离方式下通过授权读写切换、实际 SMB3 传输及失败补偿。91 版拒绝显式移除 SMB。Windows 11 另通过一次性 Helper 外部备注、共享创建和 ACL 切换实测，194 轮增加了真实 SQLite 台账与托管备注恢复。Windows 系统版另验证了删除范围重叠拒绝与无关共享保留。Linux 系统版 193 已核对静态共享重叠、配置替换拒绝及独立共享清空后读写。227 版验证 Windows 系统服务创建与修改、实际读写、两次登录交接与清空重装后独立共享的重新发现。[317 版](#samba-remove-317)已验 Linux 系统版单共享定义授权移除。[第 318 轮](#samba-remove-318)验证跨端移除与控制权交接。[319 版](#samba-remove-319)核对同文件多共享移除、失败补偿和保留项访问。[第 320 轮](#samba-remove-320)验证双端交接和保留项回读。[321 版](#samba-remove-321)验证多个独立文件中的单项移除，[第 322 轮](#samba-remove-322)复核双端交接。Windows 删除定义与 SMB 组件清理均只验拒绝 |
@@ -204,11 +204,11 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | C | ProxyManager | [306 版](#proxy-profiles-306)两种系统版已验停用档案移除与持久回执，Linux 系统版另验桌面和 Android 模拟器交接，Linux 个人版验证模式拒绝。243 版[订阅与档案引用保护](#243-版订阅与档案引用保护)通过。Ubuntu 系统版重启前后拒绝删除关联档案，个人版拒绝代理请求并保留已有两类数据。226 版 Linux 两模式和 Windows 系统版均验证无待处理草稿时仍保留订阅行。222 版 LinuxSystem 与 WindowsSystem 均通过两份停用草稿跨时段双向交接。26 版系统服务已验缺密钥拒绝，双宿主已验加密订阅定义恢复与同源凭据重绑。195 版两组独立身份及密钥通过离线转交和回环 HTTP 导入。196 轮 Windows 到 Ubuntu 系统版跨机实测通过，重启后重新登录并导出相同定义。桌面和 Android 已接入加密文件备份和恢复，43 版已验 Linux 系统版停服定时任务、在线接回及去重。平板已通过系统选择器和直连恢复，使用合成登录，桌面原生选择器待验 |
 | C | ProxyServer | 19 版 LinuxSystem 独立执行器和回环流量通过，20 版旧业务状态回放被拒。21、22 版 WindowsSystem 独立执行器持续运行、解密重建索引、Helper 读取与卸载保护通过。65、237 版 LinuxSystem 已通过真实 Helper、受管到期发布及 Core 接回。237 版另验双调度停机跨过期限、索引丢失后独立补执行。237 版 WindowsSystem 通过受管到期发布、三次回环 TLS 握手及 Core 接回。238 版 LinuxSystem 通过两次登录及桌面 SDK 与 Android 模拟器的控制权交接、回执互查、导出和手动重启后授权转发。[第 307 轮](#windows-expiry-307)Windows 系统版通过三次到期及接回后的逐凭据转发验证。[第 308 轮](#windows-expiry-stream-308)两次到期时原连接两端均断开。跨机恢复待验 |
 | C | Certificates | 229 版 Linux 系统版已验同一扫描双向交接、缺回执阻断与私有 CA 换发。Windows 系统版 229 已验空扫描双向交接。18 版材料校验和私有 CA 续期中断恢复通过。27 版 Linux 系统版内置模块已验停服独立续期和重复触发。130、136 版 Linux 系统版已验叶证书与 ACME 账户密钥恢复，Windows 系统版已验停服续期和 Kestrel、受管 Nginx 接回。210 版 LinuxSystem → WindowsSystem 自签证书加密转交和删除后重放保护通过。211 轮 WindowsSystem → LinuxSystem 私有 ACME 链转交、PAM 授权换证、重启握手通过。未转交账户，跨机撤销需人工复核 |
-| C | ApplicationDeployments | 230 版 Linux 两模式和 Windows 系统版已验已登记的自定义部署根在清空前受保护。226 版 Linux 两模式和 Windows 系统版验证默认部署目录单独阻止清空。Ubuntu 已验独立加密描述符、空目录重建、原端口回滚和误删保护。25 版安装服务已验授权与缺密钥拒绝。桌面和 Android 已接入文件恢复。205 轮平板直连 Ubuntu 已验同宿主密文恢复与容器接回。含卷、秘密及外部站点的接回待验 |
+| C | ApplicationDeployments | [329 版 LinuxSystem](#terminal-alert-329)补报持久操作的失败和恢复。230 版 Linux 两模式和 Windows 系统版已验已登记的自定义部署根在清空前受保护。226 版 Linux 两模式和 Windows 系统版验证默认部署目录单独阻止清空。Ubuntu 已验独立加密描述符、空目录重建、原端口回滚和误删保护。25 版安装服务已验授权与缺密钥拒绝。桌面和 Android 已接入文件恢复。205 轮平板直连 Ubuntu 已验同宿主密文恢复与容器接回。含卷、秘密及外部站点的接回待验 |
 | C | ProcessGuardian | LinuxUser 的 HTTP 提交与重复任务 ID、IPC 心跳、跨停服脚本完成、重启复用同一执行者通过。09 和 Windows 临时 Agent 还通过了断开后并发读取。WindowsSystem 已验证服务生命周期和 Server 自动重启。201 版 Ubuntu 个人版验证控制权交接后的管理拒绝和注销后日志协商拒绝。15 实测 LinuxUser 加密定义恢复，桌面权限撤回、取消、超限与回查通过。Android 通过本地 HTTP 契约、文件上限、切换登录和回执丢失保护测试。203 轮平板直连两套 Windows Agent 已验密文恢复和停用回读。桌面原生文件选择器和跨机身份待验 |
 | C | ComponentCenter | Windows 目录重建、签名部署恢复、来源停用和 3 语言 × 2 主题通过。76 版 Ubuntu 已验 sing-box 七步变更、传输取消、Core 重启后新进程只读复核。Windows SCM 和其他运行时仍待验 |
 | C | Browser | 241 版 Linux 两种模式和 WindowsSystem 通过[书签集合清空评审](#241-版浏览器书签清空评审)，个人版验证仅标题变化和错误确认被拒，系统版验证交接和并发提交。225 版 LinuxUser 验证从 Registry 写历史开关也需要当前控制权。224 版已在 Linux 两种模式实测观察端与控制端交接、登出撤权，LinuxUser 另验保留与加密恢复，WindowsSystem 以合成书签验证保留重装和清空拒绝。LinuxUser 05 经两次真实登录验证关闭历史后 409、缺失和错误密钥、元数据篡改、同网址冲突、清空重装后仅恢复书签。桌面 24 组布局及模拟文件选择、取消通过。195 版从 Windows 临时 HTTP 测试端向 Ubuntu 个人版转交 549 条书签通过。241 版[Ubuntu 个人版向 Windows 系统版转交书签](#241-版-ubuntu-个人版向-windows-系统版转交书签)通过。原生文件选择器与 Windows 个人版接收待验 |
-| C | EventAlerts | LinuxUser 11 关闭 Core 后由 Guardian 记录故障和健康恢复。重启后确认序号 2，HTTP 时间线恰有两条，单一告警已恢复、计数 1。13 实测 Agent 自身失联、恢复与重装。受保护 Server 的重启拒绝及恢复通过隔离检查。WindowsSystem 14 已验受控停服后自动恢复。[309 版 LinuxSystem](#docker-heartbeat-309)已验 Docker 持续停机、Core 重启和恢复。[310 版](#docker-heartbeat-310)已验异常退出和离线恢复。[315 版](#docker-heartbeat-315)已验完全离线的持续停机补报和低于阈值的重启过滤。引擎 API 无响应待验 |
+| C | EventAlerts | [329 版 LinuxSystem](#terminal-alert-329)验证部署与 Compose 终态补报、写入中断和重启去重。[第 330 轮](#terminal-alert-330)验证停用模块及新事件库投影基线。LinuxUser 11 关闭 Core 后由 Guardian 记录故障和健康恢复。重启后确认序号 2，HTTP 时间线恰有两条，单一告警已恢复、计数 1。13 实测 Agent 自身失联、恢复与重装。受保护 Server 的重启拒绝及恢复通过隔离检查。WindowsSystem 14 已验受控停服后自动恢复。[309 版 LinuxSystem](#docker-heartbeat-309)已验 Docker 持续停机、Core 重启和恢复。[310 版](#docker-heartbeat-310)已验异常退出和离线恢复。[315 版](#docker-heartbeat-315)已验完全离线的持续停机补报和低于阈值的重启过滤。引擎 API 无响应待验 |
 | D | Registry | 225 版 Linux 两种模式验证控制端交接，个人版复核浏览器字段修订及跨接口可见性。LinuxUser 11 真实读写语言字段，和工作区偏好共享修订，过期写入 409。清空后恢复默认，同时外部文件和仓库仍可用。桌面注册表能力测试通过 |
 | D | Settings | 226 轮桌面验证偏好、壁纸、布局与应用私有配置的目标核对和会话切换。225 版 LinuxSystem 实测工作区及应用设置交接、刷新和注销，LinuxUser 复核旧控制端不能写偏好。LinuxUser 11 偏好旧修订 409，清空后原访问令牌 401、原工作区 404，重新登录偏好重置。桌面设置、设备设置、环境及桌面动作测试通过。未验证全部高权限授权 |
 | D | ServerCenter | 预览、SSH 契约、身份及回滚自动化通过。实际安装走发行引擎。Linux Secret Service 在独立会话中通过真实写入、读回、清除和空槽复核，完整桌面登录保存操作仍待验 |
@@ -4637,3 +4637,44 @@ Windows 和 Linux Helper 共用 [NginxTlsMaterial](../../RelaxKonOS.PrivilegedHe
 | --- | --- |
 | build-linux328.log | `7a953b6a0581bbd3ec9576833e251086e526105e83d1638882d567c323a97298` |
 | nginx328-live.log | `1a05b8960bf35a8e682a18b28468d02c64be11431bcff4d47e4ea1b964d7856b` |
+
+<a id="terminal-alert-329"></a>
+### 329 版 · Linux 系统版补报应用部署和 Compose 操作结果
+
+在 Ubuntu 私有 systemd 和回环网络内运行 `0.3.0-dev.stateless329` 的非 root Core、Helper 与 PAM。Linux x64 Server 包 SHA-256 为 `4b231004f7b0f58f2397c18f71a15ca8b0baa769b6612b20d256baece1a07781`。改动涉及 Core 的事件存储、启动注册以及两个协调器，因此从同一发布包提取进程文件，没有替换宿主服务。
+
+[测试运行器](../../Tests/Server/RelaxKonOS.Server.Tests/TerminalOperationAlertChecks.cs)的 `--terminal-alert-fixture <不存在的绝对路径>` 通过两种生产存储写入模拟台账。[隔离启动脚本](../../Tests/Server/run-squid-systemd-linux.sh)依次接收 systemd-nspawn、解包后的 payload/linux 目录、`terminal` 和台账根目录。[验收脚本](../../Tests/Server/terminal-alert-systemd-live.py)先通过登录后的 API 建立空事件库基线，停止 Core 和 Helper，放入两份台账并将模拟完成时间设在基线之后。没有执行实际部署、拉取镜像或启动 Docker。
+
+| 现场 | 验证结果 |
+| --- | --- |
+| 启动补报受阻 | 在隔离事件库中设置临时 SQLite 触发器，禁止写入指定的三条后续事件。两类首次失败均已可见，各有一条开启的告警。受阻事件中包含排在前一条失败之后、尚未被尝试的操作 |
+| 解除限制 | 删除触发器后，Core 94 在进程内重试，最终时间线为五条。应用部署告警 `ee49b680-71af-42b4-927f-45377bf75a24` 计数 1。Compose 告警 `180634e1-e5f4-4812-92f0-ab90494956e2` 计数 2，包含部分失败。两条均恢复 |
+| 再次启动 | 原操作号、完成时间、事件号与告警号核对通过，取消和中断均未发布。未返回项目名或诊断数组。两份领域台账 inode 和内容摘要未变化 |
+
+本地 `--event-alerts-only` 与 `--stack-operations-only` 通过，另验运行期间即时写入失败唤醒、先到恢复后到旧失败、保留期过滤和已有 Compose 操作恢复。未验证台账裁剪后的补报、物理断电、其他安装模式或双端 UI。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| terminal329-build.log | `5373329b642e8f5daef14f65b15a00bcefbbec4c04f0ad86b267c7c6962101e1` |
+| terminal329-event-alerts.log | `f133df503a057819220ba52bd5befd26bf5ad1ce68f9fba2da5ca20c414c958d` |
+| terminal329-stack-operations.log | `3e6cd845f0670442413206fd3a529723240c1f3604c139a9b107aaccd928e06b` |
+| build-linux329.log | `b91d0a5b36f85b0a2e62089409f8defd7cef049ed9c5ec2d820bce72ec8ba6d7` |
+| terminal329-live.log | `4323c1d15da408ac4a8c8d90e1d52015933cb1a436ccdab46ee357b4949da74b` |
+
+<a id="terminal-alert-330"></a>
+### 第 330 轮 · Linux 系统版停用告警中心和单个来源
+
+同一 329 版包、两份模拟操作台账与新的隔离启动环境。两类采集器均记录了被拒写入，解除限制后 Core 93 补齐五条时间线。部署告警 `20c2a5f1-fed8-47d6-9417-154c1d7cc219`、Compose 告警 `6a7a6b7e-7a98-442d-8def-c547a1b0e822` 已恢复。按配置分别重启并核对 API 和数据库。
+
+| 启动配置 | 实际结果 |
+| --- | --- |
+| `EventAlerts__Enabled=false`，指定空路径下的新库 | 事件列表返回 404，未创建该库，两份操作台账不变 |
+| `Modules__Docker__Enabled=false`，新事件库 | 只补报应用部署的两条事件。早于该库基线，未产生告警 |
+| `Modules__ApplicationDeployments__Enabled=false`，另一新事件库 | 只补报 Compose 的三条事件，未产生告警 |
+| 恢复两个模块及原事件库 | 原事件号与告警号不变，仍为五条事件、两条已恢复告警 |
+
+两轮均以 0 退出。隔离目录和上传文件已移除，宿主 Nginx、Squid 和 Docker 保持运行，主进程号与开始时一致。此处验证启动配置，未执行运行中的模块热停用。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| terminal330-live.log | `1d7da4c63ec2a3a91baa4a1566c06a11f92857a284f5eb3dff4f45d677e77ed5` |

@@ -897,6 +897,11 @@ if (args.Contains("--file-download-only"))
     return;
 }
 Batteries_V2.Init();
+if (args is ["--terminal-alert-fixture", var terminalFixture])
+{
+    TerminalOperationAlertChecks.Seed(terminalFixture);
+    return;
+}
 if (args.Contains("--event-alerts-only"))
 {
     var eventRoot = Path.Combine(Path.GetTempPath(), $"relaxkonos-event-alerts-{Guid.NewGuid():N}");

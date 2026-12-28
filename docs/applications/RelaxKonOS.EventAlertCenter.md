@@ -172,7 +172,7 @@ Client/RelaxKonOS.Client/Apps/EventAlerts/
 
 [部署和 Compose 采集器](../../RelaxKonOS.Server/EventAlerts/TerminalOperationAlertCollector.cs)在对应模块和告警中心启用时分别注册。启动时按完成时间从早到晚读取各自台账中仍在事件保留期内的终态。即时发布和补报共用来源、操作号、终态组成的幂等键。即时写入失败只发送一次待扫描通知，多个通知可合并。扫描中断后等待 30 秒再试。补报只调用事件发布器，不执行部署或 Compose。告警库已保存更晚的恢复事件时，迟到的旧失败只进入时间线，即使恢复时尚无告警记录也不会重新开启故障。
 
-事件库的投影基线仍然生效。无法补回在重试前已被领域台账裁剪或清空的操作，也不从诊断日志推测结果。
+[329 版 Linux 系统版验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#terminal-alert-329)覆盖启动补报、写入阻断与重试、重启去重，[第 330 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#terminal-alert-330)复验模块停用及新库基线。事件库的投影基线仍然生效。无法补回在重试前已被领域台账裁剪或清空的操作，也不从诊断日志推测结果。
 
 ### 8.2 证书
 

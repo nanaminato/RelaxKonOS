@@ -62,11 +62,14 @@ ufw = Path('/opt/ufw-systemd-live.py').exists()
 samba = Path('/opt/samba-systemd-live.py').exists()
 nginx = not samba and Path('/opt/nginx-fixture').exists()
 docker_alert = Path('/opt/docker-alert-systemd-live.py').is_file()
+terminal_alert = Path('/opt/terminal-alert-systemd-live.py').is_file()
+if terminal_alert:
+    env.update(DockerCompose__DataDirectory=str(data/'docker-compose'), EventAlerts__DatabasePath='data/event-alerts.db')
 if docker_alert:
     env.update(EventAlerts__DockerSampleSeconds='5', EventAlerts__DockerStoppedSamples='3',
                EventAlerts__DatabasePath='data/event-alerts.db')
 for module in ('Terminal', 'Firewall', 'SystemPerformance', 'Git', 'Tailscale', 'Docker', 'WebServer'):
-    if (module == 'Docker' and docker_alert) or (module == 'WebServer' and nginx) or (module == 'Firewall' and ufw):
+    if (module == 'Docker' and (docker_alert or terminal_alert)) or (module == 'WebServer' and nginx) or (module == 'Firewall' and ufw):
         continue
     env[f'Modules__{module}__Enabled'] = 'false'
 route = 'webservers/native' if nginx else 'gateway-proxy/squid/native/'
@@ -1128,6 +1131,11 @@ with open('/opt/private.log', 'xb') as log:
     os.fchmod(log.fileno(), 0o600)
     processes = start()
     check('private system boot, non-root Core, PAM and Helper socket')
+    if terminal_alert:
+        exec(compile(Path('/opt/terminal-alert-systemd-live.py').read_bytes(), 'terminal-alert-systemd-live.py', 'exec'))
+        stop()
+        check('systemd terminal acceptance')
+        raise SystemExit(0)
     if docker_alert:
         exec(compile(Path('/opt/docker-alert-systemd-live.py').read_bytes(), 'docker-alert-systemd-live.py', 'exec'))
         stop()
