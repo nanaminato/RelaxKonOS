@@ -107,3 +107,50 @@ await_step(4)
 assert verify_events(codes + ['docker.engine_recovered']) == incident
 assert int(docker_unit('show', '--value', '-p', 'MainPID', 'docker.service')) == third
 check('independent recovery during Core downtime, resolved once after restart, engine unchanged')
+
+def verify_activation():
+    active = int(docker_unit('show', '--value', '-p', 'ActiveEnterTimestampMonotonic', 'docker.service'))
+    assert active > 0
+    until = time.monotonic() + 35
+    while time.monotonic() < until:
+        with sqlite3.connect(f'file:{data}/event-alerts.db?mode=ro', uri=True) as db:
+            recorded = db.execute('SELECT active_enter FROM docker_activations WHERE instance_id=?',
+                                  (uuid.UUID(env['Observability__InstanceId']).hex,)).fetchone()
+        if recorded == (active,):
+            return
+        time.sleep(.5)
+    raise TimeoutError('Missing service activation checkpoint')
+
+
+# Both platform processes are absent for the entire outage and recovery.
+stop()
+assert all(p.poll() is not None for p in processes)
+docker_unit('stop', 'docker.service')
+stopped()
+time.sleep(16)
+stopped()
+fourth = start_engine()
+assert fourth != third and cursor() == (4,)
+processes = start()
+await_step(6)
+verify_activation()
+codes += ['docker.engine_recovered', event_type, 'docker.engine_recovered']
+assert verify_events(codes) == incident
+check('Core and Helper offline through stop and recovery, latest >=15s interval recorded once, resolved count three')
+stop()
+processes = start()
+time.sleep(13)
+verify_activation()
+assert cursor() == (6,) and verify_events(codes) == incident
+assert int(docker_unit('show', '--value', '-p', 'MainPID', 'docker.service')) == fourth
+check('same activation after restart, event sequence unchanged and daemon still running')
+stop()
+docker_unit('stop', 'docker.service')
+stopped()
+fifth = start_engine()
+assert fifth != fourth
+processes = start()
+verify_activation()
+assert cursor() == (6,) and verify_events(codes) == incident
+assert int(docker_unit('show', '--value', '-p', 'MainPID', 'docker.service')) == fifth
+check('short offline restart below threshold left the same resolved incident and six events')

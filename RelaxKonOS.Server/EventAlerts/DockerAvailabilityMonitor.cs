@@ -10,7 +10,8 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
     : BackgroundService
 {
     private int _consecutive;
-    private bool? _reported;
+    private DockerServiceSample? _previous;
+    private DockerServiceSample? _reported;
     private int _backoff;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -23,8 +24,8 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
             try
             {
                 var installed = Directory.Exists("/run/systemd/system") && File.Exists("/usr/bin/dockerd");
-                var running = installed ? await SampleAsync(stoppingToken) : null;
-                delay = await ObserveAsync(id, running, stoppingToken);
+                var sample = installed ? await SampleAsync(stoppingToken) : null;
+                delay = await ObserveAsync(id, sample, stoppingToken);
                 warned = false;
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
@@ -39,31 +40,33 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
         }
     }
 
-    internal async Task<bool?> SampleAsync(CancellationToken ct)
+    internal async Task<DockerServiceSample?> SampleAsync(CancellationToken ct)
     {
         var result = await transport.ExecuteAsync(new(PrivilegedOperationKind.DockerEngineAvailability), ct);
-        return result.Success ? result.DockerServiceRunning : null;
+        return result.Success ? result.DockerAvailability : null;
     }
 
-    internal async Task<TimeSpan> ObserveAsync(Guid id, bool? running, CancellationToken ct)
+    internal async Task<TimeSpan> ObserveAsync(Guid id, DockerServiceSample? sample, CancellationToken ct)
     {
         // A busy Helper, an ambiguous unit or an absent runtime proves neither failure nor recovery.
-        if (running is not bool healthy)
+        if (sample is not { Scope.Length: 64, ActiveEnter: >= 0, ActiveExit: >= 0, InactiveEnter: >= 0, InactiveExit: >= 0 }
+            || !sample.Scope.All(char.IsAsciiHexDigitLower) || (sample.Running && sample.ActiveEnter == 0))
         {
             _consecutive = 0;
             return BackOff();
         }
+        if (sample != _previous) _consecutive = 0;
+        _previous = sample;
+        var healthy = sample.Running;
         var threshold = options.DockerStoppedSamples;
         _consecutive = healthy ? Math.Clamp(_consecutive + 1, 1, 2) : Math.Clamp(_consecutive - 1, -threshold, -1);
         if (_consecutive == (healthy ? 2 : -threshold))
         {
-            if (_reported != healthy)
+            if (_reported != sample)
             {
-                var definition = EventAlertCatalog.DockerEngineUnavailable;
-                await store.AppendAsync(new($"docker-heartbeat:{Guid.NewGuid():N}", definition, id, Guid.NewGuid(),
-                    healthy ? "docker.engine_recovered" : definition.Type, null, definition.DefaultSeverity, null,
-                    healthy, DateTimeOffset.UtcNow), ct);
-                _reported = healthy;
+                var minimumGap = TimeSpan.FromSeconds(threshold * options.DockerSampleSeconds);
+                await store.RecordDockerAsync(id, sample, minimumGap, ct);
+                _reported = sample;
             }
             if (!healthy) return BackOff();
         }

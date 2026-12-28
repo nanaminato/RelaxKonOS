@@ -13,7 +13,8 @@ public static partial class PrivilegedOperationExecutor
     private static readonly SemaphoreSlim DockerLifecycleGate = new(1, 1);
 
     private sealed record DockerUnitIdentity(string Service, string? Socket, string ServiceDropIns);
-    private sealed record DockerInvocation(DockerUnitIdentity Units, int Pid, string Instance, bool SocketActive, string State)
+    private sealed record DockerInvocation(DockerUnitIdentity Units, int Pid, string Instance, bool SocketActive, string State,
+        DockerServiceSample? Availability = null)
     {
         internal DockerDaemonObservation Observation()
         {
@@ -113,8 +114,8 @@ public static partial class PrivilegedOperationExecutor
         try
         {
             var state = await ObserveDockerInvocationAsync(includeFailed: true);
-            return state is null ? DockerFailure(PrivilegedProblemCode.ResourceNotAllowed)
-                : new(true, DockerServiceRunning: state.Pid != 0);
+            return state?.Availability is { } sample ? new(true, DockerAvailability: sample)
+                : DockerFailure(PrivilegedProblemCode.ResourceNotAllowed);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException
             or InvalidOperationException or System.ComponentModel.Win32Exception)
@@ -127,7 +128,9 @@ public static partial class PrivilegedOperationExecutor
     private static async Task<DockerInvocation?> ObserveDockerInvocationAsync(bool includeFailed = false)
     {
         var service = await ReadDockerUnitAsync(DockerServiceUnit,
-            "ActiveState,SubState,MainPID,InvocationID,Requires,TriggeredBy");
+            "ActiveState,SubState,MainPID,InvocationID,Requires,TriggeredBy" + (includeFailed
+                ? ",ActiveEnterTimestampMonotonic,ActiveExitTimestampMonotonic,InactiveEnterTimestampMonotonic,InactiveExitTimestampMonotonic"
+                : ""));
         var active = service["ActiveState"] == "active" && service["SubState"] == "running";
         var stopped = service["ActiveState"] == "inactive" && service["SubState"] == "dead";
         var failed = includeFailed && service["ActiveState"] == "failed" && service["SubState"] == "failed";
@@ -158,8 +161,22 @@ public static partial class PrivilegedOperationExecutor
             socketId = UnitIdentity(socket);
             socketState = socket["StateChangeTimestampMonotonic"];
         }
-        return new(new(string.Join('\n', service["FragmentPath"], service["UnitFileState"]), socketId, service["DropInPaths"]), pid, invocation.ToString("N"), listening,
-            $"{service["StateChangeTimestampMonotonic"]}:{socketState}");
+        var units = new DockerUnitIdentity(string.Join('\n', service["FragmentPath"], service["UnitFileState"]),
+            socketId, service["DropInPaths"]);
+        DockerServiceSample? availability = null;
+        if (includeFailed)
+        {
+            if (!Guid.TryParseExact(File.ReadAllText("/proc/sys/kernel/random/boot_id").Trim(), "D", out var boot)
+                || boot == Guid.Empty) return null;
+            var scope = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { boot, units })));
+            availability = new(active, scope, Stamp("ActiveEnter"), Stamp("ActiveExit"),
+                Stamp("InactiveEnter"), Stamp("InactiveExit"));
+        }
+        return new(units, pid, invocation.ToString("N"), listening,
+            $"{service["StateChangeTimestampMonotonic"]}:{socketState}", availability);
+
+        long Stamp(string name) => long.TryParse(service[name + "TimestampMonotonic"], NumberStyles.None,
+            CultureInfo.InvariantCulture, out var value) ? value : throw new InvalidDataException();
 
         static string UnitIdentity(Dictionary<string, string> fields) =>
             string.Join('\n', fields["FragmentPath"], fields["DropInPaths"], fields["UnitFileState"]);

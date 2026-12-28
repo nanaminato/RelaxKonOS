@@ -367,17 +367,20 @@ internal static class EventAlertChecks
         DockerAvailabilityMonitor DockerMonitor(IPrivilegedOperationTransport? transport = null) => new(HeartbeatStore(), dockerOptions,
             new() { InstanceId = resourceId.ToString() }, transport ?? new CapturingPrivilegedTransport(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<DockerAvailabilityMonitor>.Instance);
-        var stopped = new SystemAuthenticationTransport(new(true, DockerServiceRunning: false));
-        TestAssert.Assert(await DockerMonitor(stopped).SampleAsync(default) == false &&
+        var activeSample = new DockerServiceSample(true, new string('a', 64), 100, 0, 0, 90);
+        var stoppedSample = activeSample with { Running = false, ActiveExit = 120, InactiveEnter = 130 };
+        var stopped = new SystemAuthenticationTransport(new(true, DockerAvailability: stoppedSample));
+        TestAssert.Assert(await DockerMonitor(stopped).SampleAsync(default) == stoppedSample &&
             stopped.LastRequest == new PrivilegedOperationRequest(PrivilegedOperationKind.DockerEngineAvailability) &&
-            await DockerMonitor(new SystemAuthenticationTransport(new(false, DockerServiceRunning: true))).SampleAsync(default) == null &&
+            await DockerMonitor(new SystemAuthenticationTransport(new(false, DockerAvailability: activeSample))).SampleAsync(default) == null &&
             await DockerMonitor().SampleAsync(default) == null,
             "Only a successful, explicit passive observation can prove engine availability.");
         var docker = DockerMonitor();
         async Task<double> DockerSamples(params bool?[] values)
         {
             var delay = TimeSpan.Zero;
-            foreach (var value in values) delay = await docker.ObserveAsync(resourceId, value, default);
+            foreach (var value in values) delay = await docker.ObserveAsync(resourceId,
+                value is true ? activeSample : value is false ? stoppedSample : null, default);
             return delay.TotalSeconds;
         }
         async Task<int> DockerEvents() => (await HeartbeatStore().ListEventsAsync(10, null,
@@ -400,6 +403,69 @@ internal static class EventAlertChecks
         await DockerSamples(false, false, false);
         TestAssert.Assert(await DockerEvents() == 3, "A new outage after Core restart was missed.");
         Console.WriteLine("PASS Docker service baseline, unknown observations, retry cap, restart and recovery.");
+
+        static DockerServiceSample Restart(DockerServiceSample current, long stoppedUsec) => current with
+        {
+            ActiveExit = current.ActiveEnter + 100, InactiveEnter = current.ActiveEnter + 200,
+            InactiveExit = current.ActiveEnter + 200 + stoppedUsec,
+            ActiveEnter = current.ActiveEnter + 300 + stoppedUsec
+        };
+        activeSample = Restart(activeSample, 20_000_000);
+        await DockerSamples(true, true);
+        TestAssert.Assert(await DockerEvents() == 4, "A stop observed before restart was counted twice.");
+        activeSample = Restart(activeSample, 14_999_999);
+        docker = DockerMonitor();
+        await DockerSamples(true, true);
+        activeSample = Restart(activeSample, 20_000_000) with { Scope = new string('b', 64) };
+        await DockerSamples(true, true);
+        activeSample = Restart(activeSample, 20_000_000) with { ActiveExit = 1 };
+        await DockerSamples(true, true);
+        TestAssert.Assert(await DockerEvents() == 4, "Short, unrelated or stale systemd intervals raised an incident.");
+        activeSample = Restart(activeSample, 15_000_000);
+        await DockerSamples(true);
+        activeSample = Restart(activeSample, 15_000_000);
+        await DockerSamples(true);
+        TestAssert.Assert(await DockerEvents() == 4, "Different activations were treated as stable recovery.");
+        using (var db = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+            { DataSource = Path.Combine(root, heartbeatOptions.DatabasePath), Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadWrite }.ToString()))
+        {
+            db.Open();
+            using var trigger = db.CreateCommand();
+            trigger.CommandText = "UPDATE event_source_checkpoints SET updated_at='9999' WHERE source_name='docker-heartbeat';";
+            TestAssert.Assert(trigger.ExecuteNonQuery() == 1, "Missing Docker heartbeat.");
+            try
+            {
+                await DockerSamples(true);
+                throw new InvalidOperationException("The activation was consumed despite clock rollback.");
+            }
+            catch (InvalidDataException) { }
+            trigger.CommandText = "UPDATE event_source_checkpoints SET updated_at='2000-01-01T00:00:00.0000000Z' WHERE source_name='docker-heartbeat';";
+            trigger.ExecuteNonQuery();
+            trigger.CommandText = """
+                CREATE TRIGGER interrupt_recovery BEFORE INSERT ON operational_events
+                WHEN NEW.problem_code = 'docker.engine_recovered'
+                BEGIN SELECT RAISE(ABORT,'interrupt recovery'); END;
+                """;
+            trigger.ExecuteNonQuery();
+            try
+            {
+                await DockerSamples(true);
+                throw new InvalidOperationException("Failed recovery write was ignored.");
+            }
+            catch (Microsoft.Data.Sqlite.SqliteException e) when (e.SqliteErrorCode == 19) { }
+            trigger.CommandText = "DROP TRIGGER interrupt_recovery;";
+            trigger.ExecuteNonQuery();
+        }
+        TestAssert.Assert(await DockerEvents() == 4, "Partial offline interval committed.");
+        docker = DockerMonitor();
+        await DockerSamples(true, true);
+        docker = DockerMonitor();
+        await DockerSamples(true, true);
+        var dockerResolved = (await HeartbeatStore().ListAlertsAsync(10, null, null, null, default)).Items
+            .Single(row => row.Type == "docker.engine_unavailable");
+        TestAssert.Assert(await DockerEvents() == 6 && dockerResolved is { OccurrenceCount: 3, Status: OperationalAlertStatus.Resolved },
+            "The latest complete systemd gap was lost or duplicated.");
+        Console.WriteLine("PASS Docker activation scope, duration, atomic rollback, crash retry and restart deduplication.");
 
         await publisher.PublishAsync(new("deployment-failure-1", "deployment.operation_failed", resourceId, correlationId,
             "deployment.build_failed", Evidence: "token=should-not-be-visible"));

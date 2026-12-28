@@ -695,7 +695,7 @@ public sealed record PrivilegedOperationResult(
     [property: JsonPropertyName("frpcPublicationReceipt")] FrpcServicePublicationReceipt? FrpcPublicationReceipt = null,
     [property: JsonPropertyName("dockerDaemon")] DockerDaemonObservation? DockerDaemon = null,
     [property: JsonPropertyName("dockerProxyState")] DockerProxyObservation? DockerProxyState = null,
-    [property: JsonPropertyName("dockerServiceRunning")] bool? DockerServiceRunning = null);
+    [property: JsonPropertyName("dockerAvailability")] DockerServiceSample? DockerAvailability = null);
 
 /// <summary>Root-owned terminal evidence for a fixed Nginx reload.</summary>
 public sealed record NginxNativeReloadReceipt(Guid OperationId, [property: JsonRequired] bool Succeeded);
@@ -717,6 +717,16 @@ public sealed record DockerDaemonCommand(
     [property: JsonRequired] PrivilegedServiceAction Action,
     [property: JsonRequired] bool StopActivationSocket,
     [property: JsonRequired] string ExpectedRevision);
+
+/// <summary>Local systemd service timeline in monotonic microseconds, scoped to a boot and unit definitions.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record DockerServiceSample(
+    [property: JsonRequired] bool Running,
+    [property: JsonRequired] string Scope,
+    [property: JsonRequired] long ActiveEnter,
+    [property: JsonRequired] long ActiveExit,
+    [property: JsonRequired] long InactiveEnter,
+    [property: JsonRequired] long InactiveExit);
 
 public sealed record DockerDaemonObservation(
     [property: JsonRequired] bool Running,

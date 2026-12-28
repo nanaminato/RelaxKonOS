@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.EventAlerts;
 using RelaxKonOS.Server.Observability;
 using RelaxKonOS.Server.Stateless;
@@ -58,7 +59,18 @@ public sealed class EventAlertStore
               AND sequence % 2 = $expected AND updated_at <= $time;
             """;
         command.Parameters.AddWithValue("$expected", request.IsRecovery ? 1 : 0);
-        return await command.ExecuteNonQueryAsync(ct) == 1;
+        if (await command.ExecuteNonQueryAsync(ct) == 1) return true;
+        if (source == "docker-heartbeat")
+        {
+            // A clock step backwards must not consume the activation while skipping an edge.
+            command.CommandText = """
+                SELECT 1 FROM event_source_checkpoints
+                WHERE source_name=$source AND source_instance_id=$id AND updated_at > $time;
+                """;
+            if (await command.ExecuteScalarAsync(ct) != null)
+                throw new InvalidDataException("Docker observation predates its checkpoint.");
+        }
+        return false;
     }
 
     internal async Task AppendAsync(AppendRequest request, CancellationToken ct, GuardianEventCursor? guardian = null)
@@ -103,58 +115,132 @@ public sealed class EventAlertStore
             if (await ExistsAsync(connection, transaction, "SELECT 1 FROM operational_events WHERE source_event_key=$key", "$key", request.SourceEventKey, ct))
             { await transaction.CommitAsync(ct); return; }
 
-            var eventId = Guid.NewGuid();
-            var dedupeKey = request.Definition.Type + ":" + request.Definition.ResourceType + ":" + request.ResourceId.ToString("D");
-            var resourceReference = _sanitizer.ToReference(request.ResourceId.ToString("D"));
-            await ExecuteAsync(connection, transaction, """
-                INSERT INTO operational_events(event_id,source_event_key,occurred_at,type,severity,source,problem_code,correlation_id,operation_id,resource_type,resource_reference,dedupe_key,evidence,target_kind,target_resource_id,is_recovery)
-                VALUES($eventId,$sourceKey,$occurredAt,$type,$severity,$source,$problem,$correlation,$operation,$resourceType,$resourceReference,$dedupe,$evidence,$targetKind,$targetResource,$recovery);
-                """, ct, ("$eventId", eventId), ("$sourceKey", request.SourceEventKey), ("$occurredAt", Time(request.OccurredAt)),
-                ("$type", request.Definition.Type), ("$severity", (int)request.Severity), ("$source", (int)request.Definition.Source),
-                ("$problem", request.ProblemCode), ("$correlation", request.CorrelationId), ("$operation", request.OperationId),
-                ("$resourceType", request.Definition.ResourceType), ("$resourceReference", resourceReference), ("$dedupe", dedupeKey),
-                ("$evidence", request.Evidence), ("$targetKind", (int)request.Definition.TargetKind), ("$targetResource", request.ResourceId), ("$recovery", request.IsRecovery ? 1 : 0));
-
-            var alert = await ReadAlertByKeyAsync(connection, transaction, dedupeKey, ct);
-            // Preserve delayed evidence on the timeline, but never reopen or resolve a
-            // newer incident (or notify for events from before this store existed).
-            if (!EventAlertBoundary.CanProject(request.OccurredAt, _baseline, alert?.LastOccurredAt))
-            {
-                await transaction.CommitAsync(ct);
-                return;
-            }
-            if (request.IsRecovery)
-            {
-                if (alert is not null && alert.Status is OperationalAlertStatus.Open or OperationalAlertStatus.Acknowledged or OperationalAlertStatus.Suppressed)
-                {
-                    changed = await UpdateAlertAsync(connection, transaction, alert with { Status = OperationalAlertStatus.Resolved, LastEventId = eventId,
-                        LastOccurredAt = request.OccurredAt, ProblemCode = request.ProblemCode, ResolutionReason = "source-recovered",
-                        Version = alert.Version + 1 }, ct);
-                    // A verified recovery supersedes any temporary suppression. Leaving its row
-                    // behind is misleading and can make later state transitions depend on stale data.
-                    await ExecuteAsync(connection, transaction, "DELETE FROM alert_suppressions WHERE alert_id=$alert;", ct, ("$alert", alert.AlertId));
-                }
-            }
-            else if (alert is null)
-            {
-                var fresh = new AlertRow(Guid.NewGuid(), dedupeKey, request.Definition.Type, request.Severity, OperationalAlertStatus.Open,
-                    request.OccurredAt, request.OccurredAt, 1, eventId, request.ProblemCode, null, null, null,
-                    request.Definition.TargetKind, request.ResourceId, 1);
-                await InsertAlertAsync(connection, transaction, fresh, ct);
-                changed = ToChanged(fresh);
-            }
-            else
-            {
-                var status = alert.Status == OperationalAlertStatus.Resolved ? OperationalAlertStatus.Open : alert.Status;
-                var updated = alert with { Severity = Max(alert.Severity, request.Severity), Status = status, LastOccurredAt = request.OccurredAt,
-                    OccurrenceCount = checked(alert.OccurrenceCount + 1), LastEventId = eventId, ProblemCode = request.ProblemCode,
-                    ResolutionReason = null, Version = alert.Version + 1 };
-                changed = await UpdateAlertAsync(connection, transaction, updated, ct);
-            }
+            changed = await ProjectAsync(connection, transaction, request, ct);
             await transaction.CommitAsync(ct);
         }
         finally { _gate.Release(); }
         if (changed is not null && AlertChanged is { } notify) await notify(changed);
+    }
+
+    internal async Task RecordDockerAsync(Guid id, DockerServiceSample sample, TimeSpan minimumGap, CancellationToken ct)
+    {
+        const string source = "docker-heartbeat";
+        var definition = EventAlertCatalog.DockerEngineUnavailable;
+        AppendRequest Event(bool running) => new($"docker-heartbeat:{Guid.NewGuid():N}", definition, id,
+            Guid.NewGuid(), running ? "docker.engine_recovered" : definition.Type, null, definition.DefaultSeverity,
+            null, running, DateTimeOffset.UtcNow);
+
+        AlertChangedDto? changed = null;
+        await _gate.WaitAsync(ct);
+        try
+        {
+            await using var connection = await OpenAsync(ct);
+            await using var transaction = connection.BeginTransaction();
+            AppendRequest? missed = null;
+            if (sample.Running && await AdvanceDockerActivationAsync(connection, transaction, id, sample, minimumGap, ct))
+            {
+                // The activation and both edges commit together. A previously recorded
+                // stop leaves the checkpoint odd, so only recovery will be appended.
+                var outage = Event(false);
+                if (await ChangeAvailabilityAsync(connection, transaction, source, outage, ct))
+                {
+                    await ProjectAsync(connection, transaction, outage, ct);
+                    missed = outage;
+                }
+            }
+            var current = Event(sample.Running);
+            var transitioned = await ChangeAvailabilityAsync(connection, transaction, source, current, ct);
+            if (missed != null && (!transitioned || current.OccurredAt <= missed.OccurredAt))
+                throw new InvalidDataException("Inconsistent Docker observation time.");
+            if (transitioned)
+                changed = await ProjectAsync(connection, transaction, current, ct);
+            await transaction.CommitAsync(ct);
+        }
+        finally { _gate.Release(); }
+        // Clients see only the committed final state, never a transient open notification.
+        if (changed is not null && AlertChanged is { } notify) await notify(changed);
+    }
+
+    private static async Task<bool> AdvanceDockerActivationAsync(SqliteConnection db, SqliteTransaction tx, Guid id,
+        DockerServiceSample sample, TimeSpan minimumGap, CancellationToken ct)
+    {
+        var key = id.ToString("N");
+        await using var command = db.CreateCommand();
+        command.Transaction = tx;
+        command.CommandText = "SELECT scope,active_enter FROM docker_activations WHERE instance_id=$id;";
+        command.Parameters.AddWithValue("$id", key);
+        var gap = false;
+        await using (var reader = await command.ExecuteReaderAsync(ct))
+        {
+            if (await reader.ReadAsync(ct) && reader.GetString(0) == sample.Scope)
+            {
+                var previous = reader.GetInt64(1);
+                if (previous > sample.ActiveEnter) throw new InvalidDataException("Stale Docker activation.");
+                if (previous == sample.ActiveEnter) return false;
+                gap = previous > 0 && previous < sample.ActiveExit &&
+                    sample.ActiveExit <= sample.InactiveEnter && sample.InactiveExit <= sample.ActiveEnter &&
+                    sample.InactiveExit - sample.InactiveEnter >= minimumGap.Ticks / TimeSpan.TicksPerMicrosecond;
+            }
+        }
+        await ExecuteAsync(db, tx, """
+            INSERT INTO docker_activations(instance_id,scope,active_enter) VALUES($id,$scope,$active)
+            ON CONFLICT(instance_id) DO UPDATE SET scope=excluded.scope, active_enter=excluded.active_enter;
+            """, ct, ("$id", key), ("$scope", sample.Scope), ("$active", sample.ActiveEnter));
+        return gap;
+    }
+
+    private async Task<AlertChangedDto?> ProjectAsync(SqliteConnection connection, SqliteTransaction transaction,
+        AppendRequest request, CancellationToken ct)
+    {
+        AlertChangedDto? changed = null;
+        var eventId = Guid.NewGuid();
+        var dedupeKey = request.Definition.Type + ":" + request.Definition.ResourceType + ":" + request.ResourceId.ToString("D");
+        var resourceReference = _sanitizer.ToReference(request.ResourceId.ToString("D"));
+        await ExecuteAsync(connection, transaction, """
+            INSERT INTO operational_events(event_id,source_event_key,occurred_at,type,severity,source,problem_code,correlation_id,operation_id,resource_type,resource_reference,dedupe_key,evidence,target_kind,target_resource_id,is_recovery)
+            VALUES($eventId,$sourceKey,$occurredAt,$type,$severity,$source,$problem,$correlation,$operation,$resourceType,$resourceReference,$dedupe,$evidence,$targetKind,$targetResource,$recovery);
+            """, ct, ("$eventId", eventId), ("$sourceKey", request.SourceEventKey), ("$occurredAt", Time(request.OccurredAt)),
+            ("$type", request.Definition.Type), ("$severity", (int)request.Severity), ("$source", (int)request.Definition.Source),
+            ("$problem", request.ProblemCode), ("$correlation", request.CorrelationId), ("$operation", request.OperationId),
+            ("$resourceType", request.Definition.ResourceType), ("$resourceReference", resourceReference), ("$dedupe", dedupeKey),
+            ("$evidence", request.Evidence), ("$targetKind", (int)request.Definition.TargetKind), ("$targetResource", request.ResourceId), ("$recovery", request.IsRecovery ? 1 : 0));
+
+        var alert = await ReadAlertByKeyAsync(connection, transaction, dedupeKey, ct);
+        // Preserve delayed evidence on the timeline, but never reopen or resolve a
+        // newer incident (or notify for events from before this store existed).
+        if (!EventAlertBoundary.CanProject(request.OccurredAt, _baseline, alert?.LastOccurredAt))
+        {
+            return null;
+        }
+        if (request.IsRecovery)
+        {
+            if (alert is not null && alert.Status is OperationalAlertStatus.Open or OperationalAlertStatus.Acknowledged or OperationalAlertStatus.Suppressed)
+            {
+                changed = await UpdateAlertAsync(connection, transaction, alert with { Status = OperationalAlertStatus.Resolved, LastEventId = eventId,
+                    LastOccurredAt = request.OccurredAt, ProblemCode = request.ProblemCode, ResolutionReason = "source-recovered",
+                    Version = alert.Version + 1 }, ct);
+                // A verified recovery supersedes any temporary suppression. Leaving its row
+                // behind is misleading and can make later state transitions depend on stale data.
+                await ExecuteAsync(connection, transaction, "DELETE FROM alert_suppressions WHERE alert_id=$alert;", ct, ("$alert", alert.AlertId));
+            }
+        }
+        else if (alert is null)
+        {
+            var fresh = new AlertRow(Guid.NewGuid(), dedupeKey, request.Definition.Type, request.Severity, OperationalAlertStatus.Open,
+                request.OccurredAt, request.OccurredAt, 1, eventId, request.ProblemCode, null, null, null,
+                request.Definition.TargetKind, request.ResourceId, 1);
+            await InsertAlertAsync(connection, transaction, fresh, ct);
+            changed = ToChanged(fresh);
+        }
+        else
+        {
+            var status = alert.Status == OperationalAlertStatus.Resolved ? OperationalAlertStatus.Open : alert.Status;
+            var updated = alert with { Severity = Max(alert.Severity, request.Severity), Status = status, LastOccurredAt = request.OccurredAt,
+                OccurrenceCount = checked(alert.OccurrenceCount + 1), LastEventId = eventId, ProblemCode = request.ProblemCode,
+                ResolutionReason = null, Version = alert.Version + 1 };
+            changed = await UpdateAlertAsync(connection, transaction, updated, ct);
+        }
+        return changed;
     }
 
     public async Task<EventAlertPageDto<OperationalEventDto>> ListEventsAsync(int pageSize, string? cursor, string? type,
@@ -334,6 +420,7 @@ public sealed class EventAlertStore
             CREATE INDEX IF NOT EXISTS ix_operational_alerts_cursor ON operational_alerts(last_occurred_at DESC,alert_id DESC);
             CREATE TABLE IF NOT EXISTS alert_actions(action_id TEXT PRIMARY KEY,alert_id TEXT NOT NULL,kind TEXT NOT NULL,actor_reference TEXT NULL,note TEXT NULL,created_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS alert_suppressions(alert_id TEXT PRIMARY KEY,reason TEXT NOT NULL,actor_reference TEXT NOT NULL,expires_at TEXT NOT NULL,created_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS docker_activations(instance_id TEXT PRIMARY KEY,scope TEXT NOT NULL,active_enter INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS event_source_checkpoints(source_name TEXT NOT NULL,source_instance_id TEXT NOT NULL,sequence INTEGER NOT NULL,updated_at TEXT NOT NULL,PRIMARY KEY(source_name,source_instance_id));
             """; await command.ExecuteNonQueryAsync(ct);
     }
