@@ -51,6 +51,16 @@ internal static class DockerInventoryWireChecks
             var path = context.Request.Path + context.Request.QueryString;
             calls.Add(context.Request.Method + " " + path);
             if (mode == "disconnect") context.Response.Headers.Connection = "close";
+            if ((mode == "info-error" && path == "/v1.47/info") ||
+                (mode is "list-error" or "partial" or "large" && path == "/v1.47/networks"))
+            {
+                context.Response.StatusCode = mode is "partial" or "large" ? 200 : 503;
+                context.Response.ContentLength = mode == "large" ? 16 * 1024 * 1024 + 1 : 2;
+                await context.Response.WriteAsync("[");
+                await context.Response.Body.FlushAsync();
+                await Task.Delay(Timeout.Infinite, context.RequestAborted);
+                return;
+            }
             if (mode == "redirect" && path == "/v1.47/networks")
             {
                 context.Response.Redirect("/unexpected");
@@ -142,6 +152,32 @@ internal static class DockerInventoryWireChecks
             using var reader = new LocalDockerInventoryReader(grant.Endpoint, Connect);
             return await reader.CheckInventoryAsync(default);
         }
+        foreach (var scenario in new[] { "list-error", "info-error", "large" })
+        {
+            try
+            {
+                var result = await Probe(scenario);
+                throw new Exception($"Unexpected availability result {result} for {scenario} headers with a stalled body.");
+            }
+            catch (DockerReadException e) when (e.ProblemCode ==
+                (scenario == "large" ? "docker.connection_failed" : "docker.read_failed")) { }
+        }
+        mode = "partial";
+        using (var cancelled = new CancellationTokenSource(TimeSpan.FromSeconds(2)))
+        using (var reader = new LocalDockerInventoryReader(grant.Endpoint, Connect))
+        {
+            try
+            {
+                await reader.CheckInventoryAsync(cancelled.Token);
+                throw new Exception("Cancelled response changed availability.");
+            }
+            catch (OperationCanceledException) when (cancelled.IsCancellationRequested) { }
+        }
+        Console.WriteLine("PASS Docker error headers, oversized declarations and cancellation cannot establish a timeout.");
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        TestAssert.Assert(await Probe("partial").WaitAsync(TimeSpan.FromSeconds(30)) == false &&
+            elapsed.Elapsed >= TimeSpan.FromSeconds(14), "A stalled HTTP 200 body escaped the read deadline.");
+        Console.WriteLine("PASS Docker HTTP 200 stalled body reached the inventory timeout.");
         before = connections;
         TestAssert.Assert(await Probe("ok") == true && connections == before + 1 &&
             calls.SequenceEqual(["GET /v1.47/info", "GET /v1.47/containers/json?all=1", "GET /v1.47/images/json?all=1",

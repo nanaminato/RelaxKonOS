@@ -201,9 +201,15 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
         if (Volatile.Read(ref disconnected) != 0) throw new IOException();
         try
         {
-            using var response = await http.GetAsync(path, ct);
+            // A rejected request is inconclusive even if the error body never finishes.
+            // ResponseHeadersRead requires our own shared deadline and buffer limit for a 200 body.
+            using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            budget.CancelAfter(http.Timeout);
+            using var response = await http.GetAsync(path, HttpCompletionOption.ResponseHeadersRead, budget.Token);
+            ct.ThrowIfCancellationRequested();
             if (response.StatusCode != HttpStatusCode.OK) throw new DockerReadException("docker.read_failed");
-            return JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct),
+            await response.Content.LoadIntoBufferAsync(http.MaxResponseContentBufferSize, budget.Token);
+            return JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(budget.Token),
                 new JsonDocumentOptions { MaxDepth = 48, AllowDuplicateProperties = false });
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
