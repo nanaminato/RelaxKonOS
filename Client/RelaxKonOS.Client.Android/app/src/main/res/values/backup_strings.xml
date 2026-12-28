@@ -20,8 +20,8 @@
     <string name="backup_recovery_unavailable">Backup records could not be read.</string>
     <string name="descriptor_export">Back up definition</string>
     <string name="descriptor_restore">Restore definition</string>
-    <string name="descriptor_confirm">Reconnect %1$s to its original container? Only the deployment record will be restored. The server verifies the file and container. Data and secrets are excluded.</string>
+    <string name="descriptor_confirm">Reconnect application %1$s to its original container? The server checks the encrypted definition, original container and mounted volumes. Only deployment records will be restored.</string>
     <string name="descriptor_exists">Application %1$s is already registered.</string>
-    <string name="descriptor_saved">Encrypted deployment definition saved.</string>
-    <string name="descriptor_error">Check the file, recovery key and original container. Refresh the list to verify the result.</string>
+    <string name="descriptor_saved">Encrypted deployment definition saved. Back up volume data separately.</string>
+    <string name="descriptor_error">Check the file, recovery key and original container. Make sure no other container uses its volumes, then refresh the list.</string>
 </resources>

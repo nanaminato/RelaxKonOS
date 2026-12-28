@@ -20,8 +20,8 @@
     <string name="backup_recovery_unavailable">バックアップ記録を読み取れませんでした。</string>
     <string name="descriptor_export">定義を保存</string>
     <string name="descriptor_restore">定義を復元</string>
-    <string name="descriptor_confirm">アプリ %1$s を元のコンテナに再接続しますか？サーバーでファイルとコンテナを検証し、登録情報のみを復元します。データと認証情報は含まれません。</string>
+    <string name="descriptor_confirm">アプリ %1$s を元のコンテナに再接続しますか？サーバーで暗号化した定義、元のコンテナ、マウント済みのボリュームを確認し、登録情報のみを復元します。</string>
     <string name="descriptor_exists">アプリ %1$s は登録済みです。</string>
-    <string name="descriptor_saved">暗号化した定義を保存しました。</string>
-    <string name="descriptor_error">ファイル、復元キーと元のコンテナを確認し、一覧を更新してください。</string>
+    <string name="descriptor_saved">暗号化した定義を保存しました。ボリュームのデータは別途バックアップしてください。</string>
+    <string name="descriptor_error">定義ファイル、復元キー、元のコンテナを確認してください。ほかのコンテナがボリュームを使用していないことを確認し、一覧を更新してください。</string>
 </resources>
