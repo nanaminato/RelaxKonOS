@@ -101,6 +101,7 @@ internal static partial class NginxWindowsPublication
         catch (Exception e) when (!ct.IsCancellationRequested && (NginxNativeInventory.Unavailable(e) || e is JsonException))
         { return Finish(Outcome(Conflict)); }
 
+        using var materials = TlsFiles.Pin(plan.Grant, ct);
         using var live = plan.Grant.Master == null ? null : new Live(plan.Grant, plan.Change.Checks, ct);
         if (live != null && (live.Generation != plan.Worker || !await live.VerifyAsync(true, ct)))
             return Finish(Outcome(Conflict));

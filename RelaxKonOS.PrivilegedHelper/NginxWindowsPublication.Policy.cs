@@ -13,7 +13,7 @@ internal static partial class NginxWindowsPublication
 {
     private sealed record Grant(string Stamp, string Binary, NginxStaticSitePolicy Policy,
         NginxStaticSitePolicy.Selection Offer, NginxFileImage Original,
-        uint? Master, NginxStaticSitePolicy.Probes? Probes);
+        uint? Master, NginxStaticSitePolicy.Probes? Probes, string? TlsDirectory, string? TlsStamp);
     private sealed record Plan(Grant Grant, NginxPlannedChange Change, NginxDirectorySource Source,
         string? Worker);
     private static string Hash(ReadOnlySpan<byte> bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
@@ -48,7 +48,6 @@ internal static partial class NginxWindowsPublication
             original.Identity != graph.FileIdentities.Single() ||
             !original.Bytes.AsSpan().SequenceEqual(graph.Nodes[0].Origin.Syntax.Source.Span))
             throw new InvalidOperationException();
-        var offer = policy.Inspect(original.Bytes, ct);
         using var binary = File.OpenRead(definition.Executable);
         if (binary.Length is <= 0 or > 64 * 1024 * 1024 ||
             Convert.ToHexStringLower(await SHA256.HashDataAsync(binary, ct)) != policy.ExecutableSha256)
@@ -74,7 +73,12 @@ internal static partial class NginxWindowsPublication
             probes = NginxStaticSitePolicy.ReadProbes(consent.Bytes.Span);
             stamp = Hash(JsonSerializer.SerializeToUtf8Bytes(new { stamp, consent.PathStamp, Reload = Hash(consent.Bytes.Span) }));
         }
-        return new(stamp, definition.Executable, policy, offer, original, candidate.IndependentMaster, probes);
+        var tlsDirectory = probes?.Tls == null ? null : Path.Combine(root, "conf", "tls").Replace('\\', '/');
+        var offer = policy.Inspect(original.Bytes, ct, tlsDirectory);
+        using var tls = probes?.Tls is { } leaves ? TlsFiles.OpenPairSet(tlsDirectory!, leaves, policy, offer, ct) : null;
+        if (tls != null) stamp = Hash(JsonSerializer.SerializeToUtf8Bytes(new { stamp, tls.Stamp }));
+        return new(stamp, definition.Executable, policy, offer, original, candidate.IndependentMaster, probes,
+            tlsDirectory, tls?.Stamp);
     }
 
     internal static async Task<WebServerSiteObservation> OfferAsync(NginxNativeInventory.WindowsCandidate candidate,
@@ -131,11 +135,14 @@ internal static partial class NginxWindowsPublication
         var generation = live?.Generation;
         if (live != null && !await live.VerifyAsync(true, ct)) throw new InvalidOperationException();
         var permission = new NginxEditGrant(grant.Stamp + generation, coverage, live != null, checks,
-            new Dictionary<string, NginxDirectoryBinding>(), _ => false, _ => false);
+            new Dictionary<string, NginxDirectoryBinding>(), _ => false, _ => false)
+        {
+            VerifiedTlsRevision = grant.TlsStamp != null ? graph.Revision : null
+        };
         var plan = await new NginxPlanBuilder(writer, TimeProvider.System,
             HMACSHA256.HashData(key, "nginx.site.review.v1"u8))
             .PlanAsync(instance, configs, permission, intent, command.ReviewId, ct);
-        grant.Policy.Inspect(plan.Patch.Candidate, ct);
+        grant.Policy.Inspect(plan.Patch.Candidate, ct, grant.TlsDirectory);
         return new(grant, plan, configs, generation);
     }
 }

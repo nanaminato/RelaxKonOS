@@ -45,7 +45,7 @@ internal static partial class NginxNativeChecks
             catch (InvalidDataException) { continue; }
             throw new Exception("Ambiguous administrator policy accepted.");
         }
-        var probes = new NginxStaticSitePolicy.Probes(new string('a', 64), new string('b', 64));
+        var probes = new NginxStaticSitePolicy.Probes(new string('a', 64), new string('b', 64), null);
         var grant = NginxStaticSitePolicy.ReadProbes(JsonSerializer.SerializeToUtf8Bytes(probes));
         foreach (var movePort in new[] { true, false })
         {
@@ -64,6 +64,45 @@ internal static partial class NginxNativeChecks
             catch (InvalidDataException) { continue; }
             throw new Exception("Invalid or indistinguishable route markers accepted.");
         }
+        const string directory = "C:/nginx/conf/tls";
+        var tls = config.Replace("8123;", "8123 ssl;").Replace("8124;", "8124 ssl;");
+        foreach (var slot in new[] { "fallback", "site" })
+            tls = tls.Replace($"root {slot};", $"root {slot}; ssl_certificate {directory}/{slot}.pem; " +
+                $"ssl_certificate_key {directory}/{slot}.key;");
+        var secured = policy.Inspect(Encoding.UTF8.GetBytes(tls), default, directory);
+        var leaves = new NginxStaticSitePolicy.Leaves(new string('c', 64), new string('d', 64));
+        var consent = NginxStaticSitePolicy.ReadProbes(JsonSerializer.SerializeToUtf8Bytes(probes with { Tls = leaves }));
+        foreach (var move in new[] { true, false })
+        {
+            var checks = consent.Checks(policy, secured, move);
+            TestAssert.Assert(checks.Length == 6 && checks.All(c =>
+                c.Before.CertificateHash == (c.Before.BodyHash == probes.SiteSha256 ? leaves.SiteSha256 : leaves.ControlSha256) &&
+                c.After.CertificateHash == (c.After.BodyHash == probes.SiteSha256 ? leaves.SiteSha256 : leaves.ControlSha256)),
+                "An SNI check lost the leaf for its route.");
+        }
+        foreach (var invalid in new[] { config, tls.Replace("8124 ssl", "8124"),
+            tls.Replace("root site;", "root CoNf;"), tls.Replace("site.key", "fallback.key"), tls.Replace("site.pem", "../site.pem"),
+            tls.Replace("ssl_certificate_key", "ssl_password_file"), tls.Replace("ssl;", "ssl http2;"),
+            tls.Replace("root site;", $"root site; ssl_certificate {directory}/site.pem;") })
+        {
+            try { parsed.Inspect(Encoding.UTF8.GetBytes(invalid), default, directory); }
+            catch (InvalidDataException) { continue; }
+            throw new Exception("Unbound TLS input accepted.");
+        }
+        foreach (var invalid in new[] { leaves with { SiteSha256 = "" }, leaves with { ControlSha256 = new string('A', 64) } })
+        {
+            try { NginxStaticSitePolicy.ReadProbes(JsonSerializer.SerializeToUtf8Bytes(probes with { Tls = invalid })); }
+            catch (InvalidDataException) { continue; }
+            throw new Exception("Invalid leaf pin accepted.");
+        }
+        TestAssert.Assert(RejectAbsentMode(), "Reload policy with no explicit protocol accepted.");
+        bool RejectAbsentMode()
+        {
+            try { NginxStaticSitePolicy.ReadProbes(JsonSerializer.SerializeToUtf8Bytes(new { probes.SiteSha256, probes.ControlSha256 })); }
+            catch (JsonException) { return true; }
+            return false;
+        }
+        Console.WriteLine("PASS Windows Nginx TLS directive boundary and pinned six-route SNI matrix.");
         Console.WriteLine("PASS static Nginx site policy and isolated validation input boundary.");
     }
 }

@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using RelaxKonOS.Server.WebServer.Native;
+using RelaxKonOS.PrivilegedHelper;
 
 internal static partial class NginxNativeChecks
 {
@@ -32,6 +33,26 @@ internal static partial class NginxNativeChecks
         request.CertificateExtensions.Add(san.Build());
         using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow.AddHours(1));
         var fingerprint = Convert.ToHexStringLower(certificate.GetCertHash(HashAlgorithmName.SHA256));
+        var chain = Encoding.ASCII.GetBytes(certificate.ExportCertificatePem());
+        var privateKey = Encoding.ASCII.GetBytes(key.ExportPkcs8PrivateKeyPem());
+        try
+        {
+            NginxTlsMaterial.Verify(chain, privateKey, fingerprint, [host, control]);
+            void Denied(byte[] pem, string pin, params string[] hosts)
+            {
+                try { NginxTlsMaterial.Verify(pem, privateKey, pin, hosts); }
+                catch (UnauthorizedAccessException) { return; }
+                throw new Exception("Unverified Nginx certificate pair accepted.");
+            }
+            Denied(chain, fingerprint, host, "other.invalid");
+            Denied(chain, new string('0', 64), host);
+            Denied([.. chain, (byte)'!'], fingerprint, host);
+            using var expired = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-2), DateTimeOffset.UtcNow.AddDays(-1));
+            Denied(Encoding.ASCII.GetBytes(expired.ExportCertificatePem()),
+                Convert.ToHexStringLower(expired.GetCertHash(HashAlgorithmName.SHA256)), host);
+            Console.WriteLine("PASS native Nginx PEM, key, SAN, validity and leaf digest checks.");
+        }
+        finally { CryptographicOperations.ZeroMemory(privateKey); }
         var names = new ConcurrentDictionary<string, string>();
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();

@@ -77,6 +77,7 @@ internal static partial class NginxWindowsPublication
             if (configuration.ToPipeConfiguration().WindowsRuntimes is not { NativeNginxPublication: true } runtimes) return 78;
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
             var grant = await CurrentAsync(runtimes, pending, original, timeout.Token, replacement);
+            using var materials = TlsFiles.Pin(grant, timeout.Token);
             if (!await ValidateAsync(grant, grant.Original.Bytes, timeout.Token)) return 78;
             // Hold both process handles through the last identity and document check.
             using var live = grant.Probes is { } probes

@@ -14,6 +14,12 @@ internal static partial class NginxWindowsPublication
 
     private static void VerifyPrivate(string path, bool directory)
     {
+        RequirePrivateAcl(path, directory);
+        if (!directory) _ = new NginxDirectorySource([Recovery]).Identify(path);
+    }
+
+    private static void RequirePrivateAcl(string path, bool directory)
+    {
         WindowsModuleHostSecurity.RequireProtected(path);
         FileSystemSecurity acl = directory ? new DirectoryInfo(path).GetAccessControl() : new FileInfo(path).GetAccessControl();
         var descriptor = new RawSecurityDescriptor(acl.GetSecurityDescriptorBinaryForm(), 0);
@@ -23,7 +29,6 @@ internal static partial class NginxWindowsPublication
             if (rule.AccessControlType == AccessControlType.Allow &&
                 rule.IdentityReference.Value is not ("S-1-5-18" or "S-1-5-32-544"))
                 throw new UnauthorizedAccessException();
-        if (!directory) _ = new NginxDirectorySource([Recovery]).Identify(path);
     }
 
     private static ProtectedHostJournal Journal(bool create)
@@ -57,7 +62,8 @@ internal static partial class NginxWindowsPublication
     private static async Task<bool> RunPinnedAsync(Grant grant, ReadOnlyMemory<byte> bytes,
         Func<bool>? beforeSignal, CancellationToken ct)
     {
-        grant.Policy.Inspect(bytes, ct);
+        grant.Policy.Inspect(bytes, ct, grant.TlsDirectory);
+        using var materials = TlsFiles.Pin(grant, ct);
         VerifyPrivate(Recovery, true);
         var prefix = Path.Combine(Recovery, "validate-" + Guid.NewGuid().ToString("N"));
         var acl = WindowsModuleHostSecurity.DirectoryAcl(null, 0);

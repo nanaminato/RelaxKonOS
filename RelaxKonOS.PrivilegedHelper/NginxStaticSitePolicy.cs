@@ -4,12 +4,12 @@ using RelaxKonOS.Server.WebServer.Native;
 
 namespace RelaxKonOS.PrivilegedHelper;
 
-// Only a closed, standalone HTTP configuration may be passed to the elevated validator.
+// Only a closed, standalone HTTP or pinned HTTPS configuration may be passed to the elevated validator.
 // The first server owns the fallback on both loopback sockets. Only the second is editable.
 internal sealed record NginxStaticSitePolicy(string First, string Second, string DefaultHost, int Port, int? AlternatePort,
     string ExecutableSha256)
 {
-    internal sealed record Selection(string Name, int Port, string NextName, int? NextPort);
+    internal sealed record Selection(string Name, int Port, string NextName, int? NextPort, string ControlRoot, string SiteRoot);
 
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -32,15 +32,16 @@ internal sealed record NginxStaticSitePolicy(string First, string Second, string
     }
 
     // A separate admin-owned grant is required to probe and reload a live process.
-    internal sealed record Probes(string ControlSha256, string SiteSha256)
+    internal sealed record Leaves(string ControlSha256, string SiteSha256);
+    internal sealed record Probes(string ControlSha256, string SiteSha256, Leaves? Tls)
     {
         internal NginxRouteCheck[] Checks(NginxStaticSitePolicy policy, Selection current, bool movePort)
         {
             if (movePort && current.NextPort == null) throw new InvalidDataException();
             var nextName = movePort ? current.Name : current.NextName;
             var nextPort = movePort ? current.NextPort!.Value : current.Port;
-            var control = new NginxRouteMarker(200, ControlSha256, null);
-            var site = new NginxRouteMarker(200, SiteSha256, null);
+            var control = new NginxRouteMarker(200, ControlSha256, Tls?.ControlSha256);
+            var site = new NginxRouteMarker(200, SiteSha256, Tls?.SiteSha256);
             int[] ports = policy.AlternatePort is int second ? [policy.Port, second] : [policy.Port];
             var checks = (from port in ports
                           from host in new[] { policy.DefaultHost, policy.First, policy.Second }
@@ -57,12 +58,13 @@ internal sealed record NginxStaticSitePolicy(string First, string Second, string
     {
         var probes = JsonSerializer.Deserialize<Probes>(data, Json) ?? throw new InvalidDataException();
         static bool Valid(string? digest) => digest is { Length: 64 } && digest.All(char.IsAsciiHexDigitLower);
-        if (!Valid(probes.SiteSha256) || !Valid(probes.ControlSha256) || probes.SiteSha256 == probes.ControlSha256)
+        if (!Valid(probes.SiteSha256) || !Valid(probes.ControlSha256) || probes.SiteSha256 == probes.ControlSha256 ||
+            probes.Tls is { } tls && (!Valid(tls.ControlSha256) || !Valid(tls.SiteSha256)))
             throw new InvalidDataException();
         return probes;
     }
 
-    internal Selection Inspect(ReadOnlyMemory<byte> entry, CancellationToken ct)
+    internal Selection Inspect(ReadOnlyMemory<byte> entry, CancellationToken ct, string? tlsDirectory = null)
     {
         var syntax = NginxSyntax.Parse(entry, ct);
         static bool Simple(NginxWord word) => word.IsLiteral && !word.Quoted;
@@ -74,27 +76,36 @@ internal sealed record NginxStaticSitePolicy(string First, string Second, string
             throw new InvalidDataException();
 
         static string Socket(int port) => "127.0.0.1:" + port.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        static (string Name, string[] Listeners) Site(NginxDirective site)
+        (string Name, string[] Listeners, string Root) Site(NginxDirective site, string slot)
         {
             if (site.Name.Value != "server" || !Simple(site.Name) || site.Arguments.Count != 0 ||
                 site.Block is not { } fields || fields.Any(f => !Simple(f.Name) || f.Block != null ||
-                    f.Arguments.Count != 1 || !Simple(f.Arguments[0]) ||
-                    f.Name.Value is not ("listen" or "server_name" or "root")))
+                    f.Arguments.Any(a => !Simple(a)) ||
+                    (f.Name.Value == "listen" && tlsDirectory != null
+                        ? f.Arguments is not [_, { Value: "ssl" }] : f.Arguments.Count != 1) ||
+                    f.Name.Value is not ("listen" or "server_name" or "root") &&
+                    (tlsDirectory == null || f.Name.Value is not ("ssl_certificate" or "ssl_certificate_key"))))
                 throw new InvalidDataException();
             string[] Values(string name) => fields.Where(f => f.Name.Value == name).Select(f => f.Arguments[0].Value).ToArray();
             if (Values("root") is not [var root] || root.Length is 0 or > 64 ||
                 !root.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') ||
                 Values("server_name") is not [var name]) throw new InvalidDataException();
-            return (name, Values("listen"));
+            if (tlsDirectory != null && (root.Equals("conf", StringComparison.OrdinalIgnoreCase) ||
+                Values("ssl_certificate") is not [var chain] ||
+                Values("ssl_certificate_key") is not [var key] ||
+                chain != $"{tlsDirectory}/{slot}.pem" || key != $"{tlsDirectory}/{slot}.key"))
+                throw new InvalidDataException();
+            return (name, Values("listen"), root);
         }
 
-        var fallback = Site(control);
-        var selected = Site(target);
+        var fallback = Site(control, "fallback");
+        var selected = Site(target, "site");
         var sockets = AlternatePort is { } second ? new[] { Socket(Port), Socket(second) } : [Socket(Port)];
         if (fallback.Name != DefaultHost || !fallback.Listeners.Order().SequenceEqual(sockets.Order()) ||
             selected.Listeners is not [var socket] || !sockets.Contains(socket) ||
             selected.Name != First && selected.Name != Second) throw new InvalidDataException();
         return new(selected.Name, socket == Socket(Port) ? Port : AlternatePort!.Value,
-            selected.Name == First ? Second : First, socket == Socket(Port) ? AlternatePort : Port);
+            selected.Name == First ? Second : First, socket == Socket(Port) ? AlternatePort : Port,
+            fallback.Root, selected.Root);
     }
 }

@@ -60,7 +60,13 @@ http {
 
 直接启动的独立实例可单独授权域名和端口重载。沿用上方的受保护目录、二进制摘要、启动参数、发布策略、单文件静态配置和回执目录。不允许存在同名 SCM 服务，且必须能从受保护的 PID 文件核对唯一主进程。Nginx 只允许一个工作进程。Helper 检查进程创建时间、父子关系、程序路径和每个回环监听端口的实际归属。有其他无法核对的 Nginx 进程或监听者时拒绝变更。
 
-管理员在默认站点和目标站点的根目录各放置一个不同的、无敏感内容的 `relaxkonos-probe` 静态文件。在同一个受保护的 conf 目录另建 `relaxkonos-reload.json`，仅填写 `ControlSha256` 和 `SiteSha256` 两个字符串，分别为默认与目标站点响应正文的 64 位小写十六进制 SHA-256。两个摘要必须不同。域名使用小写。移除此授权文件会撤下在线编辑入口。仅在没有未决变更时调整策略和探测文件。
+管理员在默认站点和目标站点的根目录各放置一个不同的、无敏感内容的 `relaxkonos-probe` 静态文件。在同一个受保护的 conf 目录另建 `relaxkonos-reload.json`，必填 `ControlSha256`、`SiteSha256` 和 `Tls`。前两项分别为默认与目标站点响应正文的 64 位小写十六进制 SHA-256。两个摘要必须不同。域名使用小写。移除此授权文件会撤下在线编辑入口。仅在没有未决变更时调整策略和探测文件。
+
+323 版变更了这份本机授权。升级前请先用原版本核清未决操作，再更新授权。HTTP 写明 `"Tls": null`，漏填时不允许发布。HTTPS 的 `Tls` 对象包含必填字符串 `ControlSha256` 和 `SiteSha256`，分别是默认和目标叶证书 DER 的 SHA-256，小写 64 位十六进制。外层两个摘要仍绑定正文。
+
+- HTTPS 限在线独立进程。两个站点的每个 listen 均使用 `127.0.0.1:端口 ssl`，每站显式配置一对证书及私钥。以 `C:/nginx` 为安装前缀，默认站使用 `ssl_certificate C:/nginx/conf/tls/fallback.pem;` 和 `ssl_certificate_key C:/nginx/conf/tls/fallback.key;`，目标站使用同目录的 `site.pem` 与 `site.key`。路径必须与前缀一致，使用正斜杠、无引号的绝对路径。禁止混合监听、变量、继承和额外证书指令。两个站点的根目录必须是前缀下实际存在且受保护的目录，不能使用 conf、链接或别名。
+- tls 目录须关闭 ACL 继承，目录与文件只允许 SYSTEM 和本机 Administrators 访问，禁止链接。证书链使用 PEM，最多 16 张、总计不超过 1 MiB。未加密的 PEM 私钥只含一项且不超过 16 KiB。叶证书须与私钥配对且在有效期内，不能是 CA，若有增强密钥用法须允许服务器认证。默认站 SAN 覆盖三个域名，目标站 SAN 覆盖两个可切换域名。
+- 评审绑定两对文件的身份、内容和本机授权。提交期间保持文件及路径句柄，验证前缀不复制私钥。每次 HTTPS 探测使用指定 SNI、新握手和授权的叶证书指纹，另核对主机名、有效期及正文。本路径不执行证书切换。私钥、证书路径及原始配置不进入普通站点响应。
 
 评审时要求每个批准的端口对三个 Host 的 `/relaxkonos-probe` 均返回 HTTP 200 和预期摘要。评审绑定工作进程代次和授权文件。提交时重新核对后写入。Helper 从私有前缀使用固定摘要的程序和已核实的主进程号发送重载信号。只有旧工作进程退出、同一主进程产生唯一新工作进程、监听归属和所有路由响应均通过复核才登记 `Verified`。重载已确认但流量不符时，在候选文件仍匹配的情况下恢复原字节，再重载并验证原路由。恢复成功时返回 `Restored`，其中 `probePassed` 表示候选配置的探测结果。候选响应不符时该值为 false。
 
@@ -70,7 +76,7 @@ http {
 
 314 版在加密的待核查快照中记录原独立主进程号。升级前须用原版本处理完 Windows 原生站点的所有未决操作。当前版本不解析旧快照。
 
-[311 版在线实测](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-live-311)覆盖域名、端口、进程换代和中断核查。[312 版](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-rollback-312)验证了候选响应错误时回滚及原路由恢复。[第 313 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-live-purge-313)在在线变更未结案时清空并重装平台，独立进程与路由在清空和重装后均保持不变。[314 版](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-master-314)实测原主进程退出后，管理员按新主进程号核对候选。[第 316 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-master-316)复验人工恢复原配置和保留候选两种结果。已有最终回执时，相同操作号与结论只返回历史结果，不能用于证明当前进程状态。此路径未覆盖 TLS、外部监听、受管实例或多工作进程。
+[311 版在线实测](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-live-311)覆盖域名、端口、进程换代和中断核查。[312 版](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-rollback-312)验证了候选响应错误时回滚及原路由恢复。[第 313 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-live-purge-313)在在线变更未结案时清空并重装平台，独立进程与路由在清空和重装后均保持不变。[314 版](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-master-314)实测原主进程退出后，管理员按新主进程号核对候选。[第 316 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-master-316)复验人工恢复原配置和保留候选两种结果。已有最终回执时，相同操作号与结论只返回历史结果，不能用于证明当前进程状态。上述轮次未覆盖 TLS、外部监听、受管实例或多工作进程。
 
 [平台清空重装复验](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-retention-302)确认外部日志和配置随主机保留。重装不会解除未决写入的阻塞。新平台身份不能读取原操作的回执，须由本机管理员用新安装的 Helper 核对现有配置，再重新发现站点并提交新评审。
 

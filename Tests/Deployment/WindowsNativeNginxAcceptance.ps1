@@ -52,6 +52,65 @@ http {
     server { listen 127.0.0.1:18280; server_name first.example.test; root site; }
 }
 '@
+    $tlsMode = $Online -and $ExerciseNativeNginxTls
+    $tlsDir = "$homePath\conf\tls"
+    $leaves = $null
+    if ($tlsMode) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Net;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+
+public static class NginxTlsFixture
+{
+    public static void Check(string host, int port, string expected, string hash)
+    {
+        using var socket = new TcpClient { ReceiveTimeout = 4000, SendTimeout = 4000 };
+        socket.Connect(IPAddress.Loopback, port);
+        using var stream = new SslStream(socket.GetStream(), false, (_, cert, chain, errors) =>
+            cert != null && (errors & ~SslPolicyErrors.RemoteCertificateChainErrors) == 0 &&
+            cert.GetCertHashString(HashAlgorithmName.SHA256).Equals(hash, StringComparison.OrdinalIgnoreCase));
+        stream.AuthenticateAsClient(new SslClientAuthenticationOptions
+        {
+            TargetHost = host, AllowTlsResume = false,
+            CertificateChainPolicy = new X509ChainPolicy { DisableCertificateDownloads = true,
+                RevocationMode = X509RevocationMode.NoCheck }
+        });
+        stream.Write(Encoding.ASCII.GetBytes("GET /relaxkonos-probe HTTP/1.0\r\nHost: " + host + "\r\nConnection: close\r\n\r\n"));
+        using var reader = new StreamReader(stream, Encoding.ASCII);
+        var response = reader.ReadToEnd().Split(new[] { "\r\n\r\n" }, 2, StringSplitOptions.None);
+        if (response.Length != 2 || !response[0].StartsWith("HTTP/1.1 200 ") && !response[0].StartsWith("HTTP/1.0 200 ") ||
+            response[1] != expected) throw new InvalidDataException();
+    }
+}
+'@
+        $original = $original -replace '(127\.0\.0\.1:1828[01]);', '$1 ssl;'
+        foreach ($slot in 'fallback','site') {
+            $original = $original.Replace("root $slot;", "root $slot; ssl_certificate C:/nginx/conf/tls/$slot.pem; ssl_certificate_key C:/nginx/conf/tls/$slot.key;")
+        }
+    }
+    function New-FixtureLeaf([string]$Slot) {
+        $key = [Security.Cryptography.RSA]::Create(2048)
+        try {
+            $csr = [Security.Cryptography.X509Certificates.CertificateRequest]::new("CN=$Slot",$key,
+                [Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)
+            $san = [Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder]::new()
+            foreach ($name in $rules.First,$rules.Second,$rules.DefaultHost) { $san.AddDnsName($name) }
+            $csr.CertificateExtensions.Add($san.Build())
+            $now = [DateTimeOffset]::UtcNow
+            $leaf = $csr.CreateSelfSigned($now.AddMinutes(-5),$now.AddDays(1))
+            try {
+                [IO.File]::WriteAllText("$tlsDir\$Slot.pem",$leaf.ExportCertificatePem())
+                [IO.File]::WriteAllText("$tlsDir\$Slot.key",$key.ExportPkcs8PrivateKeyPem())
+                return $leaf.GetCertHashString([Security.Cryptography.HashAlgorithmName]::SHA256).ToLowerInvariant()
+            } finally { $leaf.Dispose() }
+        } finally { $key.Dispose() }
+    }
     function Read-Offer([bool]$Allowed) {
         $projection = Invoke-FixtureRequest $endpoint
         $row = $projection.items[1]
@@ -75,6 +134,11 @@ http {
         foreach ($address in $rules.First,$rules.Second,$rules.DefaultHost) {
             foreach ($listen in $rules.Port,$rules.AlternatePort) {
                 $body = if ($address -eq $ActiveHost -and $listen -eq $ActivePort) { 'site' } else { 'fallback' }
+                if ($tlsMode) {
+                    $hash = if ($body -eq 'site') { $leaves.SiteSha256 } else { $leaves.ControlSha256 }
+                    [NginxTlsFixture]::Check($address,$listen,$body,$hash)
+                    continue
+                }
                 $response = Invoke-WebRequest -NoProxy -TimeoutSec 3 -MaximumRedirection 0 -Uri "http://127.0.0.1:$listen/relaxkonos-probe" -Headers @{Host=$address}
                 if ([Text.Encoding]::ASCII.GetString($response.RawContentStream.ToArray()) -cne $body) { throw 'Unexpected live binding.' }
             }
@@ -167,6 +231,7 @@ http {
         $files = @($config,$exe,$policy,$marker,$key)
         if ($Online) {
             $files += @($reloadPolicy,$pidFile,"$homePath\site\relaxkonos-probe","$homePath\fallback\relaxkonos-probe")
+            if ($tlsMode) { $files += @(Get-ChildItem -LiteralPath $tlsDir -File | Select-Object -ExpandProperty FullName) }
             $workerPid = Get-DirectWorker
             $workerTime = (Get-Process -Id $workerPid).StartTime
         }
@@ -381,6 +446,11 @@ http {
     $journal = New-Item -Path $recovery -ItemType Directory
     try {
         Set-Acl -LiteralPath $recovery -AclObject $acl
+        if ($tlsMode) {
+            $null = New-Item -ItemType Directory -Path $tlsDir
+            Set-Acl -LiteralPath $tlsDir -AclObject $acl
+            $leaves = @{ ControlSha256=(New-FixtureLeaf 'fallback'); SiteSha256=(New-FixtureLeaf 'site') }
+        }
         [IO.File]::WriteAllText($config, $original)
         $rights = (Get-Acl -LiteralPath $config).Sddl
         if ($Online) {
@@ -406,9 +476,42 @@ http {
         [IO.File]::WriteAllText($policy, ($rules | ConvertTo-Json -Compress))
         if ($Online) {
             $null = Read-Offer $false
-            $markers = @{ ControlSha256=(Get-FileHash "$homePath\fallback\relaxkonos-probe").Hash.ToLowerInvariant()
+            $markers = @{ Tls=$leaves; ControlSha256=(Get-FileHash "$homePath\fallback\relaxkonos-probe").Hash.ToLowerInvariant()
                           SiteSha256=(Get-FileHash "$homePath\site\relaxkonos-probe").Hash.ToLowerInvariant() }
             [IO.File]::WriteAllText($reloadPolicy, ($markers | ConvertTo-Json -Compress))
+        }
+        if ($tlsMode) {
+            $saved = $markers.Tls.SiteSha256
+            try {
+                $markers.Tls.SiteSha256 = 'a' * 64
+                [IO.File]::WriteAllText($reloadPolicy, ($markers | ConvertTo-Json -Compress))
+                $null = Read-Offer $false
+            } finally {
+                $markers.Tls.SiteSha256 = $saved
+                [IO.File]::WriteAllText($reloadPolicy, ($markers | ConvertTo-Json -Compress))
+            }
+            $keyFile = "$tlsDir\site.key"
+            $keyAcl = Get-Acl -LiteralPath $keyFile
+            $broad = Get-Acl -LiteralPath $keyFile
+            $broad.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+                [Security.Principal.SecurityIdentifier]::new('S-1-5-32-545'),'ReadAttributes','Allow'))
+            try {
+                Set-Acl -LiteralPath $keyFile -AclObject $broad
+                $null = Read-Offer $false
+            } finally { Set-Acl -LiteralPath $keyFile -AclObject $keyAcl }
+            $review = New-Review $rules.Second
+            [IO.File]::Move($keyFile,"$keyFile.saved")
+            try {
+                [IO.File]::Copy("$tlsDir\fallback.key",$keyFile)
+                $null = Read-Offer $false
+            } finally {
+                [IO.File]::Copy("$keyFile.saved",$keyFile,$true)
+            }
+            Invoke-FixtureRequest $endpoint $review 409
+            [IO.File]::Delete("$keyFile.saved")
+            if ([IO.File]::ReadAllText($config) -cne $original) { throw 'Unexpected TLS write.' }
+            Assert-LiveRoutes $rules.First $rules.Port
+            Write-Output 'PASS TLS wrong pin, excessive key access and mismatched key denied, identical key replacement invalidated review'
         }
         $stale = New-Review $rules.Second
         if (!$ExerciseManagement) {
@@ -439,7 +542,8 @@ http {
         Write-Output 'PASS no-policy read-only, stale config conflict and changed binary pin denied'
         $renamed = $original.Replace($rules.First,$rules.Second)
         if ($Online) {
-            $move = $renamed.Replace("18280; server_name $($rules.Second)", "18281; server_name $($rules.Second)")
+            $option = if ($tlsMode) { ' ssl' } else { '' }
+            $move = $renamed.Replace("18280$option; server_name $($rules.Second)", "18281$option; server_name $($rules.Second)")
             $staleWorker = New-Review $rules.Second
             $prior = Get-DirectWorker
             & $exe @arguments -s reload
@@ -469,6 +573,7 @@ http {
             }
             Confirm-LiveEdit (New-Review $rules.Second) $renamed $rules.Second $rules.Port
             Confirm-LiveEdit (New-Review '' 18281) $move $rules.Second $rules.AlternatePort
+            if ($tlsMode) { Write-Output 'PASS TLS name and port edits, six SNI leaf fingerprints and bodies verified after each edit' }
             return
         }
         Confirm-Edit (New-Review $rules.Second) $renamed
