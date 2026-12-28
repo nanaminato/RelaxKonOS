@@ -173,7 +173,29 @@ function Get-FixtureShare {
     return $item.resource
 }
 
-function Test-ShareDirectoryIdentity($Original) {
+function Test-StaleCreation($Intent) {
+    $review = Invoke-FixtureRequest "$shares/preview" $Intent
+    if (!$review.reviewId -or $review.apply.availability -ne 'requiresConfirmation' -or
+        (Invoke-FixtureRequest "$shares/preview" $Intent).reviewId -cne $review.reviewId) {
+        throw 'Expected stable creation review.'
+    }
+    if ($directory -cnotmatch '^C:\\RKApi[a-f0-9]{32}$' -or $directory -cne "C:\$name" -or
+        (Get-Item -LiteralPath $directory).Attributes.HasFlag([IO.FileAttributes]::ReparsePoint) -or
+        (Get-ChildItem -LiteralPath $directory -Force)) { throw 'Unexpected creation fixture.' }
+    $temporary = New-SmbShare -Name $name -Path $directory -ReadAccess $account.Name -Description 'RK intervening'
+    $current = Get-SmbShare -Name $name
+    if ($current.Path -cne $directory -or $current.Special -or $current.Description -cne 'RK intervening' -or
+        $current.SecurityDescriptor -cne $temporary.SecurityDescriptor) { throw 'Intervening share changed.' }
+    Remove-SmbShare -InputObject $current -Force -Confirm:$false
+    if (Get-SmbShare | Where-Object Name -eq $name) { throw 'Share removal not observed.' }
+    $id = [guid]::NewGuid().ToString('D')
+    Invoke-FixtureRequest "$shares/apply" @{operationId=$id;reviewId=$review.reviewId;intent=$Intent} 409
+    Invoke-FixtureRequest "$smb/operations/$id" $null 404
+    Assert-NoPending
+    Write-Output "PASS empty inventory restored after intervening creation, stale creation $id denied before reservation."
+}
+
+function Test-ShareReplacement($Original, [switch]$Recreate) {
     $saved = "$directory-original"
     if ($directory -cnotmatch '^C:\\RKApi[a-f0-9]{32}$' -or (Test-Path -LiteralPath $saved) -or
         (Get-Item -LiteralPath $directory).Attributes.HasFlag([IO.FileAttributes]::ReparsePoint) -or
@@ -191,6 +213,42 @@ function Test-ShareDirectoryIdentity($Original) {
     $permission = Invoke-FixtureRequest "$route/preview" $delta
     if (!$permission.reviewId -or $permission.apply.availability -ne 'requiresConfirmation') { throw 'Missing initial permission review.' }
     $grant = @{operationId=[guid]::NewGuid().ToString('D');reviewId=$permission.reviewId;intent=$delta}
+    if ($Recreate) {
+        # Preserve the exact directory and share settings. Only the disposable
+        # share originally created in this run may be removed.
+        if ($native.Name -cne $name -or $native.Special -or $native.Temporary -or $native.Path -cne $directory -or
+            $directory -cne "C:\$name" -or $native.Description -cne 'RK managed' -or
+            $before -cne (Get-Acl -LiteralPath $directory).Sddl) { throw 'Unexpected share before recreation.' }
+        if ($native.CurrentUsers) { throw 'Active fixture connection before recreation.' }
+        $dacl = [Security.AccessControl.RawSecurityDescriptor]::new($native.SecurityDescriptor).DiscretionaryAcl
+        if ($dacl.Count -ne 1 -or $dacl[0].SecurityIdentifier -ne $account.SID -or
+            $dacl[0].AceQualifier -ne 'AccessAllowed' -or $dacl[0].AccessMask -ne 0x00120089) {
+            throw 'Unexpected fixture access before recreation.'
+        }
+        if ((Invoke-FixtureRequest "$shares/preview" $intent).reviewId -cne $review.reviewId -or
+            (Invoke-FixtureRequest "$route/preview" $delta).reviewId -cne $permission.reviewId) {
+            throw 'Unchanged reviews were not stable.'
+        }
+        $description = $native.Description
+        $security = $native.SecurityDescriptor
+        Remove-SmbShare -InputObject $native -Force -Confirm:$false
+        if (Get-SmbShare | Where-Object Name -eq $name) { throw 'Fixture still present.' }
+        $null = New-SmbShare -Name $name -Path $directory -Description $description -SecurityDescriptor $security
+        if ((Get-FixtureShare).revision -cne $Original.revision -or
+            (Invoke-FixtureRequest $route).permissionRevision -cne $details.permissionRevision) {
+            throw 'Recreated definition or permissions differ.'
+        }
+        Invoke-FixtureRequest "$shares/apply" $request 409
+        Invoke-FixtureRequest "$route/apply" $grant 409
+        foreach ($id in $request.operationId,$grant.operationId) { Invoke-FixtureRequest "$smb/operations/$id" $null 404 }
+        Assert-NoPending
+        $current = Get-SmbShare -Name $name
+        if ($current.SecurityDescriptor -cne $security -or $current.Description -cne $description -or
+            $current.Path -cne $directory -or $before -cne (Get-Acl -LiteralPath $directory).Sddl -or
+            (Assert-FixtureServer) -ne $initialPid) { throw 'Recreated fixture changed.' }
+        Write-Output "PASS recreated identical share on original directory, stable revisions, old remark $($request.operationId) and ACL $($grant.operationId) refused without receipts."
+        return
+    }
     $replacement = $null
     [IO.Directory]::Move($directory, $saved)
     try {
@@ -728,6 +786,7 @@ function Invoke-ShareChecks([pscredential]$Credential) {
         Set-Acl -LiteralPath $directory -AclObject $acl
         $before = (Get-Acl -LiteralPath $directory).Sddl
         $intent = New-CreationIntent
+        if ($ExerciseManagement) { Test-StaleCreation $intent }
         Submit-FixtureIntent $shares $intent 'configurationOnly'
         if (!$ExerciseManagement) {
             if (Get-SmbShare | Where-Object { !$_.Special }) { throw 'Unauthorized creation.' }
@@ -745,7 +804,9 @@ function Invoke-ShareChecks([pscredential]$Credential) {
             throw 'Remark change was not observed.'
         }
         Write-Output 'PASS managed remark publication.'
-        Test-ShareDirectoryIdentity $patched
+        Test-ShareReplacement $patched
+        # Recreate before loopback clients can retain a session on this share.
+        Test-ShareReplacement $patched -Recreate
         Assert-FixtureAccess $false
         foreach ($from in 'read', 'readWrite') {
             $to = if ($from -eq 'read') { 'readWrite' } else { 'read' }
