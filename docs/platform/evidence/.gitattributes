@@ -21,3 +21,7 @@ tailscale384-clean.txt -text whitespace=cr-at-eol
 tailscale385-linux.txt -text whitespace=cr-at-eol
 tailscale385-ubuntu.txt -text whitespace=cr-at-eol
 tailscale385-cli.txt -text whitespace=cr-at-eol
+tailscale386-windows.txt -text whitespace=cr-at-eol
+tailscale385-events.txt -text whitespace=cr-at-eol
+tailscale386-engine.txt -text whitespace=cr-at-eol
+tailscale385-clean.txt -text whitespace=cr-at-eol

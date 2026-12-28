@@ -1,0 +1,2 @@
+PASS no installed services, processes, Server service key, system program or platform data, independent markers intact
+PASS temporary Windows bundle and test files removed

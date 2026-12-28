@@ -1,0 +1,12 @@
+PASS WindowsSystem tailscale.operations disabled startup refused with matching event 1026, enabled HTTP 401, same journal and independent services
+PASS WindowsSystem tailscale.operations settled disabled HTTP 404, enabled HTTP 401, same journal and independent services
+PASS tailscale.operations blocked windowsSystem purge before shutdown, retained settled fixture for later purge
+PASS WindowsSystem tailscale.login disabled startup refused with matching event 1026, enabled HTTP 401, same journal and independent services
+PASS WindowsSystem tailscale.login settled disabled HTTP 404, enabled HTTP 401, same journal and independent services
+PASS tailscale.login blocked windowsSystem purge before shutdown, retained settled fixture for later purge
+receipt uplan-b2634237abf0472f8f8192dfcbfb939a False uninstall.system_purge_drift
+PASS in-place SQLite metadata retained, quick_check ok, journal delete
+PASS late data change refused after program removal, original identity reinstalled, change sqlite
+receipt uplan-651f511955fb4c8c9fd5b7c78ce59979 True
+PASS windowsSystem SQLite recovery and cleanup
+PASS finished WindowsSystem
