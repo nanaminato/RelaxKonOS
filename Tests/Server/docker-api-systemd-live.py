@@ -1,6 +1,7 @@
 """Exercise the actual Engine API using a delayed read in a private Docker boot."""
 import http.server
 from concurrent.futures import ThreadPoolExecutor
+import signal
 import socketserver
 import sqlite3
 import threading
@@ -95,18 +96,18 @@ def verify(step, incident=None, inventory=False):
     return alert['alertId']
 
 
-def checkpoint():
+def checkpoint(source='docker-api'):
     with sqlite3.connect(f"file:{server / env['EventAlerts__DatabasePath']}?mode=ro", uri=True) as db:
         rows = dict(db.execute("SELECT source_name,sequence FROM event_source_checkpoints "
                                "WHERE source_instance_id=?", (uuid.UUID(env['Observability__InstanceId']).hex,)))
         assert 'docker-inventory' not in rows and not list_entered.is_set()
-        return rows.get('docker-api')
+        return rows.get(source)
 
 
-def expect_sequence(step):
+def expect_sequence(step, source='docker-api'):
     deadline = time.monotonic() + 38
-    while checkpoint() != step:
-        assert time.monotonic() < deadline, (checkpoint(), step)
+    while checkpoint(source) != step:
+        assert time.monotonic() < deadline, (source, checkpoint(source), step)
         assert processes[0].poll() is None
         time.sleep(.25)
     assert token is None and daemon_pid() == pid
@@ -238,6 +239,33 @@ with Plugin(plugin_socket, Latency) as listener:
     processes = start()
     background_id = verify(2)
     check(f'one resolved API alert={background_id}, occurrence count=1')
+    # Pause only the dockerd inside this private boot, while its /info request
+    # is outstanding. Service sampling must continue and supersede that timeout.
+    stop()
+    entered.clear()
+    stall.set()
+    processes = start(login=False)
+    assert entered.wait(22) and checkpoint('docker-heartbeat') == 0
+    handle = os.pidfd_open(pid)
+    try:
+        assert daemon_pid() == pid and Path(f'/proc/{pid}/exe').samefile('/usr/bin/dockerd')
+        signal.pidfd_send_signal(handle, signal.SIGSTOP)
+        try:
+            expect_sequence(1, 'docker-heartbeat')
+            assert 'State:\tT (stopped)' in Path(f'/proc/{pid}/status').read_text()
+            time.sleep(3)
+            assert checkpoint() == 2
+            check(f'paused during info read, service sequence=1, API still 2, pid={pid}')
+        finally:
+            stall.clear()
+            signal.pidfd_send_signal(handle, signal.SIGCONT)
+    finally:
+        os.close(handle)
+    entered.clear()
+    expect_sequence(2, 'docker-heartbeat')
+    assert entered.wait(12) and checkpoint() == 2
+    probe()
+    check('resumed same daemon, service sequence=2, API still 2, background reads resumed')
     subprocess.run(['systemctl', 'stop', 'docker.service'], check=True, timeout=35)
     subprocess.run(['systemctl', 'start', 'docker.socket'], check=True, timeout=10)
     entered.clear()
