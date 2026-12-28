@@ -32,7 +32,9 @@ for target in sysinit basic network-online; do
     printf '[Unit]\nDescription=Private boot %s\nDefaultDependencies=no\n' "$target" >"$root/etc/systemd/system/$target.target"
 done
 unzip -qq "$bundle" -d "$root/opt/bundle"
-capabilities=()
+# The system uninstaller verifies both workers' cross-UID /proc/PID/exe
+# inside the private PID namespace, including on the second Guardian boot.
+capabilities=(--capability=CAP_SYS_PTRACE)
 success='PASS independent system Guardian'
 if [[ ${4:-} == --docker-watch ]]; then
     touch "$root/opt/test-docker-watch"
@@ -50,8 +52,6 @@ if [[ ${4:-} == --docker-watch ]]; then
         capabilities+=("--bind=$clients:/opt/nginx-clients")
     fi
     cp "$(dirname "$0")/../../Client/RelaxKonOS.Client/Services/ServerCenter/UninstallPreview/LinuxUninstallFacts.py" "$root/opt/"
-    # The read-only preview verifies the executable of two other-UID processes.
-    capabilities+=(--capability=CAP_SYS_PTRACE)
     success='PASS LinuxSystem Docker standby registration and removal'
 fi
 if [[ ${4:-} == --tailscale-disable ]]; then
@@ -98,7 +98,6 @@ if [[ ${4:-} == --component-center || ${4:-} == --component-cancel ]]; then
     success='PASS isolated component lifecycle'
 elif [[ ${4:-} == --external-mihomo ]]; then
     # The test client verifies its peer socket through the Server account's /proc entries.
-    capabilities=(--capability=CAP_SYS_PTRACE)
     echo "ba3ce607747a07f948fc35780e108a4a7c7f552a38b9bd4d115f313ebcb89c20  $5" | sha256sum -c --status
     gzip -dc -- "$5" >"$root/opt/mihomo"
     chmod 755 "$root/opt/mihomo"
@@ -136,7 +135,6 @@ else
         echo 'account required pam_unix.so' >"$root/etc/pam.d/common-account"
         echo 'password required pam_unix.so' >"$root/etc/pam.d/chpasswd"
         cp "$(dirname "$0")/linux_system_authenticated.py" "$root/opt/recovery-roles.py"
-        capabilities=(--capability=CAP_SYS_PTRACE)
         success='PASS isolated recovery roles'
         if [[ $4 == --tailscale-disable ]]; then
             success='PASS LinuxSystem Tailscale disabled startup checks and final purge'

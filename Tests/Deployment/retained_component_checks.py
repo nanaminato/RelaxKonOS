@@ -32,6 +32,10 @@ esac
 case "$4" in
   FragmentPath) echo "/etc/systemd/system/$2" ;;
   User) echo root ;;
+  LoadState,User,Group,ActiveState,MainPID)
+    role=relaxkonos-server
+    if [[ -f /case/wrong-user && $2 == relaxkonos-proxy-expiry.service ]]; then role=root; fi
+    printf 'LoadState=loaded\nUser=%s\nGroup=relaxkonos-server\nActiveState=inactive\nMainPID=0\n' "$role" ;;
   Unit) echo "${2%.timer}.service" ;;
   ExecStart)
     arg=proxy-expiry-worker
@@ -115,6 +119,8 @@ for name,stage,target in steps:
     result = input()
     if result == name+" ready":
         assert name in ("guardian","programs","data") and retention=="delete"
+        if name == "programs" and (root/"late-unit").exists():
+            (root/"etc/systemd/system/relaxkonos-docker-watch.service").write_text("# foreign\n")
         allow = not (root/("block-"+name)).exists()
         print(name+(" approved" if allow else " denied"),flush=True)
         result = input()
@@ -164,6 +170,10 @@ class RetainedComponentChecks(unittest.TestCase):
             (root / f"etc/systemd/system/relaxkonos-subscription-refresh.{suffix}").chmod(0o644)
         for unit in ("server", "proxy-expiry", "docker-watch", "guardian", "privileged-helper"):
             (root / f"etc/systemd/system/relaxkonos-{unit}.service").touch()
+        for unit, marker in (("docker-watch", "offline Docker watch"), ("proxy-expiry", "proxy credential expiry")):
+            worker = root / f"etc/systemd/system/relaxkonos-{unit}.service"
+            worker.write_text(f"# RelaxKonOS {marker}\n")
+            worker.chmod(0o644)
         (local / "lib/relaxkonos/privileged-helper").mkdir(parents=True)
         (local / "lib/relaxkonos/privileged-helper/RelaxKonOS.PrivilegedHelper").touch()
         (self.data / "guardian").chmod(0o700)
@@ -227,6 +237,29 @@ echo guardian-uninstall-ok
         self.uninstall(expected=65)
         self.assertNotIn("stop ", (self.root / "calls").read_text())
         self.assertTrue(self.record.exists() and self.database.exists())
+
+    def test_foreign_worker_registration_blocks_before_stop(self):
+        watch = self.root / "etc/systemd/system/relaxkonos-docker-watch.service"
+        original = watch.read_bytes()
+        watch.write_bytes(b"# foreign\n" + original)
+        self.uninstall(expected=65)
+        watch.write_bytes(original)
+        watch.chmod(0o664)
+        self.uninstall("--remove-data", expected=65)
+        watch.chmod(0o644)
+        (self.root / "wrong-user").touch()
+        self.uninstall(expected=65)
+        self.assertNotIn("stop ", (self.root / "calls").read_text())
+        self.assertTrue(self.program.exists() and self.database.exists())
+
+    def test_worker_replaced_during_program_approval_is_preserved(self):
+        (self.root / "late-unit").touch()
+        receipt = self.uninstall("--remove-data", expected=66)
+        self.assertEqual([row["targetId"] for row in receipt["failed"]], ["platform.binaries"])
+        self.assertEqual([row["targetId"] for row in receipt["notExecuted"]], ["platform.data"])
+        watch = self.root / "etc/systemd/system/relaxkonos-docker-watch.service"
+        self.assertEqual(watch.read_text(), "# foreign\n")
+        self.assertTrue(self.program.exists() and self.database.exists())
 
     def test_guardian_evidence_refusal_blocks_before_service_stop(self):
         (self.root / "agent-refused").touch()

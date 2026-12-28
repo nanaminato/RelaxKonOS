@@ -428,6 +428,29 @@ if Path('/opt/test-docker-watch').is_file():
                 version = json.loads((data/'install-state.json').read_bytes())['version']
                 runpy.run_path('/opt/linux_worker_preview_ssh.py')['serve'](identity, version)
                 assert (core, standby) == (pid('server'), pid('docker-watch'))
+            services = ['server', 'guardian', 'privileged-helper', 'docker-watch', 'proxy-expiry']
+            before = [pid(name) for name in services]
+            assert min(before) > 1
+            state = (data/'install-state.json').read_bytes()
+            expiry = fragment.with_name('relaxkonos-proxy-expiry.service')
+            for target, old, new, options in [
+                    (fragment, b'# RelaxKonOS offline Docker watch', b'# foreign', ()),
+                    (expiry, b'User=relaxkonos-server', b'User=root', ('--remove-data',))]:
+                original = target.read_bytes()
+                assert original.count(old) == 1
+                modified = original.replace(old, new)
+                try:
+                    target.write_bytes(modified)
+                    subprocess.run(['systemctl', 'daemon-reload'], check=True, timeout=40)
+                    result = remove(*options, expect=65)
+                    assert 'Installation identity or ownership could not be verified.' in result
+                    assert target.read_bytes() == modified
+                    assert before == [pid(name) for name in services]
+                    assert not marker.exists() and (data/'install-state.json').read_bytes() == state
+                finally:
+                    target.write_bytes(original)
+                    subprocess.run(['systemctl', 'daemon-reload'], check=True, timeout=40)
+                print('PASS rejected modified', target.name, 'before any stop, detach or data change', before)
             directory = Path('/run/systemd/system')/(unit + '.d')
             directory.mkdir()
             drop = directory/'preview.conf'

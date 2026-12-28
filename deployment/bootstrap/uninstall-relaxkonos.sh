@@ -458,6 +458,39 @@ def read(path):
         return json.load(stream, object_pairs_hook=unique)
 def guard(condition):
     require(condition, "Unresolved transaction, workload, mount or retained component dependency.", 66)
+def verify_worker(unit, fragment, binary, execution):
+    import pwd
+    marker = {"proxy-expiry": b"# RelaxKonOS proxy credential expiry",
+              "docker-watch": b"# RelaxKonOS offline Docker watch"}[unit]
+    fd = os.open(fragment, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode) and not info.st_uid and not info.st_mode & 0o022 and info.st_size <= 16384)
+        require(stream.read(16385).splitlines()[:1] == [marker])
+    image = os.lstat(binary)
+    require(stat.S_ISREG(image.st_mode) and not image.st_uid and image.st_mode & 0o111 and not image.st_mode & 0o022)
+    require(execution.startswith("{ path="+binary+" ; argv[]="+binary+" "+unit+"-worker ;")
+            and execution.count("argv[]=") == 1)
+    query = ["systemctl", "show", "relaxkonos-"+unit+".service", "-p", "LoadState,User,Group,ActiveState,MainPID"]
+    def status():
+        rows = subprocess.check_output(query, text=True).splitlines()
+        return unique([row.split("=", 1) for row in rows])
+    state = status()
+    require(state["LoadState"] == "loaded" and state["User"] == state["Group"] == "relaxkonos-server")
+    pid = state["MainPID"]
+    if state["ActiveState"] in ("inactive", "failed"):
+        require(pid == "0")
+        return
+    require(state["ActiveState"] == "active" and re.fullmatch("[1-9][0-9]*", pid))
+    # Both roles use the same executable. Bind the service to the running
+    # image as well as its account and exact worker argument.
+    proc = "/proc/"+pid
+    owner = os.stat(proc)
+    require(0 < owner.st_uid == pwd.getpwnam(state["User"]).pw_uid)
+    require(os.path.samestat(image, os.stat(proc+"/exe")))
+    with open(proc+"/cmdline", "rb") as args:
+        require(args.read(8192) == os.fsencode(binary+"\0"+unit+"-worker\0"))
+    require(status() == state and os.path.samestat(owner, os.stat(proc)))
 try:
     installed = phase != "remaining"
     detached = phase in ("platform", "remaining") and keep == "false"
@@ -563,7 +596,7 @@ try:
         execution = subprocess.check_output(["systemctl","show",name,"-p","ExecStart","--value"], text=True)
         require(execution.startswith("{ path="+binary+" ;"))
         if unit in ("proxy-expiry", "docker-watch"):
-            require("argv[]="+binary+" "+unit+"-worker ;" in execution)
+            verify_worker(unit, fragment, binary, execution)
         if unit == "guardian":
             guard(record["guardianEnabled"] is True)
     for job, marker in (("certificate-renewal", "certificate renewal"), ("postgresql-backup", "PostgreSQL backup"),
@@ -960,6 +993,11 @@ remove_system_programs() {
   check_removal platform
   require_stopped "${units[@]}"
   confirm_purge_step programs
+  # The coordinator can wait for approval. Reject registration drift before disabling units.
+  if [[ $REMOVE_DATA == true ]]; then
+    check_removal platform
+    require_stopped "${units[@]}"
+  fi
   # A refused data step must still allow reinstall with the original keys.
   install -d -o root -g root -m 0700 "$DATA_ROOT/deployment"
   retained="$(mktemp "$DATA_ROOT/deployment/server.env.XXXXXXXX")"
