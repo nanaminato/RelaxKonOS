@@ -1,0 +1,43 @@
+Digest b81ad9ddff236199f5a164f3300b49d253549424a9366f952f76e6b04890222f
+Transferred
+private fixture ready reject
+PASS bound tablet identity and APK hashes
+PASS Android physical transport SM-X510 private loopback
+PASS desktop verified UFW rule creation 98c8d07d-d6ee-4587-8877-1f34e777999f
+PASS Android PAM, isolated receipt, UFW update, stale removal refused and verified removal ba3072a2-2094-4deb-bf2b-c8b709cceda8 c968fd30-da4c-47a8-b74d-d7fc09ee2a15
+PASS desktop observed Android removal, lost receipt, preview and pending approval access
+PASS removed test reverse mapping
+server.zip: OK
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS read-only Helper observation, mixed request rejected, twelve retired verbs and status route absent
+PASS active policy, missing rule and policy execution authority blocks forged requests without mutation
+PASS UFW same selector and opposite action blocked before dispatch
+PASS real UFW inactive and active observations, missing revision refused, no fictitious write authority
+PASS external rule insertion changed display position, retained semantic identity and invalidated the stale intent
+PASS UFW defaults SIGKILL after first file, exact prefix reversal, fresh checks and no replay 1999ad9c-602a-40a5-9208-8f4a25aae040
+PASS UFW incoming deny to allow verified, scope, peer, receipt and no replay bfd25fbe-af86-4d1a-8980-6ea8402ac0a4
+PASS UFW incoming allow to deny restored, scope, peer, receipt and no replay ece603ce-76b1-41ec-8e5e-a0e4a45f0aa5
+PASS UFW incoming allow to reject restored, scope, peer, receipt and no replay 56033841-867f-473a-b422-e8d855575c95
+PASS UFW incoming allow to deny verified, scope, peer, receipt and no replay 6a4b004a-101c-45a9-acc5-70f4730a61c3
+PASS UFW outgoing allow to deny verified, scope, peer, receipt and no replay 846e1b9c-a7d5-4683-9cf8-6215eca7f014
+PASS UFW outgoing deny to allow verified, scope, peer, receipt and no replay eca9ce78-b8ca-4ea8-b429-69ffa6c4640e
+PASS UFW dual-stack defaults persisted through reload, exact baseline and restored receipt across Core restart
+PASS firewall desktop independent UFW and peer checks for reject handoff
+PASS firewall android independent UFW and peer checks for reject handoff
+PASS firewall handoff independent UFW and peer checks for reject handoff
+PASS production reviews, exact elevation, UFW create, action change, delete and idempotent receipts
+PASS UFW reject TCP reset and prior matching reset without target counter increment refused
+PASS UFW reject create, deny transition, reset restored, restart and delete 069188ce-fbeb-4bfc-af11-ffbe19ac54d9
+PASS UFW reject management path lost, exact allow restored f03ce29f-de3a-4074-ac11-a1d22342f69f
+PASS independent Core listener probe failed, guarded rollback restored rule order and three checks across restart
+PASS killed Core and Helper after native removal, independent restore, missing guard kept uncertainty, durable receipt resolved GET
+PASS killed guard after kernel edit, TCP 100 to 101, exact rollback, fresh checks and no replay 463f8e3f-e372-43c6-ad6a-07ac40acebb4
+PASS killed guard, Core and Helper after kernel edit, TCP 100 to 101, exact rollback, fresh checks and no replay 7f269446-77d9-4d78-8710-d5344bd1bc7f
+PASS TCP accepted allowed=188 denied=0 target=34
+PASS separate peer allowed and denied TCP probes, synthetic control disconnect, external restoration and rule file identity
+PASS pending firewall journal blocked disabled startup, settled fixture allowed Core without routes, Helper and UFW unchanged
+PASS systemd ufw acceptance
+PASS: existing service PIDs unchanged
+Status 0 PAM checks 0
+PASS private handoff directories removed
+PASS remote test uploads and private handoff directory removed

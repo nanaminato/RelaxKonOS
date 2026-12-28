@@ -40,3 +40,7 @@ fw390-pipe.txt -text whitespace=cr-at-eol
 fw390-windows-pass.txt -text whitespace=cr-at-eol
 fw390-clean.txt -text whitespace=cr-at-eol
 fw390-host-storage.txt -text whitespace=cr-at-eol
+fw391b-reject.txt -text whitespace=cr-at-eol
+fw391c-incoming-reject.txt -text whitespace=cr-at-eol
+fw391e-outgoing-reject.txt -text whitespace=cr-at-eol
+fw391-apk.txt -text whitespace=cr-at-eol

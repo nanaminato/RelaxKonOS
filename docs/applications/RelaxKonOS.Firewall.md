@@ -191,6 +191,7 @@ Windows 原生命令可能在客户端超时后写入。控制台等待有上限
 
 - 正式模块提供原生观察和评审，未配置 `IFirewallSafetyAuthority` 或对应条件执行器时不得签发可执行评审或派发变更。原先独立的 GET /api/v1.0/firewall/status 和直接写接口均已移除。状态读取统一走受工作区授权的 policy 与 rules。性能探针分别记录策略和规则的覆盖情况，停用只看策略中实际观察到的配置。部署脚本尚未与 Core 共享自动规则的引用台账。
 - Ubuntu 系统版实测停用 UFW 会保留停用状态，规则不可用且无写修订。261 版在 Ubuntu 私有网络内实测单条 UFW 规则增改删、切断 Core 端口后自动恢复、Core 与 Helper 同时退出后重查回执。Windows 原生只读测试存在部分覆盖。见[逐项记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)。
+- [第 391 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#ufw-tablet-391)核对 Linux 系统版 UFW 规则和双向默认策略的实体平板交接。
 - [第 390 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#firewall-retention-390)核对应用责任记录与平台清空解耦，覆盖两种 Linux 模式及 Windows 系统版。
 - [第 389 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#ufw-handoff-389)核对入站和出站默认主动拒绝的跨端恢复及旧控制端撤权。
 - [第 388 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#ufw-default-reject-388)核对默认策略主动拒绝、显式规则遮蔽、双栈重载与管理路径恢复。
