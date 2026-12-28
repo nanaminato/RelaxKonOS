@@ -33,6 +33,11 @@ internal static class NativeSiteHandoffChecks
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
             var ct = timeout.Token;
             var uri = new Uri(address);
+            if (scenario == "--windows-firewall-live-handoff")
+            {
+                phase = "Windows firewall TLS handoff";
+                return await FirewallHandoffChecks.WindowsAsync(uri, ct);
+            }
             if (uri.Scheme != "http" || uri.Host != "127.0.0.1" || uri.Port < 1024 || uri.PathAndQuery != "/"
                 || !Console.IsInputRedirected) return 64;
             var secret = await Console.In.ReadLineAsync(ct);
