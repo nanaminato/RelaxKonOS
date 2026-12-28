@@ -30,6 +30,14 @@ Windows 网络配置文件按 `MSFT_NetFirewallProfile.Name` 识别域、专用�
 
 跨端验收使用 [ufw clients 隔离场景](../../Tests/Server/ufw-systemd-live.py) 和 [交接驱动](../../Tests/Server/drive_nginx_handoff.py)。桌面 SDK 与移动端各自重新观察原生规则和评审，不能共用评审票或跨设备读取回执。交接后保留观察权限的原客户端仍可读取规则，失去提交与回执权限。移动端校验要求见 [Android 验证说明](../../Client/RelaxKonOS.Client.Android/docs/development/Verification.md)。
 
+Windows 系统版的[直连交接驱动](../../Tests/Server/windows_firewall_handoff.py)仅用于独立验收机。需要通过 SSH 核对主机，在局域网部署带本机 IP 证书的自签 HTTPS 测试安装，将同版本 [WindowsSmbServiceAcceptance.ps1](../../Tests/Deployment/WindowsSmbServiceAcceptance.ps1) 存入远端独立目录，预先编译 `Tests/Client/RelaxKonOS.WindowPreviews.Tests` 的 Debug 版本，并按 [Android 验证说明](../../Client/RelaxKonOS.Client.Android/docs/development/Verification.md) 准备独立模拟器。由可信渠道读取本次安装的叶证书 SHA-256 大写十六进制指纹。在仓库根目录执行以下命令，将占位符替换成测试环境的值。
+
+```text
+python Tests/Server/windows_firewall_handoff.py --config <ssh-config> --ssh-host <alias> --installation <rki-id> --staging <remote-directory> --ip <private-ipv4> --port <https-port> --pin <certificate-sha256> --device <emulator-serial>
+```
+
+驱动检查远端地址和脚本摘要，使用有到期时间的临时本地管理员。凭据由驱动生成，无需传入密码。登录使用真实客户端和本机 Windows 身份，按两次交接检查旧会话与旧连接。结束后检查 Core 未重启及账号与配置文件已移除。保留测试安装供后续验收。未验证实际规则变更或流量。
+
 ### 规则变更预览
 
 IServerFirewallObservation.PreviewRuleChangeAsync 调用 POST /api/v1.0/firewall/rules/preview。仅 controller 可预览，桌面端同时检查 server.firewall.read 与 server.firewall.manage 及其授权修订。此请求不申请宿主提权，不修改规则。输入为 [FirewallRuleChange](../../Shared/RelaxKonOS.Protocol/Firewall/FirewallRuleChange.cs)。

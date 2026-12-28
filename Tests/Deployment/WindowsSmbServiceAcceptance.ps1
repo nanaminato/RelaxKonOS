@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^rki-[0-9a-f]{32}$')][string]$ExpectedInstallationId,
     [switch]$ExerciseMissingDocker,
     [switch]$ExerciseFirewallObservation,
+    [switch]$ExerciseFirewallHandoff,
     [switch]$ExerciseIdentityRestart,
     [switch]$ConfirmDatabasePurgeAndReinstall,
     [string]$PostgreSqlArchive,
@@ -31,11 +32,17 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $record = Get-Content -Raw -LiteralPath "$env:ProgramData\RelaxKonOS\install-state.json" | ConvertFrom-Json
+if ($ExerciseFirewallHandoff -and (![Console]::IsInputRedirected -or ![Console]::IsOutputRedirected -or
+    ($PSBoundParameters.Keys | Where-Object {
+        $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseFirewallHandoff'
+    }))) { throw 'Use the dedicated SSH handoff driver.' }
+$listenPattern = if ($ExerciseFirewallHandoff) { '^https://0\.0\.0\.0:([0-9]{4,5})$' }
+    else { '^http://127\.0\.0\.1:([0-9]{4,5})$' }
 if (!$ConfirmMachineChanges -or !$record.installed -or $record.mode -cne 'windowsSystem' -or
     $record.installationId -cne $ExpectedInstallationId -or
     $record.dataRoot -ne "$env:ProgramData\RelaxKonOS" -or
-    $record.listenUrl -cnotmatch '^http://127\.0\.0\.1:([0-9]{4,5})$') {
-    throw 'Expected the selected loopback system installation.'
+    $record.listenUrl -cnotmatch $listenPattern) {
+    throw 'Expected the selected system installation.'
 }
 $port = [int]$Matches[1]
 $headers = @{}
@@ -45,11 +52,12 @@ function Assert-FixtureServer {
     $server = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'"
     $helper = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSPrivilegedHelper'"
     $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $Port)
+    $expectedHosts = if ($ExerciseFirewallHandoff) { '0.0.0.0','::' } else { '127.0.0.1','::1' }
     if ($server.State -ne 'Running' -or $helper.State -ne 'Running' -or $helper.StartName -ne 'LocalSystem' -or
         $listeners.Count -eq 0 -or @($listeners | Where-Object {
-            $_.LocalAddress -notin '127.0.0.1','::1' -or $_.OwningProcess -ne $server.ProcessId
+            $_.LocalAddress -notin $expectedHosts -or $_.OwningProcess -ne $server.ProcessId
         }).Count) {
-        throw 'Expected an isolated loopback system installation with the intended listener.'
+        throw 'Expected an isolated system installation with the intended listener.'
     }
     return $server.ProcessId
 }
@@ -924,13 +932,26 @@ function Initialize-FixtureIdentity($testUser, [securestring]$secure) {
 $testName = 'rksmb' + [guid]::NewGuid().ToString('N').Substring(0,12)
 if (Test-Path -LiteralPath "$env:SystemDrive\Users\$testName") { throw 'Unexpected profile path.' }
 $random = 'Aa1!' + [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(42))
+if ($ExerciseFirewallHandoff) {
+    # The driver sends the ephemeral secret via the SSH input pipe, never as a command argument.
+    $random = [Console]::ReadLine()
+    if ($random -cnotmatch '^Aa1![A-Za-z0-9+/]{56}$') { throw 'Missing test input.' }
+}
 $secure = ConvertTo-SecureString $random -AsPlainText -Force
 $random = $null
 $testUser = New-LocalUser -Name $testName -Password $secure -AccountExpires (Get-Date).AddMinutes(15)
 try {
     $credential = Initialize-FixtureIdentity $testUser $secure
-    if ($ExerciseManagement -or $ExerciseFrpcAccess -or $ExerciseFirewallObservation) { Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $testUser }
+    if ($ExerciseManagement -or $ExerciseFrpcAccess -or $ExerciseFirewallObservation -or $ExerciseFirewallHandoff) { Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $testUser }
     if ($ReceiveBookmarkTransfer -or $ReceiveSubscriptionTransfer) { & "$PSScriptRoot\WindowsBusinessTransfer.ps1" -Account $testUser -Credential $credential }
+    elseif ($ExerciseFirewallHandoff) {
+        [Console]::WriteLine("READY $testName")
+        [Console]::Out.Flush()
+        if ([Console]::ReadLine() -cne 'done' -or (Assert-FixtureServer) -ne $initialPid) {
+            throw 'Firewall handoff interrupted.'
+        }
+        Write-Output 'PASS same Core process after direct TLS handoff'
+    }
     elseif ($ExerciseFirewallObservation) { & "$PSScriptRoot\WindowsFirewallObservation.ps1" }
     elseif ($ExerciseIdentityRestart) { & "$PSScriptRoot\WindowsIdentityRestart.ps1" }
     elseif ($ConfirmDatabasePurgeAndReinstall) { & "$PSScriptRoot\WindowsDatabaseObservation.ps1" }
