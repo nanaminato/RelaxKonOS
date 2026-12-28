@@ -912,7 +912,7 @@ function Save-RetainedIdentity {
     $identity = New-RetainedHostIdentity $settings $Mode
     Write-InstallationFile (Join-Path $retainedDeployment 'appsettings.host.json') $identity
 }
-function Remove-ProgramTree {
+function Remove-ProgramTree([System.Collections.IDictionary] $Retained) {
     $versionsRoot = Join-Path $InstallRoot 'versions'
     Assert-CurrentRelease
     foreach ($version in [IO.Directory]::GetDirectories($versionsRoot)) {
@@ -930,6 +930,9 @@ function Remove-ProgramTree {
         [IO.Directory]::Delete($dataLink, $false)
     }
     [IO.Directory]::Delete($currentLink, $false)
+    # No active release or platform registrations remain. A sharing violation
+    # below must allow a verified same-version install to replace the payload.
+    Write-InstallationFile $statePath $Retained
     if ($KeepGuardian) { Remove-PlatformChildren $InstallRoot 'guardian-service' }
     else { Remove-PlatformChildren $InstallRoot ''; [IO.Directory]::Delete($InstallRoot, $false) }
 }
@@ -948,7 +951,6 @@ function Remove-PlatformPrograms {
         $confirmed = Get-GuardianHandoff $InstallRoot $DataRoot $state.version $healthUrl -Reattach -CheckHost
         if ($confirmed.ProcessId -ne $retainedAgent.ProcessId) { throw 'Guardian changed before platform removal.' }
     }
-    Remove-ProgramTree
     $retained = [ordered]@{
         schemaVersion   = 1
         installed       = $false
@@ -966,7 +968,7 @@ function Remove-PlatformPrograms {
         guardianEnabled = if ($null -ne $state.guardianEnabled) { [bool]$state.guardianEnabled } else { $Mode -ne 'windowsUser' }
         autoStart       = if ($null -ne $state.autoStart) { [bool]$state.autoStart } else { $true }
     }
-    Write-InstallationFile $statePath $retained
+    Remove-ProgramTree $retained
     $evidence.Data = Get-DataStamp
     Assert-Continuity
 }

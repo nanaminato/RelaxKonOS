@@ -40,7 +40,22 @@ try {
         . ([scriptblock]::Create($def.Extent.Text))
     }
     Save-RetainedIdentity
-    Remove-ProgramTree
+    $statePath = Join-Path $DataRoot 'install-state.json'
+    $retained = [ordered]@{ installed=$false; version='1.0' }
+    $held = Join-Path $serverRoot 'RelaxKonOS.Server.exe'
+    $lock = [IO.File]::Open($held, 'Open', 'Read', 'Read')
+    $blocked = $false
+    try {
+        try { Remove-ProgramTree $retained }
+        catch [IO.IOException] { $blocked = ($_.Exception.GetBaseException().HResult -band 65535) -eq 32 }
+    } finally { $lock.Dispose() }
+    if (!$blocked -or (Test-Path -LiteralPath $currentLink) -or ![IO.File]::Exists($held) -or
+        ([IO.File]::ReadAllText($statePath) | ConvertFrom-Json).installed -ne $false) {
+        throw 'Partial payload deletion did not preserve an uninstalled record.'
+    }
+    Write-Output 'PASS Windows payload lock leaves a detached, uninstalled record.'
+    Remove-PlatformChildren $InstallRoot ''
+    [IO.Directory]::Delete($InstallRoot, $false)
     if (Test-Path -LiteralPath $InstallRoot) { throw 'Program files survived uninstall.' }
     if ([IO.File]::ReadAllText((Join-Path $serverData 'relaxkonos.db')) -ne 'retained-database') { throw 'Uninstall traversed the persistent data junction.' }
     $serverHostConfig = Join-Path $fixtureRoot 'new-release/appsettings.host.json'
