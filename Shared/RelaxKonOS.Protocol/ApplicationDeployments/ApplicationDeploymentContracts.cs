@@ -21,7 +21,8 @@ public sealed record ApplicationVolumeDto(
     [property: JsonPropertyName("readOnly")] bool ReadOnly = false);
 
 /// <summary>
-/// One container environment entry. Operator responses include saved values and protected-store versions.
+/// One container environment entry. Observers and descriptor rebind receipts receive a null secret value
+/// and its version. Current controllers may read the saved value through deployment management.
 /// Persistent revisions and backups omit secret bodies; saved receipts contain only secret-version references and logs omit plaintext secrets.
 /// </summary>
 public sealed record ApplicationConfigEntryDto(

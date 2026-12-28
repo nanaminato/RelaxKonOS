@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Net.Http.Headers;
@@ -109,8 +110,12 @@ public static class ApplicationDeploymentEndpoints
             .RequireAuthorization(ReadPolicy);
 
         group.MapGet(ApplicationDeploymentApiRoutes.ApplicationsPattern,
-            (ApplicationDeploymentManager manager, CancellationToken ct) =>
-                HandleAsync(async () => Results.Ok(await manager.ListAsync(ct))))
+            (HttpContext http, ApplicationDeploymentManager manager, CancellationToken ct) =>
+                HandleAsync(async () =>
+                {
+                    var applications = await manager.ListAsync(ct);
+                    return Results.Ok(await CanRevealAsync(http) ? applications.Select(manager.ReadReceipt).ToArray() : applications);
+                }))
             .RequireAuthorization(ReadPolicy);
 
         group.MapPost(ApplicationDeploymentApiRoutes.ApplicationsPattern,
@@ -121,8 +126,16 @@ public static class ApplicationDeploymentEndpoints
             .RequireAuthorization(ManagePolicy);
 
         group.MapGet(ApplicationDeploymentApiRoutes.ApplicationPattern,
-            (Guid applicationId, ApplicationDeploymentManager manager, CancellationToken ct) =>
-                HandleAsync(async () => Results.Ok(await manager.SnapshotAsync(applicationId, ct))))
+            (Guid applicationId, HttpContext http, ApplicationDeploymentManager manager, CancellationToken ct) =>
+                HandleAsync(async () =>
+                {
+                    var snapshot = await manager.SnapshotAsync(applicationId, ct);
+                    return Results.Ok(await CanRevealAsync(http) ? snapshot with
+                    {
+                        Application = manager.ReadReceipt(snapshot.Application),
+                        Revisions = [.. snapshot.Revisions.Select(manager.ReadRevisionValues)]
+                    } : snapshot);
+                }))
             .RequireAuthorization(ReadPolicy);
 
         group.MapPut(ApplicationDeploymentApiRoutes.ApplicationPattern,
@@ -133,8 +146,12 @@ public static class ApplicationDeploymentEndpoints
             .RequireAuthorization(ManagePolicy);
 
         group.MapGet(ApplicationDeploymentApiRoutes.RevisionsPattern,
-            (Guid applicationId, ApplicationDeploymentManager manager) =>
-                Handle(() => Results.Ok(manager.Revisions(applicationId))))
+            (Guid applicationId, HttpContext http, ApplicationDeploymentManager manager) =>
+                HandleAsync(async () =>
+                {
+                    var revisions = manager.Revisions(applicationId);
+                    return Results.Ok(await CanRevealAsync(http) ? revisions.Select(manager.ReadRevisionValues).ToArray() : revisions);
+                }))
             .RequireAuthorization(ReadPolicy);
 
         group.MapGet(ApplicationDeploymentApiRoutes.OperationsPattern,
@@ -347,6 +364,15 @@ public static class ApplicationDeploymentEndpoints
     /// <summary>The actor is a stable identifier, never a display name, and is only ever stored hashed.</summary>
     private static string Actor(ClaimsPrincipal user) =>
         user.FindFirstValue(ClaimTypes.NameIdentifier) ?? user.FindFirstValue("sub") ?? throw new UnauthorizedAccessException();
+
+    // Check current control after any slow Engine inspection. A stale controller token can
+    // retain read access, but must not cause a secret to be unprotected.
+    private static async Task<bool> CanRevealAsync(HttpContext http)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        var authorization = http.RequestServices.GetRequiredService<IAuthorizationService>();
+        return (await authorization.AuthorizeAsync(http.User, http, ManagePolicy)).Succeeded;
+    }
 
     private static IResult Accepted(DeploymentOperationDto operation) =>
         Results.Accepted(ApplicationDeploymentApiRoutes.Operation(operation.OperationId), operation);

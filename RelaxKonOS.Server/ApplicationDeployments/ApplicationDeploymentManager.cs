@@ -20,9 +20,17 @@ internal sealed class ApplicationDeploymentManager(
 {
     public ApplicationDto ReadReceipt(ApplicationDto application) => application with
     {
-        Configuration = [.. application.Configuration.Select(entry => entry.IsSecret
-            ? entry with { Value = secrets.Reveal(application.Id, entry.Name, entry.SecretVersion!.Value) } : entry)]
+        Configuration = Resolve(application.Id, application.Configuration)
     };
+
+    public ApplicationRevisionDto ReadRevisionValues(ApplicationRevisionDto revision) => revision with
+    {
+        Configuration = Resolve(revision.ApplicationId, revision.Configuration)
+    };
+
+    private ApplicationConfigEntryDto[] Resolve(Guid id, IReadOnlyList<ApplicationConfigEntryDto> entries) =>
+        [.. entries.Select(entry => entry.IsSecret
+            ? entry with { Value = secrets.Reveal(id, entry.Name, entry.SecretVersion!.Value) } : entry)];
 
     public ApplicationDeploymentTemplateDto[] Templates() => ApplicationTemplateCatalog.DescribeAll(options);
 
@@ -48,7 +56,7 @@ internal sealed class ApplicationDeploymentManager(
                 : await observation.InspectAsync(application, containers, cancellationToken);
             result.Add(ApplicationDeploymentMapper.Describe(application,
                 application.CurrentRevisionId is { } currentId && revisions.TryGetValue(currentId, out var current) ? current : null,
-                view.Container, view.EngineAvailable, view.Owned, secrets));
+                view.Container, view.EngineAvailable, view.Owned, secrets: null));
         }
         return result.ToArray();
     }
@@ -61,8 +69,8 @@ internal sealed class ApplicationDeploymentManager(
         var current = revisions.FirstOrDefault(revision => revision.Id == application.CurrentRevisionId);
         var active = operations.GetActive(applicationId);
         return new ApplicationDeploymentSnapshotDto(
-            ApplicationDeploymentMapper.Describe(application, current, view.Container, view.EngineAvailable, view.Owned, secrets),
-            [.. revisions.Select(revision => ApplicationDeploymentMapper.Revision(revision, application.CurrentRevisionId, secrets))],
+            ApplicationDeploymentMapper.Describe(application, current, view.Container, view.EngineAvailable, view.Owned, secrets: null),
+            [.. revisions.Select(revision => ApplicationDeploymentMapper.Revision(revision, application.CurrentRevisionId, secrets: null))],
             Operations(applicationId, 50),
             active?.Operation);
     }
@@ -71,7 +79,7 @@ internal sealed class ApplicationDeploymentManager(
     {
         var application = Require(applicationId);
         return [.. catalog.ReadRevisions(applicationId)
-            .Select(revision => ApplicationDeploymentMapper.Revision(revision, application.CurrentRevisionId, secrets))];
+            .Select(revision => ApplicationDeploymentMapper.Revision(revision, application.CurrentRevisionId, secrets: null))];
     }
 
     public DeploymentOperationDto[] Operations(Guid applicationId, int maximum)

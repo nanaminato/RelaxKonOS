@@ -172,6 +172,20 @@ internal static class DeploymentDefinitionChecks
         http.DefaultRequestHeaders.Add("X-Test-Role", "reader");
         using (var denied = await http.PutAsJsonAsync(route, request, RelaxKonOsJsonOptions.Default)) Check(denied.StatusCode == HttpStatusCode.Forbidden, "Read permission must not grant definition edits.");
         http.DefaultRequestHeaders.Remove("X-Test-Role"); http.DefaultRequestHeaders.Add("X-Test-Role", "controller");
+        foreach (var role in new[] { "reader", "controller" })
+        {
+            http.DefaultRequestHeaders.Remove("X-Test-Role");
+            http.DefaultRequestHeaders.Add("X-Test-Role", role);
+            foreach (var target in new[] { route, ApplicationDeploymentApiRoutes.Applications, ApplicationDeploymentApiRoutes.Revisions(created.Id) })
+            {
+                using var result = await http.GetAsync(target);
+                var content = await result.Content.ReadAsStringAsync();
+                Check(result.IsSuccessStatusCode && result.Headers.CacheControl?.NoStore == true &&
+                    content.Contains("original_secret") == (role == "controller") && content.Contains("secretVersion")
+                    && content.Contains(" value=kept "), "Deployment configuration visibility must follow current control on " + target);
+            }
+        }
+        Console.WriteLine("Deployment listing, snapshot and revision reads exclude secret values for readers and prohibit caching.");
         using (var noKey = await http.PutAsJsonAsync(route, request, RelaxKonOsJsonOptions.Default)) Check(noKey.StatusCode == HttpStatusCode.BadRequest, "Definition edits require an idempotency key.");
         http.DefaultRequestHeaders.Add("Idempotency-Key", "definition-save");
         using (var missing = await http.PutAsJsonAsync(route, missingVersion)) Check(missing.StatusCode == HttpStatusCode.BadRequest, "The HTTP route must reject the old versionless update body.");

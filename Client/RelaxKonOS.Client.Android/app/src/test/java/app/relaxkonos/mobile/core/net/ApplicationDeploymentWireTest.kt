@@ -57,9 +57,17 @@ class ApplicationDeploymentWireTest {
             json.getJSONArray("configuration").getJSONObject(0).remove(field)
             assertThrows(Exception::class.java) { ApplicationDeploymentWire.applications("[$json]") }
         }
-        val exposed = JSONObject(application)
-        exposed.getJSONArray("configuration").getJSONObject(0).put("value", JSONObject.NULL)
-        assertThrows(Exception::class.java) { ApplicationDeploymentWire.applications("[$exposed]") }
+        val redacted = JSONObject(application)
+        val entry = redacted.getJSONArray("configuration").getJSONObject(0).put("value", JSONObject.NULL)
+        val reference = ApplicationDeploymentWire.applications("[$redacted]").single().configuration.single()
+        assertTrue(reference.isSecret)
+        assertNull(reference.value)
+        assertEquals(7, reference.secretVersion)
+        assertEquals(reference, ApplicationDeploymentWire.createdApplication(redacted.toString()).configuration.single())
+        entry.put("secretVersion", JSONObject.NULL)
+        assertThrows(Exception::class.java) { ApplicationDeploymentWire.applications("[$redacted]") }
+        entry.put("isSecret", false)
+        assertThrows(Exception::class.java) { ApplicationDeploymentWire.applications("[$redacted]") }
         assertThrows(Exception::class.java) { ApplicationDeploymentWire.applications("[${JSONObject(application).put("catalogTemplateId", JSONObject.NULL)}]") }
         assertThrows(Exception::class.java) { ApplicationDeploymentWire.applications("[${JSONObject(application).put("updatedAt", "2026-02-30T00:00:00Z")}]") }
     }
