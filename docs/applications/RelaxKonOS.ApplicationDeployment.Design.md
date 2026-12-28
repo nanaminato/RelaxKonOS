@@ -667,4 +667,4 @@ relaxkonos.role={workload|candidate}
 
 ## 平台清空时的部署目录
 
-Core 复核默认 Server 数据根下的 `application-deployments` 目录。只要存在任意目录项，包括目录台账、秘密文件、暂存文件和构建目录，`application-deployments.state` 即阻止平台清空。检查只核对目录身份和是否有内容，不解析文件。空目录被替换会改变清空修订。保留数据卸载仍可使用。该检查未覆盖自定义存储根，也不删除容器、卷或单独销毁部署记录。
+Core 复核默认 Server 数据根下的 `application-deployments` 目录和[已登记的自定义目录](#自定义根与平台清空)，包括切换配置后留下的旧秘密目录。只要存在任意目录项，包括目录台账、秘密文件、暂存文件和构建目录，`application-deployments.state` 即阻止平台清空。检查只核对目录身份和是否有内容，不解析文件。空目录被替换会改变清空修订。保留数据卸载仍可使用。检查范围限于平台数据根内，预检不删除容器、卷或部署记录。
