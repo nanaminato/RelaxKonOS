@@ -7,6 +7,7 @@ param(
     [switch]$ExerciseMissingDocker,
     [switch]$ExerciseFirewallObservation,
     [switch]$ExerciseFirewallHandoff,
+    [switch]$ExpectFirewallCoreRestart,
     [switch]$ExerciseIdentityRestart,
     [switch]$ConfirmDatabasePurgeAndReinstall,
     [string]$PostgreSqlArchive,
@@ -32,9 +33,10 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $record = Get-Content -Raw -LiteralPath "$env:ProgramData\RelaxKonOS\install-state.json" | ConvertFrom-Json
+if ($ExpectFirewallCoreRestart -and !$ExerciseFirewallHandoff) { throw 'Expected direct handoff fixture.' }
 if ($ExerciseFirewallHandoff -and (![Console]::IsInputRedirected -or ![Console]::IsOutputRedirected -or
     ($PSBoundParameters.Keys | Where-Object {
-        $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseFirewallHandoff'
+        $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseFirewallHandoff','ExpectFirewallCoreRestart'
     }))) { throw 'Use the dedicated SSH handoff driver.' }
 $listenPattern = if ($ExerciseFirewallHandoff) { '^https://0\.0\.0\.0:([0-9]{4,5})$' }
     else { '^http://127\.0\.0\.1:([0-9]{4,5})$' }
@@ -947,10 +949,11 @@ try {
     elseif ($ExerciseFirewallHandoff) {
         [Console]::WriteLine("READY $testName")
         [Console]::Out.Flush()
-        if ([Console]::ReadLine() -cne 'done' -or (Assert-FixtureServer) -ne $initialPid) {
-            throw 'Firewall handoff interrupted.'
-        }
-        Write-Output 'PASS same Core process after direct TLS handoff'
+        if ([Console]::ReadLine() -cne 'done') { throw 'Firewall handoff interrupted.' }
+        $restarted = (Assert-FixtureServer) -ne $initialPid
+        if ($restarted -ne [bool]$ExpectFirewallCoreRestart) { throw 'Unexpected server lifetime.' }
+        if ($restarted) { Write-Output 'PASS new Core process after listener interruption' }
+        else { Write-Output 'PASS same Core process after direct TLS handoff' }
     }
     elseif ($ExerciseFirewallObservation) { & "$PSScriptRoot\WindowsFirewallObservation.ps1" }
     elseif ($ExerciseIdentityRestart) { & "$PSScriptRoot\WindowsIdentityRestart.ps1" }

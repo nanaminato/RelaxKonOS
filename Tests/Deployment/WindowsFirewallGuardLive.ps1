@@ -2,7 +2,8 @@
 # firewall. Keep the SSH session independent of all application rule changes.
 param([Parameter(Mandatory)][string]$Installation, [Parameter(Mandatory)][string]$TestMachine,
       [Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$Server,
-      [Parameter(Mandatory)][int]$Management, [Parameter(Mandatory)][guid]$RuleId)
+      [Parameter(Mandatory)][int]$Management, [Parameter(Mandatory)][guid]$RuleId,
+      [switch]$InterruptCore)
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $state=Get-Content "$env:ProgramData\RelaxKonOS\install-state.json" -Raw | ConvertFrom-Json
@@ -16,6 +17,28 @@ if ($env:COMPUTERNAME -ine $TestMachine -or !$state.installed -or $state.mode -c
     (Get-NetFirewallProfile -Name Public -PolicyStore ActiveStore).Enabled -ne 'False') { throw 'Fixture mismatch' }
 $exe=Join-Path $state.installRoot "versions\$($state.version)\privileged-helper\RelaxKonOS.PrivilegedHelper.exe"
 if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Missing Helper' }
+$victim=$null
+$interrupted=$false
+if ($InterruptCore) {
+    $service=Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'"
+    if ($service.State -ne 'Running' -or !(Get-NetTCPConnection -LocalPort $Management -State Listen -OwningProcess $service.ProcessId)) { throw 'Unexpected Core listener' }
+    $victim=Get-Process -Id $service.ProcessId
+    if ($victim.Path -ine (Join-Path $state.installRoot "versions\$($state.version)\server\RelaxKonOS.Server.exe")) { throw 'Unexpected Core executable' }
+    $null=$victim.Handle
+}
+function Start-FixtureCore {
+    if ((Get-Service RelaxKonOSServer).Status -eq 'Stopped') { Start-Service RelaxKonOSServer }
+    for($i=0;$i -lt 60;$i++) {
+        $current=Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'"
+        if ($current.State -eq 'Running' -and $current.ProcessId -ne $victim.Id -and
+            (Get-NetTCPConnection -LocalPort $Management -State Listen -OwningProcess $current.ProcessId -ErrorAction SilentlyContinue)) {
+            [Console]::WriteLine("RESTARTED $($current.ProcessId)")
+            return
+        }
+        Start-Sleep -Milliseconds 500
+    }
+    throw 'No new listener'
+}
 $key=$RuleId.ToString('N')
 $native="RelaxKonOS-Rule-$key"
 $task="RKGuardTest-$key"
@@ -76,6 +99,20 @@ try {
     while ($line=[Console]::ReadLine()) {
         foreach($listener in $listeners) { while ($listener.Pending()) { $listener.AcceptTcpClient().Dispose() } }
         if ($line -ceq 'retain-deny' -and !$guard -and (Read-Target) -ceq 'deny') { $keep=$true; break }
+        if ($line -ceq 'cut' -and $InterruptCore -and !$interrupted -and $guard -and !$guard.HasExited -and
+            (Read-Target) -ceq 'allow' -and !$victim.HasExited -and
+            (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'").ProcessId -eq $victim.Id) {
+            $victim.Kill()
+            $interrupted=$true
+            if (!$victim.WaitForExit(1500)) { throw 'Core did not exit' }
+            [Console]::WriteLine("DISCONNECTED $($victim.Id)")
+            continue
+        }
+        if ($line -ceq 'restart' -and $interrupted -and (Read-Target) -ceq 'absent') {
+            Start-FixtureCore
+            $interrupted=$false
+            continue
+        }
         if ($line -ceq 'done') { break }
         if ($line -ceq 'stop') { Stop-FixtureGuard; [Console]::WriteLine('STOPPED'); continue }
         if ($line -ceq 'observe') { [Console]::WriteLine("OBSERVED $(Read-Target)"); continue }
@@ -109,4 +146,6 @@ try {
         else { [Console]::WriteLine('PASS restored Public status, removed fixture rules and task') }
     }
     $nativeStore.Dispose()
+    if ($interrupted) { Start-FixtureCore }
+    if ($victim) { $victim.Dispose() }
 }

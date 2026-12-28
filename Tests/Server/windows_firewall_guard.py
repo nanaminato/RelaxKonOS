@@ -32,7 +32,8 @@ def run(args):
             re.fullmatch(r'C:\\[a-zA-Z0-9_-]+', args.staging) and re.fullmatch(r'[a-zA-Z0-9-]+', args.machine) and
             re.fullmatch(r'[a-zA-Z0-9.-]+', args.ssh_host) and 1024 <= args.port <= 65535):
         raise ValueError('Invalid isolated test configuration')
-    rule = uuid.uuid4()
+    rule = args.witness_restored_rule or uuid.uuid4()
+    print('Guard rule ID', rule.hex, flush=True)
 
     def remote(script, parameters):
         digest = hashlib.sha256((ROOT / 'Tests/Deployment' / script).read_bytes()).hexdigest()
@@ -100,7 +101,7 @@ if ($env:COMPUTERNAME -ine '{args.machine}' -or (Get-FileHash -LiteralPath '{tar
         return value
 
     def exercise(before, after, interrupt=False):
-        nonlocal profile, kill_after
+        nonlocal profile, kill_after, token
         profile = dict(windowsId=str(rule), source=source, server=host, allowed=48581, denied=48582,
                        management=args.port, target=48585, before=before, after=after)
         send(guard, 'start ' + before + ' ' + after)
@@ -120,9 +121,42 @@ if ($env:COMPUTERNAME -ine '{args.machine}' -or (Get-FileHash -LiteralPath '{tar
         key = 'firewall:rule:' + hashlib.sha256((op.hex + '\n' + request['reviewId']).encode()).hexdigest().upper()
         assert api('privileged/elevation', dict(capability='FirewallRuleApply', target=key))['elevated']
         kill_after = interrupt
-        result = api('firewall/rules/apply', request)
         lookup = 'firewall/operations/' + str(op)
-        if interrupt:
+        if args.interrupt_core:
+            print('Core interruption operation', op, flush=True)
+            try:
+                api('firewall/rules/apply', request)
+            except (ConnectionError, ssl.SSLEOFError, http.client.IncompleteRead):
+                print('PASS apply connection lost', flush=True)
+            else:
+                raise RuntimeError('Core returned a response')
+            previous, = wait_for(messages, r'CUT-PROOF ([0-9]+)', 'real management disconnect', 12)
+            for _ in range(40):
+                send(guard, 'observe')
+                action, = wait_for(messages, 'OBSERVED (absent|allow)', 'worker rollback', 8)
+                if action == before:
+                    break
+                time.sleep(.5)
+            assert action == before and PEER['probe'](source, host, 48585) == 'timeout'
+            print('PASS worker removed allow and peer observed closed target before explicit restart', flush=True)
+            send(guard, 'stop')
+            wait_for(messages, 'STOPPED', 'close old guard', 10)
+            send(guard, 'restart')
+            current, = wait_for(messages, r'RESTARTED ([0-9]+)', 'start replacement Core', 80)
+            assert previous != current
+            print('PASS management listener replaced', previous, current, flush=True)
+            api(lookup, expected=403)
+            token = None
+            token = login()
+            print('PASS old session denied, same Windows identity logged in again', flush=True)
+            assert api(lookup)['phase'] == 'unconfirmed'
+            print('PASS GET without guard remains unconfirmed', flush=True)
+            send(guard, 'start ' + before + ' ' + after)
+            wait_for(messages, 'GUARD ready', 'start replacement guard', 15)
+            result = api(lookup)
+        else:
+            result = api('firewall/rules/apply', request)
+        if interrupt and not args.interrupt_core:
             wait_for(messages, 'STOPPED', 'kill after dispatch', 15)
             assert result['phase'] == 'unconfirmed', result['phase']
             for _ in range(25):
@@ -146,10 +180,11 @@ if ($env:COMPUTERNAME -ine '{args.machine}' -or (Get-FileHash -LiteralPath '{tar
 
     guard = remote('WindowsFirewallGuardLive.ps1',
                    f'-Installation {args.installation} -TestMachine {args.machine} -Source {source} -Server {host} '
-                   f'-Management {args.port} -RuleId {rule}')
+                   f'-Management {args.port} -RuleId {rule}' + (' -InterruptCore' if args.interrupt_core else ''))
     messages = queue.Queue()
     profile = None
     kill_after = False
+    challenged = threading.Event()
 
     def relay():
         nonlocal kill_after
@@ -160,10 +195,28 @@ if ($env:COMPUTERNAME -ine '{args.machine}' -or (Get-FileHash -LiteralPath '{tar
                     reply = PEER['respond'](profile, text)
                     if kill_after and json.loads(reply)[-1] == 'open':
                         kill_after = False
-                        print('PASS observed applied allow before killing guard', flush=True)
-                        send(guard, 'stop')
+                        if args.interrupt_core:
+                            assert json.loads(reply)[1:] == ['open', 'timeout', 'open', 'open']
+                            send(guard, 'cut')
+                            pid = re.fullmatch(rb'DISCONNECTED ([0-9]+)', guard.stdout.readline().strip())
+                            if not pid:
+                                raise RuntimeError('Failed to interrupt Core')
+                            # Return only the measurements from after the actual listener loss.
+                            reply = PEER['respond'](profile, text)
+                            observations = json.loads(reply)[1:]
+                            print('Post-interruption probes', *observations, flush=True)
+                            send(guard, reply)
+                            assert observations[0:2] == ['open', 'timeout']
+                            assert observations[2] in ('error', 'timeout') and observations[3] == 'open'
+                            messages.put('CUT-PROOF ' + pid[1].decode())
+                        else:
+                            print('PASS observed applied allow before killing guard', flush=True)
+                            send(guard, 'stop')
                     else:
                         send(guard, reply)
+                        if args.witness_restored_rule:
+                            assert json.loads(reply)[1:] == ['open', 'timeout', 'open', 'timeout']
+                            challenged.set()
                 else:
                     if re.fullmatch(r'Guard refused request: \w+|Firewall guard stopped: \w+', text):
                         print(text, flush=True)
@@ -175,29 +228,53 @@ if ($env:COMPUTERNAME -ine '{args.machine}' -or (Get-FileHash -LiteralPath '{tar
     try:
         wait_for(messages, 'PROFILE ready', 'Public profile fixture', 55)
         print('PASS Public profile and timed recovery armed', flush=True)
+        if args.witness_restored_rule:
+            # Requires the operator to request the matching host check separately.
+            profile = dict(windowsId=str(rule), source=source, server=host, allowed=48581, denied=48582,
+                           management=args.port, target=48585, before='absent', after='allow')
+            check_target('absent')
+            send(guard, 'start absent allow')
+            wait_for(messages, 'GUARD ready', 'witness', 15)
+            print('READY for independent host restoration check', flush=True)
+            if not challenged.wait(180):
+                raise RuntimeError('No successful challenge')
+            print('PASS independent recovery probes open timeout open timeout', flush=True)
+            # Keep the guard alive through the final native comparison and IPC reply.
+            time.sleep(12)
+            check_target('absent')
+            return
         account = remote('WindowsSmbServiceAcceptance.ps1',
-                         f'-ExerciseFirewallHandoff -ConfirmMachineChanges -ExpectedInstallationId {args.installation}')
+                         f'-ExerciseFirewallHandoff -ConfirmMachineChanges -ExpectedInstallationId {args.installation}'
+                         + (' -ExpectFirewallCoreRestart' if args.interrupt_core else ''))
         output = lines(account)
         try:
             secret = 'Aa1!' + base64.b64encode(secrets.token_bytes(42)).decode()
             send(account, secret)
             name, = wait_for(output, r'READY (rksmb[a-f0-9]{12})', 'temporary account', 60)
-            token = api('auth/login', dict(identifier=name, password=secret, clientPlatform='windows',
-                                           deviceName='Firewall guard acceptance', clientVersion='1.0'))['tokens']['accessToken']
-            del secret
+            def login():
+                return api('auth/login', dict(identifier=name, password=secret, clientPlatform='windows',
+                                              deviceName='Firewall guard acceptance', clientVersion='1.0'))['tokens']['accessToken']
+
+            token = login()
+            if not args.interrupt_core:
+                del secret
             print('PASS pinned TLS, Windows account and active controller', flush=True)
-            exercise('absent', 'allow')
-            exercise('allow', 'deny')
+            if not args.interrupt_core:
+                exercise('absent', 'allow')
+                exercise('allow', 'deny')
+                if not args.hold_deny_for_purge:
+                    exercise('deny', 'absent')
             if not args.hold_deny_for_purge:
-                exercise('deny', 'absent')
                 exercise('absent', 'allow', interrupt=True)
         finally:
             if account.poll() is None:
                 send(account, 'done')
-            wait_for(output, 'PASS same Core process after direct TLS handoff', 'Core changed', 25)
+            expected = ('PASS new Core process after listener interruption' if args.interrupt_core
+                        else 'PASS same Core process after direct TLS handoff')
+            wait_for(output, expected, 'Core lifetime', 25)
             wait_for(output, 'PASS removed temporary Windows account and profile', 'account cleanup', 35)
             assert account.wait(10) == 0
-            print('PASS same Core, temporary user and profile removed')
+            print('PASS Core lifetime verified, temporary user and profile removed')
         hold = args.hold_deny_for_purge
     finally:
         if guard.poll() is None:
@@ -214,7 +291,12 @@ if __name__ == '__main__':
     if not __debug__:
         raise RuntimeError('Acceptance requires Python assertions')
     parser = argparse.ArgumentParser()
-    parser.add_argument('--hold-deny-for-purge', action='store_true',
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--witness-restored-rule', type=uuid.UUID,
+                       help='Reopen the independent peer for a previous interrupted absent-to-allow test')
+    modes.add_argument('--interrupt-core', action='store_true',
+                       help='Terminate the isolated test Core after live allow and verify receipt after restart')
+    modes.add_argument('--hold-deny-for-purge', action='store_true',
                         help='Retain the exact test deny for a separate purge check and manual cleanup')
     for field in ('config', 'ssh-host', 'machine', 'ip', 'source', 'staging', 'installation', 'pin'):
         parser.add_argument('--' + field, required=True)
