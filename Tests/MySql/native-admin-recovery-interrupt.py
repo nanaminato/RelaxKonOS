@@ -14,7 +14,7 @@ operation = str(uuid.uuid4())
 request = {
     "operation": "MySqlExecute", "operationId": operation,
     "mySql": {"Confirmed": True, "Action": "RecoverAdministrator", "Revision": state["Revision"],
-              "AdministratorInstanceId": state["Instance"]},
+              "InstanceId": state["Instance"]},
 }
 with subprocess.Popen([sys.argv[1], "helper-stdin"], stdin=subprocess.PIPE,
                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as helper:

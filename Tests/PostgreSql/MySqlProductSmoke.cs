@@ -46,7 +46,7 @@ internal static class MySqlProductSmoke
             {
                 var before = await service.ReadAsync(default);
                 var done = await Submit(action == MySqlAction.Install ? InstallationOperationKind.Install : InstallationOperationKind.Configure,
-                    new(true, action, before.Revision));
+                    new(true, action, before.Revision, InstanceId: before.InstanceId));
                 Check(done.State == InstallationOperationState.Succeeded, action + " commits via the production queue: " + done.ProblemCode);
             }
 
@@ -187,7 +187,7 @@ internal static class MySqlProductSmoke
                 }
                 var recovery = initial.PendingOperationId is { } pending
                     ? new MySqlRequest(true, RecoverOperationId: pending)
-                    : new MySqlRequest(true, MySqlAction.RecoverAdministrator, initial.Revision, AdministratorInstanceId: instance);
+                    : new MySqlRequest(true, MySqlAction.RecoverAdministrator, initial.Revision, InstanceId: instance);
                 if (mode == "--admin-after-restart")
                 {
                     Check(initial.PendingAdministratorRecovery && initial.PendingOperationId is not null && !initial.Running,

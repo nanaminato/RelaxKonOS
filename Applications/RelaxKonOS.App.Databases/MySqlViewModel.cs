@@ -106,9 +106,9 @@ public sealed partial class MySqlViewModel(IServerMySql client, IExternalServerC
             var maintenance = action is null && snapshot.PendingMaintenance is not null;
             Func<Task<bool>>? confirm = maintenance ? ConfirmMaintenanceAsync is { } ask ? () => ask(null) : null
                 : remote ? ConfirmRemoteAsync : administrator ? ConfirmAdministratorAsync : ConfirmAsync;
-            if (confirm is null || !await confirm() || _invalid || !connection.IsCurrent) return;
+            if (confirm is null || !await confirm() || _invalid || !connection.IsCurrent || State != snapshot) return;
             _submission = action is null ? new MySqlRequest(true, RecoverOperationId: snapshot.PendingOperationId)
-                : new MySqlRequest(true, action, snapshot.Revision, AdministratorInstanceId: administrator ? snapshot.InstanceId : null);
+                : new MySqlRequest(true, action, snapshot.Revision, InstanceId: snapshot.InstanceId);
             _submissionTask = maintenance ? MaintenanceInstallation : remote ? RemoteInstallation : administrator ? AdministratorInstallation : action is null && snapshot.PendingAccount is not null ? AccountInstallation : Installation;
             await SendAsync();
         }

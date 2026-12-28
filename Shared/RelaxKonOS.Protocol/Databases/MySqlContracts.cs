@@ -7,18 +7,35 @@ namespace RelaxKonOS.Protocol.Databases;
 public enum MySqlAction { Install, Initialize, Start, Stop, Verify, CreateDatabase, CreateAccount, SetGrant, ChangePassword, RecoverAdministrator, ConfigureRemote, Maintain }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record MySqlRequest(bool Confirmed, MySqlAction? Action = null, long Revision = 0, Guid? RecoverOperationId = null, MySqlAccountCommand? Account = null, Guid? AdministratorInstanceId = null, MySqlRemoteChange? Remote = null, MySqlMaintenanceCommand? Maintenance = null, string? InstallVersion = null)
+public sealed record MySqlRequest(bool Confirmed, MySqlAction? Action = null, long Revision = 0, Guid? RecoverOperationId = null, MySqlAccountCommand? Account = null, Guid? InstanceId = null, MySqlRemoteChange? Remote = null, MySqlMaintenanceCommand? Maintenance = null, string? InstallVersion = null)
 {
     [JsonIgnore]
-    public bool Valid => Confirmed && (InstallVersion is null || Action == MySqlAction.Install && InstallVersion is "8.4.11" or "8.4.13") && (RecoverOperationId is { } id
-        ? id != Guid.Empty && Action is null && Revision == 0 && Account is null && AdministratorInstanceId is null && Remote is null && Maintenance is null
-        : Action is { } action && Enum.IsDefined(action) && Revision > 0 && (action == MySqlAction.Maintain
-            ? Account is null && AdministratorInstanceId is null && Remote is null && Maintenance?.Valid == true
-            : Maintenance is null && (action == MySqlAction.ConfigureRemote
-            ? Account is null && AdministratorInstanceId is null && Remote?.Valid == true
-            : Remote is null && (action == MySqlAction.RecoverAdministrator
-            ? Account is null && AdministratorInstanceId is { } target && target != Guid.Empty
-            : AdministratorInstanceId is null && (action >= MySqlAction.CreateDatabase ? Account?.Valid(action) == true : Account is null)))));
+    public bool Valid
+    {
+        get
+        {
+            if (!Confirmed || InstallVersion is not null &&
+                (Action != MySqlAction.Install || InstallVersion is not ("8.4.11" or "8.4.13"))) return false;
+            if (RecoverOperationId is { } id)
+                return id != Guid.Empty && Action is null && Revision == 0 && InstanceId is null &&
+                    Account is null && Remote is null && Maintenance is null;
+            if (Action is not { } action || Revision <= 0) return false;
+            return action switch
+            {
+                MySqlAction.Install or MySqlAction.Initialize =>
+                    InstanceId is null && Account is null && Remote is null && Maintenance is null,
+                MySqlAction.Start or MySqlAction.Stop or MySqlAction.Verify or MySqlAction.RecoverAdministrator =>
+                    InstanceId is { } target && target != Guid.Empty && Account is null && Remote is null && Maintenance is null,
+                MySqlAction.Maintain =>
+                    InstanceId is null && Account is null && Remote is null && Maintenance?.Valid == true,
+                MySqlAction.ConfigureRemote =>
+                    InstanceId is null && Account is null && Maintenance is null && Remote?.Valid == true,
+                MySqlAction.CreateDatabase or MySqlAction.CreateAccount or MySqlAction.SetGrant or MySqlAction.ChangePassword =>
+                    InstanceId is null && Remote is null && Maintenance is null && Account?.Valid(action) == true,
+                _ => false
+            };
+        }
+    }
 }
 
 public sealed record MySqlState(bool Supported, long Revision, bool Installed, Guid? InstanceId,

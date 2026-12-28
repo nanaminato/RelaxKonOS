@@ -70,7 +70,7 @@ public static partial class PrivilegedOperationExecutor
             }
             else
             {
-                if (ledger.Revision != intent.Revision)
+                if (ledger.Revision != intent.Revision || intent.InstanceId is { } target && ledger.Instance != target)
                     throw new PgFailure("database.plan_changed");
                 if (intent.Remote is { } remote)
                     await MyRemotePreflight(ledger, remote, request.MySqlTls, request.MySqlSecrets);
@@ -79,7 +79,7 @@ public static partial class PrivilegedOperationExecutor
                 else if (intent.Maintenance is { } maintenance) await MyMaintenancePreflight(ledger, maintenance);
                 else if (intent.Account is { } account)
                     await MyAccountPreflight(ledger, intent.Action!.Value, account, request.MySqlSecrets);
-                else if (intent.Action == MySqlAction.RecoverAdministrator) await MyAdminPreflight(ledger, intent.AdministratorInstanceId!.Value);
+                else if (intent.Action == MySqlAction.RecoverAdministrator) await MyAdminPreflight(ledger, intent.InstanceId!.Value);
                 else await MyPreflight(ledger, intent.Action!.Value);
                 ledger = MySave(ledger with { Version = intent.InstallVersion ?? ledger.Version, Pending = new MyIntent(id, intent,
                     intent.Action == MySqlAction.Initialize ? Guid.NewGuid() : ledger.Instance, "Prepared") });
@@ -130,7 +130,8 @@ public static partial class PrivilegedOperationExecutor
         if (ledger.Revision < 1 || ledger.Instance == Guid.Empty || ledger.Instance is not null && !ledger.Installed && !ledger.Retained
             || MySqlMaintenancePolicy.Artifacts(ledger.Version) is null
             || ledger.Receipts is null || ledger.Pending is { } saved &&
-            (saved.Id == Guid.Empty || !saved.Request.Valid || saved.Request.Action is null))
+            (saved.Id == Guid.Empty || saved.Request is not { Valid: true, Action: not null } ||
+             saved.Request.InstanceId is { } target && (target != saved.Instance || target != ledger.Instance)))
             throw new PgFailure("database.state_invalid");
         return ledger;
     }

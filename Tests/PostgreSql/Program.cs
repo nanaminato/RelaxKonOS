@@ -1,4 +1,5 @@
 using System.Text.Json;
+using RelaxKonOS.Protocol.Databases;
 using RelaxKonOS.PrivilegedHelper;
 using RelaxKonOS.ManagedRuntimes.ComponentPackages;
 using RelaxKonOS.ManagedRuntimes.PostgreSql;
@@ -55,6 +56,20 @@ void Check(bool condition, string label)
     checks++;
     Console.WriteLine("PASS " + label);
 }
+foreach (var action in new[] { MySqlAction.Start, MySqlAction.Stop, MySqlAction.Verify, MySqlAction.RecoverAdministrator })
+{
+    var command = new MySqlRequest(true, action, 3, InstanceId: instance);
+    Check(command.Valid && JsonSerializer.Deserialize<MySqlRequest>(JsonSerializer.Serialize(command)) == command
+        && !(command with { InstanceId = null }).Valid && !(command with { InstanceId = Guid.Empty }).Valid
+        && !(command with { Account = new(instance, "sample") }).Valid,
+        $"MySQL {action} binds exactly one reviewed instance");
+}
+Check(!new MySqlRequest(true, MySqlAction.Install, 1, InstanceId: instance).Valid
+    && !new MySqlRequest(true, MySqlAction.Initialize, 1, InstanceId: instance).Valid
+    && !new MySqlRequest(true, RecoverOperationId: Guid.NewGuid(), InstanceId: instance).Valid
+    && new MySqlRequest(true, MySqlAction.Initialize, 1).Valid
+    && new MySqlRequest(true, RecoverOperationId: Guid.NewGuid()).Valid,
+    "MySQL provisioning and receipt recovery cannot override the instance");
 var mysqlRemote = new RelaxKonOS.Protocol.Databases.MySqlRemotePolicy(instance, "10.77.0.1", "10.77.0.2",
     "tlsfixture", "tlsprobe", RelaxKonOS.Protocol.Databases.MySqlGrant.ReadOnly, "mysql.example.test", Guid.NewGuid(), new string('A', 64));
 Check(mysqlRemote.Valid && !(mysqlRemote with { SourceAddress = "10.77.0.0/24" }).Valid

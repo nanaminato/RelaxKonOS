@@ -143,7 +143,7 @@ public static partial class PrivilegedOperationExecutor
     private static async Task<MyLedger> MyContinueAdmin(MyLedger ledger)
     {
         var intent = ledger.Pending!;
-        var instance = intent.Request.AdministratorInstanceId!.Value;
+        var instance = intent.Request.InstanceId!.Value;
         if (ledger.Instance != instance) throw new PgFailure("database.instance_invalid");
         var normal = MySqlBootstrapPolicy.Plan(instance);
         var repair = MyRecoveryPlan(normal, intent.Id);

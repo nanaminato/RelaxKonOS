@@ -491,6 +491,32 @@ internal static class DatabaseWorkspaceChecks
         mysql.State = mysql.State with { Installed = true };
         Check(mysql.CanInitialize && !mysql.CanInstall, "MySQL installed host exposes initialization");
         mysql.State = mysql.State with { InstanceId = Guid.NewGuid(), Running = true, Verified = true };
+        using var lifecycleHandler = new LostResponseHandler(InstallationServiceId.MySql);
+        using var lifecycleHttp = new HttpClient(lifecycleHandler);
+        mysql.Installation.Dispose();
+        mysql.Installation = new(DesktopInstallationText.Instance,
+            new InstallationClient(lifecycleHttp, DispatchProxy.Create<IAuthSession, EntrySession>()), null!,
+            InstallationServiceId.MySql, false, () => Task.CompletedTask, () => Task.FromResult(false));
+        var originalTarget = mysql.State.InstanceId;
+        mysql.ConfirmAsync = () =>
+        {
+            mysql.State = mysql.State! with { InstanceId = Guid.NewGuid() };
+            return Task.FromResult(true);
+        };
+        mysql.StopCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(mysql.State.InstanceId != originalTarget && lifecycleHandler.Bodies.Count == 0,
+            "MySQL target replacement at the same revision during confirmation blocks submission");
+        var reviewedMySql = mysql.State;
+        mysql.ConfirmAsync = () => Task.FromResult(true);
+        mysql.StopCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(mysql.CanResume && lifecycleHandler.Bodies.Count == 1 &&
+            System.Text.Json.JsonSerializer.Deserialize<MySqlRequest>(lifecycleHandler.Bodies[0], RelaxKonOsJsonOptions.Default)
+                == new MySqlRequest(true, MySqlAction.Stop, reviewedMySql.Revision, InstanceId: reviewedMySql.InstanceId),
+            "MySQL stop carries the reviewed instance and revision");
+        mysql.State = reviewedMySql with { InstanceId = Guid.NewGuid() };
+        mysql.ResumeCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(!mysql.CanResume && lifecycleHandler.Bodies.Count == 2 && lifecycleHandler.Bodies[0] == lifecycleHandler.Bodies[1]
+            && lifecycleHandler.Keys[0] == lifecycleHandler.Keys[1], "MySQL retry keeps the original target and key");
         var mysqlView = new MySqlOverview { DataContext = mysql };
         var mysqlWindow = new Window { Width = 760, Height = 460, Content = mysqlView };
         DatabaseWorkspaceLanguage.Bind(mysqlWindow, localization);
