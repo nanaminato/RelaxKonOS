@@ -176,6 +176,17 @@ internal sealed class ApplicationDeploymentService(
                     RetainedOutcomeUnknown);
             }
 
+            if (application.PublishedRoute is not null && entry.CandidateContainerId is { } activated
+                && application.ContainerId == activated && application.CurrentRevisionId == operation.TargetRevisionId)
+            {
+                // The catalog may already have committed while the previous worker or route
+                // backups still exist. Do not misreport the current candidate as a restored worker.
+                var owned = await runtime.FindApplicationContainersAsync(application.Id, cancellationToken);
+                if (owned.Count != 1 || owned[0].Id != activated
+                    || await runtime.FindBoundContainerAsync(application, cancellationToken) is not { State: "running" }
+                    || !await proxy.MatchesPublishedAsync(application, cancellationToken)) return UnverifiedCandidate;
+                return new ApplicationDeploymentRecovery(DeploymentOperationState.Succeeded, null, null);
+            }
             if (!await ReconcileCandidateAsync(entry, application, cancellationToken)) return UnverifiedCandidate;
 
             var canonical = await runtime.FindBoundContainerAsync(application, cancellationToken, recovering: true);
@@ -209,6 +220,7 @@ internal sealed class ApplicationDeploymentService(
         catch (Exception exception) when (IsExpected(exception))
         {
             logger.LogWarning(exception, "Recovery of an interrupted deployment operation did not complete. OperationId={OperationId}", operation.OperationId);
+            if (entry.CandidateContainerId is not null) return UnverifiedCandidate;
             return new ApplicationDeploymentRecovery(DeploymentOperationState.Failed, ApplicationDeploymentProblemCodes.Interrupted, ApplicationDeploymentProblemCodes.RecoveryUnknown);
         }
     }
@@ -365,15 +377,14 @@ internal sealed class ApplicationDeploymentService(
         IApplicationDeploymentProgress progress, CancellationToken cancellationToken, bool rollback, bool retained = false)
     {
         var definition = EffectiveDefinition(application, revision);
-        if (application.PublishedRoute is { } published && definition.SiteId != published.SiteId)
-            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
+        var routes = await proxy.PrepareAsync(application, definition, cancellationToken);
         var previous = await runtime.FindBoundContainerAsync(application, cancellationToken);
         if (rollback && previous is null)
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftContainerMissing);
         var previousWasRunning = previous is not null && previous.State.Equals("running", StringComparison.OrdinalIgnoreCase);
         string? candidateId = null;
         var previousRenamed = false;
-        ApplicationDeploymentProxyResult? proxyApplied = null;
+        var committed = false;
 
         if (retained)
         {
@@ -428,19 +439,9 @@ internal sealed class ApplicationDeploymentService(
 
             // Activation is the critical section: cancellation is no longer offered from here on.
             await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Activating, null, false), cancellationToken);
-            if (definition.SiteId is { Length: > 0 } && definition.HostPort is { } hostPort)
-            {
-                proxyApplied = await proxy.ApplyAsync(definition, hostPort, cancellationToken);
-                if (!proxyApplied.Success)
-                {
-                    var reverted = await proxy.RevertAsync(definition, proxyApplied, cancellationToken);
-                    throw new ProxyFailure(proxyApplied.ProblemCode ?? ApplicationDeploymentProblemCodes.ActivationFailed, reverted.ProblemCode);
-                }
-            }
-
             var canonicalName = ApplicationDeploymentValidation.ContainerName(application.Id);
-            // Keep the stopped previous instance recoverable until the candidate is live through the
-            // proxy and has acquired the canonical name. Deleting it first makes recovery impossible.
+            // Acquire the canonical name before submitting a route change. A restart that sees
+            // an uncommitted canonical candidate preserves it until the live route is verified.
             if (previous is not null)
             {
                 var renamedPrevious = await runtime.RenameAsync(previous.Id,
@@ -451,14 +452,21 @@ internal sealed class ApplicationDeploymentService(
             var renamed = await runtime.RenameAsync(candidateId, canonicalName, cancellationToken);
             if (!renamed.Success) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ContainerCreateFailed, 409);
 
-            if (previous is not null)
+            var retired = application.CurrentRevisionId;
+            void Commit(Protocol.WebServers.WebServerSiteDto? site)
             {
-                var removed = await runtime.RemoveAsync(previous.Id, cancellationToken);
-                if (!removed.Success) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ContainerRemoveFailed, 409);
+                catalog.Activate(application.Id, revision.Id, DateTimeOffset.UtcNow, (canonicalName, candidateId), site,
+                    routes is null ? null : application);
+                committed = true;
             }
 
-            var retired = application.CurrentRevisionId;
-            catalog.Activate(application.Id, revision.Id, DateTimeOffset.UtcNow, (canonicalName, candidateId), proxyApplied?.SavedSite);
+            if (routes is not null) await proxy.PublishAsync(application, routes, Commit, cancellationToken);
+            if (previous is not null)
+            {
+                var removed = await runtime.RemoveAsync(previous.Id, committed ? CancellationToken.None : cancellationToken);
+                if (!removed.Success) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ContainerRemoveFailed, 409);
+            }
+            if (routes is null) Commit(null);
             if (retired is { } retiredRevision && retiredRevision != revision.Id)
                 secrets.ReleaseMaterialized(application.Id, retiredRevision);
 
@@ -466,13 +474,18 @@ internal sealed class ApplicationDeploymentService(
                 ("Application", application.Name), ("Revision", revision.Number.ToString(System.Globalization.CultureInfo.InvariantCulture)));
             await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Completed, null, false), cancellationToken);
         }
+        catch (Exception error) when (committed)
+        {
+            // Never undo a durable activation because old-worker cleanup or progress reporting failed.
+            throw new UnverifiedCreationException(error);
+        }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             // The caller requested cancellation before activation's critical section. Cleanup must
             // not inherit that cancelled token or it would leave the candidate and a stopped old
             // instance behind.
-            await RestorePreviousAsync(application, definition, previous, previousWasRunning, candidateId, previousRenamed,
-                proxyApplied, revision, CancellationToken.None);
+            await RestorePreviousAsync(application, previous, previousWasRunning, candidateId, previousRenamed,
+                revision, CancellationToken.None);
             throw;
         }
         catch (Exception exception) when (IsExpected(exception))
@@ -481,17 +494,14 @@ internal sealed class ApplicationDeploymentService(
             var diagnosticsTruncated = exception is ApplicationDeploymentException bounded && bounded.DiagnosticsTruncated;
             var problem = exception switch
             {
-                ProxyFailure proxyFailure => proxyFailure.ProblemCode,
                 ApplicationDeploymentException domainFailure => domainFailure.ProblemCode,
                 _ => ApplicationDeploymentProblemCodes.Failed,
             };
-            var recovery = await RestorePreviousAsync(application, definition, previous, previousWasRunning, candidateId, previousRenamed,
-                proxyApplied, revision, cancellationToken);
+            var recovery = await RestorePreviousAsync(application, previous, previousWasRunning, candidateId, previousRenamed,
+                revision, cancellationToken);
             logger.LogWarning("Deployment activation failed. ApplicationId={ApplicationId}, ProblemCode={ProblemCode}, Recovery={Recovery}",
-                application.Id, problem, recovery.ProblemCode ?? "<none>");
-            throw recovery.ProblemCode is { Length: > 0 }
-                ? new DeploymentFailure(problem, recovery.ProblemCode, diagnostics, diagnosticsTruncated)
-                : new ApplicationDeploymentException(problem, 409, diagnostics, diagnosticsTruncated);
+                application.Id, problem, recovery);
+            throw new DeploymentFailure(problem, recovery, diagnostics, diagnosticsTruncated);
         }
     }
 
@@ -499,9 +509,9 @@ internal sealed class ApplicationDeploymentService(
     /// Best-effort restore of the previous instance. A failed recovery is reported on its own, so the
     /// original error is never replaced and a partial success is never presented as a success.
     /// </summary>
-    private async Task<ApplicationDeploymentProxyResult> RestorePreviousAsync(
-        ApplicationRecord application, ApplicationRecord definition, DockerContainerDto? previous, bool previousWasRunning, string? candidateId,
-        bool previousRenamed, ApplicationDeploymentProxyResult? proxyApplied, RevisionRecord candidateRevision, CancellationToken cancellationToken)
+    private async Task<string> RestorePreviousAsync(
+        ApplicationRecord application, DockerContainerDto? previous, bool previousWasRunning, string? candidateId,
+        bool previousRenamed, RevisionRecord candidateRevision, CancellationToken cancellationToken)
     {
         try
         {
@@ -512,37 +522,31 @@ internal sealed class ApplicationDeploymentService(
             }
             secrets.ReleaseMaterialized(application.Id, candidateRevision.Id);
 
-            if (proxyApplied is { PreviousDefinition: not null })
-            {
-                var reverted = await proxy.RevertAsync(definition, proxyApplied, cancellationToken);
-                if (!reverted.Success) return new ApplicationDeploymentProxyResult(false, ApplicationDeploymentProblemCodes.RecoveryFailed, null, null, null, null);
-            }
-
             if (previous is null)
             {
                 if (application.DesiredState == ApplicationDesiredState.Retained) catalog.MarkRetained(application.Id);
                 else catalog.BindRuntime(application.Id, null, null, ApplicationDesiredState.Stopped);
-                return new ApplicationDeploymentProxyResult(true, ApplicationDeploymentProblemCodes.PreviousInstanceRestored, null, null, null, null);
+                return ApplicationDeploymentProblemCodes.PreviousInstanceRestored;
             }
 
             if (previousRenamed)
             {
                 var restoredName = await runtime.RenameAsync(previous.Id, ApplicationDeploymentValidation.ContainerName(application.Id), cancellationToken);
-                if (!restoredName.Success) return new ApplicationDeploymentProxyResult(false, ApplicationDeploymentProblemCodes.RecoveryFailed, null, null, null, null);
+                if (!restoredName.Success) return ApplicationDeploymentProblemCodes.RecoveryFailed;
             }
 
             if (previousWasRunning)
             {
                 var started = await runtime.StartAsync(previous.Id, cancellationToken);
-                if (!started.Success) return new ApplicationDeploymentProxyResult(false, ApplicationDeploymentProblemCodes.RecoveryFailed, null, null, null, null);
+                if (!started.Success) return ApplicationDeploymentProblemCodes.RecoveryFailed;
             }
             catalog.BindRuntime(application.Id, previous.Names, previous.Id, null);
-            return new ApplicationDeploymentProxyResult(true, ApplicationDeploymentProblemCodes.PreviousInstanceRestored, null, null, null, null);
+            return ApplicationDeploymentProblemCodes.PreviousInstanceRestored;
         }
         catch (Exception exception) when (IsExpected(exception))
         {
             logger.LogWarning(exception, "Restoring the previous instance failed. ApplicationId={ApplicationId}", application.Id);
-            return new ApplicationDeploymentProxyResult(false, ApplicationDeploymentProblemCodes.RecoveryFailed, null, null, null, null);
+            return ApplicationDeploymentProblemCodes.RecoveryFailed;
         }
     }
 
@@ -791,7 +795,7 @@ internal sealed class ApplicationDeploymentService(
     }
 
     private static bool IsExpected(Exception exception) => exception
-        is ApplicationDeploymentException or ProxyFailure or DeploymentFailure or IOException or InvalidOperationException or UnauthorizedAccessException;
+        is ApplicationDeploymentException or DeploymentFailure or IOException or InvalidOperationException or UnauthorizedAccessException;
 
     /// <summary>Execution uses the immutable revision snapshot. The mutable application record remains
     /// operator intent for the next release and must not leak into a rollback of an older revision.</summary>
@@ -824,13 +828,6 @@ internal sealed class ApplicationDeploymentService(
 
 internal sealed class UnverifiedCreationException(Exception? inner = null)
     : Exception(ApplicationDeploymentProblemCodes.CandidateUnverified, inner);
-
-/// <summary>An activation failure that also carries the outcome of reverting the reverse-proxy change.</summary>
-internal sealed class ProxyFailure(string problemCode, string? revertedProblemCode) : Exception(problemCode)
-{
-    public string ProblemCode { get; } = problemCode;
-    public string? RevertedProblemCode { get; } = revertedProblemCode;
-}
 
 /// <summary>A failure whose recovery outcome must be reported separately from the original error.</summary>
 internal sealed class DeploymentFailure(string problemCode, string recoveryProblemCode,

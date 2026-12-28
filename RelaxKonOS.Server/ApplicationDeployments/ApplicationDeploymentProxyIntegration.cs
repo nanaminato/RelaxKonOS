@@ -4,17 +4,13 @@ using RelaxKonOS.Server.WebServer;
 
 namespace RelaxKonOS.Server.ApplicationDeployments;
 
-internal sealed record ApplicationDeploymentProxyResult(bool Success, string? ProblemCode, string? SiteInstanceId, string? SiteId, string? Domain, string? PreviousDefinition, WebServerSiteDto? SavedSite = null);
-
-/// <summary>
-/// Optional reverse-proxy integration. An application deploys without a web server, and only an
-/// explicitly associated site is ever touched: the route is added to that site's existing
-/// definition, validated before it is accepted, and restored when validation or reload fails.
-/// </summary>
 internal interface IApplicationDeploymentProxyIntegration
 {
-    Task<ApplicationDeploymentProxyResult> ApplyAsync(ApplicationRecord application, int hostPort, CancellationToken cancellationToken);
-    Task<ApplicationDeploymentProxyResult> RevertAsync(ApplicationRecord application, ApplicationDeploymentProxyResult applied, CancellationToken cancellationToken);
+    Task<NginxWebServerManager.DeploymentRoutes?> PrepareAsync(ApplicationRecord application, ApplicationRecord definition, CancellationToken ct);
+    Task PublishAsync(ApplicationRecord application, NginxWebServerManager.DeploymentRoutes plan,
+        Action<WebServerSiteDto?> commit, CancellationToken ct);
+
+    Task<bool> MatchesPublishedAsync(ApplicationRecord application, CancellationToken ct);
 
     /// <summary>Detaches the application route when the application itself is deleted. It only ever
     /// removes the route that points at this application's own upstream.</summary>
@@ -31,72 +27,41 @@ internal sealed class ApplicationDeploymentProxyIntegration(
     ApplicationDeploymentCatalogStore catalog,
     ILogger<ApplicationDeploymentProxyIntegration> logger) : IApplicationDeploymentProxyIntegration
 {
-    public async Task<ApplicationDeploymentProxyResult> ApplyAsync(ApplicationRecord application, int hostPort, CancellationToken cancellationToken)
+    private NginxWebServerManager Provider => nginx.SingleOrDefault()
+        ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ProxyUnavailable);
+
+    private bool Current(ApplicationRecord application, string instanceId, string? target) =>
+        catalog.Find(application.Id) == application
+        && !catalog.ReadApplications().Any(a => a.Id != application.Id && a.PublishedRoute is { } other
+            && other.InstanceId == instanceId && (other.SiteId == target || other.SiteId == application.PublishedRoute?.SiteId));
+
+    public async Task<NginxWebServerManager.DeploymentRoutes?> PrepareAsync(ApplicationRecord application,
+        ApplicationRecord definition, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(application.SiteId)) return new ApplicationDeploymentProxyResult(true, null, null, null, null, null);
-
-        var located = await LocateAsync(application, cancellationToken);
-        if (located is null)
-            return new ApplicationDeploymentProxyResult(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.ProxyUnavailable, null, null, null, null);
-
-        var (instanceId, site) = located.Value;
-        if (application.PublishedRoute is { } prior && !prior.Matches(site)
-            || catalog.ReadApplications().Any(other => other.Id != application.Id && other.PublishedRoute is { } binding
-                && binding.InstanceId == instanceId && binding.SiteId == site.Id))
-            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
-        var upstream = $"http://127.0.0.1:{hostPort}";
-        var routes = site.Routes
-            .Where(route => !string.Equals(route.Path, "/", StringComparison.Ordinal))
-            .ToList();
-        routes.Insert(0, new WebServerProxyRouteDto("/", upstream));
-
-        var request = new UpsertWebServerSiteRequest(
-            site.Id, site.Name, site.Bindings, site.RootPath, GrantNginxReadAccess: false, site.SpaFallback,
-            routes, site.CertificateId, site.HttpsEnabled, site.RedirectHttpToHttps, site.Ipv6Enabled,
-            site.CertificatePath, site.PrivateKeyPath, site.UpdatedAt);
-
-        try
+        var prior = application.PublishedRoute;
+        if (prior is null && definition.SiteId is null) return null;
+        var instance = prior?.InstanceId;
+        if (definition.SiteId is not null)
         {
-            var saved = await manager.UpsertSiteAsync(instanceId, request, cancellationToken);
-            if (saved is null)
-                return new ApplicationDeploymentProxyResult(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.ActivationFailed, null, null, null, null);
-
-            var validation = await manager.TestConfigurationAsync(instanceId, cancellationToken);
-            if (validation is { Valid: false })
-            {
-                logger.LogWarning("Reverse-proxy validation rejected the application route. SiteId={SiteId}", site.Id);
-                return new ApplicationDeploymentProxyResult(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.ProxyValidationFailed,
-                    instanceId, site.Id, saved.DomainsDisplay, Describe(site, saved.UpdatedAt));
-            }
-
-            return new ApplicationDeploymentProxyResult(true, null, instanceId, site.Id, saved.DomainsDisplay, Describe(site, saved.UpdatedAt), saved);
+            var located = await LocateAsync(definition with { SiteInstanceId = instance }, ct)
+                ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ProxyUnavailable);
+            instance = located.InstanceId;
         }
-        catch (Exception exception) when (exception is InvalidOperationException or IOException or NginxWebServerManager.WebServerSiteConflictException or NginxWebServerManager.WebServerSiteValidationException or NginxWebServerManager.WebServerSiteApplyException)
-        {
-            logger.LogWarning(exception, "Reverse-proxy activation failed for site {SiteId}.", site.Id);
-            return new ApplicationDeploymentProxyResult(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.ActivationFailed, null, null, null, null);
-        }
+        if (instance is null || !Current(application, instance, definition.SiteId))
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
+        return await Provider.PrepareDeploymentRoutesAsync(instance, prior, definition.SiteId, definition.HostPort, ct);
     }
 
-    /// <summary>Re-applies the site definition captured before the failed change.</summary>
-    public async Task<ApplicationDeploymentProxyResult> RevertAsync(ApplicationRecord application, ApplicationDeploymentProxyResult applied, CancellationToken cancellationToken)
+    public Task PublishAsync(ApplicationRecord application, NginxWebServerManager.DeploymentRoutes plan,
+        Action<WebServerSiteDto?> commit, CancellationToken ct) =>
+        Provider.PublishDeploymentRoutesAsync(plan, () => Current(application, plan.InstanceId, plan.Target), commit, ct);
+
+    public Task<bool> MatchesPublishedAsync(ApplicationRecord application, CancellationToken ct)
     {
-        if (applied.PreviousDefinition is null || applied.SiteInstanceId is null || applied.SiteId is null) return new ApplicationDeploymentProxyResult(true, null, null, null, null, null);
-        var previous = Deserialize(applied.PreviousDefinition);
-        if (previous is null) return new ApplicationDeploymentProxyResult(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.RecoveryUnknown, null, null, null, null);
-        try
-        {
-            var restored = await manager.UpsertSiteAsync(applied.SiteInstanceId, previous, cancellationToken);
-            return restored is null
-                ? new ApplicationDeploymentProxyResult(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.ProxyValidationFailed, null, null, null, null)
-                : new ApplicationDeploymentProxyResult(true, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.PreviousInstanceRestored,
-                    applied.SiteInstanceId, applied.SiteId, restored.DomainsDisplay, applied.PreviousDefinition);
-        }
-        catch (Exception exception) when (exception is InvalidOperationException or IOException or NginxWebServerManager.WebServerSiteConflictException or NginxWebServerManager.WebServerSiteValidationException or NginxWebServerManager.WebServerSiteApplyException)
-        {
-            logger.LogWarning(exception, "Reverse-proxy restore failed for site {SiteId}.", applied.SiteId);
-            return new ApplicationDeploymentProxyResult(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.RecoveryFailed, null, null, null, null);
-        }
+        var binding = application.PublishedRoute ?? throw new InvalidOperationException();
+        return Provider.WithDeploymentSiteAsync(binding.InstanceId, binding.SiteId,
+            site => Current(application, binding.InstanceId, binding.SiteId) && binding.Matches(site),
+            (_, _) => Task.CompletedTask, ct);
     }
 
     public async Task WithDetachedRouteAsync(ApplicationRecord application, Func<ApplicationRecord, Task> remove, CancellationToken ct)
@@ -177,16 +142,5 @@ internal sealed class ApplicationDeploymentProxyIntegration(
             found = (instance.Id, site);
         }
         return found;
-    }
-
-    private static string Describe(WebServerSiteDto site, DateTimeOffset appliedUpdatedAt) => System.Text.Json.JsonSerializer.Serialize(new UpsertWebServerSiteRequest(
-        site.Id, site.Name, site.Bindings, site.RootPath, GrantNginxReadAccess: false, site.SpaFallback,
-        site.Routes, site.CertificateId, site.HttpsEnabled, site.RedirectHttpToHttps, site.Ipv6Enabled,
-        site.CertificatePath, site.PrivateKeyPath, appliedUpdatedAt));
-
-    private static UpsertWebServerSiteRequest? Deserialize(string value)
-    {
-        try { return System.Text.Json.JsonSerializer.Deserialize<UpsertWebServerSiteRequest>(value, RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default); }
-        catch (System.Text.Json.JsonException) { return null; }
     }
 }

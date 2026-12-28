@@ -36,6 +36,29 @@ internal static class DeploymentSiteRecoveryChecks
             throw new InvalidOperationException("Detaching a sole root must retain site bindings with an empty route set.");
         Console.WriteLine("Deployment site deletion checked exact root, sibling routes, version and retained fallback.");
 
+        var destination = site with { Id = "target", Name = "target", Bindings = [new("target.test", 18083)], Routes = [other] };
+        var switchTime = site.UpdatedAt.AddSeconds(3);
+        var moved = NginxWebServerManager.ChangeDeploymentRoutes([site, destination], binding, destination.Id, 18084, switchTime);
+        var rebound = DeploymentSiteBinding.Capture("server", moved[1], 18084);
+        var rolled = NginxWebServerManager.ChangeDeploymentRoutes(moved, rebound, site.Id, binding.Port, switchTime);
+        if (moved[0].Routes is not [var retained] || retained != other || moved[1].Routes.Count != 2
+            || moved[1].Routes[1] != other || !rebound.Matches(moved[1])
+            || rolled[0].Routes is not [var kept] || kept != other || rolled[1].Routes[0] != root
+            || rolled.Any(s => s.UpdatedAt <= switchTime)
+            || NginxWebServerManager.ChangeDeploymentRoutes([site], binding, null, null, switchTime)[0].Routes.Count != 1)
+            throw new InvalidOperationException("Moving and withdrawing the published root must preserve siblings and advance both versions.");
+        foreach (var conflict in new[] { destination with { RootPath = "/srv" }, destination with { Routes = [root] },
+                     destination with { ServerId = "other" }, destination with { Bindings = site.Bindings } })
+        {
+            try
+            {
+                NginxWebServerManager.ChangeDeploymentRoutes([site, conflict], binding, conflict.Id, 18084, switchTime);
+                throw new InvalidOperationException("An occupied or unrelated site was accepted as a destination.");
+            }
+            catch (ApplicationDeploymentException error) when (error.ProblemCode == RelaxKonOS.Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.DriftUnownedResource) { }
+        }
+        Console.WriteLine("Deployment site switching checked exact roots, versions, rollback, withdrawal and foreign targets.");
+
         static object Bind(string ip, string port) => new { HostIp = ip, HostPort = port };
         static Dictionary<string, object[]> Map(params object[] rows) => new() { ["8080/tcp"] = rows };
         static bool Published(object configured, object live) => DockerCliEngineService.MatchesDeploymentPort(

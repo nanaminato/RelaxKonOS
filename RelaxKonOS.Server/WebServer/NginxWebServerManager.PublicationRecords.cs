@@ -1,3 +1,4 @@
+using static RelaxKonOS.Server.WebServer.Native.NginxFieldValidation;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -134,7 +135,7 @@ internal sealed partial class NginxWebServerManager
     }
 
     private async Task<string?> PublicationRevisionAsync(WebServerDto instance, IReadOnlyList<WebServerSiteDto> records,
-        CancellationToken ct, bool observeOnly = false)
+        CancellationToken ct, bool observeOnly = false, IReadOnlyDictionary<string, string>? routeBackups = null)
     {
         try
         {
@@ -156,7 +157,13 @@ internal sealed partial class NginxWebServerManager
                 if (record.HttpsEnabled && paths == null) return null;
                 var challenge = record.AcmeHttp01 || enabled ? webRootChallenges.RootPath : null;
                 var file = Path.Combine(directory, record.Id + ".conf");
-                if (!IsAbsent(file + ".rollback") || !IsAbsent(file + ".cleanup.rollback")) return null;
+                if (!IsAbsent(file + ".cleanup.rollback")) return null;
+                var backup = file + ".rollback";
+                if (routeBackups != null && routeBackups.TryGetValue(file, out var before))
+                {
+                    if (IsSymbolicLink(backup) || !await MatchesSiteConfigAsync(backup, before, ct)) return null;
+                }
+                else if (!IsAbsent(backup)) return null;
                 expected.Add(file, RenderSiteConfiguration(record, paths, challenge));
             }
 

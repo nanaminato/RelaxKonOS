@@ -247,7 +247,8 @@ internal sealed class ApplicationDeploymentCatalogStore
 
     /// <summary>Marks a published revision as the running version after a successful activation.</summary>
     public ApplicationRecord Activate(Guid applicationId, Guid revisionId, DateTimeOffset deployedAt,
-        (string Name, string Id)? runtimeBinding = null, Protocol.WebServers.WebServerSiteDto? publishedSite = null)
+        (string Name, string Id)? runtimeBinding = null, Protocol.WebServers.WebServerSiteDto? publishedSite = null,
+        ApplicationRecord? expected = null)
     {
         lock (_gate)
         {
@@ -257,12 +258,17 @@ internal sealed class ApplicationDeploymentCatalogStore
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.RevisionNotFound, 404);
             var binding = publishedSite is null ? null : DeploymentSiteBinding.Capture(
                 publishedSite.ServerId, publishedSite, revision.HostPort ?? 0);
+            if (expected is not null && (Find(applicationId) != expected || binding?.SiteId != revision.SiteId
+                || binding is not null && _ledger.Applications.Any(other => other.Id != applicationId
+                    && other.PublishedRoute is { } existing && (existing.Port == binding.Port
+                        || existing.InstanceId == binding.InstanceId && existing.SiteId == binding.SiteId))))
+                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DefinitionConflict);
+            // Rollback can activate a site other than the one in the pending draft.
             return Update(applicationId, application => application with
             {
-                PublishedRoute = binding ?? application.PublishedRoute,
-                SiteInstanceId = binding?.InstanceId ?? application.SiteInstanceId,
-                SiteId = binding?.SiteId ?? application.SiteId,
-                Domain = publishedSite?.DomainsDisplay ?? application.Domain,
+                PublishedRoute = expected is null ? application.PublishedRoute : binding,
+                SiteInstanceId = expected is null ? application.SiteInstanceId : binding?.SiteId == application.SiteId ? binding?.InstanceId : null,
+                Domain = expected is null ? application.Domain : binding?.SiteId == application.SiteId ? publishedSite?.DomainsDisplay : null,
                 CurrentRevisionId = revisionId,
                 CatalogTemplateId = revision.CatalogTemplateId,
                 CatalogTemplateVersion = revision.CatalogTemplateVersion,
