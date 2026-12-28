@@ -1,0 +1,12 @@
+archive a0ada18ae7e70905a3f6be953ae9e73983ecb4c521edaa790034616e3bf54216 278773760
+bundle: OK
+PASS verified systemd runner
+PASS LinuxSystem control missing and pending ledger refused disabled startup, enabled HTTP 401 with unchanged ledger, settled disabled HTTP 404
+PASS LinuxSystem login missing and pending ledger refused disabled startup, enabled HTTP 401 with unchanged ledger, settled disabled HTTP 404
+PASS Guardian and Helper retained original PIDs across Core restarts
+PASS system uninstall uplan-d4f5993743504af6bd9845ea1217990d steps 6 keep False purge True
+PASS LinuxSystem Tailscale disabled startup checks and final purge
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed

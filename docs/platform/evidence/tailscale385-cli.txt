@@ -1,0 +1,48 @@
+PASS TAILSCALE BOUNDARY 1: Tailscale coordinators and journals share an independent execution assembly
+PASS TAILSCALE BOUNDARY 2: The signed Tailscale execution package verifies, installs and replaces the bundled catalog entry
+PASS TAILSCALE BOUNDARY 3: Resolving the three Host proxies does not construct or wake the Tailscale graph
+PASS TAILSCALE BOUNDARY 4: A dormant module with no journals permits disable without activation
+PASS TAILSCALE BOUNDARY 5: Caller cancellation cannot detach a noncooperative actual status IPC Task or release its runtime
+PASS TAILSCALE BOUNDARY 6: Status cancellation returns its real lease only after IPC completes
+PASS TAILSCALE BOUNDARY 7: Runtime, coordinators, Helper bridges and execution load context are collectable after release despite retained caller Tasks
+PASS TAILSCALE BOUNDARY 8: Sixteen real graph wake/release cycles leave no graph or active lease behind; no ALC/code-unload claim
+PASS TAILSCALE BOUNDARY 9: Durable Applying transfers cancellation to the original Helper authority while the real method lease covers execution
+PASS TAILSCALE BOUNDARY 10: An accepted control mutation completes once after HTTP cancellation
+PASS TAILSCALE BOUNDARY 11: A reviewed plan and its own completed result survive object eviction without replay
+PASS TAILSCALE BOUNDARY 12: A lost original response remains Unknown in the encrypted journal
+PASS TAILSCALE BOUNDARY 13: A later matching live host state cannot manufacture original success across generations
+PASS TAILSCALE BOUNDARY 14: Unresolved control blocks inventory admission and disabled startup
+PASS TAILSCALE BOUNDARY 15: Only the external owner's original matching receipt resolves control Unknown, without a new execution
+PASS TAILSCALE BOUNDARY 16: Observed original receipt clears the deactivation blocker
+PASS TAILSCALE BOUNDARY 17: A first-login Begin holds its actual runtime through the original noncancelable accepted IPC
+PASS TAILSCALE BOUNDARY 18: The issued first-login operation preserves host and original session identity across graph generations
+PASS TAILSCALE BOUNDARY 19: The same owner can observe an issued login after reconnect and eviction without rerunning login
+PASS TAILSCALE BOUNDARY 20: An issued login challenge still requires recovery before disable
+PASS TAILSCALE BOUNDARY 21: A new session cannot consume the old session's one-time browser challenge
+PASS TAILSCALE BOUNDARY 22: The original session alone receives a redacted, one-time dedicated challenge response
+PASS TAILSCALE BOUNDARY 23: A retained challenge Task and issued durable login do not root the released graph or replay challenge/native Begin
+PASS TAILSCALE BOUNDARY 24: A durable login ClosingRequest retains real execution protection and its original intent after reconnect
+PASS TAILSCALE BOUNDARY 25: Manual close records observation without inventing native login success
+PASS TAILSCALE BOUNDARY 26: The original manual closure survives eviction without resubmitting Close or Begin
+PASS TAILSCALE BOUNDARY 27: Verified manual closure releases the login deactivation blocker
+PASS TAILSCALE BOUNDARY 28: A dropped first-login response records Unknown while preserving the original external intent and receipt
+PASS TAILSCALE BOUNDARY 29: A later Running daemon state does not replace a missing original login receipt after eviction
+PASS TAILSCALE BOUNDARY 30: Only the original login receipt resolves Unknown; later daemon state never upgrades Issued to Completed or replays Begin
+PASS TAILSCALE BOUNDARY 31: Fresh scoped grant checks are disposed and denied work reaches no external Helper action
+PASS TAILSCALE BOUNDARY 32: Retained denied control and challenge tasks release their execution contexts
+PASS TAILSCALE BOUNDARY 33: Missing confirmation, stale baseline and revoked grant never dispatch reviewed requests
+PASS TAILSCALE BOUNDARY 34: Lost reviewed control and login replies remain unknown
+PASS TAILSCALE BOUNDARY 35: Unresolved actions have independently scoped recovery previews
+PASS TAILSCALE BOUNDARY 36: Late receipts invalidate both previews before any manual closure
+PASS TAILSCALE BOUNDARY 37: Reviewed requests recover original receipts after eviction without redispatch
+PASS TAILSCALE BOUNDARY 38: Reviewed challenge requires the original scope and dedicated path
+PASS TAILSCALE BOUNDARY 39: Control journal repeated corrupt Open failures dispose unpublished native connections immediately and preserve the original corrupt file
+PASS TAILSCALE BOUNDARY 40: Login journal repeated corrupt Open failures dispose unpublished native connections immediately and preserve the original corrupt file
+PASS TAILSCALE BOUNDARY 41: The second signed package version installs alongside version one
+PASS TAILSCALE BOUNDARY 42: Before restart inventory distinguishes the live Tailscale version from the installed update
+PASS TAILSCALE BOUNDARY 43: The next Core generation runs version two and reads the original control receipt
+PASS TAILSCALE BOUNDARY 44: A new Core generation returns both reviewed receipts without repeating the actions
+PASS TAILSCALE BOUNDARY 45: A new Core generation cannot reclaim an already released challenge
+PASS TAILSCALE BOUNDARY 46: A rollback preserves the effective version until Core restarts
+PASS TAILSCALE BOUNDARY 47: The restored version serves the same durable receipt
+Tailscale boundary checks passed: 47

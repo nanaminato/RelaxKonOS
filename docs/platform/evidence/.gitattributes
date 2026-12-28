@@ -18,3 +18,6 @@ tailscale384-linux-pipe.txt -text whitespace=cr-at-eol
 tailscale384-windows-pipe.txt -text whitespace=cr-at-eol
 tailscale384-cli.txt -text whitespace=cr-at-eol
 tailscale384-clean.txt -text whitespace=cr-at-eol
+tailscale385-linux.txt -text whitespace=cr-at-eol
+tailscale385-ubuntu.txt -text whitespace=cr-at-eol
+tailscale385-cli.txt -text whitespace=cr-at-eol

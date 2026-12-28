@@ -1,0 +1,3 @@
+PASS LinuxUser control missing and pending ledger refused disabled startup, enabled HTTP 401 with unchanged ledger, settled disabled HTTP 404
+PASS LinuxUser login missing and pending ledger refused disabled startup, enabled HTTP 401 with unchanged ledger, settled disabled HTTP 404
+PASS LinuxUser Tailscale disabled startup checks and final purge
