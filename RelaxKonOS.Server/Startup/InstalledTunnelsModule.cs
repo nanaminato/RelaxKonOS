@@ -6,7 +6,7 @@ using RelaxKonOS.Server.Tunnels;
 namespace RelaxKonOS.Server.Startup;
 
 internal sealed class InstalledTunnelsModule(InstalledModuleRecord record, string contentRoot)
-    : TunnelsModule, IInstalledModuleInfo
+    : TunnelsModule, IOfficialInstalledModule
 {
     public string InstalledVersion => record.Version;
     public string ArtifactDigest => record.ArtifactSha256;
@@ -14,9 +14,8 @@ internal sealed class InstalledTunnelsModule(InstalledModuleRecord record, strin
     public string TrustState => record.Quarantined ? "quarantined" : "installed";
 
     internal static bool MatchesManifest(ModulePackageManifest manifest) =>
-        manifest.ModuleId == ModuleId && manifest.Purpose == "official" && manifest.Runtime == "in-process"
-        && manifest.EntryType == CollectibleTunnelExecution.EntryType
-        && manifest.EntryAssembly == $"server/{manifest.Rid}/{CollectibleTunnelExecution.AssemblyFile}"
+        OfficialInstalledModules.MatchesOfficialInProcess(manifest, ModuleId,
+            CollectibleTunnelExecution.EntryType, CollectibleTunnelExecution.AssemblyFile)
         && manifest.Capabilities is [ServerCapabilities.Tunnels] && manifest.Dependencies is [];
 
     public override void ConfigureServices(WebApplicationBuilder builder, ServerModuleContext context)
@@ -31,11 +30,6 @@ internal sealed class InstalledTunnelsModule(InstalledModuleRecord record, strin
         if (!record.Quarantined) base.MapEndpoints(endpoints, context);
     }
 
-    private protected override CollectibleTunnelExecution LoadExecution()
-    {
-        var manifest = InstalledModuleStore.VerifyPackage(contentRoot, record);
-        if (!MatchesManifest(manifest) || manifest.Rid != ModulePackagePlatform.CurrentRid)
-            throw new ModulePackageException("module-package-installed-identity");
-        return new CollectibleTunnelExecution(Path.Combine(InstalledModuleStore.ResolvePackageRoot(contentRoot, record.PackagePath), manifest.EntryAssembly));
-    }
+    private protected override CollectibleTunnelExecution LoadExecution() =>
+        new(OfficialInstalledModules.ResolveVerifiedEntry(record, contentRoot, MatchesManifest));
 }

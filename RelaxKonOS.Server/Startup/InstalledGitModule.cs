@@ -8,7 +8,7 @@ using RelaxKonOS.Server.Startup.Modules;
 namespace RelaxKonOS.Server.Startup;
 
 internal sealed class InstalledGitModule(InstalledModuleRecord record, string contentRoot)
-    : GitModule, IInstalledModuleInfo
+    : GitModule, IOfficialInstalledModule
 {
     public override IReadOnlyList<string> Requires => record.Requires;
     public override IServerModuleRuntimeFactory RuntimeFactory { get; } =
@@ -19,9 +19,8 @@ internal sealed class InstalledGitModule(InstalledModuleRecord record, string co
     public string TrustState => record.Quarantined ? "quarantined" : "installed";
 
     internal static bool MatchesManifest(ModulePackageManifest manifest) =>
-        manifest.ModuleId == ServerModules.GitId && manifest.Purpose == "official" && manifest.Runtime == "in-process"
-        && manifest.EntryType == CollectibleGitExecution.EntryType
-        && manifest.EntryAssembly == $"server/{manifest.Rid}/{CollectibleGitExecution.AssemblyFile}"
+        OfficialInstalledModules.MatchesOfficialInProcess(manifest, ServerModules.GitId,
+            CollectibleGitExecution.EntryType, CollectibleGitExecution.AssemblyFile)
         && manifest.Capabilities is [ServerCapabilities.Git]
         && manifest.CapabilityContractVersions?.GetValueOrDefault(ServerCapabilities.Git) == GitApiRoutes.CapabilityContractVersion;
 
@@ -37,12 +36,6 @@ internal sealed class InstalledGitModule(InstalledModuleRecord record, string co
         if (!record.Quarantined) base.MapEndpoints(endpoints, context);
     }
 
-    private static string ResolveEntry(InstalledModuleRecord record, string contentRoot)
-    {
-        if (record.Quarantined) throw new ModulePackageException("module-package-quarantined");
-        var manifest = InstalledModuleStore.VerifyPackage(contentRoot, record);
-        if (!MatchesManifest(manifest) || manifest.Rid != ModulePackagePlatform.CurrentRid)
-            throw new ModulePackageException("module-package-installed-identity");
-        return Path.Combine(InstalledModuleStore.ResolvePackageRoot(contentRoot, record.PackagePath), manifest.EntryAssembly);
-    }
+    private static string ResolveEntry(InstalledModuleRecord record, string contentRoot) =>
+        OfficialInstalledModules.ResolveVerifiedEntry(record, contentRoot, MatchesManifest);
 }

@@ -9,7 +9,7 @@ using RelaxKonOS.ServerModule.Proxy.Contracts;
 namespace RelaxKonOS.Server.Startup;
 
 internal sealed class InstalledProxyModule(InstalledModuleRecord record, string contentRoot)
-    : ProxyModule, IInstalledModuleInfo
+    : ProxyModule, IOfficialInstalledModule
 {
     private protected override ProxyConnectionExecutionGate Execution { get; } =
         new(TimeSpan.FromSeconds(30), () => ResolveEntry(record, contentRoot));
@@ -25,9 +25,8 @@ internal sealed class InstalledProxyModule(InstalledModuleRecord record, string 
     public string TrustState => record.Quarantined ? "quarantined" : "installed";
 
     internal static bool MatchesManifest(ModulePackageManifest manifest) =>
-        manifest.ModuleId == ServerModules.ProxyId && manifest.Purpose == "official" && manifest.Runtime == "in-process"
-        && manifest.EntryType == ProxyConnectionExecutionGate.OverviewEntryType
-        && manifest.EntryAssembly == $"server/{manifest.Rid}/{ProxyExecutionLoadContext.AssemblyFile}"
+        OfficialInstalledModules.MatchesOfficialInProcess(manifest, ServerModules.ProxyId,
+            ProxyConnectionExecutionGate.OverviewEntryType, ProxyExecutionLoadContext.AssemblyFile)
         && manifest.Capabilities.Length == 3
         && manifest.Capabilities.Contains(ServerCapabilities.Proxy, StringComparer.Ordinal)
         && manifest.Capabilities.Contains(ServerCapabilities.GatewayProxy, StringComparer.Ordinal)
@@ -66,11 +65,6 @@ internal sealed class InstalledProxyModule(InstalledModuleRecord record, string 
         if (!record.Quarantined) base.MapEndpoints(endpoints, context);
     }
 
-    private static string ResolveEntry(InstalledModuleRecord record, string contentRoot)
-    {
-        var manifest = InstalledModuleStore.VerifyPackage(contentRoot, record);
-        if (!MatchesManifest(manifest) || manifest.Rid != ModulePackagePlatform.CurrentRid)
-            throw new ModulePackageException("module-package-installed-identity");
-        return Path.Combine(InstalledModuleStore.ResolvePackageRoot(contentRoot, record.PackagePath), manifest.EntryAssembly);
-    }
+    private static string ResolveEntry(InstalledModuleRecord record, string contentRoot) =>
+        OfficialInstalledModules.ResolveVerifiedEntry(record, contentRoot, MatchesManifest);
 }

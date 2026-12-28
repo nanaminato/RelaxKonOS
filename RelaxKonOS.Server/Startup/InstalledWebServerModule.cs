@@ -6,7 +6,7 @@ using RelaxKonOS.Server.WebServer;
 namespace RelaxKonOS.Server.Startup;
 
 internal sealed class InstalledWebServerModule(InstalledModuleRecord record, string contentRoot)
-    : WebServerModule, IInstalledModuleInfo
+    : WebServerModule, IOfficialInstalledModule
 {
     private protected override WebServerExecutionCode Execution { get; } =
         new(TimeSpan.FromSeconds(30), () => ResolveEntry(record, contentRoot));
@@ -16,9 +16,8 @@ internal sealed class InstalledWebServerModule(InstalledModuleRecord record, str
     public string TrustState => record.Quarantined ? "quarantined" : "installed";
 
     internal static bool MatchesManifest(ModulePackageManifest manifest) =>
-        manifest.ModuleId == ServerModules.WebServerId && manifest.Purpose == "official" && manifest.Runtime == "in-process"
-        && manifest.EntryType == WebServerExecutionCode.EntryType
-        && manifest.EntryAssembly == $"server/{manifest.Rid}/{WebServerExecutionCode.AssemblyFile}"
+        OfficialInstalledModules.MatchesOfficialInProcess(manifest, ServerModules.WebServerId,
+            WebServerExecutionCode.EntryType, WebServerExecutionCode.AssemblyFile)
         && manifest.Capabilities is [ServerCapabilities.WebServer]
         && manifest.Dependencies is [{ ModuleId: ServerModules.CertificatesId }];
 
@@ -34,11 +33,6 @@ internal sealed class InstalledWebServerModule(InstalledModuleRecord record, str
         if (!record.Quarantined) base.MapEndpoints(endpoints, context);
     }
 
-    private static string ResolveEntry(InstalledModuleRecord record, string contentRoot)
-    {
-        var manifest = InstalledModuleStore.VerifyPackage(contentRoot, record);
-        if (!MatchesManifest(manifest) || manifest.Rid != ModulePackagePlatform.CurrentRid)
-            throw new ModulePackageException("module-package-installed-identity");
-        return Path.Combine(InstalledModuleStore.ResolvePackageRoot(contentRoot, record.PackagePath), manifest.EntryAssembly);
-    }
+    private static string ResolveEntry(InstalledModuleRecord record, string contentRoot) =>
+        OfficialInstalledModules.ResolveVerifiedEntry(record, contentRoot, MatchesManifest);
 }

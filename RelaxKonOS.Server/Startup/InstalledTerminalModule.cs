@@ -7,7 +7,7 @@ using RoyalTerminal.Terminal;
 namespace RelaxKonOS.Server.Startup;
 
 internal sealed class InstalledTerminalModule(InstalledModuleRecord record, string contentRoot)
-    : TerminalModule, IInstalledModuleInfo
+    : TerminalModule, IOfficialInstalledModule
 {
     public string InstalledVersion => record.Version;
     public string ArtifactDigest => record.ArtifactSha256;
@@ -15,10 +15,8 @@ internal sealed class InstalledTerminalModule(InstalledModuleRecord record, stri
     public string TrustState => record.Quarantined ? "quarantined" : "installed";
 
     internal static bool MatchesManifest(ModulePackageManifest manifest) =>
-        manifest.ModuleId == ServerModules.TerminalId && manifest.Purpose == "official"
-        && manifest.Runtime == "in-process" && manifest.Rid is "win-x64" or "win-arm64" or "linux-x64" or "linux-arm64"
-        && manifest.EntryType == BundledTerminalPtyFactory.EntryType
-        && manifest.EntryAssembly == $"server/{manifest.Rid}/{BundledTerminalPtyFactory.AssemblyFile}"
+        OfficialInstalledModules.MatchesOfficialInProcess(manifest, ServerModules.TerminalId,
+            BundledTerminalPtyFactory.EntryType, BundledTerminalPtyFactory.AssemblyFile, requireSupportedRid: true)
         && manifest.Capabilities is [ServerCapabilities.Terminal] && manifest.Dependencies is [];
 
     public override void ConfigureServices(WebApplicationBuilder builder, ServerModuleContext context)
@@ -31,12 +29,6 @@ internal sealed class InstalledTerminalModule(InstalledModuleRecord record, stri
         if (!record.Quarantined) base.MapEndpoints(endpoints, context);
     }
 
-    private protected override IPtyFactory CreateLocalFactory()
-    {
-        var manifest = InstalledModuleStore.VerifyPackage(contentRoot, record);
-        if (!MatchesManifest(manifest) || manifest.Rid != ModulePackagePlatform.CurrentRid)
-            throw new ModulePackageException("module-package-installed-identity");
-        return BundledTerminalPtyFactory.Create(Path.Combine(
-            InstalledModuleStore.ResolvePackageRoot(contentRoot, record.PackagePath), manifest.EntryAssembly));
-    }
+    private protected override IPtyFactory CreateLocalFactory() =>
+        BundledTerminalPtyFactory.Create(OfficialInstalledModules.ResolveVerifiedEntry(record, contentRoot, MatchesManifest));
 }

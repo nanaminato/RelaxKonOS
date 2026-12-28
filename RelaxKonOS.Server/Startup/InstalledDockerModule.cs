@@ -6,7 +6,7 @@ using RelaxKonOS.Server.Startup.Modules;
 namespace RelaxKonOS.Server.Startup;
 
 internal sealed class InstalledDockerModule(InstalledModuleRecord record, string contentRoot)
-    : DockerModule, IInstalledModuleInfo
+    : DockerModule, IOfficialInstalledModule
 {
     public override IReadOnlyList<string> Requires => record.Requires;
     private protected override DockerComposeExecution Execution { get; } =
@@ -17,9 +17,8 @@ internal sealed class InstalledDockerModule(InstalledModuleRecord record, string
     public string TrustState => record.Quarantined ? "quarantined" : "installed";
 
     internal static bool MatchesManifest(ModulePackageManifest manifest) =>
-        manifest.ModuleId == ServerModules.DockerId && manifest.Purpose == "official" && manifest.Runtime == "in-process"
-        && manifest.EntryType == DockerComposeExecution.EntryType
-        && manifest.EntryAssembly == $"server/{manifest.Rid}/{DockerComposeExecution.AssemblyFile}"
+        OfficialInstalledModules.MatchesOfficialInProcess(manifest, ServerModules.DockerId,
+            DockerComposeExecution.EntryType, DockerComposeExecution.AssemblyFile)
         && manifest.Capabilities is [ServerCapabilities.Docker];
 
     public override void ConfigureServices(WebApplicationBuilder builder, ServerModuleContext context)
@@ -34,11 +33,6 @@ internal sealed class InstalledDockerModule(InstalledModuleRecord record, string
         if (!record.Quarantined) base.MapEndpoints(endpoints, context);
     }
 
-    private static string ResolveEntry(InstalledModuleRecord record, string contentRoot)
-    {
-        var manifest = InstalledModuleStore.VerifyPackage(contentRoot, record);
-        if (!MatchesManifest(manifest) || manifest.Rid != ModulePackagePlatform.CurrentRid)
-            throw new ModulePackageException("module-package-installed-identity");
-        return Path.Combine(InstalledModuleStore.ResolvePackageRoot(contentRoot, record.PackagePath), manifest.EntryAssembly);
-    }
+    private static string ResolveEntry(InstalledModuleRecord record, string contentRoot) =>
+        OfficialInstalledModules.ResolveVerifiedEntry(record, contentRoot, MatchesManifest);
 }

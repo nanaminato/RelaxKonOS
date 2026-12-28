@@ -261,21 +261,13 @@ internal interface IInstalledModuleInfo
 internal static class InstalledModuleCatalog
 {
     internal static IReadOnlyList<IServerModule> Load(string contentRoot) =>
-        InstalledModuleStore.Read(contentRoot).Select<InstalledModuleRecord, IServerModule>(record => record switch
+        InstalledModuleStore.Read(contentRoot).Select<InstalledModuleRecord, IServerModule>(record =>
         {
-            { ModuleId: Modules.TailscaleModule.ModuleId, Runtime: "in-process" } => new InstalledTailscaleModule(record, contentRoot),
-            { ModuleId: ServerModules.FirewallId, Runtime: "in-process" } => new InstalledFirewallModule(record, contentRoot),
-            { ModuleId: ServerModules.GitId, Runtime: "in-process" } => new InstalledGitModule(record, contentRoot),
-            { ModuleId: ServerModules.DockerId, Runtime: "in-process" } => new InstalledDockerModule(record, contentRoot),
-            { ModuleId: ServerModules.ApplicationDeploymentsId, Runtime: "in-process" } => new InstalledApplicationDeploymentsModule(record, contentRoot),
-            { ModuleId: Modules.TunnelsModule.ModuleId, Runtime: "in-process" } => new InstalledTunnelsModule(record, contentRoot),
-            { ModuleId: ServerModules.WebServerId, Runtime: "in-process" } => new InstalledWebServerModule(record, contentRoot),
-            { ModuleId: ServerModules.CertificatesId, Runtime: "in-process" } => new InstalledCertificateModule(record, contentRoot),
-            { ModuleId: ServerModules.ProxyId, Runtime: "in-process" } => new InstalledProxyModule(record, contentRoot),
-            { ModuleId: ServerModules.SystemPerformanceId, Runtime: "in-process" } => new InstalledSystemPerformanceModule(record, contentRoot),
-            { ModuleId: ServerModules.TerminalId, Runtime: "in-process" } => new InstalledTerminalModule(record, contentRoot),
-            { Runtime: "module-host" } => new InstalledIsolatedModule(record, contentRoot),
-            _ => new InstalledServerModule(record, contentRoot),
+            if (OfficialInstalledModules.TryCreate(record, contentRoot, out var official))
+                return official;
+            return record.Runtime == "module-host"
+                ? new InstalledIsolatedModule(record, contentRoot)
+                : new InstalledServerModule(record, contentRoot);
         }).ToArray();
 }
 

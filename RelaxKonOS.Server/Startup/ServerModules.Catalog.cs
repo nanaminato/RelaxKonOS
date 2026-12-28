@@ -16,13 +16,9 @@ internal sealed partial class ServerModules
     internal static bool HasBundledResidencyPolicy(string moduleId) => BundledReleasableIds.Value.Contains(moduleId);
 
     internal static bool ConflictsWithBundledModule(ModulePackageManifest manifest) =>
-        BundledIds.Value.Contains(manifest.ModuleId) && !IsOfficialDatabaseModuleHost(manifest)
-        && !InstalledTailscaleModule.MatchesManifest(manifest) && !InstalledFirewallModule.MatchesManifest(manifest)
-        && !InstalledGitModule.MatchesManifest(manifest) && !InstalledDockerModule.MatchesManifest(manifest)
-        && !InstalledApplicationDeploymentsModule.MatchesManifest(manifest)
-        && !InstalledWebServerModule.MatchesManifest(manifest) && !InstalledCertificateModule.MatchesManifest(manifest)
-        && !InstalledProxyModule.MatchesManifest(manifest) && !InstalledTunnelsModule.MatchesManifest(manifest)
-        && !InstalledSystemPerformanceModule.MatchesManifest(manifest) && !InstalledTerminalModule.MatchesManifest(manifest);
+        BundledIds.Value.Contains(manifest.ModuleId)
+        && !IsOfficialDatabaseModuleHost(manifest)
+        && !OfficialInstalledModules.MatchesManifest(manifest);
 
     internal static bool IsOfficialDatabaseModuleHost(ModulePackageManifest manifest) =>
         manifest.ModuleId == DatabaseId && manifest.Runtime == "module-host" && manifest.Purpose == "official";
@@ -100,27 +96,11 @@ internal sealed partial class ServerModules
             new Modules.TunnelsModule(),
         ];
         if (installed is not { Count: > 0 }) return compiled;
-        var packagedDatabase = installed.Any(module => module is InstalledIsolatedModule && module.Id == DatabaseId);
-        var packagedPerformance = installed.Any(module => module is InstalledSystemPerformanceModule);
-        var packagedTerminal = installed.Any(module => module is InstalledTerminalModule);
-        var packagedTailscale = installed.Any(module => module is InstalledTailscaleModule);
-        var packagedFirewall = installed.Any(module => module is InstalledFirewallModule);
-        var packagedGit = installed.Any(module => module is InstalledGitModule);
-        var packagedDocker = installed.Any(module => module is InstalledDockerModule);
-        var packagedApplicationDeployments = installed.Any(module => module is InstalledApplicationDeploymentsModule);
-        var packagedWebServer = installed.Any(module => module is InstalledWebServerModule);
-        var packagedCertificates = installed.Any(module => module is InstalledCertificateModule);
-        var packagedProxy = installed.Any(module => module is InstalledProxyModule);
-        var packagedTunnels = installed.Any(module => module is InstalledTunnelsModule);
-        return [.. compiled.Where(module => (!packagedTunnels || module.Id != Modules.TunnelsModule.ModuleId)
-            && (!packagedDatabase || module.Id != DatabaseId)
-            && (!packagedPerformance || module.Id != SystemPerformanceId)
-            && (!packagedTerminal || module.Id != TerminalId)
-            && (!packagedTailscale || module.Id != Modules.TailscaleModule.ModuleId)
-            && (!packagedFirewall || module.Id != FirewallId)
-            && (!packagedGit || module.Id != GitId) && (!packagedDocker || module.Id != DockerId)
-            && (!packagedApplicationDeployments || module.Id != ApplicationDeploymentsId)
-            && (!packagedWebServer || module.Id != WebServerId)
-            && (!packagedCertificates || module.Id != CertificatesId) && (!packagedProxy || module.Id != ProxyId)), .. installed];
+        var replacedIds = installed
+            .Where(module => module is IOfficialInstalledModule
+                || (module is InstalledIsolatedModule && module.Id == DatabaseId))
+            .Select(module => module.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        return [.. compiled.Where(module => !replacedIds.Contains(module.Id)), .. installed];
     }
 }

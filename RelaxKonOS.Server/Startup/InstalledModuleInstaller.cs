@@ -2,13 +2,6 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using RelaxKonOS.ServerModules.Packaging;
-using RelaxKonOS.Server.Certificate;
-using RelaxKonOS.Server.Docker;
-using RelaxKonOS.Server.Firewall;
-using RelaxKonOS.Server.Git;
-using RelaxKonOS.Server.Tailscale;
-using RelaxKonOS.Server.Tunnels;
-using RelaxKonOS.Server.WebServer;
 
 namespace RelaxKonOS.Server.Startup;
 
@@ -312,19 +305,7 @@ internal static class InstalledModuleInstaller
         VerifyRequiredRuntimeFiles(manifest);
         try
         {
-            if (InstalledProxyModule.MatchesManifest(manifest)) InstalledProxyModule.VerifyStagedExecution(entry);
-            else if (InstalledFirewallModule.MatchesManifest(manifest)) CollectibleFirewallExecution.VerifyStagedExecution(entry);
-            else if (InstalledTailscaleModule.MatchesManifest(manifest)) CollectibleTailscaleExecution.VerifyStagedExecution(entry);
-            else if (InstalledTunnelsModule.MatchesManifest(manifest)) CollectibleTunnelExecution.VerifyStagedExecution(entry);
-            else if (InstalledDockerModule.MatchesManifest(manifest)) DockerComposeExecution.ValidateEntryPoints(entry);
-            else if (InstalledApplicationDeploymentsModule.MatchesManifest(manifest)) ApplicationDeployments.ApplicationArchiveExecution.ValidateEntryPoint(entry);
-            else if (InstalledWebServerModule.MatchesManifest(manifest)) WebServerExecutionCode.ValidateEntryPoints(entry);
-            else if (InstalledCertificateModule.MatchesManifest(manifest)) AcmeExecution.ValidateEntryPoint(entry);
-            else if (InstalledGitModule.MatchesManifest(manifest)) CollectibleGitExecution.VerifyStagedExecution(entry);
-            else if (InstalledSystemPerformanceModule.MatchesManifest(manifest))
-                SystemPerformance.BundledPerformanceSource.Verify(entry, manifest.Rid.StartsWith("win-", StringComparison.Ordinal));
-            else if (InstalledTerminalModule.MatchesManifest(manifest))
-                Terminal.BundledTerminalPtyFactory.Verify(entry);
+            OfficialInstalledModules.VerifyStagedExecution(entry, manifest);
         }
         catch (Exception error) when (error is InvalidDataException or TypeLoadException or FileLoadException or BadImageFormatException)
         { throw new ModulePackageException("module-package-execution-contract"); }

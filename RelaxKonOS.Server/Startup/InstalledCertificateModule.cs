@@ -6,7 +6,7 @@ using RelaxKonOS.Server.Startup.Modules;
 namespace RelaxKonOS.Server.Startup;
 
 internal sealed class InstalledCertificateModule(InstalledModuleRecord record, string contentRoot)
-    : CertificateModule, IInstalledModuleInfo
+    : CertificateModule, IOfficialInstalledModule
 {
     private protected override AcmeExecution Execution { get; } =
         new(TimeSpan.FromSeconds(30), () => ResolveEntry(record, contentRoot));
@@ -16,9 +16,8 @@ internal sealed class InstalledCertificateModule(InstalledModuleRecord record, s
     public string TrustState => record.Quarantined ? "quarantined" : "installed";
 
     internal static bool MatchesManifest(ModulePackageManifest manifest) =>
-        manifest.ModuleId == ServerModules.CertificatesId && manifest.Purpose == "official" && manifest.Runtime == "in-process"
-        && manifest.EntryType == AcmeExecution.EntryType
-        && manifest.EntryAssembly == $"server/{manifest.Rid}/{AcmeExecution.AssemblyFile}"
+        OfficialInstalledModules.MatchesOfficialInProcess(manifest, ServerModules.CertificatesId,
+            AcmeExecution.EntryType, AcmeExecution.AssemblyFile)
         && manifest.Capabilities is [ServerCapabilities.Certificates] && manifest.Dependencies.Length == 0
         && AcmeExecution.Dependencies.All(name => manifest.Files.Any(file => file.Path == $"server/{manifest.Rid}/{name}.dll"));
 
@@ -34,11 +33,6 @@ internal sealed class InstalledCertificateModule(InstalledModuleRecord record, s
         if (!record.Quarantined) base.MapEndpoints(endpoints, context);
     }
 
-    private static string ResolveEntry(InstalledModuleRecord record, string contentRoot)
-    {
-        var manifest = InstalledModuleStore.VerifyPackage(contentRoot, record);
-        if (!MatchesManifest(manifest) || manifest.Rid != ModulePackagePlatform.CurrentRid)
-            throw new ModulePackageException("module-package-installed-identity");
-        return Path.Combine(InstalledModuleStore.ResolvePackageRoot(contentRoot, record.PackagePath), manifest.EntryAssembly);
-    }
+    private static string ResolveEntry(InstalledModuleRecord record, string contentRoot) =>
+        OfficialInstalledModules.ResolveVerifiedEntry(record, contentRoot, MatchesManifest);
 }
