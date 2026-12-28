@@ -74,8 +74,13 @@ def restart_samba(options):
 
 restart_samba(f'BindReadOnlyPaths={hidden}:{nested}\n')
 assert not (nested/'marker').exists()
-subprocess.run(client+['get nested/marker /opt/observed'], check=True, capture_output=True, timeout=10)
-assert Path('/opt/observed').read_bytes() == probe.read_bytes()
+# systemd may report the new PID before it accepts authenticated shares.
+for _ in range(50):
+    fetched = subprocess.run(client+['get nested/marker /opt/observed'], capture_output=True, timeout=10)
+    if fetched.returncode == 0:
+        break
+    time.sleep(.1)
+assert fetched.returncode == 0 and Path('/opt/observed').read_bytes() == probe.read_bytes()
 print('PASS independent SMB3 client read the private bind absent in the uninstall namespace')
 request = ['bash', bundle/'deployment/bootstrap/uninstall-relaxkonos.sh',
            '--expected-installation-id', identity, '--remove-data']
@@ -96,6 +101,59 @@ assert not source.samefile(f'/proc/{int(master)}/root{source}')
 assert_blocked()
 print('PASS private Samba include mapping blocked purge without deleting the referenced data')
 restart_samba('')
+
+# This process is not a child of the unit's MainPID and uses a separate config.
+second = Path('/opt/independent')
+second.mkdir(mode=0o700)
+for folder in ('locks', 'state', 'cache', 'private', 'run'):
+    (second/folder).mkdir(mode=0o700)
+config_path = second/'smb.conf'
+config_path.write_text(f'''[global]
+security = user
+server role = standalone server
+workgroup = WORKGROUP
+netbios name = SECOND
+interfaces = lo
+bind interfaces only = yes
+smb ports = 1445
+pid directory = {second}/run
+state directory = {second}/state
+cache directory = {second}/cache
+lock directory = {second}/locks
+private dir = {second}/private
+[Second]
+path = {hidden}
+valid users = rktest
+guest ok = no
+read only = yes
+''')
+secret = secrets.token_hex(24)
+with open(second/'auth', 'x') as auth:
+    os.fchmod(auth.fileno(), 0o600)
+    auth.write('username = rktest\npassword = ' + secret + '\n')
+subprocess.run(['smbpasswd', '-c', config_path, '-s', '-a', 'rktest'], input=(secret+'\n')*2,
+               text=True, check=True, capture_output=True, timeout=10)
+del secret
+with subprocess.Popen(['/usr/sbin/smbd', '--foreground', '--no-process-group', '-s', config_path],
+                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True) as other:
+    try:
+        for _ in range(50):
+            assert other.poll() is None and other.pid != int(master)
+            listing = subprocess.run(['smbclient', '-g', '-L', '127.0.0.1', '-p', '1445', '-A', second/'auth',
+                                      '-m', 'SMB3', '--option=client min protocol=SMB3'],
+                                     capture_output=True, timeout=10)
+            if b'Disk|Second|' in listing.stdout:
+                break
+            time.sleep(.1)
+        assert b'Disk|Second|' in listing.stdout
+        print('PASS independent smbd published Second on loopback while the system service stayed active')
+        assert_blocked()
+        assert other.poll() is None
+    finally:
+        if other.poll() is None:
+            other.terminate()
+        other.wait(timeout=15)
+print('PASS independent smbd blocked purge without stopping either server')
 for location, options in [(program, []), (program/'current/server', []), (data/'server', ['--remove-data']),
                           (alias, ['--remove-data']), (data.parent, ['--remove-data'])]:
     source.write_text(original.replace('/srv/fixture', str(location)))
