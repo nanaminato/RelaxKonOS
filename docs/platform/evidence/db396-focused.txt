@@ -1,0 +1,3 @@
+PASS PostgreSQL partial Helper outage and inventory drift discard staged maintenance and schedules.
+PASS exact PostgreSQL and MySQL maintenance identity, schedule isolation and Helper loss.
+PASS database HTTP authorization, redaction, role boundaries, target replacement, restore trial and Linux discovery.

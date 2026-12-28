@@ -1,0 +1,1 @@
+PASS removed test system installation rki-5b57e2ce294b17c7b4caa165ac7aa485 uplan-160aee6b8b00479e942ad0b5ddcc5a9c 6 stages, platform.data last, no remaining services or platform files

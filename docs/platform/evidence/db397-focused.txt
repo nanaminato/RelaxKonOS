@@ -1,0 +1,3 @@
+PASS six installation and credential writes after handoff, two expired receipt reads denied.
+Observation authorization and revocation checks passed.
+PASS installation receipt visibility after handoff, own operation and restricted service.

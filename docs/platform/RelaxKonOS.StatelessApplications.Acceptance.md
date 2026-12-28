@@ -2,11 +2,11 @@
 
 本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
 
-## 第 308 至 395 轮按安装模式复核
+## 第 308 至 397 轮按安装模式复核
 
 | 模式 | 应用和已验证行为 | 本轮未覆盖 |
 | --- | --- | --- |
-| WindowsSystem | [SMB 空清单与非空拒绝](#smb-ownership-395)、[跨机转交订阅至平板](#subscription-tablet-394)、[实体平板规则直连交接](#windows-tablet-392)、[防火墙责任记录保留](#firewall-retention-390)、[Tailscale 服务禁用与恢复](#tailscale-disable-386)、[Tailscale 台账清空检查](#tailscale-purge-384)、[清空中断与原身份重装](#purge-revision-383)、[主库原地变更时的卸载协调器](#purge-revision-382)、[防火墙跨端写入与超时后核验](#windows-guard-377)、[Core 监听失联、原身份复查和原账号删除后的结案](#windows-guard-376)、[防火墙规则写入、控制台中断恢复与清空留存](#windows-guard-375)、[防火墙应用与服务约束交接](#firewall-identity-371)、[部署器按端口复核防火墙规则](#firewall-receipt-365)。入站代理[存量连接到期](#windows-expiry-stream-308)。原生 Nginx [在线变更](#nginx-live-311)、[回滚](#nginx-rollback-312)、[清空重装](#nginx-live-purge-313)、[更换主进程后核查](#nginx-master-314)和[人工恢复原配置](#nginx-master-316)。[323–325 版启动和 TLS 失败记录](#nginx-preflight-325)。修复后通过 [HTTPS 在线变更和中断核查](#nginx-tls-326)与[未决时清空重装](#nginx-tls-purge-327)。[主备证书切换和证书目录卸载保护](#nginx-windows-350)、[三工作进程及未决时清空重装](#nginx-workers-351)、[无关进程复用旧主进程 PID 时核查证书切换](#nginx-pid-352)。[SMB 隐藏共享冲突和清空后独立访问](#smb-scope-353)、[SMB 目录身份替换与重装后重新发现](#smb-identity-354)、[桌面本机与 SSH 活动共享预览](#smb-preview-355)、[SMB 同名重建后旧评审失效](#smb-generation-356)、[防火墙配置文件与控制权交接](#firewall-profiles-357)、[原生过滤范围与交接后旧目标拒绝](#firewall-ranges-358)、[Windows 防火墙跨端双向交接](#firewall-handoff-359)、[Guardian 未决启动与控制器接管](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362)、[363 运行中交接](#guardian-live-363) | 防火墙物理断网、新主进程本身取得相同 PID 的实机核查、非空受管 SMB 定义移除 |
+| WindowsSystem | [安装和凭据授权交接](#installation-control-397)、[SMB 空清单与非空拒绝](#smb-ownership-395)、[跨机转交订阅至平板](#subscription-tablet-394)、[实体平板规则直连交接](#windows-tablet-392)、[防火墙责任记录保留](#firewall-retention-390)、[Tailscale 服务禁用与恢复](#tailscale-disable-386)、[Tailscale 台账清空检查](#tailscale-purge-384)、[清空中断与原身份重装](#purge-revision-383)、[主库原地变更时的卸载协调器](#purge-revision-382)、[防火墙跨端写入与超时后核验](#windows-guard-377)、[Core 监听失联、原身份复查和原账号删除后的结案](#windows-guard-376)、[防火墙规则写入、控制台中断恢复与清空留存](#windows-guard-375)、[防火墙应用与服务约束交接](#firewall-identity-371)、[部署器按端口复核防火墙规则](#firewall-receipt-365)。入站代理[存量连接到期](#windows-expiry-stream-308)。原生 Nginx [在线变更](#nginx-live-311)、[回滚](#nginx-rollback-312)、[清空重装](#nginx-live-purge-313)、[更换主进程后核查](#nginx-master-314)和[人工恢复原配置](#nginx-master-316)。[323–325 版启动和 TLS 失败记录](#nginx-preflight-325)。修复后通过 [HTTPS 在线变更和中断核查](#nginx-tls-326)与[未决时清空重装](#nginx-tls-purge-327)。[主备证书切换和证书目录卸载保护](#nginx-windows-350)、[三工作进程及未决时清空重装](#nginx-workers-351)、[无关进程复用旧主进程 PID 时核查证书切换](#nginx-pid-352)。[SMB 隐藏共享冲突和清空后独立访问](#smb-scope-353)、[SMB 目录身份替换与重装后重新发现](#smb-identity-354)、[桌面本机与 SSH 活动共享预览](#smb-preview-355)、[SMB 同名重建后旧评审失效](#smb-generation-356)、[防火墙配置文件与控制权交接](#firewall-profiles-357)、[原生过滤范围与交接后旧目标拒绝](#firewall-ranges-358)、[Windows 防火墙跨端双向交接](#firewall-handoff-359)、[Guardian 未决启动与控制器接管](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362)、[363 运行中交接](#guardian-live-363) | 防火墙物理断网、新主进程本身取得相同 PID 的实机核查、非空受管 SMB 定义移除 |
 | LinuxSystem | [Samba 共享保留复验](#smb-ownership-395)、[平板恢复跨机订阅](#subscription-tablet-394)、[实体平板双库目录与重装](#database-tablet-393)、[实体平板 UFW 交接](#ufw-tablet-391)、[防火墙责任记录保留](#firewall-retention-390)、[UFW 双向默认拒绝跨端交接](#ufw-handoff-389)、[UFW 默认主动拒绝及回滚](#ufw-default-reject-388)、[Docker 无人登录的清单超时和恢复](#docker-probe-387)、[Tailscale 禁用启动与恢复](#tailscale-disable-385)、[Tailscale 台账清空检查](#tailscale-purge-384)、[清空中断与原身份重装](#purge-revision-383)、[主库原地变更时的卸载协调器](#purge-revision-382)、[UFW 主动拒绝跨端交接](#ufw-reject-381)、[UFW 主动拒绝与管理连接恢复](#ufw-reject-380)、[Docker 请求期间暂停进程](#docker-probe-379)、[Docker 后台引擎信息超时与恢复](#docker-probe-378)、[377 版 UFW 中断与台账复验](#windows-guard-377)、[共享接口更新后 UFW 规则与默认策略回归](#windows-guard-375)、[UFW 默认策略跨端接管](#ufw-handoff-374)、[UFW 双栈默认策略与中途恢复](#ufw-defaults-373)、[UFW 独立控制台中断](#ufw-supervisor-372)、[显式 SMB 保留、清空与重装](#samba-ledger-369)、[独立 Samba 实例拦截](#samba-process-368)、[Samba 服务私有挂载与清空](#samba-namespace-367)。[UFW 原生写入与管理连接断开恢复](#ufw-control-366)。事件告警中心与 Docker 的[停止和恢复](#docker-heartbeat-309)、[异常退出及离线恢复](#docker-heartbeat-310)、[全程离线时补报](#docker-heartbeat-315)、[进程暂停和单元冻结](#docker-suspension-361)、[进程可调度时的引擎信息超时](#docker-info-364)、[四类资源清单超时](#docker-inventory-366)。文件服务[单个 Samba 定义授权移除](#samba-remove-317)、[双端交接](#samba-remove-318)、[多共享中单独移除](#samba-remove-319)、[多共享双端复核](#samba-remove-320)、[多文件中的共享定义移除](#samba-remove-321)和[交接复核](#samba-remove-322)。原生 Nginx [主备证书切换与中断恢复](#nginx-tls-linux-328)。事件告警中心[应用部署与 Compose 补报](#terminal-alert-329)、[模块停用隔离](#terminal-alert-330)、[真实镜像部署补报](#deployment-alert-331)。应用部署[中断后的候选容器核对](#deployment-candidate-332)与[首次检查前的同名替换](#deployment-create-333)。[空目录接回带卷和无卷应用](#deployment-volumes-334)、[保留秘密版本与回滚](#deployment-secrets-335)、[恢复后双会话交接](#deployment-handoff-336)、[停用模块后的秘密目录保护](#deployment-purge-336)、[已集成的 Nginx 站点接回](#deployment-site-338)、[无站点部署复验](#deployment-mounts-338)、[请求执行期间交接](#deployment-control-339)、[定义写入后断连](#deployment-disconnect-340)、[提交后强停 Core](#deployment-atomic-341)、[整批秘密的两次强停](#deployment-publication-342)、[普通应用删除中断](#deployment-removal-343)、[Nginx 站点解绑](#deployment-site-removal-344)、[网站发布冲突和重放](#website-draft-345)、[部署切换与回滚](#deployment-switch-346)、[回滚后接回原容器与草稿](#deployment-switch-347)、[双域名 HTTPS 切换和恢复](#deployment-tls-348)、[证书目录清空保护](#certificate-purge-349)、[Guardian 隔离启动与异常恢复](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362) | 同一停机窗口内多次故障的完整重建、非空的受管 SMB 定义移除 |
 | WindowsUser | [防火墙共享预检与模拟操作](#firewall-retention-390)、[共享预检与模拟操作](#tailscale-disable-386)、[Tailscale 回执变化的模拟删除](#tailscale-purge-384)、[卸载协调器程序与模拟删除](#purge-revision-382) | 仍需在非管理员桌面确认专属 Helper 的 UAC |
 | LinuxUser | [防火墙责任记录保留](#firewall-retention-390)、[Tailscale 禁用启动与恢复](#tailscale-disable-385)、[Tailscale 台账清空检查](#tailscale-purge-384)、[主库原地变更与清空中断重装](#purge-revision-382)、[异常待启动记录与恢复](#guardian-user-370)、[Guardian 独立运行、业务加密恢复与卸载，浏览器和注册表交接](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362) | 未验证整机断电或台账与锁文件一起回滚 |
@@ -198,7 +198,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | B | Tailscale | [第 386 轮 WindowsSystem](#tailscale-disable-386)复核未决拒绝和禁用后的状态路由。[385 版](#tailscale-disable-385)未结案时拒绝禁用启动。[384 版](#tailscale-purge-384)复验控制和登录台账阻止清空。23 版 LinuxSystem 已切换原生状态契约，本机和 2 个对端与 CLI 一致。Windows 独立进程的真实管道读取通过。30 版已切换生产评审，31 版移除旧模块方法并修复回执重开，在 Ubuntu 验证缺独立控制台拒绝与旧请求退役。真实写入和挑战待验 |
 | B | FileServices | [395 版](#smb-ownership-395)验证 Windows 系统版显式清理空归属、非空拒绝、真实共享跨清空保留和 Ubuntu 系统版回归。[369b 版 LinuxSystem](#samba-ledger-369)显式选择 SMB，核对空归属、保留重装、清空及外部 SMB3 读写。[368 版 LinuxSystem](#samba-process-368)复验同机第二个 smbd 指向平台数据时阻止清空。[367 版 LinuxSystem](#samba-namespace-367)验收服务私有挂载、配置重定向拒绝及平台清空后 SMB3 读写。[356 版 WindowsSystem](#smb-generation-356)核对同名共享重建、旧评审作废和重装后的外部共享。[第 355 轮](#smb-preview-355)覆盖 Windows 系统版共享逻辑路径预览。[354 版 WindowsSystem](#smb-identity-354)验证物理目录替换、权限交接和清空后重新发现。[353 版 WindowsSystem](#smb-scope-353)验证临时和持久隐藏共享阻止卸载，根外独立共享在平台清空后保持可读。系统版 SMB 服务未运行、445 未监听，共享观察为 unavailable，不能判为零共享。39–40 版另在私有 systemd 下通过外部共享备注发布、回执恢复、重载失败补偿和 SMB3 实际读写核对。185 版在相同隔离方式下通过授权读写切换、实际 SMB3 传输及失败补偿。91 版拒绝显式移除 SMB。Windows 11 另通过一次性 Helper 外部备注、共享创建和 ACL 切换实测，194 轮增加了真实 SQLite 台账与托管备注恢复。Windows 系统版另验证了删除范围重叠拒绝与无关共享保留。Linux 系统版 193 已核对静态共享重叠、配置替换拒绝及独立共享清空后读写。227 版验证 Windows 系统服务创建与修改、实际读写、两次登录交接与清空重装后独立共享的重新发现。[317 版](#samba-remove-317)已验 Linux 系统版单共享定义授权移除。[第 318 轮](#samba-remove-318)验证跨端移除与控制权交接。[319 版](#samba-remove-319)核对同文件多共享移除、失败补偿和保留项访问。[第 320 轮](#samba-remove-320)验证双端交接和保留项回读。[321 版](#samba-remove-321)验证多个独立文件中的单项移除，[第 322 轮](#samba-remove-322)复核双端交接。Windows 删除定义与非空清理仍只验拒绝 |
 | B | WebServers | [352 版 WindowsSystem](#nginx-pid-352)已验无关进程复用原主进程 PID 时的恢复。[351 版 WindowsSystem](#nginx-workers-351)验证三进程 HTTPS 切换、子进程补位、回滚、重启核查及未决时清空重装。[350 版 WindowsSystem](#nginx-windows-350)实测独立 Nginx 在线主备证书切换、错误响应回滚及更换主进程后核查。[348 版 LinuxSystem](#deployment-tls-348)实测两个 HTTPS 站点共用 443 端口，切换和补偿后逐域名核对证书与响应。[346 版 LinuxSystem](#deployment-switch-346)实测同实例两站点共用一次重载，明确失败后补偿。[345 版 LinuxSystem](#website-draft-345)实测站点登记版本漂移时拒绝发布。[344 版 LinuxSystem](#deployment-site-removal-344)实测应用删除时保留相邻路由，撤下唯一根路由后原站点返回 404。35 版 LinuxSystem 已通过 PAM 与 Helper 原生配置读取。私有 systemd 验证未登记站点、越界链接拒绝、外部编辑与重载前后实际流量。37 版通过限定域名发布、重复提交与中断回查。38 版验证旧站点路由退役、受管发布与漂移保护。184 版已测回环端口在线切换与失败恢复。213 版 LinuxSystem 静态 HTTPS 域名和端口变更、SNI 指纹、错误响应回滚通过。215 版 LinuxSystem 完成在线候选、回滚与停服候选的中断核对、同内容文件替换拒绝和独立冲突回执复验。216 版 LinuxSystem 完成桌面与 Android 模拟器双向端口变更、回执读取和旧控制端撤权复验。217 版在上述跨端复验之外通过 LinuxSystem 受管实例八项操作和受管发布的交接撤权检查。安装后刷新旧令牌和注销复验通过。231 版 LinuxSystem 验证原生站点主备证书切换、交接撤权、在线及停服中断核对。LinuxUser 按宿主模式禁用该组接口。232 版 WindowsSystem 验证两个未登记站点、外部改名与重载、停服 SCM 读取及清空后独立 Nginx 保留。[311 版 WindowsSystem](#nginx-live-311)已验停服及在线域名和端口写入、回执中断与清空重装。[第 313 轮](#nginx-live-purge-313)已验在线变更未决时清空平台、重装隔离和接回。[第 316 轮](#nginx-master-316)已验主进程更换后的原配置与候选核查。LinuxSystem 233 版已验受管发布持久回执。[326 版](#nginx-tls-326)实测 WindowsSystem 在线 HTTPS 域名、端口、回滚与中断核查，[第 327 轮](#nginx-tls-purge-327)实测平台清空与重装。[328 版](#nginx-tls-linux-328)复验 LinuxSystem 共用证书校验后的主备切换和中断恢复。外部监听、策略外证书部署和 Windows 新主进程本身复用旧 PID 的实机核查未验 |
-| B | Databases | [第 393 轮 LinuxSystem](#database-tablet-393)桌面与实体平板读取 PostgreSQL 和 MySQL 目录，保留与清空重装后分别核对授权。228 版隔离 LinuxSystem 通过实际 Core 与停服执行器切换、强停后按原操作核对和防重放。223 版隔离 LinuxSystem 验证 PostgreSQL 18.7 跨时段和替换策略拒绝、停服备份、恢复及在线接回。宿主系统版 PostgreSQL 未发现实例，MySQL 发现一个运行中的原生实例，缺凭据未测连接。结果与 systemd 一致。28 版已在隔离的 PostgreSQL 18.7 实例验证停服自动备份、独立恢复、行和权限对照。112 版在同宿主第二个干净容器恢复数据和授权。199 轮已实测跨机离线恢复 PostgreSQL 普通表，未转移账号和授权。完整实例异机恢复待验 |
+| B | Databases | [第 397 轮 WindowsSystem](#installation-control-397)交接后原会话不能暂存 PostgreSQL 或 MySQL 凭据。[第 396 轮](#postgresql-snapshot-396)本地验证附加查询失败与实例清单不一致时撤回本轮维护资格和计划。[第 393 轮 LinuxSystem](#database-tablet-393)桌面与实体平板读取 PostgreSQL 和 MySQL 目录，保留与清空重装后分别核对授权。228 版隔离 LinuxSystem 通过实际 Core 与停服执行器切换、强停后按原操作核对和防重放。223 版隔离 LinuxSystem 验证 PostgreSQL 18.7 跨时段和替换策略拒绝、停服备份、恢复及在线接回。宿主系统版 PostgreSQL 未发现实例，MySQL 发现一个运行中的原生实例，缺凭据未测连接。结果与 systemd 一致。28 版已在隔离的 PostgreSQL 18.7 实例验证停服自动备份、独立恢复、行和权限对照。112 版在同宿主第二个干净容器恢复数据和授权。199 轮已实测跨机离线恢复 PostgreSQL 普通表，未转移账号和授权。完整实例异机恢复待验 |
 | B | Squid | Ubuntu [隔离解析与真实流量](../../Tests/Server/run-squid-isolated-linux.sh) 200、403、407。LinuxUser 未登录 401，登录后 403。隔离进程重载、补偿和两处中断已验。34 版真实 PAM、Helper、systemd 重载、密钥缺失与三种回执重开通过。239 至 240 版已验主配置替换后强停 Helper、两种管理员结案和[桌面与 Android 交接](#240-版-squid-跨端控制权交接)。断电恢复待验 |
 | B | Tunnels | Ubuntu systemd 临时实例的真实 Helper IPC、服务换代与 A/B 流量切换通过。44 版已验真实 FRP 独立流量、显式卸载、保留配置和中断重试。46 版已验按实例授权、绑定和撤销。48 版验回环端口受审切换、补偿及 Core 强停回查。Windows SCM、外部后端与 Helper 掉电恢复待验 |
 | C | ProxyManager | [第 394 轮](#subscription-tablet-394)Windows 系统版导出，经 Ubuntu 系统版接收，实体平板使用 PAM 恢复和再导出。[306 版](#proxy-profiles-306)两种系统版已验停用档案移除与持久回执，Linux 系统版另验桌面和 Android 模拟器交接，Linux 个人版验证模式拒绝。243 版[订阅与档案引用保护](#243-版订阅与档案引用保护)通过。Ubuntu 系统版重启前后拒绝删除关联档案，个人版拒绝代理请求并保留已有两类数据。226 版 Linux 两模式和 Windows 系统版均验证无待处理草稿时仍保留订阅行。222 版 LinuxSystem 与 WindowsSystem 均通过两份停用草稿跨时段双向交接。26 版系统服务已验缺密钥拒绝，双宿主已验加密订阅定义恢复与同源凭据重绑。195 版两组独立身份及密钥通过离线转交和回环 HTTP 导入。196 轮 Windows 到 Ubuntu 系统版跨机实测通过，重启后重新登录并导出相同定义。桌面和 Android 已接入加密文件备份和恢复，43 版已验 Linux 系统版停服定时任务、在线接回及去重。早期平板系统选择器和直连恢复使用合成登录，桌面原生选择器待验 |
@@ -6833,3 +6833,56 @@ Ubuntu 私有 systemd 环境使用签名源准备 PostgreSQL 16.16、MySQL 8.0.4
 | smb395-stage-tests.log | `22acad502791cd932f2f57669e7261bde297f4acad762e084b7c1db4b0a51052` |
 | smb395-stage.log | `9879e66f7945ac31ca8f7ba46c644b6a95876fb3f14f5112bdad5403b0705e48` |
 | smb395-unit.log | `25144c5a569dbf81d6864a24a0d7da20e7e8e1c9a91b80ea7ed679dd0a81a4ed` |
+
+<a id="postgresql-snapshot-396"></a>
+### 第 396 轮 · PostgreSQL 多实例维护资格与计划的一致性
+
+2026-12-28，P3、P4，本地回归。原代码在第一个实例已通过核验、附加实例查询抛错时，仍发布第一个实例的维护资格与备份计划。新增[回归用例](../../Tests/Server/RelaxKonOS.Server.Tests/DatabaseMaintenanceEvidenceChecks.cs)后，先在原代码运行 `--observations-only` 复现，修复 `1c0d1a41f` 后重跑通过。
+
+同一轮各次读取的实例标识与端口集合必须一致。附加查询中断、清单为空或缺失、项目重复、端口改变时均保留原生候选，放弃本轮维护证据。清单顺序改变或实例修订号不同不会误拒。另跑 `--postgresql-only`，包括 32 项自动备份检查。red-error 为失败日志的异常行，focused 为修复后的对应 PASS 行。本轮使用测试查询宿主，未计为实机维护接管。
+
+| 本地记录 | SHA-256 | 仓库副本 |
+| --- | --- | --- |
+| db396-red-error.log | `28075110bd601ba53f848feeecb17c2f7cfb3718fb4042a60892936e74302aed` | [原始输出](evidence/db396-red-error.txt) |
+| db396-focused.log | `99dc100fe368e3b214e184ee68255a06b6a8c499650557cc2a9c421b499bf3e6` | [原始输出](evidence/db396-focused.txt) |
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| db396-before-build.log | `d6d4d7ac213bfb7e542c65c94d314d6d36af339c3ef6594141c46e6b4112f3a1` |
+| db396-before-unit.log | `a173299c238c0c98507705c5039d25c94d02104219e97202969536d11168af06` |
+| db396-build.log | `a857bd531f9735a34fd399dcf6b45e18dd205c34e40db9f92244b6af2d9ca39d` |
+| db396-postgresql.log | `5bdafae17047db7119e9ec316da216deb71d114657b2da7ccf1466160001356e` |
+| db396-red-build.log | `c9721b9c2cd6f765483698235dbcb90ba5598a56f79dd799c389ff074249802d` |
+| db396-red-unit.log | `17732c0c522b3f5c32f953b0c0bc11dc5038fa36cff02e9c0ff93b42b57c8e04` |
+| db396-unit.log | `b098fa92970b7bd25867e1d167be044f8bb14d6ea40cd9099c39c369c4a0ddac` |
+
+<a id="installation-control-397"></a>
+### 第 397 轮 · Windows 系统版安装与凭据授权交接
+
+2026-12-28，P1、P3、P5。生产改动 `3f0e27f9e` 位于 Core 安装、组件与凭据路由，需要部署完整 Server。Windows 11 Home 虚拟机使用 win-x64 包 `0.3.0-dev.stateless397`，SHA-256 为 `113784fb764e4ddcf995415406fdf4cbeaf15b681a6ebfd7ad0642ca8d9722f5`。回环监听，安装身份 `rki-5b57e2ce294b17c7b4caa165ac7aa485`，六项平台服务运行。
+
+- [验收脚本](../../Tests/Deployment/WindowsSmbServiceAcceptance.ps1)传入本次安装身份、`-ConfirmMachineChanges -ExerciseInstallationHandoff`。短期本地管理员先登录，随后以新设备名再次登录取得控制权。交接前和新控制端的取消请求因缺少幂等键返回 400。原会话交接后对同样的请求返回 403。
+- 原会话查询活动任务得到 404，无 PostgreSQL 任务。启动配置、取消、软件包上传、文件引用、PostgreSQL 与 MySQL 凭据暂存共六个写入口均返回 403。注销后原会话查询活动任务返回 403。这些请求只验证入口拒绝，未发送实际数据库密码或执行软件安装。
+- 移除临时账户和配置文件。合并清理命令超出 SSH 命令行长度，拆开后用正式卸载器完成计划 `uplan-160aee6b8b00479e942ad0b5ddcc5a9c` 六步清空，platform.data 最后，未留平台服务、监听或测试目录。
+- 本地运行 `--observations-only`、`--components-only`、`--postgresql-only` 和 `--module-boundary-milestones-only`。核验同一发起人查询、跨账号回执隐藏、服务权限限制及失效会话。focused 摘录 HTTP 回归与回执检查。未验证个人版、上传过程中换端或已经受理的事务中途撤权。
+
+| 本地记录 | SHA-256 | 仓库副本 |
+| --- | --- | --- |
+| db397-focused.log | `6f0fc1f24cb5b1df98e749ba8cc06f74ee9e117ea95111404af2dbfdbbe257bf` | [原始输出](evidence/db397-focused.txt) |
+| db397-win-live.log | `f0f14aa5bcaa29c6afae0222a19e4f0a51f0e24f50e5983f144bd8027d0b6820` | [原始输出](evidence/db397-win-live.txt) |
+| db397-win-remove.log | `8ac03a5ad5d2d90e6aa98b8b5dd95b0553905ba09e90e473019456d160fc666e` | [原始输出](evidence/db397-win-remove.txt) |
+| db397-win-clean.log | `5799ea2547ce230110a8e4a771c3d5ee4970cbfaf934e1e15c6b647bf8ac9b8c` | [原始输出](evidence/db397-win-clean.txt) |
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| build-win397.log | `0906a3f097e0596897e6fb8b50afecc42e5122b910f76038dd9a336119627638` |
+| db397-build.log | `61a96cb77b4e2f7cb26d8d6fc059a8287bb4f4602ac8013bbe900fc20001d43b` |
+| db397-components.log | `43c30aff59bcb9c01ff105894ff78b5d96f9e86a51679a617e90f304236f15e3` |
+| db397-http-build.log | `989a7a6ec1805d4e6b08c6892e8c370aeaa6ba1054c1ce79c20123da2cd2107c` |
+| db397-http-unit.log | `3dae34c4962857835650eff2797207616969b18c8ba9165724ca06eb5eaea60d` |
+| db397-module-boundary-milestones.log | `aa5fc8cf4cb6bbd0f684e991b0e0a5549001b13930f08bcdda62c3dd1448031a` |
+| db397-postgresql.log | `5bdafae17047db7119e9ec316da216deb71d114657b2da7ccf1466160001356e` |
+| db397-unit.log | `274903dd0084c80786c0835806e9133e67f06989ba0ec55c63f5490330e0cee5` |
+| db397-win-install.log | `32c1c95dedc7d48d19bb553f75254ca7fff8d53c1ba9d4718ad8e26289afa158` |
+| db397-win-purge.log | `135273ab6b3133e1ab04ea7a956cf9200cba1df56273da1aa196e25d0372dc2d` |
+| db397-win-stage.log | `52719e4d7eabde7fc6030f60ea030437b6b7155201444d651f877d089663db98` |
