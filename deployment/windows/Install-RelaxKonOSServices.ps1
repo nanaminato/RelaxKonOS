@@ -544,6 +544,31 @@ if (-not $reattach) {
 # Keep secret-bearing files readable by SYSTEM and Administrators only.
 & icacls $privilegedData /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
 
+function Restart-InstalledServer {
+    [CmdletBinding()]
+    param([string] $Name, [string] $ExpectedCommand)
+    $since = Get-Date
+    try {
+        Restart-Service -Name $Name -Force -ErrorAction Stop
+    } catch {
+        # A cold image can miss the SCM dispatcher deadline. Never retry a
+        # failed stop, an application crash or an unverified service registration.
+        $timeouts = @(Get-WinEvent -FilterHashtable @{
+            LogName = 'System'; ProviderName = 'Service Control Manager'; Id = 7009; StartTime = $since
+        } -ErrorAction SilentlyContinue | Where-Object {
+            $_.TimeCreated -ge $since -and $_.Properties.Count -ge 2 -and $_.Properties[1].Value -ceq $Name
+        })
+        if ($timeouts.Count -ne 1) { throw }
+        $service = @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop | Where-Object { $_.Name -ceq $Name })
+        if ($service.Count -ne 1 -or $service[0].State -ne 'Stopped' -or $service[0].ProcessId -ne 0 -or
+            $service[0].PathName -cne $ExpectedCommand -or $service[0].StartName -ine 'NT AUTHORITY\LocalService' -or
+            (Get-CimInstance -ClassName Win32_Process -Filter "Name='RelaxKonOS.Server.exe'" -ErrorAction Stop |
+                Where-Object { !$_.CommandLine -or $_.CommandLine -ieq $ExpectedCommand })) { throw }
+        Write-Warning "SCM timed out waiting for $Name to connect. Retrying the verified stopped service once."
+        Start-Service -Name $Name -ErrorAction Stop
+    }
+}
+
 function Install-OrUpdateService([string] $Name, [string] $BinaryPath, [bool] $Automatic = $AutoStart) {
     if (Get-Service -Name $Name -ErrorAction SilentlyContinue) {
         # Pass the quoted executable path as a structured value; PowerShell 5.1 strips
@@ -565,7 +590,8 @@ if ($GuardianEnabled) {
     & sc.exe delete $GuardianServiceName | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Could not remove the Guardian service.' }
 }
-Install-OrUpdateService $ServerServiceName ('"' + $ServerExecutable + '" --urls "' + $serverListenUri.AbsoluteUri.TrimEnd('/') + '"')
+$serverCommand = ('"' + $ServerExecutable + '" --urls "' + $serverListenUri.AbsoluteUri.TrimEnd('/') + '"')
+Install-OrUpdateService $ServerServiceName $serverCommand
 
 # The Server keeps a service SID even while running as LocalService. It is the sole non-admin
 # identity allowed to connect to the Helper pipe and read its machine secret.
@@ -725,7 +751,7 @@ Install-OrUpdateService $PrivilegedHelperServiceName ('"' + $PrivilegedHelperExe
 if ($PSCmdlet.ShouldProcess('RelaxKonOS services', 'Start or restart')) {
     if ($GuardianEnabled -and -not $reattach) { Restart-Service -Name $GuardianServiceName -Force }
     Restart-Service -Name $PrivilegedHelperServiceName -Force
-    Restart-Service -Name $ServerServiceName -Force
+    Restart-InstalledServer $ServerServiceName $serverCommand
     Restart-Service -Name $expiryServiceName -Force
     Restart-Service -Name $renewalName -Force
     Restart-Service -Name $subscriptionName -Force

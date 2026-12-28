@@ -35,6 +35,7 @@ function Invoke-CimMethod($InputObject, $MethodName, $Arguments) {
 }
 function sc.exe { $global:LASTEXITCODE = 0 }
 $expectedPath = '"C:\Program Files\RelaxKonOS\guardian.exe" --config "C:\ProgramData\RelaxKonOS\guardian.json"'
+$AutoStart = $true
 Install-OrUpdateService 'test-service' $expectedPath
 if ($script:changedPath -cne $expectedPath) { throw 'Updating a service lost executable or argument quotes.' }
 $directory = Join-Path ([IO.Path]::GetTempPath()) ('relaxkonos-launcher-regression-' + [guid]::NewGuid().ToString('N'))

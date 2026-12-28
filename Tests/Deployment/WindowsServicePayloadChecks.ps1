@@ -59,6 +59,46 @@ $installer = [Management.Automation.Language.Parser]::ParseFile($installerPath, 
 Check ($errors.Count -eq 0) 'Service installer syntax.'
 Check ($installer.Extent.Text.Contains('$subscriptionSid + '':(RA,S)''')) 'Pinned subscription reads need synchronous root handles.'
 Check ($installer.Extent.Text -notmatch "'engines\\mihomo(?:\\|')") 'Installer must not manufacture retained runtime evidence.'
+& {
+    $restart = $installer.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and
+        $n.Name -eq 'Restart-InstalledServer' }, $true)
+    . ([scriptblock]::Create($restart.Extent.Text))
+    $fixture = @{ Starts = 0; Failure = $true; SecondFailure = $false; Event = 'server'; Process = $null }
+    $serviceRow = [pscustomobject]@{ Name = 'server'; State = 'Stopped'; ProcessId = 0; PathName = 'expected'
+        StartName = 'NT AUTHORITY\LocalService' }
+    function Restart-Service { [CmdletBinding()] param([string]$Name,[switch]$Force)
+        if ($fixture.Failure) { throw 'simulated start failure' }
+    }
+    function Start-Service { [CmdletBinding()] param([string]$Name)
+        $fixture.Starts++
+        if ($fixture.SecondFailure) { throw 'simulated retry failure' }
+    }
+    function Get-WinEvent { [CmdletBinding()] param($FilterHashtable)
+        if ($FilterHashtable.Id -eq 7009 -and $FilterHashtable.ProviderName -eq 'Service Control Manager') {
+            [pscustomobject]@{ TimeCreated=Get-Date; Properties=@(@{},@{Value=$fixture.Event}) }
+        }
+    }
+    function Get-CimInstance { [CmdletBinding()] param($ClassName,$Filter)
+        if ($ClassName -eq 'Win32_Service') { $serviceRow } else { $fixture.Process }
+    }
+    Restart-InstalledServer server expected -WarningAction SilentlyContinue
+    Check ($fixture.Starts -eq 1) 'Exactly one retry required.'
+    $fixture.Event = 'another'
+    Reject { Restart-InstalledServer server expected } 'An unrelated event authorized a retry.'
+    $fixture.Event = 'server'
+    Reject { Restart-InstalledServer server replacement } 'Changed path allowed retry.'
+    $serviceRow.State = 'Start Pending'
+    Reject { Restart-InstalledServer server expected } 'Pending service allowed retry.'
+    $serviceRow.State = 'Stopped'
+    $fixture.Process = @{CommandLine='expected'}
+    Reject { Restart-InstalledServer server expected } 'Duplicate process allowed retry.'
+    $fixture.Process = $null
+    Check ($fixture.Starts -eq 1) 'Unexpected restart attempted.'
+    $fixture.SecondFailure = $true
+    Reject { Restart-InstalledServer server expected -WarningAction SilentlyContinue } 'Failed retry not propagated.'
+    Check ($fixture.Starts -eq 2) 'Unbounded service retry.'
+    Write-Output 'PASS verified SCM cold start retry and ambiguous service rejection'
+}
 $compose = $installer.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'New-ComposeDirectoryAcl' }, $true)
 . ([scriptblock]::Create($compose.Extent.Text))
 $testSid = 'S-1-5-80-100-200-300-400-500'
