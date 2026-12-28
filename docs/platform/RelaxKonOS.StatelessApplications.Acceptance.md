@@ -2,14 +2,14 @@
 
 本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
 
-## 第 308 至 381 轮按安装模式复核
+## 第 308 至 382 轮按安装模式复核
 
 | 模式 | 应用和已验证行为 | 本轮未覆盖 |
 | --- | --- | --- |
-| WindowsSystem | [防火墙跨端写入与超时后核验](#windows-guard-377)、[Core 监听失联、原身份复查和原账号删除后的结案](#windows-guard-376)、[防火墙规则写入、控制台中断恢复与清空留存](#windows-guard-375)、[防火墙应用与服务约束交接](#firewall-identity-371)、[部署器按端口复核防火墙规则](#firewall-receipt-365)。入站代理[存量连接到期](#windows-expiry-stream-308)。原生 Nginx [在线变更](#nginx-live-311)、[回滚](#nginx-rollback-312)、[清空重装](#nginx-live-purge-313)、[更换主进程后核查](#nginx-master-314)和[人工恢复原配置](#nginx-master-316)。[323–325 版启动和 TLS 失败记录](#nginx-preflight-325)。修复后通过 [HTTPS 在线变更和中断核查](#nginx-tls-326)与[未决时清空重装](#nginx-tls-purge-327)。[主备证书切换和证书目录卸载保护](#nginx-windows-350)、[三工作进程及未决时清空重装](#nginx-workers-351)、[无关进程复用旧主进程 PID 时核查证书切换](#nginx-pid-352)。[SMB 隐藏共享冲突和清空后独立访问](#smb-scope-353)、[SMB 目录身份替换与重装后重新发现](#smb-identity-354)、[桌面本机与 SSH 活动共享预览](#smb-preview-355)、[SMB 同名重建后旧评审失效](#smb-generation-356)、[防火墙配置文件与控制权交接](#firewall-profiles-357)、[原生过滤范围与交接后旧目标拒绝](#firewall-ranges-358)、[Windows 防火墙跨端双向交接](#firewall-handoff-359)、[Guardian 未决启动与控制器接管](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362)、[363 运行中交接](#guardian-live-363) | 防火墙物理断网及实体移动端写入、新主进程本身取得相同 PID 的实机核查、SMB 组件归属清理 |
-| LinuxSystem | [UFW 主动拒绝跨端交接](#ufw-reject-381)、[UFW 主动拒绝与管理连接恢复](#ufw-reject-380)、[Docker 请求期间暂停进程](#docker-probe-379)、[Docker 后台引擎信息超时与恢复](#docker-probe-378)、[377 版 UFW 中断与台账复验](#windows-guard-377)、[共享接口更新后 UFW 规则与默认策略回归](#windows-guard-375)、[UFW 默认策略跨端接管](#ufw-handoff-374)、[UFW 双栈默认策略与中途恢复](#ufw-defaults-373)、[UFW 独立控制台中断](#ufw-supervisor-372)、[显式 SMB 保留、清空与重装](#samba-ledger-369)、[独立 Samba 实例拦截](#samba-process-368)、[Samba 服务私有挂载与清空](#samba-namespace-367)。[UFW 原生写入与管理连接断开恢复](#ufw-control-366)。事件告警中心与 Docker 的[停止和恢复](#docker-heartbeat-309)、[异常退出及离线恢复](#docker-heartbeat-310)、[全程离线时补报](#docker-heartbeat-315)、[进程暂停和单元冻结](#docker-suspension-361)、[进程可调度时的引擎信息超时](#docker-info-364)、[四类资源清单超时](#docker-inventory-366)。文件服务[单个 Samba 定义授权移除](#samba-remove-317)、[双端交接](#samba-remove-318)、[多共享中单独移除](#samba-remove-319)、[多共享双端复核](#samba-remove-320)、[多文件中的共享定义移除](#samba-remove-321)和[交接复核](#samba-remove-322)。原生 Nginx [主备证书切换与中断恢复](#nginx-tls-linux-328)。事件告警中心[应用部署与 Compose 补报](#terminal-alert-329)、[模块停用隔离](#terminal-alert-330)、[真实镜像部署补报](#deployment-alert-331)。应用部署[中断后的候选容器核对](#deployment-candidate-332)与[首次检查前的同名替换](#deployment-create-333)。[空目录接回带卷和无卷应用](#deployment-volumes-334)、[保留秘密版本与回滚](#deployment-secrets-335)、[恢复后双会话交接](#deployment-handoff-336)、[停用模块后的秘密目录保护](#deployment-purge-336)、[已集成的 Nginx 站点接回](#deployment-site-338)、[无站点部署复验](#deployment-mounts-338)、[请求执行期间交接](#deployment-control-339)、[定义写入后断连](#deployment-disconnect-340)、[提交后强停 Core](#deployment-atomic-341)、[整批秘密的两次强停](#deployment-publication-342)、[普通应用删除中断](#deployment-removal-343)、[Nginx 站点解绑](#deployment-site-removal-344)、[网站发布冲突和重放](#website-draft-345)、[部署切换与回滚](#deployment-switch-346)、[回滚后接回原容器与草稿](#deployment-switch-347)、[双域名 HTTPS 切换和恢复](#deployment-tls-348)、[证书目录清空保护](#certificate-purge-349)、[Guardian 隔离启动与异常恢复](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362) | 同一停机窗口内多次故障的完整重建、非空的受管 SMB 定义移除 |
-| WindowsUser | 本轮未执行 | 仍需在非管理员桌面确认专属 Helper 的 UAC |
-| LinuxUser | [异常待启动记录与恢复](#guardian-user-370)、[Guardian 独立运行、业务加密恢复与卸载，浏览器和注册表交接](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362) | 未验证整机断电或台账与锁文件一起回滚 |
+| WindowsSystem | [主库原地变更时的卸载协调器](#purge-revision-382)、[防火墙跨端写入与超时后核验](#windows-guard-377)、[Core 监听失联、原身份复查和原账号删除后的结案](#windows-guard-376)、[防火墙规则写入、控制台中断恢复与清空留存](#windows-guard-375)、[防火墙应用与服务约束交接](#firewall-identity-371)、[部署器按端口复核防火墙规则](#firewall-receipt-365)。入站代理[存量连接到期](#windows-expiry-stream-308)。原生 Nginx [在线变更](#nginx-live-311)、[回滚](#nginx-rollback-312)、[清空重装](#nginx-live-purge-313)、[更换主进程后核查](#nginx-master-314)和[人工恢复原配置](#nginx-master-316)。[323–325 版启动和 TLS 失败记录](#nginx-preflight-325)。修复后通过 [HTTPS 在线变更和中断核查](#nginx-tls-326)与[未决时清空重装](#nginx-tls-purge-327)。[主备证书切换和证书目录卸载保护](#nginx-windows-350)、[三工作进程及未决时清空重装](#nginx-workers-351)、[无关进程复用旧主进程 PID 时核查证书切换](#nginx-pid-352)。[SMB 隐藏共享冲突和清空后独立访问](#smb-scope-353)、[SMB 目录身份替换与重装后重新发现](#smb-identity-354)、[桌面本机与 SSH 活动共享预览](#smb-preview-355)、[SMB 同名重建后旧评审失效](#smb-generation-356)、[防火墙配置文件与控制权交接](#firewall-profiles-357)、[原生过滤范围与交接后旧目标拒绝](#firewall-ranges-358)、[Windows 防火墙跨端双向交接](#firewall-handoff-359)、[Guardian 未决启动与控制器接管](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362)、[363 运行中交接](#guardian-live-363) | 防火墙物理断网及实体移动端写入、新主进程本身取得相同 PID 的实机核查、SMB 组件归属清理 |
+| LinuxSystem | [主库原地变更时的卸载协调器](#purge-revision-382)、[UFW 主动拒绝跨端交接](#ufw-reject-381)、[UFW 主动拒绝与管理连接恢复](#ufw-reject-380)、[Docker 请求期间暂停进程](#docker-probe-379)、[Docker 后台引擎信息超时与恢复](#docker-probe-378)、[377 版 UFW 中断与台账复验](#windows-guard-377)、[共享接口更新后 UFW 规则与默认策略回归](#windows-guard-375)、[UFW 默认策略跨端接管](#ufw-handoff-374)、[UFW 双栈默认策略与中途恢复](#ufw-defaults-373)、[UFW 独立控制台中断](#ufw-supervisor-372)、[显式 SMB 保留、清空与重装](#samba-ledger-369)、[独立 Samba 实例拦截](#samba-process-368)、[Samba 服务私有挂载与清空](#samba-namespace-367)。[UFW 原生写入与管理连接断开恢复](#ufw-control-366)。事件告警中心与 Docker 的[停止和恢复](#docker-heartbeat-309)、[异常退出及离线恢复](#docker-heartbeat-310)、[全程离线时补报](#docker-heartbeat-315)、[进程暂停和单元冻结](#docker-suspension-361)、[进程可调度时的引擎信息超时](#docker-info-364)、[四类资源清单超时](#docker-inventory-366)。文件服务[单个 Samba 定义授权移除](#samba-remove-317)、[双端交接](#samba-remove-318)、[多共享中单独移除](#samba-remove-319)、[多共享双端复核](#samba-remove-320)、[多文件中的共享定义移除](#samba-remove-321)和[交接复核](#samba-remove-322)。原生 Nginx [主备证书切换与中断恢复](#nginx-tls-linux-328)。事件告警中心[应用部署与 Compose 补报](#terminal-alert-329)、[模块停用隔离](#terminal-alert-330)、[真实镜像部署补报](#deployment-alert-331)。应用部署[中断后的候选容器核对](#deployment-candidate-332)与[首次检查前的同名替换](#deployment-create-333)。[空目录接回带卷和无卷应用](#deployment-volumes-334)、[保留秘密版本与回滚](#deployment-secrets-335)、[恢复后双会话交接](#deployment-handoff-336)、[停用模块后的秘密目录保护](#deployment-purge-336)、[已集成的 Nginx 站点接回](#deployment-site-338)、[无站点部署复验](#deployment-mounts-338)、[请求执行期间交接](#deployment-control-339)、[定义写入后断连](#deployment-disconnect-340)、[提交后强停 Core](#deployment-atomic-341)、[整批秘密的两次强停](#deployment-publication-342)、[普通应用删除中断](#deployment-removal-343)、[Nginx 站点解绑](#deployment-site-removal-344)、[网站发布冲突和重放](#website-draft-345)、[部署切换与回滚](#deployment-switch-346)、[回滚后接回原容器与草稿](#deployment-switch-347)、[双域名 HTTPS 切换和恢复](#deployment-tls-348)、[证书目录清空保护](#certificate-purge-349)、[Guardian 隔离启动与异常恢复](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362) | 同一停机窗口内多次故障的完整重建、非空的受管 SMB 定义移除 |
+| WindowsUser | [卸载协调器程序与模拟删除](#purge-revision-382) | 仍需在非管理员桌面确认专属 Helper 的 UAC |
+| LinuxUser | [主库原地变更与清空中断重装](#purge-revision-382)、[异常待启动记录与恢复](#guardian-user-370)、[Guardian 独立运行、业务加密恢复与卸载，浏览器和注册表交接](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362) | 未验证整机断电或台账与锁文件一起回滚 |
 
 ## 安装与卸载
 
@@ -6403,3 +6403,33 @@ Linux x64 Server 377 版 SHA-256 为 `5e71101bb03d418c3d1cc3c4045dd9c728fd5eb779
 | fw381-apk.log | `79ee767f5f50b6ac0ebe74005ea08c07ea98d0afcebd932067e4c2d29e59ea70` |
 | fw381-ui.log | `feaf986a4306b072f0636e36ec9defc53efed6da5943adb5a9759cdb0a61923a` |
 | fw381-uipackage.log | `753ab163c218c749c59b76878579ee5ddf2e31df08be15b6caaf83bf5623860a` |
+
+<a id="purge-revision-382"></a>
+### 第 382 轮 · 主库原地变化阻断平台清空
+
+提交 `8966cec18`、`8c80a1eb4`、`e79b3a5e2`。协调器属于 Server 本体。Linux 使用完整 382 版 x64 Server 包，SHA-256 为 `cdc6f08c4c075a20262804ed88d21134a3556ff3ff1be71b310bb21603759709`。Windows 使用当前工作区编译的 Debug Server。没有改动开发机的安装。
+
+#### P5 修订与删除阶段
+
+- 先在完整迁移的 SQLite 测试库修改已结案防火墙回执。修复前的 `--purge-ledger-cli-only` 在 WAL 提交后仍得到同一修订。修复后，WAL 和写回主库并截断 WAL 的两种状态各自使原修订失效，连续复读同一状态时修订稳定。冷启动、独立任务库和其他保留项回归通过。修复后本地增量构建 12 个警告，0 个错误。
+- [协调器管道检查](../../Tests/Deployment/uninstall_sqlite_revision_checks.py)接收 Server 程序的绝对路径，分别启动个人与系统版的真实协调器。每种模式一项稳定基准，在移除程序前和清空数据前各改动主库、WAL 或未激活的 PERSIST 回滚日志。每次只改变一个文件的字节，文件身份和大小不变。独立预检仍允许新计划，但旧计划返回 66 和对应模式的 `purge_drift`，未授权删除。Windows、Ubuntu 各 14 项通过。使用最小表结构，管道对端模拟删除，未据此判断实际安装已移除。
+- [Ubuntu 个人版整套安装引擎](../../Tests/Deployment/linux_user_stateless_acceptance.sh)使用普通账号、一次性 HOME 和独立的四个 XDG 根。关闭 Guardian。实际移除程序后提交 SQLite 元数据变更，主库和现有辅助文件的身份与长度不变。计划 `uplan-32d4fdc6dabf41969b6f03e88bc333f3` 的程序移除已完成，数据清空失败。核对变更仍在、数据库 quick_check 为 ok，复原测试元数据后重装，原安装号和身份摘要一致。未决操作、目录替换和 JSON 原地变化也分别阻止清空并能重装。正常保留、显式清空、外部数据保留和最终清理通过。
+- [Windows PowerShell 预检与模拟管道](../../Tests/Deployment/windows_purge_checks.py)及 P5 计划、阻断、失败即停和重试回执测试通过。没有在 Windows 两种模式或 Linux 系统版执行本轮整机卸载。未覆盖最后复核与实际删除之间的外部并发改写、断电续作或大库预检耗时。
+
+| 本地记录 | SHA-256 | 仓库副本 |
+| --- | --- | --- |
+| purge382-linux-full.log | `fe008a2e59d398fc4c93596722d66af76fdb4f73dcffc8a95e8c8f2cee5e3c25` | [原始输出](evidence/purge382-linux-full.txt) |
+| purge382-windows-full.log | `b5d49f4b6eb5be8d12fec6cb156f4dfd392e456ffa65c4ad1e4fed07f6504104` | [原始输出](evidence/purge382-windows-full.txt) |
+| purge382-ubuntu.log | `6d37bb0c21a1960fd3d3980c868b7564dd6361c3906b1ef6d82770bc63852567` | [原始输出](evidence/purge382-ubuntu.txt) |
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| build-linux382.log | `e414c742b777b32785090f5bcae59a3c9f4e17c7502b068b714e14a8d2a06028` |
+| purge382-before-build.log | `0718df74bf66cc7a7a1c234030c7926ad9bab8aa7c0a7f692b122d0a19e9d161` |
+| purge382-before-cli.log | `27cbb050d3b7b8cfb5ce259d351b839964ea8c01fdd6cde31c021e846ff1e175` |
+| purge382-build.log | `afdd3ac6487a3a9395428e70c2e8c7847a1d258209150bd6f5e1cb17cd55173a` |
+| purge382-cli.log | `b95b3e14565d7cd0d5e9a930b4f21a672cda7026f645458f4c0108151ca92c6a` |
+| purge382-engine.log | `97b13d0821c48f6f458f1f647d39ec75dcecd821aef7aea2d63418ed8a600987` |
+| purge382-linux.log | `b6e5cc410068e4ea627771f9858ff0a789c5b4ac93b80120825d9f64a06d0177` |
+| purge382-p5.log | `b0da0a24c2668b9a775c56ae2749a28871399eca5a4d65cfdba28dcb73a8c343` |
+| purge382-windows.log | `84b6fac816f1530067484f8aec17799635c3aaaa53ccd8c21d6c628429c729be` |

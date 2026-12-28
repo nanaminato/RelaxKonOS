@@ -1,0 +1,18 @@
+PASS release and test hashes
+PASS user stable approval
+PASS user wal before programs denied
+PASS user main before programs denied
+PASS user journal before programs denied
+PASS user wal before data denied
+PASS user main before data denied
+PASS user journal before data denied
+PASS system stable approval
+PASS system wal before programs denied
+PASS system main before programs denied
+PASS system journal before programs denied
+PASS system wal before data denied
+PASS system main before data denied
+PASS system journal before data denied
+PASS temporary release directory removed
+status 0
+PASS uploaded test and release removed

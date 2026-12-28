@@ -6,3 +6,6 @@ docker379-systemd.txt -text whitespace=cr-at-eol
 ufw380-live.txt -text whitespace=cr-at-eol
 ufw380-probe.txt -text whitespace=cr-at-eol
 fw381-handoff.txt -text whitespace=cr-at-eol
+purge382-linux-full.txt -text whitespace=cr-at-eol
+purge382-windows-full.txt -text whitespace=cr-at-eol
+purge382-ubuntu.txt -text whitespace=cr-at-eol
