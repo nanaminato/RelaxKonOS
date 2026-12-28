@@ -33,8 +33,10 @@ internal sealed partial class ApplicationDeploymentSecretStore
         _root = ConfiguredRoot(environment, options);
         _path = Path.Combine(_root, "secrets.json");
         _protector = protection.CreateProtector("RelaxKonOS.ApplicationDeployments.Secrets.v1");
+        _publication = protection.CreateProtector("RelaxKonOS.ApplicationDeployments.SecretPublication.v1");
         try
         {
+            catalog.RecoverSecrets(this);
             if (!File.Exists(_path)) return;
             _ledger = JsonSerializer.Deserialize<Ledger>(File.ReadAllText(_path), Json) ?? throw new JsonException();
             if (_ledger.Entries is null
@@ -51,7 +53,8 @@ internal sealed partial class ApplicationDeploymentSecretStore
         lock (_gate)
         {
             EnsureAvailable();
-            var existing = _ledger.Entries.Where(x => x.ApplicationId == applicationId && x.Name == name).ToArray();
+            var source = _draft ?? _ledger;
+            var existing = source.Entries.Where(x => x.ApplicationId == applicationId && x.Name == name).ToArray();
             var version = existing.Select(x => x.Version).DefaultIfEmpty(0).Max() + 1;
             var protectedValue = _protector.Protect(value);
             // A revision names the exact secret version it needs. Retaining merely the newest
@@ -64,10 +67,11 @@ internal sealed partial class ApplicationDeploymentSecretStore
                 .Concat(versions.OrderByDescending(entry => entry.Version).Take(3)).DistinctBy(entry => entry.Version);
             // Prune only the rotated application's named secret. Applying its required-version set
             // to another secret would discard versions referenced by that other secret's revisions.
-            var trimmed = _ledger.Entries.Where(x => x.ApplicationId != applicationId || x.Name != name)
+            var trimmed = source.Entries.Where(x => x.ApplicationId != applicationId || x.Name != name)
                 .Concat(preserved)
                 .ToArray();
-            Commit(new Ledger(trimmed));
+            if (_draft is null) Commit(new Ledger(trimmed));
+            else _draft = new Ledger(trimmed);
             return version;
         }
     }

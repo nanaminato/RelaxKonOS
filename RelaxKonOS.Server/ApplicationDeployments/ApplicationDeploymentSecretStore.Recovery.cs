@@ -13,7 +13,14 @@ internal sealed partial class ApplicationDeploymentSecretStore
     private static string ConfiguredRoot(IHostEnvironment environment, ApplicationDeploymentOptions options)
     {
         var root = Path.Combine(environment.ContentRootPath, options.RootDirectory);
-        if (options.SecretDirectory is null) return root;
+        if (options.SecretDirectory is null)
+        {
+            // Only resolve the installer's data link. Further links below it remain forbidden.
+            var relative = Path.GetRelativePath(Path.Combine(environment.ContentRootPath, "data"), root);
+            return Path.IsPathFullyQualified(relative) || relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                ? Path.GetFullPath(root)
+                : Path.GetFullPath(relative, Storage.ServerDataDirectory.Resolve(environment));
+        }
         var external = Path.TrimEndingDirectorySeparator(options.SecretDirectory);
         if (!Path.IsPathFullyQualified(external) || external != Path.GetFullPath(external)
             || external.Contains(':') && !OperatingSystem.IsWindows() || PathSafety.IsWithin(root, external)

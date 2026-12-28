@@ -216,6 +216,21 @@ internal static class DeploymentDefinitionChecks
             "Saving intent must not publish a revision, queue Docker work, or rewrite the current immutable revision.");
         Check(secrets.Reveal(created.Id, "TOKEN", 1) == "original_secret" && secrets.Reveal(created.Id, "TOKEN", 2) == "rotated_secret",
             "Both the current definition secret and the retained revision secret must remain resolvable.");
+        var activeSecretsPath = Path.Combine(root, options.RootDirectory, "secrets.json");
+        var unchangedLedger = File.ReadAllBytes(activeSecretsPath);
+        try
+        {
+            await manager.UpdateAsync(created.Id, request with
+            {
+                ExpectedUpdatedAt = saved.UpdatedAt, ContainerPort = -1,
+                Configuration = [new("TOKEN", "discarded", true), new("SECOND", "discarded", true)]
+            }, default);
+            throw new InvalidOperationException("Invalid ports must reject the entire draft.");
+        }
+        catch (ApplicationDeploymentException) { }
+        Check(!secrets.Has(created.Id, "TOKEN", 3) && !secrets.Has(created.Id, "SECOND", 1)
+            && unchangedLedger.SequenceEqual(File.ReadAllBytes(activeSecretsPath)) && !Directory.EnumerateFiles(Path.GetDirectoryName(activeSecretsPath)!, "*.stage").Any(),
+            "Late validation failure must not publish any part of the credential batch.");
         using (var replay = await http.PutAsJsonAsync(route, request, RelaxKonOsJsonOptions.Default))
         {
             var replayed = await replay.Content.ReadFromJsonAsync<ApplicationDto>(RelaxKonOsJsonOptions.Default);

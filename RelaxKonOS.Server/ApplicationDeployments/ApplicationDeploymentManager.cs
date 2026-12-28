@@ -133,8 +133,7 @@ internal sealed class ApplicationDeploymentManager(
 
         cancellationToken.ThrowIfCancellationRequested();
         var identity = Guid.NewGuid();
-        ApplicationRecord application;
-        try
+        var application = secrets.WithDefinition(() =>
         {
             var volumes = Volumes(request.Volumes);
             var configuration = Configuration(identity, request.Configuration, allowExistingVersions: false);
@@ -142,19 +141,14 @@ internal sealed class ApplicationDeploymentManager(
                 request.ContainerPort, request.HostPort, request.BindAddress, request.Limits, volumes, configuration, request.SiteId);
             cancellationToken.ThrowIfCancellationRequested();
             var now = DateTimeOffset.UtcNow;
-            application = new ApplicationRecord(identity, definition.Name,
+            var draft = new ApplicationRecord(identity, definition.Name,
                 ApplicationDeploymentValidation.Reference(actor), request.SourceKind, definition.WorkloadKind,
                 ApplicationDesiredState.Stopped, definition.ReadinessLevel, definition.HealthCheckPath,
                 definition.ContainerPort, definition.HostPort, definition.BindAddress, definition.Limits,
                 volumes, configuration, null, null, null, null, definition.SiteId, null, now, now, null,
                 catalogTemplate?.Id, catalogTemplate?.Version, catalogTemplate?.IsMultiService == true);
-            catalog.Create(application, write);
-        }
-        catch
-        {
-            secrets.RemoveApplication(identity);
-            throw;
-        }
+            return catalog.Create(draft, write, secrets);
+        });
         return await DescribeCommittedAsync(application, cancellationToken);
     }
 
@@ -183,39 +177,39 @@ internal sealed class ApplicationDeploymentManager(
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DefinitionConflict, 409);
         if (operations.GetActive(applicationId) is not null || operations.HasUnresolvedOutcome(applicationId))
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
-        var volumes = Volumes(request.Volumes);
-        // The secret store reads retained catalog references during rotation. Resolve outside the
-        // catalog lock to keep the stores' lock order consistent; an uncommitted secret version is
-        // never selected by a definition or revision.
-        var configuration = Configuration(applicationId, request.Configuration, allowExistingVersions: true);
-        var definition = Validate(applicationId, request.Name, request.WorkloadKind, request.ReadinessLevel, request.HealthCheckPath,
-            request.ContainerPort, request.HostPort, request.BindAddress, request.Limits, volumes, configuration, request.SiteId);
-        var updated = catalog.Update(applicationId, application =>
+        var updated = secrets.WithDefinition(() =>
         {
-            // Checking again under the write lock closes the gap between validation and commit.
-            if (application.UpdatedAt != request.ExpectedUpdatedAt)
-                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DefinitionConflict, 409);
-            if (operations.GetActive(applicationId) is not null || operations.HasUnresolvedOutcome(applicationId))
-                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
-            var now = DateTimeOffset.UtcNow;
-            return application with
+            var volumes = Volumes(request.Volumes);
+            var configuration = Configuration(applicationId, request.Configuration, allowExistingVersions: true);
+            var definition = Validate(applicationId, request.Name, request.WorkloadKind, request.ReadinessLevel, request.HealthCheckPath,
+                request.ContainerPort, request.HostPort, request.BindAddress, request.Limits, volumes, configuration, request.SiteId);
+            return catalog.Update(applicationId, application =>
             {
-                Name = definition.Name,
-                WorkloadKind = definition.WorkloadKind,
-                ReadinessLevel = definition.ReadinessLevel,
-                HealthCheckPath = definition.HealthCheckPath,
-                ContainerPort = definition.ContainerPort,
-                HostPort = definition.HostPort,
-                BindAddress = definition.BindAddress,
-                Limits = definition.Limits,
-                Volumes = volumes,
-                Configuration = configuration,
-                SiteInstanceId = application.SiteId == definition.SiteId ? application.SiteInstanceId : null,
-                Domain = application.SiteId == definition.SiteId ? application.Domain : null,
-                SiteId = definition.SiteId,
-                UpdatedAt = now > application.UpdatedAt ? now : application.UpdatedAt.AddTicks(1),
-            };
-        }, write);
+                // Checking again under the write lock closes the gap between validation and commit.
+                if (application.UpdatedAt != request.ExpectedUpdatedAt)
+                    throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DefinitionConflict, 409);
+                if (operations.GetActive(applicationId) is not null || operations.HasUnresolvedOutcome(applicationId))
+                    throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
+                var now = DateTimeOffset.UtcNow;
+                return application with
+                {
+                    Name = definition.Name,
+                    WorkloadKind = definition.WorkloadKind,
+                    ReadinessLevel = definition.ReadinessLevel,
+                    HealthCheckPath = definition.HealthCheckPath,
+                    ContainerPort = definition.ContainerPort,
+                    HostPort = definition.HostPort,
+                    BindAddress = definition.BindAddress,
+                    Limits = definition.Limits,
+                    Volumes = volumes,
+                    Configuration = configuration,
+                    SiteInstanceId = application.SiteId == definition.SiteId ? application.SiteInstanceId : null,
+                    Domain = application.SiteId == definition.SiteId ? application.Domain : null,
+                    SiteId = definition.SiteId,
+                    UpdatedAt = now > application.UpdatedAt ? now : application.UpdatedAt.AddTicks(1),
+                };
+            }, write, secrets);
+        });
         return await DescribeCommittedAsync(updated, cancellationToken);
     }
 

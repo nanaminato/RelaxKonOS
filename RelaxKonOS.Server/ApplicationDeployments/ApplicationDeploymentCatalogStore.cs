@@ -107,7 +107,7 @@ internal sealed class ApplicationDeploymentCatalogStore
         }
     }
 
-    public ApplicationRecord Create(ApplicationRecord application, DefinitionWrite? write = null)
+    public ApplicationRecord Create(ApplicationRecord application, DefinitionWrite? write = null, ApplicationDeploymentSecretStore? secrets = null)
     {
         lock (_gate)
         {
@@ -115,7 +115,7 @@ internal sealed class ApplicationDeploymentCatalogStore
             if (_ledger.Applications.Any(x => string.Equals(x.Name, application.Name, StringComparison.Ordinal)))
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.NameConflict);
             if (!Valid(application)) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 400);
-            CommitDefinition(_ledger with { Applications = [.. _ledger.Applications, application] }, application, write);
+            CommitDefinition(_ledger with { Applications = [.. _ledger.Applications, application] }, application, write, secrets);
             return application;
         }
     }
@@ -132,7 +132,8 @@ internal sealed class ApplicationDeploymentCatalogStore
         }
     }
 
-    public ApplicationRecord Update(Guid applicationId, Func<ApplicationRecord, ApplicationRecord> update, DefinitionWrite? write = null)
+    public ApplicationRecord Update(Guid applicationId, Func<ApplicationRecord, ApplicationRecord> update, DefinitionWrite? write = null,
+        ApplicationDeploymentSecretStore? secrets = null)
     {
         lock (_gate)
         {
@@ -145,7 +146,7 @@ internal sealed class ApplicationDeploymentCatalogStore
             if (_ledger.Applications.Any(x => x.Id != applicationId && string.Equals(x.Name, after.Name, StringComparison.Ordinal)))
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.NameConflict);
             CommitDefinition(_ledger with { Applications = [.. _ledger.Applications.Select(x => x.Id == applicationId ? after : x)] },
-                after, write);
+                after, write, secrets);
             return after;
         }
     }
@@ -272,7 +273,8 @@ internal sealed class ApplicationDeploymentCatalogStore
         }
     }
 
-    private void CommitDefinition(Ledger next, ApplicationRecord application, DefinitionWrite? write)
+    private void CommitDefinition(Ledger next, ApplicationRecord application, DefinitionWrite? write,
+        ApplicationDeploymentSecretStore? secrets = null)
     {
         if (write is not null)
         {
@@ -284,7 +286,27 @@ internal sealed class ApplicationDeploymentCatalogStore
             if (!receipt.Valid()) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 400);
             next = next with { Receipts = [receipt, .. next.Receipts.Take(MaximumReceipts - 1)] };
         }
+        if (secrets?.HasChanges == true)
+        {
+            secrets.Publish(Stamp(_ledger), Stamp(next),
+                ticket => Commit(_ledger with { SecretPublication = ticket }),
+                ticket => Commit(next with { SecretPublication = ticket }));
+        }
         Commit(next);
+    }
+
+    private static string Stamp(Ledger ledger) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(ledger, Json)));
+
+    internal void RecoverSecrets(ApplicationDeploymentSecretStore secrets)
+    {
+        lock (_gate)
+        {
+            if (_unavailable || _ledger.SecretPublication is not { } ticket) return;
+            var settled = _ledger with { SecretPublication = null };
+            secrets.RecoverPublication(ticket, Stamp(settled));
+            Commit(settled);
+        }
     }
 
     internal void CompleteReceipt(DefinitionWrite write, ApplicationDto observed, DeploymentOperationDto? operation)
@@ -330,7 +352,7 @@ internal sealed class ApplicationDeploymentCatalogStore
 
     private void EnsureAvailable()
     {
-        if (_unavailable) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.StoreUnavailable, 503);
+        if (_unavailable || _ledger.SecretPublication is not null) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.StoreUnavailable, 503);
     }
 
     private static bool Valid(ApplicationRecord application) => application is not null
@@ -394,5 +416,6 @@ internal sealed class ApplicationDeploymentCatalogStore
         || (id is { Length: >= 1 and <= 64 } && id.All(character => char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character) || character == '-')
             && version is { Length: >= 1 and <= 32 } && version.All(character => char.IsAsciiLetterOrDigit(character) || character is '.' or '-'));
 
-    private sealed record Ledger(ApplicationRecord[] Applications, RevisionRecord[] Revisions, [property: JsonRequired] DefinitionReceipt[] Receipts);
+    private sealed record Ledger(ApplicationRecord[] Applications, RevisionRecord[] Revisions, [property: JsonRequired] DefinitionReceipt[] Receipts,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SecretPublication = null);
 }

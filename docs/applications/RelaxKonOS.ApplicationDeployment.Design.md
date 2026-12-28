@@ -68,6 +68,14 @@ Goal §2 把「单服务 Compose 项目」列入第一阶段范围，实施清�
 
 `catalog.json` 要求包含 `receipts` 集合。缺少该集合、键重复或回执内含秘密正文时，服务端拒绝加载并保留原文件。旧目录不能直接使用，服务端不合并旧的独立回执文件。升级前请保留整套原目录、秘密文件及服务账户密钥环。符合[独立部署描述符条件](RelaxKonOS.BackupRecovery.Contract.md#独立部署描述符)的应用应先逐一导出，使用新的空目录接回。不满足接回条件的应用需要另行安排重建，不能直接清空原数据。
 
+#### 342 版秘密批量提交
+
+创建和编辑定义时，服务端先在内存中准备本次轮换的全部版本。字段无效、同名或定义冲突时丢弃整批草稿，现有台账和版本号不变。没有新增秘密版本的请求只提交目录。
+
+有新增版本时，服务端先在原 `catalog.json` 写入受 Data Protection 保护的 `secretPublication`，再在秘密目录创建唯一的 `secrets.{id}.stage` 并刷盘。标记绑定目录内容摘要、秘密目录身份以及新旧密文文件摘要。新定义、相应脱敏回执与已提交标记同时替换原目录，随后原子替换 `secrets.json`，核对新文件，最后清除标记。普通配置与秘密值遵循各自的存储规则。
+
+服务重启时先处理未结标记。目录仍是原版且活动文件未变，撤销匹配的暂存文件。目录已提交时完成替换或核对已替换的文件。同键重试按目录回执处理。密钥不匹配、目录身份变化、暂存文件只写了一部分或摘要不符时保留现场，拒绝访问未结目录。请保留原目录、秘密目录及其暂存文件和密钥环，核对整组文件后再重启。不要单独删除标记或按扩展名清理暂存文件。该机制处理服务进程中断，未验证主机掉电或存储损坏后的恢复。
+
 #### 自定义根与平台清空
 
 从主机数据库迁移 39 开始，SQLite 宿主在存储初始化时使用与部署服务相同的 `ApplicationDeployments:RootDirectory`。安装器设置的 `data` 链接先映射到实际的 Server 数据目录。落在平台数据根内的自定义目录以相对路径登记到 `application_deployment_roots`。切回默认配置、选择另一目录或停用部署模块不会取消旧目录的保护。294 版起，[部署定义备份](RelaxKonOS.BackupRecovery.Contract.md#3-存储与密钥)的自定义目录也在同一事务中登记，两类目录共享记录上限。两个默认目录始终单独检查。自定义 `ApplicationDeployments:SecretDirectory` 位于平台数据树内时同样登记，变更配置和停用部署模块后仍检查旧目录。[336 版停服预检](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#deployment-purge-336)已核对目录移动、链接替换和原位恢复。真正独立于平台数据根的外部目录不写入此表，平台数据清空指令不会以它为删除目标。
@@ -370,7 +378,7 @@ Core 验证请求并打开当前操作者的暂存归档。所选 Application De
 
 ### 8.1 存储
 
-`ApplicationDeploymentSecretStore` 用 ASP.NET Core DataProtection（purpose `RelaxKonOS.ApplicationDeployments.Secrets.v1`）加密；持久文件中只有密文。每个应用、名称组合保留最近三个版本以及当前定义和保留修订引用的所有版本。可选的 `ApplicationDeployments:SecretDirectory` 将 `secrets.json` 与 `mounts/` 放在独立目录，其他台账仍使用部署根。
+`ApplicationDeploymentSecretStore` 用 ASP.NET Core DataProtection（purpose `RelaxKonOS.ApplicationDeployments.Secrets.v1`）加密；持久文件中只有密文。每个应用、名称组合保留最近三个版本以及当前定义、保留修订和保留回执引用的所有版本。可选的 `ApplicationDeployments:SecretDirectory` 将 `secrets.json` 与 `mounts/` 放在独立目录，其他台账仍使用部署根。
 
 `ApplicationConfigRecord` 只在账本里保存 `SecretVersion`，**绝不保存值**。
 

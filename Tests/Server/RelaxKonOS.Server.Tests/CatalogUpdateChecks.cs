@@ -52,6 +52,7 @@ internal static class CatalogUpdateChecks
                 "An ambiguous create receipt must never select a container.");
         DeploymentVolumeRecoveryChecks.Run();
         DeploymentSiteRecoveryChecks.Run();
+        DeploymentSecretPublicationChecks.Run(Path.Combine(root, "publication"));
         DeploymentSecretRecoveryChecks.Run(root);
         VerifyManifestDirectory(root);
         VerifyTopologyManifest();
