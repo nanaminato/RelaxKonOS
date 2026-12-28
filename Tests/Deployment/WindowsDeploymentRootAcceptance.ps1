@@ -7,6 +7,7 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^rki-[a-f0-9]{32}$')][string]$ExpectedInstallationId,
     [Parameter(Mandatory)][string]$Bundle,
     [string]$TaskFixtures,
+    [switch]$CertificateMaterial,
     [switch]$ConfirmMachineChanges
 )
 $ErrorActionPreference = 'Stop'
@@ -18,6 +19,12 @@ $core = 'RelaxKonOSServer'
 $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$core"
 $base = Join-Path $dir 'custom'
 $root = Join-Path $base 'history'
+$blocker = 'application-deployments.state'
+if ($CertificateMaterial) {
+    if ($TaskFixtures) { throw 'Use a separate certificate fixture.' }
+    $root = Join-Path $base 'material'
+    $blocker = 'certificates.material'
+}
 if (!$ConfirmMachineChanges -or $record.installationId -cne $ExpectedInstallationId -or !$record.installed -or
     $record.mode -ne 'windowsSystem' -or $record.guardianEnabled -ne $false -or $record.dataRoot -ne $data -or
     $record.version -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$' -or
@@ -54,7 +61,7 @@ function Assert-Review([bool]$allowed) {
     $result = @(& $exe check-data-purge $dir)
     if ($allowed) {
         if ($LASTEXITCODE -ne 0 -or $result.Count -ne 1 -or $result[0] -cne 'purge-check-ok') { throw 'Unexpected rejection.' }
-    } elseif ($LASTEXITCODE -ne 66 -or $result.Count -ne 1 -or $result[0] -cne 'purge-blocked retained=application-deployments.state') {
+    } elseif ($LASTEXITCODE -ne 66 -or $result.Count -ne 1 -or $result[0] -cne "purge-blocked retained=$blocker") {
         throw 'Expected one purge refusal with blocker IDs.'
     }
 }
@@ -101,15 +108,39 @@ if ($TaskFixtures) {
         "PASS task $state refused before shutdown, ledger unchanged, Core $running Helper $helper"
     }
 }
-$values = @('ApplicationDeployments__RootDirectory=data/custom/history','BackupRecovery__RootDirectory=data/custom/backups')
-New-ItemProperty -LiteralPath $key -Name Environment -PropertyType MultiString -Value $values | Out-Null
-try {
-    Restart-TestCore
-} finally {
-    $current = @((Get-Item -LiteralPath $key).GetValue('Environment'))
-    if ($current.Count -ne 2 -or $current[0] -cne $values[0] -or $current[1] -cne $values[1]) { throw 'Service settings changed.' }
-    Remove-ItemProperty -LiteralPath $key -Name Environment
-    Restart-TestCore
+if ($CertificateMaterial) {
+    # Installed host JSON has higher priority than service environment variables.
+    # Keep its ACL, never log its contents and restore the exact original bytes.
+    $settings = Join-Path (Split-Path $exe) 'appsettings.host.json'
+    if ((Get-Item -LiteralPath $settings).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked settings.' }
+    $saved = [IO.File]::ReadAllBytes($settings)
+    $digest = (Get-FileHash -LiteralPath $settings).Hash
+    $config = [Text.Encoding]::UTF8.GetString($saved).TrimStart([char]0xfeff) | ConvertFrom-Json -AsHashtable
+    if ($config.Certificate.StorageRoot -ine "$dir\managed-certificates") { throw 'Unexpected certificate path.' }
+    $config.Certificate.StorageRoot = $root
+    $temporary = [Text.Encoding]::UTF8.GetBytes(($config | ConvertTo-Json -Compress -Depth 100))
+    try {
+        [IO.File]::WriteAllBytes($settings, $temporary)
+        $expected = (Get-FileHash -LiteralPath $settings).Hash
+        Restart-TestCore
+    } finally {
+        if ($expected -and (Get-FileHash -LiteralPath $settings).Hash -cne $expected) { throw 'Settings changed.' }
+        [IO.File]::WriteAllBytes($settings, $saved)
+        if ((Get-FileHash -LiteralPath $settings).Hash -cne $digest) { throw 'Settings were not restored.' }
+        Restart-TestCore
+    }
+    'PASS certificate storage changed and restored across two Core starts'
+} else {
+    $values = @('ApplicationDeployments__RootDirectory=data/custom/history','BackupRecovery__RootDirectory=data/custom/backups')
+    New-ItemProperty -LiteralPath $key -Name Environment -PropertyType MultiString -Value $values | Out-Null
+    try {
+        Restart-TestCore
+    } finally {
+        $current = @((Get-Item -LiteralPath $key).GetValue('Environment'))
+        if ($current.Count -ne 2 -or $current[0] -cne $values[0] -or $current[1] -cne $values[1]) { throw 'Service settings changed.' }
+        Remove-ItemProperty -LiteralPath $key -Name Environment
+        Restart-TestCore
+    }
 }
 $running = Get-ServiceProcess $core
 Assert-Review $true
@@ -126,26 +157,30 @@ function Assert-RetainedFixture([string]$fixture) {
         & "$Bundle\deployment\bootstrap\Uninstall-RelaxKonOS.ps1" -Mode windowsSystem -NonInteractive -Language en-US -ExpectedInstallationId $ExpectedInstallationId -RemoveData -ConfirmRemoveData
         throw 'Purge accepted retained business data.'
     } catch {
-        if ($_.Exception.Message -cne 'purge-blocked retained=application-deployments.state. Data was preserved.') { throw }
+        if ($_.Exception.Message -cne "purge-blocked retained=$blocker. Data was preserved.") { throw }
     }
     if ($running -ne (Get-ServiceProcess $core) -or $helper -ne (Get-ServiceProcess 'RelaxKonOSPrivilegedHelper') -or
         (Get-FileHash $fixture).Hash -cne $hash) { throw 'Unexpected change during refusal.' }
 }
-foreach ($backup in (Join-Path $dir 'backup-recovery'), (Join-Path $base 'backups')) {
-    $created = !(Test-Path -LiteralPath $backup)
-    if ($created) { New-Item -ItemType Directory -Path $backup | Out-Null }
-    Assert-PlainDirectory $backup
-    $manifest = Join-Path $backup 'manifests.json'
-    Assert-RetainedFixture $manifest
-    Remove-Item -LiteralPath $manifest
-    if ($created) { [IO.Directory]::Delete($backup) }
-    Assert-Review $true
+if ($CertificateMaterial) {
+    $catalog = Join-Path $root 'nginx-private.key'
+} else {
+    foreach ($backup in (Join-Path $dir 'backup-recovery'), (Join-Path $base 'backups')) {
+        $created = !(Test-Path -LiteralPath $backup)
+        if ($created) { New-Item -ItemType Directory -Path $backup | Out-Null }
+        Assert-PlainDirectory $backup
+        $manifest = Join-Path $backup 'manifests.json'
+        Assert-RetainedFixture $manifest
+        Remove-Item -LiteralPath $manifest
+        if ($created) { [IO.Directory]::Delete($backup) }
+        Assert-Review $true
+    }
+    "PASS default and previous backup roots independently blocked purge before shutdown, Core $running Helper $helper"
+    $catalog = Join-Path $root 'catalog.json'
 }
-"PASS default and previous backup roots independently blocked purge before shutdown, Core $running Helper $helper"
-$catalog = Join-Path $root 'catalog.json'
 Assert-RetainedFixture $catalog
 $hash = (Get-FileHash $catalog).Hash
-"PASS custom deployment root survived configuration reset, blocked purge before shutdown, Core $running Helper $helper"
+"PASS $blocker survived configuration reset, blocked purge before shutdown, Core $running Helper $helper"
 
 # Leave the test installation running for the caller's final verified purge.
 & "$Bundle\deployment\bootstrap\Uninstall-RelaxKonOS.ps1" -Mode windowsSystem -Language en-US -NonInteractive -InstallRoot "$env:ProgramFiles\RelaxKonOS" -DataRoot $data -ExpectedInstallationId $ExpectedInstallationId *>&1 | ForEach-Object {
@@ -167,9 +202,9 @@ if (!$restored.installed -or $restored.installationId -cne $ExpectedInstallation
     throw 'Retained reinstall failed.'
 }
 Assert-Review $false
-'PASS stable identity and preserved deployment root still blocked purge after reinstall'
+"PASS stable identity and preserved $blocker still blocked purge after reinstall"
 Remove-Item -LiteralPath $catalog
 [IO.Directory]::Delete($root)
 [IO.Directory]::Delete($base)
 Assert-Review $true
-'PASS empty custom deployment storage cleared the blocker'
+"PASS empty custom storage cleared $blocker"
