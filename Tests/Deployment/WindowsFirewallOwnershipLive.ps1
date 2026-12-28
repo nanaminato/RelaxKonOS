@@ -28,7 +28,7 @@ function Read-TestReceipt {
 }
 function Assert-Refused([scriptblock]$Action) {
     try { & $Action } catch {
-        if ($_.Exception.Message -notmatch 'definition changed|scope or pending|invalid firewall receipt') { throw }
+        if ($_.Exception.Message -notmatch 'definition changed|scope or pending|invalid firewall receipt|receipt changed|removal not confirmed') { throw }
         return
     }
     throw 'Unsafe operation accepted.'
@@ -56,6 +56,75 @@ try {
     Update-ServerFirewallReference $a $port Domain
     $held = Read-TestReceipt
     if ($held.phase -ne 'held' -or $held.creator -ne $a -or $held.references.Count -ne 1) { throw 'Missing creation proof.' }
+    $key = $machine.OpenSubKey($path,$true)
+    $saved = $key.GetValue([string]$port)
+    $other = if ($port -eq 65000) { 64999 } else { 65000 }
+    if ($key.GetValueNames() -contains [string]$other) { throw 'Unexpected second port.' }
+    try {
+        foreach ($bad in @(
+            $saved.Replace('"port":'+$port, '"port":"'+$port+'"')
+            ('['+$saved+']')
+            $saved.Insert(1,'"port":'+$port+',')
+            $saved.Replace('"Domain"', '["Domain"]')
+            $saved.Replace('"Domain"', '"Private,Domain"')
+            $saved.Replace('["'+$a+'"]', '[null]')
+            $saved.Replace('["'+$a+'"]', '["'+$a+'","'+$a+'"]')
+        )) {
+            if ($bad -ceq $saved) { throw 'Receipt fixture unchanged.' }
+            $key.SetValue([string]$port,$bad)
+            Assert-Refused { Update-ServerFirewallReference $a -Release }
+            if ($key.GetValue([string]$port) -cne $bad) { throw 'Invalid receipt changed.' }
+        }
+        $key.SetValue([string]$port,$saved,[Microsoft.Win32.RegistryValueKind]::ExpandString)
+        Assert-Refused { Update-ServerFirewallReference $a -Release }
+        Write-Output 'PASS invalid JSON shape, types, duplicate keys, invalid references and expandable value refused'
+
+        $wrongScope = $saved.Replace('"Domain"','"Private"')
+        $key.SetValue([string]$port,$wrongScope,[Microsoft.Win32.RegistryValueKind]::String)
+        Assert-Refused { Update-ServerFirewallReference $b $port Private }
+        Assert-Refused { Update-ServerFirewallReference $a -Release }
+        if ($key.GetValue([string]$port) -cne $wrongScope) { throw 'Scope mismatch adopted.' }
+        $key.DeleteValue([string]$port)
+        $moved = $saved | ConvertFrom-Json
+        $moved.port = $other
+        $wrongPort = $moved | ConvertTo-Json -Compress
+        $key.SetValue([string]$other,$wrongPort)
+        Assert-Refused { Update-ServerFirewallReference $b $other Domain }
+        Assert-Refused { Update-ServerFirewallReference $a -Release }
+        if ($key.GetValue([string]$other) -cne $wrongPort) { throw 'Port mismatch adopted.' }
+        $key.SetValue([string]$port,$saved)
+        $moved.references = @($b)
+        $key.SetValue([string]$other,($moved | ConvertTo-Json -Compress))
+        Assert-Refused { Update-ServerFirewallReference $a -Release }
+        if ($key.GetValue([string]$port) -cne $saved) { throw 'Alias allowed release.' }
+        Write-Output 'PASS wrong profile, moved receipt and duplicate rule identity refused with original native digest'
+    } finally {
+        $key.DeleteValue([string]$other,$false)
+        $key.SetValue([string]$port,$saved,[Microsoft.Win32.RegistryValueKind]::String)
+        $key.Dispose()
+    }
+
+    # Change the receipt just after reading the actual filter, before release can persist its decision.
+    $script:changed = $saved.Replace('["'+$a+'"]','["'+$a+'","'+$b+'"]')
+    $script:fixture = $machine.OpenSubKey($path,$true)
+    function Get-NetFirewallPortFilter {
+        [CmdletBinding()]
+        param([Parameter(ValueFromPipeline)]$Rule)
+        process {
+            $Rule | NetSecurity\Get-NetFirewallPortFilter -ErrorAction Stop
+            $script:fixture.SetValue([string]$script:port,$script:changed)
+        }
+    }
+    try {
+        Assert-Refused { Update-ServerFirewallReference $a -Release }
+        if ($script:changed -ceq $saved -or $script:fixture.GetValue([string]$port) -cne $script:changed -or
+            !(Get-NetFirewallRule -PolicyStore PersistentStore -Name $held.name)) { throw 'Concurrent update lost.' }
+    } finally {
+        Remove-Item -LiteralPath Function:\Get-NetFirewallPortFilter
+        $script:fixture.SetValue([string]$port,$saved)
+        $script:fixture.Dispose()
+    }
+    Write-Output 'PASS receipt changed during native lookup, newer reference and local rule preserved'
     Update-ServerFirewallReference $a $port Domain
     Update-ServerFirewallReference $b $port Domain
     Assert-Refused { Update-ServerFirewallReference $a $port Private }
@@ -78,6 +147,9 @@ try {
         $held.phase = 'removing'
         $key.SetValue([string]$port, ($held | ConvertTo-Json -Compress))
     } finally { $key.Dispose() }
+    Assert-Refused { Update-ServerFirewallReference $a -Release }
+    if ((Read-TestReceipt).phase -ne 'removing') { throw 'Pending removal changed.' }
+    Write-Output 'PASS interrupted removal with live target refused without replay'
     Remove-NetFirewallRule -Name $held.name -PolicyStore PersistentStore
     Update-ServerFirewallReference $a -Release
     if (Read-TestReceipt) { throw 'Interrupted removal unresolved.' }

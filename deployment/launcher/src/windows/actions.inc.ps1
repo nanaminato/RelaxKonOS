@@ -62,28 +62,56 @@ function Update-ServerFirewallReference([string]$Installation, [int]$Port, [stri
         # Read the entire local filter definition, including restrictions not shown by Get-NetFirewallRule.
         $raw = $native.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
         if ($null -eq $raw) { return $null }
-        if ($raw -isnot [string] -or !$raw) { throw 'Unexpected firewall rule format.' }
+        if ($raw -isnot [string] -or !$raw -or $native.GetValueKind($Name) -ne 'String') { throw 'Unexpected firewall rule format.' }
         $sha = [Security.Cryptography.SHA256]::Create()
         try {
             return [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::Unicode.GetBytes($raw))).Replace('-', '')
         } finally { $sha.Dispose() }
     }
-    function Save-Reference($Entry) {
-        $ledger.SetValue([string]$Entry.port, ($Entry | ConvertTo-Json -Depth 4 -Compress), [Microsoft.Win32.RegistryValueKind]::String)
-        $ledger.Flush()
+    $observed = @{}
+    function Get-ReceiptText([string]$Key) {
+        $raw = $ledger.GetValue($Key, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        if ($raw -isnot [string] -or $ledger.GetValueKind($Key) -ne 'String') { throw 'Invalid firewall receipt type.' }
+        return $raw
     }
-    function Read-Reference($Key) {
-        $entry = $ledger.GetValue($Key) | ConvertFrom-Json
-        if (($entry.PSObject.Properties.Name | Sort-Object) -join ',' -cne 'creator,name,phase,port,profiles,references,revision,witness' -or
-            $Key -cnotmatch '\A[1-9][0-9]{0,4}\z' -or [int]$Key -gt 65535 -or [string]$entry.port -cne $Key -or
-            $entry.name -cnotmatch '\ARelaxKonOS-Server-[0-9a-f]{32}\z' -or $entry.witness -cnotmatch '\A[0-9a-f]{32}\z' -or
-            $entry.creator -cnotmatch '\Arki-[0-9a-f]{32}\z' -or $entry.references -isnot [array] -or !$entry.references.Count -or
-            @($entry.references | Where-Object { $_ -cnotmatch '\Arki-[0-9a-f]{32}\z' }).Count -or
+    function Assert-CurrentReference([string]$Key) {
+        if ($observed.ContainsKey($Key)) {
+            if ([string]::Equals($observed[$Key], (Get-ReceiptText $Key), [StringComparison]::Ordinal)) { return }
+        } elseif ($ledger.GetValueNames() -notcontains $Key) { return }
+        throw 'Firewall receipt changed during operation.'
+    }
+    function Save-Reference($Entry) {
+        $key = [string]$Entry.port
+        $raw = $Entry | ConvertTo-Json -Depth 4 -Compress
+        Assert-CurrentReference $key
+        $ledger.SetValue($key, $raw, [Microsoft.Win32.RegistryValueKind]::String)
+        $ledger.Flush()
+        $observed[$key] = $raw
+        Assert-CurrentReference $key
+    }
+    function Read-Reference([string]$Key) {
+        $raw = Get-ReceiptText $Key
+        try { $entry = ConvertFrom-Json -InputObject $raw -ErrorAction Stop }
+        catch { throw 'Invalid firewall receipt JSON.' }
+        # Only accept the compact record written by Save-Reference, including a single JSON root and unique keys.
+        if ($entry -isnot [pscustomobject] -or
+            ![string]::Equals($raw, ($entry | ConvertTo-Json -Depth 4 -Compress), [StringComparison]::Ordinal) -or
+            ($entry.PSObject.Properties.Name | Sort-Object) -join ',' -cne 'creator,name,phase,port,profiles,references,revision,witness' -or
+            $Key -cnotmatch '\A[1-9][0-9]{0,4}\z' -or [int]$Key -gt 65535 -or
+            ($entry.port -isnot [long] -and $entry.port -isnot [int]) -or [string]$entry.port -cne $Key -or
+            $entry.profiles -isnot [string] -or $entry.profiles -cnotmatch '\A(Domain(,Private)?(,Public)?|Private(,Public)?|Public)\z' -or
+            $entry.name -isnot [string] -or $entry.name -cnotmatch '\ARelaxKonOS-Server-[0-9a-f]{32}\z' -or
+            $entry.witness -isnot [string] -or $entry.witness -cnotmatch '\A[0-9a-f]{32}\z' -or
+            $entry.creator -isnot [string] -or $entry.creator -cnotmatch '\Arki-[0-9a-f]{32}\z' -or
+            $entry.references -isnot [array] -or !$entry.references.Count -or
+            @($entry.references | Where-Object { $_ -isnot [string] -or $_ -cnotmatch '\Arki-[0-9a-f]{32}\z' }).Count -or
             @($entry.references | Select-Object -Unique).Count -ne $entry.references.Count -or
-            $entry.phase -cnotin @('held','removing') -or $entry.revision -cnotmatch '\A[0-9A-F]{64}\z' -or
+            $entry.phase -isnot [string] -or $entry.phase -cnotin @('held','removing') -or
+            $entry.revision -isnot [string] -or $entry.revision -cnotmatch '\A[0-9A-F]{64}\z' -or
             ($entry.phase -eq 'removing' -and $entry.references.Count -ne 1)) {
             throw 'Incomplete or invalid firewall receipt. Inspect the local policy before continuing.'
         }
+        $observed[$Key] = $raw
         return $entry
     }
     function Get-VerifiedRule($Entry) {
@@ -94,7 +122,14 @@ function Update-ServerFirewallReference([string]$Installation, [int]$Port, [stri
         if ($rules.Count -ne 1 -or $rules[0].Name -cne $Entry.name -or $rules[0].Group -cne 'RelaxKonOS' -or
             $rules[0].Description -cne ('RelaxKonOS ' + $Entry.witness) -or
             (Get-RuleRevision $Entry.name) -cne $Entry.revision) { throw 'Local firewall identity changed.' }
-        return $rules[0]
+        $rule = $rules[0]
+        $filter = @($rule | Get-NetFirewallPortFilter -ErrorAction Stop)
+        $actualScope = (([string]$rule.Profile -split ',\s*') | Sort-Object -Unique) -join ','
+        if ($actualScope -cne $Entry.profiles -or $rule.Enabled -ne 'True' -or $rule.Direction -ne 'Inbound' -or $rule.Action -ne 'Allow' -or
+            $filter.Count -ne 1 -or $filter[0].Protocol -ne 'TCP' -or ($filter[0].LocalPort -join ',') -ne [string]$Entry.port -or
+            (Get-RuleRevision $Entry.name) -cne $Entry.revision) { throw 'Local firewall scope or definition changed.' }
+        Assert-CurrentReference $Entry.port
+        return $rule
     }
 
     $machine = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
@@ -122,14 +157,19 @@ function Update-ServerFirewallReference([string]$Installation, [int]$Port, [stri
         $native = $machine.OpenSubKey('SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules')
         if (!$native) { throw 'Local firewall policy store unavailable.' }
         if ($Release) {
+            $seen = @{}
             $owned = @(foreach ($key in $ledger.GetValueNames()) {
                 $entry = Read-Reference $key
+                if ($seen.ContainsKey($entry.name)) { throw 'Invalid firewall receipt alias.' }
+                $seen[$entry.name] = $true
                 if ($entry.references -ccontains $Installation) {
-                    $null = Get-VerifiedRule $entry
+                    $rule = Get-VerifiedRule $entry
+                    if ($rule -and $entry.phase -eq 'removing') { throw 'Firewall removal not confirmed. Inspect local policy.' }
                     $entry
                 }
             })
             foreach ($entry in $owned) {
+                if ($owned.Count -gt 1) { $null = Get-VerifiedRule $entry }
                 $remaining = @($entry.references | Where-Object { $_ -cne $Installation })
                 if ($remaining.Count) {
                     $entry.references = $remaining
@@ -143,6 +183,7 @@ function Update-ServerFirewallReference([string]$Installation, [int]$Port, [stri
                     if ($rule) { $rule | Remove-NetFirewallRule -ErrorAction Stop }
                 }
                 if (Get-RuleRevision $entry.name) { throw 'Firewall removal not confirmed. Inspect local policy.' }
+                Assert-CurrentReference $entry.port
                 $ledger.DeleteValue([string]$entry.port)
                 $ledger.Flush()
             }
@@ -175,12 +216,7 @@ function Update-ServerFirewallReference([string]$Installation, [int]$Port, [stri
         $created = New-NetFirewallRule -Name $entry.name -DisplayName ('RelaxKonOS Server TCP ' + $Port) -Description ('RelaxKonOS ' + $entry.witness) -Group 'RelaxKonOS' -PolicyStore PersistentStore -Enabled True -Profile $Profiles -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port -ErrorAction Stop
         $entry.revision = Get-RuleRevision $entry.name
         if (!$entry.revision -or $created.Name -cne $entry.name) { throw 'Creation of local firewall rule not confirmed.' }
-        $rule = Get-VerifiedRule $entry
-        $filter = @($rule | Get-NetFirewallPortFilter -ErrorAction Stop)
-        $actualScope = (([string]$rule.Profile -split ',\s*') | Sort-Object -Unique) -join ','
-        if ($actualScope -cne $scope -or $rule.Enabled -ne 'True' -or $rule.Direction -ne 'Inbound' -or $rule.Action -ne 'Allow' -or
-            $filter.Count -ne 1 -or $filter[0].Protocol -ne 'TCP' -or ($filter[0].LocalPort -join ',') -ne [string]$Port -or
-            (Get-RuleRevision $entry.name) -cne $entry.revision) { throw 'Unexpected firewall rule after creation.' }
+        $null = Get-VerifiedRule $entry
         $entry.phase = 'held'
         Save-Reference $entry
     } finally {
