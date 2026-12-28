@@ -2,3 +2,4 @@ docker378-systemd.txt -text whitespace=cr-at-eol
 fw376-recheck.txt -text whitespace=cr-at-eol
 fw377-recheck.txt -text whitespace=cr-at-eol
 ufw377-live.txt -text whitespace=cr-at-eol
+docker379-systemd.txt -text whitespace=cr-at-eol

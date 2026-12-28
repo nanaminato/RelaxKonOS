@@ -1,0 +1,33 @@
+archive abd126b9a4d9eff681b7d39277c909e7f6a496710e43dc4ccc4ff15c35d18227 278794240
+bundle: OK
+PASS verified systemd runner
+PASS starting isolated docker check
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS authenticated local Docker inventory baseline pid=83
+PASS client disconnect while info was stalled did not report an API timeout
+PASS info timeout 15.1s, ping HTTP 200, same service pid=83, one API alert=3d3bbfb1-2820-4dab-8830-ec4879b2588d
+PASS API outage stayed open across Core restart and two polling intervals
+PASS info timeout 15.1s, ping HTTP 200, same service pid=83, one API alert=3d3bbfb1-2820-4dab-8830-ec4879b2588d
+PASS two real inventory reads, original API alert resolved once, no daemon outage
+PASS networks timeout 15.1s, inventory HTTP 200 unavailable, info OK, pid=83, alert=90fec85d-1050-44d6-9032-cecf059b01b0
+PASS networks timeout 15.2s, inventory HTTP 200 unavailable, info OK, pid=83, alert=90fec85d-1050-44d6-9032-cecf059b01b0
+PASS containers/json timeout 15.1s, inventory HTTP 200 unavailable, info OK, pid=83, alert=90fec85d-1050-44d6-9032-cecf059b01b0
+PASS images/json timeout 15.1s, inventory HTTP 200 unavailable, info OK, pid=83, alert=90fec85d-1050-44d6-9032-cecf059b01b0
+PASS volumes timeout 15.1s, inventory HTTP 200 unavailable, info OK, pid=83, alert=90fec85d-1050-44d6-9032-cecf059b01b0
+PASS partial inventory after network read refusal did not close the inventory incident
+PASS complete reads resolved inventory once, service and info checkpoints unaffected
+PASS default configuration did not issue background info reads
+PASS no Core socket permission, no requests or API baseline
+PASS background info established its own baseline without login or inventory
+PASS unattended timeout, API sequence=1, service pid=83
+PASS Core restart and denied info reads did not resolve the incident
+PASS unattended recovery, API sequence=2, no inventory requests
+PASS one resolved API alert=a7628b4f-23eb-41f6-bb99-e712a4dd28dc, occurrence count=1
+PASS paused during info read, service sequence=1, API still 2, pid=83
+PASS resumed same daemon, service sequence=2, API still 2, background reads resumed
+PASS stopped daemon remained inactive with socket listening, API sequence=2
+PASS systemd docker acceptance
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed
