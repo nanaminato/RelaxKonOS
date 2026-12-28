@@ -179,23 +179,46 @@ def predict(p, state, row, position):
     return digest(dict(state, rows=rows, lines=lines))
 
 
+def identity(info):
+    return info.st_dev, info.st_ino, info.st_ctime_ns
+
+
+def read_receipt(path, checkpoint=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, 'rb') as stored:
+        info = os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode) and not info.st_uid and not info.st_mode & 0o077
+                and info.st_nlink == 1 and 0 < info.st_size <= 4096)
+        if checkpoint is not None:
+            require(identity(info) == checkpoint)
+        data = stored.read(4097)
+        require(len(data) == info.st_size and identity(path.lstat()) == identity(info))
+    receipt = json.loads(data)
+    require(encode(receipt) == data and receipt['operationId'] == path.name)
+    return receipt
+
+
 def save(path, receipt):
     with tempfile.NamedTemporaryFile(dir=STORE, delete=False) as stream:
         stream.write(encode(receipt))
         stream.flush()
         os.fsync(stream.fileno())
-    os.replace(stream.name, path)
+        os.replace(stream.name, path)
+        checkpoint = identity(os.fstat(stream.fileno()))
     fd = os.open(STORE, os.O_DIRECTORY)
     try:
         os.fsync(fd)
     finally:
         os.close(fd)
+    return checkpoint
 
 
 class Guard:
-    def __init__(self, p):
+    def __init__(self, p, lease):
+        self.lease = lease
         self.p = p
         self.used = False
+        self.dispatched = False
         self.until = time.monotonic() + 300
         self.expires = time.time() + 300
         self.profile = digest(vars(p))
@@ -222,7 +245,61 @@ class Guard:
         self.proposal = proposal
         return proposal
 
-    def change(self, restore, deadline=None):
+    def rollback_if_pending(self, path, pending, checkpoint):
+        # A receipt cannot authorize an edit on its own. Only the live fork
+        # has the exact reviewed row, ordered native snapshot and profile.
+        safe_dir(STORE)
+        # change(True) takes the UFW lock and compares the complete predicted
+        # post-state, including installation references, before restoring.
+        revision = self.change(True, path, pending, checkpoint)
+        save(path, dict(pending, outcome='Restored', nativeRevision=revision))
+
+    @contextlib.contextmanager
+    def supervise(self, path, pending, checkpoint):
+        # Fork only in the single-threaded root guard, before taking the UFW
+        # lock. Keep the guard lease until compensation finishes even on SIGKILL.
+        parent, child = socket.socketpair()
+        try:
+            pid = os.fork()
+        except OSError:
+            parent.close()
+            child.close()
+            raise
+        if not pid:
+            try:
+                parent.close()
+                os.setsid()
+                # No Helper connection, listener, probe channel or arbitrary
+                # inherited descriptor may keep the caller alive on guard loss.
+                with open('/dev/null', 'r+b', buffering=0) as null:
+                    for target in (0, 1, 2):
+                        os.dup2(null.fileno(), target)
+                keep = (child.fileno(), self.lease.fileno())
+                for name in os.listdir('/proc/self/fd'):
+                    fd = int(name)
+                    if fd > 2 and fd not in keep:
+                        with contextlib.suppress(OSError):
+                            os.close(fd)
+                child.sendall(b'+')
+                if child.recv(1) == b'W':
+                    child.sendall(b'+')
+                    if child.recv(1) != b'D':
+                        self.rollback_if_pending(path, pending, checkpoint)
+                os._exit(0)
+            except BaseException:
+                os._exit(1)
+
+        child.close()
+        try:
+            parent.settimeout(4)
+            require(parent.recv(1) == b'+')
+            yield parent
+        finally:
+            parent.close()
+            _, status = os.waitpid(pid, 0)
+            require(os.waitstatus_to_exitcode(status) == 0)
+
+    def change(self, restore, path, receipt, checkpoint=None, deadline=None, supervisor=None):
         p, proposal = self.p, self.proposal
         before, after = (p.after, p.before) if restore else (p.before, p.after)
         initial, target = (proposal['expected'], proposal['native']) if restore else (proposal['native'], proposal['expected'])
@@ -234,8 +311,16 @@ class Guard:
                 desired.remove = True
             elif restore and before == 'absent' and self.row < len(state['rows']):
                 desired.set_position(self.row + 1)
+            require(read_receipt(path, checkpoint) == receipt)
             if not restore:
                 require(time.monotonic() < self.until and time.time() < min(self.expires, deadline / 1000))
+                self.dispatched = True
+                supervisor.sendall(b'W')
+                require(supervisor.recv(1) == b'+')
+                if time.monotonic() >= self.until or time.time() >= min(self.expires, deadline / 1000):
+                    supervisor.sendall(b'D')
+                    self.dispatched = False
+                    raise TimeoutError()
             try:
                 backend.set_rule(desired)
             except Exception:
@@ -255,7 +340,7 @@ class Guard:
     def restore(self, path, receipt):
         require(receipt['outcome'] == 'Applied' and self.proposal and
                 receipt['recoveryRevision'] == self.proposal['recovery'])
-        revision = self.change(True)
+        revision = self.change(True, path, receipt)
         receipt.update(outcome='Restored', nativeRevision=revision)
         save(path, receipt)
         return receipt
@@ -267,7 +352,7 @@ class Guard:
         op = str(uuid.UUID(request['id']))
         path = STORE / op
         if path.exists():
-            receipt = json.loads(path.read_bytes())
+            receipt = read_receipt(path)
             require(receipt['profile'] == self.profile and receipt['recoveryRevision'] == request['recovery'])
             if phase == 'check':
                 return self.check(receipt)
@@ -283,18 +368,30 @@ class Guard:
         receipt = dict(operationId=op, profile=self.profile, recoveryRevision=request['recovery'],
                        outcome='Unknown', nativeRevision='')
         path.touch(mode=0o600, exist_ok=False)
-        save(path, receipt)
-        if not all(challenge(self.p, self.p.before).values()):
+        checkpoint = save(path, receipt)
+        try:
+            require(all(challenge(self.p, self.p.before).values()))
+            with self.supervise(path, receipt, checkpoint) as supervisor:
+                revision = self.change(False, path, receipt, checkpoint, request['deadline'], supervisor)
+                if all(challenge(self.p, self.p.after).values()):
+                    require(read_receipt(path, checkpoint) == receipt)
+                    receipt.update(outcome='Applied', nativeRevision=revision)
+                    save(path, receipt)
+                    supervisor.sendall(b'D')
+                    return receipt
+                # Closing without D also covers loss of the probe peer.
+        except Exception:
+            # An unavailable supervisor must refuse the operation before dispatch.
+            # After dispatch only durable native evidence can settle the result.
+            if self.dispatched:
+                raise
+            require(read_receipt(path, checkpoint) == receipt)
             receipt.update(outcome='Rejected', nativeRevision=self.proposal['native'])
             save(path, receipt)
             return receipt
-        revision = self.change(False, request['deadline'])
-        receipt.update(outcome='Applied', nativeRevision=revision)
-        # This runs even if the HTTP connection, Core or Helper has disappeared.
-        if not all(challenge(self.p, self.p.after).values()):
-            return self.restore(path, receipt)
-        save(path, receipt)
-        return receipt
+        restored = dict(receipt, outcome='Restored', nativeRevision=self.proposal['native'])
+        require(read_receipt(path) == restored)
+        return restored
 
 
 def guard(p):
@@ -317,7 +414,7 @@ def guard(p):
         endpoint.unlink(missing_ok=True)
         listener.bind(str(endpoint))
         listener.listen(4)
-        actor = Guard(p)
+        actor = Guard(p, lease)
         while True:
             client, _ = listener.accept()
             with client:

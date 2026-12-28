@@ -1,0 +1,152 @@
+"""Linux-only supervisor tests. No rules or host services are modified."""
+import contextlib
+import importlib.util
+import os
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+import uuid
+
+SCRIPT = Path(__file__).resolve().parents[2] / "RelaxKonOS.PrivilegedHelper/ufw_guard.py"
+spec = importlib.util.spec_from_file_location("ufw_guard", SCRIPT)
+guard = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(guard)
+
+
+@unittest.skipUnless(sys.platform == "linux", "Linux guard process required")
+class SupervisorTests(unittest.TestCase):
+    def setUp(self):
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        root = Path(stack.enter_context(TemporaryDirectory()))
+        stack.enter_context(patch.object(guard, "STORE", root))
+        # Treat the test user's private directory and private receipts as
+        # root-owned. Keep actual inode, mode, link count, bytes and timestamps.
+        class TestOS:
+            def __getattr__(self, key):
+                return getattr(os, key)
+
+            def fstat(self, fd):
+                info = os.fstat(fd)
+                return SimpleNamespace(**{k: getattr(info, k) for k in
+                    ("st_dev", "st_ino", "st_size", "st_mode", "st_nlink", "st_ctime_ns")}, st_uid=0)
+        stack.enter_context(patch.object(guard, "os", TestOS()))
+        stack.enter_context(patch.object(guard, "safe_dir", lambda p: self.assertEqual(p, root)))
+        self.lease = stack.enter_context((root / "active").open("w"))
+        self.actor = guard.Guard(SimpleNamespace(before="allow", after="absent"), self.lease)
+        self.actor.row = 0
+        self.before = dict(rows=["allowed", "management"], references="original")
+        self.after = dict(rows=["allowed"], references="original")
+        self.actor.proposal = dict(native=guard.digest(self.before), expected=guard.digest(self.after), recovery="review")
+        self.path = root / str(uuid.uuid4())
+        self.pending = dict(operationId=self.path.name, outcome="Unknown", nativeRevision="",
+                            profile=self.actor.profile, recoveryRevision="review")
+        self.stamp = guard.save(self.path, self.pending)
+        self.written = root / "written"
+        stack.enter_context(patch.object(guard, "locked", contextlib.nullcontext))
+        stack.enter_context(patch.object(guard, "rule", lambda *args: SimpleNamespace(
+            set_position=lambda position: self.assertEqual(1, position))))
+        # A second write would fail. A different predicted state must fail
+        # before this method is called.
+        def mutate(_):
+            self.written.touch(exist_ok=False)
+        backend = SimpleNamespace(set_rule=mutate)
+
+        def snapshot(_):
+            current, action = (self.before, "allow") if self.written.exists() else (self.after, "absent")
+            return backend, current, action, None, None
+        stack.enter_context(patch.object(guard, "snapshot", snapshot))
+
+    def arm(self, channel):
+        channel.sendall(b"W")
+        self.assertEqual(b"+", channel.recv(1))
+
+    def test_fork_failure_is_rejected_before_dispatch(self):
+        self.path.unlink()
+        request = dict(id=self.path.name, phase="apply", recovery="review", deadline=1)
+        with patch.object(guard, "challenge", return_value={"ready": True}), patch.object(
+                guard.os, "fork", side_effect=OSError()):
+            result = self.actor.handle(request)
+        self.assertEqual(result["outcome"], "Rejected")
+        self.assertEqual(result, guard.read_receipt(self.path))
+        self.assertFalse(self.actor.dispatched)
+        self.assertFalse(self.written.exists())
+
+    def test_unarmed_exit_cannot_mutate(self):
+        with self.actor.supervise(self.path, self.pending, self.stamp):
+            pass
+        self.assertFalse(self.written.exists())
+
+    def test_confirmed_exit_preserves_edit(self):
+        with self.actor.supervise(self.path, self.pending, self.stamp) as channel:
+            self.arm(channel)
+            channel.sendall(b"D")
+        self.assertFalse(self.written.exists())
+
+    def test_channel_loss_restores_once(self):
+        with self.actor.supervise(self.path, self.pending, self.stamp) as channel:
+            self.arm(channel)
+        self.assertTrue(self.written.exists())
+        self.assertEqual(guard.read_receipt(self.path), dict(self.pending, outcome="Restored",
+                                                          nativeRevision=guard.digest(self.before)))
+
+    def test_saved_confirmation_wins_if_console_exits_before_disarming(self):
+        applied = dict(self.pending, outcome="Applied", nativeRevision=guard.digest(self.after))
+        with self.assertRaises(ValueError):
+            with self.actor.supervise(self.path, self.pending, self.stamp) as channel:
+                self.arm(channel)
+                guard.save(self.path, applied)
+        self.assertFalse(self.written.exists())
+        self.assertEqual(guard.read_receipt(self.path), applied)
+
+    def test_unexpected_readback_never_confirms_restoration(self):
+        self.before["rows"].append("unreviewed")
+        with self.assertRaises(ValueError):
+            with self.actor.supervise(self.path, self.pending, self.stamp) as channel:
+                self.arm(channel)
+        self.assertTrue(self.written.exists())
+        self.assertEqual(guard.read_receipt(self.path), self.pending)
+
+    def test_replaced_or_changed_receipt_blocks(self):
+        for replacement in ("same-bytes", "changed", "link", "hardlink", "permissions"):
+            with self.subTest(replacement=replacement):
+                self.stamp = guard.save(self.path, self.pending)
+                with self.assertRaises(ValueError):
+                    with self.actor.supervise(self.path, self.pending, self.stamp) as channel:
+                        self.arm(channel)
+                        if replacement == "same-bytes":
+                            guard.save(self.path, self.pending)
+                        elif replacement == "changed":
+                            self.path.write_bytes(guard.encode(dict(self.pending, outcome="Applied")))
+                        elif replacement == "permissions":
+                            self.path.chmod(0o644)
+                        elif replacement == "hardlink":
+                            os.link(self.path, self.path.with_suffix(".copy"))
+                        else:
+                            self.path.rename(self.path.with_suffix(".orig"))
+                            self.path.symlink_to(self.path.with_suffix(".orig"))
+                self.assertFalse(self.written.exists())
+
+    def test_rule_and_installation_drift_block_rollback(self):
+        for field in ("rows", "references"):
+            with self.subTest(field=field):
+                original = self.after[field]
+                self.after[field] = "changed"
+                with self.assertRaises(ValueError):
+                    with self.actor.supervise(self.path, self.pending, self.stamp) as channel:
+                        self.arm(channel)
+                self.assertFalse(self.written.exists())
+                self.assertEqual(guard.read_receipt(self.path), self.pending)
+                self.after[field] = original
+
+    def test_incorrect_receipt_cannot_be_read_by_another_operation(self):
+        guard.save(self.path, dict(self.pending, operationId=str(uuid.uuid4())))
+        with self.assertRaises(ValueError):
+            self.actor.handle(dict(id=self.path.name, phase="receipt", recovery="review"))
+
+
+if __name__ == "__main__":
+    unittest.main()
