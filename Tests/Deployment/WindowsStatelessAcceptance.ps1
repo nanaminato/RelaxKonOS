@@ -323,7 +323,7 @@ function Import-AcceptanceSqlite {
     foreach ($name in $assemblies) { [void][Reflection.Assembly]::LoadFrom("$tools\$name.dll") }
     [SQLitePCL.Batteries_V2]::Init()
 }
-function Invoke-RetainedRowFixture([ValidateSet('seed','check','release')][string]$Action, [switch]$Subscription, [switch]$Tunnel, [switch]$ProxyProfile, [switch]$FirewallResponsibility) {
+function Invoke-RetainedRowFixture([ValidateSet('seed','check','release')][string]$Action, [switch]$Subscription, [switch]$Tunnel, [switch]$ProxyProfile, [switch]$FirewallResponsibility, [switch]$ShareOwnership) {
     $record = Read-Record
     if (!$record.installed -or $record.installationId -cne $original[0] -or $record.dataRoot -ne $data -or
         $record.mode -ne $Mode -or $record.version -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$') {
@@ -344,7 +344,11 @@ function Invoke-RetainedRowFixture([ValidateSet('seed','check','release')][strin
         $transaction = $connection.BeginTransaction()
         $command = $connection.CreateCommand()
         $command.Transaction = $transaction
-        if ($FirewallResponsibility) {
+        if ($ShareOwnership) {
+            $table = 'smb_windows_ownership_ledger'
+            $row = "share_id='$shareId' AND share_name='$shareId' AND path_hash='test' AND snapshot_hash='test' AND reconciliation_required=0 AND updated_at='fixture' AND creation_operation IS NULL AND creation_snapshot IS NULL AND pending_operation IS NULL AND normalized_name IS NULL"
+            $insert = "INSERT INTO smb_windows_ownership_ledger(share_id,share_name,path_hash,snapshot_hash,reconciliation_required,updated_at) VALUES('$shareId','$shareId','test','test',0,'fixture')"
+        } elseif ($FirewallResponsibility) {
             $table = 'firewall_rule_responsibilities'
             $row = "binding_hash='$testReceipt' AND receipt_id='$testReceipt' AND generation=2 AND protected_record=zeroblob(32)"
             $insert = "INSERT INTO firewall_rule_responsibilities VALUES('$testReceipt','$testReceipt',2,zeroblob(32))"
@@ -1234,8 +1238,14 @@ try {
     if ([IO.File]::ReadAllText($moduleMarker) -ne 'fixture') { throw 'Module startup marker was consumed.' }
 } finally { Remove-Item -LiteralPath $moduleMarker }
 if (-not $personal) {
-    Assert-Blocked @{RemoveComponents='smb'} 'deployment.smb_references_unknown'
-    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true;RemoveComponents='frp,smb'} 'deployment.smb_references_unknown'
+    $shareId = [guid]::NewGuid().ToString('N')
+    Invoke-RetainedRowFixture seed -ShareOwnership
+    try {
+        Assert-Blocked @{RemoveComponents='smb'} 'deployment.smb_references_unknown'
+        Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true;RemoveComponents='frp,smb'} 'deployment.smb_references_unknown'
+        Invoke-RetainedRowFixture check -ShareOwnership
+        Write-Output 'PASS nonempty SMB ownership blocked retain and combined purge before service stop'
+    } finally { Invoke-RetainedRowFixture release -ShareOwnership }
 }
 if (-not $personal) { Assert-Blocked @{KeepGuardian=$true;RemoveComponents='mihomo'} '*Cannot keep Guardian*' }
 $journal = Join-Path $data 'server\deployment\pending-transaction.json'

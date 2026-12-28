@@ -180,9 +180,9 @@ internal static class PurgeSafety
         return true;
     }
 
-    // Linux cannot create owned SMB definitions. Imported Windows ownership or
+    // External edits alone are not ownership. Windows ownership or
     // security receipts and unfinished share operations invalidate an empty plan.
-    internal static bool LinuxSmbSettled(string path)
+    internal static bool SmbOwnershipEmpty(string path)
     {
         if (!HasDatabase(path)) return false;
         using var db = Open(path);

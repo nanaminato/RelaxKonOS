@@ -63,7 +63,9 @@ public static class ManagedComponentCleanup
             ("mihomo", _ => Task.FromResult(CheckMihomo(dataRoot, services.GetRequiredService<IProxyPlatformPaths>())))
         ];
         return RunAsync(steps.Where(x => selected.Contains(x.Name, StringComparer.Ordinal)), receiptPath, ct,
-            () => (!selected.Contains("frp", StringComparer.Ordinal) || FrpcSettled(dataRoot)) &&
+            () => (personal || !selected.Contains("smb", StringComparer.Ordinal) ||
+                    EmptySmbCleanupInspection.LedgersEmpty(dataRoot)) &&
+                (!selected.Contains("frp", StringComparer.Ordinal) || FrpcSettled(dataRoot)) &&
                 (!selected.Contains("mihomo", StringComparer.Ordinal) ||
                     CheckMihomo(dataRoot, services.GetRequiredService<IProxyPlatformPaths>()) == null));
     }
@@ -73,9 +75,9 @@ public static class ManagedComponentCleanup
     /// (original-record proof, service stop and kernel-side cleanup). This maintenance path can only
     /// report the remaining footprint; it never deletes ledger-owned bytes or claims a clean removal.
     /// </summary>
-    internal static bool CanBegin(ComponentRemovalCommand command, IProxyPlatformPaths paths) =>
-        (!OperatingSystem.IsLinux() || !command.Components.Split(',').Contains("smb", StringComparer.Ordinal) ||
-            LinuxSmbCleanupInspection.LedgersEmpty(command.DataRoot)) &&
+    internal static bool CanBegin(ComponentRemovalCommand command, IProxyPlatformPaths paths, bool personal = false) =>
+        (personal || !command.Components.Split(',').Contains("smb", StringComparer.Ordinal) ||
+            EmptySmbCleanupInspection.LedgersEmpty(command.DataRoot)) &&
         (!command.Components.Split(',').Contains("frp", StringComparer.Ordinal) || FrpcSettled(command.DataRoot)) &&
         (!command.Components.Split(',').Contains("mihomo", StringComparer.Ordinal) || CheckMihomo(command.DataRoot, paths) == null);
 

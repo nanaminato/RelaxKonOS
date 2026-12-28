@@ -26,7 +26,7 @@ $preflight = [scriptblock]::Create($bootstrap.Substring($guardStart, $guardEnd -
 $InstallRoot = 'program'
 $DataRoot = 'data'
 function Assert-SharedFoldersDetached([string[]]$Roots) {
-    if (!$refused -or ($Roots -join ',') -cne 'program,data') { throw 'Wrong SMB maintenance scope.' }
+    if (!$inspectShares -or ($Roots -join ',') -cne 'program,data') { throw 'Wrong SMB maintenance scope.' }
     $script:checkedFolders = $true
 }
 $ConfirmRemoveData = $true
@@ -69,13 +69,13 @@ foreach ($mask in 0..15) {
             $expected = $canonical
             if ($RemoveComponents -cne $expected) { throw "Unexpected selection for mask $mask and $retention" }
             foreach ($Mode in 'windowsSystem','windowsUser') {
-                $refused = $Mode -eq 'windowsSystem' -and ($mask -band 1)
-                try {
-                    $script:checkedFolders = $false
-                    . $preflight
-                    if ($refused) { throw 'Unverified SMB cleanup could stop system services.' }
-                } catch {
-                    if (-not $refused -or !$script:checkedFolders -or $_.Exception.Message -cne 'deployment.smb_references_unknown') { throw }
+                $inspectShares = $Mode -eq 'windowsSystem' -and ($mask -band 1)
+                $script:checkedFolders = $false
+                $removalRoots = @('program')
+                . $preflight
+                if ($script:checkedFolders -ne $inspectShares -or
+                    ($inspectShares -and ($removalRoots -join ',') -cne 'program,data')) {
+                    throw 'SMB maintenance must check both roots, including retain mode.'
                 }
             }
         } catch {

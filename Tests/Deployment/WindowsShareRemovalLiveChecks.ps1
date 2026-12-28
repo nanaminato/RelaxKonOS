@@ -4,7 +4,7 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$Uninstaller,
     [Parameter(Mandatory)][ValidatePattern('^rki-[a-f0-9]{32}$')][string]$ExpectedInstallationId,
-    [switch]$ConfirmIsolatedMachine, [switch]$PurgeTestInstall)
+    [switch]$ConfirmIsolatedMachine, [switch]$PurgeTestInstall, [switch]$SelectSmb)
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -25,6 +25,10 @@ function Get-FixtureServices {
     foreach ($service in $services) { "$($service.Name)=$($service.ProcessId)" }
 }
 
+$archive = Join-Path $env:ProgramData 'RelaxKonOS-Deployment\component-cleanup.json'
+if ($SelectSmb -and (!$PurgeTestInstall -or (Test-Path -LiteralPath $archive))) {
+    throw 'Explicit SMB test requires purge and a free receipt path.'
+}
 $before = Get-FixtureServices
 $account = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $breakpoint = Set-PSBreakpoint -Script $Uninstaller -Command Stop-PlatformWrites -Action { throw 'Preflight missed a live share.' }
@@ -96,7 +100,8 @@ if ($PurgeTestInstall) {
         [IO.File]::WriteAllText($marker, $tag)
         $share = New-SmbShare -Name $name -Path $folder.FullName -ReadAccess $account -Description 'RK retain'
         $before = (Get-SmbShare -Name $name).SecurityDescriptor
-        $lines = @(& $Uninstaller -Mode windowsSystem -Language en-US -NonInteractive -ExpectedInstallationId $ExpectedInstallationId -RemoveData -ConfirmRemoveData *>&1 |
+        $selection = if ($SelectSmb) { @{RemoveComponents='smb'} } else { @{} }
+        $lines = @(& $Uninstaller @selection -Mode windowsSystem -Language en-US -NonInteractive -ExpectedInstallationId $ExpectedInstallationId -RemoveData -ConfirmRemoveData *>&1 |
             Where-Object { "$_".StartsWith('uninstall-execution ') })
         if ($lines.Count -ne 1) { throw 'Missing purge receipt.' }
         $receipt = "$($lines[0])".Substring('uninstall-execution '.Length) | ConvertFrom-Json
@@ -105,6 +110,16 @@ if ($PurgeTestInstall) {
         Write-Output "PASS plan $($receipt.planId) completed $($receipt.completed.Count) stages, platform.data last."
         if ((Test-Path -LiteralPath $program) -or (Test-Path -LiteralPath $data) -or
             (Get-Service -Name 'RelaxKonOS*' -ErrorAction SilentlyContinue)) { throw 'Incomplete uninstall.' }
+        if ($SelectSmb) {
+            $cleanup = Get-Content -LiteralPath $archive -Raw | ConvertFrom-Json
+            if (!$cleanup.Succeeded -or !$cleanup.Execution.succeeded -or $cleanup.Execution.planId -cne $cleanup.OperationId -or
+                $cleanup.Components.Count -ne 1 -or $cleanup.Components[0].Component -cne 'smb' -or !$cleanup.Components[0].Succeeded -or
+                $cleanup.Execution.completed.Count -ne 5 -or $cleanup.Execution.completed[-1].stage -cne 'VerifyComponentReceipts' -or
+                $cleanup.Execution.completed[-1].targetId -cne 'smb' -or $cleanup.Execution.failed.Count -or $cleanup.Execution.notExecuted.Count) {
+                throw 'Unexpected SMB component receipt.'
+            }
+            Write-Output "PASS explicit SMB empty plan $($cleanup.OperationId) verified five stages, receipt $((Get-FileHash -LiteralPath $archive).Hash)"
+        }
         $live = Get-SmbShare -Name $name
         if ($live.SecurityDescriptor -cne $before -or $live.Path -cne $folder.FullName -or
             [IO.File]::ReadAllText("\\localhost\$name\probe") -cne $tag) { throw 'Independent share changed.' }

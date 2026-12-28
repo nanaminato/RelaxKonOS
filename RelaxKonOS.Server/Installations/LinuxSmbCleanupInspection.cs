@@ -1,44 +1,16 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
-using RelaxKonOS.Server.Files;
-using RelaxKonOS.Server.Storage.Sqlite;
 
 namespace RelaxKonOS.Server.Installations;
 
 // Per maintenance operation. Linux publishes only reviewed external patches.
 // A verified empty owned set passes. No SMB configuration is deleted here.
-internal sealed class LinuxSmbCleanupInspection(string dataRoot) : ISmbCleanupInspection
+internal sealed class LinuxSmbCleanupInspection(string dataRoot) : EmptySmbCleanupInspection(dataRoot)
 {
     private sealed record Snapshot(string Revision, string PhysicalDataRoot, ShareReference[] Items);
     private string? revision;
-    private string? databaseIdentity;
-
-    internal static bool LedgersEmpty(string root) => InspectLedger(root) is not null;
-
-    private static string? InspectLedger(string root)
-    {
-        try
-        {
-            var path = Path.Combine(root, "server", "relaxkonos.db");
-            var reader = new PinnedDirectoryReader([root]);
-            var before = reader.IdentifySharedFile(path);
-            return PurgeSafety.LinuxSmbSettled(path) && before == reader.IdentifySharedFile(path) ? before : null;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException
-            or NotSupportedException or Microsoft.Data.Sqlite.SqliteException)
-        {
-            return null;
-        }
-    }
-
-    public Task<ShareOwnership> ListOwnedForCleanupAsync(CancellationToken ct)
-    {
-        ct.ThrowIfCancellationRequested();
-        var current = InspectLedger(dataRoot);
-        databaseIdentity ??= current;
-        return Task.FromResult(new ShareOwnership(revision != null && current != null && current == databaseIdentity, []));
-    }
+    protected override bool HasSnapshot => revision != null;
 
     // Take the same standalone Python probe as the installer. Only read the compiled
     // resource, never the installed script, a client-supplied path or an environment variable.
@@ -56,16 +28,16 @@ internal sealed class LinuxSmbCleanupInspection(string dataRoot) : ISmbCleanupIn
         return end <= index ? throw new InvalidDataException() : text[index..end];
     }
 
-    public async Task<ShareReferences> ObserveShareReferencesAsync(string root, CancellationToken ct)
+    public override async Task<ShareReferences> ObserveShareReferencesAsync(string root, CancellationToken ct)
     {
         var unknown = new ShareReferences(false, null, []);
-        if (!OperatingSystem.IsLinux() || dataRoot != root || !ManagedComponentCleanup.IsAuthorized()) return unknown;
+        if (!OperatingSystem.IsLinux() || DataRoot != root || !ManagedComponentCleanup.IsAuthorized()) return unknown;
         var program = Path.GetFullPath("../../..", AppContext.BaseDirectory);
         var start = new ProcessStartInfo("/usr/bin/python3")
         {
             UseShellExecute = false, WorkingDirectory = "/", RedirectStandardInput = true,
             RedirectStandardOutput = true, RedirectStandardError = true, StandardInputEncoding = new UTF8Encoding(false),
-            ArgumentList = { "-I", "-B", "-S", "-", program, dataRoot, "true", "false", "smb", "references" }
+            ArgumentList = { "-I", "-B", "-S", "-", program, DataRoot, "true", "false", "smb", "references" }
         };
         start.Environment.Clear();
         start.Environment["PATH"] = "/usr/bin:/bin";
@@ -86,7 +58,7 @@ internal sealed class LinuxSmbCleanupInspection(string dataRoot) : ISmbCleanupIn
             await errors;
             if (process.ExitCode != 0) return unknown;
             var current = JsonSerializer.Deserialize<Snapshot>(bytes.AsSpan(0, length));
-            if (current is not { Revision.Length: 64, Items: not null } || current.PhysicalDataRoot != dataRoot ||
+            if (current is not { Revision.Length: 64, Items: not null } || current.PhysicalDataRoot != DataRoot ||
                 !current.Revision.All(char.IsAsciiHexDigitLower) ||
                 current.Items.Any(i => i == null || i.Snapshot != current.Revision)) return unknown;
             revision ??= current.Revision;

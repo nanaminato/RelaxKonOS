@@ -501,8 +501,8 @@ function Assert-SharedFoldersDetached([string[]] $Roots) {
 # Explicit SMB maintenance always includes the data root, even on retain.
 # Identifying a reference does not establish ownership or permit share removal.
 if ($Mode -eq 'windowsSystem' -and 'smb' -in $selectedComponents) {
-    Assert-SharedFoldersDetached @($InstallRoot,$DataRoot)
-    throw 'deployment.smb_references_unknown'
+    $removalRoots = @($InstallRoot,$DataRoot)
+    Assert-SharedFoldersDetached $removalRoots
 }
 function Assert-PurgePaths {
     foreach ($base in @($DataRoot, (Join-Path $DataRoot 'server'))) {
@@ -597,7 +597,11 @@ function Assert-ComponentState {
         $env:DOTNET_ENVIRONMENT = 'Production'
         $env:ASPNETCORE_ENVIRONMENT = 'Production'
         $result = & $server '--contentRoot' (Split-Path -Parent $server) '--maintenance=check-component-state' '--maintenanceDataRoot' $DataRoot '--maintenanceComponents' $RemoveComponents
-        if ($LASTEXITCODE -ne 0 -or @($result).Count -ne 1 -or "$result" -cne 'component-check-ok') {
+        if ($Mode -eq 'windowsSystem' -and 'smb' -in $selectedComponents) {
+            if ($LASTEXITCODE -ne 0 -or @($result).Count -ne 1 -or "$result" -cne 'component-check-ok smb-ledgers-empty') {
+                throw 'deployment.smb_references_unknown'
+            }
+        } elseif ($LASTEXITCODE -ne 0 -or @($result).Count -ne 1 -or "$result" -cne 'component-check-ok') {
             throw 'Module recovery, unreadable state or retained runtime files prevent component cleanup.'
         }
     } finally {
@@ -729,6 +733,7 @@ function Stop-PlatformWrites {
     if ((Get-RemovalRevision) -cne $revision) { throw 'Changed before stop.' }
     Assert-ProxyServerIndependent
     Assert-PurgeSafety
+    if ($Mode -eq 'windowsSystem' -and 'smb' -in $selectedComponents) { Assert-ComponentState }
     if ($Mode -eq 'windowsUser') { Stop-PersonalServer $InstallRoot $DataRoot }
     else {
         if ($KeepGuardian) { Disable-GuardianServerMonitor $guardianDirectory }
@@ -740,6 +745,9 @@ function Stop-PlatformWrites {
     Assert-PurgeSafety
     if ($RemoveComponents) {
         Assert-ProxyServerIndependent
+        if ($Mode -eq 'windowsSystem' -and 'smb' -in $selectedComponents) {
+            Assert-SharedFoldersDetached $removalRoots
+        }
         Invoke-ManagedComponentCleanup
         if ($registrations.ContainsKey('RelaxKonOSPrivilegedHelper')) { Stop-RegisteredService 'RelaxKonOSPrivilegedHelper' }
         Assert-PurgeSafety

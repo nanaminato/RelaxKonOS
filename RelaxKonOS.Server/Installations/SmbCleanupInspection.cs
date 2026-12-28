@@ -1,3 +1,5 @@
+using RelaxKonOS.Server.Files;
+using RelaxKonOS.Server.Storage.Sqlite;
 using RelaxKonOS.Protocol.FileServices;
 
 namespace RelaxKonOS.Server.Installations;
@@ -77,4 +79,40 @@ internal static class SmbCleanupInspection
 
     private static bool Absolute(string? path) => !string.IsNullOrWhiteSpace(path) &&
         !path.Contains('\0') && Path.IsPathFullyQualified(path);
+}
+
+// Current maintenance can attest an empty owned set only. Never infer ownership
+// from a matching path, share name, or even an old creation fingerprint.
+internal abstract class EmptySmbCleanupInspection(string root) : ISmbCleanupInspection
+{
+    protected string DataRoot { get; } = root;
+    protected abstract bool HasSnapshot { get; }
+    public abstract Task<ShareReferences> ObserveShareReferencesAsync(string root, CancellationToken ct);
+    private string? databaseIdentity;
+
+    internal static bool LedgersEmpty(string root) => InspectLedger(root) is not null;
+
+    private static string? InspectLedger(string root)
+    {
+        try
+        {
+            var path = Path.Combine(root, "server", "relaxkonos.db");
+            var reader = new PinnedDirectoryReader([root]);
+            var before = reader.IdentifySharedFile(path);
+            return PurgeSafety.SmbOwnershipEmpty(path) && before == reader.IdentifySharedFile(path) ? before : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException
+            or NotSupportedException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            return null;
+        }
+    }
+
+    public Task<ShareOwnership> ListOwnedForCleanupAsync(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var current = InspectLedger(DataRoot);
+        databaseIdentity ??= current;
+        return Task.FromResult(new ShareOwnership(HasSnapshot && current != null && current == databaseIdentity, []));
+    }
 }

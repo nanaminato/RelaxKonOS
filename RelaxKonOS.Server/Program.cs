@@ -100,11 +100,13 @@ var isDevelopment = environmentName.Equals(Environments.Development, StringCompa
 // The installer writes this optional host configuration before the mode boundary is evaluated.
 // It must not be possible for a later configuration provider to change an already-validated mode.
 builder.Configuration.AddJsonFile("appsettings.host.json", optional: true, reloadOnChange: false);
+var personalMaintenance = OperatingSystem.IsWindows() &&
+    string.Equals(builder.Configuration["Server:Mode"]?.Trim(), "user", StringComparison.OrdinalIgnoreCase);
 if (removal is { InspectOnly: true })
 {
     if (ModuleManagementStore.CanCleanComponents(builder.Configuration, builder.Environment.ContentRootPath) &&
-        ManagedComponentCleanup.CanBegin(removal, new ProxyPlatformPaths(builder.Configuration)))
-        Console.WriteLine(OperatingSystem.IsLinux() && removal.Components.Split(',').Contains("smb", StringComparer.Ordinal)
+        ManagedComponentCleanup.CanBegin(removal, new ProxyPlatformPaths(builder.Configuration), personalMaintenance))
+        Console.WriteLine(!personalMaintenance && removal.Components.Split(',').Contains("smb", StringComparer.Ordinal)
             ? "component-check-ok smb-ledgers-empty" : "component-check-ok");
     else Environment.ExitCode = 66;
     return;
@@ -118,7 +120,7 @@ using var moduleManagement = removal is null
     ? ModuleManagementStore.StartHost(builder.Configuration, builder.Environment.ContentRootPath)
     : ModuleManagementStore.OpenForComponentCleanup(builder.Configuration, builder.Environment.ContentRootPath);
 if (moduleManagement is null ||
-    removal != null && !ManagedComponentCleanup.CanBegin(removal, new ProxyPlatformPaths(builder.Configuration)))
+    removal != null && !ManagedComponentCleanup.CanBegin(removal, new ProxyPlatformPaths(builder.Configuration), personalMaintenance))
 {
     Environment.ExitCode = 66;
     return;
@@ -184,8 +186,13 @@ try
     startupStage = "configuration";
     serverModules.ConfigureServices(builder, serverModuleContext, moduleManagement.EffectivePolicies);
 
-    if (OperatingSystem.IsLinux() && removal is not null && removal.Components.Split(',').Contains("smb", StringComparer.Ordinal))
-        builder.Services.AddTransient<ISmbCleanupInspection>(_ => new LinuxSmbCleanupInspection(removal.DataRoot));
+    if (removal is not null && !personalMaintenance && removal.Components.Split(',').Contains("smb", StringComparer.Ordinal))
+    {
+        if (OperatingSystem.IsLinux())
+            builder.Services.AddTransient<ISmbCleanupInspection>(_ => new LinuxSmbCleanupInspection(removal.DataRoot));
+        if (OperatingSystem.IsWindows())
+            builder.Services.AddTransient<ISmbCleanupInspection>(_ => new WindowsSmbCleanupInspection(removal.DataRoot));
+    }
 
     startupStage = "build";
     var app = builder.Build();

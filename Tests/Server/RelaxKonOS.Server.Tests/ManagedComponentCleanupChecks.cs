@@ -72,8 +72,13 @@ static class ManagedComponentCleanupChecks
         }
     }
 
-    private static async Task CheckLinuxSmbLedgerAsync(string root)
+    private static async Task CheckSmbLedgerAsync(string root)
     {
+        var windows = WindowsSmbCleanupInspection.Probe();
+        TestAssert.Assert(windows.Contains("function Get-ActiveSmbFolders") && windows.Contains("MSFT_SmbShare") &&
+            windows.Contains("Win32_Share") && windows.Contains("LanmanServer") &&
+            windows.Contains("::PhysicalPath") && !windows.Contains("Stop-Service") && !windows.Contains("Remove-"),
+            "Windows maintenance must embed only read-only native reference probes.");
         var probe = LinuxSmbCleanupInspection.Probe();
         TestAssert.Assert(probe.StartsWith("import hashlib", StringComparison.Ordinal) &&
             probe.Contains("def verify_smbd_tree(") && probe.Contains("def check_mount_scope(") &&
@@ -81,7 +86,7 @@ static class ManagedComponentCleanupChecks
             "Maintenance must use only the standalone Samba probe.");
         var directory = Directory.CreateDirectory(Path.Combine(root, "server")).FullName;
         var path = Path.Combine(directory, "relaxkonos.db");
-        bool Empty() => LinuxSmbCleanupInspection.LedgersEmpty(root);
+        bool Empty() => EmptySmbCleanupInspection.LedgersEmpty(root);
         TestAssert.Assert(!Empty() && !File.Exists(path), "A missing SMB ledger was provisioned or accepted.");
         var connection = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
         await HostGlobalMigrationRunner.MigrateAsync(connection, default);
@@ -111,7 +116,7 @@ static class ManagedComponentCleanupChecks
         await Write("DROP VIEW smb_windows_ownership_ledger");
         await Write("CREATE TABLE smb_windows_ownership_ledger(share_id TEXT PRIMARY KEY)");
         TestAssert.Assert(!Empty(), "An incomplete SMB ownership table was accepted.");
-        Console.WriteLine("PASS Linux SMB maintenance probe, WAL, pending work, foreign receipts and malformed ledgers.");
+        Console.WriteLine("PASS Windows and Linux SMB maintenance probe, WAL, pending work, foreign receipts and malformed ledgers.");
     }
 
     private static async Task CheckSharesAsync(string root)
@@ -170,6 +175,11 @@ static class ManagedComponentCleanupChecks
         TestAssert.Assert(await SmbCleanupInspection.CheckAsync(source, data, default, Simulate) == null && calls == 1,
             "Verified simulated removal failed.");
 
+        Directory.CreateDirectory(Path.Combine(data, "server"));
+        await HostGlobalMigrationRunner.MigrateAsync(new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(data, "server", "relaxkonos.db"), Pooling = false
+        }.ToString(), default);
         using var services = new ServiceCollection().BuildServiceProvider();
         foreach (var personal in new[] { false, true })
         {
@@ -245,7 +255,7 @@ static class ManagedComponentCleanupChecks
             catch (ArgumentException ex) when (ex.ParamName == "components") { }
         }
         TestAssert.Assert(!File.Exists(rejected), "Invalid cleanup wrote a receipt.");
-        await CheckLinuxSmbLedgerAsync(Path.Combine(root, "linux-smb"));
+        await CheckSmbLedgerAsync(Path.Combine(root, "linux-smb"));
         await CheckSharesAsync(root);
         TestAssert.Assert(ManagedComponentCleanup.SharedPathOverlapsDataRoot(Path.Combine(root, "shared"), root)
             && ManagedComponentCleanup.SharedPathOverlapsDataRoot(root, Path.Combine(root, "data"))
