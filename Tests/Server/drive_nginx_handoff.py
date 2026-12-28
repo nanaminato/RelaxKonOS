@@ -29,7 +29,9 @@ with socket.socket(socket.AF_UNIX) as stream:
 """
 
 
-def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=False, proxy=False, squid=False, subscription=False, docker=False, firewall=False, smb=False, database=False, subscription_recovery=False, profile=False):
+def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=False, proxy=False, squid=False, subscription=False, docker=False, firewall=False, smb=False, database=False, subscription_recovery=False, profile=False, smb_removal=False):
+    if smb_removal and not smb:
+        raise ValueError("Samba removal requires the Samba scenario")
     if sum((publication, tunnels, proxy, squid, subscription, docker, firewall, smb, database, subscription_recovery, profile)) > 1:
         raise ValueError("Select one handoff scenario")
     if not re.fullmatch(r'/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+', root):
@@ -128,7 +130,7 @@ def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=Fals
                 verify('desktop')
                 print(test.stdout.decode().strip(), flush=True)
                 return
-            scenario = '--profile-live-handoff' if profile else '--smb-live-handoff' if smb else '--firewall-live-handoff' if firewall else '--docker-live-resolution' if docker else '--subscription-live-handoff' if subscription else '--squid-live-handoff' if squid else '--proxy-live-handoff' if proxy else '--tunnels-live-handoff' if tunnels else (
+            scenario = '--smb-removal-live-handoff' if smb_removal else '--profile-live-handoff' if profile else '--smb-live-handoff' if smb else '--firewall-live-handoff' if firewall else '--docker-live-resolution' if docker else '--subscription-live-handoff' if subscription else '--squid-live-handoff' if squid else '--proxy-live-handoff' if proxy else '--tunnels-live-handoff' if tunnels else (
                 '--nginx-live-publication' if publication else '--nginx-live-handoff')
             with subprocess.Popen([str(desktop), scenario, 'http://127.0.0.1:' + port + '/'],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
@@ -143,14 +145,14 @@ def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=Fals
                     ids = [str(uuid.UUID(value.decode())).encode() for value in line.split()[1:]]
                     assert len(ids) == len(set(ids)) == (1 if profile or publication or tunnels or proxy or squid or subscription or docker or firewall or smb else 2)
                     verify('desktop')
-                    print('PASS desktop verified ' + ('profile review' if profile else 'Samba access change' if smb else 'UFW rule creation' if firewall else 'Docker rename and resolution' if docker else 'subscription review' if subscription else 'Squid listener' if squid else 'proxy restart' if proxy else 'tunnel draft' if tunnels else 'publication' if publication else 'port and certificate'),
+                    print('PASS desktop verified ' + ('profile review' if profile else 'Samba removal' if smb_removal else 'Samba access change' if smb else 'UFW rule creation' if firewall else 'Docker rename and resolution' if docker else 'subscription review' if subscription else 'Squid listener' if squid else 'proxy restart' if proxy else 'tunnel draft' if tunnels else 'publication' if publication else 'port and certificate'),
                           *(i.decode() for i in ids), flush=True)
                     filename = 'profile-handoff' if profile else 'smb-handoff' if smb else 'firewall-handoff' if firewall else 'docker-resolution' if docker else 'subscription-handoff' if subscription else 'squid-handoff' if squid else 'proxy-handoff' if proxy else 'tunnel-handoff' if tunnels else 'nginx-handoff'
                     shell("run-as " + package + " sh -c 'umask 077; mkdir -p files; cat > files/" + filename + "'",
                           b'\n'.join([secret, *ids]) + b'\n')
                     del secret
                     test = ('proxy.ProfileHandoffTest -e profileHandoffPort ' if profile else
-                            'smb.SmbHandoffTest -e smbHandoffPort ' if smb else
+                            'smb.SmbHandoffTest -e smbRemoveDefinition ' + str(smb_removal).lower() + ' -e smbHandoffPort ' if smb else
                             'firewall.FirewallHandoffTest -e firewallHandoffPort ' if firewall else
                             'docker.DockerResolutionLiveTest -e dockerResolutionPort ' if docker else
                             'proxy.SubscriptionHandoffTest -e subscriptionHandoffPort ' if subscription else
@@ -221,7 +223,8 @@ def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=Fals
                         result = shell("run-as " + package + " cat files/smb-handoff-result")
                         operation = str(uuid.UUID(result.decode())).encode()
                         assert operation not in ids
-                        print('PASS Android PAM, isolated SMB receipt, verified read-only restore and marker release',
+                        print('PASS Android PAM, isolated SMB receipt, verified removal and marker release' if smb_removal else
+                              'PASS Android PAM, isolated SMB receipt, verified read-only restore and marker release',
                               operation.decode(), flush=True)
                         response = b'handoff'
                     elif squid:

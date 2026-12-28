@@ -15,6 +15,7 @@ class SmbHandoffTest {
     @Test fun takeControlAndRestoreReadOnly() {
         val args = InstrumentationRegistry.getArguments()
         assumeTrue(args.containsKey("smbHandoffPort"))
+        val removing = args.getString("smbRemoveDefinition") == "true"
         val port = requireNotNull(args.getString("smbHandoffPort")).toInt()
         require(port in 1024..65535)
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
@@ -43,9 +44,15 @@ class SmbHandoffTest {
             check(facts.shareOutcome == "partial" && facts.diskPropertiesCovered && !facts.usersUnavailable)
             val target = requireNotNull(facts.shares).single()
             check(target.name == "Documents" && target.providerId == "samba.disk" && !target.managed)
-            check(target.diskFlags?.readOnly == false && target.description == "Original remark")
-            check(target.removalBlock == SmbRemovalBlock.Evidence)
-            val review = (smb.previewPatch(owner, facts, SmbPatch(target, null, true)) as ApiResult.Success).value
+            check(target.diskFlags?.readOnly == removing && target.description == "Original remark")
+            val change = if (removing) {
+                check(target.path == "/srv/fixture" && facts.canReviewRemoval(target))
+                SmbPatch(target, null, null, removeDefinition = true)
+            } else {
+                check(target.removalBlock == SmbRemovalBlock.Evidence)
+                SmbPatch(target, null, true)
+            }
+            val review = (smb.previewPatch(owner, facts, change) as ApiResult.Success).value
             check(review.applicable() && review.reload == true && facts.covers(review))
             val result = smb.applyPatch(owner, facts, review, { capability, scope ->
                 check(capability == "smbManage" && scope == "smb:managed")
@@ -57,9 +64,13 @@ class SmbHandoffTest {
             check(smb.pending(owner).isEmpty())
             check(gateway.smbPatchOperation(owner.effectiveBaseUrl, token, receipt.id) == result)
             val current = (smb.facts(owner) as ApiResult.Success).value
-            val restored = requireNotNull(current.shares).single()
-            check(restored.diskFlags?.readOnly == true && restored.revision != target.revision)
-            check(restored.name == target.name && restored.path == target.path && restored.description == target.description)
+            if (removing) {
+                check(current.diskPropertiesCovered && requireNotNull(current.shares).isEmpty())
+            } else {
+                val restored = requireNotNull(current.shares).single()
+                check(restored.diskFlags?.readOnly == true && restored.revision != target.revision)
+                check(restored.name == target.name && restored.path == target.path && restored.description == target.description)
+            }
             File(app.filesDir, "smb-handoff-result").writeText(receipt.id)
         }
     }

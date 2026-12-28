@@ -3,6 +3,7 @@
 # and an installed release directory containing server/ and privileged-helper/.
 # Fixture tunnels takes the private handoff directory as its fourth argument.
 # For Squid, UFW or proxy profile handoff, pass squid, ufw or identity, then clients and the private handoff directory.
+# Append removal after the Samba client directory to exercise two explicitly authorized removals.
 # For Samba, pass samba, the extracted packages root and an optional private handoff directory.
 # For a transfer handoff, pass transfer, the transfer JSON and the private handoff directory.
 # For fixture nginx, use a fresh boot per interruption transport (fourth argument http, https, certificate, publication, clients or publication-clients).
@@ -149,6 +150,10 @@ if [[ $fixture == nginx || $fixture == samba ]]; then
 fi
 usr=/usr
 mounts=()
+if [[ $fixture == samba && $# == 6 && $6 == removal ]]; then
+    touch "$root/opt/samba-removal"
+    set -- "$1" "$2" "$3" "$4" "$5"
+fi
 if [[ $fixture == tunnels || ( ( $fixture == squid || $fixture == ufw || $fixture == identity ) && ${4:-} == clients ) || ( ( $fixture == transfer || $fixture == samba ) && $# == 5 ) ]]; then
     if [[ $fixture == tunnels ]]; then
         clients=$(realpath -e -- "$4")

@@ -254,7 +254,7 @@ visible('Original remark')
 transfer()
 check('reload rejection compensated, SMB3 access and original definition intact, no staging files or replay')
 
-if Path('/opt/nginx-clients').is_dir():
+if Path('/opt/nginx-clients').is_dir() and not Path('/opt/samba-removal').exists():
     import runpy
     drop.unlink()
     subprocess.run(['systemctl', 'daemon-reload'], check=True)
@@ -382,21 +382,27 @@ api(route+'shares/apply', dict(request, reviewId='sr_'+'0'*43), 409)
 result = api(route+'shares/apply', request)
 assert result['stage'] == 'verified' and result['verificationState'] == 'verified', result
 assert result['nativeCommitted'] and result['ledgerState'] == 'notRequired' and result['auditState'] == 'recorded'
-assert api(route+'shares')['items'] == []
-assert source.read_bytes() == b'# external definition\n' and main.read_bytes() == entry
-assert source.stat().st_mode & 0o777 == 0o640 and source.stat().st_uid == source.stat().st_gid == 0
-assert not list(source.parent.glob('.rk-samba-*'))
-assert subprocess.check_output(['systemctl','show','-p','MainPID','--value','smbd.service'],text=True).strip() == pid
-for _ in range(15):
-    unavailable = subprocess.run(['smbclient','//127.0.0.1/Documents','-m','SMB3','--option=client min protocol=SMB3',
-                                  '-A','/opt/private.auth','-c','ls'], capture_output=True, timeout=10)
-    if unavailable.returncode != 0 and b'NT_STATUS_BAD_NETWORK_NAME' in unavailable.stdout + unavailable.stderr:
-        break
-    time.sleep(.2)
-else:
-    raise AssertionError('Expected explicit missing SMB3 share')
-assert probe.parent.stat().st_ino == directory.st_ino
-assert {p.name: (p.stat().st_ino, p.read_bytes()) for p in probe.parent.iterdir()} == expected_files
+
+
+def verify_missing():
+    assert api(route+'shares')['items'] == []
+    assert source.read_bytes() == b'# external definition\n' and main.read_bytes() == entry
+    assert source.stat().st_mode & 0o777 == 0o640 and source.stat().st_uid == source.stat().st_gid == 0
+    assert not list(source.parent.glob('.rk-samba-*'))
+    assert subprocess.check_output(['systemctl','show','-p','MainPID','--value','smbd.service'],text=True).strip() == pid
+    for _ in range(15):
+        unavailable = subprocess.run(['smbclient','//127.0.0.1/Documents','-m','SMB3','--option=client min protocol=SMB3',
+                                      '-A','/opt/private.auth','-c','ls'], capture_output=True, timeout=10)
+        if unavailable.returncode != 0 and b'NT_STATUS_BAD_NETWORK_NAME' in unavailable.stdout + unavailable.stderr:
+            break
+        time.sleep(.2)
+    else:
+        raise AssertionError('Expected explicit missing SMB3 share')
+    assert probe.parent.stat().st_ino == directory.st_ino
+    assert {p.name: (p.stat().st_ino, p.read_bytes()) for p in probe.parent.iterdir()} == expected_files
+
+
+verify_missing()
 check('authorized removal '+request['operationId']+' same smbd '+pid+', SMB3 BAD_NETWORK_NAME, data and comments preserved')
 removed_inode = source.stat().st_ino
 remove_policy.unlink()
@@ -406,3 +412,29 @@ assert api(route+'operations/'+request['operationId']) == result
 assert api(route+'shares/apply', request) == result and api(route+'shares')['items'] == []
 assert source.stat().st_ino == removed_inode
 check('restarted Core and Helper, absent definition and idempotent removal receipt')
+
+if Path('/opt/samba-removal').is_file():
+    import runpy
+    assert Path('/opt/nginx-clients').is_dir()
+
+    def restore_fixture():
+        # The operator, outside the product, explicitly restores this private fixture
+        # before each client. Neither the old revision nor its grant is reusable.
+        assert source.read_bytes() == b'# external definition\n' and main.read_bytes() == entry
+        assert not remove_policy.exists()
+        source.write_bytes(original)
+        subprocess.run(['systemctl', 'reload', 'smbd.service'], check=True, timeout=30)
+        visible('Original remark')
+        transfer()
+        approve_removal()
+
+    def verify_removal(stage):
+        verify_missing()
+        if stage in ('desktop', 'android'):
+            remove_policy.unlink()
+        check('verified SMB3 BAD_NETWORK_NAME, same smbd, comments, data and directory after ' + stage)
+        if stage == 'desktop':
+            restore_fixture()
+
+    restore_fixture()
+    runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients'](password, verify_removal, by_stage=True)
