@@ -107,3 +107,10 @@ Samba 安装只在组件中心进行：服务器报告可安装且未安装时�
 安装提交不在本应用发生，因此没有安装确认身份可供复用；应用只保留对已有台账任务的原 ID 恢复表单，恢复表单同样冻结原登录与读取代次，暂停、离页、刷新或关闭都会撤销旧表单，旧提交不能作用于重新打开的表单。
 
 安装观察以每次读取的反馈代次重新安排等待；服务器快速返回相同运行快照时仍持续观察，不依赖忙碌状态必须被重绘。Activity 暂停和恢复同步改变观察代次，旧等待即使未触发重绘也失效；后台不开始新的安装读取，恢复前台后重新等待完整间隔。已开始的只读请求仍可完成，观察不会重放安装、取消或共享变更。
+
+## 共享移除交接实测
+
+[第 318 轮](../../../../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#samba-remove-318)使用只读 Medium_Phone_2 模拟器和隔离测试包。以 `-PrelaxkonIsolatedReview=true :app:assembleDebug :app:assembleDebugAndroidTest` 构建，执行 [SmbHandoffTest](../../app/src/androidTest/java/app/relaxkonos/mobile/ui/manage/smb/SmbHandoffTest.kt)，设置 smbHandoffPort 和 smbRemoveDefinition=true。验证生产仓库接管、隔离桌面回执、重新评审授权、移除、回查、清除操作标记和空列表。未测实体平板和逐控件交互。
+
+- 调试包 SHA-256 为 `9981ae1218c7c498a6ad68f5c79f66eb08ed3199e2667d9216c9b41e28a22d34`。
+- 仪器测试包 SHA-256 为 `f49038acae811009476e3eb9744255d56ab9bf8942478c161f6ffb2cf6d60e96`。

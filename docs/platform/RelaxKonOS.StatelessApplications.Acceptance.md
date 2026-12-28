@@ -2,12 +2,12 @@
 
 本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
 
-## 第 308 至 317 轮按安装模式复核
+## 第 308 至 318 轮按安装模式复核
 
 | 模式 | 应用和已验证行为 | 本轮未覆盖 |
 | --- | --- | --- |
 | WindowsSystem | 入站代理[存量连接到期](#windows-expiry-stream-308)。原生 Nginx [在线变更](#nginx-live-311)、[回滚](#nginx-rollback-312)、[清空重装](#nginx-live-purge-313)、[更换主进程后核查](#nginx-master-314)和[人工恢复原配置](#nginx-master-316) | 原生 Nginx 在线 TLS、多工作进程与旧 PID 复用 |
-| LinuxSystem | 事件告警中心与 Docker 的[停止和恢复](#docker-heartbeat-309)、[异常退出及离线恢复](#docker-heartbeat-310)、[全程离线时补报](#docker-heartbeat-315)。文件服务[单个 Samba 定义授权移除](#samba-remove-317) | 同一停机窗口内多次故障的完整重建、多共享配置移除和组件清理 |
+| LinuxSystem | 事件告警中心与 Docker 的[停止和恢复](#docker-heartbeat-309)、[异常退出及离线恢复](#docker-heartbeat-310)、[全程离线时补报](#docker-heartbeat-315)。文件服务[单个 Samba 定义授权移除](#samba-remove-317)和[双端交接](#samba-remove-318) | 同一停机窗口内多次故障的完整重建、多共享配置移除和组件清理 |
 | WindowsUser | 本轮未执行 | 仍需在非管理员桌面确认专属 Helper 的 UAC |
 | LinuxUser | 本轮未执行 | 本轮的系统级监测与服务验证未在个人版执行 |
 
@@ -196,7 +196,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | B | Docker | [315 版 LinuxSystem](#docker-heartbeat-315)实测平台停机期间的服务中断与恢复补报。系统版 HTTP 清单为完整，2 个容器、3 个镜像、4 个网络、0 个卷与 CLI 一致，隔离 Compose 渲染通过。LinuxUser 403。07 已通过受审发布及 Core 重启回执查询。17 通过草稿改版与旧路由退役。45 通过四种项目操作及容器原地重启后的失效检查。51 至 55 通过设备接管、独立容器七项操作、重名拒绝、派发中断和引擎确认恢复。56 通过网络完整 ID 核验和私有引擎资源归属检查。58–59 已验证网络删除和创建，64 验证独立卷创建与删除，65 验证镜像删除和中断后同标签替换。83 验证按标签和摘要拉取及中断回查。84 验证仓库缺少清单或镜像层时的拒绝与重新评审。95 验证独立容器创建，99–100 验证无标签镜像导入、导出与恢复，105 验证旧构建路由退役。118 在私有 systemd 验证引擎启停、重启和非专属套接字拒绝。桌面清单、弹窗、回查和取消通过。218 轮 SM-X510 已核对 Ubuntu 217 版真实清单、引擎评审和交接撤权。219 轮同一平板通过外部项目选源、文件变化拒绝与重新评审。220 轮已用固定样本实测平板上传、导入评审与撤权。221 版隔离环境实测容器台账异常同时阻止模块停用与清空。未验系统文件选择器与真实归档往返，未从平板发布外部项目 |
 | B | Firewall | LinuxUser 403。系统版 08 原生读取和旧直写路由退役通过。42 版私有 UFW 已验外部重排失效、同条件异动作拒绝、合成管理连接断开及外部恢复。79 版已退役独立状态读取。80 版已拒绝 12 个旧 Helper 指令，97–98 验证回执查询和无执行器时的拒绝。221 版隔离环境实测规则台账异常阻止模块停用与清空。产品条件执行器和自动恢复待验 |
 | B | Tailscale | 23 版 LinuxSystem 已切换原生状态契约，本机和 2 个对端与 CLI 一致。Windows 独立进程的真实管道读取通过。30 版已切换生产评审，31 版移除旧模块方法并修复回执重开，在 Ubuntu 验证缺独立控制台拒绝与旧请求退役。真实写入和挑战待验 |
-| B | FileServices | 系统版 SMB 服务未运行、445 未监听，共享观察为 unavailable，不能判为零共享。39–40 版另在私有 systemd 下通过外部共享备注发布、回执恢复、重载失败补偿和 SMB3 实际读写核对。185 版在相同隔离方式下通过授权读写切换、实际 SMB3 传输及失败补偿。91 版拒绝显式移除 SMB。Windows 11 另通过一次性 Helper 外部备注、共享创建和 ACL 切换实测，194 轮增加了真实 SQLite 台账与托管备注恢复。Windows 系统版另验证了删除范围重叠拒绝与无关共享保留。Linux 系统版 193 已核对静态共享重叠、配置替换拒绝及独立共享清空后读写。227 版验证 Windows 系统服务创建与修改、实际读写、两次登录交接与清空重装后独立共享的重新发现。[317 版](#samba-remove-317)已验 Linux 系统版单共享定义授权移除。Windows 删除定义与 SMB 组件清理均只验拒绝 |
+| B | FileServices | 系统版 SMB 服务未运行、445 未监听，共享观察为 unavailable，不能判为零共享。39–40 版另在私有 systemd 下通过外部共享备注发布、回执恢复、重载失败补偿和 SMB3 实际读写核对。185 版在相同隔离方式下通过授权读写切换、实际 SMB3 传输及失败补偿。91 版拒绝显式移除 SMB。Windows 11 另通过一次性 Helper 外部备注、共享创建和 ACL 切换实测，194 轮增加了真实 SQLite 台账与托管备注恢复。Windows 系统版另验证了删除范围重叠拒绝与无关共享保留。Linux 系统版 193 已核对静态共享重叠、配置替换拒绝及独立共享清空后读写。227 版验证 Windows 系统服务创建与修改、实际读写、两次登录交接与清空重装后独立共享的重新发现。[317 版](#samba-remove-317)已验 Linux 系统版单共享定义授权移除。[第 318 轮](#samba-remove-318)验证跨端移除与控制权交接。Windows 删除定义与 SMB 组件清理均只验拒绝 |
 | B | WebServers | 35 版 LinuxSystem 已通过 PAM 与 Helper 原生配置读取。私有 systemd 验证未登记站点、越界链接拒绝、外部编辑与重载前后实际流量。37 版通过限定域名发布、重复提交与中断回查。38 版验证旧站点路由退役、受管发布与漂移保护。184 版已测回环端口在线切换与失败恢复。213 版 LinuxSystem 静态 HTTPS 域名和端口变更、SNI 指纹、错误响应回滚通过。215 版 LinuxSystem 完成在线候选、回滚与停服候选的中断核对、同内容文件替换拒绝和独立冲突回执复验。216 版 LinuxSystem 完成桌面与 Android 模拟器双向端口变更、回执读取和旧控制端撤权复验。217 版在上述跨端复验之外通过 LinuxSystem 受管实例八项操作和受管发布的交接撤权检查。安装后刷新旧令牌和注销复验通过。231 版 LinuxSystem 验证原生站点主备证书切换、交接撤权、在线及停服中断核对。LinuxUser 按宿主模式禁用该组接口。232 版 WindowsSystem 验证两个未登记站点、外部改名与重载、停服 SCM 读取及清空后独立 Nginx 保留。[311 版 WindowsSystem](#nginx-live-311)已验停服及在线域名和端口写入、回执中断与清空重装。[第 313 轮](#nginx-live-purge-313)已验在线变更未决时清空平台、重装隔离和接回。[第 316 轮](#nginx-master-316)已验主进程更换后的原配置与候选核查。LinuxSystem 233 版已验受管发布持久回执。外部监听、策略外证书部署和 Windows 在线 TLS 未验 |
 | B | Databases | 228 版隔离 LinuxSystem 通过实际 Core 与停服执行器切换、强停后按原操作核对和防重放。223 版隔离 LinuxSystem 验证 PostgreSQL 18.7 跨时段和替换策略拒绝、停服备份、恢复及在线接回。宿主系统版 PostgreSQL 未发现实例，MySQL 发现一个运行中的原生实例，缺凭据未测连接。结果与 systemd 一致。28 版已在隔离的 PostgreSQL 18.7 实例验证停服自动备份、独立恢复、行和权限对照。112 版在同宿主第二个干净容器恢复数据和授权。199 轮已实测跨机离线恢复 PostgreSQL 普通表，未转移账号和授权。完整实例异机恢复待验 |
 | B | Squid | Ubuntu [隔离解析与真实流量](../../Tests/Server/run-squid-isolated-linux.sh) 200、403、407。LinuxUser 未登录 401，登录后 403。隔离进程重载、补偿和两处中断已验。34 版真实 PAM、Helper、systemd 重载、密钥缺失与三种回执重开通过。239 至 240 版已验主配置替换后强停 Helper、两种管理员结案和[桌面与 Android 交接](#240-版-squid-跨端控制权交接)。断电恢复待验 |
@@ -4443,3 +4443,26 @@ Ubuntu 私有 systemd，隔离挂载、网络和进程。使用 `b71f6ff88` 的�
 | journal317-samba.log | `97e9aefe170599f22fca9db2a66d9e82c934c13d4486897497966a7f8963fac8` |
 | smb317-client.log | `a49bcfc6a2992592048e1a2d89def8bb4055700fef74f9715673a65bfc56e2fb` |
 | smb317-android.log | `1ffd2720d8f361b8193b3d511f55a73463e07518e80837ea6201965ebe1ab84b` |
+
+<a id="samba-remove-318"></a>
+### 第 318 轮 · Linux 系统版 Samba 移除与控制端交接
+
+使用 [317 版完整包](#samba-remove-317)，本轮只改测试端与私有启动脚本，宿主未重新部署。服务端脚本先核对同号操作 `c8032617-a5c4-4133-b913-c8be2881d58c` 在平台重启后仍可回查。随后分别为两个客户端在隔离环境重新写回外部测试定义，独立重载，验证可读后，按新修订各授权一次。每次移除和最后一次交接完成后，分别从主机侧验证 smbd 主进程 374、入口和注释、目录与文件 inode、文件内容及新 SMB3 连接的 `NT_STATUS_BAD_NETWORK_NAME`。
+
+| 角色 | 证据 |
+| --- | --- |
+| Windows 桌面客户端 | 经正式 SDK 登录，使用文件服务 ViewModel 预览、确认、主机提权和提交。操作 `0f8153c4-5dd1-4b5b-b0a8-af383277792d` 返回 verified，审计已记录，无归属台账写入。刷新后列表空，无可复用的移除入口 |
+| Android 模拟器 | 接管后查询桌面操作返回 404。生产仓库对重新创建并授权的同名目标重新评审，操作 `c0a38ced-7602-4337-a7be-5e9380d0bb20` 验证成功，按原号回查一致，待处理标记清除。列表为空，磁盘观察覆盖仍可核对 |
+| 原控制端 | 可读空列表。查询本端原回执、预览及以新操作号提交交接前的评审均返回 403 |
+| 其他模式及边界 | 此处 Windows 为客户端。未验证 Windows 服务端、个人版或 Android 实体设备。测试直接驱动 ViewModel 与仓库，未逐控件点击 |
+
+复核使用 `f4e98937d` 的[系统启动脚本](../../Tests/Server/run-squid-systemd-linux.sh)和[双端驱动](../../Tests/Server/drive_nginx_handoff.py)。启动参数依次为 systemd-nspawn、解包后的 payload/linux、samba、Samba 软件包根目录、SSH 测试用户所有的 0700 临时交接目录、removal。调用 `exercise(..., smb=True, smb_removal=True)`，通过本机回环及 SSH 私有通道访问无外网的隔离实例。桌面构建有 143 条警告和 0 个错误，测试 DLL 的 SHA-256 为 `1785d19d0b158b08561e1da31e62c4d7d0e8689ec29594660ead65d282980ce2`。移动端构建和测试入口见 [Android 文件服务记录](../../Client/RelaxKonOS.Client.Android/docs/features/Smb.md#共享移除交接实测)。
+
+Ubuntu 临时目录和上传已清理，宿主 Nginx、Squid、Docker 的活动状态及主进程号未变，smbd 的 MainPID 未变。已关闭本轮只读 AVD。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| smb318-desktop.log | `41ac05a2eb9a9c3657d44dc3f10be5858c9b93c1704ff6b9317c8681c31b7cee` |
+| smb318-apk.log | `d1381784ce8dd9860cb34f9fefc9c8fadcfb9d50633955ecdd2413f32d96053a` |
+| journal318-samba.log | `690f0278acae700b3b893d4a3d57b29c36147c0b55d2b10ffa92ab2da2cd4f26` |
+| smb318-emu-clean.log | `3fbbfad31ee4bef84f0de44786186df20dacafc796740d427b5111b6867659aa` |
