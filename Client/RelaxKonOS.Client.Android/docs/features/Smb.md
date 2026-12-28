@@ -114,3 +114,8 @@ Samba 安装只在组件中心进行：服务器报告可安装且未安装时�
 
 - 调试包 SHA-256 为 `9981ae1218c7c498a6ad68f5c79f66eb08ed3199e2667d9216c9b41e28a22d34`。
 - 仪器测试包 SHA-256 为 `f49038acae811009476e3eb9744255d56ab9bf8942478c161f6ffb2cf6d60e96`。
+
+[第 320 轮](../../../../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#samba-remove-320)在同一只读模拟器型号以相同参数执行。三个外部共享中只有 Documents 获本机独立授权。接管后桌面回执不可读，Archive、PublicDocs 不提供移除。核对新评审、提权、提交与回执，剩余两项的引用和修订按新观察读取，其他属性不变。SMB 相关单元测试 66 项通过，未测试实体机及逐控件交互。
+
+- 调试包 SHA-256 为 `206521a95c84ecd7c08318af4af8fb71850de11b2d7469b3dee11f721da2d981`。
+- 仪器测试包 SHA-256 为 `1ffab5349d355bf871331db476b4dca9adce53eec37a0add2ac2cdb037417675`。

@@ -87,7 +87,7 @@ internal static class SmbHandoffChecks
             await Denied(() => sdk.GetShareOperationAsync(operation, ct));
             await Denied(() => sdk.PreviewShareChangeAsync(remove, ct));
             await Denied(() => sdk.ApplyShareChangeAsync(new(Guid.NewGuid(), preview.ReviewId, remove), ct));
-            Console.WriteLine("PASS desktop observed empty Samba definitions and loss of receipt, review and apply access");
+            Console.WriteLine("PASS desktop observed Archive and PublicDocs only and loss of receipt, review and apply access");
             return 0;
         }
         if (!vm.ShareOriginText.Contains("remove_evidence")) return 147;
