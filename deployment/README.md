@@ -434,6 +434,8 @@ Windows 两种模式在命名互斥锁内启动独立的卸载协调进程。系
 
 要验证书签和代理记录组合删除，Linux 系统版改用 `--proxy-uninstall`，Windows 系统版改用 `-ExerciseProxyUninstallOnly`。两者通过 HTTP 创建停用档案，并在隔离库写入一条合成失联订阅。重装后检查三份回执，再执行清空。
 
+验证桌面授权与本机脚本交接时，使用空白的 Windows 系统版隔离虚拟机。在受信的构建目录执行 `dotnet publish Tests/Client/RelaxKonOS.WindowPreviews.Tests -c Release -r win-x64 --self-contained true -o <输出目录>`。将产物放在验收脚本旁的 `desktop` 子目录中。先核对脚本、客户端和 Server 包的 SHA-256，单独指定 `-ExerciseProxyDesktopOnly -Mode windowsSystem -Bundle <解压目录> -ConfirmMachineChanges`。该入口会创建临时普通账号，用 Avalonia 无界面窗口反向勾选新建的两个停用档案，按预期 ID 自动确认，通过重定向的子进程管道将控件中的授权码交给真实卸载引擎。重装后核对两个计划号，再以清空模式复验。请勿记录子进程的标准输入输出。
+
 使用空白隔离 Windows 虚拟机运行 [Windows 卸载验收](../Tests/Deployment/WindowsStatelessAcceptance.ps1)。使用 PowerShell 7.6 和 -ExerciseBusinessDataRetention 在空表写入合成书签和订阅。验证保留重装前后拒绝平台清空，分别核对并移除测试行，再核对仅有部署目录文件时也拒绝清空。系统版加 -ExerciseLatePurgeRefusal 可在程序已删除、写回安装记录时注入未决模块事务，检查平台程序成功而清空失败的回执、未决事务保留与原身份重装。可同时传 -ExerciseCleanupRetry 核对显式组件的独立回执。
 
 ### Windows 清空中途失败

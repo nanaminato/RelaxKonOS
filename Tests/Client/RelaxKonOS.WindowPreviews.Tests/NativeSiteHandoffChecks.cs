@@ -42,6 +42,8 @@ internal static class NativeSiteHandoffChecks
             }
             if (uri.Scheme != "http" || uri.Host != "127.0.0.1" || uri.Port < 1024 || uri.PathAndQuery != "/"
                 || !Console.IsInputRedirected) return 64;
+            if (scenario == "--proxy-uninstall-handoff")
+                return await ProxyUninstallHandoffChecks.RunAsync(address, language, ct);
             var secret = await Console.In.ReadLineAsync(ct);
             if (secret is not { Length: 64 } || !secret.All(char.IsAsciiHexDigitLower)) return 64;
             using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });

@@ -9,6 +9,7 @@ param(
     [switch] $ExerciseComponentRetryOnly,
     [switch] $ExerciseBookmarkUninstallOnly,
     [switch] $ExerciseProxyUninstallOnly,
+    [switch] $ExerciseProxyDesktopOnly,
     [ValidatePattern('^[a-fA-F0-9]{64}$')][string] $GuardianTreeSha256,
     [switch] $ExerciseGuardianPending,
     [switch] $ExerciseGuardianHandoff,
@@ -20,11 +21,13 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows VM with -ConfirmMachineChanges.' }
-$exerciseRecords = $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly
-if ($exerciseRecords -and ($ExerciseBookmarkUninstallOnly -and $ExerciseProxyUninstallOnly -or $Mode -ne 'windowsSystem' -or $PSVersionTable.PSVersion.Major -lt 7 -or
+$exerciseRecords = $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $ExerciseProxyDesktopOnly
+$desktopFixture = Join-Path $PSScriptRoot 'desktop\RelaxKonOS.WindowPreviews.Tests.exe'
+if ($ExerciseProxyDesktopOnly -and !(Test-Path -LiteralPath $desktopFixture -PathType Leaf)) { throw 'Missing desktop fixture.' }
+if ($exerciseRecords -and ($Mode -ne 'windowsSystem' -or $PSVersionTable.PSVersion.Major -lt 7 -or
     @($PSBoundParameters.Keys | Where-Object {
-        $_ -like 'Exercise*' -and $_ -notin @('ExerciseBookmarkUninstallOnly','ExerciseProxyUninstallOnly') -or $_ -like '*Sha256'
-    }).Count)) { throw 'Run the account bookmark case separately on an isolated system VM with pwsh.' }
+        $_ -like 'Exercise*' -or $_ -like '*Sha256'
+    }).Count -ne 1)) { throw 'Run the account removal case separately on an isolated system VM with pwsh.' }
 if ($ExerciseComponentRetryOnly -and @($PSBoundParameters.Keys | Where-Object {
     $_ -like 'Exercise*' -and $_ -ne 'ExerciseComponentRetryOnly' -or $_ -like '*Sha256'
 }).Count) { throw 'Run the component retry case separately.' }
@@ -1222,12 +1225,15 @@ if ($exerciseRecords) {
     $secure = ConvertTo-SecureString $secret -AsPlainText -Force
     $account = New-LocalUser -Name $accountName -Password $secure -AccountExpires (Get-Date).AddMinutes(15)
     $headers = @{}
-    function Invoke-BookmarkTest([string]$Route, [string]$Json, [int]$Expected=200, [string]$Method='POST') {
+    function Assert-TestListener {
         $owner = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'"
         $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $port)
         if ($owner.State -ne 'Running' -or !$listeners.Count -or @($listeners | Where-Object {
             $_.LocalAddress -notin @('127.0.0.1','::1') -or $_.OwningProcess -ne $owner.ProcessId
         }).Count) { throw 'Unexpected local listener.' }
+    }
+    function Invoke-BookmarkTest([string]$Route, [string]$Json, [int]$Expected=200, [string]$Method='POST') {
+        Assert-TestListener
         $argsForRequest = @{Uri="http://127.0.0.1:$port/api/v1.0/$Route"; Method=$Method; Headers=$headers
             TimeoutSec=20; MaximumRedirection=0; NoProxy=$true; SkipHttpErrorCheck=$true}
         if ($Json) { $argsForRequest.ContentType = 'application/json'; $argsForRequest.Body = $Json }
@@ -1244,7 +1250,62 @@ if ($exerciseRecords) {
         if (!$profile -or $profile.Special -or $profile.LocalPath -ne $profilePath) { throw 'Test identity missing.' }
         $receiptId = $null
         if ($ExerciseProxyUninstallOnly) { Import-AcceptanceSqlite }
+        $previous = '[]'
         foreach ($purge in @($false,$true)) {
+            if ($ExerciseProxyDesktopOnly) {
+                Assert-TestListener
+                $start = [Diagnostics.ProcessStartInfo]::new($desktopFixture)
+                $start.WorkingDirectory = Split-Path -Parent $desktopFixture
+                $start.UseShellExecute = $false
+                $start.CreateNoWindow = $true
+                $start.RedirectStandardInput = $start.RedirectStandardOutput = $start.RedirectStandardError = $true
+                $start.ArgumentList.Add('--proxy-uninstall-handoff')
+                $start.ArgumentList.Add("http://127.0.0.1:$port/")
+                $child = [Diagnostics.Process]::Start($start)
+                try {
+                    $discard = $child.StandardError.ReadToEndAsync()
+                    $child.StandardInput.WriteLine($accountName)
+                    $child.StandardInput.WriteLine($secret)
+                    $child.StandardInput.WriteLine($previous)
+                    $pipe = $child.StandardOutput.ReadLineAsync()
+                    if (!$pipe.Wait(60000)) { throw 'Desktop handoff timeout.' }
+                    if (!$pipe.Result) {
+                        [void]$child.WaitForExit(5000)
+                        throw "Desktop handoff failed, exit $($child.ExitCode)."
+                    }
+                    try { $selection = $pipe.Result | ConvertFrom-Json }
+                    catch { throw 'Invalid private desktop response.' }
+                    if ($selection.Rows.Count -ne 2 -or $selection.Codes -cnotmatch '^prf-[0-9a-f]{32}-[0-9a-f]{64},prf-[0-9a-f]{32}-[0-9a-f]{64}$') {
+                        throw 'Expected two desktop profile approvals.'
+                    }
+                    if ($purge) { Write-Output 'PASS desktop SDK verified both profile receipts and empty profile list after reinstall' }
+                    $previous = ConvertTo-Json -InputObject $selection.Rows -Compress
+                    $request = @{ExpectedInstallationId=$original[0]; ProxyAuthorizations=$selection.Codes}
+                    if ($purge) { $request.RemoveData=$true; $request.ConfirmRemoveData=$true; $request.RemoveComponents='mihomo' }
+                    $lines = @(& $uninstall @options @request | Where-Object { "$_" -clike 'uninstall-execution *' })
+                    $child.StandardInput.WriteLine('completed')
+                    if (!$child.WaitForExit(15000) -or $child.ExitCode -ne 0) { throw 'Desktop dialog did not finish.' }
+                } finally {
+                    $child.StandardInput.Close()
+                    if (!$child.WaitForExit(5000)) { $child.Kill() }
+                    $child.Dispose()
+                }
+                Assert-Removed
+                if ($lines.Count -ne 1 -or (Test-Path -LiteralPath $data) -eq $purge) { throw 'Desktop uninstall incomplete.' }
+                $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+                $index = if ($purge) { 5 } else { 3 }
+                if (!$result.succeeded) { throw 'Desktop handoff refused.' }
+                foreach ($item in $selection.Rows) {
+                    $row = $result.completed[$index++]
+                    if ($row.stage -cne 'ProcessExplicitBusinessData' -or $row.targetId -cne ('proxy.profiles.' + $item.Id.Replace('-',''))) {
+                        throw 'Wrong profile or uninstall order.'
+                    }
+                }
+                if ($result.completed[$index].stage -cne 'RemovePrograms') { throw 'Unexpected platform order.' }
+                Write-Output "PASS WindowsSystem desktop picker reverse order, hidden codes revealed and transferred by pipe, purge $purge steps $($result.completed.Count)"
+                if (!$purge) { Install-Candidate; $original = Read-Identity }
+                continue
+            }
             $headers.Clear()
             $body = @{identifier=$accountName; password=$secret; deviceName='P5'; clientPlatform='windows'; clientVersion='1.0.0'}
             $login = Invoke-BookmarkTest 'auth/login' ($body | ConvertTo-Json -Compress) | ConvertFrom-Json
