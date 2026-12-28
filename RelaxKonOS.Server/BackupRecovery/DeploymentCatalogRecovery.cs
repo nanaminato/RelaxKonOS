@@ -75,8 +75,9 @@ internal sealed class DeploymentCatalogRecovery(ApplicationDeploymentCatalogStor
         if (catalog.ReadApplications().Any(existing => ApplicationDeploymentCatalogStore.ConflictsWithBinding(existing, app)))
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DefinitionConflict);
         var manager = nginx.SingleOrDefault();
-        if (manager is not null && await manager.WithDeploymentSiteAsync(app.SiteInstanceId!, app.SiteId, app.Domain!,
-            app.HostPort!.Value, revision =>
+        if (manager is not null && await manager.WithDeploymentSiteAsync(app.SiteInstanceId!, app.SiteId,
+            site => app.PublishedRoute!.Matches(site) && NginxWebServerManager.MatchesDeploymentSite(
+                site, app.SiteInstanceId!, app.Domain!, app.HostPort!.Value), (_, revision) =>
             {
                 reference = ApplicationDeploymentValidation.Reference(reference + ":" + revision);
                 return accept(reference);
@@ -91,8 +92,10 @@ internal sealed class DeploymentCatalogRecovery(ApplicationDeploymentCatalogStor
         if (app is null || app.Id != id || app.CurrentRevisionId is null || app.ContainerId is not { Length: 64 }
             || app.ContainerName != ApplicationDeploymentValidation.ContainerName(id)
             || app.SourceKind != ApplicationSourceKind.Image || app.ManagedCompose || app.CatalogTemplateId is not null
-            || (app.SiteId is null ? app.SiteInstanceId is not null || app.Domain is not null
-                : string.IsNullOrWhiteSpace(app.SiteId) || string.IsNullOrWhiteSpace(app.SiteInstanceId)
+            || (app.SiteId is null ? app.SiteInstanceId is not null || app.Domain is not null || app.PublishedRoute is not null
+                : app.PublishedRoute is not { DetachVersion: null } binding || !binding.Valid() || binding.Port != app.HostPort
+                    || binding.InstanceId != app.SiteInstanceId || binding.SiteId != app.SiteId
+                    || string.IsNullOrWhiteSpace(app.SiteId) || string.IsNullOrWhiteSpace(app.SiteInstanceId)
                     || string.IsNullOrWhiteSpace(app.Domain) || app.HostPort is null || app.BindAddress != "127.0.0.1")
             || !ValidVolumes(app.Volumes) || !Portable(app.Configuration)
             || app.DesiredState is not (ApplicationDesiredState.Stopped or ApplicationDesiredState.Running)

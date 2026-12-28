@@ -83,7 +83,7 @@ internal sealed class WebsitePublicationExecution : IDisposable
             ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ApplicationNotFound, 404);
         public void BindSite(Guid applicationId, string instanceId, WebServerSiteDto site)
         {
-            try { catalog.BindSite(applicationId, instanceId, site.Id, site.DomainsDisplay); }
+            try { catalog.BindSite(applicationId, instanceId, site); }
             catch (ApplicationDeploymentException) { throw new WebsiteAssociationException(); }
         }
 
@@ -128,6 +128,7 @@ internal sealed class WebsitePublicationExecution : IDisposable
                             throw new WebsitePublicationException("website.recheck_required");
                         return current with
                         {
+                            PublishedRoute = DeploymentSiteBinding.Capture(operation.WebServerId, plan.Site, hostPort),
                             SiteInstanceId = operation.WebServerId, SiteId = plan.Site.Id, Domain = plan.Site.DomainsDisplay,
                             UpdatedAt = DateTimeOffset.UtcNow,
                         };

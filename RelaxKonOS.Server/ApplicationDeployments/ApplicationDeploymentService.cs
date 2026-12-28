@@ -365,6 +365,8 @@ internal sealed class ApplicationDeploymentService(
         IApplicationDeploymentProgress progress, CancellationToken cancellationToken, bool rollback, bool retained = false)
     {
         var definition = EffectiveDefinition(application, revision);
+        if (application.PublishedRoute is { } published && definition.SiteId != published.SiteId)
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
         var previous = await runtime.FindBoundContainerAsync(application, cancellationToken);
         if (rollback && previous is null)
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftContainerMissing);
@@ -455,11 +457,8 @@ internal sealed class ApplicationDeploymentService(
                 if (!removed.Success) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ContainerRemoveFailed, 409);
             }
 
-            if (proxyApplied is { Success: true })
-                catalog.BindSite(application.Id, proxyApplied.SiteInstanceId, proxyApplied.SiteId, proxyApplied.Domain);
-
             var retired = application.CurrentRevisionId;
-            catalog.Activate(application.Id, revision.Id, DateTimeOffset.UtcNow, (canonicalName, candidateId));
+            catalog.Activate(application.Id, revision.Id, DateTimeOffset.UtcNow, (canonicalName, candidateId), proxyApplied?.SavedSite);
             if (retired is { } retiredRevision && retiredRevision != revision.Id)
                 secrets.ReleaseMaterialized(application.Id, retiredRevision);
 
@@ -618,39 +617,41 @@ internal sealed class ApplicationDeploymentService(
         }
 
         await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Deactivating, null, false), cancellationToken);
-        if (container is not null)
+        if (application.PublishedRoute is not null)
+            await proxy.WithDetachedRouteAsync(application, RemoveResourcesAsync, cancellationToken);
+        else
+            await RemoveResourcesAsync(application);
+
+        async Task RemoveResourcesAsync(ApplicationRecord checkedApplication)
         {
-            if ((await runtime.FindBoundContainerAsync(application, cancellationToken))?.Id != container.Id)
-                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
-            await runtime.StopAsync(container.Id, force: true, cancellationToken);
-            var removed = await runtime.RemoveAsync(container.Id, cancellationToken);
-            if (!removed.Success) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ContainerRemoveFailed, 409);
+            if (container is not null)
+            {
+                if ((await runtime.FindBoundContainerAsync(application, cancellationToken))?.Id != container.Id)
+                    throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
+                await runtime.StopAsync(container.Id, force: true, cancellationToken);
+                var removed = await runtime.RemoveAsync(container.Id, cancellationToken);
+                if (!removed.Success) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ContainerRemoveFailed, 409);
+            }
+
+            await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.CleaningUp, null, false), cancellationToken);
+            if (retainedRevision is not null)
+            {
+                await runtime.RequireRetainedVolumesAsync(application.Id, retainedRevision.Volumes, cancellationToken);
+                secrets.ReleaseMaterialized(application.Id, retainedRevision.Id);
+                catalog.MarkRetained(application.Id);
+                await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Completed, null, false), cancellationToken);
+                return;
+            }
+
+            foreach (var name in volumes)
+                await runtime.RemoveVolumeAsync(application.Id, name, cancellationToken);
+
+            lock (_buildContextsGate)
+                archiveExecution.PruneBuildContexts(BuildRoot, _activeBuildContexts, application.Id);
+            secrets.RemoveApplication(checkedApplication, operationId, Fingerprint(request));
+            runtime.LogOperation("delete", operationId, ("Application", application.Name), ("Containers", removable.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            // Leave CleaningUp until the coordinator stores the terminal receipt.
         }
-
-        await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.CleaningUp, null, false), cancellationToken);
-        if (retainedRevision is not null)
-        {
-            await runtime.RequireRetainedVolumesAsync(application.Id, retainedRevision.Volumes, cancellationToken);
-            secrets.ReleaseMaterialized(application.Id, retainedRevision.Id);
-            catalog.MarkRetained(application.Id);
-            await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Completed, null, false), cancellationToken);
-            return;
-        }
-
-        foreach (var name in volumes)
-            await runtime.RemoveVolumeAsync(application.Id, name, cancellationToken);
-
-        if (application.SiteId is { Length: > 0 } && application.HostPort is { } hostPort)
-        {
-            var detached = await proxy.RemoveAsync(application, hostPort, cancellationToken);
-            if (!detached.Success) runtime.LogOperation("proxy-detach-failed", operationId, ("Application", application.Name), ("ProblemCode", detached.ProblemCode));
-        }
-
-        lock (_buildContextsGate)
-            archiveExecution.PruneBuildContexts(BuildRoot, _activeBuildContexts, application.Id);
-        secrets.RemoveApplication(application, operationId, Fingerprint(request));
-        runtime.LogOperation("delete", operationId, ("Application", application.Name), ("Containers", removable.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-        // Leave CleaningUp until the coordinator stores the terminal receipt.
     }
 
     internal bool CommittedDeletion(DeploymentEntry entry) => secrets.CommittedDeletion(entry);

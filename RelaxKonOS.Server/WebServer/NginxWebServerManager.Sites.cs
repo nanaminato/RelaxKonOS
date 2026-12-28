@@ -32,7 +32,8 @@ internal sealed partial class NginxWebServerManager
 
     internal async Task<WebServerSiteDto?> UpsertSiteAsync(string instanceId, UpsertWebServerSiteRequest request,
         Guid? bootstrapOperationId, CancellationToken cancellationToken,
-        Func<WebServerSiteDto, string, Guid>? recordTrackedBinding = null, PublicationFence? fence = null)
+        Func<WebServerSiteDto, string, Guid>? recordTrackedBinding = null, PublicationFence? fence = null,
+        ApplicationDeployments.DeploymentSiteBinding? detach = null)
     {
         var instance = (await DiscoverAsync(cancellationToken)).FirstOrDefault(candidate => candidate.Id == instanceId);
         if (instance is null)
@@ -45,7 +46,7 @@ internal sealed partial class NginxWebServerManager
             logger.LogWarning("Nginx site save rejected because the instance is not integrated or managed. InstanceId={InstanceId}, ManagementMode={ManagementMode}, Configuration={Configuration}", instance.Id, instance.ManagementMode, instance.ConfigurationPath);
             return null;
         }
-        if (!TryNormalizeSite(instance, request, out var site, out var problem))
+        if (!TryNormalizeSite(instance, request, out var site, out var problem, allowEmpty: detach is not null))
         {
             logger.LogWarning("Rejected Nginx site definition. InstanceId={InstanceId}, Problem={Problem}", instanceId, problem);
             throw new WebServerSiteValidationException(problem);
@@ -67,6 +68,15 @@ internal sealed partial class NginxWebServerManager
             if (fence != null) await RequirePublicationAsync(instance, sites, fence, cancellationToken);
             var index = sites.FindIndex(item => item.Id == site.Id);
             WebServerSiteConcurrency.RequireCurrent(index >= 0 ? sites[index] : null, request.ExpectedUpdatedAt);
+            // Only a reviewed root removal may leave a site with the generated 404 fallback.
+            if (detach is not null)
+            {
+                if (fence is null || index < 0 || !detach.Matches(sites[index])
+                    || detach.DetachVersion is not { } version || version <= sites[index].UpdatedAt)
+                    throw new WebServerSiteConflictException("webserver.site_changed");
+                site = site with { UpdatedAt = version, AcmeHttp01 = sites[index].AcmeHttp01 };
+                if (!detach.Released(site)) throw new WebServerSiteConflictException("webserver.site_changed");
+            }
             var config = Path.Combine(directory, site.Id + ".conf");
             if (bootstrapOperationId is { } bootstrap)
             {
@@ -122,7 +132,7 @@ internal sealed partial class NginxWebServerManager
                     throw new WebServerSiteConflictException("website.recheck_required");
                 cancellationToken.ThrowIfCancellationRequested();
             }
-            var applyProblem = await WriteSiteConfigurationAsync(instance, site, cancellationToken, index >= 0 ? sites[index] : null, recordTrackedBinding, requireAbsent: fence != null && index < 0);
+            var applyProblem = await WriteSiteConfigurationAsync(instance, site, cancellationToken, index >= 0 ? sites[index] : null, recordTrackedBinding, preserveUnverifiedReload: detach is not null, requireAbsent: fence != null && index < 0);
             if (applyProblem is not null)
             {
                 logger.LogWarning("Nginx site save failed before metadata was committed. InstanceId={InstanceId}, SiteId={SiteId}, Problem={Problem}, SitesDirectory={SitesDirectory}", instance.Id, site.Id, applyProblem, directory);

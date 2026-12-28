@@ -20,7 +20,7 @@ namespace RelaxKonOS.Server.WebServer;
 
 internal sealed partial class NginxWebServerManager
 {
-    private bool TryNormalizeSite(WebServerDto instance, UpsertWebServerSiteRequest request, out WebServerSiteDto site, out string problem)
+    private bool TryNormalizeSite(WebServerDto instance, UpsertWebServerSiteRequest request, out WebServerSiteDto site, out string problem, bool allowEmpty = false)
     {
         site = default!;
         problem = "webserver.site_name_invalid";
@@ -70,7 +70,7 @@ internal sealed partial class NginxWebServerManager
             routes.Add(new WebServerProxyRouteDto(path, upstream, route.DisableBuffering));
         }
         problem = "webserver.site_content_required";
-        if (root is null && routes.Count == 0) return false;
+        if (!allowEmpty && root is null && routes.Count == 0) return false;
         problem = "webserver.site_https_redirect_invalid";
         if (request.RedirectHttpToHttps && !request.HttpsEnabled) return false;
         site = new WebServerSiteDto(id, instance.Id, request.Name.Trim(), bindings, root, request.SpaFallback, routes, request.CertificateId, request.HttpsEnabled, request.RedirectHttpToHttps, request.Ipv6Enabled, DateTimeOffset.UtcNow,

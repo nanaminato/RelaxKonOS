@@ -329,7 +329,7 @@ internal sealed class ApplicationDeploymentManager(
         if (siteId is not null && (siteId.Length > 128 || !siteId.All(char.IsAsciiLetterOrDigit) || hostPort is null))
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 400);
         if (hostPort is { } published && catalog.ReadApplications()
-            .Any(application => application.Id != applicationId && application.HostPort == published))
+            .Any(application => application.Id != applicationId && (application.HostPort == published || application.PublishedRoute?.Port == published)))
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.PortConflict);
 
         return new Definition(name!, workloadKind, readinessLevel, path, containerPort, hostPort, bindAddress!,

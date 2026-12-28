@@ -1,5 +1,6 @@
 using System.Text.Json;
 using RelaxKonOS.Protocol.WebServers;
+using RelaxKonOS.Server.ApplicationDeployments;
 using RelaxKonOS.Server.Docker;
 using RelaxKonOS.Server.WebServer;
 
@@ -18,6 +19,22 @@ internal static class DeploymentSiteRecoveryChecks
             || Matches(site with { Routes = [other] }) || Matches(site with { Routes = [root, root] })
             || Matches(site with { Routes = [root with { Upstream = "http://127.0.0.1:18081/other" }] }))
             throw new InvalidOperationException("Deployment recovery must identify the exact root and instance.");
+
+        var binding = DeploymentSiteBinding.Capture("server", site, 18081);
+        var next = binding with { DetachVersion = site.UpdatedAt.AddTicks(1) };
+        var released = site with { UpdatedAt = next.DetachVersion!.Value, Routes = [other] };
+        if (!binding.Valid() || !binding.Matches(site) || binding.Matches(site with { UpdatedAt = released.UpdatedAt })
+            || binding.Matches(site with { Routes = [root] }) || binding.Matches(site with { Id = "replacement" })
+            || binding.Released(released) || !next.Released(released) || next.Released(site)
+            || next.Released(released with { Routes = [] }) || next.Released(released with { UpdatedAt = site.UpdatedAt })
+            || next.Released(released with { Bindings = [new("another.test", 18080)] })
+            || next.Released(released with { Routes = [other with { DisableBuffering = true }] }))
+            throw new InvalidOperationException("Only the exact published root and the recorded withdrawal version are authoritative.");
+        var onlyRoot = site with { Routes = [root] };
+        var final = DeploymentSiteBinding.Capture("server", onlyRoot, 18081) with { DetachVersion = released.UpdatedAt };
+        if (!final.Released(released with { Routes = [] }))
+            throw new InvalidOperationException("Detaching a sole root must retain site bindings with an empty route set.");
+        Console.WriteLine("Deployment site deletion checked exact root, sibling routes, version and retained fallback.");
 
         static object Bind(string ip, string port) => new { HostIp = ip, HostPort = port };
         static Dictionary<string, object[]> Map(params object[] rows) => new() { ["8080/tcp"] = rows };

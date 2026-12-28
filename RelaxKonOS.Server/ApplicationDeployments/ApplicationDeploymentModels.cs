@@ -127,7 +127,9 @@ internal sealed record ApplicationRecord(
     DateTimeOffset? LastDeployedAt,
     string? CatalogTemplateId = null,
     string? CatalogTemplateVersion = null,
-    bool ManagedCompose = false);
+    bool ManagedCompose = false,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    DeploymentSiteBinding? PublishedRoute = null);
 
 /// <summary>
 /// An immutable published version. It binds the observed image identity, the start definition, and

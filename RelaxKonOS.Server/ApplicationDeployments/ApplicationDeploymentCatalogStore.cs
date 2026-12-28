@@ -228,7 +228,7 @@ internal sealed class ApplicationDeploymentCatalogStore
 
     /// <summary>Marks a published revision as the running version after a successful activation.</summary>
     public ApplicationRecord Activate(Guid applicationId, Guid revisionId, DateTimeOffset deployedAt,
-        (string Name, string Id)? runtimeBinding = null)
+        (string Name, string Id)? runtimeBinding = null, Protocol.WebServers.WebServerSiteDto? publishedSite = null)
     {
         lock (_gate)
         {
@@ -236,8 +236,14 @@ internal sealed class ApplicationDeploymentCatalogStore
             var revision = _ledger.Revisions.FirstOrDefault(x => x.Id == revisionId && x.ApplicationId == applicationId);
             if (revision is null)
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.RevisionNotFound, 404);
+            var binding = publishedSite is null ? null : DeploymentSiteBinding.Capture(
+                publishedSite.ServerId, publishedSite, revision.HostPort ?? 0);
             return Update(applicationId, application => application with
             {
+                PublishedRoute = binding ?? application.PublishedRoute,
+                SiteInstanceId = binding?.InstanceId ?? application.SiteInstanceId,
+                SiteId = binding?.SiteId ?? application.SiteId,
+                Domain = publishedSite?.DomainsDisplay ?? application.Domain,
                 CurrentRevisionId = revisionId,
                 CatalogTemplateId = revision.CatalogTemplateId,
                 CatalogTemplateVersion = revision.CatalogTemplateVersion,
@@ -269,12 +275,13 @@ internal sealed class ApplicationDeploymentCatalogStore
     });
 
     /// <summary>Records the optional reverse-proxy association resolved by the server.</summary>
-    public ApplicationRecord BindSite(Guid applicationId, string? siteInstanceId, string? siteId, string? domain)
+    public ApplicationRecord BindSite(Guid applicationId, string instance, Protocol.WebServers.WebServerSiteDto site)
         => Update(applicationId, application => application with
         {
-            SiteInstanceId = siteInstanceId,
-            SiteId = siteId,
-            Domain = domain,
+            PublishedRoute = DeploymentSiteBinding.Capture(instance, site, application.HostPort ?? 0),
+            SiteInstanceId = instance,
+            SiteId = site.Id,
+            Domain = site.DomainsDisplay,
             UpdatedAt = DateTimeOffset.UtcNow,
         });
 
@@ -408,6 +415,9 @@ internal sealed class ApplicationDeploymentCatalogStore
             && application.BindAddress == "127.0.0.1" && application.HostPort is not null)
         && (application.SiteId is null || application.SiteId.Length <= 128 && application.SiteId.All(char.IsAsciiLetterOrDigit))
         && (application.SiteInstanceId is null || application.SiteInstanceId.Length <= 128 && application.SiteInstanceId.All(char.IsAsciiLetterOrDigit))
+        && (application.PublishedRoute is null ? application.SiteInstanceId is null
+            : application.PublishedRoute.Valid() && (application.SiteInstanceId is null
+                || application.PublishedRoute.InstanceId == application.SiteInstanceId && application.PublishedRoute.SiteId == application.SiteId))
         && (application.Domain is null || application.Domain.Length is >= 1 and <= 253 && !application.Domain.Any(char.IsControl))
         && (application.ContainerName is null || application.ContainerName is { Length: >= 1 and <= 128 }
             && application.ContainerName.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.'))

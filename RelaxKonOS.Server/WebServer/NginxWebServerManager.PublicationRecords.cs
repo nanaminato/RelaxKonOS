@@ -12,13 +12,14 @@ internal sealed partial class NginxWebServerManager
     internal sealed record PublicationFence(string Revision, Func<CancellationToken, Task<bool>> Authorized, Func<CancellationToken, Task> Begin);
 
     // Hold the same gate as site publication until the application catalog has committed.
-    internal async Task<bool> WithDeploymentSiteAsync(string instanceId, string siteId, string domains, int port,
-        Func<string, Task> accept, CancellationToken ct)
+    internal async Task<bool> WithDeploymentSiteAsync(string instanceId, string siteId, Func<WebServerSiteDto, bool> matches,
+        Func<WebServerSiteDto, string, Task> accept, CancellationToken ct)
     {
         await IntegrationGate.WaitAsync(ct);
         try
         {
             string? revision;
+            WebServerSiteDto? site;
             try
             {
                 var layout = GetManagedLayout();
@@ -31,8 +32,8 @@ internal sealed partial class NginxWebServerManager
                     return false;
                 var records = await ReadSiteMetadataAsync(instance, ct);
                 if (records.Any(s => s.Bindings.Any(b => b is null) || s.Routes.Any(r => r is null))) return false;
-                var site = records.SingleOrDefault(s => s.Id == siteId);
-                if (site is null || !MatchesDeploymentSite(site, instanceId, domains, port)
+                site = records.SingleOrDefault(s => s.Id == siteId);
+                if (site is null || !matches(site)
                     || FindRoutingConflict(records, site) != null) return false;
                 revision = await PublicationRevisionAsync(instance, records, ct, observeOnly: true);
                 if (revision is null) return false;
@@ -43,7 +44,7 @@ internal sealed partial class NginxWebServerManager
                 return false;
             }
             ct.ThrowIfCancellationRequested();
-            await accept(revision);
+            await accept(site, revision);
             return true;
         }
         finally { IntegrationGate.Release(); }

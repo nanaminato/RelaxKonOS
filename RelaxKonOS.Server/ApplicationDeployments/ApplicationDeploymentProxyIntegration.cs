@@ -1,9 +1,10 @@
 ﻿using RelaxKonOS.Protocol.WebServers;
+using RelaxKonOS.Protocol.ApplicationDeployments;
 using RelaxKonOS.Server.WebServer;
 
 namespace RelaxKonOS.Server.ApplicationDeployments;
 
-internal sealed record ApplicationDeploymentProxyResult(bool Success, string? ProblemCode, string? SiteInstanceId, string? SiteId, string? Domain, string? PreviousDefinition);
+internal sealed record ApplicationDeploymentProxyResult(bool Success, string? ProblemCode, string? SiteInstanceId, string? SiteId, string? Domain, string? PreviousDefinition, WebServerSiteDto? SavedSite = null);
 
 /// <summary>
 /// Optional reverse-proxy integration. An application deploys without a web server, and only an
@@ -17,7 +18,7 @@ internal interface IApplicationDeploymentProxyIntegration
 
     /// <summary>Detaches the application route when the application itself is deleted. It only ever
     /// removes the route that points at this application's own upstream.</summary>
-    Task<ApplicationDeploymentProxyResult> RemoveAsync(ApplicationRecord application, int hostPort, CancellationToken cancellationToken);
+    Task WithDetachedRouteAsync(ApplicationRecord application, Func<ApplicationRecord, Task> remove, CancellationToken ct);
 }
 
 /// <summary>
@@ -26,6 +27,8 @@ internal interface IApplicationDeploymentProxyIntegration
 /// </summary>
 internal sealed class ApplicationDeploymentProxyIntegration(
     IWebServerManager manager,
+    IEnumerable<NginxWebServerManager> nginx,
+    ApplicationDeploymentCatalogStore catalog,
     ILogger<ApplicationDeploymentProxyIntegration> logger) : IApplicationDeploymentProxyIntegration
 {
     public async Task<ApplicationDeploymentProxyResult> ApplyAsync(ApplicationRecord application, int hostPort, CancellationToken cancellationToken)
@@ -37,6 +40,10 @@ internal sealed class ApplicationDeploymentProxyIntegration(
             return new ApplicationDeploymentProxyResult(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.ProxyUnavailable, null, null, null, null);
 
         var (instanceId, site) = located.Value;
+        if (application.PublishedRoute is { } prior && !prior.Matches(site)
+            || catalog.ReadApplications().Any(other => other.Id != application.Id && other.PublishedRoute is { } binding
+                && binding.InstanceId == instanceId && binding.SiteId == site.Id))
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
         var upstream = $"http://127.0.0.1:{hostPort}";
         var routes = site.Routes
             .Where(route => !string.Equals(route.Path, "/", StringComparison.Ordinal))
@@ -62,7 +69,7 @@ internal sealed class ApplicationDeploymentProxyIntegration(
                     instanceId, site.Id, saved.DomainsDisplay, Describe(site, saved.UpdatedAt));
             }
 
-            return new ApplicationDeploymentProxyResult(true, null, instanceId, site.Id, saved.DomainsDisplay, Describe(site, saved.UpdatedAt));
+            return new ApplicationDeploymentProxyResult(true, null, instanceId, site.Id, saved.DomainsDisplay, Describe(site, saved.UpdatedAt), saved);
         }
         catch (Exception exception) when (exception is InvalidOperationException or IOException or NginxWebServerManager.WebServerSiteConflictException or NginxWebServerManager.WebServerSiteValidationException or NginxWebServerManager.WebServerSiteApplyException)
         {
@@ -92,46 +99,68 @@ internal sealed class ApplicationDeploymentProxyIntegration(
         }
     }
 
-    /// <summary>
-    /// Detaches only the route this application owns. The route is matched on its exact upstream, so
-    /// an operator-defined route at the same path is left alone and a missing site is not an error.
-    /// </summary>
-    public async Task<ApplicationDeploymentProxyResult> RemoveAsync(ApplicationRecord application, int hostPort, CancellationToken cancellationToken)
+    public async Task WithDetachedRouteAsync(ApplicationRecord application, Func<ApplicationRecord, Task> remove, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(application.SiteId)) return new ApplicationDeploymentProxyResult(true, null, null, null, null, null);
+        var binding = application.PublishedRoute ?? throw new InvalidOperationException();
+        var provider = nginx.SingleOrDefault() ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ProxyUnavailable);
 
-        var located = await LocateAsync(application, cancellationToken);
-        if (located is null) return new ApplicationDeploymentProxyResult(true, null, null, null, null, null);
+        bool Current() => catalog.Find(application.Id) == application
+            && !catalog.ReadApplications().Any(other => other.Id != application.Id && other.PublishedRoute is { } claimed
+                && (claimed.Port == binding.Port || claimed.InstanceId == binding.InstanceId && claimed.SiteId == binding.SiteId));
+        static ApplicationDeploymentException Drift() => new(ApplicationDeploymentProblemCodes.DriftUnownedResource);
 
-        var (instanceId, site) = located.Value;
-        var upstream = $"http://127.0.0.1:{hostPort}";
-        var retained = site.Routes
-            .Where(route => !(string.Equals(route.Path, "/", StringComparison.Ordinal) && string.Equals(route.Upstream, upstream, StringComparison.Ordinal)))
-            .ToList();
-        if (retained.Count == site.Routes.Count) return new ApplicationDeploymentProxyResult(true, null, instanceId, site.Id, site.DomainsDisplay, null);
+        WebServerSiteDto? observed = null;
+        string? revision = null;
+        if (!Current() || !await provider.WithDeploymentSiteAsync(binding.InstanceId, binding.SiteId,
+            site => binding.Matches(site) || binding.Released(site), (site, stamp) =>
+            {
+                observed = site;
+                revision = stamp;
+                return Task.CompletedTask;
+            }, ct) || observed is null || revision is null) throw Drift();
 
-        var request = new UpsertWebServerSiteRequest(
-            site.Id, site.Name, site.Bindings, site.RootPath, GrantNginxReadAccess: false, site.SpaFallback,
-            retained, site.CertificateId, site.HttpsEnabled, site.RedirectHttpToHttps, site.Ipv6Enabled,
-            site.CertificatePath, site.PrivateKeyPath, site.UpdatedAt);
-
-        try
+        // A restart may find the exact post-detach configuration already in place.
+        // Do not reload it again or treat an arbitrary missing site as proof.
+        if (binding.Matches(observed))
         {
-            var saved = await manager.UpsertSiteAsync(instanceId, request, cancellationToken);
-            if (saved is null)
-                return new ApplicationDeploymentProxyResult(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.ActivationFailed, instanceId, site.Id, null, null);
-
-            var validation = await manager.TestConfigurationAsync(instanceId, cancellationToken);
-            if (validation is { Valid: false })
-                return new ApplicationDeploymentProxyResult(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.ProxyValidationFailed, instanceId, site.Id, saved.DomainsDisplay, Describe(site, saved.UpdatedAt));
-
-            return new ApplicationDeploymentProxyResult(true, null, instanceId, site.Id, saved.DomainsDisplay, Describe(site, saved.UpdatedAt));
+            var request = new UpsertWebServerSiteRequest(
+                observed.Id, observed.Name, observed.Bindings, observed.RootPath, false, observed.SpaFallback,
+                [.. observed.Routes.Where(route => route.Path != "/")], observed.CertificateId,
+                observed.HttpsEnabled, observed.RedirectHttpToHttps, observed.Ipv6Enabled, observed.CertificatePath,
+                observed.PrivateKeyPath, observed.UpdatedAt);
+            var now = DateTimeOffset.UtcNow;
+            var planned = binding with { DetachVersion = now > observed.UpdatedAt ? now : observed.UpdatedAt.AddTicks(1) };
+            var fence = new NginxWebServerManager.PublicationFence(revision, _ => Task.FromResult(Current()), _ =>
+            {
+                // Persist the exact expected metadata version under the publication lock before any native write.
+                application = catalog.Update(application.Id, current => current == application && Current()
+                    ? current with { PublishedRoute = planned } : throw Drift());
+                binding = planned;
+                return Task.CompletedTask;
+            });
+            try
+            {
+                var saved = await provider.UpsertSiteAsync(binding.InstanceId, request, null, ct, fence: fence, detach: planned);
+                if (saved is null || !binding.Released(saved)) throw Drift();
+            }
+            catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException
+                or NginxWebServerManager.WebServerSiteConflictException or NginxWebServerManager.WebServerSiteValidationException
+                or NginxWebServerManager.WebServerSiteApplyException)
+            {
+                logger.LogWarning("Could not detach the original route for deployment {Id}.", application.Id);
+                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ActivationFailed);
+            }
         }
-        catch (Exception exception) when (exception is InvalidOperationException or IOException or NginxWebServerManager.WebServerSiteConflictException or NginxWebServerManager.WebServerSiteValidationException or NginxWebServerManager.WebServerSiteApplyException)
+
+        if (await manager.TestConfigurationAsync(binding.InstanceId, ct) is not { Valid: true })
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ProxyValidationFailed);
+        // Hold the native publication lock across the final check and removal so a concurrent
+        // site edit cannot restore the upstream between verification and stopping the worker.
+        if (!await provider.WithDeploymentSiteAsync(binding.InstanceId, binding.SiteId, binding.Released, (_, _) =>
         {
-            logger.LogWarning(exception, "Reverse-proxy detach failed for site {SiteId}.", site.Id);
-            return new ApplicationDeploymentProxyResult(false, Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.ActivationFailed, null, null, null, null);
-        }
+            if (!Current()) throw Drift();
+            return remove(application);
+        }, ct)) throw Drift();
     }
 
     private async Task<(string InstanceId, WebServerSiteDto Site)?> LocateAsync(ApplicationRecord application, CancellationToken cancellationToken)
