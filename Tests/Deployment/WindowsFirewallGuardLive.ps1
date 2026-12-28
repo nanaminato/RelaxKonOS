@@ -1,0 +1,112 @@
+# Isolated Windows system installation, with an initially disabled Public
+# firewall. Keep the SSH session independent of all application rule changes.
+param([Parameter(Mandatory)][string]$Installation, [Parameter(Mandatory)][string]$TestMachine,
+      [Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$Server,
+      [Parameter(Mandatory)][int]$Management, [Parameter(Mandatory)][guid]$RuleId)
+$ErrorActionPreference='Stop'
+$ProgressPreference='SilentlyContinue'
+$state=Get-Content "$env:ProgramData\RelaxKonOS\install-state.json" -Raw | ConvertFrom-Json
+$ssh=$env:SSH_CONNECTION.Split(' ')
+if ($env:COMPUTERNAME -ine $TestMachine -or !$state.installed -or $state.mode -cne 'windowsSystem' -or
+    $state.installationId -cne $Installation -or $state.listenUrl -cne "https://0.0.0.0:$Management" -or
+    $Source -cne $ssh[0] -or $Server -cne $ssh[2] -or $ssh[3] -ne '22' -or
+    [ipaddress]::Parse($Source).ToString() -cne $Source -or [ipaddress]::Parse($Server).ToString() -cne $Server -or
+    !(Get-NetConnectionProfile) -or (Get-NetConnectionProfile | Where-Object NetworkCategory -ne Public) -or
+    (Get-NetFirewallProfile -Name Public).Enabled -ne 'False' -or
+    (Get-NetFirewallProfile -Name Public -PolicyStore ActiveStore).Enabled -ne 'False') { throw 'Fixture mismatch' }
+$exe=Join-Path $state.installRoot "versions\$($state.version)\privileged-helper\RelaxKonOS.PrivilegedHelper.exe"
+if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Missing Helper' }
+$key=$RuleId.ToString('N')
+$native="RelaxKonOS-Rule-$key"
+$task="RKGuardTest-$key"
+$ports=48581,48582,48585
+$control=22,48581,$Management
+$names=@($control | ForEach-Object {"$task-$_"})
+if ((Get-NetTCPConnection -State Listen -LocalPort $ports -ErrorAction SilentlyContinue) -or
+    (Get-NetFirewallRule -Name ($names + $native) -ErrorAction SilentlyContinue) -or
+    (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue)) { throw 'Fixture already exists' }
+$listeners=@()
+$created=@()
+$armed=$false
+$keep=$false
+$guard=$null
+$nativeStore=[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules')
+function Read-Target {
+    $value=$nativeStore.GetValue($native)
+    if ($null -eq $value) { return 'absent' }
+    foreach($action in 'Allow','Block'){
+        if ($value -ceq "v2.33|Action=$action|Active=TRUE|Dir=In|Protocol=6|LPort=48585|RA4=$Source|Name=RelaxKonOS TCP 48585|") {
+            if ($action -eq 'Allow') { return 'allow' }
+            return 'deny'
+        }
+    }
+    throw 'Unexpected rule content'
+}
+function Stop-FixtureGuard {
+    if ($script:guard) {
+        if (!$script:guard.HasExited) { $script:guard.Kill() }
+        if (!$script:guard.WaitForExit(5000)) { throw 'Guard did not exit' }
+        $script:guard.Dispose()
+        $script:guard=$null
+    }
+}
+if ((Read-Target) -ne 'absent') { throw 'Rule exists' }
+try {
+    foreach($port in $ports) {
+        $listener=[Net.Sockets.TcpListener]::new([ipaddress]::Parse($Server),$port)
+        $listener.ExclusiveAddressUse=$true
+        $listener.Start(256)
+        $listeners+=$listener
+    }
+    # Restore the pre-test profile even if the driver loses SSH. The only
+    # identifiers in the task are the random names owned by this fixture.
+    $restore="Set-NetFirewallProfile -Name Public -Enabled False;Remove-NetFirewallRule -Name '$task-*' -ErrorAction SilentlyContinue"
+    $action=New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -Command $restore"
+    $trigger=New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(12)
+    Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger -User SYSTEM -RunLevel Highest | Out-Null
+    $armed=$true
+    foreach($port in $control) {
+        $name="$task-$port"
+        New-NetFirewallRule -Name $name -DisplayName $name -Action Allow -Direction Inbound -Protocol TCP -Profile Public -LocalPort $port -RemoteAddress $Source | Out-Null
+        $created+=$name
+    }
+    Set-NetFirewallProfile -Name Public -Enabled True
+    if ((Get-NetFirewallProfile -Name Public -PolicyStore ActiveStore).Enabled -ne 'True') { throw 'Public inactive' }
+    [Console]::WriteLine('PROFILE ready')
+    while ($line=[Console]::ReadLine()) {
+        foreach($listener in $listeners) { while ($listener.Pending()) { $listener.AcceptTcpClient().Dispose() } }
+        if ($line -ceq 'retain-deny' -and !$guard -and (Read-Target) -ceq 'deny') { $keep=$true; break }
+        if ($line -ceq 'done') { break }
+        if ($line -ceq 'stop') { Stop-FixtureGuard; [Console]::WriteLine('STOPPED'); continue }
+        if ($line -ceq 'observe') { [Console]::WriteLine("OBSERVED $(Read-Target)"); continue }
+        if ($line -cmatch '^start (absent|allow|deny) (absent|allow|deny)$' -and !$guard) {
+            $start=[Diagnostics.ProcessStartInfo]::new()
+            $start.FileName=$exe
+            $start.UseShellExecute=$false
+            $start.RedirectStandardInput=$true
+            $start.Arguments="--windows-firewall-guard $key $Source $Server 48581 48582 $Management 48585 $($Matches[1]) $($Matches[2])"
+            $guard=[Diagnostics.Process]::Start($start)
+            Start-Sleep -Milliseconds 900
+            if ($guard.HasExited) { throw 'Failed to start guard' }
+            [Console]::WriteLine('GUARD ready')
+            continue
+        }
+        if ($line.StartsWith('[') -and $guard -and $line.Length -lt 512) { $guard.StandardInput.WriteLine($line); continue }
+        throw 'Unexpected fixture operation'
+    }
+} finally {
+    Stop-FixtureGuard
+    foreach ($listener in $listeners) { $listener.Stop() }
+    if ($armed) {
+        Set-NetFirewallProfile -Name Public -Enabled False
+        if ((Get-NetFirewallProfile -Name Public -PolicyStore ActiveStore).Enabled -ne 'False') { throw 'Profile not restored' }
+        foreach($name in $created){Remove-NetFirewallRule -Name $name -Confirm:$false}
+        Unregister-ScheduledTask -TaskName $task -Confirm:$false
+        if (!$keep -and (Read-Target) -ne 'absent') { Remove-NetFirewallRule -Name $native -Confirm:$false }
+        $expected=if ($keep) { 'deny' } else { 'absent' }
+        if ((Read-Target) -ne $expected -or (Get-NetFirewallRule -Name $names -ErrorAction SilentlyContinue)) {throw 'Cleanup failed'}
+        if ($keep) { [Console]::WriteLine('PASS restored Public status, retained only selected deny') }
+        else { [Console]::WriteLine('PASS restored Public status, removed fixture rules and task') }
+    }
+    $nativeStore.Dispose()
+}
