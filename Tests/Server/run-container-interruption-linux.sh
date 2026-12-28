@@ -37,16 +37,18 @@ if [[ ${3:-} == --private-deployment-@(alerts|volumes|secrets|sites|detach|tls) 
     if [[ $3 == --private-deployment-secrets ]]; then
         cp "$(dirname "$0")/deployment-secret-live.py" "$work/opt/"
     fi
-    if [[ $3 == --private-deployment-@(sites|detach|tls) ]]; then
-        [[ -x /usr/sbin/nginx ]]
-        if [[ $3 == --private-deployment-detach ]]; then touch "$work/opt/site-removal-only"; fi
-        if [[ $3 == --private-deployment-tls ]]; then touch "$work/opt/deployment-tls"; fi
-        # Website publication verifies the exact Helper command through sudo in the private root.
+    if [[ $3 == --private-deployment-@(secrets|sites|detach|tls) ]]; then
+        # Certificate issuance and website publication verify the exact Helper through sudo.
         mkdir -p "$work/etc/alternatives"
         if test -L /usr/bin/sudo; then ln -s "$(readlink -f /usr/bin/sudo)" "$work/etc/alternatives/sudo"; fi
         printf 'rktest ALL=(root) /opt/privileged-helper/RelaxKonOS.PrivilegedHelper\n' >"$work/etc/sudoers"
         chmod 0440 "$work/etc/sudoers"
         cp "$work/etc/pam.d/relaxkonos" "$work/etc/pam.d/sudo"
+    fi
+    if [[ $3 == --private-deployment-@(sites|detach|tls) ]]; then
+        [[ -x /usr/sbin/nginx ]]
+        if [[ $3 == --private-deployment-detach ]]; then touch "$work/opt/site-removal-only"; fi
+        if [[ $3 == --private-deployment-tls ]]; then touch "$work/opt/deployment-tls"; fi
         cp "$(dirname "$0")/deployment-site-live.py" "$work/opt/"
         mkdir -p "$work/etc/systemd/system"
         cat >"$work/etc/systemd/system/nginx.service" <<'UNIT'

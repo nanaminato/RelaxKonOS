@@ -22,7 +22,7 @@ def configure(env):
 
 
 def verify_purge(api, launch, purge_status, data, env):
-    """Check the real purge command with Core stopped. Only the private deployment ledger moves."""
+    """Check the real purge command with Core stopped. Use only the disposable private data tree."""
     import sqlite3
     assert data.resolve() == Path('/opt/server/data')
     assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
@@ -74,6 +74,77 @@ def verify_purge(api, launch, purge_status, data, env):
     assert purge_status() == 0
     del env['Modules__ApplicationDeployments__Enabled']
     print('PASS offline purge gate 66/0/66/66/0, retained ledger unchanged, symlink refused', flush=True)
+    verify_certificate_purge(api, launch, purge_status, data, env)
+
+
+def verify_certificate_purge(api, launch, purge_status, data, env):
+    """Keep the material while replacing the private Core directory and retiring the certificate module."""
+    import hashlib
+    import sqlite3
+    assert data.resolve() == Path('/opt/server/data')
+    assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
+    old = env['Certificate__StorageRoot']
+    managed = data/'custom-material'
+    env.update(Modules__Certificates__Enabled='true', Certificate__StorageRoot=str(managed))
+    process = launch()
+    try:
+        order = api('certificates/self-signed', dict(domains=['retained.test'], validityDays=1),
+                    expected=202, key=uuid.uuid4().hex)
+        until = time.monotonic()+20
+        while (receipt := api('certificates/operations/'+order['operationId']))['state'].lower() in ('queued', 'running'):
+            assert time.monotonic() < until
+            time.sleep(.1)
+        assert receipt['state'].lower() == 'succeeded', receipt.get('problemCode')
+    finally:
+        process.terminate()
+        process.wait(timeout=25)
+    identifier = str(uuid.UUID(receipt['certificateId']))
+    leaf = managed/identifier
+    assert (leaf/'current.json').is_file() and (leaf/'nginx-private.key').stat().st_size > 0
+
+    def snapshot():
+        return {p.relative_to(managed): (p.stat().st_ino, hashlib.sha256(p.read_bytes()).digest())
+                for p in managed.rglob('*') if p.is_file()}
+
+    before = snapshot()
+    held = Path('/opt/isolated-material')
+    managed.rename(held)
+    data.rename('/opt/isolated-certificate-catalog')
+    data.mkdir(mode=0o700)
+    os.chown(data, 1101, 1101)
+    held.rename(managed)
+    env['Modules__Certificates__Enabled'] = 'false'
+    for location in (str(managed), old):
+        env['Certificate__StorageRoot'] = location
+        process = launch()
+        try:
+            api('certificates', expected=404)
+        finally:
+            process.terminate()
+            process.wait(timeout=25)
+    with sqlite3.connect(data/'relaxkonos.db') as db:
+        assert db.execute('SELECT MAX(version) FROM relaxkonos_host_schema_migrations').fetchone() == (42,)
+        for table in ('certificate_records', 'certificate_deployment_records', 'acme_account_records'):
+            assert db.execute('SELECT COUNT(*) FROM '+table).fetchone() == (0,)
+        assert db.execute('SELECT relative_path FROM certificate_material_roots ORDER BY relative_path').fetchall() == [
+            ('data/certificates',), ('data/custom-material',)]
+    db.close()
+    print('PASS issued managed leaf', identifier, 'schema 42, empty certificate metadata, retired root registered with module off',
+          flush=True)
+    assert purge_status() == 66
+    managed.rename(held)
+    assert purge_status() == 0
+    managed.symlink_to(held, target_is_directory=True)
+    assert purge_status() == 66
+    managed.unlink()
+    held.rename(managed)
+    assert purge_status() == 66
+    assert snapshot() == before
+    managed.rename(held)
+    assert purge_status() == 0
+    del env['Modules__Certificates__Enabled']
+    print('PASS offline certificate purge gate 66/0/66/66/0, linked directory refused, all', len(before),
+          'files unchanged', flush=True)
 
 
 def verify(api, docker, restart, data, repository, calls, env, handoff):
