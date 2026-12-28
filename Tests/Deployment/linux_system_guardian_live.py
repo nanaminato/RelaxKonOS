@@ -82,8 +82,12 @@ def remove(*options, expect=0):
     if "--remove-data" in options:
         expected.append(("CleanPlatformData","platform.data"))
     assert receipt["succeeded"] and not receipt["failed"] and not receipt["notExecuted"]
+    resumed = "--resume-plan" in options
+    if resumed:
+        assert plan == options[options.index("--resume-plan") + 1]
     assert [(s["stage"], s["targetId"], s["status"]) for s in receipt["completed"]] == [
-        (stage,target,"Completed") for stage,target in expected]
+        (stage,target,"SkippedAlreadyCompleted" if resumed and stage == "ProcessExplicitComponents" else "Completed")
+        for stage,target in expected]
     print("PASS system uninstall", plan, "steps", len(expected), "keep", "--keep-guardian" in options,
           "purge", "--remove-data" in options)
 
@@ -418,6 +422,39 @@ if Path('/opt/test-component-uninstall').is_file():
             assert audit.read_bytes() == (data/'server/deployment/component-cleanup.json').read_bytes()
             assert install() == identity
             print('PASS retained nested receipts and reinstalled with same identity')
+    journal = audit.with_name('uninstall.json')
+    assert json.loads(journal.read_bytes())['receipt']['succeeded']
+    assert (journal.stat().st_mode & 0o777) == 0o600 and journal.stat().st_uid == 0
+    identity = install()
+    audit.rename(audit.with_name('first-batch.json'))
+    audit.mkdir()
+    options = ('--remove-data', '--remove-components', 'mihomo')
+    first = remove(*options, expect=70)
+    failure, = [json.loads(row.removeprefix('uninstall-execution ')) for row in first.splitlines()
+                if row.startswith('uninstall-execution ')]
+    assert failure['failed'][0]['stage'] == 'VerifyComponentReceipts'
+    assert failure['completed'][3]['stage'] == 'ProcessExplicitComponents'
+    assert [r['targetId'] for r in failure['notExecuted']] == ['executor.guardian', 'platform.binaries', 'platform.data']
+    assert program.exists() and data.exists() and pid('privileged-helper')
+    stored = journal.read_bytes()
+    assert json.loads(stored)['receipt'] == failure
+    local = data/'server/deployment/component-cleanup.json'
+    proof = local.read_bytes()
+    assert json.loads(proof)['Succeeded'] and not pending.exists()
+    retry = ('--resume-plan', failure['planId'])
+    audit.rmdir()
+    remove('--remove-components', 'mihomo', *retry, expect=66)
+    local.write_bytes(proof + b' ')
+    remove(*options, *retry, expect=66)
+    assert journal.read_bytes() == stored and local.read_bytes() == proof + b' ' and not audit.exists()
+    local.write_bytes(proof)
+    print('PASS failed archive preserved platform, changed selection and altered local receipt refused')
+    remove(*options, *retry)
+    final = json.loads(journal.read_bytes())
+    assert final['state'] == 'finished' and final['receipt']['succeeded']
+    assert final['receipt']['planId'] == failure['planId'] and audit.read_bytes() == proof
+    assert not program.exists() and not data.exists()
+    print('PASS same plan and original component operation verified in another process without redispatch')
     print('PASS LinuxSystem staged component uninstall and cleanup')
     raise SystemExit(0)
 if Path('/opt/test-guardian-watch').is_file():
