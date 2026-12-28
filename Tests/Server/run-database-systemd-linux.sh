@@ -6,6 +6,11 @@
 # noble{,-updates,-security} main + universe APT lists and the dependencies of
 # the three pinned Oracle core packages installed. Put those .debs in ../mysql/ (relative to base).
 set -euo pipefail
+# --mysql-init-recover adds a temporary permission failure, restart and repair.
+# --mysql-init-interrupt terminates the fixture Helper during a real initialization.
+# --mysql-init-denied requires a host that independently blocks mysqld initialization.
+mysql_test=
+expected='PASS systemd database acceptance'
 modules=
 system_install=false
 personal=false
@@ -13,7 +18,10 @@ database_test=database-systemd-live.py
 if [[ ${1:-} == --personal ]]; then
     personal=true
     shift
-elif [[ ${1:-} == --mysql-maintenance ]]; then
+elif [[ ${1:-} == --mysql-maintenance || ${1:-} == --mysql-init-recover || ${1:-} == --mysql-init-denied || ${1:-} == --mysql-init-interrupt ]]; then
+    if [[ $1 == --mysql-init-* ]]; then mysql_test=${1#--mysql-init-}; fi
+    if [[ $mysql_test == interrupt ]]; then expected='PASS systemd database initialization uncertain'; fi
+    if [[ $mysql_test == denied ]]; then expected='PASS systemd database initialization refusal'; fi
     database_test=mysql-maintenance-live.py
     shift
 elif [[ ${1:-} == --maintenance ]]; then
@@ -58,6 +66,7 @@ printf 'auth required pam_unix.so\naccount required pam_unix.so\n' >"$root/etc/p
 cp "$(dirname "$0")/squid-systemd-live.py" "$root/opt/"
 cp "$(dirname "$0")/$database_test" "$root/opt/database-systemd-live.py"
 if [[ $database_test == mysql-maintenance-live.py ]]; then
+    if [[ -n $mysql_test ]]; then echo "$mysql_test" >"$root/opt/mysql-initialization-test"; fi
     cache="$(dirname "$base")/mysql"
     [[ -d $cache && ! -L $cache ]]
     mkdir -m 700 "$root/opt/archives"
@@ -121,7 +130,7 @@ timeout -k 10 360 "$nspawn" --quiet --settings=no --machine="rk-database-$RANDOM
         exit 1
     }
 if [[ -e $root/opt/result ]]; then cat "$root/opt/result"; fi
-if ! grep -qx 'PASS systemd database acceptance' "$root/opt/result"; then
+if ! grep -qx "$expected" "$root/opt/result"; then
     tail -20 "$root/opt/verify.log"
     exit 1
 fi
