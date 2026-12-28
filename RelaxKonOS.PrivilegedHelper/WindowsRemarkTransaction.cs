@@ -9,10 +9,10 @@ internal sealed record WindowsShareSnapshot(WindowsShareRow Row, uint Flags, str
 internal sealed record WindowsRemarkPlan(string Name, string Before, string After, string Desired,
     string Policy, uint Flags, string Proof);
 
-// The setter accepts only a name and a remark. There is no path, ACL, create or delete callback.
+// The setter verifies the observed target and may only update its remark.
 // The Server independently checks directory evidence under the requesting user's identity.
 [SupportedOSPlatform("windows")]
-internal sealed class WindowsRemarkTransaction(Func<string, WindowsShareSnapshot?> observe, Func<string, string, bool> set)
+internal sealed class WindowsRemarkTransaction(Func<string, WindowsShareSnapshot?> observe, Func<WindowsShareRow, string, bool> set)
 {
     internal WindowsRemarkPlan? Prepare(SmbWindowsRemarkQuery query)
     {
@@ -54,14 +54,15 @@ internal sealed class WindowsRemarkTransaction(Func<string, WindowsShareSnapshot
         var acknowledged = false;
         try
         {
-            if (!set(plan.Name, plan.Desired)) return RemarkOutcome.Unknown;
+            if (!set(current.Row, plan.Desired)) return RemarkOutcome.Unknown;
             acknowledged = true;
             var readback = observe(plan.Name);
             if (!Matches(readback, plan, plan.After)) return RemarkOutcome.ReconciliationRequired;
             if (readback!.Healthy) return RemarkOutcome.Committed;
 
             // Only undo our own exact write. Changed native evidence always stops compensation.
-            if (!Matches(observe(plan.Name), plan, plan.After) || !set(plan.Name, prior))
+            var confirm = observe(plan.Name);
+            if (!Matches(confirm, plan, plan.After) || !set(confirm!.Row, prior))
                 return RemarkOutcome.ReconciliationRequired;
             var restored = observe(plan.Name);
             return Matches(restored, plan, plan.Before) && restored!.Healthy

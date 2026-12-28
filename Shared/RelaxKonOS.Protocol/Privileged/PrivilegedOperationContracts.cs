@@ -338,17 +338,19 @@ public sealed record SmbWindowsServerSecuritySnapshot(string SnapshotHash, bool 
 public enum SmbDaclState { Unreadable, Absent, Empty, Present }
 public sealed record SmbWindowsItem(FileServices.FileShareDto Share, SmbDaclState Dacl,
     string? DescriptorHash, bool HasDeny, bool HasInherited, [property: JsonRequired] uint MaxUses,
-    [property: JsonRequired] uint NativePermissions, [property: JsonRequired] bool PermissionProjectionLossless)
+    [property: JsonRequired] uint NativePermissions, [property: JsonRequired] bool PermissionProjectionLossless,
+    [property: JsonRequired] string? DirectoryIdentity)
 {
     // Includes the whole self-relative descriptor via its digest, not an allow-only projection.
     // CurrentUses varies with clients connecting and is deliberately excluded.
     public string? Fingerprint()
     {
         if (Dacl == SmbDaclState.Unreadable || !Enum.IsDefined(Dacl) ||
+            DirectoryIdentity is not { Length: 64 } || !DirectoryIdentity.All(Uri.IsHexDigit) ||
             DescriptorHash is not { Length: 64 } || !DescriptorHash.All(Uri.IsHexDigit)) return null;
         var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new object?[]
         {
-            "windows-smb-502", Share.Name, Share.Path, Share.Description, Share.ReadOnly, Share.Enabled,
+            "windows-smb-502-directory", Share.Name, Share.Path, DirectoryIdentity, Share.Description, Share.ReadOnly, Share.Enabled,
             Share.GuestAllowed, MaxUses, NativePermissions, Dacl, DescriptorHash, HasDeny, HasInherited
         });
         return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));

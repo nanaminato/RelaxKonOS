@@ -376,7 +376,7 @@ public static partial class FileServiceChecks
         public bool Lossless = true;
         private SmbWindowsItem Describe(FileShareDto x) => new(x,
             DescriptorHash == null ? SmbDaclState.Unreadable : SmbDaclState.Present,
-            DescriptorHash, false, false, uint.MaxValue, 0, DescriptorHash != null && Lossless);
+            DescriptorHash, false, false, uint.MaxValue, 0, DescriptorHash != null && Lossless, CreationDirectory);
         public Task<SmbWindowsInventory> ObserveSharesAsync(CancellationToken ct) =>
             Task.FromResult(new SmbWindowsInventory(Complete, Shares.Select(Describe).ToArray()));
         public Task<SmbWindowsCreationEvidence?> PreviewCreationAsync(FileShareDto share, CancellationToken ct) =>

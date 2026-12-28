@@ -23,7 +23,7 @@ internal sealed record WindowsShareCreationPlan(byte[] Descriptor, SmbWindowsCre
                 !WindowsSharePermissionPlan.CanonicalSid(grant.Principal) || !resolves(grant.Principal)) return null;
         }
         var descriptor = WindowsSmbShareSecurity.CreateDescriptor(request.Permissions, request.ReadOnly, request.GuestAllowed);
-        var candidate = WindowsSmbInventory.Describe(new(request.Name, request.Path, 0, request.Description, descriptor));
+        var candidate = WindowsSmbInventory.Describe(new(request.Name, request.Path, 0, request.Description, descriptor, directoryIdentity));
         if (candidate.Fingerprint() is not { } fingerprint) return null;
         var proof = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {

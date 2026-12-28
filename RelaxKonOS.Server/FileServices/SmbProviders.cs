@@ -83,6 +83,8 @@ public sealed class WindowsSmbFileServiceProvider(IWindowsSmbPlatformAdapter pla
         if (!inventory.Complete) issues.Add(new(native, "enumeration_incomplete", true));
         if (inventory.Items.Any(x => x.Dacl == SmbDaclState.Unreadable))
             issues.Add(new(native, "descriptor_unreadable", true));
+        if (inventory.Items.Any(x => x.DirectoryIdentity == null))
+            issues.Add(new(native, "directory_identity_unavailable", true));
         IReadOnlyDictionary<string, WindowsSmbOwnershipRecord>? owned = null;
         try { owned = await ledger.ListAsync(ct); }
         catch (Exception e) when (e is FileServiceReadException or InvalidDataException or Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException

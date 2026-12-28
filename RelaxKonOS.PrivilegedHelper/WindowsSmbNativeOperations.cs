@@ -113,6 +113,8 @@ internal static class WindowsSmbNativeOperations
         // every non-ACL field comes from the just-verified row, never from the client.
         if (source.Type != 0 || source.Name == null || source.Path == null || IsDefaultShare(source.Name))
             return false;
+        using var directory = ShareDirectorySecurity.PinForPublication(source.Path);
+        if (!SameTarget(source, directory)) return false;
         var pinned = GCHandle.Alloc(descriptor, GCHandleType.Pinned);
         try
         {
@@ -126,10 +128,20 @@ internal static class WindowsSmbNativeOperations
     [DllImport("Netapi32.dll", EntryPoint = "NetShareSetInfo", ExactSpelling = true, CharSet = CharSet.Unicode)]
     private static extern int SetSharePermissions(string? server, string name, int level, ref ShareInfo502 value, out uint error);
 
-    private static bool SetRemark(string name, string remark)
+    // Pin the reviewed directory through the setter, including compensation.
+    // Identical share definitions on the same directory still cannot prove creation continuity.
+    private static bool SameTarget(WindowsShareRow source, ShareDirectorySecurity.WindowsDirectory directory) =>
+        directory.Identity == source.DirectoryIdentity && source.Name is { } name &&
+        Fingerprint(source) is { } revision && GetShare(name) is { } current && Fingerprint(current) == revision;
+
+    private static bool SetRemark(WindowsShareRow source, string remark)
     {
+        if (source.Type != 0 || source.Name == null || source.Path == null || IsDefaultShare(source.Name))
+            return false;
+        using var directory = ShareDirectorySecurity.PinForPublication(source.Path);
+        if (!SameTarget(source, directory)) return false;
         var value = new ShareInfo1004 { Remark = remark };
-        return SetShareRemark(null, name, 1004, ref value, out _) == 0;
+        return SetShareRemark(null, source.Name, 1004, ref value, out _) == 0;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -216,7 +228,20 @@ internal static class WindowsSmbNativeOperations
                 Marshal.Copy(info.SecurityDescriptor, bytes, 0, length);
             }
         }
-        return new(info.Name, info.Path, info.Type, info.Remark, bytes, info.MaxUses, info.Permissions);
+        string? identity = null;
+        if (info.Type == 0 && !IsDefaultShare(info.Name) && !string.IsNullOrWhiteSpace(info.Path))
+        {
+            try
+            {
+                using var directory = ShareDirectorySecurity.PinForPublication(info.Path);
+                identity = directory.Identity;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                // Preserve the native row for observation, without a writable revision.
+            }
+        }
+        return new(info.Name, info.Path, info.Type, info.Remark, bytes, identity, info.MaxUses, info.Permissions);
     }
     private static PrivilegedOperationResult CreateShare(PrivilegedOperationRequest envelope)
     {
@@ -236,7 +261,7 @@ internal static class WindowsSmbNativeOperations
             if (!security.Success || DecodeSecuritySnapshot(security) is not { } policy ||
                 !IsLanmanServerRunning() || !IsTcpPortListening())
                 return Fail(PrivilegedProblemCode.Conflict, "Windows SMB service evidence unavailable.");
-            using var directory = ShareDirectorySecurity.PinForCreation(request.Path);
+            using var directory = ShareDirectorySecurity.PinForPublication(request.Path);
             var plan = WindowsShareCreationPlan.Prepare(request, policy.SnapshotHash, directory.Identity, ResolvesSid);
             if (plan == null || !preview && plan.Evidence != envelope.SmbCreationEvidence)
                 return Fail(PrivilegedProblemCode.Conflict, "Windows SMB creation evidence changed.");
@@ -298,7 +323,7 @@ internal static class WindowsSmbNativeOperations
             if (info.Type != 0 || IsDefaultShare(info.Name) || info.Name != name || string.IsNullOrWhiteSpace(info.Path))
                 throw new ArgumentException("Unsupported Windows share.");
             var row = CopyRow(info);
-            if (Fingerprint(row) is null) throw new ArgumentException("Unreadable Windows share descriptor.");
+            if (Fingerprint(row) is null) throw new ArgumentException("Unverified Windows share or directory.");
             return row;
         }
         finally { if (value != IntPtr.Zero) NetApiBufferFree(value); }

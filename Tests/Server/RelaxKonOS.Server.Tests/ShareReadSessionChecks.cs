@@ -28,7 +28,7 @@ internal static class ShareReadSessionChecks
             if (OperatingSystem.IsWindows())
             {
                 var moved = Path.Combine(root.FullName, "moved");
-                using (var pinned = ShareDirectorySecurity.PinForCreation(first.FullName))
+                using (var pinned = ShareDirectorySecurity.PinForPublication(first.FullName))
                 {
                     TestAssert.Assert(pinned.Identity == original.Identity, "Creation pinned a different directory.");
                     try { Directory.Move(first.FullName, moved); }

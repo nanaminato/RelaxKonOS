@@ -174,6 +174,7 @@ public sealed class WindowsSmbPlatformAdapter(IPrivilegedSmbOperations helper) :
                 item?.Share is { Permissions: not null } share && !string.IsNullOrWhiteSpace(share.Name)
                 && share.Name == share.Id && !share.Name.EndsWith('$') && names.Add(share.Name)
                 && !string.IsNullOrWhiteSpace(share.Path) && Enum.IsDefined(item.Dacl)
+                && (item.DirectoryIdentity == null || item.DirectoryIdentity is { Length: 64 } identity && identity.All(Uri.IsHexDigit))
                 && (!item.PermissionProjectionLossless || item is { Dacl: SmbDaclState.Present, HasDeny: false, HasInherited: false }
                     && !share.GuestAllowed && share.Permissions.Count is > 0 and <= 128
                     && share.Permissions.All(p => p is not null && !string.IsNullOrEmpty(p.Principal) && Enum.IsDefined(p.Access))

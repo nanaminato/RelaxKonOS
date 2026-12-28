@@ -9,7 +9,7 @@ using System.Text.Json;
 
 namespace RelaxKonOS.PrivilegedHelper;
 
-// Only the impersonated user (or dropped Unix process) may read ACLs. Creation pins metadata only.
+// Only the impersonated user (or dropped Unix process) may read ACLs. Native publication pins metadata only.
 internal static class ShareDirectorySecurity
 {
     internal static DirectorySecurityEvidence Read(string path)
@@ -33,7 +33,7 @@ internal static class ShareDirectorySecurity
     [SupportedOSPlatform("windows")]
     private static DirectorySecurityEvidence Windows(string path)
     {
-        using var pinned = PinWindows(path, forCreation: false);
+        using var pinned = PinWindows(path, forPublication: false);
         var handle = pinned.Leaf;
         var identity = pinned.Identity;
         var result = GetSecurityInfo(handle, 1, 7, out _, out _, out _, IntPtr.Zero, out var descriptor);
@@ -66,10 +66,10 @@ internal static class ShareDirectorySecurity
     }
 
     [SupportedOSPlatform("windows")]
-    internal static WindowsDirectory PinForCreation(string path) => PinWindows(path, forCreation: true);
+    internal static WindowsDirectory PinForPublication(string path) => PinWindows(path, forPublication: true);
 
     [SupportedOSPlatform("windows")]
-    private static WindowsDirectory PinWindows(string path, bool forCreation)
+    private static WindowsDirectory PinWindows(string path, bool forPublication)
     {
         ValidatePath(path);
         if (Path.GetPathRoot(path) is not { Length: 3 } root || !char.IsAsciiLetter(path[0])
@@ -87,7 +87,7 @@ internal static class ShareDirectorySecurity
             {
                 if (index > 0) current = Path.Combine(current, parts[index - 1]);
                 // READ_ATTRIBUTES plus TRAVERSE for publication, READ_CONTROL only for user ACL evidence.
-                var leafAccess = forCreation ? 0xA0u : 0x20080u;
+                var leafAccess = forPublication ? 0xA0u : 0x20080u;
                 var handle = CreateFileW(@"\\?\" + current, index == parts.Length ? leafAccess : 0x80u,
                     3, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
                 handles.Add(handle);

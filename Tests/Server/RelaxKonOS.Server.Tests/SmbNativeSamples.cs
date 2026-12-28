@@ -384,9 +384,9 @@ internal static class SmbNativeSamples
         var current = baseline;
         var writes = new List<string>();
         var transaction = new WindowsRemarkTransaction(_ => current, Write);
-        bool Write(string name, string value)
+        bool Write(WindowsShareRow row, string value)
         {
-            TestAssert.Assert(name == original.Name, "Unexpected share target.");
+            TestAssert.Assert(row.Name == original.Name && row.DirectoryIdentity == original.DirectoryIdentity, "Unexpected share target.");
             writes.Add(value);
             current = current with { Row = current.Row with { Remark = value } };
             return true;
@@ -409,6 +409,8 @@ internal static class SmbNativeSamples
             baseline with { SecurityPolicy = new string('B', 64) },
             baseline with { Row = original with { Path = @"D:\other" } },
             baseline with { Row = original with { Descriptor = reordered } },
+            baseline with { Row = original with { DirectoryIdentity = new string('E', 64) } },
+            baseline with { Row = original with { DirectoryIdentity = null } },
             baseline with { Row = original with { Remark = "" } }
         })
         {
@@ -492,6 +494,8 @@ internal static class SmbNativeSamples
         unresolved = true;
         TestAssert.Assert(Run() == PermissionOutcome.Conflict && writes == 0, "Unresolved SID reached publication.");
         unresolved = false;
+        alter = (n, state) => n == 2 ? state with { Row = state.Row with { DirectoryIdentity = new string('F', 64) } } : state;
+        TestAssert.Assert(Run() == PermissionOutcome.Conflict && writes == 0, "A replaced directory received the original ACL.");
         alter = (_, state) => state with { Flags = 8 };
         TestAssert.Assert(Run() == PermissionOutcome.Conflict && writes == 0, "Share flags were not bound to the proof.");
         alter = (n, state) => n == 2 ? state with { SecurityPolicy = new string('B', 64) } : state;
@@ -515,7 +519,7 @@ internal static class SmbNativeSamples
     {
         var pages = WindowsPages();
         WindowsShareRow[] Rows(int page) => pages[page].Select(x =>
-            new WindowsShareRow(x.Name, x.Path, x.Type, x.Remark, x.Descriptor)).ToArray();
+            new WindowsShareRow(x.Name, x.Path, x.Type, x.Remark, x.Descriptor, new string('D', 64))).ToArray();
         var inventory = WindowsSmbInventory.Read(cursor => new(cursor < 2 ? 234 : 0, cursor + 1, Rows(cursor)));
         TestAssert.Assert(inventory.Complete && inventory.Items.Select(x => x.Share.Name)
             .SequenceEqual(["External", "Owned", "Complex", "AbsentAcl", "EmptyAcl"]) &&
@@ -526,6 +530,10 @@ internal static class SmbNativeSamples
             inventory.Items.Skip(2).All(item => !item.PermissionProjectionLossless),
             "Only representable permissions can be offered for editing.");
         var canonical = Rows(0)[1];
+        var unreadable = WindowsSmbInventory.Describe(canonical with { DirectoryIdentity = null });
+        TestAssert.Assert(unreadable.Fingerprint() == null && unreadable.Share.Name == canonical.Name &&
+            (unreadable with { DirectoryIdentity = "invalid" }).Fingerprint() == null,
+            "A missing physical identity hid a share or allowed a revision.");
         CheckPermissionTransaction(canonical);
         var creation = new SmbManagedShareRequest("New", "New", canonical.Path!, "example", true, true, false,
             [new("S-1-5-32-544", "Read")]);
@@ -536,7 +544,8 @@ internal static class SmbNativeSamples
         TestAssert.Assert(candidate.Evidence.IsValid() && candidate.Evidence.DirectoryIdentity == directoryIdentity &&
             WindowsShareCreationPlan.Prepare(creation, policy, new string('E', 64), _ => true)!.Evidence.Proof != candidate.Evidence.Proof &&
             WindowsShareCreationPlan.Prepare(creation, policy, "", _ => true) == null && candidate.Evidence.Fingerprint ==
-            WindowsSmbInventory.Describe(new("New", canonical.Path, 0, "example", candidate.Descriptor)).Fingerprint() &&
+            WindowsSmbInventory.Describe(new("New", canonical.Path, 0, "example", candidate.Descriptor, directoryIdentity)).Fingerprint() &&
+            WindowsShareCreationPlan.Prepare(creation, policy, new string('E', 64), _ => true)!.Evidence.Fingerprint != candidate.Evidence.Fingerprint &&
             candidate.Evidence.Proof != changedPolicy.Evidence.Proof &&
             candidate.Evidence.Fingerprint == changedPolicy.Evidence.Fingerprint &&
             WindowsShareCreationPlan.Prepare(creation, policy, directoryIdentity, _ => false) == null &&

@@ -8,7 +8,7 @@ using RelaxKonOS.Protocol.Privileged;
 namespace RelaxKonOS.PrivilegedHelper;
 
 internal sealed record WindowsShareRow(string? Name, string? Path, uint Type, string? Remark, byte[]? Descriptor,
-    uint MaxUses = uint.MaxValue, uint NativePermissions = 0);
+    string? DirectoryIdentity, uint MaxUses = uint.MaxValue, uint NativePermissions = 0);
 internal sealed record WindowsSharePage(int Status, int Cursor, IReadOnlyList<WindowsShareRow> Rows);
 
 [SupportedOSPlatform("windows")]
@@ -95,6 +95,6 @@ internal static class WindowsSmbInventory
             row.Descriptor!.AsSpan().SequenceEqual(WindowsSmbShareSecurity.CreateDescriptor(
                 share.Permissions.Select(p => new SmbSharePermissionRequest(p.Principal, p.Access.ToString())).ToArray(),
                 share.ReadOnly, false));
-        return new(share, state, digest, denied, inherited, row.MaxUses, row.NativePermissions, lossless);
+        return new(share, state, digest, denied, inherited, row.MaxUses, row.NativePermissions, lossless, row.DirectoryIdentity);
     }
 }
