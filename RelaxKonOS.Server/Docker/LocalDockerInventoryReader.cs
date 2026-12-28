@@ -79,7 +79,32 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
         return snapshot;
     }
 
+    // An administrator may opt into this fixed read under the existing Core identity.
+    // No CLI, alternate endpoint, credentials, inventory or response leaves this method.
+    internal static async Task<bool?> ProbeLocalInfoAsync(CancellationToken ct)
+    {
+        const string local = "unix:///var/run/docker.sock";
+        var expected = DockerProcessStamp.RunningService();
+        if (expected == null) return null;
+        using var reader = Open(local, trackProcess: true, expected);
+        bool healthy;
+        try
+        {
+            using var document = await reader.GetAsync(local, "info", ct);
+            if (string.IsNullOrWhiteSpace(Text(document.RootElement, "ID"))) return null;
+            healthy = true;
+        }
+        catch (TimeoutException) when (reader.DaemonProcess == expected && !ct.IsCancellationRequested)
+        {
+            healthy = false;
+        }
+        return DockerProcessStamp.RunningService() == expected ? healthy : null;
+    }
+
     internal static LocalDockerInventoryReader Open(string endpoint, bool trackProcess = false)
+        => Open(endpoint, trackProcess, null);
+
+    private static LocalDockerInventoryReader Open(string endpoint, bool trackProcess, DockerProcessStamp? expected)
     {
         if (OperatingSystem.IsLinux() && endpoint == "unix:///var/run/docker.sock")
         {
@@ -89,8 +114,10 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
                 var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
                 try
                 {
+                    if (expected != null && DockerProcessStamp.RunningService() != expected) throw new IOException();
                     await socket.ConnectAsync(new UnixDomainSocketEndPoint("/var/run/docker.sock"), ct);
                     if (trackProcess) reader!.DaemonProcess = DockerProcessStamp.Capture(socket);
+                    if (expected != null && reader!.DaemonProcess != expected) throw new IOException();
                     return new NetworkStream(socket, ownsSocket: true);
                 }
                 catch { socket.Dispose(); throw; }

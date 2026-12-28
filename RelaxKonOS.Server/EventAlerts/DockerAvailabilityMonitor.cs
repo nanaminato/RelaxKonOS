@@ -1,22 +1,31 @@
 using RelaxKonOS.Protocol.Privileged;
+using RelaxKonOS.Server.Docker;
 using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.Server.Observability;
 
 namespace RelaxKonOS.Server.EventAlerts;
 
-/// <summary>Observe the installed local daemon without connecting to a socket that can start it.</summary>
+/// <summary>Sample systemd independently of any optional Engine API request.</summary>
 internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAlertsOptions options,
-    ObservabilityOptions instance, IPrivilegedOperationTransport transport, ILogger<DockerAvailabilityMonitor> logger)
+    ObservabilityOptions instance, IPrivilegedOperationTransport transport, ILogger<DockerAvailabilityMonitor> logger,
+    DockerApiHealth api)
     : BackgroundService
 {
     private int _consecutive;
     private DockerServiceSample? _previous;
     private DockerServiceSample? _reported;
     private int _backoff;
+    private Task _probe = Task.CompletedTask;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (!OperatingSystem.IsLinux() || !Guid.TryParse(instance.InstanceId, out var id) || id == Guid.Empty) return;
+        try { await MonitorAsync(id, stoppingToken); }
+        finally { await _probe; }
+    }
+
+    private async Task MonitorAsync(Guid id, CancellationToken stoppingToken)
+    {
         var warned = false;
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -26,6 +35,7 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
                 var installed = Directory.Exists("/run/systemd/system") && File.Exists("/usr/bin/dockerd");
                 var sample = installed ? await SampleAsync(stoppingToken) : null;
                 delay = await ObserveAsync(id, sample, stoppingToken);
+                _ = ScheduleProbe(sample, LocalDockerInventoryReader.ProbeLocalInfoAsync, SampleAsync, stoppingToken);
                 warned = false;
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
@@ -37,6 +47,32 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
                 warned = true;
             }
             await Task.Delay(delay, stoppingToken);
+        }
+    }
+
+    internal Task ScheduleProbe(DockerServiceSample? sample, Func<CancellationToken, Task<bool?>> read,
+        Func<CancellationToken, Task<DockerServiceSample?>> confirm, CancellationToken ct)
+    {
+        if (options.DockerApiProbeEnabled && _probe.IsCompleted && !ct.IsCancellationRequested &&
+            _consecutive == 2 && sample is { State: DockerServiceState.Running } && sample == _reported)
+            _probe = ProbeAsync(sample, read, confirm, ct);
+        return _probe;
+    }
+
+    private async Task ProbeAsync(DockerServiceSample sample, Func<CancellationToken, Task<bool?>> read,
+        Func<CancellationToken, Task<DockerServiceSample?>> confirm, CancellationToken ct)
+    {
+        try
+        {
+            var attempt = api.EngineInfo.Begin();
+            if (await read(ct) is not bool healthy || ct.IsCancellationRequested ||
+                await confirm(ct) != sample || ct.IsCancellationRequested) return;
+            await api.EngineInfo.ReportAsync(attempt, healthy);
+        }
+        catch (Exception)
+        {
+            // No socket access, request rejected, ambiguous identity or shutdown.
+            // None establishes health, timeout or recovery. Never log Engine data.
         }
     }
 

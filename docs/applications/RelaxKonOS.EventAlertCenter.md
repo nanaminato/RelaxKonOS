@@ -26,7 +26,7 @@
 
 ### 尚未实现或未验收
 
-- 操作台账被裁剪后的故障重建、证书临近过期扫描、Docker 进程仍可调度时的 Engine API 无响应和隧道断开恢复监测。
+- 操作台账被裁剪后的故障重建、证书临近过期扫描、Docker 引擎信息和资源清单以外的独立请求卡死和隧道断开恢复监测。
 - 受保护 Server 实际服务的停启故障演练。
 - 按目标领域的二次资源授权、Critical 独立权限角色以及跳转请求审计。
 - 详情抽屉、处理操作界面、SignalR 客户端订阅、壳状态徽章/toast、固定激活处理器和各领域深链。
@@ -114,7 +114,7 @@ Suppressed ── rule expires or is removed + signal remains ──> Open
 | `guardian.workload_failed` | Agent 记录启动失败、退出或重启预算耗尽 | Error / Critical | Agent 报告健康运行并达到稳定窗口 | 工作负载与日志 |
 | `guardian.server_restart_failed` | Guardian 对受保护 Server 重启未成功 | Critical | Server 重新就绪 | Guardian 与 Server 诊断 |
 | `docker.engine_unavailable` | Engine 状态从可用转为不可用，或异常持续阈值 | Error | 连续可用探测 | Docker 概览 |
-| `docker.api_timeout` | 本地引擎已有成功读取，后续授权时读取引擎信息超时 | Error | 后续引擎信息读取成功或人工关闭 | Docker 概览 |
+| `docker.api_timeout` | 本地引擎已有成功读取，后续授权读取或后台探测引擎信息超时 | Error | 后续引擎信息读取成功或人工关闭 | Docker 概览 |
 | `docker.inventory_timeout` | 已有完整资源清单基线，后续读取容器、镜像、网络或卷列表时超时 | Error | 再次完整读取清单或人工关闭 | Docker 概览 |
 | `docker.operation_failed` | 用户请求或部署调用的 Docker 操作失败 | Error | 关联操作成功/人工关闭 | Docker 资源或部署操作 |
 | `tunnel.disconnected` | 受管隧道 `Connected` 变为 `Disconnected`/`RuntimeUnavailable` 且超过宽限期 | Warning / Error | 同隧道恢复 `Connected` | 隧道定义/运行时 |
@@ -200,13 +200,17 @@ Server 的 `GuardianAvailabilityMonitor` 对已启用且配置私有 IPC 的 Age
 
 ### 8.4 Docker
 
-Linux 系统版在 Docker 管理模块、Docker 能力和事件中心同时启用时注册 [DockerAvailabilityMonitor](../../RelaxKonOS.Server/EventAlerts/DockerAvailabilityMonitor.cs)。Core 使用安装实例的 Observability.InstanceId 和 Helper 的 DockerEngineAvailability 只读查询。仅检查本地 /usr/bin/dockerd，不打开 Docker 套接字，也不执行 CLI 或容器操作。[Helper](../../RelaxKonOS.PrivilegedHelper/DockerExecutionProbe.cs) 联合单元 FreezerState 和 Linux 进程状态区分运行、暂停及停机，不能证明可调度进程的 Engine API 一定响应。
+Linux 系统版在 Docker 管理模块、Docker 能力和事件中心同时启用时注册 [DockerAvailabilityMonitor](../../RelaxKonOS.Server/EventAlerts/DockerAvailabilityMonitor.cs)。Core 使用安装实例的 Observability.InstanceId 和 Helper 的 DockerEngineAvailability 只读查询。服务状态采样仅检查本地 /usr/bin/dockerd，不打开 Docker 套接字，也不执行 CLI 或容器操作。[Helper](../../RelaxKonOS.PrivilegedHelper/DockerExecutionProbe.cs) 联合单元 FreezerState 和 Linux 进程状态区分运行、暂停及停机，不能证明可调度进程的 Engine API 一定响应。
 
 EventAlerts.DockerSampleSeconds 默认 15 秒，可设 5 至 60 秒。连续两次确认运行后才建立持久基线。连续取得相同停机或暂停样本的次数达到 EventAlerts.DockerStoppedSamples（默认 3，可设 2 至 10）时生成一条告警，连续两次运行后恢复。持续停止或状态未知时轮询间隔倍增，最长 300 秒。systemd 已加载且没有待处理任务时，主进程为零、服务状态与子状态均为 failed 的单元也计入停机。运行时缺失、Helper 忙碌、状态转换中及无法确认的单元均作为未知，中断连续计数。完整冻结或服务主线程及枚举到的全部线程均处于内核停止态 T 时，Helper 返回 `Suspended`。仅主线程为 T、线程状态混合、扫描超过 4096 个线程、调试暂停、冻结过渡或不能确认时均返回未知。暂停与停机沿用同一不可用事件，解除暂停后在原激活周期内也须连续两次确认运行。告警与恢复分别在写入事件的事务中更新 Docker 专属检查点。重新启动 Core 后按当前事实重新采样，已记录的状态不会重复发布。
 
-[API 超时观察](../../RelaxKonOS.Server/EventAlerts/DockerApiHealth.cs)与服务采样使用相同的模块和能力开关。引擎信息观察只接收 Docker 原生请求授权阶段已有的 `GET /v1.47/info` 结果，不发起额外连接。已建立本机 Unix 套接字连接且能识别本地 dockerd 时，首次读到非空引擎 ID 后建立基线。后续一次 HTTP 读取超过 15 秒期限就记录超时。连接失败、无法确认进程、调用端取消、HTTP 错误和无效响应均不证明 API 超时或恢复。重叠请求只采用首个确认的结果，恢复要求在确认超时后发起的读取成功。
+[API 超时观察](../../RelaxKonOS.Server/EventAlerts/DockerApiHealth.cs)与服务采样使用相同的模块和能力开关。引擎信息观察默认只接收 Docker 原生请求授权阶段已有的 `GET /v1.47/info` 结果，不发起额外连接。已建立本机 Unix 套接字连接且能识别本地 dockerd 时，首次读到非空引擎 ID 后建立基线。后续一次 HTTP 读取超过 15 秒期限就记录超时。连接失败、无法确认进程、调用端取消、HTTP 错误和无效响应均不证明 API 超时或恢复。重叠请求只采用首个确认的结果，恢复要求在确认超时后发起的读取成功。
 
-API 单独使用 `docker-api` 检查点，与事件、告警在同一事务写入。连续超时和 Core 重启不增加重复事件。服务继续运行、其他接口返回成功或客户端断开均不会自动关闭此告警。只有重新读取引擎信息成功才写入 `docker.api_recovered`。未执行授权读取时没有 API 采样。Core 无本机套接字权限时不提升权限，也不记录请求体、响应或引擎 ID。
+API 单独使用 `docker-api` 检查点，与事件、告警在同一事务写入。连续超时和 Core 重启不增加重复事件。服务继续运行、其他接口返回成功或客户端断开均不会自动关闭此告警。只有重新读取引擎信息成功才写入 `docker.api_recovered`。Core 无本机套接字权限时不提升权限，也不记录请求体、响应或引擎 ID。
+
+管理员可在 Linux 系统版为 Core 设置 `EventAlerts__DockerApiProbeEnabled=true` 并重启 Core，默认关闭。开启后无需登录，仍需 Core 已有本机套接字读取权限。连续两次确认同一运行状态后，按 `DockerSampleSeconds` 周期尝试一次本机 `GET /v1.47/info`。前次请求未结束时只继续采样服务状态。后台与用户读取共用引擎信息检查点。后台不读取清单，不使用 CLI 上下文或远端地址。
+
+连接前核对标准 PID 文件、服务控制组及 root dockerd，发送前核对套接字对端。返回或超时后再次核对进程与 Helper 报告的启动及状态变更时间。停机、暂停、无法确认和无权限时均不据此判断 API 故障或恢复。若外部工具恰在最后检查与连接之间停止服务并保留激活套接字，仍可能触发 systemd 激活。需要避免这个竞态时请保持默认设置。
 
 资源列表另用 `docker-inventory` 检查点。Linux 系统版在已授权的[单连接原生读取](../../RelaxKonOS.Server/Docker/LocalDockerInventoryReader.cs)中确认本机进程。前后引擎身份一致、四类列表均完整时建立基线。之后任一列表的 HTTP 读取超时即记录一次故障，即使清单路由返回 HTTP 200 且标明观察不完整。服务采样、引擎信息成功、读取被取消、HTTP 拒绝和其他不完整清单均不触发自动恢复。仅后续完整读取资源列表时写入 `docker.inventory_recovered`。所有列表共用一个告警，不记录具体资源。此路径适用于清单、选源和 Compose 评审中调用的原生清单观察，不覆盖其他独立命令。
 
@@ -324,6 +328,6 @@ Ubuntu 个人版已实测 Core 离线期间故障及恢复信号补录、Agent �
 
 - 2026-09-29：重新编译服务端检查，使用 `UsePrebuiltServerAssembly=true` 的 `--stack-operations-only` 路径通过 EventAlertChecks 与 Compose 定向检查，覆盖 append/净化/聚合/确认/恢复、Compose 失败与恢复、幂等重放及取消不发布恢复事件。这不证明完整来源采集和故障重放已完成。
 - 2026-10-04：桌面构建通过；共享应用 UI 的布局检查通过。此前“客户端无法编译”的环境记录不再作为当前缺口，但布局检查不验证告警后端完整链路。
-- 待验证：领域台账裁剪及长时间积压、受保护 Server 重启失败告警、抑制到期通知、容量与性能、Linux Docker API 无响应、FRP 和 Windows Guardian 环境，以及桌面详情/处理/跳转流程。
+- 待验证：领域台账裁剪及长时间积压、受保护 Server 重启失败告警、抑制到期通知、容量与性能、Linux Docker 其他独立命令卡死、FRP 和 Windows Guardian 环境，以及桌面详情/处理/跳转流程。
 
 发布验证应记录系统版本、实际命令、结果和脱敏证据。重复投递、服务重启、权限不足、未安装来源与存储降级均需检查；审计不可写时敏感动作必须失败关闭。

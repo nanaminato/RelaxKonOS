@@ -367,7 +367,7 @@ internal static class EventAlertChecks
         var dockerOptions = new EventAlertsOptions { DatabasePath = "guardian-heartbeat.db", DockerSampleSeconds = 5 };
         DockerAvailabilityMonitor DockerMonitor(IPrivilegedOperationTransport? transport = null) => new(HeartbeatStore(), dockerOptions,
             new() { InstanceId = resourceId.ToString() }, transport ?? new CapturingPrivilegedTransport(),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<DockerAvailabilityMonitor>.Instance);
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<DockerAvailabilityMonitor>.Instance, ApiObserver());
         var activeSample = new DockerServiceSample(DockerServiceState.Running, new string('a', 64), 100, 0, 0, 90);
         var stoppedSample = activeSample with { State = DockerServiceState.Inactive, ActiveExit = 120, InactiveEnter = 130 };
         var stopped = new SystemAuthenticationTransport(new(true, DockerAvailability: stoppedSample));
@@ -557,6 +557,40 @@ internal static class EventAlertChecks
             "Resource list recovery affected another checkpoint.");
         Console.WriteLine("PASS Docker inventory timeout has an independent baseline and recovery.");
         Console.WriteLine("PASS Docker API baseline, concurrent results, persisted timeout and independent recovery.");
+
+        var checks = 0;
+        var stalledProbe = new TaskCompletionSource<bool?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<bool?> Probe(CancellationToken _) { checks++; return stalledProbe.Task; }
+        Task<DockerServiceSample?> Confirm(CancellationToken _) => Task.FromResult<DockerServiceSample?>(activeSample);
+        docker = DockerMonitor();
+        await DockerSamples(true, true);
+        await docker.ScheduleProbe(activeSample, Probe, Confirm, default);
+        dockerOptions.DockerApiProbeEnabled = true;
+        await DockerSamples(false);
+        await docker.ScheduleProbe(stoppedSample, Probe, Confirm, default);
+        await DockerSamples(true);
+        await docker.ScheduleProbe(activeSample, Probe, Confirm, default);
+        TestAssert.Assert(checks == 0, "Disabled, stopped or unconfirmed service initiated a socket read.");
+        await DockerSamples(true);
+        var inflight = docker.ScheduleProbe(activeSample, Probe, _ => Task.FromResult<DockerServiceSample?>(
+            activeSample with { ActiveEnter = 180 }), default);
+        TestAssert.Assert(docker.ScheduleProbe(activeSample, Probe, Confirm, default) == inflight && checks == 1,
+            "A stalled Engine request spawned concurrent probes.");
+        await DockerSamples(true, true);
+        stalledProbe.SetResult(false);
+        await inflight;
+        await docker.ScheduleProbe(activeSample, _ => throw new UnauthorizedAccessException(), Confirm, default);
+        await docker.ScheduleProbe(activeSample, _ => Task.FromResult<bool?>(null), Confirm, default);
+        TestAssert.Assert(await ApiEvents() == 2, "Inconclusive probes changed health.");
+        await docker.ScheduleProbe(activeSample, Probe, Confirm, default);
+        TestAssert.Assert(await ApiEvents() == 3, "Confirmed timeout was not recorded.");
+        using var shutdown = new CancellationTokenSource();
+        await docker.ScheduleProbe(activeSample, _ => Task.FromResult<bool?>(true),
+            ct => { shutdown.Cancel(); return Confirm(ct); }, shutdown.Token);
+        TestAssert.Assert(await ApiEvents() == 3, "Shutdown recovered an open incident.");
+        await docker.ScheduleProbe(activeSample, _ => Task.FromResult<bool?>(true), Confirm, default);
+        TestAssert.Assert(await ApiEvents() == 4 && await InventoryEvents() == 2, "Background recovery crossed sources.");
+        Console.WriteLine("PASS Docker opt-in probe, stable activation, single flight, denied read, shutdown and recovery.");
 
         await publisher.PublishAsync(new("deployment-failure-1", "deployment.operation_failed", resourceId, correlationId,
             "deployment.build_failed", Evidence: "token=should-not-be-visible"));

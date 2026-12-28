@@ -2,7 +2,7 @@ using RelaxKonOS.Server.Observability;
 
 namespace RelaxKonOS.Server.EventAlerts;
 
-// This source only observes requests already authorized by the Docker module.
+// User reads and the optional local monitor share the same /info incident.
 // A healthy systemd unit cannot resolve a stalled Engine API request.
 internal sealed class DockerApiHealth(EventAlertStore store, ObservabilityOptions instance,
     ILogger<DockerApiHealth> logger)
