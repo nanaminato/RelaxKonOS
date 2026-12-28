@@ -677,7 +677,7 @@ def site_removal_checks(api, docker, restart, data, path, cid, original, observe
           done['operationId'], workers, flush=True)
 
 
-def sole_route_checks(api, docker, repository):
+def sole_route_checks(api, docker, repository, restart, data):
     """Exercise the native 404 fallback on a dedicated site with no sibling route."""
     assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
     before = site.read_bytes()
@@ -698,12 +698,12 @@ server {
     subprocess.run(['nginx', '-t'], check=True, timeout=10)
     subprocess.run(['systemctl', 'reload', 'nginx'], check=True, timeout=10)
 
-    def status(expected):
+    def status(expected, port=18086, domain='sole.test'):
         until = time.monotonic()+10
         while time.monotonic() < until:
-            client = http.client.HTTPConnection('127.0.0.1', 18086, timeout=2)
+            client = http.client.HTTPConnection('127.0.0.1', port, timeout=2)
             try:
-                client.request('GET', '/', headers={'Host': 'sole.test'})
+                client.request('GET', '/', headers={'Host': domain})
                 response = client.getresponse()
                 body = response.read()
                 if response.status == expected:
@@ -739,6 +739,102 @@ server {
     assert blank.read_bytes() == empty and sole['bindings'] == [dict(domain='sole.test', port=18086)]
     probe('/prior/', b'retained')
     print('PASS sole registered root 404 to 200 to 404, binding preserved and sibling site unchanged', app['id'], flush=True)
+
+    reload_log = Path('/run/route-reloads')
+    reject = Path('/run/reject-route-reload')
+    def count():
+        return len(reload_log.read_text().splitlines())
+
+    def change(target, port):
+        current = api(path)['application']
+        return api(path, dict(name=current['name'], expectedUpdatedAt=current['updatedAt'], workloadKind='web',
+                   readinessLevel='process', hostPort=port, siteId=target), method='PUT', key=uuid.uuid4().hex)
+
+    def action(revision=None, error=None):
+        request = (dict(confirmed=True, revisionId=revision) if revision else
+                   dict(confirmed=True, source=dict(imageReference=repository+':stable'),
+                        expectedUpdatedAt=api(path)['application']['updatedAt']))
+        endpoint = path+('/rollback' if revision else '/deploy')
+        key = uuid.uuid4().hex
+        def send():
+            return api(endpoint, request, expected=202, key=key)
+        operation = send()['operationId']
+        until = time.monotonic()+55
+        while (result := api('application-deployments/operations/'+operation))['state'].lower() in ('queued', 'running'):
+            assert time.monotonic() < until
+            time.sleep(.1)
+        outcome = (result['state'].lower(), result.get('problemCode'), result.get('recoveryProblemCode'))
+        print('checking switch', operation, outcome, flush=True)
+        if error:
+            assert outcome[:2] == ('failed', 'application-deployment.'+error), outcome
+        else:
+            assert outcome[0] == 'succeeded', outcome
+        return result, send
+
+    def verify_binding(target, port):
+        current = api(path)['application']
+        records = json.loads((data/'application-deployments/catalog.json').read_bytes())['applications']
+        saved, = [row for row in records if row['id'] == current['id']]
+        binding = saved.get('publishedRoute')
+        if target:
+            assert binding['siteId'] == target and binding['port'] == port and binding['instanceId'] == instance
+        else:
+            assert binding is None
+        for item in json.loads(metadata.read_bytes()):
+            roots = [r['upstream'] for r in item['routes'] if r['path'] == '/']
+            assert roots == (['http://127.0.0.1:'+str(port)] if item['id'] == target else [])
+        assert not list(sites.glob('*.rollback'))
+        status(200 if target == 'sole' else 404)
+        status(200 if target == 'probe' else 404, 18080, 'probe.test')
+        probe('/prior/', b'retained')
+        assert docker('ps', '-aq', '--no-trunc').splitlines() == [current['containerId']]
+        return current
+
+    app = api(route, dict(name='move-site', sourceKind='image', hostPort=18088, siteId='probe'), key=uuid.uuid4().hex)
+    path = route+'/'+app['id']
+    initial, _ = action()
+    first = verify_binding('probe', 18088)
+    old = first['containerId']
+    original_pid = docker('inspect', '--format', '{{.State.Pid}}', old)
+    files = lambda: (site.read_bytes(), blank.read_bytes(), metadata.read_bytes())
+    before = files()
+    n = count()
+    change('missing', 18089)
+    action(error='proxy_unavailable')
+    assert count() == n and files() == before and verify_binding('probe', 18088)['containerId'] == old
+    assert docker('inspect', '--format', '{{.State.Pid}}', old) == original_pid
+    print('PASS unknown destination refused before worker stop, original backend PID', original_pid, flush=True)
+
+    change('sole', 18089)
+    reject.touch(exist_ok=False)
+    failure, _ = action(error='activation_failed')
+    assert failure['recoveryProblemCode'] == 'application-deployment.previous_instance_restored'
+    assert not reject.exists() and count() == n+2 and files() == before
+    assert verify_binding('probe', 18088)['containerId'] == old
+    print('PASS failed systemd reload compensated, two exact files, original metadata and container restored',
+          failure['operationId'], flush=True)
+
+    moved, replay = action()
+    assert count() == n+3
+    active = verify_binding('sole', 18089)
+    assert active['containerId'] != old and active['currentRevisionId'] == moved['targetRevisionId']
+    restart()
+    assert replay() == moved and count() == n+3
+    assert verify_binding('sole', 18089)['containerId'] == active['containerId']
+    print('PASS moved probe to sole with one reload, original traffic retained, exact replay after Core restart',
+          app['id'], moved['operationId'], flush=True)
+
+    rolled, _ = action(initial['targetRevisionId'])
+    assert count() == n+4
+    restored = verify_binding('probe', 18088)
+    assert restored['siteId'] == 'sole' and restored['currentRevisionId'] == initial['targetRevisionId']
+    change(None, 18089)
+    withdrawn, _ = action()
+    assert count() == n+5 and verify_binding(None, 18089)['currentRevisionId'] == withdrawn['targetRevisionId']
+    finish(api(path, dict(confirmed=True), method='DELETE', expected=202, key=uuid.uuid4().hex))
+    assert count() == n+5 and not docker('ps', '-aq')
+    print('PASS rollback restored original route and port without replacing draft, explicit withdrawal and no reload on delete',
+          rolled['operationId'], withdrawn['operationId'], flush=True)
 
 
 def definition_checks(api, handoff, restart, data):
@@ -933,4 +1029,4 @@ def verify(api, docker, restart, data, repository, calls, env, handoff, grant):
         print('PASS original site, worker, mounts and routes survived both deletion cuts', aid, flush=True)
     site_removal_checks(api, docker, restart, data, path, cid, original, observed, snapshot, marker, proof, materialized, grant)
     if focused:
-        sole_route_checks(api, docker, repository)
+        sole_route_checks(api, docker, repository, restart, data)

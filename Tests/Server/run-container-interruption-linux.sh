@@ -54,7 +54,7 @@ DefaultDependencies=no
 [Service]
 Type=exec
 ExecStart=/usr/sbin/nginx -g 'daemon off;'
-ExecReload=/usr/sbin/nginx -s reload
+ExecReload=/bin/sh -ec 'echo request >> /run/route-reloads; if test -f /run/reject-route-reload; then rm /run/reject-route-reload; exit 1; fi; exec /usr/sbin/nginx -s reload'
 KillSignal=SIGQUIT
 UNIT
     fi
@@ -153,6 +153,7 @@ UNIT
     elif [[ $3 == --private-deployment-@(sites|detach) ]]; then
         if [[ $3 == --private-deployment-detach ]]; then
             grep -q '^PASS sole registered root ' "$work/opt/verify.log"
+            grep -q '^PASS rollback restored original route ' "$work/opt/verify.log"
         fi
         grep -qx 'PASS private deployment site recovery' "$work/opt/verify.log"
     elif [[ $3 == --private-deployment-volumes ]]; then
