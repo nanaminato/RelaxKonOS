@@ -1,0 +1,2 @@
+PASS SM-X510 APK hashes match, no handoff files or reverse mappings
+PASS removed both isolated tablet packages for user 0, pre-existing packages unchanged

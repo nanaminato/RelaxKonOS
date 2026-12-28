@@ -1,0 +1,4 @@
+PASS cross-host bookmarks, sender and recipient binding, key checks, limits and tamper refusal.
+PASS subscription removal: session, role, active, revision, audit, orphan, pending claim, rollback, concurrent replay, receipt and retained profiles.
+PASS profile removal review, audit, stale edit, session, concurrent replay and receipt.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.

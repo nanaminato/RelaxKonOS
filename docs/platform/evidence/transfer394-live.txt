@@ -1,0 +1,33 @@
+PASS synthetic seed encrypted separately
+PASS verified 390 installation and loopback configuration
+PASS Windows recovered inactive subscription, rejected duplicate, blocked profile deletion and platform purge.
+PASS previous session, wrong confirmation and replay refused. Only the profile still blocked purge.
+PASS restart retained receipt and profile. Separate fixture profile deletion released purge.
+PASS removed temporary recovery binding and key, restored Core health.
+PASS removed temporary Windows account and profile
+PASS removed fresh Windows system installation uplan-c72057f3e03e4fd5877c84651834f49b
+PASS Windows export via SID, encrypted transfer SHA256 339f576eee7be26ea702338827b06551ea0295cd9edafb407ffbb1d44f6ccbeb
+Digest 8da870004b666ab22609baf52b5299d0dfde5076484a268f3028d5cfdc62dd73
+PASS transfer packet verified
+Transferred
+private fixture ready
+PASS Android physical transport SM-X510 private loopback
+PASS Android PAM, destination-only restore, duplicate refusal, re-export and logout
+PASS removed test reverse mapping
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS invalid transfer key, foreign backup, transit envelope, missing consent and changed origin rejected
+PASS unwritable audit refused a valid restore before profile or subscription creation
+PASS Android export accepted by installed CLI under destination host, principal and key with matching payload
+PASS new PAM session after Android logout and Core restart observed one recovered subscription
+PASS rebound subscription inactive, no download timestamp, duplicate refused
+PASS inactive restored subscription prevented deletion of its profile before restart
+PASS paired restore, conflict and backup audit without source URLs
+PASS Core and Helper restart, new PAM session and matching descriptor under destination key
+PASS referenced profile removal review rejected after Core and Helper restart
+PASS prior session, wrong confirmation and renewed scheduled grant blocked subscription removal
+PASS single subscription removed once, profile retained, paired audit and no proof or URL in audit
+PASS subscription removal receipt and retained profile survived new PAM session after Core and Helper restart
+PASS systemd transfer acceptance
+PASS: existing service PIDs unchanged
+Status 0 prompts 1
+PASS transient uploads and handoff directory removed
