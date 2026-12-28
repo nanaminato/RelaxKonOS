@@ -2,6 +2,10 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
 using RelaxKonOS.Server.Proxy;
+using RelaxKonOS.Server.Domain;
+using RelaxKonOS.Server.Observations;
+using RelaxKonOS.Server.Tunnels;
+using RelaxKonOS.Protocol.Tunnels;
 using RelaxKonOS.Protocol.Stateless;
 using RelaxKonOS.Protocol.Proxy;
 using System.Security.Claims;
@@ -113,6 +117,7 @@ internal static class BookmarkUninstallChecks
                 repo.InspectBookmarks(scope.UserId).Count == 0 && repo.InspectBookmarks(foreign).Count == 1 &&
                 repo.FindBookmarkRemoval(scope.UserId, scope.WorkspaceId, plan) == new BookmarkRemovalReceipt(plan, "browser.bookmarks", 2),
                 "Consume single-account approval once and preserve the other account.");
+            CheckTunnels(db, factory, validity, scope, user, directory).GetAwaiter().GetResult();
             var state = Directory.CreateDirectory(ProxyUninstallEvidence.StateDirectory(directory)).FullName;
             var audit = Path.Combine(state, "proxy-audit.jsonl");
             File.WriteAllText(audit, "");
@@ -167,5 +172,94 @@ internal static class BookmarkUninstallChecks
             Console.WriteLine("PASS: P5 bookmark handoff, logout, supersession, drift, account isolation and single-use commit.");
         }
         finally { root.Delete(true); }
+    }
+
+    private static async Task CheckTunnels(RelaxKonOsDbContext db, IDbContextFactory<RelaxKonOsDbContext> factory,
+        SessionValidityService validity, BusinessRemovalScope owner, ClaimsPrincipal principal, string directory)
+    {
+        var scope = new ObservationScope("host", owner.UserId, owner.WorkspaceId, owner.DeviceId, owner.SessionId,
+            "tunnels", ObservationPolicy.Tunnels, null);
+        var store = new FrpcAccessStore(db, TimeProvider.System);
+        await store.ProvisionAsync(default);
+        var profile = new TunnelServerProfile { Id = Guid.NewGuid(), Name = "offline",
+            UserId = owner.UserId.ToString("D"), Revision = 1, Host = "edge.example.test" };
+        var secret = new TunnelSecret { Id = Guid.NewGuid(), ServerProfileId = profile.Id, ProtectedValue = "opaque-fixture" };
+        db.AddRange(profile, secret);
+        var definitions = new[] { "alpha", "beta" }.Select(name => new TunnelDefinition
+        {
+            Id = Guid.NewGuid(), ServerProfileId = profile.Id, Name = name, Revision = 1,
+            LocalPort = 1234, UserId = profile.UserId
+        }).ToArray();
+        db.AddRange(definitions);
+        await db.SaveChangesAsync();
+        var stopped = true;
+        var checks = 0;
+        Task<IDisposable?> Lease(Guid id, TunnelRuntimeMode mode, CancellationToken ct)
+        {
+            checks++;
+            return Task.FromResult<IDisposable?>(stopped && id == profile.Id && mode == profile.RuntimeMode ? new MemoryStream() : null);
+        }
+        BusinessUninstall Start()
+        {
+            var service = new BusinessUninstall(factory, validity, NullLogger<BusinessUninstall>.Instance);
+            service.Initialize(db);
+            return service;
+        }
+        async Task<FrpcAccessStore.DraftRemoval> Review(Guid record)
+        {
+            var kind = record == profile.Id ? TunnelRemovalReview.Profile : TunnelRemovalReview.Definition;
+            var review = await store.ReviewRemovalAsync(scope, new(record, profile.Id, 1, kind),
+                Lease, () => Task.FromResult(true), default, uninstall: true) ?? throw new InvalidOperationException("Review refused.");
+            var request = new ApplyTunnelRemovalRequest(review, kind);
+            TestAssert.True(store.ReadRemovalReview(scope, request) == null, "Uninstall review allowed immediate deletion.");
+            return store.ReadRemovalReview(scope, request, uninstall: true)!;
+        }
+        var unavailable = Start();
+        var first = await Review(definitions[0].Id);
+        var code = unavailable.AuthorizeTunnel(principal, first, Lease, default)!.AuthorizationId;
+        var unsealed = new OfflineBusinessRemoval(directory, code, false);
+        stopped = false;
+        await unavailable.StoppedAsync(default);
+        TestAssert.True(unsealed.Inspect(false) != null && unsealed.Inspect(true) == null, "Missing stop evidence must not seal.");
+        stopped = true;
+        var service = Start();
+        var cancelled = await Review(definitions[0].Id);
+        var revoked = service.AuthorizeTunnel(principal, cancelled, Lease, default)!;
+        TestAssert.True(service.Revoke(owner, principal, revoked.AuthorizationId) &&
+            service.AuthorizeTunnel(principal, cancelled, Lease, default) == null, "Revoked tunnel proof replayed.");
+        var a = service.AuthorizeTunnel(principal, await Review(definitions[0].Id), Lease, default)!;
+        var b = service.AuthorizeTunnel(principal, await Review(definitions[1].Id), Lease, default)!;
+        var approvals = a.AuthorizationId + "," + b.AuthorizationId;
+        TestAssert.True(!OfflineBusinessRemoval.ValidSelection(approvals, false) &&
+            new OfflineBusinessRemoval(directory, approvals, true).Inspect(false) == null, "Profile would be silently purged.");
+        var drafts = new OfflineBusinessRemoval(directory, approvals, false);
+        checks = 0;
+        await service.StoppedAsync(default);
+        var grants = drafts.Inspect(true);
+        TestAssert.True(checks == 1 && grants?.Length == 2, "Shared profile freeze missing or repeated.");
+        foreach (var grant in grants!)
+            TestAssert.True(drafts.Apply(grant.Resource, null, default), "Sealed tunnel draft failed.");
+        TestAssert.True(!await db.TunnelDefinitions.AnyAsync() && await db.TunnelSecrets.AnyAsync() &&
+            await store.RemovalReceiptAsync(scope, a.OperationId, default) != null, "Draft removal widened to token.");
+        service = Start();
+        var token = service.AuthorizeTunnel(principal, await Review(profile.Id), Lease, default)!;
+        await service.StoppedAsync(default);
+        var purge = new OfflineBusinessRemoval(directory, token.AuthorizationId, true);
+        TestAssert.True(purge.Inspect(true)?.Single().Resource == $"tunnels.profiles.{profile.Id:N}",
+            "Complete profile and token selection rejected.");
+        var empty = new OfflineBusinessRemoval(directory, token.AuthorizationId, false);
+        var target = empty.Inspect(true)!.Single().Resource;
+        secret.ProtectedValue = "late-rotation";
+        await db.SaveChangesAsync();
+        TestAssert.True(!empty.Apply(target, null, default), "Late token change ignored.");
+        service = Start();
+        var fresh = service.AuthorizeTunnel(principal, await Review(profile.Id), Lease, default)!;
+        await service.StoppedAsync(default);
+        var offline = new OfflineBusinessRemoval(directory, fresh.AuthorizationId, false);
+        TestAssert.True(offline.Apply(target, null, default) && !offline.Apply(target, null, default) &&
+            !await db.TunnelSecrets.AnyAsync() && !await db.TunnelServerProfiles.AnyAsync() &&
+            await store.RemovalReceiptAsync(scope, fresh.OperationId, default) != null,
+            "Profile, encrypted token and receipt did not commit together.");
+        Console.WriteLine("PASS tunnel uninstall purpose, cancellation, one stop check per profile, two drafts, late rotation and single-use token removal.");
     }
 }

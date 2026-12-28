@@ -1,8 +1,11 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Data.Sqlite;
+using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Tunnels;
 using RelaxKonOS.Server.Observations;
+using RelaxKonOS.Server.HostMode;
+using RelaxKonOS.Server.Stateless;
 using RelaxKonOS.Server.Tunnels;
 
 namespace RelaxKonOS.Server.Endpoints;
@@ -11,14 +14,17 @@ internal static partial class FrpcObservationEndpoints
 {
     internal static void MapTunnelRemovals(this IEndpointRouteBuilder app)
     {
-        foreach (var path in new[] { TunnelApiRoutes.ReviewRemoval, TunnelApiRoutes.ApplyRemoval, TunnelApiRoutes.RemovalReceipt })
+        foreach (var path in new[] { TunnelApiRoutes.ReviewRemoval, TunnelApiRoutes.ApplyRemoval, TunnelApiRoutes.RemovalReceipt,
+                     TunnelApiRoutes.ReviewUninstall, TunnelApiRoutes.AuthorizeUninstall, TunnelApiRoutes.RevokeUninstall })
         {
             var receipt = path == TunnelApiRoutes.RemovalReceipt;
-            app.MapMethods(path, [receipt ? "GET" : "POST"], async (HttpContext http, ObservationScopeFactory scopes,
+            var revoke = path == TunnelApiRoutes.RevokeUninstall;
+            var uninstall = revoke || path == TunnelApiRoutes.ReviewUninstall || path == TunnelApiRoutes.AuthorizeUninstall;
+            app.MapMethods(path, [receipt ? "GET" : revoke ? "DELETE" : "POST"], async (HttpContext http, ObservationScopeFactory scopes,
                 IAuthorizationService authorization, FrpcAccessStore store, ITunnelProvider provider, CancellationToken ct) =>
             {
                 http.Response.Headers.CacheControl = "no-store";
-                if (http.Request.Query.Count != 0 || !receipt && !http.Request.HasJsonContentType()) return Results.BadRequest();
+                if (http.Request.Query.Count != 0 || !receipt && !revoke && !http.Request.HasJsonContentType()) return Results.BadRequest();
                 var policy = ObservationPolicy.Tunnels;
                 var scope = await scopes.CreateAsync(http.User, policy, ct);
                 if (scope?.SessionId == null) return Results.Forbid();
@@ -33,20 +39,40 @@ internal static partial class FrpcObservationEndpoints
                         if (!await Authorized()) return Results.Forbid();
                         return result == null ? Results.NotFound() : Results.Ok(result);
                     }
+                    var handoff = uninstall && http.RequestServices.GetService<IServerModeResolver>()?.Mode == ServerMode.System
+                        ? http.RequestServices.GetService<BusinessUninstall>() : null;
+                    if (uninstall && handoff == null) return Results.Forbid();
+                    if (revoke)
+                    {
+                        var id = http.Request.RouteValues["authorizationId"] as string;
+                        return id != null && BusinessUninstall.TunnelId(id) && await Authorized() &&
+                            BusinessRemovalScope.From(http.User) is { } owner && handoff!.Revoke(owner, http.User, id)
+                            ? Results.NoContent() : Results.NotFound();
+                    }
                     if (provider is not FrpTunnelProvider frp) return Results.StatusCode(503);
-                    if (path == TunnelApiRoutes.ReviewRemoval)
+                    if (path is TunnelApiRoutes.ReviewRemoval or TunnelApiRoutes.ReviewUninstall)
                     {
                         var request = await http.Request.ReadFromJsonAsync<ReviewTunnelRemovalRequest>(Wire, ct);
                         if (request == null) return Results.BadRequest();
-                        var review = await store.ReviewRemovalAsync(scope, request, frp.HoldStoppedAsync, Authorized, ct);
+                        var review = await store.ReviewRemovalAsync(scope, request, frp.HoldStoppedAsync, Authorized, ct, uninstall);
                         if (review != null) return Results.Ok(review);
                     }
                     else
                     {
                         var request = await http.Request.ReadFromJsonAsync<ApplyTunnelRemovalRequest>(Wire, ct);
                         if (request == null) return Results.BadRequest();
-                        var result = await store.ApplyRemovalAsync(scope, request, frp.HoldStoppedAsync, Authorized, ct);
-                        if (result != null) return Results.Ok(result);
+                        if (!uninstall)
+                        {
+                            var result = await store.ApplyRemovalAsync(scope, request, frp.HoldStoppedAsync, Authorized, ct);
+                            if (result != null) return Results.Ok(result);
+                        }
+                        else if (await Authorized() && store.ReadRemovalReview(scope, request, uninstall: true) is { } draft)
+                        {
+                            using var lease = await frp.HoldStoppedAsync(draft.Target.ProfileId, draft.Mode, ct);
+                            if (lease != null && await Authorized() &&
+                                handoff!.AuthorizeTunnel(http.User, draft, frp.HoldStoppedAsync, ct) is { } result)
+                                return Results.Ok(result);
+                        }
                     }
                     return Results.Problem(statusCode: 409, title: "tunnel.removal_blocked",
                         type: "https://relaxkonos.app/problems/tunnel.removal_blocked",
@@ -55,7 +81,8 @@ internal static partial class FrpcObservationEndpoints
                 catch (JsonException) { return Results.BadRequest(); }
                 catch (UnauthorizedAccessException) { return Results.Forbid(); }
                 catch (SqliteException) { return Results.StatusCode(503); }
-            }).RequireAuthorization("TunnelsManage");
+            }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(8192))
+                .RequireAuthorization("TunnelsManage");
         }
     }
 }

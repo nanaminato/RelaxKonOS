@@ -63,7 +63,8 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
         var inventory = new UninstallHostInventory(revision, windows, mode == ServerInstallMode.LinuxUser ? data + "/server" : data, state,
             guardian == "absent" ? [] : [new("guardian", guardianService, "relaxkonos.guardian", false, [])],
             [], grants?.Select(g => new UninstallBusinessDataDescriptor(g.Resource, removal!.DatabasePath,
-                g.Proxy == null ? "relaxkonos.browser" : "relaxkonos.proxy", g.Revision, g.Revision, false, true, [])).ToArray() ?? [], [], []);
+                g.Tunnel != null ? "relaxkonos.tunnels" : g.Proxy == null ? "relaxkonos.browser" : "relaxkonos.proxy",
+                g.Revision, g.Revision, false, true, [])).ToArray() ?? [], [], []);
         var plan = coordinator.BuildPlan(selection, inventory, removal);
         if (!plan.CanExecute) return 66;
         // The privileged engine dispatches one indivisible maintenance request.

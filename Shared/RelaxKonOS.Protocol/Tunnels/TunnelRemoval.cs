@@ -10,5 +10,11 @@ public sealed record TunnelRemovalReview(Guid OperationId, string DataId, Guid R
     public const string Profile = "tunnels.profiles";
 }
 
+public sealed record TunnelUninstallAuthorization(Guid OperationId, string DataId, Guid RecordId,
+    string AuthorizationId, DateTimeOffset ExpiresAt)
+{
+    public override string ToString() => nameof(TunnelUninstallAuthorization);
+}
+
 public sealed record ApplyTunnelRemovalRequest(TunnelRemovalReview Review, string ConfirmedDataId);
 public sealed record TunnelRemovalReceipt(Guid OperationId, string DataId, Guid RecordId, long Revision);

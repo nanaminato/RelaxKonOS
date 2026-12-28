@@ -332,7 +332,7 @@ public sealed class UninstallPlanCoordinator
                 dataDirectory, rootStamp, files = files.Where(p => !Sidecar(p.Key)),
                 contents = contents.Where(p => p.Key != main && !Sidecar(p.Key)), tailscale, compose,
                 materials, deployments, tunnels, proxy, unresolved,
-                retained = retained.Select(r => r.DataId).Where(key => key is not ("browser.bookmarks" or "proxy.profiles" or "proxy.subscriptions"))
+                retained = retained.Select(r => r.DataId).Where(key => key is not ("browser.bookmarks" or "proxy.profiles" or "proxy.subscriptions" or "tunnels.definitions"))
             })));
         var facts = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
         {

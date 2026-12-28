@@ -9,6 +9,7 @@ param(
     [switch] $RemoveData,
     [string] $RemoveComponents = '',
     [string] $ProxyAuthorizations = '',
+    [string] $TunnelAuthorizations = '',
     [ValidatePattern('\Abkm-[0-9a-f]{64}\z')][string] $BookmarkAuthorization,
     [ValidatePattern('^uplan-[0-9a-f]{32}$')][string] $ResumePlan,
     [switch] $KeepGuardian,
@@ -57,6 +58,22 @@ if ($ProxyAuthorizations) {
         $approvalIds += $approval
     }
 }
+if ($TunnelAuthorizations) {
+    if ($Mode -ne 'windowsSystem' -or $ResumePlan -or $TunnelAuthorizations.Length -gt 1631 -or
+        $TunnelAuthorizations -cnotmatch '\A(tpf|tdf)-[0-9a-f]{32}-[0-9a-f]{64}(,(tpf|tdf)-[0-9a-f]{32}-[0-9a-f]{64}){0,15}\z') {
+        throw 'Invalid tunnel approvals or uninstall mode.'
+    }
+    foreach ($approval in ($TunnelAuthorizations -split ',')) {
+        $kind = if ($approval.StartsWith('tpf-')) { 'tunnels.profiles' } else { 'tunnels.definitions' }
+        $target = $kind + '.' + $approval.Substring(4,32)
+        if ($target -cin $businessTargets) { throw 'Duplicate tunnel record.' }
+        $businessTargets += $target
+        $approvalIds += $approval
+    }
+}
+if (@($businessTargets | Where-Object { $_ -cne 'browser.bookmarks' }).Count -gt 16) {
+    throw 'Too many selected records.'
+}
 $businessSelection = if ($approvalIds.Count) { $approvalIds -join ',' } else { 'none' }
 $Language = Select-Language
 $Text = @{
@@ -94,6 +111,7 @@ if ($Mode -eq 'windowsSystem' -and -not (Test-Administrator)) {
     $elevationArguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Quote-Argument $PSCommandPath), '-Language', $Language,
         '-Mode', $Mode, '-InstallRoot', (Quote-Argument $InstallRoot), '-DataRoot', (Quote-Argument $DataRoot))
     if ($RemoveComponents) { $elevationArguments += @('-RemoveComponents', (Quote-Argument $RemoveComponents)) }
+    if ($TunnelAuthorizations) { $elevationArguments += @('-TunnelAuthorizations', $TunnelAuthorizations) }
     if ($ProxyAuthorizations) { $elevationArguments += @('-ProxyAuthorizations', $ProxyAuthorizations) }
     if ($BookmarkAuthorization) { $elevationArguments += @('-BookmarkAuthorization', $BookmarkAuthorization) }
     if ($ResumePlan) { $elevationArguments += @('-ResumePlan', $ResumePlan) }
@@ -598,11 +616,11 @@ function New-RetainedHostIdentity($Settings, [string] $InstallMode) {
 }
 
 function Assert-PurgeSafety {
-    if (-not ($RemoveData -or $BookmarkAuthorization -or $ProxyAuthorizations)) { return }
+    if (-not ($RemoveData -or $BookmarkAuthorization -or $ProxyAuthorizations -or $TunnelAuthorizations)) { return }
     if ($RemoveData) { Assert-PurgePaths }
     $server = Join-Path $activePayload 'server\RelaxKonOS.Server.exe'
     $PSNativeCommandUseErrorActionPreference = $false
-    if ($BookmarkAuthorization -or $ProxyAuthorizations) {
+    if ($BookmarkAuthorization -or $ProxyAuthorizations -or $TunnelAuthorizations) {
         $policy = if ($RemoveData) { 'delete' } else { 'retain' }
         $result = @(& $server 'check-business-uninstall' (Join-Path $DataRoot 'server') $businessSelection $policy 2>$null)
         if ($LASTEXITCODE -eq 0 -and $result.Count -eq 1 -and $result[0] -ceq 'business-check-ok') { return }
@@ -1018,7 +1036,7 @@ function Assert-PlanReceipt($Receipt, $Plan, $Steps, [int] $Completed, [switch] 
         data = 'CleanPlatformData/platform.data'
     }
     foreach ($target in $businessTargets) {
-        if ($target -clike 'proxy.*') { $targets[$target] = "ProcessExplicitBusinessData/$target" }
+        if ($target -clike 'proxy.*' -or $target -clike 'tunnels.*') { $targets[$target] = "ProcessExplicitBusinessData/$target" }
     }
     if ($Receipt.planId -cne $Plan.planId -or $Receipt.planRevision -cne $Plan.revision -or
         $Receipt.succeeded -isnot [bool] -or $Receipt.succeeded -ne ($Completed -eq $Steps.Count)) {
@@ -1074,13 +1092,13 @@ function Invoke-RemovalPlan($Process) {
     $failure = $null
     foreach ($step in $steps) {
         $line = Read-PlanLine $Process
-        if ($line.StartsWith('receipt ') -and $step -eq 'independence' -and ($RemoveData -or $BookmarkAuthorization -or $ProxyAuthorizations)) {
+        if ($line.StartsWith('receipt ') -and $step -eq 'independence' -and ($RemoveData -or $BookmarkAuthorization -or $ProxyAuthorizations -or $TunnelAuthorizations)) {
             # The stopped ledger was unreadable or had pending work.
             $completed--
             $failure = 'Stopped platform data failed verification.'
             break
         }
-        if ($line.StartsWith('receipt ') -and $completed -gt 0 -and ($steps[$completed-1] -eq 'bookmarks' -or $steps[$completed-1] -clike 'proxy.*')) {
+        if ($line.StartsWith('receipt ') -and $completed -gt 0 -and ($steps[$completed-1] -eq 'bookmarks' -or $steps[$completed-1] -clike 'proxy.*' -or $steps[$completed-1] -clike 'tunnels.*')) {
             $completed--
             $failure = 'Business removal failed. Check the execution and record receipts.'
             break
@@ -1101,7 +1119,7 @@ function Invoke-RemovalPlan($Process) {
                 'revision' { $reply = 'revision ' + (Get-RemovalRevision) }
                 'independence' { Assert-IndependentRemoval }
                 'bookmarks' { Assert-RemovalScope $step }
-                { $_ -clike 'proxy.*' } { Assert-RemovalScope $step }
+                { $_ -clike 'proxy.*' -or $_ -clike 'tunnels.*' } { Assert-RemovalScope $step }
                 'components' {
                     Assert-MaintenanceScope
                     if ($RemoveData) {
@@ -1154,7 +1172,7 @@ function Invoke-RemovalPlan($Process) {
 # release runtime and assemblies outside both trees, without host configuration.
 $revision = Get-RemovalRevision
 $componentBatch = if ($RemoveComponents) { $RemoveComponents } else { 'none' }
-$retryEligible = -not ($BookmarkAuthorization -or $ProxyAuthorizations) -and ($componentBatch -ceq 'mihomo' -or
+$retryEligible = -not ($BookmarkAuthorization -or $ProxyAuthorizations -or $TunnelAuthorizations) -and ($componentBatch -ceq 'mihomo' -or
     ($Mode -eq 'windowsSystem' -and $componentBatch -cin @('smb','smb,mihomo')))
 $grantPath = Join-Path $InstallRoot 'uninstall-retry.dpapi'
 if ($ResumePlan -and (-not $retryEligible -or $ResumePlan -cnotmatch '^uplan-[a-f0-9]{32}$')) { throw 'Unsupported retry scope.' }

@@ -6,6 +6,8 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using RelaxKonOS.Protocol.Proxy;
+using RelaxKonOS.Protocol.Tunnels;
+using RelaxKonOS.Server.Tunnels;
 using RelaxKonOS.Server.Proxy;
 using RelaxKonOS.Protocol.Browser;
 using RelaxKonOS.Server.Files;
@@ -36,15 +38,18 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
     SessionValidityService validity, ILogger<BusinessUninstall> logger) : IHostedLifecycleService
 {
     internal sealed record Grant(string PlanId, BusinessRemovalScope Scope, BookmarkInventory? Inventory,
-        ProxyRemovalSelection? Proxy, ProxyUninstallEvidence? Evidence,
+        ProxyRemovalSelection? Proxy, ProxyUninstallEvidence? Evidence, FrpcAccessStore.DraftRemoval? Tunnel,
         long SecurityVersion, string Method, DateTimeOffset GrantedAt, DateTimeOffset ExpiresAt, string DatabaseStamp)
     {
-        internal string Kind => Proxy?.DataId ?? BookmarkRemovalReview.Target;
-        internal string Resource => Proxy == null ? Kind : $"{Kind}.{Proxy.RecordId:N}";
-        internal string Key => Proxy == null ? $"{Kind}.{Scope.UserId:N}" : Resource;
-        internal string Revision => Proxy?.Revision ?? Inventory!.Revision;
+        internal string Kind => Tunnel?.Target.DataId ?? Proxy?.DataId ?? BookmarkRemovalReview.Target;
+        internal Guid? RecordId => Tunnel?.Target.RecordId ?? Proxy?.RecordId;
+        internal string Resource => RecordId is Guid id ? $"{Kind}.{id:N}" : Kind;
+        internal string Key => RecordId == null ? $"{Kind}.{Scope.UserId:N}" : Resource;
+        internal string Revision => Tunnel?.Digest ?? Proxy?.Revision ?? Inventory!.Revision;
         internal bool Matches(RelaxKonOsDbContext db)
         {
+            if (Tunnel != null)
+                return new FrpcAccessStore(db, TimeProvider.System).MatchesAsync(Tunnel, default).GetAwaiter().GetResult();
             if (Proxy != null)
                 return ProxyRecordRemoval.Matches((SqliteTransaction)db.Database.CurrentTransaction!.GetDbTransaction(), Proxy);
             IBrowserRepository browser = new SqliteBrowserRepository(db);
@@ -56,7 +61,14 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
         {
             var now = DateTimeOffset.UtcNow;
             var owner = Scope.UserId;
-            if (Proxy == null)
+            if (Tunnel != null)
+            {
+                if (Inventory != null || Proxy != null || Evidence != null || Tunnel.SubjectId != owner ||
+                    Tunnel.WorkspaceId != Scope.WorkspaceId || Tunnel.OperationId == Guid.Empty ||
+                    PlanId != $"uplan-{Tunnel.OperationId:N}" || ExpiresAt > Tunnel.ExpiresAt ||
+                    Tunnel.Target == null || Kind is not (TunnelRemovalReview.Profile or TunnelRemovalReview.Definition)) return false;
+            }
+            else if (Proxy == null)
             {
                 if (Inventory is not { Count: > 0 } || Evidence != null) return false;
             }
@@ -76,7 +88,10 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
     }
 
     // Keep only claims needed to recheck control. No bearer tokens, URLs or titles.
-    private readonly Dictionary<string, (ClaimsPrincipal Principal, string Id)> pending = [];
+    private sealed record StopProbe(Guid Profile, TunnelRuntimeMode Mode,
+        Func<Guid, TunnelRuntimeMode, CancellationToken, Task<IDisposable?>> Acquire);
+    private sealed record Pending(ClaimsPrincipal Principal, string Id, StopProbe? Probe);
+    private readonly Dictionary<string, Pending> pending = [];
     private readonly Lock gate = new();
     private bool stopping;
 
@@ -129,16 +144,14 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
 
     // All hosted services, including Kestrel, have stopped. Finish the handoff
     // before ApplicationStopped releases the Windows SCM lifetime.
-    public Task StoppedAsync(CancellationToken ct)
-    {
-        if (!ct.IsCancellationRequested) Seal();
-        return Task.CompletedTask;
-    }
+    public Task StoppedAsync(CancellationToken ct) => SealAsync(ct);
 
     private static string Id(Grant grant, string json)
     {
-        var prefix = grant.Proxy == null ? "bkm-" :
-            (grant.Kind == RecordRemovalDriver.Profile.Target ? "prf-" : "sub-") + grant.Proxy.RecordId.ToString("N") + "-";
+        var prefix = grant.Tunnel != null
+            ? (grant.Kind == TunnelRemovalReview.Profile ? "tpf-" : "tdf-") + grant.Tunnel.Target.RecordId.ToString("N") + "-"
+            : grant.Proxy == null ? "bkm-" :
+                (grant.Kind == RecordRemovalDriver.Profile.Target ? "prf-" : "sub-") + grant.Proxy.RecordId.ToString("N") + "-";
         return prefix + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(json)));
     }
 
@@ -146,7 +159,11 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
         (id.StartsWith("prf-", StringComparison.Ordinal) || id.StartsWith("sub-", StringComparison.Ordinal)) &&
         id[4..36].All(char.IsAsciiHexDigitLower) && id[37..].All(char.IsAsciiHexDigitLower);
 
-    internal static bool ValidId(string? id) => BrowserApiRoutes.IsUninstallAuthorizationId(id) || ProxyId(id);
+    internal static bool TunnelId(string? id) => id is { Length: 101 } && id[36] == '-' &&
+        (id.StartsWith("tpf-", StringComparison.Ordinal) || id.StartsWith("tdf-", StringComparison.Ordinal)) &&
+        id[4..36].All(char.IsAsciiHexDigitLower) && id[37..].All(char.IsAsciiHexDigitLower);
+
+    internal static bool ValidId(string? id) => BrowserApiRoutes.IsUninstallAuthorizationId(id) || ProxyId(id) || TunnelId(id);
 
     internal static Grant? Read(RelaxKonOsDbContext db, string id, bool requireSealed)
     {
@@ -158,7 +175,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
             """).SingleOrDefault();
         if (json == null) return null;
         var grant = JsonSerializer.Deserialize<Grant>(json);
-        return grant != null && Id(grant, json) == id && grant.Current(db) ? grant : null;
+        return grant != null && grant.Current(db) && Id(grant, json) == id ? grant : null;
     }
 
     internal static bool Consume(RelaxKonOsDbContext db, string id) =>
@@ -181,8 +198,19 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
         return result == null ? null : new(selection.PlanId, selection.DataId, selection.RecordId, result.Value.Id, result.Value.Expiry);
     }
 
+    internal TunnelUninstallAuthorization? AuthorizeTunnel(ClaimsPrincipal user, FrpcAccessStore.DraftRemoval tunnel,
+        Func<Guid, TunnelRuntimeMode, CancellationToken, Task<IDisposable?>> holdStopped, CancellationToken ct)
+    {
+        if (BusinessRemovalScope.From(user) is not { } scope) return null;
+        var result = Issue(scope, user, $"uplan-{tunnel.OperationId:N}", tunnel.ExpiresAt, null, null, null, ct,
+            tunnel, new(tunnel.Target.ProfileId, tunnel.Mode, holdStopped));
+        return result == null ? null : new(tunnel.OperationId, tunnel.Target.DataId, tunnel.Target.RecordId,
+            result.Value.Id, result.Value.Expiry);
+    }
+
     private (string Id, DateTimeOffset Expiry)? Issue(BusinessRemovalScope scope, ClaimsPrincipal user,
-        string plan, DateTimeOffset deadline, BookmarkInventory? expected, ProxyRemovalSelection? proxy, string? state, CancellationToken ct)
+        string plan, DateTimeOffset deadline, BookmarkInventory? expected, ProxyRemovalSelection? proxy,
+        string? state, CancellationToken ct, FrpcAccessStore.DraftRemoval? tunnel = null, StopProbe? probe = null)
     {
         if (BusinessRemovalScope.From(user) != scope || !long.TryParse(user.FindFirstValue("security_version"), out var version) ||
             !long.TryParse(user.FindFirstValue("exp"), out var exp) || exp is <= 0 or > 253402300799) return null;
@@ -201,7 +229,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
             if (proxy != null && !string.Equals(ProxyUninstallEvidence.StateDirectory(directory), state,
                 OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) return null;
             var grant = new Grant(plan, scope, expected, proxy, proxy == null ? null : ProxyUninstallEvidence.Capture(directory),
-                version, user.FindFirstValue("amr")!, granted, expiry, Stamp(db));
+                tunnel, version, user.FindFirstValue("amr")!, granted, expiry, Stamp(db));
             if (!grant.Current(db) || !grant.Matches(db)) return null;
             if (!Exists(db)) db.Database.ExecuteSqlRaw(Schema);
             if (!Exists(db)) return null;
@@ -221,7 +249,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
                 """) != 1 || !validity.HasWorkspaceAccess(principal, true) || expiry <= DateTimeOffset.UtcNow) return null;
             ct.ThrowIfCancellationRequested();
             tx.Commit();
-            pending[grant.Key] = (principal, id);
+            pending[grant.Key] = new(principal, id, probe);
             return (id, expiry);
         }
     }
@@ -233,7 +261,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
             if (stopping || !ValidId(id) || BusinessRemovalScope.From(user) != scope ||
                 !validity.HasWorkspaceAccess(user, true)) return false;
             var key = pending.FirstOrDefault(entry => entry.Value.Id == id).Key;
-            if (key == null) return false;
+            if (key == null || BusinessRemovalScope.From(pending[key].Principal) != scope) return false;
             using var db = factory.CreateDbContext();
             using var tx = db.Database.BeginTransaction();
             if (!Exists(db) || db.Database.ExecuteSqlInterpolated($"""
@@ -245,37 +273,65 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
         }
     }
 
-    private void Seal()
+    private async Task SealAsync(CancellationToken ct)
     {
+        Pending[] entries;
         lock (gate)
         {
+            if (stopping) return;
             stopping = true;
-            if (pending.Count == 0) return;
-            try
+            entries = pending.Values.ToArray();
+            pending.Clear();
+        }
+        if (entries.Length == 0 || ct.IsCancellationRequested) return;
+        var leases = new Dictionary<Guid, (TunnelRuntimeMode Mode, IDisposable Lease)>();
+        try
+        {
+            // The installers stop Core before Helper. Never await Helper with
+            // a SQLite writer held. Several definitions can share one profile.
+            foreach (var probe in entries.Select(e => e.Probe).OfType<StopProbe>().DistinctBy(p => p.Profile))
             {
-                using var db = factory.CreateDbContext();
-                using var tx = db.Database.BeginTransaction();
-                foreach (var (key, (principal, id)) in pending)
+                ct.ThrowIfCancellationRequested();
+                try
                 {
-                    try
-                    {
-                        if (!validity.HasWorkspaceAccess(principal, true) || Read(db, id, false) is not { } grant ||
-                            grant.Scope != BusinessRemovalScope.From(principal) || grant.Key != key || !grant.Matches(db)) continue;
-                    }
-                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
-                    {
-                        logger.LogWarning("Skipped an unreadable uninstall approval.");
-                        continue;
-                    }
-                    db.Database.ExecuteSqlInterpolated($"UPDATE main.business_uninstall_grants SET state=1 WHERE id={id} AND state=0");
+                    if (await probe.Acquire(probe.Profile, probe.Mode, ct) is { } lease)
+                        leases.Add(probe.Profile, (probe.Mode, lease));
                 }
-                tx.Commit();
+                catch (Exception) when (!ct.IsCancellationRequested)
+                {
+                    logger.LogWarning("Unable to confirm a stopped tunnel instance during shutdown.");
+                }
             }
-            catch (Exception)
+            using var db = factory.CreateDbContext();
+            using var tx = db.Database.BeginTransaction();
+            foreach (var (principal, id, probe) in entries)
             {
-                logger.LogWarning("Business uninstall handoff was not confirmed.");
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    if (!validity.HasWorkspaceAccess(principal, true) || Read(db, id, false) is not { } grant ||
+                        grant.Scope != BusinessRemovalScope.From(principal)) continue;
+                    if (grant.Tunnel is { } tunnel && (probe == null || probe.Profile != tunnel.Target.ProfileId ||
+                        !leases.TryGetValue(probe.Profile, out var held) || held.Mode != tunnel.Mode)) continue;
+                    if (!grant.Matches(db)) continue;
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+                {
+                    logger.LogWarning("Skipped an unreadable uninstall approval.");
+                    continue;
+                }
+                db.Database.ExecuteSqlInterpolated($"UPDATE main.business_uninstall_grants SET state=1 WHERE id={id} AND state=0");
             }
-            finally { pending.Clear(); }
+            ct.ThrowIfCancellationRequested();
+            tx.Commit();
+        }
+        catch (Exception)
+        {
+            logger.LogWarning("Business uninstall handoff was not confirmed.");
+        }
+        finally
+        {
+            foreach (var held in leases.Values) held.Lease.Dispose();
         }
     }
 }

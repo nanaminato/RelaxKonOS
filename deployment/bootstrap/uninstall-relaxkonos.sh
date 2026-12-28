@@ -6,6 +6,7 @@ DATA_ROOT=/var/lib/relaxkonos
 REMOVE_DATA=false
 bookmark_authorization=none
 proxy_authorizations=
+tunnel_authorizations=
 last_business=
 REMOVE_COMPONENTS=
 components_seen=false
@@ -17,7 +18,7 @@ EXPECTED_INSTALLATION_ID=
 ORIGINAL_ARGUMENTS=("$@")
 
 usage() {
-  echo 'usage: uninstall-relaxkonos.sh [--install-root PATH] [--data-root PATH] [--remove-components LIST] [--bookmark-authorization bkm-...] [--proxy-authorizations LIST] [--resume-plan uplan-...] [--remove-data] [--keep-guardian] [--expected-installation-id rki-...] [--non-interactive]' >&2
+  echo 'usage: uninstall-relaxkonos.sh [--install-root PATH] [--data-root PATH] [--remove-components LIST] [--bookmark-authorization bkm-...] [--proxy-authorizations LIST] [--tunnel-authorizations LIST] [--resume-plan uplan-...] [--remove-data] [--keep-guardian] [--expected-installation-id rki-...] [--non-interactive]' >&2
   exit 64
 }
 
@@ -25,6 +26,9 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --install-root) INSTALL_ROOT="${2:-}"; shift 2 ;;
     --data-root) DATA_ROOT="${2:-}"; shift 2 ;;
+    --tunnel-authorizations)
+      [[ -z $tunnel_authorizations && ${2:-} =~ ^(tpf|tdf)-[0-9a-f]{32}-[0-9a-f]{64}(,(tpf|tdf)-[0-9a-f]{32}-[0-9a-f]{64}){0,15}$ ]] || usage
+      tunnel_authorizations="$2"; shift 2 ;;
     --proxy-authorizations)
       [[ -z $proxy_authorizations && ${2:-} =~ ^(prf|sub)-[0-9a-f]{32}-[0-9a-f]{64}(,(prf|sub)-[0-9a-f]{32}-[0-9a-f]{64}){0,15}$ ]] || usage
       proxy_authorizations="$2"; shift 2 ;;
@@ -47,24 +51,31 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-[[ -z $resume_plan || ( $bookmark_authorization == none && -z $proxy_authorizations ) ]] || usage
+[[ -z $resume_plan || ( $bookmark_authorization == none && -z $proxy_authorizations && -z $tunnel_authorizations ) ]] || usage
 business_selection=$bookmark_authorization
 business_targets=()
 if [[ $bookmark_authorization != none ]]; then business_targets+=(browser.bookmarks); fi
-if [[ -n $proxy_authorizations ]]; then
-  if [[ $business_selection == none ]]; then business_selection=$proxy_authorizations
-  else business_selection+=",$proxy_authorizations"; fi
-  declare -A proxy_targets=()
-  IFS=, read -ra approvals <<< "$proxy_authorizations"
+declare -A selected_records=()
+for batch in "$proxy_authorizations" "$tunnel_authorizations"; do
+  [[ -n $batch ]] || continue
+  if [[ $business_selection == none ]]; then business_selection=$batch
+  else business_selection+=",$batch"; fi
+  IFS=, read -ra approvals <<< "$batch"
   for approval in "${approvals[@]}"; do
-    kind=proxy.profiles
-    if [[ $approval == sub-* ]]; then kind=proxy.subscriptions; fi
+    case $approval in
+      prf-*) kind=proxy.profiles ;;
+      sub-*) kind=proxy.subscriptions ;;
+      tpf-*) kind=tunnels.profiles ;;
+      tdf-*) kind=tunnels.definitions ;;
+      *) usage ;;
+    esac
     target=$kind.${approval:4:32}
-    [[ ! ${proxy_targets[$target]+present} ]] || usage
-    proxy_targets[$target]=1
+    [[ ! ${selected_records[$target]+present} ]] || usage
+    selected_records[$target]=1
+    (( ${#selected_records[@]} <= 16 )) || usage
     business_targets+=("$target")
   done
-fi
+done
 business_csv=$(IFS=,; echo "${business_targets[*]}")
 pending_selection=$business_selection
 IFS=, read -ra requested_components <<< "$REMOVE_COMPONENTS"
@@ -1134,7 +1145,7 @@ system_uninstall_step() {
   case "$1" in
     freeze) freeze_system ;;
     revision) check_removal ;;
-    independence|bookmarks|proxy.profiles.*|proxy.subscriptions.*) require_stopped "${frozen_units[@]}"; check_removal ;;
+    independence|bookmarks|proxy.profiles.*|proxy.subscriptions.*|tunnels.definitions.*|tunnels.profiles.*) require_stopped "${frozen_units[@]}"; check_removal ;;
     components) cleanup_selected_components ;;
     verify-components) verify_component_batch ;;
     guardian) remove_system_guardian ;;
@@ -1325,7 +1336,7 @@ for step in "${steps[@]}"; do
     if [[ $step == revision ]]; then
       printf 'revision %s\n' "$removal_revision" >&"$writer"
     else
-      if [[ $step == bookmarks || $step == proxy.* ]]; then
+      if [[ $step == bookmarks || $step == proxy.* || $step == tunnels.* ]]; then
         last_business=$step
         if [[ $pending_selection == *,* ]]; then pending_selection=${pending_selection#*,}; else pending_selection=none; fi
       fi

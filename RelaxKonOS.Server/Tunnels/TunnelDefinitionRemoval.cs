@@ -53,8 +53,9 @@ internal sealed partial class FrpcAccessStore
     private static readonly RecordRemovalDriver.Selection RemoveProfile = new(
         TunnelRemovalReview.Profile, "relaxkonos.tunnels", "Remove the empty profile and its encrypted token. Preserve native files.");
 
-    private static IDataProtector Protector(ObservationScope scope) =>
-        RemovalProof.CreateProtector(Principal(scope)).CreateProtector(scope.SessionId!.Value.ToString("N"));
+    private static IDataProtector Protector(ObservationScope scope, bool uninstall) =>
+        RemovalProof.CreateProtector(Principal(scope)).CreateProtector(scope.SessionId!.Value.ToString("N"))
+            .CreateProtector(uninstall ? "uninstall" : "immediate");
 
     private async Task<TunnelRuntimeMode?> OwnedModeAsync(Guid subject, ReviewTunnelRemovalRequest target, CancellationToken ct)
     {
@@ -128,9 +129,9 @@ internal sealed partial class FrpcAccessStore
 
     internal async Task<TunnelRemovalReview?> ReviewRemovalAsync(ObservationScope scope, ReviewTunnelRemovalRequest target,
         Func<Guid, TunnelRuntimeMode, CancellationToken, Task<IDisposable?>> holdStopped, Func<Task<bool>> authorized,
-        CancellationToken ct)
+        CancellationToken ct, bool uninstall = false)
     {
-        var protector = Protector(scope);
+        var protector = Protector(scope, uninstall);
         if (!await authorized() || await OwnedModeAsync(scope.SubjectId, target, ct) is not { } mode) return null;
         using var lease = await holdStopped(target.ProfileId, mode, ct);
         if (lease == null) return null;
@@ -144,12 +145,12 @@ internal sealed partial class FrpcAccessStore
             target.Revision, review.ExpiresAt, protector.Protect(JsonSerializer.Serialize(review)));
     }
 
-    internal DraftRemoval? ReadRemovalReview(ObservationScope scope, ApplyTunnelRemovalRequest request)
+    internal DraftRemoval? ReadRemovalReview(ObservationScope scope, ApplyTunnelRemovalRequest request, bool uninstall = false)
     {
         if (request is not { Review: { DataId: TunnelRemovalReview.Definition or TunnelRemovalReview.Profile,
                 Proof.Length: > 0 and <= 2048 } review } || request.ConfirmedDataId != review.DataId) return null;
         DraftRemoval? approval;
-        try { approval = JsonSerializer.Deserialize<DraftRemoval>(Protector(scope).Unprotect(review.Proof)); }
+        try { approval = JsonSerializer.Deserialize<DraftRemoval>(Protector(scope, uninstall).Unprotect(review.Proof)); }
         catch (Exception e) when (e is CryptographicException or FormatException or JsonException) { return null; }
         var target = new ReviewTunnelRemovalRequest(review.RecordId, review.ProfileId, review.Revision, review.DataId);
         if (approval == null || approval.OperationId != review.OperationId || approval.Target != target ||
@@ -175,7 +176,19 @@ internal sealed partial class FrpcAccessStore
         return receipt;
     }
 
-    // The caller must hold the stopped-instance lease and own the transaction.
+    internal async Task<bool> MatchesAsync(DraftRemoval approval, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction == null || approval.SubjectId == Guid.Empty ||
+            approval.WorkspaceId == Guid.Empty || approval.OperationId == Guid.Empty ||
+            !Enum.IsDefined(approval.Mode) || clock.GetUtcNow() >= approval.ExpiresAt ||
+            approval.Digest is not { Length: 64 } || !await RemovalSchemaAsync(ct) ||
+            await OwnedModeAsync(approval.SubjectId, approval.Target, ct) != approval.Mode) return false;
+        var digest = await InspectDraftAsync(approval.SubjectId, approval.Target, approval.Mode, ct);
+        return digest == approval.Digest && await RemovalReceiptAsync(approval.SubjectId, approval.WorkspaceId,
+            approval.OperationId, ct) == null;
+    }
+
+    // Requires the stopped-instance lease or the platform freeze after sealed handoff.
     // A receipt is provisional until the surrounding transaction commits.
     internal async Task<TunnelRemovalReceipt?> RemoveReviewedRowAsync(DraftRemoval approval,
         Func<Task<bool>> authorized, CancellationToken ct)

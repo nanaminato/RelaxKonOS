@@ -9,6 +9,10 @@ public static class TunnelApiRoutes
     public const string Tunnels = $"/{V1}/tunnels";
     public const string GrantAccess = $"{Tunnels}/instance-access/grant";
     public const string RevokeAccess = $"{Tunnels}/instance-access/revoke";
+    public const string ReviewUninstall = $"{Tunnels}/uninstall/review";
+    public const string AuthorizeUninstall = $"{Tunnels}/uninstall/authorize";
+    public const string RevokeUninstall = $"{Tunnels}/uninstall/authorizations/{{authorizationId}}";
+    public static string RevokeUninstallFor(string id) => $"{Tunnels}/uninstall/authorizations/{Uri.EscapeDataString(id)}";
     public const string ReviewRemoval = $"{Tunnels}/removals/review";
     public const string ApplyRemoval = $"{Tunnels}/removals/apply";
     public const string RemovalReceipt = $"{Tunnels}/removals/{{operationId:guid}}";

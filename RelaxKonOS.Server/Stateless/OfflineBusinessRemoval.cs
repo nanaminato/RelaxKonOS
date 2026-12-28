@@ -2,6 +2,8 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using RelaxKonOS.Server.Proxy;
+using RelaxKonOS.Server.Tunnels;
+using RelaxKonOS.Protocol.Tunnels;
 using RelaxKonOS.Protocol.Browser;
 using RelaxKonOS.Protocol.Stateless;
 using RelaxKonOS.Server.Files;
@@ -29,7 +31,7 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
         return items.Length is > 0 and <= 17 && items.Distinct().Count() == items.Length &&
             items.Skip(BrowserApiRoutes.IsUninstallAuthorizationId(items[0]) ? 1 : 0).Count() <= 16 &&
             items.Select((id, i) => i == 0 && BrowserApiRoutes.IsUninstallAuthorizationId(id) ||
-                system && BusinessUninstall.ProxyId(id)).All(ok => ok);
+                system && (BusinessUninstall.ProxyId(id) || BusinessUninstall.TunnelId(id))).All(ok => ok);
     }
 
     private RelaxKonOsDbContext Open(bool writable)
@@ -87,6 +89,16 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
                 if (account is Guid owner ? db.Bookmarks.AsNoTracking().Any(b => b.UserId != owner) :
                     db.Bookmarks.AsNoTracking().Any()) return false;
             }
+            if (current.Any(g => g.Tunnel != null))
+            {
+                // A draft still has its owning profile. A profile cannot be
+                // pre-approved while any draft uses it. Remove drafts first.
+                if (remaining.Any(g => g.Kind == TunnelRemovalReview.Definition) ||
+                    db.TunnelDefinitions.Any() || db.TunnelServerProfiles.Count() !=
+                        remaining.Count(g => g.Kind == TunnelRemovalReview.Profile) ||
+                    db.TunnelSecrets.Any(secret => !db.TunnelServerProfiles.Any(p => p.Id == secret.ServerProfileId)) ||
+                    db.Database.SqlQueryRaw<int>("SELECT 1 AS Value FROM main.frpc_bindings").Any()) return false;
+            }
             if (current.Any(g => g.Kind == "proxy.profiles") &&
                 db.Database.SqlQueryRaw<long>("SELECT count(*) AS Value FROM main.proxy_profiles").Single() !=
                     remaining.Count(g => g.Kind == "proxy.profiles")) return false;
@@ -127,7 +139,7 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
         if (grants == null) return null;
         var review = UninstallPlanCoordinator.ReviewPlatformPurge(directory, out var surrounding);
         var blockers = review.Blockers;
-        var expected = grants.Skip(next).Select(g => g.Kind).ToHashSet(StringComparer.Ordinal);
+        var expected = grants.Skip(next).Select(g => g.Tunnel != null ? TunnelRemovalReview.Definition : g.Kind).ToHashSet(StringComparer.Ordinal);
         if (expected.Count != blockers.Count || blockers.Any(b =>
             b.Code != "uninstall.blocked.nested_retained_directory" || !expected.Remove(b.ResourceId)) ||
             (Committed && !review.CanExecute)) return null;
@@ -150,6 +162,18 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             bool Safe() => Verify(db, true) && !ct.IsCancellationRequested &&
                 (!purge || expectedRevision != null && ReviewPurge() == expectedRevision);
             var owner = grant.Scope.UserId;
+            if (grant.Tunnel is { } tunnel)
+            {
+                using var tx = db.Database.BeginTransaction();
+                if (!Safe()) return false;
+                var store = new FrpcAccessStore(db, TimeProvider.System);
+                var tunnelReceipt = store.RemoveReviewedRowAsync(tunnel, () => Task.FromResult(StillApproved()), ct)
+                    .GetAwaiter().GetResult();
+                if (tunnelReceipt == null || !StillApproved() || !BusinessUninstall.Consume(db, id)) return false;
+                tx.Commit();
+                next++;
+                return true;
+            }
             if (grant.Proxy is { } proxy)
             {
                 var evidence = grant.Evidence!;
