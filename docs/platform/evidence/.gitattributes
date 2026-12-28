@@ -277,3 +277,5 @@ p5-442-winclean.txt -text whitespace=cr-at-eol
 p5-443-user.txt -text whitespace=cr-at-eol
 p5-443-scope.txt -text whitespace=cr-at-eol
 p5-443-resumepass.txt -text whitespace=cr-at-eol
+p5-444-winpass.txt -text whitespace=cr-at-eol
+p5-444-winclean.txt -text whitespace=cr-at-eol

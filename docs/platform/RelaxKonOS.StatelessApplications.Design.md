@@ -311,5 +311,5 @@ Linux 系统版 SSH 预览分别列出证书续期、PostgreSQL 备份和订阅�
   - 持续任务与恢复：独立物理机恢复、完整安装身份/密钥/授权头与台账同步回退后的外部撤销证据、未报告启动的运行与已脱离后代进程、Windows 整机断电、除 [Docker 引擎信息、清单和内置 none 网络详情](RelaxKonOS.StatelessApplications.Acceptance.md#docker-network-inspect-411)外的其他请求卡死、其余监测源的停服覆盖，以及订阅以外业务域的实体移动端生产身份恢复。
 - **五维卸载与业务数据销毁**：
   - 其余业务数据项的独立销毁界面/端点与第 6 阶段接入平台计划、已发出程序删除批准或清空数据后发生部分失败时的恢复。
-  - [第 431 轮](RelaxKonOS.StatelessApplications.Acceptance.md#nginx-removal-431)已在 Windows 系统版实测未启动的受管 Nginx 移除和站点保留。仍需核对运行中的组件、其他第三方组件移除、清理中途断电、最后两个身份文件删除期间中断，以及 Windows 个人版整机与失败重试复验。
+  - [第 431 轮](RelaxKonOS.StatelessApplications.Acceptance.md#nginx-removal-431)已在 Windows 系统版实测未启动的受管 Nginx 移除和站点保留。[第 434 轮](RelaxKonOS.StatelessApplications.Acceptance.md#running-nginx-434)补验同一模式下运行中的 Nginx。仍需核对其他运行中的组件、其他第三方组件移除、清理中途断电、最后两个身份文件删除期间中断，以及 Windows 个人版整机与失败重试复验。
   - 升级前已弃用且从未登记的自定义部署目录仍须人工核对。
