@@ -1,0 +1,14 @@
+archive 5bc3b3829b1a6fb5fd1434f00f6ff834538f3c33513fac5838b5005ac3c1ca58 278855680
+bundle: OK
+PASS verified systemd runner
+PASS starting isolated tunnel-removal check
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS legacy DELETE absent, unknown field, wrong confirmation, target substitution and stale revision rejected
+PASS confirmed single draft removal, replay refused, sibling intact
+PASS managed draft removed after Helper confirmed no active process
+PASS Core and Helper restarted, receipt survived, protected profile value and sibling retained
+PASS systemd tunnel-removal acceptance
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed

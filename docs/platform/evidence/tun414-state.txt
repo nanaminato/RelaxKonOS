@@ -1,0 +1,9 @@
+PASS frpc scoped instance identity and generation drift across three simulated owners.
+PASS frpc systemd unit, invocation, process generation, cgroup, arguments and integrity fixtures.
+PASS frpc Windows host lineage, generation, registration, argument and stale state fixtures.
+PASS frpc scoped IPC, redaction, malformed requests, mismatched receipts and late revocation.
+PASS production frpc child start and observation share host pin and reject an untrusted image.
+PASS frpc retained process attestation using local test apphost, wrong digest, PID replay, identical replacement and exit.
+PASS frpc pinned child configuration, content revision, replacement and size limits.
+PASS frpc target grants, scope isolation, revocation, configuration gaps and drift.
+FRP applied-state, protocol, and TOML safety checks passed.
