@@ -2,11 +2,11 @@
 
 本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
 
-## 第 308 至 355 轮按安装模式复核
+## 第 308 至 356 轮按安装模式复核
 
 | 模式 | 应用和已验证行为 | 本轮未覆盖 |
 | --- | --- | --- |
-| WindowsSystem | 入站代理[存量连接到期](#windows-expiry-stream-308)。原生 Nginx [在线变更](#nginx-live-311)、[回滚](#nginx-rollback-312)、[清空重装](#nginx-live-purge-313)、[更换主进程后核查](#nginx-master-314)和[人工恢复原配置](#nginx-master-316)。[323–325 版启动和 TLS 失败记录](#nginx-preflight-325)。修复后通过 [HTTPS 在线变更和中断核查](#nginx-tls-326)与[未决时清空重装](#nginx-tls-purge-327)。[主备证书切换和证书目录卸载保护](#nginx-windows-350)、[三工作进程及未决时清空重装](#nginx-workers-351)、[无关进程复用旧主进程 PID 时核查证书切换](#nginx-pid-352)。[SMB 隐藏共享冲突和清空后独立访问](#smb-scope-353)、[SMB 目录身份替换与重装后重新发现](#smb-identity-354)、[桌面本机与 SSH 活动共享预览](#smb-preview-355) | 新主进程本身取得相同 PID 的实机核查、SMB 组件归属清理 |
+| WindowsSystem | 入站代理[存量连接到期](#windows-expiry-stream-308)。原生 Nginx [在线变更](#nginx-live-311)、[回滚](#nginx-rollback-312)、[清空重装](#nginx-live-purge-313)、[更换主进程后核查](#nginx-master-314)和[人工恢复原配置](#nginx-master-316)。[323–325 版启动和 TLS 失败记录](#nginx-preflight-325)。修复后通过 [HTTPS 在线变更和中断核查](#nginx-tls-326)与[未决时清空重装](#nginx-tls-purge-327)。[主备证书切换和证书目录卸载保护](#nginx-windows-350)、[三工作进程及未决时清空重装](#nginx-workers-351)、[无关进程复用旧主进程 PID 时核查证书切换](#nginx-pid-352)。[SMB 隐藏共享冲突和清空后独立访问](#smb-scope-353)、[SMB 目录身份替换与重装后重新发现](#smb-identity-354)、[桌面本机与 SSH 活动共享预览](#smb-preview-355)、[SMB 同名重建后旧评审失效](#smb-generation-356) | 新主进程本身取得相同 PID 的实机核查、SMB 组件归属清理 |
 | LinuxSystem | 事件告警中心与 Docker 的[停止和恢复](#docker-heartbeat-309)、[异常退出及离线恢复](#docker-heartbeat-310)、[全程离线时补报](#docker-heartbeat-315)。文件服务[单个 Samba 定义授权移除](#samba-remove-317)、[双端交接](#samba-remove-318)、[多共享中单独移除](#samba-remove-319)、[多共享双端复核](#samba-remove-320)、[多文件中的共享定义移除](#samba-remove-321)和[交接复核](#samba-remove-322)。原生 Nginx [主备证书切换与中断恢复](#nginx-tls-linux-328)。事件告警中心[应用部署与 Compose 补报](#terminal-alert-329)、[模块停用隔离](#terminal-alert-330)、[真实镜像部署补报](#deployment-alert-331)。应用部署[中断后的候选容器核对](#deployment-candidate-332)与[首次检查前的同名替换](#deployment-create-333)。[空目录接回带卷和无卷应用](#deployment-volumes-334)、[保留秘密版本与回滚](#deployment-secrets-335)、[恢复后双会话交接](#deployment-handoff-336)、[停用模块后的秘密目录保护](#deployment-purge-336)、[已集成的 Nginx 站点接回](#deployment-site-338)、[无站点部署复验](#deployment-mounts-338)、[请求执行期间交接](#deployment-control-339)、[定义写入后断连](#deployment-disconnect-340)、[提交后强停 Core](#deployment-atomic-341)、[整批秘密的两次强停](#deployment-publication-342)、[普通应用删除中断](#deployment-removal-343)、[Nginx 站点解绑](#deployment-site-removal-344)、[网站发布冲突和重放](#website-draft-345)、[部署切换与回滚](#deployment-switch-346)、[回滚后接回原容器与草稿](#deployment-switch-347)、[双域名 HTTPS 切换和恢复](#deployment-tls-348)、[证书目录清空保护](#certificate-purge-349) | 同一停机窗口内多次故障的完整重建和 SMB 组件清理 |
 | WindowsUser | 本轮未执行 | 仍需在非管理员桌面确认专属 Helper 的 UAC |
 | LinuxUser | 本轮未执行 | 本轮的系统级监测与服务验证未在个人版执行 |
@@ -196,7 +196,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | B | Docker | [329 版 LinuxSystem](#terminal-alert-329)复验 Compose 部分失败与成功恢复告警。[315 版 LinuxSystem](#docker-heartbeat-315)实测平台停机期间的服务中断与恢复补报。系统版 HTTP 清单为完整，2 个容器、3 个镜像、4 个网络、0 个卷与 CLI 一致，隔离 Compose 渲染通过。LinuxUser 403。07 已通过受审发布及 Core 重启回执查询。17 通过草稿改版与旧路由退役。45 通过四种项目操作及容器原地重启后的失效检查。51 至 55 通过设备接管、独立容器七项操作、重名拒绝、派发中断和引擎确认恢复。56 通过网络完整 ID 核验和私有引擎资源归属检查。58–59 已验证网络删除和创建，64 验证独立卷创建与删除，65 验证镜像删除和中断后同标签替换。83 验证按标签和摘要拉取及中断回查。84 验证仓库缺少清单或镜像层时的拒绝与重新评审。95 验证独立容器创建，99–100 验证无标签镜像导入、导出与恢复，105 验证旧构建路由退役。118 在私有 systemd 验证引擎启停、重启和非专属套接字拒绝。桌面清单、弹窗、回查和取消通过。218 轮 SM-X510 已核对 Ubuntu 217 版真实清单、引擎评审和交接撤权。219 轮同一平板通过外部项目选源、文件变化拒绝与重新评审。220 轮已用固定样本实测平板上传、导入评审与撤权。221 版隔离环境实测容器台账异常同时阻止模块停用与清空。未验系统文件选择器与真实归档往返，未从平板发布外部项目 |
 | B | Firewall | LinuxUser 403。系统版 08 原生读取和旧直写路由退役通过。42 版私有 UFW 已验外部重排失效、同条件异动作拒绝、合成管理连接断开及外部恢复。79 版已退役独立状态读取。80 版已拒绝 12 个旧 Helper 指令，97–98 验证回执查询和无执行器时的拒绝。221 版隔离环境实测规则台账异常阻止模块停用与清空。产品条件执行器和自动恢复待验 |
 | B | Tailscale | 23 版 LinuxSystem 已切换原生状态契约，本机和 2 个对端与 CLI 一致。Windows 独立进程的真实管道读取通过。30 版已切换生产评审，31 版移除旧模块方法并修复回执重开，在 Ubuntu 验证缺独立控制台拒绝与旧请求退役。真实写入和挑战待验 |
-| B | FileServices | [第 355 轮](#smb-preview-355)覆盖 Windows 系统版共享逻辑路径预览。[354 版 WindowsSystem](#smb-identity-354)验证物理目录替换、权限交接和清空后重新发现。[353 版 WindowsSystem](#smb-scope-353)验证临时和持久隐藏共享阻止卸载，根外独立共享在平台清空后保持可读。系统版 SMB 服务未运行、445 未监听，共享观察为 unavailable，不能判为零共享。39–40 版另在私有 systemd 下通过外部共享备注发布、回执恢复、重载失败补偿和 SMB3 实际读写核对。185 版在相同隔离方式下通过授权读写切换、实际 SMB3 传输及失败补偿。91 版拒绝显式移除 SMB。Windows 11 另通过一次性 Helper 外部备注、共享创建和 ACL 切换实测，194 轮增加了真实 SQLite 台账与托管备注恢复。Windows 系统版另验证了删除范围重叠拒绝与无关共享保留。Linux 系统版 193 已核对静态共享重叠、配置替换拒绝及独立共享清空后读写。227 版验证 Windows 系统服务创建与修改、实际读写、两次登录交接与清空重装后独立共享的重新发现。[317 版](#samba-remove-317)已验 Linux 系统版单共享定义授权移除。[第 318 轮](#samba-remove-318)验证跨端移除与控制权交接。[319 版](#samba-remove-319)核对同文件多共享移除、失败补偿和保留项访问。[第 320 轮](#samba-remove-320)验证双端交接和保留项回读。[321 版](#samba-remove-321)验证多个独立文件中的单项移除，[第 322 轮](#samba-remove-322)复核双端交接。Windows 删除定义与 SMB 组件清理均只验拒绝 |
+| B | FileServices | [356 版 WindowsSystem](#smb-generation-356)核对同名共享重建、旧评审作废和重装后的外部共享。[第 355 轮](#smb-preview-355)覆盖 Windows 系统版共享逻辑路径预览。[354 版 WindowsSystem](#smb-identity-354)验证物理目录替换、权限交接和清空后重新发现。[353 版 WindowsSystem](#smb-scope-353)验证临时和持久隐藏共享阻止卸载，根外独立共享在平台清空后保持可读。系统版 SMB 服务未运行、445 未监听，共享观察为 unavailable，不能判为零共享。39–40 版另在私有 systemd 下通过外部共享备注发布、回执恢复、重载失败补偿和 SMB3 实际读写核对。185 版在相同隔离方式下通过授权读写切换、实际 SMB3 传输及失败补偿。91 版拒绝显式移除 SMB。Windows 11 另通过一次性 Helper 外部备注、共享创建和 ACL 切换实测，194 轮增加了真实 SQLite 台账与托管备注恢复。Windows 系统版另验证了删除范围重叠拒绝与无关共享保留。Linux 系统版 193 已核对静态共享重叠、配置替换拒绝及独立共享清空后读写。227 版验证 Windows 系统服务创建与修改、实际读写、两次登录交接与清空重装后独立共享的重新发现。[317 版](#samba-remove-317)已验 Linux 系统版单共享定义授权移除。[第 318 轮](#samba-remove-318)验证跨端移除与控制权交接。[319 版](#samba-remove-319)核对同文件多共享移除、失败补偿和保留项访问。[第 320 轮](#samba-remove-320)验证双端交接和保留项回读。[321 版](#samba-remove-321)验证多个独立文件中的单项移除，[第 322 轮](#samba-remove-322)复核双端交接。Windows 删除定义与 SMB 组件清理均只验拒绝 |
 | B | WebServers | [352 版 WindowsSystem](#nginx-pid-352)已验无关进程复用原主进程 PID 时的恢复。[351 版 WindowsSystem](#nginx-workers-351)验证三进程 HTTPS 切换、子进程补位、回滚、重启核查及未决时清空重装。[350 版 WindowsSystem](#nginx-windows-350)实测独立 Nginx 在线主备证书切换、错误响应回滚及更换主进程后核查。[348 版 LinuxSystem](#deployment-tls-348)实测两个 HTTPS 站点共用 443 端口，切换和补偿后逐域名核对证书与响应。[346 版 LinuxSystem](#deployment-switch-346)实测同实例两站点共用一次重载，明确失败后补偿。[345 版 LinuxSystem](#website-draft-345)实测站点登记版本漂移时拒绝发布。[344 版 LinuxSystem](#deployment-site-removal-344)实测应用删除时保留相邻路由，撤下唯一根路由后原站点返回 404。35 版 LinuxSystem 已通过 PAM 与 Helper 原生配置读取。私有 systemd 验证未登记站点、越界链接拒绝、外部编辑与重载前后实际流量。37 版通过限定域名发布、重复提交与中断回查。38 版验证旧站点路由退役、受管发布与漂移保护。184 版已测回环端口在线切换与失败恢复。213 版 LinuxSystem 静态 HTTPS 域名和端口变更、SNI 指纹、错误响应回滚通过。215 版 LinuxSystem 完成在线候选、回滚与停服候选的中断核对、同内容文件替换拒绝和独立冲突回执复验。216 版 LinuxSystem 完成桌面与 Android 模拟器双向端口变更、回执读取和旧控制端撤权复验。217 版在上述跨端复验之外通过 LinuxSystem 受管实例八项操作和受管发布的交接撤权检查。安装后刷新旧令牌和注销复验通过。231 版 LinuxSystem 验证原生站点主备证书切换、交接撤权、在线及停服中断核对。LinuxUser 按宿主模式禁用该组接口。232 版 WindowsSystem 验证两个未登记站点、外部改名与重载、停服 SCM 读取及清空后独立 Nginx 保留。[311 版 WindowsSystem](#nginx-live-311)已验停服及在线域名和端口写入、回执中断与清空重装。[第 313 轮](#nginx-live-purge-313)已验在线变更未决时清空平台、重装隔离和接回。[第 316 轮](#nginx-master-316)已验主进程更换后的原配置与候选核查。LinuxSystem 233 版已验受管发布持久回执。[326 版](#nginx-tls-326)实测 WindowsSystem 在线 HTTPS 域名、端口、回滚与中断核查，[第 327 轮](#nginx-tls-purge-327)实测平台清空与重装。[328 版](#nginx-tls-linux-328)复验 LinuxSystem 共用证书校验后的主备切换和中断恢复。外部监听、策略外证书部署和 Windows 新主进程本身复用旧 PID 的实机核查未验 |
 | B | Databases | 228 版隔离 LinuxSystem 通过实际 Core 与停服执行器切换、强停后按原操作核对和防重放。223 版隔离 LinuxSystem 验证 PostgreSQL 18.7 跨时段和替换策略拒绝、停服备份、恢复及在线接回。宿主系统版 PostgreSQL 未发现实例，MySQL 发现一个运行中的原生实例，缺凭据未测连接。结果与 systemd 一致。28 版已在隔离的 PostgreSQL 18.7 实例验证停服自动备份、独立恢复、行和权限对照。112 版在同宿主第二个干净容器恢复数据和授权。199 轮已实测跨机离线恢复 PostgreSQL 普通表，未转移账号和授权。完整实例异机恢复待验 |
 | B | Squid | Ubuntu [隔离解析与真实流量](../../Tests/Server/run-squid-isolated-linux.sh) 200、403、407。LinuxUser 未登录 401，登录后 403。隔离进程重载、补偿和两处中断已验。34 版真实 PAM、Helper、systemd 重载、密钥缺失与三种回执重开通过。239 至 240 版已验主配置替换后强停 Helper、两种管理员结案和[桌面与 Android 交接](#240-版-squid-跨端控制权交接)。断电恢复待验 |
@@ -5426,3 +5426,36 @@ Helper 和测试项目编译有警告，原生 SMB 样本、文件服务和模�
 | smb355-stdin.log | `f8bc22f46c3755e0b45e4d38abd47411ac63903302c82d3458bd4c2aaf11349d` |
 | smb355-stdin-live.log | `564d8ec160f64b2ed072bd9b1ce83693cb74cf1bb7bb735e3e4b86b7bcde6abf` |
 | smb355-clean.log | `9054eff5ef87280797119dcd022bb697bb343d5fb859c4b1494a0a9f7a6babc8` |
+
+<a id="smb-generation-356"></a>
+### 356 版 · Windows 系统版 SMB 同名重建与评审失效
+
+[Helper 取证](../../RelaxKonOS.PrivilegedHelper/WindowsShareRegistry.cs)提交 `8d0995feb`，[系统验收](../../Tests/Deployment/WindowsSmbServiceAcceptance.ps1)提交 `1807a19e5`。LocalSystem Helper 变更需要重新部署完整 win-x64 包 `0.3.0-dev.stateless356`，SHA-256 为 `367e9c17304e915d3fc7a415915459bc4a206c7cc3e610961244d71830383915`。隔离 Windows 11 Home 虚拟机仅监听回环 18556，开启 Guardian。
+
+同名同路径测试共享先删除再重建，注册表中的共享定义和观察到的 MSFT_SmbShare 属性相同，Win32_Share 没有安装时间。此次短时间窗口内四个 SMBServer 日志均未找到匹配项。两轮原生创建、读取、改备注和删除中，Shares 和 Security 项的最后写入时间在重建时改变，单纯读取不变。改备注时只观察到 Shares 时间变化。
+
+- 首次安装 `rki-42c595e4fc3b8ae5dca2997012c6bf90` 通过旧创建评审拒绝与目录替换检查。先做回环访问后，重建前置检查失败，未逐项定位触发条件。清理测试对象与账号，清空计划 `uplan-4ab49ec516d34ad4b27d10e567b12d2c` 通过。复测把重建检查放到回环访问前，保留零连接要求。
+- 第二次安装 `rki-16d446c91f84639a6fec62667a66c6f6`。预览后临时占用再释放名称，旧创建 `baf98e9b-a559-42c4-bb15-3f37ad2a3231` 被拒。经授权新建并改备注后，先验证原路径更换目录使评审失效，复原后又在原目录删除并重建相同共享。重建前重复预览的标识稳定，重建后资源和权限修订相同。旧备注 `ae67e033-8e1e-4b1d-824a-1c04d5e4a1d4` 和权限 `ad2b57e0-82eb-461e-889c-a7fe5a77d752` 均被拒。三项旧请求均返回 409，按操作号查询均为 404，无未决项。
+- 重新评审后允许读写再恢复只读，实际回环访问及回执重查通过。同账号第二会话取得控制权，旧会话只读。删除定义及显式移除 SMB 组件被阻止。清空计划 `uplan-36bd28c04b854bbb861dc0f2c92bd443` 完成六步。LanmanServer 进程、共享描述符、目录权限和标记文件未变。重装 `rki-3b1779df9d155fd39c281ac583562219` 发现外部共享，修订相同，归属 noRecord，旧回执不可见且原文件可读。清理测试对象、账号和配置文件。复用该安装进行下一轮防火墙修复前比对后，最终计划 `uplan-6ece373d60a343549ecce0c21106a8e6` 完成六步，清除平台及测试暂存目录。
+
+Helper 和测试项目带警告编译，SMB 样本、文件服务及模块边界回归通过。时间戳对整组共享生效，可能使无关评审失效。最后检查与写入之间仍存在竞争，重新评审也无法证明原共享始终存在。Windows 共享删除保持阻断。本轮未测 Windows Server、个人版和移动端。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| build-win356.log | `941fa924d1087e2294b2fb16bb022ef21a56907fc17207ea867e3b1771538d11` |
+| smb356-clean.log | `b034fc74751805f4b58d047a6055756e78fdc5cbd0bc41ba3bbbec37ff89729d` |
+| smb356-file-services.log | `e78400186adbc17cc457ff1ffd6fd30edfaf4c7642cc1123f90fbee89e7e2428` |
+| smb356-generation.log | `7dbafcd049c8cedb8c1f71c2541d1d936f21229225085c401fce129b1ffbe117` |
+| smb356-install.log | `85617346b28a3c1f6c9fac91f6146d114aac2803f7c5f09b880bea627c32d8b1` |
+| smb356-install2.log | `fba7b4a1c49ff00ee99cc0a711ddd2826ef888452a8ea47faf081f4ae9010679` |
+| smb356-live.log | `0a1621e979dfc0f11a6d223139784b6c7a7aa355cb8f1aae400ea03082e40c85` |
+| smb356-live2.log | `a7e2b19f08a1d975188d18fc370d2132f7b5a263ebe6b45068c3f95ceacf9c49` |
+| smb356-module-boundary-milestones.log | `37f478c69af0479de4c8ce50b072ef8c9ab63391af5a2d2e2865344e37c8f61a` |
+| smb356-RelaxKonOS.PrivilegedHelper.log | `b723840a0a483350a7db24710ebd31b8200d85fbddd78d62f55949db59316337` |
+| smb356-RelaxKonOS.Server.Tests.log | `8295ac08b20100a23d357dee7c669b56d706c79694714b3b9024301c05569e05` |
+| smb356-reset1.log | `96af29c81667628c290f9e436f839fe1fc1907a74aa059dcd21c0013392e483f` |
+| smb356-script.log | `e5b9ccaeaf11377ce932ec725bb1ee686fd933efa34f001b09a7fceca738c1ee` |
+| smb356-script2.log | `e5b9ccaeaf11377ce932ec725bb1ee686fd933efa34f001b09a7fceca738c1ee` |
+| smb356-smb-samples.log | `f9bdaabd53b6b9b145ec658099347a492006e4d5a08ea90cc399f4f18c8a95b1` |
+| smb356-stage.log | `21bc39ed3b58034b4fb299b6030683ecd90b94c60229cae7e3e5e7cb9c4f041d` |
+| smb356-stamp.log | `be74a88134501e2a61b64199f91e9bb710558f8e23ff04ca87fd3902f94dcd9e` |
