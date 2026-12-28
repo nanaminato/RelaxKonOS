@@ -103,6 +103,8 @@ HTTPS 只支持两个站点的所有监听都显式使用 `listen 127.0.0.1:端�
 
 备用证书与主证书适用相同的校验规则。启用切换时，六个文件名须各不相同，三张叶证书的指纹也须各不相同。两个目标证书的文件身份均参与授权。即便只替换了未启用的私钥文件，旧字段授权也失效。切换在一次配置交换中同时修改目标站点的两条证书路径，保留其他配置字节，不写入证书和私钥文件。在线探测要求目标的叶证书变为指定证书，响应状态与正文保持一致，对照路由的证书和正文均不变。
 
+[328 版 Linux 系统版验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-tls-linux-328)复验了主备切换、备用私钥替换后旧授权失效，以及在线切换、回滚与停服写入中断后的核查。
+
 Helper 将文件身份纳入评审，隔离检查只读挂载获准的文件。运行中按 Host 发送 SNI，每个端口、每次探测都要求全新握手，核对叶证书指纹、域名、有效期和正文。指纹由本机管理员指定，允许私有证书。此核验不证明公共 CA 信任链有效。更换材料后须重新评审。
 
 官方桌面应用通过 `IExternalAppContext.NativeWebSites` 获取 `INativeWebSites`。观察中允许的 `previewName` 和 `previewPort` 分别开放域名和监听端口。站点投影必含 `certificate`，未授权时为 `null`。仅当 `previewCertificate` 允许且证书字段可直接编辑时，以 `kind=certificate`、该字段的 `fieldRef` 和另一项 `certificateSlot`（`primary` 或 `alternate`）提交。评审只显示 `Certificate` 的前后选择。文件路径、密钥和指纹不进入客户端协议。端口变更提交 kind 为 listenPort、目标监听的 fieldRef 和整数 port。只有策略中的另一个端口可通过评审，不能改变监听地址。桌面确认前核对唯一差异的字段、原值和目标值，端口差异必须保留完整监听地址。控制者通过 POST `/{id}/sites/preview` 评审，确认后以原意图、评审编号和唯一操作编号 POST `/{id}/sites`。提交需要实例范围内的 `NginxConfigurationWrite` 授权。以 GET `/operations/{operationId}` 回查。所有相对路径均基于 `/api/v1.0/webservers/native`。
