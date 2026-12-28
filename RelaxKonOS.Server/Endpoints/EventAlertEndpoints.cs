@@ -18,14 +18,20 @@ public static class EventAlertEndpoints
     public static IEndpointRouteBuilder MapEventAlertEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup(EventAlertApiRoutes.Root).RequireAuthorization().WithTags("EventAlerts");
-        group.MapGet("/events", async (int? pageSize, string? cursor, string? type, EventAlertSeverity? severity,
-            OperationalEventSource? source, EventAlertStore store, CancellationToken ct) =>
-                await HandleAsync(() => store.ListEventsAsync(pageSize ?? 50, cursor, type, severity, source, ct)))
-            .RequireAuthorization(ReadPolicy);
-        group.MapGet("/alerts", async (int? pageSize, string? cursor, OperationalAlertStatus? status,
-            EventAlertSeverity? severity, EventAlertStore store, CancellationToken ct) =>
-                await HandleAsync(() => store.ListAlertsAsync(pageSize ?? 50, cursor, status, severity, ct)))
-            .RequireAuthorization(ReadPolicy);
+        group.MapGet("/events", async (int? pageSize, string? cursor, string? type, string? severity,
+            string? source, EventAlertStore store, CancellationToken ct) =>
+        {
+            if (!TryFilter(severity, out EventAlertSeverity? level) || !TryFilter(source, out OperationalEventSource? producer))
+                return Problem(EventAlertProblemCodes.InvalidRequest, 400);
+            return await HandleAsync(() => store.ListEventsAsync(pageSize ?? 50, cursor, type, level, producer, ct));
+        }).RequireAuthorization(ReadPolicy);
+        group.MapGet("/alerts", async (int? pageSize, string? cursor, string? status,
+            string? severity, EventAlertStore store, CancellationToken ct) =>
+        {
+            if (!TryFilter(status, out OperationalAlertStatus? state) || !TryFilter(severity, out EventAlertSeverity? level))
+                return Problem(EventAlertProblemCodes.InvalidRequest, 400);
+            return await HandleAsync(() => store.ListAlertsAsync(pageSize ?? 50, cursor, state, level, ct));
+        }).RequireAuthorization(ReadPolicy);
         group.MapGet("/alerts/{alertId:guid}", async (Guid alertId, HttpContext http, EventAlertStore store,
             ISecurityAuditWriter audit, ICorrelationContextAccessor correlation, CancellationToken ct) =>
         {
@@ -76,6 +82,21 @@ public static class EventAlertEndpoints
             return await MutationResultAsync(() => store.RemoveSuppressionAsync(alertId, Actor(http.User), ct));
         }).RequireAuthorization(ManagePolicy);
         return app;
+    }
+
+    // Minimal API query binding does not apply the JSON enum naming policy.
+    // Require the same named value as the response, including multiword sources.
+    private static bool TryFilter<T>(string? value, out T? filter) where T : struct, Enum
+    {
+        filter = null;
+        if (value is null) return true;
+        foreach (var item in Enum.GetValues<T>())
+        {
+            if (System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(item.ToString()) != value) continue;
+            filter = item;
+            return true;
+        }
+        return false;
     }
 
     private static async Task<IResult> HandleAsync<T>(Func<Task<T>> action)

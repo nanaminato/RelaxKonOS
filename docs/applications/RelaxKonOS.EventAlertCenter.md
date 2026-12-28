@@ -240,13 +240,15 @@ Compose 台账的 `Failed` 与 `PartialFailed` 都计为失败，`Succeeded` 表
 
 所有公开路由在 `Shared/RelaxKonOS.Protocol/EventAlerts/EventAlertApiRoutes.cs` 中定义，基址固定为 `/api/v1.0/event-alerts`。首个正式发布前如接口改变，直接更新所有调用方、测试和文档；不保留旧路由、字段别名或双格式解析。
 
+事件与告警的查询枚举使用与 JSON 响应相同的 camelCase 名称。例如 `/alerts?status=open&severity=error`、`/events?source=docker&type=docker.network_inspect_timeout`。多词来源写作 `eventCenter`。不筛选时省略相应参数。空值、数字、错误大小写和重复枚举参数返回 HTTP 400 及 `event-alerts.invalid_request`。
+
 | 路由 | 语义 | 所需权限 |
 | --- | --- | --- |
-| `GET /events` | 游标分页的事件时间线；按时间、type、severity、state、source 过滤 | `EventsRead` |
-| `GET /alerts` | 当前/历史告警的游标分页和聚合计数 | `EventsRead` |
+| `GET /events` | 按 `type`、`severity`、`source` 筛选事件并按游标分页 | `EventsRead` |
+| `GET /alerts` | 按 `status` 和 `severity` 筛选当前与历史告警并按游标分页 | `EventsRead` |
 | `GET /alerts/{id}` | 告警、限长事件摘要、固定跳转和处理记录 | `EventsRead` + 资源访问二次检查 |
 | `GET /summary` | 未确认/打开计数、最高级别和最近更新时间 | `EventsRead` |
-| `POST /alerts/{id}/acknowledgement` | 确认并附加 1–512 字符的净化处理说明 | `EventsManage` |
+| `POST /alerts/{id}/acknowledgement` | 确认告警，可附加至多 512 字符的净化处理说明 | `EventsManage` |
 | `POST /alerts/{id}/resolve` | 仅对允许人工关闭的类型，需结构化原因 | `EventsManage` |
 | `POST /alerts/{id}/suppression` | 有效期和理由的临时抑制 | `EventsManage`；Critical 需额外授权 |
 | `DELETE /alerts/{id}/suppression` | 解除抑制 | `EventsManage` |

@@ -145,6 +145,27 @@ internal static class EventAlertChecks
         var alerts = await client.GetFromJsonAsync<EventAlertPageDto<OperationalAlertDto>>(EventAlertApiRoutes.Alerts, RelaxKonOsJsonOptions.Default);
         TestAssert.Assert(summary is { OpenCount: 1 } && alerts?.Items is [{ Status: OperationalAlertStatus.Open, ProblemCode: "deployment.build_failed" }],
             "The observer did not receive the published alert from the desktop read routes.");
+        var openAlerts = await client.GetFromJsonAsync<EventAlertPageDto<OperationalAlertDto>>(
+            EventAlertApiRoutes.Alerts + "?pageSize=50&status=open&severity=error", RelaxKonOsJsonOptions.Default);
+        var failures = await client.GetFromJsonAsync<EventAlertPageDto<OperationalEventDto>>(
+            EventAlertApiRoutes.Events + "?pageSize=50&source=deployment&severity=error&type=deployment.operation_failed",
+            RelaxKonOsJsonOptions.Default);
+        TestAssert.Assert(openAlerts?.Items is [{ Status: OperationalAlertStatus.Open }] &&
+            failures?.Items is [{ Source: OperationalEventSource.Deployment }], "Mobile filters failed to find the incident.");
+        var excluded = await client.GetFromJsonAsync<EventAlertPageDto<OperationalAlertDto>>(
+            EventAlertApiRoutes.Alerts + "?status=acknowledged&severity=error", RelaxKonOsJsonOptions.Default);
+        var other = await client.GetFromJsonAsync<EventAlertPageDto<OperationalEventDto>>(
+            EventAlertApiRoutes.Events + "?source=eventCenter&severity=warning", RelaxKonOsJsonOptions.Default);
+        TestAssert.Assert(excluded?.Items.Count == 0 && other?.Items.Count == 0, "Event or alert filters were ignored.");
+        foreach (var query in new[] { "/alerts?status=Open", "/alerts?status=0", "/alerts?status=",
+                     "/alerts?severity=error&severity=warning", "/events?source=eventcenter", "/events?severity=1" })
+        {
+            using var invalid = await client.GetAsync(EventAlertApiRoutes.Root + query);
+            TestAssert.Assert(invalid.StatusCode == HttpStatusCode.BadRequest &&
+                (await invalid.Content.ReadAsStringAsync()).Contains(EventAlertProblemCodes.InvalidRequest),
+                "Invalid enum query accepted or missing problem code: " + query);
+        }
+        Console.WriteLine("PASS HTTP camelCase alert status, severity and event source, exclusions and six invalid filters.");
         using var denied = await client.PostAsJsonAsync(EventAlertApiRoutes.Alerts + "/" + alerts!.Items[0].AlertId + "/acknowledgement",
             new { note = "test" });
         TestAssert.Assert(denied.StatusCode == HttpStatusCode.Forbidden, "An observer could acknowledge an alert.");
