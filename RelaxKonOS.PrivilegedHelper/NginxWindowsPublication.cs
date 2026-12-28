@@ -107,6 +107,7 @@ internal static partial class NginxWindowsPublication
             return Finish(Outcome(Conflict));
         var snapshot = new NginxRecoveryImage(id, NativeSiteProof.From(plan.Change), plan.Change.Patch.Origin.Path,
             plan.Grant.Original, plan.Change.Graph, DateTimeOffset.UtcNow);
+        if (live != null && !live.AliveAtCapture(snapshot.CapturedAt)) return Finish(Outcome(Conflict));
         var pending = new Pending(command.Actor, hash, plan.Grant.Stamp, snapshot, plan.Grant.Master);
         journal.Create(Marker, pending);
         if (journal.Read<Pending>(Marker) is not { } saved ||

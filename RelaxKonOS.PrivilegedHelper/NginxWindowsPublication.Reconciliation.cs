@@ -1,9 +1,9 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text.Json;
 using RelaxKonOS.Protocol.WebServers;
+using RelaxKonOS.Server.WebServer.Native;
 
 namespace RelaxKonOS.PrivilegedHelper;
 
@@ -12,20 +12,11 @@ internal static partial class NginxWindowsPublication
     private static void VerifyReplacement(Pending pending, NginxNativeInventory.WindowsCandidate current, uint pid)
     {
         if (pending.IndependentMaster is not (> 4 and <= int.MaxValue) ||
-            !pending.Snapshot.Proof.Running || pid == pending.IndependentMaster ||
+            !pending.Snapshot.Proof.Running ||
             current.IndependentMaster != pid || current.Instance.Stamp == pending.Snapshot.Graph.InstanceStamp)
             throw new InvalidDataException();
 
-        // A reused PID, an unreadable process or a running old master blocks closure.
-        using var replacement = Process.GetProcessById(checked((int)pid));
-        if (replacement.HasExited || replacement.StartTime.ToUniversalTime() <= pending.Snapshot.CapturedAt.UtcDateTime)
-            throw new InvalidDataException();
-        try
-        {
-            using var previous = Process.GetProcessById((int)pending.IndependentMaster.Value);
-        }
-        catch (ArgumentException) { return; }
-        throw new InvalidDataException();
+        NginxWindowsMaster.VerifySuccessor(pending.IndependentMaster.Value, pid, pending.Snapshot.CapturedAt);
     }
 
     // Local verification never exchanges a file or starts a service.

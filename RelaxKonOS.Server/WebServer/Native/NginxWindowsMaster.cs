@@ -14,6 +14,27 @@ internal static class NginxWindowsMaster
     internal sealed record Service(string State, uint Pid);
     internal sealed record Image(uint Pid, string Executable, string Command, string CreationDate);
 
+    // The original master was alive at capture. A later occupant of its PID
+    // proves that generation is gone, even when Windows assigned it to the successor.
+    internal static void VerifySuccessor(uint original, uint successor, DateTimeOffset capturedAt)
+    {
+        if (original is <= 4 or > int.MaxValue || successor is <= 4 or > int.MaxValue)
+            throw new InvalidDataException();
+        using var current = Process.GetProcessById((int)successor);
+        if (current.StartTime.ToUniversalTime() <= capturedAt.UtcDateTime || current.HasExited)
+            throw new InvalidDataException();
+        if (original == successor) return;
+
+        Process occupant;
+        try { occupant = Process.GetProcessById((int)original); }
+        catch (ArgumentException) { return; } // Only a missing PID is equivalent to absence.
+        using (occupant)
+        {
+            if (occupant.StartTime.ToUniversalTime() <= capturedAt.UtcDateTime || occupant.HasExited)
+                throw new InvalidDataException();
+        }
+    }
+
     // Only direct SCM launches are eligible. A wrapper needs independent child evidence.
     internal static NginxLaunch Correlate(NginxLaunch definition, Service before, Image? image, Service after)
     {

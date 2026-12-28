@@ -52,6 +52,16 @@ internal static partial class NginxNativeChecks
                     catch (InvalidDataException) { return; }
                     throw new Exception("Unverified Windows service identity accepted.");
                 }
+                using var self = System.Diagnostics.Process.GetCurrentProcess();
+                var selfId = (uint)self.Id;
+                var start = new DateTimeOffset(self.StartTime.ToUniversalTime());
+                NginxWindowsMaster.VerifySuccessor(selfId, selfId, start.AddTicks(-1));
+                foreach (var capture in new[] { start, start.AddTicks(1) })
+                {
+                    try { NginxWindowsMaster.VerifySuccessor(selfId, selfId, capture); }
+                    catch (InvalidDataException) { continue; }
+                    throw new Exception("A master alive at capture was accepted as a replacement.");
+                }
                 Reject(image, stopped);
                 Reject(image with { Pid = 52 }, running);
                 Reject(image with { Executable = exe + ".wrapper" }, running);

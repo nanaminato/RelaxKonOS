@@ -12,6 +12,8 @@ internal static partial class NginxWindowsPublication
         private readonly NginxWindowsWorker worker;
         private readonly IReadOnlyList<NginxRouteCheck> checks;
         internal string Generation => worker.Generation;
+        internal bool AliveAtCapture(DateTimeOffset capturedAt) =>
+            master.StartTime.ToUniversalTime() <= capturedAt.UtcDateTime && !master.HasExited;
 
         internal Live(Grant grant, IReadOnlyList<NginxRouteCheck> checks, CancellationToken ct)
         {
@@ -20,6 +22,7 @@ internal static partial class NginxWindowsPublication
             master = Process.GetProcessById((int)grant.Master.Value);
             try
             {
+                _ = master.SafeHandle;
                 worker = new NginxWindowsWorker(null, master, grant.Binary, grant.Offer.WorkerCount);
                 if (!worker.Owns(checks, ct)) throw new InvalidOperationException();
             }
