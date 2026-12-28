@@ -490,6 +490,14 @@ internal static class DatabaseWorkspaceChecks
         Check(mysql.CanInstall && !mysql.CanInitialize, "MySQL fresh host exposes installation");
         mysql.State = mysql.State with { Installed = true };
         Check(mysql.CanInitialize && !mysql.CanInstall, "MySQL installed host exposes initialization");
+        var awaitingInitialization = mysql.State;
+        mysql.State = awaitingInitialization with { PendingOperationId = Guid.NewGuid(), ProblemCode = "database.mysql_initialize_retry" };
+        Check(mysql.CanRecover && !mysql.CanInitialize && mysql.Status.ResourceKey == "database.mysql_initialize_retry",
+            "MySQL empty failed initialization offers only original operation recovery");
+        mysql.State = mysql.State with { ProblemCode = "database.mysql_initialize_uncertain" };
+        Check(!mysql.CanRecover && !mysql.CanInitialize && mysql.Status.ResourceKey == "database.mysql_initialize_uncertain",
+            "MySQL unknown initialization never offers a retry");
+        mysql.State = awaitingInitialization;
         mysql.State = mysql.State with { InstanceId = Guid.NewGuid(), Running = true, Verified = true };
         using var lifecycleHandler = new LostResponseHandler(InstallationServiceId.MySql);
         using var lifecycleHttp = new HttpClient(lifecycleHandler);

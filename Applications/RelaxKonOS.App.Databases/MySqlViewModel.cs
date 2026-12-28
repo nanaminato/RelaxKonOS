@@ -38,7 +38,8 @@ public sealed partial class MySqlViewModel(IServerMySql client, IExternalServerC
     public bool CanInitialize => Writable && State is { Installed: true, InstanceId: null };
     public bool CanStart => Writable && State is { Installed: true, InstanceId: not null, Running: false };
     public bool CanStop => Writable && State is { Running: true };
-    public bool CanRecover => !_invalid && !Busy && CanManage && !Installation.IsActive && AccountInstallation?.IsActive != true && AdministratorInstallation?.IsActive != true && RemoteInstallation?.IsActive != true && MaintenanceInstallation?.IsActive != true && _submission is null && State?.PendingOperationId is not null;
+    public bool CanRecover => !_invalid && !Busy && CanManage && !Installation.IsActive && AccountInstallation?.IsActive != true && AdministratorInstallation?.IsActive != true && RemoteInstallation?.IsActive != true && MaintenanceInstallation?.IsActive != true && _submission is null
+        && State is { Supported: true, PendingOperationId: not null, ProblemCode: not "database.mysql_initialize_uncertain" };
     public bool CanRecoverAdministrator => !_invalid && !Busy && CanManage && !Installation.IsActive && RemoteInstallation?.IsActive != true
         && AccountInstallation?.IsActive != true && MaintenanceInstallation?.IsActive != true && AdministratorInstallation is { IsActive: false } && _submission is null
         && State is { Supported: true, Installed: true, InstanceId: not null, PendingOperationId: null, Verified: false, RemoteAccess: null };

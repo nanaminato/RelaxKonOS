@@ -11,7 +11,7 @@ public static partial class PrivilegedOperationExecutor
     private const string MyRoot = "/var/lib/relaxkonos/mysql-control";
     private const string MyUser = "relaxkonos-mysql";
     private static readonly SemaphoreSlim MyGate = new(1);
-    private sealed record MyIntent(Guid Id, MySqlRequest Request, Guid? Instance, string Phase);
+    private sealed record MyIntent(Guid Id, MySqlRequest Request, Guid? Instance, string Phase, string? EmptyDirectoryProof = null);
     private sealed record MyLedger(long Revision, bool Installed, Guid? Instance, MyIntent? Pending,
         Dictionary<Guid, MySqlRequest> Receipts, IReadOnlyList<string>? Databases = null, IReadOnlyList<MySqlAccount>? Accounts = null, MySqlRemotePolicy? RemoteAccess = null, Guid? RemoteOwner = null,
         string Version = MySqlBootstrapPolicy.Version, bool Retained = false, IReadOnlyList<MyBackupRecord>? Backups = null,
@@ -66,7 +66,8 @@ public static partial class PrivilegedOperationExecutor
             }
             else if (ledger.Pending is { } pending)
             {
-                if (pending.Id != id || pending.Request != intent) throw new PgFailure("database.recovery_required");
+                if (pending.Id != id || pending.Request != intent || pending.Phase == "InitializeRetryable")
+                    throw new PgFailure("database.recovery_required");
             }
             else
             {
@@ -121,6 +122,30 @@ public static partial class PrivilegedOperationExecutor
         finally { MyGate.Release(); }
     }
 
+    private static bool MyValidPending(MyLedger ledger, MyIntent intent)
+    {
+        var request = intent.Request;
+        if (intent.Id == Guid.Empty || ledger.Receipts.ContainsKey(intent.Id) ||
+            request is not { Valid: true, Action: not null } || request.Revision != ledger.Revision)
+            return false;
+        if (request.Action == MySqlAction.Initialize)
+            return ledger.Installed && ledger.Instance is null && intent.Instance is { } id && id != Guid.Empty
+                && (intent.Phase switch
+                {
+                    "InitializeRetryable" => intent.EmptyDirectoryProof is { Length: 64 } proof && proof.All(char.IsAsciiHexDigitUpper),
+                    "Prepared" or "InitializeDispatched" or "Initialized" or "Securing" => intent.EmptyDirectoryProof is null,
+                    _ => false
+                });
+        if (intent.EmptyDirectoryProof is not null || intent.Phase is "InitializeRetryable" or "InitializeDispatched" or "Initialized" or "Securing")
+            return false;
+        if (request.Action == MySqlAction.Install)
+            return !ledger.Installed && !ledger.Retained && ledger.Instance is null && intent.Instance is null
+                && intent.Phase is "Prepared" or "PackageDispatched";
+        var target = request.InstanceId ?? request.Account?.InstanceId ?? request.Remote?.InstanceId ?? request.Maintenance?.InstanceId;
+        return target is not null && target == intent.Instance && target == ledger.Instance &&
+            (request.Action is not (MySqlAction.Start or MySqlAction.Stop or MySqlAction.Verify) || intent.Phase == "Prepared");
+    }
+
     private static MyLedger MyReadLedger(string path)
     {
         if (File.Exists(path) && new FileInfo(path).Length > 2_097_152) throw new PgFailure("database.state_invalid");
@@ -129,9 +154,7 @@ public static partial class PrivilegedOperationExecutor
             : new MyLedger(1, false, null, null, []);
         if (ledger.Revision < 1 || ledger.Instance == Guid.Empty || ledger.Instance is not null && !ledger.Installed && !ledger.Retained
             || MySqlMaintenancePolicy.Artifacts(ledger.Version) is null
-            || ledger.Receipts is null || ledger.Pending is { } saved &&
-            (saved.Id == Guid.Empty || saved.Request is not { Valid: true, Action: not null } ||
-             saved.Request.InstanceId is { } target && (target != saved.Instance || target != ledger.Instance)))
+            || ledger.Receipts is null || ledger.Pending is { } saved && !MyValidPending(ledger, saved))
             throw new PgFailure("database.state_invalid");
         return ledger;
     }
@@ -189,7 +212,8 @@ public static partial class PrivilegedOperationExecutor
             throw new PgFailure("database.instance_invalid");
         await MyVerifyPackages(ledger.Version);
         if (action == MySqlAction.Initialize &&
-            (await PgRun("/usr/bin/getent", ["passwd", MyUser], allowFailure: true)).Code != 2)
+            ((await PgRun("/usr/bin/getent", ["passwd", MyUser], allowFailure: true)).Code != 2 ||
+             (await PgRun("/usr/bin/getent", ["group", MyUser], allowFailure: true)).Code != 2))
             throw new PgFailure("database.external_installation");
     }
 
@@ -335,20 +359,8 @@ public static partial class PrivilegedOperationExecutor
         var plan = MySqlBootstrapPolicy.Plan(intent.Instance!.Value);
         if (action == MySqlAction.Initialize)
         {
-            if (intent.Phase == "Prepared")
-            {
-                await MyPreflight(ledger, action);
-                foreach (var path in new[] { MyUnit(plan), plan.SocketDirectory, plan.DataDirectory })
-                {
-                    PgNoLinks(path);
-                    if (File.Exists(path) || Directory.Exists(path)) throw new PgFailure("database.external_installation");
-                }
-                ledger = MyPhase(ledger, "InitializeDispatched");
-                await PgRun("/usr/sbin/useradd", ["--system", "--user-group", "--no-create-home", "--shell", "/usr/sbin/nologin", MyUser]);
-                await PgRun("/usr/bin/install", ["-d", "-m", "0700", "-o", MyUser, "-g", MyUser, plan.DataDirectory]);
-                await PgRun("/usr/sbin/runuser", ["-u", MyUser, "--", MySqlBootstrapPolicy.Server, .. plan.InitializeArguments], minutes: 5);
-                ledger = MyPhase(ledger, "Initialized");
-            }
+            if (intent.Phase is "Prepared" or "InitializeRetryable")
+                ledger = await MyInitializeData(ledger, plan);
             if (ledger.Pending!.Phase == "InitializeDispatched") throw new PgFailure("database.recovery_required");
             if (ledger.Pending.Phase == "Initialized")
             {
@@ -391,7 +403,13 @@ public static partial class PrivilegedOperationExecutor
     {
         var running = false;
         var verified = false;
-        string? problem = ledger.Pending is null ? null : "database.recovery_required";
+        string? problem = ledger.Pending switch
+        {
+            null => null,
+            { Phase: "InitializeRetryable" } => "database.mysql_initialize_retry",
+            { Phase: "InitializeDispatched" } => "database.mysql_initialize_uncertain",
+            _ => "database.recovery_required"
+        };
         if (ledger.Installed && ledger.Instance is { } id && ledger.Pending is null)
         {
             try

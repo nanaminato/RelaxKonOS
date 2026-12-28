@@ -100,6 +100,8 @@
     "database.mysql_remote_scope": "仅支持一个精确 IPv4 来源。开放和关闭会重启实例。先关闭访问，再维护账号或恢复管理员。",
     "database.mysql_remote_source": "允许的来源 IPv4（单个地址）",
     "database.mysql_maintenance_scope": "维护前请关闭远程访问。备份会停止 MySQL，并在隔离实例中验证。修复需要已验证备份和已停止的实例。",
+    "database.mysql_initialize_retry": "MySQL 初始化失败，原数据目录为空。请检查目录权限和主机安全策略，修正后恢复原操作。",
+    "database.mysql_initialize_uncertain": "无法确认 MySQL 初始化结果。已停止重试，请管理员核查数据目录和服务日志。",
     "database.mysql_maintenance_compensated": "新版验证失败，MySQL 已使用原软件包和数据恢复运行。",
     "database.mysql_delete_scope": "输入实例 ID 以卸载并永久删除该实例的数据、备份和已保存凭据。",
     "database.mysql_remote_confirm": "确认更改 MySQL 远程访问？当前连接会断开，只修改实例专属的防火墙规则。",

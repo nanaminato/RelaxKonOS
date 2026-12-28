@@ -235,6 +235,8 @@ flowchart LR
 
 - **MySQL 8.4 LTS（Ubuntu 24.04 x64 / systemd 单实例）**：
   - 使用 Oracle 官方 Noble 签名源 3 个核心包（`mysql-community-server-core`、`mysql-community-client-core`、`mysql-community-client-plugins`）+ Ubuntu 签名依赖，无发行版默认实例；专用 systemd 单元与实例派生低权限账户，默认仅私有 Unix socket，关闭 TCP、X Plugin 与 `--secure-file-priv=NULL`；`root@localhost` 绑定 `auth_socket`。
+  - 初始化失败时，Helper 仅在命令明确返回 1、前后服务账号和原空目录身份一致时写入 `InitializeRetryable`，状态显示 `database.mysql_initialize_retry`。管理员检查目录访问和主机安全策略后，使用原操作号显式恢复。Helper 核对安装修订、软件包、外部实例、账号和组、目录属主和权限、设备号、inode 和创建时间。拒绝替换目录、链接或非空目录，不重建账号，不清空已有文件。
+  - 已派发但结果未知时保留 `InitializeDispatched`，返回 `database.mysql_initialize_uncertain`，桌面禁用重试。包括进程丢失、超时、无法证明目录身份或命令失败后存在部分数据。管理员需要单独核查，产品不会更改宿主 AppArmor 策略。
   - 支持建库、单库单账号（只读/读写两档，库名/用户名限小写字母与数字）、改密验证、`--init-file` 私有网络命名空间管理员恢复、单精确 IPv4 TLS 远程访问（独立 `user@<IPv4>`、`REQUIRE SSL`、`VERIFY_IDENTITY`、重启后入站默认拒绝并标未验证）、慢停机物理备份/演练（含 `CHECK TABLE`）、同版本补丁更新（`8.4.11` → `8.4.13`）、修复及保留/删除数据卸载。
 
 | 维度 | PostgreSQL | MySQL 8.4 LTS |
