@@ -403,6 +403,31 @@ public static class NginxTlsFixture
             $headers.Clear()
         }
     }
+    function Close-SortFixture([Diagnostics.Process]$Child) {
+        try {
+            $Child.StandardInput.Close()
+            if (!$Child.WaitForExit(5000) -or $Child.ExitCode) { throw 'Sort fixture failed to exit.' }
+        } finally { $Child.Dispose() }
+    }
+    function Request-RecycledPid([int]$Previous) {
+        # Windows chooses the PID. Keep at most one of our own sort readers alive,
+        # with no input files. EOF releases it even on cancellation of the caller.
+        $info = [Diagnostics.ProcessStartInfo]::new("$env:SystemRoot\System32\sort.exe")
+        $info.UseShellExecute = $false
+        $info.CreateNoWindow = $true
+        $info.RedirectStandardInput = $true
+        $info.RedirectStandardOutput = $true
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        for ($attempt = 1; $attempt -le 3072 -and $timer.Elapsed.TotalSeconds -lt 75; $attempt++) {
+            $child = [Diagnostics.Process]::Start($info)
+            if ($child.Id -eq $Previous) {
+                $reuse.Reader = $child
+                $reuse.Attempts = $attempt
+                return
+            }
+            Close-SortFixture $child
+        }
+    }
     function Test-InterruptedEdit([ValidateSet('original','candidate')][string]$Decision, [switch]$ReplaceMaster, [switch]$Certificate) {
         $service = 'RelaxKonOSPrivilegedHelper'
         if ($record.installRoot -ine "$env:ProgramFiles\RelaxKonOS" -or $record.version -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$') {
@@ -474,6 +499,7 @@ public static class NginxTlsFixture
             & $exe @arguments -s quit
             if ($LASTEXITCODE -or !$running.WaitForExit(15000)) { throw 'Master did not quit.' }
             $running.Dispose()
+            if ($ExerciseNativeNginxPidReuse) { Request-RecycledPid $old }
             if ($Decision -eq 'original') {
                 # Restore only the fixture file with the master stopped. Verification
                 # must observe the replacement serving the original bytes and routes.
@@ -487,7 +513,12 @@ public static class NginxTlsFixture
                 try { Assert-LiveRoutes $expectedHost $rules.Port $expectedSlot; break }
                 catch { if ($replacement.HasExited -or $index -eq 59) { throw }; Start-Sleep -Milliseconds 125 }
             }
-            if ($old -eq $replacement.Id) { throw 'PID reused.' }
+            if ($reuse.Reader) {
+                if ($reuse.Reader.HasExited -or $reuse.Reader.Id -ne $old) { throw 'Lost PID reuse fixture.' }
+                & $helperPath --nginx-reconcile $id $Decision --new-master $old
+                if ($LASTEXITCODE -ne 78 -or !(Test-Path "$recovery\pending")) { throw 'Unrelated process accepted.' }
+                Write-Output "PASS unrelated sort PID=$old started=$($reuse.Reader.StartTime.ToUniversalTime().Ticks) attempts=$($reuse.Attempts) denied"
+            }
             $inventory = Invoke-FixtureRequest "$native/discover" @{}
             $freshRef = $inventory.items[0].instanceRef
             if (!$freshRef -or $freshRef -ceq $Instance -or $inventory.summary.outcome -ne 'complete' -or
@@ -551,6 +582,7 @@ public static class NginxTlsFixture
             Write-Output "PASS Windows $($final.outcome) $id, mismatch denied, idempotent CLI and API replay, unchanged ACL and stopped service"
         }
     }
+    $reuse = @{ Reader=$null; Attempts=0 }
     $running = $null
     $savedConfig = [IO.File]::ReadAllBytes($config)
     $reloadPolicy = "$homePath\conf\relaxkonos-reload.json"
@@ -591,6 +623,19 @@ public static class NginxTlsFixture
             $markers = @{ Tls=$leaves; ControlSha256=(Get-FileHash "$homePath\fallback\relaxkonos-probe").Hash.ToLowerInvariant()
                           SiteSha256=(Get-FileHash "$homePath\site\relaxkonos-probe").Hash.ToLowerInvariant() }
             [IO.File]::WriteAllText($reloadPolicy, ($markers | ConvertTo-Json -Compress))
+        }
+        if ($Online -and $ExerciseNativeNginxPidReuse) {
+            try {
+                Test-InterruptedEdit candidate -ReplaceMaster -Certificate:$tlsMode
+                if (!$reuse.Reader) { throw 'Windows did not allocate the old PID to the reader.' }
+                if ($reuse.Reader.HasExited) { throw 'Reconciliation affected unrelated process.' }
+                Write-Output "PASS unrelated sort PID=$($reuse.Reader.Id) still alive after confirmation and replay"
+            } finally {
+                if ($reuse.Reader) { Close-SortFixture $reuse.Reader }
+            }
+            $restore = if ($tlsMode) { New-CertificateReview 'primary' } else { New-Review $rules.First }
+            Confirm-LiveEdit $restore $original $rules.First $rules.Port
+            return
         }
         if ($tlsMode) {
             $null = Read-Offer $true
