@@ -171,6 +171,20 @@ token = login["tokens"]["accessToken"]
 workspace = login["workspace"]["id"]
 subject = login["user"]["id"]
 desktop = sys.argv[4] in ("desktop-first", "desktop-fresh")
+for route, method, payload in (
+    ("proxy/profiles/" + str(uuid.uuid4()) + "/removal/review", "POST", None),
+    ("proxy/profiles/" + str(uuid.uuid4()) + "/removal/apply", "POST", {}),
+    ("proxy/profiles/removal/receipts/uplan-" + uuid.uuid4().hex, "GET", None),
+    ("proxy/profiles/" + str(uuid.uuid4()) + "/uninstall/review", "POST", None),
+    ("proxy/profiles/" + str(uuid.uuid4()) + "/uninstall/authorize", "POST", {}),
+    ("proxy/subscriptions/" + str(uuid.uuid4()) + "/uninstall/review", "POST", None),
+    ("proxy/subscriptions/" + str(uuid.uuid4()) + "/uninstall/authorize", "POST", {}),
+    ("proxy/uninstall/authorizations/prf-" + uuid.uuid4().hex + "-" + "0"*64, "DELETE", None),
+):
+    refusal = json.loads(api(route, method, payload, 403))
+    assert refusal["type"] == "https://relaxkonos.app/problems/privileged-feature-unavailable"
+print("PASS LinuxUser refused profile review, apply, receipts and five proxy uninstall routes at host mode boundary", flush=True)
+
 if sys.argv[4] in ("bookmark-logout", "bookmark-retain", "bookmark-purge"):
     phase = sys.argv[4]
     path = "browser/bookmarks"
@@ -244,14 +258,6 @@ for path, body in (
     assert refusal["type"] == "https://relaxkonos.app/problems/privileged-feature-unavailable"
 print("PASS LinuxUser host mode refused all nine Nginx observation, certificate and receipt requests", flush=True)
 
-for route, method, payload in (
-    ("proxy/profiles/" + str(uuid.uuid4()) + "/removal/review", "POST", None),
-    ("proxy/profiles/" + str(uuid.uuid4()) + "/removal/apply", "POST", {}),
-    ("proxy/profiles/removal/receipts/uplan-" + uuid.uuid4().hex, "GET", None),
-):
-    refusal = json.loads(api(route, method, payload, 403))
-    assert refusal["type"] == "https://relaxkonos.app/problems/privileged-feature-unavailable"
-print("PASS LinuxUser refused profile review, apply and receipt lookup at host mode boundary", flush=True)
 draft = str(uuid.uuid4())
 for route, method, payload in (
     ("tunnels/removals/review", "POST", dict(recordId=draft, profileId=draft, revision=1, dataId="tunnels.profiles")),

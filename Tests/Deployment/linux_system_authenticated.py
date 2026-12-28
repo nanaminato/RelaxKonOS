@@ -65,7 +65,7 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
             assert json.loads(raw)["problemCode"] == expected_problem
         if route.startswith("proxy-server/credentials/") and route.endswith("/export") and resp.status == 200:
             assert "no-store" in resp.getheader("Cache-Control", "").lower()
-        if route.startswith("proxy/subscriptions/") and expected == 409:
+        if route.startswith("proxy/subscriptions/") and expected == 409 and "/removal/" not in route and "/uninstall/" not in route:
             assert json.loads(raw)["problemCode"] == "proxy.subscription_recovery_unavailable"
         if route.endswith(("/export-descriptor", "/restore-descriptor")) and expected in (400, 409):
             expected_problem = "backup-recovery." + ("key_unavailable" if expected == 409 else "restore_confirmation_required")
@@ -159,6 +159,48 @@ if sys.argv[3:] in (["--guardian-mobile"], ["--guardian-reinstall"], ["--guardia
     exec(compile(script.read_bytes(), script.name, 'exec'))
     raise SystemExit(0)
 
+def proxy_approvals(bookmark):
+    if not Path("/opt/test-proxy-uninstall").is_file():
+        return bookmark
+    filename = Path("/opt/test-proxy-rows")
+    state = json.loads(filename.read_text())
+    if "previous" in state:
+        for target, item in state["previous"].items():
+            receipt = api("proxy/" + target + "/removal/receipts/" + item["planId"])
+            assert receipt["planId"] == item["planId"] and receipt[item["property"]] == item["recordId"]
+        print("PASS reinstalled LinuxSystem verified both proxy receipts", flush=True)
+
+    _, raw = api("proxy/profiles", dict(name="Uninstall fixture", engineId="mihomo"), 201, return_wire=True)
+    profile = json.loads(raw)
+    assert not profile["isActive"]
+    approved = {}
+    for kind, record, field in (("profiles", profile["id"], "ProfileId"),
+                                 ("subscriptions", state["orphan"], "SubscriptionId")):
+        route = "proxy/" + kind + "/" + record
+        def confirm(action):
+            review = api(route + "/" + action + "/review", method="POST")
+            assert review[field[0].lower()+field[1:]] == record
+            return {"review": review, "confirmed" + field: record}
+        def authorize(request):
+            result = api(route + "/uninstall/authorize", request)
+            assert result["recordId"] == record and result["dataId"] == "proxy." + kind
+            assert result["planId"] == request["review"]["planId"]
+            prefix = "prf-" if kind == "profiles" else "sub-"
+            assert re.fullmatch(prefix + uuid.UUID(record).hex + "-[a-f0-9]{64}", result["authorizationId"])
+            return result
+        api(route + "/uninstall/authorize", confirm("removal"), 409)
+        request = confirm("uninstall")
+        api(route + "/removal/apply", request, 409)
+        revoked = authorize(request)
+        api("proxy/uninstall/authorizations/" + revoked["authorizationId"], method="DELETE", expected=204)
+        api(route + "/uninstall/authorize", request, 409)
+        approved[kind] = authorize(confirm("uninstall"))
+        approved[kind]["property"] = field[0].lower()+field[1:]
+    print("PASS proxy profile and orphan subscription purpose isolation, cancellation and replay refusal", flush=True)
+    bookmark["proxy"] = approved
+    return bookmark
+
+
 if sys.argv[3:] == ["--bookmark-uninstall"]:
     assert user == "rktest" and Path(__file__) == Path("/opt/recovery-roles.py")
     assert Path("/run/systemd/container").read_text().strip() == "systemd-nspawn"
@@ -199,7 +241,7 @@ if sys.argv[3:] == ["--bookmark-uninstall"]:
             os.fchmod(f.fileno(), 0o600)
             json.dump(dict(revoked=revoked, changed=changed), f)
     else:
-        control.write_text(json.dumps(authorize(review())))
+        control.write_text(json.dumps(proxy_approvals(authorize(review()))))
     print("PASS wrong purpose, wrong target and cancelled approval replay rejected", flush=True)
     sys.exit(0)
 
@@ -209,8 +251,8 @@ if sys.argv[3:] == ["--bookmark-refresh"]:
     token = sign_in("Bookmark refresh")["accessToken"]
     approval = api("browser/bookmarks/uninstall/review", method="POST")
     assert approval["count"] == 2
-    Path("/opt/bookmark-test").write_text(json.dumps(api("browser/bookmarks/uninstall/authorize",
-        dict(review=approval, confirmedDataId="browser.bookmarks"))))
+    granted = api("browser/bookmarks/uninstall/authorize", dict(review=approval, confirmedDataId="browser.bookmarks"))
+    Path("/opt/bookmark-test").write_text(json.dumps(proxy_approvals(granted)))
     sys.exit(0)
 
 if sys.argv[3:] == ["--external-mihomo"]:

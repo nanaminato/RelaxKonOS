@@ -8,6 +8,7 @@ param(
     [switch] $ExerciseComponentBatchOnly,
     [switch] $ExerciseComponentRetryOnly,
     [switch] $ExerciseBookmarkUninstallOnly,
+    [switch] $ExerciseProxyUninstallOnly,
     [ValidatePattern('^[a-fA-F0-9]{64}$')][string] $GuardianTreeSha256,
     [switch] $ExerciseGuardianPending,
     [switch] $ExerciseGuardianHandoff,
@@ -19,9 +20,10 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows VM with -ConfirmMachineChanges.' }
-if ($ExerciseBookmarkUninstallOnly -and ($Mode -ne 'windowsSystem' -or $PSVersionTable.PSVersion.Major -lt 7 -or
+$exerciseRecords = $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly
+if ($exerciseRecords -and ($ExerciseBookmarkUninstallOnly -and $ExerciseProxyUninstallOnly -or $Mode -ne 'windowsSystem' -or $PSVersionTable.PSVersion.Major -lt 7 -or
     @($PSBoundParameters.Keys | Where-Object {
-        $_ -like 'Exercise*' -and $_ -ne 'ExerciseBookmarkUninstallOnly' -or $_ -like '*Sha256'
+        $_ -like 'Exercise*' -and $_ -notin @('ExerciseBookmarkUninstallOnly','ExerciseProxyUninstallOnly') -or $_ -like '*Sha256'
     }).Count)) { throw 'Run the account bookmark case separately on an isolated system VM with pwsh.' }
 if ($ExerciseComponentRetryOnly -and @($PSBoundParameters.Keys | Where-Object {
     $_ -like 'Exercise*' -and $_ -ne 'ExerciseComponentRetryOnly' -or $_ -like '*Sha256'
@@ -74,7 +76,7 @@ $options = @{Mode=$Mode; Language='en-US'; InstallRoot=$program; DataRoot=$data;
 $receiptBase = if ($personal) { $env:LOCALAPPDATA } else { $env:ProgramData }
 $receiptRoot = Join-Path $receiptBase 'RelaxKonOS-Deployment'
 $existingAudit = Test-Path -LiteralPath $receiptRoot
-if (($ExerciseComponentBatchOnly -or $ExerciseComponentRetryOnly -or $ExerciseBookmarkUninstallOnly) -and $existingAudit -and (
+if (($ExerciseComponentBatchOnly -or $ExerciseComponentRetryOnly -or $exerciseRecords) -and $existingAudit -and (
     ((Get-Item -LiteralPath $receiptRoot -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
     [IO.Directory]::GetFileSystemEntries($receiptRoot).Length)) { throw 'Expected an empty, physical receipt directory.' }
 if ($ExerciseCleanupRetry -and (Test-Path -LiteralPath $receiptRoot)) {
@@ -1212,7 +1214,7 @@ function Assert-Removed {
 }
 Install-Candidate
 $original = Read-Identity
-if ($ExerciseBookmarkUninstallOnly) {
+if ($exerciseRecords) {
     $accountName = 'rkbook' + [guid]::NewGuid().ToString('N').Substring(0,12)
     $profilePath = Join-Path "$env:SystemDrive\Users" $accountName
     if (Test-Path -LiteralPath $profilePath) { throw 'Unexpected profile.' }
@@ -1231,7 +1233,7 @@ if ($ExerciseBookmarkUninstallOnly) {
         if ($Json) { $argsForRequest.ContentType = 'application/json'; $argsForRequest.Body = $Json }
         $response = Invoke-WebRequest @argsForRequest
         if ($response.StatusCode -ne $Expected) { throw "Unexpected $Route status $($response.StatusCode)" }
-        if ($Expected -eq 200) { return [Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray()) }
+        if ($Expected -eq 200 -or $Route -ceq 'proxy/profiles') { return [Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray()) }
     }
     try {
         Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $account
@@ -1241,6 +1243,7 @@ if ($ExerciseBookmarkUninstallOnly) {
         $profile = Get-CimInstance Win32_UserProfile -Filter "SID='$($account.SID.Value)'"
         if (!$profile -or $profile.Special -or $profile.LocalPath -ne $profilePath) { throw 'Test identity missing.' }
         $receiptId = $null
+        if ($ExerciseProxyUninstallOnly) { Import-AcceptanceSqlite }
         foreach ($purge in @($false,$true)) {
             $headers.Clear()
             $body = @{identifier=$accountName; password=$secret; deviceName='P5'; clientPlatform='windows'; clientVersion='1.0.0'}
@@ -1260,17 +1263,66 @@ if ($ExerciseBookmarkUninstallOnly) {
             $approval = Invoke-BookmarkTest "$route/uninstall/authorize" $body | ConvertFrom-Json
             $receiptId = $approval.planId
             if ($approval.count -ne 1 -or $approval.authorizationId -cnotmatch '^bkm-[a-f0-9]{64}$') { throw 'Missing approval.' }
-            Assert-Blocked @{BookmarkAuthorization=('bkm-' + ('0' * 64))} 'Bookmark approval or purge blocked.'
+            Assert-Blocked @{BookmarkAuthorization=('bkm-' + ('0' * 64))} 'Business approval or purge blocked.'
             Assert-Blocked @{RemoveData=$true; ConfirmRemoveData=$true} '*browser.bookmarks*'
             $request = @{ExpectedInstallationId=(Read-Record).installationId; BookmarkAuthorization=$approval.authorizationId}
+            if ($ExerciseProxyUninstallOnly) {
+                if ($purge) {
+                    foreach ($item in $items) {
+                        $check = Invoke-BookmarkTest "proxy/$($item.Kind)/removal/receipts/$($item.Plan)" '' 200 GET | ConvertFrom-Json
+                        $field = $item.Field
+                        if ($check.planId -cne $item.Plan -or $check.$field -cne $item.Id) { throw 'Unexpected proxy receipt.' }
+                    }
+                    Write-Output 'PASS reinstalled Windows Core verified both proxy receipts'
+                }
+                $orphan = [guid]::NewGuid().ToString('D')
+                $db = [Microsoft.Data.Sqlite.SqliteConnection]::new("Data Source=$data\server\relaxkonos.db;Mode=ReadWrite;Pooling=False")
+                try {
+                    $db.Open()
+                    $insert = $db.CreateCommand()
+                    $insert.CommandText = @"
+INSERT INTO proxy_subscriptions(subscription_id,name,profile_id,protected_url,created_at,updated_at)
+VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+"@
+                    if ($insert.ExecuteNonQuery() -ne 1) { throw 'Subscription fixture missing.' }
+                } finally { $db.Dispose() }
+                $inactive = Invoke-BookmarkTest 'proxy/profiles' '{"name":"Uninstall fixture","engineId":"mihomo"}' 201 | ConvertFrom-Json
+                if ($inactive.isActive -or !$inactive.id) { throw 'Expected inactive profile.' }
+                $items = @(@{Kind='profiles'; Id=$inactive.id; Field='ProfileId'},@{Kind='subscriptions'; Id=$orphan; Field='SubscriptionId'})
+                foreach ($item in $items) {
+                    $path = "proxy/$($item.Kind)/$($item.Id)/uninstall"
+                    $review = Invoke-BookmarkTest "$path/review" ''
+                    $body = '{"review":' + $review + ',"confirmed' + $item.Field + '":"' + $item.Id + '"}'
+                    $grant = Invoke-BookmarkTest "$path/authorize" $body | ConvertFrom-Json
+                    if (!$grant.authorizationId -or $grant.recordId -cne $item.Id -or
+                        $grant.dataId -cne "proxy.$($item.Kind)") { throw 'Missing record approval.' }
+                    $item.Plan = $grant.planId
+                    $item.Code = $grant.authorizationId
+                    $item.Target = $grant.dataId + '.' + $item.Id.Replace('-','')
+                }
+                Assert-Blocked @{RemoveData=$true; ConfirmRemoveData=$true; BookmarkAuthorization=$approval.authorizationId; ProxyAuthorizations=$items[0].Code} 'Business approval or purge blocked.'
+                $request.ProxyAuthorizations = $items.Code -join ','
+            }
             if ($purge) { $request.RemoveData=$true; $request.ConfirmRemoveData=$true; $request.RemoveComponents='mihomo' }
             $lines = @(& $uninstall @options @request | Where-Object { "$_" -clike 'uninstall-execution *' })
             Assert-Removed
             if ($lines.Count -ne 1 -or (Test-Path -LiteralPath $data) -eq $purge) { throw 'Incomplete uninstall.' }
             $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
             $index = if ($purge) { 5 } else { 3 }
+            $programIndex = $index+1
+            if ($ExerciseProxyUninstallOnly) {
+                if (!$purge) { $audit = Get-Content -LiteralPath "$data\Proxy\state\proxy-audit.jsonl" | ConvertFrom-Json }
+                foreach ($item in $items) {
+                    $row = $result.completed[$programIndex++]
+                    if ($row.stage -cne 'ProcessExplicitBusinessData' -or $row.targetId -cne $item.Target) { throw 'Wrong proxy stage.' }
+                    if (!$purge -and (($audit | Where-Object planId -CEQ $item.Plan).result -join ',') -cne 'started,succeeded') {
+                        throw 'Missing proxy audit.'
+                    }
+                }
+                Write-Output "PASS WindowsSystem blocked incomplete selection, removed profile and orphan in order, purge $purge"
+            }
             if (!$result.succeeded -or $result.completed[$index].stage -cne 'ProcessExplicitBusinessData' -or
-                $result.completed[$index].targetId -cne 'browser.bookmarks' -or $result.completed[$index+1].stage -cne 'RemovePrograms' -or
+                $result.completed[$index].targetId -cne 'browser.bookmarks' -or $result.completed[$programIndex].stage -cne 'RemovePrograms' -or
                 ($purge -and ($result.completed[4].stage -cne 'VerifyComponentReceipts' -or $result.completed[-1].stage -cne 'CleanPlatformData'))) {
                 throw 'Unexpected business removal order.'
             }

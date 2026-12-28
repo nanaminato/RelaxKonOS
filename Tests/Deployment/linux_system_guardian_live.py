@@ -35,6 +35,14 @@ def run(script, *args, expect=0):
     result = subprocess.run(['bash', bundle/'deployment/bootstrap'/script, '--non-interactive', *args],
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=100, text=True)
     if result.returncode != expect:
+        if Path('/opt/test-proxy-uninstall').is_file():
+            print('FAIL proxy uninstall checkpoint', result.returncode, 'expected', expect)
+            for line in result.stdout.splitlines():
+                if line.startswith('uninstall-execution '):
+                    outcome = json.loads(line.removeprefix('uninstall-execution '))
+                    print('FAIL stage', [(row['stage'],row['errorCode']) for row in outcome['failed']])
+                elif line.startswith(('Business approval', 'Installation or retained', 'Uninstall authorization', 'purge-blocked')):
+                    print('FAIL gate', line[:80])
         if Path('/opt/test-guardian-watch').is_file():
             for role in ('guardian-watch', 'docker-watch', 'server', 'guardian'):
                 key = 'relaxkonos-' + role + '.service'
@@ -79,6 +87,11 @@ def remove(*options, expect=0):
         expected.extend([("ProcessExplicitComponents", target), ("VerifyComponentReceipts", target)])
     if "--bookmark-authorization" in options:
         expected.append(("ProcessExplicitBusinessData", "browser.bookmarks"))
+    if "--proxy-authorizations" in options:
+        for code in options[options.index("--proxy-authorizations") + 1].split(","):
+            kind, resource, _ = code.split("-")
+            target = ("proxy.profiles." if kind == "prf" else "proxy.subscriptions.") + resource
+            expected.append(("ProcessExplicitBusinessData", target))
     if "--keep-guardian" not in options:
         expected.append(("RemovePrograms","executor.guardian"))
     expected.append(("RemovePrograms","platform.binaries"))
@@ -419,12 +432,54 @@ if Path('/opt/test-bookmark-uninstall').is_file():
                            'http://127.0.0.1:5000/healthz'], stderr=subprocess.DEVNULL).returncode == 0:
             break
         time.sleep(.25)
+    proxy_test = Path('/opt/test-proxy-uninstall').is_file()
+
+    def orphan(previous=None):
+        if not proxy_test:
+            return
+        key = str(uuid.uuid4())
+        # A disconnected definition, never fetched or decrypted. Profile creation and
+        # every approval use the production HTTP pipeline.
+        db = sqlite3.connect((data/'server/relaxkonos.db').as_uri()+'?mode=rw', uri=True)
+        try:
+            db.execute("""INSERT INTO proxy_subscriptions(subscription_id,name,profile_id,protected_url,created_at,updated_at)
+                        VALUES(?,'Disposable orphan',?,'fixture',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""",
+                       (key, str(uuid.uuid4())))
+            db.commit()
+        finally:
+            db.close()
+        rows = dict(orphan=key)
+        if previous:
+            rows['previous'] = {k: {field: v[field] for field in ('planId', 'recordId', 'property')}
+                                for k, v in previous['proxy'].items()}
+        Path('/opt/test-proxy-rows').write_text(json.dumps(rows))
+
+    def selections(approved):
+        if not proxy_test:
+            return []
+        ids = [item['authorizationId'] for item in approved['proxy'].values()]
+        base = ['--bookmark-authorization', approved['authorizationId'], '--proxy-authorizations']
+        before = [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
+        remove(*base, ids[0], '--remove-data', expect=66)
+        remove(*base, ids[1], '--remove-data', expect=66)
+        remove(*base, ids[0] + ',' + ids[0], expect=64)
+        assert before == [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
+        print('PASS unselected subscriptions, unselected profiles and duplicate targets blocked before stop')
+        return ['--proxy-authorizations', ','.join(ids)]
+
+    orphan()
     approved = review_bookmarks('--bookmark-refresh')
-    remove('--bookmark-authorization', approved['authorizationId'])
+    remove('--bookmark-authorization', approved['authorizationId'], *selections(approved))
     assert data.exists() and not program.exists()
+    if proxy_test:
+        audit = [json.loads(line) for line in (data/'proxy/state/proxy-audit.jsonl').read_text().splitlines()]
+        for item in approved['proxy'].values():
+            assert [event['result'] for event in audit if event.get('planId') == item['planId']] == ['started','succeeded']
+        print('PASS per-record proxy audit started and succeeded in retained installation')
     identity = install()
+    orphan(approved)
     approved = review_bookmarks('--bookmark-uninstall')
-    remove('--remove-components', 'mihomo', '--bookmark-authorization', approved['authorizationId'], '--remove-data')
+    remove('--remove-components', 'mihomo', '--bookmark-authorization', approved['authorizationId'], *selections(approved), '--remove-data')
     assert not data.exists() and not program.exists()
     print('PASS LinuxSystem account bookmark uninstall and cleanup')
     raise SystemExit(0)
