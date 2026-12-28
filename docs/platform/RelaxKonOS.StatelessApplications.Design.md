@@ -273,7 +273,7 @@ Windows 系统版的本地和 SSH 预览单独核对续期服务的 LocalService
 
 Linux 系统版 SSH 预览还会分别核对 Docker 独立监测服务与代理凭据到期服务。两者和 Core 使用同一个程序。[只读采集](../../Client/RelaxKonOS.Client/Services/ServerCenter/UninstallPreview/LinuxUninstallFacts.py)检查单元路径、首行标记、文件权限、服务账号、当前版本及完整启动参数。运行中还需核对主进程用户、启动时间、可执行文件身份和命令行。已停止时要求主进程号为零。两次采集不一致则放弃本次结果，无法核实的项目显示未知。无需额外登录服务或提升 SSH 账号权限。没有进程读取权限时不能承诺服务会被移除。
 
-[桌面影响评估](../../Client/RelaxKonOS.Client/Services/ServerCenter/UninstallPreview/UninstallImpactEvaluator.cs)将运行中的 Docker 监测服务列入平台停机步骤，在移除系统集成时删除其服务注册。已停止的仅列出注册移除。代理凭据到期服务与 Helper 一同在系统集成阶段停止。两种 Linux 系统版数据保留选项都适用，个人版不检查这两项系统服务。
+[桌面影响评估](../../Client/RelaxKonOS.Client/Services/ServerCenter/UninstallPreview/UninstallImpactEvaluator.cs)将运行中的 Docker 监测服务列入平台停机步骤，在移除系统集成时删除其服务注册。已停止的仅列出注册移除。代理凭据到期服务与 Helper 一同在系统集成阶段停止。两种 Linux 系统版数据保留选项都适用，个人版不检查这两项系统服务。[第 408 轮](RelaxKonOS.StatelessApplications.Acceptance.md#worker-preview-408)复验真实服务启停、归属异常与保留重装，[第 409 轮](RelaxKonOS.StatelessApplications.Acceptance.md#worker-ssh-409)验证桌面 SSH.NET 客户端和内嵌采集命令。
 
 Linux 系统版 SSH 预览分别列出证书续期、PostgreSQL 备份和订阅刷新三组定时器与服务。只有核对系统单元路径、文件权限与首行标记、加载状态、定时器目标、当前版本执行命令并确认无在途服务后，才预告停止活动定时器和删除关联单元。执行命令及单元内容留在宿主上。预览前后重复核对三组状态。无法读取归属时显示未知，不能因此认定卸载安全。
 

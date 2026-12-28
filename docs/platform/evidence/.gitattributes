@@ -143,3 +143,5 @@ preview408-desktop3.txt -text whitespace=cr-at-eol
 preview408-live2.txt -text whitespace=cr-at-eol
 preview408-live3.txt -text whitespace=cr-at-eol
 preview408-python2.txt -text whitespace=cr-at-eol
+preview409-live1.txt -text whitespace=cr-at-eol
+preview409-desktop1.txt -text whitespace=cr-at-eol
