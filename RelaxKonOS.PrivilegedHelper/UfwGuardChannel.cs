@@ -42,7 +42,7 @@ public static partial class PrivilegedOperationExecutor
     }
 
     private static bool ValidGuardCommand(UfwGuardRequest command) =>
-        command == new UfwGuardRequest("inspect") ||
+        command == new UfwGuardRequest("inspect") || command == new UfwGuardRequest("inspect-defaults") ||
         command.Id is Guid id && id != Guid.Empty && command.Recovery is { Length: 64 } hash &&
         hash.All(char.IsAsciiHexDigit) && (command.Phase == "apply" ? command.Deadline > 0 :
             command.Deadline == null && command.Phase is "receipt" or "check" or "restore");

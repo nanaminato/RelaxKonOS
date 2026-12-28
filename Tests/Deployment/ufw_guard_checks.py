@@ -142,6 +142,61 @@ class SupervisorTests(unittest.TestCase):
                 self.assertEqual(guard.read_receipt(self.path), self.pending)
                 self.after[field] = original
 
+    def defaults_guard(self):
+        actor = guard.DefaultsGuard(SimpleNamespace(before="deny", after="allow", direction="incoming"), self.lease)
+        actor.steps = [(guard.digest(i + 1), (name, 0o644, i, i + 1)) for i, name in enumerate(guard.POLICY_FILES)]
+        actor.steps.extend((guard.digest(i + 1), (command, prefix, "input"))
+                           for i, (command, prefix) in enumerate(guard.FAMILIES, 3))
+        actor.proposal = dict(native=guard.digest(0), expected=guard.digest(5), recovery="review")
+        self.pending["profile"] = actor.profile
+        self.stamp = guard.save(self.path, self.pending)
+        return actor
+
+    def test_defaults_supervisor_reverses_only_the_exact_prefix(self):
+        for interrupted in range(6):
+            with self.subTest(interrupted=interrupted):
+                actor = self.defaults_guard()
+                current = interrupted
+
+                def file_step(name, mode, old):
+                    nonlocal current
+                    self.assertEqual(name, guard.POLICY_FILES[current - 1])
+                    self.assertEqual(old, current - 1)
+                    current = old
+
+                def filter_step(command, prefix, chain, before, after):
+                    nonlocal current
+                    self.assertEqual((command, prefix), guard.FAMILIES[current - 4])
+                    self.assertEqual((chain, before, after), ("input", "allow", "deny"))
+                    current -= 1
+
+                with patch.object(guard, "defaults_state", lambda: current), \
+                        patch.object(guard, "replace_file", file_step), patch.object(guard, "replace_filter", filter_step):
+                    actor.rollback_if_pending(self.path, self.pending, self.stamp)
+                self.assertEqual(current, 0)
+                self.assertEqual(guard.read_receipt(self.path)["outcome"], "Restored")
+
+    def test_defaults_drift_or_late_partial_state_cannot_authorize_restore(self):
+        actor = self.defaults_guard()
+        for state, checkpoint in [("unrelated", self.stamp), (3, None)]:
+            with patch.object(guard, "defaults_state", return_value=state), \
+                    patch.object(guard, "replace_file") as file_step, patch.object(guard, "replace_filter") as filter_step:
+                with self.assertRaises(ValueError):
+                    actor.change(True, self.path, self.pending, checkpoint)
+                file_step.assert_not_called()
+                filter_step.assert_not_called()
+
+    def test_defaults_direction_and_logging_must_be_exact(self):
+        row = f"-A ufw-after-logging-input {guard.LOG} {guard.LIMIT}\n"
+        forward = row.replace("-input", "-forward")
+        header = "### LOGGING ###\n"
+        for bad in [row * 2 + forward, forward + row, forward, row + forward + row]:
+            with self.assertRaises(ValueError):
+                guard.policy_file(1, header + bad, "input", "deny", "allow")
+        for actor, phase in [(self.defaults_guard(), "inspect"), (self.actor, "inspect-defaults")]:
+            with self.assertRaises(KeyError):
+                actor.handle(dict(phase=phase))
+
     def test_incorrect_receipt_cannot_be_read_by_another_operation(self):
         guard.save(self.path, dict(self.pending, operationId=str(uuid.uuid4())))
         with self.assertRaises(ValueError):

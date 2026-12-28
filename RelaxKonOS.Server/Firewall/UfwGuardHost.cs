@@ -7,8 +7,8 @@ using RelaxKonOS.Server.Privileged;
 
 namespace RelaxKonOS.Server.Firewall;
 
-internal sealed class UfwGuardHost(IPrivilegedOperationTransport transport) :
-    IFirewallSafetyAuthority, IConditionalFirewallHost<VerifiedFirewallChange>
+internal sealed class UfwGuardHost(IPrivilegedOperationTransport transport, FirewallReferenceLedger ledger,
+    bool rules, bool defaults) : IFirewallSafetyAuthority
 {
     private sealed record Proposal(string Source, string Port, string Before, string After,
         string Selector, string Native, string Expected, string References, string Management,
@@ -34,12 +34,36 @@ internal sealed class UfwGuardHost(IPrivilegedOperationTransport transport) :
         }
     }
 
-    public Task<FirewallPolicyEvidence?> InspectPolicyAsync(FirewallReadGrant grant, FirewallPolicyIntent change,
-        CancellationToken ct) => Task.FromResult<FirewallPolicyEvidence?>(null);
+    private sealed record DefaultsProposal(string BeforeIncoming, string BeforeOutgoing, string Incoming, string Outgoing,
+        string Native, string Expected, string References, string Management, string Console, string Recovery,
+        string AllowProbe, string DenyProbe, DateTimeOffset Expires)
+    {
+        public bool Matches(FirewallPolicyIntent change) =>
+            change.Action == FirewallPolicyAction.SetDefaults && change.Enabled == null &&
+            BeforeIncoming is "allow" or "deny" && BeforeOutgoing is "allow" or "deny" &&
+            Incoming is "allow" or "deny" && Outgoing is "allow" or "deny" &&
+            (Incoming == BeforeIncoming) != (Outgoing == BeforeOutgoing) &&
+            Incoming == change.Incoming && Outgoing == change.Outgoing && Native != Expected &&
+            new[] { Native, Expected, References, Management, Console, Recovery, AllowProbe, DenyProbe }
+                .All(hash => hash is { Length: 64 } && hash.All(char.IsAsciiHexDigit));
+    }
+
+    public async Task<FirewallPolicyEvidence?> InspectPolicyAsync(FirewallReadGrant grant, FirewallPolicyIntent change,
+        CancellationToken ct)
+    {
+        if (!defaults || grant.Platform != HostPlatformKind.Linux || change.Action != FirewallPolicyAction.SetDefaults ||
+            await ledger.HasResponsibilitiesAsync(ct)) return null;
+        DefaultsProposal p;
+        try { p = await SendAsync<DefaultsProposal>(new("inspect-defaults"), ct); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or TimeoutException) { return null; }
+        if (!p.Matches(change)) return null;
+        return new(change.ExpectedRevision, p.Native, true, true, p.Management, p.Console, p.Recovery,
+            p.AllowProbe, p.DenyProbe, p.Expires) { RequiredIncoming = p.BeforeIncoming, RequiredOutgoing = p.BeforeOutgoing };
+    }
 
     public async Task<FirewallInspection?> InspectAsync(FirewallReadGrant grant, FirewallRuleChange change, CancellationToken ct)
     {
-        if (grant.Platform != HostPlatformKind.Linux || change.ExpectedRuleSetRevision == null) return null;
+        if (!rules || grant.Platform != HostPlatformKind.Linux || change.ExpectedRuleSetRevision == null) return null;
         Proposal p;
         try { p = await SendAsync<Proposal>(new("inspect"), ct); }
         catch (Exception ex) when (ex is IOException or InvalidDataException or TimeoutException) { return null; }
@@ -57,7 +81,21 @@ internal sealed class UfwGuardHost(IPrivilegedOperationTransport transport) :
             [new(change.RuleRef, binding, current)]);
     }
 
-    public async Task<FirewallRecoveryPlan<VerifiedFirewallChange>> PrepareAsync(Guid id, VerifiedFirewallChange approved,
+    internal IConditionalFirewallHost<VerifiedFirewallChange> Rules => new Executor<VerifiedFirewallChange>(this, PrepareAsync);
+    internal IConditionalFirewallHost<VerifiedFirewallPolicy> Defaults => new Executor<VerifiedFirewallPolicy>(this, PrepareAsync);
+
+    private async Task<FirewallRecoveryPlan<VerifiedFirewallPolicy>> PrepareAsync(Guid id, VerifiedFirewallPolicy approved,
+        CancellationToken ct)
+    {
+        var p = await SendAsync<DefaultsProposal>(new("inspect-defaults"), ct);
+        if (!p.Matches(approved.Change) || p.Recovery != approved.RecoveryRevision ||
+            p.Native != approved.NativeRevision || p.Expires < approved.ExpiresAt ||
+            p.BeforeIncoming != approved.Evidence.RequiredIncoming || p.BeforeOutgoing != approved.Evidence.RequiredOutgoing)
+            throw new FirewallReviewException("firewall.review_conflict", 409);
+        return new(id, approved, p.Expected, p.Recovery);
+    }
+
+    private async Task<FirewallRecoveryPlan<VerifiedFirewallChange>> PrepareAsync(Guid id, VerifiedFirewallChange approved,
         CancellationToken ct)
     {
         var p = await SendAsync<Proposal>(new("inspect"), ct);
@@ -67,19 +105,27 @@ internal sealed class UfwGuardHost(IPrivilegedOperationTransport transport) :
         return new(id, approved, p.Expected, p.Recovery);
     }
 
-    public Task<FirewallNativeReceipt> ApplyIfCurrentAsync(FirewallRecoveryPlan<VerifiedFirewallChange> plan, CancellationToken ct) =>
-        SendAsync<FirewallNativeReceipt>(new("apply", plan.OperationId, plan.ProtectedOriginal,
-            plan.Approved.ExpiresAt.ToUnixTimeMilliseconds()), ct);
-
-    public async Task<FirewallNativeReceipt?> ReadReceiptAsync(FirewallRecoveryPlan<VerifiedFirewallChange> plan, CancellationToken ct)
+    private sealed class Executor<T>(UfwGuardHost host,
+        Func<Guid, T, CancellationToken, Task<FirewallRecoveryPlan<T>>> prepare) : IConditionalFirewallHost<T>
+        where T : IVerifiedFirewallChange
     {
-        try { return await SendAsync<FirewallNativeReceipt>(new("receipt", plan.OperationId, plan.ProtectedOriginal), ct); }
-        catch (IOException) { return null; }
+        public Task<FirewallRecoveryPlan<T>> PrepareAsync(Guid id, T approved, CancellationToken ct) =>
+            prepare(id, approved, ct);
+
+        public Task<FirewallNativeReceipt> ApplyIfCurrentAsync(FirewallRecoveryPlan<T> plan, CancellationToken ct) =>
+            host.SendAsync<FirewallNativeReceipt>(new("apply", plan.OperationId, plan.ProtectedOriginal,
+                plan.Approved.ExpiresAt.ToUnixTimeMilliseconds()), ct);
+
+        public async Task<FirewallNativeReceipt?> ReadReceiptAsync(FirewallRecoveryPlan<T> plan, CancellationToken ct)
+        {
+            try { return await host.SendAsync<FirewallNativeReceipt>(new("receipt", plan.OperationId, plan.ProtectedOriginal), ct); }
+            catch (IOException) { return null; }
+        }
+
+        public Task<FirewallChecks> CheckAsync(FirewallRecoveryPlan<T> plan, bool original, CancellationToken ct) =>
+            host.SendAsync<FirewallChecks>(new("check", plan.OperationId, plan.ProtectedOriginal), ct);
+
+        public Task<FirewallNativeReceipt> RestoreIfCurrentAsync(FirewallRecoveryPlan<T> plan, CancellationToken ct) =>
+            host.SendAsync<FirewallNativeReceipt>(new("restore", plan.OperationId, plan.ProtectedOriginal), ct);
     }
-
-    public Task<FirewallChecks> CheckAsync(FirewallRecoveryPlan<VerifiedFirewallChange> plan, bool original, CancellationToken ct) =>
-        SendAsync<FirewallChecks>(new("check", plan.OperationId, plan.ProtectedOriginal), ct);
-
-    public Task<FirewallNativeReceipt> RestoreIfCurrentAsync(FirewallRecoveryPlan<VerifiedFirewallChange> plan, CancellationToken ct) =>
-        SendAsync<FirewallNativeReceipt>(new("restore", plan.OperationId, plan.ProtectedOriginal), ct);
 }

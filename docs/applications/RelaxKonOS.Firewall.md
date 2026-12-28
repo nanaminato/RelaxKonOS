@@ -1,6 +1,6 @@
 # RelaxKonOS Firewall
 
-> 状态：**原生读取和评审已接入。Linux 单条 UFW 规则可选用独立控制台执行，Windows 写入与全局策略继续阻断**。
+> 状态：**原生读取和评审已接入。Linux 可通过独立控制台执行单条 UFW 规则及单方向默认策略变更。Windows 写入及防火墙启停仍阻断**。
 
 Firewall 已接入官方模块 `relaxkonos.firewall`，默认启用。受控 Server 配置设置 `Modules:Firewall:Enabled=false` 并重启后，`IUfwObservation`、`IWindowsFirewallObservation`、`/api/v1.0/firewall/*` 路由与 `server.firewall` 能力一并消失，桌面端因此在这台 Server 上阻止打开该应用。切换前由 Core 只读核对规则与策略共用的未决标记。未决操作、孤立日志文件、已迁移但缺表或无法读取的操作记录会阻止停用启动。主库迁移记录和已启用的规则台账必须是名称与迁移定义一致的 SQLite 普通表。视图、虚拟表或名称大小写变化会阻止停用。模块清单也报告此阻断。首次启动没有数据库时不创建文件，已结案的记录不阻止停用。该开关不移除发布包中的代码，也不会卸载、停用或回滚宿主防火墙的现有规则与策略；需要修改宿主防火墙时必须使用应用内的显式操作与提权流程。详见[模块设计实施记录](../architecture/RelaxKonOS.ModulesAndExtensions.Design.md#firewall-与-system-performance-迁移2026-10-28)。
 
@@ -101,11 +101,25 @@ desired 仅含动作、方向、协议、源地址、目标地址和端口。仅
 
 [FirewallPolicyReview](../../RelaxKonOS.Server/Firewall/FirewallPolicyReview.cs) 将 SetEnabled 与 SetDefaults 分开授权，禁止混合参数。评审从同一轮原生观察取得规则集合修订和策略原值。UFW 停用时保留停用事实，因规则不可见而阻断远程启用。Windows 保留三个配置文件各自的值，拒绝未知、排除接口或受限配置。原始 CIM 信息仅供宿主使用。
 
-宿主检查本地管理权、条件写入、管理路径、独立控制台、恢复依据和不同的允许与拒绝探测目标。再次读取集合、复核权限后签发最长两分钟的评审凭据。重新验证不能延长原有效期。策略评审和单条规则评审使用不同的保护用途。全局策略仍只在测试夹具提供证据。评审通过不代表已经验证写后连通性。
+宿主检查本地管理权、条件写入、管理路径、独立控制台、恢复依据和不同的允许与拒绝探测目标。再次读取集合、复核权限后签发最长两分钟的评审凭据。重新验证不能延长原有效期。策略评审和单条规则评审使用不同的保护用途。Linux 系统版在独立控制台开启并且配置受支持时可提供默认策略证据。评审通过不代表已经验证写后连通性。
 
 [策略协议](../../Shared/RelaxKonOS.Protocol/Firewall/FirewallPolicyContracts.cs) 使用 FirewallSetEnabled 和 FirewallSetDefaults 两种提升能力，目标前缀分别为 `firewall:enabled:` 与 `firewall:defaults:`，摘要算法与规则操作一致。三种操作均需显式申请本次评审对应的目标。系统管理员和已验证会话可在申请时复用身份，执行时仍检查目标及其授权来源。自动授权依赖当前系统管理员资格，记忆授权依赖当前会话中的验证记录。
 
 [策略执行](../../RelaxKonOS.Server/Firewall/ReviewedFirewallDeployment.cs) 与规则执行共用 HostGlobal 的 firewall_rule_operations 唯一未决约束和状态机。二者使用独立的宿主执行器类型、所有者摘要和保护用途。策略请求按变更及评审凭据去重，换操作号不能复用评审。预备后再次核准权限和修订。回执丢失时仅查询原操作，管理路径或允许、拒绝探测失败时只对匹配预期写后修订的现场尝试条件恢复。
+
+### Linux 系统版的 UFW 默认策略
+
+单独配置 `Firewall__UfwDefaultsGuard__Enabled=true` 并重启 Core。此开关默认关闭，与单条规则的开关独立。策略和规则共用独立控制台占用锁，彼此的审批不能互用。使用上述带外双向通道和同版脚本。下面的隔离网络示例将入站默认拒绝改成允许，出站保持允许。改变默认策略会影响所有没有匹配规则的连接，操作前须逐项核对暴露的服务和管理路径。
+
+```sh
+/usr/bin/python3 -I -u ufw_guard.py defaults-guard 192.0.2.2 192.0.2.1 18181 18182 18183 18185 deny allow incoming allow
+/usr/bin/python3 -I -u ufw_guard.py defaults-peer  192.0.2.2 192.0.2.1 18181 18182 18183 18185 deny allow incoming allow
+```
+
+- 最后两个参数是变更方向 `incoming` 或 `outgoing` 和另一方向的原动作。两端均需明确填入原值和目标值。每次只接受一个方向在 `allow` 与 `deny` 间转换。前三个端口仍从对端探测，第四个端口必须与前三个不同且不命中显式规则。入站时它在主机监听，出站时在对端监听。操作员须独立确认监听正常，探测覆盖指定 IPv4 路径。
+- 仅在 UFW 独占管理、启用双栈、iptables-nft、日志 low、转发 DROP、默认钩子和前后规则及受支持的配置文件格式下启用。监护进程要求配置目录由 root 管理，文件为 root 所有的单链接普通文件，无扩展属性，权限为 0600、0640 或 0644。存在安装器引用、应用规则责任记录、非标准链布局、未知策略或不匹配的现场时阻断。不能与直接改写内核、配置或其他防火墙控制器并用。
+- 评审绑定双方向原值、原生状态、探测端点、控制台与恢复摘要。监护进程持 UFW 锁依次原子替换默认配置及两个地址族的用户规则文件，仅更新所选方向的标准日志项。随后经 `iptables-restore` 和 `ip6tables-restore` 的 `--noflush` 模式分别提交对应默认动作、跳转、跟踪及日志规则。其间保持 UFW 启用，不重载其他规则。每步均回读配置和两套 filter 表，顺序与其他规则都须匹配预测值。
+- 五步之间没有跨文件或跨地址族事务。仅仍持原未决回执的独立恢复进程可从完全匹配某一步的现场逆序恢复。事后恢复须匹配完整写后状态。断电、两个进程一起退出、外部漂移均可能需要人工复核，不能将上述保护视为整机故障恢复。启停、reject、Windows 写入仍不开放。
 
 ### 策略 HTTP 接口
 

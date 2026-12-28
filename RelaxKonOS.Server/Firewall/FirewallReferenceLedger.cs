@@ -37,6 +37,14 @@ internal sealed class FirewallReferenceLedger(IConfiguration configuration, IHos
         catch { db.Dispose(); throw; }
     }
 
+    internal async Task<bool> HasResponsibilitiesAsync(CancellationToken ct)
+    {
+        using var db = Open(false);
+        using var command = db.CreateCommand();
+        command.CommandText = "SELECT 1 FROM firewall_rule_responsibilities LIMIT 1";
+        return await command.ExecuteScalarAsync(ct) != null;
+    }
+
     private static string Hash(object value) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
     private IDataProtector Protector(string key) => protection.CreateProtector("RelaxKonOS.Firewall.Responsibility.v1", key);
 

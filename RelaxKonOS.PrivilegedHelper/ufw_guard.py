@@ -45,25 +45,28 @@ def exchange(value):
     sys.stdout.buffer.flush()
 
 
-def peer(p):
-    def probe(port):
-        try:
-            with socket.socket() as client:
-                client.settimeout(.85)
-                client.bind((p.source, 0))
-                client.connect((p.server, port))
-                return 'open'
-        except TimeoutError:
-            return 'timeout'
-        except OSError:
-            return 'error'
+def probe(source, server, port):
+    try:
+        with socket.socket() as client:
+            client.settimeout(.85)
+            client.bind((source, 0))
+            client.connect((server, port))
+            return 'open'
+    except TimeoutError:
+        return 'timeout'
+    except OSError:
+        return 'error'
 
-    ports = [p.allowed, p.denied, p.management, p.port]
+
+def peer(p):
+    ports = [p.allowed, p.denied, p.management]
+    if getattr(p, 'direction', None) != 'outgoing':
+        ports.append(p.port)
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         while line := sys.stdin.buffer.readline(512):
             nonce, profile = json.loads(line)
             require(profile == digest(vars(p)))
-            exchange([nonce, list(pool.map(probe, ports))])
+            exchange([nonce, list(pool.map(lambda port: probe(p.source, p.server, port), ports))])
 
 
 def challenge(p, action):
@@ -73,6 +76,8 @@ def challenge(p, action):
         exchange([nonce, digest(vars(p))])
         reply, results = json.loads(sys.stdin.buffer.readline(512))
         require(reply == nonce)
+        if getattr(p, 'direction', None) == 'outgoing':
+            results.append(probe(p.server, p.source, p.port))
         allowed, denied, management, target = results
         return dict(allowedPath=allowed == 'open' and (action != 'allow' or target == 'open'),
                     deniedPath=denied == 'timeout' and (action == 'allow' or target == 'timeout'),
@@ -104,7 +109,7 @@ def references(port):
         return dict(items)
 
     entries = json.loads(path.read_bytes(), object_pairs_hook=unique)
-    require(isinstance(entries, dict) and str(port) not in entries)
+    require(isinstance(entries, dict) and (not entries if port is None else str(port) not in entries))
     for key, item in entries.items():
         require(key == str(int(key)) and 0 < int(key) <= 65535 and item['phase'] == 'held')
     return digest(entries)
@@ -214,6 +219,8 @@ def save(path, receipt):
 
 
 class Guard:
+    inspection = 'inspect'
+
     def __init__(self, p, lease):
         self.lease = lease
         self.p = p
@@ -299,6 +306,18 @@ class Guard:
             _, status = os.waitpid(pid, 0)
             require(os.waitstatus_to_exitcode(status) == 0)
 
+    def arm(self, restore, path, receipt, checkpoint, deadline, supervisor):
+        require(read_receipt(path, checkpoint) == receipt)
+        if not restore:
+            require(time.monotonic() < self.until and time.time() < min(self.expires, deadline / 1000))
+            self.dispatched = True
+            supervisor.sendall(b'W')
+            require(supervisor.recv(1) == b'+')
+            if time.monotonic() >= self.until or time.time() >= min(self.expires, deadline / 1000):
+                supervisor.sendall(b'D')
+                self.dispatched = False
+                raise TimeoutError()
+
     def change(self, restore, path, receipt, checkpoint=None, deadline=None, supervisor=None):
         p, proposal = self.p, self.proposal
         before, after = (p.after, p.before) if restore else (p.before, p.after)
@@ -311,16 +330,7 @@ class Guard:
                 desired.remove = True
             elif restore and before == 'absent' and self.row < len(state['rows']):
                 desired.set_position(self.row + 1)
-            require(read_receipt(path, checkpoint) == receipt)
-            if not restore:
-                require(time.monotonic() < self.until and time.time() < min(self.expires, deadline / 1000))
-                self.dispatched = True
-                supervisor.sendall(b'W')
-                require(supervisor.recv(1) == b'+')
-                if time.monotonic() >= self.until or time.time() >= min(self.expires, deadline / 1000):
-                    supervisor.sendall(b'D')
-                    self.dispatched = False
-                    raise TimeoutError()
+            self.arm(restore, path, receipt, checkpoint, deadline, supervisor)
             try:
                 backend.set_rule(desired)
             except Exception:
@@ -347,7 +357,7 @@ class Guard:
 
     def handle(self, request):
         phase = request['phase']
-        if phase == 'inspect':
+        if phase == self.inspection:
             return self.inspect()
         op = str(uuid.UUID(request['id']))
         path = STORE / op
@@ -394,6 +404,217 @@ class Guard:
         return restored
 
 
+# Defaults are five independently observable writes. A crash between families
+# must leave a state the live supervisor can recognize without a blind reload.
+POLICY_FILES = ('/etc/default/ufw', '/etc/ufw/user.rules', '/etc/ufw/user6.rules')
+FAMILIES = (('/usr/sbin/iptables', 'ufw'), ('/usr/sbin/ip6tables', 'ufw6'))
+VERDICTS = {'allow': 'ACCEPT', 'deny': 'DROP'}
+LIMIT = '-m limit --limit 3/min --limit-burst 10'
+LOG = '-j LOG --log-prefix "[UFW BLOCK] "'
+
+
+def trusted_file(name):
+    path = Path(name)
+    for directory in (path.parent, *path.parent.parents):
+        info = directory.lstat()
+        require(stat.S_ISDIR(info.st_mode) and not info.st_uid and not info.st_mode & 0o022)
+    info = path.lstat()
+    require(stat.S_ISREG(info.st_mode) and not info.st_uid and not info.st_gid and
+            info.st_nlink == 1 and stat.S_IMODE(info.st_mode) in (0o600, 0o640, 0o644) and
+            info.st_size <= 4 * 1024 * 1024 and not os.listxattr(path))
+    return stat.S_IMODE(info.st_mode), path.read_bytes().decode()
+
+
+def settings(data):
+    return [line.strip() for line in data.splitlines() if line.strip() and not line.lstrip().startswith('#')]
+
+
+def policy_file(index, data, chain, action, other):
+    # Match exactly the settings and low-level log rules generated by stock
+    # dual-stack UFW. Preserve comments, tuples, user ordering and file mode.
+    inputs = dict(input=action, output=other) if chain == 'input' else dict(input=other, output=action)
+    inputs['forward'] = 'deny'
+    if index == 0:
+        expected = [f'DEFAULT_{c.upper()}_POLICY="{VERDICTS[a]}"' for c, a in inputs.items()]
+        expected += ['IPV6=yes', 'DEFAULT_APPLICATION_POLICY="SKIP"', 'MANAGE_BUILTINS=no',
+                     'IPT_SYSCTL=/etc/ufw/sysctl.conf', 'IPT_MODULES=""']
+        require(sorted(settings(data)) == sorted(expected))
+        key = f'DEFAULT_{chain.upper()}_POLICY="'
+        old = f'{key}{VERDICTS[action]}"\n'
+        require(data.splitlines(keepends=True).count(old) == 1 and data.count(old) == 1)
+        return data.replace(old, f'{key}@"\n')
+
+    prefix = FAMILIES[index - 1][1]
+    start = f'-A {prefix}-after-logging-'
+    header = '### LOGGING ###\n'
+    rows = [f'{start}{c} {LOG} {LIMIT}\n' for c, a in inputs.items() if a == 'deny']
+    require(data.count(header) == 1 and header + ''.join(rows) in data and
+            [line for line in data.splitlines(keepends=True) if line.startswith(start)] == rows)
+    return data.replace(header + ''.join(rows), header)
+
+
+def generated(prefix, chain, action):
+    return {
+        f'{prefix}-skip-to-policy-{chain}': [f'-j {VERDICTS[action]}'],
+        f'{prefix}-track-{chain}': [f'-p {proto} -m conntrack --ctstate NEW -j ACCEPT'
+                                    for proto in ('tcp', 'udp')] if action == 'allow' else [],
+        f'{prefix}-after-logging-{chain}': [f'{LIMIT} {LOG}'] if action == 'deny' else [],
+        f'{prefix}-reject-{chain}': []
+    }
+
+
+def filter_state(command, prefix):
+    policies, chains = {}, {}
+    for line in subprocess.check_output([command, '-S'], timeout=3, text=True).splitlines():
+        op, name, *rest = line.split(' ', 2)
+        if op == '-P':
+            policies[name] = rest[0]
+            chains[name] = []
+        elif op == '-N':
+            require(name.startswith(prefix + '-'))
+            chains[name] = []
+        else:
+            require(op == '-A')
+            chains[name].append(rest[0])
+    require(set(policies) == {'INPUT', 'OUTPUT', 'FORWARD'})
+    for name, target in policies.items():
+        chain = name.lower()
+        require(chains[name] == [f'-j {prefix}-{stage}-{chain}' for stage in
+                                ('before-logging', 'before', 'after', 'after-logging', 'reject', 'track')])
+        action = {'ACCEPT': 'allow', 'DROP': 'deny'}[target]
+        for key, rules in generated(prefix, chain, action).items():
+            require(chains[key] == rules)
+    return policies, chains
+
+
+def replace_filter(command, prefix, chain, before, after):
+    # One nft transaction per family. Never force-stop UFW, flush a table,
+    # reinstall user rules or run local init scripts.
+    lines = ['*filter', f':{chain.upper()} {VERDICTS[after]} [0:0]']
+    for op, action in [('-D', before), ('-A', after)]:
+        for key, rules in generated(prefix, chain, action).items():
+            lines.extend(f'{op} {key} {rule}' for rule in rules)
+    subprocess.run([command + '-restore', '--noflush', '--wait', '3'], check=True,
+                   input='\n'.join(lines + ['COMMIT', '']), text=True, timeout=6,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def replace_file(name, mode, data):
+    path = Path(name)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+        try:
+            os.fchmod(stream.fileno(), mode)
+            stream.write(data.encode())
+            stream.flush()
+            os.fsync(stream.fileno())
+            os.replace(stream.name, path)
+        finally:
+            Path(stream.name).unlink(missing_ok=True)
+    fd = os.open(path.parent, os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def defaults_state():
+    files = [trusted_file(name) for name in POLICY_FILES]
+    conf = trusted_file('/etc/ufw/ufw.conf')
+    require(sorted(settings(conf[1])) == ['ENABLED=yes', 'LOGLEVEL=low'])
+    extras = {}
+    for name in ('before.rules', 'after.rules', 'before6.rules', 'after6.rules', 'before.init', 'after.init'):
+        local = trusted_file('/etc/ufw/' + name)
+        require(local[1] == Path('/usr/share/ufw', name).read_text())
+        extras[name] = digest(local)
+    return dict(references=references(None), config=conf, extras=extras, files=files,
+                filters=[filter_state(*family) for family in FAMILIES])
+
+
+def defaults_steps(p, state):
+    import copy
+    chain = 'input' if p.direction == 'incoming' else 'output'
+    opposite = 'output' if chain == 'input' else 'input'
+    steps = []
+    after = copy.deepcopy(state)
+    for i, (mode, data) in enumerate(state['files']):
+        normalized = policy_file(i, data, chain, p.before, p.other)
+        if i == 0:
+            key = f'DEFAULT_{chain.upper()}_POLICY="'
+            updated = data.replace(f'{key}{VERDICTS[p.before]}"\n', f'{key}{VERDICTS[p.after]}"\n')
+        else:
+            prefix = FAMILIES[i - 1][1]
+            header = '### LOGGING ###\n'
+            rows = ''.join(f'-A {prefix}-after-logging-{c} {LOG} {LIMIT}\n'
+                           for c in ('input', 'output', 'forward')
+                           if c == 'forward' or (p.after if c == chain else p.other) == 'deny')
+            updated = normalized.replace(header, header + rows)
+        require(normalized == policy_file(i, updated, chain, p.after, p.other))
+        after['files'][i] = (mode, updated)
+        steps.append((digest(after), (POLICY_FILES[i], mode, data, updated)))
+    for i, (command, prefix) in enumerate(FAMILIES):
+        require('(nf_tables)' in subprocess.check_output([command, '--version'], timeout=3, text=True))
+        policies, chains = after['filters'][i]
+        require(policies == {chain.upper(): VERDICTS[p.before], opposite.upper(): VERDICTS[p.other], 'FORWARD': 'DROP'})
+        policies[chain.upper()] = VERDICTS[p.after]
+        chains.update(generated(prefix, chain, p.after))
+        steps.append((digest(after), (command, prefix, chain)))
+    return steps
+
+
+class DefaultsGuard(Guard):
+    inspection = 'inspect-defaults'
+
+    def inspect(self):
+        p = self.p
+        require(not self.used and time.monotonic() < self.until and all(challenge(p, p.before).values()))
+        with locked():
+            state = defaults_state()
+            steps = defaults_steps(p, state)
+        if self.proposal:
+            require(self.proposal['native'] == digest(state))
+            return self.proposal
+        self.steps = steps
+        incoming = p.direction == 'incoming'
+        proposal = dict(beforeIncoming=p.before if incoming else p.other, beforeOutgoing=p.other if incoming else p.before,
+                        incoming=p.after if incoming else p.other, outgoing=p.other if incoming else p.after,
+                        native=digest(state), expected=steps[-1][0], references=state['references'],
+                        management=digest([p.server, p.management]), console=digest([secrets.token_hex(32), self.profile]),
+                        allowProbe=digest([self.profile, p.allowed]), denyProbe=digest([self.profile, p.denied]),
+                        expires=datetime.datetime.fromtimestamp(self.expires, datetime.timezone.utc).isoformat())
+        proposal['recovery'] = digest([proposal, [revision for revision, _ in steps]])
+        self.proposal = proposal
+        return proposal
+
+    def change(self, restore, path, receipt, checkpoint=None, deadline=None, supervisor=None):
+        p = self.p
+        revisions = [self.proposal['native']] + [revision for revision, _ in self.steps]
+        with locked():
+            observed = digest(defaults_state())
+            # Only the live supervisor with the unchanged pending receipt may
+            # reverse a prefix. A later restore must see the entire after-state.
+            if restore and checkpoint is not None:
+                count = revisions.index(observed)
+            else:
+                count = len(self.steps)
+                require(observed == revisions[-1 if restore else 0])
+            self.arm(restore, path, receipt, checkpoint, deadline, supervisor)
+            for i in (reversed(range(count)) if restore else range(count)):
+                args = self.steps[i][1]
+                if i < len(POLICY_FILES):
+                    name, mode, old, new = args
+                    replace_file(name, mode, old if restore else new)
+                else:
+                    replace_filter(*args, *((p.after, p.before) if restore else (p.before, p.after)))
+                observed = digest(defaults_state())
+                require(observed == revisions[i if restore else i + 1])
+            return observed
+
+    def check(self, receipt):
+        checks = challenge(self.p, self.p.after if receipt['outcome'] == 'Applied' else self.p.before)
+        with locked():
+            return dict(nativeRevision=digest(defaults_state()), **checks)
+
+
 def guard(p):
     require(os.geteuid() == 0)
     os.umask(0o077)
@@ -414,7 +635,7 @@ def guard(p):
         endpoint.unlink(missing_ok=True)
         listener.bind(str(endpoint))
         listener.listen(4)
-        actor = Guard(p, lease)
+        actor = (DefaultsGuard if hasattr(p, 'direction') else Guard)(p, lease)
         while True:
             client, _ = listener.accept()
             with client:
@@ -436,18 +657,25 @@ def guard(p):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('role', choices=['guard', 'peer'])
+    parser.add_argument('role', choices=['guard', 'peer', 'defaults-guard', 'defaults-peer'])
     for name in ('source', 'server'):
         parser.add_argument(name, type=lambda s: str(ipaddress.IPv4Address(s)))
     for name in ('allowed', 'denied', 'management', 'port'):
         parser.add_argument(name, type=int)
     for name in ('before', 'after'):
         parser.add_argument(name, choices=['absent', 'allow', 'deny'])
+    parser.add_argument('direction', nargs='?', choices=['incoming', 'outgoing'], default=argparse.SUPPRESS)
+    parser.add_argument('other', nargs='?', choices=['allow', 'deny'], default=argparse.SUPPRESS)
     p = parser.parse_args()
     role = vars(p).pop('role')
     require(len({p.allowed, p.denied, p.management}) == 3 and p.source != p.server and
             p.before != p.after and all(0 < port <= 65535 for port in (p.allowed, p.denied, p.management, p.port)))
-    (peer if role == 'peer' else guard)(p)
+    if role.startswith('defaults-'):
+        require(hasattr(p, 'direction') and hasattr(p, 'other') and
+                'absent' not in (p.before, p.after) and p.port not in (p.allowed, p.denied, p.management))
+    else:
+        require(not hasattr(p, 'direction') and not hasattr(p, 'other'))
+    (peer if role.endswith('peer') else guard)(p)
 
 
 if __name__ == '__main__':
