@@ -42,6 +42,10 @@ internal static class LinuxDatabaseMaintenance
             var summaries = primary.Instances;
             if (major == 0 || summaries.Any(x => x is null || x.Id == Guid.Empty || x.Port is < 1024 or > 65535) ||
                 summaries.DistinctBy(x => x.Id).Count() != summaries.Count) return false;
+            // Each Helper query holds its own read lock. Publish evidence only after
+            // every selected cluster has reported the same set of identities and ports.
+            var inventory = summaries.ToHashSet();
+            var staged = new List<(int Index, DatabaseNativeCandidate Candidate)>();
             foreach (var summary in summaries)
             {
                 ct.ThrowIfCancellationRequested();
@@ -50,17 +54,21 @@ internal static class LinuxDatabaseMaintenance
                 if (index < 0) continue;
                 var item = candidates[index];
                 var pg = primary.InstanceId == summary.Id ? primary : await host.ReadPostgreSqlAsync(summary.Id, ct);
+                if (pg.Instances == null || pg.Instances.Count != inventory.Count ||
+                    !inventory.SetEquals(pg.Instances)) return false;
                 if (!pg.Supported || !pg.Installed || !pg.Managed || pg.PackageRemoved || pg.DataDeleted ||
                     pg.InstanceId != summary.Id || pg.Port != summary.Port || pg.Version != primary.Version ||
                     item.Version != pg.Version?.Split('.')[0]) continue;
                 var evidence = Evaluate(item, pg.PendingOperationId, pg.ProblemCode, pg.Running, pg.ConnectionVerified);
-                candidates[index] = item with
+                staged.Add((index, item with
                 {
                     MaintenanceEvidence = evidence,
                     BackupState = evidence == DatabaseMaintenanceEvidence.Verified && pg.BackupSchedule is { Enabled: true }
                         ? DatabaseBackupState.Scheduled : item.BackupState
-                };
+                }));
             }
+            ct.ThrowIfCancellationRequested();
+            foreach (var entry in staged) candidates[entry.Index] = entry.Candidate;
             return true;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }

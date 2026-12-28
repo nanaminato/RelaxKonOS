@@ -8,13 +8,14 @@ internal sealed class DatabaseMaintenanceEvidenceChecks : IDatabaseQueryHost
 {
     private PostgreSqlState primary = null!, secondary = null!;
     private MySqlState mysql = null!;
-    private bool unavailable;
+    private bool unavailable, secondaryUnavailable;
     private readonly List<Guid?> reads = [];
 
     public Task<PostgreSqlState> ReadPostgreSqlAsync(Guid? instance, CancellationToken ct)
     {
         reads.Add(instance);
-        if (unavailable) throw new ComponentLifecycleException("database.state_unavailable");
+        if (unavailable || instance != null && secondaryUnavailable)
+            throw new ComponentLifecycleException("database.state_unavailable");
         return Task.FromResult(instance == null ? primary : secondary);
     }
 
@@ -51,6 +52,26 @@ internal sealed class DatabaseMaintenanceEvidenceChecks : IDatabaseQueryHost
             pg[1] is not { MaintenanceEvidence: DatabaseMaintenanceEvidence.Verified, BackupState: DatabaseBackupState.Scheduled } ||
             pg[2] is not { MaintenanceEvidence: DatabaseMaintenanceEvidence.Verified, BackupState: DatabaseBackupState.None })
             throw new Exception("PostgreSQL maintenance or schedule escaped its exact cluster");
+        host.secondaryUnavailable = true;
+        if (!(await Read(false)).SequenceEqual(rows))
+            throw new Exception("Partial Helper outage left PostgreSQL maintenance or backup evidence");
+        host.secondaryUnavailable = false;
+        var secondary = host.secondary;
+        foreach (var inventory in new IReadOnlyList<PostgreSqlInstanceSummary>?[]
+        {
+            null, [], [new(b, 5544)], [new(a, 5433), new(b, 5544)],
+            [new(b, 5544), new(b, 5544)], [new(a, 5432), new(b, 5544), new(b, 5544)],
+            [null!, new(b, 5544)]
+        })
+        {
+            host.secondary = secondary with { Instances = inventory };
+            if (!(await Read(false)).SequenceEqual(rows))
+                throw new Exception("Mixed PostgreSQL inventories left maintenance or backup evidence");
+        }
+        host.secondary = secondary with { Revision = 9, Instances = [new(b, 5544), new(a, 5432)] };
+        if (!(await Read()).SequenceEqual(pg))
+            throw new Exception("Instance order or independent revisions changed PostgreSQL maintenance evidence");
+        Console.WriteLine("PASS PostgreSQL partial Helper outage and inventory drift discard staged maintenance and schedules.");
         host.secondary = original;
         if ((await Read())[2] != rows[2]) throw new Exception("Mismatched secondary Helper response");
         foreach (var state in new[] { original with { PendingOperationId = Guid.NewGuid() },
