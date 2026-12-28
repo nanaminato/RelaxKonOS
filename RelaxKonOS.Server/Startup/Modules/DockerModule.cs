@@ -68,6 +68,8 @@ internal class DockerModule : IServerModule, IServerModuleDeactivationGuard, ISe
             principal => services.GetRequiredService<RelaxKonOS.Server.Identity.SessionValidityService>().HasWorkspaceAccess(principal, true)));
         builder.Services.AddSingleton<RelaxKonOS.Server.Docker.DockerStackOperationCoordinator>();
         builder.Services.AddHostedService(services => services.GetRequiredService<RelaxKonOS.Server.Docker.DockerStackOperationCoordinator>());
+        if (builder.Services.Any(d => d.ImplementationInstance is EventAlertsOptions { Enabled: true }))
+            builder.Services.AddHostedService<ComposeAlertCollector>();
         // The configurator owns the platform difference internally (systemd drop-in on Linux, Docker
         // Desktop settings on Windows) and reports Unsupported elsewhere.
         builder.Services.AddSingleton<RelaxKonOS.Server.Docker.IDockerEngineProxyConfigurator, RelaxKonOS.Server.Docker.DockerEngineProxyConfigurator>();

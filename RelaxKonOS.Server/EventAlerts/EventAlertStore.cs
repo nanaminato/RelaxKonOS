@@ -212,6 +212,20 @@ public sealed class EventAlertStore
         {
             return null;
         }
+        // A success can arrive before replay finds the earlier failure. It leaves no
+        // alert row when there was nothing to resolve, so check the timeline as well.
+        if (!request.IsRecovery && (request.Definition == EventAlertCatalog.DeploymentOperationFailed ||
+            request.Definition == EventAlertCatalog.DockerOperationFailed))
+        {
+            await using var later = connection.CreateCommand();
+            later.Transaction = transaction;
+            later.CommandText = """
+                SELECT 1 FROM operational_events
+                WHERE dedupe_key=$key AND occurred_at>$at AND is_recovery=1 LIMIT 1;
+                """;
+            Bind(later, ("$key", dedupeKey), ("$at", Time(request.OccurredAt)));
+            if (await later.ExecuteScalarAsync(ct) != null) return null;
+        }
         if (request.IsRecovery)
         {
             if (alert is not null && alert.Status is OperationalAlertStatus.Open or OperationalAlertStatus.Acknowledged or OperationalAlertStatus.Suppressed)

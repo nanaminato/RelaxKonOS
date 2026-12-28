@@ -1,6 +1,4 @@
 using System.Collections.Concurrent;
-using System.Security.Cryptography;
-using System.Text;
 using Microsoft.Extensions.Options;
 using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.Server.EventAlerts;
@@ -401,29 +399,9 @@ internal sealed class DockerStackOperationCoordinator(
                 Cancellable = false,
                 Services = observed ?? operation.Services,
             }, "completed", messages);
-            PublishTerminalSignal(terminal);
+            operations.Alerts.Publish(terminal, eventPublisher, logger);
         }
         catch (Exception exception) { throw new ResidentWorkCompletionException(exception); }
-    }
-
-    private void PublishTerminalSignal(DockerStackOperationDto terminal)
-    {
-        if (terminal.State is not (DockerStackOperationState.Failed or DockerStackOperationState.PartialFailed
-            or DockerStackOperationState.Succeeded)) return;
-        try
-        {
-            var projectHash = SHA256.HashData(Encoding.UTF8.GetBytes("docker-stack:" + terminal.ProjectName));
-            var projectId = new Guid(projectHash.AsSpan(0, 16));
-            eventPublisher.PublishAsync(new OperationalEventSignal(
-                $"docker-stack-terminal:{terminal.OperationId:D}:{terminal.State}",
-                "docker.operation_failed", projectId, Guid.NewGuid(),
-                terminal.ProblemCode ?? terminal.RecoveryProblemCode ?? "docker.recovered",
-                terminal.OperationId, IsRecovery: terminal.State == DockerStackOperationState.Succeeded)).GetAwaiter().GetResult();
-        }
-        catch
-        {
-            logger.LogWarning("Event Alert Center did not record terminal Compose operation {OperationId}.", terminal.OperationId);
-        }
     }
 
     private static void Preflight(DockerStackDefinitionDto definition)

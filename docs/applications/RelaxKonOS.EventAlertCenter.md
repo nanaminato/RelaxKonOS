@@ -18,15 +18,15 @@
 - 实时失效通知：独立、授权的 SignalR hub 只传递 alert ID、版本、状态、严重性和次数；客户端必须重新读取 REST 数据。
 - 最小读取体验：官方 `relaxkonos.event-alerts.roapp` 只声明读取权限。应用使用 SDK 读取摘要与告警列表，提供三语界面和手动刷新。Standard 和 Developer 随发行包提供该应用。
 - 新应用权限及 Server `EventsRead`、`EventsManage`、`EventsCriticalSuppress` policy 已接入。
-- 部署失败最小接入：`ApplicationDeploymentCoordinator` 在其 terminal ledger 已持久化后发布失败或成功恢复信号；中心失败不会回滚部署。
-- Compose 操作最小接入：`DockerStackOperationCoordinator` 在持久终态写入后按项目稳定身份发布失败、部分失败及经观察的成功恢复；取消和中断不发布恢复，幂等重放不产生第二事件。
+- 应用部署和 Compose 在操作结果持久化后发布事件。Core 启动时回读保留的终态，告警写入失败会唤醒对应采集器。
+- `DockerStackOperationCoordinator` 在持久终态写入后按项目稳定身份发布失败、部分失败及经观察的成功恢复；取消和中断不发布恢复，幂等重放不产生第二事件。
 
 - 证书手工与自动续期的失败、重试耗尽和成功恢复。Core 启动后补读独立执行器在停服期间持久化的尝试。
 - Guardian 工作负载事件的持久化、按页读取、事务去重和重启回补。空库保存新基线，早于基线或当前告警最新时间的事件只保留在时间线。
 
 ### 尚未实现或未验收
 
-- 部署与 Compose 终态事件的持久重放，以及证书临近过期、Docker Engine 可用性、隧道的结构化发布器、状态监视器、宽限/退避与持久 journal 重放。
+- 操作台账被裁剪后的故障重建、证书临近过期扫描、Docker Engine API 无响应和隧道断开恢复监测。
 - 受保护 Server 实际服务的停启故障演练。
 - 按目标领域的二次资源授权、Critical 独立权限角色以及跳转请求审计。
 - 详情抽屉、处理操作界面、SignalR 客户端订阅、壳状态徽章/toast、固定激活处理器和各领域深链。
@@ -168,9 +168,11 @@ Client/RelaxKonOS.Client/Apps/EventAlerts/
 
 ### 8.1 应用部署
 
-`ApplicationDeploymentCoordinator` 在持久操作已转为 `Failed`、或 `RecoveryProblemCode` 非空时发布事件；在同一应用的后续成功或已验证恢复时发布恢复信号。告警按应用 ID 聚合，单个事件仍保留 `operationId` 以供时间线和操作详情跳转。`ApplicationDeploymentOperationStore` 仍是操作权威，中心仅保存 `operationId`、应用 ID 引用、阶段和问题码，不复制诊断数组或应用名称。
+`ApplicationDeploymentCoordinator` 在操作台账提交 `Failed` 后发布失败，提交 `Succeeded` 后发布恢复。告警按应用 ID 聚合，事件携带原操作号和完成时间。取消、中断、未完成、缺失完成时间的操作均不发布。采集器不复制应用名或诊断数组。
 
-因写入顺序需要恢复，事件包含操作 ID，启动重放器扫描保留的 terminal operation，并以 `(source, operationId, terminal state)` 作为幂等来源键。重放器不重新执行部署。
+[部署和 Compose 采集器](../../RelaxKonOS.Server/EventAlerts/TerminalOperationAlertCollector.cs)在对应模块和告警中心启用时分别注册。启动时按完成时间从早到晚读取各自台账中仍在事件保留期内的终态。即时发布和补报共用来源、操作号、终态组成的幂等键。即时写入失败只发送一次待扫描通知，多个通知可合并。扫描中断后等待 30 秒再试。补报只调用事件发布器，不执行部署或 Compose。告警库已保存更晚的恢复事件时，迟到的旧失败只进入时间线，即使恢复时尚无告警记录也不会重新开启故障。
+
+事件库的投影基线仍然生效。无法补回在重试前已被领域台账裁剪或清空的操作，也不从诊断日志推测结果。
 
 ### 8.2 证书
 
@@ -204,7 +206,7 @@ Core 和 Helper 同时停服时，systemd 仍可保留服务最近一次进入�
 
 [315 版实测](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#docker-heartbeat-315)已验证两个进程均退出期间的停机和恢复。仅能补报最近一段有完整时间记录的持续停机。系统重启、单元被回收、初次观察及时间证据缺失时重新建立运行基线。摘要不验证单元文件内容。更早的多次故障和低于阈值的离线间隔不会按次数重建。
 
-Windows Docker Desktop、远端 Engine、用户及部署操作失败的完整接入仍待完成。CLI 输出、镜像名、容器名、挂载路径、命令行和 registry 凭据不得进入中心。
+Compose 台账的 `Failed` 与 `PartialFailed` 都计为失败，`Succeeded` 表示恢复。事件按项目名派生的稳定 ID 聚合，沿用[部署补报规则](#81-应用部署)。不支持 Docker 的宿主不读取 Compose 台账。Windows Docker Desktop、远端 Engine、其他 Docker 操作失败的完整接入仍待完成。CLI 输出、镜像名、容器名、挂载路径、命令行和 registry 凭据不得进入中心。
 
 ### 8.5 隧道
 
@@ -310,6 +312,6 @@ Ubuntu 个人版已实测 Core 离线期间故障及恢复信号补录、Agent �
 
 - 2026-09-29：重新编译服务端检查，使用 `UsePrebuiltServerAssembly=true` 的 `--stack-operations-only` 路径通过 EventAlertChecks 与 Compose 定向检查，覆盖 append/净化/聚合/确认/恢复、Compose 失败与恢复、幂等重放及取消不发布恢复事件。这不证明完整来源采集和故障重放已完成。
 - 2026-10-04：桌面构建通过；共享应用 UI 的布局检查通过。此前“客户端无法编译”的环境记录不再作为当前缺口，但布局检查不验证告警后端完整链路。
-- 待验证：领域终态的持久重放、受保护 Server 重启失败告警、抑制到期通知、容量与性能、Linux Docker API 无响应、FRP 和 Windows Guardian 环境，以及桌面详情/处理/跳转流程。
+- 待验证：领域台账裁剪及长时间积压、受保护 Server 重启失败告警、抑制到期通知、容量与性能、Linux Docker API 无响应、FRP 和 Windows Guardian 环境，以及桌面详情/处理/跳转流程。
 
 发布验证应记录系统版本、实际命令、结果和脱敏证据。重复投递、服务重启、权限不足、未安装来源与存储降级均需检查；审计不可写时敏感动作必须失败关闭。

@@ -1,3 +1,4 @@
+using RelaxKonOS.Server.EventAlerts;
 using RelaxKonOS.Protocol.BackupRecovery;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.ApplicationDeployments;
@@ -21,6 +22,8 @@ internal class ApplicationDeploymentsModule : IServerModule, IServerModuleDeacti
         execution.ValidateEntryPoint();
         builder.Services.AddSingleton(execution);
         builder.Services.AddApplicationDeploymentServices();
+        if (builder.Services.Any(d => d.ImplementationInstance is EventAlertsOptions { Enabled: true }))
+            builder.Services.AddHostedService<DeploymentAlertCollector>();
         builder.Services.AddSingleton<BackupRecoveryObjectStore>();
         builder.Services.AddSingleton<ApplicationDefinitionBackupService>();
         builder.Services.AddSingleton<DeploymentCatalogRecovery>();

@@ -1,3 +1,4 @@
+using RelaxKonOS.Server.EventAlerts;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
@@ -49,6 +50,7 @@ internal sealed class DockerStackOperationStore
     /// the same way.</summary>
     private const int MaximumDiagnosticsLineLength = 512;
 
+    internal TerminalAlertSource<DockerStackOperationDto> Alerts { get; } = new(TerminalOperationSignals.Compose);
     private readonly object _gate = new();
     private readonly string _path;
     private Ledger _ledger = new([], []);

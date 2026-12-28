@@ -1,3 +1,4 @@
+using RelaxKonOS.Server.EventAlerts;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using RelaxKonOS.Protocol.ApplicationDeployments;
@@ -44,6 +45,7 @@ internal sealed class ApplicationDeploymentOperationStore
     /// chatty failing build define the size of the file.</summary>
     private const int MaximumDiagnosticsLines = 120;
 
+    internal TerminalAlertSource<DeploymentOperationDto> Alerts { get; } = new(TerminalOperationSignals.Deployment);
     private readonly object _gate = new();
     private readonly string _path;
     private Ledger _ledger = new([], []);

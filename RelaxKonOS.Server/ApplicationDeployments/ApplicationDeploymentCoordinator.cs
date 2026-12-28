@@ -248,40 +248,12 @@ internal sealed class ApplicationDeploymentCoordinator(
                 CompletedAt = DateTimeOffset.UtcNow,
                 Cancellable = false,
             }, "completed", diagnostics, diagnosticsTruncated);
-            PublishTerminalSignal(terminal);
+            operations.Alerts.Publish(terminal, eventPublisher, logger);
         }
         catch (Exception exception) when (exception is ApplicationDeploymentException or InvalidOperationException)
         {
             // The store has failed closed. The durable Running record is what the next startup
             // reconciles, so the operation is not lost by failing to write its outcome now.
-        }
-    }
-
-    /// <summary>
-    /// The deployment ledger is committed before the Event & Alert Center observes it. A center
-    /// failure must never alter a deployment result; the durable operation remains the authority
-    /// and is available for the planned source-replay worker.
-    /// </summary>
-    private void PublishTerminalSignal(DeploymentOperationDto terminal)
-    {
-        if (terminal.State is not (DeploymentOperationState.Failed or DeploymentOperationState.Succeeded)) return;
-        try
-        {
-            eventPublisher.PublishAsync(new OperationalEventSignal(
-                $"deployment-terminal:{terminal.OperationId:D}:{terminal.State}",
-                // Alerts aggregate the health of one application. A later successful operation
-                // has a different operation ID, so using that ID as the resource key would leave
-                // every previous failure permanently open. The operation ID remains separately
-                // recorded for timeline and remediation detail.
-                "deployment.operation_failed", terminal.ApplicationId, Guid.NewGuid(),
-                terminal.ProblemCode ?? terminal.RecoveryProblemCode ?? "deployment.recovered",
-                terminal.OperationId, IsRecovery: terminal.State == DeploymentOperationState.Succeeded)).GetAwaiter().GetResult();
-        }
-        catch
-        {
-            // Do not log raw exception text: a provider failure can include a connection string
-            // or a host path. The durable deployment journal supplies the later replay input.
-            logger.LogWarning("Event Alert Center did not record terminal deployment operation {OperationId}.", terminal.OperationId);
         }
     }
 
