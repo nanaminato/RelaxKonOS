@@ -42,6 +42,31 @@ class TabletTransportTests(unittest.TestCase):
                 raise InterruptedError()
         self.assertEqual(self.existing, [self.previous])
 
+    def test_failed_desktop_does_not_allocate_tablet_mapping(self):
+        ssh = MagicMock()
+        sftp = ssh.open_sftp.return_value.__enter__.return_value
+        sftp.open.return_value.__enter__.return_value.read.return_value = b"a" * 64
+        relay = MagicMock()
+        relay.return_value.__enter__.return_value.server_address = ("127.0.0.1", 41234)
+
+        def run(command, **options):
+            if command[0] == "desktop":
+                return SimpleNamespace(returncode=1)
+            self.assertEqual(command[3], "shell")
+            return self.adb(command, **options)
+
+        with patch("drive_nginx_handoff.socketserver.ThreadingTCPServer", relay), patch(
+                "drive_nginx_handoff.subprocess.run", run):
+            with self.assertRaisesRegex(RuntimeError, "Desktop SQL observation failed"):
+                exercise(ssh, "/var/tmp/rk-nginx-clients.example", "desktop", "adb", None,
+                         tablet_transport=51, database=True)
+
+    def test_changed_tablet_refused_before_mapping(self):
+        with patch("drive_nginx_handoff.subprocess.run", self.adb), self.assertRaisesRegex(RuntimeError, "changed"):
+            with tablet_loopback(self.target, "41234", b"Original tablet"):
+                self.fail("accepted changed tablet")
+        self.assertEqual(self.existing, [self.previous])
+
     def test_replaced_listener_is_never_removed(self):
         replacement = b"usb tcp:9011 tcp:41112"
         with patch("drive_nginx_handoff.subprocess.run", self.adb), self.assertRaisesRegex(RuntimeError, "changed"):

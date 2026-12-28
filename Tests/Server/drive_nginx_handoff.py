@@ -30,13 +30,22 @@ with socket.socket(socket.AF_UNIX) as stream:
 """
 
 
-@contextmanager
-def tablet_loopback(target, port):
+def tablet_model(target):
     def call(*args):
         return subprocess.run([*target, *args], check=True, capture_output=True, timeout=10).stdout.strip()
     model = call('shell', 'getprop', 'ro.product.model')
     if not re.fullmatch(rb'[A-Za-z0-9._ -]{1,64}', model) or call('shell', 'am', 'get-current-user') != b'0':
         raise RuntimeError('Use the authorized Android test device and primary user')
+    return model
+
+
+@contextmanager
+def tablet_loopback(target, port, expected_model=None):
+    def call(*args):
+        return subprocess.run([*target, *args], check=True, capture_output=True, timeout=10).stdout.strip()
+    model = tablet_model(target)
+    if expected_model is not None and model != expected_model:
+        raise RuntimeError('Tablet changed before handoff')
     destination = 'tcp:' + port
     assigned = call('reverse', '--no-rebind', 'tcp:0', destination)
     if not assigned.isdigit() or not 1024 <= int(assigned) <= 65535:
@@ -124,18 +133,18 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
                     time.sleep(.1)
             raise RuntimeError('Missing independent route evidence for ' + step)
         try:
-            android_port = port
-            instrument_options = ''
-            if tablet_transport is not None:
-                android_port = cleanup.enter_context(tablet_loopback(target, port))
-                instrument_options = ' -e useTestLoopback true'
-            if firewall:
-                cleanup.callback(shell, 'run-as ' + package + ' rm -f files/firewall-handoff '
-                                 'files/firewall-handoff-updated files/firewall-handoff-next files/firewall-handoff-result')
+            expected_model = tablet_model(target) if tablet_transport is not None else None
+
+            def android_endpoint():
+                if tablet_transport is None:
+                    return port, ''
+                return cleanup.enter_context(tablet_loopback(target, port, expected_model)), ' -e useTestLoopback true'
+
             with sftp.open(root + '/login', 'rb') as login:
                 secret = login.read()
             sftp.remove(root + '/login')
             if subscription_recovery:
+                android_port, instrument_options = android_endpoint()
                 parts = secret.splitlines()
                 assert len(parts) == 4 and re.fullmatch(b'[0-9a-f]{64}', parts[0])
                 assert all(re.fullmatch(rb'[a-zA-Z0-9+/]{1,22528}={0,2}', item) for item in parts[1:])
@@ -166,6 +175,7 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
                 if test.returncode or not test.stdout.startswith(b'PASS desktop observed both native SQL catalogs'):
                     raise RuntimeError('Desktop SQL observation failed, exit ' + str(test.returncode))
                 if device is not None or tablet_transport is not None:
+                    android_port, instrument_options = android_endpoint()
                     prefix = "run-as " + package
                     try:
                         shell(prefix + " sh -c 'umask 077; mkdir -p files; cat > files/database-handoff'", secret)
@@ -202,6 +212,11 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
                     verify('desktop')
                     print('PASS desktop verified ' + ('profile review' if profile else 'Samba removal' if smb_removal else 'Samba access change' if smb else 'UFW ' + firewall_defaults + ' defaults' if firewall_defaults else 'UFW rule creation' if firewall else 'Docker rename and resolution' if docker else 'subscription review' if subscription else 'Squid listener' if squid else 'proxy restart' if proxy else 'tunnel draft' if tunnels else 'publication' if publication else 'port and certificate'),
                           *(i.decode() for i in ids), flush=True)
+                    # Do not hold a tablet mapping while the desktop is still applying its change.
+                    android_port, instrument_options = android_endpoint()
+                    if firewall:
+                        cleanup.callback(shell, 'run-as ' + package + ' rm -f files/firewall-handoff '
+                                         'files/firewall-handoff-updated files/firewall-handoff-next files/firewall-handoff-result')
                     filename = 'profile-handoff' if profile else 'smb-handoff' if smb else 'firewall-handoff' if firewall else 'docker-resolution' if docker else 'subscription-handoff' if subscription else 'squid-handoff' if squid else 'proxy-handoff' if proxy else 'tunnel-handoff' if tunnels else 'nginx-handoff'
                     shell("run-as " + package + " sh -c 'umask 077; mkdir -p files; cat > files/" + filename + "'",
                           b'\n'.join([secret, *ids]) + b'\n')
