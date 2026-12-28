@@ -70,6 +70,64 @@ def tablet_loopback(target, port, expected_model=None):
         print('PASS removed test reverse mapping', flush=True)
 
 
+def stream_handler(ssh, root):
+    if not re.fullmatch(r'/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+', root):
+        raise ValueError('Invalid private fixture directory')
+    class Stream(socketserver.BaseRequestHandler):
+        def handle(self):
+            with ssh.get_transport().open_session(timeout=10) as channel:
+                channel.exec_command('python3 -I -u -c ' + shlex.quote(REMOTE_STREAM) + ' ' + root + '/core.sock')
+                while True:
+                    readable, _, _ = select.select([channel, self.request], [], [], 90)
+                    if not readable:
+                        return
+                    for source in readable:
+                        try:
+                            data = source.recv(65536)
+                        except ConnectionResetError:
+                            return
+                        if not data:
+                            return
+                        (channel if source is self.request else self.request).sendall(data)
+
+    return Stream
+
+
+def preview_workers(ssh, root, desktop_dll):
+    """Verify the installed deployment via the client's pinned SSH.NET transport."""
+    with socketserver.ThreadingTCPServer(('127.0.0.1', 0), stream_handler(ssh, root)) as relay, ssh.open_sftp() as sftp:
+        relay.daemon_threads = True
+        threading.Thread(target=relay.serve_forever, daemon=True).start()
+        try:
+            with sftp.open(root + '/login', 'rb') as login:
+                payload = login.read(4096)
+            sftp.remove(root + '/login')
+            assert len(payload) < 4096 and len(payload.split()) == 4
+            port = str(relay.server_address[1])
+            result = subprocess.run(['dotnet', str(desktop_dll), '--linux-worker-preview-ssh', port],
+                                    input=payload + b'\n', capture_output=True, timeout=65)
+            del payload
+            if result.returncode or not result.stdout.startswith(b'PASS Desktop SSH transport'):
+                errors = re.findall(rb'\b[A-Za-z]+Exception\b|\w+\.cs:line \d+', result.stderr)
+                raise RuntimeError('Desktop worker preview failed: ' + str(errors[:8]))
+            with sftp.open(root + '/desktop', 'wx'):
+                pass
+            for _ in range(100):
+                try:
+                    sftp.stat(root + '/desktop.verified')
+                    print(result.stdout.decode().strip(), flush=True)
+                    return
+                except FileNotFoundError:
+                    time.sleep(.1)
+            raise RuntimeError('Missing desktop verification')
+        except Exception:
+            with sftp.open(root + '/abort', 'wx'):
+                pass
+            raise
+        finally:
+            relay.shutdown()
+
+
 def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publication=False, tunnels=False, proxy=False, squid=False, subscription=False, docker=False, firewall=False, firewall_defaults=None, firewall_reject=False, smb=False, database=False, subscription_recovery=False, profile=False, smb_removal=False, guardian_recovery=False, deployment_recovery=False):
     if firewall_reject and (not firewall or firewall_defaults is not None):
         raise ValueError("UFW reject requires a single rule handoff")
@@ -95,24 +153,7 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
     if tablet_transport is not None:
         package += '.tablet'
 
-    class Stream(socketserver.BaseRequestHandler):
-        def handle(self):
-            with ssh.get_transport().open_session(timeout=10) as channel:
-                channel.exec_command('python3 -I -u -c ' + shlex.quote(REMOTE_STREAM) + ' ' + root + '/core.sock')
-                while True:
-                    readable, _, _ = select.select([channel, self.request], [], [], 90)
-                    if not readable:
-                        return
-                    for source in readable:
-                        try:
-                            data = source.recv(65536)
-                        except ConnectionResetError:
-                            return
-                        if not data:
-                            return
-                        (channel if source is self.request else self.request).sendall(data)
-
-    with ExitStack() as cleanup, ssh.open_sftp() as sftp, socketserver.ThreadingTCPServer(('127.0.0.1', 0), Stream) as relay:
+    with ExitStack() as cleanup, ssh.open_sftp() as sftp, socketserver.ThreadingTCPServer(('127.0.0.1', 0), stream_handler(ssh, root)) as relay:
         relay.daemon_threads = True
         threading.Thread(target=relay.serve_forever, daemon=True).start()
         port = str(relay.server_address[1])

@@ -100,6 +100,37 @@ internal static class SshPreviewChannelChecks
         Console.WriteLine("PASS: Fixed Linux check, strict evidence decoding and combined SSH stream limit.");
     }
 
+    internal static async Task VerifyLinuxSshAsync(string port)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var ct = timeout.Token;
+        var fields = (await Console.In.ReadLineAsync(ct))!.Split(' ');
+        Check(fields.Length == 4 && ServerInstallationId.IsValid(fields[0]));
+        var endpoint = ServerCenterSshEndpoint.Create("127.0.0.1", int.Parse(port), "root");
+        var key = new ServerCenterSshCredential.PrivateKey(Encoding.UTF8.GetString(Convert.FromBase64String(fields[3])), null);
+        await using var transport = new SshNetServerCenterTransport();
+        await transport.ConnectAsync(endpoint, key, host => host.Fingerprint == fields[2]
+            ? ServerHostKeyTrust.Trusted : ServerHostKeyTrust.Changed, ct);
+        var target = new PreviewTargetBinding(PreviewEntry.RemoteSsh,
+            ServerHostTargetRules.HostId(endpoint.Host, endpoint.Port, endpoint.UserName), 1, endpoint.UserName,
+            fields[2], ServerInstallMode.LinuxSystem, fields[0], Version: fields[1]);
+        var probe = (IUninstallProbeTransport)transport;
+        for (var generation = 1; generation <= 2; generation++)
+        {
+            var evidence = await probe.InspectAsync(target, ct);
+            Check(UninstallRules.Resolve(target.Entry, target.Mode, evidence.LauncherHash, evidence.EngineHash, evidence.Source).Known);
+            var report = UninstallImpactEvaluator.Evaluate(new(target, new(generation == 1
+                ? ServerDataRetention.Retain : ServerDataRetention.Delete, Removal.None, SelectionOrigin.Initial), generation), evidence);
+            foreach (var worker in new[] { ResourceKind.DockerWatch, ResourceKind.ProxyExpiry })
+            {
+                Check(report.Impacts.Single(i => i.Resource == worker && i.Effect == ImpactKind.Stop).Step ==
+                    (worker == ResourceKind.DockerWatch ? ActionStep.StopPlatform : ActionStep.Integration));
+                Check(report.Impacts.Single(i => i.Resource == worker && i.Effect == ImpactKind.Delete).Step == ActionStep.Integration);
+            }
+        }
+        Console.WriteLine("PASS Desktop SSH transport, embedded probe, installed engine hash, retain and purge worker impacts.");
+    }
+
     // Feed the five private snapshots from linux_system_guardian_boot.sh --docker-watch --preview-stream.
     internal static void VerifyLinuxWorkers(string launcherPath)
     {

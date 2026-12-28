@@ -14,6 +14,11 @@ using RoyalTerminal.Terminal.Transport.Ssh;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
+if (args is ["--linux-worker-preview-ssh", var workerPort])
+{
+    await SshPreviewChannelChecks.VerifyLinuxSshAsync(workerPort);
+    return;
+}
 if (args is ["--linux-worker-preview-live", var previewLauncher])
 {
     SshPreviewChannelChecks.VerifyLinuxWorkers(previewLauncher);

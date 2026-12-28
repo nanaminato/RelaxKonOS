@@ -423,6 +423,11 @@ if Path('/opt/test-docker-watch').is_file():
         preview(True)
         if not purge:
             core = pid('server')
+            if Path('/opt/linux_worker_preview_ssh.py').is_file():
+                import runpy
+                version = json.loads((data/'install-state.json').read_bytes())['version']
+                runpy.run_path('/opt/linux_worker_preview_ssh.py')['serve'](identity, version)
+                assert (core, standby) == (pid('server'), pid('docker-watch'))
             directory = Path('/run/systemd/system')/(unit + '.d')
             directory.mkdir()
             drop = directory/'preview.conf'

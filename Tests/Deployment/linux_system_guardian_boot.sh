@@ -1,7 +1,7 @@
 #!/bin/bash
 # Requires root on Ubuntu. Run only the supplied release in a disposable private boot.
 set -euo pipefail
-[[ $# == 3 || ( $# == 5 && $4 == --docker-watch && $5 == --preview-stream ) || ( $# == 4 && ( $4 == --recovery-roles || $4 == --guardian-reboot || $4 == --tailscale-disable || $4 == --docker-watch ) ) || ( $# == 5 && ( $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --external-mihomo || $4 == --samba || $4 == --task-purge || $4 == --guardian-mobile ) ) || ( $# == 7 && $4 == --managed-expiry ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --expiry-replay || $4 == --guardian-mismatch || $4 == --docker-watch-rollback ) ) ]] || exit 64
+[[ $# == 3 || ( $# == 5 && $4 == --docker-watch ) || ( $# == 4 && ( $4 == --recovery-roles || $4 == --guardian-reboot || $4 == --tailscale-disable || $4 == --docker-watch ) ) || ( $# == 5 && ( $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --external-mihomo || $4 == --samba || $4 == --task-purge || $4 == --guardian-mobile ) ) || ( $# == 7 && $4 == --managed-expiry ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --expiry-replay || $4 == --guardian-mismatch || $4 == --docker-watch-rollback ) ) ]] || exit 64
 nspawn=$(realpath -- "$1")
 bundle=$(realpath -- "$2")
 [[ $(id -u) == 0 && -x $nspawn && -f $bundle && $3 =~ ^[0-9a-f]{64}$ ]]
@@ -36,10 +36,22 @@ capabilities=()
 success='PASS independent system Guardian'
 if [[ ${4:-} == --docker-watch ]]; then
     touch "$root/opt/test-docker-watch"
-    if [[ ${5:-} == --preview-stream ]]; then touch "$root/opt/test-preview-stream"; fi
+    if [[ ${5:-} == --preview-stream ]]; then
+        touch "$root/opt/test-preview-stream"
+    elif [[ $# == 5 ]]; then
+        clients=$(realpath -e -- "$5")
+        [[ $clients =~ ^/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+$ ]]
+        [[ $(stat -c '%u:%a' "$clients") == "$SUDO_UID:700" ]]
+        [[ -x /usr/sbin/sshd && -x /usr/bin/ssh-keygen ]]
+        # No password authentication. Only the fixed read-only probe is accepted.
+        sed -i 's/^root:!:/root:*:/' "$root/etc/shadow"
+        printf 'sshd:x:983:65534:sshd:/run/sshd:/usr/sbin/nologin\n' >>"$root/etc/passwd"
+        cp "$(dirname "$0")"/{linux_worker_preview_ssh.py,../Server/nginx_client_handoff.py} "$root/opt/"
+        capabilities+=("--bind=$clients:/opt/nginx-clients")
+    fi
     cp "$(dirname "$0")/../../Client/RelaxKonOS.Client/Services/ServerCenter/UninstallPreview/LinuxUninstallFacts.py" "$root/opt/"
     # The read-only preview verifies the executable of two other-UID processes.
-    capabilities=(--capability=CAP_SYS_PTRACE)
+    capabilities+=(--capability=CAP_SYS_PTRACE)
     success='PASS LinuxSystem Docker standby registration and removal'
 fi
 if [[ ${4:-} == --tailscale-disable ]]; then
