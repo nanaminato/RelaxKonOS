@@ -1,0 +1,43 @@
+archive 1c417fbc3168cd4f005055876b32728de543f54a59cfe31353d4acbd1cb5a424 278804480
+bundle: OK
+PASS verified systemd runner
+PASS starting isolated ufw check
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS read-only Helper observation, mixed request rejected, twelve retired verbs and status route absent
+PASS active policy, missing rule and policy execution authority blocks forged requests without mutation
+PASS UFW same selector and opposite action blocked before dispatch
+PASS real UFW inactive and active observations, missing revision refused, no fictitious write authority
+PASS external rule insertion changed display position, retained semantic identity and invalidated the stale intent
+PASS UFW defaults ['Default: reject (incoming), reject (outgoing), deny (routed)']
+PASS UFW config ['DEFAULT_INPUT_POLICY="REJECT"', 'DEFAULT_OUTPUT_POLICY="REJECT"', 'DEFAULT_FORWARD_POLICY="DROP"', 'DEFAULT_APPLICATION_POLICY="SKIP"']
+PASS iptables -P INPUT DROP
+PASS iptables -P FORWARD DROP
+PASS iptables -P OUTPUT DROP
+PASS iptables -A ufw-after-logging-forward -m limit --limit 3/min --limit-burst 10 -j LOG --log-prefix "[UFW BLOCK] "
+PASS iptables -A ufw-after-logging-input -m limit --limit 3/min --limit-burst 10 -j LOG --log-prefix "[UFW BLOCK] "
+PASS iptables -A ufw-after-logging-output -m limit --limit 3/min --limit-burst 10 -j LOG --log-prefix "[UFW BLOCK] "
+PASS iptables -A ufw-reject-input -j REJECT --reject-with icmp-port-unreachable
+PASS iptables -A ufw-reject-output -j REJECT --reject-with icmp-port-unreachable
+PASS iptables -A ufw-skip-to-policy-forward -j DROP
+PASS iptables -A ufw-skip-to-policy-input -j REJECT --reject-with icmp-port-unreachable
+PASS iptables -A ufw-skip-to-policy-output -j REJECT --reject-with icmp-port-unreachable
+PASS ip6tables -P INPUT DROP
+PASS ip6tables -P FORWARD DROP
+PASS ip6tables -P OUTPUT DROP
+PASS ip6tables -A ufw6-after-logging-forward -m limit --limit 3/min --limit-burst 10 -j LOG --log-prefix "[UFW BLOCK] "
+PASS ip6tables -A ufw6-after-logging-input -m limit --limit 3/min --limit-burst 10 -j LOG --log-prefix "[UFW BLOCK] "
+PASS ip6tables -A ufw6-after-logging-output -m limit --limit 3/min --limit-burst 10 -j LOG --log-prefix "[UFW BLOCK] "
+PASS ip6tables -A ufw6-reject-input -j REJECT --reject-with icmp6-port-unreachable
+PASS ip6tables -A ufw6-reject-output -j REJECT --reject-with icmp6-port-unreachable
+PASS ip6tables -A ufw6-skip-to-policy-forward -j DROP
+PASS ip6tables -A ufw6-skip-to-policy-input -j REJECT --reject-with icmp6-port-unreachable
+PASS ip6tables -A ufw6-skip-to-policy-output -j REJECT --reject-with icmp6-port-unreachable
+PASS file ['-A ufw-after-logging-input -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10', '-A ufw-after-logging-output -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10', '-A ufw-after-logging-forward -j LOG -
+PASS file ['-A ufw6-after-logging-input -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10', '-A ufw6-after-logging-output -j LOG --log-prefix "[UFW BLOCK] " -m limit --limit 3/min --limit-burst 10', '-A ufw6-after-logging-forward -j LO
+PASS incoming ECONNREFUSED
+PASS outgoing ECONNREFUSED
+PASS native reject characterization
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed

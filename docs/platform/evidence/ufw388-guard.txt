@@ -1,0 +1,22 @@
+ufw_guard_checks
+test_default_policy_rejects_absent (__main__.RejectTests.test_default_policy_rejects_absent) ... ok
+test_default_policy_requires_consistent_jumps_and_builtin (__main__.RejectTests.test_default_policy_requires_consistent_jumps_and_builtin) ... ok
+test_default_reject_counter_is_direction_specific (__main__.RejectTests.test_default_reject_counter_is_direction_specific) ... ok
+test_only_one_exact_counter (__main__.RejectTests.test_only_one_exact_counter) ... ok
+test_rejection_requires_counter_and_independent_probes (__main__.RejectTests.test_rejection_requires_counter_and_independent_probes) ... ok
+test_channel_loss_restores_once (__main__.SupervisorTests.test_channel_loss_restores_once) ... ok
+test_confirmed_exit_preserves_edit (__main__.SupervisorTests.test_confirmed_exit_preserves_edit) ... ok
+test_defaults_direction_and_logging_must_be_exact (__main__.SupervisorTests.test_defaults_direction_and_logging_must_be_exact) ... ok
+test_defaults_drift_or_late_partial_state_cannot_authorize_restore (__main__.SupervisorTests.test_defaults_drift_or_late_partial_state_cannot_authorize_restore) ... ok
+test_defaults_supervisor_reverses_only_the_exact_prefix (__main__.SupervisorTests.test_defaults_supervisor_reverses_only_the_exact_prefix) ... ok
+test_fork_failure_is_rejected_before_dispatch (__main__.SupervisorTests.test_fork_failure_is_rejected_before_dispatch) ... ok
+test_incorrect_receipt_cannot_be_read_by_another_operation (__main__.SupervisorTests.test_incorrect_receipt_cannot_be_read_by_another_operation) ... ok
+test_replaced_or_changed_receipt_blocks (__main__.SupervisorTests.test_replaced_or_changed_receipt_blocks) ... ok
+test_rule_and_installation_drift_block_rollback (__main__.SupervisorTests.test_rule_and_installation_drift_block_rollback) ... ok
+test_saved_confirmation_wins_if_console_exits_before_disarming (__main__.SupervisorTests.test_saved_confirmation_wins_if_console_exits_before_disarming) ... ok
+test_unarmed_exit_cannot_mutate (__main__.SupervisorTests.test_unarmed_exit_cannot_mutate) ... ok
+test_unexpected_readback_never_confirms_restoration (__main__.SupervisorTests.test_unexpected_readback_never_confirms_restoration) ... ok
+Ran 17 tests in 0.047s
+OK
+PASS ordinary Linux account, temporary tree removed
+status 0

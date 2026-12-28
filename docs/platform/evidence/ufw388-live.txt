@@ -1,0 +1,40 @@
+archive 04734224c5ba3a92778d4efcb9526766ef7b4620221fcc51fa028b5856bb1e27 278814720
+bundle: OK
+PASS verified systemd runner
+PASS starting isolated ufw check
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS read-only Helper observation, mixed request rejected, twelve retired verbs and status route absent
+PASS active policy, missing rule and policy execution authority blocks forged requests without mutation
+PASS UFW same selector and opposite action blocked before dispatch
+PASS real UFW inactive and active observations, missing revision refused, no fictitious write authority
+PASS external rule insertion changed display position, retained semantic identity and invalidated the stale intent
+PASS UFW defaults SIGKILL after first file, exact prefix reversal, fresh checks and no replay efcca974-1ace-4a5c-83a7-486188d70f2f
+PASS UFW incoming deny to allow verified, scope, peer, receipt and no replay 109dcc03-736a-4d78-bbd9-9596ea1b154a
+PASS UFW incoming allow to deny restored, scope, peer, receipt and no replay a2d6e991-c44c-4167-a09c-00e96da402f7
+PASS UFW incoming allow to reject restored, scope, peer, receipt and no replay 264a6347-98ae-49c9-8c3c-944a61005e99
+PASS UFW incoming allow to deny verified, scope, peer, receipt and no replay 69bb3397-99f2-438d-968c-042e1e530f19
+PASS UFW outgoing allow to deny verified, scope, peer, receipt and no replay 14a427f4-0ffd-48ef-ae8b-128370b5cfba
+PASS UFW outgoing deny to allow verified, scope, peer, receipt and no replay 562f53f5-7317-4557-a64a-d6214a6f75e8
+PASS UFW incoming deny to reject verified, scope, peer, receipt and no replay d5d4021d-2444-4a85-b35f-52296842f3f6
+PASS UFW outgoing allow to reject verified, scope, peer, receipt and no replay 80f9b74d-0b89-4a9d-be7e-9d498d1bf544
+PASS UFW default reject dual-stack reload, explicit reject shadow refused
+PASS UFW outgoing reject to deny verified, scope, peer, receipt and no replay 44f53649-dbc2-48dc-91e5-d8d4f8f57ebf
+PASS UFW outgoing deny to allow verified, scope, peer, receipt and no replay 4d0cb8b4-19d5-43ca-a0fb-6712cbcd6760
+PASS UFW incoming reject to deny verified, scope, peer, receipt and no replay 67948f05-0796-4edb-93be-0aea5f12dc48
+PASS UFW dual-stack defaults persisted through reload, exact baseline and restored receipt across Core restart
+PASS production reviews, exact elevation, UFW create, action change, delete and idempotent receipts
+PASS UFW reject TCP reset and prior matching reset without target counter increment refused
+PASS UFW reject create, deny transition, reset restored, restart and delete d78071f7-814a-437f-b12a-995ba1f3cb25
+PASS UFW reject management path lost, exact allow restored e2e6a398-ea4c-4084-9da5-762cdc4b0344
+PASS independent Core listener probe failed, guarded rollback restored rule order and three checks across restart
+PASS killed Core and Helper after native removal, independent restore, missing guard kept uncertainty, durable receipt resolved GET
+PASS killed guard after kernel edit, TCP 100 to 101, exact rollback, fresh checks and no replay bb12b47e-c1a5-4588-bf32-69e49a991d17
+PASS killed guard, Core and Helper after kernel edit, TCP 100 to 101, exact rollback, fresh checks and no replay a1421baf-b812-48f4-abaa-ce16621a068f
+PASS TCP accepted allowed=205 denied=0 target=26
+PASS separate peer allowed and denied TCP probes, synthetic control disconnect, external restoration and rule file identity
+PASS pending firewall journal blocked disabled startup, settled fixture allowed Core without routes, Helper and UFW unchanged
+PASS systemd ufw acceptance
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed

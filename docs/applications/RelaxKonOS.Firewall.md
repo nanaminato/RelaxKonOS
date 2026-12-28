@@ -188,6 +188,7 @@ Windows 原生命令可能在客户端超时后写入。控制台等待有上限
 
 - 正式模块提供原生观察和评审，未配置 `IFirewallSafetyAuthority` 或对应条件执行器时不得签发可执行评审或派发变更。原先独立的 GET /api/v1.0/firewall/status 和直接写接口均已移除。状态读取统一走受工作区授权的 policy 与 rules。性能探针分别记录策略和规则的覆盖情况，停用只看策略中实际观察到的配置。部署脚本尚未与 Core 共享自动规则的引用台账。
 - Ubuntu 系统版实测停用 UFW 会保留停用状态，规则不可用且无写修订。261 版在 Ubuntu 私有网络内实测单条 UFW 规则增改删、切断 Core 端口后自动恢复、Core 与 Helper 同时退出后重查回执。Windows 原生只读测试存在部分覆盖。见[逐项记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)。
+- [第 388 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#ufw-default-reject-388)核对默认策略主动拒绝、显式规则遮蔽、双栈重载与管理路径恢复。
 - [第 380 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#ufw-reject-380)核对单条 UFW 主动拒绝、前置规则遮蔽和管理路径恢复。[第 381 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#ufw-reject-381)核对桌面 SDK 和 Android 模拟器交接，独立对端依次观察到允许、主动拒绝和移除后默认丢弃。
 - [第 377 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-guard-377)在 Windows 系统版实测桌面 SDK 与 Android 模拟器双向接管同一专用规则，对照原生持久存储和四端口 TCP 探测，另验超时后核对移除事件。未覆盖实体手机和整机网络断开。
 - [第 376 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-guard-376)在 Windows 系统版实测写入生效后终止 Core，管理端口失联、独立恢复、原账号重新登录查询和已删除账号的受限主机复核。未切断整机网络。

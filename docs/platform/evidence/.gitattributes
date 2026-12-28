@@ -27,3 +27,6 @@ tailscale386-engine.txt -text whitespace=cr-at-eol
 tailscale385-clean.txt -text whitespace=cr-at-eol
 docker387-systemd.txt -text whitespace=cr-at-eol
 docker387-focused.txt -text whitespace=cr-at-eol
+ufw388-live.txt -text whitespace=cr-at-eol
+ufw388-guard.txt -text whitespace=cr-at-eol
+ufw388-probe.txt -text whitespace=cr-at-eol
