@@ -2,7 +2,7 @@
 
 本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
 
-## 第 308 至 425 轮按安装模式复核
+## 第 308 至 426 轮按安装模式复核
 
 | 模式 | 应用和已验证行为 | 本轮未覆盖 |
 | --- | --- | --- |
@@ -7772,3 +7772,20 @@ winpass、regpass 和 proxypass 仅摘录相应本地日志的 PASS 行。失败
 | p5-431b.log | `9c4480c7bd22cee1c683c6f4dc1061107c0a479713c7e02534eb13005ebbbccb` |
 | p5-430-boot.log | `3834fca6c560917cb53fbcfd7216ff5ae61b98dbf452410181111023b6fe6256` |
 | p5-430-boot2.log | `7f0e694b2fd1f259eaca0893045dc38b74edeefe7f7b401766a742a15b09850b` |
+
+<a id="proxy-desktop-426"></a>
+### 第 426 轮 桌面代理管理器组合授权
+
+P5。提交 `b809d8a0b`，代理管理器 1.0.1。运行 `dotnet run --project Tests/Client/RelaxKonOS.WindowPreviews.Tests -c Release --no-restore -p:RunAnalyzers=false -p:UseSharedCompilation=false -p:BuildInParallel=false -- --proxy-only`。下表摘录组合卸载和 Proxy SDK 检查行。该轮未运行编译器分析器。
+
+- Avalonia 无界面测试覆盖中文、英文、日文的明暗主题。初始不预选，17 项禁止提交，退回 16 项后按勾选顺序显示序号并提交。取消或失去权限不申请授权。授权响应错配时整组不展示，已签发项尝试逐条撤销。正常显示需先手动展开，离开视图后授权码清空，两条记录仍保留。
+- 通过实际 RemoteProxyRepository 配合模拟 HTTP 响应核对两种评审路径、原评审与确认 ID、两个撤销请求。能力层拒绝只读身份调用五个新增接口。初次测试遇到过期的嵌入资源和权限收回后失联列表为空，重建资源并在恢复权限后重新查询，复测通过。
+- 窗口测试与[第 425 轮](#proxy-uninstall-425)的系统版主机安装验收分别执行。尚未把桌面弹窗取得的授权码交给实机卸载引擎。
+
+| 本地记录 | SHA-256 | 仓库副本 |
+| --- | --- | --- |
+| p5-432-desktop.log | `697ed0501766b4ad1f51af59f4bdd2f94cb2e557d9f3a6a40018762d4fc79539` | [原始输出](evidence/p5-432-desktop.txt) |
+
+| 其他本地记录 | SHA-256 |
+| --- | --- |
+| p5-432e.log | `8c38db85292e26c51b1e4c937e9a0328cf4f6f03c16b93b32bc810e9f13f4d39` |
