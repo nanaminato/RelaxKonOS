@@ -21,9 +21,11 @@ data class FirewallPolicy(val revision: String?, val canReview: Boolean, val pro
 }
 
 data class WindowsFirewallRange(val values: List<String>, val negated: Boolean?)
+data class WindowsIdentityFilter(val restricted: Boolean, val negated: Boolean?)
 data class WindowsFirewallScope(
     val localAddress: WindowsFirewallRange, val remoteAddress: WindowsFirewallRange,
-    val localPort: WindowsFirewallRange, val remotePort: WindowsFirewallRange, val interfaces: WindowsFirewallRange
+    val localPort: WindowsFirewallRange, val remotePort: WindowsFirewallRange, val interfaces: WindowsFirewallRange,
+    val application: WindowsIdentityFilter?, val service: WindowsIdentityFilter?
 )
 
 data class FirewallRule(val number: Int, val action: String, val direction: String, val protocol: String,
@@ -156,6 +158,14 @@ internal object FirewallWire {
         }, negated)
     }
 
+    private fun identity(row: JSONObject, name: String): WindowsIdentityFilter? {
+        val item = row.get(name)
+        if (item === JSONObject.NULL) return null
+        require(item is JSONObject && item.length() == 2)
+        return WindowsIdentityFilter(item.get("restricted") as Boolean,
+            item.get("negated").takeUnless { it === JSONObject.NULL }?.let { it as Boolean })
+    }
+
     fun rules(payload: String): FirewallRules {
         val root = JSONObject(payload)
         val rules = root.getJSONObject("rules")
@@ -186,9 +196,11 @@ internal object FirewallWire {
                 val addresses = windows.optJSONObject("addresses")
                 val inbound = direction == "in"
                 val scope = WindowsFirewallScope(range(addresses, "local"), range(addresses, "remote"),
-                    range(ports, "local"), range(ports, "remote"), range(windows.optJSONObject("interfaces"), "aliases"))
+                    range(ports, "local"), range(ports, "remote"), range(windows.optJSONObject("interfaces"), "aliases"),
+                    identity(windows, "application"), identity(windows, "service"))
                 val protocol = ports?.opt("protocol") as? String
-                if (revision != null) require(!protocol.isNullOrBlank() && listOf(scope.localAddress, scope.remoteAddress,
+                if (revision != null) require(scope.application != null && scope.service != null &&
+                    !protocol.isNullOrBlank() && listOf(scope.localAddress, scope.remoteAddress,
                     scope.localPort, scope.remotePort, scope.interfaces).all { it.values.isNotEmpty() })
                 fun WindowsFirewallRange.draftValue() = if (negated == false) values.singleOrNull() ?: "—" else "—"
                 FirewallRule(index + 1, action, direction, protocol?.lowercase() ?: "—",
@@ -216,6 +228,16 @@ internal object FirewallWire {
                         observed.windows?.let { scope ->
                             require(listOf(scope.localAddress, scope.remoteAddress, scope.localPort, scope.remotePort,
                                 scope.interfaces).all { it.negated == false && it.values.size == 1 })
+                            require(scope.application == WindowsIdentityFilter(false, false) &&
+                                scope.service == WindowsIdentityFilter(false, false))
+                            val raw = requireNotNull(windows)
+                            val type = raw.getJSONObject("interfaceType")
+                            val ports = raw.getJSONObject("ports")
+                            require(raw.get("enabled") == true && raw.get("storeType") == 1 &&
+                                (raw.get("profiles") == 0 || raw.get("profiles") == 7) &&
+                                type.get("types") == 0 && type.get("negated") == false &&
+                                ports.get("dynamicTransport") == 0 &&
+                                (ports.isNull("icmp") || ports.getJSONArray("icmp").length() == 0))
                             require(scope.interfaces.values.single() == "Any" &&
                                 (if (direction == "in") scope.remotePort else scope.localPort).values.single() in setOf("Any", "*"))
                         }

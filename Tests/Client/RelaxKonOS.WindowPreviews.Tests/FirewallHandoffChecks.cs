@@ -153,6 +153,8 @@ internal static class FirewallHandoffChecks
             Range(w.Ports.Local!, w.Ports.Negated);
             Range(w.Ports.Remote!, w.Ports.Negated);
             Range(w.Interfaces!.Aliases!, w.Interfaces.Negated);
+            foreach (var filter in new[] { w.Application!, w.Service! })
+                Range([filter.Restricted ? "restricted" : "any"], filter.Negated);
         }
         return Convert.ToHexString(hash.GetHashAndReset());
     }

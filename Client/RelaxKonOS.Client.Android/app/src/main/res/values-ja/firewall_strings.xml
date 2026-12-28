@@ -60,5 +60,7 @@
     <string name="firewall_unknown_negation">%1$s（除外の有無は不明）</string>
     <string name="firewall_local_range">ローカル · %1$s · ポート %2$s</string>
     <string name="firewall_remote_range">リモート · %1$s · ポート %2$s</string>
+    <string name="firewall_application_constraint">アプリケーション制限</string>
+    <string name="firewall_service_constraint">サービス制限</string>
     <string name="firewall_interfaces">インターフェイス · %1$s</string>
 </resources>

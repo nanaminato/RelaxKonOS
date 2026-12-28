@@ -363,7 +363,8 @@ class FirewallCancellationFlowTest {
         val scope = WindowsFirewallScope(
             WindowsFirewallRange(listOf("Any"), false), WindowsFirewallRange(listOf("192.0.2.8"), true),
             WindowsFirewallRange(listOf("443"), null), WindowsFirewallRange(listOf("51302"), false),
-            WindowsFirewallRange(listOf("Ethernet"), false))
+            WindowsFirewallRange(listOf("Ethernet"), false),
+            WindowsIdentityFilter(true, null), WindowsIdentityFilter(true, true))
         currentRules = listOf(FirewallRule(1, "allow", "in", "tcp", "—", "—", "—", "Windows",
             "B".repeat(64), "Windows range", "C".repeat(64), windows = scope))
         show()
@@ -371,7 +372,9 @@ class FirewallCancellationFlowTest {
         rule.onNodeWithText(text(R.string.firewall_create)).performScrollTo().assertIsEnabled()
         rule.onNode(hasText("Windows range", substring = true)).performScrollTo().performClick()
         listOf(context.getString(R.string.firewall_excluded_range, "192.0.2.8"),
-            context.getString(R.string.firewall_unknown_negation, "443"), "51302", "Ethernet").forEach {
+            context.getString(R.string.firewall_unknown_negation, "443"), "51302", "Ethernet",
+            context.getString(R.string.firewall_unknown_negation, text(R.string.firewall_application_constraint)),
+            context.getString(R.string.firewall_excluded_range, text(R.string.firewall_service_constraint))).forEach {
             rule.onNode(hasText(it, substring = true)).performScrollTo().assertIsDisplayed()
         }
         rule.onNodeWithText(text(R.string.common_delete)).assertDoesNotExist()

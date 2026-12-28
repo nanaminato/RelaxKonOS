@@ -89,7 +89,7 @@ internal static class FirewallRuleObservationChecks
             restricted.Rules.Items.All(i => i.Actions.All(a => a.Availability == ActionAvailability.Denied)),
             "Restricted Windows rule advertised an editable range");
         var simple = native.Rules.Items[0].Value;
-        var range = simple.Windows! with { HasApplicationConstraint = false, HasServiceConstraint = false,
+        var range = simple.Windows! with { Application = new(false, false), Service = new(false, false),
             Interfaces = new(["Any"], false), InterfaceType = new(0, false) };
         TestAssert.Assert((simple with { Windows = range }).EditableSpec() ==
             new FirewallRuleSpec("allow", "in", "tcp", "any", "any", "80") &&
@@ -98,6 +98,31 @@ internal static class FirewallRuleObservationChecks
             "Windows draft discarded an interface or profile constraint");
         TestAssert.Assert(native.Rules.Items[0].ResourceKey != native.Rules.Items[1].ResourceKey &&
             native.RuleSetRevision != null, "Windows display name collision");
+        var any = windows.Rules[0] with
+        {
+            Application = new(null, null, false), Service = new("Any", false), InterfaceType = new(0, false)
+        };
+        foreach (var candidate in new[] {
+            any, any with { Application = new(null, "private-package", false) },
+            any with { Application = new(null, null, true) }, any with { Application = new(null, null, null) },
+            any with { Service = new("*", true) }, any with { Service = new(null, null) },
+            any with { Ports = any.Ports! with { Icmp = ["8"] } }
+        })
+        {
+            source.Windows = windows with { Rules = [candidate] };
+            var view = FirewallRuleObservation.ForController(await Read());
+            CheckWire(view);
+            var row = view.Rules.Items.Single();
+            var projected = row.Value.Windows!;
+            TestAssert.Assert(row.Revision != null && projected.Application!.Negated == candidate.Application!.Negated &&
+                projected.Service!.Negated == candidate.Service!.Negated &&
+                row.Actions.All(x => x.Availability == (candidate == any
+                    ? ActionAvailability.RequiresConfirmation : ActionAvailability.Denied)) &&
+                (row.Value.EditableSpec() != null) == (candidate == any),
+                "A hidden identity restriction, unknown exclusion or ICMP selector escaped the Windows review boundary.");
+        }
+        source.Windows = windows;
+        Console.WriteLine("PASS Windows application, package and service exclusions preserved without identity disclosure.");
         var reconnect = await observer.ReadAsync(grant with { Generation = Guid.NewGuid() }, default);
         var other = await observer.ReadAsync(grant with { Scope = scope with { SubjectId = Guid.NewGuid() } }, default);
         TestAssert.Assert(new[] { reconnect, other }.All(set => set.RuleSetRevision != native.RuleSetRevision &&
@@ -160,7 +185,9 @@ internal static class FirewallRuleObservationChecks
             .Rules.Items.Count == set.Rules.Items.Count, "Firewall projection disclosed native evidence");
         try
         {
-            JsonSerializer.Deserialize<FirewallRuleSet>(wire.Replace("\"denied\"", "\"allowed\""), options);
+            var forged = wire.Replace("\"denied\"", "\"allowed\"").Replace("\"requiresConfirmation\"", "\"allowed\"");
+            TestAssert.Assert(forged != wire, "Test did not change an action");
+            JsonSerializer.Deserialize<FirewallRuleSet>(forged, options);
             throw new Exception("Untrusted action flag accepted");
         }
         catch (JsonException) { }

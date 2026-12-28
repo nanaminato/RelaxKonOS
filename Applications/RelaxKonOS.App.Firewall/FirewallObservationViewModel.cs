@@ -198,8 +198,23 @@ public sealed partial class FirewallObservationViewModel(IServerFirewallObservat
             Format("local", local), Format("remote", remote),
             label("firewall.observe.interfaces") + " · " + Join(w.Interfaces?.Aliases, w.Interfaces?.Negated)
         };
-        if (w.HasApplicationConstraint == true) details.Add(label("firewall.observe.program"));
-        if (w.HasServiceConstraint == true) details.Add(label("firewall.observe.service"));
+        void Identity(string key, WindowsIdentityFilter? filter)
+        {
+            var caption = label(key);
+            if (filter == null) details.Add($"{caption} · {unknown}");
+            else if (filter.Restricted || filter.Negated != false)
+            {
+                var scope = filter.Restricted ? caption : $"{caption} · {label("firewall.value.any")}";
+                details.Add(filter.Negated switch
+                {
+                    true => Format("excluded", scope),
+                    null => Format("unknown_negation", scope),
+                    false => scope
+                });
+            }
+        }
+        Identity("firewall.observe.program", w.Application);
+        Identity("firewall.observe.service", w.Service);
         details.Add(notice);
         var origin = resource.Origin is "policy" or "system" or "local" ? label("firewall.observe.origin_" + resource.Origin) : unknown;
         return new(resource.ResourceKey, rule.Ambiguous, rule.DisplayName ?? unknown,

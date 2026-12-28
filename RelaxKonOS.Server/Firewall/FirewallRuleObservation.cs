@@ -154,8 +154,8 @@ internal sealed class FirewallRuleObservation(IUfwObservation linux, IWindowsFir
                 rule.Action switch { 2 => "allow", 4 => "deny", _ => "unknown" },
                 rule.Direction switch { 1 => "in", 2 => "out", _ => "unknown" }, rule.DuplicateId, null,
                 new(rule.Enabled switch { 1 => true, 2 => false, _ => null }, rule.Profiles, rule.StoreType,
-                    rule.Application is { } app ? Restricted(app.Program) || Restricted(app.Package) : null,
-                    rule.Service is { } svc ? Restricted(svc.Service) : null,
+                    rule.Application is { } app ? new(Restricted(app.Program) || Restricted(app.Package), app.Negated) : null,
+                    rule.Service is { } svc ? new(Restricted(svc.Service), svc.Negated) : null,
                     rule.Ports, rule.Addresses, rule.Interfaces, rule.InterfaceType));
             var origin = rule.StoreType switch { 1 => "local", 2 or 6 => "policy", 3 or 4 or 5 => "system", _ => "unknown" };
             rules.Add(Row("firewall.windows", key, origin, revision, item, rule));

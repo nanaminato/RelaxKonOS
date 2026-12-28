@@ -34,6 +34,11 @@ class WindowsFirewallHandoffTest {
                 range.values.forEach(::field)
                 field("")
             }
+            listOf(requireNotNull(w.application), requireNotNull(w.service)).forEach { filter ->
+                field(when (filter.negated) { null -> "?"; true -> "-"; false -> "+" })
+                field(if (filter.restricted) "restricted" else "any")
+                field("")
+            }
         }
         return hash.digest().joinToString("") { "%02X".format(it) }
     }

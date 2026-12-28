@@ -14,6 +14,7 @@ class FirewallWireTest {
           "rules":{"summary":{"outcome":"complete"},"items":[{"resourceKey":"$key","revision":"$revision","origin":"local",
           "providerId":"firewall.windows","actions":[{"action":"update","availability":"denied"},{"action":"remove","availability":"denied"}],
           "value":{"action":"allow","direction":"in","ambiguous":false,"windows":{
+          "application":{"restricted":false,"negated":null},"service":{"restricted":true,"negated":true},
           "ports":{"protocol":"TCP","local":["443"],"remote":["Any"],"negated":null},
           "addresses":{"local":["Any"],"remote":["192.0.2.1","192.0.2.2"],"negated":true},
           "interfaces":{"aliases":["Any"],"negated":false}}}}]}}"""
@@ -22,6 +23,12 @@ class FirewallWireTest {
         val scope = requireNotNull(item.windows)
         assertEquals("tcp", item.protocol)
         assertEquals(listOf("443"), scope.localPort.values)
+        assertEquals(WindowsIdentityFilter(false, null), scope.application)
+        assertEquals(WindowsIdentityFilter(true, true), scope.service)
+        for (bad in listOf(""""application":null""", """"application":{"restricted":false}""",
+            """"application":{"restricted":false,"negated":"false"}""", """"hasApplicationConstraint":false""")) {
+            assertTrue(runCatching { FirewallWire.rules(json.replace(""""application":{"restricted":false,"negated":null}""", bad)) }.isFailure)
+        }
         assertNull(scope.localPort.negated)
         assertEquals(true, scope.remoteAddress.negated)
         assertEquals(listOf("192.0.2.1", "192.0.2.2"), scope.remoteAddress.values)

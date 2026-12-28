@@ -12,7 +12,7 @@ Linux 执行模块的 [IUfwObservation](../../Shared/RelaxKonOS.ServerModule.Fir
 
 Windows 从 IWindowsFirewallObservation 经 WindowsObserveRules 端口发出固定的 FirewallObserveWindowsRules 请求。Helper [本机 CIM 读取器](../../RelaxKonOS.PrivilegedHelper/WindowsFirewallObservation.cs) 仅访问本机 root/StandardCimv2 的预定义表。读取规则与配置文件的策略值，按 InstanceID 关联应用、服务、端口、地址、接口及接口类型。显示名仅作展示，控制字符导致该字段缺失。同名规则逐条保留。原生 ID 重复时不关联过滤条件，单表重复匹配也不任选一条。返回的 ReadFilters 标识成功读取的表，过滤条件为 null 时不能推断为不受限制。策略来源字段按提供程序原值保留，不能据此断言本地规则一定生效或可修改。
 
-针对端口、地址和接口别名，只有唯一匹配到过滤器且相应 CIM 属性确认为字符串数组时，Helper 才按 Windows NetSecurity 的显示方式把原生空值投影为 `Any`。零长度数组、类型不符、空白元素、读取失败或关联不唯一不能据此获得修订。存在远端动态关键字或无法确认该字段时，不把静态地址当作完整范围。传输中的过滤器缺失仍表示未知。原生否定标志为空时保留未知，规则不可编辑。规则集合可以有修订，同时配置文件因默认动作未配置而没有策略修订。两者均不表示已授权执行。
+针对端口、地址和接口别名，只有唯一匹配到过滤器且相应 CIM 属性确认为字符串数组时，Helper 才按 Windows NetSecurity 的显示方式把原生空值投影为 `Any`。零长度数组、类型不符、空白元素、读取失败或关联不唯一不能据此获得修订。存在远端动态关键字或无法确认该字段时，不把静态地址当作完整范围。传输中的过滤器缺失仍表示未知。原生否定标志为空时保留未知，规则不可编辑。应用与服务范围分别使用 `application`、`service`。未匹配到过滤器时对应值为 null，不能取得完整修订。已匹配时仅公开 `restricted` 和 `negated`。前者表示应用路径、包或服务名是否受限，后者取 true、false 或 null。两项均须明确为不受限且不取反，才允许继续核查其他可编辑条件。任何 ICMP 类型限定均不能由当前端口编辑器表示。程序路径、包名及服务名不进入客户端。规则集合可以有修订，同时配置文件因默认动作未配置而没有策略修订。两者均不表示已授权执行。
 
 Windows 网络配置文件按 `MSFT_NetFirewallProfile.Name` 识别域、专用和公用网络。配置文件的 `Enabled` 值 0 表示关闭，1 表示启用，2 表示未配置。未配置和无法识别的值在公开观察中返回空值，不能用于策略审批。单条规则的 `Enabled` 使用独立的原生枚举。配置文件的默认动作未配置时同样保留空值，不推断流量实际放行或拦截。
 
@@ -36,7 +36,7 @@ Windows 系统版的[直连交接驱动](../../Tests/Server/windows_firewall_han
 python Tests/Server/windows_firewall_handoff.py --config <ssh-config> --ssh-host <alias> --installation <rki-id> --staging <remote-directory> --ip <private-ipv4> --port <https-port> --pin <certificate-sha256> --device <emulator-serial>
 ```
 
-驱动检查远端地址和脚本摘要，使用有到期时间的临时本地管理员。凭据由驱动生成，无需传入密码。登录使用真实客户端和本机 Windows 身份，按两次交接检查旧会话与旧连接。结束后检查 Core 未重启及账号与配置文件已移除。保留测试安装供后续验收。未验证实际规则变更或流量。
+驱动检查远端地址和脚本摘要，使用有到期时间的临时本地管理员。两端按同一顺序核对动作、方向、协议、本地与远端地址及端口、接口别名，以及应用与服务的限制与否定标志。凭据由驱动生成，无需传入密码。登录使用真实客户端和本机 Windows 身份，按两次交接检查旧会话与旧连接。结束后检查 Core 未重启及账号与配置文件已移除。保留测试安装供后续验收。未验证实际规则变更或流量。
 
 ### 规则变更预览
 

@@ -60,5 +60,7 @@
     <string name="firewall_unknown_negation">%1$s（是否排除未知）</string>
     <string name="firewall_local_range">本地 · %1$s · 端口 %2$s</string>
     <string name="firewall_remote_range">远端 · %1$s · 端口 %2$s</string>
+    <string name="firewall_application_constraint">应用程序限制</string>
+    <string name="firewall_service_constraint">服务限制</string>
     <string name="firewall_interfaces">接口 · %1$s</string>
 </resources>

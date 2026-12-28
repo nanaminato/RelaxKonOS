@@ -320,10 +320,21 @@ private class FirewallLeaveReview(val action: () -> Unit)
             null -> stringResource(R.string.firewall_unknown_negation, text)
         }
     }
-    return listOf(
+    @Composable fun identity(label: String, filter: WindowsIdentityFilter?): String? {
+        if (filter == null) return "$label · " + stringResource(R.string.firewall_unknown_value)
+        val value = if (filter.restricted) label else "$label · $any"
+        return when (filter.negated) {
+            true -> stringResource(R.string.firewall_excluded_range, value)
+            null -> stringResource(R.string.firewall_unknown_negation, value)
+            false -> value.takeIf { filter.restricted }
+        }
+    }
+    return listOfNotNull(
         stringResource(R.string.firewall_local_range, describe(scope.localAddress), describe(scope.localPort)),
         stringResource(R.string.firewall_remote_range, describe(scope.remoteAddress), describe(scope.remotePort)),
-        stringResource(R.string.firewall_interfaces, describe(scope.interfaces))
+        stringResource(R.string.firewall_interfaces, describe(scope.interfaces)),
+        identity(stringResource(R.string.firewall_application_constraint), scope.application),
+        identity(stringResource(R.string.firewall_service_constraint), scope.service)
     ).joinToString("\n")
 }
 

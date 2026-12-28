@@ -47,7 +47,7 @@ public sealed record FirewallRuleSet(
                 "firewall.windows" => row.Value is { DisplayNumber: null, Ufw: null, Windows: { } windows,
                         Action: "allow" or "deny" or "unknown", Direction: "in" or "out" or "unknown" } &&
                     (!complete || windows is { Enabled: not null, Profiles: <= 7, StoreType: >= 1 and <= 6,
-                        HasApplicationConstraint: not null, HasServiceConstraint: not null,
+                        Application: not null, Service: not null,
                         Ports: { Protocol: not null, Local: not null, Remote: not null },
                         Addresses: { Local: not null, Remote: not null }, Interfaces: not null, InterfaceType.Types: not null }),
                 _ => false
@@ -69,8 +69,8 @@ public sealed record FirewallRuleItem(int? DisplayNumber, string? DisplayName,
             return new(Action, Direction, linux.Protocol, linux.Source == "Anywhere" ? "any" : linux.Source,
                 linux.Destination == "Anywhere" ? "any" : linux.Destination, linux.Port);
         if (Windows is not { Enabled: true, StoreType: 1, Profiles: 0 or 7,
-                HasApplicationConstraint: false, HasServiceConstraint: false,
-                Ports: { Negated: false, DynamicTransport: 0, Local: [var localPort], Remote: [var remotePort] } ports,
+                Application: { Restricted: false, Negated: false }, Service: { Restricted: false, Negated: false },
+                Ports: { Negated: false, DynamicTransport: 0, Icmp: null or [], Local: [var localPort], Remote: [var remotePort] } ports,
                 Addresses: { Negated: false, Local: [var local], Remote: [var remote] },
                 Interfaces: { Negated: false, Aliases: ["Any"] },
                 InterfaceType: { Negated: false, Types: 0 } } || Action is not ("allow" or "deny")) return null;
@@ -91,6 +91,13 @@ public sealed record UfwRuleRange(string Family, string Source, string Destinati
     string Protocol, string? SourceInterface, string? DestinationInterface);
 
 // Executable paths, package identities, policy store names and native IDs stay in the Host.
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record WindowsIdentityFilter([property: JsonRequired] bool Restricted,
+    [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] bool? Negated);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record WindowsRuleRange(bool? Enabled, ushort? Profiles, ushort? StoreType,
-    bool? HasApplicationConstraint, bool? HasServiceConstraint, WindowsPortFilter? Ports,
+    [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] WindowsIdentityFilter? Application,
+    [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] WindowsIdentityFilter? Service,
+    WindowsPortFilter? Ports,
     WindowsAddressFilter? Addresses, WindowsInterfaceFilter? Interfaces, WindowsInterfaceTypeFilter? InterfaceType);
