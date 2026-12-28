@@ -70,7 +70,7 @@ def api(path, payload=None, expected=200, method=None, key=None):
         assert response.status == expected, (path, response.status, expected)
         if (path.startswith('docker/image-exports/') or path.startswith('docker/proxy') or path.startswith('docker/resolutions/')) and expected == 200:
             assert 'no-store' in response.getheader('Cache-Control', '').lower()
-        if expected in (200, 202):
+        if expected in (200, 201, 202):
             return json.load(response)
     finally:
         connection.close()
@@ -1660,9 +1660,18 @@ try:
         import runpy
         assert engine_test and not private and not plugin
         env['EventAlerts__DatabasePath'] = 'data/event-alerts.db'
+        fixture = runpy.run_path('/opt/deployment-alert-live.py')
+        volumes = Path('/opt/deployment-volume-live.py')
+        if volumes.is_file():
+            recovery = runpy.run_path(str(volumes))
+            recovery['configure'](env)
+            fixture['verify'] = recovery['verify']
         core = launch()
-        image_pull(runpy.run_path('/opt/deployment-alert-live.py'))
-        print('PASS private deployment alert recovery')
+        image_pull(fixture)
+        if volumes.is_file():
+            print('PASS private deployment volume recovery')
+        else:
+            print('PASS private deployment alert recovery')
         raise SystemExit(0)
     core = launch()
     assert purge_status() == 0
