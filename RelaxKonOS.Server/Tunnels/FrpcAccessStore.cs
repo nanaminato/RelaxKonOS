@@ -69,9 +69,12 @@ internal sealed partial class FrpcAccessStore(RelaxKonOsDbContext db, TimeProvid
         id != Guid.Empty && id.ToString("N") == target.Service ? id : throw new UnauthorizedAccessException();
 
     private Task AuditAsync(ObservationScope actor, string action, Guid target, CancellationToken ct) =>
+        AuditAsync(actor.SubjectId, action, target, ct);
+
+    private Task AuditAsync(Guid actor, string action, Guid target, CancellationToken ct) =>
         db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO tunnel_audit_entries (Id,ActorUserId,Action,TargetId,Result,CreatedAt)
-            VALUES ({Guid.NewGuid()},{actor.SubjectId.ToString("D")},{action},{target},{"succeeded"},{clock.GetUtcNow()})
+            VALUES ({Guid.NewGuid()},{actor.ToString("D")},{action},{target},{"succeeded"},{clock.GetUtcNow()})
             """, ct);
 
     private async Task<FrpcGrantRow?> GrantAsync(ObservationScope scope, FrpcTarget target, CancellationToken ct)

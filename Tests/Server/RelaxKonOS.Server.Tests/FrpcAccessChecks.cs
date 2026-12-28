@@ -80,6 +80,34 @@ internal static class FrpcAccessChecks
             var reviewed = await Review() ?? throw new Exception("No deletion review");
             var request = new ApplyTunnelRemovalRequest(reviewed, TunnelRemovalReview.Definition);
             Task<TunnelRemovalReceipt?> Apply() => store.ApplyRemovalAsync(user, request, Lease, Authorized, default);
+            var row = store.ReadRemovalReview(user, request) ?? throw new Exception("Missing validated row");
+            if (store.ReadRemovalReview(user with { SessionId = Guid.NewGuid() }, request) != null)
+                throw new Exception("Wrong session accepted");
+            try
+            {
+                await store.RemoveReviewedRowAsync(row, Authorized, default);
+                throw new Exception("Missing transaction accepted");
+            }
+            catch (InvalidOperationException error) when (error.Message == "Missing removal transaction.") { }
+            var auditBefore = await db.TunnelAuditEntries.CountAsync(x => x.Action == "tunnel.delete");
+            await using (var outer = await db.Database.BeginTransactionAsync())
+            {
+                using var stopped = await Lease(profile.Id, profile.RuntimeMode, default);
+                if (await store.RemoveReviewedRowAsync(row with { SubjectId = admin.SubjectId }, Authorized, default) != null ||
+                    await store.RemoveReviewedRowAsync(row with { Digest = new string('0', 64) }, Authorized, default) != null ||
+                    await store.RemoveReviewedRowAsync(row, Authorized, default) is not { } pending ||
+                    pending.OperationId != row.OperationId ||
+                    await db.TunnelAuditEntries.CountAsync(x => x.Action == "tunnel.delete") != auditBefore + 1 ||
+                    await db.TunnelDefinitions.AsNoTracking().AnyAsync(d => d.Id == definition.Id))
+                    throw new Exception("Tunnel removal did not recheck ownership and contents within the outer transaction");
+                await outer.RollbackAsync();
+            }
+            if (!await db.TunnelDefinitions.AsNoTracking().AnyAsync(d => d.Id == definition.Id) ||
+                await store.RemovalReceiptAsync(user, reviewed.OperationId, default) != null)
+                throw new Exception("Outer rollback did not restore the draft and discard the receipt");
+            if (await db.TunnelAuditEntries.CountAsync(x => x.Action == "tunnel.delete") != auditBefore)
+                throw new Exception("Outer rollback retained an audit of an uncommitted deletion");
+            Console.WriteLine("PASS tunnel removal requires an outer transaction, exact owner, session and fingerprint. Rollback restored draft, audit and receipt.");
             var reauth = 0;
             if (await store.ApplyRemovalAsync(user with { SessionId = Guid.NewGuid() }, request, Lease, Authorized, default) != null ||
                 await store.ApplyRemovalAsync(user, request, Lease, () => Task.FromResult(++reauth < 3), default) != null ||
