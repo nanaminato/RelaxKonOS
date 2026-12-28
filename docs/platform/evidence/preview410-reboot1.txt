@@ -1,0 +1,17 @@
+archive fcfec0fe5152c8d37880f9d78d84dfc1f1880c7002b82b9dce41b1f0adf82515 278865920
+bundle: OK
+PASS starting isolated LinuxSystem release install
+PASS active service, missing confirmation, wrong run, held lock and altered proof blocked retirement
+PASS foreign environment ignored, mismatched settings and unit registration blocked retirement
+PASS same boot takeover with no holder refused a duplicate launch 3bba6adb6ed64d4985aa33d23809310a 1 2
+PASS verified same boot retirement, replay refused, single configured restart 3bba6adb6ed64d4985aa33d23809310a 2 3 644390c8a24f4ce98a17eb9b4f85237d 9c9228b2b974456e8e9ea8128fe75bc5
+PASS interrupted Guardian launch retained
+PASS new private boot, stable task, generation, single new run 3bba6adb6ed64d4985aa33d23809310a 3 4 9c9228b2b974456e8e9ea8128fe75bc5 821880a637554f7b9204611f1c31b5ff
+PASS invalid pending restore blocked five actions without a launch or transfer 4 821880a637554f7b9204611f1c31b5ff
+PASS offline fixture removal followed by one launch 5 fafadb0940e54b018d1f12f81eb0da89
+PASS system uninstall uplan-7d89d1619ce34aeba1c28300bee5c2e7 steps 6 keep False purge True
+PASS isolated Guardian boot recovery
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed

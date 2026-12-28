@@ -1,0 +1,13 @@
+suite uninstall_preview_linux_checks
+Ran 28 tests in 0.931s
+OK
+suite selective_uninstall_validation_checks
+Ran 6 tests in 129.095s
+OK
+suite uninstall_mount_checks
+Ran 5 tests in 0.146s
+OK
+suite uninstall_samba_checks
+Ran 12 tests in 0.034s
+OK
+PASS Ubuntu uninstall regression suites and temporary directory cleanup
