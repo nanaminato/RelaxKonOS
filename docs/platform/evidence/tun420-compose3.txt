@@ -1,0 +1,8 @@
+
+app.relaxkonos.mobile.ui.manage.tunnels.TunnelReadRecoveryTest:.......................
+
+Time: 135.338
+
+OK (23 tests)
+
+

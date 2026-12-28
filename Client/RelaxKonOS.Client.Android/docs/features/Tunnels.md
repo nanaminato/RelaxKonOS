@@ -109,3 +109,5 @@ frps 保存/启停/重启仍为同步 API，没有领域 operation ID 或幂等�
 236 版 Linux 系统版与 Android 36 只读模拟器已验草稿交接。使用 `-PrelaxkonIsolatedReview=true` 构建 Debug 和 AndroidTest 包，使用隔离包名 `app.relaxkonos.mobile.statelesscheck`。由[交接驱动](../../../../Tests/Server/drive_nginx_handoff.py)使用 `tunnels=True` 启动 `TunnelHandoffTest`，通过受限临时文件传递测试账号材料。应用登录后核对桌面草稿、读取当前凭据、更新端口，验证旧修订拒绝和轮换后回读。普通设备测试没有专用参数时跳过。另用 `TunnelReadRecoveryTest.tokenEditorReadsCurrentProfileAndDiscardsOnPause` 验证界面显示单项读取的新值且暂停后清除。实际设备与真实 FRP 流量未在本轮验证。
 
 同一系统版在新隔离环境复验受管 FRPS。概览无凭据，授权编辑可取回配置值，编辑读取增加一次成功审计。Android 36 模拟器同时通过 `frpsEditorUsesCurrentRevisionWithoutCachingSecretsInOverview`、`cancelledFrpsReadKeepsDraftButRemovesOldServiceSnapshot` 和前述 Token 编辑用例。使用 `*Tunnel*`、`*Frps*` 筛选的 68 项单元测试通过，其中包含登录隧道测试。
+
+第 417 轮使用 Linux 系统版 419、API 37 只读手机模拟器和隔离应用包。交接测试在桌面创建草稿、移动端接管并轮换令牌后，挂载生产 `TunnelsScreen`。逐项点击定义与档案删除，核对名称、ID、修订、取消、暂停恢复和确认后的列表。有关联定义时档案删除不可用。定义删除后保留档案和凭据，档案删除成功后清除选中项及其日志、动作并返回列表。服务端拒绝时保留选择。FRPS 服务操作与编辑器也使用同一确认组件。旧确认和旧取消回调不能操作重新打开的对话框。控制端或选中项变化会使确认失效。收到暂停事件时立即撤销确认，快速返回且画面尚未重绘时也适用。见 [跨端验收记录](../../../../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#tunnel-ui-417)。本轮没有连接实体设备或验证真实 FRP 流量。
