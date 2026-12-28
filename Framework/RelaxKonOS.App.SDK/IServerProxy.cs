@@ -13,6 +13,12 @@ public interface IServerProxy
     Task<ProxySubscriptionBackup> BackupSubscriptionAsync(Guid subscriptionId, CancellationToken cancellationToken = default);
     Task<ProxySubscriptionDto> RestoreSubscriptionAsync(RestoreProxySubscriptionRequest request, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<OrphanedProxySubscription>> ListOrphanedSubscriptionsAsync(CancellationToken cancellationToken = default);
+    Task<ProfileRemovalReview> ReviewProfileUninstallAsync(Guid profileId, CancellationToken cancellationToken = default);
+    Task<ProxyUninstallAuthorization> AuthorizeProfileUninstallAsync(Guid profileId, ProfileRemovalRequest request, CancellationToken cancellationToken = default);
+    Task<SubscriptionRemovalReview> ReviewSubscriptionUninstallAsync(Guid subscriptionId, CancellationToken cancellationToken = default);
+    Task<ProxyUninstallAuthorization> AuthorizeSubscriptionUninstallAsync(Guid subscriptionId, SubscriptionRemovalRequest request, CancellationToken cancellationToken = default);
+    Task RevokeUninstallAuthorizationAsync(string authorizationId, CancellationToken cancellationToken = default);
+
     Task<SubscriptionRemovalReview> ReviewSubscriptionRemovalAsync(Guid subscriptionId, CancellationToken cancellationToken = default);
     Task<SubscriptionRemovalReceipt> RemoveSubscriptionAsync(Guid subscriptionId, SubscriptionRemovalRequest request, CancellationToken cancellationToken = default);
     Task<SubscriptionRemovalReceipt> GetSubscriptionRemovalReceiptAsync(string planId, CancellationToken cancellationToken = default);

@@ -49,6 +49,7 @@ internal static class ProxyWorkspaceChecks
                 settings.Language = language;
                 Pump();
                 var suffix = $"{language}-{(dark ? "dark" : "light")}";
+                CheckUninstallPicker(directory, suffix, localization);
 
                 // A fresh workspace per appearance: a window reused across a theme switch can capture
                 // its own re-layout, which says nothing about what a user sees.
@@ -280,6 +281,41 @@ internal static class ProxyWorkspaceChecks
         }
     }
 
+    private static void CheckUninstallPicker(string directory, string suffix, LocalizationService localization)
+    {
+        string Label(string key) => ProxyManagerLocalization.Resolve(localization, key, key);
+        var items = Enumerable.Range(0, 17).Select(i =>
+            new ProxyUninstallItem(Guid.NewGuid(), $"Fixture {i + 1}", i % 3 == 0 ? null : Guid.NewGuid(),
+                i % 3 == 2, i % 3 == 0 ? 4L : null)).ToArray();
+        ProxyUninstallItem[]? submitted = null;
+        var panel = ProxyUninstallDialogs.Picker(items, Label, () => true, rows => submitted = rows, () => { });
+        var window = new Window { Width = 520, Height = 430, Content = panel };
+        try
+        {
+            window.Show();
+            Pump();
+            CheckLocalized(panel, $"proxy-uninstall/{suffix}");
+            var boxes = panel.GetVisualDescendants().OfType<CheckBox>().ToArray();
+            var next = panel.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("primary"));
+            Check(boxes.Length == 17 && !next.IsEnabled, "No proxy records can be preselected.");
+            boxes[2].IsChecked = true;
+            boxes[0].IsChecked = true;
+            Pump();
+            Check(((TextBlock)boxes[0].Content!).Text!.StartsWith("2. ", StringComparison.Ordinal) &&
+                ((TextBlock)boxes[2].Content!).Text!.StartsWith("1. ", StringComparison.Ordinal), "Missing removal order.");
+            Capture(directory, $"proxy-uninstall-{suffix}", window);
+            foreach (var box in boxes) box.IsChecked = true;
+            Check(!next.IsEnabled, "More than sixteen approvals accepted.");
+            boxes[1].IsChecked = false;
+            Check(next.IsEnabled, "Sixteen approvals should be allowed.");
+            next.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Check(submitted is { Length: 16 } && submitted[0] == items[2] && submitted[1] == items[0] &&
+                !submitted.Contains(items[1]), "Proxy approval order changed.");
+        }
+        finally { window.Close(); }
+        Console.WriteLine($"PASS proxy uninstall picker {suffix}, no defaults, sixteen item limit and explicit order.");
+    }
+
     private static void CheckContentSearch(LocalizationService localization)
     {
         var model = new ProxyManagerViewModel(new ProxyRepositoryFixture(),
@@ -414,6 +450,57 @@ internal static class ProxyWorkspaceChecks
             model.Subscriptions.Count == 3 && model.ActiveSubscription == active, "orphan removal affected linked profiles");
         var draft = new ProxyProfileDto(restored.ProfileId, "Draft", "mihomo", false, 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
         model.Profiles.Add(draft);
+        void Prepare() => model.PrepareUninstallCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        var shown = 0;
+        model.OrphanedSubscriptions.Add(repository.Orphan);
+        model.SelectUninstallAsync = options =>
+        {
+            if (options.Any(o => o.Id == active.Id)) throw new InvalidOperationException("Active subscription selected.");
+            return Task.FromResult<ProxyUninstallItem[]?>([
+                options.Single(o => o.Id == repository.Orphan.SubscriptionId && o.Missing),
+                options.Single(o => o.Id == draft.Id && o.IsProfile)]);
+        };
+        model.ShowAuthorizationsAsync = grants =>
+        {
+            var panel = ProxyUninstallDialogs.Codes(grants, model.Labels, () => true, () => { });
+            var window = new Window { Width = 610, Height = 472, Content = panel };
+            window.Show();
+            try
+            {
+                window.UpdateLayout();
+                var reveal = panel.GetVisualDescendants().OfType<CheckBox>().Single();
+                var code = panel.GetVisualDescendants().OfType<SelectableTextBlock>().Single();
+                Check(grants.Length == 2 && grants[0].RecordId == repository.Orphan.SubscriptionId &&
+                    grants[1].RecordId == draft.Id && !code.IsVisible && string.IsNullOrEmpty(code.Text),
+                    "Approvals must start hidden, in selection order.");
+                reveal.IsChecked = true;
+                Check(code.IsVisible && code.Text == string.Join(",", grants.Select(g => g.AuthorizationId)), "Wrong approval text.");
+                window.Content = null;
+                Check(string.IsNullOrEmpty(code.Text), "Detached proxy approval still visible.");
+                shown++;
+            }
+            finally { window.Close(); }
+            return Task.CompletedTask;
+        };
+        model.ConfirmUninstallAsync = _ => Task.FromResult(false);
+        Prepare();
+        model.ConfirmUninstallAsync = _ => { model.SetPermissions(false, false); return Task.FromResult(true); };
+        Prepare();
+        Check(repository.Issued == 0 && shown == 0, "Cancelled or revoked proxy approval.");
+        model.SetPermissions(true, true);
+        Check(model.OrphanedSubscriptions.Count == 0, "Revocation must clear orphaned rows.");
+        model.CheckOrphansCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        model.ConfirmUninstallAsync = _ => Task.FromResult(true);
+        repository.WrongGrant = true;
+        Prepare();
+        Check(shown == 0 && repository.Issued == 2 && repository.Revoked == 2, $"Malformed grant issued={repository.Issued}, revoked={repository.Revoked}, shown={shown}.");
+        repository.WrongGrant = false;
+        Prepare();
+        Check(shown == 1 && repository.Issued == 4 && repository.Revoked == 4 && !model.IsBusy &&
+            model.Profiles.Contains(draft) && model.OrphanedSubscriptions.Count == 1 && repository.ApplyCalls == 3,
+            "Proxy uninstall authorization must keep both records and revoke on close.");
+        model.OrphanedSubscriptions.Clear();
+        Console.WriteLine("PASS proxy uninstall selection, permission loss, malformed batch, hidden codes, detach and revocation.");
         void RemoveDraft() => model.RemoveProfileCommand.ExecuteAsync(draft).GetAwaiter().GetResult();
         model.ConfirmProfileRemovalAsync = _ => Task.FromResult(false);
         RemoveDraft();
@@ -816,6 +903,33 @@ internal static class ProxyWorkspaceChecks
 
         public Task<IReadOnlyList<OrphanedProxySubscription>> ListOrphanedSubscriptionsAsync(CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<OrphanedProxySubscription>>([Orphan]);
+
+        public int Issued;
+        public int Revoked;
+        public bool WrongGrant;
+        public Task<SubscriptionRemovalReview> ReviewSubscriptionUninstallAsync(Guid subscriptionId, CancellationToken cancellationToken = default)
+            => ReviewSubscriptionRemovalAsync(subscriptionId, cancellationToken);
+        public Task<ProfileRemovalReview> ReviewProfileUninstallAsync(Guid profileId, CancellationToken cancellationToken = default)
+            => ReviewProfileRemovalAsync(profileId, cancellationToken);
+        public Task<ProxyUninstallAuthorization> AuthorizeSubscriptionUninstallAsync(Guid subscriptionId, SubscriptionRemovalRequest request, CancellationToken cancellationToken = default)
+        {
+            Check(request.ConfirmedSubscriptionId == subscriptionId, "wrong subscription uninstall confirmation");
+            Issued++;
+            return Task.FromResult(new ProxyUninstallAuthorization(request.Review.PlanId, "proxy.subscriptions", subscriptionId,
+                $"sub-{subscriptionId:N}-" + new string('a', 64), request.Review.ExpiresAt));
+        }
+        public Task<ProxyUninstallAuthorization> AuthorizeProfileUninstallAsync(Guid profileId, ProfileRemovalRequest request, CancellationToken cancellationToken = default)
+        {
+            Check(request.ConfirmedProfileId == profileId, "wrong profile uninstall confirmation");
+            Issued++;
+            return Task.FromResult(new ProxyUninstallAuthorization(WrongGrant ? "incorrect" : request.Review.PlanId,
+                "proxy.profiles", profileId, $"prf-{profileId:N}-" + new string('b', 64), request.Review.ExpiresAt));
+        }
+        public Task RevokeUninstallAuthorizationAsync(string authorizationId, CancellationToken cancellationToken = default)
+        {
+            Revoked++;
+            return Task.CompletedTask;
+        }
 
         public Task<SubscriptionRemovalReview> ReviewSubscriptionRemovalAsync(Guid subscriptionId, CancellationToken cancellationToken = default)
         {

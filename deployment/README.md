@@ -125,7 +125,7 @@ Windows 个人版带此授权时，从原账号和桌面会话执行。引擎核
 
 ### 随卸载删除指定代理记录
 
-两个系统版可组合删除已授权的代理档案和订阅。先按[代理逐条授权流程](../docs/applications/RelaxKonOS.ProxyManager.Design.md#平台卸载时删除指定代理记录)取得短期授权码。Linux 系统版追加 `--proxy-authorizations "$codes"`，Windows 系统版追加 `-ProxyAuthorizations $codes`。用英文逗号连接 1 至 16 个互异目标的授权码，不加空格。只在可信主机上使用，注意进程参数可能对本机其他账号可见。避免在日志、脚本和命令历史中保存授权码。
+两个系统版可组合删除已授权的代理档案和订阅。可在桌面代理管理器 1.0.1 的订阅页使用“卸载时删除…”，或按[代理逐条授权流程](../docs/applications/RelaxKonOS.ProxyManager.Design.md#平台卸载时删除指定代理记录)取得短期授权码。Linux 系统版追加 `--proxy-authorizations "$codes"`，Windows 系统版追加 `-ProxyAuthorizations $codes`。用英文逗号连接 1 至 16 个互异目标的授权码，不加空格。只在可信主机上使用，注意进程参数可能对本机其他账号可见。避免在日志、脚本和命令历史中保存授权码。
 
 可以同时提供书签授权。引擎先删除获批书签，再依次处理代理记录。即使选择保留平台数据，已授权并提交的记录也会永久删除。清空平台数据时，遗漏任何保留项都会阻止清空。核对 `ProcessExplicitBusinessData` 的 `proxy.profiles.<记录ID>` 和 `proxy.subscriptions.<记录ID>` 行，ID 为 32 位小写十六进制。后续失败不会回滚已提交项。需要重启服务重试时，应重新核对剩余记录并授权。
 

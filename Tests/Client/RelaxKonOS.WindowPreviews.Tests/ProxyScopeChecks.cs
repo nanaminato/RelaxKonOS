@@ -1,5 +1,7 @@
 using RelaxKonOS.App.ProxyManager;
 using System.Net;
+using System.Net.Http.Json;
+using RelaxKonOS.Client.Apps.Proxy;
 using System.Reflection;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Client.Services;
@@ -33,6 +35,12 @@ internal static class ProxyScopeChecks
         var plan = new SubscriptionRemovalReview("uplan-" + Guid.NewGuid().ToString("N"), subscription, Guid.NewGuid(),
             false, DateTimeOffset.UtcNow.AddMinutes(2), "proof");
         var draft = new ProfileRemovalReview(plan.PlanId, plan.ProfileId, "Draft", 1, plan.ExpiresAt, "proof");
+        await CheckUninstallTransportAsync(plan, draft);
+        await DeniedAsync(() => proxy.ReviewProfileUninstallAsync(draft.ProfileId));
+        await DeniedAsync(() => proxy.ReviewSubscriptionUninstallAsync(subscription));
+        await DeniedAsync(() => proxy.AuthorizeProfileUninstallAsync(draft.ProfileId, new(draft, draft.ProfileId)));
+        await DeniedAsync(() => proxy.AuthorizeSubscriptionUninstallAsync(subscription, new(plan, subscription)));
+        await DeniedAsync(() => proxy.RevokeUninstallAuthorizationAsync("prf-" + draft.ProfileId.ToString("N") + "-" + new string('a', 64)));
         await DeniedAsync(() => proxy.ReviewProfileRemovalAsync(draft.ProfileId));
         await DeniedAsync(() => proxy.RemoveProfileAsync(draft.ProfileId, new(draft, draft.ProfileId)));
         await DeniedAsync(() => proxy.GetProfileRemovalReceiptAsync(draft.PlanId));
@@ -70,6 +78,58 @@ internal static class ProxyScopeChecks
         Console.WriteLine("Proxy SDK read, management, TUN, operation scope, and session cancellation passed.");
     }
 
+    private static async Task CheckUninstallTransportAsync(SubscriptionRemovalReview plan, ProfileRemovalReview draft)
+    {
+        var handler = new UninstallHandler(plan, draft);
+        using var http = new HttpClient(handler);
+        var login = DispatchProxy.Create<IAuthSession, ProxyUninstallAuthFixture>();
+        IServerProxy sdk = new RemoteProxyRepository(http, login, null!);
+        var sub = await sdk.ReviewSubscriptionUninstallAsync(plan.SubscriptionId);
+        var profile = await sdk.ReviewProfileUninstallAsync(draft.ProfileId);
+        var first = await sdk.AuthorizeSubscriptionUninstallAsync(sub.SubscriptionId, new(sub, sub.SubscriptionId));
+        var second = await sdk.AuthorizeProfileUninstallAsync(profile.ProfileId, new(profile, profile.ProfileId));
+        await sdk.RevokeUninstallAuthorizationAsync(first.AuthorizationId);
+        await sdk.RevokeUninstallAuthorizationAsync(second.AuthorizationId);
+        if (handler.Count != 6) throw new InvalidOperationException("Incorrect proxy uninstall call count.");
+        Console.WriteLine("PASS proxy uninstall typed HTTP reviews, exact confirmations and both revocations.");
+    }
+
+    private sealed class UninstallHandler(SubscriptionRemovalReview sub, ProfileRemovalReview profile) : HttpMessageHandler
+    {
+        public int Count { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            var route = "/api/v1.0/proxy/";
+            var a = $"sub-{sub.SubscriptionId:N}-" + new string('a', 64);
+            var b = $"prf-{profile.ProfileId:N}-" + new string('b', 64);
+            var prefix = route + "uninstall/authorizations/";
+            if (request.Headers.Authorization?.Scheme != "Bearer") throw new InvalidOperationException();
+            if (request.Method == HttpMethod.Delete && path == prefix + (Count == 4 ? a : b) && Count is 4 or 5)
+            {
+                Count++;
+                return new(HttpStatusCode.NoContent);
+            }
+            if (request.Method != HttpMethod.Post) throw new InvalidOperationException();
+            var s = route + $"subscriptions/{sub.SubscriptionId}/uninstall/";
+            var p = route + $"profiles/{profile.ProfileId}/uninstall/";
+            static HttpResponseMessage Ok<T>(T body) => new(HttpStatusCode.OK) { Content = JsonContent.Create(body) };
+            switch (Count++)
+            {
+                case 0 when path == s + "review": return Ok(sub);
+                case 1 when path == p + "review": return Ok(profile);
+                case 2 when path == s + "authorize" &&
+                    await request.Content!.ReadFromJsonAsync<SubscriptionRemovalRequest>(ct) == new SubscriptionRemovalRequest(sub, sub.SubscriptionId):
+                    return Ok(new ProxyUninstallAuthorization(sub.PlanId, "proxy.subscriptions", sub.SubscriptionId, a, sub.ExpiresAt));
+                case 3 when path == p + "authorize" &&
+                    await request.Content!.ReadFromJsonAsync<ProfileRemovalRequest>(ct) == new ProfileRemovalRequest(profile, profile.ProfileId):
+                    return Ok(new ProxyUninstallAuthorization(profile.PlanId, "proxy.profiles", profile.ProfileId, b, profile.ExpiresAt));
+                default: throw new InvalidOperationException("Unexpected proxy uninstall request.");
+            }
+        }
+    }
+
     private static async Task DeniedAsync(Func<Task> operation)
     {
         try { await operation(); }
@@ -98,4 +158,12 @@ public class ProxyScopeTransport : DispatchProxy
         await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
         throw new InvalidOperationException("The old request must be cancelled.");
     }
+}
+
+public class ProxyUninstallAuthFixture : NotepadAuthFixture
+{
+    private readonly SessionDto login = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+        DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, default, Guid.NewGuid(), "fixture", DateTimeOffset.UtcNow);
+    protected override object? Invoke(MethodInfo? method, object?[]? args) =>
+        method?.Name == "get_CurrentSession" ? login : base.Invoke(method, args);
 }

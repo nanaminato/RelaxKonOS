@@ -24,6 +24,17 @@ public sealed class RemoteProxyRepository(HttpClient http, IAuthSession session,
         SendAsync<ProxySubscriptionDto>(HttpMethod.Post, ProxyApiRoutes.SubscriptionRestore, request, cancellationToken);
     public Task<IReadOnlyList<OrphanedProxySubscription>> ListOrphanedSubscriptionsAsync(CancellationToken cancellationToken = default) =>
         SendAsync<IReadOnlyList<OrphanedProxySubscription>>(HttpMethod.Get, ProxyApiRoutes.SubscriptionOrphans, null, cancellationToken);
+    public Task<ProfileRemovalReview> ReviewProfileUninstallAsync(Guid profileId, CancellationToken cancellationToken = default) =>
+        SendAsync<ProfileRemovalReview>(HttpMethod.Post, ProfileRoute(profileId) + "/uninstall/review", null, cancellationToken);
+    public Task<ProxyUninstallAuthorization> AuthorizeProfileUninstallAsync(Guid profileId, ProfileRemovalRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync<ProxyUninstallAuthorization>(HttpMethod.Post, ProfileRoute(profileId) + "/uninstall/authorize", request, cancellationToken);
+    public Task<SubscriptionRemovalReview> ReviewSubscriptionUninstallAsync(Guid subscriptionId, CancellationToken cancellationToken = default) =>
+        SendAsync<SubscriptionRemovalReview>(HttpMethod.Post, SubscriptionRoute(subscriptionId) + "/uninstall/review", null, cancellationToken);
+    public Task<ProxyUninstallAuthorization> AuthorizeSubscriptionUninstallAsync(Guid subscriptionId, SubscriptionRemovalRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync<ProxyUninstallAuthorization>(HttpMethod.Post, SubscriptionRoute(subscriptionId) + "/uninstall/authorize", request, cancellationToken);
+    public Task RevokeUninstallAuthorizationAsync(string authorizationId, CancellationToken cancellationToken = default) =>
+        SendNoContentAsync(HttpMethod.Delete, ProxyApiRoutes.Proxy + "/uninstall/authorizations/" + Uri.EscapeDataString(authorizationId), null, cancellationToken);
+
     public Task<SubscriptionRemovalReview> ReviewSubscriptionRemovalAsync(Guid subscriptionId, CancellationToken cancellationToken = default) =>
         SendAsync<SubscriptionRemovalReview>(HttpMethod.Post, SubscriptionRoute(subscriptionId) + "/removal/review", null, cancellationToken);
     public Task<SubscriptionRemovalReceipt> RemoveSubscriptionAsync(Guid subscriptionId, SubscriptionRemovalRequest request, CancellationToken cancellationToken = default) =>

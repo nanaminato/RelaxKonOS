@@ -23,7 +23,7 @@ public sealed class ProxyManagerPackageApp : IExternalRemoteApplication
     private const string HelperKey = "common.problem.privileged_helper_unavailable";
 
     public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.proxy"),
-        "Proxy Manager", "1.0.0", "⇄", "Manage the host Proxy runtime and recovery state",
+        "Proxy Manager", "1.0.1", "⇄", "Manage the host Proxy runtime and recovery state",
         [AppPermissions.ServerProxyRead, AppPermissions.ServerProxyManage, AppPermissions.ServerProxyTunManage,
             AppPermissions.ServerComponentsRead, AppPermissions.ServerMetricsRead],
         ServerRequirements: new ApplicationServerRequirements(Capabilities: [ServerCapabilities.Proxy]),
@@ -126,6 +126,7 @@ public sealed class ProxyManagerPackageApp : IExternalRemoteApplication
                 }
             };
         }, new Size(490, 270));
+        ProxyUninstallDialogs.Connect(window, model, Label, CanTransfer);
         model.ConfirmProfileRemovalAsync = async plan => CanTransfer() && await window.ConfirmAsync(
             Label("proxy.profile_remove"), string.Format(Label("proxy.profile_remove_hint"),
                 plan.Name, plan.ProfileId, plan.Revision, plan.PlanId), Label("proxy.profile_remove")) && CanTransfer();

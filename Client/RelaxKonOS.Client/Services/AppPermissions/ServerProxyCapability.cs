@@ -35,6 +35,17 @@ internal sealed class ServerProxyCapability(AppId appId, IAppPermissionManager p
 
     public Task<IReadOnlyList<OrphanedProxySubscription>> ListOrphanedSubscriptionsAsync(CancellationToken cancellationToken = default) =>
         InvokeAsync((client, token) => client.ListOrphanedSubscriptionsAsync(token), CoreAppPermissions.ServerProxyManage, cancellationToken);
+    public Task<ProfileRemovalReview> ReviewProfileUninstallAsync(Guid profileId, CancellationToken cancellationToken = default) =>
+        InvokeAsync((client, token) => client.ReviewProfileUninstallAsync(profileId, token), CoreAppPermissions.ServerProxyManage, cancellationToken);
+    public Task<ProxyUninstallAuthorization> AuthorizeProfileUninstallAsync(Guid profileId, ProfileRemovalRequest request, CancellationToken cancellationToken = default) =>
+        InvokeAsync((client, token) => client.AuthorizeProfileUninstallAsync(profileId, request, token), CoreAppPermissions.ServerProxyManage, cancellationToken);
+    public Task<SubscriptionRemovalReview> ReviewSubscriptionUninstallAsync(Guid subscriptionId, CancellationToken cancellationToken = default) =>
+        InvokeAsync((client, token) => client.ReviewSubscriptionUninstallAsync(subscriptionId, token), CoreAppPermissions.ServerProxyManage, cancellationToken);
+    public Task<ProxyUninstallAuthorization> AuthorizeSubscriptionUninstallAsync(Guid subscriptionId, SubscriptionRemovalRequest request, CancellationToken cancellationToken = default) =>
+        InvokeAsync((client, token) => client.AuthorizeSubscriptionUninstallAsync(subscriptionId, request, token), CoreAppPermissions.ServerProxyManage, cancellationToken);
+    public Task RevokeUninstallAuthorizationAsync(string authorizationId, CancellationToken cancellationToken = default) =>
+        InvokeAsync((client, token) => client.RevokeUninstallAuthorizationAsync(authorizationId, token), CoreAppPermissions.ServerProxyManage, cancellationToken);
+
     public Task<SubscriptionRemovalReview> ReviewSubscriptionRemovalAsync(Guid subscriptionId, CancellationToken cancellationToken = default) =>
         InvokeAsync((client, token) => client.ReviewSubscriptionRemovalAsync(subscriptionId, token), CoreAppPermissions.ServerProxyManage, cancellationToken);
     public Task<SubscriptionRemovalReceipt> RemoveSubscriptionAsync(Guid subscriptionId, SubscriptionRemovalRequest request, CancellationToken cancellationToken = default) =>

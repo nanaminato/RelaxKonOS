@@ -32,6 +32,8 @@
                 IsVisible="{Binding HasManagePermission}" />
         <Button Classes="ghost-action" Content="{loc:Loc proxy.check_orphans}" Command="{Binding CheckOrphansCommand}"
                 IsVisible="{Binding HasManagePermission}" />
+        <Button Classes="ghost-action" Content="{loc:Loc proxy.uninstall}" Command="{Binding PrepareUninstallCommand}"
+                IsVisible="{Binding HasManagePermission}" />
         <Button Classes="ghost-action" Content="{loc:Loc proxy.subscription_update_all}" Command="{Binding UpdateAllSubscriptionsCommand}"
                 IsVisible="{Binding HasManagePermission}" />
       </WrapPanel>

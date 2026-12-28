@@ -2,7 +2,7 @@
   "id": "relaxkonos.proxy",
   "displayName": "Proxy Manager",
   "description": "Manage the host Proxy runtime and recovery state",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "permissionModelVersion": 2,
   "entryAssembly": "lib/net10.0/RelaxKonOS.App.ProxyManager.dll",
   "entryType": "RelaxKonOS.App.ProxyManager.ProxyManagerPackageApp",

@@ -640,6 +640,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowEmptySubscriptions));
         BackupSubscriptionCommand.NotifyCanExecuteChanged();
         RestoreSubscriptionCommand.NotifyCanExecuteChanged();
+        PrepareUninstallCommand.NotifyCanExecuteChanged();
         CheckOrphansCommand.NotifyCanExecuteChanged();
         RemoveSubscriptionCommand.NotifyCanExecuteChanged();
         RemoveOrphanCommand.NotifyCanExecuteChanged();
