@@ -92,6 +92,53 @@ PY
 fi
 ApplicationDeployments__RootDirectory=data/custom/history BackupRecovery__RootDirectory=data/custom/backups install_candidate
 unset ApplicationDeployments__RootDirectory BackupRecovery__RootDirectory
+if [[ ${4:-} == --partial-data ]]; then
+    [[ $# == 4 && $guardian == false ]]
+    before=$(installation_id)
+    keys=$(identity_digest)
+    "$engine" stop
+    # Deny unlink of an actual cache entry without impersonating the engine.
+    locked="$XDG_CACHE_HOME/relaxkonos/.locked"
+    mkdir -m 700 "$locked"
+    printf pending > "$locked/item"
+    chmod 500 "$locked"
+    db="$state/server/relaxkonos.db"
+    db_hash=$(sha256sum "$db")
+    status=0
+    "$engine" uninstall --delete-data --confirm-delete-data > failed 2> reason || status=$?
+    chmod 700 "$locked"
+    [[ $status == 66 && ! -e $data/server && ! -e $data/bin && $(cat "$locked/item") == pending ]]
+    [[ $(installation_id) == "$before" && $(identity_digest) == "$keys" && $(sha256sum "$db") == "$db_hash" ]]
+    grep -Fxq 'Data removal stopped. Inspect remaining data and identity before reinstalling.' reason
+    plan=$(python3 -I - "$state" <<'PY'
+import json, pathlib, sqlite3, sys
+state = pathlib.Path(sys.argv[1])
+receipt, = [json.loads(line.split(" ",1)[1]) for line in pathlib.Path("failed").read_text().splitlines() if line.startswith("uninstall-execution ")]
+assert not receipt["succeeded"] and not receipt["notExecuted"] and receipt["recoveryMaterialPreserved"] is False
+assert receipt["completed"][-1]["targetId"] == "platform.binaries"
+failure, = receipt["failed"]
+assert failure["stage"] == "CleanPlatformData" and failure["errorCode"] == "uninstall.user_data_failed"
+record = json.loads((state/"install-state.json").read_text())
+assert record["installed"] is False and record["installationId"] == json.loads((state/"install-manifest.json").read_text())["installationId"]
+with sqlite3.connect((state/"server/relaxkonos.db").as_uri()+"?mode=ro", uri=True) as db:
+    assert db.execute("PRAGMA quick_check").fetchone() == ("ok",)
+print(receipt["planId"])
+PY
+    )
+    echo "PASS LinuxUser real cache unlink denied after data approval, program gone, recovery unconfirmed, database hash, identity and keys intact $plan"
+    install_candidate
+    [[ $(installation_id) == "$before" && $(identity_digest) == "$keys" ]]
+    "$engine" uninstall --delete-data --confirm-delete-data > complete
+    python3 -I - "$plan" <<'PY'
+import json, pathlib, sys
+receipt, = [json.loads(line.split(" ",1)[1]) for line in pathlib.Path("complete").read_text().splitlines() if line.startswith("uninstall-execution ")]
+assert receipt["succeeded"] and receipt["recoveryMaterialPreserved"] is False and receipt["planId"] != sys.argv[1]
+assert receipt["completed"][-1]["stage"] == "CleanPlatformData"
+print("PASS LinuxUser same-identity reinstall and fresh confirmed purge", receipt["planId"])
+PY
+    [[ ! -e $state && ! -e $data/server && ! -e $XDG_CONFIG_HOME/relaxkonos && ! -e $XDG_CACHE_HOME/relaxkonos ]]
+    exit 0
+fi
 if [[ ${4:-} == --program-retry ]]; then
     [[ $# == 4 ]]
     mkdir -m 700 "$work/hook"

@@ -813,6 +813,69 @@ except (OSError, ValueError, KeyError, TypeError, IndexError, RecursionError):
 PY
 }
 
+# Only called after data approval. Stop at the first filesystem error.
+# Keep the installation identity, secrets and launcher lock through removal
+# of the platform stores, including a cache that may be out of space.
+remove_user_data() {
+  python3 -I - "$state_root" "$config_root" "$cache_root" "$data_root" "$choice" <<'PY'
+import json, os, shutil, stat, sys, tempfile
+state, config, cache, data, guardian = sys.argv[1:]
+
+def remove(path):
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        return
+    if stat.S_ISDIR(info.st_mode):
+        shutil.rmtree(path)
+    else:
+        os.unlink(path)
+
+def clear_except(folder, keep):
+    try:
+        fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return
+    try:
+        for name in os.listdir(fd):
+            if name not in keep:
+                remove("/proc/self/fd/%d/%s" % (fd, name))
+    finally:
+        os.close(fd)
+
+try:
+    if not shutil.rmtree.avoids_symlink_attacks or not os.path.samestat(
+            os.fstat(9), os.lstat(state + "/run/launcher.lock")):
+        sys.exit(66)
+    record = state + "/install-state.json"
+    with open(record, encoding="utf-8") as f:
+        manifest = json.load(f)
+    manifest.update(installed=False, previousVersion=None)
+    with tempfile.NamedTemporaryFile(mode="w", dir=state, delete=False) as f:
+        json.dump(manifest, f, separators=(",", ":"))
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(f.name, record)
+    remove(cache)
+    clear_except(config, {"secrets"})
+    clear_except(state, {"run", "server", "install-state.json", "install-manifest.json"})
+    clear_except(state + "/run", {"launcher.lock"})
+    if guardian == "remove":
+        remove(data + "/guardian")
+    remove(state + "/server")
+    remove(config + "/secrets")
+    if os.path.lexists(config):
+        os.rmdir(config)
+    os.unlink(state + "/install-manifest.json")
+    os.unlink(record)
+    os.unlink(state + "/run/launcher.lock")
+    os.rmdir(state + "/run")
+    os.rmdir(state)
+except (OSError, ValueError, RecursionError):
+    sys.exit("Data removal stopped. Inspect remaining data and identity before reinstalling.")
+PY
+}
+
 # The coordinator cannot add a target. Match its requests against this
 # invocation's selection before dispatching one of these fixed local actions.
 user_uninstall_step() {
@@ -855,10 +918,8 @@ user_uninstall_step() {
       [[ $retention == delete && $confirmed == true ]] || return 1
       assert_manifest_scope "$retention" remaining
       confirm_purge_step data || return 1
-      if [[ $choice == remove ]]; then
-        guardian_owned && rm -rf -- "$data_root/guardian" || return 1
-      fi
-      rm -rf -- "$config_root" "$cache_root" "$state_root" || return 1
+      if [[ $choice == remove ]]; then guardian_owned || return 1; fi
+      remove_user_data || return 1
       ;;
     *) return 1 ;;
   esac
