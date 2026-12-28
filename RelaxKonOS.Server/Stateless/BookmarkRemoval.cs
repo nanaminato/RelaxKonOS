@@ -8,11 +8,6 @@ namespace RelaxKonOS.Server.Stateless;
 
 // This P5 selection addresses one account's records. It cannot authorize a
 // filesystem operation, affect another account, or remove the SQLite database.
-internal readonly record struct BookmarkRemovalScope(Guid UserId, Guid WorkspaceId, Guid DeviceId, Guid SessionId)
-{
-    internal string Binding => $"{UserId:N}/{WorkspaceId:N}/{DeviceId:N}/{SessionId:N}";
-}
-
 internal static class BookmarkRemoval
 {
     private sealed record Approval(string PlanId, BookmarkInventory Inventory, DateTimeOffset ExpiresAt);
@@ -22,7 +17,7 @@ internal static class BookmarkRemoval
     private static readonly IDataProtector Reviews = new EphemeralDataProtectionProvider()
         .CreateProtector("RelaxKonOS.Browser.BookmarkRemoval.v1");
 
-    internal static BookmarkRemovalReview Review(BookmarkRemovalScope scope, BookmarkInventory inventory, TimeProvider? clock = null,
+    internal static BookmarkRemovalReview Review(BusinessRemovalScope scope, BookmarkInventory inventory, TimeProvider? clock = null,
         bool uninstall = false)
     {
         var approval = new Approval($"uplan-{Guid.NewGuid():N}", inventory, (clock ?? TimeProvider.System).GetUtcNow().AddMinutes(2));
@@ -30,13 +25,13 @@ internal static class BookmarkRemoval
         return new(approval.PlanId, Target, inventory.Count, approval.ExpiresAt, proof);
     }
 
-    private static IDataProtector Protector(BookmarkRemovalScope scope, bool uninstall) =>
+    private static IDataProtector Protector(BusinessRemovalScope scope, bool uninstall) =>
         Reviews.CreateProtector(uninstall ? "uninstall" : "immediate").CreateProtector(scope.Binding);
 
-    internal static BookmarkInventory? Verify(BookmarkRemovalScope scope, BookmarkRemovalRequest request, bool uninstall) =>
+    internal static BookmarkInventory? Verify(BusinessRemovalScope scope, BookmarkRemovalRequest request, bool uninstall) =>
         Validate(scope, request, uninstall)?.Inventory;
 
-    private static Approval? Validate(BookmarkRemovalScope scope, BookmarkRemovalRequest request, bool uninstall)
+    private static Approval? Validate(BusinessRemovalScope scope, BookmarkRemovalRequest request, bool uninstall)
     {
         if (request is not { ConfirmedDataId: Target, Review: { DataId: Target, Count: > 0,
                 Proof.Length: > 0 and <= 2048 } review }) return null;
@@ -55,7 +50,7 @@ internal static class BookmarkRemoval
         return approval;
     }
 
-    internal static BookmarkRemovalReceipt? Apply(BookmarkRemovalScope scope, IBrowserRepository repository,
+    internal static BookmarkRemovalReceipt? Apply(BusinessRemovalScope scope, IBrowserRepository repository,
         BookmarkRemovalRequest request, Func<bool> authorized, CancellationToken ct)
     {
         var approval = Validate(scope, request, uninstall: false);

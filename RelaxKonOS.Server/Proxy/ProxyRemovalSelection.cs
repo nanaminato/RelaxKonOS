@@ -11,6 +11,9 @@ internal sealed record ProxyRemovalSelection(string PlanId, string DataId, Guid 
 
 public sealed partial class ProxyRecordRemoval
 {
+    internal Task<T?> WithIdleRemovalAsync<T>(Func<T?> issue, CancellationToken ct) where T : class =>
+        operations.WithIdlePublicationAsync(issue, ct);
+
     // The caller owns publication exclusion, the audit, and commit. Failure
     // after the row and receipt are written must roll back both.
     internal static bool Matches(SqliteTransaction tx, ProxyRemovalSelection reviewed) =>

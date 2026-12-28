@@ -38,7 +38,7 @@ revision, retention, guardian, data, state, components, approval = sys.argv[1:]
 assert components == 'none'
 home = pathlib.Path(state).parent
 plan = 'uplan-' + 'a'*32
-print('plan', json.dumps(dict(planId=plan, revision=revision, retention=retention, guardian=guardian, components=components, bookmarkAuthorization=approval)), flush=True)
+print('plan', json.dumps(dict(planId=plan, revision=revision, retention=retention, guardian=guardian, components=components, businessTargets=[] if approval=="none" else ["browser.bookmarks"])), flush=True)
 completed = []
 for step, stage, target in [('freeze','FreezeConflictingWrites',plan),('revision','ReverifyPlanRevision',revision),
                             ('independence','VerifyRetainedIndependence',plan),('programs','RemovePrograms','platform.binaries'),

@@ -381,9 +381,9 @@ def check_mount_scope(lines, roots, verify):
 with open("/proc/self/mountinfo", encoding="utf-8") as mounts:
     check_mount_scope(mounts, roots, require)
 if installed and authorization != "none" and not previous:
-    result = subprocess.run([executable, "check-bookmark-uninstall", state+"/server", authorization, retention],
+    result = subprocess.run([executable, "check-business-uninstall", state+"/server", authorization, retention],
                             timeout=20, capture_output=True)
-    require(result.returncode == 0 and result.stdout == b"bookmark-check-ok\n")
+    require(result.returncode == 0 and result.stdout == b"business-check-ok\n")
 elif installed and retention == "delete" and not previous:
     result = subprocess.run([executable, "check-data-purge", state+"/server"], timeout=20, capture_output=True)
     if result.returncode != 0 or result.stdout != b"purge-check-ok\n":
@@ -821,7 +821,7 @@ revision, retention, guardian, authorization, line = sys.argv[1:]
 plan = json.loads(line)
 identifier = plan["planId"]
 if not re.fullmatch("uplan-[0-9a-f]{32}", identifier) or plan != dict(
-        planId=identifier, revision=revision, retention=retention, guardian=guardian, components="none", bookmarkAuthorization=authorization):
+        planId=identifier, revision=revision, retention=retention, guardian=guardian, components="none", businessTargets=[] if authorization=="none" else ["browser.bookmarks"]):
     sys.exit(66)
 print(identifier)
 PY

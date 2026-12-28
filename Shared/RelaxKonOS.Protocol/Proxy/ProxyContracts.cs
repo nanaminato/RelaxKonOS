@@ -76,6 +76,11 @@ public static class ProxyApiRoutes
     public const string SubscriptionBackupPattern = "/subscriptions/{subscriptionId:guid}/backup";
     public const string SubscriptionRestore = Subscriptions + "/restore";
     public const string SubscriptionOrphans = Subscriptions + "/removal/orphans";
+    public const string SubscriptionUninstallReviewPattern = SubscriptionPattern + "/uninstall/review";
+    public const string SubscriptionUninstallAuthorizePattern = SubscriptionPattern + "/uninstall/authorize";
+    public const string ProfileUninstallReviewPattern = ProfilePattern + "/uninstall/review";
+    public const string ProfileUninstallAuthorizePattern = ProfilePattern + "/uninstall/authorize";
+    public const string UninstallRevokePattern = "/uninstall/authorizations/{authorizationId}";
     public const string SubscriptionRemovalReviewPattern = SubscriptionPattern + "/removal/review";
     public const string SubscriptionRemovalApplyPattern = SubscriptionPattern + "/removal/apply";
     public const string SubscriptionRemovalReceipts = Subscriptions + "/removal/receipts";
@@ -273,3 +278,9 @@ public sealed record UpdateProxySettingsRequest(bool SystemProxyEnabled, bool Al
     ProxyTunSettingsDto? Tun = null, ProxySystemProxyOptionsDto? SystemProxy = null);
 /// <summary>Selects a GeoIP database already accessible to the RelaxKonOS Server service account.</summary>
 public sealed record ProxyOperationAcceptedDto(Guid OperationId);
+
+public sealed record ProxyUninstallAuthorization(string PlanId, string DataId, Guid RecordId,
+    string AuthorizationId, DateTimeOffset ExpiresAt)
+{
+    public override string ToString() => nameof(ProxyUninstallAuthorization);
+}

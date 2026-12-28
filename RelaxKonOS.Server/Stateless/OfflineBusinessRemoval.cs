@@ -1,0 +1,195 @@
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using RelaxKonOS.Server.Proxy;
+using RelaxKonOS.Protocol.Browser;
+using RelaxKonOS.Protocol.Stateless;
+using RelaxKonOS.Server.Files;
+using RelaxKonOS.Server.Storage;
+using RelaxKonOS.Server.Storage.Sqlite;
+
+namespace RelaxKonOS.Server.Stateless;
+
+// One authorization per resource. The engine and coordinator agree on
+// selection order, and each committed target has its own stage 6 receipt.
+internal sealed class OfflineBusinessRemoval(string directory, string authorizations, bool purge)
+{
+    private readonly string[] ids = authorizations.Split(',');
+    private int next;
+    private string? surroundingRevision;
+    private BusinessUninstall.Grant[]? grants;
+    private bool Committed => next == ids.Length;
+    internal bool AuditIncomplete { get; private set; }
+    internal string DatabasePath => Path.Combine(directory, "relaxkonos.db");
+
+    internal static bool ValidSelection(string list, bool system)
+    {
+        if (list.Length > 1700) return false;
+        var items = list.Split(',');
+        return items.Length is > 0 and <= 17 && items.Distinct().Count() == items.Length &&
+            items.Skip(BrowserApiRoutes.IsUninstallAuthorizationId(items[0]) ? 1 : 0).Count() <= 16 &&
+            items.Select((id, i) => i == 0 && BrowserApiRoutes.IsUninstallAuthorizationId(id) ||
+                system && BusinessUninstall.ProxyId(id)).All(ok => ok);
+    }
+
+    private RelaxKonOsDbContext Open(bool writable)
+    {
+        if (!ValidSelection(authorizations, true)) throw new InvalidDataException();
+        var reader = new PinnedDirectoryReader([directory]);
+        reader.IdentifySharedFile(DatabasePath);
+        foreach (var suffix in new[] { "-wal", "-shm", "-journal" })
+        {
+            try { File.GetAttributes(DatabasePath + suffix); }
+            catch (FileNotFoundException) { continue; }
+            reader.IdentifySharedFile(DatabasePath + suffix);
+        }
+        var connection = new SqliteConnectionStringBuilder
+        {
+            DataSource = DatabasePath,
+            Mode = writable ? SqliteOpenMode.ReadWrite : SqliteOpenMode.ReadOnly,
+            Cache = SqliteCacheMode.Private,
+            Pooling = false,
+            DefaultTimeout = 3
+        };
+        return new(new DbContextOptionsBuilder<RelaxKonOsDbContext>().UseSqlite(connection.ToString()).Options);
+    }
+
+    private static bool CheckSchema(RelaxKonOsDbContext db) =>
+        !db.Database.SqlQueryRaw<int>("""
+            SELECT 1 AS Value FROM main.sqlite_schema
+            WHERE type='trigger' AND tbl_name COLLATE NOCASE IN ('bookmarks','bookmark_removal_receipts','business_uninstall_grants')
+            """).Any() &&
+        !db.Database.SqlQueryRaw<int>("""
+            SELECT 1 AS Value FROM main.sqlite_schema AS t, pragma_foreign_key_list(t.name) AS f
+            WHERE t.type='table' AND f."table" COLLATE NOCASE IN ('bookmarks','bookmark_removal_receipts','business_uninstall_grants')
+            """).Any();
+
+    private bool Verify(RelaxKonOsDbContext db, bool requireSealed)
+    {
+        if (Committed || !CheckSchema(db)) return false;
+        var current = new BusinessUninstall.Grant[ids.Length];
+        if (grants != null) grants.CopyTo(current, 0);
+        for (var i = next; i < ids.Length; i++)
+        {
+            var value = BusinessUninstall.Read(db, ids[i], requireSealed);
+            if (value == null || grants != null && grants[i] != value || !value.Matches(db)) return false;
+            current[i] = value;
+        }
+        if (current.Select(g => g.Resource).Distinct().Count() != ids.Length) return false;
+        if (purge)
+        {
+            // Membership and cardinality must both match. A different account,
+            // a second unselected record, or a reappearing row blocks purge.
+            var remaining = current.Skip(next).ToArray();
+            if (current.Any(g => g.Inventory != null))
+            {
+                var account = remaining.SingleOrDefault(g => g.Inventory != null)?.Scope.UserId;
+                if (account is Guid owner ? db.Bookmarks.AsNoTracking().Any(b => b.UserId != owner) :
+                    db.Bookmarks.AsNoTracking().Any()) return false;
+            }
+            if (current.Any(g => g.Kind == "proxy.profiles") &&
+                db.Database.SqlQueryRaw<long>("SELECT count(*) AS Value FROM main.proxy_profiles").Single() !=
+                    remaining.Count(g => g.Kind == "proxy.profiles")) return false;
+            if (current.Any(g => g.Kind == "proxy.subscriptions") &&
+                db.Database.SqlQueryRaw<long>("SELECT count(*) AS Value FROM main.proxy_subscriptions").Single() !=
+                    remaining.Count(g => g.Kind == "proxy.subscriptions")) return false;
+        }
+        grants ??= current;
+        return true;
+    }
+
+    internal BusinessUninstall.Grant[]? Inspect(bool requireSealed)
+    {
+        try
+        {
+            using var db = Open(false);
+            db.Database.OpenConnection();
+            db.Database.ExecuteSqlRaw("PRAGMA trusted_schema=OFF");
+            using var snapshot = ((SqliteConnection)db.Database.GetDbConnection()).BeginTransaction(deferred: true);
+            db.Database.UseTransaction(snapshot);
+            return Verify(db, requireSealed) ? grants : null;
+        }
+        catch (Exception ex) when (Unavailable(ex)) { return null; }
+    }
+
+    // Two row operations may share the exact database file. Only accept
+    // targets tied to the verified inventory of this particular execution.
+    internal bool DisjointRows(UninstallBusinessDataDescriptor first, UninstallBusinessDataDescriptor second)
+    {
+        bool Known(UninstallBusinessDataDescriptor target) =>
+            target.Path == DatabasePath && target.CurrentRevision == target.ExpectedRevision &&
+            grants?.Any(g => g.Resource == target.DataId && g.Revision == target.CurrentRevision) == true;
+        return first.DataId != second.DataId && Known(first) && Known(second);
+    }
+
+    internal string? ReviewPurge()
+    {
+        if (grants == null) return null;
+        var review = UninstallPlanCoordinator.ReviewPlatformPurge(directory, out var surrounding);
+        var blockers = review.Blockers;
+        var expected = grants.Skip(next).Select(g => g.Kind).ToHashSet(StringComparer.Ordinal);
+        if (expected.Count != blockers.Count || blockers.Any(b =>
+            b.Code != "uninstall.blocked.nested_retained_directory" || !expected.Remove(b.ResourceId)) ||
+            (Committed && !review.CanExecute)) return null;
+        surroundingRevision ??= surrounding;
+        return surroundingRevision == surrounding ? review.PlanRevision : null;
+    }
+
+    internal bool Apply(string target, string? expectedRevision, CancellationToken ct)
+    {
+        if (Committed || ct.IsCancellationRequested) return false;
+        try
+        {
+            if (Inspect(true) is not { } snapshot || snapshot[next].Resource != target) return false;
+            var grant = snapshot[next];
+            var id = ids[next];
+            using var db = Open(true);
+            db.Database.OpenConnection();
+            db.Database.ExecuteSqlRaw("PRAGMA trusted_schema=OFF");
+            bool StillApproved() => !ct.IsCancellationRequested && BusinessUninstall.Read(db, id, true) == grant;
+            bool Safe() => Verify(db, true) && !ct.IsCancellationRequested &&
+                (!purge || expectedRevision != null && ReviewPurge() == expectedRevision);
+            var owner = grant.Scope.UserId;
+            if (grant.Proxy is { } proxy)
+            {
+                var evidence = grant.Evidence!;
+                evidence.Record(directory, owner, proxy, "started");
+                var committed = false;
+                try
+                {
+                    using var tx = db.Database.BeginTransaction();
+                    if (!Safe()) return false;
+                    var sqlite = (SqliteTransaction)tx.GetDbTransaction();
+                    var removed = proxy.DataId == RecordRemovalDriver.Profile.Target
+                        ? ProxyRecordRemoval.RemoveProfile(sqlite, proxy, owner, StillApproved, ct) != null
+                        : ProxyRecordRemoval.RemoveSubscription(sqlite, proxy, owner, StillApproved, ct) != null;
+                    if (!removed || !StillApproved() || !BusinessUninstall.Consume(db, id)) return false;
+                    tx.Commit();
+                    next++;
+                    committed = true;
+                }
+                finally
+                {
+                    AuditIncomplete = committed;
+                    evidence.Record(directory, owner, proxy, committed ? "succeeded" : "failed");
+                    AuditIncomplete = false;
+                }
+                return true;
+            }
+
+            IBrowserRepository repository = new SqliteBrowserRepository(db);
+            var receipt = new BookmarkRemovalReceipt(grant.PlanId, grant.Kind, grant.Inventory!.Count);
+            if (!repository.RemoveBookmarks(owner, grant.Scope.WorkspaceId, receipt, (inventory, delete) =>
+                inventory == grant.Inventory && Safe() && delete() == inventory.Count,
+                () => StillApproved() && !db.Bookmarks.AsNoTracking().Any(row => row.UserId == owner) &&
+                    BusinessUninstall.Consume(db, id))) return false;
+            next++;
+            return true;
+        }
+        catch (Exception ex) when (Unavailable(ex) || ex is OperationCanceledException) { return false; }
+    }
+
+    private static bool Unavailable(Exception ex) => ex is IOException or InvalidDataException or SqliteException
+        or UnauthorizedAccessException or InvalidOperationException or ArgumentException or FormatException
+        or System.Text.Json.JsonException or PlatformNotSupportedException or OverflowException;
+}

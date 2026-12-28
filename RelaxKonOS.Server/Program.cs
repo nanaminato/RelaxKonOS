@@ -31,10 +31,10 @@ switch (args)
         Environment.ExitCode = PostgreSqlTransferCommand.Run(args); return;
     case ["business-transfer", ..]:
         Environment.ExitCode = BusinessTransferCommand.Run(args); return;
-    case ["check-bookmark-uninstall", var bookmarkDirectory, var selection, "retain" or "delete"]:
-        var bookmarks = new RelaxKonOS.Server.Stateless.OfflineBookmarkRemoval(bookmarkDirectory, selection, args[3] == "delete");
-        var allowed = bookmarks.Inspect(false) != null && (args[3] == "retain" || bookmarks.ReviewPurge() != null);
-        Console.WriteLine(allowed ? "bookmark-check-ok" : "bookmark-check-blocked");
+    case ["check-business-uninstall", var businessDirectory, var selection, "retain" or "delete"]:
+        var records = new RelaxKonOS.Server.Stateless.OfflineBusinessRemoval(businessDirectory, selection, args[3] == "delete");
+        var allowed = records.Inspect(false) != null && (args[3] == "retain" || records.ReviewPurge() != null);
+        Console.WriteLine(allowed ? "business-check-ok" : "business-check-blocked");
         Environment.ExitCode = allowed ? 0 : 66;
         return;
     case ["check-data-purge", var directory]:

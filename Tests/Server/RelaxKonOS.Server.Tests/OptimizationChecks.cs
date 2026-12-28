@@ -53,7 +53,7 @@ internal static class OptimizationChecks
         var snapshot = memory.UpsertHistory(user, "Copy", "https://snapshot.test");
         memory.UpsertHistory(user, "Copy", "https://snapshot.test");
         TestAssert.Equal(1, snapshot.VisitCount, "Returned history snapshots are immutable relative to later writes");
-        var race = new BookmarkRemovalScope(user, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var race = new BusinessRemovalScope(user, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
         Parallel.For(0, 500, i =>
         {
             var entry = memory.UpsertBookmark(user, "Race", $"https://race.test/{i % 20}");
@@ -76,7 +76,7 @@ internal static class OptimizationChecks
         {
             var subject = Guid.NewGuid();
             var foreign = Guid.NewGuid();
-            var scope = new BookmarkRemovalScope(subject, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+            var scope = new BusinessRemovalScope(subject, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
             data.UpsertBookmark(foreign, "foreign", "https://other.example/");
             data.UpsertBookmark(subject, "first", "https://one.example/");
             var review = BookmarkRemoval.Review(scope, data.InspectBookmarks(subject));

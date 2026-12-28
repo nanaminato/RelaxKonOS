@@ -5,6 +5,7 @@ namespace RelaxKonOS.Server.Proxy;
 /// <summary>Append-only, host-global audit trail. Payloads contain stable identifiers and problem codes only.</summary>
 public sealed class ProxyAuditStore(IProxyPlatformPaths paths)
 {
+    internal string StateDirectory => paths.GetStateDirectory();
     private readonly SemaphoreSlim _gate = new(1, 1);
     public async Task RecordAsync(string actor, string action, string result, string? problemCode, CancellationToken cancellationToken)
     {

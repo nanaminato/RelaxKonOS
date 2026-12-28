@@ -123,6 +123,12 @@ Linux Mihomo 保留 systemd 策略和 `/etc/relaxkonos/proxy/`，重装不擅自
 
 Windows 个人版带此授权时，从原账号和桌面会话执行。引擎核对进程路径、PID 和创建时间后请求正常停服，等待最多 30 秒。等待超时或停止信号不可用时终止计划，不会强制结束进程来完成授权。系统版由服务管理器请求停服。Core 在请求处理结束后、报告已停止前封存授权，停服取消时不交接。
 
+### 随卸载删除指定代理记录
+
+两个系统版可组合删除已授权的代理档案和订阅。先按[代理逐条授权流程](../docs/applications/RelaxKonOS.ProxyManager.Design.md#平台卸载时删除指定代理记录)取得短期授权码。Linux 系统版追加 `--proxy-authorizations "$codes"`，Windows 系统版追加 `-ProxyAuthorizations $codes`。用英文逗号连接 1 至 16 个互异目标的授权码，不加空格。只在可信主机上使用，注意进程参数可能对本机其他账号可见。避免在日志、脚本和命令历史中保存授权码。
+
+可以同时提供书签授权。引擎先删除获批书签，再依次处理代理记录。即使选择保留平台数据，已授权并提交的记录也会永久删除。清空平台数据时，遗漏任何保留项都会阻止清空。核对 `ProcessExplicitBusinessData` 的 `proxy.profiles.<记录ID>` 和 `proxy.subscriptions.<记录ID>` 行，ID 为 32 位小写十六进制。后续失败不会回滚已提交项。需要重启服务重试时，应重新核对剩余记录并授权。
+
 `--remove-data` / `-RemoveData` 仅请求删除平台数据。隧道配置、定义、凭据、独立实例绑定和平台内的 FRP 配置、恢复材料或运行目录内容均阻止清空。未决 FRPC 发布或不完整的独立实例台账也阻止显式移除 FRP。可保留数据卸载平台，待恢复原发布后重新核对。Windows 仍需同时指定 `-ConfirmRemoveData`。四种模式的离线检查均要求 SQLite 清空检查涉及的台账是普通表，订阅草稿不得残留操作号、身份、前序身份、下载时间或撤销标记。未单独授权删除的书签、订阅定义及默认 application-deployments 目录下的任何内容都会阻止清空，任一项存在时请选择保留数据卸载。停服建立基准后，即使默认部署目录、证书材料目录或 Compose 的 managed、preview 目录仍为空，替换目录也会导致本次清空停止。应核实更改来源后重新检查，已删除的程序不会自动恢复。Windows 数据目录内存在受保护的入站状态、暂存文件、授权头或归属待核实的 managed-mihomo 目录时，会阻止清空。
 
 `--remove-components` / `-RemoveComponents` 单独指定要清理的组件。系统版选择 `smb` 时，即便保留数据也核对程序根和数据根。共享重叠报告 `deployment.smb_path_in_use`，引用无法核实报告 `deployment.smb_references_unknown`。Windows 和 Linux 系统版仅在能够证明没有归属本安装的共享时通过此步骤。发现归属记录或无法核实时，在停服前拒绝整个选择。其余选择按 Nginx、FRP、Mihomo 的顺序处理。进入清理时停 Server 和 Guardian，保留 Helper，Windows 使用安装记录指定版本的 Server 执行本地维护。发现 Mihomo 运行记录、受管目录或引擎目录嵌套在待清空数据根下时，停服前阻断。显式选择 Mihomo 也不能解除此限制。维护进程仅检查残留，受管运行时应先在组件中心核实归属。
@@ -425,6 +431,8 @@ Windows 两种模式在命名互斥锁内启动独立的卸载协调进程。系
 - Linux 系统版在 [systemd 隔离引导](../Tests/Deployment/linux_system_guardian_boot.sh)的包摘要后追加 `--bookmark-uninstall`。只在隔离环境生成短期 PAM 身份。
 - Linux 个人版向[个人版验收脚本](../Tests/Deployment/linux_user_stateless_acceptance.sh)传入包、摘要和 `false --bookmark-uninstall`。三次就绪提示分别对应注销中止、保留卸载与重装清空。仅向标准输入提供本机测试账号凭据。
 - Windows 系统版使用下述脚本的 `-ExerciseBookmarkUninstallOnly`，指定 `-Mode windowsSystem`、解压包位置 `-Bundle` 和 `-ConfirmMachineChanges`。脚本在虚拟机内创建限时普通账号，退出时核对并删除该账号和配置目录。
+
+要验证书签和代理记录组合删除，Linux 系统版改用 `--proxy-uninstall`，Windows 系统版改用 `-ExerciseProxyUninstallOnly`。两者通过 HTTP 创建停用档案，并在隔离库写入一条合成失联订阅。重装后检查三份回执，再执行清空。
 
 使用空白隔离 Windows 虚拟机运行 [Windows 卸载验收](../Tests/Deployment/WindowsStatelessAcceptance.ps1)。使用 PowerShell 7.6 和 -ExerciseBusinessDataRetention 在空表写入合成书签和订阅。验证保留重装前后拒绝平台清空，分别核对并移除测试行，再核对仅有部署目录文件时也拒绝清空。系统版加 -ExerciseLatePurgeRefusal 可在程序已删除、写回安装记录时注入未决模块事务，检查平台程序成功而清空失败的回执、未决事务保留与原身份重装。可同时传 -ExerciseCleanupRetry 核对显式组件的独立回执。
 

@@ -1,4 +1,9 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text.Json;
+using RelaxKonOS.Server.Proxy;
+using RelaxKonOS.Protocol.Stateless;
+using RelaxKonOS.Protocol.Proxy;
 using System.Security.Claims;
 using Microsoft.Extensions.Hosting;
 using RelaxKonOS.Server.Startup;
@@ -31,7 +36,8 @@ internal static class BookmarkUninstallChecks
         var root = Directory.CreateTempSubdirectory("p5bookmarks-");
         try
         {
-            var file = Path.Combine(root.FullName, "relaxkonos.db");
+            var directory = root.CreateSubdirectory("server").FullName;
+            var file = Path.Combine(directory, "relaxkonos.db");
             using var services = new ServiceCollection()
                 .AddDbContextFactory<RelaxKonOsDbContext>(o => o.UseSqlite($"Data Source={file};Pooling=False"))
                 .AddScoped<IUserRepository, SqliteUserRepository>()
@@ -42,7 +48,7 @@ internal static class BookmarkUninstallChecks
             var validity = services.GetRequiredService<SessionValidityService>();
             using var db = factory.CreateDbContext();
             db.Database.EnsureCreated();
-            var scope = new BookmarkRemovalScope(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+            var scope = new BusinessRemovalScope(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
             var foreign = Guid.NewGuid();
             var now = DateTimeOffset.UtcNow;
             db.Users.Add(new() { Id = scope.UserId, Username = "test", PlatformIdentity = "test" });
@@ -66,19 +72,19 @@ internal static class BookmarkUninstallChecks
             BookmarkRemovalRequest Review() => new(BookmarkRemoval.Review(scope,
                 repo.InspectBookmarks(scope.UserId), uninstall: true), BookmarkRemovalReview.Target);
 
-            OfflineBookmarkRemoval Handoff(bool expire, bool timeout = false)
+            OfflineBusinessRemoval Handoff(bool expire, bool timeout = false)
             {
-                var service = new BookmarkUninstall(factory, validity, NullLogger<BookmarkUninstall>.Instance);
+                var service = new BusinessUninstall(factory, validity, NullLogger<BusinessUninstall>.Instance);
                 service.Initialize(db);
                 var first = Review();
                 var obsolete = service.Authorize(scope, user, first, default)!;
                 var request = Review();
                 var current = service.Authorize(scope, user, request, default)!;
-                var offline = new OfflineBookmarkRemoval(root.FullName, current.AuthorizationId, false);
+                var offline = new OfflineBusinessRemoval(directory, current.AuthorizationId, false);
                 TestAssert.True(service.Authorize(scope, user, first, default) == null &&
-                    new OfflineBookmarkRemoval(root.FullName, obsolete.AuthorizationId, false).Inspect(false) == null &&
-                    offline.Inspect(false)?.PlanId == request.Review.PlanId && offline.Inspect(true) == null &&
-                    !offline.Apply(null, default), "Only the latest approval can be handed off after stop.");
+                    new OfflineBusinessRemoval(directory, obsolete.AuthorizationId, false).Inspect(false) == null &&
+                    offline.Inspect(false)?.Single().PlanId == request.Review.PlanId && offline.Inspect(true) == null &&
+                    !offline.Apply("browser.bookmarks", null, default), "Only the latest approval can be handed off after stop.");
                 if (expire) validity.ExpireSession(user);
                 service.StoppedAsync(new CancellationToken(timeout)).GetAwaiter().GetResult();
                 return offline;
@@ -87,26 +93,77 @@ internal static class BookmarkUninstallChecks
             var interrupted = Handoff(false, timeout: true);
             TestAssert.True(interrupted.Inspect(true) == null, "Interrupted shutdown must not seal.");
             var loggedOut = Handoff(true);
-            TestAssert.True(loggedOut.Inspect(true) == null && !loggedOut.Apply(null, default), "Logout must prevent sealing.");
+            TestAssert.True(loggedOut.Inspect(true) == null && !loggedOut.Apply("browser.bookmarks", null, default), "Logout must prevent sealing.");
             session.Status = SessionStatus.Active;
             var changed = Handoff(false);
             TestAssert.True(changed.Inspect(true) != null, "A clean stop must seal live approval.");
             repo.UpsertBookmark(scope.UserId, "two", "https://two.example/");
-            TestAssert.True(!changed.Apply(null, default), "A changed inventory must not be deleted.");
+            TestAssert.True(!changed.Apply("browser.bookmarks", null, default), "A changed inventory must not be deleted.");
             var selected = Handoff(false);
-            var plan = selected.Inspect(true)!.PlanId;
-            var id = db.Database.SqlQueryRaw<string>("SELECT id AS Value FROM bookmark_uninstall_grants WHERE state=1").Single();
-            TestAssert.True(new OfflineBookmarkRemoval(root.FullName, id, true).Inspect(true) == null,
+            var plan = selected.Inspect(true)!.Single().PlanId;
+            var id = db.Database.SqlQueryRaw<string>("SELECT id AS Value FROM business_uninstall_grants WHERE state=1").Single();
+            TestAssert.True(new OfflineBusinessRemoval(directory, id, true).Inspect(true) == null,
                 "Another account must block platform purge.");
             db.Database.ExecuteSqlRaw("CREATE TRIGGER unexpected AFTER DELETE ON bookmarks BEGIN DELETE FROM bookmarks; END");
-            TestAssert.True(!selected.Apply(null, default), "Triggers cannot widen an approved deletion.");
+            TestAssert.True(!selected.Apply("browser.bookmarks", null, default), "Triggers cannot widen an approved deletion.");
             db.Database.ExecuteSqlRaw("DROP TRIGGER unexpected");
-            TestAssert.True(!selected.Apply(null, new CancellationToken(true)) &&
+            TestAssert.True(!selected.Apply("browser.bookmarks", null, new CancellationToken(true)) &&
                 repo.FindBookmarkRemoval(scope.UserId, scope.WorkspaceId, plan) == null, "Cancellation must not consume approval.");
-            TestAssert.True(selected.Apply(null, default) && !new OfflineBookmarkRemoval(root.FullName, id, false).Apply(null, default) &&
+            TestAssert.True(selected.Apply("browser.bookmarks", null, default) && !new OfflineBusinessRemoval(directory, id, false).Apply("browser.bookmarks", null, default) &&
                 repo.InspectBookmarks(scope.UserId).Count == 0 && repo.InspectBookmarks(foreign).Count == 1 &&
                 repo.FindBookmarkRemoval(scope.UserId, scope.WorkspaceId, plan) == new BookmarkRemovalReceipt(plan, "browser.bookmarks", 2),
                 "Consume single-account approval once and preserve the other account.");
+            var state = Directory.CreateDirectory(ProxyUninstallEvidence.StateDirectory(directory)).FullName;
+            var audit = Path.Combine(state, "proxy-audit.jsonl");
+            File.WriteAllText(audit, "");
+            db.Database.ExecuteSqlRaw("""
+                CREATE TABLE proxy_profiles(profile_id TEXT PRIMARY KEY, name TEXT, engine_id TEXT, is_active INTEGER, revision INTEGER);
+                CREATE TABLE proxy_subscriptions(profile_id TEXT);
+                CREATE TABLE proxy_profile_publication(profile_id TEXT);
+                """);
+            var batch = new BusinessUninstall(factory, validity, NullLogger<BusinessUninstall>.Instance);
+            batch.Initialize(db);
+            ProxyUninstallAuthorization Add()
+            {
+                var key = Guid.NewGuid();
+                db.Database.ExecuteSqlInterpolated($"INSERT INTO proxy_profiles VALUES({key.ToString("D")},'Review','mihomo',0,1)");
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(new object[] { key.ToString("D"), "Review", "mihomo", 0L, 1L });
+                var row = new ProxyRemovalSelection($"uplan-{Guid.NewGuid():N}", "proxy.profiles", key,
+                    Convert.ToHexString(SHA256.HashData(bytes)), now.AddMinutes(2));
+                return batch.AuthorizeProxy(user, row, state, default) ?? throw new InvalidOperationException("Profile approval missing.");
+            }
+            var a = Add();
+            var b = Add();
+            var list = $"{a.AuthorizationId},{b.AuthorizationId}";
+            var rows = new OfflineBusinessRemoval(directory, list, false);
+            TestAssert.True(rows.Inspect(true) == null && !OfflineBusinessRemoval.ValidSelection(list, false) &&
+                !OfflineBusinessRemoval.ValidSelection($"{list},{a.AuthorizationId}", true), "Require sealed, distinct system approvals.");
+            batch.StoppedAsync(default).GetAwaiter().GetResult();
+            var targets = rows.Inspect(true)!.Select(g => new UninstallBusinessDataDescriptor(
+                g.Resource, file, "relaxkonos.proxy", g.Revision, g.Revision, false, true, [])).ToArray();
+            var keys = targets.Select(t => t.DataId).ToArray();
+            var selection = new DecoupledUninstallSelection(true, false, [], [], keys, keys);
+            var inventory = new UninstallHostInventory("review", OperatingSystem.IsWindows(),
+                Path.Combine(root.FullName, "program"), directory, [], [], targets, [], []);
+            var coordinator = new UninstallPlanCoordinator();
+            TestAssert.True(!coordinator.BuildPlan(selection, inventory).CanExecute &&
+                coordinator.BuildPlan(selection, inventory, rows).CanExecute &&
+                !rows.DisjointRows(targets[0], targets[1] with { Path = directory }) &&
+                !rows.DisjointRows(targets[0], targets[1] with { CurrentRevision = "drift", ExpectedRevision = "drift" }),
+                "Only verified, disjoint SQL rows can share a file.");
+            TestAssert.True(!rows.Apply(keys[1], null, default), "Do not reorder the selection.");
+            File.Move(audit, audit + ".old");
+            File.WriteAllText(audit, "");
+            TestAssert.True(rows.Inspect(true) == null, "Never append to a replaced audit.");
+            File.Delete(audit);
+            File.Move(audit + ".old", audit);
+            TestAssert.True(rows.Apply(keys[0], null, default), "First profile removal failed.");
+            db.Database.ExecuteSqlRaw("UPDATE proxy_profiles SET is_active=1");
+            TestAssert.True(!rows.Apply(keys[1], null, default) &&
+                db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM proxy_profiles WHERE is_active=1").Single() == 1 &&
+                db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM proxy_profile_removal_receipts").Single() == 1,
+                "Stop on late activation without undoing the first receipt.");
+            Console.WriteLine("PASS: P5 proxy authorization, exact shared file, replaced audit, ordered commit and later drift.");
             Console.WriteLine("PASS: P5 bookmark handoff, logout, supersession, drift, account isolation and single-use commit.");
         }
         finally { root.Delete(true); }

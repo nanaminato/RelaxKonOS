@@ -102,7 +102,7 @@ assert command in ("coordinate-system-uninstall", "resume-system-uninstall")
 prior = json.loads(input()) if command == "resume-system-uninstall" else None
 root = pathlib.Path("/case")
 plan = prior["planId"] if prior else "uplan-" + "a"*32
-print("plan",json.dumps(dict(planId=plan,revision=revision,retention=retention,guardian=choice,components=components,bookmarkAuthorization=approval)),flush=True)
+print("plan",json.dumps(dict(planId=plan,revision=revision,retention=retention,guardian=choice,components=components,businessTargets=[] if approval=="none" else ["browser.bookmarks"])),flush=True)
 steps = [("freeze","FreezeConflictingWrites",plan),("revision","ReverifyPlanRevision",revision),
          ("independence","VerifyRetainedIndependence",plan)]
 if components!="none":

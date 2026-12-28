@@ -11,6 +11,7 @@ public static partial class ProxyEndpoints
 {
     internal static void MapSubscriptionRemovalEndpoints(this IEndpointRouteBuilder app)
     {
+        MapProxyUninstallEndpoints(app);
         app.MapGet(ProxyApiRoutes.SubscriptionOrphans, (HttpContext context, ModuleResidencyCoordinator coordinator) =>
             RemovalAsync(context, coordinator, SubscriptionPolicy, (store, _, _, _, _, _) =>
                 Task.FromResult<IResult>(Results.Ok(store.Orphans()))))

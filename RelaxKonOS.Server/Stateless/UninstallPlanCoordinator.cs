@@ -332,7 +332,7 @@ public sealed class UninstallPlanCoordinator
                 dataDirectory, rootStamp, files = files.Where(p => !Sidecar(p.Key)),
                 contents = contents.Where(p => p.Key != main && !Sidecar(p.Key)), tailscale, compose,
                 materials, deployments, tunnels, proxy, unresolved,
-                retained = retained.Select(r => r.DataId).Where(key => key != OfflineBookmarkRemoval.Target)
+                retained = retained.Select(r => r.DataId).Where(key => key is not ("browser.bookmarks" or "proxy.profiles" or "proxy.subscriptions"))
             })));
         var facts = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
         {
@@ -415,7 +415,10 @@ public sealed class UninstallPlanCoordinator
 
     public DecoupledUninstallPlan BuildPlan(
         DecoupledUninstallSelection selection,
-        UninstallHostInventory inventory)
+        UninstallHostInventory inventory) => BuildPlan(selection, inventory, null);
+
+    internal DecoupledUninstallPlan BuildPlan(
+        DecoupledUninstallSelection selection, UninstallHostInventory inventory, OfflineBusinessRemoval? records)
     {
         ArgumentNullException.ThrowIfNull(selection);
         ArgumentNullException.ThrowIfNull(inventory);
@@ -741,7 +744,7 @@ public sealed class UninstallPlanCoordinator
                 if (!Canonical(data.Path, inventory.IsWindows) || !Canonical(inventory.PlatformDataRoot, inventory.IsWindows) ||
                     protectedPaths.Any(item => MayOverlap(item.Path, data.Path, inventory.IsWindows)) ||
                     inventory.BusinessData.Any(other => other.DataId != data.DataId && selectedBusinessData.Contains(other.DataId) &&
-                        MayOverlap(other.Path, data.Path, inventory.IsWindows)) ||
+                        MayOverlap(other.Path, data.Path, inventory.IsWindows) && records?.DisjointRows(other, data) != true) ||
                     IsNestedUnderRoot(inventory.PlatformDataRoot, data.Path, inventory.IsWindows) ||
                     MayOverlap(inventory.PlatformInstallRoot, data.Path, inventory.IsWindows))
                 {

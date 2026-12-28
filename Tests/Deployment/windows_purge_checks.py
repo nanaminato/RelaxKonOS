@@ -117,7 +117,8 @@ $materials = Join-Path $dir 'data\server\managed-certificates'
 [IO.Directory]::CreateDirectory($materials) | Out-Null
 foreach ($case in @('retain','batch','invalid','resume','cancel','delete','replaced','content','late','blocked')) {
     $retryEligible = $case -in @('invalid','resume')
-    $bookmarkSelection = 'none'
+    $businessTargets = @()
+    $businessSelection = 'none'
     $componentBatch = if ($retryEligible) { 'mihomo' } elseif ($case -eq 'batch') { 'nginx,frp' } else { 'none' }
     $ResumePlan = if ($case -eq 'resume') { $r.planId }
     $RemoveData = $case -ne 'retain'

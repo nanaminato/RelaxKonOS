@@ -122,16 +122,16 @@ public static class BrowserEndpoints
         app.MapPost(BrowserApiRoutes.UninstallReview, (HttpContext context, IBrowserRepository repo) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            if (RemovalScope(context.User) is not { } scope) return Results.Forbid();
-            if (context.RequestServices.GetService<BookmarkUninstall>() == null) return Results.Conflict();
+            if (BusinessRemovalScope.From(context.User) is not { } scope) return Results.Forbid();
+            if (context.RequestServices.GetService<BusinessUninstall>() == null) return Results.Conflict();
             return Results.Ok(BookmarkRemoval.Review(scope, repo.InspectBookmarks(scope.UserId), uninstall: true));
         }).RequireAuthorization(ManagePolicy).WithTags("Browser");
 
         app.MapPost(BrowserApiRoutes.UninstallAuthorize, (HttpContext context, BookmarkRemovalRequest request) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            if (RemovalScope(context.User) is not { } scope) return Results.Forbid();
-            var result = context.RequestServices.GetService<BookmarkUninstall>()?
+            if (BusinessRemovalScope.From(context.User) is not { } scope) return Results.Forbid();
+            var result = context.RequestServices.GetService<BusinessUninstall>()?
                 .Authorize(scope, context.User, request, context.RequestAborted);
             return result == null ? Results.Conflict() : Results.Ok(result);
         }).WithMetadata(new RequestSizeLimitAttribute(8192)).RequireAuthorization(ManagePolicy).WithTags("Browser");
@@ -139,15 +139,16 @@ public static class BrowserEndpoints
         app.MapDelete(BrowserApiRoutes.UninstallRevoke, (HttpContext context, string authorizationId) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            if (RemovalScope(context.User) is not { } scope) return Results.Forbid();
-            return context.RequestServices.GetService<BookmarkUninstall>()?.Revoke(scope, context.User, authorizationId) == true
+            if (BusinessRemovalScope.From(context.User) is not { } scope) return Results.Forbid();
+            return BrowserApiRoutes.IsUninstallAuthorizationId(authorizationId) &&
+                context.RequestServices.GetService<BusinessUninstall>()?.Revoke(scope, context.User, authorizationId) == true
                 ? Results.NoContent() : Results.NotFound();
         }).RequireAuthorization(ManagePolicy).WithTags("Browser");
 
         app.MapPost(BrowserApiRoutes.RemovalReview, (HttpContext context, IBrowserRepository repo) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            if (RemovalScope(context.User) is not { } scope) return Results.Forbid();
+            if (BusinessRemovalScope.From(context.User) is not { } scope) return Results.Forbid();
             var state = repo.InspectBookmarks(GetUserId(context.User));
             return Results.Ok(BookmarkRemoval.Review(scope, state));
         }).RequireAuthorization(ManagePolicy).WithTags("Browser");
@@ -156,7 +157,7 @@ public static class BrowserEndpoints
             IBrowserRepository repo, IAuthorizationService authorization) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            if (RemovalScope(context.User) is not { } scope) return Results.Forbid();
+            if (BusinessRemovalScope.From(context.User) is not { } scope) return Results.Forbid();
             bool Current() => authorization.AuthorizeAsync(context.User, null, ManagePolicy)
                 .GetAwaiter().GetResult().Succeeded;
             var receipt = BookmarkRemoval.Apply(scope, repo, request, Current, context.RequestAborted);
@@ -167,7 +168,7 @@ public static class BrowserEndpoints
             IBrowserRepository repo, IAuthorizationService authorization) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            if (RemovalScope(context.User) is not { } scope) return Results.Forbid();
+            if (BusinessRemovalScope.From(context.User) is not { } scope) return Results.Forbid();
             if (!BrowserApiRoutes.IsRemovalPlanId(planId)) return Results.NotFound();
             var receipt = repo.FindBookmarkRemoval(scope.UserId, scope.WorkspaceId, planId);
             if (!(await authorization.AuthorizeAsync(context.User, null, ManagePolicy)).Succeeded) return Results.Forbid();
@@ -228,15 +229,6 @@ public static class BrowserEndpoints
         .WithTags("Browser");
 
         return app;
-    }
-
-    /// <summary>从 JWT sub claim 取当前用户 Id。已通过 RequireAuthorization 保证 principal 非空。</summary>
-    private static BookmarkRemovalScope? RemovalScope(ClaimsPrincipal user)
-    {
-        if (!Guid.TryParse(user.FindFirstValue("sid"), out var session) || session == Guid.Empty ||
-            !Guid.TryParse(user.FindFirstValue("workspace_id"), out var workspace) || workspace == Guid.Empty ||
-            !Guid.TryParse(user.FindFirstValue("device_id"), out var device) || device == Guid.Empty) return null;
-        return new(GetUserId(user), workspace, device, session);
     }
 
     private static Guid GetUserId(ClaimsPrincipal principal)
