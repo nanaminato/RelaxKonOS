@@ -2,11 +2,11 @@
 
 本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
 
-## 第 308 至 351 轮按安装模式复核
+## 第 308 至 352 轮按安装模式复核
 
 | 模式 | 应用和已验证行为 | 本轮未覆盖 |
 | --- | --- | --- |
-| WindowsSystem | 入站代理[存量连接到期](#windows-expiry-stream-308)。原生 Nginx [在线变更](#nginx-live-311)、[回滚](#nginx-rollback-312)、[清空重装](#nginx-live-purge-313)、[更换主进程后核查](#nginx-master-314)和[人工恢复原配置](#nginx-master-316)。[323–325 版启动和 TLS 失败记录](#nginx-preflight-325)。修复后通过 [HTTPS 在线变更和中断核查](#nginx-tls-326)与[未决时清空重装](#nginx-tls-purge-327)。[主备证书切换和证书目录卸载保护](#nginx-windows-350)、[三工作进程及未决时清空重装](#nginx-workers-351) | Windows 原生 Nginx 核查时旧主进程 PID 已复用 |
+| WindowsSystem | 入站代理[存量连接到期](#windows-expiry-stream-308)。原生 Nginx [在线变更](#nginx-live-311)、[回滚](#nginx-rollback-312)、[清空重装](#nginx-live-purge-313)、[更换主进程后核查](#nginx-master-314)和[人工恢复原配置](#nginx-master-316)。[323–325 版启动和 TLS 失败记录](#nginx-preflight-325)。修复后通过 [HTTPS 在线变更和中断核查](#nginx-tls-326)与[未决时清空重装](#nginx-tls-purge-327)。[主备证书切换和证书目录卸载保护](#nginx-windows-350)、[三工作进程及未决时清空重装](#nginx-workers-351)、[无关进程复用旧主进程 PID 时核查证书切换](#nginx-pid-352) | 新主进程本身取得相同 PID 的实机核查 |
 | LinuxSystem | 事件告警中心与 Docker 的[停止和恢复](#docker-heartbeat-309)、[异常退出及离线恢复](#docker-heartbeat-310)、[全程离线时补报](#docker-heartbeat-315)。文件服务[单个 Samba 定义授权移除](#samba-remove-317)、[双端交接](#samba-remove-318)、[多共享中单独移除](#samba-remove-319)、[多共享双端复核](#samba-remove-320)、[多文件中的共享定义移除](#samba-remove-321)和[交接复核](#samba-remove-322)。原生 Nginx [主备证书切换与中断恢复](#nginx-tls-linux-328)。事件告警中心[应用部署与 Compose 补报](#terminal-alert-329)、[模块停用隔离](#terminal-alert-330)、[真实镜像部署补报](#deployment-alert-331)。应用部署[中断后的候选容器核对](#deployment-candidate-332)与[首次检查前的同名替换](#deployment-create-333)。[空目录接回带卷和无卷应用](#deployment-volumes-334)、[保留秘密版本与回滚](#deployment-secrets-335)、[恢复后双会话交接](#deployment-handoff-336)、[停用模块后的秘密目录保护](#deployment-purge-336)、[已集成的 Nginx 站点接回](#deployment-site-338)、[无站点部署复验](#deployment-mounts-338)、[请求执行期间交接](#deployment-control-339)、[定义写入后断连](#deployment-disconnect-340)、[提交后强停 Core](#deployment-atomic-341)、[整批秘密的两次强停](#deployment-publication-342)、[普通应用删除中断](#deployment-removal-343)、[Nginx 站点解绑](#deployment-site-removal-344)、[网站发布冲突和重放](#website-draft-345)、[部署切换与回滚](#deployment-switch-346)、[回滚后接回原容器与草稿](#deployment-switch-347)、[双域名 HTTPS 切换和恢复](#deployment-tls-348)、[证书目录清空保护](#certificate-purge-349) | 同一停机窗口内多次故障的完整重建和 SMB 组件清理 |
 | WindowsUser | 本轮未执行 | 仍需在非管理员桌面确认专属 Helper 的 UAC |
 | LinuxUser | 本轮未执行 | 本轮的系统级监测与服务验证未在个人版执行 |
@@ -197,7 +197,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | B | Firewall | LinuxUser 403。系统版 08 原生读取和旧直写路由退役通过。42 版私有 UFW 已验外部重排失效、同条件异动作拒绝、合成管理连接断开及外部恢复。79 版已退役独立状态读取。80 版已拒绝 12 个旧 Helper 指令，97–98 验证回执查询和无执行器时的拒绝。221 版隔离环境实测规则台账异常阻止模块停用与清空。产品条件执行器和自动恢复待验 |
 | B | Tailscale | 23 版 LinuxSystem 已切换原生状态契约，本机和 2 个对端与 CLI 一致。Windows 独立进程的真实管道读取通过。30 版已切换生产评审，31 版移除旧模块方法并修复回执重开，在 Ubuntu 验证缺独立控制台拒绝与旧请求退役。真实写入和挑战待验 |
 | B | FileServices | 系统版 SMB 服务未运行、445 未监听，共享观察为 unavailable，不能判为零共享。39–40 版另在私有 systemd 下通过外部共享备注发布、回执恢复、重载失败补偿和 SMB3 实际读写核对。185 版在相同隔离方式下通过授权读写切换、实际 SMB3 传输及失败补偿。91 版拒绝显式移除 SMB。Windows 11 另通过一次性 Helper 外部备注、共享创建和 ACL 切换实测，194 轮增加了真实 SQLite 台账与托管备注恢复。Windows 系统版另验证了删除范围重叠拒绝与无关共享保留。Linux 系统版 193 已核对静态共享重叠、配置替换拒绝及独立共享清空后读写。227 版验证 Windows 系统服务创建与修改、实际读写、两次登录交接与清空重装后独立共享的重新发现。[317 版](#samba-remove-317)已验 Linux 系统版单共享定义授权移除。[第 318 轮](#samba-remove-318)验证跨端移除与控制权交接。[319 版](#samba-remove-319)核对同文件多共享移除、失败补偿和保留项访问。[第 320 轮](#samba-remove-320)验证双端交接和保留项回读。[321 版](#samba-remove-321)验证多个独立文件中的单项移除，[第 322 轮](#samba-remove-322)复核双端交接。Windows 删除定义与 SMB 组件清理均只验拒绝 |
-| B | WebServers | [351 版 WindowsSystem](#nginx-workers-351)验证三进程 HTTPS 切换、子进程补位、回滚、重启核查及未决时清空重装。[350 版 WindowsSystem](#nginx-windows-350)实测独立 Nginx 在线主备证书切换、错误响应回滚及更换主进程后核查。[348 版 LinuxSystem](#deployment-tls-348)实测两个 HTTPS 站点共用 443 端口，切换和补偿后逐域名核对证书与响应。[346 版 LinuxSystem](#deployment-switch-346)实测同实例两站点共用一次重载，明确失败后补偿。[345 版 LinuxSystem](#website-draft-345)实测站点登记版本漂移时拒绝发布。[344 版 LinuxSystem](#deployment-site-removal-344)实测应用删除时保留相邻路由，撤下唯一根路由后原站点返回 404。35 版 LinuxSystem 已通过 PAM 与 Helper 原生配置读取。私有 systemd 验证未登记站点、越界链接拒绝、外部编辑与重载前后实际流量。37 版通过限定域名发布、重复提交与中断回查。38 版验证旧站点路由退役、受管发布与漂移保护。184 版已测回环端口在线切换与失败恢复。213 版 LinuxSystem 静态 HTTPS 域名和端口变更、SNI 指纹、错误响应回滚通过。215 版 LinuxSystem 完成在线候选、回滚与停服候选的中断核对、同内容文件替换拒绝和独立冲突回执复验。216 版 LinuxSystem 完成桌面与 Android 模拟器双向端口变更、回执读取和旧控制端撤权复验。217 版在上述跨端复验之外通过 LinuxSystem 受管实例八项操作和受管发布的交接撤权检查。安装后刷新旧令牌和注销复验通过。231 版 LinuxSystem 验证原生站点主备证书切换、交接撤权、在线及停服中断核对。LinuxUser 按宿主模式禁用该组接口。232 版 WindowsSystem 验证两个未登记站点、外部改名与重载、停服 SCM 读取及清空后独立 Nginx 保留。[311 版 WindowsSystem](#nginx-live-311)已验停服及在线域名和端口写入、回执中断与清空重装。[第 313 轮](#nginx-live-purge-313)已验在线变更未决时清空平台、重装隔离和接回。[第 316 轮](#nginx-master-316)已验主进程更换后的原配置与候选核查。LinuxSystem 233 版已验受管发布持久回执。[326 版](#nginx-tls-326)实测 WindowsSystem 在线 HTTPS 域名、端口、回滚与中断核查，[第 327 轮](#nginx-tls-purge-327)实测平台清空与重装。[328 版](#nginx-tls-linux-328)复验 LinuxSystem 共用证书校验后的主备切换和中断恢复。外部监听、策略外证书部署和 Windows 证书切换未验 |
+| B | WebServers | [352 版 WindowsSystem](#nginx-pid-352)已验无关进程复用原主进程 PID 时的恢复。[351 版 WindowsSystem](#nginx-workers-351)验证三进程 HTTPS 切换、子进程补位、回滚、重启核查及未决时清空重装。[350 版 WindowsSystem](#nginx-windows-350)实测独立 Nginx 在线主备证书切换、错误响应回滚及更换主进程后核查。[348 版 LinuxSystem](#deployment-tls-348)实测两个 HTTPS 站点共用 443 端口，切换和补偿后逐域名核对证书与响应。[346 版 LinuxSystem](#deployment-switch-346)实测同实例两站点共用一次重载，明确失败后补偿。[345 版 LinuxSystem](#website-draft-345)实测站点登记版本漂移时拒绝发布。[344 版 LinuxSystem](#deployment-site-removal-344)实测应用删除时保留相邻路由，撤下唯一根路由后原站点返回 404。35 版 LinuxSystem 已通过 PAM 与 Helper 原生配置读取。私有 systemd 验证未登记站点、越界链接拒绝、外部编辑与重载前后实际流量。37 版通过限定域名发布、重复提交与中断回查。38 版验证旧站点路由退役、受管发布与漂移保护。184 版已测回环端口在线切换与失败恢复。213 版 LinuxSystem 静态 HTTPS 域名和端口变更、SNI 指纹、错误响应回滚通过。215 版 LinuxSystem 完成在线候选、回滚与停服候选的中断核对、同内容文件替换拒绝和独立冲突回执复验。216 版 LinuxSystem 完成桌面与 Android 模拟器双向端口变更、回执读取和旧控制端撤权复验。217 版在上述跨端复验之外通过 LinuxSystem 受管实例八项操作和受管发布的交接撤权检查。安装后刷新旧令牌和注销复验通过。231 版 LinuxSystem 验证原生站点主备证书切换、交接撤权、在线及停服中断核对。LinuxUser 按宿主模式禁用该组接口。232 版 WindowsSystem 验证两个未登记站点、外部改名与重载、停服 SCM 读取及清空后独立 Nginx 保留。[311 版 WindowsSystem](#nginx-live-311)已验停服及在线域名和端口写入、回执中断与清空重装。[第 313 轮](#nginx-live-purge-313)已验在线变更未决时清空平台、重装隔离和接回。[第 316 轮](#nginx-master-316)已验主进程更换后的原配置与候选核查。LinuxSystem 233 版已验受管发布持久回执。[326 版](#nginx-tls-326)实测 WindowsSystem 在线 HTTPS 域名、端口、回滚与中断核查，[第 327 轮](#nginx-tls-purge-327)实测平台清空与重装。[328 版](#nginx-tls-linux-328)复验 LinuxSystem 共用证书校验后的主备切换和中断恢复。外部监听、策略外证书部署和 Windows 新主进程本身复用旧 PID 的实机核查未验 |
 | B | Databases | 228 版隔离 LinuxSystem 通过实际 Core 与停服执行器切换、强停后按原操作核对和防重放。223 版隔离 LinuxSystem 验证 PostgreSQL 18.7 跨时段和替换策略拒绝、停服备份、恢复及在线接回。宿主系统版 PostgreSQL 未发现实例，MySQL 发现一个运行中的原生实例，缺凭据未测连接。结果与 systemd 一致。28 版已在隔离的 PostgreSQL 18.7 实例验证停服自动备份、独立恢复、行和权限对照。112 版在同宿主第二个干净容器恢复数据和授权。199 轮已实测跨机离线恢复 PostgreSQL 普通表，未转移账号和授权。完整实例异机恢复待验 |
 | B | Squid | Ubuntu [隔离解析与真实流量](../../Tests/Server/run-squid-isolated-linux.sh) 200、403、407。LinuxUser 未登录 401，登录后 403。隔离进程重载、补偿和两处中断已验。34 版真实 PAM、Helper、systemd 重载、密钥缺失与三种回执重开通过。239 至 240 版已验主配置替换后强停 Helper、两种管理员结案和[桌面与 Android 交接](#240-版-squid-跨端控制权交接)。断电恢复待验 |
 | B | Tunnels | Ubuntu systemd 临时实例的真实 Helper IPC、服务换代与 A/B 流量切换通过。44 版已验真实 FRP 独立流量、显式卸载、保留配置和中断重试。46 版已验按实例授权、绑定和撤销。48 版验回环端口受审切换、补偿及 Core 强停回查。Windows SCM、外部后端与 Helper 掉电恢复待验 |
@@ -5320,3 +5320,30 @@ Linux 停服后依次检查目录有文件、移出、换成指向移出目录�
 | nginx351-purgestage.log | `7cd1b3f4ac96d13322109b37b4fa55df7d2735aaac0e8660c1659ffd6d0d55f3` |
 | nginx351-purge.log | `f8ae265bc5c0eb5525bbfe7da2c42ddbb07af957bc6cb7cfc37be3bff7b5723e` |
 | nginx351-clean.log | `d169c925a1a84f2e186cc866fff6c586e7aa6414905a58e33c3c6d8efd9e520f` |
+
+<a id="nginx-pid-352"></a>
+### 352 版 · Windows 系统版原生 Nginx 恢复时旧主进程号被占用
+
+[核查实现](../../RelaxKonOS.PrivilegedHelper/NginxWindowsPublication.Reconciliation.cs)与[进程时间判定](../../RelaxKonOS.Server/WebServer/Native/NginxWindowsMaster.cs)提交 `3caa51d1d`。涉及 Helper 发布与核查逻辑以及和 Server 共用的进程证据，使用完整 win-x64 包 `0.3.0-dev.stateless352`，SHA-256 为 `f89b27b8d51e0fc5fc2d16516a2f99282a4f7e35c9f75220031ea1656a8c66d8`。Windows 11 Home 隔离虚拟机，安装号 `rki-9da0035b7c1a1db56ccd7505dc70ddf1`，仅监听 `127.0.0.1:18552`，关闭 Guardian。Nginx 1.30.6 压缩包与 [351 版](#nginx-workers-351)相同。
+
+[系统验收入口](../../Tests/Deployment/WindowsSmbServiceAcceptance.ps1)和[站点脚本](../../Tests/Deployment/WindowsNativeNginxAcceptance.ps1)提交 `fb1e83800`。按安装号和独立压缩包运行，启用 `-ConfirmMachineChanges -ExerciseManagement -ExerciseNativeNginxWrites -ExerciseNativeNginxRecovery -ExerciseNativeNginxTls -ExerciseNativeNginxWorkers -ExerciseNativeNginxPidReuse`。专项在线分支以原主进程退出后系统自行分配 PID 为准，串行启动空输入 sort，最多 3072 次或 75 秒。未命中时仍完成核查，脚本报告未复现。未改写加密快照。
+
+- 三个旧入口已拒绝。证书操作 `ca0a3835-d0cd-46a1-9874-2477aa9e490f` 在写入配置后阻断最终回执。Helper 从 3028 切到 2052，Core 保持 6728。原号查询和重放要求恢复，竞争编辑被拒绝。
+- 原主进程 6872 存活时不能作为新主进程。其退出后第 1075 次启动的 sort 获得 6872，UTC 启动 ticks 为 `639340318821334653`。指定它核查返回 78，保留未决状态。旧实例引用、隐式替换、工作进程、变更授权、错误决策和错误响应均未通过。
+- 显式指定新主进程 2576 后得到 `reconciledCandidate`，CLI 和 API 回执重放一致。核对六组 SNI 指纹与响应、配置及 ACL，工作进程 4640、7968、9040 未更换，未声称历史重载成功。sort 仍然存活，脚本关闭其输入，确认正常退出。随后操作 `8d4374b5-f71a-4955-a042-eab60887f17d` 切回主证书并确认实际重载。
+- 停服 SCM 的域名和端口修改通过，原配置核查 `ca0dfe5e-0965-4b40-963f-8d2eec55573d`、候选配置核查 `93be9709-7a41-4500-8914-642d9ad6f449` 通过。清除临时 Nginx、账号和配置文件后，卸载计划 `uplan-30113a321df842e4a1e0e70db84d9c70` 五阶段完成，平台数据最后移除，未残留服务、未决记录或暂存目录。
+
+本机 Helper 与服务端测试编译有警告，两组原生 Nginx 与模块边界回归均通过。相同 PID 在快照时间前后和相等时的判定由进程测试覆盖，未在虚拟机复现新主进程本身获得原编号。未测系统时钟回调、不可读进程、外部监听、受管实例、WindowsUser 或客户端界面。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| build-win352.log | `dbe230416a65410071fa2bd3cd7b61bcb2f07d9eee69fd7772ae50b29bb817be` |
+| nginx352-RelaxKonOS.PrivilegedHelper.log | `0ff302e77fca92f3349925ed2eb71b355db3d1bdf9a23b8c571bdead85ca68a6` |
+| nginx352-RelaxKonOS.Server.Tests.log | `570f86493fde37c9fbf602597700fad096fd15fcfb36ece6ff51042513890f41` |
+| nginx352-nginx-native.log | `2a8082ccf609908c5d57d7b0ce98ac211b968789a5f034a7c6e48a1b639e2437` |
+| nginx352-module-boundary-milestones.log | `a8973e50126c249d197593a8cc57feaf8fcae21a28b125128bf4dd7a01ab7915` |
+| nginx352-stage.log | `815ae7176f6df60352a6bbd181bc1b200c6940044c513d1bb07f7e93aca9c451` |
+| nginx352-scripts.log | `222ef6b4d757962eb5daa8d4e80234d80077c6b526efa464a49138e7188a2f90` |
+| nginx352-install.log | `19dceee36adb0476901912fbcf437b8479e3c9108d984ad92787a804cdee8901` |
+| nginx352-live.log | `75e5c20306f73e49722f92d97c2802bc868e38da839bbd3667cd4b4f9c13e84a` |
+| nginx352-clean.log | `8f26c5cc89b00aaca1bda124e6200c20de54722cccf26063bada167ef6acd376` |
