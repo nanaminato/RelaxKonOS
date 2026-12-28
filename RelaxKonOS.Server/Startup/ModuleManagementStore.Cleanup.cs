@@ -62,7 +62,7 @@ internal sealed partial class ModuleManagementStore
 
     // The release layout permits one installer-created data link or junction.
     // All paths below the resolved directory must be ordinary, unaliased entries.
-    private static string DataDirectory(string root)
+    internal static string DataDirectory(string root)
     {
         var data = new DirectoryInfo(Path.Combine(root, "data"));
         return data.LinkTarget == null ? data.FullName :

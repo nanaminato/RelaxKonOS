@@ -44,6 +44,8 @@ internal static class TailscaleBoundaryChecks
             var kept = new List<Task>();
             Check(co.Describe(ModuleId) is { State: ModuleResidencyState.Dormant, ActiveLeases: 0 }
                 && f.Transport.Calls == 0, "Resolving the three Host proxies does not construct or wake the Tailscale graph");
+            Check(await f.MatchesDeactivationAsync(true) && co.Describe(ModuleId) is { State: ModuleResidencyState.Dormant, ActiveLeases: 0 },
+                "A dormant module with no journals permits disable without activation");
             var graph = await CaptureGraphAsync(co);
             using (var cancellation = new CancellationTokenSource())
             {
@@ -96,10 +98,12 @@ internal static class TailscaleBoundaryChecks
             graph = await CaptureGraphAsync(co); await SleepAndCollectAsync(co, graph);
             Check((await f.Control.GetAsync(f.Principal, unknown.Plan.Request.OperationId, default)).State == TailscaleOperationState.Unknown
                 && f.Transport.Executions == 2, "A later matching live host state cannot manufacture original success across generations");
+            Check(await f.MatchesDeactivationAsync(false), "Unresolved control blocks inventory admission and disabled startup");
             f.Transport.ExposeControlReceipt = true;
             Check((await f.Control.GetAsync(f.Principal, unknown.Plan.Request.OperationId, default)).State == TailscaleOperationState.Applied
                 && f.Transport.Executions == 2, "Only the external owner's original matching receipt resolves control Unknown, without a new execution");
 
+            Check(await f.MatchesDeactivationAsync(true), "Observed original receipt clears the deactivation blocker");
             var loginRequest = Reviewed("login", TailscaleNodeState.NeedsLogin);
             using (var cancellation = new CancellationTokenSource())
             {
@@ -117,6 +121,7 @@ internal static class TailscaleBoundaryChecks
             var reconnected = Principal(f.Actor, Guid.NewGuid());
             Check((await f.Login.GetAsync(reconnected, loginRequest.Plan.Request.OperationId, default)).State == TailscaleLoginState.Issued
                 && f.Transport.Begins == 1, "The same owner can observe an issued login after reconnect and eviction without rerunning login");
+            Check(await f.MatchesDeactivationAsync(false), "An issued login challenge still requires recovery before disable");
             var deniedChallenge = f.Login.ReadReviewedChallengeAsync(reconnected, loginRequest.Plan.Request.OperationId, loginRequest.Plan.Request.ScopeRef, default);
             kept.Add(deniedChallenge);
             try { await deniedChallenge; throw new Exception("New session received old challenge"); }
@@ -148,6 +153,7 @@ internal static class TailscaleBoundaryChecks
             graph = await CaptureGraphAsync(co); await SleepAndCollectAsync(co, graph);
             Check((await f.Login.GetAsync(reconnected, loginRequest.Plan.Request.OperationId, default)).Closure is not null
                 && f.Transport.Closes == 1 && f.Transport.Begins == 1, "The original manual closure survives eviction without resubmitting Close or Begin");
+            Check(await f.MatchesDeactivationAsync(true), "Verified manual closure releases the login deactivation blocker");
             var uncertainLogin = Reviewed("login", TailscaleNodeState.NeedsLogin);
             f.Transport.DropLoginReply = true; f.Transport.ExposeLoginReceipt = false;
             Check((await f.Login.ExecuteReviewedAsync(f.Principal, uncertainLogin, LoginBaseline, default)).State == TailscaleLoginState.Unknown
@@ -372,6 +378,21 @@ internal static class TailscaleBoundaryChecks
         private readonly ServerModuleContext _context;
         internal async Task<ServerModuleDto> DescribeAsync() =>
             (await _modules.DescribeAsync(App.Services, _context, default)).Single(module => module.Id == ModuleId);
+        internal async Task<bool> MatchesDeactivationAsync(bool expected)
+        {
+            var calls = Transport.Calls;
+            var description = await DescribeAsync();
+            if (description.RecoveryState != (expected ? "none" : "required") ||
+                description.OrphanedWork.Count != (expected ? 0 : 1)) return false;
+            var disabled = RelaxKonOS.Server.Startup.ServerModules.Resolve(
+                [new RelaxKonOS.Server.Startup.Modules.TailscaleModule()], new HashSet<string>());
+            try { await disabled.ValidateDeactivationAsync(App.Services, _context, default); }
+            catch (InvalidOperationException e) when (e.Message.Contains(ModuleId, StringComparison.Ordinal))
+            {
+                return !expected && Transport.Calls == calls;
+            }
+            return expected && Transport.Calls == calls;
+        }
         internal Fixture(string root)
         {
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = root }); builder.Logging.ClearProviders();
