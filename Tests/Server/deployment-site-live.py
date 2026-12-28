@@ -67,9 +67,92 @@ def worker_layer():
     return buffer.getvalue()
 
 
+tls_mode = Path('/opt/deployment-tls').is_file()
+material = Path('/opt/deployment-profile/material')
+
+
+def provision_tls(api, records):
+    """Use actual self-signed certificate operations and distinct SNI leaves in the private network."""
+    import ssl
+    contexts = {}
+    for record in records:
+        domain = record['bindings'][0]['domain']
+        cert = api('certificates/self-signed', dict(domains=[domain], validityDays=1),
+                   expected=202, key=uuid.uuid4().hex)
+        until = time.monotonic()+20
+        while (receipt := api('certificates/operations/'+cert['operationId']))['state'].lower() in ('queued', 'running'):
+            assert time.monotonic() < until
+            time.sleep(.1)
+        assert receipt['state'].lower() == 'succeeded', receipt.get('problemCode')
+        identifier = str(uuid.UUID(receipt['certificateId']))
+        root = material/identifier
+        chain = root/'nginx-fullchain.pem'
+        key = root/'nginx-private.key'
+        context = ssl.create_default_context(cafile=chain)
+        context.set_alpn_protocols(['http/1.1'])
+        fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert(chain.read_text())).hexdigest()
+        # Seed the same complete record written by SiteJson. Unlike the HTTP run this mode
+        # starts before the first application has published, so no prior write filled defaults.
+        record.update(certificateId=identifier, httpsEnabled=True, redirectHttpToHttps=False, ipv6Enabled=False,
+                      rootPath=None, spaFallback=False, certificatePath=None, privateKeyPath=None,
+                      acmeHttp01=False, updatedAt='2026-01-01T00:00:00+00:00')
+        for route in record['routes']:
+            route['disableBuffering'] = False
+        path = sites/(record['id']+'.conf')
+        assert path.read_text().count('    server_name ') == 1
+        path.write_text(path.read_text().replace('    server_name ',
+            f'    listen 443 ssl http2;\n    ssl_certificate {chain};\n    ssl_certificate_key {key};\n    server_name '))
+        contexts[domain] = context, fingerprint, root
+        print('PASS issued managed leaf', domain, identifier, fingerprint, flush=True)
+    assert len(set(row[1] for row in contexts.values())) == 2
+    return contexts
+
+
+def check_tls(contexts, domain, expected, path='/', body=b'probe-live'):
+    import socket
+    context, fingerprint, _ = contexts[domain]
+    until = time.monotonic()+10
+    while time.monotonic() < until:
+        client = http.client.HTTPConnection('127.0.0.1', 443, timeout=3)
+        try:
+            with socket.create_connection(('127.0.0.1', 443), timeout=3) as raw:
+                client.sock = context.wrap_socket(raw, server_hostname=domain)
+                assert hashlib.sha256(client.sock.getpeercert(binary_form=True)).hexdigest() == fingerprint
+                client.request('GET', path, headers={'Host': domain})
+                response = client.getresponse()
+                content = response.read()
+                if response.status == expected:
+                    assert expected == 404 or content == body
+                    return
+        except ConnectionRefusedError:
+            pass
+        finally:
+            client.close()
+        time.sleep(.1)
+    raise AssertionError(('missing verified HTTPS response', domain, expected))
+
+
+@contextmanager
+def substitute_pair(contexts):
+    # Replace both files with a different valid pair. nginx -t must still accept the graph.
+    assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
+    source, other = contexts['probe.test'][2], contexts['sole.test'][2]
+    originals = {source/name: (source/name).read_bytes() for name in ('nginx-fullchain.pem', 'nginx-private.key')}
+    try:
+        for file in originals:
+            file.write_bytes((other/file.name).read_bytes())
+        subprocess.run(['nginx', '-t'], check=True, timeout=10)
+        yield
+    finally:
+        for file, original in originals.items():
+            file.write_bytes(original)
+
+
 def configure(env):
     assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
     env['Modules__WebServer__Enabled'] = 'true'
+    if tls_mode:
+        env.update(Modules__Certificates__Enabled='true', Certificate__StorageRoot=str(material))
     profile = Path('/opt/deployment-profile')
     retained = Path('/opt/retained-deployment-secrets')
     for directory in (profile, retained):
@@ -680,7 +763,6 @@ def site_removal_checks(api, docker, restart, data, path, cid, original, observe
 def sole_route_checks(api, docker, repository, restart, data):
     """Exercise the native 404 fallback on a dedicated site with no sibling route."""
     assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
-    before = site.read_bytes()
     original, = json.loads(metadata.read_bytes())
     blank = sites/'sole.conf'
     with blank.open('x') as stream:
@@ -692,13 +774,18 @@ server {
 }
 ''')
     os.chown(blank, 1101, 1101)
-    empty = blank.read_bytes()
-    metadata.write_text(json.dumps([original, dict(id='sole', serverId=instance, name='sole', routes=[],
-                        bindings=[dict(domain='sole.test', port=18086)], updatedAt='2026-01-01T00:00:00Z')]))
+    records = [original, dict(id='sole', serverId=instance, name='sole', routes=[],
+               bindings=[dict(domain='sole.test', port=18086)], updatedAt='2026-01-01T00:00:00Z')]
+    contexts = provision_tls(api, records) if tls_mode else {}
+    empty, before = blank.read_bytes(), site.read_bytes()
+    metadata.write_text(json.dumps(records))
     subprocess.run(['nginx', '-t'], check=True, timeout=10)
     subprocess.run(['systemctl', 'reload', 'nginx'], check=True, timeout=10)
 
     def status(expected, port=18086, domain='sole.test'):
+        if tls_mode:
+            check_tls(contexts, domain, expected)
+            check_tls(contexts, 'probe.test', 200, '/prior/', b'retained')
         until = time.monotonic()+10
         while time.monotonic() < until:
             client = http.client.HTTPConnection('127.0.0.1', port, timeout=2)
@@ -735,7 +822,9 @@ server {
     status(404)
     assert cid not in docker('ps', '-aq', '--no-trunc').splitlines()
     prior, sole = json.loads(metadata.read_bytes())
-    assert prior == original and site.read_bytes() == before and sole['routes'] == []
+    assert prior == original, sorted(k for k in set(prior) | set(original)
+                                     if k not in prior or k not in original or prior[k] != original[k])
+    assert site.read_bytes() == before and sole['routes'] == []
     assert blank.read_bytes() == empty and sole['bindings'] == [dict(domain='sole.test', port=18086)]
     probe('/prior/', b'retained')
     print('PASS sole registered root 404 to 200 to 404, binding preserved and sibling site unchanged', app['id'], flush=True)
@@ -799,6 +888,14 @@ server {
     files = lambda: (site.read_bytes(), blank.read_bytes(), metadata.read_bytes())
     before = files()
     n = count()
+    if tls_mode:
+        with substitute_pair(contexts):
+            api('backup-recovery/applications/'+app['id']+'/export-descriptor', method='POST', expected=409,
+                expected_problem='application-deployment.drift_unowned_resource')
+            action(error='drift_unowned_resource')
+            assert count() == n and files() == before and verify_binding('probe', 18088)['containerId'] == old
+            assert docker('inspect', '--format', '{{.State.Pid}}', old) == original_pid
+        print('PASS mismatched valid TLS pair denied before export and worker stop, original verified SNI retained', flush=True)
     change('missing', 18089)
     action(error='proxy_unavailable')
     assert count() == n and files() == before and verify_binding('probe', 18088)['containerId'] == old
@@ -864,6 +961,12 @@ server {
         api(path, expected=404)
     finally:
         metadata.write_bytes(baseline)
+    if tls_mode:
+        with substitute_pair(contexts):
+            api(restore, body, expected=409, key=key, expected_problem='application-deployment.drift_unowned_resource')
+            api(path, expected=404)
+            status(200, 18080, 'probe.test')
+        print('PASS valid replacement pair denied on restore with unchanged live SNI', flush=True)
     reconnected = api(restore, body, expected=201, key=key)
     assert reconnected['siteId'] == 'sole' and reconnected['hostPort'] == 18089
     assert reconnected['containerId'] == restored['containerId']
@@ -920,6 +1023,10 @@ def verify(api, docker, restart, data, repository, calls, env, handoff, grant):
     assert data.resolve() == Path('/opt/server/data')
     assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
     probe('/prior/', b'retained')
+    if tls_mode:
+        sole_route_checks(api, docker, repository, restart, data)
+        print('PASS verified two HTTPS sites through failed and successful switch, rollback, recovery and withdrawal', flush=True)
+        return
     prefix = 'application-deployments/'
     value = secrets.token_hex(32)
     app = api(prefix+'applications', dict(name='probe-site', sourceKind='image', hostPort=18081,
