@@ -56,10 +56,12 @@ name = 'rkinterrupt' + uuid.uuid4().hex
 log = open('/tmp/service.log', 'wb')
 
 
-def api(path, payload=None, expected=200, method=None):
+def api(path, payload=None, expected=200, method=None, key=None):
     connection = http.client.HTTPConnection('127.0.0.1', 15514, timeout=35)
     try:
         headers = {'Content-Type': 'application/json'}
+        if key:
+            headers['Idempotency-Key'] = key
         if token:
             headers['Authorization'] = 'Bearer ' + token
         connection.request(method or ('POST' if payload else 'GET'), '/api/v1.0/' + path,
@@ -68,7 +70,7 @@ def api(path, payload=None, expected=200, method=None):
         assert response.status == expected, (path, response.status, expected)
         if (path.startswith('docker/image-exports/') or path.startswith('docker/proxy') or path.startswith('docker/resolutions/')) and expected == 200:
             assert 'no-store' in response.getheader('Cache-Control', '').lower()
-        if expected == 200:
+        if expected in (200, 202):
             return json.load(response)
     finally:
         connection.close()
@@ -490,15 +492,15 @@ def image_removal():
     print('PASS image removal acknowledgement and readback by original ID without deleting retagged replacement')
 
 
-def image_pull():
-    """Serve a single synthetic image on the private daemon's loopback, never execute it."""
+def image_pull(deployment=None):
+    """Use a loopback registry in the private namespace. Only the deployment test runs its image."""
     global core
     import gzip
     import hashlib
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from threading import Thread
-    assert private and docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
-    assert {name for _, name in socket.if_nameindex()} == {'lo'}
+    assert (engine_test if deployment else private) and docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
+    assert {name for _, name in socket.if_nameindex()} == ({'lo', 'docker0'} if deployment else {'lo'})
 
     def digest(content):
         return 'sha256:' + hashlib.sha256(content).hexdigest()
@@ -507,9 +509,12 @@ def image_pull():
         return dict(mediaType=media, digest=digest(content), size=len(content))
 
     media = 'application/vnd.docker.distribution.manifest.v2+json'
-    raw = bytes(10240)
+    raw = deployment['worker_layer']() if deployment else bytes(10240)
     layer = gzip.compress(raw, mtime=0)
-    config = json.dumps(dict(architecture='amd64', os='linux', config=dict(Labels={'fixture': 'rk-pull'}),
+    settings = dict(Labels={'fixture': 'rk-pull'})
+    if deployment:
+        settings['Entrypoint'] = ['/bin/sleep', '600']
+    config = json.dumps(dict(architecture='amd64', os='linux', config=settings,
                              rootfs=dict(type='layers', diff_ids=[digest(raw)]),
                              history=[dict(created_by='rk-fixture')])).encode()
     manifest = json.dumps(dict(schemaVersion=2, mediaType=media,
@@ -550,6 +555,23 @@ def image_pull():
         Thread(target=registry.serve_forever, daemon=True).start()
         path = 'docker/image-pulls/'
         repository = '127.0.0.1:' + str(registry.server_port) + '/demo'
+        if deployment:
+            missing_layer = False
+
+            def restart(offline=None):
+                global core
+                core.kill()
+                core.wait(timeout=10)
+                if offline:
+                    offline()
+                core = launch()
+                return core.pid
+
+            try:
+                deployment['verify'](api, docker, restart, data, repository, calls)
+            finally:
+                registry.shutdown()
+            return
         reference = repository + ':stable'
         target = dict(imageReference=reference)
         api('docker/images/pull', target, 404)
@@ -1634,6 +1656,14 @@ try:
             break
         assert helper_process.poll() is None, ('Helper', helper_process.returncode)
         time.sleep(.1)
+    if Path('/opt/deployment-alert-live.py').is_file():
+        import runpy
+        assert engine_test and not private and not plugin
+        env['EventAlerts__DatabasePath'] = 'data/event-alerts.db'
+        core = launch()
+        image_pull(runpy.run_path('/opt/deployment-alert-live.py'))
+        print('PASS private deployment alert recovery')
+        raise SystemExit(0)
     core = launch()
     assert purge_status() == 0
     if ledgers:

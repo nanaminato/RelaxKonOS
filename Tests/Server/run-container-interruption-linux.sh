@@ -8,7 +8,7 @@ nspawn=$(realpath -- "$2")
 case ${3:-} in
     --private-ledgers) engine_args=(--setenv=RK_PRIVATE_LEDGERS=1) ;;
     --private-engine) [[ -x /usr/bin/dockerd ]]; engine_args=(--capability=CAP_NET_ADMIN,CAP_SYS_PTRACE) ;;
-    --private-resources|--private-volumes|--private-builds|--private-storage)
+    --private-resources|--private-volumes|--private-builds|--private-storage|--private-deployment-alerts)
         [[ -x /usr/bin/dockerd ]]
         engine_args=(--capability=CAP_NET_ADMIN --setenv=RK_PRIVATE_RESOURCES=1) ;;
     '') [[ -S /run/docker.sock ]]; engine_args=(--bind=/run/docker.sock) ;;
@@ -27,6 +27,12 @@ for dir in server privileged-helper; do
     tar -C "$release/$dir" --exclude='./data' -cf - . | tar --warning=no-timestamp -C "$work/opt/$dir" -xf -
 done
 cp "$(dirname "$0")/container-interruption-live.py" "$work/opt/"
+if [[ ${3:-} == --private-deployment-alerts ]]; then
+    # Run only the fixture image in a disposable nested Engine. No host socket or client handoff.
+    [[ $# == 3 ]]
+    cp "$(dirname "$0")/deployment-alert-live.py" "$work/opt/"
+    engine_args=(--capability=CAP_NET_ADMIN,CAP_BPF)
+fi
 if [[ ${3:-} == --private-builds ]]; then
     # Nested runc must install its cgroup device filter for the fixed /bin/true
     # RUN fixture. No client handoff or host Engine socket is allowed in this mode.
@@ -59,7 +65,7 @@ openssl rand -hex 16 >"$work/etc/machine-id"
 cp /usr/lib/os-release "$work/etc/os-release"
 ln -s /run "$work/var/run"
 for dir in lib lib64 bin sbin; do ln -s "usr/$dir" "$work/$dir"; done
-if [[ ${3:-} == --private-engine ]]; then
+if [[ ${3:-} == --private-engine || ${3:-} == --private-deployment-alerts ]]; then
     mkdir -p "$work/etc/systemd/system"
     for target in sysinit basic sockets; do
         printf '[Unit]\nDescription=Private %s\nDefaultDependencies=no\n' "$target" >"$work/etc/systemd/system/$target.target"
@@ -87,6 +93,9 @@ TimeoutStartSec=30
 TimeoutStopSec=20
 ExecStart=/usr/bin/dockerd --host=fd:// --group=rkserver --data-root=/var/lib/rk-docker --storage-driver=vfs --bridge=none --iptables=false --ip6tables=false --ip-forward=false --ip-masq=false
 UNIT
+    if [[ $3 == --private-deployment-alerts ]]; then
+        sed -i 's/ --bridge=none / /' "$work/etc/systemd/system/docker.service"
+    fi
     cat >"$work/etc/systemd/system/rkengine.service" <<'UNIT'
 [Unit]
 DefaultDependencies=no
@@ -106,7 +115,11 @@ UNIT
         --directory="$work" --bind-ro=/usr --bind="$work/opt/local:/usr/local" "${engine_args[@]}" \
         --boot -- --unit=rkengine.service --show-status=no >"$workroot/boot.log" 2>&1 || { tail -6 "$workroot/boot.log"; exit 1; }
     tail -20 "$work/opt/verify.log"
-    grep -qx 'PASS private Docker engine lifecycle' "$work/opt/verify.log"
+    if [[ $3 == --private-deployment-alerts ]]; then
+        grep -qx 'PASS private deployment alert recovery' "$work/opt/verify.log"
+    else
+        grep -qx 'PASS private Docker engine lifecycle' "$work/opt/verify.log"
+    fi
     exit
 fi
 "$nspawn" --quiet --settings=no --as-pid2 --machine="rk-container-$RANDOM-$$" \

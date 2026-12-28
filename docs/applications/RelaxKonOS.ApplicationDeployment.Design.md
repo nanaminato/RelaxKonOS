@@ -86,7 +86,7 @@ Goal §2 把「单服务 Compose 项目」列入第一阶段范围，实施清�
 不做有界化，账本会随操作数无界增长。策略：
 
 - **修订**：每应用保留 `MaximumRevisionsPerApplication`（默认 20）个最新修订，但**当前版本永不淘汰**，保证回滚目标始终存在。
-- 单容器部署、回滚、保留数据后的重装以及受管 Compose 在进入 `Creating` 时，把目录中的修订 ID 和序号一并写入 `targetRevisionId` 与 `targetRevisionNumber`。后续阶段和终态保留该目标。受管 Compose 派发前必须核对同一修订。创建前的镜像拉取失败没有目标修订。操作目标只能证明当时选择的修订，当前激活状态仍须核对应用目录与容器。
+- 单容器部署、回滚、保留数据后的重装以及受管 Compose 在进入 `Creating` 时，把目录中的修订 ID 和序号一并写入 `targetRevisionId` 与 `targetRevisionNumber`。后续阶段和终态保留该目标。受管 Compose 派发前必须核对同一修订。创建前的镜像拉取失败没有目标修订。操作目标只能证明当时选择的修订，当前激活状态仍须核对应用目录与容器。见[331 版 Linux 系统版验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#deployment-alert-331)。
 - **操作**：保留最多 500 条**终态**操作，活动操作永不淘汰——因此裁剪不会丢掉启动核对仍需推理的工作。
 - **审计**：最多 2000 条，先按「操作是否仍存在」过滤再按时间裁剪，维持「审计必属于某操作」的不变式。
 - **构建上下文**：保留最近 20 份。
