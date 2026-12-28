@@ -86,9 +86,66 @@ for idx, instance in enumerate(ids):
                '-p', str(port), '-d', 'postgres', '-c', 'SHOW data_directory') == (
                    '/var/lib/relaxkonos/databases/' + instance.hex + '/data')
     check(f'product initialized and verified cluster {idx + 1}, operation {operation}')
+
+
+def sql(index, statement):
+    return run('runuser', '-u', 'postgres', '--', 'psql', '-XAtw', '-v', 'ON_ERROR_STOP=1',
+               '-h', '/run/postgresql/rk' + ids[index].hex, '-p', str(55432 + index),
+               '-d', 'postgres', '-c', statement)
+
+
+for idx in range(2):
+    sql(idx, f'CREATE TABLE rk_acceptance(id integer PRIMARY KEY); INSERT INTO rk_acceptance VALUES ({idx + 1})')
+stop()
+processes = start()
 policy = dict(action='ConfigureBackupSchedule', instanceId=str(ids[0]), expectedRevision=api(route_pg)['revision'],
               schedule=dict(enabled=True, intervalHours=24, keepLast=2, allowDowntime=True))
 receipts.append(execute('PostgreSqlBackupAutomation', 'DatabaseBackupAutomation', dict(confirmed=True, maintenance=policy)))
+# Grant the first due slot to the real offline runner. Leave the Helper and peer running.
+peer_unit = 'postgresql@16-rk' + ids[1].hex + '.service'
+peer_pid = run('systemctl', 'show', '-p', 'MainPID', '--value', peer_unit)
+assert int(peer_pid) > 1
+core, daemon = processes
+core.terminate()
+core.wait(timeout=15)
+assert daemon.poll() is None
+for expected in ['database.backup_verified', 'database.backup_not_due']:
+    proc = subprocess.run([server / 'RelaxKonOS.Server', 'postgresql-backup-once'], cwd=server, env=env,
+                          user=1101, group=1101, extra_groups=[], text=True, capture_output=True, timeout=110)
+    statuses = [line for line in proc.stdout.splitlines() if line.startswith('database.')]
+    if proc.returncode or statuses != [expected]:
+        state_on_disk = json.loads((control / 'state.json').read_bytes())
+        print('offline status', proc.returncode, statuses,
+              (state_on_disk.get('BackupSchedule') or {}).get('LastOutcome'),
+              (state_on_disk.get('Pending') or {}).get('Phase'))
+        raise AssertionError(expected)
+    assert run('systemctl', 'show', '-p', 'MainPID', '--value', peer_unit) == peer_pid
+    check('offline ' + expected + ', independent secondary PID unchanged')
+daemon.terminate()
+daemon.wait(timeout=15)
+processes = start()
+scheduled = api(route_pg)
+backup, = scheduled['backups']
+assert backup['automatic'] and backup['restoreVerified'] and scheduled['connectionVerified']
+assert scheduled['backupSchedule']['lastOutcome'] == 'database.backup_schedule_verified'
+assert scheduled['backupSchedule']['lastOperationId'] == backup['id']
+assert not api(route_pg + '?instance=' + str(ids[1])).get('backups')
+check('recovered one verified automatic backup after restart ' + backup['id'])
+read_value = 'SELECT id FROM rk_acceptance'
+assert sql(0, read_value) == '1' and sql(1, read_value) == '2'
+for idx in range(2):
+    sql(idx, 'UPDATE rk_acceptance SET id = id + 10')
+assert sql(0, read_value) == '11' and sql(1, read_value) == '12'
+restore = dict(action='Restore', instanceId=str(ids[0]), expectedRevision=scheduled['revision'], backupId=backup['id'])
+receipts.append(execute('PostgreSqlMaintenance', 'DatabaseMaintenance', dict(confirmed=True, maintenance=restore)))
+restored = api(route_pg)
+assert not restored['running'] and not restored.get('pendingOperationId')
+check('restored primary to stopped state using automatic backup, ' + receipts[-1])
+command = dict(action='Start', instanceId=str(ids[0]), port=55432, expectedRevision=restored['revision'])
+receipts.append(execute('PostgreSql', 'NativeServiceAction', dict(confirmed=True, command=command)))
+assert sql(0, read_value) == '1' and sql(1, read_value) == '12'
+assert run('systemctl', 'show', '-p', 'MainPID', '--value', peer_unit) == peer_pid
+check('primary row 1 -> 11 -> 1, secondary row 2 -> 12 unchanged by restore, same peer PID')
 run('pg_createcluster', '16', 'main', '--port', '5432', '--start-conf', 'manual')
 run('systemctl', 'start', 'postgresql@16-main.service')
 names = ['PostgreSQL 16 (rk' + i.hex + ')' for i in ids]
@@ -152,6 +209,7 @@ for receipt in receipts:
     assert api(receipt)['state'].lower() == 'succeeded'
 observe(['verified', 'verified'])
 assert pid_of(primary_unit) == primary_pid and pid_of(secondary_unit) == secondary_pid
+assert sql(0, read_value) == '1' and sql(1, read_value) == '12'
 check('Core and Helper restart, receipts reloaded, maintenance and backup evidence recovered')
 for idx in range(2):
     config_pg = Path('/etc/postgresql/16/rk' + ids[idx].hex + '/postgresql.conf')

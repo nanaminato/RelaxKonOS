@@ -78,3 +78,7 @@ db397-focused.txt -text whitespace=cr-at-eol
 db397-win-live.txt -text whitespace=cr-at-eol
 db397-win-remove.txt -text whitespace=cr-at-eol
 db397-win-clean.txt -text whitespace=cr-at-eol
+db398-live1.txt -text whitespace=cr-at-eol
+db398-live2.txt -text whitespace=cr-at-eol
+db398-clean.txt -text whitespace=cr-at-eol
+db398-base.txt -text whitespace=cr-at-eol

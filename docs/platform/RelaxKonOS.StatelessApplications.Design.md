@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | P1 公共边界 | `ObservationScope`、工作区控制权交接与旧控制端撤权、账号删除身份隔离、条件写入与修订冲突校验、桌面与 Android 跨端授权隔离 | 真实设备更换主机、撤权与重连的边界补验 |
 | P2 原生试点 | Git 工作树解析、Linux/Windows Nginx 原生配置图解析与限定字段（域名/回环端口/预授权主备 TLS 证书）条件写入与回滚、Linux/Windows SMB 原生共享观察、备注/只读/权限变更与移除 | Windows 新主进程复用旧 PID、Nginx 其他字段与外部监听、非空 SMB 归属清理与 Windows 共享移除 |
-| P3 其他原生资源 | Docker/Compose 受审变更与离线构建、Linux UFW 与 Windows 受限防火墙规则/默认策略跨端写入与断连恢复、Tailscale 原生读取与评审计划、Squid/FRPC 受限发布、PostgreSQL/MySQL 独立观察与授权目录 | Docker 联网构建与第三方卷插件、Windows 防火墙物理断网/全局策略与 UFW 启停、Tailscale 真实登录、数据库维护正向接管与 Windows 个人版联调 |
+| P3 其他原生资源 | Docker/Compose 受审变更与离线构建、Linux UFW 与 Windows 受限防火墙规则/默认策略跨端写入与断连恢复、Tailscale 原生读取与评审计划、Squid/FRPC 受限发布、PostgreSQL/MySQL 独立观察与授权目录、Linux 受管 PostgreSQL 双集群的维护权限交接 | Docker 联网构建与第三方卷插件、Windows 防火墙物理断网/全局策略与 UFW 启停、Tailscale 真实登录、MySQL 受管维护交接与 Windows 个人版联调 |
 | P4 持续任务与恢复 | 7 类持续任务单执行者交接、独立服务停服执行（证书续期、订阅刷新、入站代理到期、PostgreSQL 备份、Guardian 负载与脚本、Docker/事件监测补报）、书签/订阅/Guardian/部署定义加密导出恢复与跨宿主转交 | 整机断电恢复、完整身份与台账同步回退后的撤销核查、其余监测源停服覆盖、订阅外业务域的实体移动端恢复 |
 | P5 卸载 | Linux/Windows 四种安装模式的保留与清空卸载协调、`check-data-purge` 只读预检、SMB/挂载命名空间/SQLite/JSON 台账/模块状态防漂移保护、独立 Guardian 保留与重装交接、书签与代理档案/订阅独立销毁 | 其余业务数据项独立销毁界面与多维合并执行、Windows 个人版整机与失败重试复验 |
 
@@ -60,7 +60,7 @@ flowchart LR
 ### 2.1 服务端 `ObservationScope` 与统一观察契约
 
 - **`ObservationScope`**：仅由服务端内部创建，绑定 `HostId`、`ActorId`、`EffectiveUser`、`AuthorizationScope`、`SessionGeneration`、`ProviderId`；客户端不可覆盖身份、权限或任意扫描根。
-- **工作区当前授权**。具名的 Web Server、Docker、防火墙、Tailscale、隧道、数据库、SMB、代理、运行时、应用部署、Guardian 及事件告警策略通过 AddWorkspacePolicies 注册。Guardian 的日志订阅及更新使用工作区读取权，定义导出与恢复均使用管理权。读取要求活动会话、账号安全版本、工作区归属与设备身份一致。管理动作另核对控制端令牌、当前控制设备、签发对应的登录时刻和租约有效期。接管后旧设备仍可在会话内读取已授权的投影，不能凭旧角色管理。Tailscale 对端明细还要核对当前控制权及提权。会话注销或 Core 重启后，具名策略拒绝旧会话。单独使用认证或文件能力的入口遵循各自契约。
+- **工作区当前授权**。具名的 Web Server、Docker、防火墙、Tailscale、隧道、数据库、SMB、代理、运行时、应用部署、Guardian 及事件告警策略通过 AddWorkspacePolicies 注册。统一安装的变更和取消要求当前控制权，交接后发起人可在有效工作区会话中查询本人回执。Guardian 的日志订阅及更新使用工作区读取权，定义导出与恢复均使用管理权。读取要求活动会话、账号安全版本、工作区归属与设备身份一致。管理动作另核对控制端令牌、当前控制设备、签发对应的登录时刻和租约有效期。接管后旧设备仍可在会话内读取已授权的投影，不能凭旧角色管理。Tailscale 对端明细还要核对当前控制权及提权。会话注销或 Core 重启后，具名策略拒绝旧会话。单独使用认证或文件能力的入口遵循各自契约。
 - **统一返回模型**：
   - `Observation<TItem>`：包含 `Outcome`（`Complete` / `Partial` / `Unavailable` / `Unsupported`）、`Items`、`Sources`、`ObservedAtUtc`。
   - `ObservedResource<T>`：包含 `ProviderId`、`ResourceKey`、`Origin`、`Revision`、`Value`、`Actions`。
@@ -291,7 +291,7 @@ Linux 系统版 SSH 预览分别列出证书续期、PostgreSQL 备份和订阅�
 - **Tunnels (FRPC)**：Windows SCM/ACL 真实服务安装（含安全软件拦截处置）、非回环后端、Helper 交换中断电恢复与客户端实机操作。
 - **Tailscale**：真实设备登录与浏览器授权交接、旧写路由收口。
 - **Databases & ProxyServer & 持续任务**：
-  - 数据库：受管实例自动接管、Windows 个人版联调、平板维护操作与物理断电恢复。
+  - 数据库：已有归属丢失后的核验与恢复、MySQL 受管维护交接、Windows 个人版联调、平板维护操作与物理断电恢复。
   - 持续任务与恢复：独立物理机恢复、完整安装身份/密钥/授权头与台账同步回退后的外部撤销证据、未报告启动的运行与已脱离后代进程、Windows 整机断电、Docker 清单与引擎信息以外请求的独立卡死、其余监测源的停服覆盖，以及订阅以外业务域的实体移动端生产身份恢复。
 - **五维卸载与业务数据销毁**：
   - 其余业务数据项的独立销毁界面/端点与平台引擎多维合并执行、生产授权存储与跨进程断点续跑。

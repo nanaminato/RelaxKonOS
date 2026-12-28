@@ -1,0 +1,21 @@
+Transferred
+/var/tmp/rk-db-noble-396b0a01f525c20a/server.zip: OK
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS seeded installed PostgreSQL package record 16.16-0ubuntu0.24.04.1, no managed instances
+PASS product initialized and verified cluster 1, operation installations/a14b67b2-8f5c-4c50-a05f-f5c892d16891
+PASS product initialized and verified cluster 2, operation installations/9806de0f-36ff-4b1b-8f5e-6c8d019c38c6
+PASS offline database.backup_verified, independent secondary PID unchanged
+PASS offline database.backup_not_due, independent secondary PID unchanged
+PASS recovered one verified automatic backup after restart 4783246f-32f3-4109-b6da-974a8bd94dd9
+PASS restored primary to stopped state using automatic backup, installations/912f8838-9072-440c-a1f3-91105be95e5e
+PASS primary row 1 -> 11 -> 1, secondary row 2 -> 12 unchanged by restore, same peer PID
+PASS two verified managed instances, scheduled primary only, external main denied
+PASS previous controller read own receipt and native rows, six writes denied after handoff
+PASS successor Stop on secondary only, primary stayed active, installations/28662e90-d5c6-49c6-a3d3-016a82973eae
+PASS successor Start on secondary only, primary stayed active, installations/01c50c83-b15e-4519-89a4-e6c09965c72c
+PASS Core and Helper restart, receipts reloaded, maintenance and backup evidence recovered
+PASS configuration drift removed eligibility only for the affected instance, restored on exact recovery
+PASS busy Helper ledger retained three native rows without maintenance or schedule, fresh read recovered
+PASS systemd database acceptance
+PASS: existing service PIDs unchanged
+Status 0 PAM checks 0
