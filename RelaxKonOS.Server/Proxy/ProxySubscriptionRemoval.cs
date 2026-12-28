@@ -68,6 +68,21 @@ public sealed partial class ProxyRecordRemoval(IHostEnvironment environment, IOp
     internal async Task<SubscriptionRemovalReceipt?> ApplyAsync(Guid id, string scope, Guid actor,
         SubscriptionRemovalRequest request, Func<bool> authorized, CancellationToken ct)
     {
+        var selection = VerifySubscription(id, scope, request);
+        if (selection == null) return null;
+        return await operations.WithIdlePublicationAsync<SubscriptionRemovalReceipt>(() =>
+        {
+            using var db = Open(true);
+            using var tx = db.BeginTransaction(deferred: false);
+            var receipt = RemoveSubscription(tx, selection, actor, authorized, ct);
+            if (receipt == null) return null;
+            tx.Commit();
+            return receipt;
+        }, ct);
+    }
+
+    internal static ProxyRemovalSelection? VerifySubscription(Guid id, string scope, SubscriptionRemovalRequest request)
+    {
         if (request is not { Review: { Proof.Length: > 0 and <= 2048 } review } ||
             request.ConfirmedSubscriptionId != id || review.SubscriptionId != id ||
             review.ExpiresAt <= DateTimeOffset.UtcNow) return null;
@@ -78,54 +93,54 @@ public sealed partial class ProxyRecordRemoval(IHostEnvironment environment, IOp
         }
         catch (Exception e) when (e is CryptographicException or JsonException or FormatException) { return null; }
         if (approval == null || approval.Review != (review with { Proof = "" })) return null;
+        return new(review.PlanId, RecordRemovalDriver.Subscription.Target, id, approval.Revision, review.ExpiresAt);
+    }
 
-        return await operations.WithIdlePublicationAsync<SubscriptionRemovalReceipt>(() =>
+    internal static SubscriptionRemovalReceipt? RemoveSubscription(SqliteTransaction tx, ProxyRemovalSelection selection,
+        Guid actor, Func<bool> authorized, CancellationToken ct)
+    {
+        var id = selection.RecordId;
+        if (actor == Guid.Empty || selection.DataId != RecordRemovalDriver.Subscription.Target ||
+            !RelaxKonOS.Protocol.Browser.BrowserApiRoutes.IsRemovalPlanId(selection.PlanId) ||
+            Inspect(tx, id) is not { } current) return null;
+        var receipt = new SubscriptionRemovalReceipt(selection.PlanId, id, current.ProfileId, current.Missing, DateTimeOffset.UtcNow);
+        int Delete()
         {
-            using var db = Open(true);
-            using var tx = db.BeginTransaction(deferred: false);
-            if (Inspect(tx, id) is not { } current || current.ProfileId != review.ProfileId ||
-                current.Missing != review.ProfileMissing) return null;
+            using var remove = tx.Connection!.CreateCommand();
+            remove.Transaction = tx;
+            remove.CommandText = "DELETE FROM proxy_subscriptions WHERE subscription_id=$id";
+            remove.Parameters.AddWithValue("$id", id.ToString("D"));
+            return remove.ExecuteNonQuery();
+        }
+        if (!RecordRemovalDriver.Execute(selection.PlanId, selection.ExpiresAt, selection.Revision, current.Revision,
+            1, Delete, authorized, ct, RecordRemovalDriver.Subscription)) return null;
 
-            var receipt = new SubscriptionRemovalReceipt(review.PlanId, id, current.ProfileId, current.Missing, DateTimeOffset.UtcNow);
-            int Delete()
-            {
-                using var remove = db.CreateCommand();
-                remove.Transaction = tx;
-                remove.CommandText = "DELETE FROM proxy_subscriptions WHERE subscription_id=$id";
-                remove.Parameters.AddWithValue("$id", id.ToString("D"));
-                return remove.ExecuteNonQuery();
-            }
-            if (!RecordRemovalDriver.Execute(review.PlanId, review.ExpiresAt, approval.Revision, current.Revision,
-                1, Delete, authorized, ct, RecordRemovalDriver.Subscription)) return null;
-
-            // Same atomic commit as the row deletion. The operation ID can be
-            // queried after a lost response or a restart without replaying it.
-            using var save = db.CreateCommand();
-            save.Transaction = tx;
-            save.CommandText = """
-                CREATE TABLE IF NOT EXISTS proxy_subscription_removal_receipts (
-                    plan_id TEXT PRIMARY KEY NOT NULL, subscription_id TEXT NOT NULL UNIQUE,
-                    profile_id TEXT NOT NULL, profile_missing INTEGER NOT NULL CHECK(profile_missing IN (0,1)),
-                    actor_id TEXT NOT NULL, removed_at TEXT NOT NULL) STRICT;
-                """;
-            save.ExecuteNonQuery();
-            save.CommandText = """
-                INSERT INTO proxy_subscription_removal_receipts
-                    (plan_id,subscription_id,profile_id,profile_missing,actor_id,removed_at)
-                VALUES ($plan,$id,$profile,$missing,$actor,$now)
-                """;
-            save.Parameters.AddWithValue("$plan", receipt.PlanId);
-            save.Parameters.AddWithValue("$id", receipt.SubscriptionId.ToString("D"));
-            save.Parameters.AddWithValue("$profile", receipt.ProfileId.ToString("D"));
-            save.Parameters.AddWithValue("$missing", receipt.ProfileMissing);
-            save.Parameters.AddWithValue("$actor", actor.ToString("D"));
-            save.Parameters.AddWithValue("$now", receipt.RemovedAt.ToString("O"));
-            if (save.ExecuteNonQuery() != 1 || !authorized() || review.ExpiresAt <= DateTimeOffset.UtcNow ||
-                SubscriptionSchedule.Read().Contains(id)) return null;
-            ct.ThrowIfCancellationRequested();
-            tx.Commit();
-            return receipt;
-        }, ct);
+        // Same atomic commit as the row deletion. The operation ID can be
+        // queried after a lost response or a restart without replaying it.
+        using var save = tx.Connection!.CreateCommand();
+        save.Transaction = tx;
+        save.CommandText = """
+            CREATE TABLE IF NOT EXISTS proxy_subscription_removal_receipts (
+                plan_id TEXT PRIMARY KEY NOT NULL, subscription_id TEXT NOT NULL UNIQUE,
+                profile_id TEXT NOT NULL, profile_missing INTEGER NOT NULL CHECK(profile_missing IN (0,1)),
+                actor_id TEXT NOT NULL, removed_at TEXT NOT NULL) STRICT;
+            """;
+        save.ExecuteNonQuery();
+        save.CommandText = """
+            INSERT INTO proxy_subscription_removal_receipts
+                (plan_id,subscription_id,profile_id,profile_missing,actor_id,removed_at)
+            VALUES ($plan,$id,$profile,$missing,$actor,$now)
+            """;
+        save.Parameters.AddWithValue("$plan", receipt.PlanId);
+        save.Parameters.AddWithValue("$id", receipt.SubscriptionId.ToString("D"));
+        save.Parameters.AddWithValue("$profile", receipt.ProfileId.ToString("D"));
+        save.Parameters.AddWithValue("$missing", receipt.ProfileMissing);
+        save.Parameters.AddWithValue("$actor", actor.ToString("D"));
+        save.Parameters.AddWithValue("$now", receipt.RemovedAt.ToString("O"));
+        if (save.ExecuteNonQuery() != 1 || !authorized() || selection.ExpiresAt <= DateTimeOffset.UtcNow ||
+            SubscriptionSchedule.Read().Contains(id)) return null;
+        ct.ThrowIfCancellationRequested();
+        return receipt;
     }
 
     internal SubscriptionRemovalReceipt? Find(string planId)

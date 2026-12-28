@@ -316,6 +316,34 @@ internal static class SubscriptionRecoveryChecks
                     $"UPDATE proxy_subscription_removal_receipts SET subscription_id={old} WHERE subscription_id={receiptKey}") == 1,
                     "restore receipt fixture");
             }
+            void AssertOuterRollback(ProxyRemovalSelection selection)
+            {
+                using var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(root.FullName, "fresh", "subscriptions.db")}");
+                db.Open();
+                using var tx = db.BeginTransaction(deferred: false);
+                var actor = Guid.NewGuid();
+                Check(ProxyRecordRemoval.Matches(tx, selection) &&
+                    !ProxyRecordRemoval.Matches(tx, selection with { RecordId = Guid.NewGuid() }) &&
+                    !ProxyRecordRemoval.Matches(tx, selection with { DataId = "browser.bookmarks" }) &&
+                    !ProxyRecordRemoval.Matches(tx, selection with { ExpiresAt = DateTimeOffset.MinValue }),
+                    "approval target, revision or time binding");
+                bool Remove(ProxyRemovalSelection value) => value.DataId == "proxy.profiles"
+                    ? ProxyRecordRemoval.RemoveProfile(tx, value, actor, () => true, default) != null
+                    : ProxyRecordRemoval.RemoveSubscription(tx, value, actor, () => true, default) != null;
+                Check(!Remove(selection with { Revision = new string('0', 64) }) && Remove(selection) &&
+                    !ProxyRecordRemoval.Matches(tx, selection), "removal transaction must recheck the row");
+                tx.Rollback();
+                using var after = db.BeginTransaction(deferred: true);
+                Check(ProxyRecordRemoval.Matches(after, selection), "uncommitted removal survived rollback");
+            }
+            using (var scope = fresh.Services.CreateScope())
+            {
+                var records = scope.ServiceProvider.GetRequiredService<ProxyRecordRemoval>();
+                var approved = (await records.ReviewAsync(item.Id, "direct", default))!;
+                var selected = ProxyRecordRemoval.VerifySubscription(item.Id, "direct", new(approved, item.Id))!;
+                AssertOuterRollback(selected);
+                Check(records.Find(selected.PlanId) == null, "subscription receipt survived outer rollback");
+            }
             var outcomes = await Task.WhenAll(Apply(plan), Apply(plan));
             Check(outcomes.Order().SequenceEqual([HttpStatusCode.OK, HttpStatusCode.Conflict]), "duplicate execution");
             var receipt = await client.GetFromJsonAsync<SubscriptionRemovalReceipt>($"{ProxyApiRoutes.SubscriptionRemovalReceipts}/{plan.PlanId}");
@@ -357,6 +385,10 @@ internal static class SubscriptionRecoveryChecks
             {
                 var records = scope.ServiceProvider.GetRequiredService<ProxyRecordRemoval>();
                 var approved = (await records.ReviewProfileAsync(item.ProfileId, "direct", default))!;
+                var selected = ProxyRecordRemoval.VerifyProfile(item.ProfileId, "direct", new(approved, item.ProfileId))!;
+                AssertOuterRollback(selected);
+                Check(records.FindProfile(selected.PlanId) == null, "profile receipt survived outer rollback");
+                Console.WriteLine("PASS profile and subscription selections rechecked, row and receipt rolled back together.");
                 var calls = 0;
                 var aborted = await records.ApplyProfileAsync(item.ProfileId, "direct", Guid.NewGuid(),
                     new(approved, item.ProfileId), () => ++calls == 1, default);

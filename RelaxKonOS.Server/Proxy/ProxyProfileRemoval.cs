@@ -54,6 +54,21 @@ public sealed partial class ProxyRecordRemoval
     internal async Task<ProfileRemovalReceipt?> ApplyProfileAsync(Guid id, string scope, Guid actor,
         ProfileRemovalRequest request, Func<bool> authorized, CancellationToken ct)
     {
+        var selection = VerifyProfile(id, scope, request);
+        if (selection == null) return null;
+        return await operations.WithIdlePublicationAsync<ProfileRemovalReceipt>(() =>
+        {
+            using var db = Open(true);
+            using var tx = db.BeginTransaction(deferred: false);
+            var receipt = RemoveProfile(tx, selection, actor, authorized, ct);
+            if (receipt == null) return null;
+            tx.Commit();
+            return receipt;
+        }, ct);
+    }
+
+    internal static ProxyRemovalSelection? VerifyProfile(Guid id, string scope, ProfileRemovalRequest request)
+    {
         if (request is not { Review: { Proof.Length: > 0 and <= 4096 } review } ||
             request.ConfirmedProfileId != id || review.ProfileId != id ||
             review.ExpiresAt <= DateTimeOffset.UtcNow) return null;
@@ -64,49 +79,49 @@ public sealed partial class ProxyRecordRemoval
         }
         catch (Exception e) when (e is CryptographicException or JsonException or FormatException) { return null; }
         if (approval == null || approval.Review != (review with { Proof = "" })) return null;
+        return new(review.PlanId, RecordRemovalDriver.Profile.Target, id, approval.Digest, review.ExpiresAt);
+    }
 
-        return await operations.WithIdlePublicationAsync<ProfileRemovalReceipt>(() =>
+    internal static ProfileRemovalReceipt? RemoveProfile(SqliteTransaction tx, ProxyRemovalSelection selection,
+        Guid actor, Func<bool> authorized, CancellationToken ct)
+    {
+        var id = selection.RecordId;
+        if (actor == Guid.Empty || selection.DataId != RecordRemovalDriver.Profile.Target ||
+            !RelaxKonOS.Protocol.Browser.BrowserApiRoutes.IsRemovalPlanId(selection.PlanId) ||
+            InspectProfile(tx, id) is not { } current) return null;
+        var receipt = new ProfileRemovalReceipt(selection.PlanId, id, current.Revision, DateTimeOffset.UtcNow);
+        int Delete()
         {
-            using var db = Open(true);
-            using var tx = db.BeginTransaction(deferred: false);
-            if (InspectProfile(tx, id) is not { } current || current.Name != review.Name ||
-                current.Revision != review.Revision) return null;
+            using var remove = tx.Connection!.CreateCommand();
+            remove.Transaction = tx;
+            remove.CommandText = "DELETE FROM proxy_profiles WHERE profile_id=$id";
+            remove.Parameters.AddWithValue("$id", id.ToString("D"));
+            return remove.ExecuteNonQuery();
+        }
+        if (!RecordRemovalDriver.Execute(selection.PlanId, selection.ExpiresAt, selection.Revision, current.Digest,
+            1, Delete, authorized, ct, RecordRemovalDriver.Profile)) return null;
 
-            var receipt = new ProfileRemovalReceipt(review.PlanId, id, review.Revision, DateTimeOffset.UtcNow);
-            int Delete()
-            {
-                using var remove = db.CreateCommand();
-                remove.Transaction = tx;
-                remove.CommandText = "DELETE FROM proxy_profiles WHERE profile_id=$id";
-                remove.Parameters.AddWithValue("$id", id.ToString("D"));
-                return remove.ExecuteNonQuery();
-            }
-            if (!RecordRemovalDriver.Execute(review.PlanId, review.ExpiresAt, approval.Digest, current.Digest,
-                1, Delete, authorized, ct, RecordRemovalDriver.Profile)) return null;
-
-            using var save = db.CreateCommand();
-            save.Transaction = tx;
-            save.CommandText = """
-                CREATE TABLE IF NOT EXISTS proxy_profile_removal_receipts (
-                    plan_id TEXT PRIMARY KEY NOT NULL, profile_id TEXT NOT NULL UNIQUE,
-                    revision INTEGER NOT NULL CHECK(revision>0), actor_id TEXT NOT NULL,
-                    removed_at TEXT NOT NULL) STRICT;
-                """;
-            save.ExecuteNonQuery();
-            save.CommandText = """
-                INSERT INTO proxy_profile_removal_receipts (plan_id,profile_id,revision,actor_id,removed_at)
-                VALUES ($plan,$profile,$revision,$actor,$now)
-                """;
-            save.Parameters.AddWithValue("$plan", receipt.PlanId);
-            save.Parameters.AddWithValue("$profile", receipt.ProfileId.ToString("D"));
-            save.Parameters.AddWithValue("$revision", receipt.Revision);
-            save.Parameters.AddWithValue("$actor", actor.ToString("D"));
-            save.Parameters.AddWithValue("$now", receipt.RemovedAt.ToString("O"));
-            if (save.ExecuteNonQuery() != 1 || !authorized() || review.ExpiresAt <= DateTimeOffset.UtcNow) return null;
-            ct.ThrowIfCancellationRequested();
-            tx.Commit();
-            return receipt;
-        }, ct);
+        using var save = tx.Connection!.CreateCommand();
+        save.Transaction = tx;
+        save.CommandText = """
+            CREATE TABLE IF NOT EXISTS proxy_profile_removal_receipts (
+                plan_id TEXT PRIMARY KEY NOT NULL, profile_id TEXT NOT NULL UNIQUE,
+                revision INTEGER NOT NULL CHECK(revision>0), actor_id TEXT NOT NULL,
+                removed_at TEXT NOT NULL) STRICT;
+            """;
+        save.ExecuteNonQuery();
+        save.CommandText = """
+            INSERT INTO proxy_profile_removal_receipts (plan_id,profile_id,revision,actor_id,removed_at)
+            VALUES ($plan,$profile,$revision,$actor,$now)
+            """;
+        save.Parameters.AddWithValue("$plan", receipt.PlanId);
+        save.Parameters.AddWithValue("$profile", receipt.ProfileId.ToString("D"));
+        save.Parameters.AddWithValue("$revision", receipt.Revision);
+        save.Parameters.AddWithValue("$actor", actor.ToString("D"));
+        save.Parameters.AddWithValue("$now", receipt.RemovedAt.ToString("O"));
+        if (save.ExecuteNonQuery() != 1 || !authorized() || selection.ExpiresAt <= DateTimeOffset.UtcNow) return null;
+        ct.ThrowIfCancellationRequested();
+        return receipt;
     }
 
     internal ProfileRemovalReceipt? FindProfile(string planId)
