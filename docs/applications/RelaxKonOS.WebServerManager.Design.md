@@ -64,7 +64,13 @@ http {
 
 评审时要求每个批准的端口对三个 Host 的 `/relaxkonos-probe` 均返回 HTTP 200 和预期摘要。评审绑定工作进程代次和授权文件。提交时重新核对后写入。Helper 从私有前缀使用固定摘要的程序和已核实的主进程号发送重载信号。只有旧工作进程退出、同一主进程产生唯一新工作进程、监听归属和所有路由响应均通过复核才登记 `Verified`。重载已确认但流量不符时，在候选文件仍匹配的情况下恢复原字节，再重载并验证原路由。恢复成功时返回 `Restored`，其中 `probePassed` 表示候选配置的探测结果。候选响应不符时该值为 false。
 
-重载结果不明时保留未决记录。上面的本机核查命令还会验证与当前磁盘配置对应的端口和响应，回执只记录当前验证结果。原主进程丢失或授权发生变化会阻止核查。[311 版在线实测](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-live-311)覆盖域名、端口、进程换代和中断核查。[312 版](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-rollback-312)验证了候选响应错误时回滚及原路由恢复。[第 313 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-live-purge-313)在在线变更未结案时清空并重装平台，独立进程与路由在清空和重装后均保持不变。此路径未覆盖 TLS、外部监听、受管实例或多工作进程。
+重载结果不明时保留未决记录。上面的本机核查命令还会验证与当前磁盘配置对应的端口和响应，回执只记录当前验证结果。
+
+原主进程退出后，普通核查仍会拒绝。管理员先用原启动参数独立恢复 Nginx，确认新主进程及预期文件内容，再于提升权限的本机终端运行 `RelaxKonOS.PrivilegedHelper.exe --nginx-reconcile <操作号> candidate --new-master <新主进程号>`。如已人工恢复原配置且流量一致，选择 `original`。该选项仅用于核对当前状态，不能重新执行变更。核查要求旧 PID 已不存在，新主进程启动晚于待核查快照，程序身份、参数、配置身份、ACL、两份授权和内容摘要均吻合。PID 已复用、主进程身份不明或响应不一致时保留现场。核查前后复核主进程和工作进程，不发送重载信号。
+
+314 版在加密的待核查快照中记录原独立主进程号。升级前须用原版本处理完 Windows 原生站点的所有未决操作。当前版本不解析旧快照。
+
+[311 版在线实测](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-live-311)覆盖域名、端口、进程换代和中断核查。[312 版](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-rollback-312)验证了候选响应错误时回滚及原路由恢复。[第 313 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-live-purge-313)在在线变更未结案时清空并重装平台，独立进程与路由在清空和重装后均保持不变。[314 版](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-master-314)实测原主进程退出后，管理员按新主进程号核对候选。已有最终回执时，相同操作号与结论只返回历史结果，不能用于证明当前进程状态。此路径未覆盖 TLS、外部监听、受管实例或多工作进程。
 
 [平台清空重装复验](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#nginx-retention-302)确认外部日志和配置随主机保留。重装不会解除未决写入的阻塞。新平台身份不能读取原操作的回执，须由本机管理员用新安装的 Helper 核对现有配置，再重新发现站点并提交新评审。
 

@@ -230,7 +230,7 @@ http {
             $headers.Clear()
         }
     }
-    function Test-InterruptedEdit([ValidateSet('original','candidate')][string]$Decision) {
+    function Test-InterruptedEdit([ValidateSet('original','candidate')][string]$Decision, [switch]$ReplaceMaster) {
         $service = 'RelaxKonOSPrivilegedHelper'
         if ($record.installRoot -ine "$env:ProgramFiles\RelaxKonOS" -or $record.version -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$') {
             throw 'Expected a standard system installation.'
@@ -287,6 +287,42 @@ http {
             Test-PendingReinstall $id $helperPath
             return
         }
+        $extra = @()
+        if ($ReplaceMaster) {
+            if (!$Online -or $Decision -ne 'candidate') { throw 'Expected online candidate.' }
+            $old = $running.Id
+            & $helperPath --nginx-reconcile $id $Decision --new-master $old
+            if ($LASTEXITCODE -ne 78 -or !(Test-Path "$recovery\pending")) { throw 'Original process accepted as replacement.' }
+            if ($running.Path -ne $exe -or [int](Get-Content -LiteralPath $pidFile) -ne $old) { throw 'Unexpected master.' }
+            & $exe @arguments -s quit
+            if ($LASTEXITCODE -or !$running.WaitForExit(15000)) { throw 'Master did not quit.' }
+            $running.Dispose()
+            $replacement = Start-Process -FilePath $exe -ArgumentList $arguments -WorkingDirectory $homePath -WindowStyle Hidden -PassThru
+            # The owning scope must clean up this process even when a later assertion fails.
+            Set-Variable -Scope 1 -Name running -Value $replacement
+            for ($index = 0; $index -lt 60; $index++) {
+                try { Assert-LiveRoutes $rules.Second $rules.Port; break }
+                catch { if ($replacement.HasExited -or $index -eq 59) { throw }; Start-Sleep -Milliseconds 125 }
+            }
+            if ($old -eq $replacement.Id) { throw 'PID reused.' }
+            $inventory = Invoke-FixtureRequest "$native/discover" @{}
+            $freshRef = $inventory.items[0].instanceRef
+            if (!$freshRef -or $freshRef -ceq $Instance -or $inventory.summary.outcome -ne 'complete' -or
+                $inventory.items.Count -ne 1) { throw 'Expected fresh master reference.' }
+            Invoke-FixtureRequest $endpoint $null 404
+            & $helperPath --nginx-reconcile $id $Decision
+            if ($LASTEXITCODE -ne 78) { throw 'Implicit replacement accepted.' }
+            & $helperPath --nginx-reconcile $id $Decision --new-master (Get-DirectWorker)
+            if ($LASTEXITCODE -ne 78) { throw 'Worker accepted as replacement.' }
+            $extra = @('--new-master', $replacement.Id)
+            $savedPolicy = [IO.File]::ReadAllBytes($reloadPolicy)
+            try {
+                [IO.File]::AppendAllText($reloadPolicy, " ")
+                & $helperPath --nginx-reconcile $id $Decision @extra
+                if ($LASTEXITCODE -ne 78 -or !(Test-Path "$recovery\pending")) { throw 'Changed consent accepted.' }
+            } finally { [IO.File]::WriteAllBytes($reloadPolicy, $savedPolicy) }
+            Write-Output "PASS pending $id master=$old->$($replacement.Id), old reference, implicit restart, worker and changed consent rejected"
+        }
         $wrong = 'original'
         $expected = $renamed
         if ($Decision -eq 'original') {
@@ -294,7 +330,7 @@ http {
             $wrong = 'candidate'
             $expected = $original
         }
-        & $helperPath --nginx-reconcile $id $wrong
+        & $helperPath --nginx-reconcile $id $wrong @extra
         if ($LASTEXITCODE -ne 78 -or !(Test-Path "$recovery\pending")) { throw 'Mismatched decision allowed.' }
         if ($Online) {
             $worker = Get-DirectWorker
@@ -302,13 +338,13 @@ http {
             $probe = "$homePath\site\relaxkonos-probe"
             try {
                 [IO.File]::WriteAllText($probe,'unexpected')
-                & $helperPath --nginx-reconcile $id $Decision
+                & $helperPath --nginx-reconcile $id $Decision @extra
                 if ($LASTEXITCODE -ne 78 -or !(Test-Path "$recovery\pending")) { throw 'Live mismatch allowed.' }
             } finally { [IO.File]::WriteAllText($probe,'site') }
             Write-Output "PASS live response mismatch blocked local confirmation of $id"
         }
         foreach ($pass in 1,2) {
-            & $helperPath --nginx-reconcile $id $Decision
+            & $helperPath --nginx-reconcile $id $Decision @extra
             if ($LASTEXITCODE -or (Test-Path "$recovery\pending")) { throw 'Local verification failed.' }
         }
         $final = Invoke-FixtureRequest $uri
@@ -323,6 +359,10 @@ http {
         }
         if ($Online) {
             Assert-LiveRoutes $rules.Second $rules.Port
+            if ($ReplaceMaster) {
+                Set-Variable -Scope 1 -Name Instance -Value $freshRef
+                Set-Variable -Scope 1 -Name endpoint -Value "$native/$freshRef/sites"
+            }
             Write-Output "PASS online $($final.outcome) $id, worker=$worker unchanged, CLI and API replay, live proof without reload claim"
         } else {
             Write-Output "PASS Windows $($final.outcome) $id, mismatch denied, idempotent CLI and API replay, unchanged ACL and stopped service"
@@ -415,6 +455,8 @@ http {
                 Test-LiveRollback
                 Test-InterruptedEdit candidate
                 if ($PurgeWithLiveNginx) { return }
+                Confirm-LiveEdit (New-Review $rules.First) $original $rules.First $rules.Port
+                Test-InterruptedEdit candidate -ReplaceMaster
                 Confirm-LiveEdit (New-Review $rules.First) $original $rules.First $rules.Port
             }
             Confirm-LiveEdit (New-Review $rules.Second) $renamed $rules.Second $rules.Port

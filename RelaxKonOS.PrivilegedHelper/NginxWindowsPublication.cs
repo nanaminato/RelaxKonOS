@@ -12,7 +12,8 @@ namespace RelaxKonOS.PrivilegedHelper;
 internal static partial class NginxWindowsPublication
 {
     private const string Marker = "pending";
-    private sealed record Pending(string Actor, string RequestHash, string GrantStamp, NginxRecoveryImage Snapshot);
+    private sealed record Pending(string Actor, string RequestHash, string GrantStamp, NginxRecoveryImage Snapshot,
+        uint? IndependentMaster);
     private sealed record Final(string Actor, string RequestHash, SiteChangeResult Result);
     private static string Receipt(Guid id) => id.ToString("N") + ".receipt";
 
@@ -34,16 +35,22 @@ internal static partial class NginxWindowsPublication
     }
 
     private static async Task<Grant> CurrentAsync(WindowsManagedRuntimePolicy runtimes, Pending active,
-        bool original, CancellationToken ct)
+        bool original, CancellationToken ct, uint? replacement = null)
     {
         var snapshot = active.Snapshot;
         var issues = new HashSet<string>();
         var candidates = await NginxNativeInventory.WindowsCandidatesAsync(runtimes, issues, ct);
-        if (issues.Count != 0 || candidates.Count != 1 ||
-            candidates[0].Instance.Stamp != snapshot.Graph.InstanceStamp) throw new IOException();
+        if (issues.Count != 0 || candidates.Count != 1) throw new IOException();
         var (instance, configs) = candidates[0];
+        if (replacement is { } pid)
+            VerifyReplacement(active, candidates[0], pid);
+        else if (instance.Stamp != snapshot.Graph.InstanceStamp ||
+                 candidates[0].IndependentMaster != active.IndependentMaster) throw new IOException();
+
+        // Compare the document graph with its original revision salt. The current launch
+        // is independently verified above and never used to issue a replacement review.
         var graph = await new NginxConfigurationReader(configs, TimeProvider.System)
-            .ReadGraphAsync(instance.Stamp, instance.Entry, ct);
+            .ReadGraphAsync(snapshot.Graph.InstanceStamp, instance.Entry, ct);
         var grant = await AuthorizeAsync(candidates[0], graph, runtimes, ct);
         if (grant.Stamp != active.GrantStamp || snapshot.Path != instance.Entry ||
             snapshot.Proof.Running != (grant.Master != null) ||
@@ -99,7 +106,7 @@ internal static partial class NginxWindowsPublication
             return Finish(Outcome(Conflict));
         var snapshot = new NginxRecoveryImage(id, NativeSiteProof.From(plan.Change), plan.Change.Patch.Origin.Path,
             plan.Grant.Original, plan.Change.Graph, DateTimeOffset.UtcNow);
-        var pending = new Pending(command.Actor, hash, plan.Grant.Stamp, snapshot);
+        var pending = new Pending(command.Actor, hash, plan.Grant.Stamp, snapshot, plan.Grant.Master);
         journal.Create(Marker, pending);
         if (journal.Read<Pending>(Marker) is not { } saved ||
             !JsonSerializer.SerializeToUtf8Bytes(pending).AsSpan().SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(saved)))

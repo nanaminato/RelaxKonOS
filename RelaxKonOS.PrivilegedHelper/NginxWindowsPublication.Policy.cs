@@ -55,7 +55,14 @@ internal static partial class NginxWindowsPublication
             throw new UnauthorizedAccessException();
         var stamp = Hash(JsonSerializer.SerializeToUtf8Bytes(new
         {
-            instance.Stamp, policyFile.PathStamp, Policy = Hash(policyFile.Bytes.Span),
+            // Live process identity is separately bound by the snapshot and preview.
+            // Retain the verified executable identity, arguments and prefix across restarts.
+            Stamp = online ? Hash(JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                Environment.MachineName, definition.Origin, definition.Executable, definition.Arguments,
+                instance.Prefix, instance.Entry
+            })) : instance.Stamp,
+            policyFile.PathStamp, Policy = Hash(policyFile.Bytes.Span),
             original.Identity, original.Security, Target = original.PathStamp
         }));
         NginxStaticSitePolicy.Probes? probes = null;
