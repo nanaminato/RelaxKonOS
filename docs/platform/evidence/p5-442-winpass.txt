@@ -1,0 +1,5 @@
+PASS Server and test script SHA-256 verified
+PASS windowsSystem failed archive left no temporary receipt
+PASS windowsSystem failed archive preserved platform and issued grant uplan-7980c54228074d979c2606e8f533f832
+PASS windowsSystem same plan refused before executor.guardian, original batch retained and new grant issued
+PASS windowsSystem resumed same plan with original component receipt, purge and service cleanup
