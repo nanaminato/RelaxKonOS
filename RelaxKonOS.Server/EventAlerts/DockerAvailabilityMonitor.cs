@@ -50,14 +50,15 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
     {
         // A busy Helper, an ambiguous unit or an absent runtime proves neither failure nor recovery.
         if (sample is not { Scope.Length: 64, ActiveEnter: >= 0, ActiveExit: >= 0, InactiveEnter: >= 0, InactiveExit: >= 0 }
-            || !sample.Scope.All(char.IsAsciiHexDigitLower) || (sample.Running && sample.ActiveEnter == 0))
+            || !sample.Scope.All(char.IsAsciiHexDigitLower) || !Enum.IsDefined(sample.State)
+            || (sample.State != DockerServiceState.Inactive && sample.ActiveEnter == 0))
         {
             _consecutive = 0;
             return BackOff();
         }
         if (sample != _previous) _consecutive = 0;
         _previous = sample;
-        var healthy = sample.Running;
+        var healthy = sample.State == DockerServiceState.Running;
         var threshold = options.DockerStoppedSamples;
         _consecutive = healthy ? Math.Clamp(_consecutive + 1, 1, 2) : Math.Clamp(_consecutive - 1, -threshold, -1);
         if (_consecutive == (healthy ? 2 : -threshold))

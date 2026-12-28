@@ -723,10 +723,13 @@ public sealed record DockerDaemonCommand(
     [property: JsonRequired] bool StopActivationSocket,
     [property: JsonRequired] string ExpectedRevision);
 
+[JsonConverter(typeof(JsonStringEnumConverter<DockerServiceState>))]
+public enum DockerServiceState { Inactive = 1, Running, Suspended }
+
 /// <summary>Local systemd service timeline in monotonic microseconds, scoped to a boot and unit definitions.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record DockerServiceSample(
-    [property: JsonRequired] bool Running,
+    [property: JsonRequired] DockerServiceState State,
     [property: JsonRequired] string Scope,
     [property: JsonRequired] long ActiveEnter,
     [property: JsonRequired] long ActiveExit,

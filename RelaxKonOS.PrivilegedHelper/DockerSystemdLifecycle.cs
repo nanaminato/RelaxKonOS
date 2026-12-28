@@ -129,7 +129,7 @@ public static partial class PrivilegedOperationExecutor
     {
         var service = await ReadDockerUnitAsync(DockerServiceUnit,
             "ActiveState,SubState,MainPID,InvocationID,Requires,TriggeredBy" + (includeFailed
-                ? ",ActiveEnterTimestampMonotonic,ActiveExitTimestampMonotonic,InactiveEnterTimestampMonotonic,InactiveExitTimestampMonotonic"
+                ? ",FreezerState,ActiveEnterTimestampMonotonic,ActiveExitTimestampMonotonic,InactiveEnterTimestampMonotonic,InactiveExitTimestampMonotonic"
                 : ""));
         var active = service["ActiveState"] == "active" && service["SubState"] == "running";
         var stopped = service["ActiveState"] == "inactive" && service["SubState"] == "dead";
@@ -169,7 +169,9 @@ public static partial class PrivilegedOperationExecutor
             if (!Guid.TryParseExact(File.ReadAllText("/proc/sys/kernel/random/boot_id").Trim(), "D", out var boot)
                 || boot == Guid.Empty) return null;
             var scope = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { boot, units })));
-            availability = new(active, scope, Stamp("ActiveEnter"), Stamp("ActiveExit"),
+            var state = active ? DockerExecutionProbe.Read(pid, service["FreezerState"]) : DockerServiceState.Inactive;
+            if (state == null) return null;
+            availability = new(state.Value, scope, Stamp("ActiveEnter"), Stamp("ActiveExit"),
                 Stamp("InactiveEnter"), Stamp("InactiveExit"));
         }
         return new(units, pid, invocation.ToString("N"), listening,

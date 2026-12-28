@@ -368,8 +368,8 @@ internal static class EventAlertChecks
         DockerAvailabilityMonitor DockerMonitor(IPrivilegedOperationTransport? transport = null) => new(HeartbeatStore(), dockerOptions,
             new() { InstanceId = resourceId.ToString() }, transport ?? new CapturingPrivilegedTransport(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<DockerAvailabilityMonitor>.Instance);
-        var activeSample = new DockerServiceSample(true, new string('a', 64), 100, 0, 0, 90);
-        var stoppedSample = activeSample with { Running = false, ActiveExit = 120, InactiveEnter = 130 };
+        var activeSample = new DockerServiceSample(DockerServiceState.Running, new string('a', 64), 100, 0, 0, 90);
+        var stoppedSample = activeSample with { State = DockerServiceState.Inactive, ActiveExit = 120, InactiveEnter = 130 };
         var stopped = new SystemAuthenticationTransport(new(true, DockerAvailability: stoppedSample));
         TestAssert.Assert(await DockerMonitor(stopped).SampleAsync(default) == stoppedSample &&
             stopped.LastRequest == new PrivilegedOperationRequest(PrivilegedOperationKind.DockerEngineAvailability) &&
@@ -467,6 +467,40 @@ internal static class EventAlertChecks
         TestAssert.Assert(await DockerEvents() == 6 && dockerResolved is { OccurrenceCount: 3, Status: OperationalAlertStatus.Resolved },
             "The latest complete systemd gap was lost or duplicated.");
         Console.WriteLine("PASS Docker activation scope, duration, atomic rollback, crash retry and restart deduplication.");
+
+        static string[] State(char value) => ["Name:\tdockerd", $"State:\t{value} (test)"];
+        static DockerServiceState? Execution(string freezer, char leader, params char[] threads) =>
+            RelaxKonOS.PrivilegedHelper.DockerExecutionProbe.Classify(freezer, State(leader), threads.Select(State));
+        TestAssert.Assert(Execution("running", 'R') == DockerServiceState.Running &&
+            Execution("running", 'S') == DockerServiceState.Running &&
+            Execution("running", 'T', 'T', 'T') == DockerServiceState.Suspended &&
+            Execution("frozen", 'S') == DockerServiceState.Suspended &&
+            Execution("frozen-by-parent", 'R') == DockerServiceState.Suspended &&
+            Execution("running", 'T', 'T', 'S') == null && Execution("running", 'T') == null &&
+            Execution("running", 't') == null && Execution("running", 'D') == null &&
+            Execution("freezing", 'S') == null && Execution("thawing", 'T') == null &&
+            Execution("running", 'T', Enumerable.Repeat('T', 4097).ToArray()) == null,
+            "Ambiguous task states must not establish an engine outage or recovery.");
+        var suspended = activeSample with { State = DockerServiceState.Suspended };
+        async Task SampleDocker(DockerServiceSample value) => await docker.ObserveAsync(resourceId, value, default);
+        await SampleDocker(suspended);
+        await SampleDocker(suspended);
+        await SampleDocker(suspended with { State = (DockerServiceState)0 });
+        await SampleDocker(suspended);
+        await SampleDocker(suspended);
+        TestAssert.Assert(await DockerEvents() == 6, "Unknown engine state did not interrupt the threshold.");
+        await SampleDocker(suspended);
+        docker = DockerMonitor();
+        await SampleDocker(suspended);
+        await SampleDocker(suspended);
+        await SampleDocker(suspended);
+        await SampleDocker(activeSample);
+        await SampleDocker(suspended with { ActiveEnter = 0 });
+        await SampleDocker(activeSample);
+        TestAssert.Assert(await DockerEvents() == 7, "Suspend/restart duplicated an outage or resolved without two good samples.");
+        await SampleDocker(activeSample);
+        TestAssert.Assert(await DockerEvents() == 8, "Resume within one systemd activation did not resolve the incident.");
+        Console.WriteLine("PASS Docker group stop, unit freeze, uncertain samples, stable same-activation recovery.");
 
         await publisher.PublishAsync(new("deployment-failure-1", "deployment.operation_failed", resourceId, correlationId,
             "deployment.build_failed", Evidence: "token=should-not-be-visible"));

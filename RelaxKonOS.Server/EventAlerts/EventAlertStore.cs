@@ -137,7 +137,8 @@ public sealed class EventAlertStore
             await using var connection = await OpenAsync(ct);
             await using var transaction = connection.BeginTransaction();
             AppendRequest? missed = null;
-            if (sample.Running && await AdvanceDockerActivationAsync(connection, transaction, id, sample, minimumGap, ct))
+            var running = sample.State == DockerServiceState.Running;
+            if (running && await AdvanceDockerActivationAsync(connection, transaction, id, sample, minimumGap, ct))
             {
                 // The activation and both edges commit together. A previously recorded
                 // stop leaves the checkpoint odd, so only recovery will be appended.
@@ -148,7 +149,7 @@ public sealed class EventAlertStore
                     missed = outage;
                 }
             }
-            var current = Event(sample.Running);
+            var current = Event(running);
             var transitioned = await ChangeAvailabilityAsync(connection, transaction, source, current, ct);
             if (missed != null && (!transitioned || current.OccurredAt <= missed.OccurredAt))
                 throw new InvalidDataException("Inconsistent Docker observation time.");
