@@ -34,10 +34,15 @@ class UserRootChecks(unittest.TestCase):
         self.server.parent.mkdir(parents=True)
         (self.home / "data/server/current").symlink_to("versions/1")
         (self.home / "driver.py").write_text("""import json, pathlib, sys
-revision, retention, guardian, data, state, components, approval = sys.argv[1:]
+action, revision, retention, guardian, data, state, components, approval = sys.argv[1:]
 assert components == 'none'
 home = pathlib.Path(state).parent
 plan = 'uplan-' + 'a'*32
+if action == 'resume-user-uninstall':
+    prior = json.loads(input())
+    assert prior['planId'] == plan and prior['planRevision'] == revision and not prior['succeeded']
+    assert prior['failed'][0]['errorCode'] == 'uninstall.user_purge_drift'
+    (home/'resumed').touch()
 print('plan', json.dumps(dict(planId=plan, revision=revision, retention=retention, guardian=guardian, components=components, businessTargets=[] if approval=="none" else ["browser.bookmarks"])), flush=True)
 completed = []
 for step, stage, target in [('freeze','FreezeConflictingWrites',plan),('revision','ReverifyPlanRevision',revision),
@@ -56,6 +61,14 @@ for step, stage, target in [('freeze','FreezeConflictingWrites',plan),('revision
     if step in ('programs','data'):
         if reply != step+' ready':
             sys.exit(66)
+        if step == 'programs' and (home/'deny').exists():
+            print('programs denied', flush=True)
+            assert input() == 'programs failed'
+            failed = dict(stage=stage,targetId=target,status='Failed',errorCode='uninstall.user_purge_drift')
+            skipped = dict(stage='CleanPlatformData',targetId='platform.data',status='NotExecuted')
+            print('receipt', json.dumps(dict(planId=plan, planRevision=revision, succeeded=False,
+                   recoveryMaterialPreserved=True,completed=completed,failed=[failed],notExecuted=[skipped])))
+            sys.exit(66)
         if step == 'programs' and (home/'other-step').exists():
             print('data approved', flush=True)
             if input() == 'programs failed':
@@ -70,8 +83,7 @@ print('receipt', json.dumps(dict(planId=plan,planRevision=revision,succeeded=Tru
 """)
         self.server.write_text("""#!/bin/bash
 set -eu
-if [[ $1 == coordinate-user-uninstall ]]; then
-    shift
+if [[ $1 == coordinate-user-uninstall || $1 == resume-user-uninstall ]]; then
     exec python3 -I "$HOME/driver.py" "$@"
 fi
 test "$1" == check-data-purge
@@ -89,13 +101,45 @@ echo purge-check-ok
 """)
         self.server.chmod(0o700)
 
-    def purge(self, expected):
-        result = subprocess.run(["bash", ENGINE, "uninstall", "--delete-data", "--confirm-delete-data"],
+    def purge(self, expected, *args):
+        result = subprocess.run(["bash", ENGINE, "uninstall", "--delete-data", "--confirm-delete-data", *args],
                                 capture_output=True, env=self.env, timeout=10)
         self.assertEqual(result.returncode, expected, result.stderr)
         self.assertEqual(self.record.exists(), expected != 0)
         self.assertEqual(self.server.exists(), expected != 0)
         return result
+
+    def test_retry_requires_the_same_private_receipt(self):
+        blocked = self.home / "deny"
+        blocked.touch()
+        self.purge(66)
+        blocked.unlink()
+        record = self.home / "state/run/uninstall-retry.json"
+        self.assertEqual(record.stat().st_mode & 0o777, 0o600)
+        content = record.read_bytes()
+        plan = json.loads(content)["planId"]
+        args = ("--resume-plan", plan)
+        self.purge(66, "--resume-plan", "uplan-" + "b"*32)
+        record.chmod(0o640)
+        self.purge(66, *args)
+        record.chmod(0o600)
+        copy = self.home / "copy"
+        os.link(record, copy)
+        self.purge(66, *args)
+        record.unlink()
+        record.symlink_to(copy)
+        self.purge(66, *args)
+        record.unlink()
+        copy.rename(record)
+        for invalid in (b'{"succeeded":false,' + content[1:], content.replace(b"purge_drift", b"programs_failed"),
+                        content + b"x"*16384, content + b"\n"):
+            record.write_bytes(invalid)
+            self.purge(66, *args)
+        self.assertFalse((self.home / "resumed").exists())
+        record.write_bytes(content)
+        self.purge(0, *args)
+        self.assertTrue((self.home / "resumed").exists())
+        self.assertFalse(record.exists())
 
     def test_strict_purge_diagnostics(self):
         approved = b"purge-check-ok\n"

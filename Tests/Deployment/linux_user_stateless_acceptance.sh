@@ -92,6 +92,63 @@ PY
 fi
 ApplicationDeployments__RootDirectory=data/custom/history BackupRecovery__RootDirectory=data/custom/backups install_candidate
 unset ApplicationDeployments__RootDirectory BackupRecovery__RootDirectory
+if [[ ${4:-} == --program-retry ]]; then
+    [[ $# == 4 ]]
+    mkdir -m 700 "$work/hook"
+    # Inject a site after the stopped snapshot, just before first approval.
+    cat > "$work/hook/python3" <<'HOOK'
+#!/bin/bash
+set -eu
+/usr/bin/python3 "$@"
+if [[ $# == 13 && $1 == -I && $2 == - && $3 == "$XDG_DATA_HOME/relaxkonos" &&
+      $7 == delete && -n ${10} && ${12} == installed ]]; then
+    printf x >> "$HOME/reviews"
+    if [[ $(cat "$HOME/reviews") == xxx ]]; then
+        site="$XDG_STATE_HOME/relaxkonos/webserver/nginx"
+        mkdir -m 700 -- "$(dirname "$site")" "$site"
+        printf fixture > "$site/site.conf"
+    fi
+fi
+HOOK
+    chmod 700 "$work/hook/python3"
+    purge=(uninstall --delete-data --confirm-delete-data)
+    if PATH="$work/hook:$PATH" "$engine" "${purge[@]}" > first; then exit 1; else test "$?" = 66; fi
+    record="$state/run/uninstall-retry.json"
+    [[ -d $data/server/current && -f $record && $(stat -c %a "$record") == 600 ]]
+    [[ $guardian == false || -d $data/guardian/program ]]
+    plan=$(python3 -I - "$record" "$guardian" <<'PY'
+import json, pathlib, sys
+line, = [v.split(" ",1)[1] for v in pathlib.Path("first").read_text().splitlines() if v.startswith("uninstall-execution ")]
+assert pathlib.Path(sys.argv[1]).read_text() == line
+receipt = json.loads(line)
+failed, = receipt["failed"]
+assert failed["targetId"] == ("executor.guardian" if sys.argv[2]=="true" else "platform.binaries")
+assert failed["errorCode"] == "uninstall.user_purge_drift" and len(receipt["completed"]) == 3
+print(receipt["planId"])
+PY
+    )
+    cp "$record" prior
+    purge+=(--resume-plan "$plan")
+    if "$engine" "${purge[@]}" 2>refusal; then exit 1; else test "$?" = 66; fi
+    grep -Fxq 'purge-blocked retained=webserver.nginx. Data was preserved.' refusal
+    cmp "$record" prior
+    [[ $(cat "$state/webserver/nginx/site.conf") == fixture ]]
+    rm -- "$state/webserver/nginx/site.conf"
+    rmdir "$state/webserver/nginx" "$state/webserver"
+    "$engine" "${purge[@]}" > final
+    [[ ! -e $state && ! -e $data/server && ! -e $data/guardian ]]
+    python3 -I - "$guardian" <<'PY'
+import json, pathlib, sys
+prior = json.loads(pathlib.Path("prior").read_text())
+receipt, = [json.loads(v.split(" ",1)[1]) for v in pathlib.Path("final").read_text().splitlines() if v.startswith("uninstall-execution ")]
+assert receipt["planId"] == prior["planId"] and receipt["planRevision"] == prior["planRevision"]
+assert receipt["succeeded"] and not receipt["failed"] and not receipt["notExecuted"]
+count = len(receipt["completed"])
+assert count == (6 if sys.argv[1]=="true" else 5)
+print("PASS LinuxUser Guardian="+sys.argv[1], prior["failed"][0]["targetId"], "refused before removal, site blocked retry, same plan completed", count, receipt["planId"])
+PY
+    exit 0
+fi
 if [[ ${4:-} == --tailscale-disable ]]; then
     [[ $# == 4 && $guardian == false ]]
     ulimit -c 0

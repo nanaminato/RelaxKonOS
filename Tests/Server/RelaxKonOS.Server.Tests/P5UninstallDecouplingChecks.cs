@@ -368,9 +368,11 @@ internal static class P5UninstallDecouplingChecks
             TestAssert.Assert(invalid.Failed.Single().Stage == UninstallExecutionStage.VerifyComponentReceipts && invalid.NotExecuted.Count == 2,
                 "Invalid maintenance receipt allowed platform removal.");
         }
+        foreach (var systemHost in new[] { true, false })
         foreach (var guardian in new[] { "remove", "absent" })
         foreach (var batch in new[] { "none", "mihomo" })
         {
+            if (!systemHost && batch != "none") continue;
             var first = guardian == "remove" ? "guardian" : "programs";
             var before = new List<string>(verified);
             var prompts = new List<string>(prefix);
@@ -382,9 +384,9 @@ internal static class P5UninstallDecouplingChecks
             var reviews = 0;
             var refusedPlan = await Check("delete", guardian, [.. before, first + " ready", first + " failed"],
                 [.. prompts, first, first + " denied"], false, _ => ++reviews == (batch == "none" ? 2 : 3) ? "changed" : "clean",
-                system: true, components: batch);
+                system: systemHost, components: batch);
             var refusal = refusedPlan.Failed.Single();
-            TestAssert.Assert(refusal.ErrorCode == "uninstall.system_purge_drift", "Expected refusal before approval.");
+            TestAssert.Assert(refusal.ErrorCode == (systemHost ? "uninstall.system_purge_drift" : "uninstall.user_purge_drift"), "Expected refusal before approval.");
 
             async Task<int> Retry(UninstallExecutionReceipt prior)
             {
@@ -396,7 +398,7 @@ internal static class P5UninstallDecouplingChecks
                 using var input = new StringReader(System.Text.Json.JsonSerializer.Serialize(prior) + "\n" + string.Join('\n', replies));
                 var code = await RelaxKonOS.Server.Installations.PlatformUninstallDriver.RunAsync(
                     [revision, "delete", guardian, "/opt/program", "/var/data", batch, "none"], input, output,
-                    ServerInstallMode.LinuxSystem, _ => "clean", resumePlan: true);
+                    systemHost ? ServerInstallMode.LinuxSystem : ServerInstallMode.LinuxUser, _ => "clean", resumePlan: true);
                 if (code == 0)
                 {
                     var lines = output.ToString().Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
@@ -413,7 +415,7 @@ internal static class P5UninstallDecouplingChecks
                 await Retry(refusedPlan with { RecoveryMaterialPreserved = false }) == 66,
                 "Program approval retry did not require the exact failed boundary.");
         }
-        Console.WriteLine("PASS LinuxSystem pre-approval refusal retry with and without Guardian and verified checks.");
+        Console.WriteLine("PASS LinuxSystem and LinuxUser pre-approval refusal retry with and without Guardian and verified checks.");
         async Task<(int Code, string Output)> Resume(string batch, string receipt, ServerInstallMode mode = ServerInstallMode.LinuxSystem)
         {
             using var output = new StringWriter();

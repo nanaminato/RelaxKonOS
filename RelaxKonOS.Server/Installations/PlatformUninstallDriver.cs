@@ -77,9 +77,8 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
         {
             // Only the bootstrapper holding the deployment lock can authorize a
             // resume. It rechecks the local authorization before acknowledging freeze.
-            var programReview = mode != ServerInstallMode.LinuxUser && retention == "delete" && guardian != "keep";
-            if (mode == ServerInstallMode.LinuxUser ||
-                components is not ("mihomo" or "smb" or "smb,mihomo") && !(programReview && components == "none") ||
+            var programReview = retention == "delete" && guardian != "keep";
+            if (components is not ("mihomo" or "smb" or "smb,mihomo") && !(programReview && components == "none") ||
                 mode == ServerInstallMode.WindowsUser && components is not ("mihomo" or "none"))
                 return 64;
             var line = await input.ReadLineAsync();

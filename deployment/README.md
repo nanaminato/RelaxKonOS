@@ -238,6 +238,12 @@ Linux 个人版卸载由安装引擎持有 launcher.lock，并通过私有管道
 
 可在空白隔离虚拟机上单独运行 `WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <解压目录> -ExerciseComponentRetryOnly -ConfirmMachineChanges`。脚本先制造组件回执无法归档，再在原计划重试时替换空证书目录，核对第二次被拒绝的位置、续跑授权更新和最终同计划清空。个人版更改为 `windowsUser` 并在普通用户桌面按提示确认。
 
+### Linux 个人版续跑
+
+普通用户在原安装的 XDG 环境运行 `relaxkon uninstall --delete-data --confirm-delete-data --resume-plan <原计划号>`。仅在退出码 66、失败回执为首次程序移除前的 `uninstall.user_purge_drift`、且已查清并消除冲突时使用。请先确认受保护的内容已妥善保留。不能同时保留 Guardian 或授权删除书签。目录仍有受保护内容时预检会继续拒绝。
+
+`$XDG_STATE_HOME/relaxkonos/run/uninstall-retry.json`（默认位于 `~/.local/state/relaxkonos/run/`）由启动器在锁内写入，权限 0600。勿手工编辑。启动器核对安装修订与原回执，停服后再次核对并消费，重复全部检查和批准步骤。启动新计划将废止旧回执。普通用户可控制自己的文件，该记录不能抵御同一账户回滚目录。已批准部分删除、断电或未明确记录的中断仍需人工核实。
+
 ### Linux 系统版续跑
 
 系统卸载器在 `/var/lib/relaxkonos-deployment/uninstall.json` 保存最近一次计划和核实后的结果，文件权限为 0600。新计划会覆盖旧记录。状态 `running`、未决事务和中途断电都需要人工核实，不能用作续跑凭证。不要修改授权文件或组件回执。

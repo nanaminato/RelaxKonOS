@@ -738,6 +738,81 @@ confirm_purge_step() {
   IFS= read -r -t 30 -u "$reader" response && [[ $response == "$1 approved" ]]
 }
 
+# Private evidence for a refused first program approval. No completed removal
+# can be skipped in User Mode. The launcher lock spans load, stop and claim.
+user_retry() {
+  python3 -I - "$state_root/run" "$1" "$2" "$removal_revision" "$choice" "${3:-}" <<'PY'
+import hashlib, json, os, re, stat, sys
+folder, action, plan, revision, guardian, value = sys.argv[1:]
+name = 'uninstall-retry.json'
+
+def require(condition):
+    if not condition:
+        raise ValueError()
+
+def unique(pairs):
+    obj = dict(pairs)
+    require(len(obj) == len(pairs))
+    return obj
+
+try:
+    directory = os.open(folder, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
+    info = os.fstat(directory)
+    require(info.st_uid == os.getuid() and not info.st_mode & 0o077)
+    require(os.path.samestat(os.fstat(9), os.stat('launcher.lock', dir_fd=directory, follow_symlinks=False)))
+    if action == 'save':
+        content = value.encode()
+    else:
+        try:
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        except FileNotFoundError:
+            if action == 'clear':
+                sys.exit(0)
+            raise
+        with os.fdopen(fd, 'rb') as f:
+            info = os.fstat(fd)
+            require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_nlink == 1
+                    and stat.S_IMODE(info.st_mode) == 0o600 and info.st_size <= 16384)
+            content = f.read(16385)
+            require(len(content) == info.st_size and os.path.samestat(info, os.stat(name, dir_fd=directory, follow_symlinks=False)))
+        if action == 'clear':
+            os.unlink(name, dir_fd=directory)
+            os.fsync(directory)
+            sys.exit(0)
+    require(len(content) <= 16384 and b'\n' not in content and b'\r' not in content)
+    receipt = json.loads(content, object_pairs_hook=unique)
+    require(re.fullmatch('uplan-[a-f0-9]{32}', plan) and receipt['planId'] == plan and receipt['planRevision'] == revision)
+    require(guardian in ('absent', 'remove') and receipt['succeeded'] is False and receipt['recoveryMaterialPreserved'] is True)
+    target = 'executor.guardian' if guardian == 'remove' else 'platform.binaries'
+    if not (len(receipt['failed']) == 1 and receipt['failed'][0]['stage'] == 'RemovePrograms'
+            and receipt['failed'][0]['targetId'] == target
+            and receipt['failed'][0]['errorCode'] == 'uninstall.user_purge_drift'):
+        if action == 'save':
+            sys.exit(0)
+        raise ValueError()
+    require(len(receipt['completed']) == 3 and receipt['failed'][0]['status'] == 'Failed')
+    stamp = hashlib.sha256(content).hexdigest()
+    if action == 'load':
+        print(stamp, content.decode())
+    elif action == 'claim':
+        require(stamp == value)
+        os.unlink(name, dir_fd=directory)
+        os.fsync(directory)
+    elif action == 'save':
+        fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory)
+        with os.fdopen(fd, 'wb') as f:
+            f.write(content)
+            f.flush()
+            os.fsync(fd)
+        os.fsync(directory)
+    else:
+        raise ValueError()
+except (OSError, ValueError, KeyError, TypeError, IndexError, RecursionError):
+    print('User uninstall retry evidence could not be verified.', file=sys.stderr)
+    sys.exit(66)
+PY
+}
+
 # The coordinator cannot add a target. Match its requests against this
 # invocation's selection before dispatching one of these fixed local actions.
 user_uninstall_step() {
@@ -745,7 +820,9 @@ user_uninstall_step() {
     freeze)
       [[ $lifecycle_lock_held == true && /proc/self/fd/9 -ef "$state_root/run/launcher.lock" ]] || return 1
       assert_manifest_scope "$retention"
+      if [[ -z $resume_plan ]]; then user_retry clear "$plan_id" || return 1; fi
       stop "$stopping" >/dev/null || return 1
+      if [[ -n $resume_plan ]]; then user_retry claim "$plan_id" "$stamp" || return 1; fi
       ;;
     revision)
       assert_manifest_scope "$retention"
@@ -810,9 +887,16 @@ uninstall() {
   if [[ $retention == delete ]]; then steps+=(data); fi
   local coordinator reader writer line step plan_id result=0 status=0 binary
   binary=$(server_binary) || exit 66
-  coproc USER_PLAN { exec "$binary" coordinate-user-uninstall "$removal_revision" "$retention" "$choice" "$data_root" "$state_root" none "$bookmark_authorization" 9>&-; }
+  local action=coordinate-user-uninstall prior stamp prior_receipt
+  if [[ -n $resume_plan ]]; then
+    prior=$(user_retry load "$resume_plan") || exit 66
+    read -r stamp prior_receipt <<< "$prior"
+    action=resume-user-uninstall
+  fi
+  coproc USER_PLAN { exec "$binary" "$action" "$removal_revision" "$retention" "$choice" "$data_root" "$state_root" none "$bookmark_authorization" 9>&-; }
   coordinator=$USER_PLAN_PID
   exec {reader}<&"${USER_PLAN[0]}" {writer}>&"${USER_PLAN[1]}"
+  if [[ -n $resume_plan ]]; then printf '%s\n' "$prior_receipt" >&"$writer"; fi
   IFS= read -r -t 30 -u "$reader" line || exit 66
   [[ $line == "plan "* ]] || exit 66
   plan_id=$(python3 -I - "$removal_revision" "$retention" "$choice" "$bookmark_authorization" "${line#plan }" <<'PY'
@@ -826,6 +910,7 @@ if not re.fullmatch("uplan-[0-9a-f]{32}", identifier) or plan != dict(
 print(identifier)
 PY
   ) || exit 66
+  [[ -z $resume_plan || $plan_id == "$resume_plan" ]] || exit 66
   for step in "${steps[@]}"; do
     IFS= read -r -t 30 -u "$reader" line || exit 66
     # A blocked post-stop ledger inspection fails revision even when the
@@ -888,7 +973,13 @@ for key, group in (("completed","Completed"),("failed","Failed"),("notExecuted",
     require([(row["stage"], row["targetId"], row["status"]) for row in receipt[key]] == groups[group])
 print("uninstall-execution " + line)
 PY
-  if (( result != 0 )); then exit 66; fi
+  if (( result != 0 )); then
+    if [[ $retention == delete && $bookmark_authorization == none &&
+          ( $step == guardian || ( $choice == absent && $step == programs ) ) ]]; then
+      user_retry save "$plan_id" "${line#receipt }" || exit 66
+    fi
+    exit 66
+  fi
   if [[ $retention == delete ]]; then
     echo "Uninstalled RelaxKonOS User Mode and removed its data."
   else
@@ -944,9 +1035,12 @@ case "$subcommand" in
   repair) bundle=; if [[ $# == 2 && $1 == --bundle ]]; then bundle=$2; elif [[ $# != 0 ]]; then fail "repair accepts only --bundle"; fi; repair "$bundle";;
   rollback) [[ $# == 0 ]] || fail "rollback accepts no options"; rollback;;
   uninstall)
-    retention= confirmed=false keep_guardian=false bookmark_authorization=none
+    retention= confirmed=false keep_guardian=false bookmark_authorization=none resume_plan=
     while [[ $# -gt 0 ]]; do
       case "$1" in
+        --resume-plan)
+          [[ -z $resume_plan && ${2:-} =~ ^uplan-[a-f0-9]{32}$ ]] || fail "invalid retry plan"
+          resume_plan="$2"; shift ;;
         --bookmark-authorization)
           [[ $bookmark_authorization == none && ${2:-} =~ ^bkm-[a-f0-9]{64}$ ]] || fail "invalid bookmark authorization"
           bookmark_authorization="$2"; shift ;;
@@ -961,6 +1055,8 @@ case "$subcommand" in
     done
     retention=${retention:-retain}
     [[ $confirmed == false || $retention == delete ]] || fail "confirmation requires --delete-data"
+    [[ -z $resume_plan || ( $confirmed == true && $keep_guardian == false && $bookmark_authorization == none ) ]] ||
+      fail "retry requires confirmed purge without retained Guardian or business actions"
     uninstall "$retention" "$confirmed"
     ;;
   *) fail "usage: relaxkon {install|start|stop|status|upgrade|configure|repair|rollback|uninstall}";;
