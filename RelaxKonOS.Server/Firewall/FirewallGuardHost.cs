@@ -7,20 +7,21 @@ using RelaxKonOS.Server.Privileged;
 
 namespace RelaxKonOS.Server.Firewall;
 
-internal sealed class UfwGuardHost(IPrivilegedOperationTransport transport, FirewallReferenceLedger ledger,
-    bool rules, bool defaults) : IFirewallSafetyAuthority
+internal sealed class FirewallGuardHost(IPrivilegedOperationTransport transport, FirewallReferenceLedger ledger,
+    bool rules, bool defaults, bool windows) : IFirewallSafetyAuthority
 {
     private sealed record Proposal(string Source, string Port, string Before, string After,
         string Selector, string Native, string Expected, string References, string Management,
-        string Console, string Recovery, DateTimeOffset Expires)
+        string Console, string Recovery, DateTimeOffset Expires, Guid? WindowsId = null)
     {
         public FirewallRuleSpec? Rule(string action) => action == "absent"
             ? null : new(action, "in", "tcp", Source, "any", Port);
     }
 
-    private async Task<T> SendAsync<T>(UfwGuardRequest command, CancellationToken ct) where T : class
+    private async Task<T> SendAsync<T>(FirewallGuardRequest command, CancellationToken ct) where T : class
     {
-        var result = await transport.ExecuteAsync(new(PrivilegedOperationKind.FirewallUfwGuard, FirewallGuard: command), ct);
+        var result = await transport.ExecuteAsync(new(windows ? PrivilegedOperationKind.FirewallWindowsGuard :
+            PrivilegedOperationKind.FirewallUfwGuard, FirewallGuard: command), ct);
         if (!result.Success || result.OutputBase64 is not { Length: > 0 and <= 5464 } encoded)
             throw new IOException("Firewall guard unavailable");
         try
@@ -63,7 +64,8 @@ internal sealed class UfwGuardHost(IPrivilegedOperationTransport transport, Fire
 
     public async Task<FirewallInspection?> InspectAsync(FirewallReadGrant grant, FirewallRuleChange change, CancellationToken ct)
     {
-        if (!rules || grant.Platform != HostPlatformKind.Linux || change.ExpectedRuleSetRevision == null) return null;
+        if (!rules || grant.Platform != (windows ? HostPlatformKind.Windows : HostPlatformKind.Linux) ||
+            change.ExpectedRuleSetRevision == null) return null;
         Proposal p;
         try { p = await SendAsync<Proposal>(new("inspect"), ct); }
         catch (Exception ex) when (ex is IOException or InvalidDataException or TimeoutException) { return null; }
@@ -73,7 +75,14 @@ internal sealed class UfwGuardHost(IPrivilegedOperationTransport transport, Fire
             new[] { p.Selector, p.Native, p.Expected, p.References, p.Management, p.Console, p.Recovery }
                 .Any(hash => hash is not { Length: 64 } || !hash.All(char.IsAsciiHexDigit))) return null;
 
-        var binding = new FirewallBinding(grant.Scope.HostId, grant.Platform, "ufw", p.Selector);
+        if (windows)
+        {
+            if (p.WindowsId is not Guid id || id == Guid.Empty ||
+                change.Kind != FirewallRuleChangeKind.Create && change.RuleRef !=
+                    FirewallRuleObservation.WindowsLocalRef(grant, "RelaxKonOS-Rule-" + id.ToString("N"))) return null;
+        }
+        else if (p.WindowsId != null) return null;
+        var binding = new FirewallBinding(grant.Scope.HostId, grant.Platform, windows ? "PersistentStore" : "ufw", p.Selector);
         var before = p.Rule(p.Before);
         var current = before == null ? null : new FirewallNativeState(binding, p.Native, before, null);
         return new(new FirewallChangeEvidence(change.ExpectedRuleSetRevision, null, p.Native, p.References,
@@ -105,7 +114,7 @@ internal sealed class UfwGuardHost(IPrivilegedOperationTransport transport, Fire
         return new(id, approved, p.Expected, p.Recovery);
     }
 
-    private sealed class Executor<T>(UfwGuardHost host,
+    private sealed class Executor<T>(FirewallGuardHost host,
         Func<Guid, T, CancellationToken, Task<FirewallRecoveryPlan<T>>> prepare) : IConditionalFirewallHost<T>
         where T : IVerifiedFirewallChange
     {

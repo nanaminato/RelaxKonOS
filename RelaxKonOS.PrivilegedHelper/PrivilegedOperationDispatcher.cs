@@ -25,8 +25,8 @@ public static partial class PrivilegedOperationExecutor
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "operation id is required");
         if (request.Correlation is not { } correlation || !correlation.IsValid())
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "valid correlation metadata is required");
-        if (request.Operation == PrivilegedOperationKind.FirewallUfwGuard || request.FirewallGuard != null)
-            return await ExecuteUfwGuardAsync(request);
+        if (request.Operation is PrivilegedOperationKind.FirewallUfwGuard or PrivilegedOperationKind.FirewallWindowsGuard || request.FirewallGuard != null)
+            return await ExecuteFirewallGuardAsync(request);
         if (request.Operation is PrivilegedOperationKind.SquidPublishListener or PrivilegedOperationKind.SquidListenerReceipt)
             return await SquidListenerPublication.ExecuteAsync(request);
         if (request.SquidPublication != null) return Fail(64, PrivilegedProblemCode.InvalidRequest, "Unexpected Squid publication");

@@ -17,6 +17,16 @@ internal sealed class FirewallRuleObservation(IUfwObservation linux, IWindowsFir
     private static string Hash(params object?[] fields) =>
         Convert.ToHexString(HMACSHA256.HashData(Secret, JsonSerializer.SerializeToUtf8Bytes(fields)));
 
+    private static string Binding(FirewallReadGrant grant)
+    {
+        var scope = grant.Scope;
+        return Hash(scope.HostId, scope.SubjectId, scope.WorkspaceId, scope.DeviceId, scope.SessionId,
+            scope.AppId, grant.Generation, grant.Platform);
+    }
+
+    internal static string WindowsLocalRef(FirewallReadGrant grant, string id) =>
+        Hash(Binding(grant), (ushort)1, "PersistentStore", id);
+
     internal async Task<FirewallRuleSet> ReadAsync(FirewallReadGrant grant, CancellationToken ct) =>
         (await ObserveAsync(grant, ct)).Rules;
 
@@ -30,8 +40,7 @@ internal sealed class FirewallRuleObservation(IUfwObservation linux, IWindowsFir
             scope.WorkspaceId == Guid.Empty || scope.DeviceId == Guid.Empty || string.IsNullOrWhiteSpace(scope.HostId) ||
             grant.Generation == Guid.Empty) throw new UnauthorizedAccessException();
         await Check();
-        var binding = Hash(scope.HostId, scope.SubjectId, scope.WorkspaceId, scope.DeviceId, scope.SessionId,
-            scope.AppId, grant.Generation, grant.Platform);
+        var binding = Binding(grant);
         FirewallRuleSet result;
         try
         {

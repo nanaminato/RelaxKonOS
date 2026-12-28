@@ -35,6 +35,17 @@ internal static class WindowsFirewallLocalRule
 
     internal static WindowsNativeRule Resolve(WindowsNativeRule row, string native)
     {
+        if (!Matches(row, native)) return row;
+        return row with
+        {
+            Application = row.Application! with { Negated = false }, Service = row.Service! with { Negated = false },
+            Ports = row.Ports! with { Negated = false }, Addresses = row.Addresses! with { Negated = false },
+            Interfaces = row.Interfaces! with { Negated = false }, InterfaceType = row.InterfaceType! with { Negated = false }
+        };
+    }
+
+    internal static bool Matches(WindowsNativeRule row, string native)
+    {
         if (!ValidId(row.Id) || row is not
             {
                 Store: "PersistentStore", StoreType: 1, DuplicateId: false, Action: 2 or 4, Direction: 1, Enabled: 1, Profiles: 0,
@@ -46,12 +57,7 @@ internal static class WindowsFirewallLocalRule
                 InterfaceType: { Types: 0, Negated: not true }
             } || !Address(source) || !ushort.TryParse(port, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ||
             number < 1024 || number.ToString(CultureInfo.InvariantCulture) != port || row.DisplayName != "RelaxKonOS TCP " + port ||
-            native != Definition(row.Action == 2 ? "allow" : "deny", source, port)) return row;
-        return row with
-        {
-            Application = row.Application with { Negated = false }, Service = row.Service with { Negated = false },
-            Ports = row.Ports with { Negated = false }, Addresses = row.Addresses with { Negated = false },
-            Interfaces = row.Interfaces with { Negated = false }, InterfaceType = row.InterfaceType with { Negated = false }
-        };
+            native != Definition(row.Action == 2 ? "allow" : "deny", source, port)) return false;
+        return true;
     }
 }

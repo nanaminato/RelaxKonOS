@@ -7,6 +7,9 @@ using RelaxKonOS.Protocol.Files;
 using RelaxKonOS.Protocol.FileServices;
 using RelaxKonOS.Protocol.Privileged;
 
+if (OperatingSystem.IsWindows() && args.FirstOrDefault() is "--windows-firewall-guard" or "--windows-firewall-transaction")
+    return await WindowsFirewallGuard.RunAsync(args);
+
 if (OperatingSystem.IsLinux() && args.FirstOrDefault() == "--squid-reconcile")
     return await SquidListenerReconciliation.RunAsync(args[1..]);
 

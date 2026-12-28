@@ -1,6 +1,6 @@
 # RelaxKonOS Firewall
 
-> 状态：**原生读取和评审已接入。Linux 可通过独立控制台执行单条 UFW 规则及单方向默认策略变更。Windows 写入及防火墙启停仍阻断**。
+> 状态：**原生读取和评审已接入。Linux 可通过独立控制台执行单条 UFW 规则及单方向默认策略变更。Windows 系统版可通过独立控制台管理受限入站规则。防火墙启停和 Windows 全局策略仍阻断**。
 
 Firewall 已接入官方模块 `relaxkonos.firewall`，默认启用。受控 Server 配置设置 `Modules:Firewall:Enabled=false` 并重启后，`IUfwObservation`、`IWindowsFirewallObservation`、`/api/v1.0/firewall/*` 路由与 `server.firewall` 能力一并消失，桌面端因此在这台 Server 上阻止打开该应用。切换前由 Core 只读核对规则与策略共用的未决标记。未决操作、孤立日志文件、已迁移但缺表或无法读取的操作记录会阻止停用启动。主库迁移记录和已启用的规则台账必须是名称与迁移定义一致的 SQLite 普通表。视图、虚拟表或名称大小写变化会阻止停用。模块清单也报告此阻断。首次启动没有数据库时不创建文件，已结案的记录不阻止停用。该开关不移除发布包中的代码，也不会卸载、停用或回滚宿主防火墙的现有规则与策略；需要修改宿主防火墙时必须使用应用内的显式操作与提权流程。详见[模块设计实施记录](../architecture/RelaxKonOS.ModulesAndExtensions.Design.md#firewall-与-system-performance-迁移2026-10-28)。
 
@@ -20,7 +20,7 @@ Windows 网络配置文件按 `MSFT_NetFirewallProfile.Name` 识别域、专用�
 
 ### 模块与 Helper
 
-模块直接实现 Linux 和 Windows 原生快照读取，Core 仅提供两个观察指令。UFW 的编号只供显示和变更检测。旧的 COM 清单、规则合并投影、按序号编辑与策略直写均已移除。缺少权限、过滤器不完整、读取期间发生变化和停用状态分别按原生证据报告。任何观察结果都不会直接触发写入。升级时须同步发布共享协议、Core、Helper 和执行模块。
+模块直接实现 Linux 和 Windows 原生快照读取，Core 仅向执行模块提供两个观察指令。UFW 的编号只供显示和变更检测。旧的 COM 清单、规则合并投影、按序号编辑与策略直写均已移除。缺少权限、过滤器不完整、读取期间发生变化和停用状态分别按原生证据报告。任何观察结果都不会直接触发写入。升级时须同步发布共享协议、Core、Helper 和执行模块。
 
 ### 生产 HTTP 与 SDK
 
@@ -75,6 +75,21 @@ desired 仅含动作、方向、协议、源地址、目标地址和端口。仅
 - 检查失败且当前值仍匹配预期写后值时，先记录 Restoring，再由受限端条件恢复。原值和三类检查复验通过才记 Restored，不能确认时保留 RecoveryRequired 并阻断后续变更。查询可核对受保护历史和受限端回执，不能派发写入或补偿。若独立执行器在 Core 记录写入确认前已恢复，先按操作号、恢复修订和原值核对证据，持久记录 Restoring 后复检三条通路。进入恢复流程后，旧的写入确认不能再使操作转为 Verified。
 - 跨进程互斥按操作号区分存活执行者和中断任务，域名与 Compose 分离。单独测试命令为 Server.Tests --firewall-reviewed-recovery-only。规则删除、防火墙停用、默认策略变更各覆盖预备、派发、写后未记回执、原生回执已落盘、独立恢复早于 Core 确认、提交、恢复中、恢复已落盘八个中断点。测试进程使用临时数据库和文件模拟原生效果，未执行系统命令或探测真实连通性。Linux 设备验收另见逐项记录。
 
+### Windows 系统版独立控制台
+
+在受控维护窗口内，管理员可为 Core 服务设置 `Firewall__WindowsGuard__Enabled=true` 并重启。默认关闭。需要配套的 Core、协议和 LocalSystem Helper，模块仍只能观察。主机仅有一个活跃配置文件，已启用防火墙并默认拒绝入站。先确认另有可用的救援通路，暂停其他规则、安装器和组策略写入。
+
+1. 在可信独立对端与服务器管理员之间建立经认证的双向标准流，双方分别执行以下程序。命令行使用相同的九个位置参数。标准输出只传挑战及答复，诊断走标准错误。对端使用对应发布源码中的 [Python 程序](../../RelaxKonOS.PrivilegedHelper/windows_firewall_peer.py)，不在服务器安装包中运行。
+   ```text
+   privileged-helper\RelaxKonOS.PrivilegedHelper.exe --windows-firewall-guard <id> <source> <server> <allowed> <denied> <management> <target> <before> <after>
+   python3 -I -u windows_firewall_peer.py <id> <source> <server> <allowed> <denied> <management> <target> <before> <after>
+   ```
+2. 新建时生成非零 GUID，使用 32 位小写十六进制。后续更新和删除使用原 ID。source 为对端单一 IPv4，server 为目标主机 IPv4。四个 TCP 端口必须各异且预先有监听，分别用于放行、拒绝、管理和目标探测。目标为 1024 至 65535。前后动作从 `absent`、`allow`、`deny` 中选不同值。只接受全部配置文件上的专用入站规则 `RelaxKonOS-Rule-<id>`，拒绝接管其他规则。
+3. 用当前控制端读取规则，选定对应资源和修订，执行预览、精确提权和提交。每次变更单独启动控制台，五分钟内使用。Core 按主体、设备及代次核对资源身份。Helper 通过限本机的受控管道转交操作阶段、操作号、摘要及期限，不能向控制台指定程序、路径或规则内容。
+4. [原生执行进程](../../RelaxKonOS.PrivilegedHelper/WindowsFirewallTransaction.cs)在互斥锁内核对本机规则集、目标原值和过滤器、有效策略及部署器引用。写后核对预测值和对端流量。控制台中断或确认超时时，存活的执行进程只能在现场仍完全匹配时撤销写入。原生回执独立保存在受限的 `HKLM\SOFTWARE\RelaxKonOS.Firewall.Guard`，内容为操作号、摘要和结果。平台卸载不回收手工规则及该回执。若 Core 回执未确认，按原参数重启控制台和对端，使用原操作号查询。
+
+互斥锁不能排除外部并发写入。未知规则格式或现场漂移会阻止执行或恢复。断电、执行进程和控制台同时退出、系统命令挂起可能需要人工处理。此路径不支持全局策略或防火墙启停。
+
 ### Linux 独立控制台
 
 在系统版配置 `Firewall__UfwGuard__Enabled=true` 并重启 Core。默认关闭。使用同版 Helper 发布目录下的 [ufw_guard.py](../../RelaxKonOS.PrivilegedHelper/ufw_guard.py)。要求 Ubuntu 的系统 Python、UFW 和 iptables，UFW 已启用，默认拒绝入站。操作员须独立核实管理服务、允许服务和预期被拦截的服务均正常监听。只支持单 IPv4 源到任意本地地址的入站 TCP 单端口，动作可从 absent、allow、deny 之一变为另一个。更新只改动作。带注释、接口限定、重复或受安装引用保护的目标不授权。
@@ -119,7 +134,7 @@ desired 仅含动作、方向、协议、源地址、目标地址和端口。仅
 - 最后两个参数是变更方向 `incoming` 或 `outgoing` 和另一方向的原动作。两端均需明确填入原值和目标值。每次只接受一个方向在 `allow` 与 `deny` 间转换。前三个端口仍从对端探测，第四个端口必须与前三个不同且不命中显式规则。入站时它在主机监听，出站时在对端监听。操作员须独立确认监听正常，探测覆盖指定 IPv4 路径。
 - 仅在 UFW 独占管理、启用双栈、iptables-nft、日志 low、转发 DROP、默认钩子和前后规则及受支持的配置文件格式下启用。监护进程要求配置目录由 root 管理，文件为 root 所有的单链接普通文件，无扩展属性，权限为 0600、0640 或 0644。存在安装器引用、应用规则责任记录、非标准链布局、未知策略或不匹配的现场时阻断。不能与直接改写内核、配置或其他防火墙控制器并用。
 - 评审绑定双方向原值、原生状态、探测端点、控制台与恢复摘要。监护进程持 UFW 锁依次原子替换默认配置及两个地址族的用户规则文件，仅更新所选方向的标准日志项。随后经 `iptables-restore` 和 `ip6tables-restore` 的 `--noflush` 模式分别提交对应默认动作、跳转、跟踪及日志规则。其间保持 UFW 启用，不重载其他规则。每步均回读配置和两套 filter 表，顺序与其他规则都须匹配预测值。
-- 五步之间没有跨文件或跨地址族事务。仅仍持原未决回执的独立恢复进程可从完全匹配某一步的现场逆序恢复。事后恢复须匹配完整写后状态。断电、两个进程一起退出、外部漂移均可能需要人工复核，不能将上述保护视为整机故障恢复。启停、reject、Windows 写入仍不开放。
+- 五步之间没有跨文件或跨地址族事务。仅仍持原未决回执的独立恢复进程可从完全匹配某一步的现场逆序恢复。事后恢复须匹配完整写后状态。断电、两个进程一起退出、外部漂移均可能需要人工复核，不能将上述保护视为整机故障恢复。启停、reject、Windows 全局策略仍不开放。
 
 ### 策略 HTTP 接口
 

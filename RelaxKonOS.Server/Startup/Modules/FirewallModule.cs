@@ -26,17 +26,18 @@ internal class FirewallModule : IServerModule, IServerModuleResidency, IServerMo
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.AddFirewallObservation();
         builder.Services.AddSingleton<FirewallReferenceLedger>();
-        var rules = builder.Configuration.GetValue<bool>("Firewall:UfwGuard:Enabled");
-        var defaults = builder.Configuration.GetValue<bool>("Firewall:UfwDefaultsGuard:Enabled");
-        if (OperatingSystem.IsLinux() && (rules || defaults))
+        var windows = OperatingSystem.IsWindows() && builder.Configuration.GetValue<bool>("Firewall:WindowsGuard:Enabled");
+        var rules = windows || OperatingSystem.IsLinux() && builder.Configuration.GetValue<bool>("Firewall:UfwGuard:Enabled");
+        var defaults = OperatingSystem.IsLinux() && builder.Configuration.GetValue<bool>("Firewall:UfwDefaultsGuard:Enabled");
+        if (rules || defaults)
         {
-            builder.Services.AddSingleton(sp => new UfwGuardHost(sp.GetRequiredService<IPrivilegedOperationTransport>(),
-                sp.GetRequiredService<FirewallReferenceLedger>(), rules, defaults));
-            builder.Services.AddSingleton<IFirewallSafetyAuthority>(sp => sp.GetRequiredService<UfwGuardHost>());
+            builder.Services.AddSingleton(sp => new FirewallGuardHost(sp.GetRequiredService<IPrivilegedOperationTransport>(),
+                sp.GetRequiredService<FirewallReferenceLedger>(), rules, defaults, windows));
+            builder.Services.AddSingleton<IFirewallSafetyAuthority>(sp => sp.GetRequiredService<FirewallGuardHost>());
             if (rules) builder.Services.AddSingleton<IConditionalFirewallHost<VerifiedFirewallChange>>(sp =>
-                sp.GetRequiredService<UfwGuardHost>().Rules);
+                sp.GetRequiredService<FirewallGuardHost>().Rules);
             if (defaults) builder.Services.AddSingleton<IConditionalFirewallHost<VerifiedFirewallPolicy>>(sp =>
-                sp.GetRequiredService<UfwGuardHost>().Defaults);
+                sp.GetRequiredService<FirewallGuardHost>().Defaults);
         }
     }
 

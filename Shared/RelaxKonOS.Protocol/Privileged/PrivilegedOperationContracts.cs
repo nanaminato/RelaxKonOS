@@ -260,6 +260,7 @@ public enum PrivilegedOperationKind
     DockerEngineProxyObservation,
     FirewallUfwGuard,
     DockerEngineAvailability,
+    FirewallWindowsGuard,
 }
 
 /// <summary>
@@ -551,7 +552,7 @@ public sealed record PrivilegedOperationRequest(
     [property: JsonPropertyName("moduleApplicationApply")] ModuleApplicationTransaction? ModuleApplicationApply = null,
     [property: JsonPropertyName("proxyMihomoServiceAction")] ProxyMihomoServiceAction? ProxyMihomoServiceAction = null,
     [property: JsonPropertyName("linuxSystemProxy")] LinuxSystemProxyConfiguration? LinuxSystemProxy = null,
-    [property: JsonPropertyName("firewallGuard")] UfwGuardRequest? FirewallGuard = null,
+    [property: JsonPropertyName("firewallGuard")] FirewallGuardRequest? FirewallGuard = null,
     [property: JsonPropertyName("firewallNumberedStatus")] bool? FirewallNumberedStatus = null,
     [property: JsonPropertyName("dockerProxy")] DockerProxyConfiguration? DockerProxy = null,
     [property: JsonPropertyName("dockerServiceAction")] DockerDaemonCommand? DockerServiceAction = null,
@@ -742,4 +743,4 @@ public sealed record DockerDaemonObservation(
     [property: JsonRequired] string Revision);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record UfwGuardRequest(string Phase, Guid? Id = null, string? Recovery = null, long? Deadline = null);
+public sealed record FirewallGuardRequest(string Phase, Guid? Id = null, string? Recovery = null, long? Deadline = null);
