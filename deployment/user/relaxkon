@@ -291,7 +291,8 @@ def verify_task(task):
         require(isinstance(value, str) and not any(root in value for root in platform))
         candidate = value.partition("=")[2] if value.startswith("-") and "=" in value else value
         require(independent(os.path.realpath(os.path.join(cwd,candidate))))
-if os.path.lexists(guardian):
+required = keep == "true" or os.path.lexists(data+"/guardian/run/guardian.pid")
+if required or os.path.lexists(guardian):
     require(stat.S_ISDIR(os.lstat(guardian).st_mode))
     for name in ("workloads.json", "scripts.json"):
         try:
@@ -310,6 +311,17 @@ if os.path.lexists(guardian):
             require(not tasks)
         else:
             require(all(t["state"] in ("cancelled","succeeded","failed","timedOut","interrupted") for t in tasks))
+    # A new install may never have started its optional Agent. Once initialized,
+    # an empty or missing JSON projection cannot substitute for either journal.
+    evidence = any(n.startswith(("workload-", "script-claims.", ".run-")) or
+                   n in (".owner.lock", "scripts.json", "workloads.json") for n in os.listdir(guardian))
+    if (installed or keep == "true") and (evidence or required):
+        program = data+"/guardian/program" if keep == "true" else current+"/guardian"
+        binary = program+"/RelaxKonOS.Guardian.Agent"
+        require(not os.path.islink(program) and not os.path.islink(binary))
+        check = subprocess.run([binary, "--check-uninstall", "keep" if keep == "true" else "remove", guardian],
+                               stdin=subprocess.DEVNULL, capture_output=True, timeout=15)
+        require(check.returncode == 0 and check.stdout == b"guardian-uninstall-ok\n")
 roots = [data+"/server", data+"/bin"]
 if keep != "true":
     roots.append(data+"/guardian" if retention == "delete" else data+"/guardian/program")

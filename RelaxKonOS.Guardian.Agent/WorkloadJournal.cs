@@ -78,12 +78,26 @@ internal sealed partial class WorkloadJournal(GuardianAgentOptions options, Guar
         catch { db.Dispose(); throw; }
     }
 
-    private byte[] Key(string run, ProcessDefinitionDto definition) => HMACSHA256.HashData(
-        Encoding.UTF8.GetBytes(options.SharedSecret), JsonSerializer.SerializeToUtf8Bytes(
+    private byte[] Key(string run, ProcessDefinitionDto definition) => RunKey(options.SharedSecret, run, definition);
+
+    private static byte[] RunKey(string secret, string run, ProcessDefinitionDto definition) => HMACSHA256.HashData(
+        Encoding.UTF8.GetBytes(secret), JsonSerializer.SerializeToUtf8Bytes(
             new { Domain = "guardian.workload", run, definition }));
 
     internal static byte[] Proof(byte[] key, string purpose) =>
         HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(purpose));
+
+    internal const string SupervisorSchema = """
+        CREATE TABLE supervisor(singleton INTEGER PRIMARY KEY CHECK(singleton=1), task TEXT NOT NULL,
+            executor TEXT NOT NULL, previous TEXT, generation INTEGER NOT NULL CHECK(generation>0))
+        """;
+
+    internal const string RunsSchema = """
+        CREATE TABLE runs(workload TEXT PRIMARY KEY, run TEXT NOT NULL UNIQUE, intent BLOB NOT NULL,
+            state TEXT NOT NULL CHECK(state IN ('pending','starting','running','finished')),
+            pid INTEGER, exit_code INTEGER, stop INTEGER NOT NULL DEFAULT 0,
+            restarts INTEGER NOT NULL, observed TEXT, proof BLOB, logs BLOB, boot TEXT NOT NULL)
+        """;
 
     internal async Task TakeOverAsync(IReadOnlyDictionary<string, ProcessDefinitionDto> definitions, CancellationToken ct)
     {
@@ -96,13 +110,9 @@ internal sealed partial class WorkloadJournal(GuardianAgentOptions options, Guar
         command.Transaction = tx;
         if (create)
         {
-            command.CommandText = """
-                CREATE TABLE supervisor(singleton INTEGER PRIMARY KEY CHECK(singleton=1), task TEXT NOT NULL,
-                    executor TEXT NOT NULL, previous TEXT, generation INTEGER NOT NULL CHECK(generation>0));
-                CREATE TABLE runs(workload TEXT PRIMARY KEY, run TEXT NOT NULL UNIQUE, intent BLOB NOT NULL,
-                    state TEXT NOT NULL CHECK(state IN ('pending','starting','running','finished')),
-                    pid INTEGER, exit_code INTEGER, stop INTEGER NOT NULL DEFAULT 0,
-                    restarts INTEGER NOT NULL, observed TEXT, proof BLOB, logs BLOB, boot TEXT NOT NULL);
+            command.CommandText = $"""
+                {SupervisorSchema};
+                {RunsSchema};
                 CREATE TABLE retirements(run TEXT PRIMARY KEY, workload TEXT NOT NULL, boot TEXT NOT NULL,
                     supervisor_task TEXT NOT NULL, generation INTEGER NOT NULL, retired_at TEXT NOT NULL,
                     proof BLOB NOT NULL);

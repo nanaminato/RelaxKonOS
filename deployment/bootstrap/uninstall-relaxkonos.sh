@@ -521,6 +521,20 @@ try:
                 guard(not tasks)
             else:
                 guard(all(t["state"] in ("cancelled","succeeded","failed","timedOut","interrupted") for t in tasks))
+        # The coordinator runs as the Server identity and cannot inspect the
+        # root-only Agent journals. Use only the verified Guardian image.
+        evidence = any(n.startswith(("workload-", "script-claims.", ".run-")) or
+                       n in (".owner.lock", "scripts.json", "workloads.json") for n in os.listdir(guardian))
+        required = not detached and record["guardianEnabled"] and (
+            record["autoStart"] or subprocess.check_output(
+                ["systemctl","show","relaxkonos-guardian.service","-p","MainPID","--value"],text=True).strip() != "0")
+        if not detached and (evidence or required or keep == "true"):
+            guard(record["guardianEnabled"] or os.path.lexists(guardian+"/program"))
+            check = subprocess.run([guardian+"/program/RelaxKonOS.Guardian.Agent", "--check-uninstall",
+                                    "keep" if keep == "true" else "remove", guardian],
+                                   cwd="/", env={"PATH":"/usr/bin:/bin"}, stdin=subprocess.DEVNULL,
+                                   capture_output=True, timeout=15)
+            guard(check.returncode == 0 and check.stdout == b"guardian-uninstall-ok\n")
     targets = [program, "/usr/local/lib/relaxkonos", guardian]
     if installed and (selected or purge == "true"):
         import pwd

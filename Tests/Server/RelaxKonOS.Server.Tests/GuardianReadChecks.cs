@@ -240,11 +240,25 @@ public static class GuardianReadChecks
             // Recreate the failure window between authorization and Process.Start
             // in a separate journal, then start the real Agent with boot enabled.
             var journalPath = Path.Combine(root.FullName, "workload-runs.db");
+            async Task<FileStream> AcquireFixtureLeaseAsync()
+            {
+                for (var attempt = 0; ; attempt++)
+                {
+                    try
+                    {
+                        return File.Open(Path.Combine(root.FullName, ".owner.lock"), FileMode.OpenOrCreate,
+                            FileAccess.ReadWrite, FileShare.None);
+                    }
+                    catch (IOException ex) when (OperatingSystem.IsWindows() && (ex.HResult & 0xffff) == 32 && attempt < 20)
+                    {
+                        await Task.Delay(100);
+                    }
+                }
+            }
+            using var owner = await AcquireFixtureLeaseAsync();
             File.Move(journalPath, journalPath + ".original");
             var journalOptions = new GuardianRuntime.GuardianAgentOptions(pipe, secret, root.FullName,
                 !OperatingSystem.IsWindows(), new GuardianRuntime.ProtectedServerMonitorOptions());
-            using var owner = File.Open(Path.Combine(root.FullName, ".owner.lock"), FileMode.OpenOrCreate,
-                FileAccess.ReadWrite, FileShare.None);
             var journal = new GuardianRuntime.WorkloadJournal(journalOptions, new(owner));
             await journal.TakeOverAsync(new Dictionary<string, ProcessDefinitionDto>(), CancellationToken.None);
             var unused = journal.Reserve(definition, 0);
@@ -508,7 +522,54 @@ public static class GuardianReadChecks
                 var definitions = new Dictionary<string, ProcessDefinitionDto> { [receipt.Id] = receipt };
                 var ct = CancellationToken.None;
                 await first.TakeOverAsync(definitions, ct);
+                var scriptJournal = new GuardianRuntime.ScriptClaimJournal(options);
+                await scriptJournal.TakeOverAsync([], ct);
+                bool Ready(bool keep = false)
+                {
+                    try
+                    {
+                        GuardianRuntime.WorkloadJournal.VerifyUninstall(root, keep, () => (options, "test-scope"));
+                        return true;
+                    }
+                    catch (Exception ex) when (GuardianRuntime.WorkloadJournal.Failed(ex)) { return false; }
+                }
+                Check(Ready() && Ready(true), "Empty registered queues allow uninstall after the snapshot check");
+                var claimsPath = Path.Combine(root, "script-claims.db");
+                void QueueChange(string sql)
+                {
+                    using var db = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+                        { DataSource = claimsPath, Pooling = false }.ToString());
+                    db.Open();
+                    using var cmd = db.CreateCommand();
+                    cmd.CommandText = sql;
+                    cmd.ExecuteNonQuery();
+                }
+                QueueChange("INSERT INTO claims SELECT 'job',zeroblob(32),executor,'claimed' FROM queue");
+                Check(!Ready() && !Ready(true), "Admission before script snapshot blocks both uninstall selections");
+                QueueChange("UPDATE claims SET state='settled'");
+                Check(Ready(), "Settled claim can outlive the bounded result history");
+                File.Move(claimsPath, claimsPath + ".saved");
+                Check(!Ready() && !File.Exists(claimsPath), "Missing queue is never recreated by uninstall");
+                File.Move(claimsPath + ".saved", claimsPath);
+                [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode,
+                    ExactSpelling = true)]
+                static extern bool CreateHardLinkW(string path, string existing, IntPtr security);
+                Check(CreateHardLinkW(claimsPath + ".alias", claimsPath, IntPtr.Zero), "Prepared linked journal");
+                Check(!Ready(), "Hard-linked Guardian journal refused");
+                File.Delete(claimsPath + ".alias");
+                foreach (var suffix in new[] { "-journal", "-shm", "-wal" })
+                {
+                    Check(CreateHardLinkW(claimsPath + suffix, claimsPath, IntPtr.Zero), "Prepared linked sidecar");
+                    Check(!Ready(), "Linked SQLite sidecar refused");
+                    File.Delete(claimsPath + suffix);
+                }
+                QueueChange("ALTER TABLE claims RENAME TO hidden; CREATE VIEW claims AS SELECT * FROM hidden WHERE 0");
+                Check(!Ready(), "An empty view cannot stand in for the admission ledger");
+                QueueChange("DROP VIEW claims; DROP TABLE hidden");
+                File.Delete(claimsPath);
+                await new GuardianRuntime.ScriptClaimJournal(options).TakeOverAsync([], ct);
                 var pending = first.Reserve(receipt, 0);
+                Check(!Ready() && !Ready(true), "Unclaimed launch blocks uninstall even without a live PID");
                 var next = new GuardianRuntime.WorkloadJournal(options, lease);
                 await next.TakeOverAsync(definitions, ct);
                 Check(next.Read(receipt) == null, "Pending launch permission is revoked on takeover");
@@ -588,6 +649,7 @@ public static class GuardianReadChecks
                 await ExpectRefusal("Unverified pending launch blocks controller transfer");
                 Check(next.Read(receipt)?.Run == live.Run, "Rejected transfer preserves the run and executor");
                 ChangeRow("state='starting'");
+                Check(!Ready() && !Ready(true), "Unknown launch outcome cannot be detached or discarded");
                 var changed = new GuardianRuntime.WorkloadJournal(options, lease);
                 try
                 {

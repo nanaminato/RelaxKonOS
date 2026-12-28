@@ -34,6 +34,16 @@ internal sealed class ScriptClaimJournal(GuardianAgentOptions options)
         catch { db.Dispose(); throw; }
     }
 
+    internal const string QueueSchema = """
+        CREATE TABLE queue (singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+            id TEXT NOT NULL, executor TEXT NOT NULL, previous TEXT, generation INTEGER NOT NULL)
+        """;
+
+    internal const string ClaimsSchema = """
+        CREATE TABLE claims (id TEXT PRIMARY KEY, signature BLOB NOT NULL CHECK(length(signature)=32),
+            executor TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('claimed','settled','interrupted')))
+        """;
+
     // Program has already taken .owner.lock. Do not open the IPC endpoint until
     // recovery of the bounded results and the queue generation have both completed.
     internal async Task TakeOverAsync(IReadOnlyCollection<string> retained, CancellationToken ct)
@@ -45,11 +55,9 @@ internal sealed class ScriptClaimJournal(GuardianAgentOptions options)
         command.Transaction = tx;
         if (create)
         {
-            command.CommandText = """
-                CREATE TABLE queue (singleton INTEGER PRIMARY KEY CHECK(singleton=1),
-                    id TEXT NOT NULL, executor TEXT NOT NULL, previous TEXT, generation INTEGER NOT NULL);
-                CREATE TABLE claims (id TEXT PRIMARY KEY, signature BLOB NOT NULL CHECK(length(signature)=32),
-                    executor TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('claimed','settled','interrupted')));
+            command.CommandText = $"""
+                {QueueSchema};
+                {ClaimsSchema};
                 CREATE INDEX unclosed ON claims(state) WHERE state='claimed';
                 INSERT INTO queue VALUES(1,$id,$executor,NULL,1);
                 """;

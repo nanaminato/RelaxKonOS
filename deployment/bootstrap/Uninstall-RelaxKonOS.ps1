@@ -294,6 +294,27 @@ function Assert-GuardianTasks {
     }
 }
 
+function Assert-GuardianJournals {
+    $directory = Join-Path $DataRoot 'guardian'
+    $required = $KeepGuardian -or ($state.guardianEnabled -and $state.autoStart) -or
+        (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'" -ErrorAction Stop).ProcessId
+    if (-not $required -and -not (Test-Path -LiteralPath $directory -ErrorAction Stop)) { return }
+    $null = Get-PhysicalDirectory $directory
+    if (-not $required -and -not (Get-ChildItem -Force -LiteralPath $directory -ErrorAction Stop |
+        Where-Object { $_.Name -match '^(workload-|script-claims\.|\.run-)|^(\.owner\.lock|scripts\.json|workloads\.json)$' })) { return }
+    $modeName = if ($KeepGuardian) { 'keep' } else { 'remove' }
+    $image = if ($KeepGuardian) { Join-Path $InstallRoot ('guardian-service\' + $state.version) }
+        else { Join-Path $activePayload 'guardian' }
+    $null = Get-PhysicalDirectory $image
+    $check = Join-Path $image 'RelaxKonOS.Guardian.Agent.exe'
+    $null = Get-FileStamp $check
+    $PSNativeCommandUseErrorActionPreference = $false
+    $result = @(& $check '--check-uninstall' $modeName $directory 2>$null)
+    if ($LASTEXITCODE -ne 0 -or $result.Count -ne 1 -or $result[0] -cne 'guardian-uninstall-ok') {
+        throw 'Guardian workload or script journal cannot establish a safe uninstall.'
+    }
+}
+
 function Remove-PlatformEntry([string] $Path, [string] $Parent, [switch] $DeferHostIdentity) {
     $full = [IO.Path]::GetFullPath($Path)
     if ([IO.Path]::GetDirectoryName($full) -ne $Parent) { throw 'Unexpected platform child.' }
@@ -393,6 +414,7 @@ if ($Mode -eq 'windowsSystem') {
         }
     }
     Assert-GuardianTasks
+    Assert-GuardianJournals
 }
 $selectedComponents = @($RemoveComponents -split ',' | Where-Object { $_ })
 if (($selectedComponents -join ',') -ne $RemoveComponents -or
@@ -740,7 +762,7 @@ function Publish-GuardianHandoff {
 function Assert-IndependentRemoval {
     Assert-Registrations -Stopped
     Assert-ProxyServerIndependent
-    if ($Mode -eq 'windowsSystem') { Assert-GuardianTasks }
+    if ($Mode -eq 'windowsSystem') { Assert-GuardianTasks; Assert-GuardianJournals }
     if ($KeepGuardian) {
         $confirmed = Get-GuardianHandoff $InstallRoot $DataRoot $state.version $healthUrl -CheckHost
         if ($confirmed.ProcessId -ne $retainedAgent.ProcessId -or $confirmed.ConfigHash -cne $retainedAgent.ConfigHash) {
@@ -758,7 +780,10 @@ function Assert-Continuity {
 function Assert-RemovalScope([string] $Step) {
     Assert-Registrations -Stopped
     Assert-ProxyServerIndependent
-    if ($Mode -eq 'windowsSystem') { Assert-GuardianTasks }
+    if ($Mode -eq 'windowsSystem') {
+        Assert-GuardianTasks
+        if ($Step -ne 'data' -or $KeepGuardian) { Assert-GuardianJournals }
+    }
     Assert-Continuity
     if ((Get-DataStamp) -cne $evidence.Data) { throw 'Platform data identity changed.' }
     if ($Step -eq 'data') {

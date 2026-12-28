@@ -2,6 +2,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using RelaxKonOS.Guardian.Agent;
 
+if (args is ["--check-uninstall", ..])
+{
+    Environment.ExitCode = WorkloadJournal.CheckUninstall(args);
+    return;
+}
+
 if (args is ["--workload-host"])
 {
     await WorkloadHost.RunAsync();
