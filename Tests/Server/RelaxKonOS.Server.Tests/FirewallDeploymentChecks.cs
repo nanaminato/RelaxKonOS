@@ -126,6 +126,32 @@ internal static class FirewallDeploymentChecks
         TestAssert.Assert((await Query(interrupted.OperationId))?.Phase == Restored && host.Restores == 3 &&
             host.Writes == writes + 1, "Receipt lookup dispatched or repeated a restoration");
 
+        host.Mode = "lost";
+        var disconnected = await Apply(await Request());
+        var operation = disconnected.OperationId;
+        var pending = await Journal().FindAsync(grant, operation, null, default);
+        var restored = host.Last! with
+        {
+            Outcome = FirewallNativeOutcome.Restored, NativeRevision = pending!.Plan.Approved.NativeRevision
+        };
+        Task<bool> Recheck() => Journal().RecheckRestoredAsync(operation, host, default);
+        TestAssert.Assert(!await Recheck(), "Host maintenance accepted applied receipt");
+        host.Last = restored with { OperationId = Guid.NewGuid() };
+        TestAssert.Assert(!await Recheck(), "Host maintenance accepted another operation");
+        host.Last = restored with { RecoveryRevision = "other" };
+        TestAssert.Assert(!await Recheck(), "Host maintenance accepted another review");
+        host.Last = restored;
+        host.FailRestoreCheck = true;
+        TestAssert.Assert(!await Recheck(), "Host maintenance ignored lost management path");
+        host.FailRestoreCheck = false;
+        manage = false;
+        TestAssert.Assert(await Recheck() && !await Recheck(), "Failed one-shot host confirmation");
+        await Reject(() => Query(operation), 403);
+        manage = true;
+        TestAssert.Assert((await Query(operation))?.Phase == Restored && host.Restores == 3 &&
+            host.Writes == writes + 2, "Host confirmation dispatched another edit");
+        host.Mode = "";
+
         await PolicyAsync(grant, ledger, keys, clock, live.OperationId, Query, async () => { await Apply(await Request()); });
 
         host.Mode = "drift";

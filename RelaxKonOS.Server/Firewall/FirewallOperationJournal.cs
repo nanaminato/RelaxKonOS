@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using RelaxKonOS.Protocol.Firewall;
 using RelaxKonOS.Server.Observations;
+using RelaxKonOS.Server.Storage;
 using static RelaxKonOS.Protocol.Firewall.FirewallOperationPhase;
 
 namespace RelaxKonOS.Server.Firewall;
@@ -20,7 +21,7 @@ internal sealed record FirewallOperation<TApproval>(Guid Id, string Owner, strin
 
 // One HostGlobal database owns one firewall policy. Only protected evidence survives a restart.
 internal sealed class FirewallOperationJournal<TApproval>(FirewallReferenceLedger store, IDataProtectionProvider protection,
-    TimeProvider clock)
+    TimeProvider clock) where TApproval : IVerifiedFirewallChange
 {
     private static string Hash(object value) =>
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
@@ -49,10 +50,36 @@ internal sealed class FirewallOperationJournal<TApproval>(FirewallReferenceLedge
             ? "RelaxKonOS.Firewall.PolicyOperation.v1" : "RelaxKonOS.Firewall.RuleOperation.v1", id.ToString("N"), owner);
 
     internal async Task<FirewallOperation<TApproval>?> FindAsync(FirewallReadGrant grant, Guid id,
+        IFirewallOperationRequest? request, CancellationToken ct) =>
+        await ReadAsync(id, Owner(grant), request, ct);
+
+    // Operator-selected host maintenance. No receipt is exported, no user grant is
+    // manufactured and neither apply nor rollback may be invoked from this path.
+    internal async Task<bool> RecheckRestoredAsync(Guid id, IConditionalFirewallHost<TApproval> host, CancellationToken ct)
+    {
+        if (id == Guid.Empty) return false;
+        using var lease = HostOperationLease.TryEnter("Firewall", id, 200);
+        if (lease == null) return false;
+        var entry = await ReadAsync(id, null, null, ct);
+        if (entry == null || !entry.Pending || entry.Phase is not
+            (Dispatching or Unconfirmed or Committed or Restoring or RecoveryRequired)) return false;
+        var plan = entry.Plan;
+        var receipt = await host.ReadReceiptAsync(plan, ct);
+        if (receipt is not { Outcome: FirewallNativeOutcome.Restored } || receipt.OperationId != id ||
+            string.IsNullOrWhiteSpace(receipt.RecoveryRevision) || receipt.RecoveryRevision != plan.Approved.RecoveryRevision ||
+            string.IsNullOrWhiteSpace(receipt.NativeRevision) || receipt.NativeRevision != plan.Approved.NativeRevision)
+            return false;
+        var checks = await host.CheckAsync(plan, true, ct);
+        if (!checks.Passed || checks.NativeRevision != receipt.NativeRevision) return false;
+        if (!entry.RestorationStarted) entry = await AdvanceAsync(entry, Restoring, null, ct);
+        await AdvanceAsync(entry, Restored, checks, ct);
+        return true;
+    }
+
+    private async Task<FirewallOperation<TApproval>?> ReadAsync(Guid id, string? expectedOwner,
         IFirewallOperationRequest? request, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var owner = Owner(grant);
         using var db = store.Open(false);
         using var command = db.CreateCommand();
         command.CommandText = """
@@ -62,7 +89,8 @@ internal sealed class FirewallOperationJournal<TApproval>(FirewallReferenceLedge
         command.Parameters.AddWithValue("$id", id.ToString("N"));
         using var row = await command.ExecuteReaderAsync(ct);
         if (!await row.ReadAsync(ct)) return null;
-        if (owner != row.GetString(0)) throw new UnauthorizedAccessException();
+        var owner = row.GetString(0);
+        if (expectedOwner != null && expectedOwner != owner) throw new UnauthorizedAccessException();
         var bytes = Protector(id, owner).Unprotect((byte[])row[4]);
         var entry = JsonSerializer.Deserialize<FirewallOperation<TApproval>>(bytes) ?? throw new InvalidDataException();
         if (entry.Id != id || entry.Owner != owner || entry.Request != row.GetString(1) ||

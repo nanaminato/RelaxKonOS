@@ -36,6 +36,12 @@ internal class FirewallModule : IServerModule, IServerModuleResidency, IServerMo
             builder.Services.AddSingleton<IFirewallSafetyAuthority>(sp => sp.GetRequiredService<FirewallGuardHost>());
             if (rules) builder.Services.AddSingleton<IConditionalFirewallHost<VerifiedFirewallChange>>(sp =>
                 sp.GetRequiredService<FirewallGuardHost>().Rules);
+            if (windows && builder.Configuration["Firewall:WindowsGuard:RecheckRestoredOperation"] is { Length: > 0 } selected)
+            {
+                if (!Guid.TryParseExact(selected, "D", out var id) || id == Guid.Empty)
+                    throw new InvalidOperationException("Invalid Windows firewall recheck operation ID.");
+                builder.Services.AddHostedService(sp => ActivatorUtilities.CreateInstance<FirewallRestorationCheck>(sp, id));
+            }
             if (defaults) builder.Services.AddSingleton<IConditionalFirewallHost<VerifiedFirewallPolicy>>(sp =>
                 sp.GetRequiredService<FirewallGuardHost>().Defaults);
         }
