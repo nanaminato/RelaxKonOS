@@ -1,0 +1,15 @@
+PASS app.relaxkonos.mobile.core.net.ManagedFrpsHttpTest 2
+PASS app.relaxkonos.mobile.core.net.ManagedFrpsWireTest 4
+PASS app.relaxkonos.mobile.core.net.TunnelHttpTest 4
+PASS app.relaxkonos.mobile.core.net.TunnelWireTest 5
+PASS app.relaxkonos.mobile.data.ManagedFrpsRepositoryTest 9
+PASS app.relaxkonos.mobile.data.TunnelMutationJournalTest 2
+PASS app.relaxkonos.mobile.data.TunnelRepositoryTest 7
+PASS app.relaxkonos.mobile.servercenter.LoginTunnelOwnershipTest 4
+PASS app.relaxkonos.mobile.servercenter.ManagedLoginTunnelResolutionTest 11
+PASS app.relaxkonos.mobile.servercenter.SshLoginTunnelProfileTest 5
+PASS app.relaxkonos.mobile.ui.manage.tunnels.ManagedFrpsDraftTest 4
+PASS app.relaxkonos.mobile.ui.manage.tunnels.TunnelDraftTest 4
+PASS app.relaxkonos.mobile.ui.manage.tunnels.TunnelEditorOwnershipTest 5
+PASS app.relaxkonos.mobile.ui.manage.tunnels.TunnelReadStateTest 3
+PASS 69 tests

@@ -1,0 +1,19 @@
+archive 299f7181aef0cfd7df6d55f474989d87fd7b8f9c4ac55d55cb759a7e97e5a74e 278876160
+bundle: OK
+PASS verified systemd runner
+PASS starting isolated tunnel-removal check
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS unversioned and unknown fields rejected, first protected value advanced revision to 2
+PASS legacy DELETE absent, unknown field, wrong confirmation, target substitution and stale revision rejected
+PASS confirmed single draft removal, replay refused, sibling intact
+PASS managed draft removed after Helper confirmed no active process
+PASS Core and Helper restarted, receipt survived, protected profile value and sibling retained
+PASS rotation fenced stale replacement, auth disable, removal review and apply at revision 4
+PASS legacy profile DELETE, linked profile, switched target, rotation and wrong confirmation refused
+PASS profile and encrypted value removed atomically, second restart retained both receipts and other profile
+PASS real offline purge probe blocked with drafts then profile alone, passed after both explicit removals despite retained receipts
+PASS systemd tunnel-removal acceptance
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed

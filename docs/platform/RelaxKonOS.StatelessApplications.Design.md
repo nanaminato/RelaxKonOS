@@ -292,7 +292,7 @@ Linux 系统版 SSH 预览分别列出证书续期、PostgreSQL 备份和订阅�
 - **Docker**：联网构建、第三方卷插件与跨主机存储验证、现场不可读或缺少进程退出证据时的未确认操作处置，以及非 Docker 模块对引擎内部调用的边界收口。
 - **FileServices (SMB)**：Windows 非空归属清理与受管共享移除（创建连续性证明）、Windows Server 角色实测。
 - **Firewall**：Windows 防火墙物理断网、全局策略以及防火墙启停实机验证。
-- **Tunnels (FRPC)**：[第 414 轮](RelaxKonOS.StatelessApplications.Acceptance.md#tunnel-removal-414)已验 LinuxSystem 单条已停止且无绑定的定义删除、保留凭据与跨端接管。[第 415 轮](RelaxKonOS.StatelessApplications.Acceptance.md#tunnel-profile-415)已验 LinuxSystem 和 WindowsSystem 的档案与所存令牌评审移除，LinuxUser 已验宿主拒绝。[第 417 轮](RelaxKonOS.StatelessApplications.Acceptance.md#tunnel-ui-417)已验桌面交接后模拟器界面删除。待验 WindowsUser、Windows SCM/ACL 真实服务安装（含安全软件拦截处置）、非回环后端、Helper 交换中断电恢复、桌面界面和实体移动设备操作。
+- **Tunnels (FRPC)**：[第 414 轮](RelaxKonOS.StatelessApplications.Acceptance.md#tunnel-removal-414)已验 LinuxSystem 单条已停止且无绑定的定义删除、保留凭据与跨端接管。[第 415 轮](RelaxKonOS.StatelessApplications.Acceptance.md#tunnel-profile-415)已验 LinuxSystem 和 WindowsSystem 的档案与所存令牌评审移除，LinuxUser 已验宿主拒绝。[第 417 轮](RelaxKonOS.StatelessApplications.Acceptance.md#tunnel-ui-417)已验桌面交接后模拟器界面删除。[第 418 轮](RelaxKonOS.StatelessApplications.Acceptance.md#tunnel-token-418)两种系统版验证令牌条件写入，轮换推进档案修订并使先前的编辑与移除评审失效。待验 WindowsUser、Windows SCM/ACL 真实服务安装（含安全软件拦截处置）、非回环后端、Helper 交换中断电恢复、桌面界面和实体移动设备操作。
 - **Tailscale**：真实节点登录、浏览器授权交接、实际控制写入和 Windows 个人版实测。[第 406 轮](RelaxKonOS.StatelessApplications.Acceptance.md#tailscale-routes-406)核对现有写契约、旧请求拒绝与模块禁用。
 - **Databases & ProxyServer & 持续任务**：
   - 数据库：已有归属丢失后的核验与恢复、Windows 个人版联调、平板维护操作与物理断电恢复。
