@@ -1,0 +1,19 @@
+archive 2b29c9c10cdf9cceee8b45f32046ba1d71433015a424108c6e8b82037177626c 278835200
+bundle: OK
+PASS verified systemd runner
+PASS starting isolated docker check
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS Core owns host, opted-in standby idle
+PASS Core down, no Docker socket permission, both probes inconclusive
+PASS two offline baselines with only the standby and Helper, no login
+PASS real networks list timeout while info remained healthy, offline sequence 0/1
+PASS info timeout during inventory outage, offline sequence 1/1
+PASS standby restarted during both outages without duplicate events
+PASS engine info recovery kept the list incident open, offline sequence 2/1
+PASS complete inventory resolved the second incident while Core was down, sequence 2/2
+PASS Core authenticated after 6.4s with stalled probe, two resolved incidents, no late timeout
+PASS systemd docker acceptance
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed

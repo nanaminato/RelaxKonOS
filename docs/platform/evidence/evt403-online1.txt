@@ -1,0 +1,40 @@
+archive 2b29c9c10cdf9cceee8b45f32046ba1d71433015a424108c6e8b82037177626c 278835200
+bundle: OK
+PASS verified systemd runner
+PASS starting isolated docker check
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS authenticated local Docker inventory baseline pid=83
+PASS client disconnect while info was stalled did not report an API timeout
+PASS info timeout 15.1s, ping HTTP 200, same service pid=83, one API alert=0ccaf057-0ce8-49cd-81f0-b44c8f6a3f8f
+PASS API outage stayed open across Core restart and two polling intervals
+PASS info timeout 15.1s, ping HTTP 200, same service pid=83, one API alert=0ccaf057-0ce8-49cd-81f0-b44c8f6a3f8f
+PASS two real inventory reads, original API alert resolved once, no daemon outage
+PASS networks timeout 15.1s, inventory HTTP 200 unavailable, info OK, pid=83, alert=4681b36e-09fb-4e3a-b90c-1119ce210810
+PASS networks timeout 15.2s, inventory HTTP 200 unavailable, info OK, pid=83, alert=4681b36e-09fb-4e3a-b90c-1119ce210810
+PASS containers/json timeout 15.2s, inventory HTTP 200 unavailable, info OK, pid=83, alert=4681b36e-09fb-4e3a-b90c-1119ce210810
+PASS images/json timeout 15.1s, inventory HTTP 200 unavailable, info OK, pid=83, alert=4681b36e-09fb-4e3a-b90c-1119ce210810
+PASS volumes timeout 15.1s, inventory HTTP 200 unavailable, info OK, pid=83, alert=4681b36e-09fb-4e3a-b90c-1119ce210810
+PASS partial inventory after network read refusal did not close the inventory incident
+PASS complete reads resolved inventory once, service and info checkpoints unaffected
+PASS default configuration did not issue background info reads
+PASS no Core socket permission, no requests or API baseline
+PASS background info established its own baseline without login or inventory
+PASS unattended timeout, API sequence=1, service pid=83
+PASS Core restart and denied info reads did not resolve the incident
+PASS unattended recovery, API sequence=2, no inventory requests
+PASS one resolved API alert=95b22207-d62c-4dd3-86e8-3c2f245bd21a, occurrence count=1
+PASS inventory probe without socket permission sent no request and wrote no baseline
+PASS unattended inventory-only baseline, engine info checkpoint absent
+PASS unattended network list timeout, inventory sequence=1, engine ping OK, pid=83
+PASS restart, healthy info and HTTP denial preserved the open inventory incident
+PASS volume list stalled across info polls, no duplicate incident and no API timeout
+PASS four complete lists recovered inventory without login, sequence=2
+PASS authenticated replay, one resolved inventory alert=62b1c024-41ab-4e71-aec7-de00e1afcff0, occurrence count=1
+PASS paused during info read, service sequence=1, API still 2, pid=83
+PASS resumed same daemon, service sequence=2, API still 2, background reads resumed
+PASS stopped daemon remained inactive with socket listening, API sequence=2
+PASS systemd docker acceptance
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed

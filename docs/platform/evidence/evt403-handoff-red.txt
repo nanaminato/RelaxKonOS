@@ -1,0 +1,18 @@
+archive dc58d95860bc1b825a2baf714921e401cc883d2ecf9c06ec4531883a2d5d7d90 278845440
+bundle: OK
+PASS verified systemd runner
+PASS starting isolated docker check
+Traceback (most recent call last):
+File "/opt/squid-systemd-live.py", line 1143, in <module>
+File "docker-api-systemd-live.py", line 141, in <module>
+assert core.poll() is None, ('Core', core.returncode)
+File "docker-watch-api-live.py", line 67, in <module>
+AssertionError: standby continued into image list after handoff
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS Core owns host, opted-in standby idle
+PASS Core down, no Docker socket permission, both probes inconclusive
+PASS two offline baselines with only the standby and Helper, no login
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 1
+PASS upload removed
