@@ -48,6 +48,41 @@ internal static class FirewallHandoffChecks
         return 0;
     }
 
+    internal static async Task<int> DefaultsAsync(HttpClient http, AuthSession session, bool incoming, CancellationToken ct)
+    {
+        var sdk = CreateSdk(http, session, ct);
+        var initial = await sdk.ObservePolicyAsync(ct);
+        var original = new FirewallPolicyProfile("ufw", true, "deny", "allow");
+        if (!initial.CanReview || initial.Revision == null || initial.Profiles.Single() != original ||
+            (await sdk.ObserveRulesAsync(ct)).RuleSetRevision != initial.Revision) return 140;
+        var desired = incoming ? original with { Incoming = "allow" } : original with { Outgoing = "deny" };
+        var change = new FirewallPolicyIntent(FirewallPolicyAction.SetDefaults, initial.Revision,
+            Incoming: desired.Incoming, Outgoing: desired.Outgoing);
+        var stale = await sdk.PreviewPolicyAsync(change, ct);
+        var review = await sdk.PreviewPolicyAsync(change, ct);
+        if (review.ReviewId == null || stale.ReviewId == null || review.Before.Single() != original) return 141;
+        var id = Guid.NewGuid();
+        var receipt = await sdk.ApplyPolicyAsync(id, review, ct);
+        if (receipt.Phase != FirewallOperationPhase.Verified || await sdk.GetPolicyOperationAsync(id, ct) != receipt) return 142;
+        var applied = await sdk.ObservePolicyAsync(ct);
+        if (!applied.CanReview || applied.Profiles.Single() != desired || applied.Revision == initial.Revision ||
+            (await sdk.ObserveRulesAsync(ct)).RuleSetRevision != applied.Revision) return 143;
+        Console.WriteLine($"verified {id:D}");
+        Console.Out.Flush();
+        if (await Console.In.ReadLineAsync(ct) != "handoff") return 144;
+
+        // Android restored the original UFW defaults. The old controller
+        // can still observe them, but even a matching revision is insufficient.
+        var observed = await sdk.ObservePolicyAsync(ct);
+        if (observed.CanReview || observed.Profiles.Single() != original || observed.Revision != initial.Revision) return 145;
+        await ExpectRevoked(() => sdk.GetPolicyOperationAsync(id, ct));
+        await ExpectRevoked(() => sdk.PreviewPolicyAsync(change, ct));
+        await ExpectRevoked(() => sdk.ApplyPolicyAsync(Guid.NewGuid(), stale, ct));
+        await session.LogoutAsync(ct);
+        Console.WriteLine("PASS desktop observed restored defaults at original revision, receipt, preview and prior approval revoked");
+        return 0;
+    }
+
     private static IServerFirewallObservation CreateSdk(HttpClient http, AuthSession session, CancellationToken ct)
     {
         var app = new AppId("relaxkonos.firewall");
