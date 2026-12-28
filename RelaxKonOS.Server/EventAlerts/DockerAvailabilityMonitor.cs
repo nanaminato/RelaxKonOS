@@ -15,13 +15,14 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
     private DockerServiceSample? _previous;
     private DockerServiceSample? _reported;
     private int _backoff;
-    private Task _probe = Task.CompletedTask;
+    private Task _infoProbe = Task.CompletedTask;
+    private Task _inventoryProbe = Task.CompletedTask;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (!OperatingSystem.IsLinux() || !Guid.TryParse(instance.InstanceId, out var id) || id == Guid.Empty) return;
         try { await MonitorAsync(id, stoppingToken); }
-        finally { await _probe; }
+        finally { await Task.WhenAll(_infoProbe, _inventoryProbe); }
     }
 
     private async Task MonitorAsync(Guid id, CancellationToken stoppingToken)
@@ -35,7 +36,8 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
                 var installed = Directory.Exists("/run/systemd/system") && File.Exists("/usr/bin/dockerd");
                 var sample = installed ? await SampleAsync(stoppingToken) : null;
                 delay = await ObserveAsync(id, sample, stoppingToken);
-                _ = ScheduleProbe(sample, LocalDockerInventoryReader.ProbeLocalInfoAsync, SampleAsync, stoppingToken);
+                _ = ScheduleProbe(false, sample, LocalDockerInventoryReader.ProbeLocalInfoAsync, SampleAsync, stoppingToken);
+                _ = ScheduleProbe(true, sample, LocalDockerInventoryReader.ProbeLocalInventoryAsync, SampleAsync, stoppingToken);
                 warned = false;
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
@@ -50,24 +52,28 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
         }
     }
 
-    internal Task ScheduleProbe(DockerServiceSample? sample, Func<CancellationToken, Task<bool?>> read,
+    internal Task ScheduleProbe(bool inventory, DockerServiceSample? sample, Func<CancellationToken, Task<bool?>> read,
         Func<CancellationToken, Task<DockerServiceSample?>> confirm, CancellationToken ct)
     {
-        if (options.DockerApiProbeEnabled && _probe.IsCompleted && !ct.IsCancellationRequested &&
+        // An unanswered list request must not stall /info or suppress passive service checks.
+        ref var probe = ref (inventory ? ref _inventoryProbe : ref _infoProbe);
+        var enabled = inventory ? options.DockerInventoryProbeEnabled : options.DockerApiProbeEnabled;
+        if (enabled && probe.IsCompleted && !ct.IsCancellationRequested &&
             _consecutive == 2 && sample is { State: DockerServiceState.Running } && sample == _reported)
-            _probe = ProbeAsync(sample, read, confirm, ct);
-        return _probe;
+            probe = ProbeAsync(inventory ? api.Inventory : api.EngineInfo, sample, read, confirm, ct);
+        return probe;
     }
 
-    private async Task ProbeAsync(DockerServiceSample sample, Func<CancellationToken, Task<bool?>> read,
+    private static async Task ProbeAsync(DockerApiHealth.Observation source, DockerServiceSample sample,
+        Func<CancellationToken, Task<bool?>> read,
         Func<CancellationToken, Task<DockerServiceSample?>> confirm, CancellationToken ct)
     {
         try
         {
-            var attempt = api.EngineInfo.Begin();
+            var attempt = source.Begin();
             if (await read(ct) is not bool healthy || ct.IsCancellationRequested ||
                 await confirm(ct) != sample || ct.IsCancellationRequested) return;
-            await api.EngineInfo.ReportAsync(attempt, healthy);
+            await source.ReportAsync(attempt, healthy);
         }
         catch (Exception)
         {

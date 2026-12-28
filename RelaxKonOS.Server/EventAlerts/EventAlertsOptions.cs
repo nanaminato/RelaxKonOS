@@ -13,6 +13,7 @@ public sealed class EventAlertsOptions
     public int MaximumSuppressionHours { get; set; } = 168;
 
     public bool DockerApiProbeEnabled { get; set; }
+    public bool DockerInventoryProbeEnabled { get; set; }
     public int DockerSampleSeconds { get; set; } = 15;
     public int DockerStoppedSamples { get; set; } = 3;
 

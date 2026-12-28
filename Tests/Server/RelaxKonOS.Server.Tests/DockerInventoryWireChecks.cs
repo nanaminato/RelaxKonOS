@@ -58,6 +58,8 @@ internal static class DockerInventoryWireChecks
             }
             await context.Response.WriteAsync(path switch
             {
+                "/v1.47/info" when mode == "restart" && calls.Count > 1 => """{"ID":"engine-b"}""",
+                "/v1.47/containers/json?all=1" when mode == "duplicates" => JsonSerializer.Serialize(new[] { container, container }),
                 "/v1.47/info" => mode == "duplicate" ? """{"ID":"hidden","ID":"engine-a"}""" : """{"ID":"engine-a"}""",
                 "/v1.47/containers/json?all=1" => JsonSerializer.Serialize(new[] { container }),
                 "/v1.47/images/json?all=1" => JsonSerializer.Serialize(new[] { new { Id = image, RepoTags = new[] { "b:1", "a:1" } } }),
@@ -132,5 +134,24 @@ internal static class DockerInventoryWireChecks
         TestAssert.Assert((await Read("disconnect")) is { Summary.Outcome: ObservationOutcome.Unavailable, Items.Count: 0 } &&
             connections == before + 1 && calls.Count == 1, "Connection replaced during inventory");
         Console.WriteLine("PASS Docker local Engine wire, fixed connection, warning, redirect and duplicate rejection.");
+
+        async Task<bool?> Probe(string scenario)
+        {
+            mode = scenario;
+            calls.Clear();
+            using var reader = new LocalDockerInventoryReader(grant.Endpoint, Connect);
+            return await reader.CheckInventoryAsync(default);
+        }
+        before = connections;
+        TestAssert.Assert(await Probe("ok") == true && connections == before + 1 &&
+            calls.SequenceEqual(["GET /v1.47/info", "GET /v1.47/containers/json?all=1", "GET /v1.47/images/json?all=1",
+                "GET /v1.47/networks", "GET /v1.47/volumes", "GET /v1.47/info"]), "Incomplete unattended inventory.");
+        TestAssert.Assert(await Probe("restart") == null, "Changed identity established a healthy baseline.");
+        foreach (var scenario in new[] { "warnings", "duplicates", "redirect", "disconnect", "duplicate" })
+        {
+            try { await Probe(scenario); throw new Exception("Unverified inventory accepted: " + scenario); }
+            catch (Exception error) when (error is DockerReadException or IOException or JsonException) { }
+        }
+        Console.WriteLine("PASS Docker background read requires four complete lists and matching engine identity.");
     }
 }

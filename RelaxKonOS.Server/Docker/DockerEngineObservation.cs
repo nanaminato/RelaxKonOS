@@ -58,16 +58,7 @@ internal sealed partial class DockerEngineObservation(IDockerInventoryReader rea
                 try
                 {
                     var rows = await reader.ReadAsync(grant, kind, ct);
-                    var seen = new HashSet<string>(StringComparer.Ordinal);
-                    var valid = new List<EngineFact>();
-                    foreach (var row in rows)
-                    {
-                        ct.ThrowIfCancellationRequested();
-                        if (row.Kind != kind || !Valid(row) || !seen.Add(kind == EngineResourceKind.Volume ? row.Name : row.Id))
-                            throw new DockerReadException("docker.invalid_inventory");
-                        valid.Add(row);
-                    }
-                    facts.AddRange(valid);
+                    facts.AddRange(ValidateRows(kind, rows, ct));
                     sources.Add(new(source, ObservationSourceStatus.Succeeded, []));
                 }
                 catch (Exception e) when (ReadFailure(e))
@@ -119,6 +110,20 @@ internal sealed partial class DockerEngineObservation(IDockerInventoryReader rea
             var failure = ObservationSummary.Create(clock.GetUtcNow(), [Failed("docker.engine", unsupported)]);
             return new(new(failure, []), new(failure, []));
         }
+    }
+
+    internal static List<EngineFact> ValidateRows(EngineResourceKind kind, IReadOnlyList<EngineFact> rows, CancellationToken ct)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var valid = new List<EngineFact>();
+        foreach (var row in rows)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (row.Kind != kind || !Valid(row) || !seen.Add(kind == EngineResourceKind.Volume ? row.Name : row.Id))
+                throw new DockerReadException("docker.invalid_inventory");
+            valid.Add(row);
+        }
+        return valid;
     }
 
     private static bool ReadFailure(Exception e) => e is DockerReadException or IOException or TimeoutException

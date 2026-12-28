@@ -101,6 +101,33 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
         return DockerProcessStamp.RunningService() == expected ? healthy : null;
     }
 
+    // No interactive grant or resource keys. Only a health result can leave the probe.
+    internal static async Task<bool?> ProbeLocalInventoryAsync(CancellationToken ct)
+    {
+        const string local = "unix:///var/run/docker.sock";
+        var expected = DockerProcessStamp.RunningService();
+        if (expected == null) return null;
+        using var reader = Open(local, trackProcess: true, expected);
+        var healthy = await reader.CheckInventoryAsync(ct);
+        return reader.DaemonProcess == expected && DockerProcessStamp.RunningService() == expected ? healthy : null;
+    }
+
+    internal async Task<bool?> CheckInventoryAsync(CancellationToken ct)
+    {
+        var engine = await ReadIdAsync(endpoint, ct);
+        if (string.IsNullOrWhiteSpace(engine)) return null;
+        foreach (var kind in Enum.GetValues<EngineResourceKind>())
+        {
+            try
+            {
+                var rows = await ReadRowsAsync(endpoint, kind, ct);
+                DockerEngineObservation.ValidateRows(kind, rows, ct);
+            }
+            catch (TimeoutException) when (inventoryTimedOut && !ct.IsCancellationRequested) { return false; }
+        }
+        return await ReadIdAsync(endpoint, ct) == engine ? true : null;
+    }
+
     internal static LocalDockerInventoryReader Open(string endpoint, bool trackProcess = false)
         => Open(endpoint, trackProcess, null);
 
@@ -181,15 +208,20 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
         catch (HttpRequestException) { throw new DockerReadException("docker.connection_failed"); }
     }
 
-    public async Task<string> EngineIdAsync(DockerReadGrant grant, CancellationToken ct)
+    public Task<string> EngineIdAsync(DockerReadGrant grant, CancellationToken ct) => ReadIdAsync(grant.Endpoint, ct);
+
+    private async Task<string> ReadIdAsync(string selected, CancellationToken ct)
     {
-        using var doc = await GetAsync(grant.Endpoint, "info", ct);
+        using var doc = await GetAsync(selected, "info", ct);
         return Text(doc.RootElement, "ID");
     }
 
-    public async Task<IReadOnlyList<EngineFact>> ReadAsync(DockerReadGrant grant, EngineResourceKind kind, CancellationToken ct)
+    public Task<IReadOnlyList<EngineFact>> ReadAsync(DockerReadGrant grant, EngineResourceKind kind, CancellationToken ct) =>
+        ReadRowsAsync(grant.Endpoint, kind, ct);
+
+    private async Task<IReadOnlyList<EngineFact>> ReadRowsAsync(string selected, EngineResourceKind kind, CancellationToken ct)
     {
-        using var doc = await GetAsync(grant.Endpoint, kind switch
+        using var doc = await GetAsync(selected, kind switch
         {
             EngineResourceKind.Container => "containers/json?all=1",
             EngineResourceKind.Image => "images/json?all=1",
