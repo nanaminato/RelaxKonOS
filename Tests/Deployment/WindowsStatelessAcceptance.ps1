@@ -928,17 +928,33 @@ function Assert-TailscaleDisabledStartup([string] $Kind, [string] $Journal, [swi
     if ((Get-Item -LiteralPath $key).GetValueNames() -contains 'Environment') {
         throw 'Refusing to replace existing Server environment.'
     }
-    function Confirm-StatusRoute([int] $Expected) {
+    function Confirm-TailscaleRoutes([int] $Expected) {
         $until = [DateTime]::UtcNow.AddSeconds(40)
         do {
             try {
-                $result = Invoke-WebRequest -Uri "http://127.0.0.1:$port/api/v1.0/tailscale/status" -SkipHttpErrorCheck -TimeoutSec 12
-                if ($result.StatusCode -ne $Expected) { throw "Unexpected Tailscale HTTP status $($result.StatusCode)" }
+                $id = [Guid]::NewGuid().ToString('D')
+                $reads = @('status','control',"login/operations/$id/challenge")
+                $writes = @()
+                foreach ($base in 'operations','login/operations') {
+                    $reads += @("$base/$id","$base/$id/recovery")
+                    $writes += @($base,"$base/$id/execute","$base/$id/recovery/close")
+                }
+                foreach ($method in 'GET','POST') {
+                    $paths = if ($method -eq 'GET') { $reads } else { $writes }
+                    foreach ($path in $paths) {
+                        $url = "http://127.0.0.1:$port/api/v1.0/tailscale/$path"
+                        $result = Invoke-WebRequest -Uri $url -Method $method -SkipHttpErrorCheck -TimeoutSec 12
+                        if ($result.StatusCode -ne $Expected) {
+                            throw "Unexpected Tailscale $method $path HTTP status $($result.StatusCode)"
+                        }
+                    }
+                }
+                Write-Output "PASS WindowsSystem Tailscale seven GET and six POST routes, HTTP $Expected"
                 Assert-Health
                 return
             } catch [System.Net.Http.HttpRequestException], [System.Threading.Tasks.TaskCanceledException] { Start-Sleep -Milliseconds 300 }
         } while ([DateTime]::UtcNow -lt $until)
-        throw 'Tailscale status route unavailable.'
+        throw 'Tailscale routes unavailable.'
     }
     $before = (Get-FileHash -LiteralPath $Journal).Hash
     $other = @(foreach ($name in 'RelaxKonOSGuardian','RelaxKonOSPrivilegedHelper') {
@@ -949,7 +965,7 @@ function Assert-TailscaleDisabledStartup([string] $Kind, [string] $Journal, [swi
     try {
         if ($Settled) {
             Start-Service RelaxKonOSServer
-            Confirm-StatusRoute 404
+            Confirm-TailscaleRoutes 404
         } else {
             $reason = if ($Kind -eq 'login') { 'login' } else { 'control' }
             $since = Get-Date
@@ -967,7 +983,7 @@ function Assert-TailscaleDisabledStartup([string] $Kind, [string] $Journal, [swi
         Remove-ItemProperty -LiteralPath $key -Name Environment
         if ((Get-Service RelaxKonOSServer).Status -ne 'Stopped') { Stop-Service RelaxKonOSServer }
         Start-Service RelaxKonOSServer
-        Confirm-StatusRoute 401
+        Confirm-TailscaleRoutes 401
     }
     $after = @(foreach ($name in 'RelaxKonOSGuardian','RelaxKonOSPrivilegedHelper') {
         (Get-CimInstance Win32_Service -Filter "Name='$name'").ProcessId

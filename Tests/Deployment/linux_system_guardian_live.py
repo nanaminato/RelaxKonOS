@@ -466,6 +466,23 @@ if Path('/opt/test-tailscale-disable').is_file():
             raise AssertionError(('unexpected disabled startup result', enabled, bool(rejection), pid('server')))
         assert agent == pid('guardian') and helper == pid('privileged-helper')
 
+    import secrets
+    assert os.getuid() == 0 and home.stat().st_uid == 1100 and 'rktest:!:' in Path('/etc/shadow').read_text()
+    # HostNetworkChange checks sudo permission for the exact running Helper.
+    executable = Path(f'/proc/{helper}/exe').resolve(strict=True)
+    assert executable.samefile('/usr/local/lib/relaxkonos/privileged-helper/RelaxKonOS.PrivilegedHelper')
+    with Path('/etc/sudoers').open('x') as policy:
+        os.fchmod(policy.fileno(), 0o440)
+        policy.write(f'rktest ALL=(root) {executable}\n@includedir /etc/sudoers.d\n')
+    password = secrets.token_hex(32)
+    subprocess.run(['chpasswd'], input='rktest:' + password + '\n', text=True, check=True, timeout=15)
+    for enabled in (False, True):
+        start(enabled)
+        version = Path(f'/proc/{pid("server")}/exe').resolve(strict=True).parent.parent.name
+        option = '--tailscale-reviewed' if enabled else '--tailscale-disabled'
+        subprocess.run(['python3', '-IBu', '/opt/recovery-roles.py', version, 'rktest', option],
+                       input=password + '\n' if enabled else '', text=True, check=True, timeout=90)
+        assert not any((data/'server'/folder).exists() for folder in ('tailscale-operations', 'tailscale-login'))
     start(False)
     owner = (data/'server/relaxkonos.db').stat()
     assert owner.st_uid != 0

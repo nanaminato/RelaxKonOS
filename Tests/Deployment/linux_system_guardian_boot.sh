@@ -39,8 +39,8 @@ if [[ ${4:-} == --docker-watch ]]; then
     success='PASS LinuxSystem Docker standby registration and removal'
 fi
 if [[ ${4:-} == --tailscale-disable ]]; then
+    printf '@include common-auth\n@include common-account\n' >"$root/etc/pam.d/sudo"
     touch "$root/opt/test-tailscale-disable"
-    success='PASS LinuxSystem Tailscale disabled startup checks and final purge'
 fi
 if [[ ${4:-} == --task-purge ]]; then
     mkdir "$root/opt/task-fixtures"
@@ -113,7 +113,7 @@ elif [[ ${4:-} == --managed-expiry || ${4:-} == --expiry-replay ]]; then
     fi
     success='PASS independent managed expiry'
 else
-    if [[ ${4:-} == --recovery-roles || ${4:-} == --guardian-mobile || ${4:-} == --certificate-transfer || ${4:-} == --certificate-import ]]; then
+    if [[ ${4:-} == --tailscale-disable || ${4:-} == --recovery-roles || ${4:-} == --guardian-mobile || ${4:-} == --certificate-transfer || ${4:-} == --certificate-import ]]; then
         # The installed PAM service includes these files. Only the private
         # boot's rktest account gets a password. No host accounts are mounted.
         echo 'auth required pam_unix.so' >"$root/etc/pam.d/common-auth"
@@ -122,6 +122,9 @@ else
         cp "$(dirname "$0")/linux_system_authenticated.py" "$root/opt/recovery-roles.py"
         capabilities=(--capability=CAP_SYS_PTRACE)
         success='PASS isolated recovery roles'
+        if [[ $4 == --tailscale-disable ]]; then
+            success='PASS LinuxSystem Tailscale disabled startup checks and final purge'
+        fi
         if [[ ${4:-} == --guardian-mobile ]]; then
             clients=$(realpath -e -- "$5")
             [[ $clients =~ ^/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+$ ]]

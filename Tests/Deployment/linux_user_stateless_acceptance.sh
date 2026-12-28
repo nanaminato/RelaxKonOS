@@ -108,11 +108,6 @@ def start(enabled):
             client = http.client.HTTPConnection('127.0.0.1', port, timeout=2)
             client.request('GET', '/healthz')
             if client.getresponse().status == 200:
-                client.close()
-                client = http.client.HTTPConnection('127.0.0.1', port, timeout=2)
-                client.request('GET', '/api/v1.0/tailscale/status')
-                status = client.getresponse().status
-                assert status == (401 if enabled else 404), (enabled, status)
                 break
         except OSError:
             pass
@@ -121,6 +116,24 @@ def start(enabled):
         time.sleep(.25)
     else:
         raise AssertionError('Core did not become healthy')
+    op = str(uuid.uuid4())
+    reads = ['status', 'control', 'login/operations/' + op + '/challenge']
+    writes = []
+    for base in ('operations', 'login/operations'):
+        operation = base + '/' + op
+        reads.extend((operation, operation + '/recovery'))
+        writes.extend((base, operation + '/execute', operation + '/recovery/close'))
+    expected = 401 if enabled else 404
+    for method, paths in [('GET', reads), ('POST', writes)]:
+        for path in paths:
+            client = http.client.HTTPConnection('127.0.0.1', port, timeout=2)
+            try:
+                client.request(method, '/api/v1.0/tailscale/' + path)
+                status = client.getresponse().status
+                assert status == expected, (method, path, status, expected)
+            finally:
+                client.close()
+    print('PASS LinuxUser Tailscale seven GET and six POST routes, HTTP', expected)
     subprocess.run([engine, 'stop'], check=True, capture_output=True, timeout=45)
 
 def refused(reason):

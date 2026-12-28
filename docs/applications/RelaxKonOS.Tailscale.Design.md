@@ -1,5 +1,11 @@
 # Tailscale 管理器
 
+## 当前 HTTP 接口与旧写请求
+
+[生产端点](../../RelaxKonOS.Server/Endpoints/TailscaleObservationEndpoints.cs)映射 7 个 GET 和 6 个 POST。读操作包括状态、控制视图、两类回执和恢复预览、一次性登录挑战。控制和登录各自有准备、执行、确认结案三个 POST。模块停用后这 13 个入口均不注册。模块启用时匿名请求应返回 401。
+
+写请求沿用路径，报文须符合[当前契约](../../Shared/RelaxKonOS.Protocol/Tailscale/TailscaleControlView.cs)。准备须包含范围和修订，执行须提交完整计划，结案须引用恢复预览的 ReviewId。只有操作号的登录准备、缺少范围的控制准备、只有确认标志的执行和按原生修订直接结案均返回 400。观察端在载荷校验前就被拒绝。[桌面客户端](../../Client/RelaxKonOS.Client/Services/AppPermissions/ServerTailscaleObservationCapability.cs)使用当前契约。
+
 ## 控制和登录未结案时的模块停用
 
 [Tailscale 模块](../../RelaxKonOS.Server/Startup/Modules/TailscaleModule.cs)通过 Core 的停用检查读取控制和登录台账。两份库都独立于主库存储提供程序。无台账时直接放行，已有台账出现未决记录、文件缺失、链接异常或内容不可读时，模块清单报告需要恢复。禁用该模块的 Core 启动也会被拒绝。检查不会创建台账、载入休眠的执行程序集或调用 Helper。

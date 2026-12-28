@@ -77,6 +77,55 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
         client.close()
 
 
+if sys.argv[3:] in (["--tailscale-disabled"], ["--tailscale-reviewed"]):
+    assert user == "rktest" and Path(__file__) == Path("/opt/recovery-roles.py")
+    assert Path("/run/systemd/container").read_text().strip() == "systemd-nspawn"
+    enabled = sys.argv[3] == "--tailscale-reviewed"
+    op = str(uuid.uuid4())
+    reads = ["tailscale/status", "tailscale/control", "tailscale/login/operations/" + op + "/challenge"]
+    writes = {}
+    for login in (False, True):
+        base = "tailscale/login/operations" if login else "tailscale/operations"
+        operation = base + "/" + op
+        reads.extend((operation, operation + "/recovery"))
+        writes[base] = dict(operationId=op)
+        if not login:
+            writes[base].update(expectedRevision="A"*64, action="Disconnect")
+        writes[operation + "/execute"] = dict(confirmed=True)
+        writes[operation + "/recovery/close"] = dict(operationId=op, expectedRevision="A"*64, confirmed=True)
+
+    def reject_writes(code):
+        for route, body in writes.items():
+            api(route, body, expected=code)
+
+    anonymous = 401 if enabled else 404
+    for route in reads:
+        api(route, expected=anonymous)
+    reject_writes(anonymous)
+    print("PASS LinuxSystem Tailscale seven GET and six POST routes, HTTP", anonymous)
+    if not enabled:
+        raise SystemExit(0)
+    password = sys.stdin.readline().rstrip("\r\n")
+
+    def controller(name):
+        return api("auth/login", dict(identifier=user, password=password, clientPlatform="linux",
+                                      deviceName=name, clientVersion="1.0"))["tokens"]["accessToken"]
+
+    token = controller("Tailscale review")
+    assert api("privileged/elevation", dict(capability="HostNetworkChange",
+               target="host/tailscale", password=password))["elevated"]
+    reject_writes(400)
+    print("PASS LinuxSystem PAM controller rejected obsolete Tailscale prepare, execute and close for control and login")
+    observer = token
+    token = controller("Tailscale takeover")
+    api("tailscale/status")
+    token = observer
+    api("tailscale/status")
+    reject_writes(403)
+    print("PASS LinuxSystem Tailscale observer retained status, all six writes denied after takeover")
+    raise SystemExit(0)
+
+
 if sys.argv[3:] not in (["--certificate-import"], ["--proxy-activation"], ["--external-mihomo"], ["--foreign-ledger"], ["--empty-ledger"]):
     squid_listener = "gateway-proxy/squid/native/listener/"
     squid_unknown = dict(operationId="00000000-0000-0000-0000-000000000001")
