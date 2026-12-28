@@ -118,7 +118,7 @@ public sealed partial class SshNetServerCenterTransport
     private sealed record ProbeResponse(string Mode, string Id, string Version, PathRow[] Roots, PathRow[] Resources,
         string? Engine, bool? Cleanup, bool? Manifest, bool? Remnants, bool Payload, string Junction, IntegrationRow[] Integrations,
         string[]? Mounted, LinuxDeploymentFacts? Deployment, WindowsConfigurationFacts? WindowsConfiguration,
-        string[] Unverified, bool Truncated, bool? GuardianBusy, bool? DataBlocked, bool? NestedMihomo, bool? ProxyServerRegistered, bool? OfflineJobBlocked, bool? CleanupPending,
+        string[] Unverified, bool Truncated, bool? GuardianWorkloads, bool? GuardianScriptsBusy, bool? DataBlocked, bool? NestedMihomo, bool? ProxyServerRegistered, bool? OfflineJobBlocked, bool? CleanupPending,
         bool? ProgramShareConflict, bool? DataShareConflict);
 
     internal static UninstallEvidence ParsePreview(byte[] bytes, PreviewTargetBinding binding, string launcher)
@@ -133,7 +133,7 @@ public sealed partial class SshNetServerCenterTransport
         var user = binding.Mode == ServerInstallMode.LinuxUser;
         if ((user || binding.Mode == ServerInstallMode.WindowsUser) && result.ProxyServerRegistered is not null
             || binding.Mode is not (ServerInstallMode.LinuxSystem or ServerInstallMode.WindowsSystem) && result.OfflineJobBlocked is not null
-            || binding.Mode == ServerInstallMode.WindowsUser && result.GuardianBusy is not null
+            || binding.Mode == ServerInstallMode.WindowsUser && (result.GuardianWorkloads is not null || result.GuardianScriptsBusy is not null)
             || binding.Mode == ServerInstallMode.LinuxUser && result.NestedMihomo is not null)
             throw new InvalidDataException();
         // Linux can verify absence only. A Windows registry match proves overlap,
@@ -215,7 +215,8 @@ public sealed partial class SshNetServerCenterTransport
             PersonalIdentityMatches: Finding.Present, Junction: junction, Integrations: integrations, MountedScopes: mounted,
             Deployment: result.Deployment, WindowsConfiguration: result.WindowsConfiguration,
             UnverifiedResources: unverified, ReferencesTruncated: result.Truncated,
-            CleanupPending: FindingOf(result.CleanupPending), GuardianBusy: FindingOf(result.GuardianBusy), DataBlocked: FindingOf(result.DataBlocked),
+            CleanupPending: FindingOf(result.CleanupPending), GuardianWorkloads: FindingOf(result.GuardianWorkloads),
+            GuardianScriptsBusy: FindingOf(result.GuardianScriptsBusy), DataBlocked: FindingOf(result.DataBlocked),
             NestedMihomo: FindingOf(result.NestedMihomo), ProxyServerRegistered: FindingOf(result.ProxyServerRegistered),
             OfflineJobBlocked: FindingOf(result.OfflineJobBlocked),
             ProgramShareConflict: FindingOf(result.ProgramShareConflict), DataShareConflict: FindingOf(result.DataShareConflict));

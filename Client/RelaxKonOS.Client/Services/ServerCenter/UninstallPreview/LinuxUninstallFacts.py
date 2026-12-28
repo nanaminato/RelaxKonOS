@@ -446,21 +446,17 @@ def main():
         grant = pg["BackupSchedule"]
         return pg["Pending"] is not None or (grant is not None and grant["Enabled"] is not False)
 
-    def guardian_busy():
-        for name in ("workloads.json", "scripts.json"):
-            try:
-                directory = data + "/guardian/state/" if personal else state + "/guardian/"
-                content = inspect(directory + name, "read", owner=uid, limit=16777216)
-            except FileNotFoundError:
-                continue
-            tasks = json.loads(content, object_pairs_hook=unique)
-            require(isinstance(tasks, list))
-            if name == "workloads.json":
-                if tasks:
-                    return True
-            elif any(t["state"] not in ("cancelled", "succeeded", "failed", "timedOut", "interrupted") for t in tasks):
-                return True
-        return False
+    def guardian_busy(name):
+        directory = data + "/guardian/state/" if personal else data + "/guardian/"
+        try:
+            content = inspect(directory + name, "read", owner=uid, limit=16777216)
+        except FileNotFoundError:
+            return False
+        tasks = json.loads(content, object_pairs_hook=unique)
+        require(isinstance(tasks, list))
+        if name == "workloads.json":
+            return bool(tasks)
+        return any(t["state"] not in ("cancelled", "succeeded", "failed", "timedOut", "interrupted") for t in tasks)
 
     def cleanup_pending():
         for root in (state, state + "/server"):
@@ -640,7 +636,8 @@ def main():
                   mounted=sorted(mounted), integrations=integrations(personal, state, active, uid, data),
                   proxyServerRegistered=optional(proxy_server_registered), offlineJobBlocked=optional(offline_job_blocked),
                   cleanupPending=None if personal else optional(cleanup_pending),
-                  guardianBusy=optional(guardian_busy), dataBlocked=optional(data_blocked),
+                  guardianWorkloads=optional(lambda: guardian_busy("workloads.json")),
+                  guardianScriptsBusy=optional(lambda: guardian_busy("scripts.json")), dataBlocked=optional(data_blocked),
                   nestedMihomo=None if personal else optional(nested_mihomo),
                   unverified=sorted(unverified), truncated=truncated,
                   deployment=None if personal else deployment_files(), windowsConfiguration=None,
@@ -654,7 +651,9 @@ def main():
         output["integrations"].extend({k: v for k, v in job.items() if k != "blocked"} for job in jobs)
     require(output["offlineJobBlocked"] == optional(offline_job_blocked))
     require(output["proxyServerRegistered"] == optional(proxy_server_registered))
-    require(output["guardianBusy"] == optional(guardian_busy) and output["dataBlocked"] == optional(data_blocked))
+    require(output["guardianWorkloads"] == optional(lambda: guardian_busy("workloads.json")) and
+            output["guardianScriptsBusy"] == optional(lambda: guardian_busy("scripts.json")) and
+            output["dataBlocked"] == optional(data_blocked))
     if personal:
         require(output["manifest"] == optional(manifest))
     else:

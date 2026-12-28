@@ -79,7 +79,7 @@ internal static class UninstallImpactEvaluator
         // Independence remains a preflight question. It does not change which
         // verified files the keep selection excludes from a successful purge.
         if (keepGuardian) Gap("uninstall.guardian.independence");
-        if (checksGuardian && evidence.GuardianBusy == Finding.Unknown) Gap("uninstall.service.unknown", true);
+        if (checksGuardian && (evidence.GuardianWorkloads == Finding.Unknown || evidence.GuardianScriptsBusy == Finding.Unknown)) Gap("uninstall.service.unknown", true);
         var cleanComponents = !user && plan.Engine != Removal.None;
         if (cleanComponents && evidence.CleanupPending == Finding.Unknown) Gap("uninstall.ownership.unknown", true);
         if (delete && evidence.DataBlocked == Finding.Unknown) Gap("uninstall.ownership.unknown", true);
@@ -100,7 +100,8 @@ internal static class UninstallImpactEvaluator
             system && plan.Engine.HasFlag(Removal.Smb) ? Failure.ShareReferencesUnknown :
             system && evidence.OfflineJobBlocked == Finding.Present ? Failure.OfflineJobBlocked :
             system && evidence.ProxyServerRegistered == Finding.Present ? Failure.ProxyServerRegistered :
-            checksGuardian && !keepGuardian && evidence.GuardianBusy == Finding.Present ? Failure.GuardianBusy :
+            checksGuardian && (evidence.GuardianScriptsBusy == Finding.Present ||
+                !keepGuardian && evidence.GuardianWorkloads == Finding.Present) ? Failure.GuardianBusy :
             cleanComponents && evidence.CleanupPending == Finding.Present ? Failure.DataBlocked :
             delete && evidence.DataBlocked == Finding.Present ? Failure.DataBlocked :
             keepNested && evidence.NestedMihomo == Finding.Present ? Failure.DataBlocked :

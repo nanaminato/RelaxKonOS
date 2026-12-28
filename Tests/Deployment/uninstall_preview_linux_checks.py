@@ -354,22 +354,29 @@ class PreviewTests(unittest.TestCase):
                 self.assertFalse(self.collect(True, db_control=target)[0]["dataBlocked"])
 
     def test_guardian_and_data_preflight(self):
-        self.assertFalse(self.collect(False)[0]["guardianBusy"])
+        self.assertFalse(self.collect(False)[0]["guardianWorkloads"])
         self.assertTrue(self.collect(False, pending=True)[0]["dataBlocked"])
         self.assertTrue(self.collect(False, pending=True)[0]["cleanupPending"])
         self.assertFalse(self.collect(False)[0]["cleanupPending"])
         self.assertIsNone(self.collect(True)[0]["cleanupPending"])
-        self.assertTrue(self.collect(False, guardian={"workloads.json": b'[{}]'})[0]["guardianBusy"])
-        self.assertFalse(self.collect(True)[0]["guardianBusy"])
+        self.assertTrue(self.collect(False, guardian={"workloads.json": b'[{}]'})[0]["guardianWorkloads"])
+        self.assertFalse(self.collect(True)[0]["guardianWorkloads"])
         self.assertFalse(self.collect(True)[0]["dataBlocked"])
         self.assertTrue(self.collect(True, pending=True)[0]["dataBlocked"])
         busy = self.collect(True, guardian={"workloads.json": b'[{"name":"private-name"}]'})[0]
-        self.assertTrue(busy["guardianBusy"])
+        self.assertTrue(busy["guardianWorkloads"])
         self.assertNotIn("private-name", json.dumps(busy))
-        self.assertIsNone(self.collect(True, guardian={"scripts.json": b'invalid'})[0]["guardianBusy"])
+        for user in (False, True):
+            both = self.collect(user, guardian={"workloads.json": b'[{}]', "scripts.json": b'[{"state":"running"}]'})[0]
+            self.assertTrue(both["guardianWorkloads"])
+            self.assertTrue(both["guardianScriptsBusy"])
+            malformed = self.collect(user, guardian={"workloads.json": b'[{}]', "scripts.json": b'invalid'})[0]
+            self.assertTrue(malformed["guardianWorkloads"])
+            self.assertIsNone(malformed["guardianScriptsBusy"])
+        self.assertIsNone(self.collect(True, guardian={"scripts.json": b'invalid'})[0]["guardianScriptsBusy"])
         for state in ("queued", "cancelling", "running", "succeeded", "interrupted"):
             body = json.dumps([dict(state=state)]).encode()
-            self.assertEqual(self.collect(True, guardian={"scripts.json": body})[0]["guardianBusy"],
+            self.assertEqual(self.collect(True, guardian={"scripts.json": body})[0]["guardianScriptsBusy"],
                              state not in ("succeeded", "interrupted"))
 
     def test_directory_snapshot(self):

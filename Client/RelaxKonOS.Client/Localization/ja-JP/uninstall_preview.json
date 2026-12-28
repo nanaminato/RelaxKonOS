@@ -84,7 +84,7 @@
     "uninstall_preview.SubscriptionRefresh": "サブスクリプション更新タイマーとサービス",
     "uninstall_preview.OfflineJobBlocked": "Revoke subscription refresh authorization and wait for pending jobs and database operations to finish. On Linux system installations, also disable scheduled PostgreSQL backups and check the timers.",
     "uninstall_preview.ProxyServerRegistered": "管理対象の sing-box サービスは資格情報の期限確認に Server を使用します。先にサービスの登録を解除してください。",
-    "uninstall_preview.GuardianBusy": "Guardian のワークロードや未完了のスクリプトを先に引き継ぐか解除してください。",
+    "uninstall_preview.GuardianBusy": "スクリプトの終了またはキャンセルの完了を確認してください。Guardian を削除する場合は、先にワークロードを引き継ぐか削除してください。",
     "uninstall_preview.DataBlocked": "データを削除できません。プラットフォームのデータベースのパス、保留中のトランザクション、保持対象のコンポーネントを確認してください。",
     "uninstall_preview.NoCleanupProgram": "クリーンアップ実行ファイルなし",
     "uninstall_preview.shareCheck": "SMB 共有パスは未確認です。SMB の削除を選択しなくても、システム版のアンインストーラーは共有フォルダーと削除対象の重複を確認します。",

@@ -196,26 +196,25 @@ function Get-Blockers {
             } finally { $machine.Dispose() }
         } catch { $offlineJobBlocked = $null }
     }
-    $busy = $null
-    if (-not $personal) {
+    function Get-GuardianBusy([string] $file) {
+        if ($personal) { return $null }
         try {
-            $busy = $false
-            foreach ($file in @('workloads.json','scripts.json')) {
-                $path = "$data\guardian\$file"
-                if (-not (Get-Entry $path)) { continue }
-                $raw = [Text.UTF8Encoding]::new($false,$true).GetString((Read-Bounded $path)).TrimStart([char]0xfeff)
-                Assert-Fact ($raw.TrimStart().StartsWith('['))
-                $tasks = ConvertFrom-Json -InputObject $raw -ErrorAction Stop
-                foreach ($task in $tasks) {
-                    if ($file -eq 'workloads.json' -or $task.state -cnotin @('cancelled','succeeded','failed','timedOut','interrupted')) {
-                        $busy = $true
-                        break
-                    }
+            $path = "$data\guardian\$file"
+            if (-not (Get-Entry $path)) { return $false }
+            $raw = [Text.UTF8Encoding]::new($false,$true).GetString((Read-Bounded $path)).TrimStart([char]0xfeff)
+            Assert-Fact ($raw.TrimStart().StartsWith('['))
+            $tasks = ConvertFrom-Json -InputObject $raw -ErrorAction Stop
+            Assert-Fact ($null -ne $tasks -or $raw -match '^\s*\[\s*\]\s*$')
+            foreach ($task in $tasks) {
+                if ($file -eq 'workloads.json' -or $task.state -cnotin @('cancelled','succeeded','failed','timedOut','interrupted')) {
+                    return $true
                 }
-                if ($busy) { break }
             }
-        } catch { $busy = $null }
+            return $false
+        } catch { return $null }
     }
+    $workloads = Get-GuardianBusy 'workloads.json'
+    $scriptsBusy = Get-GuardianBusy 'scripts.json'
     try {
         $managed = "$data\server\managed-certificates"
         $kind = Get-Entry $managed $true
@@ -258,7 +257,7 @@ function Get-Blockers {
     } catch { $cleanupPending = $null }
     $shares = Get-ShareConflicts
     return @{ programShareConflict = $shares.program; dataShareConflict = $shares.data
-        offlineJobBlocked = $offlineJobBlocked; cleanupPending = $cleanupPending; proxyServerRegistered = $registered; guardianBusy = $busy; dataBlocked = $blocked; nestedMihomo = $nested }
+        offlineJobBlocked = $offlineJobBlocked; cleanupPending = $cleanupPending; proxyServerRegistered = $registered; guardianWorkloads = $workloads; guardianScriptsBusy = $scriptsBusy; dataBlocked = $blocked; nestedMihomo = $nested }
 }
 
 function Get-Active {
@@ -447,7 +446,8 @@ function Read-WindowsFacts {
         cleanupPending = $blockers.cleanupPending
         offlineJobBlocked = $blockers.offlineJobBlocked
         proxyServerRegistered = $blockers.proxyServerRegistered
-        guardianBusy = $blockers.guardianBusy; dataBlocked = $blockers.dataBlocked; nestedMihomo = $blockers.nestedMihomo
+        guardianWorkloads = $blockers.guardianWorkloads; guardianScriptsBusy = $blockers.guardianScriptsBusy
+        dataBlocked = $blockers.dataBlocked; nestedMihomo = $blockers.nestedMihomo
         mounted = $null; deployment = $null; integrations = $integrations
         roots = @((New-Row 'Data' $data), (New-Row 'Program' $program)); resources = $resources
         engine = $hash; cleanup = $cleanup; manifest = $null; remnants = $remnants; payload = $payload; junction = $links }

@@ -216,6 +216,18 @@ internal static class LocalUninstallEvidenceChecks
         Check((await switched.ReadAsync(target, default)).Resources.Count == 0);
         File.WriteAllText(state, State("windowsSystem"));
         target = target with { Mode = ServerInstallMode.WindowsSystem };
+        var tasksRoot = Directory.CreateDirectory(Path.Combine(data, "guardian")).FullName;
+        var workloads = Path.Combine(tasksRoot, "workloads.json");
+        var scripts = Path.Combine(tasksRoot, "scripts.json");
+        File.WriteAllText(workloads, "[{}]");
+        File.WriteAllText(scripts, """[{"state":"running"}]""");
+        Check(await reader.ReadAsync(target, default) is { GuardianWorkloads: Finding.Present, GuardianScriptsBusy: Finding.Present });
+        File.WriteAllText(scripts, "invalid");
+        Check(await reader.ReadAsync(target, default) is { GuardianWorkloads: Finding.Present, GuardianScriptsBusy: Finding.Unknown });
+        File.WriteAllText(scripts, """[{"state":"interrupted"}]""");
+        Check(await reader.ReadAsync(target, default) is { GuardianWorkloads: Finding.Present, GuardianScriptsBusy: Finding.Absent });
+        File.Delete(scripts);
+        File.Delete(workloads);
         Check((await reader.ReadAsync(target, default)).Payload == Finding.Present);
         File.WriteAllText(state, State("windowsSystem").Replace("{", "{\"installed\":false,"));
         await RejectAsync(target);

@@ -84,7 +84,7 @@
     "uninstall_preview.SubscriptionRefresh": "订阅刷新定时器和服务",
     "uninstall_preview.OfflineJobBlocked": "请先撤销订阅刷新授权，等待离线任务和数据库操作结束。Linux 系统版还需关闭 PostgreSQL 自动备份并检查定时器。",
     "uninstall_preview.ProxyServerRegistered": "受管 sing-box 服务仍依赖 Server 检查凭据到期时间，请先解除服务注册。",
-    "uninstall_preview.GuardianBusy": "Guardian 仍有工作负载或未完成脚本，请先交接或撤销。",
+    "uninstall_preview.GuardianBusy": "请先等待脚本结束或确认取消完成。移除 Guardian 前，还需交接或移除工作负载。",
     "uninstall_preview.DataBlocked": "无法清空数据。请检查平台数据库路径、待核对事务和需保留的组件。",
     "uninstall_preview.NoCleanupProgram": "缺少清理程序",
     "uninstall_preview.shareCheck": "尚未核实 SMB 共享路径。即使不清理 SMB，系统版卸载器也将检查共享目录与待删除目录是否重叠。",

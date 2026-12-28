@@ -211,26 +211,23 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
             return new(source, Exists(Path.Combine(data, @"deployment\appsettings.host.json")));
         }
         var configuration = Configuration();
-        Finding GuardianWork() => personal ? Finding.Absent : Observe("uninstall.service.unknown", () =>
+        Finding GuardianWork(string file) => personal ? Finding.Absent : Observe("uninstall.service.unknown", () =>
         {
-            foreach (var file in new[] { "workloads.json", "scripts.json" })
+            var path = Path.Combine(data, "guardian", file);
+            if (!FileAt(path)) return false;
+            try
             {
-                var path = Path.Combine(data, "guardian", file);
-                if (!FileAt(path)) continue;
-                try
-                {
-                    var bytes = ReadBounded(path, ct);
-                    using var doc = JsonDocument.Parse(bytes.AsMemory(bytes.AsSpan().StartsWith(EncodingPreamble) ? 3 : 0),
-                        new JsonDocumentOptions { AllowDuplicateProperties = false });
-                    if (doc.RootElement.ValueKind != JsonValueKind.Array) throw new InvalidDataException();
-                    foreach (var item in doc.RootElement.EnumerateArray())
-                        if (file == "workloads.json" || item.ValueKind != JsonValueKind.Object ||
-                            !item.TryGetProperty("state", out var status) || status.ValueKind != JsonValueKind.String ||
-                            status.GetString() is not ("succeeded" or "timedOut" or "cancelled" or "failed" or "interrupted"))
-                            return true;
-                }
-                catch (JsonException e) { throw new InvalidDataException("Invalid Guardian task state.", e); }
+                var bytes = ReadBounded(path, ct);
+                using var doc = JsonDocument.Parse(bytes.AsMemory(bytes.AsSpan().StartsWith(EncodingPreamble) ? 3 : 0),
+                    new JsonDocumentOptions { AllowDuplicateProperties = false });
+                if (doc.RootElement.ValueKind != JsonValueKind.Array) throw new InvalidDataException();
+                foreach (var item in doc.RootElement.EnumerateArray())
+                    if (file == "workloads.json" || item.ValueKind != JsonValueKind.Object ||
+                        !item.TryGetProperty("state", out var status) || status.ValueKind != JsonValueKind.String ||
+                        status.GetString() is not ("succeeded" or "timedOut" or "cancelled" or "failed" or "interrupted"))
+                        return true;
             }
+            catch (JsonException e) { throw new InvalidDataException("Invalid Guardian task state.", e); }
             return false;
         });
         bool InvalidLedgerPath()
@@ -308,7 +305,8 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
         });
         var offlineBlocked = SubscriptionPolicy();
         var registered = ProxyServerRegistration();
-        var guardianBusy = GuardianWork();
+        var workloads = GuardianWork("workloads.json");
+        var scriptsBusy = GuardianWork("scripts.json");
         Finding CleanupTransaction() => Observe("uninstall.ownership.unknown", () =>
             Attributes(Path.Combine(data, @"server\deployment\pending-transaction.json")) != null ||
             Attributes(Path.Combine(data, @"deployment\pending-transaction.json")) != null);
@@ -352,7 +350,8 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
         ct.ThrowIfCancellationRequested();
         if (shares != ReadShares(personal, program, data, ct) ||
             _identity() != identity || !DirectoryAt(program) || !DirectoryAt(data) || configuration != Configuration() ||
-            ResolveActive() != active || registered != ProxyServerRegistration() || offlineBlocked != SubscriptionPolicy() || guardianBusy != GuardianWork() || dataBlocked != DataBlocker() || cleanupPending != CleanupTransaction() || nested != NestedProxy() ||
+            ResolveActive() != active || registered != ProxyServerRegistration() || offlineBlocked != SubscriptionPolicy() || workloads != GuardianWork("workloads.json") ||
+            scriptsBusy != GuardianWork("scripts.json") || dataBlocked != DataBlocker() || cleanupPending != CleanupTransaction() || nested != NestedProxy() ||
             links.Any(pair => Attributes(pair.Key, true)?.HasFlag(FileAttributes.ReparsePoint) != true ||
                 LinkTarget(pair.Key) != pair.Value) ||
             !state.SequenceEqual(ReadBounded(statePath, ct)) ||
@@ -362,7 +361,7 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
             [new(RootRole.Program, Fact(program)), new(RootRole.Data, Fact(data))], resources, launcher, engineHash,
             EngineSource.Installed, engine, payload, cleanup, MihomoRemnants: remnants, Junction: junction,
             PersonalIdentityMatches: Finding.Present, Integrations: integrations, WindowsConfiguration: configuration,
-            UnverifiedResources: unverified, GuardianBusy: guardianBusy, DataBlocked: dataBlocked, CleanupPending: cleanupPending, NestedMihomo: nested,
+            UnverifiedResources: unverified, GuardianWorkloads: workloads, GuardianScriptsBusy: scriptsBusy, DataBlocked: dataBlocked, CleanupPending: cleanupPending, NestedMihomo: nested,
             ProxyServerRegistered: registered, OfflineJobBlocked: offlineBlocked,
             ProgramShareConflict: shares.Program, DataShareConflict: shares.Data);
     }
