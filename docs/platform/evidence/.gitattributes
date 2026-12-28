@@ -30,3 +30,6 @@ docker387-focused.txt -text whitespace=cr-at-eol
 ufw388-live.txt -text whitespace=cr-at-eol
 ufw388-guard.txt -text whitespace=cr-at-eol
 ufw388-probe.txt -text whitespace=cr-at-eol
+fw389-incoming-reject.txt -text whitespace=cr-at-eol
+fw389-outgoing-reject.txt -text whitespace=cr-at-eol
+fw389-apk.txt -text whitespace=cr-at-eol

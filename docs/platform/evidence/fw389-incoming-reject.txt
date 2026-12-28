@@ -1,0 +1,41 @@
+Digest b81ad9ddff236199f5a164f3300b49d253549424a9366f952f76e6b04890222f
+Transferred
+private fixture ready incoming-reject
+1
+PASS desktop verified UFW incoming-reject defaults c92354c3-b144-4769-8801-cec6ecbe44fa
+PASS Android PAM, isolated receipt, UFW incoming-reject defaults restored, stale facts rejected, journal clear 6260195d-83a8-40b5-9cd6-c903d338793d
+PASS desktop observed restored defaults at original revision, receipt, preview and prior approval revoked
+server.zip: OK
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS read-only Helper observation, mixed request rejected, twelve retired verbs and status route absent
+PASS active policy, missing rule and policy execution authority blocks forged requests without mutation
+PASS UFW same selector and opposite action blocked before dispatch
+PASS real UFW inactive and active observations, missing revision refused, no fictitious write authority
+PASS external rule insertion changed display position, retained semantic identity and invalidated the stale intent
+PASS UFW defaults SIGKILL after first file, exact prefix reversal, fresh checks and no replay 93867631-828f-4ab0-a104-f7726b77ec7b
+PASS UFW incoming deny to allow verified, scope, peer, receipt and no replay 3361b350-2431-48ef-8fc9-6b60623dba7f
+PASS UFW incoming allow to deny restored, scope, peer, receipt and no replay 96b9ae8f-b422-4244-b0b1-bb461e598ca9
+PASS UFW incoming allow to reject restored, scope, peer, receipt and no replay d293b9c4-54ab-4825-bbab-f7b9bfe0c1fa
+PASS UFW incoming allow to deny verified, scope, peer, receipt and no replay 892f4809-c160-47ad-8740-a5f5c28a5ba0
+PASS UFW outgoing allow to deny verified, scope, peer, receipt and no replay 479442f2-e69e-4c32-8724-4d609d57b8d2
+PASS UFW outgoing deny to allow verified, scope, peer, receipt and no replay ebc0965c-ab7d-4129-867f-b8a5ae005f2e
+PASS UFW incoming desktop native files, both filter tables, TCP reject, controls 101
+PASS UFW incoming android native files, both filter tables, TCP deny, controls 101
+PASS UFW incoming handoff native files, both filter tables, TCP deny, controls 101
+PASS UFW dual-stack defaults persisted through reload, exact baseline and restored receipt across Core restart
+PASS production reviews, exact elevation, UFW create, action change, delete and idempotent receipts
+PASS UFW reject TCP reset and prior matching reset without target counter increment refused
+PASS UFW reject create, deny transition, reset restored, restart and delete 460b5caa-3b5d-436d-a980-f37ae34dec7c
+PASS UFW reject management path lost, exact allow restored f4207e25-a0bc-4fc7-be12-42cf9e983435
+PASS independent Core listener probe failed, guarded rollback restored rule order and three checks across restart
+PASS killed Core and Helper after native removal, independent restore, missing guard kept uncertainty, durable receipt resolved GET
+PASS killed guard after kernel edit, TCP 100 to 101, exact rollback, fresh checks and no replay 0af502b2-2446-4e2d-88ff-28c14579319c
+PASS killed guard, Core and Helper after kernel edit, TCP 100 to 101, exact rollback, fresh checks and no replay f0b96b9f-4827-49aa-8c88-4f287da91f1b
+PASS TCP accepted allowed=181 denied=0 target=26
+PASS separate peer allowed and denied TCP probes, synthetic control disconnect, external restoration and rule file identity
+PASS pending firewall journal blocked disabled startup, settled fixture allowed Core without routes, Helper and UFW unchanged
+PASS systemd ufw acceptance
+PASS: existing service PIDs unchanged
+Status 0 PAM checks 0
+PASS private handoff directories removed
+PASS remote test uploads and private handoff directory removed
