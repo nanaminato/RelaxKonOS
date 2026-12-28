@@ -2,6 +2,15 @@
 
 本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
 
+## 第 308 至 314 轮按安装模式复核
+
+| 模式 | 应用和已验证行为 | 本轮未覆盖 |
+| --- | --- | --- |
+| WindowsSystem | 入站代理[存量连接到期](#windows-expiry-stream-308)。原生 Nginx [在线变更](#nginx-live-311)、[回滚](#nginx-rollback-312)、[清空重装](#nginx-live-purge-313)和[更换主进程后核查](#nginx-master-314) | 原生 Nginx 在线 TLS、多工作进程与旧 PID 复用 |
+| LinuxSystem | 事件告警中心与 Docker 的[停止和恢复](#docker-heartbeat-309)、[异常退出及离线恢复](#docker-heartbeat-310) | 停止和恢复全发生在 Core 离线期间的短时故障 |
+| WindowsUser | 本轮未执行 | 仍需在非管理员桌面确认专属 Helper 的 UAC |
+| LinuxUser | 本轮未执行 | 本轮的系统级监测与服务验证未在个人版执行 |
+
 ## 安装与卸载
 
 | 模式 | 发行包与环境 | 已复核 | 未覆盖 |
@@ -4347,3 +4356,22 @@ Windows 11 Home x64，发布包 `0.3.0-dev.stateless312`，SHA-256 为 `9aa665de
 | nginx312-online3.log | `163d63233cb9f7dd87e43746bbd08bb3c75fe03536cdaeac2de6bbfe41d64316` |
 | nginx312-remove.log | `b58d79e981e1b4e7be670500fbc389b4fbf357a9a2403aba0308bfec509b8b8f` |
 | nginx312-clean.log | `a2824e8d2fa8baea75da3f9ba482f718b6efc85ed071575f7dc2c62488d13b80` |
+
+<a id="nginx-master-314"></a>
+### 314 版 · Windows 系统版独立 Nginx 主进程退出后的核查
+
+Windows 11 Home x64 隔离虚拟机。因正式 Helper 的本机命令、授权核对和加密快照结构变化，部署包含 Helper 的完整系统包（代码 `1f364ffa5`，Server SHA-256 为 `654593da01a43bf6bb053d17d5b4347f31f83b084ec4e98c0b8e1bc7a406e22e`），安装号 `rki-4dd549c977a13981f9e578f5f739e6be`。使用[第 311 版](#nginx-live-311)相同的 Nginx 1.30.6 归档和脚本入口。本机通过 `--nginx-native-only`、`--nginx-windows-reload-only` 和 `--nginx-ntfs-validation-only`。
+
+1. 候选响应错误时回滚操作 `37b2385a-9e9c-4294-95e8-4c45a06c905a`，原配置、权限和路由恢复。原主进程在场时核查候选 `8b0809a3-155b-4b2c-95fb-91947db9c709` 成功。
+2. 再次阻断最终回执，操作 `53c273c0-0d2c-4e3a-8ee5-f7d46c264046`。Helper 1512 → 4536，Core 4904 未变。独立主进程 4532 退出后，以同一启动参数另起 940。旧引用、未指定新进程、传入工作进程号、变更授权及实际响应不匹配均无法结案。
+3. 恢复授权与正确响应后，在本机显式传入 `candidate --new-master 940`，得到 `reconciledCandidate`。CLI 及 API 重放后工作进程仍为 5432。此结果只证明核查时的文件和响应。后续两次改名及一次改端口，工作进程依次换为 9052、4872 和 5696，各次均核对六条路由、配置、权限和重放。停服服务另验原版和候选两种核查。
+4. 移除测试站点、账号及用户配置后，以 `uplan-abc0a9141c874136b6d46345c4cf4754` 清空安装。复查无平台服务、安装、数据与临时目录残留。未覆盖旧 PID 已复用、替换后人工恢复原版、在线 TLS、多工作进程或个人版。旧版本有未决变更时，升级前需先用原版本结案。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| nginx314-check.log | `c3b7a6c31575695718fbf3cfa60b7aa8e77c61dd776ba14d23b4bfe433d92c20` |
+| build-win314.log | `d063edd4505ea4f5f4f12d87ea60f7a45f5bbbf0d930ca4f701be868958761f7` |
+| nginx314-evidence.log | `88ec6b97badee8a8317a23a7498f03defec72cb5b5a0fcf838931f0efd1a6961` |
+| nginx314-live.log | `60e3214f68f52b290e0ac94d88a2f92e934b30a5d23490264e176b483f8058fa` |
+| nginx314-remove.log | `1f1e7d7d51fa15cb4b48e4573a33dd3c115e1e8a4c5ff1d6ab940f38aefb3c1c` |
+| nginx314-clean.log | `a2824e8d2fa8baea75da3f9ba482f718b6efc85ed071575f7dc2c62488d13b80` |
