@@ -12,6 +12,8 @@ assert '--authorization-plugin=rk-latency' in Path('/etc/systemd/system/docker.s
 assert not Path('/run/docker.sock').exists()
 stall = threading.Event()
 info_error = threading.Event()
+info_denied = threading.Event()
+list_denied = threading.Event()
 list_path = '/v1.47/networks'
 list_stall = threading.Event()
 list_error = threading.Event()
@@ -58,6 +60,11 @@ class Latency(http.server.BaseHTTPRequestHandler):
                     time.sleep(18)
             response = dict(Allow=request.get('RequestMethod') in ('GET', 'HEAD')
                             and not (info and info_error.is_set()) and not (resource and list_error.is_set()))
+            if not response['Allow']:
+                if info:
+                    info_denied.set()
+                if resource:
+                    list_denied.set()
         body = json.dumps(response).encode()
         self.send_response(200)
         self.send_header('Content-Type', 'application/vnd.docker.plugins.v1.1+json')
