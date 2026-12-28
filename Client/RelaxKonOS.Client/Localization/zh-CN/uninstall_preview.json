@@ -76,6 +76,7 @@
     "uninstall_preview.NotInstalled": "未发现安装",
     "uninstall_preview.NoEngine": "缺少卸载引擎",
     "uninstall_preview.ScopeRejected": "清单超出受管范围",
+    "uninstall_preview.DockerWatch": "Docker 独立监测服务",
     "uninstall_preview.ProxyExpiry": "代理凭据到期服务",
     "uninstall_preview.CertificateRenewalService": "证书续期服务",
     "uninstall_preview.SubscriptionRefreshService": "订阅刷新服务",

@@ -14,6 +14,11 @@ using RoyalTerminal.Terminal.Transport.Ssh;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
+if (args is ["--linux-worker-preview-live", var previewLauncher])
+{
+    SshPreviewChannelChecks.VerifyLinuxWorkers(previewLauncher);
+    return;
+}
 if (args is ["--linux-secret-service-only"])
 {
     SecretStoreChecks.Run(required: true);

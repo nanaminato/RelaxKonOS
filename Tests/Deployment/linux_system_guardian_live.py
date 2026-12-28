@@ -394,8 +394,51 @@ if Path('/opt/test-docker-watch').is_file():
         assert (proc/'ns/net').stat().st_ino != Path('/proc/self/ns/net').stat().st_ino
         return process
 
+    def preview(watch, proxy=True):
+        version = json.loads((data/'install-state.json').read_bytes())['version']
+        request = dict(mode='LinuxSystem', id=identity, version=version)
+        snapshot = subprocess.check_output(['python3', '-I', '-B', '-S', '/opt/LinuxUninstallFacts.py'],
+                                           input=json.dumps(request).encode(), timeout=20)
+        response = json.loads(snapshot)
+        assert response['id'] == identity and response['version'] == version
+        rows = response['integrations']
+        assert len(rows) == len({r['kind'] for r in rows}) == 8
+        for kind, active in [('DockerWatch', watch), ('ProxyExpiry', proxy)]:
+            row, = [r for r in rows if r['kind'] == kind]
+            known = True if active is not None else None
+            assert row == dict(kind=kind, installed=known, associated=known, running=active), (kind, active, row)
+        assert b'docker-watch-worker' not in snapshot and b'proxy-expiry-worker' not in snapshot
+        if Path('/opt/test-preview-stream').is_file():
+            private = Path('/opt/preview-samples')
+            if not private.exists():
+                with private.open('xb') as channel:
+                    os.fchmod(channel.fileno(), 0o600)
+                    channel.write(f'{identity} {version}\n'.encode())
+            with private.open('ab') as channel:
+                channel.write(snapshot.rstrip() + b'\n')
+        print('PASS LinuxSystem preview DockerWatch', watch, 'ProxyExpiry', proxy)
+
     for purge in (False, True):
         standby = require_standby()
+        preview(True)
+        if not purge:
+            core = pid('server')
+            directory = Path('/run/systemd/system')/(unit + '.d')
+            directory.mkdir()
+            drop = directory/'preview.conf'
+            drop.write_text('[Service]\nEnvironment=RK_PREVIEW_TEST=1\n')
+            subprocess.run(['systemctl', 'daemon-reload'], check=True, timeout=40)
+            preview(None)
+            drop.unlink()
+            directory.rmdir()
+            subprocess.run(['systemctl', 'daemon-reload'], check=True, timeout=40)
+            assert pid('docker-watch') == standby
+            subprocess.run(['systemctl', 'stop', unit], check=True, timeout=40)
+            preview(False)
+            subprocess.run(['systemctl', 'start', unit], check=True, timeout=40)
+            standby = require_standby()
+            assert pid('server') == core
+            preview(True)
         helper = pid('privileged-helper')
         assert helper > 1
         subprocess.run(['systemctl', 'stop', 'relaxkonos-server'], check=True, timeout=40)

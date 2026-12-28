@@ -299,6 +299,62 @@ class PreviewTests(unittest.TestCase):
                 check(False)
             self.assertEqual(json.loads(record.read_text()), document)
 
+    def test_worker_registration_and_process_must_match(self):
+        api = runpy.run_path(str(SOURCE))
+        workers = api["worker_evidence"]
+        binary = "/program/versions/v1/server/RelaxKonOS.Server"
+        fragment = "/etc/systemd/system/relaxkonos-docker-watch.service"
+        status = dict(LoadState="loaded", ActiveState="active", MainPID="212", DropInPaths="",
+                      FragmentPath=fragment, NeedDaemonReload="no", User="relaxkonos-server", Group="relaxkonos-server",
+                      ExecStart="{ path=" + binary + " ; argv[]=" + binary + " docker-watch-worker ; }")
+        content = Mock(return_value=b"# RelaxKonOS offline Docker watch\n")
+        process = Mock(return_value=(991, "98765", binary))
+        image = SimpleNamespace(st_dev=1, st_ino=2, st_mode=stat.S_IFREG | 0o755, st_uid=0, st_gid=0,
+                                st_size=1024, st_mtime_ns=1, st_ctime_ns=2)
+        def inspect(path, *args, **kwargs):
+            return image if path == binary else content(path, *args, **kwargs)
+
+        command = (binary + "\0docker-watch-worker\0").encode()
+        account = SimpleNamespace(getpwnam=lambda _: SimpleNamespace(pw_uid=991))
+
+        def observe():
+            return workers("/program/versions/v1")["DockerWatch"]
+
+        fake_os = SimpleNamespace(path=os.path, stat=Mock(return_value=image), fsencode=os.fsencode)
+        with patch.dict(workers.__globals__, unit_status=lambda _: status, inspect=inspect, process_identity=process, os=fake_os), \
+                patch.dict(sys.modules, pwd=account), patch("builtins.open", side_effect=lambda *_: io.BytesIO(command)):
+            self.assertTrue(observe()[0])
+            content.assert_called_once_with(fragment, "read", owner=0, limit=16384)
+            for override in (dict(MainPID="0", ActiveState="activating"), dict(DropInPaths="override.conf"),
+                             dict(FragmentPath=fragment + ".other"), dict(NeedDaemonReload="yes"),
+                             dict(User="root"), dict(Group="root"), dict(LoadState="not-found"),
+                             dict(ExecStart=status["ExecStart"].replace("docker-watch", "proxy-expiry")),
+                             dict(ExecStart=status["ExecStart"] * 2)):
+                with patch.dict(status, override):
+                    self.assertIsNone(observe())
+            with patch.dict(status, MainPID="0", ActiveState="inactive"):
+                self.assertFalse(observe()[0])
+                with patch.object(image, "st_mode", stat.S_IFREG | 0o777):
+                    self.assertIsNone(observe())
+            with patch.object(fake_os.stat, "return_value", SimpleNamespace(st_dev=1, st_ino=3)):
+                self.assertIsNone(observe())
+            content.return_value = b"# RelaxKonOS proxy credential expiry\n"
+            self.assertIsNone(observe())
+            content.return_value = b"# RelaxKonOS offline Docker watch\n"
+            process.side_effect = [(991, "1", binary), (991, "2", binary)]
+            self.assertIsNone(observe())
+            process.side_effect = None
+            command = (binary + "\0proxy-expiry-worker\0").encode()
+            self.assertIsNone(observe())
+
+    def test_worker_drift_invalidates_preview(self):
+        main = runpy.run_path(str(SOURCE))["main"]
+        with patch("runpy.run_path", return_value={"main": main}), \
+                patch.dict(main.__globals__, worker_evidence=Mock(side_effect=[
+                    {"DockerWatch": None}, {"DockerWatch": (True, "new process")}])):
+            with self.assertRaises(ValueError):
+                self.collect()
+
     def test_offline_integrations(self):
         jobs = ("CertificateRenewal", "PostgreSqlSchedule", "SubscriptionRefresh")
         result, _ = self.collect(running="relaxkonos-certificate-renewal.timer")

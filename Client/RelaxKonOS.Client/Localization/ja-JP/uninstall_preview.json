@@ -76,6 +76,7 @@
     "uninstall_preview.NotInstalled": "インストールなし",
     "uninstall_preview.NoEngine": "アンインストールエンジンなし",
     "uninstall_preview.ScopeRejected": "管理範囲外のマニフェスト",
+    "uninstall_preview.DockerWatch": "Docker 監視サービス",
     "uninstall_preview.ProxyExpiry": "プロキシ資格情報の期限管理サービス",
     "uninstall_preview.CertificateRenewalService": "証明書更新サービス",
     "uninstall_preview.SubscriptionRefreshService": "Subscription refresh service",

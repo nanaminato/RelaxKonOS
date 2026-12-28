@@ -19,8 +19,8 @@ internal static class SshPreviewChannelChecks
             mode = "LinuxSystem", id = binding.InstallationId, version = "1.0", engine = new string('a', 64),
             roots = new[] { new { kind = "Data", path = "/data", volume = "1" }, new { kind = "Program", path = "/app", volume = "1" } },
             resources = new[] { new { kind = "PostgreSql", path = "/data/pg", volume = "1" } },
-            integrations = new[] { "Server", "Guardian", "ProxyExpiry", "Helper", "CertificateRenewal", "PostgreSqlSchedule", "SubscriptionRefresh" }.Select(kind =>
-                new { kind, installed = true, associated = true, running = kind is "Server" or "CertificateRenewal" }),
+            integrations = new[] { "Server", "Guardian", "ProxyExpiry", "DockerWatch", "Helper", "CertificateRenewal", "PostgreSqlSchedule", "SubscriptionRefresh" }.Select(kind =>
+                new { kind, installed = true, associated = true, running = kind is "Server" or "DockerWatch" or "CertificateRenewal" }),
             windowsConfiguration = (object?)null, unverified = new[] { "MySql" }, truncated = true,
             programShareConflict = false, dataShareConflict = false,
             cleanupPending = (bool?)null, guardianWorkloads = (bool?)null, guardianScriptsBusy = (bool?)null, dataBlocked = (bool?)null, nestedMihomo = (bool?)null, proxyServerRegistered = (bool?)null, offlineJobBlocked = (bool?)null,
@@ -33,7 +33,11 @@ internal static class SshPreviewChannelChecks
         Check(Parse(body) is { ProgramShareConflict: Finding.Absent, DataShareConflict: Finding.Absent });
         var report = UninstallImpactEvaluator.Evaluate(new(binding, new(ServerDataRetention.Retain,
             Removal.None, SelectionOrigin.Initial), 1), Parse(body));
-        Check(report.Impacts.Count(i => i.Effect == ImpactKind.Stop) == 2);
+        Check(report.Impacts.Count(i => i.Effect == ImpactKind.Stop) == 3);
+        Check(report.Impacts.Single(i => i.Resource == ResourceKind.DockerWatch && i.Effect == ImpactKind.Stop)
+            is { Step: ActionStep.StopPlatform, Phase: UsePhase.Current });
+        Check(report.Impacts.Single(i => i.Resource == ResourceKind.DockerWatch && i.Effect == ImpactKind.Delete)
+            is { Step: ActionStep.Integration, Phase: UsePhase.Restart });
         Check(report.Impacts.Any(i => i.Effect == ImpactKind.Stop && i.Resource == ResourceKind.Server));
         Check(report.Impacts.Any(i => i.Effect == ImpactKind.Stop && i.Resource == ResourceKind.CertificateRenewal
             && i.Step == ActionStep.StopPlatform));
@@ -63,7 +67,11 @@ internal static class SshPreviewChannelChecks
         Check(deleting.Issues.Any(i => i.Code == "uninstall.root.mount"));
         Check(!deleting.Impacts.Any(i => i.Effect is ImpactKind.CopyToData or ImpactKind.Replace));
         Check(deleting.Impacts.Single(i => i.Resource == ResourceKind.RetainedEnvironment).Step == ActionStep.Data);
-        foreach (var bad in new[] { "{}", body.Replace("Helper", "Server"),
+        var watchRow = JsonSerializer.Serialize(new { kind = "DockerWatch", installed = true, associated = true, running = true });
+        foreach (var bad in new[] { "{}", body.Replace("Helper", "Server"), body.Replace("DockerWatch", "ProxyExpiry"),
+                     body.Replace(watchRow, watchRow.Replace("true", "false")),
+                     body.Replace(watchRow, watchRow.Replace("true", "null").Replace("\"running\":null", "\"running\":true")),
+                     body.Replace(watchRow + ",", ""),
                      body.Replace("programShareConflict", "missing"), body.Replace("dataShareConflict", "missing"),
                      body.Replace("\"dataShareConflict\":false", "\"dataShareConflict\":true"), body.Replace("SubscriptionRefresh", "CertificateRenewal"), body.Replace("/data/pg", "/data/../escape"), body.Replace("PostgreSql", "123"),
                      body.Replace("[\"Data\"]", "null"), body.Replace("[\"Data\"]", "[\"UserBin\"]"),
@@ -90,6 +98,45 @@ internal static class SshPreviewChannelChecks
         }
         catch (Exception e) when (over.IsCancellationRequested && e is InvalidDataException or OperationCanceledException) { }
         Console.WriteLine("PASS: Fixed Linux check, strict evidence decoding and combined SSH stream limit.");
+    }
+
+    // Feed the five private snapshots from linux_system_guardian_boot.sh --docker-watch --preview-stream.
+    internal static void VerifyLinuxWorkers(string launcherPath)
+    {
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(launcherPath)));
+        var identity = Console.ReadLine()!.Split(' ');
+        Check(identity.Length == 2 && ServerInstallationId.IsValid(identity[0]));
+        var binding = new PreviewTargetBinding(PreviewEntry.RemoteSsh, "fixture", 1, "fixture", "pin",
+            ServerInstallMode.LinuxSystem, identity[0], Version: identity[1]);
+        var count = 0;
+        foreach (var running in new bool?[] { true, null, false, true, true })
+        {
+            var bytes = Encoding.UTF8.GetBytes(Console.ReadLine()!);
+            var sample = SshNetServerCenterTransport.ParsePreview(bytes, binding, hash);
+            Check(UninstallRules.Resolve(binding.Entry, binding.Mode, hash, sample.EngineHash, sample.Source).Known);
+            foreach (var retention in new[] { ServerDataRetention.Retain, ServerDataRetention.Delete })
+            {
+                var report = UninstallImpactEvaluator.Evaluate(new(binding,
+                    new(retention, Removal.None, SelectionOrigin.Initial), ++count), sample);
+                var watch = report.Impacts.Where(i => i.Resource == ResourceKind.DockerWatch).ToList();
+                if (running is null)
+                {
+                    Check(watch.Single().Effect == ImpactKind.Unknown);
+                    Check(report.Issues.Any(i => i.Code == "uninstall.integration.unverified"));
+                }
+                else
+                {
+                    Check(watch.Single(i => i.Effect == ImpactKind.Delete).Step == ActionStep.Integration);
+                    Check(watch.Count(i => i.Effect == ImpactKind.Stop && i.Step == ActionStep.StopPlatform)
+                        == (running.Value ? 1 : 0));
+                    Check(watch.Count == (running.Value ? 2 : 1));
+                }
+                Check(report.Impacts.Any(i => i.Resource == ResourceKind.ProxyExpiry &&
+                    i.Effect == ImpactKind.Delete && i.Step == ActionStep.Integration));
+            }
+        }
+        Check(Console.ReadLine() is null);
+        Console.WriteLine("PASS LinuxSystem desktop parsed five live worker snapshots, ten retention and purge previews.");
     }
 
     private static void Check(bool ok, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)

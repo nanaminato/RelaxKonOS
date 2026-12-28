@@ -246,6 +246,8 @@ def unit_status(unit):
     properties = "LoadState,ActiveState,MainPID,FragmentPath,DropInPaths,NeedDaemonReload"
     if unit.endswith(".timer"):
         properties += ",Unit"
+    elif any(unit == "relaxkonos-" + worker + ".service" for _, worker, _ in SYSTEM_WORKERS):
+        properties += ",ExecStart,User,Group"
     elif any(unit == "relaxkonos-" + job + ".service" for _, job, _ in OFFLINE_JOBS):
         properties += ",ExecStart"
     command = ["/usr/bin/systemctl", "--no-pager", "--no-ask-password", "show", "--property=" + properties, unit]
@@ -297,6 +299,48 @@ def share_conflict():
             and state["MainPID"] == "0" and not exists("/usr/sbin/smbd") and not visible_smbd()):
         return False
     return None
+
+
+# These two units run the same binary as Core. Its path alone proves neither role.
+SYSTEM_WORKERS = (
+    ("ProxyExpiry", "proxy-expiry", b"# RelaxKonOS proxy credential expiry"),
+    ("DockerWatch", "docker-watch", b"# RelaxKonOS offline Docker watch"),
+)
+
+
+def worker_evidence(active):
+    def observe(name, marker):
+        unit = "relaxkonos-" + name + ".service"
+        fragment = "/etc/systemd/system/" + unit
+        binary = active + "/server/RelaxKonOS.Server"
+        command = binary + " " + name + "-worker"
+        status = unit_status(unit)
+        require(status["LoadState"] == "loaded" and status["FragmentPath"] == fragment
+                and not status["DropInPaths"] and status["NeedDaemonReload"] == "no")
+        content = inspect(fragment, "read", owner=0, limit=16384)
+        require(content.splitlines()[:1] == [marker])
+        image = inspect(binary)
+        require(stat.S_ISREG(image.st_mode) and image.st_uid == 0 and image.st_mode & 0o111 and not image.st_mode & 0o022)
+        require(status["User"] == "relaxkonos-server" and status["Group"] == "relaxkonos-server")
+        execution = status["ExecStart"]
+        require(execution.startswith("{ path=" + binary + " ; argv[]=" + command + " ;")
+                and execution.count("argv[]=") == 1)
+        running = {"active": True, "inactive": False, "failed": False}[status["ActiveState"]]
+        process = None
+        if running:
+            import pwd
+            pid = status["MainPID"]
+            process = process_identity(pid)
+            require(0 < process[0] == pwd.getpwnam(status["User"]).pw_uid and process[2] == binary)
+            require(os.path.samestat(image, os.stat("/proc/" + pid + "/exe")))
+            with open("/proc/" + pid + "/cmdline", "rb") as args:
+                require(args.read(8192) == os.fsencode(binary + "\0" + name + "-worker\0"))
+            require(process_identity(pid) == process)
+        else:
+            require(status["MainPID"] == "0")
+        return running, status, hashlib.sha256(content).digest(), fingerprint(image), process
+
+    return {kind: optional(lambda: observe(name, marker)) for kind, name, marker in SYSTEM_WORKERS}
 
 
 def system_service(unit, binary):
@@ -357,7 +401,6 @@ def integrations(personal, state, active, uid, data):
     services = [("Server", "server", active + "/server/RelaxKonOS.Server"),
                 ("Guardian", "guardian", (data + "/guardian/program") + "/RelaxKonOS.Guardian.Agent")]
     if not personal:
-        services.append(("ProxyExpiry", "proxy-expiry", active + "/server/RelaxKonOS.Server"))
         services.append(("Helper", "privileged-helper", "/usr/local/lib/relaxkonos/privileged-helper/RelaxKonOS.PrivilegedHelper"))
     result = []
     for kind, name, binary in services:
@@ -445,6 +488,7 @@ def main():
                 or state["MainPID"] != "0" or state["FragmentPath"] != ""
                 or exists("/etc/systemd/system/" + unit))
 
+    workers = {} if personal else worker_evidence(active)
     jobs = [] if personal else scheduled_jobs(active)
 
     def offline_job_blocked():
@@ -664,7 +708,11 @@ def main():
     require(inspect(current, "link") == pointer and optional(digest) == engine_hash)
     require(root_facts == [fact(k, v) for k, v in locations.items()])
     if not personal:
-        require(jobs == scheduled_jobs(active))
+        require(workers == worker_evidence(active) and jobs == scheduled_jobs(active))
+        for kind, sample in workers.items():
+            verified = True if sample else None
+            output["integrations"].append(dict(kind=kind, installed=verified, associated=verified,
+                                               running=sample[0] if sample else None))
         output["integrations"].extend({k: v for k, v in job.items() if k != "blocked"} for job in jobs)
     require(output["offlineJobBlocked"] == optional(offline_job_blocked))
     require(output["proxyServerRegistered"] == optional(proxy_server_registered))

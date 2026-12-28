@@ -1,7 +1,7 @@
 #!/bin/bash
 # Requires root on Ubuntu. Run only the supplied release in a disposable private boot.
 set -euo pipefail
-[[ $# == 3 || ( $# == 4 && ( $4 == --recovery-roles || $4 == --guardian-reboot || $4 == --tailscale-disable || $4 == --docker-watch ) ) || ( $# == 5 && ( $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --external-mihomo || $4 == --samba || $4 == --task-purge || $4 == --guardian-mobile ) ) || ( $# == 7 && $4 == --managed-expiry ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --expiry-replay || $4 == --guardian-mismatch || $4 == --docker-watch-rollback ) ) ]] || exit 64
+[[ $# == 3 || ( $# == 5 && $4 == --docker-watch && $5 == --preview-stream ) || ( $# == 4 && ( $4 == --recovery-roles || $4 == --guardian-reboot || $4 == --tailscale-disable || $4 == --docker-watch ) ) || ( $# == 5 && ( $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --external-mihomo || $4 == --samba || $4 == --task-purge || $4 == --guardian-mobile ) ) || ( $# == 7 && $4 == --managed-expiry ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --expiry-replay || $4 == --guardian-mismatch || $4 == --docker-watch-rollback ) ) ]] || exit 64
 nspawn=$(realpath -- "$1")
 bundle=$(realpath -- "$2")
 [[ $(id -u) == 0 && -x $nspawn && -f $bundle && $3 =~ ^[0-9a-f]{64}$ ]]
@@ -36,6 +36,10 @@ capabilities=()
 success='PASS independent system Guardian'
 if [[ ${4:-} == --docker-watch ]]; then
     touch "$root/opt/test-docker-watch"
+    if [[ ${5:-} == --preview-stream ]]; then touch "$root/opt/test-preview-stream"; fi
+    cp "$(dirname "$0")/../../Client/RelaxKonOS.Client/Services/ServerCenter/UninstallPreview/LinuxUninstallFacts.py" "$root/opt/"
+    # The read-only preview verifies the executable of two other-UID processes.
+    capabilities=(--capability=CAP_SYS_PTRACE)
     success='PASS LinuxSystem Docker standby registration and removal'
 fi
 if [[ ${4:-} == --tailscale-disable ]]; then
@@ -227,7 +231,7 @@ if [[ ${4:-} == --guardian-reboot ]]; then
     echo next >"$root/opt/boot-phase"
     run_boot "$@"
 fi
-if [[ $# == 3 || ${4:-} == --component-center || ${4:-} == --component-cancel ]] && grep -qx "$success" "$root/opt/verify.log"; then
+if [[ $# == 3 || ( $# == 5 && $4 == --docker-watch && $5 == --preview-stream ) || ${4:-} == --component-center || ${4:-} == --component-cancel ]] && grep -qx "$success" "$root/opt/verify.log"; then
     # A successful full run now exceeds 25 lines. Retain all its named checks.
     grep '^PASS ' "$root/opt/verify.log"
 else
@@ -236,4 +240,10 @@ fi
 grep -qx "$success" "$root/opt/verify.log"
 if [[ ${4:-} == --certificate-transfer ]]; then
     install -m 0600 "$root/opt/transfer.bin" "$root/opt/pins.json" "$5/"
+fi
+# Keep raw read-only evidence on the caller's private channel, separate from test logs.
+if [[ ${4:-} == --docker-watch && ${5:-} == --preview-stream ]]; then
+    stream="$root/opt/preview-samples"
+    [[ ! -L $stream && -f $stream && $(stat -c '%u:%a:%h' "$stream") == 0:600:1 ]]
+    cat "$stream" >&3
 fi

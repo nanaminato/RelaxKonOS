@@ -137,7 +137,8 @@ internal static class UninstallImpactEvaluator
             if (integration.Installed == Finding.Absent) continue;
             if (integration.Installed != Finding.Present || integration.Associated != Finding.Present)
             {
-                Gap("uninstall.integration.unverified");
+                Gap("uninstall.integration.unverified", mode == ServerInstallMode.LinuxSystem &&
+                    integration.Kind is ResourceKind.DockerWatch or ResourceKind.ProxyExpiry);
                 impacts.Add(new(integration.Kind, null, null, ImpactKind.Unknown, Severity.Unknown,
                     ActionStep.Integration, UsePhase.Restart, Basis.Unverified));
                 continue;
@@ -152,7 +153,8 @@ internal static class UninstallImpactEvaluator
                 or ResourceKind.CertificateRenewalService or ResourceKind.SubscriptionRefreshService;
             if (integration.Running == Finding.Present)
                 impacts.Add(new(integration.Kind, null, null, ImpactKind.Stop, Severity.High,
-                    integration.Kind is ResourceKind.Helper or ResourceKind.ProxyExpiry || !scheduled && !cleanup && !user && !personal
+                    integration.Kind is ResourceKind.Helper or ResourceKind.ProxyExpiry ||
+                    integration.Kind != ResourceKind.DockerWatch && !scheduled && !cleanup && !user && !personal
                         ? ActionStep.Integration : ActionStep.StopPlatform,
                     UsePhase.Current, Basis.Rule));
             else if (integration.Running == Finding.Unknown && integration.Kind != ResourceKind.Startup)
