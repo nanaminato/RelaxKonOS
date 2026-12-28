@@ -368,18 +368,23 @@ internal static class P5UninstallDecouplingChecks
             TestAssert.Assert(invalid.Failed.Single().Stage == UninstallExecutionStage.VerifyComponentReceipts && invalid.NotExecuted.Count == 2,
                 "Invalid maintenance receipt allowed platform removal.");
         }
-        async Task<(int Code, string Output)> Resume(string batch, string receipt)
+        async Task<(int Code, string Output)> Resume(string batch, string receipt, ServerInstallMode mode = ServerInstallMode.LinuxSystem)
         {
             using var output = new StringWriter();
             var input = new StringReader(receipt + "\n" + string.Join('\n', verified) + "\nverify-components ok\nprograms ok\n");
             var code = await RelaxKonOS.Server.Installations.PlatformUninstallDriver.RunAsync(
-                [revision, "retain", "absent", "/opt/program", "/var/data", batch], input, output,
-                ServerInstallMode.LinuxSystem, resumeComponentVerification: true);
+                [revision, "retain", "absent", mode == ServerInstallMode.LinuxSystem ? "/opt/program" : @"C:\Program",
+                    mode == ServerInstallMode.LinuxSystem ? "/var/data" : @"C:\State", batch], input, output,
+                mode, resumeComponentVerification: true);
             return (code, output.ToString());
         }
         var initial = await Check("retain", "absent", [.. verified, "components ok", "verify-components failed"],
             [.. prefix, "components", "verify-components"], false, system: true, components: "mihomo");
         var saved = System.Text.Json.JsonSerializer.Serialize(initial);
+        foreach (var mode in new[] { ServerInstallMode.WindowsUser, ServerInstallMode.WindowsSystem })
+            TestAssert.Assert((await Resume("mihomo", saved, mode)).Code == 0, "Windows rejected the verified local retry.");
+        TestAssert.Assert((await Resume("smb", saved, ServerInstallMode.WindowsUser)).Code == 64,
+            "Windows personal host accepted a system share retry.");
         var resumed = await Resume("mihomo", saved);
         var replies = resumed.Output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
         TestAssert.Assert(resumed.Code == 0 && replies[1..^1].SequenceEqual([.. prefix, "verify-components", "programs"]) &&

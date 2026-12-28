@@ -71,7 +71,7 @@ $ErrorActionPreference = 'Stop'
 $tokens = $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($env:RK_TEST_BOOTSTRAP,[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw 'Invalid bootstrap.' }
-foreach ($name in @('Read-PlanLine','Assert-PlanReceipt','Invoke-RemovalPlan')) {
+foreach ($name in @('Read-PlanLine','Assert-PlanReceipt','Invoke-RemovalPlan','Get-FileStamp','Clear-RetryGrant','Read-RetryGrant','Save-RetryGrant')) {
     $definition = $ast.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
         $node.Name -eq $name}, $true)
     . ([scriptblock]::Create($definition.Extent.Text))
@@ -80,11 +80,21 @@ $dir = (Get-Location).Path
 $marker = Join-Path $dir 'data\server\module-management\package-startup.json'
 $revision = 'b' * 64
 $choice = 'absent'
-function Assert-MaintenanceScope { if ($componentBatch -ne 'nginx,frp') { throw 'Wrong batch.' } }
-function Invoke-ManagedComponentCleanup { $calls.Add('components'); return 'proof' }
+$InstallRoot = Join-Path $dir 'server'
+$DataRoot = Join-Path $dir 'data'
+$grantPath = Join-Path $InstallRoot 'uninstall-retry.dpapi'
+$folder = Join-Path $DataRoot 'server\deployment'
+[IO.Directory]::CreateDirectory($folder) | Out-Null
+$local = Join-Path $folder 'component-cleanup.json'
+[IO.File]::WriteAllText($local,'test')
+$initialInstallation = 'initial'
+function Get-InstallationStamp { return $initialInstallation }
+function Get-PhysicalDirectory([string] $Path) { if ($Path -ne $folder) { throw 'Wrong directory.' } }
+function Assert-MaintenanceScope { if ($componentBatch -notin @('nginx,frp','mihomo')) { throw 'Wrong batch.' } }
+function Invoke-ManagedComponentCleanup { $calls.Add('components'); return ('cleanup-ok ' + (Get-FileStamp $local)) }
 function Complete-Maintenance($confirmation) {
     $calls.Add('verify')
-    if ($confirmation -cne 'proof' -or $case -eq 'invalid') { throw 'Unverified batch.' }
+    if ($confirmation -cne ('cleanup-ok ' + (Get-FileStamp $local)) -or $case -eq 'invalid') { throw 'Unverified batch.' }
 }
 function Stop-PlatformWrites { $calls.Add('freeze') }
 function Get-RemovalRevision { $calls.Add('revision'); return $revision }
@@ -105,8 +115,10 @@ function Remove-PlatformPrograms {
 function Remove-PlatformData { $calls.Add('data') }
 $materials = Join-Path $dir 'data\server\managed-certificates'
 [IO.Directory]::CreateDirectory($materials) | Out-Null
-foreach ($case in @('retain','batch','invalid','cancel','delete','replaced','content','late','blocked')) {
-    $componentBatch = if ($case -in @('batch','invalid')) { 'nginx,frp' } else { 'none' }
+foreach ($case in @('retain','batch','invalid','resume','cancel','delete','replaced','content','late','blocked')) {
+    $retryEligible = $case -in @('invalid','resume')
+    $componentBatch = if ($retryEligible) { 'mihomo' } elseif ($case -eq 'batch') { 'nginx,frp' } else { 'none' }
+    $ResumePlan = if ($case -eq 'resume') { $r.planId }
     $RemoveData = $case -ne 'retain'
     $retention = if ($RemoveData) { 'delete' } else { 'retain' }
     $calls = [Collections.Generic.List[string]]::new()
@@ -116,6 +128,7 @@ foreach ($case in @('retain','batch','invalid','cancel','delete','replaced','con
     $start.FileName = Join-Path $dir 'server\RelaxKonOS.Server.exe'
     $start.WorkingDirectory = $dir
     $start.Arguments = 'coordinate-user-uninstall ' + $revision + ' ' + $retention + ' absent "' + $dir + '\server" "' + $dir + '\data" ' + $componentBatch
+    if ($ResumePlan) { $start.Arguments = $start.Arguments.Replace('coordinate-user-', 'resume-user-') }
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
     $start.RedirectStandardInput = $true
@@ -135,12 +148,33 @@ foreach ($case in @('retain','batch','invalid','cancel','delete','replaced','con
     $r = $records[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
     $expected = 'freeze revision independence programs'
     if ($case -eq 'delete') { $expected += ' data' }
+    if ($case -eq 'resume') { $expected = 'freeze revision independence verify programs data' }
     if ($case -eq 'batch') { $expected = 'freeze revision independence components verify programs data' }
     if ($case -eq 'invalid') { $expected = 'freeze revision independence components verify' }
     if ($case -eq 'blocked') { $expected = 'freeze revision' }
-    if (($calls -join ' ') -cne $expected) { throw "Unexpected actions for $case" }
+    if (($calls -join ' ') -cne $expected) { throw "Unexpected actions for $case ($calls) ($failure)" }
     switch ($case) {
+        'resume' {
+            if ($failure -or -not $r.succeeded -or $r.completed[3].status -cne 'SkippedAlreadyCompleted' -or
+                $r.planId -cne $ResumePlan -or [IO.File]::Exists($grantPath)) { throw 'Retry replayed maintenance or retained its grant.' }
+        }
         'invalid' {
+            $ResumePlan = $r.planId
+            $good = [IO.File]::ReadAllBytes($grantPath)
+            [void](Read-RetryGrant)
+            foreach ($change in @('proof','revision','grant','id')) {
+                if ($change -eq 'proof') { [IO.File]::WriteAllText($local,'altered') }
+                if ($change -eq 'revision') { $revision = 'f' * 64 }
+                if ($change -eq 'id') { $ResumePlan = 'uplan-' + 'f' * 32 }
+                if ($change -eq 'grant') { [IO.File]::WriteAllText($grantPath,'invalid') }
+                $rejected = $false
+                try { [void](Read-RetryGrant) } catch { $rejected = $true }
+                if (-not $rejected) { throw "Trusted changed $change" }
+                [IO.File]::WriteAllBytes($grantPath,$good)
+                [IO.File]::WriteAllText($local,'test')
+                $revision = 'b' * 64
+                $ResumePlan = $r.planId
+            }
             if ($failure -ne 'Unverified batch.' -or $r.failed[0].stage -ne 'VerifyComponentReceipts' -or
                 $r.notExecuted.Count -ne 2) { throw 'Invalid receipt advanced.' }
         }
@@ -162,6 +196,9 @@ foreach ($case in @('retain','batch','invalid','cancel','delete','replaced','con
 }
 """
     env = dict(os.environ, RK_TEST_BOOTSTRAP=str(bootstrap))
+    # Let Windows PowerShell discover its own built-in utility modules even
+    # when the Python runner was launched by PowerShell 7.
+    env.pop('PSMODULEPATH', None)
     marker = root/'data/server/module-management/package-startup.json'
     assert not marker.exists()
     state = marker.with_name('state.json')
@@ -175,6 +212,7 @@ foreach ($case in @('retain','batch','invalid','cancel','delete','replaced','con
     marker.unlink()
     (root/'original-materials').rmdir()
     (root/'data/server/managed-certificates').rmdir()
+    print('PASS personal retry across processes, one-use grant, changed proof, revision, plan and protected bytes rejected')
     print('PASS personal coordinator pipe with simulated actions: retain, cancellation, purge, in-place ledger update, late and post-stop refusal')
 
 

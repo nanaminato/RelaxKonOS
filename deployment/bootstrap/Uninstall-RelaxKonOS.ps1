@@ -8,6 +8,7 @@ param(
     [string] $DataRoot = (Join-Path $env:ProgramData 'RelaxKonOS'),
     [switch] $RemoveData,
     [string] $RemoveComponents = '',
+    [ValidatePattern('^uplan-[0-9a-f]{32}$')][string] $ResumePlan,
     [switch] $KeepGuardian,
     # Deleting data is irreversible, so it requires an explicit second confirmation from the caller
     # in addition to -RemoveData.
@@ -68,6 +69,7 @@ if ($Mode -eq 'windowsSystem' -and -not (Test-Administrator)) {
     $elevationArguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Quote-Argument $PSCommandPath), '-Language', $Language,
         '-Mode', $Mode, '-InstallRoot', (Quote-Argument $InstallRoot), '-DataRoot', (Quote-Argument $DataRoot))
     if ($RemoveComponents) { $elevationArguments += @('-RemoveComponents', (Quote-Argument $RemoveComponents)) }
+    if ($ResumePlan) { $elevationArguments += @('-ResumePlan', $ResumePlan) }
     if ($RemoveData) { $elevationArguments += '-RemoveData' }
     if ($KeepGuardian) { $elevationArguments += '-KeepGuardian' }
     if ($ConfirmRemoveData) { $elevationArguments += '-ConfirmRemoveData' }
@@ -918,7 +920,47 @@ function Read-PlanLine($Process) {
     }
     return $read.Result
 }
-function Assert-PlanReceipt($Receipt, $Plan, $Steps, [int] $Completed) {
+# Keep the single-use grant in the verified program tree, outside immutable
+# releases. Bind it to the Windows principal and the exact installation revision.
+function Clear-RetryGrant {
+    if ([IO.Directory]::GetFileSystemEntries($InstallRoot, 'uninstall-retry.dpapi').Length) {
+        if ([IO.File]::GetAttributes($grantPath) -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Directory)) {
+            throw 'Unsafe retry grant.'
+        }
+        [IO.File]::Delete($grantPath)
+    }
+}
+function Save-RetryGrant([string] $Id, [string] $Proof, [string] $Receipt) {
+    if ((Get-InstallationStamp) -cne $initialInstallation -or $Proof -cnotmatch '^cleanup-ok [A-F0-9]{64}$') {
+        throw 'Cannot authorize changed installation.'
+    }
+    Add-Type -AssemblyName System.Security
+    $json = @{id=$Id; proof=$Proof; receipt=$Receipt; components=$componentBatch} | ConvertTo-Json -Compress
+    $bytes = [Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($json),
+        [Text.Encoding]::UTF8.GetBytes($revision), [Security.Cryptography.DataProtectionScope]::CurrentUser)
+    $stream = [IO.File]::Open($grantPath,'CreateNew','Write','None')
+    try { $stream.Write($bytes,0,$bytes.Length); $stream.Flush($true) } finally { $stream.Dispose() }
+}
+function Read-RetryGrant {
+    if (-not $retryEligible -or (Get-InstallationStamp) -cne $initialInstallation) { throw 'Invalid retry scope.' }
+    $file = Get-Item -LiteralPath $grantPath -Force
+    if ($file.Length -gt 65536 -or $file.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Directory)) {
+        throw 'Unsafe retry grant.'
+    }
+    Add-Type -AssemblyName System.Security
+    $bytes = [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($grantPath),
+        [Text.Encoding]::UTF8.GetBytes($revision), [Security.Cryptography.DataProtectionScope]::CurrentUser)
+    $grant = [Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json
+    $folder = Join-Path $DataRoot 'server\deployment'
+    [void](Get-PhysicalDirectory $folder)
+    $digest = Get-FileStamp (Join-Path $folder 'component-cleanup.json')
+    if ($grant.id -cne $ResumePlan -or $grant.proof -cne "cleanup-ok $digest" -or
+        $grant.components -cne $componentBatch -or $grant.receipt -isnot [string] -or
+        $grant.receipt.Length -gt 16384 -or $grant.receipt -match '[\r\n]') { throw 'Retry evidence mismatch.' }
+    return $grant
+}
+
+function Assert-PlanReceipt($Receipt, $Plan, $Steps, [int] $Completed, [switch] $Resumed) {
     $targets = @{
         freeze = "FreezeConflictingWrites/$($Plan.planId)"
         revision = "ReverifyPlanRevision/$($Plan.revision)"
@@ -933,10 +975,18 @@ function Assert-PlanReceipt($Receipt, $Plan, $Steps, [int] $Completed) {
         $Receipt.succeeded -isnot [bool] -or $Receipt.succeeded -ne ($Completed -eq $Steps.Count)) {
         throw 'Mismatched uninstall receipt.'
     }
+    $skipSeen = $false
     $index = 0
     foreach ($group in @('Completed','Failed','NotExecuted')) {
         if ($Receipt.$group -isnot [array]) { throw 'Incomplete uninstall receipt.' }
         foreach ($row in $Receipt.$group) {
+            # A retry still reports an already completed batch if a prior check failed.
+            if ($Resumed -and -not $skipSeen -and $group -eq 'Completed' -and $index -eq [Math]::Min(3, $Completed)) {
+                if ($row.status -cne 'SkippedAlreadyCompleted' -or
+                    "$($row.stage)/$($row.targetId)" -cne $targets.components -or $row.errorCode) { throw 'Invalid resumed component checkpoint.' }
+                $skipSeen = $true
+                continue
+            }
             $status = if ($index -lt $Completed) { 'Completed' } elseif ($index -eq $Completed) { 'Failed' } else { 'NotExecuted' }
             if ($index -ge $Steps.Count -or $group -cne $status -or $row.status -cne $status -or
                 "$($row.stage)/$($row.targetId)" -cne $targets[$Steps[$index]] -or
@@ -944,16 +994,25 @@ function Assert-PlanReceipt($Receipt, $Plan, $Steps, [int] $Completed) {
             $index++
         }
     }
-    if ($index -ne $Steps.Count) { throw 'Missing uninstall checkpoint.' }
+    if (($Resumed -and -not $skipSeen) -or $index -ne $Steps.Count) { throw 'Missing uninstall checkpoint.' }
 }
 function Invoke-RemovalPlan($Process) {
+    $confirmation = $null
+    if ($ResumePlan) {
+        $prior = Read-RetryGrant
+        $Process.StandardInput.WriteLine($prior.receipt)
+        $confirmation = $prior.proof
+    }
     $line = Read-PlanLine $Process
     if (-not $line.StartsWith('plan ')) { throw 'Missing uninstall plan.' }
     $plan = $line.Substring(5) | ConvertFrom-Json
     if ($plan.planId -cnotmatch '^uplan-[a-f0-9]{32}$' -or $plan.revision -cne $revision -or
         $plan.retention -cne $retention -or $plan.guardian -cne $choice -or $plan.components -cne $componentBatch) { throw 'Unexpected uninstall selection.' }
     $steps = @('freeze','revision','independence')
-    if ($componentBatch -cne 'none') { $steps += @('components','verify-components') }
+    if ($ResumePlan) {
+        if ($plan.planId -cne $ResumePlan) { throw 'Wrong retry plan.' }
+        $steps += 'verify-components'
+    } elseif ($componentBatch -cne 'none') { $steps += @('components','verify-components') }
     if ($choice -eq 'remove') { $steps += 'guardian' }
     $steps += 'programs'
     if ($RemoveData) { $steps += 'data' }
@@ -971,7 +1030,15 @@ function Invoke-RemovalPlan($Process) {
         $reply = "$step ok"
         try {
             switch ($step) {
-                'freeze' { Stop-PlatformWrites }
+                'freeze' {
+                    if (-not $ResumePlan) { Clear-RetryGrant }
+                    Stop-PlatformWrites
+                    if ($ResumePlan) {
+                        $latest = Read-RetryGrant
+                        if ($prior.receipt -cne $latest.receipt -or $prior.proof -cne $latest.proof) { throw 'Retry grant changed.' }
+                        Clear-RetryGrant
+                    }
+                }
                 'revision' { $reply = 'revision ' + (Get-RemovalRevision) }
                 'independence' { Assert-IndependentRemoval }
                 'components' {
@@ -1014,7 +1081,10 @@ function Invoke-RemovalPlan($Process) {
     $expectedCode = if ($failure) { 66 } else { 0 }
     if (-not $line.StartsWith('receipt ') -or -not $Process.WaitForExit(30000) -or
         $Process.ExitCode -ne $expectedCode -or $Process.StandardOutput.ReadToEnd().Length) { throw 'Missing final uninstall receipt.' }
-    Assert-PlanReceipt ($line.Substring(8) | ConvertFrom-Json) $plan $steps $completed
+    Assert-PlanReceipt ($line.Substring(8) | ConvertFrom-Json) $plan $steps $completed -Resumed:([bool]$ResumePlan)
+    if ($failure -and $step -eq 'verify-components' -and $retryEligible) {
+        Save-RetryGrant $plan.planId $confirmation $line.Substring(8)
+    }
     Write-Output ('uninstall-execution ' + $line.Substring(8))
     if ($failure) { throw $failure }
 }
@@ -1023,6 +1093,10 @@ function Invoke-RemovalPlan($Process) {
 # release runtime and assemblies outside both trees, without host configuration.
 $revision = Get-RemovalRevision
 $componentBatch = if ($RemoveComponents) { $RemoveComponents } else { 'none' }
+$retryEligible = $componentBatch -ceq 'mihomo' -or
+    ($Mode -eq 'windowsSystem' -and $componentBatch -cin @('smb','smb,mihomo'))
+$grantPath = Join-Path $InstallRoot 'uninstall-retry.dpapi'
+if ($ResumePlan -and (-not $retryEligible -or $ResumePlan -cnotmatch '^uplan-[a-f0-9]{32}$')) { throw 'Unsupported retry scope.' }
 $parent = if ($Mode -eq 'windowsUser') { [Environment]::GetFolderPath('LocalApplicationData') } else { [Environment]::GetFolderPath('ProgramFiles') }
 [void](Get-PhysicalDirectory $parent)
 $work = Join-Path $parent ('RelaxKonOS-Uninstall-' + [guid]::NewGuid().ToString('N'))
@@ -1044,6 +1118,7 @@ try {
     $start.WorkingDirectory = $work
     $start.FileName = Join-Path $work 'RelaxKonOS.Server.exe'
     $action = if ($Mode -eq 'windowsUser') { 'coordinate-user-uninstall' } else { 'coordinate-system-uninstall' }
+    if ($ResumePlan) { $action = $action.Replace('coordinate-', 'resume-') }
     $start.Arguments = @($action,$revision,$retention,$choice,(Quote-Argument $InstallRoot),(Quote-Argument $DataRoot),$componentBatch) -join ' '
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true

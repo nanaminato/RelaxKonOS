@@ -75,3 +75,36 @@ foreach ($mutate in @(
     if (-not $denied) { throw "Wrong platform receipt accepted ($mutate)" }
 }
 Write-Output 'PASS platform failure receipt and nine refused plan or checkpoint mutations'
+
+# A failed retry still carries a completed, non-replayed action from the prior process.
+$plan.components = 'mihomo'
+$actions = @('freeze','revision','independence','verify-components','programs')
+$skipped = @{stage='ProcessExplicitComponents';targetId='batch.mihomo';status='SkippedAlreadyCompleted';errorCode=$null}
+$early = @{
+    planId=$plan.planId; planRevision=$plan.revision; succeeded=$false
+    completed=@($execution.completed[0],$skipped)
+    failed=@(@{stage='ReverifyPlanRevision';targetId=$plan.revision;status='Failed'})
+    notExecuted=@(
+        @{stage='VerifyRetainedIndependence';targetId=$plan.planId;status='NotExecuted'}
+        @{stage='VerifyComponentReceipts';targetId='batch.mihomo';status='NotExecuted'}
+        @{stage='RemovePrograms';targetId='platform.binaries';status='NotExecuted'}
+    )
+}
+Assert-PlanReceipt $early $plan $actions 1 -Resumed
+$json = $early | ConvertTo-Json -Depth 5
+foreach ($mutate in @(
+    { param($r) $r.completed[1].status = 'Completed' }
+    { param($r) $r.completed[1].targetId = 'batch.frp' }
+    { param($r) $r.completed[1].errorCode = 'failed' }
+    { param($r) $r.completed[1].stage = 'VerifyComponentReceipts' }
+    { param($r) $r.completed += $r.completed[1] }
+    { param($r) $r.completed = @($r.completed[0]) }
+    { param($r) $r.notExecuted[1].status = 'SkippedAlreadyCompleted' }
+)) {
+    $record = $json | ConvertFrom-Json
+    & $mutate $record
+    $denied = $false
+    try { Assert-PlanReceipt $record $plan $actions 1 -Resumed } catch { $denied = $true }
+    if (-not $denied) { throw "Invalid retry receipt accepted ($mutate)" }
+}
+Write-Output 'PASS earlier retry failure preserves one skipped batch and refuses seven receipt mutations'

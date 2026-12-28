@@ -65,8 +65,9 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
         if (resumeComponentVerification)
         {
             // Only the bootstrapper holding the deployment lock can authorize a
-            // resume. It rechecks the root-owned receipt before acknowledging freeze.
-            if (mode != ServerInstallMode.LinuxSystem || components is not ("mihomo" or "smb" or "smb,mihomo"))
+            // resume. It rechecks the local authorization before acknowledging freeze.
+            if (mode == ServerInstallMode.LinuxUser || components is not ("mihomo" or "smb" or "smb,mihomo") ||
+                mode == ServerInstallMode.WindowsUser && components != "mihomo")
                 return 64;
             var line = await input.ReadLineAsync();
             if (line is not { Length: > 0 and <= 16384 }) return 66;
