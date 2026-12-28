@@ -35,7 +35,7 @@ now_utc() { printf '2026-10-15T00:00:00Z'; }
     def test_linux_unit_inventory(self):
         expected = [
             "relaxkonos-server.service", "relaxkonos-privileged-helper.service",
-            "relaxkonos-proxy-expiry.service", "relaxkonos-certificate-renewal.timer",
+            "relaxkonos-proxy-expiry.service", "relaxkonos-docker-watch.service", "relaxkonos-certificate-renewal.timer",
             "relaxkonos-certificate-renewal.service", "relaxkonos-postgresql-backup.timer",
             "relaxkonos-postgresql-backup.service", "relaxkonos-subscription-refresh.timer",
             "relaxkonos-subscription-refresh.service", "relaxkonos-guardian.service",
@@ -62,7 +62,7 @@ mode_service_names linuxUser; echo
 """
         actual = subprocess.check_output([BASH, "-c", script], text=True)
         self.assertEqual([json.loads(line) for line in actual.splitlines()], [
-            expected, expected[:-1], [item for item in expected[:-1] if item not in (expected[3], expected[8])], [], []])
+            expected, expected[:-1], [item for item in expected[:-1] if item not in ("relaxkonos-certificate-renewal.timer", "relaxkonos-subscription-refresh.service")], [], []])
 
     def test_installed_host_uses_top_level_fields(self):
         state = {"mode": "user", "installed": True, "version": "1.2.3",

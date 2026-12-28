@@ -12,7 +12,7 @@ internal static class UninstallImpactChecks
     {
         Check(ServerDeploymentModeMatrix.LinuxSystem.ServiceNames.SequenceEqual([
             "relaxkonos-server.service", "relaxkonos-privileged-helper.service",
-            "relaxkonos-proxy-expiry.service", "relaxkonos-certificate-renewal.timer",
+            "relaxkonos-proxy-expiry.service", "relaxkonos-docker-watch.service", "relaxkonos-certificate-renewal.timer",
             "relaxkonos-certificate-renewal.service", "relaxkonos-postgresql-backup.timer",
             "relaxkonos-postgresql-backup.service", "relaxkonos-subscription-refresh.timer",
             "relaxkonos-subscription-refresh.service", "relaxkonos-guardian.service",
@@ -45,8 +45,8 @@ internal static class UninstallImpactChecks
              Ref(ResourceKind.Share, "/var/lib"),
              new(ResourceKind.Certificate, Path("/var/lib/relaxkonos/cert"), ResourceKind.Site, UsePhase.Reload),
              new(ResourceKind.Job, Path("/srv/tasks"), null, UsePhase.Schedule, PlatformExecutor: true)],
-            "4A3E5E605A33842BCE055A8C4CFDC167AA6E02CA5EE062F7E1F51A402365453C",
-            "19001CAF3700FF4A3694FB8C45E0D3A05785E13DF446F19077827E1A0325742B",
+            "ED3871394FEC26935262C7054963982E2C3F6E8CB22368FF7FABEB5C7212837C",
+            "D15B16474C5A1FEF35712A90BD98009EBBB939F2709165D8AA74AA395C531D90",
             EngineSource.Installed, Finding.Present, Finding.Present, Finding.Present, Finding.Absent, Finding.Present,
             ReferenceInventoryComplete: true, DataShareConflict: Finding.Absent, CleanupPending: Finding.Absent, GuardianWorkloads: Finding.Absent, GuardianScriptsBusy: Finding.Absent, DataBlocked: Finding.Absent, NestedMihomo: Finding.Absent,
             ProxyServerRegistered: Finding.Absent, OfflineJobBlocked: Finding.Absent);
@@ -184,7 +184,7 @@ internal static class UninstallImpactChecks
         {
             Target = target with { Mode = ServerInstallMode.WindowsUser }, Mode = ServerInstallMode.WindowsUser,
             LauncherHash = "CC3918997C9636BC67DFD69CB094CAE0000D05DBDF74D827D07C33F1DC795E85",
-            EngineHash = "4A391D359B035D675181116EF6F7B94CCF728603CAC56FDE585A61654A6E8F0C",
+            EngineHash = "1DFB60AD94A8BE516699E269B363591EB02B341A1B1698B04D393727C2950514",
             Roots = [Root(RootRole.Data, "C:/Data"), Root(RootRole.Program, "C:/App")],
             Resources = [Ref(ResourceKind.PlatformDatabase, "c:/data/server/file")],
             PersonalIdentityMatches = Finding.Present, MihomoRemnants = Finding.Absent, Junction = LinkState.Expected

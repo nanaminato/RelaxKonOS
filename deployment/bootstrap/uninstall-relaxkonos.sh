@@ -489,7 +489,7 @@ try:
              data+"/install-state.json", data+"/guardian", "/usr/local/lib/relaxkonos",
              "/etc/relaxkonos/server.env", "/etc/relaxkonos/guardian.env",
              "/etc/relaxkonos/privileged-helper.json"}
-    for unit in ("server", "proxy-expiry", "guardian", "privileged-helper",
+    for unit in ("server", "proxy-expiry", "docker-watch", "guardian", "privileged-helper",
                  "certificate-renewal", "postgresql-backup", "subscription-refresh"):
         paths.add("/etc/systemd/system/relaxkonos-"+unit+".service")
     for job in ("certificate-renewal", "postgresql-backup", "subscription-refresh"):
@@ -545,6 +545,7 @@ try:
     guard(not remaining_revision or remaining_revision == remaining)
     for unit, binary in (("server", active+"/server/RelaxKonOS.Server"),
                          ("proxy-expiry", active+"/server/RelaxKonOS.Server"),
+                         ("docker-watch", active+"/server/RelaxKonOS.Server"),
                          ("guardian", data+"/guardian/program/RelaxKonOS.Guardian.Agent"),
                          ("privileged-helper", "/usr/local/lib/relaxkonos/privileged-helper/RelaxKonOS.PrivilegedHelper")):
         name = "relaxkonos-"+unit+".service"
@@ -561,8 +562,8 @@ try:
             guard(subprocess.check_output(["systemctl","show",name,"-p",key,"--value"], text=True).strip() == value)
         execution = subprocess.check_output(["systemctl","show",name,"-p","ExecStart","--value"], text=True)
         require(execution.startswith("{ path="+binary+" ;"))
-        if unit == "proxy-expiry":
-            require("argv[]="+binary+" proxy-expiry-worker ;" in execution)
+        if unit in ("proxy-expiry", "docker-watch"):
+            require("argv[]="+binary+" "+unit+"-worker ;" in execution)
         if unit == "guardian":
             guard(record["guardianEnabled"] is True)
     for job, marker in (("certificate-renewal", "certificate renewal"), ("postgresql-backup", "PostgreSQL backup"),
@@ -903,7 +904,7 @@ except (OSError, ValueError, KeyError, TypeError, AttributeError):
 PY
 }
 
-units=(relaxkonos-server.service relaxkonos-proxy-expiry.service relaxkonos-certificate-renewal.timer relaxkonos-postgresql-backup.timer relaxkonos-subscription-refresh.timer relaxkonos-privileged-helper.service)
+units=(relaxkonos-server.service relaxkonos-proxy-expiry.service relaxkonos-docker-watch.service relaxkonos-certificate-renewal.timer relaxkonos-postgresql-backup.timer relaxkonos-subscription-refresh.timer relaxkonos-privileged-helper.service)
 choice=absent
 if [[ $KEEP_GUARDIAN == true ]]; then
   choice=keep
@@ -917,7 +918,7 @@ fi
 
 freeze_system() {
   check_removal detach
-  systemctl stop relaxkonos-certificate-renewal.timer relaxkonos-postgresql-backup.timer relaxkonos-subscription-refresh.timer || exit 70
+  systemctl stop relaxkonos-docker-watch.service relaxkonos-certificate-renewal.timer relaxkonos-postgresql-backup.timer relaxkonos-subscription-refresh.timer || exit 70
   check_removal
   systemctl stop relaxkonos-server.service || exit 70
   check_removal

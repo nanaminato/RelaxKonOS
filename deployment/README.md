@@ -98,6 +98,8 @@ Linux 系统模式在未上传新发布包的维护操作中，从 `/opt/relaxko
 
 Linux 系统版自动启动同时启用 `relaxkonos-certificate-renewal.timer`。停服时的续期前提与暂停办法见[证书管理器](../docs/applications/RelaxKonOS.CertificateManager.md#linux-系统版停服期间续期)。同时启用 `relaxkonos-postgresql-backup.timer`，每 5 分钟检查[已授权的 PostgreSQL 计划](../docs/applications/RelaxKonOS.DatabaseManager.Design.md#42-自动停机恢复点与保留策略)。两项任务和 Core 共用独占锁。升级和卸载会拒绝中断正在运行的离线服务。
 
+Linux 系统版随自动启动选项管理 `relaxkonos-docker-watch.service`。它以 Server 服务账户运行 `docker-watch-worker`，使用私有网络和本机 Helper，在 Core 停止时继续[采集 Docker 服务状态](../docs/applications/RelaxKonOS.EventAlertCenter.md#84-docker)。该单元不安装 Docker，不启动引擎，也不依赖 Docker 套接字授权。停用 Docker 模块后停止采样。卸载前核对单元路径、启动命令和覆盖配置，先停独立监测，再停 Core。保留数据和清空数据都会移除该单元。回退到不包含此命令的发布包时停用并移除受管单元。
+
 Linux 系统版的 `relaxkonos-proxy-expiry.service` 和 Windows 系统版的 `RelaxKonOSProxyExpiry` 随安装、升级与卸载管理，单独停止 Server 不会停止凭据到期检查。Windows 使用 LocalService、单独的服务 SID 和专用 Helper 管道。Linux 和 Windows 系统版卸载前均检查受管 sing-box 服务注册，存在时保留数据和清空数据均被阻断，避免失去凭据到期检查。个人版不接管系统服务。
 
 默认系统卸载保留组件的二进制、配置、托管标记、数据库、共享所有权记录和 Guardian 定义。Windows Nginx、Mihomo、FRP 使用独立 SCM 服务；Linux FRP 使用独立 systemd unit。卸载 Server/Guardian/Helper 不停止这些独立组件，原路径重装按持久化托管记录和实际服务状态恢复管理。

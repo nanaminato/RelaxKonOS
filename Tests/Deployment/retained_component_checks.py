@@ -24,7 +24,7 @@ case "$2" in
   relaxkonos-sing-box.service)
     printf 'LoadState=not-found\nActiveState=inactive\nMainPID=0\nFragmentPath=\n'
     exit 0 ;;
-  relaxkonos-server.service|relaxkonos-proxy-expiry.service|relaxkonos-certificate-renewal.timer|relaxkonos-certificate-renewal.service|relaxkonos-postgresql-backup.timer|relaxkonos-postgresql-backup.service|relaxkonos-subscription-refresh.timer|relaxkonos-subscription-refresh.service) exe=/case/program/versions/1/server/RelaxKonOS.Server ;;
+  relaxkonos-server.service|relaxkonos-proxy-expiry.service|relaxkonos-docker-watch.service|relaxkonos-certificate-renewal.timer|relaxkonos-certificate-renewal.service|relaxkonos-postgresql-backup.timer|relaxkonos-postgresql-backup.service|relaxkonos-subscription-refresh.timer|relaxkonos-subscription-refresh.service) exe=/case/program/versions/1/server/RelaxKonOS.Server ;;
   relaxkonos-guardian.service) exe=/case/data/guardian/program/RelaxKonOS.Guardian.Agent ;;
   relaxkonos-privileged-helper.service) exe=/usr/local/lib/relaxkonos/privileged-helper/RelaxKonOS.PrivilegedHelper ;;
   *) exit 91 ;;
@@ -35,6 +35,7 @@ case "$4" in
   Unit) echo "${2%.timer}.service" ;;
   ExecStart)
     arg=proxy-expiry-worker
+    if [[ $2 == relaxkonos-docker-watch.service && ! -f /case/wrong-watch ]]; then arg=docker-watch-worker; fi
     if [[ $2 == relaxkonos-certificate-renewal.service ]]; then arg=certificate-renewal-once; fi
     if [[ $2 == relaxkonos-postgresql-backup.service ]]; then arg=postgresql-backup-once; fi
     if [[ $2 == relaxkonos-subscription-refresh.service ]]; then arg=subscription-refresh-once; fi
@@ -161,7 +162,7 @@ class RetainedComponentChecks(unittest.TestCase):
             (root / f"etc/systemd/system/relaxkonos-postgresql-backup.{suffix}").chmod(0o644)
             (root / f"etc/systemd/system/relaxkonos-subscription-refresh.{suffix}").write_text("# RelaxKonOS offline subscription refresh\n")
             (root / f"etc/systemd/system/relaxkonos-subscription-refresh.{suffix}").chmod(0o644)
-        for unit in ("server", "proxy-expiry", "guardian", "privileged-helper"):
+        for unit in ("server", "proxy-expiry", "docker-watch", "guardian", "privileged-helper"):
             (root / f"etc/systemd/system/relaxkonos-{unit}.service").touch()
         (local / "lib/relaxkonos/privileged-helper").mkdir(parents=True)
         (local / "lib/relaxkonos/privileged-helper/RelaxKonOS.PrivilegedHelper").touch()
@@ -220,6 +221,12 @@ echo guardian-uninstall-ok
         self.uninstall("--remove-data", expected=66)
         self.assertNotIn("stop ", calls.read_text())
         self.assertTrue(self.database.is_file())
+
+    def test_foreign_docker_monitor_command_blocks_all_stops(self):
+        (self.root / "wrong-watch").touch()
+        self.uninstall(expected=65)
+        self.assertNotIn("stop ", (self.root / "calls").read_text())
+        self.assertTrue(self.record.exists() and self.database.exists())
 
     def test_guardian_evidence_refusal_blocks_before_service_stop(self):
         (self.root / "agent-refused").touch()
@@ -392,6 +399,8 @@ echo guardian-uninstall-ok
             self.assertFalse((self.root / "etc/relaxkonos" / name).exists())
         self.assertTrue((self.data / "deployment/server.env").read_text() == self.identity)
         calls = (self.root / "calls").read_text()
+        self.assertLess(calls.index("stop relaxkonos-docker-watch.service"), calls.index("stop relaxkonos-server.service"))
+        self.assertFalse((self.root / "etc/systemd/system/relaxkonos-docker-watch.service").exists())
         for component in ("mihomo", "nginx", "smb", "frp"):
             self.assertNotIn(component, calls)
         source = (REPO / "deployment/linux/install-relaxkonos-services.sh").read_text()

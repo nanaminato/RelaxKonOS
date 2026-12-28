@@ -318,6 +318,55 @@ if phase:
 
 receiving = Path("/opt/exchange").is_dir()
 identity = install(tls=receiving)
+if Path('/opt/test-docker-watch').is_file():
+    unit = 'relaxkonos-docker-watch.service'
+    fragment = Path('/etc/systemd/system')/unit
+    owner = Path('/run/relaxkonos-docker-watch/owner')
+
+    def require_standby():
+        subprocess.run(['systemctl', 'is-enabled', '--quiet', unit], check=True)
+        process = pid('docker-watch')
+        assert process > 1 and process != pid('server')
+        proc = Path('/proc')/str(process)
+        assert (proc/'exe').samefile(Path('/proc')/str(pid('server'))/'exe')
+        assert (proc/'cmdline').read_bytes().split(b'\0')[1:] == [b'docker-watch-worker', b'']
+        assert fragment.is_file() and not fragment.is_symlink()
+        for _ in range(50):
+            if owner.exists():
+                break
+            time.sleep(.2)
+        assert owner.stat().st_uid == proc.stat().st_uid == 991
+        assert (proc/'ns/net').stat().st_ino != Path('/proc/self/ns/net').stat().st_ino
+        return process
+
+    for purge in (False, True):
+        standby = require_standby()
+        helper = pid('privileged-helper')
+        assert helper > 1
+        subprocess.run(['systemctl', 'stop', 'relaxkonos-server'], check=True, timeout=40)
+        assert not pid('server') and standby == pid('docker-watch') and helper == pid('privileged-helper')
+        subprocess.run(['systemctl', 'start', 'relaxkonos-server'], check=True, timeout=40)
+        for _ in range(80):
+            if subprocess.run(['curl', '-fsS', '--max-time', '2', '-o', '/dev/null',
+                               'http://127.0.0.1:5000/healthz'], stderr=subprocess.DEVNULL).returncode == 0:
+                break
+            time.sleep(.25)
+        else:
+            raise AssertionError('Core did not resume serving requests')
+        assert standby == require_standby()
+        print('PASS non-root private Docker watch and Helper survived Core stop and start', standby, helper)
+        if purge:
+            remove('--remove-data')
+        else:
+            remove()
+        assert not fragment.exists() and not owner.parent.exists() and not Path(f'/proc/{standby}').exists()
+        assert not program.exists() and data.exists() != purge
+        if not purge:
+            assert install() == identity
+            print('PASS platform retention and reinstall preserved installation ID')
+    print('PASS LinuxSystem Docker standby registration and removal')
+    raise SystemExit(0)
+
 if Path('/opt/test-tailscale-disable').is_file():
     import hashlib
     import http.client

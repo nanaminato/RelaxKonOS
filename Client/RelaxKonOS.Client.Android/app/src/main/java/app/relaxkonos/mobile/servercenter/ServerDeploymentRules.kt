@@ -282,7 +282,7 @@ object ServerDeploymentModeMatrix {
         healthPath = "/healthz",
         serviceNames = listOf(
             "relaxkonos-server.service", "relaxkonos-privileged-helper.service",
-            "relaxkonos-proxy-expiry.service", "relaxkonos-certificate-renewal.timer",
+            "relaxkonos-proxy-expiry.service", "relaxkonos-docker-watch.service", "relaxkonos-certificate-renewal.timer",
             "relaxkonos-certificate-renewal.service", "relaxkonos-postgresql-backup.timer",
             "relaxkonos-postgresql-backup.service", "relaxkonos-subscription-refresh.timer",
             "relaxkonos-subscription-refresh.service", "relaxkonos-guardian.service",
