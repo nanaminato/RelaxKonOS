@@ -963,6 +963,32 @@ with os.fdopen(os.open(path, os.O_RDWR | os.O_NOFOLLOW), "r+b") as f:
 PY
         exit 0
     fi
+    if [[ $RK_TEST_CHANGE == sqlite ]]; then
+        python3 -I - "$state/server/relaxkonos.db" <<'PY'
+import hashlib, os, pathlib, sqlite3, sys
+path = pathlib.Path(sys.argv[1])
+def evidence():
+    files = [pathlib.Path(str(path) + suffix) for suffix in ("", "-wal", "-shm", "-journal")]
+    return {p: (p.stat().st_dev, p.stat().st_ino, p.stat().st_size) for p in files if p.exists()}
+before = evidence()
+original = hashlib.sha256(path.read_bytes()).digest()
+db = sqlite3.connect("file:"+str(path)+"?mode=rw", uri=True)
+try:
+    # Preserve the cold read's sidecars on close. Change only application
+    # metadata, without introducing an unsettled transaction or retained item.
+    db.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
+    version, = db.execute("PRAGMA user_version").fetchone()
+    db.execute(f"PRAGMA user_version={version ^ 1}")
+    db.commit()
+    assert db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
+finally:
+    db.close()
+assert before == evidence() and hashlib.sha256(path.read_bytes()).digest() != original
+with open("sqlite-version", "x") as record:
+    print(version, file=record)
+PY
+        exit 0
+    fi
     [[ $RK_TEST_CHANGE == operation ]]
     python3 -I - "$state/server/relaxkonos.db" <<'PY'
 import sqlite3,sys,uuid
@@ -978,7 +1004,7 @@ else
 fi
 HOOK
     chmod 700 "$work/commands/rm"
-    for change in operation directory content; do
+    for change in operation directory content sqlite; do
         mkdir -p "$state/server/managed-certificates"
         if RK_TEST_CHANGE=$change PATH="$work/commands:$PATH" "$engine" uninstall --delete-data --confirm-delete-data > "$work/late.out"; then
             exit 1
@@ -1010,6 +1036,12 @@ elif sys.argv[2] == "content":
         assert data.endswith(b" ") and hashlib.sha256(data[:-1]).hexdigest() == digest
         assert isinstance(json.loads(data), dict)
         f.truncate(len(data)-1)
+elif sys.argv[2] == "sqlite":
+    version = int(pathlib.Path("sqlite-version").read_text())
+    with sqlite3.connect("file:"+sys.argv[1]+"?mode=rw",uri=True) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (version ^ 1,)
+        assert db.execute("PRAGMA quick_check").fetchone() == ("ok",)
+        db.execute(f"PRAGMA user_version={version}")
 else:
     with sqlite3.connect("file:"+sys.argv[1]+"?mode=rw",uri=True) as db:
         operation = pathlib.Path("pending-id").read_text().strip()
