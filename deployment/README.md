@@ -108,7 +108,7 @@ Linux Mihomo 保留 systemd 策略和 `/etc/relaxkonos/proxy/`，重装不擅自
 
 `--remove-data` / `-RemoveData` 仅请求删除平台数据。隧道配置、定义、凭据、独立实例绑定和平台内的 FRP 配置、恢复材料或运行目录内容均阻止清空。未决 FRPC 发布或不完整的独立实例台账也阻止显式移除 FRP。可保留数据卸载平台，待恢复原发布后重新核对。Windows 仍需同时指定 `-ConfirmRemoveData`。四种模式的离线检查均要求 SQLite 清空检查涉及的台账是普通表，订阅草稿不得残留操作号、身份、前序身份、下载时间或撤销标记。平台清空会保留书签、订阅定义及默认 application-deployments 目录下的任何内容，任一项存在时请选择保留数据卸载。停服建立基准后，即使默认部署目录、证书材料目录或 Compose 的 managed、preview 目录仍为空，替换目录也会导致本次清空停止。应核实更改来源后重新检查，已删除的程序不会自动恢复。Windows 数据目录内存在受保护的入站状态、暂存文件、授权头或归属待核实的 managed-mihomo 目录时，会阻止清空。
 
-`--remove-components` / `-RemoveComponents` 单独指定要清理的组件。91 版的 Linux 和 Windows 系统版尚无完整的 SMB 共享归属及物理路径核对能力。只要选择包含 smb，保留或清空均在停服前拒绝整个请求并报告 `deployment.smb_references_unknown`，其他组件也不会开始清理。其余选择按 Nginx、FRP、Mihomo 的顺序处理。进入清理时停 Server 和 Guardian，保留 Helper，Windows 使用安装记录指定版本的 Server 执行本地维护。发现 Mihomo 运行记录、受管目录或引擎目录嵌套在待清空数据根下时，停服前阻断。显式选择 Mihomo 也不能解除此限制。维护进程仅检查残留，受管运行时应先在组件中心核实归属。
+`--remove-components` / `-RemoveComponents` 单独指定要清理的组件。Linux 和 Windows 系统版尚不能证明 SMB 共享清理归属。选择 smb 时，Windows 系统版先核对程序根和数据根，即便选择保留数据也检查两者。发现共享重叠报告 `deployment.smb_path_in_use`。没有发现重叠或无法核实时报告 `deployment.smb_references_unknown`。Linux 系统版仍报告后者。两种系统版均在停服前拒绝整个请求，其他组件也不会开始清理。其余选择按 Nginx、FRP、Mihomo 的顺序处理。进入清理时停 Server 和 Guardian，保留 Helper，Windows 使用安装记录指定版本的 Server 执行本地维护。发现 Mihomo 运行记录、受管目录或引擎目录嵌套在待清空数据根下时，停服前阻断。显式选择 Mihomo 也不能解除此限制。维护进程仅检查残留，受管运行时应先在组件中心核实归属。
 
 受管理 Nginx 使用已有卸载器。系统 Nginx 的集成锚点和共享路径需要独立核查。平台不卸载宿主 SMB/Samba。即使未选择 SMB，系统版也会核对本机共享引用。清空前须另外核实各共享的实际路径，先迁出位于待删除数据根内的共享数据。个人 Windows 安装仅清理本安装的组件，跳过系统 SMB 与其他 Nginx 实例。
 
@@ -398,7 +398,7 @@ Windows 两种模式在命名互斥锁内启动独立的卸载协调进程。系
 
 ### Windows 系统版卸载中的共享路径
 
-Windows 系统版即使未选择清理 SMB，也会在停服前和移除阶段检查本机持久共享配置和活动磁盘共享。保留数据时检查程序根，清空数据时还检查数据根。共享与删除范围相同或互为上下级时报告 `deployment.smb_path_in_use`。无法可靠读取目录或共享信息时报告 `deployment.smb_references_unknown`。检查包括用户创建的隐藏共享，排除系统默认的盘符管理共享。卸载程序不会自行修改共享或 ACL。请先核实引用，必要时由管理员独立调整共享后重新预览。
+Windows 系统版即使未选择清理 SMB，也会在停服前和移除阶段检查本机持久共享配置和活动磁盘共享。保留数据时检查程序根，清空数据时还检查数据根。共享与删除范围相同或互为上下级时报告 `deployment.smb_path_in_use`。无法可靠读取目录或共享信息时报告 `deployment.smb_references_unknown`。服务运行时同时读取 `MSFT_SmbShare` 和 `Win32_Share`，检查用户创建的隐藏共享、临时共享和带作用域的磁盘共享。仅排除系统默认的盘符管理共享。缺少默认作用域的 IPC$ 或 SMB 提供程序不能识别的资源会阻止卸载。卸载程序不会自行修改共享或 ACL。请先核实引用，必要时由管理员独立调整共享后重新预览。
 
 此检查使用 Windows 本机名称与卷路径，不能证明硬链接、其他主机、进程外并发修改或所有 SMB 组件的归属。个人版不获取系统共享配置。显式选择清理 SMB 组件的系统版请求仍会被拒绝。
 

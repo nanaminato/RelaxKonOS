@@ -19,9 +19,16 @@ foreach ($command in $commands) {
     if ($command.GetCommandName() -notin @('Where-Object','Select-Object')) { throw 'Unexpected bootstrap dependency.' }
 }
 
-$guardEnd = $bootstrap.IndexOf('if ($RemoveData -and (Test-Path -LiteralPath $DataRoot)', $end, [StringComparison]::Ordinal)
-if ($guardEnd -le $end) { throw 'Review preflight boundaries.' }
-$preflight = [scriptblock]::Create($bootstrap.Substring($end, $guardEnd - $end))
+$guardStart = $bootstrap.IndexOf('# Explicit SMB maintenance', $end, [StringComparison]::Ordinal)
+$guardEnd = $bootstrap.IndexOf('function Assert-PurgePaths', $guardStart, [StringComparison]::Ordinal)
+if ($guardStart -le $end -or $guardEnd -le $guardStart) { throw 'Review preflight boundaries.' }
+$preflight = [scriptblock]::Create($bootstrap.Substring($guardStart, $guardEnd - $guardStart))
+$InstallRoot = 'program'
+$DataRoot = 'data'
+function Assert-SharedFoldersDetached([string[]]$Roots) {
+    if (!$refused -or ($Roots -join ',') -cne 'program,data') { throw 'Wrong SMB maintenance scope.' }
+    $script:checkedFolders = $true
+}
 $ConfirmRemoveData = $true
 
 function Test-Selection([string]$Mode, [string]$Retention, [string]$Selection, [bool]$Allowed,
@@ -64,10 +71,11 @@ foreach ($mask in 0..15) {
             foreach ($Mode in 'windowsSystem','windowsUser') {
                 $refused = $Mode -eq 'windowsSystem' -and ($mask -band 1)
                 try {
+                    $script:checkedFolders = $false
                     . $preflight
                     if ($refused) { throw 'Unverified SMB cleanup could stop system services.' }
                 } catch {
-                    if (-not $refused -or $_.Exception.Message -cne 'deployment.smb_references_unknown') { throw }
+                    if (-not $refused -or !$script:checkedFolders -or $_.Exception.Message -cne 'deployment.smb_references_unknown') { throw }
                 }
             }
         } catch {

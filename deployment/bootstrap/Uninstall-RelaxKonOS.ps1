@@ -400,16 +400,30 @@ if (($selectedComponents -join ',') -ne $RemoveComponents -or
     @($selectedComponents | Where-Object { $_ -notin @('smb','nginx','frp','mihomo') }).Count) { throw 'Invalid component selection.' }
 $RemoveComponents = (@('smb','nginx','frp','mihomo') | Where-Object { $_ -in $selectedComponents }) -join ','
 if ($RemoveData -and -not $ConfirmRemoveData) { throw $Text.dataConfirm }
-# System SMB cleanup requires a complete ownership and physical reference provider.
-# Personal installations skip this component and cannot act on system shares.
-if ($Mode -eq 'windowsSystem' -and 'smb' -in $selectedComponents) {
-    throw 'deployment.smb_references_unknown'
-}
 if ($RemoveData -and (Test-Path -LiteralPath $DataRoot) -and -not $state) {
     throw "Refusing to remove data without an install-state.json file: $DataRoot"
 }
 # Native references are independent of RelaxKonOS ownership. Even a hidden, external
 # share can be damaged by deleting programs or data. Never remove or modify a share.
+function Get-ActiveSmbFolders {
+    # The SMB provider includes scoped and temporary shares. Never infer absence
+    # from an empty or incomplete provider result on a running server.
+    $ipc = $false
+    $rows = Get-CimInstance -Namespace root/Microsoft/Windows/SMB -ClassName MSFT_SmbShare -ErrorAction Stop -Property Name,Path,ShareType,Special,Temporary,ScopeName
+    foreach ($share in $rows) {
+        if (!$share.Name -or !$share.ScopeName -or $null -eq $share.ShareType -or
+            $null -eq $share.Special -or $null -eq $share.Temporary) { throw 'Incomplete SMB evidence.' }
+        if ($share.ShareType -eq 3 -and $share.Name -eq 'IPC$' -and $share.Special -and !$share.Path) {
+            if ($share.ScopeName -eq '*') { $ipc = $true }
+            continue
+        }
+        if ($share.ShareType -ne 0 -or !$share.Path) { throw 'Unexpected SMB resource.' }
+        if ($share.Special -and !$share.Temporary -and $share.ScopeName -eq '*' -and
+            $share.Name -match '^[A-Za-z]\$$' -and $share.Path -eq ($share.Name.Substring(0,1) + ':\')) { continue }
+        $share.Path
+    }
+    if (!$ipc) { throw 'Missing local SMB provider evidence.' }
+}
 function Get-SharedFolderPaths {
     # Persistent shares may survive a stopped LanmanServer. Read only their folder values.
     $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Services\LanmanServer\Shares')
@@ -426,6 +440,7 @@ function Get-SharedFolderPaths {
     $service = Get-Service -Name LanmanServer -ErrorAction Stop
     if ($service.Status -eq 'Stopped') { return }
     if ($service.Status -ne 'Running') { throw 'Unstable SMB service.' }
+    Get-ActiveSmbFolders
     foreach ($share in Get-CimInstance -ClassName Win32_Share -Property Name,Path,Type -ErrorAction Stop) {
         if ($null -eq $share.Type -or !$share.Name) { throw 'Incomplete native share.' }
         if (([long]$share.Type -band 65535) -ne 0) { continue }
@@ -460,6 +475,12 @@ function Assert-SharedFoldersDetached([string[]] $Roots) {
         if ($_.Exception.Message -ceq 'deployment.smb_path_in_use') { throw }
         throw 'deployment.smb_references_unknown'
     }
+}
+# Explicit SMB maintenance always includes the data root, even on retain.
+# Identifying a reference does not establish ownership or permit share removal.
+if ($Mode -eq 'windowsSystem' -and 'smb' -in $selectedComponents) {
+    Assert-SharedFoldersDetached @($InstallRoot,$DataRoot)
+    throw 'deployment.smb_references_unknown'
 }
 function Assert-PurgePaths {
     foreach ($base in @($DataRoot, (Join-Path $DataRoot 'server'))) {
