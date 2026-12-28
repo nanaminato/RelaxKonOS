@@ -61,7 +61,8 @@ if subscription:
 ufw = Path('/opt/ufw-systemd-live.py').exists()
 samba = Path('/opt/samba-systemd-live.py').exists()
 nginx = not samba and Path('/opt/nginx-fixture').exists()
-docker_alert = Path('/opt/docker-alert-systemd-live.py').is_file()
+docker_api = Path('/opt/docker-api-systemd-live.py').is_file()
+docker_alert = docker_api or Path('/opt/docker-alert-systemd-live.py').is_file()
 terminal_alert = Path('/opt/terminal-alert-systemd-live.py').is_file()
 if terminal_alert:
     env.update(DockerCompose__DataDirectory=str(data/'docker-compose'), EventAlerts__DatabasePath='data/event-alerts.db')
@@ -134,7 +135,7 @@ def start():
             break
         assert daemon.poll() is None, ('Helper', daemon.returncode)
         time.sleep(.1)
-    core = subprocess.Popen([server/'RelaxKonOS.Server'], env=env, user=1101, group=1101, extra_groups=[],
+    core = subprocess.Popen([server/'RelaxKonOS.Server'], env=env, user=1101, group=1101, extra_groups=[1102] if docker_api else [],
                             cwd=server, stdout=log, stderr=log)
     for _ in range(180):
         assert core.poll() is None, ('Core', core.returncode)
@@ -1137,7 +1138,8 @@ with open('/opt/private.log', 'xb') as log:
         check('systemd terminal acceptance')
         raise SystemExit(0)
     if docker_alert:
-        exec(compile(Path('/opt/docker-alert-systemd-live.py').read_bytes(), 'docker-alert-systemd-live.py', 'exec'))
+        test = Path('/opt/docker-api-systemd-live.py' if docker_api else '/opt/docker-alert-systemd-live.py')
+        exec(compile(test.read_bytes(), test.name, 'exec'))
         stop()
         check('systemd docker acceptance')
         raise SystemExit(0)

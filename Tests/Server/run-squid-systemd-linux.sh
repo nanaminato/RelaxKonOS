@@ -51,7 +51,12 @@ if [[ $fixture == docker ]]; then
     test -x /usr/bin/dockerd
     test -x /usr/bin/containerd
     test -x /usr/bin/docker
-    cp "$(dirname "$0")/docker-alert-systemd-live.py" "$root/opt/"
+    if [[ ${4:-} == api ]]; then
+        cp "$(dirname "$0")/docker-api-systemd-live.py" "$root/opt/"
+        ln -s /run "$root/var/run"
+    else
+        cp "$(dirname "$0")/docker-alert-systemd-live.py" "$root/opt/"
+    fi
     printf 'docker:x:1102:\n' >>"$root/etc/group"
     cat >"$root/etc/systemd/system/docker.socket" <<'UNIT'
 [Unit]
@@ -74,6 +79,9 @@ StandardOutput=append:/opt/dockerd.log
 StandardError=inherit
 Delegate=yes
 UNIT
+    if [[ ${4:-} == api ]]; then
+        sed -i 's|/usr/bin/dockerd -H|/usr/bin/dockerd --authorization-plugin=rk-latency -H|' "$root/etc/systemd/system/docker.service"
+    fi
 fi
 payload=$release
 # Optional candidate ZIP and digest for subscription checks. Keep the installed
