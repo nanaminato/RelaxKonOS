@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | P1 公共边界 | `ObservationScope`、工作区控制权交接与旧控制端撤权、账号删除身份隔离、条件写入与修订冲突校验、桌面与 Android 跨端授权隔离 | 真实设备更换主机、撤权与重连的边界补验 |
 | P2 原生试点 | Git 工作树解析、Linux/Windows Nginx 原生配置图解析与限定字段（域名/回环端口/预授权主备 TLS 证书）条件写入与回滚、Linux/Windows SMB 原生共享观察、备注/只读/权限变更与移除 | Windows 新主进程复用旧 PID、Nginx 其他字段与外部监听、非空 SMB 归属清理与 Windows 共享移除 |
-| P3 其他原生资源 | Docker/Compose 受审变更与离线构建、Linux UFW 与 Windows 受限防火墙规则/默认策略跨端写入与断连恢复、Tailscale 原生读取与评审计划、Squid/FRPC 受限发布、PostgreSQL/MySQL 独立观察与授权目录、Linux 受管 PostgreSQL 双集群与 MySQL 8.4.13 的维护权限交接、MySQL 空目录初始化恢复与不确定派发保护 | Docker 联网构建与第三方卷插件、Windows 防火墙物理断网/全局策略与 UFW 启停、Tailscale 真实登录、MySQL 在宿主 AppArmor 限制下的初始化、数据库归属恢复与 Windows 个人版联调 |
+| P3 其他原生资源 | Docker/Compose 受审变更与离线构建、Linux UFW 与 Windows 受限防火墙规则/默认策略跨端写入与断连恢复、Tailscale 原生读取、受审操作和旧写请求拒绝、Squid/FRPC 受限发布、PostgreSQL/MySQL 独立观察与授权目录、Linux 受管 PostgreSQL 双集群与 MySQL 8.4.13 的维护权限交接、MySQL 空目录初始化恢复与不确定派发保护 | Docker 联网构建与第三方卷插件、Windows 防火墙物理断网/全局策略与 UFW 启停、Tailscale 真实登录、MySQL 在宿主 AppArmor 限制下的初始化、数据库归属恢复与 Windows 个人版联调 |
 | P4 持续任务与恢复 | 7 类持续任务单执行者交接、独立服务停服执行（证书续期、订阅刷新、入站代理到期、PostgreSQL 备份、Guardian 负载与脚本、Linux 系统版 Docker 服务、引擎信息及四类资源清单监测与事件补报）、书签/订阅/Guardian/部署定义加密导出恢复，书签与订阅定义支持跨宿主转交 | 整机断电恢复、完整身份与台账同步回退后的撤销核查、其余 Docker 请求和其他监测源的停服覆盖、订阅外业务域的实体移动端恢复 |
 | P5 卸载 | Linux/Windows 四种安装模式的保留与清空卸载协调、`check-data-purge` 只读预检、SMB/挂载命名空间/SQLite/JSON 台账/模块状态防漂移保护、独立 Guardian 保留与重装交接、书签与代理档案/订阅独立销毁 | 其余业务数据项独立销毁界面与多维合并执行、Windows 个人版整机与失败重试复验 |
 
@@ -289,7 +289,7 @@ Linux 系统版 SSH 预览分别列出证书续期、PostgreSQL 备份和订阅�
 - **FileServices (SMB)**：Windows 非空归属清理与受管共享移除（创建连续性证明）、Windows Server 角色实测。
 - **Firewall**：Windows 防火墙物理断网、全局策略以及防火墙启停实机验证。
 - **Tunnels (FRPC)**：Windows SCM/ACL 真实服务安装（含安全软件拦截处置）、非回环后端、Helper 交换中断电恢复与客户端实机操作。
-- **Tailscale**：真实设备登录与浏览器授权交接、旧写路由收口。
+- **Tailscale**：真实节点登录、浏览器授权交接、实际控制写入和 Windows 个人版实测。[第 406 轮](RelaxKonOS.StatelessApplications.Acceptance.md#tailscale-routes-406)核对现有写契约、旧请求拒绝与模块禁用。
 - **Databases & ProxyServer & 持续任务**：
   - 数据库：已有归属丢失后的核验与恢复、Windows 个人版联调、平板维护操作与物理断电恢复。
   - 持续任务与恢复：独立物理机恢复、完整安装身份/密钥/授权头与台账同步回退后的外部撤销证据、未报告启动的运行与已脱离后代进程、Windows 整机断电、Docker 清单与引擎信息以外请求的独立卡死、其余监测源的停服覆盖，以及订阅以外业务域的实体移动端生产身份恢复。

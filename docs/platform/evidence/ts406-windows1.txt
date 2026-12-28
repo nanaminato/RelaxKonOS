@@ -1,0 +1,35 @@
+PASS WindowsSystem release and test digests
+Installed RelaxKonOSGuardian, RelaxKonOSPrivilegedHelper (LocalSystem), RelaxKonOSServer, RelaxKonOSCertificateRenewal, RelaxKonOSSubscriptionRefresh and RelaxKonOSProxyExpiry (LocalService). Listening on http://127.0.0.1:52443.
+Health check passed.
+Installation completed. http://127.0.0.1:52443
+PASS firewall responsibility alone blocked windowsSystem purge before shutdown
+PASS WindowsSystem Tailscale seven GET and six POST routes, HTTP 401
+PASS WindowsSystem tailscale.operations disabled startup refused with matching event 1026, enabled HTTP 401, same journal and independent services
+PASS WindowsSystem Tailscale seven GET and six POST routes, HTTP 404
+PASS WindowsSystem Tailscale seven GET and six POST routes, HTTP 401
+PASS WindowsSystem tailscale.operations settled disabled HTTP 404, enabled HTTP 401, same journal and independent services
+PASS tailscale.operations blocked windowsSystem purge before shutdown, retained settled fixture for later purge
+PASS WindowsSystem Tailscale seven GET and six POST routes, HTTP 401
+PASS WindowsSystem tailscale.login disabled startup refused with matching event 1026, enabled HTTP 401, same journal and independent services
+PASS WindowsSystem Tailscale seven GET and six POST routes, HTTP 404
+PASS WindowsSystem Tailscale seven GET and six POST routes, HTTP 401
+PASS WindowsSystem tailscale.login settled disabled HTTP 404, enabled HTTP 401, same journal and independent services
+PASS tailscale.login blocked windowsSystem purge before shutdown, retained settled fixture for later purge
+uninstall-execution {"planId":"uplan-132c95f5fde84715af7ddb215c433919","planRevision":"834f07ce3b0d7c0a7dc32d074bab0646771fe2bf0c85e7f9e6ccc120e6193ca6","executedAtUtc":"2026-12-28T17:09:37.4608382+00:00","succeeded":false,"recoveryMaterialPreserved":true,"completed":[{"stage":"FreezeConflictingWrites","targetId":"uplan-132c95f5fde84715af7ddb215c433919","status":"Completed","errorCode":null,"message":null},{"stage":"ReverifyPlanRevision","targetId":"834f07ce3b0d7c0a7dc32d074bab0646771fe2bf0c85e7f9e6ccc120e6193ca6","status":"Completed","errorCode":null,"message":"Plan revision verified."},{"stage":"VerifyRetainedIndependence","targetId":"uplan-132c95f5fde84715af7ddb215c433919","status":"Completed","errorCode":null,"message":null},{"stage":"RemovePrograms","targetId":"executor.guardian","status":"Completed","errorCode":null,"message":null},{"stage":"RemovePrograms","targetId":"platform.binaries","status":"Completed","errorCode":null,"message":null}],"failed":[{"stage":"CleanPlatformData","targetId":"platform.data","status":"Failed","errorCode":"uninstall.system_purge_drift","message":"Data changed or purge is no longer safe."}],"notExecuted":[]}
+PASS in-place SQLite metadata retained, quick_check ok, journal delete
+Installed RelaxKonOSGuardian, RelaxKonOSPrivilegedHelper (LocalSystem), RelaxKonOSServer, RelaxKonOSCertificateRenewal, RelaxKonOSSubscriptionRefresh and RelaxKonOSProxyExpiry (LocalService). Listening on http://127.0.0.1:52443.
+Health check passed.
+Installation completed. http://127.0.0.1:52443
+PASS late data change refused after program removal, original identity reinstalled, change sqlite
+uninstall-execution {"planId":"uplan-906051f01fc64bf6b7f11a1e5d9ddccc","planRevision":"dc223b8acb3d96319ee9fd2b9e9b4da404a39d6d6fa44c8b0235098c77378bb9","executedAtUtc":"2026-12-28T17:10:25.3240718+00:00","succeeded":true,"recoveryMaterialPreserved":true,"completed":[{"stage":"FreezeConflictingWrites","targetId":"uplan-906051f01fc64bf6b7f11a1e5d9ddccc","status":"Completed","errorCode":null,"message":null},{"stage":"ReverifyPlanRevision","targetId":"dc223b8acb3d96319ee9fd2b9e9b4da404a39d6d6fa44c8b0235098c77378bb9","status":"Completed","errorCode":null,"message":"Plan revision verified."},{"stage":"VerifyRetainedIndependence","targetId":"uplan-906051f01fc64bf6b7f11a1e5d9ddccc","status":"Completed","errorCode":null,"message":null},{"stage":"RemovePrograms","targetId":"executor.guardian","status":"Completed","errorCode":null,"message":null},{"stage":"RemovePrograms","targetId":"platform.binaries","status":"Completed","errorCode":null,"message":null},{"stage":"CleanPlatformData","targetId":"platform.data","status":"Completed","errorCode":null,"message":null}],"failed":[],"notExecuted":[]}
+The data directory was removed.
+Uninstallation completed.
+PASS windowsSystem SQLite recovery and cleanup
+Installed RelaxKonOSGuardian, RelaxKonOSPrivilegedHelper (LocalSystem), RelaxKonOSServer, RelaxKonOSCertificateRenewal, RelaxKonOSSubscriptionRefresh and RelaxKonOSProxyExpiry (LocalService). Listening on http://127.0.0.1:52443.
+Health check passed.
+Installation completed. http://127.0.0.1:52443
+Installed RelaxKonOSGuardian, RelaxKonOSPrivilegedHelper (LocalSystem), RelaxKonOSServer, RelaxKonOSCertificateRenewal, RelaxKonOSSubscriptionRefresh and RelaxKonOSProxyExpiry (LocalService). Listening on http://127.0.0.1:52443.
+Health check passed.
+Installation completed. http://127.0.0.1:52443
+The data directory was removed.
+Uninstallation completed.

@@ -1,0 +1,1 @@
+PASS nanami free of platform services, processes and system installation, staging unused

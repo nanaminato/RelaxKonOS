@@ -1,0 +1,16 @@
+archive 7609edf54286eea116739806ae86fbd183030287e334617c459fb6c5048781c0 278896640
+bundle: OK
+PASS verified systemd runner
+PASS LinuxSystem Tailscale seven GET and six POST routes, HTTP 404
+PASS LinuxSystem Tailscale seven GET and six POST routes, HTTP 401
+PASS LinuxSystem PAM controller rejected obsolete Tailscale prepare, execute and close for control and login
+PASS LinuxSystem Tailscale observer retained status, all six writes denied after takeover
+PASS LinuxSystem control missing and pending ledger refused disabled startup, enabled HTTP 401 with unchanged ledger, settled disabled HTTP 404
+PASS LinuxSystem login missing and pending ledger refused disabled startup, enabled HTTP 401 with unchanged ledger, settled disabled HTTP 404
+PASS Guardian and Helper retained original PIDs across Core restarts
+PASS system uninstall uplan-0eea8cda8d68408da85d9ee8482679eb steps 6 keep False purge True
+PASS LinuxSystem Tailscale disabled startup checks and final purge
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed
