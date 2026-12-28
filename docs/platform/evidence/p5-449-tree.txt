@@ -1,0 +1,3 @@
+PASS Windows payload lock leaves a detached, uninstalled record.
+PASS: Windows payload removal preserves junction data and reinstall identity.
+PASS: partial Windows purge preserves the record and identity until ordinary files are removed.

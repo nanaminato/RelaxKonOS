@@ -1,0 +1,14 @@
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS LinuxUser real program directory unlink denied, launcher and verifier gone, data cleanup skipped uplan-960eae16ba3940cca08de17ab108a6b4
+PASS LinuxUser redirected launcher refused, hard link intact, same-version repair restored launcher, verifier, original identity and healthy service
+uninstall ['uplan-cdbd4afe31aa4c8c9e0a0ea6785b5c8a', 'uplan-cdbd4afe31aa4c8c9e0a0ea6785b5c8a', 'uplan-cdbd4afe31aa4c8c9e0a0ea6785b5c8a']
+PASS repaired LinuxUser launcher completed fresh purge, independent file unchanged
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS LinuxUser real cache unlink denied after data approval, program gone, recovery unconfirmed, database hash, identity and keys intact uplan-77eb8eb8208d456db09df678699fc86b
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS LinuxUser same-identity reinstall and fresh confirmed purge uplan-83105166efd04e998a1088d111182775
+status 0
+PASS LinuxUser temporary uploads removed
