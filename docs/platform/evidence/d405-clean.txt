@@ -1,0 +1,9 @@
+Success
+Success
+OK: killing emulator, bye bye
+
+OK
+
+
+AVD 'RKDeploy405' deleted.
+PASS dedicated RKDeploy405 APKs and disposable emulator removed

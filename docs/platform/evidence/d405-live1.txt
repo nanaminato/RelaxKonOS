@@ -1,0 +1,18 @@
+PASS dedicated RKDeploy405 Android emulator
+Digest 3c13ba4253b2501f59d6785da0bbf77d4725ea906a4ee58fafef5fc50616f292
+Transferred
+private fixture ready
+PASS Android PAM, two revisions, mounts, replay, changed payload refused, re-export and logout
+PASS created application with two managed volumes 1297d76f-e7f3-4fb1-87cb-ab4dfc8fdae1
+PASS redeployed on original volumes 27d7eb37-83a5-4e0b-b4c5-bf3569de283a 1c53ff86-7303-45ba-b7af-b38c65d6e6a6 91a33611ccc9e08ae12e3a6c18280e6f29fc4c6f92bea1652635777206243457
+PASS stopped reference blocked export, encrypted bytes 5186 digest bedfa2e0fe301a6bd9e64fe26b2147330c8ed4c33570e0039a53d28de58d62e7
+PASS empty Core, confirmation, missing key, damaged ciphertext and stopped sharer refused, no entry
+PASS fresh PAM login and restarted Core replayed Android request, volumes and container unchanged
+PASS restored both revisions, no operation history, same-key replay after restart, unchanged files and mounts 610 2026-12-28T16:55:58.106477914Z requests 7
+PASS Android deployment recovery verified in a second empty catalog
+PASS export stopped deployment and live application without volumes 0d66b6f9-3a6d-46aa-83aa-ea425a10e6e9 9c14ad87-5d58-4522-90fb-a74c06aa190c
+PASS wrong application rejected, stopped stayed stopped, no-volume worker unchanged 21471e32aa27d8ebe7085c30eb66df9e87acfa3ea5a5fc80af0eece049c9fb40 1724 requests 9
+PASS private deployment volume recovery
+PASS existing service PIDs unchanged
+Status 0 prompts 1
+PASS transient uploads and handoff directory removed
