@@ -23,6 +23,13 @@ internal static partial class NginxNativeChecks
     [SupportedOSPlatform("windows")]
     internal static async Task WindowsReloadAsync(string archive)
     {
+        foreach (var workers in new[] { 1, 2 })
+            await WindowsReloadAsync(archive, workers);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static async Task WindowsReloadAsync(string archive, int workers)
+    {
         var root = Directory.CreateTempSubdirectory("nginx-loopback-");
         try
         {
@@ -48,7 +55,7 @@ internal static partial class NginxNativeChecks
             await File.WriteAllTextAsync(Path.Combine(tls, "leaf.pem"), certificate.ExportCertificatePem());
             await File.WriteAllTextAsync(Path.Combine(tls, "leaf.key"), key.ExportPkcs8PrivateKeyPem());
             var sites = new[] { "fallback", "before", "control" };
-            var text = new StringBuilder("worker_processes 1;\nevents {}\nhttp {\n");
+            var text = new StringBuilder("worker_processes " + workers + ";\nevents {}\nhttp {\n");
             foreach (var name in sites)
             {
                 var directory = root.CreateSubdirectory(name);
@@ -70,12 +77,12 @@ internal static partial class NginxNativeChecks
             try
             {
                 var source = new NginxDirectorySource([config]);
-                using var worker = new NginxWindowsWorker(job, master, executable);
+                using var worker = new NginxWindowsWorker(job, master, executable, workers);
                 var platform = new LivePlatform(root.FullName, executable, worker, master, source, validator);
-                using var stale = new NginxWindowsWorker(job, master, executable);
+                using var stale = new NginxWindowsWorker(job, master, executable, workers);
                 using var wrongJob = WindowsComponentJob.Create();
-                using var foreign = new NginxWindowsWorker(wrongJob, master, executable);
-                await platform.RunAsync(entry, port, tlsPort, fingerprint, stale, foreign, ct);
+                using var foreign = new NginxWindowsWorker(wrongJob, master, executable, workers);
+                await platform.RunAsync(entry, port, tlsPort, fingerprint, stale, foreign, workers, ct);
             }
             finally
             {
@@ -155,7 +162,7 @@ internal static partial class NginxNativeChecks
         }
 
         internal async Task RunAsync(string entry, int port, int tlsPort, string fingerprint, NginxWindowsWorker stale,
-            NginxWindowsWorker foreign, CancellationToken ct)
+            NginxWindowsWorker foreign, int workers, CancellationToken ct)
         {
             static NginxRouteMarker Marker(string value) => new(200,
                 Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value))), null);
@@ -172,9 +179,12 @@ internal static partial class NginxNativeChecks
             while (!await OwnsListenersAsync(default, checks, startup.Token)
                 || !await NginxRouteChecks.VerifyAsync(checks, true, startup.Token)) await Task.Delay(100, startup.Token);
 
-            using var independent = new NginxWindowsWorker(null, master, executable);
-            TestAssert.Assert(independent.Owns(checks, ct) && independent.Generation == worker.Generation,
-                "The direct process census and Job did not identify the same worker.");
+            using var independent = new NginxWindowsWorker(null, master, executable, workers);
+            using var wrongSize = new NginxWindowsWorker(null, master, executable, workers == 1 ? 2 : 1);
+            TestAssert.Assert(independent.Owns(checks, ct) && independent.Generation == worker.Generation &&
+                !wrongSize.Owns(checks, ct),
+                "The process census must match the job and the configured worker count.");
+            Console.WriteLine($"PASS pinned {workers} worker(s) with matching independent and Job identity, wrong count refused.");
             var wrongLeaf = secure with { CertificateHash = new string('0', 64) };
             TestAssert.Assert(!await NginxRouteChecks.VerifyAsync([checks[0],
                 checks[3] with { Before = wrongLeaf, After = wrongLeaf }], true, ct),

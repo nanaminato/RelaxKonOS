@@ -84,7 +84,7 @@ internal static partial class NginxWindowsPublication
                 ? new Live(grant, probes.Checks(grant.Policy, grant.Offer, SiteFieldKind.ServerName), timeout.Token) : null;
             if (live != null && !await live.VerifyAsync(true, timeout.Token)) return 78;
             await CurrentAsync(runtimes, pending, original, timeout.Token, replacement);
-            if (live != null && !live.SameWorker(timeout.Token)) return 78;
+            if (live != null && !live.SameWorkers(timeout.Token)) return 78;
             bool? probed = live == null ? null : true;
             var result = new SiteChangeResult(id, outcome, outcome.ToString(), null, true, null, probed, true);
             result.OnDeserialized();

@@ -152,7 +152,8 @@ internal static partial class NginxWindowsPublication
             HMACSHA256.HashData(key, "nginx.site.review.v1"u8))
             .PlanAsync(instance, configs, permission, intent, command.ReviewId, ct);
         var candidate = grant.Policy.Inspect(plan.Patch.Candidate, ct, grant.TlsDirectory, grant.Offer.NextSlot != null);
-        if (candidate.Slot != (edit.Kind == SiteFieldKind.Certificate ? grant.Offer.NextSlot : grant.Offer.Slot))
+        if (candidate.WorkerCount != grant.Offer.WorkerCount ||
+            candidate.Slot != (edit.Kind == SiteFieldKind.Certificate ? grant.Offer.NextSlot : grant.Offer.Slot))
             throw new InvalidOperationException();
         return new(grant, plan, configs, generation);
     }

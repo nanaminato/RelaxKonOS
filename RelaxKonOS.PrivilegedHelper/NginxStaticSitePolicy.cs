@@ -12,7 +12,7 @@ internal sealed record NginxStaticSitePolicy(string First, string Second, string
     string ExecutableSha256)
 {
     internal sealed record Selection(string Name, int Port, string NextName, int? NextPort, string ControlRoot,
-        string SiteRoot, string? Slot, string? NextSlot)
+        string SiteRoot, int WorkerCount, string? Slot, string? NextSlot)
     {
         internal NginxCertificateSwitch Switch(string siteRef, string directory)
         {
@@ -99,10 +99,13 @@ internal sealed record NginxStaticSitePolicy(string First, string Second, string
         var syntax = NginxSyntax.Parse(entry, ct);
         static bool Simple(NginxWord word) => word.IsLiteral && !word.Quoted;
         if (syntax.Directives is not [
-            { Name.Value: "worker_processes", Arguments: [{ Value: "1" }], Block: null } workers,
+            { Name.Value: "worker_processes", Arguments: [var count], Block: null } workers,
             { Name.Value: "events", Arguments: [], Block: [] } events,
             { Name.Value: "http", Arguments: [], Block: [var control, var target] } http] ||
-            !Simple(workers.Name) || !Simple(workers.Arguments[0]) || !Simple(events.Name) || !Simple(http.Name))
+            !Simple(workers.Name) || !Simple(count) || count.Value.Length is < 1 or > 2 ||
+            count.Value[0] == '0' || !count.Value.All(char.IsAsciiDigit) ||
+            !int.TryParse(count.Value, out var workerCount) || workerCount is < 1 or > 32 ||
+            !Simple(events.Name) || !Simple(http.Name))
             throw new InvalidDataException();
 
         static string Socket(int port) => "127.0.0.1:" + port.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -145,7 +148,7 @@ internal sealed record NginxStaticSitePolicy(string First, string Second, string
             selected.Name != First && selected.Name != Second) throw new InvalidDataException();
         return new(selected.Name, socket == Socket(Port) ? Port : AlternatePort!.Value,
             selected.Name == First ? Second : First, socket == Socket(Port) ? AlternatePort : Port,
-            fallback.Root, selected.Root, current,
+            fallback.Root, selected.Root, workerCount, current,
             !allowAlternate || current == null ? null : current == "primary" ? "alternate" : "primary");
     }
 }

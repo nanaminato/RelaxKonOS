@@ -9,18 +9,22 @@ namespace RelaxKonOS.Server.WebServer.Native;
 [SupportedOSPlatform("windows")]
 internal static class NginxWindowsListeners
 {
-    // The process must already be bound by the execution authority. Only exact loopback
+    // All processes must already be bound by the execution authority. Only exact loopback
     // bindings are eligible. Wildcards or competing owners disable probing.
-    internal static bool Owns(Process owner, DateTime startedUtc, string executable,
+    internal static bool Owns(IReadOnlyList<(Process Owner, DateTime StartedUtc)> workers, string executable,
         IReadOnlyList<NginxRouteCheck> checks, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (!NginxRouteChecks.Valid(checks)) return false;
         try
         {
-            if (owner.HasExited || owner.StartTime.ToUniversalTime() != startedUtc
-                || !string.Equals(owner.MainModule?.FileName, executable, StringComparison.OrdinalIgnoreCase))
-                return false;
+            // Windows may attribute both shared sockets to just one child. Every
+            // observed owner must be in the pinned generation, including during reload.
+            var ids = new HashSet<int>();
+            foreach (var (owner, startedUtc) in workers)
+                if (!ids.Add(owner.Id) || owner.HasExited || owner.StartTime.ToUniversalTime() != startedUtc
+                    || !string.Equals(owner.MainModule?.FileName, executable, StringComparison.OrdinalIgnoreCase))
+                    return false;
             foreach (var group in checks.GroupBy(c => c.IPv6))
             {
                 ct.ThrowIfCancellationRequested();
@@ -31,11 +35,11 @@ internal static class NginxWindowsListeners
                 {
                     var relevant = rows.Where(row => row.Port == port
                         && (row.Address.Equals(loopback) || row.Address.Equals(any))).ToArray();
-                    if (relevant.Length == 0 || relevant.Any(r => r.ProcessId != owner.Id || !r.Address.Equals(loopback)))
+                    if (relevant.Length == 0 || relevant.Any(r => !ids.Contains(r.ProcessId) || !r.Address.Equals(loopback)))
                         return false;
                 }
             }
-            return !owner.HasExited;
+            return workers.All(w => !w.Owner.HasExited);
         }
         catch (Exception error) when (error is RuntimePolicyException or System.ComponentModel.Win32Exception
             or InvalidOperationException or NotSupportedException or UnauthorizedAccessException)

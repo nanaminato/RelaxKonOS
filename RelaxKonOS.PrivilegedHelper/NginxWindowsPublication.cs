@@ -136,7 +136,7 @@ internal static partial class NginxWindowsPublication
             }
         }
         written = await CurrentAsync(runtimes, pending, false, ct);
-        if (live != null && !live.SameWorker(ct)) return Outcome(RecoveryRequired, null);
+        if (live != null && !live.SameWorkers(ct)) return Outcome(RecoveryRequired, null);
         if (await plan.Source.ExchangeWindowsAsync(snapshot, written.Original, snapshot.Original.Bytes, true, ct) != SiteExchange.Applied)
             return Outcome(RecoveryRequired, null);
         var restored = await CurrentAsync(runtimes, pending, true, ct);

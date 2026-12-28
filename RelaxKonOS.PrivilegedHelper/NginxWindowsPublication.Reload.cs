@@ -20,7 +20,7 @@ internal static partial class NginxWindowsPublication
             master = Process.GetProcessById((int)grant.Master.Value);
             try
             {
-                worker = new NginxWindowsWorker(null, master, grant.Binary);
+                worker = new NginxWindowsWorker(null, master, grant.Binary, grant.Offer.WorkerCount);
                 if (!worker.Owns(checks, ct)) throw new InvalidOperationException();
             }
             catch
@@ -31,7 +31,7 @@ internal static partial class NginxWindowsPublication
             }
         }
 
-        internal bool SameWorker(CancellationToken ct) => worker.Owns(checks, ct);
+        internal bool SameWorkers(CancellationToken ct) => worker.Owns(checks, ct);
 
         internal async Task<bool> VerifyAsync(bool original, CancellationToken ct) =>
             worker.Owns(checks, ct) && await NginxRouteChecks.VerifyAsync(checks, original, ct)
@@ -41,7 +41,7 @@ internal static partial class NginxWindowsPublication
         {
             if (current.Master != master.Id || master.HasExited) return false;
             return await worker.ReloadAsync(checks, token => RunPinnedAsync(current, current.Original.Bytes,
-                () => worker.SameWorker(checks, token), token), ct) == SiteReload.Confirmed;
+                () => worker.SameWorkers(checks, token), token), ct) == SiteReload.Confirmed;
         }
 
         public void Dispose()

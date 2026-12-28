@@ -21,8 +21,16 @@ internal static partial class NginxNativeChecks
             """;
         var selected = parsed.Inspect(Encoding.UTF8.GetBytes(config), default);
         TestAssert.Assert(selected.NextName == "two.test" && selected.NextPort == 8124, "Unexpected static site authorization.");
+        foreach (var number in new[] { 1, 2, 8, 32 })
+            TestAssert.Assert(parsed.Inspect(Encoding.UTF8.GetBytes(config.Replace("worker_processes 1", $"worker_processes {number}")),
+                default).WorkerCount == number, "Lost the configured worker count.");
         foreach (var invalid in new[]
         {
+            config.Replace("worker_processes 1", "worker_processes 0"),
+            config.Replace("worker_processes 1", "worker_processes 02"),
+            config.Replace("worker_processes 1", "worker_processes auto"),
+            config.Replace("worker_processes 1", "worker_processes 33"),
+            config.Replace("worker_processes 1", "worker_processes +2"),
             "load_module foreign.dll;\n" + config,
             config.Replace("events {}", "events { include more; }"),
             config.Replace("one.test", "other.test"), config.Replace("one.test", "one.test two.test"),
