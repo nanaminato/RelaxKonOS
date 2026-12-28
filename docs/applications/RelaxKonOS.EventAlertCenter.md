@@ -196,6 +196,8 @@ Agent 将 GUID 工作负载的重启预算耗尽、健康检查失败与恢复�
 
 Server 的 `GuardianAvailabilityMonitor` 对已启用且配置私有 IPC 的 Agent 独立读取 status，每次读完等待 5 秒。先以连续两次健康响应建立基线，随后连续三次失败打开一次告警，连续两次成功恢复。管道标识的摘要用于区分监测对象。心跳阶段和告警同事务提交，重启 Core 不会重复计数。没有成功基线的安装不会因启动时 IPC 不通而告警。事件账本读取失败单独记日志，不视为 Agent 停机。受保护 Server 的重启被拒绝，或服务管理器接受重启后健康探测再次达到失败阈值时，同一账本记录 `guardian.server_restart_failed`。只有后续回环健康探测返回成功才记恢复，禁止代理与自动重定向。
 
+Guardian Agent 心跳、Docker 服务、引擎信息和资源清单独立核对各自检查点的时间。时钟回拨后，早于已提交检查点的样本不推进序号，也不在内存中记为已处理。时钟追平后，同一状态的下一次有效观测仍可提交。期间没有被再次观测的短暂状态无法重建。
+
 ### 8.4 Docker
 
 Linux 系统版在 Docker 管理模块、Docker 能力和事件中心同时启用时注册 [DockerAvailabilityMonitor](../../RelaxKonOS.Server/EventAlerts/DockerAvailabilityMonitor.cs)。Core 使用安装实例的 Observability.InstanceId 和 Helper 的 DockerEngineAvailability 只读查询。服务状态采样仅检查本地 /usr/bin/dockerd，不打开 Docker 套接字，也不执行 CLI 或容器操作。[Helper](../../RelaxKonOS.PrivilegedHelper/DockerExecutionProbe.cs) 联合单元 FreezerState 和 Linux 进程状态区分运行、暂停及停机，不能证明可调度进程的 Engine API 一定响应。

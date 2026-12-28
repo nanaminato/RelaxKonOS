@@ -621,6 +621,45 @@ internal static class EventAlertChecks
             "Independent inventory recovery forced engine monitoring.");
         Console.WriteLine("PASS Docker opt-in inventory, independent single flights, activation drift and isolated recovery.");
 
+        // Move only the fixture's checkpoint. No change to the system clock.
+        void ShiftCheckpoint(string source, string time)
+        {
+            using var db = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+                { DataSource = Path.Combine(root, heartbeatOptions.DatabasePath), Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadWrite }.ToString());
+            db.Open();
+            using var update = db.CreateCommand();
+            update.CommandText = "UPDATE event_source_checkpoints SET updated_at=$at WHERE source_name=$source AND source_instance_id=$id";
+            update.Parameters.AddWithValue("$at", time);
+            update.Parameters.AddWithValue("$source", source);
+            update.Parameters.AddWithValue("$id", resourceId.ToString("N"));
+            TestAssert.Assert(update.ExecuteNonQuery() == 1, "Missing availability checkpoint.");
+        }
+        var rollback = ApiObserver().Inventory;
+        foreach (var healthy in new[] { false, true })
+        {
+            var before = await InventoryEvents();
+            ShiftCheckpoint("docker-inventory", "9999");
+            await rollback.ReportAsync(rollback.Begin(), healthy);
+            TestAssert.Assert(await InventoryEvents() == before, "A backdated inventory sample changed the incident.");
+            ShiftCheckpoint("docker-inventory", "2000");
+            await rollback.ReportAsync(rollback.Begin(), healthy);
+            await rollback.ReportAsync(rollback.Begin(), healthy);
+            TestAssert.Assert(await InventoryEvents() == before + 1, "Inventory change lost after clock rollback.");
+        }
+        ShiftCheckpoint("guardian-heartbeat", "9999");
+        try
+        {
+            await Samples(false, false, false);
+            throw new InvalidOperationException("Guardian treated a backdated outage as committed.");
+        }
+        catch (InvalidDataException) { }
+        ShiftCheckpoint("guardian-heartbeat", "2000");
+        await Samples(false, false, false, true, true);
+        TestAssert.Assert((await heartbeatStore.ListAlertsAsync(10, null, null, null, default)).Items
+            .Single(a => a.Type == EventAlertCatalog.GuardianAgentUnavailable.Type) is
+            { OccurrenceCount: 2, Status: OperationalAlertStatus.Resolved }, "Guardian outage lost after clock rollback.");
+        Console.WriteLine("PASS Inventory and Guardian retry backdated transitions once after clock recovery.");
+
         await publisher.PublishAsync(new("deployment-failure-1", "deployment.operation_failed", resourceId, correlationId,
             "deployment.build_failed", Evidence: "token=should-not-be-visible"));
         var first = await store.ListAlertsAsync(10, null, null, null, CancellationToken.None);

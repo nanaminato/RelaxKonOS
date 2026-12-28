@@ -60,16 +60,14 @@ public sealed class EventAlertStore
             """;
         command.Parameters.AddWithValue("$expected", request.IsRecovery ? 1 : 0);
         if (await command.ExecuteNonQueryAsync(ct) == 1) return true;
-        if (source is "docker-heartbeat" or "docker-api")
-        {
-            // A clock step backwards must not consume the activation while skipping an edge.
-            command.CommandText = """
-                SELECT 1 FROM event_source_checkpoints
-                WHERE source_name=$source AND source_instance_id=$id AND updated_at > $time;
-                """;
-            if (await command.ExecuteScalarAsync(ct) != null)
-                throw new InvalidDataException("Docker observation predates its checkpoint.");
-        }
+        // An observer caches an accepted sample. Reject a backdated edge for every
+        // source so the same state can be reported again when the clock catches up.
+        command.CommandText = """
+            SELECT 1 FROM event_source_checkpoints
+            WHERE source_name=$source AND source_instance_id=$id AND updated_at > $time;
+            """;
+        if (await command.ExecuteScalarAsync(ct) != null)
+            throw new InvalidDataException("Availability observation predates its checkpoint.");
         return false;
     }
 
