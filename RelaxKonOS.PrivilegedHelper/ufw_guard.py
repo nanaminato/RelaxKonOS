@@ -72,10 +72,14 @@ def peer(p):
 
 
 def reject_packets(p):
-    # A closed listener also returns ECONNREFUSED. Require the exact reviewed
-    # tcp-reset rule to count the peer's SYN, without resetting counters.
+    # A closed listener also returns ECONNREFUSED. Require a new hit on
+    # the reviewed IPv4 chain, without clearing any counters.
     saved = subprocess.check_output(['/usr/sbin/iptables-save', '-c', '-t', 'filter'], text=True, timeout=1)
-    expected = kernel(p, 'reject')
+    if hasattr(p, 'direction'):
+        chain = 'input' if p.direction == 'incoming' else 'output'
+        expected = f'-A ufw-reject-{chain} {reject_jump("ufw")}'
+    else:
+        expected = kernel(p, 'reject')
     rows = (line.partition(' ') for line in saved.splitlines())
     counter, = [prefix for prefix, _, rule_text in rows if rule_text == expected]
     packets, size = counter[1:-1].split(':')
@@ -430,7 +434,7 @@ class Guard:
 # must leave a state the live supervisor can recognize without a blind reload.
 POLICY_FILES = ('/etc/default/ufw', '/etc/ufw/user.rules', '/etc/ufw/user6.rules')
 FAMILIES = (('/usr/sbin/iptables', 'ufw'), ('/usr/sbin/ip6tables', 'ufw6'))
-VERDICTS = {'allow': 'ACCEPT', 'deny': 'DROP'}
+VERDICTS = {'allow': 'ACCEPT', 'deny': 'DROP', 'reject': 'REJECT'}
 LIMIT = '-m limit --limit 3/min --limit-burst 10'
 LOG = '-j LOG --log-prefix "[UFW BLOCK] "'
 
@@ -469,19 +473,29 @@ def policy_file(index, data, chain, action, other):
     prefix = FAMILIES[index - 1][1]
     start = f'-A {prefix}-after-logging-'
     header = '### LOGGING ###\n'
-    rows = [f'{start}{c} {LOG} {LIMIT}\n' for c, a in inputs.items() if a == 'deny']
+    rows = [f'{start}{c} {LOG} {LIMIT}\n' for c, a in inputs.items() if a != 'allow']
     require(data.count(header) == 1 and header + ''.join(rows) in data and
             [line for line in data.splitlines(keepends=True) if line.startswith(start)] == rows)
     return data.replace(header + ''.join(rows), header)
 
 
+def reject_jump(prefix):
+    protocol = 'icmp6' if prefix == 'ufw6' else 'icmp'
+    return f'-j REJECT --reject-with {protocol}-port-unreachable'
+
+
+def builtin_policy(action):
+    return 'ACCEPT' if action == 'allow' else 'DROP'
+
+
 def generated(prefix, chain, action):
+    jump = reject_jump(prefix) if action == 'reject' else f'-j {VERDICTS[action]}'
     return {
-        f'{prefix}-skip-to-policy-{chain}': [f'-j {VERDICTS[action]}'],
+        f'{prefix}-skip-to-policy-{chain}': [jump],
         f'{prefix}-track-{chain}': [f'-p {proto} -m conntrack --ctstate NEW -j ACCEPT'
                                     for proto in ('tcp', 'udp')] if action == 'allow' else [],
-        f'{prefix}-after-logging-{chain}': [f'{LIMIT} {LOG}'] if action == 'deny' else [],
-        f'{prefix}-reject-{chain}': []
+        f'{prefix}-after-logging-{chain}': [f'{LIMIT} {LOG}'] if action != 'allow' else [],
+        f'{prefix}-reject-{chain}': [jump] if action == 'reject' else []
     }
 
 
@@ -504,15 +518,21 @@ def filter_state(command, prefix):
         require(chains[name] == [f'-j {prefix}-{stage}-{chain}' for stage in
                                 ('before-logging', 'before', 'after', 'after-logging', 'reject', 'track')])
         action = {'ACCEPT': 'allow', 'DROP': 'deny'}[target]
+        # UFW keeps DROP on the built-in chain for both deny and reject.
+        # Count it as REJECT only if both generated jumps agree exactly.
+        if chains[f'{prefix}-reject-{chain}']:
+            action = 'reject'
+        require(target == builtin_policy(action))
         for key, rules in generated(prefix, chain, action).items():
             require(chains[key] == rules)
+        policies[name] = VERDICTS[action]
     return policies, chains
 
 
 def replace_filter(command, prefix, chain, before, after):
     # One nft transaction per family. Never force-stop UFW, flush a table,
     # reinstall user rules or run local init scripts.
-    lines = ['*filter', f':{chain.upper()} {VERDICTS[after]} [0:0]']
+    lines = ['*filter', f':{chain.upper()} {builtin_policy(after)} [0:0]']
     for op, action in [('-D', before), ('-A', after)]:
         for key, rules in generated(prefix, chain, action).items():
             lines.extend(f'{op} {key} {rule}' for rule in rules)
@@ -568,7 +588,7 @@ def defaults_steps(p, state):
             header = '### LOGGING ###\n'
             rows = ''.join(f'-A {prefix}-after-logging-{c} {LOG} {LIMIT}\n'
                            for c in ('input', 'output', 'forward')
-                           if c == 'forward' or (p.after if c == chain else p.other) == 'deny')
+                           if c == 'forward' or (p.after if c == chain else p.other) != 'allow')
             updated = normalized.replace(header, header + rows)
         require(normalized == policy_file(i, updated, chain, p.after, p.other))
         after['files'][i] = (mode, updated)
@@ -624,7 +644,8 @@ class DefaultsGuard(Guard):
                 args = self.steps[i][1]
                 if i < len(POLICY_FILES):
                     name, mode, old, new = args
-                    replace_file(name, mode, old if restore else new)
+                    if old != new:
+                        replace_file(name, mode, old if restore else new)
                 else:
                     replace_filter(*args, *((p.after, p.before) if restore else (p.before, p.after)))
                 observed = digest(defaults_state())
@@ -687,7 +708,7 @@ def main():
     for name in ('before', 'after'):
         parser.add_argument(name, choices=['absent', *RULE_JUMPS])
     parser.add_argument('direction', nargs='?', choices=['incoming', 'outgoing'], default=argparse.SUPPRESS)
-    parser.add_argument('other', nargs='?', choices=['allow', 'deny'], default=argparse.SUPPRESS)
+    parser.add_argument('other', nargs='?', choices=list(VERDICTS), default=argparse.SUPPRESS)
     p = parser.parse_args()
     role = vars(p).pop('role')
     require(len({p.allowed, p.denied, p.management}) == 3 and p.source != p.server and

@@ -51,13 +51,51 @@ class RejectTests(unittest.TestCase):
         self.assertFalse(challenge("deny", "refused", 11))
         self.assertTrue(challenge("deny", "timeout", 10))
 
-    def test_reject_never_selects_default_policy(self):
+    def test_default_reject_counter_is_direction_specific(self):
+        for direction, chain in (("incoming", "input"), ("outgoing", "output")):
+            row = f"[1:60] -A ufw-reject-{chain} -j REJECT --reject-with icmp-port-unreachable\n"
+            target = SimpleNamespace(direction=direction)
+            with patch.object(guard.subprocess, "check_output", return_value=row) as read:
+                self.assertEqual(guard.reject_packets(target), 1)
+                for bad in (row + row, row.replace("icmp-", "icmp6-"), row.replace("ufw-reject", "ufw-skip-to-policy"),
+                            row.replace(chain, "forward"), self.line):
+                    read.return_value = bad
+                    with self.assertRaises(ValueError):
+                        guard.reject_packets(target)
+
+    def test_default_policy_requires_consistent_jumps_and_builtin(self):
+        for prefix, protocol in (("ufw", "icmp"), ("ufw6", "icmp6")):
+            lines = []
+            for chain in ("input", "output", "forward"):
+                name = chain.upper()
+                lines.append(f"-P {name} DROP")
+                for stage in ("before-logging", "before", "after", "after-logging", "reject", "track"):
+                    lines.append(f"-A {name} -j {prefix}-{stage}-{chain}")
+                for key, rules in guard.generated(prefix, chain, "reject" if chain == "input" else "deny").items():
+                    lines.append(f"-N {key}")
+                    lines.extend(f"-A {key} {rule}" for rule in rules)
+            table = "\n".join(lines)
+            self.assertIn(f"-A {prefix}-reject-input -j REJECT --reject-with {protocol}-port-unreachable", table)
+            with patch.object(guard.subprocess, "check_output", return_value=table) as read:
+                policies, _ = guard.filter_state("tool", prefix)
+                self.assertEqual(policies, dict(INPUT="REJECT", OUTPUT="DROP", FORWARD="DROP"))
+                for bad in (table.replace("INPUT DROP", "INPUT ACCEPT"), table.replace(protocol + "-", "tcp-"),
+                            table.replace(guard.reject_jump(prefix), "-j DROP", 1)):
+                    read.return_value = bad
+                    with self.assertRaises(ValueError):
+                        guard.filter_state("tool", prefix)
+            with patch.object(guard.subprocess, "run") as load:
+                guard.replace_filter("tool", prefix, "input", "deny", "reject")
+                body = load.call_args.kwargs["input"]
+                self.assertIn(":INPUT DROP [0:0]", body)
+                self.assertEqual(body.count(guard.reject_jump(prefix)), 2)
+
+    def test_default_policy_rejects_absent(self):
         for role in ("defaults-guard", "defaults-peer"):
-            for pair in (["deny", "reject"], ["reject", "allow"]):
-                with patch.object(sys, "argv", ["ufw_guard.py", role, "192.0.2.2", "192.0.2.1", "18181",
-                                                "18182", "18183", "18185", *pair, "incoming", "allow"]), \
-                        self.assertRaises(ValueError):
-                    guard.main()
+            with patch.object(sys, "argv", ["ufw_guard.py", role, "192.0.2.2", "192.0.2.1", "18181",
+                                            "18182", "18183", "18185", "absent", "reject", "incoming", "allow"]), \
+                    self.assertRaises(ValueError):
+                guard.main()
 
 
 @unittest.skipUnless(sys.platform == "linux", "Linux guard process required")

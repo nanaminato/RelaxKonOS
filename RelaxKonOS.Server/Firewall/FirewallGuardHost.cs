@@ -39,10 +39,12 @@ internal sealed class FirewallGuardHost(IPrivilegedOperationTransport transport,
         string Native, string Expected, string References, string Management, string Console, string Recovery,
         string AllowProbe, string DenyProbe, DateTimeOffset Expires)
     {
+        private static bool Supported(string action) => action is "allow" or "deny" or "reject";
+
         public bool Matches(FirewallPolicyIntent change) =>
             change.Action == FirewallPolicyAction.SetDefaults && change.Enabled == null &&
-            BeforeIncoming is "allow" or "deny" && BeforeOutgoing is "allow" or "deny" &&
-            Incoming is "allow" or "deny" && Outgoing is "allow" or "deny" &&
+            Supported(BeforeIncoming) && Supported(BeforeOutgoing) &&
+            Supported(Incoming) && Supported(Outgoing) &&
             (Incoming == BeforeIncoming) != (Outgoing == BeforeOutgoing) &&
             Incoming == change.Incoming && Outgoing == change.Outgoing && Native != Expected &&
             new[] { Native, Expected, References, Management, Console, Recovery, AllowProbe, DenyProbe }
