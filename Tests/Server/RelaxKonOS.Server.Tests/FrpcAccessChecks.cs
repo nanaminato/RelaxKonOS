@@ -117,9 +117,22 @@ internal static class FrpcAccessChecks
                 CREATE TRIGGER deny_audit BEFORE INSERT ON tunnel_audit_entries
                 BEGIN SELECT RAISE(ABORT, 'fixture'); END;
                 """);
-            try { await Apply(); throw new Exception("Missing audit tolerated"); }
-            catch (SqliteException e) when (e.SqliteErrorCode == 19) { }
+            if (await Review() != null || await Apply() != null) throw new Exception("Unknown audit trigger tolerated");
             await db.Database.ExecuteSqlRawAsync("DROP TRIGGER deny_audit");
+            await db.Database.ExecuteSqlRawAsync("""
+                DROP TRIGGER frpc_remove_profile_link;
+                CREATE TRIGGER frpc_remove_profile_link AFTER DELETE ON tunnel_server_profiles
+                BEGIN DELETE FROM frpc_bindings; END;
+                """);
+            if (await Apply() != null) throw new Exception("Changed link cleanup tolerated");
+            await db.Database.ExecuteSqlRawAsync("DROP TRIGGER frpc_remove_profile_link");
+            await store.ProvisionAsync(default);
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE TABLE foreign_link(id TEXT REFERENCES tunnel_definitions(Id) ON DELETE CASCADE);
+                """);
+            if (await Apply() != null) throw new Exception("Foreign cascade tolerated");
+            await db.Database.ExecuteSqlRawAsync("DROP TABLE foreign_link");
+            Console.WriteLine("PASS tunnel removal rejected a replaced binding trigger, extra audit trigger and foreign cascade.");
             if (!await db.TunnelDefinitions.AsNoTracking().AnyAsync(d => d.Id == definition.Id) ||
                 await store.RemovalReceiptAsync(user, reviewed.OperationId, default) != null)
                 throw new Exception("Failed deletion committed");

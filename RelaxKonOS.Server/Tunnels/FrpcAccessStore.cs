@@ -20,6 +20,14 @@ internal sealed partial class FrpcAccessStore(RelaxKonOsDbContext db, TimeProvid
 {
     private const FrpcAccess All = FrpcAccess.Read | FrpcAccess.Bind | FrpcAccess.Publish | FrpcAccess.Stop | FrpcAccess.Logs;
 
+    // sqlite_schema omits IF NOT EXISTS and the terminating semicolon.
+    private const string ProfileLinkTrigger = """
+        CREATE TRIGGER frpc_remove_profile_link AFTER DELETE ON tunnel_server_profiles
+        BEGIN
+            DELETE FROM frpc_bindings WHERE ProfileId=OLD.Id;
+        END
+        """;
+
     internal Task ProvisionAsync(CancellationToken ct) => db.Database.ExecuteSqlRawAsync("""
         CREATE TABLE IF NOT EXISTS tunnel_removal_receipts (
             OperationId TEXT PRIMARY KEY NOT NULL, SubjectId TEXT NOT NULL, WorkspaceId TEXT NOT NULL,
@@ -47,11 +55,7 @@ internal sealed partial class FrpcAccessStore(RelaxKonOsDbContext db, TimeProvid
             CHECK(State IN ('Ready','Pending','Rejected','Verified','Restored')));
         CREATE UNIQUE INDEX IF NOT EXISTS frpc_pending_target ON frpc_publications(Owner,Service) WHERE State='Pending';
         CREATE UNIQUE INDEX IF NOT EXISTS frpc_pending_draft ON frpc_publications(ProfileId) WHERE State='Pending';
-        CREATE TRIGGER IF NOT EXISTS frpc_remove_profile_link AFTER DELETE ON tunnel_server_profiles
-        BEGIN
-            DELETE FROM frpc_bindings WHERE ProfileId=OLD.Id;
-        END;
-        """, ct);
+        """ + "\n" + ProfileLinkTrigger.Replace("CREATE TRIGGER ", "CREATE TRIGGER IF NOT EXISTS ") + ";", ct);
 
     private static string Principal(ObservationScope s)
     {

@@ -697,19 +697,50 @@ internal static async Task VerifyTunnelSecretLifecycleAsync(string root)
             {
                 if (action == "rotate") await rejected.SetProfileTokenAsync(created.Id, new("replacement", safe.Revision), user, default);
                 else if (action == "delete")
-                    await new FrpcAccessStore(writer, TimeProvider.System).ApplyRemovalAsync(actor, approved, Lease, Authorized, default);
+                {
+                    TestAssert.Assert(await new FrpcAccessStore(writer, TimeProvider.System)
+                            .ApplyRemovalAsync(actor, approved, Lease, Authorized, default) == null,
+                        "A profile was deleted despite an untrusted audit trigger.");
+                }
                 else await rejected.UpsertProfileAsync(created.Id, new UpsertTunnelServerProfileRequest("edge",
                     "frps.example.test", 7000, TunnelAuthKind.None, TunnelTlsMode.Default, TunnelRuntimeMode.Managed,
                     null, safe.Revision), user, default);
-                throw new InvalidOperationException("A profile mutation committed without its audit.");
+                if (action != "delete") throw new InvalidOperationException("A profile mutation committed without its audit.");
             }
             catch (DbUpdateException error) when (error.InnerException?.Message.Contains("fixture audit failure") == true) { }
-            catch (Microsoft.Data.Sqlite.SqliteException error) when (action == "delete" && error.Message.Contains("fixture audit failure")) { }
             var persisted = await service.GetProfileAsync(created.Id, user, default);
             TestAssert.Assert(persisted == safe, "Audit failure left a modified profile or credential.");
         }
     }
     finally { await db.Database.ExecuteSqlRawAsync("DROP TRIGGER reject_tunnel_audit"); }
+
+    // Fail at the actual audit insert after the profile and token have been
+    // deleted. A tampered trigger now fails earlier at the schema check.
+    await db.Database.ExecuteSqlRawAsync("""
+        CREATE UNIQUE INDEX deny_delete_audit ON tunnel_audit_entries ((1))
+        WHERE Action IN ('profile.delete','fixture.anchor');
+        INSERT INTO tunnel_audit_entries (Id,ActorUserId,Action,Result,CreatedAt)
+        VALUES ('561F1015-B3B1-4DA2-8D51-B70D9707C0EA','fixture','fixture.anchor','succeeded',CURRENT_TIMESTAMP);
+        """);
+    try
+    {
+        await using var writer = new RelaxKonOsDbContext(dbOptions);
+        await new FrpcAccessStore(writer, TimeProvider.System).ApplyRemovalAsync(actor, approved, Lease, Authorized, default);
+        throw new InvalidOperationException("Audit conflict missed.");
+    }
+    catch (Microsoft.Data.Sqlite.SqliteException error) when (error.SqliteExtendedErrorCode == 2067 &&
+        error.Message.Contains("deny_delete_audit", StringComparison.Ordinal)) { }
+    finally
+    {
+        await db.Database.ExecuteSqlRawAsync("""
+            DROP INDEX deny_delete_audit;
+            DELETE FROM tunnel_audit_entries WHERE Action='fixture.anchor';
+            """);
+    }
+    TestAssert.Assert(await service.GetProfileAsync(created.Id, user, default) == safe &&
+        await store.RemovalReceiptAsync(actor, approved.Review.OperationId, default) == null,
+        "Audit conflict left a deletion or receipt.");
+    Console.WriteLine("PASS tunnel profile, encrypted token and receipt rolled back on audit insert conflict.");
     var observedProfile = (await service.ListProfilesAsync(user, false, CancellationToken.None)).Single();
     TestAssert.Assert(observedProfile.Token is null && observedProfile.TokenConfigured, "Observer received a token or lost configuration status.");
     TestAssert.Assert((await service.ListProfilesAsync(user, true, CancellationToken.None)).Single().Token == safe.Token, "Profile list omitted the saved Token.");
@@ -729,7 +760,7 @@ internal static async Task VerifyTunnelSecretLifecycleAsync(string root)
     var confirmed = await Review(updated);
     TestAssert.Assert(await store.ApplyRemovalAsync(actor, confirmed, Lease, Authorized, default) is { DataId: TunnelRemovalReview.Profile }
         && !await db.TunnelServerProfiles.AnyAsync(), "Unused profile could not be deleted.");
-    Console.WriteLine("PASS profile removal rejected ciphertext rotation and revision drift, rolled back on audit failure and committed the fresh review.");
+    Console.WriteLine("PASS profile removal rejected ciphertext rotation and revision drift, refused an unexpected audit trigger and committed the fresh review.");
 }
 
 }

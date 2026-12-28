@@ -97,6 +97,35 @@ internal sealed partial class FrpcAccessStore
         return row == null ? null : Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { row, profile })));
     }
 
+    // Both delete operations can touch the audit and receipt tables. The
+    // only expected indirect write is unlinking an already unbound profile.
+    private async Task<bool> RemovalSchemaAsync(CancellationToken ct)
+    {
+        const string tables = """
+            ('tunnel_definitions','tunnel_server_profiles','tunnel_secrets','tunnel_audit_entries',
+             'tunnel_removal_receipts','tunnel_profile_removal_receipts','frpc_bindings','frpc_publications')
+            """;
+        const string inventory = """
+            SELECT count(*) AS Value FROM pragma_table_list WHERE schema='main' AND type='table' AND name IN
+            """ + tables;
+        if (await db.Database.SqlQueryRaw<long>(inventory).SingleAsync(ct) != 8) return false;
+        const string triggers = """
+            SELECT sql AS Value FROM main.sqlite_schema WHERE type='trigger' AND tbl_name COLLATE NOCASE IN
+            """ + tables;
+        var definitions = await db.Database.SqlQueryRaw<string>(triggers).ToListAsync(ct);
+        if (definitions is not [var trigger] || trigger?.ReplaceLineEndings("\n") != ProfileLinkTrigger.ReplaceLineEndings("\n"))
+            return false;
+
+        const string references = """
+            SELECT 1 AS Value FROM pragma_table_list t JOIN pragma_foreign_key_list(t.name) f
+            WHERE t.schema='main' AND t.type='table' AND f."table" COLLATE NOCASE IN
+            """ + tables + """
+            AND NOT (t.name='frpc_bindings' AND f."table"='tunnel_server_profiles'
+                     AND f."from"='ProfileId' AND f."to" IS 'Id' AND f.on_delete='CASCADE')
+            """;
+        return !await db.Database.SqlQueryRaw<int>(references).AnyAsync(ct);
+    }
+
     internal async Task<TunnelRemovalReview?> ReviewRemovalAsync(ObservationScope scope, ReviewTunnelRemovalRequest target,
         Func<Guid, TunnelRuntimeMode, CancellationToken, Task<IDisposable?>> holdStopped, Func<Task<bool>> authorized,
         CancellationToken ct)
@@ -106,6 +135,7 @@ internal sealed partial class FrpcAccessStore
         using var lease = await holdStopped(target.ProfileId, mode, ct);
         if (lease == null) return null;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (!await RemovalSchemaAsync(ct)) return null;
         var digest = await InspectDraftAsync(scope.SubjectId, target, mode, ct);
         if (digest == null || !await authorized()) return null;
         var review = new DraftRemoval(Guid.NewGuid(), target, scope.SubjectId, scope.WorkspaceId, mode,
@@ -155,7 +185,7 @@ internal sealed partial class FrpcAccessStore
         var target = approval.Target;
         if (!Current() || approval.SubjectId == Guid.Empty || approval.WorkspaceId == Guid.Empty ||
             approval.OperationId == Guid.Empty || !Enum.IsDefined(approval.Mode) ||
-            await OwnedModeAsync(approval.SubjectId, target, ct) != approval.Mode) return null;
+            !await RemovalSchemaAsync(ct) || await OwnedModeAsync(approval.SubjectId, target, ct) != approval.Mode) return null;
         var digest = await InspectDraftAsync(approval.SubjectId, target, approval.Mode, ct);
         if (digest == null || !await authorized()) return null;
         var user = approval.SubjectId.ToString("D");
