@@ -94,6 +94,13 @@ class SmbWireTest {
         assertEquals(SmbRemovalBlock.Identity, removal("denied", "creation_continuity_unverified"))
         assertEquals(SmbRemovalBlock.Evidence, removal("unknown", "evidence_incomplete"))
         assertNull(removal("unknown", "creation_continuity_unverified"))
+        val removable = JSONObject(payload)
+        removable.getJSONArray("items").getJSONObject(0).getJSONObject("resource").getJSONArray("actions")
+            .put(JSONObject().put("action", "remove").put("availability", "requiresConfirmation")
+                .put("reasonCode", "removal_review_required"))
+        val offered = SmbWire.shares(removable.toString()).items.single()
+        assertTrue(offered.removalOffered)
+        assertFalse(offered.removalEligible) // Windows cannot use a Samba approval.
         val partial = payload.replace("complete", "partial").replace("[]",
             """[{"sourceId":"windows.netshare","code":"enumeration_incomplete","retryable":true}]""")
         assertFalse(SmbWire.shares(partial).items.single().canEdit)

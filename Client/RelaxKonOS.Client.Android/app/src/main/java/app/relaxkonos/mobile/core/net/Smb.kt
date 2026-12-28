@@ -28,7 +28,7 @@ data class SmbShare(val id: String, val name: String, val path: String, val desc
     val enabled: Boolean, val guestAllowed: Boolean, val permissions: List<SmbPermission>, val managed: Boolean, val drifted: Boolean,
     val shareRef: String = "", val revision: String? = null, val ownership: String = "unknown",
     val canEdit: Boolean = false, val removalBlock: SmbRemovalBlock? = null, val permissionsReadable: Boolean = false,
-    val diskFlags: SmbDiskFlags? = null, val providerId: String = "")
+    val diskFlags: SmbDiskFlags? = null, val providerId: String = "", val removalOffered: Boolean = false)
 enum class SmbRemovalBlock { Identity, Evidence }
 data class SmbDiskFlags(val readOnly: Boolean?, val available: Boolean?, val guestAllowed: Boolean?)
 data class SmbShareObservation(val outcome: String, val items: List<SmbShare>, val diskPropertiesCovered: Boolean = false)
@@ -43,8 +43,14 @@ data class SmbReceipt(val operationId: String, val succeeded: Boolean, val probl
 data class SmbFacts(val capabilities: SmbCapabilities, val status: SmbStatus, val shares: List<SmbShare>?, val users: List<SmbUser>?, val connection: SmbConnection,
     val shareOutcome: String? = null, val diskPropertiesCovered: Boolean = false) {
     val completeShares get() = shareOutcome == "complete" && shares != null
+    fun canReviewRemoval(share: SmbShare): Boolean =
+        capabilities.supported && capabilities.configurationValidationSupported && capabilities.shareRemovalSupported &&
+            status.state == SmbRuntimeState.Running && shareOutcome == "partial" && diskPropertiesCovered &&
+            shares?.singleOrNull() == share && share.removalEligible
+
     fun covers(review: SmbReviewedChange): Boolean {
         if (review !is SmbPatchReview) return completeShares
+        if (review.patch.removeDefinition) return review.reload == true && canReviewRemoval(review.target)
         if (review.patch.readOnly != null && (review.patch.description != null || review.reload != true ||
                 review.target.diskFlags?.available != true || review.target.diskFlags?.guestAllowed != false)) return false
         return completeShares || (diskPropertiesCovered && shareOutcome == "partial" &&
@@ -58,8 +64,8 @@ data class SmbFacts(val capabilities: SmbCapabilities, val status: SmbStatus, va
 }
 data class SmbShareRequest(val name: String, val path: String, val description: String?, val readOnly: Boolean, val enabled: Boolean,
     val guestAllowed: Boolean, val permissions: List<SmbPermission>)
-enum class SmbChangeKind { Start, Stop, Restart, CreateShare, Permissions, EnableUser, DisableUser, Password, PatchShare, PatchOwnedShare;
-    val isReviewed get() = this == CreateShare || this == Permissions || this == PatchShare || this == PatchOwnedShare
+enum class SmbChangeKind { Start, Stop, Restart, CreateShare, Permissions, EnableUser, DisableUser, Password, PatchShare, PatchOwnedShare, RemoveDefinition;
+    val isReviewed get() = this == CreateShare || this == Permissions || this == PatchShare || this == PatchOwnedShare || this == RemoveDefinition
 }
 data class SmbChange(val kind: SmbChangeKind, val target: String? = null)
 object SmbRoutes {
@@ -79,7 +85,7 @@ object SmbRoutes {
         SmbChangeKind.EnableUser -> user(requireNotNull(change.target)) + "/enable"
         SmbChangeKind.DisableUser -> user(requireNotNull(change.target)) + "/disable"
         SmbChangeKind.Password -> user(requireNotNull(change.target)) + "/password"
-        SmbChangeKind.CreateShare, SmbChangeKind.Permissions, SmbChangeKind.PatchShare, SmbChangeKind.PatchOwnedShare -> error("A reviewed patch requires an operation ID")
+        SmbChangeKind.CreateShare, SmbChangeKind.Permissions, SmbChangeKind.PatchShare, SmbChangeKind.PatchOwnedShare, SmbChangeKind.RemoveDefinition -> error("A reviewed patch requires an operation ID")
     }
     fun method(kind: SmbChangeKind) = when (kind) { SmbChangeKind.Password -> "PUT"; else -> "POST" }
 }
@@ -196,6 +202,7 @@ internal object SmbWire {
         val readable = item.get("sharePermissionsReadable") as Boolean
         val actions = resource.getJSONArray("actions")
         var removalBlock: SmbRemovalBlock? = null
+        var removalOffered = false
         val allowed = mutableMapOf<String, Boolean>()
         for (i in 0 until actions.length()) {
             val action = actions.getJSONObject(i)
@@ -204,6 +211,7 @@ internal object SmbWire {
             require(name.isNotBlank() && name !in allowed && status in setOf("allowed", "requiresConfirmation", "denied", "unknown"))
             val reason = nullable(action, "reasonCode")
             require(if (status == "allowed") reason == null else !reason.isNullOrBlank())
+            if (name == "remove") removalOffered = status == "requiresConfirmation" && reason == "removal_review_required"
             if (name == "remove") removalBlock = when {
                 status == "denied" && reason == "creation_continuity_unverified" -> SmbRemovalBlock.Identity
                 status == "unknown" && reason == "evidence_incomplete" -> SmbRemovalBlock.Evidence
@@ -222,7 +230,7 @@ internal object SmbWire {
             json.getBoolean("readOnly"), json.getBoolean("enabled"), json.getBoolean("guestAllowed"), (0 until permissions.length()).map { i ->
                 permissions.getJSONObject(i).let { SmbPermission(it.getString("principal"), SmbAccess.entries.single { access -> access.wire == it.getString("access") }) }
             }, json.get("managed") as Boolean, json.get("drifted") as Boolean, ref, revision, ownership,
-            known && allowed["edit"] == true, removalBlock, readable, flags, resource.getString("providerId"))
+            known && allowed["edit"] == true, removalBlock, readable, flags, resource.getString("providerId"), removalOffered)
     }
     fun users(payload: String): List<SmbUser> = array(payload) { SmbUser(it.getString("username"), it.getBoolean("enabled"), it.getBoolean("eligible")) }
         .also { require(it.map(SmbUser::username).distinct().size == it.size) }

@@ -127,6 +127,9 @@
     <string name="smb_patch_preview">変更をプレビュー</string>
     <string name="smb_patch_apply">確認済みの変更を適用</string>
     <string name="smb_patch_query">操作結果を確認</string>
+    <string name="smb_preview_removal">共有の削除をプレビュー</string>
+    <string name="smb_remove_definition">共有定義を削除</string>
+    <string name="smb_remove_connections">既存の接続は残る場合があります。</string>
     <string name="smb_patch_impact">ディレクトリとファイルは保持されます。</string>
     <string name="smb_patch_access">アクセス権が変わる可能性があります。</string>
     <string name="smb_patch_reload">サービスの再読み込みが必要</string>

@@ -110,6 +110,23 @@ class SmbHttpTest {
         val id = "11111111-1111-1111-1111-111111111111"
         val preview = """{"reviewId":"$key","expiresAtUtc":"2099-01-01T00:00:00+00:00","differences":[{"field":"readOnly","before":"false","after":"true"}],"reloadRequired":true,"accessMayChange":true,"directoryPreserved":true,"blockers":[],"apply":{"action":"apply","availability":"requiresConfirmation","reasonCode":"host_elevation"}}"""
         val receipt = """{"operationId":"$id","stage":"verified","nativeCommitted":true,"ledgerState":"notRequired","auditState":"recorded","verificationState":"verified","reobserve":true,"recoveryObservation":"none"}"""
+        val approved = share.copy(removalOffered = true, diskFlags = SmbDiskFlags(false, true, false))
+        val removal = SmbPatch(approved, null, null, removeDefinition = true)
+        assertTrue(runCatching { SmbPatch(share, null, null, true) }.isFailure)
+        assertTrue(runCatching { removal.copy(description = "mixed") }.isFailure)
+        assertTrue(runCatching { removal.copy(target = approved.copy(providerId = "windows.netshare")) }.isFailure)
+        val diff = JSONObject(preview).apply {
+            getJSONArray("differences").getJSONObject(0).put("field", "definition")
+                .put("before", approved.name).put("after", JSONObject.NULL)
+        }
+        val reviewedRemoval = SmbPatchWire.review(diff.toString(), removal)
+        assertTrue(reviewedRemoval.applicable())
+        val encoded = JSONObject(reviewedRemoval.body(id).toByteArray().decodeToString()).getJSONObject("intent")
+        assertEquals(3, encoded.length())
+        assertEquals("removeDefinition", encoded.getString("kind"))
+        assertFalse(encoded.has("patch"))
+        assertTrue(runCatching { SmbPatchWire.review(preview, removal) }.isFailure)
+        assertTrue(runCatching { SmbPatchWire.review(diff.toString().replace("external","other"), removal) }.isFailure)
         assertTrue(runCatching { SmbPatchWire.review(preview.replace("readOnly", "path"), patch) }.isFailure)
         assertTrue(runCatching { SmbPatchWire.review(preview.replace("host_elevation", "other"), patch) }.isFailure)
         assertTrue(runCatching { SmbPatchWire.receipt(receipt.replace(id, id.replace('1', '2')), id) }.isFailure)

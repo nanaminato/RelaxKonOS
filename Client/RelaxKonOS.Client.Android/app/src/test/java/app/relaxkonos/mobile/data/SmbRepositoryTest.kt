@@ -182,6 +182,43 @@ class SmbRepositoryTest {
             System.currentTimeMillis() + 60000, true, emptyList())
     }
 
+    @Test fun `removal requires a single authorized definition and records no directory or grant`() = runTest {
+        val owner = signIn()
+        val target = patchReview().target.copy(diskFlags = SmbDiskFlags(true, true, false), removalOffered = true)
+        val review = patchReview().copy(patch = SmbPatch(target, null, null, removeDefinition = true))
+        val snapshot = facts.copy(shares = listOf(target), shareOutcome = "partial", diskPropertiesCovered = true)
+        assertTrue(snapshot.covers(review))
+        assertFalse(snapshot.copy(capabilities = facts.capabilities.copy(shareRemovalSupported = false)).covers(review))
+        assertFalse(snapshot.copy(status = facts.status.copy(state = SmbRuntimeState.Stopped)).covers(review))
+        assertFalse(snapshot.copy(shares = listOf(target, owned)).covers(review))
+        assertFalse(snapshot.copy(diskPropertiesCovered = false).covers(review))
+        assertFalse(snapshot.covers(review.copy(reload = false)))
+        val provider = ElevationAnswerProvider { _, _ -> ElevationAnswer("admin", "test".toCharArray()) }
+        gateway.onElevation = { _, _, _, _, _, _ -> ApiResult.Success(ElevationGrant(true, null)) }
+        gateway.onPreviewPatch = { ApiResult.Success(review.copy(blockers = listOf("removal_authorization_required"))) }
+        val stale = repository.applyPatch(owner, snapshot, review, provider) { true }
+        assertEquals(409, (stale as ApiResult.Problem).status)
+        assertTrue(journal.pending(owner).isEmpty())
+        gateway.onPreviewPatch = { ApiResult.Success(review) }
+        var submissions = 0
+        gateway.onApplyPatch = { id, submitted ->
+            submissions++
+            assertEquals(review, submitted)
+            assertEquals(id, journal.pending(owner).single().markerId)
+            ApiResult.Transport(null)
+        }
+        assertTrue(repository.applyPatch(owner, snapshot, review, provider) { true } is ApiResult.Transport)
+        val pending = journal.pending(owner).single()
+        assertEquals(SmbChangeKind.RemoveDefinition, pending.kind)
+        assertNull(pending.target)
+        gateway.onPatchOperation = { id ->
+            ApiResult.Success(SmbPatchReceipt(id, "verified", true, "notRequired", "recorded", "verified", "none"))
+        }
+        assertTrue(repository.queryPatch(owner, pending) is ApiResult.Success)
+        assertTrue(journal.pending(owner).isEmpty())
+        assertEquals(1, submissions)
+    }
+
     @Test fun `only isolated Samba properties may use partial coverage`() {
         val review = patchReview()
         val snapshot = facts.copy(shares = listOf(review.target), shareOutcome = "partial", diskPropertiesCovered = true)

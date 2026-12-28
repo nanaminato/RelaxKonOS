@@ -37,7 +37,8 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
     suspend fun previewPatch(owner: SessionState.Active, snapshot: SmbFacts, patch: SmbPatch): ApiResult<SmbPatchReview> {
         verify(owner)
         require(owner.privilegedOperations && snapshot.capabilities.supported && snapshot.capabilities.configurationValidationSupported && snapshot.status.state.manageable &&
-            snapshot.shares?.singleOrNull { it.shareRef == patch.target.shareRef } == patch.target)
+            snapshot.shares?.singleOrNull { it.shareRef == patch.target.shareRef } == patch.target &&
+            (!patch.removeDefinition || snapshot.canReviewRemoval(patch.target)))
         return call(owner) { url, token -> gateway.smbPreviewPatch(url, token, patch) }
     }
 
@@ -93,6 +94,7 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
             val marker = journal.begin(owner, SmbChange(when {
                 review is SmbCreationReview -> SmbChangeKind.CreateShare
                 review is SmbPermissionReview -> SmbChangeKind.Permissions
+                review is SmbPatchReview && review.patch.removeDefinition -> SmbChangeKind.RemoveDefinition
                 review is SmbPatchReview && review.target.managed -> SmbChangeKind.PatchOwnedShare
                 else -> SmbChangeKind.PatchShare
             }))
@@ -122,7 +124,9 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
         if (result is ApiResult.Success) {
             if (result.value.id != marker.markerId) return ApiResult.Transport(null)
             if (result.value.committed == true && result.value.resolved &&
-                (marker.kind != SmbChangeKind.PatchShare) != (result.value.ledger == "recorded"))
+                (marker.kind !in setOf(SmbChangeKind.PatchShare, SmbChangeKind.RemoveDefinition)) != (result.value.ledger == "recorded"))
+                return ApiResult.Transport(null)
+            if (marker.kind == SmbChangeKind.RemoveDefinition && result.value.stage == "configurationOnly")
                 return ApiResult.Transport(null)
             if (result.value.resolved) journal.complete(marker)
         }
@@ -178,14 +182,14 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
         }
     }
     private fun SmbFacts.canConfirm(kind: SmbChangeKind) = !usersUnavailable && when (kind) {
-        SmbChangeKind.CreateShare, SmbChangeKind.Permissions, SmbChangeKind.PatchShare, SmbChangeKind.PatchOwnedShare -> false
+        SmbChangeKind.CreateShare, SmbChangeKind.Permissions, SmbChangeKind.PatchShare, SmbChangeKind.PatchOwnedShare, SmbChangeKind.RemoveDefinition -> false
         else -> true
     }
 
     private fun validate(facts: SmbFacts, change: SmbChange, password: CharArray?) {
         require(!facts.usersUnavailable)
         when (change.kind) {
-            SmbChangeKind.CreateShare, SmbChangeKind.Permissions, SmbChangeKind.PatchShare, SmbChangeKind.PatchOwnedShare -> error("Use the reviewed patch workflow")
+            SmbChangeKind.CreateShare, SmbChangeKind.Permissions, SmbChangeKind.PatchShare, SmbChangeKind.PatchOwnedShare, SmbChangeKind.RemoveDefinition -> error("Use the reviewed patch workflow")
             SmbChangeKind.Start -> require(facts.capabilities.serviceControlSupported && facts.status.state == SmbRuntimeState.Stopped)
             SmbChangeKind.Stop, SmbChangeKind.Restart -> require(facts.capabilities.serviceControlSupported && facts.status.state == SmbRuntimeState.Running)
             SmbChangeKind.EnableUser, SmbChangeKind.DisableUser, SmbChangeKind.Password -> {

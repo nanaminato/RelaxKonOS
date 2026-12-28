@@ -127,6 +127,9 @@
     <string name="smb_patch_preview">Preview changes</string>
     <string name="smb_patch_apply">Apply reviewed changes</string>
     <string name="smb_patch_query">Check operation</string>
+    <string name="smb_preview_removal">Preview share removal</string>
+    <string name="smb_remove_definition">Remove share definition</string>
+    <string name="smb_remove_connections">Existing connections may remain active.</string>
     <string name="smb_patch_impact">Directory and files will be preserved.</string>
     <string name="smb_patch_access">Access may change.</string>
     <string name="smb_patch_reload">Service reload required</string>

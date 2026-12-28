@@ -37,6 +37,7 @@ internal fun smbOriginLabels(share: SmbShare) = buildList {
     SmbChangeKind.Start -> R.string.smb_start; SmbChangeKind.Stop -> R.string.smb_stop; SmbChangeKind.Restart -> R.string.smb_restart
     SmbChangeKind.CreateShare -> R.string.smb_create; SmbChangeKind.Permissions -> R.string.smb_permissions
     SmbChangeKind.EnableUser -> R.string.smb_user_enable; SmbChangeKind.DisableUser -> R.string.smb_user_disable; SmbChangeKind.Password -> R.string.smb_password
+    SmbChangeKind.RemoveDefinition -> R.string.smb_remove_definition
     SmbChangeKind.PatchShare, SmbChangeKind.PatchOwnedShare -> R.string.smb_patch_title
 })
 @Composable internal fun smbAccessLabel(access: SmbAccess) = stringResource(if (access == SmbAccess.Read) R.string.smb_access_read else R.string.smb_access_write)

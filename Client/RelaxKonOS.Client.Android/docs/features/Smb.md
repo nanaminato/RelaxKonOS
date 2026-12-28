@@ -2,6 +2,12 @@
 
 共享详情按当前移除决定显示原因。拒绝且无法确认原共享身份时提示不能移除，证据不完整时提示无法判断。两种情况都不提供移除按钮。Samba 备注与只读设置必须分开评审，同时更改两项时保留输入并提示先还原一项。
 
+## 移除单个 Samba 定义
+
+Linux 系统版独立 smbd 运行中，只有当前原生列表恰含一个非托管目标、唯一缺口为有效访问权限未核验，且配置评审与移除能力均可用时，才检查目标的移除动作。动作须为 `requiresConfirmation` 且原因为 `removal_review_required`，表示[主机管理员已授权当前定义](../../../../docs/services/file-services/RelaxKonOS.FileServices.Smb.Administrator.md#单独授权移除-samba-共享定义)。Windows 不开放此入口。
+
+修改过备注或只读设置时禁止移除。评审请求只发送 `removeDefinition`、当前引用及修订。回包应只含一项从当前共享名到 null 的定义差异，并要求保留目录、提示访问变化和重载。用户确认后经主机提权再评审，撤权或现场变化时停止。提交前按原操作号登记 RemoveDefinition，记录中没有目录、授权文件或共享名称。已有连接可能继续使用。断连后按原操作号查询，只有配置写入的回执不能解除移除待核对状态。
+
 ## 共享权限详情
 
 选择共享后可按需查看权限。客户端只使用当前列表返回的短期 `shareRef` 请求 `GET /shares/{shareRef}/permissions`，校验返回引用、观察摘要与权限修订。切换共享、刷新、退到后台或更换登录会话后丢弃过期结果。详情仅保留在当前界面，读取不需要管理提权，也不写入操作日志。
@@ -10,7 +16,7 @@
 
 ## 入口与当前事实
 
-服务运行或停止且 `nativeSharesSupported` 为真时读取共享。创建和编辑授权分别检查 `shareCreationSupported` 和 `sharePermissionChangeSupported`，并校验列表完整性及目标动作。`shareRemovalSupported` 当前为假，未提供直接移除入口。权限详情、配置评审、服务控制分别使用 `sharePermissionReadSupported`、`configurationValidationSupported`、`serviceControlSupported`。能力缺失或类型错误时拒绝该响应。
+服务运行或停止且 `nativeSharesSupported` 为真时读取共享。创建和编辑授权分别检查 `shareCreationSupported` 和 `sharePermissionChangeSupported`，并校验列表完整性及目标动作。`shareRemovalSupported` 表示平台可以评审移除，仍要核对目标和主机授权。权限详情、配置评审、服务控制分别使用 `sharePermissionReadSupported`、`configurationValidationSupported`、`serviceControlSupported`。能力缺失或类型错误时拒绝该响应。
 
 共享卡片与详情按服务端证据分别显示 Windows 原生共享或 Samba 磁盘配置、创建记录、专属文件、归属未知、待核对，以及现场变更和权限缺口。仅 noRecord 显示为外部定义。专属文件不能证明当前安装拥有该共享。
 

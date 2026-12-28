@@ -38,23 +38,33 @@ import kotlinx.coroutines.launch
     }
     if (description != share.description.orEmpty() && readOnly != original)
         Text(stringResource(R.string.smb_patch_separate), style = MaterialTheme.typography.bodySmall)
-    OutlinedButton(enabled = enabled && patch != null, onClick = {
-        if (!loading && current() && patch != null) {
+    val removal = if (facts.canReviewRemoval(share) && description == share.description.orEmpty() && readOnly == original)
+        SmbPatch(share, null, null, removeDefinition = true) else null
+    fun preview(change: SmbPatch?) {
+        if (!loading && current() && change != null) {
             loading = true
             failed = false
             review = null
             scope.launch {
                 try {
-                    val result = model.previewPatch(owner, facts, patch)
+                    val result = model.previewPatch(owner, facts, change)
                     if (active && current()) { review = result; failed = result == null }
                 } finally { loading = false }
             }
         }
-    }) { Text(stringResource(R.string.smb_patch_preview)) }
+    }
+    OutlinedButton(enabled = enabled && patch != null, onClick = { preview(patch) }) {
+        Text(stringResource(R.string.smb_patch_preview))
+    }
+    if (facts.canReviewRemoval(share)) {
+        OutlinedButton(enabled = enabled && removal != null, onClick = { preview(removal) }) {
+            Text(stringResource(R.string.smb_preview_removal))
+        }
+    }
     if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (failed) Text(stringResource(R.string.smb_patch_failed))
     val reviewed = review ?: return
-    if (reviewed.patch != patch) return
+    if (reviewed.patch != patch && reviewed.patch != removal) return
     PatchSummary(reviewed)
     if (!reviewed.applicable() || !facts.covers(reviewed)) {
         Text(stringResource(R.string.smb_patch_blocked))
@@ -80,6 +90,10 @@ import kotlinx.coroutines.launch
 
 @Composable private fun PatchSummary(review: SmbPatchReview) {
     val patch = review.patch
+    if (patch.removeDefinition) {
+        Text(stringResource(R.string.smb_remove_definition) + " · " + patch.target.name)
+        Text(stringResource(R.string.smb_remove_connections))
+    }
     patch.description?.let { Text(stringResource(R.string.smb_description) + " · " +
         (patch.target.description?.ifEmpty { "—" } ?: "—") + " → " + it.ifEmpty { "—" }) }
     patch.readOnly?.let {
