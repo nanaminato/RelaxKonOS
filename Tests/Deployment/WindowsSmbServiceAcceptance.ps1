@@ -780,7 +780,17 @@ function Invoke-FrpcAccessChecks([pscredential]$Credential) {
             $headers.Authorization = $second
             Assert-TunnelProfile $true
             if ((Invoke-FixtureRequest $profileRoute).name -cne $fixtureName) { throw 'Unexpected draft.' }
-            Invoke-FixtureRequest $profileRoute @{} 204 -Delete
+            Invoke-FixtureRequest $profileRoute @{} 405 -Delete
+            $target = @{recordId=$profileId;profileId=$profileId;revision=1;dataId='tunnels.profiles'}
+            $review = Invoke-FixtureRequest 'tunnels/removals/review' $target
+            if ($review.dataId -cne $target.dataId -or $review.recordId -ne $profileId -or
+                $review.profileId -ne $profileId -or $review.revision -ne 1) { throw 'Wrong FRPC profile review.' }
+            $removed = Invoke-FixtureRequest 'tunnels/removals/apply' @{review=$review;confirmedDataId=$target.dataId}
+            $found = Invoke-FixtureRequest "tunnels/removals/$($review.operationId)"
+            foreach ($row in @($removed,$found)) {
+                if ($row.operationId -ne $review.operationId -or $row.dataId -cne $target.dataId -or
+                    $row.recordId -ne $profileId -or $row.revision -ne 1) { throw 'Wrong FRPC profile receipt.' }
+            }
             Assert-FixturePurge 0
             Write-Output "PASS Windows FRPC $profileId credential isolation across handover, purge blocked then released after deletion."
         } finally {

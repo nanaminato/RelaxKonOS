@@ -34,9 +34,14 @@ data class TunnelDefinitionRequest(val profileId: String, val name: String, val 
         .string("domain", domain).bool("enabled", enabled).bool("encryption", encryption).bool("compression", compression)
         .raw("expectedRevision", expectedRevision?.toString() ?: "null")
 }
+data class TunnelRemovalTarget(val id: String, val profileId: String, val revision: Long, val dataId: String) {
+    constructor(row: TunnelDefinition) : this(row.id, row.profileId, row.revision, TunnelRoutes.DEFINITION_TARGET)
+    constructor(row: TunnelProfile) : this(row.id, row.id, row.revision, TunnelRoutes.PROFILE_TARGET)
+}
 object TunnelRoutes {
     const val ROOT = "/api/v1.0/tunnels"
-    const val REMOVAL_TARGET = "tunnels.definitions"
+    const val DEFINITION_TARGET = "tunnels.definitions"
+    const val PROFILE_TARGET = "tunnels.profiles"
     const val REVIEW_REMOVAL = "$ROOT/removals/review"
     const val APPLY_REMOVAL = "$ROOT/removals/apply"
     fun removalReceipt(operation: String) = "$ROOT/removals/${InstallationRoutes.canonicalId(operation)}"
@@ -52,26 +57,26 @@ object TunnelRoutes {
     fun download(version: String) = "$RUNTIME/download?version=${java.net.URLEncoder.encode(version, "UTF-8")}"
 }
 object TunnelWire {
-    private fun JSONObject.matchesRemoval(definition: TunnelDefinition): String {
-        require(get("dataId") == TunnelRoutes.REMOVAL_TARGET && id("definitionId") == definition.id)
+    private fun JSONObject.matchesRemoval(target: TunnelRemovalTarget): String {
+        require(get("dataId") == target.dataId && id("recordId") == target.id)
         val revision = get("revision")
-        require((revision is Int || revision is Long) && getLong("revision") == definition.revision)
+        require((revision is Int || revision is Long) && getLong("revision") == target.revision)
         return id("operationId")
     }
-    fun removalReview(raw: String, definition: TunnelDefinition): Pair<String, JsonBody> {
+    fun removalReview(raw: String, target: TunnelRemovalTarget): Pair<String, JsonBody> {
         val row = JSONObject(raw)
-        val operation = row.matchesRemoval(definition)
-        require(row.length() == 7 && row.id("profileId") == definition.profileId)
+        val operation = row.matchesRemoval(target)
+        require(row.length() == 7 && row.id("profileId") == target.profileId)
         row.time("expiresAt")
         val proof = row.get("proof") as String
         require(proof.isNotBlank() && proof.length <= 2048)
-        return operation to JsonBody().string("operationId", operation).string("dataId", TunnelRoutes.REMOVAL_TARGET)
-            .string("definitionId", definition.id).string("profileId", definition.profileId)
-            .raw("revision", definition.revision.toString()).string("expiresAt", row.getString("expiresAt")).string("proof", proof)
+        return operation to JsonBody().string("operationId", operation).string("dataId", target.dataId)
+            .string("recordId", target.id).string("profileId", target.profileId)
+            .raw("revision", target.revision.toString()).string("expiresAt", row.getString("expiresAt")).string("proof", proof)
     }
-    fun removalReceipt(raw: String, definition: TunnelDefinition, operation: String) {
+    fun removalReceipt(raw: String, target: TunnelRemovalTarget, operation: String) {
         val row = JSONObject(raw)
-        require(row.length() == 4 && row.matchesRemoval(definition) == operation)
+        require(row.length() == 4 && row.matchesRemoval(target) == operation)
     }
     private inline fun <reified T : Enum<T>> enum(value: String, wire: (T) -> String): T = enumValues<T>().single { wire(it) == value }
     private fun JSONObject.id(key: String) = InstallationRoutes.canonicalId(getString(key)).also { require(it != "00000000-0000-0000-0000-000000000000") }

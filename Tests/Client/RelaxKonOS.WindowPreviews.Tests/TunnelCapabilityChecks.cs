@@ -124,8 +124,8 @@ internal static class TunnelCapabilityChecks
         Check(editing.ConfirmationText.Contains(original.Name) && !editing.ConfirmationText.Contains(editing.Name),
             "Delete should identify the saved tunnel, not its edited name.");
         editing.ConfirmCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-        Check(calls.Deleted == new ReviewTunnelRemovalRequest(original.Id, original.ServerProfileId, original.Revision) &&
-            calls.ConfirmedDataId == TunnelRemovalReview.Target && closed == 1 && refreshed == 1, "Confirmed delete targeted the wrong tunnel.");
+        Check(calls.Deleted == new ReviewTunnelRemovalRequest(original.Id, original.ServerProfileId, original.Revision, TunnelRemovalReview.Definition) &&
+            calls.ConfirmedDataId == TunnelRemovalReview.Definition && closed == 1 && refreshed == 1, "Confirmed delete targeted the wrong tunnel.");
         var created = new TunnelDefinitionEditorViewModel(client, [server], null, Label)
         {
             RequestClose = () => closed++,
@@ -651,7 +651,8 @@ internal static class TunnelCapabilityChecks
             throw new InvalidOperationException("A delegated read returned the controller's saved credentials.");
         await RejectAsync<UnauthorizedAccessException>(() => tunnels.GetProfileAsync(profile));
         await RejectAsync<UnauthorizedAccessException>(() => tunnels.GetManagedFrpsForEditingAsync());
-        await RejectAsync<UnauthorizedAccessException>(() => tunnels.DeleteProfileAsync(profile));
+        await RejectAsync<UnauthorizedAccessException>(() => tunnels.RemoveRecordAsync(
+            new(profile, profile, 1, TunnelRemovalReview.Profile), TunnelRemovalReview.Profile));
         if (calls.EditorReads != 0) throw new InvalidOperationException("Tunnel edit data reached a read-only application.");
 
         permissions.Granted.Add(AppPermissions.ServerTunnelsManage);
@@ -709,7 +710,7 @@ public class TunnelCapabilityClient : DispatchProxy
     {
         switch (method?.Name)
         {
-            case nameof(IServerTunnels.DeleteTunnelAsync):
+            case nameof(IServerTunnels.RemoveRecordAsync):
                 Deleted = (ReviewTunnelRemovalRequest)args![0]!;
                 ConfirmedDataId = (string)args[1]!;
                 return Task.CompletedTask;

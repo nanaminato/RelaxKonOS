@@ -47,18 +47,25 @@ internal sealed partial class FrpcAccessStore
     private static readonly IDataProtector RemovalProof = new EphemeralDataProtectionProvider()
         .CreateProtector("RelaxKonOS.Tunnels.DefinitionRemoval.v1");
     private static readonly RecordRemovalDriver.Selection RemoveDefinition = new(
-        TunnelRemovalReview.Target, "relaxkonos.tunnels", "Remove one stopped, unbound draft. Preserve profiles, secrets and native files.");
+        TunnelRemovalReview.Definition, "relaxkonos.tunnels", "Remove one stopped, unbound draft. Preserve profiles, secrets and native files.");
+
+    private static readonly RecordRemovalDriver.Selection RemoveProfile = new(
+        TunnelRemovalReview.Profile, "relaxkonos.tunnels", "Remove the empty profile and its encrypted token. Preserve native files.");
 
     private static IDataProtector Protector(ObservationScope scope) =>
         RemovalProof.CreateProtector(Principal(scope)).CreateProtector(scope.SessionId!.Value.ToString("N"));
 
     private async Task<TunnelRuntimeMode?> OwnedModeAsync(ObservationScope scope, ReviewTunnelRemovalRequest target, CancellationToken ct)
     {
-        if (target.DefinitionId == Guid.Empty || target.ProfileId == Guid.Empty || target.Revision < 1) return null;
+        if (target.RecordId == Guid.Empty || target.ProfileId == Guid.Empty || target.Revision < 1) return null;
+        if (target.DataId is not (TunnelRemovalReview.Profile or TunnelRemovalReview.Definition)) return null;
+        var profileOnly = target.DataId == TunnelRemovalReview.Profile;
+        if (profileOnly && target.ProfileId != target.RecordId) return null;
         var user = scope.SubjectId.ToString("D");
         return await db.TunnelServerProfiles.AsNoTracking()
-            .Where(p => p.Id == target.ProfileId && p.UserId == user && db.TunnelDefinitions.Any(d =>
-                d.Id == target.DefinitionId && d.ServerProfileId == p.Id && d.UserId == user && d.Revision == target.Revision))
+            .Where(p => p.Id == target.ProfileId && p.UserId == user &&
+                (profileOnly ? p.Revision == target.Revision : db.TunnelDefinitions.Any(d =>
+                d.Id == target.RecordId && d.ServerProfileId == p.Id && d.UserId == user && d.Revision == target.Revision)))
             .Select(p => (TunnelRuntimeMode?)p.RuntimeMode).SingleOrDefaultAsync(ct);
     }
 
@@ -66,11 +73,9 @@ internal sealed partial class FrpcAccessStore
         TunnelRuntimeMode mode, CancellationToken ct)
     {
         var user = scope.SubjectId.ToString("D");
-        var row = await db.TunnelDefinitions.AsNoTracking().SingleOrDefaultAsync(d => d.Id == target.DefinitionId &&
-            d.ServerProfileId == target.ProfileId && d.UserId == user && d.Revision == target.Revision, ct);
         var profile = await db.TunnelServerProfiles.AsNoTracking().SingleOrDefaultAsync(p =>
             p.Id == target.ProfileId && p.UserId == user && p.RuntimeMode == mode, ct);
-        if (row == null || profile == null) return null;
+        if (profile == null) return null;
         var now = clock.GetUtcNow().ToUnixTimeSeconds();
         if (await db.Database.SqlQuery<int>($"""
             SELECT EXISTS(SELECT 1 FROM frpc_bindings WHERE ProfileId={target.ProfileId})
@@ -78,7 +83,17 @@ internal sealed partial class FrpcAccessStore
                     AND State NOT IN ('Verified','Rejected','Restored')
                     AND NOT (State='Ready' AND Expires<={now})) AS Value
             """).SingleAsync(ct) != 0) return null;
-        return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { row, profile })));
+        if (target.DataId == TunnelRemovalReview.Profile)
+        {
+            if (profile.Revision != target.Revision || profile.Id != target.RecordId ||
+                await db.TunnelDefinitions.AnyAsync(d => d.ServerProfileId == profile.Id, ct)) return null;
+            var secrets = await db.TunnelSecrets.AsNoTracking().Where(s => s.ServerProfileId == profile.Id).Take(2).ToListAsync(ct);
+            if (secrets.Count > 1 || secrets.Any(s => s.Purpose != "token" || string.IsNullOrWhiteSpace(s.ProtectedValue))) return null;
+            return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { profile, secrets })));
+        }
+        var row = await db.TunnelDefinitions.AsNoTracking().SingleOrDefaultAsync(d => d.Id == target.RecordId &&
+            d.ServerProfileId == target.ProfileId && d.UserId == user && d.Revision == target.Revision, ct);
+        return row == null ? null : Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { row, profile })));
     }
 
     internal async Task<TunnelRemovalReview?> ReviewRemovalAsync(ObservationScope scope, ReviewTunnelRemovalRequest target,
@@ -93,7 +108,7 @@ internal sealed partial class FrpcAccessStore
         var digest = await InspectDraftAsync(scope, target, mode, ct);
         if (digest == null || !await authorized()) return null;
         var review = new DraftRemoval(Guid.NewGuid(), target, clock.GetUtcNow().AddMinutes(2), digest);
-        return new(review.OperationId, TunnelRemovalReview.Target, target.DefinitionId, target.ProfileId,
+        return new(review.OperationId, target.DataId, target.RecordId, target.ProfileId,
             target.Revision, review.ExpiresAt, protector.Protect(JsonSerializer.Serialize(review)));
     }
 
@@ -101,12 +116,12 @@ internal sealed partial class FrpcAccessStore
         Func<Guid, TunnelRuntimeMode, CancellationToken, Task<IDisposable?>> holdStopped, Func<Task<bool>> authorized,
         CancellationToken ct)
     {
-        if (request is not { ConfirmedDataId: TunnelRemovalReview.Target, Review: { DataId: TunnelRemovalReview.Target,
-                Proof.Length: > 0 and <= 2048 } review } || !await authorized()) return null;
+        if (request is not { Review: { DataId: TunnelRemovalReview.Definition or TunnelRemovalReview.Profile,
+                Proof.Length: > 0 and <= 2048 } review } || request.ConfirmedDataId != review.DataId || !await authorized()) return null;
         DraftRemoval? approval;
         try { approval = JsonSerializer.Deserialize<DraftRemoval>(Protector(scope).Unprotect(review.Proof)); }
         catch (Exception e) when (e is CryptographicException or FormatException or JsonException) { return null; }
-        var target = new ReviewTunnelRemovalRequest(review.DefinitionId, review.ProfileId, review.Revision);
+        var target = new ReviewTunnelRemovalRequest(review.RecordId, review.ProfileId, review.Revision, review.DataId);
         bool Current() => !ct.IsCancellationRequested && clock.GetUtcNow() < review.ExpiresAt;
         if (approval == null || approval.OperationId != review.OperationId || approval.Target != target ||
             approval.ExpiresAt != review.ExpiresAt || !Current() ||
@@ -118,17 +133,33 @@ internal sealed partial class FrpcAccessStore
         var digest = await InspectDraftAsync(scope, target, mode, ct);
         if (digest == null || !await authorized()) return null;
         var user = scope.SubjectId.ToString("D");
-        int Delete() => db.TunnelDefinitions.Where(d => d.UserId == user && d.Id == target.DefinitionId &&
-            d.ServerProfileId == target.ProfileId && d.Revision == target.Revision).ExecuteDelete();
+        var profileOnly = target.DataId == TunnelRemovalReview.Profile;
+        int Delete()
+        {
+            if (!profileOnly)
+                return db.TunnelDefinitions.Where(d => d.UserId == user && d.Id == target.RecordId &&
+                    d.ServerProfileId == target.ProfileId && d.Revision == target.Revision).ExecuteDelete();
+            var secrets = db.TunnelSecrets.Where(s => s.ServerProfileId == target.ProfileId && s.Purpose == "token");
+            var count = secrets.Count();
+            if (secrets.ExecuteDelete() != count || secrets.Any()) return 0;
+            return db.TunnelServerProfiles.Where(p => p.Id == target.ProfileId && p.UserId == user &&
+                p.Revision == target.Revision && !db.TunnelDefinitions.Any(d => d.ServerProfileId == p.Id)).ExecuteDelete();
+        }
         if (!RecordRemovalDriver.Execute($"uplan-{review.OperationId:N}", review.ExpiresAt, approval.Digest, digest,
-                1, Delete, Current, ct, RemoveDefinition)) return null;
-        await AuditAsync(scope, "tunnel.delete", target.DefinitionId, ct);
-        if (await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO tunnel_removal_receipts(OperationId,SubjectId,WorkspaceId,DefinitionId,Revision)
-            VALUES ({review.OperationId},{scope.SubjectId},{scope.WorkspaceId},{target.DefinitionId},{target.Revision})
-            """, ct) != 1) return null;
+                1, Delete, Current, ct, profileOnly ? RemoveProfile : RemoveDefinition)) return null;
+        await AuditAsync(scope, profileOnly ? "profile.delete" : "tunnel.delete", target.RecordId, ct);
+        FormattableString insert = profileOnly
+            ? (FormattableString)$"""
+                INSERT INTO tunnel_profile_removal_receipts(OperationId,SubjectId,WorkspaceId,ProfileId,Revision)
+                VALUES ({review.OperationId},{scope.SubjectId},{scope.WorkspaceId},{target.RecordId},{target.Revision})
+                """
+            : (FormattableString)$"""
+                INSERT INTO tunnel_removal_receipts(OperationId,SubjectId,WorkspaceId,DefinitionId,Revision)
+                VALUES ({review.OperationId},{scope.SubjectId},{scope.WorkspaceId},{target.RecordId},{target.Revision})
+                """;
+        if (await db.Database.ExecuteSqlInterpolatedAsync(insert, ct) != 1) return null;
         var receipt = await RemovalReceiptAsync(scope, review.OperationId, ct);
-        if (receipt != new TunnelRemovalReceipt(review.OperationId, TunnelRemovalReview.Target, target.DefinitionId,
+        if (receipt != new TunnelRemovalReceipt(review.OperationId, target.DataId, target.RecordId,
                 target.Revision) || !await authorized() || !Current()) return null;
         await tx.CommitAsync(ct);
         return receipt;
@@ -137,11 +168,16 @@ internal sealed partial class FrpcAccessStore
     internal async Task<TunnelRemovalReceipt?> RemovalReceiptAsync(ObservationScope scope, Guid operationId, CancellationToken ct)
     {
         var row = await db.Database.SqlQuery<RemovalRow>($"""
-            SELECT DefinitionId,Revision FROM tunnel_removal_receipts WHERE OperationId={operationId}
+            SELECT DefinitionId AS RecordId,Revision,{TunnelRemovalReview.Definition} AS DataId
+            FROM tunnel_removal_receipts WHERE OperationId={operationId}
+                AND SubjectId={scope.SubjectId} AND WorkspaceId={scope.WorkspaceId}
+            UNION ALL
+            SELECT ProfileId AS RecordId,Revision,{TunnelRemovalReview.Profile} AS DataId
+            FROM tunnel_profile_removal_receipts WHERE OperationId={operationId}
                 AND SubjectId={scope.SubjectId} AND WorkspaceId={scope.WorkspaceId}
             """).SingleOrDefaultAsync(ct);
-        return row == null ? null : new(operationId, TunnelRemovalReview.Target, row.DefinitionId, row.Revision);
+        return row == null ? null : new(operationId, row.DataId, row.RecordId, row.Revision);
     }
 
-    private sealed record RemovalRow(Guid DefinitionId, long Revision);
+    private sealed record RemovalRow(Guid RecordId, long Revision, string DataId);
 }

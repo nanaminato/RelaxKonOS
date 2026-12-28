@@ -35,9 +35,6 @@ internal sealed class ServerTunnelsCapability(AppId appId, IAppPermissionManager
     public Task<TunnelServerProfileDto> UpdateProfileAsync(Guid profileId, UpsertTunnelServerProfileRequest request, CancellationToken cancellationToken = default) =>
         InvokeAsync(requestToken => Client.UpdateProfileAsync(profileId, request, requestToken), manage: true, cancellationToken);
 
-    public Task DeleteProfileAsync(Guid profileId, CancellationToken cancellationToken = default) =>
-        InvokeAsync(requestToken => Client.DeleteProfileAsync(profileId, requestToken), manage: true, cancellationToken);
-
     public Task SetProfileTokenAsync(Guid profileId, string token, CancellationToken cancellationToken = default) =>
         InvokeAsync(requestToken => Client.SetProfileTokenAsync(profileId, token, requestToken), manage: true, cancellationToken);
 
@@ -47,8 +44,8 @@ internal sealed class ServerTunnelsCapability(AppId appId, IAppPermissionManager
     public Task<TunnelDefinitionDto> UpdateTunnelAsync(Guid tunnelId, UpsertTunnelDefinitionRequest request, CancellationToken cancellationToken = default) =>
         InvokeAsync(requestToken => Client.UpdateTunnelAsync(tunnelId, request, requestToken), manage: true, cancellationToken);
 
-    public Task DeleteTunnelAsync(ReviewTunnelRemovalRequest target, string confirmedDataId, CancellationToken cancellationToken = default) =>
-        InvokeAsync(requestToken => Client.DeleteTunnelAsync(target, confirmedDataId, requestToken), manage: true, cancellationToken);
+    public Task RemoveRecordAsync(ReviewTunnelRemovalRequest target, string confirmedDataId, CancellationToken cancellationToken = default) =>
+        InvokeAsync(requestToken => Client.RemoveRecordAsync(target, confirmedDataId, requestToken), manage: true, cancellationToken);
 
     public Task<TunnelOperationResultDto> ApplyAsync(Guid profileId, CancellationToken cancellationToken = default) =>
         InvokeAsync(requestToken => Client.ApplyAsync(profileId, requestToken), manage: true, cancellationToken);

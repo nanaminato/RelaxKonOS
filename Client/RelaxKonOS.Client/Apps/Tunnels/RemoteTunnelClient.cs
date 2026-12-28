@@ -24,15 +24,14 @@ public sealed class RemoteTunnelClient(HttpClient http, IAuthSession session, IH
         SendAsync<TunnelRuntimeDownloadDto>(HttpMethod.Get, TunnelApiRoutes.RuntimeDownload + "?version=" + Uri.EscapeDataString(version), null, ct);
     public Task<TunnelServerProfileDto> CreateProfileAsync(UpsertTunnelServerProfileRequest request, CancellationToken ct = default) => SendRequiredAsync<TunnelServerProfileDto>(HttpMethod.Post, TunnelApiRoutes.Profiles, request, ct);
     public Task<TunnelServerProfileDto> UpdateProfileAsync(Guid id, UpsertTunnelServerProfileRequest request, CancellationToken ct = default) => SendRequiredAsync<TunnelServerProfileDto>(HttpMethod.Put, ProfileRoute(id), request, ct);
-    public Task DeleteProfileAsync(Guid id, CancellationToken ct = default) => SendNoContentAsync(HttpMethod.Delete, ProfileRoute(id), ct: ct);
     public Task SetProfileTokenAsync(Guid id, string token, CancellationToken ct = default) => SendNoContentAsync(HttpMethod.Put, SecretRoute(id), new SetTunnelProfileTokenRequest(token), ct);
     public Task<TunnelDefinitionDto> CreateTunnelAsync(UpsertTunnelDefinitionRequest request, CancellationToken ct = default) => SendRequiredAsync<TunnelDefinitionDto>(HttpMethod.Post, TunnelApiRoutes.Tunnels, request, ct);
     public Task<TunnelDefinitionDto> UpdateTunnelAsync(Guid id, UpsertTunnelDefinitionRequest request, CancellationToken ct = default) => SendRequiredAsync<TunnelDefinitionDto>(HttpMethod.Put, TunnelRoute(id), request, ct);
-    public async Task DeleteTunnelAsync(ReviewTunnelRemovalRequest target, string confirmedDataId, CancellationToken ct = default)
+    public async Task RemoveRecordAsync(ReviewTunnelRemovalRequest target, string confirmedDataId, CancellationToken ct = default)
     {
-        if (confirmedDataId != TunnelRemovalReview.Target) throw new TunnelRequestException("tunnel.removal_blocked");
+        if (confirmedDataId != target.DataId || confirmedDataId is not (TunnelRemovalReview.Definition or TunnelRemovalReview.Profile)) throw new TunnelRequestException("tunnel.removal_blocked");
         var review = await SendRequiredAsync<TunnelRemovalReview>(HttpMethod.Post, TunnelApiRoutes.ReviewRemoval, target, ct);
-        if (review.DefinitionId != target.DefinitionId || review.ProfileId != target.ProfileId ||
+        if (review.RecordId != target.RecordId || review.ProfileId != target.ProfileId ||
             review.Revision != target.Revision || review.DataId != confirmedDataId || review.OperationId == Guid.Empty ||
             string.IsNullOrWhiteSpace(review.Proof)) throw new TunnelRequestException("tunnel.removal_blocked");
         TunnelRemovalReceipt receipt;
@@ -45,7 +44,7 @@ public sealed class RemoteTunnelClient(HttpClient http, IAuthSession session, IH
         {
             receipt = await SendRequiredAsync<TunnelRemovalReceipt>(HttpMethod.Get, TunnelApiRoutes.ReceiptForRemoval(review.OperationId), null, ct);
         }
-        if (receipt != new TunnelRemovalReceipt(review.OperationId, confirmedDataId, target.DefinitionId, target.Revision))
+        if (receipt != new TunnelRemovalReceipt(review.OperationId, confirmedDataId, target.RecordId, target.Revision))
             throw new TunnelRequestException("tunnel.removal_blocked");
     }
     public Task<TunnelOperationResultDto> ApplyAsync(Guid profileId, CancellationToken ct = default) => elevations.ExecuteAsync(HostElevationCapability.FrpLifecycle, profileId.ToString("D"),

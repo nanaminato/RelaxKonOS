@@ -110,7 +110,7 @@ class TunnelRepository(private val gateway: RelaxKonGateway, private val session
                 if (it is ApiResult.Success && ((id != null && it.value.id != id) || (request.expectedRevision != null && it.value.revision <= request.expectedRevision))) ApiResult.Transport(null) else it
             }
         }
-    suspend fun deleteProfile(owner: SessionState.Active, profile: TunnelProfile, provider: ElevationAnswerProvider): ApiResult<Unit> = mutate(owner, TunnelMutation.DeleteProfile, profile.id, profile.id) {
+    suspend fun deleteProfile(owner: SessionState.Active, profile: TunnelProfile): ApiResult<Unit> = mutate(owner, TunnelMutation.DeleteProfile, profile.id, profile.id) {
         val id = profile.id
         when (val current = facts(owner)) {
             is ApiResult.Success -> {
@@ -120,12 +120,7 @@ class TunnelRepository(private val gateway: RelaxKonGateway, private val session
             is ApiResult.Problem -> return@mutate current
             is ApiResult.Transport -> return@mutate current
         }
-        // Stop first while the owned profile still exists. A lost stop response blocks deletion and requires factual observation.
-        when (val stopped = elevations.withElevation("frpLifecycle", id, provider) { u, t -> verify(owner); gateway.stopTunnelProfile(u, t, id) }) {
-            is ApiResult.Success -> if (stopped.value.succeeded) read(owner) { u, t -> gateway.deleteTunnelProfile(u, t, id) } else ApiResult.Problem(409, "tunnel.profile_stop_failed", null)
-            is ApiResult.Problem -> stopped
-            is ApiResult.Transport -> stopped
-        }
+        read(owner) { u, t -> gateway.removeTunnelRecord(u, t, TunnelRemovalTarget(profile), TunnelRoutes.PROFILE_TARGET) }
     }
     suspend fun setToken(owner: SessionState.Active, id: String, token: String) = mutate(owner, TunnelMutation.SetToken, id, id) { read(owner) { u, t -> gateway.setTunnelToken(u, t, id, token) } }
     suspend fun saveDefinition(owner: SessionState.Active, id: String?, request: TunnelDefinitionRequest): ApiResult<TunnelDefinition> =
@@ -134,7 +129,7 @@ class TunnelRepository(private val gateway: RelaxKonGateway, private val session
                 if (it is ApiResult.Success && (it.value.profileId != request.profileId || (id != null && it.value.id != id) || (request.expectedRevision != null && it.value.revision <= request.expectedRevision))) ApiResult.Transport(null) else it
             }
         }
-    suspend fun deleteDefinition(owner: SessionState.Active, definition: TunnelDefinition) = mutate(owner, TunnelMutation.DeleteDefinition, definition.id, definition.profileId) { read(owner) { u, t -> gateway.deleteTunnelDefinition(u, t, definition, TunnelRoutes.REMOVAL_TARGET) } }
+    suspend fun deleteDefinition(owner: SessionState.Active, definition: TunnelDefinition) = mutate(owner, TunnelMutation.DeleteDefinition, definition.id, definition.profileId) { read(owner) { u, t -> gateway.removeTunnelRecord(u, t, TunnelRemovalTarget(definition), TunnelRoutes.DEFINITION_TARGET) } }
     suspend fun lifecycle(owner: SessionState.Active, id: String, apply: Boolean, provider: ElevationAnswerProvider): ApiResult<TunnelResult> =
         mutate(owner, if (apply) TunnelMutation.Apply else TunnelMutation.Stop, id, id) {
             elevations.withElevation("frpLifecycle", id, provider) { u, t -> verify(owner); if (apply) gateway.applyTunnelProfile(u, t, id) else gateway.stopTunnelProfile(u, t, id) }

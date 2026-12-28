@@ -24,6 +24,12 @@ internal static class TunnelHandoffChecks
             new ExternalServerConnection(memory.Capture(session)), transport, ct);
         if ((await sdk.ListProfilesAsync(ct)).Count != 0) return 71;
         permissions.Granted.Add(AppPermissions.ServerTunnelsManage);
+        var temporary = await sdk.CreateProfileAsync(new("desktop-profile", "127.0.0.1", 18088, TunnelAuthKind.Token,
+            TunnelTlsMode.Default, TunnelRuntimeMode.Managed, null), ct);
+        await sdk.SetProfileTokenAsync(temporary.Id, Guid.NewGuid().ToString("N"), ct);
+        await sdk.RemoveRecordAsync(new(temporary.Id, temporary.Id, temporary.Revision, TunnelRemovalReview.Profile),
+            TunnelRemovalReview.Profile, ct);
+        if ((await sdk.ListProfilesAsync(ct)).Count != 0) return 82;
         var created = await sdk.CreateProfileAsync(new("handoff", "127.0.0.1", 18085, TunnelAuthKind.Token,
             TunnelTlsMode.Default, TunnelRuntimeMode.Managed, null), ct);
         var value = Guid.NewGuid().ToString("N");
@@ -38,7 +44,7 @@ internal static class TunnelHandoffChecks
             new(created.Id, name, TunnelProtocol.Tcp, "127.0.0.1", 22, port, null, true, true, false), ct);
         var first = await Draft("desktop", 18086);
         var second = await Draft("android", 18087);
-        await sdk.DeleteTunnelAsync(new(first.Id, created.Id, first.Revision), TunnelRemovalReview.Target, ct);
+        await sdk.RemoveRecordAsync(new(first.Id, created.Id, first.Revision, TunnelRemovalReview.Definition), TunnelRemovalReview.Definition, ct);
         if ((await sdk.ListAsync(ct)).Single().Id != second.Id) return 79;
         Console.WriteLine($"verified {created.Id:D}");
         Console.Out.Flush();
@@ -51,7 +57,7 @@ internal static class TunnelHandoffChecks
         if ((await sdk.ListAsync(ct)).Count != 0) return 80;
         try
         {
-            await sdk.DeleteTunnelAsync(new(second.Id, created.Id, second.Revision), TunnelRemovalReview.Target, ct);
+            await sdk.RemoveRecordAsync(new(second.Id, created.Id, second.Revision, TunnelRemovalReview.Definition), TunnelRemovalReview.Definition, ct);
             return 81;
         }
         catch (TunnelRequestException error) when (error.ProblemCode == "tunnel.http_403") { }

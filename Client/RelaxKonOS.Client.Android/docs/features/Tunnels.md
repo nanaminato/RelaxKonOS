@@ -46,7 +46,7 @@ frps 尚未配置时显示未配置状态，不显示已有配置“未运行”
 
 删除定义前显示名称、ID 与修订号。确认后以该定义、所属配置 ID 和修订号向 `tunnels/removals/review` 发起评审，校验返回的目标与证明后提交 `removals/apply`。运行中、无法核实已停止、有绑定或发布未完成时先刷新处理。删除只涉及选中的定义，配置、凭据、其他定义和原生文件保留。执行回包丢失时只查询原操作收据，仍未确认时保留待核实记录。
 
-删除 profile 前必须移除关联隧道，Repository 再读 revision/关联事实，先停止其 frpc，取得明确停止结果后才删除配置和秘密；停止响应丢失时不继续删除。当前 profile 删除 API 不提供 revision CAS，跨客户端并发窗口仍由服务端归属/引用检查约束。
+删除档案前必须先单独停止 frpc、移除关联定义并处理绑定与未完成的发布。确认页显示档案名称、ID、修订及所存令牌将一同移除。Repository 复读档案与关联事实，再提交 `tunnels.profiles` 类别、两个相同的档案 ID 和修订号。删除定义使用 `tunnels.definitions` 类别。两者都通过 `removeTunnelRecord` 校验目标和收据，删除过程不调用停止接口。
 
 ## 2. 保存、应用与连接事实
 
@@ -62,7 +62,7 @@ frps 尚未配置时显示未配置状态，不显示已有配置“未运行”
 
 ## 3. 同步请求丢失响应
 
-FRP 配置、Token、删除、应用和停止是同步 API，没有领域 operation ID 或请求幂等键。请求前 [TunnelMutationJournal](../../app/src/main/java/app/relaxkonos/mobile/data/TunnelMutationJournal.kt) 在 `noBackupFilesDir` 原子保存 serviceId/账号、动作、目标及 profile ID；不保存秘密、正文、路径或 Token 哈希。每个身份只允许一个未决 FRP 写入，存储损坏/失败会阻止新写入。
+删除操作有独立操作 ID，可查询回执。其他 FRP 配置写入、Token、应用和停止是同步 API，没有领域 operation ID 或请求幂等键。请求前 [TunnelMutationJournal](../../app/src/main/java/app/relaxkonos/mobile/data/TunnelMutationJournal.kt) 在 `noBackupFilesDir` 原子保存 serviceId/账号、动作、目标及 profile ID；不保存秘密、正文、路径或 Token 哈希。每个身份只允许一个未决 FRP 写入，存储损坏/失败会阻止新写入。
 
 明确成功或前置拒绝结束标记；传输、5xx、错误目标或未推进的 revision 保留待核实，阻止继续写入。恢复先读最新安全配置/隧道事实；用户确认采用事实时再次读取并只清除本机标记，不宣称原请求成功，不自动重发。TokenConfigured 不能证明曾提交的某个 Token 生效。运维中心单独列待核实动作并返回本页，不伪造 FRP 操作 ID。
 

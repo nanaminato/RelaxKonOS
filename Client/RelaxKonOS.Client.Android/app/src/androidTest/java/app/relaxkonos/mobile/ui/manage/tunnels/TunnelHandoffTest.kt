@@ -59,6 +59,12 @@ class TunnelHandoffTest {
             check(tunnels.deleteDefinition(owner, draft) is ApiResult.Success)
             check((tunnels.facts(owner) as ApiResult.Success).value.definitions.isEmpty())
             check((tunnels.tokenForEditing(owner, updated) as ApiResult.Success).value == next)
+            val temporary = (tunnels.saveProfile(owner, null, request.copy(name = "android-profile",
+                port = 18089, expectedRevision = null)) as ApiResult.Success).value
+            check(tunnels.setToken(owner, temporary.id, UUID.randomUUID().toString()) is ApiResult.Success)
+            val selected = (tunnels.facts(owner) as ApiResult.Success).value.profiles.single { it.id == temporary.id }
+            check(selected.tokenConfigured && tunnels.deleteProfile(owner, selected) is ApiResult.Success)
+            check((tunnels.facts(owner) as ApiResult.Success).value.profiles.single().id == id)
             check(tunnels.pending(owner).isEmpty())
         }
     }

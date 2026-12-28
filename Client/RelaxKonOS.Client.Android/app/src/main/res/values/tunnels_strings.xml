@@ -79,7 +79,7 @@
     <string name="tunnels_probe">Detect external runtime</string>
     <string name="tunnels_profile_create">Add server profile</string>
     <string name="tunnels_profile_delete">Delete server profile</string>
-    <string name="tunnels_profile_delete_confirm">Stop this profile frpc first, then delete the saved profile and its Token? Associated tunnel definitions must be removed first. A lost stop response blocks deletion until facts are checked.</string>
+    <string name="tunnels_profile_delete_confirm">Delete this profile and its saved token? Stop frpc separately and remove linked definitions first. Native files will be kept. This cannot be undone.</string>
     <string name="tunnels_profile_editor">Edit server profile</string>
     <string name="tunnels_profile_in_use">Remove associated tunnel definitions before deleting this profile.</string>
     <string name="tunnels_profile_save">Save server profile</string>

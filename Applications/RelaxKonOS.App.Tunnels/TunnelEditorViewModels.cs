@@ -32,7 +32,7 @@ public sealed partial class TunnelProfileEditorViewModel : TunnelObservableObjec
     public Action? Complete { get; set; }
     public Action? Cancel { get; set; }
     public Func<Task>? SavedAsync { get; set; }
-    public Func<Task<bool>>? RequestDeletionConfirmationAsync { get; set; }
+    public Func<string, Task<bool>>? RequestDeletionConfirmationAsync { get; set; }
     public Func<Task<bool>>? RequestDiscardAsync { get; set; }
     public Func<Task<bool>>? ConfirmRemoveTokenAsync { get; set; }
     public bool IsEditing => _original is not null;
@@ -152,8 +152,11 @@ public sealed partial class TunnelProfileEditorViewModel : TunnelObservableObjec
         IsBusy = true;
         try
         {
-            if (!await RequestDeletionConfirmationAsync() || _lifetime.IsCancellationRequested) return;
-            await _client.DeleteProfileAsync(_original.Id, _lifetime);
+            var selected = _original;
+            if (!await RequestDeletionConfirmationAsync(Format("tunnels.server.delete_confirmation",
+                    selected.Name, selected.Id, selected.Revision)) || _lifetime.IsCancellationRequested || _original != selected) return;
+            await _client.RemoveRecordAsync(new(selected.Id, selected.Id, selected.Revision, TunnelRemovalReview.Profile),
+                TunnelRemovalReview.Profile, _lifetime);
             if (SavedAsync is not null) await SavedAsync();
             if (!_lifetime.IsCancellationRequested) Complete?.Invoke();
         }
@@ -319,8 +322,8 @@ public sealed partial class TunnelDefinitionEditorViewModel : TunnelObservableOb
         ConfirmDelete = false;
         try
         {
-            await _client.DeleteTunnelAsync(new(_original.Id, _original.ServerProfileId, _original.Revision),
-                TunnelRemovalReview.Target);
+            await _client.RemoveRecordAsync(new(_original.Id, _original.ServerProfileId, _original.Revision, TunnelRemovalReview.Definition),
+                TunnelRemovalReview.Definition);
             await FinishAsync();
         }
         catch (Exception ex) { StatusText = Problem(ex); }

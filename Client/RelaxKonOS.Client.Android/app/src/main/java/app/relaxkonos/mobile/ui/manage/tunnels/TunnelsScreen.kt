@@ -266,7 +266,7 @@ WorkspaceSection(section != "logs") {
         if (profile.auth == TunnelAuth.Token) OutlinedButton(enabled = enabled, onClick = { token(profile) }) { Text(stringResource(R.string.tunnels_token_set)) }
         OutlinedButton(enabled = enabled, onClick = { confirm(R.string.tunnels_apply_confirm, profile.name + " · " + profile.id) { model.lifecycle(profile, true) } }) { Text(stringResource(R.string.tunnels_apply)) }
         OutlinedButton(enabled = enabled, onClick = { confirm(R.string.tunnels_stop_confirm, profile.name + " · " + profile.id) { model.lifecycle(profile, false) } }) { Text(stringResource(R.string.tunnels_stop)) }
-        TextButton(enabled = enabled && facts.definitions.none { it.profileId == profile.id }, onClick = { confirm(R.string.tunnels_profile_delete_confirm, profile.name + " · " + profile.id) { model.deleteProfile(profile) } }) { ActionLabel(R.string.common_delete) }
+        TextButton(enabled = enabled && facts.definitions.none { it.profileId == profile.id }, onClick = { confirm(R.string.tunnels_profile_delete_confirm, profile.name + " · " + profile.id + " · r" + profile.revision) { model.deleteProfile(profile) } }) { ActionLabel(R.string.common_delete) }
         OutlinedButton(enabled = enabled, onClick = { model.editDefinition(profile.id) }) { Text(stringResource(R.string.tunnels_definition_create)) }
     }
     }

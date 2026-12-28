@@ -24,6 +24,9 @@ internal sealed partial class FrpcAccessStore(RelaxKonOsDbContext db, TimeProvid
         CREATE TABLE IF NOT EXISTS tunnel_removal_receipts (
             OperationId TEXT PRIMARY KEY NOT NULL, SubjectId TEXT NOT NULL, WorkspaceId TEXT NOT NULL,
             DefinitionId TEXT NOT NULL, Revision INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS tunnel_profile_removal_receipts (
+            OperationId TEXT PRIMARY KEY NOT NULL, SubjectId TEXT NOT NULL, WorkspaceId TEXT NOT NULL,
+            ProfileId TEXT NOT NULL, Revision INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS frpc_grants (
             Generation TEXT PRIMARY KEY NOT NULL, Principal TEXT NOT NULL, Owner INTEGER NOT NULL,
             Service TEXT NOT NULL, Rights INTEGER NOT NULL, Expires INTEGER NOT NULL,

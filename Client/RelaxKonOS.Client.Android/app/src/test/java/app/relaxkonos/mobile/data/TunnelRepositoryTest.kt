@@ -84,13 +84,23 @@ class TunnelRepositoryTest {
         assertTrue(runCatching { repository.saveProfile(owner, null, request) }.isFailure); assertEquals(0, writes)
         storage.fail = false; signIn(); assertTrue(runCatching { repository.profiles(owner) }.exceptionOrNull() is CancellationException)
     }
-    @Test fun `deletion stops owned profile first and never deletes after lost stop response`() = runTest {
-        val owner = signIn(); facts(); var deleted = 0
-        gateway.onStopTunnelProfile = { ApiResult.Transport(null) }; gateway.onDeleteTunnelProfile = { deleted++; ApiResult.Success(Unit) }
-        assertTrue(repository.deleteProfile(owner, profile, ElevationAnswerProvider.Declines) is ApiResult.Transport)
-        assertEquals(0, deleted); repository.acceptFacts(owner, journal.pending(owner).single())
-        gateway.onStopTunnelProfile = { ApiResult.Success(TunnelResult(true, TunnelConnectionState.Disconnected, "")) }
-        assertTrue(repository.deleteProfile(owner, profile, ElevationAnswerProvider.Declines) is ApiResult.Success); assertEquals(1, deleted)
+    @Test fun `profile removal confirms exact revision without issuing a stop or replaying an unknown result`() = runTest {
+        val owner = signIn()
+        facts()
+        var attempts = 0
+        gateway.onStopTunnelProfile = { error("Deletion must not stop a service") }
+        gateway.onRemoveTunnelRecord = { target, confirmed ->
+            assertEquals(TunnelRemovalTarget(profile), target)
+            assertEquals("tunnels.profiles", confirmed)
+            attempts++
+            ApiResult.Transport(null)
+        }
+        assertTrue(repository.deleteProfile(owner, profile.copy(revision = profile.revision + 1)) is ApiResult.Problem)
+        assertEquals(0, attempts)
+        assertTrue(repository.deleteProfile(owner, profile) is ApiResult.Transport)
+        assertTrue(repository.deleteProfile(owner, profile) is ApiResult.Problem)
+        assertEquals(1, attempts)
+        assertEquals(TunnelMutation.DeleteProfile, journal.pending(owner).single().action)
     }
     @Test fun `readonly session cannot submit Token and wrong download version stays unverified`() = runTest {
         val owner = signIn(false); var writes = 0; gateway.onTunnelToken = { _, _ -> writes++; ApiResult.Success(Unit) }

@@ -79,7 +79,7 @@
     <string name="tunnels_probe">检测外部运行时</string>
     <string name="tunnels_profile_create">添加服务器配置</string>
     <string name="tunnels_profile_delete">删除服务器配置</string>
-    <string name="tunnels_profile_delete_confirm">先停止此配置的 frpc，再删除保存的服务器配置及 Token？须先移除关联隧道定义。停止响应丢失时将阻止删除，直到事实已核实。</string>
+    <string name="tunnels_profile_delete_confirm">删除此配置档案及所存令牌？ 请先单独停止 frpc 并移除关联定义。原生文件会保留。此操作无法撤销。</string>
     <string name="tunnels_profile_editor">编辑服务器配置</string>
     <string name="tunnels_profile_in_use">删除此服务器配置前，请移除关联隧道定义。</string>
     <string name="tunnels_profile_save">保存服务器配置</string>

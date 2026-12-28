@@ -41,7 +41,7 @@ env = dict(PATH='/usr/sbin:/usr/bin:/sbin:/bin', HOME=str(data), DOTNET_ENVIRONM
            Observability__InstanceId=str(uuid.uuid4()), Observability__AuditHmacKey=base64.b64encode(secrets.token_bytes(32)).decode(),
            GuardianAgent__Enabled='false', ASPNETCORE_URLS='http://127.0.0.1:15514', Jwt__Secret=secrets.token_hex(48),
            Jwt__Issuer='RelaxKonOS.Server', Jwt__Audience='RelaxKonOS.Client', Certificate__StorageRoot=str(data/'certificates'))
-if Path('/opt/identity-systemd-live.py').is_file():
+if Path('/opt/identity-systemd-live.py').is_file() or Path('/opt/tunnel-removal-live.py').is_file():
     env['Storage__DatabasePath'] = str(data/'relaxkonos.db')
 transfer = Path('/opt/transfer-systemd-live.py').is_file()
 if transfer:
@@ -1156,7 +1156,6 @@ with open('/opt/private.log', 'xb') as log:
         raise SystemExit(0)
     if Path('/opt/tunnel-removal-live.py').exists():
         exec(compile(Path('/opt/tunnel-removal-live.py').read_bytes(), 'tunnel-removal-live.py', 'exec'))
-        stop()
         check('systemd tunnel-removal acceptance')
         raise SystemExit(0)
     if Path('/opt/tunnel-clients').exists():
@@ -1191,6 +1190,13 @@ with open('/opt/private.log', 'xb') as log:
                 assert removals == (1 if not snapshots else 2)
                 assert db.execute("SELECT COUNT(*) FROM tunnel_removal_receipts").fetchone() == (removals,)
                 assert db.execute("SELECT COUNT(*) FROM tunnel_definitions").fetchone() == (2-removals,)
+                assert db.execute("SELECT COUNT(*) FROM tunnel_profile_removal_receipts").fetchone() == (removals,)
+                assert db.execute("SELECT COUNT(DISTINCT r.ProfileId) FROM tunnel_profile_removal_receipts r "
+                                  "JOIN tunnel_audit_entries a ON a.TargetId=r.ProfileId "
+                                  "WHERE a.Action='profile.delete' AND a.Result='succeeded' "
+                                  "AND NOT EXISTS(SELECT 1 FROM tunnel_secrets s WHERE s.ServerProfileId=r.ProfileId) "
+                                  "AND NOT EXISTS(SELECT 1 FROM tunnel_server_profiles p WHERE p.Id=r.ProfileId)").fetchone() == (removals,)
+            check(f'{removals} audited profile removals without retained encrypted values')
             check(f'{removals} distinct audited tunnel removals, {2-removals} drafts remain')
             assert edits == (1 if snapshots else 0)
             check(f'FRPS observer saw only credential flags, {edits} authorized editor reads')

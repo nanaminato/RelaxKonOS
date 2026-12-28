@@ -120,7 +120,7 @@ public sealed class TunnelManagerPackageApp : IExternalRemoteApplication
                 SavedAsync = vm.RefreshAfterChildAsync,
                 RequestDiscardAsync = () => ConfirmAsync(Label("tunnels.server.edit_title"), Label("tunnels.tunnel.discard_prompt"), Label("tunnels.tunnel.discard")),
                 ConfirmRemoveTokenAsync = () => ConfirmAsync(Label("common.save"), Label("tunnels.server.remove_token"), Label("common.save")),
-                RequestDeletionConfirmationAsync = () => ConfirmAsync(Label("common.delete"), Label("tunnels.server.delete_confirmation"), Label("common.delete")),
+                RequestDeletionConfirmationAsync = message => ConfirmAsync(Label("common.delete"), message, Label("common.delete")),
             };
             using var invalidation = vm.Lifetime.Register(editor.Invalidate);
             using var observation = ObserveLanguage(editor, window.Closed);

@@ -41,8 +41,6 @@ public static class TunnelEndpoints
             await HandleAsync(() => service.UpsertProfileAsync(null, request, UserId(user), ct), created: true)).RequireAuthorization("TunnelsManage");
         group.MapPut(TunnelApiRoutes.ProfilePattern, async (Guid profileId, UpsertTunnelServerProfileRequest request, ClaimsPrincipal user, ITunnelService service, CancellationToken ct) =>
             await HandleAsync(() => service.UpsertProfileAsync(profileId, request, UserId(user), ct))).RequireAuthorization("TunnelsManage");
-        group.MapDelete(TunnelApiRoutes.ProfilePattern, async (Guid profileId, ClaimsPrincipal user, ITunnelService service, CancellationToken ct) =>
-            await HandleDeleteAsync(() => service.DeleteProfileAsync(profileId, UserId(user), ct))).RequireAuthorization("TunnelsManage");
         // This dedicated write-only endpoint is the sole credential ingress. Its response never reflects the request body.
         group.MapPut(TunnelApiRoutes.ProfileSecretPattern, async (Guid profileId, SetTunnelProfileTokenRequest request, ClaimsPrincipal user, ITunnelService service, CancellationToken ct) =>
         {
@@ -121,11 +119,6 @@ public static class TunnelEndpoints
         catch (TunnelNotFoundException) { return Results.NotFound(); }
         catch (TunnelRevisionConflictException) { return Problem("tunnel.revision_conflict", StatusCodes.Status409Conflict); }
         catch (TunnelValidationException ex) { return Problem(ex.ProblemCode, StatusCodes.Status400BadRequest); }
-    }
-    private static async Task<IResult> HandleDeleteAsync(Func<Task<bool>> operation)
-    {
-        try { return await operation() ? Results.NoContent() : Results.NotFound(); }
-        catch (TunnelValidationException ex) { return Problem(ex.ProblemCode, StatusCodes.Status409Conflict); }
     }
     private static IResult Problem(string code, int status) => Results.Problem(statusCode: status, title: code, type: $"https://relaxkonos.app/problems/{code}", extensions: new Dictionary<string, object?> { ["problemCode"] = code });
     private static string UserId(ClaimsPrincipal user) => user.FindFirstValue(ClaimTypes.NameIdentifier) ?? user.FindFirstValue("sub") ?? throw new UnauthorizedAccessException();

@@ -1,3 +1,4 @@
+using RelaxKonOS.Server.Observations;
 using RelaxKonOS.ServerModule.Proxy.Contracts;
 using RelaxKonOS.ServerModule.Tunnels.Contracts;
 using RelaxKonOS.ServerModule.Tunnels;
@@ -624,7 +625,20 @@ internal static async Task VerifyTunnelSecretLifecycleAsync(string root)
     var secrets = new DataProtectionSecretStore(db, protection);
     using var execution = new CollectibleTunnelExecution();
     var service = new TunnelService(db, secrets, new TunnelAudit(db), execution.Module);
-    const string user = "tunnel-test-user";
+    var actor = new ObservationScope("host", Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+        "tunnels", ObservationPolicy.Tunnels, null);
+    var user = actor.SubjectId.ToString("D");
+    var store = new FrpcAccessStore(db, TimeProvider.System);
+    await store.ProvisionAsync(default);
+    Task<IDisposable?> Lease(Guid id, TunnelRuntimeMode mode, CancellationToken ct) =>
+        Task.FromResult<IDisposable?>(new MemoryStream());
+    Task<bool> Authorized() => Task.FromResult(true);
+    async Task<ApplyTunnelRemovalRequest> Review(TunnelServerProfileDto profile)
+    {
+        var review = await store.ReviewRemovalAsync(actor, new(profile.Id, profile.Id, profile.Revision, TunnelRemovalReview.Profile),
+            Lease, Authorized, default) ?? throw new Exception("No profile removal review");
+        return new(review, TunnelRemovalReview.Profile);
+    }
     var created = await service.UpsertProfileAsync(null, new UpsertTunnelServerProfileRequest("edge", "frps.example.test", 7000,
         TunnelAuthKind.Token, TunnelTlsMode.Default, TunnelRuntimeMode.Managed, null), user, CancellationToken.None);
     try
@@ -636,6 +650,11 @@ internal static async Task VerifyTunnelSecretLifecycleAsync(string root)
     await service.SetProfileTokenAsync(created.Id, "saved-profile-token", user, CancellationToken.None);
     var safe = await service.GetProfileAsync(created.Id, user, CancellationToken.None) ?? throw new InvalidOperationException("Tunnel profile disappeared.");
     TestAssert.Assert(safe.TokenConfigured && safe.Token == "saved-profile-token", "Profile reads omitted the saved Token.");
+    var stale = await Review(safe);
+    await service.SetProfileTokenAsync(created.Id, "saved-profile-token", user, default);
+    TestAssert.Assert(await store.ApplyRemovalAsync(actor, stale, Lease, Authorized, default) == null,
+        "Ciphertext rotation did not invalidate a reviewed removal.");
+    var approved = await Review(safe);
     await db.Database.ExecuteSqlRawAsync("""
         CREATE TRIGGER reject_tunnel_audit BEFORE INSERT ON tunnel_audit_entries
         BEGIN SELECT RAISE(ABORT, 'fixture audit failure'); END;
@@ -650,13 +669,15 @@ internal static async Task VerifyTunnelSecretLifecycleAsync(string root)
             try
             {
                 if (action == "rotate") await rejected.SetProfileTokenAsync(created.Id, "replacement", user, default);
-                else if (action == "delete") await rejected.DeleteProfileAsync(created.Id, user, default);
+                else if (action == "delete")
+                    await new FrpcAccessStore(writer, TimeProvider.System).ApplyRemovalAsync(actor, approved, Lease, Authorized, default);
                 else await rejected.UpsertProfileAsync(created.Id, new UpsertTunnelServerProfileRequest("edge",
                     "frps.example.test", 7000, TunnelAuthKind.None, TunnelTlsMode.Default, TunnelRuntimeMode.Managed,
                     null, safe.Revision), user, default);
                 throw new InvalidOperationException("A profile mutation committed without its audit.");
             }
             catch (DbUpdateException error) when (error.InnerException?.Message.Contains("fixture audit failure") == true) { }
+            catch (Microsoft.Data.Sqlite.SqliteException error) when (action == "delete" && error.Message.Contains("fixture audit failure")) { }
             var persisted = await service.GetProfileAsync(created.Id, user, default);
             TestAssert.Assert(persisted == safe, "Audit failure left a modified profile or credential.");
         }
@@ -676,7 +697,12 @@ internal static async Task VerifyTunnelSecretLifecycleAsync(string root)
     var updated = await service.UpsertProfileAsync(created.Id, new UpsertTunnelServerProfileRequest("edge", "frps.example.test", 7000,
         TunnelAuthKind.None, TunnelTlsMode.Default, TunnelRuntimeMode.Managed, null, safe.Revision), user, CancellationToken.None);
     TestAssert.Assert(!updated.TokenConfigured && !await db.TunnelSecrets.AnyAsync(), "Changing auth away from token left an orphan secret.");
-    TestAssert.Assert(await service.DeleteProfileAsync(created.Id, user, CancellationToken.None), "Unused profile could not be deleted.");
+    TestAssert.Assert(await store.ApplyRemovalAsync(actor, approved, Lease, Authorized, default) == null,
+        "An updated profile matched the old review.");
+    var confirmed = await Review(updated);
+    TestAssert.Assert(await store.ApplyRemovalAsync(actor, confirmed, Lease, Authorized, default) is { DataId: TunnelRemovalReview.Profile }
+        && !await db.TunnelServerProfiles.AnyAsync(), "Unused profile could not be deleted.");
+    Console.WriteLine("PASS profile removal rejected ciphertext rotation and revision drift, rolled back on audit failure and committed the fresh review.");
 }
 
 }

@@ -121,7 +121,7 @@
     "tunnels.apply": "应用",
     "tunnels.stop": "停止",
     "tunnels.probe": "检测",
-    "tunnels.server.delete_confirmation": "要删除此 FRP 服务器配置吗？此操作无法撤销。",
+    "tunnels.server.delete_confirmation": "删除配置档案“{0}”（{1}，修订 {2}）及所存令牌？ 请先单独停止 frpc 并移除关联定义。原生文件会保留。此操作无法撤销。",
     "tunnels.tunnel.delete_confirmation": "删除隧道定义“{0}”（{1}，修订 {2}）？ 此操作无法撤销。配置档案、凭据和原生文件会保留。",
     "tunnels.tunnel.port_range": "请输入 1 到 65535 之间的端口。",
     "tunnels.tunnel.discard_prompt": "放弃未保存的更改？",

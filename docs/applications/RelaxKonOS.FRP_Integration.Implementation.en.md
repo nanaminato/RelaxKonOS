@@ -86,3 +86,7 @@ Profiles, definitions, secrets, instance bindings, rendered files, recovery mate
 ### Removing a single tunnel definition
 
 Build 415 uses the [review, apply and receipt endpoints](../architecture/RelaxKonOS.Protocol.md). Stop the profile and resolve bindings and pending publications first. Both phases hold the same profile lock as apply and stop. On Linux and Windows the Helper must confirm the absence of an active managed process even if the profile now selects an external executable. The server rechecks ownership, session authority, revision and the contents of both records. It commits the selected deletion, audit entry and receipt together. Retrieve the receipt after an uncertain response. Other definitions, profile, secrets and native files remain intact. Profile deletion is a separate operation.
+
+### Removing an empty profile and its saved token
+
+Build 416 uses `dataId`, `recordId`, `profileId` and `revision` for both targets. Select `tunnels.profiles` and supply the profile ID in both ID fields to remove one empty profile and its saved token. Any linked definition, binding, pending publication, unknown or running process, changed ciphertext or lost authority blocks deletion. The audit entry and receipt commit with the deletion. Stopping services and removing native files remain separate operations. The platform purge check reports the entire retained domain as `tunnels.definitions`.

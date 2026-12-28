@@ -590,7 +590,14 @@ if sys.argv[3:] == ["--tunnel-roles"]:
         token = owner["accessToken"]
         current = api(profile)
         assert current["name"] == name and current["id"] == identity and current["revision"] == 1
-        api(profile, method="DELETE", expected=204)
+        api(profile, method="DELETE", expected=405)
+        selection = dict(recordId=identity, profileId=identity, revision=current["revision"], dataId="tunnels.profiles")
+        review = api("tunnels/removals/review", selection)
+        assert all(review[k] == v for k, v in selection.items())
+        removed = api("tunnels/removals/apply", dict(review=review, confirmedDataId="tunnels.profiles"))
+        assert removed == dict(operationId=review["operationId"], dataId="tunnels.profiles", recordId=identity,
+                               revision=current["revision"])
+        assert api("tunnels/removals/" + review["operationId"]) == removed
         assert not api(route)
         purge_check(0)
         api("auth/logout", dict(refreshToken=owner["refreshToken"]), expected=204)

@@ -121,7 +121,7 @@
     "tunnels.apply": "適用",
     "tunnels.stop": "停止",
     "tunnels.probe": "検出",
-    "tunnels.server.delete_confirmation": "この FRP サーバー設定を削除しますか？この操作は元に戻せません。",
+    "tunnels.server.delete_confirmation": "プロファイル「{0}」（{1}、リビジョン {2}）と保存したトークンを削除しますか？ 先に frpc を停止し、関連する定義を削除してください。ネイティブファイルは残ります。元に戻せません。",
     "tunnels.tunnel.delete_confirmation": "トンネル定義「{0}」（{1}、リビジョン {2}）を削除しますか？ 元に戻せません。プロファイル、認証情報、ネイティブファイルは残ります。",
     "tunnels.tunnel.port_range": "1 から 65535 のポートを入力してください。",
     "tunnels.tunnel.discard_prompt": "未保存の変更を破棄しますか？",

@@ -412,10 +412,9 @@ class FakeGateway : RelaxKonGateway {
     var onTunnelDownload: suspend (String) -> ApiResult<TunnelRuntimeDownload> = { error("Unexpected download read") }
     var onTunnelDetect: suspend (String) -> ApiResult<TunnelRuntime> = { error("Unexpected external detection") }
     var onSaveTunnelProfile: suspend (String?, TunnelProfileRequest) -> ApiResult<TunnelProfile> = { _, _ -> error("Unexpected profile write") }
-    var onDeleteTunnelProfile: suspend (String) -> ApiResult<Unit> = { error("Unexpected profile delete") }
     var onTunnelToken: suspend (String, String) -> ApiResult<Unit> = { _, _ -> error("Unexpected token write") }
     var onSaveTunnelDefinition: suspend (String?, TunnelDefinitionRequest) -> ApiResult<TunnelDefinition> = { _, _ -> error("Unexpected definition write") }
-    var onDeleteTunnelDefinition: suspend (TunnelDefinition, String) -> ApiResult<Unit> = { _, _ -> error("Unexpected definition delete") }
+    var onRemoveTunnelRecord: suspend (TunnelRemovalTarget, String) -> ApiResult<Unit> = { _, _ -> error("Unexpected definition delete") }
     var onApplyTunnelProfile: suspend (String) -> ApiResult<TunnelResult> = { error("Unexpected profile apply") }
     var onStopTunnelProfile: suspend (String) -> ApiResult<TunnelResult> = { error("Unexpected profile stop") }
     var onTunnelLogs: suspend (String) -> ApiResult<List<TunnelLog>> = { error("Unexpected logs read") }
@@ -426,10 +425,9 @@ class FakeGateway : RelaxKonGateway {
     override suspend fun tunnelRuntimeDownload(serverUrl: String, accessToken: String, version: String) = onTunnelDownload(version)
     override suspend fun detectTunnelRuntime(serverUrl: String, accessToken: String, path: String) = onTunnelDetect(path)
     override suspend fun saveTunnelProfile(serverUrl: String, accessToken: String, id: String?, request: TunnelProfileRequest) = onSaveTunnelProfile(id, request)
-    override suspend fun deleteTunnelProfile(serverUrl: String, accessToken: String, id: String) = onDeleteTunnelProfile(id)
     override suspend fun setTunnelToken(serverUrl: String, accessToken: String, id: String, secret: String) = onTunnelToken(id, secret)
     override suspend fun saveTunnelDefinition(serverUrl: String, accessToken: String, id: String?, request: TunnelDefinitionRequest) = onSaveTunnelDefinition(id, request)
-    override suspend fun deleteTunnelDefinition(serverUrl: String, accessToken: String, definition: TunnelDefinition, confirmedDataId: String) = onDeleteTunnelDefinition(definition, confirmedDataId)
+    override suspend fun removeTunnelRecord(serverUrl: String, accessToken: String, target: TunnelRemovalTarget, confirmedDataId: String) = onRemoveTunnelRecord(target, confirmedDataId)
     override suspend fun applyTunnelProfile(serverUrl: String, accessToken: String, id: String) = onApplyTunnelProfile(id)
     override suspend fun stopTunnelProfile(serverUrl: String, accessToken: String, id: String) = onStopTunnelProfile(id)
     override suspend fun tunnelLogs(serverUrl: String, accessToken: String, id: String) = onTunnelLogs(id)

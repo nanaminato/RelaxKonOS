@@ -145,7 +145,7 @@ internal class TunnelsViewModel(private val session: AuthSession, private val tu
         if (profileIsCurrent(profile)) profile?.id?.let { id -> facts.profiles.firstOrNull { it.id == id }?.let { current -> val draft = TunnelProfileDraft.from(current); state = state.copy(profileDraft = draft, initialProfile = draft, editorVersion = ++editorSequence) } }
         if (definitionIsCurrent(definition)) definition?.id?.let { id -> facts.definitions.firstOrNull { it.id == id }?.let { current -> val draft = TunnelDefinitionDraft.from(current); state = state.copy(definitionDraft = draft, initialDefinition = draft, editorVersion = ++editorSequence) } }
     }
-    fun deleteProfile(profile: TunnelProfile) = mutation { active -> tunnels.deleteProfile(active, profile, elevationAnswers) }
+    fun deleteProfile(profile: TunnelProfile) = mutation { active -> tunnels.deleteProfile(active, profile) }
     fun deleteDefinition(definition: TunnelDefinition) = mutation { active -> tunnels.deleteDefinition(active, definition) }
     private fun currentProfile(profile: TunnelProfile) = activeSession === owner && owner?.privilegedOperations == true &&
         state.selectedId == profile.id && state.pending.isEmpty() &&

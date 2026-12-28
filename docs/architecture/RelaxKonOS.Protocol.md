@@ -436,10 +436,9 @@ Compose 编排的**每个变更都是持久操作，不是同步结果**（`comp
 
 | 方法 | 路径 | 请求 / 响应 | 策略 |
 | --- | --- | --- | --- |
-| GET | `/api/v1.0/tunnels/profiles` | `TunnelServerProfileDto[]` 安全元数据，只有 `tokenConfigured` | TunnelsRead |
-| GET | `/api/v1.0/tunnels/profiles/{profileId}` | `TunnelServerProfileDto`，不返回 Token | TunnelsManage |
+| GET | `/api/v1.0/tunnels/profiles` | `TunnelServerProfileDto[]` ，控制会话可读已存 Token，观察会话仅有 `tokenConfigured` | TunnelsRead |
+| GET | `/api/v1.0/tunnels/profiles/{profileId}` | `TunnelServerProfileDto`，可返回所存 Token | TunnelsManage |
 | POST / PUT | `/api/v1.0/tunnels/profiles` / `/api/v1.0/tunnels/profiles/{profileId}` | `UpsertTunnelServerProfileRequest` → profile；创建 201，更新 200，`expectedRevision` 冲突 409 | TunnelsManage |
-| DELETE | `/api/v1.0/tunnels/profiles/{profileId}` | 204；存在关联隧道时 409，不提供 revision CAS 或隐式停止 | TunnelsManage |
 | PUT | `/api/v1.0/tunnels/profiles/{profileId}/secret` | JSON `SetTunnelProfileTokenRequest` → 204；独立写入式入口，不反射正文 | TunnelsManage |
 | POST | `/api/v1.0/tunnels/profiles/{profileId}/apply`、`/stop` | 无正文 → `TunnelOperationResultDto { succeeded, state, problemCode }` | TunnelsManage |
 | GET | `/api/v1.0/tunnels/profiles/{profileId}/logs` | `TunnelLogEntryDto[]`，最多 200 行脱敏日志，无 tail 参数 | TunnelsRead |
@@ -450,11 +449,13 @@ Compose 编排的**每个变更都是持久操作，不是同步结果**（`comp
 | GET | `/api/v1.0/tunnels` | `TunnelDefinitionDto[]`，provider 增补当前运行/应用状态 | TunnelsRead |
 | GET | `/api/v1.0/tunnels/{tunnelId}` | 单项期望状态 `TunnelDefinitionDto` | TunnelsRead |
 | POST / PUT | `/api/v1.0/tunnels` / `/api/v1.0/tunnels/{tunnelId}` | `UpsertTunnelDefinitionRequest` → definition；创建 201，更新 200，revision 冲突 409 | TunnelsManage |
-| POST | `/api/v1.0/tunnels/removals/review` | 用 `definitionId`、`profileId` 和 `revision` 评审一条已停止、未绑定且无待处理发布的定义。返回 `TunnelRemovalReview`，有效期两分钟 | TunnelsManage |
-| POST | `/api/v1.0/tunnels/removals/apply` | 原样提交 `review` 和 `confirmedDataId=tunnels.definitions`。重查控制权、内容和进程状态，成功返回 `TunnelRemovalReceipt`，过期、冲突、重放或无法证明已停止返回 409 | TunnelsManage |
-| GET | `/api/v1.0/tunnels/removals/{operationId}` | 同主体与工作区查询已提交的收据，包含操作 ID、数据类别、定义 ID 和修订号。无对应收据返回 404 | TunnelsManage |
+| POST | `/api/v1.0/tunnels/removals/review` | 用 `dataId`、`recordId`、`profileId` 和 `revision` 评审一条记录。要求已停止、未绑定且无待处理发布。返回 `TunnelRemovalReview`，有效期两分钟 | TunnelsManage |
+| POST | `/api/v1.0/tunnels/removals/apply` | 原样提交 `review` 和与目标类别完全相同的 `confirmedDataId`。重查控制权、内容和进程状态，成功返回 `TunnelRemovalReceipt`，过期、冲突、重放或无法证明已停止返回 409 | TunnelsManage |
+| GET | `/api/v1.0/tunnels/removals/{operationId}` | 同主体与工作区查询已提交的收据，包含操作 ID、数据类别、记录 ID 和修订号。无对应收据返回 404 | TunnelsManage |
 
-定义删除不接受额外字段或查询参数。评审凭据与当前主机、主体、工作区、设备、应用和会话绑定，Core 重启后须重新评审。执行时只删除已确认的定义，同时提交审计与收据。响应丢失后按操作 ID 回查，禁止自动重发删除。
+删除定义用 `dataId=tunnels.definitions`，`recordId` 指向定义。删除空档案用 `dataId=tunnels.profiles`，`recordId` 和 `profileId` 均指向同一档案。后者包含档案所存令牌，凭据轮换使已有评审失效。两者均不停止进程。
+
+删除不接受额外字段或查询参数。评审凭据与当前主机、主体、工作区、设备、应用和会话绑定，Core 重启后须重新评审。执行时只删除已确认的目标，同时提交审计与收据。响应丢失后按操作 ID 回查，禁止自动重发删除。
 
 服务归属由宿主选择。Windows 系统版仅接受组件服务的 `read` 和 `bind`，拒绝 `publish`。Linux 系统版接受 systemd 服务的三种权限。两端个人版均不发放独立服务授权。
 

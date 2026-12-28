@@ -55,7 +55,7 @@ FRP 官方配置参考将 `frpc verify -c <config>` 作为此处使用的验证�
 
 应用时记录 profile revision、排序后的隧道 ID/revision 和受保护 Token 版本的内存 SHA-256 指纹；它不公开、不持久化，不包含明文 Token。运行中修改任何关联期望状态后，列表投影为 `SavedNotApplied`，缺少已应用指纹时为 `Unknown`，禁用隧道不显示 `Connected`。重启后 Helper 的进程状态不能单独证明当前期望状态已应用。子进程日志/退出回调只更新仍属于当前 profile 的原进程实例，旧实例迟到事件不得覆盖替代实例。`Connected` 不证明每个代理注册或公网可达。
 
-236 版中 Profile、隧道定义和 Token 的变更与相应审计使用同一 SQLite 事务。切换认证方式或删除配置时，凭据清理和配置写入一同提交。Profile/隧道 CRUD、Token、应用、停止为同步 API，没有 operation ID 或幂等键；丢失响应须核实当前事实，不能宣称自动安全重放。运行时安装的长任务和稳定键是不同契约。专项检查 `--frpc-state-only` 与 `--frpc-lifecycle-only` 使用本地夹具，真实 frps、公网与 Windows Helper 仍需对应环境验收。Android 交互与实现范围由 [Android FRP 文档](../../Client/RelaxKonOS.Client.Android/docs/features/Tunnels.md) 维护。
+236 版中 Profile、隧道定义和 Token 的变更与相应审计使用同一 SQLite 事务。切换认证方式或删除配置时，凭据清理和配置写入一同提交。Profile/隧道创建和修改、Token、应用、停止为同步 API，没有 operation ID 或幂等键；丢失响应须核实当前事实，不能宣称自动安全重放。运行时安装的长任务和稳定键是不同契约。专项检查 `--frpc-state-only` 与 `--frpc-lifecycle-only` 使用本地夹具，真实 frps、公网与 Windows Helper 仍需对应环境验收。Android 交互与实现范围由 [Android FRP 文档](../../Client/RelaxKonOS.Client.Android/docs/features/Tunnels.md) 维护。
 
 ## 托管 frps 配置、版本与进程事实
 
@@ -117,3 +117,7 @@ Helper 在生命周期锁内验证原流量，使用独立服务身份执行 `fr
 ### 单条隧道定义删除
 
 415 版起使用[隧道协议](../architecture/RelaxKonOS.Protocol.md)的评审、执行和收据查询。先停止所属档案对应的 frpc，处理所有绑定和未完成的发布。两个阶段均与应用和停止共用档案锁，Windows 与 Linux 同时核实 Helper 进程状态，避免档案改为外部模式后遗漏旧托管进程。执行时复查定义和配置的内容摘要、归属、修订及会话权限。只有定义、审计和收据一起提交才算完成。其他定义、配置、密钥和原生文件保留。配置档案本身的删除是独立操作。
+
+### 空档案与所存令牌删除
+
+416 版统一使用 `dataId`、`recordId`、`profileId` 和 `revision`。确认档案删除后，服务端复核档案归属、修订、加密令牌、绑定、发布和停机状态。任何关联定义都阻断删除。凭据已变化、操作失去控制权或审计失败时整笔回滚。服务停止和原生文件处理均由独立操作完成。平台清空预检继续以 `tunnels.definitions` 汇总整个隧道领域的保留原因，该汇总不授权批量清理。

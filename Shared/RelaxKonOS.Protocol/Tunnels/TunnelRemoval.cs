@@ -1,13 +1,14 @@
 namespace RelaxKonOS.Protocol.Tunnels;
 
-// Only one previously displayed definition. No runtime, profile or secret selector.
-public sealed record ReviewTunnelRemovalRequest(Guid DefinitionId, Guid ProfileId, long Revision);
+// Confirm a single stopped draft or an empty profile together with its stored token.
+public sealed record ReviewTunnelRemovalRequest(Guid RecordId, Guid ProfileId, long Revision, string DataId);
 
-public sealed record TunnelRemovalReview(Guid OperationId, string DataId, Guid DefinitionId, Guid ProfileId,
+public sealed record TunnelRemovalReview(Guid OperationId, string DataId, Guid RecordId, Guid ProfileId,
     long Revision, DateTimeOffset ExpiresAt, string Proof)
 {
-    public const string Target = "tunnels.definitions";
+    public const string Definition = "tunnels.definitions";
+    public const string Profile = "tunnels.profiles";
 }
 
 public sealed record ApplyTunnelRemovalRequest(TunnelRemovalReview Review, string ConfirmedDataId);
-public sealed record TunnelRemovalReceipt(Guid OperationId, string DataId, Guid DefinitionId, long Revision);
+public sealed record TunnelRemovalReceipt(Guid OperationId, string DataId, Guid RecordId, long Revision);

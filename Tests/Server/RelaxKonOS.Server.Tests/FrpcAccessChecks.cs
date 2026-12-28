@@ -69,7 +69,7 @@ internal static class FrpcAccessChecks
                 UserId = profile.UserId, Name = "ssh", Revision = 1, LocalPort = 22, RemotePort = 2022 };
             db.TunnelDefinitions.Add(definition);
             await db.SaveChangesAsync();
-            var removal = new ReviewTunnelRemovalRequest(definition.Id, profile.Id, 1);
+            var removal = new ReviewTunnelRemovalRequest(definition.Id, profile.Id, 1, TunnelRemovalReview.Definition);
             Task<IDisposable?> Lease(Guid id, TunnelRuntimeMode mode, CancellationToken _) =>
                 Task.FromResult<IDisposable?>(id == profile.Id && profile.RuntimeMode == mode ? new MemoryStream() : null);
             Task<bool> Authorized() => Task.FromResult(true);
@@ -78,7 +78,7 @@ internal static class FrpcAccessChecks
                 await store.ReviewRemovalAsync(user, removal, (_, _, _) => Task.FromResult<IDisposable?>(null), Authorized, default) != null)
                 throw new Exception("Foreign draft or missing stopped lease accepted");
             var reviewed = await Review() ?? throw new Exception("No deletion review");
-            var request = new ApplyTunnelRemovalRequest(reviewed, TunnelRemovalReview.Target);
+            var request = new ApplyTunnelRemovalRequest(reviewed, TunnelRemovalReview.Definition);
             Task<TunnelRemovalReceipt?> Apply() => store.ApplyRemovalAsync(user, request, Lease, Authorized, default);
             var reauth = 0;
             if (await store.ApplyRemovalAsync(user with { SessionId = Guid.NewGuid() }, request, Lease, Authorized, default) != null ||
@@ -109,7 +109,7 @@ internal static class FrpcAccessChecks
             if (await Apply() != null) throw new Exception("Expired review");
             clock.Now = DateTimeOffset.UtcNow;
             var confirmed = await Review() ?? throw new Exception("No fresh review");
-            request = new(confirmed, TunnelRemovalReview.Target);
+            request = new(confirmed, TunnelRemovalReview.Definition);
             if (await Apply() is not { } receipt || receipt.OperationId != confirmed.OperationId || await Apply() != null ||
                 await store.RemovalReceiptAsync(admin, confirmed.OperationId, default) != null ||
                 await store.RemovalReceiptAsync(user with { SessionId = Guid.NewGuid() }, confirmed.OperationId, default) != receipt)
@@ -118,8 +118,8 @@ internal static class FrpcAccessChecks
             definition.Id = Guid.NewGuid();
             db.TunnelDefinitions.Add(definition);
             await db.SaveChangesAsync();
-            removal = removal with { DefinitionId = definition.Id };
-            request = new(await Review() ?? throw new Exception("Unbound review"), TunnelRemovalReview.Target);
+            removal = removal with { RecordId = definition.Id };
+            request = new(await Review() ?? throw new Exception("Unbound review"), TunnelRemovalReview.Definition);
             if (await store.BindingAsync(user, target, default) != null) throw new Exception("Draft auto-bound");
             foreach (var bad in new[] { intent with { ProfileId = otherProfile.Id }, intent with { ProfileRevision = 2 },
                 intent with { InstanceRef = new('1', 64) }, intent with { Revision = new('2', 64) } })

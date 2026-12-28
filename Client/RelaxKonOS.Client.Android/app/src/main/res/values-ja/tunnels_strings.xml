@@ -79,7 +79,7 @@
     <string name="tunnels_probe">外部ランタイムを検出</string>
     <string name="tunnels_profile_create">サーバー設定を追加</string>
     <string name="tunnels_profile_delete">サーバー設定を削除</string>
-    <string name="tunnels_profile_delete_confirm">この設定の frpc を停止してから、保存済みのサーバー設定と Token を削除しますか？関連するトンネル定義を先に削除してください。停止の応答を失った場合、状態の確認まで削除を行いません。</string>
+    <string name="tunnels_profile_delete_confirm">このプロファイルと保存したトークンを削除しますか？ 先に frpc を停止し、関連する定義を削除してください。ネイティブファイルは残ります。元に戻せません。</string>
     <string name="tunnels_profile_editor">サーバー設定を編集</string>
     <string name="tunnels_profile_in_use">このサーバー設定を削除する前に関連するトンネル定義を削除してください。</string>
     <string name="tunnels_profile_save">サーバー設定を保存</string>

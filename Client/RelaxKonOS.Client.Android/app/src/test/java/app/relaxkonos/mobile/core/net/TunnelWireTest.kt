@@ -11,15 +11,15 @@ internal const val TUNNEL_JSON = """{"id":"27f5a44e-5526-410d-a6f8-abc012345678"
 internal const val TUNNEL_RUNTIME_JSON = """{"runtimeId":"frp","mode":"managed","state":"available","version":"v0.71.1","executablePath":"/opt/frp/frpc","problemCode":"","startedAt":null,"previousVersion":"v0.71.0","integrityVerified":true}"""
 class TunnelWireTest {
     @Test fun removalChecksTheConfirmedRevisionAndOperation() {
-        val target = TunnelWire.definitions("[$TUNNEL_JSON]").single()
+        val target = TunnelRemovalTarget(TunnelWire.definitions("[$TUNNEL_JSON]").single())
         val operation = "37f5a44e-5526-410d-a6f8-abc012345678"
         val receipt = JSONObject().put("operationId", operation).put("dataId", "tunnels.definitions")
-            .put("definitionId", target.id).put("revision", target.revision)
+            .put("recordId", target.id).put("revision", target.revision)
         val review = JSONObject(receipt.toString()).put("profileId", target.profileId)
             .put("expiresAt", "2026-10-01T10:00:00.1234567+00:00").put("proof", "opaque")
         assertEquals(operation, TunnelWire.removalReview(review.toString(), target).first)
         TunnelWire.removalReceipt(receipt.toString(), target, operation)
-        for ((key, replacement) in listOf("revision" to 3L, "dataId" to "tunnels.profiles", "definitionId" to operation,
+        for ((key, replacement) in listOf("revision" to 3L, "dataId" to "tunnels.profiles", "recordId" to operation,
             "profileId" to operation, "proof" to "", "revision" to "2")) {
             val changed = JSONObject(review.toString()).put(key, replacement)
             assertTrue(runCatching { TunnelWire.removalReview(changed.toString(), target) }.isFailure)

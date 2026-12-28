@@ -121,7 +121,7 @@
     "tunnels.apply": "Apply",
     "tunnels.stop": "Stop",
     "tunnels.probe": "Probe",
-    "tunnels.server.delete_confirmation": "Delete this FRP server configuration? This cannot be undone.",
+    "tunnels.server.delete_confirmation": "Delete profile “{0}” ({1}, r{2}) and its saved token? Stop frpc separately and remove linked definitions first. Native files will be kept. This cannot be undone.",
     "tunnels.tunnel.delete_confirmation": "Delete tunnel definition “{0}” ({1}, r{2})? This cannot be undone. The profile, credentials and native files will be kept.",
     "tunnels.tunnel.port_range": "Enter a port from 1 to 65535.",
     "tunnels.tunnel.discard_prompt": "Discard unsaved changes?",
