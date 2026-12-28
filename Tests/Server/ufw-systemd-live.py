@@ -359,6 +359,8 @@ print(client.getresponse().status)
         open_policy = policy_snapshot()
         compensated = change_defaults('incoming', 'allow', 'deny', 'allow', 'restored')
         assert policy_snapshot() == open_policy
+        rejected_management = change_defaults('incoming', 'allow', 'reject', 'allow', 'restored')
+        assert policy_snapshot() == open_policy
         firewall(*management)
         change_defaults('incoming', 'allow', 'deny', 'allow')
         assert baseline == policy_snapshot()
@@ -416,6 +418,33 @@ with socket.create_server(('192.0.2.2', 18186)) as s:
             firewall('reload')
             assert restricted == policy_snapshot()
             change_defaults('outgoing', 'deny', 'allow', 'deny')
+            # Exercise both DROP-backed actions and each direction while
+            # the other direction also uses the reject chain.
+            change_defaults('incoming', 'deny', 'reject', 'allow')
+            change_defaults('outgoing', 'allow', 'reject', 'reject')
+            rejecting = policy_snapshot()
+            for ruleset, prefix, protocol in [(rejecting[2], 'ufw', 'icmp'), (rejecting[3], 'ufw6', 'icmp6')]:
+                for chain in ('input', 'output'):
+                    assert f'-P {chain.upper()} DROP\n' in ruleset
+                    for stage in ('reject', 'skip-to-policy'):
+                        assert f'-A {prefix}-{stage}-{chain} -j REJECT --reject-with {protocol}-port-unreachable\n' in ruleset
+            firewall('reload')
+            assert rejecting == policy_snapshot()
+            # A matching earlier reject returns the same socket error. The
+            # default chain counter must prove the reviewed path was hit.
+            shadow = ('reject', 'from', '192.0.2.2', 'to', 'any', 'port', '18185', 'proto', 'tcp')
+            firewall(*shadow)
+            try:
+                with approval(18185, 'reject', 'allow', 'incoming', 'reject'):
+                    change = dict(defaults, outgoing='reject', expectedRevision=api('firewall/policy')['revision'])
+                    assert not api('firewall/policy/preview', change)['reviewId']
+            finally:
+                firewall('delete', *shadow)
+            assert rejecting == policy_snapshot()
+            check('UFW default reject dual-stack reload, explicit reject shadow refused')
+            change_defaults('outgoing', 'reject', 'deny', 'reject')
+            change_defaults('outgoing', 'deny', 'allow', 'reject')
+            change_defaults('incoming', 'reject', 'deny', 'allow')
             defaults_marker = Path('/opt/ufw-defaults')
             if defaults_marker.is_file():
                 defaults_handoff(defaults_marker.read_text())
@@ -426,6 +455,7 @@ with socket.create_server(('192.0.2.2', 18186)) as s:
         stop()
         processes = start()
         assert api('firewall/policy/operations/' + compensated['operationId']) == compensated
+        assert api('firewall/policy/operations/' + rejected_management['operationId']) == rejected_management
         check('UFW dual-stack defaults persisted through reload, exact baseline and restored receipt across Core restart')
         if Path('/opt/nginx-clients').is_dir() and not defaults_marker.is_file():
             import runpy
