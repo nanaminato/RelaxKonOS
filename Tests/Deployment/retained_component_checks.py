@@ -149,7 +149,7 @@ class RetainedComponentChecks(unittest.TestCase):
         self.record = self.data / "install-state.json"
         self.record.write_text(json.dumps(dict(schemaVersion=2, mode="linuxSystem", installed=True,
             installRoot="/case/program", dataRoot="/case/data", installationId=self.installation,
-            guardianEnabled=True, version="1")))
+            guardianEnabled=True, autoStart=True, version="1")))
         for folder in (self.program, self.program / "versions", self.data):
             folder.chmod(0o755)
         self.record.chmod(0o600)
@@ -167,15 +167,21 @@ class RetainedComponentChecks(unittest.TestCase):
         (local / "lib/relaxkonos/privileged-helper/RelaxKonOS.PrivilegedHelper").touch()
         (self.data / "guardian").chmod(0o700)
         (self.data / "guardian/program").mkdir()
-        inventory = [["RelaxKonOS.Guardian.Agent", hashlib.sha256(b"").hexdigest()]]
+        agent = b"""#!/bin/bash
+set -eu
+[[ $# == 3 && $1 == --check-uninstall && $2 == remove && $3 == /case/data/guardian ]] || exit 64
+[[ ! -e /case/agent-refused ]] || exit 66
+echo guardian-uninstall-ok
+"""
+        inventory = [["RelaxKonOS.Guardian.Agent", hashlib.sha256(agent).hexdigest()]]
         (self.data / "guardian/program.sha256").write_text(
             hashlib.sha256(json.dumps(inventory, separators=(",", ":")).encode()).hexdigest())
-        (self.data / "guardian/program/RelaxKonOS.Guardian.Agent").touch()
-        (self.program / "versions/1/guardian/RelaxKonOS.Guardian.Agent").touch()
         # Match the installer even under a group-writable developer umask.
         for directory in (self.data / "guardian/program", self.program / "versions/1/guardian"):
             directory.chmod(0o755)
-            (directory / "RelaxKonOS.Guardian.Agent").chmod(0o755)
+            image = directory / "RelaxKonOS.Guardian.Agent"
+            image.write_bytes(agent)
+            image.chmod(0o755)
         (self.data / "guardian/program.sha256").chmod(0o600)
         server = self.program / "versions/1/server/RelaxKonOS.Server"
         (root / "coordinator.py").write_text(COORDINATOR)
@@ -211,6 +217,12 @@ class RetainedComponentChecks(unittest.TestCase):
         self.uninstall("--remove-data", expected=66)
         self.assertNotIn("stop ", (self.root / "calls").read_text())
         self.assertTrue(self.database.is_file())
+
+    def test_guardian_evidence_refusal_blocks_before_service_stop(self):
+        (self.root / "agent-refused").touch()
+        self.uninstall("--remove-data", expected=66)
+        self.assertNotIn("stop ", (self.root / "calls").read_text())
+        self.assertTrue(self.program.exists() and self.database.exists())
 
     def test_changed_guardian_program_blocks_before_service_stop(self):
         (self.data / "guardian/program/unowned").write_text("independent")
