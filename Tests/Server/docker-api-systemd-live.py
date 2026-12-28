@@ -100,7 +100,8 @@ def checkpoint(source='docker-api'):
     with sqlite3.connect(f"file:{server / env['EventAlerts__DatabasePath']}?mode=ro", uri=True) as db:
         rows = dict(db.execute("SELECT source_name,sequence FROM event_source_checkpoints "
                                "WHERE source_instance_id=?", (uuid.UUID(env['Observability__InstanceId']).hex,)))
-        assert 'docker-inventory' not in rows and not list_entered.is_set()
+        if env.get('EventAlerts__DockerInventoryProbeEnabled') != 'true':
+            assert 'docker-inventory' not in rows and not list_entered.is_set()
         return rows.get(source)
 
 
@@ -239,9 +240,68 @@ with Plugin(plugin_socket, Latency) as listener:
     processes = start()
     background_id = verify(2)
     check(f'one resolved API alert={background_id}, occurrence count=1')
+    # Keep the inventory option independent. Its two identity requests must
+    # never establish an /info baseline or close a different incident.
+    stop()
+    env.update(EventAlerts__DatabasePath='data/docker-list-probe.db',
+               EventAlerts__DockerApiProbeEnabled='false', EventAlerts__DockerInventoryProbeEnabled='true')
+    entered.clear()
+    list_entered.clear()
+    processes = start(login=False, docker_access=False)
+    assert not entered.wait(13) and not list_entered.is_set() and checkpoint('docker-inventory') is None
+    check('inventory probe without socket permission sent no request and wrote no baseline')
+    stop()
+    processes = start(login=False)
+    assert list_entered.wait(22)
+    expect_sequence(0, 'docker-inventory')
+    assert checkpoint() is None
+    check('unattended inventory-only baseline, engine info checkpoint absent')
+    list_entered.clear()
+    list_stall.set()
+    assert list_entered.wait(12)
+    probe()
+    expect_sequence(1, 'docker-inventory')
+    assert checkpoint() is None
+    check(f'unattended network list timeout, inventory sequence=1, engine ping OK, pid={pid}')
+    stop()
+    list_stall.clear()
+    list_error.set()
+    env.update(EventAlerts__DockerApiProbeEnabled='true')
+    list_entered.clear()
+    processes = start(login=False)
+    assert list_entered.wait(22)
+    expect_sequence(0)
+    time.sleep(6)
+    assert checkpoint('docker-inventory') == 1 and token is None
+    check('restart, healthy info and HTTP denial preserved the open inventory incident')
+    list_path = '/v1.47/volumes'
+    list_stall.set()
+    list_error.clear()
+    list_entered.clear()
+    assert list_entered.wait(12)
+    list_entered.clear()
+    entered.clear()
+    assert entered.wait(11) and not list_entered.is_set()
+    probe()
+    assert checkpoint('docker-inventory') == 1 and checkpoint() == 0
+    time.sleep(16)
+    assert checkpoint('docker-inventory') == 1 and checkpoint() == 0 and token is None
+    check('volume list stalled across info polls, no duplicate incident and no API timeout')
+    list_stall.clear()
+    expect_sequence(2, 'docker-inventory')
+    assert checkpoint() == 0
+    check('four complete lists recovered inventory without login, sequence=2')
+    stop()
+    env.update(EventAlerts__DockerInventoryProbeEnabled='false', EventAlerts__DockerApiProbeEnabled='false')
+    processes = start()
+    verify(0)
+    recovered = verify(2, inventory=True)
+    check(f'authenticated replay, one resolved inventory alert={recovered}, occurrence count=1')
+    stop()
+    list_entered.clear()
+    env.update(EventAlerts__DatabasePath='data/docker-probe.db', EventAlerts__DockerApiProbeEnabled='true')
     # Pause only the dockerd inside this private boot, while its /info request
     # is outstanding. Service sampling must continue and supersede that timeout.
-    stop()
     entered.clear()
     stall.set()
     processes = start(login=False)
