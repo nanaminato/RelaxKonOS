@@ -163,6 +163,7 @@ internal sealed partial class ApplicationDeploymentSecretStore
             .Where(entry => entry.IsSecret && string.Equals(entry.Name, name, StringComparison.Ordinal))
             .Select(entry => entry.SecretVersion)
             .ToHashSet();
+        required.UnionWith(_catalog.ReceiptVersions(applicationId, name));
         var current = _catalog.Find(applicationId)?.Configuration
             .FirstOrDefault(entry => entry.IsSecret && string.Equals(entry.Name, name, StringComparison.Ordinal));
         if (current is { } entry) required.Add(entry.SecretVersion);

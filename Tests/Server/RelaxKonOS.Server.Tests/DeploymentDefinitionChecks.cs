@@ -166,6 +166,7 @@ internal static class DeploymentDefinitionChecks
         });
         builder.Services.AddSingleton<IServerModeResolver, ProgressTestMode>();
         builder.Services.AddSingleton(options); builder.Services.AddSingleton(manager);
+        builder.Services.AddSingleton(catalog);
         builder.Services.AddSingleton<ApplicationDeploymentDefinitionMutationStore>();
         builder.Services.AddSingleton<ApplicationManagedComposeDispatch>();
         builder.Services.AddSingleton<ApplicationDeploymentCoordinator>();
@@ -241,7 +242,7 @@ internal static class DeploymentDefinitionChecks
         var retained = new ApplicationDeploymentCatalogStore(environment, options);
         Check(retained.Find(created.Id)!.UpdatedAt == saved.UpdatedAt && retained.FindRevision(revision.Id)!.CatalogTemplateVersion == "1.0.0",
             "Definition version and immutable catalog identity must survive reopening the real store.");
-        var ledger = File.ReadAllText(Path.Combine(root, options.RootDirectory, "definition-mutations.json"));
+        var ledger = File.ReadAllText(Path.Combine(root, options.RootDirectory, "catalog.json"));
         Check(!ledger.Contains("rotated_secret") && !ledger.Contains("original_secret"), "The real idempotency ledger must never contain secret bodies.");
         var unchanged = await manager.UpdateAsync(created.Id, request with { ExpectedUpdatedAt = saved.UpdatedAt, Configuration = saved.Configuration }, CancellationToken.None);
         Check(unchanged.Configuration.Single(x => x.IsSecret) is { Value: null, SecretVersion: 2 }
@@ -354,6 +355,36 @@ internal static class DeploymentDefinitionChecks
         Check(invalid.StatusCode == HttpStatusCode.BadRequest && beforeInvalid.SequenceEqual(File.ReadAllBytes(secretPath)),
             "An invalid draft must leave no orphaned secret.");
         Console.WriteLine("PASS cancelled observation keeps committed secrets and receipts, invalid creation cleans provisional entries.");
+        for (var i = 3; i <= 8; i++) secrets.Set(interruptedDto.Id, "KEY", "later-" + i);
+        http.DefaultRequestHeaders.Remove("Idempotency-Key"); http.DefaultRequestHeaders.Add("Idempotency-Key", "interrupted-create");
+        using var replayCreate = await http.PostAsJsonAsync(ApplicationDeploymentApiRoutes.Applications, pendingDraft, RelaxKonOsJsonOptions.Default);
+        var firstVersion = await replayCreate.Content.ReadFromJsonAsync<ApplicationDto>(RelaxKonOsJsonOptions.Default);
+        Check(replayCreate.IsSuccessStatusCode && firstVersion!.Id == interruptedDto.Id && firstVersion.Name == "interrupted-app"
+            && firstVersion.Configuration.Single() is { Value: "handoff-value", SecretVersion: 1 },
+            "A retained receipt must keep the referenced version after subsequent edits and rotations.");
+
+        var statePath = Path.Combine(root, options.RootDirectory, "catalog.json");
+        var state = JsonNode.Parse(File.ReadAllText(statePath))!.AsObject();
+        var receipts = state["receipts"]!.AsArray();
+        var damaged = Path.Combine(root, "damaged");
+        var damagedPath = Path.Combine(damaged, options.RootDirectory, "catalog.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(damagedPath)!);
+        void RejectCorruptCatalog()
+        {
+            File.WriteAllText(damagedPath, state.ToJsonString());
+            var corrupt = new ApplicationDeploymentCatalogStore(new TestHostEnvironment(damaged), options);
+            try { corrupt.ReadApplications(); }
+            catch (ApplicationDeploymentException error) when (error.ProblemCode == ApplicationDeploymentProblemCodes.StoreUnavailable) { return; }
+            throw new InvalidOperationException("Catalog with invalid receipts was accepted.");
+        }
+        receipts.Add(receipts[0]!.DeepClone());
+        RejectCorruptCatalog();
+        receipts.RemoveAt(receipts.Count - 1);
+        receipts[0]!["application"]!["configuration"]![0]!["value"] = "unexpected";
+        RejectCorruptCatalog();
+        state.Remove("receipts");
+        RejectCorruptCatalog();
+        Console.WriteLine("PASS exact receipt through six rotations and rejection of duplicate, unmasked and missing receipts.");
         await app.StopAsync();
         Console.WriteLine("BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.");
     }

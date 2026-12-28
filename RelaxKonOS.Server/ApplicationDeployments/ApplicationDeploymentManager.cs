@@ -126,7 +126,7 @@ internal sealed class ApplicationDeploymentManager(
     /// revision binds the source, so the definition can be edited without implying a rebuild.
     /// </summary>
     public async Task<ApplicationDto> CreateAsync(CreateApplicationRequest request, string actor, CancellationToken cancellationToken,
-        ApplicationCatalog.Entry? catalogTemplate = null)
+        ApplicationCatalog.Entry? catalogTemplate = null, DefinitionWrite? write = null)
     {
         if (!Enum.IsDefined(request.SourceKind))
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 400);
@@ -148,7 +148,7 @@ internal sealed class ApplicationDeploymentManager(
                 definition.ContainerPort, definition.HostPort, definition.BindAddress, definition.Limits,
                 volumes, configuration, null, null, null, null, definition.SiteId, null, now, now, null,
                 catalogTemplate?.Id, catalogTemplate?.Version, catalogTemplate?.IsMultiService == true);
-            catalog.Create(application);
+            catalog.Create(application, write);
         }
         catch
         {
@@ -171,7 +171,7 @@ internal sealed class ApplicationDeploymentManager(
     /// Replaces the stored definition. Runtime-bound fields such as ports, limits, and mounts only take
     /// effect on the next deployment, because applying them means replacing the container instance.
     /// </summary>
-    public async Task<ApplicationDto> UpdateAsync(Guid applicationId, UpdateApplicationRequest request, CancellationToken cancellationToken)
+    public async Task<ApplicationDto> UpdateAsync(Guid applicationId, UpdateApplicationRequest request, CancellationToken cancellationToken, DefinitionWrite? write = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var baseline = Require(applicationId);
@@ -215,7 +215,7 @@ internal sealed class ApplicationDeploymentManager(
                 SiteId = definition.SiteId,
                 UpdatedAt = now > application.UpdatedAt ? now : application.UpdatedAt.AddTicks(1),
             };
-        });
+        }, write);
         return await DescribeCommittedAsync(updated, cancellationToken);
     }
 

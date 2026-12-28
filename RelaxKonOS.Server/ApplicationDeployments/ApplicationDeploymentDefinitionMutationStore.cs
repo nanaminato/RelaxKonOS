@@ -1,117 +1,73 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using RelaxKonOS.Protocol.ApplicationDeployments;
 
 namespace RelaxKonOS.Server.ApplicationDeployments;
 
-/// <summary>
-/// Durable idempotency ledger for immediate definition mutations. Deployment operations have their
-/// own operation ledger; create/update need the same retry guarantee without pretending to be a
-/// background operation. Stored receipts contain secret-version references; responses resolve saved values.
-/// </summary>
-internal sealed class ApplicationDeploymentDefinitionMutationStore
+internal sealed record DefinitionWrite(string ActorReference, string KeyReference, string Kind, string RequestReference);
+
+/// <summary>The application snapshot never contains secret bodies. An install is only accepted
+/// once its deployment operation is identified.</summary>
+internal sealed record DefinitionReceipt(DefinitionWrite Write, ApplicationDto Application, DeploymentOperationDto? Installation)
+{
+    internal bool Valid() =>
+        Write is not null && ApplicationDeploymentValidation.IsValidReference(Write.ActorReference, 64)
+        && ApplicationDeploymentValidation.IsValidReference(Write.KeyReference, 64)
+        && ApplicationDeploymentValidation.IsValidReference(Write.RequestReference, 64)
+        && Write.Kind is "create" or "update" or "install" or "restore" or "rebind"
+        && Application is { Id: var id, Configuration: not null } && id != Guid.Empty
+        && Application.UpdatedAt != default && Enum.IsDefined(Application.ActualState)
+        && Application.Configuration.All(field => field is not null &&
+            (!field.IsSecret || field.Value is null && field.SecretVersion is > 0))
+        && (Write.Kind != "install" ? Installation is null :
+            Application.CatalogTemplateId is { Length: > 0 } && Application.CatalogTemplateVersion is { Length: > 0 }
+            && (Installation is null || Installation.OperationId != Guid.Empty && Installation.ApplicationId == id
+                && Installation.Kind == DeploymentOperationKind.Deploy && Installation.RequestedByReference == Write.ActorReference));
+}
+
+/// <summary>Serialize admission. The catalog commits the definition and its replay snapshot together,
+/// before any asynchronous Engine read. A later observation can refine the saved runtime state.</summary>
+internal sealed class ApplicationDeploymentDefinitionMutationStore(ApplicationDeploymentCatalogStore catalog)
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly string _path;
-    private Ledger _ledger = new([]);
-    private bool _unavailable;
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
-    {
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
-    };
 
-    public ApplicationDeploymentDefinitionMutationStore(IHostEnvironment environment, ApplicationDeploymentOptions options)
-    {
-        _path = Path.Combine(environment.ContentRootPath, options.RootDirectory, "definition-mutations.json");
-        try
+    public Task<ApplicationDto> ExecuteAsync(string actor, string key, string kind, string requestReference,
+        Func<Task> requireControl, Func<DefinitionWrite, Task<ApplicationDto>> action, CancellationToken ct) =>
+        RunAsync(actor, key, kind, requestReference, requireControl, action, receipt => receipt.Application, ct);
+
+    public Task<CatalogApplicationInstallDto> InstallAsync(string actor, string key, string requestReference,
+        Func<Task> requireControl, Func<DefinitionWrite, Task<CatalogApplicationInstallDto>> action,
+        Func<ApplicationDto, DeploymentOperationDto> findOriginal, CancellationToken ct) =>
+        RunAsync(actor, key, "install", requestReference, requireControl, action, receipt =>
         {
-            if (!File.Exists(_path)) return;
-            _ledger = JsonSerializer.Deserialize<Ledger>(File.ReadAllText(_path), Json) ?? throw new JsonException();
-            if (_ledger.Entries is null || _ledger.Entries.Select(entry => entry.KeyReference).Distinct(StringComparer.Ordinal).Count() != _ledger.Entries.Length
-                || _ledger.Entries.Any(entry => !Valid(entry))) throw new JsonException();
-        }
-        catch { _unavailable = true; }
-    }
+            var app = receipt.Application;
+            var operation = receipt.Installation ?? findOriginal(app);
+            if (receipt.Installation is null) catalog.CompleteReceipt(receipt.Write, app, operation);
+            return new CatalogApplicationInstallDto(app, operation, app.CatalogTemplateId!, app.CatalogTemplateVersion!);
+        }, ct);
 
-    public async Task<T> ExecuteAsync<T>(string actor, string key, string kind, string requestReference,
-        Func<Task> requireControl, Func<Task<T>> action, CancellationToken ct)
+    private async Task<T> RunAsync<T>(string actor, string key, string kind, string requestReference,
+        Func<Task> requireControl, Func<DefinitionWrite, Task<T>> action, Func<DefinitionReceipt, T> replay, CancellationToken ct)
     {
-        ValidateKey(key);
+        if (string.IsNullOrWhiteSpace(key) || key.Length > 128 || key.Any(character => character < 33 || character > 126))
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.IdempotencyRequired, 400);
         await _gate.WaitAsync(ct);
         try
         {
-            // Another device may have taken control while this request waited behind a slow restore.
             await requireControl();
             ct.ThrowIfCancellationRequested();
-            EnsureAvailable();
             var actorReference = ApplicationDeploymentValidation.Reference(actor);
-            var keyReference = ApplicationDeploymentValidation.Reference(actorReference + "\n" + key);
-            var existing = _ledger.Entries.FirstOrDefault(entry => entry.KeyReference == keyReference);
-            if (existing is not null)
-            {
-                if (existing.ActorReference != actorReference || existing.Kind != kind || existing.RequestReference != requestReference)
-                    throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.IdempotencyConflict);
-                return JsonSerializer.Deserialize<T>(existing.Response, Json)
-                    ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.StoreUnavailable, 503);
-            }
+            var write = new DefinitionWrite(actorReference, ApplicationDeploymentValidation.Reference(actorReference + "\n" + key),
+                kind, requestReference);
+            if (catalog.FindReceipt(write) is { } prior) return replay(prior);
 
-            var response = await action();
-            var entry = new Entry(actorReference, keyReference, kind, requestReference, JsonSerializer.Serialize(ForStorage(response), Json), DateTimeOffset.UtcNow);
-            Commit(new Ledger([.. _ledger.Entries.Append(entry).OrderByDescending(item => item.CompletedAt).Take(500)]));
+            var response = await action(write);
+            switch (response)
+            {
+                case ApplicationDto app: catalog.CompleteReceipt(write, app, null); break;
+                case CatalogApplicationInstallDto install: catalog.CompleteReceipt(write, install.Application, install.Operation); break;
+                default: throw new InvalidOperationException("Unsupported definition receipt.");
+            }
             return response;
         }
         finally { _gate.Release(); }
     }
-
-    private static ApplicationDto WithoutSecretValues(ApplicationDto application) => application with
-    {
-        Configuration = [.. application.Configuration.Select(entry => entry.IsSecret ? entry with { Value = null } : entry)]
-    };
-
-    private static object ForStorage<T>(T response) => response switch
-    {
-        ApplicationDto application => WithoutSecretValues(application),
-        CatalogApplicationInstallDto installed => installed with { Application = WithoutSecretValues(installed.Application) },
-        _ => throw new InvalidOperationException("Unsupported definition receipt.")
-    };
-
-    private void Commit(Ledger next)
-    {
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(next, Json);
-            using (var stream = new FileStream(_path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                stream.Write(bytes);
-                stream.Flush(flushToDisk: true);
-            }
-            File.Move(_path + ".tmp", _path, overwrite: true);
-            _ledger = next;
-        }
-        catch
-        {
-            _unavailable = true;
-            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.StoreUnavailable, 503);
-        }
-    }
-
-    private void EnsureAvailable()
-    {
-        if (_unavailable) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.StoreUnavailable, 503);
-    }
-
-    private static void ValidateKey(string key)
-    {
-        if (string.IsNullOrWhiteSpace(key) || key.Length > 128 || key.Any(character => character < 33 || character > 126))
-            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.IdempotencyRequired, 400);
-    }
-
-    private static bool Valid(Entry entry) => ApplicationDeploymentValidation.IsValidReference(entry.ActorReference, 64)
-        && ApplicationDeploymentValidation.IsValidReference(entry.KeyReference, 64)
-        && ApplicationDeploymentValidation.IsValidReference(entry.RequestReference, 64)
-        && entry.Kind is "create" or "update" or "install" or "restore" or "rebind" && entry.Response is { Length: > 0 and <= 131072 } && entry.CompletedAt != default;
-
-    private sealed record Entry(string ActorReference, string KeyReference, string Kind, string RequestReference, string Response, DateTimeOffset CompletedAt);
-    private sealed record Ledger(Entry[] Entries);
 }

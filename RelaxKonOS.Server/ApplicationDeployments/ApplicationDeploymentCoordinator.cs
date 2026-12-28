@@ -33,7 +33,7 @@ internal sealed class ApplicationDeploymentCoordinator(
     /// Queues one operation, or returns the operation already bound to this idempotency key. The same
     /// key with a different request conflicts instead of silently reusing an unrelated result.
     /// </summary>
-    public DeploymentOperationDto Start(DeploymentRequest request, string actor, string key)
+    public DeploymentOperationDto Start(DeploymentRequest request, string actor, string key, bool awaitInstallReceipt = false)
     {
         ValidateKey(key);
 
@@ -67,7 +67,7 @@ internal sealed class ApplicationDeploymentCoordinator(
                         || request.Kind == DeploymentOperationKind.Delete && application.CatalogTemplateId is not null;
                     var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping);
                     TaskCompletionSource? receipt = null;
-                    if (request.ManagedComposeInstall)
+                    if (request.ManagedComposeInstall || awaitInstallReceipt)
                     {
                         receipt = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                         _pendingInstallReceipts[entry.Operation.OperationId] = receipt;
@@ -80,6 +80,11 @@ internal sealed class ApplicationDeploymentCoordinator(
             });
         }
     }
+
+    internal DeploymentOperationDto FindCatalogInstall(DeploymentRequest request, string actor, string key) =>
+        operations.FindIdempotent(request.ApplicationId, DeploymentOperationKind.Deploy, actor, key,
+            ApplicationDeploymentService.Fingerprint(request))?.Operation
+        ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
 
     internal void ReleaseCatalogInstall(Guid operationId) =>
         _pendingInstallReceipts.GetValueOrDefault(operationId)?.TrySetResult();

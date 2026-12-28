@@ -14,7 +14,8 @@ internal sealed class ApplicationDeploymentCatalogStore
     private readonly object _gate = new();
     private readonly string _path;
     private readonly int _maximumRevisions;
-    private Ledger _ledger = new([], []);
+    private const int MaximumReceipts = 500;
+    private Ledger _ledger = new([], [], []);
     private bool _unavailable;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -31,6 +32,9 @@ internal sealed class ApplicationDeploymentCatalogStore
             if (!File.Exists(_path)) return;
             _ledger = JsonSerializer.Deserialize<Ledger>(File.ReadAllText(_path), Json) ?? throw new JsonException();
             if (_ledger.Applications is null || _ledger.Revisions is null
+                || _ledger.Receipts is null || _ledger.Receipts.Length > MaximumReceipts
+                || _ledger.Receipts.Any(r => r is null || !r.Valid())
+                || _ledger.Receipts.Select(r => r.Write.KeyReference).Distinct(StringComparer.Ordinal).Count() != _ledger.Receipts.Length
                 || _ledger.Applications.Select(x => x.Id).Distinct().Count() != _ledger.Applications.Length
                 || _ledger.Applications.Select(x => x.Name).Distinct(StringComparer.Ordinal).Count() != _ledger.Applications.Length
                 || _ledger.Applications.Any(x => !Valid(x))
@@ -82,7 +86,7 @@ internal sealed class ApplicationDeploymentCatalogStore
         && (existing.HostPort == restored.HostPort || existing.SiteId == restored.SiteId &&
             (existing.SiteInstanceId is null || existing.SiteInstanceId == restored.SiteInstanceId));
 
-    internal void RestoreDescriptor(ApplicationRecord application, RevisionRecord[] revisions)
+    internal void RestoreDescriptor(ApplicationRecord application, RevisionRecord[] revisions, DefinitionWrite write)
     {
         lock (_gate)
         {
@@ -98,11 +102,12 @@ internal sealed class ApplicationDeploymentCatalogStore
                 || revisions.Select(r => r.Id).Distinct().Count() != revisions.Length
                 || !revisions.Any(r => r.Id == application.CurrentRevisionId))
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest);
-            Commit(new Ledger([.. _ledger.Applications, application], [.. _ledger.Revisions, .. revisions]));
+            CommitDefinition(_ledger with { Applications = [.. _ledger.Applications, application],
+                Revisions = [.. _ledger.Revisions, .. revisions] }, application, write);
         }
     }
 
-    public ApplicationRecord Create(ApplicationRecord application)
+    public ApplicationRecord Create(ApplicationRecord application, DefinitionWrite? write = null)
     {
         lock (_gate)
         {
@@ -110,7 +115,7 @@ internal sealed class ApplicationDeploymentCatalogStore
             if (_ledger.Applications.Any(x => string.Equals(x.Name, application.Name, StringComparison.Ordinal)))
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.NameConflict);
             if (!Valid(application)) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 400);
-            Commit(new Ledger([.. _ledger.Applications, application], _ledger.Revisions));
+            CommitDefinition(_ledger with { Applications = [.. _ledger.Applications, application] }, application, write);
             return application;
         }
     }
@@ -127,7 +132,7 @@ internal sealed class ApplicationDeploymentCatalogStore
         }
     }
 
-    public ApplicationRecord Update(Guid applicationId, Func<ApplicationRecord, ApplicationRecord> update)
+    public ApplicationRecord Update(Guid applicationId, Func<ApplicationRecord, ApplicationRecord> update, DefinitionWrite? write = null)
     {
         lock (_gate)
         {
@@ -136,10 +141,11 @@ internal sealed class ApplicationDeploymentCatalogStore
                 ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ApplicationNotFound, 404);
             var after = update(before);
             if (!Valid(after)) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 500);
-            if (before == after) return before;
+            if (before == after && write is null) return before;
             if (_ledger.Applications.Any(x => x.Id != applicationId && string.Equals(x.Name, after.Name, StringComparison.Ordinal)))
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.NameConflict);
-            Commit(new Ledger([.. _ledger.Applications.Select(x => x.Id == applicationId ? after : x)], _ledger.Revisions));
+            CommitDefinition(_ledger with { Applications = [.. _ledger.Applications.Select(x => x.Id == applicationId ? after : x)] },
+                after, write);
             return after;
         }
     }
@@ -151,8 +157,8 @@ internal sealed class ApplicationDeploymentCatalogStore
             EnsureAvailable();
             var application = _ledger.Applications.FirstOrDefault(x => x.Id == applicationId)
                 ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ApplicationNotFound, 404);
-            Commit(new Ledger([.. _ledger.Applications.Where(x => x.Id != applicationId)],
-                [.. _ledger.Revisions.Where(x => x.ApplicationId != applicationId)]));
+            Commit(_ledger with { Applications = [.. _ledger.Applications.Where(x => x.Id != applicationId)],
+                Revisions = [.. _ledger.Revisions.Where(x => x.ApplicationId != applicationId)] });
             return application;
         }
     }
@@ -186,7 +192,7 @@ internal sealed class ApplicationDeploymentCatalogStore
                 .ToArray();
             evictedRevisionId = evicted.FirstOrDefault()?.Id;
             var retained = revisions.Where(x => evicted.All(y => y.Id != x.Id)).ToArray();
-            Commit(new Ledger(_ledger.Applications, retained));
+            Commit(_ledger with { Revisions = retained });
             return published;
         }
     }
@@ -242,6 +248,64 @@ internal sealed class ApplicationDeploymentCatalogStore
             Domain = domain,
             UpdatedAt = DateTimeOffset.UtcNow,
         });
+
+    internal DefinitionReceipt? FindReceipt(DefinitionWrite write)
+    {
+        lock (_gate)
+        {
+            EnsureAvailable();
+            var receipt = _ledger.Receipts.FirstOrDefault(r => r.Write.KeyReference == write.KeyReference);
+            if (receipt is not null && receipt.Write != write)
+                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.IdempotencyConflict);
+            return receipt;
+        }
+    }
+
+    internal int[] ReceiptVersions(Guid applicationId, string name)
+    {
+        lock (_gate)
+        {
+            EnsureAvailable();
+            return [.. _ledger.Receipts.Where(r => r.Application.Id == applicationId && r.Write.Kind is "create" or "update")
+                .SelectMany(r => r.Application.Configuration).Where(e => e.IsSecret && e.Name == name)
+                .Select(e => e.SecretVersion!.Value)];
+        }
+    }
+
+    private void CommitDefinition(Ledger next, ApplicationRecord application, DefinitionWrite? write)
+    {
+        if (write is not null)
+        {
+            if (FindReceipt(write) is not null)
+                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.IdempotencyConflict);
+            var revision = next.Revisions.FirstOrDefault(r => r.Id == application.CurrentRevisionId);
+            var snapshot = ApplicationDeploymentMapper.Describe(application, revision, null, false, false, secrets: null);
+            var receipt = new DefinitionReceipt(write, snapshot, null);
+            if (!receipt.Valid()) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 400);
+            next = next with { Receipts = [receipt, .. next.Receipts.Take(MaximumReceipts - 1)] };
+        }
+        Commit(next);
+    }
+
+    internal void CompleteReceipt(DefinitionWrite write, ApplicationDto observed, DeploymentOperationDto? operation)
+    {
+        lock (_gate)
+        {
+            var prior = FindReceipt(write);
+            if (prior is null || prior.Application.Id != observed.Id || prior.Application.UpdatedAt != observed.UpdatedAt)
+                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.StoreUnavailable, 503);
+            // Never replace the definition or its version references with a subsequent catalog read.
+            var refined = prior with
+            {
+                Application = prior.Application with { ActualState = observed.ActualState, DriftProblemCode = observed.DriftProblemCode },
+                Installation = operation
+            };
+            if (refined == prior) return;
+            if (!refined.Valid() || prior.Installation is not null)
+                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.StoreUnavailable, 503);
+            Commit(_ledger with { Receipts = [.. _ledger.Receipts.Select(r => r == prior ? refined : r)] });
+        }
+    }
 
     private void Commit(Ledger next)
     {
@@ -330,5 +394,5 @@ internal sealed class ApplicationDeploymentCatalogStore
         || (id is { Length: >= 1 and <= 64 } && id.All(character => char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character) || character == '-')
             && version is { Length: >= 1 and <= 32 } && version.All(character => char.IsAsciiLetterOrDigit(character) || character is '.' or '-'));
 
-    private sealed record Ledger(ApplicationRecord[] Applications, RevisionRecord[] Revisions);
+    private sealed record Ledger(ApplicationRecord[] Applications, RevisionRecord[] Revisions, [property: JsonRequired] DefinitionReceipt[] Receipts);
 }

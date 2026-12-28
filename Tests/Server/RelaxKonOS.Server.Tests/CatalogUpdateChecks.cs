@@ -151,6 +151,7 @@ internal static class CatalogUpdateChecks
         builder.Services.AddSingleton<IServerModeResolver, ProgressTestMode>();
         builder.Services.AddSingleton(options); builder.Services.AddSingleton(manager); builder.Services.AddSingleton(coordinator);
         builder.Services.AddSingleton(dispatch);
+        builder.Services.AddSingleton(catalog);
         builder.Services.AddSingleton<ApplicationDeploymentDefinitionMutationStore>(); builder.Services.AddSingleton<ApplicationDeploymentStagingStore>();
         builder.Services.AddSingleton<IFileService>(_ => throw new NotSupportedException());
         var composeLeases = new TestResidentBackgroundLeases();
@@ -294,7 +295,7 @@ internal static class CatalogUpdateChecks
         Expect(() => coordinator.Start(reinstall, "catalog-test", "new-reinstall"), ApplicationDeploymentProblemCodes.ResourceConflict);
 
         await VerifyManagedInstallAsync(http, coordinator, install, dispatch, options, compose, controlled, clients, catalog, operations, secrets,
-            Path.Combine(root, options.RootDirectory, "definition-mutations.json"));
+            Path.Combine(root, options.RootDirectory, "catalog.json"));
         await coordinator.StopAsync(default); await host.StopAsync(); await docker.StopAsync(default);
         Console.WriteLine("Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.");
     }
@@ -345,7 +346,10 @@ internal static class CatalogUpdateChecks
         var receiptPrecededDispatch = false;
         compose.OnManagedDeploy = (plan, environment) =>
         {
-            receiptPrecededDispatch = File.ReadAllText(installReceipts).Contains("managed-web-db", StringComparison.Ordinal);
+            using var state = JsonDocument.Parse(File.ReadAllBytes(installReceipts));
+            receiptPrecededDispatch = state.RootElement.GetProperty("receipts").EnumerateArray().Any(row =>
+                row.GetProperty("application").GetProperty("id").GetGuid() == plan.InstanceId
+                && row.GetProperty("installation").GetProperty("applicationId").GetGuid() == plan.InstanceId);
             Dictionary<string, string> Labels(string kind, string value) => new()
             {
                 [ApplicationDeploymentValidation.ManagedLabel] = "true",
@@ -396,6 +400,37 @@ internal static class CatalogUpdateChecks
             && sameSecret && receiptPrecededDispatch && application.Configuration is [{ IsSecret: true, SecretVersion: 1, Value: null }]
             && clients.LastClientName == ApplicationDeploymentRuntime.HealthClientName && accepted.Application.Configuration.All(field => field.Value is null),
             $"Activation must bind both verified images and the healthy Web service while retaining one protected secret. State={original.Operation.State}, recovery={original.Operation.RecoveryProblemCode}.");
+
+        // Reopen a copy at the boundary between the operation write and the final installation receipt.
+        var state = JsonNode.Parse(File.ReadAllBytes(installReceipts))!;
+        var saved = state["receipts"]!.AsArray().Single(r => r!["application"]!["id"]!.GetValue<Guid>() == application.Id)!;
+        saved["installation"] = null;
+        var copy = Path.Combine(Path.GetDirectoryName(installReceipts)!, "interrupted-copy");
+        var copyPath = Path.Combine(copy, options.RootDirectory, "catalog.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(copyPath)!);
+        File.WriteAllText(copyPath, state.ToJsonString());
+        var copiedCatalog = new ApplicationDeploymentCatalogStore(new TestHostEnvironment(copy), options);
+        var pending = new ApplicationDeploymentDefinitionMutationStore(copiedCatalog);
+        const string installKey = "managed-compose-install";
+        var requestReference = ApplicationDeploymentValidation.Reference(JsonSerializer.Serialize(request, RelaxKonOsJsonOptions.Default));
+        Task<CatalogApplicationInstallDto> ReplayInstall(Func<ApplicationDto, DeploymentOperationDto> resolve) =>
+            pending.InstallAsync("progress-test", installKey, requestReference, () => Task.CompletedTask,
+                _ => throw new InvalidOperationException("Replayed template install must not run."), resolve, default);
+        DeploymentOperationDto Resolve(ApplicationDto savedApp, string key) =>
+            coordinator.FindCatalogInstall(new(savedApp.Id, DeploymentOperationKind.Deploy, release.Bind(request, true).Source,
+                ExpectedUpdatedAt: savedApp.UpdatedAt, ManagedComposeInstall: true), "progress-test", key);
+        try
+        {
+            await ReplayInstall(savedApp => Resolve(savedApp, "missing-operation"));
+            throw new InvalidOperationException("An unverified operation must not be dispatched or accepted.");
+        }
+        catch (ApplicationDeploymentException error) when (error.ProblemCode == ApplicationDeploymentProblemCodes.ResourceConflict) { }
+        var recovered = await ReplayInstall(savedApp => Resolve(savedApp, installKey));
+        pending = new ApplicationDeploymentDefinitionMutationStore(new ApplicationDeploymentCatalogStore(new TestHostEnvironment(copy), options));
+        var replayed = await ReplayInstall(_ => throw new InvalidOperationException("Recovered receipt was not durable."));
+        Check(recovered.Operation.OperationId == original.Operation.OperationId && replayed.Operation.OperationId == original.Operation.OperationId
+            && compose.ManagedDeployCalls == 1, "Only the original operation may finish the receipt.");
+        Console.WriteLine("PASS incomplete install verifies existing operation, refuses missing operation and reopens without dispatch.");
 
         catalog.Update(application.Id, item => item with { CurrentRevisionId = null, ContainerName = null, ContainerId = null, DesiredState = ApplicationDesiredState.Stopped });
         var originalChild = dispatch.ObserveOriginal(original.Operation.OperationId)!;

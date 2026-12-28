@@ -180,10 +180,57 @@ def interrupt_inspection(handoff, request, disconnect=None):
         os.close(handle)
 
 
+def crash_after_commit(api, restart, data, path, payload, method, key, kind, name, version=None):
+    """Kill the isolated Core during its post-commit Docker observation, before any response."""
+    catalog = data/'application-deployments/catalog.json'
+    count = len(json.loads(catalog.read_bytes())['receipts'])
+
+    def send():
+        try:
+            api(path, payload, method=method, key=key, expected=201 if kind == 'restore' else 200)
+        except (http.client.RemoteDisconnected, ConnectionResetError):
+            return
+        raise AssertionError('mutation returned before the interruption')
+
+    def stop(pending):
+        assert not pending.done()
+        state = json.loads(catalog.read_bytes())
+        assert len(state['receipts']) == count+1
+        row = state['receipts'][0]
+        assert row['write']['kind'] == kind
+        saved = row['application']
+        assert saved['name'] == name and saved['actualState'].lower() == 'unknown'
+        record, = [app for app in state['applications'] if app['id'] == saved['id']]
+        assert record['name'] == name and record['updatedAt'] == saved['updatedAt']
+        if version:
+            assert saved['configuration'][0]['secretVersion'] == version
+            assert saved['configuration'][0].get('value') is None
+            assert payload['configuration'][0]['value'].encode() not in catalog.read_bytes()
+        restart(stop_only=True)
+        pending.result(timeout=5)
+        assert json.loads(catalog.read_bytes()) == state
+
+    interrupt_inspection(None, send, stop)
+    original = json.loads(catalog.read_bytes())['receipts'][0]['application']
+    restart()
+    replay = api(path, payload, method=method, key=key, expected=201 if kind == 'restore' else 200)
+    assert replay['id'] == original['id'] and replay['updatedAt'] == original['updatedAt']
+    assert replay['actualState'].lower() == 'unknown'
+    if version:
+        entry, = replay['configuration']
+        assert entry['secretVersion'] == version and entry['value'] == payload['configuration'][0]['value']
+    state = json.loads(catalog.read_bytes())
+    assert len(state['receipts']) == count+1 and state['receipts'][0]['application'] == original
+    assert [a['id'] for a in state['applications'] if a['name'] == name] == [replay['id']]
+    print('PASS killed Core before Docker observation completed, one atomic receipt, exact replay', kind,
+          replay['id'], version, flush=True)
+    return replay
+
+
 def disconnect_checks(api, restart, data):
     """Drop the HTTP connection with the catalog committed and Docker still waiting."""
     prefix = 'application-deployments/applications'
-    receipts = data/'application-deployments/definition-mutations.json'
+    receipts = data/'application-deployments/catalog.json'
     protected = Path('/opt/retained-deployment-secrets/secrets.json')
     values = [secrets.token_hex(28) for _ in range(2)]
 
@@ -201,25 +248,25 @@ def disconnect_checks(api, restart, data):
     def lose(path, payload, method, kind, version):
         key = uuid.uuid4().hex
         drop = Event()
-        count = len(json.loads(receipts.read_bytes())['entries'])
+        count = len(json.loads(receipts.read_bytes())['receipts'])
 
         def close(pending):
             drop.set()
             pending.result(timeout=3)
             until = time.monotonic()+8
-            while len(json.loads(receipts.read_bytes())['entries']) == count:
+            while len(json.loads(receipts.read_bytes())['receipts']) == count:
                 assert time.monotonic() < until, 'missing receipt after client disconnect'
                 time.sleep(.05)
-            rows = json.loads(receipts.read_bytes())['entries']
-            assert len(rows) == count+1 and rows[0]['kind'] == kind
-            body = json.loads(rows[0]['response'])
+            rows = json.loads(receipts.read_bytes())['receipts']
+            assert len(rows) == count+1 and rows[0]['write']['kind'] == kind
+            body = rows[0]['application']
             assert body['name'] == payload['name'] and body['actualState'].lower() == 'unknown'
             assert body['configuration'][0].get('value') is None
             assert body['configuration'][0]['secretVersion'] == version
             assert all(v.encode() not in receipts.read_bytes()+protected.read_bytes() for v in values)
 
         interrupt_inspection(None, lambda: api(path, payload, method=method, key=key, disconnect_when=drop), close)
-        receipt = json.loads(json.loads(receipts.read_bytes())['entries'][0]['response'])
+        receipt = json.loads(receipts.read_bytes())['receipts'][0]['application']
         restart()
         replay = api(path, payload, method=method, key=key)
         assert replay['id'] == receipt['id'] and replay['updatedAt'] == receipt['updatedAt']
@@ -227,7 +274,7 @@ def disconnect_checks(api, restart, data):
         assert saved['secretVersion'] == version and saved['value'] == values[version-1]
         view, = [item for item in api(prefix) if item['name'] == payload['name']]
         assert view['id'] == replay['id'] and view['configuration'] == replay['configuration']
-        assert len(json.loads(receipts.read_bytes())['entries']) == count+1
+        assert len(json.loads(receipts.read_bytes())['receipts']) == count+1
         print('PASS disconnect, durable masked receipt, Core restart and exact replay', kind, replay['id'], version, flush=True)
         return replay
 
@@ -237,8 +284,16 @@ def disconnect_checks(api, restart, data):
     saved = lose(prefix+'/'+app['id'], update, 'PUT', 'update', 2)
     assert saved['id'] == app['id'] and saved['updatedAt'] != app['updatedAt']
 
+    draft = dict(create, name='probe-crash', configuration=config(1))
+    initial = crash_after_commit(api, restart, data, prefix, draft, 'POST', uuid.uuid4().hex,
+                                 'create', draft['name'], 1)
+    change = dict(update, name='probe-crash-saved', expectedUpdatedAt=initial['updatedAt'])
+    latest = crash_after_commit(api, restart, data, prefix+'/'+initial['id'], change, 'PUT', uuid.uuid4().hex,
+                                'update', change['name'], 2)
+    assert latest['id'] == initial['id'] and latest['updatedAt'] != initial['updatedAt']
 
-def definition_checks(api, handoff):
+
+def definition_checks(api, handoff, restart, data):
     prefix = 'application-deployments/applications'
     key = uuid.uuid4().hex
     create = dict(name='probe-committed', sourceKind='image', workloadKind='worker', readinessLevel='process')
@@ -261,7 +316,8 @@ def definition_checks(api, handoff):
     first, second = ['backup-recovery/backups/'+bid+'/restore-definition' for bid in ids]
     restore = dict(newApplicationName='probe-restored', confirmed=True)
     replay = uuid.uuid4().hex
-    restored = api(first, restore, expected=201, key=replay)
+    restored = crash_after_commit(api, restart, data, first, restore, 'POST', replay, 'restore',
+                                  restore['newApplicationName'])
     api(second, restore, expected=409, key=replay)
     api(first, dict(restore, newApplicationName='different'), expected=409, key=replay)
     assert api(first, restore, expected=201, key=replay)['id'] == restored['id']
@@ -386,7 +442,7 @@ def verify(api, docker, restart, data, repository, calls, env, handoff):
     assert snapshot() == files
     interrupt_inspection(handoff, lambda: api(route, req, expected=403, key=replay))
     api(path, expected=404)
-    assert not (data/'application-deployments/definition-mutations.json').exists()
+    assert not (data/'application-deployments/catalog.json').exists()
     assert observed() == original and snapshot() == files
     print('PASS transfer during restore denied, no application or receipt, live routes and both mounts retained', flush=True)
     restored = api(route, req, expected=201, key=replay)
@@ -408,7 +464,7 @@ def verify(api, docker, restart, data, repository, calls, env, handoff):
 
     handoff(check_session)
     print('PASS both sessions read original site and only new controller can export and replay', flush=True)
-    definition_checks(api, handoff)
+    definition_checks(api, handoff, restart, data)
     disconnect_checks(api, restart, data)
     assert observed() == original and snapshot() == files
     print('PASS exact route, original worker and backend, prior traffic, same-key replay and no registry calls added',

@@ -43,7 +43,7 @@ public static class BackupRecoveryEndpoints
                 }));
                 Task RequireControl() => ApplicationDeploymentEndpoints.RequireControlAsync(http);
                 var restored = await mutations.ExecuteAsync(actor, http.Request.Headers["Idempotency-Key"].ToString(),
-                    "rebind", fingerprint, RequireControl, () => recovery.RestoreAsync(applicationId, request.Data, actor, scope, RequireControl, ct), ct);
+                    "rebind", fingerprint, RequireControl, write => recovery.RestoreAsync(applicationId, request.Data, actor, scope, RequireControl, write, ct), ct);
                 await RequireControl();
                 return Results.Created(ApplicationDeploymentApiRoutes.Application(restored.Id), restored);
             })).RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy)
@@ -94,7 +94,7 @@ public static class BackupRecoveryEndpoints
                 Task RequireControl() => ApplicationDeploymentEndpoints.RequireControlAsync(http);
                 var restored = await mutations.ExecuteAsync(actor, http.Request.Headers["Idempotency-Key"].ToString(), "restore",
                     ApplicationDeploymentValidation.Reference(JsonSerializer.Serialize(new { backupId, request })),
-                    RequireControl, () => backups.RestoreDefinitionAsync(backupId, request, actor, RequireControl, ct), ct);
+                    RequireControl, write => backups.RestoreDefinitionAsync(backupId, request, actor, RequireControl, write, ct), ct);
                 await RequireControl();
                 return Results.Created(ApplicationDeploymentApiRoutes.Application(restored.Id), restored);
             }))

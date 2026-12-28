@@ -563,10 +563,14 @@ def image_pull(deployment=None):
         if deployment:
             missing_layer = False
 
-            def restart(offline=None):
+            def restart(offline=None, *, stop_only=False):
                 global core
-                core.kill()
-                core.wait(timeout=10)
+                if core.poll() is None:
+                    core.kill()
+                    core.wait(timeout=10)
+                if stop_only:
+                    assert core.returncode == -9
+                    return
                 if offline:
                     offline()
                 core = launch()

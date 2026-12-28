@@ -35,7 +35,7 @@ internal sealed class DeploymentCatalogRecovery(ApplicationDeploymentCatalogStor
     }
 
     public async Task<ApplicationDto> RestoreAsync(Guid id, byte[] data, string actor, BusinessRecovery scope,
-        Func<Task> requireControl, CancellationToken ct)
+        Func<Task> requireControl, DefinitionWrite write, CancellationToken ct)
     {
         StateRestoreResult<Descriptor> result;
         try
@@ -59,7 +59,7 @@ internal sealed class DeploymentCatalogRecovery(ApplicationDeploymentCatalogStor
             if (stamp != descriptor.VolumeReference)
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
             await requireControl();
-            catalog.RestoreDescriptor(app, descriptor.Revisions);
+            catalog.RestoreDescriptor(app, descriptor.Revisions, write);
         }, ct);
         return ApplicationDeploymentMapper.Describe(app, current, container, true, true, secrets: null);
     }

@@ -73,8 +73,8 @@ public static class ApplicationDeploymentEndpoints
                     CatalogApplicationInstallDto installed;
                     try
                     {
-                        installed = await mutations.ExecuteAsync(actor, Key(http), "install", RequestReference(request),
-                            () => RequireControlAsync(http), async () =>
+                        installed = await mutations.InstallAsync(actor, Key(http), RequestReference(request),
+                            () => RequireControlAsync(http), async write =>
                         {
                             var template = ApplicationCatalog.Require(request.TemplateId, request.TemplateVersion);
                             var bound = template.Bind(request, options.EnableManagedComposePreview && dispatch.Available);
@@ -85,11 +85,19 @@ public static class ApplicationDeploymentEndpoints
                                 await dispatch.PreflightAsync(template.CompileTopology(Guid.NewGuid(), request.HostPort, fields), ct);
                             }
                             await RequireControlAsync(http);
-                            var application = await manager.CreateAsync(bound.Definition, actor, ct, template);
+                            var application = await manager.CreateAsync(bound.Definition, actor, ct, template, write);
                             var operation = coordinator.Start(new DeploymentRequest(application.Id, DeploymentOperationKind.Deploy,
-                                bound.Source, ExpectedUpdatedAt: application.UpdatedAt, ManagedComposeInstall: template.IsMultiService), actor, Key(http));
-                            if (template.IsMultiService) waitingForReceipt = operation.OperationId;
+                                bound.Source, ExpectedUpdatedAt: application.UpdatedAt, ManagedComposeInstall: template.IsMultiService), actor, Key(http), awaitInstallReceipt: true);
+                            waitingForReceipt = operation.OperationId;
                             return new CatalogApplicationInstallDto(application, operation, template.Id, template.Version);
+                        }, application =>
+                        {
+                            // A crash may have left the definition and operation in separate commits.
+                            // Only an exact, existing deployment may complete the install receipt.
+                            var template = ApplicationCatalog.Require(request.TemplateId, request.TemplateVersion);
+                            var bound = template.Bind(request, options.EnableManagedComposePreview && dispatch.Available);
+                            return coordinator.FindCatalogInstall(new DeploymentRequest(application.Id, DeploymentOperationKind.Deploy,
+                                bound.Source, ExpectedUpdatedAt: application.UpdatedAt, ManagedComposeInstall: template.IsMultiService), actor, Key(http));
                         }, ct);
                     }
                     catch
@@ -123,7 +131,7 @@ public static class ApplicationDeploymentEndpoints
                 HandleAsync(async () =>
                 {
                     var receipt = await mutations.ExecuteAsync(Actor(http.User), Key(http), "create", RequestReference(request),
-                        () => RequireControlAsync(http), () => manager.CreateAsync(request, Actor(http.User), ct), ct);
+                        () => RequireControlAsync(http), write => manager.CreateAsync(request, Actor(http.User), ct, write: write), ct);
                     await RequireControlAsync(http);
                     return Results.Ok(manager.ReadReceipt(receipt));
                 }))
@@ -149,7 +157,7 @@ public static class ApplicationDeploymentEndpoints
                 {
                     var receipt = await mutations.ExecuteAsync(Actor(http.User), Key(http), "update",
                         RequestReference(new { applicationId, request }), () => RequireControlAsync(http),
-                        () => manager.UpdateAsync(applicationId, request, ct), ct);
+                        write => manager.UpdateAsync(applicationId, request, ct, write), ct);
                     await RequireControlAsync(http);
                     return Results.Ok(manager.ReadReceipt(receipt));
                 }))

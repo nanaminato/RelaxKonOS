@@ -55,6 +55,7 @@ internal static class ApplicationDeploymentProgressVerification
         builder.Services.AddSingleton<ApplicationDeploymentManager>();
         builder.Services.AddSingleton<ApplicationManagedComposeDispatch>();
         builder.Services.AddSingleton<ApplicationDeploymentCoordinator>();
+        builder.Services.AddSingleton<ApplicationDeploymentCatalogStore>();
         builder.Services.AddSingleton<ApplicationDeploymentDefinitionMutationStore>();
         // The production file-reference route reads a user-selected source through IFileService and
         // stages a copy, so this host must register that boundary. The stand-in exposes exactly one
