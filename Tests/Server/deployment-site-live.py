@@ -1,5 +1,8 @@
 """Exercise a deployed HTTP application and a retained, integrated system Nginx in private nspawn."""
 import base64
+from concurrent.futures import ThreadPoolExecutor
+import secrets
+import signal
 import hashlib
 import http.client
 import io
@@ -65,6 +68,13 @@ def worker_layer():
 def configure(env):
     assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
     env['Modules__WebServer__Enabled'] = 'true'
+    profile = Path('/opt/deployment-profile')
+    retained = Path('/opt/retained-deployment-secrets')
+    for directory in (profile, retained):
+        directory.mkdir(mode=0o700)
+        os.chown(directory, 1101, 1101)
+    env.update(HOME=str(profile), ApplicationDeployments__SecretDirectory=str(retained),
+               BackupRecovery__KeyEncryptionKeyBase64=base64.b64encode(secrets.token_bytes(32)).decode())
     sites.mkdir(parents=True)
     Path('/var/lib/nginx').mkdir()
     Path('/var/log/nginx').mkdir()
@@ -122,13 +132,91 @@ def probe(path, body):
         connection.close()
 
 
+def interrupt_inspection(handoff, request):
+    """Wait for a real Server Docker read, then transfer control before unblocking it."""
+    assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
+    pid = int(subprocess.check_output(['systemctl', 'show', '-p', 'MainPID', '--value', 'docker.service'], timeout=5))
+    assert pid > 1
+    handle = os.pidfd_open(pid)
+    try:
+        daemon = Path('/proc')/str(pid)
+        assert (daemon/'exe').resolve() == Path('/usr/bin/dockerd')
+        assert b'--data-root=/var/lib/rk-docker' in (daemon/'cmdline').read_bytes().split(b'\0')
+
+        def observations():
+            found = set()
+            for proc in Path('/proc').glob('[0-9]*'):
+                try:
+                    if proc.stat().st_uid != 1101 or (proc/'comm').read_text().strip() != 'docker':
+                        continue
+                    args = (proc/'cmdline').read_bytes().split(b'\0')
+                    if b'ps' in args and b'--no-trunc' in args and b'-a' in args:
+                        found.add(proc.name)
+                except (FileNotFoundError, ProcessLookupError):
+                    continue
+            return found
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            signal.pidfd_send_signal(handle, signal.SIGSTOP)
+            try:
+                before = observations()
+                pending = pool.submit(request)
+                until = time.monotonic()+5
+                while not observations()-before:
+                    assert not pending.done() and time.monotonic() < until, 'missing in-flight Engine inspection'
+                    time.sleep(.01)
+                handoff(lambda _: None)
+                assert not pending.done()
+                probe('/', b'probe-live')
+                probe('/prior/', b'retained')
+            finally:
+                signal.pidfd_send_signal(handle, signal.SIGCONT)
+            pending.result(timeout=25)
+    finally:
+        os.close(handle)
+
+
+def definition_checks(api, handoff):
+    prefix = 'application-deployments/applications'
+    key = uuid.uuid4().hex
+    create = dict(name='probe-committed', sourceKind='image', workloadKind='worker', readinessLevel='process')
+    interrupt_inspection(handoff, lambda: api(prefix, create, expected=403, key=key))
+    committed, = (a for a in api(prefix) if a['name'] == create['name'])
+    assert api(prefix, create, key=key)['id'] == committed['id']
+    print('PASS committed create withheld during transfer, same-key replay', committed['id'], flush=True)
+
+    path = prefix+'/'+committed['id']
+    update = dict(name='probe-updated', workloadKind='worker', readinessLevel='process', expectedUpdatedAt=committed['updatedAt'])
+    change = uuid.uuid4().hex
+    saved = api(path, update, method='PUT', key=change)
+    api(path, dict(update, name='different'), expected=409, method='PUT', key=change)
+    api(prefix+'/'+str(uuid.uuid4()), update, expected=409, method='PUT', key=change)
+    assert api(path, update, method='PUT', key=change)['updatedAt'] == saved['updatedAt']
+
+    backup = 'backup-recovery/applications/'+committed['id']+'/definition-backups'
+    ids = [api(backup, expected=202, method='POST', key=uuid.uuid4().hex)['backupId'] for _ in range(2)]
+    assert ids[0] != ids[1]
+    first, second = ['backup-recovery/backups/'+bid+'/restore-definition' for bid in ids]
+    restore = dict(newApplicationName='probe-restored', confirmed=True)
+    replay = uuid.uuid4().hex
+    restored = api(first, restore, expected=201, key=replay)
+    api(second, restore, expected=409, key=replay)
+    api(first, dict(restore, newApplicationName='different'), expected=409, key=replay)
+    assert api(first, restore, expected=201, key=replay)['id'] == restored['id']
+    assert restored['desiredState'].lower() == 'stopped' and restored['id'] != committed['id']
+    assert not any(a['name'] == 'different' for a in api(prefix))
+    print('PASS different target and body denied for update and restore, exact replay, stopped copy', restored['id'], flush=True)
+
+
 def verify(api, docker, restart, data, repository, calls, env, handoff):
     assert data.resolve() == Path('/opt/server/data')
     assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
     probe('/prior/', b'retained')
     prefix = 'application-deployments/'
+    value = secrets.token_hex(32)
     app = api(prefix+'applications', dict(name='probe-site', sourceKind='image', hostPort=18081,
-              siteId='probe'), key=uuid.uuid4().hex)
+              siteId='probe', volumes=[dict(name='state', containerPath='/state', readOnly=False)],
+              configuration=[dict(name='RK_SITE', value=value, isSecret=True)]), key=uuid.uuid4().hex)
     aid = str(uuid.UUID(app['id']))
     path = prefix+'applications/'+aid
     backup = 'backup-recovery/applications/'+aid+'/'
@@ -159,10 +247,23 @@ def verify(api, docker, restart, data, repository, calls, env, handoff):
     assert current['domain'] == 'probe.test:18080' and current['siteId'] == 'probe'
     print('PASS deployed HTTP site', aid, cid, current['currentRevisionId'], flush=True)
 
+    original_mounts = json.loads(docker('inspect', '--type', 'container', cid))[0]['Mounts']
+    bind, = [m for m in original_mounts if m['Type'] == 'bind']
+    volume, = [m for m in original_mounts if m['Type'] == 'volume']
+    assert len(original_mounts) == 2 and not bind['RW'] and volume['RW']
+    assert Path(bind['Source']).resolve().is_relative_to('/opt/retained-deployment-secrets/mounts')
+    assert Path(volume['Source']).resolve().is_relative_to('/var/lib/rk-docker/volumes')
+    materialized = Path(bind['Source'])/'RK_SITE'
+    marker = Path(volume['Source'])/'marker'
+    marker.write_bytes(secrets.token_bytes(32))
+    proof = marker.stat().st_ino, marker.read_bytes(), materialized.stat().st_ino
+
     def observed():
         probe('/', b'probe-live')
         probe('/prior/', b'retained')
         item = json.loads(docker('inspect', '--type', 'container', cid))[0]
+        assert item['Mounts'] == original_mounts and materialized.read_text() == value
+        assert (marker.stat().st_ino, marker.read_bytes(), materialized.stat().st_ino) == proof
         assert item['State']['Running'] and item['RestartCount'] == 0
         master = int(Path('/run/nginx.pid').read_text())
         workers = Path(f'/proc/{master}/task/{master}/children').read_text().strip()
@@ -176,9 +277,11 @@ def verify(api, docker, restart, data, repository, calls, env, handoff):
     time.sleep(1)
     original = observed()
     files = snapshot()
+    interrupt_inspection(handoff, lambda: api(backup+'export-descriptor', method='POST', expected=403))
+    print('PASS transfer during export denied after real Engine inspection', flush=True)
     exported = api(backup+'export-descriptor', method='POST')['data']
     raw = base64.b64decode(exported, validate=True)
-    assert b'probe.test' not in raw and b'probe-site' not in raw
+    assert b'probe.test' not in raw and b'probe-site' not in raw and value.encode() not in raw
     print('PASS protected descriptor', hashlib.sha256(raw).hexdigest(), 'PIDs and requests', original, flush=True)
 
     def fresh():
@@ -219,7 +322,13 @@ def verify(api, docker, restart, data, repository, calls, env, handoff):
             os.utime(file, ns=(file.stat().st_atime_ns, files[file][1]))
         print('PASS drift refused with unchanged traffic', file.name, flush=True)
     assert snapshot() == files
+    interrupt_inspection(handoff, lambda: api(route, req, expected=403, key=replay))
+    api(path, expected=404)
+    assert not (data/'application-deployments/definition-mutations.json').exists()
+    assert observed() == original and snapshot() == files
+    print('PASS transfer during restore denied, no application or receipt, live routes and both mounts retained', flush=True)
     restored = api(route, req, expected=201, key=replay)
+    assert restored['configuration'][0].get('value') is None
     assert restored['id'] == aid and restored['containerId'] == cid and restored['domain'] == current['domain']
     api(route, req, expected=409, key=uuid.uuid4().hex)
     restart()
@@ -230,12 +339,14 @@ def verify(api, docker, restart, data, repository, calls, env, handoff):
 
     def check_session(control):
         record = api(path)['application']
+        assert record['configuration'][0].get('value') == (value if control else None)
         assert record['containerId'] == cid and record['domain'] == 'probe.test:18080'
         api(route, req, expected=201 if control else 403, key=replay)
         api(backup+'export-descriptor', expected=200 if control else 403, method='POST')
 
     handoff(check_session)
     print('PASS both sessions read original site and only new controller can export and replay', flush=True)
+    definition_checks(api, handoff)
     assert observed() == original and snapshot() == files
     print('PASS exact route, original worker and backend, prior traffic, same-key replay and no registry calls added',
           original, flush=True)

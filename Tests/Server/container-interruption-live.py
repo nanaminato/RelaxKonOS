@@ -572,7 +572,7 @@ def image_pull(deployment=None):
             def handoff(check):
                 global token
                 old = token
-                login_as("Deployment recovery second device")
+                login_as("Recovery "+uuid.uuid4().hex)
                 active = token
                 try:
                     token = old
