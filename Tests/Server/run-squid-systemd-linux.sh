@@ -168,7 +168,7 @@ mounts=()
 if [[ $fixture == ufw && $# -gt 5 ]]; then
     [[ $# == 6 && $4 == clients ]]
     case "$6" in
-        incoming|outgoing) printf '%s' "$6" >"$root/opt/ufw-defaults" ;;
+        incoming|outgoing|incoming-reject|outgoing-reject) printf '%s' "$6" >"$root/opt/ufw-defaults" ;;
         reject) touch "$root/opt/ufw-reject" ;;
         *) exit 64 ;;
     esac

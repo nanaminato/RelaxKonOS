@@ -32,7 +32,7 @@ with socket.socket(socket.AF_UNIX) as stream:
 def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=False, proxy=False, squid=False, subscription=False, docker=False, firewall=False, firewall_defaults=None, firewall_reject=False, smb=False, database=False, subscription_recovery=False, profile=False, smb_removal=False):
     if firewall_reject and (not firewall or firewall_defaults is not None):
         raise ValueError("UFW reject requires a single rule handoff")
-    if firewall_defaults is not None and (not firewall or firewall_defaults not in ('incoming', 'outgoing')):
+    if firewall_defaults is not None and (not firewall or firewall_defaults not in ('incoming', 'outgoing', 'incoming-reject', 'outgoing-reject')):
         raise ValueError("UFW defaults require a firewall scenario and direction")
     if smb_removal and not smb:
         raise ValueError("Samba removal requires the Samba scenario")

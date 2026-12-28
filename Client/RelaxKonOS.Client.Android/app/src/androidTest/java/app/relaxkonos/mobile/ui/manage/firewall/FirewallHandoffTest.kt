@@ -17,7 +17,9 @@ class FirewallHandoffTest {
         assumeTrue(args.containsKey("firewallHandoffPort"))
         val port = requireNotNull(args.getString("firewallHandoffPort")).toInt()
         require(port in 1024..65535)
-        val direction = args.getString("firewallDefaults")
+        val scenario = args.getString("firewallDefaults")
+        val direction = scenario?.removeSuffix("-reject")
+        val rejectDefault = scenario?.endsWith("-reject") == true
         val ruleAction = args.getString("firewallRuleAction") ?: "deny"
         require(ruleAction == "deny" || direction == null && ruleAction == "reject")
         require(direction == null || direction == "incoming" || direction == "outgoing")
@@ -46,8 +48,9 @@ class FirewallHandoffTest {
             check(initial.policy.isEnabled && initial.policy.backend == "ufw")
             if (direction != null) {
                 check(initial.revisionFor(kind) != null)
-                check(initial.policy.defaultIncomingPolicy == if (direction == "incoming") "allow" else "deny")
-                check(initial.policy.defaultOutgoingPolicy == if (direction == "outgoing") "deny" else "allow")
+                val expected = if (rejectDefault) "reject" else if (direction == "incoming") "allow" else "deny"
+                check(initial.policy.defaultIncomingPolicy == if (direction == "incoming") expected else "deny")
+                check(initial.policy.defaultOutgoingPolicy == if (direction == "outgoing") expected else "allow")
                 val restore = FirewallChange(kind, incoming = "deny", outgoing = "allow")
                 val outcome = firewall.change(owner, initial, restore) { _, _ -> error("Expected exact grant") }
                 check((outcome.result as? ApiResult.Success)?.value?.success == true) {

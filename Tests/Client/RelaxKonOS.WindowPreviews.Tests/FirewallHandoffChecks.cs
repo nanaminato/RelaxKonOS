@@ -48,14 +48,15 @@ internal static class FirewallHandoffChecks
         return 0;
     }
 
-    internal static async Task<int> DefaultsAsync(HttpClient http, AuthSession session, bool incoming, CancellationToken ct)
+    internal static async Task<int> DefaultsAsync(HttpClient http, AuthSession session, bool incoming, bool reject, CancellationToken ct)
     {
         var sdk = CreateSdk(http, session, ct);
         var initial = await sdk.ObservePolicyAsync(ct);
         var original = new FirewallPolicyProfile("ufw", true, "deny", "allow");
         if (!initial.CanReview || initial.Revision == null || initial.Profiles.Single() != original ||
             (await sdk.ObserveRulesAsync(ct)).RuleSetRevision != initial.Revision) return 140;
-        var desired = incoming ? original with { Incoming = "allow" } : original with { Outgoing = "deny" };
+        var desired = incoming ? original with { Incoming = reject ? "reject" : "allow" }
+            : original with { Outgoing = reject ? "reject" : "deny" };
         var change = new FirewallPolicyIntent(FirewallPolicyAction.SetDefaults, initial.Revision,
             Incoming: desired.Incoming, Outgoing: desired.Outgoing);
         var stale = await sdk.PreviewPolicyAsync(change, ct);

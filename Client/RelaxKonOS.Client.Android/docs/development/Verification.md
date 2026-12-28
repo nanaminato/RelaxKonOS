@@ -597,7 +597,7 @@ SFTP 系统返回须通过生产 `SshFilesBackHandler` 与 Activity 返回分发
 
 另在 `FirewallCancellationFlowTest` 运行 `editAndRemovalConfirmTheSelectedNativeRuleAndRetireAfterRefresh` 和 `rejectWithResponseReviewsTheResetAndRetiresStaleRemoval`。两者在 Compose 编辑器分别选择丢弃和主动拒绝，检查确认页保留原对象、操作是更新且动作分别为 `deny` 和 `reject`。取消编辑后启动移除确认，刷新替换对象再提交旧确认，写入次数应为零。这两项使用隔离网关。
 
-默认策略交接也使用 `FirewallHandoffTest`。在同一命令的私有目录之后追加 `incoming` 或 `outgoing`，每个方向启动全新的隔离环境。由 `drive_nginx_handoff.py` 传入 `firewall=True` 及相同的 `firewall_defaults` 方向。Android 登录接管后须读到桌面提交的默认动作，另一方向保持原值。读取桌面策略回执应返回 403。通过生产仓库和本次授权恢复入站拒绝、出站允许，回读本机回执和策略，核对规则及策略修订一致、未决记录为空。复用旧快照须在提权前返回 409 且无操作号。由独立对端及内核清单核实结果，确认桌面失去操作权限。此项验证专用模拟器上的数据访问与控制权交接，不涵盖实体手机或完整界面操作。
+默认策略交接也使用 `FirewallHandoffTest`。在同一命令的私有目录之后追加 `incoming`、`outgoing`、`incoming-reject` 或 `outgoing-reject`，每个场景启动全新的隔离环境。带 `-reject` 的场景要求接管时指定方向为主动拒绝。由 `drive_nginx_handoff.py` 传入 `firewall=True` 及相同的 `firewall_defaults` 方向。Android 登录接管后须读到桌面提交的默认动作，另一方向保持原值。读取桌面策略回执应返回 403。通过生产仓库和本次授权恢复入站拒绝、出站允许，回读本机回执和策略，核对规则及策略修订一致、未决记录为空。复用旧快照须在提权前返回 409 且无操作号。由独立对端及内核清单核实结果，确认桌面失去操作权限。此项验证专用模拟器上的数据访问与控制权交接，不涵盖实体手机或完整界面操作。
 
 防火墙页面只通过 policy 和 rules 获取状态。核对 UFW 停用、不可用、Windows 分配置状态和混合默认值。两次观察的修订不一致或授权已变时禁止提交，混合默认值必须明确选择，预览阻断时不申请提权，不发写入。
 

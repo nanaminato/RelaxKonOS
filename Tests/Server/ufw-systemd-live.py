@@ -364,19 +364,31 @@ print(client.getresponse().status)
         firewall(*management)
         change_defaults('incoming', 'allow', 'deny', 'allow')
         assert baseline == policy_snapshot()
-        def defaults_handoff(direction):
+        def defaults_handoff(scenario):
             import runpy
+            direction = scenario.removesuffix('-reject')
             assert direction in ('incoming', 'outgoing')
             incoming = direction == 'incoming'
             port = 18185 if incoming else 18186
-            original, changed = ('deny', 'allow') if incoming else ('allow', 'deny')
+            original, other_action = ('deny', 'allow') if incoming else ('allow', 'deny')
+            changed = other_action
+            expected_policy = allowed_policy if incoming else restricted
+            if scenario.endswith('-reject'):
+                # Record the package's own UFW output as an independent oracle.
+                changed = 'reject'
+                firewall('default', changed, direction)
+                firewall('reload')
+                expected_policy = policy_snapshot()
+                firewall('default', original, direction)
+                firewall('reload')
+                assert baseline == policy_snapshot()
             with contextlib.ExitStack() as guards:
-                guards.enter_context(approval(port, original, changed, direction, changed))
+                guards.enter_context(approval(port, original, changed, direction, other_action))
 
                 def verified(stage):
                     expected = changed if stage == 'desktop' else original
                     if stage == 'desktop':
-                        assert policy_snapshot() == (allowed_policy if incoming else restricted)
+                        assert policy_snapshot() == expected_policy
                     else:
                         assert policy_snapshot() == baseline
                     if incoming:
@@ -387,6 +399,8 @@ try:
         print('allow')
 except TimeoutError:
     print('deny')
+except ConnectionRefusedError:
+    print('reject')
 """).strip()
                     else:
                         try:
@@ -394,12 +408,14 @@ except TimeoutError:
                                 observed = 'allow'
                         except TimeoutError:
                             observed = 'deny'
+                        except ConnectionRefusedError:
+                            observed = 'reject'
                     assert observed == expected
                     assert probe() == '101'
                     check_core()
                     guards.close()
                     if stage == 'desktop':
-                        guards.enter_context(approval(port, changed, original, direction, changed))
+                        guards.enter_context(approval(port, changed, original, direction, other_action))
                     check(f'UFW {direction} {stage} native files, both filter tables, TCP {observed}, controls 101')
 
                 runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients'](password, verified, by_stage=True)
@@ -418,33 +434,34 @@ with socket.create_server(('192.0.2.2', 18186)) as s:
             firewall('reload')
             assert restricted == policy_snapshot()
             change_defaults('outgoing', 'deny', 'allow', 'deny')
-            # Exercise both DROP-backed actions and each direction while
-            # the other direction also uses the reject chain.
-            change_defaults('incoming', 'deny', 'reject', 'allow')
-            change_defaults('outgoing', 'allow', 'reject', 'reject')
-            rejecting = policy_snapshot()
-            for ruleset, prefix, protocol in [(rejecting[2], 'ufw', 'icmp'), (rejecting[3], 'ufw6', 'icmp6')]:
-                for chain in ('input', 'output'):
-                    assert f'-P {chain.upper()} DROP\n' in ruleset
-                    for stage in ('reject', 'skip-to-policy'):
-                        assert f'-A {prefix}-{stage}-{chain} -j REJECT --reject-with {protocol}-port-unreachable\n' in ruleset
-            firewall('reload')
-            assert rejecting == policy_snapshot()
-            # A matching earlier reject returns the same socket error. The
-            # default chain counter must prove the reviewed path was hit.
-            shadow = ('reject', 'from', '192.0.2.2', 'to', 'any', 'port', '18185', 'proto', 'tcp')
-            firewall(*shadow)
-            try:
-                with approval(18185, 'reject', 'allow', 'incoming', 'reject'):
-                    change = dict(defaults, outgoing='reject', expectedRevision=api('firewall/policy')['revision'])
-                    assert not api('firewall/policy/preview', change)['reviewId']
-            finally:
-                firewall('delete', *shadow)
-            assert rejecting == policy_snapshot()
-            check('UFW default reject dual-stack reload, explicit reject shadow refused')
-            change_defaults('outgoing', 'reject', 'deny', 'reject')
-            change_defaults('outgoing', 'deny', 'allow', 'reject')
-            change_defaults('incoming', 'reject', 'deny', 'allow')
+            if not Path('/opt/nginx-clients').is_dir():
+                # Exercise both DROP-backed actions and each direction while
+                # the other direction also uses the reject chain.
+                change_defaults('incoming', 'deny', 'reject', 'allow')
+                change_defaults('outgoing', 'allow', 'reject', 'reject')
+                rejecting = policy_snapshot()
+                for ruleset, prefix, protocol in [(rejecting[2], 'ufw', 'icmp'), (rejecting[3], 'ufw6', 'icmp6')]:
+                    for chain in ('input', 'output'):
+                        assert f'-P {chain.upper()} DROP\n' in ruleset
+                        for stage in ('reject', 'skip-to-policy'):
+                            assert f'-A {prefix}-{stage}-{chain} -j REJECT --reject-with {protocol}-port-unreachable\n' in ruleset
+                firewall('reload')
+                assert rejecting == policy_snapshot()
+                # A matching earlier reject returns the same socket error. The
+                # default chain counter must prove the reviewed path was hit.
+                shadow = ('reject', 'from', '192.0.2.2', 'to', 'any', 'port', '18185', 'proto', 'tcp')
+                firewall(*shadow)
+                try:
+                    with approval(18185, 'reject', 'allow', 'incoming', 'reject'):
+                        change = dict(defaults, outgoing='reject', expectedRevision=api('firewall/policy')['revision'])
+                        assert not api('firewall/policy/preview', change)['reviewId']
+                finally:
+                    firewall('delete', *shadow)
+                assert rejecting == policy_snapshot()
+                check('UFW default reject dual-stack reload, explicit reject shadow refused')
+                change_defaults('outgoing', 'reject', 'deny', 'reject')
+                change_defaults('outgoing', 'deny', 'allow', 'reject')
+                change_defaults('incoming', 'reject', 'deny', 'allow')
             defaults_marker = Path('/opt/ufw-defaults')
             if defaults_marker.is_file():
                 defaults_handoff(defaults_marker.read_text())
