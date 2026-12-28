@@ -1,0 +1,27 @@
+server.zip: OK
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS official 8.4.13 package set installed via Core and Helper using nine signed repository inputs, installations/74cf96bc-61fa-44a7-8d40-96c6ec44c19f
+PASS failed native initialization, empty directory, original 5f5eefed-a981-42b2-af2d-5b6b7ced48c8, instance cf1ce7c49e46421a87a92221a4b210ca
+PASS Core and Helper restart retained original uncommitted initialization
+PASS former controller retained pending visibility, repair HTTP 403, ledger unchanged
+PASS unrelated recovery identifier could not take over the pending operation
+PASS indeterminate dispatch not replayed, unknown phase and mismatched revision HTTP 503
+PASS partial contents, same-owner empty replacement and symlink refused with unchanged pending intent
+PASS same instance and directory, original and repair receipts committed once, repeat reconciliation kept PID
+PASS product initialized instance cf1ce7c49e46421a87a92221a4b210ca, installations/375a7125-9f2d-442e-9799-73286defec2b
+PASS missing instance HTTP 400, stale revision and wrong instance plan_changed, no pending intent or PID change
+PASS staged credential absent in plaintext from sealed file, managed reader verified row 84
+PASS old controller kept read access, stop, backup and credential staging HTTP 403, successor eligible
+PASS successor Stop confirmed on instance cf1ce7c49e46421a87a92221a4b210ca, installations/26846385-25e9-4043-9396-e9a9d60ba981
+PASS successor Start confirmed on instance cf1ce7c49e46421a87a92221a4b210ca, installations/fdb4f975-a9ad-4172-a741-7bfb0b22c52f
+PASS killed Helper during Start at Prepared, recovered pending operation 0a694d6b-5da7-44a7-bddd-22e106ae44b2
+PASS interrupted Start reconciled for the reviewed instance, installations/4b251ca9-2d08-4986-9730-70e113aeb3ce
+PASS external default data directory blocked managed backup before intent
+PASS cold backup and restore row 84 -> 99 -> 84, installations/25f70096-709d-4801-874f-29d783767fff, installations/fb33324f-845e-4313-aebf-fadcda25bcbb
+PASS Core and Helper restart, same database PID, row, receipts and backup recovered
+PASS inconsistent target, phase or revision returned HTTP 503, native row retained without authority, exact ledger recovered
+PASS unit drift, busy lock and missing ledger denied maintenance without hiding or adopting native MySQL
+PASS three packages removed, backup and sealed file retained across Core and Helper restart, installations/e27a00de-f8ce-4237-a829-dd9ede2817a1
+PASS keep-data uninstall and reinstall recovered same instance, sealed credential and reader row 84, installations/b953f05b-d225-44dc-a476-3ab590c14a39
+PASS confirmed delete removed managed packages, unit, data, sealed credential, backup directory and instance, installations/acf9a59a-0769-4cbf-a5af-f9dd8824fc8d
+PASS systemd database acceptance

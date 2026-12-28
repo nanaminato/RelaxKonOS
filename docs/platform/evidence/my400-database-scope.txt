@@ -1,0 +1,3 @@
+Database scoped reads, controller-gated credential staging, installation isolation, and host switching passed.
+PASS database SDK scoping, cache rejection, forged instance rejection and connection invalidation.
+PASS database narrow UI, three languages, KeyUnavailable notice, queryDenied distinction and instance/scope clearing.

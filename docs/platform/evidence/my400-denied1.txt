@@ -1,0 +1,14 @@
+Transferred
+/var/tmp/rk-db-noble-400eb1f7074d37a4a/server.zip: OK
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS official 8.4.13 package set installed via Core and Helper using nine signed repository inputs, installations/1ed39565-5852-4935-911e-1a97ddb97658
+PASS failed native initialization, empty directory, original 30f0a79b-1ec9-4204-9ca5-9d9d2f9078b9, instance 68c6029b71c44f959ddc1f40fc82e56b
+PASS Core and Helper restart retained original uncommitted initialization
+PASS former controller retained pending visibility, repair HTTP 403, ledger unchanged
+PASS unrelated recovery identifier could not take over the pending operation
+PASS indeterminate dispatch not replayed, unknown phase and mismatched revision HTTP 503
+PASS partial contents, same-owner empty replacement and symlink refused with unchanged pending intent
+PASS host restriction remains, repair did not commit, no instance published
+PASS systemd database initialization refusal
+PASS: existing service PIDs unchanged
+Status 0 PAM checks 0

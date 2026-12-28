@@ -1,0 +1,2 @@
+AppArmor denied mysqld data directory reads for 68c6029b71c44f959ddc1f40fc82e56b: 2
+/usr/sbin/mysqld (enforce)

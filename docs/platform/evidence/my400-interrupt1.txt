@@ -1,0 +1,8 @@
+Transferred
+/var/tmp/rk-db-noble-400eb1f7074d37a4a/server.zip: OK
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS official 8.4.13 package set installed via Core and Helper using nine signed repository inputs, installations/5e408ad0-5e03-4df7-93dd-dc91f86f7a26
+PASS killed Helper during Initialize at InitializeDispatched, recovered pending operation e2a377b4-5457-44ed-95b2-7bbfc2769d7d
+PASS systemd database initialization uncertain
+PASS: existing service PIDs unchanged
+Status 0 PAM checks 0
