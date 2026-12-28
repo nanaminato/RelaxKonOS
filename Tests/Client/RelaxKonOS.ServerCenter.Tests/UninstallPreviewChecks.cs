@@ -27,6 +27,19 @@ internal static class UninstallPreviewChecks
             foreach (var source in new[] { EngineSource.Bundled, EngineSource.Installed })
             {
                 Check(UninstallRules.Resolve(PreviewEntry.RemoteSsh, mode, launcher, engine, source).Known);
+                if (windows)
+                {
+                    // The deployment artifact includes its UTF-8 BOM in both digests.
+                    var script = System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(
+                        Path.Combine(root, "deployment", "bootstrap", "Uninstall-RelaxKonOS.ps1")));
+                    foreach (var ending in new[] { "\n", "\r\n" })
+                    {
+                        var bytes = System.Text.Encoding.UTF8.GetBytes(script.ReplaceLineEndings(ending));
+                        var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+                        Check(UninstallRules.Resolve(PreviewEntry.RemoteSsh, mode, launcher, digest, source).Known);
+                        Check(UninstallRules.Resolve(PreviewEntry.LocalWindows, mode, launcher, digest, source).Known);
+                    }
+                }
                 Check(!UninstallRules.Resolve(PreviewEntry.RemoteSsh, mode, launcher, "unknown", source).Known);
                 Check(UninstallRules.Resolve(PreviewEntry.LocalWindows, mode, launcher, engine, source).Known == windows);
             }

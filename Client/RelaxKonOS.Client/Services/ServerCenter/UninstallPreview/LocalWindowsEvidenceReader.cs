@@ -367,8 +367,8 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
             ProgramShareConflict: shares.Program, DataShareConflict: shares.Data);
     }
 
-    // A persistent logical path can prove an overlap even if LanmanServer
-    // is stopped. Active-only shares and physical aliases need the elevated check.
+    // Positive evidence from either source survives an unavailable second source.
+    // Physical aliases still require the elevated check.
     private static (Finding Program, Finding Data) ReadShares(bool personal, string program, string data, CancellationToken ct)
     {
         var programHit = Finding.Unknown;
@@ -389,28 +389,21 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
                         var paths = values.Where(v => v.StartsWith("Path=", StringComparison.OrdinalIgnoreCase)).ToArray();
                         if (paths.Length != 1) continue;
                         var path = paths[0][5..];
-                        if (ShareOverlaps(path, program)) programHit = Finding.Present;
-                        if (ShareOverlaps(path, data)) dataHit = Finding.Present;
+                        if (WindowsActiveShares.ShareOverlaps(path, program)) programHit = Finding.Present;
+                        if (WindowsActiveShares.ShareOverlaps(path, data)) dataHit = Finding.Present;
                     }
                 }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException
                                           or ArgumentException or NotSupportedException)
             {
-                return (Finding.Unknown, Finding.Unknown);
+                // Preserve any references already observed.
             }
+            var active = WindowsActiveShares.Read(program, data, ct);
+            if (active.Program) programHit = Finding.Present;
+            if (active.Data) dataHit = Finding.Present;
         }
         return (programHit, dataHit);
-    }
-
-    internal static bool ShareOverlaps(string path, string root)
-    {
-        if (path.Length is < 3 or > 4096 || !char.IsAsciiLetter(path[0]) || path[1] != ':' || path[2] != '\\'
-            || path.AsSpan(2).Contains(':')) return false;
-        var folder = Path.GetFullPath(path).TrimEnd('\\') + "\\";
-        var target = Path.GetFullPath(root).TrimEnd('\\') + "\\";
-        return folder.StartsWith(target, StringComparison.OrdinalIgnoreCase) ||
-               target.StartsWith(folder, StringComparison.OrdinalIgnoreCase);
     }
 
     private static IntegrationFact ReadPersonalServer(string program, string data, string version, CancellationToken ct)

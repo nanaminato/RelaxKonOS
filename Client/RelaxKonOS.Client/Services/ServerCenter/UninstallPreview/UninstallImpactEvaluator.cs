@@ -70,7 +70,8 @@ internal static class UninstallImpactEvaluator
         if (user && evidence.ManifestInScope == Finding.Unknown) Gap("uninstall.manifest.unknown", true);
         var system = !user && !personal;
         var shareConflict = evidence.ProgramShareConflict;
-        if (delete && shareConflict != Finding.Present && evidence.DataShareConflict != Finding.Absent)
+        var inspectShareData = delete || mode == ServerInstallMode.WindowsSystem && plan.Engine.HasFlag(Removal.Smb);
+        if (inspectShareData && shareConflict != Finding.Present && evidence.DataShareConflict != Finding.Absent)
             shareConflict = evidence.DataShareConflict;
         if (system && evidence.ProxyServerRegistered == Finding.Unknown) Gap("uninstall.service.unknown", true);
         if (system && evidence.OfflineJobBlocked == Finding.Unknown) Gap("uninstall.service.unknown", true);

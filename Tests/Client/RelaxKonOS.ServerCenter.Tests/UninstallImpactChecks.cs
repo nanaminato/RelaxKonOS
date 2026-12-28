@@ -180,7 +180,7 @@ internal static class UninstallImpactChecks
         {
             Target = target with { Mode = ServerInstallMode.WindowsUser }, Mode = ServerInstallMode.WindowsUser,
             LauncherHash = "1AD4F811BA8B75053595C856E389F47E181FF302955D7D450F2DF294C329FDE1",
-            EngineHash = "F6E919BA886AD405E25BAA677F6603B0C0F1F496F0B9B355A1E7F0C3ABC9072E",
+            EngineHash = "A544030461C106C97DF485C78AC15E6E04508D24D66BECBD4747E3C04EA603D6",
             Roots = [Root(RootRole.Data, "C:/Data"), Root(RootRole.Program, "C:/App")],
             Resources = [Ref(ResourceKind.PlatformDatabase, "c:/data/server/file")],
             PersonalIdentityMatches = Finding.Present, MihomoRemnants = Finding.Absent, Junction = LinkState.Expected
@@ -214,6 +214,9 @@ internal static class UninstallImpactChecks
                   unverified.Issues.Any(i => i.Code == "uninstall.share.unknown"));
             var dataConflict = Evaluate(sample with { DataShareConflict = Finding.Present }, purge);
             Check((dataConflict.Steps.First().Failure == Failure.ShareConflict) == purge);
+            var explicitSmb = Evaluate(sample with { DataShareConflict = Finding.Present }, purge, Removal.Smb);
+            Check(explicitSmb.Steps.First().Failure == (purge || sample.Mode == ServerInstallMode.WindowsSystem
+                ? Failure.ShareConflict : Failure.ShareReferencesUnknown));
             var dataUnknown = Evaluate(sample with { DataShareConflict = Finding.Unknown }, purge);
             Check(dataUnknown.Issues.Any(i => i.Code == "uninstall.share.unknown") == purge);
             var conflict = Evaluate(sample with { ProgramShareConflict = Finding.Present }, purge);

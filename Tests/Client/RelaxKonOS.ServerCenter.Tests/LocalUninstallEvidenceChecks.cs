@@ -10,11 +10,11 @@ internal static class LocalUninstallEvidenceChecks
 {
     public static async Task RunAsync()
     {
-        Check(LocalWindowsEvidenceReader.ShareOverlaps(@"C:\APP\shared", @"c:\app"));
-        Check(LocalWindowsEvidenceReader.ShareOverlaps(@"c:\", @"C:\data"));
-        Check(LocalWindowsEvidenceReader.ShareOverlaps(@"C:\data", @"C:\data\"));
-        Check(!LocalWindowsEvidenceReader.ShareOverlaps(@"C:\app-other", @"C:\app"));
-        Check(!LocalWindowsEvidenceReader.ShareOverlaps(@"\\server\share", @"C:\app"));
+        Check(WindowsActiveShares.ShareOverlaps(@"C:\APP\shared", @"c:\app"));
+        Check(WindowsActiveShares.ShareOverlaps(@"c:\", @"C:\data"));
+        Check(WindowsActiveShares.ShareOverlaps(@"C:\data", @"C:\data\"));
+        Check(!WindowsActiveShares.ShareOverlaps(@"C:\app-other", @"C:\app"));
+        Check(!WindowsActiveShares.ShareOverlaps(@"\\server\share", @"C:\app"));
         var fixture = Directory.CreateTempSubdirectory("uninstall-preview-");
         try { await VerifyAsync(fixture.FullName); }
         finally { fixture.Delete(recursive: true); }

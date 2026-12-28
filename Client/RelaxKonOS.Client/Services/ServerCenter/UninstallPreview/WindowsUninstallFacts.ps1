@@ -147,9 +147,25 @@ function Test-ShareOverlap([string] $folder, [string] $root) {
     return $left.StartsWith($right, [StringComparison]::OrdinalIgnoreCase) -or $right.StartsWith($left, [StringComparison]::OrdinalIgnoreCase)
 }
 
+function Add-ActiveShareConflicts([hashtable] $hits) {
+    if ($personal) { return }
+    try {
+        $shares = Get-CimInstance -Namespace root/Microsoft/Windows/SMB -ClassName MSFT_SmbShare -Property Name,Path,ShareType,Special,ScopeName,Temporary -OperationTimeoutSec 2 -ErrorAction Stop |
+            Select-Object -First 256
+        foreach ($share in $shares) {
+            if ($null -eq $share.ShareType -or $share.ShareType -ne 0 -or !$share.Path) { continue }
+            if ($share.Special -and $share.Temporary -eq $false -and $share.ScopeName -eq '*' -and
+                $share.Name -match '^[A-Za-z]\$$' -and $share.Path -eq ($share.Name.Substring(0,1) + ':\')) { continue }
+            if (Test-ShareOverlap $share.Path $program) { $hits.program = $true }
+            if (Test-ShareOverlap $share.Path $data) { $hits.data = $true }
+        }
+    } catch { } # Only positive evidence is conclusive at preview time.
+}
+
 function Get-ShareConflicts {
     $hits = @{ program = $null; data = $null }
     if ($personal) { return $hits }
+    Add-ActiveShareConflicts $hits
     try {
         $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Services\LanmanServer\Shares')
         if (!$key) { return $hits }
@@ -164,7 +180,7 @@ function Get-ShareConflicts {
                 if (Test-ShareOverlap $folder $data) { $hits.data = $true }
             }
         } finally { $key.Dispose() }
-    } catch { return @{ program = $null; data = $null } }
+    } catch { } # A registry error must not discard a known active conflict.
     return $hits
 }
 

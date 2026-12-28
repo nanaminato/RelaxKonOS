@@ -398,6 +398,8 @@ Windows 两种模式在命名互斥锁内启动独立的卸载协调进程。系
 
 ### Windows 系统版卸载中的共享路径
 
+桌面端预览在本机调用 [NetShareEnum](https://learn.microsoft.com/en-us/windows/win32/api/lmshare/nf-lmshare-netshareenum) 的 [503 级别](https://learn.microsoft.com/en-us/windows/win32/api/lmshare/ns-lmshare-share_info_503) 读取各作用域的活动共享，SSH 预览通过 `MSFT_SmbShare` 补充注册表证据。两者各自最多检查 256 个活动条目，能确认程序根或数据根的逻辑路径冲突。没有发现冲突时仍保留未知状态，物理别名交给实际卸载器复核。普通保留模式只考虑程序根，选择 SMB 组件时还考虑数据根。个人版跳过系统共享观察。预览不会为此申请提权。
+
 Windows 系统版即使未选择清理 SMB，也会在停服前和移除阶段检查本机持久共享配置和活动磁盘共享。保留数据时检查程序根，清空数据时还检查数据根。共享与删除范围相同或互为上下级时报告 `deployment.smb_path_in_use`。无法可靠读取目录或共享信息时报告 `deployment.smb_references_unknown`。服务运行时同时读取 `MSFT_SmbShare` 和 `Win32_Share`，检查用户创建的隐藏共享、临时共享和带作用域的磁盘共享。仅排除系统默认的盘符管理共享。缺少默认作用域的 IPC$ 或 SMB 提供程序不能识别的资源会阻止卸载。卸载程序不会自行修改共享或 ACL。请先核实引用，必要时由管理员独立调整共享后重新预览。
 
 此检查使用 Windows 本机名称与卷路径，不能证明硬链接、其他主机、进程外并发修改或所有 SMB 组件的归属。个人版不获取系统共享配置。显式选择清理 SMB 组件的系统版请求仍会被拒绝。
