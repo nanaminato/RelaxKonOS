@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from drive_nginx_handoff import exercise, tablet_loopback
+from windows_firewall_guard import tablet_address
 
 
 class TabletTransportTests(unittest.TestCase):
@@ -63,6 +64,29 @@ class TabletTransportTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 exercise(None, "/var/tmp/rk-nginx-clients.example", None, "adb", device,
                          tablet_transport=transport, **{scope: True})
+
+
+class WindowsDirectTests(unittest.TestCase):
+    def test_address_from_selected_primary_user_route(self):
+        with patch("windows_firewall_guard.subprocess.check_output",
+                   side_effect=[b"0", b"192.168.2.8 dev wlan0 src 192.168.2.9 uid 2000"]) as adb:
+            self.assertEqual(tablet_address(53, "192.168.2.8", "192.168.2.3"), "192.168.2.9")
+            adb.assert_called_with(["adb", "-t", "53", "shell", "ip", "-4", "route", "get", "192.168.2.8"],
+                                   timeout=8)
+
+    def test_reject_ambiguous_or_unexpected_address(self):
+        for route in ["", "src 192.168.2.9 src 192.168.2.10", "src 192.168.2.9/24",
+                      "src 192.168.2.3", "src 192.168.2.8", "src 192.168.2.0",
+                      "src 192.168.2.255", "src 192.168.3.9"]:
+            with self.subTest(route=route), patch("windows_firewall_guard.subprocess.check_output",
+                                                 side_effect=[b"0", route.encode()]), self.assertRaises(ValueError):
+                tablet_address(53, "192.168.2.8", "192.168.2.3")
+
+    def test_reject_public_network_and_secondary_user(self):
+        with patch("windows_firewall_guard.subprocess.check_output", side_effect=[b"0", b"src 203.0.113.9", b"11"]):
+            for transport in [True, -1, 53, 53]:
+                with self.assertRaises(ValueError):
+                    tablet_address(transport, "203.0.113.8", "203.0.113.3")
 
 
 if __name__ == "__main__":

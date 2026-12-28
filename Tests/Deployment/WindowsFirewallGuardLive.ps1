@@ -3,7 +3,7 @@
 param([Parameter(Mandatory)][string]$Installation, [Parameter(Mandatory)][string]$TestMachine,
       [Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$Server,
       [Parameter(Mandatory)][int]$Management, [Parameter(Mandatory)][guid]$RuleId,
-      [switch]$InterruptCore, [guid]$VerifyRemoval)
+      [switch]$InterruptCore, [guid]$VerifyRemoval, [string]$TabletAddress)
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $state=Get-Content "$env:ProgramData\RelaxKonOS\install-state.json" -Raw | ConvertFrom-Json
@@ -15,6 +15,15 @@ if ($env:COMPUTERNAME -ine $TestMachine -or !$state.installed -or $state.mode -c
     !(Get-NetConnectionProfile) -or (Get-NetConnectionProfile | Where-Object NetworkCategory -ne Public) -or
     (Get-NetFirewallProfile -Name Public).Enabled -ne 'False' -or
     (Get-NetFirewallProfile -Name Public -PolicyStore ActiveStore).Enabled -ne 'False') { throw 'Fixture mismatch' }
+if ($TabletAddress) {
+    $tablet=[ipaddress]::Parse($TabletAddress)
+    $octets=$tablet.GetAddressBytes()
+    if ($InterruptCore -or $VerifyRemoval -or $tablet.AddressFamily -ne 'InterNetwork' -or
+        $tablet.ToString() -cne $TabletAddress -or $TabletAddress -in $Server,$Source -or
+        $octets[3] -in 0,255 -or ($octets[0..2] -join '.') -cne (($Server.Split('.'))[0..2] -join '.') -or
+        !($octets[0] -eq 10 -or ($octets[0] -eq 172 -and $octets[1] -in (16..31)) -or
+          ($octets[0] -eq 192 -and $octets[1] -eq 168))) { throw 'Unexpected tablet route' }
+}
 $exe=Join-Path $state.installRoot "versions\$($state.version)\privileged-helper\RelaxKonOS.PrivilegedHelper.exe"
 if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Missing Helper' }
 $victim=$null
@@ -90,7 +99,9 @@ try {
     $armed=$true
     foreach($port in $control) {
         $name="$task-$port"
-        New-NetFirewallRule -Name $name -DisplayName $name -Action Allow -Direction Inbound -Protocol TCP -Profile Public -LocalPort $port -RemoteAddress $Source | Out-Null
+        $peers=@($Source)
+        if ($TabletAddress -and $port -eq $Management) { $peers+=$TabletAddress }
+        New-NetFirewallRule -Name $name -DisplayName $name -Action Allow -Direction Inbound -Protocol TCP -Profile Public -LocalPort $port -RemoteAddress $peers | Out-Null
         $created+=$name
     }
     Set-NetFirewallProfile -Name Public -Enabled True

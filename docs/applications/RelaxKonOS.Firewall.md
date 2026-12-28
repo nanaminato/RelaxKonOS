@@ -187,6 +187,8 @@ Windows 原生命令可能在客户端超时后写入。控制台等待有上限
 
 ## 生产验收边界
 
+[Windows 规则写入验收](../../Tests/Server/windows_firewall_guard.py)需要可清空的系统版虚拟机、匹配安装的 Helper、已开启的 WindowsGuard 和独立管理路径。将 [控制台脚本](../../Tests/Deployment/WindowsFirewallGuardLive.ps1)和账号测试脚本放入同一独立目录。按 `--help` 指定固定 SSH 配置、安装 ID、证书指纹与测试端点。客户端交接可选 `--clients` 指定隔离模拟器，或用 `--tablet-transport` 指定[隔离平板包](../../Client/RelaxKonOS.Client.Android/docs/development/Verification.md)。平板直接连接服务器的局域网 HTTPS 地址。仅允许桌面来源探测受测端口。测试前 Public 须关闭，脚本预置定时恢复任务，结束后复核配置、规则及任务。
+
 - 正式模块提供原生观察和评审，未配置 `IFirewallSafetyAuthority` 或对应条件执行器时不得签发可执行评审或派发变更。原先独立的 GET /api/v1.0/firewall/status 和直接写接口均已移除。状态读取统一走受工作区授权的 policy 与 rules。性能探针分别记录策略和规则的覆盖情况，停用只看策略中实际观察到的配置。部署脚本尚未与 Core 共享自动规则的引用台账。
 - Ubuntu 系统版实测停用 UFW 会保留停用状态，规则不可用且无写修订。261 版在 Ubuntu 私有网络内实测单条 UFW 规则增改删、切断 Core 端口后自动恢复、Core 与 Helper 同时退出后重查回执。Windows 原生只读测试存在部分覆盖。见[逐项记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)。
 - [第 390 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#firewall-retention-390)核对应用责任记录与平台清空解耦，覆盖两种 Linux 模式及 Windows 系统版。

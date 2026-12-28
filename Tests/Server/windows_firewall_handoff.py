@@ -147,11 +147,20 @@ if ((Get-FileHash -LiteralPath '{fixture}').Hash -ne '{sha}' -or
 
 def guarded_handoff(args, account, secret, start_guard, finish_guard):
     """Keep the independent peer and native checks outside both clients."""
-    if not re.fullmatch(r'emulator-[0-9]+', args.clients) or not DESKTOP.is_file():
-        raise ValueError('Missing isolated clients')
+    if not DESKTOP.is_file():
+        raise ValueError('Missing desktop client')
     endpoint = f'https://{args.ip}:{args.port}'
-    shell = ['adb', '-s', args.clients, 'shell', '-T']
-    private = f'run-as {APP} '
+    if args.tablet_transport is not None:
+        shell = ['adb', '-t', str(args.tablet_transport), 'shell', '-T']
+        package = APP + '.tablet'
+        options = ['-e', 'windowsTablet', 'true']
+    else:
+        if not re.fullmatch(r'emulator-[0-9]+', args.clients):
+            raise ValueError('Missing isolated emulator')
+        shell = ['adb', '-s', args.clients, 'shell', '-T']
+        package = APP
+        options = []
+    private = f'run-as {package} '
     sp.run([*shell, private + "sh -c 'test ! -e files/windows-firewall-input && "
             "test ! -e files/windows-firewall-ready && test ! -e files/windows-firewall-done'"], check=True, timeout=8)
 
@@ -174,7 +183,7 @@ def guarded_handoff(args, account, secret, start_guard, finish_guard):
         write('input', '\n'.join([args.pin, account, secret, revision, digest, count]) + '\n')
         phone = sp.Popen([*shell, 'am', 'instrument', '-w', '-e', 'class', TEST, '-e', 'windowsFirewallEndpoint',
                           endpoint, '-e', 'windowsFirewallCreated', created, '-e', 'windowsFirewallSource', args.source,
-                          APP + '.test/androidx.test.runner.AndroidJUnitRunner'], stdout=sp.PIPE, stderr=sp.STDOUT)
+                          *options, package + '.test/androidx.test.runner.AndroidJUnitRunner'], stdout=sp.PIPE, stderr=sp.STDOUT)
         for _ in range(160):
             if phone.poll() is not None:
                 android_result(phone)
@@ -214,7 +223,7 @@ def guarded_handoff(args, account, secret, start_guard, finish_guard):
                     desktop.wait(10)
             print('Desktop exit', desktop.returncode)
         if phone is not None and phone.poll() is None:
-            sp.run([*shell, 'am', 'force-stop', APP], timeout=8, check=True)
+            sp.run([*shell, 'am', 'force-stop', package], timeout=8, check=True)
         sp.run([*shell, private + 'rm -f files/windows-firewall-input files/windows-firewall-ready files/windows-firewall-done'],
                timeout=8, check=True)
 

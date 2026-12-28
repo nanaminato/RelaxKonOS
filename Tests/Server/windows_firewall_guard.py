@@ -25,6 +25,29 @@ ROOT = Path(__file__).resolve().parents[2]
 PEER = runpy.run_path(str(ROOT / 'RelaxKonOS.PrivilegedHelper/windows_firewall_peer.py'))
 
 
+def tablet_address(transport, host, source):
+    if type(transport) is not int or transport <= 0:
+        raise ValueError('Use an explicit Android tablet transport')
+
+    def read(*command):
+        return subprocess.check_output(['adb', '-t', str(transport), 'shell', *command], timeout=8).decode().strip()
+
+    if read('am', 'get-current-user') != '0':
+        raise ValueError('Use the primary test user')
+    route = read('ip', '-4', 'route', 'get', host)
+    matches = re.findall(r'(?<!\S)src\s+(\S+)', route)
+    if len(matches) != 1:
+        raise ValueError('Unverified tablet route')
+    address = ipaddress.IPv4Address(matches[0])
+    network = ipaddress.IPv4Network(host + '/24', strict=False)
+    if (address not in network or str(address) in (host, source)
+            or address in (network.network_address, network.broadcast_address)
+            or not any(address in ipaddress.IPv4Network(prefix)
+                       for prefix in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'))):
+        raise ValueError('Use a separate tablet on the private test LAN')
+    return str(address)
+
+
 def run(args):
     source, host = str(ipaddress.IPv4Address(args.source)), str(ipaddress.IPv4Address(args.ip))
     if not (source != host and all(ipaddress.IPv4Address(ip).is_private for ip in (host, source)) and
@@ -32,6 +55,7 @@ def run(args):
             re.fullmatch(r'C:\\[a-zA-Z0-9_-]+', args.staging) and re.fullmatch(r'[a-zA-Z0-9-]+', args.machine) and
             re.fullmatch(r'[a-zA-Z0-9.-]+', args.ssh_host) and 1024 <= args.port <= 65535):
         raise ValueError('Invalid isolated test configuration')
+    tablet = tablet_address(args.tablet_transport, host, source) if args.tablet_transport is not None else None
     rule = args.witness_restored_rule or uuid.uuid4()
     print('Guard rule ID', rule.hex, flush=True)
 
@@ -188,6 +212,7 @@ if ($env:COMPUTERNAME -ine '{args.machine}' -or (Get-FileHash -LiteralPath '{tar
     guard = remote('WindowsFirewallGuardLive.ps1',
                    f'-Installation {args.installation} -TestMachine {args.machine} -Source {source} -Server {host} '
                    f'-Management {args.port} -RuleId {rule}' + (' -InterruptCore' if args.interrupt_core else '')
+                   + (f' -TabletAddress {tablet}' if tablet else '')
                    + (f' -VerifyRemoval {args.verify_removal}' if args.verify_removal else ''))
     messages = queue.Queue()
     profile = None
@@ -259,7 +284,7 @@ if ($env:COMPUTERNAME -ine '{args.machine}' -or (Get-FileHash -LiteralPath '{tar
             secret = 'Aa1!' + base64.b64encode(secrets.token_bytes(42)).decode()
             send(account, secret)
             name, = wait_for(output, r'READY (rksmb[a-f0-9]{12})', 'temporary account', 60)
-            if args.clients:
+            if args.clients or tablet:
                 guarded_handoff(args, name, secret, start_guard, finish_guard)
                 return
 
@@ -308,6 +333,8 @@ if __name__ == '__main__':
                        help='Reopen the independent peer for a previous interrupted absent-to-allow test')
     modes.add_argument('--clients', metavar='EMULATOR',
                        help='Desktop creates, Android updates and desktop retakes control to remove the rule')
+    modes.add_argument('--tablet-transport', type=int,
+                       help='Direct TLS handoff to an isolated test tablet on the same private /24')
     modes.add_argument('--interrupt-core', action='store_true',
                        help='Terminate the isolated test Core after live allow and verify receipt after restart')
     modes.add_argument('--hold-deny-for-purge', action='store_true',

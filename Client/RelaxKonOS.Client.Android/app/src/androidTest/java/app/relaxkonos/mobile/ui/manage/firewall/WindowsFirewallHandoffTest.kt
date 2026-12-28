@@ -48,7 +48,9 @@ class WindowsFirewallHandoffTest {
         val args = InstrumentationRegistry.getArguments()
         assumeTrue(args.containsKey("windowsFirewallEndpoint"))
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
-        check(app.packageName == "app.relaxkonos.mobile.statelesscheck")
+        val tablet = args.getString("windowsTablet") == "true"
+        val testPackage = "app.relaxkonos.mobile.statelesscheck"
+        check(app.packageName == if (tablet) "$testPackage.tablet" else testPackage)
         val address = args.getString("windowsFirewallEndpoint")!!
         val url = URL(address)
         require(url.protocol == "https" && url.port in 1024..65535 && url.userInfo == null && url.file.isEmpty())
