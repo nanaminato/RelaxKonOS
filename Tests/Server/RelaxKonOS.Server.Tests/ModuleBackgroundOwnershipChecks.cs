@@ -327,6 +327,8 @@ internal static class ModuleBackgroundOwnershipChecks
             var candidate = catalog.Find(competingApp.Id)! with { SiteId = linked.SiteId, SiteInstanceId = linked.SiteInstanceId };
             Check(!catalog.CanPublishWebsite(linked) && !catalog.CanPublishWebsite(draft)
                 && ApplicationDeploymentCatalogStore.ConflictsWithBinding(draft, candidate)
+                && ApplicationDeploymentCatalogStore.ConflictsWithBinding(candidate, draft)
+                && ApplicationDeploymentCatalogStore.ConflictsWithBinding(candidate with { SiteId = "another", HostPort = linked.HostPort }, draft)
                 && ApplicationDeploymentCatalogStore.ConflictsWithBinding(draft, candidate with { SiteId = "another", HostPort = linked.HostPort })
                 && !ApplicationDeploymentCatalogStore.ConflictsWithBinding(draft, candidate with { SiteInstanceId = "another" }),
                 "A draft cannot release a published site or its loopback port for descriptor recovery");

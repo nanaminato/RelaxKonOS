@@ -32,6 +32,9 @@ internal sealed record DeploymentSiteBinding(
         site.ServerId == InstanceId && site.Id == SiteId && Published == Reference(site)
         && site.Routes.Where(r => r.Path == "/").ToArray() is [var root] && root.Upstream == $"http://127.0.0.1:{Port}";
 
+    internal bool MatchesRecovery(WebServerSiteDto site, string? domain) =>
+        DetachVersion is null && Matches(site) && site.RootPath is null && (domain is null || domain == site.DomainsDisplay);
+
     internal bool Released(WebServerSiteDto site) =>
         DetachVersion == site.UpdatedAt && site.ServerId == InstanceId && site.Id == SiteId && !site.Routes.Any(r => r.Path == "/")
         && Detached == Reference(site with { UpdatedAt = default });

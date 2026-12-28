@@ -51,11 +51,6 @@ internal sealed partial class NginxWebServerManager
         finally { IntegrationGate.Release(); }
     }
 
-    internal static bool MatchesDeploymentSite(WebServerSiteDto site, string instanceId, string domains, int port) =>
-        site.ServerId == instanceId && site.DomainsDisplay == domains && site.RootPath is null
-        && site.Routes.Where(route => route.Path == "/").ToArray() is [var root]
-        && root.Upstream == $"http://127.0.0.1:{port}";
-
     internal async Task<NginxPublicationRecords?> PublicationsAsync(string id, string actor, CancellationToken ct)
     {
         var instance = (await DiscoverAsync(ct)).SingleOrDefault(i => i.Id == id);

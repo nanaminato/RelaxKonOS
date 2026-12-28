@@ -12,15 +12,16 @@ internal static class DeploymentSiteRecoveryChecks
         var other = new WebServerProxyRouteDto("/health/", "http://127.0.0.1:18082");
         var site = new WebServerSiteDto("site", "server", "probe", [new("probe.test", 18080)], null, false,
             [other, root], null, false, false, false, DateTimeOffset.UtcNow);
-        static bool Matches(WebServerSiteDto candidate) =>
-            NginxWebServerManager.MatchesDeploymentSite(candidate, "server", "probe.test:18080", 18081);
-        if (!Matches(site) || Matches(site with { ServerId = "other" }) || Matches(site with { RootPath = "/srv" })
+        var binding = DeploymentSiteBinding.Capture("server", site, 18081);
+        bool Matches(WebServerSiteDto candidate) => binding.MatchesRecovery(candidate, "probe.test:18080");
+        if (!binding.MatchesRecovery(site, null) || binding.MatchesRecovery(site, "another.test:18080")
+            || binding.MatchesRecovery(site with { UpdatedAt = site.UpdatedAt.AddTicks(1) }, null)
+            || !Matches(site) || Matches(site with { ServerId = "other" }) || Matches(site with { RootPath = "/srv" })
             || Matches(site with { Bindings = [new("probe.test", 80)] })
             || Matches(site with { Routes = [other] }) || Matches(site with { Routes = [root, root] })
             || Matches(site with { Routes = [root with { Upstream = "http://127.0.0.1:18081/other" }] }))
             throw new InvalidOperationException("Deployment recovery must identify the exact root and instance.");
 
-        var binding = DeploymentSiteBinding.Capture("server", site, 18081);
         var next = binding with { DetachVersion = site.UpdatedAt.AddTicks(1) };
         var released = site with { UpdatedAt = next.DetachVersion!.Value, Routes = [other] };
         if (!binding.Valid() || !binding.Matches(site) || binding.Matches(site with { UpdatedAt = released.UpdatedAt })

@@ -86,12 +86,17 @@ internal sealed class ApplicationDeploymentCatalogStore
         lock (_gate) { EnsureAvailable(); return [.. _ledger.Revisions]; }
     }
 
-    internal static bool ConflictsWithBinding(ApplicationRecord existing, ApplicationRecord restored) =>
-        existing.Id != restored.Id && restored.SiteId is not null
-        && (existing.HostPort == restored.HostPort || existing.SiteId == restored.SiteId &&
-            (existing.SiteInstanceId is null || existing.SiteInstanceId == restored.SiteInstanceId)
-            || existing.PublishedRoute is { } route && (route.Port == restored.HostPort
-                || route.InstanceId == restored.SiteInstanceId && route.SiteId == restored.SiteId));
+    internal static bool ConflictsWithBinding(ApplicationRecord existing, ApplicationRecord restored)
+    {
+        if (existing.Id == restored.Id) return false;
+        bool Occupied(string? instance, string site, int? port) =>
+            port is not null && existing.HostPort == port
+            || existing.SiteId == site && (existing.SiteInstanceId is null || instance is null || existing.SiteInstanceId == instance)
+            || existing.PublishedRoute is { } prior && (prior.Port == port
+                || prior.SiteId == site && (instance is null || prior.InstanceId == instance));
+        return restored.SiteId is { } draft && Occupied(restored.SiteInstanceId, draft, restored.HostPort)
+            || restored.PublishedRoute is { } active && Occupied(active.InstanceId, active.SiteId, active.Port);
+    }
 
     // Publishing a website does not activate a deployment draft. Verify the active port and
     // the last published site independently of the editable definition.

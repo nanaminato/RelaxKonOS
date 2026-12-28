@@ -64,10 +64,25 @@ internal sealed class DeploymentCatalogRecovery(ApplicationDeploymentCatalogStor
         return ApplicationDeploymentMapper.Describe(app, current, container, true, true, secrets: null);
     }
 
+    // The live container proves the active revision. A pending draft and retired revisions
+    // describe future requests only. Neither authorizes any write to a proxy during restore.
+    internal static bool CanRestoreSite(ApplicationRecord app, RevisionRecord current)
+    {
+        if (app.PublishedRoute is not { } route)
+            return app.SiteId is null && app.SiteInstanceId is null && app.Domain is null && current.SiteId is null;
+        return route.Valid() && route.DetachVersion is null && app.DesiredState == ApplicationDesiredState.Running
+            && current.BindAddress == "127.0.0.1" && current.HostPort == route.Port
+            && (current.SiteId is null || current.SiteId == route.SiteId)
+            && (app.SiteId is null || app.SiteId.Length is > 0 and <= 128 && app.SiteId.All(char.IsAsciiLetterOrDigit)
+                && app.HostPort is not null)
+            && (app.SiteInstanceId is null ? app.Domain is null
+                : app.SiteInstanceId == route.InstanceId && app.SiteId == route.SiteId && !string.IsNullOrWhiteSpace(app.Domain));
+    }
+
     private async Task<string> WithResourcesAsync(ApplicationRecord app, string reference, Func<string, Task> accept, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (app.SiteId is null)
+        if (app.PublishedRoute is not { } route)
         {
             await accept(reference);
             return reference;
@@ -75,9 +90,8 @@ internal sealed class DeploymentCatalogRecovery(ApplicationDeploymentCatalogStor
         if (catalog.ReadApplications().Any(existing => ApplicationDeploymentCatalogStore.ConflictsWithBinding(existing, app)))
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DefinitionConflict);
         var manager = nginx.SingleOrDefault();
-        if (manager is not null && await manager.WithDeploymentSiteAsync(app.SiteInstanceId!, app.SiteId,
-            site => app.PublishedRoute!.Matches(site) && NginxWebServerManager.MatchesDeploymentSite(
-                site, app.SiteInstanceId!, app.Domain!, app.HostPort!.Value), (_, revision) =>
+        if (manager is not null && await manager.WithDeploymentSiteAsync(route.InstanceId, route.SiteId,
+            site => route.MatchesRecovery(site, app.Domain), (_, revision) =>
             {
                 reference = ApplicationDeploymentValidation.Reference(reference + ":" + revision);
                 return accept(reference);
@@ -92,23 +106,19 @@ internal sealed class DeploymentCatalogRecovery(ApplicationDeploymentCatalogStor
         if (app is null || app.Id != id || app.CurrentRevisionId is null || app.ContainerId is not { Length: 64 }
             || app.ContainerName != ApplicationDeploymentValidation.ContainerName(id)
             || app.SourceKind != ApplicationSourceKind.Image || app.ManagedCompose || app.CatalogTemplateId is not null
-            || (app.SiteId is null ? app.SiteInstanceId is not null || app.Domain is not null || app.PublishedRoute is not null
-                : app.PublishedRoute is not { DetachVersion: null } binding || !binding.Valid() || binding.Port != app.HostPort
-                    || binding.InstanceId != app.SiteInstanceId || binding.SiteId != app.SiteId
-                    || string.IsNullOrWhiteSpace(app.SiteId) || string.IsNullOrWhiteSpace(app.SiteInstanceId)
-                    || string.IsNullOrWhiteSpace(app.Domain) || app.HostPort is null || app.BindAddress != "127.0.0.1")
             || !ValidVolumes(app.Volumes) || !Portable(app.Configuration)
             || app.DesiredState is not (ApplicationDesiredState.Stopped or ApplicationDesiredState.Running)
             || revisions is not { Length: > 0 } || revisions.Any(r => r is null || r.ApplicationId != id
                 || r.SourceKind != ApplicationSourceKind.Image || r.CatalogTemplateId is not null || r.GitBuildId is not null
-                || (r.SiteId is not null && r.SiteId != app.SiteId) || !ValidVolumes(r.Volumes) || !Portable(r.Configuration)
+                || r.SiteId is not null && (r.SiteId.Length is < 1 or > 128 || !r.SiteId.All(char.IsAsciiLetterOrDigit)
+                    || r.HostPort is null || !ApplicationDeploymentValidation.IsValidPort(r.HostPort.Value))
+                || !ValidVolumes(r.Volumes) || !Portable(r.Configuration)
                 || r.ImageId is not { Length: 71 } || !r.ImageId.StartsWith("sha256:", StringComparison.Ordinal)
                 || !r.ImageId[7..].All(char.IsAsciiHexDigitLower)))
             throw new BackupRecoveryException(BackupRecoveryProblemCodes.RestoreNotAdmissible);
         var current = revisions.FirstOrDefault(r => r.Id == app.CurrentRevisionId)
             ?? throw new BackupRecoveryException(BackupRecoveryProblemCodes.BackupCorrupt);
-        if (app.SiteId is not null && (app.HostPort != current.HostPort || app.ContainerPort != current.ContainerPort
-                || app.BindAddress != current.BindAddress || app.DesiredState != ApplicationDesiredState.Running))
+        if (!CanRestoreSite(app, current))
             throw new BackupRecoveryException(BackupRecoveryProblemCodes.RestoreNotAdmissible);
         if (operations.Read().Any(e => e.Operation.ApplicationId == id && ApplicationDeploymentOperationStore.BlocksMutation(e.Operation)))
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
@@ -126,7 +136,7 @@ internal sealed class DeploymentCatalogRecovery(ApplicationDeploymentCatalogStor
             || details.Mounts.Count != current.Volumes.Length + (bind is null ? 0 : 1) || details.State is not ("running" or "exited" or "created"))
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
         IReadOnlyList<DockerDeploymentMount> mounts;
-        var port = app.SiteId is null ? null : new DockerDeploymentPort(current.ContainerPort, current.HostPort!.Value);
+        var port = app.PublishedRoute is null ? null : new DockerDeploymentPort(current.ContainerPort, current.HostPort!.Value);
         if (port is not null && details.State != "running")
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
         try { mounts = await runtime.InspectDeploymentMountsAsync(container.Id, bind, port, ct); }

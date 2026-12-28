@@ -14,6 +14,18 @@ internal static class DeploymentRemovalChecks
         var secrets = new ApplicationDeploymentSecretStore(host, options, keys, catalog);
         var operations = new ApplicationDeploymentOperationStore(host, options);
         var app = template with { CatalogTemplateId = null, CatalogTemplateVersion = null, CurrentRevisionId = null };
+        var route = new DeploymentSiteBinding("nginx", "original", 18081, new string('A', 64), new string('B', 64));
+        var pending = app with { SiteId = "target", SiteInstanceId = null, Domain = null, HostPort = 18089,
+            PublishedRoute = route, DesiredState = ApplicationDesiredState.Running };
+        var live = sample with { SiteId = route.SiteId, HostPort = route.Port, BindAddress = "127.0.0.1" };
+        static bool Admits(ApplicationRecord item, RevisionRecord active) =>
+            RelaxKonOS.Server.BackupRecovery.DeploymentCatalogRecovery.CanRestoreSite(item, active);
+        Check(Admits(pending, live) && Admits(pending with { SiteId = null }, live)
+            && !Admits(pending, live with { SiteId = pending.SiteId }) && !Admits(pending, live with { HostPort = pending.HostPort })
+            && !Admits(pending with { PublishedRoute = null }, live)
+            && !Admits(pending with { PublishedRoute = route with { DetachVersion = DateTimeOffset.UtcNow } }, live)
+            && !Admits(pending with { Domain = "target" }, live));
+        Console.WriteLine("Deployment site recovery checked active revision independently of draft and rejected detached or missing bindings.");
         var value = Guid.NewGuid().ToString();
         var other = Guid.NewGuid();
         catalog.Create(app);
