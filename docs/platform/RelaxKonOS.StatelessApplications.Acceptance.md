@@ -2,7 +2,7 @@
 
 本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
 
-## 第 308 至 434 轮按安装模式复核
+## 第 308 至 435 轮按安装模式复核
 
 | 模式 | 应用和已验证行为 | 本轮未覆盖 |
 | --- | --- | --- |
@@ -8003,3 +8003,23 @@ P5。[验收脚本](../../Tests/Deployment/WindowsStatelessAcceptance.ps1) `f222
 | --- | --- |
 | p5-444-boota.log | `993590e5730222666d0d1fb8e4e1b321afeb136ad0c407867da3611b7b49697b` |
 | build-win442.log | `0fd976ddca97d1a39fcc0050ca3b243f3daac56f5f51681277587dff84492ca5` |
+
+<a id="nginx-preview-435"></a>
+
+### 第 435 轮 桌面与 SSH 卸载预览识别 Nginx 存储
+
+P5。代码 `1720480fa`。不变更安装，预览结果只作提示，执行时仍由安装引擎独立检查。
+
+| 渠道 | 范围与结果 |
+| --- | --- |
+| 本机 Windows 和 Windows SSH 采集脚本 | [服务器中心专项](../../Tests/Client/RelaxKonOS.ServerCenter.Tests/WindowsPreviewChannelChecks.cs)参数 `--uninstall-preview-only`。本机及 PowerShell 标准输入夹具核对空目录、受管目录、保留目录、暂存目录和异常文件。站点文件被独占时仍能判断阻断。通过 128 种选择和四模式引擎摘要检查。使用 Windows 本机临时根，未经过虚拟机 SSH。下列第一份输出摘录 PASS 行。 |
+| Linux SSH 采集脚本 | Ubuntu 普通账户运行 [29 项测试](../../Tests/Deployment/uninstall_preview_linux_checks.py)，两种模式均有模拟事实，另用真实私有用户目录检查上级仅可穿越、文件不可读、目录不可读及软链接。未输出站点文件名，清理夹具后宿主服务 PID 未变。 |
+
+| 本地记录 | SHA-256 | 仓库副本 |
+| --- | --- | --- |
+| p5-445-previewpass.log | `a7be0fd39a9b93c0163bf1393ac5fd76c94599fe474f50e52d2434554bb99cb6` | [原始输出](evidence/p5-445-previewpass.txt) |
+| p5-445-linux.log | `3e7ca252563bf95b4ed4b75c236ceaa354f77bc77e0ee4cc82a9c83ef20f5f50` | [原始输出](evidence/p5-445-linux.txt) |
+
+| 其他本地记录 | SHA-256 |
+| --- | --- |
+| p5-445b-preview.log | `5216fae30ed6cec2338703f6c06be018f8922d9d79971a0669354950cf0c0a4a` |
