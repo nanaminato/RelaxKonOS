@@ -9,6 +9,7 @@ using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Client.Services.Privileged;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.EventAlerts;
 using RelaxKonOS.Protocol.ServerCenter;
 using RelaxKonOS.Protocol.WebServers;
 
@@ -47,7 +48,7 @@ internal static class NativeSiteHandoffChecks
             var session = new AuthSession(new RelaxKonOsClient(http), null!, null!);
             phase = "login";
             var database = scenario == "--database-live";
-            var docker = scenario == "--docker-live-resolution";
+            var docker = scenario is "--docker-live-resolution" or "--docker-alert-handoff";
             var subscription = scenario is "--subscription-live-handoff" or "--profile-live-handoff";
             var smb = scenario is "--smb-live-handoff" or "--smb-removal-live-handoff";
             var firewall = scenario is "--firewall-live-handoff" or "--firewall-incoming-live-handoff" or "--firewall-outgoing-live-handoff" or "--firewall-incoming-reject-live-handoff" or "--firewall-outgoing-reject-live-handoff";
@@ -61,6 +62,29 @@ internal static class NativeSiteHandoffChecks
             {
                 phase = "database observation";
                 return await DatabaseLiveChecks.RunAsync(http, session, language, ct);
+            }
+            if (scenario == "--docker-alert-handoff")
+            {
+                phase = "docker network alert";
+                const string type = "docker.network_inspect_timeout";
+                var alertMemory = new UsageMemoryStore(Path.Combine(Path.GetTempPath(), $"alerts-{Guid.NewGuid():N}.json"));
+                var connection = alertMemory.Capture(session);
+                var alerts = new RemoteEventAlertClient(http, session);
+                async Task<OperationalAlertDto> Incident() =>
+                    (await alerts.ListAlertsAsync(connection, ct)).Items.Single(row => row.Type == type);
+                var open = await Incident();
+                if (open.Status != OperationalAlertStatus.Open || open.OccurrenceCount != 1 || open.AcknowledgedAt != null ||
+                    open.ProblemCode != type || (await alerts.SummaryAsync(connection, ct)).OpenCount != 1) return 81;
+                Console.WriteLine($"verified {open.AlertId:D}");
+                Console.Out.Flush();
+                if (await Console.In.ReadLineAsync(ct) != "refresh") return 82;
+                var resolved = await Incident();
+                if (resolved.AlertId != open.AlertId || resolved.LastEventId == open.LastEventId ||
+                    resolved.OccurrenceCount != 1 || resolved.Status != OperationalAlertStatus.Resolved ||
+                    resolved.AcknowledgedAt == null || resolved.ProblemCode != "docker.network_inspect_recovered" ||
+                    (await alerts.SummaryAsync(connection, ct)) is not { OpenCount: 0, AcknowledgedCount: 0 }) return 83;
+                Console.WriteLine($"PASS desktop observed Android acknowledgement and Core recovery {open.AlertId:D}");
+                return 0;
             }
             if (docker)
             {

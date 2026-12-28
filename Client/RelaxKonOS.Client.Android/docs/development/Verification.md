@@ -426,6 +426,12 @@ Compose 检查覆盖真实宿主、认证 HTTP 往返与 Android 设备交互。
 | AD08-T7 | 新实例恢复及升级后数据格式不兼容 | 校验数据和版本，阻止不兼容覆盖，记录演练结果 |
 | AD08-T8 | 重复故障、恢复、确认和敏感输出 | 不重复打扰，确认不关闭故障，通知无秘密 |
 
+**AD08-T8 真实 Docker 告警**
+
+使用 `-PrelaxkonIsolatedReview=true` 构建并安装 debug 与 androidTest。Ubuntu 私有 systemd 运行 [docker watch-api](../../../../Tests/Server/run-squid-systemd-linux.sh)，第五个参数为 SSH 操作账号的空目录 `/var/tmp/rk-nginx-clients.<随机字母数字>`，权限 0700。等 login 文件出现后，向 [exercise](../../../../Tests/Server/drive_nginx_handoff.py) 提供已验证的 SSH 连接、私有目录、桌面测试程序路径（单端传 None）、adb 路径、模拟器序列号及 `docker_alert=True`。测试凭据由驱动送入隔离包私有目录，禁止输出或放入仪器参数。
+
+[DockerAlertLiveTest](../../app/src/androidTest/java/app/relaxkonos/mobile/ui/manage/operations/DockerAlertLiveTest.kt) 使用 PAM 登录。在生产仓库查询 `status=open`、`source=docker` 与 `type=docker.network_inspect_timeout`，确认一次后重用旧状态须返回 409。服务端查到唯一确认记录后才恢复网络详情读取，检查同一告警已解决、事件恰有两条、注销后旧会话失效。双端场景还要核对桌面原会话刷新后仍是同一告警。
+
 ### 功能与故障场景
 
 `ImagePreviewRequestTest` 使用生产预览请求的发布门禁，检查读取取消继续传播且仅显式重试、解码挂起期间的迟到进度、失败/取消后暂存清理挂起期间的迟到进度，以及选中图片或会话归属失效后的旧失败与进度隔离。这些协程回归不替代真实图片解码、Compose 重试入口、提权及实体机旋转验证。

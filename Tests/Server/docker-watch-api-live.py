@@ -4,9 +4,12 @@ import fcntl
 watch = 'relaxkonos-docker-watch.service'
 owner = Path('/run/relaxkonos-docker-watch/owner')
 assert not entered.is_set() and not list_entered.is_set() and not inspect_entered.is_set()
-# Only the standby receives these options. Online Core cannot produce a probe result.
+# The current Core has already started with all probes off.
+mobile = Path('/opt/nginx-clients').is_dir()
 env.update(EventAlerts__DockerApiProbeEnabled='true', EventAlerts__DockerInventoryProbeEnabled='true',
            EventAlerts__DockerNetworkInspectProbeEnabled='true')
+if mobile:
+    env.update(EventAlerts__DockerApiProbeEnabled='false', EventAlerts__DockerInventoryProbeEnabled='false')
 with Path('/etc/relaxkonos/server.env').open('x') as file:
     os.fchmod(file.fileno(), 0o600)
     for key, value in env.items():
@@ -50,10 +53,60 @@ with socket.socket() as test:
     assert test.connect_ex(('127.0.0.1', 15514)) != 0
 time.sleep(14)
 assert not entered.is_set() and not list_entered.is_set() and not inspect_entered.is_set()
-assert all((data/'module-management'/name).is_file() for name in ['docker-info.lock', 'docker-inventory.lock', 'docker-network-inspect.lock'])
+locks = ['docker-network-inspect.lock']
+if not mobile:
+    locks += ['docker-info.lock', 'docker-inventory.lock']
+assert all((data/'module-management'/name).is_file() for name in locks)
 expect_offline(None, None, None)
-check('Core down, no Docker socket permission, three probes inconclusive')
+check('Core down, no Docker socket permission, enabled probes inconclusive')
 os.chmod('/run/docker.sock', 0o660)
+if mobile:
+    import runpy
+    verify_clients = runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients']
+    expect_offline(None, None, 0)
+    inspect_stall.set()
+    expect_offline(None, None, 1)
+    inspect_error.set()
+    inspect_stall.clear()
+    assert inspect_denied.wait(24)
+    check('standby alone opened network inspection incident, holding Engine denial')
+    stop()
+    processes = start(login=False)
+
+    def read_incident():
+        with sqlite3.connect(f"file:{server / env['EventAlerts__DatabasePath']}?mode=ro", uri=True) as db:
+            row, = db.execute("SELECT alert_id,occurrence_count,status FROM operational_alerts "
+                              "WHERE type='docker.network_inspect_timeout'")
+            actions = db.execute("SELECT kind FROM alert_actions WHERE alert_id=?", (row[0],)).fetchall()
+            return row, actions
+
+    (incident, count, state), actions = read_incident()
+    assert count == 1 and state == 0 and actions == []
+    def final_check(_):
+        assert read_incident() == ((incident, 1, 2), [('acknowledged',)])
+        assert checkpoint('docker-network-inspect') == 2 and checkpoint() is None
+        assert not entered.is_set() and not list_entered.is_set()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(verify_clients, password, final_check, android_only=True)
+        until = time.monotonic() + 90
+        while read_incident()[0][2] == 0:
+            if pending.done():
+                pending.result()
+                raise AssertionError('missing Android acknowledgement')
+            assert time.monotonic() < until
+            time.sleep(.2)
+        assert read_incident() == ((incident, 1, 1), [('acknowledged',)])
+        assert checkpoint('docker-network-inspect') == 1
+        check('Android acknowledgement committed once while network inspection was denied')
+        inspect_error.clear()
+        pending.result(timeout=60)
+    check('one persisted Android acknowledgement and automatic Core recovery ' + incident)
+    unit('stop')
+    stop()
+    check('systemd docker acceptance')
+    raise SystemExit(0)
+
 expect_offline(0, 0, 0)
 assert entered.is_set() and list_entered.is_set() and inspect_entered.is_set()
 check('three offline baselines with only the standby and Helper, no login')

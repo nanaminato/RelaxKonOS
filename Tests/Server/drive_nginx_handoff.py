@@ -128,20 +128,20 @@ def preview_workers(ssh, root, desktop_dll):
             relay.shutdown()
 
 
-def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publication=False, tunnels=False, proxy=False, squid=False, subscription=False, docker=False, firewall=False, firewall_defaults=None, firewall_reject=False, smb=False, database=False, subscription_recovery=False, profile=False, smb_removal=False, guardian_recovery=False, deployment_recovery=False):
+def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publication=False, tunnels=False, proxy=False, squid=False, subscription=False, docker=False, firewall=False, firewall_defaults=None, firewall_reject=False, smb=False, database=False, subscription_recovery=False, profile=False, smb_removal=False, guardian_recovery=False, deployment_recovery=False, docker_alert=False):
     if firewall_reject and (not firewall or firewall_defaults is not None):
         raise ValueError("UFW reject requires a single rule handoff")
     if firewall_defaults is not None and (not firewall or firewall_defaults not in ('incoming', 'outgoing', 'incoming-reject', 'outgoing-reject')):
         raise ValueError("UFW defaults require a firewall scenario and direction")
     if smb_removal and not smb:
         raise ValueError("Samba removal requires the Samba scenario")
-    if sum((publication, tunnels, proxy, squid, subscription, docker, firewall, smb, database, subscription_recovery, profile, guardian_recovery, deployment_recovery)) > 1:
+    if sum((publication, tunnels, proxy, squid, subscription, docker, firewall, smb, database, subscription_recovery, profile, guardian_recovery, deployment_recovery, docker_alert)) > 1:
         raise ValueError("Select one handoff scenario")
     if not re.fullmatch(r'/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+', root):
         raise ValueError('Invalid private fixture directory')
     if tablet_transport is not None:
         if (not adb or device is not None or type(tablet_transport) is not int or tablet_transport < 1
-                or not (firewall or database or subscription_recovery or guardian_recovery or deployment_recovery)):
+                or not (firewall or database or subscription_recovery or guardian_recovery or deployment_recovery or docker_alert)):
             raise ValueError('Select one explicit tablet transport for firewall, database or mobile recovery')
         target = [str(adb), '-t', str(tablet_transport)]
     else:
@@ -184,6 +184,43 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
             with sftp.open(root + '/login', 'rb') as login:
                 secret = login.read()
             sftp.remove(root + '/login')
+            if docker_alert:
+                assert re.fullmatch(b'[0-9a-f]{64}', secret)
+                if desktop is not None:
+                    observer = cleanup.enter_context(subprocess.Popen(
+                        [str(desktop), '--docker-alert-handoff', 'http://127.0.0.1:' + port + '/'],
+                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE))
+                    cleanup.callback(observer.kill)
+                    observer.stdin.write(secret + b'\n')
+                    observer.stdin.flush()
+                    ready = observer.stdout.readline().strip()
+                    if not re.fullmatch(rb'verified [a-f0-9-]{36}', ready):
+                        raise RuntimeError('Desktop failed to read open alert')
+                    incident = str(uuid.UUID(ready.split()[1].decode()))
+                    print('PASS desktop PAM and initial alert ' + incident, flush=True)
+                android_port, options = android_endpoint()
+                prefix = "run-as " + package
+                try:
+                    shell(prefix + " sh -c 'umask 077; mkdir -p files; cat > files/docker-alert'", secret)
+                    del secret
+                    result = shell("am instrument -w -e class app.relaxkonos.mobile.ui.manage.operations.DockerAlertLiveTest"
+                                   " -e dockerAlertPort " + android_port + options + " " + package +
+                                   ".test/androidx.test.runner.AndroidJUnitRunner")
+                    if b'OK (1 test)' not in result or b'FAILURES' in result:
+                        frames = re.findall(rb'DockerAlertLiveTest.kt:[0-9]+', result)
+                        raise RuntimeError('Android alert test failed at ' + str(frames[:3]))
+                    if desktop is not None:
+                        output, _ = observer.communicate(b'refresh\n', timeout=25)
+                        expected = 'PASS desktop observed Android acknowledgement and Core recovery ' + incident
+                        if observer.returncode or output.strip() != expected.encode():
+                            raise RuntimeError('Desktop failed to observe recovery, exit ' + str(observer.returncode))
+                        print(expected, flush=True)
+                    verify('android')
+                    print('PASS Android PAM, filtered network timeout, acknowledgement, stale action rejected, '
+                          'two events, automatic resolution and session invalidation', flush=True)
+                    return
+                finally:
+                    shell(prefix + " rm -f files/docker-alert")
             if guardian_recovery or deployment_recovery:
                 android_port, instrument_options = android_endpoint()
                 if guardian_recovery:
