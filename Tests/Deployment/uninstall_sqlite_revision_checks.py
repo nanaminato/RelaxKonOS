@@ -1,0 +1,157 @@
+"""Exercise the real uninstall coordinator over private pipes. Never invoke a removal."""
+import argparse
+from contextlib import closing
+import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import tempfile
+import threading
+import uuid
+
+
+def seed_ledger(db):
+    # Minimal projection. HostStorageChecks exercises the full migrated schema.
+    db.executescript("""
+        PRAGMA journal_mode=WAL;
+        CREATE TABLE relaxkonos_host_schema_migrations(version);
+        INSERT INTO relaxkonos_host_schema_migrations VALUES(42);
+        CREATE TABLE certificate_material_roots(relative_path TEXT PRIMARY KEY NOT NULL) STRICT;
+        CREATE TABLE application_deployment_roots(relative_path TEXT PRIMARY KEY NOT NULL) STRICT;
+        CREATE TABLE docker_container_operations(pending);
+        CREATE TABLE docker_network_operations(pending);
+        CREATE TABLE docker_network_creation_operations(pending);
+        CREATE TABLE docker_volume_operations(pending);
+        CREATE TABLE docker_image_operations(pending);
+        CREATE TABLE docker_image_pull_operations(pending);
+        CREATE TABLE docker_container_creation_operations(pending);
+        CREATE TABLE docker_image_import_operations(pending);
+        CREATE TABLE docker_image_build_operations(pending);
+        CREATE TABLE docker_engine_operations(pending);
+        CREATE TABLE docker_proxy_operations(pending);
+        CREATE TABLE docker_compose_operations(pending);
+        CREATE TABLE firewall_rule_operations(pending);
+        CREATE TABLE smb_share_operations(pending);
+        CREATE TABLE smb_windows_ownership_ledger(pending_operation,reconciliation_required);
+        CREATE TABLE smb_windows_server_security_ledger(reconciliation_required);
+        CREATE TABLE bookmarks(value);
+        CREATE TABLE proxy_profiles(value);
+        CREATE TABLE proxy_profile_publication(value);
+        CREATE TABLE tunnel_server_profiles(value);
+        CREATE TABLE tunnel_definitions(value);
+        CREATE TABLE tunnel_secrets(value);
+        CREATE TABLE proxy_subscriptions(pending_draft_operation_id,pending_draft_abandoning,
+            pending_draft_identity,pending_draft_previous_identity,pending_draft_retrieved_at);
+        CREATE TABLE certificate_operations(completed_at);
+        CREATE TABLE certificate_records(value);
+        CREATE TABLE acme_account_records(value);
+        CREATE TABLE certificate_deployment_records(value);
+        CREATE TABLE webserver_operations(completed_at);
+    """)
+
+
+def exercise(binary, mode, change, stage):
+    with tempfile.TemporaryDirectory(prefix="rk-revision-") as directory:
+        root = Path(directory).resolve()
+        program = root / "program"
+        program.mkdir()
+        data = root / "data"
+        server = data / "server"
+        modules = server / "module-management"
+        modules.mkdir(parents=True)
+        (modules / "host.lock").touch()
+        (modules / "state.json").write_text(json.dumps(dict(serviceId=uuid.uuid4().hex, revision="fixture",
+                                                           enabledIds=[], policies={}, plans=[], operations=[])))
+        main = server / "relaxkonos.db"
+        wal = server / "relaxkonos.db-wal"
+        with closing(sqlite3.connect(main, isolation_level=None)) as db:
+            seed_ledger(db)
+            db.execute("PRAGMA wal_autocheckpoint=0")
+            journal = server / "relaxkonos.db-journal"
+            if change == "journal":
+                assert db.execute("PRAGMA journal_mode=PERSIST").fetchone() == ("persist",)
+            db.execute("INSERT INTO firewall_rule_operations VALUES(0)")
+            sidecar = journal if change == "journal" else wal
+            if change != "journal":
+                db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+                if change == "wal":
+                    db.execute("UPDATE firewall_rule_operations SET rowid=2")
+                    assert db.execute("PRAGMA wal_checkpoint(RESTART)").fetchone()[0] == 0
+            files = (main, sidecar)
+            stamps = [f.stat() for f in files]
+            original = [f.read_bytes() for f in files]
+            revision = "a" * 64
+            args = [binary, f"coordinate-{mode}-uninstall", revision, "delete", "absent", program, data]
+            with subprocess.Popen(args, cwd=root, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+                timer = threading.Timer(40, proc.kill)
+                timer.start()
+                try:
+                    def read():
+                        line = proc.stdout.readline().rstrip()
+                        assert line, (mode, stage, change, proc.poll())
+                        return line
+
+                    def reply(expected, answer):
+                        assert read() == expected, expected
+                        print(answer, file=proc.stdin, flush=True)
+
+                    plan = read()
+                    assert plan.startswith("plan ") and json.loads(plan[5:])["revision"] == revision
+                    reply("freeze", "freeze ok")
+                    reply("revision", "revision " + revision)
+                    reply("independence", "independence ok")
+                    for step in ("programs", "data"):
+                        if step == stage:
+                            if change == "journal":
+                                # A PERSIST commit zeros the header. Change one inactive
+                                # trailing byte only in this disposable, non-hot journal.
+                                assert len(original[1]) > 512 and original[1][:8] == bytes(8)
+                                with journal.open("r+b") as file:
+                                    file.seek(-1, os.SEEK_END)
+                                    file.write(bytes([original[1][-1] ^ 1]))
+                            else:
+                                db.execute("INSERT INTO firewall_rule_operations VALUES(0)")
+                                if change == "main":
+                                    db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+                            for stamp, file in zip(stamps, files):
+                                assert os.path.samestat(stamp, file.stat()) and stamp.st_size == file.stat().st_size
+                            changed = [old != f.read_bytes() for old, f in zip(original, files)]
+                            assert changed == [change == "main", change != "main"], changed
+                            # A fresh plan can proceed. Only the old approval must fail.
+                            result = subprocess.run([binary, "check-data-purge", server], cwd=root,
+                                                    capture_output=True, text=True, timeout=15, check=True)
+                            assert result.stdout.strip() == "purge-check-ok"
+                        reply(step, step + " ready")
+                        if step == stage:
+                            reply(step + " denied", step + " refused")
+                            break
+                        reply(step + " approved", step + " ok")
+                    result = read()
+                    assert result.startswith("receipt ")
+                    receipt = json.loads(result[8:])
+                    assert proc.wait(timeout=8) == (66 if stage else 0)
+                    assert receipt["succeeded"] == (stage is None)
+                    if stage:
+                        failure, = receipt["failed"]
+                        assert failure["errorCode"] == f"uninstall.{mode}_purge_drift"
+                        assert failure["targetId"] == ("platform.binaries" if stage == "programs" else "platform.data")
+                        assert [r["targetId"] for r in receipt["notExecuted"]] == (
+                            ["platform.data"] if stage == "programs" else [])
+                    assert db.execute("SELECT count(*) FROM firewall_rule_operations").fetchone()[0] == (2 if stage and change != "journal" else 1)
+                finally:
+                    timer.cancel()
+                    if proc.poll() is None:
+                        proc.kill()
+            print(f"PASS {mode} {change} before {stage} denied" if stage else f"PASS {mode} stable approval", flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("server", type=Path)
+    binary = parser.parse_args().server.resolve(strict=True)
+    for mode in ("user", "system"):
+        exercise(binary, mode, None, None)
+        for target in ("programs", "data"):
+            for variant in ("wal", "main", "journal"):
+                exercise(binary, mode, variant, target)

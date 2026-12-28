@@ -5,6 +5,7 @@ import uuid
 from contextlib import contextmanager
 import os
 from pathlib import Path
+import runpy
 import shutil
 import sqlite3
 import subprocess
@@ -300,43 +301,7 @@ exit 0
     assert not database.exists()
     db = sqlite3.connect(database)
     try:
-        # Minimal projection. HostStorageChecks exercises the full migrated schema.
-        db.executescript("""
-            PRAGMA journal_mode=WAL;
-            CREATE TABLE relaxkonos_host_schema_migrations(version);
-            INSERT INTO relaxkonos_host_schema_migrations VALUES(42);
-            CREATE TABLE certificate_material_roots(relative_path TEXT PRIMARY KEY NOT NULL) STRICT;
-            CREATE TABLE application_deployment_roots(relative_path TEXT PRIMARY KEY NOT NULL) STRICT;
-            CREATE TABLE docker_container_operations(pending);
-            CREATE TABLE docker_network_operations(pending);
-            CREATE TABLE docker_network_creation_operations(pending);
-            CREATE TABLE docker_volume_operations(pending);
-            CREATE TABLE docker_image_operations(pending);
-            CREATE TABLE docker_image_pull_operations(pending);
-            CREATE TABLE docker_container_creation_operations(pending);
-            CREATE TABLE docker_image_import_operations(pending);
-            CREATE TABLE docker_image_build_operations(pending);
-            CREATE TABLE docker_engine_operations(pending);
-            CREATE TABLE docker_proxy_operations(pending);
-            CREATE TABLE docker_compose_operations(pending);
-            CREATE TABLE firewall_rule_operations(pending);
-            CREATE TABLE smb_share_operations(pending);
-            CREATE TABLE smb_windows_ownership_ledger(pending_operation,reconciliation_required);
-            CREATE TABLE smb_windows_server_security_ledger(reconciliation_required);
-            CREATE TABLE bookmarks(value);
-            CREATE TABLE proxy_profiles(value);
-            CREATE TABLE proxy_profile_publication(value);
-            CREATE TABLE tunnel_server_profiles(value);
-            CREATE TABLE tunnel_definitions(value);
-            CREATE TABLE tunnel_secrets(value);
-            CREATE TABLE proxy_subscriptions(pending_draft_operation_id,pending_draft_abandoning,
-                pending_draft_identity,pending_draft_previous_identity,pending_draft_retrieved_at);
-            CREATE TABLE certificate_operations(completed_at);
-            CREATE TABLE certificate_records(value);
-            CREATE TABLE acme_account_records(value);
-            CREATE TABLE certificate_deployment_records(value);
-            CREATE TABLE webserver_operations(completed_at);
-        """)
+        runpy.run_path(str(Path(__file__).with_name("uninstall_sqlite_revision_checks.py")))["seed_ledger"](db)
         # The purge target is the recorded data root. It must not use the
         # module store under the independent executable fixture above.
         verify(True, 66)
