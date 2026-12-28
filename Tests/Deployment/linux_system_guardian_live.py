@@ -318,6 +318,89 @@ if phase:
 
 receiving = Path("/opt/exchange").is_dir()
 identity = install(tls=receiving)
+if Path('/opt/test-tailscale-disable').is_file():
+    import hashlib
+    import http.client
+    unit = 'relaxkonos-server.service'
+    agent = pid('guardian')
+    helper = pid('privileged-helper')
+    assert agent and helper
+    drop = Path('/run/systemd/system/relaxkonos-server.service.d')
+    drop.mkdir(parents=True)
+    config = drop/'test.conf'
+    output = Path('/opt/tailscale-server.log')
+
+    def control(*args):
+        subprocess.run(['systemctl', *args], check=True, timeout=40, capture_output=True)
+
+    def start(enabled, rejection=None):
+        control('stop', unit)
+        output.write_bytes(b'')
+        config.write_text('[Service]\nRestart=no\nLimitCORE=0\nStandardError=append:/opt/tailscale-server.log\n'
+                          f'Environment=Modules__Tailscale__Enabled={str(enabled).lower()}\n')
+        control('daemon-reload')
+        control('reset-failed', unit)
+        control('start', unit)
+        for _ in range(100):
+            if rejection:
+                if not pid('server') and rejection in output.read_bytes():
+                    assert b'relaxkonos.tailscale is disabled' in output.read_bytes()
+                    break
+            else:
+                client = http.client.HTTPConnection('127.0.0.1', 5000, timeout=2)
+                try:
+                    client.request('GET', '/api/v1.0/tailscale/status')
+                    status = client.getresponse().status
+                    assert status == (401 if enabled else 404), (enabled, status)
+                    break
+                except OSError:
+                    pass
+                finally:
+                    client.close()
+            time.sleep(.25)
+        else:
+            raise AssertionError(('unexpected disabled startup result', enabled, bool(rejection), pid('server')))
+        assert agent == pid('guardian') and helper == pid('privileged-helper')
+
+    start(False)
+    owner = (data/'server/relaxkonos.db').stat()
+    assert owner.st_uid != 0
+    for folder, table, kind in (('tailscale-operations', 'operations', 'control'),
+                                ('tailscale-login', 'login_operations', 'login')):
+        directory = data/'server'/folder
+        directory.mkdir(mode=0o700)
+        os.chown(directory, owner.st_uid, owner.st_gid)
+        path = directory/'operations.db'
+        reason = f'Tailscale {kind} receipts require verification.'.encode()
+        start(False, reason)
+        assert not path.exists()
+        db = sqlite3.connect(path)
+        try:
+            db.execute(f'CREATE TABLE {table}(id TEXT PRIMARY KEY, document BLOB NOT NULL, '
+                       'pending INTEGER NOT NULL CHECK(pending IN (0,1)))')
+            db.execute(f'INSERT INTO {table} VALUES (?,randomblob(120),1)', (str(uuid.uuid4()),))
+            db.commit()
+            path.chmod(0o600)
+            os.chown(path, owner.st_uid, owner.st_gid)
+            before = hashlib.sha256(path.read_bytes()).digest()
+            start(False, reason)
+            start(True)
+            assert hashlib.sha256(path.read_bytes()).digest() == before
+            assert db.execute(f'UPDATE {table} SET pending=0 WHERE pending=1').rowcount == 1
+            db.commit()
+        finally:
+            db.close()
+        start(False)
+        print('PASS LinuxSystem', kind, 'missing and pending ledger refused disabled startup, enabled HTTP 401 with unchanged ledger, settled disabled HTTP 404')
+    config.unlink()
+    drop.rmdir()
+    control('daemon-reload')
+    assert agent == pid('guardian') and helper == pid('privileged-helper')
+    print('PASS Guardian and Helper retained original PIDs across Core restarts')
+    remove('--remove-data')
+    assert not data.exists() and not program.exists()
+    print('PASS LinuxSystem Tailscale disabled startup checks and final purge')
+    raise SystemExit(0)
 if Path('/opt/task-fixtures').is_dir():
     import runpy
     core, agent = pid('server'), pid('guardian')

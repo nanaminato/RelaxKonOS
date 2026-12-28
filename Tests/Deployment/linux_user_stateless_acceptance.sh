@@ -92,6 +92,75 @@ PY
 fi
 ApplicationDeployments__RootDirectory=data/custom/history BackupRecovery__RootDirectory=data/custom/backups install_candidate
 unset ApplicationDeployments__RootDirectory BackupRecovery__RootDirectory
+if [[ ${4:-} == --tailscale-disable ]]; then
+    [[ $# == 4 && $guardian == false ]]
+    ulimit -c 0
+    "$engine" stop
+    python3 -I -B - "$engine" "$state" "$port" <<'PY'
+import hashlib, http.client, os, sqlite3, subprocess, sys, time, uuid
+from pathlib import Path
+engine, state, port = sys.argv[1], Path(sys.argv[2]), int(sys.argv[3])
+def start(enabled):
+    env = dict(os.environ, Modules__Tailscale__Enabled=str(enabled).lower())
+    subprocess.run([engine, 'start'], env=env, capture_output=True, check=True, timeout=20)
+    for _ in range(80):
+        try:
+            client = http.client.HTTPConnection('127.0.0.1', port, timeout=2)
+            client.request('GET', '/healthz')
+            if client.getresponse().status == 200:
+                client.close()
+                client = http.client.HTTPConnection('127.0.0.1', port, timeout=2)
+                client.request('GET', '/api/v1.0/tailscale/status')
+                status = client.getresponse().status
+                assert status == (401 if enabled else 404), (enabled, status)
+                break
+        except OSError:
+            pass
+        finally:
+            client.close()
+        time.sleep(.25)
+    else:
+        raise AssertionError('Core did not become healthy')
+    subprocess.run([engine, 'stop'], check=True, capture_output=True, timeout=45)
+
+def refused(reason):
+    attempt = subprocess.run([engine, 'start', '--foreground'], timeout=25, capture_output=True,
+                             env=dict(os.environ, Modules__Tailscale__Enabled='false'))
+    output = attempt.stdout + attempt.stderr
+    assert attempt.returncode != 0 and b'relaxkonos.tailscale is disabled' in output and reason in output, attempt.returncode
+    assert not (state/'run/server.pid').exists()
+
+start(False)
+for folder, table, kind in (('tailscale-operations', 'operations', 'control'),
+                            ('tailscale-login', 'login_operations', 'login')):
+    directory = state/'server'/folder
+    directory.mkdir(mode=0o700)
+    path = directory/'operations.db'
+    reason = f'Tailscale {kind} receipts require verification.'.encode()
+    refused(reason)
+    assert not path.exists()
+    db = sqlite3.connect(path)
+    try:
+        db.execute(f'CREATE TABLE {table}(id TEXT PRIMARY KEY, document BLOB NOT NULL, '
+                   'pending INTEGER NOT NULL CHECK(pending IN (0,1)))')
+        db.execute(f'INSERT INTO {table} VALUES (?,randomblob(120),1)', (str(uuid.uuid4()),))
+        db.commit()
+        before = hashlib.sha256(path.read_bytes()).digest()
+        refused(reason)
+        start(True)
+        assert hashlib.sha256(path.read_bytes()).digest() == before
+        assert db.execute(f'UPDATE {table} SET pending=0 WHERE pending=1').rowcount == 1
+        db.commit()
+    finally:
+        db.close()
+    start(False)
+    print('PASS LinuxUser', kind, 'missing and pending ledger refused disabled startup, enabled HTTP 401 with unchanged ledger, settled disabled HTTP 404')
+PY
+    "$engine" uninstall --delete-data --confirm-delete-data
+    [[ ! -e "$state" && ! -e "$data/server" ]]
+    echo "PASS LinuxUser Tailscale disabled startup checks and final purge"
+    exit 0
+fi
 if [[ ${4:-} == --proxy-profile ]]; then
     [[ $# == 4 && $guardian == false ]]
     python3 -I -B "$auth_check" "$state" "$data" "$work" profile
