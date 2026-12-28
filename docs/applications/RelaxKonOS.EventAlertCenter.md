@@ -204,6 +204,8 @@ EventAlerts.DockerSampleSeconds 默认 15 秒，可设 5 至 60 秒。连续两�
 
 Core 和 Helper 同时停服时，systemd 仍可保留服务最近一次进入和离开非活动状态的单调时间。连续两次读取同一运行实例后，Core 将当前激活时间与 SQLite 中的上次运行基线比较。仅在安装实例、系统启动标识及单元路径、启用状态、附加配置路径的摘要一致，且上次激活、退出、停机、启动、当前激活的次序成立时补报。停机时长至少为 DockerSampleSeconds 乘 DockerStoppedSamples，默认 45 秒。已记过停机时只补恢复。故障、恢复、告警投影和激活检查点在同一事务内提交，订阅端只收到最终状态。事件时间为重新观察确认的时间。
 
+[361 版实测](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#docker-suspension-361)在隔离启动中暂停 dockerd、冻结整个服务，两次均保持 systemd active。独立测试客户端确认 Engine API 超时，恢复后读到 HTTP 200。生产监测未调用 API。
+
 [315 版实测](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#docker-heartbeat-315)已验证两个进程均退出期间的停机和恢复。仅能补报最近一段有完整时间记录的持续停机。系统重启、单元被回收、初次观察及时间证据缺失时重新建立运行基线。摘要不验证单元文件内容。更早的多次故障和低于阈值的离线间隔不会按次数重建。暂停不会改变单元激活时间，若整个暂停区间均无平台采样，同样无法补报。
 
 Compose 台账的 `Failed` 与 `PartialFailed` 都计为失败，`Succeeded` 表示恢复。事件按项目名派生的稳定 ID 聚合，沿用[部署补报规则](#81-应用部署)。不支持 Docker 的宿主不读取 Compose 台账。Windows Docker Desktop、远端 Engine、其他 Docker 操作失败的完整接入仍待完成。CLI 输出、镜像名、容器名、挂载路径、命令行和 registry 凭据不得进入中心。
