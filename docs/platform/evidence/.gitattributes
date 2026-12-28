@@ -9,3 +9,5 @@ fw381-handoff.txt -text whitespace=cr-at-eol
 purge382-linux-full.txt -text whitespace=cr-at-eol
 purge382-windows-full.txt -text whitespace=cr-at-eol
 purge382-ubuntu.txt -text whitespace=cr-at-eol
+purge383-linux.txt -text whitespace=cr-at-eol
+purge383-windows-pass.txt -text whitespace=cr-at-eol

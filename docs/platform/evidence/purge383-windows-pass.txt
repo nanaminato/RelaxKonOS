@@ -1,0 +1,6 @@
+receipt uplan-2090f4ce9c594484bc07f972f2c94c55 False uninstall.system_purge_drift
+PASS in-place SQLite metadata retained, quick_check ok, journal delete
+PASS late data change refused after program removal, original identity reinstalled, change sqlite
+receipt uplan-0148aa57949949c2afa6a1a08ce41e7b True
+PASS windowsSystem SQLite recovery and cleanup
+PASS finished WindowsSystem
