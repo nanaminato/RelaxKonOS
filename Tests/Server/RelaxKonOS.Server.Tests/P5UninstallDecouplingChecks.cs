@@ -368,6 +368,52 @@ internal static class P5UninstallDecouplingChecks
             TestAssert.Assert(invalid.Failed.Single().Stage == UninstallExecutionStage.VerifyComponentReceipts && invalid.NotExecuted.Count == 2,
                 "Invalid maintenance receipt allowed platform removal.");
         }
+        foreach (var guardian in new[] { "remove", "absent" })
+        foreach (var batch in new[] { "none", "mihomo" })
+        {
+            var first = guardian == "remove" ? "guardian" : "programs";
+            var before = new List<string>(verified);
+            var prompts = new List<string>(prefix);
+            if (batch != "none")
+            {
+                before.AddRange(["components ready", "components ok", "verify-components ok"]);
+                prompts.AddRange(["components", "components approved", "verify-components"]);
+            }
+            var reviews = 0;
+            var refusedPlan = await Check("delete", guardian, [.. before, first + " ready", first + " failed"],
+                [.. prompts, first, first + " denied"], false, _ => ++reviews == (batch == "none" ? 2 : 3) ? "changed" : "clean",
+                system: true, components: batch);
+            var refusal = refusedPlan.Failed.Single();
+            TestAssert.Assert(refusal.ErrorCode == "uninstall.system_purge_drift", "Expected refusal before approval.");
+
+            async Task<int> Retry(UninstallExecutionReceipt prior)
+            {
+                var replies = new List<string>(verified);
+                if (batch != "none") replies.Add("verify-components ok");
+                if (guardian == "remove") replies.AddRange(["guardian ready", "guardian ok"]);
+                replies.AddRange(["programs ready", "programs ok", "data ready", "data ok"]);
+                using var output = new StringWriter();
+                using var input = new StringReader(System.Text.Json.JsonSerializer.Serialize(prior) + "\n" + string.Join('\n', replies));
+                var code = await RelaxKonOS.Server.Installations.PlatformUninstallDriver.RunAsync(
+                    [revision, "delete", guardian, "/opt/program", "/var/data", batch, "none"], input, output,
+                    ServerInstallMode.LinuxSystem, _ => "clean", resumePlan: true);
+                if (code == 0)
+                {
+                    var lines = output.ToString().Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+                    TestAssert.Assert(lines[^1].Contains(prior.PlanId) && lines.Contains("programs approved") &&
+                        lines.Contains("data approved") && lines.Contains("guardian approved") == (guardian == "remove") &&
+                        lines.Contains("verify-components") == (batch != "none") && !lines.Contains("components"),
+                        "The retry lost its plan, repeated maintenance or skipped approval.");
+                }
+                return code;
+            }
+            TestAssert.Assert(await Retry(refusedPlan) == 0 &&
+                await Retry(refusedPlan with { Failed = [refusal with { ErrorCode = "uninstall.system_programs_failed" }] }) == 66 &&
+                await Retry(refusedPlan with { Failed = [refusal with { TargetId = "platform.data" }] }) == 66 &&
+                await Retry(refusedPlan with { RecoveryMaterialPreserved = false }) == 66,
+                "Program approval retry did not require the exact failed boundary.");
+        }
+        Console.WriteLine("PASS LinuxSystem pre-approval refusal retry with and without Guardian and verified checks.");
         async Task<(int Code, string Output)> Resume(string batch, string receipt, ServerInstallMode mode = ServerInstallMode.LinuxSystem)
         {
             using var output = new StringWriter();
@@ -375,7 +421,7 @@ internal static class P5UninstallDecouplingChecks
             var code = await RelaxKonOS.Server.Installations.PlatformUninstallDriver.RunAsync(
                 [revision, "retain", "absent", mode == ServerInstallMode.LinuxSystem ? "/opt/program" : @"C:\Program",
                     mode == ServerInstallMode.LinuxSystem ? "/var/data" : @"C:\State", batch, "none"], input, output,
-                mode, resumeComponentVerification: true);
+                mode, resumePlan: true);
             return (code, output.ToString());
         }
         var initial = await Check("retain", "absent", [.. verified, "components ok", "verify-components failed"],

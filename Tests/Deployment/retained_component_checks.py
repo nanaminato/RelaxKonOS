@@ -126,6 +126,7 @@ for name,stage,target in steps:
         sys.exit(66)
     print(name,flush=True)
     result = input()
+    allow = True
     if result == name+" ready":
         assert name in ("components","guardian","programs","data") and retention=="delete"
         if name == "programs" and (root/"late-unit").exists():
@@ -136,11 +137,12 @@ for name,stage,target in steps:
         if not allow:
             assert result==name+" failed"
     if result == name+" failed":
-        failed.append(dict(stage=stage,targetId=target,status="Failed"))
+        failed.append(dict(stage=stage,targetId=target,status="Failed",
+                           errorCode="uninstall.system_purge_drift" if not allow else "uninstall.system_step_failed"))
     else:
         assert result == name+" "+(revision if name=="revision" else "ok")
         done.append(dict(stage=stage,targetId=target,status="Completed"))
-print("receipt",json.dumps(dict(planId=plan,planRevision=revision,succeeded=not failed,
+print("receipt",json.dumps(dict(planId=plan,planRevision=revision,succeeded=not failed,recoveryMaterialPreserved=True,
                                  completed=done,failed=failed,notExecuted=pending)))
 sys.exit(66 if failed else 0)
 """
@@ -380,6 +382,27 @@ echo guardian-uninstall-ok
         self.assertEqual(receipt["failed"][0]["targetId"], "executor.guardian")
         self.assertEqual(len(receipt["notExecuted"]), 2)
         self.assertTrue(self.program.exists() and self.database.exists() and (self.data/"guardian/program").exists())
+
+    def test_resume_before_first_program_approval(self):
+        block = self.root / "block-guardian"
+        block.touch()
+        receipt = self.uninstall("--remove-data", expected=66)
+        block.unlink()
+        retry = ("--remove-data", "--resume-plan", receipt["planId"])
+        journal = self.receipt.with_name("uninstall.json")
+        saved = journal.read_bytes()
+        calls = (self.root / "calls").read_bytes().count(b"stop ")
+        for key, value in (("errorCode", "uninstall.system_guardian_failed"),
+                           ("targetId", "platform.binaries"), ("stage", "CleanPlatformData")):
+            changed = json.loads(saved)
+            changed["receipt"]["failed"][0][key] = value
+            journal.write_text(json.dumps(changed))
+            self.uninstall(*retry, expected=66)
+        self.assertEqual(calls, (self.root / "calls").read_bytes().count(b"stop "))
+        journal.write_bytes(saved)
+        final = self.uninstall(*retry)
+        self.assertEqual(final["planId"], receipt["planId"])
+        self.assertFalse(self.program.exists() or self.database.exists())
 
     def test_purge_denial_after_program_removal(self):
         (self.root / "block-data").touch()

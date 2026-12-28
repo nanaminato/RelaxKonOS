@@ -576,6 +576,51 @@ if Path('/opt/test-component-uninstall').is_file():
     assert final['receipt']['planId'] == failure['planId'] and audit.read_bytes() == proof
     assert not program.exists() and not data.exists()
     print('PASS same plan and original component operation verified in another process without redispatch')
+    identity = install()
+    hook = Path('/opt/program-refusal')
+    hook.mkdir(mode=0o700)
+    # Change an empty directory identity after the batch receipt is archived,
+    # before the first irreversible program step can receive approval.
+    wrapper = hook/'systemctl'
+    wrapper.write_text("""#!/bin/bash
+set -eu
+/usr/bin/systemctl "$@"
+if [[ $# == 2 && $1 == stop && $2 == relaxkonos-privileged-helper.service ]]; then
+    cd /var/lib/relaxkonos/server
+    [[ -d managed-certificates && ! -L managed-certificates && ! -e original-certificates ]]
+    mv managed-certificates original-certificates
+    mkdir managed-certificates
+    chown --reference=original-certificates managed-certificates
+    chmod --reference=original-certificates managed-certificates
+fi
+""")
+    wrapper.chmod(0o700)
+    result = subprocess.run(['bash', bundle/'deployment/bootstrap/uninstall-relaxkonos.sh',
+                             '--non-interactive', '--expected-installation-id', identity, *options],
+                            env=dict(os.environ, PATH=str(hook)+':'+os.environ['PATH']),
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=110)
+    assert result.returncode == 66, result.returncode
+    stopped, = [json.loads(row.removeprefix('uninstall-execution ')) for row in result.stdout.splitlines()
+                if row.startswith('uninstall-execution ')]
+    refusal, = stopped['failed']
+    assert refusal['targetId'] == 'executor.guardian' and refusal['errorCode'] == 'uninstall.system_purge_drift', refusal
+    assert len(stopped['completed']) == 5 and stopped['completed'][-1]['stage'] == 'VerifyComponentReceipts'
+    assert program.exists() and (guardian/'program').exists() and json.loads(journal.read_bytes())['receipt'] == stopped
+    original = data/'server/original-certificates'
+    current = data/'server/managed-certificates'
+    assert not current.samefile(original) and not any(current.iterdir()) and not any(original.iterdir())
+    current.rmdir()
+    original.rename(current)
+    proof = audit.read_bytes()
+    assert proof == local.read_bytes()
+    retry = ('--resume-plan', stopped['planId'])
+    remove('--remove-data', *retry, expect=66)
+    assert json.loads(journal.read_bytes())['receipt'] == stopped
+    remove(*options, *retry)
+    resumed = json.loads(journal.read_bytes())['receipt']
+    assert resumed['planId'] == stopped['planId'] and resumed['succeeded'] and audit.read_bytes() == proof
+    assert not program.exists() and not data.exists()
+    print('PASS refused first program approval retained Guardian and Core, changed selection denied, same plan resumed with original receipt')
     print('PASS LinuxSystem staged component uninstall and cleanup')
     raise SystemExit(0)
 if Path('/opt/test-guardian-watch').is_file():

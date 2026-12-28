@@ -23,7 +23,7 @@ switch (args)
             : OperatingSystem.IsLinux() ? systemUninstall ? ServerInstallMode.LinuxSystem : ServerInstallMode.LinuxUser : null;
         Environment.ExitCode = uninstallMode.HasValue && Console.IsInputRedirected && Console.IsOutputRedirected
             ? await PlatformUninstallDriver.RunAsync(args[1..], Console.In, Console.Out, uninstallMode.Value,
-                resumeComponentVerification: args[0].StartsWith("resume-", StringComparison.Ordinal)) : 64;
+                resumePlan: args[0].StartsWith("resume-", StringComparison.Ordinal)) : 64;
         return;
     case ["postgresql-cluster" or "mysql-cluster", ..]:
         Environment.ExitCode = DatabaseClusterCommand.Run(args); return;

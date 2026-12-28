@@ -35,7 +35,7 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
     }
 
     internal static async Task<int> RunAsync(string[] args, TextReader input, TextWriter output, ServerInstallMode mode,
-        Func<string, string?>? review = null, bool resumeComponentVerification = false)
+        Func<string, string?>? review = null, bool resumePlan = false)
     {
         var windows = mode is ServerInstallMode.WindowsSystem or ServerInstallMode.WindowsUser;
         var system = mode is ServerInstallMode.LinuxSystem or ServerInstallMode.WindowsSystem;
@@ -46,7 +46,7 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
             || (components != "none" && (mode == ServerInstallMode.LinuxUser || guardian == "keep" ||
                 !ManagedComponentCleanup.ValidSelection(components) ||
                 components != string.Join(",", new[] { "smb", "nginx", "frp", "mihomo" }.Intersect(components.Split(',')))))
-            || (authorizations != "none" && (!OfflineBusinessRemoval.ValidSelection(authorizations, system) || resumeComponentVerification))
+            || (authorizations != "none" && (!OfflineBusinessRemoval.ValidSelection(authorizations, system) || resumePlan))
             || UninstallPlanCoordinator.MayOverlap(data, state, windows)) return 64;
 
         var directory = state + (windows ? @"\server" : "/server");
@@ -73,11 +73,13 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
         if (components != "none")
             plan = plan with { Selection = plan.Selection with { RemoveComponents = ["batch." + components] } };
         UninstallExecutionReceipt? previous = null;
-        if (resumeComponentVerification)
+        if (resumePlan)
         {
             // Only the bootstrapper holding the deployment lock can authorize a
             // resume. It rechecks the local authorization before acknowledging freeze.
-            if (mode == ServerInstallMode.LinuxUser || components is not ("mihomo" or "smb" or "smb,mihomo") ||
+            var linuxPurge = mode == ServerInstallMode.LinuxSystem && retention == "delete" && guardian != "keep";
+            if (mode == ServerInstallMode.LinuxUser ||
+                components is not ("mihomo" or "smb" or "smb,mihomo") && !(linuxPurge && components == "none") ||
                 mode == ServerInstallMode.WindowsUser && components != "mihomo")
                 return 64;
             var line = await input.ReadLineAsync();
@@ -85,10 +87,20 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
             try { previous = JsonSerializer.Deserialize<UninstallExecutionReceipt>(line); }
             catch (JsonException) { return 66; }
             if (previous is not { Succeeded: false, RecoveryMaterialPreserved: true, PlanId: { Length: 38 } id,
-                Completed: [_, _, _, { Stage: UninstallExecutionStage.ProcessExplicitComponents }],
-                Failed: [{ Stage: UninstallExecutionStage.VerifyComponentReceipts }], NotExecuted: not null } ||
+                Completed: not null, Failed: [var failure], NotExecuted: not null } ||
                 !id.StartsWith("uplan-", StringComparison.Ordinal) || !id[6..].All(char.IsAsciiHexDigitLower) ||
                 previous.PlanRevision != revision) return 66;
+            var verification = components != "none" && failure.Stage == UninstallExecutionStage.VerifyComponentReceipts &&
+                previous.Completed is [_, _, _, { Stage: UninstallExecutionStage.ProcessExplicitComponents }];
+            // Only this refusal proves the engine never received approval for
+            // the first program removal. Never replay partial filesystem work.
+            var refused = linuxPurge && failure is { Stage: UninstallExecutionStage.RemovePrograms,
+                ErrorCode: "uninstall.system_purge_drift" } &&
+                failure.TargetId == (guardian == "remove" ? "executor.guardian" : "platform.binaries") &&
+                (components == "none" ? previous.Completed is [_, _, _] :
+                    previous.Completed is [_, _, _, { Stage: UninstallExecutionStage.ProcessExplicitComponents },
+                        { Stage: UninstallExecutionStage.VerifyComponentReceipts }]);
+            if (!verification && !refused) return 66;
             plan = plan with { PlanId = id };
         }
         var driver = new PlatformUninstallDriver(plan, guardian, input, output,

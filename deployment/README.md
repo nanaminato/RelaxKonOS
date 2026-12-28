@@ -238,7 +238,12 @@ Linux 个人版卸载由安装引擎持有 launcher.lock，并通过私有管道
 
 系统卸载器在 `/var/lib/relaxkonos-deployment/uninstall.json` 保存最近一次计划和核实后的结果，文件权限为 0600。新计划会覆盖旧记录。状态 `running`、未决事务和中途断电都需要人工核实，不能用作续跑凭证。不要修改授权文件或组件回执。
 
-仅当 `state` 为 `finished`、平台回执显示 `ProcessExplicitComponents` 成功且 `VerifyComponentReceipts` 失败、原清单只含 `mihomo`、`smb` 或两者时，才可在原机器核实原因并修复归档目录等问题。在原 `uninstall-relaxkonos.sh` 命令上追加 `--resume-plan <原回执的 planId>`，沿用原安装号、路径、数据处理选择和组件清单。确认时重新检查清空范围。执行器重查清单和原始回执，只在确认授权后跳过该批次的重复调用。FRP 和 Nginx 尚不能独立证明中断后没有新安装，拒绝按前次完成记录跳过处理。该选项仅供直接调用系统卸载脚本。
+仅接受 `state` 为 `finished`、有完整失败回执、明确保留恢复材料且未选择业务记录的计划。先在原机器核对原因并处理，以下两种情况可以续跑。
+
+- 组件执行成功，在 `VerifyComponentReceipts` 阶段明确失败。原清单只含 `mihomo`、`smb` 或两者。修复归档目录等问题后仍须复核同一份本地回执。
+- 清空复核在第一项 `RemovePrograms` 授权前因 `uninstall.system_purge_drift` 拒绝。必须没有已完成的程序删除步骤。移除 Guardian 时第一项是 `executor.guardian`，未安装 Guardian 时是 `platform.binaries`。不支持保留 Guardian 的计划。可以不选组件，或已有上述纯检查批次的成功执行及核验回执。查明目录或台账变化，先核对所有需要保留的内容。续跑会在停服后重新建立清空基准。不得用续跑处理不明写入、已发出删除批准后的错误或部分删除。
+
+在原 `uninstall-relaxkonos.sh` 命令上追加 `--resume-plan <原回执的 planId>`，沿用原安装号、路径、数据处理选择和组件清单。确认时重新检查清空范围。如有组件检查，执行器重查清单和原始回执，只在确认授权后跳过该批次的重复调用，再次核验回执。FRP 和 Nginx 尚不能独立证明中断后没有新安装，拒绝按前次完成记录跳过处理。该选项仅供直接调用系统卸载脚本。
 
 Linux 系统版由持有 /run/relaxkonos-bootstrap.lock 的卸载器核对安装记录、服务与定时器归属、独立负载和挂载。在确认后、停服前再次核对，按 systemd 记录的 Server 账户通过私有管道运行已安装的 `coordinate-system-uninstall`。协调器不接收待删除路径清单。卸载器按本地选择依次停写、复核、检查独立性、移除选中的 Guardian 及平台程序、按需清空。每一步只能请求本地预定动作。某步失败时保留退出码，后续删除停止。引擎在校验计划号、修订、阶段、目标和结果后输出 `uninstall-execution` 回执。部署启动器另行记录整体操作结果。
 

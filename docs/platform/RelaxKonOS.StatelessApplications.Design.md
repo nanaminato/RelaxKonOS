@@ -190,7 +190,7 @@ stateDiagram-v2
 
 系统版的第 6 阶段可以组合一个账号的书签、停用且无引用的代理档案、符合条件的订阅和[已停止的隧道记录](../applications/RelaxKonOS.FRP_Integration.Implementation.md#平台卸载时处理隧道记录)。[在线授权](../../RelaxKonOS.Server/Stateless/BusinessUninstall.cs)按资源核对当前控制端，在停服后封存。[离线执行](../../RelaxKonOS.Server/Stateless/OfflineBusinessRemoval.cs)核对同一数据库、审计文件、发布与操作台账，逐条校验授权和剩余集合。只有本次已核实的互异行目标可以共用同一数据库路径。普通路径重叠、其他资源依赖和未选记录的保护不变。[桌面隧道管理器](RelaxKonOS.StatelessApplications.Acceptance.md#tunnel-desktop-430)可按顺序评审和授权，关闭时尝试撤销未交接的授权。隧道定义、档案和令牌的停服交接与重装见[第 429 轮](RelaxKonOS.StatelessApplications.Acceptance.md#tunnel-uninstall-429)。代理和书签组合卸载与 Linux 个人版权限拒绝见[第 425 轮](RelaxKonOS.StatelessApplications.Acceptance.md#proxy-uninstall-425)。桌面端组合授权的窗口和 HTTP 测试见[第 426 轮](RelaxKonOS.StatelessApplications.Acceptance.md#proxy-desktop-426)，Windows 系统版桌面授权交接见[第 427 轮](RelaxKonOS.StatelessApplications.Acceptance.md#proxy-desktop-windows-427)。每个目标独立提交，后续失败保留已完成项。清空前还要复核其他台账及全部阻塞项。见[代理记录授权](../applications/RelaxKonOS.ProxyManager.Design.md#平台卸载时删除指定代理记录)。
 
-平台的卸载和清空路径由各平台安装引擎校验与执行。数据根内的[受管 Nginx 存储](../applications/RelaxKonOS.WebServerManager.Design.md#平台清空与受管-nginx)即使缺少标记也独立阻止清空。`check-data-purge` 调用 `UninstallPlanCoordinator.ReviewPlatformPurge`（基于 `BuildPlan`）生成只读清空计划，覆盖平台数据根下的两个 Compose 目录、数据库与模块未决事务、受管证书材料与记录。计划修订纳入 Server 数据目录及其祖先身份、SQLite 主库/WAL/回滚日志整文件摘要（基于已核对身份的文件句柄，原地等长改写也会改变修订；共享内存与锁文件核对身份）、模块状态/锁/包操作以及证书、WebServer、Compose JSON 台账的身份与内容摘要，拒绝多重硬链接与路径替换。首次只读打开正常关闭的 WAL 数据库时，仅在辅助文件此前不存在、新 WAL 在前后检查均为零字节且主库身份一致时接受新文件对。显式组件清理复用 `ExecuteAsync` 的阶段执行与回执，在每次调用前后复核固定目录、文件身份与字节，变化时中止并保留现场。跨进程续跑目前只覆盖部分明确的回执核验失败。书签的第 6 阶段已在[第 423 轮](RelaxKonOS.StatelessApplications.Acceptance.md#bookmark-uninstall-423)完成两个系统版和 Linux 个人版的授权、停服、卸载与重装验收。
+平台的卸载和清空路径由各平台安装引擎校验与执行。数据根内的[受管 Nginx 存储](../applications/RelaxKonOS.WebServerManager.Design.md#平台清空与受管-nginx)即使缺少标记也独立阻止清空。`check-data-purge` 调用 `UninstallPlanCoordinator.ReviewPlatformPurge`（基于 `BuildPlan`）生成只读清空计划，覆盖平台数据根下的两个 Compose 目录、数据库与模块未决事务、受管证书材料与记录。计划修订纳入 Server 数据目录及其祖先身份、SQLite 主库/WAL/回滚日志整文件摘要（基于已核对身份的文件句柄，原地等长改写也会改变修订；共享内存与锁文件核对身份）、模块状态/锁/包操作以及证书、WebServer、Compose JSON 台账的身份与内容摘要，拒绝多重硬链接与路径替换。首次只读打开正常关闭的 WAL 数据库时，仅在辅助文件此前不存在、新 WAL 在前后检查均为零字节且主库身份一致时接受新文件对。显式组件清理复用 `ExecuteAsync` 的阶段执行与回执，在每次调用前后复核固定目录、文件身份与字节，变化时中止并保留现场。跨进程续跑目前覆盖部分明确的回执核验失败及 Linux 系统版首项程序删除授权前的清空复核拒绝。书签的第 6 阶段已在[第 423 轮](RelaxKonOS.StatelessApplications.Acceptance.md#bookmark-uninstall-423)完成两个系统版和 Linux 个人版的授权、停服、卸载与重装验收。
 
 模块停用和平台清空在各自 SQLite 只读事务内读取主库表清单，要求迁移记录及所需的 Docker、防火墙操作台账、防火墙规则责任表（存在记录时按 `firewall.responsibilities` 保留）和 `bookmarks` 表均为名称与定义一致的普通表。平台清空同时两次核对平台数据树内的代理状态目录、操作文件身份与摘要，独立保留入站授权、Mihomo 发布与配置、代理配置/发布选择（`proxy.profiles`）、订阅（`proxy.subscriptions`）以及非空的默认或已登记自定义部署/备份目录（`application-deployments.state`，宿主启动时经迁移 39 登记自定义部署与备份目录，配置切换不移除旧登记）。启动失败留下的模块启动标记也会阻止清空。
 
@@ -273,7 +273,7 @@ flowchart TD
 
 Linux 系统卸载器持部署锁，将安装修订、操作号、保留选择、Guardian 选择和有序组件清单写入 root 私有的 `/var/lib/relaxkonos-deployment/uninstall.json`。原子替换前刷盘，替换后刷新目录。新计划使上一个续跑授权失效。仅在核实协调器退出码和阶段结果后才将最后一次回执及本进程获得的组件完成凭据写入完成记录，完成记录也可能是失败结果。
 
-如果本次组件维护已完成，平台在核实组件回执阶段明确失败，且原清单只有 SMB 或 Mihomo 检查，管理员可按[卸载说明](../../deployment/README.md#linux-系统版续跑)显式指定同一计划。先核对清单、安装修订、本地回执和权限，再通过私有管道提供上一份回执。冻结写入后再次核对授权文件摘要及组件回执并将授权切换为执行中。仅跳过已完成的组件批次，重新核对逐项回执，重新建立停服后的清空基准。没有完整失败回执、存在未决记录、计划范围变化或已执行程序删除时拒绝续跑。需要信任本机管理员和文件系统，未防范整机快照被同步回退。
+如果本次组件维护已完成，平台在核实组件回执阶段明确失败，且原清单只有 SMB 或 Mihomo 检查，管理员可按[卸载说明](../../deployment/README.md#linux-系统版续跑)显式指定同一计划。先核对清单、安装修订、本地回执和权限，再通过私有管道提供上一份回执。冻结写入后再次核对授权文件摘要及组件回执并将授权切换为执行中。仅跳过已完成的组件批次，重新核对逐项回执，重新建立停服后的清空基准。另支持清空复核发现变化、尚未批准第一项程序删除时的原计划续跑。只接受首项 `RemovePrograms` 的 `uninstall.system_purge_drift`，不接受保留 Guardian 或业务记录授权。无组件检查时要求前三步完整，有纯检查批次时还要求原批次和核验两步均成功。续跑时重新停写、重新核验保留项和回执并逐次请求删除批准。没有完整失败回执、存在未决记录、计划范围变化或已执行程序删除时拒绝续跑。需要信任本机管理员和文件系统，未防范整机快照被同步回退。
 
 Windows 直接调用卸载脚本时可用 [ResumePlan](../../deployment/README.md#windows-组件回执续跑) 接续。系统版允许纯 SMB 与 Mihomo 检查，个人版仅允许 Mihomo。安装根下的 `uninstall-retry.dpapi` 仅在第 5 阶段返回明确失败且回执通过核实时创建。当前 Windows 账户通过 DPAPI 保护原计划号、批次、完成凭据与失败回执，并将安装修订作为附加熵。该修订含安装配置、数据根、服务登记和卸载选择。协调器启动时与停写后均核对本地记录及组件回执。停写后消费授权，新卸载也会在停写前撤销上一次授权。只有再次明确失败才可签发新的授权。正常清空后组件回执仍位于外部归档目录。该机制不能抵抗同一账户整体恢复旧文件。
 
@@ -308,6 +308,6 @@ Linux 系统版 SSH 预览分别列出证书续期、PostgreSQL 备份和订阅�
   - 数据库：已有归属丢失后的核验与恢复、Windows 个人版联调、平板维护操作与物理断电恢复。
   - 持续任务与恢复：独立物理机恢复、完整安装身份/密钥/授权头与台账同步回退后的外部撤销证据、未报告启动的运行与已脱离后代进程、Windows 整机断电、除 [Docker 引擎信息、清单和内置 none 网络详情](RelaxKonOS.StatelessApplications.Acceptance.md#docker-network-inspect-411)外的其他请求卡死、其余监测源的停服覆盖，以及订阅以外业务域的实体移动端生产身份恢复。
 - **五维卸载与业务数据销毁**：
-  - 其余业务数据项的独立销毁界面/端点与第 6 阶段接入平台计划、程序或数据处理失败后的授权与断点续跑。
+  - 其余业务数据项的独立销毁界面/端点与第 6 阶段接入平台计划、已发出程序删除批准或清空数据后发生部分失败时的恢复，以及 Windows 程序删除前的续跑。
   - [第 431 轮](RelaxKonOS.StatelessApplications.Acceptance.md#nginx-removal-431)已在 Windows 系统版实测未启动的受管 Nginx 移除和站点保留。仍需核对运行中的组件、其他第三方组件移除、清理中途断电、最后两个身份文件删除期间中断，以及 Windows 个人版整机与失败重试复验。
   - 升级前已弃用且从未登记的自定义部署目录仍须人工核对。

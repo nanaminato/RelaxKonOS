@@ -1197,18 +1197,31 @@ try:
         last = json.loads(content)
         require(last['scope'] == scope)
     if action in ('load', 'claim'):
-        require(components in ('mihomo','smb','smb,mihomo') and last['state'] == 'finished')
+        require(components in ('','mihomo','smb','smb,mihomo') and not targets and last['state'] == 'finished')
         prior = last['receipt']
         require(prior['planId'] == plan and prior['planRevision'] == revision and prior['succeeded'] is False
-                and len(prior['failed']) == 1 and prior['failed'][0]['stage'] == 'VerifyComponentReceipts'
-                and prior['failed'][0]['targetId'] == 'batch.' + components)
-        folder = data + '/server/deployment'
-        require(stat.S_ISDIR(os.lstat(folder).st_mode))
-        local = regular(folder + '/component-cleanup.json', False)
-        require(last['proof'] == 'cleanup-ok ' + hashlib.sha256(local).hexdigest().upper())
+                and prior['recoveryMaterialPreserved'] is True and len(prior['failed']) == 1)
+        failure = prior['failed'][0]
+        verification = (components and failure['stage'] == 'VerifyComponentReceipts'
+                        and failure['targetId'] == 'batch.' + components)
+        # A purge refusal precedes the very first program approval. A generic
+        # I/O failure, a missing receipt or a partial program removal cannot resume.
+        refused = (retention == 'delete' and guardian in ('absent', 'remove')
+                   and failure['stage'] == 'RemovePrograms' and failure['errorCode'] == 'uninstall.system_purge_drift'
+                   and failure['targetId'] == ('executor.guardian' if guardian == 'remove' else 'platform.binaries')
+                   and len(prior['completed']) == (5 if components else 3)
+                   and all(row['stage'] != 'RemovePrograms' for row in prior['completed']))
+        require(verification or refused)
+        if components:
+            folder = data + '/server/deployment'
+            require(stat.S_ISDIR(os.lstat(folder).st_mode))
+            local = regular(folder + '/component-cleanup.json', False)
+            require(last['proof'] == 'cleanup-ok ' + hashlib.sha256(local).hexdigest().upper())
+        else:
+            require(last['proof'] == '')
         stamp = hashlib.sha256(content).hexdigest()
         if action == 'load':
-            print(stamp, last['proof'].split()[1], json.dumps(prior, separators=(',', ':')))
+            print(stamp, last['proof'].split()[1] if components else 'none', json.dumps(prior, separators=(',', ':')))
             sys.exit(0)
         require(stamp == proof)
     elif action == 'finish':
@@ -1252,9 +1265,14 @@ confirmation=
 if [[ -n $resume_plan ]]; then
   prior=$(platform_journal load) || exit 66
   read -r stamp digest prior_receipt <<< "$prior"
-  confirmation="cleanup-ok $digest"
   action=resume-system-uninstall
-  steps+=(verify-components)
+  if [[ -n $REMOVE_COMPONENTS ]]; then
+    [[ $digest =~ ^[0-9A-F]{64}$ ]] || exit 66
+    confirmation="cleanup-ok $digest"
+    steps+=(verify-components)
+  else
+    [[ $digest == none ]] || exit 66
+  fi
 elif [[ -n $REMOVE_COMPONENTS ]]; then
   steps+=(components verify-components)
 fi
