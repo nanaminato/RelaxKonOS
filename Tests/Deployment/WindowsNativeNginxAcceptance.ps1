@@ -192,14 +192,15 @@ public static class NginxTlsFixture
             [IO.File]::ReadAllText($config) -cne $Expected) { throw 'Online receipt or worker changed.' }
         Write-Output "PASS online $($Request.intent.changes[0].kind) $($Request.operationId) master=$($running.Id) worker=$old->$next six routes, replay, ACL and exact configuration"
     }
-    function Test-LiveRollback {
-        $request = New-Review $rules.Second
+    function Test-LiveRollback([switch]$Certificate) {
+        $request = if ($Certificate) { New-CertificateReview 'alternate' } else { New-Review $rules.Second }
+        $candidateText = if ($Certificate) { $original.Replace('/tls/site.', '/tls/alternate.') } else { $renamed }
         $before = Get-DirectWorker
         $probe = "$homePath\site\relaxkonos-probe"
         # Change only the fixture response, after the actual transactional write.
         # Leave the candidate and the protected journal entirely to the Helper.
         $ready = [Threading.ManualResetEventSlim]::new()
-        $job = Start-ThreadJob -ArgumentList $config,$probe,$renamed,$original,$ready -ScriptBlock {
+        $job = Start-ThreadJob -ArgumentList $config,$probe,$candidateText,$original,$ready -ScriptBlock {
             param($entry,$marker,$candidate,$initial,$signal)
             $deadline = [DateTime]::UtcNow.AddSeconds(40)
             $signal.Set()
@@ -239,7 +240,7 @@ public static class NginxTlsFixture
         if (($read | ConvertTo-Json) -cne ($result | ConvertTo-Json) -or ($again | ConvertTo-Json) -cne ($result | ConvertTo-Json) -or
             (Get-DirectWorker) -ne $after) { throw 'Rollback replay changed worker or receipt.' }
         Assert-LiveRoutes $rules.First $rules.Port
-        Write-Output "PASS live rollback $($request.operationId) master=$($running.Id) worker=$before->$after candidate probe false, original bytes, ACL and all routes restored, replay unchanged"
+        Write-Output "PASS live rollback $($request.operationId) kind=$($request.intent.changes[0].kind) master=$($running.Id) worker=$before->$after candidate probe false, original bytes, ACL and all routes restored, replay unchanged"
     }
     function Confirm-Edit($Request, [string]$Expected) {
         $result = Invoke-FixtureRequest $endpoint $Request
@@ -324,7 +325,7 @@ public static class NginxTlsFixture
             $headers.Clear()
         }
     }
-    function Test-InterruptedEdit([ValidateSet('original','candidate')][string]$Decision, [switch]$ReplaceMaster) {
+    function Test-InterruptedEdit([ValidateSet('original','candidate')][string]$Decision, [switch]$ReplaceMaster, [switch]$Certificate) {
         $service = 'RelaxKonOSPrivilegedHelper'
         if ($record.installRoot -ine "$env:ProgramFiles\RelaxKonOS" -or $record.version -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$') {
             throw 'Expected a standard system installation.'
@@ -335,7 +336,8 @@ public static class NginxTlsFixture
             (Get-Service $service).DependentServices.Count -or (Test-Path "$recovery\pending")) {
             throw 'Expected independent installed Helper and empty pending slot.'
         }
-        $request = New-Review $rules.Second
+        $request = if ($Certificate) { New-CertificateReview 'alternate' } else { New-Review $rules.Second }
+        $candidateText = if ($Certificate) { $original.Replace('/tls/site.', '/tls/alternate.') } else { $renamed }
         $id = $request.operationId
         $receipt = Join-Path $recovery ($id.Replace('-','') + '.receipt')
         # Block only the final CreateNew after the real encrypted snapshot appears.
@@ -357,7 +359,7 @@ public static class NginxTlsFixture
             $null = Receive-Job $job -Wait -ErrorAction Stop
             if ($result.outcome -cne 'unconfirmed' -or $result.operationId -ne $id -or
                 !(Test-Path -LiteralPath $receipt -PathType Container) -or
-                [IO.File]::ReadAllText($config) -cne $renamed) { throw 'Missing interrupted write.' }
+                [IO.File]::ReadAllText($config) -cne $candidateText) { throw 'Missing interrupted write.' }
         } finally {
             Remove-Job $job -Force
             $ready.Dispose()
@@ -374,14 +376,16 @@ public static class NginxTlsFixture
         $retry = Invoke-FixtureRequest $endpoint $request
         if ($read.outcome -cne 'recoveryRequired' -or $read.operationId -ne $id -or
             $retry.outcome -cne 'recoveryRequired' -or $retry.operationId -ne $id) { throw 'Lost pending operation.' }
-        Invoke-FixtureRequest $endpoint (New-Review $rules.First) 409
-        if ([IO.File]::ReadAllText($config) -cne $renamed) { throw 'Second edit changed configuration.' }
+        $competing = if ($Certificate) { New-CertificateReview 'primary' } else { New-Review $rules.First }
+        Invoke-FixtureRequest $endpoint $competing 409
+        if ([IO.File]::ReadAllText($config) -cne $candidateText) { throw 'Second edit changed configuration.' }
         Write-Output "PASS Helper restart $before to $after, Core $initialPid, pending lookup, replay and competing edit blocked"
-        if ($ConfirmNativePurgeAndReinstall -and $Online -eq [bool]$PurgeWithLiveNginx -and $Decision -eq 'candidate') {
+        if (!$Certificate -and $ConfirmNativePurgeAndReinstall -and $Online -eq [bool]$PurgeWithLiveNginx -and $Decision -eq 'candidate') {
             Test-PendingReinstall $id $helperPath
             return
         }
-        $expectedHost = $rules.Second
+        $expectedHost = if ($Certificate) { $rules.First } else { $rules.Second }
+        $expectedSlot = if ($Certificate -and $Decision -eq 'candidate') { 'alternate' } else { 'primary' }
         $extra = @()
         if ($ReplaceMaster) {
             if (!$Online) { throw 'Expected online master.' }
@@ -402,7 +406,7 @@ public static class NginxTlsFixture
             # The owning scope must clean up this process even when a later assertion fails.
             Set-Variable -Scope 1 -Name running -Value $replacement
             for ($index = 0; $index -lt 60; $index++) {
-                try { Assert-LiveRoutes $expectedHost $rules.Port; break }
+                try { Assert-LiveRoutes $expectedHost $rules.Port $expectedSlot; break }
                 catch { if ($replacement.HasExited -or $index -eq 59) { throw }; Start-Sleep -Milliseconds 125 }
             }
             if ($old -eq $replacement.Id) { throw 'PID reused.' }
@@ -425,7 +429,7 @@ public static class NginxTlsFixture
             Write-Output "PASS pending $id master=$old->$($replacement.Id), old reference, implicit restart, worker and changed consent rejected"
         }
         $wrong = 'original'
-        $expected = $renamed
+        $expected = $candidateText
         if ($Decision -eq 'original') {
             if (!$ReplaceMaster) { [IO.File]::WriteAllText($config, $original) }
             $wrong = 'candidate'
@@ -435,7 +439,7 @@ public static class NginxTlsFixture
         if ($LASTEXITCODE -ne 78 -or !(Test-Path "$recovery\pending")) { throw 'Mismatched decision allowed.' }
         if ($Online) {
             $worker = Get-DirectWorker
-            Assert-LiveRoutes $expectedHost $rules.Port
+            Assert-LiveRoutes $expectedHost $rules.Port $expectedSlot
             $probe = "$homePath\site\relaxkonos-probe"
             try {
                 [IO.File]::WriteAllText($probe,'unexpected')
@@ -459,12 +463,12 @@ public static class NginxTlsFixture
             throw 'Unexpected reconciliation receipt.'
         }
         if ($Online) {
-            Assert-LiveRoutes $expectedHost $rules.Port
+            Assert-LiveRoutes $expectedHost $rules.Port $expectedSlot
             if ($ReplaceMaster) {
                 Set-Variable -Scope 1 -Name Instance -Value $freshRef
                 Set-Variable -Scope 1 -Name endpoint -Value "$native/$freshRef/sites"
             }
-            Write-Output "PASS online $($final.outcome) $id, worker=$worker unchanged, CLI and API replay, live proof without reload claim"
+            Write-Output "PASS online $($final.outcome) $id, kind=$($request.intent.changes[0].kind) worker=$worker unchanged, CLI and API replay, live proof without reload claim"
         } else {
             Write-Output "PASS Windows $($final.outcome) $id, mismatch denied, idempotent CLI and API replay, unchanged ACL and stopped service"
         }
@@ -616,6 +620,12 @@ public static class NginxTlsFixture
                 Test-InterruptedEdit original -ReplaceMaster
                 Test-InterruptedEdit candidate -ReplaceMaster
                 Confirm-LiveEdit (New-Review $rules.First) $original $rules.First $rules.Port
+                if ($tlsMode) {
+                    Test-LiveRollback -Certificate
+                    Test-InterruptedEdit original -ReplaceMaster -Certificate
+                    Test-InterruptedEdit candidate -ReplaceMaster -Certificate
+                    Confirm-LiveEdit (New-CertificateReview 'primary') $original $rules.First $rules.Port
+                }
             }
             Confirm-LiveEdit (New-Review $rules.Second) $renamed $rules.Second $rules.Port
             Confirm-LiveEdit (New-Review '' 18281) $move $rules.Second $rules.AlternatePort
