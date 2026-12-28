@@ -515,6 +515,30 @@ internal static class EventAlertChecks
         TestAssert.Assert(await DockerEvents() == 8, "Resume within one systemd activation did not resolve the incident.");
         Console.WriteLine("PASS Docker group stop, unit freeze, uncertain samples, stable same-activation recovery.");
 
+        DockerApiHealth ApiObserver() => new(HeartbeatStore(), new() { InstanceId = resourceId.ToString() },
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<DockerApiHealth>.Instance);
+        async Task<int> ApiEvents() => (await HeartbeatStore().ListEventsAsync(10, null,
+            "docker.api_timeout", null, null, default)).Items.Count;
+        var apiObserver = ApiObserver();
+        await apiObserver.ReportAsync(apiObserver.Begin(), false);
+        TestAssert.Assert(await ApiEvents() == 0, "A service heartbeat cannot establish API health.");
+        await apiObserver.ReportAsync(apiObserver.Begin(), true);
+        var slow = apiObserver.Begin();
+        var concurrent = apiObserver.Begin();
+        await apiObserver.ReportAsync(slow, false);
+        await apiObserver.ReportAsync(concurrent, true);
+        apiObserver = ApiObserver();
+        await apiObserver.ReportAsync(apiObserver.Begin(), false);
+        docker = DockerMonitor();
+        await SampleDocker(activeSample);
+        await SampleDocker(activeSample);
+        TestAssert.Assert(await ApiEvents() == 1 && await DockerEvents() == 8,
+            "Overlapping requests, restart or service health changed the API timeout.");
+        await apiObserver.ReportAsync(apiObserver.Begin(), true);
+        await apiObserver.ReportAsync(apiObserver.Begin(), true);
+        TestAssert.Assert(await ApiEvents() == 2 && await DockerEvents() == 8, "Expected a single API recovery.");
+        Console.WriteLine("PASS Docker API baseline, concurrent results, persisted timeout and independent recovery.");
+
         await publisher.PublishAsync(new("deployment-failure-1", "deployment.operation_failed", resourceId, correlationId,
             "deployment.build_failed", Evidence: "token=should-not-be-visible"));
         var first = await store.ListAlertsAsync(10, null, null, null, CancellationToken.None);

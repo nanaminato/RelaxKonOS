@@ -94,7 +94,10 @@ internal class DockerModule : IServerModule, IServerModuleDeactivationGuard, ISe
         if (OperatingSystem.IsLinux() &&
             builder.Services.Any(d => d.ImplementationInstance is EventAlertsOptions { Enabled: true }) &&
             builder.Services.Any(d => d.ImplementationInstance is IServerModeResolver mode && mode.Supports(ServerHostFeature.Docker)))
+        {
+            builder.Services.AddSingleton<DockerApiHealth>();
             builder.Services.AddHostedService<DockerAvailabilityMonitor>();
+        }
         builder.Services.AddSingleton<DockerEngineControlService>(services => new DockerEngineControlService(
             services.GetRequiredService<IDockerEngineHostController>(), services.GetRequiredService<IDockerEngineService>(),
             services.GetRequiredService<ILogger<DockerEngineControlService>>()) { Execution = Execution });
@@ -157,7 +160,8 @@ internal class DockerModule : IServerModule, IServerModuleDeactivationGuard, ISe
             }
         });
         Task<DockerReadGrant?> Authorize(Observations.ObservationScope scope, CancellationToken ct) =>
-            LocalDockerInventoryReader.AuthorizeAsync(endpoints.ServiceProvider.GetRequiredService<IDockerEngineService>(), scope, ct);
+            LocalDockerInventoryReader.AuthorizeAsync(endpoints.ServiceProvider.GetRequiredService<IDockerEngineService>(),
+                scope, endpoints.ServiceProvider.GetService<DockerApiHealth>(), ct);
         native.MapDockerChanges(Authorize);
         native.MapDockerProxyChanges();
         native.MapDockerEngineChanges((scope, ct) => LocalDockerInventoryReader.AuthorizeServiceAsync(

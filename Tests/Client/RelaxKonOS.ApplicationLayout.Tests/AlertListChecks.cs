@@ -40,6 +40,16 @@ internal static class AlertListChecks
         {
             host.Width = 320;
             var strings = EventAlertCenterApp.ReadStrings(locale);
+            var timeout = new ServerAlert(Guid.NewGuid(), "Error", "docker.api_timeout", "docker.api_timeout", "Open", 1, last);
+            var stopped = new ServerAlert(Guid.NewGuid(), "Error", "docker.engine_unavailable", "docker.engine_unavailable", "Open", 1, last);
+            view.Display(new ServerAlertsResult(AppCapabilityResult.Succeeded,
+                new ServerAlertsSnapshot(2, 0, 0, [timeout, stopped])), strings);
+            var apiLabel = strings["alert.docker.api_timeout"];
+            view.Filter.Text = apiLabel;
+            Pump();
+            if (view.Rows.ItemCount != 1 || !view.Rows.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == apiLabel))
+                throw new Exception($"Docker API timeout was not distinct from a service outage in {locale}.");
+            view.Filter.Text = "";
             view.Display(result, strings);
             Pump();
             var codes = view.Rows.GetVisualDescendants().OfType<SelectableTextBlock>().ToArray();

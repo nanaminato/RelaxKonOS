@@ -8,6 +8,7 @@
     <string name="alert_deployment_failed">Application deployment failed</string>
     <string name="alert_docker_operation_failed">Docker operation failed</string>
     <string name="alert_docker_unavailable">Docker engine unavailable</string>
+    <string name="alert_docker_api_timeout">Docker engine information request timed out</string>
     <string name="alert_guardian_restart_failed">Guardian server restart failed</string>
     <string name="alert_guardian_unavailable">Guardian agent unavailable</string>
     <string name="alert_guardian_workload_failed">Guarded workload failed</string>

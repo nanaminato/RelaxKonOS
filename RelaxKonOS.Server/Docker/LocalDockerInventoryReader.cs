@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Security.Principal;
 using System.Text.Json;
 using RelaxKonOS.Protocol.Docker;
+using RelaxKonOS.Server.EventAlerts;
 
 namespace RelaxKonOS.Server.Docker;
 
@@ -34,16 +35,28 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
     }
 
     internal static async Task<DockerReadGrant?> AuthorizeAsync(IDockerEngineService engine,
-        Observations.ObservationScope scope, CancellationToken ct)
+        Observations.ObservationScope scope, DockerApiHealth? health, CancellationToken ct)
     {
         var service = await AuthorizeServiceAsync(engine, scope, ct);
         if (service == null) return null;
         var selected = service.Endpoint;
-        using var reader = Open(selected);
-        using var document = await reader.GetAsync(selected, "info", ct);
-        var id = Text(document.RootElement, "ID");
-        if (string.IsNullOrWhiteSpace(id)) throw Invalid();
-        return service with { EngineId = id };
+        using var reader = Open(selected, trackProcess: health != null);
+        var attempt = health?.Begin();
+        try
+        {
+            using var document = await reader.GetAsync(selected, "info", ct);
+            var id = Text(document.RootElement, "ID");
+            if (string.IsNullOrWhiteSpace(id)) throw Invalid();
+            ct.ThrowIfCancellationRequested();
+            if (reader.DaemonProcess != null && attempt is long number) await health!.ReportAsync(number, true);
+            ct.ThrowIfCancellationRequested();
+            return service with { EngineId = id };
+        }
+        catch (TimeoutException) when (reader.DaemonProcess != null && !ct.IsCancellationRequested)
+        {
+            if (attempt is long number) await health!.ReportAsync(number, false);
+            throw;
+        }
     }
 
     internal static async Task<DockerInventorySnapshot> ObserveAsync(DockerReadGrant grant, CancellationToken ct)

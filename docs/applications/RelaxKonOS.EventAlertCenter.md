@@ -77,6 +77,7 @@ certificate.renewal_failed  : certificate:<certificateId>
 guardian.agent_unavailable  : guardian-agent:<instanceId>
 guardian.workload_unhealthy : guardian-workload:<workloadId>
 docker.engine_unavailable   : docker-engine:<instanceId>
+docker.api_timeout          : docker-api:<instanceId>
 tunnel.disconnected         : tunnel:<tunnelId>
 ```
 
@@ -112,6 +113,7 @@ Suppressed ── rule expires or is removed + signal remains ──> Open
 | `guardian.workload_failed` | Agent 记录启动失败、退出或重启预算耗尽 | Error / Critical | Agent 报告健康运行并达到稳定窗口 | 工作负载与日志 |
 | `guardian.server_restart_failed` | Guardian 对受保护 Server 重启未成功 | Critical | Server 重新就绪 | Guardian 与 Server 诊断 |
 | `docker.engine_unavailable` | Engine 状态从可用转为不可用，或异常持续阈值 | Error | 连续可用探测 | Docker 概览 |
+| `docker.api_timeout` | 本地引擎已有成功读取，后续授权时读取引擎信息超时 | Error | 后续读取成功或人工关闭 | Docker 概览 |
 | `docker.operation_failed` | 用户请求或部署调用的 Docker 操作失败 | Error | 关联操作成功/人工关闭 | Docker 资源或部署操作 |
 | `tunnel.disconnected` | 受管隧道 `Connected` 变为 `Disconnected`/`RuntimeUnavailable` 且超过宽限期 | Warning / Error | 同隧道恢复 `Connected` | 隧道定义/运行时 |
 | `event-center.source_degraded` | 某采集器、存储或投影循环不能安全工作 | Critical | 自检成功 | 中心诊断页 |
@@ -199,6 +201,10 @@ Server 的 `GuardianAvailabilityMonitor` 对已启用且配置私有 IPC 的 Age
 Linux 系统版在 Docker 管理模块、Docker 能力和事件中心同时启用时注册 [DockerAvailabilityMonitor](../../RelaxKonOS.Server/EventAlerts/DockerAvailabilityMonitor.cs)。Core 使用安装实例的 Observability.InstanceId 和 Helper 的 DockerEngineAvailability 只读查询。仅检查本地 /usr/bin/dockerd，不打开 Docker 套接字，也不执行 CLI 或容器操作。[Helper](../../RelaxKonOS.PrivilegedHelper/DockerExecutionProbe.cs) 联合单元 FreezerState 和 Linux 进程状态区分运行、暂停及停机，不能证明可调度进程的 Engine API 一定响应。
 
 EventAlerts.DockerSampleSeconds 默认 15 秒，可设 5 至 60 秒。连续两次确认运行后才建立持久基线。连续取得相同停机或暂停样本的次数达到 EventAlerts.DockerStoppedSamples（默认 3，可设 2 至 10）时生成一条告警，连续两次运行后恢复。持续停止或状态未知时轮询间隔倍增，最长 300 秒。systemd 已加载且没有待处理任务时，主进程为零、服务状态与子状态均为 failed 的单元也计入停机。运行时缺失、Helper 忙碌、状态转换中及无法确认的单元均作为未知，中断连续计数。完整冻结或服务主线程及枚举到的全部线程均处于内核停止态 T 时，Helper 返回 `Suspended`。仅主线程为 T、线程状态混合、扫描超过 4096 个线程、调试暂停、冻结过渡或不能确认时均返回未知。暂停与停机沿用同一不可用事件，解除暂停后在原激活周期内也须连续两次确认运行。告警与恢复分别在写入事件的事务中更新 Docker 专属检查点。重新启动 Core 后按当前事实重新采样，已记录的状态不会重复发布。
+
+[API 超时观察](../../RelaxKonOS.Server/EventAlerts/DockerApiHealth.cs)与服务采样使用相同的模块和能力开关。它只接收 Docker 原生请求授权阶段已有的 `GET /v1.47/info` 结果，不发起额外连接。已建立本机 Unix 套接字连接且能识别本地 dockerd 时，首次读到非空引擎 ID 后建立基线。后续一次 HTTP 读取超过 15 秒期限就记录超时。连接失败、无法确认进程、调用端取消、HTTP 错误和无效响应均不证明 API 超时或恢复。重叠请求只采用首个确认的结果，恢复要求在确认超时后发起的读取成功。
+
+API 单独使用 `docker-api` 检查点，与事件、告警在同一事务写入。连续超时和 Core 重启不增加重复事件。服务继续运行、其他接口返回成功或客户端断开均不会自动关闭此告警。只有重新读取引擎信息成功才写入 `docker.api_recovered`。未执行授权读取时没有 API 采样。Core 无本机套接字权限时不提升权限，也不记录请求体、响应或引擎 ID。
 
 [309 版实测](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#docker-heartbeat-309)在 Core 停服期间停止引擎，重启后生成一次告警，第二次重启未重复，显式启动后原告警恢复。[310 版复验](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#docker-heartbeat-310)确认引擎异常退出后重新打开原告警，在 Core 离线时启动引擎，接回后恢复。
 

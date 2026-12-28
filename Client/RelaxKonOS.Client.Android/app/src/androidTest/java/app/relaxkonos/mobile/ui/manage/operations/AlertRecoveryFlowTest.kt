@@ -153,6 +153,15 @@ class AlertRecoveryFlowTest {
         assertEquals(0, writes)
     }
 
+    @Test fun dockerApiTimeoutIsDistinctFromServiceOutage() {
+        current = current.copy(type = "docker.api_timeout", problemCode = "docker.api_timeout", targetKind = "dockerOverview")
+        show()
+        rule.onNodeWithText(text(R.string.alert_docker_unavailable)).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.alert_docker_api_timeout)).performScrollTo().assertIsDisplayed().performClick()
+        rule.onNodeWithText(text(R.string.event_center_resolve)).performScrollTo().assertIsDisplayed().assertIsEnabled()
+        assertEquals(0, writes)
+    }
+
     @Test fun alertDraftLimitAndCriticalWarningFollowTheSelectedAction() {
         current = current.copy(severity = "critical")
         show()

@@ -7,6 +7,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AlertNotificationRulesTest {
+    @Test
+    fun `Docker API timeouts use infrastructure notifications`() {
+        assertEquals(AlertNotificationCategory.Infrastructure,
+            AlertNotificationCategories.forType("docker.api_timeout"))
+    }
+
     private val deployment = setOf(AlertNotificationCategory.Deployments)
 
     @Test

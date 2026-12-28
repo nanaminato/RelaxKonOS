@@ -60,7 +60,7 @@ public sealed class EventAlertStore
             """;
         command.Parameters.AddWithValue("$expected", request.IsRecovery ? 1 : 0);
         if (await command.ExecuteNonQueryAsync(ct) == 1) return true;
-        if (source == "docker-heartbeat")
+        if (source is "docker-heartbeat" or "docker-api")
         {
             // A clock step backwards must not consume the activation while skipping an edge.
             command.CommandText = """
@@ -82,7 +82,8 @@ public sealed class EventAlertStore
             await using var connection = await OpenAsync(ct);
             await using var transaction = connection.BeginTransaction();
             var heartbeat = request.Definition == EventAlertCatalog.GuardianAgentUnavailable ? "guardian-heartbeat"
-                : request.Definition == EventAlertCatalog.DockerEngineUnavailable ? "docker-heartbeat" : null;
+                : request.Definition == EventAlertCatalog.DockerEngineUnavailable ? "docker-heartbeat"
+                : request.Definition == EventAlertCatalog.DockerApiTimeout ? "docker-api" : null;
             if (heartbeat != null && !await ChangeAvailabilityAsync(connection, transaction, heartbeat, request, ct))
             {
                 await transaction.CommitAsync(ct);

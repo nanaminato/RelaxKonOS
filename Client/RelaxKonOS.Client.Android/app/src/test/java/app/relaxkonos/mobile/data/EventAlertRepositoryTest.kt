@@ -15,6 +15,12 @@ class EventAlertRepositoryTest {
     private val repository = EventAlertRepository(gateway, session)
     private fun alert(id: String = "selected") = OperationalAlert(id, "deployment.operation_failed", "error", "open", "deployment.failed", 1, 1,
         "applicationDeployment", "app", null, 0, "event", null, null, null)
+    @Test fun `Docker API timeout can be resolved while open`() {
+        val timeout = alert().copy(type = "docker.api_timeout")
+        assertTrue(canMutateAlert(timeout, AlertMutation.Resolve))
+        assertFalse(canMutateAlert(timeout.copy(status = "resolved"), AlertMutation.Resolve))
+    }
+
     private suspend fun signIn(): SessionState.Active {
         gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession()) }
         session.login(ServerConnectionIdentityRules.direct("https://example.test"), "alice", "pw".toCharArray()) {}

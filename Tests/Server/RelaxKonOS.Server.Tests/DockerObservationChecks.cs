@@ -14,14 +14,14 @@ internal static class DockerObservationChecks
             Guid.NewGuid(), "docker", ObservationPolicy.Docker, null);
         var engine = new DockerCliEngineService(new(), new DisabledDockerProxyResolver(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<DockerCliEngineService>.Instance);
-        var grant = await LocalDockerInventoryReader.AuthorizeAsync(engine, scope, ct)
+        var grant = await LocalDockerInventoryReader.AuthorizeAsync(engine, scope, null, ct)
             ?? throw new Exception("Local Engine was not authorized.");
         var snapshot = await LocalDockerInventoryReader.ObserveAsync(grant, ct);
         snapshot.OnDeserialized();
         foreach (var source in snapshot.Resources.Summary.Sources)
             Console.WriteLine($"{source.SourceId} {source.Status}");
         if (snapshot.Resources.Summary.Outcome != ObservationOutcome.Complete ||
-            grant != await LocalDockerInventoryReader.AuthorizeAsync(engine, scope, ct))
+            grant != await LocalDockerInventoryReader.AuthorizeAsync(engine, scope, null, ct))
             throw new Exception("Incomplete inventory or changed daemon");
         foreach (var kind in Enum.GetValues<RelaxKonOS.Protocol.Docker.EngineResourceKind>())
             Console.WriteLine($"{kind} count={snapshot.Resources.Items.Count(row => row.Value.Kind == kind)}");
