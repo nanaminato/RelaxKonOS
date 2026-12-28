@@ -10,6 +10,10 @@ assert {item[1] for item in socket.if_nameindex()} == {'lo'}
 assert '--authorization-plugin=rk-latency' in Path('/etc/systemd/system/docker.service').read_text()
 assert not Path('/run/docker.sock').exists()
 stall = threading.Event()
+list_path = '/v1.47/networks'
+list_stall = threading.Event()
+list_error = threading.Event()
+list_entered = threading.Event()
 entered = threading.Event()
 plugin_socket = '/run/rk-latency.sock'
 
@@ -31,7 +35,14 @@ class Latency(http.server.BaseHTTPRequestHandler):
                 entered.set()
                 if stall.is_set():
                     time.sleep(18)
-            response = dict(Allow=request.get('RequestMethod') in ('GET', 'HEAD'))
+            resource = (self.path == '/AuthZPlugin.AuthZReq' and request.get('RequestMethod') == 'GET'
+                        and request.get('RequestUri', '').partition('?')[0] == list_path)
+            if resource:
+                list_entered.set()
+                if list_stall.is_set():
+                    time.sleep(18)
+            response = dict(Allow=request.get('RequestMethod') in ('GET', 'HEAD')
+                            and not (resource and list_error.is_set()))
         body = json.dumps(response).encode()
         self.send_response(200)
         self.send_header('Content-Type', 'application/vnd.docker.plugins.v1.1+json')
@@ -60,16 +71,19 @@ def daemon_pid():
     return int(subprocess.check_output(['systemctl', 'show', '-p', 'MainPID', '--value', 'docker.service']))
 
 
-def verify(step, incident=None):
+def verify(step, incident=None, inventory=False):
+    source = 'docker-inventory' if inventory else 'docker-api'
+    event_type = 'docker.inventory_timeout' if inventory else 'docker.api_timeout'
+    recovery = 'docker.inventory_recovered' if inventory else 'docker.api_recovered'
     with sqlite3.connect(f'file:{data}/event-alerts.db?mode=ro', uri=True) as db:
-        row = db.execute("SELECT sequence FROM event_source_checkpoints WHERE source_name='docker-api' "
-                         "AND source_instance_id=?", (uuid.UUID(env['Observability__InstanceId']).hex,)).fetchone()
+        row = db.execute("SELECT sequence FROM event_source_checkpoints WHERE source_name=? "
+                         "AND source_instance_id=?", (source, uuid.UUID(env['Observability__InstanceId']).hex)).fetchone()
         assert row == (step,), (row, step)
-    events = api('event-alerts/events?type=docker.api_timeout')['items']
-    assert [e['problemCode'] for e in reversed(events)] == ['docker.api_timeout', 'docker.api_recovered'][:step]
-    assert all(not e.get('evidence') and e['resourceType'] == 'docker-api' for e in events)
+    events = api('event-alerts/events?type=' + event_type)['items']
+    assert [e['problemCode'] for e in reversed(events)] == [event_type, recovery][:step]
+    assert all(not e.get('evidence') and e['resourceType'] == source for e in events)
     assert not api('event-alerts/events?type=docker.engine_unavailable')['items']
-    alerts = [a for a in api('event-alerts/alerts')['items'] if a['type'] == 'docker.api_timeout']
+    alerts = [a for a in api('event-alerts/alerts')['items'] if a['type'] == event_type]
     if step == 0:
         assert not alerts
         return
@@ -131,5 +145,44 @@ with Plugin(plugin_socket, Latency) as listener:
     probe()
     verify(2, incident)
     check('two real inventory reads, original API alert resolved once, no daemon outage')
+    verify(0, inventory=True)
+    assert list_entered.is_set()
+    list_stall.set()
+    inventory_incident = None
+    # Keep the incident open when a different resource list times out after restart.
+    for attempt, resource in enumerate(('networks', 'networks', 'containers/json', 'images/json', 'volumes')):
+        list_path = '/v1.47/' + resource
+        list_entered.clear()
+        entered.clear()
+        started = time.monotonic()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(api, 'docker/inventory')
+            assert list_entered.wait(5) and entered.is_set()
+            probe()
+            result = pending.result(timeout=30)
+        elapsed = time.monotonic() - started
+        outcome = result['resources']['summary']['outcome']
+        assert outcome != 'complete' and 14 <= elapsed < 30, (outcome, elapsed)
+        probe()
+        inventory_incident = verify(1, inventory_incident, inventory=True)
+        verify(2, incident)
+        check(f'{resource} timeout {elapsed:.1f}s, inventory HTTP 200 {outcome}, info OK, pid={pid}, alert={inventory_incident}')
+        if attempt == 0:
+            stop()
+            processes = start()
+            verify(1, inventory_incident, inventory=True)
+    list_stall.clear()
+    list_path = '/v1.47/networks'
+    list_error.set()
+    result = api('docker/inventory')
+    assert result['resources']['summary']['outcome'] == 'partial'
+    verify(1, inventory_incident, inventory=True)
+    check('partial inventory after network read refusal did not close the inventory incident')
+    list_error.clear()
+    for _ in range(2):
+        assert api('docker/inventory')['resources']['summary']['outcome'] == 'complete'
+        verify(2, inventory_incident, inventory=True)
+        verify(2, incident)
+    check('complete reads resolved inventory once, service and info checkpoints unaffected')
     subprocess.run(['systemctl', 'stop', 'docker.service', 'docker.socket'], check=True, timeout=35)
     listener.shutdown()
