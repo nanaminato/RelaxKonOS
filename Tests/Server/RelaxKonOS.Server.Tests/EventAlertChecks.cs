@@ -362,9 +362,7 @@ internal static class EventAlertChecks
         var heartbeatOptions = new EventAlertsOptions { DatabasePath = "guardian-heartbeat.db" };
         EventAlertStore HeartbeatStore() => new(new TestHostEnvironment(root), heartbeatOptions, sanitizer);
         var heartbeatStore = HeartbeatStore();
-        GuardianAvailabilityMonitor MonitorAgent() => new(heartbeatStore,
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<GuardianAvailabilityMonitor>.Instance);
-        var monitor = MonitorAgent();
+        var monitor = new GuardianAvailabilityState(heartbeatStore);
         async Task Samples(params bool[] samples)
         {
             foreach (var sample in samples) await monitor.ObserveAsync(resourceId, sample, default);
@@ -374,7 +372,7 @@ internal static class EventAlertChecks
             "Unconfirmed installation or brief IPC disruption created an incident.");
         await Samples(false, false);
         heartbeatStore = HeartbeatStore();
-        monitor = MonitorAgent();
+        monitor = new GuardianAvailabilityState(heartbeatStore);
         await Samples(false, false, false, true);
         TestAssert.Assert((await heartbeatStore.ListAlertsAsync(10, null, null, null, default)).Items.Single() is
             { OccurrenceCount: 1, Status: OperationalAlertStatus.Open }, "Outage duplicated or cleared after restart.");

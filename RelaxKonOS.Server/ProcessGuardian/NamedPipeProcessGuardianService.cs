@@ -88,7 +88,32 @@ public sealed class NamedPipeProcessGuardianService(GuardianAgentOptions options
         return page;
     }
 
-    private async Task<GuardianAgentResponse?> SendAsync(GuardianAgentRequest request, CancellationToken cancellationToken)
+    // A user can occupy a disconnected Unix pipe name. Never send an offline probe
+    // credential until Linux has identified the connected peer as the system Agent.
+    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "getsockopt", SetLastError = true)]
+    private static extern int PeerCredentials(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, int level, int option,
+        out LinuxPeer value, ref uint length);
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private readonly record struct LinuxPeer(int Pid, uint Uid, uint Gid);
+
+    private static bool InstalledPeer(NamedPipeClientStream pipe)
+    {
+        uint length = 12;
+        return OperatingSystem.IsLinux() && PeerCredentials(pipe.SafePipeHandle, 1, 17, out var peer, ref length) == 0
+            && length == 12 && peer is { Pid: > 1, Uid: 0 }
+            && File.ReadLines($"/proc/{peer.Pid}/cgroup").Any(line =>
+                line.EndsWith("/system.slice/relaxkonos-guardian.service", StringComparison.Ordinal));
+    }
+
+    internal async Task<bool> ProbeInstalledAgentAsync(CancellationToken ct)
+    {
+        var reply = await SendAsync(new(options.SharedSecret, "status"), ct, requireInstalledPeer: true);
+        return reply is { Success: true, Status: { IsInstalled: true, IsRunning: true, ProblemCode: "" } };
+    }
+
+    private async Task<GuardianAgentResponse?> SendAsync(GuardianAgentRequest request, CancellationToken cancellationToken,
+        bool requireInstalledPeer = false)
     {
         if (!options.Enabled) return new GuardianAgentResponse(false, "guardian.agent_not_installed");
         if (string.IsNullOrWhiteSpace(options.SharedSecret)) return new GuardianAgentResponse(false, "guardian.agent_not_configured");
@@ -105,6 +130,7 @@ public sealed class NamedPipeProcessGuardianService(GuardianAgentOptions options
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(3));
             await pipe.ConnectAsync(timeout.Token);
+            if (requireInstalledPeer && !InstalledPeer(pipe)) return null;
             using var reader = new StreamReader(pipe, leaveOpen: true);
             await using var writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
             await writer.WriteLineAsync(JsonSerializer.Serialize(request, RelaxKonOsJsonOptions.Default));

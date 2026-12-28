@@ -6,8 +6,7 @@ namespace RelaxKonOS.Server.EventAlerts;
 internal sealed class GuardianAvailabilityMonitor(EventAlertStore store, ILogger<GuardianAvailabilityMonitor> logger,
     IProcessGuardianService? service = null) : BackgroundService
 {
-    private int _consecutive;
-    private bool? _reported;
+    private readonly GuardianAvailabilityState _state = new(store);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -19,19 +18,27 @@ internal sealed class GuardianAvailabilityMonitor(EventAlertStore store, ILogger
             try
             {
                 var status = await agent.GetStatusAsync(stoppingToken);
-                await ObserveAsync(id, status is { IsInstalled: true, IsRunning: true, ProblemCode: "" }, stoppingToken);
+                await _state.ObserveAsync(id, status is { IsInstalled: true, IsRunning: true, ProblemCode: "" }, stoppingToken);
                 warned = false;
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception)
             {
-                _consecutive = 0;
+                _state.Interrupt();
                 if (!warned) logger.LogWarning("Unable to record Guardian heartbeat. Monitoring will retry.");
                 warned = true;
             }
             await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
         }
     }
+}
+
+internal sealed class GuardianAvailabilityState(EventAlertStore store)
+{
+    private int _consecutive;
+    private bool? _reported;
+
+    internal void Interrupt() => _consecutive = 0;
 
     internal async Task ObserveAsync(Guid id, bool healthy, CancellationToken ct)
     {
