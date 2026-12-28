@@ -29,7 +29,9 @@ with socket.socket(socket.AF_UNIX) as stream:
 """
 
 
-def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=False, proxy=False, squid=False, subscription=False, docker=False, firewall=False, firewall_defaults=None, smb=False, database=False, subscription_recovery=False, profile=False, smb_removal=False):
+def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=False, proxy=False, squid=False, subscription=False, docker=False, firewall=False, firewall_defaults=None, firewall_reject=False, smb=False, database=False, subscription_recovery=False, profile=False, smb_removal=False):
+    if firewall_reject and (not firewall or firewall_defaults is not None):
+        raise ValueError("UFW reject requires a single rule handoff")
     if firewall_defaults is not None and (not firewall or firewall_defaults not in ('incoming', 'outgoing')):
         raise ValueError("UFW defaults require a firewall scenario and direction")
     if smb_removal and not smb:
@@ -158,6 +160,7 @@ def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=Fals
                     test = ('proxy.ProfileHandoffTest -e profileHandoffPort ' if profile else
                             'smb.SmbHandoffTest -e smbRemoveDefinition ' + str(smb_removal).lower() + ' -e smbHandoffPort ' if smb else
                             'firewall.FirewallHandoffTest -e firewallDefaults ' + firewall_defaults + ' -e firewallHandoffPort ' if firewall_defaults else
+                            'firewall.FirewallHandoffTest -e firewallRuleAction reject -e firewallHandoffPort ' if firewall_reject else
                             'firewall.FirewallHandoffTest -e firewallHandoffPort ' if firewall else
                             'docker.DockerResolutionLiveTest -e dockerResolutionPort ' if docker else
                             'proxy.SubscriptionHandoffTest -e subscriptionHandoffPort ' if subscription else
@@ -168,7 +171,7 @@ def exercise(ssh, root, desktop, adb, device, *, publication=False, tunnels=Fals
                     instrument = ('am instrument -w -e class app.relaxkonos.mobile.ui.manage.' + test + port +
                                   ' ' + package + '.test/androidx.test.runner.AndroidJUnitRunner')
                     if firewall and not firewall_defaults:
-                        # The operator checks the live deny before approving a second, independent removal.
+                        # The operator checks the live rule before approving a second, independent removal.
                         prefix = "run-as " + package
                         marker = "files/firewall-handoff-updated"
                         shell(prefix + " rm -f " + marker)

@@ -395,6 +395,14 @@ class FirewallCancellationFlowTest {
     }
 
     @Test fun editAndRemovalConfirmTheSelectedNativeRuleAndRetireAfterRefresh() {
+        verifyRuleReview(R.string.firewall_deny, "deny")
+    }
+
+    @Test fun rejectWithResponseReviewsTheResetAndRetiresStaleRemoval() {
+        verifyRuleReview(R.string.firewall_reject, "reject")
+    }
+
+    private fun verifyRuleReview(choice: Int, action: String) {
         val target = FirewallRule(7, "allow", "in", "tcp", "192.0.2.2", "Anywhere", "18185", "IPv4",
             resourceKey = "A".repeat(64), revision = "B".repeat(64), actions = setOf("update", "remove"),
             native = """{"action":"allow"}""")
@@ -403,7 +411,7 @@ class FirewallCancellationFlowTest {
         rule.onNode(hasText("7 ·", substring = true)).performScrollTo().performClick()
         rule.onNodeWithText(text(R.string.firewall_edit)).performScrollTo().performClick()
         rule.onNodeWithText(text(R.string.common_save)).assertIsNotEnabled()
-        rule.onNode(hasText(text(R.string.firewall_deny)) and hasClickAction()).performScrollTo().performClick()
+        rule.onNode(hasText(text(choice)) and hasClickAction()).performScrollTo().performClick()
         rule.onNodeWithText(text(R.string.common_save)).performClick()
         rule.onNodeWithText(text(R.string.firewall_before)).assertExists()
         rule.onNodeWithText(text(R.string.firewall_after)).assertExists()
@@ -411,7 +419,7 @@ class FirewallCancellationFlowTest {
             val edit = requireNotNull(model.confirmation).change
             assertEquals(FirewallChangeKind.Update, edit.kind)
             assertEquals(target, edit.original)
-            assertEquals("deny", edit.rule?.action)
+            assertEquals(action, edit.rule?.action)
         }
         rule.onNodeWithText(text(R.string.common_cancel)).performClick()
         rule.onNodeWithText(text(R.string.common_cancel)).performClick()

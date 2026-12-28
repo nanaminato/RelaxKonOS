@@ -430,12 +430,14 @@ with socket.create_server(('192.0.2.2', 18186)) as s:
         if Path('/opt/nginx-clients').is_dir() and not defaults_marker.is_file():
             import runpy
 
+            action = 'reject' if Path('/opt/ufw-reject').is_file() else 'deny'
+
             def check_target(stage):
                 matches = [line for line in firewall('status').splitlines() if '18185/tcp' in line]
                 if stage == 'handoff':
                     assert not matches
                 else:
-                    assert len(matches) == 1 and ('ALLOW' if stage == 'desktop' else 'DENY') in matches[0]
+                    assert len(matches) == 1 and ('ALLOW' if stage == 'desktop' else action.upper()) in matches[0]
                 observed = other('python3', '-I', '-c', """
 import socket
 with socket.socket() as s:
@@ -443,10 +445,14 @@ with socket.socket() as s:
     try:
         s.connect(('192.0.2.1',18185))
         print('open')
+    except ConnectionRefusedError:
+        print('refused')
     except TimeoutError:
         print('timeout')
 """)
-                assert observed.strip() == ('open' if stage == 'desktop' else 'timeout')
+                expected = {'desktop': 'open', 'android': 'refused' if action == 'reject' else 'timeout',
+                            'handoff': 'timeout'}
+                assert observed.strip() == expected[stage]
                 check_core()
                 assert probe() == '101'
 
@@ -457,13 +463,13 @@ with socket.socket() as s:
                     check_target(stage)
                     if stage == 'desktop':
                         guards.close()
-                        guards.enter_context(approval(18185, 'allow', 'deny'))
+                        guards.enter_context(approval(18185, 'allow', action))
                     elif stage == 'android':
                         guards.close()
-                        guards.enter_context(approval(18185, 'deny', 'absent'))
+                        guards.enter_context(approval(18185, action, 'absent'))
                     else:
                         assert native() == before
-                    check('firewall ' + stage + ' independent UFW and peer checks')
+                    check(f'firewall {stage} independent UFW and peer checks for {action} handoff')
 
                 runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients'](password, verified, by_stage=True)
             # The last client now holds control. Resume the fixture with a new login.

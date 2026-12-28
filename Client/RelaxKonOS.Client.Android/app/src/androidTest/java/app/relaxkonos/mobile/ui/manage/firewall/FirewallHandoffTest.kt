@@ -18,6 +18,8 @@ class FirewallHandoffTest {
         val port = requireNotNull(args.getString("firewallHandoffPort")).toInt()
         require(port in 1024..65535)
         val direction = args.getString("firewallDefaults")
+        val ruleAction = args.getString("firewallRuleAction") ?: "deny"
+        require(ruleAction == "deny" || direction == null && ruleAction == "reject")
         require(direction == null || direction == "incoming" || direction == "outgoing")
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
         require(app.packageName == "app.relaxkonos.mobile.statelesscheck")
@@ -65,14 +67,14 @@ class FirewallHandoffTest {
             }
             val original = initial.rules.single { it.port == "18185" }
             check(original.source == "192.0.2.2" && original.action == "allow" && "remove" in original.actions)
-            val edit = FirewallChange(FirewallChangeKind.Update, original, rule = original.editable().copy(action = "deny"))
+            val edit = FirewallChange(FirewallChangeKind.Update, original, rule = original.editable().copy(action = ruleAction))
             val update = firewall.change(owner, initial, edit) { _, _ -> error("Expected an automatic exact grant") }
             check((update.result as? ApiResult.Success)?.value?.success == true) {
                 "Update failed with ${(update.result as? ApiResult.Problem)?.status}"
             }
             val updated = (update.facts as ApiResult.Success).value
             val denied = updated.rules.single { it.port == "18185" }
-            check(denied.action == "deny" && denied.revision != original.revision)
+            check(denied.action == ruleAction && denied.revision != original.revision)
             val updateId = requireNotNull(update.operationId)
             check(updateId.toString() != id && !update.storageFailed && firewall.pending(owner).isEmpty())
             check(gateway.firewallReceipt(owner.effectiveBaseUrl, token, FirewallChangeKind.Update, updateId) == update.result)
