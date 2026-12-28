@@ -104,6 +104,12 @@ def sign_in(device):
                                   deviceName=device, clientVersion="1.0"))["tokens"]
 
 
+if sys.argv[3:] in (["--guardian-mobile"], ["--guardian-reinstall"], ["--guardian-restart"]):
+    assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
+    script = Path('/opt/linux_guardian_mobile.py')
+    exec(compile(script.read_bytes(), script.name, 'exec'))
+    raise SystemExit(0)
+
 if sys.argv[3:] == ["--external-mihomo"]:
     assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
     assert Path('/opt/mihomo').is_file() and user == 'rktest'

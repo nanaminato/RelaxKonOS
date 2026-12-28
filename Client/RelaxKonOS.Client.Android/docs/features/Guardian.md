@@ -8,6 +8,16 @@
 
 客户端仅在当前登录会话内暂存至多 256 KiB 的密文。切换会话后原文件选择结果失效。服务器拒绝覆盖已有任务。恢复后按返回的工作负载 ID 回查停止状态、启动设置和进程 ID。无法确认时先刷新核实，不自动重新提交。
 
+### 恢复链路验收
+
+[GuardianRecoveryLiveTest](../../app/src/androidTest/java/app/relaxkonos/mobile/ui/manage/guardian/GuardianRecoveryLiveTest.kt) 只允许隔离调试包运行。用 `-PrelaxkonIsolatedReview=true` 构建并安装 `:app:assembleDebug` 和 `:app:assembleDebugAndroidTest`，实体平板另加 `-PrelaxkonTabletReview=true`。未提供验收参数时跳过。不要向普通客户端写入测试数据。
+
+1. 在隔离的 Ubuntu 验收机上，由 SSH 操作员创建权限 0700 的空目录 `/var/tmp/rk-nginx-clients.<随机字母数字>`。通过 sudo 执行[私有启动脚本](../../../../Tests/Deployment/linux_system_guardian_boot.sh) `<nspawn> <Linux 系统版 ZIP> <sha256> --guardian-mobile <目录>`。测试需要保留脚本相对目录结构，会在独立系统中清空重装。临时文件仅经 SSH 传递。
+2. 等待该目录下的 `login` 就绪，调用[客户端驱动](../../../../Tests/Server/drive_nginx_handoff.py) 的 `exercise(ssh, directory, None, adb, device, guardian_recovery=True)`。模拟器传入设备序列号。实体平板将 `device` 设为 `None` 并指定已核对的 `tablet_transport`。驱动负责传入一次性登录信息和端口，核对测试结果并交回 Android 导出的密文。结束后清理专用目录、临时文件和测试包。
+3. [独立验证](../../../../Tests/Deployment/linux_guardian_mobile.py)用新 PAM 会话回查。清空重装后应先拒绝错误密钥，重新提供原恢复密钥与原绑定后才能恢复。核对定义和进程状态，重启后检查控制器交接及无启动记录。
+
+此测试覆盖生产会话、仓库、HTTP 与 Agent。系统文档选择器、界面操作与实体设备结果需分别验收。记录见[第 404 轮](../../../../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#guardian-mobile-404)。
+
 ## 配置与身份
 
 健康检查类型按可用宽度换行。编辑期间分别保留 HTTP 和 TCP 目标，切回原类型可继续编辑。保存只提交当前类型的配置，进程检查不带目标，选择“无”不提交健康检查。地址格式或数值超出允许范围时，输入框下方显示修正提示。

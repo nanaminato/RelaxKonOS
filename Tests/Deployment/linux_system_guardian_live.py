@@ -525,9 +525,74 @@ if Path('/opt/recovery-roles.py').is_file():
     assert os.getuid() == 0 and home.stat().st_uid == 1100
     assert Path('/etc/passwd').read_text().count('rktest:x:1100:1100:') == 1
     assert 'rktest:!:' in Path('/etc/shadow').read_text()
-    password = secrets.token_urlsafe(32)
+    mobile = Path('/opt/linux_guardian_mobile.py').is_file()
+    password = secrets.token_hex(32) if mobile else secrets.token_urlsafe(32)
     subprocess.run(['chpasswd'], input='rktest:' + password + '\n', text=True, check=True, timeout=15)
     version = Path(f'/proc/{pid("server")}/exe').resolve(strict=True).parent.parent.name
+    if mobile:
+        key = Path('/opt/mobile.key')
+        with key.open('xb') as file:
+            os.fchmod(file.fileno(), 0o600)
+            file.write(secrets.token_bytes(32))
+        os.chown(key, 991, 991)
+        binding = 'BusinessRecovery__Subjects__Linux__1100__'
+        settings = {'BusinessRecovery__HostId': uuid.uuid4(), binding+'SubjectId': uuid.uuid4(),
+                    binding+'Username': 'rktest', binding+'KeyFile': key}
+
+        def start_for_recovery(restart_agent=False):
+            if restart_agent:
+                subprocess.run(['systemctl', 'restart', 'relaxkonos-guardian'], check=True, timeout=45)
+            subprocess.run(['systemctl', 'restart', 'relaxkonos-server'], check=True, timeout=45)
+            for _ in range(120):
+                if subprocess.run(['curl', '-fsS', '--max-time', '2', '-o', '/dev/null',
+                                   'http://127.0.0.1:5000/healthz'], stderr=subprocess.DEVNULL).returncode == 0:
+                    return
+                time.sleep(.25)
+            raise AssertionError('Core recovery settings startup failed')
+
+        def verify_mobile(action):
+            subprocess.run(['python3', '-IBu', '/opt/recovery-roles.py', version, 'rktest', action],
+                           input=password + '\n', text=True, check=True, timeout=175)
+
+        def controller_snapshot():
+            # A recovered, boot-disabled definition must not even reserve a run.
+            with sqlite3.connect((guardian/'workload-runs.db').as_uri()+'?mode=ro', uri=True) as db:
+                assert db.execute('SELECT count(*) FROM runs').fetchone() == (0,)
+                row, = db.execute('SELECT task,executor,previous,generation FROM supervisor').fetchall()
+                return row
+
+        for fresh in (False, True):
+            if fresh:
+                previous = identity
+                identity = install()
+                assert identity != previous
+                print('PASS clean installation with new platform identity')
+            directory = Path('/etc/systemd/system/relaxkonos-server.service.d')
+            directory.mkdir(exist_ok=True)
+            override = directory/'mobile-recovery.conf'
+            with override.open('x') as file:
+                file.write('[Service]\n' + ''.join(f'Environment={k}={v}\n' for k, v in settings.items()))
+            subprocess.run(['systemctl', 'daemon-reload'], check=True)
+            start_for_recovery()
+            verify_mobile('--guardian-reinstall' if fresh else '--guardian-mobile')
+            if fresh:
+                before = (pid('server'), pid('guardian'))
+                task, executor, _, generation = controller_snapshot()
+                start_for_recovery(restart_agent=True)
+                assert pid('server') != before[0] and pid('guardian') != before[1]
+                next_task, successor, previous, revision = controller_snapshot()
+                assert next_task == task and previous == executor and successor != executor and revision == generation + 1
+                print('PASS Guardian takeover retained task, replaced executor and advanced one generation, zero reservations')
+                verify_mobile('--guardian-restart')
+            override.unlink()
+            subprocess.run(['systemctl', 'daemon-reload'], check=True)
+            remove('--remove-data')
+            assert not data.exists() and not program.exists() and key.is_file()
+        del password
+        for path in [key, Path('/opt/mobile.backup'), Path('/opt/mobile.digest')]:
+            path.unlink()
+        print('PASS isolated Guardian mobile recovery')
+        raise SystemExit(0)
     transferring = receiving or Path('/opt/input.bin').is_file()
     if transferring:
         helper = Path(f'/proc/{pid("privileged-helper")}/exe').resolve(strict=True)
