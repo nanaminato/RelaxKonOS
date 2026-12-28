@@ -102,7 +102,7 @@ internal static class FirewallHandoffChecks
         throw new InvalidOperationException("Old controller retained firewall rights");
     }
 
-    internal static async Task<int> WindowsAsync(Uri uri, CancellationToken ct)
+    internal static async Task<int> WindowsAsync(Uri uri, bool guarded, CancellationToken ct)
     {
         if (uri.Scheme != "https" || !IPAddress.TryParse(uri.Host, out _) || uri.UserInfo.Length != 0 ||
             uri.PathAndQuery != "/" || uri.Fragment.Length != 0 || uri.Port < 1024 || !Console.IsInputRedirected) return 64;
@@ -127,6 +127,7 @@ internal static class FirewallHandoffChecks
         try
         {
             var sdk = CreateSdk(http, session, ct);
+            if (guarded) return await WindowsWritesAsync(http, session, sdk, identity, credentials, ct);
             var set = await sdk.ObserveRulesAsync(ct);
             var policy = await sdk.ObservePolicyAsync(ct);
             if (set.RuleSetRevision == null || set.Rules.Items.Count == 0 ||
@@ -164,6 +165,66 @@ internal static class FirewallHandoffChecks
             return await Console.In.ReadLineAsync(ct) == "complete" ? 0 : 137;
         }
         finally { await session.LogoutAsync(ct); }
+    }
+
+    private static async Task<int> WindowsWritesAsync(HttpClient http, AuthSession session, IServerFirewallObservation sdk,
+        ServerConnectionIdentity identity, LoginRequest credentials, CancellationToken ct)
+    {
+        const string name = "RelaxKonOS TCP 48585";
+        var source = await Console.In.ReadLineAsync(ct);
+        if (!IPAddress.TryParse(source, out var ip) || ip.ToString() != source ||
+            ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) return 64;
+        var initial = await sdk.ObserveRulesAsync(ct);
+        if (initial.RuleSetRevision == null || initial.Rules.Items.Any(r => r.Value.DisplayName == name)) return 150;
+        var desired = new FirewallRuleSpec("allow", "in", "tcp", source, "any", "48585");
+        var change = new FirewallRuleChange(FirewallRuleChangeKind.Create, initial.RuleSetRevision, null, null, desired);
+        var stale = await sdk.PreviewRuleChangeAsync(change, ct);
+        var review = await sdk.PreviewRuleChangeAsync(change, ct);
+        if (stale.ReviewId == null || review.ReviewId == null) return 151;
+        var created = Guid.NewGuid();
+        var receipt = await sdk.ApplyRuleChangeAsync(created, review, ct);
+        if (receipt.Phase != FirewallOperationPhase.Verified || await sdk.GetOperationAsync(created, ct) != receipt) return 152;
+        var applied = await sdk.ObserveRulesAsync(ct);
+        var allowed = applied.Rules.Items.Single(r => r.Value.DisplayName == name);
+        if (allowed.Value.EditableSpec() != desired || applied.RuleSetRevision == initial.RuleSetRevision) return 153;
+        Console.WriteLine($"CREATED {created:D} {applied.RuleSetRevision} {WindowsDigest(applied)} {applied.Rules.Items.Count}");
+        Console.Out.Flush();
+        var handoff = (await Console.In.ReadLineAsync(ct))?.Split(' ');
+        if (handoff is not [var rawId, var digest] || !Guid.TryParseExact(rawId, "D", out var updated) ||
+            updated == Guid.Empty || updated == created) return 154;
+        var observed = await sdk.ObserveRulesAsync(ct);
+        if (observed.Create.Availability != ActionAvailability.Denied || WindowsDigest(observed) != digest ||
+            observed.Rules.Items.Any(r => r.Actions.Any(a => a.Availability != ActionAvailability.Denied))) return 155;
+        await ExpectRevoked(() => sdk.GetOperationAsync(created, ct));
+        await ExpectRevoked(() => sdk.PreviewRuleChangeAsync(change, ct));
+        await ExpectRevoked(() => sdk.ApplyRuleChangeAsync(Guid.NewGuid(), stale, ct));
+        Console.WriteLine("REVOKED");
+        Console.Out.Flush();
+
+        await session.LogoutAsync(ct);
+        await session.LoginAsync(identity, credentials, false, false, ct);
+        var next = CreateSdk(http, session, ct);
+        var fresh = await next.ObserveRulesAsync(ct);
+        if (fresh.RuleSetRevision == null || fresh.RuleSetRevision == observed.RuleSetRevision ||
+            WindowsDigest(fresh) != digest) return 156;
+        try { await sdk.ObserveRulesAsync(ct); return 157; }
+        catch (InvalidOperationException error) when (error.Message == "Firewall connection changed.") { }
+        await ExpectRevoked(() => next.GetOperationAsync(updated, ct));
+        var denied = fresh.Rules.Items.Single(r => r.Value.DisplayName == name);
+        if (denied.Value.EditableSpec() != (desired with { Action = "deny" }) ||
+            denied.ResourceKey == allowed.ResourceKey || denied.Revision == allowed.Revision) return 158;
+        var remove = new FirewallRuleChange(FirewallRuleChangeKind.Remove, fresh.RuleSetRevision,
+            denied.ResourceKey, denied.Revision, null);
+        var removal = await next.PreviewRuleChangeAsync(remove, ct);
+        if (removal.ReviewId == null) return 159;
+        var id = Guid.NewGuid();
+        var result = await next.ApplyRuleChangeAsync(id, removal, ct);
+        var final = await next.ObserveRulesAsync(ct);
+        if (result.Phase != FirewallOperationPhase.Verified || await next.GetOperationAsync(id, ct) != result ||
+            final.Rules.Items.Any(r => r.Value.DisplayName == name) || WindowsDigest(final) != WindowsDigest(initial)) return 160;
+        Console.WriteLine($"REMOVED {id:D} {WindowsDigest(final)}");
+        Console.Out.Flush();
+        return await Console.In.ReadLineAsync(ct) == "complete" ? 0 : 161;
     }
 
     // Both clients hash only public, ordered values. Session-scoped identifiers are compared separately.

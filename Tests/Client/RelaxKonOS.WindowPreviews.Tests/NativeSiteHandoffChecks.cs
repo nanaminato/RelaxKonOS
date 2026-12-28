@@ -30,13 +30,14 @@ internal static class NativeSiteHandoffChecks
         string phase = "setup";
         try
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+            var guarded = scenario == "--windows-firewall-write-handoff";
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(guarded ? 7 : 3));
             var ct = timeout.Token;
             var uri = new Uri(address);
-            if (scenario == "--windows-firewall-live-handoff")
+            if (guarded || scenario == "--windows-firewall-live-handoff")
             {
                 phase = "Windows firewall TLS handoff";
-                return await FirewallHandoffChecks.WindowsAsync(uri, ct);
+                return await FirewallHandoffChecks.WindowsAsync(uri, guarded, ct);
             }
             if (uri.Scheme != "http" || uri.Host != "127.0.0.1" || uri.Port < 1024 || uri.PathAndQuery != "/"
                 || !Console.IsInputRedirected) return 64;

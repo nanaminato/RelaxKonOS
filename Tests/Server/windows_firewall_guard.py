@@ -19,7 +19,7 @@ import threading
 import time
 import uuid
 
-from windows_firewall_handoff import lines, send, wait_for
+from windows_firewall_handoff import guarded_handoff, lines, send, wait_for
 
 ROOT = Path(__file__).resolve().parents[2]
 PEER = runpy.run_path(str(ROOT / 'RelaxKonOS.PrivilegedHelper/windows_firewall_peer.py'))
@@ -100,13 +100,22 @@ if ($env:COMPUTERNAME -ine '{args.machine}' -or (Get-FileHash -LiteralPath '{tar
                                     destination='any', port='48585')
         return value
 
-    def exercise(before, after, interrupt=False):
-        nonlocal profile, kill_after, token
+    def start_guard(before, after):
+        nonlocal profile
         profile = dict(windowsId=str(rule), source=source, server=host, allowed=48581, denied=48582,
                        management=args.port, target=48585, before=before, after=after)
         send(guard, 'start ' + before + ' ' + after)
         wait_for(messages, 'GUARD ready', 'start guard', 15)
         check_target(before)
+
+    def finish_guard(expected):
+        check_target(expected)
+        send(guard, 'stop')
+        wait_for(messages, 'STOPPED', 'stop guard', 10)
+
+    def exercise(before, after, interrupt=False):
+        nonlocal kill_after, token
+        start_guard(before, after)
         change = intent(after)
         if after != 'absent':
             wrong = dict(change, desired=dict(change['desired'], port='48584'))
@@ -173,14 +182,13 @@ if ($env:COMPUTERNAME -ine '{args.machine}' -or (Get-FileHash -LiteralPath '{tar
         assert result['phase'] == ('restored' if interrupt else 'verified'), result['phase']
         assert all(result['checks'].values()) and api(lookup) == result
         assert api('firewall/rules/apply', request) == result
-        check_target(before if interrupt else after)
-        send(guard, 'stop')
-        wait_for(messages, 'STOPPED', 'stop guard', 10)
+        finish_guard(before if interrupt else after)
         print('PASS reviewed', before, after, result['phase'], op, 'exact grant, readback and replay', flush=True)
 
     guard = remote('WindowsFirewallGuardLive.ps1',
                    f'-Installation {args.installation} -TestMachine {args.machine} -Source {source} -Server {host} '
-                   f'-Management {args.port} -RuleId {rule}' + (' -InterruptCore' if args.interrupt_core else ''))
+                   f'-Management {args.port} -RuleId {rule}' + (' -InterruptCore' if args.interrupt_core else '')
+                   + (f' -VerifyRemoval {args.verify_removal}' if args.verify_removal else ''))
     messages = queue.Queue()
     profile = None
     kill_after = False
@@ -251,6 +259,10 @@ if ($env:COMPUTERNAME -ine '{args.machine}' -or (Get-FileHash -LiteralPath '{tar
             secret = 'Aa1!' + base64.b64encode(secrets.token_bytes(42)).decode()
             send(account, secret)
             name, = wait_for(output, r'READY (rksmb[a-f0-9]{12})', 'temporary account', 60)
+            if args.clients:
+                guarded_handoff(args, name, secret, start_guard, finish_guard)
+                return
+
             def login():
                 return api('auth/login', dict(identifier=name, password=secret, clientPlatform='windows',
                                               deviceName='Firewall guard acceptance', clientVersion='1.0'))['tokens']['accessToken']
@@ -294,6 +306,8 @@ if __name__ == '__main__':
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument('--witness-restored-rule', type=uuid.UUID,
                        help='Reopen the independent peer for a previous interrupted absent-to-allow test')
+    modes.add_argument('--clients', metavar='EMULATOR',
+                       help='Desktop creates, Android updates and desktop retakes control to remove the rule')
     modes.add_argument('--interrupt-core', action='store_true',
                        help='Terminate the isolated test Core after live allow and verify receipt after restart')
     modes.add_argument('--hold-deny-for-purge', action='store_true',
@@ -301,4 +315,8 @@ if __name__ == '__main__':
     for field in ('config', 'ssh-host', 'machine', 'ip', 'source', 'staging', 'installation', 'pin'):
         parser.add_argument('--' + field, required=True)
     parser.add_argument('--port', type=int, required=True)
-    run(parser.parse_args())
+    parser.add_argument('--verify-removal', type=uuid.UUID, help='Pair the witness with the original Unknown operation')
+    args = parser.parse_args()
+    if args.verify_removal and (not args.witness_restored_rule or args.verify_removal.int == 0):
+        parser.error('Removal evidence requires a witness rule and a non-zero operation ID')
+    run(args)

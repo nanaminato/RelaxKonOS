@@ -3,7 +3,7 @@
 param([Parameter(Mandatory)][string]$Installation, [Parameter(Mandatory)][string]$TestMachine,
       [Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$Server,
       [Parameter(Mandatory)][int]$Management, [Parameter(Mandatory)][guid]$RuleId,
-      [switch]$InterruptCore)
+      [switch]$InterruptCore, [guid]$VerifyRemoval)
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $state=Get-Content "$env:ProgramData\RelaxKonOS\install-state.json" -Raw | ConvertFrom-Json
@@ -122,6 +122,10 @@ try {
             $start.UseShellExecute=$false
             $start.RedirectStandardInput=$true
             $start.Arguments="--windows-firewall-guard $key $Source $Server 48581 48582 $Management 48585 $($Matches[1]) $($Matches[2])"
+            if ($VerifyRemoval) {
+                if ($line -cne 'start absent allow' -or $InterruptCore) { throw 'Unexpected removal check' }
+                $start.Arguments+=" --verify-removal $($VerifyRemoval.ToString('D'))"
+            }
             $guard=[Diagnostics.Process]::Start($start)
             Start-Sleep -Milliseconds 900
             if ($guard.HasExited) { throw 'Failed to start guard' }

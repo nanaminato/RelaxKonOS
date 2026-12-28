@@ -145,6 +145,80 @@ if ((Get-FileHash -LiteralPath '{fixture}').Hash -ne '{sha}' -or
             print("PASS Core unchanged, temporary Windows account and profile removed")
 
 
+def guarded_handoff(args, account, secret, start_guard, finish_guard):
+    """Keep the independent peer and native checks outside both clients."""
+    if not re.fullmatch(r'emulator-[0-9]+', args.clients) or not DESKTOP.is_file():
+        raise ValueError('Missing isolated clients')
+    endpoint = f'https://{args.ip}:{args.port}'
+    shell = ['adb', '-s', args.clients, 'shell', '-T']
+    private = f'run-as {APP} '
+    sp.run([*shell, private + "sh -c 'test ! -e files/windows-firewall-input && "
+            "test ! -e files/windows-firewall-ready && test ! -e files/windows-firewall-done'"], check=True, timeout=8)
+
+    def write(name, value):
+        sp.run([*shell, private + "sh -c 'umask 077; mkdir -p files; set -C; cat >files/windows-firewall-" + name + "'"],
+               input=value.encode(), timeout=8, check=True, stdout=sp.DEVNULL)
+
+    desktop = phone = None
+    try:
+        start_guard('absent', 'allow')
+        desktop = sp.Popen(['dotnet', str(DESKTOP), '--windows-firewall-write-handoff', endpoint],
+                           stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.STDOUT)
+        messages = lines(desktop)
+        send(desktop, args.pin, account, secret, args.source)
+        created, revision, digest, count = wait_for(
+            messages, r'CREATED ([0-9a-f-]{36}) ([0-9A-F]{64}) ([0-9A-F]{64}) ([1-9][0-9]*)', 'Desktop create', 160)
+        finish_guard('allow')
+        print('PASS desktop verified allow', created, 'rows', count, flush=True)
+        start_guard('allow', 'deny')
+        write('input', '\n'.join([args.pin, account, secret, revision, digest, count]) + '\n')
+        phone = sp.Popen([*shell, 'am', 'instrument', '-w', '-e', 'class', TEST, '-e', 'windowsFirewallEndpoint',
+                          endpoint, '-e', 'windowsFirewallCreated', created, '-e', 'windowsFirewallSource', args.source,
+                          APP + '.test/androidx.test.runner.AndroidJUnitRunner'], stdout=sp.PIPE, stderr=sp.STDOUT)
+        for _ in range(160):
+            if phone.poll() is not None:
+                android_result(phone)
+                raise RuntimeError('Android exited before update')
+            state = sp.run([*shell, private + 'cat files/windows-firewall-ready'], timeout=6,
+                           stdout=sp.PIPE, stderr=sp.DEVNULL)
+            update = re.fullmatch(rb'([0-9a-f-]{36}) ([0-9A-F]{64})', state.stdout)
+            if not state.returncode and update:
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError('Android update timeout')
+        finish_guard('deny')
+        print('PASS Android matched desktop inventory, rejected old revision and verified deny',
+              update[1].decode(), flush=True)
+        start_guard('deny', 'absent')
+        send(desktop, update[0].decode())
+        wait_for(messages, 'REVOKED', 'Desktop revocation', 60)
+        print('PASS desktop observed Android digest, lost receipt, preview and stale approval access', flush=True)
+        removed, digest = wait_for(messages, r'REMOVED ([0-9a-f-]{36}) ([0-9A-F]{64})', 'Desktop remove', 140)
+        finish_guard('absent')
+        write('done', digest)
+        android_result(phone)
+        send(desktop, 'complete')
+        if desktop.wait(15):
+            raise RuntimeError('Desktop logout failed')
+        print('PASS fresh desktop removed', removed, 'baseline restored, both foreign receipts denied,'
+              ' old SDK retired, Android read-only with receipt and review revoked')
+    finally:
+        if desktop is not None:
+            if desktop.poll() is None:
+                desktop.stdin.close()
+                try:
+                    desktop.wait(12)
+                except sp.TimeoutExpired:
+                    desktop.terminate()
+                    desktop.wait(10)
+            print('Desktop exit', desktop.returncode)
+        if phone is not None and phone.poll() is None:
+            sp.run([*shell, 'am', 'force-stop', APP], timeout=8, check=True)
+        sp.run([*shell, private + 'rm -f files/windows-firewall-input files/windows-firewall-ready files/windows-firewall-done'],
+               timeout=8, check=True)
+
+
 def android_result(proc):
     log = proc.communicate(timeout=55)[0].decode(errors="replace")
     if proc.returncode or "OK (1 test)" not in log:
