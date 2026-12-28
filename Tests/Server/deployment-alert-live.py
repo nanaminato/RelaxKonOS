@@ -150,3 +150,89 @@ def verify(api, docker, restart, data, repository, calls):
     unchanged()
     print('PASS second Core SIGKILL, unchanged ledger, events', *both, 'requests', len(calls),
           'worker', original[1], original[2], flush=True)
+
+    # The fixed sleep entry point stays alive but can never answer an HTTP readiness probe.
+    web = dict(name='probe-delayed', workloadKind='web', readinessLevel='http',
+               healthCheckPath='/', containerPort=8080, hostPort=18081)
+    pending = api(prefix+'applications', dict(web, sourceKind='image'), key=uuid.uuid4().hex)
+    delayed = prefix+'applications/'+str(uuid.UUID(pending['id']))
+    request = dict(confirmed=True, source=dict(imageReference=repository+':stable'),
+                   expectedUpdatedAt=pending['updatedAt'])
+    key = uuid.uuid4().hex
+    operation = api(delayed+'/deploy', request, expected=202, key=key)['operationId']
+    receipt = prefix+'operations/'+str(uuid.UUID(operation))
+    until = time.monotonic()+55
+    while True:
+        result = api(receipt)
+        if result['stage'].lower() == 'healthchecking':
+            break
+        assert result['state'].lower() in ('queued', 'running'), (result['stage'], result.get('problemCode'))
+        assert time.monotonic() < until, 'HTTP readiness phase not reached'
+        time.sleep(.15)
+    assert result['state'].lower() == 'running' and result['targetRevisionNumber'] == 1
+    assert 'candidateContainerId' not in result
+    entry, = (row for row in json.loads(ledger.read_bytes())['entries'] if row['operation']['operationId'] == operation)
+    cid = entry['candidateContainerId']
+    assert re.fullmatch('[0-9a-f]{64}', cid)
+
+    def inspect(container):
+        return json.loads(docker('inspect', '--type', 'container', container))[0]
+
+    def identity(container):
+        item = inspect(container)
+        assert item['State']['Running'] and item['RestartCount'] == 0
+        return item['Id'], item['State']['Pid'], item['State']['StartedAt']
+
+    source = inspect(cid)
+    candidate = identity(cid)
+    name = source['Name'].lstrip('/')
+    labels = source['Config']['Labels']
+    assert labels['relaxkonos.application-id'] == pending['id']
+    assert labels['relaxkonos.operation-id'] == operation
+    assert labels['relaxkonos.revision-id'] == result['targetRevisionId']
+    requests = len(calls)
+    print('PASS health check in progress', operation, result['targetRevisionId'], 'candidate', cid, flush=True)
+
+    def substitute():
+        docker('rename', cid, 'rk-original-away')
+        args = ['create', '--name', name, '--network=none', '--pull=never']
+        for label, value in labels.items():
+            args.extend(['--label', label+'='+value])
+        substitute.id = docker(*args, source['Image'])
+        docker('start', substitute.id)
+        replacement = inspect(name)
+        assert replacement['Id'] == substitute.id != cid and replacement['Image'] == source['Image']
+        assert replacement['Config']['Labels'] == labels
+        substitute.identity = identity(substitute.id)
+
+    def check_recovery(code):
+        current = api(receipt)
+        assert current['state'].lower() == 'interrupted', (current['state'], current.get('problemCode'))
+        assert current['recoveryProblemCode'] == 'application-deployment.'+code, current.get('recoveryProblemCode')
+        assert all(current[field] == result[field] for field in ('operationId', 'targetRevisionId', 'targetRevisionNumber'))
+        assert api(delayed+'/deploy', request, expected=202, key=key) == current
+        assert identity(substitute.id) == substitute.identity and identity(original[0]) == original
+        assert len(calls) == requests and projection(succeeded, 2, 'resolved') == (resolved, both)
+        return current
+
+    def edit_definition(expected):
+        update = dict(web, name='probe-edited', expectedUpdatedAt=api(delayed)['application']['updatedAt'])
+        api(delayed, update, expected=expected, method='PUT', key=uuid.uuid4().hex)
+
+    restart(substitute)
+    held = check_recovery('candidate_unverified')
+    assert identity(cid) == candidate
+    api(delayed+'/deploy', request, expected=409, key=uuid.uuid4().hex)
+    edit_definition(409)
+    print('PASS same name, labels and image held; mutations refused; replacement', substitute.id, flush=True)
+    snapshot = ledger.stat().st_ino, hashlib.sha256(ledger.read_bytes()).digest()
+    restart(lambda: docker('rename', substitute.id, 'rk-decoy-away'))
+    assert check_recovery('candidate_unverified') == held and identity(cid) == candidate
+    assert snapshot == (ledger.stat().st_ino, hashlib.sha256(ledger.read_bytes()).digest())
+    print('PASS missing name with renamed original still held, ledger unchanged', flush=True)
+    restart(lambda: docker('rename', cid, name))
+    check_recovery('orphaned_resources')
+    assert set(docker('ps', '-aq', '--no-trunc').splitlines()) == {original[0], substitute.id}
+    edit_definition(200)
+    assert api(delayed)['application']['name'] == 'probe-edited'
+    print('PASS only original removed, definition editable, replacement and worker unchanged, requests', requests, flush=True)
