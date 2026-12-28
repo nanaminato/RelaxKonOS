@@ -1,0 +1,9 @@
+archive 7a50e213f60765fd1a0f53c8e343f3af388621ee76e23f360d9fa5387da67674 163840
+bundle: OK
+Ran 35 tests in 87.238s
+OK
+PASS isolated uninstaller checks
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed

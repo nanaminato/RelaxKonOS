@@ -273,7 +273,7 @@ flowchart TD
 
 协调器重试先核对前次回执的计划号、修订、步骤顺序、目标、状态和完整性。冻结写入后还要求执行驱动以本地授权记录核对计划和最新回执。已完成的不可逆项标记为 `SkippedAlreadyCompleted`，本次重试若在更早的修订检查失败也保留这些记录。[Linux 系统版已验证](RelaxKonOS.StatelessApplications.Acceptance.md#uninstall-retry-420)一种有明确失败回执的续跑路径。Windows 系统版和个人版也已接入回执核验失败后的受限续跑。Linux 个人版不接受显式组件批次。书签可与组件批次、程序、独立执行器及平台数据组合，带书签的计划不允许跨进程续跑。
 
-Linux 系统版清空时保留安装登记和重装身份到最后，按项检查删除结果。先清普通数据与部署辅助文件，再清 Server 目录。保留独立 Guardian 时继续核对服务是否运行。根目录或部署目录仍有意外条目时不进入最后两项删除。
+Linux 系统版清空时保留安装登记和重装身份到最后，按项检查删除结果。先清普通数据与部署辅助文件，再清 Server 目录。保留独立 Guardian 时继续核对服务是否运行。根目录或部署目录仍有意外条目时不进入最后两项删除。[第 437 轮](RelaxKonOS.StatelessApplications.Acceptance.md#system-partial-437)分别在 Linux 系统版和 Windows 系统版核对不同失败点后的身份与数据。
 
 Linux 系统卸载器持部署锁，将安装修订、操作号、保留选择、Guardian 选择和有序组件清单写入 root 私有的 `/var/lib/relaxkonos-deployment/uninstall.json`。原子替换前刷盘，替换后刷新目录。新计划使上一个续跑授权失效。仅在核实协调器退出码和阶段结果后才将最后一次回执及本进程获得的组件完成凭据写入完成记录，完成记录也可能是失败结果。
 
@@ -316,6 +316,6 @@ Linux 系统版 SSH 预览分别列出证书续期、PostgreSQL 备份和订阅�
   - 数据库：已有归属丢失后的核验与恢复、Windows 个人版联调、平板维护操作与物理断电恢复。
   - 持续任务与恢复：独立物理机恢复、完整安装身份/密钥/授权头与台账同步回退后的外部撤销证据、未报告启动的运行与已脱离后代进程、Windows 整机断电、除 [Docker 引擎信息、清单和内置 none 网络详情](RelaxKonOS.StatelessApplications.Acceptance.md#docker-network-inspect-411)外的其他请求卡死、其余监测源的停服覆盖，以及订阅以外业务域的实体移动端生产身份恢复。
 - **五维卸载与业务数据销毁**：
-  - 其余业务数据项的独立销毁界面/端点与第 6 阶段接入平台计划、已发出程序删除批准或清空数据后发生部分失败时的恢复。
+  - 其余业务数据项的独立销毁界面/端点与第 6 阶段接入平台计划、已批准程序删除后的部分失败恢复，以及数据库文件删除中断时的恢复。
   - [第 431 轮](RelaxKonOS.StatelessApplications.Acceptance.md#nginx-removal-431)已在 Windows 系统版实测未启动的受管 Nginx 移除和站点保留。[第 434 轮](RelaxKonOS.StatelessApplications.Acceptance.md#running-nginx-434)补验同一模式下运行中的 Nginx。仍需核对其他运行中的组件、其他第三方组件移除、清理中途断电、最后两个身份文件删除期间中断，以及 Windows 个人版整机与失败重试复验。
   - 升级前已弃用且从未登记的自定义部署目录仍须人工核对。
