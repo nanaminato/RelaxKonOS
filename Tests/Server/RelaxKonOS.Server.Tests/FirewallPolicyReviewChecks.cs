@@ -64,6 +64,10 @@ internal sealed class FirewallPolicyReviewChecks : TimeProvider, IUfwObservation
             TestAssert.Assert(await Preview(defaults) is { ReviewId: null, Blockers.Length: > 0 },
                 "Unsafe default policy approved");
         }
+        proof = original with { RequiredIncoming = "allow", RequiredOutgoing = "allow" };
+        await Reject(() => Preview(defaults), 409);
+        proof = original with { RequiredIncoming = "deny", RequiredOutgoing = "deny" };
+        await Reject(() => Preview(defaults), 409);
         proof = original with { DenyProbe = "different" };
         await Reject(Verify, 409);
         proof = original;

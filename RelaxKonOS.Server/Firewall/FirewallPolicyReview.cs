@@ -42,7 +42,11 @@ internal sealed record VerifiedFirewallPolicy(FirewallPolicyIntent Change, Firew
 
 internal sealed record FirewallPolicyEvidence(string RuleSetRevision, string NativeRevision, bool CanConditionallyApply,
     bool LocalAuthority, string ManagementPath, string IndependentConsole, string RecoveryRevision,
-    string AllowProbe, string DenyProbe, DateTimeOffset ValidUntil);
+    string AllowProbe, string DenyProbe, DateTimeOffset ValidUntil)
+{
+    public string? RequiredIncoming { get; init; }
+    public string? RequiredOutgoing { get; init; }
+}
 internal sealed record FirewallPolicyPreview(FirewallPolicyState Before, FirewallPolicyIntent Change,
     string[] Blockers, string? ReviewId = null, DateTimeOffset? ExpiresAt = null);
 
@@ -136,7 +140,9 @@ internal sealed class FirewallPolicyReview(FirewallRuleObservation observer, Tim
         var proof = await inspect(grant, intent, ct);
         await CheckAsync(grant, intent.Action, ct);
         if (proof == null) { blockers.Add("evidence_unavailable"); return (Result(), null); }
-        if (proof.RuleSetRevision != set.RuleSetRevision) throw Conflict();
+        if (proof.RuleSetRevision != set.RuleSetRevision ||
+            proof.RequiredIncoming != null && proof.RequiredIncoming != state.Incoming ||
+            proof.RequiredOutgoing != null && proof.RequiredOutgoing != state.Outgoing) throw Conflict();
         if (!proof.CanConditionallyApply || string.IsNullOrWhiteSpace(proof.NativeRevision))
             blockers.Add("conditional_write_unavailable");
         if (!proof.LocalAuthority) blockers.Add("managed_policy");
