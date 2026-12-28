@@ -19,6 +19,7 @@
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/TailscaleControlProtection.cs" Link="TailscaleControlProtection.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/TailscaleServiceProbe.cs" Link="TailscaleServiceProbe.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsFirewallObservation.cs" Link="WindowsFirewallObservation.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsFirewallLocalRule.cs" Link="WindowsFirewallLocalRule.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsFirewallOperations.cs" Link="WindowsFirewallOperations.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsManagedRuntimePolicy.cs" Link="WindowsManagedRuntimePolicy.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/NginxTlsMaterial.cs" Link="NginxTlsMaterial.cs" />

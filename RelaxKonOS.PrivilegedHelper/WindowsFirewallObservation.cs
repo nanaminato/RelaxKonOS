@@ -51,7 +51,7 @@ internal static class WindowsFirewallObservation
             Join(rules, id => new(apps.GetValueOrDefault(id), services.GetValueOrDefault(id),
                 ports.GetValueOrDefault(id), unresolvedAddresses.Contains(id) ? null : addresses.GetValueOrDefault(id),
                 interfaces.GetValueOrDefault(id),
-                types.GetValueOrDefault(id))), available);
+                types.GetValueOrDefault(id))).Select(WindowsFirewallLocalRule.Resolve).ToArray(), available);
     }
 
     internal sealed record RuleFilters(WindowsApplicationFilter? Application, WindowsServiceFilter? Service,

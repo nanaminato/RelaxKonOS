@@ -50,6 +50,25 @@ internal static class WindowsFirewallChecks
             try { Range(typed, raw); throw new Exception("Malformed scope admitted"); }
             catch (InvalidDataException) { }
         }
+        var id = "RelaxKonOS-Rule-" + Guid.NewGuid().ToString("N");
+        var definition = "v2.33|Action=Allow|Active=TRUE|Dir=In|Protocol=6|LPort=51981|RA4=192.0.2.2|Name=RelaxKonOS TCP 51981|";
+        WindowsNativeRule candidate = new(id, "RelaxKonOS TCP 51981", "PersistentStore", 1, 1, 2, 1, 0, false,
+            new(null, null, null), new(null, null), new("TCP", ["51981"], ["Any"], null, 0, null),
+            new(["Any"], ["192.0.2.2"], null), new(["Any"], null), new(0, null));
+        WindowsNativeRule Resolve(WindowsNativeRule rule, string value) =>
+            RelaxKonOS.PrivilegedHelper.WindowsFirewallLocalRule.Resolve(rule, value);
+        TestAssert.Assert(Resolve(candidate, definition) is { Application.Negated: false, Service.Negated: false,
+            Addresses.Negated: false, Ports.Negated: false, Interfaces.Negated: false, InterfaceType.Negated: false },
+            "Local positive defaults lack independent proof");
+        foreach (var value in new[] { definition + "App=other|", definition.Replace("2.33", "2.34"), definition.Replace("Allow", "Block"),
+            definition.Replace("192.0.2.2", "192.0.2.3"), definition.Replace("Protocol=6", "Protocol=6|Protocol=6") })
+            TestAssert.Assert(Resolve(candidate, value) == candidate, "Unknown native clause or mismatch admitted");
+        foreach (var rule in new[] { candidate with { Id = "external" }, candidate with { DuplicateId = true },
+            candidate with { Profiles = 4 }, candidate with { StoreType = 2 }, candidate with { Service = null },
+            candidate with { Application = new("unexpected", null, null) }, candidate with { InterfaceType = new(0, true) },
+            candidate with { Addresses = new(["Any"], ["192.0.2.2"], true) } })
+            TestAssert.Assert(Resolve(rule, definition) == rule, "CIM restrictions or missing evidence overridden");
+        Console.WriteLine("PASS Windows local rule exact predicate, missing and contradictory evidence.");
         var joined = RelaxKonOS.PrivilegedHelper.WindowsFirewallObservation.Join(
             [Rule("a"), Rule("b"), Rule("C"), Rule("c")], id => new(
                 new(id + ".exe", null, false), new(id, false), new("TCP", ["443"], ["Any"], null, 0, false),
