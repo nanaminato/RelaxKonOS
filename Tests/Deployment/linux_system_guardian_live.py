@@ -836,6 +836,18 @@ with sqlite3.connect(data/'server/relaxkonos.db') as db:
         assert db.execute(f"DELETE FROM {table} WHERE operation_id=? AND pending=1", (operation,)).rowcount == 1
         db.commit()
     print("PASS all twelve pending Docker operations blocked system purge before shutdown")
+    receipt = uuid.uuid4().hex
+    assert not db.execute('SELECT 1 FROM firewall_rule_responsibilities').fetchone()
+    db.execute('INSERT INTO firewall_rule_responsibilities VALUES (?,?,2,zeroblob(32))', (receipt, receipt))
+    db.commit()
+    denial = remove('--remove-data', '--keep-guardian', expect=66)
+    assert 'purge-blocked retained=firewall.responsibilities. Data was preserved.' in denial.splitlines()
+    assert pid('server') == core and pid('guardian') == agent and not marker.exists()
+    assert db.execute('DELETE FROM firewall_rule_responsibilities WHERE binding_hash=? AND receipt_id=? '
+                      'AND generation=2 AND protected_record=zeroblob(32)', (receipt, receipt)).rowcount == 1
+    db.commit()
+    purge_probe(data/'server', 0)
+    print("PASS firewall responsibility alone blocked system purge, Server and Guardian unchanged")
     for folder, ledger, resource in (('tailscale-operations', 'operations', 'tailscale.operations'),
                                      ('tailscale-login', 'login_operations', 'tailscale.login')):
         # Offline status projection only. Never start a login or change the node.

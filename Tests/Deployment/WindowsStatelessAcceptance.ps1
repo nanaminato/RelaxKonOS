@@ -323,7 +323,7 @@ function Import-AcceptanceSqlite {
     foreach ($name in $assemblies) { [void][Reflection.Assembly]::LoadFrom("$tools\$name.dll") }
     [SQLitePCL.Batteries_V2]::Init()
 }
-function Invoke-RetainedRowFixture([ValidateSet('seed','check','release')][string]$Action, [switch]$Subscription, [switch]$Tunnel, [switch]$ProxyProfile) {
+function Invoke-RetainedRowFixture([ValidateSet('seed','check','release')][string]$Action, [switch]$Subscription, [switch]$Tunnel, [switch]$ProxyProfile, [switch]$FirewallResponsibility) {
     $record = Read-Record
     if (!$record.installed -or $record.installationId -cne $original[0] -or $record.dataRoot -ne $data -or
         $record.mode -ne $Mode -or $record.version -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$') {
@@ -344,7 +344,11 @@ function Invoke-RetainedRowFixture([ValidateSet('seed','check','release')][strin
         $transaction = $connection.BeginTransaction()
         $command = $connection.CreateCommand()
         $command.Transaction = $transaction
-        if ($ProxyProfile) {
+        if ($FirewallResponsibility) {
+            $table = 'firewall_rule_responsibilities'
+            $row = "binding_hash='$testReceipt' AND receipt_id='$testReceipt' AND generation=2 AND protected_record=zeroblob(32)"
+            $insert = "INSERT INTO firewall_rule_responsibilities VALUES('$testReceipt','$testReceipt',2,zeroblob(32))"
+        } elseif ($ProxyProfile) {
             $stamp = '2026-01-01 00:00:00+00:00'
             $table = 'proxy_profiles'
             $row = "profile_id='$profileId' AND name='$profileId' AND engine_id='mihomo' AND is_active=0 AND revision=1 AND created_at='$stamp' AND updated_at='$stamp'"
@@ -970,6 +974,13 @@ function Assert-TailscaleDisabledStartup([string] $Kind, [string] $Journal, [swi
     if ($Settled) { Write-Output "PASS WindowsSystem tailscale.$Kind settled disabled HTTP 404, enabled HTTP 401, same journal and independent services" }
     else { Write-Output "PASS WindowsSystem tailscale.$Kind disabled startup refused with matching event 1026, enabled HTTP 401, same journal and independent services" }
 }
+function Assert-FirewallResponsibilityRetention {
+    $testReceipt = [guid]::NewGuid().ToString('N')
+    Invoke-RetainedRowFixture seed -FirewallResponsibility
+    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} 'purge-blocked retained=firewall.responsibilities. Data was preserved.'
+    Invoke-RetainedRowFixture release -FirewallResponsibility
+    Write-Output "PASS firewall responsibility alone blocked $Mode purge before shutdown"
+}
 function Assert-TailscalePurgeRefusal {
     Import-AcceptanceSqlite
     foreach ($kind in 'operations','login') {
@@ -1166,6 +1177,7 @@ Install-Candidate
 $original = Read-Identity
 if ($ExerciseSqlitePurgeOnly) {
     [IO.File]::WriteAllText($marker,'retained')
+    Assert-FirewallResponsibilityRetention
     Assert-TailscalePurgeRefusal
     Assert-LatePurgeRefusal sqlite
     & $uninstall @options -ExpectedInstallationId $original[0] -RemoveData -ConfirmRemoveData
@@ -1342,6 +1354,7 @@ if ($ExerciseLatePurgeRefusal) {
     Assert-LatePurgeRefusal operation
     Assert-LatePurgeRefusal directory
     Assert-LatePurgeRefusal content
+    Assert-FirewallResponsibilityRetention
     Assert-TailscalePurgeRefusal
     Assert-LatePurgeRefusal sqlite
 }

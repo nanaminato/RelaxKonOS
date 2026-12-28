@@ -746,6 +746,24 @@ from pathlib import Path
 state = Path(sys.argv[1])
 server = state/'run/server.pid'
 pid = server.read_bytes()
+receipt = uuid.uuid4().hex
+db = sqlite3.connect((state/'server/relaxkonos.db').as_uri() + '?mode=rw', uri=True)
+try:
+    assert not db.execute('SELECT 1 FROM firewall_rule_responsibilities').fetchone()
+    db.execute('INSERT INTO firewall_rule_responsibilities VALUES (?,?,2,zeroblob(32))', (receipt, receipt))
+    db.commit()
+    result = subprocess.run([sys.argv[2], 'uninstall', '--delete-data', '--confirm-delete-data'],
+                            capture_output=True, text=True, timeout=90)
+    assert result.returncode == 66
+    assert 'purge-blocked retained=firewall.responsibilities. Data was preserved.' in result.stderr.splitlines()
+    assert server.read_bytes() == pid
+    os.kill(int(pid), 0)
+    assert db.execute('DELETE FROM firewall_rule_responsibilities WHERE binding_hash=? AND receipt_id=? '
+                      'AND generation=2 AND protected_record=zeroblob(32)', (receipt, receipt)).rowcount == 1
+    db.commit()
+finally:
+    db.close()
+print('PASS firewall responsibility alone blocked user purge before stop')
 for folder, table, resource in (('tailscale-operations', 'operations', 'tailscale.operations'),
                                 ('tailscale-login', 'login_operations', 'tailscale.login')):
     directory = state/'server'/folder
