@@ -2,12 +2,12 @@
 
 本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
 
-## 第 308 至 336 轮按安装模式复核
+## 第 308 至 338 轮按安装模式复核
 
 | 模式 | 应用和已验证行为 | 本轮未覆盖 |
 | --- | --- | --- |
 | WindowsSystem | 入站代理[存量连接到期](#windows-expiry-stream-308)。原生 Nginx [在线变更](#nginx-live-311)、[回滚](#nginx-rollback-312)、[清空重装](#nginx-live-purge-313)、[更换主进程后核查](#nginx-master-314)和[人工恢复原配置](#nginx-master-316)。[323–325 版启动和 TLS 失败记录](#nginx-preflight-325)。修复后通过 [HTTPS 在线变更和中断核查](#nginx-tls-326)与[未决时清空重装](#nginx-tls-purge-327) | Windows 原生 Nginx 证书切换、多工作进程与旧 PID 复用 |
-| LinuxSystem | 事件告警中心与 Docker 的[停止和恢复](#docker-heartbeat-309)、[异常退出及离线恢复](#docker-heartbeat-310)、[全程离线时补报](#docker-heartbeat-315)。文件服务[单个 Samba 定义授权移除](#samba-remove-317)、[双端交接](#samba-remove-318)、[多共享中单独移除](#samba-remove-319)、[多共享双端复核](#samba-remove-320)、[多文件中的共享定义移除](#samba-remove-321)和[交接复核](#samba-remove-322)。原生 Nginx [主备证书切换与中断恢复](#nginx-tls-linux-328)。事件告警中心[应用部署与 Compose 补报](#terminal-alert-329)、[模块停用隔离](#terminal-alert-330)、[真实镜像部署补报](#deployment-alert-331)。应用部署[中断后的候选容器核对](#deployment-candidate-332)与[首次检查前的同名替换](#deployment-create-333)。[空目录接回带卷和无卷应用](#deployment-volumes-334)、[保留秘密版本与回滚](#deployment-secrets-335)、[恢复后双会话交接](#deployment-handoff-336)、[停用模块后的秘密目录保护](#deployment-purge-336) | 同一停机窗口内多次故障的完整重建和 SMB 组件清理 |
+| LinuxSystem | 事件告警中心与 Docker 的[停止和恢复](#docker-heartbeat-309)、[异常退出及离线恢复](#docker-heartbeat-310)、[全程离线时补报](#docker-heartbeat-315)。文件服务[单个 Samba 定义授权移除](#samba-remove-317)、[双端交接](#samba-remove-318)、[多共享中单独移除](#samba-remove-319)、[多共享双端复核](#samba-remove-320)、[多文件中的共享定义移除](#samba-remove-321)和[交接复核](#samba-remove-322)。原生 Nginx [主备证书切换与中断恢复](#nginx-tls-linux-328)。事件告警中心[应用部署与 Compose 补报](#terminal-alert-329)、[模块停用隔离](#terminal-alert-330)、[真实镜像部署补报](#deployment-alert-331)。应用部署[中断后的候选容器核对](#deployment-candidate-332)与[首次检查前的同名替换](#deployment-create-333)。[空目录接回带卷和无卷应用](#deployment-volumes-334)、[保留秘密版本与回滚](#deployment-secrets-335)、[恢复后双会话交接](#deployment-handoff-336)、[停用模块后的秘密目录保护](#deployment-purge-336)、[已集成的 Nginx 站点接回](#deployment-site-338) | 同一停机窗口内多次故障的完整重建和 SMB 组件清理 |
 | WindowsUser | 本轮未执行 | 仍需在非管理员桌面确认专属 Helper 的 UAC |
 | LinuxUser | 本轮未执行 | 本轮的系统级监测与服务验证未在个人版执行 |
 
@@ -204,7 +204,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | C | ProxyManager | [306 版](#proxy-profiles-306)两种系统版已验停用档案移除与持久回执，Linux 系统版另验桌面和 Android 模拟器交接，Linux 个人版验证模式拒绝。243 版[订阅与档案引用保护](#243-版订阅与档案引用保护)通过。Ubuntu 系统版重启前后拒绝删除关联档案，个人版拒绝代理请求并保留已有两类数据。226 版 Linux 两模式和 Windows 系统版均验证无待处理草稿时仍保留订阅行。222 版 LinuxSystem 与 WindowsSystem 均通过两份停用草稿跨时段双向交接。26 版系统服务已验缺密钥拒绝，双宿主已验加密订阅定义恢复与同源凭据重绑。195 版两组独立身份及密钥通过离线转交和回环 HTTP 导入。196 轮 Windows 到 Ubuntu 系统版跨机实测通过，重启后重新登录并导出相同定义。桌面和 Android 已接入加密文件备份和恢复，43 版已验 Linux 系统版停服定时任务、在线接回及去重。平板已通过系统选择器和直连恢复，使用合成登录，桌面原生选择器待验 |
 | C | ProxyServer | 19 版 LinuxSystem 独立执行器和回环流量通过，20 版旧业务状态回放被拒。21、22 版 WindowsSystem 独立执行器持续运行、解密重建索引、Helper 读取与卸载保护通过。65、237 版 LinuxSystem 已通过真实 Helper、受管到期发布及 Core 接回。237 版另验双调度停机跨过期限、索引丢失后独立补执行。237 版 WindowsSystem 通过受管到期发布、三次回环 TLS 握手及 Core 接回。238 版 LinuxSystem 通过两次登录及桌面 SDK 与 Android 模拟器的控制权交接、回执互查、导出和手动重启后授权转发。[第 307 轮](#windows-expiry-307)Windows 系统版通过三次到期及接回后的逐凭据转发验证。[第 308 轮](#windows-expiry-stream-308)两次到期时原连接两端均断开。跨机恢复待验 |
 | C | Certificates | 229 版 Linux 系统版已验同一扫描双向交接、缺回执阻断与私有 CA 换发。Windows 系统版 229 已验空扫描双向交接。18 版材料校验和私有 CA 续期中断恢复通过。27 版 Linux 系统版内置模块已验停服独立续期和重复触发。130、136 版 Linux 系统版已验叶证书与 ACME 账户密钥恢复，Windows 系统版已验停服续期和 Kestrel、受管 Nginx 接回。210 版 LinuxSystem → WindowsSystem 自签证书加密转交和删除后重放保护通过。211 轮 WindowsSystem → LinuxSystem 私有 ACME 链转交、PAM 授权换证、重启握手通过。未转交账户，跨机撤销需人工复核 |
-| C | ApplicationDeployments | [336 版 LinuxSystem](#deployment-handoff-336)验证旧会话读不到秘密值，新控制端可回滚。[停用部署模块后](#deployment-purge-336)仍保护原秘密目录。[335 版 LinuxSystem](#deployment-secrets-335)验证保留秘密引用、接回和真实回滚。[334 版 LinuxSystem](#deployment-volumes-334)在空数据目录接回运行和停止的带卷应用及运行中无卷应用。[333 版 LinuxSystem](#deployment-create-333)实测创建返回前同名替换时原件和替换件均未启动。[332 版 LinuxSystem](#deployment-candidate-332)实测同名同标签替换时保留容器、拒绝写入，原名恢复后只清理原 ID。[331 版 LinuxSystem](#deployment-alert-331)核对部署回执、目录修订和实际容器，强停 Core 后仅补报事件。[329 版 LinuxSystem](#terminal-alert-329)补报持久操作的失败和恢复。230 版 Linux 两模式和 Windows 系统版已验已登记的自定义部署根在清空前受保护。226 版 Linux 两模式和 Windows 系统版验证默认部署目录单独阻止清空。Ubuntu 已验独立加密描述符、空目录重建、原端口回滚和误删保护。25 版安装服务已验授权与缺密钥拒绝。桌面和 Android 已接入文件恢复。205 轮平板直连 Ubuntu 已验同宿主密文恢复与容器接回。带卷及秘密引用接回的图形端和外部站点仍待验 |
+| C | ApplicationDeployments | [338 版 LinuxSystem](#deployment-site-338)实测已有 Nginx 站点和运行中容器接回，配置漂移或站点占用时拒绝。[336 版 LinuxSystem](#deployment-handoff-336)验证旧会话读不到秘密值，新控制端可回滚。[停用部署模块后](#deployment-purge-336)仍保护原秘密目录。[335 版 LinuxSystem](#deployment-secrets-335)验证保留秘密引用、接回和真实回滚。[334 版 LinuxSystem](#deployment-volumes-334)在空数据目录接回运行和停止的带卷应用及运行中无卷应用。[333 版 LinuxSystem](#deployment-create-333)实测创建返回前同名替换时原件和替换件均未启动。[332 版 LinuxSystem](#deployment-candidate-332)实测同名同标签替换时保留容器、拒绝写入，原名恢复后只清理原 ID。[331 版 LinuxSystem](#deployment-alert-331)核对部署回执、目录修订和实际容器，强停 Core 后仅补报事件。[329 版 LinuxSystem](#terminal-alert-329)补报持久操作的失败和恢复。230 版 Linux 两模式和 Windows 系统版已验已登记的自定义部署根在清空前受保护。226 版 Linux 两模式和 Windows 系统版验证默认部署目录单独阻止清空。Ubuntu 已验独立加密描述符、空目录重建、原端口回滚和误删保护。25 版安装服务已验授权与缺密钥拒绝。桌面和 Android 已接入文件恢复。205 轮平板直连 Ubuntu 已验同宿主密文恢复与容器接回。带卷、秘密引用和已有站点接回的图形端仍待验 |
 | C | ProcessGuardian | LinuxUser 的 HTTP 提交与重复任务 ID、IPC 心跳、跨停服脚本完成、重启复用同一执行者通过。09 和 Windows 临时 Agent 还通过了断开后并发读取。WindowsSystem 已验证服务生命周期和 Server 自动重启。201 版 Ubuntu 个人版验证控制权交接后的管理拒绝和注销后日志协商拒绝。15 实测 LinuxUser 加密定义恢复，桌面权限撤回、取消、超限与回查通过。Android 通过本地 HTTP 契约、文件上限、切换登录和回执丢失保护测试。203 轮平板直连两套 Windows Agent 已验密文恢复和停用回读。桌面原生文件选择器和跨机身份待验 |
 | C | ComponentCenter | Windows 目录重建、签名部署恢复、来源停用和 3 语言 × 2 主题通过。76 版 Ubuntu 已验 sing-box 七步变更、传输取消、Core 重启后新进程只读复核。Windows SCM 和其他运行时仍待验 |
 | C | Browser | 241 版 Linux 两种模式和 WindowsSystem 通过[书签集合清空评审](#241-版浏览器书签清空评审)，个人版验证仅标题变化和错误确认被拒，系统版验证交接和并发提交。225 版 LinuxUser 验证从 Registry 写历史开关也需要当前控制权。224 版已在 Linux 两种模式实测观察端与控制端交接、登出撤权，LinuxUser 另验保留与加密恢复，WindowsSystem 以合成书签验证保留重装和清空拒绝。LinuxUser 05 经两次真实登录验证关闭历史后 409、缺失和错误密钥、元数据篡改、同网址冲突、清空重装后仅恢复书签。桌面 24 组布局及模拟文件选择、取消通过。195 版从 Windows 临时 HTTP 测试端向 Ubuntu 个人版转交 549 条书签通过。241 版[Ubuntu 个人版向 Windows 系统版转交书签](#241-版-ubuntu-个人版向-windows-系统版转交书签)通过。原生文件选择器与 Windows 个人版接收待验 |
@@ -4849,3 +4849,31 @@ Windows 和 Linux Helper 共用 [NginxTlsMaterial](../../RelaxKonOS.PrivilegedHe
 | deployment336-purge.log | `d0b51df91feb6b0c7ccad6569a579d7b2f5629415f35bbcee298039cfc2ef950` |
 | deployment336-host-storage.log | `9fa4ae6632a2f3a9685e268b03aeeb0045a8562228d0d781357c2435512e4834` |
 | deployment336-purge-ledger-cli.log | `46815c55f73c67673010d378517d66b9f7594ff80f5af472cb1669274fffbb4f` |
+
+<a id="deployment-site-338"></a>
+### 337 至 338 版 · Linux 系统版接回已有 Nginx 站点
+
+生产变更见 `1817d427e`。涉及 Core 备份服务、部署目录、Docker 引擎接口和 Nginx 管理器，使用完整 Linux x64 Server 包 `0.3.0-dev.stateless338`，SHA-256 为 `a06ef6bde63f03496251eafe85a2db264d59c0c88084bb0b7e812bd3bba5d10e`。在 Ubuntu 运行[私有启动脚本](../../Tests/Server/run-container-interruption-linux.sh)，第三个参数为 `--private-deployment-sites`。[验收脚本](../../Tests/Server/deployment-site-live.py)在 systemd-nspawn 的独立文件系统和网络中准备已集成的发行版 Nginx、登记文件和现有路由，启动独立 Docker Engine、真实 Helper 和系统版 Core，通过 PAM 登录调用生产 HTTP 接口。使用私有回环镜像仓库，未使用宿主 Docker 套接字。
+
+- 337 版首次部署未在 75 秒内完成，未取得接回结果。338 版首次打包测试镜像时遇到隔离系统中失效的 Python 链接。测试镜像改为携带顶层标准库普通文件并跳过链接。下列结果来自 338 版第二次运行。两次失败的环境均已清理。
+- 先访问原路由 `/prior/`，再创建应用 `31214d54-12b0-4f08-886b-8f60fc99f449`，通过部署操作将站点 `probe.test:18080` 的根路由绑定到 `127.0.0.1:18081`。当前修订 `1dda15d1-9acf-45c7-a7b7-d694c4b08371`，容器 `a55b37a7baf18a4615dac769ac6e0ee7caf766e8e4a7f5e55a311c6594e15b70`，容器端口 8080。独立密文 SHA-256 为 `e2ce61fecdc15fffd167e65c09f229814e12628cc9195503746420cea5541810`，未发现测试域名和应用名明文。
+- 强停 Core，移开整个数据目录并创建空目录。停服时和重新登录后核对两条路由。另一个应用定义占用同一站点时接回返回 409，原应用仍为 404。再次用空数据目录启动，依次改动 `sites.json` 的实例 ID、`probe.conf` 上游及 `control.conf` 的注释。每次均返回 409，目录没有新增原应用，磁盘改动未被覆盖，两个 HTTP 请求仍分别得到 200 和预期正文。测试逐次还原文件后重试。
+- 原键接回返回 201，新键重复接回返回 409。重启后同键仍返回 201，详情保留当前修订和站点，操作历史为空。第二个设备身份经 PAM 登录后，两会话均读到原容器和站点。旧会话导出和重放均返回 403，新控制端分别返回 200 和 201。
+- 核对 Nginx 主进程 94、工作进程 333、容器 PID 295 和启动时间，恢复前后均相同。镜像仓库请求保持 5 次。核对配置树文件内容、inode 和修改时间，未发现接回引起的变化。私有环境及上传包已移除，宿主 Nginx、Squid、Docker 和 smbd PID 保持不变。
+- 目录更新、Nginx 原生配置、部署定义、告警、Compose 和部署进度六组回归通过，Server 测试和模块测试项目构建通过。此轮覆盖原机现有 HTTP 站点与运行中容器，未验证停机站点、TLS、受管 Nginx、整机重启、Windows 或图形客户端接回。两个会话由同一台隔离机的 HTTP 测试驱动建立。
+
+| 本地记录 | SHA-256 |
+| --- | --- |
+| build-linux337.log | `5124ee0a91d3bf0a3d91a96fb4efb924c23372667f2c2b6727fcaa3f25a8d089` |
+| deployment337-live.log | `4e9a5a0405e318c18c52136c8a52784aa52e8c4e9cade13d6c300ee40c61c625` |
+| build-linux338.log | `6604d97a20dfc5da727a78e116ae9114de1814b1fb2047eda19865263daff040` |
+| deployment338-build.log | `64b1049a4a28a1d7804b83f28aa01567534d7b28d341918f5979e25b95016ffa` |
+| deployment338-catalog-update.log | `db36beadf8901d115ecc805577a2d6c2ab98c7275a03678715b65ac6934bd894` |
+| deployment338-nginx-native.log | `2a29a64efd6db0c17be2c77384096a95564135de7bf99acdc94c83f9755aaef4` |
+| deployment338-deployment-definition.log | `5a70c1a06a2d86cd5a496b5038ff68c3462104e8977a8947e144b997596ee0db` |
+| deployment338-event-alerts.log | `78f106013291b3eb5972fa63249944c6cd2ad12b959a764adb23de6f3be2a2a8` |
+| deployment338-stack-operations.log | `3e6cd845f0670442413206fd3a529723240c1f3604c139a9b107aaccd928e06b` |
+| deployment338-deployment-progress.log | `a359a9b7c53962ebcfb820ed5f6965f319c9aee4a42e6596a8478d54b50d38c4` |
+| deployment338-modules.log | `c4c664e976e411e2859a4a4c88ea35f2c43bc6a2f33bdfebf0b2d6e26fbf9230` |
+| deployment338-live.log | `6da495bf9be5953a1999f05468a421eaef0e95a1fe10176c01a7e39ffca6112e` |
+| deployment338-live2.log | `c82384a03b422b2abf9c0206c6ec6c9b32d7f88e95cbf650ea5249a51ea0768c` |

@@ -515,7 +515,7 @@ def image_pull(deployment=None):
     layer = gzip.compress(raw, mtime=0)
     settings = dict(Labels={'fixture': 'rk-pull'})
     if deployment:
-        settings['Entrypoint'] = ['/bin/sleep', '600']
+        settings['Entrypoint'] = deployment.get('entrypoint', ['/bin/sleep', '600'])
     config = json.dumps(dict(architecture='amd64', os='linux', config=settings,
                              rootfs=dict(type='layers', diff_ids=[digest(raw)]),
                              history=[dict(created_by='rk-fixture')])).encode()
@@ -1677,13 +1677,16 @@ try:
         fixture = runpy.run_path('/opt/deployment-alert-live.py')
         volumes = Path('/opt/deployment-volume-live.py')
         success = 'PASS private deployment alert recovery'
-        for script, feature in ((volumes, 'volume'), (Path('/opt/deployment-secret-live.py'), 'secret')):
+        for script, feature in ((volumes, 'volume'), (Path('/opt/deployment-secret-live.py'), 'secret'),
+                                (Path('/opt/deployment-site-live.py'), 'site')):
             if script.is_file():
                 recovery = runpy.run_path(str(script))
                 recovery['configure'](env)
                 if 'verify_purge' in recovery:
                     recovery['verify_purge'](api, launch, purge_status, data, env)
-                fixture['verify'] = recovery['verify']
+                for name in ('verify', 'worker_layer', 'entrypoint'):
+                    if name in recovery:
+                        fixture[name] = recovery[name]
                 success = 'PASS private deployment ' + feature + ' recovery'
         core = launch()
         image_pull(fixture)
