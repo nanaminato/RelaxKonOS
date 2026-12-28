@@ -69,7 +69,8 @@ internal sealed class FirewallGuardHost(IPrivilegedOperationTransport transport,
         Proposal p;
         try { p = await SendAsync<Proposal>(new("inspect"), ct); }
         catch (Exception ex) when (ex is IOException or InvalidDataException or TimeoutException) { return null; }
-        if (p.Before is not ("absent" or "deny" or "allow") || p.After is not ("absent" or "deny" or "allow") ||
+        bool Supported(string action) => action is "absent" or "deny" or "allow" || !windows && action == "reject";
+        if (!Supported(p.Before) || !Supported(p.After) ||
             p.Before == p.After || (change.Kind == FirewallRuleChangeKind.Create) != (p.Before == "absent") ||
             p.Rule(p.After) != change.Desired || p.Expected == p.Native ||
             new[] { p.Selector, p.Native, p.Expected, p.References, p.Management, p.Console, p.Recovery }

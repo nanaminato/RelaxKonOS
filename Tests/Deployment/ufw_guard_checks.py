@@ -1,6 +1,7 @@
-"""Linux-only supervisor tests. No rules or host services are modified."""
+"""Guard profile and Linux supervisor tests. No rules or host services are modified."""
 import contextlib
 import importlib.util
+import io
 import os
 from pathlib import Path
 import sys
@@ -14,6 +15,49 @@ SCRIPT = Path(__file__).resolve().parents[2] / "RelaxKonOS.PrivilegedHelper/ufw_
 spec = importlib.util.spec_from_file_location("ufw_guard", SCRIPT)
 guard = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(guard)
+
+
+class RejectTests(unittest.TestCase):
+    target = SimpleNamespace(source="192.0.2.2", port=18185)
+    line = "-A ufw-user-input -s 192.0.2.2/32 -p tcp -m tcp --dport 18185 -j REJECT --reject-with tcp-reset"
+
+    def test_only_one_exact_counter(self):
+        row = "[17:1020] " + self.line + "\n"
+        self.assertEqual(guard.kernel(self.target, "reject"), self.line)
+        with patch.object(guard.subprocess, "check_output", return_value=row) as read:
+            self.assertEqual(guard.reject_packets(self.target), 17)
+            read.assert_called_once_with(["/usr/sbin/iptables-save", "-c", "-t", "filter"], text=True, timeout=1)
+            for invalid in (row + row, row.replace("tcp-reset", "icmp-port-unreachable"),
+                            row.replace("17:", "-1:"), row.replace("18185", "18186"), ""):
+                read.return_value = invalid
+                with self.assertRaises(ValueError):
+                    guard.reject_packets(self.target)
+
+    def test_rejection_requires_counter_and_independent_probes(self):
+        def challenge(action, outcome, hits, management="open"):
+            reply = guard.encode(["nonce", ["open", "timeout", management, outcome]])
+            with patch.object(guard, "exchange"), patch.object(guard.secrets, "token_hex", return_value="nonce"), \
+                    patch.object(guard.signal, "alarm", create=True), \
+                    patch.object(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(reply))), \
+                    patch.object(guard, "reject_packets", side_effect=[10, hits]):
+                return all(guard.challenge(self.target, action).values())
+
+        self.assertTrue(challenge("reject", "refused", 11))
+        for hits in (0, 10, 12):
+            self.assertFalse(challenge("reject", "refused", hits))
+        for outcome in ("error", "timeout", "open"):
+            self.assertFalse(challenge("reject", outcome, 11))
+        self.assertFalse(challenge("reject", "refused", 11, management="refused"))
+        self.assertFalse(challenge("deny", "refused", 11))
+        self.assertTrue(challenge("deny", "timeout", 10))
+
+    def test_reject_never_selects_default_policy(self):
+        for role in ("defaults-guard", "defaults-peer"):
+            for pair in (["deny", "reject"], ["reject", "allow"]):
+                with patch.object(sys, "argv", ["ufw_guard.py", role, "192.0.2.2", "192.0.2.1", "18181",
+                                                "18182", "18183", "18185", *pair, "incoming", "allow"]), \
+                        self.assertRaises(ValueError):
+                    guard.main()
 
 
 @unittest.skipUnless(sys.platform == "linux", "Linux guard process required")

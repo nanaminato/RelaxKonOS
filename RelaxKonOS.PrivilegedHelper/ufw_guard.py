@@ -52,6 +52,8 @@ def probe(source, server, port):
             client.bind((source, 0))
             client.connect((server, port))
             return 'open'
+    except ConnectionRefusedError:
+        return 'refused'
     except TimeoutError:
         return 'timeout'
     except OSError:
@@ -69,20 +71,36 @@ def peer(p):
             exchange([nonce, list(pool.map(lambda port: probe(p.source, p.server, port), ports))])
 
 
+def reject_packets(p):
+    # A closed listener also returns ECONNREFUSED. Require the exact reviewed
+    # tcp-reset rule to count the peer's SYN, without resetting counters.
+    saved = subprocess.check_output(['/usr/sbin/iptables-save', '-c', '-t', 'filter'], text=True, timeout=1)
+    expected = kernel(p, 'reject')
+    rows = (line.partition(' ') for line in saved.splitlines())
+    counter, = [prefix for prefix, _, rule_text in rows if rule_text == expected]
+    packets, size = counter[1:-1].split(':')
+    require(counter.startswith('[') and counter.endswith(']') and packets.isdigit() and size.isdigit())
+    return int(packets)
+
+
 def challenge(p, action):
     nonce = secrets.token_hex(32)
     signal.alarm(4)
     try:
+        if action == 'reject':
+            initial = reject_packets(p)
         exchange([nonce, digest(vars(p))])
         reply, results = json.loads(sys.stdin.buffer.readline(512))
         require(reply == nonce)
         if getattr(p, 'direction', None) == 'outgoing':
             results.append(probe(p.server, p.source, p.port))
         allowed, denied, management, target = results
+        if action == 'reject':
+            require(target == 'refused' and reject_packets(p) == initial + 1)
         return dict(allowedPath=allowed == 'open' and (action != 'allow' or target == 'open'),
-                    deniedPath=denied == 'timeout' and (action == 'allow' or target == 'timeout'),
+                    deniedPath=denied == 'timeout' and (action in ('allow', 'reject') or target == 'timeout'),
                     managementPath=management == 'open')
-    except (OSError, ValueError, TypeError):
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
         return dict(allowedPath=False, deniedPath=False, managementPath=False)
     finally:
         signal.alarm(0)
@@ -132,8 +150,11 @@ def rule(p, action):
     return value
 
 
+RULE_JUMPS = {'allow': 'ACCEPT', 'deny': 'DROP', 'reject': 'REJECT --reject-with tcp-reset'}
+
+
 def kernel(p, action):
-    jump = 'ACCEPT' if action == 'allow' else 'DROP'
+    jump = RULE_JUMPS[action]
     return f'-A ufw-user-input -s {p.source}/32 -p tcp -m tcp --dport {p.port} -j {jump}'
 
 
@@ -154,13 +175,14 @@ def snapshot(p):
     if indices:
         row = rows[indices[0]]
         action = row.action
-        require(action in ('allow', 'deny') and UFWRule.match(row, rule(p, action)) == 0)
+        require(action in RULE_JUMPS and UFWRule.match(row, rule(p, action)) == 0)
 
     def chain(cmd, name):
         return subprocess.check_output([cmd, '-S', name], timeout=3, text=True).splitlines()
 
     lines = chain('/usr/sbin/iptables', 'ufw-user-input')
-    positions = [i for i, line in enumerate(lines) if line in (kernel(p, 'allow'), kernel(p, 'deny'))]
+    prefix = kernel(p, 'allow').removesuffix('ACCEPT')
+    positions = [i for i, line in enumerate(lines) if line.startswith(prefix)]
     require(len(indices) == len(positions) and (not indices or lines[positions[0]] == kernel(p, action)))
 
     def describe(rows):
@@ -663,7 +685,7 @@ def main():
     for name in ('allowed', 'denied', 'management', 'port'):
         parser.add_argument(name, type=int)
     for name in ('before', 'after'):
-        parser.add_argument(name, choices=['absent', 'allow', 'deny'])
+        parser.add_argument(name, choices=['absent', *RULE_JUMPS])
     parser.add_argument('direction', nargs='?', choices=['incoming', 'outgoing'], default=argparse.SUPPRESS)
     parser.add_argument('other', nargs='?', choices=['allow', 'deny'], default=argparse.SUPPRESS)
     p = parser.parse_args()
@@ -672,7 +694,7 @@ def main():
             p.before != p.after and all(0 < port <= 65535 for port in (p.allowed, p.denied, p.management, p.port)))
     if role.startswith('defaults-'):
         require(hasattr(p, 'direction') and hasattr(p, 'other') and
-                'absent' not in (p.before, p.after) and p.port not in (p.allowed, p.denied, p.management))
+                p.before in VERDICTS and p.after in VERDICTS and p.port not in (p.allowed, p.denied, p.management))
     else:
         require(not hasattr(p, 'direction') and not hasattr(p, 'other'))
     (peer if role.endswith('peer') else guard)(p)
