@@ -1,0 +1,8 @@
+PASS WindowsSystem release and test digests
+PASS Windows FRPC grant 3e676eb0-abd0-4e83-8a08-1fea1d339f07, no publication, exact service and rights, missing instance withheld.
+PASS Windows FRPC revocation removed pending observation and refused grant replay.
+PASS prior Windows controller can still observe but cannot grant or revoke.
+PASS Windows FRPC retired DELETE, linked profile blocked, reviewed definition removed, replay refused and remaining profile retained.
+PASS Windows FRPC 1250c1c9-36f0-4162-8f49-6fb63f6ca311 credential isolation across handover, purge blocked then released after deletion.
+PASS removed temporary Windows account and profile
+PASS WindowsSystem linked definition and profile removal

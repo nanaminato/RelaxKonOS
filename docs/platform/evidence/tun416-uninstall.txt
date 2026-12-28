@@ -1,0 +1,7 @@
+PASS WindowsSystem release and test digests
+uninstall-execution {"planId":"uplan-44faaa4c5d22466184b361c8fa868093","planRevision":"b8ffa03597f437c9de2e0cbe06c4293db63f45d39489f324d15ab3bb94a66b65","executedAtUtc":"2026-12-28T18:49:04.7245943+00:00","succeeded":true,"recoveryMaterialPreserved":true,"completed":[{"stage":"FreezeConflictingWrites","targetId":"uplan-44faaa4c5d22466184b361c8fa868093","status":"Completed","errorCode":null,"message":null},{"stage":"ReverifyPlanRevision","targetId":"b8ffa03597f437c9de2e0cbe06c4293db63f45d39489f324d15ab3bb94a66b65","status":"Completed","errorCode":null,"message":"Plan revision verified."},{"stage":"VerifyRetainedIndependence","targetId":"uplan-44faaa4c5d22466184b361c8fa868093","status":"Completed","errorCode":null,"message":null},{"stage":"RemovePrograms","targetId":"executor.guardian","status":"Completed","errorCode":null,"message":null},{"stage":"RemovePrograms","targetId":"platform.binaries","status":"Completed","errorCode":null,"message":null},{"stage":"CleanPlatformData","targetId":"platform.data","status":"Completed","errorCode":null,"message":null}],"failed":[],"notExecuted":[]}
+The data directory was removed.
+Uninstallation completed.
+PASS verified WindowsSystem uninstall and empty roots
+The data directory was removed.
+Uninstallation completed.

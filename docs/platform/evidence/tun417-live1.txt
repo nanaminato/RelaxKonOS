@@ -1,0 +1,21 @@
+archive 762c882247d5bf6e10e8f7f2251d9077be3f35b07b725217ae8ad52b8b44c58d 278865920
+bundle: OK
+PASS verified systemd runner
+PASS private channel ready
+PASS desktop verified tunnel draft 6d1e6260-c8e7-49e2-8e9f-98d87e1c2b5a
+PASS Android PAM, port update, stale editor rejection, rotation and reviewed draft removal
+PASS desktop observed Android revision and removal, delegated reads and former control denial
+PASS starting isolated tunnels check
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS 1 audited profile removals without retained encrypted values
+PASS 1 distinct audited tunnel removals, 1 drafts remain
+PASS 2 audited profile removals without retained encrypted values
+PASS 2 distinct audited tunnel removals, 0 drafts remain
+PASS 2 audited profile removals without retained encrypted values
+PASS 2 distinct audited tunnel removals, 0 drafts remain
+PASS systemd tunnels acceptance
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS temporary preview channel removed
+PASS upload removed

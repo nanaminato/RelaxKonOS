@@ -1,0 +1,10 @@
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS authenticated User Mode session
+PASS LinuxUser host mode refused all nine Nginx observation, certificate and receipt requests
+PASS LinuxUser refused profile review, apply and receipt lookup at host mode boundary
+PASS LinuxUser host guard returned privileged-feature-unavailable for tunnel review, apply, receipt and both legacy DELETE requests
+uninstall ['uplan-ca97b257711e4902943f5d2cbac386b7', 'uplan-ca97b257711e4902943f5d2cbac386b7', 'uplan-ca97b257711e4902943f5d2cbac386b7']
+PASS LinuxUser profile fixture purged
+status 0
+PASS LinuxUser temporary uploads removed

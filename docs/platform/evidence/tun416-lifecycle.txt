@@ -1,0 +1,16 @@
+PASS frpc scoped instance identity and generation drift across three simulated owners.
+PASS frpc systemd unit, invocation, process generation, cgroup, arguments and integrity fixtures.
+PASS frpc Windows host lineage, generation, registration, argument and stale state fixtures.
+PASS frpc scoped IPC, redaction, malformed requests, mismatched receipts and late revocation.
+PASS production frpc child start and observation share host pin and reject an untrusted image.
+PASS frpc retained process attestation using local test apphost, wrong digest, PID replay, identical replacement and exit.
+PASS frpc pinned child configuration, content revision, replacement and size limits.
+PASS frpc target grants, scope isolation, revocation, configuration gaps and drift.
+PASS tunnel removal lease, binding, pending publication, revision drift, expiry, receipt, audit and authorization rollback.
+PASS frpc SQLite grants, restart, binding race, revocation, audit rollback and explicit reauthorization.
+PASS frpc concurrent claims, restart, audit rollback and terminal receipt replay.
+PASS frpc publication inputs, missing keys, ciphertext rotation, review tampering, layout and revocation.
+PASS frpc publication transaction, guarded compensation, external edit protection and host recovery journal.
+PASS Windows component process job, scoped names and managed path validation.
+PASS profile removal rejected ciphertext rotation and revision drift, rolled back on audit failure and committed the fresh review.
+FRP fixture runtime, applied revision, and secret lifecycle checks passed.
