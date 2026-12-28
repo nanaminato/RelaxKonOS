@@ -13,6 +13,8 @@ class AlertNotificationRulesTest {
             AlertNotificationCategories.forType("docker.api_timeout"))
         assertEquals(AlertNotificationCategory.Infrastructure,
             AlertNotificationCategories.forType("docker.inventory_timeout"))
+        assertEquals(AlertNotificationCategory.Infrastructure,
+            AlertNotificationCategories.forType("docker.network_inspect_timeout"))
     }
 
     private val deployment = setOf(AlertNotificationCategory.Deployments)

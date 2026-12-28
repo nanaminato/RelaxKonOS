@@ -28,6 +28,8 @@ internal static class EventAlertCatalog
         EventAlertSeverity.Error, "docker-api", RemediationTargetKind.DockerOverview, true);
     internal static readonly Definition DockerInventoryTimeout = new("docker.inventory_timeout", OperationalEventSource.Docker,
         EventAlertSeverity.Error, "docker-inventory", RemediationTargetKind.DockerOverview, true);
+    internal static readonly Definition DockerNetworkInspectTimeout = new("docker.network_inspect_timeout", OperationalEventSource.Docker,
+        EventAlertSeverity.Error, "docker-network-inspect", RemediationTargetKind.DockerOverview, true);
     internal static readonly Definition DockerOperationFailed = new("docker.operation_failed", OperationalEventSource.Docker,
         EventAlertSeverity.Error, "docker-operation", RemediationTargetKind.DockerOverview, true);
     internal static readonly Definition BackupDefinitionFailed = new("backup.definition_failed", OperationalEventSource.Deployment,
@@ -40,7 +42,7 @@ internal static class EventAlertCatalog
     internal static IReadOnlyList<Definition> All { get; } = [
         DeploymentOperationFailed, CertificateRenewalFailed, CertificateRenewalExhausted, CertificateExpiringSoon,
         GuardianAgentUnavailable, GuardianWorkloadFailed, GuardianServerRestartFailed, DockerEngineUnavailable, DockerApiTimeout,
-        DockerInventoryTimeout, DockerOperationFailed, BackupDefinitionFailed, TunnelDisconnected, SourceDegraded];
+        DockerInventoryTimeout, DockerNetworkInspectTimeout, DockerOperationFailed, BackupDefinitionFailed, TunnelDisconnected, SourceDegraded];
 
     internal static bool TryGet(string type, out Definition definition)
     {

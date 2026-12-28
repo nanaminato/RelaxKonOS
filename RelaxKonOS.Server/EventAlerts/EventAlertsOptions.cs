@@ -14,6 +14,7 @@ public sealed class EventAlertsOptions
 
     public bool DockerApiProbeEnabled { get; set; }
     public bool DockerInventoryProbeEnabled { get; set; }
+    public bool DockerNetworkInspectProbeEnabled { get; set; }
     public int DockerSampleSeconds { get; set; } = 15;
     public int DockerStoppedSamples { get; set; } = 3;
 

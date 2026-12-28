@@ -23,6 +23,7 @@
   "alert.docker.engine_unavailable": "Docker 引擎不可用",
   "alert.docker.api_timeout": "Docker 引擎信息请求超时",
   "alert.docker.inventory_timeout": "Docker 资源列表读取超时",
+  "alert.docker.network_inspect_timeout": "Docker 网络详情读取超时",
   "alert.docker.operation_failed": "Docker 操作失败",
   "alert.tunnel.disconnected": "隧道断开",
   "alert.event-center.source_degraded": "告警来源异常",

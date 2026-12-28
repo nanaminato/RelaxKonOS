@@ -82,7 +82,8 @@ public sealed class EventAlertStore
             var heartbeat = request.Definition == EventAlertCatalog.GuardianAgentUnavailable ? "guardian-heartbeat"
                 : request.Definition == EventAlertCatalog.DockerEngineUnavailable ? "docker-heartbeat"
                 : request.Definition == EventAlertCatalog.DockerApiTimeout ? "docker-api"
-                : request.Definition == EventAlertCatalog.DockerInventoryTimeout ? "docker-inventory" : null;
+                : request.Definition == EventAlertCatalog.DockerInventoryTimeout ? "docker-inventory"
+                : request.Definition == EventAlertCatalog.DockerNetworkInspectTimeout ? "docker-network-inspect" : null;
             if (heartbeat != null && !await ChangeAvailabilityAsync(connection, transaction, heartbeat, request, ct))
             {
                 await transaction.CommitAsync(ct);

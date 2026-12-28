@@ -42,9 +42,15 @@ internal static class AlertListChecks
             var strings = EventAlertCenterApp.ReadStrings(locale);
             var timeout = new ServerAlert(Guid.NewGuid(), "Error", "docker.api_timeout", "docker.api_timeout", "Open", 1, last);
             var inventory = new ServerAlert(Guid.NewGuid(), "Error", "docker.inventory_timeout", "docker.inventory_timeout", "Open", 1, last);
+            var network = new ServerAlert(Guid.NewGuid(), "Error", "docker.network_inspect_timeout", "docker.network_inspect_timeout", "Open", 1, last);
             var stopped = new ServerAlert(Guid.NewGuid(), "Error", "docker.engine_unavailable", "docker.engine_unavailable", "Open", 1, last);
             view.Display(new ServerAlertsResult(AppCapabilityResult.Succeeded,
-                new ServerAlertsSnapshot(3, 0, 0, [timeout, inventory, stopped])), strings);
+                new ServerAlertsSnapshot(4, 0, 0, [timeout, inventory, network, stopped])), strings);
+            var networkLabel = strings["alert.docker.network_inspect_timeout"];
+            view.Filter.Text = networkLabel;
+            Pump();
+            if (view.Rows.ItemCount != 1 || !view.Rows.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == networkLabel))
+                throw new Exception($"Docker network inspection timeout was not distinct in {locale}.");
             var inventoryLabel = strings["alert.docker.inventory_timeout"];
             view.Filter.Text = inventoryLabel;
             Pump();

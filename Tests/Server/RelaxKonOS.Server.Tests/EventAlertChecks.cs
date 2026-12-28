@@ -565,75 +565,104 @@ internal static class EventAlertChecks
         Task<DockerServiceSample?> Confirm(CancellationToken _) => Task.FromResult<DockerServiceSample?>(activeSample);
         docker = DockerMonitor();
         await DockerSamples(true, true);
-        await docker.ScheduleProbe(false, activeSample, Probe, Confirm, default);
+        await docker.ScheduleProbe(docker.Info, activeSample, Probe, Confirm, default);
         dockerOptions.DockerApiProbeEnabled = true;
         await DockerSamples(false);
-        await docker.ScheduleProbe(false, stoppedSample, Probe, Confirm, default);
+        await docker.ScheduleProbe(docker.Info, stoppedSample, Probe, Confirm, default);
         await DockerSamples(true);
-        await docker.ScheduleProbe(false, activeSample, Probe, Confirm, default);
+        await docker.ScheduleProbe(docker.Info, activeSample, Probe, Confirm, default);
         TestAssert.Assert(checks == 0, "Disabled, stopped or unconfirmed service initiated a socket read.");
         await DockerSamples(true);
-        var inflight = docker.ScheduleProbe(false, activeSample, Probe, _ => Task.FromResult<DockerServiceSample?>(
+        var inflight = docker.ScheduleProbe(docker.Info, activeSample, Probe, _ => Task.FromResult<DockerServiceSample?>(
             activeSample with { ActiveEnter = 180 }), default);
-        TestAssert.Assert(docker.ScheduleProbe(false, activeSample, Probe, Confirm, default) == inflight && checks == 1,
+        TestAssert.Assert(docker.ScheduleProbe(docker.Info, activeSample, Probe, Confirm, default) == inflight && checks == 1,
             "A stalled Engine request spawned concurrent probes.");
         using var standby = DockerMonitor();
         await standby.ObserveAsync(resourceId, activeSample, default);
         await standby.ObserveAsync(resourceId, activeSample, default);
         var foreignReads = 0;
         Task<bool?> OtherRead(CancellationToken _) { foreignReads++; return Task.FromResult<bool?>(false); }
-        await standby.ScheduleProbe(false, activeSample, OtherRead, Confirm, default);
+        await standby.ScheduleProbe(standby.Info, activeSample, OtherRead, Confirm, default);
         TestAssert.Assert(foreignReads == 0, "Core and standby started overlapping info reads.");
         await DockerSamples(true, true);
         stalledProbe.SetResult(false);
         await inflight;
         var deniedCommit = false;
-        await standby.ScheduleProbe(false, activeSample, OtherRead, Confirm, default,
+        await standby.ScheduleProbe(standby.Info, activeSample, OtherRead, Confirm, default,
             (_, _) => { deniedCommit = true; return Task.CompletedTask; });
         TestAssert.Assert(deniedCommit && foreignReads == 1 && await ApiEvents() == 2,
             "Lost ownership advanced a checkpoint or prevented the next owner from probing.");
         Console.WriteLine("PASS Docker Core and standby share probe locks and reject late observations after handoff.");
-        await docker.ScheduleProbe(false, activeSample, _ => throw new UnauthorizedAccessException(), Confirm, default);
-        await docker.ScheduleProbe(false, activeSample, _ => Task.FromResult<bool?>(null), Confirm, default);
+        await docker.ScheduleProbe(docker.Info, activeSample, _ => throw new UnauthorizedAccessException(), Confirm, default);
+        await docker.ScheduleProbe(docker.Info, activeSample, _ => Task.FromResult<bool?>(null), Confirm, default);
         TestAssert.Assert(await ApiEvents() == 2, "Inconclusive probes changed health.");
-        await docker.ScheduleProbe(false, activeSample, Probe, Confirm, default);
+        await docker.ScheduleProbe(docker.Info, activeSample, Probe, Confirm, default);
         TestAssert.Assert(await ApiEvents() == 3, "Confirmed timeout was not recorded.");
         using var shutdown = new CancellationTokenSource();
-        await docker.ScheduleProbe(false, activeSample, _ => Task.FromResult<bool?>(true),
+        await docker.ScheduleProbe(docker.Info, activeSample, _ => Task.FromResult<bool?>(true),
             ct => { shutdown.Cancel(); return Confirm(ct); }, shutdown.Token);
         TestAssert.Assert(await ApiEvents() == 3, "Shutdown recovered an open incident.");
-        await docker.ScheduleProbe(false, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default);
+        await docker.ScheduleProbe(docker.Info, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default);
         TestAssert.Assert(await ApiEvents() == 4 && await InventoryEvents() == 2, "Background recovery crossed sources.");
         Console.WriteLine("PASS Docker opt-in probe, stable activation, single flight, denied read, shutdown and recovery.");
 
         var lists = new TaskCompletionSource<bool?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var listCalls = 0;
         Task<bool?> ReadLists(CancellationToken _) { listCalls++; return lists.Task; }
-        await docker.ScheduleProbe(true, activeSample, ReadLists, Confirm, default);
+        await docker.ScheduleProbe(docker.Inventory, activeSample, ReadLists, Confirm, default);
         TestAssert.Assert(listCalls == 0, "Enabling /info enabled background inventory reads.");
         dockerOptions.DockerInventoryProbeEnabled = true;
-        var blockedList = docker.ScheduleProbe(true, activeSample, ReadLists, Confirm, default);
-        TestAssert.Assert(docker.ScheduleProbe(true, activeSample, ReadLists, Confirm, default) == blockedList &&
+        var blockedList = docker.ScheduleProbe(docker.Inventory, activeSample, ReadLists, Confirm, default);
+        TestAssert.Assert(docker.ScheduleProbe(docker.Inventory, activeSample, ReadLists, Confirm, default) == blockedList &&
             listCalls == 1, "More than one inventory probe in flight.");
-        var infoDuringList = docker.ScheduleProbe(false, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default);
+        var infoDuringList = docker.ScheduleProbe(docker.Info, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default);
         await infoDuringList.WaitAsync(TimeSpan.FromSeconds(3));
         TestAssert.Assert(!blockedList.IsCompleted, "An info result ended a list probe.");
         lists.SetResult(false);
         await blockedList;
         TestAssert.Assert(await InventoryEvents() == 3 && await ApiEvents() == 4, "Inventory timeout crossed sources.");
-        await docker.ScheduleProbe(true, activeSample, _ => Task.FromResult<bool?>(true),
+        await docker.ScheduleProbe(docker.Inventory, activeSample, _ => Task.FromResult<bool?>(true),
             _ => Task.FromResult<DockerServiceSample?>(activeSample with { ActiveEnter = 180 }), default);
-        await docker.ScheduleProbe(true, activeSample, _ => throw new UnauthorizedAccessException(), Confirm, default);
-        await docker.ScheduleProbe(true, activeSample, _ => Task.FromResult<bool?>(null), Confirm, default);
-        await docker.ScheduleProbe(true, activeSample, _ => Task.FromResult<bool?>(true), Confirm, shutdown.Token);
+        await docker.ScheduleProbe(docker.Inventory, activeSample, _ => throw new UnauthorizedAccessException(), Confirm, default);
+        await docker.ScheduleProbe(docker.Inventory, activeSample, _ => Task.FromResult<bool?>(null), Confirm, default);
+        await docker.ScheduleProbe(docker.Inventory, activeSample, _ => Task.FromResult<bool?>(true), Confirm, shutdown.Token);
         TestAssert.Assert(await InventoryEvents() == 3, "Unconfirmed or cancelled read resolved inventory incident.");
         dockerOptions.DockerApiProbeEnabled = false;
         var beforeListsOnly = checks;
-        await docker.ScheduleProbe(false, activeSample, Probe, Confirm, default);
-        await docker.ScheduleProbe(true, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default);
+        await docker.ScheduleProbe(docker.Info, activeSample, Probe, Confirm, default);
+        await docker.ScheduleProbe(docker.Inventory, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default);
         TestAssert.Assert(await InventoryEvents() == 4 && await ApiEvents() == 4 && checks == beforeListsOnly,
             "Independent inventory recovery forced engine monitoring.");
         Console.WriteLine("PASS Docker opt-in inventory, independent single flights, activation drift and isolated recovery.");
+
+        async Task<int> NetworkEvents() => (await HeartbeatStore().ListEventsAsync(10, null,
+            "docker.network_inspect_timeout", null, null, default)).Items.Count;
+        var pendingNetwork = new TaskCompletionSource<bool?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var networkCalls = 0;
+        Task<bool?> Inspect(CancellationToken _) { networkCalls++; return pendingNetwork.Task; }
+        await docker.ScheduleProbe(docker.NetworkInspect, activeSample, Inspect, Confirm, default);
+        TestAssert.Assert(networkCalls == 0, "Inventory opted into inspection.");
+        dockerOptions.DockerNetworkInspectProbeEnabled = true;
+        await docker.ScheduleProbe(docker.NetworkInspect, activeSample, _ => Task.FromResult<bool?>(false), Confirm, default);
+        TestAssert.Assert(await NetworkEvents() == 0, "An inspection timeout without a baseline created an incident.");
+        await docker.ScheduleProbe(docker.NetworkInspect, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default);
+        var inspecting = docker.ScheduleProbe(docker.NetworkInspect, activeSample, Inspect, Confirm, default);
+        TestAssert.Assert(docker.ScheduleProbe(docker.NetworkInspect, activeSample, Inspect, Confirm, default) == inspecting,
+            "An outstanding inspection was replaced.");
+        await standby.ScheduleProbe(standby.NetworkInspect, activeSample, Inspect, Confirm, default).WaitAsync(TimeSpan.FromSeconds(3));
+        TestAssert.Assert(networkCalls == 1 && !docker.DrainAsync().IsCompleted, "Inspection lease or drain failed.");
+        pendingNetwork.SetResult(false);
+        await inspecting;
+        await docker.ScheduleProbe(docker.NetworkInspect, activeSample, _ => Task.FromResult<bool?>(true),
+            _ => Task.FromResult<DockerServiceSample?>(activeSample with { ActiveEnter = 180 }), default);
+        await docker.ScheduleProbe(docker.NetworkInspect, activeSample, _ => Task.FromResult<bool?>(null), Confirm, default);
+        await docker.ScheduleProbe(docker.NetworkInspect, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default,
+            (_, _) => Task.CompletedTask);
+        TestAssert.Assert(await NetworkEvents() == 1 && await InventoryEvents() == 4 && await ApiEvents() == 4,
+            "Unverified inspection changed a checkpoint.");
+        await standby.ScheduleProbe(standby.NetworkInspect, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default);
+        TestAssert.Assert(await NetworkEvents() == 2, "New execution owner did not resolve inspection.");
+        Console.WriteLine("PASS Network inspection opt-in, baseline, separate lease, generation guard and handoff.");
 
         // Move only the fixture's checkpoint. No change to the system clock.
         void ShiftCheckpoint(string source, string time)

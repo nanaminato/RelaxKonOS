@@ -79,26 +79,36 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
         return snapshot;
     }
 
-    // An administrator may opt into this fixed read under the existing service identity.
-    // No CLI, alternate endpoint, credentials, inventory or response leaves this method.
-    internal static async Task<bool?> ProbeLocalInfoAsync(CancellationToken ct)
+    // Single-endpoint probes never open a second connection or request a resource list.
+    internal static Task<bool?> ProbeLocalInfoAsync(CancellationToken ct) =>
+        ProbeLocalAsync("info", row => !string.IsNullOrWhiteSpace(Text(row, "ID")), ct);
+
+    // The built-in null network needs no user-selected ID, container details or /info request.
+    internal static Task<bool?> ProbeLocalNetworkInspectAsync(CancellationToken ct) =>
+        ProbeLocalAsync("networks/none", IsNullNetwork, ct);
+
+    internal static bool IsNullNetwork(JsonElement row) =>
+        Text(row, "Name") == "none" && Text(row, "Driver") == "null" && Text(row, "Scope") == "local" &&
+        Text(row, "Id") is { Length: 64 } id && id.All(char.IsAsciiHexDigitLower);
+
+    private static async Task<bool?> ProbeLocalAsync(string path, Func<JsonElement, bool> validate, CancellationToken ct)
     {
         const string local = "unix:///var/run/docker.sock";
         var expected = DockerProcessStamp.RunningService();
         if (expected == null) return null;
         using var reader = Open(local, trackProcess: true, expected);
-        bool healthy;
+        var healthy = await reader.CheckEndpointAsync(path, validate, ct);
+        return reader.DaemonProcess == expected && DockerProcessStamp.RunningService() == expected ? healthy : null;
+    }
+
+    private async Task<bool?> CheckEndpointAsync(string path, Func<JsonElement, bool> validate, CancellationToken ct)
+    {
         try
         {
-            using var document = await reader.GetAsync(local, "info", ct);
-            if (string.IsNullOrWhiteSpace(Text(document.RootElement, "ID"))) return null;
-            healthy = true;
+            using var document = await GetAsync(endpoint, path, ct);
+            return validate(document.RootElement) ? true : null;
         }
-        catch (TimeoutException) when (reader.DaemonProcess == expected && !ct.IsCancellationRequested)
-        {
-            healthy = false;
-        }
-        return DockerProcessStamp.RunningService() == expected ? healthy : null;
+        catch (TimeoutException) when (!ct.IsCancellationRequested) { return false; }
     }
 
     // No interactive grant or resource keys. Only a health result can leave the probe.

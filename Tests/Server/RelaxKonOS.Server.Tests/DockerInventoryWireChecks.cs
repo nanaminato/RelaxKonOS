@@ -19,6 +19,12 @@ internal static class DockerInventoryWireChecks
         }
         catch (NotSupportedException) { }
 
+        var none = new { Id = new string('d', 64), Name = "none", Driver = "null", Scope = "local" };
+        foreach (var network in new[] { none, none with { Name = "other" }, none with { Driver = "bridge" },
+                     none with { Scope = "swarm" }, none with { Id = "short" }, none with { Id = new string('g', 64) } })
+            TestAssert.Assert(LocalDockerInventoryReader.IsNullNetwork(JsonSerializer.SerializeToElement(network)) ==
+                (network == none), "The network inspection baseline accepted an unexpected identity.");
+
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();

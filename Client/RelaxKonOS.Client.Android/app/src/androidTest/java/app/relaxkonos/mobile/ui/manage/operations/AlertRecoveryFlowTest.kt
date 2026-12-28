@@ -162,6 +162,15 @@ class AlertRecoveryFlowTest {
         assertEquals(0, writes)
     }
 
+    @Test fun dockerNetworkInspectTimeoutIsDistinctFromListTimeout() {
+        current = current.copy(type = "docker.network_inspect_timeout", problemCode = "docker.network_inspect_timeout", targetKind = "dockerOverview")
+        show()
+        rule.onNodeWithText(text(R.string.alert_docker_inventory_timeout)).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.alert_docker_network_inspect_timeout)).performScrollTo().assertIsDisplayed().performClick()
+        rule.onNodeWithText(text(R.string.event_center_resolve)).performScrollTo().assertIsDisplayed().assertIsEnabled()
+        assertEquals(0, writes)
+    }
+
     @Test fun dockerInventoryTimeoutIsDistinctFromInfoTimeout() {
         current = current.copy(type = "docker.inventory_timeout", problemCode = "docker.inventory_timeout", targetKind = "dockerOverview")
         show()

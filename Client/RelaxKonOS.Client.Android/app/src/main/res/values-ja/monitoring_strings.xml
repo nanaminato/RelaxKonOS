@@ -10,6 +10,7 @@
     <string name="alert_docker_unavailable">Docker エンジンが利用できません</string>
     <string name="alert_docker_api_timeout">Docker エンジン情報の取得がタイムアウトしました</string>
     <string name="alert_docker_inventory_timeout">Docker リソース一覧の取得がタイムアウトしました</string>
+    <string name="alert_docker_network_inspect_timeout">Docker ネットワーク詳細の取得がタイムアウトしました</string>
     <string name="alert_guardian_restart_failed">Guardian サーバーの再起動に失敗</string>
     <string name="alert_guardian_unavailable">Guardian エージェントが利用できません</string>
     <string name="alert_guardian_workload_failed">監視対象のワークロードが失敗</string>

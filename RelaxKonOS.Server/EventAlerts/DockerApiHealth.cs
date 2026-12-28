@@ -10,7 +10,10 @@ internal sealed class DockerApiHealth(EventAlertStore store, ObservabilityOption
     internal Observation EngineInfo { get; } = new(store, instance, logger, EventAlertCatalog.DockerApiTimeout, "docker.api_recovered");
     internal Observation Inventory { get; } = new(store, instance, logger, EventAlertCatalog.DockerInventoryTimeout, "docker.inventory_recovered");
 
-    // A successful /info response cannot close a resource-list timeout.
+    internal Observation NetworkInspect { get; } = new(store, instance, logger,
+        EventAlertCatalog.DockerNetworkInspectTimeout, "docker.network_inspect_recovered");
+
+    // Each endpoint owns its incident. An unrelated success cannot close it.
     internal sealed class Observation(EventAlertStore store, ObservabilityOptions instance, ILogger<DockerApiHealth> logger,
         EventAlertCatalog.Definition definition, string recovery)
     {
