@@ -86,7 +86,7 @@ Goal §2 把「单服务 Compose 项目」列入第一阶段范围，实施清�
 不做有界化，账本会随操作数无界增长。策略：
 
 - **修订**：每应用保留 `MaximumRevisionsPerApplication`（默认 20）个最新修订，但**当前版本永不淘汰**，保证回滚目标始终存在。
-- 单容器在启动前将候选的完整 Docker ID 写入操作台账，操作查询不返回这个内部字段。Core 重启时，普通部署和回滚只有在名称、完整 ID、应用归属、角色、操作、修订 ID、序号和镜像 ID 均核对通过时，才会按 ID 停止和移除候选。候选仍在但已改名，或同名容器无法核实时，回执为 `Interrupted`，恢复码为 `application-deployment.candidate_unverified`。保留实例与机密文件，阻止后续写入和模块停用，下次启动再核对。见[332 版 Linux 系统版验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#deployment-candidate-332)。若同一候选已提交激活，按目录绑定核查运行实例。保留数据重装中断仍按原有的结果未确认规则处理。
+- 单容器的内部 `CreateContainerAsync` 从 Docker 创建命令的标准输出读取单个完整 ID，写入操作台账后才按名称和标签核对同一 ID。命令超时、成功输出无法识别或首次核对不通过时保留资源，禁止启动或清理同名替换容器。操作查询不返回这个内部字段。Core 重启时，普通部署和回滚只有在名称、完整 ID、应用归属、角色、操作、修订 ID、序号和镜像 ID 均核对通过时，才会按 ID 停止和移除候选。候选仍在但已改名，或同名容器无法核实时，回执为 `Interrupted`，恢复码为 `application-deployment.candidate_unverified`。保留实例与机密文件，阻止后续写入和模块停用，下次启动再核对。见[332 版 Linux 系统版验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#deployment-candidate-332)。若同一候选已提交激活，按目录绑定核查运行实例。保留数据重装中断仍按原有的结果未确认规则处理。
 - 受管 Compose 从子操作回执恢复时也核对目录中的修订序号，序号不符时不激活。
 - 单容器部署、回滚、保留数据后的重装以及受管 Compose 在进入 `Creating` 时，把目录中的修订 ID 和序号一并写入 `targetRevisionId` 与 `targetRevisionNumber`。后续阶段和终态保留该目标。受管 Compose 派发前必须核对同一修订。创建前的镜像拉取失败没有目标修订。操作目标只能证明当时选择的修订，当前激活状态仍须核对应用目录与容器。见[331 版 Linux 系统版验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#deployment-alert-331)。
 - **操作**：保留最多 500 条**终态**操作，活动操作永不淘汰——因此裁剪不会丢掉启动核对仍需推理的工作。

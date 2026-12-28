@@ -145,6 +145,11 @@ internal sealed class ApplicationDeploymentCoordinator(
                 unresolved ? ApplicationDeploymentService.RetainedOutcomeUnknown
                     : stopping ? ApplicationDeploymentProblemCodes.Interrupted : ApplicationDeploymentProblemCodes.Cancelled);
         }
+        catch (UnverifiedCreationException)
+        {
+            Complete(id, DeploymentOperationState.Interrupted, ApplicationDeploymentProblemCodes.Interrupted,
+                retainedLifecycle ? ApplicationDeploymentService.RetainedOutcomeUnknown : ApplicationDeploymentProblemCodes.CandidateUnverified);
+        }
         catch (DeploymentFailure failure)
         {
             if (CompleteUnresolvedCompose(id)) return;

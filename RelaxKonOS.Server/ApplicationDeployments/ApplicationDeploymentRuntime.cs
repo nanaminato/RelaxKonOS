@@ -265,7 +265,7 @@ internal sealed class ApplicationDeploymentRuntime(
     /// <param name="secretsDirectory">Host directory holding the materialized secret files of this
     /// revision. It is mounted read-only at <see cref="ApplicationDeploymentService.SecretsMountPath"/>;
     /// the mount is only added when the revision actually declares a secret entry.</param>
-    public async Task<DockerOperationResult> CreateContainerAsync(
+    public async Task<DockerContainerCreation> CreateContainerAsync(
         ApplicationRecord application,
         RevisionRecord revision,
         string containerName,

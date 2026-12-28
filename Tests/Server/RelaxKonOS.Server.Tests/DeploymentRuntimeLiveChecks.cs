@@ -51,6 +51,7 @@ internal static class DeploymentRuntimeLiveChecks
             Require(created.Success, $"Create failed: {created.ProblemCode}");
             var owned = await runtime.FindOwnedContainerAsync(applicationId, name, ct)
                 ?? throw new InvalidOperationException("The created container did not have the expected ownership labels.");
+            Require(owned.Id == created.ContainerId, "The inspected ID must match the original Docker create receipt.");
             var started = await runtime.StartAsync(owned.Id, ct);
             Require(started.Success, $"Start failed: {started.ProblemCode}");
             while (!await runtime.IsReadyAsync(application, owned.Id, ct, requireSuccessStatus: true))

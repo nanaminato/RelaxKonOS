@@ -165,7 +165,7 @@ public sealed class DockerCliEngineService(DockerCliEngineOptions options, IDock
         return ToOperationResult(await RunAsync(["pull", imageReference], cancellationToken, CommandTimeout.LongRunning, onOutput));
     }
 
-    public async Task<DockerOperationResult> CreateContainerAsync(DockerContainerCreateRequest request, CancellationToken cancellationToken = default)
+    public async Task<DockerContainerCreation> CreateContainerAsync(DockerContainerCreateRequest request, CancellationToken cancellationToken = default)
     {
         var ports = request.Ports ?? [];
         var environment = request.Environment ?? [];
@@ -181,7 +181,7 @@ public sealed class DockerCliEngineService(DockerCliEngineOptions options, IDock
             resources is { LogDriver: { Length: > 0 } driver } && !AllowedLogDrivers.Contains(driver) ||
             request.Network is { Length: > 0 } network && !IsContainerId(network) ||
             request.RestartPolicy is { Length: > 0 } restartPolicy && !AllowedRestartPolicies.Contains(restartPolicy))
-            return new DockerOperationResult(false, "docker.validation_failed");
+            return new DockerContainerCreation(null, "docker.validation_failed");
 
         var arguments = new List<string> { "create", "--name", request.Name };
         foreach (var port in ports) { arguments.Add("--publish"); arguments.Add(port); }
@@ -197,7 +197,10 @@ public sealed class DockerCliEngineService(DockerCliEngineOptions options, IDock
         foreach (var logOption in logOptions) { arguments.Add("--log-opt"); arguments.Add(logOption); }
         arguments.Add(request.Image);
         arguments.AddRange(request.Arguments);
-        return ToOperationResult(await RunAsync(arguments, cancellationToken));
+        var result = await RunAsync(arguments, cancellationToken);
+        return result.Success
+            ? DockerContainerCreation.FromOutput(result.Output)
+            : new DockerContainerCreation(null, ToProblemCode(result), result.TimedOut || cancellationToken.IsCancellationRequested);
     }
 
     public async Task<DockerOperationResult> UpdateContainerAsync(string id, DockerContainerUpdateRequest request, CancellationToken cancellationToken = default)

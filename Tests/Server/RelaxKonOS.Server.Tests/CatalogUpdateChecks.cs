@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using RelaxKonOS.Protocol.ApplicationDeployments;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.ApplicationDeployments;
+using RelaxKonOS.Server.Docker;
 using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.Files;
 using RelaxKonOS.Server.HostMode;
@@ -43,6 +44,12 @@ internal static class CatalogUpdateChecks
 
     private static async Task VerifyAsync(string root)
     {
+        var id = new string('d', 64);
+        Check(DockerContainerCreation.FromOutput(id + "\r\n") is { Success: true, ContainerId: var createdId } && createdId == id,
+            "Docker create must return one full ID.");
+        foreach (var bad in new[] { "", id[..12], id + "\n" + id, "warning\n" + id, id.ToUpperInvariant(), " " + id })
+            Check(DockerContainerCreation.FromOutput(bad) is { Success: false, OutcomeUnknown: true, ContainerId: null },
+                "An ambiguous create receipt must never select a container.");
         VerifyManifestDirectory(root);
         VerifyTopologyManifest();
         VerifyComposeCapability();

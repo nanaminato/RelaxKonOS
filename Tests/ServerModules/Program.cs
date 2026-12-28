@@ -1556,7 +1556,7 @@ sealed class NoDockerEngine : RelaxKonOS.Server.Docker.IDockerEngineService
         RelaxKonOS.Server.Docker.DockerContainerActionRequest request, CancellationToken ct = default) => throw Missing();
     public Task<RelaxKonOS.Protocol.Docker.DockerOperationResult> PullImageAsync(RelaxKonOS.Protocol.Docker.DockerImageOperationRequest request,
         string? resolvedImageReference = null, CancellationToken ct = default, Action<string>? onOutput = null) => throw Missing();
-    public Task<RelaxKonOS.Protocol.Docker.DockerOperationResult> CreateContainerAsync(
+    public Task<RelaxKonOS.Server.Docker.DockerContainerCreation> CreateContainerAsync(
         RelaxKonOS.Protocol.Docker.DockerContainerCreateRequest request, CancellationToken ct = default) => throw Missing();
     public Task<RelaxKonOS.Protocol.Docker.DockerOperationResult> UpdateContainerAsync(string id,
         RelaxKonOS.Server.Docker.DockerContainerUpdateRequest request, CancellationToken ct = default) => throw Missing();

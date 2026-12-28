@@ -391,22 +391,32 @@ internal sealed class ApplicationDeploymentService(
                 ApplicationDeploymentValidation.CandidateContainerName(application.Id),
                 BuildEnvironment(definition, revision), operationId, ApplicationDeploymentValidation.RoleCandidate,
                 secretsDirectory, cancellationToken);
-            if (!created.Success) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ContainerCreateFailed, 409);
+            if (created.OutcomeUnknown) throw new UnverifiedCreationException();
+            if (!created.Success || created.ContainerId is null)
+                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ContainerCreateFailed, 409);
 
-            var candidate = await runtime.FindOwnedContainerAsync(application.Id,
-                ApplicationDeploymentValidation.CandidateContainerName(application.Id), cancellationToken, operationId, revision.Id)
-                ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ContainerCreateFailed, 409);
-            candidateId = candidate.Id;
-            // Persist the full inspected ID before start. A name and labels can be reused.
-            await progress.ReportAsync(ApplicationDeploymentProgress.Creating(revision, cancellable: true)
-                with { CandidateContainerId = candidate.Id }, cancellationToken);
+            // The name can be reused between create and the very first inspection. Record the
+            // CLI receipt first. Never compensate using an ID obtained from a replacement.
+            try
+            {
+                await progress.ReportAsync(ApplicationDeploymentProgress.Creating(revision, cancellable: true)
+                    with { CandidateContainerId = created.ContainerId }, cancellationToken);
+                var inspected = await runtime.FindOwnedContainerAsync(application.Id,
+                    ApplicationDeploymentValidation.CandidateContainerName(application.Id), cancellationToken, operationId, revision.Id);
+                if (inspected?.Id != created.ContainerId) throw new UnverifiedCreationException();
+                candidateId = created.ContainerId;
+            }
+            catch (Exception error) when (IsExpected(error) || error is DockerReadException or OperationCanceledException)
+            {
+                throw new UnverifiedCreationException(error);
+            }
             // Preserve the old binding for interruption recovery until activation commits.
 
-            var started = await runtime.StartAsync(candidate.Id, cancellationToken);
+            var started = await runtime.StartAsync(candidateId, cancellationToken);
             if (!started.Success) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ContainerStartFailed, 409);
 
             await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.HealthChecking, null, true), cancellationToken);
-            if (!await WaitForReadyAsync(definition, candidate.Id, operationId, cancellationToken))
+            if (!await WaitForReadyAsync(definition, candidateId, operationId, cancellationToken))
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.HealthCheckTimeout, 409);
 
             // Activation is the critical section: cancellation is no longer offered from here on.
@@ -431,7 +441,7 @@ internal sealed class ApplicationDeploymentService(
                 if (!renamedPrevious.Success) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ActivationFailed, 409);
                 previousRenamed = true;
             }
-            var renamed = await runtime.RenameAsync(candidate.Id, canonicalName, cancellationToken);
+            var renamed = await runtime.RenameAsync(candidateId, canonicalName, cancellationToken);
             if (!renamed.Success) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ContainerCreateFailed, 409);
 
             if (previous is not null)
@@ -444,7 +454,7 @@ internal sealed class ApplicationDeploymentService(
                 catalog.BindSite(application.Id, proxyApplied.SiteInstanceId, proxyApplied.SiteId, proxyApplied.Domain);
 
             var retired = application.CurrentRevisionId;
-            catalog.Activate(application.Id, revision.Id, DateTimeOffset.UtcNow, (canonicalName, candidate.Id));
+            catalog.Activate(application.Id, revision.Id, DateTimeOffset.UtcNow, (canonicalName, candidateId));
             if (retired is { } retiredRevision && retiredRevision != revision.Id)
                 secrets.ReleaseMaterialized(application.Id, retiredRevision);
 
@@ -802,6 +812,9 @@ internal sealed class ApplicationDeploymentService(
         string.Join('\u001f', source.Arguments ?? []));
 
 }
+
+internal sealed class UnverifiedCreationException(Exception? inner = null)
+    : Exception(ApplicationDeploymentProblemCodes.CandidateUnverified, inner);
 
 /// <summary>An activation failure that also carries the outcome of reverting the reverse-proxy change.</summary>
 internal sealed class ProxyFailure(string problemCode, string? revertedProblemCode) : Exception(problemCode)

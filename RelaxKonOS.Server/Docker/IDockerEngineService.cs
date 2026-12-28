@@ -10,6 +10,21 @@ public sealed record DockerContainerUpdateRequest(string Name);
 
 /// <summary>Internal application deployment volume declaration. Never bind this to a Manager route.</summary>
 public sealed record ManagedVolumeCreateRequest(string Name, IReadOnlyList<string> Labels);
+/// <summary>Internal CLI receipt. Never derive the created container's identity from a name or diagnostics.</summary>
+public sealed record DockerContainerCreation(string? ContainerId, string ProblemCode, bool OutcomeUnknown = false)
+{
+    public bool Success => ContainerId is { Length: 64 } id && id.All(char.IsAsciiHexDigitLower)
+        && ProblemCode.Length == 0 && !OutcomeUnknown;
+
+    internal static DockerContainerCreation FromOutput(string output)
+    {
+        var id = output.TrimEnd('\r', '\n');
+        return id.Length == 64 && id.All(char.IsAsciiHexDigitLower)
+            ? new(id, string.Empty)
+            : new(null, "docker.invalid_create_receipt", OutcomeUnknown: true);
+    }
+}
+
 public sealed record DockerImageIdentity(string Id, string OperatingSystem, string Architecture, IReadOnlyList<string> RepositoryDigests);
 
 /// <summary>Only archive deployment can issue a build. Neither the directory nor the Dockerfile
@@ -42,7 +57,7 @@ public interface IDockerEngineService
     Task<DockerContainerDetailsDto?> GetContainerAsync(string id, CancellationToken cancellationToken = default);
     Task<DockerOperationResult> ApplyContainerActionAsync(string containerId, string action, DockerContainerActionRequest request, CancellationToken cancellationToken = default);
     Task<DockerOperationResult> PullImageAsync(DockerImageOperationRequest request, string? resolvedImageReference = null, CancellationToken cancellationToken = default, Action<string>? onOutput = null);
-    Task<DockerOperationResult> CreateContainerAsync(DockerContainerCreateRequest request, CancellationToken cancellationToken = default);
+    Task<DockerContainerCreation> CreateContainerAsync(DockerContainerCreateRequest request, CancellationToken cancellationToken = default);
     Task<DockerOperationResult> UpdateContainerAsync(string id, DockerContainerUpdateRequest request, CancellationToken cancellationToken = default);
     Task<DockerNetworkDetailsDto?> GetNetworkAsync(string id, CancellationToken cancellationToken = default);
     Task<DockerVolumeDetailsDto?> GetVolumeAsync(string name, CancellationToken cancellationToken = default);
