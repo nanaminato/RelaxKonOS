@@ -1,0 +1,9 @@
+B8FA5A3378E73FC7DF643078E6916BFC8C9CA120A871ED14C41EA1E0645EFD03
+Performing Streamed Install
+Success
+EA96E788E417CF5ACB06C7DA9BF6A9E4B6EF6E84FBBF01C7944E8CB1C790CA7F
+Performing Streamed Install
+Success
+
+instrumentation:app.relaxkonos.mobile.statelesscheck.test/androidx.test.runner.AndroidJUnitRunner (target=app.relaxkonos.mobile.statelesscheck)
+

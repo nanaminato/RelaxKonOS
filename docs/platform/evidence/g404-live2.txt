@@ -1,0 +1,12 @@
+PASS dedicated RKGuard404 Android emulator
+Digest 3c13ba4253b2501f59d6785da0bbf77d4725ea906a4ee58fafef5fc50616f292
+Transferred
+private fixture ready
+PASS Android PAM, Guardian export, tamper, overwrite, restore, replay, logout and stale session
+PASS fresh Linux PAM session read Android-restored definition, identity pinned, stopped and boot disabled
+PASS Linux refused overwrite and restored the Android re-export once, identical definition and no process
+PASS system uninstall uplan-5734e5000410434598baf96833c300d0 steps 6 keep False purge True
+PASS isolated Guardian mobile recovery
+PASS existing service PIDs unchanged
+Status 0 prompts 1
+PASS transient uploads and handoff directory removed

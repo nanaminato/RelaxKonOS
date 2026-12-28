@@ -1,0 +1,9 @@
+Success
+Success
+OK: killing emulator, bye bye
+
+OK
+
+
+AVD 'RKGuard404' deleted.
+PASS dedicated RKGuard404 APKs and disposable emulator removed

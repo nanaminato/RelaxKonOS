@@ -13,7 +13,7 @@
 | P1 公共边界 | `ObservationScope`、工作区控制权交接与旧控制端撤权、账号删除身份隔离、条件写入与修订冲突校验、桌面与 Android 跨端授权隔离 | 真实设备更换主机、撤权与重连的边界补验 |
 | P2 原生试点 | Git 工作树解析、Linux/Windows Nginx 原生配置图解析与限定字段（域名/回环端口/预授权主备 TLS 证书）条件写入与回滚、Linux/Windows SMB 原生共享观察、备注/只读/权限变更与移除 | Windows 新主进程复用旧 PID、Nginx 其他字段与外部监听、非空 SMB 归属清理与 Windows 共享移除 |
 | P3 其他原生资源 | Docker/Compose 受审变更与离线构建、Linux UFW 与 Windows 受限防火墙规则/默认策略跨端写入与断连恢复、Tailscale 原生读取与评审计划、Squid/FRPC 受限发布、PostgreSQL/MySQL 独立观察与授权目录、Linux 受管 PostgreSQL 双集群与 MySQL 8.4.13 的维护权限交接、MySQL 空目录初始化恢复与不确定派发保护 | Docker 联网构建与第三方卷插件、Windows 防火墙物理断网/全局策略与 UFW 启停、Tailscale 真实登录、MySQL 在宿主 AppArmor 限制下的初始化、数据库归属恢复与 Windows 个人版联调 |
-| P4 持续任务与恢复 | 7 类持续任务单执行者交接、独立服务停服执行（证书续期、订阅刷新、入站代理到期、PostgreSQL 备份、Guardian 负载与脚本、Linux 系统版 Docker 服务、引擎信息及四类资源清单监测与事件补报）、书签/订阅/Guardian/部署定义加密导出恢复与跨宿主转交 | 整机断电恢复、完整身份与台账同步回退后的撤销核查、其余 Docker 请求和其他监测源的停服覆盖、订阅外业务域的实体移动端恢复 |
+| P4 持续任务与恢复 | 7 类持续任务单执行者交接、独立服务停服执行（证书续期、订阅刷新、入站代理到期、PostgreSQL 备份、Guardian 负载与脚本、Linux 系统版 Docker 服务、引擎信息及四类资源清单监测与事件补报）、书签/订阅/Guardian/部署定义加密导出恢复，书签与订阅定义支持跨宿主转交 | 整机断电恢复、完整身份与台账同步回退后的撤销核查、其余 Docker 请求和其他监测源的停服覆盖、订阅外业务域的实体移动端恢复 |
 | P5 卸载 | Linux/Windows 四种安装模式的保留与清空卸载协调、`check-data-purge` 只读预检、SMB/挂载命名空间/SQLite/JSON 台账/模块状态防漂移保护、独立 Guardian 保留与重装交接、书签与代理档案/订阅独立销毁 | 其余业务数据项独立销毁界面与多维合并执行、Windows 个人版整机与失败重试复验 |
 
 ## 1. 核心原则与状态分类
@@ -128,7 +128,7 @@ sequenceDiagram
 
 ### 3.2 必要业务状态域边界（C 类）
 
-- **ProcessGuardian** 已接入[工作负载定义的加密导出和停止态恢复](../applications/RelaxKonOS.ProcessGuardian.md#加密导出与恢复)。独立 Agent 通过数据目录的排他锁控制并发。卸载与接回由各安装引擎核对服务、程序、配置和工作负载依赖。GuardianHandoffBoundary 只有测试调用。
+- **ProcessGuardian** 已接入[工作负载定义的加密导出和停止态恢复](../applications/RelaxKonOS.ProcessGuardian.md#加密导出与恢复)。独立 Agent 通过数据目录的排他锁控制并发。卸载与接回由各安装引擎核对服务、程序、配置和工作负载依赖。[WorkloadSupervisor](../../RelaxKonOS.Guardian.Agent/WorkloadSupervisor.cs) 启动时调用 [WorkloadJournal.TakeOverAsync](../../RelaxKonOS.Guardian.Agent/WorkloadJournal.cs)。新库初始化监督记录，已有库通过协调器在同一写事务内检查上一批，调用 [GuardianHandoffBoundary](../../RelaxKonOS.Guardian.Agent/GuardianHandoffBoundary.cs) 核实独立 Agent 的控制权，再按旧执行者与代次条件更新并复核。[第 404 轮](RelaxKonOS.StatelessApplications.Acceptance.md#guardian-mobile-404)记录清空重装、Android 模拟器导出的密文恢复和 Agent 重启后一次交接。
 - **ComponentCenter** 按组件使用发现结果、安装台账、版本与归属检查。实际覆盖见[受管运行时跟踪表](RelaxKonOS.ManagedRuntimes.Design.md)。[受管归档提交证明](../../Shared/RelaxKonOS.ManagedRuntimes/RuntimeArchiveCommitWitness.cs)只对应本机同一安装、组件、目标与成功回执。历史证明不能替代当前原生版本、活动修订及配置核对。[组件中心操作判断](../../RelaxKonOS.Server/Components/ComponentObservationService.cs)分别核对安装来源、身份、权限和进行中的事务。可进入评审并不授权自动清理或执行回滚。
 - **Certificates** 已接入[Linux 系统版停服续期](../applications/RelaxKonOS.CertificateManager.md#linux-系统版停服期间续期)。同一安装可[修复当前叶证书私钥](../applications/RelaxKonOS.CertificateManager.md#linux-系统版离线修复当前叶证书私钥)，须保留 SQLite 和证书链。CertificateStore 对照当前 ACME 记录与所请求的版本、状态、域名、指纹及版本私钥决定能否续期。解绑 Kestrel 不删除共享材料，未接入按站点引用联动删除证书。
 - **ProxyManager (Mihomo) & ProxyServer (sing-box)**：外部 Mihomo 仅有运行 YAML 与控制 API 时只展示运行态，禁止虚构订阅定义。已登记的订阅可[独立备份定义并重新绑定来源](../proxy/recovery.md#跨安装恢复订阅定义)，Linux 系统版支持[按 ID 授权的停用草稿更新](../proxy/recovery.md#linux-系统版定时更新草稿)。sing-box 的生产保护由独立到期服务、Helper 与卸载脚本承担；持续任务直接调用 [ProxyServerPublicationService](../../RelaxKonOS.Server/ProxyServer/ProxyServerPublicationService.cs) 核对授权有效期、凭据唯一性、值与入站范围，平台清空由 [ProxyPurgeEvidence](../../RelaxKonOS.Server/Stateless/ProxyPurgeEvidence.cs) 检查入站台账、预备文件与授权头。跨安装副本缺少授权头、携带外来授权头或实例 ID 不匹配时均拒绝读取、导出、签发、调度与重启；整套身份和授权记录同步回退仍无法识别。
