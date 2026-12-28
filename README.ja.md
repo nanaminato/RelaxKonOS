@@ -58,22 +58,21 @@
 
 ```
 Client（デスクトップ Avalonia · Android Kotlin/Compose）
-  ├─ 内蔵アプリ            Explorer · Terminal · Settings · Server Center · Docker · Proxy …
+  ├─ 公式アプリ            Applications/*（30 アプリプロジェクト）· Client シェルと共通UI
   ├─ ランタイム / SDK      IRemoteApplication · AppContext · ケイパビリティとプライベート KV
   ├─ ウィンドウ管理        RemoteWindow · ライフサイクル · Z-Order · モーダルダイアログ
-  └─ Protocol（DTO）       ルート · Hub 契約 · シリアライズ規約
+  └─ Protocol（DTO）       ルート · Hub 契約 · 各ドメインモジュールの Contracts
         │  HTTP REST + SignalR（状態と操作を転送し、画面ピクセルは送らない）
         ▼
 Server（ASP.NET Core · Linux / Windows）
-  ├─ 認証とワークスペース  Auth · Workspace · Session · Device · Alias
-  ├─ データと設定          Storage · Files · AppSettings · Registry · ミラー
-  ├─ ホスト運用            Docker · Guardian · Firewall · Metrics · 独立コンポーネントサービス
-  ├─ サイトとネットワーク  WebServers · Certificates · Git · Tunnels · Squid · Proxy
-  ├─ OS 抽象化             IIdentityProvider · IFirewallProvider · ICertificateProvider …
-  └─ 永続化                業務DB EF Core + SQLite · HostGlobal v1~v7 マイグレーション
+  ├─ Core ホスト           Auth · Workspace · Session · Device · Storage · Files · Registry
+  ├─ プロセス内公式モジュール ServerModules/*（Docker · Firewall · Git · Proxy · WebServer · Terminal …）
+  ├─ 独立モジュールホスト   RelaxKonOS.ServerModuleHost（v2 隔離モジュール + 特権 Broker）
+  ├─ ステートレスとネイティブ ObservationScope · 条件付き書き込み · 独立復旧ログ · 5軸アンインストール
+  └─ 永続化                業務DB EF Core + SQLite · HostGlobal マイグレーション
         │
         ▼
-Guardian Agent / Privileged Helper（独立プロセス · ネイティブサービス · 特権操作）
+Guardian Agent / Privileged Helper（独立プロセス · ネイティブサービス · 制限付き特権操作）
 ```
 
 ---
@@ -102,59 +101,35 @@ Guardian Agent / Privileged Helper（独立プロセス · ネイティブサー
 ```
 RelaxKonOS/
 ├── Client/
-│   ├── RelaxKonOS.Client/          # デスクトップシェル + 内蔵アプリ（クラスライブラリ）
-│   │   ├── Apps/                   # 内蔵アプリケーション（下の一覧を参照）
-│   │   │   ├── Explorer/           # ファイルマネージャ
-│   │   │   ├── Terminal/           # ターミナル
-│   │   │   ├── Browser/            # ブラウザ
-│   │   │   ├── Settings/           # 設定センター（システム/アカウントセキュリティ/ネットワーク/個人設定/アプリ/時刻と言語/アクセシビリティ/開発者）
-│   │   │   ├── ServerCenter/       # サーバーセンター：インストール、更新、修復、ロールバック、アンインストール
-│   │   │   ├── TaskManager/        # タスクマネージャ
-│   │   │   ├── Docker/             # Dockerマネージャ
-│   │   │   ├── ApplicationDeployments/ # コンテナアプリのデプロイ
-│   │   │   ├── ProcessGuardian/    # プロセスガーディアン
-│   │   │   ├── Firewall/           # Linux UFWファイアウォール
-│   │   │   ├── Proxy/              # プロキシマネージャー（Mihomoランタイム、TUN、サブスクリプション、システムプロキシ）
-│   │   │   ├── ProxyServer/        # プロキシサーバー（sing-box）
-│   │   │   ├── Squid/              # Squid HTTPプロキシゲートウェイ
-│   │   │   ├── FileServices/       # ファイルサービス（SMB）
-│   │   │   ├── PortForwarding/     # SSHポートフォワーディング
-│   │   │   ├── Certificates/       # ACME証明書管理
-│   │   │   ├── WebServers/         # Webサーバー管理（Nginxなど）
-│   │   │   ├── Git/                # Gitクライアント
-│   │   │   ├── Tunnels/            # FRPトンネル管理
-│   │   │   ├── Registry/           # 設定レジストリ
-│   │   │   ├── EventAlerts/        # イベントとアラートのセンター
-│   │   │   ├── CodeEditor/         # コードエディタ
-│   │   │   ├── TextEditor/         # テキストエンコーディングダイアログ（Notepad/CodeEditor共通）
-│   │   │   ├── Welcome/            # ウェルカムページ
-│   │   │   └── AppInstaller/       # アプリインストーラー
-│   │   ├── Localization/           # 言語リソース（en-US / zh-CN / ja-JP）
-│   │   ├── Services/               # 認証、権限、開発モードサービス
-│   │   ├── ViewModels/             # Shell / Login ViewModel
-│   │   └── Views/                  # Shell / Login / MainWindowビュー
-│   ├── RelaxKonOS.Client.Desktop/  # デスクトップのエントリーポイント（WinExe）
+│   ├── RelaxKonOS.Client/          # デスクトップシェル、共通サービス、言語リソースと主要ビュー
+│   ├── RelaxKonOS.Client.Desktop/  # デスクトップのエントリーポイント（WinExe / クロスプラットフォーム起動）
 │   └── RelaxKonOS.Client.Android/  # Androidクライアント（Kotlin + Compose、独自の docs/ を含む）
-├── Applications/
-│   ├── RelaxKonOS.App.ImageViewer/ # 独立した公式画像ビューア
-│   └── RelaxKonOS.App.Notepad/     # 独立した公式メモ帳
+├── Applications/                   # 30 の公式デスクトップアプリプロジェクト（Explorer · Terminal · Docker · Databases · Proxy · WebServers · Tailscale · Settings 等）
 ├── Framework/
 │   ├── RelaxKonOS.Core/            # プラットフォーム非依存プリミティブ（幾何、ウィンドウ、アプリモデル）
-│   ├── RelaxKonOS.Core.Tests/      # プリミティブ層の単体テスト
-│   ├── RelaxKonOS.UI/              # Avalonia共有テーマ/スタイル
+│   ├── RelaxKonOS.UI/              # Avalonia共有テーマとスタイル
+│   ├── RelaxKonOS.UI.SshFiles/     # SSHファイル管理の共有UIコンポーネント
 │   ├── RelaxKonOS.Shell/           # デスクトップシェルの組み立て
 │   ├── RelaxKonOS.WindowManager/   # ウィンドウマネージャ + RemoteWindowコントロール
 │   ├── RelaxKonOS.App.SDK/         # アプリ開発API（AppContext / IRemoteApplication）
+│   ├── RelaxKonOS.Settings.Contracts/ # 設定センターの共有契約
 │   └── RelaxKonOS.Runtime/         # アプリランタイム（ApplicationManager）
 ├── Shared/
-│   └── RelaxKonOS.Protocol/        # 通信契約（DTO / ルート / Hubインターフェース）
-├── RelaxKonOS.Server/              # サーバー（ASP.NET Core）
+│   ├── RelaxKonOS.Protocol/        # コア通信契約（DTO / ルート / Hubインターフェース）
+│   ├── RelaxKonOS.ServerModule.*.Contracts/ # 各サーバードメインモジュールの共有契約
+│   ├── RelaxKonOS.ModuleHost.*/    # 独立 ModuleHost のプロトコルと SDK
+│   ├── RelaxKonOS.ManagedRuntimes/ # 管理ランタイムのモデルとコミット証跡
+│   └── RelaxKonOS.Deployment/      # デプロイ・パッケージング・共通ユーティリティ契約
+├── RelaxKonOS.Server/              # サーバー Core ホスト（ASP.NET Core）
+├── ServerModules/                  # サーバー機能モジュール（Docker · Firewall · Database · Proxy · WebServer · Terminal · CloudStorage 等）
+├── RelaxKonOS.ServerModuleHost/    # v2 独立サーバーモジュールホストプロセス
 ├── RelaxKonOS.Guardian.Agent/      # プロセスガーディアン独立プロセス（ネイティブサービス管理）
 ├── RelaxKonOS.PrivilegedHelper/    # クロスプラットフォーム特権操作ヘルパー（Windowsサービス / Linuxデーモン）
-├── Tools/                          # DevCli、多言語検証、アイコンスライスなどのスクリプト
+├── Tests/                          # 分野別の単体テスト、サーバー総合検証、デプロイ受け入れスクリプト
+├── Tools/                          # DevCli、verify.ps1、多言語検証、アイコンスライスなどのスクリプト
 ├── examples/                       # サンプルアプリ（VideoPlayer / ServerMonitor / HelpCenter）
-├── deployment/                     # デプロイスクリプトとドキュメント（Linux / Windows / クライアント配布）
-├── docs/                           # 詳細設計ドキュメント（アーキテクチャ/プラットフォーム/デスクトップ/アプリ/プロキシ/サービス/テスト）
+├── deployment/                     # デプロイエンジン、導入/削除スクリプトとクライアント配布ドキュメント
+├── docs/                           # 詳細設計ドキュメント（docs/README.md を参照）
 ├── Directory.Packages.props        # 中央パッケージ管理
 └── RelaxKonOS.sln                  # ソリューションファイル
 ```
@@ -177,13 +152,15 @@ RelaxKonOS/
 | **Tailscale** | リモートホストのアカウント・端末詳細、自動更新される接続状態、ブラウザー認証、すべての優先設定（DNS・ルート・受信接続・出口ノード・無人実行・自動更新）、接続・切断、ログアウトと操作復旧。インストール管理はコンポーネントセンターに集約 | 🧪 MVP（Linux 実機検証あり、Windows 実機検証は未完了） |
 | **Terminal** | リモートターミナル（SignalR + PTY永続セッション、VTエンジンは Auto/Managed/Native から選択） | ✅ 利用可能 |
 | **Explorer** | ホスト OS の権限でリモートファイルを管理します。クラウドストレージモジュールが有効でアクセス権がある場合、デスクトップ版でクラウドストレージの参照、ファイルとフォルダーの転送、操作センターでの進捗確認ができます。[Explorer ガイド](./docs/applications/RelaxKonOS.Explorer.md) | ✅ 利用可能 |
+| **SSH Files** | 独立した SSH/SFTP 接続でリモートファイルを直接参照・転送 | ✅ 利用可能 |
 | **サーバーモジュール** | デスクトップ版のコンポーネントセンターにあるモジュールストアで、接続先サーバーが受け入れるリリースを検索し、インストール計画を確認して実行できます。[サーバーモジュールのライフサイクル](./Client/RelaxKonOS.Client/Apps/ComponentCenter/ServerModules.Lifecycle.md) | サーバーの構成による |
 | **Browser** | 内蔵ブラウザ（ブックマーク/履歴、ホームページ & リンク開く位置の永続化） | ✅ 利用可能 |
 | **Port Forwarding** | ローカルSSH loopbackトンネル管理（Clientのみ、Serverと同期しない） | ✅ 利用可能 |
 | **Task Manager** | リモートタスクマネージャ（パフォーマンスページ: 購読中のみ SignalR 1Hzプッシュ + 60s履歴; プロセスページ: オンデマンド低頻度サンプリング） | ✅ 利用可能 |
 | **Docker Manager** | リモートDocker Engine管理（コンテナ/イメージ/Stack/ネットワーク/ボリューム + Composeオーケストレーション） | ✅ 利用可能 |
+| **Database Manager** | PostgreSQL / MySQL ネイティブインスタンス観測、認可カタログ参照、バックアップ演習、メジャーアップグレードとオフライン暗号化移行 | 🧪 MVP |
 | **App Installer** | アプリパッケージ（`.roapp`）のインストールと管理 | ✅ 利用可能 |
-| **Firewall** | Linux Server UFWファイアウォール状態、デフォルトポリシーとルール管理 | ✅ 利用可能 |
+| **Firewall** | Linux UFW および Windows ファイアウォールの状態、デフォルトポリシーと審査付きルール管理 | ✅ 利用可能 |
 | **Process Guardian** | 保護ワークロード、IPC、永続化; SignalR `/hubs/guardian-logs` ログブロードキャスト | 🚧 進行中 |
 | **Application Deployments** | コンテナアプリのデプロイ：ウィザード、定義編集、ログ、バージョンとロールバック、テンプレート | 🧪 MVP |
 | **Registry** | 設定レジストリ（キー/値ブラウズ、desired/applied状態機械、サーバー側永続化） | 🧪 MVP |
@@ -291,110 +268,16 @@ dotnet run
 
 ## 📖 ドキュメント
 
-### アーキテクチャ & コアモデル
+完全なコードマップと分野別の設計ドキュメントは [**docs/README.md**](./docs/README.md) をご覧ください。主な入口は以下の通りです：
 
-| ドキュメント | 説明 |
-|-------------|------|
-| [RelaxKonOS.Architecture.md](./docs/architecture/RelaxKonOS.Architecture.md) | アーキテクチャ設計原則、モジュール依存、階層アーキテクチャ |
-| [RelaxKonOS.Protocol.md](./docs/architecture/RelaxKonOS.Protocol.md) | 通信契約、REST/SignalR、シリアライズ規約 |
-| [RelaxKonOS.Workspace.md](./docs/architecture/RelaxKonOS.Workspace.md) | ユーザー/Workspace/Session/Device、マルチデバイスモデル |
-| [RelaxKonOS.Registry.md](./docs/architecture/RelaxKonOS.Registry.md) | 設定レジストリアーキテクチャ、desired/applied状態機械 |
-| [RelaxKonOS.ApplicationActivation.md](./docs/architecture/RelaxKonOS.ApplicationActivation.md) | アプリ起動URIとウィンドウインスタンスポリシー |
-| [RelaxKonOS.FileUpload.Design.md](./docs/architecture/RelaxKonOS.FileUpload.Design.md) | アップロード経路、分割転送、レジュームの契約 |
-
-### プラットフォームサービス
-
-| ドキュメント | 説明 |
-|-------------|------|
-| [RelaxKonOS.Authentication.md](./docs/platform/RelaxKonOS.Authentication.md) | ログインシステム、アイデンティティモデル、OSユーザー統合 |
-| [RelaxKonOS.Authentication.Hardening.md](./docs/platform/RelaxKonOS.Authentication.Hardening.md) | 認証レート制限、リスク制御、ログイン保護ガイダンス |
-| [RelaxKonOS.Login.md](./docs/platform/RelaxKonOS.Login.md) | ログインモジュール実装詳細、mstscスタイルログインウィンドウ |
-| [RelaxKonOS.Security.md](./docs/platform/RelaxKonOS.Security.md) | セキュリティ設計、権限昇格、危険操作 |
-| [RelaxKonOS.AppPermissions.v2.md](./docs/platform/RelaxKonOS.AppPermissions.v2.md) | アプリ権限モデル、許可範囲、判定ルール |
-| [RelaxKonOS.InstallationManagement.Design.md](./docs/platform/RelaxKonOS.InstallationManagement.Design.md) | インストールコンポーネント、インストール設定、修復と状態の区別 |
-| [RelaxKonOS.ManagedRuntimes.Design.md](./docs/platform/RelaxKonOS.ManagedRuntimes.Design.md) | 管理ランタイムのライフサイクル：導入、バージョン、更新、ロールバック |
-| [RelaxKonOS.PrivilegedOperations.Goal.md](./docs/platform/RelaxKonOS.PrivilegedOperations.Goal.md) | 制限付きヘルパー、Windows Server 対応、特権操作の移行 |
-| [RelaxKonOS.ServerCenter.Goal.md](./docs/platform/RelaxKonOS.ServerCenter.Goal.md) | サーバーセンター、信頼済み SSH デプロイ、ライフサイクルの受け入れ |
-| [RelaxKonOS.UserModeServer.Goal.md](./docs/services/RelaxKonOS.UserModeServer.Goal.md) | sudo 不要の Linux ユーザーモードサーバー、SSH トンネル、能力の境界 |
-| [RelaxKonOS.Storage.md](./docs/platform/RelaxKonOS.Storage.md) | サーバーパーシステンス、EF Core + SQLite |
-
-### デスクトップ体験
-
-| ドキュメント | 説明 |
-|-------------|------|
-| [RelaxKonOS.Desktop.md](./docs/desktop/RelaxKonOS.Desktop.md) | デスクトップシェル、ウィンドウ制御、モーダルダイアログ、キーボードルーティング |
-| [RelaxKonOS.Settings.md](./docs/desktop/RelaxKonOS.Settings.md) | 設定センター、設定永続化、マルチデバイス同期 |
-| [RelaxKonOS.Theming.md](./docs/desktop/RelaxKonOS.Theming.md) | カラー契約：モード、パレット、アクセント |
-| [RelaxKonOS.SystemStyle.md](./docs/desktop/RelaxKonOS.SystemStyle.md) | システムスタイル：形状トークン、レシピ、3 つの組み込みプロファイル |
-| [RelaxKonOS.Localization.md](./docs/desktop/RelaxKonOS.Localization.md) | 多言語メカニズム、言語パック構造 |
-
-### 内蔵アプリケーション
-
-| ドキュメント | 説明 |
-|-------------|------|
-| [RelaxKonOS.Terminal.md](./docs/applications/RelaxKonOS.Terminal.md) | ターミナルアプリ、SignalR、PTY、永続セッション管理 |
-| [RelaxKonOS.Explorer.md](./docs/applications/RelaxKonOS.Explorer.md) | ファイルマネージャ、REST API、権限活用 |
-| [RelaxKonOS.Browser.md](./docs/applications/RelaxKonOS.Browser.md) | ブラウザ、ブックマーク/履歴/設定同期 |
-| [RelaxKonOS.PortForwarding.md](./docs/applications/RelaxKonOS.PortForwarding.md) | SSHポートフォワーディング、ローカルloopbackトンネル |
-| [RelaxKonOS.TaskManager.md](./docs/applications/RelaxKonOS.TaskManager.md) | タスクマネージャ、システムメトリクス、プロセス管理、SignalRプッシュ再実装 |
-| [RelaxKonOS.ComponentCenter.Design.md](./docs/platform/RelaxKonOS.ComponentCenter.Design.md) | コンポーネントセンター、個別対応状況とプラットフォーム検証範囲 |
-| [RelaxKonOS.ComponentCenter.Progress.md](docs/platform/RelaxKonOS.ComponentCenter.Design.md) | コンポーネントセンター、個別対応状況とプラットフォーム検証範囲 |
-| [RelaxKonOS.Tailscale.Design.md](./docs/applications/RelaxKonOS.Tailscale.Design.md) | Tailscale の端末、ログイン、接続制御とライフサイクル実装状況 |
-| [RelaxKonOS.DockerManager.md](./docs/applications/RelaxKonOS.DockerManager.md) | Dockerマネージャ、コンテナ/イメージ/Stack/ネットワーク/ボリューム |
-| [RelaxKonOS.ApplicationDeployment.Design.md](./docs/applications/RelaxKonOS.ApplicationDeployment.Design.md) | コンテナアプリのデプロイ、テンプレート契約、状態機械と復旧の意味論 |
-| [RelaxKonOS.Firewall.md](./docs/applications/RelaxKonOS.Firewall.md) | Linux Server UFWファイアウォールアプリ |
-| [RelaxKonOS.ProcessGuardian.md](./docs/applications/RelaxKonOS.ProcessGuardian.md) | プロセスガーディアン、ヘルスチェック、ネイティブサービス管理、ログHub |
-| [RelaxKonOS.CertificateManager.md](./docs/applications/RelaxKonOS.CertificateManager.md) | ACME証明書ライフサイクル、Kestrelデプロイ、更新、HostGlobal永続化 |
-| [RelaxKonOS.EventAlertCenter.md](./docs/applications/RelaxKonOS.EventAlertCenter.md) | イベントとアラートのセンター：イベント台帳、アラート投影、検証の境界 |
-| [RelaxKonOS.WebServerManager.Design.md](./docs/applications/RelaxKonOS.WebServerManager.Design.md) | Webサーバー管理、Nginx統合、サイト/スナップショット/監査 |
-| [RelaxKonOS.GitClient.md](./docs/applications/RelaxKonOS.GitClient.md) | Gitクライアント、リポジトリ/ブランチ/コミット/衝突/履歴 |
-| [RelaxKonOS.FRP_Integration.Implementation.md](./docs/applications/RelaxKonOS.FRP_Integration.Implementation.md) | FRP NATトラバーサルアーキテクチャ、セキュリティ & 運用境界 |
-| [RelaxKonOS.ProxyManager.Design.md](./docs/applications/RelaxKonOS.ProxyManager.Design.md) | プロキシマネージャー、Mihomoランタイム、TUN、サブスクリプションとプロファイル |
-| [RelaxKonOS.ProxyServer.Design.md](./docs/applications/RelaxKonOS.ProxyServer.Design.md) | プロキシサーバー設計：sing-box、インバウンド、資格情報、接続エクスポートとサブスクリプション |
-| [RelaxKonOS.RegistryApp.md](./docs/applications/RelaxKonOS.RegistryApp.md) | 設定レジストリブラウズ、書き込みと隔離境界 |
-| [RelaxKonOS.CodeEditor.md](./docs/applications/RelaxKonOS.CodeEditor.md) | コードエディタ、シンタックスハイライト、ファイルセキュリティ境界 |
-| [RelaxKonOS.NetworkInspector.md](./docs/applications/RelaxKonOS.NetworkInspector.md) | ネットワークインスペクター、診断ツール、ネットワーク分析 |
-
-### プロキシ（Proxy）
-
-| ドキュメント | 説明 |
-|-------------|------|
-| [architecture.md](./docs/proxy/architecture.md) | プロキシモジュールアーキテクチャ、エンジン抽象（IProxyEngine）、Mihomo統合 |
-| [squid.md](./docs/proxy/squid.md) | Squid HTTP ゲートウェイ：バックエンド、API、セキュリティ、復旧と今後の実装 |
-| [installation.md](./docs/proxy/installation.md) | プロキシランタイムのインストール、デプロイ、アップグレード |
-| [mihomo.md](./docs/proxy/mihomo.md) | Mihomoエンジン設定、コントロールプレーン、ランタイム管理 |
-| [tun.md](./docs/proxy/tun.md) | TUNモード、ネットワークスタック、透過プロキシ |
-| [recovery.md](./docs/proxy/recovery.md) | プロキシ障害復旧、ネットワークセーフティ、緊急無効化 |
-| [security.md](./docs/proxy/security.md) | プロキシセキュリティモデル、権限境界、監査 |
-| [troubleshooting.md](./docs/proxy/troubleshooting.md) | プロキシトラブルシューティングガイドとFAQ |
-
-### モバイルクライアント（Android）
-
-| ドキュメント | 説明 |
-|-------------|------|
-| [docs/mobile](./docs/mobile/README.md) | モバイルの入口。Android 側のドキュメントを指し示します |
-| [Android ドキュメント](./Client/RelaxKonOS.Client.Android/docs/README.md) | 設計仕様、現在の機能、ビルドとリリース、検証要件 |
-| [サポート範囲](./Client/RelaxKonOS.Client.Android/docs/design/SupportScope.md) | アプリの構成、デプロイ範囲、プラットフォーム制限と検証 |
-| [ビルドとリリース](./Client/RelaxKonOS.Client.Android/docs/development/android-release.md) | Android のビルド、署名、リリース手順 |
-
-### 開発 & 拡張
-
-| ドキュメント | 説明 |
-|-------------|------|
-| [RelaxKonOS.Develop.md](./docs/development/RelaxKonOS.Develop.md) | デベロッパークイックスタート、コード構造、デバッグガイド |
-| [RelaxKonOS.DeveloperMode.md](./docs/development/RelaxKonOS.DeveloperMode.md) | デベロッパーモード、DevCli、アプリパッケージ公開 |
-| [RelaxKonOS.AppSettings.md](./docs/development/RelaxKonOS.AppSettings.md) | アプリプライベート設定ストレージ |
-| [RelaxKonOS.BuiltInApplication.Conventions.md](./docs/development/RelaxKonOS.BuiltInApplication.Conventions.md) | 内蔵アプリ設計制約、国際化、クロスプラットフォーム |
-| [RelaxKonOS.ApplicationCompatibility.md](./docs/development/RelaxKonOS.ApplicationCompatibility.md) | アプリケーション互換性、プラットフォーム適応、フォールバック |
-| [RelaxKonOS.LocalDebugging.md](./docs/development/RelaxKonOS.LocalDebugging.md) | ローカルデバッグ環境とよくある問題 |
-
-### プロジェクトドキュメントインデックス
-
-| ドキュメント | 説明 |
-|-------------|------|
-| [docs/README.md](./docs/README.md) | コードマップ、開発の入口、分野別ドキュメント |
-| [docs/services](./docs/services) | ユーザーモードサーバー、インストールサービス、独立コンポーネントサービスの進捗 |
-| [docs/testing](./docs/testing) | 受け入れケースとスキップされたテストの説明 |
+| トピック | 入口 |
+|---------|------|
+| ドキュメント総索引・残課題 | [docs/README.md](./docs/README.md) · [TODO と現在のギャップ](./TODO.md) |
+| アーキテクチャ・プロトコル・サーバーモジュール | [アーキテクチャ設計](./docs/architecture/RelaxKonOS.Architecture.md) · [REST / SignalR 契約](./docs/architecture/RelaxKonOS.Protocol.md) · [サーバーモジュール配布とライフサイクル](./docs/architecture/RelaxKonOS.ServerModuleDistribution.Design.md) |
+| ステートレス化・管理ランタイム・セキュリティ | [内蔵アプリ無状態化と独立稼働仕様](./docs/platform/RelaxKonOS.StatelessApplications.Design.md) · [管理ランタイム設計](./docs/platform/RelaxKonOS.ManagedRuntimes.Design.md) · [セキュリティ](./docs/platform/RelaxKonOS.Security.md) |
+| デスクトップ体験 | [デスクトップドキュメント](./docs/desktop/README.md) · [設定センター](./docs/desktop/RelaxKonOS.Settings.md) · [多言語対応](./docs/desktop/RelaxKonOS.Localization.md) |
+| モバイルクライアント（Android） | [Android ドキュメント](./Client/RelaxKonOS.Client.Android/docs/README.md) · [サポート範囲](./Client/RelaxKonOS.Client.Android/docs/design/SupportScope.md) · [ビルドとリリース](./Client/RelaxKonOS.Client.Android/docs/development/android-release.md) |
+| デプロイ・配布・開発 | [デプロイガイド](./deployment/README.md) · [開発ガイド](./docs/development/RelaxKonOS.Develop.md) · [開発者モードと `.roapp`](./docs/development/RelaxKonOS.DeveloperMode.md) |
 
 ---
 

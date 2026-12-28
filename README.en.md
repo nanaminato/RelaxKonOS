@@ -58,22 +58,21 @@ Website <https://relaxkon.com> · Docs <https://relaxkon.com/docs> · Downloads 
 
 ```
 Client (Desktop Avalonia · Android Kotlin/Compose)
-  ├─ Built-in apps      Explorer · Terminal · Settings · Server Center · Docker · Proxy …
+  ├─ Official apps      Applications/* (30 app projects) · Client shell & core views
   ├─ Runtime / SDK      IRemoteApplication · AppContext · capabilities and private KV
   ├─ Window manager     RemoteWindow · lifecycle · Z-order · modal dialogs
-  └─ Protocol (DTOs)    routes · Hub contracts · serialization conventions
+  └─ Protocol (DTOs)    routes · Hub contracts · domain module Contracts
         │  HTTP REST + SignalR (state and actions, never screen pixels)
         ▼
 Server (ASP.NET Core · Linux / Windows)
-  ├─ Identity           Auth · Workspace · Session · Device · Alias
-  ├─ Data and config    Storage · Files · AppSettings · Registry · mirrors
-  ├─ Host operations    Docker · Guardian · Firewall · Metrics · component services
-  ├─ Sites and network  WebServers · Certificates · Git · Tunnels · Squid · Proxy
-  ├─ OS abstraction     IIdentityProvider · IFirewallProvider · ICertificateProvider …
-  └─ Persistence        Business DB EF Core + SQLite · HostGlobal v1~v7 migrations
+  ├─ Core host          Auth · Workspace · Session · Device · Storage · Files · Registry
+  ├─ In-process modules ServerModules/* (Docker · Firewall · Git · Proxy · WebServer · Terminal …)
+  ├─ ModuleHost (v2)    RelaxKonOS.ServerModuleHost (isolated modules + privilege broker)
+  ├─ Stateless & native ObservationScope · conditional writes · recovery journals · 5-dim uninstall
+  └─ Persistence        Business DB EF Core + SQLite · HostGlobal migrations
         │
         ▼
-Guardian Agent / Privileged Helper (standalone processes · native services · privileged operations)
+Guardian Agent / Privileged Helper (standalone processes · native services · restricted privileged ops)
 ```
 
 ---
@@ -102,59 +101,35 @@ Guardian Agent / Privileged Helper (standalone processes · native services · p
 ```
 RelaxKonOS/
 ├── Client/
-│   ├── RelaxKonOS.Client/          # Desktop Shell + Built-in Apps (class library)
-│   │   ├── Apps/                   # Built-in applications (see the table below)
-│   │   │   ├── Explorer/           # File Manager
-│   │   │   ├── Terminal/           # Terminal
-│   │   │   ├── Browser/            # Browser
-│   │   │   ├── Settings/           # Settings Center (System/Account security/Network/Personalization/Apps/Time & language/Accessibility/Developer)
-│   │   │   ├── ServerCenter/       # Server Center: install, update, repair, rollback, uninstall
-│   │   │   ├── TaskManager/        # Task Manager
-│   │   │   ├── Docker/             # Docker Manager
-│   │   │   ├── ApplicationDeployments/ # Containerized application deployments
-│   │   │   ├── ProcessGuardian/    # Process Guardian
-│   │   │   ├── Firewall/           # Linux UFW Firewall
-│   │   │   ├── Proxy/              # Proxy Manager (Mihomo runtime, TUN, subscriptions, system proxy)
-│   │   │   ├── ProxyServer/        # Proxy Server (sing-box)
-│   │   │   ├── Squid/              # Squid HTTP proxy gateway
-│   │   │   ├── FileServices/       # File services (SMB)
-│   │   │   ├── PortForwarding/     # SSH Port Forwarding
-│   │   │   ├── Certificates/       # ACME Certificate Manager
-│   │   │   ├── WebServers/         # Web Server Manager (Nginx, etc.)
-│   │   │   ├── Git/                # Git Client
-│   │   │   ├── Tunnels/            # FRP Tunnel Manager
-│   │   │   ├── Registry/           # Configuration Registry
-│   │   │   ├── EventAlerts/        # Event and alert center
-│   │   │   ├── CodeEditor/         # Code Editor
-│   │   │   ├── TextEditor/         # Text Encoding Dialog (shared by Notepad/CodeEditor)
-│   │   │   ├── Welcome/            # Welcome Page
-│   │   │   └── AppInstaller/       # App Installer
-│   │   ├── Localization/           # Language Resources (en-US / zh-CN / ja-JP)
-│   │   ├── Services/               # Auth, Permissions, Dev Mode services
-│   │   ├── ViewModels/             # Shell / Login ViewModels
-│   │   └── Views/                  # Shell / Login / MainWindow Views
-│   ├── RelaxKonOS.Client.Desktop/  # Desktop entry point (WinExe)
+│   ├── RelaxKonOS.Client/          # Desktop shell, shared services, localization and core views
+│   ├── RelaxKonOS.Client.Desktop/  # Desktop entry point (WinExe / cross-platform launcher)
 │   └── RelaxKonOS.Client.Android/  # Android client (Kotlin + Compose, with its own docs/)
-├── Applications/
-│   ├── RelaxKonOS.App.ImageViewer/ # Extracted official Image Viewer
-│   └── RelaxKonOS.App.Notepad/     # Standalone official Notebook
+├── Applications/                   # 30 official desktop app projects (Explorer, Terminal, Docker, Databases, Proxy, WebServers, Tailscale, Settings, etc.)
 ├── Framework/
 │   ├── RelaxKonOS.Core/            # Platform-agnostic primitives (geometry, window, app models)
-│   ├── RelaxKonOS.Core.Tests/      # Primitive-layer unit tests
-│   ├── RelaxKonOS.UI/              # Avalonia shared themes/styles
+│   ├── RelaxKonOS.UI/              # Avalonia shared themes and styles
+│   ├── RelaxKonOS.UI.SshFiles/     # Shared SSH file browser UI components
 │   ├── RelaxKonOS.Shell/           # Desktop shell composition
 │   ├── RelaxKonOS.WindowManager/   # Window Manager + RemoteWindow control
 │   ├── RelaxKonOS.App.SDK/         # App development API (AppContext / IRemoteApplication)
+│   ├── RelaxKonOS.Settings.Contracts/ # Shared Settings contracts
 │   └── RelaxKonOS.Runtime/         # App runtime (ApplicationManager)
 ├── Shared/
-│   └── RelaxKonOS.Protocol/        # Communication contracts (DTOs / routes / Hub interfaces)
-├── RelaxKonOS.Server/              # Server (ASP.NET Core)
-├── RelaxKonOS.Guardian.Agent/      # Process guardian standalone (native service management)
-├── RelaxKonOS.PrivilegedHelper/    # Cross-platform privileged operation helper (Windows service / Linux daemon)
-├── Tools/                          # DevCli, localization checks, icon slicing scripts
+│   ├── RelaxKonOS.Protocol/        # Core communication contracts (DTOs / routes / Hub interfaces)
+│   ├── RelaxKonOS.ServerModule.*.Contracts/ # Shared contracts per server domain module
+│   ├── RelaxKonOS.ModuleHost.*/    # Isolated ModuleHost protocol and SDK
+│   ├── RelaxKonOS.ManagedRuntimes/ # Managed runtime lifecycle models and commit witnesses
+│   └── RelaxKonOS.Deployment/      # Deployment, packaging and shared utility contracts
+├── RelaxKonOS.Server/              # Server Core host (ASP.NET Core)
+├── ServerModules/                  # Server feature modules (Docker, Firewall, Database, Proxy, WebServer, Terminal, CloudStorage, etc.)
+├── RelaxKonOS.ServerModuleHost/    # v2 isolated server module host process
+├── RelaxKonOS.Guardian.Agent/      # Standalone process guardian (native service management)
+├── RelaxKonOS.PrivilegedHelper/    # Cross-platform privileged helper (Windows service / Linux daemon)
+├── Tests/                          # Domain unit tests, server integration suites and deployment acceptance scripts
+├── Tools/                          # DevCli, verify.ps1, localization checks, icon slicing scripts
 ├── examples/                       # Example apps (VideoPlayer / ServerMonitor / HelpCenter)
-├── deployment/                     # Deployment scripts and docs (Linux / Windows / client distribution)
-├── docs/                           # Design documentation (architecture/platform/desktop/apps/proxy/services/testing)
+├── deployment/                     # Deployment engines, install/uninstall scripts and client distribution docs
+├── docs/                           # Detailed design documentation (see docs/README.md)
 ├── Directory.Packages.props        # Central package management
 └── RelaxKonOS.sln                  # Solution file
 ```
@@ -177,13 +152,15 @@ Status legend: ✅ **Available** (dependable day to day) · 🧪 **MVP** (main f
 | **Tailscale** | Manage Tailscale on the remote host: account and peer details, automatically refreshed connection state, browser sign-in, full preferences (DNS/routes/incoming/exit node/unattended/auto-update), connect/disconnect, logout and operation recovery; installation is managed through Component Center | 🧪 MVP (Linux host checks recorded; Windows host acceptance pending) |
 | **Terminal** | Remote terminal (SignalR + PTY persistent sessions, selectable VT engine: Auto/Managed/Native) | ✅ Available |
 | **Explorer** | Manage remote files using host OS permissions. With the cloud storage module enabled and access granted, the desktop client can browse cloud storage, transfer files and folders, and show progress in the operation center. See the [Explorer guide](./docs/applications/RelaxKonOS.Explorer.md). | ✅ Available |
+| **SSH Files** | Browse and transfer remote files directly over standalone SSH/SFTP connections | ✅ Available |
 | **Server modules** | Search releases accepted by the current server in the desktop Component Center module store, then review and confirm the installation plan. See the [server module lifecycle](./Client/RelaxKonOS.Client/Apps/ComponentCenter/ServerModules.Lifecycle.md). | Depends on server configuration |
 | **Browser** | Built-in Browser (bookmarks/history, home page and link-open-location persistence) | ✅ Available |
 | **Port Forwarding** | Local SSH loopback tunnel management (Client-only, not synced with Server) | ✅ Available |
 | **Task Manager** | Remote Task Manager (Performance page: SignalR 1Hz push while subscribed + 60s history; Processes page: on-demand low-frequency sampling) | ✅ Available |
 | **Docker Manager** | Remote Docker Engine management (container/image/Stack/network/volume + Compose orchestration) | ✅ Available |
+| **Database Manager** | Native PostgreSQL and MySQL observation, authorized catalog browsing, backup drills, major-version upgrades and offline encrypted transfer | 🧪 MVP |
 | **App Installer** | App package (`.roapp`) installation and management | ✅ Available |
-| **Firewall** | Linux Server UFW firewall status, default policies and rule management | ✅ Available |
+| **Firewall** | Linux UFW and Windows Firewall status, default policies and reviewed rule management | ✅ Available |
 | **Process Guardian** | Guarded workloads, IPC, persistence; SignalR `/hubs/guardian-logs` log broadcast | 🚧 In progress |
 | **Application Deployments** | Containerized application deployment: wizard, definition editing, logs, versions and rollback, templates | 🧪 MVP |
 | **Registry** | Configuration Registry (key/value browsing, desired/applied state machine, server-side persistence) | 🧪 MVP |
@@ -291,110 +268,16 @@ The client will open a login dialog. Enter your host system username and passwor
 
 ## 📖 Documentation
 
-### Architecture & Core Models
+For the complete code map and domain-by-domain design specs, see [**docs/README.md**](./docs/README.md). Common entry points:
 
-| Document | Description |
-|----------|-------------|
-| [RelaxKonOS.Architecture.md](./docs/architecture/RelaxKonOS.Architecture.md) | Architecture design principles, module dependencies, layered architecture |
-| [RelaxKonOS.Protocol.md](./docs/architecture/RelaxKonOS.Protocol.md) | Communication contracts, REST/SignalR, serialization conventions |
-| [RelaxKonOS.Workspace.md](./docs/architecture/RelaxKonOS.Workspace.md) | User/Workspace/Session/Device, multi-device model |
-| [RelaxKonOS.Registry.md](./docs/architecture/RelaxKonOS.Registry.md) | Configuration Registry architecture, desired/applied state machine |
-| [RelaxKonOS.ApplicationActivation.md](./docs/architecture/RelaxKonOS.ApplicationActivation.md) | Application launch URI and window instance policies |
-| [RelaxKonOS.FileUpload.Design.md](./docs/architecture/RelaxKonOS.FileUpload.Design.md) | Upload channel, chunking and resumable-transfer contracts |
-
-### Platform Services
-
-| Document | Description |
-|----------|-------------|
-| [RelaxKonOS.Authentication.md](./docs/platform/RelaxKonOS.Authentication.md) | Login system, identity model, OS user integration |
-| [RelaxKonOS.Authentication.Hardening.md](./docs/platform/RelaxKonOS.Authentication.Hardening.md) | Auth throttling, risk control, and login protection guidance |
-| [RelaxKonOS.Login.md](./docs/platform/RelaxKonOS.Login.md) | Login module implementation details, mstsc-style login window |
-| [RelaxKonOS.Security.md](./docs/platform/RelaxKonOS.Security.md) | Security design, privilege elevation, dangerous operations |
-| [RelaxKonOS.AppPermissions.v2.md](./docs/platform/RelaxKonOS.AppPermissions.v2.md) | App permission model, grant scope and decision rules |
-| [RelaxKonOS.InstallationManagement.Design.md](./docs/platform/RelaxKonOS.InstallationManagement.Design.md) | Installation components, install settings, repair and state distinctions |
-| [RelaxKonOS.ManagedRuntimes.Design.md](./docs/platform/RelaxKonOS.ManagedRuntimes.Design.md) | Lifecycle rules for managed runtimes: install, version, update and rollback |
-| [RelaxKonOS.PrivilegedOperations.Goal.md](./docs/platform/RelaxKonOS.PrivilegedOperations.Goal.md) | Cross-platform restricted helper, Windows Server support and privilege migration |
-| [RelaxKonOS.ServerCenter.Goal.md](./docs/platform/RelaxKonOS.ServerCenter.Goal.md) | Server Center, trusted SSH deployment and lifecycle acceptance |
-| [RelaxKonOS.UserModeServer.Goal.md](./docs/services/RelaxKonOS.UserModeServer.Goal.md) | Sudo-free Linux User Mode server, SSH tunnel and capability boundaries |
-| [RelaxKonOS.Storage.md](./docs/platform/RelaxKonOS.Storage.md) | Server persistence, EF Core + SQLite |
-
-### Desktop Experience
-
-| Document | Description |
-|----------|-------------|
-| [RelaxKonOS.Desktop.md](./docs/desktop/RelaxKonOS.Desktop.md) | Desktop shell, window control, modal dialogs, keyboard routing |
-| [RelaxKonOS.Settings.md](./docs/desktop/RelaxKonOS.Settings.md) | Settings center, preference persistence, multi-device sync |
-| [RelaxKonOS.Theming.md](./docs/desktop/RelaxKonOS.Theming.md) | Colour contract: mode, palettes, and accent |
-| [RelaxKonOS.SystemStyle.md](./docs/desktop/RelaxKonOS.SystemStyle.md) | System style: shape tokens, recipes, and three built-in profiles |
-| [RelaxKonOS.Localization.md](./docs/desktop/RelaxKonOS.Localization.md) | Multi-language mechanism, language pack structure |
-
-### Built-in Applications
-
-| Document | Description |
-|----------|-------------|
-| [RelaxKonOS.Terminal.md](./docs/applications/RelaxKonOS.Terminal.md) | Terminal app, SignalR, PTY, persistent session management |
-| [RelaxKonOS.Explorer.md](./docs/applications/RelaxKonOS.Explorer.md) | File manager, REST API, permission reuse |
-| [RelaxKonOS.Browser.md](./docs/applications/RelaxKonOS.Browser.md) | Browser, bookmarks/history/preference sync |
-| [RelaxKonOS.PortForwarding.md](./docs/applications/RelaxKonOS.PortForwarding.md) | SSH port forwarding, local loopback tunnels |
-| [RelaxKonOS.TaskManager.md](./docs/applications/RelaxKonOS.TaskManager.md) | Task manager, system metrics, process management, SignalR push rewrite |
-| [RelaxKonOS.ComponentCenter.Design.md](./docs/platform/RelaxKonOS.ComponentCenter.Design.md) | Component Center, per-component integration and platform acceptance boundaries |
-| [RelaxKonOS.ComponentCenter.Progress.md](docs/platform/RelaxKonOS.ComponentCenter.Design.md) | Component Center, per-component integration and platform acceptance boundaries |
-| [RelaxKonOS.Tailscale.Design.md](./docs/applications/RelaxKonOS.Tailscale.Design.md) | Tailscale peers, sign-in, connection controls and lifecycle implementation status |
-| [RelaxKonOS.DockerManager.md](./docs/applications/RelaxKonOS.DockerManager.md) | Docker manager, container/image/Stack/network/volume |
-| [RelaxKonOS.ApplicationDeployment.Design.md](./docs/applications/RelaxKonOS.ApplicationDeployment.Design.md) | Containerized app deployment, template contracts, state machine and recovery semantics |
-| [RelaxKonOS.Firewall.md](./docs/applications/RelaxKonOS.Firewall.md) | Linux Server UFW firewall app |
-| [RelaxKonOS.ProcessGuardian.md](./docs/applications/RelaxKonOS.ProcessGuardian.md) | Process guardian, health checks, native service management, log Hub |
-| [RelaxKonOS.CertificateManager.md](./docs/applications/RelaxKonOS.CertificateManager.md) | ACME certificate lifecycle, Kestrel deployment, renewal, HostGlobal persistence |
-| [RelaxKonOS.EventAlertCenter.md](./docs/applications/RelaxKonOS.EventAlertCenter.md) | Event and alert center: event ledger, alert projection and verification boundaries |
-| [RelaxKonOS.WebServerManager.Design.md](./docs/applications/RelaxKonOS.WebServerManager.Design.md) | Web Server management, Nginx integration, sites/snapshots/audit |
-| [RelaxKonOS.GitClient.md](./docs/applications/RelaxKonOS.GitClient.md) | Git client, repo/branch/commit/conflict/history |
-| [RelaxKonOS.FRP_Integration.Implementation.md](./docs/applications/RelaxKonOS.FRP_Integration.Implementation.md) | FRP NAT traversal architecture, security & operations boundaries |
-| [RelaxKonOS.ProxyManager.Design.md](./docs/applications/RelaxKonOS.ProxyManager.Design.md) | Proxy Manager, Mihomo runtime, TUN, subscriptions & profiles |
-| [RelaxKonOS.ProxyServer.Design.md](./docs/applications/RelaxKonOS.ProxyServer.Design.md) | Proxy Server design: sing-box, inbounds, access credentials, connection export and subscription |
-| [RelaxKonOS.RegistryApp.md](./docs/applications/RelaxKonOS.RegistryApp.md) | Configuration Registry browsing, writes and isolation boundaries |
-| [RelaxKonOS.CodeEditor.md](./docs/applications/RelaxKonOS.CodeEditor.md) | Code editor, syntax highlighting, file security boundaries |
-| [RelaxKonOS.NetworkInspector.md](./docs/applications/RelaxKonOS.NetworkInspector.md) | Network inspector, diagnostics tool, network analysis |
-
-### Proxy
-
-| Document | Description |
-|----------|-------------|
-| [architecture.md](./docs/proxy/architecture.en.md) | Proxy module architecture, engine abstraction (IProxyEngine), Mihomo integration |
-| [squid.en.md](./docs/proxy/squid.en.md) | Squid HTTP gateway: backend, API, security, recovery and remaining work |
-| [installation.en.md](./docs/proxy/installation.en.md) | Proxy runtime installation, deployment, and upgrades |
-| [mihomo.en.md](./docs/proxy/mihomo.en.md) | Mihomo engine configuration, control plane, and runtime management |
-| [tun.en.md](./docs/proxy/tun.en.md) | TUN mode, network stack, and transparent proxy |
-| [recovery.en.md](./docs/proxy/recovery.en.md) | Proxy failure recovery, network safety, and emergency disable |
-| [security.en.md](./docs/proxy/security.en.md) | Proxy security model, permission boundaries, and audit |
-| [troubleshooting.en.md](./docs/proxy/troubleshooting.en.md) | Proxy troubleshooting guide and FAQs |
-
-### Mobile Client (Android)
-
-| Document | Description |
-|----------|-------------|
-| [docs/mobile](./docs/mobile/README.md) | Mobile entry point that links to the Android-owned documentation |
-| [Android documentation](./Client/RelaxKonOS.Client.Android/docs/README.md) | Design specs, current features, build/release and verification requirements |
-| [Support scope](./Client/RelaxKonOS.Client.Android/docs/design/SupportScope.md) | App organization, deployment scope, platform limits and verification |
-| [Build and release](./Client/RelaxKonOS.Client.Android/docs/development/android-release.md) | Android build, signing and release flow |
-
-### Development & Extension
-
-| Document | Description |
-|----------|-------------|
-| [RelaxKonOS.Develop.md](./docs/development/RelaxKonOS.Develop.md) | Developer quick start, code structure, debugging guide |
-| [RelaxKonOS.DeveloperMode.md](./docs/development/RelaxKonOS.DeveloperMode.md) | Developer mode, DevCli, app package publishing |
-| [RelaxKonOS.AppSettings.md](./docs/development/RelaxKonOS.AppSettings.md) | App private configuration storage |
-| [RelaxKonOS.BuiltInApplication.Conventions.md](./docs/development/RelaxKonOS.BuiltInApplication.Conventions.md) | Built-in app design constraints, i18n, cross-platform |
-| [RelaxKonOS.ApplicationCompatibility.md](./docs/development/RelaxKonOS.ApplicationCompatibility.md) | Application compatibility, platform adaptation, fallback |
-| [RelaxKonOS.LocalDebugging.md](./docs/development/RelaxKonOS.LocalDebugging.md) | Local debugging environment and common issues |
-
-### Project Document Index
-
-| Document | Description |
-|----------|-------------|
-| [docs/README.md](./docs/README.md) | Code map, development entry points, and documentation by area |
-| [docs/services](./docs/services) | Progress records for the User Mode server, installation services and independent component services |
-| [docs/testing](./docs/testing) | Acceptance cases and notes on skipped tests |
+| Topic | Entry Points |
+|-------|--------------|
+| Documentation index & backlog | [docs/README.md](./docs/README.md) · [TODO & Acceptance Gaps](./TODO.md) |
+| Architecture, protocol & server modules | [Architecture](./docs/architecture/RelaxKonOS.Architecture.md) · [Protocol (REST & SignalR)](./docs/architecture/RelaxKonOS.Protocol.md) · [Server Module Distribution & Lifecycle](./docs/architecture/RelaxKonOS.ServerModuleDistribution.Design.md) |
+| Stateless apps, managed runtimes & security | [Stateless Applications & Uninstall Decoupling](./docs/platform/RelaxKonOS.StatelessApplications.Design.md) · [Managed Runtimes](./docs/platform/RelaxKonOS.ManagedRuntimes.Design.md) · [Security](./docs/platform/RelaxKonOS.Security.md) |
+| Desktop experience | [Desktop Docs](./docs/desktop/README.md) · [Settings](./docs/desktop/RelaxKonOS.Settings.md) · [Localization](./docs/desktop/RelaxKonOS.Localization.md) |
+| Mobile client (Android) | [Android Documentation](./Client/RelaxKonOS.Client.Android/docs/README.md) · [Support Scope](./Client/RelaxKonOS.Client.Android/docs/design/SupportScope.md) · [Build & Release](./Client/RelaxKonOS.Client.Android/docs/development/android-release.md) |
+| Deployment, distribution & development | [Deployment Guide](./deployment/README.md) · [Developer Guide](./docs/development/RelaxKonOS.Develop.md) · [Developer Mode & `.roapp`](./docs/development/RelaxKonOS.DeveloperMode.md) |
 
 ---
 

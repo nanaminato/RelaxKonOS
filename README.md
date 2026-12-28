@@ -58,22 +58,21 @@
 
 ```
 Client（桌面 Avalonia · Android Kotlin/Compose）
-  ├─ 内置应用          Explorer · Terminal · Settings · Server Center · Docker · Proxy …
-  ├─ 应用运行时 / SDK  IRemoteApplication · AppContext · 能力接口与私有 KV
-  ├─ 窗口管理器        RemoteWindow · 生命周期 · Z-Order · 模态对话框
-  └─ Protocol（DTO）   路由 · Hub 契约 · 序列化约定
+  ├─ 官方应用           Applications/*（30 个应用项目）· Client 宿主与核心界面
+  ├─ 应用运行时 / SDK   IRemoteApplication · AppContext · 能力接口与私有 KV
+  ├─ 窗口管理器         RemoteWindow · 生命周期 · Z-Order · 模态对话框
+  └─ Protocol（DTO）    路由 · Hub 契约 · 领域模块 Contracts
         │  HTTP REST + SignalR（传输状态与操作，不传屏幕像素）
         ▼
 Server（ASP.NET Core · Linux / Windows）
-  ├─ 身份与工作区      Auth · Workspace · Session · Device · Alias
-  ├─ 数据与配置        Storage · Files · AppSettings · Registry · 镜像源
-  ├─ 主机运维          Docker · Guardian · Firewall · Metrics · 独立组件服务
-  ├─ 站点与网络        WebServers · Certificates · Git · Tunnels · Squid · Proxy
-  ├─ OS 抽象层         IIdentityProvider · IFirewallProvider · ICertificateProvider …
-  └─ 持久化            业务库 EF Core + SQLite · HostGlobal v1~v7 迁移
+  ├─ Core 宿主          Auth · Workspace · Session · Device · Storage · Files · Registry
+  ├─ 进程内官方模块     ServerModules/*（Docker · Firewall · Git · Proxy · WebServer · Terminal …）
+  ├─ 独立模块宿主       RelaxKonOS.ServerModuleHost（v2 隔离第三方/外置模块 + 提权 Broker）
+  ├─ 原生资源与无状态   ObservationScope · 条件写入 · 独立恢复日志 · 五维卸载协调
+  └─ 持久化             业务库 EF Core + SQLite · HostGlobal 迁移
         │
         ▼
-Guardian Agent / Privileged Helper（独立进程 · 原生服务 · 特权操作）
+Guardian Agent / Privileged Helper（独立进程 · 原生服务 · 受控特权操作）
 ```
 
 ---
@@ -102,59 +101,35 @@ Guardian Agent / Privileged Helper（独立进程 · 原生服务 · 特权操�
 ```
 RelaxKonOS/
 ├── Client/
-│   ├── RelaxKonOS.Client/          # 桌面 Shell + 内置应用（类库）
-│   │   ├── Apps/                   # 内置应用（见下方「内置应用」表）
-│   │   │   ├── Explorer/           # 文件管理器
-│   │   │   ├── Terminal/           # 终端
-│   │   │   ├── Browser/            # 浏览器
-│   │   │   ├── Settings/           # 设置中心（系统/账户安全/网络/个性化/应用/时间语言/辅助功能/开发者）
-│   │   │   ├── ServerCenter/       # 服务器中心：安装、更新、修复、回退、卸载
-│   │   │   ├── TaskManager/        # 任务管理器
-│   │   │   ├── Docker/             # Docker 管理器
-│   │   │   ├── ApplicationDeployments/ # 容器化应用部署
-│   │   │   ├── ProcessGuardian/    # 进程守护
-│   │   │   ├── Firewall/           # Linux UFW 防火墙
-│   │   │   ├── Proxy/              # 代理管理器（Mihomo 运行时、TUN、订阅、系统代理）
-│   │   │   ├── ProxyServer/        # 代理服务端（sing-box）
-│   │   │   ├── Squid/              # Squid HTTP 代理网关
-│   │   │   ├── FileServices/       # 文件服务（SMB）
-│   │   │   ├── PortForwarding/     # SSH 端口转发
-│   │   │   ├── Certificates/       # ACME 证书管理
-│   │   │   ├── WebServers/         # Web Server 管理器（Nginx 等）
-│   │   │   ├── Git/                # Git 客户端
-│   │   │   ├── Tunnels/            # FRP 隧道管理
-│   │   │   ├── Registry/           # 配置注册表
-│   │   │   ├── EventAlerts/        # 事件与告警中心
-│   │   │   ├── CodeEditor/         # 代码编辑器
-│   │   │   ├── TextEditor/         # 文本编码对话框（Notepad/CodeEditor 共用）
-│   │   │   ├── Welcome/            # 欢迎页
-│   │   │   └── AppInstaller/       # 应用安装器
-│   │   ├── Localization/           # 多语言资源（en-US / zh-CN / ja-JP）
-│   │   ├── Services/               # 认证、权限、开发模式等服务
-│   │   ├── ViewModels/             # Shell / Login ViewModel
-│   │   └── Views/                  # Shell / Login / MainWindow 视图
-│   ├── RelaxKonOS.Client.Desktop/  # 桌面平台入口（WinExe）
+│   ├── RelaxKonOS.Client/          # 桌面 Shell、公共服务、多语言资源与核心内置视图
+│   ├── RelaxKonOS.Client.Desktop/  # 桌面平台入口（WinExe / 跨平台启动器）
 │   └── RelaxKonOS.Client.Android/  # Android 客户端（Kotlin + Compose，含自有 docs/）
-├── Applications/
-│   ├── RelaxKonOS.App.ImageViewer/ # 独立官方图片查看器
-│   └── RelaxKonOS.App.Notepad/     # 独立官方记事本
+├── Applications/                   # 30 个官方桌面应用项目（Explorer · Terminal · Docker · Databases · Proxy · WebServers · Tailscale · Settings 等）
 ├── Framework/
 │   ├── RelaxKonOS.Core/            # 平台无关原语（几何、窗口、应用模型）
-│   ├── RelaxKonOS.Core.Tests/      # 原语层单元测试
-│   ├── RelaxKonOS.UI/              # Avalonia 共享主题/样式
+│   ├── RelaxKonOS.UI/              # Avalonia 共享主题与样式
+│   ├── RelaxKonOS.UI.SshFiles/     # SSH 文件管理共享 UI 组件
 │   ├── RelaxKonOS.Shell/           # 桌面 Shell 组装
 │   ├── RelaxKonOS.WindowManager/   # 窗口管理器 + RemoteWindow 控件
 │   ├── RelaxKonOS.App.SDK/         # 应用开发 API（AppContext / IRemoteApplication）
+│   ├── RelaxKonOS.Settings.Contracts/ # 设置中心共享契约
 │   └── RelaxKonOS.Runtime/         # 应用运行时（ApplicationManager）
 ├── Shared/
-│   └── RelaxKonOS.Protocol/        # 通信协议契约（DTO / 路由 / Hub 接口）
-├── RelaxKonOS.Server/              # 服务端（ASP.NET Core）
+│   ├── RelaxKonOS.Protocol/        # 核心通信契约（DTO / 路由 / Hub 接口）
+│   ├── RelaxKonOS.ServerModule.*.Contracts/ # 各服务端领域模块共享契约
+│   ├── RelaxKonOS.ModuleHost.*/    # 独立模块宿主协议与 SDK
+│   ├── RelaxKonOS.ManagedRuntimes/ # 受管软件运行时模型与提交证明
+│   └── RelaxKonOS.Deployment/      # 部署、打包与共享工具契约
+├── RelaxKonOS.Server/              # 服务端 Core 宿主（ASP.NET Core）
+├── ServerModules/                  # 服务端功能模块（Docker · Firewall · Database · Proxy · WebServer · Terminal · CloudStorage 等）
+├── RelaxKonOS.ServerModuleHost/    # v2 独立模块宿主进程
 ├── RelaxKonOS.Guardian.Agent/      # 进程守护独立进程（原生服务管理）
 ├── RelaxKonOS.PrivilegedHelper/    # 跨平台特权操作 Helper（Windows 服务 / Linux 守护）
-├── Tools/                          # DevCli、多语言校验、图标切片等脚本
+├── Tests/                          # 按领域划分的单元测试、服务端综合验证与部署验收脚本
+├── Tools/                          # DevCli、verify.ps1、多语言校验、图标切片等脚本
 ├── examples/                       # 示例应用（VideoPlayer / ServerMonitor / HelpCenter）
-├── deployment/                     # 部署脚本与文档（Linux / Windows / 客户端分发）
-├── docs/                           # 详细设计文档（架构/平台/桌面/应用/代理/服务/测试）
+├── deployment/                     # 部署引擎、安装/卸载脚本与客户端分发文档
+├── docs/                           # 详细设计文档（见 docs/README.md 总索引）
 ├── Directory.Packages.props        # 中央包管理
 └── RelaxKonOS.sln                  # 解决方案文件
 ```
@@ -177,13 +152,15 @@ RelaxKonOS/
 | **Tailscale** | 远端宿主 Tailscale 组网管理：账户与设备详情、自动刷新的连接状态、浏览器登录授权、完整偏好（DNS/路由/传入连接/出口节点/无人值守/自动更新）、连接与断开、退出登录、操作恢复；安装维护统一进入组件中心 | 🧪 MVP（Linux 已有实机验证，Windows 待实机验收） |
 | **Terminal** | 远端终端（SignalR + PTY 持久会话，VT 引擎可选 Auto/Managed/Native） | ✅ 可用 |
 | **Explorer** | 使用宿主 OS 权限管理远端文件。启用云存储模块并获得访问权限后，桌面端还可浏览云存储、传输文件和目录，并在操作中心查看进度。见[文件管理器文档](./docs/applications/RelaxKonOS.Explorer.md) | ✅ 可用 |
+| **SSH Files** | 通过独立 SSH/SFTP 连接直接浏览与传输远端文件 | ✅ 可用 |
 | **服务端模块** | 在桌面组件中心的模块商店搜索当前服务器接受的版本，预览并确认安装计划。见[服务端模块生命周期](./Client/RelaxKonOS.Client/Apps/ComponentCenter/ServerModules.Lifecycle.md) | 取决于服务器配置 |
 | **Browser** | 内置浏览器（书签/历史、主页与链接打开位置持久化） | ✅ 可用 |
 | **Port Forwarding** | 本机 SSH loopback 隧道管理（仅 Client 本地，不参与 Server 同步） | ✅ 可用 |
 | **Task Manager** | 远端任务管理器（性能页订阅期间 SignalR 1Hz 推送 + 60s 历史；进程页按需低频采样） | ✅ 可用 |
 | **Docker Manager** | 远端 Docker Engine 管理（容器/镜像/Stack/网络/卷 + Compose 编排） | ✅ 可用 |
+| **Database Manager** | PostgreSQL 与 MySQL 原生实例观察、授权对象目录、备份演练、主版本迁移与离线加密转交 | 🧪 MVP |
 | **App Installer** | 应用包（`.roapp`）安装与管理 | ✅ 可用 |
-| **Firewall** | Linux Server UFW 防火墙状态、默认策略与规则管理 | ✅ 可用 |
+| **Firewall** | Linux UFW 与 Windows 防火墙状态、默认策略与受审规则管理 | ✅ 可用 |
 | **Process Guardian** | 守护工作负载、IPC、持久化；SignalR `/hubs/guardian-logs` 日志广播 | 🚧 进行中 |
 | **Application Deployments** | 容器化应用部署：向导、定义编辑、日志、版本与回滚、模板 | 🧪 MVP |
 | **Registry** | 配置注册表（键/值浏览、desired/applied 状态机、服务端持久化） | 🧪 MVP |
@@ -291,110 +268,16 @@ dotnet run
 
 ## 📖 详细文档
 
-### 架构与核心模型
+完整的代码地图与按领域划分的设计文档请查看 [**docs/README.md**](./docs/README.md)，以下是常用入口：
 
-| 文档 | 说明 |
-|------|------|
-| [RelaxKonOS.Architecture.md](./docs/architecture/RelaxKonOS.Architecture.md) | 架构设计原则、模块依赖、分层架构 |
-| [RelaxKonOS.Protocol.md](./docs/architecture/RelaxKonOS.Protocol.md) | 通信协议契约、REST/SignalR、序列化约定 |
-| [RelaxKonOS.Workspace.md](./docs/architecture/RelaxKonOS.Workspace.md) | 用户/工作区/会话/设备、多设备模型 |
-| [RelaxKonOS.Registry.md](./docs/architecture/RelaxKonOS.Registry.md) | 配置注册表架构、desired/applied 状态机 |
-| [RelaxKonOS.ApplicationActivation.md](./docs/architecture/RelaxKonOS.ApplicationActivation.md) | 应用启动 URI 与窗口实例策略 |
-| [RelaxKonOS.FileUpload.Design.md](./docs/architecture/RelaxKonOS.FileUpload.Design.md) | 文件上传通道、分块与断点续传契约 |
-
-### 平台服务
-
-| 文档 | 说明 |
-|------|------|
-| [RelaxKonOS.Authentication.md](./docs/platform/RelaxKonOS.Authentication.md) | 登录系统、身份模型、OS 用户集成 |
-| [RelaxKonOS.Authentication.Hardening.md](./docs/platform/RelaxKonOS.Authentication.Hardening.md) | 认证限流、风险控制与登录防护建议 |
-| [RelaxKonOS.Login.md](./docs/platform/RelaxKonOS.Login.md) | 登录模块实现细节、mstsc 风格登录窗 |
-| [RelaxKonOS.Security.md](./docs/platform/RelaxKonOS.Security.md) | 安全设计、权限提升、危险操作 |
-| [RelaxKonOS.AppPermissions.v2.md](./docs/platform/RelaxKonOS.AppPermissions.v2.md) | 应用权限模型、授权范围与判定规则 |
-| [RelaxKonOS.InstallationManagement.Design.md](./docs/platform/RelaxKonOS.InstallationManagement.Design.md) | 安装组件、安装设置、修复与状态区分 |
-| [RelaxKonOS.ManagedRuntimes.Design.md](./docs/platform/RelaxKonOS.ManagedRuntimes.Design.md) | 受管软件运行时的安装、版本、更新与回滚规则 |
-| [RelaxKonOS.PrivilegedOperations.Goal.md](./docs/platform/RelaxKonOS.PrivilegedOperations.Goal.md) | 跨平台受限 Helper、Windows Server 支持与特权操作迁移 |
-| [RelaxKonOS.ServerCenter.Goal.md](./docs/platform/RelaxKonOS.ServerCenter.Goal.md) | 服务器中心、受信任 SSH 部署与生命周期验收 |
-| [RelaxKonOS.UserModeServer.Goal.md](./docs/services/RelaxKonOS.UserModeServer.Goal.md) | 无 sudo 的 Linux 用户模式服务端、SSH 隧道与能力边界 |
-| [RelaxKonOS.Storage.md](./docs/platform/RelaxKonOS.Storage.md) | 服务端持久化、EF Core + SQLite |
-
-### 桌面体验
-
-| 文档 | 说明 |
-|------|------|
-| [RelaxKonOS.Desktop.md](./docs/desktop/RelaxKonOS.Desktop.md) | 桌面外壳、窗口控制、模态对话框、键盘路由 |
-| [RelaxKonOS.Settings.md](./docs/desktop/RelaxKonOS.Settings.md) | 设置中心、偏好持久化、多设备同步 |
-| [RelaxKonOS.Theming.md](./docs/desktop/RelaxKonOS.Theming.md) | 颜色契约：模式、调色板与强调色 |
-| [RelaxKonOS.SystemStyle.md](./docs/desktop/RelaxKonOS.SystemStyle.md) | 系统风格：形状令牌、recipe 与三套内置 profile |
-| [RelaxKonOS.Localization.md](./docs/desktop/RelaxKonOS.Localization.md) | 多语言机制、语言包结构 |
-
-### 内置应用
-
-| 文档 | 说明 |
-|------|------|
-| [RelaxKonOS.Terminal.md](./docs/applications/RelaxKonOS.Terminal.md) | 终端应用、SignalR、PTY、持久会话管理 |
-| [RelaxKonOS.Explorer.md](./docs/applications/RelaxKonOS.Explorer.md) | 文件管理器、REST API、权限复用 |
-| [RelaxKonOS.Browser.md](./docs/applications/RelaxKonOS.Browser.md) | 浏览器、书签/历史/偏好同步 |
-| [RelaxKonOS.PortForwarding.md](./docs/applications/RelaxKonOS.PortForwarding.md) | SSH 端口转发、本机 loopback 隧道 |
-| [RelaxKonOS.TaskManager.md](./docs/applications/RelaxKonOS.TaskManager.md) | 任务管理器、系统指标、进程管理、SignalR 推送重写 |
-| [RelaxKonOS.ComponentCenter.Design.md](./docs/platform/RelaxKonOS.ComponentCenter.Design.md) | 组件中心、逐组件接入与平台验收边界 |
-| [RelaxKonOS.ComponentCenter.Progress.md](docs/platform/RelaxKonOS.ComponentCenter.Design.md) | 组件中心、逐组件接入与平台验收边界 |
-| [RelaxKonOS.Tailscale.Design.md](./docs/applications/RelaxKonOS.Tailscale.Design.md) | Tailscale 设备、登录、连接控制与生命周期实施状态 |
-| [RelaxKonOS.DockerManager.md](./docs/applications/RelaxKonOS.DockerManager.md) | Docker 管理器、容器/镜像/Stack/网络/卷 |
-| [RelaxKonOS.ApplicationDeployment.Design.md](./docs/applications/RelaxKonOS.ApplicationDeployment.Design.md) | 容器化应用部署、模板契约、状态机与恢复语义 |
-| [RelaxKonOS.Firewall.md](./docs/applications/RelaxKonOS.Firewall.md) | Linux Server UFW 防火墙应用 |
-| [RelaxKonOS.ProcessGuardian.md](./docs/applications/RelaxKonOS.ProcessGuardian.md) | 进程守护、健康检查、原生服务管理、日志 Hub |
-| [RelaxKonOS.CertificateManager.md](./docs/applications/RelaxKonOS.CertificateManager.md) | ACME 证书生命周期、Kestrel 部署、续期、HostGlobal 持久化 |
-| [RelaxKonOS.EventAlertCenter.md](./docs/applications/RelaxKonOS.EventAlertCenter.md) | 事件与告警中心：事件账本、告警投影与验证边界 |
-| [RelaxKonOS.WebServerManager.Design.md](./docs/applications/RelaxKonOS.WebServerManager.Design.md) | Web Server 管理、Nginx 集成、站点/快照/审计 |
-| [RelaxKonOS.GitClient.md](./docs/applications/RelaxKonOS.GitClient.md) | Git 客户端、仓库/分支/提交/冲突/历史 |
-| [RelaxKonOS.FRP_Integration.Implementation.md](./docs/applications/RelaxKonOS.FRP_Integration.Implementation.md) | FRP 内网穿透架构、安全与运维边界 |
-| [RelaxKonOS.ProxyManager.Design.md](./docs/applications/RelaxKonOS.ProxyManager.Design.md) | 代理管理器、Mihomo 运行时、TUN、订阅与配置档案 |
-| [RelaxKonOS.ProxyServer.Design.md](./docs/applications/RelaxKonOS.ProxyServer.Design.md) | 代理服务端设计：sing-box、入站、访问凭据、连接导出与订阅 |
-| [RelaxKonOS.RegistryApp.md](./docs/applications/RelaxKonOS.RegistryApp.md) | 配置注册表浏览、写入与隔离边界 |
-| [RelaxKonOS.CodeEditor.md](./docs/applications/RelaxKonOS.CodeEditor.md) | 代码编辑器、语法高亮、文件安全边界 |
-| [RelaxKonOS.NetworkInspector.md](./docs/applications/RelaxKonOS.NetworkInspector.md) | 网络检查器、诊断工具、网络分析 |
-
-### 代理（Proxy）
-
-| 文档 | 说明 |
-|------|------|
-| [architecture.md](./docs/proxy/architecture.md) | 代理模块架构、引擎抽象（IProxyEngine）、Mihomo 集成 |
-| [squid.md](./docs/proxy/squid.md) | Squid HTTP 代理网关：后端、API、安全边界、恢复和后续计划 |
-| [installation.md](./docs/proxy/installation.md) | 代理运行时安装、部署与升级 |
-| [mihomo.md](./docs/proxy/mihomo.md) | Mihomo 引擎配置、控制面与运行时管理 |
-| [tun.md](./docs/proxy/tun.md) | TUN 模式、网络栈与透明代理 |
-| [recovery.md](./docs/proxy/recovery.md) | 代理故障恢复、网络安全与紧急禁用 |
-| [security.md](./docs/proxy/security.md) | 代理安全模型、权限边界与审计 |
-| [troubleshooting.md](./docs/proxy/troubleshooting.md) | 代理排障指南与常见问题 |
-
-### 移动客户端（Android）
-
-| 文档 | 说明 |
-|------|------|
-| [docs/mobile](./docs/mobile/README.md) | 移动端入口，指向 Android 自有文档目录 |
-| [Android 文档总览](./Client/RelaxKonOS.Client.Android/docs/README.md) | 设计规范、当前功能、构建发布与验证要求 |
-| [支持范围](./Client/RelaxKonOS.Client.Android/docs/design/SupportScope.md) | 应用组织、部署范围、平台限制与验证要求 |
-| [构建与发布](./Client/RelaxKonOS.Client.Android/docs/development/android-release.md) | Android 构建、签名与发布流程 |
-
-### 开发与扩展
-
-| 文档 | 说明 |
-|------|------|
-| [RelaxKonOS.Develop.md](./docs/development/RelaxKonOS.Develop.md) | 开发者快速上手、代码结构、调试指南 |
-| [RelaxKonOS.DeveloperMode.md](./docs/development/RelaxKonOS.DeveloperMode.md) | 开发模式、DevCli、应用包发布 |
-| [RelaxKonOS.AppSettings.md](./docs/development/RelaxKonOS.AppSettings.md) | 应用私有配置存储 |
-| [RelaxKonOS.BuiltInApplication.Conventions.md](./docs/development/RelaxKonOS.BuiltInApplication.Conventions.md) | 内置应用设计约束、国际化、跨平台 |
-| [RelaxKonOS.ApplicationCompatibility.md](./docs/development/RelaxKonOS.ApplicationCompatibility.md) | 应用兼容性、平台适配、降级策略 |
-| [RelaxKonOS.LocalDebugging.md](./docs/development/RelaxKonOS.LocalDebugging.md) | 本地调试环境与常见问题 |
-
-### 项目文档索引
-
-| 文档 | 说明 |
-|------|------|
-| [docs/README.md](./docs/README.md) | 代码地图、开发入口与领域文档 |
-| [docs/services](./docs/services) | 用户模式服务端、安装服务与独立组件服务的进度记录 |
-| [docs/testing](./docs/testing) | 验收用例与已跳过测试的说明 |
+| 主题 | 文档入口 |
+|------|----------|
+| 文档总索引与代码地图 | [docs/README.md](./docs/README.md) · [待办与当前缺口](./TODO.md) |
+| 架构、协议与服务端模块 | [架构设计](./docs/architecture/RelaxKonOS.Architecture.md) · [REST 与 SignalR 契约](./docs/architecture/RelaxKonOS.Protocol.md) · [服务端模块分发与在线生命周期](./docs/architecture/RelaxKonOS.ServerModuleDistribution.Design.md) |
+| 无状态化、受管运行时与安全 | [内置应用无状态化与独立运行规范](./docs/platform/RelaxKonOS.StatelessApplications.Design.md) · [受管运行时设计](./docs/platform/RelaxKonOS.ManagedRuntimes.Design.md) · [安全与认证](./docs/platform/RelaxKonOS.Security.md) |
+| 桌面端体验 | [桌面端文档](./docs/desktop/README.md) · [设置中心](./docs/desktop/RelaxKonOS.Settings.md) · [多语言](./docs/desktop/RelaxKonOS.Localization.md) |
+| Android 移动客户端 | [Android 文档总览](./Client/RelaxKonOS.Client.Android/docs/README.md) · [支持范围](./Client/RelaxKonOS.Client.Android/docs/design/SupportScope.md) · [构建与发布](./Client/RelaxKonOS.Client.Android/docs/development/android-release.md) |
+| 部署、分发与开发 | [部署指南](./deployment/README.md) · [开发调试指南](./docs/development/RelaxKonOS.Develop.md) · [开发者模式与 `.roapp`](./docs/development/RelaxKonOS.DeveloperMode.md) |
 
 ---
 
