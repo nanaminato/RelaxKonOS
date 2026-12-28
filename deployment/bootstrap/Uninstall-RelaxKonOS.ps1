@@ -8,6 +8,7 @@ param(
     [string] $DataRoot = (Join-Path $env:ProgramData 'RelaxKonOS'),
     [switch] $RemoveData,
     [string] $RemoveComponents = '',
+    [ValidatePattern('\Abkm-[0-9a-f]{64}\z')][string] $BookmarkAuthorization,
     [ValidatePattern('^uplan-[0-9a-f]{32}$')][string] $ResumePlan,
     [switch] $KeepGuardian,
     # Deleting data is irreversible, so it requires an explicit second confirmation from the caller
@@ -33,6 +34,10 @@ function Test-Administrator {
     return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
+if ($BookmarkAuthorization -and ($ResumePlan -or $BookmarkAuthorization -cnotmatch '\Abkm-[0-9a-f]{64}\z')) {
+    throw 'Invalid bookmark authorization or retry selection.'
+}
+$bookmarkSelection = if ($BookmarkAuthorization) { $BookmarkAuthorization } else { 'none' }
 $Language = Select-Language
 $Text = @{
     'zh-CN' = @{ title = 'RelaxKonOS 卸载器'; elevation = '需要管理员权限，正在请求 UAC 提升。'; confirm = '删除 RelaxKonOS 服务和程序文件？[y/N]'; keepData = '保留数据目录：'; removed = '卸载完成。'; dataRemoved = '数据目录已删除。'; dataKept = '数据目录已保留。使用 -RemoveData 可同时删除。'; dataConfirm = '-RemoveData 需要同时传入 -ConfirmRemoveData 才能删除数据。'; foreign = '拒绝删除属于其他安装实例的数据目录。'; idMismatch = '宿主安装标识与请求不一致。'; unrecognized = '拒绝删除无法识别的安装目录：' }
@@ -69,6 +74,7 @@ if ($Mode -eq 'windowsSystem' -and -not (Test-Administrator)) {
     $elevationArguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Quote-Argument $PSCommandPath), '-Language', $Language,
         '-Mode', $Mode, '-InstallRoot', (Quote-Argument $InstallRoot), '-DataRoot', (Quote-Argument $DataRoot))
     if ($RemoveComponents) { $elevationArguments += @('-RemoveComponents', (Quote-Argument $RemoveComponents)) }
+    if ($BookmarkAuthorization) { $elevationArguments += @('-BookmarkAuthorization', $BookmarkAuthorization) }
     if ($ResumePlan) { $elevationArguments += @('-ResumePlan', $ResumePlan) }
     if ($RemoveData) { $elevationArguments += '-RemoveData' }
     if ($KeepGuardian) { $elevationArguments += '-KeepGuardian' }
@@ -571,10 +577,16 @@ function New-RetainedHostIdentity($Settings, [string] $InstallMode) {
 }
 
 function Assert-PurgeSafety {
-    if (-not $RemoveData) { return }
-    Assert-PurgePaths
+    if (-not ($RemoveData -or $BookmarkAuthorization)) { return }
+    if ($RemoveData) { Assert-PurgePaths }
     $server = Join-Path $activePayload 'server\RelaxKonOS.Server.exe'
     $PSNativeCommandUseErrorActionPreference = $false
+    if ($BookmarkAuthorization) {
+        $policy = if ($RemoveData) { 'delete' } else { 'retain' }
+        $result = @(& $server 'check-bookmark-uninstall' (Join-Path $DataRoot 'server') $BookmarkAuthorization $policy 2>$null)
+        if ($LASTEXITCODE -eq 0 -and $result.Count -eq 1 -and $result[0] -ceq 'bookmark-check-ok') { return }
+        throw 'Bookmark approval or purge blocked.'
+    }
     $result = @(& $server 'check-data-purge' (Join-Path $DataRoot 'server') 2>$null)
     if ($LASTEXITCODE -eq 0 -and $result.Count -eq 1 -and $result[0] -ceq 'purge-check-ok') { return }
     if ($LASTEXITCODE -eq 66 -and $result.Count -eq 1 -and
@@ -613,7 +625,7 @@ function Assert-ComponentState {
     }
 }
 if ($RemoveComponents) { Assert-ComponentState }
-if ($RemoveData) { Assert-PurgeSafety }
+Assert-PurgeSafety
 
 if (-not $NonInteractive) {
     Write-Host "`n$($Text.title)" -ForegroundColor Cyan
@@ -725,6 +737,7 @@ $serviceNames = @('RelaxKonOSCertificateRenewal','RelaxKonOSSubscriptionRefresh'
         $registrations.ContainsKey($_) -and ($_ -ne 'RelaxKonOSGuardian' -or -not $KeepGuardian)
     }
 if (-not $NonInteractive) {
+    if ($BookmarkAuthorization -and -not $PSCmdlet.ShouldProcess('browser.bookmarks', 'Delete approved account bookmarks')) { return }
     if ($RemoveComponents -and -not $PSCmdlet.ShouldProcess($RemoveComponents, 'Clean up managed components')) { return }
     if ($KeepGuardian -and -not $PSCmdlet.ShouldProcess($InstallRoot, 'Detach Guardian')) { return }
     foreach ($name in $serviceNames) {
@@ -739,7 +752,7 @@ function Get-RemovalRevision {
     Assert-Registrations
     $stamp = Get-InstallationStamp
     if ($stamp -cne $initialInstallation -or (Get-DataStamp) -cne $initialData) { throw 'Installation changed.' }
-    return Get-RemovalHash (@($stamp,$choice,$retention,$RemoveComponents) + @($registrations.Values | Sort-Object))
+    return Get-RemovalHash (@($stamp,$choice,$retention,$RemoveComponents,$bookmarkSelection) + @($registrations.Values | Sort-Object))
 }
 function Stop-RegisteredService([string] $Name) {
     $service = Get-Service -Name $Name -ErrorAction Stop
@@ -973,6 +986,7 @@ function Assert-PlanReceipt($Receipt, $Plan, $Steps, [int] $Completed, [switch] 
     $targets = @{
         freeze = "FreezeConflictingWrites/$($Plan.planId)"
         revision = "ReverifyPlanRevision/$($Plan.revision)"
+        bookmarks = 'ProcessExplicitBusinessData/browser.bookmarks'
         independence = "VerifyRetainedIndependence/$($Plan.planId)"
         components = "ProcessExplicitComponents/batch.$($Plan.components)"
         'verify-components' = "VerifyComponentReceipts/batch.$($Plan.components)"
@@ -1016,12 +1030,14 @@ function Invoke-RemovalPlan($Process) {
     if (-not $line.StartsWith('plan ')) { throw 'Missing uninstall plan.' }
     $plan = $line.Substring(5) | ConvertFrom-Json
     if ($plan.planId -cnotmatch '^uplan-[a-f0-9]{32}$' -or $plan.revision -cne $revision -or
-        $plan.retention -cne $retention -or $plan.guardian -cne $choice -or $plan.components -cne $componentBatch) { throw 'Unexpected uninstall selection.' }
+        $plan.retention -cne $retention -or $plan.guardian -cne $choice -or $plan.components -cne $componentBatch -or
+        $plan.bookmarkAuthorization -cne $bookmarkSelection) { throw 'Unexpected uninstall selection.' }
     $steps = @('freeze','revision','independence')
     if ($ResumePlan) {
         if ($plan.planId -cne $ResumePlan) { throw 'Wrong retry plan.' }
         $steps += 'verify-components'
     } elseif ($componentBatch -cne 'none') { $steps += @('components','verify-components') }
+    if ($BookmarkAuthorization) { $steps += 'bookmarks' }
     if ($choice -eq 'remove') { $steps += 'guardian' }
     $steps += 'programs'
     if ($RemoveData) { $steps += 'data' }
@@ -1029,10 +1045,15 @@ function Invoke-RemovalPlan($Process) {
     $failure = $null
     foreach ($step in $steps) {
         $line = Read-PlanLine $Process
-        if ($line.StartsWith('receipt ') -and $step -eq 'independence' -and $RemoveData) {
+        if ($line.StartsWith('receipt ') -and $step -eq 'independence' -and ($RemoveData -or $BookmarkAuthorization)) {
             # The stopped ledger was unreadable or had pending work.
             $completed--
             $failure = 'Stopped platform data failed verification.'
+            break
+        }
+        if ($line.StartsWith('receipt ') -and $completed -gt 0 -and $steps[$completed-1] -eq 'bookmarks') {
+            $completed--
+            $failure = 'Bookmark removal failed.'
             break
         }
         if ($line -cne $step) { throw 'Unexpected uninstall action.' }
@@ -1050,6 +1071,7 @@ function Invoke-RemovalPlan($Process) {
                 }
                 'revision' { $reply = 'revision ' + (Get-RemovalRevision) }
                 'independence' { Assert-IndependentRemoval }
+                'bookmarks' { Assert-RemovalScope $step }
                 'components' {
                     Assert-MaintenanceScope
                     if ($RemoveData) {
@@ -1102,8 +1124,8 @@ function Invoke-RemovalPlan($Process) {
 # release runtime and assemblies outside both trees, without host configuration.
 $revision = Get-RemovalRevision
 $componentBatch = if ($RemoveComponents) { $RemoveComponents } else { 'none' }
-$retryEligible = $componentBatch -ceq 'mihomo' -or
-    ($Mode -eq 'windowsSystem' -and $componentBatch -cin @('smb','smb,mihomo'))
+$retryEligible = -not $BookmarkAuthorization -and ($componentBatch -ceq 'mihomo' -or
+    ($Mode -eq 'windowsSystem' -and $componentBatch -cin @('smb','smb,mihomo')))
 $grantPath = Join-Path $InstallRoot 'uninstall-retry.dpapi'
 if ($ResumePlan -and (-not $retryEligible -or $ResumePlan -cnotmatch '^uplan-[a-f0-9]{32}$')) { throw 'Unsupported retry scope.' }
 $parent = if ($Mode -eq 'windowsUser') { [Environment]::GetFolderPath('LocalApplicationData') } else { [Environment]::GetFolderPath('ProgramFiles') }
@@ -1128,7 +1150,7 @@ try {
     $start.FileName = Join-Path $work 'RelaxKonOS.Server.exe'
     $action = if ($Mode -eq 'windowsUser') { 'coordinate-user-uninstall' } else { 'coordinate-system-uninstall' }
     if ($ResumePlan) { $action = $action.Replace('coordinate-', 'resume-') }
-    $start.Arguments = @($action,$revision,$retention,$choice,(Quote-Argument $InstallRoot),(Quote-Argument $DataRoot),$componentBatch) -join ' '
+    $start.Arguments = @($action,$revision,$retention,$choice,(Quote-Argument $InstallRoot),(Quote-Argument $DataRoot),$componentBatch,$bookmarkSelection) -join ' '
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
     $start.RedirectStandardInput = $true

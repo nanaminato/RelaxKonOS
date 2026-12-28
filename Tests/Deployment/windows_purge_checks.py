@@ -117,6 +117,7 @@ $materials = Join-Path $dir 'data\server\managed-certificates'
 [IO.Directory]::CreateDirectory($materials) | Out-Null
 foreach ($case in @('retain','batch','invalid','resume','cancel','delete','replaced','content','late','blocked')) {
     $retryEligible = $case -in @('invalid','resume')
+    $bookmarkSelection = 'none'
     $componentBatch = if ($retryEligible) { 'mihomo' } elseif ($case -eq 'batch') { 'nginx,frp' } else { 'none' }
     $ResumePlan = if ($case -eq 'resume') { $r.planId }
     $RemoveData = $case -ne 'retain'
@@ -127,7 +128,7 @@ foreach ($case in @('retain','batch','invalid','resume','cancel','delete','repla
     $start = $driver.StartInfo
     $start.FileName = Join-Path $dir 'server\RelaxKonOS.Server.exe'
     $start.WorkingDirectory = $dir
-    $start.Arguments = 'coordinate-user-uninstall ' + $revision + ' ' + $retention + ' absent "' + $dir + '\server" "' + $dir + '\data" ' + $componentBatch
+    $start.Arguments = 'coordinate-user-uninstall ' + $revision + ' ' + $retention + ' absent "' + $dir + '\server" "' + $dir + '\data" ' + $componentBatch + ' none'
     if ($ResumePlan) { $start.Arguments = $start.Arguments.Replace('coordinate-user-', 'resume-user-') }
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true

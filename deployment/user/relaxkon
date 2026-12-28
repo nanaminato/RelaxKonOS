@@ -218,9 +218,9 @@ write_install_manifest() {
 # so a tampered manifest can never redirect deletion outside the XDG tree.
 assert_manifest_scope() {
   local observed phase=${2:-installed}
-  observed=$(python3 -I - "$data_root" "$config_root" "$state_root" "$cache_root" "$1" "$keep_guardian" "$version" "$removal_revision" "$remaining_revision" "$phase" <<'PY'
+  observed=$(python3 -I - "$data_root" "$config_root" "$state_root" "$cache_root" "$1" "$keep_guardian" "$version" "$removal_revision" "$remaining_revision" "$phase" "$bookmark_authorization" <<'PY'
 import hashlib, json, os, re, stat, subprocess, sys
-data, config, state, cache, retention, keep, version, previous, remaining, phase = sys.argv[1:]
+data, config, state, cache, retention, keep, version, previous, remaining, phase, authorization = sys.argv[1:]
 def require(ok):
     if not ok:
         sys.exit("Unsafe uninstall scope, unresolved transaction or retained dependency.")
@@ -237,7 +237,7 @@ def read(name):
     require(type(document["schemaVersion"]) is int and document["schemaVersion"] == 1 and document["mode"] == "user")
     return document
 def revision(programs):
-    snapshot = [retention, keep]
+    snapshot = [retention, keep, authorization]
     paths = [data, config, state, cache, state+"/install-state.json", state+"/install-manifest.json",
              data+"/guardian", data+"/guardian/owner", data+"/guardian/ipc.secret", data+"/guardian/state"]
     if programs:
@@ -380,7 +380,11 @@ def check_mount_scope(lines, roots, verify):
             verify(not inside(origin, physical) and not inside(physical, origin))
 with open("/proc/self/mountinfo", encoding="utf-8") as mounts:
     check_mount_scope(mounts, roots, require)
-if installed and retention == "delete" and not previous:
+if installed and authorization != "none" and not previous:
+    result = subprocess.run([executable, "check-bookmark-uninstall", state+"/server", authorization, retention],
+                            timeout=20, capture_output=True)
+    require(result.returncode == 0 and result.stdout == b"bookmark-check-ok\n")
+elif installed and retention == "delete" and not previous:
     result = subprocess.run([executable, "check-data-purge", state+"/server"], timeout=20, capture_output=True)
     if result.returncode != 0 or result.stdout != b"purge-check-ok\n":
         message = "Purge check failed. Data was preserved."
@@ -746,7 +750,8 @@ user_uninstall_step() {
     revision)
       assert_manifest_scope "$retention"
       ;;
-    independence)
+    independence|bookmarks)
+      if [[ $1 == bookmarks ]]; then assert_manifest_scope "$retention" || return 1; fi
       if read_pid >/dev/null; then return 1; else [[ $? == 1 ]] || return 1; fi
       if [[ $choice == keep ]]; then
         guardian_pid_if_live >/dev/null || return 1
@@ -797,24 +802,26 @@ uninstall() {
     [[ $confirmed == true ]] || fail "deleting data requires explicit confirmation"
   fi
   assert_manifest_scope "$retention"
+  local bookmarks_done=false
   local -a steps=(freeze revision independence)
+  if [[ $bookmark_authorization != none ]]; then steps+=(bookmarks); fi
   if [[ $choice == remove ]]; then steps+=(guardian); fi
   steps+=(programs)
   if [[ $retention == delete ]]; then steps+=(data); fi
   local coordinator reader writer line step plan_id result=0 status=0 binary
   binary=$(server_binary) || exit 66
-  coproc USER_PLAN { exec "$binary" coordinate-user-uninstall "$removal_revision" "$retention" "$choice" "$data_root" "$state_root" none 9>&-; }
+  coproc USER_PLAN { exec "$binary" coordinate-user-uninstall "$removal_revision" "$retention" "$choice" "$data_root" "$state_root" none "$bookmark_authorization" 9>&-; }
   coordinator=$USER_PLAN_PID
   exec {reader}<&"${USER_PLAN[0]}" {writer}>&"${USER_PLAN[1]}"
   IFS= read -r -t 30 -u "$reader" line || exit 66
   [[ $line == "plan "* ]] || exit 66
-  plan_id=$(python3 -I - "$removal_revision" "$retention" "$choice" "${line#plan }" <<'PY'
+  plan_id=$(python3 -I - "$removal_revision" "$retention" "$choice" "$bookmark_authorization" "${line#plan }" <<'PY'
 import json, re, sys
-revision, retention, guardian, line = sys.argv[1:]
+revision, retention, guardian, authorization, line = sys.argv[1:]
 plan = json.loads(line)
 identifier = plan["planId"]
 if not re.fullmatch("uplan-[0-9a-f]{32}", identifier) or plan != dict(
-        planId=identifier, revision=revision, retention=retention, guardian=guardian, components="none"):
+        planId=identifier, revision=revision, retention=retention, guardian=guardian, components="none", bookmarkAuthorization=authorization):
     sys.exit(66)
 print(identifier)
 PY
@@ -823,9 +830,14 @@ PY
     IFS= read -r -t 30 -u "$reader" line || exit 66
     # A blocked post-stop ledger inspection fails revision even when the
     # engine confirmed the XDG roots. No independence request follows.
-    if [[ $step == independence && $retention == delete && $line == "receipt "* ]]; then
+    if [[ $step == independence && ( $retention == delete || $bookmark_authorization != none ) && $line == "receipt "* ]]; then
       result=66
       step=revision
+      break
+    fi
+    if [[ $bookmarks_done == true && ( $step == guardian || $step == programs ) && $line == "receipt "* ]]; then
+      result=66
+      step=bookmarks
       break
     fi
     [[ $line == "$step" ]] || exit 66
@@ -833,6 +845,7 @@ PY
       if [[ $step == revision ]]; then
         printf 'revision %s\n' "$removal_revision" >&"$writer"
       else
+        if [[ $step == bookmarks ]]; then bookmarks_done=true; fi
         printf '%s ok\n' "$step" >&"$writer"
       fi
     else
@@ -846,12 +859,14 @@ PY
   fi
   wait "$coordinator" || status=$?
   [[ $status == "$result" ]] || exit 66
-  python3 -I - "$plan_id" "$removal_revision" "$choice" "$retention" "$result" "$step" "${line#receipt }" <<'PY' || exit 66
+  python3 -I - "$plan_id" "$removal_revision" "$choice" "$retention" "$result" "$step" "$bookmark_authorization" "${line#receipt }" <<'PY' || exit 66
 import json, sys
-plan, revision, guardian, retention, result, last, line = sys.argv[1:]
+plan, revision, guardian, retention, result, last, authorization, line = sys.argv[1:]
 receipt = json.loads(line)
 expected = [("freeze","FreezeConflictingWrites",plan), ("revision","ReverifyPlanRevision",revision),
             ("independence","VerifyRetainedIndependence",plan)]
+if authorization != "none":
+    expected.append(("bookmarks","ProcessExplicitBusinessData","browser.bookmarks"))
 if guardian == "remove":
     expected.append(("guardian","RemovePrograms","executor.guardian"))
 expected.append(("programs","RemovePrograms","platform.binaries"))
@@ -929,9 +944,12 @@ case "$subcommand" in
   repair) bundle=; if [[ $# == 2 && $1 == --bundle ]]; then bundle=$2; elif [[ $# != 0 ]]; then fail "repair accepts only --bundle"; fi; repair "$bundle";;
   rollback) [[ $# == 0 ]] || fail "rollback accepts no options"; rollback;;
   uninstall)
-    retention= confirmed=false keep_guardian=false
+    retention= confirmed=false keep_guardian=false bookmark_authorization=none
     while [[ $# -gt 0 ]]; do
       case "$1" in
+        --bookmark-authorization)
+          [[ $bookmark_authorization == none && ${2:-} =~ ^bkm-[a-f0-9]{64}$ ]] || fail "invalid bookmark authorization"
+          bookmark_authorization="$2"; shift ;;
         --retain-data|--delete-data)
           [[ -z $retention ]] || fail "choose one retention policy"
           retention=${1#--}; retention=${retention%-data} ;;

@@ -20,6 +20,7 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
     private readonly string errorPrefix;
     private bool frozen;
     private string? previousExecution;
+    private OfflineBookmarkRemoval? bookmarks;
 
     private PlatformUninstallDriver(DecoupledUninstallPlan plan, string guardian, TextReader input, TextWriter output,
         Func<string?> inspectPurge, bool system)
@@ -37,23 +38,31 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
     {
         var windows = mode is ServerInstallMode.WindowsSystem or ServerInstallMode.WindowsUser;
         var system = mode is ServerInstallMode.LinuxSystem or ServerInstallMode.WindowsSystem;
-        if (!Enum.IsDefined(mode) || args is not [var revision, var retention, var guardian, var data, var state, var components]
+        if (!Enum.IsDefined(mode) || args is not [var revision, var retention, var guardian, var data, var state, var components, var bookmarkAuthorization]
             || revision.Length != 64 || !revision.All(char.IsAsciiHexDigitLower)
             || retention is not ("retain" or "delete") || guardian is not ("absent" or "remove" or "keep")
             || (mode == ServerInstallMode.WindowsUser && guardian != "absent")
             || (components != "none" && (mode == ServerInstallMode.LinuxUser || guardian == "keep" ||
                 !ManagedComponentCleanup.ValidSelection(components) ||
                 components != string.Join(",", new[] { "smb", "nginx", "frp", "mihomo" }.Intersect(components.Split(',')))))
+            || (bookmarkAuthorization != "none" && (!BookmarkUninstall.ValidId(bookmarkAuthorization) || resumeComponentVerification))
             || UninstallPlanCoordinator.MayOverlap(data, state, windows)) return 64;
 
+        var directory = state + (windows ? @"\server" : "/server");
+        var removal = bookmarkAuthorization == "none" ? null :
+            new OfflineBookmarkRemoval(directory, bookmarkAuthorization, retention == "delete");
+        var grant = removal?.Inspect(false);
+        if (removal != null && grant == null) return 66;
+        string[] business = grant == null ? [] : [OfflineBookmarkRemoval.Target];
         var coordinator = new UninstallPlanCoordinator();
         var selection = new DecoupledUninstallSelection(true, retention == "delete",
-            guardian == "remove" ? ["guardian"] : [], [], [], []);
+            guardian == "remove" ? ["guardian"] : [], [], business, business);
         var guardianService = windows ? "RelaxKonOSGuardian"
             : system ? "relaxkonos-guardian.service" : data + "/guardian/program";
         var inventory = new UninstallHostInventory(revision, windows, mode == ServerInstallMode.LinuxUser ? data + "/server" : data, state,
             guardian == "absent" ? [] : [new("guardian", guardianService, "relaxkonos.guardian", false, [])],
-            [], [], [], []);
+            [], grant == null ? [] : [new(OfflineBookmarkRemoval.Target, removal!.DatabasePath,
+                "relaxkonos.browser", grant.Inventory.Revision, grant.Inventory.Revision, false, true, [])], [], []);
         var plan = coordinator.BuildPlan(selection, inventory);
         if (!plan.CanExecute) return 66;
         // The privileged engine dispatches one indivisible maintenance request.
@@ -81,13 +90,14 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
             plan = plan with { PlanId = id };
         }
         var driver = new PlatformUninstallDriver(plan, guardian, input, output,
-            () => (review ?? InspectPurge)(state + (windows ? @"\server" : "/server")), system);
+            removal != null ? removal.ReviewPurge : () => (review ?? InspectPurge)(directory), system)
+            { bookmarks = removal };
         if (previous != null) driver.previousExecution = JsonSerializer.Serialize(previous);
         // Bind the pipe to the selection before the first stop. Serialize here,
         // while the release directory is still present.
         await output.WriteLineAsync("plan " + JsonSerializer.Serialize(new
         {
-            planId = plan.PlanId, revision, retention, guardian, components
+            planId = plan.PlanId, revision, retention, guardian, components, bookmarkAuthorization
         }));
         await output.FlushAsync();
         UninstallExecutionReceipt receipt;
@@ -147,6 +157,7 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
     async Task<string> IUninstallExecutionDriver.ReadCurrentHostRevisionAsync(CancellationToken ct)
     {
         if (await RequestAsync("revision", ct) != "revision " + plan.PlanRevision) return "unverified";
+        if (bookmarks != null && bookmarks.Inspect(true) == null) return "unverified";
         if (plan.Selection.RemovePlatformData && (stoppedRevision = inspectPurge()) == null) return "unverified";
         return plan.PlanRevision;
     }
@@ -170,5 +181,17 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
         plan.Selection.RemoveComponents is [var target] && target == id
             ? ApplyAsync("verify-components", ct) : throw new InvalidDataException();
 
-    Task<Step> IUninstallExecutionDriver.DestroyBusinessDataAsync(string id, CancellationToken ct) => throw new InvalidOperationException();
+    async Task<Step> IUninstallExecutionDriver.DestroyBusinessDataAsync(string id, CancellationToken ct)
+    {
+        if (!frozen || bookmarks == null || id != OfflineBookmarkRemoval.Target ||
+            plan.Selection.DestroyBusinessDataIds is not [OfflineBookmarkRemoval.Target] ||
+            plan.Selection.ConfirmedBusinessDataIds is not [OfflineBookmarkRemoval.Target])
+            throw new InvalidDataException();
+        if (await RequestAsync("bookmarks", ct) != "bookmarks ok" || !bookmarks.Apply(stoppedRevision, ct))
+            return (false, errorPrefix + "bookmarks_conflict", "The selected bookmarks could not be removed.");
+        // The deletion has committed. Preserve that fact even when a changed
+        // non-bookmark ledger now requires refusing the following removal.
+        if (plan.Selection.RemovePlatformData) stoppedRevision = inspectPurge();
+        return (true, null, null);
+    }
 }

@@ -338,7 +338,7 @@ internal static class P5UninstallDecouplingChecks
                 : system ? ServerInstallMode.LinuxSystem : ServerInstallMode.LinuxUser;
             using var output = new StringWriter();
             var rc = await RelaxKonOS.Server.Installations.PlatformUninstallDriver.RunAsync(
-                [revision, retention, guardian, windows ? @"C:\Program Files\RK" : "/home/u/data", windows ? @"C:\State" : "/home/u/state", components],
+                [revision, retention, guardian, windows ? @"C:\Program Files\RK" : "/home/u/data", windows ? @"C:\State" : "/home/u/state", components, "none"],
                 new StringReader(string.Join('\n', replies)), output, mode, path =>
                 {
                     TestAssert.Assert(retention == "delete" && path == (windows ? @"C:\State\server" : "/home/u/state/server"), "Wrong purge review scope.");
@@ -374,7 +374,7 @@ internal static class P5UninstallDecouplingChecks
             var input = new StringReader(receipt + "\n" + string.Join('\n', verified) + "\nverify-components ok\nprograms ok\n");
             var code = await RelaxKonOS.Server.Installations.PlatformUninstallDriver.RunAsync(
                 [revision, "retain", "absent", mode == ServerInstallMode.LinuxSystem ? "/opt/program" : @"C:\Program",
-                    mode == ServerInstallMode.LinuxSystem ? "/var/data" : @"C:\State", batch], input, output,
+                    mode == ServerInstallMode.LinuxSystem ? "/var/data" : @"C:\State", batch, "none"], input, output,
                 mode, resumeComponentVerification: true);
             return (code, output.ToString());
         }
@@ -437,13 +437,13 @@ internal static class P5UninstallDecouplingChecks
             "Windows purge missed replacement after deleting binaries.");
         foreach (var args in new string[][]
         {
-            [revision, "delete", "absent", @"C:\Program", @"c:\PROGRAM\state", "none"],
-            [revision, "delete", "absent", @"C:\Program", @"C:\State\..\Other", "none"],
-            [revision, "delete", "absent", @"\\share\Program", @"C:\State", "none"],
-            [revision, "retain", "absent", @"C:\Program", @"C:\State", "frp,nginx"],
-            [revision, "retain", "absent", @"C:\Program", @"C:\State", "frp,frp"],
-            [revision, "retain", "absent", @"C:\Program", @"C:\State", "all"],
-            [revision, "delete", "remove", @"C:\Program", @"C:\State", "none"]
+            [revision, "delete", "absent", @"C:\Program", @"c:\PROGRAM\state", "none", "none"],
+            [revision, "delete", "absent", @"C:\Program", @"C:\State\..\Other", "none", "none"],
+            [revision, "delete", "absent", @"\\share\Program", @"C:\State", "none", "none"],
+            [revision, "retain", "absent", @"C:\Program", @"C:\State", "frp,nginx", "none"],
+            [revision, "retain", "absent", @"C:\Program", @"C:\State", "frp,frp", "none"],
+            [revision, "retain", "absent", @"C:\Program", @"C:\State", "all", "none"],
+            [revision, "delete", "remove", @"C:\Program", @"C:\State", "none", "none"]
         })
         {
             using var output = new StringWriter();
@@ -464,11 +464,12 @@ internal static class P5UninstallDecouplingChecks
         await Check("delete", "remove", ["freeze ok", "revision " + revision, "independence failed"], prefix, false);
         foreach (var args in new string[][]
         {
-            [revision, "delete", "unknown", "/data", "/state", "none"],
-            [revision, "delete", "keep", "/data", "/data/state", "none"],
-            [revision, "delete", "keep", "/data", "/state", "extra"],
-            [revision, "delete", "absent", "/data", "/state", "frp"],
-            ["abc", "delete", "keep", "/data", "/state", "none"]
+            [revision, "retain", "absent", "/data", "/state", "none", "browser.bookmarks"],
+            [revision, "delete", "unknown", "/data", "/state", "none", "none"],
+            [revision, "delete", "keep", "/data", "/data/state", "none", "none"],
+            [revision, "delete", "keep", "/data", "/state", "extra", "none"],
+            [revision, "delete", "absent", "/data", "/state", "frp", "none"],
+            ["abc", "delete", "keep", "/data", "/state", "none", "none"]
         })
         {
             using var output = new StringWriter();

@@ -108,7 +108,20 @@ Linux Mihomo 保留 systemd 策略和 `/etc/relaxkonos/proxy/`，重装不擅自
 
 保留数据卸载把系统部署配置存入数据根的受保护 `deployment/` 目录，原路径重装复用其中的 JWT 密钥、审计实例标识和审计签名密钥。Windows 删除程序目录前显式断开指向持久化 Server 数据的 junction。数据保护密钥仍由原服务账户的宿主 Data Protection 提供者保管；不要删除或更换服务账户及其密钥目录。组件现有状态查询核对实际运行时、Nginx 托管标记和 SMB 所有权，保留记录不代表进程仍在运行。Mihomo 和 Nginx 的固定宿主路径是特权操作契约的一部分，不随自定义通用数据根移动。
 
-`--remove-data` / `-RemoveData` 仅请求删除平台数据。隧道配置、定义、凭据、独立实例绑定和平台内的 FRP 配置、恢复材料或运行目录内容均阻止清空。未决 FRPC 发布或不完整的独立实例台账也阻止显式移除 FRP。可保留数据卸载平台，待恢复原发布后重新核对。Windows 仍需同时指定 `-ConfirmRemoveData`。四种模式的离线检查均要求 SQLite 清空检查涉及的台账是普通表，订阅草稿不得残留操作号、身份、前序身份、下载时间或撤销标记。平台清空会保留书签、订阅定义及默认 application-deployments 目录下的任何内容，任一项存在时请选择保留数据卸载。停服建立基准后，即使默认部署目录、证书材料目录或 Compose 的 managed、preview 目录仍为空，替换目录也会导致本次清空停止。应核实更改来源后重新检查，已删除的程序不会自动恢复。Windows 数据目录内存在受保护的入站状态、暂存文件、授权头或归属待核实的 managed-mihomo 目录时，会阻止清空。
+<a id="bookmark-uninstall"></a>
+
+**随卸载删除当前账号的书签**
+
+先由该账号的当前控制端按[浏览器卸载评审](../docs/applications/RelaxKonOS.Browser.md#在平台卸载时删除本账号书签)单独授权。短期 `authorizationId` 只传给本机卸载引擎，避免写入脚本、历史或日志。直接调用引擎时使用以下选项。
+
+| 模式 | 追加参数 |
+| --- | --- |
+| Linux 系统版 `uninstall-relaxkonos.sh`、个人版 `relaxkon uninstall` | `--bookmark-authorization "$approval"` |
+| Windows 系统版、个人版 `Uninstall-RelaxKonOS.ps1` | `-BookmarkAuthorization $approval` |
+
+保留平台数据时，这项操作也会删除获批书签。未提供参数时不会删除书签。清空平台数据还须通过其他业务数据及所有台账的检查。卸载第 6 阶段提交后，即使后续移除程序失败，书签也已删除。核对 `ProcessExplicitBusinessData` 的 `browser.bookmarks` 行。保留平台数据时还可在重装后查询该账号的书签回执。授权不可用于 `--resume-plan` 或 `-ResumePlan`。图形卸载入口尚未提供此选项。
+
+`--remove-data` / `-RemoveData` 仅请求删除平台数据。隧道配置、定义、凭据、独立实例绑定和平台内的 FRP 配置、恢复材料或运行目录内容均阻止清空。未决 FRPC 发布或不完整的独立实例台账也阻止显式移除 FRP。可保留数据卸载平台，待恢复原发布后重新核对。Windows 仍需同时指定 `-ConfirmRemoveData`。四种模式的离线检查均要求 SQLite 清空检查涉及的台账是普通表，订阅草稿不得残留操作号、身份、前序身份、下载时间或撤销标记。未单独授权删除的书签、订阅定义及默认 application-deployments 目录下的任何内容都会阻止清空，任一项存在时请选择保留数据卸载。停服建立基准后，即使默认部署目录、证书材料目录或 Compose 的 managed、preview 目录仍为空，替换目录也会导致本次清空停止。应核实更改来源后重新检查，已删除的程序不会自动恢复。Windows 数据目录内存在受保护的入站状态、暂存文件、授权头或归属待核实的 managed-mihomo 目录时，会阻止清空。
 
 `--remove-components` / `-RemoveComponents` 单独指定要清理的组件。系统版选择 `smb` 时，即便保留数据也核对程序根和数据根。共享重叠报告 `deployment.smb_path_in_use`，引用无法核实报告 `deployment.smb_references_unknown`。Windows 和 Linux 系统版仅在能够证明没有归属本安装的共享时通过此步骤。发现归属记录或无法核实时，在停服前拒绝整个选择。其余选择按 Nginx、FRP、Mihomo 的顺序处理。进入清理时停 Server 和 Guardian，保留 Helper，Windows 使用安装记录指定版本的 Server 执行本地维护。发现 Mihomo 运行记录、受管目录或引擎目录嵌套在待清空数据根下时，停服前阻断。显式选择 Mihomo 也不能解除此限制。维护进程仅检查残留，受管运行时应先在组件中心核实归属。
 

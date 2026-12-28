@@ -4,6 +4,8 @@ set -euo pipefail
 INSTALL_ROOT=/opt/relaxkonos
 DATA_ROOT=/var/lib/relaxkonos
 REMOVE_DATA=false
+bookmark_authorization=none
+bookmarks_done=false
 REMOVE_COMPONENTS=
 components_seen=false
 resume_plan=
@@ -14,7 +16,7 @@ EXPECTED_INSTALLATION_ID=
 ORIGINAL_ARGUMENTS=("$@")
 
 usage() {
-  echo 'usage: uninstall-relaxkonos.sh [--install-root PATH] [--data-root PATH] [--remove-components LIST] [--resume-plan uplan-...] [--remove-data] [--keep-guardian] [--expected-installation-id rki-...] [--non-interactive]' >&2
+  echo 'usage: uninstall-relaxkonos.sh [--install-root PATH] [--data-root PATH] [--remove-components LIST] [--bookmark-authorization bkm-...] [--resume-plan uplan-...] [--remove-data] [--keep-guardian] [--expected-installation-id rki-...] [--non-interactive]' >&2
   exit 64
 }
 
@@ -22,6 +24,9 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --install-root) INSTALL_ROOT="${2:-}"; shift 2 ;;
     --data-root) DATA_ROOT="${2:-}"; shift 2 ;;
+    --bookmark-authorization)
+      [[ $bookmark_authorization == none && ${2:-} =~ ^bkm-[a-f0-9]{64}$ ]] || usage
+      bookmark_authorization="$2"; shift 2 ;;
     --resume-plan)
       [[ -z $resume_plan && ${2:-} =~ ^uplan-[a-f0-9]{32}$ ]] || usage
       resume_plan="$2"; shift 2 ;;
@@ -38,6 +43,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+[[ -z $resume_plan || $bookmark_authorization == none ]] || usage
 IFS=, read -ra requested_components <<< "$REMOVE_COMPONENTS"
 declare -A selected_components=()
 for component in "${requested_components[@]}"; do
@@ -442,9 +448,9 @@ check_samba_scope() {
 check_removal() {
   local observed
   check_samba_scope || return 66
-  observed=$(python3 -I - "$samba_revision" "$INSTALL_ROOT" "$DATA_ROOT" "$EXPECTED_INSTALLATION_ID" "$REMOVE_DATA" "$KEEP_GUARDIAN" "$REMOVE_COMPONENTS" "${1:-verify}" "$removal_revision" "$platform_revision" "$remaining_revision" <<'PY'
+  observed=$(python3 -I - "$samba_revision" "$INSTALL_ROOT" "$DATA_ROOT" "$EXPECTED_INSTALLATION_ID" "$REMOVE_DATA" "$KEEP_GUARDIAN" "$REMOVE_COMPONENTS" "${1:-verify}" "$removal_revision" "$platform_revision" "$remaining_revision" "$bookmark_authorization" "$bookmarks_done" <<'PY'
 import hashlib, json, os, re, stat, subprocess, sys
-samba_revision, program, data, expected, purge, keep, selected, phase, previous, platform_revision, remaining_revision = sys.argv[1:]
+samba_revision, program, data, expected, purge, keep, selected, phase, previous, platform_revision, remaining_revision, authorization, done = sys.argv[1:]
 def require(ok, message="Installation identity or ownership could not be verified.", code=65):
     if not ok:
         sys.exit(fail(message, code))
@@ -510,7 +516,7 @@ try:
     # Bind stable identities only. Logs, live database contents and unit state
     # legitimately change during shutdown and are checked separately.
     def revision(removed=()):
-        evidence = [program, data, purge, keep, selected, recovery_identity, samba_revision]
+        evidence = [program, data, purge, keep, selected, authorization, recovery_identity, samba_revision]
         for path in sorted(paths):
             try:
                 if path in removed:
@@ -691,7 +697,7 @@ try:
     if keep != "true":
         guard(not os.path.lexists(marker))
     else:
-        guard(record["guardianEnabled"] is True and record["autoStart"] is True and not selected)
+        guard(record["guardianEnabled"] is True and record["autoStart"] is True and not selected and authorization == "none")
         unit = "relaxkonos-guardian.service"
         binary = guardian+"/program/RelaxKonOS.Guardian.Agent"
         def prop(key):
@@ -757,7 +763,7 @@ try:
                                    cwd="/", env={"PATH":"/usr/bin:/bin"}, stdin=subprocess.DEVNULL,
                                    capture_output=True, timeout=15)
             guard(check.returncode == 0 and check.stdout == b"guardian-uninstall-ok\n")
-    if installed and (selected or purge == "true"):
+    if installed and (selected or authorization != "none" or purge == "true"):
         import pwd
         account = subprocess.check_output(["systemctl","show","relaxkonos-server.service","-p","User","--value"],
                                           text=True).strip()
@@ -787,8 +793,16 @@ try:
         token = b"component-check-ok smb-ledgers-empty" if "smb" in selected.split(",") else b"component-check-ok"
         require(result.returncode == 0 and result.stdout.strip() == token,
                 "Module recovery, unreadable state or retained runtime files prevent component cleanup.", 66)
+    pending = authorization != "none" and done != "true"
+    if pending:
+        guard(installed)
+        result = subprocess.run([active+"/server/RelaxKonOS.Server", "check-bookmark-uninstall", data+"/server",
+                                 authorization, "delete" if purge == "true" else "retain"],
+                                cwd="/", env={"PATH":"/usr/bin:/bin"}, user=owner.pw_uid, group=owner.pw_gid,
+                                extra_groups=[] if owner.pw_uid else None, capture_output=True, timeout=20)
+        require(result.returncode == 0 and result.stdout == b"bookmark-check-ok\n", "Bookmark approval or purge blocked.", 66)
     if purge == "true":
-        if installed:
+        if installed and not pending:
             result = subprocess.run([active+"/server/RelaxKonOS.Server", "check-data-purge", data+"/server"],
                                     cwd="/", env={"PATH":"/usr/bin:/bin"}, user=owner.pw_uid, group=owner.pw_gid,
                                     extra_groups=[] if owner.pw_uid else None, capture_output=True, timeout=20)
@@ -863,6 +877,7 @@ PY
 check_removal
 
 if [[ "$NON_INTERACTIVE" == false ]]; then
+  if [[ $bookmark_authorization != none ]]; then echo "This deletes the approved account's bookmarks."; fi
   echo 'This removes RelaxKonOS services and program files.'
   printf 'Program directory %q\nRemove platform data %s at %q\nKeep Guardian %s\nRemove components %s\n' \
     "$INSTALL_ROOT" "$REMOVE_DATA" "$DATA_ROOT" "$KEEP_GUARDIAN" "${REMOVE_COMPONENTS:-none}"
@@ -1096,7 +1111,7 @@ system_uninstall_step() {
   case "$1" in
     freeze) freeze_system ;;
     revision) check_removal ;;
-    independence) require_stopped "${frozen_units[@]}"; check_removal ;;
+    independence|bookmarks) require_stopped "${frozen_units[@]}"; check_removal ;;
     components) cleanup_selected_components ;;
     verify-components) verify_component_batch ;;
     guardian) remove_system_guardian ;;
@@ -1111,11 +1126,11 @@ system_uninstall_step() {
 # A running record is deliberately never sufficient to skip maintenance.
 platform_journal() {
   python3 -I - "$1" "$INSTALL_ROOT" "$DATA_ROOT" "$removal_revision" "$retention" "$choice" \
-    "$REMOVE_COMPONENTS" "${plan_id:-$resume_plan}" "${2:-}" "${3:-}" <<'PY'
+    "$REMOVE_COMPONENTS" "$bookmark_authorization" "${plan_id:-$resume_plan}" "${2:-}" "${3:-}" <<'PY'
 import hashlib, json, os, re, stat, sys, tempfile
 
-action, program, data, revision, retention, guardian, components, plan, proof, payload = sys.argv[1:]
-scope = dict(planId=plan, revision=revision, retention=retention, guardian=guardian, components=components)
+action, program, data, revision, retention, guardian, components, authorization, plan, proof, payload = sys.argv[1:]
+scope = dict(planId=plan, revision=revision, retention=retention, guardian=guardian, components=components, bookmarkAuthorization=authorization)
 directory = '/var/lib/relaxkonos-deployment'
 path = directory + '/uninstall.json'
 
@@ -1209,6 +1224,7 @@ if [[ -n $resume_plan ]]; then
 elif [[ -n $REMOVE_COMPONENTS ]]; then
   steps+=(components verify-components)
 fi
+if [[ $bookmark_authorization != none ]]; then steps+=(bookmarks); fi
 if [[ $choice == remove ]]; then steps+=(guardian); fi
 steps+=(programs)
 if [[ $REMOVE_DATA == true ]]; then steps+=(data); fi
@@ -1224,8 +1240,8 @@ if owner.pw_uid:
 os.setgid(owner.pw_gid)
 os.setuid(owner.pw_uid)
 binary = os.path.realpath(sys.argv[4]+"/current/server/RelaxKonOS.Server")
-os.execve(binary, [binary,sys.argv[7],*sys.argv[1:7]], {"PATH":"/usr/bin:/bin"})
-' "$removal_revision" "$retention" "$choice" "$INSTALL_ROOT" "$DATA_ROOT" "${REMOVE_COMPONENTS:-none}" "$action"
+os.execve(binary, [binary,sys.argv[8],*sys.argv[1:8]], {"PATH":"/usr/bin:/bin"})
+' "$removal_revision" "$retention" "$choice" "$INSTALL_ROOT" "$DATA_ROOT" "${REMOVE_COMPONENTS:-none}" "$bookmark_authorization" "$action"
 }
 coordinator=$SYSTEM_PLAN_PID
 exec {reader}<&"${SYSTEM_PLAN[0]}" {writer}>&"${SYSTEM_PLAN[1]}"
@@ -1234,13 +1250,13 @@ status=0
 result=0
 IFS= read -r -t 30 -n 16384 -u "$reader" line || exit 66
 [[ $line == "plan "* ]] || exit 66
-plan_id=$(python3 -I - "$removal_revision" "$retention" "$choice" "${REMOVE_COMPONENTS:-none}" "${line#plan }" <<'PY'
+plan_id=$(python3 -I - "$removal_revision" "$retention" "$choice" "${REMOVE_COMPONENTS:-none}" "$bookmark_authorization" "${line#plan }" <<'PY'
 import json, re, sys
-revision, retention, guardian, components, line = sys.argv[1:]
+revision, retention, guardian, components, authorization, line = sys.argv[1:]
 plan = json.loads(line)
 identifier = plan["planId"]
 if not re.fullmatch("uplan-[0-9a-f]{32}", identifier) or plan != dict(
-        planId=identifier, revision=revision, retention=retention, guardian=guardian, components=components):
+        planId=identifier, revision=revision, retention=retention, guardian=guardian, components=components, bookmarkAuthorization=authorization):
     sys.exit(66)
 print(identifier)
 PY
@@ -1254,9 +1270,14 @@ for step in "${steps[@]}"; do
   IFS= read -r -t 30 -n 16384 -u "$reader" line || exit 66
   # A blocked post-stop ledger inspection fails revision even when the
   # engine confirmed the system installation. No independence request follows.
-  if [[ $step == independence && $retention == delete && $line == "receipt "* ]]; then
+  if [[ $step == independence && ( $retention == delete || $bookmark_authorization != none ) && $line == "receipt "* ]]; then
     result=66
     step=revision
+    break
+  fi
+  if [[ $bookmarks_done == true && ( $step == guardian || $step == programs ) && $line == "receipt "* ]]; then
+    result=66
+    step=bookmarks
     break
   fi
   [[ $line == "$step" ]] || exit 66
@@ -1278,6 +1299,7 @@ for step in "${steps[@]}"; do
     if [[ $step == revision ]]; then
       printf 'revision %s\n' "$removal_revision" >&"$writer"
     else
+      if [[ $step == bookmarks ]]; then bookmarks_done=true; fi
       printf '%s ok\n' "$step" >&"$writer"
     fi
   else
@@ -1290,15 +1312,17 @@ if [[ $line != "receipt "* ]]; then
 fi
 wait "$coordinator" || status=$?
 (( (result == 0 && status == 0) || (result != 0 && status == 66) )) || exit 66
-python3 -I - "$plan_id" "$removal_revision" "$choice" "$retention" "$REMOVE_COMPONENTS" "$resume_plan" "$result" "$step" "${line#receipt }" <<'PY' || exit 66
+python3 -I - "$plan_id" "$removal_revision" "$choice" "$retention" "$REMOVE_COMPONENTS" "$resume_plan" "$result" "$step" "$bookmark_authorization" "${line#receipt }" <<'PY' || exit 66
 import json, sys
-plan, revision, guardian, retention, components, resume, result, last, line = sys.argv[1:]
+plan, revision, guardian, retention, components, resume, result, last, authorization, line = sys.argv[1:]
 receipt = json.loads(line)
 expected = [("freeze","FreezeConflictingWrites",plan), ("revision","ReverifyPlanRevision",revision),
             ("independence","VerifyRetainedIndependence",plan)]
 if components:
     expected.extend([("components","ProcessExplicitComponents","batch."+components),
                      ("verify-components","VerifyComponentReceipts","batch."+components)])
+if authorization != "none":
+    expected.append(("bookmarks","ProcessExplicitBusinessData","browser.bookmarks"))
 if guardian == "remove":
     expected.append(("guardian","RemovePrograms","executor.guardian"))
 expected.append(("programs","RemovePrograms","platform.binaries"))
