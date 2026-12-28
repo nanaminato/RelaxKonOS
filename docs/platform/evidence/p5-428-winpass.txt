@@ -1,0 +1,4 @@
+PASS WindowsSystem rejected wrong approval and unapproved purge before stop, removed bookmarks once, purge False steps 6
+PASS reinstalled Windows Core read the account receipt and empty bookmark set
+PASS WindowsSystem rejected wrong approval and unapproved purge before stop, removed bookmarks once, purge True steps 9
+PASS removed temporary Windows account and profile

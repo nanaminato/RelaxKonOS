@@ -1,0 +1,14 @@
+archive 76dad2771bf89627ab701ca30adbe1de0efcc93d66ca610dfd098f0f106bfe13 278968320
+bundle: OK
+PASS verified systemd runner
+PASS wrong purpose, wrong target and cancelled approval replay rejected
+PASS unapproved purge, revoked and changed bookmark sets blocked before stop
+PASS system uninstall uplan-8304d1304e044b018926d60b924a6639 steps 6 keep False purge False
+PASS reinstalled Core read exact content-free step 6 receipt
+PASS wrong purpose, wrong target and cancelled approval replay rejected
+PASS system uninstall uplan-404537cf0a5643898879688f95accc42 steps 9 keep False purge True
+PASS LinuxSystem account bookmark uninstall and cleanup
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed

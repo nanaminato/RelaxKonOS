@@ -1,0 +1,3 @@
+PASS no bookmark test accounts or profiles remain
+PASS Windows system services, program and platform data absent, original empty audit directory retained
+PASS 428 staging removed

@@ -1,0 +1,11 @@
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS LinuxUser logout blocked the stopped plan before destruction
+PASS LinuxUser bookmark-retain uplan-615c5271ef66472ca3e99ce7ccd07b46 5 steps
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS reinstalled LinuxUser read the account bookmark receipt
+PASS LinuxUser bookmark-purge uplan-c4deee3d29764fd09c1bdd26cf9981ce 6 steps
+PASS LinuxUser bookmark uninstall and cleanup
+status 0
+PASS LinuxUser temporary uploads removed
