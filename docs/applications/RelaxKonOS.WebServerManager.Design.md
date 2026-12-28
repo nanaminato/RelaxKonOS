@@ -1916,6 +1916,8 @@ Linux 系统包 Nginx 的 WebRoot 启用中断后，Server 用原站点 Helper �
 
 签发和清理完成后才进入站点配置。管理进程在签发中断时，原发布与证书回执可关联查询，证书台账负责清理原挑战文件和查询原 CA 订单。同键请求返回原发布回执。实机证据见[模块边界台账](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
+348 版起，站点发布修订同时记录[受管证书版本](RelaxKonOS.CertificateManager.md#348-版受管证书的稳定文件)。稳定路径的证书与私钥发生替换时，即便 Nginx 配置测试通过，发布和部署接回仍须核对实际材料。
+
 应用部署可以在[同一 Nginx 实例切换应用根路由](RelaxKonOS.ApplicationDeployment.Design.md#346-版切换站点)。两处站点共用一次配置检查和重载，保留原站点及相邻路径。
 
 网站发布在创建新操作前会[核对已发布的站点和当前修订](RelaxKonOS.ApplicationDeployment.Design.md#345-版网站发布与恢复冲突检查)。原站点登记版本变化时，发布在处理证书前失败并保留回执。网站引导恢复与清理检查其他应用占用时也会读取原发布记录。

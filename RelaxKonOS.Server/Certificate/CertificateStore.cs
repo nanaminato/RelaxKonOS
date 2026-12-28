@@ -26,7 +26,7 @@ internal interface ICertificateStore
     Task<X509Certificate2?> LoadVersionAsync(Guid certificateId, string version, CancellationToken cancellationToken);
     Task<SslStreamCertificateContext?> LoadKestrelVersionAsync(Guid certificateId, string version, CancellationToken cancellationToken,
         string? expectedChainSha256 = null);
-    /// <summary>Returns fixed, server-local PEM paths suitable for a web-server configuration.</summary>
+    /// <summary>Returns stable local paths only after checking the current index, chain and matching private key.</summary>
     Task<(string FullChainPath, string PrivateKeyPath)?> GetNginxPathsAsync(Guid certificateId, CancellationToken cancellationToken);
     Task DeleteAsync(Guid certificateId, CancellationToken cancellationToken);
 }
@@ -279,11 +279,39 @@ internal sealed partial class FileCertificateStore : ICertificateStore
 
     public async Task<(string FullChainPath, string PrivateKeyPath)?> GetNginxPathsAsync(Guid certificateId, CancellationToken cancellationToken)
     {
-        var metadata = await GetAsync(certificateId, cancellationToken);
-        if (metadata is null || metadata.Status is CertificateStatus.Revoked or CertificateStatus.Expired || !IsSafeCertificateRoot(certificateId)) return null;
-        var fullChain = Path.Combine(CertificateRoot(certificateId), "nginx-fullchain.pem");
-        var privateKey = Path.Combine(CertificateRoot(certificateId), "nginx-private.key");
-        return File.Exists(fullChain) && File.Exists(privateKey) ? (fullChain, privateKey) : null;
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var record = await GetAsync(certificateId, cancellationToken);
+            if (record is null || record.Id != certificateId || CertificateUsagePolicy.Problem(record, DateTimeOffset.UtcNow) is not null
+                || !Guid.TryParseExact(record.Version, "N", out var version) || version == Guid.Empty
+                || await ReadMaterialIndexAsync(certificateId, cancellationToken) is not { } index
+                || index.Id != certificateId || index.Version != record.Version || index.Kind != record.Kind
+                || index.Status != record.Status || index.FingerprintSha256 != record.FingerprintSha256
+                || index.Domains is null || record.Domains is null || !index.Domains.SequenceEqual(record.Domains, StringComparer.OrdinalIgnoreCase))
+                return null;
+
+            // A second valid pair at the same paths can pass nginx -t. Match the deployed
+            // chain to the version directory and verify its leaf and key against the index.
+            var root = CertificateRoot(certificateId);
+            var directory = Path.Combine(root, "versions", record.Version);
+            RequireRealDirectory(directory);
+            var fullChain = Path.Combine(root, "nginx-fullchain.pem");
+            var privateKey = Path.Combine(root, "nginx-private.key");
+            var chain = ReadBoundedFile(fullChain, 1048576);
+            if (!chain.AsSpan().SequenceEqual(ReadBoundedFile(Path.Combine(directory, "fullchain.pem"), 1048576)))
+                return null;
+            var pem = ReadBoundedFile(privateKey, 16384);
+            try { VerifyPair(record, chain, pem); }
+            finally { CryptographicOperations.ZeroMemory(pem); }
+            return (fullChain, privateKey);
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException
+            or ArgumentException or CryptographicException or FormatException)
+        {
+            return null;
+        }
+        finally { _gate.Release(); }
     }
 
     public async Task UpdateRenewalWindowAsync(Guid certificateId, AcmeRenewalWindow? window, CancellationToken cancellationToken)

@@ -5,6 +5,7 @@ using System.Text.Json;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.WebServers;
 using RelaxKonOS.Server.WebServer.Native;
+using RelaxKonOS.Server.Certificate;
 
 namespace RelaxKonOS.Server.WebServer;
 
@@ -146,8 +147,16 @@ internal sealed partial class NginxWebServerManager
             var graph = await reader.ReadGraphAsync(stamp, entry, ct);
             var enabled = IsAcmeHttp01Enabled(directory);
             var expected = new Dictionary<string, string>(StringComparer.Ordinal);
+            var versions = new Dictionary<Guid, string>();
             foreach (var record in records)
             {
+                if (record.HttpsEnabled && record.CertificateId is { } id)
+                {
+                    var certificate = await certificates.GetAsync(id, ct);
+                    if (certificate is null || CertificateUsagePolicy.Problem(certificate, DateTimeOffset.UtcNow) is not null
+                        || certificate.Domains is null || record.Bindings.Any(b => !CertificateUsagePolicy.Covers(certificate.Domains, b.Domain))
+                        || !versions.TryAdd(id, certificate.Version) && versions[id] != certificate.Version) return null;
+                }
                 var paths = await ResolveSiteCertificatePathsAsync(record, ct);
                 if (record.HttpsEnabled && paths == null) return null;
                 var challenge = record.AcmeHttp01 || enabled ? webRootChallenges.RootPath : null;
@@ -173,8 +182,12 @@ internal sealed partial class NginxWebServerManager
             if (!PublicationGraphMatches(graph, directory, anchor, expected, initial, ct)
                 || (await reader.ReadGraphAsync(stamp, entry, ct)).Revision != graph.Revision
                 || binary.Identify(instance.ExecutablePath) != executable) return null;
-            return Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
-                new { graph.Revision, instance.ManagementMode, enabled, records })));
+            foreach (var (id, version) in versions)
+                if ((await certificates.GetAsync(id, ct))?.Version != version) return null;
+            var revision = JsonSerializer.SerializeToUtf8Bytes(new { graph.Revision, instance.ManagementMode, enabled, records });
+            if (versions.Count != 0)
+                revision = JsonSerializer.SerializeToUtf8Bytes(new { revision, versions });
+            return Convert.ToHexStringLower(SHA256.HashData(revision));
         }
         catch (Exception e) when (e is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException)
         {

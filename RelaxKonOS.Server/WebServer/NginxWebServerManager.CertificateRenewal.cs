@@ -65,7 +65,8 @@ internal sealed partial class NginxWebServerManager
         if (await RunningAsync(instance, ct) != true) return "webserver.reload_not_permitted";
         var problem = await TestConfigurationAsync(instance, ct);
         if (problem != null) return problem;
-        if ((await certificates.GetAsync(renewal.CertificateId, ct))?.Version != renewal.Version
+        if (await certificates.GetNginxPathsAsync(renewal.CertificateId, ct) != paths
+            || (await certificates.GetAsync(renewal.CertificateId, ct))?.Version != renewal.Version
             || !(await metadata.BindingsAsync(renewal.CertificateId, ct)).Where(b => b.InstanceId == instance.Id).SequenceEqual(bindings)
             || await VerifyAsync() != reviewed) return "webserver.configuration_changed";
         return null;

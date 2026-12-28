@@ -34,6 +34,35 @@ internal static async Task VerifyCertificateStoreAndSniAsync(string root)
     var nginxPaths = await store.GetNginxPathsAsync(certificateId, CancellationToken.None) ?? throw new InvalidOperationException("Nginx certificate paths were not created.");
     TestAssert.Assert(File.Exists(nginxPaths.FullChainPath) && File.Exists(nginxPaths.PrivateKeyPath), "Stable Nginx certificate material is missing.");
 
+    var stableChain = nginxPaths.FullChainPath;
+    var stableKey = nginxPaths.PrivateKeyPath;
+    var currentRoot = Path.Combine(options.StorageRoot!, certificateId.ToString("D"), "versions", stored.Version);
+    var versionChain = Path.Combine(currentRoot, "fullchain.pem");
+    var original = File.ReadAllBytes(stableChain);
+    try
+    {
+        File.WriteAllText(stableKey, second.PrivateKeyPem);
+        TestAssert.Assert(await store.GetNginxPathsAsync(certificateId, default) is null, "Mismatched stable key admitted.");
+        File.WriteAllText(stableChain, second.CertificatePem);
+        TestAssert.Assert(await store.GetNginxPathsAsync(certificateId, default) is null, "A valid stale PEM pair was admitted.");
+        File.WriteAllText(versionChain, second.CertificatePem);
+        TestAssert.Assert(await store.GetNginxPathsAsync(certificateId, default) is null, "An unrelated leaf matched the current index.");
+        File.WriteAllText(stableKey, third.PrivateKeyPem);
+        File.WriteAllBytes(stableChain, original);
+        TestAssert.Assert(await store.GetNginxPathsAsync(certificateId, default) is null, "Version chain drift was ignored.");
+        File.WriteAllBytes(versionChain, original);
+        File.WriteAllText(stableKey, third.PrivateKeyPem + Environment.NewLine + second.PrivateKeyPem);
+        TestAssert.Assert(await store.GetNginxPathsAsync(certificateId, default) is null, "Extra key admitted.");
+    }
+    finally
+    {
+        File.WriteAllBytes(versionChain, original);
+        File.WriteAllBytes(stableChain, original);
+        File.WriteAllText(stableKey, third.PrivateKeyPem);
+    }
+    TestAssert.Assert(await store.GetNginxPathsAsync(certificateId, default) == nginxPaths, "Exact restored pair rejected.");
+    Console.WriteLine("PASS Nginx deployment files verified against current leaf, chain, single key and version.");
+
     var registry = new KestrelCertificateRegistry();
     using var firstSni = CreateX509("one.example.test");
     using var secondSni = CreateX509("two.example.test");
