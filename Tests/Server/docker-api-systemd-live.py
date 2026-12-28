@@ -14,6 +14,10 @@ stall = threading.Event()
 info_error = threading.Event()
 info_denied = threading.Event()
 list_denied = threading.Event()
+inspect_entered = threading.Event()
+inspect_stall = threading.Event()
+inspect_error = threading.Event()
+inspect_denied = threading.Event()
 list_path = '/v1.47/networks'
 list_stall = threading.Event()
 list_error = threading.Event()
@@ -58,9 +62,18 @@ class Latency(http.server.BaseHTTPRequestHandler):
                 list_entered.set()
                 if list_stall.is_set():
                     time.sleep(18)
+            inspecting = (self.path == '/AuthZPlugin.AuthZReq' and request.get('RequestMethod') == 'GET'
+                          and request.get('RequestUri') == '/v1.47/networks/none')
+            if inspecting:
+                inspect_entered.set()
+                if inspect_stall.is_set():
+                    time.sleep(18)
             response = dict(Allow=request.get('RequestMethod') in ('GET', 'HEAD')
+                            and not (inspecting and inspect_error.is_set())
                             and not (info and info_error.is_set()) and not (resource and list_error.is_set()))
             if not response['Allow']:
+                if inspecting:
+                    inspect_denied.set()
                 if info:
                     info_denied.set()
                 if resource:
@@ -93,10 +106,13 @@ def daemon_pid():
     return int(subprocess.check_output(['systemctl', 'show', '-p', 'MainPID', '--value', 'docker.service']))
 
 
-def verify(step, incident=None, inventory=False):
+def verify(step, incident=None, inventory=False, network=False):
     source = 'docker-inventory' if inventory else 'docker-api'
     event_type = 'docker.inventory_timeout' if inventory else 'docker.api_timeout'
     recovery = 'docker.inventory_recovered' if inventory else 'docker.api_recovered'
+    if network:
+        assert not inventory
+        source, event_type, recovery = 'docker-network-inspect', 'docker.network_inspect_timeout', 'docker.network_inspect_recovered'
     with sqlite3.connect(f"file:{server / env['EventAlerts__DatabasePath']}?mode=ro", uri=True) as db:
         row = db.execute("SELECT sequence FROM event_source_checkpoints WHERE source_name=? "
                          "AND source_instance_id=?", (source, uuid.UUID(env['Observability__InstanceId']).hex)).fetchone()

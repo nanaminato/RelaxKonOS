@@ -331,7 +331,7 @@ UNIT
 deadline=160
 if [[ $fixture == ufw ]]; then deadline=390; fi
 if [[ $fixture == docker ]]; then deadline=360; fi
-if [[ $fixture == docker && ${4:-} == api ]]; then deadline=540; fi
+if [[ $fixture == docker && ( ${4:-} == api || ${4:-} == watch-api ) ]]; then deadline=540; fi
 if [[ $fixture == nginx ]]; then deadline=260; fi
 if [[ ( -n $clients && $fixture != tunnels ) || ( $fixture == nginx && ${4:-} == certificate ) ]]; then deadline=450; fi
 if ! timeout -k 10 "$deadline" "$nspawn" --quiet --settings=no --machine="rk-squid-$RANDOM-$$" \
