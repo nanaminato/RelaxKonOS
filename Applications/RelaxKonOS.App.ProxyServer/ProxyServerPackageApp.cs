@@ -13,7 +13,7 @@ public sealed class ProxyServerPackageApp : IExternalRemoteApplication
     private const string TitleKey = "application.relaxkonos.proxy-server.display_name";
 
     public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.proxy-server"),
-        "Proxy Server", "1.0.3", "⇄", "sing-box proxy server",
+        "Proxy Server", "1.0.4", "⇄", "sing-box proxy server",
         [AppPermissions.ServerProxyServerRead, AppPermissions.ServerProxyServerManage, AppPermissions.ServerProxyServerExport,
             AppPermissions.ServerComponentsRead],
         ServerRequirements: new ApplicationServerRequirements(Capabilities: [ServerCapabilities.ProxyServer]),
@@ -70,15 +70,15 @@ public sealed class ProxyServerPackageApp : IExternalRemoteApplication
                 ? window.ConfirmNestedAsync(dialog, title, message, Label("common.confirm"))
                 : window.ConfirmAsync(title, message, Label("common.confirm"));
         model.ConfirmAsync = (title, message) => ConfirmAsync(title.Resolve(), message.Resolve());
-        model.ShowCredentialCodeAsync = async (grant, current) =>
+        model.ShowInboundCodeAsync = async (grant, current) =>
         {
             bool Allowed() => current() && connection.IsCurrent && connection.IsController && context.HasAuthenticatedServer
                 && context.Permissions.IsGranted(AppPermissions.ServerProxyServerRead)
                 && context.Permissions.IsGranted(AppPermissions.ServerProxyServerManage);
             if (!Allowed()) throw new OperationCanceledException();
-            await window.ShowDialogAsync<bool>(Label("proxy_server.credential_handoff"), dialog =>
+            await window.ShowDialogAsync<bool>(Label(grant.TitleKey), dialog =>
                 Shared.UninstallDialogs.Codes(grant.ExpiresAt, "Linux    --inbound-authorization\nWindows    -InboundAuthorization",
-                    [$"{grant.CredentialId:D}\n{grant.PlanId}"], () => grant.AuthorizationId,
+                    [$"{grant.RecordId:D}\n{grant.PlanId}"], () => grant.AuthorizationId,
                     key => Label("proxy_server." + key), Allowed, () => dialog.Close(false)), new Size(610, 472));
         };
         window.Window.CanCloseAsync = () => model.IsBusy || model.HasUnsavedChanges

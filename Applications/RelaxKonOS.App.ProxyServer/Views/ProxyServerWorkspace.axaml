@@ -215,7 +215,8 @@
                 <StackPanel Spacing="4"><TextBlock Classes="field-label" Text="{loc:Loc proxy_server.principal_user}" /><TextBox Text="{Binding PrincipalUserId, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" /></StackPanel>
                 <WrapPanel>
                   <Button Content="{loc:Loc proxy_server.save}" Command="{Binding SavePrincipalCommand}" IsEnabled="{Binding CanEdit}" Margin="0,0,8,0" />
-                  <Button Content="{loc:Loc proxy_server.delete}" Command="{Binding DeletePrincipalCommand}" IsEnabled="{Binding CanEdit}" />
+                  <Button Content="{loc:Loc proxy_server.delete}" Command="{Binding DeletePrincipalCommand}" IsEnabled="{Binding CanEdit}" Margin="0,0,8,0" />
+                  <Button Content="{loc:Loc proxy_server.principal_handoff}" Command="{Binding AuthorizePrincipalUninstallCommand}" IsEnabled="{Binding CanHandOffPrincipal}" />
                 </WrapPanel>
 </StackPanel>
               </StackPanel>

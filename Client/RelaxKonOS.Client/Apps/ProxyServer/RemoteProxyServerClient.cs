@@ -66,6 +66,17 @@ public sealed class RemoteProxyServerClient(HttpClient http, IAuthSession sessio
     public Task<bool> RevokeCredentialUninstallAsync(RevokeInboundCredential request, CancellationToken ct) =>
         SendAsync<bool>(HttpMethod.Post, ProxyServerRoutes.Credentials + ProxyServerRoutes.UninstallRevokePattern, request, null, ct);
 
+    public Task<InboundPrincipalReview> ReviewPrincipalUninstallAsync(Guid id, CancellationToken ct) =>
+        SendAsync<InboundPrincipalReview>(HttpMethod.Post,
+            WithId(ProxyServerRoutes.Principals + ProxyServerRoutes.UninstallReviewPattern, id), null, null, ct);
+
+    public Task<InboundPrincipalAuthorization> AuthorizePrincipalUninstallAsync(AuthorizeInboundPrincipal request, CancellationToken ct) =>
+        SendAsync<InboundPrincipalAuthorization>(HttpMethod.Post,
+            WithId(ProxyServerRoutes.Principals + ProxyServerRoutes.UninstallAuthorizePattern, request.Review.PrincipalId), request, null, ct);
+
+    public Task<bool> RevokePrincipalUninstallAsync(RevokeInboundPrincipal request, CancellationToken ct) =>
+        SendAsync<bool>(HttpMethod.Post, ProxyServerRoutes.Principals + ProxyServerRoutes.UninstallRevokePattern, request, null, ct);
+
     public Task<ProxyOperationAcceptedDto> DeleteCredentialAsync(Guid id, DeleteProxyServerRecord request, string key, CancellationToken ct) =>
         SendAsync<ProxyOperationAcceptedDto>(HttpMethod.Delete, WithId(ProxyServerRoutes.CredentialPattern, id), request, key, ct);
 

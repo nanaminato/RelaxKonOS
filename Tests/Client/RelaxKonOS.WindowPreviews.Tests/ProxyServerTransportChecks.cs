@@ -28,6 +28,7 @@ internal static class ProxyServerTransportChecks
         var client = new RemoteProxyServerClient(http, session);
         var id = Guid.NewGuid();
         await VerifyInboundHandoffAsync(session);
+        await VerifyPrincipalHandoffAsync(session);
         await client.SavePrincipalAsync(new(null, "New", null), "create", default);
         await client.SavePrincipalAsync(new(id, "Updated", null), "update", default);
         await client.RunLifecycleAsync(ProxyServerAction.Restart, "restart", default);
@@ -77,6 +78,8 @@ internal static class ProxyServerTransportChecks
         await scoped.ReadAsync(default);
         await RejectAsync<UnauthorizedAccessException>(() => scoped.ApplyAsync("key", default));
         await RejectAsync<UnauthorizedAccessException>(() => scoped.ExportAsync(credential, "uri", default));
+        await RejectAsync<UnauthorizedAccessException>(() => scoped.ReviewPrincipalUninstallAsync(credential, default));
+        await RejectAsync<UnauthorizedAccessException>(() => scoped.RevokePrincipalUninstallAsync(new("private"), default));
         await RejectAsync<UnauthorizedAccessException>(() => scoped.ReviewCredentialUninstallAsync(credential, default));
         await RejectAsync<UnauthorizedAccessException>(() => scoped.RevokeCredentialUninstallAsync(new("private"), default));
         permissions.Granted.Add(AppPermissions.ServerProxyServerManage);
@@ -299,6 +302,81 @@ internal static class ProxyServerTransportChecks
         }
     }
 
+    private static async Task VerifyPrincipalHandoffAsync(IAuthSession session)
+    {
+        var item = new ProxyServerPrincipal(Guid.NewGuid(), "Team", "linked", 0, new string('A', 64));
+        using var handler = new PrincipalHandler(item);
+        using var http = new HttpClient(handler);
+        using var model = new ProxyServerViewModel(new RemoteProxyServerClient(http, session), (key, _) => key)
+        {
+            CanManage = true, SelectedPrincipal = item
+        };
+        var shown = 0;
+        var valid = false;
+        model.ShowInboundCodeAsync = (grant, allowed) =>
+        {
+            shown++;
+            valid = allowed() && grant.AuthorizationId == handler.Code && grant.RecordId == item.Id &&
+                grant.TitleKey == "proxy_server.principal_handoff" && !grant.ToString().Contains(handler.Code);
+            model.SelectedPrincipal = null;
+            valid &= !allowed();
+            return Task.CompletedTask;
+        };
+        model.ConfirmAsync = (_, _) => Task.FromResult(false);
+        await model.AuthorizePrincipalUninstallCommand.ExecuteAsync(null);
+        model.ConfirmAsync = (_, _) => Task.FromResult(true);
+        handler.WrongAccount = true;
+        await model.AuthorizePrincipalUninstallCommand.ExecuteAsync(null);
+        model.SelectedPrincipal = item with { CredentialCount = 1 };
+        await model.AuthorizePrincipalUninstallCommand.ExecuteAsync(null);
+        if (handler.Reviews != 2 || handler.Authorizations != 0 || shown != 0 || model.CanHandOffPrincipal)
+            throw new InvalidOperationException("Principal authorization ignored consent, ownership, or credentials.");
+        model.SelectedPrincipal = item;
+        handler.WrongAccount = false;
+        await model.AuthorizePrincipalUninstallCommand.ExecuteAsync(null);
+        if (handler.Authorizations != 1 || handler.Revocations != 1 || shown != 1 || !valid ||
+            model.OutcomeText.Resolve() != "proxy_server.uninstall_closed")
+            throw new InvalidOperationException("Unused principal approval was not revoked.");
+        Console.WriteLine("PASS principal HTTPS routing, account binding, cancellation, selection loss and revoke.");
+    }
+
+    private sealed class PrincipalHandler(ProxyServerPrincipal item) : HttpMessageHandler
+    {
+        public readonly string Code = $"inp-{item.Id:N}-" + new string('a', 64);
+        public int Reviews, Authorizations, Revocations;
+        public bool WrongAccount;
+        private InboundPrincipalReview? _review;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.Method != HttpMethod.Post || request.RequestUri?.Host != "fixture.invalid" ||
+                request.Headers.Authorization?.Parameter != "fixture-access" || request.Headers.Contains("Idempotency-Key"))
+                throw new InvalidOperationException();
+            var path = request.RequestUri.PathAndQuery;
+            var root = ProxyServerRoutes.Principals + $"/{item.Id:D}/uninstall/";
+            if (path == root + "review" && request.Content == null)
+            {
+                Reviews++;
+                _review = new($"uplan-{Guid.NewGuid():N}", item.Id, item.DisplayName, WrongAccount ? null : item.RelaxKonOSUserId, item.RemovalRevision,
+                    DateTimeOffset.UtcNow.AddMinutes(3).ToUnixTimeSeconds(), new string('F', 64));
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(_review) };
+            }
+            if (path == root + "authorize" && _review != null && request.Content != null &&
+                await request.Content.ReadFromJsonAsync<AuthorizeInboundPrincipal>(ct) == new AuthorizeInboundPrincipal(_review, true))
+            {
+                Authorizations++;
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new InboundPrincipalAuthorization(
+                    _review.PlanId, item.Id, Code, DateTimeOffset.UtcNow.AddMinutes(2))) };
+            }
+            if (path == ProxyServerRoutes.Principals + "/uninstall/revoke" && request.Content != null &&
+                await request.Content.ReadFromJsonAsync<RevokeInboundPrincipal>(ct) == new RevokeInboundPrincipal(Code))
+            {
+                Revocations++;
+                return new(HttpStatusCode.NoContent);
+            }
+            throw new InvalidOperationException();
+        }
+    }
+
     private static async Task VerifyInboundHandoffAsync(IAuthSession session)
     {
         var item = new ProxyServerCredential(Guid.NewGuid(), Guid.NewGuid(), "Device", [], false, null, false, new string('B', 64), 0);
@@ -310,7 +388,7 @@ internal static class ProxyServerTransportChecks
         };
         var shown = 0;
         var valid = false;
-        model.ShowCredentialCodeAsync = (grant, allowed) =>
+        model.ShowInboundCodeAsync = (grant, allowed) =>
         {
             shown++;
             valid = allowed() && grant.AuthorizationId == handler.Code;

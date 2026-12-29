@@ -20,6 +20,9 @@ public interface IServerProxyServer
     Task<InboundCredentialReview> ReviewCredentialUninstallAsync(Guid id, CancellationToken ct);
     Task<InboundCredentialAuthorization> AuthorizeCredentialUninstallAsync(AuthorizeInboundCredential request, CancellationToken ct);
     Task<bool> RevokeCredentialUninstallAsync(RevokeInboundCredential request, CancellationToken ct);
+    Task<InboundPrincipalReview> ReviewPrincipalUninstallAsync(Guid id, CancellationToken ct);
+    Task<InboundPrincipalAuthorization> AuthorizePrincipalUninstallAsync(AuthorizeInboundPrincipal request, CancellationToken ct);
+    Task<bool> RevokePrincipalUninstallAsync(RevokeInboundPrincipal request, CancellationToken ct);
     Task<ProxyOperationAcceptedDto> DeleteCredentialAsync(Guid id, DeleteProxyServerRecord request, string key, CancellationToken cancellationToken);
     Task<ProxyOperationAcceptedDto> ApplyAsync(string key, CancellationToken cancellationToken);
     Task<ProxyOperationAcceptedDto> RollbackAsync(string key, CancellationToken cancellationToken);
