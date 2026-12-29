@@ -14,6 +14,7 @@ param(
     [switch] $ExerciseBookmarkDesktopOnly,
     [switch] $ExerciseComposeUninstallOnly,
     [switch] $ExerciseComposePipeOnly,
+    [switch] $ExerciseComposeDesktopOnly,
     [switch] $ExerciseBackupUninstallOnly,
     [switch] $ExerciseBackupDesktopOnly,
     [switch] $ExerciseBackupAndroidOnly,
@@ -38,10 +39,12 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows VM with -ConfirmMachineChanges.' }
-$desktopRecords = $ExerciseBookmarkDesktopOnly -or $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
+$desktopRecords = $ExerciseComposeDesktopOnly -or $ExerciseBookmarkDesktopOnly -or $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
 $exerciseNginx = $ExerciseNginxOnly -or $ExerciseRunningNginxOnly
 $exerciseBackup = $ExerciseBackupAndroidOnly -or $ExerciseBackupLockedOnly -or $ExerciseBackupUninstallOnly -or $ExerciseBackupDesktopOnly -or $ExerciseBackupCustomOnly
-$exerciseCompose = $ExerciseComposeUninstallOnly -or $ExerciseComposePipeOnly
+$clientCompose = $ExerciseComposeDesktopOnly
+$simulateCompose = $ExerciseComposePipeOnly -or $clientCompose
+$exerciseCompose = $ExerciseComposeUninstallOnly -or $simulateCompose
 if ($exerciseCompose -and $PSVersionTable.PSVersion -lt [version]'7.5') { throw 'Compose checks require PowerShell 7.5 or later.' }
 $exerciseRecords = $exerciseCompose -or $ExerciseProxyAndroidOnly -or $ExerciseTunnelAndroid -or $exerciseBackup -or $exerciseNginx -or $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
 $desktopFixture = Join-Path $PSScriptRoot 'desktop\RelaxKonOS.WindowPreviews.Tests.exe'
@@ -1410,8 +1413,44 @@ function Test-ManagedNginxUninstall {
 }
 # Private empty VM only. No executable Docker commands, daemon changes or
 # platform registration. Serve a fixed read-only inventory while the test runs.
+function New-ComposeInventoryFixture {
+    # Build in a new administrator-owned directory on the disposable VM. Only the test Core sees it on PATH.
+    $dir = Join-Path $program 'inventory-fixture'
+    New-Item -ItemType Directory -Path $dir | Out-Null
+    $source = Join-Path $dir 'Inventory.cs'
+    $exe = Join-Path $dir 'docker.exe'
+    [IO.File]::WriteAllText($source,@'
+using System;
+class Inventory {
+    static int Main(string[] args) {
+        if (Environment.GetEnvironmentVariable("DOCKER_HOST") != "npipe:////./pipe/docker_engine") return 64;
+        switch (String.Join("\n", args)) {
+            case "version\n--format\n{{json .Server}}":
+                Console.WriteLine("{\"Version\":\"fixture\",\"Os\":\"windows\",\"Arch\":\"amd64\"}");
+                return 0;
+            case "compose\nls\n--all\n--format\njson":
+                Console.WriteLine("[]");
+                return 0;
+            case "ps\n-a\n--no-trunc\n--format\n{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}":
+            case "ps\n--all\n--format\n{{.Label \"com.docker.compose.project\"}}\t{{.Label \"com.docker.compose.project.config_files\"}}":
+            case "image\nls\n--no-trunc\n--format\n{{.ID}}\t{{.Repository}}\t{{.Tag}}\t{{.Size}}\t{{.CreatedSince}}":
+            case "network\nls\n--no-trunc\n--format\n{{.ID}}\t{{.Name}}\t{{.Driver}}\t{{.Scope}}":
+            case "volume\nls\n--format\n{{.Name}}\t{{.Driver}}\t{{.Mountpoint}}":
+                return 0;
+            default: return 64;
+        }
+    }
+}
+'@)
+    try {
+        & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /noconfig /target:exe "/out:$exe" $source | Out-Null
+        if ($LASTEXITCODE -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Inventory fixture build failed.' }
+    } finally { [IO.File]::Delete($source) }
+    return $dir
+}
+
 function Start-ComposePipeFixture {
-    if (!$ExerciseComposePipeOnly -or !$ConfirmMachineChanges -or (Get-Command docker.exe -ErrorAction SilentlyContinue) -or
+    if (!$simulateCompose -or !$ConfirmMachineChanges -or (Get-Command docker.exe -ErrorAction SilentlyContinue) -or
         (Get-Service '*docker*' -ErrorAction SilentlyContinue) -or
         ([IO.Directory]::GetFiles('\\.\pipe\') -like '*\docker_engine')) { throw 'Docker already present.' }
     $serviceSid = ([Security.Principal.NTAccount]::new('NT SERVICE','RelaxKonOSServer')).Translate([Security.Principal.SecurityIdentifier])
@@ -1502,6 +1541,17 @@ function Test-ComposeUninstall {
     $root = Join-Path $data 'docker-compose'
     if (([IO.File]::ReadAllText($config) | ConvertFrom-Json).DockerCompose.DataDirectory -ne $root -or
         (Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unverified Compose root.' }
+    if ($clientCompose) {
+        if ((Get-Item -LiteralPath $config).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked settings.' }
+        $originalSettings = [IO.File]::ReadAllBytes($config)
+        $settings = [IO.File]::ReadAllText($config) | ConvertFrom-Json -AsHashtable -DateKind String
+        $base = Join-Path $data 'projects-private'
+        New-Item -ItemType Directory -Path $base | Out-Null
+        Set-Acl -LiteralPath $base -AclObject (Get-Acl -LiteralPath $root)
+        $root = Join-Path $base 'compose'
+        New-Item -ItemType Directory -Path $root | Out-Null
+        $settings.DockerCompose.DataDirectory = $root
+    }
     $ledger = Join-Path $root 'stack-operations.json'
     if (!(Test-Path -LiteralPath $ledger)) { [IO.File]::WriteAllText($ledger,'{"entries":[],"audit":[]}') }
     $before = (Get-FileHash -LiteralPath $ledger).Hash
@@ -1516,38 +1566,56 @@ function Test-ComposeUninstall {
         [IO.File]::WriteAllText("$folder\compose.receipt",(Digest ((Digest ($name + [char]10 + $source)) + (Digest $resolved))))
     }
     $saved = @(Get-ChildItem "$root\untouched" -File | Get-FileHash | ForEach-Object Hash)
-    $fixture = $null
+    $fixture = $child = $cliDir = $null
     try {
-        if ($ExerciseComposePipeOnly) {
+        if ($simulateCompose) {
             $fixture = Start-ComposePipeFixture
             $service = 'HKLM:\SYSTEM\CurrentControlSet\Services\RelaxKonOSServer'
             if ((Get-Item $service).GetValueNames() -contains 'Environment') { throw 'Unexpected service environment.' }
+            $variables = @('DOCKER_HOST=npipe:////./pipe/docker_engine')
+            if ($clientCompose) {
+                $cliDir = New-ComposeInventoryFixture
+                $variables += "Path=$cliDir;" + [Environment]::GetEnvironmentVariable('Path','Machine')
+            }
             Stop-Service RelaxKonOSServer
-            New-ItemProperty -Path $service -Name Environment -PropertyType MultiString -Value @('DOCKER_HOST=npipe:////./pipe/docker_engine') | Out-Null
+            New-ItemProperty -Path $service -Name Environment -PropertyType MultiString -Value $variables | Out-Null
             try {
+                if ($clientCompose) { [IO.File]::WriteAllText($config, ($settings | ConvertTo-Json -Compress -Depth 100)) }
                 Start-Service RelaxKonOSServer
                 for ($i=0; $i -lt 60; $i++) {
                     try { Assert-Health; break } catch { Start-Sleep -Milliseconds 500 }
                 }
                 Assert-Health
-            } finally { Remove-ItemProperty -Path $service -Name Environment }
+            } finally {
+                Remove-ItemProperty -Path $service -Name Environment
+                if ($clientCompose) { [IO.File]::WriteAllBytes($config,$originalSettings) }
+            }
+            if ($clientCompose) { Write-Output 'PASS WindowsSystem nested Compose directory configured with temporary read-only CLI fixture' }
             Write-Output 'PASS WindowsSystem disposable read-only pipe fixture active, no real Docker engine'
         }
-        $body = @{identifier=$accountName; password=$secret; deviceName='P5 Compose'; clientPlatform='windows'; clientVersion='1.0.0'}
-        $login = Invoke-BookmarkTest 'auth/login' ($body | ConvertTo-Json -Compress) | ConvertFrom-Json
-        $headers.Authorization = 'Bearer ' + $login.tokens.accessToken
-        function New-ComposeGrant {
-            $review = Invoke-BookmarkTest 'docker/compose/sources/retired/uninstall/review' '' | ConvertFrom-Json -DateKind String
-            $confirmation = @{review=$review; confirmed=$true} | ConvertTo-Json -Depth 5 -Compress
-            $grant = Invoke-BookmarkTest 'docker/compose/sources/retired/uninstall/authorize' $confirmation | ConvertFrom-Json
-            if ($grant.planId -cne $review.planId -or $grant.projectName -cne 'retired' -or
-                $grant.authorizationId -cnotmatch '\Acps-[a-f0-9]{32}-[a-f0-9]{64}\z') { throw 'Wrong Compose grant.' }
-            return $grant.authorizationId
+        if ($ExerciseComposeDesktopOnly) {
+            $handoff = Start-DesktopHandoff 'compose' ''
+            $child = $handoff.Child
+            $revoked = $handoff.Revoked
+            $code = $handoff.Code
+            Write-Output 'PASS WindowsSystem desktop login, inventory, first grant closed and distinct replacement revealed'
+        } else {
+            $body = @{identifier=$accountName; password=$secret; deviceName='P5 Compose'; clientPlatform='windows'; clientVersion='1.0.0'}
+            $login = Invoke-BookmarkTest 'auth/login' ($body | ConvertTo-Json -Compress) | ConvertFrom-Json
+            $headers.Authorization = 'Bearer ' + $login.tokens.accessToken
+            function New-ComposeGrant {
+                $review = Invoke-BookmarkTest 'docker/compose/sources/retired/uninstall/review' '' | ConvertFrom-Json -DateKind String
+                $confirmation = @{review=$review; confirmed=$true} | ConvertTo-Json -Depth 5 -Compress
+                $grant = Invoke-BookmarkTest 'docker/compose/sources/retired/uninstall/authorize' $confirmation | ConvertFrom-Json
+                if ($grant.planId -cne $review.planId -or $grant.projectName -cne 'retired' -or
+                    $grant.authorizationId -cnotmatch '\Acps-[a-f0-9]{32}-[a-f0-9]{64}\z') { throw 'Wrong Compose grant.' }
+                return $grant.authorizationId
+            }
+            $revoked = New-ComposeGrant
+            Invoke-BookmarkTest 'docker/compose/sources/uninstall/revoke' (@{authorizationId=$revoked} | ConvertTo-Json -Compress) 204
+            $code = New-ComposeGrant
         }
-        $revoked = New-ComposeGrant
-        Invoke-BookmarkTest 'docker/compose/sources/uninstall/revoke' (@{authorizationId=$revoked} | ConvertTo-Json -Compress) 204
         Assert-Blocked @{ComposeAuthorization=$revoked} 'Business approval or purge blocked.'
-        $code = New-ComposeGrant
         Assert-Blocked @{ComposeAuthorization=$code; RemoveData=$true; ConfirmRemoveData=$true} 'Invalid Compose source approval or uninstall mode.'
         Assert-Blocked @{ComposeAuthorization=$code; ResumePlan=('uplan-' + ('a'*32))} 'Invalid Compose source approval or uninstall mode.'
         if ($fixture) {
@@ -1558,6 +1626,11 @@ function Test-ComposeUninstall {
             Write-Output 'PASS WindowsSystem simulated project volume blocked uninstall before service stop'
         }
         Write-Output 'PASS WindowsSystem authenticated Compose review, revoke, purge and resume refusal with unchanged service PIDs'
+        if ($cliDir) {
+            [IO.File]::Delete("$cliDir\docker.exe")
+            [IO.Directory]::Delete($cliDir,$false)
+            $cliDir = $null
+        }
         $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -ComposeAuthorization $code |
             Where-Object { "$_" -clike 'uninstall-execution *' })
         Assert-Removed
@@ -1570,11 +1643,27 @@ function Test-ComposeUninstall {
             throw 'Unexpected Compose removal scope.'
         }
         Write-Output "PASS WindowsSystem stage 6 removed one Compose source, sibling and ledger intact $($result.planId)"
+        if ($child) {
+            $child.StandardInput.WriteLine('REMOVED')
+            if (!$child.WaitForExit(30000) -or $child.ExitCode -ne 0 -or $child.StandardOutput.ReadLine() -cne 'CLOSED') {
+                throw 'Desktop did not clear the grant after shutdown.'
+            }
+            Write-Output 'PASS desktop cleared both displayed codes and reported uncertain revocation after server shutdown'
+        }
         if ($fixture) {
             if ($fixture.Job.State -ne 'Running' -or $fixture.State.Connections -lt 7) { throw 'Missing pipe observation.' }
             Write-Output "PASS read-only fixture observed $($fixture.State.Connections) connections and $($fixture.State.Requests) GETs"
         }
     } finally {
+        if ($child) {
+            $child.StandardInput.Close()
+            if (!$child.WaitForExit(5000)) { $child.Kill() }
+            $child.Dispose()
+        }
+        if ($cliDir) {
+            [IO.File]::Delete("$cliDir\docker.exe")
+            [IO.Directory]::Delete($cliDir,$false)
+        }
         if ($fixture) {
             $fixture.State.Stop = $true
             $fixture.Pipe.Dispose()
@@ -1584,6 +1673,10 @@ function Test-ComposeUninstall {
     Install-Candidate
     if ((Read-Identity)[0] -cne $original[0]) { throw 'Installation identity changed.' }
     Assert-Blocked @{ComposeAuthorization=$code} 'Business approval or purge blocked.'
+    if ($clientCompose) {
+        Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} 'purge-blocked retained=docker.custom-compose.sources. Data was preserved.'
+        Write-Output 'PASS custom Compose sibling blocked data purge after reinstall with default configuration'
+    }
     $savedFolder = Join-Path $PSScriptRoot 'compose-sibling'
     if (Test-Path $savedFolder) { throw 'Unexpected sibling.' }
     [IO.Directory]::Move("$root\untouched",$savedFolder)
@@ -1630,6 +1723,18 @@ if ($exerciseRecords) {
             $discard = $child.StandardError.ReadToEndAsync()
             $child.StandardInput.WriteLine($accountName)
             $child.StandardInput.WriteLine($secret)
+            if ($scenario -ceq 'compose') {
+                foreach ($stage in 'LOGIN','INVENTORY','REVOKED','AUTHORIZATIONS') {
+                    $line = $child.StandardOutput.ReadLineAsync()
+                    if (!$line.Wait(60000)) { throw "Compose desktop timed out at $stage." }
+                    if ($stage -eq 'AUTHORIZATIONS') {
+                        if ($line.Result -cnotmatch '\A(cps-[a-f0-9]{32}-[a-f0-9]{64}) (cps-[a-f0-9]{32}-[a-f0-9]{64})\z' -or
+                            $Matches[1] -ceq $Matches[2]) { throw 'Invalid private Compose response.' }
+                        return @{Child=$child; Revoked=$Matches[1]; Code=$Matches[2]}
+                    }
+                    if ($line.Result -cne $stage) { throw "Compose desktop failed at $stage." }
+                }
+            }
             $child.StandardInput.WriteLine($previous)
             $pipe = $child.StandardOutput.ReadLineAsync()
             if (!$pipe.Wait(60000)) { throw 'Desktop handoff timeout.' }

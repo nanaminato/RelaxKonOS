@@ -18,14 +18,17 @@ internal static class ComposeUninstallLiveChecks
     internal static async Task<int> RunAsync(string address, ISystemLanguage language, CancellationToken ct)
     {
         if (!Console.IsOutputRedirected || !Console.IsInputRedirected) return 64;
-        var project = await Console.In.ReadLineAsync(ct);
+        var fixture = await Console.In.ReadLineAsync(ct);
         var secret = await Console.In.ReadLineAsync(ct);
-        if (project == null || !Regex.IsMatch(project, "^rkhttp[a-f0-9]{32}$") ||
-            secret == null || !Regex.IsMatch(secret, "^[A-Za-z0-9_-]{43}$")) return 64;
+        if (fixture == null || secret == null) return 64;
+        var windows = Regex.IsMatch(fixture, @"\Arkbook[a-f0-9]{12}\z");
+        if (windows ? !Regex.IsMatch(secret, @"\AAa1![A-Za-z0-9+/]{40}\z") :
+            !Regex.IsMatch(fixture, @"\Arkhttp[a-f0-9]{32}\z") || !Regex.IsMatch(secret, @"\A[A-Za-z0-9_-]{43}\z")) return 64;
+        var project = windows ? "retired" : fixture;
         using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
         var session = new AuthSession(new RelaxKonOsClient(http), null!, null!);
         await session.LoginAsync(ServerConnectionIdentityRules.Direct(address),
-            new("rktest", secret, ClientPlatformKind.Windows, "compose-desktop", "1.0"), false, false, ct);
+            new(windows ? fixture : "rktest", secret, ClientPlatformKind.Windows, "compose-desktop", "1.0"), false, false, ct);
         var memory = new UsageMemoryStore(Path.Combine(Path.GetTempPath(), $"docker-{Guid.NewGuid():N}.json"));
         var scope = memory.Capture(session);
         var connection = new ExternalServerConnection(scope);
