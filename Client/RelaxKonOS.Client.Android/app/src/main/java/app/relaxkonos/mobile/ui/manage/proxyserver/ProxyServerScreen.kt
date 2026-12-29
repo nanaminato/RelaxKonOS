@@ -205,6 +205,9 @@ fun ProxyServerScreen(onBack: () -> Unit, modifier: Modifier = Modifier, onOpenC
                         TextButton(enabled = state.ready, onClick = { owner?.let(model::reviewRetirement) }) {
                             Text(stringResource(R.string.proxy_server_retire))
                         }
+                        TextButton(enabled = state.ready, onClick = {
+                            owner?.let { model.reviewUninstall(it, InboundLedgerTarget(facts.configuration.revision)) }
+                        }) { Text(stringResource(R.string.proxy_server_uninstall_retirement)) }
                     }
                     TextButton(enabled = state.ready, onClick = { baseUrlDraft = facts.configuration }) { Text(stringResource(R.string.proxy_server_subscription_base)) }
                 }

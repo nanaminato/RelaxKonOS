@@ -174,6 +174,8 @@
     <string name="proxy_server_uninstall_hide">隐藏授权码</string>
     <string name="proxy_server_uninstall_issue">签发授权码</string>
     <string name="proxy_server_retire">移除空入站账本</string>
+    <string name="proxy_server_uninstall_retirement">授权卸载时移除空账本</string>
+    <string name="proxy_server_uninstall_retirement_confirm">授权系统版在保留平台数据卸载时移除修订 %1$d 的空账本？保留 %2$d 份加密回执。授权后账本仍在，卸载时才会移除。</string>
     <string name="proxy_server_retire_confirm">移除修订 %1$d 的空账本、授权头和到期索引吗？配置修订将加一，保留 %2$d 条加密回执，防止重复执行。</string>
     <string name="proxy_server_retire_unavailable">请刷新并检查是否有可移除的空账本。</string>
     <string name="proxy_server_retire_uncertain">未能核实处置回执，请先刷新。</string>

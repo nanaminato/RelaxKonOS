@@ -15,6 +15,8 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.core.net.InboundDraftTarget
+import app.relaxkonos.mobile.core.net.InboundLedgerTarget
+import app.relaxkonos.mobile.core.net.InboundRecordTarget
 import app.relaxkonos.mobile.core.net.ProxyServerPrincipal
 import app.relaxkonos.mobile.core.net.ProxyServerSubscription
 import app.relaxkonos.mobile.core.net.ProxyServerCredential
@@ -46,6 +48,7 @@ internal fun InboundUninstallDialogs(model: ProxyServerViewModel, owner: app.rel
         AlertDialog(
             onDismissRequest = model::dismissUninstall,
             title = { Text(stringResource(when (target) {
+                is InboundLedgerTarget -> R.string.proxy_server_uninstall_retirement
                 is InboundDraftTarget -> R.string.proxy_server_uninstall_draft
                 is ProxyServerSubscription -> R.string.proxy_server_uninstall_subscription
                 is ProxyServerPrincipal -> R.string.proxy_server_uninstall_principal
@@ -54,11 +57,13 @@ internal fun InboundUninstallDialogs(model: ProxyServerViewModel, owner: app.rel
             properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    if (target !is InboundDraftTarget) {
+                    if (target is InboundRecordTarget && target !is InboundDraftTarget) {
                         Text(target.label)
                         Text(target.id, fontFamily = FontFamily.Monospace)
                     }
                     Text(when (target) {
+                        is InboundLedgerTarget -> stringResource(R.string.proxy_server_uninstall_retirement_confirm,
+                            target.revision, requireNotNull(review.retainedReceipts))
                         is InboundDraftTarget -> stringResource(R.string.proxy_server_uninstall_draft_confirm,
                             target.label, target.id, target.revision, target.draft.certificateId ?: "—")
                         is ProxyServerSubscription -> stringResource(R.string.proxy_server_uninstall_subscription_confirm, target.credentialId)
@@ -77,15 +82,16 @@ internal fun InboundUninstallDialogs(model: ProxyServerViewModel, owner: app.rel
         )
     }
     model.uninstallGrant?.let { grant ->
+        val record = grant.review.target as? InboundRecordTarget
         var reveal by remember(grant) { mutableStateOf(false) }
         val expires = grant.expiry.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm:ss"))
         AlertDialog(
             properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
             onDismissRequest = model::dismissUninstall,
-            title = { Text(grant.review.target.label) },
+            title = { Text(record?.label ?: stringResource(R.string.proxy_server_uninstall_retirement)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text(grant.review.target.id, fontFamily = FontFamily.Monospace)
+                    if (record != null) Text(record.id, fontFamily = FontFamily.Monospace)
                     Text(grant.review.plan)
                     Text(stringResource(R.string.proxy_server_uninstall_instructions, expires))
                     Text("Linux    --inbound-authorization\nWindows    -InboundAuthorization", fontFamily = FontFamily.Monospace)

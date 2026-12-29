@@ -69,6 +69,22 @@ class ProxyServerRepositoryTest {
         val json = JSONObject().put("planId", plan).put("configurationRevision", 7).put("retainedReceiptCount", 3)
             .put("expiresUnixSeconds", java.time.Instant.now().plusSeconds(90).epochSecond)
             .put("proof", "A".repeat(64)).put("generation", "B".repeat(64))
+        val handoff = InboundUninstallWire.review(json.toString(), InboundLedgerTarget(7))
+        assertEquals(3, handoff.retainedReceipts)
+        assertFalse(handoff.toString().contains(plan))
+        assertTrue(runCatching { InboundUninstallWire.review(json.toString(), InboundLedgerTarget(8)) }.isFailure)
+        val token = "inr-" + "a".repeat(32) + "-" + "b".repeat(64)
+        val output = JSONObject().put("planId", plan).put("authorizationId", token)
+            .put("expiresAt", handoff.expiry.minusSeconds(5).toString())
+        val grant = InboundUninstallWire.grant(output.toString(), handoff)
+        assertEquals(token, grant.id)
+        assertFalse(grant.toString().contains(token))
+        for ((field, value) in listOf("authorizationId" to token.replace('a', 'c'),
+            "authorizationId" to token.replace("inr-", "ind-"), "planId" to "wrong",
+            "expiresAt" to handoff.expiry.plusSeconds(1).toString(), "extra" to true)) {
+            val changed = JSONObject(output.toString()).put(field, value)
+            assertTrue(runCatching { InboundUninstallWire.grant(changed.toString(), handoff) }.isFailure)
+        }
         val review = InboundRetirementWire.review(json.toString(), 7)
         assertFalse(review.toString().contains(plan))
         assertTrue(runCatching { InboundRetirementWire.review(json.toString(), 8) }.isFailure)

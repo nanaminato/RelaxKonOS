@@ -221,7 +221,9 @@ internal class ProxyServerViewModel(private val session: AuthSession, private va
     }
 
     fun reviewUninstall(expectedOwner: SessionState.Active, target: InboundRemovalTarget) {
+        val snapshot = state.facts
         fun selected() = isUninstallOwner(expectedOwner) && expectedOwner.privilegedOperations && when (target) {
+            is InboundLedgerTarget -> showRetirement && state.facts === snapshot && snapshot?.configuration?.revision == target.revision
             is ProxyServerCredential -> state.facts?.credentials?.singleOrNull { it.id == target.id } == target
             is InboundDraftTarget -> state.facts?.let { facts ->
                 facts.configuration.revision == target.revision &&

@@ -139,6 +139,30 @@ class ProxyServerViewModelTest {
         assertNull(model.retirementReview)
     }
 
+    @Test fun ledgerUninstallRejectsRevisionDriftAndRevokesOnDismissal() = runTest {
+        gateway.onProxyServerSnapshot = { ApiResult.Success(snapshot.copy(
+            principals = emptyList(), credentials = emptyList(), publishedRevision = null)) }
+        start()
+        val owner = session.state.value as SessionState.Active
+        val target = InboundLedgerTarget(1)
+        val expiry = java.time.Instant.now().plusSeconds(90)
+        val review = InboundUninstallReview(target, "uplan-" + "a".repeat(32), expiry, "{}", retainedReceipts = 2)
+        val issued = InboundUninstallGrant(review, "inr-synthetic", expiry)
+        var revoked = 0
+        gateway.onReviewInbound = { assertSame(target, it); ApiResult.Success(review) }
+        gateway.onAuthorizeInbound = { assertSame(review, it); ApiResult.Success(issued) }
+        gateway.onRevokeInbound = { assertSame(issued, it); revoked++; ApiResult.Success(Unit) }
+        model.reviewUninstall(owner, InboundLedgerTarget(2)); runCurrent()
+        assertNull(model.uninstallReview)
+        model.reviewUninstall(owner, target); runCurrent()
+        assertSame(review, model.uninstallReview)
+        model.confirmUninstall(review); runCurrent()
+        assertSame(issued, model.uninstallGrant)
+        model.clearSensitiveOutputs(); runCurrent()
+        assertNull(model.uninstallGrant)
+        assertEquals(1, revoked)
+    }
+
     @Test fun draftConsentRemainsBoundToSelectionAndDismissalRevokes() = runTest {
         val inbound = ProxyServerInbound(b, "Draft", ProxyServerProtocol.Trojan, "127.0.0.1", 24443, "example.com",
             443, "example.com", a, "", 443, "/proxy", false)

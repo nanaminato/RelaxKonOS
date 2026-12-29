@@ -4,6 +4,29 @@ import java.time.Instant
 import org.json.JSONObject
 
 sealed interface InboundRemovalTarget {
+    val eligible get() = when (this) {
+        is InboundLedgerTarget -> revision in 0 until Long.MAX_VALUE
+        is InboundDraftTarget -> !draft.enabled && revision >= 0 && revision < Long.MAX_VALUE
+        is ProxyServerSubscription -> revoked && validRevision
+        is ProxyServerPrincipal -> credentialCount == 0 && validRevision
+        is ProxyServerCredential -> !enabled && !applied && subscriptionsToRevoke == 0 && validRevision
+    }
+    val collection get() = when (this) {
+        is InboundLedgerTarget -> ProxyServerRoutes.RETIREMENT
+        is InboundDraftTarget -> ProxyServerRoutes.DRAFTS
+        is ProxyServerSubscription -> ProxyServerRoutes.SUBSCRIPTIONS
+        is ProxyServerPrincipal -> ProxyServerRoutes.PRINCIPALS
+        is ProxyServerCredential -> ProxyServerRoutes.CREDENTIALS
+    }
+    val itemRoute get() = when (this) {
+        is InboundLedgerTarget -> collection
+        is InboundRecordTarget -> "$collection/" + InstallationRoutes.canonicalId(id)
+    }
+}
+
+data class InboundLedgerTarget(val revision: Long) : InboundRemovalTarget
+
+sealed interface InboundRecordTarget : InboundRemovalTarget {
     val id: String
 
     val label get() = when (this) {
@@ -12,33 +35,20 @@ sealed interface InboundRemovalTarget {
         is ProxyServerPrincipal -> displayName
         is ProxyServerCredential -> name
     }
-    val eligible get() = when (this) {
-        is InboundDraftTarget -> !draft.enabled && revision >= 0 && revision < Long.MAX_VALUE
-        is ProxyServerSubscription -> revoked && validRevision
-        is ProxyServerPrincipal -> credentialCount == 0 && validRevision
-        is ProxyServerCredential -> !enabled && !applied && subscriptionsToRevoke == 0 && validRevision
-    }
-    val collection get() = when (this) {
-        is InboundDraftTarget -> ProxyServerRoutes.DRAFTS
-        is ProxyServerSubscription -> ProxyServerRoutes.SUBSCRIPTIONS
-        is ProxyServerPrincipal -> ProxyServerRoutes.PRINCIPALS
-        is ProxyServerCredential -> ProxyServerRoutes.CREDENTIALS
-    }
-    val itemRoute get() = "$collection/" + InstallationRoutes.canonicalId(id)
 }
 
-sealed interface ReviewedInboundRecord : InboundRemovalTarget {
+sealed interface ReviewedInboundRecord : InboundRecordTarget {
     val removalRevision: String
     val validRevision get() = removalRevision.matches(Regex("[A-F0-9]{64}"))
 }
 
-data class InboundDraftTarget(val draft: ProxyServerInbound, val revision: Long) : InboundRemovalTarget {
+data class InboundDraftTarget(val draft: ProxyServerInbound, val revision: Long) : InboundRecordTarget {
     override val id get() = draft.id
 }
 
 class InboundUninstallReview internal constructor(
     val target: InboundRemovalTarget, val plan: String, val expiry: Instant, private val payload: String,
-    val removesKey: Boolean = false,
+    val removesKey: Boolean = false, val retainedReceipts: Int? = null,
 ) {
     val localDeadline = minOf(expiry, Instant.now().plusSeconds(300))
     internal fun request() = JsonBody().raw("review", payload).bool("confirmed", true)
@@ -50,7 +60,15 @@ class InboundUninstallGrant internal constructor(val review: InboundUninstallRev
 }
 
 internal object InboundUninstallWire {
-    fun review(body: String, target: InboundRemovalTarget): InboundUninstallReview {
+    fun review(body: String, target: InboundRemovalTarget): InboundUninstallReview = when (target) {
+        is InboundLedgerTarget -> {
+            val review = InboundRetirementWire.review(body, target.revision)
+            InboundUninstallReview(target, review.plan, review.expiry, JSONObject(body).toString(), retainedReceipts = review.count)
+        }
+        is InboundRecordTarget -> recordReview(body, target)
+    }
+
+    private fun recordReview(body: String, target: InboundRecordTarget): InboundUninstallReview {
         val json = JSONObject(body)
         val plan = json.get("planId") as String
         val expiry = Instant.ofEpochSecond((json.get("expiresUnixSeconds") as Number).toString().toLong())
@@ -82,8 +100,16 @@ internal object InboundUninstallWire {
         val json = JSONObject(body)
         val id = json.get("authorizationId") as String
         val expiry = Instant.parse(json.get("expiresAt") as String)
-        val record = InstallationRoutes.canonicalId(review.target.id)
-        val (field, kind) = when (review.target) {
+        val target = review.target
+        if (target is InboundLedgerTarget) {
+            val key = review.plan.removePrefix("uplan-")
+            require(json.length() == 3 && json.get("planId") == review.plan && key.matches(Regex("[0-9a-f]{32}")) &&
+                id.matches(Regex("inr-$key-[a-f0-9]{64}")) && expiry <= review.expiry && expiry > Instant.now())
+            return InboundUninstallGrant(review, id, minOf(expiry, review.localDeadline))
+        }
+        require(target is InboundRecordTarget)
+        val record = InstallationRoutes.canonicalId(target.id)
+        val (field, kind) = when (target) {
             is InboundDraftTarget -> "draftId" to "ind"
             is ProxyServerCredential -> "credentialId" to "inc"
             is ProxyServerSubscription -> "subscriptionId" to "ins"
@@ -113,7 +139,7 @@ internal object InboundRetirementWire {
         val count = (value.get("retainedReceiptCount") as Number).toString().toInt()
         val expiry = Instant.ofEpochSecond((value.get("expiresUnixSeconds") as Number).toString().toLong())
         val now = Instant.now()
-        require(value.length() == 6 && planId.matches(plan) && count in 0..10000 &&
+        require(value.length() == 6 && planId.matches(plan) && plan != "uplan-" + "0".repeat(32) && count in 0..10000 &&
             revision in 0 until Long.MAX_VALUE && (value.get("configurationRevision") as Number).toString().toLong() == revision &&
             digest.matches(value.get("generation") as String) && digest.matches(value.get("proof") as String) &&
             expiry > now && expiry <= now.plusSeconds(305))
