@@ -1,0 +1,13 @@
+PASS desktop client 601 files verified
+PASS WindowsSystem stateless507 bundle, acceptance script and 1434 manifest files verified
+PASS WindowsSystem nested Compose directory configured with temporary read-only CLI fixture
+PASS WindowsSystem disposable read-only pipe fixture active, no real Docker engine
+PASS WindowsSystem desktop login, inventory, first grant closed and distinct replacement revealed
+PASS WindowsSystem simulated project volume blocked uninstall before service stop
+PASS WindowsSystem authenticated Compose review, revoke, purge and resume refusal with unchanged service PIDs
+PASS WindowsSystem stage 6 removed one Compose source, sibling and ledger intact uplan-69d9094e25044626aa551a951f552c39
+PASS desktop cleared both displayed codes and reported uncertain revocation after server shutdown
+PASS read-only fixture observed 12 connections and 92 GETs
+PASS custom Compose sibling blocked data purge after reinstall with default configuration
+PASS WindowsSystem same-identity reinstall refused replay, fresh purge preserved independent sibling
+PASS removed temporary Windows account and profile

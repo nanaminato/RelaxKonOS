@@ -1,0 +1,11 @@
+PASS WindowsSystem nested Compose directory configured with temporary read-only CLI fixture
+PASS WindowsSystem disposable read-only pipe fixture active, no real Docker engine
+PASS WindowsSystem fresh Compose fixture ready
+PASS WindowsSystem Android queried image inventory through the read-only pipe
+PASS WindowsSystem simulated project volume blocked uninstall before service stop
+PASS WindowsSystem authenticated Compose review, revoke, purge and resume refusal with unchanged service PIDs
+PASS WindowsSystem stage 6 removed one Compose source, sibling and ledger intact uplan-08dc2bdd7d37498b8bf30b950e834bdb
+PASS Android controller closed handoff after shutdown, 1 instrumentation test
+PASS WindowsSystem custom Compose sibling blocked data purge after reinstall with default configuration
+PASS WindowsSystem same-identity reinstall refused replay, fresh purge preserved independent sibling
+PASS temporary ADB and SSH forwarding closed

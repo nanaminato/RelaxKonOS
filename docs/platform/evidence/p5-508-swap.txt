@@ -1,0 +1,1 @@
+PASS desktop round complete, disposable install, accounts, temporary pipe and desktop acceptance script removed

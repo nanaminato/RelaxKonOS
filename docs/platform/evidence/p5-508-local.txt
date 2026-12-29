@@ -1,0 +1,7 @@
+PASS WindowsStatelessAcceptance.ps1 parser
+PASS Android Windows and Linux driver syntax
+PASS Android driver lists Compose, backup, proxy and both tunnel scenarios
+PASS Compose Desktop requires isolated VM acknowledgement
+PASS Compose Android requires isolated VM acknowledgement
+PASS Compose Pipe requires isolated VM acknowledgement
+PASS Compose Uninstall requires isolated VM acknowledgement

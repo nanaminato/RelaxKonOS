@@ -1,0 +1,2 @@
+PASS desktop client 601 files verified plus two preview logs
+PASS WindowsSystem stateless507 bundle, acceptance script and 1434 manifest files verified

@@ -1,0 +1,3 @@
+PASS desktop client 601 files verified plus two preview logs
+PASS Server inventory verified
+PASS staging removed, services, system installation, mock pipe and accounts absent
