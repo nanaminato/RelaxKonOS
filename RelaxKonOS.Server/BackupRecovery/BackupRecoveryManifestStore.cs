@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Hosting;
+using RelaxKonOS.Server.Files;
 using RelaxKonOS.Protocol.BackupRecovery;
 
 namespace RelaxKonOS.Server.BackupRecovery;
@@ -16,21 +17,30 @@ internal sealed class BackupRecoveryManifestStore
 {
     private readonly object _gate = new();
     private readonly string _path;
-    private Ledger _ledger = new([]);
+    private Ledger _ledger = new([], []);
+    private string? _stamp;
     private bool _unavailable;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
+        AllowDuplicateProperties = false,
+        PropertyNameCaseInsensitive = false,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
     };
 
     public BackupRecoveryManifestStore(IHostEnvironment environment, BackupRecoveryOptions options)
     {
-        _path = Path.Combine(environment.ContentRootPath, options.RootDirectory, "manifests.json");
+        _path = Path.Combine(options.StorageDirectory(environment.ContentRootPath), "manifests.json");
         try
         {
-            if (!File.Exists(_path)) return;
-            _ledger = JsonSerializer.Deserialize<Ledger>(File.ReadAllText(_path), Json) ?? throw new JsonException();
-            if (_ledger.Entries is null || _ledger.Entries.Select(x => x.Manifest.BackupId).Distinct().Count() != _ledger.Entries.Length
+            var loaded = PinnedJsonLedger.Read<Ledger>(_path, Json, out _stamp);
+            if (loaded is null) return;
+            _ledger = loaded;
+            if (_ledger.Entries is null || _ledger.Retirements is null
+                || _ledger.Retirements.Any(x => x.BackupId == Guid.Empty || !ValidReference(x.PathStamp) || !ValidReference(x.CiphertextSha256))
+                || _ledger.Retirements.Select(x => x.BackupId).Distinct().Count() != _ledger.Retirements.Length
+                || _ledger.Entries.Where(x => x.Manifest.State != BackupRecoveryOperationState.Failed)
+                    .Select(x => x.Manifest.BackupId).Intersect(_ledger.Retirements.Select(x => x.BackupId)).Any()
+                || _ledger.Entries.Select(x => x.Manifest.BackupId).Distinct().Count() != _ledger.Entries.Length
                 || _ledger.Entries.Select(x => x.Manifest.OperationId).Distinct().Count() != _ledger.Entries.Length
                 || _ledger.Entries.Any(entry => !Valid(entry))) throw new JsonException();
         }
@@ -66,13 +76,13 @@ internal sealed class BackupRecoveryManifestStore
             var manifest = new BackupManifestDto(Guid.NewGuid(), Guid.NewGuid(), applicationId, revisionId,
                 BackupRecoveryOperationState.Queued, keyId, "AES-256-GCM", [], now);
             var entry = new BackupManifestEntry(manifest, idempotencyReference, []);
-            Commit(new Ledger([.. _ledger.Entries, entry]));
+            Commit(_ledger with { Entries = [.. _ledger.Entries, entry] });
             created = true;
             return entry;
         }
     }
 
-    public BackupManifestEntry Update(Guid backupId, Func<BackupManifestEntry, BackupManifestEntry> update)
+    private BackupManifestEntry Update(Guid backupId, Func<BackupManifestEntry, BackupManifestEntry> update, EncryptedBackupObject? failedWrite = null)
     {
         lock (_gate)
         {
@@ -83,7 +93,12 @@ internal sealed class BackupRecoveryManifestStore
             if (after.Manifest.BackupId != before.Manifest.BackupId || after.Manifest.OperationId != before.Manifest.OperationId || after.IdempotencyReference != before.IdempotencyReference
                 || after.Manifest.ApplicationId != before.Manifest.ApplicationId || !Valid(after))
                 throw new BackupRecoveryException(BackupRecoveryProblemCodes.BackupCorrupt);
-            Commit(new Ledger([.. _ledger.Entries.Select(x => x.Manifest.BackupId == backupId ? after : x)]));
+            Commit(_ledger with
+            {
+                Entries = [.. _ledger.Entries.Select(x => x.Manifest.BackupId == backupId ? after : x)],
+                Retirements = failedWrite is null ? _ledger.Retirements :
+                    [.. _ledger.Retirements, new BackupRetirement(backupId, failedWrite.PathStamp, failedWrite.CiphertextSha256)],
+            });
             return after;
         }
     }
@@ -106,12 +121,12 @@ internal sealed class BackupRecoveryManifestStore
             };
         });
 
-    public BackupManifestEntry MarkFailed(Guid backupId, string problemCode) => Update(backupId, entry =>
+    public BackupManifestEntry MarkFailed(Guid backupId, string problemCode, EncryptedBackupObject? failedWrite) => Update(backupId, entry =>
     {
         if (entry.Manifest.State is BackupRecoveryOperationState.Verified or BackupRecoveryOperationState.Failed)
             throw new BackupRecoveryException(BackupRecoveryProblemCodes.BackupCorrupt);
         return entry with { Manifest = entry.Manifest with { State = BackupRecoveryOperationState.Failed, ProblemCode = problemCode } };
-    });
+    }, failedWrite);
 
     public void MarkInterruptedAtStartup()
     {
@@ -121,15 +136,11 @@ internal sealed class BackupRecoveryManifestStore
             var changed = _ledger.Entries.Select(entry => entry.Manifest.State is BackupRecoveryOperationState.Queued or BackupRecoveryOperationState.Running
                 ? entry with { Manifest = entry.Manifest with { State = BackupRecoveryOperationState.Interrupted, ProblemCode = BackupRecoveryProblemCodes.BackupInterrupted } }
                 : entry).ToArray();
-            if (!changed.SequenceEqual(_ledger.Entries)) Commit(new Ledger(changed));
+            if (!changed.SequenceEqual(_ledger.Entries)) Commit(_ledger with { Entries = changed });
         }
     }
 
-    /// <summary>
-    /// Drops only the oldest verified manifests for each application. The caller deletes their
-    /// now-unreferenced encrypted directories afterwards; if that deletion is interrupted, the
-    /// object-store startup reconciliation removes the orphan without reviving the manifest.
-    /// </summary>
+    // Publish the exact cleanup scope in the same transaction that retires the manifest.
     public Guid[] ApplyVerifiedRetention(int maximumPerApplication)
     {
         if (maximumPerApplication < 1) maximumPerApplication = 1;
@@ -141,38 +152,56 @@ internal sealed class BackupRecoveryManifestStore
                 .GroupBy(entry => entry.Manifest.ApplicationId)
                 .SelectMany(group => group.OrderByDescending(entry => entry.Manifest.VerifiedAt)
                     .ThenByDescending(entry => entry.Manifest.CreatedAt).Skip(maximumPerApplication))
-                .Select(entry => entry.Manifest.BackupId)
-                .ToHashSet();
+                .ToDictionary(entry => entry.Manifest.BackupId, entry =>
+                {
+                    var obj = entry.EncryptedObjects.Single();
+                    return new BackupRetirement(entry.Manifest.BackupId, obj.PathStamp, obj.CiphertextSha256);
+                });
             if (retired.Count == 0) return [];
-            Commit(new Ledger([.. _ledger.Entries.Where(entry => !retired.Contains(entry.Manifest.BackupId))]));
-            return [.. retired];
+            Commit(new Ledger([.. _ledger.Entries.Where(entry => !retired.ContainsKey(entry.Manifest.BackupId))],
+                [.. _ledger.Retirements, .. retired.Values]));
+            return [.. retired.Keys];
         }
     }
 
-    /// <summary>Verified IDs are the only encrypted object directories that may survive startup reconciliation.</summary>
-    public Guid[] VerifiedBackupIds()
+    internal int DrainRetirements(Func<BackupRetirement, bool> unlink, CancellationToken cancellationToken)
     {
         lock (_gate)
         {
             EnsureAvailable();
-            return [.. _ledger.Entries.Where(entry => entry.Manifest.State == BackupRecoveryOperationState.Verified)
-                .Select(entry => entry.Manifest.BackupId)];
+            if (_ledger.Retirements.Length == 0) return 0;
+            var remaining = new List<BackupRetirement>();
+            foreach (var item in _ledger.Retirements)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                CheckCurrent();
+                if (!unlink(item)) remaining.Add(item);
+            }
+            if (remaining.Count != _ledger.Retirements.Length)
+                Commit(_ledger with { Retirements = [.. remaining] });
+            return remaining.Count;
         }
+    }
+
+    private void CheckCurrent()
+    {
+        try
+        {
+            var disk = PinnedJsonLedger.Read<Ledger>(_path, Json, out var stamp);
+            if (stamp == _stamp && (disk is null && stamp is null ||
+                JsonSerializer.SerializeToUtf8Bytes(disk, Json).AsSpan().SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(_ledger, Json)))) return;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { }
+        _unavailable = true;
+        throw new BackupRecoveryException(BackupRecoveryProblemCodes.StoreUnavailable);
     }
 
     private void Commit(Ledger next)
     {
+        CheckCurrent();
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(next, Json);
-            var temporary = _path + ".tmp";
-            using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                stream.Write(bytes);
-                stream.Flush(flushToDisk: true);
-            }
-            File.Move(temporary, _path, overwrite: true);
+            _stamp = PinnedJsonLedger.Save(_path, next, Json, _stamp);
             _ledger = next;
         }
         catch (IOException) { _unavailable = true; throw new BackupRecoveryException(BackupRecoveryProblemCodes.StoreUnavailable); }
@@ -191,7 +220,13 @@ internal sealed class BackupRecoveryManifestStore
             && ValidKeyId(manifest.KeyId) && manifest.EncryptionAlgorithm == "AES-256-GCM"
             && manifest.CreatedAt != default && Enum.IsDefined(manifest.State)
             && ValidReference(entry.IdempotencyReference) && manifest.Objects is not null && entry.EncryptedObjects is not null
-            && (manifest.State != BackupRecoveryOperationState.Verified || manifest.Objects.Count > 0 && manifest.Objects.Count == entry.EncryptedObjects.Length)
+            && (manifest.State != BackupRecoveryOperationState.Verified
+                ? manifest.Objects.Count == 0 && entry.EncryptedObjects.Length == 0
+                : manifest.VerifiedAt is not null && manifest.Objects is [{ Kind: BackupObjectKind.ApplicationDefinition } obj]
+                    && obj.Reference == manifest.ApplicationId.ToString("D") && entry.EncryptedObjects is [var encrypted]
+                    && encrypted.DataKeyEnvelope.KeyId == manifest.KeyId && encrypted.PlaintextLength == obj.Length
+                    && encrypted.PlaintextSha256 == obj.Sha256 && ValidReference(encrypted.PathStamp)
+                    && ValidReference(encrypted.CiphertextSha256))
             && manifest.Objects.All(x => x.Reference is { Length: > 0 and <= 256 } && x.ConsistencyMethod is { Length: > 0 and <= 128 }
                 && x.Length >= 0 && x.Sha256 is { Length: 64 } && x.Sha256.All(Uri.IsHexDigit));
     }
@@ -199,5 +234,5 @@ internal sealed class BackupRecoveryManifestStore
     private static bool ValidKeyId(string? value) => value is { Length: >= 1 and <= 128 }
         && value.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.');
     private static bool ValidReference(string? value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);
-    private sealed record Ledger(BackupManifestEntry[] Entries);
+    private sealed record Ledger(BackupManifestEntry[] Entries, BackupRetirement[] Retirements);
 }

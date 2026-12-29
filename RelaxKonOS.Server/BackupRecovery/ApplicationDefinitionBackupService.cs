@@ -41,6 +41,7 @@ internal sealed class ApplicationDefinitionBackupService(
         var reference = IdempotencyReference(applicationId, actor, idempotencyKey);
         var created = manifests.Create(applicationId, null, availability.KeyId, reference, out var wasCreated);
         if (!wasCreated) return created.Manifest;
+        EncryptedBackupObject? encrypted = null;
         try
         {
             var running = manifests.MarkRunning(created.Manifest.BackupId);
@@ -51,7 +52,7 @@ internal sealed class ApplicationDefinitionBackupService(
                 [.. revisions.Select(revision => ApplicationDeploymentMapper.Revision(revision, application.CurrentRevisionId, secrets: null))]);
             var bytes = JsonSerializer.SerializeToUtf8Bytes(payload, Json);
             await using var input = new MemoryStream(bytes, writable: false);
-            var encrypted = await objects.WriteAsync(running.Manifest.BackupId, "definition", input, cancellationToken);
+            encrypted = await objects.WriteAsync(running.Manifest.BackupId, "definition", input, cancellationToken);
             var verified = await objects.ReadAndVerifyAsync(running.Manifest.BackupId, "definition", encrypted, cancellationToken);
             try
             {
@@ -65,9 +66,9 @@ internal sealed class ApplicationDefinitionBackupService(
             // a cleanup failure cannot relabel a good backup as failed or delete its object.
             try
             {
-                var retired = manifests.ApplyVerifiedRetention(options.MaximumVerifiedBackupsPerApplication);
-                foreach (var retiredBackupId in retired)
-                    await objects.DeleteBackupAsync(retiredBackupId, CancellationToken.None);
+                manifests.ApplyVerifiedRetention(options.MaximumVerifiedBackupsPerApplication);
+                var pending = await objects.ReconcileAsync(manifests, CancellationToken.None);
+                if (pending > 0) logger.LogWarning("Retained {Pending} backup objects for review.", pending);
             }
             catch (BackupRecoveryException error)
             {
@@ -79,19 +80,24 @@ internal sealed class ApplicationDefinitionBackupService(
         }
         catch (BackupRecoveryException error)
         {
-            try { manifests.MarkFailed(created.Manifest.BackupId, error.ProblemCode); } catch (BackupRecoveryException) { }
-            try { await objects.DeleteBackupAsync(created.Manifest.BackupId, CancellationToken.None); } catch (BackupRecoveryException) { }
-            PublishTerminalSignal(created.Manifest, error.ProblemCode, isRecovery: false);
+            await FailAsync(error.ProblemCode);
             throw;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // HTTP cancellation is not permission to leave a possibly written object behind.
-            // The caller still observes cancellation, while the durable record remains explicit.
-            try { manifests.MarkFailed(created.Manifest.BackupId, BackupRecoveryProblemCodes.BackupInterrupted); } catch (BackupRecoveryException) { }
-            try { await objects.DeleteBackupAsync(created.Manifest.BackupId, CancellationToken.None); } catch (BackupRecoveryException) { }
-            PublishTerminalSignal(created.Manifest, BackupRecoveryProblemCodes.BackupInterrupted, isRecovery: false);
+            await FailAsync(BackupRecoveryProblemCodes.BackupInterrupted);
             throw;
+        }
+
+        async Task FailAsync(string code)
+        {
+            try
+            {
+                manifests.MarkFailed(created.Manifest.BackupId, code, encrypted);
+                if (encrypted != null) await objects.ReconcileAsync(manifests, CancellationToken.None);
+            }
+            catch (BackupRecoveryException) { }
+            PublishTerminalSignal(created.Manifest, code, isRecovery: false);
         }
     }
 

@@ -67,6 +67,17 @@ if (args is ["--observations-only"])
     await ObservationAuthorizationChecks.RunAsync();
     return;
 }
+if (args is ["--backup-recovery-only"])
+{
+    var backupRoot = Directory.CreateTempSubdirectory("rk-backup-tests-");
+    try
+    {
+        await BackupRecoveryKeyProviderChecks.RunAsync(backupRoot.FullName);
+        Console.WriteLine("PASS backup recovery, retention and orphan preservation");
+    }
+    finally { backupRoot.Delete(recursive: true); }
+    return;
+}
 if (args is ["--p5-uninstall-only"])
 {
     await P5UninstallDecouplingChecks.RunAsync();

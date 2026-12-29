@@ -297,6 +297,8 @@ Windows 系统版的本地和 SSH 预览单独核对续期服务的 LocalService
 
 Linux 系统版 SSH 预览还会分别核对 Docker 独立监测服务与代理凭据到期服务。两者和 Core 使用同一个程序。[只读采集](../../Client/RelaxKonOS.Client/Services/ServerCenter/UninstallPreview/LinuxUninstallFacts.py)检查单元路径、首行标记、文件权限、服务账号、当前版本及完整启动参数。运行中还需核对主进程用户、启动时间、可执行文件身份和命令行。已停止时要求主进程号为零。两次采集不一致则放弃本次结果，无法核实的项目显示未知。无需额外登录服务或提升 SSH 账号权限。没有进程读取权限时不能承诺服务会被移除。
 
+定义备份的保留策略通过私有账本登记待清理文件，只清理文件身份和密文摘要匹配的单个对象。清单丢失后的启动和重装会保留孤立密文与暂存残留，清空平台时继续按 `application-deployments.state` 阻断。详见[备份恢复契约](../applications/RelaxKonOS.BackupRecovery.Contract.md)。
+
 桌面卸载预览在 Windows 本机与两种平台的 SSH 采集脚本中检查默认部署、备份、隧道和代理档案存储。目标包括 Server 下的 `application-deployments`、`backup-recovery`、`tunnels/frp`、`tunnels/recovery`、`runtimes/frp/frps`，以及平台数据根下的 `privileged-runtimes/frp`、`runtimes/frp` 和 `proxy/config/profiles`（Windows 的代理目录名为 `Proxy`）。非空时预告清空会被拒绝。预览不打开业务文件，不读取数据库登记的自定义路径。实际卸载仍由引擎复核全部阻断项。
 
 [桌面影响评估](../../Client/RelaxKonOS.Client/Services/ServerCenter/UninstallPreview/UninstallImpactEvaluator.cs)将运行中的 Docker 监测服务列入平台停机步骤，在移除系统集成时删除其服务注册。已停止的仅列出注册移除。代理凭据到期服务与 Helper 一同在系统集成阶段停止。两种 Linux 系统版数据保留选项都适用，个人版不检查这两项系统服务。[第 408 轮](RelaxKonOS.StatelessApplications.Acceptance.md#worker-preview-408)复验真实服务启停、归属异常与保留重装，[第 409 轮](RelaxKonOS.StatelessApplications.Acceptance.md#worker-ssh-409)验证桌面 SSH.NET 客户端和内嵌采集命令。[第 410 轮](RelaxKonOS.StatelessApplications.Acceptance.md#worker-uninstall-410)确认 LinuxSystem 卸载引擎遇到标记或服务账号不符会在停服前退出。清空流程收到程序移除确认后复查部署修订与停机状态。

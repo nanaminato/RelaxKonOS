@@ -128,12 +128,64 @@ internal static class BackupRecoveryKeyProviderChecks
             var staging = Path.Combine(root, options.RootDirectory, "staging", "interrupted");
             Directory.CreateDirectory(staging);
             await File.WriteAllTextAsync(Path.Combine(staging, "definition.tmp"), "incomplete");
-            await store.ReconcileAtStartupAsync(manifests.VerifiedBackupIds(), CancellationToken.None);
+            var restarted = new BackupRecoveryManifestStore(environment, options);
             var retiredPath = Path.Combine(root, options.RootDirectory, "objects", first.Manifest.BackupId.ToString("N"), "definition.rkbr");
-            TestAssert.Assert(!File.Exists(retiredPath) && !Directory.Exists(Path.Combine(root, options.RootDirectory, "staging")),
-                "Startup reconciliation retained an expired or interrupted backup artifact.");
+            var unrelated = Path.Combine(Path.GetDirectoryName(retiredPath)!, "unrelated.txt");
+            await File.WriteAllTextAsync(unrelated, "retain");
+            var original = await File.ReadAllBytesAsync(retiredPath);
+            await File.WriteAllTextAsync(retiredPath, "changed");
+            TestAssert.Assert(await store.ReconcileAsync(restarted, default) == 1 && await File.ReadAllTextAsync(retiredPath) == "changed",
+                "Retention removed changed ciphertext or discarded a pending cleanup.");
+            await File.WriteAllBytesAsync(retiredPath, original);
+            async Task StartAsync(BackupRecoveryManifestStore ledger) =>
+                await new BackupRecoveryCoordinator(ledger, store, options,
+                    Microsoft.Extensions.Logging.Abstractions.NullLogger<BackupRecoveryCoordinator>.Instance).StartAsync(default);
+            var ledgerFile = Path.Combine(root, options.RootDirectory, "manifests.json");
+            File.Move(ledgerFile, ledgerFile + ".away");
+            await StartAsync(new BackupRecoveryManifestStore(environment, options));
+            TestAssert.Assert(File.Exists(retiredPath) && !File.Exists(ledgerFile), "A missing ledger allowed deletion.");
+            try { await store.ReconcileAsync(restarted, default); throw new Exception("Stale manifest store authorized deletion."); }
+            catch (BackupRecoveryException error) { TestAssert.Assert(error.ProblemCode == BackupRecoveryProblemCodes.StoreUnavailable, "Missing ledger was not detected."); }
+            File.Move(ledgerFile + ".away", ledgerFile);
+            restarted = new BackupRecoveryManifestStore(environment, options);
+
+            File.Move(retiredPath, retiredPath + ".original");
+            File.Copy(retiredPath + ".original", retiredPath);
+            await StartAsync(restarted);
+            TestAssert.Assert(File.Exists(retiredPath) && await store.ReconcileAsync(restarted, default) == 1,
+                "An identical replacement inherited the old object's cleanup permission.");
+            File.Delete(retiredPath);
+            File.Move(retiredPath + ".original", retiredPath);
+            try
+            {
+                await store.WriteAsync(first.Manifest.BackupId, "definition", new MemoryStream([42]), default);
+                throw new Exception("A collision overwrote an existing object.");
+            }
+            catch (BackupRecoveryException error) { TestAssert.Assert(error.ProblemCode == BackupRecoveryProblemCodes.StoreUnavailable, "Unexpected collision result."); }
+            TestAssert.Assert((await File.ReadAllBytesAsync(retiredPath)).SequenceEqual(original), "A write conflict altered existing data.");
+            await StartAsync(restarted);
+            TestAssert.Assert(!File.Exists(retiredPath) && await File.ReadAllTextAsync(unrelated) == "retain"
+                && await File.ReadAllTextAsync(Path.Combine(staging, "definition.tmp")) == "incomplete",
+                "Cleanup did not restrict removal to the positively identified object.");
             TestAssert.Assert(File.Exists(Path.Combine(root, options.RootDirectory, "objects", second.Manifest.BackupId.ToString("N"), "definition.rkbr")),
                 "Startup reconciliation removed an object still referenced by a verified manifest.");
+            var fresh = new BackupRecoveryManifestStore(environment, options);
+            var request = fresh.Create(application, null, options.KeyId, new string('A', 64), out _);
+            var failed = fresh.MarkRunning(request.Manifest.BackupId);
+            var published = await store.WriteAsync(failed.Manifest.BackupId, "definition", new MemoryStream([123]), default);
+            fresh.MarkFailed(failed.Manifest.BackupId, BackupRecoveryProblemCodes.BackupInterrupted, published);
+            var failedPath = Path.Combine(root, options.RootDirectory, "objects", failed.Manifest.BackupId.ToString("N"), "definition.rkbr");
+            await StartAsync(new BackupRecoveryManifestStore(environment, options));
+            TestAssert.Assert(!File.Exists(failedPath), "A durably recorded failed write was not reclaimed.");
+            await File.WriteAllBytesAsync(failedPath, [123]);
+            await StartAsync(new BackupRecoveryManifestStore(environment, options));
+            TestAssert.Assert(File.Exists(failedPath), "An acknowledged cleanup was replayed.");
+            var text = await File.ReadAllTextAsync(ledgerFile);
+            await File.WriteAllTextAsync(ledgerFile, "{\"retirements\":[]," + text[1..]);
+            try { await StartAsync(new BackupRecoveryManifestStore(environment, options)); throw new Exception("Duplicate ledger fields accepted."); }
+            catch (BackupRecoveryException error) { TestAssert.Assert(error.ProblemCode == BackupRecoveryProblemCodes.StoreUnavailable, "Ambiguous ledger was not rejected."); }
+            TestAssert.Assert(File.Exists(failedPath), "An unreadable ledger authorized cleanup.");
+            Console.WriteLine("PASS missing, stale and duplicate ledgers, replacement identity, collision, restart and failed-write cleanup.");
         }
         finally { CryptographicOperations.ZeroMemory(lifecycleKey); }
 
