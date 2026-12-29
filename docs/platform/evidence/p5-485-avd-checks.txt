@@ -1,0 +1,13 @@
+PASS isolated debug package and instrumentation APK hashes
+debug/app-debug.apk 3f6310b90e12fdc611979dd79faf18e73b7f04bf280d680208eda2fc805c980e
+androidTest/debug/app-debug-androidTest.apk a226de4b69df9786841efd1b2c83ccfbe56f6790d7ced25125dca2bd926e1a6c
+PASS API 36 instrumentation
+
+app.relaxkonos.mobile.ui.manage.docker.DockerRefreshFlowTest:..............
+app.relaxkonos.mobile.ui.manage.docker.DockerConfirmationLifecycleTest:....
+
+Time: 45.421
+
+OK (18 tests)
+
+

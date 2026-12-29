@@ -2,7 +2,7 @@
 
 本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
 
-## 第 308 至 456 轮按安装模式复核
+## 第 308 至 457 轮按安装模式复核
 
 | 模式 | 应用和已验证行为 | 本轮未覆盖 |
 | --- | --- | --- |
@@ -11,7 +11,7 @@
 | WindowsUser | [防火墙共享预检与模拟操作](#firewall-retention-390)、[共享预检与模拟操作](#tailscale-disable-386)、[Tailscale 回执变化的模拟删除](#tailscale-purge-384)、[卸载协调器程序与模拟删除](#purge-revision-382) | 仍需在非管理员桌面确认专属 Helper 的 UAC |
 | LinuxUser | [自定义 Compose 存储](#compose-storage-452)、[主库与写前日志变化](#database-reinstall-450)、[重装身份配对](#linux-identity-pair-449)、[主库目录删除受阻](#database-stop-445)、[备份清单丢失后的重装](#backup-orphans-440)、[程序删除中断](#partial-program-438)、[缓存删除失败与原身份重装](#partial-data-436)、[首项程序删除前续跑](#user-retry-433)、[Nginx 文件保留](#nginx-removal-431)、[隧道授权拒绝](#tunnel-uninstall-429)、[代理授权拒绝](#proxy-uninstall-425)、[书签卸载与重装](#bookmark-uninstall-423)、[隧道接口权限拒绝](#tunnel-profile-415)、[Tailscale 全部路由](#tailscale-routes-406)、[防火墙责任记录保留](#firewall-retention-390)、[Tailscale 禁用启动与恢复](#tailscale-disable-385)、[Tailscale 台账清空检查](#tailscale-purge-384)、[主库原地变更与清空中断重装](#purge-revision-382)、[异常待启动记录与恢复](#guardian-user-370)、[Guardian 独立运行、业务加密恢复与卸载，浏览器和注册表交接](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362) | 未验证整机断电或台账与锁文件一起回滚 |
 
-[桌面浏览器卸载授权专项](#bookmark-desktop-424)只计入客户端自动化。[Compose 单项目源文件删除](#compose-discard-453)使用 Ubuntu 实际引擎与临时 HTTP 宿主，不计入安装模式验收。[Compose 卸载授权双端接入](#compose-clients-456)只计入客户端自动化。
+[桌面浏览器卸载授权专项](#bookmark-desktop-424)只计入客户端自动化。[Compose 单项目源文件删除](#compose-discard-453)使用 Ubuntu 实际引擎与临时 HTTP 宿主，不计入安装模式验收。[Compose 卸载授权双端接入](#compose-clients-456)只计入客户端自动化。[Android 授权弹窗](#compose-android-457)使用模拟器和测试网关。
 
 ## 安装与卸载
 
@@ -8604,3 +8604,26 @@ P5。桌面 `fd88442a8`，Android `d8fdce4e8`。服务端安装与停服后执�
 | --- | --- |
 | p5-484-docker-desktop.log | `c8eb1a76becdd730a11180195784c49cd4757a435e1249b7c9613e03493edd49` |
 | p5-484-android.log | `7c64878535f8cc7ee2ef6555e6f123c2dd7fe85f6ee188dfc88603c2771501b8` |
+
+<a id="compose-android-457"></a>
+
+### 第 457 轮 Android Compose 卸载授权取消、关闭与退后台
+
+P5。客户端和仪器测试 `262833eb0`。按[移动端验证要求](../../Client/RelaxKonOS.Client.Android/docs/development/Verification.md)在只读 API 36 手机模拟器运行隔离调试包。首次点按发现成功撤销仍弹错误框，已改为行内提示。回归另发现底层项目名与新建弹窗同名，已区分字段并限定弹窗测试的查找范围。
+
+| 范围 | 最终结果 |
+| --- | --- |
+| 仪器测试 | `DockerRefreshFlowTest` 14 项及 `DockerConfirmationLifecycleTest` 4 项全部通过。输入已下线的项目名，取消时未签发。再次确认后默认隐藏，显式显示后文本语义树仍不包含授权码。主动关闭、Activity 进入 STARTED 后恢复分别只撤销一次，均清除弹窗并显示成功提示。 |
+| 本地回归 | 第 456 轮的 4 组 Android 单元测试共 54 项再次通过。 |
+
+下表 avd-checks 附两个 APK 的 SHA-256 和仪器输出，android-report 汇总 Gradle 的 JUnit XML。使用测试网关，未验证实体设备、Linux 系统版跨机交接或杀进程后的撤销。模拟器已关闭。
+
+| 本地记录 | SHA-256 | 仓库副本 |
+| --- | --- | --- |
+| p5-485-avd-checks.log | `7fcff42582c3a3de6b0dd444d0765a5ff14036a9343449727268d0ab4e325e6f` | [原始输出](evidence/p5-485-avd-checks.txt) |
+| p5-485-android-report.log | `a5f935a9c10c40d1ee987e0930ac83476cbdaa9e6827b2aeac3340133481010e` | [原始输出](evidence/p5-485-android-report.txt) |
+
+| 其他本地记录 | SHA-256 |
+| --- | --- |
+| p5-485-avd-final.log | `bca79beda99eb57a307161e4f6b142d61ce7225e55dd50c669b607a391e1f909` |
+| p5-485-final-apk.log | `85d38565085d63ba41d837a92703fd121ff6b4e2d1fb73bfeec2782d99b7d010` |
