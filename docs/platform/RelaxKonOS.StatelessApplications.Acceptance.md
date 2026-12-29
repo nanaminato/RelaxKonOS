@@ -2,7 +2,7 @@
 
 本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
 
-## 第 308 至 530 轮按安装模式复核
+## 第 308 至 531 轮按安装模式复核
 
 | 模式 | 应用和已验证行为 | 本轮未覆盖 |
 | --- | --- | --- |
@@ -11,7 +11,7 @@
 | WindowsUser | [564 包跨进程复验](#business-order-502)、[562 包跨进程复验](#personal-browser-501)、[书签与历史停服交接（跨进程测试）](#personal-browser-500)、[防火墙共享预检与模拟操作](#firewall-retention-390)、[共享预检与模拟操作](#tailscale-disable-386)、[Tailscale 回执变化的模拟删除](#tailscale-purge-384)、[卸载协调器程序与模拟删除](#purge-revision-382) | 仍需在非管理员桌面确认专属 Helper 的 UAC |
 | LinuxUser | [563 包浏览器交接复验](#business-order-502)、[历史和书签联合卸载及重装回执](#browser-history-481)、[三库及事务日志恢复](#linux-user-databases-476)、[恢复文件与桌面预览](#sqlite-recovery-preview-471)、[清空中断后的主库与日志恢复](#sqlite-recovery-470)、[书签撤销及代理拒绝](#revocation-post-463)、[隧道卸载权限拒绝](#tunnel-windows-462)、[自定义 Compose 存储](#compose-storage-452)、[主库与写前日志变化](#database-reinstall-450)、[重装身份配对](#linux-identity-pair-449)、[主库目录删除受阻](#database-stop-445)、[备份清单丢失后的重装](#backup-orphans-440)、[程序删除中断](#partial-program-438)、[缓存删除失败与原身份重装](#partial-data-436)、[首项程序删除前续跑](#user-retry-433)、[Nginx 文件保留](#nginx-removal-431)、[隧道授权拒绝](#tunnel-uninstall-429)、[代理授权拒绝](#proxy-uninstall-425)、[书签卸载与重装](#bookmark-uninstall-423)、[隧道接口权限拒绝](#tunnel-profile-415)、[Tailscale 全部路由](#tailscale-routes-406)、[防火墙责任记录保留](#firewall-retention-390)、[Tailscale 禁用启动与恢复](#tailscale-disable-385)、[Tailscale 台账清空检查](#tailscale-purge-384)、[主库原地变更与清空中断重装](#purge-revision-382)、[异常待启动记录与恢复](#guardian-user-370)、[Guardian 独立运行、业务加密恢复与卸载，浏览器和注册表交接](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362) | 未验证整机断电或台账与锁文件一起回滚 |
 
-[第 527 轮部署挂载清理](#deployment-mount-527)、[第 528 轮模板重装](#deployment-template-528)、[第 529 轮重装冲突](#deployment-input-529)与[第 530 轮取消清理](#deployment-cancel-530)中的容器测试只计 Ubuntu 私有系统与独立 Docker 引擎。[桌面浏览器卸载授权专项](#bookmark-desktop-424)只计入客户端自动化。[Compose 单项目源文件删除](#compose-discard-453)使用 Ubuntu 实际引擎与临时 HTTP 宿主，不计入安装模式验收。[Compose 卸载授权双端接入](#compose-clients-456)只计入客户端自动化。[Android 授权弹窗](#compose-android-457)使用模拟器和测试网关。
+[第 527 轮部署挂载清理](#deployment-mount-527)、[第 528 轮模板重装](#deployment-template-528)、[第 529 轮重装冲突](#deployment-input-529)、[第 530 轮取消清理](#deployment-cancel-530)与[第 531 轮原容器恢复](#deployment-restart-531)中的容器测试只计 Ubuntu 私有系统与独立 Docker 引擎。[桌面浏览器卸载授权专项](#bookmark-desktop-424)只计入客户端自动化。[Compose 单项目源文件删除](#compose-discard-453)使用 Ubuntu 实际引擎与临时 HTTP 宿主，不计入安装模式验收。[Compose 卸载授权双端接入](#compose-clients-456)只计入客户端自动化。[Android 授权弹窗](#compose-android-457)使用模拟器和测试网关。
 
 ## 安装与卸载
 
@@ -10599,3 +10599,28 @@ Windows 11 Home 虚拟机首次安装 0.3.0-dev.stateless619。清单入口属�
 | p5-623-catalog1.log | `66c18827cf263c24e13384205558d99fa71f991db57c74fb61e6640a4c23cb09` |
 | p5-623-server.log | `a229aa3768f455b148d554c8846559dac9d6c6c7ca75c8707d00b6a5bbe77100` |
 | p5-623-pack.log | `e010cce412c1938ba8868279d5ad7b9b04cc32e1450e8da8bbf0c70de11ee098` |
+
+<a id="deployment-restart-531"></a>
+### 第 531 轮 普通部署与回滚取消后的原容器恢复
+
+生产修改与夹具见 `237eb6347`。恢复路径在 Core，使用 0.3.0-dev.stateless624 linux-x64 整包，SHA-256 为 `4aecae4977db4a4977f0cb4f12b7b290d97c4720192833b959bceb998d9f815e`。沿用 Ubuntu 私有系统与独立 Docker 引擎，在 `--private-deployment-template` 中复跑第 530 轮后，新建独立的普通 HTTP 镜像应用并部署两次。
+
+- 普通部署和回滚分别在健康检查阶段取消。临时限制私有套接字访问时，两次都保留候选和秘密输入，恢复码为 `application-deployment.candidate_unverified`，新回滚返回 409。普通部署在重启 Core 后移除自己的候选与挂载，核对原容器完整 ID、运行状态、原修订、秘密文件 inode 与内容。
+- 回滚取消后先停止测试候选，独占测试端口，再重启 Core。候选挂载消失，原容器未运行，恢复码仍为待核对，新回滚仍返回 409。释放端口并再重启 Core，原容器按原 ID 运行，原秘密与文件身份不变。两次中断记录均保留 `Interrupted`，确认恢复后恢复码为 `application-deployment.previous_instance_restored`。
+- 初次测试在夹具绑定端口时发生系统错误。夹具改为允许前一次连接的 TIME_WAIT，并对地址占用做有时限的重试，不与活动监听器共享端口。完整复验通过。两次均清理测试文件，宿主 Nginx、Squid、Docker 主进程号与 smbd 进程号记录未变。Windows 本机部署目录专项及 29 项 P5 检查通过。
+
+本轮验证单容器的运行与绑定，未把 Docker 运行状态当作业务健康检查结果。未涉及多服务模板、离线销毁整份部署实例和真实断电。
+
+| 本地记录 | SHA-256 | 仓库副本 |
+| --- | --- | --- |
+| p5-624-private-pass.log | `9e686998071e9c3bc9605fa4bf7f522b8df8a6ad74a65ff2f6e00e57df535847` | [原始输出](evidence/p5-624-private-pass.txt) |
+| p5-624-catalog-pass.log | `6a9e29590038f8a2af3580af6c3b3e2f7a3c9fb46bf7e16128bafb38c5a06700` | [原始输出](evidence/p5-624-catalog-pass.txt) |
+| p5-624-server-pass.log | `a229aa3768f455b148d554c8846559dac9d6c6c7ca75c8707d00b6a5bbe77100` | [原始输出](evidence/p5-624-server-pass.txt) |
+
+| 其他本地记录 | SHA-256 |
+| --- | --- |
+| p5-624-private1.log | `5194450e1157c796126432d3c860563ef9246e637a081e4efd4959645cb7bea5` |
+| p5-624-private2.log | `62926abe7adb233a72f97b5f1678252ce2b5d73cb442dd00a19dd881f2c789df` |
+| p5-624-catalog1.log | `786db8887bf7dc6b5308ed84b8833aba8676e9cfc0ccc35fd7dd5508571b36ef` |
+| p5-624-server.log | `a229aa3768f455b148d554c8846559dac9d6c6c7ca75c8707d00b6a5bbe77100` |
+| p5-624-pack.log | `2c67734845fd5b2c5c4d6e661dd1384b0e9fb66f79298f6042cebdbf7fbc2b14` |

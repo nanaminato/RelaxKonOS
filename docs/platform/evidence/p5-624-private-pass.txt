@@ -1,0 +1,16 @@
+PASS verified systemd runner
+PASS starting isolated template uninstall and reinstall
+PASS pinned private template installed with read-only secret and a named volume
+PASS foreign file and same-size secret drift independently blocked removal before stop
+PASS retained template replayed after Core restart without recreating the secret mount
+PASS substituted directory and conflicting input blocked reinstall without changing retained data
+PASS template reinstalled with original secret, revision and named volume data
+PASS cancellation removed the candidate and its mount while retaining revision data
+PASS denied candidate cleanup preserved the worker and secret, restart kept the interrupted receipt and write fence
+PASS cancelled deploy reconciled only its candidate and restarted the original worker
+PASS blocked port kept original worker fenced after candidate removal
+PASS cancelled rollback reconciled only its candidate and restarted the original worker
+PASS private deployment template recovery
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+PASS upload removed
