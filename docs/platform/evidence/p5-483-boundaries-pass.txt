@@ -1,0 +1,2 @@
+PASS DOCKER STACK: durable ledger, idempotent replay, per-project exclusion, partial-failure classification, cancellation, and restart reconciliation verified.
+Module boundary milestone checks passed.

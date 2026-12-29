@@ -1,0 +1,4 @@
+exit 0
+Ran 38 tests in 98.469s
+OK
+PASS isolated Linux system removal component regression

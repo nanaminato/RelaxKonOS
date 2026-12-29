@@ -1,0 +1,17 @@
+PASS isolated Engine with separate state, socket and verified fixture image
+PASS host container IDs and states unchanged, isolated Engine containers and volumes empty
+PASS installed running and stopped discard refused, down retained source and issued separate review
+PASS authenticated draft and four project actions, expired revision after restart, review binding, replay and retired routes
+PASS system uninstall uplan-a19f370cdae1445f8a32fe52168f70e2 steps 5 keep False purge False
+PASS installed Compose source and receipt ledger blocked purge before shutdown, survived keep and reinstall
+PASS installed discard rejected equal-content replacement and hardlinked source
+PASS installed discard rejected prior process grant, cross-action ticket, missing consent and folder drift
+PASS installed source uninstall grant rejected missing confirmation and online cross-use, cancelled and superseded grants
+PASS before freeze refused cancelled and superseded approvals, conflicting purge, duplicate, lost Docker policy and new volume
+PASS system uninstall uplan-4f13c985a7604e4ea785d6a16bcc0a1f steps 6 keep False purge False
+PASS LinuxSystem stage 6 removed only the authorized Compose source, preserved ledger and refused replay after reinstall
+PASS discard kept only the terminal ledger and empty preview workspace
+PASS system uninstall uplan-89c982061d124ddb853709f1ae766c72 steps 6 keep False purge True
+PASS LinuxSystem Compose discard, reinstall and purge
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+exit 0
