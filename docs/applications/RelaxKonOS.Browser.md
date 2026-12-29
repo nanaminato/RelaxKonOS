@@ -51,10 +51,19 @@ RemoteBrowser 只负责网页导航、展示以及书签、历史和主页等浏
 | POST | `/api/v1.0/browser/bookmarks/uninstall/authorize` | 复核书签和控制权，签发一次性卸载授权 |
 | POST | `/api/v1.0/browser/bookmarks/uninstall/revoke` | 原控制会话提交 `{"authorizationId":"…"}`，成功返回 204 |
 | DELETE | `/api/v1.0/browser/bookmarks/{id}` | 删除单个书签 |
-| GET / POST / DELETE | `/api/v1.0/browser/history` | 管理当前用户历史 |
+| GET / POST | `/api/v1.0/browser/history` | 分页读取或记录访问 |
+| POST | `/api/v1.0/browser/history/removal/review` | 评审当前账号的全部历史 |
+| POST | `/api/v1.0/browser/history/removal/apply` | 确认评审时的历史集合并删除 |
+| GET | `/api/v1.0/browser/history/removal/receipts/{planId}` | 核对已提交的历史删除回执 |
 | DELETE | `/api/v1.0/browser/history/{id}` | 删除单条历史 |
 
 `BrowserSettingsDto` 包含 `HomePage`、`LinkOpenTarget` 和必填的 `HistoryEnabled`，通过 `WorkspaceConfigurationRegistry.BrowserPath` 保存到配置注册表。默认记录访问。关闭后前台和后台标签都停止提交，服务端拒绝其他会话的新访问写入。先前记录仍可单独清空。此开关仅管理 RelaxKonOS 历史，宿主浏览器和 WebView 的缓存与 Cookie 由各自引擎管理。
+
+### 清空历史记录
+
+控制端在历史菜单选择清空后，确认框会显示当前账号的总条数，包含尚未加载的页面。评审有效期为两分钟，重启服务或切换会话会使其失效。再次访问同一网址也会改变评审内容，需要重新确认。关闭历史记录后仍可清除之前的访问。书签备份不含历史，删除后无法通过书签恢复。
+
+提交时只接受 `browser.history`。服务器在写事务内核对全部记录和控制权，并同步写入回执。响应中断时，桌面端用计划号查询结果，仍无法确定时可在当前窗口的历史菜单选择“核对清空结果”。确认成功后重新加载列表，保留提交后新增的访问。此入口仅用于在线清空，不签发卸载授权。
 
 ### 清空书签后核对结果
 

@@ -84,9 +84,9 @@ public sealed class SqliteBrowserRepository : IBrowserRepository
         return true;
     }
 
-    BookmarkInventory IBrowserRepository.InspectBookmarks(Guid userId) => Inventory(userId);
+    BrowserInventory IBrowserRepository.InspectBookmarks(Guid userId) => Inventory(userId);
 
-    private BookmarkInventory Inventory(Guid userId) => BookmarkInventory.Measure(
+    private BrowserInventory Inventory(Guid userId) => BrowserInventory.Measure(
         _db.Bookmarks.AsNoTracking().Where(b => b.UserId == userId).OrderBy(b => b.Id).AsEnumerable());
 
     // This host-local table contains completed operations only. Losing an HTTP
@@ -98,26 +98,39 @@ public sealed class SqliteBrowserRepository : IBrowserRepository
         ) STRICT
         """;
 
-    private bool HasReceiptTable()
+    private const string HistoryReceiptSchema = """
+        CREATE TABLE history_removal_receipts (
+            plan_id TEXT PRIMARY KEY NOT NULL, user_id TEXT NOT NULL,
+            workspace_id TEXT NOT NULL, removed INTEGER NOT NULL CHECK(removed BETWEEN 1 AND 2147483647)
+        ) STRICT
+        """;
+
+    private bool HasReceiptTable(string table, string schema)
     {
-        var definitions = _db.Database.SqlQueryRaw<string>("""
-            SELECT sql AS Value FROM main.sqlite_schema
-            WHERE name COLLATE NOCASE = 'bookmark_removal_receipts'
+        var definitions = _db.Database.SqlQuery<string>($"""
+            SELECT sql AS Value FROM main.sqlite_schema WHERE name COLLATE NOCASE = {table}
             """).ToArray();
         if (definitions.Length == 0) return false;
-        if (definitions is not [ReceiptSchema]) throw new InvalidDataException("Invalid bookmark receipt table.");
+        if (definitions.Length != 1 || definitions[0] != schema) throw new InvalidDataException("Invalid browser receipt table.");
         return true;
     }
 
+    private bool IsIsolated(string records, string receipts) =>
+        !_db.Database.SqlQuery<int>($"""
+            SELECT 1 AS Value FROM main.sqlite_schema WHERE type='trigger'
+                AND tbl_name COLLATE NOCASE IN ({records}, {receipts})
+            """).Any() &&
+        !_db.Database.SqlQuery<int>($"""
+            SELECT 1 AS Value FROM main.sqlite_schema AS t, pragma_foreign_key_list(t.name) AS f
+            WHERE t.type='table' AND f."table" COLLATE NOCASE IN ({records}, {receipts})
+            """).Any();
+
     bool IBrowserRepository.RemoveBookmarks(Guid userId, Guid workspaceId, BookmarkRemovalReceipt receipt,
-        Func<BookmarkInventory, Func<int>, bool> execute, Func<bool> canCommit)
+        Func<BrowserInventory, Func<int>, bool> execute, Func<bool> canCommit)
     {
         using var transaction = _db.Database.BeginTransaction();
-        if (!HasReceiptTable()) _db.Database.ExecuteSqlRaw(ReceiptSchema);
-        if (!HasReceiptTable() || _db.Database.SqlQueryRaw<int>("""
-            SELECT 1 AS Value FROM main.sqlite_schema WHERE type='trigger'
-                AND tbl_name COLLATE NOCASE IN ('bookmarks', 'bookmark_removal_receipts')
-            """).Any()) return false;
+        if (!HasReceiptTable("bookmark_removal_receipts", ReceiptSchema)) _db.Database.ExecuteSqlRaw(ReceiptSchema);
+        if (!IsIsolated("bookmarks", "bookmark_removal_receipts")) return false;
 
         if (!execute(Inventory(userId), () => _db.Bookmarks.Where(b => b.UserId == userId).ExecuteDelete()))
             return false;
@@ -134,7 +147,7 @@ public sealed class SqliteBrowserRepository : IBrowserRepository
 
     BookmarkRemovalReceipt? IBrowserRepository.FindBookmarkRemoval(Guid userId, Guid workspaceId, string planId)
     {
-        if (!HasReceiptTable()) return null;
+        if (!HasReceiptTable("bookmark_removal_receipts", ReceiptSchema)) return null;
         var count = _db.Database.SqlQuery<int>($"""
             SELECT removed AS Value FROM main.bookmark_removal_receipts
             WHERE plan_id={planId} AND user_id={userId} AND workspace_id={workspaceId}
@@ -189,9 +202,38 @@ public sealed class SqliteBrowserRepository : IBrowserRepository
         return true;
     }
 
-    public int ClearHistory(Guid userId)
+    BrowserInventory IBrowserRepository.InspectHistory(Guid userId) => InspectHistory(userId);
+
+    private BrowserInventory InspectHistory(Guid userId) => BrowserInventory.Measure(
+        _db.History.AsNoTracking().Where(h => h.UserId == userId).OrderBy(h => h.Id).AsEnumerable());
+
+    bool IBrowserRepository.RemoveHistory(Guid userId, Guid workspaceId, HistoryRemovalReceipt receipt,
+        Func<BrowserInventory, Func<int>, bool> execute, Func<bool> canCommit)
     {
-        var rows = _db.History.Where(h => h.UserId == userId).ExecuteDelete();
-        return rows;
+        using var transaction = _db.Database.BeginTransaction();
+        if (!HasReceiptTable("history_removal_receipts", HistoryReceiptSchema)) _db.Database.ExecuteSqlRaw(HistoryReceiptSchema);
+        if (!IsIsolated("history_entries", "history_removal_receipts")) return false;
+
+        if (!execute(InspectHistory(userId), () => _db.History.Where(b => b.UserId == userId).ExecuteDelete()))
+            return false;
+
+        var written = _db.Database.ExecuteSqlInterpolated($"""
+            INSERT INTO main.history_removal_receipts(plan_id, user_id, workspace_id, removed)
+            VALUES ({receipt.PlanId}, {userId}, {workspaceId}, {receipt.Removed})
+            ON CONFLICT(plan_id) DO NOTHING
+            """);
+        if (written != 1 || _db.History.AsNoTracking().Any(h => h.UserId == userId) || !canCommit()) return false;
+        transaction.Commit();
+        return true;
+    }
+
+    HistoryRemovalReceipt? IBrowserRepository.FindHistoryRemoval(Guid userId, Guid workspaceId, string planId)
+    {
+        if (!HasReceiptTable("history_removal_receipts", HistoryReceiptSchema)) return null;
+        var count = _db.Database.SqlQuery<int>($"""
+            SELECT removed AS Value FROM main.history_removal_receipts
+            WHERE plan_id={planId} AND user_id={userId} AND workspace_id={workspaceId}
+            """).SingleOrDefault();
+        return count > 0 ? new(planId, HistoryRemovalReview.Target, count) : null;
     }
 }

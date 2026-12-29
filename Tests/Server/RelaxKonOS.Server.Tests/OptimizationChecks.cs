@@ -77,6 +77,48 @@ internal static class OptimizationChecks
             var subject = Guid.NewGuid();
             var foreign = Guid.NewGuid();
             var scope = new BusinessRemovalScope(subject, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+            data.UpsertHistory(subject, "one", "https://one.example/");
+            data.UpsertHistory(foreign, "other", "https://one.example/");
+            HistoryRemovalReview PreviewHistory() => HistoryRemoval.Review(scope, data.InspectHistory(subject));
+            HistoryRemovalReceipt? Remove(HistoryRemovalReview plan) =>
+                HistoryRemoval.Apply(scope, data, new(plan, plan.DataId), () => true, default);
+            var before = PreviewHistory();
+            data.UpsertHistory(subject, "one", "https://one.example/");
+            TestAssert.True(Remove(before) == null, "Visit increment must invalidate history review");
+            before = PreviewHistory();
+            data.UpsertHistory(subject, "two", "https://two.example/");
+            TestAssert.True(Remove(before) == null && Remove(HistoryRemoval.Review(scope, data.InspectHistory(subject),
+                new EarlierReview())) == null, "Changed or expired history review accepted");
+            var history = PreviewHistory();
+            var forged = BookmarkRemoval.Review(scope, data.InspectHistory(subject));
+            TestAssert.True(Remove(history with { PlanId = forged.PlanId, ExpiresAt = forged.ExpiresAt, Proof = forged.Proof }) == null &&
+                HistoryRemoval.Apply(new(subject, scope.WorkspaceId, Guid.NewGuid(), Guid.NewGuid()), data,
+                    new(history, history.DataId), () => true, default) == null, "Cross-purpose or session reuse");
+            int calls = 0;
+            TestAssert.True(HistoryRemoval.Apply(scope, data, new(history, history.DataId), () => ++calls == 1, default) == null &&
+                calls == 2 && data.InspectHistory(subject).Count == 2 &&
+                data.FindHistoryRemoval(subject, scope.WorkspaceId, history.PlanId) == null, "History rollback failed");
+            if (data == sqlite)
+            {
+                db.Database.ExecuteSqlRaw("CREATE TRIGGER history_side_effect AFTER DELETE ON history_entries BEGIN DELETE FROM bookmarks; END");
+                TestAssert.True(Remove(history) == null, "History deletion allowed a trigger");
+                db.Database.ExecuteSqlRaw("DROP TRIGGER history_side_effect");
+                db.Database.ExecuteSqlRaw("CREATE TABLE dependent_history (entry TEXT REFERENCES history_entries(Id) ON DELETE CASCADE)");
+                TestAssert.True(Remove(history) == null, "History deletion allowed a cascade");
+                db.Database.ExecuteSqlRaw("DROP TABLE dependent_history");
+            }
+            var cleared = Remove(history);
+            TestAssert.True(cleared?.Removed == 2 && Remove(history) == null && data.InspectHistory(subject).Count == 0 &&
+                data.InspectHistory(foreign).Count == 1 && data.FindHistoryRemoval(subject, scope.WorkspaceId, history.PlanId) == cleared &&
+                data.FindHistoryRemoval(subject, Guid.NewGuid(), history.PlanId) == null &&
+                data.FindHistoryRemoval(foreign, scope.WorkspaceId, history.PlanId) == null, "History receipt isolation or replay");
+            if (data == sqlite)
+            {
+                using var reopened = new RelaxKonOsDbContext(options);
+                IBrowserRepository persisted = new SqliteBrowserRepository(reopened);
+                TestAssert.True(persisted.FindHistoryRemoval(subject, scope.WorkspaceId, history.PlanId) == cleared,
+                    "History receipt must survive a fresh database connection");
+            }
             data.UpsertBookmark(foreign, "foreign", "https://other.example/");
             data.UpsertBookmark(subject, "first", "https://one.example/");
             var review = BookmarkRemoval.Review(scope, data.InspectBookmarks(subject));
@@ -168,7 +210,7 @@ internal static class OptimizationChecks
         TestAssert.True(repo.DeleteBookmark(owner, bookmark.Id), "Owner can delete after foreign rejection");
         TestAssert.True(repo.DeleteHistory(owner, history.Id), "Owner can delete history after foreign rejection");
         TestAssert.True(!repo.DeleteBookmark(owner, bookmark.Id), "Repeated bookmark delete is false");
-        TestAssert.Equal(0, repo.ClearHistory(owner), "Both history indexes are cleared");
+        TestAssert.Equal(0, repo.InspectHistory(owner).Count, "Both history indexes are cleared");
         for (var i = 0; i < 12; i++) repo.UpsertHistory(owner, $"History {i}", $"https://history.test/{i}");
         TestAssert.Equal(1, repo.ListHistory(owner, 0, 0).Count, "History zero limit is bounded");
         TestAssert.Equal(5, repo.ListHistory(owner, 0, 5).Count, "History page size is honored");
@@ -321,7 +363,31 @@ internal static class OptimizationChecks
             TestAssert.Equal(HttpStatusCode.NoContent, deleted.StatusCode, "HTTP owner can delete after rejection");
         using var settings = await http.PutAsJsonAsync(BrowserApiRoutes.Settings, BrowserSettingsDto.Default with { HistoryEnabled = false });
         settings.EnsureSuccessStatusCode();
-        repo.ClearHistory(owner);
+        using var bulk = await http.DeleteAsync(BrowserApiRoutes.History);
+        TestAssert.Equal(HttpStatusCode.MethodNotAllowed, bulk.StatusCode, "History deletion requires a review");
+        using var query = await http.PostAsync(BrowserApiRoutes.HistoryRemovalReview + "?limit=1", null);
+        TestAssert.Equal(HttpStatusCode.BadRequest, query.StatusCode, "History review rejects query parameters");
+        using var historyPreview = await http.PostAsync(BrowserApiRoutes.HistoryRemovalReview, null);
+        historyPreview.EnsureSuccessStatusCode();
+        var historyReview = (await historyPreview.Content.ReadFromJsonAsync<HistoryRemovalReview>())!;
+        TestAssert.True(historyReview.Count == 550 && historyPreview.Headers.CacheControl?.NoStore == true &&
+            historyPreview.Headers.GetValues("Referrer-Policy").Single() == "no-referrer", "Review must cover unloaded history");
+        var historyRequest = new HistoryRemovalRequest(historyReview, HistoryRemovalReview.Target);
+        using var wrong = await http.PostAsJsonAsync(BrowserApiRoutes.HistoryRemovalApply,
+            historyRequest with { ConfirmedDataId = BookmarkRemovalReview.Target });
+        TestAssert.Equal(HttpStatusCode.Conflict, wrong.StatusCode, "Wrong confirmation accepted");
+        using var clearedHistory = await http.PostAsJsonAsync(BrowserApiRoutes.HistoryRemovalApply, historyRequest);
+        var historyReceipt = new HistoryRemovalReceipt(historyReview.PlanId, HistoryRemovalReview.Target, 550);
+        var historyRoute = BrowserApiRoutes.HistoryRemovalReceipt.Replace("{planId}", historyReview.PlanId);
+        TestAssert.True(clearedHistory.IsSuccessStatusCode &&
+            await clearedHistory.Content.ReadFromJsonAsync<HistoryRemovalReceipt>() == historyReceipt &&
+            await http.GetFromJsonAsync<HistoryRemovalReceipt>(historyRoute) == historyReceipt, "Full history receipt mismatch");
+        using var duplicate = await http.PostAsJsonAsync(BrowserApiRoutes.HistoryRemovalApply, historyRequest);
+        TestAssert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode, "Repeated history approval accepted");
+        http.DefaultRequestHeaders.Authorization = new("Bearer", Token(other));
+        using var foreignHistory = await http.GetAsync(historyRoute);
+        TestAssert.Equal(HttpStatusCode.NotFound, foreignHistory.StatusCode, "Foreign history receipt leaked");
+        http.DefaultRequestHeaders.Authorization = new("Bearer", Token(owner));
         using var visit = await http.PostAsJsonAsync(BrowserApiRoutes.History, new CreateHistoryEntryRequest("private", "https://private.example/"));
         TestAssert.True(visit.StatusCode == HttpStatusCode.Conflict && repo.ListHistory(owner, 0, 1).Count == 0, "Disabled history rejected server side");
         using var backup = await http.PostAsync(BrowserApiRoutes.Backup, null);
@@ -400,7 +466,8 @@ internal static class OptimizationChecks
                 (HttpMethod.Post, BrowserApiRoutes.BookmarksCreate), (HttpMethod.Post, BrowserApiRoutes.RemovalReview),
                 (HttpMethod.Post, BrowserApiRoutes.RemovalApply), (HttpMethod.Get, receiptRoute),
                 (HttpMethod.Delete, BrowserApiRoutes.Bookmarks + "/" + first[0].Id),
-                (HttpMethod.Post, BrowserApiRoutes.HistoryCreate), (HttpMethod.Delete, BrowserApiRoutes.HistoryClear),
+                (HttpMethod.Post, BrowserApiRoutes.HistoryCreate), (HttpMethod.Post, BrowserApiRoutes.HistoryRemovalReview),
+                (HttpMethod.Post, BrowserApiRoutes.HistoryRemovalApply), (HttpMethod.Get, historyRoute),
                 (HttpMethod.Delete, BrowserApiRoutes.History + "/" + Guid.NewGuid())
             })
             {

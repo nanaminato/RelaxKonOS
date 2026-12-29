@@ -20,12 +20,12 @@ internal static class BrowserCapabilityChecks
         var fixture = (BrowserCapabilityTransport)(object)transport;
         var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "browser-memory.json"));
         IBrowserData data = new ExternalBrowserData(transport, new ExternalServerConnection(memory.Capture(auth)));
-        await data.ClearHistoryAsync();
+        await data.ReviewHistoryRemovalAsync();
         var pending = data.ListHistoryAsync();
         session.ServiceId = "https://replacement.invalid";
         fixture.Pending.SetResult([]);
         await RejectAsync(() => pending);
-        await RejectAsync(() => data.ClearHistoryAsync());
+        await RejectAsync(() => data.ReviewHistoryRemovalAsync());
         if (fixture.Requests != 2) throw new InvalidOperationException("The old Browser contacted the replacement server.");
         Console.WriteLine("Browser SDK rejects stale reads and writes after a server change.");
         await VerifyTransportAsync();
@@ -45,6 +45,11 @@ internal static class BrowserCapabilityChecks
         await browser.ListBookmarksAsync();
         var plan = $"uplan-{Guid.NewGuid():N}";
         await RejectAsync(() => browser.GetBookmarkRemovalReceiptAsync(plan));
+        var history = new HistoryRemovalReview(plan, HistoryRemovalReview.Target, 3, DateTimeOffset.UtcNow.AddMinutes(1), "proof");
+        var request = new HistoryRemovalRequest(history, history.DataId);
+        await RejectAsync(() => browser.ReviewHistoryRemovalAsync());
+        await RejectAsync(() => browser.RemoveHistoryAsync(request));
+        await RejectAsync(() => browser.GetHistoryRemovalReceiptAsync(plan));
         var selection = "bkm-" + new string('b', 64);
         var review = new BookmarkRemovalReview(plan, BookmarkRemovalReview.Target, 7, DateTimeOffset.UtcNow.AddMinutes(2), "proof");
         var confirmation = new BookmarkRemovalRequest(review, BookmarkRemovalReview.Target);
@@ -60,20 +65,21 @@ internal static class BrowserCapabilityChecks
 
         session.Role = DeviceRole.Controller;
         session.OnToken = () => session.Address = "https://new.invalid";
-        await RejectAsync(() => browser.ClearHistoryAsync());
+        await RejectAsync(() => browser.RemoveHistoryAsync(request));
         if (wire.Requests != 1) throw new InvalidOperationException("Request followed a replaced transport.");
 
         session.Address = session.ServiceId;
         wire.Next = HttpStatusCode.Unauthorized;
         session.OnRefresh = () => session.Role = DeviceRole.Observer;
-        await RejectAsync(() => browser.ClearHistoryAsync());
+        await RejectAsync(() => browser.RemoveHistoryAsync(request));
         if (wire.Requests != 2) throw new InvalidOperationException("Replay bypassed updated browser authority.");
 
         session.Role = DeviceRole.Controller;
         wire.OnSend = () => session.Login = session.Login! with { Id = Guid.NewGuid() };
         await RejectAsync(() => browser.ListHistoryAsync());
         if (wire.Requests != 3) throw new InvalidOperationException("Unexpected stale response retry.");
-        await browser.ClearHistoryAsync();
+        wire.Expect = (HttpMethod.Post, BrowserApiRoutes.HistoryRemovalReview, history);
+        if (await browser.ReviewHistoryRemovalAsync() != history) throw new InvalidOperationException();
         if (wire.Requests != 4) throw new InvalidOperationException("Fresh session was not usable.");
         wire.OnSend = () => session.Role = DeviceRole.Observer;
         await RejectAsync(() => browser.GetBookmarkRemovalReceiptAsync(plan));
@@ -94,7 +100,15 @@ internal static class BrowserCapabilityChecks
         try { await browser.RevokeBookmarkUninstallAsync(selection + "/other"); throw new InvalidOperationException(); }
         catch (ArgumentException) { }
         if (wire.Requests != 9) throw new InvalidOperationException("Unexpected authorization request count.");
+        var cleared = new HistoryRemovalReceipt(plan, history.DataId, history.Count);
+        wire.Expect = (HttpMethod.Post, BrowserApiRoutes.HistoryRemovalApply, cleared);
+        if (await browser.RemoveHistoryAsync(request) != cleared) throw new InvalidOperationException();
+        wire.Expect = (HttpMethod.Get, BrowserApiRoutes.HistoryRemovalReceipt.Replace("{planId}", plan), cleared);
+        if (await browser.GetHistoryRemovalReceiptAsync(plan) != cleared) throw new InvalidOperationException();
         wire.NoReferrer = false;
+        wire.Expect = (HttpMethod.Post, BrowserApiRoutes.HistoryRemovalReview, history);
+        try { await browser.ReviewHistoryRemovalAsync(); throw new InvalidOperationException(); }
+        catch (InvalidDataException) { }
         wire.Expect = (HttpMethod.Post, BrowserApiRoutes.UninstallRevoke, null);
         try { await browser.RevokeBookmarkUninstallAsync(selection); throw new InvalidOperationException(); }
         catch (InvalidDataException) { }
@@ -120,7 +134,7 @@ internal static class BrowserCapabilityChecks
             {
                 Expect = null;
                 if (request.Method != step.Method || request.RequestUri.PathAndQuery != step.Route ||
-                    (request.Content != null) != (step.Route != BrowserApiRoutes.UninstallReview))
+                    (request.Content != null) != (step.Route is BrowserApiRoutes.UninstallAuthorize or BrowserApiRoutes.UninstallRevoke or BrowserApiRoutes.HistoryRemovalApply))
                     throw new InvalidOperationException("Unexpected uninstall request.");
                 if (step.Route == BrowserApiRoutes.UninstallRevoke)
                 {
@@ -168,7 +182,8 @@ public class BrowserCapabilityTransport : DispatchProxy
         return method?.Name switch
         {
             nameof(IBrowserData.ListHistoryAsync) => Pending.Task,
-            nameof(IBrowserData.ClearHistoryAsync) => Task.CompletedTask,
+            nameof(IBrowserData.ReviewHistoryRemovalAsync) => Task.FromResult(new HistoryRemovalReview(
+                $"uplan-{Guid.NewGuid():N}", HistoryRemovalReview.Target, 1, DateTimeOffset.UtcNow.AddMinutes(1), "proof")),
             _ => throw new NotSupportedException(method?.Name),
         };
     }

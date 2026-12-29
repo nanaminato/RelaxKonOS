@@ -86,8 +86,23 @@ public sealed class BrowserClient : IBrowserData
     public Task DeleteHistoryAsync(Guid id, CancellationToken ct = default) =>
         DeleteAsync(BrowserApiRoutes.HistoryDelete.Replace("{id}", id.ToString("D")), ct);
 
-    public Task ClearHistoryAsync(CancellationToken ct = default) =>
-        DeleteAsync(BrowserApiRoutes.HistoryClear, ct);
+    public Task<HistoryRemovalReview> ReviewHistoryRemovalAsync(CancellationToken ct = default) =>
+        SendAsync<HistoryRemovalReview>(HttpMethod.Post, BrowserApiRoutes.HistoryRemovalReview, ct: ct);
+
+    public Task<HistoryRemovalReceipt> RemoveHistoryAsync(HistoryRemovalRequest request, CancellationToken ct = default) =>
+        SendAsync<HistoryRemovalReceipt>(HttpMethod.Post, BrowserApiRoutes.HistoryRemovalApply, body: request, ct: ct);
+
+    public Task<HistoryRemovalReceipt> GetHistoryRemovalReceiptAsync(string planId, CancellationToken ct = default)
+    {
+        if (!BrowserApiRoutes.IsRemovalPlanId(planId)) throw new ArgumentException(nameof(planId));
+        return WorkspaceRequest.SendAsync(_http, _session, HttpMethod.Get,
+            BrowserApiRoutes.HistoryRemovalReceipt.Replace("{planId}", planId), null, (response, token) =>
+            {
+                if (response.IsSuccessStatusCode) UninstallResponse.Require(response);
+                return ReadAsync<HistoryRemovalReceipt>(response, token);
+            },
+            ct, "browser.error.not_signed_in", "browser.error.control_required", requireControl: true);
+    }
 
     private Task DeleteAsync(string route, CancellationToken ct) =>
         SendBoundAsync(HttpMethod.Delete, route, null, async (response, token) =>
@@ -99,7 +114,8 @@ public sealed class BrowserClient : IBrowserData
     private Task<T> SendAsync<T>(HttpMethod method, string route, object? body = null, CancellationToken ct = default) =>
         SendBoundAsync(method, route, body, (response, token) =>
         {
-            if (response.IsSuccessStatusCode && route is BrowserApiRoutes.UninstallReview or BrowserApiRoutes.UninstallAuthorize)
+            if (response.IsSuccessStatusCode && route is BrowserApiRoutes.UninstallReview or BrowserApiRoutes.UninstallAuthorize
+                or BrowserApiRoutes.HistoryRemovalReview or BrowserApiRoutes.HistoryRemovalApply)
                 UninstallResponse.Require(response);
             return ReadAsync<T>(response, token);
         }, ct);

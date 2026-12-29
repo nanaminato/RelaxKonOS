@@ -225,14 +225,42 @@ public static class BrowserEndpoints
         .RequireAuthorization(ManagePolicy)
         .WithTags("Browser");
 
-        // DELETE history — 清空当前用户全部历史记录
-        app.MapDelete(BrowserApiRoutes.HistoryClear, (ClaimsPrincipal principal, IBrowserRepository repo) =>
+        app.MapPost(BrowserApiRoutes.HistoryRemovalReview, async (HttpContext context, IBrowserRepository repo, IAuthorizationService authorization) =>
         {
-            var n = repo.ClearHistory(GetUserId(principal));
-            return Results.Ok(new { removed = n });
-        })
-        .RequireAuthorization(ManagePolicy)
-        .WithTags("Browser");
+            context.Response.Headers.CacheControl = "no-store";
+            context.Response.Headers["Referrer-Policy"] = "no-referrer";
+            if (context.Request.QueryString.HasValue) return Results.BadRequest();
+            if (BusinessRemovalScope.From(context.User) is not { } scope) return Results.Forbid();
+            var state = repo.InspectHistory(scope.UserId);
+            if (!(await authorization.AuthorizeAsync(context.User, null, ManagePolicy)).Succeeded) return Results.Forbid();
+            return Results.Ok(HistoryRemoval.Review(scope, state));
+        }).RequireAuthorization(ManagePolicy).WithTags("Browser");
+
+        app.MapPost(BrowserApiRoutes.HistoryRemovalApply, (HttpContext context, HistoryRemovalRequest request,
+            IBrowserRepository repo, IAuthorizationService authorization) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            context.Response.Headers["Referrer-Policy"] = "no-referrer";
+            if (context.Request.QueryString.HasValue) return Results.BadRequest();
+            if (BusinessRemovalScope.From(context.User) is not { } scope) return Results.Forbid();
+            bool Current() => authorization.AuthorizeAsync(context.User, null, ManagePolicy)
+                .GetAwaiter().GetResult().Succeeded;
+            var receipt = HistoryRemoval.Apply(scope, repo, request, Current, context.RequestAborted);
+            return receipt == null ? Results.Conflict() : Results.Ok(receipt);
+        }).WithMetadata(new RequestSizeLimitAttribute(8192)).RequireAuthorization(ManagePolicy).WithTags("Browser");
+
+        app.MapGet(BrowserApiRoutes.HistoryRemovalReceipt, async (HttpContext context, string planId,
+            IBrowserRepository repo, IAuthorizationService authorization) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            context.Response.Headers["Referrer-Policy"] = "no-referrer";
+            if (context.Request.QueryString.HasValue) return Results.BadRequest();
+            if (BusinessRemovalScope.From(context.User) is not { } scope) return Results.Forbid();
+            if (!BrowserApiRoutes.IsRemovalPlanId(planId)) return Results.NotFound();
+            var receipt = repo.FindHistoryRemoval(scope.UserId, scope.WorkspaceId, planId);
+            if (!(await authorization.AuthorizeAsync(context.User, null, ManagePolicy)).Succeeded) return Results.Forbid();
+            return receipt == null ? Results.NotFound() : Results.Ok(receipt);
+        }).RequireAuthorization(ManagePolicy).WithTags("Browser");
 
         return app;
     }

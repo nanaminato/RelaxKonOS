@@ -244,7 +244,9 @@ Server MVC（`AddControllers().AddJsonOptions`）与 SignalR（`AddSignalR().Add
 | GET    | `/api/v1.0/browser/history` | query: `offset`（默认 0）、`limit`（默认 100，上限 500） | `HistoryEntryDto[]`    | JWT |
 | POST   | `/api/v1.0/browser/history`        | `CreateHistoryEntryRequest`    | `HistoryEntryDto`（201） | JWT |
 | DELETE | `/api/v1.0/browser/history/{id}`   | —                              | 204                    | JWT |
-| DELETE | `/api/v1.0/browser/history`        | —                              | `{ removed }`          | JWT |
+| POST | `/api/v1.0/browser/history/removal/review` | — | `HistoryRemovalReview`，含计划号、目标、总数、到期时间和受保护的证明 | BrowserManage |
+| POST | `/api/v1.0/browser/history/removal/apply` | `HistoryRemovalRequest`，提交原 review 和 confirmedDataId 为 browser.history | `HistoryRemovalReceipt`，含计划号、目标和删除数量。记录内容、会话或确认目标不匹配返回 409 | BrowserManage |
+| GET | `/api/v1.0/browser/history/removal/receipts/{planId}` | 原评审计划号 | 同账号同工作区控制端查询，未提交或跨作用域返回 404，观察端返回 403。三条清空路由均禁止缓存和传递来源 | BrowserManage |
 
 浏览器集合查询统一采用 `BrowserQueryLimits`：`offset < 0` 归一为 0，`limit < 1` 归一为 1，`limit > 500` 归一为 500。书签按标题、ID 排序，历史按访问时间、ID 倒序；响应仍为单页 DTO 数组，少于请求页长表示已到末尾。`limit=0` 不再表示无限返回；旧契约直接替换。并发修改集合可能改变 offset，客户端本地写入后重新加载首屏，追加页按 ID 去重。
 

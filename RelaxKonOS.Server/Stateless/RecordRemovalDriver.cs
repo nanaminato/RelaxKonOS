@@ -17,6 +17,9 @@ internal sealed class RecordRemovalDriver : IUninstallExecutionDriver
     internal static readonly Selection Bookmarks = new(BookmarkRemovalReview.Target,
         "relaxkonos.browser", "Remove the reviewed bookmarks of the current account.");
 
+    internal static readonly Selection History = new(HistoryRemovalReview.Target,
+        "relaxkonos.browser", "Remove the reviewed browsing history of the current account.");
+
     internal static bool Execute(string planId, DateTimeOffset expires, string expected, string current,
         int count, Func<int> remove, Func<bool> authorized, CancellationToken ct, Selection selection)
     {
@@ -49,7 +52,8 @@ internal sealed class RecordRemovalDriver : IUninstallExecutionDriver
         plan = new(planId, expected, DateTimeOffset.UtcNow,
             new(false, false, [], [], [target], [target]),
             [new("business-data." + target, UninstallResourceScope.BusinessData, target, selection.Owner,
-                [], UninstallResourceAction.DestroyData, "No downtime.", "Restore from an independent backup.",
+                [], UninstallResourceAction.DestroyData, "No downtime.",
+                selection == History ? "This deletion cannot be undone." : "Restore from an independent backup.",
                 selection.Consequence)], [], []);
     }
 

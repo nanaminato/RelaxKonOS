@@ -28,5 +28,7 @@ public interface IBrowserData
     Task<IReadOnlyList<HistoryEntryDto>> ListHistoryAsync(int offset = 0, int limit = BrowserQueryLimits.DefaultPageSize, CancellationToken ct = default);
     Task<HistoryEntryDto> RecordVisitAsync(string title, string url, CancellationToken ct = default);
     Task DeleteHistoryAsync(Guid id, CancellationToken ct = default);
-    Task ClearHistoryAsync(CancellationToken ct = default);
+    Task<HistoryRemovalReview> ReviewHistoryRemovalAsync(CancellationToken ct = default);
+    Task<HistoryRemovalReceipt> RemoveHistoryAsync(HistoryRemovalRequest request, CancellationToken ct = default);
+    Task<HistoryRemovalReceipt> GetHistoryRemovalReceiptAsync(string planId, CancellationToken ct = default);
 }

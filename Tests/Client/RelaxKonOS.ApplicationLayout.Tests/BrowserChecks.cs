@@ -477,7 +477,7 @@ internal static class BrowserChecks
             {
                 prompts++;
                 Check(title == model.Text.Get("browser.clear_" + key)
-                    && message == (bookmarks ? model.Text.Format("browser.confirm_clear_bookmarks", 150) : model.Text.Get("browser.confirm_clear_history")) && !message.StartsWith("browser.")
+                    && message == (bookmarks ? model.Text.Format("browser.confirm_clear_bookmarks", 150) : model.Text.Format("browser.confirm_clear_history", 130)) && !message.StartsWith("browser.")
                     && action == model.Text.Get("browser.clear"), "Confirmation identifies the collection.");
                 return Task.FromResult(allow);
             };
@@ -502,6 +502,20 @@ internal static class BrowserChecks
         recovering.CheckBookmarkRemovalCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(lost.RemovalCalls == 1 && lost.ReceiptReads == 2 && !recovering.CanCheckBookmarkRemoval &&
             recovering.Bookmarks.Single().Id == added.Id, "Confirmation must preserve later additions.");
+        var visits = new BrowserFixtureClient(1, 130) { LoseRemovalResponse = true, ReceiptOffline = true };
+        var historyModel = new BrowserViewModel(visits, Language) { ConfirmClearAsync = (_, _, _) => Task.FromResult(true) };
+        historyModel.LoadAsync().GetAwaiter().GetResult();
+        historyModel.SwitchToHistoryCommand.Execute(null);
+        historyModel.ClearHistoryCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(visits.RemovalCalls == 1 && visits.ReceiptReads == 1 && historyModel.CanCheckHistoryRemoval &&
+            !historyModel.CanCheckBookmarkRemoval, "History requires its own receipt check.");
+        var newer = visits.RecordVisitAsync("After", "https://after.example.test/").GetAwaiter().GetResult();
+        visits.History.Add(newer);
+        visits.ReceiptOffline = false;
+        historyModel.CheckHistoryRemovalCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(visits.RemovalCalls == 1 && visits.ReceiptReads == 2 && !historyModel.CanCheckHistoryRemoval &&
+            historyModel.History.Single().Id == newer.Id && visits.Bookmarks.Count == 1,
+            "Receipt recovery must preserve new history and bookmarks.");
         Console.WriteLine("PASS: Browser collection clear confirmation, cancellation, pagination and lost response recovery.");
     }
 
@@ -799,5 +813,24 @@ internal sealed class BrowserFixtureClient : IBrowserData
         Restores++;
         return Task.FromResult(new BrowserRestoreResult(0, Bookmarks.Count));
     }
-    public Task ClearHistoryAsync(CancellationToken ct = default) { History.Clear(); return Task.CompletedTask; }
+    public Task<HistoryRemovalReview> ReviewHistoryRemovalAsync(CancellationToken ct = default) =>
+        Task.FromResult(new HistoryRemovalReview($"uplan-{Guid.NewGuid():N}", HistoryRemovalReview.Target, History.Count,
+            DateTimeOffset.UtcNow.AddMinutes(1), "proof"));
+    public Task<HistoryRemovalReceipt> RemoveHistoryAsync(HistoryRemovalRequest request, CancellationToken ct = default)
+    {
+        if (request.ConfirmedDataId != HistoryRemovalReview.Target || request.Review.Count != History.Count)
+            throw new InvalidOperationException();
+        History.Clear();
+        LastHistoryReceipt = new HistoryRemovalReceipt(request.Review.PlanId, request.Review.DataId, request.Review.Count);
+        RemovalCalls++;
+        if (LoseRemovalResponse) throw new IOException("Reply lost");
+        return Task.FromResult(LastHistoryReceipt);
+    }
+    private HistoryRemovalReceipt? LastHistoryReceipt { get; set; }
+    public Task<HistoryRemovalReceipt> GetHistoryRemovalReceiptAsync(string planId, CancellationToken ct = default)
+    {
+        ReceiptReads++;
+        if (ReceiptOffline) throw new IOException("Offline");
+        return Task.FromResult(LastHistoryReceipt?.PlanId == planId ? LastHistoryReceipt : throw new InvalidOperationException());
+    }
 }

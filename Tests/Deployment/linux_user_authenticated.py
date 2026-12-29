@@ -42,7 +42,7 @@ def request(path, method="GET", body=None, expected=200, headers=None, raw=False
         content = response.read(4194304)
         if response.status not in (expected if isinstance(expected, tuple) else (expected,)):
             raise RuntimeError(f"{method} {path.split('?')[0]} HTTP {response.status}, expected {expected}")
-        if "/uninstall/" in path and 200 <= response.status < 300:
+        if ("/uninstall/" in path or "/browser/history/removal/" in path) and 200 <= response.status < 300:
             assert "no-store" in response.getheader("Cache-Control", "").lower().split(",")
             assert response.getheader("Referrer-Policy", "").lower() == "no-referrer"
         if raw or not content or response.status >= 400:
@@ -52,6 +52,22 @@ def request(path, method="GET", body=None, expected=200, headers=None, raw=False
 
 def api(route, method="GET", body=None, expected=200, headers=None, raw=False):
     return request("/api/v1.0/" + route, method, None if body is None else json.dumps(body), expected, headers, raw)
+
+
+def remove_reviewed_history(count):
+    path = "browser/history"
+    api(path, "DELETE", expected=405)
+    review = api(path + "/removal/review", "POST")
+    assert review["count"] == count and review["dataId"] == "browser.history"
+    assert set(review) == {"planId", "dataId", "count", "expiresAt", "proof"}
+    apply = path + "/removal/apply"
+    request = dict(review=review, confirmedDataId="browser.history")
+    api(apply, "POST", dict(request, confirmedDataId="browser.bookmarks"), 409)
+    receipt = dict(planId=review["planId"], dataId="browser.history", removed=count)
+    assert api(apply, "POST", request) == receipt
+    api(apply, "POST", request, 409)
+    assert not api(path) and api(path + "/removal/receipts/" + review["planId"]) == receipt
+    print("PASS reviewed history removal, retired bulk DELETE, wrong target, replay and receipt", count, flush=True)
 
 
 def remove_reviewed_bookmarks(count):
@@ -315,7 +331,7 @@ if sys.argv[4] == "send":
     print("Encrypted bookmark fixture " + json.dumps(packet), flush=True)
     print("PASS signed-in LinuxUser sent three bookmarks", hashlib.sha256(result.stdout).hexdigest(), flush=True)
     remove_reviewed_bookmarks(3)
-    api("browser/history", "DELETE")
+    remove_reviewed_history(1)
     sys.exit(0)
 
 if sys.argv[4] in ("transfer", "subscription"):
@@ -605,9 +621,11 @@ if restoring:
     api(bookmarks + "/restore", "POST", saved, 403)
     api(history, "POST", example, 403)
     api(history + "/" + str(uuid.uuid4()), "DELETE", expected=403)
-    api(history, "DELETE", expected=403)
+    api(history + "/removal/review", "POST", expected=403)
+    api(history + "/removal/apply", "POST", {}, 403)
+    api(history + "/removal/receipts/uplan-" + uuid.uuid4().hex, expected=403)
     assert api(bookmarks) == restored and not api(history)
-    print("PASS previous controller retained three browser reads and lost ten management actions", flush=True)
+    print("PASS previous controller retained three browser reads and lost twelve management actions", flush=True)
     api(peer_route, expected=404)
     assert api(first_route)["rootPath"] == str(folder)
     print("PASS takeover preserves authorized reads, denies former control and isolates Git references", flush=True)
@@ -660,6 +678,10 @@ print("PASS Settings and Registry share conditional revisions and reject stale w
 settings = api("browser/settings")
 assert settings["historyEnabled"]
 api(history, "POST", dict(title="Past", url="https://past.test/"), 201)
+prior = api(history + "/removal/review", "POST")
+api(history, "POST", dict(title="Past", url="https://past.test/"), 201)
+api(history + "/removal/apply", "POST", dict(review=prior, confirmedDataId="browser.history"), 409)
+assert api(history)[0]["visitCount"] == 2
 settings["historyEnabled"] = False
 assert not api("browser/settings", "PUT", settings)["historyEnabled"]
 api(history, "POST", dict(title="Hidden", url="https://hidden.test/"), 409)
@@ -671,7 +693,7 @@ sealed = base64.b64decode(saved["data"], validate=True)
 assert b"example.test" not in sealed and b"past.test" not in sealed
 backup_file.write_bytes(sealed)
 remove_reviewed_bookmarks(1)
-api(history, "DELETE")
+remove_reviewed_history(1)
 damaged = json.loads(sealed)
 damaged["Manifest"]["CreatedAtUtc"] = "2024-01-01T00:00:00Z"
 api(bookmarks + "/restore", "POST", dict(data=base64.b64encode(json.dumps(damaged).encode()).decode()), 409)

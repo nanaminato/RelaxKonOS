@@ -13,16 +13,19 @@ public interface IBrowserRepository
     IReadOnlyList<Bookmark> SnapshotBookmarks(Guid userId);
     int MergeBookmarks(Guid userId, IReadOnlyList<CreateBookmarkRequest> entries);
     bool DeleteBookmark(Guid userId, Guid bookmarkId);
-    internal BookmarkInventory InspectBookmarks(Guid userId);
+    internal BrowserInventory InspectBookmarks(Guid userId);
     internal bool RemoveBookmarks(Guid userId, Guid workspaceId, BookmarkRemovalReceipt receipt,
-        Func<BookmarkInventory, Func<int>, bool> execute, Func<bool> canCommit);
+        Func<BrowserInventory, Func<int>, bool> execute, Func<bool> canCommit);
     internal BookmarkRemovalReceipt? FindBookmarkRemoval(Guid userId, Guid workspaceId, string planId);
 
     // ── history ──
     IReadOnlyList<HistoryEntry> ListHistory(Guid userId, int offset, int limit);
     HistoryEntry UpsertHistory(Guid userId, string title, string url);
     bool DeleteHistory(Guid userId, Guid entryId);
-    int ClearHistory(Guid userId);
+    internal BrowserInventory InspectHistory(Guid userId);
+    internal bool RemoveHistory(Guid userId, Guid workspaceId, HistoryRemovalReceipt receipt,
+        Func<BrowserInventory, Func<int>, bool> execute, Func<bool> canCommit);
+    internal HistoryRemovalReceipt? FindHistoryRemoval(Guid userId, Guid workspaceId, string planId);
 }
 
 /// <summary>内存实现。Singleton。锁内同步两个字典按 (userId, url) 索引。内存实现，重启丢失（与 InMemory 仓储一致）。</summary>
@@ -30,6 +33,7 @@ public sealed class InMemoryBrowserRepository : IBrowserRepository
 {
     private readonly object _gate = new();
     private readonly Dictionary<string, (Guid User, Guid Workspace, BookmarkRemovalReceipt Receipt)> _removals = new();
+    private readonly Dictionary<string, (Guid User, Guid Workspace, HistoryRemovalReceipt Receipt)> _historyRemovals = new();
     private readonly Dictionary<(Guid userId, string url), Bookmark> _bookmarks = new();
     private readonly Dictionary<Guid, Bookmark> _bookmarkById = new();
     private readonly Dictionary<(Guid userId, string url), HistoryEntry> _history = new();
@@ -108,16 +112,16 @@ public sealed class InMemoryBrowserRepository : IBrowserRepository
         }
     }
 
-    BookmarkInventory IBrowserRepository.InspectBookmarks(Guid userId)
+    BrowserInventory IBrowserRepository.InspectBookmarks(Guid userId)
     {
         lock (_gate) return Inventory(userId);
     }
 
-    private BookmarkInventory Inventory(Guid userId) =>
-        BookmarkInventory.Measure(_bookmarks.Values.Where(b => b.UserId == userId).OrderBy(b => b.Id));
+    private BrowserInventory Inventory(Guid userId) =>
+        BrowserInventory.Measure(_bookmarks.Values.Where(b => b.UserId == userId).OrderBy(b => b.Id));
 
     bool IBrowserRepository.RemoveBookmarks(Guid userId, Guid workspaceId, BookmarkRemovalReceipt receipt,
-        Func<BookmarkInventory, Func<int>, bool> execute, Func<bool> canCommit)
+        Func<BrowserInventory, Func<int>, bool> execute, Func<bool> canCommit)
     {
         lock (_gate)
         {
@@ -127,7 +131,7 @@ public sealed class InMemoryBrowserRepository : IBrowserRepository
             var rows = _bookmarks.Values.Where(b => b.UserId == userId).OrderBy(b => b.Id).ToArray();
             var staged = false;
             if (rows.Length != receipt.Removed ||
-                !execute(BookmarkInventory.Measure(rows), () => { staged = true; return rows.Length; }) ||
+                !execute(BrowserInventory.Measure(rows), () => { staged = true; return rows.Length; }) ||
                 !staged || !canCommit()) return false;
             _removals.Add(receipt.PlanId, (userId, workspaceId, receipt));
             foreach (var row in rows)
@@ -201,18 +205,42 @@ public sealed class InMemoryBrowserRepository : IBrowserRepository
         }
     }
 
-    public int ClearHistory(Guid userId)
+    BrowserInventory IBrowserRepository.InspectHistory(Guid userId)
+    {
+        lock (_gate) return HistoryInventory(userId);
+    }
+
+    private BrowserInventory HistoryInventory(Guid userId) =>
+        BrowserInventory.Measure(_history.Values.Where(b => b.UserId == userId).OrderBy(b => b.Id));
+
+    bool IBrowserRepository.RemoveHistory(Guid userId, Guid workspaceId, HistoryRemovalReceipt receipt,
+        Func<BrowserInventory, Func<int>, bool> execute, Func<bool> canCommit)
     {
         lock (_gate)
         {
-            var toRemove = _history.Where(kv => kv.Key.userId == userId).Select(kv => kv.Value.Id).ToList();
-            foreach (var id in toRemove)
+            if (_historyRemovals.ContainsKey(receipt.PlanId)) return false;
+            // Stage the selected records until both the coordinator and the
+            // final authorization check have succeeded under the same lock.
+            var rows = _history.Values.Where(b => b.UserId == userId).OrderBy(b => b.Id).ToArray();
+            var staged = false;
+            if (rows.Length != receipt.Removed ||
+                !execute(BrowserInventory.Measure(rows), () => { staged = true; return rows.Length; }) ||
+                !staged || !canCommit()) return false;
+            _historyRemovals.Add(receipt.PlanId, (userId, workspaceId, receipt));
+            foreach (var row in rows)
             {
-                if (_historyById.Remove(id, out var h))
-                    _history.Remove((userId, h.Url), out _);
+                _historyById.Remove(row.Id);
+                _history.Remove((userId, row.Url));
             }
-            return toRemove.Count;
+            return true;
         }
+    }
+
+    HistoryRemovalReceipt? IBrowserRepository.FindHistoryRemoval(Guid userId, Guid workspaceId, string planId)
+    {
+        lock (_gate)
+            return _historyRemovals.TryGetValue(planId, out var entry) && entry.User == userId && entry.Workspace == workspaceId
+                ? entry.Receipt : null;
     }
 
     private static Bookmark Copy(Bookmark value) => new()
@@ -234,9 +262,9 @@ public sealed class InMemoryBrowserRepository : IBrowserRepository
 
 // Count and hash the entire account, including unloaded pages. Neither the
 // browser backup limit nor display ordering determines the deletion scope.
-internal sealed record BookmarkInventory(int Count, string Revision)
+internal sealed record BrowserInventory(int Count, string Revision)
 {
-    internal static BookmarkInventory Measure(IEnumerable<Bookmark> ordered)
+    internal static BrowserInventory Measure<T>(IEnumerable<T> ordered)
     {
         using var digest = System.Security.Cryptography.IncrementalHash.CreateHash(
             System.Security.Cryptography.HashAlgorithmName.SHA256);

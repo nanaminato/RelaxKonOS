@@ -41,7 +41,7 @@ internal readonly record struct BusinessRemovalScope(Guid UserId, Guid Workspace
 internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> factory,
     SessionValidityService validity, ILogger<BusinessUninstall> logger) : IHostedLifecycleService
 {
-    internal sealed record Grant(string PlanId, BusinessRemovalScope Scope, BookmarkInventory? Inventory,
+    internal sealed record Grant(string PlanId, BusinessRemovalScope Scope, BrowserInventory? Inventory,
         ProxyRemovalSelection? Proxy, ProxyUninstallEvidence? Evidence, FrpcAccessStore.DraftRemoval? Tunnel,
         BackupUninstallSelection? Backup, ComposeUninstallSelection? Compose, long SecurityVersion, string Method, DateTimeOffset GrantedAt, DateTimeOffset ExpiresAt, string DatabaseStamp)
     {
@@ -237,7 +237,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
     }
 
     private (string Id, DateTimeOffset Expiry)? Issue(BusinessRemovalScope scope, ClaimsPrincipal user,
-        string plan, DateTimeOffset deadline, BookmarkInventory? expected, ProxyRemovalSelection? proxy,
+        string plan, DateTimeOffset deadline, BrowserInventory? expected, ProxyRemovalSelection? proxy,
         string? state, CancellationToken ct, FrpcAccessStore.DraftRemoval? tunnel = null, StopProbe? probe = null,
         BackupUninstallSelection? backup = null, ComposeUninstallSelection? compose = null)
     {

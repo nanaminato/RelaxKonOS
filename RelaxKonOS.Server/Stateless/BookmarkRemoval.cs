@@ -8,47 +8,57 @@ namespace RelaxKonOS.Server.Stateless;
 
 // This P5 selection addresses one account's records. It cannot authorize a
 // filesystem operation, affect another account, or remove the SQLite database.
-internal static class BookmarkRemoval
+internal static class BrowserReviewProof
 {
-    private sealed record Approval(string PlanId, BookmarkInventory Inventory, DateTimeOffset ExpiresAt);
-    private const string Target = BookmarkRemovalReview.Target;
-    // Outstanding reviews expire on restart too. No additional persistent key
-    // or server-side copy of the bookmarks is needed.
+    internal sealed record Approval(string PlanId, BrowserInventory Inventory, DateTimeOffset ExpiresAt);
     private static readonly IDataProtector Reviews = new EphemeralDataProtectionProvider()
-        .CreateProtector("RelaxKonOS.Browser.BookmarkRemoval.v1");
+        .CreateProtector("RelaxKonOS.Browser.RecordRemoval.v1");
 
-    internal static BookmarkRemovalReview Review(BusinessRemovalScope scope, BookmarkInventory inventory, TimeProvider? clock = null,
-        bool uninstall = false)
+    private static IDataProtector Protector(BusinessRemovalScope scope, string target, bool uninstall) =>
+        Reviews.CreateProtector(target).CreateProtector(uninstall ? "uninstall" : "immediate").CreateProtector(scope.Binding);
+
+    internal static (Approval Plan, string Proof) Issue(BusinessRemovalScope scope, string target,
+        BrowserInventory inventory, TimeProvider? clock, bool uninstall)
     {
-        var approval = new Approval($"uplan-{Guid.NewGuid():N}", inventory, (clock ?? TimeProvider.System).GetUtcNow().AddMinutes(2));
-        var proof = Protector(scope, uninstall).Protect(JsonSerializer.Serialize(approval));
-        return new(approval.PlanId, Target, inventory.Count, approval.ExpiresAt, proof);
+        var plan = new Approval($"uplan-{Guid.NewGuid():N}", inventory, (clock ?? TimeProvider.System).GetUtcNow().AddMinutes(2));
+        return (plan, Protector(scope, target, uninstall).Protect(JsonSerializer.Serialize(plan)));
     }
 
-    private static IDataProtector Protector(BusinessRemovalScope scope, bool uninstall) =>
-        Reviews.CreateProtector(uninstall ? "uninstall" : "immediate").CreateProtector(scope.Binding);
-
-    internal static BookmarkInventory? Verify(BusinessRemovalScope scope, BookmarkRemovalRequest request, bool uninstall) =>
-        Validate(scope, request, uninstall)?.Inventory;
-
-    private static Approval? Validate(BusinessRemovalScope scope, BookmarkRemovalRequest request, bool uninstall)
+    internal static Approval? Validate(BusinessRemovalScope scope, string target, string planId, int count,
+        DateTimeOffset expiresAt, string? proof, bool uninstall)
     {
-        if (request is not { ConfirmedDataId: Target, Review: { DataId: Target, Count: > 0,
-                Proof.Length: > 0 and <= 2048 } review }) return null;
-        Approval? approval;
+        if (count <= 0 || proof is not { Length: > 0 and <= 2048 }) return null;
         try
         {
-            approval = JsonSerializer.Deserialize<Approval>(Protector(scope, uninstall).Unprotect(review.Proof));
+            var plan = JsonSerializer.Deserialize<Approval>(Protector(scope, target, uninstall).Unprotect(proof));
+            return plan != null && plan.PlanId == planId && plan.Inventory.Count == count &&
+                plan.ExpiresAt == expiresAt && plan.ExpiresAt > DateTimeOffset.UtcNow ? plan : null;
         }
         catch (Exception e) when (e is CryptographicException or JsonException or FormatException)
         {
             return null;
         }
-        if (approval == null || approval.PlanId != review.PlanId || approval.Inventory.Count != review.Count ||
-            approval.ExpiresAt != review.ExpiresAt || approval.ExpiresAt <= DateTimeOffset.UtcNow) return null;
-
-        return approval;
     }
+}
+
+internal static class BookmarkRemoval
+{
+    private const string Target = BookmarkRemovalReview.Target;
+
+    internal static BookmarkRemovalReview Review(BusinessRemovalScope scope, BrowserInventory inventory, TimeProvider? clock = null,
+        bool uninstall = false)
+    {
+        var (plan, proof) = BrowserReviewProof.Issue(scope, Target, inventory, clock, uninstall);
+        return new(plan.PlanId, Target, inventory.Count, plan.ExpiresAt, proof);
+    }
+
+    internal static BrowserInventory? Verify(BusinessRemovalScope scope, BookmarkRemovalRequest request, bool uninstall) =>
+        Validate(scope, request, uninstall)?.Inventory;
+
+    private static BrowserReviewProof.Approval? Validate(BusinessRemovalScope scope, BookmarkRemovalRequest request, bool uninstall) =>
+        request is { ConfirmedDataId: Target, Review: { DataId: Target } review }
+            ? BrowserReviewProof.Validate(scope, Target, review.PlanId, review.Count, review.ExpiresAt, review.Proof, uninstall)
+            : null;
 
     internal static BookmarkRemovalReceipt? Apply(BusinessRemovalScope scope, IBrowserRepository repository,
         BookmarkRemovalRequest request, Func<bool> authorized, CancellationToken ct)
@@ -60,6 +70,32 @@ internal static class BookmarkRemoval
         var succeeded = repository.RemoveBookmarks(scope.UserId, scope.WorkspaceId, receipt, (inventory, delete) =>
             RecordRemovalDriver.Execute(approval.PlanId, approval.ExpiresAt, approval.Inventory.Revision,
                 inventory.Revision, inventory.Count, delete, authorized, ct, RecordRemovalDriver.Bookmarks), CanCommit);
+        return succeeded ? receipt : null;
+    }
+}
+
+internal static class HistoryRemoval
+{
+    private const string Target = HistoryRemovalReview.Target;
+
+    internal static HistoryRemovalReview Review(BusinessRemovalScope scope, BrowserInventory inventory, TimeProvider? clock = null)
+    {
+        var (plan, proof) = BrowserReviewProof.Issue(scope, Target, inventory, clock, uninstall: false);
+        return new(plan.PlanId, Target, inventory.Count, plan.ExpiresAt, proof);
+    }
+
+    internal static HistoryRemovalReceipt? Apply(BusinessRemovalScope scope, IBrowserRepository repository,
+        HistoryRemovalRequest request, Func<bool> authorized, CancellationToken ct)
+    {
+        if (request is not { ConfirmedDataId: Target, Review: { DataId: Target } review }) return null;
+        var approval = BrowserReviewProof.Validate(scope, Target, review.PlanId, review.Count, review.ExpiresAt,
+            review.Proof, uninstall: false);
+        if (approval == null) return null;
+        var receipt = new HistoryRemovalReceipt(approval.PlanId, Target, approval.Inventory.Count);
+        bool CanCommit() => authorized() && DateTimeOffset.UtcNow < approval.ExpiresAt && !ct.IsCancellationRequested;
+        var succeeded = repository.RemoveHistory(scope.UserId, scope.WorkspaceId, receipt, (inventory, delete) =>
+            RecordRemovalDriver.Execute(approval.PlanId, approval.ExpiresAt, approval.Inventory.Revision,
+                inventory.Revision, inventory.Count, delete, authorized, ct, RecordRemovalDriver.History), CanCommit);
         return succeeded ? receipt : null;
     }
 }

@@ -53,8 +53,14 @@ internal sealed class ExternalBrowserData(IBrowserData client, ExternalServerCon
     public Task DeleteHistoryAsync(Guid id, CancellationToken ct) =>
         RunAsync(() => client.DeleteHistoryAsync(id, ct), ct);
 
-    public Task ClearHistoryAsync(CancellationToken ct) =>
-        RunAsync(() => client.ClearHistoryAsync(ct), ct);
+    public Task<HistoryRemovalReview> ReviewHistoryRemovalAsync(CancellationToken ct) =>
+        RunAsync(() => client.ReviewHistoryRemovalAsync(ct), ct);
+
+    public Task<HistoryRemovalReceipt> RemoveHistoryAsync(HistoryRemovalRequest request, CancellationToken ct) =>
+        RunAsync(() => client.RemoveHistoryAsync(request, ct), ct);
+
+    public Task<HistoryRemovalReceipt> GetHistoryRemovalReceiptAsync(string planId, CancellationToken ct) =>
+        RunAsync(() => client.GetHistoryRemovalReceiptAsync(planId, ct), ct);
 
     private async Task<T> RunAsync<T>(Func<Task<T>> operation, CancellationToken ct)
     {

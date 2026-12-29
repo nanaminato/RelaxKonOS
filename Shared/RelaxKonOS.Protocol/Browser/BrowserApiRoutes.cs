@@ -53,8 +53,9 @@ public static class BrowserApiRoutes
     /// <summary>删除单条历史记录（DELETE，需 JWT）。route: id。仅当属于当前用户才删除。</summary>
     public const string HistoryDelete = $"/{V1}/browser/history/{{id}}";
 
-    /// <summary>清空当前用户全部历史记录（DELETE，需 JWT）。</summary>
-    public const string HistoryClear = $"/{V1}/browser/history";
+    public const string HistoryRemovalReview = $"{History}/removal/review";
+    public const string HistoryRemovalApply = $"{History}/removal/apply";
+    public const string HistoryRemovalReceipt = $"{History}/removal/receipts/{{planId}}";
 }
 
 public sealed record BrowserBackup(byte[] Data)
@@ -82,3 +83,15 @@ public sealed record BookmarkUninstallAuthorization(string PlanId, string Author
 }
 
 public sealed record BookmarkRemovalReceipt(string PlanId, string DataId, int Removed);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record HistoryRemovalReview(string PlanId, string DataId, int Count, DateTimeOffset ExpiresAt, string Proof)
+{
+    public const string Target = "browser.history";
+    public override string ToString() => $"History removal plan {PlanId} ({Count} records)";
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record HistoryRemovalRequest(HistoryRemovalReview Review, string ConfirmedDataId);
+
+public sealed record HistoryRemovalReceipt(string PlanId, string DataId, int Removed);

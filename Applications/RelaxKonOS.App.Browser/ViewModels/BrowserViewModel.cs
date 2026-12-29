@@ -244,7 +244,7 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
     [ObservableProperty] private bool _isCurrentBookmarked;
     public bool CanLoadMoreBookmarks => HasMoreBookmarks && ActiveSidebarTab == SidebarTab.Bookmarks;
     public bool CanLoadMoreHistory => HasMoreHistory && ActiveSidebarTab == SidebarTab.History;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanLoadMoreBookmarks)), NotifyPropertyChangedFor(nameof(CanLoadMoreHistory)), NotifyPropertyChangedFor(nameof(IsHistorySidebar), nameof(CanCheckBookmarkRemoval)), NotifyPropertyChangedFor(nameof(SidebarTitle)), NotifyPropertyChangedFor(nameof(CollectionCountText)), NotifyPropertyChangedFor(nameof(IsBookmarksEmpty)), NotifyPropertyChangedFor(nameof(IsHistoryEmpty))] private SidebarTab _activeSidebarTab = SidebarTab.Bookmarks;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanLoadMoreBookmarks)), NotifyPropertyChangedFor(nameof(CanLoadMoreHistory)), NotifyPropertyChangedFor(nameof(IsHistorySidebar), nameof(CanCheckBookmarkRemoval), nameof(CanCheckHistoryRemoval)), NotifyPropertyChangedFor(nameof(SidebarTitle)), NotifyPropertyChangedFor(nameof(CollectionCountText)), NotifyPropertyChangedFor(nameof(IsBookmarksEmpty)), NotifyPropertyChangedFor(nameof(IsHistoryEmpty))] private SidebarTab _activeSidebarTab = SidebarTab.Bookmarks;
     [ObservableProperty] private bool _isSidebarVisible;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(FullScreenMenuText))]
@@ -636,19 +636,65 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
     [RelayCommand]
     private async Task ClearHistoryAsync()
     {
+        if (!HasHistory || ConfirmClearAsync is not { } confirm) return;
         try
         {
-            if (!HasHistory || ConfirmClearAsync is not { } confirm ||
-                !await confirm(Text.Get("browser.clear_history"), Text.Get("browser.confirm_clear_history"), Text.Get("browser.clear")))
-                return;
-            await _client.ClearHistoryAsync();
-            ++_historyGeneration;
-            History.Clear();
-            _historyOffset = 0;
-            HasMoreHistory = false;
-            StatusText = Text.Ref("browser.status.history_cleared");
+            var review = await _client.ReviewHistoryRemovalAsync();
+            if (!BrowserApiRoutes.IsRemovalPlanId(review.PlanId) || review.DataId != HistoryRemovalReview.Target ||
+                review.Count <= 0 || review.Proof is not { Length: > 0 and <= 2048 } || review.ExpiresAt <= DateTimeOffset.UtcNow)
+                throw new InvalidDataException();
+            if (!await confirm(Text.Get("browser.clear_history"), Text.Format("browser.confirm_clear_history", review.Count),
+                    Text.Get("browser.clear"))) return;
+            if (review.ExpiresAt <= DateTimeOffset.UtcNow) throw new InvalidDataException();
+            var expected = new HistoryRemovalReceipt(review.PlanId, review.DataId, review.Count);
+            try
+            {
+                if (await _client.RemoveHistoryAsync(new(review, HistoryRemovalReview.Target)) == expected)
+                {
+                    await ConfirmHistoryRemovalAsync(expected);
+                    return;
+                }
+            }
+            catch (Exception error) when (error is HttpRequestException or IOException or InvalidDataException or
+                OperationCanceledException or TimeoutException or System.Text.Json.JsonException)
+            {
+                // Only query this plan after an ambiguous response. Never retry a deletion here.
+            }
+            PendingHistoryRemoval = expected;
+            await CheckHistoryRemovalAsync();
         }
-        catch (Exception ex) { StatusText = Text.Ref("browser.status.history_clear_failed", ex.Message); }
+        catch (Exception) { StatusText = Text.Ref("browser.status.history_clear_failed"); }
+    }
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanCheckHistoryRemoval))]
+    private HistoryRemovalReceipt? _pendingHistoryRemoval;
+    public bool CanCheckHistoryRemoval => IsHistorySidebar && PendingHistoryRemoval != null;
+
+    [RelayCommand]
+    private async Task CheckHistoryRemovalAsync()
+    {
+        if (PendingHistoryRemoval is not { } expected) return;
+        try
+        {
+            var receipt = await _client.GetHistoryRemovalReceiptAsync(expected.PlanId);
+            if (PendingHistoryRemoval != expected) return;
+            if (receipt == expected)
+            {
+                await ConfirmHistoryRemovalAsync(receipt);
+                return;
+            }
+        }
+        catch (Exception) { /* The user can check the same receipt after reconnecting. */ }
+        if (PendingHistoryRemoval == expected)
+            StatusText = Text.Ref("browser.status.history_unconfirmed", expected.PlanId);
+    }
+
+    private async Task ConfirmHistoryRemovalAsync(HistoryRemovalReceipt receipt)
+    {
+        PendingHistoryRemoval = null;
+        StatusText = Text.Ref("browser.status.history_cleared", receipt.Removed);
+        try { await ReloadHistoryAsync(); }
+        catch (Exception ex) { StatusText = Text.Ref("browser.status.sync_failed", ex.Message); }
     }
 
     // ---- 侧边栏切换 ----
