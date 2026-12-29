@@ -1,0 +1,11 @@
+PASS verified systemd runner
+PASS LinuxSystem inbound online delete refused bare and rotated reviews then removed one draft
+PASS LinuxSystem enabled target, altered or unconfirmed review and revoked replay refused
+PASS LinuxSystem inbound revocation and purge blocked before stop
+PASS system uninstall uplan-a4a2259446524b158d3f428df546ac1f steps 6 keep False purge False
+PASS LinuxSystem scoped inbound receipt and sibling after reinstall uplan-d1bb762242984691a498ceec14d3cfed
+PASS system uninstall uplan-8017304f1a824d6bbe3e7b5a8315f9ef steps 5 keep False purge False
+PASS LinuxSystem inbound handoff, identity, replay and final retained uninstall
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+PASS upload removed
