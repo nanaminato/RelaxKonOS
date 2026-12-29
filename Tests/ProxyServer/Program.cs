@@ -356,6 +356,10 @@ try
     var laptop = (await service.ReadAsync(default)).Credentials.Single(c => c.Name == "Laptop");
     var laptopSubscription = await service.IssueSubscriptionAsync(new(laptop.Id, ["uri", "sing-box"]), "actor", Guid.NewGuid().ToString("N"), default);
     Check(laptopSubscription.Urls.Count == 2, "Every requested format gets a url");
+    var liveRow = (await store.ReadAsync(default)).Subscriptions.Single(s => s.Id == laptopSubscription.Subscription.Id);
+    var liveRevision = ProxyServerService.SubscriptionRevision(liveRow);
+    Check(await service.DeleteSubscriptionAsync(liveRow.Id, new(true, liveRevision), default) == "proxy_server.subscription_changed",
+        "Removal cannot replace revocation");
     Check(await service.DeleteCredentialAsync(laptop.Id, new(true, laptop.RemovalRevision), default) == "proxy_server.credential_changed" &&
         !(await service.SubscriptionsAsync(default)).Single(s => s.Id == laptopSubscription.Subscription.Id).Revoked,
         "A subscription issued since confirmation cannot be implicitly revoked");
@@ -366,6 +370,31 @@ try
     Check((await service.SubscriptionsAsync(default)).Single(s => s.Id == laptopSubscription.Subscription.Id).Revoked,
         "Deleting a credential revokes the subscriptions it handed out");
     await ThrowsAsync(() => service.SubscriptionContentAsync(laptopSubscription.Token, "uri", default), "proxy_server.subscription_invalid");
+
+    var revokedState = await store.ReadAsync(default);
+    var revokedRow = revokedState.Subscriptions.Single(s => s.Id == issued.Subscription.Id);
+    var retired = revokedState.Subscriptions.Single(s => s.Id == liveRow.Id);
+    var deleteSubscription = new DeleteProxyServerRecord(true, ProxyServerService.SubscriptionRevision(revokedRow));
+    Check(await service.DeleteSubscriptionAsync(retired.Id, new(true, liveRevision), default) == "proxy_server.subscription_changed" &&
+        await service.DeleteSubscriptionAsync(retired.Id, deleteSubscription, default) == "proxy_server.subscription_changed" &&
+        await service.DeleteSubscriptionAsync(revokedRow.Id, deleteSubscription with { Confirmed = false }, default) == "proxy_server.request_invalid",
+        "Stale, crossed and unconfirmed subscription removals must fail");
+    foreach (var ambiguousState in new[] {
+        revokedState with { PendingRollback = true },
+        revokedState with { Subscriptions = [revokedRow, revokedRow] },
+        revokedState with { Subscriptions = [revokedRow, retired with { TokenHash = revokedRow.TokenHash }] }
+    })
+        Check(InboundRecordTransition.EligibleSubscription(ambiguousState, revokedRow.Id) == null, "Unsafe subscription selection");
+    Check(await service.DeleteSubscriptionAsync(revokedRow.Id, deleteSubscription, default) == null &&
+        await service.DeleteSubscriptionAsync(revokedRow.Id, deleteSubscription, default) == "proxy_server.subscription_not_found",
+        "Remove the exact revoked subscription once");
+    var afterDelete = await store.ReadAsync(default);
+    Check(afterDelete.Subscriptions.Single().Id == retired.Id && afterDelete.Credentials.Any(c => c.Id == phone.Id) &&
+        afterDelete.Receipts.Count == revokedState.Receipts.Count, "Subscription deletion exceeded its scope");
+    await ThrowsAsync(() => service.IssueSubscriptionAsync(new(phone.Id, ["uri"]), "actor", "subscription-key", default),
+        "proxy_server.subscription_not_found");
+    await ThrowsAsync(() => service.SubscriptionContentAsync(issued.Token, "uri", default), "proxy_server.subscription_invalid");
+    Console.WriteLine("PASS revoked subscription exact deletion, duplicate and active refusal, issue replay denied and sibling retained");
 
     Check(await service.RotateCredentialAsync(phone.Id, null, default) is null, "Rotate credential");
     await ThrowsAsync(() => service.ExportAsync(new(phone.Id, "uri"), default), "proxy_server.configuration_not_applied");

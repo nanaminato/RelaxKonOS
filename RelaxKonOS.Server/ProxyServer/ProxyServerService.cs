@@ -504,6 +504,30 @@ public sealed class ProxyServerService(
         finally { store.Gate.Release(); }
     }
 
+    internal static string SubscriptionRevision(StoredSubscription row)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(row);
+        try { return Convert.ToHexString(HMACSHA256.HashData(RemovalKey, bytes)); }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
+
+    internal async Task<string?> DeleteSubscriptionAsync(Guid id, DeleteProxyServerRecord request, CancellationToken ct)
+    {
+        if (id == Guid.Empty || !request.Valid()) return "proxy_server.request_invalid";
+        await store.Gate.WaitAsync(ct);
+        try
+        {
+            var state = await _publication.ReadStateAsync(ct);
+            if (state.Subscriptions.All(s => s.Id != id)) return "proxy_server.subscription_not_found";
+            if (InboundRecordTransition.EligibleSubscription(state, id) is not { } row ||
+                SubscriptionRevision(row) != request.ExpectedRevision) return "proxy_server.subscription_changed";
+            // Retain the issue receipt so a retry of the original key cannot create another URL.
+            await store.WriteAsync(state with { Subscriptions = state.Subscriptions.Where(s => s.Id != id).ToArray() }, ct);
+            return null;
+        }
+        finally { store.Gate.Release(); }
+    }
+
     public async Task<string?> RevokeSubscriptionAsync(Guid id, CancellationToken ct)
     {
         await store.Gate.WaitAsync(ct);

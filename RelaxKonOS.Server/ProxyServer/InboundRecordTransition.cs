@@ -72,6 +72,14 @@ internal sealed record InboundRecordTransition(InboundRecordKind Kind, Guid Reco
         state.PendingPublication == null && state.PendingPublicationOperationId == null && state.PendingPreviousHash == null &&
         !state.PendingRollback && !state.PendingQueuedPublication;
 
+    internal static StoredSubscription? EligibleSubscription(ProxyServerState state, Guid id)
+    {
+        if (id == Guid.Empty || !Settled(state) ||
+            state.Subscriptions.Where(s => s.Id == id).ToArray() is not [{ Revoked: true } row] ||
+            state.Subscriptions.Any(s => s.Id != id && s.TokenHash == row.TokenHash)) return null;
+        return row;
+    }
+
     internal static StoredPrincipal? EligiblePrincipal(ProxyServerState state, Guid id)
     {
         if (id == Guid.Empty || !Settled(state) || state.Credentials.Any(c => c.PrincipalId == id)) return null;

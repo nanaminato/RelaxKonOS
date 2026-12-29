@@ -234,6 +234,10 @@ UI 先选择目标：VLESS/Trojan/Hysteria2 分享 URI、sing-box 配置、Mihom
 
 执行时在发布锁内重新核对当前进程签发的校验值，覆盖凭据及密值、使用者、授权入站、关联订阅和当前、回滚及待发布版本中的该凭据。轮换、签发订阅或重启后须刷新再确认，过时请求以 `proxy_server.credential_changed` 失败。成功仅删除草稿凭据并撤销其订阅。已发布配置仍须另外发布变更，保留回滚材料。这一操作不授权平台卸载时清除整份账本。
 
+#### 单条已撤销入站订阅的移除
+
+加密账本支持逐条删除已撤销的订阅。当前服务进程用临时密钥绑定整条记录的修订。删除在发布锁内复核明确确认、撤销状态、目标唯一性、令牌摘要无重复、没有待处理发布以及当前修订一致。删除仅移除该订阅记录，保留凭据、其他订阅和原签发回执。相同签发键的重试不能生成新链接。过期但未撤销的记录仍须先撤销。存储层测试见 [ProxyServer](../../Tests/ProxyServer/Program.cs)。接口与客户端尚未接入。
+
 #### 停服后的单条代理用户交接
 
 加密存储层已支持只移除一个无凭据的代理用户。单元测试覆盖改名、变更关联账户、已禁用凭据引用、重复 ID、发布未决和跨类型同 ID，提交后复核同 ID 的凭据及其他记录仍在。系统版控制端通过[代理用户接口](../architecture/RelaxKonOS.Protocol.md#入站代理凭据管理)评审并明确确认。评审绑定名称、关联账户、当前会话、对象和期限，执行时复核无凭据引用。卸载器在第 6 阶段按 `proxy.principals.<代理用户ID>` 移除该条记录。凭据与代理用户共用一个授权位置，后签发的授权使先前授权失效。两类回执只能经对应接口查询。[两种系统版的离线预检](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#inbound-uninstall-498)拒绝共用回执表上的额外触发器和其他表指向它的外键。关联的系统账户、其他记录和代理引擎均保留。桌面安装清单要求代理服务端应用 1.0.4 或以上。桌面端在代理用户编辑区选择“卸载时删除代理用户”，核对名称、ID、关联账户和计划，按需显示授权码。变更选中项、退出或失去权限后关闭显示并尝试撤销。桌面专项已验证账户不一致、取消、切换选择和撤销。[Android](../../Client/RelaxKonOS.Client.Android/docs/features/ProxyServer.md) 已接入代理用户交接。[第 496 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#inbound-uninstall-496)已验两种系统版的在线接口、卸载和两轮重装。[第 497 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#inbound-uninstall-497)已验桌面端和 Android 模拟器分别向 Linux、Windows 系统版交接，重装后所选代理用户已移除，原使用者和两条凭据仍保留。
