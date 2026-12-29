@@ -1,0 +1,12 @@
+PASS WindowsSystem pinned Kestrel replacement, missing grant, missing revision and stale deletion refused
+PASS WindowsSystem review tamper, purpose, revoke, reuse, premature receipt and purge checks with services unchanged
+PASS WindowsSystem pinned TLS leaf and private Android loopback
+PASS Android LOGIN
+PASS Android INVENTORY
+PASS Android REVOKED
+PASS WindowsSystem Android certificate manager revoked and superseded codes blocked before stop
+PASS WindowsSystem stage 6 removed only selected Kestrel leaf, sibling file hashes intact uplan-f01e74e881fc4025bd367708715c0fad
+PASS Android controller closed handoff after shutdown, 1 instrumentation test
+PASS WindowsSystem same identity reinstall, bootstrap TLS, replay refused, sibling and receipt verified uplan-d31718c344424d70be950250bd56ac05
+PASS WindowsSystem online deletion by exact review followed by clean purge
+PASS temporary ADB and SSH forwarding closed
