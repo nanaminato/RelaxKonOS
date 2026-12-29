@@ -134,6 +134,24 @@ function Test-RetainedDirectory([string] $path) {
     return $null -ne $kind -and ($kind -ne 'directory' -or
         [Linq.Enumerable]::Any([IO.Directory]::EnumerateFileSystemEntries($path)))
 }
+function Test-ProxyArtifacts([string] $base) {
+    foreach ($name in 'Proxy\state','Proxy\config','Proxy\state\inbound','Proxy\config\inbound') {
+        $path = [IO.Path]::Combine($base,$name)
+        $kind = Get-Entry $path $true
+        if ($null -eq $kind) { continue }
+        if ($kind -ne 'directory') { return $true }
+        foreach ($child in [IO.Directory]::EnumerateFileSystemEntries($path)) {
+            $leaf = [IO.Path]::GetFileName($child)
+            if ($leaf -in @('proxy-operations.json.new','mihomo-version-probe.pending') -or
+                ($name -ne 'Proxy\state' -and $leaf -eq 'mihomo-runtime.json') -or
+                $leaf -like 'proxy-server.protected*' -or $leaf -like 'proxy-server.head*' -or
+                $leaf -like 'proxy-tun-recovery.json*' -or $leaf -like 'mihomo-publication.protected*' -or
+                $leaf -like '*.publication' -or $leaf -like 'active.yaml*' -or $leaf -like '.apply-*' -or
+                $leaf -like 'backup-*.yaml') { return $true }
+        }
+    }
+    return $false
+}
 function Test-ComposeMaterial([string] $path) {
     $entry = Get-Entry $path $true
     if ($null -eq $entry) { return $false }
@@ -239,9 +257,7 @@ function Get-Blockers {
             $null -ne (Get-Entry "$data\databases" $true) -or
             $null -ne (Get-Entry "$data\server\databases" $true) -or
             $null -ne (Get-Entry "$data\managed-mihomo") -or
-            $null -ne (Get-Entry "$data\Proxy\state\inbound\proxy-server.protected") -or
-            $null -ne (Get-Entry "$data\Proxy\state\inbound\proxy-server.protected.staged") -or
-            $null -ne (Get-Entry "$data\Proxy\config\inbound\proxy-server.head") -or
+            (Test-ProxyArtifacts $data) -or
             $null -ne (Get-Entry "$data\server\deployment\pending-transaction.json") -or
             $null -ne (Get-Entry "$data\deployment\pending-transaction.json") -or
             $null -ne (Get-Entry "$data\server\tunnels\frpc-publication.journal.json") -or

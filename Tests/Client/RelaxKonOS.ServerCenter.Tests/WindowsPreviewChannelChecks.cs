@@ -101,6 +101,18 @@ internal static class WindowsPreviewChannelChecks
         Check((await Probe(binding))?.DataBlocked == Finding.Present);
         Directory.Delete(database + "-wal");
         using var wal = File.Open(database + "-wal", FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+        foreach (var relative in new[] { @"Proxy\state\inbound\proxy-server.protected.expiry.new",
+            @"Proxy\config\inbound\PROXY-SERVER.HEAD.UNINSTALL", @"Proxy\state\proxy-operations.json.new",
+            @"Proxy\config\backup-id.yaml" })
+        {
+            var path = Path.Combine(dataRoot, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            using (File.Open(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+                Check((await Probe(binding))?.DataBlocked == Finding.Present);
+            File.Delete(path);
+        }
+        Check((await Probe(binding))?.DataBlocked == Finding.Absent);
+        Console.WriteLine("PASS Windows preview blocks isolated inbound, pending proxy and retained configuration without reading content.");
         foreach (var basis in new[] { dataRoot, storage.FullName })
         {
             var nested = Directory.CreateDirectory(Path.Combine(basis, "databases"));

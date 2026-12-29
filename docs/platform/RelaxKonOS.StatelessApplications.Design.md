@@ -301,6 +301,8 @@ Windows 系统版的本地和 SSH 预览单独核对续期服务的 LocalService
 
 Linux 系统版 SSH 预览还会分别核对 Docker 独立监测服务与代理凭据到期服务。两者和 Core 使用同一个程序。[只读采集](../../Client/RelaxKonOS.Client/Services/ServerCenter/UninstallPreview/LinuxUninstallFacts.py)检查单元路径、首行标记、文件权限、服务账号、当前版本及完整启动参数。运行中还需核对主进程用户、启动时间、可执行文件身份和命令行。已停止时要求主进程号为零。两次采集不一致则放弃本次结果，无法核实的项目显示未知。无需额外登录服务或提升 SSH 账号权限。没有进程读取权限时不能承诺服务会被移除。
 
+桌面端在本机 Windows 和 SSH 卸载预览中，按名称检查代理配置、状态及各自的入站子目录。保留的入站密文、授权头、未完成的写入和代理发布文件会阻止清空。Linux 系统版还检查 `/etc/relaxkonos/proxy` 里的授权头。目录无法核实时不能判定可清空。预览不读取上述文件内容，执行时仍须完成离线预检。
+
 [第 440 轮](RelaxKonOS.StatelessApplications.Acceptance.md#backup-orphans-440)已验 LinuxUser 重装。定义备份的保留策略通过私有账本登记待清理文件，只清理文件身份和密文摘要匹配的单个对象。清单丢失后的启动和重装会保留孤立密文与暂存残留，清空平台时继续按 `application-deployments.state` 阻断。详见[备份恢复契约](../applications/RelaxKonOS.BackupRecovery.Contract.md)。
 
 桌面本机与 SSH 卸载预览核对 Windows 两种模式数据根的 `deployment/.purge-sqlite`，SSH 预览还核对 Linux 个人版状态根、系统版数据根的 `.purge-sqlite`。已安装状态下出现这一项时，保留卸载和清空均按范围不符处理。只取元数据，不跟随链接、不传输文件内容或路径。读取失败时标为未知，两次观察结果不一致时放弃本次预览。

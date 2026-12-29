@@ -108,7 +108,7 @@ def inspect(path, operation="stat", *, owner=None, limit=LIMIT):
         if operation == "stat":
             require(stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode))
             return info
-        directory = operation in ("nonempty", "instances", "database-control", "compose")
+        directory = operation in ("nonempty", "proxy-artifacts", "inbound-head", "instances", "database-control", "compose")
         require(stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode))
         if owner is not None:
             require(info.st_uid == owner and not info.st_mode & 0o022)
@@ -135,6 +135,17 @@ def inspect(path, operation="stat", *, owner=None, limit=LIMIT):
                                 continue
                             content = True
                             break
+                    elif operation == "proxy-artifacts":
+                        # Keep the name-only checks in sync with ProxyPurgeEvidence.Scan.
+                        content = any(
+                            e.name.startswith(("proxy-server.protected", "proxy-server.head", "proxy-tun-recovery.json",
+                                               "mihomo-publication.protected", "active.yaml", ".apply-"))
+                            or e.name in ("mihomo-runtime.json", "mihomo-version-probe.pending", "proxy-operations.json.new")
+                            or e.name.endswith(".publication")
+                            or (e.name.startswith("backup-") and e.name.endswith(".yaml"))
+                            for e in entries)
+                    elif operation == "inbound-head":
+                        content = any(e.name.startswith("proxy-server.head") for e in entries)
                     elif operation == "database-control":
                         content = False
                         for entry in entries:
@@ -540,6 +551,18 @@ def main():
         return False
 
     def data_blocked():
+        for name in ("proxy/state", "proxy/config", "proxy/state/inbound", "proxy/config/inbound"):
+            try:
+                if inspect(state + "/" + name, "proxy-artifacts"):
+                    return True
+            except FileNotFoundError:
+                pass
+        if not personal:
+            try:
+                if inspect("/etc/relaxkonos/proxy", "inbound-head"):
+                    return True
+            except FileNotFoundError:
+                pass
         for name in ("server/managed-certificates", "webserver/nginx",
                      "server/application-deployments", "server/backup-recovery",
                      "server/tunnels/frp", "server/tunnels/recovery", "server/runtimes/frp/frps",

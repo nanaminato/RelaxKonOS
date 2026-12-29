@@ -62,7 +62,13 @@ internal static class LocalUninstallEvidenceChecks
         Check((await reader.ReadAsync(target, default)).CleanupProgram == Finding.Absent);
         File.WriteAllText(Path.Combine(version.FullName, "RelaxKonOS.Server.exe"), "fixture");
         foreach (var relative in new[] { @"Proxy\state\inbound\proxy-server.protected",
-            @"Proxy\state\inbound\proxy-server.protected.staged", @"Proxy\config\inbound\proxy-server.head" })
+            @"Proxy\state\inbound\proxy-server.protected.staged", @"Proxy\config\inbound\proxy-server.head",
+            @"Proxy\state\inbound\proxy-server.protected.expiry", @"Proxy\state\inbound\proxy-server.protected.expiry.new",
+            @"Proxy\state\inbound\proxy-server.protected.uninstall", @"Proxy\config\inbound\proxy-server.head.uninstall",
+            @"Proxy\config\inbound\PROXY-SERVER.HEAD.NEW", @"Proxy\state\proxy-server.protected.staged.new",
+            @"Proxy\config\proxy-server.head.recovered", @"Proxy\state\proxy-operations.json.new",
+            @"Proxy\state\proxy-tun-recovery.json.bak", @"Proxy\config\backup-id.yaml",
+            @"Proxy\state\mihomo-publication.protected", @"Proxy\config\active.yaml.bak" })
         {
             var path = Path.Combine(data, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);

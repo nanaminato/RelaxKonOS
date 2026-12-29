@@ -21,7 +21,7 @@ class PreviewTests(unittest.TestCase):
                 drift=False, state_fields=None, pam=b"local", private=False, database_error=None, count=1,
                 guardian=None, pending=False, db_control=None, sing_box=None, proxy_state=False, pg=None, running=None, ledger=None,
                 subscription_policy=False, override=None, missing_active=False, runtime_path=None, certificates=False,
-                changed_job=None, compose=False, samba=None, nginx=False, retained=None, recovery=None):
+                changed_job=None, compose=False, samba=None, nginx=False, retained=None, recovery=None, inbound=None):
         main = runpy.run_path(str(SOURCE))["main"]
         world = main.__globals__
         request = dict(mode="LinuxUser" if user else "LinuxSystem", id="rki-" + "1" * 32, version="v1")
@@ -67,6 +67,12 @@ class PreviewTests(unittest.TestCase):
                 if path == retained:
                     return True
                 raise FileNotFoundError()
+            if operation in ("proxy-artifacts", "inbound-head"):
+                if inbound is None or path != inbound[0]:
+                    raise FileNotFoundError()
+                if inbound[1] is None:
+                    raise PermissionError()
+                return inbound[1]
             if operation == "compose":
                 if compose is None:
                     raise PermissionError()
@@ -224,6 +230,38 @@ class PreviewTests(unittest.TestCase):
                 self.assertIn((target, "nonempty"), observed)
                 self.assertFalse(any(path.startswith(target + "/") for path, operation in observed))
 
+    def test_inbound_artifacts_metadata_only(self):
+        for user in (True, False):
+            for parent in ("proxy/state", "proxy/config", "proxy/state/inbound", "proxy/config/inbound"):
+                target = ("/state/" if user else "/data/") + parent
+                for value in (True, False, None):
+                    facts, observed = self.collect(user, inbound=(target, value))
+                    self.assertIs(facts["dataBlocked"], value)
+                    self.assertIn((target, "proxy-artifacts"), observed)
+            for value in (True, False, None):
+                facts, observed = self.collect(user, inbound=("/etc/relaxkonos/proxy", value))
+                self.assertIs(facts["dataBlocked"], False if user else value)
+                self.assertEqual(not user, ("/etc/relaxkonos/proxy", "inbound-head") in observed)
+
+    @unittest.skipUnless(sys.platform == "linux", "Requires Linux descriptor traversal")
+    def test_orphan_names_without_opening_contents(self):
+        check = runpy.run_path(str(SOURCE))["inspect"]
+        check.__globals__["mounts"] = set()
+        with tempfile.TemporaryDirectory() as root:
+            for leaf in ("proxy-server.protected.expiry", "proxy-server.protected.uninstall",
+                         "proxy-server.head.uninstall", "proxy-server.head.new", "proxy-server.protected.staged.new",
+                         "mihomo-publication.protected", ".apply-x", "x.publication", "backup-x.yaml", "active.yaml.tmp",
+                         "proxy-operations.json.new", "proxy-tun-recovery.json.bak", "mihomo-version-probe.pending"):
+                # A dangling link must be counted without opening or following it.
+                path = Path(root, leaf)
+                path.symlink_to("missing")
+                self.assertTrue(check(root, "proxy-artifacts"))
+                self.assertEqual(leaf.startswith("proxy-server.head"), check(root, "inbound-head"))
+                path.unlink()
+            Path(root, "unrelated").touch()
+            self.assertFalse(check(root, "proxy-artifacts"))
+            self.assertFalse(check(root, "inbound-head"))
+
     def test_nginx_metadata_only(self):
         for user in (True, False):
             for present in (True, False, None, "absent"):
@@ -310,6 +348,21 @@ class PreviewTests(unittest.TestCase):
             check(True, False)
             recovery.unlink()
             database.touch(mode=0)
+            check(False)
+            proxy = state / "proxy/state"
+            proxy.mkdir(parents=True)
+            (proxy / "ordinary").touch(mode=0)
+            check(False)
+            for artifact in ("proxy-server.protected.expiry", "proxy-server.protected.uninstall",
+                             "proxy-operations.json.new", "mihomo-publication.protected"):
+                (proxy / artifact).touch(mode=0)
+                check(True)
+                (proxy / artifact).unlink()
+            proxy.chmod(0)
+            try:
+                check(None)
+            finally:
+                proxy.chmod(0o700)
             check(False)
             web = state / "webserver"
             nginx = web / "nginx"

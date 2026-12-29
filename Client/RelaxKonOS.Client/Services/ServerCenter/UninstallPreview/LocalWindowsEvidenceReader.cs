@@ -276,6 +276,30 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
             }
             return false;
         }
+        bool ProxyArtifacts()
+        {
+            const StringComparison compare = StringComparison.OrdinalIgnoreCase;
+            foreach (var relative in new[] { @"Proxy\state", @"Proxy\config", @"Proxy\state\inbound", @"Proxy\config\inbound" })
+            {
+                var directory = Path.Combine(data, relative);
+                if (Attributes(directory, allowLeafLink: true) is not { } entry) continue;
+                if ((entry & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory) return true;
+                // Match the offline ProxyPurgeEvidence name predicates without reading any state file.
+                foreach (var child in Directory.EnumerateFileSystemEntries(directory))
+                {
+                    var name = Path.GetFileName(child);
+                    if (name.StartsWith("proxy-server.protected", compare) || name.StartsWith("proxy-server.head", compare) ||
+                        name.StartsWith("proxy-tun-recovery.json", compare) || name.Equals("proxy-operations.json.new", compare) ||
+                        name.StartsWith("mihomo-publication.protected", compare) || name.Equals("mihomo-version-probe.pending", compare) ||
+                        // The normal runtime marker is reported separately via NestedMihomo.
+                        relative != @"Proxy\state" && name.Equals("mihomo-runtime.json", compare) ||
+                        name.EndsWith(".publication", compare) ||
+                        name.StartsWith("active.yaml", compare) || name.StartsWith(".apply-", compare) ||
+                        name.StartsWith("backup-", compare) && name.EndsWith(".yaml", compare)) return true;
+                }
+            }
+            return false;
+        }
         Finding DataBlocker() => Observe("uninstall.ownership.unknown", () =>
             RetainedDirectory(@"server\managed-certificates") || RetainedDirectory("webserver") ||
             RetainedDirectory(@"server\application-deployments") || RetainedDirectory(@"server\backup-recovery") ||
@@ -286,9 +310,7 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
             Attributes(Path.Combine(data, "databases"), allowLeafLink: true) != null ||
             Attributes(Path.Combine(data, @"server\databases"), allowLeafLink: true) != null ||
             Attributes(Path.Combine(data, "managed-mihomo")) != null ||
-            Attributes(Path.Combine(data, @"Proxy\state\inbound\proxy-server.protected")) != null ||
-            Attributes(Path.Combine(data, @"Proxy\state\inbound\proxy-server.protected.staged")) != null ||
-            Attributes(Path.Combine(data, @"Proxy\config\inbound\proxy-server.head")) != null ||
+            ProxyArtifacts() ||
             Attributes(Path.Combine(data, @"server\deployment\pending-transaction.json")) != null ||
             Attributes(Path.Combine(data, @"deployment\pending-transaction.json")) != null ||
             Attributes(Path.Combine(data, @"server\tunnels\frpc-publication.journal.json")) != null || InvalidLedgerPath());
