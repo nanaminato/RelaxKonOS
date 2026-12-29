@@ -827,7 +827,10 @@ if Path('/opt/test-proxy-client').is_file():
     profile, orphan_id = state['selected'], state['orphan']
     before = [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
     runtime = data/'managed-mihomo'
-    registered = Path('/opt/test-proxy-client').read_text() == '--proxy-retained-android'
+    case = Path('/opt/test-proxy-client').read_text()
+    assert case in ('--proxy-retained-android', '--proxy-android', '--proxy-desktop')
+    registered = case == '--proxy-retained-android'
+    client_kind = 'desktop' if case == '--proxy-desktop' else 'android'
     if registered:
         import hashlib
         ledger = runtime/'state/archive-state.json'
@@ -837,7 +840,7 @@ if Path('/opt/test-proxy-client').is_file():
         original = fingerprint()
     else:
         assert not runtime.exists()
-    fields = receive_approval('android', password + ' ' + profile + ' ' + orphan_id, 485, count=6)
+    fields = receive_approval(client_kind, password + ' ' + profile + ' ' + orphan_id, 485, count=6)
     plans, revoked, issued = fields[:2], fields[2:4], fields[4:]
     assert all(re.fullmatch('uplan-[a-f0-9]{32}', plan) for plan in plans)
     for pair in (revoked, issued):
@@ -860,7 +863,7 @@ if Path('/opt/test-proxy-client').is_file():
     audit = [json.loads(line) for line in (data/'proxy/state/proxy-audit.jsonl').read_text().splitlines()]
     assert [(e['planId'], e['result']) for e in audit if e.get('planId') in plans] == [
         (plan, result) for plan in plans for result in ('started', 'succeeded')]
-    print('PASS Android orphan then profile received ordered started and succeeded audits')
+    print('PASS ' + client_kind.capitalize() + ' orphan then profile received ordered started and succeeded audits')
     control.write_text(json.dumps(dict(state, plans=plans)))
     assert install() == identity
     running = pid('server')

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Requires root on Ubuntu. Run only the supplied release in a disposable private boot.
 set -euo pipefail
-[[ $# == 3 || ( $# == 5 && $4 == --docker-watch ) || ( $# == 4 && ( $4 == --recovery-roles || $4 == --guardian-reboot || $4 == --tailscale-disable || $4 == --tunnel-uninstall || $4 == --proxy-uninstall || $4 == --bookmark-uninstall || $4 == --backup-removal || $4 == --backup-custom || $4 == --compose-discard || $4 == --compose-uninstall || $4 == --compose-uninstall-custom || $4 == --component-uninstall || $4 == --guardian-watch || $4 == --docker-watch ) ) || ( $# == 5 && ( $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --external-mihomo || $4 == --samba || $4 == --task-purge || $4 == --guardian-mobile || $4 == --compose-android || $4 == --compose-desktop || $4 == --backup-android || $4 == --backup-desktop || $4 == --backup-custom-android || $4 == --backup-custom-desktop || $4 == --bookmark-desktop || $4 == --proxy-android || $4 == --proxy-retained-android || $4 == --tunnel-definition-android || $4 == --tunnel-profile-android ) ) || ( $# == 7 && $4 == --managed-expiry ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --expiry-replay || $4 == --guardian-mismatch || $4 == --docker-watch-rollback ) ) ]] || exit 64
+[[ $# == 3 || ( $# == 5 && $4 == --docker-watch ) || ( $# == 4 && ( $4 == --recovery-roles || $4 == --guardian-reboot || $4 == --tailscale-disable || $4 == --tunnel-uninstall || $4 == --proxy-uninstall || $4 == --bookmark-uninstall || $4 == --backup-removal || $4 == --backup-custom || $4 == --compose-discard || $4 == --compose-uninstall || $4 == --compose-uninstall-custom || $4 == --component-uninstall || $4 == --guardian-watch || $4 == --docker-watch ) ) || ( $# == 5 && ( $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --external-mihomo || $4 == --samba || $4 == --task-purge || $4 == --guardian-mobile || $4 == --compose-android || $4 == --compose-desktop || $4 == --backup-android || $4 == --backup-desktop || $4 == --backup-custom-android || $4 == --backup-custom-desktop || $4 == --bookmark-desktop || $4 == --proxy-desktop || $4 == --proxy-android || $4 == --proxy-retained-android || $4 == --tunnel-definition-android || $4 == --tunnel-profile-android ) ) || ( $# == 7 && $4 == --managed-expiry ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --expiry-replay || $4 == --guardian-mismatch || $4 == --docker-watch-rollback ) ) ]] || exit 64
 nspawn=$(realpath -- "$1")
 bundle=$(realpath -- "$2")
 [[ $(id -u) == 0 && -x $nspawn && -f $bundle && $3 =~ ^[0-9a-f]{64}$ ]]
@@ -142,7 +142,7 @@ else
     elif [[ ${4:-} == --bookmark-desktop ]]; then
         touch "$root/opt/test-bookmark-client"
         set -- "$1" "$2" "$3" --bookmark-uninstall "$5"
-    elif [[ ${4:-} == --proxy-android || ${4:-} == --proxy-retained-android ]]; then
+    elif [[ ${4:-} == --proxy-desktop || ${4:-} == --proxy-android || ${4:-} == --proxy-retained-android ]]; then
         printf '%s' "$4" >"$root/opt/test-proxy-client"
         set -- "$1" "$2" "$3" --proxy-uninstall "$5"
     elif [[ ${4:-} == --tunnel-*-android ]]; then

@@ -44,6 +44,11 @@ internal static class NativeSiteHandoffChecks
                 || !Console.IsInputRedirected) return 64;
             if (scenario is "--bookmark-uninstall-handoff" or "--proxy-uninstall-handoff" or "--tunnel-uninstall-handoff" or "--backup-uninstall-handoff")
                 return await RecordUninstallHandoffChecks.RunAsync(address, scenario, language, ct);
+            if (scenario == "--linux-proxy-uninstall-handoff")
+            {
+                phase = "Linux proxy uninstall";
+                return await RecordUninstallHandoffChecks.LinuxProxyAsync(address, language, ct);
+            }
             if (scenario == "--linux-bookmark-uninstall-handoff")
             {
                 phase = "Linux account bookmark uninstall";

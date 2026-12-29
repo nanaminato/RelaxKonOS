@@ -106,7 +106,7 @@ def desktop_client(stack, assembly, port, target, password, kind):
     require(Path(assembly).name == "RelaxKonOS.WindowPreviews.Tests.dll" and Path(assembly).is_file(),
             "Missing desktop preview runner")
     scenario = {"backup": "--linux-backup-uninstall-handoff", "bookmark": "--linux-bookmark-uninstall-handoff",
-                "compose": "--compose-uninstall-handoff"}[kind]
+                "proxy": "--linux-proxy-uninstall-handoff", "compose": "--compose-uninstall-handoff"}[kind]
     process = subprocess.Popen(["dotnet", str(assembly), scenario, "http://127.0.0.1:" + str(port)],
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
     timeout = threading.Timer(160, process.kill)
@@ -136,7 +136,7 @@ def desktop_client(stack, assembly, port, target, password, kind):
 
 def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
     """boot is the running isolated boot future. The caller owns its private root."""
-    require(kind in ("compose", "backup") or (kind in ("proxy", "tunnel") and device is not None)
+    require(kind in ("compose", "backup", "proxy") or (kind == "tunnel" and device is not None)
             or (kind == "bookmark" and desktop is not None), "Missing handoff type")
     require((device is None) != (desktop is None), "Select a single client")
     stage = "android" if device is not None else "desktop"

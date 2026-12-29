@@ -50,6 +50,28 @@ internal static class RecordUninstallHandoffChecks
         if (backups) return await BackupAsync(client, session, language, prior[0].Id, ct);
         if (tunnels) return await TunnelsAsync(client, session, language, prior, ct);
 
+        return await ProxyAsync(client, session, language, prior, ct);
+    }
+
+    internal static async Task<int> LinuxProxyAsync(string address, ISystemLanguage language, CancellationToken ct)
+    {
+        if (!Console.IsOutputRedirected || !Console.IsInputRedirected) return 64;
+        var targets = (await Console.In.ReadLineAsync(ct))?.Split(' ');
+        var secret = await Console.In.ReadLineAsync(ct);
+        if (targets is not { Length: 2 } || !Guid.TryParseExact(targets[0], "D", out var profile) ||
+            !Guid.TryParseExact(targets[1], "D", out var orphan) || profile == orphan || secret == null ||
+            !Regex.IsMatch(secret, "^[A-Za-z0-9_-]{43}$")) return 64;
+        using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
+        var session = new AuthSession(new RelaxKonOsClient(http), null!, null!);
+        await session.LoginAsync(ServerConnectionIdentityRules.Direct(address),
+            new("rktest", secret, ClientPlatformKind.Windows, "proxy-desktop", "1.0.1"), false, false, ct);
+        Console.WriteLine("LOGIN");
+        return await ProxyAsync(http, session, language, [], ct, [orphan, profile]);
+    }
+
+    private static async Task<int> ProxyAsync(HttpClient client, AuthSession session, ISystemLanguage language,
+        Prior[] prior, CancellationToken ct, Guid[]? linuxTargets = null)
+    {
         var app = new AppId("relaxkonos.proxy");
         var permissions = new CertificateCapabilityChecks.Permission(app.Value);
         permissions.Granted.Add(AppPermissions.ServerProxyRead);
@@ -58,7 +80,8 @@ internal static class RecordUninstallHandoffChecks
         var connection = new ExternalServerConnection(memory.Capture(session));
         IServerProxy sdk = new ServerProxyCapability(app, permissions, connection,
             () => new RemoteProxyRepository(client, session, new HostElevationBroker(client, session, null!, memory)), ct);
-        if ((await sdk.ListProfilesAsync(ct)).Count != 0 || (await sdk.ListSubscriptionsAsync(ct)).Count != 0) return 110;
+        var profiles = await sdk.ListProfilesAsync(ct);
+        if (linuxTargets == null && profiles.Count != 0 || (await sdk.ListSubscriptionsAsync(ct)).Count != 0) return 110;
         foreach (var row in prior)
         {
             var receipt = await sdk.GetProfileRemovalReceiptAsync(row.Plan, ct);
@@ -67,31 +90,62 @@ internal static class RecordUninstallHandoffChecks
 
         var model = new ProxyManagerViewModel(sdk,
             (key, fallback) => ProxyManagerLocalization.Resolve(language, key, fallback), true, false);
-        foreach (var name in new[] { "Fixture A", "Fixture B" })
+        if (linuxTargets != null)
         {
-            var profile = await sdk.CreateProfileAsync(name, "mihomo", ct);
-            if (profile.IsActive || profile.Revision != 1) return 112;
-            model.Profiles.Add(profile);
+            foreach (var row in profiles) model.Profiles.Add(row);
+            if (profiles.Count != 2 || profiles.Any(p => p.IsActive) ||
+                profiles.Single(p => p.Id == linuxTargets[1]).Name != "Selected") return 114;
+            await model.CheckOrphansCommand.ExecuteAsync(null);
+            if (model.OrphanedSubscriptions.Single().SubscriptionId != linuxTargets[0]) return 115;
+            Console.WriteLine("INVENTORY");
         }
-        var expected = model.Profiles.Reverse().Select(p => p.Id).ToArray();
+        else
+        {
+            foreach (var name in new[] { "Fixture A", "Fixture B" })
+            {
+                var profile = await sdk.CreateProfileAsync(name, "mihomo", ct);
+                if (profile.IsActive || profile.Revision != 1) return 112;
+                model.Profiles.Add(profile);
+            }
+        }
+        var expected = linuxTargets ?? model.Profiles.Reverse().Select(p => p.Id).ToArray();
         bool Current() => connection.IsCurrent && connection.IsController && !ct.IsCancellationRequested;
         model.SelectUninstallAsync = items =>
         {
             ProxyUninstallItem[]? selection = null;
             var picker = ProxyUninstallDialogs.Picker(items, model.Labels, Current, rows => selection = rows, () => { });
-            Choose(picker);
+            if (linuxTargets == null) Choose(picker);
+            else Choose(picker, linuxTargets.Select(id => Array.FindIndex(items, item => item.Id == id)).ToArray());
             return Task.FromResult(selection);
         };
         model.ConfirmUninstallAsync = rows => Task.FromResult(Current() && rows.Select(row => row.Id).SequenceEqual(expected));
+        string[]? revoked = null;
+        if (linuxTargets != null)
+        {
+            model.ShowAuthorizationsAsync = grants =>
+            {
+                if (grants.Select(g => g.RecordId).SequenceEqual(expected))
+                    revoked = grants.Select(g => g.AuthorizationId).ToArray();
+                return Task.CompletedTask;
+            };
+            await model.PrepareUninstallCommand.ExecuteAsync(null);
+            if (revoked == null || model.StatusText.Resolve() != model.Labels("proxy.uninstall_closed")) return 116;
+            Console.WriteLine("REVOKED");
+        }
         var submitted = false;
         model.ShowAuthorizationsAsync = async grants =>
         {
             if (!grants.Select(g => g.RecordId).SequenceEqual(expected)) return;
             var view = ProxyUninstallDialogs.Codes(grants, model.Labels, Current, () => { });
             submitted = await SubmitAsync(view, grants.Select(g => g.AuthorizationId),
-                grants.Select(g => new Prior(g.RecordId, g.PlanId)), ct);
+                grants.Select(g => new Prior(g.RecordId, g.PlanId)), ct, linuxProxyRevoked: revoked);
         };
         await model.PrepareUninstallCommand.ExecuteAsync(null);
+        if (linuxTargets != null && submitted)
+        {
+            if (model.StatusText.Resolve() != model.Labels("proxy.uninstall_uncertain")) return 117;
+            Console.WriteLine("CLOSED");
+        }
         model.InvalidateSession();
         return submitted ? 0 : 113;
     }
@@ -331,7 +385,7 @@ internal static class RecordUninstallHandoffChecks
         return stage;
     }
 
-    private static void Choose(Control picker)
+    private static void Choose(Control picker, int[]? selected = null)
     {
         var window = new Window { Width = 610, Height = 460, Content = picker };
         window.Show();
@@ -339,8 +393,8 @@ internal static class RecordUninstallHandoffChecks
         {
             window.UpdateLayout();
             var boxes = picker.GetVisualDescendants().OfType<CheckBox>().ToArray();
-            if (boxes.Length != 2 || boxes.Any(box => box.IsChecked == true)) throw new InvalidDataException();
-            foreach (var box in boxes.Reverse()) box.IsChecked = true;
+            if (boxes.Length != (selected == null ? 2 : 3) || boxes.Any(box => box.IsChecked == true)) throw new InvalidDataException();
+            foreach (var index in selected ?? [1, 0]) boxes[index].IsChecked = true;
             picker.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("primary"))
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
@@ -348,7 +402,7 @@ internal static class RecordUninstallHandoffChecks
     }
 
     private static async Task<bool> SubmitAsync(Control view, IEnumerable<string> codes, IEnumerable<Prior> rows, CancellationToken ct,
-        bool linuxBackup = false)
+        bool linuxBackup = false, string[]? linuxProxyRevoked = null)
     {
         var window = new Window { Width = 610, Height = 472, Content = view };
         window.Show();
@@ -361,6 +415,13 @@ internal static class RecordUninstallHandoffChecks
             if (field.Text != string.Join(",", codes)) return false;
             // Read only from the actual control, never reconstruct the
             // command argument from a separate server response.
+            if (linuxProxyRevoked != null)
+            {
+                Console.WriteLine(string.Join(" ", rows.Select(row => row.Plan).Concat(linuxProxyRevoked)) + " " +
+                    field.Text!.Replace(',', ' '));
+                Console.Out.Flush();
+                return await Task.Run(() => Console.ReadLine(), ct).WaitAsync(ct) == "REMOVED";
+            }
             if (linuxBackup)
             {
                 Console.WriteLine(rows.Single().Plan + " " + field.Text);
