@@ -78,18 +78,25 @@ internal static class HistoryRemoval
 {
     private const string Target = HistoryRemovalReview.Target;
 
-    internal static HistoryRemovalReview Review(BusinessRemovalScope scope, BrowserInventory inventory, TimeProvider? clock = null)
+    internal static HistoryRemovalReview Review(BusinessRemovalScope scope, BrowserInventory inventory, TimeProvider? clock = null,
+        bool uninstall = false)
     {
-        var (plan, proof) = BrowserReviewProof.Issue(scope, Target, inventory, clock, uninstall: false);
+        var (plan, proof) = BrowserReviewProof.Issue(scope, Target, inventory, clock, uninstall);
         return new(plan.PlanId, Target, inventory.Count, plan.ExpiresAt, proof);
     }
+
+    internal static BrowserInventory? Verify(BusinessRemovalScope scope, HistoryRemovalRequest request, bool uninstall) =>
+        Validate(scope, request, uninstall)?.Inventory;
+
+    private static BrowserReviewProof.Approval? Validate(BusinessRemovalScope scope, HistoryRemovalRequest request, bool uninstall) =>
+        request is { ConfirmedDataId: Target, Review: { DataId: Target } review }
+            ? BrowserReviewProof.Validate(scope, Target, review.PlanId, review.Count, review.ExpiresAt, review.Proof, uninstall)
+            : null;
 
     internal static HistoryRemovalReceipt? Apply(BusinessRemovalScope scope, IBrowserRepository repository,
         HistoryRemovalRequest request, Func<bool> authorized, CancellationToken ct)
     {
-        if (request is not { ConfirmedDataId: Target, Review: { DataId: Target } review }) return null;
-        var approval = BrowserReviewProof.Validate(scope, Target, review.PlanId, review.Count, review.ExpiresAt,
-            review.Proof, uninstall: false);
+        var approval = Validate(scope, request, uninstall: false);
         if (approval == null) return null;
         var receipt = new HistoryRemovalReceipt(approval.PlanId, Target, approval.Inventory.Count);
         bool CanCommit() => authorized() && DateTimeOffset.UtcNow < approval.ExpiresAt && !ct.IsCancellationRequested;

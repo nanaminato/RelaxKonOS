@@ -5,6 +5,7 @@ INSTALL_ROOT=/opt/relaxkonos
 DATA_ROOT=/var/lib/relaxkonos
 REMOVE_DATA=false
 bookmark_authorization=none
+history_authorization=none
 proxy_authorizations=
 tunnel_authorizations=
 backup_authorization=
@@ -20,7 +21,7 @@ EXPECTED_INSTALLATION_ID=
 ORIGINAL_ARGUMENTS=("$@")
 
 usage() {
-  echo 'usage: uninstall-relaxkonos.sh [--install-root PATH] [--data-root PATH] [--remove-components LIST] [--bookmark-authorization bkm-...] [--proxy-authorizations LIST] [--tunnel-authorizations LIST] [--backup-authorization bdf-...] [--compose-authorization cps-...] [--resume-plan uplan-...] [--remove-data] [--keep-guardian] [--expected-installation-id rki-...] [--non-interactive]' >&2
+  echo 'usage: uninstall-relaxkonos.sh [--install-root PATH] [--data-root PATH] [--remove-components LIST] [--bookmark-authorization bkm-...] [--history-authorization hst-...] [--proxy-authorizations LIST] [--tunnel-authorizations LIST] [--backup-authorization bdf-...] [--compose-authorization cps-...] [--resume-plan uplan-...] [--remove-data] [--keep-guardian] [--expected-installation-id rki-...] [--non-interactive]' >&2
   exit 64
 }
 
@@ -43,6 +44,9 @@ while [[ $# -gt 0 ]]; do
     --bookmark-authorization)
       [[ $bookmark_authorization == none && ${2:-} =~ ^bkm-[a-f0-9]{64}$ ]] || usage
       bookmark_authorization="$2"; shift 2 ;;
+    --history-authorization)
+      [[ $history_authorization == none && ${2:-} =~ ^hst-[a-f0-9]{64}$ ]] || usage
+      history_authorization="$2"; shift 2 ;;
     --resume-plan)
       [[ -z $resume_plan && ${2:-} =~ ^uplan-[a-f0-9]{32}$ ]] || usage
       resume_plan="$2"; shift 2 ;;
@@ -59,11 +63,16 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-[[ -z $resume_plan || ( $bookmark_authorization == none && -z $proxy_authorizations && -z $tunnel_authorizations ) ]] || usage
+[[ -z $resume_plan || ( $bookmark_authorization == none && $history_authorization == none && -z $proxy_authorizations && -z $tunnel_authorizations ) ]] || usage
 [[ ( -z $backup_authorization && -z $compose_authorization ) || ( -z $resume_plan && $REMOVE_DATA == false ) ]] || usage
 business_selection=$bookmark_authorization
 business_targets=()
 if [[ $bookmark_authorization != none ]]; then business_targets+=(browser.bookmarks); fi
+if [[ $history_authorization != none ]]; then
+  if [[ $business_selection == none ]]; then business_selection=$history_authorization
+  else business_selection+=",$history_authorization"; fi
+  business_targets+=(browser.history)
+fi
 declare -A selected_records=()
 for batch in "$proxy_authorizations" "$tunnel_authorizations" "$backup_authorization" "$compose_authorization"; do
   [[ -n $batch ]] || continue
@@ -1284,7 +1293,7 @@ system_uninstall_step() {
   case "$1" in
     freeze) freeze_system ;;
     revision) check_removal ;;
-    independence|bookmarks|proxy.profiles.*|proxy.subscriptions.*|tunnels.definitions.*|tunnels.profiles.*|application-deployments.definition-backup.*|docker.compose-sources.*) require_stopped "${frozen_units[@]}"; check_removal ;;
+    independence|bookmarks|browser.history|proxy.profiles.*|proxy.subscriptions.*|tunnels.definitions.*|tunnels.profiles.*|application-deployments.definition-backup.*|docker.compose-sources.*) require_stopped "${frozen_units[@]}"; check_removal ;;
     components) cleanup_selected_components ;;
     verify-components) verify_component_batch ;;
     guardian) remove_system_guardian ;;
@@ -1501,7 +1510,7 @@ for step in "${steps[@]}"; do
     if [[ $step == revision ]]; then
       printf 'revision %s\n' "$removal_revision" >&"$writer"
     else
-      if [[ $step == bookmarks || $step == proxy.* || $step == tunnels.* || $step == application-deployments.definition-backup.* || $step == docker.compose-sources.* ]]; then
+      if [[ $step == bookmarks || $step == browser.history || $step == proxy.* || $step == tunnels.* || $step == application-deployments.definition-backup.* || $step == docker.compose-sources.* ]]; then
         last_business=$step
         if [[ $pending_selection == *,* ]]; then pending_selection=${pending_selection#*,}; else pending_selection=none; fi
       fi

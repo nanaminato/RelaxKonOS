@@ -53,6 +53,14 @@ public static class BrowserApiRoutes
     /// <summary>删除单条历史记录（DELETE，需 JWT）。route: id。仅当属于当前用户才删除。</summary>
     public const string HistoryDelete = $"/{V1}/browser/history/{{id}}";
 
+    public const string HistoryUninstallReview = $"{History}/uninstall/review";
+    public const string HistoryUninstallAuthorize = $"{History}/uninstall/authorize";
+    public const string HistoryUninstallRevoke = $"{History}/uninstall/revoke";
+
+    public static bool IsHistoryUninstallAuthorizationId(string? value) =>
+        value is { Length: 68 } && value.StartsWith("hst-", StringComparison.Ordinal) &&
+        value[4..].All(char.IsAsciiHexDigitLower);
+
     public const string HistoryRemovalReview = $"{History}/removal/review";
     public const string HistoryRemovalApply = $"{History}/removal/apply";
     public const string HistoryRemovalReceipt = $"{History}/removal/receipts/{{planId}}";
@@ -95,3 +103,9 @@ public sealed record HistoryRemovalReview(string PlanId, string DataId, int Coun
 public sealed record HistoryRemovalRequest(HistoryRemovalReview Review, string ConfirmedDataId);
 
 public sealed record HistoryRemovalReceipt(string PlanId, string DataId, int Removed);
+
+/// <summary>A short-lived selection for the local installer. This is not a removal receipt.</summary>
+public sealed record HistoryUninstallAuthorization(string PlanId, string AuthorizationId, int Count, DateTimeOffset ExpiresAt)
+{
+    public override string ToString() => $"{PlanId} ({Count})";
+}

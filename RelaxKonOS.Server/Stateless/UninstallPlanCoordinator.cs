@@ -350,7 +350,7 @@ public sealed class UninstallPlanCoordinator
             unresolved.Add(inspecting);
         }
 
-        // A reviewed bookmark write can change only the primary SQLite database
+        // A reviewed record write can change only the primary SQLite database
         // and its sidecars. Keep its file identity and every other captured fact
         // across the transition to the post-removal purge baseline.
         var main = Path.Combine(dataDirectory, "relaxkonos.db");
@@ -361,7 +361,7 @@ public sealed class UninstallPlanCoordinator
                 dataDirectory, rootStamp, files = files.Where(p => !Sidecar(p.Key)),
                 contents = contents.Where(p => p.Key != main && !Sidecar(p.Key)), tailscale, compose, customCompose,
                 materials, deployments, tunnels, nginx, proxy, unresolved,
-                retained = retained.Select(r => r.DataId).Where(key => key is not ("browser.bookmarks" or "proxy.profiles" or "proxy.subscriptions" or "tunnels.definitions"))
+                retained = retained.Select(r => r.DataId).Where(key => key is not ("browser.bookmarks" or "browser.history" or "proxy.profiles" or "proxy.subscriptions" or "tunnels.definitions"))
             })));
         var facts = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
         {

@@ -468,6 +468,9 @@ internal static class OptimizationChecks
                 (HttpMethod.Delete, BrowserApiRoutes.Bookmarks + "/" + first[0].Id),
                 (HttpMethod.Post, BrowserApiRoutes.HistoryCreate), (HttpMethod.Post, BrowserApiRoutes.HistoryRemovalReview),
                 (HttpMethod.Post, BrowserApiRoutes.HistoryRemovalApply), (HttpMethod.Get, historyRoute),
+                (HttpMethod.Post, BrowserApiRoutes.HistoryUninstallReview),
+                (HttpMethod.Post, BrowserApiRoutes.HistoryUninstallAuthorize),
+                (HttpMethod.Post, BrowserApiRoutes.HistoryUninstallRevoke),
                 (HttpMethod.Delete, BrowserApiRoutes.History + "/" + Guid.NewGuid())
             })
             {

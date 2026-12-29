@@ -110,7 +110,13 @@ Linux Mihomo 保留 systemd 策略和 `/etc/relaxkonos/proxy/`，重装不擅自
 
 <a id="bookmark-uninstall"></a>
 
-**随卸载删除当前账号的书签**
+### 随卸载删除当前账号的浏览历史
+
+控制端通过[历史卸载评审](../docs/applications/RelaxKonOS.Browser.md#卸载时删除本账号的历史)签发单独的授权。Linux 系统版和个人版使用 `--history-authorization "$historyApproval"`，Windows 两种模式使用 `-HistoryAuthorization $historyApproval`。请勿把授权码写入日志或脚本。
+
+可以单独传入历史授权，也可同时传入书签授权。第 6 阶段先处理书签，再处理历史。每项单独提交和记录回执。即使选择保留平台数据，也会删除明确授权的记录。清空平台时，其他账号的记录仍会阻止清空。失败后核对 `ProcessExplicitBusinessData` 中的 `browser.history` 和 `browser.bookmarks`，已提交的项不会回滚。处理剩余项需重启服务重新评审，不能与续跑参数共用。
+
+### 随卸载删除当前账号的书签
 
 先由该账号的当前控制端按[浏览器卸载评审](../docs/applications/RelaxKonOS.Browser.md#在平台卸载时删除本账号书签)单独授权。短期 `authorizationId` 只传给本机卸载引擎，避免写入脚本、历史或日志。直接调用引擎时使用以下选项。
 

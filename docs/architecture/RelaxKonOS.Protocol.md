@@ -241,6 +241,9 @@ Server MVC（`AddControllers().AddJsonOptions`）与 SignalR（`AddSignalR().Add
 | POST | `/api/v1.0/browser/bookmarks/removal/review` | — | `BookmarkRemovalReview`，含计划号、目标、总数、到期时间和受保护的证明 | BrowserManage |
 | POST | `/api/v1.0/browser/bookmarks/removal/apply` | `BookmarkRemovalRequest`，提交原 review 及 confirmedDataId 为 browser.bookmarks | `BookmarkRemovalReceipt`，含计划号、目标和删除数量，内容或会话变化时返回 409 | BrowserManage |
 | GET | `/api/v1.0/browser/bookmarks/removal/receipts/{planId}` | 原评审计划号 | `BookmarkRemovalReceipt`，同一账号与工作区可重新登录后查询。未提交或其他账号、工作区返回 404，观察端返回 403，禁止缓存 | BrowserManage |
+| POST | `/api/v1.0/browser/history/uninstall/review` | — | `HistoryRemovalReview`，仅可用于卸载授权 | BrowserManage |
+| POST | `/api/v1.0/browser/history/uninstall/authorize` | `HistoryRemovalRequest`，确认 browser.history | `HistoryUninstallAuthorization`，含计划号、hst- 前缀的授权码、数量和到期时间，冲突返回 409 | BrowserManage |
+| POST | `/api/v1.0/browser/history/uninstall/revoke` | `RevokeUninstallRequest` | 原控制会话撤销成功返回 204，无待撤销授权返回 404 | BrowserManage |
 | GET    | `/api/v1.0/browser/history` | query: `offset`（默认 0）、`limit`（默认 100，上限 500） | `HistoryEntryDto[]`    | JWT |
 | POST   | `/api/v1.0/browser/history`        | `CreateHistoryEntryRequest`    | `HistoryEntryDto`（201） | JWT |
 | DELETE | `/api/v1.0/browser/history/{id}`   | —                              | 204                    | JWT |

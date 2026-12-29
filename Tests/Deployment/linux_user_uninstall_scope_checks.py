@@ -49,10 +49,14 @@ if action == 'resume-user-uninstall':
     assert prior['planId'] == plan and prior['planRevision'] == revision and not prior['succeeded']
     assert prior['failed'][0]['errorCode'] == 'uninstall.user_purge_drift'
     (home/'resumed').touch()
-print('plan', json.dumps(dict(planId=plan, revision=revision, retention=retention, guardian=guardian, components=components, businessTargets=[] if approval=="none" else ["browser.bookmarks"])), flush=True)
+targets = {"bkm-": "browser.bookmarks", "hst-": "browser.history"}
+selected = [targets[code[:4]] for code in approval.split(",") if code != "none"]
+print('plan', json.dumps(dict(planId=plan, revision=revision, retention=retention, guardian=guardian, components=components, businessTargets=selected)), flush=True)
+explicit = [('bookmarks' if target == 'browser.bookmarks' else target, 'ProcessExplicitBusinessData', target)
+            for target in selected]
 completed = []
 for step, stage, target in [('freeze','FreezeConflictingWrites',plan),('revision','ReverifyPlanRevision',revision),
-                            ('independence','VerifyRetainedIndependence',plan),('programs','RemovePrograms','platform.binaries'),
+                            ('independence','VerifyRetainedIndependence',plan),*explicit,('programs','RemovePrograms','platform.binaries'),
                             ('data','CleanPlatformData','platform.data')]:
     if step == 'programs' and (home/'wrong').exists():
         print('data', flush=True)
@@ -91,6 +95,11 @@ print('receipt', json.dumps(dict(planId=plan,planRevision=revision,succeeded=Tru
 set -eu
 if [[ $1 == coordinate-user-uninstall || $1 == resume-user-uninstall ]]; then
     exec python3 -I "$HOME/driver.py" "$@"
+fi
+if [[ $1 == check-business-uninstall ]]; then
+    test "$3" == "$(cat "$HOME/expected")"
+    echo business-check-ok
+    exit 0
 fi
 test "$1" == check-data-purge
 touch "$HOME/called"
@@ -402,6 +411,21 @@ echo purge-check-ok
         self.purge(66)
         self.assertEqual(snapshot.read_bytes(), b"unrelated")
         self.assertFalse((self.home / "called").exists())
+
+    def test_separate_history_approval(self):
+        history = "hst-" + "c"*64
+        (self.home / "expected").write_text(history)
+        result = self.purge(0, "--history-authorization", history)
+        self.assertIn(b"browser.history", result.stdout)
+        self.assertNotIn(history.encode(), result.stdout + result.stderr)
+
+    def test_browser_approval_order(self):
+        bookmarks, history = "bkm-" + "b"*64, "hst-" + "c"*64
+        (self.home / "expected").write_text(bookmarks + "," + history)
+        result = self.purge(0, "--history-authorization", history, "--bookmark-authorization", bookmarks)
+        self.assertLess(result.stdout.index(b"browser.bookmarks"), result.stdout.index(b"browser.history"))
+        for code in (bookmarks, history):
+            self.assertNotIn(code.encode(), result.stdout + result.stderr)
 
     def test_clean_private_installation(self):
         self.purge(0)

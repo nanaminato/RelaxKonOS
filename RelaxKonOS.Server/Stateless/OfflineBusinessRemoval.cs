@@ -34,12 +34,18 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
 
     internal static bool ValidSelection(string list, bool system)
     {
-        if (list.Length > 1700) return false;
+        if (list.Length > 1770) return false;
         var items = list.Split(',');
-        return items.Count(DockerApiRoutes.IsSourceAuthorization) <= 1 && items.Count(BusinessUninstall.BackupId) <= 1 && items.Length is > 0 and <= 17 && items.Distinct().Count() == items.Length &&
-            items.Skip(BrowserApiRoutes.IsUninstallAuthorizationId(items[0]) ? 1 : 0).Count() <= 16 &&
-            items.Select((id, i) => i == 0 && BrowserApiRoutes.IsUninstallAuthorizationId(id) ||
-                system && ((OperatingSystem.IsLinux() || OperatingSystem.IsWindows()) && DockerApiRoutes.IsSourceAuthorization(id) || BusinessUninstall.BackupId(id) || RelaxKonOS.Protocol.Proxy.ProxyApiRoutes.IsUninstallAuthorizationId(id) || TunnelApiRoutes.IsUninstallAuthorizationId(id))).All(ok => ok);
+        if (items.Length > 18 || items.Distinct().Count() != items.Length) return false;
+        // The engines order account selections before the system-only records.
+        var offset = BrowserApiRoutes.IsUninstallAuthorizationId(items[0]) ? 1 : 0;
+        if (offset < items.Length && BrowserApiRoutes.IsHistoryUninstallAuthorizationId(items[offset])) offset++;
+        if (offset == items.Length) return true;
+        return system && items.Length - offset <= 16 && items.Count(DockerApiRoutes.IsSourceAuthorization) <= 1 &&
+            items.Count(BusinessUninstall.BackupId) <= 1 && items.Skip(offset).All(id =>
+                (OperatingSystem.IsLinux() || OperatingSystem.IsWindows()) && DockerApiRoutes.IsSourceAuthorization(id) ||
+                BusinessUninstall.BackupId(id) || RelaxKonOS.Protocol.Proxy.ProxyApiRoutes.IsUninstallAuthorizationId(id) ||
+                TunnelApiRoutes.IsUninstallAuthorizationId(id));
     }
 
     private RelaxKonOsDbContext Open(bool writable)
@@ -67,11 +73,11 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
     private static bool CheckSchema(RelaxKonOsDbContext db) =>
         !db.Database.SqlQueryRaw<int>("""
             SELECT 1 AS Value FROM main.sqlite_schema
-            WHERE type='trigger' AND tbl_name COLLATE NOCASE IN ('bookmarks','bookmark_removal_receipts','business_uninstall_grants')
+            WHERE type='trigger' AND tbl_name COLLATE NOCASE IN ('bookmarks','bookmark_removal_receipts','history_entries','history_removal_receipts','business_uninstall_grants')
             """).Any() &&
         !db.Database.SqlQueryRaw<int>("""
             SELECT 1 AS Value FROM main.sqlite_schema AS t, pragma_foreign_key_list(t.name) AS f
-            WHERE t.type='table' AND f."table" COLLATE NOCASE IN ('bookmarks','bookmark_removal_receipts','business_uninstall_grants')
+            WHERE t.type='table' AND f."table" COLLATE NOCASE IN ('bookmarks','bookmark_removal_receipts','history_entries','history_removal_receipts','business_uninstall_grants')
             """).Any();
 
     private bool Verify(RelaxKonOsDbContext db, bool requireSealed)
@@ -91,11 +97,17 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             // Membership and cardinality must both match. A different account,
             // a second unselected record, or a reappearing row blocks purge.
             var remaining = current.Skip(next).ToArray();
-            if (current.Any(g => g.Inventory != null))
+            if (current.Any(g => g.Kind == BookmarkRemovalReview.Target))
             {
-                var account = remaining.SingleOrDefault(g => g.Inventory != null)?.Scope.UserId;
+                var account = remaining.SingleOrDefault(g => g.Kind == BookmarkRemovalReview.Target)?.Scope.UserId;
                 if (account is Guid owner ? db.Bookmarks.AsNoTracking().Any(b => b.UserId != owner) :
                     db.Bookmarks.AsNoTracking().Any()) return false;
+            }
+            if (current.Any(g => g.Kind == HistoryRemovalReview.Target))
+            {
+                var account = remaining.SingleOrDefault(g => g.Kind == HistoryRemovalReview.Target)?.Scope.UserId;
+                if (account is Guid owner ? db.History.AsNoTracking().Any(h => h.UserId != owner) :
+                    db.History.AsNoTracking().Any()) return false;
             }
             if (current.Any(g => g.Tunnel != null))
             {
@@ -237,11 +249,20 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             }
 
             IBrowserRepository repository = new SqliteBrowserRepository(db);
-            var receipt = new BookmarkRemovalReceipt(grant.PlanId, grant.Kind, grant.Inventory!.Count);
-            if (!repository.RemoveBookmarks(owner, grant.Scope.WorkspaceId, receipt, (inventory, delete) =>
-                inventory == grant.Inventory && Safe() && delete() == inventory.Count,
-                () => StillApproved() && !db.Bookmarks.AsNoTracking().Any(row => row.UserId == owner) &&
-                    BusinessUninstall.Consume(db, id))) return false;
+            bool Remove(BrowserInventory inventory, Func<int> delete) =>
+                inventory == grant.Inventory && Safe() && delete() == inventory.Count;
+            var count = grant.Inventory!.Count;
+            var browserRemoved = grant.Kind switch
+            {
+                BookmarkRemovalReview.Target => repository.RemoveBookmarks(owner, grant.Scope.WorkspaceId,
+                    new(grant.PlanId, grant.Kind, count), Remove, () => StillApproved() &&
+                        !db.Bookmarks.Any(row => row.UserId == owner) && BusinessUninstall.Consume(db, id)),
+                HistoryRemovalReview.Target => repository.RemoveHistory(owner, grant.Scope.WorkspaceId,
+                    new(grant.PlanId, grant.Kind, count), Remove, () => StillApproved() &&
+                        !db.History.Any(row => row.UserId == owner) && BusinessUninstall.Consume(db, id)),
+                _ => false
+            };
+            if (!browserRemoved) return false;
             next++;
             return true;
         }

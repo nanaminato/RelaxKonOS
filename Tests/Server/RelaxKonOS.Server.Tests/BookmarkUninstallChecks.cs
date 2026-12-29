@@ -149,6 +149,7 @@ internal static class BookmarkUninstallChecks
                 repo.InspectBookmarks(scope.UserId).Count == 0 && repo.InspectBookmarks(foreign) == other,
                 "Restart must invalidate the old grant and leave only the fresh plan's receipt for this bookmark.");
             Console.WriteLine("PASS: P5 bookmark receipt conflict rolled back, isolated both accounts and required fresh authority after restart.");
+            CheckHistory(db, factory, validity, scope, user, directory, foreign);
             CheckTunnels(db, factory, validity, scope, user, directory).GetAwaiter().GetResult();
             var state = Directory.CreateDirectory(ProxyUninstallEvidence.StateDirectory(directory)).FullName;
             var audit = Path.Combine(state, "proxy-audit.jsonl");
@@ -204,6 +205,60 @@ internal static class BookmarkUninstallChecks
             Console.WriteLine("PASS: P5 bookmark handoff, logout, supersession, drift, account isolation and single-use commit.");
         }
         finally { root.Delete(true); }
+    }
+
+    private static void CheckHistory(RelaxKonOsDbContext db, IDbContextFactory<RelaxKonOsDbContext> factory,
+        SessionValidityService validity, BusinessRemovalScope scope, ClaimsPrincipal user, string directory, Guid foreign)
+    {
+        IBrowserRepository repo = new SqliteBrowserRepository(db);
+        var owner = scope.UserId;
+        repo.UpsertHistory(foreign, "other", "https://other.example/");
+        repo.UpsertHistory(owner, "one", "https://one.example/");
+        repo.UpsertBookmark(owner, "preserve", "https://one.example/");
+        BusinessUninstall Start()
+        {
+            var service = new BusinessUninstall(factory, validity, NullLogger<BusinessUninstall>.Instance);
+            service.Initialize(db);
+            return service;
+        }
+        HistoryRemovalRequest Review(bool uninstall = true) => new(
+            HistoryRemoval.Review(scope, repo.InspectHistory(owner), uninstall: uninstall), HistoryRemovalReview.Target);
+        var first = Start();
+        var request = Review();
+        TestAssert.True(HistoryRemoval.Apply(scope, repo, request, () => true, default) == null &&
+            first.AuthorizeHistory(scope, user, Review(false), default) == null, "Online and offline history approvals mixed.");
+        var cancelled = first.AuthorizeHistory(scope, user, request, default)!;
+        TestAssert.True(first.Revoke(scope, user, cancelled.AuthorizationId) &&
+            first.AuthorizeHistory(scope, user, request, default) == null, "History cancellation replayed.");
+        var bookmarks = first.Authorize(scope, user, new(BookmarkRemoval.Review(scope,
+            repo.InspectBookmarks(owner), uninstall: true), BookmarkRemovalReview.Target), default)!;
+        var history = first.AuthorizeHistory(scope, user, Review(), default)!;
+        var ids = $"{bookmarks.AuthorizationId},{history.AuthorizationId}";
+        var both = new OfflineBusinessRemoval(directory, ids, false);
+        TestAssert.True(OfflineBusinessRemoval.ValidSelection(ids, false) && OfflineBusinessRemoval.ValidSelection(ids, true) &&
+            !OfflineBusinessRemoval.ValidSelection($"{history.AuthorizationId},{bookmarks.AuthorizationId}", true) &&
+            !OfflineBusinessRemoval.ValidSelection($"{history.AuthorizationId},{cancelled.AuthorizationId}", false) &&
+            both.Inspect(false)?.Length == 2 && both.Inspect(true) == null, "Browser authorization ordering or early seal.");
+        first.StoppedAsync(default).GetAwaiter().GetResult();
+        TestAssert.True(new OfflineBusinessRemoval(directory, history.AuthorizationId, true).Inspect(true) == null &&
+            !both.Apply(HistoryRemovalReview.Target, null, default) &&
+            both.Apply(BookmarkRemovalReview.Target, null, default), "History allowed cross-account purge or early execution.");
+        repo.UpsertHistory(owner, "one", "https://one.example/");
+        TestAssert.True(!both.Apply(HistoryRemovalReview.Target, null, default) &&
+            repo.FindBookmarkRemoval(owner, scope.WorkspaceId, bookmarks.PlanId)?.Removed == 1 &&
+            repo.FindHistoryRemoval(owner, scope.WorkspaceId, history.PlanId) == null &&
+            repo.ListHistory(owner, 0, 1).Single().VisitCount == 2, "Changed history erased or first receipt lost.");
+        var second = Start();
+        var fresh = second.AuthorizeHistory(scope, user, Review(), default)!;
+        second.StoppedAsync(default).GetAwaiter().GetResult();
+        var only = new OfflineBusinessRemoval(directory, fresh.AuthorizationId, false);
+        TestAssert.True(only.Apply(HistoryRemovalReview.Target, null, default) &&
+            repo.FindHistoryRemoval(owner, scope.WorkspaceId, fresh.PlanId)?.Removed == 1 &&
+            repo.InspectHistory(owner).Count == 0 && repo.InspectHistory(foreign).Count == 1 &&
+            repo.InspectBookmarks(foreign).Count == 1 &&
+            new OfflineBusinessRemoval(directory, fresh.AuthorizationId, false).Inspect(true) == null,
+            "History removal exceeded its scope or allowed replay.");
+        Console.WriteLine("PASS P5 history purpose, cancellation, ordered bookmark commit, visit drift, fresh approval and account isolation.");
     }
 
     private static async Task CheckBackups(RelaxKonOsDbContext db, IDbContextFactory<RelaxKonOsDbContext> factory,

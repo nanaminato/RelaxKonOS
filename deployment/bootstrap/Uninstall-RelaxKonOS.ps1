@@ -13,6 +13,7 @@ param(
     [string] $BackupAuthorization = '',
     [string] $ComposeAuthorization = '',
     [ValidatePattern('\Abkm-[0-9a-f]{64}\z')][string] $BookmarkAuthorization,
+    [ValidatePattern('\Ahst-[0-9a-f]{64}\z')][string] $HistoryAuthorization,
     [ValidatePattern('^uplan-[0-9a-f]{32}$')][string] $ResumePlan,
     [switch] $KeepGuardian,
     # Deleting data is irreversible, so it requires an explicit second confirmation from the caller
@@ -46,6 +47,13 @@ $approvalIds = @()
 if ($BookmarkAuthorization) {
     $businessTargets += 'browser.bookmarks'
     $approvalIds += $BookmarkAuthorization
+}
+if ($HistoryAuthorization) {
+    if ($ResumePlan -or $HistoryAuthorization -cnotmatch '\Ahst-[0-9a-f]{64}\z') {
+        throw 'Invalid history authorization or retry selection.'
+    }
+    $businessTargets += 'browser.history'
+    $approvalIds += $HistoryAuthorization
 }
 if ($ProxyAuthorizations) {
     if ($Mode -ne 'windowsSystem' -or $ResumePlan -or $ProxyAuthorizations.Length -gt 1631 -or
@@ -89,7 +97,7 @@ if ($ComposeAuthorization) {
     $businessTargets += 'docker.compose-sources.' + $ComposeAuthorization.Substring(4,32)
     $approvalIds += $ComposeAuthorization
 }
-if (@($businessTargets | Where-Object { $_ -cne 'browser.bookmarks' }).Count -gt 16) {
+if (@($businessTargets | Where-Object { $_ -cnotin 'browser.bookmarks','browser.history' }).Count -gt 16) {
     throw 'Too many selected records.'
 }
 $businessSelection = if ($approvalIds.Count) { $approvalIds -join ',' } else { 'none' }
@@ -134,6 +142,7 @@ if ($Mode -eq 'windowsSystem' -and -not (Test-Administrator)) {
     if ($TunnelAuthorizations) { $elevationArguments += @('-TunnelAuthorizations', $TunnelAuthorizations) }
     if ($ProxyAuthorizations) { $elevationArguments += @('-ProxyAuthorizations', $ProxyAuthorizations) }
     if ($BookmarkAuthorization) { $elevationArguments += @('-BookmarkAuthorization', $BookmarkAuthorization) }
+    if ($HistoryAuthorization) { $elevationArguments += @('-HistoryAuthorization', $HistoryAuthorization) }
     if ($ResumePlan) { $elevationArguments += @('-ResumePlan', $ResumePlan) }
     if ($RemoveData) { $elevationArguments += '-RemoveData' }
     if ($KeepGuardian) { $elevationArguments += '-KeepGuardian' }
@@ -844,7 +853,7 @@ function Stop-PlatformWrites {
     Assert-ProxyServerIndependent
     Assert-PurgeSafety
     if ($Mode -eq 'windowsSystem' -and 'smb' -in $selectedComponents) { Assert-ComponentState }
-    if ($Mode -eq 'windowsUser') { Stop-PersonalServer $InstallRoot $DataRoot -Drain:([bool]$BookmarkAuthorization) }
+    if ($Mode -eq 'windowsUser') { Stop-PersonalServer $InstallRoot $DataRoot -Drain:([bool]$approvalIds.Count) }
     else {
         if ($KeepGuardian) { Disable-GuardianServerMonitor $guardianDirectory }
         foreach ($name in $serviceNames) {
