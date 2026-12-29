@@ -394,15 +394,17 @@ internal sealed class ApplicationDeploymentService(
         }
 
         await progress.ReportAsync(ApplicationDeploymentProgress.Creating(revision, cancellable: true), cancellationToken);
+        if (!retained)
+            foreach (var volume in revision.Volumes)
+                await runtime.EnsureVolumeAsync(definition, revision, operationId, volume.Name, cancellationToken);
+
+        // Failed preparation owns no existing inputs and has not touched the previous worker.
+        // Compensation must never unlink a conflicting directory or restart an untouched worker.
+        var secretsDirectory = revision.Configuration.Any(entry => entry.IsSecret)
+            ? secrets.Materialize(application.Id, revision.Id, revision.Configuration)
+            : null;
         try
         {
-            if (!retained)
-                foreach (var volume in revision.Volumes)
-                    await runtime.EnsureVolumeAsync(definition, revision, operationId, volume.Name, cancellationToken);
-
-            // Candidate creation, start, and readiness all have a safe cleanup path. Cancellation is
-            // withheld only once activation begins to alter the canonical instance and proxy route.
-            var secretsDirectory = secrets.Materialize(application.Id, revision.Id, revision.Configuration);
             if (previousWasRunning) await StopOrThrowAsync(previous!.Id, cancellationToken);
 
             var created = await runtime.CreateContainerAsync(definition, revision,

@@ -40,8 +40,14 @@ internal static class DeploymentRemovalChecks
         File.WriteAllText(peer, value);
         void Preflight() => secrets.CheckMaterialized(app.Id, revision.Id);
         void Release() => secrets.ReleaseMaterialized(app.Id, revision.Id);
+        void Prepare() => secrets.Materialize(app.Id, revision.Id, revision.Configuration);
         Preflight();
+        File.SetLastWriteTimeUtc(input, DateTime.UtcNow.AddHours(-1));
+        var before = File.GetLastWriteTimeUtc(input);
+        Prepare();
+        Check(File.GetLastWriteTimeUtc(input) == before);
         File.WriteAllText(unknown, value);
+        Reject(Prepare);
         Reject(Preflight);
         Reject(Release);
         Check(File.ReadAllText(input) == value && File.ReadAllText(unknown) == value);
@@ -52,12 +58,14 @@ internal static class DeploymentRemovalChecks
         Directory.Delete(unknown);
         Preflight();
         File.WriteAllText(input, "changed");
+        Reject(Prepare);
         Reject(Release);
         Check(File.ReadAllText(input) == "changed");
         File.WriteAllText(input, value);
         if (OperatingSystem.IsWindows())
         {
             using var locked = File.Open(input, FileMode.Open, FileAccess.Read, FileShare.None);
+            Reject(Prepare);
             Reject(Preflight);
             Reject(Release);
         }
@@ -65,6 +73,7 @@ internal static class DeploymentRemovalChecks
         {
             File.Delete(input);
             File.CreateSymbolicLink(input, peer);
+            Reject(Prepare);
             Reject(Preflight);
             Reject(Release);
             Check(File.ReadAllText(peer) == value);
@@ -75,6 +84,18 @@ internal static class DeploymentRemovalChecks
         Release();
         Check(!Directory.Exists(directory) && File.ReadAllText(peer) == value &&
             secrets.Reveal(app.Id, "TOKEN", 1) == value && catalog.FindRevision(revision.Id) != null);
+        Directory.CreateDirectory(directory);
+        Reject(Prepare);
+        Check(!File.Exists(input));
+        Directory.Delete(directory);
+        if (!OperatingSystem.IsWindows())
+        {
+            Directory.CreateSymbolicLink(directory, sibling);
+            Reject(Prepare);
+            Check(!File.Exists(Path.Combine(sibling, "TOKEN")) && File.ReadAllText(peer) == value);
+            Directory.Delete(directory);
+        }
+        Console.WriteLine("Deployment mount preparation rejected conflicting or incomplete inputs without overwriting existing files.");
         File.Delete(peer);
         Directory.Delete(sibling);
         Check(secrets.Materialize(app.Id, revision.Id, revision.Configuration) == directory && File.ReadAllText(input) == value);

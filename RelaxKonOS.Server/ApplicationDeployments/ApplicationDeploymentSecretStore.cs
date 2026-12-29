@@ -104,30 +104,6 @@ internal sealed partial class ApplicationDeploymentSecretStore
         }
     }
 
-    /// <summary>
-    /// Writes the secret entries of one revision into a read-only mount source and returns its host
-    /// directory. Only declared entries become files, and the directory is created with owner-only
-    /// permissions so a container cannot read another revision's material.
-    /// </summary>
-    public string Materialize(Guid applicationId, Guid revisionId, IReadOnlyList<ApplicationConfigRecord> configuration)
-    {
-        var directory = Path.Combine(_root, "mounts", applicationId.ToString("N"), revisionId.ToString("N"));
-        Directory.CreateDirectory(directory);
-        if (!OperatingSystem.IsWindows())
-            File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        foreach (var entry in configuration.Where(x => x.IsSecret))
-        {
-            if (!ApplicationDeploymentValidation.IsValidEnvironmentName(entry.Name))
-                throw new ApplicationDeploymentException(Protocol.ApplicationDeployments.ApplicationDeploymentProblemCodes.InvalidRequest, 400);
-            var value = Reveal(applicationId, entry.Name, entry.SecretVersion);
-            var target = Path.Combine(directory, entry.Name);
-            File.WriteAllText(target, value, new UTF8Encoding(false));
-            if (!OperatingSystem.IsWindows())
-                File.SetUnixFileMode(target, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        }
-        return directory;
-    }
-
     private static string Entry(SecretEntry entry) => $"{entry.ApplicationId:D}\n{entry.Name}\n{entry.Version}";
 
     private HashSet<int> RequiredVersions(Guid applicationId, string name)
