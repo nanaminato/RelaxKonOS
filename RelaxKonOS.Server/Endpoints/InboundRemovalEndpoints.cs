@@ -119,6 +119,7 @@ internal static class InboundRemovalEndpoints
         MapPrincipals(app, policy);
         MapSubscriptions(app, policy);
         MapDrafts(app, policy);
+        MapRetirement(app, policy);
         var group = app.MapGroup(ProxyServerRoutes.Credentials).RequireAuthorization(policy).WithTags("Proxy Server")
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4096));
 
@@ -289,6 +290,59 @@ internal static class InboundRemovalEndpoints
         });
     }
 
+    private static byte[] Proof(BusinessRemovalScope scope, InboundRetirementReview review) =>
+        HMACSHA256.HashData(Key, JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Kind = "retirement", scope.Binding, Review = review with { Proof = "" }
+        }));
+
+    internal static InboundRetirementReview ReviewRetirement(BusinessRemovalScope scope, ProxyServerStore.EmptyLedger ledger)
+    {
+        var review = new InboundRetirementReview($"uplan-{Guid.NewGuid():N}", ledger.Revision, ledger.Count,
+            ledger.Generation, DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds(), "");
+        return review with { Proof = Convert.ToHexString(Proof(scope, review)) };
+    }
+
+    internal static bool VerifiedRetirement(BusinessRemovalScope scope, ConfirmInboundRetirement? request)
+    {
+        if (request is not { Confirmed: true, Review: { Proof.Length: 64, Generation.Length: 64 } review } ||
+            !BrowserApiRoutes.IsRemovalPlanId(review.PlanId) || !review.Proof.All(char.IsAsciiHexDigitUpper) ||
+            review.ExpiresUnixSeconds <= DateTimeOffset.UtcNow.ToUnixTimeSeconds()) return false;
+        return CryptographicOperations.FixedTimeEquals(Proof(scope, review), Convert.FromHexString(review.Proof));
+    }
+
+    private static void MapRetirement(IEndpointRouteBuilder app, string policy)
+    {
+        var group = app.MapGroup("").RequireAuthorization(policy).WithTags("Proxy Server")
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4096));
+
+        group.MapPost(ProxyServerRoutes.RetirementReview, (HttpContext http, ModuleResidencyCoordinator coordinator) =>
+            WithStore(http, coordinator, async (store, scope, ct) =>
+                await store.ReviewEmptyAsync(ct) is { } ledger
+                    ? Results.Ok(ReviewRetirement(scope, ledger)) : Results.Conflict()));
+
+        group.MapPost(ProxyServerRoutes.RetirementConfirm, (ConfirmInboundRetirement? request, HttpContext http,
+            ModuleResidencyCoordinator coordinator) => WithStore(http, coordinator, async (store, scope, ct) =>
+        {
+            if (!VerifiedRetirement(scope, request)) return Results.BadRequest();
+            var review = request!.Review;
+            if (!Allowed(http, out var current) || scope != current) return Results.Forbid();
+            var owner = new ProxyServerStore.RetirementOwner(review.PlanId, scope.UserId, scope.WorkspaceId);
+            if (!await store.RetireAsync(new(review.ConfigurationRevision, review.RetainedReceiptCount, review.Generation),
+                    owner, ct)) return Results.Conflict();
+            return Results.Ok(new InboundRetirementReceipt(review.PlanId, checked(review.ConfigurationRevision + 1),
+                review.RetainedReceiptCount));
+        }));
+
+        group.MapGet(ProxyServerRoutes.RetirementReceipt, (string planId, HttpContext http,
+            ModuleResidencyCoordinator coordinator) => WithStore(http, coordinator, async (store, scope, ct) =>
+        {
+            if (!BrowserApiRoutes.IsRemovalPlanId(planId)) return Results.BadRequest();
+            return await store.RetirementReceiptAsync(new(planId, scope.UserId, scope.WorkspaceId), ct) is { } receipt
+                ? Results.Ok(receipt) : Results.NotFound();
+        }));
+    }
+
     private static Task WithStore(HttpContext http, ModuleResidencyCoordinator coordinator,
         Func<ProxyServerStore, BusinessRemovalScope, CancellationToken, Task<IResult>> execute) =>
         ProxyRequestScopeOwner.ExecuteAsync(http, coordinator, async (services, ct) =>
@@ -297,7 +351,7 @@ internal static class InboundRemovalEndpoints
             var store = services.GetRequiredService<ProxyServerStore>();
             await store.Gate.WaitAsync(ct);
             try { return await execute(store, scope, ct); }
-            catch (Exception error) when (ProxyServerStore.RequiresRecovery(error) || error is IOException or InvalidDataException
+            catch (Exception error) when (ProxyServerStore.RequiresRecovery(error) || error is IOException or InvalidDataException or CryptographicException
                 or UnauthorizedAccessException or JsonException or RelaxKonOS.ManagedRuntimes.RuntimePolicyException)
             {
                 return Results.Conflict();

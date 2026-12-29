@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using RelaxKonOS.ManagedRuntimes;
 using RelaxKonOS.Protocol.Privileged;
+using RelaxKonOS.Protocol.ProxyServer;
 using RelaxKonOS.Server.Files;
 using RelaxKonOS.Server.Proxy;
 
@@ -25,7 +26,8 @@ public sealed partial class ProxyServerStore
 
     internal sealed record EmptyLedger(long Revision, int Count, string Generation);
     private sealed record Files(string? Ledger, string? Head, string? Expiry);
-    private sealed record ArchiveRecord(string PlanId, long Revision, Dictionary<string, ProxyServerReceipt> Receipts, Files Source);
+    internal sealed record RetirementOwner(string PlanId, Guid UserId, Guid WorkspaceId);
+    private sealed record ArchiveRecord(RetirementOwner Owner, long Revision, Dictionary<string, ProxyServerReceipt> Receipts, Files Source);
     private readonly IDataProtector? _archiveProtector = instanceId == Guid.Empty ? null :
         protection.CreateProtector("RelaxKonOS.ProxyServer.RetiredReceipts.v1", instanceId.ToString("N"));
 
@@ -105,28 +107,34 @@ public sealed partial class ProxyServerStore
         RequireNoCandidates();
         var review = new EmptyLedger(state.Configuration.Revision, state.Receipts.Count,
             Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(source))));
-        return (review, new("", checked(review.Revision + 1), state.Receipts, source));
+        return (review, new(new("", Guid.Empty, Guid.Empty), checked(review.Revision + 1), state.Receipts, source));
     }
 
     internal async Task<EmptyLedger?> ReviewEmptyAsync(CancellationToken ct) => (await InspectEmptyAsync(ct))?.Review;
 
     // The durable intent is the point of no return. After it is written,
     // recovery must be possible without the original HTTP client or its session.
-    internal async Task<bool> BeginRetirementAsync(EmptyLedger expected, string planId, CancellationToken ct)
+    internal async Task<bool> BeginRetirementAsync(EmptyLedger expected, RetirementOwner owner, CancellationToken ct)
     {
         if (await InspectEmptyAsync(ct) is not { } inspected || inspected.Review != expected) return false;
-        var payload = _archiveProtector!.Protect(JsonSerializer.SerializeToUtf8Bytes(inspected.Record with { PlanId = planId }, Json));
+        var payload = _archiveProtector!.Protect(JsonSerializer.SerializeToUtf8Bytes(inspected.Record with { Owner = owner }, Json));
         byte[] bytes = [.. ReceiptHeader, .. payload];
         if (bytes.Length > MaxReceipts) throw InvalidArchive();
         await WriteAtomicAsync(Journal, bytes, ct);
         return true;
     }
 
-    internal async Task<bool> RetireAsync(EmptyLedger expected, string planId, CancellationToken ct)
+    internal async Task<bool> RetireAsync(EmptyLedger expected, RetirementOwner owner, CancellationToken ct)
     {
-        if (!await BeginRetirementAsync(expected, planId, ct)) return false;
+        if (!await BeginRetirementAsync(expected, owner, ct)) return false;
         await RecoverRetirementAsync(CancellationToken.None);
         return true;
+    }
+
+    internal async Task<InboundRetirementReceipt?> RetirementReceiptAsync(RetirementOwner owner, CancellationToken ct)
+    {
+        var archive = await ReadArchiveAsync(ct);
+        return archive?.Owner == owner ? new(owner.PlanId, archive.Revision, archive.Receipts.Count) : null;
     }
 
     private static byte[] Pinned(string path, int maximum) =>

@@ -24,6 +24,10 @@ public static class ProxyServerRoutes
     public const string Rollback = Configuration + "/rollback";
     public const string Recovery = Root + "/recovery";
 
+    public const string Retirement = Root + "/ledger/retirement";
+    public const string RetirementReview = Retirement + "/review";
+    public const string RetirementConfirm = Retirement + "/confirm";
+    public const string RetirementReceipt = Retirement + "/receipts/{planId}";
     public const string Drafts = Root + "/drafts";
     public const string Principals = Root + "/principals";
     public const string PrincipalPattern = Principals + "/{id:guid}";
@@ -190,6 +194,13 @@ public sealed record AuthorizeInboundDraft(InboundDraftReview Review, bool Confi
 public sealed record RevokeInboundDraft(string AuthorizationId);
 public sealed record InboundDraftReceipt(string PlanId, Guid DraftId);
 public sealed record InboundDraftAuthorization(string PlanId, Guid DraftId, string AuthorizationId, DateTimeOffset ExpiresAt);
+
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+public sealed record InboundRetirementReview(string PlanId, long ConfigurationRevision, int RetainedReceiptCount,
+    string Generation, long ExpiresUnixSeconds, string Proof);
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+public sealed record ConfirmInboundRetirement(InboundRetirementReview Review, bool Confirmed);
+public sealed record InboundRetirementReceipt(string PlanId, long ConfigurationRevision, int RetainedReceiptCount);
 
 public sealed record ProxyServerCredentialRequest(
     Guid? Id,

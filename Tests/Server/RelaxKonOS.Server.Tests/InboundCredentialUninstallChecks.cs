@@ -310,6 +310,23 @@ internal static class InboundCredentialUninstallChecks
                 InboundRemovalReceipts.FindSubscription(db, scope, next.PlanId)?.SubscriptionId == retired.Id,
                 "Draft handoff lost sibling, crossed account or replayed.");
             Console.WriteLine("PASS P5 disabled draft review, exact stage six revision, scoped receipt and replay.");
+            var emptyReview = InboundRemovalEndpoints.ReviewRetirement(scope, new(5, 3, new string('A', 64)));
+            var retireRequest = new ConfirmInboundRetirement(emptyReview, true);
+            True(InboundRemovalEndpoints.VerifiedRetirement(scope, retireRequest) &&
+                !InboundRemovalEndpoints.VerifiedRetirement(scope, null) &&
+                !InboundRemovalEndpoints.VerifiedRetirement(scope, retireRequest with { Confirmed = false }) &&
+                !InboundRemovalEndpoints.VerifiedRetirement(scope with { SessionId = Guid.NewGuid() }, retireRequest) &&
+                !InboundRemovalEndpoints.VerifiedRetirement(scope with { WorkspaceId = Guid.NewGuid() }, retireRequest) &&
+                !InboundRemovalEndpoints.VerifiedRetirement(scope with { UserId = Guid.NewGuid() }, retireRequest) &&
+                !InboundRemovalEndpoints.VerifiedRetirement(scope with { DeviceId = Guid.NewGuid() }, retireRequest),
+                "Retirement escaped its controller or confirmation.");
+            foreach (var altered in new[]
+            {
+                emptyReview with { ConfigurationRevision = 6 }, emptyReview with { RetainedReceiptCount = 0 },
+                emptyReview with { PlanId = $"uplan-{Guid.NewGuid():N}" }, emptyReview with { ExpiresUnixSeconds = 0 },
+                emptyReview with { Generation = new string('B', 64) }, emptyReview with { Proof = "" }
+            }) True(!InboundRemovalEndpoints.VerifiedRetirement(scope, new(altered, true)), "Retirement proof ignored reviewed state.");
+            Console.WriteLine("PASS P5 empty inbound retirement binds revision, count, generation, controller, plan and expiry.");
         }
         finally { SqliteConnection.ClearPool(pool); root.Delete(true); }
     }

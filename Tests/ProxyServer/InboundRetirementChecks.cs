@@ -25,7 +25,7 @@ internal static class InboundRetirementChecks
         var index = ledger + ".expiry";
         var journal = ledger + ".retiring";
         var id = Guid.NewGuid();
-        var plan = $"uplan-{id:N}";
+        var plan = new ProxyServerStore.RetirementOwner($"uplan-{id:N}", Guid.NewGuid(), Guid.NewGuid());
         var empty = ProxyServerState.Empty with { Configuration = new(17, []) };
         empty.Receipts.Add("original-operation", new("sensitive-replay-fingerprint", id, DateTimeOffset.UtcNow));
         empty.Receipts.Add("issued-subscription", new("issuance", Guid.Empty, DateTimeOffset.UtcNow, id));
@@ -80,6 +80,10 @@ internal static class InboundRetirementChecks
         Check(InboundRecordTransition.Generation(paths).Length == 64);
         var reopened = Open();
         var restored = empty with { Configuration = new(18, []) };
+        Check(await reopened.RetirementReceiptAsync(plan, default) == new InboundRetirementReceipt(plan.PlanId, 18, 2));
+        Check(await reopened.RetirementReceiptAsync(plan with { UserId = Guid.NewGuid() }, default) == null &&
+            await reopened.RetirementReceiptAsync(plan with { WorkspaceId = Guid.NewGuid() }, default) == null &&
+            await reopened.RetirementReceiptAsync(plan with { PlanId = "another" }, default) == null);
         Check(await reopened.MatchesAsync(restored, default) && await reopened.ReadExpiryScheduleAsync(default) == default);
         Check(await reopened.ReviewEmptyAsync(default) == null && !await reopened.RetireAsync(offer, plan, default));
         await Refuse(() => new ProxyServerStore(paths, keys, Guid.NewGuid()).ReadAsync(default));
