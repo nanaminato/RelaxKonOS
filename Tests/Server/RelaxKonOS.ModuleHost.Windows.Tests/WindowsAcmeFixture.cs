@@ -70,7 +70,14 @@ internal static class WindowsAcmeFixture
             if (bindings is not [{ IsDefault: true } binding] || binding.CertificateId != id ||
                 binding.CurrentVersion != metadata.Version) throw new InvalidDataException();
             await deployment.RemoveKestrelAsync(id, default);
-            await store.DeleteAsync(id, default);
+            // Offline ownership excludes an active selector. Review only after
+            // removing this fixture's binding, then recheck inside the delete.
+            if ((await deployment.ListKestrelAsync(default)).Count != 0) throw new InvalidDataException();
+            using var registry = new KestrelCertificateRegistry();
+            KestrelCertificateSelectorSnapshot Selector() => registry.Snapshot(id);
+            var review = await store.ReviewDeletionAsync(metadata, Selector(), default)
+                ?? throw new InvalidDataException("Imported fixture material cannot be reviewed.");
+            await store.DeleteAsync(metadata, review.Revision, Selector, default);
             if (await store.GetAsync(id, default) != null || (await deployment.ListKestrelAsync(default)).Count != 0)
                 throw new InvalidDataException();
             Console.WriteLine("PASS test binding and imported material removed");
