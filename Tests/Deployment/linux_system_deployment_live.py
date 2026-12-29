@@ -126,7 +126,7 @@ def exercise(api, params):
     return dict(code=result['authorizationId'], plan=result['planId'])
 
 
-def verify(program, data, identity, pid, remove, install):
+def verify(program, data, identity, pid, remove, install, receive_approval, confirm_client_closed):
     assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
     assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
     assert not docker('ps', '-aq') and not docker('volume', 'ls', '-q')
@@ -189,8 +189,13 @@ def verify(program, data, identity, pid, remove, install):
         stream.write(content)
     print('PASS installed service retained a real single-service template and named volume', flush=True)
 
-    grant = session(aid=aid)
-    code, plan = grant['code'], grant['plan']
+    flag = Path('/opt/test-deployment-client')
+    if flag.is_file():
+        plan, code = receive_approval(flag.read_text(), password+' '+aid, 140)
+        assert re.fullmatch('uplan-[a-f0-9]{32}', plan)
+    else:
+        grant = session(aid=aid)
+        code, plan = grant['code'], grant['plan']
     assert re.fullmatch('dpl-'+uuid.UUID(aid).hex+'-[0-9a-f]{64}', code)
     before = pid('server')
     for extra in (['--remove-data'], ['--deployment-authorization', code], ['--deployment-authorization', code.upper()]):
@@ -204,6 +209,8 @@ def verify(program, data, identity, pid, remove, install):
     assert not current['applications'] and not current['revisions'] and not current['receipts']
     assert not json.loads((root/'secrets.json').read_bytes())['entries']
     assert (root/'operations.json').is_file()
+    if flag.is_file():
+        confirm_client_closed()
     assert install() == identity
     assert session(aid=aid, plan=plan) == {'recovered': True}
     assert marker.read_bytes() == content and docker('volume', 'ls', '-q') == volume

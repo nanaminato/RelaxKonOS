@@ -624,3 +624,6 @@ p5-629-catalog-pass.txt -text whitespace=cr-at-eol
 p5-629-server-pass.txt -text whitespace=cr-at-eol
 p5-629-win-pass.txt -text whitespace=cr-at-eol
 p5-630-linux-pass.txt -text whitespace=cr-at-eol
+p5-631-desktop-pass.txt -text whitespace=cr-at-eol
+p5-631-inspector-pass.txt -text whitespace=cr-at-eol
+p5-631-handoff-pass.txt -text whitespace=cr-at-eol

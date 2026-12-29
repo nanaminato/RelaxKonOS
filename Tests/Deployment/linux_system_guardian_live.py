@@ -480,7 +480,8 @@ if deployment_fixture.is_file():
 identity = install(tls=receiving or certificate_removal)
 if deployment_fixture.is_file():
     import runpy
-    runpy.run_path(str(deployment_fixture))['verify'](program, data, identity, pid, remove, install)
+    runpy.run_path(str(deployment_fixture))['verify'](program, data, identity, pid, remove, install,
+                                                     receive_approval, confirm_client_closed)
     sys.exit(0)
 if certificate_removal:
     import secrets

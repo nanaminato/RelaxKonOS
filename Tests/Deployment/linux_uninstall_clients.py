@@ -112,7 +112,7 @@ def android_client(stack, device, port, target, password, kind):
 def desktop_client(stack, assembly, port, target, password, kind):
     require(Path(assembly).name == "RelaxKonOS.WindowPreviews.Tests.dll" and Path(assembly).is_file(),
             "Missing desktop preview runner")
-    scenario = {"backup": "--linux-backup-uninstall-handoff", "bookmark": "--linux-bookmark-uninstall-handoff",
+    scenario = {"deployment": "--linux-deployment-uninstall-handoff", "backup": "--linux-backup-uninstall-handoff", "bookmark": "--linux-bookmark-uninstall-handoff",
                 "history": "--linux-history-uninstall-handoff", "certificate": "--linux-certificate-uninstall-handoff",
                 "inbound": "--linux-inbound-uninstall-handoff",
                 "principal": "--linux-inbound-uninstall-handoff",
@@ -155,7 +155,7 @@ def desktop_client(stack, assembly, port, target, password, kind):
 def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
     """boot is the running isolated boot future. The caller owns its private root."""
     require(kind in ("compose", "backup", "proxy", "certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall") or (kind == "tunnel" and device is not None)
-            or (kind in ("bookmark", "history") and desktop is not None), "Missing handoff type")
+            or (kind in ("bookmark", "history", "deployment") and desktop is not None), "Missing handoff type")
     require((device is None) != (desktop is None), "Select a single client")
     stage = "android" if device is not None else "desktop"
     require(re.fullmatch(r"/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+", root)
@@ -186,6 +186,8 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
             pattern = identifier + b" " + identifier if kind in ("backup", "tunnel", "proxy") else rb"rkhttp[a-f0-9]{32}"
             if kind in ("certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall"):
                 pattern = rb"[A-F0-9]{64} " + (kind.encode() + b":1" if kind in ("retire", "retire-uninstall") else identifier)
+            elif kind == "deployment":
+                pattern = identifier
             elif kind == "bookmark":
                 pattern = rb"browser\.bookmarks"
             elif kind == "history":
@@ -230,6 +232,9 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
             elif kind == "bookmark":
                 require(re.fullmatch(rb"uplan-[a-f0-9]{32}( bkm-[a-f0-9]{64}){2}", pair)
                         and len(set(pair.split())) == 3, "Invalid bookmark approval")
+            elif kind == "deployment":
+                require(re.fullmatch(b"uplan-[a-f0-9]{32} dpl-" + target.replace(b"-", b"") + b"-[a-f0-9]{64}", pair),
+                        "Invalid retained deployment approval")
             elif kind == "backup":
                 backup = target.split()[1].replace(b"-", b"")
                 require(re.fullmatch(b"uplan-[a-f0-9]{32} bdf-" + backup + b"-[a-f0-9]{64}", pair),

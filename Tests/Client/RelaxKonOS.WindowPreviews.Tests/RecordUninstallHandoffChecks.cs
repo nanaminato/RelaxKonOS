@@ -318,6 +318,62 @@ internal static class RecordUninstallHandoffChecks
         return submitted ? 0 : 146;
     }
 
+    internal static async Task<int> LinuxDeploymentAsync(string address, ISystemLanguage language, CancellationToken ct)
+    {
+        if (!Console.IsOutputRedirected || !Console.IsInputRedirected || !new Uri(address).IsLoopback) return 64;
+        if (!Guid.TryParseExact(await Console.In.ReadLineAsync(ct), "D", out var expected)) return 64;
+        var secret = await Console.In.ReadLineAsync(ct);
+        if (secret == null || !Regex.IsMatch(secret, "^[A-Za-z0-9_-]{43}$")) return 64;
+        using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
+        var session = new AuthSession(new RelaxKonOsClient(http), null!, null!);
+        await session.LoginAsync(ServerConnectionIdentityRules.Direct(address),
+            new("rktest", secret, ClientPlatformKind.Windows, "deployment-desktop", "1.0.1"), false, false, ct);
+        Console.WriteLine("LOGIN");
+        var app = new AppId("relaxkonos.application-deployments");
+        var permissions = new CertificateCapabilityChecks.Permission(app.Value);
+        permissions.Granted.Add(AppPermissions.ServerApplicationDeploymentsRead);
+        permissions.Granted.Add(AppPermissions.ServerApplicationDeploymentsManage);
+        var memory = new UsageMemoryStore(Path.Combine(Path.GetTempPath(), $"deployment-{Guid.NewGuid():N}.json"));
+        var connection = new ExternalServerConnection(memory.Capture(session));
+        IServerApplicationDeployments sdk = new ServerApplicationDeploymentsCapability(app, permissions, connection,
+            new RemoteApplicationDeploymentClient(http, session), ct);
+        bool Current() => connection.IsCurrent && connection.IsController && !ct.IsCancellationRequested;
+        string Label(string key) => ApplicationDeploymentsLocalization.Resolve(language, key, key);
+        var model = new ApplicationDeploymentsViewModel(sdk, new DeploymentTestPermissions(), Label)
+            { CanTransferDescriptor = Current };
+        await model.StartAsync();
+        if (!Current() || model.SelectedApplication?.Id != expected || !model.ShowReinstallAction ||
+            model.SelectedApplication.Name != "probe-template") return 141;
+        Console.WriteLine("INVENTORY");
+        model.ConfirmAsync = message => Task.FromResult(Current() && message.Resolve().Contains(expected.ToString("D"))
+            && message.Resolve().Contains("probe-template"));
+        string? cancelled = null;
+        model.ShowCatalogGrantAsync = (grant, _) =>
+        {
+            cancelled = grant.AuthorizationId;
+            return Task.CompletedTask;
+        };
+        await model.AuthorizeCatalogUninstallCommand.ExecuteAsync(null);
+        if (cancelled == null) return 142;
+        try { await sdk.RevokeCatalogUninstallAsync(cancelled, ct); return 143; }
+        catch (ApplicationDeploymentClientException error) when (error.StatusCode == 404) { }
+        Console.WriteLine("REVOKED");
+
+        var submitted = false;
+        model.ShowCatalogGrantAsync = async (grant, allowed) =>
+        {
+            if (grant.ApplicationId != expected || grant.AuthorizationId == cancelled || !allowed()) return;
+            var view = ApplicationDeploymentsPackageApp.CatalogGrantDialog(grant, Label, allowed, () => { });
+            submitted = await SubmitAsync(view, [grant.AuthorizationId], [new Prior(expected, grant.PlanId)], ct,
+                singleLinuxPlan: true);
+        };
+        await model.AuthorizeCatalogUninstallCommand.ExecuteAsync(null);
+        if (!submitted) return 144;
+        if (model.ErrorText.Resolve() != Label("application_deployments.uninstall_uncertain")) return 145;
+        Console.WriteLine("CLOSED");
+        return 0;
+    }
+
     internal static async Task<int> LinuxBackupAsync(string address, ISystemLanguage language, CancellationToken ct)
     {
         if (!Console.IsOutputRedirected || !Console.IsInputRedirected) return 64;
@@ -474,7 +530,7 @@ internal static class RecordUninstallHandoffChecks
     }
 
     private static async Task<bool> SubmitAsync(Control view, IEnumerable<string> codes, IEnumerable<Prior> rows, CancellationToken ct,
-        bool linuxBackup = false, string[]? linuxProxyRevoked = null)
+        bool singleLinuxPlan = false, string[]? linuxProxyRevoked = null)
     {
         var window = new Window { Width = 610, Height = 472, Content = view };
         window.Show();
@@ -494,7 +550,7 @@ internal static class RecordUninstallHandoffChecks
                 Console.Out.Flush();
                 return await Task.Run(() => Console.ReadLine(), ct).WaitAsync(ct) == "REMOVED";
             }
-            if (linuxBackup)
+            if (singleLinuxPlan)
             {
                 Console.WriteLine(rows.Single().Plan + " " + field.Text);
                 Console.Out.Flush();
