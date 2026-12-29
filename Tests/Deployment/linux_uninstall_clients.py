@@ -192,6 +192,8 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
                 pattern = rb"[A-F0-9]{64} " + (kind.encode() + b":1" if kind in ("retire", "retire-uninstall") else identifier)
             elif kind in ("deployment", "volume"):
                 pattern = identifier
+            elif kind == "compose" and desktop:
+                pattern = rb"rkhttp[a-f0-9]{32}(?:,rkhttp[a-f0-9]{32})?"
             elif kind == "bookmark":
                 pattern = rb"browser\.bookmarks"
             elif kind == "history":
@@ -207,7 +209,7 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
             for expected in ("LOGIN", "INVENTORY", "CANCELLED" if kind in ("retire", "volume") else "REVOKED"):
                 require(stream.readline(100).strip() == expected.encode(), stage + " failed at " + expected)
                 print("PASS", stage, "LinuxSystem", kind, expected, flush=True)
-            pair = stream.readline({"proxy": 487, "tunnel": 242, "bookmark": 178, "history": 211, "certificate": 244, "inbound": 244, "principal": 244, "subscription": 244, "draft": 244, "retire-uninstall": 244}.get(kind, 216)).strip()
+            pair = stream.readline({"compose": 410, "proxy": 487, "tunnel": 242, "bookmark": 178, "history": 211, "certificate": 244, "inbound": 244, "principal": 244, "subscription": 244, "draft": 244, "retire-uninstall": 244}.get(kind, 216)).strip()
             if kind == "volume":
                 require(re.fullmatch(rb"uplan-[0-9a-f]{32}", pair), "Missing confirmed volume plan")
             elif kind == "retire":
@@ -246,10 +248,12 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
                 require(re.fullmatch(b"uplan-[a-f0-9]{32} bdf-" + backup + b"-[a-f0-9]{64}", pair),
                         "Invalid backup approval")
             else:
-                prefix = b"cps-" + hashlib.sha256(target).hexdigest()[:32].encode() + b"-"
-                codes = pair.split(b" ")
-                require(len(set(codes)) == len(codes) == 2 and all(re.fullmatch(prefix + b"[a-f0-9]{64}", c) for c in codes),
-                        "Invalid project approval")
+                names = target.split(b",")
+                pattern = b",".join(b"cps-" + hashlib.sha256(name).hexdigest()[:32].encode() +
+                                    b"-[a-f0-9]{64}" for name in names)
+                codes = pair.replace(b",", b" ").split()
+                require(len(set(names)) == len(names) and len(set(codes)) == 2 * len(names)
+                        and re.fullmatch(pattern + b" " + pattern, pair), "Invalid project approval")
             with sftp.open(root + "/pending", "wx") as pending:
                 pending.chmod(0o600)
                 pending.write(pair)

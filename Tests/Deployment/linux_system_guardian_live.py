@@ -898,7 +898,9 @@ if Path('/opt/test-compose-discard').is_file():
         assert snapshot() == saved
     batch = Path('/opt/test-compose-batch').is_file()
     if batch:
-        assert not custom and not Path('/opt/test-compose-client').exists()
+        assert not custom
+        flag = Path('/opt/test-compose-client')
+        assert not flag.exists() or flag.read_text() == 'desktop'
         def prepare_retained(label):
             session('--compose-retain')
             record = Path('/opt/compose-' + label)
@@ -931,10 +933,13 @@ if Path('/opt/test-compose-discard').is_file():
                 assert not (data/'docker-compose'/project).exists()
                 print(f'PASS {client_kind} LinuxSystem reactivated registered custom Compose root after default reinstall')
             assert (root/project/'compose.source.yaml').is_file() and snapshot() == saved
-            grants = receive_approval(client_kind, password + ' ' + project, 203)
-            prefix = 'cps-' + hashlib.sha256(project.encode()).hexdigest()[:32] + '-'
-            assert all(re.fullmatch(prefix + '[a-f0-9]{64}', code) for code in grants)
-            revoked, active = grants
+            targets = [second, project] if batch else [project]
+            revoked, active = receive_approval(client_kind, password + ' ' + ','.join(targets), 204 * len(targets) - 1)
+            pairs = [value.split(',') for value in (revoked, active)]
+            assert all(len(codes) == len(targets) for codes in pairs)
+            for name, old, new in zip(targets, *pairs):
+                prefix = 'cps-' + hashlib.sha256(name.encode()).hexdigest()[:32] + '-'
+                assert old != new and all(re.fullmatch(prefix + '[a-f0-9]{64}', code) for code in (old, new))
         else:
             session('--compose-handoff')
             revoked, prior, active = json.loads(Path('/opt/compose-handoff').read_bytes())
@@ -950,9 +955,11 @@ if Path('/opt/test-compose-discard').is_file():
             assert len({project, second, sibling}) == 3
             assert first_code.startswith('cps-' + hashlib.sha256(second.encode()).hexdigest()[:32] + '-')
             assert last_code.startswith('cps-' + hashlib.sha256(project.encode()).hexdigest()[:32] + '-')
-            deny(first_code + ',' + revoked)
-            deny(first_code + ',' + prior)
-            deny(last_code + ',' + prior, code=64)
+            revoked_last = revoked.split(',')[-1]
+            deny(first_code + ',' + revoked_last)
+            if not client_kind:
+                deny(first_code + ',' + prior)
+            deny(last_code + ',' + revoked_last, code=64)
             print('PASS invalid last approval and repeated Compose project refused before stop, three source sets intact')
         deny(active, '--remove-data', code=64)
         deny(active, '--compose-authorizations', active, code=64)

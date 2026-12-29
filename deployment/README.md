@@ -586,6 +586,8 @@ Linux 系统版可向 [systemd 隔离引导](../Tests/Deployment/linux_system_gu
 
 多项目验收改用 `--compose-batch-uninstall`，通过独立引擎部署并下线三个项目。检查末项无效时整批拒绝，成功时按传入顺序移除两个项目，重装后第三个项目继续阻止清空，需另行复核。
 
+跨机桌面端逐项确认两个项目时，使用 `--compose-batch-desktop <私有目录>` 和同一 `linux_uninstall_clients.py` 的 `compose` 场景。先关闭授权窗口验证两个旧码失效，再保持窗口打开交接两项新授权。
+
 跨机验收改用 `--compose-android <私有目录>` 或 `--compose-desktop <私有目录>`。自定义目录使用 `--compose-custom-android <私有目录>` 或 `--compose-custom-desktop <私有目录>`，按默认配置重装后先核对登记目录仍阻止清空，再启用该目录进行客户端交接。停服后注入新卷的单独检查使用 `--compose-uninstall-custom`。保留仓库内 Tests/Deployment 与 Tests/Server 的相对位置。用已验证的 SSH 会话在 Ubuntu 创建空目录 `/var/tmp/rk-nginx-clients.<随机字母数字>`（归该会话用户所有，权限 0700）。后台执行上述隔离引导，在同一会话调用 [linux_uninstall_clients.py](../Tests/Deployment/linux_uninstall_clients.py) 的 `exercise(ssh, root, boot, kind="compose", device=...)` 或 `exercise(ssh, root, boot, kind="compose", desktop=...)`。`boot` 是执行引导的 Future。移动端使用[隔离模拟器](../Client/RelaxKonOS.Client.Android/docs/development/Verification.md)，桌面传入已构建的 `RelaxKonOS.WindowPreviews.Tests.dll`。单次引导只验证一个客户端。退出时检查 Future 的成功状态和引导日志，清理本次创建的私有目录。
 
 客户端从真实项目列表核对项目已下线，评审并撤销一次，重新评审并保持窗口到第 6 阶段结束。Linux 端拒绝已撤销的授权，执行另一次授权后核对删除范围、台账、重装身份、拒绝重放与最终清空。凭据经私有通道传递，不打印管道数据或保存客户端原始错误，禁止将套接字暴露在宿主网络。

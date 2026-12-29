@@ -23,8 +23,10 @@ internal static class ComposeUninstallLiveChecks
         if (fixture == null || secret == null) return 64;
         var windows = Regex.IsMatch(fixture, @"\Arkbook[a-f0-9]{12}\z");
         if (windows ? !Regex.IsMatch(secret, @"\AAa1![A-Za-z0-9+/]{40}\z") :
-            !Regex.IsMatch(fixture, @"\Arkhttp[a-f0-9]{32}\z") || !Regex.IsMatch(secret, @"\A[A-Za-z0-9_-]{43}\z")) return 64;
+            !Regex.IsMatch(fixture, @"\Arkhttp[a-f0-9]{32}(?:,rkhttp[a-f0-9]{32})?\z") || !Regex.IsMatch(secret, @"\A[A-Za-z0-9_-]{43}\z")) return 64;
         var project = windows ? "retired" : fixture;
+        var projects = project.Split(',');
+        if (projects.Distinct().Count() != projects.Length) return 64;
         using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
         var session = new AuthSession(new RelaxKonOsClient(http), null!, null!);
         await session.LoginAsync(ServerConnectionIdentityRules.Direct(address),
@@ -45,19 +47,20 @@ internal static class ComposeUninstallLiveChecks
         var model = new DockerManagerViewModel(sdk, text) { ManagementAccess = Current, WorkspaceLifetime = ct };
         await model.StartAsync();
         if (!model.InventoryLoaded || !model.IsDockerAvailable || model.InventoryRefreshFailed ||
-            model.Stacks.Any(row => row.Name == project)) return 141;
+            model.Stacks.Any(row => projects.Contains(row.Name))) return 141;
         Console.WriteLine("INVENTORY");
         model.DiscardProject = project;
         string? first = null;
-        string? plan = null;
+        string[]? plans = null;
+        var confirmed = 0;
         var cleared = 0;
         var released = false;
         model.RequestStackConfirmationAsync = (message, label) => Task.FromResult(Current() &&
-            label == text.Get("docker.uninstall_source") && message.Contains(project) && message.Contains("uplan-"));
+            label == text.Get("docker.uninstall_source") && message.Contains(projects[confirmed++ % projects.Length]) && message.Contains("uplan-"));
         model.ShowSourceAuthorizationAsync = async (grants, current) =>
         {
-            var grant = grants.Single();
-            if (grant.ProjectName != project || !current()) return;
+            if (!grants.Select(g => g.ProjectName).SequenceEqual(projects) || !current() ||
+                confirmed != (first == null ? 1 : 2) * projects.Length) return;
             var closed = false;
             var view = DockerPackageApp.SourceGrantDialog(grants, text, current, () => closed = true);
             var window = new Window { Width = 610, Height = 472, Content = view };
@@ -68,15 +71,16 @@ internal static class ComposeUninstallLiveChecks
                 var field = view.GetVisualDescendants().OfType<SelectableTextBlock>().Single();
                 if (!string.IsNullOrEmpty(field.Text)) return;
                 view.GetVisualDescendants().OfType<CheckBox>().Single().IsChecked = true;
-                if (field.Text != grant.AuthorizationId) return;
+                if (field.Text != string.Join(",", grants.Select(g => g.AuthorizationId))) return;
                 if (first == null)
                 {
                     first = field.Text;
-                    plan = grant.PlanId;
+                    plans = grants.Select(g => g.PlanId).ToArray();
                 }
                 else
                 {
-                    if (first == field.Text || plan == grant.PlanId) return;
+                    if (first.Split(',').Intersect(field.Text.Split(',')).Any() ||
+                        grants.Any(g => plans!.Contains(g.PlanId))) return;
                     Console.WriteLine(first + " " + field.Text);
                     Console.Out.Flush();
                     if (await Task.Run(Console.ReadLine, ct).WaitAsync(ct) != "REMOVED" || closed) return;
