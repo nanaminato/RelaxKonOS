@@ -1,0 +1,3 @@
+PASS binary hashes for the isolated Android API 36 tunnel handoff checks
+debug/app-debug.apk 25c8803e44501d085e0969c89ed906fd9c8498b387275154726508d31d710852
+androidTest/debug/app-debug-androidTest.apk a1199a929e3ddad51669829d1c419f7017c58c597ac81628eba1d83631bcff0b
