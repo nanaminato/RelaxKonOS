@@ -187,4 +187,18 @@
     <string name="mihomo_remove_profile_hint">This permanently removes the inactive profile record. YAML files and running services are preserved.</string>
     <string name="mihomo_profile_removal_unavailable">Unable to review the profile. Refresh and check pending operations and permissions.</string>
     <string name="mihomo_profile_removal_audit_incomplete">Profile record removed. The final audit entry could not be written.</string>
+    <string name="mihomo_handoff">Delete at uninstall</string>
+    <string name="mihomo_handoff_missing">Linked profile missing</string>
+    <string name="mihomo_handoff_choose">System editions only. Select up to 16 items in removal order.</string>
+    <string name="mihomo_handoff_empty">No eligible records. Check active profiles and subscription links.</string>
+    <string name="mihomo_handoff_review">Review (%1$d)</string>
+    <string name="mihomo_handoff_confirm">Check the order before %1$s. The host uninstaller will permanently delete these records, including encrypted subscription URLs. Issuing codes replaces previous codes for these records and leaves the records in place.</string>
+    <string name="mihomo_handoff_issue">Issue codes</string>
+    <string name="mihomo_handoff_help">Use the complete list on the trusted host before %1$s. Keep this window open. Closing or leaving attempts to revoke all codes. Keep codes out of logs and shell history.</string>
+    <string name="mihomo_handoff_show">Show codes</string>
+    <string name="mihomo_handoff_hide">Hide codes</string>
+    <string name="mihomo_handoff_close">Close and revoke</string>
+    <string name="mihomo_handoff_unknown">Authorization status unknown. Check host receipts and wait for expiry before trying again.</string>
+    <string name="mihomo_handoff_revoked">Issued codes revoked.</string>
+    <string name="mihomo_handoff_blocked">Review unavailable. Check the system edition, controller rights, tasks and references, then refresh.</string>
 </resources>

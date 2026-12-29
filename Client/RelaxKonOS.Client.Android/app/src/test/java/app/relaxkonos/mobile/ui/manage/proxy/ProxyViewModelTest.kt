@@ -72,6 +72,122 @@ class ProxyViewModelTest {
         session.login(ServerConnectionIdentityRules.direct("https://review.invalid"), "review", "test".toCharArray()) {}
         return session.state.value as SessionState.Active
     }
+    private val free = ProxyProfile("11111111-1111-1111-1111-111111111111", "Draft", "mihomo", false, 1)
+    private val orphan = SubscriptionTarget("22222222-2222-2222-2222-222222222222", "33333333-3333-3333-3333-333333333333", true)
+    private val expiry = 4070908800000L
+
+    private suspend fun TestScope.openBatch(): ProxyUninstall {
+        val owner = login(controller = true)
+        gateway.onActiveInstallation = { ApiResult.Success(null) }
+        gateway.onProxyProfiles = { ApiResult.Success(listOf(free)) }
+        gateway.onOrphans = { ApiResult.Success(listOf(orphan)) }
+        gateway.onReviewProxyUninstall = {
+            ApiResult.Success(ProxyUninstallReview(it, "uplan-" + it.id.replace("-", ""), expiry, JsonBody()))
+        }
+        runCurrent()
+        model.refresh()
+        runCurrent()
+        model.prepareUninstall(owner, model.state.requestVersion, model.interactionVersion)
+        runCurrent()
+        return requireNotNull(model.handoff)
+    }
+
+    @Test fun selectionExcludesReferencedAndActiveProfilesAndRejectsInconsistentOrphans() {
+        val linked = free.copy(id = orphan.profileId)
+        val sub = ProxySubscription(orphan.id, "Feed", linked.id, false, null)
+        val eligible = proxyChoices(listOf(linked, free), listOf(sub), emptyList())
+        assertEquals(listOf(sub.id, free.id), eligible.map { it.id })
+        assertTrue(proxyChoices(listOf(linked.copy(active = true)), listOf(sub), emptyList()).isEmpty())
+        assertTrue(runCatching { proxyChoices(listOf(linked), listOf(sub), listOf(orphan)) }.isFailure)
+        assertTrue(runCatching { proxyChoices(emptyList(), listOf(sub), emptyList()) }.isFailure)
+    }
+
+    @Test fun staleSelectionAndBackgroundConfirmationCannotIssue() = runTest {
+        val batch = openBatch()
+        gateway.onAuthorizeProxyUninstall = { sent += it.planId; ApiResult.Transport(null) }
+        val choices = requireNotNull(batch.choices)
+        batch.toggle(choices.first())
+        val stale = batch.selected
+        batch.toggle(choices.last())
+        batch.submit(stale)
+        runCurrent()
+        assertNotNull(batch.choices)
+        batch.submit(batch.selected)
+        runCurrent()
+        val plans = requireNotNull(batch.reviews)
+        model.setInteractionActive(false)
+        model.setInteractionActive(true)
+        batch.confirm(plans)
+        runCurrent()
+        assertNull(model.handoff)
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun partialIssueRevokesKnownCodeWithoutReplay() = runTest {
+        val batch = openBatch()
+        gateway.onAuthorizeProxyUninstall = {
+            sent += it.target.id
+            if (sent.size == 1) ApiResult.Success(ProxyUninstallGrant(it, "private", expiry))
+            else ApiResult.Transport(null)
+        }
+        gateway.onRevokeProxyUninstall = { sent += "revoke"; ApiResult.Success(Unit) }
+        requireNotNull(batch.choices).reversed().forEach(batch::toggle)
+        batch.submit(batch.selected)
+        runCurrent()
+        val plans = requireNotNull(batch.reviews)
+        batch.confirm(plans)
+        batch.confirm(plans)
+        runCurrent()
+        assertEquals(listOf(free.id, orphan.id, "revoke"), sent)
+        assertNull(batch.grants)
+        assertTrue(model.state.uncertain)
+        assertEquals(ProxyHandoffResult.Unknown, model.state.handoffResult)
+    }
+
+    @Test fun closeWhileIssuingRevokesLateGrantEvenIfFirstRevokeFails() = runTest {
+        val batch = openBatch()
+        val gate = CompletableDeferred<Unit>()
+        gateway.onAuthorizeProxyUninstall = {
+            if (it.target.id == free.id) gate.await()
+            ApiResult.Success(ProxyUninstallGrant(it, "private", expiry))
+        }
+        gateway.onRevokeProxyUninstall = {
+            sent += it.review.target.id
+            if (sent.size == 1) ApiResult.Transport(null) else ApiResult.Success(Unit)
+        }
+        requireNotNull(batch.choices).forEach(batch::toggle)
+        batch.submit(batch.selected)
+        runCurrent()
+        batch.confirm(requireNotNull(batch.reviews))
+        runCurrent()
+        model.leavePage()
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(orphan.id, free.id), sent)
+        assertNull(batch.grants)
+        assertEquals(ProxyHandoffResult.Unknown, model.state.handoffResult)
+    }
+
+    @Test fun earliestGrantExpiryClearsEntireBatchAndRevokesBoth() = runTest {
+        val batch = openBatch()
+        gateway.onAuthorizeProxyUninstall = {
+            val end = if (it.target.id == free.id) System.currentTimeMillis() + 30000 else expiry
+            ApiResult.Success(ProxyUninstallGrant(it, "private", end))
+        }
+        gateway.onRevokeProxyUninstall = { sent += it.review.target.id; ApiResult.Success(Unit) }
+        requireNotNull(batch.choices).forEach(batch::toggle)
+        batch.submit(batch.selected)
+        runCurrent()
+        batch.confirm(requireNotNull(batch.reviews))
+        runCurrent()
+        assertEquals(2, batch.grants?.size)
+        advanceTimeBy(31000)
+        runCurrent()
+        assertNull(batch.grants)
+        assertEquals(listOf(orphan.id, free.id), sent)
+        assertEquals(ProxyHandoffResult.Revoked, model.state.handoffResult)
+    }
+
     @Test fun `subscription removal rejects stale interaction and stale list before sending`() = runTest {
         val target = SubscriptionTarget("11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222", false)
         val row = ProxySubscription(target.id, "Feed", target.profileId, false, null)

@@ -187,4 +187,18 @@
     <string name="mihomo_remove_profile_hint">将永久移除这条停用的档案记录。YAML 文件和运行服务会保留。</string>
     <string name="mihomo_profile_removal_unavailable">无法核对档案。请刷新并检查正在执行的操作和管理权限。</string>
     <string name="mihomo_profile_removal_audit_incomplete">档案记录已移除，最终审计记录未能写入。</string>
+    <string name="mihomo_handoff">卸载时删除</string>
+    <string name="mihomo_handoff_missing">关联档案已失联</string>
+    <string name="mihomo_handoff_choose">仅系统版。按删除顺序选择，最多 16 项。</string>
+    <string name="mihomo_handoff_empty">没有可选记录。请检查活动档案和订阅引用。</string>
+    <string name="mihomo_handoff_review">评审（%1$d）</string>
+    <string name="mihomo_handoff_confirm">请在 %1$s 前核对顺序。本机卸载时将永久删除以下记录，包括订阅的加密链接。签发会替换这些记录的旧码，当前不会删除记录。</string>
+    <string name="mihomo_handoff_issue">签发授权码</string>
+    <string name="mihomo_handoff_help">请在 %1$s 前将整串授权码交给可信主机，保持窗口打开。关闭或离开会尝试逐条撤销。请勿写入日志和命令历史。</string>
+    <string name="mihomo_handoff_show">显示授权码</string>
+    <string name="mihomo_handoff_hide">隐藏授权码</string>
+    <string name="mihomo_handoff_close">关闭并撤销</string>
+    <string name="mihomo_handoff_unknown">授权状态未知。请核对主机回执，等授权过期后再操作。</string>
+    <string name="mihomo_handoff_revoked">已撤销签发的授权码。</string>
+    <string name="mihomo_handoff_blocked">无法评审。请检查系统版安装、控制权限、任务及引用，刷新后重试。</string>
 </resources>

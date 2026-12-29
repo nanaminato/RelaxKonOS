@@ -85,7 +85,14 @@ private class ProxyEditRequest(val kind: String, val profile: ProxyProfile?) { v
     DisposableEffect(owner, epoch, section, resumed, networkEditing, editor, install, confirm, cancellation, adoption, recovering) {
         onDispose { model.stopDiagnostics() }
     }
-    OperationMessageDialog(if (state.busy || editor != null || install != null || networkEditing) null else state.problemCode?.let { proxyProblemLabel(it) } ?: if (state.uncertain) stringResource(R.string.mihomo_uncertain) else null,
+    model.handoff?.takeIf { resumed && section == "profiles" && it.owner === owner }?.let { ProxyUninstallDialog(it) }
+    val handoffMessage = when (state.handoffResult) {
+        ProxyHandoffResult.Unknown -> stringResource(R.string.mihomo_handoff_unknown)
+        ProxyHandoffResult.Revoked -> stringResource(R.string.mihomo_handoff_revoked)
+        ProxyHandoffResult.Blocked -> stringResource(R.string.mihomo_handoff_blocked)
+        else -> null
+    }
+    OperationMessageDialog(if (state.busy || editor != null || install != null || networkEditing) null else handoffMessage ?: state.problemCode?.let { proxyProblemLabel(it) } ?: if (state.uncertain) stringResource(R.string.mihomo_uncertain) else null,
         tone = if (state.problemCode == null) StatusTone.Warning else StatusTone.Danger, eventKey = owner to state.requestVersion)
     LaunchedEffect(owner, epoch) { if (available) model.refresh() }
     LaunchedEffect(owner, epoch, initialOperationId, state.busy) {
@@ -101,9 +108,7 @@ private class ProxyEditRequest(val kind: String, val profile: ProxyProfile?) { v
     val profiles = (state.profiles as? ApiResult.Success)?.value
     val subscriptions = (state.subscriptions as? ApiResult.Success)?.value
     val current = profiles?.firstOrNull { it.id == selected }
-    val ready = !state.busy && !state.uncertain && overview != null && profiles != null && subscriptions != null && state.pending.isEmpty() &&
-        (state.operation == null || state.operationVerified && !state.operation.state.active) &&
-        (state.installation == null || state.installationVerified && !state.installation.state.active) && !state.pendingInstallation
+    val ready = state.readyForChange
     val openEditor: (String, ProxyProfile?) -> Unit = { kind, profile ->
         if (owner != null && model.isCurrentInteraction(interactionVersion, owner) && model.state == state && ready && editor == null) {
             if (kind == "profile" && profile == null) selected = null
@@ -232,6 +237,9 @@ WorkspaceSection(section == "profiles") {
         Text(stringResource(R.string.mihomo_subscriptions), style = MaterialTheme.typography.titleMedium)
         if (canManage) FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             key(interactionVersion, state.requestVersion) { OutlinedButton(enabled = ready, onClick = { openEditor("subscription", null) }) { Text(stringResource(R.string.mihomo_import)) } }
+            if (owner?.controller == true) TextButton(enabled = ready, onClick = {
+                model.prepareUninstall(owner, state.requestVersion, interactionVersion)
+            }) { Text(stringResource(R.string.mihomo_handoff)) }
             if (owner != null) key(epoch, state.requestVersion) { SubscriptionTransfer(model, owner, state.requestVersion, ready) }
             if (owner != null) key(epoch, interactionVersion, state.requestVersion) {
                 SubscriptionRemoval(model, owner, state.requestVersion, interactionVersion, ready)

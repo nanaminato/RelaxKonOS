@@ -15,6 +15,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Job
 
 internal data class ProxyState(
+    val handoffResult: ProxyHandoffResult? = null,
     val runtime: ManagedRuntimeInstallation? = null, val runtimeSources: List<ManagedRuntimeSource> = emptyList(),
     val runtimeCatalog: ManagedRuntimeCatalog? = null, val runtimePlan: ManagedRuntimeInstallationRequest? = null,
     val runtimeProblems: List<String> = emptyList(), val runtimeDependencies: String? = null, val runtimeRecovery: String? = null,
@@ -32,6 +33,9 @@ internal data class ProxyState(
     val traffic: ApiResult<ProxyTraffic>? = null, val connections: ApiResult<List<ProxyConnection>>? = null,
     val logs: ApiResult<List<ProxyLog>>? = null, val dns: ApiResult<ProxyDns>? = null, val resources: ApiResult<ManagedRuntimeResources>? = null,
     val diagnosticsBusy: Boolean = false, val diagnosticsFailed: Boolean = false, val diagnosticsSection: String? = null, val diagnosticsAtMillis: Long? = null, val problemCode: String? = null, val uncertain: Boolean = false, val savedEpoch: Int = 0, val observedAtMillis: Long? = null)
+internal val ProxyState.readyForChange get() = !busy && !uncertain && overview is ApiResult.Success && profiles is ApiResult.Success && subscriptions is ApiResult.Success && pending.isEmpty() &&
+        (operation == null || operationVerified && !operation.state.active) &&
+        (installation == null || installationVerified && !installation.state.active) && !pendingInstallation
 // Latency samples are independent reads and do not alter the facts reviewed for a mutation.
 private fun ProxyState.changeFacts() = copy(delays = emptyMap(), testingProxies = emptySet(), testingGroup = null)
 internal class ProxyChangeReview(val owner: SessionState.Active, val version: Long,
@@ -105,7 +109,7 @@ internal class ProxyViewModel(private val session: AuthSession, private val repo
     fun setInteractionActive(active: Boolean) {
         if (!active && interactionActive) interactionVersion++
         interactionActive = active
-        if (!active) { adoptionReview = null; installationCancellation = null; changeReview = null }
+        if (!active) { handoff?.close(); adoptionReview = null; installationCancellation = null; changeReview = null }
     }
     fun leavePage() { setInteractionActive(false); recoveryForm = null }
     fun requestAdoption(version: Long, active: SessionState.Active, pending: PendingProxyRequest) {
@@ -163,12 +167,43 @@ internal class ProxyViewModel(private val session: AuthSession, private val repo
     private val activeSession get() = session.state.value as? SessionState.Active
     private var owner: SessionState.Active? = null
     private var intent: InstallationSubmission? = null
+    var handoff by mutableStateOf<ProxyUninstall?>(null)
+        private set
+
+    fun prepareUninstall(active: SessionState.Active, version: Long, interaction: Long) {
+        if (!isCurrentInteraction(interaction, active) || !ownsTransfer(active, version) || !state.readyForChange ||
+            recoveryForm != null || changeReview != null || adoptionReview != null || installationCancellation != null) return
+        val profiles = (state.profiles as? ApiResult.Success)?.value ?: return
+        val subscriptions = (state.subscriptions as? ApiResult.Success)?.value ?: return
+        work { current ->
+            if (current !== active || !isCurrentInteraction(interaction, active)) return@work
+            val batch = ProxyUninstall(active)
+            val request = state.requestVersion
+            handoff = batch
+            fun valid() = handoff === batch && state.requestVersion == request &&
+                isCurrentInteraction(interaction, active) && repository.canTransfer(active)
+            try {
+                val orphans = (repository.orphans(active) as? ApiResult.Success)?.value
+                val result = if (orphans == null) ProxyHandoffResult.Blocked else
+                    batch.run(proxyChoices(profiles, subscriptions, orphans), ::valid,
+                        { repository.reviewUninstall(active, it) },
+                        { repository.authorizeUninstall(active, it) },
+                        { repository.revokeUninstall(active, it) })
+                verify(active)
+                state = state.copy(handoffResult = result, uncertain = result == ProxyHandoffResult.Unknown)
+            } finally {
+                batch.close()
+                if (handoff === batch) handoff = null
+            }
+        }
+    }
+
     var state by mutableStateOf(ProxyState())
         private set
     var sessionEpoch by mutableIntStateOf(0)
         private set
     init { viewModelScope.launch { session.state.collect { next ->
-        if (next !== owner) { recoveryForm = null; changeReview = null; adoptionReview = null; installationCancellation = null; stopDiagnostics(); owner = next as? SessionState.Active; intent = null; state = ProxyState(); sessionEpoch++ }
+        if (next !== owner) { handoff?.close(); recoveryForm = null; changeReview = null; adoptionReview = null; installationCancellation = null; stopDiagnostics(); owner = next as? SessionState.Active; intent = null; state = ProxyState(); sessionEpoch++ }
     } } }
     fun refresh() = work { active ->
         state = state.copy(operationVerified = false, installationVerified = false)
@@ -580,7 +615,7 @@ internal class ProxyViewModel(private val session: AuthSession, private val repo
         if (state.busy) return
         stopDiagnostics()
         workGeneration++
-        state = state.copy(busy = true, problemCode = null, uncertain = false, requestVersion = workGeneration)
+        state = state.copy(busy = true, handoffResult = null, problemCode = null, uncertain = false, requestVersion = workGeneration)
         viewModelScope.launch {
             try { verify(active); block(active) }
             catch (cancelled: CancellationException) { throw cancelled }
