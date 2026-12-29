@@ -5,9 +5,9 @@ batch_compose=0
 if [[ $# == 4 && $4 == --compose-batch-uninstall ]]; then
     batch_compose=1
     set -- "$1" "$2" "$3" --compose-uninstall
-elif [[ $# == 5 && $4 == --compose-batch-desktop ]]; then
+elif [[ $# == 5 && ( $4 == --compose-batch-desktop || $4 == --compose-batch-android ) ]]; then
     batch_compose=1
-    set -- "$1" "$2" "$3" --compose-desktop "$5"
+    set -- "$1" "$2" "$3" "--compose-${4##*-}" "$5"
 fi
 batch_deployment=0
 if [[ ${4:-} == --deployment-batch-uninstall ]]; then

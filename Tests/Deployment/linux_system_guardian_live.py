@@ -899,8 +899,6 @@ if Path('/opt/test-compose-discard').is_file():
     batch = Path('/opt/test-compose-batch').is_file()
     if batch:
         assert not custom
-        flag = Path('/opt/test-compose-client')
-        assert not flag.exists() or flag.read_text() == 'desktop'
         def prepare_retained(label):
             session('--compose-retain')
             record = Path('/opt/compose-' + label)

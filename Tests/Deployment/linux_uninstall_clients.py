@@ -192,7 +192,7 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
                 pattern = rb"[A-F0-9]{64} " + (kind.encode() + b":1" if kind in ("retire", "retire-uninstall") else identifier)
             elif kind in ("deployment", "volume"):
                 pattern = identifier
-            elif kind == "compose" and desktop:
+            elif kind == "compose":
                 pattern = rb"rkhttp[a-f0-9]{32}(?:,rkhttp[a-f0-9]{32})?"
             elif kind == "bookmark":
                 pattern = rb"browser\.bookmarks"

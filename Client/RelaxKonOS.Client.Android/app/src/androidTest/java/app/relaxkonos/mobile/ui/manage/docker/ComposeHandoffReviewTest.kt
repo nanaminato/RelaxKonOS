@@ -56,9 +56,11 @@ class ComposeHandoffReviewTest {
         if (windows) {
             require(host[1].matches(Regex("rkbook[a-f0-9]{12}")) && host[2].matches(Regex("Aa1![0-9a-f]{60}")))
         } else {
-            require(host[1].matches(Regex("rkhttp[a-f0-9]{32}")) && host[2].matches(Regex("[A-Za-z0-9_-]{43}")))
+            require(host[1].matches(Regex("rkhttp[a-f0-9]{32}(?:,rkhttp[a-f0-9]{32})?")) && host[2].matches(Regex("[A-Za-z0-9_-]{43}")))
         }
         val project = if (windows) "retired" else host[1]
+        val projects = project.split(',')
+        check(projects.distinct().size == projects.size)
         val user = if (windows) host[1] else "rktest"
         val session = app.container.session
         val logged = runBlocking {
@@ -77,39 +79,43 @@ class ComposeHandoffReviewTest {
                 MaterialTheme { DockerContent(model, null, true, section = "compose") }
             } }
             rule.waitUntil(25_000) { !model.state.loading && model.state.stacks != null }
-            check((model.state.stacks as? ApiResult.Success)?.value?.none { it.name == project } == true)
+            check((model.state.stacks as? ApiResult.Success)?.value?.none { it.name in projects } == true)
             check(model.state.inventory is ApiResult.Success)
             check(model.canAuthorizeSource)
             send("INVENTORY")
             rule.onNodeWithText(rule.activity.getString(R.string.docker_uninstall_name))
                 .performScrollTo().performTextInput(project)
             Espresso.closeSoftKeyboard()
-            fun issue(): ComposeUninstallGrant {
+            fun issue(): List<ComposeUninstallGrant> {
                 rule.onNodeWithText(project).assertExists()
                 action(R.string.docker_uninstall_source).performScrollTo().assertIsEnabled().performClick()
-                rule.waitUntil(15_000) { model.uninstallReview != null ||
-                    model.state.message?.resId == R.string.docker_uninstall_failed }
-                val review = requireNotNull(model.uninstallReview)
-                check(review.project == project)
-                rule.onNodeWithText(review.plan, substring = true).assertExists()
-                action(R.string.docker_uninstall_issue).performClick()
+                val reviews = projects.map { target ->
+                    rule.waitUntil(15_000) { model.uninstallReview != null ||
+                        model.state.message?.resId == R.string.docker_uninstall_failed }
+                    val review = requireNotNull(model.uninstallReview)
+                    check(review.project == target && model.uninstallGrants == null)
+                    rule.onNodeWithText(review.plan, substring = true).assertExists()
+                    action(R.string.docker_uninstall_issue).performClick()
+                    review
+                }
                 rule.waitUntil(15_000) { model.uninstallGrants != null }
                 action(R.string.docker_uninstall_reveal).assertExists()
-                return requireNotNull(model.uninstallGrants).single().also { check(it.review === review) }
+                return requireNotNull(model.uninstallGrants).also { check(it.map { g -> g.review } == reviews) }
             }
             val cancelled = issue()
             action(R.string.docker_uninstall_revoke).performClick()
             rule.waitUntil(15_000) { model.state.message?.resId == R.string.docker_uninstall_closed }
             check(model.uninstallGrants == null)
             send("REVOKED")
-            val grant = issue()
-            check(cancelled.id != grant.id && cancelled.review.plan != grant.review.plan)
+            val grants = issue()
+            val all = cancelled + grants
+            check(all.distinctBy { it.id }.size == all.size && all.distinctBy { it.review.plan }.size == all.size)
             action(R.string.docker_uninstall_reveal).performScrollTo().performClick()
             action(R.string.docker_uninstall_hide).assertExists()
-            check(model.uninstallGrants?.single() === grant)
-            send(cancelled.id + " " + grant.id)
+            check(model.uninstallGrants === grants)
+            send(cancelled.joinToString(",") { it.id } + " " + grants.joinToString(",") { it.id })
             check(input.readLine() == "REMOVED")
-            check(model.uninstallGrants?.single() === grant)
+            check(model.uninstallGrants === grants)
             action(R.string.docker_uninstall_revoke).performClick()
             rule.waitUntil(15_000) { model.uninstallGrants == null && model.state.message?.resId == R.string.docker_uninstall_uncertain }
             send("CLOSED")
