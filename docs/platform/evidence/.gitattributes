@@ -573,3 +573,4 @@ p5-600-expiry-pass.txt -text whitespace=cr-at-eol
 p5-600-preview-pass.txt -text whitespace=cr-at-eol
 p5-600-desktop-pass.txt -text whitespace=cr-at-eol
 p5-601-expiry-pass.txt -text whitespace=cr-at-eol
+p5-602-runtime-pass.txt -text whitespace=cr-at-eol

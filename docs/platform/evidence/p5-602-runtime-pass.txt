@@ -1,0 +1,9 @@
+PASS Windows 602 fresh VM, verified Server, runtime fixture, script and sing-box
+PASS WindowsSystem pinned TLS publication, runtime removed, grant, draft, owner and referenced leaf retained, keep files True
+PASS WindowsSystem pinned TLS publication, runtime removed, grant, draft, owner and referenced leaf retained, keep files False
+PASS WindowsSystem separately removed grant, principal, configuration and certificate and retired empty ledger
+PASS WindowsSystem saved draft, both publications and both runtime removals replayed original operations after reinstall
+PASS WindowsSystem disposed isolated inbound fixtures through product retirement and final platform purge
+PASS WindowsSystem separately cleaned the new component test tree
+PASS removed temporary Windows account and profile
+PASS nanami removed verified staging tree
