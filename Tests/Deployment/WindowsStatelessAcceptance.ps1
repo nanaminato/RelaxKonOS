@@ -29,6 +29,7 @@ param(
     [switch] $ExerciseTunnelDesktopOnly,
     [switch] $ExerciseNginxOnly,
     [switch] $ExerciseRunningNginxOnly,
+    [switch] $ExerciseNginxBookmarkOnly,
     [ValidatePattern('^[a-fA-F0-9]{64}$')][string] $GuardianTreeSha256,
     [switch] $ExerciseGuardianPending,
     [switch] $ExerciseGuardianHandoff,
@@ -41,7 +42,8 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows VM with -ConfirmMachineChanges.' }
 $desktopRecords = $ExerciseComposeDesktopOnly -or $ExerciseBookmarkDesktopOnly -or $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
-$exerciseNginx = $ExerciseNginxOnly -or $ExerciseRunningNginxOnly
+$runningNginx = $ExerciseRunningNginxOnly -or $ExerciseNginxBookmarkOnly
+$exerciseNginx = $ExerciseNginxOnly -or $runningNginx
 $exerciseBackup = $ExerciseBackupAndroidOnly -or $ExerciseBackupLockedOnly -or $ExerciseBackupUninstallOnly -or $ExerciseBackupDesktopOnly -or $ExerciseBackupCustomOnly
 $clientCompose = $ExerciseComposeDesktopOnly -or $ExerciseComposeAndroidOnly
 $simulateCompose = $ExerciseComposePipeOnly -or $clientCompose
@@ -1289,9 +1291,20 @@ function Test-ManagedNginxUninstall {
         return $result
     }
 
-    $body = @{identifier=$accountName; password=$secret; deviceName='P5-Nginx'; clientPlatform='windows'; clientVersion='1.0.0'}
-    $login = Invoke-BookmarkTest 'auth/login' ($body | ConvertTo-Json -Compress) | ConvertFrom-Json
-    $headers.Authorization = 'Bearer ' + $login.tokens.accessToken
+    function Connect-NginxTest {
+        $headers.Clear()
+        $body = @{identifier=$accountName; password=$secret; deviceName='P5-Nginx'; clientPlatform='windows'; clientVersion='1.0.0'}
+        $login = Invoke-BookmarkTest 'auth/login' ($body | ConvertTo-Json -Compress) | ConvertFrom-Json
+        $headers.Authorization = 'Bearer ' + $login.tokens.accessToken
+    }
+    function Assert-NginxIdentity {
+        $current = Read-Identity
+        if ($current.Count -ne $original.Count) { throw 'Identity fields changed.' }
+        for ($i=0; $i -lt $original.Count; $i++) {
+            if ($current[$i] -cne $original[$i]) { throw 'Identity changed on reinstall.' }
+        }
+    }
+    Connect-NginxTest
     $null = Invoke-BookmarkTest 'privileged/elevation' '{"capability":"NginxInstall","target":"nginx"}'
     Assert-TestListener
     $http = @{Headers=$headers;TimeoutSec=60;MaximumRedirection=0;NoProxy=$true;SkipHttpErrorCheck=$true;Method='POST'}
@@ -1331,7 +1344,7 @@ function Test-ManagedNginxUninstall {
             throw 'Wrong site content.'
         }
     }
-    if ($ExerciseRunningNginxOnly) {
+    if ($runningNginx) {
         $instances = @(Invoke-BookmarkTest 'webservers' '' 200 GET | ConvertFrom-Json | Where-Object {
             $_.managementMode -eq 'Managed' -and $_.executablePath -eq "$nginx\nginx.exe"
         })
@@ -1362,29 +1375,71 @@ function Test-ManagedNginxUninstall {
         $hostPid = (Get-CimInstance Win32_Service -Filter "Name LIKE 'RelaxKonOSComponent-Nginx-%'").ProcessId
         $masterId = [int][IO.File]::ReadAllText("$nginx\logs\nginx.pid")
     }
-    $headers.Clear()
     $configHash = (Get-FileHash -LiteralPath "$nginx\conf\nginx.conf").Hash
     New-Item -ItemType File -Path "$nginx\html\fixture.txt" -Value $marker | Out-Null
     Check-Site $nginx $true
-    if ($ExerciseRunningNginxOnly) { Assert-LiveSite }
+    if ($runningNginx) { Assert-LiveSite }
     Check-PurgeRefused
     Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true;RemoveComponents='nginx'} 'purge-blocked retained=webserver.nginx. Data was preserved.'
     Write-Output 'PASS WindowsSystem Nginx 1.30.6 package upload, installation receipt, binary hash and two pre-stop purge refusals'
+    $route = 'browser/bookmarks'
+    if ($ExerciseNginxBookmarkOnly) {
+        Invoke-BookmarkTest $route '{"title":"Combined","url":"https://combined.example/"}' 201
+        $savedBookmark = Invoke-BookmarkTest $route '' 200 GET
+        if (@($savedBookmark | ConvertFrom-Json).Count -ne 1) { throw 'Expected one bookmark.' }
+    }
+    $headers.Clear()
     $first = Invoke-Removal @{}
-    if ($first.completed.stage -contains 'ProcessExplicitComponents') { throw 'Implicit component removal.' }
+    if ($first.completed.stage -contains 'ProcessExplicitComponents' -or
+        $first.completed.stage -contains 'ProcessExplicitBusinessData') { throw 'Implicit removal.' }
     Check-Site $nginx $true
-    if ($ExerciseRunningNginxOnly) { Assert-LiveSite }
+    if ($runningNginx) { Assert-LiveSite }
     Install-Candidate
-    $original = Read-Identity
+    Assert-NginxIdentity
     Check-Site $nginx $true
-    if ($ExerciseRunningNginxOnly) { Assert-LiveSite }
+    if ($runningNginx) { Assert-LiveSite }
     Write-Output 'PASS default platform uninstall and reinstall retained Nginx program, site and configuration'
 
-    if ($ExerciseRunningNginxOnly) {
+    if ($runningNginx) {
         Write-Output 'PASS WindowsSystem managed Nginx loopback HTTP 200 with same automatic SCM service PID and master before, after uninstall and after reinstall'
     }
-    $second = Invoke-Removal @{RemoveComponents='nginx'}
-    if ($ExerciseRunningNginxOnly) {
+    $selection = @{RemoveComponents='nginx'}
+    if ($ExerciseNginxBookmarkOnly) {
+        Connect-NginxTest
+        if ((Invoke-BookmarkTest $route '' 200 GET) -cne $savedBookmark) { throw 'Implicit bookmark change.' }
+        function New-BookmarkApproval {
+            $review = Invoke-BookmarkTest "$route/uninstall/review" ''
+            $body = '{"review":' + $review + ',"confirmedDataId":"browser.bookmarks"}'
+            $approval = Invoke-BookmarkTest "$route/uninstall/authorize" $body | ConvertFrom-Json
+            if ($approval.count -ne 1 -or $approval.authorizationId -cnotmatch '^bkm-[a-f0-9]{64}$' -or
+                $approval.planId -cne ($review | ConvertFrom-Json).planId) { throw 'Unexpected bookmark grant.' }
+            return $approval
+        }
+        $old = New-BookmarkApproval
+        Invoke-BookmarkTest "$route/uninstall/revoke" (@{authorizationId=$old.authorizationId} | ConvertTo-Json -Compress) 204
+        Assert-Blocked @{RemoveComponents='nginx';BookmarkAuthorization=$old.authorizationId} 'Business approval or purge blocked.'
+        Assert-LiveSite
+        $grant = New-BookmarkApproval
+        if ($old.planId -ceq $grant.planId -or $old.authorizationId -ceq $grant.authorizationId) { throw 'Grant reused.' }
+        Assert-Blocked @{RemoveComponents='nginx';BookmarkAuthorization=$grant.authorizationId;RemoveData=$true;ConfirmRemoveData=$true} 'Business approval or purge blocked.'
+        Assert-LiveSite
+        Check-Site $nginx $true
+        if ((Test-Path $external) -or (Test-Path "$data\server\deployment\component-cleanup.json") -or
+            (Invoke-BookmarkTest $route '' 200 GET) -cne $savedBookmark) { throw 'Unexpected preflight side effects.' }
+        $selection.BookmarkAuthorization = $grant.authorizationId
+        Write-Output 'PASS WindowsSystem revoked grant and unapproved site purge refused before stop with unchanged service, site, bookmark and no component receipt'
+    }
+    $second = Invoke-Removal $selection
+    if ($ExerciseNginxBookmarkOnly) {
+        if ($second.completed.Count -ne 8 -or $second.completed[5].stage -cne 'ProcessExplicitBusinessData' -or
+            $second.completed[5].targetId -cne 'browser.bookmarks' -or $second.completed[6].stage -cne 'RemovePrograms' -or
+            $second.completed[6].targetId -cne 'executor.guardian' -or $second.completed[7].stage -cne 'RemovePrograms' -or
+            $second.completed[7].targetId -cne 'platform.binaries') {
+            throw 'Unexpected component and bookmark removal order.'
+        }
+        Write-Output "PASS WindowsSystem component cleanup and verification before bookmark removal and program deletion $($second.planId)"
+    }
+    if ($runningNginx) {
         if (Get-NetTCPConnection -State Listen | Where-Object LocalPort -eq $sitePort) { throw 'Site survived removal.' }
         Write-Output 'PASS loopback Nginx listener closed after explicit removal'
     }
@@ -1402,7 +1457,15 @@ function Test-ManagedNginxUninstall {
     Check-Site $retained $false
     Write-Output 'PASS explicit Nginx removal, nested and external receipts matched, binary absent, configuration and site intact'
     Install-Candidate
-    $original = Read-Identity
+    Assert-NginxIdentity
+    if ($ExerciseNginxBookmarkOnly) {
+        Connect-NginxTest
+        $receipt = Invoke-BookmarkTest "$route/removal/receipts/$($grant.planId)" '' 200 GET | ConvertFrom-Json
+        if ($receipt.planId -cne $grant.planId -or $receipt.removed -ne 1 -or $receipt.dataId -cne 'browser.bookmarks' -or
+            (Invoke-BookmarkTest $route '' 200 GET) -cne '[]') { throw 'Bookmark removal was not durable.' }
+        Assert-Blocked @{BookmarkAuthorization=$grant.authorizationId} 'Business approval or purge blocked.'
+        Write-Output 'PASS WindowsSystem same identity and keys, one durable bookmark receipt, empty list and replay refused'
+    }
     Check-PurgeRefused
     Check-Site $retained $false
     [IO.Directory]::Move($retained, $saved)

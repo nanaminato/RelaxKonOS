@@ -535,6 +535,8 @@ Linux 系统版向 [systemd 隔离引导](../Tests/Deployment/linux_system_guard
 
 要核对受管 Nginx 的保留和移除，在空白 Windows 系统版虚拟机上使用 PowerShell 7，将 `nginx-1.30.6.zip` 放在验收脚本旁。脚本与数据根须位于同一卷，确保本机没有 Nginx 服务、进程或已有站点。安装包 SHA-256 须等于 `c6ee35edb0a861063323f709192ae50d1eefaf2ea7d00678bd2b22d8542dc61e`。单独运行 `WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <解压目录> -ExerciseNginxOnly -ConfirmMachineChanges`。测试会创建限时本机管理员，经回环接口上传安装包并安装，不启动监听。检查默认保留重装、显式选择、组件内外回执、保留文件阻断清空和转移测试站点后的平台清空。验收工具仅在核实夹具后清理本轮测试站点。将上述选项换为 `-ExerciseRunningNginxOnly` 可核对运行中的独立组件。此项在测试实例中写入只监听 127.0.0.1 临时端口的配置，经授权的生命周期接口启动，核对 SCM 自动启动、主进程、HTTP 站点响应和显式移除后的监听状态。须使用无其他组件的隔离测试机。组件共用的版本化宿主不属于站点或平台程序，验收结束后单独核实。
 
+同样条件下改用 `-ExerciseNginxBookmarkOnly`，用真实运行的回环站点和一条临时账号书签检查联合卸载。先默认卸载并重装，核对站点与书签均保留。然后撤销一份授权，确认即使显式选中 Nginx 也不得进入停服。另签一份授权，验证站点保留仍阻止平台清空。使用有效授权和 `-RemoveComponents nginx` 保留卸载，核对第 4、5 阶段处理软件并核实回执后才进入第 6 阶段。重装后验证书签回执、内容、重放拒绝及保留站点。
+
 Linux 两种模式的书签卸载验收还会放入无归属标记的模拟站点文件，验证清空被拒绝且服务进程不变。
 
 要核对卸载时删除隧道记录，Linux 系统版可传入 `--tunnel-uninstall`，Windows 系统版可单独使用 `-ExerciseTunnelUninstallOnly`。脚本通过 HTTP 创建停用定义和带测试令牌的档案。先保留数据卸载，再重装核对定义回执和令牌，最后单独授权删除空档案并清空。

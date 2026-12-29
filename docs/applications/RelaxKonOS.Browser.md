@@ -80,7 +80,9 @@ Browser 1.0.8 的设置页可导出或选择本地 `.rkbookmarks` 文件。导�
 
 停服前关闭窗口会请求撤销，过期自动关闭。未能确认撤销结果时暂停卸载，待授权过期后重新评审。若已停服，先核对卸载回执。生成授权、显示授权码和关闭窗口都不会调用立即清空。此窗口不代为运行安装引擎。
 
-默认卸载保留书签。使用 SQLite 的 Server 支持把本账号的删除操作交给[卸载脚本](../../deployment/README.md#bookmark-uninstall)。当前控制端先请求 `uninstall/review`，核对 `dataId`、数量与到期时间。确认后向 `uninstall/authorize` 提交原始 `review` 和 `confirmedDataId` 值 `browser.bookmarks`。响应给出 `planId`、`authorizationId`、`count` 和 `expiresAt`。用 `planId` 查询书签回执，平台卸载另有独立计划号。立即清空和卸载评审的证明不可互用。重新签发会替换同账号待用授权，撤销成功返回 204，重复撤销返回 404。不要记录授权标识或证明。
+默认卸载保留书签。若还要移除[受管 Nginx 程序](RelaxKonOS.WebServerManager.Design.md#显式删除受管程序时保留站点)，另行显式选择该组件。组件回执核实通过后才执行书签删除，组件回执不能代替书签回执。
+
+使用 SQLite 的 Server 支持把本账号的删除操作交给[卸载脚本](../../deployment/README.md#bookmark-uninstall)。当前控制端先请求 `uninstall/review`，核对 `dataId`、数量与到期时间。确认后向 `uninstall/authorize` 提交原始 `review` 和 `confirmedDataId` 值 `browser.bookmarks`。响应给出 `planId`、`authorizationId`、`count` 和 `expiresAt`。用 `planId` 查询书签回执，平台卸载另有独立计划号。立即清空和卸载评审的证明不可互用。重新签发会替换同账号待用授权，撤销成功返回 204，重复撤销返回 404。不要记录授权标识或证明。
 
 授权只在原账号、工作区、设备、登录会话、控制权和书签集合仍有效时交接。期限取评审两分钟、令牌有效期和控制租约的最早截止点。正常停服前可以撤销，异常退出不能交接，Core 重新启动会清空未用授权。授权过期或书签变化时请重新评审。没有授权或仍有其他用户的书签时，平台清空会被拒绝。需要清空时，各用户先在控制端备份需要保留的书签并确认备份可用，再明确删除各自的书签。导出备份不会自动授权删除，清除历史也不会移除书签。
 
