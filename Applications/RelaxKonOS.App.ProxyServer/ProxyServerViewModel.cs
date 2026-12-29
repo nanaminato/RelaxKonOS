@@ -503,6 +503,31 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
         ApplicationMessage Prompt, Func<Task<InboundCode>> Authorize);
 
     [RelayCommand]
+    private Task AuthorizeRetirementUninstallAsync() => RunAsync(async () =>
+    {
+        RequireManage();
+        if (!ShowRetirement || _snapshot is not { } snapshot) return;
+        const string title = "proxy_server.retire_handoff";
+        // An empty ledger has no record ID. Its handoff is scoped to the reviewed plan.
+        await HandOffAsync(null, title, "proxy_server.retire_unavailable",
+            () => ReferenceEquals(snapshot, _snapshot) && ShowRetirement,
+            ProxyServerRoutes.IsRetirementAuthorization, (code, ct) => client.RevokeRetirementUninstallAsync(new(code), ct), async () =>
+            {
+                var review = await client.ReviewRetirementUninstallAsync(_lifetime.Token);
+                if (review.ConfigurationRevision != snapshot.Configuration.Revision ||
+                    review.ConfigurationRevision is < 0 or long.MaxValue || review.RetainedReceiptCount is < 0 or > 10000)
+                    return null;
+                return new Review(review.PlanId, review.Proof, review.ExpiresUnixSeconds, review.Generation,
+                    Format("proxy_server.retire_handoff_confirm", review.ConfigurationRevision, review.RetainedReceiptCount,
+                        review.PlanId), async () =>
+                    {
+                        var grant = await client.AuthorizeRetirementUninstallAsync(new(review, true), _lifetime.Token);
+                        return new(title, Guid.ParseExact(review.PlanId.AsSpan(6), "N"), grant.PlanId, grant.AuthorizationId, grant.ExpiresAt);
+                    });
+            });
+    });
+
+    [RelayCommand]
     private Task AuthorizeDraftUninstallAsync() => RunAsync(async () =>
     {
         RequireManage();
@@ -593,7 +618,7 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
             });
     });
 
-    private async Task HandOffAsync(Guid id, string title, string failure, Func<bool> selected,
+    private async Task HandOffAsync(Guid? id, string title, string failure, Func<bool> selected,
         Func<string?, bool> isCode, Func<string, CancellationToken, Task<bool>> cancel, Func<Task<Review?>> inspect)
     {
         if (id == Guid.Empty ||
@@ -609,6 +634,8 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
                 review.Proof is not { Length: 64 } ||
                 !review.Proof.All(char.IsAsciiHexDigitUpper) ||
                 !RelaxKonOS.Protocol.Browser.BrowserApiRoutes.IsRemovalPlanId(review.PlanId)) return;
+            var target = id ?? Guid.ParseExact(review.PlanId.AsSpan(6), "N");
+            if (target == Guid.Empty) return;
             var expiry = DateTimeOffset.FromUnixTimeSeconds(review.ExpiresUnixSeconds);
             if (expiry <= DateTimeOffset.UtcNow || expiry > deadline.AddSeconds(5)) return;
             if (expiry < deadline) deadline = expiry;
@@ -620,11 +647,11 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
             if (!Current() || deadline <= DateTimeOffset.UtcNow) return;
             outcome = "proxy_server.uninstall_uncertain";
             var grant = await review.Authorize();
-            if (!isCode(grant.AuthorizationId) || grant.AuthorizationId[4..36] != id.ToString("N")) return;
+            if (!isCode(grant.AuthorizationId) || grant.AuthorizationId[4..36] != target.ToString("N")) return;
             revoke = grant.AuthorizationId;
             if (grant.ExpiresAt < deadline) deadline = grant.ExpiresAt;
             bool Valid() => Current() && deadline > DateTimeOffset.UtcNow;
-            if (!Valid() || grant.PlanId != review.PlanId || grant.RecordId != id || grant.ExpiresAt > expiry) return;
+            if (!Valid() || grant.PlanId != review.PlanId || grant.RecordId != target || grant.ExpiresAt > expiry) return;
             await show(grant with { ExpiresAt = deadline }, Valid);
         }
         catch (Exception) { /* Never surface a raw response or retry an uncertain authorization. */ }

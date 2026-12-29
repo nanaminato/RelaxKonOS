@@ -104,6 +104,8 @@
     "proxy_server.uninstall_revoke": "Close and revoke unused code",
     "proxy_server.uninstall_uncertain": "Authorization status unknown. Check the uninstall receipt and wait for expiry before trying again.",
     "proxy_server.uninstall_closed": "Unused authorization revoked.",
+    "proxy_server.retire_handoff": "Remove empty ledger at uninstall",
+    "proxy_server.retire_handoff_confirm": "Authorize the system installation to remove the empty inbound ledger at uninstall while retaining platform data? Revision {0} has {1} receipts to preserve. The ledger stays in place until uninstall. Closing the handoff window attempts to revoke approval. Plan {2}",
     "proxy_server.retire": "Remove empty inbound ledger",
     "proxy_server.retire_confirm": "Remove the empty ledger at revision {0}, its authorization head and expiry index? The revision will increase by one. Keep {1} encrypted receipts to prevent replay. Plan {2}.",
     "proxy_server.retire_unavailable": "No empty ledger is available. Refresh and check publications, the subscription URL and pending operations.",

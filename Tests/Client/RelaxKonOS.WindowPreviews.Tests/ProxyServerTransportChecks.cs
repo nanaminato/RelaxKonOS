@@ -366,12 +366,45 @@ internal static class ProxyServerTransportChecks
                 model.OutcomeText.Resolve() != "proxy_server.retire_done") throw new InvalidOperationException("Unverified retirement.");
         }
         Console.WriteLine("PASS desktop retirement checks cancellation, drift, revoked access and lost response recovery without resubmission.");
+        using var offline = new RetirementHandler(false);
+        using var connection = new HttpClient(offline);
+        using var handoff = new ProxyServerViewModel(new RemoteProxyServerClient(connection, session), (key, _) => key)
+        {
+            CanManage = true
+        };
+        await handoff.RefreshCommand.ExecuteAsync(null);
+        var shown = 0;
+        var valid = false;
+        handoff.ShowInboundCodeAsync = (code, current) =>
+        {
+            shown++;
+            valid = current() && code.AuthorizationId == offline.Code && code.TitleKey == "proxy_server.retire_handoff"
+                && code.PlanId == $"uplan-{code.RecordId:N}" && !code.ToString().Contains(offline.Code);
+            handoff.CanManage = false;
+            valid &= !current();
+            return Task.CompletedTask;
+        };
+        handoff.ConfirmAsync = (_, _) => Task.FromResult(false);
+        await handoff.AuthorizeRetirementUninstallCommand.ExecuteAsync(null);
+        offline.Stale = true;
+        handoff.ConfirmAsync = (_, _) => Task.FromResult(true);
+        await handoff.AuthorizeRetirementUninstallCommand.ExecuteAsync(null);
+        if (shown != 0 || offline.Grants != 0) throw new InvalidOperationException("Stale or cancelled retirement accepted.");
+        offline.Stale = false;
+        handoff.ConfirmAsync = (title, _) => Task.FromResult(title.Resolve() == "proxy_server.retire_handoff");
+        await handoff.AuthorizeRetirementUninstallCommand.ExecuteAsync(null);
+        if (shown != 1 || !valid || offline.Reviews != 3 || offline.Grants != 1 || offline.Revocations != 1 ||
+            offline.Submissions != 0 || handoff.Snapshot?.Configuration.Revision != 4)
+            throw new InvalidOperationException("Uninstall retirement escaped scope or changed the live ledger.");
+        Console.WriteLine("PASS desktop stage six empty ledger handoff checks plan binding, cancellation, drift, access loss and close revocation.");
     }
 
     private sealed class RetirementHandler(bool interruption) : HttpMessageHandler
     {
         public bool Stale;
-        public int Reviews, Submissions, Lookups;
+        public int Reviews, Submissions, Lookups, Grants, Revocations;
+        public string Code = "";
+        private bool _offline;
         private InboundRetirementReview? _review;
         private InboundRetirementReceipt? _receipt;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -383,14 +416,31 @@ internal static class ProxyServerTransportChecks
                 return new(HttpStatusCode.OK) { Content = JsonContent.Create(new ProxyServerSnapshot(new(_receipt == null ? 4 : 5, []), [], [], [],
                     new(true, true, true, false, "fixture", null, true, null),
                     new(true, "linux", "x64", "fixture", [], false, false, true, true, true, true), null, null)) };
-            if (request.Method == HttpMethod.Post && path == ProxyServerRoutes.RetirementReview && request.Content == null)
+            if (request.Method == HttpMethod.Post && path is ProxyServerRoutes.RetirementReview or ProxyServerRoutes.RetirementUninstallReview &&
+                request.Content == null)
             {
+                _offline = path == ProxyServerRoutes.RetirementUninstallReview;
                 Reviews++;
                 _review = new($"uplan-{Guid.NewGuid():N}", Stale ? 3 : 4, 7, new string('A', 64),
                     DateTimeOffset.UtcNow.AddMinutes(3).ToUnixTimeSeconds(), new string('B', 64));
                 return new(HttpStatusCode.OK) { Content = JsonContent.Create(_review) };
             }
-            if (request.Method == HttpMethod.Post && path == ProxyServerRoutes.RetirementConfirm && _review != null &&
+            if (request.Method == HttpMethod.Post && path == ProxyServerRoutes.RetirementUninstallAuthorize && _offline &&
+                _review != null && request.Content != null &&
+                await request.Content.ReadFromJsonAsync<ConfirmInboundRetirement>(ct) == new ConfirmInboundRetirement(_review, true))
+            {
+                Grants++;
+                Code = "inr-" + _review.PlanId[6..] + "-" + new string('a', 64);
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new InboundRetirementAuthorization(
+                    _review.PlanId, Code, DateTimeOffset.UtcNow.AddMinutes(2))) };
+            }
+            if (request.Method == HttpMethod.Post && path == ProxyServerRoutes.RetirementUninstallRevoke && _offline &&
+                request.Content != null && await request.Content.ReadFromJsonAsync<RevokeInboundRetirement>(ct) == new RevokeInboundRetirement(Code))
+            {
+                Revocations++;
+                return new(HttpStatusCode.NoContent);
+            }
+            if (request.Method == HttpMethod.Post && path == ProxyServerRoutes.RetirementConfirm && !_offline && _review != null &&
                 request.Content != null && await request.Content.ReadFromJsonAsync<ConfirmInboundRetirement>(ct) == new ConfirmInboundRetirement(_review, true))
             {
                 Submissions++;

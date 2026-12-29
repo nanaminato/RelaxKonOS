@@ -90,6 +90,15 @@ public sealed class RemoteProxyServerClient(HttpClient http, IAuthSession sessio
     public Task<bool> RevokeSubscriptionUninstallAsync(RevokeInboundSubscription request, CancellationToken ct) =>
         SendAsync<bool>(HttpMethod.Post, ProxyServerRoutes.Subscriptions + ProxyServerRoutes.UninstallRevokePattern, request, null, ct);
 
+    public Task<InboundRetirementReview> ReviewRetirementUninstallAsync(CancellationToken ct) =>
+        SendAsync<InboundRetirementReview>(HttpMethod.Post, ProxyServerRoutes.RetirementUninstallReview, null, null, ct);
+
+    public Task<InboundRetirementAuthorization> AuthorizeRetirementUninstallAsync(ConfirmInboundRetirement request, CancellationToken ct) =>
+        SendAsync<InboundRetirementAuthorization>(HttpMethod.Post, ProxyServerRoutes.RetirementUninstallAuthorize, request, null, ct);
+
+    public Task<bool> RevokeRetirementUninstallAsync(RevokeInboundRetirement request, CancellationToken ct) =>
+        SendAsync<bool>(HttpMethod.Post, ProxyServerRoutes.RetirementUninstallRevoke, request, null, ct);
+
     public Task<InboundRetirementReview> ReviewRetirementAsync(CancellationToken ct) =>
         SendAsync<InboundRetirementReview>(HttpMethod.Post, ProxyServerRoutes.RetirementReview, null, null, ct);
 

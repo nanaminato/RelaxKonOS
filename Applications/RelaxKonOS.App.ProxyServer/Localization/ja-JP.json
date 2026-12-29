@@ -104,6 +104,8 @@
     "proxy_server.uninstall_revoke": "閉じて未使用の許可を取り消す",
     "proxy_server.uninstall_uncertain": "許可の状態が不明です。アンインストールの記録を確認し、有効期限が切れてから再試行してください。",
     "proxy_server.uninstall_closed": "未使用の許可を取り消しました。",
+    "proxy_server.retire_handoff": "アンインストール時に空の台帳の削除を許可",
+    "proxy_server.retire_handoff_confirm": "システム版のデータを保持してアンインストールする際に、空の受信台帳の削除を許可しますか？ リビジョン {0} の受領記録 {1} 件を保持します。台帳はアンインストールまで残ります。引き渡し画面を閉じると許可の取り消しを試みます。計画 ID {2}",
     "proxy_server.retire": "空の受信台帳を削除",
     "proxy_server.retire_confirm": "リビジョン {0} の空の台帳、認可ヘッドと期限索引を削除しますか？リビジョンを 1 増やし、再実行を防ぐため暗号化済みの記録を {1} 件保持します。計画 {2}。",
     "proxy_server.retire_unavailable": "削除できる空の台帳がありません。更新して公開状態、購読 URL と保留中の操作を確認してください。",

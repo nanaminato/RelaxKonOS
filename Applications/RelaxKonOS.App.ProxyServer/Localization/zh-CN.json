@@ -104,6 +104,8 @@
     "proxy_server.uninstall_revoke": "关闭并撤销未使用的授权",
     "proxy_server.uninstall_uncertain": "授权状态未知。请核对卸载回执，等待授权过期后再试。",
     "proxy_server.uninstall_closed": "已撤销未使用的授权。",
+    "proxy_server.retire_handoff": "授权卸载时移除空账本",
+    "proxy_server.retire_handoff_confirm": "授权系统版在保留平台数据卸载时移除空入站账本？当前修订为 {0}，保留 {1} 份回执。授权后账本仍在，关闭交接窗口将尝试撤销授权。计划号 {2}",
     "proxy_server.retire": "移除空入站账本",
     "proxy_server.retire_confirm": "移除修订 {0} 的空账本、授权头和到期索引吗？保留 {1} 条加密回执，防止重复执行。配置修订将加一。计划 {2}。",
     "proxy_server.retire_unavailable": "没有可移除的空账本。请刷新并检查发布、订阅地址和未完成的操作。",
