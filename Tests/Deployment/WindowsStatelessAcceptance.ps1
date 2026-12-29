@@ -6,6 +6,7 @@ param(
     [switch] $ExerciseBusinessDataRetention,
     [switch] $ExerciseCleanupRetry,
     [switch] $ExercisePartialDataOnly,
+    [switch] $ExercisePartialDatabaseOnly,
     [switch] $ExercisePartialProgramOnly,
     [switch] $ExerciseComponentBatchOnly,
     [switch] $ExerciseComponentRetryOnly,
@@ -38,6 +39,9 @@ if ($exerciseRecords -and ($Mode -ne 'windowsSystem' -or $PSVersionTable.PSVersi
     @($PSBoundParameters.Keys | Where-Object {
         $_ -like 'Exercise*' -or $_ -like '*Sha256'
     }).Count -ne 1)) { throw 'Run the account removal case separately on an isolated system VM with pwsh.' }
+if ($ExercisePartialDatabaseOnly -and @($PSBoundParameters.Keys | Where-Object {
+    $_ -like 'Exercise*' -and $_ -ne 'ExercisePartialDatabaseOnly' -or $_ -like '*Sha256'
+}).Count) { throw 'Run the locked database test separately.' }
 if ($ExercisePartialProgramOnly -and @($PSBoundParameters.Keys | Where-Object {
     $_ -like 'Exercise*' -and $_ -ne 'ExercisePartialProgramOnly' -or $_ -like '*Sha256'
 }).Count) { throw 'Run the locked program test separately.' }
@@ -1780,7 +1784,7 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
     }
     return
 }
-if ($ExercisePartialDataOnly -or $ExercisePartialProgramOnly) {
+if ($ExercisePartialDataOnly -or $ExercisePartialProgramOnly -or $ExercisePartialDatabaseOnly) {
     # No delete sharing. Use a published assembly for the program failure
     # and a disposable file beside the retained identity for the data failure.
     $deployment = Join-Path $data 'deployment'
@@ -1788,6 +1792,31 @@ if ($ExercisePartialDataOnly -or $ExercisePartialProgramOnly) {
         $held = Join-Path $program ('versions\' + (Read-Record).version + '\server\RelaxKonOS.Server.dll')
         [IO.File]::WriteAllText($marker,'retained')
         $stream = [IO.File]::Open($held, 'Open', 'Read', 'Read')
+    } elseif ($ExercisePartialDatabaseOnly) {
+        Import-AcceptanceSqlite
+        $held = Join-Path $data 'server\relaxkonos.db'
+        $probe = [guid]::NewGuid().ToString('N')
+        function Test-AcceptanceDatabase([switch]$Seed) {
+            $access = if ($Seed) { 'ReadWrite' } else { 'ReadOnly' }
+            $db = [Microsoft.Data.Sqlite.SqliteConnection]::new("Data Source=$held;Mode=$access;Pooling=False")
+            try {
+                $db.Open()
+                $command = $db.CreateCommand()
+                if ($Seed) {
+                    $command.CommandText = 'CREATE TABLE acceptance_purge_marker(value TEXT NOT NULL); INSERT INTO acceptance_purge_marker VALUES ($value);'
+                    [void]$command.Parameters.AddWithValue('$value',$probe)
+                    [void]$command.ExecuteNonQuery()
+                    $command.Parameters.Clear()
+                }
+                $command.CommandText = 'PRAGMA quick_check'
+                if ($command.ExecuteScalar() -cne 'ok') { throw 'Database integrity check failed.' }
+                $command.CommandText = 'SELECT value FROM acceptance_purge_marker'
+                if ($command.ExecuteScalar() -cne $probe) { throw 'Database marker lost.' }
+            } finally { $db.Dispose() }
+        }
+        Test-AcceptanceDatabase -Seed
+        # Permit SQLite work and clean shutdown. Deny only Windows delete sharing.
+        $stream = [IO.File]::Open($held, 'Open', 'Read', 'ReadWrite')
     } else {
         [void][IO.Directory]::CreateDirectory($deployment)
         $held = Join-Path $deployment '.held'
@@ -1826,10 +1855,16 @@ if ($ExercisePartialDataOnly -or $ExercisePartialProgramOnly) {
         Assert-Removed
         if ($failed.recoveryMaterialPreserved -ne $false -or $failed.completed[-1].targetId -cne 'platform.binaries' -or
             $failed.failed[0].errorCode -cne ($prefix+'data_failed') -or $failed.failed[0].stage -cne 'CleanPlatformData' -or
-            $failed.notExecuted.Count -or [IO.File]::ReadAllBytes($held)[0] -ne 42 -or
-            (Test-Path -LiteralPath "$data\server\relaxkonos.db")) { throw 'Unexpected partial data state.' }
-        [IO.File]::Delete($held)
-        Write-Output "PASS $Mode real sharing violation after database deletion, recovery unconfirmed $($failed.planId)"
+            $failed.notExecuted.Count) { throw 'Unexpected partial data receipt.' }
+        if ($ExercisePartialDatabaseOnly) {
+            Test-AcceptanceDatabase
+            Write-Output "PASS $Mode database sharing violation at CleanPlatformData, recovery unconfirmed, quick_check and marker intact $($failed.planId)"
+        } else {
+            if ([IO.File]::ReadAllBytes($held)[0] -ne 42 -or
+                (Test-Path -LiteralPath "$data\server\relaxkonos.db")) { throw 'Unexpected partial data state.' }
+            [IO.File]::Delete($held)
+            Write-Output "PASS $Mode real sharing violation after database deletion, recovery unconfirmed $($failed.planId)"
+        }
     }
     $hostSettings = [IO.File]::ReadAllText("$deployment\appsettings.host.json") | ConvertFrom-Json
     if ($hostSettings.Jwt.Secret -cne $original[1] -or $hostSettings.Observability.InstanceId -cne $original[2] -or
@@ -1838,6 +1873,10 @@ if ($ExercisePartialDataOnly -or $ExercisePartialProgramOnly) {
     $after = Read-Identity
     foreach ($index in 0..3) {
         if ($after[$index] -cne $original[$index]) { throw 'Reinstalled host identity differs.' }
+    }
+    if ($ExercisePartialDatabaseOnly) {
+        Test-AcceptanceDatabase
+        Write-Output "PASS $Mode same identity after reinstall, original database marker and quick_check verified"
     }
     if ($ExercisePartialProgramOnly) {
         if ([IO.File]::ReadAllText($marker) -cne 'retained') { throw 'Reinstall changed retained data.' }
