@@ -1,0 +1,21 @@
+PASS WindowsSystem browser/bookmarks protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsSystem proxy protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsSystem proxy protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsSystem blocked incomplete selection, removed profile and orphan in order, purge False
+PASS WindowsSystem rejected wrong approval and unapproved purge before stop, removed bookmarks once, purge False steps 8
+PASS reinstalled Windows Core read the account receipt and empty bookmark set
+PASS WindowsSystem browser/bookmarks protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS reinstalled Windows Core verified both proxy receipts
+PASS WindowsSystem proxy protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsSystem proxy protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsSystem blocked incomplete selection, removed profile and orphan in order, purge True
+PASS WindowsSystem rejected wrong approval and unapproved purge before stop, removed bookmarks once, purge True steps 11
+PASS removed temporary Windows account and profile
+PASS WindowsSystem ProxyUninstall finished with no remaining installation or test account
+PASS WindowsSystem backup-recovery protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsSystem definition backup verified, online proof separation, invalid grant and purge combination refused before stop
+PASS WindowsSystem sealed backup removed at stage six, platform data retained
+PASS WindowsSystem same identity, receipt and source after reinstall without recovery key, purge still blocked
+PASS WindowsSystem isolated fixture handoff and confirmed purge
+PASS removed temporary Windows account and profile
+PASS WindowsSystem BackupUninstall finished with no remaining installation or test account

@@ -417,3 +417,6 @@ p5-495-clean.txt -text whitespace=cr-at-eol
 p5-495-registered.txt -text whitespace=cr-at-eol
 p5-495-resource.txt -text whitespace=cr-at-eol
 p5-495-managed-summary.txt -text whitespace=cr-at-eol
+p5-496-api-pass.txt -text whitespace=cr-at-eol
+p5-496-android-proxy-pass.txt -text whitespace=cr-at-eol
+p5-496-builds.txt -text whitespace=cr-at-eol

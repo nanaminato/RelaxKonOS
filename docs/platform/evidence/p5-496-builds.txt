@@ -1,0 +1,3 @@
+PASS WindowsSystem isolated Android package hashes
+app-debug.apk b1f8759de0df0088fad7c358b4d1e6eb6b719977efad6bdc91de513472616939
+app-debug-androidTest.apk 8461f05b74d95eacbea21cd08fbd17ad50449534c4e408995c71b1ecf7124744
