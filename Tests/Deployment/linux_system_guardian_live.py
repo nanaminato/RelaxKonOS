@@ -1116,11 +1116,25 @@ if Path('/opt/test-backup-removal').is_file():
         client_kind = client_flag.read_text()
         application = str(uuid.UUID(handoff['application']))
         backup = str(uuid.UUID(handoff['offlineId']))
-        plan, issued = receive_approval(client_kind, password + ' ' + application + ' ' + backup, 140)
-        assert re.fullmatch('uplan-[0-9a-f]{32}', plan) and plan != handoff['offlinePlan']
-        assert re.fullmatch('bdf-' + uuid.UUID(backup).hex + '-[a-f0-9]{64}', issued)
-        assert issued not in (approved, handoff['revoked'])
+        targets = [str(uuid.UUID(handoff['firstId'])), backup] if batch else [backup]
+        plans, approvals = receive_approval(client_kind, password + ' ' + application + ' ' + ','.join(targets),
+                                             281 if batch else 140)
+        old_plans = {handoff['offlinePlan'], handoff.get('firstPlan')}
+        old_codes = {approved, handoff['revoked'], handoff.get('firstApproval')}
+        assert len(set(plans.split(','))) == len(targets)
+        for backup_id, plan, issued in zip(targets, plans.split(','), approvals.split(','), strict=True):
+            assert re.fullmatch('uplan-[0-9a-f]{32}', plan) and plan not in old_plans
+            assert re.fullmatch('bdf-' + uuid.UUID(backup_id).hex + '-[a-f0-9]{64}', issued) and issued not in old_codes
         remove('--backup-authorizations', approved, expect=66)
+        if batch:
+            remove('--backup-authorizations', handoff['firstApproval'], expect=66)
+            first_plan, plan = plans.split(',')
+            first_code, issued = approvals.split(',')
+            handoff.update(firstPlan=first_plan, firstApproval=first_code,
+                           firstLookup='backup-recovery/backups/' + targets[0] + '/removal/receipts/' + first_plan)
+            print(f'PASS {client_kind} ordered backup batch, both revoked fixture codes rejected, two fresh plans')
+        else:
+            plan, issued = plans, approvals
         approved = issued
         handoff.update(offlinePlan=plan, offlineLookup='backup-recovery/backups/' + backup + '/removal/receipts/' + plan)
         del handoff['authorization']
@@ -1135,7 +1149,7 @@ if Path('/opt/test-backup-removal').is_file():
         assert not (data/'server/backup-recovery/objects'/uuid.UUID(handoff['offlineId']).hex).exists()
         print('PASS LinuxSystem registered custom backup root, no default copy')
     if batch:
-        assert custom and not client_flag.exists()
+        assert custom
         first = data/'server'/store/'objects'/uuid.UUID(handoff['firstId']).hex/'definition.rkbr'
         first_bytes = first.read_bytes()
         assert first_bytes.startswith(b'RKBR1')

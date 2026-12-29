@@ -451,6 +451,8 @@ if sys.argv[3:] == ["--backup-removal"]:
             revoked=revoked, authorization=grant["authorizationId"], **additional), saved)
     if Path("/opt/test-backup-client").is_file():
         revoke_grant("backup-recovery", grant["authorizationId"])
+        if batch:
+            revoke_grant("backup-recovery", first_grant["authorizationId"])
         api("auth/logout", dict(refreshToken=backup_session["refreshToken"]), expected=204)
     print("PASS LinuxSystem separate online and uninstall purposes, approval replay refused and authorization revoked")
     print("PASS LinuxSystem preflight, mismatched confirmation rejected, deletion, replay rejected, source preserved")

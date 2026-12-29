@@ -5,6 +5,9 @@ batch_backup=0
 if [[ $# == 4 && $4 == --backup-batch ]]; then
     batch_backup=1
     set -- "$1" "$2" "$3" --backup-custom
+elif [[ $# == 5 && $4 == --backup-batch-desktop ]]; then
+    batch_backup=1
+    set -- "$1" "$2" "$3" --backup-custom-desktop "$5"
 fi
 batch_compose=0
 if [[ $# == 4 && $4 == --compose-batch-uninstall ]]; then
