@@ -62,6 +62,28 @@ class ProxyServerRepositoryTest {
         assertEquals(OPERATION_ID, index.forOwner(owner).single { it.domain == OperationDomain.ProxyServer }.operationId)
     }
 
+    @Test fun inboundHandoffBindsCredentialAndNeverPrintsGrant() {
+        val item = ProxyServerWire.snapshot(SNAPSHOT_JSON).credentials.single().copy(enabled = false, applied = false)
+        val plan = "uplan-" + "a".repeat(32)
+        val expires = java.time.Instant.now().plusSeconds(180)
+        val json = org.json.JSONObject().put("planId", plan).put("credentialId", item.id).put("name", item.name)
+            .put("removalRevision", item.removalRevision).put("proof", "C".repeat(64)).put("expiresUnixSeconds", expires.epochSecond)
+        val review = InboundUninstallWire.review(json.toString(), item)
+        assertFalse(review.toString().contains(plan))
+        assertTrue(runCatching { InboundUninstallWire.review(json.toString(), item.copy(enabled = true)) }.isFailure)
+        assertTrue(runCatching { InboundUninstallWire.review(json.toString(), item.copy(removalRevision = "D".repeat(64))) }.isFailure)
+        val request = org.json.JSONObject(review.request().toByteArray().decodeToString())
+        assertTrue(request.getBoolean("confirmed"))
+        assertEquals(plan, request.getJSONObject("review").getString("planId"))
+        val key = "inc-" + item.id.replace("-", "") + "-" + "b".repeat(64)
+        val output = org.json.JSONObject().put("planId", plan).put("credentialId", item.id)
+            .put("expiresAt", expires.minusSeconds(5).toString()).put("authorizationId", key)
+        val grant = InboundUninstallWire.grant(output.toString(), review)
+        assertEquals(key, grant.id)
+        assertFalse(grant.toString().contains(key))
+        assertTrue(runCatching { InboundUninstallWire.grant(output.put("planId", "wrong").toString(), review) }.isFailure)
+    }
+
     @Test fun reviewedCredentialRemoval() = runTest {
         val owner = signIn()
         val reviewed = ProxyServerWire.snapshot(SNAPSHOT_JSON).credentials.single()

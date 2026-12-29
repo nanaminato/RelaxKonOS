@@ -78,6 +78,21 @@ class ProxyServerRepository(private val gateway: RelaxKonGateway, private val se
     suspend fun rotateCredential(owner: SessionState.Active, id: String, request: RotateProxyServerCredential): ApiResult<ProxyOperation> =
         queued(owner, KIND_CREDENTIAL) { u, t, k -> gateway.proxyServerRotateCredential(u, t, id, request, k) }
 
+    suspend fun reviewUninstall(owner: SessionState.Active, credential: ProxyServerCredential) =
+        read(owner) { u, t -> manage(owner); gateway.reviewInboundUninstall(u, t, credential) }
+
+    suspend fun authorizeUninstall(owner: SessionState.Active, review: InboundUninstallReview, current: () -> Boolean) =
+        mutations.withLock {
+            read(owner) { u, t ->
+                manage(owner)
+                if (!current() || review.localDeadline <= java.time.Instant.now()) ApiResult.Transport(null)
+                else gateway.authorizeInboundUninstall(u, t, review)
+            }
+        }
+
+    suspend fun revokeUninstall(owner: SessionState.Active, grant: InboundUninstallGrant) =
+        read(owner) { u, t -> manage(owner); gateway.revokeInboundUninstall(u, t, grant) }
+
     suspend fun deleteCredential(owner: SessionState.Active, id: String, request: DeleteProxyServerCredential): ApiResult<ProxyOperation> =
         queued(owner, KIND_CREDENTIAL) { u, t, k -> gateway.proxyServerDeleteCredential(u, t, id, request, k) }
 

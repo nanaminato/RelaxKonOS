@@ -90,9 +90,11 @@ fun ProxyServerScreen(onBack: () -> Unit, modifier: Modifier = Modifier, onOpenC
     LaunchedEffect(owner, epoch, state.operation?.operationId, state.operation?.state?.wire, state.busy, editorOpen) {
         if (!editorOpen) model.observeOperation()
     }
+    InboundUninstallDialogs(model, owner)
     OperationMessageDialog(
         if (state.busy || editorOpen) null
-        else state.problemCode?.let { proxyServerProblemLabel(it) }
+        else model.uninstallMessage?.let { stringResource(it) }
+            ?: state.problemCode?.let { proxyServerProblemLabel(it) }
             ?: if (state.uncertain) stringResource(R.string.proxy_server_uncertain) else null,
         tone = if (state.problemCode == null) StatusTone.Warning else StatusTone.Danger)
 
@@ -259,6 +261,11 @@ fun ProxyServerScreen(onBack: () -> Unit, modifier: Modifier = Modifier, onOpenC
                         TextButton(enabled = state.ready, onClick = {
                             confirm = ProxyServerConfirmation { model.rotateCredential(credential.id, credential.enabled, credential.expiresAtMillis) }
                         }) { Text(stringResource(R.string.proxy_server_credential_rotate)) }
+                        if (!credential.enabled && !credential.applied && credential.subscriptionsToRevoke == 0) {
+                            TextButton(enabled = state.ready && credential.removalRevision.isNotEmpty(), onClick = {
+                                owner?.let { model.reviewUninstall(it, credential) }
+                            }) { Text(stringResource(R.string.proxy_server_uninstall_source)) }
+                        }
                         TextButton(enabled = state.ready && credential.removalRevision.isNotEmpty(), onClick = {
                             confirm = ProxyServerConfirmation(credential) { owner?.let { model.deleteCredential(it, credential) } }
                         }) { ActionLabel(R.string.common_delete) }

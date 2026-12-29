@@ -29,16 +29,26 @@ class ProxyServerDisclosureFlowTest {
     private val id = "11111111-1111-1111-1111-111111111111"
     private fun text(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
     @After fun cleanup() { rule.runOnUiThread { store.clear() } }
-    private fun start() {
+    @Volatile private var revoked = 0
+    private fun start(handoff: Boolean = false) {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
         val snapshot = ProxyServerSnapshot(ProxyServerConfiguration(1, emptyList(), null), emptyList(),
-            listOf(ProxyServerCredential(id, "principal", "Review Alpha", emptyList(), true, null, true, "A".repeat(64), 0)), emptyList(),
+            listOf(ProxyServerCredential(id, "principal", "Review Alpha", emptyList(), !handoff, null, !handoff, "A".repeat(64), 0)), emptyList(),
             ProxyServerStatus(true, true, true, false, "1", null, true, "", false, null),
             ProxyServerCapabilities(true, "linux", "amd64", "1", emptyList(), false, false, true, true, true, true), 1, null)
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
                 LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.PROXY_SERVER), true),
                     AuthTokens("test-access", "test-refresh", null, null), workspaceId = id))
+            override suspend fun reviewInboundUninstall(serverUrl: String, accessToken: String, credential: ProxyServerCredential) =
+                ApiResult.Success(InboundUninstallReview(credential, "uplan-" + "a".repeat(32),
+                    java.time.Instant.now().plusSeconds(180), "{}"))
+            override suspend fun authorizeInboundUninstall(serverUrl: String, accessToken: String, review: InboundUninstallReview) =
+                ApiResult.Success(InboundUninstallGrant(review, "synthetic-approval", review.expiry))
+            override suspend fun revokeInboundUninstall(serverUrl: String, accessToken: String, grant: InboundUninstallGrant): ApiResult<Unit> {
+                revoked++
+                return ApiResult.Success(Unit)
+            }
             override suspend fun proxyServerSnapshot(serverUrl: String, accessToken: String) = ApiResult.Success(snapshot)
             override suspend fun proxyServerReleases(serverUrl: String, accessToken: String): ApiResult<List<ProxyServerRelease>> = ApiResult.Success(emptyList())
             override suspend fun proxyServerExportFormats(serverUrl: String, accessToken: String, credentialId: String) =
@@ -62,6 +72,7 @@ class ProxyServerDisclosureFlowTest {
             }
         }
         rule.waitUntil(5_000) { model.state.facts != null && !model.state.busy }
+        if (handoff) { tab(R.string.proxy_server_access_title); return }
         tab(R.string.proxy_server_connect_title)
         rule.onNodeWithText("Review Alpha").performScrollTo().performClick()
         rule.waitUntil(5_000) { model.state.exportOptions.isNotEmpty() && !model.state.exporting }
@@ -69,6 +80,26 @@ class ProxyServerDisclosureFlowTest {
         rule.waitUntil(5_000) { exports == 1 }
     }
     private fun tab(id: Int) = rule.onAllNodesWithText(text(id)).filter(hasClickAction()).onFirst().performScrollTo().performClick()
+    @Test fun handoffIsHiddenAndRevokedOnPause() {
+        start(handoff = true)
+        tab(R.string.proxy_server_uninstall_source)
+        rule.waitUntil(5_000) { model.uninstallReview != null }
+        rule.waitUntil(5_000) {
+            rule.onAllNodesWithText(text(R.string.proxy_server_uninstall_issue)).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(text(R.string.proxy_server_uninstall_issue)).performClick()
+        rule.waitUntil(5_000) { model.uninstallGrant != null }
+        rule.waitUntil(5_000) {
+            rule.onAllNodesWithText(text(R.string.proxy_server_uninstall_reveal)).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(text(R.string.proxy_server_uninstall_reveal)).performClick()
+        rule.onNodeWithText("synthetic-approval").assertDoesNotExist()
+        rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        rule.waitUntil(5_000) { model.uninstallGrant == null && revoked == 1 }
+        rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        rule.onNodeWithText(text(R.string.proxy_server_uninstall_reveal)).assertDoesNotExist()
+        rule.runOnIdle { assertNull(model.uninstallReview); assertNull(model.uninstallGrant); assertEquals(1, revoked) }
+    }
     @Test fun leavingConnectWithdrawsLateExportAndRequiresReselection() {
         start(); tab(R.string.workspace_overview)
         reply.complete(ApiResult.Success(ProxyServerExport("uri", "synthetic-late-secret", null)))

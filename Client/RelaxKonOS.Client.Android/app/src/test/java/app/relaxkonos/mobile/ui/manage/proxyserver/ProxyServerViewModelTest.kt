@@ -68,6 +68,56 @@ class ProxyServerViewModelTest {
         assertEquals(1, calls)
     }
 
+    @Test fun lateGrantAfterPauseIsRevokedWithoutDisclosure() = runTest {
+        val item = snapshot.credentials.first().copy(enabled = false, applied = false)
+        gateway.onProxyServerSnapshot = { ApiResult.Success(snapshot.copy(credentials = listOf(item))) }
+        start()
+        val owner = session.state.value as SessionState.Active
+        val expiry = java.time.Instant.now().plusSeconds(90)
+        val review = InboundUninstallReview(item, "uplan-" + "a".repeat(32), expiry, "{}")
+        val issued = InboundUninstallGrant(review, "inc-synthetic", expiry)
+        var revoked = 0
+        val pending = kotlinx.coroutines.CompletableDeferred<ApiResult<InboundUninstallGrant>>()
+        gateway.onReviewInbound = { ApiResult.Success(review) }
+        gateway.onAuthorizeInbound = { pending.await() }
+        gateway.onRevokeInbound = { assertSame(issued, it); revoked++; ApiResult.Success(Unit) }
+        model.reviewUninstall(owner, item); runCurrent()
+        assertSame(review, model.uninstallReview)
+        model.confirmUninstall(review); runCurrent()
+        model.clearSensitiveOutputs()
+        pending.complete(ApiResult.Success(issued)); runCurrent()
+        assertNull(model.uninstallGrant); assertEquals(1, revoked)
+        assertFalse(model.state.busy)
+
+        model.reviewUninstall(owner, item); runCurrent()
+        model.confirmUninstall(review); runCurrent()
+        assertSame(issued, model.uninstallGrant)
+        model.dismissUninstall(); runCurrent()
+        assertNull(model.uninstallGrant); assertEquals(2, revoked)
+        model.reviewUninstall(owner, item); runCurrent()
+        model.dismissUninstall(); runCurrent()
+        assertNull(model.uninstallReview); assertEquals(2, revoked)
+    }
+
+    @Test fun signedOutHandoffCannotUseAReplacementLogin() = runTest {
+        val item = snapshot.credentials.first().copy(enabled = false, applied = false)
+        gateway.onProxyServerSnapshot = { ApiResult.Success(snapshot.copy(credentials = listOf(item))) }
+        start()
+        val owner = session.state.value as SessionState.Active
+        val review = InboundUninstallReview(item, "uplan-" + "a".repeat(32), java.time.Instant.now().plusSeconds(100), "{}")
+        var authorizations = 0
+        gateway.onReviewInbound = { ApiResult.Success(review) }
+        gateway.onAuthorizeInbound = { authorizations++; ApiResult.Transport(null) }
+        model.reviewUninstall(owner, item); runCurrent()
+        assertSame(review, model.uninstallReview)
+        session.clearSession(); runCurrent()
+        assertNull(model.uninstallReview)
+        start(); model.confirmUninstall(review); runCurrent()
+        model.reviewUninstall(owner, item); runCurrent()
+        assertNull(model.uninstallReview)
+        assertEquals(0, authorizations)
+    }
+
     private fun select(id: String) { model.selectCredential(id); model.loadExportFormats(id) }
 
     @Test fun `late format response cannot replace another credential options`() = runTest {

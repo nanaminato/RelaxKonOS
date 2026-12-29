@@ -13,6 +13,12 @@ import app.relaxkonos.mobile.data.OperationIndex
 import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.core.net.*
 import app.relaxkonos.mobile.data.OperationDomain
+import app.relaxkonos.mobile.R
+import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
@@ -63,11 +69,22 @@ internal class ProxyServerViewModel(private val session: AuthSession, private va
     var selectedCredentialId by mutableStateOf<String?>(null)
         private set
 
+    private class Handoff {
+        val decision = CompletableDeferred<Boolean>()
+        val closed = CompletableDeferred<Unit>()
+    }
+    fun isUninstallOwner(expected: SessionState.Active?) = expected != null && expected === activeSession && expected === owner
+    private var handoff: Handoff? = null
+    var uninstallReview by mutableStateOf<InboundUninstallReview?>(null); private set
+    var uninstallGrant by mutableStateOf<InboundUninstallGrant?>(null); private set
+    var uninstallMessage by mutableStateOf<Int?>(null); private set
+
     init {
         viewModelScope.launch {
             session.state.collect { next ->
                 if (next !== owner) {
                     clearSensitiveOutputs()
+                    handoff = null
                     owner = next as? SessionState.Active
                     state = ProxyServerState()
                     selectedCredentialId = null
@@ -128,6 +145,68 @@ internal class ProxyServerViewModel(private val session: AuthSession, private va
     fun rotateCredential(id: String, enabled: Boolean, expiresAtMillis: Long?) = operation { active ->
         repository.rotateCredential(active, id,
             RotateProxyServerCredential(enabled, expiresAtMillis, clearExpiry = expiresAtMillis == null))
+    }
+
+    fun dismissUninstall() {
+        uninstallReview = null
+        uninstallGrant = null
+        handoff?.decision?.complete(false)
+        handoff?.closed?.complete(Unit)
+    }
+
+    fun confirmUninstall(review: InboundUninstallReview) {
+        if (uninstallReview !== review) return
+        uninstallReview = null
+        handoff?.decision?.complete(true)
+    }
+
+    fun reviewUninstall(expectedOwner: SessionState.Active, credential: ProxyServerCredential) {
+        fun selected() = isUninstallOwner(expectedOwner) && expectedOwner.privilegedOperations &&
+            state.facts?.credentials?.singleOrNull { it.id == credential.id } == credential
+        if (!selected() || !state.ready || handoff != null || credential.enabled || credential.applied ||
+            credential.subscriptionsToRevoke != 0 || credential.removalRevision.isEmpty()) return
+        clearSensitiveOutputs()
+        val flow = Handoff()
+        handoff = flow
+        fun current() = handoff === flow && !flow.closed.isCompleted && selected()
+        work { active ->
+            var issued: InboundUninstallGrant? = null
+            var message: Int? = R.string.proxy_server_uninstall_failed
+            try {
+                if (!current()) return@work
+                val review = (repository.reviewUninstall(active, credential) as? ApiResult.Success)?.value ?: return@work
+                if (!current() || review.credential != credential || review.localDeadline <= Instant.now()) return@work
+                uninstallReview = review
+                val confirmed = withTimeoutOrNull(review.localDeadline.toEpochMilli() - System.currentTimeMillis()) {
+                    flow.decision.await()
+                } ?: return@work
+                if (!confirmed) { message = null; return@work }
+                if (!current() || review.localDeadline <= Instant.now()) return@work
+                message = R.string.proxy_server_uninstall_uncertain
+                val grant = (repository.authorizeUninstall(active, review, ::current)
+                    as? ApiResult.Success)?.value ?: return@work
+                issued = grant
+                if (!current() || grant.review !== review || grant.expiry <= Instant.now()) return@work
+                uninstallGrant = grant
+                withTimeoutOrNull(grant.expiry.toEpochMilli() - System.currentTimeMillis()) { flow.closed.await() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Keep server response details out of the UI.
+            } finally {
+                if (handoff === flow) { uninstallReview = null; uninstallGrant = null }
+                issued?.let { grant ->
+                    val revoked = withContext(NonCancellable) {
+                        runCatching { withTimeoutOrNull(8000) { repository.revokeUninstall(active, grant) } }.getOrNull()
+                    }
+                    if (revoked is ApiResult.Success) message = R.string.proxy_server_uninstall_closed
+                }
+                if (handoff === flow) {
+                    handoff = null
+                    if (selected()) uninstallMessage = message
+                }
+            }
+        }
     }
 
     fun deleteCredential(expected: SessionState.Active, reviewed: ProxyServerCredential) {
@@ -203,6 +282,8 @@ internal class ProxyServerViewModel(private val session: AuthSession, private va
 
     /** Revokes display permission even when a request has already reached the server. */
     fun clearSensitiveOutputs() {
+        dismissUninstall()
+        uninstallMessage = null
         disclosureVersion++
         formatsVersion++
         formatsJob?.cancel()
@@ -272,6 +353,7 @@ internal class ProxyServerViewModel(private val session: AuthSession, private va
             owner = active; state = ProxyServerState(); selectedCredentialId = null; sessionEpoch++
         }
         if (state.busy) return
+        uninstallMessage = null
         state = state.copy(busy = true, problemCode = null, uncertain = false)
         viewModelScope.launch {
             try {

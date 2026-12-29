@@ -149,4 +149,14 @@
     <string name="proxy_server_principal_edit">Edit proxy user</string>
     <string name="proxy_server_choose_inbound">Select at least one inbound.</string>
     <string name="proxy_server_missing_grant">An authorized inbound is unavailable. Refresh the list before editing.</string>
+    <string name="proxy_server_uninstall_source">Remove at uninstall</string>
+    <string name="proxy_server_uninstall_confirm">Permanently delete this disabled credential during system uninstall? Other credentials and revoked subscriptions will be retained.</string>
+    <string name="proxy_server_uninstall_instructions">Keep this window open. Before %1$s, pass the code to the uninstaller using the option for your operating system. Only new plans that retain platform data are eligible. Keep the code out of logs and shell history.</string>
+    <string name="proxy_server_uninstall_reveal">Show one-time code</string>
+    <string name="proxy_server_uninstall_revoke">Close and revoke unused code</string>
+    <string name="proxy_server_uninstall_uncertain">Authorization status unknown. Check the uninstall receipt and wait for expiry before trying again.</string>
+    <string name="proxy_server_uninstall_closed">Unused authorization revoked.</string>
+    <string name="proxy_server_uninstall_failed">Check for active subscriptions, pending operations or references in the published or rollback version. Refresh before trying again.</string>
+    <string name="proxy_server_uninstall_hide">Hide code</string>
+    <string name="proxy_server_uninstall_issue">Issue code</string>
 </resources>
