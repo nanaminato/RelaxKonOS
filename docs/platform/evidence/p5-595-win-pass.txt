@@ -1,0 +1,12 @@
+PASS Windows 595 fresh VM staging and verified fixture, script and Server hashes
+PASS WindowsSystem empty configuration still blocked purge before retirement
+PASS WindowsSystem pinned TLS leaf and private Android loopback
+PASS Android LOGIN
+PASS Android INVENTORY
+PASS Android CANCELLED
+PASS Android confirmed retirement in the workspace, 1 instrumentation test
+PASS WindowsSystem client cancelled first review then confirmed a distinct retirement plan
+PASS WindowsSystem cancelled plan absent, confirmed receipt present and save returned original operation after reinstall
+PASS WindowsSystem disposed isolated inbound fixtures through product retirement and final platform purge
+PASS temporary ADB and SSH forwarding closed
+PASS nanami removed verified staging tree

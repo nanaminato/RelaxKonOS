@@ -1,0 +1,11 @@
+PASS android LinuxSystem retire LOGIN
+PASS android LinuxSystem retire INVENTORY
+PASS android LinuxSystem retire CANCELLED
+PASS android confirmed empty ledger retirement from the production workspace
+PASS LinuxSystem isolated empty configuration has one original operation
+PASS LinuxSystem android cancelled first review then confirmed a distinct retirement plan
+PASS LinuxSystem cancelled plan absent, confirmed receipt present and save returned original operation after reinstall
+PASS LinuxSystem client retirement, retained replay protection and final purge
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+PASS verified upload files and temporary directories removed
+PASS private handoff directory removed

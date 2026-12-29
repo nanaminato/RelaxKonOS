@@ -1,0 +1,15 @@
+PASS orphaned inbound handoff and expiry files require recovery on read, scheduling and write.
+PASS unused principal handoff retains sibling, credential with matching ID and subscription.
+PASS disabled inbound draft and owned key, stale key, references, revisions and sibling isolation.
+PASS inbound credential handoff: references, stale approval, tampering, late cancellation, isolated encrypted commit and replay.
+PASS empty inbound retirement preserves operation and issuance receipts, rejects stale, missing and foreign state and reactivates safely.
+PASS terminal publication outcomes survive retirement and reactivation without new receipts, loss or substitution.
+PASS retired inbound recovery from all five interruption points and replacement refusal before any deletion.
+PASS activation rejects expired, missing and mismatched protected publications
+PASS credential and subscription expiry during status, export, rollback and durable admission
+PASS foreign key ring refused without replacing the authorization head or ledger
+PASS foreign or missing installation identity refused a complete prior snapshot with its original keys
+PASS revoked subscription exact deletion, duplicate and active refusal, issue replay denied and sibling retained
+PASS concurrent Core and worker stores re-read the ledger and publish exactly once
+PASS expiry handoff, stale state rejection, pending guard and lost Helper response recovered by peer without replay
+PASS PROXY HTTP RECEIPT DRAIN: operation=2a30e01e-f8db-4134-bf72-199f88e345c3

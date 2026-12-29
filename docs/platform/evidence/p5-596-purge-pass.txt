@@ -1,0 +1,9 @@
+PASS Nginx retention, missing ownership, invalid path and purge revision.
+PASS FRPC receipts, module deactivation, component cleanup, credentials and directory retention.
+PASS Settled receipt changes in the host WAL and checkpointed database invalidate purge approval.
+PASS platform purge binds both receipt files and refuses incomplete, changed or pending inbound retirement.
+PASS retained custom certificate directory after configuration change and empty metadata.
+PASS custom Compose root, retained source, pending and completed ledger, replacement and plan revisions.
+PASS tailscale-operations refused pending, missing, unindexed and view journals, approved settled rows and revised changed receipts.
+PASS tailscale-login refused pending, missing, unindexed and view journals, approved settled rows and revised changed receipts.
+PASS isolated purge CLI, certificate scans, deployment handoff and web receipts.

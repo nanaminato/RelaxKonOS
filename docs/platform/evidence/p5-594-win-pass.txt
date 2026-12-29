@@ -1,0 +1,8 @@
+PASS Windows 594 fresh installation check and verified desktop, fixture, script and Server hashes
+PASS WindowsSystem empty configuration still blocked purge before retirement
+PASS WindowsSystem client cancelled first review then confirmed a distinct retirement plan
+PASS WindowsSystem cancelled plan absent, confirmed receipt present and save returned original operation after reinstall
+PASS WindowsSystem disposed isolated inbound fixtures through product retirement and final platform purge
+PASS removed temporary Windows account and profile
+PASS nanami no installed services, data or program after test
+PASS nanami removed verified staging tree

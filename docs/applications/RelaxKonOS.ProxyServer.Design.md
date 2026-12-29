@@ -236,11 +236,11 @@ UI 先选择目标：VLESS/Trojan/Hysteria2 分享 URI、sing-box 配置、Mihom
 
 #### 空入站账本的处置
 
-系统版控制端通过[评审、确认和回执接口](../architecture/RelaxKonOS.Protocol.md#入站代理凭据管理)独立处置已清空的账本。确认前检查当前修订和保留的回执数量。原账号在同一工作区可以按计划 ID 核实结果，保留数据重装后仍可查。重新写入业务数据后，幂等记录回到活动账本，原处置回执不再提供。桌面版 1.0.9 在首次加载后取得管理权限时立即更新按钮的可见性与可用性。在入站列表为空、无关联业务记录、订阅基址和未保存的编辑时提供“移除空入站账本”。提交响应丢失时只按原计划号查回执，不自动重复提交。[第 508 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#retirement-508)已验两种系统版的接口、保留重装防重放及最终清空。
+系统版控制端通过[评审、确认和回执接口](../architecture/RelaxKonOS.Protocol.md#入站代理凭据管理)独立处置已清空的账本。确认前检查当前修订和保留的回执数量。原账号在同一工作区可以按计划 ID 核实结果，保留数据重装后仍可查。重新写入业务数据后，幂等记录回到活动账本，原处置回执不再提供。桌面版 1.0.9 在首次加载后取得管理权限时立即更新按钮的可见性与可用性。在入站列表为空、无关联业务记录、订阅基址和未保存的编辑时提供“移除空入站账本”。提交响应丢失时只按原计划号查回执，不自动重复提交。[第 508 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#retirement-508)已验两种系统版的接口、保留重装防重放及最终清空。[第 510 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#retirement-clients-510)复验两种系统版上的桌面和 Android 模拟器确认流程。
 
 [存储层](../../RelaxKonOS.Server/ProxyServer/ProxyServerStore.Retirement.cs)仅接受无入站、代理用户、凭据、订阅、密钥和订阅基址的账本。当前、回滚或待发布配置、到期接管记录、未完成的操作、未知字段、未决交接或无法核对的到期索引都会阻止处置。要先按业务对象逐项清理，不能用此操作清除一组仍在使用的记录。
 
-处置在发布锁内重新验证账本、授权头和到期索引的文件身份与摘要。持久化 `proxy-server.protected.retiring` 后，按到期索引、账本、授权头的顺序移除原文件。重启只能继续已确认的同一组文件，发现替换或异常残留时停止。最终仅保留安装实例绑定的加密 `proxy-server.receipts` 和单独目录的摘要文件 `proxy-server.receipts.seal`。Linux 将摘要放在平台数据下的 `proxy/config`，不会在外部授权目录保留有效授权头。回执不含业务配置、密钥和访问令牌。它保留原操作和签发幂等记录，并把配置修订加一。队列发布的已提交、已补偿和已拒绝结果按原操作号一起保存，不重复计入回执数。结果缺少对应操作、状态未知或仍在进行时拒绝处置。重新启用账本时必须保留原结果。
+处置在发布锁内重新验证账本、授权头和到期索引的文件身份与摘要。持久化 `proxy-server.protected.retiring` 后，按到期索引、账本、授权头的顺序移除原文件。重启只能继续已确认的同一组文件，发现替换或异常残留时停止。最终仅保留安装实例绑定的加密 `proxy-server.receipts` 和单独目录的摘要文件 `proxy-server.receipts.seal`。Linux 将摘要放在平台数据下的 `proxy/config`，不会在外部授权目录保留有效授权头。回执不含业务配置、密钥和访问令牌。它保留原操作和签发幂等记录，并把配置修订加一。队列发布的已提交、已补偿和已拒绝结果按原操作号一起保存，不重复计入回执数。结果缺少对应操作、状态未知或仍在进行时拒绝处置。重新启用账本时必须保留原结果。[第 511 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#retirement-outcomes-511)仅在本地存储测试中验证这三种结果。
 
 保留平台数据卸载后，再次写入必须继承全部回执和新的修订下限，新账本提交后才清理回执文件。平台清空的离线预检只核对配对、格式标识、文件身份和摘要，不加载密钥。单独残留的文件、摘要不一致和处置中的文件仍阻止清空。须随安装身份及密钥环保留这两个回执文件，不能依靠同时回退整套文件后的本地副本判断新旧。[中断恢复测试](../../Tests/ProxyServer/InboundRetirementChecks.cs)和[离线预检测试](../../Tests/Server/RelaxKonOS.Server.Tests/ProxyPurgeChecks.cs)覆盖此边界。
 
