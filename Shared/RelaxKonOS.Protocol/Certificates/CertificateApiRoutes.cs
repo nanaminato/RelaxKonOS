@@ -24,6 +24,20 @@ public static class CertificateApiRoutes
     public const string DeployPattern = "/{id:guid}/deployments/kestrel";
     public const string Revoke = $"{Certificates}/{{id}}/revoke";
     public const string RevokePattern = "/{id:guid}/revoke";
+    public const string UninstallReviewPattern = "/{id:guid}/uninstall/review";
+    public const string UninstallAuthorizePattern = "/{id:guid}/uninstall/authorize";
+    public const string UninstallRevokePattern = "/uninstall/revoke";
+    public const string UninstallReceiptPattern = "/uninstall/receipts/{planId}";
+    public static string UninstallReview(Guid id) => $"{Certificates}/{id:D}/uninstall/review";
+    public static string UninstallAuthorize(Guid id) => $"{Certificates}/{id:D}/uninstall/authorize";
+    public const string UninstallRevoke = Certificates + UninstallRevokePattern;
+    public static string UninstallReceipt(string planId) => RelaxKonOS.Protocol.Browser.BrowserApiRoutes.IsRemovalPlanId(planId)
+        ? $"{Certificates}/uninstall/receipts/{planId}" : throw new ArgumentException(nameof(planId));
+
+    public static bool IsUninstallAuthorization(string? value) =>
+        value is { Length: 101 } && value.StartsWith("crt-", StringComparison.Ordinal) && value[36] == '-' &&
+        value[4..36].All(char.IsAsciiHexDigitLower) && value[37..].All(char.IsAsciiHexDigitLower);
+
     public const string DeletePattern = "/{id:guid}";
     public const string Operations = $"{Certificates}/operations/{{operationId}}";
     public const string OperationsPattern = "/operations/{operationId:guid}";

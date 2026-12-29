@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using RelaxKonOS.Protocol.Docker;
+using RelaxKonOS.Protocol.Certificates;
 using RelaxKonOS.Server.BackupRecovery;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -25,9 +26,12 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
     private bool Committed => next == ids.Length;
     internal bool AuditIncomplete { get; private set; }
     internal bool SourceRemovalUncertain { get; private set; }
+    internal bool CertificateRemovalUncertain { get; private set; }
+    private string? _certificatePath;
     private string? _composePath;
     private string? _backupPath;
     internal string ResourcePath(BusinessUninstall.Grant grant) =>
+        grant.Certificate != null ? _certificatePath ?? throw new InvalidDataException() :
         grant.Compose != null ? _composePath ?? throw new InvalidDataException() :
         grant.Backup == null ? DatabasePath : _backupPath ?? throw new InvalidDataException();
     internal string DatabasePath => Path.Combine(directory, "relaxkonos.db");
@@ -42,7 +46,8 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
         if (offset < items.Length && BrowserApiRoutes.IsHistoryUninstallAuthorizationId(items[offset])) offset++;
         if (offset == items.Length) return true;
         return system && items.Length - offset <= 16 && items.Count(DockerApiRoutes.IsSourceAuthorization) <= 1 &&
-            items.Count(BusinessUninstall.BackupId) <= 1 && items.Skip(offset).All(id =>
+            items.Count(BusinessUninstall.BackupId) <= 1 && items.Count(CertificateApiRoutes.IsUninstallAuthorization) <= 1 &&
+            items.Skip(offset).All(id => CertificateApiRoutes.IsUninstallAuthorization(id) ||
                 (OperatingSystem.IsLinux() || OperatingSystem.IsWindows()) && DockerApiRoutes.IsSourceAuthorization(id) ||
                 BusinessUninstall.BackupId(id) || RelaxKonOS.Protocol.Proxy.ProxyApiRoutes.IsUninstallAuthorizationId(id) ||
                 TunnelApiRoutes.IsUninstallAuthorizationId(id));
@@ -82,13 +87,14 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
 
     private bool Verify(RelaxKonOsDbContext db, bool requireSealed)
     {
-        if (Committed || purge && ids.Any(id => BusinessUninstall.BackupId(id) || DockerApiRoutes.IsSourceAuthorization(id)) || !CheckSchema(db)) return false;
+        if (Committed || purge && ids.Any(id => CertificateApiRoutes.IsUninstallAuthorization(id) || BusinessUninstall.BackupId(id) || DockerApiRoutes.IsSourceAuthorization(id)) || !CheckSchema(db)) return false;
         var current = new BusinessUninstall.Grant[ids.Length];
         if (grants != null) grants.CopyTo(current, 0);
         for (var i = next; i < ids.Length; i++)
         {
             var value = BusinessUninstall.Read(db, ids[i], requireSealed);
-            if (value == null || grants != null && grants[i] != value || !value.Matches(db, path => _backupPath = path, path => _composePath = path)) return false;
+            if (value == null || grants != null && grants[i] != value || !value.Matches(db, path => _backupPath = path, path => _composePath = path,
+                path => _certificatePath = path)) return false;
             current[i] = value;
         }
         if (current.Select(g => g.Resource).Distinct().Count() != ids.Length) return false;
@@ -185,6 +191,16 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             bool Safe() => Verify(db, true) && !ct.IsCancellationRequested &&
                 (!purge || expectedRevision != null && ReviewPurge() == expectedRevision);
             var owner = grant.Scope.UserId;
+            if (grant.Certificate is { } certificate)
+            {
+                using var tx = db.Database.BeginTransaction();
+                if (!Safe() || !certificate.Check(db, directory, commit: grant.Scope, approved: StillApproved,
+                    starting: () => CertificateRemovalUncertain = true) || !BusinessUninstall.Consume(db, id)) return false;
+                tx.Commit();
+                CertificateRemovalUncertain = false;
+                next++;
+                return true;
+            }
             if (grant.Compose is { } compose)
             {
                 using var tx = db.Database.BeginTransaction();

@@ -82,6 +82,7 @@ if (args is ["--p5-uninstall-only"])
 {
     await P5UninstallDecouplingChecks.RunAsync();
     BookmarkUninstallChecks.Run();
+    await CertificateUninstallChecks.RunAsync();
     return;
 }
 if (args is ["--logs-timeline-only"])

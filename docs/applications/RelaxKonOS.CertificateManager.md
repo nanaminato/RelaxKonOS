@@ -114,6 +114,18 @@ cat -- "$account_recovery_key" "$new_account_bundle" | ./RelaxKonOS.Server acme-
 
 此检查依赖专用目录的写权限和平台内写入者互斥。它无法识别手工配置中的外部引用，也无法证明普通历史版本的来源。文件与 SQLite 不能跨介质原子提交，开始移除后遇到断电或 I/O 错误可能遗留不完整材料，需要检查和恢复。在线评审不能作为卸载第 6 阶段的授权。可用 `--certificate-binding-only` 运行[专项测试](../../Tests/Server/RelaxKonOS.Server.Tests/CertificateRemovalChecks.cs)。
 
+### 系统版卸载时选择一张证书
+
+仅在保留数据的 Linux 或 Windows 系统版卸载中使用。一份计划仅可选择一张证书。个人版、整库清空和指定旧计划续跑均不接受此授权。该流程会删除所选证书的全部普通版本、私钥、稳定路径材料、主记录及 Kestrel 部署，不会向 CA 请求吊销。ACME 账户和其他证书保留。外部站点的手工引用须另行核实。
+
+1. 当前工作区控制端向 `/api/v1.0/certificates/{id}/uninstall/review` 发起 POST，核对计划号、证书 ID、主域名、指纹、版本数量、Kestrel 影响及到期时间。评审最长五分钟，绑定进程与原登录，不能替换评审字段。
+2. 确认后申请 `CertificateDelete` 权限，精确目标为 `certificates/{id:D}/uninstall/{planId}/{material.revision}`。向同一证书的 `uninstall/authorize` 提交 POST，正文为原始 `review` 与 `confirmed=true`。同一计划只能签发一次。新授权使同张证书的前次授权失效。到期时间取评审、令牌及控制租约的最早期限。
+3. 在受控终端按[卸载说明](../../deployment/README.md#certificate-uninstall)交接返回的 `authorizationId`。不得把授权写到日志、命令历史或工单。取消时在停服前以原登录向 `/api/v1.0/certificates/uninstall/revoke` 提交 POST，仅传 `authorizationId`。204 表示撤销成功，连接中断时须核对回执。
+4. Core 正常停服时复核控制权、管理员授权、选择器和材料。卸载器从安装数据内的默认目录与已登记的自定义目录重新定位，检查 SQLite、证书操作和续期台账。存在未结操作、已登记的 Nginx 站点引用、材料变化或未封存授权时停止。外部目录无法交接。
+5. 第 6 阶段以 `certificates.leaves.{id:N}` 为目标。回执、主记录和 Kestrel 部署的删除、授权消费在同一 SQLite 事务中完成。保留重装后，原账号同一工作区的控制端可通过 `GET /api/v1.0/certificates/uninstall/receipts/{planId}` 核对计划、证书号和已删除版本数。回执不含域名、路径和密钥。
+
+文件移除无法和 SQLite 原子提交。若报告 `certificate_removal_uncertain`，停止后续移除，先检查实存材料、备份和回执。无回执不能证明材料完整。保留数据重新启动不会继承上一次进程签发的授权。
+
 ### 卸载时保留证书
 
 Core 在 SQLite 宿主迁移 42 中登记平台数据树内自定义的 `Certificate:StorageRoot`。登记使用证书存储实际解析的目录，表 `certificate_material_roots` 只保存相对路径，最多 128 项。停用模块或者修改配置不会删除原登记。默认的 `server/managed-certificates` 始终检查。升级前已停用且从未登记的自定义目录，或丢失宿主数据库后没有重新配置的旧目录，仍须在清空前人工核对。

@@ -84,6 +84,15 @@ public static class HostElevationWireChecks
             && !store.IsGranted(system, removeLeaf.Capability, deletion.ElevationTarget(Guid.NewGuid()))
             && !store.IsGranted(system, removeLeaf.Capability, removeLeaf.Target.Replace(new string('A', 64), new string('B', 64))),
             "Certificate grant crossed a review or leaf boundary");
+        var plan = $"uplan-{Guid.NewGuid():N}";
+        var uninstallLeaf = removeLeaf with { Target = $"certificates/{leaf:D}/uninstall/{plan}/{deletion.ExpectedRevision}" };
+        Assert(!store.IsGranted(system, uninstallLeaf.Capability, uninstallLeaf.Target),
+            "An online deletion grant authorized uninstall of the same reviewed material.");
+        await Grant(uninstallLeaf with { Target = uninstallLeaf.Target.Replace(plan, "unplanned") }, HttpStatusCode.BadRequest);
+        await Grant(uninstallLeaf, HttpStatusCode.OK);
+        Assert(store.IsGranted(system, uninstallLeaf.Capability, uninstallLeaf.Target) &&
+            !store.IsGranted(system, uninstallLeaf.Capability, uninstallLeaf.Target.Replace(plan, $"uplan-{Guid.NewGuid():N}")),
+            "An uninstall grant authorized a different plan for the same material.");
         var compose = new HostElevationRequest(HostElevationCapability.DockerComposeDeploy, "docker:compose:" + new string('D', 64));
         Assert(!store.IsGranted(system, compose.Capability, compose.Target), "Admin bypassed Compose review target");
         await Grant(compose with { Target = rule.Target }, HttpStatusCode.BadRequest);

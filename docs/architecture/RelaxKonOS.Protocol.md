@@ -541,6 +541,10 @@ Windows frps 生命周期另需 `FrpLifecycle + frps` 授权。Profile 与 frps 
 | GET | `/api/v1.0/certificates/{id}/deployments/kestrel` | — | KestrelCertificateDeploymentDto | JWT；实际选择器/监听/指纹与观察时间，无私钥 |
 | POST | `/api/v1.0/certificates/{id}/deployments/kestrel` | — | CertificateOperationDto | JWT + Idempotency-Key；宿主管理员 |
 | POST | `/api/v1.0/certificates/{id}/revoke` | RevokeCertificateRequest：confirmed | CertificateOperationDto | JWT + Idempotency-Key；宿主管理员 |
+| POST | `/api/v1.0/certificates/{id}/uninstall/review` | 无 | CertificateUninstallReview | 系统版工作区控制端，绑定登录与计划，最长五分钟 |
+| POST | `/api/v1.0/certificates/{id}/uninstall/authorize` | CertificateUninstallRequest | CertificateUninstallAuthorization | 须单独取得[计划与修订授权](../applications/RelaxKonOS.CertificateManager.md#系统版卸载时选择一张证书) |
+| POST | `/api/v1.0/certificates/uninstall/revoke` | RevokeCertificateUninstallRequest | 204 或 404 | 原登录，限停服前 |
+| GET | `/api/v1.0/certificates/uninstall/receipts/{planId}` | 无 | CertificateUninstallReceipt | 原账号和工作区控制端 |
 | DELETE | `/api/v1.0/certificates/{id}` | DeleteCertificateRequest，须提供 `confirmed=true` 与取自详情 `deletionReview.revision` 的 `expectedRevision` | CertificateOperationDto | JWT + Idempotency-Key，`CertificateDelete` 精确授权目标 `certificates/{id:D}/delete/{expectedRevision}` |
 | GET | `/api/v1.0/certificates/operations/{operationId}` | — | CertificateOperationDto | JWT + Certificates 宿主能力 |
 | POST | `/api/v1.0/certificates/operations/{operationId}/cancel` | — | CertificateOperationDto | JWT + Certificates 宿主能力；无幂等键 |

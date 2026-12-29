@@ -12,6 +12,7 @@ param(
     [string] $TunnelAuthorizations = '',
     [string] $BackupAuthorization = '',
     [string] $ComposeAuthorization = '',
+    [string] $CertificateAuthorization = '',
     [ValidatePattern('\Abkm-[0-9a-f]{64}\z')][string] $BookmarkAuthorization,
     [ValidatePattern('\Ahst-[0-9a-f]{64}\z')][string] $HistoryAuthorization,
     [ValidatePattern('^uplan-[0-9a-f]{32}$')][string] $ResumePlan,
@@ -97,6 +98,14 @@ if ($ComposeAuthorization) {
     $businessTargets += 'docker.compose-sources.' + $ComposeAuthorization.Substring(4,32)
     $approvalIds += $ComposeAuthorization
 }
+if ($CertificateAuthorization) {
+    if ($Mode -ne 'windowsSystem' -or $ResumePlan -or $RemoveData -or
+        $CertificateAuthorization -cnotmatch '\Acrt-[0-9a-f]{32}-[0-9a-f]{64}\z') {
+        throw 'Invalid certificate approval or uninstall mode.'
+    }
+    $businessTargets += 'certificates.leaves.' + $CertificateAuthorization.Substring(4,32)
+    $approvalIds += $CertificateAuthorization
+}
 if (@($businessTargets | Where-Object { $_ -cnotin 'browser.bookmarks','browser.history' }).Count -gt 16) {
     throw 'Too many selected records.'
 }
@@ -137,6 +146,7 @@ if ($Mode -eq 'windowsSystem' -and -not (Test-Administrator)) {
     $elevationArguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Quote-Argument $PSCommandPath), '-Language', $Language,
         '-Mode', $Mode, '-InstallRoot', (Quote-Argument $InstallRoot), '-DataRoot', (Quote-Argument $DataRoot))
     if ($RemoveComponents) { $elevationArguments += @('-RemoveComponents', (Quote-Argument $RemoveComponents)) }
+    if ($CertificateAuthorization) { $elevationArguments += @('-CertificateAuthorization', $CertificateAuthorization) }
     if ($ComposeAuthorization) { $elevationArguments += @('-ComposeAuthorization', $ComposeAuthorization) }
     if ($BackupAuthorization) { $elevationArguments += @('-BackupAuthorization', $BackupAuthorization) }
     if ($TunnelAuthorizations) { $elevationArguments += @('-TunnelAuthorizations', $TunnelAuthorizations) }

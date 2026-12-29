@@ -48,3 +48,28 @@ $receipt.completed[1].targetId = $prior
 try { Assert-PlanReceipt $receipt $plan $steps 3; throw 'Unrelated target accepted.' }
 catch { if ($_.Exception.Message -ne 'Unexpected uninstall checkpoint.') { throw } }
 Write-Output 'PASS Windows Compose stage 6 receipt matched and substituted target rejected'
+
+$leaf = "crt-$index-" + ('d'*64)
+$expected = "certificates.leaves.$index"
+$selection = & $select -ComposeAuthorization $code -CertificateAuthorization $leaf
+$businessTargets = $selection.Targets
+if ($selection.Selection -cne "$code,$leaf" -or ($businessTargets -join ',') -cne "$target,$expected") {
+    throw 'Unexpected certificate handoff order.'
+}
+foreach ($bad in @(
+    @{Mode='windowsUser'}, @{RemoveData=$true}, @{ResumePlan=('uplan-' + ('d'*32))},
+    @{CertificateAuthorization=$leaf.ToUpperInvariant()}, @{CertificateAuthorization="$leaf,$leaf"},
+    @{CertificateAuthorization=$previous}, @{ProxyAuthorizations=($profiles -join ',')}
+)) {
+    if (!$bad.CertificateAuthorization) { $bad.CertificateAuthorization = $leaf }
+    try { & $select @bad | Out-Null; throw 'Invalid selection accepted.' }
+    catch { if ($_.Exception.Message -notin @('Invalid certificate approval or uninstall mode.', 'Too many selected records.')) { throw } }
+}
+$receipt.completed[0].targetId = $target
+$receipt.completed[1].targetId = $expected
+$steps = @($target,$expected,'programs')
+Assert-PlanReceipt $receipt $plan $steps 3
+$receipt.completed[1].targetId = $target
+try { Assert-PlanReceipt $receipt $plan $steps 3; throw 'Unrelated certificate accepted.' }
+catch { if ($_.Exception.Message -ne 'Unexpected uninstall checkpoint.') { throw } }
+Write-Output 'PASS Windows certificate system retain-only selection, order, shared limit and exact stage six receipt'

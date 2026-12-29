@@ -123,7 +123,7 @@ internal sealed class CertificateMetadataRepository
 
     internal sealed record RemovalState(long Revision, IReadOnlyList<string> KestrelDeployments);
 
-    private static RemovalState ReadRemovalState(SqliteCommand command, StoredCertificate expected)
+    internal static RemovalState ReadRemovalState(SqliteCommand command, StoredCertificate expected)
     {
         command.CommandText = $"""
             SELECT {Columns},revision FROM certificate_records WHERE certificate_id=$id AND revision>0
@@ -178,13 +178,20 @@ internal sealed class CertificateMetadataRepository
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         verify(ReadRemovalState(command, expected));
-        command.CommandText = "DELETE FROM certificate_records WHERE certificate_id=$id;";
-        if (command.ExecuteNonQuery() != 1) throw new InvalidDataException();
-        CertificateDeploymentRepository.PrepareKestrelRemoval(command, expected.Id);
-        command.ExecuteNonQuery();
+        RemoveRecords(command, expected.Id);
         cancellationToken.ThrowIfCancellationRequested();
         removeMaterial();
         transaction.Commit();
+    }
+
+    internal static void RemoveRecords(SqliteCommand command, Guid id)
+    {
+        command.Parameters.Clear();
+        command.Parameters.AddWithValue("$id", id.ToString("D"));
+        command.CommandText = "DELETE FROM certificate_records WHERE certificate_id=$id;";
+        if (command.ExecuteNonQuery() != 1) throw new InvalidDataException();
+        CertificateDeploymentRepository.PrepareKestrelRemoval(command, id);
+        command.ExecuteNonQuery();
     }
 
     internal static StoredCertificate Read(SqliteDataReader reader)

@@ -1,0 +1,135 @@
+using System.Security.Claims;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using RelaxKonOS.Protocol.Certificates;
+using RelaxKonOS.Protocol.Workspace;
+using RelaxKonOS.Server.Domain;
+using RelaxKonOS.Server.Identity;
+using RelaxKonOS.Server.Stateless;
+using RelaxKonOS.Server.Storage;
+using RelaxKonOS.Server.Storage.Sqlite;
+using static TestAssert;
+
+internal static class CertificateUninstallChecks
+{
+    internal static async Task RunAsync()
+    {
+        var root = Directory.CreateTempSubdirectory("p5cert-");
+        var directory = root.CreateSubdirectory("server").FullName;
+        var file = Path.Combine(directory, "relaxkonos.db");
+        using var pool = new SqliteConnection("Data Source=" + file);
+        try
+        {
+            using var services = new ServiceCollection()
+                .AddDbContextFactory<RelaxKonOsDbContext>(o => o.UseSqlite($"Data Source={file};Pooling=False"))
+                .AddScoped<IUserRepository, SqliteUserRepository>().AddScoped<IWorkspaceRepository, SqliteWorkspaceRepository>()
+                .AddSingleton<ISessionRepository, InMemorySessionRepository>()
+                .AddSingleton<SessionValidityService>().BuildServiceProvider();
+            var factory = services.GetRequiredService<IDbContextFactory<RelaxKonOsDbContext>>();
+            var validity = services.GetRequiredService<SessionValidityService>();
+            using var db = factory.CreateDbContext();
+            db.Database.EnsureCreated();
+            await HostGlobalMigrationRunner.MigrateAsync(pool.ConnectionString, default);
+            var scope = new BusinessRemovalScope(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+            var now = DateTimeOffset.UtcNow;
+            db.Users.Add(new() { Id = scope.UserId, Username = "cert", PlatformIdentity = "cert" });
+            db.Workspaces.Add(new() { Id = scope.WorkspaceId, UserId = scope.UserId, ControllerDeviceId = scope.DeviceId,
+                ControllerGrantedAt = now, ControllerLeaseExpiresAt = now.AddMinutes(10) });
+            db.SaveChanges();
+            services.GetRequiredService<ISessionRepository>().Add(new()
+            {
+                Id = scope.SessionId, UserId = scope.UserId, DeviceId = scope.DeviceId, WorkspaceId = scope.WorkspaceId,
+                Status = SessionStatus.Active, AuthenticatedAt = now
+            });
+            var user = new ClaimsPrincipal(new ClaimsIdentity(new Claim[]
+            {
+                new("sub", scope.UserId.ToString()), new("workspace_id", scope.WorkspaceId.ToString()),
+                new("device_id", scope.DeviceId.ToString()), new("sid", scope.SessionId.ToString()),
+                new("security_version", "0"), new("amr", "system"), new("exp", now.AddMinutes(5).ToUnixTimeSeconds().ToString())
+            }, "test"));
+            var env = new TestHostEnvironment(directory);
+            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                { ["Storage:Provider"] = "sqlite", ["Storage:DatabasePath"] = file }).Build();
+            var metadata = new CertificateMetadataRepository(env, config);
+            var deployments = new CertificateDeploymentRepository(env, config);
+            foreach (var custom in new[] { false, true })
+            {
+                var relative = Path.Combine("server", custom ? "extra-material" : "managed-certificates");
+                var storage = Path.Combine(root.FullName, relative);
+                var store = new FileCertificateStore(env, new() { StorageRoot = storage }, metadata);
+                var id = Guid.NewGuid();
+                var sibling = Guid.NewGuid();
+                await store.SaveAsync(CertificateChecks.CreateMaterial(id, $"delete-{id:N}.test"), default);
+                await store.SaveAsync(CertificateChecks.CreateMaterial(sibling, $"keep-{sibling:N}.test"), default);
+                var leaf = (await store.GetAsync(id, default))!;
+                var folder = Path.Combine(storage, id.ToString("D"));
+                await deployments.RecordKestrelAsync(leaf, true, null, default, makeDefault: true);
+                using var registry = new KestrelCertificateRegistry();
+                var snapshot = registry.Snapshot(id);
+                var review = (await store.ReviewDeletionAsync(leaf, snapshot, default))!;
+                CertificateUninstallSelection Select() => new($"uplan-{Guid.NewGuid():N}", id, review.Revision,
+                    CertificateUninstallSelection.Digest(storage), FileCertificateStore.SelectorRevision(snapshot), now.AddMinutes(3));
+                BusinessUninstall Service()
+                {
+                    var service = new BusinessUninstall(factory, validity, NullLogger<BusinessUninstall>.Instance);
+                    service.Initialize(db);
+                    return service;
+                }
+                var issuer = Service();
+                var live = true;
+                CertificateUninstallAuthorization? Issue(CertificateUninstallSelection selection) =>
+                    issuer.AuthorizeCertificate(user, selection, () => live, default);
+                if (custom)
+                {
+                    True(Issue(Select()) == null, "Unregistered certificate directory was authorized.");
+                    db.Database.ExecuteSqlInterpolated($"INSERT INTO certificate_material_roots VALUES({relative})");
+                }
+                True(Issue(Select() with { Revision = new string('A', 64) }) == null, "Unrelated review accepted.");
+                var invalid = Issue(Select())!;
+                live = false;
+                await issuer.StoppedAsync(default);
+                True(new OfflineBusinessRemoval(directory, invalid.AuthorizationId, false).Inspect(true) == null,
+                    "Expired host authority was sealed.");
+                issuer = Service();
+                live = true;
+                var revoked = Issue(Select())!;
+                True(issuer.Revoke(scope, user, revoked.AuthorizationId) && !issuer.Revoke(scope, user, revoked.AuthorizationId),
+                    "Could not revoke a pending certificate approval exactly once.");
+                var grant = Issue(Select())!;
+                var key = grant.AuthorizationId;
+                var removal = new OfflineBusinessRemoval(directory, key, false);
+                True(CertificateApiRoutes.IsUninstallAuthorization(key) && !OfflineBusinessRemoval.ValidSelection(key, false) &&
+                    !OfflineBusinessRemoval.ValidSelection(key + "," + revoked.AuthorizationId, true) &&
+                    new OfflineBusinessRemoval(directory, key, true).Inspect(false) == null &&
+                    removal.Inspect(false)?.Single().RecordId == id && removal.Inspect(true) == null, "Missing selection boundary.");
+                await issuer.StoppedAsync(default);
+                var target = removal.Inspect(true)!.Single();
+                True(removal.ResourcePath(target) == folder && target.Resource == $"certificates.leaves.{id:N}", "Wrong target.");
+                var marker = Path.Combine(folder, "unmanaged");
+                File.WriteAllText(marker, "keep");
+                True(!removal.Apply(target.Resource, null, default) && File.ReadAllText(marker) == "keep", "Swept unrelated material.");
+                File.Delete(marker);
+                var ledger = Path.Combine(directory, "certificate-operations.json");
+                File.WriteAllText(ledger, "{");
+                True(removal.Inspect(true) == null, "Malformed operation history did not block removal.");
+                File.Delete(ledger);
+                db.Database.ExecuteSqlRaw("CREATE TRIGGER unexpected AFTER DELETE ON certificate_records BEGIN DELETE FROM certificate_records; END;");
+                True(!removal.Apply(target.Resource, null, default), "Trigger was accepted.");
+                db.Database.ExecuteSqlRaw("DROP TRIGGER unexpected");
+                True(removal.Apply(target.Resource, null, default) && !removal.CertificateRemovalUncertain &&
+                    !Directory.Exists(folder) && await metadata.GetAsync(id, default) == null &&
+                    !(await deployments.ListKestrelAsync(default)).Any(x => x.CertificateId == id) &&
+                    File.Exists(Path.Combine(storage, sibling.ToString("D"), "nginx-private.key")) &&
+                    await metadata.GetAsync(sibling, default) != null &&
+                    new OfflineBusinessRemoval(directory, key, false).Inspect(true) == null, "Selective removal or consumption failed.");
+                True(CertificateUninstallSelection.FindReceipt(db, scope, grant.PlanId) == new CertificateUninstallReceipt(grant.PlanId, id, 1)
+                    && CertificateUninstallSelection.FindReceipt(db, scope with { UserId = Guid.NewGuid() }, grant.PlanId) == null,
+                    "Receipt scope mismatch.");
+                Console.WriteLine($"PASS P5 certificate handoff, revalidation, single-use and scoped receipt, custom root {custom}");
+            }
+        }
+        finally { SqliteConnection.ClearPool(pool); root.Delete(true); }
+    }
+}

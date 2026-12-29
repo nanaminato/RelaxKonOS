@@ -11,7 +11,11 @@ internal sealed partial class FileCertificateStore
 {
     // Never grant recursive deletion authority over a material directory. Both retention
     // and explicit deletion must recognize the complete set before the first unlink.
-    private sealed class MaterialRemoval(string storage)
+    internal string MaterialDirectory => _root;
+    internal static string SelectorRevision(KestrelCertificateSelectorSnapshot selector) =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(selector)));
+
+    internal sealed class MaterialRemoval(string storage)
     {
         private readonly PinnedDirectoryReader _reader = new([storage]);
         private readonly List<(string Path, string Stamp, string Digest, int Limit)> _files = [];
@@ -83,17 +87,21 @@ internal sealed partial class FileCertificateStore
 
         internal CertificateDeletionReviewDto Review(CertificateMetadataRepository.RemovalState metadata,
             KestrelCertificateSelectorSnapshot selector)
+            => new(Revision(metadata, SelectorRevision(selector)), VersionCount, selector.Registered, selector.IsDefault);
+
+        internal int VersionCount => _directories.Count - 2;
+
+        internal string Revision(CertificateMetadataRepository.RemovalState metadata, string selectorRevision)
         {
             // This content revision conveys no authority. Do not send individual paths, key hashes
             // or filesystem identities to a client. The traversal order is ordinal and deterministic.
             var evidence = JsonSerializer.SerializeToUtf8Bytes(new
             {
-                metadata, selector,
+                metadata, selectorRevision,
                 directories = _directories.Select(d => new { d.Stamp, d.Entries }),
                 files = _files.Select(f => new { f.Stamp, f.Digest })
             });
-            return new(Convert.ToHexString(SHA256.HashData(evidence)), _directories.Count - 2,
-                selector.Registered, selector.IsDefault);
+            return Convert.ToHexString(SHA256.HashData(evidence));
         }
 
         internal void Remove()

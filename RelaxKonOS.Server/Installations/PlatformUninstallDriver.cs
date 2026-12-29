@@ -64,7 +64,7 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
         var inventory = new UninstallHostInventory(revision, windows, mode == ServerInstallMode.LinuxUser ? data + "/server" : data, state,
             guardian == "absent" ? [] : [new("guardian", guardianService, "relaxkonos.guardian", false, [])],
             [], grants?.Select(g => new UninstallBusinessDataDescriptor(g.Resource, removal!.ResourcePath(g),
-                g.Compose != null ? "relaxkonos.docker" : g.Backup != null ? "relaxkonos.application-deployments" : g.Tunnel != null ? "relaxkonos.tunnels" : g.Proxy == null ? "relaxkonos.browser" : "relaxkonos.proxy",
+                g.Certificate != null ? "relaxkonos.certificates" : g.Compose != null ? "relaxkonos.docker" : g.Backup != null ? "relaxkonos.application-deployments" : g.Tunnel != null ? "relaxkonos.tunnels" : g.Proxy == null ? "relaxkonos.browser" : "relaxkonos.proxy",
                 g.Revision, g.Revision, false, true, [])).ToArray() ?? [], [], []);
         var plan = coordinator.BuildPlan(selection, inventory, removal);
         if (!plan.CanExecute) return 66;
@@ -202,7 +202,9 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
             !plan.Selection.ConfirmedBusinessDataIds.Contains(id)) throw new InvalidDataException();
         var step = id == BookmarkRemovalReview.Target ? "bookmarks" : id;
         if (await RequestAsync(step, ct) != step + " ok" || !records.Apply(id, stoppedRevision, ct))
-            return records.SourceRemovalUncertain
+            return records.CertificateRemovalUncertain
+                ? (false, errorPrefix + "certificate_removal_uncertain", "Check certificate material and the receipt before retrying.")
+                : records.SourceRemovalUncertain
                 ? (false, errorPrefix + "source_removal_uncertain", "Check the project files and receipt before retrying.")
                 : records.AuditIncomplete
                 ? (false, errorPrefix + "business_audit_incomplete", "Removal committed. Check the record receipt and audit.")

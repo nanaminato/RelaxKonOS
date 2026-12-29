@@ -8,11 +8,12 @@ using RelaxKonOS.ServerModule.Certificates.Contracts;
 
 namespace RelaxKonOS.Server.Endpoints;
 
-public static class CertificateEndpoints
+public static partial class CertificateEndpoints
 {
     public static IEndpointRouteBuilder MapCertificateEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup(CertificateApiRoutes.Certificates).RequireAuthorization().WithTags("Certificates").RequireHostFeature(ServerHostFeature.Certificates);
+        MapCertificateUninstall(group);
         group.MapGet(CertificateApiRoutes.RenewalRunsPattern, async (CertificateRenewalRunRepository runs,
             CertificateOperationStore operations, CancellationToken ct) =>
         {
