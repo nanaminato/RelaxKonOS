@@ -528,7 +528,7 @@ Windows frps 生命周期另需 `FrpLifecycle + frps` 授权。Profile 与 frps 
 | POST | `/uninstall/revoke` | `RevokeInboundCredential`，仅含 `authorizationId` | 204，限原会话停服前 |
 | GET | `/uninstall/receipts/{planId}` | 无 | `InboundCredentialReceipt`，原账号和工作区的计划 ID 及凭据 ID |
 
-以 `/api/v1.0/proxy-server/principals` 为根的四个卸载接口使用上表相同的方法、相对路径和权限。评审返回 `InboundPrincipalReview`，含 `principalId`、`displayName`、`relaxKonOSUserId`、`removalRevision`、`planId`、`expiresUnixSeconds`、`proof`。授权提交 `AuthorizeInboundPrincipal`，返回 `InboundPrincipalAuthorization`，撤销提交 `RevokeInboundPrincipal`。回执 `InboundPrincipalReceipt` 仅含 `planId` 和 `principalId`。只能选择唯一且无凭据的代理用户。每份入站账本只接受最近一次授权。两种授权和回执按类型隔离。
+以 `/api/v1.0/proxy-server/principals` 为根的四个卸载接口使用上表相同的方法、相对路径和权限。评审返回 `InboundPrincipalReview`，含 `principalId`、`displayName`、`relaxKonOSUserId`、`removalRevision`、`planId`、`expiresUnixSeconds`、`proof`。授权提交 `AuthorizeInboundPrincipal`，返回 `InboundPrincipalAuthorization`，撤销提交 `RevokeInboundPrincipal`。回执 `InboundPrincipalReceipt` 仅含 `planId` 和 `principalId`。只能选择唯一且无凭据的代理用户。每份入站账本只接受最近一次授权。两种授权和回执按类型隔离。两类回执由当前版本的共用表保存，未导入较早开发版的单独凭据回执。旧开发版回执应按原验收记录核对。
 
 凭据卸载交接仅处理[已禁用、完全脱离发布与订阅的凭据](../applications/RelaxKonOS.ProxyServer.Design.md#停服后的单条入站凭据交接)。确认时提交的评审结构错误或签名失效返回 400，记录变化或计划已消费返回 409。
 

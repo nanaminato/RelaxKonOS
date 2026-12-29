@@ -1,0 +1,25 @@
+PASS verified systemd runner
+PASS LinuxSystem isolated authority refused reads and queued changes
+PASS LinuxSystem isolated proxy-server.head.uninstall blocked purge before stop
+PASS LinuxSystem isolated proxy-server.head.new blocked purge before stop
+PASS LinuxSystem isolated proxy-server.head blocked purge before stop
+PASS LinuxSystem isolated proxy-server.protected.uninstall blocked purge before stop
+PASS LinuxSystem isolated proxy-server.protected.expiry blocked purge before stop
+PASS LinuxSystem draft refused certificate handoff and stale online deletion
+PASS LinuxSystem inbound online delete refused bare and rotated reviews then removed one draft
+PASS LinuxSystem enabled target, altered or unconfirmed review and revoked replay refused
+PASS LinuxSystem changed inbound generation or revoked credential blocked the entire pair
+PASS LinuxSystem inbound revocation and purge blocked before stop
+PASS system uninstall uplan-43cf225bcab549c197855f08fcd97853 steps 7 keep False purge False
+PASS LinuxSystem selected certificate receipt and retained inbound dependency uplan-893a0b208bd1431fb07b82ebdea11654
+PASS LinuxSystem principal in use, absent consent, changed account and stale review refused, fresh deletion confined
+PASS LinuxSystem scoped inbound receipt and sibling after reinstall uplan-868b473e78244c4aae25772006df021f
+PASS LinuxSystem receipt trigger and foreign key each blocked principal removal before stop
+PASS system uninstall uplan-99867d84f66d4d2cb7a5cbe07f2031c7 steps 6 keep False purge False
+PASS LinuxSystem principal removal receipt, credential receipt and owner survived second reinstall
+PASS LinuxSystem principal cancellation, purge refusal, stage six identity and replay
+PASS system uninstall uplan-21e8e542e76e418f97ba1bdb4aa4cdf7 steps 5 keep False purge False
+PASS LinuxSystem inbound handoff, identity, replay and final retained uninstall
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+PASS upload removed
