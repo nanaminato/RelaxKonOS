@@ -597,3 +597,6 @@ p5-615-win-pass.txt -text whitespace=cr-at-eol
 p5-616-mobile-pass.txt -text whitespace=cr-at-eol
 p5-617-win-pass.txt -text whitespace=cr-at-eol
 p5-618-win-pass.txt -text whitespace=cr-at-eol
+p5-619-server-pass.txt -text whitespace=cr-at-eol
+p5-619-selection-pass.txt -text whitespace=cr-at-eol
+p5-619-win-pass.txt -text whitespace=cr-at-eol

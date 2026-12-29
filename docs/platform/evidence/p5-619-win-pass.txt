@@ -1,0 +1,15 @@
+PASS Windows 619 fresh VM, verified Server, Nginx archive and scripts
+PASS WindowsSystem empty authenticated Nginx inventory before the first install, no directory created
+PASS WindowsSystem Nginx 1.30.6 package upload, installation receipt, binary hash and two pre-stop purge refusals
+PASS default platform uninstall and reinstall retained Nginx program, site and configuration
+PASS WindowsSystem managed Nginx loopback HTTP 200 with same automatic SCM service PID and master before, after uninstall and after reinstall
+PASS loopback Nginx listener closed after explicit removal
+PASS explicit Nginx removal, nested and external receipts matched, binary absent, configuration and site intact
+PASS WindowsSystem Nginx Helper retained the site and a bounded inventory after removing the running component
+PASS WindowsSystem rejected unconfirmed, altered and revoked Nginx plans and blocked equal-length drift and locked contents before stop
+PASS WindowsSystem only approved retained Nginx tree removed by stage six
+PASS WindowsSystem Nginx removal receipt retained after reinstall, cancelled plan absent, spent code refused and final purge complete
+PASS removed temporary Windows account and profile
+PASS verified 403 cache entries against original test package and no registered service
+PASS removed only verified disposable component host cache after platform purge
+PASS nanami removed verified staging tree

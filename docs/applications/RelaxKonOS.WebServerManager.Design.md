@@ -1969,7 +1969,7 @@ Linux 受管安装仍由包管理器移除程序。成功后重新验证平台�
 
 ### 独立处置 Windows 系统版保留目录
 
-移除程序后，在原安装身份下使用[保留目录接口](../architecture/RelaxKonOS.Protocol.md#受管-nginx-保留目录)。先确认选中目录中的站点、配置、日志和秘密均已备份且不再供外部使用。清单展示 Helper 移除程序时记录的目录编号、修订和数量，在线 Core 不会代替管理员读取私有材料。确认后把授权交给保留平台数据的 Windows 卸载器。旧目录缺少核验记录时不能按目录名删除。
+移除程序后，在原安装身份下使用[保留目录接口](../architecture/RelaxKonOS.Protocol.md#受管-nginx-保留目录)。先确认选中目录中的站点、配置、日志和秘密均已备份且不再供外部使用。[尚未安装过 Nginx 时](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-nginx-inventory-526)，查询返回空列表，不会创建存储目录。清单展示 Helper 移除程序时记录的目录编号、修订和数量，在线 Core 不会代替管理员读取私有材料。确认后把授权交给保留平台数据的 Windows 卸载器。旧目录缺少核验记录时不能按目录名删除。
 
 桌面端在 Web Server 实例页展开“Windows 系统版保留目录”。使用 HTTPS 连接，由有管理权限的控制端读取目录，按编号选择后核对修订、数量、原计划号与恢复范围。授权默认隐藏，交接期间保持窗口打开，在 Windows 管理员终端把授权传给 `-NginxRetentionAuthorization`。关闭时尝试撤销未使用的授权。失联或撤销结果不明时按原计划号查询回执。受支持的服务端安装模式由 Core 最终校验。[第 524 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-nginx-desktop-524)已验同机桌面窗口交接与重装后查询。
 
