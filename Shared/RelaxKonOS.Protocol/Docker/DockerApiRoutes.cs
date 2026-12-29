@@ -74,6 +74,14 @@ public static class DockerApiRoutes
     public const string StackDefinition = $"/{V1}/docker/stacks/{{name}}/definition";
     /// <summary>Whole-project lifecycle action. Answers <c>202 Accepted</c> with a durable stack operation.</summary>
     public const string StackAction = $"/{V1}/docker/compose/projects/{{name}}/{{action}}/apply";
+    public const string SourceUninstallReview = $"/{V1}/docker/compose/sources/{{name}}/uninstall/review";
+    public const string SourceUninstallAuthorize = $"/{V1}/docker/compose/sources/{{name}}/uninstall/authorize";
+    public const string SourceUninstallRevoke = $"/{V1}/docker/compose/sources/uninstall/revoke";
+
+    public static bool IsSourceAuthorization(string? id) => id is { Length: 101 } && id[36] == '-' &&
+        id.StartsWith("cps-", StringComparison.Ordinal) && id[4..36].All(char.IsAsciiHexDigitLower)
+        && id[37..].All(char.IsAsciiHexDigitLower);
+
     public const string StackActionReview = $"/{V1}/docker/compose/projects/{{name}}/{{action}}/review";
 
     /// <summary>Builds the canonical read route of one stack operation.</summary>

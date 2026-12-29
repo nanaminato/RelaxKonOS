@@ -65,6 +65,7 @@ internal static class DockerComposeHttpChecks
             DockerApiRoutes.ComposeSource, DockerApiRoutes.ComposeReview, DockerApiRoutes.ComposeApply,
             DockerApiRoutes.StackPreview, DockerApiRoutes.StackDeploy,
             DockerApiRoutes.StackActionReview, DockerApiRoutes.StackAction,
+            DockerApiRoutes.SourceUninstallReview, DockerApiRoutes.SourceUninstallAuthorize, DockerApiRoutes.SourceUninstallRevoke,
             Operation(DockerApiRoutes.StackOperationCancel)
         };
         foreach (var endpoint in routes.DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>())

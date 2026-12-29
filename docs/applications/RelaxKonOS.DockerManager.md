@@ -303,7 +303,16 @@ Docker Engine 仍是容器、镜像、卷、网络和运行状态的数据来源
 
 1. 控制者调用 `POST /api/v1.0/docker/compose/projects/{name}/discard/review`。在当前配置的受保护根目录下，项目必须只有 `compose.source.yaml`、`compose.resolved.yaml` 和 `compose.receipt`，且凭据与项目名及两份内容一致。凭据是内容校验值，目录的写权限仍须限制在可信身份。拒绝应用保留名、工作目录、链接、跨挂载子目录、额外条目、缺失与不匹配的文件。
 2. [模块](../../ServerModules/RelaxKonOS.ServerModule.Docker/DockerComposeExecutor.Discard.cs)限定本地 Docker 端点。要求同名项目没有任何容器、网络或卷。检查其他容器的配置路径、工作路径、绑定挂载和本地卷的绝对设备路径，拒绝目录重叠。单次最多核查 4096 个容器和 4096 个卷，清单变化或读取失败时停止。核查只覆盖所选 Engine 可见的路径，不能排除其他 Engine、外部存储别名或宿主外部程序的并发修改。
-3. 确认后向同一路径的 `apply` 提交评审与独立的幂等键。[Core](../../RelaxKonOS.Server/Docker/ComposeSourceRemoval.cs)核对登录、评审有效期、引擎、目录与文件身份和内容摘要。按项目互斥，提交后不支持取消。按文件核对删除，最后只移除原项目空目录，保留操作账本。重试同一请求返回原回执。进入文件删除后失败按部分失败处理，残缺文件集不再发放评审，须人工核实。平台清空仍须重新预检。此操作尚未接入停服后的第 6 阶段。
+3. 确认后向同一路径的 `apply` 提交评审与独立的幂等键。[Core](../../RelaxKonOS.Server/Docker/ComposeSourceRemoval.cs)核对登录、评审有效期、引擎、目录与文件身份和内容摘要。按项目互斥，提交后不支持取消。按文件核对删除，最后只移除原项目空目录，保留操作账本。重试同一请求返回原回执。进入文件删除后失败按部分失败处理，残缺文件集不再发放评审，须人工核实。平台清空仍须重新预检。在线操作的凭据不能用于第 6 阶段。
+
+### Linux 系统版卸载时删除一份 Compose 源文件
+
+在启用 Docker 访问且服务账户仍有 Docker 权限的 Linux 系统安装中，控制者可选择一份已下线项目的源文件，明确授权在保留平台数据卸载时一并移除。项目容器、网络、卷必须已由操作者单独处理。此操作不调用 `down`。支持平台数据树内的 `docker-compose`、`compose` 和主库登记的自定义 Compose 根目录。整个操作台账必须可核实且全部已结案。台账、目录和文件身份以及内容修订都会参与评审。
+
+1. `POST /api/v1.0/docker/compose/sources/{name}/uninstall/review` 返回项目名、计划号、修订、评审凭据和有效期。凭据绑定原登录会话和卸载用途，有效期五分钟。
+2. 确认后向同目录的 `authorize` POST 原始 `review` 和 `confirmed: true`。返回的 `authorizationId` 仅用于 [Linux 系统卸载器](../../deployment/README.md#在隔离环境验收组件和业务数据卸载)的 `--compose-authorization`。实际到期时间还受登录及控制租约约束。新授权覆盖同一项目旧授权。撤销时向 `POST /api/v1.0/docker/compose/sources/uninstall/revoke` 提交 `authorizationId`。避免把授权值放入日志或 URL。
+3. [卸载协调器](../../RelaxKonOS.Server/Stateless/OfflineBusinessRemoval.cs)先验证选择、主库归属和引擎状态。Core 排空后复查控制权并封存授权。停服后必须重新取得本机 Engine 状态，核对同一引擎、零引用及文件、操作账本证据。第 6 阶段回执目标为 `docker.compose-sources.` 加项目名 SHA-256 的前 32 位小写十六进制字符。授权仅允许使用一次。删除中断时应先核实文件和回执，不能推定已回滚。重新启动 Server 会撤销未用授权。
+4. 仅保留数据卸载允许使用该授权。不得与 `--remove-data` 或 `--resume-plan` 合并。重装后须重新预检平台清空。系统外部目录、Windows 和个人版不接受这项授权。
 
 ### 平台清空时保护 Compose 源文件
 

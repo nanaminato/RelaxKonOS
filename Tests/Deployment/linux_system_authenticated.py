@@ -51,7 +51,7 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
                        json.dumps(payload) if payload else None, headers)
         resp = client.getresponse()
         raw = resp.read(8388608)
-        if route.startswith("backup-recovery/") and "/uninstall/" in route and 200 <= resp.status < 300:
+        if route.startswith(("backup-recovery/", "docker/compose/sources/")) and "/uninstall/" in route and 200 <= resp.status < 300:
             assert "no-store" in resp.getheader("Cache-Control", "").lower().split(",")
             assert resp.getheader("Referrer-Policy", "").lower() == "no-referrer"
         if (route in ("tailscale/status", "tailscale/control", "tunnels/profiles", "tunnels/frps") or route.startswith(("docker/image-imports/", "webservers/native", "docker/compose/projects/", "docker/container-changes/", "docker/network-removals/", "docker/network-creations/", "docker/volume-changes/", "docker/image-removals/", "docker/image-pulls/", "docker/container-creations/"))) and resp.status == 200:
@@ -138,6 +138,9 @@ if sys.argv[3:] not in (["--certificate-import"], ["--proxy-activation"], ["--ex
     squid_unknown = dict(operationId="00000000-0000-0000-0000-000000000001")
     api(squid_listener + "apply", {"confirmed": False}, 401)
     api(squid_listener + "receipt", squid_unknown, 401)
+    api("docker/compose/sources/fixture/uninstall/review", method="POST", expected=401)
+    api("docker/compose/sources/fixture/uninstall/authorize", {"confirmed": False}, 401)
+    api("docker/compose/sources/uninstall/revoke", {"authorizationId": "invalid"}, 401)
     api("docker/compose/projects/fixture/discard/review", method="POST", expected=401)
     api("docker/compose/projects/fixture/discard/apply", {"confirmed": True}, expected=401)
     api("docker/compose/projects/fixture/delete/review", method="POST", expected=401)
@@ -1370,10 +1373,11 @@ if restart_core or sys.argv[3:] == ["--container-live"]:
         assert not docker("ps", "-aq", "--filter", "label=rkfixture=" + name)
     sys.exit(0)
 
-if sys.argv[3:] in (["--draft-live"], ["--compose-retain"], ["--compose-discard"]):
+if sys.argv[3:] in (["--draft-live"], ["--compose-retain"], ["--compose-discard"], ["--compose-handoff"]):
     import time
     retain = sys.argv[3:] == ["--compose-retain"]
-    discard = sys.argv[3:] == ["--compose-discard"]
+    handoff = sys.argv[3:] == ["--compose-handoff"]
+    discard = handoff or sys.argv[3:] == ["--compose-discard"]
     control = Path("/opt/compose-review")
     if retain or discard:
         assert user == "rktest" and Path("/opt/test-compose-discard").is_file()
@@ -1444,6 +1448,33 @@ if sys.argv[3:] in (["--draft-live"], ["--compose-retain"], ["--compose-discard"
             held.unlink()
         print("PASS installed discard rejected equal-content replacement and hardlinked source")
         print("PASS installed discard rejected prior process grant, cross-action ticket, missing consent and folder drift")
+        if handoff:
+            base = "docker/compose/sources/" + name + "/uninstall/"
+            def grant():
+                proposal = api(base+"review", method="POST")
+                assert proposal["projectName"] == name
+                assert re.fullmatch("uplan-[0-9a-f]{32}", proposal["planId"])
+                payload = dict(review=proposal, confirmed=True)
+                api(base+"authorize", dict(payload, confirmed=False), 400)
+                api(base+"authorize", dict(payload, review=dict(proposal, reviewId=review["reviewId"])), 409)
+                api(apply, dict(request, expectedRevision=proposal["revision"], reviewId=proposal["reviewId"]), 409)
+                issued = api(base+"authorize", payload)
+                assert issued["planId"] == proposal["planId"] and issued["projectName"] == name
+                assert re.fullmatch("cps-[0-9a-f]{32}-[0-9a-f]{64}", issued["authorizationId"])
+                assert source.read_text() == document
+                return issued["authorizationId"]
+            revoked = grant()
+            revoke = "docker/compose/sources/uninstall/revoke"
+            api(revoke, dict(authorizationId=revoked), 204)
+            api(revoke, dict(authorizationId=revoked), 404)
+            prior = grant()
+            active = grant()
+            assert len({revoked, prior, active}) == 3
+            with Path("/opt/compose-handoff").open("x") as stream:
+                os.fchmod(stream.fileno(), 0o600)
+                json.dump([revoked, prior, active], stream)
+            print("PASS installed source uninstall grant rejected missing confirmation and online cross-use, cancelled and superseded grants")
+            sys.exit(0)
         accepted = api(apply, request, 202)
         assert accepted["kind"] == "discard" and not accepted["cancellable"]
         record = wait_for(accepted["operationId"], "succeeded")

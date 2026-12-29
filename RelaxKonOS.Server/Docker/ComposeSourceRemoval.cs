@@ -14,7 +14,8 @@ internal static class ComposeSourceRemoval
     // The durable project's exclusive operation spans this entire apply. Never
     // derive a host path from a label, a returned file name or a client path.
     internal static async Task<DockerProjectImpact> ReviewAsync(string root, string project,
-        Func<CancellationToken, Task<DockerProjectImpact>> inspect, CancellationToken ct, string? approval = null)
+        Func<CancellationToken, Task<DockerProjectImpact>> inspect, CancellationToken ct, string? approval = null,
+        Func<bool>? beforeRemoval = null)
     {
         if (!DockerStackValidation.CanDiscardSource(project)) throw Drift();
         ct.ThrowIfCancellationRequested();
@@ -36,6 +37,7 @@ internal static class ComposeSourceRemoval
                 if (approval != revision || files.IdentifyDirectory(folder) != folderStamp) throw Drift();
                 // No recursive delete. Any interruption leaves an incomplete
                 // set that fails the next ownership check, never a fresh grant.
+                if (beforeRemoval != null && !beforeRemoval()) throw Drift();
                 removing = true;
                 foreach (var item in before)
                     if (!files.UnlinkVerified(Path.Combine(folder, item.Name), item.Stamp, item.Digest, item.Limit))
@@ -50,6 +52,9 @@ internal static class ComposeSourceRemoval
             throw Drift();
         }
     }
+
+    internal static string FileRevision(PinnedDirectoryReader files, string folder, string project) =>
+        DockerStackValidation.Reference(JsonSerializer.Serialize(Snapshot(files, folder, project)));
 
     private static Entry[] Snapshot(PinnedDirectoryReader files, string folder, string project)
     {

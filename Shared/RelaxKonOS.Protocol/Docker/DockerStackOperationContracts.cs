@@ -137,3 +137,11 @@ public sealed record DockerStackDeployRequest(DockerStackDefinitionDto Definitio
 /// <param name="Truncated">True when the head of <paramref name="Lines"/> was dropped, so a reader never
 /// mistakes a tail for the complete log.</param>
 public sealed record DockerStackOperationDiagnosticsDto(IReadOnlyList<string> Lines, bool Truncated);
+
+/// <summary>One project source selected for stage 6 of a system uninstall.</summary>
+public sealed record DockerSourceUninstallReview(string ProjectName, string PlanId, string Revision, string ReviewId,
+    DateTimeOffset ExpiresAt);
+public sealed record DockerSourceUninstallRequest(DockerSourceUninstallReview Review, bool Confirmed);
+public sealed record DockerSourceUninstallAuthorization(string PlanId, string ProjectName, string AuthorizationId,
+    DateTimeOffset ExpiresAt);
+public sealed record DockerSourceUninstallRevoke(string AuthorizationId);

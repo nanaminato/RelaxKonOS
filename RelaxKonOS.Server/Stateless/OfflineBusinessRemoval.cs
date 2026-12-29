@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.Server.BackupRecovery;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -23,8 +24,11 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
     private BusinessUninstall.Grant[]? grants;
     private bool Committed => next == ids.Length;
     internal bool AuditIncomplete { get; private set; }
+    internal bool SourceRemovalUncertain { get; private set; }
+    private string? _composePath;
     private string? _backupPath;
     internal string ResourcePath(BusinessUninstall.Grant grant) =>
+        grant.Compose != null ? _composePath ?? throw new InvalidDataException() :
         grant.Backup == null ? DatabasePath : _backupPath ?? throw new InvalidDataException();
     internal string DatabasePath => Path.Combine(directory, "relaxkonos.db");
 
@@ -32,10 +36,10 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
     {
         if (list.Length > 1700) return false;
         var items = list.Split(',');
-        return items.Count(BusinessUninstall.BackupId) <= 1 && items.Length is > 0 and <= 17 && items.Distinct().Count() == items.Length &&
+        return items.Count(DockerApiRoutes.IsSourceAuthorization) <= 1 && items.Count(BusinessUninstall.BackupId) <= 1 && items.Length is > 0 and <= 17 && items.Distinct().Count() == items.Length &&
             items.Skip(BrowserApiRoutes.IsUninstallAuthorizationId(items[0]) ? 1 : 0).Count() <= 16 &&
             items.Select((id, i) => i == 0 && BrowserApiRoutes.IsUninstallAuthorizationId(id) ||
-                system && (BusinessUninstall.BackupId(id) || BusinessUninstall.ProxyId(id) || BusinessUninstall.TunnelId(id))).All(ok => ok);
+                system && (OperatingSystem.IsLinux() && DockerApiRoutes.IsSourceAuthorization(id) || BusinessUninstall.BackupId(id) || BusinessUninstall.ProxyId(id) || BusinessUninstall.TunnelId(id))).All(ok => ok);
     }
 
     private RelaxKonOsDbContext Open(bool writable)
@@ -72,13 +76,13 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
 
     private bool Verify(RelaxKonOsDbContext db, bool requireSealed)
     {
-        if (Committed || purge && ids.Any(BusinessUninstall.BackupId) || !CheckSchema(db)) return false;
+        if (Committed || purge && ids.Any(id => BusinessUninstall.BackupId(id) || DockerApiRoutes.IsSourceAuthorization(id)) || !CheckSchema(db)) return false;
         var current = new BusinessUninstall.Grant[ids.Length];
         if (grants != null) grants.CopyTo(current, 0);
         for (var i = next; i < ids.Length; i++)
         {
             var value = BusinessUninstall.Read(db, ids[i], requireSealed);
-            if (value == null || grants != null && grants[i] != value || !value.Matches(db, path => _backupPath = path)) return false;
+            if (value == null || grants != null && grants[i] != value || !value.Matches(db, path => _backupPath = path, path => _composePath = path)) return false;
             current[i] = value;
         }
         if (current.Select(g => g.Resource).Distinct().Count() != ids.Length) return false;
@@ -123,7 +127,10 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             db.Database.ExecuteSqlRaw("PRAGMA trusted_schema=OFF");
             using var snapshot = ((SqliteConnection)db.Database.GetDbConnection()).BeginTransaction(deferred: true);
             db.Database.UseTransaction(snapshot);
-            return Verify(db, requireSealed) ? grants : null;
+            if (!Verify(db, requireSealed)) return null;
+            foreach (var grant in grants!.Skip(next))
+                if (grant.Compose is { } selected && !selected.VerifyEngine(ResourcePath(grant), default)) return null;
+            return grants;
         }
         catch (Exception ex) when (Unavailable(ex)) { return null; }
     }
@@ -166,6 +173,20 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             bool Safe() => Verify(db, true) && !ct.IsCancellationRequested &&
                 (!purge || expectedRevision != null && ReviewPurge() == expectedRevision);
             var owner = grant.Scope.UserId;
+            if (grant.Compose is { } compose)
+            {
+                using var tx = db.Database.BeginTransaction();
+                if (!Safe() || !compose.VerifyEngine(ResourcePath(grant), ct, () =>
+                {
+                    if (!Safe() || !StillApproved()) return false;
+                    SourceRemovalUncertain = true;
+                    return true;
+                }) || !StillApproved() || !BusinessUninstall.Consume(db, id)) return false;
+                tx.Commit();
+                SourceRemovalUncertain = false;
+                next++;
+                return true;
+            }
             if (grant.Backup is { } backup)
             {
                 using var tx = db.Database.BeginTransaction();

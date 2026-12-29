@@ -1,7 +1,7 @@
 #!/bin/bash
 # Requires root on Ubuntu. Run only the supplied release in a disposable private boot.
 set -euo pipefail
-[[ $# == 3 || ( $# == 5 && $4 == --docker-watch ) || ( $# == 4 && ( $4 == --recovery-roles || $4 == --guardian-reboot || $4 == --tailscale-disable || $4 == --tunnel-uninstall || $4 == --proxy-uninstall || $4 == --bookmark-uninstall || $4 == --backup-removal || $4 == --backup-custom || $4 == --compose-discard || $4 == --component-uninstall || $4 == --guardian-watch || $4 == --docker-watch ) ) || ( $# == 5 && ( $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --external-mihomo || $4 == --samba || $4 == --task-purge || $4 == --guardian-mobile ) ) || ( $# == 7 && $4 == --managed-expiry ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --expiry-replay || $4 == --guardian-mismatch || $4 == --docker-watch-rollback ) ) ]] || exit 64
+[[ $# == 3 || ( $# == 5 && $4 == --docker-watch ) || ( $# == 4 && ( $4 == --recovery-roles || $4 == --guardian-reboot || $4 == --tailscale-disable || $4 == --tunnel-uninstall || $4 == --proxy-uninstall || $4 == --bookmark-uninstall || $4 == --backup-removal || $4 == --backup-custom || $4 == --compose-discard || $4 == --compose-uninstall || $4 == --component-uninstall || $4 == --guardian-watch || $4 == --docker-watch ) ) || ( $# == 5 && ( $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --external-mihomo || $4 == --samba || $4 == --task-purge || $4 == --guardian-mobile ) ) || ( $# == 7 && $4 == --managed-expiry ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --expiry-replay || $4 == --guardian-mismatch || $4 == --docker-watch-rollback ) ) ]] || exit 64
 nspawn=$(realpath -- "$1")
 bundle=$(realpath -- "$2")
 [[ $(id -u) == 0 && -x $nspawn && -f $bundle && $3 =~ ^[0-9a-f]{64}$ ]]
@@ -136,7 +136,7 @@ elif [[ ${4:-} == --managed-expiry || ${4:-} == --expiry-replay ]]; then
     fi
     success='PASS independent managed expiry'
 else
-    if [[ ${4:-} == --tunnel-uninstall || ${4:-} == --proxy-uninstall || ${4:-} == --bookmark-uninstall || ${4:-} == --backup-removal || ${4:-} == --backup-custom || ${4:-} == --compose-discard || ${4:-} == --tailscale-disable || ${4:-} == --recovery-roles || ${4:-} == --guardian-mobile || ${4:-} == --certificate-transfer || ${4:-} == --certificate-import ]]; then
+    if [[ ${4:-} == --tunnel-uninstall || ${4:-} == --proxy-uninstall || ${4:-} == --bookmark-uninstall || ${4:-} == --backup-removal || ${4:-} == --backup-custom || ${4:-} == --compose-discard || ${4:-} == --compose-uninstall || ${4:-} == --tailscale-disable || ${4:-} == --recovery-roles || ${4:-} == --guardian-mobile || ${4:-} == --certificate-transfer || ${4:-} == --certificate-import ]]; then
         # The installed PAM service includes these files. Only the private
         # boot's rktest account gets a password. No host accounts are mounted.
         echo 'auth required pam_unix.so' >"$root/etc/pam.d/common-auth"
@@ -144,7 +144,8 @@ else
         echo 'password required pam_unix.so' >"$root/etc/pam.d/chpasswd"
         cp "$(dirname "$0")/linux_system_authenticated.py" "$root/opt/recovery-roles.py"
         success='PASS isolated recovery roles'
-        if [[ $4 == --compose-discard ]]; then
+        if [[ $4 == --compose-discard || $4 == --compose-uninstall ]]; then
+            if [[ $4 == --compose-uninstall ]]; then touch "$root/opt/test-compose-uninstall"; fi
             # A private daemon shares no socket, state, PID or network namespace
             # with the machine's Engine. Import only the pre-existing test image.
             [[ -x /usr/bin/dockerd && -S /run/docker.sock ]]
@@ -293,7 +294,7 @@ if [[ ${4:-} == --expiry-replay ]]; then
     touch "$root/opt/replay-source"
 fi
 run_boot "$@"
-if [[ ${4:-} == --compose-discard ]]; then
+if [[ ${4:-} == --compose-discard || ${4:-} == --compose-uninstall ]]; then
     "${host[@]}" ps -a --no-trunc --format '{{.ID}} {{.State}}' | sort >"$work/after"
     cmp -s "$work/before" "$work/after"
     [[ -z $("${engine[@]}" ps -aq) && -z $("${engine[@]}" volume ls -q) ]]

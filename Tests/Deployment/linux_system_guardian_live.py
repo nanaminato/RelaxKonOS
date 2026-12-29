@@ -35,8 +35,8 @@ def run(script, *args, expect=0):
     result = subprocess.run(['bash', bundle/'deployment/bootstrap'/script, '--non-interactive', *args],
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=100, text=True)
     if result.returncode != expect:
-        if Path('/opt/test-proxy-uninstall').is_file():
-            print('FAIL proxy uninstall checkpoint', result.returncode, 'expected', expect)
+        if Path('/opt/test-proxy-uninstall').is_file() or Path('/opt/test-compose-uninstall').is_file():
+            print('FAIL business uninstall checkpoint', result.returncode, 'expected', expect)
             for line in result.stdout.splitlines():
                 if line.startswith('uninstall-execution '):
                     outcome = json.loads(line.removeprefix('uninstall-execution '))
@@ -88,6 +88,9 @@ def remove(*options, expect=0):
         expected.extend([("ProcessExplicitComponents", target), ("VerifyComponentReceipts", target)])
     if "--bookmark-authorization" in options:
         expected.append(("ProcessExplicitBusinessData", "browser.bookmarks"))
+    if "--compose-authorization" in options:
+        approval = options[options.index("--compose-authorization") + 1]
+        expected.append(("ProcessExplicitBusinessData", "docker.compose-sources." + approval.split("-")[1]))
     if "--backup-authorization" in options:
         approval = options[options.index("--backup-authorization") + 1]
         expected.append(("ProcessExplicitBusinessData", "application-deployments.definition-backup." + approval.split("-")[1]))
@@ -446,7 +449,44 @@ if Path('/opt/test-compose-discard').is_file():
     identity = install()
     blocked()
     print('PASS installed Compose source and receipt ledger blocked purge before shutdown, survived keep and reinstall')
-    session('--compose-discard')
+    if Path('/opt/test-compose-uninstall').is_file():
+        session('--compose-handoff')
+        revoked, prior, active = json.loads(Path('/opt/compose-handoff').read_bytes())
+        def deny(approval, *more, code=66):
+            before = pid('server')
+            remove('--compose-authorization', approval, *more, expect=code)
+            assert before == pid('server') and snapshot() == saved
+        deny(revoked)
+        deny(prior)
+        deny(active, '--remove-data', code=64)
+        deny(active, '--compose-authorization', active, code=64)
+        policy = Path('/etc/relaxkonos/docker-access-user')
+        held = policy.with_suffix('.test')
+        policy.rename(held)
+        try:
+            deny(active, code=65)  # Installation policy unreadable.
+        finally:
+            held.rename(policy)
+        project = json.loads(Path('/opt/compose-review').read_bytes())['name']
+        volume = 'fixture-' + project
+        subprocess.run(['docker', 'volume', 'create', '--label', 'com.docker.compose.project=' + project, volume],
+                       check=True, stdout=subprocess.DEVNULL, timeout=10)
+        try:
+            deny(active)
+        finally:
+            subprocess.run(['docker', 'volume', 'rm', volume], check=True, stdout=subprocess.DEVNULL, timeout=10)
+        print('PASS before freeze refused cancelled and superseded approvals, conflicting purge, duplicate, lost Docker policy and new volume')
+        remove('--compose-authorization', active)
+        assert not program.exists() and data.is_dir() and snapshot() == {
+            Path('stack-operations.json'): saved[Path('stack-operations.json')]}
+        assert not (root/project).exists()
+        identity = install()
+        before = pid('server')
+        remove('--compose-authorization', active, expect=66)
+        assert before == pid('server')
+        print('PASS LinuxSystem stage 6 removed only the authorized Compose source, preserved ledger and refused replay after reinstall')
+    else:
+        session('--compose-discard')
     assert {entry.name for entry in root.iterdir()} == {'stack-operations.json', 'preview'}
     assert (root/'preview').is_dir() and not (root/'preview').is_symlink() and not any((root/'preview').iterdir())
     assert (root/'stack-operations.json').is_file()

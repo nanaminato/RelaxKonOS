@@ -201,6 +201,26 @@ internal static class DockerComposeExecutionChecks
                 TestAssert.Assert(File.Exists(source) && File.Exists(resolved) && File.Exists(receipt), "Refusal changed files.");
             }
             var review = await Run();
+            ComposeUninstallSelection Selection() => ComposeUninstallSelection.Capture(root, name,
+                "uplan-" + Guid.NewGuid().ToString("N"), DateTimeOffset.UtcNow.AddMinutes(5), review.Revision);
+            try { Selection(); throw new Exception("Invalid ledger accepted for stage 6."); }
+            catch (Exception e) when (e is InvalidDataException or JsonException) { }
+            File.WriteAllText(ledger, """{"entries":[],"audit":[]}""");
+            var handoff = Selection();
+            TestAssert.Assert(handoff.Revision == Selection().Revision &&
+                handoff.RecordId.ToString("N") == DockerStackValidation.Reference(name)[..32].ToLowerInvariant(),
+                "Unstable source selection.");
+            File.AppendAllText(ledger, " ");
+            TestAssert.Assert(handoff.Revision != Selection().Revision, "Ledger drift invisible to source approval.");
+            File.WriteAllText(ledger, "preserved");
+            var id = $"cps-{handoff.RecordId:N}-{handoff.Revision.ToLowerInvariant()}";
+            TestAssert.Assert(DockerApiRoutes.IsSourceAuthorization(id)
+                && !DockerApiRoutes.IsSourceAuthorization(id.ToUpperInvariant())
+                && !RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(id, false)
+                && !RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(id + "," + id, true)
+                && RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(id, true) == OperatingSystem.IsLinux(),
+                "Unexpected source grant admission.");
+            Console.WriteLine("PASS Compose uninstall proof binds the settled ledger, target, host mode and authorization grammar.");
             foreach (var invalid in new[] { "../demo", "DEMO", "managed", "preview", "relaxkonos-ca-test" })
                 await Refuse(review.Revision, project: invalid);
             var original = impact;

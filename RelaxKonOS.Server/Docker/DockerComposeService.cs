@@ -50,9 +50,12 @@ public sealed class DockerComposeService : IDockerComposeService, IDisposable
     public Task<DockerProjectImpact> InspectDiscardAsync(string name, CancellationToken cancellationToken = default) =>
         InspectSourceAsync(name, null, cancellationToken);
 
-    private Task<DockerProjectImpact> InspectSourceAsync(string name, string? approval, CancellationToken ct) =>
+    internal string SourceDirectory => _directory;
+
+    internal Task<DockerProjectImpact> InspectSourceAsync(string name, string? approval, CancellationToken ct,
+        Func<bool>? beforeRemoval = null) =>
         ComposeSourceRemoval.ReviewAsync(_directory, name,
-            token => InvokeAsync(executor => executor.InspectDiscardAsync(name, token), token), ct, approval);
+            token => InvokeAsync(executor => executor.InspectDiscardAsync(name, token), token), ct, approval, beforeRemoval);
 
     public async Task<DockerStackMutationResult> ApplyActionAsync(string name, DockerStackOperationKind action, string expectedRevision, CancellationToken cancellationToken = default)
     {

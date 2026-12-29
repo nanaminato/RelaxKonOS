@@ -8,7 +8,7 @@ using RelaxKonOS.ServerModule.Docker.Contracts;
 
 namespace RelaxKonOS.Server.Endpoints;
 
-public static class DockerEndpoints
+public static partial class DockerEndpoints
 {
     public static IEndpointRouteBuilder MapDockerEndpoints(this IEndpointRouteBuilder app)
     {
@@ -64,6 +64,7 @@ public static class DockerEndpoints
             async (compose, ct) => await compose.GetDefinitionAsync(name, ct) is { } definition ? Results.Ok(definition) : Results.NotFound()));
         group.MapGet("/stacks/{name}/services", (string name, HttpContext http) => ComposeReadAsync(http,
             async (compose, ct) => Results.Ok(await compose.ListServicesAsync(name, ct))));
+        MapSourceUninstall(control);
         control.MapPost("/compose/projects/{name}/{action}/review", (string name, string action, HttpContext http) =>
             ComposeReadAsync(http, async (compose, ct) =>
             {

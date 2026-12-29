@@ -477,6 +477,8 @@ Windows 两种模式在命名互斥锁内启动独立的卸载协调进程。系
 
 Linux 个人版使用[个人版验收脚本](../Tests/Deployment/linux_user_stateless_acceptance.sh)，在包和 SHA-256 后传入 `false --backup-orphans`。脚本使用独立临时 HOME，停服后写入无清单的模拟密文和暂存文件，重启与保留数据重装后检查摘要、原身份及清空阻断，最后移出测试夹具并清空安装。该场景不要求恢复密钥，也不验证解密。
 
+Linux 系统版可通过 [Compose 项目卸载授权](../docs/applications/RelaxKonOS.DockerManager.md#linux-系统版卸载时删除一份-compose-源文件) 取得一次性授权，传入 `--compose-authorization <authorizationId>`。每次只选一个已下线项目。不能合并清空或续跑。卸载器核对安装记录、root 管理的 Docker 访问策略和服务账户实际组成员资格，仅向此次业务预检与协调进程保留已获授权的 Docker 组。引擎不可达、出现引用或项目证据变化时停止。授权值不应写入命令历史和日志。
+
 系统版卸载时移除单份已校验定义备份，请先取得[专用卸载授权](../docs/applications/RelaxKonOS.BackupRecovery.Contract.md#系统版卸载时移除一份定义备份)。Linux 系统卸载脚本传入 `--backup-authorization <authorizationId>`，Windows 系统卸载脚本传入 `-BackupAuthorization <authorizationId>`。不要在公开日志里记录授权值。每次仅一份，限默认备份目录和 Server 数据树内已登记的备份目录，不能同时清空数据或续跑旧计划。没有授权时继续保留。重装后可按原计划查询回执。
 
 要用 Android 控制端交接单份备份，先按[移动端验证要求](../Client/RelaxKonOS.Client.Android/docs/development/Verification.md#定义备份卸载交接)准备隔离模拟器。仅在已核准安装、重装、清空的空白 Windows 系统版虚拟机上运行。用带已核实主机密钥的 SSH 配置，准备 `C:\rk<编号>`，将本地同一份 `WindowsStatelessAcceptance.ps1` 和已核验的 `server<编号>.zip` 上传到其中，解包到新的 `bundle` 子目录。使用 PowerShell 7 和仅回环转发。不要手工调用内部开关 `-ExerciseBackupAndroidOnly`，该分支需要驱动提供的私有管道。在开发机仓库根目录执行以下命令。
@@ -489,7 +491,7 @@ python Tests/Deployment/android_backup_handoff.py --device emulator-<编号> --h
 
 Windows 系统版可在空白隔离虚拟机通过 PowerShell 7 运行 `WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <解压目录> -ExerciseBackupUninstallOnly -ConfirmMachineChanges`。脚本与数据根须在同一卷。使用 `-ExerciseBackupLockedOnly` 会占用已评审的密文，检查清单已提交而文件未删除时第 6 阶段停止、程序保留、无密钥启动清理和旧授权拒绝。改用 `-ExerciseBackupCustomOnly` 时使用 `data/custom-backups` 并在重装后仅配置目录。改用 `-ExerciseBackupDesktopOnly` 时，在脚本旁的 `desktop` 目录放置 win-x64 自包含的 `RelaxKonOS.WindowPreviews.Tests` 发布输出，使用同一套隔离流程。该场景通过生产 SDK 读回目标、关闭并撤销第一笔授权，再从默认隐藏的 Avalonia 授权窗口读取第二笔，经私有管道交给卸载器。使用限时本地账号和临时密钥，核对错误授权拒绝、停服时移除指定备份、保留重装和回执。最终移出两个测试目录再独立清空平台，清理测试账号和夹具。
 
-Linux 系统版可向 [systemd 隔离引导](../Tests/Deployment/linux_system_guardian_boot.sh)的三个位置参数后追加 `--compose-discard`。需在允许启动独立 Docker 实例的 Ubuntu 测试机执行，要求本地 `/run/docker.sock`、`docker` 组、Docker CLI、Compose、dockerd 和已缓存且没有隐式卷的 `redis:8-alpine`。验收从宿主导出该镜像，核对配置摘要，在私有网络、PID 和挂载命名空间运行独立引擎。仅将该引擎的套接字绑定到临时系统。安装器开启 `--docker-access`，PAM 用户创建并下线随机项目，确认源文件阻止清空，保留卸载和重装后重新评审删除，再核对平台清空回执。验收不会使用宿主的 Server 登录态。工作目录和独立引擎在退出时清理。
+Linux 系统版可向 [systemd 隔离引导](../Tests/Deployment/linux_system_guardian_boot.sh)的三个位置参数后追加 `--compose-discard`。需在允许启动独立 Docker 实例的 Ubuntu 测试机执行，要求本地 `/run/docker.sock`、`docker` 组、Docker CLI、Compose、dockerd 和已缓存且没有隐式卷的 `redis:8-alpine`。验收从宿主导出该镜像，核对配置摘要，在私有网络、PID 和挂载命名空间运行独立引擎。仅将该引擎的套接字绑定到临时系统。安装器开启 `--docker-access`，PAM 用户创建并下线随机项目，确认源文件阻止清空，保留卸载和重装后重新评审删除，再核对平台清空回执。改用 `--compose-uninstall` 时，额外核对撤销、重复、替换、策略撤回及新增卷的拒绝，执行保留数据卸载的第 6 阶段，并在重装后检查拒绝重放。验收不会使用宿主的 Server 登录态。工作目录和独立引擎在退出时清理。
 
 Linux 系统版向 [systemd 隔离引导](../Tests/Deployment/linux_system_guardian_boot.sh)追加 `--backup-removal`。改用 `--backup-custom` 时检查 `data/custom/backups` 登记与卸载，重装只保留目录设置。仅在一次性实例生成测试密钥，按一个应用保留一份定义备份，测试主动删除、拒绝重复提交、清空阻断、停服交接、卸载时单份移除及不配置恢复密钥的原身份重装。结束时销毁隔离实例。
 

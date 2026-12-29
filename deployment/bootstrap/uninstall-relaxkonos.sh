@@ -8,6 +8,7 @@ bookmark_authorization=none
 proxy_authorizations=
 tunnel_authorizations=
 backup_authorization=
+compose_authorization=
 last_business=
 REMOVE_COMPONENTS=
 components_seen=false
@@ -19,7 +20,7 @@ EXPECTED_INSTALLATION_ID=
 ORIGINAL_ARGUMENTS=("$@")
 
 usage() {
-  echo 'usage: uninstall-relaxkonos.sh [--install-root PATH] [--data-root PATH] [--remove-components LIST] [--bookmark-authorization bkm-...] [--proxy-authorizations LIST] [--tunnel-authorizations LIST] [--backup-authorization bdf-...] [--resume-plan uplan-...] [--remove-data] [--keep-guardian] [--expected-installation-id rki-...] [--non-interactive]' >&2
+  echo 'usage: uninstall-relaxkonos.sh [--install-root PATH] [--data-root PATH] [--remove-components LIST] [--bookmark-authorization bkm-...] [--proxy-authorizations LIST] [--tunnel-authorizations LIST] [--backup-authorization bdf-...] [--compose-authorization cps-...] [--resume-plan uplan-...] [--remove-data] [--keep-guardian] [--expected-installation-id rki-...] [--non-interactive]' >&2
   exit 64
 }
 
@@ -27,6 +28,9 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --install-root) INSTALL_ROOT="${2:-}"; shift 2 ;;
     --data-root) DATA_ROOT="${2:-}"; shift 2 ;;
+    --compose-authorization)
+      [[ -z $compose_authorization && ${2:-} =~ ^cps-[0-9a-f]{32}-[0-9a-f]{64}$ ]] || usage
+      compose_authorization="$2"; shift 2 ;;
     --backup-authorization)
       [[ -z $backup_authorization && ${2:-} =~ ^bdf-[0-9a-f]{32}-[0-9a-f]{64}$ ]] || usage
       backup_authorization="$2"; shift 2 ;;
@@ -56,12 +60,12 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -z $resume_plan || ( $bookmark_authorization == none && -z $proxy_authorizations && -z $tunnel_authorizations ) ]] || usage
-[[ -z $backup_authorization || ( -z $resume_plan && $REMOVE_DATA == false ) ]] || usage
+[[ ( -z $backup_authorization && -z $compose_authorization ) || ( -z $resume_plan && $REMOVE_DATA == false ) ]] || usage
 business_selection=$bookmark_authorization
 business_targets=()
 if [[ $bookmark_authorization != none ]]; then business_targets+=(browser.bookmarks); fi
 declare -A selected_records=()
-for batch in "$proxy_authorizations" "$tunnel_authorizations" "$backup_authorization"; do
+for batch in "$proxy_authorizations" "$tunnel_authorizations" "$backup_authorization" "$compose_authorization"; do
   [[ -n $batch ]] || continue
   if [[ $business_selection == none ]]; then business_selection=$batch
   else business_selection+=",$batch"; fi
@@ -73,6 +77,7 @@ for batch in "$proxy_authorizations" "$tunnel_authorizations" "$backup_authoriza
       tpf-*) kind=tunnels.profiles ;;
       tdf-*) kind=tunnels.definitions ;;
       bdf-*) kind=application-deployments.definition-backup ;;
+      cps-*) kind=docker.compose-sources ;;
       *) usage ;;
     esac
     target=$kind.${approval:4:32}
@@ -836,10 +841,22 @@ try:
     pending = remaining_approvals != "none"
     if pending:
         guard(installed)
+        groups = [] if owner.pw_uid else None
+        if any(item.startswith("cps-") for item in remaining_approvals.split(",")):
+            import grp
+            guard(record.get("dockerAccess") is True and owner.pw_uid > 0)
+            policy = os.open("/etc/relaxkonos/docker-access-user", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(policy, "rb") as stream:
+                info = os.fstat(stream.fileno())
+                guard(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_uid == 0 and
+                      stat.S_IMODE(info.st_mode) == 0o600 and stream.read(256) == (account+"\n").encode())
+            docker = grp.getgrnam("docker")
+            guard(docker.gr_gid > 0 and account in docker.gr_mem)
+            groups = [docker.gr_gid]
         result = subprocess.run([active+"/server/RelaxKonOS.Server", "check-business-uninstall", data+"/server",
                                  remaining_approvals, "delete" if purge == "true" else "retain"],
                                 cwd="/", env={"PATH":"/usr/bin:/bin"}, user=owner.pw_uid, group=owner.pw_gid,
-                                extra_groups=[] if owner.pw_uid else None, capture_output=True, timeout=20)
+                                extra_groups=groups, capture_output=True, timeout=20)
         require(result.returncode == 0 and result.stdout == b"business-check-ok\n", "Business approval or purge blocked.", 66)
     if purge == "true":
         if installed and not pending:
@@ -1190,7 +1207,7 @@ system_uninstall_step() {
   case "$1" in
     freeze) freeze_system ;;
     revision) check_removal ;;
-    independence|bookmarks|proxy.profiles.*|proxy.subscriptions.*|tunnels.definitions.*|tunnels.profiles.*|application-deployments.definition-backup.*) require_stopped "${frozen_units[@]}"; check_removal ;;
+    independence|bookmarks|proxy.profiles.*|proxy.subscriptions.*|tunnels.definitions.*|tunnels.profiles.*|application-deployments.definition-backup.*|docker.compose-sources.*) require_stopped "${frozen_units[@]}"; check_removal ;;
     components) cleanup_selected_components ;;
     verify-components) verify_component_batch ;;
     guardian) remove_system_guardian ;;
@@ -1334,8 +1351,16 @@ account = subprocess.check_output(["systemctl","show","relaxkonos-server.service
 owner = pwd.getpwnam(account)
 os.chdir("/")
 os.closerange(3, 1048576)
+# The installed policy, account and membership were checked before freeze.
+groups = []
+if any(item.startswith("cps-") for item in sys.argv[7].split(",")):
+    import grp
+    docker = grp.getgrnam("docker")
+    if owner.pw_uid == 0 or docker.gr_gid <= 0 or account not in docker.gr_mem:
+        sys.exit(66)
+    groups.append(docker.gr_gid)
 if owner.pw_uid:
-    os.setgroups([])
+    os.setgroups(groups)
 os.setgid(owner.pw_gid)
 os.setuid(owner.pw_uid)
 binary = os.path.realpath(sys.argv[4]+"/current/server/RelaxKonOS.Server")
@@ -1399,7 +1424,7 @@ for step in "${steps[@]}"; do
     if [[ $step == revision ]]; then
       printf 'revision %s\n' "$removal_revision" >&"$writer"
     else
-      if [[ $step == bookmarks || $step == proxy.* || $step == tunnels.* || $step == application-deployments.definition-backup.* ]]; then
+      if [[ $step == bookmarks || $step == proxy.* || $step == tunnels.* || $step == application-deployments.definition-backup.* || $step == docker.compose-sources.* ]]; then
         last_business=$step
         if [[ $pending_selection == *,* ]]; then pending_selection=${pending_selection#*,}; else pending_selection=none; fi
       fi
