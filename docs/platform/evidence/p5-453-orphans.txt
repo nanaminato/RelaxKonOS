@@ -1,0 +1,13 @@
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+Anonymous backup availability HTTP 401
+purge-blocked retained=application-deployments.state. Data was preserved.
+PASS LinuxUser missing ledger, orphan and staging intact after restart, backup route 401, purge refused before shutdown
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+Anonymous backup availability HTTP 401
+purge-blocked retained=application-deployments.state. Data was preserved.
+PASS LinuxUser retained uninstall and reinstall preserved orphan, staging, identity and purge blocker
+PASS LinuxUser confirmed purge after separate fixture transfer left independent copy unchanged
+status 0
+PASS LinuxUser temporary uploads removed
