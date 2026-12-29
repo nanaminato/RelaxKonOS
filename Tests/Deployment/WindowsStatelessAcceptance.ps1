@@ -11,6 +11,7 @@ param(
     [switch] $ExerciseComponentBatchOnly,
     [switch] $ExerciseComponentRetryOnly,
     [switch] $ExerciseBookmarkUninstallOnly,
+    [switch] $ExerciseBookmarkDesktopOnly,
     [switch] $ExerciseBackupUninstallOnly,
     [switch] $ExerciseBackupDesktopOnly,
     [switch] $ExerciseBackupAndroidOnly,
@@ -35,7 +36,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows VM with -ConfirmMachineChanges.' }
-$desktopRecords = $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
+$desktopRecords = $ExerciseBookmarkDesktopOnly -or $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
 $exerciseNginx = $ExerciseNginxOnly -or $ExerciseRunningNginxOnly
 $exerciseBackup = $ExerciseBackupAndroidOnly -or $ExerciseBackupLockedOnly -or $ExerciseBackupUninstallOnly -or $ExerciseBackupDesktopOnly -or $ExerciseBackupCustomOnly
 $exerciseRecords = $ExerciseProxyAndroidOnly -or $ExerciseTunnelAndroid -or $exerciseBackup -or $exerciseNginx -or $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
@@ -1713,21 +1714,27 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
         $previous = '[]'
         foreach ($purge in @($false,$true)) {
             if ($desktopRecords) {
-                $scenario = if ($ExerciseTunnelDesktopOnly) { 'tunnel' } else { 'proxy' }
+                $scenario = if ($ExerciseBookmarkDesktopOnly) { 'bookmark' } elseif ($ExerciseTunnelDesktopOnly) { 'tunnel' } else { 'proxy' }
                 $profileType = if ($ExerciseTunnelDesktopOnly) { 'tunnels.profiles.' } else { 'proxy.profiles.' }
                 $prefix = if ($ExerciseTunnelDesktopOnly) { 'tpf' } else { 'prf' }
                 $handoff = Start-DesktopHandoff $scenario $previous
                 $child = $handoff.Child
                 try {
                     $selection = $handoff.Selection
-                    if ($selection.Rows.Count -ne 2 -or $selection.Rows[0].Id -eq $selection.Rows[1].Id -or
+                    if ($ExerciseBookmarkDesktopOnly) {
+                        if ($selection.Rows.Count -ne 1 -or $selection.Rows[0].Id -cne [guid]::Empty.ToString() -or
+                            $selection.Rows[0].Plan -cnotmatch '\Auplan-[0-9a-f]{32}\z' -or
+                            $selection.Codes -cnotmatch '\Abkm-[0-9a-f]{64}\z') { throw 'Unexpected bookmark approval.' }
+                        if ($purge) { Write-Output 'PASS WindowsSystem desktop SDK verified the account receipt for two bookmarks and an empty list after reinstall' }
+                    } elseif ($selection.Rows.Count -ne 2 -or $selection.Rows[0].Id -eq $selection.Rows[1].Id -or
                         $selection.Codes -cnotmatch ("^$prefix-" + '[0-9a-f]{32}-[0-9a-f]{64},' + "$prefix-" + '[0-9a-f]{32}-[0-9a-f]{64}$')) {
                         throw 'Expected two desktop profile approvals.'
                     }
-                    if ($purge) { Write-Output "PASS $scenario desktop SDK verified both profile receipts and empty profile list after reinstall" }
+                    if ($purge -and !$ExerciseBookmarkDesktopOnly) { Write-Output "PASS $scenario desktop SDK verified both profile receipts and empty profile list after reinstall" }
                     $previous = ConvertTo-Json -InputObject $selection.Rows -Compress
                     $request = @{ExpectedInstallationId=$original[0]}
-                    if ($ExerciseTunnelDesktopOnly) { $request.TunnelAuthorizations = $selection.Codes }
+                    if ($ExerciseBookmarkDesktopOnly) { $request.BookmarkAuthorization = $selection.Codes }
+                    elseif ($ExerciseTunnelDesktopOnly) { $request.TunnelAuthorizations = $selection.Codes }
                     else { $request.ProxyAuthorizations = $selection.Codes }
                     if ($purge) { $request.RemoveData=$true; $request.ConfirmRemoveData=$true; $request.RemoveComponents='mihomo' }
                     $lines = @(& $uninstall @options @request | Where-Object { "$_" -clike 'uninstall-execution *' })
@@ -1745,13 +1752,25 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
                 if (!$result.succeeded) { throw 'Desktop handoff refused.' }
                 foreach ($item in $selection.Rows) {
                     $row = $result.completed[$index++]
-                    if ($row.stage -cne 'ProcessExplicitBusinessData' -or $row.targetId -cne ($profileType + $item.Id.Replace('-',''))) {
-                        throw 'Wrong profile or uninstall order.'
+                    $target = if ($ExerciseBookmarkDesktopOnly) { 'browser.bookmarks' } else { $profileType + $item.Id.Replace('-','') }
+                    if ($row.stage -cne 'ProcessExplicitBusinessData' -or $row.targetId -cne $target) {
+                        throw 'Wrong record or uninstall order.'
                     }
                 }
                 if ($result.completed[$index].stage -cne 'RemovePrograms') { throw 'Unexpected platform order.' }
-                Write-Output "PASS WindowsSystem $scenario desktop picker reverse order, hidden codes revealed and transferred by pipe, purge $purge steps $($result.completed.Count)"
-                if (!$purge) { Install-Candidate; $original = Read-Identity }
+                if ($ExerciseBookmarkDesktopOnly) {
+                    Write-Output "PASS WindowsSystem bookmark desktop cancel, masked reveal, revoke, replay denied and fresh handoff, purge $purge steps $($result.completed.Count)"
+                } else {
+                    Write-Output "PASS WindowsSystem $scenario desktop picker reverse order, hidden codes revealed and transferred by pipe, purge $purge steps $($result.completed.Count)"
+                }
+                if (!$purge) {
+                    Install-Candidate
+                    if ((Read-Identity)[0] -cne $original[0]) { throw 'Desktop installation identity changed.' }
+                    $replay = $request.Clone()
+                    $replay.Remove('ExpectedInstallationId')
+                    Assert-Blocked $replay 'Business approval or purge blocked.'
+                    Write-Output "PASS WindowsSystem $scenario desktop original identity and replay denied after reinstall"
+                }
                 continue
             }
             $headers.Clear()

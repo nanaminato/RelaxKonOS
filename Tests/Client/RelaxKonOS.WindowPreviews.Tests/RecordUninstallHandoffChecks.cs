@@ -8,6 +8,10 @@ using RelaxKonOS.Client.Apps.ApplicationDeployments;
 using RelaxKonOS.App.ProxyManager;
 using RelaxKonOS.App.ProxyManager.Views;
 using RelaxKonOS.AppSDK;
+using RelaxKonOS.App.Browser.ViewModels;
+using RelaxKonOS.App.Browser.Views;
+using RelaxKonOS.Client.Apps.Browser;
+using RelaxKonOS.Protocol.Browser;
 using RelaxKonOS.App.Tunnels;
 using RelaxKonOS.App.Tunnels.Views;
 using RelaxKonOS.Client.Apps.Tunnels;
@@ -34,13 +38,15 @@ internal static class RecordUninstallHandoffChecks
         if (account == null || !Regex.IsMatch(account, "^rkbook[a-f0-9]{12}$") ||
             password is not { Length: 44 } || !password.StartsWith("Aa1!", StringComparison.Ordinal)) return 64;
         var prior = JsonSerializer.Deserialize<Prior[]>(await Console.In.ReadLineAsync(ct) ?? "");
+        var bookmarks = scenario == "--bookmark-uninstall-handoff";
         var backups = scenario == "--backup-uninstall-handoff";
         var tunnels = scenario == "--tunnel-uninstall-handoff";
-        if (backups ? prior is not [{ Plan: "backup" }] : prior is not { Length: 0 or 2 }) return 64;
+        if (bookmarks ? prior is not { Length: 0 or 1 } : backups ? prior is not [{ Plan: "backup" }] : prior is not { Length: 0 or 2 }) return 64;
         using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
         var session = new AuthSession(new RelaxKonOsClient(client), null!, null!);
         await session.LoginAsync(ServerConnectionIdentityRules.Direct(address),
-            new(account, password, ClientPlatformKind.Windows, backups ? "backup-desktop" : tunnels ? "tunnels-desktop" : "proxy-desktop", "1.0.1"), false, false, ct);
+            new(account, password, ClientPlatformKind.Windows, bookmarks ? "browser-desktop" : backups ? "backup-desktop" : tunnels ? "tunnels-desktop" : "proxy-desktop", "1.0.1"), false, false, ct);
+        if (bookmarks) return await BookmarksAsync(session, language, prior, ct);
         if (backups) return await BackupAsync(client, session, language, prior[0].Id, ct);
         if (tunnels) return await TunnelsAsync(client, session, language, prior, ct);
 
@@ -88,6 +94,71 @@ internal static class RecordUninstallHandoffChecks
         await model.PrepareUninstallCommand.ExecuteAsync(null);
         model.InvalidateSession();
         return submitted ? 0 : 113;
+    }
+
+    private static async Task<int> BookmarksAsync(AuthSession session, ISystemLanguage language, Prior[] prior, CancellationToken ct)
+    {
+        using var http = new HttpClient(new AuthenticatedHttpHandler(session)
+            { InnerHandler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false } });
+        var memory = new UsageMemoryStore(Path.Combine(Path.GetTempPath(), $"browser-{Guid.NewGuid():N}.json"));
+        var connection = new ExternalServerConnection(memory.Capture(session));
+        IBrowserData sdk = new ExternalBrowserData(new BrowserClient(http, session), connection);
+        bool Current() => connection.IsCurrent && connection.IsController && !ct.IsCancellationRequested;
+        if (!Current() || (await sdk.ListBookmarksAsync(ct: ct)).Count != 0) return 140;
+        if (prior.Length == 1)
+        {
+            var result = await sdk.GetBookmarkRemovalReceiptAsync(prior[0].Plan, ct);
+            if (result.PlanId != prior[0].Plan || result.Removed != 2 || result.DataId != BookmarkRemovalReview.Target) return 141;
+        }
+
+        var model = new BrowserViewModel(sdk, language);
+        foreach (var name in new[] { "first", "second" })
+            model.Bookmarks.Add(await sdk.AddBookmarkAsync(name, $"https://{name}.example/", ct));
+        var expected = model.Bookmarks.Select(row => row.Id).ToHashSet();
+        if (expected.Count != 2 || !expected.SetEquals((await sdk.ListBookmarksAsync(ct: ct)).Select(row => row.Id))) return 142;
+        var confirmations = 0;
+        model.ConfirmClearAsync = (_, _, _) => Task.FromResult(Current() && ++confirmations > 1);
+        string? cancelled = null;
+        var submitted = false;
+        model.ShowUninstallAuthorizationAsync = async grant =>
+        {
+            if (!Current() || grant.Count != 2) return;
+            var window = new Window { Width = 610, Height = 472 };
+            var view = new BookmarkAuthorizationView(grant, () => window.Close());
+            window.Content = view;
+            window.Show();
+            try
+            {
+                window.UpdateLayout();
+                var field = view.FindControl<TextBox>("Code")!;
+                if (!field.IsReadOnly || field.IsVisible || !string.IsNullOrEmpty(field.Text)) return;
+                view.FindControl<CheckBox>("Reveal")!.IsChecked = true;
+                if (!field.IsVisible || field.Text != grant.AuthorizationId) return;
+                if (confirmations == 2)
+                {
+                    var value = field.Text;
+                    view.FindControl<Button>("Revoke")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    if (!window.IsVisible && string.IsNullOrEmpty(field.Text)) cancelled = value;
+                    return;
+                }
+                if (confirmations != 3 || cancelled == null || cancelled == field.Text || !Current()) return;
+                Console.WriteLine(JsonSerializer.Serialize(new
+                {
+                    Codes = field.Text, Rows = new[] { new Prior(Guid.Empty, grant.PlanId) }
+                }));
+                Console.Out.Flush();
+                submitted = await Task.Run(() => Console.ReadLine(), ct).WaitAsync(ct) == "completed";
+            }
+            finally { if (window.IsVisible) window.Close(); }
+        };
+        await model.AuthorizeBookmarkUninstallCommand.ExecuteAsync(null);
+        if (confirmations != 1 || cancelled != null) return 143;
+        await model.AuthorizeBookmarkUninstallCommand.ExecuteAsync(null);
+        if (cancelled == null) return 144;
+        try { await sdk.RevokeBookmarkUninstallAsync(cancelled, ct); return 145; }
+        catch (RelaxKonOsAuthException error) when (error.Status == 404) { }
+        await model.AuthorizeBookmarkUninstallCommand.ExecuteAsync(null);
+        return submitted ? 0 : 146;
     }
 
     internal static async Task<int> LinuxBackupAsync(string address, ISystemLanguage language, CancellationToken ct)

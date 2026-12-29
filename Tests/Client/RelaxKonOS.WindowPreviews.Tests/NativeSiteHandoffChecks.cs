@@ -42,7 +42,7 @@ internal static class NativeSiteHandoffChecks
             }
             if (uri.Scheme != "http" || uri.Host != "127.0.0.1" || uri.Port < 1024 || uri.PathAndQuery != "/"
                 || !Console.IsInputRedirected) return 64;
-            if (scenario is "--proxy-uninstall-handoff" or "--tunnel-uninstall-handoff" or "--backup-uninstall-handoff")
+            if (scenario is "--bookmark-uninstall-handoff" or "--proxy-uninstall-handoff" or "--tunnel-uninstall-handoff" or "--backup-uninstall-handoff")
                 return await RecordUninstallHandoffChecks.RunAsync(address, scenario, language, ct);
             if (scenario == "--linux-backup-uninstall-handoff")
             {

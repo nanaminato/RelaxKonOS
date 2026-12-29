@@ -521,7 +521,9 @@ Android 跨机验收分别使用 `--tunnel-definition-android <私有目录>` �
 
 要验证书签和代理记录组合删除，Linux 系统版改用 `--proxy-uninstall`，Windows 系统版改用 `-ExerciseProxyUninstallOnly`。两者通过 HTTP 创建停用档案，并在隔离库写入一条合成失联订阅。重装后检查三份回执，再执行清空。Windows 系统版同时检查书签、代理档案和订阅授权的响应头与固定路径 POST 撤销。分别核对格式、错误类别、查询参数和多余字段被拒绝，成功撤销后不能重复撤销或沿用原评审签发。单份定义备份的 `-ExerciseBackupUninstallOnly` 执行同组撤销检查。
 
-验证桌面授权与本机脚本交接时，使用空白的 Windows 系统版隔离虚拟机。在受信的构建目录执行 `dotnet publish Tests/Client/RelaxKonOS.WindowPreviews.Tests -c Release -r win-x64 --self-contained true -o <输出目录>`。将产物放在验收脚本旁的 `desktop` 子目录中。先核对脚本、客户端和 Server 包的 SHA-256，单独指定 `-ExerciseProxyDesktopOnly -Mode windowsSystem -Bundle <解压目录> -ConfirmMachineChanges`。该入口会创建临时普通账号，用 Avalonia 无界面窗口反向勾选新建的两个停用档案，按预期 ID 自动确认，通过重定向的子进程管道将控件中的授权码交给真实卸载引擎。重装后核对两个计划号，再以清空模式复验。请勿记录子进程的标准输入输出。
+验证桌面授权与本机脚本交接时，使用空白的 Windows 系统版隔离虚拟机。在受信的构建目录执行 `dotnet publish Tests/Client/RelaxKonOS.WindowPreviews.Tests -c Release -r win-x64 --self-contained true -o <输出目录>`。将产物放在验收脚本旁的 `desktop` 子目录中。先核对脚本、客户端和 Server 包的 SHA-256，单独指定 `-ExerciseProxyDesktopOnly -Mode windowsSystem -Bundle <解压目录> -ConfirmMachineChanges`。该入口会创建临时普通账号，用 Avalonia 无界面窗口反向勾选新建的两个停用档案，按预期 ID 自动确认，通过重定向的子进程管道将控件中的授权码交给真实卸载引擎。重装后核对安装身份、已消费授权的拒绝和两个计划号，再以清空模式复验。请勿记录子进程的标准输入输出。
+
+单独使用 `-ExerciseBookmarkDesktopOnly` 验收[桌面浏览器书签交接](../docs/applications/RelaxKonOS.Browser.md#清空书签与卸载)。桌面程序在同一临时普通账号创建两条书签，先取消确认，再从弹窗显示并撤销授权，核对重复撤销返回 404。重新签发后仅从只读控件向私有管道传递授权。保留卸载后核对原安装身份、重放拒绝、本账号清空回执和空列表，再用新书签及新计划执行清空卸载。
 
 单独指定 `-ExerciseTunnelDesktopOnly` 可用同一套 Windows 桌面验收工具验证隧道授权。每次创建两个空档案并写入随机测试令牌，检查列表只返回配置标记和修订 2。反向选择两个档案后，脚本核对卸载顺序和重装后的两份操作回执，再创建两条新记录验证清空。
 
