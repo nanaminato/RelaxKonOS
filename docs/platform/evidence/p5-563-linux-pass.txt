@@ -1,0 +1,26 @@
+PASS verified systemd runner
+PASS LinuxSystem coordinator refused category inversions and repeated record before inventory or stop
+PASS LinuxSystem isolated authority refused reads and queued changes
+PASS LinuxSystem isolated proxy-server.head.uninstall blocked purge before stop
+PASS LinuxSystem isolated proxy-server.head.new blocked purge before stop
+PASS LinuxSystem isolated proxy-server.head blocked purge before stop
+PASS LinuxSystem isolated proxy-server.protected.uninstall blocked purge before stop
+PASS LinuxSystem isolated proxy-server.protected.expiry blocked purge before stop
+PASS LinuxSystem draft refused certificate handoff and stale online deletion
+PASS LinuxSystem inbound online delete refused bare and rotated reviews then removed one draft
+PASS LinuxSystem enabled target, altered or unconfirmed review and revoked replay refused
+PASS LinuxSystem changed inbound generation or revoked credential blocked the entire pair
+PASS LinuxSystem inbound revocation and purge blocked before stop
+PASS system uninstall uplan-d8ab6eefb4e74fadbe7429f6f07db05a steps 7 keep False purge False
+PASS LinuxSystem selected certificate receipt and retained inbound dependency uplan-de20466311dd48e398321ecee9ebf535
+PASS LinuxSystem principal in use, absent consent, changed account and stale review refused, fresh deletion confined
+PASS LinuxSystem scoped inbound receipt and sibling after reinstall uplan-0ba8c871ca55459c922e444be0a3eb85
+PASS LinuxSystem receipt trigger and foreign key each blocked principal removal before stop
+PASS system uninstall uplan-d683e2cdfda34a0495145c89552cdb68 steps 6 keep False purge False
+PASS LinuxSystem principal removal receipt, credential receipt and owner survived second reinstall
+PASS LinuxSystem principal cancellation, purge refusal, stage six identity and replay
+PASS system uninstall uplan-27657817d19e41d5858ef57a8f0b4456 steps 5 keep False purge False
+PASS LinuxSystem inbound handoff, identity, replay and final retained uninstall
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+PASS upload removed
