@@ -1,0 +1,31 @@
+PASS candidate ZIP and user engine match fb981f954b1794266fcbf93d92b1a45fcb6e1202136e541287ad322b5e47b4bb a078816886e8b3592c95290dde2a1c71eb2e98fc86565928c0f8372f36c005f8
+test_aliases_and_nested_roots_rejected_before_lock (__main__.UserRootChecks.test_aliases_and_nested_roots_rejected_before_lock) ... ok
+test_all_stopped_databases_verified_before_any_recovery (__main__.UserRootChecks.test_all_stopped_databases_verified_before_any_recovery) ... ok
+test_changed_manifest_after_read (__main__.UserRootChecks.test_changed_manifest_after_read) ... ok
+test_clean_private_installation (__main__.UserRootChecks.test_clean_private_installation) ... ok
+test_coordinator_cannot_skip_program_removal (__main__.UserRootChecks.test_coordinator_cannot_skip_program_removal) ... ok
+test_data_approval_cannot_authorize_program_removal (__main__.UserRootChecks.test_data_approval_cannot_authorize_program_removal) ... ok
+test_inactive_record_and_aliased_manifest (__main__.UserRootChecks.test_inactive_record_and_aliased_manifest) ... ok
+test_interrupted_purge_needs_the_original_nonempty_wal (__main__.UserRootChecks.test_interrupted_purge_needs_the_original_nonempty_wal) ... ok
+test_mihomo_data_and_unverified_parent (__main__.UserRootChecks.test_mihomo_data_and_unverified_parent) ... ok
+test_post_stop_revision_change (__main__.UserRootChecks.test_post_stop_revision_change) ... ok
+test_preexisting_recovery_blocks_removal_before_stop (__main__.UserRootChecks.test_preexisting_recovery_blocks_removal_before_stop) ... ok
+test_recover_stopped_database_and_uncheckpointed_wal (__main__.UserRootChecks.test_recover_stopped_database_and_uncheckpointed_wal) ... ok
+test_recovery_rejects_malformed_stream_and_aliases (__main__.UserRootChecks.test_recovery_rejects_malformed_stream_and_aliases) ... ok
+test_retry_requires_the_same_private_receipt (__main__.UserRootChecks.test_retry_requires_the_same_private_receipt) ... ok
+test_strict_purge_diagnostics (__main__.UserRootChecks.test_strict_purge_diagnostics) ... ok
+Ran 15 tests in 8.412s
+OK
+Testing partial-database
+PASS LinuxUser server directory unlink denied after cache removal, recovery unconfirmed, database hash, marker, identity and keys intact uplan-bda8603f42a84b3c867d308ce2ce2289
+PASS LinuxUser missing and substituted JWT, instance and audit files refused, both records and database unchanged
+PASS LinuxUser missing database with absent or truncated recovery refused, existing changes to database and journals never overwritten
+PASS LinuxUser event database conflict refused before restoring main and audit databases
+PASS LinuxUser main, audit and event databases recovered, private snapshot removed, quick_check and distinct markers verified after reinstall
+PASS LinuxUser regular retention and reinstall retained the same database and identity files
+PASS LinuxUser same-identity reinstall and fresh confirmed purge uplan-61ac67747d734ad69974f13b1a83d713
+Testing partial-data
+PASS LinuxUser real cache unlink denied after data approval, program gone, recovery unconfirmed, database hash, identity and keys intact uplan-68a4d7e2447a4f7ca701b58f638dda3c
+PASS LinuxUser same-identity reinstall and fresh confirmed purge uplan-a90c200344064d739db17ed75de9882d
+status 0
+PASS LinuxUser temporary uploads removed

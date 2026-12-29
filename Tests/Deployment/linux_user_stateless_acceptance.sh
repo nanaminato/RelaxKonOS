@@ -244,6 +244,8 @@ import pathlib, sqlite3, sys
 path, identity, action = sys.argv[1:]
 mode = "rw" if action == "seed" else "ro"
 for name in ("relaxkonos.db", "security-audit.db", "event-alerts.db"):
+    if action == "stopped" and name != "relaxkonos.db":
+        continue  # Do not consume either hot log before the reinstall.
     target = pathlib.Path(path).with_name(name)
     assert target.is_file() and not target.is_symlink(), name
     with sqlite3.connect(target.as_uri()+"?mode="+mode, uri=True) as db:
@@ -253,10 +255,43 @@ for name in ("relaxkonos.db", "security-audit.db", "event-alerts.db"):
             db.execute("INSERT INTO acceptance_purge_marker VALUES (?)", (marker,))
         assert db.execute("PRAGMA quick_check").fetchall() == [("ok",)]
         assert db.execute("SELECT value FROM acceptance_purge_marker").fetchall() == [(marker,)]
+        if action == "check" and name == "event-alerts.db":
+            assert db.execute("SELECT v FROM acceptance_wal").fetchall() == [(17,)]
+        if action == "check" and name == "security-audit.db":
+            assert db.execute("SELECT count(*),min(v),max(v) FROM acceptance_rollback").fetchone() == (180,7,7)
     db.close()
 PY
         }
         database_probe seed
+        audit="$state/server/security-audit.db"
+        events="$state/server/event-alerts.db"
+        # Exit with a committed event in WAL and uncommitted audit pages on disk.
+        python3 -I - "$audit" "$events" <<'PY'
+import os, sqlite3, sys
+audit, events = [sqlite3.connect(path) for path in sys.argv[1:]]
+assert events.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
+events.execute("CREATE TABLE acceptance_wal(v INTEGER)")
+assert events.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
+events.execute("INSERT INTO acceptance_wal VALUES (17)")
+events.commit()
+assert audit.execute("PRAGMA journal_mode=DELETE").fetchone() == ("delete",)
+audit.execute("PRAGMA cache_size=5")
+audit.execute("CREATE TABLE acceptance_rollback(v INTEGER, payload BLOB)")
+audit.executemany("INSERT INTO acceptance_rollback VALUES (7,zeroblob(3000))", [()] * 180)
+audit.commit()
+audit.execute("BEGIN IMMEDIATE")
+audit.execute("UPDATE acceptance_rollback SET v=99")
+os._exit(0)
+PY
+        python3 -I - "$audit" "$events" <<'PY'
+import pathlib, sqlite3, sys
+audit, events = [sqlite3.connect(pathlib.Path(p).as_uri()+"?immutable=1", uri=True) for p in sys.argv[1:]]
+assert events.execute("SELECT count(*) FROM acceptance_wal").fetchone() == (0,)
+assert audit.execute("SELECT count(*) FROM acceptance_rollback WHERE v=99").fetchone()[0] > 0
+PY
+        [[ -s $events-wal && -s $audit-journal ]]
+        log_hash=$(sha256sum "$events-wal" "$audit-journal")
+        echo "PASS LinuxUser committed event only in WAL and uncommitted audit pages on disk before purge"
     else
         locked="$XDG_CACHE_HOME/relaxkonos/.locked"
         mkdir -m 700 "$locked"
@@ -270,7 +305,8 @@ PY
     [[ $status == 66 && ! -e $data/server && ! -e $data/bin ]]
     if [[ $4 == --partial-database ]]; then
         [[ ! -e $XDG_CACHE_HOME/relaxkonos ]]
-        database_probe check
+        database_probe stopped
+        [[ $(sha256sum "$events-wal" "$audit-journal") == "$log_hash" ]]
     else
         [[ $(cat "$locked/item") == pending ]]
     fi
@@ -338,9 +374,9 @@ PY
         done
         [[ $(sha256sum "$db") == "$db_hash" && $(sha256sum "$recovery") == "$recovery_hash" ]]
         echo "PASS LinuxUser missing database with absent or truncated recovery refused, existing changes to database and journals never overwritten"
-        audit="$state/server/security-audit.db"
-        events="$state/server/event-alerts.db"
-        rm -- "$db" "$audit" "$events"
+        [[ $(sha256sum "$events-wal" "$audit-journal") == "$log_hash" ]]
+        rm -- "$db" "$audit" "$events" "$audit-journal" "$events-wal"
+        rm -f -- "$events-shm"
         printf conflict > "$events"
         verify_refusal "$mismatch"
         [[ ! -e $db && ! -e $audit && $(cat "$events") == conflict && $(sha256sum "$recovery") == "$recovery_hash" ]]
@@ -357,6 +393,7 @@ PY
         for member in "$db" "$audit" "$events"; do
             [[ $(stat -c '%a:%h' "$member") == 600:1 ]]
         done
+        echo "PASS LinuxUser missing WAL and hot journal recovered, event commit present and 180 audit rows rolled back"
         echo "PASS LinuxUser main, audit and event databases recovered, private snapshot removed, quick_check and distinct markers verified after reinstall"
         "$engine" uninstall --retain-data > retained
         install_candidate

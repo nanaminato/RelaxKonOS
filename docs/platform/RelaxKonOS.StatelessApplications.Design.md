@@ -285,7 +285,7 @@ Linux 系统版在清空获准后将主库、已有的独立安全审计库及�
 
 Linux 个人版在旧版本目录与登记仍在时，可从同版本完整包执行 [repair](../../deployment/README.md#核对清空结果)。包内清单校验后按文件替换 Server、Guardian、用户启动器和清单校验脚本，拒绝重定向的目标，避免截断具有其他硬链接的原文件。修复按文件发布，整个目录没有事务保证。
 
-Linux 个人版获准清空后先按[第 450 轮](RelaxKonOS.StatelessApplications.Acceptance.md#database-reinstall-450)的方式在未安装登记中绑定停服主库、已有的审计库、事件库及各自非空 WAL、回滚日志的组合摘要。缓存清理后、删除 Server 数据目录前，在私有状态根同步写入[临时数据库副本](../../deployment/README.md#核对清空结果)。若目录移除中断，使用发行包重装时按原安装身份和密钥摘要复核整组文件。只补回已缺失的文件，不覆盖被改写的文件。通过整体摘要复核或原目录删除成功后移除副本。此机制不恢复其他目录和密钥。[第 470 轮](RelaxKonOS.StatelessApplications.Acceptance.md#sqlite-recovery-470)已在 Ubuntu 临时 HOME 复验主库缺失、暂存损坏、现存文件变化与新计划清空。
+Linux 个人版获准清空后先按[第 450 轮](RelaxKonOS.StatelessApplications.Acceptance.md#database-reinstall-450)的方式在未安装登记中绑定停服主库、已有的审计库、事件库及各自非空 WAL、回滚日志的组合摘要。缓存清理后、删除 Server 数据目录前，在私有状态根同步写入[临时数据库副本](../../deployment/README.md#核对清空结果)。若目录移除中断，使用发行包重装时按原安装身份和密钥摘要复核整组文件。只补回已缺失的文件，不覆盖被改写的文件。通过整体摘要复核或原目录删除成功后移除副本。此机制不恢复其他目录和密钥。[第 470 轮](RelaxKonOS.StatelessApplications.Acceptance.md#sqlite-recovery-470)已在 Ubuntu 临时 HOME 复验主库缺失、暂存损坏、现存文件变化与新计划清空。[第 476 轮](RelaxKonOS.StatelessApplications.Acceptance.md#linux-user-databases-476)补验同次清空中断后三库及非空 WAL、热回滚日志的恢复。
 
 Linux 个人版通过[启动器续跑](../../deployment/README.md#linux-个人版续跑)。只允许清空时第一项程序删除批准前的 `uninstall.user_purge_drift`，未安装 Guardian 时核对平台程序，移除 Guardian 时核对执行器。不带任何组件或业务数据授权。启动器持有生命周期锁，核对私有目录、文件归属与权限、单链接、计划号和修订，停服后核对回执摘要并消费。协调器复验所有步骤，无跳过项。[第 433 轮](RelaxKonOS.StatelessApplications.Acceptance.md#user-retry-433)覆盖启用和停用 Guardian。
 
