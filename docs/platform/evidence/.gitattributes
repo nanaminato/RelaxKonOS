@@ -543,3 +543,5 @@ p5-580-desktop-pass.txt -text whitespace=cr-at-eol
 p5-580-android-pass.txt -text whitespace=cr-at-eol
 p5-581-win-pass.txt -text whitespace=cr-at-eol
 p5-582-win-pass.txt -text whitespace=cr-at-eol
+p5-583-center-pass.txt -text whitespace=cr-at-eol
+p5-583-ubuntu-pass.txt -text whitespace=cr-at-eol

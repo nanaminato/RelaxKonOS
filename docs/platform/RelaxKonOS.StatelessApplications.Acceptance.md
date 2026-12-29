@@ -2,7 +2,7 @@
 
 本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
 
-## 第 308 至 505 轮按安装模式复核
+## 第 308 至 506 轮按安装模式复核
 
 | 模式 | 应用和已验证行为 | 本轮未覆盖 |
 | --- | --- | --- |
@@ -9996,3 +9996,21 @@ Linux 和 Windows Server ZIP 的 SHA-256 分别为 `9e972fd0cae0dcd0be9dce82839e
 | p5-582-pre.log | `4463e62ec3b3f346f77f36e29f91d2d78b6fb8af004943f128666b28a47b9879` |
 | p5-582-win1.log | `40d22161197c1206339c40a8b047793dbd4069eedef9bd533ace722c79818acd` |
 | p5-582-clean.log | `f0d4117b55057f026f3fff100ebb7d7229169b95d3d15f5d48a41ab048c47e7c` |
+
+<a id="proxy-preview-506"></a>
+
+### 第 506 轮 卸载预览识别孤立的代理文件
+
+[桌面端卸载预览](../../Client/RelaxKonOS.Client/Services/ServerCenter/UninstallPreview/)及测试见 `4fae61efe`。Windows 临时目录分别运行本机读取器与 SSH 通道使用的 PowerShell 脚本，保持测试文件独占打开。入站交接暂存、大小写不同的授权头、未完成的操作记录和配置备份均阻止清空，移除这些文件后可区分无残留的目录。独立的 Mihomo 运行状态判断不变。
+
+在 Ubuntu 普通账号下运行同一份嵌入式 Python 脚本的全部 34 项测试。真实 LinuxUser 临时目录中的代理文件无需读取内容，目录不可读时结果未知，悬空链接按名称命中。LinuxSystem 外部授权头路径只用模拟目录验证。未修改宿主安装或实际执行清空。仓库副本保留两次运行的通过行。
+
+| 本地记录 | SHA-256 | 仓库副本 |
+| --- | --- | --- |
+| p5-583-center-pass.log | `8ea524266e9b98036905903941b4baff005300ad276bc1081466fbee93484f44` | [原始输出](evidence/p5-583-center-pass.txt) |
+| p5-583-ubuntu-pass.log | `264124f449efc3ef67b43717a5a0970af34a28d476ca405404a5e6af6dd6f81a` | [原始输出](evidence/p5-583-ubuntu-pass.txt) |
+
+| 其他本地记录 | SHA-256 |
+| --- | --- |
+| p5-583-center2.log | `ef4dddca14532cac9559479d778809827685865ca646bab05bd18a161f83dbe1` |
+| p5-583-ubuntu1.log | `aab1a60a2497f959f653c12e3aca365307317b946d866a9d904207e00f76d67d` |
