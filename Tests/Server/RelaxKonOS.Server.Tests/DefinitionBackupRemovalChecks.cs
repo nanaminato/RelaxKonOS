@@ -7,6 +7,8 @@ using Microsoft.Extensions.Hosting;
 using RelaxKonOS.Protocol.BackupRecovery;
 using RelaxKonOS.Server.BackupRecovery;
 using RelaxKonOS.Server.Endpoints;
+using RelaxKonOS.Server.HostMode;
+using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Startup;
 using RelaxKonOS.Server.Stateless;
 
@@ -14,8 +16,18 @@ internal static class DefinitionBackupRemovalChecks
 {
     private static readonly BusinessRemovalScope Scope = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
 
+    // The Windows personal host allows application deployments but cannot receive
+    // the system uninstaller's backup handoff.
+    private sealed class ModeFixture : IServerModeResolver
+    {
+        public ServerMode Mode { get; set; } = ServerMode.System;
+        public ServerCapabilitiesDto Describe() => throw new NotSupportedException();
+        public bool Supports(ServerHostFeature feature) => true;
+    }
+
     internal static void Configure(WebApplicationBuilder builder)
     {
+        builder.Services.AddSingleton<IServerModeResolver>(new ModeFixture());
         builder.Services.AddBackupRecoveryState();
         builder.Services.AddSingleton(new BackupRecoveryOptions
         {
@@ -67,6 +79,14 @@ internal static class DefinitionBackupRemovalChecks
             TestAssert.Assert(denied.StatusCode == HttpStatusCode.Forbidden, "Read permission allowed backup removal.");
         http.DefaultRequestHeaders.Remove("X-Test-Role");
         http.DefaultRequestHeaders.Add("X-Test-Role", "controller");
+        var mode = (ModeFixture)services.GetRequiredService<IServerModeResolver>();
+        mode.Mode = ServerMode.User;
+        using (var denied = await http.PostAsync(BackupRecoveryApiRoutes.Backup(id) + "/uninstall/review", null))
+            TestAssert.Assert(denied.StatusCode == HttpStatusCode.Forbidden, "A personal host issued system-only approval.");
+        using (var online = await http.PostAsync(reviewRoute, null))
+            TestAssert.Assert(online.IsSuccessStatusCode, "The uninstall mode gate disabled independent review.");
+        mode.Mode = ServerMode.System;
+        Console.WriteLine("PASS personal deployment host rejected system handoff while retaining the online review.");
         using var reviewed = await http.PostAsync(reviewRoute, null);
         TestAssert.Assert(reviewed.IsSuccessStatusCode && reviewed.Headers.CacheControl?.NoStore == true, "Review must be private.");
         var review = (await reviewed.Content.ReadFromJsonAsync<DefinitionBackupRemovalReview>())!;

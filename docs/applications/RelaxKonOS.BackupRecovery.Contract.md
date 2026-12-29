@@ -47,7 +47,7 @@
 
 ### 系统版卸载时移除一份定义备份
 
-默认目录下的已校验备份可在保留平台数据卸载时单独选择。沿用上述备份路径前缀，改用 `POST /uninstall/review` 和 `POST /uninstall/authorize`。请求结构与单份删除相同，凭据分用途，不能互换。返回 `planId`、`backupId`、`authorizationId` 和 `expiresAt`。停服前可由原会话调用 `DELETE /api/v1.0/backup-recovery/uninstall/authorizations/{authorizationId}` 撤销。授权摘要绑定安装主库、账号、设备、控制租约、计划和具体清单修订。正常停服重新核对后才能交接。
+只有系统版可评审、签发和撤销卸载授权。Windows 个人版的独立在线删除不受该限制。默认目录下的已校验备份可在保留平台数据卸载时单独选择。沿用上述备份路径前缀，改用 `POST /uninstall/review` 和 `POST /uninstall/authorize`。请求结构与单份删除相同，凭据分用途，不能互换。返回 `planId`、`backupId`、`authorizationId` 和 `expiresAt`。停服前可由原会话调用 `DELETE /api/v1.0/backup-recovery/uninstall/authorizations/{authorizationId}` 撤销。授权摘要绑定安装主库、账号、设备、控制租约、计划和具体清单修订。正常停服重新核对后才能交接。
 
 每笔授权绑定整个账本的文件身份，一份清单更新后其他评审随即失效。每次卸载限一份定义备份，使用[系统版参数](../../deployment/README.md#在隔离环境验收组件和业务数据卸载)。第 6 阶段先写入待清理范围与持久回执，在目标密文清理完成后消费主库授权。跨文件提交中断时，原修订不再有效。重装后按计划查回执，单独核实仍待清理的对象。不接受个人版、自定义目录、同时清空平台数据或续跑旧计划。
 
