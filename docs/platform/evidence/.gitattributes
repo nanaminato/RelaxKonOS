@@ -368,5 +368,5 @@ p5-483-uninstall-pass.txt -text whitespace=cr-at-eol
 p5-483-boundaries-pass.txt -text whitespace=cr-at-eol
 p5-484-desktop-pass.txt -text whitespace=cr-at-eol
 p5-484-android-report.txt -text whitespace=cr-at-eol
-p5-485-avd-checks.txt -text whitespace=cr-at-eol
+p5-485-avd-checks.txt -text whitespace=cr-at-eol,-blank-at-eof
 p5-485-android-report.txt -text whitespace=cr-at-eol
