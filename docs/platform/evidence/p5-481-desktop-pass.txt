@@ -1,0 +1,8 @@
+PASS Docker native inventory wide and compact layouts.
+PASS Docker Compose receipt lookup, invalid IDs, unresolved operation and late reply.
+PASS Docker Compose draft edits, selected input order, stale evidence, missing inputs and project isolation.
+PASS Docker native inventory partial, missing source, empty, denied, late and retired states.
+PASS build upload consent, target, RUN warning, cancellation and original receipt.
+PASS archive selection, upload consent, redacted review, revocation and receipt recovery
+PASS Docker resolution rejection, revocation and single original receipt lookup.
+PASS Desktop Compose source discard, edited target invalidation and independent confirmation.

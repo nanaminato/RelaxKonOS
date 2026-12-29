@@ -2,7 +2,7 @@
 
 本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
 
-## 第 308 至 452 轮按安装模式复核
+## 第 308 至 453 轮按安装模式复核
 
 | 模式 | 应用和已验证行为 | 本轮未覆盖 |
 | --- | --- | --- |
@@ -11,7 +11,7 @@
 | WindowsUser | [防火墙共享预检与模拟操作](#firewall-retention-390)、[共享预检与模拟操作](#tailscale-disable-386)、[Tailscale 回执变化的模拟删除](#tailscale-purge-384)、[卸载协调器程序与模拟删除](#purge-revision-382) | 仍需在非管理员桌面确认专属 Helper 的 UAC |
 | LinuxUser | [自定义 Compose 存储](#compose-storage-452)、[主库与写前日志变化](#database-reinstall-450)、[重装身份配对](#linux-identity-pair-449)、[主库目录删除受阻](#database-stop-445)、[备份清单丢失后的重装](#backup-orphans-440)、[程序删除中断](#partial-program-438)、[缓存删除失败与原身份重装](#partial-data-436)、[首项程序删除前续跑](#user-retry-433)、[Nginx 文件保留](#nginx-removal-431)、[隧道授权拒绝](#tunnel-uninstall-429)、[代理授权拒绝](#proxy-uninstall-425)、[书签卸载与重装](#bookmark-uninstall-423)、[隧道接口权限拒绝](#tunnel-profile-415)、[Tailscale 全部路由](#tailscale-routes-406)、[防火墙责任记录保留](#firewall-retention-390)、[Tailscale 禁用启动与恢复](#tailscale-disable-385)、[Tailscale 台账清空检查](#tailscale-purge-384)、[主库原地变更与清空中断重装](#purge-revision-382)、[异常待启动记录与恢复](#guardian-user-370)、[Guardian 独立运行、业务加密恢复与卸载，浏览器和注册表交接](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362) | 未验证整机断电或台账与锁文件一起回滚 |
 
-[桌面浏览器卸载授权专项](#bookmark-desktop-424)只计入客户端自动化。
+[桌面浏览器卸载授权专项](#bookmark-desktop-424)只计入客户端自动化。[Compose 单项目源文件删除](#compose-discard-453)使用 Ubuntu 实际引擎与临时 HTTP 宿主，不计入安装模式验收。
 
 ## 安装与卸载
 
@@ -8493,3 +8493,35 @@ P5。Core 的存储迁移和清空协调器 `bda73b7cf`，安装验收 `734045b8
 | p5-479-cli2.log | `b32bfbf3e6f25f6237bc059a65d7fffcfeca9b0a58b0ac99b51b0d88d773b378` |
 | p5-479-drift.log | `4d331fa9d97ece90df3b6feead481b8506214bb1077666cfea51d93ab3965386` |
 | p5-480-live.log | `66be7cd82c8b8b12c9a0edd78979672044b8ce14f86cd84ddea4d5e00caacb9b` |
+
+<a id="compose-discard-453"></a>
+
+### 第 453 轮 单个已下线 Compose 项目的源文件删除
+
+P5。文件身份检查与空目录删除 `177649af0`，双端评审、Core、模块及测试 `f5771cf30`。使用本地构建的 Server 测试程序集和同批 Docker 模块。下表的 481 是测试记录编号。未覆盖正式安装包、系统服务或真实账户登录。
+
+| 环境 | 操作与结果 |
+| --- | --- |
+| Ubuntu x64，Engine 29.8.2，Compose 5.6.0 | [实际执行器](../../Tests/Server/RelaxKonOS.Server.Tests/DockerComposeExecutionChecks.cs)通过 `--docker-draft-live` 在空目录创建随机项目前缀 `rkdraft` 加 32 位小写十六进制标识。使用已缓存的 `redis:8-alpine`。运行中与停止后的项目均拒绝删除源文件。下线保留源文件。额外容器绑定项目目录、保留项目卷、独立卷绑定目录均使删除或评审被拒绝。原有两个容器的 ID 与状态不变，卷清单前后相同。 |
+| Ubuntu 临时 HTTP 宿主 | [生产路由与操作协调器](../../Tests/Server/RelaxKonOS.Server.Tests/DockerChecks.LiveStacks.cs)使用测试控制身份及租约。缺少确认返回 400，目录多出文件返回 409。独立确认后收到 202，项目目录移除。从磁盘重读成功回执，原键重放返回同一操作。试验结束后清理临时目录。 |
+| Windows 开发机 | `--docker-compose-code-only` 核对引擎、内容、身份、额外文件漂移。第二份文件被占用时首份已删除，报告部分失败并拒绝再次签发评审。`--module-boundary-milestones-only`、`--backup-recovery-only` 和 `--p5-uninstall-only` 通过。 |
+| 客户端自动化 | 桌面 `--docker-inventory-only` 覆盖未选中在线项目时按名称确认与编辑目标失效。Android 3 个单测套件共 57 项通过，包含零引用约束和独立请求恢复。 |
+
+下表 pass 为通过行摘录，android-report 由 Gradle 的 JUnit XML 汇总。未测试客户端实机点击、Windows Docker Engine、跨引擎引用与平台离线第 6 阶段合并执行。
+
+| 本地记录 | SHA-256 | 仓库副本 |
+| --- | --- | --- |
+| p5-481-docker-live.log | `0a3461d102e98e004c02c6a3a77a790454d8913092ec7308ce68e857d2b3124a` | [原始输出](evidence/p5-481-docker-live.txt) |
+| p5-481-compose-pass.log | `eac07b180eb7c56273d75d1048021710ce35227b58cf5bce9e245a3343a28550` | [原始输出](evidence/p5-481-compose-pass.txt) |
+| p5-481-desktop-pass.log | `1e7ffdf7ee00226ae6d5f399336b7cfdbaf46b511f700c95b07676bfcd26637b` | [原始输出](evidence/p5-481-desktop-pass.txt) |
+| p5-481-android-report.log | `ed9e8f3b5d881040c1f35870bf652df18714fdf9d1981e133de980d65cb237af` | [原始输出](evidence/p5-481-android-report.txt) |
+| p5-481-boundaries-pass.log | `d350b616b512bd1df4fbe8ad5420344e0feaa41bdc03e74d408713ead7a6491d` | [原始输出](evidence/p5-481-boundaries-pass.txt) |
+| p5-481-backup-recovery.log | `6f569d96d5104b982b54ffe548431961d2477e7c2e49f86f6a67a719bbe41333` | [原始输出](evidence/p5-481-backup-recovery.txt) |
+
+| 其他本地记录 | SHA-256 |
+| --- | --- |
+| p5-481-docker.log | `139acfb77531ea5d3c99ae8075bfa9424091e4ebf12c38513ea4312e616c03f5` |
+| p5-481-docker-desktop.log | `559b5903147b88071f63fcf860ff6e6f8a3bb59005b0a61d4b13c4eb2e8ca3c6` |
+| p5-481-android.log | `8347e3a91e4d91d90424c4717953da810922fbe5c9cff56415ca7719a07d7a34` |
+| p5-481-boundaries.log | `effe66be6291595ab19ee64e25bd82663d11f71537819b4e592e47eff66ecdeb` |
+| p5-481-p5-uninstall.log | `27fd0fb1366948ff2ba44d553e8aee781918369b716a2437adcf627abfcc0399` |

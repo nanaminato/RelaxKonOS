@@ -1,0 +1,10 @@
+Managed fixture SHA256 72881c11059b551c7fc388ccc606917146ce6d1a00ef499f3963b818a81e0ebf
+code 0
+Server 29.8.2
+Docker Compose version v5.6.0
+PASS Docker discard refuses unrelated container bind, retained project volume and independent bind volume.
+PASS Docker HTTP discard explicit confirmation, extra-file refusal, durable receipt, replay and project directory removal.
+PASS real Docker discard refused for running and stopped projects, down retained the source and separate review removed only its files.
+PASS real Docker draft apply, stale membership, missing source read-only, stopped-state conflict and confirmed cleanup.
+PASS original 0 volume identities unchanged
+PASS original 2 container identities and states unchanged

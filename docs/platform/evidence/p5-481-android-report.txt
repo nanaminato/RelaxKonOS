@@ -1,0 +1,3 @@
+PASS app.relaxkonos.mobile.data.DockerComposeRecoveryTest tests=11 skipped=0 failures=0 errors=0
+PASS app.relaxkonos.mobile.data.DockerResourceRepositoryTest tests=23 skipped=0 failures=0 errors=0
+PASS app.relaxkonos.mobile.ui.manage.docker.DockerViewModelTest tests=23 skipped=0 failures=0 errors=0
