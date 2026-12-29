@@ -213,13 +213,21 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             }
             if (grant.Certificate is { } certificate)
             {
-                using var tx = db.Database.BeginTransaction();
-                if (!Safe() || !certificate.Check(db, directory, commit: grant.Scope, approved: StillApproved,
-                    starting: () => CertificateRemovalUncertain = true) || !BusinessUninstall.Consume(db, id)) return false;
-                tx.Commit();
-                CertificateRemovalUncertain = false;
-                next++;
-                return true;
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(TimeSpan.FromSeconds(8));
+                var publication = new ProxyPublicationGate(_paths);
+                publication.WaitAsync(timeout.Token).GetAwaiter().GetResult();
+                try
+                {
+                    using var tx = db.Database.BeginTransaction();
+                    if (!Safe() || !certificate.Check(db, directory, _paths, commit: grant.Scope, approved: StillApproved,
+                        starting: () => CertificateRemovalUncertain = true) || !BusinessUninstall.Consume(db, id)) return false;
+                    tx.Commit();
+                    CertificateRemovalUncertain = false;
+                    next++;
+                    return true;
+                }
+                finally { publication.Release(); }
             }
             if (grant.Compose is { } compose)
             {

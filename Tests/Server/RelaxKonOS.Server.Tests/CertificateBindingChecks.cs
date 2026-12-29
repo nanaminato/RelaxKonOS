@@ -13,6 +13,8 @@ using System.Reflection;
 using desktopclient::RelaxKonOS.Client.Apps.Certificates;
 using desktopclient::RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Protocol.Identity;
+using RelaxKonOS.Protocol.ProxyServer;
+using RelaxKonOS.Server.ProxyServer;
 using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.HostMode;
 using RelaxKonOS.Server.Privileged;
@@ -128,8 +130,11 @@ internal static class CertificateBindingChecks
         var ledger = new CertificateOperationStore(environment, new HostOperationJournal(environment, configuration), certificates,
             new CertificateRenewalAttemptRepository(environment, configuration, options), NullLogger<CertificateOperationStore>.Instance, ledgerLeases);
         await ledger.StartAsync(CancellationToken.None);
+        var inboundStore = new ProxyServerStore(new TestProxyPaths(Path.Combine(root, "proxy")),
+            new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider(), Guid.NewGuid());
+        var inboundGuard = new CertificateInboundGuard(RelaxKonOS.Protocol.Common.ServerMode.System, inboundStore);
         var manager = new CertificateManager(certificates, null!, null!, ledger, registry,
-            new CertificateDeploymentRepository(environment, configuration), server, new BindingPrivileges(), new TestApplicationLifetime(), NullLogger<CertificateManager>.Instance);
+            new CertificateDeploymentRepository(environment, configuration), server, new BindingPrivileges(), new TestApplicationLifetime(), NullLogger<CertificateManager>.Instance, inboundGuard);
         var privateKey = Path.Combine(options.StorageRoot, id.ToString("D"), "versions", metadata.Version, "private.key");
         using (var current = await certificates.LoadRenewalMaterialAsync(metadata, default))
             TestAssert.Assert(current?.HasPrivateKey == true, "The original matching private key must be renewable.");
@@ -153,7 +158,7 @@ internal static class CertificateBindingChecks
         finally { File.Move(privateKey + ".held", privateKey, overwrite: true); }
         Console.WriteLine("PASS certificate missing and malformed key, mismatched index, manual and automatic renewal denied.");
         var unprivilegedManager = new CertificateManager(certificates, null!, null!, ledger, registry,
-            new CertificateDeploymentRepository(environment, configuration), server, new UnprivilegedBindingPrivileges(), new TestApplicationLifetime(), NullLogger<CertificateManager>.Instance);
+            new CertificateDeploymentRepository(environment, configuration), server, new UnprivilegedBindingPrivileges(), new TestApplicationLifetime(), NullLogger<CertificateManager>.Instance, inboundGuard);
         var created = await unprivilegedManager.CreateSelfSignedAsync("unprivileged-self-signed",
             new CreateSelfSignedCertificateRequest(["192.168.1.5"]), "alice", CancellationToken.None);
         TestAssert.Assert(created.OperationId != Guid.Empty, "Self-signed creation still requires an administrator Server process.");
@@ -216,6 +221,30 @@ internal static class CertificateBindingChecks
             "Renewal history exceeded its bound or included another certificate's executions.");
         await CertificateRemovalChecks.VerifyPersistentAsync(Path.Combine(root, "removal"));
         await CertificateRemovalChecks.VerifyRefusalAsync(manager, ledger, registry, metadata, options.StorageRoot);
+        var beforeInbound = (await manager.GetAsync(id, default))!.DeletionReview!;
+        var draft = new ProxyServerInbound(Guid.NewGuid(), "draft", ProxyServerProtocol.Trojan,
+            "127.0.0.1", 24443, "one.example.test", 24443, "one.example.test", id, Enabled: false);
+        var linked = new ProxyServerConfiguration(1, [draft]);
+        var published = new ProxyServerMaterial(linked, [], []);
+        foreach (var state in new[]
+        {
+            ProxyServerState.Empty with { Configuration = linked },
+            ProxyServerState.Empty with { Published = published },
+            ProxyServerState.Empty with { PreviousPublished = published },
+            ProxyServerState.Empty with { PendingPublication = published }
+        })
+        {
+            await inboundStore.WriteAsync(state, default);
+            TestAssert.Assert((await manager.GetAsync(id, default)) is { DeletionReview: null },
+                "A certificate referenced by a draft, publication, rollback or pending publication was removable.");
+        }
+        var refused = await manager.DeleteAsync(id, "inbound-reference", new(true, beforeInbound.Revision), "alice", default);
+        TestAssert.Assert((await TestOperations.WaitForCertificateOperationAsync(ledger, refused.OperationId)).ProblemCode ==
+            "certificate.material_unavailable" && registry.Snapshot(id).Registered && File.Exists(privateKey),
+            "A stale review removed a newly referenced certificate or its live binding.");
+        await inboundStore.WriteAsync(ProxyServerState.Empty with
+            { Configuration = new(2, [draft with { CertificateId = Guid.NewGuid() }]) }, default);
+        Console.WriteLine("PASS certificate removal retained draft, live, rollback and pending inbound dependencies.");
         var deleted = await manager.DeleteAsync(id, "delete", new DeleteCertificateRequest(true, (await manager.GetAsync(id, default))!.DeletionReview!.Revision), "alice", CancellationToken.None);
         await TestOperations.WaitForCertificateOperationAsync(ledger, deleted.OperationId);
         facts = await manager.GetKestrelDeploymentAsync(id, CancellationToken.None);

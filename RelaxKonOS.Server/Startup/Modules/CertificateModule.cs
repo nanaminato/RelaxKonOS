@@ -36,6 +36,8 @@ internal class CertificateModule : IServerModule, IServerModuleDeactivationGuard
         builder.Services.AddSingleton<CertificateOperationStore>();
         builder.Services.AddHostedService(services => services.GetRequiredService<CertificateOperationStore>());
         builder.Services.AddSingleton<CertificateRenewalRunRepository>();
+        builder.Services.AddSingleton(services => new CertificateInboundGuard(
+            services.GetService<HostMode.IServerModeResolver>()?.Mode, services.GetService<ProxyServer.ProxyServerStore>()));
         builder.Services.AddSingleton<ICertificateManager, CertificateManager>();
         builder.Services.AddScoped<CertificateRenewalScan>();
         builder.Services.AddHostedService<CertificateRenewalWorker>();

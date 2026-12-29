@@ -370,7 +370,7 @@ internal static class AcmeLiveChecks
     private static CertificateManager CreateManager(FileCertificateStore certificates, AnvilAcmeService service,
         CertificateOperationStore store, IHostEnvironment environment, IConfiguration configuration) =>
         new(certificates, service, service, store, new KestrelCertificateRegistry(), new CertificateDeploymentRepository(environment, configuration),
-            null!, null!, new TestApplicationLifetime(), NullLogger<CertificateManager>.Instance);
+            null!, null!, new TestApplicationLifetime(), NullLogger<CertificateManager>.Instance, new CertificateInboundGuard(null, null));
 
     private sealed class ScanScopeProbe(TestResidentBackgroundLeases leases, CertificateRenewalRunRepository runs) : IAsyncDisposable
     {

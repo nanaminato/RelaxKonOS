@@ -47,6 +47,17 @@ internal sealed record InboundCredentialTransition(Guid CredentialId, string Rev
             var entries = reader.ReadPinned(operations, ProxyOperationStore.MaximumLedgerBytes);
             if (!ProxyOperationStore.SettledForPurge(entries.Bytes)) throw new InvalidDataException("Proxy operations still active.");
         }
+        return Generation(paths);
+    }
+
+    // The platform uninstaller has no key ring. Bind the encrypted generation
+    // examined by Core, including the absence of any previous publication.
+    internal static string Generation(IProxyPlatformPaths paths)
+    {
+        if (!ProxyServerStore.HasPublicationFiles(paths)) return Hash("no-inbound"u8.ToArray());
+        var ledger = Ledger(paths);
+        var head = Head(paths);
+        var reader = Reader(paths);
         string Bind(string path, int maximum)
         {
             var stamp = reader.Identify(path);

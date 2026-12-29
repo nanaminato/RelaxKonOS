@@ -61,7 +61,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
                 return paths != null && string.Equals(ProxyUninstallEvidence.StateDirectory(DirectoryOf(db)), paths.GetStateDirectory(),
                     OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) &&
                     Inbound.Matches(paths, sealedOnly) && InboundCredentialReceipts.Unused(db, PlanId);
-            if (Certificate != null) return Certificate.Check(db, DirectoryOf(db), bindCertificate);
+            if (Certificate != null) return paths != null && Certificate.Check(db, DirectoryOf(db), paths, bindCertificate);
             if (Compose != null) return Compose.Matches(db, DirectoryOf(db), bindCompose);
             if (Backup != null) return BackupRecoveryManifestStore.CheckUninstall(db, DirectoryOf(db), Backup, bindPath: bindBackup);
             if (Tunnel != null)
@@ -135,7 +135,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
     // Keep only claims needed to recheck control. No bearer tokens, URLs or titles.
     private sealed record StopProbe(Guid Profile, TunnelRuntimeMode Mode,
         Func<Guid, TunnelRuntimeMode, CancellationToken, Task<IDisposable?>> Acquire);
-    private sealed record Pending(ClaimsPrincipal Principal, string Id, StopProbe? Probe, Func<bool>? ValidateCertificate, InboundCredentialTransition.Pending? Inbound);
+    private sealed record Pending(ClaimsPrincipal Principal, string Id, StopProbe? Probe, Func<bool>? ValidateCertificate, IProxyPlatformPaths? CertificatePaths, InboundCredentialTransition.Pending? Inbound);
     private readonly Dictionary<string, Pending> pending = [];
     private readonly Lock gate = new();
     private bool stopping;
@@ -258,11 +258,11 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
     }
 
     internal CertificateUninstallAuthorization? AuthorizeCertificate(ClaimsPrincipal user, CertificateUninstallSelection selected,
-        Func<bool> validate, CancellationToken ct)
+        IProxyPlatformPaths paths, Func<bool> validate, CancellationToken ct)
     {
         if (BusinessRemovalScope.From(user) is not { } scope || !selected.Valid || !validate()) return null;
         var result = Issue(scope, user, selected.PlanId, selected.ExpiresAt, null, null, null, ct,
-            certificate: selected, validateCertificate: validate);
+            certificate: selected, validateCertificate: validate, certificatePaths: paths);
         return result == null ? null : new(selected.PlanId, selected.CertificateId, result.Value.Id, result.Value.Expiry);
     }
 
@@ -296,7 +296,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
         string plan, DateTimeOffset deadline, BrowserInventory? expected, ProxyRemovalSelection? proxy,
         string? state, CancellationToken ct, FrpcAccessStore.DraftRemoval? tunnel = null, StopProbe? probe = null,
         BackupUninstallSelection? backup = null, ComposeUninstallSelection? compose = null, string? browserDataId = null,
-        CertificateUninstallSelection? certificate = null, Func<bool>? validateCertificate = null,
+        CertificateUninstallSelection? certificate = null, Func<bool>? validateCertificate = null, IProxyPlatformPaths? certificatePaths = null,
         InboundCredentialTransition.Pending? inbound = null)
     {
         if (BusinessRemovalScope.From(user) != scope || !long.TryParse(user.FindFirstValue("security_version"), out var version) ||
@@ -317,7 +317,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
                 OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) return null;
             var grant = new Grant(plan, scope, browserDataId, expected, proxy, proxy == null ? null : ProxyUninstallEvidence.Capture(directory),
                 tunnel, backup, compose, certificate, inbound?.Selection, version, user.FindFirstValue("amr")!, granted, expiry, Stamp(db));
-            if (!grant.Current(db) || !grant.Matches(db, paths: inbound?.Paths)) return null;
+            if (!grant.Current(db) || !grant.Matches(db, paths: inbound?.Paths ?? certificatePaths)) return null;
             if (!Exists(db)) db.Database.ExecuteSqlRaw(Schema);
             if (!Exists(db)) return null;
             var document = JsonSerializer.Serialize(grant);
@@ -336,7 +336,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
                 """) != 1 || !validity.HasWorkspaceAccess(principal, true) || expiry <= DateTimeOffset.UtcNow) return null;
             ct.ThrowIfCancellationRequested();
             tx.Commit();
-            pending[grant.Key] = new(principal, id, probe, validateCertificate, inbound);
+            pending[grant.Key] = new(principal, id, probe, validateCertificate, certificatePaths, inbound);
             return (id, expiry);
         }
     }
@@ -391,7 +391,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
             }
             using var db = factory.CreateDbContext();
             using var tx = db.Database.BeginTransaction();
-            foreach (var (principal, id, probe, validateCertificate, inbound) in entries)
+            foreach (var (principal, id, probe, validateCertificate, certificatePaths, inbound) in entries)
             {
                 ct.ThrowIfCancellationRequested();
                 try
@@ -402,7 +402,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
                         !leases.TryGetValue(probe.Profile, out var held) || held.Mode != tunnel.Mode)) continue;
                     if (grant.Certificate != null && validateCertificate?.Invoke() != true) continue;
                     if (grant.Inbound != null && (inbound?.Selection != grant.Inbound || !await inbound.SealAsync(ct))) continue;
-                    if (!grant.Matches(db, paths: inbound?.Paths, sealedOnly: true)) continue;
+                    if (!grant.Matches(db, paths: inbound?.Paths ?? certificatePaths, sealedOnly: true)) continue;
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
                 {

@@ -7,6 +7,8 @@ using RelaxKonOS.Protocol.Certificates;
 using RelaxKonOS.Server.ApplicationDeployments;
 using RelaxKonOS.Server.Files;
 using RelaxKonOS.Server.Stateless;
+using RelaxKonOS.Server.Proxy;
+using RelaxKonOS.Server.ProxyServer;
 using RelaxKonOS.Server.Storage.Sqlite;
 
 namespace RelaxKonOS.Server.Certificate;
@@ -14,7 +16,7 @@ namespace RelaxKonOS.Server.Certificate;
 // Never accept a material path from an approval. Rediscover exactly one in-platform
 // root and reopen the reviewed files under the installer-selected storage boundary.
 internal sealed record CertificateUninstallSelection(string PlanId, Guid CertificateId, string Revision,
-    string RootDigest, string SelectorDigest, DateTimeOffset ExpiresAt)
+    string RootDigest, string SelectorDigest, string InboundGeneration, DateTimeOffset ExpiresAt)
 {
     internal const string Kind = "certificates.leaves";
     private const string Schema = """
@@ -28,7 +30,7 @@ internal sealed record CertificateUninstallSelection(string PlanId, Guid Certifi
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.TrimEndingDirectorySeparator(root))));
 
     private static bool Hash(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigitUpper);
-    internal bool Valid => CertificateId != Guid.Empty && Hash(Revision) && Hash(RootDigest) && Hash(SelectorDigest);
+    internal bool Valid => CertificateId != Guid.Empty && Hash(Revision) && Hash(RootDigest) && Hash(SelectorDigest) && Hash(InboundGeneration);
 
     private string Resolve(RelaxKonOsDbContext db, string server)
     {
@@ -85,12 +87,15 @@ internal sealed record CertificateUninstallSelection(string PlanId, Guid Certifi
             """).Any();
     }
 
-    internal bool Check(RelaxKonOsDbContext db, string server, Action<string>? bind = null,
+    internal bool Check(RelaxKonOsDbContext db, string server, IProxyPlatformPaths paths, Action<string>? bind = null,
         BusinessRemovalScope? commit = null, Func<bool>? approved = null, Action? starting = null)
     {
         try
         {
-            if (!Valid || DateTimeOffset.UtcNow >= ExpiresAt || !Settled(db, server)) return false;
+            if (!Valid || DateTimeOffset.UtcNow >= ExpiresAt || !Settled(db, server) ||
+                !string.Equals(ProxyUninstallEvidence.StateDirectory(server), paths.GetStateDirectory(),
+                    OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) ||
+                InboundCredentialTransition.Generation(paths) != InboundGeneration) return false;
             var receipts = ReceiptsExist(db);
             if (receipts && db.Database.SqlQuery<int>($"""
                 SELECT 1 AS Value FROM main.certificate_removal_receipts WHERE plan_id={PlanId}
@@ -125,13 +130,14 @@ internal sealed record CertificateUninstallSelection(string PlanId, Guid Certifi
                 ({PlanId}, {CertificateId}, {owner.UserId}, {owner.WorkspaceId}, {files.VersionCount})
                 """) != 1) return false;
             CertificateMetadataRepository.RemoveRecords(command, CertificateId);
-            if (approved?.Invoke() != true || DateTimeOffset.UtcNow >= ExpiresAt) return false;
+            if (approved?.Invoke() != true || DateTimeOffset.UtcNow >= ExpiresAt ||
+                InboundCredentialTransition.Generation(paths) != InboundGeneration) return false;
             starting!();
             files.Remove();
             return true;
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
-            or CryptographicException or ArgumentException or NotSupportedException or InvalidOperationException
+            or RelaxKonOS.ManagedRuntimes.RuntimePolicyException or CryptographicException or ArgumentException or NotSupportedException or InvalidOperationException
             or FormatException or InvalidCastException or SqliteException or System.Text.Json.JsonException)
         {
             return false;

@@ -30,7 +30,7 @@ internal interface ICertificateManager
 
 internal sealed class CertificateManager(ICertificateStore certificates, IAcmeService acme, IAcmeRenewalInfoProvider renewalInfo, CertificateOperationStore operations,
     KestrelCertificateRegistry kestrel, CertificateDeploymentRepository deployments, IServer server, IHostPrivilegeService privileges, IHostApplicationLifetime lifetime,
-    ILogger<CertificateManager> logger) : ICertificateManager
+    ILogger<CertificateManager> logger, CertificateInboundGuard inbound) : ICertificateManager
 {
     public async Task<IReadOnlyList<CertificateDto>> ListAsync(CancellationToken cancellationToken)
     {
@@ -43,6 +43,8 @@ internal sealed class CertificateManager(ICertificateStore certificates, IAcmeSe
     {
         if (await certificates.GetAsync(certificateId, cancellationToken) is not { } item || item.Id != certificateId) return null;
         var detail = await ToDtoAsync(item, cancellationToken);
+        using var lease = await inbound.AcquireAsync(certificateId, reviewOnly: true, cancellationToken);
+        if (lease == null) return detail;
         return detail with
         {
             DeletionReview = await certificates.ReviewDeletionAsync(item, kestrel.Snapshot(certificateId), cancellationToken)
@@ -241,6 +243,8 @@ internal sealed class CertificateManager(ICertificateStore certificates, IAcmeSe
         return await operations.StartAsync(idempotencyKey, certificateId, "delete", actor, async ct =>
         {
             // Rejected or stale removal must not detach a working HTTPS binding.
+            using var lease = await inbound.AcquireAsync(certificateId, reviewOnly: false, ct);
+            if (lease == null) throw new CertificateOperationException("certificate.material_unavailable");
             await certificates.DeleteAsync(expected, revision, () => kestrel.Snapshot(certificateId), ct);
             kestrel.Deactivate(certificateId);
             return "";

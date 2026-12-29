@@ -53,7 +53,7 @@ public static partial class CertificateEndpoints
         });
 
         group.MapPost(CertificateApiRoutes.UninstallAuthorizePattern,
-            (Guid id, CertificateUninstallRequest request, HttpContext http, IHostElevationSessionStore elevations,
+            async (Guid id, CertificateUninstallRequest request, HttpContext http, IHostElevationSessionStore elevations,
                 CancellationToken ct) =>
         {
             if (!CanHandoff(http, out var scope)) return Results.Forbid();
@@ -70,8 +70,11 @@ public static partial class CertificateEndpoints
                     extensions: new Dictionary<string, object?> { ["problemCode"] = "elevation-required" });
             if (http.RequestServices.GetService<ICertificateStore>() is not FileCertificateStore store) return Results.Conflict();
             var registry = http.RequestServices.GetRequiredService<KestrelCertificateRegistry>();
+            using var lease = await http.RequestServices.GetRequiredService<CertificateInboundGuard>()
+                .AcquireAsync(id, reviewOnly: false, ct);
+            if (lease is not { Paths: { } paths, Generation: { } generation }) return Results.Conflict();
             var selection = new CertificateUninstallSelection(review.PlanId, id, material.Revision,
-                CertificateUninstallSelection.Digest(store.MaterialDirectory), FileCertificateStore.SelectorRevision(registry.Snapshot(id)),
+                CertificateUninstallSelection.Digest(store.MaterialDirectory), FileCertificateStore.SelectorRevision(registry.Snapshot(id)), generation,
                 DateTimeOffset.FromUnixTimeSeconds(review.ExpiresUnixSeconds));
 
             // The request scope is gone when Kestrel drains. Only retain the claims
@@ -86,7 +89,7 @@ public static partial class CertificateEndpoints
                         .IsGranted(principal, HostElevationCapability.CertificateDelete, target);
             }
             var grant = http.RequestServices.GetRequiredService<BusinessUninstall>()
-                .AuthorizeCertificate(principal, selection, Current, ct);
+                .AuthorizeCertificate(principal, selection, paths, Current, ct);
             return grant == null ? Results.Conflict() : Results.Ok(grant);
         }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4096));
 

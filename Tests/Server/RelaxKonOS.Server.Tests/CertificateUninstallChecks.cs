@@ -8,6 +8,8 @@ using RelaxKonOS.Protocol.Workspace;
 using RelaxKonOS.Server.Domain;
 using RelaxKonOS.Server.Identity;
 using RelaxKonOS.Server.Stateless;
+using RelaxKonOS.Server.Proxy;
+using RelaxKonOS.Server.ProxyServer;
 using RelaxKonOS.Server.Storage;
 using RelaxKonOS.Server.Storage.Sqlite;
 using static TestAssert;
@@ -52,6 +54,7 @@ internal static class CertificateUninstallChecks
             var env = new TestHostEnvironment(directory);
             var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
                 { ["Storage:Provider"] = "sqlite", ["Storage:DatabasePath"] = file }).Build();
+            var paths = new TestProxyPaths(Path.GetDirectoryName(ProxyUninstallEvidence.StateDirectory(directory))!);
             var metadata = new CertificateMetadataRepository(env, config);
             var deployments = new CertificateDeploymentRepository(env, config);
             foreach (var custom in new[] { false, true })
@@ -70,7 +73,7 @@ internal static class CertificateUninstallChecks
                 var snapshot = registry.Snapshot(id);
                 var review = (await store.ReviewDeletionAsync(leaf, snapshot, default))!;
                 CertificateUninstallSelection Select() => new($"uplan-{Guid.NewGuid():N}", id, review.Revision,
-                    CertificateUninstallSelection.Digest(storage), FileCertificateStore.SelectorRevision(snapshot), now.AddMinutes(3));
+                    CertificateUninstallSelection.Digest(storage), FileCertificateStore.SelectorRevision(snapshot), InboundCredentialTransition.Generation(paths), now.AddMinutes(3));
                 BusinessUninstall Service()
                 {
                     var service = new BusinessUninstall(factory, validity, NullLogger<BusinessUninstall>.Instance);
@@ -80,7 +83,7 @@ internal static class CertificateUninstallChecks
                 var issuer = Service();
                 var live = true;
                 CertificateUninstallAuthorization? Issue(CertificateUninstallSelection selection) =>
-                    issuer.AuthorizeCertificate(user, selection, () => live, default);
+                    issuer.AuthorizeCertificate(user, selection, paths, () => live, default);
                 if (custom)
                 {
                     True(Issue(Select()) == null, "Unregistered certificate directory was authorized.");
@@ -90,7 +93,7 @@ internal static class CertificateUninstallChecks
                 var invalid = Issue(Select())!;
                 live = false;
                 await issuer.StoppedAsync(default);
-                True(new OfflineBusinessRemoval(directory, invalid.AuthorizationId, false).Inspect(true) == null,
+                True(new OfflineBusinessRemoval(directory, invalid.AuthorizationId, false, paths).Inspect(true) == null,
                     "Expired host authority was sealed.");
                 issuer = Service();
                 live = true;
@@ -99,14 +102,21 @@ internal static class CertificateUninstallChecks
                     "Could not revoke a pending certificate approval exactly once.");
                 var grant = Issue(Select())!;
                 var key = grant.AuthorizationId;
-                var removal = new OfflineBusinessRemoval(directory, key, false);
+                var removal = new OfflineBusinessRemoval(directory, key, false, paths);
                 True(CertificateApiRoutes.IsUninstallAuthorization(key) && !OfflineBusinessRemoval.ValidSelection(key, false) &&
                     !OfflineBusinessRemoval.ValidSelection(key + "," + revoked.AuthorizationId, true) &&
-                    new OfflineBusinessRemoval(directory, key, true).Inspect(false) == null &&
+                    new OfflineBusinessRemoval(directory, key, true, paths).Inspect(false) == null &&
                     removal.Inspect(false)?.Single().RecordId == id && removal.Inspect(true) == null, "Missing selection boundary.");
                 await issuer.StoppedAsync(default);
                 var target = removal.Inspect(true)!.Single();
                 True(removal.ResourcePath(target) == folder && target.Resource == $"certificates.leaves.{id:N}", "Wrong target.");
+                var orphan = InboundCredentialTransition.Ledger(paths) + ".uninstall";
+                Directory.CreateDirectory(Path.GetDirectoryName(orphan)!);
+                File.WriteAllText(orphan, "retained");
+                True(removal.Inspect(true) == null && !removal.Apply(target.Resource, null, default) &&
+                    Directory.Exists(folder) && File.ReadAllText(orphan) == "retained",
+                    "Late inbound evidence did not invalidate the sealed certificate approval.");
+                File.Delete(orphan);
                 var marker = Path.Combine(folder, "unmanaged");
                 File.WriteAllText(marker, "keep");
                 True(!removal.Apply(target.Resource, null, default) && File.ReadAllText(marker) == "keep", "Swept unrelated material.");
@@ -123,7 +133,7 @@ internal static class CertificateUninstallChecks
                     !(await deployments.ListKestrelAsync(default)).Any(x => x.CertificateId == id) &&
                     File.Exists(Path.Combine(storage, sibling.ToString("D"), "nginx-private.key")) &&
                     await metadata.GetAsync(sibling, default) != null &&
-                    new OfflineBusinessRemoval(directory, key, false).Inspect(true) == null, "Selective removal or consumption failed.");
+                    new OfflineBusinessRemoval(directory, key, false, paths).Inspect(true) == null, "Selective removal or consumption failed.");
                 True(CertificateUninstallSelection.FindReceipt(db, scope, grant.PlanId) == new CertificateUninstallReceipt(grant.PlanId, id, 1)
                     && CertificateUninstallSelection.FindReceipt(db, scope with { UserId = Guid.NewGuid() }, grant.PlanId) == null,
                     "Receipt scope mismatch.");
