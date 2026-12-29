@@ -1,0 +1,15 @@
+PASS Windows 557 fresh VM staging and verified fixture, script and Server hashes
+PASS WindowsSystem inbound online delete, bare request and rotated revision refusal
+PASS WindowsSystem enabled draft, unconfirmed request, revocation, reuse and purge blocked before stop
+PASS WindowsSystem pinned TLS leaf and private Android loopback
+PASS Android LOGIN
+PASS Android INVENTORY
+PASS Android REVOKED
+PASS WindowsSystem Android inbound manager revoked and superseded codes blocked before stop
+PASS WindowsSystem stage six selected only the reviewed inbound ID uplan-d39b0656997d404aba7d0b26f0118fd9
+PASS Android controller closed handoff after shutdown, 1 instrumentation test
+PASS WindowsSystem inbound principal receipt kept both credentials and their owner
+PASS WindowsSystem inbound same identity, sibling, replay refusal and scoped receipt uplan-4d9b4962dde9416b88ecd74d0abee8e5
+PASS WindowsSystem disposed isolated inbound fixtures and performed a fresh clean uninstall
+PASS temporary ADB and SSH forwarding closed
+PASS nanami removed verified staging tree
