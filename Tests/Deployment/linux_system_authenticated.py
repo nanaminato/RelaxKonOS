@@ -177,6 +177,20 @@ def sign_in(device):
                                   deviceName=device, clientVersion="1.0"))["tokens"]
 
 
+if sys.argv[3:4] == ["--bookmark-client"]:
+    assert user == "rktest" and Path(__file__) == Path("/opt/recovery-roles.py")
+    assert Path("/run/systemd/container").read_text().strip() == "systemd-nspawn"
+    plan, = sys.argv[4:]
+    assert re.fullmatch("uplan-[a-f0-9]{32}", plan)
+    login = sign_in("Desktop bookmark receipt")
+    token = login["accessToken"]
+    assert api("browser/bookmarks/removal/receipts/" + plan) == dict(planId=plan, dataId="browser.bookmarks", removed=2)
+    assert api("browser/bookmarks") == []
+    api("auth/logout", dict(refreshToken=login["refreshToken"]), expected=204)
+    print("PASS LinuxSystem desktop receipt for two bookmarks and empty account after reinstall")
+    sys.exit(0)
+
+
 if sys.argv[3:] == ["--proxy-client"]:
     assert user == "rktest" and Path(__file__) == Path("/opt/recovery-roles.py")
     assert Path("/run/systemd/container").read_text().strip() == "systemd-nspawn"

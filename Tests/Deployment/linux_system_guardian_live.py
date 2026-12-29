@@ -887,6 +887,36 @@ if Path('/opt/test-proxy-client').is_file():
     print('PASS LinuxSystem proxy client uninstall and cleanup')
     sys.exit(0)
 
+if Path('/opt/test-bookmark-client').is_file():
+    import secrets
+    password = secrets.token_urlsafe(32)
+    subprocess.run(['chpasswd'], input='rktest:' + password + '\n', text=True, check=True, timeout=15)
+    roles = ('server', 'guardian', 'privileged-helper')
+    before = [pid(role) for role in roles]
+    plan, revoked, issued = receive_approval('desktop', password + ' browser.bookmarks', 176, count=3)
+    assert re.fullmatch('uplan-[a-f0-9]{32}', plan)
+    assert all(re.fullmatch('bkm-[a-f0-9]{64}', code) for code in (revoked, issued))
+    remove('--bookmark-authorization', revoked, expect=66)
+    remove('--remove-data', expect=66)
+    assert before == [pid(role) for role in roles]
+    print('PASS LinuxSystem revoked desktop bookmark approval and unapproved purge both blocked before stop')
+    remove('--bookmark-authorization', issued)
+    confirm_client_closed()
+    assert data.exists() and not program.exists()
+    print('PASS LinuxSystem account bookmarks removed at stage six, platform data retained')
+    assert install() == identity
+    running = pid('server')
+    remove('--bookmark-authorization', issued, expect=66)
+    assert running and pid('server') == running
+    print('PASS LinuxSystem original installation identity and desktop bookmark replay refused')
+    version = Path(f'/proc/{running}/exe').resolve(strict=True).parent.parent.name
+    subprocess.run([sys.executable, '/opt/recovery-roles.py', version, 'rktest', '--bookmark-client', plan],
+                   input=password + '\n', text=True, check=True, timeout=60)
+    remove('--remove-data')
+    assert not data.exists() and not program.exists()
+    print('PASS LinuxSystem bookmark client uninstall and cleanup')
+    sys.exit(0)
+
 if Path('/opt/test-bookmark-uninstall').is_file():
     import secrets
     password = secrets.token_urlsafe(32)

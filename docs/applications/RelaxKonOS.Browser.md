@@ -123,7 +123,7 @@ Browser tabs keep the site icon on the left and the close button on the right wh
 
 ## 清空书签与卸载
 
-[Windows 系统版隔离验收](../../deployment/README.md#在隔离环境验收组件和业务数据卸载)可用 `-ExerciseBookmarkDesktopOnly`。覆盖桌面 SDK、浏览器确认命令、授权窗口默认隐藏与主动撤销、重新签发和重装后的回执读取。测试只使用虚拟机临时账号的书签，不访问网页。
+[系统版隔离验收](../../deployment/README.md#在隔离环境验收组件和业务数据卸载)在 Windows 使用 `-ExerciseBookmarkDesktopOnly`，在 Linux 使用 `--bookmark-desktop`。覆盖桌面 SDK、浏览器确认命令、授权窗口默认隐藏与主动撤销、重新签发和重装后的回执读取。测试只使用虚拟机临时账号的书签，不访问网页。
 
 当前控制端先核对账号下的全部书签，确认框显示总数，包含尚未加载的分页。确认后按原计划提交 `browser.bookmarks`。服务器在同一个写事务中复核全量内容修订、会话授权和有效期，只处理当前账号的书签。历史、其他账号和独立备份均保留。单条删除仍按书签编号和当前账号执行。
 

@@ -96,7 +96,21 @@ internal static class RecordUninstallHandoffChecks
         return submitted ? 0 : 113;
     }
 
-    private static async Task<int> BookmarksAsync(AuthSession session, ISystemLanguage language, Prior[] prior, CancellationToken ct)
+    internal static async Task<int> LinuxBookmarksAsync(string address, ISystemLanguage language, CancellationToken ct)
+    {
+        if (!Console.IsOutputRedirected || !Console.IsInputRedirected ||
+            await Console.In.ReadLineAsync(ct) != "browser.bookmarks") return 64;
+        var secret = await Console.In.ReadLineAsync(ct);
+        if (secret == null || !Regex.IsMatch(secret, "^[A-Za-z0-9_-]{43}$")) return 64;
+        using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
+        var session = new AuthSession(new RelaxKonOsClient(http), null!, null!);
+        await session.LoginAsync(ServerConnectionIdentityRules.Direct(address),
+            new("rktest", secret, ClientPlatformKind.Windows, "browser-desktop", "1.0.1"), false, false, ct);
+        Console.WriteLine("LOGIN");
+        return await BookmarksAsync(session, language, [], ct, linux: true);
+    }
+
+    private static async Task<int> BookmarksAsync(AuthSession session, ISystemLanguage language, Prior[] prior, CancellationToken ct, bool linux = false)
     {
         using var http = new HttpClient(new AuthenticatedHttpHandler(session)
             { InnerHandler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false } });
@@ -116,7 +130,9 @@ internal static class RecordUninstallHandoffChecks
             model.Bookmarks.Add(await sdk.AddBookmarkAsync(name, $"https://{name}.example/", ct));
         var expected = model.Bookmarks.Select(row => row.Id).ToHashSet();
         if (expected.Count != 2 || !expected.SetEquals((await sdk.ListBookmarksAsync(ct: ct)).Select(row => row.Id))) return 142;
+        if (linux) Console.WriteLine("INVENTORY");
         var confirmations = 0;
+        string? linuxPlan = null;
         model.ConfirmClearAsync = (_, _, _) => Task.FromResult(Current() && ++confirmations > 1);
         string? cancelled = null;
         var submitted = false;
@@ -142,6 +158,14 @@ internal static class RecordUninstallHandoffChecks
                     return;
                 }
                 if (confirmations != 3 || cancelled == null || cancelled == field.Text || !Current()) return;
+                if (linux)
+                {
+                    linuxPlan = grant.PlanId;
+                    Console.WriteLine(grant.PlanId + " " + cancelled + " " + field.Text);
+                    Console.Out.Flush();
+                    submitted = await Task.Run(() => Console.ReadLine(), ct).WaitAsync(ct) == "REMOVED";
+                    return;
+                }
                 Console.WriteLine(JsonSerializer.Serialize(new
                 {
                     Codes = field.Text, Rows = new[] { new Prior(Guid.Empty, grant.PlanId) }
@@ -157,7 +181,14 @@ internal static class RecordUninstallHandoffChecks
         if (cancelled == null) return 144;
         try { await sdk.RevokeBookmarkUninstallAsync(cancelled, ct); return 145; }
         catch (RelaxKonOsAuthException error) when (error.Status == 404) { }
+        if (linux) Console.WriteLine("REVOKED");
         await model.AuthorizeBookmarkUninstallCommand.ExecuteAsync(null);
+        if (linux && submitted)
+        {
+            if (linuxPlan == null || model.StatusText.Resolve() != model.Text.Format("browser.uninstall.revoke_unconfirmed", linuxPlan))
+                return 147;
+            Console.WriteLine("CLOSED");
+        }
         return submitted ? 0 : 146;
     }
 
