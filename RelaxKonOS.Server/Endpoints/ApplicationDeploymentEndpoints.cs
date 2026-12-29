@@ -269,6 +269,7 @@ public static class ApplicationDeploymentEndpoints
             (Guid applicationId, HttpContext http, ApplicationDeploymentManager manager) => HandleAsync(async () =>
             {
                 http.Response.Headers.CacheControl = "no-store";
+                http.Response.Headers["Referrer-Policy"] = "no-referrer";
                 if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
                 var review = await manager.ReviewRemovalAsync(applicationId, scope, http.RequestAborted);
                 await RequireControlAsync(http);
@@ -280,6 +281,7 @@ public static class ApplicationDeploymentEndpoints
                 ApplicationDeploymentManager manager) => HandleAsync(async () =>
             {
                 http.Response.Headers.CacheControl = "no-store";
+                http.Response.Headers["Referrer-Policy"] = "no-referrer";
                 if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
                 bool Current() => CanManageAsync(http).GetAwaiter().GetResult();
                 var receipt = await manager.ApplyRemovalAsync(applicationId, scope, request, Current, http.RequestAborted);
@@ -291,6 +293,7 @@ public static class ApplicationDeploymentEndpoints
             (Guid applicationId, string planId, HttpContext http, ApplicationDeploymentCatalogStore catalog) => HandleAsync(async () =>
             {
                 http.Response.Headers.CacheControl = "no-store";
+                http.Response.Headers["Referrer-Policy"] = "no-referrer";
                 if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
                 var receipt = catalog.RemovalReceipt(applicationId, planId, scope);
                 await RequireControlAsync(http);

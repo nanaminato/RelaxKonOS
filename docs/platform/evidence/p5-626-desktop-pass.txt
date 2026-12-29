@@ -1,0 +1,4 @@
+Application deployment SDK scope checks passed.
+PASS zh-CN desktop retained removal checked review, selection and control changes, lost response and matching receipt.
+PASS en-US desktop retained removal checked review, selection and control changes, lost response and matching receipt.
+PASS ja-JP desktop retained removal checked review, selection and control changes, lost response and matching receipt.

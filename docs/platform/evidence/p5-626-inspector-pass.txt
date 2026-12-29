@@ -1,0 +1,11 @@
+PASS: Never capture approval request or response bodies.
+PASS: Never capture approval request or response bodies.
+PASS: Never capture approval request or response bodies.
+PASS: Never capture approval request or response bodies.
+PASS: Never capture approval request or response bodies.
+PASS: Never capture approval request or response bodies.
+PASS: Never capture approval request or response bodies.
+PASS: Never capture approval request or response bodies.
+PASS: Never capture approval request or response bodies.
+PASS: Never capture approval request or response bodies.
+PASS: Never capture approval request or response bodies.
