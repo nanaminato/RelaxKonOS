@@ -43,7 +43,7 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
                 raise RuntimeError("Could not verify Core socket")
             time.sleep(.01)
         headers = {"Content-Type": "application/json"}
-        if draft_key and (route == "application-deployments/applications" or expected == 202 or route in ("proxy-server/runtime/actions/restart", "proxy-server/subscriptions") or route.endswith("/apply") or route.startswith("certificates/")):
+        if draft_key and (route == "application-deployments/applications" or (route == "proxy-server/principals" and payload) or expected == 202 or route in ("proxy-server/runtime/actions/restart", "proxy-server/subscriptions") or route.endswith("/apply") or route.startswith("certificates/")):
             headers["Idempotency-Key"] = draft_key
         if token:
             headers["Authorization"] = "Bearer " + token
@@ -135,7 +135,7 @@ if sys.argv[3:] in (["--tailscale-disabled"], ["--tailscale-reviewed"]):
     raise SystemExit(0)
 
 
-if sys.argv[3:] not in (["--inbound-handoff"], ["--inbound-receipt"], ["--certificate-create"], ["--certificate-handoff"], ["--certificate-receipt"], ["--certificate-remove"], ["--certificate-import"], ["--proxy-activation"], ["--external-mihomo"], ["--foreign-ledger"], ["--empty-ledger"]):
+if sys.argv[3:] not in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-receipt"], ["--certificate-create"], ["--certificate-handoff"], ["--certificate-receipt"], ["--certificate-remove"], ["--certificate-import"], ["--proxy-activation"], ["--external-mihomo"], ["--foreign-ledger"], ["--empty-ledger"]):
     squid_listener = "gateway-proxy/squid/native/listener/"
     squid_unknown = dict(operationId="00000000-0000-0000-0000-000000000001")
     api(squid_listener + "apply", {"confirmed": False}, 401)
@@ -908,7 +908,7 @@ if sys.argv[3:] == ["--certificate-import"]:
     raise SystemExit(0)
 
 
-if sys.argv[3:] in (["--inbound-handoff"], ["--inbound-receipt"], ["--certificate-create"], ["--certificate-handoff"], ["--certificate-receipt"], ["--certificate-remove"]):
+if sys.argv[3:] in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-receipt"], ["--certificate-create"], ["--certificate-handoff"], ["--certificate-receipt"], ["--certificate-remove"]):
     import hashlib
     import socket
     import ssl
@@ -943,6 +943,13 @@ if sys.argv[3:] in (["--inbound-handoff"], ["--inbound-receipt"], ["--certificat
                 print("FAIL inbound", method, path.split("/")[-1] if method != "DELETE" else "reviewed",
                       code if re.fullmatch(r"[a-z0-9_.]{1,80}", code) else "unknown", flush=True)
                 raise AssertionError("Unexpected inbound operation outcome")
+
+        if sys.argv[3] == "--inbound-orphan":
+            draft_key = str(uuid.uuid4())
+            api(credentials, expected=409, expected_problem="proxy_server.recovery_required")
+            api(base + "principals", dict(displayName="Rejected"), 409, expected_problem="proxy_server.recovery_required")
+            print("PASS LinuxSystem isolated authority refused reads and queued changes", flush=True)
+            raise SystemExit(0)
 
         if sys.argv[3] == "--inbound-receipt":
             expected = json.loads(record.read_bytes())

@@ -479,6 +479,30 @@ if certificate_removal:
                        input=password + '\n', text=True, check=True, timeout=100)
 
     if Path('/opt/test-inbound-uninstall').is_file():
+        if not Path('/opt/test-inbound-client').exists():
+            roles = ('server', 'guardian', 'privileged-helper', 'proxy-expiry')
+            before = [pid(role) for role in roles]
+            assert all(before)
+            head = Path('/etc/relaxkonos/proxy/proxy-server.head')
+            ledger = data/'proxy/state/proxy-server.protected'
+            assert not head.exists() and not ledger.exists()
+            for orphan in (head.with_suffix('.head.uninstall'), head.with_suffix('.head.new'), head,
+                           ledger.with_suffix('.protected.uninstall'), ledger.with_suffix('.protected.expiry')):
+                assert orphan.parent.resolve(strict=True) == orphan.parent
+                evidence = os.urandom(32)
+                with orphan.open('xb') as probe:
+                    probe.write(evidence)
+                    stamp = os.fstat(probe.fileno())
+                try:
+                    if orphan.name == 'proxy-server.head.uninstall':
+                        exercise('--inbound-orphan')
+                    denied = remove('--remove-data', expect=66)
+                    assert 'purge-blocked retained=proxy.inbound. Data was preserved.' in denied.splitlines()
+                    assert [pid(role) for role in roles] == before and not ledger.exists()
+                finally:
+                    assert os.path.samestat(stamp, orphan.lstat()) and orphan.read_bytes() == evidence
+                    orphan.unlink()
+                print('PASS LinuxSystem isolated', orphan.name, 'blocked purge before stop')
         exercise('--inbound-handoff')
         original = [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
         control = Path('/opt/inbound-control')

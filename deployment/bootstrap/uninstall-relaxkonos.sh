@@ -888,6 +888,20 @@ try:
                 if result.returncode == 66 and re.fullmatch(rb"purge-blocked( (retained|unresolved)=[a-z.-]{1,64}){1,64}\n", result.stdout):
                     message = result.stdout[:-1].decode("ascii") + ". Data was preserved."
                 sys.exit(fail(message, 66))
+        # The root-scoped purge CLI cannot inspect the separate system authority.
+        # Removing the installation identity would strand even a lone sealed head.
+        try:
+            authority = os.open("/etc/relaxkonos/proxy", os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            guard(False)
+        else:
+            try:
+                require(not any(name.startswith("proxy-server.head") for name in os.listdir(authority)),
+                        "purge-blocked retained=proxy.inbound. Data was preserved.", 66)
+            finally:
+                os.close(authority)
         for base in (data, data+"/server"):
             # A query may leave an empty lock. Every other control artifact
             # (including additional instance ledgers) belongs to the database.
