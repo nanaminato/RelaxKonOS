@@ -185,6 +185,9 @@ if sys.argv[3:] == ["--proxy-client"]:
     login = sign_in("Proxy handoff verification")
     token = login["accessToken"]
     if "plans" not in saved:
+        if Path("/opt/test-proxy-client").read_text() == "--proxy-retained-android":
+            registration = api("managed-runtimes/mihomo/installation")["installation"]
+            assert uuid.UUID(registration["installationId"]).int and registration["runtimeId"] == "mihomo"
         assert not api("proxy/profiles")
         for field, name in (("selected", "Selected"), ("keep", "Other")):
             _, raw = api("proxy/profiles", dict(name=name, engineId="mihomo"), 201, return_wire=True)

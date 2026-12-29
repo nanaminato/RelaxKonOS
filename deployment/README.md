@@ -513,7 +513,7 @@ Linux 两种模式的书签卸载验收还会放入无归属标记的模拟站�
 
 要核对卸载时删除隧道记录，Linux 系统版可传入 `--tunnel-uninstall`，Windows 系统版可单独使用 `-ExerciseTunnelUninstallOnly`。脚本通过 HTTP 创建停用定义和带测试令牌的档案。先保留数据卸载，再重装核对定义回执和令牌，最后单独授权删除空档案并清空。
 
-Android 代理组合交接使用 `--proxy-android <私有目录>` 和 [Linux 交接驱动](../Tests/Deployment/linux_uninstall_clients.py) 的 `kind="proxy"`。沿用 Compose 交接的私有目录、SSH 和引导要求。用[隔离模拟器](../Client/RelaxKonOS.Client.Android/docs/development/Verification.md#代理档案和失联订阅卸载交接)授权失联订阅和一个停用档案。夹具只在私有实例中插入失联订阅占位行，不下载订阅。档案通过生产接口创建。分别验证两个已撤销码和不完整清空均在停服前拒绝，保留卸载按勾选顺序写审计。原身份重装后核对拒绝重放、两份回执及相邻档案，再单独删除剩余档案。若 Helper 已登记 Mihomo 台账，两种清空尝试均须在停服前拒绝，保留卸载后核对原文件身份和摘要。没有运行时残留时验收最终清空。
+Android 代理组合交接使用 `--proxy-android <私有目录>` 和 [Linux 交接驱动](../Tests/Deployment/linux_uninstall_clients.py) 的 `kind="proxy"`。沿用 Compose 交接的私有目录、SSH 和引导要求。用[隔离模拟器](../Client/RelaxKonOS.Client.Android/docs/development/Verification.md#代理档案和失联订阅卸载交接)授权失联订阅和一个停用档案。夹具只在私有实例中插入失联订阅占位行，不下载订阅。档案通过生产接口创建。分别验证两个已撤销码和不完整清空均在停服前拒绝，保留卸载按勾选顺序写审计。原身份重装后核对拒绝重放、两份回执及相邻档案，再单独删除剩余档案。普通代理页不得在空主机上创建 Mihomo 安装台账，该场景须最终清空。另以 `--proxy-retained-android <私有目录>` 复跑，准备会话先通过安装管理取得 Mihomo 安装身份。对该场景，两种清空尝试均须在停服前拒绝，移动端交接前后和保留卸载后均核对原台账文件身份和摘要。
 
 Android 跨机验收分别使用 `--tunnel-definition-android <私有目录>` 和 `--tunnel-profile-android <私有目录>`。按 Compose 交接相同的目录、SSH 和引导要求调用 [Linux 交接驱动](../Tests/Deployment/linux_uninstall_clients.py)，指定 `kind="tunnel"` 和[隔离模拟器](../Client/RelaxKonOS.Client.Android/docs/development/Verification.md#隧道定义和空档案卸载交接)。每次从空安装开始。先验证已撤销授权和漏选记录的清空请求不会停止服务，再执行保留卸载，核对指定目标的第 6 阶段回执及保留凭据密文。按原身份重装后拒绝重放，按移动端操作编号查询回执，检查同档案另一条定义或另一份档案及其凭据，最后显式删除剩余记录并清空。
 

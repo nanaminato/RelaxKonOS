@@ -826,13 +826,29 @@ if Path('/opt/test-proxy-client').is_file():
     state = json.loads(control.read_text())
     profile, orphan_id = state['selected'], state['orphan']
     before = [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
-    assert not (data/'managed-mihomo').exists()
+    runtime = data/'managed-mihomo'
+    registered = Path('/opt/test-proxy-client').read_text() == '--proxy-retained-android'
+    if registered:
+        import hashlib
+        ledger = runtime/'state/archive-state.json'
+        def fingerprint():
+            assert ledger.is_file() and not ledger.is_symlink()
+            return ledger.stat().st_ino, hashlib.sha256(ledger.read_bytes()).digest()
+        original = fingerprint()
+    else:
+        assert not runtime.exists()
     fields = receive_approval('android', password + ' ' + profile + ' ' + orphan_id, 485, count=6)
     plans, revoked, issued = fields[:2], fields[2:4], fields[4:]
     assert all(re.fullmatch('uplan-[a-f0-9]{32}', plan) for plan in plans)
     for pair in (revoked, issued):
         assert re.fullmatch('sub-' + uuid.UUID(orphan_id).hex + '-[a-f0-9]{64}', pair[0])
         assert re.fullmatch('prf-' + uuid.UUID(profile).hex + '-[a-f0-9]{64}', pair[1])
+    if registered:
+        assert original == fingerprint()
+        print('PASS proxy inventory and handoff preserved existing installation identity and bytes')
+    else:
+        assert not runtime.exists()
+        print('PASS proxy inventory and handoff did not register an installation')
     for code in revoked:
         remove('--proxy-authorizations', code, expect=66)
     remove('--proxy-authorizations', ','.join(issued), '--remove-data', expect=66)
@@ -852,16 +868,8 @@ if Path('/opt/test-proxy-client').is_file():
     assert running and pid('server') == running
     print('PASS original installation identity and proxy batch replay refused without stopping Core')
     check_proxy()
-    # A proxy inventory may register a Helper ledger even on an otherwise clean system.
-    # The platform cannot authorize removal of that runtime by deleting two business records.
-    runtime = data/'managed-mihomo'
-    if runtime.exists():
-        import hashlib
-        ledger = runtime/'state/archive-state.json'
-        def fingerprint():
-            assert ledger.is_file() and not ledger.is_symlink()
-            return ledger.stat().st_ino, hashlib.sha256(ledger.read_bytes()).digest()
-        original = fingerprint()
+    if registered:
+        assert original == fingerprint()
         denial = remove('--remove-data', expect=66)
         assert 'Unresolved transaction, workload, mount or retained component dependency.' in denial.splitlines()
         assert running == pid('server') and original == fingerprint()
@@ -872,6 +880,7 @@ if Path('/opt/test-proxy-client').is_file():
         assert not program.exists() and original == fingerprint()
         print('PASS managed Mihomo ledger protected from both purge attempts and unchanged after retained uninstall')
     else:
+        assert not runtime.exists()
         remove('--remove-data')
         assert not data.exists() and not program.exists()
         print('PASS LinuxSystem clean proxy fixture purged without runtime remnants')
