@@ -85,6 +85,18 @@ internal static class NginxRetentionChecks
         var parent = Directory.CreateTempSubdirectory("rk-nginx-retained-").FullName;
         try
         {
+            var missing = Path.Combine(parent, "webserver");
+            static Microsoft.AspNetCore.Http.IResult List(string path) =>
+                NginxRetainedEndpoints.ListRetained(path, () => throw new InvalidOperationException(),
+                    _ => throw new InvalidOperationException());
+            Check(List(missing) is Microsoft.AspNetCore.Http.HttpResults.Ok<NginxRetainedInventory[]> { Value.Length: 0 });
+            Check(List(Path.Combine(missing, "nested")) is Microsoft.AspNetCore.Http.HttpResults.Ok<NginxRetainedInventory[]> { Value.Length: 0 });
+            File.WriteAllText(missing, "fixture");
+            Check(List(missing) is Microsoft.AspNetCore.Http.HttpResults.Conflict);
+            File.Delete(missing);
+            Check(NginxRetainedEndpoints.ListRetained(parent, () => false, _ => target) is Microsoft.AspNetCore.Http.HttpResults.Conflict);
+            Console.WriteLine("PASS Windows Nginx missing parent returns empty inventory, a conflicting file or active root remains blocked.");
+
             var tree = new NginxRetainedTree(parent);
             var active = Path.Combine(parent, "nginx");
             Directory.CreateDirectory(Path.Combine(active, "html"));

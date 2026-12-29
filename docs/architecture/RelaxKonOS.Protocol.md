@@ -520,7 +520,7 @@ Windows 系统版下要求 `WebServersManage` 和当前工作区控制权。下�
 
 | 方法和相对路径 | 行为 |
 | --- | --- |
-| `GET` 根路径 | 读取 Helper 留下的目录编号、修订、文件数、子目录数和字节数。核验不全返回 409 |
+| `GET` 根路径 | 读取 Helper 留下的目录编号、修订、文件数、子目录数和字节数。未创建存储目录时返回空数组，路径冲突或核验不全返回 409 |
 | `POST /{id}/uninstall/review` | 生成五分钟内有效的评审，绑定目标摘要和数量、计划号、账号、设备、工作区与会话 |
 | `POST /{id}/uninstall/authorize` | 原样提交 `review` 和 `confirmed=true`，签发 `ngx-` 开头的单目录授权。未确认或篡改评审返回 400，状态变化或重复提交返回 409 |
 | `POST /uninstall/revoke` | 提交 `authorizationId`，成功 204，未找到可撤销的授权 404 |

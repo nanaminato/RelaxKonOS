@@ -20,20 +20,8 @@ internal static class NginxRetainedEndpoints
     internal static void Map(RouteGroupBuilder manage)
     {
         manage.MapGet(WebServerApiRoutes.Retained, (HttpContext http) => Access(http, (db, scope, _) =>
-        {
-            if (!OperatingSystem.IsWindows() || !NginxRetainedSelection.Detached(db)) return Results.Conflict();
-            var parent = NginxRetainedSelection.Parent;
-            var results = new List<NginxRetainedInventory>();
-            try { if (!File.GetAttributes(parent).HasFlag(FileAttributes.Directory)) return Results.Conflict(); }
-            catch (FileNotFoundException) { return Results.Ok(results); }
-            catch (DirectoryNotFoundException) { return Results.Ok(results); }
-            var reader = new NginxRetainedTree(parent);
-            var stamp = reader.IdentifyDirectory(parent);
-            NginxRetainedTree.RequireProtected(parent, true);
-            foreach (var id in reader.Targets())
-                results.Add(NginxRetainedSelection.Inventory(db, scope, id));
-            return reader.IdentifyDirectory(parent) == stamp ? Results.Ok(results.OrderBy(i => i.Id)) : Results.Conflict();
-        }));
+            ListRetained(NginxRetainedSelection.Parent, () => NginxRetainedSelection.Detached(db),
+                id => NginxRetainedSelection.Inventory(db, scope, id))));
         manage.MapPost(WebServerApiRoutes.RetainedReview, (Guid id, HttpContext http) => Access(http, (db, scope, _) =>
             id != Guid.Empty && NginxRetainedSelection.Detached(db)
                 ? Results.Ok(Review(scope, NginxRetainedSelection.Inventory(db, scope, id))) : Results.Conflict()));
@@ -53,6 +41,23 @@ internal static class NginxRetainedEndpoints
         manage.MapGet(WebServerApiRoutes.RetainedReceipt, (string plan, HttpContext http) =>
             Access(http, (db, scope, _) => BrowserApiRoutes.IsRemovalPlanId(plan) &&
                 NginxRetainedSelection.Find(db, scope, plan) is { } receipt ? Results.Ok(receipt) : Results.NotFound()));
+    }
+
+    internal static IResult ListRetained(string parent, Func<bool> detached, Func<Guid, NginxRetainedInventory> inventory)
+    {
+        if (!OperatingSystem.IsWindows()) return Results.Conflict();
+        // A system installation need not have installed Nginx yet. Detached
+        // inspects the protected directory, so only run it when the root exists.
+        FileAttributes attributes;
+        try { attributes = File.GetAttributes(parent); }
+        catch (FileNotFoundException) { return Results.Ok(Array.Empty<NginxRetainedInventory>()); }
+        catch (DirectoryNotFoundException) { return Results.Ok(Array.Empty<NginxRetainedInventory>()); }
+        if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory ||
+            !detached()) return Results.Conflict();
+        var reader = new NginxRetainedTree(parent);
+        var stamp = reader.IdentifyDirectory(parent);
+        var results = reader.Targets().Order().Select(inventory).ToArray();
+        return reader.IdentifyDirectory(parent) == stamp ? Results.Ok(results) : Results.Conflict();
     }
 
     private static IResult Access(HttpContext http, Func<RelaxKonOsDbContext, BusinessRemovalScope, BusinessUninstall, IResult> execute)
