@@ -123,7 +123,7 @@ public sealed partial class ProxyServerStore(IProxyPlatformPaths paths, IDataPro
                 return ProxyServerState.Empty with
                 {
                     Configuration = new(archive.Revision, []), Receipts = archive.Receipts,
-                    QueuedPublicationCompletions = archive.Completions
+                    LastExpiryClaim = archive.LastExpiryClaim, QueuedPublicationCompletions = archive.Completions
                 };
             var current = await OpenCurrentAsync(ct);
             if (current is null) return ProxyServerState.Empty;

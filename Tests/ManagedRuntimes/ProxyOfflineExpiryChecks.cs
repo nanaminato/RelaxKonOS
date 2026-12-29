@@ -168,7 +168,7 @@ internal static class ProxyOfflineExpiryChecks
             var receipt = states.Read()!.ProxyPublication;
             if (receipt is not { Outcome: ProxyServerPublicationOutcome.Committed } || receipt.OperationId == Guid.Empty ||
                 receipt.PreviousHash != hash || receipt.CandidateHash != expected ||
-                firstClaim is not { ExecutorId: ProxyExpiryClaim.Worker, PreviousExecutorId: null, PreviousOperationId: null } ||
+                firstClaim is not { Outcome: ProxyServerPublicationOutcome.Committed, ExecutorId: ProxyExpiryClaim.Worker, PreviousExecutorId: null, PreviousOperationId: null } ||
                 firstClaim.OperationId != receipt.OperationId || firstClaim.TaskId == Guid.Empty)
                 throw new InvalidOperationException("Missing proof of the exact Helper publication.");
             async Task<string> Pid(string unit) => (await SingBoxOperations.RunAsync("/usr/bin/systemctl",
@@ -219,7 +219,7 @@ internal static class ProxyOfflineExpiryChecks
             await ProxyFullServerTrafficProbe.ClosedAsync(online, ct);
             var middle = await DomainAsync("core-verified", material, ct);
             var onlinePid = await Pid(LinuxSingBoxArchiveHost.Unit);
-            if (middle is not { ExecutorId: ProxyExpiryClaim.Core, PreviousExecutorId: ProxyExpiryClaim.Worker } ||
+            if (middle is not { Outcome: ProxyServerPublicationOutcome.Committed, ExecutorId: ProxyExpiryClaim.Core, PreviousExecutorId: ProxyExpiryClaim.Worker } ||
                 middle.TaskId != firstClaim.TaskId || middle.PreviousOperationId != receipt.OperationId ||
                 middle.OperationId == receipt.OperationId || middle.OperationId == Guid.Empty ||
                 states.Read()?.ProxyPublication is not { Outcome: ProxyServerPublicationOutcome.Committed } onlineReceipt ||
@@ -253,7 +253,7 @@ internal static class ProxyOfflineExpiryChecks
                 recovered.ProxyPublication is not { Outcome: ProxyServerPublicationOutcome.Committed } proof ||
                 proof.OperationId == Guid.Empty || proof.OperationId == receipt.OperationId ||
                 proof.PreviousHash != middleHash || proof.CandidateHash != recoveredHash ||
-                last is not { ExecutorId: ProxyExpiryClaim.Worker, PreviousExecutorId: ProxyExpiryClaim.Core } ||
+                last is not { Outcome: ProxyServerPublicationOutcome.Committed, ExecutorId: ProxyExpiryClaim.Worker, PreviousExecutorId: ProxyExpiryClaim.Core } ||
                 last.TaskId != middle.TaskId || last.PreviousOperationId != middle.OperationId ||
                 last.OperationId == middle.OperationId || last.OperationId != proof.OperationId)
                 throw new InvalidOperationException("Missing independent catch-up publication.");

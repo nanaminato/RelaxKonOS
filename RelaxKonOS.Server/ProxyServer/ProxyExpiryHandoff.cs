@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.ProxyServer;
 using RelaxKonOS.Protocol.Stateless;
 
 namespace RelaxKonOS.Server.ProxyServer;
@@ -7,6 +8,10 @@ namespace RelaxKonOS.Server.ProxyServer;
 internal sealed record ProxyExpiryClaim(Guid TaskId, string ExecutorId, Guid OperationId,
     string? PreviousExecutorId, Guid? PreviousOperationId)
 {
+    // Admission alone cannot establish a result. The publication writer records
+    // settlement in the same encrypted write that clears the pending candidate.
+    public ProxyServerPublicationOutcome Outcome { get; init; } = ProxyServerPublicationOutcome.InFlight;
+
     internal const string Core = "core";
     internal const string Worker = "proxy-expiry-worker";
 }

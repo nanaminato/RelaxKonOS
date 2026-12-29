@@ -3,6 +3,7 @@ using System.ServiceProcess;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using RelaxKonOS.Protocol.ProxyServer;
 using RelaxKonOS.Server.Proxy;
 using RelaxKonOS.Server.ProxyServer;
 using RelaxKonOS.Server.Secrets;
@@ -39,7 +40,8 @@ internal sealed class WindowsExpiryFixture(bool managed = false) : ServiceBase, 
             var claim = state.LastExpiryClaim ?? throw new InvalidDataException("Missing expiry claim.");
             Guid Operation(int n) => Guid.Parse(File.ReadAllText(Path.Combine(Fixture, $"proof-{n}")).Split(' ')[0]);
             string Executor(int n) => n == 2 ? ProxyExpiryClaim.Core : ProxyExpiryClaim.Worker;
-            if (claim.TaskId == Guid.Empty || claim.OperationId != Operation(index) ||
+            if (claim.Outcome != ProxyServerPublicationOutcome.Committed ||
+                claim.TaskId == Guid.Empty || claim.OperationId != Operation(index) ||
                 claim.ExecutorId != Executor(index) || state.PendingPublication != null ||
                 state.Published?.Credentials.Count != 4 - index ||
                 claim.PreviousExecutorId != (index == 1 ? null : Executor(index - 1)) ||

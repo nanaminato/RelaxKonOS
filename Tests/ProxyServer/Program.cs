@@ -473,7 +473,8 @@ try
     // Recreate another overdue grant in a separate ledger. A failed handoff must
     // never issue Helper work, and an accepted one must keep the original operation.
     var firstClaim = afterExpiry.LastExpiryClaim ?? throw new InvalidDataException();
-    Check(firstClaim.OperationId == helper.Receipt!.OperationId && firstClaim.TaskId != Guid.Empty,
+    Check(firstClaim.Outcome == ProxyServerPublicationOutcome.Committed &&
+          firstClaim.OperationId == helper.Receipt!.OperationId && firstClaim.TaskId != Guid.Empty,
         "First expiry claim must identify the Helper operation");
     var trial = new ProxyServerStore(new Paths(Path.Combine(root, "handoff")), protection, instance);
     var detached = new Helper();
@@ -494,7 +495,8 @@ try
     await ThrowsAsync(() => pass.ReconcileExpiryAsync(default), "proxy_server.helper_unavailable");
     var inFlight = await trial.ReadAsync(default);
     var accepted = inFlight.LastExpiryClaim ?? throw new InvalidDataException();
-    Check(accepted.TaskId == firstClaim.TaskId && accepted.ExecutorId != firstClaim.ExecutorId &&
+    Check(accepted.Outcome == ProxyServerPublicationOutcome.InFlight &&
+          accepted.TaskId == firstClaim.TaskId && accepted.ExecutorId != firstClaim.ExecutorId &&
           accepted.PreviousExecutorId == firstClaim.ExecutorId && accepted.PreviousOperationId == firstClaim.OperationId &&
           accepted.OperationId == inFlight.PendingPublicationOperationId && accepted.OperationId == detached.Receipt!.OperationId,
         "New executor must persist the exact next operation and predecessor in the same encrypted publication");
@@ -505,7 +507,7 @@ try
     detached.Receipt = settled;
     await peer.ReconcileExpiryAsync(default);
     var resolved = await trial.ReadAsync(default);
-    Check(resolved.PendingPublication == null && resolved.LastExpiryClaim == accepted &&
+    Check(resolved.PendingPublication == null && resolved.LastExpiryClaim == (accepted with { Outcome = ProxyServerPublicationOutcome.Committed }) &&
           resolved.Published!.Credentials.Count == 0 && detached.ApplyCalls == 2,
         "Receipt recovery by the peer must neither claim nor publish again");
     Console.WriteLine("PASS expiry handoff, stale state rejection, pending guard and lost Helper response recovered by peer without replay");

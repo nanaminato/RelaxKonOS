@@ -154,6 +154,37 @@ internal static class InboundRetirementChecks
             Check(await Open().MatchesAsync(expected, default) && !File.Exists(archive) && !File.Exists(seal));
         }
         Console.WriteLine("PASS terminal publication outcomes survive retirement and reactivation without new receipts, loss or substitution.");
+        var claim = new ProxyExpiryClaim(Guid.NewGuid(), ProxyExpiryClaim.Worker, Guid.NewGuid(),
+            ProxyExpiryClaim.Core, Guid.NewGuid()) { Outcome = ProxyServerPublicationOutcome.Committed };
+        foreach (var invalid in new[] {
+            claim with { Outcome = ProxyServerPublicationOutcome.InFlight },
+            claim with { Outcome = (ProxyServerPublicationOutcome)99 },
+            claim with { TaskId = Guid.Empty }, claim with { OperationId = Guid.Empty },
+            claim with { ExecutorId = "unknown" }, claim with { PreviousExecutorId = "unknown" },
+            claim with { PreviousOperationId = null }, claim with { PreviousExecutorId = null },
+            claim with { PreviousOperationId = Guid.Empty }, claim with { PreviousOperationId = claim.OperationId }
+        })
+        {
+            await store.WriteAsync(empty with { LastExpiryClaim = invalid }, default);
+            Check(await store.ReviewEmptyAsync(default) == null && !File.Exists(archive));
+        }
+        foreach (var terminal in new[] { claim,
+            claim with { PreviousExecutorId = null, PreviousOperationId = null, Outcome = ProxyServerPublicationOutcome.Compensated },
+            claim with { ExecutorId = ProxyExpiryClaim.Core, Outcome = ProxyServerPublicationOutcome.Rejected } })
+        {
+            await store.WriteAsync(empty with { LastExpiryClaim = terminal }, default);
+            var review = await store.ReviewEmptyAsync(default) ?? throw new Exception();
+            Check(review.Count == 2 && await store.BeginRetirementAsync(review, plan, default));
+            var expected = restored with { LastExpiryClaim = terminal };
+            Check(await Open().MatchesAsync(expected, default) && await Open().ReadExpiryScheduleAsync(default) == default);
+            await Refuse(() => Open().WriteAsync(restored, default));
+            await Refuse(() => Open().WriteAsync(expected with
+                { LastExpiryClaim = terminal with { TaskId = Guid.NewGuid() } }, default));
+            Check(!File.Exists(ledger) && File.Exists(archive));
+            await store.WriteAsync(expected, default);
+            Check(await Open().MatchesAsync(expected, default) && !File.Exists(archive));
+        }
+        Console.WriteLine("PASS expiry admission alone blocks retirement, terminal executor history survives recovery and reactivation.");
         var last = await store.ReviewEmptyAsync(default) ?? throw new Exception();
         Check(await store.BeginRetirementAsync(last, plan, default));
         File.WriteAllText(head, "replacement");

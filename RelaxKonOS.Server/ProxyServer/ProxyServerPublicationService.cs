@@ -96,13 +96,21 @@ public sealed class ProxyServerPublicationService(ProxyServerStore store,
         catch (ProxyServerException) when (queuedOperationId is not null) { return ProxyProblemCodes.OperationInterrupted; }
         if (updated.ConfigurationHash != Hash(rendered) || updated.RecoveryRequired || updated.ProblemCode is not null)
             return queuedOperationId is not null ? ProxyProblemCodes.OperationInterrupted : "proxy_server.publication_unconfirmed";
-        await store.WriteAsync(pending with { PreviousPublished = rollback ? null : state.Published, Published = material,
+        await store.WriteAsync(pending with {
+            LastExpiryClaim = SettleExpiry(pending, operationId, ProxyServerPublicationOutcome.Committed),
+            PreviousPublished = rollback ? null : state.Published, Published = material,
             PendingPublication = null, PendingRollback = false, PendingPublicationOperationId = null, PendingPreviousHash = null,
             PendingQueuedPublication = false, QueuedPublicationCompletions = queuedOperationId is not null
                 ? new Dictionary<Guid, ProxyServerPublicationOutcome>(state.QueuedPublicationCompletions) { [operationId] = ProxyServerPublicationOutcome.Committed }
                 : state.QueuedPublicationCompletions }, CancellationToken.None);
         return null;
     }
+
+    private static ProxyExpiryClaim? SettleExpiry(ProxyServerState state, Guid operationId,
+        ProxyServerPublicationOutcome outcome) =>
+        state.LastExpiryClaim is { Outcome: ProxyServerPublicationOutcome.InFlight } claim &&
+        claim.OperationId == operationId && !state.PendingQueuedPublication && !state.PendingRollback
+            ? claim with { Outcome = outcome } : state.LastExpiryClaim;
 
     // Called with the domain gate held. Reconcile only a confirmed committed or compensated
     // Helper transaction; uncertain state remains blocked until explicit recovery succeeds.
@@ -136,7 +144,9 @@ public sealed class ProxyServerPublicationService(ProxyServerStore store,
         else if (receipt.Outcome is not (ProxyServerPublicationOutcome.Compensated or ProxyServerPublicationOutcome.Rejected)
             || status.ConfigurationHash != receipt.PreviousHash)
             throw new ProxyServerException("proxy_server.recovery_required");
-        var completed = state with { PendingPublication = null, PendingRollback = false,
+        var completed = state with {
+            LastExpiryClaim = SettleExpiry(state, operationId, receipt.Outcome),
+            PendingPublication = null, PendingRollback = false,
             PendingPublicationOperationId = null, PendingPreviousHash = null, PendingQueuedPublication = false,
             QueuedPublicationCompletions = state.PendingQueuedPublication
                 ? new Dictionary<Guid, ProxyServerPublicationOutcome>(state.QueuedPublicationCompletions) { [operationId] = receipt.Outcome } : state.QueuedPublicationCompletions };
