@@ -1,0 +1,24 @@
+PASS Windows 569 fresh VM staging and verified fixture, script and Server hashes
+PASS WindowsSystem coordinator refused category inversions and repeated record before inventory or stop
+PASS WindowsSystem orphan proxy-server.protected.uninstall refused reads, queued changes and purge before stop
+PASS WindowsSystem orphan proxy-server.head.uninstall refused reads, queued changes and purge before stop
+PASS WindowsSystem orphan proxy-server.protected.expiry refused reads, queued changes and purge before stop
+PASS WindowsSystem orphan proxy-server.protected.expiry.new refused reads, queued changes and purge before stop
+PASS WindowsSystem draft refused certificate handoff and stale online deletion
+PASS WindowsSystem inbound online delete, bare request and rotated revision refusal
+PASS WindowsSystem changed inbound generation or revoked credential blocked the entire pair
+PASS WindowsSystem enabled draft, unconfirmed request, revocation, reuse and purge blocked before stop
+PASS WindowsSystem stage six removed selected certificate then credential uplan-9728e281abe9425db7b87a0b33c07ad7
+PASS WindowsSystem selected certificate receipt and retained inbound dependency uplan-fb5baf785cee4b778b51eb8bbe63c63e
+PASS WindowsSystem inbound same identity, sibling, replay refusal and scoped receipt uplan-b59d85a779b641f79637619fba508fac
+PASS WindowsSystem principal in use, absent consent, changed account and stale review refused, fresh deletion confined
+PASS WindowsSystem receipt trigger and foreign key each blocked principal removal before stop
+PASS WindowsSystem principal cancellation, purge refusal, stage six identity and replay
+PASS WindowsSystem principal removal receipt, credential receipt and owner survived second reinstall
+PASS WindowsSystem online deletion rejected active and unconfirmed records, old link and repeated issuance denied
+PASS WindowsSystem subscription cancellation, purge refusal, stage six identity and replay
+PASS WindowsSystem subscription receipt isolated, original issuance refused, sibling and previous receipts retained after third reinstall
+PASS WindowsSystem disposed isolated inbound fixtures and performed a fresh clean uninstall
+PASS removed temporary Windows account and profile
+PASS nanami no installed services, data or program after test
+PASS nanami removed verified staging tree
