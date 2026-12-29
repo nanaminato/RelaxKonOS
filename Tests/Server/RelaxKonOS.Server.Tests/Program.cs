@@ -90,6 +90,7 @@ if (args is ["--p5-uninstall-only"])
     BookmarkUninstallChecks.Run();
     await CertificateUninstallChecks.RunAsync();
     await InboundCredentialUninstallChecks.RunAsync();
+    if (OperatingSystem.IsWindows()) NginxRetentionChecks.Run();
     return;
 }
 if (args is ["--logs-timeline-only"])

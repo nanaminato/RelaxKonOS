@@ -11,6 +11,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.Tunnels;
+using RelaxKonOS.Server.WebServer;
 
 namespace RelaxKonOS.PrivilegedHelper;
 
@@ -166,10 +167,13 @@ internal static partial class WindowsManagedRuntimeHost
             // A binary receipt is not proof of ownership of sites, keys, logs
             // or changes to the distribution's sample files. Keep their ACLs
             // and make room for a new installation without copying the tree.
+            var id = Guid.NewGuid();
+            var retained = Path.Combine(Path.GetDirectoryName(root)!, NginxRetainedTree.Prefix + id.ToString("N"));
+            var before = InspectForRetention(root);
             if (!await VerifyIntegrityAsync(root, "nginx.exe")) return Failure(PrivilegedProblemCode.ResourceNotAllowed);
-            var retained = Path.Combine(Path.GetDirectoryName(root)!, "nginx-retained-" + Guid.NewGuid().ToString("N"));
             File.Delete(Path.Combine(root, "nginx.exe"));
             Directory.Move(root, retained);
+            RecordRetention(retained, id, before, policy);
             return new PrivilegedOperationResult(true);
         }
         foreach (var config in Directory.EnumerateFiles(Path.Combine(root, "conf"), "*.conf", SearchOption.AllDirectories))
@@ -473,19 +477,44 @@ internal static partial class WindowsManagedRuntimeHost
     private static FileStream CreateProtectedFile(string path, FileSecurity? security = null) =>
         new FileInfo(path).Create(FileMode.CreateNew, FileSystemRights.Write, FileShare.None, 81920, FileOptions.None,
             security ?? AdministratorFileSecurity());
-    internal static void RequireProtectedPath(string path, bool directory)
+    internal static void RequireProtectedPath(string path, bool directory) =>
+        NginxRetainedTree.RequireProtected(path, directory);
+
+    // An unreadable or changing tree must still be preserved. Only publish
+    // evidence for a verified same-volume rename with unchanged contents.
+    private static NginxRetainedTree.Summary? InspectForRetention(string root)
     {
-        FileSystemSecurity security = directory ? new DirectoryInfo(path).GetAccessControl() : new FileInfo(path).GetAccessControl();
-        var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
-        var administrators = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
-        var owner = security.GetOwner(typeof(SecurityIdentifier));
-        if (!administrators.Equals(owner) && !system.Equals(owner)) throw new UnauthorizedAccessException();
-        const FileSystemRights writable = FileSystemRights.Write | FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles
-            | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership;
-        foreach (FileSystemAccessRule rule in security.GetAccessRules(true, true, typeof(SecurityIdentifier)))
-            if (rule.AccessControlType == AccessControlType.Allow && (rule.FileSystemRights & writable) != 0
-                && !administrators.Equals(rule.IdentityReference) && !system.Equals(rule.IdentityReference))
-                throw new UnauthorizedAccessException();
+        try
+        {
+            var parent = Path.GetDirectoryName(root)!;
+            RequireProtectedPath(parent, true);
+            RequireProtectedPath(root, true);
+            return new NginxRetainedTree(parent).Capture(root, installed: true, witnessed: false).Tree;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+        { return null; }
+    }
+
+    private static void RecordRetention(string retained, Guid id, NginxRetainedTree.Summary? before,
+        WindowsManagedRuntimePolicy policy)
+    {
+        if (before is null) return;
+        try
+        {
+            var tree = new NginxRetainedTree(Path.GetDirectoryName(retained)!);
+            RequireProtectedPath(retained, true);
+            if (tree.RetainedPath(id) != retained || tree.Capture(retained, installed: false, witnessed: false).Tree != before)
+                return;
+            var security = AdministratorFileSecurity();
+            security.SetAccessRuleProtection(true, false);
+            foreach (var sid in policy.ReaderSids.Distinct())
+                security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(sid), FileSystemRights.Read, AccessControlType.Allow));
+            using var stream = CreateProtectedFile(Path.Combine(retained, NginxRetainedTree.Witness), security);
+            JsonSerializer.Serialize(stream, new NginxRetainedTree.Receipt(id, before));
+            stream.Flush(true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+        { /* Incomplete or absent evidence cannot authorize disposal. */ }
     }
     private static void RequireTreeWithoutLinks(string root)
     {
