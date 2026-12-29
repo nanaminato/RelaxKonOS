@@ -30,6 +30,21 @@ using RelaxKonOS.Protocol.ServerCenter;
 internal static class RecordUninstallHandoffChecks
 {
     private sealed record Prior(Guid Id, string Plan);
+    internal static async Task<int> NativeHistoryAsync(string address, string scenario, ISystemLanguage language)
+    {
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme != "http" ||
+            uri.Host != "127.0.0.1" || uri.Port < 1024 || uri.PathAndQuery != "/" ||
+            uri.UserInfo.Length != 0 || uri.Fragment.Length != 0) return 64;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(85));
+        try
+        {
+            return scenario == "--linux-history-uninstall-handoff"
+                ? await LinuxBrowserAsync(address, language, timeout.Token, history: true)
+                : await RunAsync(address, scenario, language, timeout.Token);
+        }
+        catch (Exception) { return 149; } // Private pipe. Never print connection or approval details.
+    }
+
     internal static async Task<int> RunAsync(string address, string scenario, ISystemLanguage language, CancellationToken ct)
     {
         if (!OperatingSystem.IsWindows() || !Console.IsOutputRedirected || !Console.IsInputRedirected) return 64;
@@ -38,15 +53,16 @@ internal static class RecordUninstallHandoffChecks
         if (account == null || !Regex.IsMatch(account, "^rkbook[a-f0-9]{12}$") ||
             password is not { Length: 44 } || !password.StartsWith("Aa1!", StringComparison.Ordinal)) return 64;
         var prior = JsonSerializer.Deserialize<Prior[]>(await Console.In.ReadLineAsync(ct) ?? "");
-        var bookmarks = scenario == "--bookmark-uninstall-handoff";
+        var history = scenario == "--history-uninstall-handoff";
+        var browser = history || scenario == "--bookmark-uninstall-handoff";
         var backups = scenario == "--backup-uninstall-handoff";
         var tunnels = scenario == "--tunnel-uninstall-handoff";
-        if (bookmarks ? prior is not { Length: 0 or 1 } : backups ? prior is not [{ Plan: "backup" }] : prior is not { Length: 0 or 2 }) return 64;
+        if (browser ? prior is not { Length: 0 or 1 } : backups ? prior is not [{ Plan: "backup" }] : prior is not { Length: 0 or 2 }) return 64;
         using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
         var session = new AuthSession(new RelaxKonOsClient(client), null!, null!);
         await session.LoginAsync(ServerConnectionIdentityRules.Direct(address),
-            new(account, password, ClientPlatformKind.Windows, bookmarks ? "browser-desktop" : backups ? "backup-desktop" : tunnels ? "tunnels-desktop" : "proxy-desktop", "1.0.1"), false, false, ct);
-        if (bookmarks) return await BookmarksAsync(session, language, prior, ct);
+            new(account, password, ClientPlatformKind.Windows, browser ? "browser-desktop" : backups ? "backup-desktop" : tunnels ? "tunnels-desktop" : "proxy-desktop", "1.0.1"), false, false, ct);
+        if (browser) return await BrowserAsync(session, language, prior, ct, history);
         if (backups) return await BackupAsync(client, session, language, prior[0].Id, ct);
         if (tunnels) return await TunnelsAsync(client, session, language, prior, ct);
 
@@ -150,10 +166,10 @@ internal static class RecordUninstallHandoffChecks
         return submitted ? 0 : 113;
     }
 
-    internal static async Task<int> LinuxBookmarksAsync(string address, ISystemLanguage language, CancellationToken ct)
+    internal static async Task<int> LinuxBrowserAsync(string address, ISystemLanguage language, CancellationToken ct, bool history)
     {
         if (!Console.IsOutputRedirected || !Console.IsInputRedirected ||
-            await Console.In.ReadLineAsync(ct) != "browser.bookmarks") return 64;
+            await Console.In.ReadLineAsync(ct) != (history ? HistoryRemovalReview.Target : BookmarkRemovalReview.Target)) return 64;
         var secret = await Console.In.ReadLineAsync(ct);
         if (secret == null || !Regex.IsMatch(secret, "^[A-Za-z0-9_-]{43}$")) return 64;
         using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
@@ -161,10 +177,10 @@ internal static class RecordUninstallHandoffChecks
         await session.LoginAsync(ServerConnectionIdentityRules.Direct(address),
             new("rktest", secret, ClientPlatformKind.Windows, "browser-desktop", "1.0.1"), false, false, ct);
         Console.WriteLine("LOGIN");
-        return await BookmarksAsync(session, language, [], ct, linux: true);
+        return await BrowserAsync(session, language, [], ct, history, linux: true);
     }
 
-    private static async Task<int> BookmarksAsync(AuthSession session, ISystemLanguage language, Prior[] prior, CancellationToken ct, bool linux = false)
+    private static async Task<int> BrowserAsync(AuthSession session, ISystemLanguage language, Prior[] prior, CancellationToken ct, bool history, bool linux = false)
     {
         using var http = new HttpClient(new AuthenticatedHttpHandler(session)
             { InnerHandler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false } });
@@ -172,34 +188,83 @@ internal static class RecordUninstallHandoffChecks
         var connection = new ExternalServerConnection(memory.Capture(session));
         IBrowserData sdk = new ExternalBrowserData(new BrowserClient(http, session), connection);
         bool Current() => connection.IsCurrent && connection.IsController && !ct.IsCancellationRequested;
-        if (!Current() || (await sdk.ListBookmarksAsync(ct: ct)).Count != 0) return 140;
-        if (prior.Length == 1)
-        {
-            var result = await sdk.GetBookmarkRemovalReceiptAsync(prior[0].Plan, ct);
-            if (result.PlanId != prior[0].Plan || result.Removed != 2 || result.DataId != BookmarkRemovalReview.Target) return 141;
-        }
-
         var model = new BrowserViewModel(sdk, language);
-        foreach (var name in new[] { "first", "second" })
-            model.Bookmarks.Add(await sdk.AddBookmarkAsync(name, $"https://{name}.example/", ct));
-        var expected = model.Bookmarks.Select(row => row.Id).ToHashSet();
-        if (expected.Count != 2 || !expected.SetEquals((await sdk.ListBookmarksAsync(ct: ct)).Select(row => row.Id))) return 142;
+        var retainedId = Guid.Empty;
+        if (history)
+        {
+            model.SwitchToHistoryCommand.Execute(null);
+            if (!Current() || (await sdk.ListHistoryAsync(ct: ct)).Count != 0) return 150;
+            var bookmarks = await sdk.ListBookmarksAsync(ct: ct);
+            const string neighbour = "https://retained.example/";
+            if (prior.Length == 1)
+            {
+                var receipt = await sdk.GetHistoryRemovalReceiptAsync(prior[0].Plan, ct);
+                if (receipt != new HistoryRemovalReceipt(prior[0].Plan, HistoryRemovalReview.Target, 2) ||
+                    bookmarks is not [{ Url: neighbour, Title: "Retained" } keep] ||
+                    keep.Id != prior[0].Id || keep.Id == Guid.Empty) return 151;
+                await sdk.DeleteBookmarkAsync(keep.Id, ct);
+                if ((await sdk.ListBookmarksAsync(ct: ct)).Count != 0) return 152;
+            }
+            else
+            {
+                if (bookmarks.Count != 0) return 153;
+                retainedId = (await sdk.AddBookmarkAsync("Retained", neighbour, ct)).Id;
+                if (retainedId == Guid.Empty) return 154;
+            }
+            foreach (var name in new[] { "first", "second" })
+                model.History.Add(await sdk.RecordVisitAsync(name, $"https://{name}.example/", ct));
+            // A second visit while the confirmation is open must not delete either entry.
+            var revisited = false;
+            model.ConfirmClearAsync = async (title, message, _) =>
+            {
+                if (!Current() || title != model.Text.Get("browser.clear_history") ||
+                    message != model.Text.Format("browser.confirm_clear_history", 2)) return false;
+                var entry = await sdk.RecordVisitAsync("first", "https://first.example/", ct);
+                revisited = entry.Id == model.History[0].Id && entry.VisitCount == 2;
+                return true;
+            };
+            await model.ClearHistoryCommand.ExecuteAsync(null);
+            var saved = await sdk.ListHistoryAsync(ct: ct);
+            if (!revisited || saved.Count != 2 || saved.Single(x => x.Id == model.History[0].Id).VisitCount != 2 ||
+                model.StatusText.Resolve() != model.Text.Get("browser.status.history_clear_failed")) return 155;
+        }
+        else
+        {
+            if (!Current() || (await sdk.ListBookmarksAsync(ct: ct)).Count != 0) return 140;
+            if (prior.Length == 1)
+            {
+                var result = await sdk.GetBookmarkRemovalReceiptAsync(prior[0].Plan, ct);
+                if (result.PlanId != prior[0].Plan || result.Removed != 2 || result.DataId != BookmarkRemovalReview.Target) return 141;
+            }
+
+            foreach (var name in new[] { "first", "second" })
+                model.Bookmarks.Add(await sdk.AddBookmarkAsync(name, $"https://{name}.example/", ct));
+            var expected = model.Bookmarks.Select(row => row.Id).ToHashSet();
+            if (expected.Count != 2 || !expected.SetEquals((await sdk.ListBookmarksAsync(ct: ct)).Select(row => row.Id))) return 142;
+        }
         if (linux) Console.WriteLine("INVENTORY");
         var confirmations = 0;
-        string? linuxPlan = null;
-        model.ConfirmClearAsync = (_, _, _) => Task.FromResult(Current() && ++confirmations > 1);
+        string? submittedPlan = null;
+        model.ConfirmClearAsync = (title, message, action) => Task.FromResult(Current() &&
+            (!history || title == model.Text.Get("browser.uninstall.history_title") &&
+                message == model.Text.Format("browser.uninstall.history_confirm", 2) &&
+                action == model.Text.Get("browser.uninstall.authorize")) && ++confirmations > 1);
         string? cancelled = null;
         var submitted = false;
         model.ShowUninstallAuthorizationAsync = async grant =>
         {
-            if (!Current() || grant.Count != 2) return;
-            var window = new Window { Width = 610, Height = 472 };
-            var view = new BrowserAuthorizationView(grant, () => window.Close());
+            if (!Current() || grant.Count != 2 || history != (grant is HistoryUninstallAuthorization)) return;
+            // Prevent the one-time approval from appearing on the operator's screen.
+            var window = new Window { Width = 610, Height = 472, ShowInTaskbar = false, ShowActivated = false, Opacity = 0 };
+            var view = new BrowserAuthorizationView(grant, () => window.Close()) { DataContext = model };
             window.Content = view;
             window.Show();
             try
             {
                 window.UpdateLayout();
+                if (history && (window.TryGetPlatformHandle() is not { HandleDescriptor: "HWND" } handle ||
+                    handle.Handle == 0 || view.FindControl<SelectableTextBlock>("LinuxOption")!.Text != "--history-authorization" ||
+                    view.FindControl<SelectableTextBlock>("WindowsOption")!.Text != "-HistoryAuthorization")) return;
                 var field = view.FindControl<TextBox>("Code")!;
                 if (!field.IsReadOnly || field.IsVisible || !string.IsNullOrEmpty(field.Text)) return;
                 view.FindControl<CheckBox>("Reveal")!.IsChecked = true;
@@ -212,36 +277,43 @@ internal static class RecordUninstallHandoffChecks
                     return;
                 }
                 if (confirmations != 3 || cancelled == null || cancelled == field.Text || !Current()) return;
+                submittedPlan = grant.PlanId;
                 if (linux)
                 {
-                    linuxPlan = grant.PlanId;
-                    Console.WriteLine(grant.PlanId + " " + cancelled + " " + field.Text);
+                    var retained = history ? retainedId.ToString("N") + " " : "";
+                    Console.WriteLine(retained + grant.PlanId + " " + cancelled + " " + field.Text);
                     Console.Out.Flush();
                     submitted = await Task.Run(() => Console.ReadLine(), ct).WaitAsync(ct) == "REMOVED";
                     return;
                 }
                 Console.WriteLine(JsonSerializer.Serialize(new
                 {
-                    Codes = field.Text, Rows = new[] { new Prior(Guid.Empty, grant.PlanId) }
+                    Codes = field.Text, Revoked = history ? cancelled : null, Rows = new[] { new Prior(retainedId, grant.PlanId) }
                 }));
                 Console.Out.Flush();
                 submitted = await Task.Run(() => Console.ReadLine(), ct).WaitAsync(ct) == "completed";
             }
             finally { if (window.IsVisible) window.Close(); }
         };
-        await model.AuthorizeBookmarkUninstallCommand.ExecuteAsync(null);
+        var command = history ? model.AuthorizeHistoryUninstallCommand : model.AuthorizeBookmarkUninstallCommand;
+        await command.ExecuteAsync(null);
         if (confirmations != 1 || cancelled != null) return 143;
-        await model.AuthorizeBookmarkUninstallCommand.ExecuteAsync(null);
+        await command.ExecuteAsync(null);
         if (cancelled == null) return 144;
-        try { await sdk.RevokeBookmarkUninstallAsync(cancelled, ct); return 145; }
+        try
+        {
+            if (history) await sdk.RevokeHistoryUninstallAsync(cancelled, ct);
+            else await sdk.RevokeBookmarkUninstallAsync(cancelled, ct);
+            return 145;
+        }
         catch (RelaxKonOsAuthException error) when (error.Status == 404) { }
         if (linux) Console.WriteLine("REVOKED");
-        await model.AuthorizeBookmarkUninstallCommand.ExecuteAsync(null);
-        if (linux && submitted)
+        await command.ExecuteAsync(null);
+        if ((linux || history) && submitted)
         {
-            if (linuxPlan == null || model.StatusText.Resolve() != model.Text.Format("browser.uninstall.revoke_unconfirmed", linuxPlan))
+            if (submittedPlan == null || model.StatusText.Resolve() != model.Text.Format("browser.uninstall.revoke_unconfirmed", submittedPlan))
                 return 147;
-            Console.WriteLine("CLOSED");
+            if (linux) Console.WriteLine("CLOSED");
         }
         return submitted ? 0 : 146;
     }

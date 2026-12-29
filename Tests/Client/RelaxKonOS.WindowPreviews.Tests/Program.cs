@@ -90,6 +90,21 @@ if (args is ["--example-packages-only", ..])
     throw new ArgumentException("Use --example-packages-only <image.roapp> <monitor.roapp> <help.roapp>.");
 LanguageSwitchDiagnostics.Initialize(Path.Combine(AppContext.BaseDirectory, "preview-qa", "logs"));
 TaskbarPreviewDiagnostics.Initialize(Path.Combine(AppContext.BaseDirectory, "preview-qa", "logs"));
+if (args is ["--history-uninstall-handoff" or "--linux-history-uninstall-handoff", var historyServer])
+{
+    Environment.ExitCode = 64;
+    if (!Console.IsInputRedirected || !Console.IsOutputRedirected) return;
+    NativeShellScaleChecks.RunNative(async () =>
+    {
+        using var nativeAppearance = new AppearanceService(Application.Current!, new SystemStyleRegistry());
+        var nativeSettings = new ShellSettings(nativeAppearance);
+        var nativeLanguage = new LocalizationService(nativeSettings, new SshDesktopSession(null!, nativeSettings));
+        using var nativeServices = new ServiceCollection().AddSingleton(nativeLanguage).BuildServiceProvider();
+        typeof(RelaxKonOS.Client.App).GetProperty(nameof(RelaxKonOS.Client.App.Services))!.SetValue(null, nativeServices);
+        Environment.ExitCode = await RecordUninstallHandoffChecks.NativeHistoryAsync(historyServer, args[0], nativeLanguage);
+    });
+    return;
+}
 if (args is ["--native-browser-shells", var address, var mode])
 {
     NativeBrowserShellChecks.Run(new Uri(address), mode);

@@ -106,6 +106,7 @@ def desktop_client(stack, assembly, port, target, password, kind):
     require(Path(assembly).name == "RelaxKonOS.WindowPreviews.Tests.dll" and Path(assembly).is_file(),
             "Missing desktop preview runner")
     scenario = {"backup": "--linux-backup-uninstall-handoff", "bookmark": "--linux-bookmark-uninstall-handoff",
+                "history": "--linux-history-uninstall-handoff",
                 "proxy": "--linux-proxy-uninstall-handoff", "compose": "--compose-uninstall-handoff"}[kind]
     process = subprocess.Popen(["dotnet", str(assembly), scenario, "http://127.0.0.1:" + str(port)],
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
@@ -137,7 +138,7 @@ def desktop_client(stack, assembly, port, target, password, kind):
 def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
     """boot is the running isolated boot future. The caller owns its private root."""
     require(kind in ("compose", "backup", "proxy") or (kind == "tunnel" and device is not None)
-            or (kind == "bookmark" and desktop is not None), "Missing handoff type")
+            or (kind in ("bookmark", "history") and desktop is not None), "Missing handoff type")
     require((device is None) != (desktop is None), "Select a single client")
     stage = "android" if device is not None else "desktop"
     require(re.fullmatch(r"/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+", root)
@@ -168,6 +169,8 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
             pattern = identifier + b" " + identifier if kind in ("backup", "tunnel", "proxy") else rb"rkhttp[a-f0-9]{32}"
             if kind == "bookmark":
                 pattern = rb"browser\.bookmarks"
+            elif kind == "history":
+                pattern = rb"browser\.history"
             require(re.fullmatch(rb"[a-zA-Z0-9_-]{43} " + pattern, payload), "Invalid login file")
             password, target = payload.split(b" ", 1)
             relay = stack.enter_context(socketserver.ThreadingTCPServer(("127.0.0.1", 0), stream_handler(ssh, root)))
@@ -179,7 +182,7 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
             for expected in ("LOGIN", "INVENTORY", "REVOKED"):
                 require(stream.readline(100).strip() == expected.encode(), stage + " failed at " + expected)
                 print("PASS", stage, "LinuxSystem", kind, expected, flush=True)
-            pair = stream.readline({"proxy": 487, "tunnel": 242, "bookmark": 178}.get(kind, 216)).strip()
+            pair = stream.readline({"proxy": 487, "tunnel": 242, "bookmark": 178, "history": 211}.get(kind, 216)).strip()
             if kind == "proxy":
                 profile, orphan = target.split()
                 sub = b"sub-" + orphan.replace(b"-", b"") + b"-[a-f0-9]{64}"
@@ -191,6 +194,9 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
                 code = (b"tpf-" if profile == record else b"tdf-") + record.replace(b"-", b"") + b"-[a-f0-9]{64}"
                 require(re.fullmatch(identifier + b" " + code + b" " + code, pair) and len(set(pair.split())) == 3,
                         "Invalid tunnel approval")
+            elif kind == "history":
+                require(re.fullmatch(rb"[a-f0-9]{32} uplan-[a-f0-9]{32}( hst-[a-f0-9]{64}){2}", pair)
+                        and len(set(pair.split())) == 4, "Invalid history approval")
             elif kind == "bookmark":
                 require(re.fullmatch(rb"uplan-[a-f0-9]{32}( bkm-[a-f0-9]{64}){2}", pair)
                         and len(set(pair.split())) == 3, "Invalid bookmark approval")

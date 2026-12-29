@@ -12,6 +12,7 @@ param(
     [switch] $ExerciseComponentRetryOnly,
     [switch] $ExerciseBookmarkUninstallOnly,
     [switch] $ExerciseBookmarkDesktopOnly,
+    [switch] $ExerciseHistoryDesktopOnly,
     [switch] $ExerciseComposeUninstallOnly,
     [switch] $ExerciseComposePipeOnly,
     [switch] $ExerciseComposeDesktopOnly,
@@ -42,7 +43,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows VM with -ConfirmMachineChanges.' }
-$desktopRecords = $ExerciseComposeDesktopOnly -or $ExerciseBookmarkDesktopOnly -or $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
+$browserDesktop = $ExerciseBookmarkDesktopOnly -or $ExerciseHistoryDesktopOnly
+$desktopRecords = $ExerciseComposeDesktopOnly -or $browserDesktop -or $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
 $nginxBookmark = $ExerciseNginxBookmarkOnly -or $ExerciseNginxBookmarkConflictOnly
 $runningNginx = $ExerciseRunningNginxOnly -or $nginxBookmark
 $exerciseNginx = $ExerciseNginxOnly -or $runningNginx
@@ -2200,14 +2202,27 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
         $previous = '[]'
         foreach ($purge in @($false,$true)) {
             if ($desktopRecords) {
-                $scenario = if ($ExerciseBookmarkDesktopOnly) { 'bookmark' } elseif ($ExerciseTunnelDesktopOnly) { 'tunnel' } else { 'proxy' }
+                $scenario = if ($ExerciseHistoryDesktopOnly) { 'history' } elseif ($ExerciseBookmarkDesktopOnly) { 'bookmark' } elseif ($ExerciseTunnelDesktopOnly) { 'tunnel' } else { 'proxy' }
                 $profileType = if ($ExerciseTunnelDesktopOnly) { 'tunnels.profiles.' } else { 'proxy.profiles.' }
                 $prefix = if ($ExerciseTunnelDesktopOnly) { 'tpf' } else { 'prf' }
                 $handoff = Start-DesktopHandoff $scenario $previous
                 $child = $handoff.Child
                 try {
                     $selection = $handoff.Selection
-                    if ($ExerciseBookmarkDesktopOnly) {
+                    if ($ExerciseHistoryDesktopOnly) {
+                        if ($selection.Rows.Count -ne 1 -or $selection.Rows[0].Plan -cnotmatch '\Auplan-[0-9a-f]{32}\z' -or
+                            $selection.Codes -cnotmatch '\Ahst-[a-f0-9]{64}\z' -or $selection.Revoked -cnotmatch '\Ahst-[a-f0-9]{64}\z' -or
+                            $selection.Revoked -ceq $selection.Codes -or ([guid]$selection.Rows[0].Id -eq [guid]::Empty) -ne $purge) {
+                            throw 'Unexpected history approval.'
+                        }
+                        Assert-Blocked @{HistoryAuthorization=$selection.Revoked} 'Business approval or purge blocked.'
+                        if ($purge) {
+                            Write-Output 'PASS WindowsSystem native desktop verified history receipt, empty history and preserved bookmark ID after reinstall'
+                        } else {
+                            Assert-Blocked @{HistoryAuthorization=$selection.Codes; RemoveData=$true; ConfirmRemoveData=$true} 'Business approval or purge blocked.'
+                            Write-Output 'PASS WindowsSystem retained bookmark prevented history-only purge before stop'
+                        }
+                    } elseif ($ExerciseBookmarkDesktopOnly) {
                         if ($selection.Rows.Count -ne 1 -or $selection.Rows[0].Id -cne [guid]::Empty.ToString() -or
                             $selection.Rows[0].Plan -cnotmatch '\Auplan-[0-9a-f]{32}\z' -or
                             $selection.Codes -cnotmatch '\Abkm-[0-9a-f]{64}\z') { throw 'Unexpected bookmark approval.' }
@@ -2216,10 +2231,11 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
                         $selection.Codes -cnotmatch ("^$prefix-" + '[0-9a-f]{32}-[0-9a-f]{64},' + "$prefix-" + '[0-9a-f]{32}-[0-9a-f]{64}$')) {
                         throw 'Expected two desktop profile approvals.'
                     }
-                    if ($purge -and !$ExerciseBookmarkDesktopOnly) { Write-Output "PASS $scenario desktop SDK verified both profile receipts and empty profile list after reinstall" }
+                    if ($purge -and !$browserDesktop) { Write-Output "PASS $scenario desktop SDK verified both profile receipts and empty profile list after reinstall" }
                     $previous = ConvertTo-Json -InputObject $selection.Rows -Compress
                     $request = @{ExpectedInstallationId=$original[0]}
-                    if ($ExerciseBookmarkDesktopOnly) { $request.BookmarkAuthorization = $selection.Codes }
+                    if ($ExerciseHistoryDesktopOnly) { $request.HistoryAuthorization = $selection.Codes }
+                    elseif ($ExerciseBookmarkDesktopOnly) { $request.BookmarkAuthorization = $selection.Codes }
                     elseif ($ExerciseTunnelDesktopOnly) { $request.TunnelAuthorizations = $selection.Codes }
                     else { $request.ProxyAuthorizations = $selection.Codes }
                     if ($purge) { $request.RemoveData=$true; $request.ConfirmRemoveData=$true; $request.RemoveComponents='mihomo' }
@@ -2238,13 +2254,18 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
                 if (!$result.succeeded) { throw 'Desktop handoff refused.' }
                 foreach ($item in $selection.Rows) {
                     $row = $result.completed[$index++]
-                    $target = if ($ExerciseBookmarkDesktopOnly) { 'browser.bookmarks' } else { $profileType + $item.Id.Replace('-','') }
+                    $target = if ($ExerciseHistoryDesktopOnly) { 'browser.history' } elseif ($ExerciseBookmarkDesktopOnly) { 'browser.bookmarks' } else { $profileType + $item.Id.Replace('-','') }
                     if ($row.stage -cne 'ProcessExplicitBusinessData' -or $row.targetId -cne $target) {
                         throw 'Wrong record or uninstall order.'
                     }
                 }
                 if ($result.completed[$index].stage -cne 'RemovePrograms') { throw 'Unexpected platform order.' }
-                if ($ExerciseBookmarkDesktopOnly) {
+                if ($ExerciseHistoryDesktopOnly) {
+                    if (($purge -and $result.completed[-1].stage -cne 'CleanPlatformData') -or $lines[0] -cmatch 'hst-[a-f0-9]{64}') {
+                        throw 'Unexpected history installation receipt.'
+                    }
+                    Write-Output "PASS WindowsSystem native history same URL drift, cancel, HWND, masked reveal, revoke, fresh handoff and close, purge $purge plan $($result.planId)"
+                } elseif ($ExerciseBookmarkDesktopOnly) {
                     Write-Output "PASS WindowsSystem bookmark desktop cancel, masked reveal, revoke, replay denied and fresh handoff, purge $purge steps $($result.completed.Count)"
                 } else {
                     Write-Output "PASS WindowsSystem $scenario desktop picker reverse order, hidden codes revealed and transferred by pipe, purge $purge steps $($result.completed.Count)"

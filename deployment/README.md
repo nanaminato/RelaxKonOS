@@ -566,6 +566,8 @@ Android 跨机验收分别使用 `--tunnel-definition-android <私有目录>` �
 
 Linux 系统版的桌面书签交接使用 `--bookmark-desktop <私有目录>`，按 Compose 桌面交接的目录和 SSH 要求调用 [Linux 驱动](../Tests/Deployment/linux_uninstall_clients.py)，指定 `kind="bookmark"` 和 `desktop=<桌面验收 DLL>`。临时 PAM 账号初始必须没有书签。先撤销一次，再从控件交接新授权。验收引擎拒绝旧码和未授权清空、保留卸载、按原身份重装、拒绝重放，最后用同一账号核对删除数量为 2 的回执和空书签列表，再清空测试安装。
 
+原生历史授权专项使用同一份 Windows x64 自包含桌面验收程序。Windows 系统版在隔离虚拟机运行 `-ExerciseHistoryDesktopOnly`。Linux 系统版使用 `--history-desktop <私有目录>` 和 `kind="history"`，由 Windows 端通过上述 Linux 驱动交接。两种场景均要求全新测试账号。程序通过原生 HWND 承载透明的授权窗口，不在屏幕显示一次性码。它使用真实 SDK 上报访问，在确认期间重复访问同一网址，核对旧评审失效，再依次取消、撤销、重新签发并交接。仅授权历史时，有书签会阻止清空。保留卸载后核对安装身份、已用授权、历史回执和原书签 ID、标题及网址。只删除该测试书签后清理安装。程序通过回调自动确认和读取控件，未模拟人工操作。
+
 单独使用 `-ExerciseBookmarkDesktopOnly` 验收[桌面浏览器书签交接](../docs/applications/RelaxKonOS.Browser.md#清空书签与卸载)。桌面程序在同一临时普通账号创建两条书签，先取消确认，再从弹窗显示并撤销授权，核对重复撤销返回 404。重新签发后仅从只读控件向私有管道传递授权。保留卸载后核对原安装身份、重放拒绝、本账号清空回执和空列表，再用新书签及新计划执行清空卸载。
 
 单独指定 `-ExerciseTunnelDesktopOnly` 可用同一套 Windows 桌面验收工具验证隧道授权。每次创建两个空档案并写入随机测试令牌，检查列表只返回配置标记和修订 2。反向选择两个档案后，脚本核对卸载顺序和重装后的两份操作回执，再创建两条新记录验证清空。

@@ -177,6 +177,24 @@ def sign_in(device):
                                   deviceName=device, clientVersion="1.0"))["tokens"]
 
 
+if sys.argv[3:4] == ["--history-client"]:
+    assert user == "rktest" and Path(__file__) == Path("/opt/recovery-roles.py")
+    assert Path("/run/systemd/container").read_text().strip() == "systemd-nspawn"
+    plan, retained = sys.argv[4:]
+    assert re.fullmatch("uplan-[a-f0-9]{32}", plan) and re.fullmatch("[a-f0-9]{32}", retained)
+    login = sign_in("Desktop history receipt")
+    token = login["accessToken"]
+    assert api("browser/history/removal/receipts/" + plan) == dict(planId=plan, dataId="browser.history", removed=2)
+    assert api("browser/history") == []
+    item, = api("browser/bookmarks")
+    assert uuid.UUID(item["id"]).hex == retained and item["title"] == "Retained" and item["url"] == "https://retained.example/"
+    api("browser/bookmarks/" + item["id"], method="DELETE", expected=204)
+    assert not api("browser/bookmarks")
+    api("auth/logout", dict(refreshToken=login["refreshToken"]), expected=204)
+    print("PASS LinuxSystem desktop history receipt, empty history, retained bookmark ID and content after reinstall")
+    sys.exit(0)
+
+
 if sys.argv[3:4] == ["--bookmark-client"]:
     assert user == "rktest" and Path(__file__) == Path("/opt/recovery-roles.py")
     assert Path("/run/systemd/container").read_text().strip() == "systemd-nspawn"

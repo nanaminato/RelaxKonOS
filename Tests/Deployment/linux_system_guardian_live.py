@@ -899,34 +899,47 @@ if Path('/opt/test-proxy-client').is_file():
     print('PASS LinuxSystem proxy client uninstall and cleanup')
     sys.exit(0)
 
-if Path('/opt/test-bookmark-client').is_file():
+if Path('/opt/test-browser-client').is_file():
+    scenario = Path('/opt/test-browser-client').read_text()
+    assert scenario in ('--bookmark', '--history')
+    history = scenario == '--history'
+    name = scenario[2:]
+    flag = scenario + '-authorization'
     import secrets
     password = secrets.token_urlsafe(32)
     subprocess.run(['chpasswd'], input='rktest:' + password + '\n', text=True, check=True, timeout=15)
     roles = ('server', 'guardian', 'privileged-helper')
     before = [pid(role) for role in roles]
-    plan, revoked, issued = receive_approval('desktop', password + ' browser.bookmarks', 176, count=3)
+    if history:
+        retained, plan, revoked, issued = receive_approval('desktop', password + ' browser.history', 209, count=4)
+        assert re.fullmatch('[0-9a-f]{32}', retained) and int(retained, 16)
+        print('PASS LinuxSystem native history HWND, same URL drift, cancel, masked reveal, revoke and fresh handoff')
+    else:
+        plan, revoked, issued = receive_approval('desktop', password + ' browser.bookmarks', 176, count=3)
     assert re.fullmatch('uplan-[a-f0-9]{32}', plan)
-    assert all(re.fullmatch('bkm-[a-f0-9]{64}', code) for code in (revoked, issued))
-    remove('--bookmark-authorization', revoked, expect=66)
+    assert all(re.fullmatch(('hst-' if history else 'bkm-') + '[a-f0-9]{64}', code) for code in (revoked, issued))
+    remove(flag, revoked, expect=66)
     remove('--remove-data', expect=66)
+    if history:
+        remove(flag, issued, '--remove-data', expect=66)
+        print('PASS LinuxSystem retained bookmark blocked history-only purge')
     assert before == [pid(role) for role in roles]
-    print('PASS LinuxSystem revoked desktop bookmark approval and unapproved purge both blocked before stop')
-    remove('--bookmark-authorization', issued)
+    print(f'PASS LinuxSystem revoked desktop {name} approval and unapproved purge both blocked before stop')
+    remove(flag, issued)
     confirm_client_closed()
     assert data.exists() and not program.exists()
-    print('PASS LinuxSystem account bookmarks removed at stage six, platform data retained')
+    print(f'PASS LinuxSystem account {name} records removed at stage six, platform data retained')
     assert install() == identity
     running = pid('server')
-    remove('--bookmark-authorization', issued, expect=66)
+    remove(flag, issued, expect=66)
     assert running and pid('server') == running
-    print('PASS LinuxSystem original installation identity and desktop bookmark replay refused')
+    print(f'PASS LinuxSystem original installation identity and desktop {name} replay refused')
     version = Path(f'/proc/{running}/exe').resolve(strict=True).parent.parent.name
-    subprocess.run([sys.executable, '/opt/recovery-roles.py', version, 'rktest', '--bookmark-client', plan],
+    subprocess.run([sys.executable, '/opt/recovery-roles.py', version, 'rktest', scenario + '-client', plan, *([retained] if history else [])],
                    input=password + '\n', text=True, check=True, timeout=60)
     remove('--remove-data')
     assert not data.exists() and not program.exists()
-    print('PASS LinuxSystem bookmark client uninstall and cleanup')
+    print(f'PASS LinuxSystem {name} client uninstall and cleanup')
     sys.exit(0)
 
 if Path('/opt/test-bookmark-uninstall').is_file():
