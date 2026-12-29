@@ -102,6 +102,8 @@ Linux 系统版随自动启动选项管理 `relaxkonos-docker-watch.service`。�
 
 Linux 系统版的 `relaxkonos-proxy-expiry.service` 和 Windows 系统版的 `RelaxKonOSProxyExpiry` 随安装、升级与卸载管理，单独停止 Server 不会停止凭据到期检查。Windows 使用 LocalService、单独的服务 SID 和专用 Helper 管道。Linux 和 Windows 系统版卸载前均检查受管 sing-box 服务注册，存在时保留数据和清空数据均被阻断，避免失去凭据到期检查。个人版不接管系统服务。
 
+Linux 系统版固定路径 `/var/lib/relaxkonos/proxy-server` 在删除运行时文件后可能仅剩 `state/instance.lock`。平台清空逐阶段复核目录和锁的身份，要求两个目录均归 root 所有且组和其他用户无写权限，锁须为 root 所有、权限 0600、单链接的空普通文件，且可以独占加锁。最终只解除该文件的链接并移除空目录。其他内容、额外链接、仍在使用的锁、非固定路径或仍注册的服务均会阻止清空。桌面预览只查元数据，锁占用由卸载器实测。
+
 默认系统卸载保留组件的二进制、配置、托管标记、数据库、共享所有权记录和 Guardian 定义。Windows Nginx、Mihomo、FRP 使用独立 SCM 服务；Linux FRP 使用独立 systemd unit。卸载 Server/Guardian/Helper 不停止这些独立组件，原路径重装按持久化托管记录和实际服务状态恢复管理。
 
 Linux Mihomo 保留 systemd 策略和 `/etc/relaxkonos/proxy/`，重装不擅自启动或重启组件。Nginx 和 SMB 的系统服务、配置与共享保持原状。卸载时可以保留平台数据，也可以显式请求清空。平台数据与第三方组件分开选择。

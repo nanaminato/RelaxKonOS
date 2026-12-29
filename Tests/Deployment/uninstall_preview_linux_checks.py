@@ -271,6 +271,38 @@ class PreviewTests(unittest.TestCase):
             self.assertFalse(check(root, "proxy-artifacts"))
             self.assertFalse(check(root, "inbound-head"))
 
+    @unittest.skipUnless(sys.platform == "linux", "Requires Linux descriptor traversal")
+    def test_fixed_runtime_lock_metadata(self):
+        check = runpy.run_path(str(SOURCE))["inspect"]
+        check.__globals__["mounts"] = set()
+        with tempfile.TemporaryDirectory() as root:
+            def blocked():
+                return check(root, "fixed-runtime", owner=os.getuid())
+
+            state = Path(root, "state")
+            state.mkdir(mode=0o700)
+            self.assertTrue(blocked())
+            lock = state / "instance.lock"
+            lock.touch(mode=0o600)
+            self.assertFalse(blocked())
+            lock.write_bytes(b"not empty")
+            self.assertTrue(blocked())
+            lock.write_bytes(b"")
+            lock.chmod(0o644)
+            self.assertTrue(blocked())
+            lock.chmod(0o600)
+            extra = Path(root, "runtime.archive")
+            extra.touch()
+            self.assertTrue(blocked())
+            extra.unlink()
+            extra = state / "archive-state.json"
+            extra.symlink_to("absent")
+            self.assertTrue(blocked())
+            extra.unlink()
+            lock.unlink()
+            lock.symlink_to("absent")
+            self.assertTrue(blocked())
+
     def test_nginx_metadata_only(self):
         for user in (True, False):
             for present in (True, False, None, "absent"):

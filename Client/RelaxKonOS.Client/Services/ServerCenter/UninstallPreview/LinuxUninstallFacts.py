@@ -108,7 +108,7 @@ def inspect(path, operation="stat", *, owner=None, limit=LIMIT):
         if operation == "stat":
             require(stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode))
             return info
-        directory = operation in ("nonempty", "proxy-artifacts", "inbound-head", "instances", "database-control", "compose")
+        directory = operation in ("nonempty", "proxy-artifacts", "inbound-head", "instances", "database-control", "fixed-runtime", "fixed-runtime-state", "compose")
         require(stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode))
         if owner is not None:
             require(info.st_uid == owner and not info.st_mode & 0o022)
@@ -149,6 +149,23 @@ def inspect(path, operation="stat", *, owner=None, limit=LIMIT):
                             for e in entries)
                     elif operation == "inbound-head":
                         content = any(e.name.startswith("proxy-server.head") for e in entries)
+                    elif operation == "fixed-runtime":
+                        # The uninstaller alone acquires the exclusive lock.
+                        content = [e.name for e in entries] != ["state"]
+                        if not content:
+                            try:
+                                content = inspect(path + "/state", "fixed-runtime-state", owner=owner)
+                            except FileNotFoundError as error:
+                                raise ValueError() from error
+                    elif operation == "fixed-runtime-state":
+                        content = [e.name for e in entries] != ["instance.lock"]
+                        if not content:
+                            try:
+                                lock = os.stat("instance.lock", dir_fd=fd, follow_symlinks=False)
+                            except FileNotFoundError as error:
+                                raise ValueError() from error
+                            content = not (stat.S_ISREG(lock.st_mode) and lock.st_uid == owner and lock.st_nlink == 1
+                                           and lock.st_size == 0 and stat.S_IMODE(lock.st_mode) == 0o600)
                     elif operation == "database-control":
                         content = False
                         for entry in entries:
@@ -610,6 +627,10 @@ def main():
                         pass
             for name in names:
                 try:
+                    if name == "proxy-server" and root == state == "/var/lib/relaxkonos":
+                        if inspect(root + "/" + name, "fixed-runtime", owner=0):
+                            return True
+                        continue
                     inspect(root + "/" + name)
                     return True
                 except FileNotFoundError:

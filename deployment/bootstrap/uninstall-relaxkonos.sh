@@ -511,6 +511,72 @@ check_samba_scope() {
   samba_revision=$current
 }
 
+# The fixed Linux sing-box host leaves only its instance lock behind. Bind
+# that exact empty shell to the first check and never recursively erase it.
+fixed_proxy_revision=
+check_fixed_proxy() {
+  [[ $REMOVE_DATA == true && $DATA_ROOT == /var/lib/relaxkonos ]] || return 0
+  local snapshot
+  snapshot=$(python3 -I - "$DATA_ROOT" "$fixed_proxy_revision" "${1:-verify}" <<'PY'
+import contextlib, fcntl, hashlib, os, stat, sys
+root, expected, action = sys.argv[1:]
+
+def require(condition):
+    if not condition:
+        raise ValueError()
+
+def inspect(stack):
+    evidence = []
+    def directory(path, parent=None):
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+        stack.callback(os.close, fd)
+        info = os.fstat(fd)
+        require(info.st_uid == 0 and not info.st_mode & 0o022)
+        evidence.append((info.st_dev, info.st_ino, info.st_mode, info.st_ctime_ns if parent is not None else None))
+        return fd
+
+    data = directory(root)
+    try:
+        runtime = directory("proxy-server", data)
+    except FileNotFoundError:
+        require(expected in ("", "absent"))
+        return "absent"
+    require(os.listdir(runtime) == ["state"])
+    state = directory("state", runtime)
+    require(os.listdir(state) == ["instance.lock"])
+    info = os.stat("instance.lock", dir_fd=state, follow_symlinks=False)
+    require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and info.st_nlink == 1 and
+            info.st_size == 0 and stat.S_IMODE(info.st_mode) == 0o600)
+    fd = os.open("instance.lock", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=state)
+    stack.callback(os.close, fd)
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    require(os.path.samestat(info, os.fstat(fd)))
+    evidence.append((info.st_dev, info.st_ino, info.st_mode, info.st_ctime_ns))
+    revision = hashlib.sha256(repr(evidence).encode("ascii")).hexdigest()
+    require(expected == revision or (not expected and action == "verify"))
+    if action == "remove":
+        for parent, name, opened in ((data, "proxy-server", runtime), (runtime, "state", state), (state, "instance.lock", fd)):
+            require(os.path.samestat(os.stat(name, dir_fd=parent, follow_symlinks=False), os.fstat(opened)))
+        require(os.fstat(fd).st_size == 0 and os.fstat(fd).st_nlink == 1)
+        os.unlink("instance.lock", dir_fd=state)
+        os.rmdir("state", dir_fd=runtime)
+        os.rmdir("proxy-server", dir_fd=data)
+        os.fsync(data)
+    return revision
+
+try:
+    require(root == "/var/lib/relaxkonos" and action in ("verify", "remove"))
+    with contextlib.ExitStack() as stack:
+        print(inspect(stack))
+except (OSError, ValueError):
+    print("Runtime files, ownership change or active sing-box lock prevent data removal.", file=sys.stderr)
+    sys.exit(66)
+PY
+  ) || return $?
+  [[ $snapshot =~ ^(absent|[0-9a-f]{64})$ ]] || return 66
+  fixed_proxy_revision=$snapshot
+}
+
 # Compare both roots, the active payload and every managed unit before stopping anything.
 check_removal() {
   local observed
@@ -928,8 +994,10 @@ try:
                                 fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
                             except BlockingIOError:
                                 guard(False)
+            if base != "/var/lib/relaxkonos" or base != data:
+                guard(not os.path.lexists(base+"/proxy-server"))
             for child in ("deployment/pending-transaction.json","tunnels/frpc-publication.journal.json",
-                          "databases","proxy-server","mysql",
+                          "databases","mysql",
                           "proxy/state/proxy-server.protected","proxy/state/proxy-server.protected.staged"):
                 guard(not os.path.lexists(base+"/"+child))
             # The maintenance command can only report Mihomo remnants. Selecting
@@ -964,6 +1032,7 @@ PY
   ) || return $?
   check_samba_scope || return 66
   [[ $observed =~ ^[0-9a-f]{64}\ [0-9a-f]{64}\ [0-9a-f]{64}$ ]] || return 66
+  check_fixed_proxy || return $?
   if [[ -z $removal_revision ]]; then
     read -r removal_revision platform_revision remaining_revision <<< "$observed"
   fi
@@ -1277,6 +1346,7 @@ remove_system_data() {
   mark_uninstalled
   confirm_purge_step data
   check_samba_scope
+  check_fixed_proxy remove || exit 70
   # Do not delete the reinstallation identity as a side effect of a
   # failed directory walk. Stop at the first failed target, and never
   # include an independent Guardian in the final removal.
@@ -1285,7 +1355,7 @@ remove_system_data() {
   shopt -s dotglob nullglob
   for entry in "$DATA_ROOT"/*; do
     case "$entry" in
-      "$DATA_ROOT/.purge-sqlite") exit 70 ;;
+      "$DATA_ROOT/.purge-sqlite"|"$DATA_ROOT/proxy-server") exit 70 ;;
       "$DATA_ROOT/install-state.json"|"$DATA_ROOT/deployment"|"$DATA_ROOT/server") continue ;;
       "$DATA_ROOT/guardian") if [[ $KEEP_GUARDIAN == true ]]; then continue; fi ;;
     esac
