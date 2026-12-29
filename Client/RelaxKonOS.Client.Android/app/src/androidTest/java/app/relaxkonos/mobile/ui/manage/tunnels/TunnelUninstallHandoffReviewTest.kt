@@ -37,7 +37,7 @@ class TunnelUninstallHandoffReviewTest {
         awaitOne(hasText(name) and hasClickAction() and isEnabled()).performScrollTo().performClick()
     }
 
-    @Test fun linuxSystem() {
+    @Test fun system() {
         val name = InstrumentationRegistry.getArguments().getString("tunnelPipe")
         org.junit.Assume.assumeTrue(name != null)
         require(name != null && name.matches(Regex("rk-tunnel-[a-f0-9]{32}")))
@@ -60,7 +60,8 @@ class TunnelUninstallHandoffReviewTest {
         send(name)
         val host = input.readLine().split(' ')
         require(host.size == 5 && host[0].toInt() in 1024..65535)
-        require(host[1] == "rktest" && host[4].matches(Regex("[A-Za-z0-9_-]{43}")))
+        if (host[1] == "rktest") require(host[4].matches(Regex("[A-Za-z0-9_-]{43}")))
+        else require(host[1].matches(Regex("rkbook[a-f0-9]{12}")) && host[4].matches(Regex("Aa1![a-f0-9]{60}")))
         val profileId = UUID.fromString(host[2]).toString()
         val record = UUID.fromString(host[3]).toString()
         val profileOnly = profileId == record

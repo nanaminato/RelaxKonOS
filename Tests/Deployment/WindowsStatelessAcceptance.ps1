@@ -18,6 +18,7 @@ param(
     [switch] $ExerciseBackupLockedOnly,
     [switch] $ExerciseProxyUninstallOnly,
     [switch] $ExerciseTunnelUninstallOnly,
+    [ValidateSet('definition','profile')][string] $ExerciseTunnelAndroid,
     [switch] $ExerciseProxyDesktopOnly,
     [switch] $ExerciseTunnelDesktopOnly,
     [switch] $ExerciseNginxOnly,
@@ -36,7 +37,7 @@ if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows 
 $desktopRecords = $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
 $exerciseNginx = $ExerciseNginxOnly -or $ExerciseRunningNginxOnly
 $exerciseBackup = $ExerciseBackupAndroidOnly -or $ExerciseBackupLockedOnly -or $ExerciseBackupUninstallOnly -or $ExerciseBackupDesktopOnly -or $ExerciseBackupCustomOnly
-$exerciseRecords = $exerciseBackup -or $exerciseNginx -or $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
+$exerciseRecords = $ExerciseTunnelAndroid -or $exerciseBackup -or $exerciseNginx -or $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
 $desktopFixture = Join-Path $PSScriptRoot 'desktop\RelaxKonOS.WindowPreviews.Tests.exe'
 if ($desktopRecords -and !(Test-Path -LiteralPath $desktopFixture -PathType Leaf)) { throw 'Missing desktop fixture.' }
 if ($exerciseRecords -and ($Mode -ne 'windowsSystem' -or $PSVersionTable.PSVersion.Major -lt 7 -or
@@ -66,7 +67,7 @@ if ($exerciseNginx) {
         throw 'Expected a clean VM and pinned Nginx archive.'
     }
 }
-if ($ExerciseBackupAndroidOnly) {
+if ($ExerciseBackupAndroidOnly -or $ExerciseTunnelAndroid) {
     if (![Console]::IsInputRedirected -or ![Console]::IsOutputRedirected) { throw 'Requires the private Android acceptance pipes.' }
     $mobileSecret = [Console]::ReadLine()
     if ($mobileSecret -cnotmatch '\AAa1![0-9a-f]{60}\z') { throw 'Expected a one-time test account secret.' }
@@ -1408,7 +1409,7 @@ if ($exerciseRecords) {
     $profilePath = Join-Path "$env:SystemDrive\Users" $accountName
     if (Test-Path -LiteralPath $profilePath) { throw 'Unexpected profile.' }
     $secret = 'Aa1!' + [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(30))
-    if ($ExerciseBackupAndroidOnly) { $secret = $mobileSecret }
+    if ($ExerciseBackupAndroidOnly -or $ExerciseTunnelAndroid) { $secret = $mobileSecret }
     $secure = ConvertTo-SecureString $secret -AsPlainText -Force
     $account = New-LocalUser -Name $accountName -Password $secure -AccountExpires (Get-Date).AddMinutes(15)
     $headers = @{}
@@ -1457,6 +1458,10 @@ if ($exerciseRecords) {
         if ($Json) { $argsForRequest.ContentType = 'application/json'; $argsForRequest.Body = $Json }
         $response = Invoke-WebRequest @argsForRequest
         if ($response.StatusCode -ne $Expected) { throw "Unexpected $Route status $($response.StatusCode)" }
+        if ($Route -clike 'tunnels/uninstall/*' -and $Expected -in 200,204 -and (
+                'no-store' -notin $response.Headers['Cache-Control'] -or 'no-referrer' -notin $response.Headers['Referrer-Policy'])) {
+            throw 'Missing private tunnel response headers.'
+        }
         if ($Expected -eq 200 -or ($exerciseBackup -and $Expected -eq 202) -or $Route -cin @('proxy/profiles','tunnels/profiles','tunnels')) { return [Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray()) }
     }
     try {
@@ -1717,6 +1722,103 @@ if ($exerciseRecords) {
             $body = @{identifier=$accountName; password=$secret; deviceName='P5'; clientPlatform='windows'; clientVersion='1.0.0'}
             $login = Invoke-BookmarkTest 'auth/login' ($body | ConvertTo-Json -Compress) | ConvertFrom-Json
             $headers.Authorization = 'Bearer ' + $login.tokens.accessToken
+            if ($ExerciseTunnelAndroid) {
+                $profileOnly = $ExerciseTunnelAndroid -eq 'profile'
+                $targetKind = if ($profileOnly) { 'tunnels.profiles' } else { 'tunnels.definitions' }
+                function Add-TestProfile([string]$Name, [int]$Endpoint) {
+                    $config = @{name=$Name;host='127.0.0.1';port=$Endpoint;authKind='token';tlsMode='default';runtimeMode='managed'}
+                    $entry = Invoke-BookmarkTest 'tunnels/profiles' ($config | ConvertTo-Json -Compress) 201 | ConvertFrom-Json
+                    $value = [guid]::NewGuid().ToString('N')
+                    $change = @{token=$value;expectedRevision=$entry.revision}
+                    Invoke-BookmarkTest "tunnels/profiles/$($entry.id)/secret" ($change | ConvertTo-Json -Compress) 204 PUT
+                    return @{Id=$entry.id;Value=$value}
+                }
+                function Read-TestCipher([guid]$Id) {
+                    $key = $Id.ToString('N')
+                    return Read-GuardianScalar 'server\relaxkonos.db' "SELECT ProtectedValue FROM tunnel_secrets WHERE lower(replace(ServerProfileId,'-',''))='$key'"
+                }
+                function Remove-TestRow([string]$Id,[string]$OwnerId,[int]$Revision,[string]$Kind) {
+                    $subject = @{recordId=$Id;profileId=$OwnerId;revision=$Revision;dataId=$Kind}
+                    $review = Invoke-BookmarkTest 'tunnels/removals/review' ($subject | ConvertTo-Json -Compress)
+                    $body = '{"review":' + $review + ',"confirmedDataId":"' + $Kind + '"}'
+                    $receipt = Invoke-BookmarkTest 'tunnels/removals/apply' $body | ConvertFrom-Json
+                    if ($receipt.recordId -cne $Id -or $receipt.dataId -cne $Kind) { throw 'Wrong online cleanup receipt.' }
+                }
+                if (!$purge) {
+                    Import-AcceptanceSqlite
+                    $selectedProfile = Add-TestProfile 'Selected' 17099
+                    $profileId = $selectedProfile.Id
+                    if ($profileOnly) {
+                        $keep = Add-TestProfile 'Other' 17098
+                        $recordId = $profileId
+                        $revision = 2
+                        $prefix = 'tpf'
+                    } else {
+                        $keep = $selectedProfile
+                        $drafts = @(foreach ($index in 1,2) {
+                            $definition = @{serverProfileId=$profileId;name="Draft$index";protocol='tcp';localHost='127.0.0.1'
+                                localPort=(2020+$index);remotePort=(2200+$index);enabled=$false;encryption=$false;compression=$false}
+                            Invoke-BookmarkTest 'tunnels' ($definition | ConvertTo-Json -Compress) 201 | ConvertFrom-Json
+                        })
+                        $recordId = $drafts[0].id
+                        $revision = $drafts[0].revision
+                        $prefix = 'tdf'
+                    }
+                    $cipher = Read-TestCipher $keep.Id
+                    if (!$cipher -or !(Read-TestCipher $profileId)) { throw 'Missing encrypted tunnel fixture.' }
+                    Invoke-BookmarkTest 'auth/logout' '{"refreshToken":null}' 204
+                    $headers.Clear()
+                    Assert-TestListener
+                    [Console]::WriteLine("MOBILE $port $accountName $profileId $recordId")
+                    $reply = [Console]::ReadLine()
+                    $hex = ([guid]$recordId).ToString('N')
+                    $pattern = "$prefix-$hex-" + '[a-f0-9]{64}'
+                    if ($reply -cnotmatch "\A([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}) ($pattern) ($pattern)\z" -or
+                        $Matches[2] -ceq $Matches[3]) { throw 'Unexpected Android tunnel response.' }
+                    $operation = $Matches[1]
+                    $revoked = $Matches[2]
+                    $code = $Matches[3]
+                    Assert-TestListener
+                    Assert-Blocked @{TunnelAuthorizations=$revoked} 'Business approval or purge blocked.'
+                    Assert-Blocked @{TunnelAuthorizations=$code;RemoveData=$true;ConfirmRemoveData=$true} 'Business approval or purge blocked.'
+                    Write-Output 'PASS WindowsSystem revoked Android code and incomplete purge blocked before stop'
+                    $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -TunnelAuthorizations $code | Where-Object { "$_" -clike 'uninstall-execution *' })
+                    [Console]::WriteLine('MOBILE REMOVED')
+                    if ([Console]::ReadLine() -cne 'CLOSED') { throw 'Android tunnel dialog did not close.' }
+                    Assert-Removed
+                    if ($lines.Count -ne 1) { throw 'Missing tunnel receipt.' }
+                    $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+                    if (!$result.succeeded -or $result.completed[3].stage -cne 'ProcessExplicitBusinessData' -or
+                        $result.completed[3].targetId -cne "$targetKind.$hex" -or $result.completed[4].stage -cne 'RemovePrograms' -or
+                        (Read-TestCipher $keep.Id) -cne $cipher -or (Read-GuardianScalar 'server\relaxkonos.db' 'SELECT COUNT(*) FROM tunnel_secrets') -ne 1) {
+                        throw 'Unexpected tunnel removal or encryption change.'
+                    }
+                    Write-Output "PASS WindowsSystem Android $ExerciseTunnelAndroid removed at stage six, retained ciphertext unchanged"
+                    Install-Candidate
+                    if ((Read-Identity)[0] -cne $original[0]) { throw 'Installation identity changed.' }
+                    Assert-Blocked @{TunnelAuthorizations=$code} 'Business approval or purge blocked.'
+                    continue
+                }
+                $receipt = Invoke-BookmarkTest "tunnels/removals/$operation" '' 200 GET | ConvertFrom-Json
+                $retained = Invoke-BookmarkTest "tunnels/profiles/$($keep.Id)" '' 200 GET | ConvertFrom-Json
+                $profiles = @(Invoke-BookmarkTest 'tunnels/profiles' '' 200 GET | ConvertFrom-Json)
+                $remaining = @(Invoke-BookmarkTest 'tunnels' '' 200 GET | ConvertFrom-Json)
+                if ($receipt.operationId -cne $operation -or $receipt.dataId -cne $targetKind -or
+                    $receipt.recordId -cne $recordId -or $receipt.revision -ne $revision -or $profiles.Count -ne 1 -or
+                    $profiles[0].id -cne $keep.Id -or $retained.revision -ne 2 -or $retained.token -cne $keep.Value -or
+                    ($profileOnly -and $remaining.Count) -or (!$profileOnly -and ($remaining.Count -ne 1 -or $remaining[0].id -cne $drafts[1].id))) {
+                    throw 'Unexpected Android tunnel retention or receipt.'
+                }
+                Write-Output 'PASS WindowsSystem same identity, receipt and neighbour verified after reinstall, replay refused'
+                if (!$profileOnly) { Remove-TestRow $drafts[1].id $profileId $drafts[1].revision 'tunnels.definitions' }
+                Remove-TestRow $keep.Id $keep.Id 2 'tunnels.profiles'
+                if ((Read-GuardianScalar 'server\relaxkonos.db' 'SELECT COUNT(*) FROM tunnel_secrets') -ne 0) { throw 'Surviving tunnel data.' }
+                & $uninstall @options -ExpectedInstallationId $original[0] -RemoveComponents mihomo -RemoveData -ConfirmRemoveData | Out-Null
+                Assert-Removed
+                if (Test-Path -LiteralPath $data) { throw 'Surviving platform data.' }
+                Write-Output 'PASS WindowsSystem isolated tunnel cleanup and confirmed purge'
+                continue
+            }
             $route = 'browser/bookmarks'
             if ($purge) {
                 $receipt = Invoke-BookmarkTest "$route/removal/receipts/$receiptId" '' 200 GET | ConvertFrom-Json
@@ -1762,6 +1864,15 @@ if ($exerciseRecords) {
                 $review = Invoke-BookmarkTest 'tunnels/uninstall/review' ($target | ConvertTo-Json -Compress)
                 $body = '{"review":' + $review + ',"confirmedDataId":"' + $target.dataId + '"}'
                 Invoke-BookmarkTest 'tunnels/removals/apply' $body 409
+                $cancelled = Invoke-BookmarkTest 'tunnels/uninstall/authorize' $body | ConvertFrom-Json
+                $revoke = @{authorizationId=$cancelled.authorizationId} | ConvertTo-Json -Compress
+                Invoke-BookmarkTest 'tunnels/uninstall/revoke?extra=1' $revoke 400
+                Invoke-BookmarkTest 'tunnels/uninstall/revoke' $revoke 204
+                Invoke-BookmarkTest 'tunnels/uninstall/revoke' $revoke 404
+                Invoke-BookmarkTest 'tunnels/uninstall/authorize' $body 409
+                Write-Output 'PASS WindowsSystem protected tunnel replies, POST revocation and replay refused'
+                $review = Invoke-BookmarkTest 'tunnels/uninstall/review' ($target | ConvertTo-Json -Compress)
+                $body = '{"review":' + $review + ',"confirmedDataId":"' + $target.dataId + '"}'
                 $tunnelGrant = Invoke-BookmarkTest 'tunnels/uninstall/authorize' $body | ConvertFrom-Json
                 $hex = $target.recordId.Replace('-','')
                 if ($tunnelGrant.authorizationId -cnotmatch ("^$prefix-$hex-" + '[0-9a-f]{64}$') -or
