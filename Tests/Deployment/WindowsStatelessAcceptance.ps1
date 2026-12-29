@@ -1932,6 +1932,20 @@ function Assert-OrphanedInbound {
     }
 }
 
+function Grant-Access([string]$capability, [string]$target) {
+    $grant = Invoke-CertificateFixtureRequest POST 'privileged/elevation' @{
+        capability=$capability; target=$target; password=$secret
+    }
+    if (!$grant.elevated) { throw 'Certificate elevation failed.' }
+}
+
+function New-TestCertificate([string[]]$domains) {
+    Grant-Access CertificateCreateSelfSigned 'certificates/self-signed'
+    $issued = Invoke-CertificateFixtureRequest POST 'certificates/self-signed' @{domains=$domains;validityDays=7} 202 ([guid]::NewGuid())
+    Wait-CertificateFixtureOperation $issued.certificateId $issued.operationId
+    return Invoke-CertificateFixtureRequest GET "certificates/$($issued.certificateId)"
+}
+
 function Test-InboundCredentialUninstall {
     function Invoke-Draft([string]$method, [string]$route, [hashtable]$body, [string]$problem = '') {
         $job = Invoke-CertificateFixtureRequest $method $route $body 202 ([guid]::NewGuid())
@@ -1952,13 +1966,44 @@ function Test-InboundCredentialUninstall {
     try {
         $null = Connect-CertificateFixture $credential
         if (Invoke-CertificateFixtureRequest GET $base) { throw 'Expected an empty inbound ledger.' }
-        if ($ExerciseInboundUninstallOnly) { Assert-OrphanedInbound }
+        $certificateOptions = @{}
+        $linkedId = [guid]::NewGuid()
+        if ($ExerciseInboundUninstallOnly) {
+            Assert-OrphanedInbound
+            function Offer-Leaf($leaf) {
+                $route = "certificates/$($leaf.id)/uninstall"
+                $review = Invoke-CertificateFixtureRequest POST "$route/review"
+                if ($review.material.revision -cne $leaf.deletionReview.revision -or
+                    $review.fingerprintSha256 -cne $leaf.fingerprintSha256) { throw 'Certificate changed.' }
+                Grant-Access CertificateDelete "$route/$($review.planId)/$($review.material.revision)"
+                $grant = Invoke-CertificateFixtureRequest POST "$route/authorize" @{review=$review;confirmed=$true}
+                if ($grant.planId -cne $review.planId -or $grant.certificateId -cne $leaf.id) { throw 'Unexpected certificate approval.' }
+                return $grant
+            }
+            $linked = New-TestCertificate @('proxy.example.com')
+            $free = New-TestCertificate @('free.example.test')
+            $linkedId = $linked.id
+            $linkedRoute = "certificates/$linkedId"
+            $stale = Offer-Leaf $linked
+        }
         $inbound = [guid]::NewGuid()
         Invoke-Draft PUT proxy-server/configuration @{expectedRevision=0; inbounds=@(@{
             id=$inbound;name='P5 Draft';protocol='trojan';listenAddress='127.0.0.1';listenPort=24443
             publicHost='proxy.example.com';publicPort=24443;serverName='proxy.example.com'
-            certificateId=[guid]::NewGuid();enabled=$false
+            certificateId=$linkedId;enabled=$false
         })}
+        if ($ExerciseInboundUninstallOnly) {
+            if ((Invoke-CertificateFixtureRequest GET $linkedRoute).deletionReview) { throw 'Linked certificate was removable.' }
+            Invoke-CertificateFixtureRequest POST "$linkedRoute/uninstall/review" $null 409
+            $prior = $linked.deletionReview.revision
+            Grant-Access CertificateDelete "$linkedRoute/delete/$prior"
+            $job = Invoke-CertificateFixtureRequest DELETE $linkedRoute @{confirmed=$true;expectedRevision=$prior} 202 ([guid]::NewGuid())
+            Wait-CertificateFixtureOperation $linkedId $job.operationId 'certificate.material_unavailable'
+            if ((Invoke-CertificateFixtureRequest GET $linkedRoute).fingerprintSha256 -cne $linked.fingerprintSha256) {
+                throw 'Lost referenced material.'
+            }
+            Write-Output 'PASS WindowsSystem draft refused certificate handoff and stale online deletion'
+        }
         Invoke-Draft POST proxy-server/principals @{displayName='P5 Review'}
         $owner = Invoke-CertificateFixtureRequest GET proxy-server/principals
         foreach ($name in 'online','offline','retained') {
@@ -1990,6 +2035,13 @@ function Test-InboundCredentialUninstall {
         $hex = ([guid]$target.id).ToString('N')
         if ($accepted.authorizationId -cnotmatch ("\Ainc-" + $hex + "-[a-f0-9]{64}\z") -or
             $accepted.planId -cne $review.planId) { throw 'Mismatch in inbound authorization.' }
+        if ($ExerciseInboundUninstallOnly) {
+            $selectedLeaf = Offer-Leaf $free
+            $certificateOptions = @{CertificateAuthorization=$selectedLeaf.authorizationId}
+            Assert-Blocked @{CertificateAuthorization=$stale.authorizationId;InboundAuthorization=$accepted.authorizationId} 'Business approval or purge blocked.'
+            Assert-Blocked @{CertificateAuthorization=$selectedLeaf.authorizationId;InboundAuthorization=$revoked.authorizationId} 'Business approval or purge blocked.'
+            Write-Output 'PASS WindowsSystem changed inbound generation or revoked credential blocked the entire pair'
+        }
     } finally { $http.Dispose() }
     Assert-Blocked @{InboundAuthorization=$revoked.authorizationId} 'Business approval or purge blocked.'
     Assert-Blocked @{InboundAuthorization=$accepted.authorizationId;RemoveData=$true;ConfirmRemoveData=$true} 'Invalid inbound credential approval or uninstall mode.'
@@ -2025,16 +2077,21 @@ function Test-InboundCredentialUninstall {
                 Write-Output 'PASS Windows native inbound manager cancelled review, revoked first code, superseded previous selection and handed off displayed code'
             }
         }
-        $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -InboundAuthorization $accepted.authorizationId |
+        $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] @certificateOptions -InboundAuthorization $accepted.authorizationId |
             Where-Object { "$_" -clike 'uninstall-execution *' })
         Assert-Removed
-        if ($lines.Count -ne 1 -or $lines[0].Contains('inc-')) { throw 'Invalid uninstall report.' }
+        if ($lines.Count -ne 1 -or $lines[0] -match 'inc-|crt-') { throw 'Invalid uninstall report.' }
         $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
         $steps = @($result.completed | Where-Object stage -ceq 'ProcessExplicitBusinessData')
-        if (!$result.succeeded -or $steps.Count -ne 1 -or $steps[0].targetId -cne "proxy.inbound.$hex") {
+        if (!$result.succeeded -or $steps.Count -ne (1 + $certificateOptions.Count) -or $steps[-1].targetId -cne "proxy.inbound.$hex") {
             throw 'Unexpected inbound uninstall scope.'
         }
-        Write-Output "PASS WindowsSystem stage six selected only the reviewed inbound ID $($result.planId)"
+        if ($ExerciseInboundUninstallOnly) {
+            if ($steps[0].targetId -cne ('certificates.leaves.' + ([guid]$free.id).ToString('N'))) { throw 'Wrong certificate target.' }
+            Write-Output "PASS WindowsSystem stage six removed selected certificate then credential $($result.planId)"
+        } else {
+            Write-Output "PASS WindowsSystem stage six selected only the reviewed inbound ID $($result.planId)"
+        }
         if ($ExerciseInboundAndroidOnly) {
             [Console]::WriteLine('MOBILE REMOVED')
             if ([Console]::ReadLine() -cne 'CLOSED') { throw 'Android inbound dialog did not close.' }
@@ -2055,10 +2112,21 @@ function Test-InboundCredentialUninstall {
     Install-Candidate
     if ((Read-Identity)[0] -cne $original[0]) { throw 'Installation identity changed.' }
     Assert-Blocked @{InboundAuthorization=$accepted.authorizationId} 'Business approval or purge blocked.'
+    if ($ExerciseInboundUninstallOnly) { Assert-Blocked $certificateOptions 'Business approval or purge blocked.' }
     Assert-TestListener
     $http = [CertificateFixtureClient]::Open($url,$script:certificatePin)
     try {
         $null = Connect-CertificateFixture $credential
+        if ($ExerciseInboundUninstallOnly) {
+            $kept = Invoke-CertificateFixtureRequest GET $linkedRoute
+            Invoke-CertificateFixtureRequest GET "certificates/$($free.id)" $null 404
+            $audit = Invoke-CertificateFixtureRequest GET "certificates/uninstall/receipts/$($selectedLeaf.planId)"
+            if ($kept.deletionReview -or $kept.fingerprintSha256 -cne $linked.fingerprintSha256 -or
+                $audit.certificateId -cne $free.id -or $audit.removedVersions -ne 1 -or $audit.planId -cne $selectedLeaf.planId) {
+                throw 'Unexpected retained certificate or receipt.'
+            }
+            Write-Output "PASS WindowsSystem selected certificate receipt and retained inbound dependency $($audit.planId)"
+        }
         $remaining = @(Invoke-CertificateFixtureRequest GET $base)
         $receipt = Invoke-CertificateFixtureRequest GET "$base/uninstall/receipts/$($accepted.planId)"
         if ($remaining.Count -ne 1 -or !$remaining[0].enabled -or $remaining[0].applied -or $remaining[0].id -ne $other.id -or
@@ -2080,6 +2148,20 @@ function Test-InboundCredentialUninstall {
         Remove-Item -LiteralPath $path -Force
     }
     Install-Candidate
+    if ($ExerciseInboundUninstallOnly) {
+        Assert-TestListener
+        $http = [CertificateFixtureClient]::Open($url,$script:certificatePin)
+        try {
+            $null = Connect-CertificateFixture $credential
+            $leaf = Invoke-CertificateFixtureRequest GET $linkedRoute
+            if (!$leaf.deletionReview -or $leaf.fingerprintSha256 -cne $linked.fingerprintSha256) { throw 'Wrong cleanup certificate.' }
+            $revision = $leaf.deletionReview.revision
+            Grant-Access CertificateDelete "$linkedRoute/delete/$revision"
+            $job = Invoke-CertificateFixtureRequest DELETE $linkedRoute @{confirmed=$true;expectedRevision=$revision} 202 ([guid]::NewGuid())
+            Wait-CertificateFixtureOperation $linkedId $job.operationId
+            if (Invoke-CertificateFixtureRequest GET certificates) { throw 'Unexpected certificate after cleanup.' }
+        } finally { $http.Dispose() }
+    }
     & $uninstall @options -ExpectedInstallationId $original[0] -RemoveData -ConfirmRemoveData | Out-Null
     Assert-Removed
     if (Test-Path -LiteralPath $data) { throw 'Unexpected retained data.' }
@@ -2088,18 +2170,6 @@ function Test-InboundCredentialUninstall {
 }
 
 function Test-CertificateUninstall {
-    function Grant-Access([string]$capability, [string]$target) {
-        $grant = Invoke-CertificateFixtureRequest POST 'privileged/elevation' @{
-            capability=$capability; target=$target; password=$secret
-        }
-        if (!$grant.elevated) { throw 'Certificate elevation failed.' }
-    }
-    function New-TestCertificate([string[]]$domains) {
-        Grant-Access CertificateCreateSelfSigned 'certificates/self-signed'
-        $issued = Invoke-CertificateFixtureRequest POST 'certificates/self-signed' @{domains=$domains;validityDays=7} 202 ([guid]::NewGuid())
-        Wait-CertificateFixtureOperation $issued.certificateId $issued.operationId
-        return Invoke-CertificateFixtureRequest GET "certificates/$($issued.certificateId)"
-    }
     function New-Offer {
         $review = Invoke-CertificateFixtureRequest POST "$route/uninstall/review"
         if ($review.planId -cnotmatch '\Auplan-[0-9a-f]{32}\z' -or $review.material.revision -cne $after.revision -or

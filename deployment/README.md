@@ -510,6 +510,10 @@ Linux 个人版使用[个人版验收脚本](../Tests/Deployment/linux_user_stat
 
 两种系统版通过[单张证书卸载评审](../docs/applications/RelaxKonOS.CertificateManager.md#系统版卸载时选择一张证书)取得一次性授权后，Linux 传入 `--certificate-authorization <authorizationId>`，Windows 传入 `-CertificateAuthorization <authorizationId>`。仅支持保留数据卸载，不与清空或续跑合并。与其他记录共享 16 项上限，证书在 Compose 之后处理。仅在受控终端传递授权，避免记录参数。第 6 阶段报告材料移除结果不确定时，须先检查文件与回执。
 
+组合授权时先确认入站草稿、当前发布、回滚版本和待发布配置均未引用所选证书。删除凭据不解除证书引用。签发证书授权后若编辑过入站账本，须重新评审。任一授权在停服前失效都会阻止整份请求。停服后按目标分别提交，第 6 阶段先处理证书，再处理凭据，后项失败不会撤销前项。重装后按两个业务计划号分别核对回执。
+
+Windows 系统版联合验收在空白隔离虚拟机运行下述脚本的 `-ExerciseInboundUninstallOnly` 场景。Linux 系统版使用隔离引导脚本的 `--inbound-uninstall`。两者均生成两张自签名证书和禁用的入站草稿，先检查旧授权和旧删除评审失效，再验证未被引用的证书与一条凭据联合卸载。
+
 Windows 系统版证书专项在空白隔离虚拟机用 PowerShell 7.5 或更高版本运行 `Tests/Deployment/WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <已解压的完整包> -ExerciseCertificateUninstallOnly -ConfirmMachineChanges`。同目录放置 `WindowsCertificateFixtureClient.ps1`。该脚本会创建临时本地管理员、安装回环 HTTPS 服务，按指纹校验 Kestrel 换绑，检查旧评审、授权撤销和重放，执行保留卸载并重装。验证回执和另一张证书后，单独在线删除剩余测试证书并清空测试安装。
 
 桌面证书交接改用 `-ExerciseCertificateDesktopOnly`，其他参数不变。将同一仓库的 Windows x64 自包含 `RelaxKonOS.WindowPreviews.Tests` 发布到脚本同目录下的 `desktop` 子目录。测试在原生 HWND 内启动证书管理器，通过回调确认评审，使用真实提权流程和授权弹窗。授权码从显示控件经私有管道交接。脚本检查已撤销和已替换授权在停服前失效，卸载后关闭弹窗并检查码已清空，再重装验证业务回执。
