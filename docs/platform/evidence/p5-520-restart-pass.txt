@@ -1,0 +1,12 @@
+PASS verified systemd runner
+PASS LinuxSystem authenticated self-signed issuance under bootstrap HTTPS
+PASS LinuxSystem certificate metadata and material blocked purge before stop
+PASS LinuxSystem missing grant, missing revision and stale pre-deployment review denied, served TLS leaf unchanged
+PASS LinuxSystem unknown material preserved, active HTTPS unchanged
+PASS LinuxSystem exact removal and bootstrap TLS restored, receipt replayed, changed review rejected 0a9d67d5-5d9c-4bf6-bfe0-857dda882dc1
+PASS LinuxSystem fresh login after restart required exact grant, recovered original operation and rejected changed revision 0a9d67d5-5d9c-4bf6-bfe0-857dda882dc1
+PASS system uninstall uplan-7a5ee538be554203b696b27ecddd56d8 steps 6 keep False purge True
+PASS LinuxSystem certificate removal and final purge
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+PASS upload removed

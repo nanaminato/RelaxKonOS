@@ -486,3 +486,4 @@ p5-515-linux-pass.txt -text whitespace=cr-at-eol
 p5-516-live-pass.txt -text whitespace=cr-at-eol
 p5-516-linux-pass.txt -text whitespace=cr-at-eol
 p5-517-bookmark-pass.txt -text whitespace=cr-at-eol
+p5-520-restart-pass.txt -text whitespace=cr-at-eol
