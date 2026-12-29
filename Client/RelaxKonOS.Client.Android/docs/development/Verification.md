@@ -245,6 +245,8 @@ Docker 安装与容器统计的模型回归须在旧计时器等待期间切换�
 
 Compose 源文件卸载授权须用 `ComposeUninstallTest` 核对单项目、计划号、授权码前缀、有效期、禁止缓存和撤销的 204 响应。`DockerRefreshFlowTest.uninstallConfirmsTypedSourceHidesCodeAndRevokesOnPause` 用隔离网关从编排页输入项目，分别取消评审、显示授权、主动关闭以及退到后台。应看不到授权码的文本语义，撤销成功后显示行内提示，原授权框不能恢复。使用真实 Linux 系统版时另核对卸载回执和保留数据，测试材料不得包含授权码。
 
+`ComposeHandoffReviewTest.linuxSystem` 要求只读、可丢弃的手机模拟器，安装通过 `-PrelaxkonIsolatedReview=true` 构建的 debug 应用和 androidTest 包。由[隔离引导驱动](../../../../deployment/README.md#在隔离环境验收组件和业务数据卸载)分配控制套接字并调用测试。检查 PAM 控制者登录、已下线项目不在列表、首次签发后主动关闭、再次确认及显示、卸载完成后关闭授权窗口提示结果未知。检查时间边界时同时覆盖服务器快约 2 秒的有效评审、本地五分钟显示限制、超长有效期与已过期响应。
+
 Compose 的 `DockerViewModelTest` 须检查项目 A→B→A 的迟到响应、同项目重复选择后的旧取消，以及详情异常后的显式重选恢复；旧响应不能覆盖当前服务或操作历史，异常不得泄漏原文。`DockerRefreshFlowTest` 另检查部署取消或丢失回执后保留草稿，404 后仍禁止重新部署，再次查询沿用原请求键并只提交一次。这些隔离网关检查不替代真实服务端部署与操作查询验收。
 
 操作跟踪还须检查不响应取消的旧诊断读取在项目切换后返回时，不发布旧输出或结果提示；轮询抛出异常后显示脱敏反馈，重新选择项目仍能读取操作历史。

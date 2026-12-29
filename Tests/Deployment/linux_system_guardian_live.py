@@ -485,14 +485,41 @@ if Path('/opt/test-compose-discard').is_file():
     blocked()
     print('PASS installed Compose source and receipt ledger blocked purge before shutdown, survived keep and reinstall')
     if Path('/opt/test-compose-uninstall').is_file():
-        session('--compose-handoff')
-        revoked, prior, active = json.loads(Path('/opt/compose-handoff').read_bytes())
+        project = json.loads(Path('/opt/compose-review').read_bytes())['name']
+        client_flag = Path('/opt/test-compose-client')
+        client_kind = client_flag.read_text() if client_flag.is_file() else None
+        assert client_kind in (None, 'android', 'desktop')
+        if client_kind:
+            import runpy
+            import stat
+            channels = Path('/opt/nginx-clients')
+            assert not custom and re.fullmatch('rkhttp[a-f0-9]{32}', project)
+            assert (root/project/'compose.source.yaml').is_file() and snapshot() == saved
+            grants = []
+            def receive(stage):
+                assert stage == client_kind
+                with open(channels/stage, 'rb', opener=lambda p, f: os.open(p, f | os.O_NOFOLLOW | os.O_NONBLOCK)) as stream:
+                    info = os.fstat(stream.fileno())
+                    assert stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o600
+                    assert info.st_uid == channels.stat().st_uid and info.st_nlink == 1 and info.st_size == 203
+                    pair = stream.read(204).decode('ascii').split(' ')
+                prefix = 'cps-' + hashlib.sha256(project.encode()).hexdigest()[:32] + '-'
+                assert len(set(pair)) == len(pair) == 2 and all(re.fullmatch(prefix + '[a-f0-9]{64}', code) for code in pair)
+                grants.extend(pair)
+            runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients'](
+                password + ' ' + project, receive, core_port=5000, by_stage=True,
+                android_only=client_kind == 'android', desktop_only=client_kind == 'desktop')
+            revoked, active = grants
+        else:
+            session('--compose-handoff')
+            revoked, prior, active = json.loads(Path('/opt/compose-handoff').read_bytes())
         def deny(approval, *more, code=66):
             before = pid('server')
             remove('--compose-authorization', approval, *more, expect=code)
             assert before == pid('server') and snapshot() == saved
         deny(revoked)
-        deny(prior)
+        if not client_kind:
+            deny(prior)
         deny(active, '--remove-data', code=64)
         deny(active, '--compose-authorization', active, code=64)
         policy = Path('/etc/relaxkonos/docker-access-user')
@@ -502,7 +529,6 @@ if Path('/opt/test-compose-discard').is_file():
             deny(active, code=65)  # Installation policy unreadable.
         finally:
             held.rename(policy)
-        project = json.loads(Path('/opt/compose-review').read_bytes())['name']
         volume = 'fixture-' + project
         subprocess.run(['docker', 'volume', 'create', '--label', 'com.docker.compose.project=' + project, volume],
                        check=True, stdout=subprocess.DEVNULL, timeout=10)
@@ -510,7 +536,10 @@ if Path('/opt/test-compose-discard').is_file():
             deny(active)
         finally:
             subprocess.run(['docker', 'volume', 'rm', volume], check=True, stdout=subprocess.DEVNULL, timeout=10)
-        print('PASS before freeze refused cancelled and superseded approvals, conflicting purge, duplicate, lost Docker policy and new volume')
+        if client_kind:
+            print(f'PASS LinuxSystem refused {client_kind} revoked code, conflicting purge, duplicate, lost Docker policy and new volume')
+        else:
+            print('PASS before freeze refused cancelled and superseded approvals, conflicting purge, duplicate, lost Docker policy and new volume')
         if custom:
             # Alter the Engine only after the installed Core has drained and
             # exited. The first post-stop verification must abort the freeze.
@@ -548,7 +577,19 @@ fi
         assert not program.exists() and data.is_dir() and snapshot() == {
             Path('stack-operations.json'): saved[Path('stack-operations.json')]}
         assert not (root/project).exists()
+        if client_kind:
+            assert not pid('server')
+            with (channels/'removed').open('xb'):
+                pass
+            deadline = time.monotonic() + 35
+            while not (channels/'closed').exists():
+                assert time.monotonic() < deadline and not (channels/'abort').exists()
+                time.sleep(.1)
+        retained = identity
         identity = install()
+        assert identity == retained and snapshot() == {Path('stack-operations.json'): saved[Path('stack-operations.json')]}
+        if client_kind:
+            print(f'PASS {client_kind} LinuxSystem stage 6 selected source removed, original identity and ledger verified on reinstall')
         before = pid('server')
         remove('--compose-authorization', active, expect=66)
         assert before == pid('server')
