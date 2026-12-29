@@ -29,7 +29,7 @@ class DockerComposeJournal(private val storage: InstallationRequestStorage) {
     @Synchronized fun complete(record: PendingDockerCompose) = write(read().filterNot { it == record })
     private fun validate(project: String, action: String) {
         require(project.length in 1..128 && project.none { it.code < 32 || it.code == 127 })
-        require(action in setOf("deploy", "start", "stop", "restart", "delete"))
+        require(action in setOf("deploy", "start", "stop", "restart", "delete", "discard"))
     }
     private fun read(): List<PendingDockerCompose> {
         val bytes = storage.read() ?: return emptyList()

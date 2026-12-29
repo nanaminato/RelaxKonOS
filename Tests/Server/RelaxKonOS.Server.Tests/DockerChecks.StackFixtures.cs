@@ -178,6 +178,9 @@ internal sealed class FakeComposeService : IDockerComposeService
         return NextResult;
     }
 
+    public Task<DockerProjectImpact> InspectDiscardAsync(string name, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
     public Task<DockerProjectImpact> InspectActionAsync(string name, CancellationToken cancellationToken = default) =>
         Task.FromResult(new DockerProjectImpact(new string('A', 64), 1, 0, 0));
 

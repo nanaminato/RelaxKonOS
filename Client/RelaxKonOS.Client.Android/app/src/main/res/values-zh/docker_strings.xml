@@ -18,6 +18,8 @@
     <string name="docker_confirm_stop_stack">停止项目 %1$s 的全部服务？重新启动前将无法访问。</string>
     <string name="docker_confirm_restart_stack">重启项目 %1$s 的全部服务？连接将短暂中断。</string>
     <string name="docker_project_impact">项目资源共 %1$d 个容器、%2$d 个网络、%3$d 个卷\n修订 %4$s</string>
+    <string name="docker_discard_source">删除已保存的源文件</string>
+    <string name="docker_confirm_discard_source">永久删除项目“%1$s”的 YAML 源文件、解析配置和归属凭据？此操作无法撤销，容器、网络和卷均保留。</string>
     <string name="docker_confirm_remove_stack">移除项目 %1$s？命名卷将被保留。</string>
     <string name="docker_confirm_remove_volume">删除卷 %1$s？其数据无法恢复。</string>
     <string name="docker_confirm_title">确认移除</string>

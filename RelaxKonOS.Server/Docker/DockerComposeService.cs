@@ -7,6 +7,7 @@ namespace RelaxKonOS.Server.Docker;
 /// <summary>The request or operation scope owns the bundled executor through actual work and response cleanup.</summary>
 public sealed class DockerComposeService : IDockerComposeService, IDisposable
 {
+    private readonly string _directory;
     private readonly DockerComposeExecution.Lease<IDockerComposeService> _lease;
 
     public DockerComposeService(IHostEnvironment environment, IOptions<DockerComposeOptions> options)
@@ -15,7 +16,11 @@ public sealed class DockerComposeService : IDockerComposeService, IDisposable
     internal DockerComposeService(IHostEnvironment environment, IOptions<DockerComposeOptions> options, DockerComposeExecution execution)
         : this(DockerComposePaths.ResolveDataDirectory(environment, options.Value.DataDirectory), execution) { }
 
-    internal DockerComposeService(string dataDirectory, DockerComposeExecution execution) => _lease = execution.Acquire(dataDirectory);
+    internal DockerComposeService(string dataDirectory, DockerComposeExecution execution)
+    {
+        _directory = dataDirectory;
+        _lease = execution.Acquire(dataDirectory);
+    }
 
     public Task<IReadOnlyList<DockerStackDto>> ListAsync(CancellationToken cancellationToken = default) =>
         InvokeAsync(executor => executor.ListAsync(cancellationToken), cancellationToken);
@@ -42,8 +47,21 @@ public sealed class DockerComposeService : IDockerComposeService, IDisposable
     public Task<DockerProjectImpact> InspectActionAsync(string name, CancellationToken cancellationToken = default) =>
         InvokeAsync(executor => executor.InspectActionAsync(name, cancellationToken), cancellationToken);
 
-    public Task<DockerStackMutationResult> ApplyActionAsync(string name, DockerStackOperationKind action, string expectedRevision, CancellationToken cancellationToken = default) =>
-        InvokeAsync(executor => executor.ApplyActionAsync(name, action, expectedRevision, cancellationToken), cancellationToken);
+    public Task<DockerProjectImpact> InspectDiscardAsync(string name, CancellationToken cancellationToken = default) =>
+        InspectSourceAsync(name, null, cancellationToken);
+
+    private Task<DockerProjectImpact> InspectSourceAsync(string name, string? approval, CancellationToken ct) =>
+        ComposeSourceRemoval.ReviewAsync(_directory, name,
+            token => InvokeAsync(executor => executor.InspectDiscardAsync(name, token), token), ct, approval);
+
+    public async Task<DockerStackMutationResult> ApplyActionAsync(string name, DockerStackOperationKind action, string expectedRevision, CancellationToken cancellationToken = default)
+    {
+        if (action != DockerStackOperationKind.Discard)
+            return await InvokeAsync(executor => executor.ApplyActionAsync(name, action, expectedRevision, cancellationToken), cancellationToken);
+        if (!DockerStackValidation.IsValidReference(expectedRevision)) throw new DockerStackException(DockerStackProblem.DefinitionChanged);
+        await InspectSourceAsync(name, expectedRevision, cancellationToken);
+        return new(true, string.Empty, []);
+    }
 
     private async Task<T> InvokeAsync<T>(Func<IDockerComposeService, Task<T>> execute, CancellationToken ct)
     {

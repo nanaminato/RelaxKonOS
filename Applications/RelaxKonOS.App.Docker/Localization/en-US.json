@@ -154,6 +154,8 @@
     "docker.stack.impact": "Project inventory · {0} containers · {1} networks · {2} volumes\nRevision {3}",
     "docker.stack.stop_confirmation": "Stop all services in Compose project “{0}”. They will be unavailable until started again.",
     "docker.stack.restart_confirmation": "Restarting all services in Compose project “{0}” will briefly interrupt connections.",
+    "docker.action.discard": "Delete saved source",
+    "docker.stack.discard_confirmation": "Permanently delete the saved YAML, resolved configuration and ownership receipt for “{0}”? This cannot be undone. Containers, networks and volumes stay unchanged.",
     "docker.stack.delete_confirmation": "Deleting Compose project “{0}” removes its containers and networks. Named volumes are retained.",
     "docker.stack.preview_succeeded": "Parsed Compose project {0}: {1} services, {2} volumes, {3} networks. Nothing was applied.",
     "docker.stack.preview_unavailable": "The Compose definition could not be parsed.",

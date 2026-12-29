@@ -18,6 +18,8 @@
     <string name="docker_confirm_stop_stack">%1$s の全サービスを停止しますか？再起動するまで利用できません。</string>
     <string name="docker_confirm_restart_stack">%1$s の全サービスを再起動しますか？接続が一時的に切断されます。</string>
     <string name="docker_project_impact">コンテナー %1$d 件、ネットワーク %2$d 件、ボリューム %3$d 件\nリビジョン %4$s</string>
+    <string name="docker_discard_source">保存したソースを削除</string>
+    <string name="docker_confirm_discard_source">「%1$s」の YAML、解決済み設定、所有記録を完全に削除しますか？元に戻せません。コンテナー、ネットワーク、ボリュームは保持されます。</string>
     <string name="docker_confirm_remove_stack">スタック %1$s を削除しますか？名前付きボリュームは保持されます。</string>
     <string name="docker_confirm_remove_volume">ボリューム %1$s を削除しますか？データは復元できません。</string>
     <string name="docker_confirm_title">削除の確認</string>

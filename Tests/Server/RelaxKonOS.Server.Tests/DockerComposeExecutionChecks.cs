@@ -19,6 +19,7 @@ internal static class DockerComposeExecutionChecks
                 image: redis:8-alpine
                 pull_policy: never
                 command: ["sleep", "180"]
+                tmpfs: ["/data"]
             """);
         async Task Reject(Func<Task> call)
         {
@@ -44,12 +45,45 @@ internal static class DockerComposeExecutionChecks
             TestAssert.Assert((await compose.ListServicesAsync(project, ct)).Single().State == "running", "Missing source stopped the worker.");
         }
         finally { File.Move(path + ".held", path); }
+        await Reject(() => compose.InspectDiscardAsync(project, ct));
         var review = await compose.PreviewAsync(definition, ct);
         TestAssert.Assert((await compose.ApplyActionAsync(project, DockerStackOperationKind.Stop, impact.Revision, ct)).Success, "Stop failed");
         await Reject(() => compose.DeployAsync(new(definition, review.DefinitionVersion), ct));
         await Reject(() => compose.ApplyActionAsync(project, DockerStackOperationKind.Delete, impact.Revision, ct));
+        await Reject(() => compose.InspectDiscardAsync(project, ct));
         impact = await compose.InspectActionAsync(project, ct);
         TestAssert.Assert((await compose.ApplyActionAsync(project, DockerStackOperationKind.Delete, impact.Revision, ct)).Success, "Owned delete failed");
+        TestAssert.Assert(File.Exists(path), "Down must preserve owned source.");
+        var beforeReferences = await compose.InspectDiscardAsync(project, ct);
+        async Task Docker(params string[] args)
+        {
+            var start = new ProcessStartInfo("docker") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+            foreach (var argument in args) start.ArgumentList.Add(argument);
+            using var process = Process.Start(start) ?? throw new InvalidOperationException();
+            await Task.WhenAll(process.StandardOutput.ReadToEndAsync(), process.StandardError.ReadToEndAsync(),
+                process.WaitForExitAsync()).WaitAsync(TimeSpan.FromSeconds(20));
+            TestAssert.Assert(process.ExitCode == 0, "Docker reference fixture failed.");
+        }
+        var other = project + "-other";
+        await Docker("create", "--pull=never", "--name", other, "--mount", $"type=bind,src={data}/{project},dst=/test,readonly",
+            "redis:8-alpine", "sleep", "1");
+        try
+        {
+            await Reject(() => compose.ApplyActionAsync(project, DockerStackOperationKind.Discard, beforeReferences.Revision, ct));
+        }
+        finally { await Docker("rm", "--volumes", other); }
+        await Docker("volume", "create", "--label", "com.docker.compose.project=" + project, other);
+        try { await Reject(() => compose.InspectDiscardAsync(project, ct)); }
+        finally { await Docker("volume", "rm", other); }
+        await Docker("volume", "create", "--opt", "type=none", "--opt", "o=bind", "--opt", $"device={data}/{project}", other);
+        try { await Reject(() => compose.InspectDiscardAsync(project, ct)); }
+        finally { await Docker("volume", "rm", other); }
+        TestAssert.Assert(File.Exists(path), "Reference checks must keep source.");
+        Console.WriteLine("PASS Docker discard refuses unrelated container bind, retained project volume and independent bind volume.");
+        await compose.InspectDiscardAsync(project, ct);
+        await Reject(() => compose.ApplyActionAsync(project, DockerStackOperationKind.Discard, impact.Revision, ct));
+        await DockerChecks.VerifyDiscardHttpAsync(data, project, compose, ct);
+        Console.WriteLine("PASS real Docker discard refused for running and stopped projects, down retained the source and separate review removed only its files.");
         Console.WriteLine("PASS real Docker draft apply, stale membership, missing source read-only, stopped-state conflict and confirmed cleanup.");
     }
 
@@ -138,8 +172,79 @@ internal static class DockerComposeExecutionChecks
         Console.WriteLine("Real Compose config preserved service-scoped injected values, including literal dollar and quote characters.");
     }
 
+    private static async Task VerifySourceRemovalAsync()
+    {
+        var root = Directory.CreateTempSubdirectory("rk-discard-").FullName;
+        try
+        {
+            const string name = "demo";
+            var folder = Directory.CreateDirectory(Path.Combine(root, name)).FullName;
+            var source = Path.Combine(folder, "compose.source.yaml");
+            var resolved = Path.Combine(folder, "compose.resolved.yaml");
+            var receipt = Path.Combine(folder, "compose.receipt");
+            var ledger = Path.Combine(root, "stack-operations.json");
+            File.WriteAllText(ledger, "preserved");
+            File.WriteAllText(source, "draft");
+            File.WriteAllText(resolved, "config");
+            File.WriteAllText(receipt, DockerStackValidation.SourceReceipt(name, "draft", "config"));
+            var impact = new DockerProjectImpact(DockerStackValidation.Reference("engine"), 0, 0, 0);
+            Task<DockerProjectImpact> Run(string? revision = null, Action? change = null, string project = name) =>
+                ComposeSourceRemoval.ReviewAsync(root, project, _ =>
+                {
+                    change?.Invoke();
+                    return Task.FromResult(impact);
+                }, default, revision);
+            async Task Refuse(string revision, Action? change = null, string project = name)
+            {
+                try { await Run(revision, change, project); throw new Exception("Accepted an unsafe source discard."); }
+                catch (DockerStackException e) when (e.ProblemCode == DockerStackProblem.DefinitionChanged) { }
+                TestAssert.Assert(File.Exists(source) && File.Exists(resolved) && File.Exists(receipt), "Refusal changed files.");
+            }
+            var review = await Run();
+            foreach (var invalid in new[] { "../demo", "DEMO", "managed", "preview", "relaxkonos-ca-test" })
+                await Refuse(review.Revision, project: invalid);
+            var original = impact;
+            foreach (var drift in new[] { original with { Containers = 1 }, original with { Networks = 1 },
+                original with { Volumes = 1 }, original with { Revision = DockerStackValidation.Reference("other") } })
+            {
+                impact = drift;
+                await Refuse(review.Revision);
+            }
+            impact = original;
+            await Refuse(review.Revision, () => File.WriteAllText(Path.Combine(folder, ".env"), "secret"));
+            File.Delete(Path.Combine(folder, ".env"));
+            await Refuse(review.Revision, () => File.WriteAllText(resolved, "tampered"));
+            File.WriteAllText(resolved, "config");
+            File.Move(source, Path.Combine(root, "old"));
+            File.WriteAllText(source, "draft");
+            await Refuse(review.Revision);
+            review = await Run();
+            await Run(review.Revision);
+            TestAssert.Assert(!Directory.Exists(folder) && File.ReadAllText(ledger) == "preserved"
+                && File.ReadAllText(Path.Combine(root, "old")) == "draft", "Wrong removal scope.");
+            if (OperatingSystem.IsWindows())
+            {
+                Directory.CreateDirectory(folder);
+                File.WriteAllText(source, "draft");
+                File.WriteAllText(resolved, "config");
+                File.WriteAllText(receipt, DockerStackValidation.SourceReceipt(name, "draft", "config"));
+                review = await Run();
+                using var held = File.OpenRead(resolved);
+                try { await Run(review.Revision); throw new Exception("Unexpected successful removal."); }
+                catch (DockerStackException e) when (e.ProblemCode == DockerStackProblem.PartialFailure) { }
+                TestAssert.Assert(!File.Exists(source) && File.Exists(resolved) && File.Exists(receipt), "Partial removal not reported.");
+                try { await Run(); throw new Exception("Incomplete source received an approval."); }
+                catch (DockerStackException e) when (e.ProblemCode == DockerStackProblem.DefinitionChanged) { }
+                Console.WriteLine("PASS Compose discard locked second file reports partial failure and refuses a new review.");
+            }
+            Console.WriteLine("PASS Compose discard ownership, engine, file identity, extra entry, content drift and ledger isolation.");
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     internal static async Task RunAsync()
     {
+        await VerifySourceRemovalAsync();
         var gate = new DockerComposeExecution(TimeSpan.FromMilliseconds(30));
         var data = Path.GetTempPath();
         using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(10));

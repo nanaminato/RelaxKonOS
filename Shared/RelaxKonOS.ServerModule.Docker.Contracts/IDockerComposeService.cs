@@ -24,6 +24,9 @@ public interface IDockerComposeService
     /// update path, so a redeploy of a changed document is the same call as the first deployment.</summary>
     Task<DockerStackMutationResult> DeployAsync(DockerStackDeployRequest request, CancellationToken cancellationToken = default);
 
+    /// <summary>Prove the project is unused. Core additionally binds the exact owned files.</summary>
+    Task<DockerProjectImpact> InspectDiscardAsync(string name, CancellationToken cancellationToken = default);
+
     Task<DockerProjectImpact> InspectActionAsync(string name, CancellationToken cancellationToken = default);
 
     /// <summary>Applies a whole-project lifecycle action. <c>delete</c> deliberately retains named volumes.</summary>

@@ -13,7 +13,7 @@ public sealed class DockerStackOutcomePolicy : IDockerStackOutcomePolicy
     public (DockerStackOperationState State, string? Problem, string? Recovery) Classify(
         DockerStackOperationKind kind, DockerStackMutationResult result, IReadOnlyList<string> desired, IReadOnlyList<DockerStackServiceDto> observed)
     {
-        if (kind == DockerStackOperationKind.Delete)
+        if (kind is DockerStackOperationKind.Delete or DockerStackOperationKind.Discard)
         {
             if (observed.Count > 0) return (DockerStackOperationState.PartialFailed, DockerStackProblem.PartialFailure, null);
             return result.Success
@@ -49,6 +49,6 @@ public sealed class DockerStackOutcomePolicy : IDockerStackOutcomePolicy
         if (observed.Count == 0) return kind is DockerStackOperationKind.Deploy or DockerStackOperationKind.Start or DockerStackOperationKind.Restart
             ? DockerStackProblem.PartialFailure
             : null;
-        return kind == DockerStackOperationKind.Delete ? DockerStackProblem.PartialFailure : null;
+        return kind is DockerStackOperationKind.Delete or DockerStackOperationKind.Discard ? DockerStackProblem.PartialFailure : null;
     }
 }

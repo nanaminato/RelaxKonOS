@@ -18,6 +18,8 @@
     <string name="docker_confirm_stop_stack">Stop all services in %1$s? They will be unavailable until started again.</string>
     <string name="docker_confirm_restart_stack">Restart all services in %1$s? This briefly interrupts connections.</string>
     <string name="docker_project_impact">Project resources · %1$d containers · %2$d networks · %3$d volumes\nRevision %4$s</string>
+    <string name="docker_discard_source">Delete saved source</string>
+    <string name="docker_confirm_discard_source">Permanently delete the saved YAML, resolved configuration and ownership receipt for “%1$s”? This cannot be undone. Containers, networks and volumes stay unchanged.</string>
     <string name="docker_confirm_remove_stack">Remove stack %1$s? Named volumes are retained.</string>
     <string name="docker_confirm_remove_volume">Delete volume %1$s? Its data cannot be recovered.</string>
     <string name="docker_confirm_title">Confirm removal</string>

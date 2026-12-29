@@ -5,7 +5,7 @@
              x:Class="RelaxKonOS.App.Docker.Views.DockerStacksView"
              x:DataType="dockerApp:DockerManagerViewModel" x:Name="ResourcePage" Classes="builtin-app">
     <Border Padding="12" Classes="app-panel">
-        <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="8">
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="8">
             <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="4">
                 <TextBlock Text="{loc:Loc docker.stack.projects}" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
                 <StackPanel x:Name="Actions" Grid.Column="1" Orientation="Horizontal" Spacing="8">
@@ -72,6 +72,10 @@
                              Text="{ReflectionBinding #OperationsTable.SelectedItem.OperationId, Mode=OneWay, FallbackValue=''}" />
                 </StackPanel>
             </StackPanel>
+            <WrapPanel Grid.Row="6">
+                <TextBox Text="{Binding DiscardProject, Mode=TwoWay}" Watermark="{loc:Loc docker.stack.name}" MaxLength="63" Width="220" Margin="0,0,8,4" />
+                <Button Content="{loc:Loc docker.action.discard}" Command="{Binding DiscardSourceCommand}" Foreground="{DynamicResource DangerBrush}" />
+            </WrapPanel>
         </Grid>
     </Border>
 </UserControl>

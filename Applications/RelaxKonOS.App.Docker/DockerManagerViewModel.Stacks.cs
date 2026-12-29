@@ -237,10 +237,27 @@ public sealed partial class DockerManagerViewModel
         StartStackCommand.NotifyCanExecuteChanged(); StopStackCommand.NotifyCanExecuteChanged(); RestartStackCommand.NotifyCanExecuteChanged();
         EditStackCommand.NotifyCanExecuteChanged(); OpenSelectedStackSourceCommand.NotifyCanExecuteChanged();
         DeleteStackCommand.NotifyCanExecuteChanged();
+        DiscardSourceCommand.NotifyCanExecuteChanged();
     }
-    private async Task ApplySelectedStackActionAsync(DockerStackOperationKind kind)
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(DiscardSourceCommand))]
+    private string _discardProject = string.Empty;
+
+    private bool CanDiscardSource => IsDockerAvailable && !IsLoading && !IsEngineActionRunning && !_reviewingStack &&
+        DiscardProject is { Length: > 0 and <= 63 } && char.IsAsciiLetterOrDigit(DiscardProject[0]) &&
+        DiscardProject.All(c => char.IsAsciiDigit(c) || char.IsAsciiLetterLower(c) || c is '_' or '-');
+
+    [RelayCommand(CanExecute = nameof(CanDiscardSource))]
+    private Task DiscardSourceAsync() => CanDiscardSource
+        ? ReviewProjectAsync(DiscardProject, DockerStackOperationKind.Discard, null) : Task.CompletedTask;
+
+    private Task ApplySelectedStackActionAsync(DockerStackOperationKind kind) =>
+        CanChangeStack && SelectedStack is { } stack ? ReviewProjectAsync(stack.Name, kind, stack) : Task.CompletedTask;
+
+    private async Task ReviewProjectAsync(string name, DockerStackOperationKind kind, DockerStackDto? stack)
     {
-        if (!CanChangeStack || SelectedStack is not { } stack) return;
+        bool Current() => stack == null ? DiscardProject == name : SelectedStack == stack;
         var action = DockerStackActionRoutes.Segment(kind);
         var label = OperationText(action);
         if (RequestStackConfirmationAsync is not { } confirm) return;
@@ -250,18 +267,19 @@ public sealed partial class DockerManagerViewModel
         DockerStackActionReview review;
         try
         {
-            review = await resources.ReviewStackActionAsync(stack.Name, kind);
-            if (read != _stackRead || SelectedStack != stack) return;
-            if (review.ProjectName != stack.Name || review.Action != action ||
+            review = await resources.ReviewStackActionAsync(name, kind);
+            if (read != _stackRead || !Current()) return;
+            if (review.ProjectName != name || review.Action != action ||
                 review.Revision is not { Length: 64 } || !review.Revision.All(char.IsAsciiHexDigitUpper) ||
-                review.ReviewId is not { Length: 75 } || review.Containers < 0 || review.Networks < 0 || review.Volumes < 0)
+                review.ReviewId is not { Length: 75 } || review.Containers < 0 || review.Networks < 0 || review.Volumes < 0 ||
+                kind == DockerStackOperationKind.Discard && (review.Containers != 0 || review.Networks != 0 || review.Volumes != 0))
             {
                 StatusText = text.Ref("docker.status.failed", ProblemText("docker.stack_definition_changed"));
                 return;
             }
-            var message = text.Format($"docker.stack.{action}_confirmation", stack.Name) + "\n\n" +
+            var message = text.Format($"docker.stack.{action}_confirmation", name) + "\n\n" +
                 text.Format("docker.stack.impact", review.Containers, review.Networks, review.Volumes, review.Revision[..12]);
-            if (!string.IsNullOrWhiteSpace(stack.ConfigFiles))
+            if (stack != null && !string.IsNullOrWhiteSpace(stack.ConfigFiles))
                 message += $"\n\n{text.Get("docker.table.config_files")} · {stack.ConfigFiles}";
             if (!await confirm(message, label)) return;
         }
@@ -276,10 +294,10 @@ public sealed partial class DockerManagerViewModel
             _reviewingStack = false;
             NotifyStackCommands();
         }
-        if (read != _stackRead || !CanChangeStack || SelectedStack != stack) return;
+        if (read != _stackRead || !Current() || !(stack == null ? CanDiscardSource : CanChangeStack)) return;
         IsLoading = true;
-        BeginOperation(text.Format("docker.operation.stack", label, stack.Name));
-        _ = ApplyStackActionCoreAsync(stack.Name, kind, review);
+        BeginOperation(text.Format("docker.operation.stack", label, name));
+        _ = ApplyStackActionCoreAsync(name, kind, review);
     }
 
     private async Task ApplyStackActionCoreAsync(string name, DockerStackOperationKind kind, DockerStackActionReview review)

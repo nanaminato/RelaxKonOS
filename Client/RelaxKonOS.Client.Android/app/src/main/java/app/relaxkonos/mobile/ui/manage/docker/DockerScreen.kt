@@ -102,6 +102,7 @@ private fun operationKind(kind: DockerStackOperationKind): String = stringResour
         DockerStackOperationKind.START -> R.string.docker_start
         DockerStackOperationKind.STOP -> R.string.docker_stop
         DockerStackOperationKind.RESTART -> R.string.docker_restart
+        DockerStackOperationKind.DISCARD -> R.string.docker_discard_source
         DockerStackOperationKind.DELETE -> R.string.common_delete
         DockerStackOperationKind.UNKNOWN -> R.string.docker_stack_state_unknown
     },
@@ -202,6 +203,7 @@ internal fun DockerContent(viewModel: DockerViewModel, onBack: (() -> Unit)?, ac
     state.actionReview?.let { review ->
         val label = operationKind(DockerStackOperationKind.fromWire(review.action))
         val prompt = when (review.action) {
+            "discard" -> stringResource(R.string.docker_confirm_discard_source, review.projectName)
             "delete" -> stringResource(R.string.docker_confirm_remove_stack, review.projectName)
             "restart" -> stringResource(R.string.docker_confirm_restart_stack, review.projectName)
             "stop" -> stringResource(R.string.docker_confirm_stop_stack, review.projectName)
@@ -258,6 +260,13 @@ private const val DEFAULT_COMPOSE = "services:\n  app:\n    image: nginx:alpine\
 }
 
 @Composable private fun DockerStacks(state: DockerScreenState, viewModel: DockerViewModel, onDelete: (DockerStack) -> Unit, onCancel: (String) -> Unit) = SectionCard(stringResource(R.string.docker_stacks)) {
+    var discardName by remember(state.owner) { mutableStateOf("") }
+    OutlinedTextField(discardName, { discardName = it }, label = { Text(stringResource(R.string.docker_stack_name)) },
+        enabled = !state.busy, singleLine = true, modifier = Modifier.fillMaxWidth())
+    TextButton(onClick = { viewModel.reviewDiscard(discardName) },
+        enabled = viewModel.canSubmit && discardName.matches(Regex("[a-z0-9][a-z0-9_-]{0,62}"))) {
+        Text(stringResource(R.string.docker_discard_source), color = MaterialTheme.colorScheme.error)
+    }
     when (val stacks = state.stacks) { is ApiResult.Success -> if (stacks.value.isEmpty()) Text(stringResource(R.string.docker_empty_stacks)) else stacks.value.forEach { stack ->
         ListRow(stack.name, subtitle = stack.status, leading = { DesktopIcon(R.drawable.ic_app_docker, size = 22.dp) }, onClick = { viewModel.selectStack(stack) },
             trailing = { Row { TextButton(onClick = { viewModel.reviewAction(stack, "restart") }, enabled = viewModel.canSubmit) { Text(stringResource(R.string.docker_restart)) }; TextButton(onClick = { onDelete(stack) }, enabled = viewModel.canSubmit) { ActionLabel(R.string.common_delete) } } })

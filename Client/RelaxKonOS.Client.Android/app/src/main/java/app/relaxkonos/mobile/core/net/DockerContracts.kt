@@ -24,9 +24,10 @@ data class DockerStackActionReview(
 ) {
     init {
         require(projectName.matches(Regex("[a-z0-9][a-z0-9_-]{0,62}")))
-        require(action in setOf("start", "stop", "restart", "delete"))
+        require(action in setOf("start", "stop", "restart", "delete", "discard"))
         require(revision.matches(Regex("[0-9A-F]{64}")) && reviewId.matches(Regex("[0-9]{10}[.][0-9A-F]{64}")))
         require(containers >= 0 && networks >= 0 && volumes >= 0)
+        require(action != "discard" || containers == 0 && networks == 0 && volumes == 0)
     }
     override fun toString() = "DockerStackActionReview(redacted)"
 }
@@ -45,7 +46,7 @@ data class DockerStackPreview(
  * [UNKNOWN] instead of crashing the parser or being shown as a state it is not.
  */
 enum class DockerStackOperationKind(val wire: String) {
-    DEPLOY("deploy"), START("start"), STOP("stop"), RESTART("restart"), DELETE("delete"), UNKNOWN("");
+    DEPLOY("deploy"), START("start"), STOP("stop"), RESTART("restart"), DELETE("delete"), DISCARD("discard"), UNKNOWN("");
 
     companion object {
         fun fromWire(value: String): DockerStackOperationKind = entries.firstOrNull { it.wire == value } ?: UNKNOWN
@@ -112,7 +113,7 @@ object DockerRoutes {
     fun volumeDetails(name: String) = "$VOLUMES/${encodePath(name)}"
     fun volumeDelete(name: String, confirmed: Boolean) = "$VOLUMES/${encodePath(name)}?confirmed=$confirmed"
     private fun projectAction(name: String, action: String): String {
-        require(action in setOf("start", "stop", "restart", "delete"))
+        require(action in setOf("start", "stop", "restart", "delete", "discard"))
         require(name.matches(Regex("[a-z0-9][a-z0-9_-]{0,62}")))
         return "$ROOT/compose/projects/${encodePath(name)}/$action"
     }

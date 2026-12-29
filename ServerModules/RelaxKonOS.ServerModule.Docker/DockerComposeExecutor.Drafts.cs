@@ -98,5 +98,5 @@ public sealed partial class DockerComposeExecutor
     }
 
     private static string Ownership(string name, string yaml, string config) =>
-        DockerStackValidation.Reference(DockerStackValidation.DefinitionVersion(name, yaml) + DockerStackValidation.Reference(config));
+        DockerStackValidation.SourceReceipt(name, yaml, config);
 }

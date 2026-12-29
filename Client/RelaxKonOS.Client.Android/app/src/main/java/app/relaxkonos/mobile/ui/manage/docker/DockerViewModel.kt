@@ -318,12 +318,16 @@ class DockerViewModel(private val session: AuthSession, private val repository: 
         if (state.actionReview != null) state = state.copy(actionReview = null)
     }
 
-    fun reviewAction(stack: DockerStack, action: String) {
+    fun reviewAction(stack: DockerStack, action: String) = reviewProject(stack.name, action)
+
+    fun reviewDiscard(project: String) = reviewProject(project, "discard")
+
+    private fun reviewProject(project: String, action: String) {
         val owner = state.owner ?: return
         syncPending(owner)
         if (!trackingActive || !canSubmit || state.loading || state.actionReview != null) return
-        if (action !in setOf("start", "stop", "restart", "delete") ||
-            !stack.name.matches(Regex("[a-z0-9][a-z0-9_-]{0,62}"))) {
+        if (action !in setOf("start", "stop", "restart", "delete", "discard") ||
+            !project.matches(Regex("[a-z0-9][a-z0-9_-]{0,62}"))) {
             state = state.copy(message = UiMessage(R.string.error_generic))
             return
         }
@@ -331,10 +335,10 @@ class DockerViewModel(private val session: AuthSession, private val repository: 
         state = state.copy(busy = true, message = null)
         viewModelScope.launch {
             try {
-                val result = repository.reviewAction(owner, stack.name, action)
+                val result = repository.reviewAction(owner, project, action)
                 if (generation != reviewGeneration || session.state.value !== owner || !trackingActive) return@launch
                 state = when (result) {
-                    is ApiResult.Success -> if (result.value.projectName == stack.name && result.value.action == action)
+                    is ApiResult.Success -> if (result.value.projectName == project && result.value.action == action)
                         state.copy(actionReview = result.value) else state.copy(message = UiMessage(R.string.error_generic))
                     else -> state.copy(message = result.dockerFailure())
                 }

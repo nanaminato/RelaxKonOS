@@ -116,6 +116,19 @@ internal static class DockerSubmissionChecks
         restartModel.StartStackCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(reviews.Count == 6 && reviews.Last().Message.Contains("AAAAAAAAAAAA") && restartStub.StackConfirmations.SequenceEqual([true, true, true]),
             "Start requires confirmation of the reviewed revision.");
+        restartModel.SelectedStack = null;
+        restartModel.IsDockerAvailable = true;
+        restartModel.DiscardProject = "retired";
+        decision = new();
+        var discard = restartModel.DiscardSourceCommand.ExecuteAsync(null);
+        restartModel.DiscardProject = "other";
+        decision.SetResult(true);
+        discard.GetAwaiter().GetResult();
+        Check(restartStub.StackConfirmations.Count == 3, "Editing the name must invalidate the discard review.");
+        restartModel.DiscardSourceCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(reviews.Last().Message.Contains("other") && reviews.Last().Label == vm.Labels.Get("docker.action.discard")
+            && restartStub.StackConfirmations.Count == 4, "Discard must target the typed name independently of live projects.");
+        Console.WriteLine("PASS Desktop Compose source discard, edited target invalidation and independent confirmation.");
         Console.WriteLine("Compose project review, cancellation, refresh invalidation and independent restarts passed.");
         var actions = new DockerManagerViewModel(client, vm.Labels)
         {
@@ -695,8 +708,12 @@ public class DockerSubmissionStub : DispatchProxy
             return FinishVolumeAsync((DockerChangeCommit<DockerVolumeChange>)args![0]!);
         if (method.Name == "ListStacksAsync") return Task.FromResult(Stacks);
         if (method.Name == "ReviewStackActionAsync")
-            return Task.FromResult(new DockerStackActionReview((string)args![0]!,
-                DockerStackActionRoutes.Segment((DockerStackOperationKind)args[1]!), new string('A', 64), 2, 1, 0, new string('B', 75)));
+        {
+            var kind = (DockerStackOperationKind)args![1]!;
+            var discard = kind == DockerStackOperationKind.Discard;
+            return Task.FromResult(new DockerStackActionReview((string)args[0]!,
+                DockerStackActionRoutes.Segment(kind), new string('A', 64), discard ? 0 : 2, discard ? 0 : 1, 0, new string('B', 75)));
+        }
         if (method.Name == "ApplyStackActionAsync" && StackAction != null)
         {
             StackConfirmations.Add(((DockerStackActionRequest)args![2]!).Confirmed);

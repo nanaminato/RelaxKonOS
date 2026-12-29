@@ -60,6 +60,13 @@ public static class DockerStackValidation
     public static bool IsValidProjectName(string? value) => value is { Length: >= 1 and <= 63 }
         && value.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_');
 
+    public static string SourceReceipt(string name, string yaml, string config) =>
+        Reference(DefinitionVersion(name, yaml) + Reference(config));
+
+    public static bool CanDiscardSource(string name) =>
+        IsValidProjectName(name) && char.IsAsciiLetterOrDigit(name[0]) && !name.Any(char.IsAsciiLetterUpper)
+        && !IsApplicationResourceName(name) && name is not ("managed" or "preview");
+
     /// <summary>Opaque, stable reference used for the ledger. Nothing reversible is ever stored.</summary>
     public static string Reference(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 

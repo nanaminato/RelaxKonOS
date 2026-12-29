@@ -202,7 +202,7 @@ internal sealed class DockerStackOperationStore
             var entry = new StackOperationEntry(
                 new DockerStackOperationDto(Guid.NewGuid(), project, kind, DockerStackOperationState.Queued, DockerStackOperationStage.Queued,
                     null, null, DockerStackValidation.Reference(actor), DateTimeOffset.UtcNow, null, null,
-                    !IsManagedProject(project), []),
+                    kind != DockerStackOperationKind.Discard && !IsManagedProject(project), []),
                 DockerStackValidation.Reference(actor),
                 DockerStackValidation.Reference(DockerStackValidation.Reference(actor) + "\n" + key),
                 requestReference, projectReference, ExecutionPending: false);

@@ -12,6 +12,8 @@ public enum DockerStackOperationKind
     Stop,
     Restart,
     Delete,
+    /// <summary>Remove only a reviewed, unused local source, resolved copy and ownership receipt.</summary>
+    Discard,
 }
 
 /// <summary>
@@ -52,7 +54,7 @@ public enum DockerStackOperationStage
 
 /// <summary>
 /// The wire spelling of a stack action. The route segment and the operation kind share one table so a
-/// client cannot invent a fifth lifecycle verb.
+/// client cannot invent an additional lifecycle verb.
 /// </summary>
 public static class DockerStackActionRoutes
 {
@@ -63,10 +65,11 @@ public static class DockerStackActionRoutes
         DockerStackOperationKind.Stop => "stop",
         DockerStackOperationKind.Restart => "restart",
         DockerStackOperationKind.Delete => "delete",
+        DockerStackOperationKind.Discard => "discard",
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
 
-    /// <summary>Resolves an action segment. Only the four whole-project lifecycle verbs are actions;
+    /// <summary>Resolves an action segment. Only the explicit project verbs are actions;
     /// a deployment is submitted to its own route because it also carries a definition.</summary>
     public static bool TryParseAction(string? segment, out DockerStackOperationKind kind)
     {
@@ -76,6 +79,7 @@ public static class DockerStackActionRoutes
             case "stop": kind = DockerStackOperationKind.Stop; return true;
             case "restart": kind = DockerStackOperationKind.Restart; return true;
             case "delete": kind = DockerStackOperationKind.Delete; return true;
+            case "discard": kind = DockerStackOperationKind.Discard; return true;
             default: kind = default; return false;
         }
     }

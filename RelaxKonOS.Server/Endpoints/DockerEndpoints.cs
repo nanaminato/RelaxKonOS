@@ -67,12 +67,14 @@ public static class DockerEndpoints
         control.MapPost("/compose/projects/{name}/{action}/review", (string name, string action, HttpContext http) =>
             ComposeReadAsync(http, async (compose, ct) =>
             {
-                if (!DockerStackActionRoutes.TryParseAction(action, out _))
+                if (!DockerStackActionRoutes.TryParseAction(action, out var kind))
                     return Problem(DockerStackProblem.ValidationFailed, 400);
                 DockerApplicationResourcePolicy.RequireUnmanagedProject(name);
                 var reviews = http.RequestServices.GetRequiredService<DockerProjectReviews>();
                 reviews.RequireLive(http.User);
-                var impact = await compose.InspectActionAsync(name, ct);
+                var impact = kind == DockerStackOperationKind.Discard
+                    ? await compose.InspectDiscardAsync(name, ct)
+                    : await compose.InspectActionAsync(name, ct);
                 http.Response.Headers.CacheControl = "no-store";
                 return Results.Ok(reviews.Issue(http.User, name, action, impact));
             }));
@@ -94,7 +96,7 @@ public static class DockerEndpoints
                 if (coordinator.ReplayAction(name, kind, request.ExpectedRevision, actor, key) is { } previous)
                     return Accepted(previous, coordinator);
                 reviews.Verify(http.User, name, action, request);
-                var current = await coordinator.InspectActionAsync(name, http.RequestAborted);
+                var current = await coordinator.InspectActionAsync(name, kind, http.RequestAborted);
                 if (current.Revision != request.ExpectedRevision) return Problem(DockerStackProblem.DefinitionChanged, 409);
                 reviews.Verify(http.User, name, action, request);
                 return Accepted(await coordinator.ApplyActionAsync(name, kind, current.Revision, request.Confirmed, actor, key, http.RequestAborted), coordinator);

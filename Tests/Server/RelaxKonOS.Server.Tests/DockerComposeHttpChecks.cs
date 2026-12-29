@@ -104,6 +104,7 @@ internal static class DockerComposeHttpChecks
         Refuse(() => authority.Verify(new(), "project", "stop", request));
         Refuse(() => authority.Verify(user, "other", "stop", request));
         Refuse(() => authority.Verify(user, "project", "delete", request));
+        Refuse(() => authority.Verify(user, "project", "discard", request));
         Refuse(() => authority.Verify(user, "project", "stop", request with { ExpectedRevision = new string('B', 64) }));
         active = false;
         try { authority.Verify(user, "project", "stop", request); throw new InvalidOperationException("Revoked session accepted."); }
@@ -282,6 +283,9 @@ internal static class DockerComposeHttpChecks
         public Task<DockerStackDefinitionDto?> GetDefinitionAsync(string name, CancellationToken ct) => ReadAsync<DockerStackDefinitionDto?>(new(name, "services: {}"));
         public Task<IReadOnlyList<DockerStackServiceDto>> ListServicesAsync(string name, CancellationToken ct) => ReadAsync<IReadOnlyList<DockerStackServiceDto>>([]);
         public Task<DockerStackMutationResult> DeployAsync(DockerStackDeployRequest request, CancellationToken ct) => throw new NotSupportedException();
+        public Task<DockerProjectImpact> InspectDiscardAsync(string name, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public Task<DockerProjectImpact> InspectActionAsync(string name, CancellationToken ct) =>
             Task.FromResult(new DockerProjectImpact(new string('A', 64), 1, 0, 0));
         public Task<DockerStackMutationResult> ApplyActionAsync(string name, DockerStackOperationKind kind, string expectedRevision, CancellationToken ct) => throw new NotSupportedException();

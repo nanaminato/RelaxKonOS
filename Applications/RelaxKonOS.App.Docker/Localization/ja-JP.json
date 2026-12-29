@@ -154,6 +154,8 @@
     "docker.stack.impact": "コンテナー {0} 件、ネットワーク {1} 件、ボリューム {2} 件\nリビジョン {3}",
     "docker.stack.stop_confirmation": "Compose プロジェクト「{0}」の全サービスを停止します。次に起動するまで利用できません。",
     "docker.stack.restart_confirmation": "Compose プロジェクト「{0}」の全サービスを再起動するため、接続が一時的に中断されます。",
+    "docker.action.discard": "保存したソースを削除",
+    "docker.stack.discard_confirmation": "「{0}」の YAML、解決済み設定、所有記録を完全に削除しますか？元に戻せません。コンテナー、ネットワーク、ボリュームは保持されます。",
     "docker.stack.delete_confirmation": "Compose プロジェクト「{0}」のコンテナーとネットワークを削除します。名前付きボリュームは保持します。",
     "docker.stack.preview_succeeded": "Compose プロジェクト {0} を解析しました: サービス {1} 件、ボリューム {2} 件、ネットワーク {3} 件。まだ適用していません。",
     "docker.stack.preview_unavailable": "Compose 定義を解析できませんでした。",

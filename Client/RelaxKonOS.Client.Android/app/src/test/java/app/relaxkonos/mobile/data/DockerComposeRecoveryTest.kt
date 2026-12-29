@@ -85,6 +85,17 @@ class DockerComposeRecoveryTest {
         assertNull(storage.bytes)
     }
 
+    @Test fun discardRequiresZeroImpactAndItsOwnPersistentRequest() = runTest {
+        login()
+        val record = journal.begin(owner, "review", "discard")
+        assertEquals(record, DockerComposeJournal(storage).pending(owner).single())
+        assertEquals(DockerStackOperationKind.DISCARD, DockerStackOperationKind.fromWire(record.action))
+        assertEquals("/api/v1.0/docker/compose/projects/review/discard/review", DockerRoutes.actionReview("review", record.action))
+        assertThrows(IllegalArgumentException::class.java) {
+            DockerStackActionReview("review", "discard", "A".repeat(64), "1234567890." + "B".repeat(64), 1, 0, 0)
+        }
+    }
+
     private val operation = DockerStackOperation("11111111-1111-1111-1111-111111111111", "review", DockerStackOperationKind.DEPLOY,
         DockerStackOperationState.SUCCEEDED, "completed", null, null, "2026-10-14T00:00:00Z", false, emptyList())
     @Test fun `response loss persists original identity and blocks a new submission`() = runTest {

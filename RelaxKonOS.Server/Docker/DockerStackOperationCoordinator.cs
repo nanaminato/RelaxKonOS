@@ -110,20 +110,23 @@ internal sealed class DockerStackOperationCoordinator(
         if (!DockerStackValidation.IsValidReference(expectedRevision))
             throw new DockerStackException(DockerStackProblem.DefinitionChanged, 428);
         if (kind is not (DockerStackOperationKind.Start or DockerStackOperationKind.Stop or
-            DockerStackOperationKind.Restart or DockerStackOperationKind.Delete))
+            DockerStackOperationKind.Restart or DockerStackOperationKind.Delete or DockerStackOperationKind.Discard))
             throw new DockerStackException(DockerStackProblem.ValidationFailed, 400);
         return await StartOperationAsync(kind, name, null, actor, key,
             DockerStackValidation.Reference($"{kind}|{name}|{expectedRevision}"), ct, actionRevision: expectedRevision);
     }
 
-    internal async Task<DockerProjectImpact> InspectActionAsync(string name, CancellationToken ct = default)
+    internal async Task<DockerProjectImpact> InspectActionAsync(string name, DockerStackOperationKind kind, CancellationToken ct = default)
     {
         using var work = await _workOwner.AdmitAsync(ct);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, work.Token);
         try
         {
             await using var scope = scopes.CreateAsyncScope();
-            return await scope.ServiceProvider.GetRequiredService<IDockerComposeService>().InspectActionAsync(name, cancellation.Token);
+            var compose = scope.ServiceProvider.GetRequiredService<IDockerComposeService>();
+            return kind == DockerStackOperationKind.Discard
+                ? await compose.InspectDiscardAsync(name, cancellation.Token)
+                : await compose.InspectActionAsync(name, cancellation.Token);
         }
         catch (DockerComposeCleanupException error)
         {
@@ -342,6 +345,8 @@ internal sealed class DockerStackOperationCoordinator(
         catch (DockerStackException failure)
         {
             var observed = await SafeObserveAsync(compose, project);
+            if (kind == DockerStackOperationKind.Discard && failure.ProblemCode == DockerStackProblem.PartialFailure)
+                return new Outcome(DockerStackOperationState.PartialFailed, failure.ProblemCode, null, messages, observed);
             // A live project seen during a preflight refusal is not evidence of a partial write.
             var state = mutationMayHaveStarted && failure.ProblemCode != DockerStackProblem.DefinitionChanged && observed.Count > 0
                 ? DockerStackOperationState.PartialFailed : DockerStackOperationState.Failed;

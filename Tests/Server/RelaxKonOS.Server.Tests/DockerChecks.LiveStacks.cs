@@ -292,7 +292,7 @@ internal static async Task RunLiveCrashWorkerAsync(string ledgerDirectory, strin
         host.Services.GetRequiredService<IServiceScopeFactory>(), Options.Create(new DockerComposeOptions { MaximumConcurrentOperations = 4 }),
         new TestApplicationLifetime(), new CaptureOperationalEvents(), NullLogger<DockerStackOperationCoordinator>.Instance, leases);
     await coordinator.StartAsync(default);
-    var revision = (await coordinator.InspectActionAsync(project)).Revision;
+    var revision = (await coordinator.InspectActionAsync(project, DockerStackOperationKind.Stop)).Revision;
     await File.WriteAllTextAsync(Path.Combine(ledgerDirectory, "crash-revision.txt"), revision);
     var receipt = await coordinator.ApplyActionAsync(project, DockerStackOperationKind.Stop, revision, true, "live-actor", LiveCrashKey);
     Console.WriteLine(receipt.OperationId);
@@ -408,6 +408,78 @@ internal static async Task VerifyLiveHttpDisconnectAsync(string ledgerDirectory,
             { Content = JsonContent.Create(new DockerStackActionRequest(impact.Revision, impact.ReviewId, true)) };
         request.Headers.Add("Idempotency-Key", key);
         return request;
+    }
+}
+
+internal static async Task VerifyDiscardHttpAsync(string data, string project, IDockerComposeService compose, CancellationToken ct)
+{
+    var leases = new TestResidentBackgroundLeases();
+    using var coordinator = NewStackCoordinator(data, compose, new TestApplicationLifetime(), 4, leases: leases);
+    await coordinator.StartAsync(ct);
+    var builder = WebApplication.CreateBuilder();
+    builder.Logging.ClearProviders();
+    builder.WebHost.UseUrls("http://127.0.0.1:0");
+    builder.Services.AddSingleton(coordinator);
+    builder.Services.AddSingleton(new DockerProjectReviews(_ => true));
+    builder.Services.AddSingleton<IResidentModuleWorkLeaseSource>(leases);
+    builder.Services.AddSingleton<IDockerComposeService>(compose);
+    builder.Services.AddSingleton<IDockerEngineService>(_ => throw new NotSupportedException());
+    builder.Services.AddSingleton<IDockerEngineControlService>(_ => throw new NotSupportedException());
+    builder.Services.AddSingleton<RelaxKonOS.Server.ImageMirrors.IDockerImageMirrorResolver>(_ => throw new NotSupportedException());
+    builder.Services.AddSingleton<RelaxKonOS.Server.HostMode.IServerModeResolver, ProgressTestMode>();
+    builder.Services.AddAuthentication();
+    builder.Services.AddAuthorization(options => RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
+    await using var app = builder.Build();
+    app.UseRouting();
+    app.Use(async (context, next) =>
+    {
+        context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "live-actor"), new Claim(ClaimTypes.Role, "controller")], "Fixture"));
+        await next(context);
+    });
+    app.UseAuthorization();
+    app.MapDockerEndpoints();
+    await app.StartAsync(ct);
+    var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+    using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { BaseAddress = new Uri(address) };
+    var route = $"/api/v1.0/docker/compose/projects/{project}/discard";
+    try
+    {
+        using var review = await client.PostAsJsonAsync(route + "/review", new { }, ct);
+        review.EnsureSuccessStatusCode();
+        var impact = (await review.Content.ReadFromJsonAsync<DockerStackActionReview>(RelaxKonOsJsonOptions.Default, ct))!;
+        TestAssert.Assert(impact is { Action: "discard", Containers: 0, Networks: 0, Volumes: 0 }
+            && impact.ProjectName == project, "Unexpected source review.");
+        Task<HttpResponseMessage> Apply(bool confirmed)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, route + "/apply")
+                { Content = JsonContent.Create(new DockerStackActionRequest(impact.Revision, impact.ReviewId, confirmed)) };
+            request.Headers.Add("Idempotency-Key", "discard-test-fixture");
+            return client.SendAsync(request, ct);
+        }
+        using var refused = await Apply(false);
+        TestAssert.Assert(refused.StatusCode == HttpStatusCode.BadRequest, "Missing confirmation accepted.");
+        var marker = Path.Combine(data, project, ".extra");
+        File.WriteAllText(marker, "preserve");
+        using var changed = await Apply(true);
+        TestAssert.Assert(changed.StatusCode == HttpStatusCode.Conflict && File.Exists(marker), "Unexpected project entry ignored.");
+        File.Delete(marker);
+        using var applied = await Apply(true);
+        TestAssert.Assert(applied.StatusCode == HttpStatusCode.Accepted, $"Source discard refused {applied.StatusCode}");
+        var queued = (await applied.Content.ReadFromJsonAsync<DockerStackOperationDto>(RelaxKonOsJsonOptions.Default, ct))!;
+        TestAssert.Assert(!queued.Cancellable, "Source deletion cannot be cancelled after submission.");
+        while (coordinator.HasResponsibility) await Task.Delay(100, ct);
+        var durable = NewStackStore(data, 4).Get(queued.OperationId)?.Operation;
+        using var retry = await Apply(true);
+        var replay = await retry.Content.ReadFromJsonAsync<DockerStackOperationDto>(RelaxKonOsJsonOptions.Default, ct);
+        TestAssert.Assert(durable is { Kind: DockerStackOperationKind.Discard, State: DockerStackOperationState.Succeeded }
+            && retry.StatusCode == HttpStatusCode.Accepted && replay?.OperationId == queued.OperationId &&
+            replay.State == durable.State && !Directory.Exists(Path.Combine(data, project)), "Source discard or replay failed.");
+        Console.WriteLine("PASS Docker HTTP discard explicit confirmation, extra-file refusal, durable receipt, replay and project directory removal.");
+    }
+    finally
+    {
+        await app.StopAsync(CancellationToken.None);
+        await coordinator.StopAsync(CancellationToken.None);
     }
 }
 

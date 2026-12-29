@@ -229,7 +229,7 @@ IDockerEngineService ── IDockerRuntimeInstaller ── IDockerComposeService
 | GET | `/api/v1.0/docker/compose/operations/{operationId}` | manage | 查询原回执 |
 | POST | `/api/v1.0/docker/compose/drafts/review` | manage | 用服务端的 `docker compose config --format json` 解析定义，返回服务/命名卷/网络与 `definitionVersion`。**不落地任何改动**，是操作者批准的对象 |
 | POST | `/api/v1.0/docker/compose/drafts/apply` | manage | 提交部署（携带 `definitionVersion` 与 `Idempotency-Key`），返回 `202` + 持久操作记录 |
-| POST | `/api/v1.0/docker/compose/projects/{name}/{action}/review` | manage | start/stop/restart/delete 返回项目修订、资源计数和五分钟评审凭据 |
+| POST | `/api/v1.0/docker/compose/projects/{name}/{action}/review` | manage | start/stop/restart/delete/discard 返回项目修订、资源计数和五分钟评审凭据 |
 | POST | `/api/v1.0/docker/compose/projects/{name}/{action}/apply` | manage | 提交评审、明确确认与 `Idempotency-Key`，返回 `202` 和持久操作记录 |
 | GET | `/api/v1.0/docker/stacks/{name}/operations`、`.../operations/active` | read | 项目操作历史（最新在前）与当前活动操作 |
 | GET | `/api/v1.0/docker/stack-operations/{id}` | read | 单次操作记录 |
@@ -296,6 +296,14 @@ Docker Engine 仍是容器、镜像、卷、网络和运行状态的数据来源
 - 用户偏好、可恢复任务摘要和审计记录；
 - `docker_proxy_settings`（宿主全局单行表，`CHECK(settings_id = 1)`）中的 Docker 代理偏好；代理 URL 可能内嵌 `user:pass@`，故经 DataProtection（purpose `RelaxKonOS.Docker.ProxySettings.v1`）加密后落库，`no_proxy` 与各开关明文保存。见 §3.5；
 - 管理器不保存 Docker socket、daemon TLS 私钥、Docker Desktop 账户令牌或明文 `.env` 秘密。
+
+### 独立删除已下线项目的源文件
+
+桌面 Docker 编排页允许输入已下线项目的准确名称，评审并单独删除平台为该项目保存的三份文件。项目 `delete` 仅执行 `compose down` 并保留源文件。清空平台不会自动发起 `discard`，也不会替用户移除卷或网络。
+
+1. 控制者调用 `POST /api/v1.0/docker/compose/projects/{name}/discard/review`。在当前配置的受保护根目录下，项目必须只有 `compose.source.yaml`、`compose.resolved.yaml` 和 `compose.receipt`，且凭据与项目名及两份内容一致。凭据是内容校验值，目录的写权限仍须限制在可信身份。拒绝应用保留名、工作目录、链接、跨挂载子目录、额外条目、缺失与不匹配的文件。
+2. [模块](../../ServerModules/RelaxKonOS.ServerModule.Docker/DockerComposeExecutor.Discard.cs)限定本地 Docker 端点。要求同名项目没有任何容器、网络或卷。检查其他容器的配置路径、工作路径、绑定挂载和本地卷的绝对设备路径，拒绝目录重叠。单次最多核查 4096 个容器和 4096 个卷，清单变化或读取失败时停止。核查只覆盖所选 Engine 可见的路径，不能排除其他 Engine、外部存储别名或宿主外部程序的并发修改。
+3. 确认后向同一路径的 `apply` 提交评审与独立的幂等键。[Core](../../RelaxKonOS.Server/Docker/ComposeSourceRemoval.cs)核对登录、评审有效期、引擎、目录与文件身份和内容摘要。按项目互斥，提交后不支持取消。按文件核对删除，最后只移除原项目空目录，保留操作账本。重试同一请求返回原回执。进入文件删除后失败按部分失败处理，残缺文件集不再发放评审，须人工核实。平台清空仍须重新预检。此操作尚未接入停服后的第 6 阶段。
 
 ### 平台清空时保护 Compose 源文件
 

@@ -154,6 +154,8 @@
     "docker.stack.impact": "项目资源共 {0} 个容器、{1} 个网络、{2} 个卷\n修订 {3}",
     "docker.stack.stop_confirmation": "停止编排项目“{0}”的所有服务。重新启动前，服务将不可用。",
     "docker.stack.restart_confirmation": "重启编排项目“{0}”的所有服务，连接将暂时中断。",
+    "docker.action.discard": "删除已保存的源文件",
+    "docker.stack.discard_confirmation": "永久删除项目“{0}”的 YAML 源文件、解析配置和归属凭据？此操作无法撤销，容器、网络和卷均保留。",
     "docker.stack.delete_confirmation": "删除编排项目“{0}”会移除其容器和网络，保留命名卷。",
     "docker.stack.preview_succeeded": "已解析编排项目 {0}：{1} 个服务、{2} 个卷、{3} 个网络，尚未执行。",
     "docker.stack.preview_unavailable": "无法解析该 Compose 定义。",
