@@ -34,11 +34,19 @@ def main():
     assert selected.returncode == 0 and selected.stdout.splitlines() == [principal, f"proxy.principals.{key}"]
     for options in [(flag, grant), ("--remove-data",), ("--resume-plan", "uplan-" + key)]:
         assert parse(flag, principal, *options).returncode == 64
+    subscription = f"ins-{key}-" + "e" * 64
+    selected = parse(flag, subscription, "--certificate-authorization", cert)
+    assert selected.returncode == 0 and selected.stdout.splitlines() == [
+        cert + "," + subscription, f"certificates.leaves.{key},proxy.inbound-subscriptions.{key}"]
+    for options in [(flag, principal), (flag, grant), ("--remove-data",), ("--resume-plan", "uplan-" + key)]:
+        assert parse(flag, subscription, *options).returncode == 64
+    assert parse("--proxy-authorizations", subscription).returncode == 64
+    print("PASS Linux revoked subscription selection, cross-kind rejection and retention rules")
     profiles = ",".join(f"prf-{i:032x}-" + "b" * 64 for i in range(16))
     for options in [(flag, grant), ("--remove-data",), ("--resume-plan", "uplan-" + key),
                     ("--proxy-authorizations", profiles)]:
         assert parse(flag, grant, *options).returncode == 64
-    for malformed in [principal.upper(), principal[:-1], grant.upper(), grant + "," + grant, cert, grant[:-1]]:
+    for malformed in [subscription.upper(), subscription[:-1], principal.upper(), principal[:-1], grant.upper(), grant + "," + grant, cert, grant[:-1]]:
         assert parse(flag, malformed).returncode == 64
     print("PASS Linux inbound principal and credential selection, order, grammar, duplicate, shared limit and retention rules.")
 

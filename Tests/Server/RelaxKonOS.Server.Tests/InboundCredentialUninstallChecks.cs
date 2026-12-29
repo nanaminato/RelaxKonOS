@@ -176,6 +176,60 @@ internal static class InboundCredentialUninstallChecks
                 && InboundRemovalReceipts.Find(db, scope, grant.PlanId) == new InboundCredentialReceipt(grant.PlanId, target.Id),
                 "Receipt lookup crossed record kind or workspace.");
             Console.WriteLine("PASS P5 principal review, supersession across kinds, exact offline commit and scoped receipts.");
+
+            issuer = new BusinessUninstall(factory, validity, NullLogger<BusinessUninstall>.Instance);
+            var retired = new StoredSubscription(unused.Id, target.Id, new string('A', 64), ["uri"], now, null, true);
+            var live = retired with { Id = Guid.NewGuid(), CredentialId = other.Id, TokenHash = new string('B', 64), Revoked = false };
+            var beforeSubscription = (await store.ReadAsync(default)) with { Subscriptions = [live, retired] };
+            await store.WriteAsync(beforeSubscription, default);
+            async Task<InboundSubscriptionAuthorization> IssueSubscription()
+            {
+                await store.Gate.WaitAsync();
+                try
+                {
+                    var snapshot = await store.ReadAsync(default);
+                    var review = InboundRemovalEndpoints.ReviewSubscription(scope, snapshot, retired.Id)!;
+                    var request = new AuthorizeInboundSubscription(review, true);
+                    True(InboundRemovalEndpoints.ReviewSubscription(scope, snapshot, live.Id) == null
+                        && InboundRemovalEndpoints.VerifiedSubscription(scope, retired.Id, request)
+                        && !InboundRemovalEndpoints.VerifiedSubscription(scope, live.Id, request)
+                        && !InboundRemovalEndpoints.VerifiedSubscription(scope with { SessionId = Guid.NewGuid() }, retired.Id, request)
+                        && !InboundRemovalEndpoints.VerifiedSubscription(scope, retired.Id, request with { Confirmed = false })
+                        && !InboundRemovalEndpoints.VerifiedSubscription(scope, retired.Id, new(review with { CredentialId = other.Id }, true)),
+                        "Subscription review did not bind credential, login, target and consent.");
+                    var pending = await InboundRecordTransition.PrepareAsync(store, InboundRecordKind.Subscription,
+                        retired.Id, review.RemovalRevision, default);
+                    return issuer.AuthorizeSubscription(user, review.PlanId, DateTimeOffset.FromUnixTimeSeconds(review.ExpiresUnixSeconds),
+                        pending!, default) ?? throw new InvalidOperationException("Subscription authorization denied.");
+                }
+                finally { store.Gate.Release(); }
+            }
+            var dropped = await IssueSubscription();
+            True(issuer.Revoke(scope, user, dropped.AuthorizationId), "Could not revoke subscription approval.");
+            var pick = await IssueSubscription();
+            var code = pick.AuthorizationId;
+            var subscriptionRemoval = Removal(code);
+            True(ProxyServerRoutes.IsSubscriptionAuthorization(code) && !ProxyServerRoutes.IsPrincipalAuthorization(code)
+                && !OfflineBusinessRemoval.ValidSelection(code, false) && !OfflineBusinessRemoval.ValidSelection($"{id},{code}", true)
+                && subscriptionRemoval.Inspect(true) == null && new OfflineBusinessRemoval(directory, code, true, paths).Inspect(false) == null,
+                "Subscription removal escaped system retain-only scope.");
+            await issuer.StoppedAsync(default);
+            var subscriptionTarget = $"proxy.inbound-subscriptions.{retired.Id:N}";
+            True(subscriptionRemoval.Inspect(true)?.Single().Resource == subscriptionTarget &&
+                !subscriptionRemoval.Apply(resource, null, default) &&
+                !subscriptionRemoval.Apply($"proxy.inbound-subscriptions.{live.Id:N}", null, default) &&
+                subscriptionRemoval.Apply(subscriptionTarget, null, default) &&
+                await store.MatchesAsync(beforeSubscription with { Subscriptions = [live] }, default) &&
+                Removal(code).Inspect(true) == null, "Subscription deletion crossed kind, record or generation.");
+            issuer.Initialize(db);
+            True(InboundRemovalReceipts.FindSubscription(db, scope, pick.PlanId) == new InboundSubscriptionReceipt(pick.PlanId, retired.Id)
+                && InboundRemovalReceipts.FindSubscription(db, scope with { WorkspaceId = Guid.NewGuid() }, pick.PlanId) == null
+                && InboundRemovalReceipts.FindSubscription(db, scope with { UserId = Guid.NewGuid() }, pick.PlanId) == null
+                && InboundRemovalReceipts.FindPrincipal(db, scope, pick.PlanId) == null
+                && InboundRemovalReceipts.FindSubscription(db, scope, selected.PlanId) == null
+                && InboundRemovalReceipts.FindPrincipal(db, scope, selected.PlanId)?.PrincipalId == unused.Id,
+                "Subscription receipt crossed record kind or caller.");
+            Console.WriteLine("PASS P5 revoked subscription review, retain-only shutdown, scoped receipt and sibling preservation.");
         }
         finally { SqliteConnection.ClearPool(pool); root.Delete(true); }
     }

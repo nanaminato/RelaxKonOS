@@ -34,7 +34,8 @@ public static class ProxyServerRoutes
     public const string UninstallRevokePattern = "/uninstall/revoke";
     public const string UninstallReceiptPattern = "/uninstall/receipts/{planId}";
 
-    public static bool IsInboundAuthorization(string? value) => IsPrincipalAuthorization(value) || IsCredentialAuthorization(value);
+    public static bool IsInboundAuthorization(string? value) => IsPrincipalAuthorization(value) || IsCredentialAuthorization(value) || IsSubscriptionAuthorization(value);
+    public static bool IsSubscriptionAuthorization(string? value) => IsAuthorization(value, "ins-");
     public static bool IsPrincipalAuthorization(string? value) => IsAuthorization(value, "inp-");
     public static bool IsCredentialAuthorization(string? value) => IsAuthorization(value, "inc-");
 
@@ -166,6 +167,16 @@ public sealed record AuthorizeInboundPrincipal(InboundPrincipalReview Review, bo
 public sealed record RevokeInboundPrincipal(string AuthorizationId);
 public sealed record InboundPrincipalReceipt(string PlanId, Guid PrincipalId);
 public sealed record InboundPrincipalAuthorization(string PlanId, Guid PrincipalId, string AuthorizationId, DateTimeOffset ExpiresAt);
+
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+public sealed record InboundSubscriptionReview(string PlanId, Guid SubscriptionId, Guid CredentialId,
+    string RemovalRevision, long ExpiresUnixSeconds, string Proof);
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+public sealed record AuthorizeInboundSubscription(InboundSubscriptionReview Review, bool Confirmed);
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+public sealed record RevokeInboundSubscription(string AuthorizationId);
+public sealed record InboundSubscriptionReceipt(string PlanId, Guid SubscriptionId);
+public sealed record InboundSubscriptionAuthorization(string PlanId, Guid SubscriptionId, string AuthorizationId, DateTimeOffset ExpiresAt);
 
 public sealed record ProxyServerCredentialRequest(
     Guid? Id,

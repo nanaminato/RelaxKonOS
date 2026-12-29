@@ -349,11 +349,11 @@ internal static class P5UninstallDecouplingChecks
         }
         foreach (var kind in new[] { "prf", "sub", "tdf", "tpf" })
             TestAssert.Assert(!Accepted(Code(kind), Code(kind, nonce: 'b')), "Two grants selected the same record.");
-        foreach (var kind in new[] { "bdf", "cps", "crt", "inc", "inp" })
+        foreach (var kind in new[] { "bdf", "cps", "crt", "inc", "inp", "ins" })
             TestAssert.Assert(!Accepted(Code(kind), Code(kind, 2)), "Singleton target accepted twice.");
         var full = Enumerable.Range(1, 16).Select(i => Code("sub", i)).ToArray();
         TestAssert.Assert(Accepted([bookmarks, history, ..full]) && !Accepted([..full, Code("crt")]) &&
-            !Accepted(Code("inc"), Code("inp", 2)) && !Accepted(Code("prf"), "") &&
+            !Accepted(Code("inc"), Code("inp", 2)) && !Accepted(Code("inp"), Code("ins", 2)) && !Accepted(Code("prf"), "") &&
             !OfflineBusinessRemoval.ValidSelection(Code("sub"), false), "Incorrect record count or installation mode.");
         Console.WriteLine("PASS P5 business selection order, repeated targets, system-only limits and both browser slots.");
     }

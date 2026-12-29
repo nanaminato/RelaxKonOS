@@ -7,7 +7,7 @@ using RelaxKonOS.Server.Proxy;
 
 namespace RelaxKonOS.Server.ProxyServer;
 
-internal enum InboundRecordKind { Credential = 1, Principal = 2 }
+internal enum InboundRecordKind { Credential = 1, Principal = 2, Subscription = 3 }
 
 // Only the service identity can decrypt or issue a ledger. Keep the next head
 // outside the state backup just like the active head. Neither file goes into SQLite.
@@ -112,6 +112,11 @@ internal sealed record InboundRecordTransition(InboundRecordKind Kind, Guid Reco
                     reviewed != ProxyServerService.RemovalRevision(state, credential, state.Subscriptions.Where(s => s.CredentialId == id)))
                     return null;
                 next = state with { Credentials = state.Credentials.Where(c => c.Id != id).ToArray() };
+                break;
+            case InboundRecordKind.Subscription:
+                if (EligibleSubscription(state, id) is not { } subscription ||
+                    reviewed != ProxyServerService.SubscriptionRevision(subscription)) return null;
+                next = state with { Subscriptions = state.Subscriptions.Where(s => s.Id != id).ToArray() };
                 break;
             case InboundRecordKind.Principal:
                 if (EligiblePrincipal(state, id) is not { } principal ||

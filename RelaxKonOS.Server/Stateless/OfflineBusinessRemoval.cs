@@ -99,11 +99,11 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
     private static bool CheckSchema(RelaxKonOsDbContext db) =>
         !db.Database.SqlQueryRaw<int>("""
             SELECT 1 AS Value FROM main.sqlite_schema
-            WHERE type='trigger' AND tbl_name COLLATE NOCASE IN ('bookmarks','bookmark_removal_receipts','history_entries','history_removal_receipts','business_uninstall_grants','inbound_removal_receipts')
+            WHERE type='trigger' AND tbl_name COLLATE NOCASE IN ('bookmarks','bookmark_removal_receipts','history_entries','history_removal_receipts','business_uninstall_grants','inbound_removal_receipts','inbound_subscription_removal_receipts')
             """).Any() &&
         !db.Database.SqlQueryRaw<int>("""
             SELECT 1 AS Value FROM main.sqlite_schema AS t, pragma_foreign_key_list(t.name) AS f
-            WHERE t.type='table' AND f."table" COLLATE NOCASE IN ('bookmarks','bookmark_removal_receipts','history_entries','history_removal_receipts','business_uninstall_grants','inbound_removal_receipts')
+            WHERE t.type='table' AND f."table" COLLATE NOCASE IN ('bookmarks','bookmark_removal_receipts','history_entries','history_removal_receipts','business_uninstall_grants','inbound_removal_receipts','inbound_subscription_removal_receipts')
             """).Any();
 
     private bool Verify(RelaxKonOsDbContext db, bool requireSealed)
