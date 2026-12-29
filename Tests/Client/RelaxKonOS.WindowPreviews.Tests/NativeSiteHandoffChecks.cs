@@ -44,6 +44,11 @@ internal static class NativeSiteHandoffChecks
                 || !Console.IsInputRedirected) return 64;
             if (scenario is "--proxy-uninstall-handoff" or "--tunnel-uninstall-handoff" or "--backup-uninstall-handoff")
                 return await RecordUninstallHandoffChecks.RunAsync(address, scenario, language, ct);
+            if (scenario == "--linux-backup-uninstall-handoff")
+            {
+                phase = "Linux definition backup uninstall";
+                return await RecordUninstallHandoffChecks.LinuxBackupAsync(address, language, ct);
+            }
             if (scenario == "--compose-uninstall-handoff")
             {
                 phase = "Compose source uninstall";

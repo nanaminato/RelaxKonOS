@@ -21,7 +21,7 @@ using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.ServerCenter;
 
-// Only called by the isolated Windows fixture. Both streams are private,
+// Only called by isolated installation fixtures. Both streams are private,
 // redirected pipes. Never send login material or approvals to a test log.
 internal static class RecordUninstallHandoffChecks
 {
@@ -90,8 +90,24 @@ internal static class RecordUninstallHandoffChecks
         return submitted ? 0 : 113;
     }
 
+    internal static async Task<int> LinuxBackupAsync(string address, ISystemLanguage language, CancellationToken ct)
+    {
+        if (!Console.IsOutputRedirected || !Console.IsInputRedirected) return 64;
+        var target = (await Console.In.ReadLineAsync(ct))?.Split(' ');
+        var secret = await Console.In.ReadLineAsync(ct);
+        if (target is not { Length: 2 } || !Guid.TryParseExact(target[0], "D", out var application) ||
+            !Guid.TryParseExact(target[1], "D", out var backup) || secret == null ||
+            !Regex.IsMatch(secret, "^[A-Za-z0-9_-]{43}$")) return 64;
+        using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
+        var session = new AuthSession(new RelaxKonOsClient(http), null!, null!);
+        await session.LoginAsync(ServerConnectionIdentityRules.Direct(address),
+            new("rktest", secret, ClientPlatformKind.Windows, "backup-desktop", "1.0.1"), false, false, ct);
+        Console.WriteLine("LOGIN");
+        return await BackupAsync(http, session, language, backup, ct, application);
+    }
+
     private static async Task<int> BackupAsync(HttpClient http, AuthSession session, ISystemLanguage language,
-        Guid expected, CancellationToken ct)
+        Guid expected, CancellationToken ct, Guid? linuxApplication = null)
     {
         var app = new AppId("relaxkonos.application-deployments");
         var permissions = new CertificateCapabilityChecks.Permission(app.Value);
@@ -110,6 +126,11 @@ internal static class RecordUninstallHandoffChecks
         if (model.SelectedApplication?.Model.Name != "backup-fixture") return 131;
         await model.RefreshDefinitionBackupsCommand.ExecuteAsync(null);
         if (model.DefinitionBackups.SingleOrDefault()?.Id != expected) return 132;
+        if (linuxApplication.HasValue)
+        {
+            if (model.SelectedApplication.Id != linuxApplication.Value) return 136;
+            Console.WriteLine("INVENTORY");
+        }
         model.SelectedBackup = model.DefinitionBackups.Single();
         model.ConfirmAsync = message => Task.FromResult(Current() && message.Resolve().Contains(expected.ToString("D")));
 
@@ -123,16 +144,24 @@ internal static class RecordUninstallHandoffChecks
         if (cancelled == null) return 133;
         try { await sdk.RevokeDefinitionBackupUninstallAsync(cancelled, ct); return 134; }
         catch (ApplicationDeploymentClientException error) when (error.StatusCode == 404) { }
+        if (linuxApplication.HasValue) Console.WriteLine("REVOKED");
 
         var submitted = false;
         model.ShowBackupGrantAsync = async (grant, allowed) =>
         {
             if (grant.BackupId != expected || grant.AuthorizationId == cancelled || !allowed()) return;
             var view = ApplicationDeploymentsPackageApp.BackupGrantDialog(grant, Label, allowed, () => { });
-            submitted = await SubmitAsync(view, [grant.AuthorizationId], [new Prior(expected, grant.PlanId)], ct);
+            submitted = await SubmitAsync(view, [grant.AuthorizationId], [new Prior(expected, grant.PlanId)], ct,
+                linuxApplication.HasValue);
         };
         await model.AuthorizeBackupUninstallCommand.ExecuteAsync(null);
-        return submitted ? 0 : 135;
+        if (!submitted) return 135;
+        if (linuxApplication.HasValue)
+        {
+            if (model.ErrorText.Resolve() != Label("application_deployments.uninstall_uncertain")) return 137;
+            Console.WriteLine("CLOSED");
+        }
+        return 0;
     }
 
     private static async Task<int> TunnelsAsync(HttpClient http, AuthSession session, ISystemLanguage language,
@@ -215,7 +244,8 @@ internal static class RecordUninstallHandoffChecks
         finally { window.Close(); }
     }
 
-    private static async Task<bool> SubmitAsync(Control view, IEnumerable<string> codes, IEnumerable<Prior> rows, CancellationToken ct)
+    private static async Task<bool> SubmitAsync(Control view, IEnumerable<string> codes, IEnumerable<Prior> rows, CancellationToken ct,
+        bool linuxBackup = false)
     {
         var window = new Window { Width = 610, Height = 472, Content = view };
         window.Show();
@@ -228,6 +258,12 @@ internal static class RecordUninstallHandoffChecks
             if (field.Text != string.Join(",", codes)) return false;
             // Read only from the actual control, never reconstruct the
             // command argument from a separate server response.
+            if (linuxBackup)
+            {
+                Console.WriteLine(rows.Single().Plan + " " + field.Text);
+                Console.Out.Flush();
+                return await Task.Run(() => Console.ReadLine(), ct).WaitAsync(ct) == "REMOVED";
+            }
             Console.WriteLine(JsonSerializer.Serialize(new
             {
                 Codes = field.Text, Rows = rows.ToArray()

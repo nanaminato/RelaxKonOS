@@ -32,8 +32,12 @@ class BackupHandoffReviewTest {
 
     @After fun close() { rule.runOnUiThread { scope.cancel() } }
 
-    @Test fun windowsSystem() {
-        val name = InstrumentationRegistry.getArguments().getString("backupPipe")
+    @Test fun windowsSystem() = handoff(linux = false)
+
+    @Test fun linuxSystem() = handoff(linux = true)
+
+    private fun handoff(linux: Boolean) {
+        val name = InstrumentationRegistry.getArguments().getString(if (linux) "linuxBackupPipe" else "backupPipe")
         org.junit.Assume.assumeTrue(name != null)
         require(name != null && name.matches(Regex("rk-backup-[a-f0-9]{32}")))
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
@@ -43,18 +47,20 @@ class BackupHandoffReviewTest {
             socket.accept().use { client ->
                 require(client.peerCredentials.uid in setOf(0, 2000))
                 client.soTimeout = 110_000
-                exercise(app, client, name)
+                exercise(app, client, name, linux)
             }
         } finally { socket.close() }
     }
 
-    private fun exercise(app: RelaxKonApplication, client: LocalSocket, name: String) {
+    private fun exercise(app: RelaxKonApplication, client: LocalSocket, name: String, linux: Boolean) {
         val input = client.inputStream.bufferedReader()
         val output = client.outputStream.bufferedWriter()
         fun send(line: String) { output.write(line); output.newLine(); output.flush() }
         send(name)
         val host = input.readLine().split(' ')
-        require(host.size == 5 && host[0].toInt() in 1024..65535 && host[1].matches(Regex("rkbook[a-f0-9]{12}")))
+        require(host.size == 5 && host[0].toInt() in 1024..65535)
+        if (linux) require(host[1] == "rktest" && host[4].matches(Regex("[A-Za-z0-9_-]{43}")))
+        else require(host[1].matches(Regex("rkbook[a-f0-9]{12}")))
         val applicationId = UUID.fromString(host[2]).toString()
         val backupId = UUID.fromString(host[3]).toString()
         val session = app.container.session
@@ -90,6 +96,7 @@ class BackupHandoffReviewTest {
             check(editor.state.grant === issued)
             send(issued.planId + " " + issued.authorizationId)
             check(input.readLine() == "REMOVED")
+            check(editor.state.grant === issued)
             action(R.string.common_close).performClick()
             rule.waitUntil(10_000) { editor.state.grant == null && !editor.state.removing }
             check(editor.state.handoff == BackupHandoffResult.Uncertain)
