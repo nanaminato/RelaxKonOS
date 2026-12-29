@@ -1,0 +1,6 @@
+PASS WindowsSystem stateless504 bundle, acceptance script and 1434 manifest files verified
+PASS windowsSystem real sharing violation after database deletion, recovery unconfirmed uplan-84757c7e4715482aa7c88a56681b4f95
+PASS windowsSystem missing or substituted retained identity blocked before any new service, program, database or record update
+PASS windowsSystem missing and truncated database copy blocked before publication, no empty database or record update
+PASS windowsSystem same identity after reinstall, original database marker and quick_check verified, copy retired
+PASS windowsSystem healthy same-host reinstall, new confirmed purge removed platform data uplan-a93e5378c5604b1ea49e8f881888b82f

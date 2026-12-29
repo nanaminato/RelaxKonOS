@@ -1,0 +1,4 @@
+PASS WindowsSystem stateless504 bundle, acceptance script and 1434 manifest files verified
+PASS windowsSystem database sharing violation at CleanPlatformData, recovery unconfirmed, quick_check and marker intact uplan-d222569f59724122a6d6b7085954f56c
+PASS windowsSystem same identity after reinstall, original database marker and quick_check verified, copy retired
+PASS windowsSystem healthy same-host reinstall, new confirmed purge removed platform data uplan-6dc46d2423614bb5952dfaa024e02f84
