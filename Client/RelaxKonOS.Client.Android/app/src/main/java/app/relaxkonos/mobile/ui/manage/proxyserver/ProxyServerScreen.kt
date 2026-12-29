@@ -245,6 +245,11 @@ fun ProxyServerScreen(onBack: () -> Unit, modifier: Modifier = Modifier, onOpenC
                             }
                         }) { ActionLabel(R.string.common_delete) }
                     }
+                    if (canManage && principal.eligible) {
+                        TextButton(enabled = state.ready, onClick = {
+                            owner?.let { model.reviewUninstall(it, principal) }
+                        }) { Text(stringResource(R.string.proxy_server_uninstall_principal)) }
+                    }
                 }
                 if (canManage) OutlinedButton(enabled = state.ready, onClick = { principalDraft = PrincipalDraft(null) }) {
                     Text(stringResource(R.string.proxy_server_principal_add))

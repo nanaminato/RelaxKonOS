@@ -14,6 +14,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.core.net.ProxyServerPrincipal
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -21,15 +22,19 @@ import java.time.format.DateTimeFormatter
 internal fun InboundUninstallDialogs(model: ProxyServerViewModel, owner: app.relaxkonos.mobile.core.auth.SessionState.Active?) {
     if (!model.isUninstallOwner(owner)) return
     model.uninstallReview?.let { review ->
+        val principal = review.target as? ProxyServerPrincipal
         AlertDialog(
             onDismissRequest = model::dismissUninstall,
-            title = { Text(stringResource(R.string.proxy_server_uninstall_source)) },
+            title = { Text(stringResource(if (principal == null) R.string.proxy_server_uninstall_source
+                else R.string.proxy_server_uninstall_principal)) },
             properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text(review.credential.name)
-                    Text(review.credential.id, fontFamily = FontFamily.Monospace)
-                    Text(stringResource(R.string.proxy_server_uninstall_confirm))
+                    Text(review.target.label)
+                    Text(review.target.id, fontFamily = FontFamily.Monospace)
+                    Text(if (principal == null) stringResource(R.string.proxy_server_uninstall_confirm)
+                        else stringResource(R.string.proxy_server_uninstall_principal_confirm, principal.userId ?: "—"))
+                    Text(stringResource(R.string.proxy_server_uninstall_replaces))
                     Text(review.plan)
                 }
             },
@@ -45,10 +50,10 @@ internal fun InboundUninstallDialogs(model: ProxyServerViewModel, owner: app.rel
         AlertDialog(
             properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
             onDismissRequest = model::dismissUninstall,
-            title = { Text(grant.review.credential.name) },
+            title = { Text(grant.review.target.label) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text(grant.review.credential.id, fontFamily = FontFamily.Monospace)
+                    Text(grant.review.target.id, fontFamily = FontFamily.Monospace)
                     Text(grant.review.plan)
                     Text(stringResource(R.string.proxy_server_uninstall_instructions, expires))
                     Text("Linux    --inbound-authorization\nWindows    -InboundAuthorization", fontFamily = FontFamily.Monospace)

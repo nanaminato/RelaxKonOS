@@ -168,11 +168,12 @@ internal class ProxyServerViewModel(private val session: AuthSession, private va
         handoff?.decision?.complete(true)
     }
 
-    fun reviewUninstall(expectedOwner: SessionState.Active, credential: ProxyServerCredential) {
-        fun selected() = isUninstallOwner(expectedOwner) && expectedOwner.privilegedOperations &&
-            state.facts?.credentials?.singleOrNull { it.id == credential.id } == credential
-        if (!selected() || !state.ready || handoff != null || credential.enabled || credential.applied ||
-            credential.subscriptionsToRevoke != 0 || credential.removalRevision.isEmpty()) return
+    fun reviewUninstall(expectedOwner: SessionState.Active, target: InboundRemovalTarget) {
+        fun selected() = isUninstallOwner(expectedOwner) && expectedOwner.privilegedOperations && when (target) {
+            is ProxyServerCredential -> state.facts?.credentials?.singleOrNull { it.id == target.id } == target
+            is ProxyServerPrincipal -> state.facts?.principals?.singleOrNull { it.id == target.id } == target
+        }
+        if (!selected() || !state.ready || handoff != null || !target.eligible) return
         clearSensitiveOutputs()
         val flow = Handoff()
         handoff = flow
@@ -182,8 +183,8 @@ internal class ProxyServerViewModel(private val session: AuthSession, private va
             var message: Int? = R.string.proxy_server_uninstall_failed
             try {
                 if (!current()) return@work
-                val review = (repository.reviewUninstall(active, credential) as? ApiResult.Success)?.value ?: return@work
-                if (!current() || review.credential != credential || review.localDeadline <= Instant.now()) return@work
+                val review = (repository.reviewUninstall(active, target) as? ApiResult.Success)?.value ?: return@work
+                if (!current() || review.target != target || review.localDeadline <= Instant.now()) return@work
                 uninstallReview = review
                 val confirmed = withTimeoutOrNull(review.localDeadline.toEpochMilli() - System.currentTimeMillis()) {
                     flow.decision.await()

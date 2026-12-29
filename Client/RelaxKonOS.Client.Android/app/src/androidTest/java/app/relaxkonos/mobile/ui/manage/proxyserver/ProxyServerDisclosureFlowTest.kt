@@ -40,8 +40,8 @@ class ProxyServerDisclosureFlowTest {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
                 LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.PROXY_SERVER), true),
                     AuthTokens("test-access", "test-refresh", null, null), workspaceId = id))
-            override suspend fun reviewInboundUninstall(serverUrl: String, accessToken: String, credential: ProxyServerCredential) =
-                ApiResult.Success(InboundUninstallReview(credential, "uplan-" + "a".repeat(32),
+            override suspend fun reviewInboundUninstall(serverUrl: String, accessToken: String, target: InboundRemovalTarget) =
+                ApiResult.Success(InboundUninstallReview(target, "uplan-" + "a".repeat(32),
                     java.time.Instant.now().plusSeconds(180), "{}"))
             override suspend fun authorizeInboundUninstall(serverUrl: String, accessToken: String, review: InboundUninstallReview) =
                 ApiResult.Success(InboundUninstallGrant(review, "synthetic-approval", review.expiry))

@@ -91,7 +91,7 @@ class InboundHandoffReviewTest {
             fun review() {
                 action(R.string.proxy_server_uninstall_source).performScrollTo().assertIsEnabled().performClick()
                 rule.waitUntil(15_000) { model.uninstallReview != null || model.uninstallMessage != null }
-                check(model.uninstallReview?.credential == selected)
+                check(model.uninstallReview?.target == selected)
                 rule.onNodeWithText(requireNotNull(model.uninstallReview).plan).assertExists()
             }
             fun issue(): InboundUninstallGrant {

@@ -86,6 +86,27 @@ class ProxyServerViewModelTest {
         assertEquals(1, calls)
     }
 
+    @Test fun principalConsentRemainsBoundToSelectionAndDismissalRevokes() = runTest {
+        start()
+        val owner = session.state.value as SessionState.Active
+        val expiry = java.time.Instant.now().plusSeconds(90)
+        val review = InboundUninstallReview(principal, "uplan-" + "a".repeat(32), expiry, "{}")
+        val issued = InboundUninstallGrant(review, "inp-synthetic", expiry)
+        var revoked = 0
+        gateway.onReviewInbound = { assertSame(principal, it); ApiResult.Success(review) }
+        gateway.onAuthorizeInbound = { assertSame(review, it); ApiResult.Success(issued) }
+        gateway.onRevokeInbound = { assertSame(issued, it); revoked++; ApiResult.Success(Unit) }
+        model.reviewUninstall(owner, principal.copy(userId = "other")); runCurrent()
+        assertNull(model.uninstallReview)
+        model.reviewUninstall(owner, principal); runCurrent()
+        assertSame(review, model.uninstallReview)
+        model.confirmUninstall(review); runCurrent()
+        assertSame(issued, model.uninstallGrant)
+        model.clearSensitiveOutputs(); runCurrent()
+        assertNull(model.uninstallGrant)
+        assertEquals(1, revoked)
+    }
+
     @Test fun lateGrantAfterPauseIsRevokedWithoutDisclosure() = runTest {
         val item = snapshot.credentials.first().copy(enabled = false, applied = false)
         gateway.onProxyServerSnapshot = { ApiResult.Success(snapshot.copy(credentials = listOf(item))) }

@@ -84,7 +84,7 @@ interface RelaxKonProxyGateway {
     suspend fun proxyServerDeletePrincipal(serverUrl: String, accessToken: String, id: String, request: DeleteProxyServerRecord, idempotencyKey: String): ApiResult<String> = ProxyServerUnavailable
     suspend fun proxyServerSaveCredential(serverUrl: String, accessToken: String, id: String?, request: SaveProxyServerCredential, idempotencyKey: String): ApiResult<String> = ProxyServerUnavailable
     suspend fun proxyServerRotateCredential(serverUrl: String, accessToken: String, id: String, request: RotateProxyServerCredential, idempotencyKey: String): ApiResult<String> = ProxyServerUnavailable
-    suspend fun reviewInboundUninstall(serverUrl: String, accessToken: String, credential: ProxyServerCredential): ApiResult<InboundUninstallReview> = ProxyServerUnavailable
+    suspend fun reviewInboundUninstall(serverUrl: String, accessToken: String, target: InboundRemovalTarget): ApiResult<InboundUninstallReview> = ProxyServerUnavailable
     suspend fun authorizeInboundUninstall(serverUrl: String, accessToken: String, review: InboundUninstallReview): ApiResult<InboundUninstallGrant> = ProxyServerUnavailable
     suspend fun revokeInboundUninstall(serverUrl: String, accessToken: String, grant: InboundUninstallGrant): ApiResult<Unit> = ProxyServerUnavailable
     suspend fun proxyServerDeleteCredential(serverUrl: String, accessToken: String, id: String, request: DeleteProxyServerRecord, idempotencyKey: String): ApiResult<String> = ProxyServerUnavailable
@@ -212,17 +212,17 @@ internal object RelaxKonProxyApi : RelaxKonProxyGateway {
             id?.let(ProxyServerRoutes::credential) ?: ProxyServerRoutes.CREDENTIALS, accessToken, request.body(), idempotencyKey)
     override suspend fun proxyServerRotateCredential(serverUrl: String, accessToken: String, id: String, request: RotateProxyServerCredential, idempotencyKey: String): ApiResult<String> =
         proxyServerMutation("POST", serverUrl, ProxyServerRoutes.rotate(id), accessToken, request.body(), idempotencyKey)
-    override suspend fun reviewInboundUninstall(serverUrl: String, accessToken: String, credential: ProxyServerCredential) =
-        uninstall(serverUrl, accessToken, ProxyServerRoutes.credential(credential.id) + "/uninstall/review", null, 200) {
-            InboundUninstallWire.review(it, credential)
+    override suspend fun reviewInboundUninstall(serverUrl: String, accessToken: String, target: InboundRemovalTarget) =
+        uninstall(serverUrl, accessToken, target.itemRoute + "/uninstall/review", null, 200) {
+            InboundUninstallWire.review(it, target)
         }
 
     override suspend fun authorizeInboundUninstall(serverUrl: String, accessToken: String, review: InboundUninstallReview) =
-        uninstall(serverUrl, accessToken, ProxyServerRoutes.credential(review.credential.id) + "/uninstall/authorize",
+        uninstall(serverUrl, accessToken, review.target.itemRoute + "/uninstall/authorize",
             review.request(), 200) { InboundUninstallWire.grant(it, review) }
 
     override suspend fun revokeInboundUninstall(serverUrl: String, accessToken: String, grant: InboundUninstallGrant) =
-        uninstall(serverUrl, accessToken, ProxyServerRoutes.CREDENTIALS + "/uninstall/revoke",
+        uninstall(serverUrl, accessToken, grant.review.target.collection + "/uninstall/revoke",
             JsonBody().string("authorizationId", grant.id), 204) { require(it.isEmpty()) }
 
     override suspend fun proxyServerDeleteCredential(serverUrl: String, accessToken: String, id: String, request: DeleteProxyServerRecord, idempotencyKey: String): ApiResult<String> =

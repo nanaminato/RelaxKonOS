@@ -402,10 +402,10 @@ class FakeGateway : RelaxKonGateway {
     override suspend fun proxyServerSaveCredential(serverUrl: String, accessToken: String, id: String?, request: SaveProxyServerCredential, idempotencyKey: String): ApiResult<String> = onProxyServerSaveCredential(id, request, idempotencyKey)
     var onProxyServerRotateCredential: suspend (String, RotateProxyServerCredential, String) -> ApiResult<String> = { _, _, _ -> error("Unexpected Proxy Server call") }
     override suspend fun proxyServerRotateCredential(serverUrl: String, accessToken: String, id: String, request: RotateProxyServerCredential, idempotencyKey: String): ApiResult<String> = onProxyServerRotateCredential(id, request, idempotencyKey)
-    var onReviewInbound: suspend (ProxyServerCredential) -> ApiResult<InboundUninstallReview> = { error("Unexpected review") }
+    var onReviewInbound: suspend (InboundRemovalTarget) -> ApiResult<InboundUninstallReview> = { error("Unexpected review") }
     var onAuthorizeInbound: suspend (InboundUninstallReview) -> ApiResult<InboundUninstallGrant> = { error("Unexpected grant") }
     var onRevokeInbound: suspend (InboundUninstallGrant) -> ApiResult<Unit> = { error("Unexpected revocation") }
-    override suspend fun reviewInboundUninstall(serverUrl: String, accessToken: String, credential: ProxyServerCredential) = onReviewInbound(credential)
+    override suspend fun reviewInboundUninstall(serverUrl: String, accessToken: String, target: InboundRemovalTarget) = onReviewInbound(target)
     override suspend fun authorizeInboundUninstall(serverUrl: String, accessToken: String, review: InboundUninstallReview) = onAuthorizeInbound(review)
     override suspend fun revokeInboundUninstall(serverUrl: String, accessToken: String, grant: InboundUninstallGrant) = onRevokeInbound(grant)
     var onProxyServerDeleteCredential: suspend (String, DeleteProxyServerRecord, String) -> ApiResult<String> = { _, _, _ -> error("Unexpected Proxy Server call") }

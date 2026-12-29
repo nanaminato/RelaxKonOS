@@ -46,20 +46,20 @@ data class ProxyServerInbound(
 
 data class ProxyServerConfiguration(val revision: Long, val inbounds: List<ProxyServerInbound>, val subscriptionBaseUrl: String?)
 
-data class ProxyServerPrincipal(val id: String, val displayName: String, val userId: String?, val credentialCount: Int, val removalRevision: String)
+data class ProxyServerPrincipal(override val id: String, val displayName: String, val userId: String?, val credentialCount: Int, override val removalRevision: String) : InboundRemovalTarget
 
 /** Metadata only. The uuid or password stays behind the export route. */
 data class ProxyServerCredential(
-    val id: String,
+    override val id: String,
     val principalId: String,
     val name: String,
     val inboundIds: List<String>,
     val enabled: Boolean,
     val expiresAtMillis: Long?,
     val applied: Boolean,
-    val removalRevision: String,
+    override val removalRevision: String,
     val subscriptionsToRevoke: Int,
-)
+) : InboundRemovalTarget
 
 data class ProxyServerSubscription(
     val id: String,

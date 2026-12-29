@@ -151,6 +151,9 @@
     <string name="proxy_server_principal_edit">プロキシユーザーを編集</string>
     <string name="proxy_server_choose_inbound">インバウンドを 1 つ以上選択してください。</string>
     <string name="proxy_server_missing_grant">許可済みのインバウンドが見つかりません。一覧を更新してから編集してください。</string>
+    <string name="proxy_server_uninstall_principal">アンインストール時にユーザーを削除</string>
+    <string name="proxy_server_uninstall_principal_confirm">システム版のアンインストール時にこのプロキシユーザーを削除しますか？関連するアカウント（%1$s）と他のレコードは保持されます。</string>
+    <string name="proxy_server_uninstall_replaces">以前の受信プロキシの承認は無効になります。</string>
     <string name="proxy_server_uninstall_source">アンインストール時に削除</string>
     <string name="proxy_server_uninstall_confirm">システム版のアンインストール時に、無効な資格情報を完全に削除しますか？他の資格情報と失効済みのサブスクリプションは保持されます。</string>
     <string name="proxy_server_uninstall_instructions">この画面を開いたまま %1$s までにOS に合ったオプションでコードを渡してください。プラットフォームデータを保持する新規プランのみが対象です。ログや履歴に残さないでください。</string>
@@ -158,7 +161,7 @@
     <string name="proxy_server_uninstall_revoke">閉じて未使用の許可を取り消す</string>
     <string name="proxy_server_uninstall_uncertain">許可の状態が不明です。アンインストールの記録を確認し、有効期限が切れてから再試行してください。</string>
     <string name="proxy_server_uninstall_closed">未使用の許可を取り消しました。</string>
-    <string name="proxy_server_uninstall_failed">資格情報を更新し、公開中またはロールバック用の設定、未失効のサブスクリプション、保留中の操作を確認してください。</string>
+    <string name="proxy_server_uninstall_failed">レコードを更新し、参照と保留中の操作を確認してください。</string>
     <string name="proxy_server_uninstall_hide">コードを隠す</string>
     <string name="proxy_server_uninstall_issue">コードを発行</string>
 </resources>
