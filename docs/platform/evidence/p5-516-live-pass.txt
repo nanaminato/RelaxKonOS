@@ -1,0 +1,7 @@
+PASS WindowsSystem retained bookmark prevented history-only purge before stop
+PASS WindowsSystem native history same URL drift, cancel, HWND, masked reveal, revoke, fresh handoff and close, purge False plan uplan-2e0508f2ac1d498398a86fc07d8a6a33
+PASS WindowsSystem history desktop original identity and replay denied after reinstall
+PASS WindowsSystem native desktop verified history receipt, empty history and preserved bookmark ID after reinstall
+PASS WindowsSystem native history same URL drift, cancel, HWND, masked reveal, revoke, fresh handoff and close, purge True plan uplan-c7764689e0ef4b1e9c57629b5bee8052
+PASS removed temporary Windows account and profile
+PASS WindowsSystem services, program and platform data absent

@@ -1,0 +1,15 @@
+PASS desktop LinuxSystem bookmark LOGIN
+PASS desktop LinuxSystem bookmark INVENTORY
+PASS desktop LinuxSystem bookmark REVOKED
+PASS desktop held second grant through stage 6 and reported uncertain revoke after shutdown
+PASS temporary client transport and SSH loopback relay closed
+PASS LinuxSystem revoked desktop bookmark approval and unapproved purge both blocked before stop
+PASS system uninstall uplan-7f3ecf665ccd48f4b1ea51120c39fd8f steps 6 keep False purge False
+PASS LinuxSystem account bookmark records removed at stage six, platform data retained
+PASS LinuxSystem original installation identity and desktop bookmark replay refused
+PASS LinuxSystem desktop receipt for two bookmarks and empty account after reinstall
+PASS system uninstall uplan-a9e9b05b970b4688a9376fdb46cef995 steps 6 keep False purge True
+PASS LinuxSystem bookmark client uninstall and cleanup
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+PASS verified upload files and temporary directories removed
+PASS private handoff directory removed

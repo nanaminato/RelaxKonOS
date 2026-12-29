@@ -1,0 +1,17 @@
+PASS desktop LinuxSystem history LOGIN
+PASS desktop LinuxSystem history INVENTORY
+PASS desktop LinuxSystem history REVOKED
+PASS desktop held second grant through stage 6 and reported uncertain revoke after shutdown
+PASS temporary client transport and SSH loopback relay closed
+PASS LinuxSystem native history HWND, same URL drift, cancel, masked reveal, revoke and fresh handoff
+PASS LinuxSystem retained bookmark blocked history-only purge
+PASS LinuxSystem revoked desktop history approval and unapproved purge both blocked before stop
+PASS system uninstall uplan-64645ef91824485492b834b1135d7c23 steps 6 keep False purge False
+PASS LinuxSystem account history records removed at stage six, platform data retained
+PASS LinuxSystem original installation identity and desktop history replay refused
+PASS LinuxSystem desktop history receipt, empty history, retained bookmark ID and content after reinstall
+PASS system uninstall uplan-dae37c1064cf424bbafd3137926f784d steps 6 keep False purge True
+PASS LinuxSystem history client uninstall and cleanup
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+PASS verified upload files and temporary directories removed
+PASS private handoff directory removed
