@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
+using RelaxKonOS.Protocol.ProxyServer;
 using RelaxKonOS.ManagedRuntimes;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.Files;
@@ -7,7 +9,7 @@ using RelaxKonOS.Server.Proxy;
 
 namespace RelaxKonOS.Server.ProxyServer;
 
-internal enum InboundRecordKind { Credential = 1, Principal = 2, Subscription = 3 }
+internal enum InboundRecordKind { Credential = 1, Principal = 2, Subscription = 3, Draft = 4 }
 
 // Only the service identity can decrypt or issue a ledger. Keep the next head
 // outside the state backup just like the active head. Neither file goes into SQLite.
@@ -72,6 +74,35 @@ internal sealed record InboundRecordTransition(InboundRecordKind Kind, Guid Reco
         state.PendingPublication == null && state.PendingPublicationOperationId == null && state.PendingPreviousHash == null &&
         !state.PendingRollback && !state.PendingQueuedPublication;
 
+    internal sealed record DraftSelection(ProxyServerInbound Inbound, bool RemovesKey, string Revision);
+    private static readonly byte[] DraftReviewKey = RandomNumberGenerator.GetBytes(32);
+
+    internal static DraftSelection? EligibleDraft(ProxyServerState state, Guid id)
+    {
+        var config = state.Configuration;
+        if (id == Guid.Empty || !Settled(state) || !SingBoxConfiguration.Validate(config).Valid ||
+            config.Revision == long.MaxValue ||
+            config.Inbounds.SingleOrDefault(i => i.Id == id) is not { Enabled: false } draft ||
+            state.Credentials.Any(c => c.InboundIds.Contains(id))) return null;
+
+        // A protocol change may have left a REALITY key attached to a different kind of draft.
+        var keys = state.Keys.Where(k => k.InboundId == id).ToArray();
+        if (keys.Length > 1 || draft.Protocol == ProxyServerProtocol.VlessReality && keys.Length != 1) return null;
+        var key = keys.SingleOrDefault();
+        bool Related(ProxyServerRealityKey other) => other.InboundId == id ||
+            key != null && (other.PrivateKey == key.PrivateKey || other.PublicKey == key.PublicKey);
+        bool Referenced(ProxyServerMaterial? material) => material != null &&
+            (material.Configuration.Inbounds.Any(i => i.Id == id) || material.Keys.Any(Related) ||
+             material.Credentials.Any(c => c.InboundIds.Contains(id)) ||
+             material.Certificates?.Any(c => c.InboundId == id) == true);
+        if (state.Keys.Any(k => k.InboundId != id && Related(k)) ||
+            Referenced(state.Published) || Referenced(state.PreviousPublished)) return null;
+
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new { id, config, key });
+        try { return new(draft, key != null, Convert.ToHexString(HMACSHA256.HashData(DraftReviewKey, bytes))); }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
+
     internal static StoredSubscription? EligibleSubscription(ProxyServerState state, Guid id)
     {
         if (id == Guid.Empty || !Settled(state) ||
@@ -112,6 +143,18 @@ internal sealed record InboundRecordTransition(InboundRecordKind Kind, Guid Reco
                     reviewed != ProxyServerService.RemovalRevision(state, credential, state.Subscriptions.Where(s => s.CredentialId == id)))
                     return null;
                 next = state with { Credentials = state.Credentials.Where(c => c.Id != id).ToArray() };
+                break;
+            case InboundRecordKind.Draft:
+                if (EligibleDraft(state, id) is not { } draft || reviewed != draft.Revision) return null;
+                next = state with
+                {
+                    Configuration = state.Configuration with
+                    {
+                        Revision = checked(state.Configuration.Revision + 1),
+                        Inbounds = state.Configuration.Inbounds.Where(i => i.Id != id).ToArray()
+                    },
+                    Keys = state.Keys.Where(k => k.InboundId != id).ToArray()
+                };
                 break;
             case InboundRecordKind.Subscription:
                 if (EligibleSubscription(state, id) is not { } subscription ||

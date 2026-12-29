@@ -91,6 +91,42 @@ internal static class InboundCredentialTransitionChecks
         Require(await store.MatchesAsync(directory with { Principals = [sibling] }, default));
         Console.WriteLine("PASS unused principal handoff retains sibling, credential with matching ID and subscription.");
 
+        var draft = new ProxyServerInbound(Guid.NewGuid(), "Retired", ProxyServerProtocol.VlessReality,
+            "127.0.0.1", 25443, "retired.example.com", 443, "www.example.com",
+            HandshakeHost: "www.example.com", Enabled: false);
+        var keep = draft with { Id = target.InboundIds[0], ListenPort = 25444, Name = "Keep", Enabled = true };
+        var key = new ProxyServerRealityKey(draft.Id, "private-draft", "public-draft", "1a");
+        var keepKey = new ProxyServerRealityKey(keep.Id, "private-keep", "public-keep", "2b");
+        var config = new ProxyServerConfiguration(6, [draft, keep], "https://subs.example.com");
+        var drafts = state with { Configuration = config, Keys = [key, keepKey] };
+        var select = InboundRecordTransition.EligibleDraft(drafts, draft.Id) ?? throw new InvalidOperationException();
+        Require(select.RemovesKey && select.Inbound == draft && select.Revision.Length == 64);
+        foreach (var blocked in new[]
+        {
+            drafts with { Credentials = [target with { InboundIds = [draft.Id] }] },
+            drafts with { Configuration = config with { Inbounds = [draft with { Enabled = true }] } },
+            drafts with { Configuration = config with { Inbounds = [draft, draft] } },
+            drafts with { Configuration = config with { Revision = long.MaxValue } },
+            drafts with { Keys = [keepKey] }, drafts with { Keys = [key, key] },
+            drafts with { Keys = [key, keepKey with { PrivateKey = key.PrivateKey }] },
+            drafts with { Published = publication with { Configuration = config } },
+            drafts with { PreviousPublished = publication with { Keys = [key] } },
+            drafts with { Published = publication with { Credentials = [new(target.Id, [draft.Id], target.Value)] } },
+            drafts with { PreviousPublished = publication with { Certificates = [new(draft.Id, "pem", "key", "version")] } },
+            drafts with { PendingPublication = publication }
+        }) Require(InboundRecordTransition.EligibleDraft(blocked, draft.Id) == null);
+        await store.WriteAsync(drafts with { Keys = [key with { PrivateKey = "replacement" }, keepKey] }, default);
+        Require(await InboundRecordTransition.PrepareAsync(store, InboundRecordKind.Draft, draft.Id, select.Revision, default) == null);
+        await store.WriteAsync(drafts, default);
+        var removal = await InboundRecordTransition.PrepareAsync(store, InboundRecordKind.Draft, draft.Id, select.Revision, default)
+            ?? throw new InvalidOperationException();
+        Require(await removal.SealAsync(default) && removal.Selection.Commit(paths, () => true, () => { }, default));
+        Require(await store.MatchesAsync(drafts with
+        {
+            Configuration = config with { Revision = 7, Inbounds = [keep] }, Keys = [keepKey]
+        }, default));
+        Console.WriteLine("PASS disabled inbound draft and owned key, stale key, references, revisions and sibling isolation.");
+
         var pending = await Prepare(state) ?? throw new InvalidOperationException();
         Require(await store.MatchesAsync(state, default));
         Require(!File.Exists(InboundRecordTransition.Ledger(paths) + ".uninstall"));
