@@ -136,6 +136,15 @@
     <string name="catalog_preview_failed">Could not verify the topology. Preview again to install.</string>
     <string name="catalog_topology_dependencies">Depends on %1$s</string>
     <string name="catalog_remove">Permanently remove instance</string>
+    <string name="volume_title">Retained volumes</string>
+    <string name="volume_empty">No retained volume records for removed instances.</string>
+    <string name="volume_review">Review deletion</string>
+    <string name="volume_confirm">Permanently delete volume %1$s and all its data? It belonged to instance %2$s. This cannot be undone. Independent backups are preserved.</string>
+    <string name="volume_delete">Delete volume permanently</string>
+    <string name="volume_refused">Check volume identity, references and control access before reviewing again.</string>
+    <string name="volume_unknown">Result unverified. Reopen retained volumes to check the receipt. Do not repeat deletion.</string>
+    <string name="volume_done">Volume deleted.</string>
+    <string name="volume_rejected">The engine rejected deletion.</string>
     <string name="catalog_grant">Authorize removal during system uninstall</string>
     <string name="catalog_grant_confirm">Allow the system uninstaller to permanently remove %1$s (%2$s), %3$d revisions and %4$d secret versions? This cannot be undone. Docker volumes (%5$d) and separate backups will be kept.</string>
     <string name="catalog_grant_note">Instance %1$s, plan %2$s. Before %3$s, give this code to the server uninstaller using Linux --deployment-authorization or Windows -DeploymentAuthorization. Keep this dialog open. Do not store or share the code. Closing attempts revocation.</string>

@@ -239,6 +239,32 @@ class DeploymentRepository(
         }
     }
 
+    suspend fun retainedVolumes(owner: SessionState.Active) = read(owner) { url, token ->
+        check(owner.controller)
+        gateway.retainedVolumes(url, token)
+    }
+
+    suspend fun reviewVolume(owner: SessionState.Active, row: RetainedVolume) = read(owner) { url, token ->
+        check(owner.controller && row.eligible)
+        gateway.reviewVolume(url, token, row)
+    }
+
+    suspend fun removeVolume(owner: SessionState.Active, review: VolumeReview, foreground: () -> Boolean) =
+        controlWrites.withLock {
+            var dispatched = false
+            read(owner) { url, token ->
+                if (!owner.controller || !foreground()) ApiResult.Transport(null)
+                else if (dispatched) gateway.volumeReceipt(url, token, review)
+                else if (!review.valid()) ApiResult.Problem(409, "", null)
+                else {
+                    dispatched = true
+                    val result = gateway.applyVolume(url, token, review)
+                    verifyOwner(owner)
+                    if (result is ApiResult.Transport && foreground()) gateway.volumeReceipt(url, token, review) else result
+                }
+            }
+        }
+
     suspend fun reviewRemoval(owner: SessionState.Active, id: String, uninstall: Boolean = false) = read(owner) { url, token ->
         check(owner.controller)
         if (uninstall) gateway.reviewCatalogUninstall(url, token, id) else gateway.reviewCatalogRemoval(url, token, id)

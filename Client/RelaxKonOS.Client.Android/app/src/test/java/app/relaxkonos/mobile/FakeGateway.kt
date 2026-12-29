@@ -47,6 +47,10 @@ class FakeGateway : RelaxKonGateway {
     override suspend fun reviewCatalogUninstall(serverUrl: String, accessToken: String, id: String): ApiResult<CatalogRemovalReview> = ApiResult.Transport(null)
     override suspend fun authorizeCatalogUninstall(serverUrl: String, accessToken: String, review: CatalogRemovalReview): ApiResult<CatalogUninstallGrant> = ApiResult.Transport(null)
     override suspend fun revokeCatalogUninstall(serverUrl: String, accessToken: String, authorizationId: String): ApiResult<Unit> = ApiResult.Transport(null)
+    override suspend fun retainedVolumes(serverUrl: String, accessToken: String): ApiResult<List<RetainedVolume>> = ApiResult.Transport(null)
+    override suspend fun reviewVolume(serverUrl: String, accessToken: String, row: RetainedVolume): ApiResult<VolumeReview> = ApiResult.Transport(null)
+    override suspend fun applyVolume(serverUrl: String, accessToken: String, review: VolumeReview): ApiResult<VolumeReceipt> = ApiResult.Transport(null)
+    override suspend fun volumeReceipt(serverUrl: String, accessToken: String, review: VolumeReview): ApiResult<VolumeReceipt> = ApiResult.Transport(null)
     override suspend fun reviewCatalogRemoval(serverUrl: String, accessToken: String, id: String) = onCatalogReview(id)
     override suspend fun applyCatalogRemoval(serverUrl: String, accessToken: String, review: CatalogRemovalReview) = onCatalogRemoval(review)
     override suspend fun catalogRemovalReceipt(serverUrl: String, accessToken: String, id: String, planId: String) =

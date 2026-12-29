@@ -64,6 +64,49 @@ class MobileRecoveryHttpTest {
         }
     }
 
+    @Test fun volumeProofAndScopedReceipt() = runTest {
+        val plan = "uplan-" + "a".repeat(32)
+        val parent = "uplan-" + "b".repeat(32)
+        val time = "2026-11-01T00:00:00Z"
+        val name = "relaxkonos-ad-ab403d7d5933-content"
+        val fields = """"applicationId":"$targetId","key":"content","name":"$name","instanceRemovalPlanId":"$parent""""
+        val raw = """[{$fields,"retiredAt":"$time","lastAttempt":null}]"""
+        val row = RetainedVolumes.inventory(raw).single()
+        val path = "/api/v1.0/application-deployments/catalog-removal/volumes"
+        val route = "$path/$targetId/content"
+        serve(raw) { url, _ -> assertTrue(api.retainedVolumes(url, "test") is ApiResult.Transport) }
+        serve(raw, true) { url, calls ->
+            assertEquals(row, (api.retainedVolumes(url, "test") as ApiResult.Success).value.single())
+            assertEquals(path, calls.single().route)
+        }
+        val preview = """{$fields,"planId":"$plan","expiresAt":"2099-01-01T00:00:00Z","proof":"private-proof"}"""
+        val review = RetainedVolumes.review(preview, row)
+        assertFalse(review.toString().contains("private-proof"))
+        serve(preview, true) { url, calls ->
+            assertEquals(plan, (api.reviewVolume(url, "test", row) as ApiResult.Success).value.plan)
+            assertEquals("$route/review", calls.single().route)
+        }
+        serve(preview.replace(parent, plan), true) { url, _ ->
+            assertTrue(api.reviewVolume(url, "test", row) is ApiResult.Transport)
+        }
+        val receipt = """{"planId":"$plan","applicationId":"$targetId","key":"content","outcome":"removed","recordedAt":"$time"}"""
+        serve(receipt, true) { url, calls ->
+            assertEquals(VolumeOutcome.Removed, (api.applyVolume(url, "test", review) as ApiResult.Success).value.outcome)
+            assertEquals("$route/apply", calls.single().route)
+            val body = JSONObject(calls.single().body)
+            assertEquals(name, body.getString("confirmedVolumeName"))
+            assertEquals(targetId, body.getString("confirmedApplicationId"))
+        }
+        serve(receipt.replace(plan, parent), true) { url, calls ->
+            assertTrue(api.volumeReceipt(url, "test", review) is ApiResult.Transport)
+            assertEquals("$route/receipts/$plan", calls.single().route)
+        }
+        for (outcome in listOf("rejected", "unverified", "removed")) {
+            val inventory = raw.replace("null", receipt.replace("removed", outcome))
+            assertEquals(outcome == "rejected", RetainedVolumes.inventory(inventory).single().eligible)
+        }
+    }
+
     @Test fun `retained removal protects proof and only accepts the exact receipt`() = runTest {
         val plan = "uplan-" + "a".repeat(32)
         val raw = """{"planId":"$plan","applicationId":"$targetId","name":"site","revisionId":"$operationId",

@@ -134,6 +134,15 @@
     <string name="catalog_preview_failed">トポロジーを確認できませんでした。再確認してからインストールしてください。</string>
     <string name="catalog_topology_dependencies">依存先 %1$s</string>
     <string name="catalog_remove">インスタンスを完全に削除</string>
+    <string name="volume_title">保持ボリューム</string>
+    <string name="volume_empty">削除済みインスタンスの保持ボリューム記録はありません。</string>
+    <string name="volume_review">削除内容を確認</string>
+    <string name="volume_confirm">ボリューム %1$s とその全データを完全に削除しますか？ 元のインスタンスは %2$s です。取り消せません。独立したバックアップは保持されます。</string>
+    <string name="volume_delete">ボリュームを完全に削除</string>
+    <string name="volume_refused">ボリュームの識別情報、使用状況、操作権限を確認してから再度確認してください。</string>
+    <string name="volume_unknown">結果は未確認です。保持ボリューム一覧を開き直し、記録を確認してください。削除を繰り返さないでください。</string>
+    <string name="volume_done">ボリュームを削除しました。</string>
+    <string name="volume_rejected">エンジンが削除を拒否しました。</string>
     <string name="catalog_grant">システム版のアンインストール時に削除を許可</string>
     <string name="catalog_grant_confirm">システム版のアンインストール時に %1$s（%2$s）とリビジョン %3$d 件、シークレットのバージョン %4$d 件の完全な削除を許可しますか？実行後は元に戻せません。Docker ボリューム %5$d 個と個別のバックアップは保持されます。</string>
     <string name="catalog_grant_note">インスタンス %1$s、計画 %2$s。%3$s までにサーバーのアンインストーラーに Linux --deployment-authorization または Windows -DeploymentAuthorization でコードを渡してください。この画面を開いたままにし、コードを保存または共有しないでください。閉じると取り消しを試みます。</string>

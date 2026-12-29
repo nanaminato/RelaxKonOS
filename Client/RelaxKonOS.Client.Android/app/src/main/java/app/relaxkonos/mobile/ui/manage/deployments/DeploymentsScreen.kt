@@ -82,6 +82,9 @@ fun DeploymentsScreen(
                         Text(stringResource(R.string.deployments_create_application))
                     }
                     state.owner?.let { active ->
+                        androidx.compose.runtime.key(ownerKey) {
+                            RetainedVolumeAction(browser, active, available && browser.canManageVolumes(active))
+                        }
                         androidx.compose.runtime.key(ownerKey, state.checkedAtMillis) {
                             val existing = (state.applications as? ApiResult.Success)?.value
                             DescriptorTransfer(active, available && existing != null && !state.loading && !state.detailLoading &&

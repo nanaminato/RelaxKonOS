@@ -21,6 +21,10 @@ interface RelaxKonDeploymentsGateway {
     suspend fun reviewCatalogUninstall(serverUrl: String, accessToken: String, id: String): ApiResult<CatalogRemovalReview>
     suspend fun authorizeCatalogUninstall(serverUrl: String, accessToken: String, review: CatalogRemovalReview): ApiResult<CatalogUninstallGrant>
     suspend fun revokeCatalogUninstall(serverUrl: String, accessToken: String, authorizationId: String): ApiResult<Unit>
+    suspend fun retainedVolumes(serverUrl: String, accessToken: String): ApiResult<List<RetainedVolume>>
+    suspend fun reviewVolume(serverUrl: String, accessToken: String, row: RetainedVolume): ApiResult<VolumeReview>
+    suspend fun applyVolume(serverUrl: String, accessToken: String, review: VolumeReview): ApiResult<VolumeReceipt>
+    suspend fun volumeReceipt(serverUrl: String, accessToken: String, review: VolumeReview): ApiResult<VolumeReceipt>
     suspend fun reviewCatalogRemoval(serverUrl: String, accessToken: String, id: String): ApiResult<CatalogRemovalReview>
     suspend fun applyCatalogRemoval(serverUrl: String, accessToken: String, review: CatalogRemovalReview): ApiResult<CatalogRemovalReceipt>
     suspend fun catalogRemovalReceipt(serverUrl: String, accessToken: String, id: String, planId: String): ApiResult<CatalogRemovalReceipt>
@@ -190,6 +194,21 @@ internal object RelaxKonDeploymentsApi : RelaxKonDeploymentsGateway {
     override suspend fun revokeCatalogUninstall(serverUrl: String, accessToken: String, authorizationId: String) =
         backupCall("POST", serverUrl, ApplicationDeploymentRoutes.REVOKE_CATALOG_UNINSTALL, accessToken,
             { require(it.isEmpty()) }, CatalogRemovalWire.revokeBody(authorizationId), protectedStatus = 204)
+
+    override suspend fun retainedVolumes(serverUrl: String, accessToken: String) =
+        backupCall("GET", serverUrl, RetainedVolumes.path, accessToken, RetainedVolumes::inventory, protectedStatus = 200)
+
+    override suspend fun reviewVolume(serverUrl: String, accessToken: String, row: RetainedVolume) =
+        backupCall("POST", serverUrl, RetainedVolumes.route(row) + "/review", accessToken,
+            { RetainedVolumes.review(it, row) }, protectedStatus = 200)
+
+    override suspend fun applyVolume(serverUrl: String, accessToken: String, review: VolumeReview) =
+        backupCall("POST", serverUrl, RetainedVolumes.route(review.volume) + "/apply", accessToken,
+            { RetainedVolumes.receipt(it, review) }, review.request(), protectedStatus = 200)
+
+    override suspend fun volumeReceipt(serverUrl: String, accessToken: String, review: VolumeReview) =
+        backupCall("GET", serverUrl, RetainedVolumes.receiptRoute(review), accessToken,
+            { RetainedVolumes.receipt(it, review) }, protectedStatus = 200)
 
     override suspend fun reviewCatalogRemoval(serverUrl: String, accessToken: String, id: String) =
         backupCall("POST", serverUrl, ApplicationDeploymentRoutes.catalogRemoval(id) + "/review", accessToken,

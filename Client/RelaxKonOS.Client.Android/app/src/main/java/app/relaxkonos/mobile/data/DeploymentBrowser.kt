@@ -356,6 +356,14 @@ class DeploymentBrowser(
         return snapshot.application.takeIf { it.id == id && it.desiredState == "retained" && it.catalogTemplateId != null }
     }
 
+    internal fun canManageVolumes(owner: SessionState.Active) = current(owner) && owner.controller &&
+        !state.value.submitting && state.value.pendingControls.isEmpty() && !state.value.controlStorageUnavailable
+
+    internal suspend fun retainedVolumes(owner: SessionState.Active) = repository.retainedVolumes(owner)
+    internal suspend fun reviewVolume(owner: SessionState.Active, row: RetainedVolume) = repository.reviewVolume(owner, row)
+    internal suspend fun removeVolume(owner: SessionState.Active, review: VolumeReview, foreground: () -> Boolean) =
+        repository.removeVolume(owner, review) { foreground() && canManageVolumes(owner) }
+
     suspend fun reviewRemoval(owner: SessionState.Active, id: String, revision: String, uninstall: Boolean = false): CatalogRemovalReview? {
         val app = retained(owner, id, revision) ?: return null
         return try {
