@@ -516,6 +516,8 @@ Windows frps 生命周期另需 `FrpLifecycle + frps` 授权。Profile 与 frps 
 
 ### 入站代理凭据管理
 
+固定版本和受管归档的入站发布通过 `POST /api/v1.0/proxy-server/recovery` 对账。Helper 的 `ProxyServerPublicationReceipt` 按原操作号、候选摘要及上次发布摘要匹配。固定版本首次发布或保留文件重装后没有上次发布，`PreviousHash` 可为空，即使目录中已有配置文件。受管归档仍要求已有配置身份。仅凭配置文件存在不能确认发布。固定版本补偿后需重新校验授权并显式启动服务。
+
 固定版本 `POST /api/v1.0/proxy-server/runtime/uninstall` 的 `keepData` 仅控制运行时文件。即使为 `false`，入站业务数据、配置修订和幂等回执仍保留。卸载确认后释放当前和回滚发布引用。组件中心的受管归档按其冻结计划执行。
 
 空账本处置要求系统版、`ProxyManage` 和当前工作区控制权。以下接口不接受查询参数，使用 `no-store`，不向代理队列写入新的操作回执。

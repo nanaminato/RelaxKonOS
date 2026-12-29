@@ -319,6 +319,6 @@ public sealed record ProxyServerHelperRequest(
 
 public enum ProxyServerPublicationOutcome { InFlight, Committed, Compensated, Rejected }
 
-/// <summary>The Helper's evidence for a single native publication, inside the existing runtime archive.</summary>
-public sealed record ProxyServerPublicationReceipt(Guid OperationId, string CandidateHash, string PreviousHash,
+/// <summary>The Helper's evidence for one native publication. A fixed installation may have no prior publication.</summary>
+public sealed record ProxyServerPublicationReceipt(Guid OperationId, string CandidateHash, string? PreviousHash,
     ProxyServerPublicationOutcome Outcome);

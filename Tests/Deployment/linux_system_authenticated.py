@@ -1034,7 +1034,7 @@ if sys.argv[3:] in (["--inbound-runtime"], ["--inbound-runtime-replay"], ["--inb
                     subprocess.run(["systemctl", "stop", "relaxkonos-server"], check=True, timeout=25)
                     assert datetime.now(timezone.utc) < due and not service_pid("server")
                     for _ in range(240):
-                        if (len(grants()) == 1 and not (runtime/"pending.json").exists() and
+                        if (len(grants()) == 1 and json.loads((runtime/"publication.json").read_bytes())["Outcome"] == "Committed" and
                                 service_pid("sing-box") not in (0, native)):
                             break
                         time.sleep(.25)

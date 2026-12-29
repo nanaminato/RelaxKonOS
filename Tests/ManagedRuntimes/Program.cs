@@ -355,6 +355,11 @@ if (args is ["runtime-managed-service-live", var singBoxExecutable])
     Console.WriteLine($"PASS LIVE SING-BOX HELPER PUBLICATION: {await ManagedServiceChecks.RunAsync(singBoxExecutable)} checks");
     return;
 }
+if (args is [] or ["runtime-managed-service-only"] or ["runtime-fixed-publication-only"])
+{
+    FixedPublicationChecks.Run();
+    if (args.Length > 0 && args[0] == "runtime-fixed-publication-only") return;
+}
 if (args is ["runtime-managed-service-only"])
 {
     Console.WriteLine($"Managed runtime service checks passed: {await ManagedServiceChecks.RunAsync()}");

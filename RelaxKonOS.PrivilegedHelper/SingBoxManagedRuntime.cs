@@ -239,7 +239,7 @@ internal static class SingBoxManagedRuntime
             || state.Configuration is not null || state.Installation.RecoveryRequired)
             return Failure(Recovery);
         if (receipt.Outcome != ProxyServerPublicationOutcome.InFlight) return Json(receipt);
-        if (state.ProxyPublicationBaseline is not { } baseline || state.ConfigurationIdentity != receipt.PreviousHash
+        if (state.ProxyPublicationBaseline is not { } baseline || receipt.PreviousHash == null || state.ConfigurationIdentity != receipt.PreviousHash
             || !await VerifyFilesAsync(root, active, ct)) return Failure(Recovery);
 
         var configuration = Configuration(root);

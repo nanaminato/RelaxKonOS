@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Formats.Tar;
 using System.IO.Compression;
-using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -12,7 +11,7 @@ using RelaxKonOS.Protocol.ProxyServer;
 namespace RelaxKonOS.PrivilegedHelper;
 
 /// <summary>Fixed paths, pinned archive, closed generator, no caller-supplied executable or native config.</summary>
-internal static class SingBoxOperations
+internal static partial class SingBoxOperations
 {
     internal static string Root => OperatingSystem.IsWindows()
         ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "RelaxKonOS-Components", "sing-box")
@@ -20,11 +19,9 @@ internal static class SingBoxOperations
     private static string Binary => Path.Combine(Root, OperatingSystem.IsWindows() ? "sing-box.exe" : "sing-box");
     private static string Config => Path.Combine(Root, "config.json");
     private static string Previous => Config + ".previous";
-    private static string Pending => Path.Combine(Root, "pending.json");
     private static string Published => Path.Combine(Root, "published.txt");
     private const string Unit = "relaxkonos-sing-box.service";
     private const string UnitPath = "/etc/systemd/system/" + Unit;
-    private sealed record Publication(string Hash, bool WasRunning);
     private sealed record Installed(string Version, string BinaryHash);
     private static readonly SemaphoreSlim Gate = new(1);
     internal static ISingBoxArchiveHost CreateArchiveHost() => OperatingSystem.IsWindows()
@@ -61,11 +58,13 @@ internal static class SingBoxOperations
                 return await SingBoxManagedRuntime.ExecuteAsync(request, Root, gate, host, default);
             }
             if (request.Operation == PrivilegedOperationKind.ProxyServerStatus) return Json(await StatusAsync());
-            if (publicationEvidence) return Failure("proxy_server.publication_unconfirmed");
+            if (publicationEvidence) return await PublicationEvidenceAsync(request);
             if (request.Operation == PrivilegedOperationKind.ProxyServerAction)
             {
                 if (request.ProxyServer is not { Action: { } action, Material: null } || !Enum.IsDefined(action))
                     return Failure("proxy_server.request_invalid");
+                if (action != ProxyServerAction.Stop && ReadPublication(Journal)?.Outcome == ProxyServerPublicationOutcome.InFlight)
+                    return Failure("proxy_server.recovery_required");
                 switch (action)
                 {
                     case ProxyServerAction.Install:
@@ -75,7 +74,6 @@ internal static class SingBoxOperations
                         await UpgradeAsync();
                         return Json(await StatusAsync());
                     case ProxyServerAction.Recover:
-                        await RecoverAsync();
                         return Json(await StatusAsync());
                     case ProxyServerAction.Uninstall:
                         await UninstallAsync(request.ProxyServer.KeepData);
@@ -85,7 +83,6 @@ internal static class SingBoxOperations
                         return Json(await StatusAsync());
                 }
                 RequireInstalled();
-                if (File.Exists(Pending)) return Failure("proxy_server.recovery_required");
                 switch (action)
                 {
                     case ProxyServerAction.Rollback:
@@ -93,9 +90,10 @@ internal static class SingBoxOperations
                         return Json(await StatusAsync());
                     case ProxyServerAction.Start or ProxyServerAction.Restart:
                     {
-                        if ((await StatusAsync()).ProblemCode == "proxy_server.configuration_drift")
+                        var status = await StatusAsync();
+                        if (status.ProblemCode == "proxy_server.configuration_drift")
                             return Failure("proxy_server.configuration_drift");
-                        if (!File.Exists(Config)) return Failure("proxy_server.configuration_missing");
+                        if (status.ConfigurationHash == null || !File.Exists(Config)) return Failure("proxy_server.configuration_missing");
                         await CheckAsync(Config);
                         if (action == ProxyServerAction.Restart) await StopAsync();
                         await StartAsync();
@@ -122,43 +120,7 @@ internal static class SingBoxOperations
                 return Json(new ProxyServerRealityKey(Guid.Empty, privateKey, publicKey, Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant()));
             }
             if (request.ProxyServer is not { Action: null, Material: { } material }) return Failure("proxy_server.request_invalid");
-            var rendered = SingBoxConfiguration.Render(material);
-            foreach (var inbound in material.Configuration.Inbounds.Where(i => i.Enabled && i.Protocol == ProxyServerProtocol.VlessReality))
-            {
-                var addresses = await Dns.GetHostAddressesAsync(inbound.HandshakeHost).WaitAsync(TimeSpan.FromSeconds(10));
-                if (addresses.Length == 0 || addresses.Any(a => !SingBoxConfiguration.PublicAddress(a))) return Failure("proxy_server.handshake_address_forbidden");
-            }
-            var candidate = Path.Combine(Root, "candidate.json");
-            await WriteAsync(candidate, rendered);
-            try
-            {
-                await CheckAsync(candidate);
-                if (request.Operation == PrivilegedOperationKind.ProxyServerValidate) return Json(new ProxyServerValidation(true, []));
-                if (File.Exists(Pending)) return Failure("proxy_server.recovery_required");
-                var status = await StatusAsync();
-                if (status.ProblemCode == "proxy_server.configuration_drift") return Failure(status.ProblemCode);
-                if (File.Exists(Config)) File.Copy(Config, Previous, true); else File.Delete(Previous);
-                var publication = new Publication(Hash(rendered), status.Running);
-                await WriteAsync(Pending, JsonSerializer.Serialize(publication));
-                try
-                {
-                    if (status.Running) await StopAsync();
-                    File.Move(candidate, Config, true);
-                    if (OperatingSystem.IsWindows())
-                        await WindowsComponentService.InstallAsync(ComponentKind.SingBox, Root, Binary, Config, true, appliedIdentity: publication.Hash);
-                    if (status.Running) await StartAsync();
-                    await WriteAsync(Published, publication.Hash);
-                    File.Delete(Pending);
-                    return Json(await StatusAsync());
-                }
-                catch
-                {
-                    try { await RecoverAsync(); }
-                    catch { return Failure("proxy_server.recovery_required"); }
-                    return Failure("proxy_server.config_apply_failed");
-                }
-            }
-            finally { File.Delete(candidate); }
+            return await PublishFixedAsync(request, material);
         }
         catch (RuntimePolicyException ex) { return Failure(ex.ProblemCode); }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException
@@ -303,7 +265,8 @@ internal static class SingBoxOperations
             File.Delete(Binary);
             File.Delete(Path.Combine(Root, "installed.json"));
         }
-        File.Delete(Pending);
+        File.Delete(Journal);
+        File.Delete(Journal + ".new");
         File.Delete(Published);
         if (keepData) return;
         // Only files this module owns. The directory itself stays: the prepared root is pinned by ACLs
@@ -345,10 +308,11 @@ internal static class SingBoxOperations
         var process = installed && OperatingSystem.IsWindows() ? WindowsComponentService.Snapshot(ComponentKind.SingBox, Root) : null;
         var running = installed && (OperatingSystem.IsWindows() ? process!.Running : await IsLinuxRunningAsync());
         var hash = File.Exists(Published) ? (await File.ReadAllTextAsync(Published)).Trim() : null;
+        var pending = ReadPublication(Journal)?.Outcome == ProxyServerPublicationOutcome.InFlight;
         var drift = hash is not null && (!File.Exists(Config) || Hash(await File.ReadAllTextAsync(Config)) != hash
             || running && OperatingSystem.IsWindows() && process!.AppliedIdentity != hash);
-        return new ProxyServerStatus(true, installed, running, File.Exists(Pending), installed ? SingBoxManifest.Version : null,
-            hash, running && !drift && !File.Exists(Pending), drift ? "proxy_server.configuration_drift" : null,
+        return new ProxyServerStatus(true, installed, running, pending, installed ? SingBoxManifest.Version : null,
+            hash, running && !drift && !pending, drift ? "proxy_server.configuration_drift" : null,
             StatisticsSupported: false, BootEnabled: installed ? await BootEnabledAsync() : null);
     }
 
@@ -432,27 +396,6 @@ internal static class SingBoxOperations
             await WindowsComponentService.InstallAsync(ComponentKind.SingBox, Root, Binary, Config, true, appliedIdentity: hash);
         await WriteAsync(Published, hash);
         if (status.Running) await StartAsync();
-    }
-
-    private static async Task RecoverAsync()
-    {
-        if (!File.Exists(Pending)) return;
-        var publication = JsonSerializer.Deserialize<Publication>(await File.ReadAllTextAsync(Pending)) ?? throw new IOException();
-        await StopAsync();
-        if (File.Exists(Previous))
-        {
-            File.Copy(Previous, Config, true);
-            await CheckAsync(Config);
-            if (OperatingSystem.IsWindows()) await WindowsComponentService.InstallAsync(ComponentKind.SingBox, Root, Binary, Config, true, appliedIdentity: Hash(await File.ReadAllTextAsync(Config)));
-            if (publication.WasRunning) await StartAsync();
-            await WriteAsync(Published, Hash(await File.ReadAllTextAsync(Config)));
-        }
-        else
-        {
-            File.Delete(Config);
-            File.Delete(Published);
-        }
-        File.Delete(Pending);
     }
 
     internal static Task<string> RunAsync(string binary, string[] arguments, int? allowedExitCode = null) =>
