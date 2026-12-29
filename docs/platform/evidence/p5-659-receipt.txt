@@ -1,0 +1,18 @@
+PASS component-only receipt and nine refused stage or scope mutations
+PASS platform failure receipt and twelve refused plan or checkpoint mutations
+PASS Windows data failure distinguishes denied purge from failure after approval
+PASS earlier retry failure preserves one skipped batch and refuses seven receipt mutations
+PASS Windows canonical selection across all business categories with caller order within each batch
+PASS Windows Compose retain-only selection, system mode, grammar, no retry, order and shared limit
+PASS Windows Compose stage 6 receipt matched and substituted target rejected
+PASS Windows retained deployment system-only selection, order, shared limit and exact stage six receipt
+PASS Windows certificate system retain-only selection, order, shared limit and exact stage six receipt
+PASS Windows disabled draft and revoked subscription selection, cross-kind rejection and retention rules
+PASS Windows inbound credential system retain-only selection, order, shared limit and exact stage six receipt
+PASS Windows empty inbound retirement selection, ordering, retain-only and cross-kind restrictions
+PASS Windows retained Nginx selection, retain-only system mode, ordering, cross-kind rejection and shared limit
+PASS: 64 Windows launcher selections, 32 bootstrap normalizations, 64 SMB preflight decisions and 5 malformed requests.
+PASS Windows Guardian selection requires explicit retention, identity, confirmation and no third-party cleanup.
+PASS personal browser installation, account, session, start time, executable and listener checks
+PASS personal browser preflight detects Helper and Core restarts
+PASS personal browser exact keep and purge selections, recovery flag and residual runtime checks

@@ -74,11 +74,15 @@ function Stop-PlatformWrites {
 function Assert-IndependentRemoval { if (!$core.HasExited) { throw 'Core still running.' } }
 function Assert-RemovalScope([string]$Step) {
     if (!$core.HasExited -or $Step -notin 'bookmarks','browser.history','programs','data') { throw 'Wrong scope.' }
+    if ($Step -eq 'data') {
+        $checks.Add($Step)
+        if ($checks.Count -eq $FailDataCheck) { throw 'Fixture data scope changed.' }
+    }
 }
 function Remove-PlatformPrograms { $actions.Add('programs') }
 function Remove-PlatformData { $actions.Add('data') }
 
-function Test-Handoff([bool]$RemoveData, [switch]$FailedExit, [switch]$WindowsPowerShell) {
+function Test-Handoff([bool]$RemoveData, [switch]$FailedExit, [switch]$WindowsPowerShell, [int]$FailDataCheck=0) {
     $Mode = 'windowsUser'
     $ResumePlan = $null
     $retryEligible = $false
@@ -88,6 +92,7 @@ function Test-Handoff([bool]$RemoveData, [switch]$FailedExit, [switch]$WindowsPo
     $componentBatch = 'none'
     $businessTargets = @('browser.bookmarks','browser.history')
     $actions = [Collections.Generic.List[string]]::new()
+    $checks = [Collections.Generic.List[string]]::new()
     $outcome = if ($FailedExit) { 'failure' } else { 'success' }
     $core = New-TestProcess $exe @('--personal-browser-stop-fixture',$outcome)
     $line = Read-PlanLine $core
@@ -124,18 +129,40 @@ function Test-Handoff([bool]$RemoveData, [switch]$FailedExit, [switch]$WindowsPo
         Write-Output 'PASS WindowsUser rejected changed executable and nonzero exit, kept runtime and blocked platform removal'
         return
     }
-    $lines = @(Invoke-RemovalPlan $driver)
+    if ($FailDataCheck) {
+        $lines = [Collections.Generic.List[string]]::new()
+        try {
+            Invoke-RemovalPlan $driver | ForEach-Object { $lines.Add($_) }
+            throw 'Expected data failure.'
+        } catch {
+            if ($_.Exception.Message -cne 'Fixture data scope changed.' -or $driver.ExitCode -ne 66) { throw }
+        }
+    } else {
+        $lines = @(Invoke-RemovalPlan $driver)
+    }
     if ($lines.Count -ne 1 -or $lines[0] -cnotlike 'uninstall-execution *' -or $lines[0] -cmatch '(bkm|hst)-') {
         throw 'Unexpected removal response.'
     }
     $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
-    $expected = if ($RemoveData) { 'programs,data' } else { 'programs' }
-    if (!$result.succeeded -or $result.recoveryMaterialPreserved -eq $RemoveData -or
-        ($actions -join ',') -cne $expected) { throw 'Unexpected personal removal order.' }
+    if ($FailDataCheck) {
+        if ($result.succeeded -or $result.failed.Count -ne 1 -or $result.notExecuted.Count -or
+            $result.failed[0].stage -cne 'CleanPlatformData' -or $result.failed[0].errorCode -cne 'uninstall.user_data_failed' -or
+            $result.completed.Count -ne 6 -or ($actions -join ',') -cne 'programs' -or $checks.Count -ne $FailDataCheck -or
+            $result.recoveryMaterialPreserved -ne ($FailDataCheck -eq 1)) { throw 'Incorrect failure boundary.' }
+    } else {
+        $expected = if ($RemoveData) { 'programs,data' } else { 'programs' }
+        if (!$result.succeeded -or $result.recoveryMaterialPreserved -eq $RemoveData -or
+            ($actions -join ',') -cne $expected) { throw 'Unexpected personal removal order.' }
+    }
     $replay = New-TestProcess $coordinator $argv
     $replay.StandardInput.Close()
     if (!$replay.WaitForExit(15000) -or $replay.ExitCode -ne 66 -or $replay.StandardOutput.ReadToEnd()) {
         throw 'Spent browser approvals produced another plan.'
+    }
+    if ($FailDataCheck) {
+        $boundary = if ($FailDataCheck -eq 1) { 'before' } else { 'after' }
+        Write-Output "PASS WindowsUser scope refusal $boundary data approval, six completed steps, correct recovery flag and replay refused"
+        return
     }
     $shell = if ($WindowsPowerShell) { 'Windows PowerShell' } else { 'pwsh' }
     Write-Output "PASS WindowsUser $retention $shell stop signal, shutdown seal, two SQLite removals, $($result.completed.Count) checkpoints and replay refusal"
@@ -160,6 +187,9 @@ try {
     Test-Handoff $true
     Test-Handoff $false -FailedExit
     Test-Handoff $false -WindowsPowerShell
+    Test-Handoff $true -WindowsPowerShell
+    Test-Handoff $true -FailDataCheck 1
+    Test-Handoff $true -FailDataCheck 2
 } finally {
     foreach ($child in $children) {
         if (!$child.HasExited) { $child.Kill(); $child.WaitForExit() }
