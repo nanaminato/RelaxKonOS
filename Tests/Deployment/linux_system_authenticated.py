@@ -165,6 +165,72 @@ def sign_in(device):
                                   deviceName=device, clientVersion="1.0"))["tokens"]
 
 
+if sys.argv[3:] == ["--tunnel-client"]:
+    import hashlib
+    assert user == "rktest" and Path(__file__) == Path("/opt/recovery-roles.py")
+    assert Path("/run/systemd/container").read_text().strip() == "systemd-nspawn"
+    kind = Path("/opt/test-tunnel-client").read_text().strip()
+    assert kind in ("profile", "definition")
+    profile_only = kind == "profile"
+    route = "tunnels/profiles"
+    control = Path("/opt/tunnel-client.json")
+    login = sign_in("Tunnel handoff verification")
+    token = login["accessToken"]
+
+    def add_profile(name, port):
+        _, body = api(route, dict(name=name, host="127.0.0.1", port=port, authKind="token", tlsMode="default",
+                                 runtimeMode="managed", externalExecutablePath=None), 201, return_wire=True)
+        profile = json.loads(body)["id"]
+        value = uuid.uuid4().hex
+        api(route + "/" + profile + "/secret", dict(token=value, expectedRevision=1), 204, "PUT")
+        return profile, hashlib.sha256(value.encode()).hexdigest()
+
+    if not control.exists():
+        assert not api(route) and not api("tunnels")
+        profile, digest = add_profile("Selected", 17099)
+        if profile_only:
+            keep, digest = add_profile("Other", 17098)
+            selected, remaining = profile, None
+        else:
+            keep = profile
+            drafts = []
+            for index in (1, 2):
+                _, wire = api("tunnels", dict(serverProfileId=profile, name="Draft" + str(index), protocol="tcp",
+                    localHost="127.0.0.1", localPort=2020+index, remotePort=2200+index, domain=None,
+                    enabled=False, encryption=False, compression=False), 201, return_wire=True)
+                drafts.append(json.loads(wire)["id"])
+            selected, remaining = drafts
+        with control.open("x") as out:
+            os.fchmod(out.fileno(), 0o600)
+            json.dump(dict(profile=profile, record=selected, remaining=remaining, keep=keep, digest=digest), out)
+        api("auth/logout", dict(refreshToken=login["refreshToken"]), expected=204)
+        print("PASS seeded distinct tunnel " + kind + " and neighbour through HTTP, preparation session ended")
+    else:
+        saved = json.loads(control.read_text())
+        operation = str(uuid.UUID(saved["operation"]))
+        expected = "tunnels.profiles" if profile_only else "tunnels.definitions"
+        assert api("tunnels/removals/" + operation) == dict(operationId=operation, recordId=saved["record"],
+            dataId=expected, revision=2 if profile_only else 1)
+        assert [row["id"] for row in api(route)] == [saved["keep"]]
+        assert [row["id"] for row in api("tunnels")] == ([] if profile_only else [saved["remaining"]])
+        retained = api(route + "/" + saved["keep"])
+        assert retained["tokenConfigured"] and retained["revision"] == 2
+        assert hashlib.sha256(retained["token"].encode()).hexdigest() == saved["digest"]
+        print("PASS reinstalled Core read Android " + kind + " receipt, neighbour and original profile authentication")
+
+        def discard(record, profile, revision, target):
+            review = api("tunnels/removals/review", dict(recordId=record, profileId=profile,
+                                                        revision=revision, dataId=target))
+            result = api("tunnels/removals/apply", dict(review=review, confirmedDataId=target))
+            assert result["recordId"] == record and result["operationId"] == review["operationId"]
+        if not profile_only:
+            discard(saved["remaining"], saved["keep"], 1, "tunnels.definitions")
+        discard(saved["keep"], saved["keep"], 2, "tunnels.profiles")
+        assert not api(route) and not api("tunnels")
+        print("PASS remaining records explicitly removed online before purge")
+    sys.exit(0)
+
+
 if sys.argv[3:] == ["--backup-removal"]:
     assert user == "rktest" and Path("/opt/test-backup-removal").is_file()
     control = Path("/opt/backup-receipt")

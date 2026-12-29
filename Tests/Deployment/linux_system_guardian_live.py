@@ -417,7 +417,7 @@ if Path('/opt/test-docker-watch-rollback').is_file():
     print('PASS LinuxSystem Docker watch upgrade and rollback')
     raise SystemExit(0)
 
-def receive_approval(client_kind, login, size):
+def receive_approval(client_kind, login, size, *, count=2):
     import runpy
     import stat
     channels = Path('/opt/nginx-clients')
@@ -431,7 +431,7 @@ def receive_approval(client_kind, login, size):
             assert stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o600
             assert info.st_uid == channels.stat().st_uid and info.st_nlink == 1 and info.st_size == size
             fields.extend(stream.read(size + 1).decode('ascii').split(' '))
-        assert len(set(fields)) == len(fields) == 2
+        assert len(set(fields)) == len(fields) == count
 
     runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients'](
         login, receive, core_port=5000, by_stage=True,
@@ -737,6 +737,61 @@ if Path('/opt/test-backup-removal').is_file():
     if custom:
         print('PASS LinuxSystem custom backup receipt from original directory without recovery key')
     print('PASS LinuxSystem definition backup retention and removal')
+    sys.exit(0)
+
+if Path('/opt/test-tunnel-client').is_file():
+    import secrets
+    kind = Path('/opt/test-tunnel-client').read_text().strip()
+    assert kind in ('profile', 'definition')
+    password = secrets.token_urlsafe(32)
+    subprocess.run(['chpasswd'], input='rktest:' + password + '\n', text=True, check=True, timeout=15)
+    control = Path('/opt/tunnel-client.json')
+
+    def check_tunnels():
+        version = Path(f'/proc/{pid("server")}/exe').resolve(strict=True).parent.parent.name
+        subprocess.run([sys.executable, '/opt/recovery-roles.py', version, 'rktest', '--tunnel-client'],
+                       input=password + '\n', text=True, check=True, timeout=60)
+
+    def encrypted_rows():
+        db = sqlite3.connect((data/'server/relaxkonos.db').as_uri() + '?mode=ro', uri=True)
+        try:
+            rows = db.execute('SELECT ServerProfileId, ProtectedValue FROM tunnel_secrets').fetchall()
+            assert all(value for _, value in rows)
+            return {str(uuid.UUID(key)): value for key, value in rows}
+        finally:
+            db.close()
+
+    check_tunnels()
+    state = json.loads(control.read_text())
+    profile, record = str(uuid.UUID(state['profile'])), str(uuid.UUID(state['record']))
+    assert (profile == record) == (kind == 'profile')
+    original = encrypted_rows()
+    assert set(original) == {profile, state['keep']}
+    before = [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
+    operation, revoked, issued = receive_approval('android', password + ' ' + profile + ' ' + record, 240, count=3)
+    assert str(uuid.UUID(operation)) == operation
+    pattern = ('tpf-' if kind == 'profile' else 'tdf-') + uuid.UUID(record).hex + '-[a-f0-9]{64}'
+    assert re.fullmatch(pattern, revoked) and re.fullmatch(pattern, issued)
+    remove('--tunnel-authorizations', revoked, expect=66)
+    remove('--tunnel-authorizations', issued, '--remove-data', expect=66)
+    assert before == [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
+    assert original == encrypted_rows()
+    print('PASS LinuxSystem rejected Android revoked code and incomplete purge with original processes intact')
+    remove('--tunnel-authorizations', issued)
+    confirm_client_closed()
+    assert encrypted_rows() == {state['keep']: original[state['keep']]}
+    print('PASS Android ' + kind + ' stage 6 matched target and only expected encrypted rows remain byte for byte')
+    state['operation'] = operation
+    control.write_text(json.dumps(state))
+    assert install() == identity
+    running = pid('server')
+    remove('--tunnel-authorizations', issued, expect=66)
+    assert running and pid('server') == running
+    print('PASS LinuxSystem original identity and Android tunnel replay refused without stopping Core')
+    check_tunnels()
+    assert not encrypted_rows()
+    remove('--remove-data')
+    print('PASS LinuxSystem tunnel client uninstall and cleanup')
     sys.exit(0)
 
 if Path('/opt/test-bookmark-uninstall').is_file():
