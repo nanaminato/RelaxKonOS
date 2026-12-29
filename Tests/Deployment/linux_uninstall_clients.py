@@ -47,7 +47,7 @@ def android_client(stack, device, port, target, password, kind):
         pipe = "linuxBackupPipe"
         target = b"rktest " + target
     else:
-        case = "app.relaxkonos.mobile.ui.manage.docker.ComposeHandoffReviewTest"
+        case = "app.relaxkonos.mobile.ui.manage.docker.ComposeHandoffReviewTest#linuxSystem"
         pipe = "composePipe"
     process = subprocess.Popen(adb + ["shell", "am", "instrument", "-w", "-r", "-e", "class", case,
                                  "-e", pipe, name, runner], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

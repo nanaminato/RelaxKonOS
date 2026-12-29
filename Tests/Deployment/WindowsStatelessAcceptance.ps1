@@ -15,6 +15,7 @@ param(
     [switch] $ExerciseComposeUninstallOnly,
     [switch] $ExerciseComposePipeOnly,
     [switch] $ExerciseComposeDesktopOnly,
+    [switch] $ExerciseComposeAndroidOnly,
     [switch] $ExerciseBackupUninstallOnly,
     [switch] $ExerciseBackupDesktopOnly,
     [switch] $ExerciseBackupAndroidOnly,
@@ -42,7 +43,7 @@ if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows 
 $desktopRecords = $ExerciseComposeDesktopOnly -or $ExerciseBookmarkDesktopOnly -or $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
 $exerciseNginx = $ExerciseNginxOnly -or $ExerciseRunningNginxOnly
 $exerciseBackup = $ExerciseBackupAndroidOnly -or $ExerciseBackupLockedOnly -or $ExerciseBackupUninstallOnly -or $ExerciseBackupDesktopOnly -or $ExerciseBackupCustomOnly
-$clientCompose = $ExerciseComposeDesktopOnly
+$clientCompose = $ExerciseComposeDesktopOnly -or $ExerciseComposeAndroidOnly
 $simulateCompose = $ExerciseComposePipeOnly -or $clientCompose
 $exerciseCompose = $ExerciseComposeUninstallOnly -or $simulateCompose
 if ($exerciseCompose -and $PSVersionTable.PSVersion -lt [version]'7.5') { throw 'Compose checks require PowerShell 7.5 or later.' }
@@ -76,7 +77,7 @@ if ($exerciseNginx) {
         throw 'Expected a clean VM and pinned Nginx archive.'
     }
 }
-if ($ExerciseProxyAndroidOnly -or $ExerciseBackupAndroidOnly -or $ExerciseTunnelAndroid) {
+if ($ExerciseComposeAndroidOnly -or $ExerciseProxyAndroidOnly -or $ExerciseBackupAndroidOnly -or $ExerciseTunnelAndroid) {
     if (![Console]::IsInputRedirected -or ![Console]::IsOutputRedirected) { throw 'Requires the private Android acceptance pipes.' }
     $mobileSecret = [Console]::ReadLine()
     if ($mobileSecret -cnotmatch '\AAa1![0-9a-f]{60}\z') { throw 'Expected a one-time test account secret.' }
@@ -1496,7 +1497,7 @@ public static class ComposeFixturePipe
     $handle = [ComposeFixturePipe]::Open($acl.GetSecurityDescriptorBinaryForm())
     try { $pipe = [IO.Pipes.NamedPipeServerStream]::new('InOut',$true,$false,$handle) }
     catch { $handle.Dispose(); throw }
-    $state = [hashtable]::Synchronized(@{ Volume=$false; BusyReads=0; Connections=0; Requests=0; Stop=$false })
+    $state = [hashtable]::Synchronized(@{ Volume=$false; BusyReads=0; ImageReads=0; Connections=0; Requests=0; Stop=$false })
     try {
         $job = Start-ThreadJob -ArgumentList $pipe,$state -ScriptBlock {
             param($pipe,$state)
@@ -1511,6 +1512,7 @@ public static class ComposeFixturePipe
                         $body = switch -CaseSensitive ($line) {
                             'GET /v1.47/info HTTP/1.1' { '{"ID":"fixture"}' }
                             'GET /v1.47/containers/json?all=1 HTTP/1.1' { '[]' }
+                            'GET /v1.47/images/json?all=1 HTTP/1.1' { $state.ImageReads++; '[]' }
                             'GET /v1.47/networks HTTP/1.1' { '[]' }
                             'GET /v1.47/volumes HTTP/1.1' {
                                 if ($state.Volume) {
@@ -1593,7 +1595,17 @@ function Test-ComposeUninstall {
             if ($clientCompose) { Write-Output 'PASS WindowsSystem nested Compose directory configured with temporary read-only CLI fixture' }
             Write-Output 'PASS WindowsSystem disposable read-only pipe fixture active, no real Docker engine'
         }
-        if ($ExerciseComposeDesktopOnly) {
+        if ($ExerciseComposeAndroidOnly) {
+            Assert-TestListener
+            [Console]::WriteLine("MOBILE $port $accountName retired")
+            $response = [Console]::ReadLine()
+            if ($response -cnotmatch '\A(cps-[a-f0-9]{32}-[a-f0-9]{64}) (cps-[a-f0-9]{32}-[a-f0-9]{64})\z' -or
+                $Matches[1] -ceq $Matches[2]) { throw 'Invalid private Android Compose response.' }
+            $revoked = $Matches[1]
+            $code = $Matches[2]
+            if (!$fixture.State.ImageReads -or $fixture.Job.State -ne 'Running') { throw 'Missing Android image inventory.' }
+            Write-Output 'PASS WindowsSystem Android queried image inventory through the read-only pipe'
+        } elseif ($ExerciseComposeDesktopOnly) {
             $handoff = Start-DesktopHandoff 'compose' ''
             $child = $handoff.Child
             $revoked = $handoff.Revoked
@@ -1643,7 +1655,10 @@ function Test-ComposeUninstall {
             throw 'Unexpected Compose removal scope.'
         }
         Write-Output "PASS WindowsSystem stage 6 removed one Compose source, sibling and ledger intact $($result.planId)"
-        if ($child) {
+        if ($ExerciseComposeAndroidOnly) {
+            [Console]::WriteLine('MOBILE REMOVED')
+            if ([Console]::ReadLine() -cne 'CLOSED') { throw 'Android Compose dialog did not finish.' }
+        } elseif ($child) {
             $child.StandardInput.WriteLine('REMOVED')
             if (!$child.WaitForExit(30000) -or $child.ExitCode -ne 0 -or $child.StandardOutput.ReadLine() -cne 'CLOSED') {
                 throw 'Desktop did not clear the grant after shutdown.'
@@ -1675,7 +1690,7 @@ function Test-ComposeUninstall {
     Assert-Blocked @{ComposeAuthorization=$code} 'Business approval or purge blocked.'
     if ($clientCompose) {
         Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} 'purge-blocked retained=docker.custom-compose.sources. Data was preserved.'
-        Write-Output 'PASS custom Compose sibling blocked data purge after reinstall with default configuration'
+        Write-Output 'PASS WindowsSystem custom Compose sibling blocked data purge after reinstall with default configuration'
     }
     $savedFolder = Join-Path $PSScriptRoot 'compose-sibling'
     if (Test-Path $savedFolder) { throw 'Unexpected sibling.' }
@@ -1698,7 +1713,7 @@ if ($exerciseRecords) {
     $profilePath = Join-Path "$env:SystemDrive\Users" $accountName
     if (Test-Path -LiteralPath $profilePath) { throw 'Unexpected profile.' }
     $secret = 'Aa1!' + [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(30))
-    if ($ExerciseProxyAndroidOnly -or $ExerciseBackupAndroidOnly -or $ExerciseTunnelAndroid) { $secret = $mobileSecret }
+    if ($ExerciseComposeAndroidOnly -or $ExerciseProxyAndroidOnly -or $ExerciseBackupAndroidOnly -or $ExerciseTunnelAndroid) { $secret = $mobileSecret }
     $secure = ConvertTo-SecureString $secret -AsPlainText -Force
     $account = New-LocalUser -Name $accountName -Password $secure -AccountExpires (Get-Date).AddMinutes(15)
     $headers = @{}

@@ -26,8 +26,12 @@ class ComposeHandoffReviewTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private fun action(id: Int) = rule.onNode(hasClickAction() and hasText(rule.activity.getString(id)))
 
-    @Test fun linuxSystem() {
-        val name = InstrumentationRegistry.getArguments().getString("composePipe")
+    @Test fun linuxSystem() = handoff(windows = false)
+    @Test fun windowsSystem() = handoff(windows = true)
+
+    private fun handoff(windows: Boolean) {
+        val key = if (windows) "windowsComposePipe" else "composePipe"
+        val name = InstrumentationRegistry.getArguments().getString(key)
         org.junit.Assume.assumeTrue(name != null)
         require(name != null && name.matches(Regex("rk-compose-[a-f0-9]{32}")))
         val app = rule.activity.application as RelaxKonApplication
@@ -37,22 +41,28 @@ class ComposeHandoffReviewTest {
             socket.accept().use { client ->
                 require(client.peerCredentials.uid in setOf(0, 2000))
                 client.soTimeout = 115_000
-                exercise(app, client, name)
+                exercise(app, client, name, windows)
             }
         } finally { socket.close() }
     }
 
-    private fun exercise(app: RelaxKonApplication, client: LocalSocket, name: String) {
+    private fun exercise(app: RelaxKonApplication, client: LocalSocket, name: String, windows: Boolean) {
         val input = client.inputStream.bufferedReader()
         val output = client.outputStream.bufferedWriter()
         fun send(line: String) { output.write(line); output.newLine(); output.flush() }
         send(name)
         val host = input.readLine().split(' ')
-        require(host.size == 3 && host[0].toInt() in 1024..65535 && host[1].matches(Regex("rkhttp[a-f0-9]{32}")))
-        val project = host[1]
+        require(host.size == 3 && host[0].toInt() in 1024..65535)
+        if (windows) {
+            require(host[1].matches(Regex("rkbook[a-f0-9]{12}")) && host[2].matches(Regex("Aa1![0-9a-f]{60}")))
+        } else {
+            require(host[1].matches(Regex("rkhttp[a-f0-9]{32}")) && host[2].matches(Regex("[A-Za-z0-9_-]{43}")))
+        }
+        val project = if (windows) "retired" else host[1]
+        val user = if (windows) host[1] else "rktest"
         val session = app.container.session
         val logged = runBlocking {
-            session.login(ServerConnectionIdentityRules.direct("http://10.0.2.2:" + host[0]), "rktest", host[2].toCharArray()) {}
+            session.login(ServerConnectionIdentityRules.direct("http://10.0.2.2:" + host[0]), user, host[2].toCharArray()) {}
         }
         check(logged is ApiResult.Success && (session.state.value as? SessionState.Active)?.controller == true)
         send("LOGIN")
@@ -68,6 +78,7 @@ class ComposeHandoffReviewTest {
             } }
             rule.waitUntil(25_000) { !model.state.loading && model.state.stacks != null }
             check((model.state.stacks as? ApiResult.Success)?.value?.none { it.name == project } == true)
+            check(model.state.inventory is ApiResult.Success)
             check(model.canAuthorizeSource)
             send("INVENTORY")
             rule.onNodeWithText(rule.activity.getString(R.string.docker_uninstall_name))
