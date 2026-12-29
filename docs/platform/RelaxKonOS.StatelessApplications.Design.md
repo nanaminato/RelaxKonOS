@@ -283,7 +283,7 @@ Linux 系统卸载器持部署锁，将安装修订、操作号、保留选择�
 
 Linux 个人版在旧版本目录与登记仍在时，可从同版本完整包执行 [repair](../../deployment/README.md#核对清空结果)。包内清单校验后按文件替换 Server、Guardian、用户启动器和清单校验脚本，拒绝重定向的目标，避免截断具有其他硬链接的原文件。修复按文件发布，整个目录没有事务保证。
 
-Linux 个人版获准清空后以原子替换将安装记录标为未安装，先清理缓存，后处理 Server 数据库目录与身份密钥。任一文件系统错误均中止后续目录清理，已删项不会自动还原。[第 436 轮](RelaxKonOS.StatelessApplications.Acceptance.md#partial-data-436)验证缓存权限失败后的原身份重装。
+Linux 个人版获准清空后以原子替换将安装记录标为未安装，先清理缓存，后处理 Server 数据库目录与身份密钥。任一文件系统错误均中止后续目录清理，已删项不会自动还原。[第 436 轮](RelaxKonOS.StatelessApplications.Acceptance.md#partial-data-436)验证缓存权限失败后的原身份重装。[个人版验收脚本](../../Tests/Deployment/linux_user_stateless_acceptance.sh)在包和摘要后传入 `false --partial-database`，可在独立的临时 HOME 验证缓存已清理但 Server 数据目录不允许删除条目时的失败回执、原数据库哈希及原身份重装。此项不覆盖部分数据库文件已删除的情况。
 
 Linux 个人版通过[启动器续跑](../../deployment/README.md#linux-个人版续跑)。只允许清空时第一项程序删除批准前的 `uninstall.user_purge_drift`，未安装 Guardian 时核对平台程序，移除 Guardian 时核对执行器。不带任何组件或业务数据授权。启动器持有生命周期锁，核对私有目录、文件归属与权限、单链接、计划号和修订，停服后核对回执摘要并消费。协调器复验所有步骤，无跳过项。[第 433 轮](RelaxKonOS.StatelessApplications.Acceptance.md#user-retry-433)覆盖启用和停用 Guardian。
 

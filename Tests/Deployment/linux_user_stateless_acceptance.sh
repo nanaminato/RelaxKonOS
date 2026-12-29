@@ -187,22 +187,46 @@ PY
     echo 'PASS repaired LinuxUser launcher completed fresh purge, independent file unchanged'
     exit 0
 fi
-if [[ ${4:-} == --partial-data ]]; then
+if [[ ${4:-} == --partial-data || ${4:-} == --partial-database ]]; then
     [[ $# == 4 && $guardian == false ]]
     before=$(installation_id)
     keys=$(identity_digest)
     "$engine" stop
-    # Deny unlink of an actual cache entry without impersonating the engine.
-    locked="$XDG_CACHE_HOME/relaxkonos/.locked"
-    mkdir -m 700 "$locked"
-    printf pending > "$locked/item"
-    chmod 500 "$locked"
     db="$state/server/relaxkonos.db"
+    if [[ $4 == --partial-database ]]; then
+        locked="$state/server"
+        [[ -d $locked && ! -L $locked && -O $locked && -f $db && ! -L $db ]]
+        database_probe() {
+            python3 -I - "$db" "$before" "$1" <<'PY'
+import pathlib, sqlite3, sys
+path, identity, action = sys.argv[1:]
+mode = "rw" if action == "seed" else "ro"
+with sqlite3.connect(pathlib.Path(path).as_uri()+"?mode="+mode, uri=True) as db:
+    if action == "seed":
+        db.execute("CREATE TABLE acceptance_purge_marker(value TEXT NOT NULL)")
+        db.execute("INSERT INTO acceptance_purge_marker VALUES (?)", (identity,))
+    assert db.execute("PRAGMA quick_check").fetchall() == [("ok",)]
+    assert db.execute("SELECT value FROM acceptance_purge_marker").fetchall() == [(identity,)]
+PY
+        }
+        database_probe seed
+    else
+        locked="$XDG_CACHE_HOME/relaxkonos/.locked"
+        mkdir -m 700 "$locked"
+        printf pending > "$locked/item"
+    fi
     db_hash=$(sha256sum "$db")
+    chmod 500 "$locked"
     status=0
     "$engine" uninstall --delete-data --confirm-delete-data > failed 2> reason || status=$?
     chmod 700 "$locked"
-    [[ $status == 66 && ! -e $data/server && ! -e $data/bin && $(cat "$locked/item") == pending ]]
+    [[ $status == 66 && ! -e $data/server && ! -e $data/bin ]]
+    if [[ $4 == --partial-database ]]; then
+        [[ ! -e $XDG_CACHE_HOME/relaxkonos ]]
+        database_probe check
+    else
+        [[ $(cat "$locked/item") == pending ]]
+    fi
     [[ $(installation_id) == "$before" && $(identity_digest) == "$keys" && $(sha256sum "$db") == "$db_hash" ]]
     grep -Fxq 'Data removal stopped. Inspect remaining data and identity before reinstalling.' reason
     plan=$(python3 -I - "$state" <<'PY'
@@ -220,8 +244,16 @@ with sqlite3.connect((state/"server/relaxkonos.db").as_uri()+"?mode=ro", uri=Tru
 print(receipt["planId"])
 PY
     )
-    echo "PASS LinuxUser real cache unlink denied after data approval, program gone, recovery unconfirmed, database hash, identity and keys intact $plan"
+    if [[ $4 == --partial-database ]]; then
+        echo "PASS LinuxUser server directory unlink denied after cache removal, recovery unconfirmed, database hash, marker, identity and keys intact $plan"
+    else
+        echo "PASS LinuxUser real cache unlink denied after data approval, program gone, recovery unconfirmed, database hash, identity and keys intact $plan"
+    fi
     install_candidate
+    if [[ $4 == --partial-database ]]; then
+        database_probe check
+        echo "PASS LinuxUser database quick_check and marker verified after reinstall"
+    fi
     [[ $(installation_id) == "$before" && $(identity_digest) == "$keys" ]]
     "$engine" uninstall --delete-data --confirm-delete-data > complete
     python3 -I - "$plan" <<'PY'
