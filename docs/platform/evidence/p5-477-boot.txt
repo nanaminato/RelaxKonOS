@@ -1,0 +1,19 @@
+archive 1def2fc59660c21c8660c1a0c0730f74112da573ec47a46c3282aff9d871722d 279060480
+bundle: OK
+PASS verified systemd runner
+PASS LinuxSystem encrypted backup creation and automatic single-object retention
+PASS backup uninstall review, authorize and revoke replies disallow storage and referrer disclosure
+PASS LinuxSystem separate online and uninstall purposes, approval replay refused and authorization revoked
+PASS LinuxSystem preflight, mismatched confirmation rejected, deletion, replay rejected, source preserved
+PASS LinuxSystem retained application and ledger blocked purge before shutdown
+PASS LinuxSystem revoked, purge combination and ciphertext drift refused before shutdown
+PASS system uninstall uplan-773a7b838a88433c9897b562a7af14a2 steps 6 keep False purge False
+PASS LinuxSystem stage six removed selected definition backup before program removal
+PASS LinuxSystem sealed offline removal receipt available after reinstall
+PASS LinuxSystem reinstalled without recovery key, original controller account read receipt and source
+PASS system uninstall uplan-f3ada1dba3434dd49b59108dd7af4c05 steps 5 keep False purge False
+PASS LinuxSystem definition backup retention and removal
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed

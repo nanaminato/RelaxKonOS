@@ -1,0 +1,36 @@
+PASS Android isolated app-debug.apk SHA-256 30f547725c3aa0a2a411e13828b7e1a425dc550646449f1309b699d3edce0f2c
+PASS Android isolated app-debug-androidTest.apk SHA-256 c7b372ced9e2d3ce3b585d290ca8d529b79cb4b8748c94dd2e7f8f3d1542b7ed
+PASS app.relaxkonos.mobile.core.net.DeploymentHttpTest tests=17 failed=0 skipped=0
+  malformed successful response cannot become an empty application list
+  descriptorRoundTripChecksRouteKeyAndTarget
+  application logs are read through bounded route
+  uninstallIsBoundToTheReviewAndRequiresPrivateResponses
+  removalConfirmsOnlyTheReviewedBackupAndChecksReceiptScope
+  templates come from the server contract
+  cancellable operation posts only to its UUID cancel route
+  lifecycle action uses closed route and durable idempotency key
+  domain problem remains readable even with service unavailable status
+  bodyless authorization responses preserve HTTP verdicts
+  application list uses authenticated GET on current route
+  archive deployment streams staging input then submits only its opaque reference
+  unstructured server failure is not a permission verdict
+  image definition and deployment use separate idempotent mutations
+  application deletion retains volumes and is idempotent
+  image tags and operation output use the desktop deployment routes
+  rollback targets a server known revision with confirmation and idempotency
+PASS app.relaxkonos.mobile.ui.manage.deployments.BackupRecoveryEditorTest tests=15 failed=0 skipped=0
+  handoffCannotApplyOnlineOrAcceptCopiedReviewAndExpires
+  successful reconciliation merges exact facts and clears only the completed request
+  session change during list read prevents reconciliation and old facts
+  reconciliation exception cannot discard a successful manifest list
+  deletionChecksReceiptWithoutRepeatingTheWrite
+  failed list does not prevent reconciliation or invent a complete inventory
+  successful retry clears stale reconciliation failure
+  transport reconciliation retains list and pending key without replay
+  handoffRevokesLateReplyAfterLeavingScreen
+  manifest exception cannot erase a persisted unknown request marker
+  lostAuthorizationOrRevokeResponseDoesNotRetryOrDelete
+  controllerChangeRetiresGrantWithoutCallingWithNewCredentials
+  closeHidesCodeImmediatelyEvenIfRevocationFails
+  descriptorAuthorityIsIndependentOfDefinitionBackups
+  equal creation and preflight failures have distinct feedback events
