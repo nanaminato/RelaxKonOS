@@ -1,6 +1,11 @@
 #!/bin/bash
 # Requires root on Ubuntu. Run only the supplied release in a disposable private boot.
 set -euo pipefail
+batch_compose=0
+if [[ $# == 4 && $4 == --compose-batch-uninstall ]]; then
+    batch_compose=1
+    set -- "$1" "$2" "$3" --compose-uninstall
+fi
 batch_deployment=0
 if [[ ${4:-} == --deployment-batch-uninstall ]]; then
     batch_deployment=1
@@ -333,6 +338,7 @@ UNIT
             "${engine[@]}" image load -i "$work/image.tar" >/dev/null
             [[ $("${engine[@]}" image inspect "$image" --format '{{.Id}}') == "sha256:$config_id" ]]
             capabilities+=("--bind=$socket:/run/docker.sock")
+            if (( batch_compose )); then touch "$root/opt/test-compose-batch"; fi
             touch "$root/opt/test-compose-discard"
             success='PASS LinuxSystem Compose discard, reinstall and purge'
             echo 'PASS isolated Engine with separate state, socket and verified fixture image'

@@ -109,9 +109,10 @@ def remove(*options, expect=0):
     if "--backup-authorization" in options:
         approval = options[options.index("--backup-authorization") + 1]
         expected.append(("ProcessExplicitBusinessData", "application-deployments.definition-backup." + approval.split("-")[1]))
-    if "--compose-authorization" in options:
-        approval = options[options.index("--compose-authorization") + 1]
-        expected.append(("ProcessExplicitBusinessData", "docker.compose-sources." + approval.split("-")[1]))
+    if "--compose-authorizations" in options:
+        assert "cps-" not in output
+        for approval in options[options.index("--compose-authorizations") + 1].split(","):
+            expected.append(("ProcessExplicitBusinessData", "docker.compose-sources." + approval.split("-")[1]))
     if "--deployment-authorization" in options:
         approval = options[options.index("--deployment-authorization") + 1]
         assert "dpl-" not in output
@@ -895,9 +896,21 @@ if Path('/opt/test-compose-discard').is_file():
         assert ('retained=docker.custom-compose.sources' if custom else 'retained=docker.docker-compose.sources') in denial
         assert [pid(role) for role in ('server', 'guardian', 'privileged-helper')] == before
         assert snapshot() == saved
+    batch = Path('/opt/test-compose-batch').is_file()
+    if batch:
+        assert not custom and not Path('/opt/test-compose-client').exists()
+        def prepare_retained(label):
+            session('--compose-retain')
+            record = Path('/opt/compose-' + label)
+            Path('/opt/compose-review').rename(record)
+            name = json.loads(record.read_bytes())['name']
+            assert re.fullmatch('rkhttp[a-f0-9]{32}', name)
+            return name
+        sibling = prepare_retained('sibling')
+        second = prepare_retained('second')
     session('--compose-retain')
     saved = snapshot()
-    assert len(saved) == 4 and Path('stack-operations.json') in saved
+    assert len(saved) == (10 if batch else 4) and Path('stack-operations.json') in saved
     blocked()
     remove()
     assert not program.exists() and snapshot() == saved
@@ -927,13 +940,22 @@ if Path('/opt/test-compose-discard').is_file():
             revoked, prior, active = json.loads(Path('/opt/compose-handoff').read_bytes())
         def deny(approval, *more, code=66):
             before = pid('server')
-            remove('--compose-authorization', approval, *more, expect=code)
+            remove('--compose-authorizations', approval, *more, expect=code)
             assert before == pid('server') and snapshot() == saved
         deny(revoked)
         if not client_kind:
             deny(prior)
+        if batch:
+            first_code, last_code = active.split(',')
+            assert len({project, second, sibling}) == 3
+            assert first_code.startswith('cps-' + hashlib.sha256(second.encode()).hexdigest()[:32] + '-')
+            assert last_code.startswith('cps-' + hashlib.sha256(project.encode()).hexdigest()[:32] + '-')
+            deny(first_code + ',' + revoked)
+            deny(first_code + ',' + prior)
+            deny(last_code + ',' + prior, code=64)
+            print('PASS invalid last approval and repeated Compose project refused before stop, three source sets intact')
         deny(active, '--remove-data', code=64)
-        deny(active, '--compose-authorization', active, code=64)
+        deny(active, '--compose-authorizations', active, code=64)
         policy = Path('/etc/relaxkonos/docker-access-user')
         held = policy.with_suffix('.test')
         policy.rename(held)
@@ -968,7 +990,7 @@ fi
 """)
             wrapper.chmod(0o700)
             refusal = subprocess.run(['bash', bundle/'deployment/bootstrap/uninstall-relaxkonos.sh',
-                '--non-interactive', '--expected-installation-id', identity, '--compose-authorization', active],
+                '--non-interactive', '--expected-installation-id', identity, '--compose-authorizations', active],
                 env=dict(os.environ, PATH=str(hook)+':'+os.environ['PATH'], TEST_PROJECT=project),
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=110)
             assert refusal.returncode == 66 and not pid('server') and snapshot() == saved
@@ -985,21 +1007,37 @@ fi
             _, _, active = json.loads(Path('/opt/compose-handoff').read_bytes())
             deny(old)
             print('PASS registered custom root, new volume after Core stop blocked stage 6 and preserved programs, old grant refused on restart')
-        remove('--compose-authorization', active)
-        assert not program.exists() and data.is_dir() and snapshot() == {
-            Path('stack-operations.json'): saved[Path('stack-operations.json')]}
+        remove('--compose-authorizations', active)
+        remaining = {Path('stack-operations.json'): saved[Path('stack-operations.json')]}
+        if batch:
+            assert not (root/second).exists()
+            remaining.update((p, v) for p, v in saved.items() if p.parts[0] == sibling)
+            assert len(remaining) == 4
+        assert not program.exists() and data.is_dir() and snapshot() == remaining
         assert not (root/project).exists()
         if client_kind:
             confirm_client_closed()
         retained = identity
         identity = install()
-        assert identity == retained and snapshot() == {Path('stack-operations.json'): saved[Path('stack-operations.json')]}
+        assert identity == retained and snapshot() == remaining
         if client_kind:
             print(f'PASS {client_kind} LinuxSystem stage 6 selected source removed, original identity and ledger verified on reinstall')
         before = pid('server')
-        remove('--compose-authorization', active, expect=66)
+        remove('--compose-authorizations', active, expect=66)
         assert before == pid('server')
-        print('PASS LinuxSystem stage 6 removed only the authorized Compose source, preserved ledger and refused replay after reinstall')
+        if batch:
+            for approval in (first_code, last_code):
+                remove('--compose-authorizations', approval, expect=66)
+            assert before == pid('server') and snapshot() == remaining
+            saved = remaining
+            blocked()
+            print('PASS LinuxSystem two Compose removals in caller order, individual replay denied and sibling protected after reinstall')
+            # The last project still needs its own review, independently of the batch.
+            Path('/opt/compose-sibling').replace('/opt/compose-review')
+            session('--compose-discard')
+            print('PASS independent online review required to discard the preserved third project')
+        else:
+            print('PASS LinuxSystem stage 6 removed only the authorized Compose source, preserved ledger and refused replay after reinstall')
     else:
         session('--compose-discard')
     assert {entry.name for entry in root.iterdir()} == {'stack-operations.json', 'preview'}

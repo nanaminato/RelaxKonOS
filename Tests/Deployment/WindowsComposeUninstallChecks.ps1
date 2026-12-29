@@ -18,7 +18,7 @@ $ordered = @(('bkm-' + ('a'*64)), ('hst-' + ('b'*64)))
 $ordered += @('sub','prf','tpf','tdf','bdf','cps','dpl','crt','inp','ngx') | ForEach-Object { "$_-$index-" + ('b'*64) }
 $flags = [ordered]@{
     NginxRetentionAuthorization=$ordered[11]; InboundAuthorization=$ordered[10]; CertificateAuthorization=$ordered[9]
-    DeploymentAuthorization=$ordered[8]; ComposeAuthorization=$ordered[7]
+    DeploymentAuthorization=$ordered[8]; ComposeAuthorizations=$ordered[7]
     BackupAuthorization=$ordered[6]; TunnelAuthorizations=($ordered[4..5] -join ',')
     ProxyAuthorizations=($ordered[2..3] -join ','); HistoryAuthorization=$ordered[1]; BookmarkAuthorization=$ordered[0]
 }
@@ -29,7 +29,7 @@ $code = "cps-$index-" + ('b'*64)
 $target = "docker.compose-sources.$index"
 $previous = "bdf-$index-" + ('c'*64)
 $prior = "application-deployments.definition-backup.$index"
-$selection = & $select -BackupAuthorization $previous -ComposeAuthorization $code
+$selection = & $select -BackupAuthorization $previous -ComposeAuthorizations $code
 $businessTargets = $selection.Targets
 if ($selection.Selection -cne "$previous,$code" -or ($businessTargets -join ',') -cne "$prior,$target") {
     throw 'Approval ordering changed.'
@@ -37,13 +37,21 @@ if ($selection.Selection -cne "$previous,$code" -or ($businessTargets -join ',')
 $profiles = 0..15 | ForEach-Object { 'prf-' + $_.ToString('x32') + '-' + ('b'*64) }
 foreach ($bad in @(
     @{Mode='windowsUser'}, @{RemoveData=$true}, @{ResumePlan=('uplan-' + ('d'*32))},
-    @{ComposeAuthorization=$code.ToUpperInvariant()}, @{ComposeAuthorization="$code,$code"},
-    @{ComposeAuthorization=$previous}, @{ProxyAuthorizations=($profiles -join ',')}
+    @{ComposeAuthorizations=$code.ToUpperInvariant()}, @{ComposeAuthorizations="$code,$code"},
+    @{ComposeAuthorizations="$code,cps-$index-$('a'*64)"}, @{ComposeAuthorizations="$code,"}
+    @{ComposeAuthorizations=$previous}, @{ProxyAuthorizations=($profiles -join ',')}
 )) {
-    if (!$bad.ComposeAuthorization) { $bad.ComposeAuthorization = $code }
+    if (!$bad.ComposeAuthorizations) { $bad.ComposeAuthorizations = $code }
     try { & $select @bad | Out-Null; throw 'Invalid selection accepted.' }
-    catch { if ($_.Exception.Message -notin @('Invalid Compose source approval or uninstall mode.', 'Too many selected records.')) { throw } }
+    catch { if ($_.Exception.Message -notin @('Invalid Compose source approval or uninstall mode.', 'Duplicate Compose project.', 'Too many selected records.')) { throw } }
 }
+$projects = 1..16 | ForEach-Object { 'cps-' + $_.ToString('x32') + '-' + ('a'*64) }
+$many = & $select -ComposeAuthorizations ($projects -join ',')
+if ($many.Selection -cne ($projects -join ',') -or $many.Targets.Count -ne 16 -or
+    ($many.Targets -join ',') -cne (($projects | ForEach-Object { 'docker.compose-sources.' + $_.Substring(4,32) }) -join ',')) {
+    throw 'Wrong Compose project order.'
+}
+Write-Output 'PASS Windows Compose batch keeps caller order for sixteen distinct projects'
 Write-Output 'PASS Windows Compose retain-only selection, system mode, grammar, no retry, order and shared limit'
 $plan = @{planId='plan'; revision='revision'}
 $steps = @($prior,$target,'programs')
@@ -62,7 +70,7 @@ Write-Output 'PASS Windows Compose stage 6 receipt matched and substituted targe
 
 $deployment = "dpl-$index-" + ('e'*64)
 $expected = "application-deployments.instances.$index"
-$selection = & $select -ComposeAuthorization $code -DeploymentAuthorization $deployment
+$selection = & $select -ComposeAuthorizations $code -DeploymentAuthorization $deployment
 $businessTargets = $selection.Targets
 if ($selection.Selection -cne "$code,$deployment" -or ($businessTargets -join ',') -cne "$target,$expected") {
     throw 'Unexpected retained deployment handoff order.'
@@ -87,7 +95,7 @@ Write-Output 'PASS Windows retained deployment system-only selection, order, sha
 
 $leaf = "crt-$index-" + ('d'*64)
 $expected = "certificates.leaves.$index"
-$selection = & $select -ComposeAuthorization $code -CertificateAuthorization $leaf
+$selection = & $select -ComposeAuthorizations $code -CertificateAuthorization $leaf
 $businessTargets = $selection.Targets
 if ($selection.Selection -cne "$code,$leaf" -or ($businessTargets -join ',') -cne "$target,$expected") {
     throw 'Unexpected certificate handoff order.'
@@ -112,7 +120,7 @@ Write-Output 'PASS Windows certificate system retain-only selection, order, shar
 
 $inbound = "inc-$index-" + ('d'*64)
 $expected = "proxy.inbound.$index"
-$selection = & $select -ComposeAuthorization $code -InboundAuthorization $inbound
+$selection = & $select -ComposeAuthorizations $code -InboundAuthorization $inbound
 $businessTargets = $selection.Targets
 if ($selection.Selection -cne "$code,$inbound" -or ($businessTargets -join ',') -cne "$target,$expected") {
     throw 'Unexpected inbound credential handoff order.'
@@ -123,17 +131,17 @@ if ($chosen.Selection -cne $principal -or ($chosen.Targets -join ',') -cne "prox
     throw 'Unexpected inbound principal selection.'
 }
 $subscription = "ins-$index-" + ('f'*64)
-$chosen = & $select -InboundAuthorization $subscription -ComposeAuthorization $code
+$chosen = & $select -InboundAuthorization $subscription -ComposeAuthorizations $code
 if ($chosen.Selection -cne "$code,$subscription" -or ($chosen.Targets -join ',') -cne "$target,proxy.inbound-subscriptions.$index") {
     throw 'Unexpected inbound subscription selection.'
 }
 $draft = "ind-$index-" + ('f'*64)
-$chosen = & $select -InboundAuthorization $draft -ComposeAuthorization $code
+$chosen = & $select -InboundAuthorization $draft -ComposeAuthorizations $code
 if ($chosen.Selection -cne "$code,$draft" -or ($chosen.Targets -join ',') -cne "$target,proxy.inbound-drafts.$index") {
     throw 'Unexpected inbound draft selection.'
 }
 $retire = "inr-$index-" + ('b'*64)
-$chosen = & $select -InboundAuthorization $retire -ComposeAuthorization $code
+$chosen = & $select -InboundAuthorization $retire -ComposeAuthorizations $code
 if ($chosen.Selection -cne "$code,$retire" -or ($chosen.Targets -join ',') -cne "$target,proxy.inbound-retirement.$index") {
     throw 'Unexpected inbound retirement selection.'
 }

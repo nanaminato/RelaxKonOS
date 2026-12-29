@@ -11,7 +11,7 @@ param(
     [string] $ProxyAuthorizations = '',
     [string] $TunnelAuthorizations = '',
     [string] $BackupAuthorization = '',
-    [string] $ComposeAuthorization = '',
+    [string] $ComposeAuthorizations = '',
     [string] $DeploymentAuthorization = '',
     [string] $CertificateAuthorization = '',
     [string] $InboundAuthorization = '',
@@ -93,13 +93,17 @@ if ($BackupAuthorization) {
     $businessTargets += 'application-deployments.definition-backup.' + $BackupAuthorization.Substring(4,32)
     $approvalIds += $BackupAuthorization
 }
-if ($ComposeAuthorization) {
+if ($ComposeAuthorizations) {
     if ($Mode -ne 'windowsSystem' -or $ResumePlan -or $RemoveData -or
-        $ComposeAuthorization -cnotmatch '\Acps-[0-9a-f]{32}-[0-9a-f]{64}\z') {
+        $ComposeAuthorizations -cnotmatch '\Acps-[0-9a-f]{32}-[0-9a-f]{64}(,cps-[0-9a-f]{32}-[0-9a-f]{64}){0,15}\z') {
         throw 'Invalid Compose source approval or uninstall mode.'
     }
-    $businessTargets += 'docker.compose-sources.' + $ComposeAuthorization.Substring(4,32)
-    $approvalIds += $ComposeAuthorization
+    foreach ($approval in ($ComposeAuthorizations -split ',')) {
+        $target = 'docker.compose-sources.' + $approval.Substring(4,32)
+        if ($target -cin $businessTargets) { throw 'Duplicate Compose project.' }
+        $businessTargets += $target
+        $approvalIds += $approval
+    }
 }
 if ($DeploymentAuthorization) {
     if ($Mode -ne 'windowsSystem' -or $ResumePlan -or $RemoveData -or
@@ -184,7 +188,7 @@ if ($Mode -eq 'windowsSystem' -and -not (Test-Administrator)) {
     if ($NginxRetentionAuthorization) { $elevationArguments += @('-NginxRetentionAuthorization', $NginxRetentionAuthorization) }
     if ($InboundAuthorization) { $elevationArguments += @('-InboundAuthorization', $InboundAuthorization) }
     if ($DeploymentAuthorization) { $elevationArguments += @('-DeploymentAuthorization', $DeploymentAuthorization) }
-    if ($ComposeAuthorization) { $elevationArguments += @('-ComposeAuthorization', $ComposeAuthorization) }
+    if ($ComposeAuthorizations) { $elevationArguments += @('-ComposeAuthorizations', $ComposeAuthorizations) }
     if ($BackupAuthorization) { $elevationArguments += @('-BackupAuthorization', $BackupAuthorization) }
     if ($TunnelAuthorizations) { $elevationArguments += @('-TunnelAuthorizations', $TunnelAuthorizations) }
     if ($ProxyAuthorizations) { $elevationArguments += @('-ProxyAuthorizations', $ProxyAuthorizations) }

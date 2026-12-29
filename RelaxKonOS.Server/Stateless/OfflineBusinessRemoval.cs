@@ -40,14 +40,14 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
     private string? _certificatePath;
     private DeploymentUninstallRoots? _deploymentRoots;
     private DeploymentUninstallRoots DeploymentRoots => _deploymentRoots ?? throw new InvalidDataException();
-    private string? _composePath;
+    private readonly Dictionary<Guid, string> _composePaths = [];
     private string? _backupPath;
     internal string ResourcePath(BusinessUninstall.Grant grant) =>
         grant.Deployment != null ? DeploymentRoots.Catalog :
         grant.Nginx != null ? grant.Nginx.PathOnDisk() :
         grant.Inbound != null ? InboundRecordTransition.Ledger(_paths) :
         grant.Certificate != null ? _certificatePath ?? throw new InvalidDataException() :
-        grant.Compose != null ? _composePath ?? throw new InvalidDataException() :
+        grant.Compose != null ? _composePaths.GetValueOrDefault(grant.Compose.RecordId) ?? throw new InvalidDataException() :
         grant.Backup == null ? DatabasePath : _backupPath ?? throw new InvalidDataException();
     internal string DatabasePath => Path.Combine(directory, "relaxkonos.db");
 
@@ -76,8 +76,8 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
         if (!ReadBatch(RelaxKonOS.Protocol.Proxy.ProxyApiRoutes.IsUninstallAuthorizationId) ||
             !ReadBatch(TunnelApiRoutes.IsUninstallAuthorizationId)) return false;
         if (offset < items.Length && BusinessUninstall.BackupId(items[offset])) offset++;
-        if (offset < items.Length && (OperatingSystem.IsLinux() || OperatingSystem.IsWindows()) &&
-            DockerApiRoutes.IsSourceAuthorization(items[offset])) offset++;
+        if ((OperatingSystem.IsLinux() || OperatingSystem.IsWindows()) &&
+            !ReadBatch(DockerApiRoutes.IsSourceAuthorization)) return false;
         if (offset < items.Length && ApplicationDeploymentApiRoutes.IsCatalogUninstallAuthorization(items[offset])) offset++;
         if (offset < items.Length && CertificateApiRoutes.IsUninstallAuthorization(items[offset])) offset++;
         if (offset < items.Length && ProxyServerRoutes.IsInboundAuthorization(items[offset])) offset++;
@@ -125,7 +125,8 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
         for (var i = next; i < ids.Length; i++)
         {
             var value = BusinessUninstall.Read(db, ids[i], requireSealed);
-            if (value == null || grants != null && grants[i] != value || !value.Matches(db, path => _backupPath = path, path => _composePath = path,
+            if (value == null || grants != null && grants[i] != value || !value.Matches(db, path => _backupPath = path,
+                path => _composePaths[value.Compose!.RecordId] = path,
                 path => _certificatePath = path, _paths, requireSealed, offline: true, bindDeployment: roots => _deploymentRoots = roots)) return false;
             current[i] = value;
         }

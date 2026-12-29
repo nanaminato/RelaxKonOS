@@ -187,8 +187,8 @@ class DockerRefreshFlowTest {
         repeat(2) { round ->
             request()
             rule.onNodeWithText(text(R.string.docker_uninstall_issue)).performClick()
-            rule.onNodeWithText("--compose-authorization", substring = true).assertExists()
-            rule.onNodeWithText("-ComposeAuthorization", substring = true).assertExists()
+            rule.onNodeWithText("--compose-authorizations", substring = true).assertExists()
+            rule.onNodeWithText("-ComposeAuthorizations", substring = true).assertExists()
             rule.onNodeWithText(text(R.string.docker_uninstall_hide)).assertDoesNotExist()
             rule.onNodeWithText(text(R.string.docker_uninstall_reveal)).performScrollTo().performClick()
             rule.onNodeWithText(text(R.string.docker_uninstall_hide)).assertExists()
@@ -200,8 +200,8 @@ class DockerRefreshFlowTest {
             }
             rule.waitUntil(5000) { revoked == round + 1 }
             rule.onNodeWithText(text(R.string.docker_uninstall_closed)).assertIsDisplayed()
-            rule.onNodeWithText("--compose-authorization", substring = true).assertDoesNotExist()
-            rule.onNodeWithText("-ComposeAuthorization", substring = true).assertDoesNotExist()
+            rule.onNodeWithText("--compose-authorizations", substring = true).assertDoesNotExist()
+            rule.onNodeWithText("-ComposeAuthorizations", substring = true).assertDoesNotExist()
             rule.onNode(isDialog()).assertDoesNotExist()
             rule.runOnIdle { assertEquals(round + 1, issued); assertNull(model.uninstallGrant) }
         }

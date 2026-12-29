@@ -9,7 +9,7 @@ history_authorization=none
 proxy_authorizations=
 tunnel_authorizations=
 backup_authorization=
-compose_authorization=
+compose_authorizations=
 deployment_authorization=
 certificate_authorization=
 inbound_authorization=
@@ -24,7 +24,7 @@ EXPECTED_INSTALLATION_ID=
 ORIGINAL_ARGUMENTS=("$@")
 
 usage() {
-  echo 'usage: uninstall-relaxkonos.sh [--install-root PATH] [--data-root PATH] [--remove-components LIST] [--bookmark-authorization bkm-...] [--history-authorization hst-...] [--proxy-authorizations LIST] [--tunnel-authorizations LIST] [--backup-authorization bdf-...] [--compose-authorization cps-...] [--deployment-authorization dpl-...] [--certificate-authorization crt-...] [--inbound-authorization inc-...|inp-...|ins-...|ind-...|inr-...] [--resume-plan uplan-...] [--remove-data] [--keep-guardian] [--expected-installation-id rki-...] [--non-interactive]' >&2
+  echo 'usage: uninstall-relaxkonos.sh [--install-root PATH] [--data-root PATH] [--remove-components LIST] [--bookmark-authorization bkm-...] [--history-authorization hst-...] [--proxy-authorizations LIST] [--tunnel-authorizations LIST] [--backup-authorization bdf-...] [--compose-authorizations LIST] [--deployment-authorization dpl-...] [--certificate-authorization crt-...] [--inbound-authorization inc-...|inp-...|ins-...|ind-...|inr-...] [--resume-plan uplan-...] [--remove-data] [--keep-guardian] [--expected-installation-id rki-...] [--non-interactive]' >&2
   exit 64
 }
 
@@ -41,9 +41,9 @@ while [[ $# -gt 0 ]]; do
     --deployment-authorization)
       [[ -z $deployment_authorization && ${2:-} =~ ^dpl-[0-9a-f]{32}-[0-9a-f]{64}$ ]] || usage
       deployment_authorization="$2"; shift 2 ;;
-    --compose-authorization)
-      [[ -z $compose_authorization && ${2:-} =~ ^cps-[0-9a-f]{32}-[0-9a-f]{64}$ ]] || usage
-      compose_authorization="$2"; shift 2 ;;
+    --compose-authorizations)
+      [[ -z $compose_authorizations && ${2:-} =~ ^cps-[0-9a-f]{32}-[0-9a-f]{64}(,cps-[0-9a-f]{32}-[0-9a-f]{64}){0,15}$ ]] || usage
+      compose_authorizations="$2"; shift 2 ;;
     --backup-authorization)
       [[ -z $backup_authorization && ${2:-} =~ ^bdf-[0-9a-f]{32}-[0-9a-f]{64}$ ]] || usage
       backup_authorization="$2"; shift 2 ;;
@@ -76,7 +76,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -z $resume_plan || ( $bookmark_authorization == none && $history_authorization == none && -z $proxy_authorizations && -z $tunnel_authorizations ) ]] || usage
-[[ ( -z $backup_authorization && -z $compose_authorization && -z $deployment_authorization && -z $certificate_authorization && -z $inbound_authorization ) || ( -z $resume_plan && $REMOVE_DATA == false ) ]] || usage
+[[ ( -z $backup_authorization && -z $compose_authorizations && -z $deployment_authorization && -z $certificate_authorization && -z $inbound_authorization ) || ( -z $resume_plan && $REMOVE_DATA == false ) ]] || usage
 business_selection=$bookmark_authorization
 business_targets=()
 if [[ $bookmark_authorization != none ]]; then business_targets+=(browser.bookmarks); fi
@@ -86,7 +86,7 @@ if [[ $history_authorization != none ]]; then
   business_targets+=(browser.history)
 fi
 declare -A selected_records=()
-for batch in "$proxy_authorizations" "$tunnel_authorizations" "$backup_authorization" "$compose_authorization" "$deployment_authorization" "$certificate_authorization" "$inbound_authorization"; do
+for batch in "$proxy_authorizations" "$tunnel_authorizations" "$backup_authorization" "$compose_authorizations" "$deployment_authorization" "$certificate_authorization" "$inbound_authorization"; do
   [[ -n $batch ]] || continue
   if [[ $business_selection == none ]]; then business_selection=$batch
   else business_selection+=",$batch"; fi

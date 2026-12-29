@@ -29,6 +29,7 @@ param(
     [switch] $ExerciseHistoryDesktopOnly,
     [switch] $ExerciseComposeUninstallOnly,
     [switch] $ExerciseComposePipeOnly,
+    [switch] $ExerciseComposeBatchOnly,
     [switch] $ExerciseDeploymentUninstallOnly,
     [switch] $ExerciseDeploymentCustomOnly,
     [switch] $ExerciseDeploymentSplitOnly,
@@ -82,7 +83,7 @@ $runningNginx = $nginxClient -or $ExerciseRunningNginxOnly -or $nginxBookmark -o
 $exerciseNginx = $ExerciseNginxOnly -or $runningNginx
 $exerciseBackup = $ExerciseBackupAndroidOnly -or $ExerciseBackupLockedOnly -or $ExerciseBackupUninstallOnly -or $ExerciseBackupDesktopOnly -or $ExerciseBackupCustomOnly
 $clientCompose = $ExerciseComposeDesktopOnly -or $ExerciseComposeAndroidOnly
-$simulateCompose = $ExerciseComposePipeOnly -or $clientCompose
+$simulateCompose = $ExerciseComposePipeOnly -or $ExerciseComposeBatchOnly -or $clientCompose
 $exerciseDeployment = $ExerciseDeploymentUninstallOnly -or $ExerciseDeploymentCustomOnly -or $ExerciseDeploymentSplitOnly -or $ExerciseDeploymentLockedOnly -or $ExerciseDeploymentBatchOnly
 $exerciseCompose = $ExerciseComposeUninstallOnly -or $simulateCompose
 if (($exerciseCompose -or $exerciseDeployment) -and $PSVersionTable.PSVersion -lt [version]'7.5') { throw 'Compose checks require PowerShell 7.5 or later.' }
@@ -2423,7 +2424,8 @@ function Test-ComposeUninstall {
     if (!(Test-Path -LiteralPath $ledger)) { [IO.File]::WriteAllText($ledger,'{"entries":[],"audit":[]}') }
     $before = (Get-FileHash -LiteralPath $ledger).Hash
     function Digest([string]$text) { [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($text))) }
-    foreach ($name in 'retired','untouched') {
+    $projects = if ($ExerciseComposeBatchOnly) { @('second','retired') } else { @('retired') }
+    foreach ($name in (@($projects) + 'untouched')) {
         $folder = Join-Path $root $name
         New-Item -ItemType Directory -Path $folder | Out-Null
         $source = 'services: {}'
@@ -2480,24 +2482,31 @@ function Test-ComposeUninstall {
             $body = @{identifier=$accountName; password=$secret; deviceName='P5 Compose'; clientPlatform='windows'; clientVersion='1.0.0'}
             $login = Invoke-BookmarkTest 'auth/login' ($body | ConvertTo-Json -Compress) | ConvertFrom-Json
             $headers.Authorization = 'Bearer ' + $login.tokens.accessToken
-            function New-ComposeGrant {
-                $review = Invoke-BookmarkTest 'docker/compose/sources/retired/uninstall/review' '' | ConvertFrom-Json -DateKind String
+            function New-ComposeGrant([string]$Project='retired') {
+                $review = Invoke-BookmarkTest "docker/compose/sources/$Project/uninstall/review" '' | ConvertFrom-Json -DateKind String
                 $confirmation = @{review=$review; confirmed=$true} | ConvertTo-Json -Depth 5 -Compress
-                $grant = Invoke-BookmarkTest 'docker/compose/sources/retired/uninstall/authorize' $confirmation | ConvertFrom-Json
-                if ($grant.planId -cne $review.planId -or $grant.projectName -cne 'retired' -or
+                $grant = Invoke-BookmarkTest "docker/compose/sources/$Project/uninstall/authorize" $confirmation | ConvertFrom-Json
+                if ($grant.planId -cne $review.planId -or $grant.projectName -cne $Project -or
                     $grant.authorizationId -cnotmatch '\Acps-[a-f0-9]{32}-[a-f0-9]{64}\z') { throw 'Wrong Compose grant.' }
                 return $grant.authorizationId
             }
             $revoked = New-ComposeGrant
             Invoke-BookmarkTest 'docker/compose/sources/uninstall/revoke' (@{authorizationId=$revoked} | ConvertTo-Json -Compress) 204
             $code = New-ComposeGrant
+            if ($ExerciseComposeBatchOnly) {
+                $other = New-ComposeGrant 'second'
+                Assert-Blocked @{ComposeAuthorizations="$code,$revoked"} 'Duplicate Compose project.'
+                Assert-Blocked @{ComposeAuthorizations="$other,$revoked"} 'Business approval or purge blocked.'
+                $code = "$other,$code"
+                Write-Output 'PASS WindowsSystem duplicate project and revoked final grant blocked the entire Compose batch'
+            }
         }
-        Assert-Blocked @{ComposeAuthorization=$revoked} 'Business approval or purge blocked.'
-        Assert-Blocked @{ComposeAuthorization=$code; RemoveData=$true; ConfirmRemoveData=$true} 'Invalid Compose source approval or uninstall mode.'
-        Assert-Blocked @{ComposeAuthorization=$code; ResumePlan=('uplan-' + ('a'*32))} 'Invalid Compose source approval or uninstall mode.'
+        Assert-Blocked @{ComposeAuthorizations=$revoked} 'Business approval or purge blocked.'
+        Assert-Blocked @{ComposeAuthorizations=$code; RemoveData=$true; ConfirmRemoveData=$true} 'Invalid Compose source approval or uninstall mode.'
+        Assert-Blocked @{ComposeAuthorizations=$code; ResumePlan=('uplan-' + ('a'*32))} 'Invalid Compose source approval or uninstall mode.'
         if ($fixture) {
             $fixture.State.Volume = $true
-            Assert-Blocked @{ComposeAuthorization=$code} 'Business approval or purge blocked.'
+            Assert-Blocked @{ComposeAuthorizations=$code} 'Business approval or purge blocked.'
             if (!$fixture.State.BusyReads) { throw 'Offline preflight never queried the busy volume.' }
             $fixture.State.Volume = $false
             Write-Output 'PASS WindowsSystem simulated project volume blocked uninstall before service stop'
@@ -2508,18 +2517,25 @@ function Test-ComposeUninstall {
             [IO.Directory]::Delete($cliDir,$false)
             $cliDir = $null
         }
-        $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -ComposeAuthorization $code |
+        $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -ComposeAuthorizations $code |
             Where-Object { "$_" -clike 'uninstall-execution *' })
         Assert-Removed
         $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
-        $expected = 'docker.compose-sources.' + (Digest 'retired').Substring(0,32).ToLowerInvariant()
-        if ($lines.Count -ne 1 -or !$result.succeeded -or $result.completed[3].stage -cne 'ProcessExplicitBusinessData' -or
-            $result.completed[3].targetId -cne $expected -or $result.completed[4].stage -cne 'RemovePrograms' -or
-            (Test-Path "$root\retired") -or $before -cne (Get-FileHash -LiteralPath $ledger).Hash -or
+        $business = @($result.completed | Where-Object stage -CEQ 'ProcessExplicitBusinessData')
+        $expected = @($projects | ForEach-Object { 'docker.compose-sources.' + (Digest $_).Substring(0,32).ToLowerInvariant() })
+        if ($lines.Count -ne 1 -or $lines[0] -cmatch 'cps-' -or !$result.succeeded -or
+            ($business.targetId -join ',') -cne ($expected -join ',') -or
+            $result.completed[3 + $expected.Count].stage -cne 'RemovePrograms' -or
+            @($projects | Where-Object { Test-Path -LiteralPath (Join-Path $root $_) }).Count -or
+            $before -cne (Get-FileHash -LiteralPath $ledger).Hash -or
             (Compare-Object $saved @(Get-ChildItem "$root\untouched" -File | Get-FileHash | ForEach-Object Hash))) {
             throw 'Unexpected Compose removal scope.'
         }
-        Write-Output "PASS WindowsSystem stage 6 removed one Compose source, sibling and ledger intact $($result.planId)"
+        if ($ExerciseComposeBatchOnly) {
+            Write-Output 'PASS WindowsSystem removed both Compose sources in order, sibling and ledger intact'
+        } else {
+            Write-Output "PASS WindowsSystem stage 6 removed one Compose source, sibling and ledger intact $($result.planId)"
+        }
         if ($ExerciseComposeAndroidOnly) {
             [Console]::WriteLine('MOBILE REMOVED')
             if ([Console]::ReadLine() -cne 'CLOSED') { throw 'Android Compose dialog did not finish.' }
@@ -2552,7 +2568,14 @@ function Test-ComposeUninstall {
     }
     Install-Candidate
     if ((Read-Identity)[0] -cne $original[0]) { throw 'Installation identity changed.' }
-    Assert-Blocked @{ComposeAuthorization=$code} 'Business approval or purge blocked.'
+    Assert-Blocked @{ComposeAuthorizations=$code} 'Business approval or purge blocked.'
+    if ($ExerciseComposeBatchOnly) {
+        foreach ($item in $code.Split(',')) {
+            Assert-Blocked @{ComposeAuthorizations=$item} 'Business approval or purge blocked.'
+        }
+        Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*docker.docker-compose.sources*'
+        Write-Output 'PASS WindowsSystem replay of either Compose grant refused, sibling blocked purge after reinstall'
+    }
     if ($clientCompose) {
         Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} 'purge-blocked retained=docker.custom-compose.sources. Data was preserved.'
         Write-Output 'PASS WindowsSystem custom Compose sibling blocked data purge after reinstall with default configuration'

@@ -42,7 +42,7 @@ internal fun ComposeUninstallDialogs(model: DockerViewModel) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(grant.review.plan)
                     Text(stringResource(R.string.docker_uninstall_instructions, expires))
-                    Text("Linux    --compose-authorization\nWindows    -ComposeAuthorization", fontFamily = FontFamily.Monospace)
+                    Text("Linux    --compose-authorizations\nWindows    -ComposeAuthorizations", fontFamily = FontFamily.Monospace)
                     TextButton(onClick = { reveal = !reveal }) {
                         Text(stringResource(if (reveal) R.string.docker_uninstall_hide else R.string.docker_uninstall_reveal))
                     }

@@ -25,10 +25,20 @@ def main():
     ordered = ["bkm-" + "a" * 64, "hst-" + "b" * 64] + [
         f"{kind}-{key}-" + "b" * 64 for kind in ("sub", "prf", "tpf", "tdf", "bdf", "cps", "crt", "inp")]
     combined = parse(flag, ordered[9], "--certificate-authorization", ordered[8],
-                     "--compose-authorization", ordered[7], "--backup-authorization", ordered[6],
+                     "--compose-authorizations", ordered[7], "--backup-authorization", ordered[6],
                      "--tunnel-authorizations", ",".join(ordered[4:6]), "--proxy-authorizations", ",".join(ordered[2:4]),
                      "--history-authorization", ordered[1], "--bookmark-authorization", ordered[0])
     assert combined.returncode == 0 and combined.stdout.splitlines()[0] == ",".join(ordered)
+    sources = [f"cps-{i:032x}-" + "a" * 64 for i in range(16)]
+    option = "--compose-authorizations"
+    batch = parse(option, ",".join(sources))
+    assert batch.returncode == 0 and batch.stdout.splitlines() == [
+        ",".join(sources), ",".join("docker.compose-sources." + s[4:36] for s in sources)]
+    for bad in (sources[0] + ",", sources[0] + "," + sources[0][:37] + "b" * 64,
+                ",".join(sources + ["cps-" + key + "-" + "c"*64])):
+        assert parse(option, bad).returncode == 64
+    assert parse(option, ",".join(sources), "--backup-authorization", ordered[6]).returncode == 64
+    print("PASS Linux Compose batch order, duplicate project and shared limit")
     print("PASS Linux canonical selection across all business categories with caller order within each batch")
     selected = parse(flag, principal)
     assert selected.returncode == 0 and selected.stdout.splitlines() == [principal, f"proxy.principals.{key}"]

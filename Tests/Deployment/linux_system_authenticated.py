@@ -2556,6 +2556,15 @@ if sys.argv[3:] in (["--draft-live"], ["--compose-retain"], ["--compose-discard"
             prior = grant()
             active = grant()
             assert len({revoked, prior, active}) == 3
+            if Path("/opt/test-compose-batch").is_file():
+                second = json.loads(Path("/opt/compose-second").read_bytes())["name"]
+                assert second != name and re.fullmatch("rkhttp[a-f0-9]{32}", second)
+                route = "docker/compose/sources/" + second + "/uninstall/"
+                offer = api(route+"review", method="POST")
+                other = api(route+"authorize", dict(review=offer, confirmed=True))
+                assert other["projectName"] == second and other["planId"] == offer["planId"]
+                assert re.fullmatch("cps-[0-9a-f]{32}-[0-9a-f]{64}", other["authorizationId"])
+                active = other["authorizationId"] + "," + active
             with Path("/opt/compose-handoff").open("x") as stream:
                 os.fchmod(stream.fileno(), 0o600)
                 json.dump([revoked, prior, active], stream)

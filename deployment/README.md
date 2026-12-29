@@ -554,7 +554,7 @@ Windows 系统版证书与 Android 联测使用 [Android 系统版驱动](../Tes
 
 Linux 系统版在 [systemd 隔离引导](../Tests/Deployment/linux_system_guardian_boot.sh)中分别使用 `--certificate-desktop <私有目录>` 和 `--certificate-android <私有目录>`，通过 [Linux 驱动](../Tests/Deployment/linux_uninstall_clients.py) 的 `kind="certificate"` 交接。使用与 Compose 联测相同的私有目录及 SSH 约束。服务端在隔离实例内通过 PAM 测试账号签发两张自签名证书，并将其中一张设为 Kestrel 默认。客户端核对该叶证书指纹，撤销首份授权，再交接新计划。平台验证旧授权失效、另一张证书的文件保留、安装身份、重放拒绝和回执后清空测试安装。
 
-两种系统版可通过 [Compose 项目卸载授权](../docs/applications/RelaxKonOS.DockerManager.md#系统版卸载时删除一份-compose-源文件) 取得一次性授权，Linux 传入 `--compose-authorization <authorizationId>`，Windows 传入 `-ComposeAuthorization <authorizationId>`。每次只选一个已下线项目。不能合并清空或续跑。Windows 要求服务账号和卸载器均可读本机 Docker 引擎管道。Linux 卸载器核对安装记录、root 管理的 Docker 访问策略和服务账户实际组成员资格，仅向此次业务预检与协调进程保留已获授权的 Docker 组。引擎不可达、出现引用或项目证据变化时停止。授权值不应写入命令历史和日志。
+两种系统版可通过 [Compose 项目卸载授权](../docs/applications/RelaxKonOS.DockerManager.md#系统版卸载时删除-compose-项目源文件) 取得一次性授权，Linux 传入 `--compose-authorizations <列表>`，Windows 传入 `-ComposeAuthorizations <列表>`。列表是以半角逗号分隔的单个字符串，每个已下线项目使用单独的授权码。项目不得重复，共用系统版 16 个非浏览器记录名额。预检核对全部目标，第 6 阶段按传入顺序逐项提交。后续项目失败时先核对已完成项，再为剩余项目重新授权。不能合并清空或续跑。Windows 要求服务账号和卸载器均可读本机 Docker 引擎管道。Linux 卸载器核对安装记录、root 管理的 Docker 访问策略和服务账户实际组成员资格，仅向此次业务预检与协调进程保留已获授权的 Docker 组。引擎不可达、出现引用或项目证据变化时停止。授权值不应写入命令历史和日志。
 
 系统版卸载时移除单份已校验定义备份，请先取得[专用卸载授权](../docs/applications/RelaxKonOS.BackupRecovery.Contract.md#系统版卸载时移除一份定义备份)。Linux 系统卸载脚本传入 `--backup-authorization <authorizationId>`，Windows 系统卸载脚本传入 `-BackupAuthorization <authorizationId>`。不要在公开日志里记录授权值。每次仅一份，限默认备份目录和 Server 数据树内已登记的备份目录，不能同时清空数据或续跑旧计划。没有授权时继续保留。重装后可按原计划查询回执。
 

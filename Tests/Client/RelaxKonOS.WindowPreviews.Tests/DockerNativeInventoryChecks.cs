@@ -21,9 +21,9 @@ internal static class DockerNativeInventoryChecks
         {
             preview.UpdateLayout();
             var options = dialog.GetVisualDescendants().OfType<TextBlock>().Single(t =>
-                t.Text?.Contains("--compose-authorization") == true);
+                t.Text?.Contains("--compose-authorizations") == true);
             var code = dialog.GetVisualDescendants().OfType<SelectableTextBlock>().Single();
-            if (!options.IsEffectivelyVisible || options.Text?.Contains("-ComposeAuthorization") != true ||
+            if (!options.IsEffectivelyVisible || options.Text?.Contains("-ComposeAuthorizations") != true ||
                 code.IsVisible || !string.IsNullOrEmpty(code.Text)) throw new Exception("Unexpected Compose grant dialog.");
             Console.WriteLine("PASS Desktop Compose grant dialog lists Linux and Windows options with the code hidden.");
         }

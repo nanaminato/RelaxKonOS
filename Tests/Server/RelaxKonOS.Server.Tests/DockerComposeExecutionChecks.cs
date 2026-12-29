@@ -220,6 +220,19 @@ internal static class DockerComposeExecutionChecks
                 && !RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(id + "," + id, true)
                 && RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(id, true) == (OperatingSystem.IsLinux() || OperatingSystem.IsWindows()),
                 "Unexpected source grant admission.");
+            if (OperatingSystem.IsLinux() || OperatingSystem.IsWindows())
+            {
+                var codes = Enumerable.Range(1, 17).Select(i => $"cps-{i:x32}-{new string('a', 64)}").ToArray();
+                var batch = string.Join(",", codes.Take(16));
+                var duplicate = codes[0][..37] + new string('b', 64);
+                TestAssert.Assert(RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(batch, true)
+                    && !RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(batch, false)
+                    && !RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(string.Join(",", codes), true)
+                    && !RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(codes[0] + "," + duplicate, true)
+                    && !RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(codes[0] + ",", true),
+                    "Compose source batch accepted the wrong scope, count or repeated project.");
+                Console.WriteLine("PASS Compose source batch accepts sixteen distinct projects, rejects duplicates and personal mode.");
+            }
             Console.WriteLine("PASS Compose uninstall proof binds the settled ledger, target, host mode and authorization grammar.");
             foreach (var invalid in new[] { "../demo", "DEMO", "managed", "preview", "relaxkonos-ca-test" })
                 await Refuse(review.Revision, project: invalid);
