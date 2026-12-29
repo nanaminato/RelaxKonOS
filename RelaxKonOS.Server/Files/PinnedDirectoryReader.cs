@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
+using RelaxKonOS.Protocol.Privileged;
 
 namespace RelaxKonOS.Server.Files;
 
@@ -77,6 +78,53 @@ internal class PinnedDirectoryReader
         if (input.Position != length || input.Length != length) throw new IOException("Ledger size changed.");
         return Convert.ToHexString(digest);
     }
+
+    internal bool RemoveEmptyChild(string path, string expectedStamp)
+    {
+        if (AuthorizedRoots.Contains(path)) throw new UnauthorizedAccessException();
+        using var opened = Authorized(path, true, leaf =>
+            CreateFileW(leaf, 0x10080, 3, 0, 3, 0x02200000, 0));
+        if (opened.Stamp != expectedStamp) return false;
+        if (OperatingSystem.IsWindows())
+        {
+            byte delete = 1;
+            return SetFileInformationByHandle(opened.Handle, 4, ref delete, 1);
+        }
+        const int RemoveDirectory = 0x200;
+        if (IdentifyDirectory(path) != expectedStamp ||
+            unlinkat(opened.Handles[^2], Path.GetFileName(path), RemoveDirectory) != 0) return false;
+        LinuxDirectorySync.Flush(Path.GetDirectoryName(path)!);
+        return true;
+    }
+
+    // Only the exact single-link file observed under this authorized root may be retired.
+    internal bool UnlinkVerified(string path, string expectedStamp, string digest, long maximumBytes)
+    {
+        using var opened = Authorized(path, false, leaf =>
+            CreateFileW(leaf, 0x80010000, 1, 0, 3, 0x00200000, 0));
+        if (opened.Stamp != expectedStamp) return false;
+        using var input = new FileStream(opened.Handle, FileAccess.Read);
+        var length = input.Length;
+        if (length > maximumBytes || Convert.ToHexString(SHA256.HashData(input)) != digest
+            || input.Position != length || input.Length != length) return false;
+
+        if (OperatingSystem.IsWindows())
+        {
+            byte delete = 1;
+            return SetFileInformationByHandle(opened.Handle, 4, ref delete, 1);
+        }
+
+        // Keep the verified parent descriptor even if the directory tree is renamed.
+        var parent = opened.Handles[^2];
+        if (Identify(path) != opened.Stamp || unlinkat(parent, Path.GetFileName(path), 0) != 0) return false;
+        LinuxDirectorySync.Flush(Path.GetDirectoryName(path)!);
+        return true;
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern bool SetFileInformationByHandle(SafeFileHandle handle, int kind, ref byte value, uint size);
+    [DllImport("libc")]
+    private static extern int unlinkat(SafeFileHandle parent, string name, int flags);
 
     // A maintenance probe runs alongside Core and must not prevent SQLite from
     // writing. This only observes file identity and does not lock its contents.
@@ -160,7 +208,7 @@ internal class PinnedDirectoryReader
                 if (OperatingSystem.IsWindows())
                 {
                     // Pin every ancestor against deletion while descending. Open reparse points themselves.
-                    var handle = !folder && openLeaf != null
+                    var handle = cursor == path && openLeaf != null
                         ? openLeaf(cursor)
                         : CreateFileW(cursor, folder ? 0x80u : 0x80000000u, folder ? 3u : 1u, 0, 3,
                             0x00200000u | (folder ? 0x02000000u : 0u), 0);
