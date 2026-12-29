@@ -193,9 +193,10 @@ load_listen_host() {
 # A partly purged installation can have a record but no database and only
 # some identity files. Never fill in the missing keys under its original ID.
 user_identity() {
-  python3 -I - "$1" "$config_root/secrets" "$state_root" <<'PY'
-import hashlib, json, os, re, stat, sys
-action, directory, state = sys.argv[1:]
+  python3 -I - "$1" "$config_root" "$state_root" "$cache_root" "$data_root" "${choice:-}" <<'PY'
+import hashlib, json, os, re, shutil, stat, sys, tempfile
+action, config, state, cache, data, guardian = sys.argv[1:]
+directory = config + "/secrets"
 names = ("jwt.secret", "observability.instance-id", "observability-audit-hmac.key")
 record = state + "/install-state.json"
 manifest = state + "/install-manifest.json"
@@ -207,42 +208,240 @@ def read(path):
             raise ValueError()
         return stream.read()
 
-# Only a confirmed purge can remove part of a stopped SQLite file set.
-# The WAL index is rebuilt by SQLite. Empty sidecars have no recovery data.
-def database_digest():
-    digest = hashlib.sha256()
+# The index (-shm) can be rebuilt. Preserve exactly the stopped main file
+# and nonempty logs, including a WAL which has not been checkpointed.
+members = ("relaxkonos.db", "relaxkonos.db-wal", "relaxkonos.db-journal")
+server = state + "/server"
+recovery = state + "/.purge-sqlite"
+dirflags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+def transfer(source, count, output=None):
+    part = hashlib.sha256()
+    while count:
+        block = source.read(min(count, 1024 * 1024))
+        if not block:
+            raise ValueError()
+        part.update(block)
+        if output is not None:
+            output.write(block)
+        count -= len(block)
+    return part.digest()
+
+def files(output=None):
+    parts = {}
     try:
-        root = os.open(state + "/server", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        root = os.open(server, dirflags)
     except FileNotFoundError:
-        return digest.hexdigest()
+        return parts
     try:
         if os.fstat(root).st_uid != os.getuid():
             raise ValueError()
-        for name in ("relaxkonos.db", "relaxkonos.db-wal", "relaxkonos.db-journal"):
+        for name in members:
             try:
                 fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=root)
             except FileNotFoundError:
+                if output is not None:
+                    output.write(bytes(8))
                 continue
             with os.fdopen(fd, "rb") as stream:
                 info = os.fstat(fd)
                 if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
                     raise ValueError()
-                part = hashlib.sha256()
-                for block in iter(lambda: stream.read(1024 * 1024), b""):
-                    part.update(block)
+                if output is not None:
+                    output.write((info.st_size + 1).to_bytes(8, "big"))
+                parts[name] = (info.st_size, transfer(stream, info.st_size, output))
                 after = os.stat(name, dir_fd=root, follow_symlinks=False)
                 if (not os.path.samestat(info, after) or info.st_ctime_ns != after.st_ctime_ns or
-                        stream.tell() != info.st_size or after.st_size != info.st_size):
+                        after.st_size != info.st_size):
                     raise ValueError()
-                if name == "relaxkonos.db" or info.st_size:
-                    digest.update(name.encode("ascii") + b"\0" + part.digest())
-        if not os.path.samestat(os.fstat(root), os.lstat(state + "/server")):
+        if not os.path.samestat(os.fstat(root), os.lstat(server)):
             raise ValueError()
     finally:
         os.close(root)
+    return parts
+
+def database_digest(parts):
+    digest = hashlib.sha256()
+    for name, (size, part) in parts.items():
+        if name == members[0] or size:
+            digest.update(name.encode("ascii") + b"\0" + part)
     return digest.hexdigest()
 
+def sync_directory(path):
+    fd = os.open(path, dirflags)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+def header(saved):
+    return b"RKSQL1" + saved["installationId"].encode("ascii") + bytes.fromhex(saved["retainedIdentitySha256"])
+
+def discard(info):
+    current = os.lstat(recovery)
+    if not os.path.samestat(info, current) or current.st_nlink != 1 or current.st_ctime_ns != info.st_ctime_ns:
+        raise ValueError()
+    os.unlink(recovery)
+    sync_directory(state)
+
+def stage(saved):
+    # One private file, outside the tree about to be unlinked. No entry
+    # names in the stream, no database connection or WAL checkpoint.
+    fd = os.open(recovery, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as output:
+        try:
+            output.write(header(saved))
+            if database_digest(files(output)) != saved["purgeDatabaseSha256"]:
+                raise ValueError()
+            output.flush()
+            os.fsync(fd)
+            sync_directory(state)
+            info = os.fstat(fd)
+            if not os.path.samestat(info, os.lstat(recovery)) or info.st_nlink != 1 or info.st_mode & 0o077:
+                raise ValueError()
+            return info
+        except (OSError, ValueError):
+            discard(os.fstat(fd))
+            raise
+
+def unpack(source, saved):
+    prefix = header(saved)
+    if source.read(len(prefix)) != prefix:
+        raise ValueError()
+    parts, offsets = {}, {}
+    for name in members:
+        encoded = source.read(8)
+        if len(encoded) != 8:
+            raise ValueError()
+        size = int.from_bytes(encoded, "big") - 1
+        if size >= 0:
+            offsets[name] = source.tell()
+            parts[name] = (size, transfer(source, size))
+    if source.read(1) or database_digest(parts) != saved["purgeDatabaseSha256"]:
+        raise ValueError()
+    return parts, offsets
+
+def same_mount(left, right):
+    def mount(fd):
+        with open("/proc/self/fdinfo/%d" % fd, encoding="ascii") as stream:
+            for line in stream:
+                if line.startswith("mnt_id:"):
+                    return int(line.split()[1])
+        raise ValueError()
+    return mount(left) == mount(right)
+
+def restore(saved, recorded):
+    # Never replace an extant member, even a truncated one. Validate the
+    # entire set before publishing a single missing name.
+    if (saved["stateRoot"] != state or saved["configRoot"] + "/secrets" != directory or
+            recorded["databaseRoot"] != server or recorded["stateRoot"] != state or
+            not os.path.samestat(os.fstat(9), os.lstat(state + "/run/launcher.lock"))):
+        raise ValueError()
+    fd = os.open(recovery, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as source:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or
+                info.st_mode & 0o077 or info.st_nlink != 1):
+            raise ValueError()
+        parts, offsets = unpack(source, saved)
+        existing = files()
+        for name, value in existing.items():
+            if (value[0] or name == members[0] or name in parts) and parts.get(name) != value:
+                raise ValueError()
+        os.makedirs(server, mode=0o700, exist_ok=True)
+        root = os.open(server, dirflags)
+        try:
+            folder = os.fstat(root)
+            if (folder.st_uid != os.getuid() or folder.st_mode & 0o077 or
+                    not same_mount(root, fd) or not same_mount(root, 9)):
+                raise ValueError()
+            for name, (size, expected) in parts.items():
+                if name in existing or (not size and name != members[0]):
+                    continue
+                source.seek(offsets[name])
+                # Link a fully synced anonymous inode, with no overwrite
+                # window and no half-written file to confuse a second retry.
+                temp = os.open(".", os.O_TMPFILE | os.O_RDWR, 0o600, dir_fd=root)
+                with os.fdopen(temp, "wb") as output:
+                    if transfer(source, size, output) != expected:
+                        raise ValueError()
+                    output.flush()
+                    os.fsync(temp)
+                    os.link("/proc/self/fd/%d" % temp, name, dst_dir_fd=root)
+            os.fsync(root)
+            if not os.path.samestat(folder, os.lstat(server)):
+                raise ValueError()
+        finally:
+            os.close(root)
+        if (database_digest(files()) != saved["purgeDatabaseSha256"] or
+                json.loads(read(record)) != saved or json.loads(read(manifest)) != recorded):
+            raise ValueError()
+        discard(info)
+
+# Only called after data approval. Stop at the first filesystem error.
+def purge(identity_hash):
+    def remove(path):
+        try:
+            info = os.lstat(path)
+        except FileNotFoundError:
+            return
+        if stat.S_ISDIR(info.st_mode):
+            shutil.rmtree(path)
+        else:
+            os.unlink(path)
+
+    def clear_except(folder, keep):
+        try:
+            fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        except FileNotFoundError:
+            return
+        try:
+            for name in os.listdir(fd):
+                if name not in keep:
+                    remove("/proc/self/fd/%d/%s" % (fd, name))
+        finally:
+            os.close(fd)
+
+    try:
+        if not shutil.rmtree.avoids_symlink_attacks or not os.path.samestat(
+                os.fstat(9), os.lstat(state + "/run/launcher.lock")):
+            sys.exit(66)
+        saved = json.loads(read(record))
+        database_hash = database_digest(files())
+        saved.update(installed=False, previousVersion=None, retainedIdentitySha256=identity_hash,
+                        purgeDatabaseSha256=database_hash)
+        with tempfile.NamedTemporaryFile(mode="w", dir=state, delete=False) as f:
+            json.dump(saved, f, separators=(",", ":"))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(f.name, record)
+        sync_directory(state)
+        remove(cache)
+        clear_except(config, {"secrets"})
+        clear_except(state, {"run", "server", "install-state.json", "install-manifest.json", ".purge-sqlite"})
+        clear_except(state + "/run", {"launcher.lock"})
+        if guardian == "remove":
+            remove(data + "/guardian")
+        snapshot = stage(saved) if database_hash != database_digest({}) else None
+        remove(server)
+        if snapshot is not None:
+            sync_directory(state)
+            discard(snapshot)
+        remove(config + "/secrets")
+        if os.path.lexists(config):
+            os.rmdir(config)
+        os.unlink(state + "/install-manifest.json")
+        os.unlink(record)
+        os.unlink(state + "/run/launcher.lock")
+        os.rmdir(state + "/run")
+        os.rmdir(state)
+    except (OSError, ValueError, RecursionError):
+        sys.exit("Data removal stopped. Inspect remaining data and identity before reinstalling.")
+
 try:
+    pending = os.path.lexists(recovery)
+    if pending and (action != "reinstall" or not os.path.lexists(record)):
+        raise ValueError()
     if action == "reinstall" and not os.path.lexists(record):
         if os.path.lexists(manifest) or any(os.path.lexists(directory + "/" + name) for name in names):
             raise ValueError()
@@ -257,7 +456,7 @@ try:
             raise ValueError()
         result.update(hashlib.sha256(value).digest())
     if action == "purge":
-        print(result.hexdigest() + ":" + database_digest())
+        purge(result.hexdigest())
     elif action == "capture":
         print(result.hexdigest())
     else:
@@ -270,8 +469,15 @@ try:
                 (not saved["installed"] and saved["retainedIdentitySha256"] != result.hexdigest())):
             raise ValueError()
         if not saved["installed"] and saved["purgeDatabaseSha256"] is not None:
-            if saved["purgeDatabaseSha256"] != database_digest():
+            try:
+                if pending:
+                    restore(saved, recorded)
+                elif saved["purgeDatabaseSha256"] != database_digest(files()):
+                    sys.exit(67)
+            except (OSError, ValueError, KeyError, TypeError):
                 sys.exit(67)
+        elif pending:
+            raise ValueError()
 except (OSError, ValueError, TypeError, KeyError, RecursionError):
     sys.exit(65)
 PY
@@ -368,7 +574,7 @@ require([record[k] for k in ("installRoot","dataRoot","configRoot","stateRoot","
 expected = dict(programRoot=data+"/server", configurationRoot=config, databaseRoot=state+"/server",
                 secretsRoot=config+"/secrets", logsRoot=state+"/logs", cacheRoot=cache, stateRoot=state)
 require(all(manifest[k] == v for k,v in expected.items()))
-require(not os.path.lexists(state + "/guardian"))
+require(not os.path.lexists(state + "/guardian") and not os.path.lexists(state + "/.purge-sqlite"))
 guardian = data + "/guardian/state"
 platform = [data+"/server", data+"/bin", config, state, cache]
 def independent(value):
@@ -527,6 +733,12 @@ verify_bundle() {
     python3 "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../verify-release-inventory.py" "$bundle" server "$runtime" >/dev/null || fail "bundle file inventory verification failed"
   fi
 }
+check_reinstall_identity() {
+  user_identity reinstall || {
+    [[ $? != 67 ]] || fail "database files changed after interrupted purge or recovery failed; inspect the stopped file set"
+    fail "missing or changed retained installation identity"
+  }
+}
 # Stage the new version beside the active one and switch the current symlink atomically, so an
 # interrupted upgrade leaves either the old or the new version active but never a partial one.
 install_bundle() {
@@ -534,6 +746,13 @@ install_bundle() {
   verify_bundle "$bundle"
   version=$(sed -nE 's/.*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "$bundle/manifest.json" | head -n1)
   [[ $version =~ ^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$ ]] || fail "manifest version is invalid"
+  # A pending recovery can publish missing files. Validate the release
+  # before this write and never carry a pending snapshot into an upgrade.
+  if [[ $2 == install ]]; then
+    check_reinstall_identity
+  elif [[ -e $state_root/.purge-sqlite || -L $state_root/.purge-sqlite ]]; then
+    fail "unexpected interrupted data removal"
+  fi
   ensure_private_dir "$data_root"; ensure_private_dir "$state_root"; ensure_private_dir "$cache_root"; ensure_private_dir "$data_root/server"; ensure_private_dir "$data_root/server/versions"; ensure_private_dir "$state_root/run"; ensure_private_dir "$state_root/logs"
   destination=$data_root/server/versions/$version
   if [[ -e $destination ]]; then fail "version already installed: $version"; fi
@@ -713,10 +932,6 @@ install_or_upgrade() {
   [[ ! -e $state_root/guardian && ! -L $state_root/guardian ]] || fail "hand off dependent Guardian state before installation"
   if [[ $mode == install ]]; then
     [[ $already_installed == false ]] || fail "use upgrade for an installed Server"
-    user_identity reinstall || {
-      [[ $? != 67 ]] || fail "database files changed after interrupted purge; restore the stopped database file set"
-      fail "missing or changed retained installation identity"
-    }
     if guardian_pid_if_live >/dev/null; then
       load_guardian_choice
       [[ $guardian_enabled == true ]] || fail "a retained Guardian is still active"
@@ -733,7 +948,7 @@ install_or_upgrade() {
     [[ $previous_version =~ ^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$ ]] || fail "current version link is invalid"
     stop >/dev/null
   fi
-  version=$(install_bundle "$bundle")
+  version=$(install_bundle "$bundle" "$mode")
   activate_version "$version"
   write_config
   write_install_state "$version" "$previous_version" true
@@ -932,73 +1147,6 @@ except (OSError, ValueError, KeyError, TypeError, IndexError, RecursionError):
 PY
 }
 
-# Only called after data approval. Stop at the first filesystem error.
-# Keep the installation identity, secrets and launcher lock through removal
-# of the platform stores, including a cache that may be out of space.
-remove_user_data() {
-  local digest
-  digest=$(user_identity purge) || return 1
-  python3 -I - "$state_root" "$config_root" "$cache_root" "$data_root" "$choice" "$digest" <<'PY'
-import json, os, shutil, stat, sys, tempfile
-state, config, cache, data, guardian, digest = sys.argv[1:]
-
-def remove(path):
-    try:
-        info = os.lstat(path)
-    except FileNotFoundError:
-        return
-    if stat.S_ISDIR(info.st_mode):
-        shutil.rmtree(path)
-    else:
-        os.unlink(path)
-
-def clear_except(folder, keep):
-    try:
-        fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    except FileNotFoundError:
-        return
-    try:
-        for name in os.listdir(fd):
-            if name not in keep:
-                remove("/proc/self/fd/%d/%s" % (fd, name))
-    finally:
-        os.close(fd)
-
-try:
-    if not shutil.rmtree.avoids_symlink_attacks or not os.path.samestat(
-            os.fstat(9), os.lstat(state + "/run/launcher.lock")):
-        sys.exit(66)
-    record = state + "/install-state.json"
-    with open(record, encoding="utf-8") as f:
-        manifest = json.load(f)
-    identity_hash, database_hash = digest.split(":")
-    manifest.update(installed=False, previousVersion=None, retainedIdentitySha256=identity_hash,
-                    purgeDatabaseSha256=database_hash)
-    with tempfile.NamedTemporaryFile(mode="w", dir=state, delete=False) as f:
-        json.dump(manifest, f, separators=(",", ":"))
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(f.name, record)
-    remove(cache)
-    clear_except(config, {"secrets"})
-    clear_except(state, {"run", "server", "install-state.json", "install-manifest.json"})
-    clear_except(state + "/run", {"launcher.lock"})
-    if guardian == "remove":
-        remove(data + "/guardian")
-    remove(state + "/server")
-    remove(config + "/secrets")
-    if os.path.lexists(config):
-        os.rmdir(config)
-    os.unlink(state + "/install-manifest.json")
-    os.unlink(record)
-    os.unlink(state + "/run/launcher.lock")
-    os.rmdir(state + "/run")
-    os.rmdir(state)
-except (OSError, ValueError, RecursionError):
-    sys.exit("Data removal stopped. Inspect remaining data and identity before reinstalling.")
-PY
-}
-
 # The coordinator cannot add a target. Match its requests against this
 # invocation's selection before dispatching one of these fixed local actions.
 user_uninstall_step() {
@@ -1043,7 +1191,7 @@ user_uninstall_step() {
       assert_manifest_scope "$retention" remaining
       confirm_purge_step data || return 1
       if [[ $choice == remove ]]; then guardian_owned || return 1; fi
-      remove_user_data || return 1
+      user_identity purge || return 1
       ;;
     *) return 1 ;;
   esac

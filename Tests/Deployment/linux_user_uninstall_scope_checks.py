@@ -239,25 +239,146 @@ echo purge-check-ok
         self.assertFalse(json.loads(saved)["installed"])
         self.assertEqual(wal.read_bytes(), original)
 
-        def try_install(message):
-            result = subprocess.run(["bash", ENGINE, "install", "--bundle", self.home / "missing"],
-                                    capture_output=True, env=self.env, timeout=10)
-            self.assertEqual(result.returncode, 64, result.stderr)
-            self.assertIn(message, result.stderr)
-            self.assertEqual(self.record.read_bytes(), saved)
-            self.assertFalse(self.server.exists())
-
         wal.unlink()
-        try_install(b"database files changed after interrupted purge")
+        self.check_reinstall()
         wal.write_bytes(original[:-1])
-        try_install(b"database files changed after interrupted purge")
+        self.check_reinstall()
         wal.write_bytes(original)
-        try_install(b"complete server bundle")
+        self.check_reinstall(restored=True)
+        self.assertEqual(self.record.read_bytes(), saved)
         db = sqlite3.connect(main)
         try:
             self.assertEqual(db.execute("SELECT value FROM probe").fetchall(), [(42,)])
         finally:
             db.close()
+
+    def interrupt_server_removal(self):
+        root = self.home / "state/server"
+        root.chmod(0o500)
+        try:
+            result = subprocess.run(["bash", ENGINE, "uninstall", "--delete-data", "--confirm-delete-data"],
+                                    capture_output=True, env=self.env, timeout=10)
+        finally:
+            root.chmod(0o700)
+        self.assertEqual(result.returncode, 66, result.stderr)
+        self.assertFalse(self.server.exists())
+        self.assertFalse(json.loads(self.record.read_bytes())["installed"])
+        snapshot = self.home / "state/.purge-sqlite"
+        self.assertEqual(snapshot.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(snapshot.stat().st_nlink, 1)
+        return snapshot
+
+    def check_reinstall(self, restored=False):
+        # The test bundle cannot run. A version collision stops staging after
+        # the identity checks. Published-package tests also exercise startup.
+        bundle = self.home / "fixture-bundle"
+        for name in ("payload/linux/server/RelaxKonOS.Server", "payload/linux/guardian/RelaxKonOS.Guardian.Agent",
+                     "deployment/user/relaxkon"):
+            path = bundle / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+            path.chmod(0o700)
+        (bundle / "manifest.json").write_text(json.dumps(dict(schemaVersion=1, version="1", packageKind="server", files=[])))
+        self.server.parent.parent.mkdir(parents=True, exist_ok=True)
+        result = subprocess.run(["bash", ENGINE, "install", "--bundle", bundle, "--skip-file-checks"],
+                                capture_output=True, env=self.env, timeout=10)
+        self.assertEqual(result.returncode, 64, result.stderr)
+        self.assertIn(b"version already installed" if restored else b"database files changed", result.stderr)
+        self.assertFalse(self.server.exists())
+
+    def test_recover_stopped_database_and_uncheckpointed_wal(self):
+        root = self.home / "state/server"
+        root.mkdir(mode=0o700)
+        main, wal = root/"relaxkonos.db", root/"relaxkonos.db-wal"
+        source = self.home / "source"
+        db = sqlite3.connect(source)
+        try:
+            self.assertEqual(db.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
+            db.execute("CREATE TABLE t(v)")
+            db.execute("INSERT INTO t VALUES (42)")
+            db.commit()
+            main.write_bytes(source.read_bytes())
+            wal.write_bytes((self.home/"source-wal").read_bytes())
+        finally:
+            db.close()
+        before = main.read_bytes(), wal.read_bytes()
+        snapshot = self.interrupt_server_removal()
+        main.unlink()
+        wal.write_bytes(before[1][:-1])
+        self.check_reinstall()
+        self.assertFalse(main.exists())
+        self.assertEqual(wal.read_bytes(), before[1][:-1])
+        wal.unlink()
+        root.rmdir()
+        invalid = subprocess.run(["bash", ENGINE, "install", "--bundle", self.home / "missing"],
+                                 capture_output=True, env=self.env, timeout=10)
+        self.assertEqual(invalid.returncode, 64)
+        self.assertIn(b"complete server bundle", invalid.stderr)
+        self.assertFalse(root.exists())
+        self.assertTrue(snapshot.exists())
+        self.check_reinstall(restored=True)
+        self.assertFalse(snapshot.exists())
+        self.assertEqual((main.read_bytes(), wal.read_bytes()), before)
+        self.assertEqual(root.stat().st_mode & 0o777, 0o700)
+        for path in (main, wal):
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(path.stat().st_nlink, 1)
+        db = sqlite3.connect(main)
+        try:
+            self.assertEqual(db.execute("SELECT v FROM t").fetchall(), [(42,)])
+        finally:
+            db.close()
+
+    def test_recovery_rejects_malformed_stream_and_aliases(self):
+        root = self.home / "state/server"
+        root.mkdir(mode=0o700)
+        main, journal = root/"relaxkonos.db", root/"relaxkonos.db-journal"
+        main.write_bytes(b"main")
+        journal.write_bytes(b"rollback journal")
+        snapshot = self.interrupt_server_removal()
+        original = snapshot.read_bytes()
+        journal.unlink()
+        for bad in (original[:-1], original + b"x", original.replace(b"main", b"MAIN"),
+                    original.replace(b"rki-a", b"rki-b"), original.replace(b"journal", b"JOURNAL")):
+            self.assertNotEqual(bad, original)
+            snapshot.write_bytes(bad)
+            self.check_reinstall()
+            self.assertFalse(journal.exists())
+        snapshot.write_bytes(original)
+        snapshot.chmod(0o640)
+        self.check_reinstall()
+        snapshot.chmod(0o600)
+        copy = self.home / "other"
+        os.link(snapshot, copy)
+        self.check_reinstall()
+        snapshot.unlink()
+        snapshot.symlink_to(copy)
+        self.check_reinstall()
+        snapshot.unlink()
+        copy.rename(snapshot)
+        journal.symlink_to(self.home / "outside")
+        self.check_reinstall()
+        self.assertFalse((self.home / "outside").exists())
+        journal.unlink()
+        moved = self.home / "redirect"
+        root.rename(moved)
+        root.symlink_to(moved)
+        self.check_reinstall()
+        self.assertFalse(journal.exists())
+        root.unlink()
+        moved.rename(root)
+        inode = main.stat().st_ino
+        self.check_reinstall(restored=True)
+        self.assertEqual(main.stat().st_ino, inode)
+        self.assertEqual(journal.read_bytes(), b"rollback journal")
+        self.assertFalse(snapshot.exists())
+
+    def test_preexisting_recovery_blocks_removal_before_stop(self):
+        snapshot = self.home / "state/.purge-sqlite"
+        snapshot.write_bytes(b"unrelated")
+        self.purge(66)
+        self.assertEqual(snapshot.read_bytes(), b"unrelated")
+        self.assertFalse((self.home / "called").exists())
 
     def test_clean_private_installation(self):
         self.purge(0)

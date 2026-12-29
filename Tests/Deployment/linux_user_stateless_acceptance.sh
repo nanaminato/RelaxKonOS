@@ -308,13 +308,21 @@ PY
         [[ $(identity_digest) == "$keys" && $(sha256sum "$db") == "$db_hash" ]]
         echo "PASS LinuxUser missing and substituted JWT, instance and audit files refused, both records and database unchanged"
         mismatch='database files changed after interrupted purge'
-        mv "$db" "$db.original"
+        recovery="$state/.purge-sqlite"
+        [[ -f $recovery && ! -L $recovery && -O $recovery && $(stat -c '%a:%h' "$recovery") == 600:1 ]]
+        mv "$db" "$work/db.original"
+        mv "$recovery" "$work/held"
         verify_refusal "$mismatch"
         [[ ! -e $db ]]
-        head -c 4096 "$db.original" > "$db"
+        (umask 077; head -c -1 "$work/held" > "$recovery")
+        verify_refusal "$mismatch"
+        [[ ! -e $db ]]
+        mv -f "$work/held" "$recovery"
+        recovery_hash=$(sha256sum "$recovery")
+        head -c 4096 "$work/db.original" > "$db"
         verify_refusal "$mismatch"
         [[ $(stat -c %s "$db") == 4096 ]]
-        mv -f "$db.original" "$db"
+        mv -f "$work/db.original" "$db"
         for suffix in -wal -journal; do
             if [[ -e $db$suffix ]]; then mv "$db$suffix" "$db$suffix.original"; fi
             printf unexpected > "$db$suffix"
@@ -323,15 +331,19 @@ PY
             rm -- "$db$suffix"
             if [[ -e $db$suffix.original ]]; then mv "$db$suffix.original" "$db$suffix"; fi
         done
-        [[ $(sha256sum "$db") == "$db_hash" ]]
-        echo "PASS LinuxUser missing or truncated database and changed WAL or rollback journal refused before reinstall"
+        [[ $(sha256sum "$db") == "$db_hash" && $(sha256sum "$recovery") == "$recovery_hash" ]]
+        echo "PASS LinuxUser missing database with absent or truncated recovery refused, existing changes to database and journals never overwritten"
+        rm -- "$db"
+        [[ ! -e $db && -f $recovery ]]
     else
+        [[ ! -e $state/.purge-sqlite ]]
         echo "PASS LinuxUser real cache unlink denied after data approval, program gone, recovery unconfirmed, database hash, identity and keys intact $plan"
     fi
     install_candidate
     if [[ $4 == --partial-database ]]; then
         database_probe check
-        echo "PASS LinuxUser database quick_check and marker verified after reinstall"
+        [[ ! -e $recovery && $(stat -c '%a:%h' "$db") == 600:1 ]]
+        echo "PASS LinuxUser missing main database recovered, private snapshot removed, quick_check and marker verified after reinstall"
         "$engine" uninstall --retain-data > retained
         install_candidate
         [[ $(installation_id) == "$before" && $(identity_digest) == "$keys" ]]
