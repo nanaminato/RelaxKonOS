@@ -46,11 +46,11 @@ ACME 表单填写域名/SAN、联系人、ECDSA P-256 或 RSA 2048、挑战方�
 
 ## 生命周期与权限
 
-Android 写入要求当前会话 `privilegedOperations`；Server HTTP 入口验证当前用户对具体操作和目标的管理员会话授权，服务账号写入自身证书存储，不要求 Server 进程以管理员身份运行。申请使用 `certificateIssue` / `certificates/issue`，续期、吊销、删除分别使用 `certificateRenew`、`certificateRevoke`、`certificateDelete` / `certificates/{规范化 UUID}/renew|revoke|delete`。
+Android 写入要求当前会话 `privilegedOperations`；Server HTTP 入口验证当前用户对具体操作和目标的管理员会话授权，服务账号写入自身证书存储，不要求 Server 进程以管理员身份运行。申请使用 `certificateIssue` / `certificates/issue`，续期、吊销分别使用 `certificateRenew`、`certificateRevoke`，目标为 `certificates/{规范化 UUID}/renew|revoke`。删除使用 `certificateDelete`，精确目标为 `certificates/{规范化 UUID}/delete/{原评审修订}`。
 
 权限不足进入统一管理员认证流程，成功后复用原请求键重试；不同动作或不同证书的授权不能互用。Direct HTTP-01 的 TCP 80 实际监听权限仍需宿主配置满足。
 
-ACME 证书可续期和撤销，已撤销证书不提供续期；自签名和导入证书（`kind=imported`）不提供 ACME 续期或撤销。详情和绑定页提示导入证书的信任、吊销核对和手动更换要求。所有类型可确认删除，具体材料和状态由 Server 校验。续期确认说明关联部署可能变化；撤销联系签发方并解除 Kestrel 选择；删除移除元数据/受保护材料与 Kestrel 选择，不等于撤销证书或删除网站。共享权限与执行细节见 [证书管理](../../../../docs/applications/RelaxKonOS.CertificateManager.md)。
+ACME 证书可续期和撤销，已撤销证书不提供续期；自签名和导入证书（`kind=imported`）不提供 ACME 续期或撤销。详情和绑定页提示导入证书的信任、吊销核对和手动更换要求。所有类型须先读取详情的 `deletionReview`。无可用评审或指纹时只提示核对材料和站点绑定。删除弹窗列出主域名、指纹、版本数及已知的 Kestrel 绑定影响，提交 `confirmed=true` 与原评审的 `expectedRevision`。Server 报告材料或修订变化时须刷新详情并重新确认。续期确认说明关联部署可能变化；撤销联系签发方并解除 Kestrel 选择；删除移除元数据/受保护材料与 Kestrel 选择，不等于撤销证书或删除网站。共享权限与执行细节见 [证书管理](../../../../docs/applications/RelaxKonOS.CertificateManager.md)。
 
 ## 任务、未知结果与恢复
 
@@ -60,7 +60,7 @@ ACME 证书可续期和撤销，已撤销证书不提供续期；自签名和导
 
 证书详情提供默认折叠的“续期记录（最近 5 次）”，显示服务器持久任务账本中的自动/手动来源、排队/执行中/成功/失败/取消状态、开始和完成时间、失败原因及原操作 ID。刷新证书读取最新结果。失败时间不冒充 `lastRenewalAt`（上次成功生成续期材料时间）。同时显示自动续期是否启用、连续失败次数、允许重试时间及重试耗尽提示；允许重试不等于定时执行，仍需等待下一次每日扫描。自签证书显示不参与自动续期的说明。
 
-创建、续期、撤销、删除和 Kestrel 部署使用持久原请求键。`certificate-requests.bin` 仅保存宿主/账号、目标、动作、规范化请求 SHA-256、原键、尝试标记和已知操作 ID；不保存域名、联系人、完整表单、PEM、私钥或 DNS 凭据。持久写入失败停止提交。收到操作 ID 后先写恢复记录，再写运维索引。
+创建、续期、撤销、删除和 Kestrel 部署使用持久原请求键。`certificate-requests.bin` 仅保存宿主/账号、目标、动作、请求摘要（删除为原评审的 64 位大写十六进制修订，其他操作为规范化请求 SHA-256）、原键、尝试标记和已知操作 ID；不保存域名、联系人、完整表单、PEM、私钥或 DNS 凭据。持久写入失败停止提交。收到操作 ID 后先写恢复记录，再写运维索引。
 
 网络失败不自动重放；原请求重试确认绑定原登录与待核实记录，重新登录或记录已核实完成后拒绝旧确认；显式原请求重试先读取宿主实际状态，再复用原键，不允许不同表单替换未知意图。进程重启后可准确重填原规范化表单以复用原键，或显式查询原任务 ID；无法恢复完整表单。域名相同或证书缺失均不能证明原请求成功。
 

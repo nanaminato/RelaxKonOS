@@ -28,7 +28,9 @@ internal interface ICertificateStore
         string? expectedChainSha256 = null);
     /// <summary>Returns stable local paths only after checking the current index, chain and matching private key.</summary>
     Task<(string FullChainPath, string PrivateKeyPath)?> GetNginxPathsAsync(Guid certificateId, CancellationToken cancellationToken);
-    Task DeleteAsync(StoredCertificate expected, CancellationToken cancellationToken);
+    Task<CertificateDeletionReviewDto?> ReviewDeletionAsync(StoredCertificate expected,
+        KestrelCertificateSelectorSnapshot selector, CancellationToken ct);
+    Task DeleteAsync(StoredCertificate expected, string revision, Func<KestrelCertificateSelectorSnapshot> selector, CancellationToken ct);
 }
 
 /// <summary>Canonical PEM store. Metadata is separate from private material and the HTTP API only sees DTO projections.</summary>

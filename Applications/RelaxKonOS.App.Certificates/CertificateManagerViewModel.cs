@@ -489,8 +489,30 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
         (id, ct) => _client.RevokeAsync(id, new RevokeCertificateRequest(true), ct));
 
     [RelayCommand(CanExecute = nameof(CanActOnSelected))]
-    private Task DeleteAsync() => RunOperationForSelectedAsync("delete",
-        (id, ct) => _client.DeleteAsync(id, new DeleteCertificateRequest(true), ct));
+    private async Task DeleteAsync()
+    {
+        if (!CanActOnSelected || SelectedCertificate is not { } selected || ConfirmCertificateActionAsync is not { } confirm) return;
+        CertificateDto? detail;
+        IsLoading = true;
+        try { detail = await _client.GetAsync(selected.Id); }
+        catch (Exception) { StatusText = Status("certificates.error.request_failed"); return; }
+        finally { IsLoading = false; }
+        if (!ReferenceEquals(selected, SelectedCertificate) || !CanActOnSelected) return;
+        if (detail?.DeletionReview is not { Revision.Length: 64, VersionCount: > 0 and <= 128 } review ||
+            detail.Id != selected.Id || detail.UpdatedAt != selected.UpdatedAt || detail.PrimaryDomain != selected.PrimaryDomain ||
+            string.IsNullOrWhiteSpace(detail.FingerprintSha256) || detail.FingerprintSha256 != selected.FingerprintSha256)
+        {
+            StatusText = Status("certificates.problem.removal_changed");
+            return;
+        }
+        var action = Text("certificates.operation.delete");
+        var impact = Text(review.IsDefault ? "certificates.delete.default" :
+            review.Registered ? "certificates.delete.registered" : "certificates.delete.unbound");
+        if (!await confirm(Format("certificates.confirm.delete", detail.PrimaryDomain),
+                Format("certificates.confirm.delete_message", detail.FingerprintSha256, review.VersionCount, impact), action) ||
+            !ReferenceEquals(selected, SelectedCertificate) || !CanActOnSelected) return;
+        await RunOperationAsync(action, ct => _client.DeleteAsync(selected.Id, new(true, review.Revision), ct), null, default);
+    }
 
     [RelayCommand(CanExecute = nameof(CanCancelOperation))]
     private async Task CancelOperationAsync() => await CancelActiveOperationAsync();
@@ -524,7 +546,7 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
         bool Allowed() => kindKey is "renew" or "revoke" ? CanRenewOrRevokeSelected : CanActOnSelected;
         if (!Allowed() || SelectedCertificate is not { } target) return;
         var action = Text($"certificates.operation.{kindKey}");
-        if (kindKey is "delete" or "revoke")
+        if (kindKey == "revoke")
         {
             if (ConfirmCertificateActionAsync is not { } confirm) return;
             var identity = target.FingerprintSha256 ?? target.Thumbprint ?? target.Id.ToString();

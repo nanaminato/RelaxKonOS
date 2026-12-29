@@ -121,11 +121,53 @@ internal sealed class CertificateMetadataRepository
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    public async Task DeleteAsync(StoredCertificate expected, Action removeMaterial, CancellationToken cancellationToken)
+    internal sealed record RemovalState(long Revision, IReadOnlyList<string> KestrelDeployments);
+
+    private static RemovalState ReadRemovalState(SqliteCommand command, StoredCertificate expected)
+    {
+        command.CommandText = $"""
+            SELECT {Columns},revision FROM certificate_records WHERE certificate_id=$id AND revision>0
+              AND NOT EXISTS (SELECT 1 FROM nginx_certificate_bindings WHERE certificate_id=$id);
+            """;
+        command.Parameters.AddWithValue("$id", expected.Id.ToString("D"));
+        long revision;
+        using (var reader = command.ExecuteReader())
+        {
+            if (!reader.Read() || System.Text.Json.JsonSerializer.Serialize(Read(reader)) !=
+                System.Text.Json.JsonSerializer.Serialize(expected)) throw new InvalidDataException();
+            revision = reader.GetInt64(reader.GetOrdinal("revision"));
+        }
+
+        command.CommandText = """
+            SELECT json_array(deployment_id, target_type, current_version, last_successful_version,
+                kestrel_chain_sha256, revision, updated_at)
+            FROM certificate_deployment_records WHERE certificate_id=$id
+              AND target_type IN ('kestrel','kestrel-default') AND target_name='relaxkonos'
+            ORDER BY deployment_id
+            """;
+        var deployments = new List<string>();
+        using var rows = command.ExecuteReader();
+        while (rows.Read()) deployments.Add(rows.GetString(0));
+        return new(revision, deployments);
+    }
+
+    internal async Task<RemovalState> ReviewDeletionAsync(StoredCertificate expected, CancellationToken ct)
+    {
+        if (!_enabled) return new(0, []);
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync(ct);
+        using var transaction = connection.BeginTransaction(deferred: true);
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        return ReadRemovalState(command, expected);
+    }
+
+    public async Task DeleteAsync(StoredCertificate expected, Action<RemovalState> verify, Action removeMaterial, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!_enabled)
         {
+            verify(new(0, []));
             removeMaterial();
             return;
         }
@@ -135,17 +177,7 @@ internal sealed class CertificateMetadataRepository
         using var transaction = connection.BeginTransaction();
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = $"""
-            SELECT {Columns} FROM certificate_records WHERE certificate_id=$id AND revision>0
-              AND NOT EXISTS (SELECT 1 FROM nginx_certificate_bindings WHERE certificate_id=$id);
-            """;
-        command.Parameters.AddWithValue("$id", expected.Id.ToString("D"));
-        using (var reader = command.ExecuteReader())
-        {
-            if (!reader.Read() || System.Text.Json.JsonSerializer.Serialize(Read(reader)) !=
-                System.Text.Json.JsonSerializer.Serialize(expected)) throw new InvalidDataException();
-        }
-
+        verify(ReadRemovalState(command, expected));
         command.CommandText = "DELETE FROM certificate_records WHERE certificate_id=$id;";
         if (command.ExecuteNonQuery() != 1) throw new InvalidDataException();
         CertificateDeploymentRepository.PrepareKestrelRemoval(command, expected.Id);

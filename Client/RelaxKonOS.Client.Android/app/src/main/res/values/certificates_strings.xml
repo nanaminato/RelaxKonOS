@@ -25,6 +25,10 @@
     <string name="certificates_confirm">Confirm</string>
     <string name="certificates_created">Created: %1$s</string>
     <string name="certificates_delete_confirm">Delete host certificate metadata and protected material? Kestrel selection is removed. This does not revoke the certificate at its issuer or delete sites.</string>
+    <string name="certificates_delete_versions">All %1$d versions and their private keys will be deleted.</string>
+    <string name="certificates_delete_default">This removes the default Kestrel HTTPS binding.</string>
+    <string name="certificates_delete_registered">This removes a Kestrel binding.</string>
+    <string name="certificates_removal_changed">Refresh and check the certificate files and site bindings before deleting.</string>
     <string name="certificates_deploy">Replace server HTTPS certificate</string>
     <string name="certificates_deploy_confirm">Replace the server HTTPS certificate? The selected certificate becomes the default, and SNI names follow its SANs. Confirm coverage of your management address and verify the new fingerprint. Self-signed certificates require renewed client trust confirmation. New connections use the new material; existing connections may retain old material. If the management connection breaks, recover the original operation and check its status.</string>
     <string name="certificates_deployment_absent">Certificate is absent from the live selector.</string>

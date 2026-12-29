@@ -58,14 +58,14 @@ internal static class CertificateEditorChecks
             Check(!invalid.GetAwaiter().GetResult() && stub.Calls == 0, "Invalid certificate input sends no request.");
             Dispatcher.UIThread.RunJobs();
             var feedback = editor!.FindControl<TextBlock>("EditorValidationFeedback")!;
-            Check(feedback.IsVisible && feedback.Text == LocalizedText.Get("certificates.validation.key_algorithm_required"),
+            Check(feedback.IsVisible && feedback.Text == CertificateLocalization.Resolve(language, "certificates.validation.key_algorithm_required"),
                 "Certificate validation failure is visible inside its editor.");
             vm.SelectedKeyAlgorithm = vm.KeyAlgorithms[0];
             var submitted = selfSigned ? vm.TryCreateSelfSignedCertificateAsync() : vm.TryRequestCertificateAsync();
             Check(vm.IsOperationRunning && !vm.CanEditCertificateDraft, "Certificate submission locks fields.");
             Dispatcher.UIThread.RunJobs();
             Check(editor.FindControl<Button>("StopOperationButton") is { IsVisible: true, Content: string stop }
-                && stop == LocalizedText.Get("common.stop"),
+                && stop == CertificateLocalization.Resolve(language, "certificates.stop"),
                 "The certificate editor localizes the stop action while an operation is running.");
             var repeated = selfSigned ? vm.TryCreateSelfSignedCertificateAsync() : vm.TryRequestCertificateAsync();
             Check(!repeated.GetAwaiter().GetResult() && stub.Calls == 1, "Direct repeated certificate submission is blocked.");
@@ -255,7 +255,7 @@ internal static class CertificateEditorChecks
             vm.CancelActiveOperationAsync().GetAwaiter().GetResult();
             Check(stub.CancelCalls == 1 && stub.CancelledId == stub.Operation.OperationId && vm.IsOperationRunning && !submitted.IsCompleted && !vm.CanEditCertificateDraft,
                 "Accepted cancel-requested keeps the original task observed and the editor locked instead of declaring local cancellation.");
-            Check(vm.OperationText.Resolve().Contains(LocalizedText.Get("certificates.operation.stage.cancel_requested")),
+            Check(vm.OperationText.Resolve().Contains(CertificateLocalization.Resolve(language, "certificates.operation.stage.cancel_requested")),
                 "The active cancellation receipt displays that real work is still finishing.");
             PumpCancellationUntil(() => stub.ReadCalls > 0);
             Check(!stub.ObservationToken.IsCancellationRequested && vm.IsOperationRunning && !vm.CancelOperationCommand.CanExecute(null),
@@ -265,7 +265,7 @@ internal static class CertificateEditorChecks
             Check(submitted.GetAwaiter().GetResult() == (terminal == CertificateOperationState.Succeeded) && !vm.IsOperationRunning,
                 "Only the server's terminal receipt unlocks the editor and determines whether cancellation actually won.");
             if (terminal == CertificateOperationState.Cancelled)
-                Check(vm.OperationText.Resolve() == LocalizedText.Get("certificates.operation.cancelled"), "Confirmed server cancellation uses the terminal cancelled message.");
+                Check(vm.OperationText.Resolve() == CertificateLocalization.Resolve(language, "certificates.operation.cancelled"), "Confirmed server cancellation uses the terminal cancelled message.");
         }
         var disconnectedClient = DispatchProxy.Create<IServerCertificates, CertificateCancellationClient>();
         var disconnected = (CertificateCancellationClient)(object)disconnectedClient;
@@ -277,7 +277,7 @@ internal static class CertificateEditorChecks
         PumpCancellationUntil(() => observation.IsCompleted);
         Check(!observation.GetAwaiter().GetResult() && disconnected.CancelCalls == 0
             && disconnectedVm.OperationText.Resolve().Contains(disconnected.Operation.OperationId.ToString("D"))
-            && disconnectedVm.OperationText.Resolve() != LocalizedText.Get("certificates.operation.cancelled"),
+            && disconnectedVm.OperationText.Resolve() != CertificateLocalization.Resolve(language, "certificates.operation.cancelled"),
             "A cancelled observation retains the original operation identity and never claims that the server cancelled it.");
     }
     private static void CheckRuns(ISystemLanguage language)
@@ -587,6 +587,8 @@ internal static class CertificateEditorChecks
             null, null, null, null, CertificateStatus.Active, CertificateChallengeType.Dns01,
             CertificateKeyAlgorithm.EcdsaP256, null, null, null, null, DateTimeOffset.UtcNow,
             DateTimeOffset.UtcNow, FingerprintSha256: "AB:CD:EF");
+        var revision = new string('A', 64);
+        stub.Detail = target with { DeletionReview = new(revision, 3, true, true) };
         vm.SelectedCertificate = target with { Kind = CertificateKind.Imported };
         Check(!vm.RenewCommand.CanExecute(null) && !vm.RevokeCommand.CanExecute(null) &&
               vm.DeleteCommand.CanExecute(null), "Imported leaf must remain removable without any ACME authority.");
@@ -628,7 +630,16 @@ internal static class CertificateEditorChecks
         stub.Pending.SetResult(new(Guid.NewGuid(), target.Id, "delete", CertificateOperationState.Failed,
             "failed", null, null, null));
         vm.DeleteCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-        Check(stub.Calls == 1 && Equals(stub.Request, target.Id), "Confirmation submits exactly the selected certificate.");
+        Check(stub.Calls == 1 && Equals(stub.Request, target.Id) && stub.Deletion == new DeleteCertificateRequest(true, revision),
+            "Confirmation submits exactly the reviewed certificate.");
+        foreach (var invalid in new[] { target, stub.Detail with { FingerprintSha256 = "CHANGED" } })
+        {
+            vm.SelectedCertificate = target;
+            stub.Detail = invalid;
+            vm.ConfirmCertificateActionAsync = (_, _, _) => throw new InvalidOperationException("Confirmed unreviewed material.");
+            vm.DeleteCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(stub.Calls == 1, "Missing or changed material was submitted.");
+        }
     }
 
     private static void PumpCancellationUntil(Func<bool> condition)
@@ -656,12 +667,16 @@ public class CertificateEditorClient : DispatchProxy
     public TaskCompletionSource<CertificateOperationDto> Pending = new();
     public Task<IReadOnlyList<CertificateRenewalRunDto>> Runs = Task.FromResult<IReadOnlyList<CertificateRenewalRunDto>>([]);
     public IReadOnlyList<CertificateDto> Rows = [];
+    public CertificateDto? Detail;
+    public DeleteCertificateRequest? Deletion;
     public Exception? ListFailure;
     public object? Request;
     public int Calls;
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
         if (method!.Name == "PreflightAsync") return Preflight.Task;
+        if (method.Name == "GetAsync") return Task.FromResult(Detail);
+        if (method.Name == "DeleteAsync") Deletion = (DeleteCertificateRequest)args![1]!;
         if (method.Name == "ListRenewalRunsAsync") return Runs;
         if (method.Name == "ListAsync")
             return ListFailure is null ? Task.FromResult(Rows) : Task.FromException<IReadOnlyList<CertificateDto>>(ListFailure);

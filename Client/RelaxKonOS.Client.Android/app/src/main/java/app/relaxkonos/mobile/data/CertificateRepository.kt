@@ -23,11 +23,26 @@ class CertificateRepository(private val gateway: RelaxKonGateway, private val se
     suspend fun preflight(owner: SessionState.Active, domains: List<String>, challenge: CertificateChallenge) =
         read(owner) { url, token -> gateway.certificatePreflight(url, token, domains, challenge) }
 
-    suspend fun submit(owner: SessionState.Active, provider: ElevationAnswerProvider, action: CertificateAction, target: String?, body: JsonBody): ApiResult<CertificateOperation> = mutations.withLock {
+    suspend fun submit(owner: SessionState.Active, provider: ElevationAnswerProvider, action: CertificateAction,
+        target: String?, body: JsonBody): ApiResult<CertificateOperation> {
+        require(action != CertificateAction.Delete)
+        val digest = MessageDigest.getInstance("SHA-256").digest(body.toByteArray()).joinToString("") { "%02x".format(it) }
+        return send(owner, provider, action, target, body, digest)
+    }
+
+    // Deletion has one variable field. Its digest must survive a lost response even after the record is gone.
+    suspend fun delete(owner: SessionState.Active, provider: ElevationAnswerProvider, target: String,
+        revision: String): ApiResult<CertificateOperation> {
+        require(revision.matches(Regex("[0-9A-F]{64}")))
+        return send(owner, provider, CertificateAction.Delete, target,
+            JsonBody().bool("confirmed", true).string("expectedRevision", revision), revision)
+    }
+
+    private suspend fun send(owner: SessionState.Active, provider: ElevationAnswerProvider, action: CertificateAction,
+        target: String?, body: JsonBody, digest: String): ApiResult<CertificateOperation> = mutations.withLock {
         verify(owner); require(owner.privilegedOperations && ServerCapabilities.CERTIFICATES in owner.capabilities)
         val id = target?.let(InstallationRoutes::canonicalId)
         require((id == null) == (action in setOf(CertificateAction.Issue, CertificateAction.SelfSigned)))
-        val digest = MessageDigest.getInstance("SHA-256").digest(body.toByteArray()).joinToString("") { "%02x".format(it) }
         val pending = try { journal.begin(owner, id, action, digest) }
         catch (_: CertificateOriginalRequestPending) { return@withLock ApiResult.Problem(409, "certificate.original_request_pending", null) }
         if (pending.operationId != null) return@withLock operation(owner, pending.operationId)
@@ -55,6 +70,7 @@ class CertificateRepository(private val gateway: RelaxKonGateway, private val se
         val target = when (action) {
             CertificateAction.Issue -> "certificates/issue"
             CertificateAction.SelfSigned -> "certificates/self-signed"
+            CertificateAction.Delete -> "certificates/${requireNotNull(id)}/delete/$digest"
             else -> "certificates/${InstallationRoutes.canonicalId(requireNotNull(id))}/${if (action == CertificateAction.DeployKestrel) "server-https" else action.kind}"
         }
         val result = elevations.withElevation(capability, target, provider, mutation).also { verify(owner) }

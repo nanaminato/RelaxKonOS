@@ -449,11 +449,11 @@ if (args.Contains("--certificates-only"))
         foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
         {
             settings.Language = culture;
-            var text = localization.Get("certificates.subtitle", "");
+            var text = RelaxKonOS.App.Certificates.CertificateLocalization.Resolve(localization, "certificates.subtitle", "");
             if (string.IsNullOrWhiteSpace(text) || !labels.Add(text))
                 throw new InvalidOperationException($"Missing distinct certificate text for {culture}.");
             var status = certificates.StatusText.Resolve();
-            if (status != localization.Get("certificates.status.loading", "") || !statuses.Add(status))
+            if (status != RelaxKonOS.App.Certificates.CertificateLocalization.Resolve(localization, "certificates.status.loading", "") || !statuses.Add(status))
                 throw new InvalidOperationException($"Certificate status did not follow the switch to {culture}.");
             CertificateEditorChecks.ConfirmSelection(localization);
         }

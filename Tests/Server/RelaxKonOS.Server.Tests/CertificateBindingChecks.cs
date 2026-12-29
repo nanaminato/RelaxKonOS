@@ -216,7 +216,7 @@ internal static class CertificateBindingChecks
             "Renewal history exceeded its bound or included another certificate's executions.");
         await CertificateRemovalChecks.VerifyPersistentAsync(Path.Combine(root, "removal"));
         await CertificateRemovalChecks.VerifyRefusalAsync(manager, ledger, registry, metadata, options.StorageRoot);
-        var deleted = await manager.DeleteAsync(id, "delete", new DeleteCertificateRequest(true), "alice", CancellationToken.None);
+        var deleted = await manager.DeleteAsync(id, "delete", new DeleteCertificateRequest(true, (await manager.GetAsync(id, default))!.DeletionReview!.Revision), "alice", CancellationToken.None);
         await TestOperations.WaitForCertificateOperationAsync(ledger, deleted.OperationId);
         facts = await manager.GetKestrelDeploymentAsync(id, CancellationToken.None);
         TestAssert.Assert(!facts.CertificateExists && !facts.Registered && facts.FingerprintSha256 is null, "Deletion retained a live selector certificate.");
@@ -444,17 +444,22 @@ internal static class CertificateBindingChecks
         TestAssert.Assert(ledgerBefore.SequenceEqual(ledgerAfter), "Order observation must leave the ledger untouched.");
         Console.WriteLine($"PASS CERTIFICATE ORDER OBSERVATION DRAIN: original {original.OperationId}, one lease through task, response and cleanup");
 
+        var reviewed = (await client.GetAsync(selfSignedId))!.DeletionReview!;
+        TestAssert.Assert(reviewed.VersionCount == 1 && reviewed.Revision.Length == 64 && list.All(c => c.DeletionReview == null),
+            "The desktop did not obtain the single-certificate review from detail.");
+        var deleteBody = JsonSerializer.Serialize(new DeleteCertificateRequest(true, reviewed.Revision));
         foreach (var (capability, action, method, body, problem) in new[] {
             (HostElevationCapability.CertificateIssue, "issue", HttpMethod.Post, "{\"domains\":[\"example.test\"],\"challengeType\":\"directHttp01\",\"contactEmail\":\"a@example.test\",\"acceptedTerms\":false}", "certificate.terms_not_accepted"),
             (HostElevationCapability.CertificateRenew, "renew", HttpMethod.Post, "{}", "certificate.self_signed_not_renewable"),
             (HostElevationCapability.CertificateRevoke, "revoke", HttpMethod.Post, "{\"confirmed\":true}", "certificate.self_signed_not_revocable"),
-            (HostElevationCapability.CertificateDelete, "delete", HttpMethod.Delete, "{\"confirmed\":true}", "") })
+            (HostElevationCapability.CertificateDelete, "delete", HttpMethod.Delete, deleteBody, "") })
         {
-            var target = action == "issue" ? "certificates/issue" : $"certificates/{selfSignedId:D}/{action}";
+            var target = action == "issue" ? "certificates/issue" : action == "delete"
+                ? new DeleteCertificateRequest(true, reviewed.Revision).ElevationTarget(selfSignedId) : $"certificates/{selfSignedId:D}/{action}";
             var route = action == "issue" ? CertificateApiRoutes.Certificates : action == "delete" ? $"{CertificateApiRoutes.Certificates}/{selfSignedId:D}" : $"{CertificateApiRoutes.Certificates}/{selfSignedId:D}/{action}";
-            async Task<HttpResponseMessage> Mutate()
+            async Task<HttpResponseMessage> Mutate(string? payload = null)
             {
-                using var request = new HttpRequestMessage(method, route) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
+                using var request = new HttpRequestMessage(method, route) { Content = new StringContent(payload ?? body, System.Text.Encoding.UTF8, "application/json") };
                 request.Headers.Add("Idempotency-Key", "lifecycle-" + action);
                 return await http.SendAsync(request);
             }
@@ -462,12 +467,26 @@ internal static class CertificateBindingChecks
             elevations.Grant(principal, capability, target + "-wrong", false, "test");
             using (var denied = await Mutate()) TestAssert.Assert(denied.StatusCode == HttpStatusCode.Forbidden, $"{action} accepted another resource's grant.");
             elevations.Grant(principal, capability, target, false, "test");
+            if (action == "delete")
+            {
+                using var missing = await Mutate("{\"confirmed\":true}");
+                TestAssert.Assert(missing.StatusCode == HttpStatusCode.BadRequest, "An unreviewed deletion was accepted.");
+            }
             using var result = await Mutate();
             var response = await result.Content.ReadAsStringAsync();
             if (action == "delete") {
                 TestAssert.Assert(result.StatusCode == HttpStatusCode.Accepted, "Authorized deletion required an administrator Server process.");
                 var deletion = JsonSerializer.Deserialize<CertificateOperationDto>(response, RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default)!;
                 TestAssert.Assert((await TestOperations.WaitForCertificateOperationAsync(ledger, deletion.OperationId)).State == CertificateOperationState.Succeeded, "Authorized deletion did not finish.");
+                using var replay = await Mutate();
+                var changed = deleteBody.Replace(reviewed.Revision, new string('0', 64));
+                using var denied = await Mutate(changed);
+                TestAssert.Assert(denied.StatusCode == HttpStatusCode.Forbidden, "Deletion authorization crossed review revisions.");
+                elevations.Grant(principal, capability, target.Replace(reviewed.Revision, new string('0', 64)), false, "test");
+                using var mismatch = await Mutate(changed);
+                TestAssert.Assert(replay.StatusCode == HttpStatusCode.Accepted &&
+                    (await replay.Content.ReadAsStringAsync()).Contains(deletion.OperationId.ToString("D")) &&
+                    mismatch.StatusCode == HttpStatusCode.Conflict, "A changed review recovered a deletion receipt.");
             } else TestAssert.Assert(result.StatusCode == HttpStatusCode.Conflict && response.Contains(problem), $"Authorized {action} did not reach domain validation: {response}");
         }
     }

@@ -59,7 +59,7 @@ public sealed class RemoteCertificateClient(HttpClient http, IAuthSession sessio
         => AuthorizedMutationAsync(HostElevationCapability.CertificateRevoke, $"certificates/{id:D}/revoke", HttpMethod.Post, CertificateApiRoutes.Revoke.Replace("{id}", id.ToString("N")), request, cancellationToken);
 
     public Task<CertificateOperationDto> DeleteAsync(Guid id, DeleteCertificateRequest request, CancellationToken cancellationToken = default)
-        => AuthorizedMutationAsync(HostElevationCapability.CertificateDelete, $"certificates/{id:D}/delete", HttpMethod.Delete, CertificateApiRoutes.ById.Replace("{id}", id.ToString("N")), request, cancellationToken);
+        => AuthorizedMutationAsync(HostElevationCapability.CertificateDelete, request.ElevationTarget(id), HttpMethod.Delete, CertificateApiRoutes.ById.Replace("{id}", id.ToString("N")), request, cancellationToken);
 
     public Task<CertificateOperationDto?> GetOperationAsync(Guid operationId, CancellationToken cancellationToken = default)
         => SendAsync<CertificateOperationDto?>(HttpMethod.Get, CertificateApiRoutes.Operations.Replace("{operationId}", operationId.ToString("N")), null, null, cancellationToken, returnNullOnNotFound: true);

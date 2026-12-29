@@ -25,6 +25,10 @@
     <string name="certificates_confirm">确认</string>
     <string name="certificates_created">创建：%1$s</string>
     <string name="certificates_delete_confirm">删除服务器证书元数据与受保护材料？Kestrel 选择将被移除；这不会向签发方撤销证书，也不会删除站点。</string>
+    <string name="certificates_delete_versions">将删除全部 %1$d 个版本及其私钥。</string>
+    <string name="certificates_delete_default">将解除 Kestrel 默认 HTTPS 绑定。</string>
+    <string name="certificates_delete_registered">将解除 Kestrel 绑定。</string>
+    <string name="certificates_removal_changed">请刷新并核对证书文件及站点引用后再删除。</string>
     <string name="certificates_deploy">更换服务器 HTTPS 证书</string>
     <string name="certificates_deploy_confirm">更换服务器 HTTPS 证书？所选证书将成为默认证书，SNI 名称来自证书 SAN。请确认 SAN 覆盖管理地址，并核对新证书的指纹。自签名证书需要客户端重新确认信任。新连接使用新材料，已有连接可能仍使用旧材料；管理连接中断时，请恢复原操作并核实状态。</string>
     <string name="certificates_deployment_absent">运行时选择器未注册此证书。</string>

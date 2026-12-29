@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using RelaxKonOS.Protocol.Certificates;
 using RelaxKonOS.Server.Files;
 using RelaxKonOS.ServerModule.Certificates.Contracts;
 
@@ -80,6 +81,21 @@ internal sealed partial class FileCertificateStore
                 throw new InvalidDataException();
         }
 
+        internal CertificateDeletionReviewDto Review(CertificateMetadataRepository.RemovalState metadata,
+            KestrelCertificateSelectorSnapshot selector)
+        {
+            // This content revision conveys no authority. Do not send individual paths, key hashes
+            // or filesystem identities to a client. The traversal order is ordinal and deterministic.
+            var evidence = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                metadata, selector,
+                directories = _directories.Select(d => new { d.Stamp, d.Entries }),
+                files = _files.Select(f => new { f.Stamp, f.Digest })
+            });
+            return new(Convert.ToHexString(SHA256.HashData(evidence)), _directories.Count - 2,
+                selector.Registered, selector.IsDefault);
+        }
+
         internal void Remove()
         {
             foreach (var directory in _directories)
@@ -98,14 +114,36 @@ internal sealed partial class FileCertificateStore
     private static bool UnverifiedMaterial(Exception ex) => ex is IOException or InvalidDataException
         or UnauthorizedAccessException or CryptographicException or ArgumentException or NotSupportedException;
 
-    public async Task DeleteAsync(StoredCertificate expected, CancellationToken cancellationToken)
+    public async Task<CertificateDeletionReviewDto?> ReviewDeletionAsync(StoredCertificate expected,
+        KestrelCertificateSelectorSnapshot selector, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            var plan = new MaterialRemoval(_root);
+            plan.AddCertificate(CertificateRoot(expected.Id), expected);
+            return plan.Review(await _metadata.ReviewDeletionAsync(expected, ct), selector);
+        }
+        catch (Exception ex) when (UnverifiedMaterial(ex) || ex is Microsoft.Data.Sqlite.SqliteException)
+        {
+            return null;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task DeleteAsync(StoredCertificate expected, string revision,
+        Func<KestrelCertificateSelectorSnapshot> selector, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
             var plan = new MaterialRemoval(_root);
             plan.AddCertificate(CertificateRoot(expected.Id), expected);
-            await _metadata.DeleteAsync(expected, plan.Remove, cancellationToken);
+            await _metadata.DeleteAsync(expected, state =>
+            {
+                if (plan.Review(state, selector()).Revision != revision)
+                    throw new CertificateOperationException("certificate.removal_changed");
+            }, plan.Remove, cancellationToken);
         }
         catch (Exception ex) when (UnverifiedMaterial(ex))
         {

@@ -73,6 +73,17 @@ public static class HostElevationWireChecks
         var system = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "wire-user"),
             new Claim("jti", "system-token"), new Claim("amr", "system")], "test"));
         Assert(!store.IsGranted(system, enable.Capability, enable.Target), "Admin bypassed review target");
+        var leaf = Guid.NewGuid();
+        var deletion = new RelaxKonOS.Protocol.Certificates.DeleteCertificateRequest(true, new string('A', 64));
+        var removeLeaf = new HostElevationRequest(HostElevationCapability.CertificateDelete, deletion.ElevationTarget(leaf));
+        Assert(!store.IsGranted(system, removeLeaf.Capability, removeLeaf.Target), "Admin bypassed certificate review");
+        await Grant(removeLeaf with { Target = $"certificates/{leaf:D}/delete" }, HttpStatusCode.BadRequest);
+        await Grant(removeLeaf with { Target = removeLeaf.Target.ToLowerInvariant() }, HttpStatusCode.BadRequest);
+        await Grant(removeLeaf, HttpStatusCode.OK);
+        Assert(store.IsGranted(system, removeLeaf.Capability, removeLeaf.Target)
+            && !store.IsGranted(system, removeLeaf.Capability, deletion.ElevationTarget(Guid.NewGuid()))
+            && !store.IsGranted(system, removeLeaf.Capability, removeLeaf.Target.Replace(new string('A', 64), new string('B', 64))),
+            "Certificate grant crossed a review or leaf boundary");
         var compose = new HostElevationRequest(HostElevationCapability.DockerComposeDeploy, "docker:compose:" + new string('D', 64));
         Assert(!store.IsGranted(system, compose.Capability, compose.Target), "Admin bypassed Compose review target");
         await Grant(compose with { Target = rule.Target }, HttpStatusCode.BadRequest);
@@ -104,6 +115,7 @@ public static class HostElevationWireChecks
         privileges.Level = HostAccountPrivilege.StandardUser;
         Assert(!store.IsGranted(system, enable.Capability, enable.Target), "Revoked firewall administrator retained grant");
         Assert(!store.IsGranted(system, compose.Capability, compose.Target), "Revoked Compose administrator retained grant");
+        Assert(!store.IsGranted(system, removeLeaf.Capability, removeLeaf.Target), "Revoked certificate administrator retained grant");
         await Grant(request, HttpStatusCode.Forbidden);
         Assert(administrator.Calls == 1, "Revocation must be checked before reusing automatic authorization");
         privileges.Level = HostAccountPrivilege.HostAdministrator; method = "alias";

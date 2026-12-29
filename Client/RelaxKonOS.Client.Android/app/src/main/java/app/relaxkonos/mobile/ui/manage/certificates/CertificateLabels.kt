@@ -69,6 +69,7 @@ import app.relaxkonos.mobile.core.net.*
     "certificate.dns_lookup_failed", "certificate.dns_no_records" -> R.string.certificates_problem_dns
     "certificate.port80_unavailable" -> R.string.certificates_problem_port
     "certificate.public_reachability_confirmation_required" -> R.string.certificates_problem_public
+    "certificate.removal_changed" -> R.string.certificates_removal_changed
     "certificate.material_unavailable", "certificate.unsafe_path", "certificate.challenge_unsafe_path" -> R.string.certificates_problem_material
     "certificate.self_signed_not_renewable", "certificate.self_signed_not_revocable" -> R.string.certificates_problem_self_signed
     "certificate.revoked" -> R.string.certificates_problem_revoked

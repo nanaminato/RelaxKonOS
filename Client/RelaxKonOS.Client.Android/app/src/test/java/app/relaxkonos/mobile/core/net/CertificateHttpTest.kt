@@ -32,8 +32,9 @@ class CertificateHttpTest {
     }
     @Test fun `delete carries confirmed JSON body and does not mistake no record for success`() = runTest {
         serve(409, """{"problemCode":"certificate.not_found"}""") { url, requests ->
-            val result = RelaxKonApi("test", "test").certificateMutation(url, "token", CertificateAction.Delete, CERTIFICATE_ID, JsonBody().bool("confirmed", true), "original")
+            val result = RelaxKonApi("test", "test").certificateMutation(url, "token", CertificateAction.Delete, CERTIFICATE_ID, JsonBody().bool("confirmed", true).string("expectedRevision", "A".repeat(64)), "original")
             assertEquals("certificate.not_found", (result as ApiResult.Problem).code)
+            assertEquals("A".repeat(64), org.json.JSONObject(requests.single()[3]).getString("expectedRevision"))
             assertEquals("DELETE", requests.single()[0]); assertTrue(requests.single()[3].contains("\"confirmed\":true"))
         }
     }

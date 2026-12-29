@@ -163,8 +163,9 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
 
     public Task<CertificateOperationDto> StartAsync(string idempotencyKey, Guid certificateId, string kind, string? actor,
         Func<CancellationToken, Task<string>> action, CancellationToken applicationStopping, CancellationToken admissionCancellation,
-        bool automaticRenewal = false) =>
-        StartCoreAsync(idempotencyKey, certificateId, kind, actor, (_, ct) => action(ct), applicationStopping, admissionCancellation, automaticRenewal);
+        bool automaticRenewal = false, string? deletionRevision = null) =>
+        StartCoreAsync(idempotencyKey, certificateId, kind, actor, (_, ct) => action(ct), applicationStopping,
+            admissionCancellation, automaticRenewal, deletionRevision: deletionRevision);
 
     internal Task<CertificateOperationDto> StartOrderAsync(string idempotencyKey, Guid certificateId, string kind, string? actor,
         Func<Func<AcmeOrderIdentity, Task>, Func<WebRootChallengeFile, Task>, Func<string, Task>?, CancellationToken, Task<string>> action,
@@ -177,7 +178,7 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
 
     private async Task<CertificateOperationDto> StartCoreAsync(string idempotencyKey, Guid certificateId, string kind, string? actor,
         Func<Guid, CancellationToken, Task<string>> action, CancellationToken applicationStopping, CancellationToken admissionCancellation,
-        bool automaticRenewal = false, Guid? websitePublicationId = null)
+        bool automaticRenewal = false, Guid? websitePublicationId = null, string? deletionRevision = null)
     {
         using var admission = CancellationTokenSource.CreateLinkedTokenSource(applicationStopping, admissionCancellation);
         var key = websitePublicationId is { } publicationId ? WebsiteRequestScope(publicationId, actor) : RequestScope(idempotencyKey, certificateId, kind, actor);
@@ -185,7 +186,7 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
         try
         {
             RequireReady();
-            if (FindExistingRequest(key, certificateId, automaticRenewal) is { } replay) return replay.ToDto();
+            if (FindExistingRequest(key, certificateId, automaticRenewal) is { } replay) return replay.Replay(deletionRevision);
             if (HasUnconfirmedChallengeCleanup()) return ChallengeCleanupConflict(certificateId, kind, automaticRenewal);
             if (HasPendingRevocation(certificateId)) return RevocationConflict(certificateId, kind);
             if (HasPendingKestrelRecovery(certificateId)) return KestrelRecoveryConflict(certificateId, kind);
@@ -201,7 +202,7 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
             {
                 _logger.LogInformation("Certificate operation request reused. OperationId={OperationId} CertificateId={CertificateId} Kind={Kind}",
                     existing.OperationId, certificateId, kind);
-                return existing.ToDto();
+                return existing.Replay(deletionRevision);
             }
             if (HasUnconfirmedChallengeCleanup()) return ChallengeCleanupConflict(certificateId, kind, automaticRenewal);
             if (HasPendingRevocation(certificateId)) return RevocationConflict(certificateId, kind);
@@ -209,7 +210,7 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
             admission.Token.ThrowIfCancellationRequested();
             work.Token.ThrowIfCancellationRequested();
             operation = new PersistedOperation(Guid.NewGuid(), key, certificateId, kind, actor, CertificateOperationState.Queued, "queued", "", null, null,
-                WebsitePublicationId: websitePublicationId);
+                WebsitePublicationId: websitePublicationId, DeletionRevision: deletionRevision);
             _operations.Add(operation.OperationId, operation);
             _byIdempotency.Add(key, operation.OperationId);
             try { await SaveAsync(admission.Token); }
@@ -260,11 +261,11 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
     }
 
     public async Task<CertificateOperationDto?> FindRequestAsync(string requestKey, Guid certificateId, string kind, string? actor,
-        CancellationToken cancellationToken, bool automaticRenewal = false, Guid? websitePublicationId = null)
+        CancellationToken cancellationToken, bool automaticRenewal = false, Guid? websitePublicationId = null, string? deletionRevision = null)
     {
         var key = websitePublicationId is { } publicationId ? WebsiteRequestScope(publicationId, actor) : RequestScope(requestKey, certificateId, kind, actor);
         await _gate.WaitAsync(cancellationToken);
-        try { RequireReady(); return FindExistingRequest(key, certificateId, automaticRenewal)?.ToDto(); }
+        try { RequireReady(); return FindExistingRequest(key, certificateId, automaticRenewal)?.Replay(deletionRevision); }
         finally { _gate.Release(); }
     }
 
@@ -648,8 +649,12 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ProtectedOrderKey = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ProtectedRenewalBaseline = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] KestrelRecoveryCheckpoint? KestrelRecovery = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RenewalAttemptPolicy? PendingAttempt = null)
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RenewalAttemptPolicy? PendingAttempt = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DeletionRevision = null)
     {
+        public CertificateOperationDto Replay(string? revision) => DeletionRevision == revision ? ToDto()
+            : new(Guid.Empty, CertificateId, Kind, CertificateOperationState.Failed, "validation", "certificate.removal_changed", null, null);
+
         public CertificateOperationDto ToDto() => new(OperationId, CertificateId, Kind, State, Stage, ProblemCode, StartedAt, CompletedAt);
     }
 }

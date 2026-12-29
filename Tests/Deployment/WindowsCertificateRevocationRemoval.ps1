@@ -30,10 +30,13 @@ try {
             throw 'The selected leaf is not the revoked fixture.'
         }
         if ((Invoke-CertificateFixtureRequest GET "$route/deployments/kestrel").registered) { throw 'Still bound.' }
+        $review = $cert.deletionReview
+        if ($review.revision -cnotmatch '^[A-F0-9]{64}$' -or $review.versionCount -ne 1 -or
+            $review.registered -or $review.isDefault) { throw 'The removal scope changed.' }
         $grant = Invoke-CertificateFixtureRequest POST 'privileged/elevation' @{capability='CertificateDelete'
-            target="$route/delete"; password=$Credential.GetNetworkCredential().Password}
+            target="$route/delete/$($review.revision)"; password=$Credential.GetNetworkCredential().Password}
         if (!$grant.elevated) { throw 'Missing operation elevation.' }
-        $started = Invoke-CertificateFixtureRequest DELETE $route @{confirmed=$true} 202 ([guid]::NewGuid().ToString("D"))
+        $started = Invoke-CertificateFixtureRequest DELETE $route @{confirmed=$true; expectedRevision=$review.revision} 202 ([guid]::NewGuid().ToString("D"))
         $id = [guid]::Parse($started.operationId)
         Wait-CertificateFixtureOperation $CertificateId $id
         Invoke-CertificateFixtureRequest GET $route $null 404

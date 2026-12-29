@@ -94,10 +94,18 @@ class CertificateRepositoryTest {
             }
             gateway.onElevation = { _, _, actual, target, _, _ ->
                 assertEquals(capability, actual)
-                assertEquals(if (id == null) "certificates/issue" else "certificates/$id/${action.kind}", target)
+                assertEquals(when (action) {
+                    CertificateAction.Issue -> "certificates/issue"
+                    CertificateAction.Delete -> "certificates/$id/delete/" + "A".repeat(64)
+                    else -> "certificates/$id/${action.kind}"
+                }, target)
                 ApiResult.Success(ElevationGrant(true, null))
             }
-            assertTrue(repository.submit(owner, ElevationAnswerProvider { _, _ -> ElevationAnswer("root", "secret".toCharArray()) }, action, id, JsonBody()) is ApiResult.Success)
+            val provider = ElevationAnswerProvider { _, _ -> ElevationAnswer("root", "secret".toCharArray()) }
+            val result = if (action == CertificateAction.Delete)
+                repository.delete(owner, provider, requireNotNull(id), "A".repeat(64))
+            else repository.submit(owner, provider, action, id, JsonBody())
+            assertTrue(result is ApiResult.Success)
             assertEquals(2, keys.size)
             assertEquals(keys[0], keys[1])
         }
@@ -110,6 +118,29 @@ class CertificateRepositoryTest {
         assertEquals(1, calls); assertEquals(0, gateway.elevationCount)
         assertTrue(journal.pending(owner).isEmpty())
     }
+    @Test fun lostDeletionResponseRetainsOriginalRevisionAndKey() = runTest {
+        val owner = signIn()
+        val revision = "A".repeat(64)
+        val keys = mutableListOf<String>()
+        gateway.onCertificateMutation = { action, id, body, key ->
+            assertEquals(CertificateAction.Delete, action)
+            assertEquals(CERTIFICATE_ID, id)
+            val request = org.json.JSONObject(body.toByteArray().decodeToString())
+            assertTrue(request.getBoolean("confirmed"))
+            assertEquals(revision, request.getString("expectedRevision"))
+            keys += key
+            if (keys.size == 1) ApiResult.Transport(null) else ApiResult.Success(operation.copy(kind = action))
+        }
+        repository.delete(owner, ElevationAnswerProvider.Declines, CERTIFICATE_ID, revision)
+        val pending = journal.pending(owner).single()
+        assertEquals(revision, pending.digest)
+        assertTrue(repository.delete(owner, ElevationAnswerProvider.Declines, CERTIFICATE_ID, "B".repeat(64)) is ApiResult.Problem)
+        gateway.onCertificates = { ApiResult.Success(emptyList()) }
+        repository.delete(owner, ElevationAnswerProvider.Declines, CERTIFICATE_ID, pending.digest)
+        assertEquals(listOf(pending.key, pending.key), keys)
+        assertTrue(journal.pending(owner).isEmpty())
+    }
+
     @Test fun `deployment observation does not settle a lost mutation response`() = runTest {
         val owner = signIn(); val keys = mutableListOf<String>()
         gateway.onCertificateMutation = { _, _, _, key -> keys += key; ApiResult.Transport(null) }

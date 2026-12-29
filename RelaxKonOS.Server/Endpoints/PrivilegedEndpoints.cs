@@ -33,6 +33,9 @@ public static class PrivilegedEndpoints
                 case HostElevationCapability.FirewallRuleApply when
                     !RelaxKonOS.Protocol.Firewall.FirewallOperationRequest.ValidElevationTarget(request.Target):
                     return Problem(400, "elevation-target-invalid", "Firewall authorization requires an operation and review target.");
+                case HostElevationCapability.CertificateDelete when
+                    !RelaxKonOS.Protocol.Certificates.DeleteCertificateRequest.ValidElevationTarget(request.Target):
+                    return Problem(400, "elevation-target-invalid", "Certificate removal requires the certificate ID and review revision.");
                 case HostElevationCapability.FrpcInstanceAccess when
                     !RelaxKonOS.Protocol.Tunnels.GrantFrpcAccessRequest.ValidElevationTarget(request.Target):
                     return Problem(400, "elevation-target-invalid", "FRPC access requires an exact service and grant or revocation target.");

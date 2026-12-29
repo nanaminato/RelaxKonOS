@@ -195,7 +195,21 @@ internal fun CertificatesContent(model: CertificatesViewModel, owner: SessionSta
     }
     if (active && state.draft != null && owner != null) key(owner, epoch) { CertificateEditor(state, model, owner) }
     if (active) confirm?.let { request -> AlertDialog(onDismissRequest = { confirm = null }, title = { Text(stringResource(R.string.certificates_confirm)) },
-        text = { Text(stringResource(request.first)) }, confirmButton = { Button(enabled = !state.busy && lifecycleState.isAtLeast(Lifecycle.State.RESUMED), onClick = { confirm = null; request.second() }) { Text(stringResource(R.string.certificates_confirm)) } },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(stringResource(request.first))
+                if (request.first == R.string.certificates_delete_confirm) {
+                    val certificate = (state.detail as? ApiResult.Success)?.value
+                    certificate?.deletionReview?.let { review ->
+                        Text(certificate.primaryDomain)
+                        Text(certificate.fingerprintSha256.orEmpty())
+                        Text(stringResource(R.string.certificates_delete_versions, review.versionCount))
+                        if (review.registered) Text(stringResource(if (review.isDefault)
+                            R.string.certificates_delete_default else R.string.certificates_delete_registered))
+                    }
+                }
+            }
+        }, confirmButton = { Button(enabled = !state.busy && lifecycleState.isAtLeast(Lifecycle.State.RESUMED), onClick = { confirm = null; request.second() }) { Text(stringResource(R.string.certificates_confirm)) } },
         dismissButton = { TextButton(onClick = { confirm = null }) { Text(stringResource(R.string.common_cancel)) } }) }
     if (active) cancellation?.let { review -> AlertDialog(onDismissRequest = model::dismissCancellation,
         title = { Text(stringResource(R.string.certificates_confirm)) },
@@ -305,7 +319,13 @@ private fun CertificateDetail(state: CertificatesState, model: CertificatesViewM
             OutlinedButton(enabled = enabled, onClick = { confirm(R.string.certificates_renew_confirm) { model.action(owner, certificate, CertificateAction.Renew) } }) { Text(stringResource(R.string.certificates_renew)) }
             OutlinedButton(enabled = enabled, onClick = { confirm(R.string.certificates_revoke_confirm) { model.action(owner, certificate, CertificateAction.Revoke) } }) { Text(stringResource(R.string.certificates_revoke)) }
         }
-        if (!serverHttpsOnly) TextButton(enabled = enabled, onClick = { confirm(R.string.certificates_delete_confirm) { model.action(owner, certificate, CertificateAction.Delete) } }) { ActionLabel(R.string.common_delete) }
+        if (!serverHttpsOnly) {
+            if (certificate.deletionReview == null || certificate.fingerprintSha256.isNullOrBlank())
+                Text(stringResource(R.string.certificates_removal_changed))
+            else TextButton(enabled = enabled, onClick = {
+                confirm(R.string.certificates_delete_confirm) { model.action(owner, certificate, CertificateAction.Delete) }
+            }) { ActionLabel(R.string.common_delete) }
+        }
     }
 }
 @Composable

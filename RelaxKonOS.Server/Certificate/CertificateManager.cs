@@ -40,7 +40,14 @@ internal sealed class CertificateManager(ICertificateStore certificates, IAcmeSe
     }
 
     public async Task<CertificateDto?> GetAsync(Guid certificateId, CancellationToken cancellationToken)
-        => (await certificates.GetAsync(certificateId, cancellationToken)) is { } item ? await ToDtoAsync(item, cancellationToken) : null;
+    {
+        if (await certificates.GetAsync(certificateId, cancellationToken) is not { } item || item.Id != certificateId) return null;
+        var detail = await ToDtoAsync(item, cancellationToken);
+        return detail with
+        {
+            DeletionReview = await certificates.ReviewDeletionAsync(item, kestrel.Snapshot(certificateId), cancellationToken)
+        };
+    }
 
     private async Task<CertificateDto> ToDtoAsync(StoredCertificate item, CancellationToken cancellationToken)
     {
@@ -224,17 +231,20 @@ internal sealed class CertificateManager(ICertificateStore certificates, IAcmeSe
 
     public async Task<CertificateOperationDto> DeleteAsync(Guid certificateId, string idempotencyKey, DeleteCertificateRequest request, string? actor, CancellationToken cancellationToken)
     {
-        if (await operations.FindRequestAsync(idempotencyKey, certificateId, "delete", actor, cancellationToken) is { } replay) return replay;
         if (!request.Confirmed) return Failure("delete", "certificate.confirmation_required");
+        if (request.ExpectedRevision is not { Length: 64 } revision || !revision.All(char.IsAsciiHexDigitUpper))
+            return Failure("delete", "certificate.removal_changed");
+        if (await operations.FindRequestAsync(idempotencyKey, certificateId, "delete", actor, cancellationToken,
+            deletionRevision: revision) is { } replay) return replay;
         var expected = await certificates.GetAsync(certificateId, cancellationToken);
         if (expected == null || expected.Id != certificateId) return Failure("delete", "certificate.not_found");
         return await operations.StartAsync(idempotencyKey, certificateId, "delete", actor, async ct =>
         {
             // Rejected or stale removal must not detach a working HTTPS binding.
-            await certificates.DeleteAsync(expected, ct);
+            await certificates.DeleteAsync(expected, revision, () => kestrel.Snapshot(certificateId), ct);
             kestrel.Deactivate(certificateId);
             return "";
-        }, lifetime.ApplicationStopping, cancellationToken);
+        }, lifetime.ApplicationStopping, cancellationToken, deletionRevision: revision);
     }
 
     public async Task<CertificateOperationDto> RevokeAsync(Guid certificateId, string idempotencyKey, RevokeCertificateRequest request, string? actor, CancellationToken cancellationToken)

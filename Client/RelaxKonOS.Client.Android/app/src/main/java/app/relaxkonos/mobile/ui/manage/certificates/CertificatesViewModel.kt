@@ -140,9 +140,15 @@ internal class CertificatesViewModel(private val session: AuthSession, private v
                     failure(current); state = state.copy(problemCode = "certificate.deployment_not_ready"); return@work
                 }
             }
+            if (action == CertificateAction.Delete && certificate.deletionReview == null) {
+                state = state.copy(problemCode = "certificate.removal_changed")
+                return@work
+            }
             writing = true
-            val result = repository.submit(active, elevationAnswers, action, certificate.id, JsonBody().apply {
-                if (action in setOf(CertificateAction.Delete, CertificateAction.Revoke)) bool("confirmed", true)
+            val result = if (action == CertificateAction.Delete)
+                repository.delete(active, elevationAnswers, certificate.id, requireNotNull(certificate.deletionReview).revision)
+            else repository.submit(active, elevationAnswers, action, certificate.id, JsonBody().apply {
+                if (action == CertificateAction.Revoke) bool("confirmed", true)
             })
             writing = false
             observe(active, result, writeResult = true)
@@ -177,8 +183,10 @@ internal class CertificatesViewModel(private val session: AuthSession, private v
         val id = pending.target ?: return
         work { active ->
             writing = true
-            val result = repository.submit(active, elevationAnswers, pending.action, id, JsonBody().apply {
-            if (pending.action in setOf(CertificateAction.Delete, CertificateAction.Revoke)) bool("confirmed", true)
+            val result = if (pending.action == CertificateAction.Delete)
+                repository.delete(active, elevationAnswers, id, pending.digest)
+            else repository.submit(active, elevationAnswers, pending.action, id, JsonBody().apply {
+                if (pending.action == CertificateAction.Revoke) bool("confirmed", true)
             })
             writing = false
             observe(active, result, writeResult = true)

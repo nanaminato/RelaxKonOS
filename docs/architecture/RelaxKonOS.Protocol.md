@@ -533,7 +533,7 @@ Windows frps 生命周期另需 `FrpLifecycle + frps` 授权。Profile 与 frps 
 | 方法 | 路径 | 请求 | 响应 | 认证 |
 | --- | --- | --- | --- | --- |
 | GET | `/api/v1.0/certificates` | — | CertificateDto[]，只含元数据 | JWT + Certificates 宿主能力 |
-| GET | `/api/v1.0/certificates/{id}` | — | CertificateDto | JWT + Certificates 宿主能力 |
+| GET | `/api/v1.0/certificates/{id}` | — | CertificateDto，含可空的 `deletionReview` | JWT + Certificates 宿主能力，禁止缓存。见[单张删除评审](../applications/RelaxKonOS.CertificateManager.md#在线删除单张证书) |
 | POST | `/api/v1.0/certificates/preflight` | CertificatePreflightRequest：domains、challengeType | CertificatePreflightResultDto | JWT + Certificates 宿主能力；无幂等键 |
 | POST | `/api/v1.0/certificates` | RequestCertificateRequest：域名、挑战、邮箱、条款、密钥与公网确认 | CertificateOperationDto | JWT + Idempotency-Key；宿主管理员 |
 | POST | `/api/v1.0/certificates/self-signed` | CreateSelfSignedCertificateRequest：SAN、密钥、有效天数 | CertificateOperationDto | JWT + Idempotency-Key；宿主管理员 |
@@ -541,7 +541,7 @@ Windows frps 生命周期另需 `FrpLifecycle + frps` 授权。Profile 与 frps 
 | GET | `/api/v1.0/certificates/{id}/deployments/kestrel` | — | KestrelCertificateDeploymentDto | JWT；实际选择器/监听/指纹与观察时间，无私钥 |
 | POST | `/api/v1.0/certificates/{id}/deployments/kestrel` | — | CertificateOperationDto | JWT + Idempotency-Key；宿主管理员 |
 | POST | `/api/v1.0/certificates/{id}/revoke` | RevokeCertificateRequest：confirmed | CertificateOperationDto | JWT + Idempotency-Key；宿主管理员 |
-| DELETE | `/api/v1.0/certificates/{id}` | DeleteCertificateRequest：confirmed | CertificateOperationDto | JWT + Idempotency-Key；宿主管理员 |
+| DELETE | `/api/v1.0/certificates/{id}` | DeleteCertificateRequest，须提供 `confirmed=true` 与取自详情 `deletionReview.revision` 的 `expectedRevision` | CertificateOperationDto | JWT + Idempotency-Key，`CertificateDelete` 精确授权目标 `certificates/{id:D}/delete/{expectedRevision}` |
 | GET | `/api/v1.0/certificates/operations/{operationId}` | — | CertificateOperationDto | JWT + Certificates 宿主能力 |
 | POST | `/api/v1.0/certificates/operations/{operationId}/cancel` | — | CertificateOperationDto | JWT + Certificates 宿主能力；无幂等键 |
 

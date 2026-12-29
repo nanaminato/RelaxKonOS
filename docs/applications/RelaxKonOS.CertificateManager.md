@@ -104,11 +104,15 @@ cat -- "$account_recovery_key" "$new_account_bundle" | ./RelaxKonOS.Server acme-
 
 ### 在线删除单张证书
 
+先读取 `GET /api/v1.0/certificates/{id}` 的详情。列表不生成评审，详情禁止缓存。仅在详情的 `deletionReview` 非空时可继续。核对主域名、叶证书 SHA-256 指纹、将删除的版本数 `versionCount` 以及 Kestrel 活动和默认绑定标记 `registered`、`isDefault`。删除不会向 CA 发起吊销。申请目标 `certificates/{id:D}/delete/{revision}` 的 `CertificateDelete` 提权后，向同一详情路径发送 DELETE，正文同时提供 `confirmed=true` 和 `expectedRevision=deletionReview.revision`，携带唯一的 `Idempotency-Key`。
+
+评审修订为 64 位大写十六进制摘要，覆盖目录和文件身份、文件内容、数据库修订、Kestrel 部署及选择器。摘要不授予权限，未发生变化时可重复读取，无独立到期时间。授权独立有效 5 分钟，当前管理员和已记住的管理员也须在提权入口取得精确授权。原请求键只可配原摘要查询同一操作。202 表示已受理，须查询操作回执。执行中发现修订变化时回执为 `certificate.removal_changed`，刷新详情重新确认后使用新请求键。用旧请求键更换摘要返回 409。
+
 [删除实现](../../RelaxKonOS.Server/Certificate/CertificateMaterialRemoval.cs)在证书存储锁内检查请求进入队列时读取的那张证书。检查范围包括当前索引、Nginx 稳定路径和该证书目录内的全部普通版本。每个普通版本须有规范版本号、相同的两份证书链及可配对的私钥。当前版本与 Nginx 稳定路径还须匹配记录的叶证书指纹、有效期和同一份链。目录中有未知文件、链接、缺失文件、未完成的发布、仅有链和私钥的 Kestrel 恢复版本或超过 128 个版本时，拒绝整张删除。自动清理旧版本也逐个检查，未识别的目录原样保留，不占普通版本回滚名额。
 
 启用 SQLite 时，写事务内另行比对元数据并检查 `nginx_certificate_bindings`。有登记站点时先解除引用。材料或引用检查失败返回 `certificate.material_unavailable`，保留 Kestrel 选择器和部署记录。核对通过后只逐项移除身份和摘要匹配的文件及已经为空的目录，提交证书记录和 Kestrel 部署记录的删除，再解除运行时绑定。不会删除 ACME 账户、转交回执、操作记录或其他证书。
 
-此检查依赖专用目录的写权限和平台内写入者互斥。它无法识别手工配置中的外部引用，也无法证明普通历史版本的来源。文件与 SQLite 不能跨介质原子提交，开始移除后遇到断电或 I/O 错误可能遗留不完整材料，需要检查和恢复。当前确认尚未绑定用户浏览时的版本，也未接入卸载第 6 阶段。可用 `--certificate-binding-only` 运行[专项测试](../../Tests/Server/RelaxKonOS.Server.Tests/CertificateRemovalChecks.cs)。
+此检查依赖专用目录的写权限和平台内写入者互斥。它无法识别手工配置中的外部引用，也无法证明普通历史版本的来源。文件与 SQLite 不能跨介质原子提交，开始移除后遇到断电或 I/O 错误可能遗留不完整材料，需要检查和恢复。在线评审不能作为卸载第 6 阶段的授权。可用 `--certificate-binding-only` 运行[专项测试](../../Tests/Server/RelaxKonOS.Server.Tests/CertificateRemovalChecks.cs)。
 
 ### 卸载时保留证书
 
@@ -1509,7 +1513,7 @@ RelaxKonOS 当前只管理本机，因此证书管理功能应保持为一个**�
 
 RelaxKonOS 面向单台服务器的网站管理员。证书、ACME account 和部署目标均为**当前宿主机全局资源**，客户端入口受声明的证书读取和管理应用权限约束，服务端还验证宿主能力和操作授权。
 
-申请、自签名创建、续期、吊销、删除与服务器 HTTPS 换证均通过 HTTP 入口的精确资源会话授权执行，材料写入服务账号拥有的存储，不依赖管理员 Server 进程。申请使用 `CertificateIssue` / `certificates/issue`；续期、吊销、删除分别使用 `CertificateRenew`、`CertificateRevoke`、`CertificateDelete` / `certificates/{id:D}/renew|revoke|delete`。不同动作和目标的授权不能互用。Direct HTTP-01 预检仍要求实际绑定 TCP 80 的权限。
+申请、自签名创建、续期、吊销、删除与服务器 HTTPS 换证均通过 HTTP 入口的精确资源会话授权执行，材料写入服务账号拥有的存储，不依赖管理员 Server 进程。申请使用 `CertificateIssue` / `certificates/issue`；续期和吊销分别使用 `CertificateRenew` 和 `CertificateRevoke`，目标为 `certificates/{id:D}/renew` 和 `certificates/{id:D}/revoke`。删除要求[与评审修订匹配的授权](#在线删除单张证书)，其他操作的授权不能代替它。Direct HTTP-01 预检仍要求实际绑定 TCP 80 的权限。
 
 读取元数据和 Kestrel 部署事实仍按当前宿主 feature/JWT 提供；客户端不得伪造提权 capability、收集 sudo/UAC/服务账号密码或把 HTTP API 变成任意命令执行入口。私钥永不出现在 DTO、日志、审计或错误详情中。
 

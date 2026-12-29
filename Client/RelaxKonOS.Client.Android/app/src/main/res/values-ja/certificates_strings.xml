@@ -25,6 +25,10 @@
     <string name="certificates_confirm">確認</string>
     <string name="certificates_created">作成日時: %1$s</string>
     <string name="certificates_delete_confirm">ホストの証明書情報と保護された材料を削除しますか？Kestrel 選択は解除されます。発行元での失効やサイト削除は行われません。</string>
+    <string name="certificates_delete_versions">全 %1$d バージョンと秘密鍵を削除します。</string>
+    <string name="certificates_delete_default">Kestrel の既定の HTTPS バインドを解除します。</string>
+    <string name="certificates_delete_registered">Kestrel のバインドを解除します。</string>
+    <string name="certificates_removal_changed">更新して証明書ファイルとサイトの参照を確認してください。</string>
     <string name="certificates_deploy">サーバー HTTPS 証明書を変更</string>
     <string name="certificates_deploy_confirm">サーバー HTTPS 証明書を変更しますか？選択した証明書が既定となり、SNI 名は SAN に従います。管理アドレスの対応範囲と新しいフィンガープリントを確認してください。自己署名証明書ではクライアントの信頼を再確認する必要があります。新しい接続は新しい証明書を使い、既存の接続は古い証明書を保持する場合があります。管理接続が切れた場合は元の操作を復元し、状態を確認してください。</string>
     <string name="certificates_deployment_absent">現在のセレクターに証明書がありません。</string>

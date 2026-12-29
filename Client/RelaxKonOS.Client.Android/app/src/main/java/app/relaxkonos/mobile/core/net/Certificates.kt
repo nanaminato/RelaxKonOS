@@ -19,7 +19,14 @@ data class ManagedCertificate(val id: String, val primaryDomain: String, val sub
     val issuer: String?, val serialNumber: String?, val thumbprint: String?, val notBeforeMillis: Long?,
     val keyAlgorithm: CertificateKey, val renewalWindowStartMillis: Long?, val renewalWindowEndMillis: Long?,
     val lastRenewalAtMillis: Long?, val lastRenewalProblemCode: String?, val createdAtMillis: Long, val updatedAtMillis: Long,
-    val kind: CertificateKind, val fingerprintSha256: String?, val renewal: CertificateRenewalInfo? = null)
+    val kind: CertificateKind, val fingerprintSha256: String?, val renewal: CertificateRenewalInfo? = null,
+    val deletionReview: CertificateDeletionReview? = null)
+
+data class CertificateDeletionReview(val revision: String, val versionCount: Int, val registered: Boolean, val isDefault: Boolean) {
+    init {
+        require(revision.matches(Regex("[0-9A-F]{64}")) && versionCount in 1..128 && (!isDefault || registered))
+    }
+}
 
 data class CertificateRenewalAttempt(val automatic: Boolean, val operation: CertificateOperation)
 data class CertificateRenewalInfo(val automaticEnabled: Boolean, val consecutiveFailures: Int, val retryAfterMillis: Long?,
@@ -77,7 +84,11 @@ object CertificateWire {
             text("issuer"), text("serialNumber"), text("thumbprint"), time("notBefore"), enum(getString("keyAlgorithm"), CertificateKey::wire),
             time("renewalWindowStart"), time("renewalWindowEnd"), time("lastRenewalAt"), text("lastRenewalProblemCode"),
             requireNotNull(time("createdAt")), requireNotNull(time("updatedAt")), enum(getString("kind"), CertificateKind::wire), text("fingerprintSha256"),
-            if (get("renewal") == JSONObject.NULL) null else renewal(getJSONObject("renewal")))
+            if (get("renewal") == JSONObject.NULL) null else renewal(getJSONObject("renewal")),
+            if (get("deletionReview") == JSONObject.NULL) null else with(getJSONObject("deletionReview")) {
+                CertificateDeletionReview(get("revision") as String, get("versionCount") as Int,
+                    get("registered") as Boolean, get("isDefault") as Boolean)
+            })
     }
     private fun renewal(j: JSONObject) = with(j) {
         val records = getJSONArray("attempts")

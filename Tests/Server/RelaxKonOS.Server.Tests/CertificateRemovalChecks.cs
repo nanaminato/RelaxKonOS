@@ -20,10 +20,11 @@ internal static class CertificateRemovalChecks
         var version = Path.Combine(root, "versions", record.Version);
         var key = Path.Combine(version, "private.key");
         var original = registry.Select(record.PrimaryDomain);
+        var revision = (await manager.GetAsync(id, default))!.DeletionReview!.Revision;
         var savedKey = File.ReadAllBytes(key);
         async Task Refuse()
         {
-            var request = await manager.DeleteAsync(id, Guid.NewGuid().ToString("N"), new(true), "alice", default);
+            var request = await manager.DeleteAsync(id, Guid.NewGuid().ToString("N"), new(true, revision), "alice", default);
             var result = await TestOperations.WaitForCertificateOperationAsync(ledger, request.OperationId);
             Assert(result is { State: CertificateOperationState.Failed, ProblemCode: "certificate.material_unavailable" }
                 && original != null && registry.Select(record.PrimaryDomain) == original
@@ -98,14 +99,20 @@ internal static class CertificateRemovalChecks
             Directory.Delete(unexpected);
             File.Delete(marker);
             await deployments.RecordKestrelAsync(record, true, null, default, makeDefault: true);
-            async Task Refuse(StoredCertificate expected)
+            using var registry = new KestrelCertificateRegistry();
+            KestrelCertificateSelectorSnapshot Selector() => registry.Snapshot(id);
+            async Task<CertificateDeletionReviewDto?> Review() => await store.ReviewDeletionAsync(record, Selector(), default);
+            var review = (await Review())!;
+            Assert(review.VersionCount == 3 && review.Revision.Length == 64 && review == await Review(),
+                "Repeated reads did not bind the same versions.");
+            async Task Refuse(StoredCertificate expected, string problem = "certificate.material_unavailable")
             {
                 try
                 {
-                    await store.DeleteAsync(expected, default);
+                    await store.DeleteAsync(expected, review.Revision, Selector, default);
                     throw new InvalidOperationException("Unverified deletion succeeded.");
                 }
-                catch (CertificateOperationException ex) when (ex.ProblemCode == "certificate.material_unavailable") { }
+                catch (CertificateOperationException ex) when (ex.ProblemCode == problem) { }
                 Assert((await deployments.ListKestrelAsync(default)).Single().IsDefault &&
                     (await repository.GetAsync(id, default))?.Version == record.Version &&
                     Directory.GetDirectories(versions).Length == 3 && File.Exists(Path.Combine(directory, "current.json")),
@@ -113,8 +120,22 @@ internal static class CertificateRemovalChecks
             }
 
             await Refuse(first);
+            await deployments.RecordKestrelAsync(record, true, null, default, makeDefault: true);
+            await Refuse(record, "certificate.removal_changed");
+            Assert(await Review() != review, "Kestrel deployment revision did not invalidate the review.");
+            review = (await Review())!;
+            var rebound = await store.LoadKestrelVersionAsync(id, record.Version, default);
+            Assert(registry.Activate(id, rebound!, record.Domains), "Could not activate test selector.");
+            await Refuse(record, "certificate.removal_changed");
+            registry.Deactivate(id);
+            var oldKey = Path.Combine(versions, first.Version, "private.key");
+            File.Copy(oldKey, oldKey + ".temp");
+            File.Move(oldKey + ".temp", oldKey, true);
+            await Refuse(record, "certificate.removal_changed");
+            review = (await Review())!;
             await sites.SetBindingAsync("instance", "site", new("instance", "site", id, new string('a', 64)), default);
             await Refuse(record);
+            Assert(await Review() == null, "A referenced certificate was offered for deletion.");
             Assert((await sites.BindingsAsync(id, default)).Count == 1, "Lost a live Nginx reference.");
             await sites.SetBindingAsync("instance", "site", null, default);
             await connection.OpenAsync();
@@ -134,7 +155,8 @@ internal static class CertificateRemovalChecks
                 "Recognized old versions were not pruned.");
             var sibling = Path.Combine(options.StorageRoot, "account.key");
             File.WriteAllText(sibling, "keep");
-            await store.DeleteAsync(record, default);
+            await Refuse(record, "certificate.removal_changed");
+            await store.DeleteAsync(record, (await Review())!.Revision, Selector, default);
             Assert(!Directory.Exists(directory) && await repository.GetAsync(id, default) == null &&
                 (await deployments.ListKestrelAsync(default)).Count == 0 && File.ReadAllText(sibling) == "keep" &&
                 await repository.GetAsync(other, default) != null && Directory.Exists(Path.Combine(options.StorageRoot, other.ToString("D"))),

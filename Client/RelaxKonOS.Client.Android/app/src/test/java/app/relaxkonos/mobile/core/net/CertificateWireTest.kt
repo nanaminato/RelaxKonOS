@@ -6,11 +6,23 @@ import org.junit.Test
 
 internal const val CERTIFICATE_ID = "0fded9ef-ed50-4d5e-8e87-74caf3311be7"
 internal const val CERTIFICATE_OPERATION_ID = "abcd1234-ed50-4d5e-8e87-74caf3311be7"
-internal const val CERTIFICATE_JSON = """{"id":"0fded9ef-ed50-4d5e-8e87-74caf3311be7","primaryDomain":"app.example.test","subjectAlternativeNames":["app.example.test"],"issuer":"Example issuer","serialNumber":"1234","thumbprint":"abcd","notBefore":"2026-09-01T00:00:00Z","notAfter":"2026-12-01T00:00:00Z","status":"issued","challengeType":"webRootHttp01","keyAlgorithm":"ecdsaP256","renewalWindowStart":"2026-11-01T00:00:00Z","renewalWindowEnd":"2026-12-01T00:00:00Z","lastRenewalAt":null,"lastRenewalProblemCode":null,"createdAt":"2026-09-01T00:00:00Z","updatedAt":"2026-09-01T00:00:00Z","kind":"acme","fingerprintSha256":"sha256","renewal":null}"""
+internal const val CERTIFICATE_JSON = """{"id":"0fded9ef-ed50-4d5e-8e87-74caf3311be7","primaryDomain":"app.example.test","subjectAlternativeNames":["app.example.test"],"issuer":"Example issuer","serialNumber":"1234","thumbprint":"abcd","notBefore":"2026-09-01T00:00:00Z","notAfter":"2026-12-01T00:00:00Z","status":"issued","challengeType":"webRootHttp01","keyAlgorithm":"ecdsaP256","renewalWindowStart":"2026-11-01T00:00:00Z","renewalWindowEnd":"2026-12-01T00:00:00Z","lastRenewalAt":null,"lastRenewalProblemCode":null,"createdAt":"2026-09-01T00:00:00Z","updatedAt":"2026-09-01T00:00:00Z","kind":"acme","fingerprintSha256":"sha256","renewal":null,"deletionReview":{"revision":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","versionCount":3,"registered":true,"isDefault":true}}"""
 internal const val CERTIFICATE_OPERATION_JSON = """{"operationId":"abcd1234-ed50-4d5e-8e87-74caf3311be7","certificateId":"0fded9ef-ed50-4d5e-8e87-74caf3311be7","kind":"issue","state":"running","stage":"running","problemCode":"","startedAt":"2026-09-30T00:00:00Z","completedAt":null}"""
 internal const val CERTIFICATE_PREFLIGHT_JSON = """{"canProceed":true,"port80Available":null,"requiresAdministrator":false,"domains":[{"domain":"app.example.test","ipv4Addresses":["192.0.2.1"],"ipv6Addresses":[],"problemCode":""}],"problemCode":"","requiresPublicReachabilityConfirmation":true}"""
 internal const val KESTREL_JSON = """{"certificateId":"0fded9ef-ed50-4d5e-8e87-74caf3311be7","certificateExists":true,"httpsConfigured":true,"registered":true,"isDefault":false,"hostNames":["app.example.test"],"fingerprintSha256":"sha256","notBefore":"2026-09-01T00:00:00Z","notAfter":"2026-12-01T00:00:00Z","observedAt":"2026-09-30T00:00:00Z"}"""
 class CertificateWireTest {
+    @Test fun deletionReviewIsBounded() {
+        val json = JSONObject(CERTIFICATE_JSON)
+        assertEquals(CertificateDeletionReview("A".repeat(64), 3, true, true),
+            CertificateWire.certificate(json.toString()).deletionReview)
+        for ((key, invalid) in listOf("versionCount" to 0, "versionCount" to 129, "registered" to false, "revision" to "wrong")) {
+            val bad = JSONObject(CERTIFICATE_JSON)
+            bad.getJSONObject("deletionReview").put(key, invalid)
+            assertTrue(runCatching { CertificateWire.certificate(bad.toString()) }.isFailure)
+        }
+        assertNull(CertificateWire.certificate(json.put("deletionReview", JSONObject.NULL).toString()).deletionReview)
+    }
+
     @Test fun `renewal history separates automatic failures from successful renewals`() {
         val failed = JSONObject(CERTIFICATE_OPERATION_JSON).put("kind", "renew").put("state", "failed")
             .put("problemCode", "certificate.validation_failed").put("completedAt", "2026-09-30T00:01:00Z")

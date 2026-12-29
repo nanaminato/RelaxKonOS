@@ -42,7 +42,14 @@ public sealed record CertificateDto(
     [property: JsonPropertyName("updatedAt")] DateTimeOffset UpdatedAt,
     [property: JsonPropertyName("kind")] CertificateKind Kind = CertificateKind.Acme,
     [property: JsonPropertyName("fingerprintSha256")] string? FingerprintSha256 = null,
-    [property: JsonPropertyName("renewal")] CertificateRenewalInfoDto? Renewal = null);
+    [property: JsonPropertyName("renewal")] CertificateRenewalInfoDto? Renewal = null,
+    [property: JsonPropertyName("deletionReview")] CertificateDeletionReviewDto? DeletionReview = null);
+
+public sealed record CertificateDeletionReviewDto(
+    [property: JsonPropertyName("revision")] string Revision,
+    [property: JsonPropertyName("versionCount")] int VersionCount,
+    [property: JsonPropertyName("registered")] bool Registered,
+    [property: JsonPropertyName("isDefault")] bool IsDefault);
 
 public sealed record CertificateRenewalAttemptDto(
     [property: JsonPropertyName("automatic")] bool Automatic,
@@ -73,7 +80,16 @@ public sealed record CertificatePreflightRequest(
     [property: JsonPropertyName("challengeType")] CertificateChallengeType ChallengeType);
 
 public sealed record DeleteCertificateRequest(
-    [property: JsonPropertyName("confirmed")] bool Confirmed);
+    [property: JsonPropertyName("confirmed"), JsonRequired] bool Confirmed,
+    [property: JsonPropertyName("expectedRevision"), JsonRequired] string ExpectedRevision)
+{
+    public string ElevationTarget(Guid id) => $"certificates/{id:D}/delete/{ExpectedRevision}";
+
+    public static bool ValidElevationTarget(string target) =>
+        target.Split('/') is ["certificates", var raw, "delete", { Length: 64 } revision] &&
+        Guid.TryParseExact(raw, "D", out var id) && id != Guid.Empty && raw == id.ToString("D") &&
+        revision.All(char.IsAsciiHexDigitUpper);
+}
 
 public sealed record RevokeCertificateRequest(
     [property: JsonPropertyName("confirmed")] bool Confirmed);
