@@ -1,6 +1,7 @@
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.VisualTree;
 using RelaxKonOS.App.Docker;
 using RelaxKonOS.App.Docker.Views;
 using RelaxKonOS.AppSDK;
@@ -11,6 +12,22 @@ internal static class DockerNativeInventoryChecks
 {
     internal static void Layout(ISystemLanguage language)
     {
+        var dialog = DockerPackageApp.SourceGrantDialog(
+            new("plan", "retired", "private-fixture", DateTimeOffset.UtcNow.AddMinutes(2)),
+            DockerLocalization.ForLanguage(language), () => true, () => { });
+        var preview = new Window { Width = 440, Height = 465, Content = dialog };
+        preview.Show();
+        try
+        {
+            preview.UpdateLayout();
+            var options = dialog.GetVisualDescendants().OfType<TextBlock>().Single(t =>
+                t.Text?.Contains("--compose-authorization") == true);
+            var code = dialog.GetVisualDescendants().OfType<SelectableTextBlock>().Single();
+            if (!options.IsEffectivelyVisible || options.Text?.Contains("-ComposeAuthorization") != true ||
+                code.IsVisible || !string.IsNullOrEmpty(code.Text)) throw new Exception("Unexpected Compose grant dialog.");
+            Console.WriteLine("PASS Desktop Compose grant dialog lists Linux and Windows options with the code hidden.");
+        }
+        finally { preview.Close(); }
         var resources = DispatchProxy.Create<IServerDockerResources, Inventory>();
         var model = new DockerNativeInventoryViewModel(resources, DockerLocalization.ForLanguage(language));
         ((Inventory)(object)resources).Next = Task.FromResult(Sample());

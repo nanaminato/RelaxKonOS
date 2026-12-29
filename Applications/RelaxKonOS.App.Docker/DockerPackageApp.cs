@@ -22,7 +22,7 @@ public sealed class DockerPackageApp : IExternalRemoteApplication
 
     internal static Control SourceGrantDialog(DockerSourceUninstallAuthorization grant, DockerText text,
         Func<bool> current, Action close) =>
-        Shared.UninstallDialogs.Codes(grant.ExpiresAt, "Linux    --compose-authorization",
+        Shared.UninstallDialogs.Codes(grant.ExpiresAt, "Linux    --compose-authorization\nWindows    -ComposeAuthorization",
             [$"{grant.ProjectName}\n{grant.PlanId}"], () => grant.AuthorizationId,
             key => text.Get("docker." + key), current, close);
 
