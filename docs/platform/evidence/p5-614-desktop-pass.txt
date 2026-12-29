@@ -1,0 +1,84 @@
+PASS: Refreshing the same Nginx updates status without querying integration candidates.
+PASS: Linux manager resolves the host selection without a picker.
+PASS: Component Center persists the explicit host selection.
+PASS: Changing the current Nginx invalidates the previous site editor target.
+PASS: Linux manager has no application installation command.
+PASS: The manager cannot set the host selection.
+PASS: The narrow site list moves secondary columns below the selected row.
+PASS: Directory buttons bind the current site in both layouts.
+PASS: The directory button accepts keyboard focus.
+PASS: Directory retry must be in view at 320 (top 61, viewport 93).
+PASS: Retry opens the same directory once and clears only its failure.
+PASS: The compact list fits both columns and exposes full selectable site values.
+PASS: Short windows reserve room for commands, a row and details (5, 5, 278, 89, 0, 208, 288, 80).
+PASS: The selected domains are keyboard accessible.
+PASS: The domain list copies with all non-default ports.
+PASS: Widening restores columns without changing the selected site.
+PASS: Enter edits the selected website.
+PASS: The application site table resolves its localized column header.
+PASS: Directory retry must be in view at 520 (top 86, viewport 143).
+PASS: Short windows reserve room for commands, a row and details (5, 5, 478, 89, 0, 208, 488, 80).
+PASS: Directory retry must be in view at 1060 (top 49, viewport 109).
+PASS: Integration controls appear only when there are external candidates.
+PASS: The selected instance shows its localized management mode.
+PASS: Selected program and configuration paths wrap within the picker.
+PASS: A failed open retains only its own site.
+PASS: A pending site refresh removes retry and disables old directory actions.
+PASS: Failed reads retain the row without opening stale paths.
+PASS: Only the refreshed row can open the new directory.
+PASS: Directory activation uses the current path exactly once.
+PASS: The external configuration path receives keyboard focus.
+PASS: The entire external configuration path copies without visual line breaks.
+PASS: The open picker distinguishes long configuration paths before selection.
+PASS: Integration displays the target and locks refresh.
+PASS: Changing the integration candidate during confirmation blocks dispatch.
+PASS: Cancelled integration leaves the target untouched.
+PASS: Component Center integration uses the domain flow without an installation panel.
+PASS: Unknown Nginx state does not offer start, stop, restart or reload.
+PASS: Unknown state cannot dispatch a start.
+PASS: Stopped Nginx can start but cannot restart.
+PASS: Start reconciles the observed runtime state.
+PASS: Stop confirmation identifies the target and prevents a concurrent refresh.
+PASS: Cancelled stop does not reach the server.
+PASS: A stop during restart confirmation must not start the instance again.
+PASS: Do not start an instance that is already running.
+PASS: Unknown live status blocks a stale reload.
+PASS: Lost stop response triggers a fresh status read.
+PASS: Confirmed restart dispatches once and refreshes its observed status.
+PASS: An instance change clears the old target even if its runtime state also changed.
+PASS: An unavailable selection disables site creation.
+PASS: A failed selection read clears old management targets.
+PASS: Windows manager resolves the host selection without a picker.
+PASS: Windows manager has no application installation command.
+PASS: The SDK permits the granted web-server read.
+PASS: SDK read permission alone cannot integrate a web server.
+PASS: SDK integration requests the existing candidate-scoped host authorization.
+PASS: SDK management leaves current Nginx selection with Component Center.
+PASS: Switching servers during SDK authorization prevents the write.
+PASS: Web Server access notice webservers.login_required blocks workspace reads.
+PASS: Login retry requests a fresh application connection.
+PASS: Web Server access notice webservers.access.unsupported blocks workspace reads.
+PASS: Web Server access notice webservers.permission.read_required blocks workspace reads.
+PASS: Permission settings target the Web Server application.
+PASS: Settings launch failure offers recovery.
+PASS: Retry respects a continuing denial.
+PASS: Granting read access resumes in the same window.
+PASS: The Web Server package entry opens its SDK workspace and reads the current Nginx.
+PASS: F6 returns to the selected Web Server page.
+PASS: Reselecting sites preserves its grid.
+PASS: Compact navigation restores settings input and focus.
+PASS: F6 reaches the compact Web Server menu.
+PASS: F6 restores content focus.
+PASS: No local cancellation before server acceptance.
+PASS: Compact progress leaves room for content.
+PASS: Failed cancellation is visible and retryable.
+PASS: Cancellation request waits for a terminal result.
+PASS: Server-confirmed cancellation is reported.
+PASS: Loss of a server operation is not reported as cancellation.
+PASS: Widening restores the cached sites grid.
+PASS: A replacement login hides the previous workspace and clears operation history.
+PASS: Runtime uninstall requires a Component Center action.
+PASS: Changing the selected Nginx while confirming blocks runtime uninstall.
+PASS: Confirmed runtime uninstall dispatches through Component Center.
+PASS Nginx desktop HTTPS controller, review drift, original receipt, missing receipt and grant revocation.
+PASS Nginx desktop cancellation, selection changed in flight and session invalidation.
