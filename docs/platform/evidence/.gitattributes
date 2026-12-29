@@ -315,3 +315,7 @@ p5-462-server.txt -text whitespace=cr-at-eol
 p5-463-workspace.txt -text whitespace=cr-at-eol
 p5-464-desktop.txt -text whitespace=cr-at-eol
 p5-464-verify.txt -text whitespace=cr-at-eol
+p5-464-db.txt -text whitespace=cr-at-eol
+p5-464-removed.txt -text whitespace=cr-at-eol
+p5-466-user.txt -text whitespace=cr-at-eol
+p5-466-cache.txt -text whitespace=cr-at-eol

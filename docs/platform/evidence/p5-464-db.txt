@@ -1,0 +1,3 @@
+PASS windowsSystem database sharing violation at CleanPlatformData, recovery unconfirmed, quick_check and marker intact uplan-4efa313b74ae4657a8ebb9d1ad662e36
+PASS windowsSystem same identity after reinstall, original database marker and quick_check verified
+PASS windowsSystem healthy same-host reinstall, new confirmed purge removed platform data uplan-fd5de50ca0e04fcd99be6d8cc51e1d2a
