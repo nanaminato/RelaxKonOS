@@ -1,0 +1,13 @@
+archive d7a493d61505bdcb7f64264b78cbf58da5af3382ddb541b2f1b43ddde7c36939 225280
+bundle: OK
+Ran 39 tests in 94.806s
+OK
+test_data_failure_keeps_identity (__main__.RetainedComponentChecks.test_data_failure_keeps_identity) ... ok
+test_final_record_survives_without_keys_and_cannot_be_reinstalled (__main__.RetainedComponentChecks.test_final_record_survives_without_keys_and_cannot_be_reinstalled) ... ok
+test_purge_does_not_select_components (__main__.RetainedComponentChecks.test_purge_does_not_select_components) ... ok
+test_unexpected_purge_snapshot_refused_before_stop (__main__.RetainedComponentChecks.test_unexpected_purge_snapshot_refused_before_stop) ... ok
+PASS isolated uninstaller checks
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed

@@ -1,0 +1,28 @@
+archive fbff430d317d36957212ed3d9eee9da5c41a5656ebcbf780f26ebb09e5c9a697 279142400
+bundle: OK
+PASS verified systemd runner
+PASS outstanding maintenance blocked before stopping services
+PASS system uninstall uplan-91d8b40b18d14213a62b8fade94c1e0b steps 7 keep False purge False
+PASS retained nested receipts and reinstalled with same identity
+PASS system uninstall uplan-75e9283c5e184def8d41c6c69b603748 steps 8 keep False purge True
+PASS failed archive left no temporary receipt
+PASS failed archive preserved platform, changed selection and altered local receipt refused
+PASS system uninstall uplan-013844bb43d54750ba61873de1f93b94 steps 8 keep False purge True
+PASS same plan and original component operation verified in another process without redispatch
+PASS system uninstall uplan-9ef20376f16c48b3beca579fe1cd9c4e steps 8 keep False purge True
+PASS refused first program approval retained Guardian and Core, changed selection denied, same plan resumed with original receipt
+PASS LinuxSystem injected server directory removal failure after approval, unconfirmed recovery, original database, retained identity and private keys uplan-05f13baeb7d74a9085ca755ae0247d76
+PASS LinuxSystem missing and substituted retained identity refused, program absent and record and database unchanged
+PASS LinuxSystem private stopped snapshot, matching owner and database digests ['event-alerts.db', 'relaxkonos.db', 'security-audit.db']
+PASS LinuxSystem missing, shortened, public or aliased snapshot and redirected or changed database refused before publication
+PASS LinuxSystem missing database set restored for the service account, quick_check and health verified, snapshot removed
+PASS system uninstall uplan-cd174e67d49846129335258dda1b11b9 steps 6 keep False purge True
+PASS LinuxSystem same-identity reinstall and fresh confirmed purge uplan-cd174e67d49846129335258dda1b11b9
+PASS LinuxSystem release detached, injected failure after deleting Server assembly, cleanup skipped and database preserved uplan-10973f3dfd374a8fbbeaef47290605e2
+PASS system uninstall uplan-2fd53eca7a684a7181d74365944eb3f4 steps 6 keep False purge True
+PASS LinuxSystem same version and identity replaced incomplete release, healthy install and fresh purge
+PASS LinuxSystem staged component uninstall and cleanup
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed
