@@ -97,6 +97,7 @@ internal static class BookmarkUninstallChecks
 
             CheckBackups(db, factory, validity, scope, user, directory).GetAwaiter().GetResult();
             CheckBackups(db, factory, validity, scope, user, directory, custom: true).GetAwaiter().GetResult();
+            CheckBackupInterruption(db, factory, validity, scope, user, directory).GetAwaiter().GetResult();
             var interrupted = Handoff(false, timeout: true);
             TestAssert.True(interrupted.Inspect(true) == null, "Interrupted shutdown must not seal.");
             var loggedOut = Handoff(true);
@@ -242,6 +243,60 @@ internal static class BookmarkUninstallChecks
                 is { CleanupPending: false }, "Offline removal failed, repeated or lost receipt.");
         if (custom) Console.WriteLine("PASS P5 custom backup scope, registration withdrawal, invalid inventory, exact target and receipt.");
         else Console.WriteLine("PASS P5 offline definition backup revocation, mode, shutdown seal, replaced object and single-use receipt.");
+    }
+
+    private static async Task CheckBackupInterruption(RelaxKonOsDbContext db, IDbContextFactory<RelaxKonOsDbContext> factory,
+        SessionValidityService validity, BusinessRemovalScope owner, ClaimsPrincipal principal, string directory)
+    {
+        var environment = new TestHostEnvironment(directory);
+        var options = new BackupRecoveryOptions
+        {
+            RootDirectory = BackupRecoveryOptions.DefaultDirectoryName,
+            KeyEncryptionKeyBase64 = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+        };
+        var store = new BackupRecoveryManifestStore(environment, options);
+        var objects = new BackupRecoveryObjectStore(environment, options, new ConfigurationBackupRecoveryKeyProvider(options));
+        var entry = await BackupRecoveryKeyProviderChecks.CreateVerifiedAsync(store, objects, Guid.NewGuid(), options, "interrupt");
+        var id = entry.Manifest.BackupId;
+        var review = store.ReviewRemoval(id, owner, objects, uninstall: true);
+        var selection = store.UninstallSelection(id, owner, new(review, id), objects);
+        var service = new BusinessUninstall(factory, validity, NullLogger<BusinessUninstall>.Instance);
+        service.Initialize(db);
+        var grant = service.AuthorizeBackup(principal, selection, default)!;
+        await service.StoppedAsync(default);
+        var removal = new OfflineBusinessRemoval(directory, grant.AuthorizationId, false);
+        var target = removal.Inspect(true)!.Single();
+        var path = removal.ResourcePath(target);
+        using (var tx = db.Database.BeginTransaction())
+        {
+            bool Authorized() => BusinessUninstall.Read(db, grant.AuthorizationId, true) == target;
+            // The independent ledger is durable, but SQLite has not consumed this grant yet.
+            TestAssert.True(!BackupRecoveryManifestStore.CheckUninstall(db, directory, selection, owner, Authorized,
+                () => throw new IOException("simulated interruption after ledger commit")), "Interruption ignored.");
+            tx.Rollback();
+        }
+        var reopened = new BackupRecoveryManifestStore(environment, options);
+        var pending = reopened.RemovalReceipt(id, review.PlanId, owner);
+        TestAssert.True(pending is { CleanupPending: true } && File.Exists(path) &&
+            db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM business_uninstall_grants WHERE state=1").Single() == 1 &&
+            new OfflineBusinessRemoval(directory, grant.AuthorizationId, false).Inspect(true) == null &&
+            !removal.Apply(target.Resource, null, default), "Committed removal could be replayed before host startup.");
+        service.Initialize(db);
+        options.KeyEncryptionKeyBase64 = null;
+        var restart = new BackupRecoveryObjectStore(environment, options, new ConfigurationBackupRecoveryKeyProvider(options));
+        var coordinator = new BackupRecoveryCoordinator(reopened, restart, options, NullLogger<BackupRecoveryCoordinator>.Instance);
+        File.Move(path, path + ".original");
+        File.Copy(path + ".original", path);
+        await coordinator.StartAsync(default);
+        TestAssert.True(File.Exists(path) && reopened.RemovalReceipt(id, review.PlanId, owner) == pending,
+            "Startup removed an unreviewed replacement.");
+        File.Delete(path);
+        File.Move(path + ".original", path);
+        await coordinator.StartAsync(default);
+        var final = new BackupRecoveryManifestStore(environment, options);
+        TestAssert.True(!File.Exists(path) && final.RemovalReceipt(id, review.PlanId, owner) == (pending! with { CleanupPending = false }),
+            "Restart lost the committed receipt or left its verified ciphertext behind.");
+        Console.WriteLine("PASS P5 interruption after ledger commit, SQLite rollback, replay denial, replacement retained and keyless recovery.");
     }
 
     private static async Task CheckTunnels(RelaxKonOsDbContext db, IDbContextFactory<RelaxKonOsDbContext> factory,
