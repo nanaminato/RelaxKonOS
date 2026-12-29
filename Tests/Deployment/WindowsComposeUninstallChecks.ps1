@@ -14,6 +14,16 @@ if ($end -lt 1) { throw 'Missing selection parser.' }
 $select = [scriptblock]::Create($body.Substring(0,$end) + [Environment]::NewLine +
     '[pscustomobject]@{Targets=$businessTargets; Selection=$businessSelection}')
 $index = 'a'*32
+$ordered = @(('bkm-' + ('a'*64)), ('hst-' + ('b'*64)))
+$ordered += @('sub','prf','tpf','tdf','bdf','cps','crt','inp') | ForEach-Object { "$_-$index-" + ('b'*64) }
+$flags = [ordered]@{
+    InboundAuthorization=$ordered[9]; CertificateAuthorization=$ordered[8]; ComposeAuthorization=$ordered[7]
+    BackupAuthorization=$ordered[6]; TunnelAuthorizations=($ordered[4..5] -join ',')
+    ProxyAuthorizations=($ordered[2..3] -join ','); HistoryAuthorization=$ordered[1]; BookmarkAuthorization=$ordered[0]
+}
+$combined = & $select @flags
+if ($combined.Selection -cne ($ordered -join ',') -or $combined.Targets.Count -ne 10) { throw 'Changed business order.' }
+Write-Output 'PASS Windows canonical selection across all business categories with caller order within each batch'
 $code = "cps-$index-" + ('b'*64)
 $target = "docker.compose-sources.$index"
 $previous = "bdf-$index-" + ('c'*64)

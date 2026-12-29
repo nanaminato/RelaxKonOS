@@ -141,7 +141,7 @@ Windows 个人版带此授权时，从原账号和桌面会话执行。引擎核
 
 Linux 系统版使用 `--tunnel-authorizations "$codes"`，Windows 系统版使用 `-TunnelAuthorizations $codes`。在桌面隧道管理器或 [Android 隧道详情](../Client/RelaxKonOS.Client.Android/docs/features/Tunnels.md#在系统版-server-卸载时删除一条记录)中选择“卸载时删除…”，确认后显示整串授权码。保持窗口打开直到交接完成。也可以通过[隧道管理接口](../docs/applications/RelaxKonOS.FRP_Integration.Implementation.md#平台卸载时处理隧道记录)逐项授权。用英文逗号连接同一主机的授权码，避免写入文件、历史记录或日志。仅在可信的本机使用，其他具备权限的用户可能看到进程参数。
 
-代理与隧道合计最多 16 项。按书签、代理、隧道的顺序执行，同一类别按传入顺序逐项提交。核对 `tunnels.definitions.<记录ID>` 和 `tunnels.profiles.<记录ID>`，记录 ID 是 32 位小写十六进制。保留数据时也会删除明确选择的记录。含定义的档案不能与其定义一并删除。未选档案、定义、令牌或绑定仍会阻止清空。清空前先处理保留项，重新读取档案并授权。
+两种系统版按书签、历史、出站代理、隧道、定义备份、Compose 项目源文件、证书、入站凭据或代理用户的顺序执行。书签和历史各占一项，其余类别合计最多 16 项。出站代理与隧道各自按传入顺序逐项提交。同一记录不能重复选择。核对 `tunnels.definitions.<记录ID>` 和 `tunnels.profiles.<记录ID>`，记录 ID 是 32 位小写十六进制。保留数据时也会删除明确选择的记录。含定义的档案不能与其定义一并删除。未选档案、定义、令牌或绑定仍会阻止清空。清空前先处理保留项，重新读取档案并授权。
 
 `--remove-data` / `-RemoveData` 仅请求删除平台数据。Windows 数据根下的 `webserver` 或 Linux 的 `webserver/nginx` 有内容时以 `webserver.nginx` 阻止清空。即使选择移除组件也先保留数据，核实[受管 Nginx](../docs/applications/RelaxKonOS.WebServerManager.Design.md#平台清空与受管-nginx)和业务文件后再处理清空。隧道配置、定义、凭据、独立实例绑定和平台内的 FRP 配置、恢复材料或运行目录内容均阻止清空。未决 FRPC 发布或不完整的独立实例台账也阻止显式移除 FRP。可保留数据卸载平台，待恢复原发布后重新核对。Windows 仍需同时指定 `-ConfirmRemoveData`。四种模式的离线检查均要求 SQLite 清空检查涉及的台账是普通表，订阅草稿不得残留操作号、身份、前序身份、下载时间或撤销标记。未单独授权删除的书签、订阅定义及默认 application-deployments 目录下的任何内容都会阻止清空，任一项存在时请选择保留数据卸载。停服建立基准后，即使默认部署目录、证书材料目录或 Compose 的 managed、preview 目录仍为空，替换目录也会导致本次清空停止。应核实更改来源后重新检查，已删除的程序不会自动恢复。Windows 数据目录内存在受保护的入站状态、暂存文件、授权头或归属待核实的 managed-mihomo 目录时，会阻止清空。
 

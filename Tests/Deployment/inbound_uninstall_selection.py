@@ -22,6 +22,14 @@ def main():
     assert valid.returncode == 0, valid.stderr
     assert valid.stdout.splitlines() == [cert + "," + grant, f"certificates.leaves.{key},proxy.inbound.{key}"]
     principal = f"inp-{key}-" + "d" * 64
+    ordered = ["bkm-" + "a" * 64, "hst-" + "b" * 64] + [
+        f"{kind}-{key}-" + "b" * 64 for kind in ("sub", "prf", "tpf", "tdf", "bdf", "cps", "crt", "inp")]
+    combined = parse(flag, ordered[9], "--certificate-authorization", ordered[8],
+                     "--compose-authorization", ordered[7], "--backup-authorization", ordered[6],
+                     "--tunnel-authorizations", ",".join(ordered[4:6]), "--proxy-authorizations", ",".join(ordered[2:4]),
+                     "--history-authorization", ordered[1], "--bookmark-authorization", ordered[0])
+    assert combined.returncode == 0 and combined.stdout.splitlines()[0] == ",".join(ordered)
+    print("PASS Linux canonical selection across all business categories with caller order within each batch")
     selected = parse(flag, principal)
     assert selected.returncode == 0 and selected.stdout.splitlines() == [principal, f"proxy.principals.{key}"]
     for options in [(flag, grant), ("--remove-data",), ("--resume-plan", "uplan-" + key)]:

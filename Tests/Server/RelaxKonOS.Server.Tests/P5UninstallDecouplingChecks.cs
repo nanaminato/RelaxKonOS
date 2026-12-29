@@ -6,6 +6,7 @@ internal static class P5UninstallDecouplingChecks
 {
     public static async Task RunAsync()
     {
+        CheckBusinessSelection();
         await VerifyPlatformDriverAsync();
         var fixedNow = new DateTimeOffset(2026, 12, 17, 14, 0, 0, TimeSpan.Zero);
         var coordinator = new UninstallPlanCoordinator(() => fixedNow);
@@ -328,6 +329,33 @@ internal static class P5UninstallDecouplingChecks
             "Platform binaries must be removed before platform data is cleaned.");
 
         Console.WriteLine("PASS: P5 decoupled uninstall planning, mandatory blockers, fail-stop execution, and retry receipt reconciliation.");
+    }
+
+    private static void CheckBusinessSelection()
+    {
+        static string Code(string prefix, int id = 1, char nonce = 'a') => $"{prefix}-{id:x32}-{new string(nonce, 64)}";
+        static bool Accepted(params string[] codes) => OfflineBusinessRemoval.ValidSelection(string.Join(',', codes), true);
+        var bookmarks = "bkm-" + new string('a', 64);
+        var history = "hst-" + new string('b', 64);
+        string[] selection = [bookmarks, history, Code("sub"), Code("prf"), Code("tpf"), Code("tdf"),
+            Code("bdf"), Code("cps"), Code("crt"), Code("inp")];
+        TestAssert.Assert(Accepted(selection) && Accepted(Code("prf"), Code("sub"), Code("tdf"), Code("tpf")) &&
+            Accepted(Code("bdf"), Code("crt"), Code("inc")), "Canonical or sparse selection rejected.");
+        foreach (var index in new[] { 0, 1, 3, 5, 6, 7, 8 })
+        {
+            var changed = selection.ToArray();
+            (changed[index], changed[index + 1]) = (changed[index + 1], changed[index]);
+            TestAssert.Assert(!Accepted(changed), "Coordinator accepted an out-of-order business category.");
+        }
+        foreach (var kind in new[] { "prf", "sub", "tdf", "tpf" })
+            TestAssert.Assert(!Accepted(Code(kind), Code(kind, nonce: 'b')), "Two grants selected the same record.");
+        foreach (var kind in new[] { "bdf", "cps", "crt", "inc", "inp" })
+            TestAssert.Assert(!Accepted(Code(kind), Code(kind, 2)), "Singleton target accepted twice.");
+        var full = Enumerable.Range(1, 16).Select(i => Code("sub", i)).ToArray();
+        TestAssert.Assert(Accepted([bookmarks, history, ..full]) && !Accepted([..full, Code("crt")]) &&
+            !Accepted(Code("inc"), Code("inp", 2)) && !Accepted(Code("prf"), "") &&
+            !OfflineBusinessRemoval.ValidSelection(Code("sub"), false), "Incorrect record count or installation mode.");
+        Console.WriteLine("PASS P5 business selection order, repeated targets, system-only limits and both browser slots.");
     }
 
     private static async Task VerifyPlatformDriverAsync()

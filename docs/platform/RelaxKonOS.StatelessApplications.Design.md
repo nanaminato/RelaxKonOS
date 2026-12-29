@@ -333,7 +333,7 @@ Linux 系统版 SSH 预览分别列出证书续期、PostgreSQL 备份和订阅�
 | 已禁用且无发布、回滚或未撤销订阅引用的入站凭据 | [490](RelaxKonOS.StatelessApplications.Acceptance.md#inbound-uninstall-490)、[492](RelaxKonOS.StatelessApplications.Acceptance.md#inbound-uninstall-492) | [491](RelaxKonOS.StatelessApplications.Acceptance.md#inbound-uninstall-491)、[493](RelaxKonOS.StatelessApplications.Acceptance.md#inbound-uninstall-493) | 未开放 | 未开放 |
 | 无凭据的代理用户 | [496](RelaxKonOS.StatelessApplications.Acceptance.md#inbound-uninstall-496)、[497](RelaxKonOS.StatelessApplications.Acceptance.md#inbound-uninstall-497)、[498](RelaxKonOS.StatelessApplications.Acceptance.md#inbound-uninstall-498) | [496](RelaxKonOS.StatelessApplications.Acceptance.md#inbound-uninstall-496)、[497](RelaxKonOS.StatelessApplications.Acceptance.md#inbound-uninstall-497)、[498](RelaxKonOS.StatelessApplications.Acceptance.md#inbound-uninstall-498) | 未开放 | 未开放 |
 
-[离线执行器](../../RelaxKonOS.Server/Stateless/OfflineBusinessRemoval.cs)先核对授权组合。书签和历史可各选一项。系统版另有 16 个记录名额，备份、Compose、证书各限一项，入站凭据和代理用户合计限一项。最后四类只能用于保留平台数据的卸载。入站目标共用同一代加密账本，新授权会替换旧授权。
+[离线执行器](../../RelaxKonOS.Server/Stateless/OfflineBusinessRemoval.cs)先核对授权组合。按书签、历史、出站代理、隧道、备份、Compose、证书、入站目标的顺序接收，类别乱序或同一记录重复选择时在打开数据库前拒绝。同类出站代理或隧道记录保持选择顺序。书签和历史可各选一项。系统版另有 16 个记录名额，备份、Compose、证书各限一项，入站凭据和代理用户合计限一项。最后四类只能用于保留平台数据的卸载。入站目标共用同一代加密账本，新授权会替换旧授权。
 
 [清空预检](../../RelaxKonOS.Server/Stateless/UninstallPlanCoordinator.cs)还会检查运行任务、未决操作、外部资源依赖和保留数据。上表没有覆盖整份入站账本、仍在运行的代理配置、应用部署实例目录或 Nginx 存储的销毁。防火墙责任记录必须先按规则归属处置，不能把它作为普通业务清理项。
 

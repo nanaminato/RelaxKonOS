@@ -46,18 +46,32 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
     {
         if (list.Length > 1770) return false;
         var items = list.Split(',');
-        if (items.Length > 18 || items.Distinct().Count() != items.Length) return false;
-        // The engines order account selections before the system-only records.
+        // Match both bootstrap engines without reordering the caller's records.
         var offset = BrowserApiRoutes.IsUninstallAuthorizationId(items[0]) ? 1 : 0;
         if (offset < items.Length && BrowserApiRoutes.IsHistoryUninstallAuthorizationId(items[offset])) offset++;
         if (offset == items.Length) return true;
-        return system && items.Length - offset <= 16 && items.Count(DockerApiRoutes.IsSourceAuthorization) <= 1 &&
-            items.Count(BusinessUninstall.BackupId) <= 1 && items.Count(CertificateApiRoutes.IsUninstallAuthorization) <= 1 &&
-            items.Count(ProxyServerRoutes.IsInboundAuthorization) <= 1 &&
-            items.Skip(offset).All(id => ProxyServerRoutes.IsInboundAuthorization(id) || CertificateApiRoutes.IsUninstallAuthorization(id) ||
-                (OperatingSystem.IsLinux() || OperatingSystem.IsWindows()) && DockerApiRoutes.IsSourceAuthorization(id) ||
-                BusinessUninstall.BackupId(id) || RelaxKonOS.Protocol.Proxy.ProxyApiRoutes.IsUninstallAuthorizationId(id) ||
-                TunnelApiRoutes.IsUninstallAuthorizationId(id));
+        if (!system || items.Length - offset > 16) return false;
+
+        // A second nonce for the same kind and record still selects the same target.
+        var targets = new HashSet<string>(StringComparer.Ordinal);
+        bool ReadBatch(Func<string, bool> accepts)
+        {
+            while (offset < items.Length && accepts(items[offset]))
+            {
+                // The first 36 characters are the type prefix and the 32-digit record ID.
+                if (!targets.Add(items[offset][..36])) return false;
+                offset++;
+            }
+            return true;
+        }
+        if (!ReadBatch(RelaxKonOS.Protocol.Proxy.ProxyApiRoutes.IsUninstallAuthorizationId) ||
+            !ReadBatch(TunnelApiRoutes.IsUninstallAuthorizationId)) return false;
+        if (offset < items.Length && BusinessUninstall.BackupId(items[offset])) offset++;
+        if (offset < items.Length && (OperatingSystem.IsLinux() || OperatingSystem.IsWindows()) &&
+            DockerApiRoutes.IsSourceAuthorization(items[offset])) offset++;
+        if (offset < items.Length && CertificateApiRoutes.IsUninstallAuthorization(items[offset])) offset++;
+        if (offset < items.Length && ProxyServerRoutes.IsInboundAuthorization(items[offset])) offset++;
+        return offset == items.Length;
     }
 
     private RelaxKonOsDbContext Open(bool writable)
