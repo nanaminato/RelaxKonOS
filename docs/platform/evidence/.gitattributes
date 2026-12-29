@@ -325,3 +325,6 @@ p5-468-default.txt -text whitespace=cr-at-eol
 p5-469-custom.txt -text whitespace=cr-at-eol
 p5-469-verify.txt -text whitespace=cr-at-eol
 p5-470-workspace.txt -text whitespace=cr-at-eol
+p5-469-partial.txt -text whitespace=cr-at-eol
+p5-469-removed.txt -text whitespace=cr-at-eol
+p5-472-interrupt.txt -text whitespace=cr-at-eol

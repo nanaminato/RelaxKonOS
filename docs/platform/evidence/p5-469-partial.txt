@@ -1,0 +1,6 @@
+PASS WindowsSystem definition backup verified, online proof separation, invalid grant and purge combination refused before stop
+PASS WindowsSystem locked ciphertext stopped at stage six with one committed retirement and no program removal
+PASS WindowsSystem startup without key completed original backup receipt, removed pending ciphertext and refused replay
+PASS WindowsSystem same identity, receipt and source after reinstall without recovery key, purge still blocked
+PASS WindowsSystem isolated fixture handoff and confirmed purge
+PASS removed temporary Windows account and profile
