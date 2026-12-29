@@ -24,6 +24,7 @@ public static class ProxyServerRoutes
     public const string Rollback = Configuration + "/rollback";
     public const string Recovery = Root + "/recovery";
 
+    public const string Drafts = Root + "/drafts";
     public const string Principals = Root + "/principals";
     public const string PrincipalPattern = Principals + "/{id:guid}";
 
@@ -34,7 +35,8 @@ public static class ProxyServerRoutes
     public const string UninstallRevokePattern = "/uninstall/revoke";
     public const string UninstallReceiptPattern = "/uninstall/receipts/{planId}";
 
-    public static bool IsInboundAuthorization(string? value) => IsPrincipalAuthorization(value) || IsCredentialAuthorization(value) || IsSubscriptionAuthorization(value);
+    public static bool IsInboundAuthorization(string? value) => IsPrincipalAuthorization(value) || IsCredentialAuthorization(value) || IsSubscriptionAuthorization(value) || IsDraftAuthorization(value);
+    public static bool IsDraftAuthorization(string? value) => IsAuthorization(value, "ind-");
     public static bool IsSubscriptionAuthorization(string? value) => IsAuthorization(value, "ins-");
     public static bool IsPrincipalAuthorization(string? value) => IsAuthorization(value, "inp-");
     public static bool IsCredentialAuthorization(string? value) => IsAuthorization(value, "inc-");
@@ -177,6 +179,17 @@ public sealed record AuthorizeInboundSubscription(InboundSubscriptionReview Revi
 public sealed record RevokeInboundSubscription(string AuthorizationId);
 public sealed record InboundSubscriptionReceipt(string PlanId, Guid SubscriptionId);
 public sealed record InboundSubscriptionAuthorization(string PlanId, Guid SubscriptionId, string AuthorizationId, DateTimeOffset ExpiresAt);
+
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+public sealed record InboundDraftReview(string PlanId, Guid DraftId, string Name, long ConfigurationRevision,
+    Guid? CertificateId, bool RemovesKey,
+    string RemovalRevision, long ExpiresUnixSeconds, string Proof);
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+public sealed record AuthorizeInboundDraft(InboundDraftReview Review, bool Confirmed);
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+public sealed record RevokeInboundDraft(string AuthorizationId);
+public sealed record InboundDraftReceipt(string PlanId, Guid DraftId);
+public sealed record InboundDraftAuthorization(string PlanId, Guid DraftId, string AuthorizationId, DateTimeOffset ExpiresAt);
 
 public sealed record ProxyServerCredentialRequest(
     Guid? Id,

@@ -80,6 +80,27 @@ internal static class InboundRemovalEndpoints
         return CryptographicOperations.FixedTimeEquals(Proof(scope, review), Convert.FromHexString(review.Proof));
     }
 
+    private static byte[] Proof(BusinessRemovalScope scope, InboundDraftReview review) =>
+        HMACSHA256.HashData(Key, JsonSerializer.SerializeToUtf8Bytes(new { Kind = "draft", scope.Binding, Review = review with { Proof = "" } }));
+
+    internal static InboundDraftReview? ReviewDraft(BusinessRemovalScope scope, ProxyServerState state, Guid id)
+    {
+        if (InboundRecordTransition.EligibleDraft(state, id) is not { } draft) return null;
+        var review = new InboundDraftReview($"uplan-{Guid.NewGuid():N}", id, draft.Inbound.Name, state.Configuration.Revision,
+            draft.Inbound.CertificateId, draft.RemovesKey, draft.Revision,
+            DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds(), "");
+        return review with { Proof = Convert.ToHexString(Proof(scope, review)) };
+    }
+
+    internal static bool VerifiedDraft(BusinessRemovalScope scope, Guid id, AuthorizeInboundDraft? request)
+    {
+        if (request is not { Confirmed: true, Review: { Proof.Length: 64 } review } || id == Guid.Empty ||
+            id != review.DraftId || !BrowserApiRoutes.IsRemovalPlanId(review.PlanId) ||
+            review.ExpiresUnixSeconds <= DateTimeOffset.UtcNow.ToUnixTimeSeconds() ||
+            !review.Proof.All(char.IsAsciiHexDigitUpper)) return false;
+        return CryptographicOperations.FixedTimeEquals(Proof(scope, review), Convert.FromHexString(review.Proof));
+    }
+
     private static bool Allowed(HttpContext http, out BusinessRemovalScope scope)
     {
         http.Response.Headers.CacheControl = "no-store";
@@ -97,6 +118,7 @@ internal static class InboundRemovalEndpoints
     {
         MapPrincipals(app, policy);
         MapSubscriptions(app, policy);
+        MapDrafts(app, policy);
         var group = app.MapGroup(ProxyServerRoutes.Credentials).RequireAuthorization(policy).WithTags("Proxy Server")
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4096));
 
@@ -221,6 +243,49 @@ internal static class InboundRemovalEndpoints
             if (!BrowserApiRoutes.IsRemovalPlanId(planId)) return Results.BadRequest();
             var db = http.RequestServices.GetRequiredService<RelaxKonOsDbContext>();
             return InboundRemovalReceipts.FindSubscription(db, scope, planId) is { } receipt ? Results.Ok(receipt) : Results.NotFound();
+        });
+    }
+
+    private static void MapDrafts(IEndpointRouteBuilder app, string policy)
+    {
+        var group = app.MapGroup(ProxyServerRoutes.Drafts).RequireAuthorization(policy).WithTags("Proxy Server")
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4096));
+
+        group.MapPost(ProxyServerRoutes.UninstallReviewPattern, (Guid id, HttpContext http, ModuleResidencyCoordinator coordinator) =>
+            WithStore(http, coordinator, async (store, scope, ct) =>
+            {
+                var state = await store.ReadAsync(ct);
+                var review = ReviewDraft(scope, state, id);
+                return review == null ? Results.Conflict() : Results.Ok(review);
+            }));
+
+        group.MapPost(ProxyServerRoutes.UninstallAuthorizePattern, (Guid id, AuthorizeInboundDraft? request,
+            HttpContext http, ModuleResidencyCoordinator coordinator) =>
+            WithStore(http, coordinator, async (store, scope, ct) =>
+            {
+                if (!VerifiedDraft(scope, id, request)) return Results.BadRequest();
+                var review = request!.Review;
+                var change = await InboundRecordTransition.PrepareAsync(store, InboundRecordKind.Draft, id, review.RemovalRevision, ct);
+                if (change == null) return Results.Conflict();
+                var approved = http.RequestServices.GetRequiredService<BusinessUninstall>().AuthorizeDraft(http.User,
+                    review.PlanId, DateTimeOffset.FromUnixTimeSeconds(review.ExpiresUnixSeconds), change, ct);
+                return approved == null ? Results.Conflict() : Results.Ok(approved);
+            }));
+
+        group.MapPost(ProxyServerRoutes.UninstallRevokePattern, (RevokeInboundDraft? request, HttpContext http) =>
+        {
+            if (!Allowed(http, out var scope)) return Results.Forbid();
+            if (request == null || !ProxyServerRoutes.IsDraftAuthorization(request.AuthorizationId)) return Results.BadRequest();
+            return http.RequestServices.GetRequiredService<BusinessUninstall>().Revoke(scope, http.User, request.AuthorizationId)
+                ? Results.NoContent() : Results.Conflict();
+        });
+
+        group.MapGet(ProxyServerRoutes.UninstallReceiptPattern, (string planId, HttpContext http) =>
+        {
+            if (!Allowed(http, out var scope)) return Results.Forbid();
+            if (!BrowserApiRoutes.IsRemovalPlanId(planId)) return Results.BadRequest();
+            var db = http.RequestServices.GetRequiredService<RelaxKonOsDbContext>();
+            return InboundRemovalReceipts.FindDraft(db, scope, planId) is { } receipt ? Results.Ok(receipt) : Results.NotFound();
         });
     }
 

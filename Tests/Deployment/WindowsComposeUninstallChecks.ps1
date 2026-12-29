@@ -101,8 +101,16 @@ $chosen = & $select -InboundAuthorization $subscription -ComposeAuthorization $c
 if ($chosen.Selection -cne "$code,$subscription" -or ($chosen.Targets -join ',') -cne "$target,proxy.inbound-subscriptions.$index") {
     throw 'Unexpected inbound subscription selection.'
 }
+$draft = "ind-$index-" + ('f'*64)
+$chosen = & $select -InboundAuthorization $draft -ComposeAuthorization $code
+if ($chosen.Selection -cne "$code,$draft" -or ($chosen.Targets -join ',') -cne "$target,proxy.inbound-drafts.$index") {
+    throw 'Unexpected inbound draft selection.'
+}
 foreach ($bad in @(
     @{Mode='windowsUser'}, @{RemoveData=$true}, @{ResumePlan=('uplan-' + ('d'*32))},
+    @{InboundAuthorization=$draft;Mode='windowsUser'}, @{InboundAuthorization=$draft;RemoveData=$true},
+    @{InboundAuthorization=$draft;ResumePlan=('uplan-' + ('d'*32))},
+    @{InboundAuthorization=$draft.ToUpperInvariant()}, @{InboundAuthorization="$draft,$subscription"},
     @{InboundAuthorization=$subscription;Mode='windowsUser'}, @{InboundAuthorization=$subscription;RemoveData=$true},
     @{InboundAuthorization=$subscription;ResumePlan=('uplan-' + ('d'*32))},
     @{InboundAuthorization=$subscription.ToUpperInvariant()}, @{InboundAuthorization="$subscription,$principal"},
@@ -115,7 +123,7 @@ foreach ($bad in @(
     try { & $select @bad | Out-Null; throw 'Invalid selection accepted.' }
     catch { if ($_.Exception.Message -notin @('Invalid inbound approval or uninstall mode.', 'Too many selected records.')) { throw } }
 }
-Write-Output 'PASS Windows revoked subscription selection, cross-kind rejection and retention rules'
+Write-Output 'PASS Windows disabled draft and revoked subscription selection, cross-kind rejection and retention rules'
 $receipt.completed[0].targetId = $target
 $receipt.completed[1].targetId = $expected
 $steps = @($target,$expected,'programs')

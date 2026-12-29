@@ -236,13 +236,13 @@ UI 先选择目标：VLESS/Trojan/Hysteria2 分享 URI、sing-box 配置、Mihom
 
 #### 停服后的单条入站草稿交接
 
-加密账本支持单独移除已禁用的入站草稿。必须没有凭据引用，包括禁用或过期的凭据，也不能出现在当前发布、回滚或未决发布中。评审绑定草稿 ID、配置修订、完整配置及该草稿的 REALITY 密钥。重复 ID、重复密钥、密钥被其他入站共用或关联不明时拒绝交接。提交只移除该草稿及独占的密钥，配置修订递增，其他草稿、订阅基地址、凭据、用户和证书均保留。不会发布到引擎。存储层覆盖见[加密交接测试](../../Tests/ProxyServer/InboundCredentialTransitionChecks.cs)。
+加密账本支持单独移除已禁用的入站草稿。必须没有凭据引用，包括禁用或过期的凭据，也不能出现在当前发布、回滚或未决发布中。评审绑定草稿 ID、配置修订、完整配置及该草稿的 REALITY 密钥。重复 ID、重复密钥、密钥被其他入站共用或关联不明时拒绝交接。提交只移除该草稿及独占的密钥，配置修订递增，其他草稿、订阅基地址、凭据、用户和证书均保留。不会发布到引擎。存储层覆盖见[加密交接测试](../../Tests/ProxyServer/InboundCredentialTransitionChecks.cs)。系统版控制端可通过[草稿交接接口](../architecture/RelaxKonOS.Protocol.md#入站代理凭据管理)评审和签发一次性授权，在保留平台数据的第 6 阶段使用。凭据、代理用户、订阅和草稿共用一个授权位置。重装后按计划 ID 查询草稿回执。
 
 #### 单条已撤销入站订阅的移除
 
 加密账本支持逐条删除已撤销的订阅。当前服务进程用临时密钥绑定整条记录的修订。删除在发布锁内复核明确确认、撤销状态、目标唯一性、令牌摘要无重复、没有待处理发布以及当前修订一致。删除仅移除该订阅记录，保留凭据、其他订阅和原签发回执。相同签发键的重试不能生成新链接。过期但未撤销的记录仍须先撤销。存储层测试见 [ProxyServer](../../Tests/ProxyServer/Program.cs)。桌面端代理服务端 1.0.5 选择已撤销的订阅后，核对订阅 ID 和凭据 ID，再确认删除。切换选择后需重新确认。服务端通过[订阅移除接口](../architecture/RelaxKonOS.Protocol.md)受理操作，按操作号查询结果。删除会释放一条订阅名额，签发回执仍计入操作限额。
 
-系统版控制端还可通过[卸载接口](../architecture/RelaxKonOS.Protocol.md#入站代理凭据管理)评审订阅及其凭据，明确确认后向保留数据的卸载器交接。第 6 阶段只处理 `proxy.inbound-subscriptions.<订阅ID>`，复核加密账本与评审时一致。重装后按原账号、工作区和计划查询订阅回执。凭据、代理用户和订阅合计只能交接一项。桌面端代理服务端 1.0.6 和 [Android](../../Client/RelaxKonOS.Client.Android/docs/features/ProxyServer.md) 在订阅列表提供“卸载时删除订阅”。对照订阅 ID、凭据 ID 和计划签发授权，关闭窗口时尝试撤销未使用的授权。[第 503 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#inbound-subscription-503)已验两种系统版的在线删除和保留数据卸载。[第 504 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#inbound-subscription-504)已验原生桌面和 Android 模拟器分别交接给两种系统版。
+系统版控制端还可通过[卸载接口](../architecture/RelaxKonOS.Protocol.md#入站代理凭据管理)评审订阅及其凭据，明确确认后向保留数据的卸载器交接。第 6 阶段只处理 `proxy.inbound-subscriptions.<订阅ID>`，复核加密账本与评审时一致。重装后按原账号、工作区和计划查询订阅回执。每次只能交接一个入站目标。桌面端代理服务端 1.0.6 和 [Android](../../Client/RelaxKonOS.Client.Android/docs/features/ProxyServer.md) 在订阅列表提供“卸载时删除订阅”。对照订阅 ID、凭据 ID 和计划签发授权，关闭窗口时尝试撤销未使用的授权。[第 503 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#inbound-subscription-503)已验两种系统版的在线删除和保留数据卸载。[第 504 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#inbound-subscription-504)已验原生桌面和 Android 模拟器分别交接给两种系统版。
 
 #### 停服后的单条代理用户交接
 

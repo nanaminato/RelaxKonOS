@@ -258,6 +258,58 @@ internal static class InboundCredentialUninstallChecks
                 InboundRemovalReceipts.FindSubscription(db, scope, next.PlanId)?.SubscriptionId == retired.Id,
                 "Receipt drift consumed the selection, changed the ledger or lost a prior receipt.");
             Console.WriteLine("PASS P5 subscription receipt trigger and foreign key blocked after preflight, both receipts retained.");
+
+            issuer = new BusinessUninstall(factory, validity, NullLogger<BusinessUninstall>.Instance);
+            var draft = new ProxyServerInbound(retired.Id, "Disabled", ProxyServerProtocol.Trojan,
+                "127.0.0.1", 25443, "draft.example.com", 443, "draft.example.com", Guid.NewGuid(), Enabled: false);
+            var kept = draft with { Id = other.InboundIds[0], Name = "In use", ListenPort = 25444 };
+            var draftState = (await store.ReadAsync(default)) with { Configuration = new(4, [draft, kept]) };
+            await store.WriteAsync(draftState, default);
+            async Task<InboundDraftAuthorization> IssueDraft()
+            {
+                await store.Gate.WaitAsync();
+                try
+                {
+                    var review = InboundRemovalEndpoints.ReviewDraft(scope, draftState, draft.Id)!;
+                    var request = new AuthorizeInboundDraft(review, true);
+                    True(InboundRemovalEndpoints.ReviewDraft(scope, draftState, kept.Id) == null &&
+                        InboundRemovalEndpoints.VerifiedDraft(scope, draft.Id, request) &&
+                        !InboundRemovalEndpoints.VerifiedDraft(scope, kept.Id, request) &&
+                        !InboundRemovalEndpoints.VerifiedDraft(scope with { SessionId = Guid.NewGuid() }, draft.Id, request) &&
+                        !InboundRemovalEndpoints.VerifiedDraft(scope, draft.Id, request with { Confirmed = false }) &&
+                        !InboundRemovalEndpoints.VerifiedDraft(scope, draft.Id, new(review with { CertificateId = null }, true)) &&
+                        !InboundRemovalEndpoints.VerifiedDraft(scope, draft.Id, new(review with { RemovesKey = true }, true)),
+                        "Draft approval missed a binding.");
+                    var change = await InboundRecordTransition.PrepareAsync(store, InboundRecordKind.Draft, draft.Id, review.RemovalRevision, default);
+                    return issuer.AuthorizeDraft(user, review.PlanId, DateTimeOffset.FromUnixTimeSeconds(review.ExpiresUnixSeconds),
+                        change!, default) ?? throw new InvalidOperationException("Draft authorization denied.");
+                }
+                finally { store.Gate.Release(); }
+            }
+            var firstDraft = await IssueDraft();
+            True(issuer.Revoke(scope, user, firstDraft.AuthorizationId), "Draft cancellation failed.");
+            var last = await IssueDraft();
+            var handoff = Removal(last.AuthorizationId);
+            var draftTarget = $"proxy.inbound-drafts.{draft.Id:N}";
+            True(ProxyServerRoutes.IsDraftAuthorization(last.AuthorizationId) &&
+                !ProxyServerRoutes.IsSubscriptionAuthorization(last.AuthorizationId) &&
+                !OfflineBusinessRemoval.ValidSelection(last.AuthorizationId, false) &&
+                !OfflineBusinessRemoval.ValidSelection(last.AuthorizationId + "," + code, true) &&
+                new OfflineBusinessRemoval(directory, last.AuthorizationId, true, paths).Inspect(false) == null &&
+                handoff.Inspect(false)?.Single().Resource == draftTarget && handoff.Inspect(true) == null,
+                "Invalid draft uninstall mode accepted.");
+            await issuer.StoppedAsync(default);
+            True(!handoff.Apply($"proxy.inbound-subscriptions.{draft.Id:N}", null, default) &&
+                handoff.Apply(draftTarget, null, default) && Removal(last.AuthorizationId).Inspect(true) == null &&
+                await store.MatchesAsync(draftState with { Configuration = new(5, [kept]) }, default) &&
+                InboundRemovalReceipts.FindDraft(db, scope, last.PlanId) == new InboundDraftReceipt(last.PlanId, draft.Id) &&
+                InboundRemovalReceipts.FindDraft(db, scope with { WorkspaceId = Guid.NewGuid() }, last.PlanId) == null &&
+                InboundRemovalReceipts.FindDraft(db, scope with { UserId = Guid.NewGuid() }, last.PlanId) == null &&
+                InboundRemovalReceipts.FindDraft(db, scope, next.PlanId) == null &&
+                InboundRemovalReceipts.FindSubscription(db, scope, last.PlanId) == null &&
+                InboundRemovalReceipts.FindSubscription(db, scope, next.PlanId)?.SubscriptionId == retired.Id,
+                "Draft handoff lost sibling, crossed account or replayed.");
+            Console.WriteLine("PASS P5 disabled draft review, exact stage six revision, scoped receipt and replay.");
         }
         finally { SqliteConnection.ClearPool(pool); root.Delete(true); }
     }

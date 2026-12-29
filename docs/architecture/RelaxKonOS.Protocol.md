@@ -536,6 +536,8 @@ Windows frps 生命周期另需 `FrpLifecycle + frps` 授权。Profile 与 frps 
 
 以 `/api/v1.0/proxy-server/subscriptions` 为根的四个卸载接口沿用表中同名方法、路径和权限。仅可评审已撤销且可唯一识别的订阅。`InboundSubscriptionReview` 包含 `subscriptionId`、`credentialId`、`removalRevision`、`planId`、`expiresUnixSeconds` 和 `proof`。授权提交 `AuthorizeInboundSubscription`，返回 `InboundSubscriptionAuthorization`，撤销提交 `RevokeInboundSubscription`。订阅回执 `InboundSubscriptionReceipt` 仅含 `planId` 和 `subscriptionId`。该授权与凭据、代理用户授权互相替换。
 
+以 `/api/v1.0/proxy-server/drafts` 为根的四个卸载接口使用表中同名方法、路径和权限。目标为配置中已禁用且无引用的单条入站。评审返回 `InboundDraftReview`，包含 `draftId`、`name`、`configurationRevision`、`certificateId`、`removesKey`、`removalRevision`、`planId`、`expiresUnixSeconds` 和 `proof`。密钥本身不会返回。授权提交 `AuthorizeInboundDraft`，返回 `InboundDraftAuthorization`。撤销提交 `RevokeInboundDraft`，回执 `InboundDraftReceipt` 仅含 `planId` 和 `draftId`。新授权替换同一入站账本的旧授权。提交后草稿配置修订加一，证书保留。
+
 凭据卸载交接仅处理[已禁用、完全脱离发布与订阅的凭据](../applications/RelaxKonOS.ProxyServer.Design.md#停服后的单条入站凭据交接)。确认时提交的评审结构错误或签名失效返回 400，记录变化或计划已消费返回 409。
 
 ### Certificates / WebServers（V1 后端）
