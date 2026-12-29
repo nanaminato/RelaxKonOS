@@ -29,6 +29,10 @@ public static class ProxyServerRoutes
 
     public const string Credentials = Root + "/credentials";
     public const string CredentialPattern = Credentials + "/{id:guid}";
+    public static bool IsCredentialAuthorization(string? value) =>
+        value is { Length: 101 } && value.StartsWith("inc-", StringComparison.Ordinal) && value[36] == '-' &&
+        value[4..36].All(char.IsAsciiHexDigitLower) && value[37..].All(char.IsAsciiHexDigitLower);
+
     public const string CredentialRotatePattern = CredentialPattern + "/rotate";
     public const string CredentialExportPattern = CredentialPattern + "/export";
     public const string CredentialExportFormatsPattern = CredentialPattern + "/export-formats";
@@ -131,6 +135,9 @@ public sealed record DeleteProxyServerCredential(bool Confirmed, string Expected
 {
     public bool Valid() => Confirmed && ExpectedRevision is { Length: 64 } && ExpectedRevision.All(char.IsAsciiHexDigitUpper);
 }
+
+public sealed record InboundCredentialReceipt(string PlanId, Guid CredentialId);
+public sealed record InboundCredentialAuthorization(string PlanId, Guid CredentialId, string AuthorizationId, DateTimeOffset ExpiresAt);
 
 public sealed record ProxyServerCredentialRequest(
     Guid? Id,

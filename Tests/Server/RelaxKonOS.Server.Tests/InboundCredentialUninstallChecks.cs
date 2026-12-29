@@ -1,0 +1,111 @@
+using System.Security.Claims;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using RelaxKonOS.Protocol.ProxyServer;
+using RelaxKonOS.Server.ProxyServer;
+using Microsoft.AspNetCore.DataProtection;
+using RelaxKonOS.Protocol.Workspace;
+using RelaxKonOS.Server.Domain;
+using RelaxKonOS.Server.Identity;
+using RelaxKonOS.Server.Stateless;
+using RelaxKonOS.Server.Storage;
+using RelaxKonOS.Server.Storage.Sqlite;
+using static TestAssert;
+
+internal static class InboundCredentialUninstallChecks
+{
+    internal static async Task RunAsync()
+    {
+        var root = Directory.CreateTempSubdirectory("p5inbound-");
+        var directory = root.CreateSubdirectory("server").FullName;
+        var file = Path.Combine(directory, "relaxkonos.db");
+        using var pool = new SqliteConnection("Data Source=" + file);
+        try
+        {
+            using var services = new ServiceCollection()
+                .AddDbContextFactory<RelaxKonOsDbContext>(o => o.UseSqlite($"Data Source={file};Pooling=False"))
+                .AddScoped<IUserRepository, SqliteUserRepository>().AddScoped<IWorkspaceRepository, SqliteWorkspaceRepository>()
+                .AddSingleton<ISessionRepository, InMemorySessionRepository>()
+                .AddSingleton<SessionValidityService>().BuildServiceProvider();
+            var factory = services.GetRequiredService<IDbContextFactory<RelaxKonOsDbContext>>();
+            var validity = services.GetRequiredService<SessionValidityService>();
+            using var db = factory.CreateDbContext();
+            db.Database.EnsureCreated();
+            await HostGlobalMigrationRunner.MigrateAsync(pool.ConnectionString, default);
+            var scope = new BusinessRemovalScope(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+            var now = DateTimeOffset.UtcNow;
+            db.Users.Add(new() { Id = scope.UserId, Username = "inbound", PlatformIdentity = "inbound" });
+            db.Workspaces.Add(new() { Id = scope.WorkspaceId, UserId = scope.UserId, ControllerDeviceId = scope.DeviceId,
+                ControllerGrantedAt = now, ControllerLeaseExpiresAt = now.AddMinutes(10) });
+            db.SaveChanges();
+            services.GetRequiredService<ISessionRepository>().Add(new()
+            {
+                Id = scope.SessionId, UserId = scope.UserId, DeviceId = scope.DeviceId, WorkspaceId = scope.WorkspaceId,
+                Status = SessionStatus.Active, AuthenticatedAt = now
+            });
+            var user = new ClaimsPrincipal(new ClaimsIdentity(new Claim[]
+            {
+                new("sub", scope.UserId.ToString()), new("workspace_id", scope.WorkspaceId.ToString()),
+                new("device_id", scope.DeviceId.ToString()), new("sid", scope.SessionId.ToString()),
+                new("security_version", "0"), new("amr", "system"), new("exp", now.AddMinutes(5).ToUnixTimeSeconds().ToString())
+            }, "test"));
+            var paths = new TestProxyPaths(Path.GetDirectoryName(ProxyUninstallEvidence.StateDirectory(directory))!);
+            var store = new ProxyServerStore(paths, new EphemeralDataProtectionProvider(), Guid.NewGuid());
+            var target = new StoredCredential(Guid.NewGuid(), Guid.NewGuid(), "A", [Guid.NewGuid()], "alpha", false, null);
+            var other = target with { Id = Guid.NewGuid(), Name = "B", Value = "beta" };
+            var state = ProxyServerState.Empty with { Credentials = [target, other] };
+            await store.WriteAsync(state, default);
+
+            var issuer = new BusinessUninstall(factory, validity, NullLogger<BusinessUninstall>.Instance);
+            issuer.Initialize(db);
+            async Task<InboundCredentialAuthorization> Issue(StoredCredential credential)
+            {
+                await store.Gate.WaitAsync();
+                try
+                {
+                    var review = ProxyServerService.RemovalRevision(state, credential, []);
+                    var pending = await InboundCredentialTransition.PrepareAsync(store, credential.Id, review, default);
+                    return issuer.AuthorizeInbound(user, $"uplan-{Guid.NewGuid():N}", now.AddMinutes(3), pending!, default)
+                        ?? throw new InvalidOperationException("Authorization denied.");
+                }
+                finally { store.Gate.Release(); }
+            }
+            OfflineBusinessRemoval Removal(string id) => new(directory, id, false, paths);
+            var revoked = (await Issue(target)).AuthorizationId;
+            True(issuer.Revoke(scope, user, revoked) && !issuer.Revoke(scope, user, revoked), "Revocation did not consume approval.");
+            var replaced = (await Issue(other)).AuthorizationId;
+            var grant = await Issue(target);
+            var id = grant.AuthorizationId;
+            var removal = Removal(id);
+            True(ProxyServerRoutes.IsCredentialAuthorization(id) && !OfflineBusinessRemoval.ValidSelection(id, false)
+                && !OfflineBusinessRemoval.ValidSelection(id + "," + replaced, true)
+                && new OfflineBusinessRemoval(directory, id, true, paths).Inspect(false) == null
+                && Removal(replaced).Inspect(false) == null && removal.Inspect(false)?.Single().RecordId == target.Id
+                && removal.Inspect(true) == null, "An unsealed, superseded, personal or purge plan was executable.");
+            await issuer.StoppedAsync(default);
+            var approved = removal.Inspect(true)!.Single();
+            True(removal.ResourcePath(approved) == InboundCredentialTransition.Ledger(paths)
+                && approved.Resource == $"proxy.inbound.{target.Id:N}", "Wrong inbound target.");
+            True(!removal.Apply($"proxy.inbound.{other.Id:N}", null, default), "Wrong credential was selected.");
+            var workspace = db.Workspaces.Single();
+            workspace.ControllerDeviceId = Guid.NewGuid();
+            db.SaveChanges();
+            True(!removal.Apply(approved.Resource, null, default) && await store.MatchesAsync(state, default),
+                "Control drift did not stop the handoff.");
+            workspace.ControllerDeviceId = scope.DeviceId;
+            db.SaveChanges();
+            True(removal.Apply(approved.Resource, null, default) && !removal.InboundRemovalUncertain
+                && await store.MatchesAsync(state with { Credentials = [other] }, default)
+                && Removal(id).Inspect(true) == null, "Selective removal or consumption failed.");
+            issuer.Initialize(db);
+            True(InboundCredentialReceipts.Find(db, scope, grant.PlanId) == new InboundCredentialReceipt(grant.PlanId, target.Id)
+                && InboundCredentialReceipts.Find(db, scope with { WorkspaceId = Guid.NewGuid() }, grant.PlanId) == null
+                && InboundCredentialReceipts.Find(db, scope with { UserId = Guid.NewGuid() }, grant.PlanId) == null,
+                "Receipt not durable or incorrectly scoped.");
+            Console.WriteLine("PASS P5 stopped inbound credential handoff, ownership, supersession, isolation and replay.");
+        }
+        finally { SqliteConnection.ClearPool(pool); root.Delete(true); }
+    }
+}

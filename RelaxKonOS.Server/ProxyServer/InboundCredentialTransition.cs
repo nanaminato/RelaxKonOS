@@ -80,6 +80,7 @@ internal sealed record InboundCredentialTransition(Guid CredentialId, string Rev
     internal sealed class Pending(InboundCredentialTransition selection, IProxyPlatformPaths paths, byte[] ledger, byte[] head)
     {
         internal InboundCredentialTransition Selection => selection;
+        internal IProxyPlatformPaths Paths => paths;
 
         // Until a normal host drain the candidate exists only in memory.
         internal async Task<bool> SealAsync(CancellationToken ct)
