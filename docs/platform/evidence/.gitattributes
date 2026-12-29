@@ -629,3 +629,6 @@ p5-631-inspector-pass.txt -text whitespace=cr-at-eol
 p5-631-handoff-pass.txt -text whitespace=cr-at-eol
 p5-632-android-pass.txt -text whitespace=cr-at-eol
 p5-632-handoff-pass.txt -text whitespace=cr-at-eol
+p5-633-private-pass.txt -text whitespace=cr-at-eol
+p5-633-catalog-pass.txt -text whitespace=cr-at-eol
+p5-633-server-pass.txt -text whitespace=cr-at-eol

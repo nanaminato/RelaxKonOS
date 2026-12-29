@@ -157,6 +157,11 @@ def verify(api, docker, restart, data, repository, calls, env, handoff, *, diges
             assert value not in json.dumps(review) and other_value not in json.dumps(review)
             return dict(review=review, confirmedName=request['name'], confirmedApplicationId=aid)
 
+        inventory = prefix+'catalog-removal/volumes'
+        single = inventory+'/'+aid+'/content/'
+        if not offline_test:
+            assert api(inventory) == []
+            api(single+'review', method='POST', expected=409)
         old = review_removal()
         api(route+'apply', dict(old, confirmedName='neighbor'), expected=409)
         api(route+'apply', dict(old, review=dict(old['review'], revisionCount=2)), expected=409)
@@ -197,6 +202,78 @@ def verify(api, docker, restart, data, repository, calls, env, handoff, *, diges
         assert not any(r['applicationId'] == aid for r in catalog['revisions'])
         assert not any(r['application']['id'] == aid for r in catalog['receipts'])
         print('PASS instance, revisions and encrypted versions retired, replay fenced after restart, neighbor and volume unchanged', flush=True)
+        if offline_test:
+            return
+
+        row, = api(inventory)
+        assert row['name'] == volume and row['key'] == 'content' and row['applicationId'] == aid
+        assert row['instanceRemovalPlanId'] == receipt['planId'] and not row.get('lastAttempt')
+
+        def select_volume():
+            review = api(single+'review', method='POST')
+            assert review['name'] == volume and review['key'] == 'content' and review['applicationId'] == aid
+            assert review['instanceRemovalPlanId'] == receipt['planId'] and '/var/lib/' not in json.dumps(review)
+            return dict(review=review, confirmedApplicationId=aid, confirmedVolumeName=volume)
+
+        stale = select_volume()
+        handoff(lambda active: api(single+'apply', stale, expected=409 if active else 403))
+        body = select_volume()
+        api(single+'apply', dict(body, confirmedVolumeName=volume+'-other'), expected=409)
+        api(single+'apply', dict(body, review=dict(body['review'], instanceRemovalPlanId=uuid.uuid4().hex)), expected=409)
+        for source in (volume, str(location)):
+            holder = docker('create', '--pull=never', '--network=none', '-v', source+':/hold:ro', repository+'@'+digest)
+            api(single+'review', method='POST', expected=409)
+            api(single+'apply', body, expected=409)
+            assert docker('rm', holder) == holder
+            assert marker.read_bytes() == content and not api(inventory)[0].get('lastAttempt')
+        print('PASS retained volume blocked before retirement, after control transfer, on proof tampering and stopped volume or bind references', flush=True)
+
+        labels = json.loads(docker('volume', 'inspect', volume))[0]['Labels']
+        names = set(docker('volume', 'ls', '-q').splitlines())
+        assert volume in names and len(names) == 2
+        done = api(single+'apply', body)
+        assert done['outcome'].lower() == 'removed' and done['planId'] == body['review']['planId']
+        assert done['applicationId'] == aid and done['key'] == 'content'
+        assert not location.exists() and set(docker('volume', 'ls', '-q').splitlines()) == names-{volume}
+        assert api(single+'apply', body) == done
+        assert docker('volume', 'create', *(f'--label={k}={v}' for k, v in labels.items()), volume) == volume
+        with marker.open('xb') as stream:
+            stream.write(content)
+        assert api(single+'apply', body) == done
+        restart()
+        assert api(single+'receipts/'+done['planId']) == api(inventory)[0]['lastAttempt'] == done
+        api(single+'apply', body, expected=409)
+        api(single+'review', method='POST', expected=409)
+        assert marker.read_bytes() == content
+        assert docker('inspect', '--format', '{{.State.Pid}}', other_cid) == other_pid
+        assert api(neighbor)['application']['configuration'][0]['value'] == other_value
+        print('PASS detached volume removed alone, receipt recovered after restart, cloned replacement and running neighbor preserved', flush=True)
+
+        # Replace the other test volume *before* the first dispatch. No previous
+        # volume receipt can mask failure to compare the original native identity.
+        second_id = other['application']['id']
+        second, = names-{volume}
+        metadata, = json.loads(docker('volume', 'inspect', second))
+        assert metadata['Labels']['relaxkonos.application-id'] == second_id
+        second_location = Path(metadata['Mountpoint']).resolve(strict=True)
+        assert second_location == Path('/var/lib/rk-docker/volumes')/second/'_data'
+        wait(api(neighbor, dict(confirmed=True, deleteVolumes=False), method='DELETE', key=uuid.uuid4().hex, expected=202))
+        plan = api(neighbor+'/catalog-removal/review', method='POST')
+        api(neighbor+'/catalog-removal/apply', dict(review=plan, confirmedApplicationId=second_id, confirmedName='neighbor'))
+        second_route = inventory+'/'+second_id+'/content/'
+        review = api(second_route+'review', method='POST')
+        assert review['name'] == second
+        assert docker('volume', 'rm', second) == second
+        assert docker('volume', 'create', *(f'--label={k}={v}' for k, v in metadata['Labels'].items()), second) == second
+        clone, = json.loads(docker('volume', 'inspect', second))
+        assert clone['CreatedAt'] != metadata['CreatedAt'] and clone['Labels'] == metadata['Labels']
+        with (second_location/'new-owner').open('xb') as stream:
+            stream.write(content)
+        api(second_route+'apply', dict(review=review, confirmedApplicationId=second_id, confirmedVolumeName=second), expected=409)
+        api(second_route+'review', method='POST', expected=409)
+        api(second_route+'receipts/'+review['planId'], expected=404)
+        assert (second_location/'new-owner').read_bytes() == marker.read_bytes() == content
+        print('PASS same-name and same-label replacement before first dispatch denied both fresh and previously approved deletion', flush=True)
         return
 
     def reinstall(expected='succeeded'):

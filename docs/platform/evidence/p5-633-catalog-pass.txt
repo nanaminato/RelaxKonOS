@@ -1,0 +1,14 @@
+Deployment descriptor volume identity, mount permissions, ownership, sharing and driver checks passed.
+Deployment site deletion checked exact root, sibling routes, version and retained fallback.
+Deployment site switching checked exact roots, versions, rollback, withdrawal and foreign targets.
+Deployment credential batches checked both commit decisions, replay, drift and key loss.
+Deployment secret recovery checked retained versions, rotation, key loss, file drift and read-only bind evidence.
+Deployment site recovery checked active revision independently of draft and rejected detached or missing bindings.
+Deployment mount preparation rejected conflicting or incomplete inputs without overwriting existing files.
+Deployment revision mount cleanup refused unexpected entries and drift, preserved siblings, and rematerialized encrypted inputs.
+Deployment deletion verified mount ownership, receipt recovery, damaged proof, key loss and exact replay.
+Deployment volumes checked original binding, changed daemon, same-name replacement, label drift and driver options.
+Deployment volume receipts checked workspace, interrupted dispatch, refusal, stale approvals and terminal replay.
+Deployment offline decision checked drift, authority loss, interrupted publication, key isolation and scoped receipt.
+Deployment retained removal checked scope, review drift, authority loss, residual mounts, receipts and sibling secrets.
+PASS incomplete install verifies existing operation, refuses missing operation and reopens without dispatch.

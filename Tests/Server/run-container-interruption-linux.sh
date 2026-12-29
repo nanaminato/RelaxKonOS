@@ -162,6 +162,9 @@ UNIT
     elif [[ $3 == --private-deployment-@(template|removal|handoff) ]]; then
         if [[ $3 == --private-deployment-handoff ]]; then
             grep -q '^PASS sealed stage six' "$work/opt/verify.log"
+        elif [[ $3 == --private-deployment-removal ]]; then
+            grep -q '^PASS detached volume removed alone' "$work/opt/verify.log"
+            grep -q '^PASS same-name and same-label replacement before first dispatch' "$work/opt/verify.log"
         fi
         if [[ $3 == --private-deployment-@(removal|handoff) ]]; then
             grep -q '^PASS instance, revisions and encrypted versions retired' "$work/opt/verify.log"

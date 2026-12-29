@@ -81,7 +81,7 @@ def api(path, payload=None, expected=200, method=None, key=None, disconnect_when
             assert expected >= 400 and json.load(response)['problemCode'] == expected_problem
         if (path.startswith('docker/image-exports/') or path.startswith('docker/proxy') or path.startswith('docker/resolutions/')) and expected == 200:
             assert 'no-store' in response.getheader('Cache-Control', '').lower()
-        if path.startswith('application-deployments/applications/') and '/catalog-removal/' in path and expected == 200:
+        if path.startswith('application-deployments/') and '/catalog-removal/' in path and expected == 200:
             assert 'no-store' in response.getheader('Cache-Control', '').lower()
             assert response.getheader('Referrer-Policy') == 'no-referrer'
         if path.startswith('application-deployments/applications') and payload is None and expected == 200:

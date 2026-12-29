@@ -1,0 +1,15 @@
+PASS verified systemd runner
+PASS starting private retained instance removal
+PASS pinned private template installed with read-only secret and a named volume
+PASS foreign file and same-size secret drift independently blocked removal before stop
+PASS retained template replayed after Core restart without recreating the secret mount
+PASS active instance, altered confirmation, former controller and transferred proof refused
+PASS stopped container under another name blocked retained instance removal
+PASS instance, revisions and encrypted versions retired, replay fenced after restart, neighbor and volume unchanged
+PASS retained volume blocked before retirement, after control transfer, on proof tampering and stopped volume or bind references
+PASS detached volume removed alone, receipt recovered after restart, cloned replacement and running neighbor preserved
+PASS same-name and same-label replacement before first dispatch denied both fresh and previously approved deletion
+PASS private deployment template recovery
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+PASS upload removed
