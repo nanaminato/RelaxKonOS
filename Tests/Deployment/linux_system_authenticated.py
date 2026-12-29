@@ -138,6 +138,8 @@ if sys.argv[3:] not in (["--certificate-import"], ["--proxy-activation"], ["--ex
     squid_unknown = dict(operationId="00000000-0000-0000-0000-000000000001")
     api(squid_listener + "apply", {"confirmed": False}, 401)
     api(squid_listener + "receipt", squid_unknown, 401)
+    api("docker/compose/projects/fixture/discard/review", method="POST", expected=401)
+    api("docker/compose/projects/fixture/discard/apply", {"confirmed": True}, expected=401)
     api("docker/compose/projects/fixture/delete/review", method="POST", expected=401)
     api("docker/compose/projects/fixture/delete/apply", {"confirmed": True}, expected=401)
     api("tailscale/status", expected=401)
@@ -1368,12 +1370,20 @@ if restart_core or sys.argv[3:] == ["--container-live"]:
         assert not docker("ps", "-aq", "--filter", "label=rkfixture=" + name)
     sys.exit(0)
 
-if sys.argv[3:] == ["--draft-live"]:
+if sys.argv[3:] in (["--draft-live"], ["--compose-retain"], ["--compose-discard"]):
     import time
-    name = "rkhttp" + uuid.uuid4().hex
+    retain = sys.argv[3:] == ["--compose-retain"]
+    discard = sys.argv[3:] == ["--compose-discard"]
+    control = Path("/opt/compose-review")
+    if retain or discard:
+        assert user == "rktest" and Path("/opt/test-compose-discard").is_file()
+        assert Path("/run/systemd/container").read_text().strip() == "systemd-nspawn"
+    previous = json.loads(control.read_bytes()) if discard else None
+    name = previous["name"] if discard else "rkhttp" + uuid.uuid4().hex
+    assert re.fullmatch("rkhttp[a-f0-9]{32}", name)
     root = Path("/var/lib/relaxkonos/docker-compose")
     directory = root / name
-    assert not directory.exists() and not directory.is_symlink() and not root.is_symlink()
+    assert directory.exists() == discard and not directory.is_symlink() and not root.is_symlink()
     source = directory / "compose.source.yaml"
     resolved = directory / "compose.resolved.yaml"
     document = "services:\n  probe:\n    image: redis:8-alpine\n    pull_policy: never\n    command: [sleep, '180']\n"
@@ -1396,6 +1406,52 @@ if sys.argv[3:] == ["--draft-live"]:
         raise TimeoutError("No terminal receipt")
 
     assert not members() and docker("image", "inspect", "redis:8-alpine", "--format", "{{len .Config.Volumes}}") == "0"
+    if discard:
+        prefix = "docker/compose/projects/" + name + "/discard/"
+        apply = prefix + "apply"
+        draft_key = uuid.uuid4().hex
+        assert not members() and source.read_text() == document
+        assert wait_for(previous["operationId"], "succeeded")["kind"] == "delete"
+        api(apply, previous["request"], 409)
+        review = api(prefix + "review", method="POST")
+        assert review["action"] == "discard" and review["projectName"] == name
+        assert review["containers"] == review["networks"] == review["volumes"] == 0
+        request = dict(confirmed=True, expectedRevision=review["revision"], reviewId=review["reviewId"])
+        api(apply, dict(request, confirmed=False), 400)
+        api("docker/compose/projects/" + name + "/delete/apply", request, 409)
+        marker = directory/".env"
+        marker.touch(exist_ok=False)
+        api(apply, request, 409)
+        assert marker.exists() and source.read_text() == document
+        marker.unlink()
+        held = root/"held-source"
+        source.rename(held)
+        try:
+            with source.open("xb") as stream:
+                os.fchown(stream.fileno(), held.stat().st_uid, held.stat().st_gid)
+                os.fchmod(stream.fileno(), held.stat().st_mode & 0o777)
+                stream.write(held.read_bytes())
+            assert source.stat().st_ino != held.stat().st_ino
+            api(apply, request, 409)
+            assert source.read_text() == document
+        finally:
+            held.replace(source)
+        os.link(source, held)
+        try:
+            api(apply, request, 409)
+            assert held.samefile(source)
+        finally:
+            held.unlink()
+        print("PASS installed discard rejected equal-content replacement and hardlinked source")
+        print("PASS installed discard rejected prior process grant, cross-action ticket, missing consent and folder drift")
+        accepted = api(apply, request, 202)
+        assert accepted["kind"] == "discard" and not accepted["cancellable"]
+        record = wait_for(accepted["operationId"], "succeeded")
+        assert api(apply, request, 202) == record
+        assert not directory.exists() and not members()
+        api(prefix + "review", method="POST", expected=409)
+        print("PASS PAM controller approved discard, one durable non-cancellable receipt, identical replay and no source")
+        sys.exit(0)
     try:
         review = api("docker/compose/drafts/review", definition)
         assert review["projectName"] == name and len(review["definitionVersion"]) == 129
@@ -1430,7 +1486,10 @@ if sys.argv[3:] == ["--draft-live"]:
             wait_for(operation, "succeeded")
             assert api(path, request, 202)["operationId"] == operation
             draft_key = uuid.uuid4().hex
+            return operation
 
+        if retain:
+            api(prefix + "discard/review", expected=409, method="POST")
         stop = inspect("stop")
         api(prefix + "stop/apply", dict(confirmed=True), 428)
         api(prefix + "stop/apply", dict(stop, confirmed=False), 400)
@@ -1438,6 +1497,8 @@ if sys.argv[3:] == ["--draft-live"]:
         api(prefix + "stop/apply", dict(stop, reviewId="invalid"), 409)
         assert members() == member
         submit("stop", stop)
+        if retain:
+            api(prefix + "discard/review", expected=409, method="POST")
         assert docker("inspect", "--format", "{{.State.Status}}", member) == "exited"
         submit("start", inspect("start"))
         assert docker("inspect", "--format", "{{.State.Status}}", member) == "running"
@@ -1446,14 +1507,22 @@ if sys.argv[3:] == ["--draft-live"]:
         submit("restart", inspect("restart"))
         api(prefix + "delete/apply", before_restart, 409)
         assert members() == member
-        submit("delete", inspect("delete"))
+        deleted = submit("delete", inspect("delete"))
         assert not members()
+        if retain:
+            assert source.read_text() == document
+            review = api(prefix + "discard/review", method="POST")
+            with control.open("x") as stream:
+                os.fchmod(stream.fileno(), 0o600)
+                json.dump(dict(name=name, operationId=deleted, request=dict(confirmed=True,
+                          expectedRevision=review["revision"], reviewId=review["reviewId"])), stream)
+            print("PASS installed running and stopped discard refused, down retained source and issued separate review")
         print("PASS authenticated draft and four project actions, expired revision after restart, review binding, replay and retired routes", flush=True)
     finally:
         if members() and resolved.is_file() and not resolved.is_symlink():
             docker("compose", "--project-name", name, "--file", str(resolved), "down")
         assert not members()
-        if directory.exists() and not directory.is_symlink() and directory.resolve() == directory:
+        if not retain and directory.exists() and not directory.is_symlink() and directory.resolve() == directory:
             for path in (source, resolved, directory / "compose.receipt"):
                 path.unlink(missing_ok=True)
             directory.rmdir()

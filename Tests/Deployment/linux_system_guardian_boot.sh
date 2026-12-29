@@ -1,7 +1,7 @@
 #!/bin/bash
 # Requires root on Ubuntu. Run only the supplied release in a disposable private boot.
 set -euo pipefail
-[[ $# == 3 || ( $# == 5 && $4 == --docker-watch ) || ( $# == 4 && ( $4 == --recovery-roles || $4 == --guardian-reboot || $4 == --tailscale-disable || $4 == --tunnel-uninstall || $4 == --proxy-uninstall || $4 == --bookmark-uninstall || $4 == --backup-removal || $4 == --backup-custom || $4 == --component-uninstall || $4 == --guardian-watch || $4 == --docker-watch ) ) || ( $# == 5 && ( $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --external-mihomo || $4 == --samba || $4 == --task-purge || $4 == --guardian-mobile ) ) || ( $# == 7 && $4 == --managed-expiry ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --expiry-replay || $4 == --guardian-mismatch || $4 == --docker-watch-rollback ) ) ]] || exit 64
+[[ $# == 3 || ( $# == 5 && $4 == --docker-watch ) || ( $# == 4 && ( $4 == --recovery-roles || $4 == --guardian-reboot || $4 == --tailscale-disable || $4 == --tunnel-uninstall || $4 == --proxy-uninstall || $4 == --bookmark-uninstall || $4 == --backup-removal || $4 == --backup-custom || $4 == --compose-discard || $4 == --component-uninstall || $4 == --guardian-watch || $4 == --docker-watch ) ) || ( $# == 5 && ( $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --external-mihomo || $4 == --samba || $4 == --task-purge || $4 == --guardian-mobile ) ) || ( $# == 7 && $4 == --managed-expiry ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --expiry-replay || $4 == --guardian-mismatch || $4 == --docker-watch-rollback ) ) ]] || exit 64
 nspawn=$(realpath -- "$1")
 bundle=$(realpath -- "$2")
 [[ $(id -u) == 0 && -x $nspawn && -f $bundle && $3 =~ ^[0-9a-f]{64}$ ]]
@@ -136,7 +136,7 @@ elif [[ ${4:-} == --managed-expiry || ${4:-} == --expiry-replay ]]; then
     fi
     success='PASS independent managed expiry'
 else
-    if [[ ${4:-} == --tunnel-uninstall || ${4:-} == --proxy-uninstall || ${4:-} == --bookmark-uninstall || ${4:-} == --backup-removal || ${4:-} == --backup-custom || ${4:-} == --tailscale-disable || ${4:-} == --recovery-roles || ${4:-} == --guardian-mobile || ${4:-} == --certificate-transfer || ${4:-} == --certificate-import ]]; then
+    if [[ ${4:-} == --tunnel-uninstall || ${4:-} == --proxy-uninstall || ${4:-} == --bookmark-uninstall || ${4:-} == --backup-removal || ${4:-} == --backup-custom || ${4:-} == --compose-discard || ${4:-} == --tailscale-disable || ${4:-} == --recovery-roles || ${4:-} == --guardian-mobile || ${4:-} == --certificate-transfer || ${4:-} == --certificate-import ]]; then
         # The installed PAM service includes these files. Only the private
         # boot's rktest account gets a password. No host accounts are mounted.
         echo 'auth required pam_unix.so' >"$root/etc/pam.d/common-auth"
@@ -144,6 +144,71 @@ else
         echo 'password required pam_unix.so' >"$root/etc/pam.d/chpasswd"
         cp "$(dirname "$0")/linux_system_authenticated.py" "$root/opt/recovery-roles.py"
         success='PASS isolated recovery roles'
+        if [[ $4 == --compose-discard ]]; then
+            # A private daemon shares no socket, state, PID or network namespace
+            # with the machine's Engine. Import only the pre-existing test image.
+            [[ -x /usr/bin/dockerd && -S /run/docker.sock ]]
+            host=(docker --host unix:///run/docker.sock)
+            image=redis:8-alpine
+            image_id=$("${host[@]}" image inspect "$image" --format '{{.Id}}')
+            [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
+            [[ $("${host[@]}" image inspect "$image" --format '{{len .Config.Volumes}}') == 0 ]]
+            "${host[@]}" ps -a --no-trunc --format '{{.ID}} {{.State}}' | sort >"$work/before"
+            service_group=$(stat -c %g /run/docker.sock)
+            [[ $service_group -gt 0 && $(getent group docker | cut -d: -f3) == "$service_group" ]]
+            printf 'docker:x:%s:\n' "$service_group" >>"$root/etc/group"
+            socket=$work/engine.sock
+            engine=(docker --host "unix://$socket")
+            printf '{}\n' >"$work/daemon.json"
+            unshare --net --mount --propagation private --pid --mount-proc --fork --kill-child=KILL \
+                bash -euc '
+                    mount -t tmpfs tmpfs /run
+                    ip link set lo up
+                    exec dockerd --config-file "$1/daemon.json" --host "unix://$1/engine.sock" \
+                        --group docker --data-root "$1/engine-data" --exec-root /run/rk-engine \
+                        --pidfile /run/rk-engine.pid --exec-opt native.cgroupdriver=cgroupfs \
+                        --feature containerd-snapshotter=false --storage-driver=vfs --bridge=none \
+                        --iptables=false --ip6tables=false --ip-masq=false --ip-forward=false
+                ' _ "$work" >"$work/engine.log" 2>&1 &
+            namespace=$!
+            stop_engine() {
+                if [[ -r /proc/$namespace/task/$namespace/children ]]; then
+                    local child
+                    child=$(xargs </proc/"$namespace"/task/"$namespace"/children) || child=
+                    if [[ $child =~ ^[0-9]+$ && -e /proc/$child/exe && /proc/$child/exe -ef /usr/bin/dockerd &&
+                          $(awk '/^PPid:/{print $2}' /proc/"$child"/status) == "$namespace" ]]; then
+                        kill -TERM "$child" || true
+                    fi
+                fi
+                for _ in {1..100}; do kill -0 "$namespace" 2>/dev/null || break; sleep .1; done
+                kill -TERM "$namespace" 2>/dev/null || true
+                wait "$namespace" || true
+                rm -rf -- "$work"
+            }
+            trap stop_engine EXIT
+            for _ in {1..150}; do
+                kill -0 "$namespace" 2>/dev/null || { echo 'FAIL isolated Docker startup'; exit 1; }
+                if [[ -S $socket ]] && "${engine[@]}" info >/dev/null 2>&1; then break; fi
+                sleep .1
+            done
+            [[ -S $socket && ! $socket -ef /run/docker.sock ]]
+            [[ $("${engine[@]}" info --format '{{.DockerRootDir}}') == "$work/engine-data" ]]
+            [[ -z $("${engine[@]}" ps -aq) ]]
+            # Host containerd may report the OCI index ID. VFS reports the
+            # image config ID, which covers the ordered uncompressed layers.
+            "${host[@]}" image save "$image" -o "$work/image.tar"
+            [[ $("${host[@]}" image inspect "$image" --format '{{.Id}}') == "$image_id" ]]
+            config=$(tar -xOf "$work/image.tar" manifest.json | python3 -c 'import json,sys; item, = json.load(sys.stdin); print(item["Config"])')
+            [[ $config =~ ^blobs/sha256/[0-9a-f]{64}$ ]]
+            config_id=$(tar -xOf "$work/image.tar" "$config" | sha256sum | cut -d" " -f1)
+            [[ $config_id == "${config##*/}" ]]
+            "${engine[@]}" image load -i "$work/image.tar" >/dev/null
+            [[ $("${engine[@]}" image inspect "$image" --format '{{.Id}}') == "sha256:$config_id" ]]
+            capabilities+=("--bind=$socket:/run/docker.sock")
+            touch "$root/opt/test-compose-discard"
+            success='PASS LinuxSystem Compose discard, reinstall and purge'
+            echo 'PASS isolated Engine with separate state, socket and verified fixture image'
+        fi
         if [[ $4 == --backup-removal || $4 == --backup-custom ]]; then
             if [[ $4 == --backup-custom ]]; then touch "$root/opt/test-backup-custom"; fi
             touch "$root/opt/test-backup-removal"
@@ -228,6 +293,12 @@ if [[ ${4:-} == --expiry-replay ]]; then
     touch "$root/opt/replay-source"
 fi
 run_boot "$@"
+if [[ ${4:-} == --compose-discard ]]; then
+    "${host[@]}" ps -a --no-trunc --format '{{.ID}} {{.State}}' | sort >"$work/after"
+    cmp -s "$work/before" "$work/after"
+    [[ -z $("${engine[@]}" ps -aq) && -z $("${engine[@]}" volume ls -q) ]]
+    echo 'PASS host container IDs and states unchanged, isolated Engine containers and volumes empty'
+fi
 if [[ ${4:-} == --expiry-replay ]]; then
     grep -qx "$success" "$root/opt/verify.log" || { tail -20 "$root/opt/verify.log"; exit 1; }
     grep '^PASS ' "$root/opt/verify.log"

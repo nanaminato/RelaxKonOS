@@ -65,6 +65,7 @@ def install(port=5000, expect=0, source=bundle, tls=False):
     output = run('install-relaxkonos.sh', '--mode', 'system', '--bundle', str(source), '--network', 'local',
         '--server-port', str(port), '--file-access', 'restricted', '--administrator-file-access', 'restricted',
         '--root-file-access', 'restricted', '--guardian-enabled', 'true', '--auto-start', 'true',
+        *(['--docker-access'] if Path('/opt/test-compose-discard').is_file() else []),
         *(['--certificate-mode', 'self-signed'] if tls else []), expect=expect)
     if expect:
         return output
@@ -414,6 +415,46 @@ if Path('/opt/test-docker-watch-rollback').is_file():
     raise SystemExit(0)
 
 identity = install(tls=receiving)
+if Path('/opt/test-compose-discard').is_file():
+    import secrets
+    import hashlib
+    password = secrets.token_urlsafe(32)
+    subprocess.run(['chpasswd'], input='rktest:' + password + '\n', text=True, check=True, timeout=15)
+    root = data/'docker-compose'
+    def session(flag):
+        current = Path(f'/proc/{pid("server")}/exe').resolve(strict=True)
+        assert (program/'current/server/RelaxKonOS.Server').samefile(current)
+        assert json.loads((data/'install-state.json').read_bytes())['dockerAccess'] is True
+        subprocess.run([sys.executable, '/opt/recovery-roles.py', current.parent.parent.name, 'rktest', flag],
+                       input=password + '\n', text=True, check=True, timeout=130)
+    def snapshot():
+        return {p.relative_to(root): (p.stat().st_ino, hashlib.sha256(p.read_bytes()).digest())
+                for p in root.rglob('*') if p.is_file()}
+    def blocked():
+        before = [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
+        assert all(before)
+        denial = remove('--remove-data', expect=66)
+        assert 'retained=docker.docker-compose.sources' in denial
+        assert [pid(role) for role in ('server', 'guardian', 'privileged-helper')] == before
+        assert snapshot() == saved
+    session('--compose-retain')
+    saved = snapshot()
+    assert len(saved) == 4 and Path('stack-operations.json') in saved
+    blocked()
+    remove()
+    assert not program.exists() and snapshot() == saved
+    identity = install()
+    blocked()
+    print('PASS installed Compose source and receipt ledger blocked purge before shutdown, survived keep and reinstall')
+    session('--compose-discard')
+    assert {entry.name for entry in root.iterdir()} == {'stack-operations.json', 'preview'}
+    assert (root/'preview').is_dir() and not (root/'preview').is_symlink() and not any((root/'preview').iterdir())
+    assert (root/'stack-operations.json').is_file()
+    print('PASS discard kept only the terminal ledger and empty preview workspace')
+    remove('--remove-data')
+    assert not data.exists() and not program.exists()
+    print('PASS LinuxSystem Compose discard, reinstall and purge')
+    raise SystemExit(0)
 if Path('/opt/test-backup-removal').is_file():
     import base64
     import secrets

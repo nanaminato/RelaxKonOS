@@ -489,6 +489,8 @@ python Tests/Deployment/android_backup_handoff.py --device emulator-<编号> --h
 
 Windows 系统版可在空白隔离虚拟机通过 PowerShell 7 运行 `WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <解压目录> -ExerciseBackupUninstallOnly -ConfirmMachineChanges`。脚本与数据根须在同一卷。使用 `-ExerciseBackupLockedOnly` 会占用已评审的密文，检查清单已提交而文件未删除时第 6 阶段停止、程序保留、无密钥启动清理和旧授权拒绝。改用 `-ExerciseBackupCustomOnly` 时使用 `data/custom-backups` 并在重装后仅配置目录。改用 `-ExerciseBackupDesktopOnly` 时，在脚本旁的 `desktop` 目录放置 win-x64 自包含的 `RelaxKonOS.WindowPreviews.Tests` 发布输出，使用同一套隔离流程。该场景通过生产 SDK 读回目标、关闭并撤销第一笔授权，再从默认隐藏的 Avalonia 授权窗口读取第二笔，经私有管道交给卸载器。使用限时本地账号和临时密钥，核对错误授权拒绝、停服时移除指定备份、保留重装和回执。最终移出两个测试目录再独立清空平台，清理测试账号和夹具。
 
+Linux 系统版可向 [systemd 隔离引导](../Tests/Deployment/linux_system_guardian_boot.sh)的三个位置参数后追加 `--compose-discard`。需在允许启动独立 Docker 实例的 Ubuntu 测试机执行，要求本地 `/run/docker.sock`、`docker` 组、Docker CLI、Compose、dockerd 和已缓存且没有隐式卷的 `redis:8-alpine`。验收从宿主导出该镜像，核对配置摘要，在私有网络、PID 和挂载命名空间运行独立引擎。仅将该引擎的套接字绑定到临时系统。安装器开启 `--docker-access`，PAM 用户创建并下线随机项目，确认源文件阻止清空，保留卸载和重装后重新评审删除，再核对平台清空回执。验收不会使用宿主的 Server 登录态。工作目录和独立引擎在退出时清理。
+
 Linux 系统版向 [systemd 隔离引导](../Tests/Deployment/linux_system_guardian_boot.sh)追加 `--backup-removal`。改用 `--backup-custom` 时检查 `data/custom/backups` 登记与卸载，重装只保留目录设置。仅在一次性实例生成测试密钥，按一个应用保留一份定义备份，测试主动删除、拒绝重复提交、清空阻断、停服交接、卸载时单份移除及不配置恢复密钥的原身份重装。结束时销毁隔离实例。
 
 复核卸载时删除书签可使用以下专项入口。系统版用空白一次性实例，个人版用全新的普通用户测试目录。均需真实安装、停服和清空。
