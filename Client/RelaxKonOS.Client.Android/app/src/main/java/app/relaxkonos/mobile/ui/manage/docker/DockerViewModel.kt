@@ -12,6 +12,12 @@ import app.relaxkonos.mobile.core.auth.AuthSession
 import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.data.DockerRepository
 import app.relaxkonos.mobile.core.auth.SessionState
+import app.relaxkonos.mobile.core.net.ComposeUninstallGrant
+import app.relaxkonos.mobile.core.net.ComposeUninstallReview
+import java.time.Instant
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 import app.relaxkonos.mobile.core.net.ApiResult
 import app.relaxkonos.mobile.core.net.DockerInventory
 import app.relaxkonos.mobile.core.net.DockerSourceSelection
@@ -82,7 +88,7 @@ class DockerViewModel(private val session: AuthSession, private val repository: 
     private var selectionJob: Job? = null
     private var trackingGeneration = 0
     private var trackingJob: Job? = null
-    private var trackingActive = true
+    private var trackingResumed by mutableStateOf(true)
     private var logsGeneration = 0
     private var logsJob: Job? = null
     private var logsTarget: String? = null
@@ -90,15 +96,85 @@ class DockerViewModel(private val session: AuthSession, private val repository: 
     private var trackedOperation: Pair<SessionState.Active, DockerStackOperation>? = null
     private fun stopTracking() { trackingGeneration++; trackingJob?.cancel() }
     fun setTrackingActive(active: Boolean) {
-        if (trackingActive == active) return
-        trackingActive = active
-        if (!active) { dismissAction(); stopTracking() }
+        if (trackingResumed == active) return
+        trackingResumed = active
+        if (!active) { dismissUninstall(); dismissAction(); stopTracking() }
         else trackedOperation?.let { (owner, operation) ->
             if (session.state.value === owner) track(owner, operation)
         }
     }
     val canSubmit: Boolean get() = state.owner?.privilegedOperations == true && session.state.value === state.owner &&
-        !state.busy && !state.pendingUnreadable && state.pendingRequests.isEmpty()
+        handoff == null && !state.busy && !state.pendingUnreadable && state.pendingRequests.isEmpty()
+
+    private class Handoff {
+        val decision = CompletableDeferred<Boolean>()
+        val closed = CompletableDeferred<Unit>()
+    }
+    private var handoff by mutableStateOf<Handoff?>(null)
+    var uninstallReview by mutableStateOf<ComposeUninstallReview?>(null)
+        private set
+    var uninstallGrant by mutableStateOf<ComposeUninstallGrant?>(null)
+        private set
+    val canAuthorizeSource get() = canSubmit && !state.loading && state.owner?.controller == true &&
+        trackingResumed && handoff == null
+
+    fun dismissUninstall() {
+        uninstallReview = null
+        uninstallGrant = null
+        handoff?.closed?.complete(Unit)
+        handoff?.decision?.complete(false)
+    }
+
+    fun confirmUninstall(review: ComposeUninstallReview) {
+        if (uninstallReview !== review) return
+        uninstallReview = null
+        handoff?.decision?.complete(true)
+    }
+
+    fun reviewUninstall(name: String) {
+        val owner = state.owner ?: return
+        if (!canAuthorizeSource || !name.matches(Regex("[a-z0-9][a-z0-9_-]{0,62}"))) return
+        val flow = Handoff()
+        handoff = flow
+        state = state.copy(message = null)
+        fun current() = handoff === flow && !flow.closed.isCompleted && trackingResumed &&
+            session.state.value === owner && !state.loading && !state.busy
+        viewModelScope.launch {
+            var message: Int? = R.string.docker_uninstall_failed
+            var issued: ComposeUninstallGrant? = null
+            try {
+                val review = (repository.reviewUninstall(owner, name) as? ApiResult.Success)?.value ?: return@launch
+                if (!current() || review.project != name) return@launch
+                uninstallReview = review
+                val confirmed = withTimeoutOrNull(review.expiry.toEpochMilli() - System.currentTimeMillis()) {
+                    flow.decision.await()
+                } ?: return@launch
+                if (!confirmed) { message = null; return@launch }
+                if (!current() || review.expiry <= Instant.now()) return@launch
+                message = R.string.docker_uninstall_uncertain
+                val grant = (repository.issueUninstall(owner, review) as? ApiResult.Success)?.value ?: return@launch
+                issued = grant
+                if (!current() || grant.review !== review || grant.expiry <= Instant.now()) return@launch
+                uninstallGrant = grant
+                withTimeoutOrNull(grant.expiry.toEpochMilli() - System.currentTimeMillis()) { flow.closed.await() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Surface only the phase. Transport details might contain credentials.
+            } finally {
+                uninstallReview = null
+                uninstallGrant = null
+                issued?.let { grant ->
+                    val revoked = withContext(NonCancellable) {
+                        runCatching { withTimeoutOrNull(8000) { repository.revokeUninstall(owner, grant) } }.getOrNull()
+                    }
+                    if (revoked is ApiResult.Success) message = R.string.docker_uninstall_closed
+                }
+                handoff = null
+                if (session.state.value === owner) message?.let { state = state.copy(message = UiMessage(it)) }
+            }
+        }
+    }
 
     private fun syncPending(owner: SessionState.Active) {
         if (session.state.value !== owner) return
@@ -147,6 +223,7 @@ class DockerViewModel(private val session: AuthSession, private val repository: 
     init {
         viewModelScope.launch {
             session.state.collect {
+                dismissUninstall()
                 refreshGeneration++
                 refreshJob?.cancel()
                 selectionGeneration++
@@ -171,6 +248,7 @@ class DockerViewModel(private val session: AuthSession, private val repository: 
         syncPending(owner)
         if (ServerCapabilities.DOCKER !in owner.capabilities || state.loading) return
         dismissAction()
+        dismissUninstall()
         val generation = ++refreshGeneration
         state = state.copy(owner = owner, loading = true, message = if (preserveMessage) state.message else null)
         refreshJob = viewModelScope.launch {
@@ -201,7 +279,7 @@ class DockerViewModel(private val session: AuthSession, private val repository: 
     suspend fun reviewSource(project: DockerInventory.Project, selection: DockerSourceSelection): ApiResult<DockerSourceReport> {
         val owner = state.owner ?: throw CancellationException()
         val target = project.sourceTarget ?: throw CancellationException()
-        fun current() = trackingActive && !state.loading && state.owner === owner && session.state.value === owner &&
+        fun current() = trackingResumed && !state.loading && state.owner === owner && session.state.value === owner &&
             owner.controller && (state.inventory as? ApiResult.Success)?.value?.projects?.any { it === project } == true
         if (!current()) throw CancellationException()
         val result = repository.reviewSource(owner, target, selection)
@@ -325,7 +403,7 @@ class DockerViewModel(private val session: AuthSession, private val repository: 
     private fun reviewProject(project: String, action: String) {
         val owner = state.owner ?: return
         syncPending(owner)
-        if (!trackingActive || !canSubmit || state.loading || state.actionReview != null) return
+        if (!trackingResumed || !canSubmit || state.loading || state.actionReview != null) return
         if (action !in setOf("start", "stop", "restart", "delete", "discard") ||
             !project.matches(Regex("[a-z0-9][a-z0-9_-]{0,62}"))) {
             state = state.copy(message = UiMessage(R.string.error_generic))
@@ -336,7 +414,7 @@ class DockerViewModel(private val session: AuthSession, private val repository: 
         viewModelScope.launch {
             try {
                 val result = repository.reviewAction(owner, project, action)
-                if (generation != reviewGeneration || session.state.value !== owner || !trackingActive) return@launch
+                if (generation != reviewGeneration || session.state.value !== owner || !trackingResumed) return@launch
                 state = when (result) {
                     is ApiResult.Success -> if (result.value.projectName == project && result.value.action == action)
                         state.copy(actionReview = result.value) else state.copy(message = UiMessage(R.string.error_generic))
@@ -354,7 +432,7 @@ class DockerViewModel(private val session: AuthSession, private val repository: 
     }
 
     fun confirmAction(review: DockerStackActionReview) {
-        if (!trackingActive || state.actionReview !== review) return
+        if (!trackingResumed || state.actionReview !== review) return
         dismissAction()
         val owner = state.owner ?: return
         syncPending(owner)
@@ -455,7 +533,7 @@ class DockerViewModel(private val session: AuthSession, private val repository: 
     private fun track(owner: SessionState.Active, operation: DockerStackOperation) {
         stopTracking()
         trackedOperation = owner to operation
-        if (!trackingActive) return
+        if (!trackingResumed) return
         val generation = trackingGeneration
         trackingJob = viewModelScope.launch {
             fun valid() = session.state.value === owner && trackingGeneration == generation

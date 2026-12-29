@@ -29,7 +29,22 @@ class DockerViewModelTest {
     private var operationRead: suspend () -> ApiResult<DockerStackOperation> = { ApiResult.Transport(null) }
     private var diagnosticsRead: suspend () -> ApiResult<DockerStackOperationDiagnostics> = { ApiResult.Success(DockerStackOperationDiagnostics(emptyList(), false)) }
     private var logsRead: suspend (String) -> ApiResult<DockerLogs> = { ApiResult.Success(DockerLogs(listOf(it), false)) }
+    private var issues = 0
+    private var revokes = 0
+    private var delayGrant = CompletableDeferred(Unit)
+    private var lost = false
     private val gateway = object : RelaxKonGateway by base {
+        override suspend fun reviewComposeUninstall(serverUrl: String, accessToken: String, name: String) =
+            ApiResult.Success(ComposeUninstallReview(name, "fixture", "A".repeat(64), java.time.Instant.now().plusSeconds(200), "opaque"))
+        override suspend fun authorizeComposeUninstall(serverUrl: String, accessToken: String, review: ComposeUninstallReview): ApiResult<ComposeUninstallGrant> {
+            issues++
+            delayGrant.await()
+            return if (lost) ApiResult.Transport("private code") else ApiResult.Success(ComposeUninstallGrant(review, "private code", review.expiry))
+        }
+        override suspend fun revokeComposeUninstall(serverUrl: String, accessToken: String, grant: ComposeUninstallGrant): ApiResult<Unit> {
+            revokes++
+            return if (lost) ApiResult.Transport("private code") else ApiResult.Success(Unit)
+        }
         override suspend fun dockerStackActionReview(serverUrl: String, accessToken: String, name: String, action: String) =
             ApiResult.Success(readReview())
         override suspend fun dockerStackAction(serverUrl: String, accessToken: String, review: DockerStackActionReview, idempotencyKey: String): ApiResult<DockerStackOperation> {
@@ -66,10 +81,66 @@ class DockerViewModelTest {
         model = DockerViewModel(session, repository); store.put("docker", model)
     }
     @After fun cleanup() { store.clear(); Dispatchers.resetMain() }
-    private suspend fun login() {
-        base.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let { it.copy(server = it.server.copy(capabilities = setOf(ServerCapabilities.DOCKER), privilegedOperations = true)) }) }
+    private suspend fun login(controller: Boolean = false) {
+        base.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let { it.copy(controller = controller, server = it.server.copy(capabilities = setOf(ServerCapabilities.DOCKER), privilegedOperations = true)) }) }
         session.login(ServerConnectionIdentityRules.direct("https://docker-review.invalid"), "review", "test".toCharArray()) {}
     }
+    @Test fun uninstallDismissPauseAndLateIssueRevokeOnceWithoutSaving() = runTest {
+        login(); runCurrent()
+        assertFalse(model.canAuthorizeSource)
+        login(true); runCurrent()
+        model.reviewUninstall("shop"); runCurrent()
+        val stale = model.uninstallReview!!
+        model.dismissUninstall(); runCurrent()
+        model.reviewUninstall("shop"); runCurrent()
+        model.confirmUninstall(stale); runCurrent()
+        assertEquals(0, issues)
+        val fresh = model.uninstallReview!!
+        model.confirmUninstall(fresh); model.confirmUninstall(fresh); runCurrent()
+        assertNotNull(model.uninstallGrant)
+        assertEquals(1, issues)
+        model.setTrackingActive(false)
+        assertNull(model.uninstallGrant)
+        runCurrent()
+        assertEquals(1, revokes)
+        model.setTrackingActive(true)
+        delayGrant = CompletableDeferred()
+        model.reviewUninstall("shop"); runCurrent()
+        model.confirmUninstall(model.uninstallReview!!); runCurrent()
+        model.dismissUninstall()
+        delayGrant.complete(Unit); runCurrent()
+        assertNull(model.uninstallGrant)
+        assertEquals(2, revokes)
+        assertTrue(model.state.pendingRequests.isEmpty())
+        model.reviewUninstall("shop"); runCurrent()
+        model.confirmUninstall(model.uninstallReview!!); runCurrent()
+        advanceTimeBy(201000); runCurrent()
+        assertNull(model.uninstallGrant)
+        assertEquals(3, revokes)
+    }
+
+    @Test fun ambiguousUninstallDoesNotReplayOrLeakAndReloginClearsReview() = runTest {
+        login(true); runCurrent()
+        model.reviewUninstall("shop"); runCurrent()
+        val old = model.uninstallReview!!
+        login(true); runCurrent()
+        model.confirmUninstall(old); runCurrent()
+        assertEquals(0, issues)
+        model.reviewUninstall("shop"); runCurrent()
+        model.confirmUninstall(model.uninstallReview!!); runCurrent()
+        lost = true
+        model.dismissUninstall(); runCurrent()
+        assertEquals(1, revokes)
+        assertEquals(R.string.docker_uninstall_uncertain, model.state.message?.resId)
+        model.reviewUninstall("shop"); runCurrent()
+        model.confirmUninstall(model.uninstallReview!!); runCurrent()
+        assertEquals(2, issues)
+        assertEquals(1, revokes)
+        assertNull(model.uninstallGrant)
+        assertNull(model.state.message?.debugDetail)
+        assertEquals(R.string.docker_uninstall_uncertain, model.state.message?.resId)
+    }
+
     @Test fun `a project action requires the current review and confirmation exactly once`() = runTest {
         login(); runCurrent()
         val stack = DockerStack("shop", "running", "", "")

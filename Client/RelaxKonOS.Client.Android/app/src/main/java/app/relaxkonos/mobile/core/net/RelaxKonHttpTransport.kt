@@ -86,6 +86,7 @@ internal object RelaxKonHttpTransport {
         headers: Map<String, String> = emptyMap(),
         sensitive: Boolean = false,
         readTimeoutMillis: Int = READ_TIMEOUT_MILLIS,
+        expectedStatus: Int? = null,
     ): ApiResult<String> = withContext(Dispatchers.IO) {
         var connection: HttpURLConnection? = null
         try {
@@ -107,6 +108,7 @@ internal object RelaxKonHttpTransport {
             if (code !in 200..299) {
                 return@withContext readProblem(connection, code)
             }
+            if (expectedStatus != null && code != expectedStatus) return@withContext ApiResult.Transport(null)
             if (sensitive && (connection.getHeaderField("Cache-Control").orEmpty().split(',').none {
                     it.trim().equals("no-store",ignoreCase = true)
                 } || !connection.getHeaderField("Referrer-Policy").equals("no-referrer",ignoreCase = true)))

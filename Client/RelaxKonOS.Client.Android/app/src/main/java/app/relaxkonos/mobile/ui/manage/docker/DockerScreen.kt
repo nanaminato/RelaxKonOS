@@ -123,9 +123,10 @@ internal fun DockerContent(viewModel: DockerViewModel, onBack: (() -> Unit)?, ac
     modifier: Modifier = Modifier, initialStackName: String? = null, section: String = "overview") {
     val state = viewModel.state
     DisposableEffect(viewModel, active, section) {
-        if (!active || section != "compose") viewModel.dismissAction()
-        onDispose { viewModel.dismissAction() }
+        if (!active || section != "compose") { viewModel.dismissAction(); viewModel.dismissUninstall() }
+        onDispose { viewModel.dismissAction(); viewModel.dismissUninstall() }
     }
+    if (active && section == "compose") ComposeUninstallDialogs(viewModel)
     val trackingLifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(viewModel, trackingLifecycle, active) {
         viewModel.setTrackingActive(active && trackingLifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
@@ -261,8 +262,12 @@ private const val DEFAULT_COMPOSE = "services:\n  app:\n    image: nginx:alpine\
 
 @Composable private fun DockerStacks(state: DockerScreenState, viewModel: DockerViewModel, onDelete: (DockerStack) -> Unit, onCancel: (String) -> Unit) = SectionCard(stringResource(R.string.docker_stacks)) {
     var discardName by remember(state.owner) { mutableStateOf("") }
-    OutlinedTextField(discardName, { discardName = it }, label = { Text(stringResource(R.string.docker_stack_name)) },
+    OutlinedTextField(discardName, { viewModel.dismissUninstall(); discardName = it }, label = { Text(stringResource(R.string.docker_stack_name)) },
         enabled = !state.busy, singleLine = true, modifier = Modifier.fillMaxWidth())
+    TextButton(onClick = { viewModel.reviewUninstall(discardName) },
+        enabled = viewModel.canAuthorizeSource && discardName.matches(Regex("[a-z0-9][a-z0-9_-]{0,62}"))) {
+        Text(stringResource(R.string.docker_uninstall_source))
+    }
     TextButton(onClick = { viewModel.reviewDiscard(discardName) },
         enabled = viewModel.canSubmit && discardName.matches(Regex("[a-z0-9][a-z0-9_-]{0,62}"))) {
         Text(stringResource(R.string.docker_discard_source), color = MaterialTheme.colorScheme.error)

@@ -41,6 +41,9 @@ import java.io.InputStream
  * returned a default.
  */
 class FakeGateway : RelaxKonGateway {
+    override suspend fun reviewComposeUninstall(serverUrl: String, accessToken: String, name: String): ApiResult<ComposeUninstallReview> = ApiResult.Transport(null)
+    override suspend fun authorizeComposeUninstall(serverUrl: String, accessToken: String, review: ComposeUninstallReview): ApiResult<ComposeUninstallGrant> = ApiResult.Transport(null)
+    override suspend fun revokeComposeUninstall(serverUrl: String, accessToken: String, grant: ComposeUninstallGrant): ApiResult<Unit> = ApiResult.Transport(null)
     override suspend fun reviewBackupUninstall(serverUrl: String, accessToken: String, application: String, id: String): ApiResult<BackupRemovalReview> =
         error("Unexpected backup uninstall operation")
     override suspend fun authorizeBackupUninstall(serverUrl: String, accessToken: String, review: BackupRemovalReview): ApiResult<BackupUninstallGrant> =

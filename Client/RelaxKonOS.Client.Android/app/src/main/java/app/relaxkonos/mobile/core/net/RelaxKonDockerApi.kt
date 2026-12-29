@@ -52,6 +52,9 @@ interface RelaxKonDockerGateway {
     suspend fun dockerStackPreview(serverUrl: String, accessToken: String, name: String, composeYaml: String): ApiResult<DockerStackPreview> = ApiResult.Transport("Docker Compose is unavailable.")
     /** Submits a deployment, or returns the operation already bound to this idempotency key. */
     suspend fun dockerStackDeploy(serverUrl: String, accessToken: String, name: String, composeYaml: String, definitionVersion: String, idempotencyKey: String): ApiResult<DockerStackOperation> = ApiResult.Transport("Docker Compose is unavailable.")
+    suspend fun reviewComposeUninstall(serverUrl: String, accessToken: String, name: String): ApiResult<ComposeUninstallReview>
+    suspend fun authorizeComposeUninstall(serverUrl: String, accessToken: String, review: ComposeUninstallReview): ApiResult<ComposeUninstallGrant>
+    suspend fun revokeComposeUninstall(serverUrl: String, accessToken: String, grant: ComposeUninstallGrant): ApiResult<Unit>
     suspend fun dockerStackActionReview(serverUrl: String, accessToken: String, name: String, action: String): ApiResult<DockerStackActionReview> = ApiResult.Transport("Docker Compose is unavailable.")
     suspend fun dockerStackAction(serverUrl: String, accessToken: String, review: DockerStackActionReview, idempotencyKey: String): ApiResult<DockerStackOperation> = ApiResult.Transport("Docker Compose is unavailable.")
     suspend fun dockerStackOperations(serverUrl: String, accessToken: String, name: String, limit: Int): ApiResult<List<DockerStackOperation>> = ApiResult.Transport("Docker Compose is unavailable.")
@@ -195,6 +198,27 @@ internal object RelaxKonDockerApi : RelaxKonDockerGateway {
 
     override suspend fun dockerContainerLogs(serverUrl: String, accessToken: String, id: String, tail: Int): ApiResult<DockerLogs> =
         dockerRead(serverUrl, accessToken, DockerRoutes.containerLogs(id, tail.coerceIn(1, 500)), DockerWire::logs)
+
+    private suspend fun <T> uninstall(url: String, token: String, path: String, body: JsonBody?, status: Int,
+        parse: (String) -> T): ApiResult<T> = when (val result = execute("POST", url, path, token, body,
+            sensitive = true, expectedStatus = status)) {
+        is ApiResult.Success -> runCatching { ApiResult.Success(parse(result.value)) }.getOrElse { ApiResult.Transport(null) }
+        else -> ApiResult.Transport(null)
+    }
+
+    override suspend fun reviewComposeUninstall(serverUrl: String, accessToken: String, name: String) =
+        uninstall(serverUrl, accessToken, ComposeUninstallWire.path(name) + "/review", null, 200) {
+            ComposeUninstallWire.review(it, name)
+        }
+
+    override suspend fun authorizeComposeUninstall(serverUrl: String, accessToken: String, review: ComposeUninstallReview) =
+        uninstall(serverUrl, accessToken, ComposeUninstallWire.path(review.project) + "/authorize", review.request(), 200) {
+            ComposeUninstallWire.grant(it, review)
+        }
+
+    override suspend fun revokeComposeUninstall(serverUrl: String, accessToken: String, grant: ComposeUninstallGrant) =
+        uninstall(serverUrl, accessToken, ComposeUninstallWire.root + "/uninstall/revoke",
+            JsonBody().string("authorizationId", grant.id), 204) { require(it.isEmpty()) }
 
     override suspend fun dockerStackActionReview(serverUrl: String, accessToken: String, name: String, action: String): ApiResult<DockerStackActionReview> =
         dockerStackMutation("POST", serverUrl, DockerRoutes.actionReview(name, action), accessToken, JsonBody(), null) {

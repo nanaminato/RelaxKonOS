@@ -4,6 +4,9 @@ import app.relaxkonos.mobile.core.auth.AuthSession
 import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.core.net.OutboundProxyChange
 import app.relaxkonos.mobile.core.net.OutboundProxyReview
+import app.relaxkonos.mobile.core.net.ComposeUninstallGrant
+import app.relaxkonos.mobile.core.net.ComposeUninstallReview
+import java.time.Instant
 import app.relaxkonos.mobile.core.net.ApiResult
 import app.relaxkonos.mobile.core.net.DockerLogs
 import app.relaxkonos.mobile.core.net.DockerOperation
@@ -77,6 +80,29 @@ class DockerRepository(
     suspend fun deployStack(owner: SessionState.Active, name: String, composeYaml: String, definitionVersion: String): ApiResult<DockerStackOperation> {
         return mutate(owner, name, "deploy") { url, token, key -> gateway.dockerStackDeploy(url, token, name, composeYaml, definitionVersion, key) }
     }
+
+    private suspend fun <T> uninstall(owner: SessionState.Active, call: suspend (String, String) -> ApiResult<T>): ApiResult<T> {
+        if (!owner.controller || !owner.privilegedOperations || session.state.value !== owner) return ApiResult.Transport(null)
+        var sent = false
+        return read(owner) { url, token ->
+            if (sent) ApiResult.Transport(null) else {
+                sent = true
+                call(url, token)
+            }
+        }
+    }
+
+    suspend fun reviewUninstall(owner: SessionState.Active, name: String) =
+        uninstall(owner) { url, token -> gateway.reviewComposeUninstall(url, token, name) }
+
+    suspend fun issueUninstall(owner: SessionState.Active, review: ComposeUninstallReview) =
+        uninstall(owner) { url, token ->
+            if (review.expiry <= Instant.now()) ApiResult.Transport(null)
+            else gateway.authorizeComposeUninstall(url, token, review)
+        }
+
+    suspend fun revokeUninstall(owner: SessionState.Active, grant: ComposeUninstallGrant) =
+        uninstall(owner) { url, token -> gateway.revokeComposeUninstall(url, token, grant) }
 
     suspend fun reviewAction(owner: SessionState.Active, name: String, action: String) =
         read(owner) { url, token -> gateway.dockerStackActionReview(url, token, name, action) }
