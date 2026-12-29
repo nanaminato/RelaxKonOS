@@ -31,6 +31,9 @@ home = Path('/home/rktest')
 heartbeat = home/'beats'
 
 
+deployment_fixture = Path('/opt/linux_system_deployment_live.py')
+
+
 def run(script, *args, expect=0):
     result = subprocess.run(['bash', bundle/'deployment/bootstrap'/script, '--non-interactive', *args],
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=100, text=True)
@@ -49,6 +52,8 @@ def run(script, *args, expect=0):
                 status = subprocess.check_output(['systemctl', 'show', key, '-p',
                     'MainPID,ExecMainCode,ExecMainStatus,ActiveState,SubState,NRestarts'], text=True)
                 print('FAIL', key, ' '.join(status.splitlines()))
+        if deployment_fixture.is_file():
+            raise AssertionError((script, result.returncode, expect))
         for line in result.stdout.splitlines()[-12:]:
             if not re.search('secret|password|token|key|credential|authorization', line, re.I):
                 print(('FAIL deploy ' if Path('/opt/test-guardian-watch').is_file() else '') + line[:180])
@@ -65,7 +70,7 @@ def install(port=5000, expect=0, source=bundle, tls=False):
     output = run('install-relaxkonos.sh', '--mode', 'system', '--bundle', str(source), '--network', 'local',
         '--server-port', str(port), '--file-access', 'restricted', '--administrator-file-access', 'restricted',
         '--root-file-access', 'restricted', '--guardian-enabled', 'true', '--auto-start', 'true',
-        *(['--docker-access'] if Path('/opt/test-compose-discard').is_file() else []),
+        *(['--docker-access'] if deployment_fixture.is_file() or Path('/opt/test-compose-discard').is_file() else []),
         *(['--certificate-mode', 'self-signed'] if tls else []), expect=expect)
     if expect:
         return output
@@ -107,6 +112,10 @@ def remove(*options, expect=0):
     if "--compose-authorization" in options:
         approval = options[options.index("--compose-authorization") + 1]
         expected.append(("ProcessExplicitBusinessData", "docker.compose-sources." + approval.split("-")[1]))
+    if "--deployment-authorization" in options:
+        approval = options[options.index("--deployment-authorization") + 1]
+        assert "dpl-" not in output
+        expected.append(("ProcessExplicitBusinessData", "application-deployments.instances." + approval.split("-")[1]))
     if "--certificate-authorization" in options:
         approval = options[options.index("--certificate-authorization") + 1]
         expected.append(("ProcessExplicitBusinessData", "certificates.leaves." + approval.split("-")[1]))
@@ -465,7 +474,14 @@ def confirm_client_closed():
 
 
 certificate_removal = Path('/opt/test-certificate-removal').is_file()
+if deployment_fixture.is_file():
+    assert not Path('/run/docker.sock').exists()
+    subprocess.run(['systemctl', 'start', 'docker.service'], check=True, timeout=40)
 identity = install(tls=receiving or certificate_removal)
+if deployment_fixture.is_file():
+    import runpy
+    runpy.run_path(str(deployment_fixture))['verify'](program, data, identity, pid, remove, install)
+    sys.exit(0)
 if certificate_removal:
     import secrets
     helper = Path(f'/proc/{pid("privileged-helper")}/exe').resolve(strict=True)

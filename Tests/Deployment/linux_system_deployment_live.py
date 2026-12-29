@@ -1,0 +1,214 @@
+"""LinuxSystem uninstall test. Run only inside linux_system_guardian_boot.sh."""
+from contextlib import contextmanager
+import gzip
+import hashlib
+import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import secrets
+import shutil
+import subprocess
+import sys
+from threading import Thread
+import time
+import uuid
+
+
+template = 'installed-retention-probe'
+variable = 'RK_FIXTURE'
+prefix = 'application-deployments/'
+
+
+def docker(*args):
+    return subprocess.check_output(['docker', *args], text=True, timeout=20).strip()
+
+
+@contextmanager
+def release():
+    """A local registry with one digest-pinned, single-service template."""
+    worker = runpy.run_path('/opt/template-worker.py')
+    raw = worker['worker_layer']()
+    layer = gzip.compress(raw, mtime=0)
+
+    def digest(blob):
+        return 'sha256:' + hashlib.sha256(blob).hexdigest()
+
+    def descriptor(blob, kind):
+        return dict(mediaType=kind, digest=digest(blob), size=len(blob))
+
+    config = json.dumps(dict(architecture='amd64', os='linux', config=dict(Entrypoint=worker['entrypoint']),
+                             rootfs=dict(type='layers', diff_ids=[digest(raw)]),
+                             history=[dict(created_by='rk-fixture')])).encode()
+    media = 'application/vnd.docker.distribution.manifest.v2+json'
+    manifest = json.dumps(dict(schemaVersion=2, mediaType=media,
+        config=descriptor(config, 'application/vnd.docker.container.image.v1+json'),
+        layers=[descriptor(layer, 'application/vnd.docker.image.rootfs.diff.tar.gzip')])).encode()
+    resources = {'/v2/': (b'{}', 'application/json'),
+                 '/v2/demo/manifests/'+digest(manifest): (manifest, media),
+                 **{'/v2/demo/blobs/'+digest(b): (b, 'application/octet-stream') for b in (config, layer)}}
+
+    class Registry(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            item = resources.get(self.path.split('?', 1)[0])
+            if item is None:
+                self.send_error(404)
+                return
+            body, kind = item
+            self.send_response(200)
+            self.send_header('Docker-Distribution-API-Version', 'registry/2.0')
+            self.send_header('Content-Type', kind)
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Docker-Content-Digest', digest(body))
+            self.end_headers()
+            if self.command == 'GET':
+                self.wfile.write(body)
+
+        do_HEAD = do_GET
+
+    with ThreadingHTTPServer(('127.0.0.1', 0), Registry) as registry:
+        Thread(target=registry.serve_forever, daemon=True).start()
+        try:
+            image = f'127.0.0.1:{registry.server_port}/demo@'+digest(manifest)
+            web = dict(id='web', imageReference=image, containerPort=8080, dependsOn=[],
+                       volumes=[dict(name='content', containerPath='/state', readOnly=False)])
+            field = dict(id=variable, type='secret', required=True,
+                         bindings=[dict(service='web', environmentName=variable)],
+                         labels=dict(en='Input', zh='输入', ja='入力'))
+            yield dict(schemaVersion='3', release=dict(id=template, version='1.0.0', purpose='Test',
+                       description='Retention test', webService='web', healthPath='/', services=[web], fields=[field]))
+        finally:
+            registry.shutdown()
+
+
+def exercise(api, params):
+    def wait(operation):
+        end = time.monotonic()+60
+        while (op := api(prefix+'operations/'+operation['operationId']))['state'].lower() in ('queued', 'running'):
+            assert time.monotonic() < end
+            time.sleep(.25)
+        assert op['state'].lower() == 'succeeded', (op['stage'], op.get('problemCode'))
+
+    if not params:
+        request = dict(templateId=template, templateVersion='1.0.0', name='probe-template', hostPort=18089,
+                       fields=[dict(id=variable, value=secrets.token_hex(32))], confirmed=True)
+        installed = api(prefix+'catalog/install', request, expected=202)
+        wait(installed['operation'])
+        aid = installed['application']['id']
+        path = prefix+'applications/'+aid
+        cid = api(path)['application']['containerId']
+        details, = json.loads(docker('inspect', '--type', 'container', cid))
+        volume, = [v['Name'] for v in details['Mounts'] if v['Type'] == 'volume' and v['Destination'] == '/state']
+        wait(api(path, dict(confirmed=True, deleteVolumes=False), method='DELETE', expected=202))
+        assert not docker('ps', '-aq')
+        return dict(aid=aid, volume=volume)
+
+    aid = params['aid']
+    path = prefix+'applications/'+aid
+    route = path+'/catalog-removal/'
+    if 'plan' in params:
+        api(path, expected=404)
+        receipt = api(route+'receipts/'+params['plan'])
+        assert receipt['applicationId'] == aid and receipt['planId'] == params['plan']
+        return dict(recovered=True)
+
+    assert api(path)['application']['desiredState'].lower() == 'retained'
+    review = api(route+'uninstall/review', method='POST')
+    assert review['applicationId'] == aid and review['secretVersionCount'] == 1 and review['preservedVolumeCount'] == 1
+    result = api(route+'uninstall/authorize', dict(review=review, confirmedApplicationId=aid, confirmedName='probe-template'))
+    assert result['planId'] == review['planId'] and result['applicationId'] == aid
+    return dict(code=result['authorizationId'], plan=result['planId'])
+
+
+def verify(program, data, identity, pid, remove, install):
+    assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
+    assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
+    assert not docker('ps', '-aq') and not docker('volume', 'ls', '-q')
+    password = secrets.token_urlsafe(32)
+    subprocess.run(['chpasswd'], input='rktest:'+password+'\n', text=True, check=True, timeout=15)
+
+    def session(**params):
+        current = Path(f'/proc/{pid("server")}/exe').resolve(strict=True)
+        assert (program/'current/server/RelaxKonOS.Server').samefile(current)
+        assert json.loads((data/'install-state.json').read_bytes())['dockerAccess'] is True
+        reader, writer = os.pipe()
+        with os.fdopen(reader) as response:
+            with os.fdopen(writer, 'w'):
+                subprocess.run([sys.executable, '/opt/recovery-roles.py', current.parent.parent.name,
+                                'rktest', '--deployment-uninstall'], input=json.dumps(dict(params, password=password)),
+                               env=dict(os.environ, RK_PRIVATE_DEPLOYMENT_FD=str(writer)), pass_fds=[writer],
+                               check=True, text=True, timeout=140)
+            return json.load(response)
+
+    def restart():
+        subprocess.run(['systemctl', 'daemon-reload'], check=True, timeout=15)
+        subprocess.run(['systemctl', 'restart', 'relaxkonos-server'], check=True, timeout=40)
+        for _ in range(200):
+            client = http.client.HTTPConnection('127.0.0.1', 5000, timeout=2)
+            try:
+                client.request('GET', '/healthz')
+                if client.getresponse().status == 200:
+                    return
+            except OSError:
+                pass
+            finally:
+                client.close()
+            time.sleep(.15)
+        raise AssertionError('Core startup timeout')
+
+    # Expose the fixture only in the test service's mount namespace. Restore the
+    # unmodified installed service and catalog before reviewing the uninstall.
+    original = (program/'current/server/Assets/ApplicationCatalog').resolve(strict=True)
+    catalog = Path('/opt/fixture-catalog')
+    shutil.copytree(original, catalog)
+    drop = Path('/run/systemd/system/relaxkonos-server.service.d')
+    drop.mkdir(parents=True, exist_ok=True)
+    override = drop/'fixture.conf'
+    with release() as test_release:
+        with (catalog/(template+'.json')).open('x') as stream:
+            json.dump(test_release, stream)
+        with override.open('x') as stream:
+            stream.write(f'[Service]\nBindReadOnlyPaths={catalog}:{original}\n')
+        restart()
+        result = session()
+    override.unlink()
+    restart()
+    aid, volume = result['aid'], result['volume']
+    assert docker('volume', 'ls', '-q') == volume
+    location = Path(docker('volume', 'inspect', '--format', '{{.Mountpoint}}', volume)).resolve(strict=True)
+    assert location == Path('/var/lib/rk-docker/volumes')/volume/'_data'
+    marker = location/'retained'
+    content = secrets.token_bytes(32)
+    with marker.open('xb') as stream:
+        stream.write(content)
+    print('PASS installed service retained a real single-service template and named volume', flush=True)
+
+    grant = session(aid=aid)
+    code, plan = grant['code'], grant['plan']
+    assert re.fullmatch('dpl-'+uuid.UUID(aid).hex+'-[0-9a-f]{64}', code)
+    before = pid('server')
+    for extra in (['--remove-data'], ['--deployment-authorization', code], ['--deployment-authorization', code.upper()]):
+        remove('--deployment-authorization', code, *extra, expect=64)
+        assert pid('server') == before
+    print('PASS production bootstrap rejected purge and duplicate deployment approvals before stop', flush=True)
+    remove('--deployment-authorization', code)
+    assert not program.exists() and data.is_dir() and marker.read_bytes() == content
+    root = data/'server/application-deployments'
+    current = json.loads((root/'catalog.json').read_bytes())
+    assert not current['applications'] and not current['revisions'] and not current['receipts']
+    assert not json.loads((root/'secrets.json').read_bytes())['entries']
+    assert (root/'operations.json').is_file()
+    assert install() == identity
+    assert session(aid=aid, plan=plan) == {'recovered': True}
+    assert marker.read_bytes() == content and docker('volume', 'ls', '-q') == volume
+    before = pid('server')
+    remove('--deployment-authorization', code, expect=66)
+    assert pid('server') == before
+    print('PASS restored original installation identity, scoped removal receipt, retained volume and refused replay', flush=True)
+    print('PASS LinuxSystem retained deployment uninstall and reinstall', flush=True)

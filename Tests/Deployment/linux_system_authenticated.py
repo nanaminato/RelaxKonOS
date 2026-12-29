@@ -88,6 +88,27 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
         client.close()
 
 
+if sys.argv[3:] == ["--deployment-uninstall"]:
+    import runpy
+    assert user == "rktest" and Path(__file__) == Path("/opt/recovery-roles.py")
+    assert Path("/run/systemd/container").read_text().strip() == "systemd-nspawn"
+    import stat
+    response_fd = int(os.environ["RK_PRIVATE_DEPLOYMENT_FD"])
+    assert response_fd > 2 and stat.S_ISFIFO(os.fstat(response_fd).st_mode)
+    params = json.load(sys.stdin)
+    token = api("auth/login", dict(identifier=user, password=params.pop("password"), clientPlatform="linux",
+                                   deviceName="Deployment uninstall", clientVersion="1.0"))["tokens"]["accessToken"]
+
+    def deployment_api(*args, **kwargs):
+        global draft_key
+        draft_key = uuid.uuid4().hex
+        return api(*args, **kwargs)
+
+    # Only the private parent process receives this response through a pipe.
+    with os.fdopen(response_fd, "w") as response:
+        json.dump(runpy.run_path("/opt/linux_system_deployment_live.py")["exercise"](deployment_api, params), response)
+    sys.exit(0)
+
 if sys.argv[3:] in (["--tailscale-disabled"], ["--tailscale-reviewed"]):
     assert user == "rktest" and Path(__file__) == Path("/opt/recovery-roles.py")
     assert Path("/run/systemd/container").read_text().strip() == "systemd-nspawn"

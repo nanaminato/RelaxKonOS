@@ -623,3 +623,4 @@ p5-629-private-pass.txt -text whitespace=cr-at-eol
 p5-629-catalog-pass.txt -text whitespace=cr-at-eol
 p5-629-server-pass.txt -text whitespace=cr-at-eol
 p5-629-win-pass.txt -text whitespace=cr-at-eol
+p5-630-linux-pass.txt -text whitespace=cr-at-eol
