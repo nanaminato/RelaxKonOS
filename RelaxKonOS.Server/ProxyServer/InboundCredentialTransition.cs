@@ -13,7 +13,7 @@ internal sealed record InboundCredentialTransition(Guid CredentialId, string Rev
 {
     private const int MaxLedger = 16 * 1024 * 1024;
     private const int MaxHead = 4096;
-    private const string Prepared = ".uninstall";
+    internal const string Prepared = ".uninstall";
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
     private static string State(IProxyPlatformPaths paths) => ProxyServerStore.StateDirectory(paths);
     internal static string Ledger(IProxyPlatformPaths paths) => Path.Combine(State(paths), "proxy-server.protected");

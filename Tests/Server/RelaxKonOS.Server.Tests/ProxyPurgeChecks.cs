@@ -39,6 +39,9 @@ internal static class ProxyPurgeChecks
         Reject(ledger + ".new", settled, "proxy.operations");
         foreach (var file in new[] { "proxy-tun-recovery.json", "proxy-tun-recovery.json.new", "mihomo-version-probe.pending" })
             Reject(Path.Combine(state, file), "private-marker", "proxy.operations");
+        Reject(Path.Combine(state, "proxy-server.protected.uninstall"), "private-candidate", "proxy.inbound", true);
+        Reject(Path.Combine(state, "inbound", "proxy-server.protected.uninstall"), "private-candidate", "proxy.inbound", true);
+        Reject(Path.Combine(config, "inbound", "proxy-server.head.uninstall"), "private-candidate", "proxy.inbound", true);
         Reject(Path.Combine(state, "proxy-server.protected.staged.new"), "private-staging", "proxy.inbound");
         Reject(Path.Combine(state, "inbound", "proxy-server.protected"), "private-store", "proxy.inbound");
         Reject(Path.Combine(config, "inbound", "proxy-server.head.new"), "private-head", "proxy.inbound");

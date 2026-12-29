@@ -11,6 +11,29 @@ internal static class InboundCredentialTransitionChecks
         var keys = new EphemeralDataProtectionProvider();
         var instance = Guid.NewGuid();
         var store = new ProxyServerStore(paths, keys, instance);
+        // A partial restore can leave only one sealed handoff file behind.
+        // Do not treat it as a new installation or discard it on the first write.
+        var orphanPaths = new Paths(Path.Combine(root, "orphaned-inbound"));
+        var orphanStore = new ProxyServerStore(orphanPaths, keys, instance);
+        var ledger = InboundCredentialTransition.Ledger(orphanPaths);
+        var authority = Path.Combine(ProxyServerStore.AuthorityDirectory(orphanPaths), "proxy-server.head");
+        foreach (var orphan in new[] { ledger + ".uninstall", authority + ".uninstall", ledger + ".expiry", ledger + ".expiry.new" })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(orphan)!);
+            await File.WriteAllTextAsync(orphan, "kept");
+            async Task Reject(Func<Task> attempt)
+            {
+                try { await attempt(); throw new Exception("Accepted an orphaned inbound generation."); }
+                catch (InvalidDataException error) when (ProxyServerStore.RequiresRecovery(error)) { }
+                Require(await File.ReadAllTextAsync(orphan) == "kept" && !File.Exists(ledger) && !File.Exists(authority));
+            }
+            await Reject(() => orphanStore.ReadAsync(default));
+            await Reject(() => orphanStore.ReadExpiryScheduleAsync(default));
+            await Reject(() => orphanStore.WriteAsync(ProxyServerState.Empty, default));
+            File.Delete(orphan);
+        }
+        Require(!ProxyServerStore.HasPublicationFiles(orphanPaths));
+        Console.WriteLine("PASS orphaned inbound handoff and expiry files require recovery on read, scheduling and write.");
         var target = new StoredCredential(Guid.NewGuid(), Guid.NewGuid(), "disabled", [Guid.NewGuid()], "private-alpha", false, null);
         var other = target with { Id = Guid.NewGuid(), Name = "active", Value = "private-beta", Enabled = true };
         var publication = new ProxyServerMaterial(new(1, []), [new(target.Id, target.InboundIds, target.Value)], []);

@@ -102,8 +102,12 @@ public sealed class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionP
             catch (FileNotFoundException) { return false; }
             catch (DirectoryNotFoundException) { return false; }
         }
-        return Exists(Path.Combine(StateDirectory(paths), "proxy-server.protected")) ||
-            Exists(Path.Combine(AuthorityDirectory(paths), "proxy-server.head"));
+        var ledger = InboundCredentialTransition.Ledger(paths);
+        var head = Path.Combine(AuthorityDirectory(paths), "proxy-server.head");
+        // Unlike staging during the first write, these sidecars are produced
+        // only after a committed generation. Never reset a partial restore.
+        return Exists(ledger) || Exists(head) || Exists(ledger + ".expiry") || Exists(ledger + ".expiry.new") ||
+            Exists(ledger + InboundCredentialTransition.Prepared) || Exists(head + InboundCredentialTransition.Prepared);
     }
 
     // Keep loss of the protected ledger distinguishable from other failures
@@ -147,8 +151,7 @@ public sealed class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionP
         await using var head = OpenOptional(HeadPath);
         if (head is null)
         {
-            using var untrusted = OpenOptional(PathName);
-            if (untrusted is null) return null;
+            if (!HasPublicationFiles(paths)) return null;
             throw new InvalidDataException("proxy_server.authorization_head_missing");
         }
         if (head.Length is <= 0 or > MaximumIndexBytes) throw new InvalidDataException("proxy_server.authorization_head_invalid");
