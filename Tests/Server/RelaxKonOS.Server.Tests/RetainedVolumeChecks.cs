@@ -2,6 +2,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using RelaxKonOS.Server.ApplicationDeployments;
 using RelaxKonOS.Server.Docker;
+using RelaxKonOS.Protocol.ApplicationDeployments;
+using RelaxKonOS.Server.Stateless;
 
 internal static class RetainedVolumeChecks
 {
@@ -48,6 +50,48 @@ internal static class RetainedVolumeChecks
             throw new InvalidOperationException("Unverified volume accepted.");
         }
         Console.WriteLine("Deployment volumes checked original binding, changed daemon, same-name replacement, label drift and driver options.");
+    }
+
+    internal static void Retire(ApplicationDeploymentCatalogStore catalog, ApplicationDeploymentSecretStore secrets,
+        CatalogRemovalReceipt receipt, BusinessRemovalScope scope, Func<ApplicationDeploymentCatalogStore> reopen)
+    {
+        static void Refuse(Action action)
+        {
+            try { action(); }
+            catch (ApplicationDeploymentException) { return; }
+            throw new InvalidOperationException("Unexpected volume removal authority.");
+        }
+        static string Plan() => $"uplan-{Guid.NewGuid():N}";
+        var volume = catalog.RetainedVolumes(scope).Single();
+        var id = receipt.ApplicationId;
+        var key = volume.Key;
+        var other = scope with { WorkspaceId = Guid.NewGuid() };
+        Check(volume.ApplicationId == id && volume.InstanceRemovalPlanId == receipt.PlanId && volume.LastAttempt == null
+            && catalog.RetainedVolumes(other).Length == 0 && catalog.RetainedVolumes(scope with { UserId = Guid.NewGuid() }).Length == 0);
+        Refuse(() => catalog.SelectVolume(id, key, other, secrets));
+        var selection = catalog.SelectVolume(id, key, scope, secrets);
+        Refuse(() => catalog.BeginVolumeRemoval(selection with { InstancePlan = Plan() }, Plan(), scope, secrets));
+        var pending = catalog.BeginVolumeRemoval(selection, Plan(), scope, secrets);
+        catalog = reopen();
+        Check(pending.Outcome == RetainedVolumeOutcome.Unverified && catalog.VolumeReceipt(id, key, pending.PlanId, scope) == pending
+            && catalog.VolumeReceipt(id, key, pending.PlanId, other) == null);
+        Refuse(() => catalog.SelectVolume(id, key, scope, secrets));
+        Refuse(() => catalog.BeginVolumeRemoval(selection, Plan(), scope, secrets));
+        var refused = catalog.FinishVolumeRemoval(selection.Binding, pending, RetainedVolumeOutcome.Rejected);
+        Refuse(() => catalog.BeginVolumeRemoval(selection, Plan(), scope, secrets));
+        selection = catalog.SelectVolume(id, key, scope, secrets);
+        Check(selection.PreviousPlan == refused.PlanId);
+        Refuse(() => catalog.BeginVolumeRemoval(selection, refused.PlanId, scope, secrets));
+        var next = catalog.BeginVolumeRemoval(selection, Plan(), scope, secrets);
+        Refuse(() => catalog.FinishVolumeRemoval(selection.Binding, pending, RetainedVolumeOutcome.Removed));
+        var done = catalog.FinishVolumeRemoval(selection.Binding, next, RetainedVolumeOutcome.Removed);
+        catalog = reopen();
+        Check(catalog.RetainedVolumes(scope).Single().LastAttempt == done &&
+            catalog.VolumeReceipt(id, key, refused.PlanId, scope) == refused &&
+            catalog.VolumeReceipt(id, key, done.PlanId, scope with { SessionId = Guid.NewGuid() }) == done);
+        Refuse(() => catalog.SelectVolume(id, key, scope, secrets));
+        Refuse(() => catalog.BeginVolumeRemoval(selection, Plan(), scope, secrets));
+        Console.WriteLine("Deployment volume receipts checked workspace, interrupted dispatch, refusal, stale approvals and terminal replay.");
     }
 
     private static void Check(bool condition)

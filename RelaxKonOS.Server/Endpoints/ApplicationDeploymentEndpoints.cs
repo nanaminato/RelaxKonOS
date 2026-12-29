@@ -340,6 +340,56 @@ public static class ApplicationDeploymentEndpoints
                 return receipt is null ? Results.NotFound() : Results.Ok(receipt);
             })).RequireAuthorization(ManagePolicy);
 
+        group.MapGet(ApplicationDeploymentApiRoutes.RetainedVolumesPattern,
+            (HttpContext http, ApplicationDeploymentCatalogStore catalog) => HandleAsync(async () =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                http.Response.Headers["Referrer-Policy"] = "no-referrer";
+                await RequireControlAsync(http);
+                if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
+                var volumes = catalog.RetainedVolumes(scope);
+                await RequireControlAsync(http);
+                return Results.Ok(volumes);
+            })).RequireAuthorization(ManagePolicy);
+
+        group.MapPost(ApplicationDeploymentApiRoutes.RetainedVolumeReviewPattern,
+            (Guid applicationId, string key, HttpContext http, ApplicationDeploymentManager manager) => HandleAsync(async () =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                http.Response.Headers["Referrer-Policy"] = "no-referrer";
+                await RequireControlAsync(http);
+                if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
+                var review = await manager.ReviewVolumeAsync(applicationId, key, scope, http.RequestAborted);
+                await RequireControlAsync(http);
+                return Results.Ok(review);
+            })).RequireAuthorization(ManagePolicy);
+
+        group.MapPost(ApplicationDeploymentApiRoutes.RetainedVolumeApplyPattern,
+            (Guid applicationId, string key, RetainedVolumeRequest request, HttpContext http,
+                ApplicationDeploymentManager manager) => HandleAsync(async () =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                http.Response.Headers["Referrer-Policy"] = "no-referrer";
+                await RequireControlAsync(http);
+                if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
+                bool Current() => CanManageAsync(http).GetAwaiter().GetResult();
+                var receipt = await manager.ApplyVolumeAsync(applicationId, key, scope, request, Current, http.RequestAborted);
+                await RequireControlAsync(http);
+                return Results.Ok(receipt);
+            })).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(8192)).RequireAuthorization(ManagePolicy);
+
+        group.MapGet(ApplicationDeploymentApiRoutes.RetainedVolumeReceiptPattern,
+            (Guid applicationId, string key, string planId, HttpContext http, ApplicationDeploymentCatalogStore catalog) => HandleAsync(async () =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                http.Response.Headers["Referrer-Policy"] = "no-referrer";
+                await RequireControlAsync(http);
+                if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
+                var receipt = catalog.VolumeReceipt(applicationId, key, planId, scope);
+                await RequireControlAsync(http);
+                return receipt is null ? Results.NotFound() : Results.Ok(receipt);
+            })).RequireAuthorization(ManagePolicy);
+
         group.MapPost(ApplicationDeploymentApiRoutes.CatalogReinstallPattern,
             (Guid applicationId, ReinstallCatalogApplicationRequest request, HttpContext http,
                 ApplicationDeploymentCoordinator coordinator) => Handle(() =>

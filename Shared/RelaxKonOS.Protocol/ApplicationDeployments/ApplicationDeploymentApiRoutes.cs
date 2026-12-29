@@ -41,6 +41,19 @@ public static class ApplicationDeploymentApiRoutes
     public const string DeployPattern = "/applications/{applicationId:guid}/deploy";
     public const string CatalogUpdatePattern = "/applications/{applicationId:guid}/catalog-update";
     public const string RollbackPattern = "/applications/{applicationId:guid}/rollback";
+    public const string RetainedVolumesPattern = "/catalog-removal/volumes";
+    public const string RetainedVolumes = Root + RetainedVolumesPattern;
+    private const string RetainedVolumePattern = RetainedVolumesPattern + "/{applicationId:guid}/{key}";
+    public const string RetainedVolumeReviewPattern = RetainedVolumePattern + "/review";
+    public const string RetainedVolumeApplyPattern = RetainedVolumePattern + "/apply";
+    public const string RetainedVolumeReceiptPattern = RetainedVolumePattern + "/receipts/{planId}";
+
+    private static string RetainedVolume(Guid id, string key) => $"{RetainedVolumes}/{id:D}/{Uri.EscapeDataString(key)}";
+    public static string RetainedVolumeReview(Guid id, string key) => RetainedVolume(id, key) + "/review";
+    public static string RetainedVolumeApply(Guid id, string key) => RetainedVolume(id, key) + "/apply";
+    public static string RetainedVolumeReceipt(Guid id, string key, string planId) =>
+        RetainedVolume(id, key) + "/receipts/" + Uri.EscapeDataString(planId);
+
     public const string CatalogUninstallReviewPattern = "/applications/{applicationId:guid}/catalog-removal/uninstall/review";
     public const string CatalogUninstallAuthorizePattern = "/applications/{applicationId:guid}/catalog-removal/uninstall/authorize";
     public const string CatalogUninstallRevoke = Root + CatalogUninstallRevokePattern;

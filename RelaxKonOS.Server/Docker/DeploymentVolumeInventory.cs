@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Net;
+using RelaxKonOS.Protocol.ApplicationDeployments;
 using System.Text.Json;
 using RelaxKonOS.Server.ApplicationDeployments;
 using Validation = RelaxKonOS.Server.ApplicationDeployments.ApplicationDeploymentValidation;
@@ -41,6 +43,82 @@ internal sealed partial class LocalDockerInventoryReader
                 .Select(p => new { p.Name, value = Value(p.Value) })
         }));
         return new(id, key, identity);
+    }
+
+    private static bool Overlaps(string source, string path)
+    {
+        if (!source.StartsWith('/') || source.Contains("//", StringComparison.Ordinal) ||
+            source.Split('/').Any(segment => segment is "." or "..")) throw Invalid();
+        source = source.TrimEnd('/') + "/";
+        path = path.TrimEnd('/') + "/";
+        return source.StartsWith(path, StringComparison.Ordinal) || path.StartsWith(source, StringComparison.Ordinal);
+    }
+
+    private async Task<string> CheckDetachedVolumeAsync(DeploymentVolumeBinding binding, CancellationToken ct)
+    {
+        var engine = await ReadIdAsync(endpoint, ct);
+        var path = await MatchAsync();
+        await DetachedDeploymentOnConnectionAsync(binding.ApplicationId, ct, row =>
+        {
+            foreach (var mount in Array(Field(row, "Mounts")))
+            {
+                var type = Text(mount, "Type");
+                if (type == "tmpfs") continue;
+                if (type is not ("bind" or "volume") ||
+                    type == "volume" && Text(mount, "Name") == binding.Name ||
+                    Overlaps(Text(mount, "Source"), path)) throw Invalid();
+            }
+        });
+        using var volumes = await GetAsync(endpoint, "volumes", ct);
+        var list = volumes.RootElement;
+        if (list.TryGetProperty("Warnings", out var warnings) && warnings.ValueKind != JsonValueKind.Null &&
+            Array(warnings).Any()) throw Invalid();
+        int matches = 0;
+        foreach (var row in Array(Field(list, "Volumes")))
+        {
+            if (Text(row, "Name") == binding.Name)
+            {
+                if (DeploymentVolume(engine, binding.ApplicationId, binding.Key, row) != binding) throw Invalid();
+                matches++;
+                continue;
+            }
+            if (Overlaps(Text(row, "Mountpoint"), path)) throw Invalid();
+            var options = Field(row, "Options");
+            if (options.ValueKind == JsonValueKind.Null) continue;
+            if (options.ValueKind != JsonValueKind.Object) throw Invalid();
+            if (options.TryGetProperty("device", out var device) && Value(device).StartsWith('/') &&
+                Overlaps(Value(device), path)) throw Invalid();
+        }
+        if (matches != 1 || await ReadIdAsync(endpoint, ct) != engine || await MatchAsync() != path) throw Invalid();
+        return engine;
+
+        async Task<string> MatchAsync()
+        {
+            using var doc = await GetAsync(endpoint, "volumes/" + binding.Name, ct);
+            if (DeploymentVolume(engine, binding.ApplicationId, binding.Key, doc.RootElement) != binding) throw Invalid();
+            return Text(doc.RootElement, "Mountpoint");
+        }
+    }
+
+    internal Task ReviewVolumeAsync(DeploymentVolumeBinding binding, CancellationToken ct) =>
+        CheckDetachedVolumeAsync(binding, ct);
+
+    internal async Task<RetainedVolumeOutcome> RemoveDetachedVolumeAsync(DeploymentVolumeBinding binding,
+        Action reserve, CancellationToken ct)
+    {
+        var engine = await CheckDetachedVolumeAsync(binding, ct);
+        ct.ThrowIfCancellationRequested();
+        reserve();
+        // The request can outlive the client. Never reconnect, force removal or infer
+        // success from a subsequent 404 without a 204 on this very connection.
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var path = "volumes/" + binding.Name;
+        using var response = await http.DeleteAsync(path, limit.Token);
+        if (response.StatusCode == HttpStatusCode.Conflict) return RetainedVolumeOutcome.Rejected;
+        if (response.StatusCode != HttpStatusCode.NoContent) return RetainedVolumeOutcome.Unverified;
+        using var probe = await http.GetAsync(path, limit.Token);
+        return probe.StatusCode == HttpStatusCode.NotFound && await ReadIdAsync(endpoint, limit.Token) == engine
+            ? RetainedVolumeOutcome.Removed : RetainedVolumeOutcome.Unverified;
     }
 
     internal async Task<DeploymentVolumeBinding[]> CaptureVolumesAsync(ApplicationRecord app,

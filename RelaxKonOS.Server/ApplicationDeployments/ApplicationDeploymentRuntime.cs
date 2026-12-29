@@ -291,6 +291,13 @@ internal sealed class ApplicationDeploymentRuntime(
         string containerId, DockerDeploymentSecretMount? secrets, DockerDeploymentPort? port, CancellationToken ct) =>
         engine.InspectDeploymentMountsAsync(containerId, secrets, port, ct);
 
+    internal async Task<LocalDockerInventoryReader> OpenRetainedVolumeEngineAsync(CancellationToken ct)
+    {
+        if (engine is not DockerCliEngineService cli || await cli.SelectedLocalEndpointAsync(ct) is not { } selected)
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
+        return LocalDockerInventoryReader.Open(selected);
+    }
+
     internal async Task<DeploymentVolumeBinding[]> CaptureVolumesAsync(ApplicationRecord app, RevisionRecord revision,
         CancellationToken ct)
     {

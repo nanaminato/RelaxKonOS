@@ -16,7 +16,8 @@ internal sealed partial class LocalDockerInventoryReader
         return await reader.DetachedDeploymentOnConnectionAsync(id, limit.Token);
     }
 
-    internal async Task<string> DetachedDeploymentOnConnectionAsync(Guid id, CancellationToken ct)
+    internal async Task<string> DetachedDeploymentOnConnectionAsync(Guid id, CancellationToken ct,
+        Action<JsonElement>? checkMounts = null)
     {
         var stem = ApplicationDeploymentValidation.ContainerName(id);
         var engine = await ReadIdAsync(endpoint, ct);
@@ -28,6 +29,7 @@ internal sealed partial class LocalDockerInventoryReader
             var row = doc.RootElement;
             if (Text(row, "Id") != key || Text(row, "Name") != name) throw Invalid();
             CheckLabels(Field(row, "Config"));
+            checkMounts?.Invoke(row);
         }
         var last = await ListAsync();
         if (first.Count != last.Count || first.Any(kv => last.GetValueOrDefault(kv.Key) != kv.Value) ||
@@ -46,6 +48,7 @@ internal sealed partial class LocalDockerInventoryReader
                     name.Length < 2 || name[0] != '/' || name[1..] == stem ||
                     name.StartsWith("/" + stem + "-", StringComparison.Ordinal) || !result.TryAdd(key, name)) throw Invalid();
                 CheckLabels(row);
+                checkMounts?.Invoke(row);
             }
             return result;
         }

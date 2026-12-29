@@ -21,11 +21,15 @@ internal sealed class RecordRemovalDriver : IUninstallExecutionDriver
         "relaxkonos.browser", "Remove the reviewed browsing history of the current account.");
 
     internal static bool Execute(string planId, DateTimeOffset expires, string expected, string current,
-        int count, Func<int> remove, Func<bool> authorized, CancellationToken ct, Selection selection)
+        int count, Func<int> remove, Func<bool> authorized, CancellationToken ct, Selection selection) =>
+        ExecuteAsync(planId, expires, expected, current, count, () => Task.FromResult(remove()), authorized, ct, selection)
+            .GetAwaiter().GetResult();
+
+    internal static async Task<bool> ExecuteAsync(string planId, DateTimeOffset expires, string expected, string current,
+        int count, Func<Task<int>> remove, Func<bool> authorized, CancellationToken ct, Selection selection)
     {
         var driver = new RecordRemovalDriver(planId, expires, expected, current, count, remove, authorized, selection);
-        var result = new UninstallPlanCoordinator().ExecuteAsync(driver.plan, driver, cancellationToken: ct)
-            .GetAwaiter().GetResult();
+        var result = await new UninstallPlanCoordinator().ExecuteAsync(driver.plan, driver, cancellationToken: ct);
         return result.Succeeded && result.Completed.Last() is
             { Stage: UninstallExecutionStage.ProcessExplicitBusinessData } last && last.TargetId == selection.Target;
     }
@@ -34,14 +38,14 @@ internal sealed class RecordRemovalDriver : IUninstallExecutionDriver
     private readonly string revision;
     private readonly int count;
     private readonly string target;
-    private readonly Func<int> remove;
+    private readonly Func<Task<int>> remove;
     private readonly Func<bool> authorized;
     private readonly DateTimeOffset expires;
     private bool frozen;
     private bool dispatched;
 
     private RecordRemovalDriver(string planId, DateTimeOffset expires, string expected, string revision,
-        int count, Func<int> remove, Func<bool> authorized, Selection selection)
+        int count, Func<Task<int>> remove, Func<bool> authorized, Selection selection)
     {
         this.revision = revision;
         this.count = count;
@@ -78,13 +82,13 @@ internal sealed class RecordRemovalDriver : IUninstallExecutionDriver
               RemoveIndependentExecutors.Count: 0, DestroyBusinessDataIds: [var selected], ConfirmedBusinessDataIds: [var confirmed] } &&
             selected == target && confirmed == target);
 
-    public Task<Step> DestroyBusinessDataAsync(string id, CancellationToken ct)
+    public async Task<Step> DestroyBusinessDataAsync(string id, CancellationToken ct)
     {
         if (!frozen || dispatched || id != target || !authorized() || expires <= DateTimeOffset.UtcNow)
-            return Check(false);
+            return await Check(false);
         ct.ThrowIfCancellationRequested();
         dispatched = true;
-        return Check(remove() == count);
+        return await Check(await remove() == count);
     }
 
     public Task<Step> RemoveComponentAsync(string id, CancellationToken ct) => throw new InvalidOperationException();

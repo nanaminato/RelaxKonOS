@@ -191,6 +191,7 @@ internal static class DeploymentRemovalChecks
 
         await Refuse(Review);
         RetainedVolumeChecks.Capture(catalog, secrets, app, published);
+        Check(catalog.RetainedVolumes(scope).Length == 0);
         catalog.MarkRetained(id);
         var review = await Review();
         Check(review.RevisionId == published.Id && review.RevisionCount == 1 && review.PreservedVolumeCount == 1
@@ -229,6 +230,7 @@ internal static class DeploymentRemovalChecks
         Check(reloaded.Reveal(sample.Id, "TOKEN", 1) == "retained_secret" && reopened.Find(sample.Id) != null);
         Reject(() => reopened.FindReceipt(write));
         Reject(() => reopened.Create(app));
+        Check(reopened.RetainedVolumes(scope).Single().InstanceRemovalPlanId == receipt.PlanId);
         Console.WriteLine("Deployment retained removal checked scope, review drift, authority loss, residual mounts, receipts and sibling secrets.");
     }
 
@@ -288,6 +290,8 @@ internal static class DeploymentRemovalChecks
             Check(reopened.Find(id) == null && reopened.Find(sibling) != null && !store.Has(id, "TOKEN", 2)
                 && store.Reveal(sibling, "TOKEN", 1) == "retained_secret"
                 && reopened.RemovalReceipt(id, review.PlanId, scope) != null);
+            if (interrupt) RetainedVolumeChecks.Retire(reopened, store,
+                reopened.RemovalReceipt(id, review.PlanId, scope)!, scope, () => new(home, options));
         }
         Console.WriteLine("Deployment offline decision checked drift, authority loss, interrupted publication, key isolation and scoped receipt.");
     }
