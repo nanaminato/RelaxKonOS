@@ -156,6 +156,12 @@ internal static class InboundCredentialUninstallChecks
             True(principalRemoval.Inspect(true) == null, "Principal was ready before shutdown.");
             await issuer.StoppedAsync(default);
             var resource = $"proxy.principals.{unused.Id:N}";
+            db.Database.ExecuteSqlRaw("CREATE TRIGGER extra_receipt AFTER INSERT ON inbound_removal_receipts BEGIN SELECT 1; END");
+            True(Removal(selected.AuthorizationId).Inspect(true) == null, "Receipt trigger allowed offline execution.");
+            db.Database.ExecuteSqlRaw("DROP TRIGGER extra_receipt");
+            db.Database.ExecuteSqlRaw("CREATE TABLE extra_reference (ref TEXT REFERENCES inbound_removal_receipts(plan_id))");
+            True(Removal(selected.AuthorizationId).Inspect(true) == null, "Receipt reference allowed offline execution.");
+            db.Database.ExecuteSqlRaw("DROP TABLE extra_reference");
             True(principalRemoval.Inspect(true)?.Single().Resource == resource &&
                 !principalRemoval.Apply(approved.Resource, null, default) &&
                 !principalRemoval.Apply($"proxy.principals.{owner.Id:N}", null, default) &&
