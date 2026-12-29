@@ -14,6 +14,12 @@ public static class BackupRecoveryApiRoutes
     public const string DefinitionBackupRequestPattern = "/applications/{applicationId:guid}/definition-backup-request";
     public const string ApplicationBackupsPattern = "/applications/{applicationId:guid}/backups";
     public const string BackupPattern = "/backups/{backupId:guid}";
+    public const string RemovalReviewPattern = BackupPattern + "/removal/review";
+    public const string RemovalApplyPattern = BackupPattern + "/removal/apply";
+    public const string RemovalReceiptPattern = BackupPattern + "/removal/receipts/{planId}";
+    public static string RemovalReview(Guid id) => Backup(id) + "/removal/review";
+    public static string RemovalApply(Guid id) => Backup(id) + "/removal/apply";
+    public static string RemovalReceipt(Guid id, string planId) => Backup(id) + "/removal/receipts/" + Uri.EscapeDataString(planId);
     public const string PreflightPattern = "/backups/{backupId:guid}/restore-preflight";
     public const string RestoreDefinitionPattern = "/backups/{backupId:guid}/restore-definition";
     public static string DefinitionBackup(Guid applicationId) => Root + "/applications/" + applicationId.ToString("D") + "/definition-backups";

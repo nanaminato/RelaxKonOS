@@ -79,6 +79,39 @@ public static class BackupRecoveryEndpoints
         group.MapGet(BackupRecoveryApiRoutes.BackupPattern, (Guid backupId, ApplicationDefinitionBackupService backups) =>
             backups.Get(backupId) is { } manifest ? Results.Ok(manifest) : Results.NotFound())
             .RequireAuthorization(ApplicationDeploymentEndpoints.ReadPolicy);
+        group.MapPost(BackupRecoveryApiRoutes.RemovalReviewPattern, (Guid backupId, HttpContext http,
+            BackupRecoveryManifestStore manifests, BackupRecoveryObjectStore objects) => HandleAsync(async () =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
+                var review = manifests.ReviewRemoval(backupId, scope, objects);
+                await ApplicationDeploymentEndpoints.RequireControlAsync(http);
+                return Results.Ok(review);
+            })).RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy);
+        group.MapPost(BackupRecoveryApiRoutes.RemovalApplyPattern, (Guid backupId, HttpContext http,
+            DefinitionBackupRemovalRequest request, BackupRecoveryManifestStore manifests, BackupRecoveryObjectStore objects,
+            Microsoft.AspNetCore.Authorization.IAuthorizationService authorization) => HandleAsync(async () =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
+                bool Current() => authorization.AuthorizeAsync(http.User, http, ApplicationDeploymentEndpoints.ManagePolicy)
+                    .GetAwaiter().GetResult().Succeeded;
+                var receipt = await manifests.ApplyRemovalAsync(backupId, scope, request, objects, Current, http.RequestAborted);
+                await ApplicationDeploymentEndpoints.RequireControlAsync(http);
+                return receipt.CleanupPending
+                    ? Results.Accepted(BackupRecoveryApiRoutes.RemovalReceipt(backupId, receipt.PlanId), receipt)
+                    : Results.Ok(receipt);
+            })).RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy)
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(8192));
+        group.MapGet(BackupRecoveryApiRoutes.RemovalReceiptPattern, (Guid backupId, string planId, HttpContext http,
+            BackupRecoveryManifestStore manifests) => HandleAsync(async () =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
+                var receipt = manifests.RemovalReceipt(backupId, planId, scope);
+                await ApplicationDeploymentEndpoints.RequireControlAsync(http);
+                return receipt == null ? Results.NotFound() : Results.Ok(receipt);
+            })).RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy);
         group.MapGet(BackupRecoveryApiRoutes.PreflightPattern, async (Guid backupId, ApplicationDefinitionBackupService backups, CancellationToken ct) =>
             await HandleAsync(async () => Results.Ok(await backups.PreflightAsync(backupId, ct))))
             .RequireAuthorization(ApplicationDeploymentEndpoints.ReadPolicy);

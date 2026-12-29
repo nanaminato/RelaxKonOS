@@ -13,11 +13,11 @@ internal sealed record BackupManifestEntry(BackupManifestDto Manifest, string Id
 /// Durable, fail-closed manifest ledger. A backup is never exposed as verified until its encrypted
 /// object metadata has been persisted and can be reopened by the object store.
 /// </summary>
-internal sealed class BackupRecoveryManifestStore
+internal sealed partial class BackupRecoveryManifestStore
 {
     private readonly object _gate = new();
     private readonly string _path;
-    private Ledger _ledger = new([], []);
+    private Ledger _ledger = new([], [], []);
     private string? _stamp;
     private bool _unavailable;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -35,7 +35,7 @@ internal sealed class BackupRecoveryManifestStore
             var loaded = PinnedJsonLedger.Read<Ledger>(_path, Json, out _stamp);
             if (loaded is null) return;
             _ledger = loaded;
-            if (_ledger.Entries is null || _ledger.Retirements is null
+            if (_ledger.Entries is null || _ledger.Retirements is null || !ValidRemovals()
                 || _ledger.Retirements.Any(x => x.BackupId == Guid.Empty || !ValidReference(x.PathStamp) || !ValidReference(x.CiphertextSha256))
                 || _ledger.Retirements.Select(x => x.BackupId).Distinct().Count() != _ledger.Retirements.Length
                 || _ledger.Entries.Where(x => x.Manifest.State != BackupRecoveryOperationState.Failed)
@@ -64,6 +64,7 @@ internal sealed class BackupRecoveryManifestStore
         lock (_gate)
         {
             EnsureAvailable();
+            if (_ledger.Removals.Any(x => x.Reference == idempotencyReference)) throw RemovalConflict();
             var existing = _ledger.Entries.FirstOrDefault(x => x.IdempotencyReference == idempotencyReference);
             if (existing is not null)
             {
@@ -152,6 +153,7 @@ internal sealed class BackupRecoveryManifestStore
                 .GroupBy(entry => entry.Manifest.ApplicationId)
                 .SelectMany(group => group.OrderByDescending(entry => entry.Manifest.VerifiedAt)
                     .ThenByDescending(entry => entry.Manifest.CreatedAt).Skip(maximumPerApplication))
+                .Where(entry => !_restoring.Contains(entry.Manifest.BackupId))
                 .ToDictionary(entry => entry.Manifest.BackupId, entry =>
                 {
                     var obj = entry.EncryptedObjects.Single();
@@ -159,12 +161,12 @@ internal sealed class BackupRecoveryManifestStore
                 });
             if (retired.Count == 0) return [];
             Commit(new Ledger([.. _ledger.Entries.Where(entry => !retired.ContainsKey(entry.Manifest.BackupId))],
-                [.. _ledger.Retirements, .. retired.Values]));
+                [.. _ledger.Retirements, .. retired.Values], _ledger.Removals));
             return [.. retired.Keys];
         }
     }
 
-    internal int DrainRetirements(Func<BackupRetirement, bool> unlink, CancellationToken cancellationToken)
+    internal int DrainRetirements(Func<BackupRetirement, bool> unlink, CancellationToken cancellationToken, Guid? selected)
     {
         lock (_gate)
         {
@@ -173,6 +175,7 @@ internal sealed class BackupRecoveryManifestStore
             var remaining = new List<BackupRetirement>();
             foreach (var item in _ledger.Retirements)
             {
+                if (selected != null && item.BackupId != selected) { remaining.Add(item); continue; }
                 cancellationToken.ThrowIfCancellationRequested();
                 CheckCurrent();
                 if (!unlink(item)) remaining.Add(item);
@@ -234,5 +237,5 @@ internal sealed class BackupRecoveryManifestStore
     private static bool ValidKeyId(string? value) => value is { Length: >= 1 and <= 128 }
         && value.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.');
     private static bool ValidReference(string? value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);
-    private sealed record Ledger(BackupManifestEntry[] Entries, BackupRetirement[] Retirements);
+    private sealed record Ledger(BackupManifestEntry[] Entries, BackupRetirement[] Retirements, RemovalRecord[] Removals);
 }

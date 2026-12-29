@@ -112,6 +112,7 @@ internal sealed class ApplicationDefinitionBackupService(
         string actor, Func<Task> requireControl, DefinitionWrite write, CancellationToken cancellationToken)
     {
         if (!request.Confirmed) throw new BackupRecoveryException(BackupRecoveryProblemCodes.RestoreConfirmationRequired);
+        using var reservation = manifests.ReserveRestore(backupId);
         var payload = await ReadPayloadAsync(backupId, cancellationToken);
         if (Blockers(payload).Count != 0) throw new BackupRecoveryException(BackupRecoveryProblemCodes.RestoreNotAdmissible);
         // Port/site bindings are installation-local runtime resources. A definition restore only

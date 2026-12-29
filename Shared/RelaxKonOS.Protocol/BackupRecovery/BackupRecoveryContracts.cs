@@ -77,3 +77,25 @@ public sealed record DeploymentDescriptorBackup([property: JsonPropertyName("dat
 public sealed record RestoreDeploymentDescriptorRequest(
     [property: JsonPropertyName("data")] byte[] Data,
     [property: JsonPropertyName("confirmed")] bool Confirmed = false);
+
+/// <summary>Two-minute review of a single verified definition backup, scoped to the current controller.</summary>
+public sealed record DefinitionBackupRemovalReview(
+    [property: JsonPropertyName("planId")] string PlanId,
+    [property: JsonPropertyName("backupId")] Guid BackupId,
+    [property: JsonPropertyName("applicationId")] Guid ApplicationId,
+    [property: JsonPropertyName("verifiedAt")] DateTimeOffset VerifiedAt,
+    [property: JsonPropertyName("length")] long Length,
+    [property: JsonPropertyName("expiresAt")] DateTimeOffset ExpiresAt,
+    [property: JsonPropertyName("proof")] string Proof);
+
+public sealed record DefinitionBackupRemovalRequest(
+    [property: JsonPropertyName("review")] DefinitionBackupRemovalReview Review,
+    [property: JsonPropertyName("confirmedBackupId")] Guid ConfirmedBackupId);
+
+/// <summary>Object cleanup may still be pending after the manifest has been retired.</summary>
+public sealed record DefinitionBackupRemovalReceipt(
+    [property: JsonPropertyName("planId")] string PlanId,
+    [property: JsonPropertyName("backupId")] Guid BackupId,
+    [property: JsonPropertyName("applicationId")] Guid ApplicationId,
+    [property: JsonPropertyName("committedAt")] DateTimeOffset CommittedAt,
+    [property: JsonPropertyName("cleanupPending")] bool CleanupPending);

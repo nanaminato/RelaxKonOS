@@ -118,14 +118,25 @@ public sealed class BackupRecoveryObjectStore
         }
     }
 
-    internal async Task<int> ReconcileAsync(BackupRecoveryManifestStore manifests, CancellationToken cancellationToken)
+    internal bool Matches(Guid backupId, EncryptedBackupObject encrypted)
+    {
+        try
+        {
+            var files = new BackupObjectFiles(_root);
+            return files.Digest(ObjectPath(backupId, "definition"), encrypted.PathStamp, MaximumFileBytes)
+                == encrypted.CiphertextSha256;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    internal async Task<int> ReconcileAsync(BackupRecoveryManifestStore manifests, CancellationToken cancellationToken, Guid? selected = null)
     {
         await _writeGate.WaitAsync(cancellationToken);
         try
         {
             BackupObjectFiles? files = null;
             return manifests.DrainRetirements(item =>
-                (files ??= new BackupObjectFiles(_root)).Retire(item, MaximumFileBytes), cancellationToken);
+                (files ??= new BackupObjectFiles(_root)).Retire(item, MaximumFileBytes), cancellationToken, selected);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {

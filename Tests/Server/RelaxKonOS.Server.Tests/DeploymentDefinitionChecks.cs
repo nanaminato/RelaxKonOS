@@ -172,10 +172,14 @@ internal static class DeploymentDefinitionChecks
         builder.Services.AddSingleton<ApplicationDeploymentCoordinator>();
         builder.Services.AddSingleton<ApplicationDeploymentStagingStore>();
         builder.Services.AddSingleton<IFileService>(_ => throw new NotSupportedException("File operations are outside this test."));
+        DefinitionBackupRemovalChecks.Configure(builder);
         await using var app = builder.Build();
-        app.UseAuthentication(); app.UseAuthorization(); app.MapApplicationDeploymentEndpoints(); await app.StartAsync();
+        app.UseAuthentication();
+        DefinitionBackupRemovalChecks.Map(app);
+        app.UseAuthorization(); app.MapApplicationDeploymentEndpoints(); await app.StartAsync();
         var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
         using var http = new HttpClient { BaseAddress = new Uri(address), Timeout = TimeSpan.FromSeconds(20) };
+        await DefinitionBackupRemovalChecks.RunAsync(app.Services, http.BaseAddress, created.Id);
         var route = ApplicationDeploymentApiRoutes.Application(created.Id);
         using (var denied = await http.PutAsJsonAsync(route, request, RelaxKonOsJsonOptions.Default)) Check(denied.StatusCode == HttpStatusCode.Unauthorized, "Anonymous definition updates must be denied.");
         http.DefaultRequestHeaders.Add("X-Test-Role", "reader");
