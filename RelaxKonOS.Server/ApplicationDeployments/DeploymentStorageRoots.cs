@@ -18,6 +18,14 @@ internal static class DeploymentStorageRoots
     internal static string? Capture(string contentRoot, string configured) =>
         Capture(contentRoot, configured, Defaults);
 
+    internal static string? CaptureCompose(string contentRoot, string configured)
+    {
+        var relative = Capture(contentRoot, configured, []);
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return string.Equals(relative, "compose", comparison) || string.Equals(relative, "docker-compose", comparison)
+            ? null : relative;
+    }
+
     internal static string? CaptureCertificate(string contentRoot, string configured) =>
         Capture(contentRoot, configured, ["managed-certificates"]);
 

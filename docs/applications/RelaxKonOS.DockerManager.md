@@ -297,6 +297,12 @@ Docker Engine 仍是容器、镜像、卷、网络和运行状态的数据来源
 - `docker_proxy_settings`（宿主全局单行表，`CHECK(settings_id = 1)`）中的 Docker 代理偏好；代理 URL 可能内嵌 `user:pass@`，故经 DataProtection（purpose `RelaxKonOS.Docker.ProxySettings.v1`）加密后落库，`no_proxy` 与各开关明文保存。见 §3.5；
 - 管理器不保存 Docker socket、daemon TLS 私钥、Docker Desktop 账户令牌或明文 `.env` 秘密。
 
+### 平台清空时保护 Compose 源文件
+
+Core 在 HostGlobal 迁移 43 建立 `docker_compose_roots`。启动时将平台数据树内的自定义 `DockerCompose:DataDirectory` 登记为相对路径，最多 128 项。删除配置或关闭模块不会撤销已有登记。登记表不保存 Compose 文件内容，不构成删除许可。
+
+清空预检和停服后的复核都检查 `docker-compose`、`compose` 和已登记的目录。已登记的自定义目录下有源文件、预览残留或其他未知内容时，返回 `retained=docker.custom-compose.sources`。未决操作、台账无法核实或路径异常时阻止清空。只有已结案的操作历史和空目录可以随平台数据清空。目录身份与台账摘要参与卸载计划修订。保留卸载不会删除这些文件。需先单独交接来源，核对工作负载和持久化路径，再重新评审清空。平台数据树外的独立目录和升级前已弃用且从未登记过的旧目录须人工核对。
+
 **Stack 操作账本**不走 SQLite，而是宿主上的 `stack-operations.json`，与 Compose 源同目录（`DockerCompose:DataDirectory`，`DockerComposePaths` 是两者唯一的路径来源）：
 
 - 记录 200 条操作与 1000 条审计（先淘汰最旧的**终态**操作，活动操作永不被裁剪），审计行随后按仍在册的操作过滤，因此不会出现指向已消失操作的审计；

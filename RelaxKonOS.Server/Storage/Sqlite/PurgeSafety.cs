@@ -191,7 +191,7 @@ internal static class PurgeSafety
         check.Transaction = snapshot;
         var tables = ReadTables(check);
         string[] required = ["smb_share_operations", "smb_windows_ownership_ledger", "smb_windows_server_security_ledger"];
-        if (SchemaVersion(check, tables) != 42 || required.Any(n => tables.GetValueOrDefault(n) != n)) return false;
+        if (SchemaVersion(check, tables) != 43 || required.Any(n => tables.GetValueOrDefault(n) != n)) return false;
         check.CommandText = """
             SELECT NOT EXISTS (SELECT operation_id, owner_hash, target_hash, generation, protected_record
                                FROM smb_share_operations WHERE typeof(pending) <> 'integer' OR pending <> 0)
@@ -258,7 +258,7 @@ internal static class PurgeSafety
             36L => NoPendingResources,
             37L => NoPendingResources + " AND " + NoPendingLifecycle,
             38L or 39L => NoPendingThroughProxy,
-            40L or 41L or 42L => NoPendingDocker,
+            40L or 41L or 42L or 43L => NoPendingDocker,
             _ => null
         };
         if (settled == null) return false;
@@ -291,7 +291,7 @@ internal static class PurgeSafety
         if (!FrpcSettled(check, tables, out bound)) return false;
         string[] required =
         [
-            Migrations, Firewall, "firewall_rule_responsibilities", "application_deployment_roots", "certificate_material_roots",
+            Migrations, Firewall, "firewall_rule_responsibilities", "application_deployment_roots", "certificate_material_roots", "docker_compose_roots",
             "tunnel_server_profiles", "tunnel_definitions", "tunnel_secrets",
             "smb_share_operations", "smb_windows_ownership_ledger", "smb_windows_server_security_ledger",
             "bookmarks", "proxy_subscriptions", "proxy_profiles", "proxy_profile_publication", "certificate_operations", "webserver_operations",
@@ -323,7 +323,7 @@ internal static class PurgeSafety
 
     internal static (bool Settled, bool CertificateState, bool Bookmarks, bool Subscriptions, bool ProxyProfiles, bool Tunnels,
         bool FirewallResponsibilities, string? DeploymentRoots,
-        string? CertificateRoots) InspectDatabase(string directory)
+        string? CertificateRoots, string? ComposeRoots) InspectDatabase(string directory)
     {
         try
         {
@@ -338,7 +338,7 @@ internal static class PurgeSafety
             check.Transaction = snapshot;
             if (!LedgersPresentAndSchedulesSettled(check, out var bound)) return default;
             check.CommandText = $"""
-                SELECT (SELECT MAX(version) FROM relaxkonos_host_schema_migrations) = 42
+                SELECT (SELECT MAX(version) FROM relaxkonos_host_schema_migrations) = 43
                   AND {NoPendingDocker}
                   AND {NoPendingFirewall}
                   AND NOT EXISTS (SELECT 1 FROM smb_share_operations WHERE pending IS NOT 0)
@@ -356,6 +356,7 @@ internal static class PurgeSafety
             // permits value comparison when the first cold SQLite read creates a WAL.
             var deployments = ReadRoots(check, "application_deployment_roots");
             var materials = ReadRoots(check, "certificate_material_roots");
+            var compose = ReadRoots(check, "docker_compose_roots");
             // Only existence is needed for the retained records below.
             check.CommandText = """
                 SELECT EXISTS(SELECT 1 FROM certificate_records)
@@ -371,7 +372,7 @@ internal static class PurgeSafety
                 """;
             using var retained = check.ExecuteReader();
             return retained.Read() ? (settled, retained.GetBoolean(0), retained.GetBoolean(1), retained.GetBoolean(2),
-                retained.GetBoolean(3), bound || retained.GetBoolean(4), retained.GetBoolean(5), deployments, materials) : default;
+                retained.GetBoolean(3), bound || retained.GetBoolean(4), retained.GetBoolean(5), deployments, materials, compose) : default;
         }
         catch (Exception e) when (e is SqliteException or IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
         {

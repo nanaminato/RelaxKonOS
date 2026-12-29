@@ -16,7 +16,8 @@ def seed_ledger(db):
     db.executescript("""
         PRAGMA journal_mode=WAL;
         CREATE TABLE relaxkonos_host_schema_migrations(version);
-        INSERT INTO relaxkonos_host_schema_migrations VALUES(42);
+        INSERT INTO relaxkonos_host_schema_migrations VALUES(43);
+        CREATE TABLE docker_compose_roots(relative_path TEXT PRIMARY KEY NOT NULL) STRICT;
         CREATE TABLE certificate_material_roots(relative_path TEXT PRIMARY KEY NOT NULL) STRICT;
         CREATE TABLE application_deployment_roots(relative_path TEXT PRIMARY KEY NOT NULL) STRICT;
         CREATE TABLE docker_container_operations(pending);
@@ -68,6 +69,10 @@ def exercise(binary, mode, change, stage):
         wal = server / "relaxkonos.db-wal"
         with closing(sqlite3.connect(main, isolation_level=None)) as db:
             seed_ledger(db)
+            if change == "compose-root":
+                custom = data / "private-stacks" / "selected"
+                custom.mkdir(parents=True)
+                db.execute("INSERT INTO docker_compose_roots VALUES(?)", (str(custom.relative_to(data)),))
             db.execute("PRAGMA wal_autocheckpoint=0")
             journal = server / "relaxkonos.db-journal"
             if change == "journal":
@@ -93,7 +98,7 @@ def exercise(binary, mode, change, stage):
             stamps = [f.stat() for f in files]
             original = [f.read_bytes() for f in files]
             revision = "a" * 64
-            args = [binary, f"coordinate-{mode}-uninstall", revision, "delete", "absent", program, data]
+            args = [binary, f"coordinate-{mode}-uninstall", revision, "delete", "absent", program, data, "none", "none"]
             with subprocess.Popen(args, cwd=root, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
                 timer = threading.Timer(40, proc.kill)
                 timer.start()
@@ -114,7 +119,10 @@ def exercise(binary, mode, change, stage):
                     reply("independence", "independence ok")
                     for step in ("programs", "data"):
                         if step == stage:
-                            if table:
+                            if change == "compose-root":
+                                custom.rename(custom.with_name("old"))
+                                custom.mkdir()
+                            elif table:
                                 with closing(sqlite3.connect(ledger, isolation_level=None)) as index:
                                     assert index.execute(f"UPDATE {table} SET document=randomblob(120) "
                                                          "WHERE pending=0").rowcount == 1
@@ -133,7 +141,7 @@ def exercise(binary, mode, change, stage):
                             for stamp, file in zip(stamps, files):
                                 assert os.path.samestat(stamp, file.stat()) and stamp.st_size == file.stat().st_size
                             changed = [old != f.read_bytes() for old, f in zip(original, files)]
-                            expected = [False, False, True] if table else [change == "main", change != "main"]
+                            expected = [False, False, True] if table else [change == "main", change in ("wal", "journal")]
                             assert changed == expected, changed
                             # A fresh plan can proceed. Only the old approval must fail.
                             result = subprocess.run([binary, "check-data-purge", server], cwd=root,
@@ -171,5 +179,5 @@ if __name__ == "__main__":
     for mode in ("user", "system"):
         exercise(binary, mode, None, None)
         for target in ("programs", "data"):
-            for variant in ("wal", "main", "journal", "tailscale-operations", "tailscale-login"):
+            for variant in ("wal", "main", "journal", "tailscale-operations", "tailscale-login", "compose-root"):
                 exercise(binary, mode, variant, target)

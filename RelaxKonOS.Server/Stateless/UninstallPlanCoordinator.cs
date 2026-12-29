@@ -126,6 +126,7 @@ public sealed class UninstallPlanCoordinator
         var platformRoot = dataDirectory;
         var tailscale = new Dictionary<string, string?>();
         var compose = new Dictionary<string, ComposeInspection>();
+        var customCompose = new List<RegisteredComposeInspection>();
         var materials = new List<DeploymentStorageRoots.Snapshot>();
         var deployments = new List<DeploymentStorageRoots.Snapshot>();
         var tunnels = new List<DeploymentStorageRoots.Snapshot>();
@@ -296,6 +297,16 @@ public sealed class UninstallPlanCoordinator
                 if (snapshot.HasSources) Retain(inspecting + ".sources", path, "relaxkonos.docker");
             }
 
+            inspecting = "docker.custom-compose";
+            if (database.ComposeRoots is { Length: > 0 } registered)
+            {
+                foreach (var relative in registered.Split('\n'))
+                    customCompose.Add(InspectRegisteredCompose(parent, platformRoot, relative));
+                if (customCompose.Any(c => c.State is { Settled: false })) unresolved.Add(inspecting);
+                if (customCompose.Any(c => c.State is { HasSources: true }))
+                    Retain(inspecting + ".sources", platformRoot, "relaxkonos.docker");
+            }
+
             inspecting = "tasks.runs";
             if (!unresolved.Contains(inspecting) && !PurgeSafety.TaskRunsSettled(tasks)) unresolved.Add(inspecting);
             inspecting = "platform.path";
@@ -325,6 +336,9 @@ public sealed class UninstallPlanCoordinator
             inspecting = "application-deployments.state";
             if (deployments.Any(d => d != DeploymentStorageRoots.Inspect(parent, platformRoot, d.RelativePath)))
                 unresolved.Add(inspecting);
+            inspecting = "docker.custom-compose";
+            if (customCompose.Any(c => c != InspectRegisteredCompose(parent, platformRoot, c.Root.RelativePath)))
+                unresolved.Add(inspecting);
             inspecting = "platform.path";
             foreach (var (path, snapshot) in compose)
                 if (snapshot != InspectCompose(parent, path)) unresolved.Add("docker." + Path.GetFileName(path));
@@ -344,13 +358,13 @@ public sealed class UninstallPlanCoordinator
             System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
             {
                 dataDirectory, rootStamp, files = files.Where(p => !Sidecar(p.Key)),
-                contents = contents.Where(p => p.Key != main && !Sidecar(p.Key)), tailscale, compose,
+                contents = contents.Where(p => p.Key != main && !Sidecar(p.Key)), tailscale, compose, customCompose,
                 materials, deployments, tunnels, nginx, proxy, unresolved,
                 retained = retained.Select(r => r.DataId).Where(key => key is not ("browser.bookmarks" or "proxy.profiles" or "proxy.subscriptions" or "tunnels.definitions"))
             })));
         var facts = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
         {
-            dataDirectory, rootStamp, files, contents, tailscale, compose, materials,
+            dataDirectory, rootStamp, files, contents, tailscale, compose, customCompose, materials,
             deployments, tunnels, nginx, proxy, unresolved, retained = retained.Select(r => r.DataId)
         });
         var revision = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(facts));
@@ -375,6 +389,19 @@ public sealed class UninstallPlanCoordinator
 
     private sealed record ComposeInspection(string? Root, string? Ledger, string? Managed, string? Preview,
         bool HasSources, bool Settled);
+
+    private sealed record RegisteredComposeInspection(DeploymentStorageRoots.Snapshot Root, ComposeInspection? State);
+
+    private static RegisteredComposeInspection InspectRegisteredCompose(PinnedDirectoryReader parent, string platformRoot, string relative)
+    {
+        // Bind the last existing ancestor even if the configured directory was never created.
+        var root = DeploymentStorageRoots.Inspect(parent, platformRoot, relative);
+        var path = Path.Combine(platformRoot, relative);
+        if (root.LastDirectory != path) return new(root, null);
+        var snapshot = InspectCompose(parent, path);
+        if (snapshot.Root != root.Stamp) throw new IOException();
+        return new(root, snapshot);
+    }
 
     private static ComposeInspection InspectCompose(PinnedDirectoryReader parent, string path)
     {

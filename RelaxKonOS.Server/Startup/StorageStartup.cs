@@ -3,6 +3,7 @@ using RelaxKonOS.Server.Identity;
 using RelaxKonOS.Server.ApplicationDeployments;
 using RelaxKonOS.Server.BackupRecovery;
 using RelaxKonOS.Server.Certificate;
+using RelaxKonOS.Server.Docker;
 using RelaxKonOS.Server.Registry;
 using RelaxKonOS.Server.Storage;
 using RelaxKonOS.Server.Storage.Sqlite;
@@ -274,8 +275,13 @@ internal static class StorageStartup
             var material = FileCertificateStore.ResolveRoot(certificateOptions is null
                 ? app.Configuration["Certificate:StorageRoot"] : certificateOptions.StorageRoot);
             var certificateRoot = DeploymentStorageRoots.CaptureCertificate(app.Environment.ContentRootPath, material);
+            var composeDirectory = scope.ServiceProvider.GetService<Microsoft.Extensions.Options.IOptions<DockerComposeOptions>>()
+                ?.Value.DataDirectory ?? app.Configuration["DockerCompose:DataDirectory"];
+            var composeRoot = string.IsNullOrWhiteSpace(composeDirectory) ? null :
+                DeploymentStorageRoots.CaptureCompose(app.Environment.ContentRootPath,
+                    DockerComposePaths.ResolveDataDirectory(app.Environment, composeDirectory));
             await HostGlobalMigrationRunner.MigrateAsync(db.Database.GetDbConnection().ConnectionString,
-                app.Lifetime.ApplicationStopping, deploymentRoots, certificateRoot);
+                app.Lifetime.ApplicationStopping, deploymentRoots, certificateRoot, composeRoot);
             IdentityMigrationRunner.Migrate(db, scope.ServiceProvider.GetRequiredService<IIdentityProvider>());
             app.Services.GetService<RelaxKonOS.Server.Stateless.BusinessUninstall>()?.Initialize(db);
             if (scope.ServiceProvider.GetService<RelaxKonOS.Server.Tunnels.FrpcAccessStore>() is { } frpc)

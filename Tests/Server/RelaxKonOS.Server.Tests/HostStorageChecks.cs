@@ -96,7 +96,7 @@ private static void CheckIncompleteLedgerEvidence(Microsoft.Data.Sqlite.SqliteCo
     }
     checkCli?.Invoke(true);
     foreach (var name in new[] { "bookmarks", "tunnel_server_profiles", "tunnel_definitions", "tunnel_secrets", "docker_volume_operations", "smb_share_operations", "proxy_subscriptions",
-        "proxy_profiles", "proxy_profile_publication", "webserver_operations", "certificate_operations", "application_deployment_roots", "certificate_material_roots", "relaxkonos_host_schema_migrations" })
+        "proxy_profiles", "proxy_profile_publication", "webserver_operations", "certificate_operations", "application_deployment_roots", "certificate_material_roots", "docker_compose_roots", "relaxkonos_host_schema_migrations" })
     {
         Run($"ALTER TABLE {name} RENAME TO original; CREATE VIEW {name} AS SELECT * FROM original;");
         Deny(name);
@@ -405,10 +405,65 @@ private static async Task VerifyDeploymentRootsAsync(string root, string connect
     Directory.Delete(Path.GetDirectoryName(certs)!);
     CheckPurgeCli(root, true);
     Console.WriteLine("PASS retained custom certificate directory after configuration change and empty metadata.");
+
+    var compose = Path.Combine(platform, "private-compose", "nested");
+    var relative = DeploymentStorageRoots.CaptureCompose(content, compose);
+    TestAssert.Assert(relative == Path.GetRelativePath(platform, compose) &&
+        DeploymentStorageRoots.CaptureCompose(content, Path.Combine(platform, "docker-compose")) == null &&
+        DeploymentStorageRoots.CaptureCompose(content, Path.Combine(platform, "compose")) == null &&
+        DeploymentStorageRoots.CaptureCompose(content, Path.GetDirectoryName(platform)!) == null,
+        "Incorrect Docker Compose root classification.");
+    await HostGlobalMigrationRunner.MigrateAsync(connection, default, composeRoot: relative);
+    await HostGlobalMigrationRunner.MigrateAsync(connection, default, composeRoot: relative);
+    await HostGlobalMigrationRunner.MigrateAsync(connection, default);
+    var missingCompose = UninstallPlanCoordinator.ReviewPlatformPurge(root, out var missingScope);
+    Directory.CreateDirectory(compose);
+    var emptyCompose = UninstallPlanCoordinator.ReviewPlatformPurge(root, out var emptyScope);
+    TestAssert.Assert(missingCompose.CanExecute && emptyCompose.CanExecute && missingScope != emptyScope &&
+        missingCompose.PlanRevision != emptyCompose.PlanRevision, "Unbound Compose location after a configuration change.");
+    Directory.Move(compose, compose + ".old");
+    Directory.CreateDirectory(compose);
+    var replaced = UninstallPlanCoordinator.ReviewPlatformPurge(root, out var newScope);
+    TestAssert.Assert(replaced.CanExecute && newScope != emptyScope && replaced.PlanRevision != emptyCompose.PlanRevision,
+        "Custom Compose directory replacement did not invalidate a purge plan.");
+    Directory.Delete(compose + ".old");
+    var source = Path.Combine(Directory.CreateDirectory(Path.Combine(compose, "managed")).FullName, "private-stack.yaml");
+    File.WriteAllText(source, "private-source");
+    var protectedStack = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+    TestAssert.Assert(protectedStack.Blockers is [{ ResourceId: "docker.custom-compose.sources" }] &&
+        protectedStack.Selection.DestroyBusinessDataIds.Count == 0 && !JsonSerializer.Serialize(protectedStack).Contains("private-"),
+        "Custom Compose sources were disclosed or selected for deletion.");
+    CheckPurgeCli(root, false, "retained=docker.custom-compose.sources");
+    TestAssert.Assert(File.ReadAllText(source) == "private-source", "Preflight changed custom Compose content.");
+    File.Delete(source);
+    var store = DockerChecks.NewStackStore(compose, 4);
+    var queued = store.Create("fixture", DockerStackOperationKind.Stop, "tester", "key",
+        DockerStackValidation.Reference("request"), out _);
+    var ledger = Path.Combine(compose, DockerComposePaths.LedgerName);
+    var pending = File.ReadAllBytes(ledger);
+    CheckPurgeCli(root, false, "unresolved=docker.custom-compose");
+    TestAssert.Assert(File.ReadAllBytes(ledger).SequenceEqual(pending), "Purge reconciled a pending custom Compose operation.");
+    store.Update(queued.Operation.OperationId, op => op with {
+        State = DockerStackOperationState.Succeeded, Stage = DockerStackOperationStage.Completed,
+        Cancellable = false, CompletedAt = DateTimeOffset.UtcNow
+    }, "completed");
+    CheckPurgeCli(root, true);
+    CheckInPlaceChange(root, ledger);
+    File.Delete(ledger);
+    Directory.Delete(Path.Combine(compose, "managed"));
+    Directory.Delete(compose);
+    Directory.Delete(Path.GetDirectoryName(compose)!);
+    if (!OperatingSystem.IsWindows())
+    {
+        Directory.CreateSymbolicLink(Path.GetDirectoryName(compose)!, platform);
+        CheckPurgeCli(root, false, "unresolved=docker.custom-compose");
+        Directory.Delete(Path.GetDirectoryName(compose)!);
+    }
+    Console.WriteLine("PASS custom Compose root, retained source, pending and completed ledger, replacement and plan revisions.");
     using var db = new Microsoft.Data.Sqlite.SqliteConnection(connection);
     db.Open();
     using var sql = db.CreateCommand();
-    foreach (var table in new[] { "application_deployment_roots", "certificate_material_roots" })
+    foreach (var table in new[] { "application_deployment_roots", "certificate_material_roots", "docker_compose_roots" })
     foreach (var invalid in new[] { "../outside", ".", "", Path.GetFullPath(root), "a\nb", "a/../b", "a//b" })
     {
         sql.CommandText = $"INSERT INTO {table} VALUES($path)";
@@ -845,6 +900,9 @@ private static async Task VerifyPurgeSafetyAsync(string root)
         && !PurgeSafety.InspectDatabase(root).Settled, "Migration evidence must come from the host table.");
     Run("BEGIN; DROP VIEW relaxkonos_host_schema_migrations; " +
         "ALTER TABLE held RENAME TO relaxkonos_host_schema_migrations; COMMIT");
+    Run("DELETE FROM relaxkonos_host_schema_migrations WHERE version=43; DROP TABLE docker_compose_roots");
+    TestAssert.Assert(PurgeSafety.DockerSettled(file) && !PurgeSafety.InspectDatabase(root).Settled,
+        "Pre-Compose inventory schema can migrate but cannot purge.");
     Run("DELETE FROM relaxkonos_host_schema_migrations WHERE version=42; DROP TABLE certificate_material_roots");
     TestAssert.Assert(PurgeSafety.DockerSettled(file) && !PurgeSafety.InspectDatabase(root).Settled,
         "Pre-material inventory schema can migrate but cannot purge.");
@@ -946,7 +1004,7 @@ internal static async Task VerifyHostGlobalMigrationAsync(string root)
     await connection.OpenAsync();
     await using var command = connection.CreateCommand();
     command.CommandText = "SELECT MAX(version) FROM relaxkonos_host_schema_migrations;";
-    TestAssert.Assert(Convert.ToInt32(await command.ExecuteScalarAsync()) == 42, "HostGlobal migrations did not reach the expected version.");
+    TestAssert.Assert(Convert.ToInt32(await command.ExecuteScalarAsync()) == 43, "HostGlobal migrations did not reach the expected version.");
     command.CommandText = "SELECT EXISTS(SELECT 1 FROM pragma_table_info('certificate_deployment_records') WHERE name='kestrel_chain_sha256');";
     TestAssert.Assert(Convert.ToInt64(await command.ExecuteScalarAsync()) == 1, "Kestrel deployment chain digest was not migrated.");
     command.CommandText = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='docker_proxy_settings');";
