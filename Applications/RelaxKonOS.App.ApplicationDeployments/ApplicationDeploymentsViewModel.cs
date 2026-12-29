@@ -645,6 +645,7 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
         SelectedRevision = null;
         if (!sameApplication)
         {
+            ClearBackupSelection();
             ++_snapshotVersion;
             ++_logVersion;
             StopObserving();

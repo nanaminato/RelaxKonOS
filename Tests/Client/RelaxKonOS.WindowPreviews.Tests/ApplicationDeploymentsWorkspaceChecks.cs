@@ -46,6 +46,10 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ListApplicationsAsync());
         permissions.Granted.Add(AppPermissions.ServerApplicationDeploymentsRead);
         await sdk.ListApplicationsAsync();
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.ListDefinitionBackupsAsync(Guid.NewGuid()));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.ReviewDefinitionBackupRemovalAsync(Guid.NewGuid()));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.ApplyDefinitionBackupRemovalAsync(Guid.NewGuid(), null!));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.GetDefinitionBackupRemovalReceiptAsync(Guid.NewGuid(), "plan"));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ExportDescriptorAsync(Guid.NewGuid()));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.RestoreDescriptorAsync(Guid.NewGuid(), new([1], true), "fixture"));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.UploadArchiveAsync("fixture.zip", Stream.Null));
@@ -61,6 +65,10 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         export.SetResult(new([1]));
         await RejectAsync<UnauthorizedAccessException>(() => pending);
         await sdk.ListApplicationsAsync();
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.ListDefinitionBackupsAsync(Guid.NewGuid()));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.ReviewDefinitionBackupRemovalAsync(Guid.NewGuid()));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.ApplyDefinitionBackupRemovalAsync(Guid.NewGuid(), null!));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.GetDefinitionBackupRemovalReceiptAsync(Guid.NewGuid(), "plan"));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ExportDescriptorAsync(Guid.NewGuid()));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.RestoreDescriptorAsync(Guid.NewGuid(), new([1], true), "fixture"));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.UploadArchiveAsync("fixture.zip", Stream.Null));
@@ -181,6 +189,7 @@ internal static class ApplicationDeploymentsWorkspaceChecks
             ManagedCatalogForm();
             WizardView();
             WizardArchives();
+            DefinitionRemoval();
             DescriptorRecovery();
             WizardIntents();
             CatalogUpgradeOptions();
@@ -196,6 +205,46 @@ internal static class ApplicationDeploymentsWorkspaceChecks
             Dispatcher.UIThread.RunJobs();
         }
         Console.WriteLine("Application deployment workspace checks passed (" + output + ").");
+    }
+
+    private static void DefinitionRemoval()
+    {
+        var client = DispatchProxy.Create<IServerApplicationDeployments, DeploymentHostStub>();
+        var host = (DeploymentHostStub)(object)client;
+        host.Seed();
+        var model = new ApplicationDeploymentsViewModel(client, new DeploymentTestPermissions(), DeploymentLabel);
+        model.StartAsync().GetAwaiter().GetResult();
+        var app = model.SelectedApplication!.Id;
+        var id = Guid.NewGuid();
+        var verified = DateTimeOffset.UtcNow;
+        host.Backup = new(id, Guid.NewGuid(), app, null, BackupRecoveryOperationState.Verified, "test", "AES-256-GCM",
+            [new(BackupObjectKind.ApplicationDefinition, app.ToString("D"), "catalog-transaction", 128, new string('A', 64))],
+            verified, verified);
+        var current = true;
+        model.CanTransferDescriptor = () => current;
+        void Load()
+        {
+            model.RefreshDefinitionBackupsCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            model.SelectedBackup = model.DefinitionBackups.Single();
+        }
+        void Apply() => model.RemoveDefinitionBackupCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Load();
+        model.ConfirmAsync = _ => Task.FromResult(false);
+        Apply();
+        model.ConfirmAsync = _ => { current = false; return Task.FromResult(true); };
+        Apply();
+        current = true;
+        model.ConfirmAsync = _ => { model.SelectedBackup = null; return Task.FromResult(true); };
+        Apply();
+        Check(host.RemovedBackups == 0, "Cancelled, changed or revoked approval must not remove backups.");
+        Load();
+        model.ConfirmAsync = message => Task.FromResult(message.Resolve().Contains(id.ToString("D")));
+        Apply();
+        Check(host.RemovedBackups == 1 && host.ReceiptReads == 1 && model.HasPendingBackupRemoval &&
+            model.DefinitionBackups.Count == 0, "Lost response must reconcile only the matching plan.");
+        model.CheckBackupReceiptCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(!model.HasPendingBackupRemoval && host.ReceiptReads == 2 && host.RemovedBackups == 1, "Receipt poll repeated deletion.");
+        Console.WriteLine("PASS desktop backup selection, confirmation, control loss, pending cleanup and receipt reconciliation.");
     }
 
     private static void DescriptorRecovery()
@@ -543,7 +592,7 @@ internal static class ApplicationDeploymentsWorkspaceChecks
     /// <summary>The two-pane workspace: the list, the facts, and the actions that apply to the observed state.</summary>
     private static void Wide(string language, string output)
     {
-        var model = Model(out _);
+        var model = Model(out var backupHost);
         var view = ApplicationDeploymentsWorkspace.Create(model);
         var window = new Window { Width = 1220, Height = 800, Content = view };
         try
@@ -585,9 +634,28 @@ internal static class ApplicationDeploymentsWorkspaceChecks
             Pump(window);
             Capture(window, Path.Combine(output, language + "-operations.png"), 1220, 800);
 
+            view.FindControl<TabControl>("DetailTabs")!.SelectedIndex = 3;
+            model.CanTransferDescriptor = () => true;
+            var appId = model.SelectedApplication!.Id;
+            var time = DateTimeOffset.UtcNow;
+            backupHost.Backup = new(Guid.NewGuid(), Guid.NewGuid(), appId, null, BackupRecoveryOperationState.Verified, "test",
+                "AES-256-GCM", [new(BackupObjectKind.ApplicationDefinition, appId.ToString("D"), "catalog-transaction", 128,
+                    new string('A', 64))], time, time);
+            model.RefreshDefinitionBackupsCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Pump(window);
+            var list = view.FindControl<ListBox>("DefinitionBackupsList")!;
+            list.SelectedIndex = 0;
+            Pump(window);
+            Check(list.IsEffectivelyVisible && model.CanRemoveBackup && model.SelectedBackup!.Id == backupHost.Backup.BackupId,
+                language + " verified backup tab binds selection to the reviewed ID.");
+            CheckNoLeakedKeys(view, language);
+            Capture(window, Path.Combine(output, language + "-backups.png"), 1220, 800);
+
             // A stopped instance swaps the lifecycle pair.
             model.SelectedApplication = model.Applications[1];
             Dispatcher.UIThread.RunJobs();
+            Check(model.SelectedBackup == null && model.DefinitionBackups.Count == 0,
+                language + " application switch clears backup selection.");
             Check(model.ShowStartAction && !model.ShowStopAction,
                 language + ": a stopped instance offers start instead of stop and restart.");
             Check(model.HasEndpointAddress == false && model.CanOpenEndpoint == false,
@@ -840,6 +908,16 @@ public class DeploymentHostStub : DispatchProxy
 {
     public IReadOnlyList<ApplicationCatalogTemplateDto> Catalog { get; set; } = [];
     public List<ApplicationDto> Applications { get; } = [];
+    public BackupManifestDto? Backup { get; set; }
+    public int RemovedBackups, ReceiptReads;
+    private readonly string _backupPlan = $"uplan-{Guid.NewGuid():N}";
+    private Task<DefinitionBackupRemovalReceipt> RemoveBackup(Guid id, DefinitionBackupRemovalRequest request)
+    {
+        if (id != Backup!.BackupId || request.ConfirmedBackupId != id || request.Review.PlanId != _backupPlan)
+            throw new InvalidDataException();
+        RemovedBackups++;
+        return Task.FromException<DefinitionBackupRemovalReceipt>(new IOException("lost response"));
+    }
     public byte[] Descriptor { get; set; } = [];
     public ApplicationDto? Original { get; set; }
     public Task<DeploymentDescriptorBackup>? PendingExport { get; set; }
@@ -956,6 +1034,12 @@ public class DeploymentHostStub : DispatchProxy
         "ListCatalogAsync" => Task.FromResult(Catalog),
         "PreviewCatalogTopologyAsync" => PreviewTopology((string)args![0]!, (string)args[1]!, (int)args[2]!),
         "InstallCatalogAsync" => Install((InstallCatalogApplicationRequest)args![0]!),
+        "ListDefinitionBackupsAsync" => Task.FromResult<IReadOnlyList<BackupManifestDto>>([Backup!]),
+        "ReviewDefinitionBackupRemovalAsync" => Task.FromResult(new DefinitionBackupRemovalReview(_backupPlan,
+            Backup!.BackupId, Backup.ApplicationId, Backup.VerifiedAt!.Value, 128, DateTimeOffset.UtcNow.AddMinutes(2), "proof")),
+        "ApplyDefinitionBackupRemovalAsync" => RemoveBackup((Guid)args![0]!, (DefinitionBackupRemovalRequest)args[1]!),
+        "GetDefinitionBackupRemovalReceiptAsync" => Task.FromResult(new DefinitionBackupRemovalReceipt((string)args![1]!,
+            (Guid)args[0]!, Backup!.ApplicationId, DateTimeOffset.UtcNow, ++ReceiptReads == 1)),
         "ExportDescriptorAsync" => Export(),
         "RestoreDescriptorAsync" => Rebind((Guid)args![0]!, (RestoreDeploymentDescriptorRequest)args[1]!, (string)args[2]!),
         "ListApplicationsAsync" => Task.FromResult<IReadOnlyList<ApplicationDto>>([.. Applications]),

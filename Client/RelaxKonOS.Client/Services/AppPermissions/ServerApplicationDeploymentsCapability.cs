@@ -36,6 +36,18 @@ internal sealed class ServerApplicationDeploymentsCapability(AppId appId, IAppPe
     public Task<ApplicationDeploymentSnapshotDto?> GetSnapshotAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
         InvokeAsync(token => Client.GetSnapshotAsync(applicationId, token), manage: false, cancellationToken);
 
+    public Task<IReadOnlyList<BackupManifestDto>> ListDefinitionBackupsAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
+        InvokeAsync(token => Client.ListDefinitionBackupsAsync(applicationId, token), manage: true, cancellationToken);
+
+    public Task<DefinitionBackupRemovalReview> ReviewDefinitionBackupRemovalAsync(Guid backupId, CancellationToken cancellationToken = default) =>
+        InvokeAsync(token => Client.ReviewDefinitionBackupRemovalAsync(backupId, token), manage: true, cancellationToken);
+
+    public Task<DefinitionBackupRemovalReceipt> ApplyDefinitionBackupRemovalAsync(Guid backupId, DefinitionBackupRemovalRequest request, CancellationToken cancellationToken = default) =>
+        InvokeAsync(token => Client.ApplyDefinitionBackupRemovalAsync(backupId, request, token), manage: true, cancellationToken);
+
+    public Task<DefinitionBackupRemovalReceipt> GetDefinitionBackupRemovalReceiptAsync(Guid backupId, string planId, CancellationToken cancellationToken = default) =>
+        InvokeAsync(token => Client.GetDefinitionBackupRemovalReceiptAsync(backupId, planId, token), manage: true, cancellationToken);
+
     public Task<DeploymentDescriptorBackup> ExportDescriptorAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
         InvokeAsync(token => Client.ExportDescriptorAsync(applicationId, token), manage: true, cancellationToken);
 

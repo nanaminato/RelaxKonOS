@@ -38,6 +38,18 @@ public sealed class RemoteApplicationDeploymentClient(HttpClient http, IAuthSess
     public Task<ApplicationDeploymentSnapshotDto?> GetSnapshotAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
         TrySendAsync<ApplicationDeploymentSnapshotDto>(ApplicationDeploymentApiRoutes.Application(applicationId), cancellationToken);
 
+    public Task<IReadOnlyList<BackupManifestDto>> ListDefinitionBackupsAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
+        SendAsync<IReadOnlyList<BackupManifestDto>>(HttpMethod.Get, BackupRecoveryApiRoutes.ApplicationBackups(applicationId), null, null, cancellationToken);
+
+    public Task<DefinitionBackupRemovalReview> ReviewDefinitionBackupRemovalAsync(Guid backupId, CancellationToken cancellationToken = default) =>
+        SendAsync<DefinitionBackupRemovalReview>(HttpMethod.Post, BackupRecoveryApiRoutes.RemovalReview(backupId), null, null, cancellationToken);
+
+    public Task<DefinitionBackupRemovalReceipt> ApplyDefinitionBackupRemovalAsync(Guid backupId, DefinitionBackupRemovalRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync<DefinitionBackupRemovalReceipt>(HttpMethod.Post, BackupRecoveryApiRoutes.RemovalApply(backupId), request, null, cancellationToken);
+
+    public Task<DefinitionBackupRemovalReceipt> GetDefinitionBackupRemovalReceiptAsync(Guid backupId, string planId, CancellationToken cancellationToken = default) =>
+        SendAsync<DefinitionBackupRemovalReceipt>(HttpMethod.Get, BackupRecoveryApiRoutes.RemovalReceipt(backupId, planId), null, null, cancellationToken);
+
     public Task<DeploymentDescriptorBackup> ExportDescriptorAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
         SendAsync<DeploymentDescriptorBackup>(HttpMethod.Post, BackupRecoveryApiRoutes.ExportDeployment(applicationId), null, null, cancellationToken);
 

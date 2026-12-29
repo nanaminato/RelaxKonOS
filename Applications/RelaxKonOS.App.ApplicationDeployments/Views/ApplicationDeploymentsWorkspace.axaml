@@ -578,6 +578,20 @@
                                          ScrollViewer.HorizontalScrollBarVisibility="Auto" />
                             </Grid>
                         </TabItem>
+                        <TabItem Header="{loc:Loc application_deployments.tab.backups}" IsVisible="{Binding CanManage}">
+                            <Grid Margin="8,10" RowDefinitions="Auto,*" RowSpacing="10">
+                                <WrapPanel ItemSpacing="8" LineSpacing="6" IsEnabled="{Binding CanAct}">
+                                    <Button Classes="card-action" Content="{loc:Loc application_deployments.backup_list}"
+                                            Command="{Binding RefreshDefinitionBackupsCommand}" />
+                                    <Button Classes="card-action" Content="{loc:Loc application_deployments.backup_remove}"
+                                            IsEnabled="{Binding CanRemoveBackup}" Command="{Binding RemoveDefinitionBackupCommand}" />
+                                    <Button Classes="card-action" Content="{loc:Loc application_deployments.backup_check}"
+                                            IsVisible="{Binding HasPendingBackupRemoval}" Command="{Binding CheckBackupReceiptCommand}" />
+                                </WrapPanel>
+                                <ListBox x:Name="DefinitionBackupsList" Grid.Row="1" ItemsSource="{Binding DefinitionBackups}" SelectedItem="{Binding SelectedBackup}"
+                                         Background="Transparent" BorderThickness="0" IsEnabled="{Binding CanAct}" />
+                            </Grid>
+                        </TabItem>
                     </TabControl>
                 </Grid>
 
