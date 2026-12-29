@@ -89,7 +89,7 @@ internal sealed class MihomoRuntimeStatusReader(IServiceScopeFactory scopes, Mih
         if (managedRuntime is null)
             return new ProxyRuntimeDto(MihomoEngine.Id, ProxyRuntimeMode.Managed, ProxyRuntimeState.NotInstalled, null, null, false, false, ProxyProblemCodes.RuntimeNotInstalled);
         RuntimeInstallationSnapshot snapshot;
-        try { snapshot = await managedRuntime.ObserveAsync(cancellationToken); }
+        try { snapshot = await managedRuntime.ObserveComponentAsync(cancellationToken); }
         catch (Exception ex) when (ex is RuntimeLifecycleException or RuntimePolicyException or IOException or HttpRequestException
             or OperationCanceledException or System.Text.Json.JsonException)
         {

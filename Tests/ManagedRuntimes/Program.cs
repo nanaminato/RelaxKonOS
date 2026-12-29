@@ -1,6 +1,12 @@
 using System.Text.Json;
 using RelaxKonOS.Protocol.ManagedRuntimes;
 
+if (args is ["runtime-mihomo-resources"] && OperatingSystem.IsLinux())
+{
+    Console.WriteLine($"PASS Mihomo GEO resource checks: {await MihomoResourceChecks.RunAsync()}");
+    return;
+}
+
 if (args is ["runtime-mihomo-windows-validator", var archivePath] && OperatingSystem.IsWindows())
 {
     await MihomoRegistrationChecks.VerifyWindowsValidatorAsync(archivePath);

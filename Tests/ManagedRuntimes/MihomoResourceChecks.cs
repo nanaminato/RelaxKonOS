@@ -35,15 +35,24 @@ internal static class MihomoResourceChecks
         var host = new Host();
         var states = new RuntimeArchiveStateStore(Path.Combine(root, "state"), Protect);
         var lifecycle = new MihomoRuntimeLifecycle(root, states, new(Path.Combine(root, "sources"), Protect), host, Protect,
-            resourceDirectory: assets, resourceFiles: declared);
+            resourceDirectory: assets, resourceFiles: declared, verifyExisting: path => _ = File.GetAttributes(path));
         try
         {
             await File.WriteAllBytesAsync(Path.Combine(assets, "geosite.dat"), geosite);
 
+            var observation = await lifecycle.ObserveComponentAsync(default);
+            var absent = await lifecycle.QueryResourcesAsync(default);
+            Check(observation.Installation is { Ownership: RuntimeOwnership.Absent } && observation.Installation.InstallationId == Guid.Empty
+                && absent is { ProblemCode: "runtime.installation_absent", Files.Count: 0 }
+                && !Directory.Exists(Path.Combine(root, "state")), "Reading proxy status and GEO resources creates no runtime ledger");
+            host.Observation = new(true, false, false, false, null, null, null);
+            Check((await lifecycle.QueryResourcesAsync(default)).ProblemCode == "runtime.external_installation"
+                && !Directory.Exists(Path.Combine(root, "state")), "Observing an external service does not register an installation");
+            host.Observation = new(false, true, false, false, null, null, null);
             Check(await FailureAsync(() => lifecycle.PrepareResourcesAsync(default)) == "runtime.installation_absent",
                 "Resources are never placed before a managed installation exists");
 
-            // A managed absence is the state the first query records; promote it to a real revision.
+            // A managed absence is the state the explicit preparation records; promote it to a real revision.
             await lifecycle.QueryAsync(default);
             var revisionId = Guid.NewGuid();
             var data = Path.Combine(root, "data", revisionId.ToString("N"));

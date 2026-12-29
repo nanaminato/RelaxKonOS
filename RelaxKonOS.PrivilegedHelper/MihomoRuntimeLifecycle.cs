@@ -11,7 +11,7 @@ namespace RelaxKonOS.PrivilegedHelper;
 internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateStore states, RuntimeSourceStore sources,
     IMihomoArchiveHost host, Action<string> protect, IRuntimeDependencyEnvironment? environment = null,
     IRuntimeArchiveTransport? transport = null, string? resourceDirectory = null,
-    IReadOnlyList<MihomoGeoDataFile>? resourceFiles = null)
+    IReadOnlyList<MihomoGeoDataFile>? resourceFiles = null, Action<string>? verifyExisting = null)
 {
     // Requirements are measured by the Host, never declared by the catalog publisher.
     private readonly IRuntimeDependencyEnvironment _environment = environment ?? new HostDependencyEnvironment();
@@ -538,7 +538,16 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
 
     internal async Task<RuntimeResourceSnapshot> QueryResourcesAsync(CancellationToken ct)
     {
-        await EnsureStateAsync(ct);
+        // An inventory read on a fresh host must not create an installation, lock or runtime directory.
+        // An existing installation still needs the instance lock while measuring its files.
+        var observed = await EnsureStateAsync(ct, observeOnly: true);
+        if (observed.Installation.InstallationId == Guid.Empty)
+        {
+            var unmanaged = await ObserveInstallationAsync(observed, ct);
+            if (states.ObserveExisting(verifyExisting ?? RuntimeSourceProtection.VerifyExisting) is not null)
+                throw new RuntimePolicyException("runtime.instance_busy");
+            return new RuntimeResourceSnapshot(null, [], unmanaged.Problem ?? "runtime.installation_absent");
+        }
         using var session = states.Acquire();
         var state = session.State ?? throw new RuntimePolicyException("runtime.state_unknown");
         if (HasPending(state)) return new RuntimeResourceSnapshot(state.Active?.RevisionId, [], "runtime.recovery_required");
@@ -694,8 +703,10 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
         ct.ThrowIfCancellationRequested();
         return new(installation, installation.Ownership == RuntimeOwnership.Managed ? state.Active?.MeasuredVersion : null,
             state.Active?.RevisionId, state.ConfigurationIdentity,
-            state.Pending?.OperationId ?? state.Removal?.OperationId ?? state.Configuration?.OperationId,
-            state.Pending?.Stage ?? state.Removal?.Stage ?? state.Configuration?.Stage, problem);
+            state.Pending?.OperationId ?? state.Removal?.OperationId ?? state.Configuration?.OperationId
+                ?? state.PendingMihomoTunStart?.OperationId ?? state.PendingMihomoTunStop?.OperationId,
+            state.Pending?.Stage ?? state.Removal?.Stage ?? state.Configuration?.Stage
+                ?? (state.PendingMihomoTunStart is null && state.PendingMihomoTunStop is null ? null : InstallationStage.Interrupted), problem);
     }
 
     private async Task<RuntimeArchiveState> EnsureStateAsync(CancellationToken ct, bool observeOnly = false)
@@ -704,7 +715,7 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
         var target = new RuntimeTarget(MihomoNativeValidation.PlatformName, MihomoNativeValidation.ArchitectureName, null, null,
             RuntimeInstallMode.Archive, OperatingSystem.IsWindows() ? "scm" : "systemd");
         var hostId = HostIdentity();
-        var existing = observeOnly ? states.ObserveExisting(RuntimeSourceProtection.VerifyExisting) : states.Read();
+        var existing = observeOnly ? states.ObserveExisting(verifyExisting ?? RuntimeSourceProtection.VerifyExisting) : states.Read();
         if (existing is not null)
         {
             if (existing.Installation.HostId != hostId || existing.Installation.RuntimeId != "mihomo" || existing.Installation.Target != target)
@@ -716,7 +727,7 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
         if (observeOnly)
         {
             // An unregistered observation cannot be submitted as an installation identity.
-            if (states.ObserveExisting(RuntimeSourceProtection.VerifyExisting) is not null)
+            if (states.ObserveExisting(verifyExisting ?? RuntimeSourceProtection.VerifyExisting) is not null)
                 throw new RuntimePolicyException("runtime.instance_busy");
             return new(new RuntimeInstallation(Guid.Empty, hostId, "mihomo", 0, ownership, target, null, false),
                 null, null, [], null, []);
