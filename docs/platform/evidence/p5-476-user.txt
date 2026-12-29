@@ -1,0 +1,14 @@
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS LinuxUser server directory unlink denied after cache removal, recovery unconfirmed, database hash, marker, identity and keys intact uplan-9286628e32c2480dbdc4f3284bb80375
+PASS LinuxUser missing and substituted JWT, instance and audit files refused, both records and database unchanged
+PASS LinuxUser missing or truncated database and changed WAL or rollback journal refused before reinstall
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS LinuxUser database quick_check and marker verified after reinstall
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS LinuxUser regular retention and reinstall retained the same database and identity files
+PASS LinuxUser same-identity reinstall and fresh confirmed purge uplan-6820ee95aeb24ac5a50c9662600707da
+status 0
+PASS LinuxUser temporary uploads removed

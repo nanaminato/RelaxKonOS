@@ -337,3 +337,6 @@ p5-474-final.txt -text whitespace=cr-at-eol
 p5-475-user.txt -text whitespace=cr-at-eol
 p5-475-scope.txt -text whitespace=cr-at-eol
 p5-475-cache.txt -text whitespace=cr-at-eol
+p5-476-user.txt -text whitespace=cr-at-eol
+p5-476-cache.txt -text whitespace=cr-at-eol
+p5-476-scope.txt -text whitespace=cr-at-eol
