@@ -1,0 +1,21 @@
+PASS desktop LinuxSystem draft LOGIN
+PASS desktop LinuxSystem draft INVENTORY
+PASS desktop LinuxSystem draft REVOKED
+PASS desktop held second grant through stage 6 and reported uncertain revoke after shutdown
+PASS temporary client transport and SSH loopback relay closed
+PASS LinuxSystem inbound online delete refused bare and rotated reviews then removed one disabled access record
+PASS LinuxSystem online draft removal by configuration revision preserved siblings, both access records and certificate reference after stale and linked rejection
+PASS LinuxSystem referenced draft, stale and altered draft review refused with linked certificate protected
+PASS LinuxSystem enabled access record, altered or unconfirmed review and revoked replay refused
+PASS LinuxSystem inbound desktop handoff and previous grant refusal
+PASS LinuxSystem inbound revocation and purge blocked before stop
+PASS system uninstall uplan-537af0809479434a9f97141f7c51c290 steps 6 keep False purge False
+PASS LinuxSystem client draft receipt, revision advanced, sibling and both access records preserved, certificate intact and released
+PASS LinuxSystem nonempty, stale, altered, unconfirmed and reused retirement denied, empty ledger retired after independent record removals
+PASS system uninstall uplan-f0bee1aeee4d425580a4d703a6137487 steps 5 keep False purge False
+PASS LinuxSystem retired receipt, draft receipt and original operation ID survived reinstall without recreating live state
+PASS system uninstall uplan-297e1f97d4b64c3690421884683d9717 steps 6 keep False purge True
+PASS LinuxSystem receipt pair only, original identity, empty ledger retirement and final platform purge
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+PASS verified upload files and temporary directories removed
+PASS private handoff directory removed

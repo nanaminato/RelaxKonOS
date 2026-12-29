@@ -1,0 +1,17 @@
+PASS Windows 589 fresh VM staging and verified desktop, fixture, script and Server hashes
+PASS WindowsSystem inbound online delete of a disabled access record, bare request and rotated revision refusal
+PASS WindowsSystem online draft removal by configuration revision preserved siblings, both access records and certificate reference after stale and linked rejection
+PASS WindowsSystem referenced draft, stale and altered draft review refused with linked certificate protected
+PASS WindowsSystem enabled access record, unconfirmed request, revocation, reuse and purge blocked before stop
+PASS Windows native inbound manager cancelled review, revoked first code, superseded previous selection and handed off displayed code
+PASS WindowsSystem stage six selected only the reviewed inbound ID uplan-01facf5d9be7492d9733af29143809d3
+PASS Windows native inbound manager cleared code and reported uncertain revocation after shutdown
+PASS WindowsSystem inbound draft receipt, revision advanced, sibling and both credentials preserved, certificate intact and released
+PASS WindowsSystem released test certificate removed only by separate confirmed operation
+PASS WindowsSystem nonempty, stale, altered, unconfirmed and reused retirement denied, empty ledger retired after independent record removals
+PASS WindowsSystem inbound same identity, sibling, replay refusal and scoped receipt uplan-3ca2e5aaecf04c81ab653c45b4043cce
+PASS WindowsSystem retired receipt, draft receipt and original operation ID survived reinstall without recreating live state
+PASS WindowsSystem disposed isolated inbound fixtures through product retirement and final platform purge
+PASS removed temporary Windows account and profile
+PASS nanami no installed services, data or program after test
+PASS nanami removed verified staging tree
