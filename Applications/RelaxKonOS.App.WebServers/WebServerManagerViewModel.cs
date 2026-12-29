@@ -247,6 +247,9 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
     [RelayCommand(CanExecute = nameof(CanRefresh))]
     private async Task RefreshAsync()
     {
+        OnPropertyChanged(nameof(ShowRetention));
+        RetainedTree = null;
+        RetainedTrees = [];
         if (!HasReadPermission)
         {
             Servers.Clear();
@@ -442,6 +445,11 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         {
             if (_windowConnection.IsCurrent) return;
             OnPropertyChanged(nameof(IsConnected));
+            OnPropertyChanged(nameof(ShowRetention));
+            RetainedTree = null;
+            RetainedTrees = [];
+            RetentionPlan = "";
+            RetentionNotice = "";
             OperationText = string.Empty;
             OperationLog = string.Empty;
             IsOperationLogExpanded = false;

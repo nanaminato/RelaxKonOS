@@ -16,6 +16,21 @@ internal sealed class ServerWebServersCapability(AppId appId, IAppPermissionMana
     public Task<CurrentNginxDto> SelectCurrentNginxAsync(CurrentNginxDto request, CancellationToken token) =>
         throw new UnauthorizedAccessException("Current Nginx selection belongs to Component Center.");
 
+    public Task<IReadOnlyList<NginxRetainedInventory>> ListRetainedNginxAsync(CancellationToken token) =>
+        RunAsync(() => Client.ListRetainedNginxAsync(token), manage: true, token);
+
+    public Task<NginxRetainedReview> ReviewRetainedNginxAsync(Guid id, CancellationToken token) =>
+        RunAsync(() => Client.ReviewRetainedNginxAsync(id, token), manage: true, token);
+
+    public Task<NginxRetainedAuthorization> AuthorizeRetainedNginxAsync(Guid id, AuthorizeNginxRetention request, CancellationToken token) =>
+        RunAsync(() => Client.AuthorizeRetainedNginxAsync(id, request, token), manage: true, token);
+
+    public Task<bool> RevokeRetainedNginxAsync(RevokeNginxRetention request, CancellationToken token) =>
+        RunAsync(() => Client.RevokeRetainedNginxAsync(request, token), manage: true, token);
+
+    public Task<NginxRetainedRemovalReceipt?> GetRetainedNginxReceiptAsync(string plan, CancellationToken token) =>
+        RunAsync(() => Client.GetRetainedNginxReceiptAsync(plan, token), manage: true, token);
+
     public Task<CurrentNginxDto> GetCurrentNginxAsync(CancellationToken token) =>
         RunAsync(() => Client.GetCurrentNginxAsync(token), manage: false, token);
 

@@ -13,6 +13,28 @@
                 <Button Content="{loc:Loc webservers.refresh}" Command="{Binding RefreshCommand}"/>
             </WrapPanel>
             <TextBlock Text="{Binding StatusText}" IsVisible="{Binding !HasInstance}" TextWrapping="Wrap"/>
+            <Expander IsVisible="{Binding ShowRetention}" Header="{loc:Loc webservers.retained.title}"
+                      HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                <StackPanel Spacing="10" IsEnabled="{Binding !IsLoading}">
+                    <TextBlock Text="{loc:Loc webservers.retained.help}" TextWrapping="Wrap"/>
+                    <Button Content="{loc:Loc webservers.retained.list}" Command="{Binding LoadRetainedCommand}"/>
+                    <ComboBox ItemsSource="{Binding RetainedTrees}" SelectedItem="{Binding RetainedTree, Mode=TwoWay}"
+                              PlaceholderText="{loc:Loc webservers.retained.choose}" HorizontalAlignment="Stretch">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:CompileBindings="False">
+                                <TextBlock Text="{Binding Id}"/>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <SelectableTextBlock Text="{Binding RetentionDescription}" TextWrapping="Wrap"/>
+                    <Button Content="{loc:Loc webservers.retained.issue}" Command="{Binding HandoffRetentionCommand}"
+                            IsEnabled="{Binding RetainedTree, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+                    <TextBox Text="{Binding RetentionPlan, Mode=TwoWay}" PlaceholderText="{loc:Loc webservers.retained.plan}"
+                             AutomationProperties.Name="{loc:Loc webservers.retained.plan}"/>
+                    <Button Content="{loc:Loc webservers.retained.check}" Command="{Binding CheckRetentionReceiptCommand}"/>
+                    <SelectableTextBlock Text="{Binding RetentionNotice}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                </StackPanel>
+            </Expander>
             <StackPanel IsVisible="{Binding HasInstance}" Spacing="12">
                 <Border Classes="app-panel" Padding="16">
                     <StackPanel Spacing="10">

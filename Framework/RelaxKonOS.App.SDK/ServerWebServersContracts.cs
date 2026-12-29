@@ -17,6 +17,11 @@ public sealed class WebServerApiException(string problemCode, HttpStatusCode sta
 /// </summary>
 public interface IServerWebServers
 {
+    Task<IReadOnlyList<NginxRetainedInventory>> ListRetainedNginxAsync(CancellationToken token = default);
+    Task<NginxRetainedReview> ReviewRetainedNginxAsync(Guid id, CancellationToken token = default);
+    Task<NginxRetainedAuthorization> AuthorizeRetainedNginxAsync(Guid id, AuthorizeNginxRetention request, CancellationToken token = default);
+    Task<bool> RevokeRetainedNginxAsync(RevokeNginxRetention request, CancellationToken token = default);
+    Task<NginxRetainedRemovalReceipt?> GetRetainedNginxReceiptAsync(string plan, CancellationToken token = default);
     Task<CurrentNginxDto> GetCurrentNginxAsync(CancellationToken cancellationToken = default);
     Task<CurrentNginxDto> SelectCurrentNginxAsync(CurrentNginxDto request, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<WebServerDto>> DiscoverAsync(CancellationToken cancellationToken = default);

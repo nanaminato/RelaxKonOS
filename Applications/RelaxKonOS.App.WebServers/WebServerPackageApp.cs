@@ -110,6 +110,15 @@ public sealed class WebServerPackageApp : IExternalRemoteApplication
         model.Reopen = () => Relaunch(context, owner);
         model.ConfirmSiteDeletionAsync = (title, message) => owner.ConfirmAsync(title, message, Text("webservers.site.delete"));
         model.ConfirmServiceActionAsync = (action, message) => owner.ConfirmAsync(action, message, action);
+        model.ShowRetentionGrantAsync = async (grant, current) =>
+        {
+            bool Allowed() => current() && !owner.Closed.IsCancellationRequested && context.HasAuthenticatedServer;
+            if (!Allowed()) throw new OperationCanceledException();
+            await owner.ShowDialogAsync<bool>(Text("webservers.retained.issue"), dialog =>
+                Shared.UninstallDialogs.Codes(grant.ExpiresAt, "Windows    -NginxRetentionAuthorization",
+                    [model.RetentionDescription, grant.PlanId, model.RetentionPlan], () => grant.AuthorizationId,
+                    key => Text("webservers.retained." + key), Allowed, () => dialog.Close(false)), new Size(640, 490));
+        };
         model.TryOpenFileBrowser = path =>
             context.Activations.Activate(RelaxKonOsActivationUris.ExplorerPath(path)).IsAccepted;
         model.RequestSiteRootDirectoryAsync = () => PickAsync(new ServerFilePickerOptions(Text("webservers.site.dialog.choose_static_root"),

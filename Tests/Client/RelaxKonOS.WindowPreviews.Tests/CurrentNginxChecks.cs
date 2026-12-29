@@ -37,6 +37,7 @@ internal static class CurrentNginxChecks
         VerifyPackageEntry();
         VerifyWorkspace();
         VerifyManagedUninstall();
+        NginxRetentionClientChecks.Run();
     }
 
     private static void VerifyPackageEntry()
@@ -245,6 +246,7 @@ internal static class CurrentNginxChecks
         permissions.Granted.Add(AppPermissions.ServerWebServersRead);
         Check(capability.ListAsync(default).GetAwaiter().GetResult().Count == 2, "The SDK permits the granted web-server read.");
         Reject<UnauthorizedAccessException>(() => capability.IntegrateCandidateAsync("external", null!, default).GetAwaiter().GetResult());
+        Reject<UnauthorizedAccessException>(() => capability.ListRetainedNginxAsync(default).GetAwaiter().GetResult());
         Check(host.IntegrationCalls == 0, "SDK read permission alone cannot integrate a web server.");
         permissions.Granted.Add(AppPermissions.ServerWebServersManage);
         elevation.BeforeDispatch = (grant, target) =>

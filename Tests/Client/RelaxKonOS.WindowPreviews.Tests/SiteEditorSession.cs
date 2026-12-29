@@ -6,6 +6,7 @@ using RelaxKonOS.Protocol.Workspace;
 
 public class SiteEditorSession : DispatchProxy
 {
+    public DeviceRole Role = DeviceRole.Controller;
     public HostPlatformKind Platform = HostPlatformKind.Linux;
     public string Service = "https://test.invalid";
     public string Transport = "https://test.invalid";
@@ -34,6 +35,8 @@ public class SiteEditorSession : DispatchProxy
         switch (method!.Name)
         {
             case "get_CurrentServer": return new ServerDescriptorDto(Platform, [ServerCapabilities.WebServer]);
+            case "get_AssignedRole": return Role;
+            case "get_Tokens": return new AuthTokens("test", "test", DateTimeOffset.UtcNow.AddHours(1), DateTimeOffset.UtcNow.AddDays(1));
             case "get_State": return AuthSessionState.Authenticated;
             case "get_ServiceId": return Service;
             case "get_EffectiveBaseUrl": return Transport;

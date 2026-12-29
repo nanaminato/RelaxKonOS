@@ -17,6 +17,21 @@ namespace RelaxKonOS.Client.Apps.WebServers;
 /// </summary>
 public sealed class RemoteWebServerClient(HttpClient http, IAuthSession session) : IServerWebServers
 {
+    public Task<IReadOnlyList<NginxRetainedInventory>> ListRetainedNginxAsync(CancellationToken token = default) =>
+        SendAsync<IReadOnlyList<NginxRetainedInventory>>(HttpMethod.Get, WebServerApiRoutes.RetainedInventory, null, null, token, retention: true);
+
+    public Task<NginxRetainedReview> ReviewRetainedNginxAsync(Guid id, CancellationToken token = default) =>
+        SendAsync<NginxRetainedReview>(HttpMethod.Post, WebServerApiRoutes.WebServers + WebServerApiRoutes.RetainedReview.Replace("{id:guid}", id.ToString("D")), null, null, token, retention: true);
+
+    public Task<NginxRetainedAuthorization> AuthorizeRetainedNginxAsync(Guid id, AuthorizeNginxRetention request, CancellationToken token = default) =>
+        SendAsync<NginxRetainedAuthorization>(HttpMethod.Post, WebServerApiRoutes.WebServers + WebServerApiRoutes.RetainedAuthorize.Replace("{id:guid}", id.ToString("D")), request, null, token, retention: true);
+
+    public Task<bool> RevokeRetainedNginxAsync(RevokeNginxRetention request, CancellationToken token = default) =>
+        SendAsync<bool>(HttpMethod.Post, WebServerApiRoutes.WebServers + WebServerApiRoutes.RetainedRevoke, request, null, token, retention: true);
+
+    public Task<NginxRetainedRemovalReceipt?> GetRetainedNginxReceiptAsync(string plan, CancellationToken token = default) =>
+        SendAsync<NginxRetainedRemovalReceipt?>(HttpMethod.Get, WebServerApiRoutes.WebServers + WebServerApiRoutes.RetainedReceipt.Replace("{plan}", WebUtility.UrlEncode(plan)), null, null, token, retention: true);
+
     public Task<CurrentNginxDto> GetCurrentNginxAsync(CancellationToken cancellationToken = default)
         => SendAsync<CurrentNginxDto>(HttpMethod.Get, WebServerApiRoutes.CurrentNginx, null, null, cancellationToken);
     public Task<CurrentNginxDto> SelectCurrentNginxAsync(CurrentNginxDto request, CancellationToken cancellationToken = default)
@@ -74,7 +89,7 @@ public sealed class RemoteWebServerClient(HttpClient http, IAuthSession session)
 
     private static string NewKey() => Guid.NewGuid().ToString("N");
 
-    private async Task<T> SendAsync<T>(HttpMethod method, string route, object? body, string? idempotencyKey, CancellationToken cancellationToken)
+    private async Task<T> SendAsync<T>(HttpMethod method, string route, object? body, string? idempotencyKey, CancellationToken cancellationToken, bool retention = false)
     {
         if (session.State != AuthSessionState.Authenticated || session.Tokens is null || session.EffectiveBaseUrl is null)
             throw new InvalidOperationException("RelaxKonOS session is not authenticated.");
@@ -82,10 +97,21 @@ public sealed class RemoteWebServerClient(HttpClient http, IAuthSession session)
         {
             Content = body is null ? null : JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default),
         };
+        if (retention && request.RequestUri?.Scheme != Uri.UriSchemeHttps)
+            throw new InvalidOperationException("Nginx retention requires HTTPS.");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Tokens.AccessToken);
         if (idempotencyKey is not null)
             request.Headers.TryAddWithoutValidation("Idempotency-Key", idempotencyKey);
         using var response = await http.SendAsync(request, cancellationToken);
+        if (retention)
+        {
+            if (typeof(T) == typeof(bool) && response.StatusCode == HttpStatusCode.NoContent)
+                return (T)(object)true;
+            if (typeof(T) == typeof(NginxRetainedRemovalReceipt) && response.StatusCode == HttpStatusCode.NotFound)
+                return default!;
+            if (response.StatusCode != HttpStatusCode.OK || typeof(T) == typeof(bool))
+                throw new WebServerApiException(FallbackProblemCode(response.StatusCode), response.StatusCode);
+        }
         if (response.StatusCode == HttpStatusCode.NotFound && default(T) is null)
             return default!;
         if (!response.IsSuccessStatusCode)
