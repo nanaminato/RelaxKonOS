@@ -2081,8 +2081,10 @@ function Test-InboundCredentialUninstall {
             } elseif ($ExerciseInboundRuntimeOnly) {
                 foreach ($item in $requests) {
                     $job = Invoke-CertificateFixtureRequest POST $item.route $item.body 202 $item.key
-                    if ($job.operationId -ne $item.operation -or
-                        (Invoke-CertificateFixtureRequest GET "proxy-server/operations/$($item.operation)").state -ne 'succeeded') {
+                    $row = Invoke-CertificateFixtureRequest GET "proxy-server/operations/$($item.operation)"
+                    $expected = if ($item.problem) { 'failed' } else { 'succeeded' }
+                    if ($job.operationId -ne $item.operation -or $row.state -ne $expected -or
+                        [string]$row.problemCode -cne [string]$item.problem) {
                         throw 'Operation identity or outcome changed after reinstall.'
                     }
                 }
@@ -2101,7 +2103,7 @@ function Test-InboundCredentialUninstall {
             if ($InboundRetirement) {
                 Write-Output 'PASS WindowsSystem cancelled plan absent, confirmed receipt present and save returned original operation after reinstall'
             } elseif ($ExerciseInboundRuntimeOnly) {
-                Write-Output 'PASS WindowsSystem saved draft, both publications and both runtime removals replayed original operations after reinstall'
+                Write-Output 'PASS WindowsSystem draft, committed, rejected and compensated publications and both removals replayed original outcomes after reinstall'
             } else {
                 Write-Output 'PASS WindowsSystem retired receipt, draft receipt and original operation ID survived reinstall without recreating live state'
             }
