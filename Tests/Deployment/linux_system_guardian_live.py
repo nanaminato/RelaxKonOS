@@ -666,6 +666,42 @@ exec /usr/bin/rm "$@"
     assert completed['planId'] != stopped['planId'] and completed['succeeded'] and not completed['recoveryMaterialPreserved']
     assert not data.exists() and not program.exists()
     print('PASS LinuxSystem same-identity reinstall and fresh confirmed purge', completed['planId'])
+    identity = install()
+    keys = {line for line in environment.read_text().splitlines() if line.startswith(
+        ("Jwt__Secret=", "Observability__InstanceId=", "Observability__AuditHmacKey="))}
+    assert len(keys) == 3
+    wrapper.write_text("""#!/bin/bash
+set -eu
+if [[ $# == 3 && $1 == -rf && $2 == -- && $3 == /opt/relaxkonos ]]; then
+    [[ ! -e /opt/relaxkonos/current && ! -L /opt/relaxkonos/current ]]
+    files=(/opt/relaxkonos/versions/*/server/RelaxKonOS.Server.dll)
+    [[ ${#files[@]} == 1 && -f $files && ! -L $files ]]
+    /usr/bin/rm -- "$files"
+    sha256sum /var/lib/relaxkonos/server/relaxkonos.db > /opt/data-failure/program-check
+    exit 1
+fi
+exec /usr/bin/rm "$@"
+""")
+    result = subprocess.run(['bash', bundle/'deployment/bootstrap/uninstall-relaxkonos.sh',
+                             '--non-interactive', '--expected-installation-id', identity, '--remove-data'],
+                            env=dict(os.environ, PATH=str(hook)+':'+os.environ['PATH']),
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=110)
+    assert result.returncode == 70, result.returncode
+    stopped, = [json.loads(row.removeprefix('uninstall-execution ')) for row in result.stdout.splitlines()
+                if row.startswith('uninstall-execution ')]
+    failure, = stopped['failed']
+    assert failure['stage'] == 'RemovePrograms' and failure['errorCode'] == 'uninstall.system_programs_failed'
+    assert not stopped['succeeded'] and stopped['recoveryMaterialPreserved'] is True
+    assert [row['stage'] for row in stopped['notExecuted']] == ['CleanPlatformData']
+    assert not (program/'current').is_symlink() and program.is_dir() and json.loads(journal.read_bytes())['receipt'] == stopped
+    assert json.loads((data/'install-state.json').read_bytes())['installed'] is False
+    assert set(retained.read_text().splitlines()) == keys
+    subprocess.run(['sha256sum', '--status', '-c', hook/'program-check'], check=True)
+    print('PASS LinuxSystem release detached, injected failure after deleting Server assembly, cleanup skipped and database preserved', stopped['planId'])
+    assert install() == identity and keys.issubset(environment.read_text().splitlines())
+    remove('--remove-data')
+    assert not data.exists() and not program.exists()
+    print('PASS LinuxSystem same version and identity replaced incomplete release, healthy install and fresh purge')
     print('PASS LinuxSystem staged component uninstall and cleanup')
     raise SystemExit(0)
 if Path('/opt/test-guardian-watch').is_file():

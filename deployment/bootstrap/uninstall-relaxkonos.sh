@@ -1083,7 +1083,18 @@ remove_system_programs() {
   systemctl daemon-reload
 
   check_samba_scope
-  [[ ! -e "$INSTALL_ROOT" ]] || rm -rf -- "$INSTALL_ROOT"
+  # Detach the verified release first. If removing its payload fails,
+  # leave an inactive installation that the same bundle can replace.
+  local recovery_stamp
+  recovery_stamp=$(stat -c '%d:%i:%f:%u:%g:%s:%z' -- "$DATA_ROOT" "$state_file" "$DATA_ROOT/deployment/server.env")
+  [[ -L $INSTALL_ROOT/current ]] || exit 66
+  unlink -- "$INSTALL_ROOT/current" || exit 70
+  if ! rm -rf -- "$INSTALL_ROOT"; then
+    [[ ! -e $INSTALL_ROOT/current && ! -L $INSTALL_ROOT/current &&
+       $(stat -c '%d:%i:%f:%u:%g:%s:%z' -- "$DATA_ROOT" "$state_file" "$DATA_ROOT/deployment/server.env") == "$recovery_stamp" ]] || exit 66
+    mark_uninstalled
+    exit 70
+  fi
 
   rm -rf -- /usr/local/lib/relaxkonos
   rm -f -- /etc/sudoers.d/relaxkonos-helpers

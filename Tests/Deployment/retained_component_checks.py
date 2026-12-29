@@ -495,6 +495,39 @@ echo guardian-uninstall-ok
         self.assertTrue(self.record.exists() and self.database.exists() and self.program.exists())
         self.assertFalse(self.receipt.exists())
 
+    def program_failure(self, expected):
+        block = self.root / "rm"
+        block.write_text("""#!/bin/bash
+set -eu
+if [[ $# == 3 && $1 == -rf && $2 == -- && $3 == /case/program ]]; then
+    [[ ! -e /case/program/current && ! -L /case/program/current ]]
+    /bin/rm -f -- /case/program/versions/1/server/RelaxKonOS.Server
+    if [[ -f /case/change-identity ]]; then
+        cp /case/data/install-state.json /case/data/other
+        mv /case/data/other /case/data/install-state.json
+    fi
+    exit 1
+fi
+exec /bin/rm "$@"
+""")
+        block.chmod(0o755)
+        self.command[-4:-4] = ["--ro-bind", block, "/usr/bin/rm"]
+        return self.uninstall("--remove-data", expected=expected)
+
+    def test_partial_program_removal_keeps_identity(self):
+        receipt = self.program_failure(expected=70)
+        self.assertTrue(receipt["recoveryMaterialPreserved"])
+        self.assertEqual(receipt["failed"][0]["targetId"], "platform.binaries")
+        self.assertEqual([r["targetId"] for r in receipt["notExecuted"]], ["platform.data"])
+        self.assertFalse((self.program / "current").is_symlink())
+        self.assertFalse(json.loads(self.record.read_text())["installed"])
+        self.assertTrue((self.data / "deployment/server.env").is_file())
+
+    def test_changed_record_during_program_failure_is_not_marked(self):
+        (self.root / "change-identity").touch()
+        self.program_failure(expected=66)
+        self.assertTrue(json.loads(self.record.read_text())["installed"])
+
     def test_data_failure_keeps_identity(self):
         block = self.root / "rm"
         block.write_text("""#!/bin/bash
