@@ -91,20 +91,6 @@ def remove(*options, expect=0):
     if "--history-authorization" in options:
         expected.append(("ProcessExplicitBusinessData", "browser.history"))
         assert not re.search(r"(hst|bkm)-[a-f0-9]{64}", output)
-    if "--inbound-authorization" in options:
-        approval = options[options.index("--inbound-authorization") + 1]
-        expected.append(("ProcessExplicitBusinessData", "proxy.inbound." + approval.split("-")[1]))
-        assert "inc-" not in output
-    if "--certificate-authorization" in options:
-        approval = options[options.index("--certificate-authorization") + 1]
-        expected.append(("ProcessExplicitBusinessData", "certificates.leaves." + approval.split("-")[1]))
-        assert "crt-" not in output
-    if "--compose-authorization" in options:
-        approval = options[options.index("--compose-authorization") + 1]
-        expected.append(("ProcessExplicitBusinessData", "docker.compose-sources." + approval.split("-")[1]))
-    if "--backup-authorization" in options:
-        approval = options[options.index("--backup-authorization") + 1]
-        expected.append(("ProcessExplicitBusinessData", "application-deployments.definition-backup." + approval.split("-")[1]))
     if "--proxy-authorizations" in options:
         for code in options[options.index("--proxy-authorizations") + 1].split(","):
             kind, resource, _ = code.split("-")
@@ -115,6 +101,20 @@ def remove(*options, expect=0):
             kind, resource, _ = code.split("-")
             target = ("tunnels.profiles." if kind == "tpf" else "tunnels.definitions.") + resource
             expected.append(("ProcessExplicitBusinessData", target))
+    if "--backup-authorization" in options:
+        approval = options[options.index("--backup-authorization") + 1]
+        expected.append(("ProcessExplicitBusinessData", "application-deployments.definition-backup." + approval.split("-")[1]))
+    if "--compose-authorization" in options:
+        approval = options[options.index("--compose-authorization") + 1]
+        expected.append(("ProcessExplicitBusinessData", "docker.compose-sources." + approval.split("-")[1]))
+    if "--certificate-authorization" in options:
+        approval = options[options.index("--certificate-authorization") + 1]
+        expected.append(("ProcessExplicitBusinessData", "certificates.leaves." + approval.split("-")[1]))
+        assert "crt-" not in output
+    if "--inbound-authorization" in options:
+        approval = options[options.index("--inbound-authorization") + 1]
+        expected.append(("ProcessExplicitBusinessData", "proxy.inbound." + approval.split("-")[1]))
+        assert "inc-" not in output
     if "--keep-guardian" not in options:
         expected.append(("RemovePrograms","executor.guardian"))
     expected.append(("RemovePrograms","platform.binaries"))
@@ -519,11 +519,17 @@ if certificate_removal:
             approved.update(plan=plan, revoked=revoked, grant=grant)
             control.write_text(json.dumps(approved))
             print('PASS LinuxSystem inbound', kind, 'handoff and previous grant refusal')
+        certificate = []
+        if not client.exists():
+            certificate = ['--certificate-authorization', approved['certificate']['authorizationId']]
+            remove('--certificate-authorization', approved['stale'], option, approved['grant'], expect=66)
+            remove(*certificate, option, approved['revoked'], expect=66)
+            print('PASS LinuxSystem changed inbound generation or revoked credential blocked the entire pair')
         remove(option, approved['revoked'], expect=66)
         remove(option, approved['grant'], '--remove-data', expect=64)
         assert original == [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
         print('PASS LinuxSystem inbound revocation and purge blocked before stop')
-        remove(option, approved['grant'])
+        remove(*certificate, option, approved['grant'])
         assert data.exists() and not program.exists()
         if client.exists():
             confirm_client_closed()
@@ -531,6 +537,8 @@ if certificate_removal:
         identity = install(tls=True)
         assert identity == first_identity
         remove(option, approved['grant'], expect=66)
+        if certificate:
+            remove(*certificate, expect=66)
         exercise('--inbound-receipt')
         control.unlink()
         remove()

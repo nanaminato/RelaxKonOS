@@ -923,6 +923,18 @@ if sys.argv[3:] in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-rec
                                input=cfg["Kestrel__Certificates__Default__Password"] + "\n", text=True).stdout
     management = ssl.create_default_context(cadata=bootstrap[bootstrap.index("-----BEGIN CERTIFICATE-----"):])
     token = sign_in("Inbound review" if sys.argv[3].startswith("--inbound-") else "Certificate deletion review")["accessToken"]
+
+    def terminal(receipt, problem=""):
+        operation = str(uuid.UUID(receipt["operationId"]))
+        for _ in range(100):
+            result = api("certificates/operations/" + operation)
+            if result["state"] not in ("running", "queued"):
+                break
+            time.sleep(.2)
+        assert result["state"] == ("failed" if problem else "succeeded"), (result["state"], result["problemCode"])
+        assert result["problemCode"] == problem
+        return operation
+
     if sys.argv[3].startswith("--inbound-"):
         assert Path("/opt/test-inbound-uninstall").is_file()
         base = "proxy-server/"
@@ -957,14 +969,62 @@ if sys.argv[3:] in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-rec
             assert sibling["id"] == expected["retained"] and sibling["enabled"] and not sibling["applied"]
             receipt = api(credentials + "/uninstall/receipts/" + expected["plan"])
             assert receipt == dict(planId=expected["plan"], credentialId=expected["removed"])
+            if "certificate" in expected:
+                cert = expected["certificate"]
+                audit = api("certificates/uninstall/receipts/" + cert["planId"])
+                assert audit == dict(planId=cert["planId"], certificateId=cert["certificateId"], removedVersions=1)
+                api("certificates/" + cert["certificateId"], expected=404)
+                kept = api("certificates/" + expected["linked"])
+                assert kept["deletionReview"] is None and kept["fingerprintSha256"] == expected["fingerprint"]
+                print("PASS LinuxSystem selected certificate receipt and retained inbound dependency", audit["planId"], flush=True)
             print("PASS LinuxSystem scoped inbound receipt and sibling after reinstall", receipt["planId"], flush=True)
             raise SystemExit(0)
 
         assert not api(credentials)
+        combined = not Path("/opt/test-inbound-client").exists()
+        linked_id = str(uuid.uuid4())
+        extra = {}
+        if combined:
+            def elevate(capability, target):
+                assert api("privileged/elevation", dict(capability=capability, target=target, password=password))["elevated"]
+
+            def issue_leaf(domain):
+                global draft_key
+                elevate("CertificateCreateSelfSigned", "certificates/self-signed")
+                draft_key = str(uuid.uuid4())
+                issued = api("certificates/self-signed", dict(domains=[domain], validityDays=7), 202)
+                terminal(issued)
+                return api("certificates/" + issued["certificateId"])
+
+            def offer_leaf(leaf):
+                root = "certificates/" + leaf["id"] + "/uninstall/"
+                review = api(root + "review", method="POST")
+                assert review["material"] == leaf["deletionReview"]
+                elevate("CertificateDelete", root + review["planId"] + "/" + review["material"]["revision"])
+                grant = api(root + "authorize", dict(confirmed=True, review=review))
+                assert grant["planId"] == review["planId"] and grant["certificateId"] == leaf["id"]
+                assert re.fullmatch("crt-" + leaf["id"].replace("-", "") + "-[0-9a-f]{64}", grant["authorizationId"])
+                return grant
+
+            linked = issue_leaf("proxy.example.com")
+            free = issue_leaf("free.example.test")
+            linked_id = linked["id"]
+            stale = offer_leaf(linked)
+            extra.update(linked=linked_id, fingerprint=linked["fingerprintSha256"], stale=stale["authorizationId"])
         inbound = str(uuid.uuid4())
         mutation(base + "configuration", dict(expectedRevision=0, inbounds=[dict(id=inbound, name="Draft",
                  protocol="trojan", listenAddress="127.0.0.1", listenPort=24443, publicHost="proxy.example.com",
-                 publicPort=24443, serverName="proxy.example.com", certificateId=str(uuid.uuid4()), enabled=False)]), "PUT")
+                 publicPort=24443, serverName="proxy.example.com", certificateId=linked_id, enabled=False)]), "PUT")
+        if combined:
+            root = "certificates/" + linked_id
+            assert api(root)["deletionReview"] is None
+            api(root + "/uninstall/review", expected=409, method="POST")
+            prior = linked["deletionReview"]["revision"]
+            elevate("CertificateDelete", root + "/delete/" + prior)
+            draft_key = str(uuid.uuid4())
+            terminal(api(root, dict(confirmed=True, expectedRevision=prior), 202, "DELETE"), "certificate.material_unavailable")
+            assert api(root)["fingerprintSha256"] == linked["fingerprintSha256"]
+            print("PASS LinuxSystem draft refused certificate handoff and stale online deletion", flush=True)
         mutation(base + "principals", dict(displayName="P5 review"))
         owner, = api(base + "principals")
         for name in ("retained", "offline", "online"):
@@ -999,9 +1059,11 @@ if sys.argv[3:] in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-rec
         with socket.create_connection(("127.0.0.1", 5000), timeout=6) as channel:
             with management.wrap_socket(channel, server_hostname="127.0.0.1") as tls:
                 pin = hashlib.sha256(tls.getpeercert(True)).hexdigest().upper()
+        if combined:
+            extra["certificate"] = offer_leaf(free)
         with record.open("x") as output:
             os.fchmod(output.fileno(), 0o600)
-            json.dump(dict(plan=review["planId"], removed=selected, retained=other, pin=pin,
+            json.dump(dict(**extra, plan=review["planId"], removed=selected, retained=other, pin=pin,
                            grant=approval["authorizationId"], revoked=revoked), output)
         print("PASS LinuxSystem enabled target, altered or unconfirmed review and revoked replay refused", flush=True)
         raise SystemExit(0)
@@ -1011,17 +1073,6 @@ if sys.argv[3:] in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-rec
         with socket.create_connection(("127.0.0.1", 5000), timeout=6) as channel:
             with management.wrap_socket(channel, server_hostname="127.0.0.1") as tls:
                 return hashlib.sha256(tls.getpeercert(True)).hexdigest().upper()
-
-    def terminal(receipt, problem=""):
-        operation = str(uuid.UUID(receipt["operationId"]))
-        for _ in range(100):
-            result = api("certificates/operations/" + operation)
-            if result["state"] not in ("running", "queued"):
-                break
-            time.sleep(.2)
-        assert result["state"] == ("failed" if problem else "succeeded"), (result["state"], result["problemCode"])
-        assert result["problemCode"] == problem
-        return operation
 
     baseline = handshake()
     control = Path("/opt/leaf-control")
