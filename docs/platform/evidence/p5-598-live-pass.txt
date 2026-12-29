@@ -1,0 +1,15 @@
+PASS installed release, Core stopped, production Helper and non-root worker active
+PASS managed sing-box under systemd, all four grants reached the private origin
+PASS offline expiry, one managed revision, revoked connection closed, expired denied, retained forwarded
+PASS Core rejoined, original receipt, same process and revision, expired denied, retained forwarded
+PASS missed deadline, missing index, worker alone recovered, all expired denied, survivor forwarded
+PASS second Core rejoin retained the catch-up receipt, runtime PID, grants and revision
+PASS authenticated proxy stop [operation] replayed with original receipt
+PASS authenticated proxy start [operation] replayed with original receipt
+PASS proxy handover, former controller and refresh denied restart and export, logout denied receipt
+PASS authenticated proxy restart [operation] replayed with original receipt
+PASS three expired exports denied, authorized no-store URI export before and after restart
+PASS authenticated restart preserved denials, survivor traffic and the publication receipt
+PASS independent managed expiry
+PASS host Nginx, Squid, Docker and monitored services kept original PIDs, no host sing-box started
+PASS verified uploads and isolated staging directory removed
