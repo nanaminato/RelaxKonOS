@@ -44,6 +44,7 @@ param(
     [switch] $ExerciseTunnelDesktopOnly,
     [switch] $ExerciseNginxOnly,
     [switch] $ExerciseRunningNginxOnly,
+    [switch] $ExerciseNginxRetentionOnly,
     [switch] $ExerciseNginxBookmarkOnly,
     [switch] $ExerciseNginxBookmarkConflictOnly,
     [ValidatePattern('^[a-fA-F0-9]{64}$')][string] $GuardianTreeSha256,
@@ -68,7 +69,7 @@ $inboundExercise = $ExerciseRetirementUninstallOnly -or $ExerciseInboundRuntimeO
 $certificateExercise = $inboundExercise -or $ExerciseCertificateUninstallOnly -or $ExerciseCertificateDesktopOnly -or $ExerciseCertificateAndroidOnly
 $desktopRecords = $ExerciseInboundDesktopOnly -or $ExerciseCertificateDesktopOnly -or $ExerciseComposeDesktopOnly -or $browserDesktop -or $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
 $nginxBookmark = $ExerciseNginxBookmarkOnly -or $ExerciseNginxBookmarkConflictOnly
-$runningNginx = $ExerciseRunningNginxOnly -or $nginxBookmark
+$runningNginx = $ExerciseRunningNginxOnly -or $nginxBookmark -or $ExerciseNginxRetentionOnly
 $exerciseNginx = $ExerciseNginxOnly -or $runningNginx
 $exerciseBackup = $ExerciseBackupAndroidOnly -or $ExerciseBackupLockedOnly -or $ExerciseBackupUninstallOnly -or $ExerciseBackupDesktopOnly -or $ExerciseBackupCustomOnly
 $clientCompose = $ExerciseComposeDesktopOnly -or $ExerciseComposeAndroidOnly
@@ -1665,6 +1666,70 @@ function Test-ManagedNginxUninstall {
     }
     Check-PurgeRefused
     Check-Site $retained $false
+    if ($ExerciseNginxRetentionOnly) {
+        $id = [guid]::ParseExact($folders[0].Name.Substring('nginx-retained-'.Length),'N')
+        $witness = Get-Content -Raw -LiteralPath (Join-Path $retained '.helper-retained.json') | ConvertFrom-Json
+        if ($witness.Id -ne $id -or $witness.Tree.Files -lt 2 -or $witness.Tree.Directories -lt 2 -or
+            $witness.Tree.Bytes -le 0 -or $witness.Tree.Revision -cnotmatch '\A[A-F0-9]{64}\z') { throw 'Missing Nginx evidence.' }
+        Write-Output 'PASS WindowsSystem Nginx Helper retained the site and a bounded inventory after removing the running component'
+        Connect-NginxTest
+        $api = 'webservers/nginx/retained'
+        $entries = @(Invoke-BookmarkTest $api '' 200 GET | ConvertFrom-Json)
+        if ($entries.Count -ne 1 -or $entries[0].id -ne $id -or $entries[0].revision -cne $witness.Tree.Revision) {
+            throw 'Wrong retained inventory.'
+        }
+        function Request-RetainedGrant {
+            $review = Invoke-BookmarkTest "$api/$id/uninstall/review" '' | ConvertFrom-Json
+            if ($review.target.id -ne $id -or $review.target.revision -cne $witness.Tree.Revision -or
+                $review.target.files -ne $witness.Tree.Files -or $review.target.bytes -ne $witness.Tree.Bytes) { throw 'Wrong review.' }
+            $route = "$api/$id/uninstall/authorize"
+            $body = @{review=$review;confirmed=$false}
+            Invoke-BookmarkTest $route ($body | ConvertTo-Json -Depth 5 -Compress) 400
+            $body.confirmed = $true
+            $valid = $body | ConvertTo-Json -Depth 5 -Compress
+            $review.target.files++
+            Invoke-BookmarkTest $route ($body | ConvertTo-Json -Depth 5 -Compress) 400
+            $grant = Invoke-BookmarkTest $route $valid | ConvertFrom-Json
+            if ($grant.id -ne $id -or $grant.planId -cne $review.planId -or
+                $grant.authorizationId -cnotmatch ('\Angx-' + $id.ToString('N') + '-[a-f0-9]{64}\z')) { throw 'Wrong grant.' }
+            return $grant
+        }
+        $first = Request-RetainedGrant
+        Invoke-BookmarkTest "$api/uninstall/revoke" (@{authorizationId=$first.authorizationId}|ConvertTo-Json -Compress) 204
+        $denied = 'Business approval or purge blocked.'
+        Assert-Blocked @{NginxRetentionAuthorization=$first.authorizationId} $denied
+        $accepted = Request-RetainedGrant
+        $flags = @{NginxRetentionAuthorization=$accepted.authorizationId}
+        $sample = Join-Path $retained 'html\fixture.txt'
+        $bytes = [IO.File]::ReadAllBytes($sample)
+        $changed = $bytes.Clone()
+        $changed[0] = $changed[0] -bxor 1
+        try {
+            [IO.File]::WriteAllBytes($sample,$changed)
+            Assert-Blocked $flags $denied
+        } finally { [IO.File]::WriteAllBytes($sample,$bytes) }
+        $locked = [IO.File]::Open($sample,'Open','Read','None')
+        try { Assert-Blocked $flags $denied } finally { $locked.Dispose() }
+        Check-Site $retained $false
+        Write-Output 'PASS WindowsSystem rejected unconfirmed, altered and revoked Nginx plans and blocked equal-length drift and locked contents before stop'
+        $result = Invoke-Removal $flags
+        $stage = @($result.completed | Where-Object stage -ceq 'ProcessExplicitBusinessData')
+        if ($stage.Count -ne 1 -or $stage[0].targetId -cne ('webserver.nginx-retained.' + $id.ToString('N')) -or
+            (Test-Path -LiteralPath $retained)) { throw 'Wrong retained deletion.' }
+        Write-Output 'PASS WindowsSystem only approved retained Nginx tree removed by stage six'
+        Install-Candidate
+        Assert-NginxIdentity
+        Connect-NginxTest
+        Assert-Blocked $flags $denied
+        Invoke-BookmarkTest "$api/uninstall/receipts/$($first.planId)" '' 404 GET
+        $receipt = Invoke-BookmarkTest "$api/uninstall/receipts/$($accepted.planId)" '' 200 GET | ConvertFrom-Json
+        if ($receipt.id -ne $id -or $receipt.revision -cne $witness.Tree.Revision -or $receipt.planId -cne $accepted.planId -or
+            (Invoke-BookmarkTest $api '' 200 GET) -cne '[]') { throw 'Missing Nginx removal receipt.' }
+        $last = Invoke-Removal @{RemoveData=$true;ConfirmRemoveData=$true}
+        if ($last.completed[-1].stage -cne 'CleanPlatformData' -or (Test-Path -LiteralPath $data)) { throw 'Purge incomplete.' }
+        Write-Output 'PASS WindowsSystem Nginx removal receipt retained after reinstall, cancelled plan absent, spent code refused and final purge complete'
+        return
+    }
     [IO.Directory]::Move($retained, $saved)
     $last = Invoke-Removal @{RemoveData=$true;ConfirmRemoveData=$true}
     if ($last.completed[-1].stage -ne 'CleanPlatformData' -or (Test-Path -LiteralPath $data)) { throw 'Purge incomplete.' }
