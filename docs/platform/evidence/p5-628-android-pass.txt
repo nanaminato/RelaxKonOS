@@ -1,0 +1,7 @@
+PASS DeploymentBrowserTest 26 tests, no failures, errors or skips
+PASS DeploymentControlJournalTest 4 tests, no failures, errors or skips
+PASS DeploymentControlRepositoryTest 9 tests, no failures, errors or skips
+PASS MobileRecoveryHttpTest 6 tests, no failures, errors or skips
+INSTRUMENTATION_STATUS: test=pauseDropsApprovalAndLostResponseOnlyQueriesOriginalReceipt
+OK (1 test)
+PASS removed isolated application and instrumentation packages and closed the read-only emulator

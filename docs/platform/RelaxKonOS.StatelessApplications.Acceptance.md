@@ -2,7 +2,7 @@
 
 本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
 
-## 第 308 至 533 轮按安装模式复核
+## 第 308 至 534 轮按安装模式复核
 
 | 模式 | 应用和已验证行为 | 本轮未覆盖 |
 | --- | --- | --- |
@@ -11,7 +11,7 @@
 | WindowsUser | [564 包跨进程复验](#business-order-502)、[562 包跨进程复验](#personal-browser-501)、[书签与历史停服交接（跨进程测试）](#personal-browser-500)、[防火墙共享预检与模拟操作](#firewall-retention-390)、[共享预检与模拟操作](#tailscale-disable-386)、[Tailscale 回执变化的模拟删除](#tailscale-purge-384)、[卸载协调器程序与模拟删除](#purge-revision-382) | 仍需在非管理员桌面确认专属 Helper 的 UAC |
 | LinuxUser | [563 包浏览器交接复验](#business-order-502)、[历史和书签联合卸载及重装回执](#browser-history-481)、[三库及事务日志恢复](#linux-user-databases-476)、[恢复文件与桌面预览](#sqlite-recovery-preview-471)、[清空中断后的主库与日志恢复](#sqlite-recovery-470)、[书签撤销及代理拒绝](#revocation-post-463)、[隧道卸载权限拒绝](#tunnel-windows-462)、[自定义 Compose 存储](#compose-storage-452)、[主库与写前日志变化](#database-reinstall-450)、[重装身份配对](#linux-identity-pair-449)、[主库目录删除受阻](#database-stop-445)、[备份清单丢失后的重装](#backup-orphans-440)、[程序删除中断](#partial-program-438)、[缓存删除失败与原身份重装](#partial-data-436)、[首项程序删除前续跑](#user-retry-433)、[Nginx 文件保留](#nginx-removal-431)、[隧道授权拒绝](#tunnel-uninstall-429)、[代理授权拒绝](#proxy-uninstall-425)、[书签卸载与重装](#bookmark-uninstall-423)、[隧道接口权限拒绝](#tunnel-profile-415)、[Tailscale 全部路由](#tailscale-routes-406)、[防火墙责任记录保留](#firewall-retention-390)、[Tailscale 禁用启动与恢复](#tailscale-disable-385)、[Tailscale 台账清空检查](#tailscale-purge-384)、[主库原地变更与清空中断重装](#purge-revision-382)、[异常待启动记录与恢复](#guardian-user-370)、[Guardian 独立运行、业务加密恢复与卸载，浏览器和注册表交接](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362) | 未验证整机断电或台账与锁文件一起回滚 |
 
-[第 527 轮部署挂载清理](#deployment-mount-527)、[第 528 轮模板重装](#deployment-template-528)、[第 529 轮重装冲突](#deployment-input-529)、[第 530 轮取消清理](#deployment-cancel-530)、[第 531 轮原容器恢复](#deployment-restart-531)、[第 532 轮独立销毁](#deployment-removal-532)与[第 533 轮响应保护](#deployment-desktop-533)中的容器测试只计 Ubuntu 私有系统与独立 Docker 引擎。[桌面浏览器卸载授权专项](#bookmark-desktop-424)只计入客户端自动化。[Compose 单项目源文件删除](#compose-discard-453)使用 Ubuntu 实际引擎与临时 HTTP 宿主，不计入安装模式验收。[Compose 卸载授权双端接入](#compose-clients-456)只计入客户端自动化。[Android 授权弹窗](#compose-android-457)使用模拟器和测试网关。
+[第 534 轮 Android 保留实例确认](#deployment-android-534)只计自动化和模拟器。[第 527 轮部署挂载清理](#deployment-mount-527)、[第 528 轮模板重装](#deployment-template-528)、[第 529 轮重装冲突](#deployment-input-529)、[第 530 轮取消清理](#deployment-cancel-530)、[第 531 轮原容器恢复](#deployment-restart-531)、[第 532 轮独立销毁](#deployment-removal-532)与[第 533 轮响应保护](#deployment-desktop-533)中的容器测试只计 Ubuntu 私有系统与独立 Docker 引擎。[桌面浏览器卸载授权专项](#bookmark-desktop-424)只计入客户端自动化。[Compose 单项目源文件删除](#compose-discard-453)使用 Ubuntu 实际引擎与临时 HTTP 宿主，不计入安装模式验收。[Compose 卸载授权双端接入](#compose-clients-456)只计入客户端自动化。[Android 授权弹窗](#compose-android-457)使用模拟器和测试网关。
 
 ## 安装与卸载
 
@@ -10670,3 +10670,23 @@ Windows 11 Home 虚拟机首次安装 0.3.0-dev.stateless619。清单入口属�
 | p5-626-desktop2.log | `b346ea9db1e5595a515ad4d076f3b5d609425f1b5e202a9955bc991c85b39e7c` |
 | p5-626-inspector.log | `7cafb8d06372cf00164c198c8eec872c60ff0c2cd2efecaf21581aa13edf4eb7` |
 | p5-627-pack.log | `0599a089c85e743a020d48df2660a523ac2e495a13406dc5ef06b7d48683b2c4` |
+
+<a id="deployment-android-534"></a>
+### 第 534 轮 Android 保留实例销毁确认与回执恢复
+
+[Android 应用部署](../../Client/RelaxKonOS.Client.Android/docs/features/ApplicationDeployments.md)与测试见 `ad2747431`。离线构建隔离应用与测试 APK。四组 JVM 测试共 45 项通过，涵盖本机 HTTP 响应保护和请求字段、浏览器选中项与前台检查、错误回执、控制请求存储及仓库回归。仓库副本从 JUnit XML、仪器测试记录与清理结果汇总，不包含审批证明。
+
+在只读 Medium_Phone 模拟器中运行一项 Compose 仪器测试。确认界面显示目标，语义树中没有证明。Activity 转入后台并恢复时旧确认消失，写入次数为零。再次评审和确认后，模拟提交响应丢失，核对一次写入、一次原计划查询以及待查状态清除。已卸载两个专用包并关闭模拟器。
+
+本轮仪器测试使用测试网关。第 533 轮的真实 Ubuntu 服务端验证另计，未验证 Android 直连该服务、实体设备或卸载授权交接。
+
+| 本地记录 | SHA-256 | 仓库副本 |
+| --- | --- | --- |
+| p5-628-android-pass.log | `3e15be317e16a03b100deae19d6f6d438092c38a920ec45bd3e9db8c41a1bcec` | [原始输出](evidence/p5-628-android-pass.txt) |
+
+| 其他本地记录 | SHA-256 |
+| --- | --- |
+| p5-628-android1.log | `c05b6565ca2f17fe2384f2093fe6e870041193274c2d1213e56911d8ced654ab` |
+| p5-628-android2.log | `95f659082931dbc1e8e640c4027fc26bc3e12caf2327165abad30c30be12901b` |
+| p5-628-instrument1.log | `4f845e3e2792438f7fdcbaedfee10e6fdd2b85cd52b13d136e0053afb7566489` |
+| p5-628-clean.log | `3e54e7b44e395cc6100c9553272abee979e2aa2c35b36f5a7c5281207c006932` |
