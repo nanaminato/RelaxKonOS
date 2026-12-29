@@ -283,6 +283,7 @@ internal static class CatalogUpdateChecks
         Expect(() => coordinator.Start(new(retention.Id, DeploymentOperationKind.Start), "catalog-test", "start-retained"),
             ApplicationDeploymentProblemCodes.NotSupported);
 
+        await DeploymentRemovalChecks.RetainedAsync(manager, catalog, secrets, retained, retainedRevision, environment, options);
         var reinstall = new DeploymentRequest(retention.Id, DeploymentOperationKind.Reinstall, RevisionId: retainedRevision.Id);
         var pending = operations.Create(retention.Id, retention.Name, reinstall.Kind, "catalog-test", "original-reinstall",
             ApplicationDeploymentService.Fingerprint(reinstall), ApplicationDeploymentService.Resources(retention.Id), out _);

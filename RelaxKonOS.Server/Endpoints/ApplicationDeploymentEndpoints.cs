@@ -10,6 +10,7 @@ using RelaxKonOS.Server.Files;
 using RelaxKonOS.Server.Docker;
 using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Server.Startup;
+using RelaxKonOS.Server.Stateless;
 using RelaxKonOS.ServerModule.Docker.Contracts;
 
 namespace RelaxKonOS.Server.Endpoints;
@@ -263,6 +264,38 @@ public static class ApplicationDeploymentEndpoints
                 return Results.Ok(coordinator.Cancel(operationId, Key(http)));
             }))
             .RequireAuthorization(ManagePolicy);
+
+        group.MapPost(ApplicationDeploymentApiRoutes.CatalogRemovalReviewPattern,
+            (Guid applicationId, HttpContext http, ApplicationDeploymentManager manager) => HandleAsync(async () =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
+                var review = await manager.ReviewRemovalAsync(applicationId, scope, http.RequestAborted);
+                await RequireControlAsync(http);
+                return Results.Ok(review);
+            })).RequireAuthorization(ManagePolicy);
+
+        group.MapPost(ApplicationDeploymentApiRoutes.CatalogRemovalApplyPattern,
+            (Guid applicationId, CatalogRemovalRequest request, HttpContext http,
+                ApplicationDeploymentManager manager) => HandleAsync(async () =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
+                bool Current() => CanManageAsync(http).GetAwaiter().GetResult();
+                var receipt = await manager.ApplyRemovalAsync(applicationId, scope, request, Current, http.RequestAborted);
+                await RequireControlAsync(http);
+                return Results.Ok(receipt);
+            })).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(8192)).RequireAuthorization(ManagePolicy);
+
+        group.MapGet(ApplicationDeploymentApiRoutes.CatalogRemovalReceiptPattern,
+            (Guid applicationId, string planId, HttpContext http, ApplicationDeploymentCatalogStore catalog) => HandleAsync(async () =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
+                var receipt = catalog.RemovalReceipt(applicationId, planId, scope);
+                await RequireControlAsync(http);
+                return receipt is null ? Results.NotFound() : Results.Ok(receipt);
+            })).RequireAuthorization(ManagePolicy);
 
         group.MapPost(ApplicationDeploymentApiRoutes.CatalogReinstallPattern,
             (Guid applicationId, ReinstallCatalogApplicationRequest request, HttpContext http,

@@ -1,4 +1,6 @@
 using System.Text.Json.Nodes;
+using RelaxKonOS.Server.Stateless;
+using Microsoft.Extensions.Hosting;
 using Microsoft.AspNetCore.DataProtection;
 using RelaxKonOS.Protocol.ApplicationDeployments;
 using RelaxKonOS.Server.ApplicationDeployments;
@@ -163,6 +165,69 @@ internal static class DeploymentRemovalChecks
             Reject(() => coordinator.Start(request, "actor", "new-key"));
             await coordinator.StopAsync(default);
         }
+    }
+
+    public static async Task RetainedAsync(ApplicationDeploymentManager manager, ApplicationDeploymentCatalogStore catalog,
+        ApplicationDeploymentSecretStore secrets, ApplicationRecord sample, RevisionRecord revision,
+        IHostEnvironment environment, ApplicationDeploymentOptions options)
+    {
+        var scope = new BusinessRemovalScope(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var app = sample with { Id = Guid.NewGuid(), Name = "delete-retained", CurrentRevisionId = null,
+            ContainerId = null, ContainerName = null, DesiredState = ApplicationDesiredState.Stopped };
+        var id = app.Id;
+        var write = new DefinitionWrite(new string('A', 64), new string('B', 64), "install", new string('C', 64));
+        var value = Guid.NewGuid().ToString();
+        catalog.Create(app, write);
+        secrets.Set(id, "TOKEN", value);
+        var published = catalog.AddRevision(revision with { Id = Guid.NewGuid(), ApplicationId = id }, out _);
+        catalog.Activate(id, published.Id, DateTimeOffset.UtcNow);
+        Task<CatalogRemovalReview> Review() => manager.ReviewRemovalAsync(id, scope, default);
+        static async Task Refuse(Func<Task> run)
+        {
+            try { await run(); }
+            catch (ApplicationDeploymentException e) when (e.ProblemCode == ApplicationDeploymentProblemCodes.ResourceConflict) { return; }
+            throw new InvalidOperationException("Unverified retained deletion accepted.");
+        }
+
+        await Refuse(Review);
+        catalog.MarkRetained(id);
+        var review = await Review();
+        Check(review.RevisionId == published.Id && review.RevisionCount == 1 && review.PreservedVolumeCount == 1
+            && review.SecretVersionCount == 1);
+        var request = new CatalogRemovalRequest(review, id, app.Name);
+        Task<CatalogRemovalReceipt> Apply(CatalogRemovalRequest body) => manager.ApplyRemovalAsync(id, scope, body, () => true, default);
+        await Refuse(() => Apply(request with { ConfirmedApplicationId = sample.Id }));
+        await Refuse(() => Apply(request with { ConfirmedName = sample.Name }));
+        await Refuse(() => Apply(request with { Review = review with { SecretVersionCount = 0 } }));
+        await Refuse(() => Apply(request with { Review = review with { ExpiresAt = DateTimeOffset.UtcNow.AddDays(-1) } }));
+        await Refuse(() => manager.ApplyRemovalAsync(id, scope with { SessionId = Guid.NewGuid() }, request, () => true, default));
+        var calls = 0;
+        await Refuse(() => manager.ApplyRemovalAsync(id, scope, request, () => ++calls < 3, default));
+        Check(calls == 3);
+        var mount = secrets.Materialize(id, published.Id, published.Configuration);
+        await Refuse(() => Apply(request));
+        Check(File.ReadAllText(Path.Combine(mount, "TOKEN")) == value);
+        secrets.ReleaseMaterialized(id, published.Id);
+        secrets.Set(id, "TOKEN", Guid.NewGuid().ToString());
+        await Refuse(() => Apply(request));
+        Check(catalog.Find(id) != null && secrets.Has(id, "TOKEN", 2));
+
+        var current = request with { Review = await Review() };
+        Check(current.Review.SecretVersionCount == 2);
+        var receipt = await Apply(current);
+        Check(receipt == await Apply(current) && receipt.PlanId == current.Review.PlanId);
+        var reopened = new ApplicationDeploymentCatalogStore(environment, options);
+        var reloaded = new ApplicationDeploymentSecretStore(environment, options,
+            DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(environment.ContentRootPath, "keys"))), reopened);
+        Check(reopened.Find(id) == null && reopened.ReadRevisions(id).Length == 0
+            && !reloaded.Has(id, "TOKEN", 1) && !reloaded.Has(id, "TOKEN", 2));
+        Check(reopened.RemovalReceipt(id, receipt.PlanId, scope with { SessionId = Guid.NewGuid() }) == receipt
+            && reopened.RemovalReceipt(id, receipt.PlanId, scope with { WorkspaceId = Guid.NewGuid() }) == null
+            && reopened.RemovalReceipt(sample.Id, receipt.PlanId, scope) == null);
+        Check(reloaded.Reveal(sample.Id, "TOKEN", 1) == "retained_secret" && reopened.Find(sample.Id) != null);
+        Reject(() => reopened.FindReceipt(write));
+        Reject(() => reopened.Create(app));
+        Console.WriteLine("Deployment retained removal checked scope, review drift, authority loss, residual mounts, receipts and sibling secrets.");
     }
 
     private static void Check(bool condition)

@@ -9,7 +9,7 @@ namespace RelaxKonOS.Server.ApplicationDeployments;
 /// One atomic JSON file, fail-closed: an unreadable or invalid file blocks every mutation rather
 /// than silently replacing operator state with an empty catalog.
 /// </summary>
-internal sealed class ApplicationDeploymentCatalogStore
+internal sealed partial class ApplicationDeploymentCatalogStore
 {
     private readonly object _gate = new();
     private readonly string _path;
@@ -17,6 +17,7 @@ internal sealed class ApplicationDeploymentCatalogStore
     private const int MaximumReceipts = 500;
     private Ledger _ledger = new([], [], []);
     private bool _unavailable;
+    private string? _fileStamp;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
@@ -24,13 +25,14 @@ internal sealed class ApplicationDeploymentCatalogStore
 
     public ApplicationDeploymentCatalogStore(IHostEnvironment environment, ApplicationDeploymentOptions options)
     {
-        var root = Path.Combine(environment.ContentRootPath, options.RootDirectory);
+        var root = ApplicationDeploymentSecretStore.CatalogRoot(environment, options);
         _path = Path.Combine(root, "catalog.json");
         _maximumRevisions = Math.Max(2, options.MaximumRevisionsPerApplication);
         try
         {
-            if (!File.Exists(_path)) return;
-            _ledger = JsonSerializer.Deserialize<Ledger>(File.ReadAllText(_path), Json) ?? throw new JsonException();
+            var loaded = Files.PinnedJsonLedger.Read<Ledger>(_path, Json, out _fileStamp);
+            if (loaded is null) return;
+            _ledger = loaded;
             if (_ledger.Applications is null || _ledger.Revisions is null
                 || _ledger.Deletions is { } pending && (pending.Length == 0
                     || pending.Any(d => d is null || d.OperationId == Guid.Empty || d.ApplicationId == Guid.Empty
@@ -40,6 +42,7 @@ internal sealed class ApplicationDeploymentCatalogStore
                 || _ledger.Receipts is null || _ledger.Receipts.Length > MaximumReceipts
                 || _ledger.Receipts.Any(r => r is null || !r.Valid())
                 || _ledger.Receipts.Select(r => r.Write.KeyReference).Distinct(StringComparer.Ordinal).Count() != _ledger.Receipts.Length
+                || !ValidRemovals()
                 || _ledger.Applications.Select(x => x.Id).Distinct().Count() != _ledger.Applications.Length
                 || _ledger.Applications.Select(x => x.Name).Distinct(StringComparer.Ordinal).Count() != _ledger.Applications.Length
                 || _ledger.Applications.Any(x => !Valid(x))
@@ -328,6 +331,8 @@ internal sealed class ApplicationDeploymentCatalogStore
         lock (_gate)
         {
             EnsureAvailable();
+            if (_ledger.Removals?.Any(r => r.RetiredKeys.Contains(write.KeyReference, StringComparer.Ordinal)) == true)
+                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.IdempotencyConflict);
             var receipt = _ledger.Receipts.FirstOrDefault(r => r.Write.KeyReference == write.KeyReference);
             if (receipt is not null && receipt.Write != write)
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.IdempotencyConflict);
@@ -359,7 +364,8 @@ internal sealed class ApplicationDeploymentCatalogStore
             if (!receipt.Valid()) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 400);
             next = next with { Receipts = [receipt, .. next.Receipts.Take(MaximumReceipts - 1)] };
         }
-        if (_ledger.Deletions?.Any(d => d.ApplicationId == application.Id) == true)
+        if (_ledger.Deletions?.Any(d => d.ApplicationId == application.Id) == true
+            || _ledger.Removals?.Any(r => r.Receipt.ApplicationId == application.Id) == true)
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
         CommitChange(next, secrets);
     }
@@ -413,14 +419,7 @@ internal sealed class ApplicationDeploymentCatalogStore
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(next, Json);
-            using (var stream = new FileStream(_path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                stream.Write(bytes);
-                stream.Flush(flushToDisk: true);
-            }
-            File.Move(_path + ".tmp", _path, overwrite: true);
+            _fileStamp = Files.PinnedJsonLedger.Save(_path, next, Json, _fileStamp);
             _ledger = next;
         }
         catch
@@ -501,5 +500,6 @@ internal sealed class ApplicationDeploymentCatalogStore
 
     private sealed record Ledger(ApplicationRecord[] Applications, RevisionRecord[] Revisions, [property: JsonRequired] DefinitionReceipt[] Receipts,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SecretPublication = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Deletion[]? Deletions = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Deletion[]? Deletions = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Removal[]? Removals = null);
 }

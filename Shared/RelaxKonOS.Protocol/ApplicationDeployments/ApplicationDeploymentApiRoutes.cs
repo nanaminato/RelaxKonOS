@@ -41,6 +41,9 @@ public static class ApplicationDeploymentApiRoutes
     public const string DeployPattern = "/applications/{applicationId:guid}/deploy";
     public const string CatalogUpdatePattern = "/applications/{applicationId:guid}/catalog-update";
     public const string RollbackPattern = "/applications/{applicationId:guid}/rollback";
+    public const string CatalogRemovalReviewPattern = "/applications/{applicationId:guid}/catalog-removal/review";
+    public const string CatalogRemovalApplyPattern = "/applications/{applicationId:guid}/catalog-removal/apply";
+    public const string CatalogRemovalReceiptPattern = "/applications/{applicationId:guid}/catalog-removal/receipts/{planId}";
     public const string CatalogReinstallPattern = "/applications/{applicationId:guid}/catalog-reinstall";
     public const string StartPattern = "/applications/{applicationId:guid}/start";
     public const string StopPattern = "/applications/{applicationId:guid}/stop";
@@ -69,6 +72,9 @@ public static class ApplicationDeploymentApiRoutes
     public static string CatalogTopology(string templateId, string templateVersion, int hostPort) =>
         $"{Catalog}/{Uri.EscapeDataString(templateId)}/{Uri.EscapeDataString(templateVersion)}/topology?hostPort={hostPort.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
     public static string Rollback(Guid applicationId) => $"{Applications}/{applicationId:D}/rollback";
+    public static string CatalogRemovalReview(Guid applicationId) => $"{Application(applicationId)}/catalog-removal/review";
+    public static string CatalogRemovalApply(Guid applicationId) => $"{Application(applicationId)}/catalog-removal/apply";
+    public static string CatalogRemovalReceipt(Guid applicationId, string planId) => $"{Application(applicationId)}/catalog-removal/receipts/{Uri.EscapeDataString(planId)}";
     public static string CatalogReinstall(Guid applicationId) => $"{Applications}/{applicationId:D}/catalog-reinstall";
     public static string Start(Guid applicationId) => $"{Applications}/{applicationId:D}/start";
     public static string Stop(Guid applicationId) => $"{Applications}/{applicationId:D}/stop";

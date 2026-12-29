@@ -9,7 +9,7 @@ namespace RelaxKonOS.Server.ApplicationDeployments;
 /// starts a workload — that belongs to <see cref="ApplicationDeploymentService"/> behind the
 /// operation coordinator — returns saved configuration values to the operator.
 /// </summary>
-internal sealed class ApplicationDeploymentManager(
+internal sealed partial class ApplicationDeploymentManager(
     ApplicationDeploymentCatalogStore catalog,
     ApplicationDeploymentSecretStore secrets,
     ApplicationDeploymentOperationStore operations,

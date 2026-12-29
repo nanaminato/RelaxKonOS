@@ -168,6 +168,30 @@ internal sealed class ApplicationDeploymentRuntime(
         return owned;
     }
 
+    // A renamed container can still belong to this application. Never infer detachment
+    // from the canonical name alone when retiring the last record of ownership.
+    internal async Task RequireDetachedAsync(Guid id, CancellationToken ct)
+    {
+        try
+        {
+            await PreflightEngineAsync(ct);
+            var stem = ApplicationDeploymentValidation.ContainerName(id);
+            foreach (var row in await ApplicationContainerObservation.ListAsync(engine, ct))
+            {
+                var details = await engine.GetContainerAsync(row.Id, ct);
+                if (details is null || !ApplicationContainerObservation.MatchesInspection(row, details, row.Names)
+                    || details.Name == stem || details.Name.StartsWith(stem + "-", StringComparison.Ordinal)
+                    || Guid.TryParse(ApplicationDeploymentValidation.Label(details.Labels,
+                        ApplicationDeploymentValidation.ApplicationIdLabel), out var owner) && owner == id)
+                    throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
+            }
+        }
+        catch (Exception error) when (error is DockerReadException or IOException or InvalidOperationException)
+        {
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.EngineUnavailable);
+        }
+    }
+
     public async Task<DockerOperationResult> PullAsync(string imageReference, string? resolvedImageReference, CancellationToken cancellationToken, Action<string> onOutput)
         => await engine.PullImageAsync(new DockerImageOperationRequest(imageReference), resolvedImageReference, cancellationToken, onOutput);
 
