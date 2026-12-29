@@ -1278,7 +1278,7 @@ if sys.argv[3:] in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-rec
             os.fchmod(output.fileno(), 0o600)
             json.dump(dict(**extra, plan=review["planId"], removed=selected, retained=other, pin=pin,
                            grant=approval["authorizationId"], revoked=revoked), output)
-        print("PASS LinuxSystem enabled target, altered or unconfirmed review and revoked replay refused", flush=True)
+        print("PASS LinuxSystem enabled access record, altered or unconfirmed review and revoked replay refused", flush=True)
         raise SystemExit(0)
 
 

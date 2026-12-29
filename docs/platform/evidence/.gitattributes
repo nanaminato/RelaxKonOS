@@ -545,3 +545,5 @@ p5-581-win-pass.txt -text whitespace=cr-at-eol
 p5-582-win-pass.txt -text whitespace=cr-at-eol
 p5-583-center-pass.txt -text whitespace=cr-at-eol
 p5-583-ubuntu-pass.txt -text whitespace=cr-at-eol
+p5-584-desktop-pass.txt -text whitespace=cr-at-eol
+p5-585-win-pass.txt -text whitespace=cr-at-eol
