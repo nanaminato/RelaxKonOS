@@ -31,7 +31,7 @@ import app.relaxkonos.mobile.ui.theme.Spacing
 import java.text.DateFormat
 import java.util.Date
 
-private data class ProxyServerConfirmation(val action: () -> Unit)
+private data class ProxyServerConfirmation(val credential: ProxyServerCredential? = null, val action: () -> Unit)
 private data class CredentialDraft(val credential: ProxyServerCredential?)
 private data class InboundDraft(val configuration: ProxyServerConfiguration, val inbound: ProxyServerInbound?)
 private data class PrincipalDraft(val principal: ProxyServerPrincipal?)
@@ -154,7 +154,7 @@ fun ProxyServerScreen(onBack: () -> Unit, modifier: Modifier = Modifier, onOpenC
                             }) { Text(proxyServerRuntimeActionLabel(action)) }
                         }
                         if (facts.status.recoveryRequired) {
-                            OutlinedButton(enabled = state.ready, onClick = { confirm = ProxyServerConfirmation(model::recover) }) {
+                            OutlinedButton(enabled = state.ready, onClick = { confirm = ProxyServerConfirmation(action = model::recover) }) {
                                 Text(stringResource(R.string.proxy_server_action_recover))
                             }
                         }
@@ -167,11 +167,11 @@ fun ProxyServerScreen(onBack: () -> Unit, modifier: Modifier = Modifier, onOpenC
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     OutlinedButton(enabled = state.ready, onClick = model::validate) { Text(stringResource(R.string.proxy_server_action_validate)) }
                     OutlinedButton(enabled = state.ready, onClick = {
-                        confirm = ProxyServerConfirmation(model::publish)
+                        confirm = ProxyServerConfirmation(action = model::publish)
                     }) { Text(stringResource(R.string.proxy_server_action_publish)) }
                     if (facts.previousRevision != null) {
                         OutlinedButton(enabled = state.ready, onClick = {
-                            confirm = ProxyServerConfirmation(model::rollback)
+                            confirm = ProxyServerConfirmation(action = model::rollback)
                         }) { Text(stringResource(R.string.proxy_server_action_rollback)) }
                     }
                 }
@@ -259,8 +259,8 @@ fun ProxyServerScreen(onBack: () -> Unit, modifier: Modifier = Modifier, onOpenC
                         TextButton(enabled = state.ready, onClick = {
                             confirm = ProxyServerConfirmation { model.rotateCredential(credential.id, credential.enabled, credential.expiresAtMillis) }
                         }) { Text(stringResource(R.string.proxy_server_credential_rotate)) }
-                        TextButton(enabled = state.ready, onClick = {
-                            confirm = ProxyServerConfirmation { model.deleteCredential(credential.id) }
+                        TextButton(enabled = state.ready && credential.removalRevision.isNotEmpty(), onClick = {
+                            confirm = ProxyServerConfirmation(credential) { owner?.let { model.deleteCredential(it, credential) } }
                         }) { ActionLabel(R.string.common_delete) }
                     }
                 }
@@ -410,7 +410,12 @@ fun ProxyServerScreen(onBack: () -> Unit, modifier: Modifier = Modifier, onOpenC
     confirm?.let { request ->
         AlertDialog(onDismissRequest = { confirm = null },
             title = { Text(stringResource(R.string.proxy_server_confirm_title)) },
-            text = { Text(stringResource(R.string.proxy_server_confirm_note)) },
+            text = {
+                val credential = request.credential
+                Text(if (credential == null) stringResource(R.string.proxy_server_confirm_note)
+                    else stringResource(R.string.proxy_server_delete_credential_warning,
+                        credential.name, credential.id, credential.subscriptionsToRevoke))
+            },
             confirmButton = {
                 Button(enabled = !state.busy, onClick = { confirm = null; request.action() }) { Text(stringResource(R.string.proxy_server_confirm_title)) }
             },

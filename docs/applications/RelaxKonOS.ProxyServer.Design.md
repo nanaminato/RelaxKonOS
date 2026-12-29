@@ -226,6 +226,10 @@ UI 先选择目标：VLESS/Trojan/Hysteria2 分享 URI、sing-box 配置、Mihom
 | `POST /credentials/{id}/export` | 单次授权获取敏感连接配置 |
 | `GET /subscriptions`、`POST /subscriptions`、`DELETE /subscriptions/{id}` | 无 token 列表、签发与撤销 |
 
+单条凭据在线删除要求先读取当前元数据。桌面端与 [Android](../../Client/RelaxKonOS.Client.Android/docs/features/ProxyServer.md) 显示名称、ID 和将立即撤销的未撤销订阅数 `subscriptionsToRevoke`。删除请求体必须是 `{"confirmed":true,"expectedRevision":"…"}`，原样回传 `removalRevision`（64 位大写十六进制，ID 不唯一时为空且禁止删除）。缺失确认、格式错误或多余字段返回 400。幂等指纹包含目标和确认内容。
+
+执行时在发布锁内重新核对当前进程签发的校验值，覆盖凭据及密值、使用者、授权入站、关联订阅和当前、回滚及待发布版本中的该凭据。轮换、签发订阅或重启后须刷新再确认，过时请求以 `proxy_server.credential_changed` 失败。成功仅删除草稿凭据并撤销其订阅。已发布配置仍须另外发布变更，保留回滚材料。这一操作不授权平台卸载时清除整份账本。
+
 已实施的受管运行时契约与上表不同，按 [受管运行时规范](../platform/RelaxKonOS.ManagedRuntimes.Design.md) 收敛为两组固定路由：`/api/v1.0/managed-runtimes`（`sources`、`sources/{sourceId}/catalog`、`sources/{sourceId}/refresh`、`sing-box/installation`、`sing-box/plan`，以及待恢复事务的 `sing-box/recovery`、`sing-box/recovery/retry`、`sing-box/recovery/stop`、`sing-box/recovery/close`）与既有安装台账 `/api/v1.0/installations/SingBox/{kind}`（`Install`/`Upgrade`/`Repair`/`Rollback`/`Uninstall`）。卸载没有独立的 `/runtime/uninstall` 路由，而是台账的 `Uninstall` 操作；请求只带冻结计划与导出回执操作 ID，不带 URL、可执行路径或原生参数。恢复入口只作用于已存在的失败事务：重试不重新准备、紧急停止不读凭据、关账只在补偿失败且实测服务未运行时成立，详见 [人工恢复入口](../platform/RelaxKonOS.ManagedRuntimes.Transactions.md#人工恢复入口)。取消下载不新增路由，走台账 `/api/v1.0/installations/{operationId}/cancel`：只有主机把当前阶段报为可取消时台账才接受请求，主事务在切换点之前自行中止并把台账落成 Cancelled，界面随之按“已取消”收尾，详见 [下载取消](../platform/RelaxKonOS.ManagedRuntimes.Transactions.md#下载取消)。
 | `GET /traffic`、`GET /logs`、`GET /operations/{id}` | 有界分页观测与持久化操作查询 |
 

@@ -57,6 +57,8 @@ data class ProxyServerCredential(
     val enabled: Boolean,
     val expiresAtMillis: Long?,
     val applied: Boolean,
+    val removalRevision: String,
+    val subscriptionsToRevoke: Int,
 )
 
 data class ProxyServerSubscription(
@@ -186,6 +188,13 @@ class SaveProxyServerCredential(val id: String?, val principalId: String, val na
         }
 }
 
+private val credentialRevision = Regex("[0-9A-F]{64}")
+
+class DeleteProxyServerCredential(val expectedRevision: String) {
+    init { require(credentialRevision.matches(expectedRevision)) }
+    fun body() = JsonBody().bool("confirmed", true).string("expectedRevision", expectedRevision)
+}
+
 /** Rotation never returns the new secret; a lost secret is rotated again. */
 class RotateProxyServerCredential(val enabled: Boolean, val expiresAtMillis: Long?, val clearExpiry: Boolean) {
     fun body() = JsonBody().bool("enabled", enabled)
@@ -277,7 +286,9 @@ object ProxyServerWire {
     fun credential(payload: String) = credential(JSONObject(payload))
     internal fun credential(j: JSONObject) = ProxyServerCredential(
         id(j, "id"), id(j, "principalId"), j.getString("name"), ids(j, "inboundIds"), j.getBoolean("enabled"),
-        j.text("expiresAt")?.let(IsoInstant::requireEpochMillis), j.getBoolean("applied"))
+        j.text("expiresAt")?.let(IsoInstant::requireEpochMillis), j.getBoolean("applied"),
+        (j.get("removalRevision") as String).also { require(it.isEmpty() || credentialRevision.matches(it)) },
+        (j.get("subscriptionsToRevoke") as Int).also { require(it >= 0) })
 
     fun credentials(payload: String) = array(payload) { credential(it) }
 

@@ -24,7 +24,7 @@ class ProxyServerDraftTest {
     @Test fun credentialRenamePreservesExpiryThroughSerialization() {
         val instant = "2032-01-30T18:24:51.037Z"
         val original = ProxyServerCredential("item", principal.id, "Device", listOf(inbound.id), true,
-            IsoInstant.requireEpochMillis(instant), true)
+            IsoInstant.requireEpochMillis(instant), true, "A".repeat(64), 0)
         var saved: SaveProxyServerCredential? = null
         rule.setContent { MaterialTheme {
             CredentialEditor(original, listOf(principal), listOf(inbound), false,
@@ -45,7 +45,7 @@ class ProxyServerDraftTest {
     }
 
     @Test fun unavailableOwnerAndGrantCannotBeSilentlyReplaced() {
-        val original = ProxyServerCredential("item", "former", "Device", listOf("removed"), true, null, true)
+        val original = ProxyServerCredential("item", "former", "Device", listOf("removed"), true, null, true, "A".repeat(64), 0)
         rule.setContent { MaterialTheme {
             CredentialEditor(original, listOf(principal), listOf(inbound), false,
                 { _, _, _, _, _, _ -> fail() }, {})

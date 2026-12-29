@@ -20,6 +20,8 @@
     <string name="proxy_server_applied">Confirmed applied</string>
     <string name="proxy_server_boot_disabled">Disabled on boot</string>
     <string name="proxy_server_boot_enabled">Enabled on boot</string>
+    <string name="proxy_server_delete_credential_warning">Delete credential %1$s (%2$s)? Subscriptions to revoke now: %3$d. Clients using the credential lose access after publication.</string>
+    <string name="proxy_server_problem_credential_changed">This credential or its dependencies changed. Refresh and review before deleting.</string>
     <string name="proxy_server_confirm_note">Publishing or deleting interrupts connected clients and cannot be undone. Continue?</string>
     <string name="proxy_server_confirm_title">Confirm</string>
     <string name="proxy_server_connect_clear">Clear</string>

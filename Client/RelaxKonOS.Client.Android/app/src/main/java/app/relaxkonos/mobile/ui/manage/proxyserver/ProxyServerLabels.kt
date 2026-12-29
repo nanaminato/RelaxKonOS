@@ -57,6 +57,7 @@ internal fun proxyServerServiceWire(status: ProxyServerStatus) = when {
  * the phone only needs to tell "the draft moved" apart from "the helper is missing".
  */
 @Composable internal fun proxyServerProblemLabel(code: String) = stringResource(when {
+    code == "proxy_server.credential_changed" -> R.string.proxy_server_problem_credential_changed
     code == "proxy_server.revision_conflict" -> R.string.proxy_server_problem_revision
     code.startsWith("proxy_server.configuration_") || code == "proxy_server.config_invalid" ||
         code == "proxy_server.config_apply_failed" -> R.string.proxy_server_problem_config

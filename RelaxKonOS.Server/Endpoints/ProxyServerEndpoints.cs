@@ -142,10 +142,12 @@ public static class ProxyServerEndpoints
                     : QueueAsync(context, queue, operations, "credential.save", request with { Id = id },
                         (execution, token) => execution.SaveCredentialAsync(request with { Id = id }, token), ct))
             .RequireAuthorization(ManagePolicy).WithTags("Proxy Server");
-        app.MapDelete(Route(ProxyServerRoutes.CredentialPattern), (Guid id, HttpContext context, ProxyServerOperationQueue queue,
-                ProxyOperationStore operations, CancellationToken ct) =>
-                QueueAsync(context, queue, operations, "credential.delete", new { id },
-                    (execution, token) => execution.DeleteCredentialAsync(id, token), ct))
+        app.MapDelete(Route(ProxyServerRoutes.CredentialPattern), (Guid id,
+                [Microsoft.AspNetCore.Mvc.FromBody] DeleteProxyServerCredential? request, HttpContext context,
+                ProxyServerOperationQueue queue, ProxyOperationStore operations, CancellationToken ct) =>
+                request is null || !request.Valid() ? Task.FromResult(BadRequest("proxy_server.request_invalid"))
+                    : QueueAsync(context, queue, operations, "credential.delete", new { id, request },
+                        (execution, token) => execution.DeleteCredentialAsync(id, request, token), ct))
             .RequireAuthorization(ManagePolicy).WithTags("Proxy Server");
         app.MapPost(Route(ProxyServerRoutes.CredentialRotatePattern), (Guid id, ProxyServerCredentialRotation? request,
                 HttpContext context, ProxyServerOperationQueue queue, ProxyOperationStore operations,

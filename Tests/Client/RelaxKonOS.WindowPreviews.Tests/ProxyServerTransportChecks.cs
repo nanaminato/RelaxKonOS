@@ -30,18 +30,20 @@ internal static class ProxyServerTransportChecks
         await client.SavePrincipalAsync(new(null, "New", null), "create", default);
         await client.SavePrincipalAsync(new(id, "Updated", null), "update", default);
         await client.RunLifecycleAsync(ProxyServerAction.Restart, "restart", default);
+        await client.DeleteCredentialAsync(id, new(true, new string('A', 64)), "reviewed", default);
         if (!handler.Requests.SequenceEqual(new[]
         {
             (HttpMethod.Post, ProxyServerRoutes.Principals, "create"),
             (HttpMethod.Put, ProxyServerRoutes.Principals + "/" + id.ToString("D"), "update"),
             (HttpMethod.Post, ProxyServerRoutes.RuntimeActions + "/restart", "restart"),
+            (HttpMethod.Delete, ProxyServerRoutes.Credentials + "/" + id.ToString("D"), "reviewed"),
         }))
             throw new InvalidOperationException("Typed Proxy Server operations must preserve verb, route, and idempotency keys.");
 
         await RejectAsync<ArgumentOutOfRangeException>(() => client.RunLifecycleAsync(ProxyServerAction.Install, "install", default));
         auth.Endpoint = "https://replacement.invalid/";
         await RejectAsync<InvalidOperationException>(() => client.DeletePrincipalAsync(id, "delete", default));
-        if (handler.Requests.Count != 3)
+        if (handler.Requests.Count != 4)
             throw new InvalidOperationException("An unsupported action or replaced endpoint reached the transport.");
         Console.WriteLine("Proxy Server typed routes, idempotency, and endpoint binding passed.");
 
@@ -143,7 +145,19 @@ internal static class ProxyServerTransportChecks
         model.Inbounds.Add(inbound);
         model.Inbounds.Add(inbound with { Id = Guid.NewGuid(), Protocol = ProxyServerProtocol.Trojan });
         var expires = new DateTimeOffset(2032, 1, 30, 18, 24, 51, 37, TimeSpan.Zero);
-        var original = new ProxyServerCredential(Guid.NewGuid(), principal.Id, "Device", [inbound.Id], true, expires, true);
+        var original = new ProxyServerCredential(Guid.NewGuid(), principal.Id, "Device", [inbound.Id], true, expires, true, new string('A', 64), 0);
+        model.SelectedCredential = original;
+        var prompted = false;
+        model.ConfirmAsync = (_, _) =>
+        {
+            prompted = true;
+            model.SelectedCredential = original with { Id = Guid.NewGuid() };
+            return Task.FromResult(true);
+        };
+        // The transport fixture rejects any deletion if the command crosses the confirmation boundary.
+        model.DeleteCredentialCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        if (!prompted || model.SelectedCredential == original)
+            throw new InvalidOperationException("Changing the selection must invalidate a credential confirmation.");
         model.SelectedCredential = original;
         if (model.SelectedPrincipal != other || model.CredentialOwner != principal || !model.CanSaveCredential ||
             model.CredentialExpiresAt != expires.ToString("O") || model.HasUnsavedChanges)
@@ -275,15 +289,19 @@ internal static class ProxyServerTransportChecks
     {
         public List<(HttpMethod Method, string Path, string Key)> Requests { get; } = [];
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (request.RequestUri?.Host != "fixture.invalid" || request.Headers.Authorization?.Parameter != "fixture-access")
                 throw new InvalidOperationException("Proxy Server must use the captured server and its authenticated token.");
+            if (request.Method == HttpMethod.Delete && (request.Content is null ||
+                await request.Content.ReadFromJsonAsync<DeleteProxyServerCredential>(RelaxKonOsJsonOptions.Default, cancellationToken)
+                    != new DeleteProxyServerCredential(true, new string('A', 64))))
+                throw new InvalidOperationException("Deletion must transmit the reviewed revision and confirmation.");
             Requests.Add((request.Method, request.RequestUri.AbsolutePath, request.Headers.GetValues("Idempotency-Key").Single()));
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Accepted)
+            return new HttpResponseMessage(HttpStatusCode.Accepted)
             {
                 Content = JsonContent.Create(new ProxyOperationAcceptedDto(Guid.NewGuid()), options: RelaxKonOsJsonOptions.Default),
-            });
+            };
         }
     }
 }

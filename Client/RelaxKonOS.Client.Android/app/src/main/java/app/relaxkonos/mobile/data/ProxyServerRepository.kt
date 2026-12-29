@@ -78,8 +78,8 @@ class ProxyServerRepository(private val gateway: RelaxKonGateway, private val se
     suspend fun rotateCredential(owner: SessionState.Active, id: String, request: RotateProxyServerCredential): ApiResult<ProxyOperation> =
         queued(owner, KIND_CREDENTIAL) { u, t, k -> gateway.proxyServerRotateCredential(u, t, id, request, k) }
 
-    suspend fun deleteCredential(owner: SessionState.Active, id: String): ApiResult<ProxyOperation> =
-        queued(owner, KIND_CREDENTIAL) { u, t, k -> gateway.proxyServerDeleteCredential(u, t, id, k) }
+    suspend fun deleteCredential(owner: SessionState.Active, id: String, request: DeleteProxyServerCredential): ApiResult<ProxyOperation> =
+        queued(owner, KIND_CREDENTIAL) { u, t, k -> gateway.proxyServerDeleteCredential(u, t, id, request, k) }
 
     /** The token is returned to the caller exactly once; nothing here stores or re-reads it. */
     suspend fun issueSubscription(owner: SessionState.Active, request: IssueProxyServerSubscription): ApiResult<ProxyServerSubscriptionIssued> =

@@ -122,7 +122,15 @@ public sealed record ProxyServerCredential(
     IReadOnlyList<Guid> InboundIds,
     bool Enabled,
     DateTimeOffset? ExpiresAt,
-    bool Applied);
+    bool Applied,
+    string RemovalRevision,
+    int SubscriptionsToRevoke);
+
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+public sealed record DeleteProxyServerCredential(bool Confirmed, string ExpectedRevision)
+{
+    public bool Valid() => Confirmed && ExpectedRevision is { Length: 64 } && ExpectedRevision.All(char.IsAsciiHexDigitUpper);
+}
 
 public sealed record ProxyServerCredentialRequest(
     Guid? Id,

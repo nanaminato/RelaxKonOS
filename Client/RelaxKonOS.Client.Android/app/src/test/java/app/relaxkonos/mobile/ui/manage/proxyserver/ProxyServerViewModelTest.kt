@@ -33,7 +33,7 @@ class ProxyServerViewModelTest {
     private val uri = listOf(ProxyServerExportOption("uri", true, null))
     private val json = listOf(ProxyServerExportOption("sing-box", true, null))
     private val snapshot = ProxyServerSnapshot(ProxyServerConfiguration(1, emptyList(), null), emptyList(),
-        listOf(a, b).map { ProxyServerCredential(it, "principal", it, emptyList(), true, null, true) }, emptyList(),
+        listOf(a, b).map { ProxyServerCredential(it, "principal", it, emptyList(), true, null, true, "A".repeat(64), 0) }, emptyList(),
         ProxyServerStatus(true, true, true, false, "1", null, true, "", false, null),
         ProxyServerCapabilities(true, "linux", "amd64", "1", emptyList(), false, false, true, true, true, true), 1, null)
     @Before fun setup() {
@@ -50,6 +50,24 @@ class ProxyServerViewModelTest {
         session.login(ServerConnectionIdentityRules.direct("https://proxy-server-review.invalid"), "review", "synthetic".toCharArray()) {}
         runCurrent(); model.refresh(); advanceUntilIdle()
     }
+    @Test fun staleCredentialConfirmationCannotDelete() = runTest {
+        start()
+        val owner = session.state.value as SessionState.Active
+        val credential = snapshot.credentials.first()
+        var calls = 0
+        gateway.onProxyServerDeleteCredential = { _, _, _ ->
+            calls++
+            ApiResult.Problem(409, "proxy_server.credential_changed", "trace")
+        }
+        model.deleteCredential(owner, credential.copy(removalRevision = "B".repeat(64)))
+        advanceUntilIdle()
+        assertEquals(0, calls)
+        assertEquals("proxy_server.credential_changed", model.state.problemCode)
+        model.deleteCredential(owner, credential)
+        advanceUntilIdle()
+        assertEquals(1, calls)
+    }
+
     private fun select(id: String) { model.selectCredential(id); model.loadExportFormats(id) }
 
     @Test fun `late format response cannot replace another credential options`() = runTest {

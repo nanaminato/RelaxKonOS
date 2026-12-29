@@ -122,6 +122,21 @@ internal static class QueueBoundaryChecks
             using var readReceipt = await readingReceipt;
             Require(readReceipt.IsSuccessStatusCode && state.Created == 1, "Reading the original operation does not start another executor.");
             while (coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.ProxyId)?.ActiveLeases != 0) await Task.Delay(20, budget.Token);
+            var removal = ProxyServerRoutes.Credentials + "/" + Guid.NewGuid();
+            using var missing = await client.DeleteAsync(removal, budget.Token);
+            Require(missing.StatusCode == HttpStatusCode.BadRequest, "A bare credential DELETE must be rejected before queueing.");
+            foreach (var payload in new object[]
+            {
+                new { }, new { confirmed = true, expectedRevision = "short" },
+                new { confirmed = false, expectedRevision = new string('B', 64) },
+                new { confirmed = true, expectedRevision = new string('A', 64), all = true }
+            })
+            {
+                using var invalid = new HttpRequestMessage(HttpMethod.Delete, removal) { Content = JsonContent.Create(payload) };
+                using var rejected = await client.SendAsync(invalid, budget.Token);
+                Require(rejected.StatusCode == HttpStatusCode.BadRequest && state.Created == 1,
+                    "Unconfirmed, malformed or extended credential reviews must not enqueue work.");
+            }
             var export = ProxyServerRoutes.Credentials + "/" + Guid.NewGuid() + "/export";
             using var invalidExport = await client.PostAsJsonAsync(export, new ProxyServerExportRequest(Guid.Empty, "sing-box"), budget.Token);
             using var invalidIssue = await client.PostAsJsonAsync<IssueProxyServerSubscription?>(ProxyServerRoutes.Subscriptions, null, budget.Token);

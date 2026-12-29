@@ -62,6 +62,26 @@ class ProxyServerRepositoryTest {
         assertEquals(OPERATION_ID, index.forOwner(owner).single { it.domain == OperationDomain.ProxyServer }.operationId)
     }
 
+    @Test fun reviewedCredentialRemoval() = runTest {
+        val owner = signIn()
+        val reviewed = ProxyServerWire.snapshot(SNAPSHOT_JSON).credentials.single()
+        assertEquals(0, reviewed.subscriptionsToRevoke)
+        assertEquals("A".repeat(64), reviewed.removalRevision)
+        for (invalid in listOf("removalRevision", "subscriptionsToRevoke", "A".repeat(64))) {
+            assertTrue(runCatching { ProxyServerWire.snapshot(SNAPSHOT_JSON.replace(invalid, "bad")) }.isFailure)
+        }
+        gateway.onProxyServerDeleteCredential = { id, request, key ->
+            assertEquals(CREDENTIAL_ID, id)
+            assertTrue(key.isNotBlank())
+            val body = org.json.JSONObject(request.body().toByteArray().decodeToString())
+            assertTrue(body.getBoolean("confirmed"))
+            assertEquals(reviewed.removalRevision, body.getString("expectedRevision"))
+            ApiResult.Problem(409, "proxy_server.credential_changed", "trace")
+        }
+        val result = repository.deleteCredential(owner, reviewed.id, DeleteProxyServerCredential(reviewed.removalRevision))
+        assertEquals("proxy_server.credential_changed", (result as ApiResult.Problem).code)
+    }
+
     @Test fun `a failed submission records nothing and reports the problem`() = runTest {
         val owner = signIn()
         gateway.onProxyServerApply = { ApiResult.Problem(409, ProxyServerProblemCodes.REVISION_CONFLICT, "trace") }
@@ -123,7 +143,8 @@ class ProxyServerRepositoryTest {
                 "handshakeHost":"www.example.com","handshakePort":443,"webSocketPath":"/proxy","enabled":true}]},
              "principals":[{"id":"$PRINCIPAL_ID","displayName":"Alice","relaxKonOSUserId":null,"credentialCount":1}],
              "credentials":[{"id":"$CREDENTIAL_ID","principalId":"$PRINCIPAL_ID","name":"phone","inboundIds":["$INBOUND_ID"],
-                "enabled":true,"expiresAt":"2027-01-15T00:00:00Z","applied":false}],
+                "enabled":true,"expiresAt":"2027-01-15T00:00:00Z","applied":false,
+                "removalRevision":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","subscriptionsToRevoke":0}],
              "subscriptions":[{"id":"3c4d5e6f-7a8b-4c9d-8e1f-3a4b5c6d7e8f","credentialId":"$CREDENTIAL_ID",
                 "formats":["uri"],"createdAt":"2026-10-01T10:00:00Z","expiresAt":null,"revoked":true}],
              "status":{"supported":true,"installed":true,"running":true,"recoveryRequired":false,"version":"1.14.3",

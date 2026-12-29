@@ -130,9 +130,17 @@ internal class ProxyServerViewModel(private val session: AuthSession, private va
             RotateProxyServerCredential(enabled, expiresAtMillis, clearExpiry = expiresAtMillis == null))
     }
 
-    fun deleteCredential(id: String) = operation { active ->
-        if (selectedCredentialId == id) selectCredential(null)
-        repository.deleteCredential(active, id)
+    fun deleteCredential(expected: SessionState.Active, reviewed: ProxyServerCredential) {
+        if (owner !== expected || activeSession !== expected || !state.ready) return
+        if (reviewed.removalRevision.isEmpty() ||
+            state.facts?.credentials?.singleOrNull { it.id == reviewed.id } != reviewed) {
+            state = state.copy(problemCode = "proxy_server.credential_changed")
+            return
+        }
+        operation {
+            if (selectedCredentialId == reviewed.id) selectCredential(null)
+            repository.deleteCredential(expected, reviewed.id, DeleteProxyServerCredential(reviewed.removalRevision))
+        }
     }
 
     fun loadExportFormats(credentialId: String) {

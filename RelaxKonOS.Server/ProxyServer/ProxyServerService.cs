@@ -49,11 +49,14 @@ public sealed class ProxyServerService(
             var hash = state.Published is null ? null : Hash(SingBoxConfiguration.Render(state.Published, false));
             var applied = state.Published != null && status.Applied && status.ConfigurationHash == hash;
             var now = _clock.GetUtcNow();
+            var subscriptionsByCredential = state.Subscriptions.ToLookup(s => s.CredentialId);
             var duplicateIds = state.Credentials.GroupBy(c => c.Id).Where(g => g.Skip(1).Any()).Select(g => g.Key).ToHashSet();
             var credentials = state.Credentials.Select(c => new ProxyServerCredential(c.Id, c.PrincipalId, c.Name,
                 c.InboundIds, c.Enabled, c.ExpiresAt, applied && !duplicateIds.Contains(c.Id) && c.IsActiveAt(now)
                     && state.Published!.Credentials.Any(p => p.Id == c.Id && p.Value == c.Value
-                        && p.InboundIds.Order().SequenceEqual(c.InboundIds.Order())))).ToArray();
+                        && p.InboundIds.Order().SequenceEqual(c.InboundIds.Order())),
+                duplicateIds.Contains(c.Id) ? "" : RemovalRevision(state, c, subscriptionsByCredential[c.Id]),
+                subscriptionsByCredential[c.Id].Count(s => !s.Revoked))).ToArray();
             var principals = state.Principals.Select(p => new ProxyServerPrincipal(p.Id, p.DisplayName, p.RelaxKonOSUserId,
                 credentials.Count(c => c.PrincipalId == p.Id))).ToArray();
             var subscriptions = state.Subscriptions.Select(s => new ProxyServerSubscription(s.Id, s.CredentialId,
@@ -189,13 +192,38 @@ public sealed class ProxyServerService(
         finally { store.Gate.Release(); }
     }
 
-    public async Task<string?> DeleteCredentialAsync(Guid id, CancellationToken ct)
+    // Scope the review to this host process. No secret or reusable secret digest leaves the service.
+    private static readonly byte[] RemovalKey = RandomNumberGenerator.GetBytes(32);
+
+    private static string RemovalRevision(ProxyServerState state, StoredCredential credential,
+        IEnumerable<StoredSubscription> subscriptions)
     {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            credential,
+            principal = state.Principals.Where(p => p.Id == credential.PrincipalId),
+            inbounds = state.Configuration.Inbounds.Where(i => credential.InboundIds.Contains(i.Id)),
+            subscriptions = subscriptions.OrderBy(s => s.Id),
+            published = state.Published?.Credentials.Where(c => c.Id == credential.Id),
+            rollback = state.PreviousPublished?.Credentials.Where(c => c.Id == credential.Id),
+            pending = state.PendingPublication?.Credentials.Where(c => c.Id == credential.Id)
+        });
+        try { return Convert.ToHexString(HMACSHA256.HashData(RemovalKey, bytes)); }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
+
+    public async Task<string?> DeleteCredentialAsync(Guid id, DeleteProxyServerCredential request, CancellationToken ct)
+    {
+        if (!request.Valid()) return "proxy_server.request_invalid";
         await store.Gate.WaitAsync(ct);
         try
         {
             var state = await _publication.ReadStateAsync(ct);
-            if (state.Credentials.All(c => c.Id != id)) return "proxy_server.credential_not_found";
+            var matches = state.Credentials.Where(c => c.Id == id).ToArray();
+            if (matches.Length == 0) return "proxy_server.credential_not_found";
+            if (matches.Length != 1 || id == Guid.Empty || request.ExpectedRevision !=
+                RemovalRevision(state, matches[0], state.Subscriptions.Where(s => s.CredentialId == id)))
+                return "proxy_server.credential_changed";
             await store.WriteAsync(state with
             {
                 Credentials = state.Credentials.Where(c => c.Id != id).ToArray(),

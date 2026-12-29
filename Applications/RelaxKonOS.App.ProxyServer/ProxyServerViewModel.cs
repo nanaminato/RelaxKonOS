@@ -412,9 +412,17 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
     [RelayCommand] private Task DeleteCredentialAsync() => RunAsync(async () =>
     {
         RequireManage();
-        if (SelectedCredential is null) return;
-        if (!await ConfirmDestructiveAsync("proxy_server.delete_credential", "proxy_server.delete_credential_warning")) return;
-        await SubmitAsync(key => client.DeleteCredentialAsync(SelectedCredential.Id, key, _lifetime.Token), "proxy_server.credential_saved");
+        if (SelectedCredential is not { } selected || ConfirmAsync is not { } confirm) return;
+        var request = new DeleteProxyServerCredential(true, selected.RemovalRevision);
+        if (!request.Valid() || selected.SubscriptionsToRevoke < 0)
+        {
+            OutcomeText = ProblemText("proxy_server.credential_changed");
+            return;
+        }
+        if (!await confirm(Key("proxy_server.delete_credential"), Format("proxy_server.delete_credential_warning",
+                selected.Name, selected.Id, selected.SubscriptionsToRevoke)) || !ReferenceEquals(selected, SelectedCredential)) return;
+        RequireManage();
+        await SubmitAsync(key => client.DeleteCredentialAsync(selected.Id, request, key, _lifetime.Token), "proxy_server.credential_saved");
         AcceptEditorChanges();
     });
 

@@ -32,7 +32,7 @@ class ProxyServerDisclosureFlowTest {
     private fun start() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
         val snapshot = ProxyServerSnapshot(ProxyServerConfiguration(1, emptyList(), null), emptyList(),
-            listOf(ProxyServerCredential(id, "principal", "Review Alpha", emptyList(), true, null, true)), emptyList(),
+            listOf(ProxyServerCredential(id, "principal", "Review Alpha", emptyList(), true, null, true, "A".repeat(64), 0)), emptyList(),
             ProxyServerStatus(true, true, true, false, "1", null, true, "", false, null),
             ProxyServerCapabilities(true, "linux", "amd64", "1", emptyList(), false, false, true, true, true, true), 1, null)
         val gateway = object : RelaxKonGateway by app.container.gateway {

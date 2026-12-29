@@ -89,7 +89,16 @@ try
     Check(tablet.InboundIds.Count == 2, "Shareable credential keeps both inbounds");
     Check(await service.SaveAsync(new(3, [reality]), default) == "proxy_server.inbound_has_credentials",
         "An inbound still named by a credential cannot be dropped");
-    Check(await service.DeleteCredentialAsync(tablet.Id, default) is null, "Delete the second credential");
+    var tabletRemoval = new DeleteProxyServerCredential(true, tablet.RemovalRevision);
+    Check(tabletRemoval.Valid() && tablet.SubscriptionsToRevoke == 0 &&
+        await service.DeleteCredentialAsync(tablet.Id, tabletRemoval with { Confirmed = false }, default) == "proxy_server.request_invalid",
+        "An unconfirmed removal must not touch a credential");
+    Check(await service.RotateCredentialAsync(tablet.Id, null, default) is null &&
+        await service.DeleteCredentialAsync(tablet.Id, tabletRemoval, default) == "proxy_server.credential_changed",
+        "Rotation without a visible metadata change invalidates a credential review");
+    var reviewedTablet = (await service.ReadAsync(default)).Credentials.Single(c => c.Id == tablet.Id);
+    Check(await service.DeleteCredentialAsync(tablet.Id, new(true, reviewedTablet.RemovalRevision), default) is null,
+        "Delete only the reviewed second credential");
     Check(await service.SaveAsync(new(3, [trojan with { Id = realityId }, reality2]), default) == "proxy_server.inbound_has_credentials",
         "Changing an inbound authentication type cannot retain incompatible credentials");
     Check(await service.DeletePrincipalAsync(alice, default) == "proxy_server.principal_has_credentials",
@@ -326,7 +335,13 @@ try
     var laptop = (await service.ReadAsync(default)).Credentials.Single(c => c.Name == "Laptop");
     var laptopSubscription = await service.IssueSubscriptionAsync(new(laptop.Id, ["uri", "sing-box"]), "actor", Guid.NewGuid().ToString("N"), default);
     Check(laptopSubscription.Urls.Count == 2, "Every requested format gets a url");
-    Check(await service.DeleteCredentialAsync(laptop.Id, default) is null, "Delete the second credential");
+    Check(await service.DeleteCredentialAsync(laptop.Id, new(true, laptop.RemovalRevision), default) == "proxy_server.credential_changed" &&
+        !(await service.SubscriptionsAsync(default)).Single(s => s.Id == laptopSubscription.Subscription.Id).Revoked,
+        "A subscription issued since confirmation cannot be implicitly revoked");
+    var reviewedLaptop = (await service.ReadAsync(default)).Credentials.Single(c => c.Id == laptop.Id);
+    Check(reviewedLaptop.SubscriptionsToRevoke == 1 &&
+        await service.DeleteCredentialAsync(laptop.Id, new(true, reviewedLaptop.RemovalRevision), default) is null,
+        "Confirm deletion including exactly one subscription");
     Check((await service.SubscriptionsAsync(default)).Single(s => s.Id == laptopSubscription.Subscription.Id).Revoked,
         "Deleting a credential revokes the subscriptions it handed out");
     await ThrowsAsync(() => service.SubscriptionContentAsync(laptopSubscription.Token, "uri", default), "proxy_server.subscription_invalid");

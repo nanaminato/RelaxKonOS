@@ -402,8 +402,8 @@ class FakeGateway : RelaxKonGateway {
     override suspend fun proxyServerSaveCredential(serverUrl: String, accessToken: String, id: String?, request: SaveProxyServerCredential, idempotencyKey: String): ApiResult<String> = onProxyServerSaveCredential(id, request, idempotencyKey)
     var onProxyServerRotateCredential: suspend (String, RotateProxyServerCredential, String) -> ApiResult<String> = { _, _, _ -> error("Unexpected Proxy Server call") }
     override suspend fun proxyServerRotateCredential(serverUrl: String, accessToken: String, id: String, request: RotateProxyServerCredential, idempotencyKey: String): ApiResult<String> = onProxyServerRotateCredential(id, request, idempotencyKey)
-    var onProxyServerDeleteCredential: suspend (String, String) -> ApiResult<String> = { _, _ -> error("Unexpected Proxy Server call") }
-    override suspend fun proxyServerDeleteCredential(serverUrl: String, accessToken: String, id: String, idempotencyKey: String): ApiResult<String> = onProxyServerDeleteCredential(id, idempotencyKey)
+    var onProxyServerDeleteCredential: suspend (String, DeleteProxyServerCredential, String) -> ApiResult<String> = { _, _, _ -> error("Unexpected Proxy Server call") }
+    override suspend fun proxyServerDeleteCredential(serverUrl: String, accessToken: String, id: String, request: DeleteProxyServerCredential, idempotencyKey: String): ApiResult<String> = onProxyServerDeleteCredential(id, request, idempotencyKey)
     var onProxyServerExportFormats: suspend (String) -> ApiResult<List<ProxyServerExportOption>> = { error("Unexpected Proxy Server call") }
     override suspend fun proxyServerExportFormats(serverUrl: String, accessToken: String, credentialId: String): ApiResult<List<ProxyServerExportOption>> = onProxyServerExportFormats(credentialId)
     var onProxyServerExport: suspend (String, ProxyServerExportRequest) -> ApiResult<ProxyServerExport> = { _, _ -> error("Unexpected Proxy Server call") }
