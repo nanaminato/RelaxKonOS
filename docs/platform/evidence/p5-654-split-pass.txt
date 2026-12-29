@@ -1,0 +1,10 @@
+PASS Windows 654 fresh VM, verified Server, deployment inputs and script
+PASS WindowsSystem loaded synthetic retained deployment with read-only CLI and pipe fixtures
+PASS WindowsSystem separate secret file replacement with identical ciphertext refused before stop
+PASS WindowsSystem deployment review, immediate-proof isolation, revoke, purge, resume and changed daemon refused before shutdown
+PASS WindowsSystem stage six retired one deployment with its revision and secret, preserved sibling ciphertext and operations
+PASS WindowsSystem restored both registered roots and the original scoped removal receipt
+PASS WindowsSystem registered custom deployment root and recovered scoped receipt outside the default location
+PASS WindowsSystem same identity, recovered deployment receipt, refused replay and protected remaining data
+PASS WindowsSystem detached sibling retained through final test purge
+PASS removed temporary Windows account and profile
