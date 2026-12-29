@@ -24,7 +24,7 @@
 ### 1.2 明确不在本阶段
 
 - Git / 源码构建、多阶段编译模板。
-- 多服务拓扑、服务间依赖、自动切流、自动触发部署。
+- 自定义多服务拓扑、自动切流、自动触发部署。受管预览仅接受[目录声明的多服务拓扑及依赖](#受管-compose-预览的激活与中断核对)。
 - 远程 Docker Engine、Windows 容器、集群。
 - 任意 Dockerfile 上传。
 - 任意宿主目录挂载（只支持受管命名卷）。
@@ -112,7 +112,7 @@ Docker 本地卷没有不可变 ID，也不支持按身份摘要原子删除。�
 
 桌面端在保留实例的更多操作中选择“授权系统版卸载时销毁…”。核对名称、实例 ID、修订数、秘密版本数和保留卷数后确认。授权窗口默认隐藏授权码，勾选后才能查看。用服务器本机卸载脚本接收该码，保持窗口打开直到卸载完成。关闭窗口会尝试撤销，若服务已停止，桌面端无法确认撤销结果，应核对本机卸载回执。授权响应丢失时不自动重新签发。
 
-LinuxSystem 和 WindowsSystem 支持向整机卸载器交接一份已保留的单服务模板实例。LinuxSystem 也已接入受管多服务模板的实例交接。授权和停服时要核对原激活记录与完整卷集合。离线检查只从已封存快照中的目录读取卷身份，在实际提交前重新检查同一引擎、项目资源及挂载，保留全部命名卷及其独立处置记录。新安装目录模板要求 Linux x64 Server 和 linux/amd64 引擎。WindowsSystem 仅覆盖已有保留记录的交接，在线评审仍要求可核对的本机 Linux 容器引擎。仅支持系统数据目录下的默认部署目录，定义、操作与秘密台账必须在同一目录。外置秘密、自定义目录和个人版可在卸载前使用在线销毁。默认保留业务数据，销毁 Docker 卷需要另行评审。
+LinuxSystem 和 WindowsSystem 支持向整机卸载器交接一份已保留的单服务模板实例。LinuxSystem 也已接入受管多服务模板的实例交接。[桌面授权与重装后单卷处置](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#deployment-managed-desktop-547)验证了关闭预览并撤下模板后仍能核验原实例。授权和停服时要核对原激活记录与完整卷集合。离线检查只从已封存快照中的目录读取卷身份，在实际提交前重新检查同一引擎、项目资源及挂载，保留全部命名卷及其独立处置记录。新安装目录模板要求 Linux x64 Server 和 linux/amd64 引擎。WindowsSystem 仅覆盖已有保留记录的交接，在线评审仍要求可核对的本机 Linux 容器引擎。仅支持系统数据目录下的默认部署目录，定义、操作与秘密台账必须在同一目录。外置秘密、自定义目录和个人版可在卸载前使用在线销毁。默认保留业务数据，销毁 Docker 卷需要另行评审。
 
 1. 在 `/api/v1.0/application-deployments` 下向 `/applications/{applicationId}/catalog-removal/uninstall/review` 发起 POST，再将完整的评审、确认名称和确认实例 ID 以 `CatalogRemovalRequest` 提交到同级的 `authorize`。在线销毁证明与交接证明不可互用。授权的有效期取评审、会话和控制权剩余时间中的最短值。
 2. 交接成功后将授权标识交给 Linux `--deployment-authorization` 或 Windows `-DeploymentAuthorization`。不得写入日志或审计正文。只能选一个实例，排在 Compose 源文件后、证书前。不得与清空平台数据或恢复旧计划组合。停服前可将 `CatalogUninstallRevoke` 提交到 `/catalog-removal/uninstall/revoke` 撤销。重新签发会取代同一实例的旧授权。

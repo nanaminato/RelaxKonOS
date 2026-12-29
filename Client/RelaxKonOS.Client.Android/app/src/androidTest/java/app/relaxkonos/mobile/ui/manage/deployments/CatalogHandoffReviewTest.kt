@@ -79,6 +79,11 @@ class CatalogHandoffReviewTest {
                     rule.onAllNodesWithText(rule.activity.getString(id)).fetchSemanticsNodes().isNotEmpty()
                 }
             }
+            val original = (runBlocking { browser.retainedVolumes(owner) } as ApiResult.Success).value.single()
+            val compact = applicationId.replace("-", "")
+            check(original.applicationId == applicationId && original.key == "content" && original.lastAttempt == null)
+            check(original.name == "relaxkonos-ad-" + compact.take(12) + "-content" ||
+                original.name == "relaxkonos-ca-${compact}_content")
             fun preview() {
                 action(R.string.volume_title).performClick()
                 waitFor(R.string.volume_review)
@@ -86,7 +91,7 @@ class CatalogHandoffReviewTest {
                 action(R.string.volume_review).performScrollTo().performClick()
                 waitFor(R.string.volume_delete)
                 rule.onNodeWithText(applicationId, substring = true).assertExists()
-                rule.onNodeWithText("relaxkonos-ad-" + applicationId.replace("-", "").take(12) + "-content", substring = true).assertExists()
+                rule.onNodeWithText(original.name, substring = true).assertExists()
             }
             preview()
             send("INVENTORY")

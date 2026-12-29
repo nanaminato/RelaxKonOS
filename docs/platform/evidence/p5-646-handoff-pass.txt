@@ -1,0 +1,14 @@
+PASS android LinuxSystem volume LOGIN
+PASS android LinuxSystem volume INVENTORY
+PASS android LinuxSystem volume CANCELLED
+PASS android confirmed retained volume removal from the production workspace
+PASS installed managed services retained the unpublished database and HTTP marker after the preview was disabled
+PASS production bootstrap rejected purge and duplicate deployment approvals before stop
+PASS system uninstall uplan[id] steps 6 keep False purge False
+PASS managed database marker survived full LinuxSystem removal and original identity reinstall
+PASS restored original installation identity, scoped removal receipt, retained volume and refused replay
+PASS LinuxSystem retained volume deleted independently after reinstall and matched scoped receipt after restart
+PASS LinuxSystem retained deployment uninstall and reinstall
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+PASS verified upload files and temporary directories removed
+PASS private handoff directory removed
