@@ -102,6 +102,14 @@ cat -- "$account_recovery_key" "$new_account_bundle" | ./RelaxKonOS.Server acme-
 
 命令仅处理本安装中具有匹配数据库记录的 ECDSA P-256 账户。加密包绑定主机、CA 目录、账户地址、联系人、公钥和修订号。要求原账户目录存在，导出时文件权限为 0600 且仅有一个硬链接。恢复时必须缺少目标文件，禁止覆盖文件或符号链接。命令不联系 CA，不新注册账户，也不能还原整套已丢失的数据库或检测整机回滚。恢复后应核对下一次续期记录。叶证书备份和账户备份不可互换。
 
+### 在线删除单张证书
+
+[删除实现](../../RelaxKonOS.Server/Certificate/CertificateMaterialRemoval.cs)在证书存储锁内检查请求进入队列时读取的那张证书。检查范围包括当前索引、Nginx 稳定路径和该证书目录内的全部普通版本。每个普通版本须有规范版本号、相同的两份证书链及可配对的私钥。当前版本与 Nginx 稳定路径还须匹配记录的叶证书指纹、有效期和同一份链。目录中有未知文件、链接、缺失文件、未完成的发布、仅有链和私钥的 Kestrel 恢复版本或超过 128 个版本时，拒绝整张删除。自动清理旧版本也逐个检查，未识别的目录原样保留，不占普通版本回滚名额。
+
+启用 SQLite 时，写事务内另行比对元数据并检查 `nginx_certificate_bindings`。有登记站点时先解除引用。材料或引用检查失败返回 `certificate.material_unavailable`，保留 Kestrel 选择器和部署记录。核对通过后只逐项移除身份和摘要匹配的文件及已经为空的目录，提交证书记录和 Kestrel 部署记录的删除，再解除运行时绑定。不会删除 ACME 账户、转交回执、操作记录或其他证书。
+
+此检查依赖专用目录的写权限和平台内写入者互斥。它无法识别手工配置中的外部引用，也无法证明普通历史版本的来源。文件与 SQLite 不能跨介质原子提交，开始移除后遇到断电或 I/O 错误可能遗留不完整材料，需要检查和恢复。当前确认尚未绑定用户浏览时的版本，也未接入卸载第 6 阶段。可用 `--certificate-binding-only` 运行[专项测试](../../Tests/Server/RelaxKonOS.Server.Tests/CertificateRemovalChecks.cs)。
+
 ### 卸载时保留证书
 
 Core 在 SQLite 宿主迁移 42 中登记平台数据树内自定义的 `Certificate:StorageRoot`。登记使用证书存储实际解析的目录，表 `certificate_material_roots` 只保存相对路径，最多 128 项。停用模块或者修改配置不会删除原登记。默认的 `server/managed-certificates` 始终检查。升级前已停用且从未登记的自定义目录，或丢失宿主数据库后没有重新配置的旧目录，仍须在清空前人工核对。

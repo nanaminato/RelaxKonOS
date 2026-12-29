@@ -226,13 +226,13 @@ internal sealed class CertificateManager(ICertificateStore certificates, IAcmeSe
     {
         if (await operations.FindRequestAsync(idempotencyKey, certificateId, "delete", actor, cancellationToken) is { } replay) return replay;
         if (!request.Confirmed) return Failure("delete", "certificate.confirmation_required");
-        if (await certificates.GetAsync(certificateId, cancellationToken) is null) return Failure("delete", "certificate.not_found");
+        var expected = await certificates.GetAsync(certificateId, cancellationToken);
+        if (expected == null || expected.Id != certificateId) return Failure("delete", "certificate.not_found");
         return await operations.StartAsync(idempotencyKey, certificateId, "delete", actor, async ct =>
         {
-            // A deleted certificate can never remain selected for new Kestrel connections.
+            // Rejected or stale removal must not detach a working HTTPS binding.
+            await certificates.DeleteAsync(expected, ct);
             kestrel.Deactivate(certificateId);
-            await deployments.RemoveKestrelAsync(certificateId, ct);
-            await certificates.DeleteAsync(certificateId, ct);
             return "";
         }, lifetime.ApplicationStopping, cancellationToken);
     }

@@ -121,15 +121,38 @@ internal sealed class CertificateMetadataRepository
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    public async Task DeleteAsync(Guid certificateId, CancellationToken cancellationToken)
+    public async Task DeleteAsync(StoredCertificate expected, Action removeMaterial, CancellationToken cancellationToken)
     {
-        if (!_enabled) return;
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!_enabled)
+        {
+            removeMaterial();
+            return;
+        }
+
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
-        await using var command = connection.CreateCommand();
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"""
+            SELECT {Columns} FROM certificate_records WHERE certificate_id=$id AND revision>0
+              AND NOT EXISTS (SELECT 1 FROM nginx_certificate_bindings WHERE certificate_id=$id);
+            """;
+        command.Parameters.AddWithValue("$id", expected.Id.ToString("D"));
+        using (var reader = command.ExecuteReader())
+        {
+            if (!reader.Read() || System.Text.Json.JsonSerializer.Serialize(Read(reader)) !=
+                System.Text.Json.JsonSerializer.Serialize(expected)) throw new InvalidDataException();
+        }
+
         command.CommandText = "DELETE FROM certificate_records WHERE certificate_id=$id;";
-        command.Parameters.AddWithValue("$id", certificateId.ToString("D"));
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        if (command.ExecuteNonQuery() != 1) throw new InvalidDataException();
+        CertificateDeploymentRepository.PrepareKestrelRemoval(command, expected.Id);
+        command.ExecuteNonQuery();
+        cancellationToken.ThrowIfCancellationRequested();
+        removeMaterial();
+        transaction.Commit();
     }
 
     internal static StoredCertificate Read(SqliteDataReader reader)

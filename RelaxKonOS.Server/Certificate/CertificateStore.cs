@@ -28,7 +28,7 @@ internal interface ICertificateStore
         string? expectedChainSha256 = null);
     /// <summary>Returns stable local paths only after checking the current index, chain and matching private key.</summary>
     Task<(string FullChainPath, string PrivateKeyPath)?> GetNginxPathsAsync(Guid certificateId, CancellationToken cancellationToken);
-    Task DeleteAsync(Guid certificateId, CancellationToken cancellationToken);
+    Task DeleteAsync(StoredCertificate expected, CancellationToken cancellationToken);
 }
 
 /// <summary>Canonical PEM store. Metadata is separate from private material and the HTTP API only sees DTO projections.</summary>
@@ -364,22 +364,6 @@ internal sealed partial class FileCertificateStore : ICertificateStore
         finally { _gate.Release(); }
     }
 
-    public async Task DeleteAsync(Guid certificateId, CancellationToken cancellationToken)
-    {
-        await _gate.WaitAsync(cancellationToken);
-        try
-        {
-            var root = CertificateRoot(certificateId);
-            if (Directory.Exists(root))
-            {
-                EnsureSafeCertificateRoot(certificateId);
-                Directory.Delete(root, recursive: true);
-            }
-            await _metadata.DeleteAsync(certificateId, cancellationToken);
-        }
-        finally { _gate.Release(); }
-    }
-
     private string CertificateRoot(Guid id) => Path.Combine(_root, id.ToString("D"));
 
     private static string FormatSha256Fingerprint(byte[] rawCertificate)
@@ -410,19 +394,28 @@ internal sealed partial class FileCertificateStore : ICertificateStore
         try
         {
             var versionsRoot = Path.Combine(certificateRoot, "versions");
-            var stale = Directory.EnumerateDirectories(versionsRoot)
+            var history = Directory.EnumerateDirectories(versionsRoot)
                 .Where(path => !Path.GetFileName(path).Equals(currentVersion, StringComparison.Ordinal))
-                .OrderByDescending(Directory.GetCreationTimeUtc)
-                .Skip(_versionRetention - 1)
-                .ToArray();
-            foreach (var path in stale)
+                .Take(129).ToArray();
+            if (history.Length < _versionRetention || history.Length > 128) return;
+            var keep = _versionRetention - 1;
+            foreach (var path in history.OrderByDescending(Directory.GetCreationTimeUtc))
             {
-                if (File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint)) continue;
-                Directory.Delete(path, recursive: true);
+                var plan = new MaterialRemoval(_root);
+                try { plan.AddVersion(path); }
+                catch (Exception ex) when (UnverifiedMaterial(ex))
+                {
+                    // Foreign directories and incomplete versions never consume a rollback slot.
+                    continue;
+                }
+                if (keep > 0) keep--;
+                else plan.Remove();
             }
         }
-        catch (IOException) { /* Retention cleanup must not invalidate the newly atomically selected version. */ }
-        catch (UnauthorizedAccessException) { }
+        catch (Exception ex) when (UnverifiedMaterial(ex))
+        {
+            // Leave uncertain versions in place without invalidating the newly selected version.
+        }
     }
 
     internal static string ResolveRoot(string? configured) =>

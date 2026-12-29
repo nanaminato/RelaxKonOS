@@ -104,19 +104,20 @@ internal sealed partial class FileCertificateStore
         return File.ReadAllBytes(path);
     }
 
-    private static void VerifyPair(StoredCertificate record, byte[] chain, byte[] pem)
+    private static void VerifyPair(StoredCertificate? record, ReadOnlySpan<byte> chain, ReadOnlySpan<byte> pem)
     {
         if (pem.Length is 0 or > 16384) throw new InvalidDataException();
-        var chars = Encoding.UTF8.GetChars(pem);
+        var chars = new char[Encoding.UTF8.GetCharCount(pem)];
+        Encoding.UTF8.GetChars(pem, chars);
         try
         {
             var text = chars.AsSpan().Trim();
             var fields = PemEncoding.Find(text);
             if (fields.Location.GetOffsetAndLength(text.Length) != (0, text.Length)) throw new InvalidDataException();
             using var leaf = X509Certificate2.CreateFromPem(Encoding.UTF8.GetString(chain), text);
-            if (!leaf.HasPrivateKey || FormatSha256Fingerprint(leaf.RawData) != record.FingerprintSha256 ||
+            if (!leaf.HasPrivateKey || record != null && (FormatSha256Fingerprint(leaf.RawData) != record.FingerprintSha256 ||
                 leaf.NotBefore.ToUniversalTime() != record.NotBefore.UtcDateTime ||
-                leaf.NotAfter.ToUniversalTime() != record.NotAfter.UtcDateTime) throw new InvalidDataException();
+                leaf.NotAfter.ToUniversalTime() != record.NotAfter.UtcDateTime)) throw new InvalidDataException();
         }
         finally { CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(chars.AsSpan())); }
     }
