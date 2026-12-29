@@ -47,7 +47,7 @@
 
 ### 系统版卸载时移除一份定义备份
 
-只有系统版可评审、签发和撤销卸载授权。Windows 个人版的独立在线删除不受该限制。可在保留平台数据卸载时选择默认目录或 Server 数据树内已登记自定义目录的已校验备份。授权只记录目录路径摘要，卸载器在核对授权的同一 SQLite 事务内读取本机登记表，仅打开摘要命中的位置，并复核清单文件身份、对象身份和密文摘要。登记缺失、目录被替换或重定向时停止执行。重装后须配置同一备份目录才能查询其中的回执。沿用上述备份路径前缀，改用 `POST /uninstall/review` 和 `POST /uninstall/authorize`。请求结构与单份删除相同，凭据分用途，不能互换。返回 `planId`、`backupId`、`authorizationId` 和 `expiresAt`。停服前可由原会话调用 `DELETE /api/v1.0/backup-recovery/uninstall/authorizations/{authorizationId}` 撤销。授权摘要绑定安装主库、账号、设备、控制租约、计划和具体清单修订。正常停服重新核对后才能交接。
+只有系统版可评审、签发和撤销卸载授权。Windows 个人版的独立在线删除不受该限制。可在保留平台数据卸载时选择默认目录或 Server 数据树内已登记自定义目录的已校验备份。授权只记录目录路径摘要，卸载器在核对授权的同一 SQLite 事务内读取本机登记表，仅打开摘要命中的位置，并复核清单文件身份、对象身份和密文摘要。登记缺失、目录被替换或重定向时停止执行。重装后须配置同一备份目录才能查询其中的回执。沿用上述备份路径前缀，改用 `POST /uninstall/review` 和 `POST /uninstall/authorize`。请求结构与单份删除相同，凭据分用途，不能互换。返回 `planId`、`backupId`、`authorizationId` 和 `expiresAt`。停服前可由原会话调用 `DELETE /api/v1.0/backup-recovery/uninstall/authorizations/{authorizationId}` 撤销。授权摘要绑定安装主库、账号、设备、控制租约、计划和具体清单修订。正常停服重新核对后才能交接。评审、签发与撤销成功响应均带有 `Cache-Control: no-store` 和 `Referrer-Policy: no-referrer`。客户端不得记录含授权码的撤销路径。
 
 桌面端在“应用部署 → 定义备份”选择“系统版卸载时删除”，按 ID、校验时间和字节数单独确认。授权窗口默认隐藏一次性授权码，显示后可交给本机卸载脚本。连接、权限或选择变化会关闭显示，关闭窗口会尝试撤销。签发响应丢失或撤销结果未知时，请先等授权过期并核对本机回执，客户端不会自动重试签发。
 

@@ -83,6 +83,7 @@ public static class BackupRecoveryEndpoints
             BackupRecoveryManifestStore manifests, BackupRecoveryObjectStore objects) => HandleAsync(async () =>
             {
                 http.Response.Headers.CacheControl = "no-store";
+                http.Response.Headers["Referrer-Policy"] = "no-referrer";
                 if (http.RequestServices.GetService<IServerModeResolver>()?.Mode != RelaxKonOS.Protocol.Common.ServerMode.System ||
                     BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
                 if (http.RequestServices.GetService<BusinessUninstall>() == null) return Results.Conflict();
@@ -95,6 +96,7 @@ public static class BackupRecoveryEndpoints
             HandleAsync(async () =>
             {
                 http.Response.Headers.CacheControl = "no-store";
+                http.Response.Headers["Referrer-Policy"] = "no-referrer";
                 if (http.RequestServices.GetService<IServerModeResolver>()?.Mode != RelaxKonOS.Protocol.Common.ServerMode.System ||
                     BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
                 var selected = manifests.UninstallSelection(backupId, scope, request, objects);
@@ -107,6 +109,7 @@ public static class BackupRecoveryEndpoints
         group.MapDelete(BackupRecoveryApiRoutes.UninstallRevokePattern, (string authorizationId, HttpContext http) =>
             {
                 http.Response.Headers.CacheControl = "no-store";
+                http.Response.Headers["Referrer-Policy"] = "no-referrer";
                 if (http.RequestServices.GetService<IServerModeResolver>()?.Mode != RelaxKonOS.Protocol.Common.ServerMode.System ||
                     BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
                 return BusinessUninstall.BackupId(authorizationId) &&

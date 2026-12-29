@@ -51,6 +51,9 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
                        json.dumps(payload) if payload else None, headers)
         resp = client.getresponse()
         raw = resp.read(8388608)
+        if route.startswith("backup-recovery/") and "/uninstall/" in route and 200 <= resp.status < 300:
+            assert "no-store" in resp.getheader("Cache-Control", "").lower().split(",")
+            assert resp.getheader("Referrer-Policy", "").lower() == "no-referrer"
         if (route in ("tailscale/status", "tailscale/control", "tunnels/profiles", "tunnels/frps") or route.startswith(("docker/image-imports/", "webservers/native", "docker/compose/projects/", "docker/container-changes/", "docker/network-removals/", "docker/network-creations/", "docker/volume-changes/", "docker/image-removals/", "docker/image-pulls/", "docker/container-creations/"))) and resp.status == 200:
             assert "no-store" in resp.getheader("Cache-Control", "").lower()
         if resp.status not in (expected if isinstance(expected, tuple) else (expected,)):
@@ -228,6 +231,7 @@ if sys.argv[3:] == ["--backup-removal"]:
     revoked = approve()["authorizationId"]
     api("backup-recovery/uninstall/authorizations/" + revoked, method="DELETE", expected=204)
     grant = approve()
+    print("PASS backup uninstall review, authorize and revoke replies disallow storage and referrer disclosure")
     assert path(offline).exists()
     control.write_text(json.dumps(dict(lookup=lookup, receipt=receipt, application=app_id,
         offlineId=offline, offlineLookup=base + "/removal/receipts/" + grant["planId"], offlinePlan=grant["planId"],
