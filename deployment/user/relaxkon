@@ -190,16 +190,67 @@ load_listen_host() {
   case "$listen_host" in 127.0.0.1|0.0.0.0) ;; *) fail "listen-host must be 127.0.0.1 or 0.0.0.0";; esac
 }
 
+# A partly purged installation can have a record but no database and only
+# some identity files. Never fill in the missing keys under its original ID.
+user_identity() {
+  python3 -I - "$1" "$config_root/secrets" "$state_root" <<'PY'
+import hashlib, json, os, re, stat, sys
+action, directory, state = sys.argv[1:]
+names = ("jwt.secret", "observability.instance-id", "observability-audit-hmac.key")
+record = state + "/install-state.json"
+manifest = state + "/install-manifest.json"
+
+def read(path):
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1 or info.st_size > 65536:
+            raise ValueError()
+        return stream.read()
+
+try:
+    if action == "reinstall" and not os.path.lexists(record):
+        if os.path.lexists(manifest) or any(os.path.lexists(directory + "/" + name) for name in names):
+            raise ValueError()
+        sys.exit(0)
+    folder = os.lstat(directory)
+    if not stat.S_ISDIR(folder.st_mode) or folder.st_uid != os.getuid() or folder.st_mode & 0o077:
+        raise ValueError()
+    result = hashlib.sha256()
+    for name in names:
+        value = read(directory + "/" + name)
+        if not value:
+            raise ValueError()
+        result.update(hashlib.sha256(value).digest())
+    if action == "capture":
+        print(result.hexdigest())
+    else:
+        saved = json.loads(read(record))
+        recorded = json.loads(read(manifest))
+        if (saved["mode"] != "user" or recorded["mode"] != "user" or
+                not re.fullmatch("rki-[0-9a-f]{32}", saved["installationId"]) or
+                saved["installationId"] != recorded["installationId"] or
+                type(saved["installed"]) is not bool or
+                (not saved["installed"] and saved["retainedIdentitySha256"] != result.hexdigest())):
+            raise ValueError()
+except (OSError, ValueError, TypeError, KeyError, RecursionError):
+    sys.exit(65)
+PY
+}
+
 write_install_state() {
   load_listen_host
   load_guardian_choice
-  local version=$1 previous_version=$2 installed=$3 id temporary
+  local version=$1 previous_version=$2 installed=$3 id temporary binding= digest
+  if [[ $installed == false ]]; then
+    digest=$(user_identity capture) || return 1
+    printf -v binding ',"retainedIdentitySha256":"%s"' "$digest"
+  fi
   id=$(installation_id)
   ensure_private_dir "$state_root"
   temporary="$state_root/install-state.json.new"
   umask 077
-  printf '{"schemaVersion":1,"installed":%s,"mode":"user","installationId":"%s","version":"%s","previousVersion":%s,"installRoot":"%s","dataRoot":"%s","configRoot":"%s","stateRoot":"%s","cacheRoot":"%s","listenUrl":"http://%s:%s","installedAtUtc":"%s","guardianEnabled":%s}\n' \
-    "$installed" "$id" "$version" "$(json_string_or_null "$previous_version")" "$data_root" "$data_root" "$config_root" "$state_root" "$cache_root" "$listen_host" "$port" "$(date -u +%FT%TZ)" "$guardian_enabled" > "$temporary"
+  printf '{"schemaVersion":1,"installed":%s,"mode":"user","installationId":"%s","version":"%s","previousVersion":%s,"installRoot":"%s","dataRoot":"%s","configRoot":"%s","stateRoot":"%s","cacheRoot":"%s","listenUrl":"http://%s:%s","installedAtUtc":"%s","guardianEnabled":%s%s}\n' \
+    "$installed" "$id" "$version" "$(json_string_or_null "$previous_version")" "$data_root" "$data_root" "$config_root" "$state_root" "$cache_root" "$listen_host" "$port" "$(date -u +%FT%TZ)" "$guardian_enabled" "$binding" > "$temporary"
   chmod 600 "$temporary"; mv -f -- "$temporary" "$state_root/install-state.json"
 }
 # The install manifest is the only authority for what an uninstall may remove. The engine
@@ -622,6 +673,7 @@ install_or_upgrade() {
   [[ ! -e $state_root/guardian && ! -L $state_root/guardian ]] || fail "hand off dependent Guardian state before installation"
   if [[ $mode == install ]]; then
     [[ $already_installed == false ]] || fail "use upgrade for an installed Server"
+    user_identity reinstall || fail "missing or changed retained installation identity"
     if guardian_pid_if_live >/dev/null; then
       load_guardian_choice
       [[ $guardian_enabled == true ]] || fail "a retained Guardian is still active"
@@ -841,9 +893,11 @@ PY
 # Keep the installation identity, secrets and launcher lock through removal
 # of the platform stores, including a cache that may be out of space.
 remove_user_data() {
-  python3 -I - "$state_root" "$config_root" "$cache_root" "$data_root" "$choice" <<'PY'
+  local digest
+  digest=$(user_identity capture) || return 1
+  python3 -I - "$state_root" "$config_root" "$cache_root" "$data_root" "$choice" "$digest" <<'PY'
 import json, os, shutil, stat, sys, tempfile
-state, config, cache, data, guardian = sys.argv[1:]
+state, config, cache, data, guardian, digest = sys.argv[1:]
 
 def remove(path):
     try:
@@ -874,7 +928,7 @@ try:
     record = state + "/install-state.json"
     with open(record, encoding="utf-8") as f:
         manifest = json.load(f)
-    manifest.update(installed=False, previousVersion=None)
+    manifest.update(installed=False, previousVersion=None, retainedIdentitySha256=digest)
     with tempfile.NamedTemporaryFile(mode="w", dir=state, delete=False) as f:
         json.dump(manifest, f, separators=(",", ":"))
         f.flush()
@@ -930,6 +984,7 @@ user_uninstall_step() {
       ;;
     programs)
       assert_manifest_scope "$retention"
+      user_identity capture >/dev/null || return 1
       confirm_purge_step programs || return 1
       rm -rf -- "$data_root/server" "$data_root/bin" || return 1
       assert_manifest_scope "$retention" remaining

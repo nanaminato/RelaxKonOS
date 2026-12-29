@@ -246,6 +246,25 @@ PY
     )
     if [[ $4 == --partial-database ]]; then
         echo "PASS LinuxUser server directory unlink denied after cache removal, recovery unconfirmed, database hash, marker, identity and keys intact $plan"
+        identity_dir="$XDG_CONFIG_HOME/relaxkonos/secrets"
+        record_hash=$(sha256sum "$state/install-state.json" "$state/install-manifest.json")
+        verify_refusal() {
+            local result=0
+            "$engine" install --bundle "$bundle" --port "$port" --guardian-enabled false > refused 2>&1 || result=$?
+            [[ $result == 64 && ! -e $data/server && ! -e $data/bin ]]
+            grep -Fq 'missing or changed retained installation identity' refused
+            [[ $(sha256sum "$state/install-state.json" "$state/install-manifest.json") == "$record_hash" ]]
+        }
+        for field in jwt.secret observability.instance-id observability-audit-hmac.key; do
+            mv "$identity_dir/$field" "$identity_dir/$field.original"
+            verify_refusal
+            [[ ! -e $identity_dir/$field ]]
+            (umask 077; cat "$identity_dir/$field.original" > "$identity_dir/$field"; printf '\n' >> "$identity_dir/$field")
+            verify_refusal
+            mv -f "$identity_dir/$field.original" "$identity_dir/$field"
+        done
+        [[ $(identity_digest) == "$keys" && $(sha256sum "$db") == "$db_hash" ]]
+        echo "PASS LinuxUser missing and substituted JWT, instance and audit files refused, both records and database unchanged"
     else
         echo "PASS LinuxUser real cache unlink denied after data approval, program gone, recovery unconfirmed, database hash, identity and keys intact $plan"
     fi
@@ -253,6 +272,11 @@ PY
     if [[ $4 == --partial-database ]]; then
         database_probe check
         echo "PASS LinuxUser database quick_check and marker verified after reinstall"
+        "$engine" uninstall --retain-data > retained
+        install_candidate
+        [[ $(installation_id) == "$before" && $(identity_digest) == "$keys" ]]
+        database_probe check
+        echo "PASS LinuxUser regular retention and reinstall retained the same database and identity files"
     fi
     [[ $(installation_id) == "$before" && $(identity_digest) == "$keys" ]]
     "$engine" uninstall --delete-data --confirm-delete-data > complete

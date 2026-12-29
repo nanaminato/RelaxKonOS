@@ -23,6 +23,11 @@ class UserRootChecks(unittest.TestCase):
             self.env["RELAXKONOS_USER_" + role.upper() + "_ROOT"] = str(path)
         data, config, state, cache = [str(self.home / role) for role in ("data", "config", "state", "cache")]
         documents = dict(schemaVersion=1, mode="user", installationId="rki-" + "a"*32, version="1")
+        identity = self.home / "config/secrets"
+        identity.mkdir(mode=0o700)
+        for name in ("jwt.secret", "observability.instance-id", "observability-audit-hmac.key"):
+            (identity / name).write_text(name)
+            (identity / name).chmod(0o600)
         self.record = self.home / "state/install-state.json"
         self.record.write_text(json.dumps(dict(documents, installed=True, guardianEnabled=False,
             installRoot=data, dataRoot=data, configRoot=config, stateRoot=state, cacheRoot=cache)))
