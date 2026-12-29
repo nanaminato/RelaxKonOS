@@ -4,6 +4,7 @@ import app.relaxkonos.mobile.core.auth.AuthSession
 import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.core.net.ApiResult
 import app.relaxkonos.mobile.core.net.BackupManifest
+import app.relaxkonos.mobile.core.net.BackupRemovalReview
 import app.relaxkonos.mobile.core.net.DeploymentDescriptor
 import app.relaxkonos.mobile.core.net.ServerCapabilities
 import app.relaxkonos.mobile.core.net.RelaxKonGateway
@@ -30,6 +31,19 @@ class BackupRecoveryRepository(
     suspend fun restoreDescriptor(owner: SessionState.Active, file: DeploymentDescriptor) = call(owner) { url, token ->
         require(canTransfer(owner))
         gateway.restoreDeploymentDescriptor(url, token, file)
+    }
+
+    suspend fun reviewRemoval(owner: SessionState.Active, application: String, id: String) = call(owner) { url, token ->
+        require(canTransfer(owner))
+        gateway.reviewBackupRemoval(url, token, application, id)
+    }
+    suspend fun applyRemoval(owner: SessionState.Active, review: BackupRemovalReview) = call(owner) { url, token ->
+        require(canTransfer(owner))
+        gateway.applyBackupRemoval(url, token, review)
+    }
+    suspend fun removalReceipt(owner: SessionState.Active, application: String, id: String, plan: String) = call(owner) { url, token ->
+        require(canTransfer(owner))
+        gateway.backupRemovalReceipt(url, token, application, id, plan)
     }
 
     suspend fun manifests(owner: SessionState.Active, applicationId: String): ApiResult<List<BackupManifest>> =

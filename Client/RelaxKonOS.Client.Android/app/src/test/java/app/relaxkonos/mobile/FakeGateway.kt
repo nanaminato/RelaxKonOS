@@ -41,6 +41,12 @@ import java.io.InputStream
  * returned a default.
  */
 class FakeGateway : RelaxKonGateway {
+    override suspend fun reviewBackupRemoval(serverUrl: String, accessToken: String, application: String, id: String): ApiResult<BackupRemovalReview> =
+        error("Unexpected backup review")
+    override suspend fun applyBackupRemoval(serverUrl: String, accessToken: String, review: BackupRemovalReview): ApiResult<BackupRemovalReceipt> =
+        error("Unexpected backup removal")
+    override suspend fun backupRemovalReceipt(serverUrl: String, accessToken: String, application: String, id: String, planId: String): ApiResult<BackupRemovalReceipt> =
+        error("Unexpected backup receipt")
     override suspend fun tailscaleStatus(serverUrl: String, accessToken: String): ApiResult<TailscaleStatus> = error("Unexpected Tailscale status")
     override suspend fun prepareTailscaleLogin(serverUrl: String, accessToken: String, request: TailscalePlanRequest): ApiResult<TailscalePlan> = error("Unexpected Tailscale login prepare")
     override suspend fun executeTailscaleLogin(serverUrl: String, accessToken: String, plan: TailscalePlan): ApiResult<TailscaleLoginOperation> = error("Unexpected Tailscale login execute")

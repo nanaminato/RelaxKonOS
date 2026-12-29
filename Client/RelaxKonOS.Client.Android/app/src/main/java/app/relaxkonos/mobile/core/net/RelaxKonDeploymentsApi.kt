@@ -18,6 +18,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 interface RelaxKonDeploymentsGateway {
+    suspend fun reviewBackupRemoval(serverUrl: String, accessToken: String, application: String, id: String): ApiResult<BackupRemovalReview>
+    suspend fun applyBackupRemoval(serverUrl: String, accessToken: String, review: BackupRemovalReview): ApiResult<BackupRemovalReceipt>
+    suspend fun backupRemovalReceipt(serverUrl: String, accessToken: String, application: String, id: String, planId: String): ApiResult<BackupRemovalReceipt>
     suspend fun exportDeploymentDescriptor(serverUrl: String, accessToken: String, id: String): ApiResult<DeploymentDescriptor>
     suspend fun restoreDeploymentDescriptor(serverUrl: String, accessToken: String, file: DeploymentDescriptor): ApiResult<DeploymentApplication>
     suspend fun createDefinitionBackup(serverUrl: String, accessToken: String, applicationId: String, idempotencyKey: String): ApiResult<BackupManifest> = ApiResult.Transport("Backup recovery unavailable.")
@@ -138,7 +141,7 @@ interface RelaxKonDeploymentsGateway {
 
 internal object RelaxKonDeploymentsApi : RelaxKonDeploymentsGateway {
     override suspend fun exportDeploymentDescriptor(serverUrl: String, accessToken: String, id: String) =
-        backupCall("POST", serverUrl, BackupRecoveryRoutes.exportDescriptor(id), accessToken) { DeploymentDescriptor.response(it, id) }
+        backupCall("POST", serverUrl, BackupRecoveryRoutes.exportDescriptor(id), accessToken, { DeploymentDescriptor.response(it, id) })
     override suspend fun restoreDeploymentDescriptor(serverUrl: String, accessToken: String, file: DeploymentDescriptor) =
         deploymentMutation("POST", serverUrl, BackupRecoveryRoutes.restoreDescriptor(file.applicationId),
             accessToken, file.body(), file.key) { response ->
@@ -157,7 +160,18 @@ internal object RelaxKonDeploymentsApi : RelaxKonDeploymentsGateway {
     override suspend fun backupManifests(serverUrl: String, accessToken: String, applicationId: String): ApiResult<List<BackupManifest>> = backupCall("GET", serverUrl, BackupRecoveryRoutes.backups(applicationId), accessToken, BackupRecoveryWire::manifests)
     override suspend fun backupManifest(serverUrl: String, accessToken: String, backupId: String): ApiResult<BackupManifest> = backupCall("GET", serverUrl, BackupRecoveryRoutes.backup(backupId), accessToken, BackupRecoveryWire::manifest)
     override suspend fun backupPreflight(serverUrl: String, accessToken: String, backupId: String): ApiResult<BackupPreflight> = backupCall("GET", serverUrl, BackupRecoveryRoutes.preflight(backupId), accessToken, BackupRecoveryWire::preflight)
-    private suspend fun <T> backupCall(method: String, serverUrl: String, route: String, accessToken: String, parse: (String) -> T): ApiResult<T> = when (val result = execute(method, serverUrl, route, accessToken, null)) {
+    override suspend fun reviewBackupRemoval(serverUrl: String, accessToken: String, application: String, id: String) =
+        backupCall("POST", serverUrl, BackupRecoveryRoutes.removal(id) + "/review", accessToken,
+            { BackupRecoveryWire.removalReview(it, id, application) })
+    override suspend fun applyBackupRemoval(serverUrl: String, accessToken: String, review: BackupRemovalReview) =
+        backupCall("POST", serverUrl, BackupRecoveryRoutes.removal(review.backupId) + "/apply", accessToken,
+            { BackupRecoveryWire.removalReceipt(it, review.planId, review.backupId, review.applicationId) }, review.request())
+    override suspend fun backupRemovalReceipt(serverUrl: String, accessToken: String, application: String, id: String, planId: String) =
+        backupCall("GET", serverUrl, BackupRecoveryRoutes.removal(id) + "/receipts/" + encodeUrlValue(planId), accessToken,
+            { BackupRecoveryWire.removalReceipt(it, planId, id, application) })
+
+    private suspend fun <T> backupCall(method: String, serverUrl: String, route: String, accessToken: String,
+        parse: (String) -> T, body: JsonBody? = null): ApiResult<T> = when (val result = execute(method, serverUrl, route, accessToken, body)) {
         is ApiResult.Success -> runCatching { parse(result.value) }.fold({ ApiResult.Success(it) }, { ApiResult.Transport("Malformed backup recovery response.") })
         is ApiResult.Problem -> result
         is ApiResult.Transport -> result

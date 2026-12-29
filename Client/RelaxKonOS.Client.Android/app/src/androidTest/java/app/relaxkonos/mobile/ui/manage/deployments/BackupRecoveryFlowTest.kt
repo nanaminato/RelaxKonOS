@@ -36,14 +36,27 @@ class BackupRecoveryFlowTest {
     private var onReconcile: suspend () -> ApiResult<BackupManifest?> = { throw IllegalStateException("private reconcile detail") }
     private var onCreate: suspend () -> ApiResult<BackupManifest> = { ApiResult.Transport(null) }
     private var preflights = 0
+    private var deletes = 0
+    private var lookupCount = 0
     private fun text(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
     private fun action(id: Int) = rule.onNode(hasClickAction() and hasText(text(id)))
     private fun show() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
-                LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.BACKUP_RECOVERY)),
-                    AuthTokens("test-access", "test-refresh", null, null), workspaceId = "11111111-1111-1111-1111-111111111111"))
+                LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.BACKUP_RECOVERY, ServerCapabilities.APPLICATION_DEPLOYMENTS), privilegedOperations = true),
+                    AuthTokens("test-access", "test-refresh", null, null), workspaceId = "11111111-1111-1111-1111-111111111111", controller = true))
+            override suspend fun reviewBackupRemoval(serverUrl: String, accessToken: String, application: String, id: String) =
+                ApiResult.Success(BackupRemovalReview("uplan-" + "1".repeat(32), id, application,
+                    "2026-12-01T00:00:00Z", 128, "2026-12-01T00:02:00Z", "private-proof"))
+            override suspend fun applyBackupRemoval(serverUrl: String, accessToken: String, review: BackupRemovalReview): ApiResult<BackupRemovalReceipt> {
+                deletes++
+                return ApiResult.Transport(null)
+            }
+            override suspend fun backupRemovalReceipt(serverUrl: String, accessToken: String, application: String, id: String, planId: String): ApiResult<BackupRemovalReceipt> {
+                lookupCount++
+                return ApiResult.Success(BackupRemovalReceipt(planId, id, application, lookupCount == 1))
+            }
             override suspend fun backupManifests(serverUrl: String, accessToken: String, applicationId: String): ApiResult<List<BackupManifest>> {
                 assertEquals(this@BackupRecoveryFlowTest.applicationId, applicationId); reads++; return onManifests()
             }
@@ -75,6 +88,28 @@ class BackupRecoveryFlowTest {
         rule.waitUntil(5_000) { !editor.state.loading && reads == 1 }
     }
     @After fun cleanup() { rule.runOnUiThread { scope.cancel() } }
+
+    @Test fun confirmSingleBackupAndCheckReceiptAfterDisconnect() {
+        onManifests = { ApiResult.Success(listOf(manifest.copy(state = "verified"))) }
+        onReconcile = { ApiResult.Success(manifest.copy(state = "verified")) }
+        show()
+        action(R.string.backup_remove).performScrollTo().performClick()
+        rule.waitUntil(5_000) { editor.state.review != null }
+        rule.onNodeWithText(manifest.backupId, substring = true).assertIsDisplayed()
+        rule.onNodeWithText("private-proof", substring = true).assertDoesNotExist()
+        action(R.string.common_cancel).performClick()
+        rule.runOnIdle { assertEquals(0, deletes) }
+        action(R.string.backup_remove).performScrollTo().performClick()
+        rule.waitUntil(5_000) { editor.state.review != null }
+        action(R.string.common_delete).performClick()
+        rule.waitUntil(5_000) { !editor.state.removing && editor.state.lookup != null }
+        rule.onNodeWithText(text(R.string.backup_remove_pending)).performScrollTo().assertIsDisplayed()
+        action(R.string.backup_remove_check).performScrollTo().performClick()
+        rule.waitUntil(5_000) { !editor.state.removing && editor.state.lookup == null }
+        rule.onNodeWithText(text(R.string.backup_removed)).performScrollTo().assertIsDisplayed()
+        action(R.string.backup_remove).assertDoesNotExist()
+        rule.runOnIdle { assertEquals(1, deletes); assertEquals(2, lookupCount) }
+    }
 
     @Test fun reconciliationFailureRetainsListAndPendingKeyAndBusyRefreshBlocksWrites() {
         show()

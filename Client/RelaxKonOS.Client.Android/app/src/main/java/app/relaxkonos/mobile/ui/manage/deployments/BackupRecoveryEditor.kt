@@ -9,6 +9,10 @@ import kotlinx.coroutines.*
 
 internal data class BackupRecoveryViewState(
     val loading: Boolean = false,
+    val removing: Boolean = false,
+    val review: BackupRemovalReview? = null,
+    val removalResult: ApiResult<BackupRemovalReceipt>? = null,
+    val lookup: Pair<String, String>? = null,
     val manifests: ApiResult<List<BackupManifest>>? = null,
     val reconciliation: ApiResult<BackupManifest?>? = null,
     val preflight: ApiResult<BackupPreflight>? = null,
@@ -42,9 +46,9 @@ internal class BackupRecoveryEditor(
     fun close() { job.cancel() }
 
     fun load() {
-        if (!current || state.loading || state.creating) return
+        if (!current || state.loading || state.creating || state.removing || state.review != null) return
         preflightJob?.cancel()
-        state = BackupRecoveryViewState(loading = true,
+        state = BackupRecoveryViewState(loading = true, lookup = state.lookup, removalResult = state.removalResult,
             pendingRequest = backups.hasPendingDefinitionBackup(owner, applicationId))
         scope.launch {
             val result = readSafely { backups.manifests(owner, applicationId) }
@@ -67,7 +71,7 @@ internal class BackupRecoveryEditor(
         catch (_: Exception) { ApiResult.Transport(null) }
 
     fun create() {
-        if (!current || state.loading || state.creating) return
+        if (!current || state.loading || state.creating || state.removing || state.review != null) return
         creationFeedbackVersion++
         state = state.copy(creating = true, creation = null)
         scope.launch {
@@ -87,8 +91,66 @@ internal class BackupRecoveryEditor(
         }
     }
 
+    val canRemove get() = current && backups.canTransfer(owner)
+
+    private fun idle() = canRemove && !state.loading && !state.creating && !state.removing
+    fun reviewRemoval(id: String) {
+        if (!idle() || state.review != null || state.lookup != null) return
+        val list = (state.manifests as? ApiResult.Success)?.value ?: return
+        if (list.none { it.backupId == id && it.applicationId == applicationId && it.state.equals("verified", true) }) return
+        preflightJob?.cancel()
+        state = state.copy(removing = true, removalResult = null, selectedBackupId = null, preflight = null)
+        scope.launch {
+            val result = readSafely { backups.reviewRemoval(owner, applicationId, id) }
+            if (!canRemove) return@launch
+            state = when (result) {
+                is ApiResult.Success -> state.copy(removing = false, review = result.value)
+                is ApiResult.Problem -> state.copy(removing = false, removalResult = result)
+                is ApiResult.Transport -> state.copy(removing = false, removalResult = result)
+            }
+        }
+    }
+
+    fun dismissRemoval() { state = state.copy(review = null) }
+
+    fun confirmRemoval(expected: BackupRemovalReview) {
+        if (!idle() || expected !== state.review || expected.applicationId != applicationId) return
+        val id = expected.backupId
+        state = state.copy(review = null, removing = true, lookup = id to expected.planId)
+        scope.launch {
+            val applied = readSafely { backups.applyRemoval(owner, expected) }
+            if (!canRemove) return@launch
+            if (applied is ApiResult.Problem) {
+                state = state.copy(removing = false, removalResult = applied, lookup = null)
+            } else if (applied is ApiResult.Transport) {
+                checkReceipt(id, expected.planId)
+            } else finish(applied)
+        }
+    }
+
+    fun refreshReceipt() {
+        if (!idle()) return
+        val (id, plan) = state.lookup ?: return
+        state = state.copy(removing = true)
+        scope.launch { checkReceipt(id, plan) }
+    }
+
+    private suspend fun checkReceipt(id: String, plan: String) {
+        val result = readSafely { backups.removalReceipt(owner, applicationId, id, plan) }
+        if (canRemove) finish(result)
+    }
+
+    private fun finish(result: ApiResult<BackupRemovalReceipt>) {
+        val receipt = (result as? ApiResult.Success)?.value
+        val list = (state.manifests as? ApiResult.Success)?.value
+        state = state.copy(removing = false, removalResult = result,
+            lookup = if (receipt?.cleanupPending == false) null else state.lookup,
+            manifests = if (receipt == null || list == null) state.manifests else
+                ApiResult.Success(list.filterNot { it.backupId == receipt.backupId }))
+    }
+
     fun select(backupId: String) {
-        if (!current || state.loading || state.creating) return
+        if (!current || state.loading || state.creating || state.removing || state.review != null) return
         preflightJob?.cancel()
         preflightFeedbackVersion++
         state = state.copy(selectedBackupId = backupId, preflight = null)

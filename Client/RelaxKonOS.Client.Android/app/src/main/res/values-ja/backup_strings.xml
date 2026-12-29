@@ -24,4 +24,11 @@
     <string name="descriptor_exists">アプリ %1$s は登録済みです。</string>
     <string name="descriptor_saved">暗号化した定義を保存しました。ボリュームのデータは別途バックアップしてください。</string>
     <string name="descriptor_error">定義ファイル、復元キー、元のコンテナを確認してください。ほかのコンテナがボリュームを使用していないことを確認し、一覧を更新してください。</string>
+    <string name="backup_remove">定義バックアップを削除</string>
+    <string name="backup_remove_note">バックアップ %1$s を削除しますか？ 検証日時は %2$s、サイズは %3$d バイトです。元のアプリと他のバックアップは保持されます。</string>
+    <string name="backup_remove_pending">マニフェストを削除しました。ファイルの削除は保留中です。</string>
+    <string name="backup_removed">定義バックアップを削除しました。</string>
+    <string name="backup_remove_unknown">削除結果は不明です。処理結果を確認してください。</string>
+    <string name="backup_remove_failed">確認または削除に失敗しました。更新後に再試行してください。</string>
+    <string name="backup_remove_check">削除結果を確認</string>
 </resources>

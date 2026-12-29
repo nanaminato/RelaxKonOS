@@ -11,6 +11,18 @@ data class BackupObject(val kind: String, val reference: String, val consistency
 data class BackupPreflight(val backupId: String, val sourceApplicationId: String, val suggestedApplicationName: String?,
     val createsNewInstance: Boolean, val canRestore: Boolean, val blockers: List<String>)
 
+data class BackupRemovalReview(val planId: String, val backupId: String, val applicationId: String,
+    val verifiedAt: String, val length: Long, val expiresAt: String, val proof: String) {
+    override fun toString() = "BackupRemovalReview($planId)"
+    fun request(): JsonBody {
+        val review = JSONObject().put("planId", planId).put("backupId", backupId).put("applicationId", applicationId)
+            .put("verifiedAt", verifiedAt).put("length", length).put("expiresAt", expiresAt).put("proof", proof)
+        return JsonBody().raw("review", review.toString()).string("confirmedBackupId", backupId)
+    }
+}
+
+data class BackupRemovalReceipt(val planId: String, val backupId: String, val applicationId: String, val cleanupPending: Boolean)
+
 const val DescriptorLimit = 2 * 1024 * 1024
 
 // The manifest is an untrusted routing hint. Only the server authenticates the envelope.
@@ -48,10 +60,28 @@ object BackupRecoveryRoutes {
     fun definitionBackupRequest(applicationId: String) = "$ROOT/applications/${URLEncoder.encode(applicationId, StandardCharsets.UTF_8.name())}/definition-backup-request"
     fun backups(applicationId: String) = "$ROOT/applications/${URLEncoder.encode(applicationId, StandardCharsets.UTF_8.name())}/backups"
     fun backup(id: String) = "$ROOT/backups/${URLEncoder.encode(id, StandardCharsets.UTF_8.name())}"
+    fun removal(id: String) = "${backup(id)}/removal"
     fun preflight(id: String) = "${backup(id)}/restore-preflight"
 }
 
 internal object BackupRecoveryWire {
+    private val plan = Regex("uplan-[a-f0-9]{32}")
+    fun removalReview(payload: String, id: String, application: String): BackupRemovalReview {
+        val json = JSONObject(payload)
+        val review = BackupRemovalReview(json.getString("planId"), json.getString("backupId"), json.getString("applicationId"),
+            json.getString("verifiedAt"), json.getLong("length"), json.getString("expiresAt"), json.getString("proof"))
+        require(review.planId.matches(plan) && review.backupId == id && review.applicationId == application &&
+            review.length >= 0 && review.proof.length in 1..4096)
+        require(java.time.Instant.parse(review.verifiedAt) < java.time.Instant.parse(review.expiresAt))
+        return review
+    }
+    fun removalReceipt(payload: String, planId: String, id: String, application: String): BackupRemovalReceipt {
+        val json = JSONObject(payload)
+        require(planId.matches(plan) && json.getString("planId") == planId && json.getString("backupId") == id &&
+            json.getString("applicationId") == application && json.get("cleanupPending") is Boolean)
+        return BackupRemovalReceipt(planId, id, application, json.getBoolean("cleanupPending"))
+    }
+
     fun manifests(payload: String): List<BackupManifest> = JSONArray(payload).let { array -> (0 until array.length()).map { manifest(array.getJSONObject(it)) } }
     fun manifest(payload: String): BackupManifest = manifest(JSONObject(payload))
     fun preflight(payload: String): BackupPreflight = JSONObject(payload).let { json -> BackupPreflight(json.getString("backupId"),

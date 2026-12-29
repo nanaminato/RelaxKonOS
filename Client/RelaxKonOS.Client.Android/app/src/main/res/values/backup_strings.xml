@@ -24,4 +24,11 @@
     <string name="descriptor_exists">Application %1$s is already registered.</string>
     <string name="descriptor_saved">Encrypted deployment definition saved. Back up volume data separately.</string>
     <string name="descriptor_error">Check the file, recovery key and original container. Make sure no other container uses its volumes, then refresh the list.</string>
+    <string name="backup_remove">Delete definition backup</string>
+    <string name="backup_remove_note">Delete backup %1$s, verified at %2$s (%3$d bytes)? The source application and other backups will be kept.</string>
+    <string name="backup_remove_pending">The manifest was removed. File cleanup is pending.</string>
+    <string name="backup_removed">Definition backup deleted.</string>
+    <string name="backup_remove_unknown">The result is unknown. Check the receipt before taking further action.</string>
+    <string name="backup_remove_failed">Could not review or remove this backup. Refresh and try again.</string>
+    <string name="backup_remove_check">Check deletion receipt</string>
 </resources>

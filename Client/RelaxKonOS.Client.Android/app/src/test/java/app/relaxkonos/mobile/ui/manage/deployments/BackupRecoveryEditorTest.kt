@@ -22,7 +22,21 @@ class BackupRecoveryEditorTest {
     private var reconciliations = 0
     private var sends = 0
     private var onCreate: suspend () -> ApiResult<BackupManifest> = { ApiResult.Transport(null) }
+    private var deletes = 0
+    private var lookups = 0
+    private val reviewed = BackupRemovalReview("uplan-" + "1".repeat(32), manifest.backupId, applicationId,
+        "2026-01-01T00:00:00Z", 90, "2026-01-01T00:02:00Z", "private-proof")
     private val gateway = object : RelaxKonGateway by authentication {
+        override suspend fun reviewBackupRemoval(serverUrl: String, accessToken: String, application: String, id: String) =
+            ApiResult.Success(reviewed)
+        override suspend fun applyBackupRemoval(serverUrl: String, accessToken: String, review: BackupRemovalReview): ApiResult<BackupRemovalReceipt> {
+            deletes++
+            return ApiResult.Transport(null)
+        }
+        override suspend fun backupRemovalReceipt(serverUrl: String, accessToken: String, application: String, id: String, planId: String): ApiResult<BackupRemovalReceipt> {
+            lookups++
+            return ApiResult.Success(BackupRemovalReceipt(planId, id, application, lookups == 1))
+        }
         override suspend fun backupManifests(serverUrl: String, accessToken: String, applicationId: String): ApiResult<List<BackupManifest>> {
             reads++; return onManifests()
         }
@@ -43,6 +57,38 @@ class BackupRecoveryEditorTest {
         override fun read(): ByteArray? = null
         override fun write(bytes: ByteArray) = Unit
     }), journal)
+    @Test fun deletionChecksReceiptWithoutRepeatingTheWrite() = runTest {
+        authentication.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let {
+            it.copy(controller = true, server = it.server.copy(privilegedOperations = true,
+                capabilities = setOf(ServerCapabilities.APPLICATION_DEPLOYMENTS, ServerCapabilities.BACKUP_RECOVERY)))
+        }) }
+        session.login(ServerConnectionIdentityRules.direct("https://backup-review.invalid"), "review", "test".toCharArray()) {}
+        val owner = session.state.value as SessionState.Active
+        val editor = BackupRecoveryEditor(session, repository, owner, applicationId, this, StandardTestDispatcher(testScheduler))
+        onManifests = { ApiResult.Success(listOf(manifest.copy(state = "verified"))) }
+        editor.load()
+        advanceUntilIdle()
+        editor.reviewRemoval(manifest.backupId)
+        advanceUntilIdle()
+        assertSame(reviewed, editor.state.review)
+        editor.confirmRemoval(reviewed.copy())
+        assertEquals(0, deletes)
+        editor.confirmRemoval(reviewed)
+        editor.confirmRemoval(reviewed)
+        advanceUntilIdle()
+        assertEquals(1, deletes)
+        assertEquals(1, lookups)
+        assertNotNull(editor.state.lookup)
+        assertNull(editor.state.review)
+        assertTrue((editor.state.manifests as ApiResult.Success).value.isEmpty())
+        editor.refreshReceipt()
+        advanceUntilIdle()
+        assertEquals(1, deletes)
+        assertEquals(2, lookups)
+        assertNull(editor.state.lookup)
+        editor.close()
+    }
+
     @Test fun descriptorAuthorityIsIndependentOfDefinitionBackups() = runTest {
         suspend fun asOwner(manage: Boolean, controller: Boolean = true): SessionState.Active {
             authentication.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let {

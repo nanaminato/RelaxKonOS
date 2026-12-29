@@ -7,6 +7,44 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DeploymentHttpTest {
+    @Test fun removalConfirmsOnlyTheReviewedBackupAndChecksReceiptScope() = runTest {
+        val application = java.util.UUID.randomUUID().toString()
+        val id = java.util.UUID.randomUUID().toString()
+        val plan = "uplan-" + "a".repeat(32)
+        val base = "/api/v1.0/backup-recovery/backups/$id/removal/"
+        val review = """{"planId":"$plan","backupId":"$id","applicationId":"$application","verifiedAt":"2026-12-01T08:02:01.1234567+00:00","length":100,"expiresAt":"2026-12-01T08:04:01+00:00","proof":"opaque"}"""
+        val receipt = """{"planId":"$plan","backupId":"$id","applicationId":"$application","cleanupPending":true}"""
+        val seen = mutableListOf<Pair<String, String>>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            val index = seen.size
+            seen += (exchange.requestMethod + " " + exchange.requestURI.path) to exchange.requestBody.readBytes().decodeToString()
+            val response = when (index) {
+                0 -> review
+                1 -> receipt
+                2 -> receipt.replace(id, application)
+                else -> review.replace(application, id)
+            }.toByteArray()
+            exchange.sendResponseHeaders(if (index == 1) 202 else 200, response.size.toLong())
+            exchange.responseBody.use { it.write(response) }
+        }
+        server.start()
+        try {
+            val url = "http://127.0.0.1:" + server.address.port
+            val api = RelaxKonApi("test", "test")
+            val selected = (api.reviewBackupRemoval(url, "token", application, id) as ApiResult.Success).value
+            assertFalse(selected.toString().contains("opaque"))
+            assertTrue((api.applyBackupRemoval(url, "token", selected) as ApiResult.Success).value.cleanupPending)
+            assertTrue(api.backupRemovalReceipt(url, "token", application, id, plan) is ApiResult.Transport)
+            assertTrue(api.reviewBackupRemoval(url, "token", application, id) is ApiResult.Transport)
+            assertEquals(listOf("POST " + base + "review", "POST " + base + "apply", "GET " + base + "receipts/" + plan,
+                "POST " + base + "review"), seen.map { it.first })
+            val sent = org.json.JSONObject(seen[1].second)
+            assertEquals(id, sent.getString("confirmedBackupId"))
+            assertEquals("opaque", sent.getJSONObject("review").getString("proof"))
+        } finally { server.stop(0) }
+    }
+
     @Test fun descriptorRoundTripChecksRouteKeyAndTarget() = runTest {
         val applicationId = "d3708cc7-3e7e-42ad-b498-11466a48af23"
         val application = """{"id":"$applicationId","name":"website","sourceKind":"image","workloadKind":"web",

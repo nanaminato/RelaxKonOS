@@ -910,11 +910,37 @@ private fun BackupRecoveryCard(owner: SessionState.Active?, applicationId: Strin
 internal fun BackupRecoveryContent(editor: BackupRecoveryEditor) {
     LaunchedEffect(editor) { editor.load() }
     val state = editor.state
+    state.review?.let { review ->
+        AlertDialog(
+            onDismissRequest = editor::dismissRemoval,
+            title = { Text(stringResource(R.string.backup_remove)) },
+            text = { Text(stringResource(R.string.backup_remove_note, review.backupId, review.verifiedAt, review.length)) },
+            confirmButton = {
+                TextButton(onClick = { editor.confirmRemoval(review) }, enabled = editor.canRemove) {
+                    Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = editor::dismissRemoval) { Text(stringResource(R.string.common_cancel)) } },
+        )
+    }
     SectionCard(title = stringResource(R.string.backup_recovery_title), subtitle = stringResource(R.string.backup_recovery_note)) {
-        TextButton(onClick = { editor.load() }, enabled = !state.loading && !state.creating) {
+        TextButton(onClick = { editor.load() }, enabled = !state.loading && !state.creating && !state.removing) {
             Text(stringResource(R.string.common_refresh))
         }
-        RefreshProgressIndicator(visible = state.loading)
+        RefreshProgressIndicator(visible = state.loading || state.removing)
+        state.removalResult?.let { result ->
+            val message = when {
+                result is ApiResult.Success && result.value.cleanupPending -> R.string.backup_remove_pending
+                result is ApiResult.Success -> R.string.backup_removed
+                state.lookup != null -> R.string.backup_remove_unknown
+                else -> R.string.backup_remove_failed
+            }
+            Text(stringResource(message))
+        }
+        if (state.lookup != null && editor.canRemove)
+            TextButton(onClick = editor::refreshReceipt, enabled = !state.removing && !state.loading && !state.creating) {
+                Text(stringResource(R.string.backup_remove_check))
+            }
         when (val manifests = state.manifests) {
             is ApiResult.Success -> {
                 if (manifests.value.isEmpty()) Text(stringResource(R.string.backup_recovery_empty))
@@ -922,16 +948,21 @@ internal fun BackupRecoveryContent(editor: BackupRecoveryEditor) {
                     HorizontalDivider()
                     Text(stringResource(R.string.backup_recovery_item, manifest.backupId.take(8), manifest.state))
                     if (manifest.objects.isNotEmpty()) Text(stringResource(R.string.backup_recovery_objects, manifest.objects.size))
+                    if (editor.canRemove && manifest.state.equals("verified", true))
+                        TextButton(onClick = { editor.reviewRemoval(manifest.backupId) },
+                            enabled = state.lookup == null && !state.loading && !state.creating && !state.removing) {
+                            Text(stringResource(R.string.backup_remove), color = MaterialTheme.colorScheme.error)
+                        }
                     manifest.problemCode?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     TextButton(onClick = {
                         editor.select(manifest.backupId)
-                    }, enabled = !state.loading && !state.creating) { Text(stringResource(R.string.backup_recovery_preflight)) }
+                    }, enabled = !state.loading && !state.creating && !state.removing) { Text(stringResource(R.string.backup_recovery_preflight)) }
                 }
             }
             null -> Unit
             else -> Text(stringResource(R.string.backup_recovery_unavailable), color = MaterialTheme.colorScheme.error)
         }
-        OutlinedButton(onClick = { editor.create() }, enabled = !state.loading && !state.creating) {
+        OutlinedButton(onClick = { editor.create() }, enabled = !state.loading && !state.creating && !state.removing) {
             Text(stringResource(if (state.pendingRequest) R.string.backup_recovery_retry_create else R.string.backup_recovery_create))
         }
         RefreshProgressIndicator(visible = state.creating)
