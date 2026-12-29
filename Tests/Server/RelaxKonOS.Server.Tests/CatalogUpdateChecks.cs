@@ -138,7 +138,8 @@ internal static class CatalogUpdateChecks
         using var docker = DockerChecks.NewStackCoordinator(Path.Combine(root, "compose-install"), compose, new TestApplicationLifetime(), 4);
         await docker.StartAsync(default);
         var dispatch = new ApplicationManagedComposeDispatch(operations, docker);
-        var install = new ApplicationManagedComposeInstall(catalog, secrets, runtime, dispatch, options);
+        var inventory = new CatalogComposeInventory(controlled);
+        var install = new ApplicationManagedComposeInstall(catalog, secrets, runtime, dispatch, options) { OpenInventory = inventory.OpenAsync };
         var service = new ApplicationDeploymentService(catalog, secrets, new(environment, options, NullLogger<ApplicationDeploymentStagingStore>.Instance), runtime, null!, options, environment, logs, null!, NullLogger<ApplicationDeploymentService>.Instance,
             ApplicationArchiveExecution.Bundled, install);
         var coordinator = new ApplicationDeploymentCoordinator(operations, catalog, service, options, logs, new TestApplicationLifetime(), new CatalogUpdateEventPublisher(), NullLogger<ApplicationDeploymentCoordinator>.Instance, dispatch);
@@ -160,6 +161,7 @@ internal static class CatalogUpdateChecks
         builder.Services.AddSingleton<IDockerComposeService>(compose);
         builder.Services.AddSingleton<IResidentModuleWorkLeaseSource>(composeLeases);
         await using var host = builder.Build();
+        inventory.Map(host);
         host.UseAuthentication(); host.UseAuthorization(); host.MapApplicationDeploymentEndpoints(); await host.StartAsync();
         using var http = new HttpClient { BaseAddress = new Uri(host.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single()) };
         var route = ApplicationDeploymentApiRoutes.CatalogUpdate(app.Id);
@@ -379,7 +381,7 @@ internal static class CatalogUpdateChecks
             };
             sameSecret = environment["web"]["DB_PASSWORD"] == password && environment["db"]["POSTGRES_PASSWORD"] == password;
             var details = plan.Services.Select(service => new DockerContainerDetailsDto(
-                plan.ContainerName(service.Id), plan.ContainerName(service.Id), service.ImageReference, "", "running", "", "", "", "",
+                new string(service.Id == plan.WebService ? 'a' : 'b', 64), plan.ContainerName(service.Id), service.ImageReference, "", "running", "", "", "", "",
                 [service.Id == plan.WebService ? $"{service.ContainerPort}/tcp → 127.0.0.1:{port}" : $"{service.ContainerPort}/tcp → "],
                 [], [plan.NetworkName], [],
                 Labels("service", service.Id), engine.Images[service.ImageReference].Id)).ToArray();
@@ -451,8 +453,33 @@ internal static class CatalogUpdateChecks
             && compose.ManagedDeployCalls == 1, "Only the original operation may finish the receipt.");
         Console.WriteLine("PASS incomplete install verifies existing operation, refuses missing operation and reopens without dispatch.");
 
-        catalog.Update(application.Id, item => item with { CurrentRevisionId = null, ContainerName = null, ContainerId = null, DesiredState = ApplicationDesiredState.Stopped });
         var originalChild = dispatch.ObserveOriginal(original.Operation.OperationId)!;
+        Check(application.ManagedComposeProof is { Length: > 64 } && await install.RecoverAsync(original, originalChild, default),
+            "The original activation must verify after both receipts are committed.");
+        var db = engine.Containers.Values.Single(c => c.Labels["com.docker.compose.service"] == "db");
+        engine.Containers[db.Name] = db with { Id = new string('d', 64) };
+        Check(!await install.RecoverAsync(original, originalChild, default), "A replacement database cannot inherit the original activation.");
+        engine.Containers[db.Name] = db;
+        var created = engine.ComposeCreated;
+        engine.ComposeCreated = "2026-01-01T00:00:01Z";
+        Check(!await install.RecoverAsync(original, originalChild, default), "Volume identity includes native creation time.");
+        engine.ComposeCreated = created;
+        engine.ComposeWritable = false;
+        try
+        {
+            await install.RecoverAsync(original, originalChild, default);
+            throw new InvalidOperationException("Changed mount access must fail closed.");
+        }
+        catch (DockerReadException error) when (error.ProblemCode == "docker.invalid_inventory") { }
+        engine.ComposeWritable = true;
+        Check(catalog.Find(application.Id) == application, "A failed verification must leave the original binding untouched.");
+        catalog.Update(application.Id, item => item with { ManagedComposeProof = "corrupt" });
+        Check(!await install.RecoverAsync(original, originalChild, default)
+            && catalog.Find(application.Id)?.ManagedComposeProof == "corrupt" && compose.ManagedDeployCalls == 1,
+            "Corrupt activation proof must never authorize automatic rebinding.");
+        Console.WriteLine("PASS managed Compose recovery rejects replaced database, recreated volume, changed access and corrupt proof.");
+
+        catalog.Update(application.Id, item => item with { CurrentRevisionId = null, ManagedComposeProof = null, ContainerName = null, ContainerId = null, DesiredState = ApplicationDesiredState.Stopped });
         var mismatched = original with { Operation = original.Operation with { TargetRevisionNumber = 2 } };
         Check(!await install.RecoverAsync(mismatched, originalChild, default)
             && catalog.Find(application.Id)?.CurrentRevisionId is null,
@@ -751,6 +778,8 @@ public class CatalogUpdateEngine : DispatchProxy
     public Dictionary<string, DockerImageIdentity> Images { get; set; } = [];
     public Dictionary<string, DockerContainerDetailsDto> Containers { get; set; } = [];
     public bool LocalCompose { get; set; }
+    public bool ComposeWritable { get; set; } = true;
+    public string ComposeCreated { get; set; } = "2026-01-01T00:00:00Z";
     public DockerVolumeDetailsDto? Volume { get; set; }
     public TaskCompletionSource<DockerStatusDto> Status { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -763,7 +792,7 @@ public class CatalogUpdateEngine : DispatchProxy
         if (method.Name == nameof(IDockerEngineService.UsesLocalComposeEndpointAsync)) return Task.FromResult(LocalCompose);
         if (method.Name == nameof(IDockerEngineService.InspectImageAsync)) return Task.FromResult(Images.GetValueOrDefault((string)args![0]!) ?? Image);
         if (method.Name == nameof(IDockerEngineService.GetVolumeAsync)) return Task.FromResult(Volume);
-        if (method.Name == nameof(IDockerEngineService.GetContainerAsync)) return Task.FromResult(Containers.GetValueOrDefault((string)args![0]!) ?? Container);
+        if (method.Name == nameof(IDockerEngineService.GetContainerAsync)) return Task.FromResult(Containers.GetValueOrDefault((string)args![0]!) ?? Containers.Values.FirstOrDefault(c => c.Id == (string)args[0]!) ?? Container);
         if (method.Name == nameof(IDockerEngineService.GetNetworkAsync)) return Task.FromResult(Network);
         if (method.Name == nameof(IDockerEngineService.ListVolumesAsync)) return Task.FromResult<IReadOnlyList<DockerVolumeDto>>(
             Volume is { } volume ? [new(volume.Name, volume.Driver, volume.Mountpoint)] : []);

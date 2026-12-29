@@ -15,16 +15,7 @@ internal sealed partial class LocalDockerInventoryReader
         JsonElement row, JsonElement? attached = null)
     {
         var name = Validation.VolumeName(id, key);
-        var options = Field(row, "Options");
-        var created = Text(row, "CreatedAt");
-        var path = Text(row, "Mountpoint");
-        if (string.IsNullOrWhiteSpace(engine) || id == Guid.Empty || !Validation.IsValidVolumeName(key)
-            || Text(row, "Name") != name || Text(row, "Driver") != "local" || Text(row, "Scope") != "local"
-            || row.TryGetProperty("ClusterVolume", out var cluster) && cluster.ValueKind != JsonValueKind.Null
-            || options.ValueKind != JsonValueKind.Null && (options.ValueKind != JsonValueKind.Object || options.EnumerateObject().Any())
-            || !DateTimeOffset.TryParse(created, CultureInfo.InvariantCulture, DateTimeStyles.None, out var instant)
-            || instant <= DateTimeOffset.UnixEpoch || !path.StartsWith('/') || path.Contains("/../", StringComparison.Ordinal))
-            throw Invalid();
+        if (id == Guid.Empty || !Validation.IsValidVolumeName(key)) throw Invalid();
         var labels = Field(row, "Labels");
         if (labels.ValueKind != JsonValueKind.Object || labels.EnumerateObject().Count() != 8
             || Text(labels, Validation.ManagedLabel) != "true" || Text(labels, Validation.OwnerLabel) != Validation.OwnerValue
@@ -34,15 +25,30 @@ internal sealed partial class LocalDockerInventoryReader
             || !Guid.TryParseExact(Text(labels, Validation.RevisionIdLabel), "D", out var revision) || revision == Guid.Empty
             || !int.TryParse(Text(labels, Validation.RevisionLabel), NumberStyles.None, CultureInfo.InvariantCulture, out var number)
             || number <= 0) throw Invalid();
+        return new(id, key, DeploymentVolumeIdentity(engine, name, row, attached));
+    }
+
+    private static string DeploymentVolumeIdentity(string engine, string name, JsonElement row, JsonElement? attached = null)
+    {
+        var options = Field(row, "Options");
+        var created = Text(row, "CreatedAt");
+        var path = Text(row, "Mountpoint");
+        if (string.IsNullOrWhiteSpace(engine)
+            || Text(row, "Name") != name || Text(row, "Driver") != "local" || Text(row, "Scope") != "local"
+            || row.TryGetProperty("ClusterVolume", out var cluster) && cluster.ValueKind != JsonValueKind.Null
+            || options.ValueKind != JsonValueKind.Null && (options.ValueKind != JsonValueKind.Object || options.EnumerateObject().Any())
+            || !DateTimeOffset.TryParse(created, CultureInfo.InvariantCulture, DateTimeStyles.None, out var instant)
+            || instant <= DateTimeOffset.UnixEpoch || !path.StartsWith('/') || path.Contains("/../", StringComparison.Ordinal))
+            throw Invalid();
         if (attached is { } mount && (Text(mount, "Source") != path || Text(mount, "Name") != name
             || Text(mount, "Type") != "volume" || Text(mount, "Driver") != "local")) throw Invalid();
-        var identity = Validation.Reference(JsonSerializer.Serialize(new
+        var labels = Field(row, "Labels");
+        return Validation.Reference(JsonSerializer.Serialize(new
         {
             engine, name, path, created,
             labels = labels.EnumerateObject().OrderBy(p => p.Name, StringComparer.Ordinal)
                 .Select(p => new { p.Name, value = Value(p.Value) })
         }));
-        return new(id, key, identity);
     }
 
     private static bool Overlaps(string source, string path)

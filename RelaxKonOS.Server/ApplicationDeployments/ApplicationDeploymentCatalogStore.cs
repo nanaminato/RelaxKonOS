@@ -256,7 +256,7 @@ internal sealed partial class ApplicationDeploymentCatalogStore
     /// <summary>Marks a published revision as the running version after a successful activation.</summary>
     public ApplicationRecord Activate(Guid applicationId, Guid revisionId, DateTimeOffset deployedAt,
         (string Name, string Id)? runtimeBinding = null, Protocol.WebServers.WebServerSiteDto? publishedSite = null,
-        ApplicationRecord? expected = null)
+        ApplicationRecord? expected = null, string? managedComposeProof = null)
     {
         lock (_gate)
         {
@@ -278,6 +278,7 @@ internal sealed partial class ApplicationDeploymentCatalogStore
                 SiteInstanceId = expected is null ? application.SiteInstanceId : binding?.SiteId == application.SiteId ? binding?.InstanceId : null,
                 Domain = expected is null ? application.Domain : binding?.SiteId == application.SiteId ? publishedSite?.DomainsDisplay : null,
                 CurrentRevisionId = revisionId,
+                ManagedComposeProof = managedComposeProof,
                 CatalogTemplateId = revision.CatalogTemplateId,
                 CatalogTemplateVersion = revision.CatalogTemplateVersion,
                 ContainerName = runtimeBinding?.Name ?? application.ContainerName,
@@ -448,6 +449,8 @@ internal sealed partial class ApplicationDeploymentCatalogStore
         && ApplicationDeploymentValidation.IsValidVolumes(application.Volumes)
         && ApplicationDeploymentValidation.IsValidConfiguration(application.Configuration)
         && ValidCatalogReference(application.CatalogTemplateId, application.CatalogTemplateVersion)
+        && (application.ManagedComposeProof is null ? !application.ManagedCompose || application.CurrentRevisionId is null
+            : application.ManagedCompose && application.CurrentRevisionId is not null && application.ManagedComposeProof.Length is > 0 and <= 65536)
         && (!application.ManagedCompose || application.CatalogTemplateId is not null && application.SourceKind == ApplicationSourceKind.Image
             && application.BindAddress == "127.0.0.1" && application.HostPort is not null)
         && (application.SiteId is null || application.SiteId.Length <= 128 && application.SiteId.All(char.IsAsciiLetterOrDigit))
