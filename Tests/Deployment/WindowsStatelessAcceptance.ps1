@@ -10,6 +10,7 @@ param(
     [switch] $ExercisePartialProgramOnly,
     [switch] $ExerciseComponentBatchOnly,
     [switch] $ExerciseComponentRetryOnly,
+    [switch] $ExerciseInboundUninstallOnly,
     [switch] $ExerciseCertificateUninstallOnly,
     [switch] $ExerciseCertificateDesktopOnly,
     [switch] $ExerciseCertificateAndroidOnly,
@@ -47,7 +48,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows VM with -ConfirmMachineChanges.' }
 $browserDesktop = $ExerciseBookmarkDesktopOnly -or $ExerciseHistoryDesktopOnly
-$certificateExercise = $ExerciseCertificateUninstallOnly -or $ExerciseCertificateDesktopOnly -or $ExerciseCertificateAndroidOnly
+$certificateExercise = $ExerciseInboundUninstallOnly -or $ExerciseCertificateUninstallOnly -or $ExerciseCertificateDesktopOnly -or $ExerciseCertificateAndroidOnly
 $desktopRecords = $ExerciseCertificateDesktopOnly -or $ExerciseComposeDesktopOnly -or $browserDesktop -or $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
 $nginxBookmark = $ExerciseNginxBookmarkOnly -or $ExerciseNginxBookmarkConflictOnly
 $runningNginx = $ExerciseRunningNginxOnly -or $nginxBookmark
@@ -1897,6 +1898,112 @@ function Test-ComposeUninstall {
     Write-Output 'PASS WindowsSystem same-identity reinstall refused replay, fresh purge preserved independent sibling'
 }
 
+function Test-InboundCredentialUninstall {
+    function Invoke-Draft([string]$method, [string]$route, [hashtable]$body, [string]$problem = '') {
+        $job = Invoke-CertificateFixtureRequest $method $route $body 202 ([guid]::NewGuid())
+        for ($i=0; $i -lt 80; $i++) {
+            $row = Invoke-CertificateFixtureRequest GET "proxy-server/operations/$($job.operationId)"
+            if ($row.state -notin 'queued','running') { break }
+            Start-Sleep -Milliseconds 250
+        }
+        $expected = if ($problem) { 'failed' } else { 'succeeded' }
+        if ($row.state -ne $expected -or [string]$row.problemCode -cne $problem) {
+            throw "Unexpected inbound operation result $($row.state) $($row.problemCode)"
+        }
+    }
+    Assert-TestListener
+    $url = "https://127.0.0.1:$port/api/v1.0/"
+    $base = 'proxy-server/credentials'
+    $http = [CertificateFixtureClient]::Open($url,$script:certificatePin)
+    try {
+        $null = Connect-CertificateFixture $credential
+        if (Invoke-CertificateFixtureRequest GET $base) { throw 'Expected an empty inbound ledger.' }
+        $inbound = [guid]::NewGuid()
+        Invoke-Draft PUT proxy-server/configuration @{expectedRevision=0; inbounds=@(@{
+            id=$inbound;name='P5 Draft';protocol='trojan';listenAddress='127.0.0.1';listenPort=24443
+            publicHost='proxy.example.com';publicPort=24443;serverName='proxy.example.com'
+            certificateId=[guid]::NewGuid();enabled=$false
+        })}
+        Invoke-Draft POST proxy-server/principals @{displayName='P5 Review'}
+        $owner = Invoke-CertificateFixtureRequest GET proxy-server/principals
+        foreach ($name in 'online','offline','retained') {
+            Invoke-Draft POST $base @{principalId=$owner.id;name=$name;inboundIds=@($inbound);enabled=($name -ceq 'retained')}
+        }
+        $rows = @(Invoke-CertificateFixtureRequest GET $base)
+        if ($rows.Count -ne 3) { throw 'Unexpected draft count.' }
+        $live = $rows | Where-Object name -ceq online
+        $target = $rows | Where-Object name -ceq offline
+        $other = $rows | Where-Object name -ceq retained
+        $item = "$base/$($live.id)"
+        Invoke-CertificateFixtureRequest DELETE $item $null 400
+        Invoke-Draft POST "$item/rotate" @{enabled=$false}
+        Invoke-Draft DELETE $item @{confirmed=$true;expectedRevision=$live.removalRevision} proxy_server.credential_changed
+        $fresh = Invoke-CertificateFixtureRequest GET $base | Where-Object name -ceq online
+        Invoke-Draft DELETE $item @{confirmed=$true;expectedRevision=$fresh.removalRevision}
+        Write-Output 'PASS WindowsSystem inbound online delete, bare request and rotated revision refusal'
+        $route = "$base/$($target.id)/uninstall"
+        Invoke-CertificateFixtureRequest POST "$base/$($other.id)/uninstall/review" $null 409
+        $review = Invoke-CertificateFixtureRequest POST "$route/review"
+        if ($review.credentialId -ne $target.id -or $review.name -cne 'offline') { throw 'Wrong review.' }
+        Invoke-CertificateFixtureRequest POST "$route/authorize" @{review=$review;confirmed=$false} 400
+        $body = @{review=$review;confirmed=$true}
+        $revoked = Invoke-CertificateFixtureRequest POST "$route/authorize" $body
+        Invoke-CertificateFixtureRequest POST "$base/uninstall/revoke" @{authorizationId=$revoked.authorizationId} 204
+        Invoke-CertificateFixtureRequest POST "$route/authorize" $body 409
+        $review = Invoke-CertificateFixtureRequest POST "$route/review"
+        $accepted = Invoke-CertificateFixtureRequest POST "$route/authorize" @{review=$review;confirmed=$true}
+        $hex = ([guid]$target.id).ToString('N')
+        if ($accepted.authorizationId -cnotmatch ("\Ainc-" + $hex + "-[a-f0-9]{64}\z") -or
+            $accepted.planId -cne $review.planId) { throw 'Mismatch in inbound authorization.' }
+    } finally { $http.Dispose() }
+    Assert-Blocked @{InboundAuthorization=$revoked.authorizationId} 'Business approval or purge blocked.'
+    Assert-Blocked @{InboundAuthorization=$accepted.authorizationId;RemoveData=$true;ConfirmRemoveData=$true} 'Invalid inbound credential approval or uninstall mode.'
+    Write-Output 'PASS WindowsSystem enabled draft, unconfirmed request, revocation, reuse and purge blocked before stop'
+    $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -InboundAuthorization $accepted.authorizationId |
+        Where-Object { "$_" -clike 'uninstall-execution *' })
+    Assert-Removed
+    if ($lines.Count -ne 1 -or $lines[0].Contains('inc-')) { throw 'Invalid uninstall report.' }
+    $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+    $steps = @($result.completed | Where-Object stage -ceq 'ProcessExplicitBusinessData')
+    if (!$result.succeeded -or $steps.Count -ne 1 -or $steps[0].targetId -cne "proxy.inbound.$hex") {
+        throw 'Unexpected inbound uninstall scope.'
+    }
+    Write-Output "PASS WindowsSystem stage six selected only the reviewed inbound ID $($result.planId)"
+    Install-Candidate
+    if ((Read-Identity)[0] -cne $original[0]) { throw 'Installation identity changed.' }
+    Assert-Blocked @{InboundAuthorization=$accepted.authorizationId} 'Business approval or purge blocked.'
+    Assert-TestListener
+    $http = [CertificateFixtureClient]::Open($url,$script:certificatePin)
+    try {
+        $null = Connect-CertificateFixture $credential
+        $remaining = @(Invoke-CertificateFixtureRequest GET $base)
+        $receipt = Invoke-CertificateFixtureRequest GET "$base/uninstall/receipts/$($accepted.planId)"
+        if ($remaining.Count -ne 1 -or !$remaining[0].enabled -or $remaining[0].applied -or $remaining[0].id -ne $other.id -or
+            $receipt.credentialId -ne $target.id -or $receipt.planId -cne $accepted.planId) { throw 'Incorrect inbound receipt or retained sibling.' }
+        Write-Output "PASS WindowsSystem inbound same identity, sibling, replay refusal and scoped receipt $($receipt.planId)"
+    } finally { $http.Dispose() }
+    # End product verification before disposing of the isolated, synthetic ledger.
+    & $uninstall @options -ExpectedInstallationId $original[0] | Out-Null
+    Assert-Removed
+    if ((Read-Record).installationId -ne $original[0]) { throw 'Wrong test data directory.' }
+    foreach ($relative in 'Proxy\state\inbound\proxy-server.protected.expiry','Proxy\state\inbound\proxy-server.protected',
+            'Proxy\config\inbound\proxy-server.head') {
+        $path = Join-Path $data $relative
+        for ($entry = $path; $entry -ne $env:ProgramData; $entry = Split-Path -Parent $entry) {
+            if (!$entry -or (Get-Item -LiteralPath $entry -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw 'Unexpected test path.'
+            }
+        }
+        Remove-Item -LiteralPath $path -Force
+    }
+    Install-Candidate
+    & $uninstall @options -ExpectedInstallationId $original[0] -RemoveData -ConfirmRemoveData | Out-Null
+    Assert-Removed
+    if (Test-Path -LiteralPath $data) { throw 'Unexpected retained data.' }
+    Remove-Item -LiteralPath $outside
+    Write-Output 'PASS WindowsSystem disposed isolated inbound fixtures and performed a fresh clean uninstall'
+}
+
 function Test-CertificateUninstall {
     function Grant-Access([string]$capability, [string]$target) {
         $grant = Invoke-CertificateFixtureRequest POST 'privileged/elevation' @{
@@ -2181,7 +2288,8 @@ if ($exerciseRecords) {
         }
         if ($certificateExercise) {
             Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $account
-            Test-CertificateUninstall
+            if ($ExerciseInboundUninstallOnly) { Test-InboundCredentialUninstall }
+            else { Test-CertificateUninstall }
             return
         }
         if ($exerciseCompose) {
