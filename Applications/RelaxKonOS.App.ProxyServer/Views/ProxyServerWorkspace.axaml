@@ -241,7 +241,10 @@
                     </Grid>
                   </DataTemplate></ListBox.ItemTemplate>
                 </ListBox>
-                <Button Content="{loc:Loc proxy_server.credentials}" Tag="CredentialEditor" Click="EditorButton_Click" IsEnabled="{Binding CanEdit}" HorizontalAlignment="Left" />
+                <WrapPanel Orientation="Horizontal">
+                  <Button Content="{loc:Loc proxy_server.credentials}" Tag="CredentialEditor" Click="EditorButton_Click" IsEnabled="{Binding CanEdit}" Margin="0,0,8,0" />
+                  <Button Content="{loc:Loc proxy_server.credential_handoff}" Command="{Binding AuthorizeCredentialUninstallCommand}" IsEnabled="{Binding CanHandOffCredential}" />
+                </WrapPanel>
 <StackPanel x:Name="CredentialEditor" IsVisible="False" Spacing="12">
 <StackPanel Spacing="4"><TextBlock Classes="field-label" Text="{loc:Loc proxy_server.name}" /><TextBox Text="{Binding CredentialName, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" MaxLength="128" /></StackPanel>
                 <StackPanel Spacing="4">

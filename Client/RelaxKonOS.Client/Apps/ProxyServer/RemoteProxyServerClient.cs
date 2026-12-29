@@ -55,6 +55,17 @@ public sealed class RemoteProxyServerClient(HttpClient http, IAuthSession sessio
     public Task<ProxyOperationAcceptedDto> RotateCredentialAsync(Guid id, ProxyServerCredentialRotation request, string key, CancellationToken ct) =>
         SendAsync<ProxyOperationAcceptedDto>(HttpMethod.Post, WithId(ProxyServerRoutes.CredentialRotatePattern, id), request, key, ct);
 
+    public Task<InboundCredentialReview> ReviewCredentialUninstallAsync(Guid id, CancellationToken ct) =>
+        SendAsync<InboundCredentialReview>(HttpMethod.Post,
+            WithId(ProxyServerRoutes.Credentials + ProxyServerRoutes.UninstallReviewPattern, id), null, null, ct);
+
+    public Task<InboundCredentialAuthorization> AuthorizeCredentialUninstallAsync(AuthorizeInboundCredential request, CancellationToken ct) =>
+        SendAsync<InboundCredentialAuthorization>(HttpMethod.Post,
+            WithId(ProxyServerRoutes.Credentials + ProxyServerRoutes.UninstallAuthorizePattern, request.Review.CredentialId), request, null, ct);
+
+    public Task<bool> RevokeCredentialUninstallAsync(RevokeInboundCredential request, CancellationToken ct) =>
+        SendAsync<bool>(HttpMethod.Post, ProxyServerRoutes.Credentials + ProxyServerRoutes.UninstallRevokePattern, request, null, ct);
+
     public Task<ProxyOperationAcceptedDto> DeleteCredentialAsync(Guid id, DeleteProxyServerCredential request, string key, CancellationToken ct) =>
         SendAsync<ProxyOperationAcceptedDto>(HttpMethod.Delete, WithId(ProxyServerRoutes.CredentialPattern, id), request, key, ct);
 
@@ -107,7 +118,7 @@ public sealed class RemoteProxyServerClient(HttpClient http, IAuthSession sessio
             Verify();
             throw new HttpRequestException(problem, null, response.StatusCode);
         }
-        if (typeof(T) == typeof(bool)) return (T)(object)true;
+        if (typeof(T) == typeof(bool)) return (T)(object)(response.StatusCode == System.Net.HttpStatusCode.NoContent);
         var result = await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, ct)
             ?? throw new InvalidDataException("proxy_server.response_invalid");
         Verify();

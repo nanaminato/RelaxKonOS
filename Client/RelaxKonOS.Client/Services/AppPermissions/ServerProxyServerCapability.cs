@@ -49,6 +49,15 @@ internal sealed class ServerProxyServerCapability(AppId appId, IAppPermissionMan
     public Task<ProxyOperationAcceptedDto> RotateCredentialAsync(Guid id, ProxyServerCredentialRotation request, string key, CancellationToken cancellationToken) =>
         ManageAsync((client, token) => client.RotateCredentialAsync(id, request, key, token), cancellationToken);
 
+    public Task<InboundCredentialReview> ReviewCredentialUninstallAsync(Guid id, CancellationToken ct) =>
+        InvokeAsync((client, token) => client.ReviewCredentialUninstallAsync(id, token), CoreAppPermissions.ServerProxyServerManage, ct);
+
+    public Task<InboundCredentialAuthorization> AuthorizeCredentialUninstallAsync(AuthorizeInboundCredential request, CancellationToken ct) =>
+        InvokeAsync((client, token) => client.AuthorizeCredentialUninstallAsync(request, token), CoreAppPermissions.ServerProxyServerManage, ct);
+
+    public Task<bool> RevokeCredentialUninstallAsync(RevokeInboundCredential request, CancellationToken ct) =>
+        InvokeAsync((client, token) => client.RevokeCredentialUninstallAsync(request, token), CoreAppPermissions.ServerProxyServerManage, ct);
+
     public Task<ProxyOperationAcceptedDto> DeleteCredentialAsync(Guid id, DeleteProxyServerCredential request, string key, CancellationToken cancellationToken) =>
         ManageAsync((client, token) => client.DeleteCredentialAsync(id, request, key, token), cancellationToken);
 

@@ -27,6 +27,7 @@ internal static class ProxyServerTransportChecks
         using var http = new HttpClient(handler);
         var client = new RemoteProxyServerClient(http, session);
         var id = Guid.NewGuid();
+        await VerifyInboundHandoffAsync(session);
         await client.SavePrincipalAsync(new(null, "New", null), "create", default);
         await client.SavePrincipalAsync(new(id, "Updated", null), "update", default);
         await client.RunLifecycleAsync(ProxyServerAction.Restart, "restart", default);
@@ -74,6 +75,8 @@ internal static class ProxyServerTransportChecks
         await scoped.ReadAsync(default);
         await RejectAsync<UnauthorizedAccessException>(() => scoped.ApplyAsync("key", default));
         await RejectAsync<UnauthorizedAccessException>(() => scoped.ExportAsync(credential, "uri", default));
+        await RejectAsync<UnauthorizedAccessException>(() => scoped.ReviewCredentialUninstallAsync(credential, default));
+        await RejectAsync<UnauthorizedAccessException>(() => scoped.RevokeCredentialUninstallAsync(new("private"), default));
         permissions.Granted.Add(AppPermissions.ServerProxyServerManage);
         await scoped.ApplyAsync("key", default);
         await RejectAsync<UnauthorizedAccessException>(() => scoped.ExportAsync(credential, "uri", default));
@@ -282,6 +285,88 @@ internal static class ProxyServerTransportChecks
             if (calls == 2) response.RequestMessage = new HttpRequestMessage(HttpMethod.Post, "https://other.invalid/export");
             if (calls == 3) auth.Endpoint = "https://other.invalid/";
             return Task.FromResult(response);
+        }
+    }
+
+    private static async Task VerifyInboundHandoffAsync(IAuthSession session)
+    {
+        var item = new ProxyServerCredential(Guid.NewGuid(), Guid.NewGuid(), "Device", [], false, null, false, new string('B', 64), 0);
+        using var handler = new InboundHandler(item);
+        using var http = new HttpClient(handler);
+        using var model = new ProxyServerViewModel(new RemoteProxyServerClient(http, session), (key, _) => key)
+        {
+            CanManage = true, SelectedCredential = item
+        };
+        var shown = 0;
+        var valid = false;
+        model.ShowCredentialCodeAsync = (grant, allowed) =>
+        {
+            shown++;
+            valid = allowed() && grant.AuthorizationId == handler.Code;
+            model.SelectedCredential = item with { Id = Guid.NewGuid() };
+            valid &= !allowed();
+            return Task.CompletedTask;
+        };
+        model.ConfirmAsync = (_, _) => Task.FromResult(false);
+        await model.AuthorizeCredentialUninstallCommand.ExecuteAsync(null);
+        model.ConfirmAsync = (_, _) =>
+        {
+            model.SelectedCredential = item with { Id = Guid.NewGuid() };
+            return Task.FromResult(true);
+        };
+        await model.AuthorizeCredentialUninstallCommand.ExecuteAsync(null);
+        model.SelectedCredential = item with { Enabled = true };
+        await model.AuthorizeCredentialUninstallCommand.ExecuteAsync(null);
+        if (handler.Reviews != 2 || handler.Authorizations != 0 || shown != 0 || model.CanHandOffCredential)
+            throw new InvalidOperationException("Cancelled, changed or enabled target reached handoff.");
+        model.SelectedCredential = item;
+        model.ConfirmAsync = (_, _) => Task.FromResult(true);
+        await model.AuthorizeCredentialUninstallCommand.ExecuteAsync(null);
+        if (handler.Authorizations != 1 || handler.Revocations != 1 || shown != 1 || !valid ||
+            model.OutcomeText.Resolve() != "proxy_server.uninstall_closed")
+            throw new InvalidOperationException("An unused handoff must be hidden and revoked exactly once.");
+        handler.WrongPlan = true;
+        model.SelectedCredential = item;
+        await model.AuthorizeCredentialUninstallCommand.ExecuteAsync(null);
+        if (handler.Authorizations != 2 || handler.Revocations != 2 || shown != 1)
+            throw new InvalidOperationException("A substituted plan was displayed or left unrevoked.");
+        Console.WriteLine("PASS inbound credential HTTPS routing, cancellation, late selection, hidden grant and revoke.");
+    }
+
+    private sealed class InboundHandler(ProxyServerCredential item) : HttpMessageHandler
+    {
+        public readonly string Code = $"inc-{item.Id:N}-" + new string('a', 64);
+        public int Reviews, Authorizations, Revocations;
+        public bool WrongPlan;
+        private InboundCredentialReview? _review;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.Method != HttpMethod.Post || request.RequestUri?.Host != "fixture.invalid" ||
+                request.Headers.Authorization?.Parameter != "fixture-access" || request.Headers.Contains("Idempotency-Key"))
+                throw new InvalidOperationException();
+            var path = request.RequestUri.PathAndQuery;
+            var root = ProxyServerRoutes.Credentials + $"/{item.Id:D}/uninstall/";
+            if (path == root + "review" && request.Content == null)
+            {
+                Reviews++;
+                _review = new($"uplan-{Guid.NewGuid():N}", item.Id, item.Name, item.RemovalRevision,
+                    DateTimeOffset.UtcNow.AddMinutes(3).ToUnixTimeSeconds(), new string('F', 64));
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(_review) };
+            }
+            if (path == root + "authorize" && _review != null && request.Content != null &&
+                await request.Content.ReadFromJsonAsync<AuthorizeInboundCredential>(ct) == new AuthorizeInboundCredential(_review, true))
+            {
+                Authorizations++;
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new InboundCredentialAuthorization(
+                    WrongPlan ? $"uplan-{Guid.NewGuid():N}" : _review.PlanId, item.Id, Code, DateTimeOffset.UtcNow.AddMinutes(2))) };
+            }
+            if (path == ProxyServerRoutes.Credentials + "/uninstall/revoke" && request.Content != null &&
+                await request.Content.ReadFromJsonAsync<RevokeInboundCredential>(ct) == new RevokeInboundCredential(Code))
+            {
+                Revocations++;
+                return new(HttpStatusCode.NoContent);
+            }
+            throw new InvalidOperationException();
         }
     }
 
