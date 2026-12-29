@@ -359,3 +359,4 @@ p5-481-desktop-pass.txt -text whitespace=cr-at-eol
 p5-481-android-report.txt -text whitespace=cr-at-eol
 p5-481-boundaries-pass.txt -text whitespace=cr-at-eol
 p5-481-backup-recovery.txt -text whitespace=cr-at-eol
+p5-482-boot4.txt -text whitespace=cr-at-eol
