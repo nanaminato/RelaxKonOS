@@ -516,6 +516,8 @@ Windows frps 生命周期另需 `FrpLifecycle + frps` 授权。Profile 与 frps 
 
 ### 入站代理凭据管理
 
+固定版本 `POST /api/v1.0/proxy-server/runtime/uninstall` 的 `keepData` 仅控制运行时文件。即使为 `false`，入站业务数据、配置修订和幂等回执仍保留。卸载确认后释放当前和回滚发布引用。组件中心的受管归档按其冻结计划执行。
+
 空账本处置要求系统版、`ProxyManage` 和当前工作区控制权。以下接口不接受查询参数，使用 `no-store`，不向代理队列写入新的操作回执。
 
 | 方法 | 路径 | 请求 | 结果 |

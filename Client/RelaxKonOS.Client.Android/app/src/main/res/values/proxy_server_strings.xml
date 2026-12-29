@@ -13,7 +13,7 @@
     <string name="proxy_server_action_rollback">Roll back</string>
     <string name="proxy_server_action_start">Start</string>
     <string name="proxy_server_action_stop">Stop</string>
-    <string name="proxy_server_action_uninstall_delete">Uninstall and delete data</string>
+    <string name="proxy_server_action_uninstall_delete">Uninstall and delete runtime files</string>
     <string name="proxy_server_action_uninstall_keep">Uninstall, keep data</string>
     <string name="proxy_server_action_upgrade">Upgrade runtime</string>
     <string name="proxy_server_action_validate">Validate draft</string>

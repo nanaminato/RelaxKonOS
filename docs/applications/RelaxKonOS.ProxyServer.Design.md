@@ -218,7 +218,7 @@ UI 先选择目标：VLESS/Trojan/Hysteria2 分享 URI、sing-box 配置、Mihom
 | `GET /capabilities`、`GET /status` | 平台、协议、构建特性与观测状态 |
 | `GET /runtime/releases`、`POST /runtime/install`、`POST /runtime/upgrade` | 受信任版本选择与安装操作 |
 | `POST /runtime/actions/{action}` | 固定枚举 start/stop/restart/enable/disable |
-| `POST /runtime/uninstall` | 明确保留或删除数据的卸载请求 |
+| `POST /runtime/uninstall` | 固定版本运行时卸载。`keepData` 仅控制 Helper 的运行时文件，保留入站业务账本 |
 | `GET /configuration`、`PUT /configuration` | 无秘密结构化草稿及 expectedRevision |
 | `POST /configuration/validate`、`POST /configuration/apply` | 校验与事务发布 |
 | `POST /configuration/rollback`、`POST /recovery` | 已知版本回滚和未完成事务恢复 |
@@ -320,7 +320,7 @@ UI 先选择目标：VLESS/Trojan/Hysteria2 分享 URI、sing-box 配置、Mihom
 
 安全不变量由 `Tests/ProxyServer`（服务层：修订冲突、幂等重放与冲突、凭据形状约束、订阅 token 只存哈希、匿名读取与撤销、发布前拒绝导出、到期不夹带草稿、回滚单步、脱敏投影与受保护状态文件）与 Android `ProxyServerRepositoryTest`、`OperationCenterTest` 覆盖。真机验收项（Windows SCM / Linux systemd 安装与升级回滚、端口与防火墙共存、各协议互通矩阵、崩溃与断联恢复）仍需在目标主机执行。
 
-受限联网的 Linux/Windows 宿主可由管理员在 Helper 的固定受保护运行目录放置 `runtime.archive`。安装仍验证当前平台固定版本清单中的大小限制、SHA-256、归档条目和原生版本；缓存不提供自定义下载源或二进制路径。在线下载的四分钟总期限覆盖响应正文。删除数据卸载同时删除该缓存。
+受限联网的 Linux/Windows 宿主可由管理员在 Helper 的固定受保护运行目录放置 `runtime.archive`。安装仍验证当前平台固定版本清单中的大小限制、SHA-256、归档条目和原生版本；缓存不提供自定义下载源或二进制路径。在线下载的四分钟总期限覆盖响应正文。删除运行时文件时同时删除该缓存。两种选项都保留已保存的配置、修订、凭据、密钥、订阅、到期交接记录和防重放回执。只有 Helper 确认运行时已移除才解除当前与回滚发布引用。
 
 2026-10-17 的 Linux systemd、REALITY/Vision 实际连接、轮换/停用/到期、端口冲突补偿及原生配置检查结果见 [验收记录](RelaxKonOS.ProxyServer.Design.md)。该记录单独列出未验收的平台与协议组合，不扩大运行时已验证协议清单。
 

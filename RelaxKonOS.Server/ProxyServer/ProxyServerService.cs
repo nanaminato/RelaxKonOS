@@ -403,9 +403,13 @@ public sealed class ProxyServerService(
             var state = await _publication.ReadStateAsync(ct);
             var status = await CallAsync<ProxyServerStatus>(PrivilegedOperationKind.ProxyServerAction,
                 new ProxyServerHelperRequest(Action: ProxyServerAction.Uninstall, KeepData: keepData), ct);
-            if (status.Installed) return "proxy_server.uninstall_failed";
-            if (!keepData) await store.WriteAsync(ProxyServerState.Empty, ct);
-            else if (state.Published is not null) await store.WriteAsync(state with { Published = null, PreviousPublished = null }, ct);
+            if (!status.Supported || status.Installed || status.Running || status.Applied || status.RecoveryRequired ||
+                status.ProblemCode is not null || status.ConfigurationHash is not null || status.Version is not null)
+                return "proxy_server.uninstall_failed";
+            // KeepData governs the Helper's runtime files. The inbound ledger,
+            // including the receipt of this operation, has its own deletion authority.
+            if (state.Published is not null || state.PreviousPublished is not null)
+                await store.WriteAsync(state with { Published = null, PreviousPublished = null }, CancellationToken.None);
             return null;
         }
         finally { store.Gate.Release(); }

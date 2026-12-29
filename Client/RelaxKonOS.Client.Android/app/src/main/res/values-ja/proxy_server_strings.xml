@@ -13,7 +13,7 @@
     <string name="proxy_server_action_rollback">元に戻す</string>
     <string name="proxy_server_action_start">開始</string>
     <string name="proxy_server_action_stop">停止</string>
-    <string name="proxy_server_action_uninstall_delete">アンインストールとデータ削除</string>
+    <string name="proxy_server_action_uninstall_delete">アンインストールしてランタイムファイルを削除</string>
     <string name="proxy_server_action_uninstall_keep">アンインストール（データ保持）</string>
     <string name="proxy_server_action_upgrade">ランタイムを更新</string>
     <string name="proxy_server_action_validate">下書きを検証</string>

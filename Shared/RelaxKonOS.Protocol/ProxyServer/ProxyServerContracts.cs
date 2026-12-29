@@ -285,6 +285,7 @@ public sealed record ProxyServerRuntimeRelease(
 
 public sealed record ProxyServerUpgradeRequest(string Version);
 
+/// <summary>KeepData controls runtime files only. Inbound business records require separate authorization.</summary>
 public sealed record ProxyServerUninstallRequest(bool KeepData = true);
 
 public sealed record ProxyServerSnapshot(

@@ -13,7 +13,7 @@
     <string name="proxy_server_action_rollback">回滚</string>
     <string name="proxy_server_action_start">启动</string>
     <string name="proxy_server_action_stop">停止</string>
-    <string name="proxy_server_action_uninstall_delete">卸载并删除数据</string>
+    <string name="proxy_server_action_uninstall_delete">卸载并删除运行时文件</string>
     <string name="proxy_server_action_uninstall_keep">卸载并保留数据</string>
     <string name="proxy_server_action_upgrade">升级运行时</string>
     <string name="proxy_server_action_validate">校验草稿</string>

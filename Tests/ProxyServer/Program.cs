@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging.Abstractions;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Privileged;
+using RelaxKonOS.Protocol.Proxy;
 using RelaxKonOS.Protocol.ProxyServer;
 using RelaxKonOS.Server.HostMode;
 using RelaxKonOS.Server.Privileged;
@@ -530,13 +531,41 @@ try
     await ThrowsAsync(() => queue.EnqueueAsync("actor", "same-key", "check", new { Value = 2 }, operations, _ => Task.FromResult<string?>(null), default), "proxy_server.idempotency_conflict");
     await ThrowsAsync(() => queue.EnqueueAsync("actor", " ", "check", new { Value = 1 }, operations, _ => Task.FromResult<string?>(null), default), "proxy_server.idempotency_key_required");
 
-    Check(await service.UninstallAsync(keepData: true, default) is null, "Uninstall keeping data");
-    var kept = await service.ReadAsync(default);
-    Check(kept.PublishedRevision is null && kept.Credentials.Count == 1, "Uninstall keeps credentials but drops the publication");
-    Check(await service.InstallAsync(default) is null, "Install runtime");
-    Check(await service.UninstallAsync(keepData: false, default) is null, "Uninstall discarding data");
-    var wiped = await service.ReadAsync(default);
-    Check(wiped.Credentials.Count == 0 && wiped.Configuration.Revision == 0, "Discarding data wipes every record");
+    var beforeUninstall = await store.ReadAsync(default);
+    Check(beforeUninstall.Published != null && beforeUninstall.Configuration.Revision > 0 && beforeUninstall.Credentials.Length == 1 &&
+        beforeUninstall.LastExpiryClaim != null && beforeUninstall.Receipts.Count > 0, "Expected published business state");
+    helper.UncertainUninstall = true;
+    Check(await service.UninstallAsync(false, default) == "proxy_server.uninstall_failed" &&
+        await store.MatchesAsync(beforeUninstall, default), "Unverified runtime removal cannot release the publication");
+    helper.UncertainUninstall = false;
+    foreach (var keepData in new[] { true, false })
+    {
+        if (!keepData)
+        {
+            Check(await service.InstallAsync(default) is null, "Install runtime");
+            Check(await service.ApplyAsync(default) is null, "Publish again before removing runtime files");
+        }
+        var beforeRemoval = await store.ReadAsync(default);
+        var calls = helper.UninstallCalls;
+        Task<ProxyOperationDto> RemoveRuntime() => queue.EnqueueAsync("actor", "runtime-remove-" + keepData,
+            "runtime.uninstall", new { keepData }, operations, ct => service.UninstallAsync(keepData, ct), default);
+        var request = await RemoveRuntime();
+        using var uninstallTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while ((await operations.GetAsync(request.OperationId, uninstallTimeout.Token))?.State is
+               ProxyOperationState.Running or ProxyOperationState.Queued)
+            await Task.Delay(20, uninstallTimeout.Token);
+        var again = await RemoveRuntime();
+        var remaining = await store.ReadAsync(default);
+        Check(again.OperationId == request.OperationId && again.State == ProxyOperationState.Succeeded &&
+            helper.UninstallCalls == calls + 1 && helper.LastKeepData == keepData, "Runtime removal must not replay");
+        var receipts = remaining.Receipts.Where(pair => pair.Value.OperationId == request.OperationId).ToArray();
+        Check(receipts.Length == 1, "Missing runtime removal receipt");
+        beforeRemoval.Receipts.Add(receipts[0].Key, receipts[0].Value);
+        Check(await store.MatchesAsync(beforeRemoval with { Published = null, PreviousPublished = null }, default),
+            "Removing runtime files must retain the business ledger and replay history");
+        Check(await store.ReviewEmptyAsync(default) == null, "Runtime removal cannot authorize retirement");
+    }
+    Console.WriteLine("PASS runtime file retention and deletion both preserve inbound records, revision, expiry history and original operation replay.");
     await ExpiryBoundaryChecks.RunAsync(root);
     await QueueBoundaryChecks.RunAsync();
     await QueueRecoveryChecks.RunAsync();
@@ -640,6 +669,9 @@ sealed class Helper : IPrivilegedOperationTransport
     internal bool LoseApplyResponse;
     internal int ApplyCalls;
     internal int StartCalls;
+    internal int UninstallCalls;
+    internal bool UncertainUninstall;
+    internal bool LastKeepData;
     private readonly List<string> applied = [];
     private bool installed = true;
     private bool running;
@@ -665,7 +697,19 @@ sealed class Helper : IPrivilegedOperationTransport
             switch (request.ProxyServer?.Action)
             {
                 case ProxyServerAction.Install or ProxyServerAction.Upgrade: installed = true; running = false; break;
-                case ProxyServerAction.Uninstall: installed = false; running = false; break;
+                case ProxyServerAction.Uninstall:
+                    UninstallCalls++;
+                    LastKeepData = request.ProxyServer.KeepData;
+                    if (UncertainUninstall)
+                    {
+                        value = new ProxyServerStatus(true, false, false, true, null, null, false, null);
+                        return Task.FromResult(new PrivilegedOperationResult(true,
+                            OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(value))));
+                    }
+                    installed = false;
+                    running = false;
+                    applied.Clear();
+                    break;
                 case ProxyServerAction.Start or ProxyServerAction.Restart: StartCalls++; running = true; break;
                 case ProxyServerAction.Stop or ProxyServerAction.Disable: running = false; break;
                 // Rollback restores the previous publication, so the reported hash is the one below the top of the stack.
