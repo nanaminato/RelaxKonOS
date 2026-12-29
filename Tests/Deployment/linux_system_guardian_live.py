@@ -1014,6 +1014,105 @@ if Path('/opt/test-bookmark-uninstall').is_file():
     assert not data.exists() and not program.exists()
     print('PASS LinuxSystem account bookmark uninstall and cleanup')
     raise SystemExit(0)
+if Path('/opt/test-database-recovery').is_file():
+    import hashlib
+    import pwd
+    owner = pwd.getpwnam("relaxkonos-server")
+    directory = data/'server'
+    main = directory/'relaxkonos.db'
+    alerts, audit = directory/'event-alerts.db', directory/'security-audit.db'
+    wal, rollback = directory/'event-alerts.db-wal', directory/'security-audit.db-journal'
+    # Let the installed writers release all three databases. The test
+    # connections exit with dirty state before the actual purge preflight.
+    subprocess.run(['systemctl', 'stop', 'relaxkonos-docker-watch.service', 'relaxkonos-guardian-watch.service',
+                    'relaxkonos-proxy-expiry.service', 'relaxkonos-certificate-renewal.timer',
+                    'relaxkonos-postgresql-backup.timer', 'relaxkonos-subscription-refresh.timer'], check=True)
+    subprocess.run(['systemctl', 'stop', 'relaxkonos-server.service'], check=True)
+    assert not pid('server') and all(file.is_file() for file in [main, audit, alerts])
+    def service_sql(script):
+        subprocess.run([sys.executable, '-I', '-c', script, alerts, audit], cwd='/',
+                       user=owner.pw_uid, group=owner.pw_gid, extra_groups=[], check=True, timeout=25)
+    service_sql("""
+import os, sqlite3, sys
+events, audit = [sqlite3.connect(path) for path in sys.argv[1:]]
+assert events.execute("pragma journal_mode=wal").fetchone()==("wal",)
+events.execute("create table recovery_probe(v integer)")
+events.commit()
+assert events.execute("pragma wal_checkpoint(truncate)").fetchone()[0]==0
+events.execute("insert into recovery_probe values (42)")
+events.commit()
+assert audit.execute("pragma journal_mode=delete").fetchone()==("delete",)
+audit.execute("pragma synchronous=full")
+audit.execute("pragma cache_size=8")
+audit.execute("create table recovery_probe(v integer, payload blob)")
+audit.executemany("insert into recovery_probe values (7, zeroblob(3500))", [()] * 180)
+audit.commit()
+audit.execute("begin immediate")
+audit.execute("update recovery_probe set v=99")
+os._exit(0)
+""")
+    assert wal.stat().st_size > 32 and rollback.stat().st_size > 512
+    def raw_count(db, value):
+        con = sqlite3.connect(db.as_uri()+'?immutable=1', uri=True)
+        try:
+            return con.execute('select count(*) from recovery_probe where v=?', (value,)).fetchone()[0]
+        finally:
+            con.close()
+    assert raw_count(alerts, 42) == 0 and raw_count(audit, 99) > 0
+    print('PASS service account committed only to WAL and spilled uncommitted changes to the audit database')
+    def digest(path):
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    initial = {path.name: digest(path) for path in (alerts, audit, wal, rollback)}
+    hook = Path('/opt/database-journal-failure')
+    hook.mkdir(mode=0o700)
+    script = hook/'rm'
+    script.write_text("""#!/bin/bash
+set -eu
+if [[ $# == 3 && $1 == -rf && $2 == -- && $3 == /var/lib/relaxkonos/server ]]; then
+    cd /var/lib/relaxkonos/server
+    test -f ../.purge-sqlite
+    /usr/bin/rm -- event-alerts.db-wal security-audit.db-journal
+    exit 1
+fi
+exec /usr/bin/rm "$@"
+""")
+    script.chmod(0o700)
+    result = subprocess.run(['bash', bundle/'deployment/bootstrap/uninstall-relaxkonos.sh',
+                             '--non-interactive', '--expected-installation-id', identity, '--remove-data'],
+                            env=dict(os.environ, PATH=str(hook)+':'+os.environ['PATH']),
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=110)
+    assert result.returncode == 70, result.returncode
+    receipt, = [json.loads(row.removeprefix('uninstall-execution ')) for row in result.stdout.splitlines()
+                if row.startswith('uninstall-execution ')]
+    failure, = receipt['failed']
+    assert failure['stage'] == 'CleanPlatformData' and failure['errorCode'] == 'uninstall.system_data_failed'
+    assert not receipt['succeeded'] and not receipt['recoveryMaterialPreserved']
+    claim = json.loads((data/'install-state.json').read_bytes())['purgeDatabase']
+    assert not wal.exists() and not rollback.exists() and not program.exists()
+    assert all(claim['files'][key][1] == value for key, value in initial.items())
+    assert all(digest(path) == initial[path.name] for path in (alerts, audit))
+    print('PASS approved removal lost only the two nonempty journals and preserved matching database files', receipt['planId'])
+    # Reject a replacement of the later member before publishing the earlier one.
+    rollback.write_bytes(b'wrong')
+    os.chown(rollback, owner.pw_uid, owner.pw_gid)
+    assert 'Interrupted database purge.' in install(expect=65)
+    assert rollback.read_bytes() == b'wrong' and not wal.exists() and not program.exists()
+    rollback.unlink()
+    assert install() == identity and not (data/'.purge-sqlite').exists()
+    service_sql("""
+import sqlite3, sys
+events, audit = [sqlite3.connect('file:' + path + '?mode=ro', uri=True) for path in sys.argv[1:]]
+assert events.execute("select v from recovery_probe").fetchall()==[(42,)]
+assert audit.execute("select v,count(*) from recovery_probe group by v").fetchall()==[(7,180)]
+for db in (events,audit):
+    assert db.execute("pragma quick_check").fetchall()==[("ok",)]
+    db.close()
+""")
+    print('PASS replacement journal blocked both writes, reinstall recovered committed WAL row and rolled back all 180 audit rows')
+    remove('--remove-data')
+    assert not program.exists() and not data.exists()
+    print('PASS LinuxSystem journal recovery and fresh purge')
+    raise SystemExit(0)
 if Path('/opt/test-component-uninstall').is_file():
     audit = Path('/var/lib/relaxkonos-deployment/component-cleanup.json')
     pending = data/'server/deployment/pending-transaction.json'
