@@ -1,0 +1,15 @@
+PASS WindowsSystem stateless507 bundle, acceptance script and 1434 manifest files verified
+PASS empty component host and Nginx archive verified
+PASS WindowsSystem Nginx 1.30.6 package upload, installation receipt, binary hash and two pre-stop purge refusals
+PASS default platform uninstall and reinstall retained Nginx program, site and configuration
+PASS WindowsSystem managed Nginx loopback HTTP 200 with same automatic SCM service PID and master before, after uninstall and after reinstall
+PASS WindowsSystem revoked grant and unapproved site purge refused before stop with unchanged service, site, bookmark and no component receipt
+PASS WindowsSystem five completed steps, bookmark conflict, Guardian and platform not executed, no retry grant uplan-5a0610e32d2248ec82eca819e173cf35
+PASS offline transaction preserved one bookmark, one prior receipt and one unconsumed sealed grant
+PASS loopback Nginx listener closed after explicit removal
+PASS explicit Nginx removal, nested and external receipts matched, binary absent, configuration and site intact
+PASS restarted original services, prior receipt and bookmark intact, failed receipt absent, sealed grant retired and reuse refused
+PASS new bookmark-only plan succeeded, component receipts unchanged and site preserved uplan-769d1a5ced464339ae2104d5914a98ab
+PASS WindowsSystem same identity and keys, one durable bookmark receipt, empty list and replay refused
+PASS retained Nginx data blocked purge after reinstall, isolated fixture handoff survived final platform purge
+PASS removed temporary Windows account and profile

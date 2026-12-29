@@ -1,0 +1,11 @@
+PASS all four platform modes report uncertain recovery after approved data cleanup fails.
+PASS LinuxSystem and LinuxUser pre-approval refusal retry with and without Guardian and verified checks.
+PASS: P5 decoupled uninstall planning, mandatory blockers, fail-stop execution, and retry receipt reconciliation.
+PASS: Windows personal stop signal shuts down the current user's test host.
+PASS P5 offline definition backup revocation, mode, shutdown seal, replaced object and single-use receipt.
+PASS P5 custom backup scope, registration withdrawal, invalid inventory, exact target and receipt.
+PASS P5 interruption after ledger commit, SQLite rollback, replay denial, replacement retained and keyless recovery.
+PASS: P5 bookmark receipt conflict rolled back, isolated both accounts and required fresh authority after restart.
+PASS tunnel uninstall purpose, cancellation, one stop check per profile, two drafts, late rotation and single-use token removal.
+PASS: P5 proxy authorization, exact shared file, replaced audit, ordered commit and later drift.
+PASS: P5 bookmark handoff, logout, supersession, drift, account isolation and single-use commit.

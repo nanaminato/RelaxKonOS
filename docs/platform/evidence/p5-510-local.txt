@@ -1,0 +1,5 @@
+PASS WindowsStatelessAcceptance.ps1 parser
+PASS ExerciseNginxOnly requires isolated VM acknowledgement
+PASS ExerciseRunningNginxOnly requires isolated VM acknowledgement
+PASS ExerciseNginxBookmarkOnly requires isolated VM acknowledgement
+PASS ExerciseNginxBookmarkConflictOnly requires isolated VM acknowledgement
