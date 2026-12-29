@@ -17,7 +17,7 @@ class ProxyServerDraftTest {
     private fun text(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
     private val config = ProxyServerConfiguration(7L, emptyList(), "https://example.invalid/sub")
 
-    private val principal = ProxyServerPrincipal("owner", "Team", null, 1)
+    private val principal = ProxyServerPrincipal("owner", "Team", null, 1, "A".repeat(64))
     private val inbound = ProxyServerInbound("id", "Original", ProxyServerProtocol.VlessReality, "0.0.0.0",
         24443, "example.invalid", 24443, "example.invalid", null, "example.invalid", 443, "/proxy", true)
 

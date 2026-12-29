@@ -124,10 +124,12 @@ public static class ProxyServerEndpoints
                     : QueueAsync(context, queue, operations, "principal.save", request with { Id = id },
                         (execution, token) => execution.SavePrincipalAsync(request with { Id = id }, token), ct))
             .RequireAuthorization(ManagePolicy).WithTags("Proxy Server");
-        app.MapDelete(Route(ProxyServerRoutes.PrincipalPattern), (Guid id, HttpContext context, ProxyServerOperationQueue queue,
-                ProxyOperationStore operations, CancellationToken ct) =>
-                QueueAsync(context, queue, operations, "principal.delete", new { id },
-                    (execution, token) => execution.DeletePrincipalAsync(id, token), ct))
+        app.MapDelete(Route(ProxyServerRoutes.PrincipalPattern), (Guid id,
+                [Microsoft.AspNetCore.Mvc.FromBody] DeleteProxyServerRecord? request, HttpContext context,
+                ProxyServerOperationQueue queue, ProxyOperationStore operations, CancellationToken ct) =>
+                id == Guid.Empty || request is null || !request.Valid() ? Task.FromResult(BadRequest("proxy_server.request_invalid"))
+                    : QueueAsync(context, queue, operations, "principal.delete", new { id, request },
+                        (execution, token) => execution.DeletePrincipalAsync(id, request, token), ct))
             .RequireAuthorization(ManagePolicy).WithTags("Proxy Server");
 
         app.MapPost(ProxyServerRoutes.Credentials, (ProxyServerCredentialRequest? request, HttpContext context,
@@ -144,7 +146,7 @@ public static class ProxyServerEndpoints
                         (execution, token) => execution.SaveCredentialAsync(request with { Id = id }, token), ct))
             .RequireAuthorization(ManagePolicy).WithTags("Proxy Server");
         app.MapDelete(Route(ProxyServerRoutes.CredentialPattern), (Guid id,
-                [Microsoft.AspNetCore.Mvc.FromBody] DeleteProxyServerCredential? request, HttpContext context,
+                [Microsoft.AspNetCore.Mvc.FromBody] DeleteProxyServerRecord? request, HttpContext context,
                 ProxyServerOperationQueue queue, ProxyOperationStore operations, CancellationToken ct) =>
                 request is null || !request.Valid() ? Task.FromResult(BadRequest("proxy_server.request_invalid"))
                     : QueueAsync(context, queue, operations, "credential.delete", new { id, request },

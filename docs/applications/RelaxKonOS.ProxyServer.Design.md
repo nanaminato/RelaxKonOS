@@ -228,6 +228,8 @@ UI 先选择目标：VLESS/Trojan/Hysteria2 分享 URI、sing-box 配置、Mihom
 | `POST /credentials/{id}/export` | 单次授权获取敏感连接配置 |
 | `GET /subscriptions`、`POST /subscriptions`、`DELETE /subscriptions/{id}` | 无 token 列表、签发与撤销 |
 
+代理用户和凭据在线删除共用 `DeleteProxyServerRecord` 请求体。删除代理用户时先确认显示名称、ID 和关联账户。服务端在发布锁内复核唯一的代理用户、名称、账户关联和凭据归属。若仍有任何凭据（包括已禁用项）则返回 `proxy_server.principal_has_credentials`。重名不影响按 ID 定位，重复 ID 或修订不符返回 `proxy_server.principal_changed`。删除仅移除这条归属记录，关联账户保留。
+
 单条凭据在线删除要求先读取当前元数据。桌面端与 [Android](../../Client/RelaxKonOS.Client.Android/docs/features/ProxyServer.md) 显示名称、ID 和将立即撤销的未撤销订阅数 `subscriptionsToRevoke`。删除请求体必须是 `{"confirmed":true,"expectedRevision":"…"}`，原样回传 `removalRevision`（64 位大写十六进制，ID 不唯一时为空且禁止删除）。缺失确认、格式错误或多余字段返回 400。幂等指纹包含目标和确认内容。
 
 执行时在发布锁内重新核对当前进程签发的校验值，覆盖凭据及密值、使用者、授权入站、关联订阅和当前、回滚及待发布版本中的该凭据。轮换、签发订阅或重启后须刷新再确认，过时请求以 `proxy_server.credential_changed` 失败。成功仅删除草稿凭据并撤销其订阅。已发布配置仍须另外发布变更，保留回滚材料。这一操作不授权平台卸载时清除整份账本。

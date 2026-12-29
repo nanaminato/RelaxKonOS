@@ -134,7 +134,15 @@ internal class ProxyServerViewModel(private val session: AuthSession, private va
         repository.savePrincipal(active, id, SaveProxyServerPrincipal(id, displayName, userId))
     }
 
-    fun deletePrincipal(id: String) = operation { active -> repository.deletePrincipal(active, id) }
+    fun deletePrincipal(expected: SessionState.Active, reviewed: ProxyServerPrincipal) {
+        if (owner !== expected || activeSession !== expected || !state.ready) return
+        if (reviewed.credentialCount != 0 || reviewed.removalRevision.isEmpty() ||
+            state.facts?.principals?.singleOrNull { it.id == reviewed.id } != reviewed) {
+            state = state.copy(problemCode = "proxy_server.principal_changed")
+            return
+        }
+        operation { repository.deletePrincipal(expected, reviewed.id, DeleteProxyServerRecord(reviewed.removalRevision)) }
+    }
 
     fun saveCredential(id: String?, principalId: String, name: String, inboundIds: List<String>, enabled: Boolean,
         expiresAtMillis: Long?) = operation { active ->
@@ -218,7 +226,7 @@ internal class ProxyServerViewModel(private val session: AuthSession, private va
         }
         operation {
             if (selectedCredentialId == reviewed.id) selectCredential(null)
-            repository.deleteCredential(expected, reviewed.id, DeleteProxyServerCredential(reviewed.removalRevision))
+            repository.deleteCredential(expected, reviewed.id, DeleteProxyServerRecord(reviewed.removalRevision))
         }
     }
 

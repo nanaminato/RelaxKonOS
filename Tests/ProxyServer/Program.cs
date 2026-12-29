@@ -90,7 +90,7 @@ try
     Check(tablet.InboundIds.Count == 2, "Shareable credential keeps both inbounds");
     Check(await service.SaveAsync(new(3, [reality]), default) == "proxy_server.inbound_has_credentials",
         "An inbound still named by a credential cannot be dropped");
-    var tabletRemoval = new DeleteProxyServerCredential(true, tablet.RemovalRevision);
+    var tabletRemoval = new DeleteProxyServerRecord(true, tablet.RemovalRevision);
     Check(tabletRemoval.Valid() && tablet.SubscriptionsToRevoke == 0 &&
         await service.DeleteCredentialAsync(tablet.Id, tabletRemoval with { Confirmed = false }, default) == "proxy_server.request_invalid",
         "An unconfirmed removal must not touch a credential");
@@ -102,10 +102,30 @@ try
         "Delete only the reviewed second credential");
     Check(await service.SaveAsync(new(3, [trojan with { Id = realityId }, reality2]), default) == "proxy_server.inbound_has_credentials",
         "Changing an inbound authentication type cannot retain incompatible credentials");
-    Check(await service.DeletePrincipalAsync(alice, default) == "proxy_server.principal_has_credentials",
+    var aliceReview = new DeleteProxyServerRecord(true, (await service.ReadAsync(default)).Principals.Single(p => p.Id == alice).RemovalRevision);
+    Check(await service.DeletePrincipalAsync(alice, aliceReview, default) == "proxy_server.principal_has_credentials",
         "A principal with credentials cannot be deleted");
-    Check(await service.DeletePrincipalAsync(Guid.NewGuid(), default) == "proxy_server.principal_not_found",
+    Check(await service.DeletePrincipalAsync(Guid.NewGuid(), aliceReview, default) == "proxy_server.principal_not_found",
         "Deleting an unknown principal is refused");
+    Check(await service.SavePrincipalAsync(new(null, "Spare", null), default) is null, "Create an unused principal");
+    var spare = (await service.ReadAsync(default)).Principals.Single(p => p.DisplayName == "Spare");
+    var removal = new DeleteProxyServerRecord(true, spare.RemovalRevision);
+    Check(await service.DeletePrincipalAsync(spare.Id, removal with { Confirmed = false }, default) == "proxy_server.request_invalid" &&
+        await service.DeletePrincipalAsync(spare.Id, tabletRemoval, default) == "proxy_server.principal_changed" &&
+        await service.SavePrincipalAsync(new(spare.Id, "Spare", "linked"), default) is null &&
+        await service.DeletePrincipalAsync(spare.Id, removal, default) == "proxy_server.principal_changed",
+        "Account changes, a credential revision or missing consent must prevent principal deletion");
+    var linked = (await service.ReadAsync(default)).Principals.Single(p => p.Id == spare.Id);
+    var cleanState = await store.ReadAsync(default);
+    await store.WriteAsync(cleanState with { Principals = [.. cleanState.Principals, cleanState.Principals.Single(p => p.Id == spare.Id)] }, default);
+    var linkedReview = new DeleteProxyServerRecord(true, linked.RemovalRevision);
+    Check((await service.ReadAsync(default)).Principals.Where(p => p.Id == spare.Id).All(p => p.RemovalRevision == "") &&
+        await service.DeletePrincipalAsync(spare.Id, linkedReview, default) == "proxy_server.principal_changed",
+        "Ambiguous principal IDs cannot be confirmed");
+    await store.WriteAsync(cleanState, default);
+    Check(await service.DeletePrincipalAsync(spare.Id, linkedReview, default) is null &&
+        (await service.ReadAsync(default)).Principals.Single(p => p.Id == alice).RemovalRevision == aliceReview.ExpectedRevision,
+        "Remove only the reviewed principal without changing a sibling");
     Check(await service.SaveAsync(new(3, [reality]), default) is null, "Drop the unused inbound");
 
     await ThrowsAsync(() => service.ExportAsync(new(phone.Id, "uri"), default), "proxy_server.configuration_not_applied");

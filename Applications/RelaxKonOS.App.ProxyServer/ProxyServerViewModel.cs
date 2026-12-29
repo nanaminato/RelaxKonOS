@@ -378,9 +378,19 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
     [RelayCommand] private Task DeletePrincipalAsync() => RunAsync(async () =>
     {
         RequireManage();
-        if (SelectedPrincipal is null) return;
-        if (!await ConfirmDestructiveAsync("proxy_server.delete_principal", "proxy_server.delete_principal_warning")) return;
-        await SubmitAsync(key => client.DeletePrincipalAsync(SelectedPrincipal.Id, key, _lifetime.Token), "proxy_server.saved");
+        if (SelectedPrincipal is not { } selected || ConfirmAsync is not { } confirm) return;
+        var request = new DeleteProxyServerRecord(true, selected.RemovalRevision);
+        if (selected.CredentialCount != 0 || selected.Id == Guid.Empty || !request.Valid())
+        {
+            OutcomeText = ProblemText(selected.CredentialCount > 0
+                ? "proxy_server.principal_has_credentials" : "proxy_server.principal_changed");
+            return;
+        }
+        if (!await confirm(Key("proxy_server.delete_principal"), Format("proxy_server.delete_principal_warning",
+                selected.DisplayName, selected.Id, selected.RelaxKonOSUserId ?? "—")) ||
+            _invalidated || !ReferenceEquals(selected, SelectedPrincipal)) return;
+        RequireManage();
+        await SubmitAsync(key => client.DeletePrincipalAsync(selected.Id, request, key, _lifetime.Token), "proxy_server.saved");
         AcceptEditorChanges();
     });
 
@@ -425,7 +435,7 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
     {
         RequireManage();
         if (SelectedCredential is not { Enabled: false, Applied: false, SubscriptionsToRevoke: 0 } selected ||
-            selected.Id == Guid.Empty || !new DeleteProxyServerCredential(true, selected.RemovalRevision).Valid() ||
+            selected.Id == Guid.Empty || !new DeleteProxyServerRecord(true, selected.RemovalRevision).Valid() ||
             ConfirmAsync is not { } confirm || ShowCredentialCodeAsync is not { } show) return;
         bool Current() => !_invalidated && CanManage && !HasEditorConflict && ReferenceEquals(selected, SelectedCredential);
         string? revoke = null;
@@ -478,7 +488,7 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
     {
         RequireManage();
         if (SelectedCredential is not { } selected || ConfirmAsync is not { } confirm) return;
-        var request = new DeleteProxyServerCredential(true, selected.RemovalRevision);
+        var request = new DeleteProxyServerRecord(true, selected.RemovalRevision);
         if (!request.Valid() || selected.SubscriptionsToRevoke < 0)
         {
             OutcomeText = ProblemText("proxy_server.credential_changed");

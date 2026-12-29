@@ -119,7 +119,8 @@ public sealed record ProxyServerPrincipal(
     Guid Id,
     string DisplayName,
     string? RelaxKonOSUserId,
-    int CredentialCount);
+    int CredentialCount,
+    string RemovalRevision);
 
 public sealed record SaveProxyServerPrincipal(Guid? Id, string DisplayName, string? RelaxKonOSUserId);
 
@@ -136,7 +137,7 @@ public sealed record ProxyServerCredential(
     int SubscriptionsToRevoke);
 
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
-public sealed record DeleteProxyServerCredential(bool Confirmed, string ExpectedRevision)
+public sealed record DeleteProxyServerRecord(bool Confirmed, string ExpectedRevision)
 {
     public bool Valid() => Confirmed && ExpectedRevision is { Length: 64 } && ExpectedRevision.All(char.IsAsciiHexDigitUpper);
 }

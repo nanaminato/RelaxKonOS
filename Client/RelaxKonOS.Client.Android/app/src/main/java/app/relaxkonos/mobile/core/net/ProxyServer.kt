@@ -46,7 +46,7 @@ data class ProxyServerInbound(
 
 data class ProxyServerConfiguration(val revision: Long, val inbounds: List<ProxyServerInbound>, val subscriptionBaseUrl: String?)
 
-data class ProxyServerPrincipal(val id: String, val displayName: String, val userId: String?, val credentialCount: Int)
+data class ProxyServerPrincipal(val id: String, val displayName: String, val userId: String?, val credentialCount: Int, val removalRevision: String)
 
 /** Metadata only. The uuid or password stays behind the export route. */
 data class ProxyServerCredential(
@@ -188,10 +188,10 @@ class SaveProxyServerCredential(val id: String?, val principalId: String, val na
         }
 }
 
-private val credentialRevision = Regex("[0-9A-F]{64}")
+private val removalRevisionPattern = Regex("[0-9A-F]{64}")
 
-class DeleteProxyServerCredential(val expectedRevision: String) {
-    init { require(credentialRevision.matches(expectedRevision)) }
+class DeleteProxyServerRecord(val expectedRevision: String) {
+    init { require(removalRevisionPattern.matches(expectedRevision)) }
     fun body() = JsonBody().bool("confirmed", true).string("expectedRevision", expectedRevision)
 }
 
@@ -279,7 +279,8 @@ object ProxyServerWire {
 
     fun principal(payload: String) = principal(JSONObject(payload))
     internal fun principal(j: JSONObject) = ProxyServerPrincipal(
-        id(j, "id"), j.getString("displayName"), j.text("relaxKonOSUserId"), j.getInt("credentialCount"))
+        id(j, "id"), j.getString("displayName"), j.text("relaxKonOSUserId"), (j.get("credentialCount") as Int).also { require(it >= 0) },
+        (j.get("removalRevision") as String).also { require(it.isEmpty() || removalRevisionPattern.matches(it)) })
 
     fun principals(payload: String) = array(payload) { principal(it) }
 
@@ -287,7 +288,7 @@ object ProxyServerWire {
     internal fun credential(j: JSONObject) = ProxyServerCredential(
         id(j, "id"), id(j, "principalId"), j.getString("name"), ids(j, "inboundIds"), j.getBoolean("enabled"),
         j.text("expiresAt")?.let(IsoInstant::requireEpochMillis), j.getBoolean("applied"),
-        (j.get("removalRevision") as String).also { require(it.isEmpty() || credentialRevision.matches(it)) },
+        (j.get("removalRevision") as String).also { require(it.isEmpty() || removalRevisionPattern.matches(it)) },
         (j.get("subscriptionsToRevoke") as Int).also { require(it >= 0) })
 
     fun credentials(payload: String) = array(payload) { credential(it) }

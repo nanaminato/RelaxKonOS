@@ -26,7 +26,7 @@ class ProxyServerHttpTest {
         server.start()
         try {
             val result = RelaxKonApi("test", "test").proxyServerDeleteCredential(
-                "http://127.0.0.1:${server.address.port}", "fixture", id, DeleteProxyServerCredential("C".repeat(64)), "review")
+                "http://127.0.0.1:${server.address.port}", "fixture", id, DeleteProxyServerRecord("C".repeat(64)), "review")
             assertEquals(listOf(Triple("DELETE", "/api/v1.0/proxy-server/credentials/$id", "review")), requests)
             val body = org.json.JSONObject(bodies.single())
             assertEquals(2, body.length())

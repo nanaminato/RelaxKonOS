@@ -69,8 +69,8 @@ class ProxyServerRepository(private val gateway: RelaxKonGateway, private val se
     suspend fun savePrincipal(owner: SessionState.Active, id: String?, request: SaveProxyServerPrincipal): ApiResult<ProxyOperation> =
         queued(owner, KIND_PRINCIPAL) { u, t, k -> gateway.proxyServerSavePrincipal(u, t, id, request, k) }
 
-    suspend fun deletePrincipal(owner: SessionState.Active, id: String): ApiResult<ProxyOperation> =
-        queued(owner, KIND_PRINCIPAL) { u, t, k -> gateway.proxyServerDeletePrincipal(u, t, id, k) }
+    suspend fun deletePrincipal(owner: SessionState.Active, id: String, request: DeleteProxyServerRecord): ApiResult<ProxyOperation> =
+        queued(owner, KIND_PRINCIPAL) { u, t, k -> gateway.proxyServerDeletePrincipal(u, t, id, request, k) }
 
     suspend fun saveCredential(owner: SessionState.Active, id: String?, request: SaveProxyServerCredential): ApiResult<ProxyOperation> =
         queued(owner, KIND_CREDENTIAL) { u, t, k -> gateway.proxyServerSaveCredential(u, t, id, request, k) }
@@ -93,7 +93,7 @@ class ProxyServerRepository(private val gateway: RelaxKonGateway, private val se
     suspend fun revokeUninstall(owner: SessionState.Active, grant: InboundUninstallGrant) =
         read(owner) { u, t -> manage(owner); gateway.revokeInboundUninstall(u, t, grant) }
 
-    suspend fun deleteCredential(owner: SessionState.Active, id: String, request: DeleteProxyServerCredential): ApiResult<ProxyOperation> =
+    suspend fun deleteCredential(owner: SessionState.Active, id: String, request: DeleteProxyServerRecord): ApiResult<ProxyOperation> =
         queued(owner, KIND_CREDENTIAL) { u, t, k -> gateway.proxyServerDeleteCredential(u, t, id, request, k) }
 
     /** The token is returned to the caller exactly once; nothing here stores or re-reads it. */

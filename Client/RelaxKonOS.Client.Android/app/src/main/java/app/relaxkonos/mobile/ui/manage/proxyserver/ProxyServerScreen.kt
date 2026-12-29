@@ -31,7 +31,11 @@ import app.relaxkonos.mobile.ui.theme.Spacing
 import java.text.DateFormat
 import java.util.Date
 
-private data class ProxyServerConfirmation(val credential: ProxyServerCredential? = null, val action: () -> Unit)
+private data class ProxyServerConfirmation(
+    val credential: ProxyServerCredential? = null,
+    val principal: ProxyServerPrincipal? = null,
+    val action: () -> Unit
+)
 private data class CredentialDraft(val credential: ProxyServerCredential?)
 private data class InboundDraft(val configuration: ProxyServerConfiguration, val inbound: ProxyServerInbound?)
 private data class PrincipalDraft(val principal: ProxyServerPrincipal?)
@@ -234,8 +238,11 @@ fun ProxyServerScreen(onBack: () -> Unit, modifier: Modifier = Modifier, onOpenC
                                 style = MaterialTheme.typography.bodySmall)
                         }
                         if (canManage) TextButton(onClick = { principalDraft = PrincipalDraft(principal) }) { Text(stringResource(R.string.common_edit)) }
-                        if (canManage) TextButton(onClick = {
-                            confirm = ProxyServerConfirmation { model.deletePrincipal(principal.id) }
+                        if (canManage) TextButton(enabled = state.ready && principal.credentialCount == 0 &&
+                            principal.removalRevision.isNotEmpty(), onClick = {
+                            confirm = ProxyServerConfirmation(principal = principal) {
+                                owner?.let { model.deletePrincipal(it, principal) }
+                            }
                         }) { ActionLabel(R.string.common_delete) }
                     }
                 }
@@ -419,9 +426,14 @@ fun ProxyServerScreen(onBack: () -> Unit, modifier: Modifier = Modifier, onOpenC
             title = { Text(stringResource(R.string.proxy_server_confirm_title)) },
             text = {
                 val credential = request.credential
-                Text(if (credential == null) stringResource(R.string.proxy_server_confirm_note)
-                    else stringResource(R.string.proxy_server_delete_credential_warning,
-                        credential.name, credential.id, credential.subscriptionsToRevoke))
+                val principal = request.principal
+                Text(when {
+                    principal != null -> stringResource(R.string.proxy_server_delete_principal_warning,
+                        principal.displayName, principal.id, principal.userId ?: "—")
+                    credential != null -> stringResource(R.string.proxy_server_delete_credential_warning,
+                        credential.name, credential.id, credential.subscriptionsToRevoke)
+                    else -> stringResource(R.string.proxy_server_confirm_note)
+                })
             },
             confirmButton = {
                 Button(enabled = !state.busy, onClick = { confirm = null; request.action() }) { Text(stringResource(R.string.proxy_server_confirm_title)) }

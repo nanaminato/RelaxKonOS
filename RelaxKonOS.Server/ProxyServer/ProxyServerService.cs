@@ -57,8 +57,11 @@ public sealed class ProxyServerService(
                         && p.InboundIds.Order().SequenceEqual(c.InboundIds.Order())),
                 duplicateIds.Contains(c.Id) ? "" : RemovalRevision(state, c, subscriptionsByCredential[c.Id]),
                 subscriptionsByCredential[c.Id].Count(s => !s.Revoked))).ToArray();
+            var ambiguous = state.Principals.GroupBy(p => p.Id).Where(g => g.Skip(1).Any()).Select(g => g.Key).ToHashSet();
+            var owned = state.Credentials.ToLookup(c => c.PrincipalId);
             var principals = state.Principals.Select(p => new ProxyServerPrincipal(p.Id, p.DisplayName, p.RelaxKonOSUserId,
-                credentials.Count(c => c.PrincipalId == p.Id))).ToArray();
+                owned[p.Id].Count(), p.Id == Guid.Empty || ambiguous.Contains(p.Id)
+                    ? "" : PrincipalRevision(p, owned[p.Id]))).ToArray();
             var subscriptions = state.Subscriptions.Select(s => new ProxyServerSubscription(s.Id, s.CredentialId,
                 s.Formats, s.CreatedAt, s.ExpiresAt, s.Revoked)).ToArray();
             return new ProxyServerSnapshot(state.Configuration, principals, credentials, subscriptions,
@@ -126,14 +129,25 @@ public sealed class ProxyServerService(
         finally { store.Gate.Release(); }
     }
 
-    public async Task<string?> DeletePrincipalAsync(Guid id, CancellationToken ct)
+    internal static string PrincipalRevision(StoredPrincipal principal, IEnumerable<StoredCredential> owned)
     {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new { principal, credentialIds = owned.Select(c => c.Id).Order() });
+        try { return Convert.ToHexString(HMACSHA256.HashData(RemovalKey, bytes)); }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
+
+    public async Task<string?> DeletePrincipalAsync(Guid id, DeleteProxyServerRecord request, CancellationToken ct)
+    {
+        if (id == Guid.Empty || !request.Valid()) return "proxy_server.request_invalid";
         await store.Gate.WaitAsync(ct);
         try
         {
             var state = await _publication.ReadStateAsync(ct);
-            if (state.Principals.All(p => p.Id != id)) return "proxy_server.principal_not_found";
+            var matches = state.Principals.Where(p => p.Id == id).ToArray();
+            if (matches.Length == 0) return "proxy_server.principal_not_found";
+            if (matches.Length != 1) return "proxy_server.principal_changed";
             if (state.Credentials.Any(c => c.PrincipalId == id)) return "proxy_server.principal_has_credentials";
+            if (request.ExpectedRevision != PrincipalRevision(matches[0], [])) return "proxy_server.principal_changed";
             await store.WriteAsync(state with { Principals = state.Principals.Where(p => p.Id != id).ToArray() }, ct);
             return null;
         }
@@ -212,7 +226,7 @@ public sealed class ProxyServerService(
         finally { CryptographicOperations.ZeroMemory(bytes); }
     }
 
-    public async Task<string?> DeleteCredentialAsync(Guid id, DeleteProxyServerCredential request, CancellationToken ct)
+    public async Task<string?> DeleteCredentialAsync(Guid id, DeleteProxyServerRecord request, CancellationToken ct)
     {
         if (!request.Valid()) return "proxy_server.request_invalid";
         await store.Gate.WaitAsync(ct);

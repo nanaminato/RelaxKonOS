@@ -516,11 +516,13 @@ Windows frps 生命周期另需 `FrpLifecycle + frps` 授权。Profile 与 frps 
 
 ### 入站代理凭据管理
 
+`DELETE /api/v1.0/proxy-server/principals/{id}` 需要 `ProxyManage`、幂等键和 `DeleteProxyServerRecord`。与删除单条凭据相同，必须提交 `confirmed=true` 和当前记录的 `removalRevision` 作为 `expectedRevision`（64 位大写十六进制）。缺失或无效请求返回 400。202 表示已入队，执行时复核 ID、名称和关联账户，拒绝重复 ID 和任何仍有凭据的代理用户。
+
 以下相对路由以 `/api/v1.0/proxy-server/credentials` 为根，要求 `ProxyManage`。卸载交接只开放给系统版控制端。授权、撤销和回执均不经运行时操作队列。
 
 | 方法 | 路径 | 请求 | 结果 |
 |---|---|---|---|
-| DELETE | `/{id}` | `DeleteProxyServerCredential` 与幂等键 | 202，按复核修订删除并撤销其订阅 |
+| DELETE | `/{id}` | `DeleteProxyServerRecord` 与幂等键 | 202，按复核修订删除并撤销其订阅 |
 | POST | `/{id}/uninstall/review` | 无 | `InboundCredentialReview`，确认对象、修订及期限，绑定登录会话 |
 | POST | `/{id}/uninstall/authorize` | `AuthorizeInboundCredential`，完整评审和 `confirmed=true` | `InboundCredentialAuthorization`，最长五分钟 |
 | POST | `/uninstall/revoke` | `RevokeInboundCredential`，仅含 `authorizationId` | 204，限原会话停服前 |

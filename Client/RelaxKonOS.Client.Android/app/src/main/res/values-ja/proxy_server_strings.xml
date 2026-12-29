@@ -20,6 +20,8 @@
     <string name="proxy_server_applied">反映を確認済み</string>
     <string name="proxy_server_boot_disabled">自動起動は無効</string>
     <string name="proxy_server_boot_enabled">自動起動を有効化済み</string>
+    <string name="proxy_server_delete_principal_warning">プロキシユーザー「%1$s」（%2$s）を削除しますか？関連するアカウント（%3$s）は保持されます。</string>
+    <string name="proxy_server_problem_principal_changed">プロキシユーザーが変更されたか、資格情報が残っています。更新して確認してください。</string>
     <string name="proxy_server_delete_credential_warning">資格情報「%1$s」（%2$s）を削除して、%3$d 件のサブスクリプションを直ちに失効させますか？公開後、この資格情報を使うクライアントはアクセスできなくなります。</string>
     <string name="proxy_server_problem_credential_changed">資格情報または関連するデータが変更されました。更新して削除を再確認してください。</string>
     <string name="proxy_server_confirm_note">公開や削除は接続中のクライアントを切断し、取り消せません。続行しますか？</string>

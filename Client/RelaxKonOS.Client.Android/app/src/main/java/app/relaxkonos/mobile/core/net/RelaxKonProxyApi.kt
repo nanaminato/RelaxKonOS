@@ -81,13 +81,13 @@ interface RelaxKonProxyGateway {
     suspend fun proxyServerUninstall(serverUrl: String, accessToken: String, keepData: Boolean, idempotencyKey: String): ApiResult<String> = ProxyServerUnavailable
     suspend fun proxyServerSaveConfiguration(serverUrl: String, accessToken: String, request: SaveProxyServerConfiguration, idempotencyKey: String): ApiResult<String>
     suspend fun proxyServerSavePrincipal(serverUrl: String, accessToken: String, id: String?, request: SaveProxyServerPrincipal, idempotencyKey: String): ApiResult<String> = ProxyServerUnavailable
-    suspend fun proxyServerDeletePrincipal(serverUrl: String, accessToken: String, id: String, idempotencyKey: String): ApiResult<String> = ProxyServerUnavailable
+    suspend fun proxyServerDeletePrincipal(serverUrl: String, accessToken: String, id: String, request: DeleteProxyServerRecord, idempotencyKey: String): ApiResult<String> = ProxyServerUnavailable
     suspend fun proxyServerSaveCredential(serverUrl: String, accessToken: String, id: String?, request: SaveProxyServerCredential, idempotencyKey: String): ApiResult<String> = ProxyServerUnavailable
     suspend fun proxyServerRotateCredential(serverUrl: String, accessToken: String, id: String, request: RotateProxyServerCredential, idempotencyKey: String): ApiResult<String> = ProxyServerUnavailable
     suspend fun reviewInboundUninstall(serverUrl: String, accessToken: String, credential: ProxyServerCredential): ApiResult<InboundUninstallReview> = ProxyServerUnavailable
     suspend fun authorizeInboundUninstall(serverUrl: String, accessToken: String, review: InboundUninstallReview): ApiResult<InboundUninstallGrant> = ProxyServerUnavailable
     suspend fun revokeInboundUninstall(serverUrl: String, accessToken: String, grant: InboundUninstallGrant): ApiResult<Unit> = ProxyServerUnavailable
-    suspend fun proxyServerDeleteCredential(serverUrl: String, accessToken: String, id: String, request: DeleteProxyServerCredential, idempotencyKey: String): ApiResult<String> = ProxyServerUnavailable
+    suspend fun proxyServerDeleteCredential(serverUrl: String, accessToken: String, id: String, request: DeleteProxyServerRecord, idempotencyKey: String): ApiResult<String> = ProxyServerUnavailable
     suspend fun proxyServerExportFormats(serverUrl: String, accessToken: String, credentialId: String): ApiResult<List<ProxyServerExportOption>> = ProxyServerUnavailable
     suspend fun proxyServerExport(serverUrl: String, accessToken: String, credentialId: String, request: ProxyServerExportRequest): ApiResult<ProxyServerExport> = ProxyServerUnavailable
     suspend fun proxyServerIssueSubscription(serverUrl: String, accessToken: String, request: IssueProxyServerSubscription, idempotencyKey: String): ApiResult<ProxyServerSubscriptionIssued> = ProxyServerUnavailable
@@ -205,8 +205,8 @@ internal object RelaxKonProxyApi : RelaxKonProxyGateway {
     override suspend fun proxyServerSavePrincipal(serverUrl: String, accessToken: String, id: String?, request: SaveProxyServerPrincipal, idempotencyKey: String): ApiResult<String> =
         proxyServerMutation(if (id == null) "POST" else "PUT", serverUrl,
             id?.let(ProxyServerRoutes::principal) ?: ProxyServerRoutes.PRINCIPALS, accessToken, request.body(), idempotencyKey)
-    override suspend fun proxyServerDeletePrincipal(serverUrl: String, accessToken: String, id: String, idempotencyKey: String): ApiResult<String> =
-        proxyServerMutation("DELETE", serverUrl, ProxyServerRoutes.principal(id), accessToken, JsonBody(), idempotencyKey)
+    override suspend fun proxyServerDeletePrincipal(serverUrl: String, accessToken: String, id: String, request: DeleteProxyServerRecord, idempotencyKey: String): ApiResult<String> =
+        proxyServerMutation("DELETE", serverUrl, ProxyServerRoutes.principal(id), accessToken, request.body(), idempotencyKey)
     override suspend fun proxyServerSaveCredential(serverUrl: String, accessToken: String, id: String?, request: SaveProxyServerCredential, idempotencyKey: String): ApiResult<String> =
         proxyServerMutation(if (id == null) "POST" else "PUT", serverUrl,
             id?.let(ProxyServerRoutes::credential) ?: ProxyServerRoutes.CREDENTIALS, accessToken, request.body(), idempotencyKey)
@@ -225,7 +225,7 @@ internal object RelaxKonProxyApi : RelaxKonProxyGateway {
         uninstall(serverUrl, accessToken, ProxyServerRoutes.CREDENTIALS + "/uninstall/revoke",
             JsonBody().string("authorizationId", grant.id), 204) { require(it.isEmpty()) }
 
-    override suspend fun proxyServerDeleteCredential(serverUrl: String, accessToken: String, id: String, request: DeleteProxyServerCredential, idempotencyKey: String): ApiResult<String> =
+    override suspend fun proxyServerDeleteCredential(serverUrl: String, accessToken: String, id: String, request: DeleteProxyServerRecord, idempotencyKey: String): ApiResult<String> =
         proxyServerMutation("DELETE", serverUrl, ProxyServerRoutes.credential(id), accessToken, request.body(), idempotencyKey)
     override suspend fun proxyServerExportFormats(serverUrl: String, accessToken: String, credentialId: String): ApiResult<List<ProxyServerExportOption>> =
         proxyServerRead(serverUrl, accessToken, ProxyServerRoutes.exportFormats(credentialId), ProxyServerWire::exportFormats)

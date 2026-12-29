@@ -44,8 +44,8 @@ public sealed class RemoteProxyServerClient(HttpClient http, IAuthSession sessio
             ? SendAsync<ProxyOperationAcceptedDto>(HttpMethod.Put, WithId(ProxyServerRoutes.PrincipalPattern, id), request, key, ct)
             : SendAsync<ProxyOperationAcceptedDto>(HttpMethod.Post, ProxyServerRoutes.Principals, request, key, ct);
 
-    public Task<ProxyOperationAcceptedDto> DeletePrincipalAsync(Guid id, string key, CancellationToken ct) =>
-        SendAsync<ProxyOperationAcceptedDto>(HttpMethod.Delete, WithId(ProxyServerRoutes.PrincipalPattern, id), new { }, key, ct);
+    public Task<ProxyOperationAcceptedDto> DeletePrincipalAsync(Guid id, DeleteProxyServerRecord request, string key, CancellationToken ct) =>
+        SendAsync<ProxyOperationAcceptedDto>(HttpMethod.Delete, WithId(ProxyServerRoutes.PrincipalPattern, id), request, key, ct);
 
     public Task<ProxyOperationAcceptedDto> SaveCredentialAsync(ProxyServerCredentialRequest request, string key, CancellationToken ct) =>
         request.Id is { } id
@@ -66,7 +66,7 @@ public sealed class RemoteProxyServerClient(HttpClient http, IAuthSession sessio
     public Task<bool> RevokeCredentialUninstallAsync(RevokeInboundCredential request, CancellationToken ct) =>
         SendAsync<bool>(HttpMethod.Post, ProxyServerRoutes.Credentials + ProxyServerRoutes.UninstallRevokePattern, request, null, ct);
 
-    public Task<ProxyOperationAcceptedDto> DeleteCredentialAsync(Guid id, DeleteProxyServerCredential request, string key, CancellationToken ct) =>
+    public Task<ProxyOperationAcceptedDto> DeleteCredentialAsync(Guid id, DeleteProxyServerRecord request, string key, CancellationToken ct) =>
         SendAsync<ProxyOperationAcceptedDto>(HttpMethod.Delete, WithId(ProxyServerRoutes.CredentialPattern, id), request, key, ct);
 
     public Task<ProxyOperationAcceptedDto> ApplyAsync(string key, CancellationToken ct) =>

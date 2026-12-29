@@ -84,6 +84,21 @@ class ProxyServerRepositoryTest {
         assertTrue(runCatching { InboundUninstallWire.grant(output.put("planId", "wrong").toString(), review) }.isFailure)
     }
 
+    @Test fun reviewedPrincipalRemoval() = runTest {
+        val owner = signIn()
+        val item = ProxyServerWire.snapshot(SNAPSHOT_JSON).principals.single()
+        assertEquals("B".repeat(64), item.removalRevision)
+        assertTrue(runCatching { ProxyServerWire.snapshot(SNAPSHOT_JSON.replace("B".repeat(64), "invalid")) }.isFailure)
+        gateway.onProxyServerDeletePrincipal = { id, request, key ->
+            assertEquals(PRINCIPAL_ID, id)
+            assertTrue(key.isNotBlank())
+            assertEquals(item.removalRevision, request.expectedRevision)
+            ApiResult.Problem(409, "proxy_server.principal_has_credentials", "trace")
+        }
+        val result = repository.deletePrincipal(owner, item.id, DeleteProxyServerRecord(item.removalRevision))
+        assertEquals("proxy_server.principal_has_credentials", (result as ApiResult.Problem).code)
+    }
+
     @Test fun reviewedCredentialRemoval() = runTest {
         val owner = signIn()
         val reviewed = ProxyServerWire.snapshot(SNAPSHOT_JSON).credentials.single()
@@ -100,7 +115,7 @@ class ProxyServerRepositoryTest {
             assertEquals(reviewed.removalRevision, body.getString("expectedRevision"))
             ApiResult.Problem(409, "proxy_server.credential_changed", "trace")
         }
-        val result = repository.deleteCredential(owner, reviewed.id, DeleteProxyServerCredential(reviewed.removalRevision))
+        val result = repository.deleteCredential(owner, reviewed.id, DeleteProxyServerRecord(reviewed.removalRevision))
         assertEquals("proxy_server.credential_changed", (result as ApiResult.Problem).code)
     }
 
@@ -163,7 +178,7 @@ class ProxyServerRepositoryTest {
                {"id":"$INBOUND_ID","name":"edge","protocol":"vlessReality","listenAddress":"0.0.0.0","listenPort":8443,
                 "publicHost":"proxy.example.test","publicPort":443,"serverName":"proxy.example.test","certificateId":null,
                 "handshakeHost":"www.example.com","handshakePort":443,"webSocketPath":"/proxy","enabled":true}]},
-             "principals":[{"id":"$PRINCIPAL_ID","displayName":"Alice","relaxKonOSUserId":null,"credentialCount":1}],
+             "principals":[{"id":"$PRINCIPAL_ID","displayName":"Alice","relaxKonOSUserId":null,"credentialCount":1,"removalRevision":"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"}],
              "credentials":[{"id":"$CREDENTIAL_ID","principalId":"$PRINCIPAL_ID","name":"phone","inboundIds":["$INBOUND_ID"],
                 "enabled":true,"expiresAt":"2027-01-15T00:00:00Z","applied":false,
                 "removalRevision":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","subscriptionsToRevoke":0}],

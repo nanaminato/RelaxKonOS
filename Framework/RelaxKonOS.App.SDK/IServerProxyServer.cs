@@ -14,13 +14,13 @@ public interface IServerProxyServer
     Task<ProxyServerSubscriptionIssued> IssueSubscriptionAsync(IssueProxyServerSubscription request, CancellationToken cancellationToken);
     Task<ProxyOperationAcceptedDto> SaveConfigurationAsync(SaveProxyServerConfiguration request, string key, CancellationToken cancellationToken);
     Task<ProxyOperationAcceptedDto> SavePrincipalAsync(SaveProxyServerPrincipal request, string key, CancellationToken cancellationToken);
-    Task<ProxyOperationAcceptedDto> DeletePrincipalAsync(Guid id, string key, CancellationToken cancellationToken);
+    Task<ProxyOperationAcceptedDto> DeletePrincipalAsync(Guid id, DeleteProxyServerRecord request, string key, CancellationToken cancellationToken);
     Task<ProxyOperationAcceptedDto> SaveCredentialAsync(ProxyServerCredentialRequest request, string key, CancellationToken cancellationToken);
     Task<ProxyOperationAcceptedDto> RotateCredentialAsync(Guid id, ProxyServerCredentialRotation request, string key, CancellationToken cancellationToken);
     Task<InboundCredentialReview> ReviewCredentialUninstallAsync(Guid id, CancellationToken ct);
     Task<InboundCredentialAuthorization> AuthorizeCredentialUninstallAsync(AuthorizeInboundCredential request, CancellationToken ct);
     Task<bool> RevokeCredentialUninstallAsync(RevokeInboundCredential request, CancellationToken ct);
-    Task<ProxyOperationAcceptedDto> DeleteCredentialAsync(Guid id, DeleteProxyServerCredential request, string key, CancellationToken cancellationToken);
+    Task<ProxyOperationAcceptedDto> DeleteCredentialAsync(Guid id, DeleteProxyServerRecord request, string key, CancellationToken cancellationToken);
     Task<ProxyOperationAcceptedDto> ApplyAsync(string key, CancellationToken cancellationToken);
     Task<ProxyOperationAcceptedDto> RollbackAsync(string key, CancellationToken cancellationToken);
     Task<ProxyOperationAcceptedDto> RunLifecycleAsync(ProxyServerAction action, string key, CancellationToken cancellationToken);

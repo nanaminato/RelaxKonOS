@@ -31,20 +31,22 @@ internal static class ProxyServerTransportChecks
         await client.SavePrincipalAsync(new(null, "New", null), "create", default);
         await client.SavePrincipalAsync(new(id, "Updated", null), "update", default);
         await client.RunLifecycleAsync(ProxyServerAction.Restart, "restart", default);
+        await client.DeletePrincipalAsync(id, new(true, new string('A', 64)), "owner", default);
         await client.DeleteCredentialAsync(id, new(true, new string('A', 64)), "reviewed", default);
         if (!handler.Requests.SequenceEqual(new[]
         {
             (HttpMethod.Post, ProxyServerRoutes.Principals, "create"),
             (HttpMethod.Put, ProxyServerRoutes.Principals + "/" + id.ToString("D"), "update"),
             (HttpMethod.Post, ProxyServerRoutes.RuntimeActions + "/restart", "restart"),
+            (HttpMethod.Delete, ProxyServerRoutes.Principals + "/" + id.ToString("D"), "owner"),
             (HttpMethod.Delete, ProxyServerRoutes.Credentials + "/" + id.ToString("D"), "reviewed"),
         }))
             throw new InvalidOperationException("Typed Proxy Server operations must preserve verb, route, and idempotency keys.");
 
         await RejectAsync<ArgumentOutOfRangeException>(() => client.RunLifecycleAsync(ProxyServerAction.Install, "install", default));
         auth.Endpoint = "https://replacement.invalid/";
-        await RejectAsync<InvalidOperationException>(() => client.DeletePrincipalAsync(id, "delete", default));
-        if (handler.Requests.Count != 4)
+        await RejectAsync<InvalidOperationException>(() => client.DeletePrincipalAsync(id, new(true, new string('A', 64)), "delete", default));
+        if (handler.Requests.Count != 5)
             throw new InvalidOperationException("An unsupported action or replaced endpoint reached the transport.");
         Console.WriteLine("Proxy Server typed routes, idempotency, and endpoint binding passed.");
 
@@ -138,10 +140,19 @@ internal static class ProxyServerTransportChecks
     private static void VerifyCredentialDraft(IServerProxyServer transport)
     {
         using var model = new ProxyServerViewModel(transport, (key, _) => key) { CanManage = true };
-        var principal = new ProxyServerPrincipal(Guid.NewGuid(), "Team", null, 1);
-        var other = principal with { Id = Guid.NewGuid(), DisplayName = "Other" };
+        var principal = new ProxyServerPrincipal(Guid.NewGuid(), "Team", null, 1, new string('A', 64));
+        var other = principal with { Id = Guid.NewGuid(), DisplayName = "Other", CredentialCount = 0 };
         model.Principals.Add(principal);
         model.Principals.Add(other);
+        model.SelectedPrincipal = other;
+        model.ConfirmAsync = (_, _) =>
+        {
+            model.SelectedPrincipal = principal;
+            return Task.FromResult(true);
+        };
+        model.DeletePrincipalCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        if (model.SelectedPrincipal != principal)
+            throw new InvalidOperationException("Principal deletion must confirm the selected record.");
         model.SelectedPrincipal = other;
         var inbound = new ProxyServerInbound(Guid.NewGuid(), "A", ProxyServerProtocol.VlessReality,
             "0.0.0.0", 24443, "example.invalid", 24443, "example.invalid");
@@ -379,8 +390,8 @@ internal static class ProxyServerTransportChecks
             if (request.RequestUri?.Host != "fixture.invalid" || request.Headers.Authorization?.Parameter != "fixture-access")
                 throw new InvalidOperationException("Proxy Server must use the captured server and its authenticated token.");
             if (request.Method == HttpMethod.Delete && (request.Content is null ||
-                await request.Content.ReadFromJsonAsync<DeleteProxyServerCredential>(RelaxKonOsJsonOptions.Default, cancellationToken)
-                    != new DeleteProxyServerCredential(true, new string('A', 64))))
+                await request.Content.ReadFromJsonAsync<DeleteProxyServerRecord>(RelaxKonOsJsonOptions.Default, cancellationToken)
+                    != new DeleteProxyServerRecord(true, new string('A', 64))))
                 throw new InvalidOperationException("Deletion must transmit the reviewed revision and confirmation.");
             Requests.Add((request.Method, request.RequestUri.AbsolutePath, request.Headers.GetValues("Idempotency-Key").Single()));
             return new HttpResponseMessage(HttpStatusCode.Accepted)
