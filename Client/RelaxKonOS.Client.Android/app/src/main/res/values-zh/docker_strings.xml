@@ -28,7 +28,8 @@
     <string name="docker_uninstall_closed">已撤销未使用的授权。</string>
     <string name="docker_uninstall_failed">评审失败或已过期，请核对项目和系统版安装。</string>
     <string name="docker_uninstall_hide">隐藏授权码</string>
-    <string name="docker_uninstall_issue">签发授权码</string>
+    <string name="docker_uninstall_projects">卸载时可按移除顺序输入最多 16 个不同的项目名，用半角逗号分隔。全部确认后才会签发授权。直接删除仅限一个项目。</string>
+    <string name="docker_uninstall_issue">确认项目</string>
     <string name="docker_discard_source">删除已保存的源文件</string>
     <string name="docker_confirm_discard_source">永久删除项目“%1$s”的 YAML 源文件、解析配置和归属凭据？此操作无法撤销，容器、网络和卷均保留。</string>
     <string name="docker_confirm_remove_stack">移除项目 %1$s？命名卷将被保留。</string>

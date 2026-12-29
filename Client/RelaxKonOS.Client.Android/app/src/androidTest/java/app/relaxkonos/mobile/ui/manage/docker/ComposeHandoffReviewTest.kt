@@ -93,25 +93,25 @@ class ComposeHandoffReviewTest {
                 check(review.project == project)
                 rule.onNodeWithText(review.plan, substring = true).assertExists()
                 action(R.string.docker_uninstall_issue).performClick()
-                rule.waitUntil(15_000) { model.uninstallGrant != null }
+                rule.waitUntil(15_000) { model.uninstallGrants != null }
                 action(R.string.docker_uninstall_reveal).assertExists()
-                return requireNotNull(model.uninstallGrant).also { check(it.review === review) }
+                return requireNotNull(model.uninstallGrants).single().also { check(it.review === review) }
             }
             val cancelled = issue()
             action(R.string.docker_uninstall_revoke).performClick()
             rule.waitUntil(15_000) { model.state.message?.resId == R.string.docker_uninstall_closed }
-            check(model.uninstallGrant == null)
+            check(model.uninstallGrants == null)
             send("REVOKED")
             val grant = issue()
             check(cancelled.id != grant.id && cancelled.review.plan != grant.review.plan)
             action(R.string.docker_uninstall_reveal).performScrollTo().performClick()
             action(R.string.docker_uninstall_hide).assertExists()
-            check(model.uninstallGrant === grant)
+            check(model.uninstallGrants?.single() === grant)
             send(cancelled.id + " " + grant.id)
             check(input.readLine() == "REMOVED")
-            check(model.uninstallGrant === grant)
+            check(model.uninstallGrants?.single() === grant)
             action(R.string.docker_uninstall_revoke).performClick()
-            rule.waitUntil(15_000) { model.uninstallGrant == null && model.state.message?.resId == R.string.docker_uninstall_uncertain }
+            rule.waitUntil(15_000) { model.uninstallGrants == null && model.state.message?.resId == R.string.docker_uninstall_uncertain }
             send("CLOSED")
         } finally { rule.runOnUiThread { store.clear() } }
     }

@@ -33,13 +33,14 @@ class DockerViewModelTest {
     private var revokes = 0
     private var delayGrant = CompletableDeferred(Unit)
     private var lost = false
+    private var lostProject: String? = null
     private val gateway = object : RelaxKonGateway by base {
         override suspend fun reviewComposeUninstall(serverUrl: String, accessToken: String, name: String) =
-            ApiResult.Success(ComposeUninstallReview(name, "fixture", "A".repeat(64), java.time.Instant.now().plusSeconds(200), "opaque"))
+            ApiResult.Success(ComposeUninstallReview(name, "fixture-$name", "A".repeat(64), java.time.Instant.now().plusSeconds(200), "opaque"))
         override suspend fun authorizeComposeUninstall(serverUrl: String, accessToken: String, review: ComposeUninstallReview): ApiResult<ComposeUninstallGrant> {
             issues++
             delayGrant.await()
-            return if (lost) ApiResult.Transport("private code") else ApiResult.Success(ComposeUninstallGrant(review, "private code", review.expiry))
+            return if (lost || review.project == lostProject) ApiResult.Transport("private code") else ApiResult.Success(ComposeUninstallGrant(review, "private code ${review.project}", review.expiry))
         }
         override suspend fun revokeComposeUninstall(serverUrl: String, accessToken: String, grant: ComposeUninstallGrant): ApiResult<Unit> {
             revokes++
@@ -97,10 +98,10 @@ class DockerViewModelTest {
         assertEquals(0, issues)
         val fresh = model.uninstallReview!!
         model.confirmUninstall(fresh); model.confirmUninstall(fresh); runCurrent()
-        assertNotNull(model.uninstallGrant)
+        assertNotNull(model.uninstallGrants)
         assertEquals(1, issues)
         model.setTrackingActive(false)
-        assertNull(model.uninstallGrant)
+        assertNull(model.uninstallGrants)
         runCurrent()
         assertEquals(1, revokes)
         model.setTrackingActive(true)
@@ -109,14 +110,51 @@ class DockerViewModelTest {
         model.confirmUninstall(model.uninstallReview!!); runCurrent()
         model.dismissUninstall()
         delayGrant.complete(Unit); runCurrent()
-        assertNull(model.uninstallGrant)
+        assertNull(model.uninstallGrants)
         assertEquals(2, revokes)
         assertTrue(model.state.pendingRequests.isEmpty())
         model.reviewUninstall("shop"); runCurrent()
         model.confirmUninstall(model.uninstallReview!!); runCurrent()
         advanceTimeBy(201000); runCurrent()
-        assertNull(model.uninstallGrant)
+        assertNull(model.uninstallGrants)
         assertEquals(3, revokes)
+    }
+
+    @Test fun uninstallBatchConfirmsBeforeIssueAndRevokesEveryKnownGrant() = runTest {
+        login(true); runCurrent()
+        val names = (1..16).joinToString(",") { "name$it" }
+        assertEquals(16, model.uninstallProjects(names).size)
+        for (invalid in listOf("$names,extra", "a,a", "a, a", ",b", "a,", "aa,,bb", "a,B", "a," + "a".repeat(64))) {
+            model.reviewUninstall(invalid); runCurrent()
+            assertNull(model.uninstallReview)
+        }
+        fun confirmFirst() {
+            model.reviewUninstall("shop, other"); runCurrent()
+            val first = model.uninstallReview!!
+            assertEquals("shop", first.project)
+            model.confirmUninstall(first); runCurrent()
+            model.confirmUninstall(first); runCurrent()
+            assertEquals("other", model.uninstallReview!!.project)
+        }
+        confirmFirst()
+        model.dismissUninstall(); runCurrent()
+        assertEquals(0, issues)
+        confirmFirst()
+        lostProject = "other"
+        model.confirmUninstall(model.uninstallReview!!); runCurrent()
+        assertEquals(2, issues)
+        assertEquals(1, revokes)
+        assertNull(model.uninstallGrants)
+        assertEquals(R.string.docker_uninstall_uncertain, model.state.message?.resId)
+        lostProject = null
+        confirmFirst()
+        model.confirmUninstall(model.uninstallReview!!); runCurrent()
+        assertEquals(listOf("shop", "other"), model.uninstallGrants!!.map { it.review.project })
+        lost = true
+        model.setTrackingActive(false); runCurrent()
+        assertEquals(3, revokes)
+        assertNull(model.uninstallGrants)
+        assertEquals(R.string.docker_uninstall_uncertain, model.state.message?.resId)
     }
 
     @Test fun ambiguousUninstallDoesNotReplayOrLeakAndReloginClearsReview() = runTest {
@@ -136,7 +174,7 @@ class DockerViewModelTest {
         model.confirmUninstall(model.uninstallReview!!); runCurrent()
         assertEquals(2, issues)
         assertEquals(1, revokes)
-        assertNull(model.uninstallGrant)
+        assertNull(model.uninstallGrants)
         assertNull(model.state.message?.debugDetail)
         assertEquals(R.string.docker_uninstall_uncertain, model.state.message?.resId)
     }

@@ -28,7 +28,8 @@
     <string name="docker_uninstall_closed">未使用の許可を取り消しました。</string>
     <string name="docker_uninstall_failed">確認に失敗したか期限切れです。プロジェクトとシステム版のインストールを確認してください。</string>
     <string name="docker_uninstall_hide">コードを隠す</string>
-    <string name="docker_uninstall_issue">コードを発行</string>
+    <string name="docker_uninstall_projects">アンインストール時は異なる名前を削除順に半角カンマで区切って最大16件入力できます。全件確認後にコードを発行します。今すぐ削除できるのは1件のみです。</string>
+    <string name="docker_uninstall_issue">プロジェクトを確認</string>
     <string name="docker_discard_source">保存したソースを削除</string>
     <string name="docker_confirm_discard_source">「%1$s」の YAML、解決済み設定、所有記録を完全に削除しますか？元に戻せません。コンテナー、ネットワーク、ボリュームは保持されます。</string>
     <string name="docker_confirm_remove_stack">スタック %1$s を削除しますか？名前付きボリュームは保持されます。</string>

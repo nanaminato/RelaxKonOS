@@ -16,6 +16,8 @@ import app.relaxkonos.mobile.core.net.ComposeUninstallGrant
 import app.relaxkonos.mobile.core.net.ComposeUninstallReview
 import java.time.Instant
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 import app.relaxkonos.mobile.core.net.ApiResult
@@ -107,20 +109,20 @@ class DockerViewModel(private val session: AuthSession, private val repository: 
         handoff == null && !state.busy && !state.pendingUnreadable && state.pendingRequests.isEmpty()
 
     private class Handoff {
-        val decision = CompletableDeferred<Boolean>()
+        var decision = CompletableDeferred<Boolean>()
         val closed = CompletableDeferred<Unit>()
     }
     private var handoff by mutableStateOf<Handoff?>(null)
     var uninstallReview by mutableStateOf<ComposeUninstallReview?>(null)
         private set
-    var uninstallGrant by mutableStateOf<ComposeUninstallGrant?>(null)
+    var uninstallGrants by mutableStateOf<List<ComposeUninstallGrant>?>(null)
         private set
     val canAuthorizeSource get() = canSubmit && !state.loading && state.owner?.controller == true &&
         trackingResumed && handoff == null
 
     fun dismissUninstall() {
         uninstallReview = null
-        uninstallGrant = null
+        uninstallGrants = null
         handoff?.closed?.complete(Unit)
         handoff?.decision?.complete(false)
     }
@@ -131,44 +133,70 @@ class DockerViewModel(private val session: AuthSession, private val repository: 
         handoff?.decision?.complete(true)
     }
 
-    fun reviewUninstall(name: String) {
+    internal fun uninstallProjects(input: String): List<String> {
+        if (input.length !in 1..1023) return emptyList()
+        val names = input.split(',').map { it.trim() }
+        val pattern = Regex("[a-z0-9][a-z0-9_-]{0,62}")
+        return if (names.size <= 16 && names.all(pattern::matches) && names.distinct().size == names.size)
+            names else emptyList()
+    }
+
+    fun reviewUninstall(input: String) {
         val owner = state.owner ?: return
-        if (!canAuthorizeSource || !name.matches(Regex("[a-z0-9][a-z0-9_-]{0,62}"))) return
+        val names = uninstallProjects(input)
+        if (!canAuthorizeSource || names.isEmpty()) return
         val flow = Handoff()
         handoff = flow
         state = state.copy(message = null)
+        var deadline = Instant.MAX
         fun current() = handoff === flow && !flow.closed.isCompleted && trackingResumed &&
-            session.state.value === owner && !state.loading && !state.busy
+            session.state.value === owner && !state.loading && !state.busy && Instant.now() < deadline
         viewModelScope.launch {
             var message: Int? = R.string.docker_uninstall_failed
-            var issued: ComposeUninstallGrant? = null
+            val reviews = mutableListOf<ComposeUninstallReview>()
+            val issued = mutableListOf<ComposeUninstallGrant>()
             try {
-                val review = (repository.reviewUninstall(owner, name) as? ApiResult.Success)?.value ?: return@launch
-                if (!current() || review.project != name) return@launch
-                uninstallReview = review
-                val confirmed = withTimeoutOrNull(review.localDeadline.toEpochMilli() - System.currentTimeMillis()) {
-                    flow.decision.await()
-                } ?: return@launch
-                if (!confirmed) { message = null; return@launch }
-                if (!current() || review.localDeadline <= Instant.now()) return@launch
-                message = R.string.docker_uninstall_uncertain
-                val grant = (repository.issueUninstall(owner, review) as? ApiResult.Success)?.value ?: return@launch
-                issued = grant
-                if (!current() || grant.review !== review || grant.expiry <= Instant.now()) return@launch
-                uninstallGrant = grant
-                withTimeoutOrNull(grant.expiry.toEpochMilli() - System.currentTimeMillis()) { flow.closed.await() }
+                for (name in names) {
+                    if (!current()) return@launch
+                    val review = (repository.reviewUninstall(owner, name) as? ApiResult.Success)?.value ?: return@launch
+                    deadline = minOf(deadline, review.localDeadline)
+                    if (!current() || review.project != name || reviews.any { it.plan == review.plan }) return@launch
+                    flow.decision = CompletableDeferred()
+                    uninstallReview = review
+                    val confirmed = withTimeoutOrNull(deadline.toEpochMilli() - System.currentTimeMillis()) {
+                        flow.decision.await()
+                    } ?: return@launch
+                    if (!confirmed) { message = null; return@launch }
+                    reviews += review
+                }
+                for (review in reviews) {
+                    if (!current()) return@launch
+                    message = R.string.docker_uninstall_uncertain
+                    val grant = (repository.issueUninstall(owner, review) as? ApiResult.Success)?.value ?: return@launch
+                    if (grant.review !== review || issued.any { it.id == grant.id }) return@launch
+                    issued += grant
+                    deadline = minOf(deadline, grant.expiry)
+                    if (!current()) return@launch
+                }
+                uninstallGrants = issued.toList()
+                withTimeoutOrNull(deadline.toEpochMilli() - System.currentTimeMillis()) { flow.closed.await() }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 // Surface only the phase. Transport details might contain credentials.
             } finally {
                 uninstallReview = null
-                uninstallGrant = null
-                issued?.let { grant ->
+                uninstallGrants = null
+                if (issued.isNotEmpty()) {
                     val revoked = withContext(NonCancellable) {
-                        runCatching { withTimeoutOrNull(8000) { repository.revokeUninstall(owner, grant) } }.getOrNull()
+                        withTimeoutOrNull(8000) {
+                            issued.map { grant ->
+                                async { runCatching { repository.revokeUninstall(owner, grant) }.getOrNull() is ApiResult.Success }
+                            }.awaitAll().all { it }
+                        } == true
                     }
-                    if (revoked is ApiResult.Success) message = R.string.docker_uninstall_closed
+                    if (!revoked) message = R.string.docker_uninstall_uncertain
+                    else if (issued.size == names.size) message = R.string.docker_uninstall_closed
                 }
                 handoff = null
                 if (session.state.value === owner) message?.let {

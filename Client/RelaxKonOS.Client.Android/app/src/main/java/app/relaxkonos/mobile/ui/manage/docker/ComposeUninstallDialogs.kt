@@ -31,22 +31,25 @@ internal fun ComposeUninstallDialogs(model: DockerViewModel) {
             dismissButton = { TextButton(onClick = model::dismissUninstall) { Text(stringResource(R.string.common_cancel)) } }
         )
     }
-    model.uninstallGrant?.let { grant ->
-        var reveal by remember(grant) { mutableStateOf(false) }
-        val expires = grant.expiry.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm:ss"))
+    model.uninstallGrants?.let { grants ->
+        var reveal by remember(grants) { mutableStateOf(false) }
+        val expires = grants.minOf { minOf(it.expiry, it.review.localDeadline) }.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm:ss"))
         AlertDialog(
             properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
             onDismissRequest = model::dismissUninstall,
-            title = { Text(grant.review.project) },
+            title = { Text(stringResource(R.string.docker_uninstall_source)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text(grant.review.plan)
+                    grants.forEachIndexed { index, grant ->
+                        Text("${index + 1}.  ${grant.review.project}")
+                        Text(grant.review.plan)
+                    }
                     Text(stringResource(R.string.docker_uninstall_instructions, expires))
                     Text("Linux    --compose-authorizations\nWindows    -ComposeAuthorizations", fontFamily = FontFamily.Monospace)
                     TextButton(onClick = { reveal = !reveal }) {
                         Text(stringResource(if (reveal) R.string.docker_uninstall_hide else R.string.docker_uninstall_reveal))
                     }
-                    if (reveal) Text(grant.id, Modifier.clearAndSetSemantics { }, fontFamily = FontFamily.Monospace)
+                    if (reveal) Text(grants.joinToString(",") { it.id }, Modifier.clearAndSetSemantics { }, fontFamily = FontFamily.Monospace)
                 }
             },
             confirmButton = { TextButton(onClick = model::dismissUninstall) { Text(stringResource(R.string.docker_uninstall_revoke)) } }

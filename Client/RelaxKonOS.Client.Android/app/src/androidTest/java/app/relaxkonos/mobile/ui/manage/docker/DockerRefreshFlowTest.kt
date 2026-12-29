@@ -65,15 +65,15 @@ class DockerRefreshFlowTest {
         journalDirectory = File(app.cacheDir, "compose-recovery-" + UUID.randomUUID())
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun reviewComposeUninstall(serverUrl: String, accessToken: String, name: String) =
-                ApiResult.Success(ComposeUninstallReview(name, "fixture-plan", "A".repeat(64),
+                ApiResult.Success(ComposeUninstallReview(name, "fixture-plan-$name", "A".repeat(64),
                     java.time.Instant.now().plusSeconds(240), "proof"))
             override suspend fun authorizeComposeUninstall(serverUrl: String, accessToken: String, review: ComposeUninstallReview): ApiResult<ComposeUninstallGrant> {
-                check(review.project == "retired")
+                check(review.project in setOf("retired", "second"))
                 issued++
-                return ApiResult.Success(ComposeUninstallGrant(review, "private-fixture-code", review.expiry))
+                return ApiResult.Success(ComposeUninstallGrant(review, "private-fixture-code-${review.project}", review.expiry))
             }
             override suspend fun revokeComposeUninstall(serverUrl: String, accessToken: String, grant: ComposeUninstallGrant): ApiResult<Unit> {
-                check(grant.id == "private-fixture-code")
+                check(grant.id == "private-fixture-code-${grant.review.project}")
                 revoked++
                 return ApiResult.Success(Unit)
             }
@@ -192,7 +192,7 @@ class DockerRefreshFlowTest {
             rule.onNodeWithText(text(R.string.docker_uninstall_hide)).assertDoesNotExist()
             rule.onNodeWithText(text(R.string.docker_uninstall_reveal)).performScrollTo().performClick()
             rule.onNodeWithText(text(R.string.docker_uninstall_hide)).assertExists()
-            rule.onNodeWithText("private-fixture-code", useUnmergedTree = true).assertDoesNotExist()
+            rule.onNodeWithText("private-fixture-code", substring = true, useUnmergedTree = true).assertDoesNotExist()
             if (round == 0) rule.onNodeWithText(text(R.string.docker_uninstall_revoke)).performClick()
             else {
                 rule.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
@@ -203,8 +203,38 @@ class DockerRefreshFlowTest {
             rule.onNodeWithText("--compose-authorizations", substring = true).assertDoesNotExist()
             rule.onNodeWithText("-ComposeAuthorizations", substring = true).assertDoesNotExist()
             rule.onNode(isDialog()).assertDoesNotExist()
-            rule.runOnIdle { assertEquals(round + 1, issued); assertNull(model.uninstallGrant) }
+            rule.runOnIdle { assertEquals(round + 1, issued); assertNull(model.uninstallGrants) }
         }
+    }
+
+    @Test fun uninstallBatchConfirmsInOrderAndRevokesBothOnPause() {
+        show(controller = true)
+        rule.onNodeWithText(text(R.string.docker_uninstall_name)).performScrollTo().performTextInput("retired,second")
+        Espresso.closeSoftKeyboard()
+        rule.onNodeWithText(text(R.string.docker_discard_source)).assertIsNotEnabled()
+        fun first() {
+            rule.onNodeWithText(text(R.string.docker_uninstall_source)).performScrollTo().assertIsEnabled().performClick()
+            rule.onNodeWithText("fixture-plan-retired", substring = true).assertExists()
+            rule.onNodeWithText(text(R.string.docker_uninstall_issue)).performClick()
+            rule.onNodeWithText("fixture-plan-second", substring = true).assertExists()
+            rule.runOnIdle { assertEquals(0, issued) }
+        }
+        first()
+        rule.onNodeWithText(text(R.string.common_cancel)).performClick()
+        first()
+        rule.onNodeWithText(text(R.string.docker_uninstall_issue)).performClick()
+        rule.onNodeWithText(text(R.string.docker_uninstall_reveal)).performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.docker_uninstall_hide)).assertExists()
+        rule.onNodeWithText("private-fixture-code", substring = true, useUnmergedTree = true).assertDoesNotExist()
+        rule.runOnIdle {
+            assertEquals(listOf("retired", "second"), model.uninstallGrants!!.map { it.review.project })
+            assertEquals(2, issued)
+        }
+        rule.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        rule.waitUntil(5000) { revoked == 2 }
+        rule.onNode(isDialog()).assertDoesNotExist()
+        rule.runOnIdle { assertNull(model.uninstallGrants) }
     }
 
     @Test fun cancelledPreviewKeepsDraftAndRestoresEditorActions() = verifyPreviewRecovery(true)

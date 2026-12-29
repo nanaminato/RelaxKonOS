@@ -270,8 +270,9 @@ private const val DEFAULT_COMPOSE = "services:\n  app:\n    image: nginx:alpine\
     var discardName by remember(state.owner) { mutableStateOf("") }
     OutlinedTextField(discardName, { viewModel.dismissUninstall(); discardName = it }, label = { Text(stringResource(R.string.docker_uninstall_name)) },
         enabled = !state.busy, singleLine = true, modifier = Modifier.fillMaxWidth())
+    Text(stringResource(R.string.docker_uninstall_projects), style = MaterialTheme.typography.bodySmall)
     TextButton(onClick = { viewModel.reviewUninstall(discardName) },
-        enabled = viewModel.canAuthorizeSource && discardName.matches(Regex("[a-z0-9][a-z0-9_-]{0,62}"))) {
+        enabled = viewModel.canAuthorizeSource && viewModel.uninstallProjects(discardName).isNotEmpty()) {
         Text(stringResource(R.string.docker_uninstall_source))
     }
     TextButton(onClick = { viewModel.reviewDiscard(discardName) },
