@@ -1458,11 +1458,28 @@ if ($exerciseRecords) {
         if ($Json) { $argsForRequest.ContentType = 'application/json'; $argsForRequest.Body = $Json }
         $response = Invoke-WebRequest @argsForRequest
         if ($response.StatusCode -ne $Expected) { throw "Unexpected $Route status $($response.StatusCode)" }
-        if ($Route -clike 'tunnels/uninstall/*' -and $Expected -in 200,204 -and (
+        if ($Route -clike '*/uninstall/*' -and $Expected -in 200,204 -and (
                 'no-store' -notin $response.Headers['Cache-Control'] -or 'no-referrer' -notin $response.Headers['Referrer-Policy'])) {
-            throw 'Missing private tunnel response headers.'
+            throw 'Missing private uninstall response headers.'
         }
         if ($Expected -eq 200 -or ($exerciseBackup -and $Expected -eq 202) -or $Route -cin @('proxy/profiles','tunnels/profiles','tunnels')) { return [Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray()) }
+    }
+    function Assert-PrivateRevocation([string]$Root, [string]$Authorize, [string]$Confirmation) {
+        $grant = Invoke-BookmarkTest $Authorize $Confirmation | ConvertFrom-Json
+        if (!$grant.authorizationId -or $grant.planId -cne ($Confirmation | ConvertFrom-Json).review.planId) {
+            throw 'Wrong revocation test plan.'
+        }
+        $endpoint = "$Root/uninstall/revoke"
+        $payload = @{authorizationId=$grant.authorizationId} | ConvertTo-Json -Compress
+        $wrongType = 'tpf-' + [guid]::NewGuid().ToString('N') + '-' + ('a' * 64)
+        Invoke-BookmarkTest $endpoint '{"authorizationId":"invalid"}' 400
+        Invoke-BookmarkTest $endpoint (@{authorizationId=$wrongType} | ConvertTo-Json -Compress) 400
+        Invoke-BookmarkTest ($endpoint + '?extra=1') $payload 400
+        Invoke-BookmarkTest $endpoint (@{authorizationId=$grant.authorizationId;extra=$true} | ConvertTo-Json -Compress) 400
+        Invoke-BookmarkTest $endpoint $payload 204
+        Invoke-BookmarkTest $endpoint $payload 404
+        Invoke-BookmarkTest $Authorize $Confirmation 409
+        Write-Output "PASS WindowsSystem $Root protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked"
     }
     try {
         Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $account
@@ -1559,6 +1576,9 @@ if ($exerciseRecords) {
                     $code = $selection.Codes
                     Write-Output 'PASS WindowsSystem desktop SDK selected verified backup, closed and revoked first grant, revealed new grant in masked dialog'
                 } else {
+                    Assert-PrivateRevocation 'backup-recovery' "$route/uninstall/authorize" $body
+                    $review = Invoke-BookmarkTest "$route/uninstall/review" '' | ConvertFrom-Json
+                    $body = @{review=$review; confirmedBackupId=$created.backupId} | ConvertTo-Json -Depth 6 -Compress
                     $plan = $review.planId
                     $code = (Invoke-BookmarkTest "$route/uninstall/authorize" $body | ConvertFrom-Json).authorizationId
                 }
@@ -1830,6 +1850,11 @@ if ($exerciseRecords) {
             $review = Invoke-BookmarkTest "$route/uninstall/review" ''
             $body = '{"review":' + $review + ',"confirmedDataId":"browser.bookmarks"}'
             Invoke-BookmarkTest "$route/removal/apply" $body 409
+            if ($ExerciseProxyUninstallOnly -or $ExerciseBookmarkUninstallOnly) {
+                Assert-PrivateRevocation $route "$route/uninstall/authorize" $body
+                $review = Invoke-BookmarkTest "$route/uninstall/review" ''
+                $body = '{"review":' + $review + ',"confirmedDataId":"browser.bookmarks"}'
+            }
             $approval = Invoke-BookmarkTest "$route/uninstall/authorize" $body | ConvertFrom-Json
             $receiptId = $approval.planId
             if ($approval.count -ne 1 -or $approval.authorizationId -cnotmatch '^bkm-[a-f0-9]{64}$') { throw 'Missing approval.' }
@@ -1911,6 +1936,9 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
                 $items = @(@{Kind='profiles'; Id=$inactive.id; Field='ProfileId'},@{Kind='subscriptions'; Id=$orphan; Field='SubscriptionId'})
                 foreach ($item in $items) {
                     $path = "proxy/$($item.Kind)/$($item.Id)/uninstall"
+                    $review = Invoke-BookmarkTest "$path/review" ''
+                    $body = '{"review":' + $review + ',"confirmed' + $item.Field + '":"' + $item.Id + '"}'
+                    Assert-PrivateRevocation 'proxy' "$path/authorize" $body
                     $review = Invoke-BookmarkTest "$path/review" ''
                     $body = '{"review":' + $review + ',"confirmed' + $item.Field + '":"' + $item.Id + '"}'
                     $grant = Invoke-BookmarkTest "$path/authorize" $body | ConvertFrom-Json
