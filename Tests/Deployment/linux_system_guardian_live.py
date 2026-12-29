@@ -601,12 +601,27 @@ if certificate_removal:
                 roles = ('server', 'guardian', 'privileged-helper', 'proxy-expiry')
                 before = [pid(role) for role in roles]
                 assert all(before)
+                client_file = Path('/opt/test-inbound-client')
+                if client_file.exists():
+                    client = client_file.read_text()
+                    plan, revoked, grant = receive_approval(
+                        client, f"{password} {saved['pin']} retire-uninstall:1", 242, count=3)
+                    assert re.fullmatch('uplan-[0-9a-f]{32}', plan) and plan != saved['plan']
+                    assert re.fullmatch('inr-[0-9a-f]{32}-[0-9a-f]{64}', revoked)
+                    assert re.fullmatch('inr-' + plan[6:] + '-[0-9a-f]{64}', grant)
+                    assert revoked[4:36] != plan[6:]
+                    remove(option, saved['grant'], expect=66)
+                    saved.update(plan=plan, cancelled='uplan-' + revoked[4:36], revoked=revoked, grant=grant)
+                    control.write_text(json.dumps(saved))
+                    print('PASS LinuxSystem', client, 'retirement grant superseded previous approval')
                 remove(option, saved['revoked'], expect=66)
                 remove(option, saved['grant'], '--remove-data', expect=64)
                 assert before == [pid(role) for role in roles]
                 assert (data/'proxy/state/proxy-server.protected').is_file()
                 print('PASS LinuxSystem cancelled retirement and combined purge blocked before stop, live ledger retained')
                 remove(option, saved['grant'])
+                if client_file.exists():
+                    confirm_client_closed()
             else:
                 client = Path('/opt/test-inbound-client').read_text()
                 cancelled, plan = receive_approval(client, f"{password} {saved['pin']} retire:1", 77)

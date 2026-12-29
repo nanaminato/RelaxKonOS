@@ -15,6 +15,7 @@ import app.relaxkonos.mobile.RelaxKonApplication
 import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.core.net.ApiResult
 import app.relaxkonos.mobile.core.net.InboundDraftTarget
+import app.relaxkonos.mobile.core.net.InboundLedgerTarget
 import app.relaxkonos.mobile.core.net.InboundUninstallGrant
 import app.relaxkonos.mobile.servercenter.ServerConnectionIdentityRules
 import app.relaxkonos.mobile.ui.common.LocalAppContainer
@@ -53,7 +54,7 @@ class InboundHandoffReviewTest {
         send(name)
         val host = input.readLine().split(' ')
         require(host.size == 5 && host[0].toInt() in 1024..65535 &&
-            host[2].matches(Regex("[A-F0-9]{64}")) && (host[3] == "retire:1" || host[3].matches(Regex("[0-9a-f-]{36}"))))
+            host[2].matches(Regex("[A-F0-9]{64}")) && (host[3] in setOf("retire:1", "retire-uninstall:1") || host[3].matches(Regex("[0-9a-f-]{36}"))))
         if (windows) {
             require(host[1].matches(Regex("rkbook[a-f0-9]{12}")) && host[4].matches(Regex("Aa1![0-9a-f]{60}")))
         } else {
@@ -116,8 +117,13 @@ class InboundHandoffReviewTest {
             val subscription = requireNotNull(model.state.facts).subscriptions.singleOrNull { it.id == host[3] }
             val config = requireNotNull(model.state.facts).configuration
             val draft = config.inbounds.singleOrNull { it.id == host[3] }?.let { InboundDraftTarget(it, config.revision) }
-            val selected = draft ?: subscription ?: principal ?: credentials.single { it.id == host[3] }
-            check(credentials.size == 2 && selected.eligible)
+            val ledger = if (host[3] == "retire-uninstall:1") InboundLedgerTarget(1) else null
+            val record = draft ?: subscription ?: principal ?: credentials.singleOrNull { it.id == host[3] }
+            val selected = ledger ?: requireNotNull(record)
+            check(selected.eligible)
+            if (ledger != null) {
+                check(model.showRetirement && config.revision == 1L && credentials.isEmpty())
+            } else check(credentials.size == 2)
             if (draft != null) {
                 check(draft.label == "Retired" && draft.draft.certificateId != null && config.inbounds.size == 2)
                 check(credentials.none { draft.id in it.inboundIds })
@@ -125,19 +131,25 @@ class InboundHandoffReviewTest {
                 check(principal == null && credentials.single { it.id == subscription.credentialId }.name == "retained")
             } else if (principal != null) {
                 check(principal.userId == "linked" && principal.displayName == "Offline" && credentials.none { it.id == host[3] })
-            } else check(selected.label == "offline")
+            } else if (ledger == null) check(record?.label == "offline")
             rule.onAllNodesWithText(rule.activity.getString(
-                if (draft != null) R.string.proxy_server_inbounds_title
+                if (ledger != null || draft != null) R.string.proxy_server_inbounds_title
                 else if (subscription != null) R.string.proxy_server_subscriptions_title else R.string.proxy_server_access_title))
                 .filter(hasClickAction()).onFirst().performScrollTo().performClick()
             send("INVENTORY")
             fun review() {
-                action(if (draft != null) R.string.proxy_server_uninstall_draft
+                action(if (ledger != null) R.string.proxy_server_uninstall_retirement
+                    else if (draft != null) R.string.proxy_server_uninstall_draft
                     else if (subscription != null) R.string.proxy_server_uninstall_subscription
                     else if (principal != null) R.string.proxy_server_uninstall_principal
                     else R.string.proxy_server_uninstall_source).performScrollTo().assertIsEnabled().performClick()
                 rule.waitUntil(15_000) { model.uninstallReview != null || model.uninstallMessage != null }
                 check(model.uninstallReview?.target == selected)
+                if (ledger != null) {
+                    val prompt = rule.activity.getString(R.string.proxy_server_uninstall_retirement_confirm, 1L, 1)
+                    rule.waitUntil(5_000) { rule.onAllNodesWithText(prompt).fetchSemanticsNodes().isNotEmpty() }
+                    rule.onNodeWithText(prompt).assertExists()
+                }
                 if (draft != null) {
                     val prompt = rule.activity.getString(R.string.proxy_server_uninstall_draft_confirm, draft.label, draft.id,
                         draft.revision, draft.draft.certificateId)
@@ -156,6 +168,11 @@ class InboundHandoffReviewTest {
                 review()
                 action(R.string.proxy_server_uninstall_issue).performClick()
                 rule.waitUntil(20_000) { model.uninstallGrant != null || model.uninstallMessage != null }
+                check(model.uninstallMessage != R.string.proxy_server_uninstall_failed)
+                check(model.uninstallMessage != R.string.proxy_server_uninstall_uncertain)
+                check(model.uninstallGrant != null)
+                val reveal = rule.activity.getString(R.string.proxy_server_uninstall_reveal)
+                rule.waitUntil(5_000) { rule.onAllNodesWithText(reveal).fetchSemanticsNodes().isNotEmpty() }
                 action(R.string.proxy_server_uninstall_reveal).assertExists()
                 return requireNotNull(model.uninstallGrant)
             }
