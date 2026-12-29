@@ -15,14 +15,15 @@ $select = [scriptblock]::Create($body.Substring(0,$end) + [Environment]::NewLine
     '[pscustomobject]@{Targets=$businessTargets; Selection=$businessSelection}')
 $index = 'a'*32
 $ordered = @(('bkm-' + ('a'*64)), ('hst-' + ('b'*64)))
-$ordered += @('sub','prf','tpf','tdf','bdf','cps','crt','inp','ngx') | ForEach-Object { "$_-$index-" + ('b'*64) }
+$ordered += @('sub','prf','tpf','tdf','bdf','cps','dpl','crt','inp','ngx') | ForEach-Object { "$_-$index-" + ('b'*64) }
 $flags = [ordered]@{
-    NginxRetentionAuthorization=$ordered[10]; InboundAuthorization=$ordered[9]; CertificateAuthorization=$ordered[8]; ComposeAuthorization=$ordered[7]
+    NginxRetentionAuthorization=$ordered[11]; InboundAuthorization=$ordered[10]; CertificateAuthorization=$ordered[9]
+    DeploymentAuthorization=$ordered[8]; ComposeAuthorization=$ordered[7]
     BackupAuthorization=$ordered[6]; TunnelAuthorizations=($ordered[4..5] -join ',')
     ProxyAuthorizations=($ordered[2..3] -join ','); HistoryAuthorization=$ordered[1]; BookmarkAuthorization=$ordered[0]
 }
 $combined = & $select @flags
-if ($combined.Selection -cne ($ordered -join ',') -or $combined.Targets.Count -ne 11) { throw 'Changed business order.' }
+if ($combined.Selection -cne ($ordered -join ',') -or $combined.Targets.Count -ne 12) { throw 'Changed business order.' }
 Write-Output 'PASS Windows canonical selection across all business categories with caller order within each batch'
 $code = "cps-$index-" + ('b'*64)
 $target = "docker.compose-sources.$index"
@@ -58,6 +59,31 @@ $receipt.completed[1].targetId = $prior
 try { Assert-PlanReceipt $receipt $plan $steps 3; throw 'Unrelated target accepted.' }
 catch { if ($_.Exception.Message -ne 'Unexpected uninstall checkpoint.') { throw } }
 Write-Output 'PASS Windows Compose stage 6 receipt matched and substituted target rejected'
+
+$deployment = "dpl-$index-" + ('e'*64)
+$expected = "application-deployments.instances.$index"
+$selection = & $select -ComposeAuthorization $code -DeploymentAuthorization $deployment
+$businessTargets = $selection.Targets
+if ($selection.Selection -cne "$code,$deployment" -or ($businessTargets -join ',') -cne "$target,$expected") {
+    throw 'Unexpected retained deployment handoff order.'
+}
+foreach ($bad in @(
+    @{Mode='windowsUser'}, @{RemoveData=$true}, @{ResumePlan=('uplan-' + ('a'*32))},
+    @{DeploymentAuthorization=$deployment.ToUpperInvariant()}, @{DeploymentAuthorization="$deployment,$deployment"},
+    @{DeploymentAuthorization=$code}, @{ProxyAuthorizations=($profiles -join ',')}
+)) {
+    if (!$bad.DeploymentAuthorization) { $bad.DeploymentAuthorization = $deployment }
+    try { & $select @bad | Out-Null; throw 'Invalid deployment approval accepted.' }
+    catch { if ($_.Exception.Message -notin @('Invalid retained deployment approval or uninstall mode.', 'Too many selected records.')) { throw } }
+}
+$receipt.completed[0].targetId = $target
+$receipt.completed[1].targetId = $expected
+$steps = @($target,$expected,'programs')
+Assert-PlanReceipt $receipt $plan $steps 3
+$receipt.completed[1].targetId = $prior
+try { Assert-PlanReceipt $receipt $plan $steps 3; throw 'Substituted deployment accepted.' }
+catch { if ($_.Exception.Message -ne 'Unexpected uninstall checkpoint.') { throw } }
+Write-Output 'PASS Windows retained deployment system-only selection, order, shared limit and exact stage six receipt'
 
 $leaf = "crt-$index-" + ('d'*64)
 $expected = "certificates.leaves.$index"

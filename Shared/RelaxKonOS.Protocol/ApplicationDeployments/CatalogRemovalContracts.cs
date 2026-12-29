@@ -15,3 +15,15 @@ public sealed record CatalogRemovalReview(
 public sealed record CatalogRemovalRequest(CatalogRemovalReview Review, Guid ConfirmedApplicationId, string ConfirmedName);
 
 public sealed record CatalogRemovalReceipt(string PlanId, Guid ApplicationId, DateTimeOffset CommittedAt);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record CatalogUninstallAuthorization(string PlanId, Guid ApplicationId, string AuthorizationId, DateTimeOffset ExpiresAt)
+{
+    public override string ToString() => nameof(CatalogUninstallAuthorization);
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record CatalogUninstallRevoke(string AuthorizationId)
+{
+    public override string ToString() => nameof(CatalogUninstallRevoke);
+}

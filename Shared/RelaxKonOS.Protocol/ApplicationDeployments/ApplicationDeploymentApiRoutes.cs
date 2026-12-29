@@ -41,6 +41,14 @@ public static class ApplicationDeploymentApiRoutes
     public const string DeployPattern = "/applications/{applicationId:guid}/deploy";
     public const string CatalogUpdatePattern = "/applications/{applicationId:guid}/catalog-update";
     public const string RollbackPattern = "/applications/{applicationId:guid}/rollback";
+    public const string CatalogUninstallReviewPattern = "/applications/{applicationId:guid}/catalog-removal/uninstall/review";
+    public const string CatalogUninstallAuthorizePattern = "/applications/{applicationId:guid}/catalog-removal/uninstall/authorize";
+    public const string CatalogUninstallRevoke = Root + CatalogUninstallRevokePattern;
+    public const string CatalogUninstallRevokePattern = "/catalog-removal/uninstall/revoke";
+    public static bool IsCatalogUninstallAuthorization(string? id) => id is { Length: 101 } && id[36] == '-' &&
+        id.StartsWith("dpl-", StringComparison.Ordinal) && id[4..36].All(char.IsAsciiHexDigitLower) &&
+        id[37..].All(char.IsAsciiHexDigitLower);
+
     public const string CatalogRemovalReviewPattern = "/applications/{applicationId:guid}/catalog-removal/review";
     public const string CatalogRemovalApplyPattern = "/applications/{applicationId:guid}/catalog-removal/apply";
     public const string CatalogRemovalReceiptPattern = "/applications/{applicationId:guid}/catalog-removal/receipts/{planId}";
@@ -72,6 +80,8 @@ public static class ApplicationDeploymentApiRoutes
     public static string CatalogTopology(string templateId, string templateVersion, int hostPort) =>
         $"{Catalog}/{Uri.EscapeDataString(templateId)}/{Uri.EscapeDataString(templateVersion)}/topology?hostPort={hostPort.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
     public static string Rollback(Guid applicationId) => $"{Applications}/{applicationId:D}/rollback";
+    public static string CatalogUninstallReview(Guid id) => $"{Application(id)}/catalog-removal/uninstall/review";
+    public static string CatalogUninstallAuthorize(Guid id) => $"{Application(id)}/catalog-removal/uninstall/authorize";
     public static string CatalogRemovalReview(Guid applicationId) => $"{Application(applicationId)}/catalog-removal/review";
     public static string CatalogRemovalApply(Guid applicationId) => $"{Application(applicationId)}/catalog-removal/apply";
     public static string CatalogRemovalReceipt(Guid applicationId, string planId) => $"{Application(applicationId)}/catalog-removal/receipts/{Uri.EscapeDataString(planId)}";

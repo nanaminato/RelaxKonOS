@@ -12,6 +12,7 @@ param(
     [string] $TunnelAuthorizations = '',
     [string] $BackupAuthorization = '',
     [string] $ComposeAuthorization = '',
+    [string] $DeploymentAuthorization = '',
     [string] $CertificateAuthorization = '',
     [string] $InboundAuthorization = '',
     [string] $NginxRetentionAuthorization = '',
@@ -100,6 +101,14 @@ if ($ComposeAuthorization) {
     $businessTargets += 'docker.compose-sources.' + $ComposeAuthorization.Substring(4,32)
     $approvalIds += $ComposeAuthorization
 }
+if ($DeploymentAuthorization) {
+    if ($Mode -ne 'windowsSystem' -or $ResumePlan -or $RemoveData -or
+        $DeploymentAuthorization -cnotmatch '\Adpl-[0-9a-f]{32}-[0-9a-f]{64}\z') {
+        throw 'Invalid retained deployment approval or uninstall mode.'
+    }
+    $businessTargets += 'application-deployments.instances.' + $DeploymentAuthorization.Substring(4,32)
+    $approvalIds += $DeploymentAuthorization
+}
 if ($CertificateAuthorization) {
     if ($Mode -ne 'windowsSystem' -or $ResumePlan -or $RemoveData -or
         $CertificateAuthorization -cnotmatch '\Acrt-[0-9a-f]{32}-[0-9a-f]{64}\z') {
@@ -174,6 +183,7 @@ if ($Mode -eq 'windowsSystem' -and -not (Test-Administrator)) {
     if ($CertificateAuthorization) { $elevationArguments += @('-CertificateAuthorization', $CertificateAuthorization) }
     if ($NginxRetentionAuthorization) { $elevationArguments += @('-NginxRetentionAuthorization', $NginxRetentionAuthorization) }
     if ($InboundAuthorization) { $elevationArguments += @('-InboundAuthorization', $InboundAuthorization) }
+    if ($DeploymentAuthorization) { $elevationArguments += @('-DeploymentAuthorization', $DeploymentAuthorization) }
     if ($ComposeAuthorization) { $elevationArguments += @('-ComposeAuthorization', $ComposeAuthorization) }
     if ($BackupAuthorization) { $elevationArguments += @('-BackupAuthorization', $BackupAuthorization) }
     if ($TunnelAuthorizations) { $elevationArguments += @('-TunnelAuthorizations', $TunnelAuthorizations) }

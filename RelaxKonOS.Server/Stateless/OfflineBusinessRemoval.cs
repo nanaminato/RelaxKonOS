@@ -1,4 +1,6 @@
 using Microsoft.Data.Sqlite;
+using RelaxKonOS.Protocol.ApplicationDeployments;
+using RelaxKonOS.Server.ApplicationDeployments;
 using RelaxKonOS.Protocol.WebServers;
 using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.Protocol.Certificates;
@@ -24,6 +26,7 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
     IProxyPlatformPaths? inboundPaths = null)
 {
     private readonly IProxyPlatformPaths _paths = inboundPaths ?? new RelaxKonOS.Server.Proxy.Platform.ProxyPlatformPaths();
+    internal bool DeploymentRemovalUncertain { get; private set; }
     internal bool NginxRemovalUncertain { get; private set; }
     internal bool InboundRemovalUncertain { get; private set; }
     private readonly string[] ids = authorizations.Split(',');
@@ -38,6 +41,7 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
     private string? _composePath;
     private string? _backupPath;
     internal string ResourcePath(BusinessUninstall.Grant grant) =>
+        grant.Deployment != null ? DeploymentUninstallSelection.Root(directory) :
         grant.Nginx != null ? grant.Nginx.PathOnDisk() :
         grant.Inbound != null ? InboundRecordTransition.Ledger(_paths) :
         grant.Certificate != null ? _certificatePath ?? throw new InvalidDataException() :
@@ -72,6 +76,7 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
         if (offset < items.Length && BusinessUninstall.BackupId(items[offset])) offset++;
         if (offset < items.Length && (OperatingSystem.IsLinux() || OperatingSystem.IsWindows()) &&
             DockerApiRoutes.IsSourceAuthorization(items[offset])) offset++;
+        if (offset < items.Length && ApplicationDeploymentApiRoutes.IsCatalogUninstallAuthorization(items[offset])) offset++;
         if (offset < items.Length && CertificateApiRoutes.IsUninstallAuthorization(items[offset])) offset++;
         if (offset < items.Length && ProxyServerRoutes.IsInboundAuthorization(items[offset])) offset++;
         if (offset < items.Length && OperatingSystem.IsWindows() && WebServerApiRoutes.IsRetainedAuthorization(items[offset])) offset++;
@@ -112,7 +117,7 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
 
     private bool Verify(RelaxKonOsDbContext db, bool requireSealed)
     {
-        if (Committed || purge && ids.Any(id => WebServerApiRoutes.IsRetainedAuthorization(id) || ProxyServerRoutes.IsInboundAuthorization(id) || CertificateApiRoutes.IsUninstallAuthorization(id) || BusinessUninstall.BackupId(id) || DockerApiRoutes.IsSourceAuthorization(id)) || !CheckSchema(db)) return false;
+        if (Committed || purge && ids.Any(id => ApplicationDeploymentApiRoutes.IsCatalogUninstallAuthorization(id) || WebServerApiRoutes.IsRetainedAuthorization(id) || ProxyServerRoutes.IsInboundAuthorization(id) || CertificateApiRoutes.IsUninstallAuthorization(id) || BusinessUninstall.BackupId(id) || DockerApiRoutes.IsSourceAuthorization(id)) || !CheckSchema(db)) return false;
         var current = new BusinessUninstall.Grant[ids.Length];
         if (grants != null) grants.CopyTo(current, 0);
         for (var i = next; i < ids.Length; i++)
@@ -172,7 +177,10 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             db.Database.UseTransaction(snapshot);
             if (!Verify(db, requireSealed)) return null;
             foreach (var grant in grants!.Skip(next))
+            {
                 if (grant.Compose is { } selected && !selected.VerifyEngine(ResourcePath(grant), default)) return null;
+                if (grant.Deployment is { } deployment && !deployment.VerifyEngine(default)) return null;
+            }
             return grants;
         }
         catch (Exception ex) when (Unavailable(ex)) { return null; }
@@ -216,6 +224,18 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             bool Safe() => Verify(db, true) && !ct.IsCancellationRequested &&
                 (!purge || expectedRevision != null && ReviewPurge() == expectedRevision);
             var owner = grant.Scope.UserId;
+            if (grant.Deployment is { } deployment)
+            {
+                using var tx = db.Database.BeginTransaction();
+                if (!Safe() || !deployment.VerifyEngine(ct) ||
+                    !ApplicationDeploymentCatalogStore.CommitUninstall(directory, deployment, grant.Scope,
+                        StillApproved, () => DeploymentRemovalUncertain = true) ||
+                    !BusinessUninstall.Consume(db, id)) return false;
+                tx.Commit();
+                DeploymentRemovalUncertain = false;
+                next++;
+                return true;
+            }
             if (grant.Nginx is { } nginx)
             {
                 using var tx = db.Database.BeginTransaction();

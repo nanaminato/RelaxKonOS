@@ -265,6 +265,46 @@ public static class ApplicationDeploymentEndpoints
             }))
             .RequireAuthorization(ManagePolicy);
 
+        static BusinessUninstall? UninstallService(HttpContext http)
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            http.Response.Headers["Referrer-Policy"] = "no-referrer";
+            return (OperatingSystem.IsLinux() || OperatingSystem.IsWindows()) &&
+                http.RequestServices.GetService<IServerModeResolver>()?.Mode == RelaxKonOS.Protocol.Common.ServerMode.System
+                ? http.RequestServices.GetService<BusinessUninstall>() : null;
+        }
+
+        group.MapPost(ApplicationDeploymentApiRoutes.CatalogUninstallReviewPattern,
+            (Guid applicationId, HttpContext http, ApplicationDeploymentManager manager) => HandleAsync(async () =>
+            {
+                if (UninstallService(http) == null || BusinessRemovalScope.From(http.User) is not { } scope)
+                    return Results.Forbid();
+                var review = await manager.ReviewRemovalAsync(applicationId, scope, http.RequestAborted, uninstall: true);
+                await RequireControlAsync(http);
+                return Results.Ok(review);
+            })).RequireAuthorization(ManagePolicy);
+
+        group.MapPost(ApplicationDeploymentApiRoutes.CatalogUninstallAuthorizePattern,
+            (Guid applicationId, CatalogRemovalRequest request, HttpContext http, ApplicationDeploymentManager manager) =>
+            HandleAsync(async () =>
+            {
+                if (UninstallService(http) is not { } business || BusinessRemovalScope.From(http.User) is not { } scope)
+                    return Results.Forbid();
+                var selected = await manager.ConfirmUninstallAsync(applicationId, scope, request, http.RequestAborted);
+                await RequireControlAsync(http);
+                var result = business.AuthorizeDeployment(http.User, selected, http.RequestAborted);
+                return result == null ? Results.Conflict() : Results.Ok(result);
+            })).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(8192)).RequireAuthorization(ManagePolicy);
+
+        group.MapPost(ApplicationDeploymentApiRoutes.CatalogUninstallRevokePattern,
+            (CatalogUninstallRevoke request, HttpContext http) =>
+            {
+                if (UninstallService(http) is not { } business || BusinessRemovalScope.From(http.User) is not { } scope)
+                    return Results.Forbid();
+                return ApplicationDeploymentApiRoutes.IsCatalogUninstallAuthorization(request.AuthorizationId) &&
+                    business.Revoke(scope, http.User, request.AuthorizationId) ? Results.NoContent() : Results.NotFound();
+            }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(1024)).RequireAuthorization(ManagePolicy);
+
         group.MapPost(ApplicationDeploymentApiRoutes.CatalogRemovalReviewPattern,
             (Guid applicationId, HttpContext http, ApplicationDeploymentManager manager) => HandleAsync(async () =>
             {

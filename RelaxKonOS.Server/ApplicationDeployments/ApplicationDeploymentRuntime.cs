@@ -170,6 +170,21 @@ internal sealed class ApplicationDeploymentRuntime(
 
     // A renamed container can still belong to this application. Never infer detachment
     // from the canonical name alone when retiring the last record of ownership.
+    internal async Task<string> UninstallEngineAsync(Guid id, CancellationToken ct)
+    {
+        try
+        {
+            if (engine is not DockerCliEngineService cli || await cli.SelectedLocalEndpointAsync(ct) == null)
+                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.EngineUnavailable);
+            return await LocalDockerInventoryReader.DetachedDeploymentAsync(id, ct);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested && e is DockerReadException or IOException or
+            UnauthorizedAccessException or TimeoutException or System.Text.Json.JsonException or OperationCanceledException)
+        {
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.EngineUnavailable);
+        }
+    }
+
     internal async Task RequireDetachedAsync(Guid id, CancellationToken ct)
     {
         try

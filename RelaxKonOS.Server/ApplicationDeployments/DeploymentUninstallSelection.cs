@@ -49,6 +49,12 @@ internal sealed record DeploymentUninstallSelection(string PlanId, Guid Applicat
     }
 
     internal bool Matches(string server) => Valid && Fingerprint(Root(server), ApplicationId) == Snapshot;
+    internal bool VerifyEngine(CancellationToken ct)
+    {
+        try { return Valid && Docker.LocalDockerInventoryReader.DetachedDeploymentAsync(ApplicationId, ct).GetAwaiter().GetResult() == Engine; }
+        catch (Exception) { return false; }
+    }
+
     public override string ToString() => nameof(DeploymentUninstallSelection);
 }
 

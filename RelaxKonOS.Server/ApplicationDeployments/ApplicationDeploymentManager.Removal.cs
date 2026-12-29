@@ -13,22 +13,26 @@ internal sealed partial class ApplicationDeploymentManager
     private static readonly RecordRemovalDriver.Selection RetainedInstance = new(
         "application-deployments.instances", "relaxkonos.application-deployments",
         "Remove the retained definition, revision history and secret versions. Preserve all Docker volumes and backups.");
-    private sealed record Approval(CatalogRemovalReview Review, string Revision);
+    private sealed record Approval(CatalogRemovalReview Review, string Revision,
+        DeploymentUninstallSelection? Selection = null);
+
+    private static IDataProtector Proofs(BusinessRemovalScope scope, bool uninstall) =>
+        RemovalProofs.CreateProtector(uninstall ? "uninstall" : "immediate").CreateProtector(scope.Binding);
 
     private static ApplicationDeploymentException RemovalConflict() =>
         new(ApplicationDeploymentProblemCodes.ResourceConflict);
 
-    internal async Task<CatalogRemovalReview> ReviewRemovalAsync(Guid id, BusinessRemovalScope scope, CancellationToken ct)
+    internal async Task<CatalogRemovalReview> ReviewRemovalAsync(Guid id, BusinessRemovalScope scope, CancellationToken ct, bool uninstall = false)
     {
         var app = Retained(id);
         await runtime.RequireDetachedAsync(id, ct);
-        var approval = InspectRemoval(app, scope, null, null, ct);
-        return approval.Review with { Proof = RemovalProofs.CreateProtector(scope.Binding)
+        var engine = uninstall ? await runtime.UninstallEngineAsync(id, ct) : null;
+        var approval = InspectRemoval(app, scope, null, null, ct, engine);
+        return approval.Review with { Proof = Proofs(scope, uninstall)
             .Protect(JsonSerializer.Serialize(approval)) };
     }
 
-    internal async Task<CatalogRemovalReceipt> ApplyRemovalAsync(Guid id, BusinessRemovalScope scope,
-        CatalogRemovalRequest request, Func<bool> authorized, CancellationToken ct)
+    private static Approval Confirm(Guid id, BusinessRemovalScope scope, CatalogRemovalRequest request, bool uninstall)
     {
         if (request is not { Review: { Proof.Length: > 0 and <= 4096 } review }
             || request.ConfirmedApplicationId != id || review.ApplicationId != id || request.ConfirmedName != review.Name)
@@ -36,13 +40,34 @@ internal sealed partial class ApplicationDeploymentManager
         Approval? approval;
         try
         {
-            approval = JsonSerializer.Deserialize<Approval>(RemovalProofs.CreateProtector(scope.Binding).Unprotect(review.Proof));
+            approval = JsonSerializer.Deserialize<Approval>(Proofs(scope, uninstall).Unprotect(review.Proof));
         }
         catch (Exception error) when (error is FormatException or CryptographicException or JsonException)
         {
             throw RemovalConflict();
         }
-        if (approval?.Review != (review with { Proof = "" }) || !authorized()) throw RemovalConflict();
+        if (approval?.Review != (review with { Proof = "" }) || (approval.Selection != null) != uninstall)
+            throw RemovalConflict();
+        return approval;
+    }
+
+    internal async Task<DeploymentUninstallSelection> ConfirmUninstallAsync(Guid id, BusinessRemovalScope scope,
+        CatalogRemovalRequest request, CancellationToken ct)
+    {
+        var approval = Confirm(id, scope, request, true);
+        if (approval.Review.ExpiresAt <= DateTimeOffset.UtcNow) throw RemovalConflict();
+        var app = Retained(id);
+        await runtime.RequireDetachedAsync(id, ct);
+        var engine = await runtime.UninstallEngineAsync(id, ct);
+        return InspectRemoval(app, scope, approval, null, ct, engine).Selection ?? throw RemovalConflict();
+    }
+
+    internal async Task<CatalogRemovalReceipt> ApplyRemovalAsync(Guid id, BusinessRemovalScope scope,
+        CatalogRemovalRequest request, Func<bool> authorized, CancellationToken ct)
+    {
+        var approval = Confirm(id, scope, request, false);
+        var review = approval.Review;
+        if (!authorized()) throw RemovalConflict();
         if (catalog.RemovalReceipt(id, review.PlanId, scope) is { } prior) return prior;
         if (review.ExpiresAt <= DateTimeOffset.UtcNow) throw RemovalConflict();
         var app = Retained(id);
@@ -63,7 +88,7 @@ internal sealed partial class ApplicationDeploymentManager
     }
 
     private Approval InspectRemoval(ApplicationRecord expected, BusinessRemovalScope scope, Approval? approval,
-        Func<bool>? authorized, CancellationToken ct)
+        Func<bool>? authorized, CancellationToken ct, string? engine = null)
     {
         var id = expected.Id;
         Approval? result = null;
@@ -88,8 +113,17 @@ internal sealed partial class ApplicationDeploymentManager
                 var review = new CatalogRemovalReview(approval?.Review.PlanId ?? $"uplan-{Guid.NewGuid():N}", id, app.Name,
                     app.CurrentRevisionId!.Value, revisions.Length, inputs.Count, volumes,
                     approval?.Review.ExpiresAt ?? DateTimeOffset.UtcNow.AddMinutes(2), "");
-                result = new(review, stamp);
+                var selected = engine == null ? null : catalog.PrepareUninstall(review, scope, secrets, operations, engine);
+                result = new(review, stamp, selected);
                 if (approval is null) return app;
+                if (selected != null)
+                {
+                    // Re-sealing the same decision generates fresh randomized ciphertext.
+                    if (approval.Selection == null || (selected.Ticket == null) != (approval.Selection.Ticket == null)
+                        || approval != (result with { Selection = selected with { Ticket = approval.Selection.Ticket } }))
+                        throw RemovalConflict();
+                    return app;
+                }
                 if (approval != result || authorized is null) throw RemovalConflict();
 
                 int Remove()

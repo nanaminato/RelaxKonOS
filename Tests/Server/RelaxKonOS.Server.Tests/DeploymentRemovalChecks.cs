@@ -234,6 +234,14 @@ internal static class DeploymentRemovalChecks
     private static void OfflineDecision(IHostEnvironment original, ApplicationDeploymentOptions options,
         BusinessRemovalScope scope, CatalogRemovalReview review, Guid sibling)
     {
+        var code = $"dpl-{review.ApplicationId:N}-{new string('a', 64)}";
+        var compose = "cps-" + code[4..];
+        Check(ApplicationDeploymentApiRoutes.IsCatalogUninstallAuthorization(code)
+            && !ApplicationDeploymentApiRoutes.IsCatalogUninstallAuthorization(code.ToUpperInvariant())
+            && !OfflineBusinessRemoval.ValidSelection(code, false)
+            && !OfflineBusinessRemoval.ValidSelection(code + "," + code, true)
+            && !OfflineBusinessRemoval.ValidSelection(code + "," + compose, true)
+            && OfflineBusinessRemoval.ValidSelection(compose + "," + code, true) == (OperatingSystem.IsLinux() || OperatingSystem.IsWindows()));
         var source = ApplicationDeploymentSecretStore.CatalogRoot(original, options);
         foreach (var interrupt in new[] { false, true })
         {
