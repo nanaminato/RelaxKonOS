@@ -122,7 +122,36 @@ def verify(api, docker, restart, data, repository, calls, env, handoff, *, diges
     assert retained['desiredState'].lower() == 'retained' and retained['currentRevisionId'] == revision
     assert not directory.exists() and not docker('ps', '-aq')
     print('PASS retained template replayed after Core restart without recreating the secret mount', flush=True)
-    wait(api(path+'/catalog-reinstall', dict(revisionId=revision, confirmed=True), expected=202, key=uuid.uuid4().hex))
+
+    def reinstall(expected='succeeded'):
+        return wait(api(path+'/catalog-reinstall', dict(revisionId=revision, confirmed=True),
+                        expected=202, key=uuid.uuid4().hex), expected)
+
+    def still_retained():
+        assert reinstall('failed')['problemCode'].endswith('resource_conflict')
+        assert not docker('ps', '-aq') and marker.read_bytes() == content
+        view = api(path)['application']
+        assert view['desiredState'].lower() == 'retained' and view['currentRevisionId'] == revision
+
+    # Materialization must never write through a substituted directory or overwrite a stale file.
+    directory.symlink_to(location, target_is_directory=True)
+    still_retained()
+    assert directory.is_symlink() and not (location/variable).exists()
+    directory.unlink()
+    directory.mkdir(mode=0o700)
+    os.chown(directory, 1101, 1101)
+    with secret.open('x') as stream:
+        stream.write(changed)
+    os.chown(secret, 1101, 1101)
+    secret.chmod(0o600)
+    identity = secret.stat()
+    still_retained()
+    assert secret.read_text() == changed and secret.stat().st_ino == identity.st_ino
+    assert secret.stat().st_mtime_ns == identity.st_mtime_ns
+    secret.unlink()
+    directory.rmdir()
+    print('PASS substituted directory and conflicting input blocked reinstall without changing retained data', flush=True)
+    reinstall()
     restored = running(value)
     assert restored[0] != initial[0] and restored[3] == volume and marker.read_bytes() == content
     print('PASS template reinstalled with original secret, revision and named volume data', flush=True)

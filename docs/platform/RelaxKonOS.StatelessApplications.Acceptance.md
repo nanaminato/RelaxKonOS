@@ -2,7 +2,7 @@
 
 本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
 
-## 第 308 至 528 轮按安装模式复核
+## 第 308 至 529 轮按安装模式复核
 
 | 模式 | 应用和已验证行为 | 本轮未覆盖 |
 | --- | --- | --- |
@@ -11,7 +11,7 @@
 | WindowsUser | [564 包跨进程复验](#business-order-502)、[562 包跨进程复验](#personal-browser-501)、[书签与历史停服交接（跨进程测试）](#personal-browser-500)、[防火墙共享预检与模拟操作](#firewall-retention-390)、[共享预检与模拟操作](#tailscale-disable-386)、[Tailscale 回执变化的模拟删除](#tailscale-purge-384)、[卸载协调器程序与模拟删除](#purge-revision-382) | 仍需在非管理员桌面确认专属 Helper 的 UAC |
 | LinuxUser | [563 包浏览器交接复验](#business-order-502)、[历史和书签联合卸载及重装回执](#browser-history-481)、[三库及事务日志恢复](#linux-user-databases-476)、[恢复文件与桌面预览](#sqlite-recovery-preview-471)、[清空中断后的主库与日志恢复](#sqlite-recovery-470)、[书签撤销及代理拒绝](#revocation-post-463)、[隧道卸载权限拒绝](#tunnel-windows-462)、[自定义 Compose 存储](#compose-storage-452)、[主库与写前日志变化](#database-reinstall-450)、[重装身份配对](#linux-identity-pair-449)、[主库目录删除受阻](#database-stop-445)、[备份清单丢失后的重装](#backup-orphans-440)、[程序删除中断](#partial-program-438)、[缓存删除失败与原身份重装](#partial-data-436)、[首项程序删除前续跑](#user-retry-433)、[Nginx 文件保留](#nginx-removal-431)、[隧道授权拒绝](#tunnel-uninstall-429)、[代理授权拒绝](#proxy-uninstall-425)、[书签卸载与重装](#bookmark-uninstall-423)、[隧道接口权限拒绝](#tunnel-profile-415)、[Tailscale 全部路由](#tailscale-routes-406)、[防火墙责任记录保留](#firewall-retention-390)、[Tailscale 禁用启动与恢复](#tailscale-disable-385)、[Tailscale 台账清空检查](#tailscale-purge-384)、[主库原地变更与清空中断重装](#purge-revision-382)、[异常待启动记录与恢复](#guardian-user-370)、[Guardian 独立运行、业务加密恢复与卸载，浏览器和注册表交接](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362) | 未验证整机断电或台账与锁文件一起回滚 |
 
-[第 527 轮部署挂载清理](#deployment-mount-527)与[第 528 轮模板重装](#deployment-template-528)只计 Ubuntu 私有系统与独立 Docker 引擎。[桌面浏览器卸载授权专项](#bookmark-desktop-424)只计入客户端自动化。[Compose 单项目源文件删除](#compose-discard-453)使用 Ubuntu 实际引擎与临时 HTTP 宿主，不计入安装模式验收。[Compose 卸载授权双端接入](#compose-clients-456)只计入客户端自动化。[Android 授权弹窗](#compose-android-457)使用模拟器和测试网关。
+[第 527 轮部署挂载清理](#deployment-mount-527)、[第 528 轮模板重装](#deployment-template-528)与[第 529 轮重装冲突](#deployment-input-529)中的容器测试只计 Ubuntu 私有系统与独立 Docker 引擎。[桌面浏览器卸载授权专项](#bookmark-desktop-424)只计入客户端自动化。[Compose 单项目源文件删除](#compose-discard-453)使用 Ubuntu 实际引擎与临时 HTTP 宿主，不计入安装模式验收。[Compose 卸载授权双端接入](#compose-clients-456)只计入客户端自动化。[Android 授权弹窗](#compose-android-457)使用模拟器和测试网关。
 
 ## 安装与卸载
 
@@ -10552,3 +10552,27 @@ Windows 11 Home 虚拟机首次安装 0.3.0-dev.stateless619。清单入口属�
 | p5-621-private1.log | `7dbce9dc1b43c60ed2f83d32fc75b4896f1cbfddb2213664541d7d4069ad6b5e` |
 | p5-621-private2.log | `ba21c7c02e0962a279ff97b7291a4a1ae771e140bbf73574c5979319cf8c4c0f` |
 | p5-620-pack.log | `25ad0d42c5baff84550ccc63307b536da9a93a5a81fd7e65da7e27dcec650ae4` |
+
+<a id="deployment-input-529"></a>
+### 第 529 轮 重装前的挂载目录冲突与普通应用回归
+
+生产改动见 `8ad12ca77`。挂载写入与容器切换在 Core 中执行，使用完整的 0.3.0-dev.stateless622 linux-x64 包，SHA-256 为 `2656ef45d25c301ef21d916c09948e909b8c808a18bbb784081a211eb29a4676`。在 Ubuntu 分别运行 `--private-deployment-template` 和 `--private-deployment-secrets`。两次均启动私有系统、Core、Helper 与实际 Docker 引擎，未连接宿主套接字。
+
+- 单服务模板保留卸载并重启 Core 后，把原修订路径替换为指向命名卷的目录链接。重装以资源冲突结束，卷内没有新增秘密文件，链接仍在。移走链接，建立同名修订目录并放入同长度的异值文件。重装再次被拒绝，原文件内容、inode 和修改时间均未改变。两次均确认没有容器，修订仍为保留状态，卷内标记不变。移走冲突后重装成功，原秘密、修订与卷内数据均恢复。
+- 普通应用复跑三版秘密、恢复、控制权交接、回滚、未知文件阻断和删除重放。宿主 Nginx、Squid、Docker 主进程号与 smbd 进程号记录未变。测试系统和临时上传已清理。
+- Windows 本机 `--catalog-update-only` 验证完整输入复用不改写、空目录和异值文件拒绝、文件占用与重新生成。`--p5-uninstall-only` 输出 29 项通过。仓库副本仅保留测试结论，真实标识已省略。
+
+本轮不覆盖 Windows Docker、系统安装器离线销毁部署实例、多服务模板、候选容器移除失败或写入中途物理断电。
+
+| 本地记录 | SHA-256 | 仓库副本 |
+| --- | --- | --- |
+| p5-622-private-pass.log | `e58d27a382f8e27353788c8b0da2614aa5f05260286824aaeaa3702acdeb2678` | [原始输出](evidence/p5-622-private-pass.txt) |
+| p5-622-catalog-pass.log | `6a9e29590038f8a2af3580af6c3b3e2f7a3c9fb46bf7e16128bafb38c5a06700` | [原始输出](evidence/p5-622-catalog-pass.txt) |
+| p5-622-server-pass.log | `a229aa3768f455b148d554c8846559dac9d6c6c7ca75c8707d00b6a5bbe77100` | [原始输出](evidence/p5-622-server-pass.txt) |
+
+| 其他本地记录 | SHA-256 |
+| --- | --- |
+| p5-622-private1.log | `3023ded47d08013b6bc26b57c5666999f28da0eeff20e35ddd4194c5900b65cf` |
+| p5-622-catalog2.log | `afd02e8905a84ea4f70635a0eed332742148c7bdaf7677c9090e08a29a0fa0da` |
+| p5-622-server.log | `a229aa3768f455b148d554c8846559dac9d6c6c7ca75c8707d00b6a5bbe77100` |
+| p5-622-pack.log | `6304fbcffcff95d8fcc1a5125614f42bc75620dc330919af2caf7f6b2b2dad97` |
