@@ -5,16 +5,19 @@ using RelaxKonOS.Protocol.Browser;
 
 namespace RelaxKonOS.App.Browser.Views;
 
-public partial class BookmarkAuthorizationView : UserControl
+public partial class BrowserAuthorizationView : UserControl
 {
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly Action? close;
     private bool closing;
 
-    public BookmarkAuthorizationView() => InitializeComponent();
+    public BrowserAuthorizationView() => InitializeComponent();
 
-    public BookmarkAuthorizationView(BookmarkUninstallAuthorization approval, Action closeDialog) : this()
+    public BrowserAuthorizationView(IBrowserUninstallAuthorization approval, Action closeDialog) : this()
     {
+        var history = approval is HistoryUninstallAuthorization;
+        LinuxOption.Text = history ? "--history-authorization" : "--bookmark-authorization";
+        WindowsOption.Text = history ? "-HistoryAuthorization" : "-BookmarkAuthorization";
         close = closeDialog;
         Plan.Text = approval.PlanId;
         Deadline.Text = approval.ExpiresAt.ToLocalTime().ToString("T");

@@ -258,7 +258,7 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
     public Action? CloseAction { get; set; }
     /// <summary>Host-provided action that switches the owning desktop window in or out of full screen.</summary>
     public Action? ToggleFullScreenAction { get; set; }
-    public Func<BookmarkUninstallAuthorization, Task>? ShowUninstallAuthorizationAsync { get; set; }
+    public Func<IBrowserUninstallAuthorization, Task>? ShowUninstallAuthorizationAsync { get; set; }
     public Func<string, string, string, Task<bool>>? ConfirmClearAsync { get; set; }
     public Func<Task>? RequestSettingsAsync { get; set; }
 
@@ -474,33 +474,55 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
     }
 
     [RelayCommand]
-    private async Task AuthorizeBookmarkUninstallAsync()
+    private Task AuthorizeBookmarkUninstallAsync() => AuthorizeUninstallAsync(history: false);
+
+    [RelayCommand]
+    private Task AuthorizeHistoryUninstallAsync() => AuthorizeUninstallAsync(history: true);
+
+    private async Task AuthorizeUninstallAsync(bool history)
     {
-        if (!HasBookmarks || ConfirmClearAsync is not { } confirm || ShowUninstallAuthorizationAsync is not { } show) return;
-        BookmarkUninstallAuthorization? approval = null;
+        if (!(history ? HasHistory : HasBookmarks) || ConfirmClearAsync is not { } confirm ||
+            ShowUninstallAuthorizationAsync is not { } show) return;
+        IBrowserUninstallAuthorization? approval = null;
         string? planId = null;
+        bool ValidId(string? id) => history ? BrowserApiRoutes.IsHistoryUninstallAuthorizationId(id)
+            : BrowserApiRoutes.IsUninstallAuthorizationId(id);
+
+        async Task<bool> ConfirmAsync(string id, string dataId, int count, DateTimeOffset expires, string proof)
+        {
+            if (!BrowserApiRoutes.IsRemovalPlanId(id) || count <= 0 || proof is not { Length: > 0 and <= 2048 } ||
+                dataId != (history ? HistoryRemovalReview.Target : BookmarkRemovalReview.Target) ||
+                expires <= DateTimeOffset.UtcNow) throw new InvalidDataException();
+            if (!await confirm(Text.Get(history ? "browser.uninstall.history_title" : "browser.uninstall.title"),
+                    Text.Format(history ? "browser.uninstall.history_confirm" : "browser.uninstall.confirm", count),
+                    Text.Get("browser.uninstall.authorize"))) return false;
+            if (expires <= DateTimeOffset.UtcNow) throw new InvalidDataException();
+            planId = id;
+            return true;
+        }
+
         try
         {
-            var review = await _client.ReviewBookmarkUninstallAsync();
-            if (!BrowserApiRoutes.IsRemovalPlanId(review.PlanId) || review.DataId != BookmarkRemovalReview.Target ||
-                review.Count <= 0 || review.Proof is not { Length: > 0 and <= 2048 } || review.ExpiresAt <= DateTimeOffset.UtcNow)
+            int count;
+            DateTimeOffset expires;
+            if (history)
             {
-                StatusText = Text.Ref("browser.status.review_expired");
-                return;
+                var review = await _client.ReviewHistoryUninstallAsync();
+                count = review.Count;
+                expires = review.ExpiresAt;
+                if (!await ConfirmAsync(review.PlanId, review.DataId, count, expires, review.Proof)) return;
+                approval = await _client.AuthorizeHistoryUninstallAsync(new(review, HistoryRemovalReview.Target));
             }
-            if (!await confirm(Text.Get("browser.uninstall.title"), Text.Format("browser.uninstall.confirm", review.Count),
-                    Text.Get("browser.uninstall.authorize"))) return;
-            if (review.ExpiresAt <= DateTimeOffset.UtcNow)
+            else
             {
-                StatusText = Text.Ref("browser.status.review_expired");
-                return;
+                var review = await _client.ReviewBookmarkUninstallAsync();
+                count = review.Count;
+                expires = review.ExpiresAt;
+                if (!await ConfirmAsync(review.PlanId, review.DataId, count, expires, review.Proof)) return;
+                approval = await _client.AuthorizeBookmarkUninstallAsync(new(review, BookmarkRemovalReview.Target));
             }
-
-            planId = review.PlanId;
-            approval = await _client.AuthorizeBookmarkUninstallAsync(new(review, BookmarkRemovalReview.Target));
-            if (approval.PlanId != review.PlanId || approval.Count != review.Count ||
-                !BrowserApiRoutes.IsUninstallAuthorizationId(approval.AuthorizationId) ||
-                approval.ExpiresAt > review.ExpiresAt || approval.ExpiresAt <= DateTimeOffset.UtcNow)
+            if (approval.PlanId != planId || approval.Count != count || !ValidId(approval.AuthorizationId) ||
+                approval.ExpiresAt > expires || approval.ExpiresAt <= DateTimeOffset.UtcNow)
                 throw new InvalidDataException();
             await show(approval);
         }
@@ -511,15 +533,16 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
         }
         finally
         {
-            if (approval != null && BrowserApiRoutes.IsUninstallAuthorizationId(approval.AuthorizationId))
+            if (approval != null && ValidId(approval.AuthorizationId))
             {
                 if (approval.ExpiresAt <= DateTimeOffset.UtcNow)
-                    StatusText = Text.Ref("browser.status.review_expired");
+                    StatusText = Text.Ref("browser.uninstall.expired");
                 else
                 {
                     try
                     {
-                        await _client.RevokeBookmarkUninstallAsync(approval.AuthorizationId);
+                        if (history) await _client.RevokeHistoryUninstallAsync(approval.AuthorizationId);
+                        else await _client.RevokeBookmarkUninstallAsync(approval.AuthorizationId);
                         StatusText = Text.Ref("browser.uninstall.revoked");
                     }
                     catch (Exception) { StatusText = Text.Ref("browser.uninstall.revoke_unconfirmed", planId!); }

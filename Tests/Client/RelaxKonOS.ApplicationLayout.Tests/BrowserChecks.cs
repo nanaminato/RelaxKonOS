@@ -386,7 +386,7 @@ internal static class BrowserChecks
         var approval = new BookmarkUninstallAuthorization("uplan-" + new string('1', 32),
             "bkm-" + new string('a', 64), 5, DateTimeOffset.Now.AddMinutes(1));
         var closed = false;
-        var view = new BookmarkAuthorizationView(approval, () => closed = true) { DataContext = model };
+        var view = new BrowserAuthorizationView(approval, () => closed = true) { DataContext = model };
         host.Width = 500;
         host.Height = 468;
         host.Content = view;
@@ -439,7 +439,7 @@ internal static class BrowserChecks
         model.ShowUninstallAuthorizationAsync = approval =>
         {
             views++;
-            Check(approval == data.LastApproval, "Unexpected approval.");
+            Check(Equals(approval, data.LastApproval), "Unexpected approval.");
             return Task.CompletedTask;
         };
         Run();
@@ -457,6 +457,27 @@ internal static class BrowserChecks
         Check(views == 2 && data.Revocations == 3 && data.RemovalCalls == 0 && data.Bookmarks.Count == 150 &&
             model.StatusText.ToString() == model.Text.Format("browser.uninstall.revoke_unconfirmed", data.LastApproval!.PlanId),
             "Uncertain revocation must not leak the code or erase bookmarks.");
+        data.LostRevocation = false;
+        model.ConfirmClearAsync = (title, message, _) => Task.FromResult(
+            title == model.Text.Get("browser.uninstall.history_title") &&
+            message == model.Text.Format("browser.uninstall.history_confirm", 130) && message.Contains("130"));
+        var disclosed = false;
+        model.ShowUninstallAuthorizationAsync = approval =>
+        {
+            var dialog = new BrowserAuthorizationView(approval, () => { }) { DataContext = model };
+            disclosed = Equals(approval, data.LastHistoryApproval) &&
+                dialog.FindControl<SelectableTextBlock>("LinuxOption")!.Text == "--history-authorization" &&
+                dialog.FindControl<SelectableTextBlock>("WindowsOption")!.Text == "-HistoryAuthorization" &&
+                string.IsNullOrEmpty(dialog.FindControl<TextBox>("Code")!.Text);
+            return Task.CompletedTask;
+        };
+        model.AuthorizeHistoryUninstallCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(disclosed && data.Revocations == 4 && data.Approvals == 4 && data.History.Count == 130 &&
+            data.Bookmarks.Count == 150 && data.RemovalCalls == 0, "History approval uses its own masked dialog and revocation.");
+        data.Mismatch = true;
+        disclosed = false;
+        model.AuthorizeHistoryUninstallCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(!disclosed && data.Revocations == 5, "Mismatched history scope was shown.");
         Console.WriteLine("PASS Browser uninstall dialog confirmation, masked disclosure, revocation and offline uncertainty.");
     }
 
@@ -779,6 +800,25 @@ internal sealed class BrowserFixtureClient : IBrowserData
     public Task RevokeBookmarkUninstallAsync(string authorizationId, CancellationToken ct = default)
     {
         if (authorizationId != LastApproval?.AuthorizationId) throw new InvalidOperationException();
+        Revocations++;
+        if (LostRevocation) throw new IOException(authorizationId);
+        return Task.CompletedTask;
+    }
+    public HistoryUninstallAuthorization? LastHistoryApproval { get; private set; }
+    public Task<HistoryRemovalReview> ReviewHistoryUninstallAsync(CancellationToken ct = default) =>
+        Task.FromResult(new HistoryRemovalReview($"uplan-{Guid.NewGuid():N}", HistoryRemovalReview.Target, History.Count,
+            DateTimeOffset.UtcNow.AddMinutes(2), "uninstall-proof"));
+    public Task<HistoryUninstallAuthorization> AuthorizeHistoryUninstallAsync(HistoryRemovalRequest request, CancellationToken ct = default)
+    {
+        if (request.ConfirmedDataId != HistoryRemovalReview.Target || request.Review.Proof != "uninstall-proof")
+            throw new InvalidOperationException();
+        Approvals++;
+        LastHistoryApproval = new(request.Review.PlanId, "hst-" + new string('b', 64), History.Count + (Mismatch ? 1 : 0), request.Review.ExpiresAt);
+        return Task.FromResult(LastHistoryApproval);
+    }
+    public Task RevokeHistoryUninstallAsync(string authorizationId, CancellationToken ct = default)
+    {
+        if (authorizationId != LastHistoryApproval?.AuthorizationId) throw new InvalidOperationException();
         Revocations++;
         if (LostRevocation) throw new IOException(authorizationId);
         return Task.CompletedTask;

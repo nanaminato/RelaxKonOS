@@ -70,6 +70,24 @@ public sealed class BrowserClient : IBrowserData
             }, ct);
     }
 
+    public Task<HistoryRemovalReview> ReviewHistoryUninstallAsync(CancellationToken ct = default) =>
+        SendAsync<HistoryRemovalReview>(HttpMethod.Post, BrowserApiRoutes.HistoryUninstallReview, ct: ct);
+
+    public Task<HistoryUninstallAuthorization> AuthorizeHistoryUninstallAsync(HistoryRemovalRequest request, CancellationToken ct = default) =>
+        SendAsync<HistoryUninstallAuthorization>(HttpMethod.Post, BrowserApiRoutes.HistoryUninstallAuthorize, request, ct);
+
+    public Task RevokeHistoryUninstallAsync(string authorizationId, CancellationToken ct = default)
+    {
+        if (!BrowserApiRoutes.IsHistoryUninstallAuthorizationId(authorizationId)) throw new ArgumentException(nameof(authorizationId));
+        return SendBoundAsync(HttpMethod.Post, BrowserApiRoutes.HistoryUninstallRevoke, new RevokeUninstallRequest(authorizationId),
+            async (response, token) =>
+            {
+                await EnsureSuccessAsync(response, token);
+                UninstallResponse.Require(response, System.Net.HttpStatusCode.NoContent);
+                return true;
+            }, ct);
+    }
+
     public Task<BookmarkRemovalReview> ReviewBookmarkRemovalAsync(CancellationToken ct = default) =>
         SendAsync<BookmarkRemovalReview>(HttpMethod.Post, BrowserApiRoutes.RemovalReview, ct: ct);
 
@@ -115,6 +133,7 @@ public sealed class BrowserClient : IBrowserData
         SendBoundAsync(method, route, body, (response, token) =>
         {
             if (response.IsSuccessStatusCode && route is BrowserApiRoutes.UninstallReview or BrowserApiRoutes.UninstallAuthorize
+                or BrowserApiRoutes.HistoryUninstallReview or BrowserApiRoutes.HistoryUninstallAuthorize
                 or BrowserApiRoutes.HistoryRemovalReview or BrowserApiRoutes.HistoryRemovalApply)
                 UninstallResponse.Require(response);
             return ReadAsync<T>(response, token);

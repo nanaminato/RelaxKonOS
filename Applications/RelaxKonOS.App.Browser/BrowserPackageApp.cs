@@ -8,6 +8,7 @@ using RelaxKonOS.AppSDK;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Core.Input;
 using RelaxKonOS.Core.Primitives;
+using RelaxKonOS.Protocol.Browser;
 using RelaxKonOS.WindowManager;
 using Rect = RelaxKonOS.Core.Primitives.Rect;
 
@@ -22,7 +23,7 @@ public sealed class BrowserPackageApp : IExternalRemoteApplication
     public ApplicationManifest Manifest { get; } = new(
         Id: new AppId("relaxkonos.browser"),
         DisplayName: "RemoteBrowser",
-        Version: "1.0.9",
+        Version: "1.0.10",
         IconGlyph: "🌐",
         Description: "Web browser (bookmarks and history are stored on the server)");
 
@@ -134,8 +135,9 @@ public sealed class BrowserPackageApp : IExternalRemoteApplication
             view.SetWebViewVisible(false);
             try
             {
-                await owner.ShowDialogAsync<bool>(Label("browser.uninstall.title"), dialog =>
-                    new BookmarkAuthorizationView(approval, () => dialog.Close(false)) { DataContext = viewModel },
+                await owner.ShowDialogAsync<bool>(Label(approval is HistoryUninstallAuthorization
+                    ? "browser.uninstall.history_title" : "browser.uninstall.title"), dialog =>
+                    new BrowserAuthorizationView(approval, () => dialog.Close(false)) { DataContext = viewModel },
                     new RelaxKonOS.Core.Primitives.Size(500, 468));
             }
             finally { view.SetWebViewVisible(window.IsActive && window.IsOnScreen); }

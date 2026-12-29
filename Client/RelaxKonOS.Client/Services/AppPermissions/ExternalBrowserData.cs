@@ -29,6 +29,15 @@ internal sealed class ExternalBrowserData(IBrowserData client, ExternalServerCon
     public Task RevokeBookmarkUninstallAsync(string authorizationId, CancellationToken ct) =>
         RunAsync(() => client.RevokeBookmarkUninstallAsync(authorizationId, ct), ct);
 
+    public Task<HistoryRemovalReview> ReviewHistoryUninstallAsync(CancellationToken ct) =>
+        RunAsync(() => client.ReviewHistoryUninstallAsync(ct), ct);
+
+    public Task<HistoryUninstallAuthorization> AuthorizeHistoryUninstallAsync(HistoryRemovalRequest request, CancellationToken ct) =>
+        RunAsync(() => client.AuthorizeHistoryUninstallAsync(request, ct), ct);
+
+    public Task RevokeHistoryUninstallAsync(string authorizationId, CancellationToken ct) =>
+        RunAsync(() => client.RevokeHistoryUninstallAsync(authorizationId, ct), ct);
+
     public Task<BookmarkRemovalReview> ReviewBookmarkRemovalAsync(CancellationToken ct) =>
         RunAsync(() => client.ReviewBookmarkRemovalAsync(ct), ct);
 

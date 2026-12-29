@@ -18,6 +18,9 @@ public interface IBrowserData
     Task<BookmarkRemovalReview> ReviewBookmarkUninstallAsync(CancellationToken ct = default);
     Task<BookmarkUninstallAuthorization> AuthorizeBookmarkUninstallAsync(BookmarkRemovalRequest request, CancellationToken ct = default);
     Task RevokeBookmarkUninstallAsync(string authorizationId, CancellationToken ct = default);
+    Task<HistoryRemovalReview> ReviewHistoryUninstallAsync(CancellationToken ct = default);
+    Task<HistoryUninstallAuthorization> AuthorizeHistoryUninstallAsync(HistoryRemovalRequest request, CancellationToken ct = default);
+    Task RevokeHistoryUninstallAsync(string authorizationId, CancellationToken ct = default);
     Task<BookmarkRemovalReview> ReviewBookmarkRemovalAsync(CancellationToken ct = default);
     Task<BookmarkRemovalReceipt> RemoveBookmarksAsync(BookmarkRemovalRequest request, CancellationToken ct = default);
     Task<BookmarkRemovalReceipt> GetBookmarkRemovalReceiptAsync(string planId, CancellationToken ct = default);

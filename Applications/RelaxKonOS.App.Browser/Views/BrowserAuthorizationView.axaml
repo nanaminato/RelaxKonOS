@@ -1,7 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:RelaxKonOS.App.Browser"
-             x:Class="RelaxKonOS.App.Browser.Views.BookmarkAuthorizationView"
+             x:Class="RelaxKonOS.App.Browser.Views.BrowserAuthorizationView"
              Classes="builtin-app" Background="{DynamicResource SurfaceBrush}">
     <Grid RowDefinitions="*,Auto" Margin="20" RowSpacing="14">
         <ScrollViewer HorizontalScrollBarVisibility="Disabled">
@@ -11,9 +11,9 @@
                         Padding="12,8" Margin="0,2,0,4">
                     <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="Auto,*" ColumnSpacing="16" RowSpacing="4">
                         <TextBlock Text="Linux" Foreground="{DynamicResource TextSecondaryBrush}" />
-                        <SelectableTextBlock Grid.Column="1" Text="--bookmark-authorization" TextWrapping="Wrap" />
+                        <SelectableTextBlock Grid.Column="1" x:Name="LinuxOption" TextWrapping="Wrap" />
                         <TextBlock Grid.Row="1" Text="Windows" Foreground="{DynamicResource TextSecondaryBrush}" />
-                        <SelectableTextBlock Grid.Row="1" Grid.Column="1" Text="-BookmarkAuthorization" TextWrapping="Wrap" />
+                        <SelectableTextBlock Grid.Row="1" Grid.Column="1" x:Name="WindowsOption" TextWrapping="Wrap" />
                     </Grid>
                 </Border>
                 <TextBlock Text="{loc:Loc browser.uninstall.plan}" FontWeight="SemiBold" />

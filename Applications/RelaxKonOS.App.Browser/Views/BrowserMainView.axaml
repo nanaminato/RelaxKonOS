@@ -230,6 +230,7 @@
                                     <MenuItem Header="{loc:Loc browser.check_removal}" Command="{Binding CheckBookmarkRemovalCommand}" IsVisible="{Binding CanCheckBookmarkRemoval}" />
                                     <MenuItem Header="{loc:Loc browser.check_removal}" Command="{Binding CheckHistoryRemovalCommand}" IsVisible="{Binding CanCheckHistoryRemoval}" />
                                     <MenuItem Header="{loc:Loc browser.uninstall.title}" Command="{Binding AuthorizeBookmarkUninstallCommand}" IsVisible="{Binding !IsHistorySidebar}" IsEnabled="{Binding HasBookmarks}" />
+                                    <MenuItem Header="{loc:Loc browser.uninstall.history_title}" Command="{Binding AuthorizeHistoryUninstallCommand}" IsVisible="{Binding IsHistorySidebar}" IsEnabled="{Binding HasHistory}" />
                                     <MenuItem Header="{loc:Loc browser.clear_bookmarks}" Command="{Binding ClearBookmarksCommand}" IsVisible="{Binding !IsHistorySidebar}" IsEnabled="{Binding HasBookmarks}" />
                                     <MenuItem Header="{loc:Loc browser.clear_history}" Command="{Binding ClearHistoryCommand}" IsVisible="{Binding IsHistorySidebar}" IsEnabled="{Binding HasHistory}" />
                                 </MenuFlyout>

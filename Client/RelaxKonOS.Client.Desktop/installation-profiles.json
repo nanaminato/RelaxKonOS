@@ -29,7 +29,7 @@
       { "appId": "relaxkonos.certificates", "minimumVersion": "1.0.2", "installPolicy": "interactive" },
       { "appId": "relaxkonos.codeeditor", "minimumVersion": "1.0.3", "installPolicy": "interactive" },
       { "appId": "relaxkonos.docker", "minimumVersion": "0.3.6", "installPolicy": "interactive" },
-      { "appId": "relaxkonos.browser", "minimumVersion": "1.0.9", "installPolicy": "interactive" },
+      { "appId": "relaxkonos.browser", "minimumVersion": "1.0.10", "installPolicy": "interactive" },
       { "appId": "relaxkonos.event-alerts", "minimumVersion": "1.0.0", "installPolicy": "interactive" },
       { "appId": "relaxkonos.imageviewer", "minimumVersion": "1.0.0", "installPolicy": "offline" },
       { "appId": "relaxkonos.notepad", "minimumVersion": "1.0.1", "installPolicy": "offline" },

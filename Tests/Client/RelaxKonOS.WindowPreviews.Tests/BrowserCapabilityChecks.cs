@@ -50,6 +50,10 @@ internal static class BrowserCapabilityChecks
         await RejectAsync(() => browser.ReviewHistoryRemovalAsync());
         await RejectAsync(() => browser.RemoveHistoryAsync(request));
         await RejectAsync(() => browser.GetHistoryRemovalReceiptAsync(plan));
+        var visits = "hst-" + new string('c', 64);
+        await RejectAsync(() => browser.ReviewHistoryUninstallAsync());
+        await RejectAsync(() => browser.AuthorizeHistoryUninstallAsync(request));
+        await RejectAsync(() => browser.RevokeHistoryUninstallAsync(visits));
         var selection = "bkm-" + new string('b', 64);
         var review = new BookmarkRemovalReview(plan, BookmarkRemovalReview.Target, 7, DateTimeOffset.UtcNow.AddMinutes(2), "proof");
         var confirmation = new BookmarkRemovalRequest(review, BookmarkRemovalReview.Target);
@@ -100,6 +104,17 @@ internal static class BrowserCapabilityChecks
         try { await browser.RevokeBookmarkUninstallAsync(selection + "/other"); throw new InvalidOperationException(); }
         catch (ArgumentException) { }
         if (wire.Requests != 9) throw new InvalidOperationException("Unexpected authorization request count.");
+        wire.Expect = (HttpMethod.Post, BrowserApiRoutes.HistoryUninstallReview, history);
+        if (await browser.ReviewHistoryUninstallAsync() != history) throw new InvalidOperationException();
+        var historyGrant = new HistoryUninstallAuthorization(plan, visits, history.Count, history.ExpiresAt);
+        wire.Expect = (HttpMethod.Post, BrowserApiRoutes.HistoryUninstallAuthorize, historyGrant);
+        if (await browser.AuthorizeHistoryUninstallAsync(request) != historyGrant ||
+            historyGrant.ToString().Contains(visits)) throw new InvalidOperationException();
+        wire.Expect = (HttpMethod.Post, BrowserApiRoutes.HistoryUninstallRevoke, null);
+        await browser.RevokeHistoryUninstallAsync(visits);
+        try { await browser.RevokeHistoryUninstallAsync(selection); throw new InvalidOperationException(); }
+        catch (ArgumentException) { }
+        if (wire.Requests != 12) throw new InvalidOperationException("Unexpected history authorization request count.");
         var cleared = new HistoryRemovalReceipt(plan, history.DataId, history.Count);
         wire.Expect = (HttpMethod.Post, BrowserApiRoutes.HistoryRemovalApply, cleared);
         if (await browser.RemoveHistoryAsync(request) != cleared) throw new InvalidOperationException();
@@ -134,12 +149,15 @@ internal static class BrowserCapabilityChecks
             {
                 Expect = null;
                 if (request.Method != step.Method || request.RequestUri.PathAndQuery != step.Route ||
-                    (request.Content != null) != (step.Route is BrowserApiRoutes.UninstallAuthorize or BrowserApiRoutes.UninstallRevoke or BrowserApiRoutes.HistoryRemovalApply))
+                    (request.Content != null) != (step.Route is BrowserApiRoutes.UninstallAuthorize or BrowserApiRoutes.UninstallRevoke or
+                        BrowserApiRoutes.HistoryUninstallAuthorize or BrowserApiRoutes.HistoryUninstallRevoke or BrowserApiRoutes.HistoryRemovalApply))
                     throw new InvalidOperationException("Unexpected uninstall request.");
-                if (step.Route == BrowserApiRoutes.UninstallRevoke)
+                if (step.Route is BrowserApiRoutes.UninstallRevoke or BrowserApiRoutes.HistoryUninstallRevoke)
                 {
                     var body = await request.Content!.ReadFromJsonAsync<RevokeUninstallRequest>(ct);
-                    if (body?.AuthorizationId != "bkm-" + new string('b', 64) || body.ToString().Contains(body.AuthorizationId))
+                    var expectedId = step.Route == BrowserApiRoutes.UninstallRevoke
+                        ? "bkm-" + new string('b', 64) : "hst-" + new string('c', 64);
+                    if (body?.AuthorizationId != expectedId || body.ToString().Contains(body.AuthorizationId))
                         throw new InvalidOperationException("Wrong revocation body.");
                 }
                 var response = step.Result == null ? new HttpResponseMessage(HttpStatusCode.NoContent) :

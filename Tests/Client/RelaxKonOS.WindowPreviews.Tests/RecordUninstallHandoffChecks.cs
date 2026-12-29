@@ -194,7 +194,7 @@ internal static class RecordUninstallHandoffChecks
         {
             if (!Current() || grant.Count != 2) return;
             var window = new Window { Width = 610, Height = 472 };
-            var view = new BookmarkAuthorizationView(grant, () => window.Close());
+            var view = new BrowserAuthorizationView(grant, () => window.Close());
             window.Content = view;
             window.Show();
             try
