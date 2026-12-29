@@ -657,3 +657,6 @@ p5-643-handoff-pass.txt -text whitespace=cr-at-eol
 p5-644-handoff-pass.txt -text whitespace=cr-at-eol
 p5-645-handoff-pass.txt -text whitespace=cr-at-eol
 p5-646-handoff-pass.txt -text whitespace=cr-at-eol
+p5-648-checks-pass.txt -text whitespace=cr-at-eol
+p5-648-custom-pass.txt -text whitespace=cr-at-eol
+p5-649-custom-pass.txt -text whitespace=cr-at-eol

@@ -1,6 +1,13 @@
 #!/bin/bash
 # Requires root on Ubuntu. Run only the supplied release in a disposable private boot.
 set -euo pipefail
+custom_deployment=0
+case ${4:-} in
+    --deployment-custom-uninstall|--deployment-custom-managed-uninstall)
+        custom_deployment=1
+        set -- "$1" "$2" "$3" "--deployment-${4#--deployment-custom-}" "${@:5}"
+        ;;
+esac
 managed_deployment=0
 case ${4:-} in
     --deployment-managed-uninstall|--deployment-managed-desktop|--deployment-managed-android|--deployment-managed-volume-desktop|--deployment-managed-volume-android)
@@ -221,6 +228,9 @@ else
             capabilities=(--capability=CAP_SYS_PTRACE,CAP_NET_ADMIN,CAP_BPF)
             # Create a daemon and registry entirely inside the boot's private network.
             cp "$(dirname "$0")/linux_system_deployment_live.py" "$root/opt/"
+            if [[ $custom_deployment == 1 ]]; then
+                touch "$root/opt/test-deployment-custom"
+            fi
             if [[ $managed_deployment == 1 ]]; then
                 touch "$root/opt/test-deployment-managed"
                 cp "$(dirname "$0")/../Server/deployment-compose-live.py" "$root/opt/managed-worker.py"

@@ -1,0 +1,13 @@
+PASS verified systemd runner
+PASS starting private LinuxSystem installation and deployment handoff
+PASS installed managed services retained the unpublished database and HTTP marker after the preview was disabled
+PASS production bootstrap rejected purge and duplicate deployment approvals before stop
+PASS missing registration blocked before stop and left both identical catalogs untouched
+PASS system uninstall uplan[id] steps 6 keep False purge False
+PASS custom deployment root retired only the selected instance and preserved default ledgers
+PASS managed database marker survived full LinuxSystem removal and original identity reinstall
+PASS restored original installation identity, scoped removal receipt, retained volume and refused replay
+PASS LinuxSystem retained deployment uninstall and reinstall
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+PASS upload removed
