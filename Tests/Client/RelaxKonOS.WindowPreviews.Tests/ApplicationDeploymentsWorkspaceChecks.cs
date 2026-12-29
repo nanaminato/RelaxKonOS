@@ -47,6 +47,9 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         permissions.Granted.Add(AppPermissions.ServerApplicationDeploymentsRead);
         await sdk.ListApplicationsAsync();
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ListDefinitionBackupsAsync(Guid.NewGuid()));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.ReviewCatalogUninstallAsync(Guid.NewGuid()));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.AuthorizeCatalogUninstallAsync(Guid.NewGuid(), null!));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.RevokeCatalogUninstallAsync("grant"));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ReviewCatalogRemovalAsync(Guid.NewGuid()));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ApplyCatalogRemovalAsync(Guid.NewGuid(), null!));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.GetCatalogRemovalReceiptAsync(Guid.NewGuid(), "plan"));
@@ -72,6 +75,9 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         await RejectAsync<UnauthorizedAccessException>(() => pending);
         await sdk.ListApplicationsAsync();
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ListDefinitionBackupsAsync(Guid.NewGuid()));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.ReviewCatalogUninstallAsync(Guid.NewGuid()));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.AuthorizeCatalogUninstallAsync(Guid.NewGuid(), null!));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.RevokeCatalogUninstallAsync("grant"));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ReviewCatalogRemovalAsync(Guid.NewGuid()));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ApplyCatalogRemovalAsync(Guid.NewGuid(), null!));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.GetCatalogRemovalReceiptAsync(Guid.NewGuid(), "plan"));
@@ -632,6 +638,40 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         var current = true;
         model.CanTransferDescriptor = () => current;
         void Remove() => model.RemoveCatalogInstanceCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        void Authorize() => model.AuthorizeCatalogUninstallCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        var shown = 0;
+        model.ShowCatalogGrantAsync = (grant, allowed) =>
+        {
+            if (allowed() && grant.ApplicationId == application.Id && model.IsBusy &&
+                !grant.ToString().Contains(grant.AuthorizationId) && ApplicationDeploymentApiRoutes.IsCatalogUninstallAuthorization(grant.AuthorizationId))
+                shown++;
+            return Task.CompletedTask;
+        };
+        model.ConfirmAsync = _ => Task.FromResult(false);
+        Authorize();
+        model.ConfirmAsync = _ => { current = false; return Task.FromResult(true); };
+        Authorize();
+        current = true;
+        model.ConfirmAsync = _ => { model.SelectedApplication = model.Applications.Last(); return Task.FromResult(true); };
+        Authorize();
+        model.SelectedApplication = model.Applications.First();
+        model.ConfirmAsync = m => Task.FromResult(m.Resolve().Contains(application.Id.ToString("D"))
+            && m.Resolve().Contains(application.Name) && !m.Resolve().Contains("uninstall-proof"));
+        host.BadReview = true;
+        Authorize();
+        host.BadReview = false;
+        Check(host.Issued == 0 && shown == 0, "Cancelled, changed and mismatched reviews cannot issue a grant.");
+        foreach (var fault in new[] { "plan", "expiry", "lost", "identity" })
+        {
+            host.GrantFault = fault;
+            Authorize();
+        }
+        Check(host.Issued == 4 && shown == 0 && host.Revoked == 2, "No ambiguous authorization is shown or retried.");
+        host.GrantFault = "";
+        Authorize();
+        Check(host.Issued == 5 && shown == 1 && host.Revoked == 3 && host.Retired == 0 && !model.IsBusy,
+            "Closing a retained deployment grant must attempt revocation without deleting anything.");
+        Console.WriteLine($"PASS {language} desktop deployment uninstall grant checked scope, cancellation, stale review, lost reply and revocation.");
         model.ConfirmAsync = _ => Task.FromResult(false);
         Remove();
         model.ConfirmAsync = _ => { current = false; return Task.FromResult(true); };
@@ -650,6 +690,8 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         Remove();
         Check(host.Retired == 1 && host.RemovalQueries == 1 && model.HasPendingCatalogRemoval,
             "A lost response and wrong receipt keep the pending plan.");
+        Authorize();
+        Check(host.Issued == 5 && shown == 1, "An unresolved immediate removal prevents a new uninstall authorization.");
         Remove();
         model.CheckCatalogRemovalCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(host.Retired == 1 && host.RemovalQueries == 2 && !model.HasPendingCatalogRemoval
@@ -996,6 +1038,20 @@ public class DeploymentHostStub : DispatchProxy
     public string GrantFault = "";
     private string? _issuedCode;
 
+    private Task<CatalogUninstallAuthorization> IssueCatalogGrant(Guid id, CatalogRemovalRequest request)
+    {
+        if (id != Applications[0].Id || request.ConfirmedApplicationId != id ||
+            request.ConfirmedName != Applications[0].Name || request.Review.PlanId != _removalPlan ||
+            request.Review.Proof != "uninstall-proof" || request.ToString().Contains("uninstall-proof"))
+            throw new InvalidDataException();
+        Issued++;
+        if (GrantFault == "lost") throw new IOException();
+        var target = GrantFault == "identity" ? Guid.NewGuid() : id;
+        _issuedCode = $"dpl-{target:N}-" + new string('a', 64);
+        return Task.FromResult(new CatalogUninstallAuthorization(GrantFault == "plan" ? "other" : _removalPlan,
+            id, _issuedCode, request.Review.ExpiresAt.AddSeconds(GrantFault == "expiry" ? 1 : -1)));
+    }
+
     private Task<DefinitionBackupUninstallAuthorization> IssueGrant(Guid id, DefinitionBackupRemovalRequest request)
     {
         if (id != Backup!.BackupId || request.ConfirmedBackupId != id || request.Review.PlanId != _backupPlan ||
@@ -1137,6 +1193,11 @@ public class DeploymentHostStub : DispatchProxy
 
     protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name switch
     {
+        "ReviewCatalogUninstallAsync" => Task.FromResult(new CatalogRemovalReview(_removalPlan, Applications[0].Id,
+            Applications[0].Name, BadReview ? Guid.NewGuid() : Applications[0].CurrentRevisionId!.Value,
+            2, 1, 1, DateTimeOffset.UtcNow.AddMinutes(2), "uninstall-proof")),
+        "AuthorizeCatalogUninstallAsync" => IssueCatalogGrant((Guid)args![0]!, (CatalogRemovalRequest)args[1]!),
+        "RevokeCatalogUninstallAsync" => RevokeGrant((string)args![0]!),
         "ReviewCatalogRemovalAsync" => Task.FromResult(new CatalogRemovalReview(_removalPlan, Applications[0].Id,
             Applications[0].Name, BadReview ? Guid.NewGuid() : Applications[0].CurrentRevisionId!.Value,
             2, 1, 1, DateTimeOffset.UtcNow.AddMinutes(2), "approval-proof")),

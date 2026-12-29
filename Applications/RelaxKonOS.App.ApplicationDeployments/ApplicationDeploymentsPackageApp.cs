@@ -86,6 +86,12 @@ public sealed class ApplicationDeploymentsPackageApp : IExternalRemoteApplicatio
             [$"{grant.BackupId:D}\n{grant.PlanId}"], () => grant.AuthorizationId,
             key => label("application_deployments." + key), current, close);
 
+    internal static Control CatalogGrantDialog(CatalogUninstallAuthorization grant,
+        Func<string, string> label, Func<bool> current, Action close) =>
+        Shared.UninstallDialogs.Codes(grant.ExpiresAt, "Linux    --deployment-authorization\nWindows    -DeploymentAuthorization",
+            [$"{grant.ApplicationId:D}\n{grant.PlanId}"], () => grant.AuthorizationId,
+            key => label("application_deployments." + key), current, close);
+
     private async Task OpenWorkspaceAsync(IExternalAppContext context, IExternalAppWindowHandle? existing,
         CancellationToken cancellationToken)
     {
@@ -112,6 +118,12 @@ public sealed class ApplicationDeploymentsPackageApp : IExternalRemoteApplicatio
         model.ConfirmAsync = message => window.ConfirmAsync(Label("common.confirm"), message.Resolve(), Label("common.confirm"));
         model.CanTransferDescriptor = () => !window.Closed.IsCancellationRequested && connection.IsCurrent &&
             connection.IsController && model.CanRead && model.CanManage;
+        model.ShowCatalogGrantAsync = async (grant, current) =>
+        {
+            if (!current()) throw new OperationCanceledException();
+            await window.ShowDialogAsync<bool>(Label("application_deployments.catalog.uninstall_grant"), dialog =>
+                CatalogGrantDialog(grant, Label, current, () => dialog.Close(false)), new Size(610, 472));
+        };
         model.ShowBackupGrantAsync = async (grant, current) =>
         {
             if (!current()) throw new OperationCanceledException();

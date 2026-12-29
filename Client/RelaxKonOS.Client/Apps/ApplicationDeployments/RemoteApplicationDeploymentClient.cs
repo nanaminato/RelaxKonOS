@@ -104,6 +104,24 @@ public sealed class RemoteApplicationDeploymentClient(HttpClient http, IAuthSess
     public Task<DeploymentOperationDto> RollbackAsync(Guid applicationId, RollbackApplicationRequest request, string idempotencyKey, CancellationToken cancellationToken = default) =>
         SendAsync<DeploymentOperationDto>(HttpMethod.Post, ApplicationDeploymentApiRoutes.Rollback(applicationId), request, idempotencyKey, cancellationToken);
 
+    public Task<CatalogRemovalReview> ReviewCatalogUninstallAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
+        SendAsync<CatalogRemovalReview>(HttpMethod.Post, ApplicationDeploymentApiRoutes.CatalogUninstallReview(applicationId), null, null, cancellationToken);
+
+    public Task<CatalogUninstallAuthorization> AuthorizeCatalogUninstallAsync(Guid applicationId, CatalogRemovalRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync<CatalogUninstallAuthorization>(HttpMethod.Post, ApplicationDeploymentApiRoutes.CatalogUninstallAuthorize(applicationId), request, null, cancellationToken);
+
+    public async Task RevokeCatalogUninstallAsync(string authorizationId, CancellationToken cancellationToken = default)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(8));
+        if (!ApplicationDeploymentApiRoutes.IsCatalogUninstallAuthorization(authorizationId)) throw new ArgumentException(nameof(authorizationId));
+        using var request = CreateRequest(HttpMethod.Post, ApplicationDeploymentApiRoutes.CatalogUninstallRevoke);
+        request.Content = JsonContent.Create(new CatalogUninstallRevoke(authorizationId), options: RelaxKonOsJsonOptions.Default);
+        using var response = await http.SendAsync(request, deadline.Token);
+        await ThrowIfProblemAsync(response, deadline.Token);
+        UninstallResponse.Require(response, System.Net.HttpStatusCode.NoContent);
+    }
+
     public Task<CatalogRemovalReview> ReviewCatalogRemovalAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
         SendAsync<CatalogRemovalReview>(HttpMethod.Post, ApplicationDeploymentApiRoutes.CatalogRemovalReview(applicationId), null, null, cancellationToken);
 

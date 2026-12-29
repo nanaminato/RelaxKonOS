@@ -377,6 +377,9 @@
                                 ToolTip.Tip="{loc:Loc application_deployments.more_actions}">
                             <Button.Flyout>
                                 <MenuFlyout>
+                                    <MenuItem Header="{loc:Loc application_deployments.catalog.uninstall_grant}"
+                                              IsVisible="{Binding ShowReinstallAction}"
+                                              Command="{Binding AuthorizeCatalogUninstallCommand}" IsEnabled="{Binding CanAct}" />
                                     <MenuItem Header="{loc:Loc application_deployments.catalog.remove}"
                                               IsVisible="{Binding ShowReinstallAction}"
                                               Command="{Binding RemoveCatalogInstanceCommand}" IsEnabled="{Binding CanAct}" />

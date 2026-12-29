@@ -97,6 +97,19 @@ internal sealed class ServerApplicationDeploymentsCapability(AppId appId, IAppPe
     public Task<DeploymentOperationDto> RollbackAsync(Guid applicationId, RollbackApplicationRequest request, string idempotencyKey, CancellationToken cancellationToken = default) =>
         InvokeAsync(token => Client.RollbackAsync(applicationId, request, idempotencyKey, token), manage: true, cancellationToken);
 
+    public Task<CatalogRemovalReview> ReviewCatalogUninstallAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
+        InvokeAsync(token => Client.ReviewCatalogUninstallAsync(applicationId, token), manage: true, cancellationToken);
+
+    public Task<CatalogUninstallAuthorization> AuthorizeCatalogUninstallAsync(Guid applicationId, CatalogRemovalRequest request, CancellationToken cancellationToken = default) =>
+        InvokeAsync(token => Client.AuthorizeCatalogUninstallAsync(applicationId, request, token), manage: true, cancellationToken);
+
+    public Task RevokeCatalogUninstallAsync(string authorizationId, CancellationToken cancellationToken = default) =>
+        InvokeAsync(async token =>
+        {
+            await Client.RevokeCatalogUninstallAsync(authorizationId, token);
+            return true;
+        }, manage: true, cancellationToken);
+
     public Task<CatalogRemovalReview> ReviewCatalogRemovalAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
         InvokeAsync(token => Client.ReviewCatalogRemovalAsync(applicationId, token), manage: true, cancellationToken);
 
