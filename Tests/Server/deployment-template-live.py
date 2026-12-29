@@ -66,7 +66,8 @@ def verify(api, docker, restart, data, repository, calls, env, handoff, *, diges
     restart(offline=setup)
     request = dict(templateId=template, templateVersion='1.0.0', name='probe-template', hostPort=18089,
                    fields=[dict(id=variable, value=value)], confirmed=True)
-    installed = api(prefix+'catalog/install', request, expected=202, key=uuid.uuid4().hex)
+    install_key = uuid.uuid4().hex
+    installed = api(prefix+'catalog/install', request, expected=202, key=install_key)
     aid = installed['application']['id']
     path = prefix+'applications/'+aid
     revision = wait(installed['operation'])['targetRevisionId']
@@ -129,6 +130,66 @@ def verify(api, docker, restart, data, repository, calls, env, handoff, *, diges
     assert retained['desiredState'].lower() == 'retained' and retained['currentRevisionId'] == revision
     assert not directory.exists() and not docker('ps', '-aq')
     print('PASS retained template replayed after Core restart without recreating the secret mount', flush=True)
+
+    if Path('/opt/test-catalog-removal').is_file():
+        # A second live instance shares both ledgers, but never this target's identity or volume.
+        other_value = secrets.token_hex(32)
+        other_request = dict(request, name='neighbor', hostPort=18090, fields=[dict(id=variable, value=other_value)])
+        other = api(prefix+'catalog/install', other_request, expected=202, key=uuid.uuid4().hex)
+        wait(other['operation'])
+        neighbor = prefix+'applications/'+other['application']['id']
+        other_cid = api(neighbor)['application']['containerId']
+        other_pid = docker('inspect', '--format', '{{.State.Pid}}', other_cid)
+        assert int(other_pid) > 0
+        api(neighbor+'/catalog-removal/review', method='POST', expected=409)
+        route = path+'/catalog-removal/'
+
+        def review_removal():
+            review = api(route+'review', method='POST')
+            assert review['applicationId'] == aid and review['revisionId'] == revision
+            assert review['name'] == request['name'] and review['revisionCount'] == 1
+            assert review['secretVersionCount'] == 1 and review['preservedVolumeCount'] == 1
+            assert value not in json.dumps(review) and other_value not in json.dumps(review)
+            return dict(review=review, confirmedName=request['name'], confirmedApplicationId=aid)
+
+        old = review_removal()
+        api(route+'apply', dict(old, confirmedName='neighbor'), expected=409)
+        api(route+'apply', dict(old, review=dict(old['review'], revisionCount=2)), expected=409)
+
+        def check_access(control):
+            api(route+'apply', old, expected=409 if control else 403)
+        handoff(check_access)
+        print('PASS active instance, altered confirmation, former controller and transferred proof refused', flush=True)
+
+        approved = review_removal()
+        detached = docker('create', '--pull=never', '--name=another-name', '--network=none',
+                          '--label', 'relaxkonos.application-id='+aid, repository+'@'+digest)
+        api(route+'apply', approved, expected=409)
+        assert docker('rm', detached) == detached
+        assert api(path)['application']['currentRevisionId'] == revision
+        print('PASS stopped container under another name blocked retained instance removal', flush=True)
+
+        receipt = api(route+'apply', approved)
+        assert receipt['applicationId'] == aid and receipt['planId'] == approved['review']['planId']
+        assert api(route+'apply', approved) == receipt
+        query = route+'receipts/'+receipt['planId']
+        assert api(query) == receipt
+        api(path, expected=404)
+        restart()
+        assert api(query) == receipt
+        api(path, expected=404)
+        api(prefix+'catalog/install', request, key=install_key, expected=409)
+        assert api(neighbor)['application']['configuration'][0]['value'] == other_value
+        assert docker('inspect', '--format', '{{.State.Pid}}', other_cid) == other_pid
+        assert docker('ps', '-aq', '--no-trunc') == other_cid
+        assert volume in docker('volume', 'ls', '-q').splitlines() and marker.read_bytes() == content
+        ledger = json.loads((root/'secrets.json').read_text())
+        assert all(e['applicationId'] != aid for e in ledger['entries'])
+        catalog = json.loads((data/'application-deployments/catalog.json').read_text())
+        assert not any(r['applicationId'] == aid for r in catalog['revisions'])
+        assert not any(r['application']['id'] == aid for r in catalog['receipts'])
+        print('PASS instance, revisions and encrypted versions retired, replay fenced after restart, neighbor and volume unchanged', flush=True)
+        return
 
     def reinstall(expected='succeeded'):
         return wait(api(path+'/catalog-reinstall', dict(revisionId=revision, confirmed=True),
