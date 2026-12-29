@@ -230,6 +230,34 @@ internal static class InboundCredentialUninstallChecks
                 && InboundRemovalReceipts.FindPrincipal(db, scope, selected.PlanId)?.PrincipalId == unused.Id,
                 "Subscription receipt crossed record kind or caller.");
             Console.WriteLine("PASS P5 revoked subscription review, retain-only shutdown, scoped receipt and sibling preservation.");
+
+            // A second authorization must recheck the receipt table created by the first commit.
+            issuer = new BusinessUninstall(factory, validity, NullLogger<BusinessUninstall>.Instance);
+            var previousId = retired.Id;
+            retired = retired with { Id = Guid.NewGuid(), TokenHash = new string('C', 64) };
+            var second = beforeSubscription with { Subscriptions = [live, retired] };
+            await store.WriteAsync(second, default);
+            var next = await IssueSubscription();
+            var nextTarget = $"proxy.inbound-subscriptions.{retired.Id:N}";
+            var repeat = Removal(next.AuthorizationId);
+            True(repeat.Inspect(false)?.Single().Resource == nextTarget, "Second subscription preflight failed.");
+            await issuer.StoppedAsync(default);
+            db.Database.ExecuteSqlRaw("CREATE TRIGGER changed AFTER INSERT ON inbound_subscription_removal_receipts BEGIN SELECT 1; END");
+            True(!repeat.Apply(nextTarget, null, default) && Removal(next.AuthorizationId).Inspect(true) == null,
+                "Subscription receipt trigger accepted after preflight.");
+            db.Database.ExecuteSqlRaw("DROP TRIGGER changed");
+            db.Database.ExecuteSqlRaw("CREATE TABLE incoming (ref TEXT REFERENCES inbound_subscription_removal_receipts(plan_id))");
+            True(!repeat.Apply(nextTarget, null, default) && Removal(next.AuthorizationId).Inspect(true) == null,
+                "Subscription receipt foreign key accepted after preflight.");
+            db.Database.ExecuteSqlRaw("DROP TABLE incoming");
+            True(await store.MatchesAsync(second, default) &&
+                InboundRemovalReceipts.FindSubscription(db, scope, next.PlanId) == null &&
+                repeat.Apply(nextTarget, null, default) &&
+                await store.MatchesAsync(second with { Subscriptions = [live] }, default) &&
+                InboundRemovalReceipts.FindSubscription(db, scope, pick.PlanId)?.SubscriptionId == previousId &&
+                InboundRemovalReceipts.FindSubscription(db, scope, next.PlanId)?.SubscriptionId == retired.Id,
+                "Receipt drift consumed the selection, changed the ledger or lost a prior receipt.");
+            Console.WriteLine("PASS P5 subscription receipt trigger and foreign key blocked after preflight, both receipts retained.");
         }
         finally { SqliteConnection.ClearPool(pool); root.Delete(true); }
     }
