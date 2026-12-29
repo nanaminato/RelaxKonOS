@@ -33,6 +33,7 @@ param(
     [switch] $ExerciseDeploymentCustomOnly,
     [switch] $ExerciseDeploymentSplitOnly,
     [switch] $ExerciseDeploymentLockedOnly,
+    [switch] $ExerciseDeploymentBatchOnly,
     [switch] $ExerciseComposeDesktopOnly,
     [switch] $ExerciseComposeAndroidOnly,
     [switch] $ExerciseBackupUninstallOnly,
@@ -82,7 +83,7 @@ $exerciseNginx = $ExerciseNginxOnly -or $runningNginx
 $exerciseBackup = $ExerciseBackupAndroidOnly -or $ExerciseBackupLockedOnly -or $ExerciseBackupUninstallOnly -or $ExerciseBackupDesktopOnly -or $ExerciseBackupCustomOnly
 $clientCompose = $ExerciseComposeDesktopOnly -or $ExerciseComposeAndroidOnly
 $simulateCompose = $ExerciseComposePipeOnly -or $clientCompose
-$exerciseDeployment = $ExerciseDeploymentUninstallOnly -or $ExerciseDeploymentCustomOnly -or $ExerciseDeploymentSplitOnly -or $ExerciseDeploymentLockedOnly
+$exerciseDeployment = $ExerciseDeploymentUninstallOnly -or $ExerciseDeploymentCustomOnly -or $ExerciseDeploymentSplitOnly -or $ExerciseDeploymentLockedOnly -or $ExerciseDeploymentBatchOnly
 $exerciseCompose = $ExerciseComposeUninstallOnly -or $simulateCompose
 if (($exerciseCompose -or $exerciseDeployment) -and $PSVersionTable.PSVersion -lt [version]'7.5') { throw 'Compose checks require PowerShell 7.5 or later.' }
 $personalBrowser = $Mode -eq 'windowsUser' -and $ExerciseBookmarkUninstallOnly
@@ -450,6 +451,15 @@ function Get-PersonalBrowserProcess {
     }
     return $running
 }
+function Invoke-Removal([hashtable]$flags) {
+    $lines = @(& $uninstall @options @flags -ExpectedInstallationId $original[0] | Where-Object { "$_" -clike 'uninstall-execution *' })
+    Assert-Removed
+    if ($lines.Count -ne 1) { throw 'Missing uninstall receipt.' }
+    $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+    if (!$result.succeeded -or $result.failed.Count -or $result.notExecuted.Count) { throw 'Incomplete uninstall.' }
+    return $result
+}
+
 function Assert-Blocked([hashtable] $flags,[string] $expected) {
     if ($personalBrowser) {
         $core = Get-PersonalBrowserProcess
@@ -1387,15 +1397,6 @@ function Test-ManagedNginxUninstall {
     function Check-PurgeRefused {
         Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} 'purge-blocked retained=webserver.nginx. Data was preserved.'
     }
-    function Invoke-Removal([hashtable]$flags) {
-        $lines = @(& $uninstall @options @flags -ExpectedInstallationId $original[0] | Where-Object { "$_" -clike 'uninstall-execution *' })
-        Assert-Removed
-        if ($lines.Count -ne 1) { throw 'Missing uninstall receipt.' }
-        $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
-        if (!$result.succeeded -or $result.failed.Count -or $result.notExecuted.Count) { throw 'Incomplete uninstall.' }
-        return $result
-    }
-
     function Set-ReceiptConflict([bool]$enable) {
         # A prior online removal owns the only receipt. Force the next INSERT (after DELETE)
         # to fail inside the real repository transaction without changing any production path.
@@ -2081,10 +2082,24 @@ public static class ComposeFixturePipe
     } catch { $pipe.Dispose(); throw }
 }
 
+function Remove-InboundTestLedger {
+    if ((Read-Record).installationId -ne $original[0]) { throw 'Wrong test data directory.' }
+    foreach ($relative in 'Proxy\state\inbound\proxy-server.protected.expiry','Proxy\state\inbound\proxy-server.protected',
+            'Proxy\config\inbound\proxy-server.head') {
+        $path = Join-Path $data $relative
+        for ($entry = $path; $entry -ne $env:ProgramData; $entry = Split-Path -Parent $entry) {
+            if (!$entry -or (Get-Item -LiteralPath $entry -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw 'Unexpected test path.'
+            }
+        }
+        Remove-Item -LiteralPath $path -Force
+    }
+}
+
 function Test-RetainedDeploymentUninstall {
     # These three test ledgers come from --export-retained-deployment. Only the
     # Linux catalog service can perform the original template installation.
-    $separateInputs = $ExerciseDeploymentSplitOnly -or $ExerciseDeploymentLockedOnly
+    $separateInputs = $ExerciseDeploymentSplitOnly -or $ExerciseDeploymentLockedOnly -or $ExerciseDeploymentBatchOnly
     $customCatalog = $ExerciseDeploymentCustomOnly -or $separateInputs
     $leafName = if ($customCatalog) { 'registered-deployments' } else { 'application-deployments' }
     $root = Join-Path $data "server\$leafName"
@@ -2186,13 +2201,61 @@ function Test-RetainedDeploymentUninstall {
         Write-Output 'PASS WindowsSystem deployment review, immediate-proof isolation, revoke, purge, resume and changed daemon refused before shutdown'
         [IO.File]::Delete("$cli\docker.exe")
         [IO.Directory]::Delete($cli,$false)
-        if ($ExerciseDeploymentLockedOnly) {
+        if ($ExerciseDeploymentLockedOnly -or $ExerciseDeploymentBatchOnly) {
+            $batch = @{}
+            if ($ExerciseDeploymentBatchOnly) {
+                $principals = 'proxy-server/principals'
+                $headers['Idempotency-Key'] = [guid]::NewGuid().ToString()
+                try {
+                    $job = Invoke-BookmarkTest $principals '{"displayName":"Unprocessed"}' 202 | ConvertFrom-Json
+                } finally { $headers.Remove('Idempotency-Key') }
+                for ($i=0; $i -lt 80; $i++) {
+                    $row = Invoke-BookmarkTest "proxy-server/operations/$($job.operationId)" '' 200 GET | ConvertFrom-Json
+                    if ($row.state -notin 'queued','running') { break }
+                    Start-Sleep -Milliseconds 250
+                }
+                if ($row.state -ne 'succeeded') { throw 'Principal creation failed.' }
+                $owners = Invoke-BookmarkTest $principals '' 200 GET | ConvertFrom-Json -NoEnumerate
+                if ($owners.Count -ne 1 -or !$owners[0].id -or $owners[0].credentialCount -ne 0) { throw 'Unexpected principal.' }
+                $principalId = [guid]$owners[0].id
+                $principalRoute = "$principals/$principalId/uninstall"
+                function New-PrincipalApproval {
+                    $offer = Invoke-BookmarkTest "$principalRoute/review" ''
+                    $body = '{"review":' + $offer + ',"confirmed":true}'
+                    $approved = Invoke-BookmarkTest "$principalRoute/authorize" $body | ConvertFrom-Json
+                    if ($approved.principalId -ne $principalId -or $approved.planId -cne ($offer | ConvertFrom-Json).planId) {
+                        throw 'Wrong principal approval.'
+                    }
+                    return $approved
+                }
+                $last = New-PrincipalApproval
+                $bookmarks = 'browser/bookmarks'
+                Invoke-BookmarkTest $bookmarks '{"title":"First","url":"https://first.example/"}' 201
+                $offer = Invoke-BookmarkTest "$bookmarks/uninstall/review" ''
+                $body = '{"review":' + $offer + ',"confirmedDataId":"browser.bookmarks"}'
+                $first = Invoke-BookmarkTest "$bookmarks/uninstall/authorize" $body | ConvertFrom-Json
+                if ($first.count -ne 1 -or $first.planId -cne ($offer | ConvertFrom-Json).planId) { throw 'Wrong first grant.' }
+                $batch = @{InboundAuthorization=$last.authorizationId;BookmarkAuthorization=$first.authorizationId}
+                function Assert-BatchBoundary {
+                    $done = Invoke-BookmarkTest "$bookmarks/removal/receipts/$($first.planId)" '' 200 GET | ConvertFrom-Json
+                    if ($done.removed -ne 1 -or $done.planId -cne $first.planId -or $done.dataId -cne 'browser.bookmarks' -or
+                        (Invoke-BookmarkTest $bookmarks '' 200 GET) -cne '[]') { throw 'Wrong bookmark boundary.' }
+                    # The removal revision is authenticated with a per-process key.
+                    $current = Invoke-BookmarkTest $principals '' 200 GET | ConvertFrom-Json -NoEnumerate
+                    if ($current.Count -ne 1 -or $current[0].id -ne $principalId -or
+                        $current[0].displayName -cne $owners[0].displayName -or $current[0].credentialCount -ne 0 -or
+                        $current[0].relaxKonOSUserId -cne $owners[0].relaxKonOSUserId -or
+                        $current[0].removalRevision -cnotmatch '^[A-F0-9]{64}$' -or
+                        $current[0].removalRevision -ceq $owners[0].removalRevision) { throw 'Wrong principal boundary.' }
+                    Invoke-BookmarkTest "$principals/uninstall/receipts/$($last.planId)" '' 404 GET
+                }
+            }
             # Reads remain possible, including preflight. Deny the atomic replacement
             # only until the coordinator reports the failed business-data stage.
             $held = [IO.File]::Open($inputFile,'Open','Read','ReadWrite')
             $checkpoints = [Collections.Generic.List[string]]::new()
             try {
-                & $uninstall @options -ExpectedInstallationId $original[0] -DeploymentAuthorization $code | ForEach-Object {
+                & $uninstall @options -ExpectedInstallationId $original[0] -DeploymentAuthorization $code @batch | ForEach-Object {
                     if ("$_" -clike 'uninstall-execution *') { $checkpoints.Add($_) }
                 }
                 throw 'Locked input unexpectedly replaced.'
@@ -2206,10 +2269,20 @@ function Test-RetainedDeploymentUninstall {
                 $failure.failed[0].stage -cne 'ProcessExplicitBusinessData' -or
                 $failure.failed[0].targetId -cne "application-deployments.instances.$hex" -or
                 $failure.failed[0].errorCode -cne 'uninstall.system_deployment_removal_uncertain' -or
-                $failure.notExecuted[0].stage -cne 'RemovePrograms' -or !(Read-Record).installed -or
+                $failure.notExecuted[-1].stage -cne 'RemovePrograms' -or !(Read-Record).installed -or
                 !$pending.secretPublication -or $pending.removals.Count -ne 1 -or
                 $pending.removals[0].receipt.planId -cne $grant.planId -or
                 $before -cne (Get-FileHash -LiteralPath $inputFile).Hash) { throw 'Unexpected partial retirement.' }
+            if ($ExerciseDeploymentBatchOnly) {
+                if ($checkpoints[0] -match 'bkm-|dpl-|inp-' -or $failure.completed.Count -ne 4 -or
+                    $failure.completed[3].targetId -cne 'browser.bookmarks' -or $failure.notExecuted.Count -ne 3 -or
+                    $failure.notExecuted[0].stage -cne 'ProcessExplicitBusinessData' -or
+                    $failure.notExecuted[0].targetId -cne ('proxy.principals.' + $principalId.ToString('N')) -or
+                    ($failure.notExecuted[1..2].targetId -join ',') -cne 'executor.guardian,platform.binaries') {
+                    throw 'Wrong failed batch order.'
+                }
+                Write-Output 'PASS bookmark completed, deployment uncertain, principal and both program steps not executed'
+            } elseif ($failure.notExecuted[0].stage -cne 'RemovePrograms') { throw 'Unexpected remaining business step.' }
             Write-Output 'PASS locked deployment secret stopped stage six after catalog decision and before program removal'
             $pendingHash = (Get-FileHash "$root\catalog.json").Hash
             [IO.File]::Move($inputFile,$savedInput)
@@ -2218,6 +2291,7 @@ function Test-RetainedDeploymentUninstall {
                 'RelaxKonOSCertificateRenewal','RelaxKonOSSubscriptionRefresh') { Start-Service -Name $name }
             Start-DeploymentFixture @()
             Connect-DeploymentFixture
+            if ($ExerciseDeploymentBatchOnly) { Assert-BatchBoundary }
             Invoke-BookmarkTest "$route/receipts/$($grant.planId)" '' 503 GET
             Stop-Service RelaxKonOSServer
             if ($pendingHash -cne (Get-FileHash "$root\catalog.json").Hash -or
@@ -2233,7 +2307,20 @@ function Test-RetainedDeploymentUninstall {
             }
             Assert-Blocked @{DeploymentAuthorization=$code} 'Business approval or purge blocked.'
             Write-Output 'PASS original secret file restored, startup finished the same plan and refused replay'
-            & $uninstall @options -ExpectedInstallationId $original[0] | Out-Null
+            if ($ExerciseDeploymentBatchOnly) {
+                Assert-BatchBoundary
+                Assert-Blocked @{BookmarkAuthorization=$first.authorizationId} 'Business approval or purge blocked.'
+                Assert-Blocked @{InboundAuthorization=$last.authorizationId} 'Business approval or purge blocked.'
+                Write-Output 'PASS completed bookmark receipt and untouched principal survived both restarts, all three old grants refused'
+                $fresh = New-PrincipalApproval
+                if ($fresh.planId -ceq $last.planId -or $fresh.authorizationId -ceq $last.authorizationId) { throw 'Reused grant.' }
+                $retry = Invoke-Removal @{InboundAuthorization=$fresh.authorizationId}
+                if (!$retry.succeeded -or $retry.completed.Count -ne 6 -or
+                    $retry.completed[3].targetId -cne $failure.notExecuted[0].targetId) { throw 'Wrong remaining target.' }
+                Write-Output 'PASS new approval selected only the unprocessed principal before program removal'
+            } else {
+                & $uninstall @options -ExpectedInstallationId $original[0] | Out-Null
+            }
             Assert-Removed
         } else {
             $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -DeploymentAuthorization $code |
@@ -2268,8 +2355,23 @@ function Test-RetainedDeploymentUninstall {
     Connect-DeploymentFixture
     $receipt = Invoke-BookmarkTest "$route/receipts/$($grant.planId)" '' 200 GET | ConvertFrom-Json
     if ($receipt.applicationId -ne $id -or $receipt.planId -cne $grant.planId) { throw 'Missing deployment receipt.' }
+    if ($ExerciseDeploymentBatchOnly) {
+        $done = Invoke-BookmarkTest "$bookmarks/removal/receipts/$($first.planId)" '' 200 GET | ConvertFrom-Json
+        $final = Invoke-BookmarkTest "$principals/uninstall/receipts/$($fresh.planId)" '' 200 GET | ConvertFrom-Json
+        Invoke-BookmarkTest "$principals/uninstall/receipts/$($last.planId)" '' 404 GET
+        if ($done.planId -cne $first.planId -or $done.removed -ne 1 -or $final.planId -cne $fresh.planId -or
+            $final.principalId -ne $principalId -or (Invoke-BookmarkTest $principals '' 200 GET) -cne '[]') {
+            throw 'Unexpected recovered batch receipts.'
+        }
+        Assert-Blocked @{InboundAuthorization=$fresh.authorizationId} 'Business approval or purge blocked.'
+        Write-Output 'PASS reinstall recovered original bookmark and deployment receipts, only the fresh principal receipt exists'
+    }
     Assert-Blocked @{DeploymentAuthorization=$code} 'Business approval or purge blocked.'
-    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*application-deployments.state*'
+    # The encrypted inbound ledger is checked before the deployment inventory.
+    $purgeBlocker = if ($ExerciseDeploymentBatchOnly) {
+        '*unresolved proxy ownership: Proxy\state\inbound\proxy-server.protected'
+    } else { '*application-deployments.state*' }
+    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} $purgeBlocker
     if ($separateInputs) {
         if (Test-Path -LiteralPath "$root\secrets.json") { throw 'Unexpected colocated secrets.' }
         $remaining = (Get-FileHash -LiteralPath $inputFile).Hash
@@ -2281,6 +2383,7 @@ function Test-RetainedDeploymentUninstall {
     Write-Output 'PASS WindowsSystem same identity, recovered deployment receipt, refused replay and protected remaining data'
     & $uninstall @options -ExpectedInstallationId $original[0] | Out-Null
     Assert-Removed
+    if ($ExerciseDeploymentBatchOnly) { Remove-InboundTestLedger }
     $saved = Join-Path $PSScriptRoot 'deployment-sibling'
     if ((Test-Path $saved) -or (Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected sibling path.' }
     [IO.Directory]::Move($root,$saved)
@@ -3267,17 +3370,7 @@ function Test-InboundCredentialUninstall {
     # End product verification before disposing of the isolated, synthetic ledger.
     & $uninstall @options -ExpectedInstallationId $original[0] | Out-Null
     Assert-Removed
-    if ((Read-Record).installationId -ne $original[0]) { throw 'Wrong test data directory.' }
-    foreach ($relative in 'Proxy\state\inbound\proxy-server.protected.expiry','Proxy\state\inbound\proxy-server.protected',
-            'Proxy\config\inbound\proxy-server.head') {
-        $path = Join-Path $data $relative
-        for ($entry = $path; $entry -ne $env:ProgramData; $entry = Split-Path -Parent $entry) {
-            if (!$entry -or (Get-Item -LiteralPath $entry -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
-                throw 'Unexpected test path.'
-            }
-        }
-        Remove-Item -LiteralPath $path -Force
-    }
+    Remove-InboundTestLedger
     Install-Candidate
     if ($ExerciseInboundUninstallOnly) {
         Assert-TestListener
@@ -3570,7 +3663,7 @@ if ($exerciseRecords) {
                 'no-store' -notin $response.Headers['Cache-Control'] -or 'no-referrer' -notin $response.Headers['Referrer-Policy'])) {
             throw 'Missing private uninstall response headers.'
         }
-        if ($Expected -eq 200 -or ($exerciseBackup -and $Expected -eq 202) -or $Route -cin @('proxy/profiles','tunnels/profiles','tunnels')) { return [Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray()) }
+        if ($Expected -eq 200 -or (($exerciseBackup -or $ExerciseDeploymentBatchOnly) -and $Expected -eq 202) -or $Route -cin @('proxy/profiles','tunnels/profiles','tunnels')) { return [Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray()) }
     }
     function Assert-PrivateRevocation([string]$Root, [string]$Authorize, [string]$Confirmation) {
         $grant = Invoke-BookmarkTest $Authorize $Confirmation | ConvertFrom-Json

@@ -1,0 +1,17 @@
+PASS Windows 661 fresh VM, verified Server, deployment inputs and script
+PASS WindowsSystem loaded synthetic retained deployment with read-only CLI and pipe fixtures
+PASS WindowsSystem separate secret file replacement with identical ciphertext refused before stop
+PASS WindowsSystem deployment review, immediate-proof isolation, revoke, purge, resume and changed daemon refused before shutdown
+PASS bookmark completed, deployment uncertain, principal and both program steps not executed
+PASS locked deployment secret stopped stage six after catalog decision and before program removal
+PASS restart rejected identical replacement ciphertext, retained decision and withheld receipt
+PASS original secret file restored, startup finished the same plan and refused replay
+PASS completed bookmark receipt and untouched principal survived both restarts, all three old grants refused
+PASS new approval selected only the unprocessed principal before program removal
+PASS WindowsSystem stage six retired one deployment with its revision and secret, preserved sibling ciphertext and operations
+PASS reinstall recovered original bookmark and deployment receipts, only the fresh principal receipt exists
+PASS WindowsSystem restored both registered roots and the original scoped removal receipt
+PASS WindowsSystem registered custom deployment root and recovered scoped receipt outside the default location
+PASS WindowsSystem same identity, recovered deployment receipt, refused replay and protected remaining data
+PASS WindowsSystem detached sibling retained through final test purge
+PASS removed temporary Windows account and profile
