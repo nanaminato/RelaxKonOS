@@ -10,6 +10,7 @@ param(
     [switch] $ExercisePartialProgramOnly,
     [switch] $ExerciseComponentBatchOnly,
     [switch] $ExerciseComponentRetryOnly,
+    [switch] $ExerciseCertificateUninstallOnly,
     [switch] $ExerciseBookmarkUninstallOnly,
     [switch] $ExerciseBookmarkDesktopOnly,
     [switch] $ExerciseHistoryDesktopOnly,
@@ -53,7 +54,11 @@ $clientCompose = $ExerciseComposeDesktopOnly -or $ExerciseComposeAndroidOnly
 $simulateCompose = $ExerciseComposePipeOnly -or $clientCompose
 $exerciseCompose = $ExerciseComposeUninstallOnly -or $simulateCompose
 if ($exerciseCompose -and $PSVersionTable.PSVersion -lt [version]'7.5') { throw 'Compose checks require PowerShell 7.5 or later.' }
-$exerciseRecords = $exerciseCompose -or $ExerciseProxyAndroidOnly -or $ExerciseTunnelAndroid -or $exerciseBackup -or $exerciseNginx -or $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
+if ($ExerciseCertificateUninstallOnly) {
+    if ($PSVersionTable.PSVersion -lt [version]'7.5') { throw 'Certificate checks require PowerShell 7.5 or later.' }
+    . "$PSScriptRoot\WindowsCertificateFixtureClient.ps1"
+}
+$exerciseRecords = $ExerciseCertificateUninstallOnly -or $exerciseCompose -or $ExerciseProxyAndroidOnly -or $ExerciseTunnelAndroid -or $exerciseBackup -or $exerciseNginx -or $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
 $desktopFixture = Join-Path $PSScriptRoot 'desktop\RelaxKonOS.WindowPreviews.Tests.exe'
 if ($desktopRecords -and !(Test-Path -LiteralPath $desktopFixture -PathType Leaf)) { throw 'Missing desktop fixture.' }
 if ($exerciseRecords -and ($Mode -ne 'windowsSystem' -or $PSVersionTable.PSVersion.Major -lt 7 -or
@@ -141,7 +146,12 @@ if ($ExerciseCleanupRetry -and (Test-Path -LiteralPath $receiptRoot)) {
 }
 function Read-Record { return ([IO.File]::ReadAllText($stateFile) | ConvertFrom-Json) }
 function Assert-Health {
-    if ((Invoke-RestMethod -Uri "http://127.0.0.1:$port/healthz" -TimeoutSec 10).status -ne 'healthy') { throw 'Health failed.' }
+    if ($ExerciseCertificateUninstallOnly) {
+        $http = [CertificateFixtureClient]::Open("https://127.0.0.1:$port/",$script:certificatePin)
+        try {
+            if ((Invoke-CertificateFixtureRequest GET healthz).status -ne 'healthy') { throw 'HTTPS health failed.' }
+        } finally { $http.Dispose() }
+    } elseif ((Invoke-RestMethod -Uri "http://127.0.0.1:$port/healthz" -TimeoutSec 10).status -ne 'healthy') { throw 'Health failed.' }
     foreach ($service in $services) {
         if ((Get-Service -Name $service).Status -ne 'Running') { throw "Not running $service" }
     }
@@ -204,7 +214,16 @@ function Read-Identity {
     return $identity
 }
 function Install-Candidate {
-    & $install @options -BundlePath $Bundle -ServerPort $port -NetworkProfile local -CertificateMode none
+    $tls = if ($ExerciseCertificateUninstallOnly) { 'self-signed' } else { 'none' }
+    & $install @options -BundlePath $Bundle -ServerPort $port -NetworkProfile local -CertificateMode $tls
+    if ($ExerciseCertificateUninstallOnly) {
+        $config = Join-Path $program ('versions\' + (Read-Record).version + '\server\appsettings.host.json')
+        $bootstrap = ([IO.File]::ReadAllText($config) | ConvertFrom-Json).Kestrel.Certificates.Default
+        if ($bootstrap.Path -ne "$data\server\certificates\bootstrap.pfx") { throw 'Unexpected bootstrap certificate.' }
+        $pfx = [Security.Cryptography.X509Certificates.X509CertificateLoader]::LoadPkcs12FromFile(
+            $bootstrap.Path, $bootstrap.Password, [Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet)
+        try { $script:certificatePin = $pfx.GetCertHashString('SHA256') } finally { $pfx.Dispose() }
+    }
     Assert-Health
     if (-not $personal) {
         Assert-SubscriptionPermissions (Join-Path $program ('versions\' + (Read-Record).version + '\server')) $data
@@ -1875,6 +1894,131 @@ function Test-ComposeUninstall {
     Write-Output 'PASS WindowsSystem same-identity reinstall refused replay, fresh purge preserved independent sibling'
 }
 
+function Test-CertificateUninstall {
+    function Grant-Access([string]$capability, [string]$target) {
+        $grant = Invoke-CertificateFixtureRequest POST 'privileged/elevation' @{
+            capability=$capability; target=$target; password=$secret
+        }
+        if (!$grant.elevated) { throw 'Certificate elevation failed.' }
+    }
+    function New-TestCertificate([string[]]$domains) {
+        Grant-Access CertificateCreateSelfSigned 'certificates/self-signed'
+        $issued = Invoke-CertificateFixtureRequest POST 'certificates/self-signed' @{domains=$domains;validityDays=7} 202 ([guid]::NewGuid())
+        Wait-CertificateFixtureOperation $issued.certificateId $issued.operationId
+        return Invoke-CertificateFixtureRequest GET "certificates/$($issued.certificateId)"
+    }
+    function New-Offer {
+        $review = Invoke-CertificateFixtureRequest POST "$route/uninstall/review"
+        if ($review.planId -cnotmatch '\Auplan-[0-9a-f]{32}\z' -or $review.material.revision -cne $after.revision -or
+            $review.primaryDomain -cne $leaf.primaryDomain -or $review.fingerprintSha256 -cne $leaf.fingerprintSha256) {
+            throw 'Unexpected certificate review.'
+        }
+        $endpoint = "$route/uninstall/authorize"
+        Invoke-CertificateFixtureRequest POST $endpoint @{review=$review;confirmed=$false} 400
+        $body = @{review=$review;confirmed=$true}
+        $review.primaryDomain = 'different.example.test'
+        Invoke-CertificateFixtureRequest POST $endpoint $body 409
+        $review.primaryDomain = $leaf.primaryDomain
+        Invoke-CertificateFixtureRequest POST $endpoint $body 403
+        Grant-Access CertificateDelete "$route/uninstall/$($review.planId)/$($after.revision)"
+        $result = Invoke-CertificateFixtureRequest POST $endpoint $body
+        if ($result.planId -cne $review.planId -or $result.certificateId -cne $leaf.id -or
+            $result.authorizationId -cnotmatch ("\Acrt-" + $hex + "-[a-f0-9]{64}\z")) { throw 'Incorrect certificate authorization.' }
+        Invoke-CertificateFixtureRequest POST $endpoint $body 409
+        return $result
+    }
+
+    Assert-TestListener
+    $url = "https://127.0.0.1:$port/api/v1.0/"
+    $http = [CertificateFixtureClient]::Open($url,$script:certificatePin)
+    try {
+        $null = Connect-CertificateFixture $credential
+        if (Invoke-CertificateFixtureRequest GET certificates) { throw 'Expected an empty certificate inventory.' }
+        $leaf = New-TestCertificate @('localhost','127.0.0.1')
+        $before = $leaf.deletionReview
+        $route = "certificates/$($leaf.id)"
+        $hex = ([guid]$leaf.id).ToString('N')
+        $root = Join-Path $data 'server\managed-certificates'
+        $selected = Join-Path $root $leaf.id
+        $pin = $leaf.fingerprintSha256.Replace(':','')
+        if ($before.registered -or $before.versionCount -ne 1 -or $pin -eq $script:certificatePin) { throw 'Invalid new certificate.' }
+        $transition = [CertificateFixtureClient]::Open($url,$script:certificatePin,$pin)
+        $transition.DefaultRequestHeaders.Authorization = $http.DefaultRequestHeaders.Authorization
+        $http.Dispose()
+        $http = $transition
+        Grant-Access CertificateReplaceServerHttps "$route/server-https"
+        $operation = Invoke-CertificateFixtureRequest POST "$route/deployments/kestrel" $null 202 ([guid]::NewGuid())
+        Wait-CertificateFixtureOperation $leaf.id $operation.operationId
+        $script:certificatePin = $pin
+        Assert-Health
+        $after = (Invoke-CertificateFixtureRequest GET $route).deletionReview
+        if (!$after.isDefault -or !$after.registered -or $after.revision -ceq $before.revision) { throw 'TLS selection did not change.' }
+        $stale = @{confirmed=$true;expectedRevision=$before.revision}
+        Invoke-CertificateFixtureRequest DELETE $route $stale 403 ([guid]::NewGuid())
+        Grant-Access CertificateDelete "$route/delete/$($before.revision)"
+        Invoke-CertificateFixtureRequest DELETE $route @{confirmed=$true} 400 ([guid]::NewGuid())
+        $job = Invoke-CertificateFixtureRequest DELETE $route $stale 202 ([guid]::NewGuid())
+        Wait-CertificateFixtureOperation $leaf.id $job.operationId 'certificate.removal_changed'
+        Assert-Health
+        Write-Output 'PASS WindowsSystem pinned Kestrel replacement, missing grant, missing revision and stale deletion refused'
+
+        $sibling = New-TestCertificate @('retained.example.test')
+        $untouched = Join-Path $root $sibling.id
+        $saved = @(Get-ChildItem -LiteralPath $untouched -File -Recurse -Force | Get-FileHash | ForEach-Object Hash)
+        if (!$saved.Count -or !(Test-Path -LiteralPath $selected)) { throw 'Missing certificate files.' }
+        $first = New-Offer
+        $cancel = @{authorizationId=$first.authorizationId}
+        Invoke-CertificateFixtureRequest POST certificates/uninstall/revoke $cancel 204
+        Invoke-CertificateFixtureRequest POST certificates/uninstall/revoke $cancel 404
+        $accepted = New-Offer
+        $receiptRoute = "certificates/uninstall/receipts/$($accepted.planId)"
+        Invoke-CertificateFixtureRequest GET $receiptRoute $null 404
+        Assert-Blocked @{CertificateAuthorization=$first.authorizationId} 'Business approval or purge blocked.'
+        Assert-Blocked @{CertificateAuthorization=$accepted.authorizationId;RemoveData=$true;ConfirmRemoveData=$true} 'Invalid certificate approval or uninstall mode.'
+        Write-Output 'PASS WindowsSystem review tamper, purpose, revoke, reuse, premature receipt and purge checks with services unchanged'
+    } finally { $http.Dispose() }
+
+    $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -CertificateAuthorization $accepted.authorizationId |
+        Where-Object { "$_" -clike 'uninstall-execution *' })
+    Assert-Removed
+    if ($lines.Count -ne 1) { throw 'Missing uninstall result.' }
+    $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+    $steps = @($result.completed | Where-Object stage -ceq 'ProcessExplicitBusinessData')
+    if (!$result.succeeded -or $steps.Count -ne 1 -or $steps[0].targetId -cne "certificates.leaves.$hex" -or
+        (Test-Path -LiteralPath $selected) -or
+        (Compare-Object $saved @(Get-ChildItem -LiteralPath $untouched -File -Recurse -Force | Get-FileHash | ForEach-Object Hash))) {
+        throw 'Unexpected certificate uninstall scope.'
+    }
+    Write-Output "PASS WindowsSystem stage 6 removed only selected Kestrel leaf, sibling file hashes intact $($result.planId)"
+    Install-Candidate
+    if ((Read-Identity)[0] -cne $original[0]) { throw 'Installation identity changed.' }
+    Assert-Blocked @{CertificateAuthorization=$accepted.authorizationId} 'Business approval or purge blocked.'
+    Assert-TestListener
+    $http = [CertificateFixtureClient]::Open($url,$script:certificatePin)
+    try {
+        $null = Connect-CertificateFixture $credential
+        $remaining = @(Invoke-CertificateFixtureRequest GET certificates)
+        if ($remaining.Count -ne 1 -or $remaining[0].id -cne $sibling.id -or
+            $remaining[0].fingerprintSha256 -cne $sibling.fingerprintSha256) { throw 'Unexpected retained certificate.' }
+        Invoke-CertificateFixtureRequest GET $route $null 404
+        $receipt = Invoke-CertificateFixtureRequest GET $receiptRoute
+        if ($receipt.certificateId -cne $leaf.id -or $receipt.planId -cne $accepted.planId -or $receipt.removedVersions -ne 1 -or
+            (Invoke-CertificateFixtureRequest GET "$route/deployments/kestrel").registered) { throw 'Incorrect certificate receipt or registration.' }
+        Write-Output "PASS WindowsSystem same identity reinstall, bootstrap TLS, replay refused, sibling and receipt verified $($receipt.planId)"
+        $other = "certificates/$($sibling.id)"
+        $revision = (Invoke-CertificateFixtureRequest GET $other).deletionReview.revision
+        Grant-Access CertificateDelete "$other/delete/$revision"
+        $job = Invoke-CertificateFixtureRequest DELETE $other @{confirmed=$true;expectedRevision=$revision} 202 ([guid]::NewGuid())
+        Wait-CertificateFixtureOperation $sibling.id $job.operationId
+        if ((Test-Path -LiteralPath $untouched) -or (Invoke-CertificateFixtureRequest GET certificates)) { throw 'Online deletion incomplete.' }
+    } finally { $http.Dispose() }
+    & $uninstall @options -ExpectedInstallationId $original[0] -RemoveData -ConfirmRemoveData | Out-Null
+    Assert-Removed
+    if (Test-Path -LiteralPath $data) { throw 'Unexpected retained data.' }
+    Remove-Item -LiteralPath $outside
+    Write-Output 'PASS WindowsSystem online deletion by exact review followed by clean purge'
+}
+
 Install-Candidate
 $original = Read-Identity
 if ($exerciseRecords) {
@@ -1979,6 +2123,11 @@ if ($exerciseRecords) {
             Remove-Item -LiteralPath (Join-Path $receiptRoot 'component-cleanup.json')
             if (!$existingAudit) { [IO.Directory]::Delete($receiptRoot, $false) }
             Remove-Item -LiteralPath $outside
+            return
+        }
+        if ($ExerciseCertificateUninstallOnly) {
+            Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $account
+            Test-CertificateUninstall
             return
         }
         if ($exerciseCompose) {

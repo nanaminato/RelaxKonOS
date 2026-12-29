@@ -506,6 +506,8 @@ Linux 个人版使用[个人版验收脚本](../Tests/Deployment/linux_user_stat
 
 两种系统版通过[单张证书卸载评审](../docs/applications/RelaxKonOS.CertificateManager.md#系统版卸载时选择一张证书)取得一次性授权后，Linux 传入 `--certificate-authorization <authorizationId>`，Windows 传入 `-CertificateAuthorization <authorizationId>`。仅支持保留数据卸载，不与清空或续跑合并。与其他记录共享 16 项上限，证书在 Compose 之后处理。仅在受控终端传递授权，避免记录参数。第 6 阶段报告材料移除结果不确定时，须先检查文件与回执。
 
+Windows 系统版证书专项在空白隔离虚拟机用 PowerShell 7.5 或更高版本运行 `Tests/Deployment/WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <已解压的完整包> -ExerciseCertificateUninstallOnly -ConfirmMachineChanges`。同目录放置 `WindowsCertificateFixtureClient.ps1`。该脚本会创建临时本地管理员、安装回环 HTTPS 服务，按指纹校验 Kestrel 换绑，检查旧评审、授权撤销和重放，执行保留卸载并重装。验证回执和另一张证书后，单独在线删除剩余测试证书并清空测试安装。
+
 两种系统版可通过 [Compose 项目卸载授权](../docs/applications/RelaxKonOS.DockerManager.md#系统版卸载时删除一份-compose-源文件) 取得一次性授权，Linux 传入 `--compose-authorization <authorizationId>`，Windows 传入 `-ComposeAuthorization <authorizationId>`。每次只选一个已下线项目。不能合并清空或续跑。Windows 要求服务账号和卸载器均可读本机 Docker 引擎管道。Linux 卸载器核对安装记录、root 管理的 Docker 访问策略和服务账户实际组成员资格，仅向此次业务预检与协调进程保留已获授权的 Docker 组。引擎不可达、出现引用或项目证据变化时停止。授权值不应写入命令历史和日志。
 
 系统版卸载时移除单份已校验定义备份，请先取得[专用卸载授权](../docs/applications/RelaxKonOS.BackupRecovery.Contract.md#系统版卸载时移除一份定义备份)。Linux 系统卸载脚本传入 `--backup-authorization <authorizationId>`，Windows 系统卸载脚本传入 `-BackupAuthorization <authorizationId>`。不要在公开日志里记录授权值。每次仅一份，限默认备份目录和 Server 数据树内已登记的备份目录，不能同时清空数据或续跑旧计划。没有授权时继续保留。重装后可按原计划查询回执。

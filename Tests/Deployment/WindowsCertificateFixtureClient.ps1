@@ -21,11 +21,15 @@ function Invoke-CertificateFixtureRequest([string]$Method, [string]$Route, $Body
     $response = $null
     try {
         if ($null -ne $Body) {
-            $request.Content = [Net.Http.StringContent]::new((ConvertTo-Json $Body -Compress), [Text.Encoding]::UTF8, 'application/json')
+            $request.Content = [Net.Http.StringContent]::new((ConvertTo-Json $Body -Depth 8 -Compress), [Text.Encoding]::UTF8, 'application/json')
         }
         if ($OperationKey) { $request.Headers.Add('Idempotency-Key', $OperationKey) }
         $response = $http.Send($request)
         if ([int]$response.StatusCode -ne $Expected) { throw "Unexpected status at $Route $($response.StatusCode)" }
+        if ($Route -clike '*/uninstall/*' -and $Expected -in 200,204 -and
+            (!$response.Headers.CacheControl.NoStore -or 'no-referrer' -notin $response.Headers.GetValues('Referrer-Policy'))) {
+            throw 'Missing private certificate response headers.'
+        }
         if ($Expected -in 200,202) { return $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json }
     } finally {
         if ($response) { $response.Dispose() }
@@ -42,11 +46,12 @@ function Connect-CertificateFixture([pscredential]$Credential) {
     return $login.tokens.refreshToken
 }
 
-function Wait-CertificateFixtureOperation([guid]$CertificateId, [guid]$Id) {
+function Wait-CertificateFixtureOperation([guid]$CertificateId, [guid]$Id, [string]$Problem = '') {
     for ($i=0; $i -lt 40; $i++) {
         $receipt = Invoke-CertificateFixtureRequest GET "certificates/operations/$id"
         if ($receipt.state -notin 'queued','running') { break }
         Start-Sleep -Milliseconds 250
     }
-    if ($receipt.state -ne 'succeeded' -or $receipt.certificateId -ne $CertificateId) { throw 'Certificate operation failed.' }
+    $expected = if ($Problem) { 'failed' } else { 'succeeded' }
+    if ($receipt.state -ne $expected -or [string]$receipt.problemCode -cne $Problem -or $receipt.certificateId -ne $CertificateId) { throw 'Certificate operation failed.' }
 }
