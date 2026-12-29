@@ -212,6 +212,50 @@ if sys.argv[4] in ("bookmark-logout", "bookmark-retain", "bookmark-purge"):
     path = "browser/bookmarks"
     engine = str(work / "bundle/deployment/user/relaxkon")
     saved = work / "bookmark-plan"
+    visits = "browser/history"
+    history_plan = work / "history-plan"
+    if phase == "bookmark-purge":
+        prior = history_plan.read_text()
+        assert api(visits + "/removal/receipts/" + prior) == dict(planId=prior, dataId="browser.history", removed=2)
+        assert not api(visits)
+        print("PASS reinstalled LinuxUser read the account history receipt and empty history", flush=True)
+    if phase == "bookmark-retain":
+        assert sorted(item["title"] for item in api(visits)) == ["First", "Second"]
+    else:
+        assert not api(visits)
+        first = dict(title="First", url="https://first.example/")
+        api(visits, "POST", first, 201)
+        if phase == "bookmark-logout":
+            stale = api(visits + "/removal/review", "POST")
+            api(visits, "POST", first, 201)
+            api(visits + "/removal/apply", "POST", dict(review=stale, confirmedDataId="browser.history"), 409)
+            assert api(visits)[0]["visitCount"] == 2
+            print("PASS LinuxUser same URL visit invalidated history review at unchanged count", flush=True)
+            remove_reviewed_history(1)
+            api(visits, "POST", first, 201)
+            denied = subprocess.run([engine, "uninstall", "--delete-data", "--confirm-delete-data"],
+                                    capture_output=True, text=True, timeout=60)
+            assert denied.returncode == 66 and "purge-blocked retained=browser.history. Data was preserved." in denied.stderr
+            assert api(visits)[0]["visitCount"] == 1
+            print("PASS LinuxUser history alone blocked purge before Core stopped", flush=True)
+        api(visits, "POST", dict(title="Second", url="https://second.example/"), 201)
+    history_endpoint = visits + "/uninstall/"
+    online = api(visits + "/removal/review", "POST")
+    api(history_endpoint + "authorize", "POST", dict(review=online, confirmedDataId="browser.history"), 409)
+    revoke = dict(review=api(history_endpoint + "review", "POST"), confirmedDataId="browser.history")
+    api(visits + "/removal/apply", "POST", revoke, 409)
+    revoked = api(history_endpoint + "authorize", "POST", revoke)
+    code = dict(authorizationId=revoked["authorizationId"])
+    api(path + "/uninstall/revoke", "POST", code, 400)
+    api(history_endpoint + "revoke", "POST", code, 204)
+    api(history_endpoint + "authorize", "POST", revoke, 409)
+    chosen = api(history_endpoint + "review", "POST")
+    assert chosen["count"] == 2 and chosen["dataId"] == "browser.history"
+    confirmed = dict(review=chosen, confirmedDataId="browser.history")
+    approved = api(history_endpoint + "authorize", "POST", confirmed)
+    assert approved["planId"] == chosen["planId"] and approved["count"] == 2
+    assert approved["authorizationId"].startswith("hst-")
+    print("PASS LinuxUser history purpose separation, wrong revoke route, revocation and replay refusal", flush=True)
     if phase == "bookmark-purge":
         plan = saved.read_text()
         assert api(path + "/removal/receipts/" + plan) == dict(planId=plan, dataId="browser.bookmarks", removed=1)
@@ -240,10 +284,13 @@ if sys.argv[4] in ("bookmark-logout", "bookmark-retain", "bookmark-purge"):
         api("auth/logout", "POST", dict(refreshToken=login["tokens"]["refreshToken"]), 204)
     elif phase == "bookmark-retain":
         saved.write_text(review["planId"])
+        history_plan.write_text(chosen["planId"])
     else:
         flags = ["--delete-data", "--confirm-delete-data"]
-    result = subprocess.run([engine, "uninstall", "--bookmark-authorization", approval["authorizationId"], *flags],
+    result = subprocess.run([engine, "uninstall", "--history-authorization", approved["authorizationId"],
+                             "--bookmark-authorization", approval["authorizationId"], *flags],
                             capture_output=True, text=True, timeout=80)
+    assert all(item["authorizationId"] not in result.stdout + result.stderr for item in (approval, approved))
     rows = [json.loads(line.removeprefix("uninstall-execution ")) for line in result.stdout.splitlines()
             if line.startswith("uninstall-execution ")]
     assert len(rows) == 1, (phase, result.returncode, len(rows))
@@ -252,15 +299,17 @@ if sys.argv[4] in ("bookmark-logout", "bookmark-retain", "bookmark-purge"):
         assert result.returncode == 66 and not receipt["succeeded"]
         assert [row["stage"] for row in receipt["failed"]] == ["ReverifyPlanRevision"]
         assert [row["stage"] for row in receipt["notExecuted"]] == [
-            "VerifyRetainedIndependence", "ProcessExplicitBusinessData", "RemovePrograms"]
+            "VerifyRetainedIndependence", "ProcessExplicitBusinessData", "ProcessExplicitBusinessData", "RemovePrograms"]
+        assert [row["targetId"] for row in receipt["notExecuted"][1:3]] == ["browser.bookmarks", "browser.history"]
         assert (data / "server").exists() and not (state / "run/server.pid").exists()
         print("PASS LinuxUser logout blocked the stopped plan before destruction", flush=True)
     else:
         assert result.returncode == 0 and receipt["succeeded"]
         assert [row["stage"] for row in receipt["completed"]] == [
             "FreezeConflictingWrites", "ReverifyPlanRevision", "VerifyRetainedIndependence",
-            "ProcessExplicitBusinessData", "RemovePrograms"] + (["CleanPlatformData"] if phase == "bookmark-purge" else [])
-        assert receipt["completed"][3]["targetId"] == "browser.bookmarks"
+            "ProcessExplicitBusinessData", "ProcessExplicitBusinessData", "RemovePrograms"] + (["CleanPlatformData"] if phase == "bookmark-purge" else [])
+        assert [row["targetId"] for row in receipt["completed"][3:5]] == ["browser.bookmarks", "browser.history"]
+        print("PASS LinuxUser stage six committed bookmarks then history", flush=True)
         print("PASS LinuxUser", phase, receipt["planId"], len(receipt["completed"]), "steps", flush=True)
     sys.exit(0)
 
