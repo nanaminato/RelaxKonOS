@@ -69,6 +69,8 @@ internal class TunnelsViewModel(private val session: AuthSession, private val tu
         private set
     var sessionEpoch by mutableIntStateOf(0)
         private set
+    var handoff by mutableStateOf<TunnelUninstall?>(null)
+        private set
     init { viewModelScope.launch { session.state.collect { next ->
         if (next !== owner) { handoff?.close(); dismissInstallationCancellation(); owner = next as? SessionState.Active; state = TunnelsState(); sessionEpoch++ }
     } } }
@@ -146,9 +148,6 @@ internal class TunnelsViewModel(private val session: AuthSession, private val tu
         if (profileIsCurrent(profile)) profile?.id?.let { id -> facts.profiles.firstOrNull { it.id == id }?.let { current -> val draft = TunnelProfileDraft.from(current); state = state.copy(profileDraft = draft, initialProfile = draft, editorVersion = ++editorSequence) } }
         if (definitionIsCurrent(definition)) definition?.id?.let { id -> facts.definitions.firstOrNull { it.id == id }?.let { current -> val draft = TunnelDefinitionDraft.from(current); state = state.copy(definitionDraft = draft, initialDefinition = draft, editorVersion = ++editorSequence) } }
     }
-    var handoff by mutableStateOf<TunnelUninstall?>(null)
-        private set
-
     fun prepareUninstall(profile: TunnelProfile, definition: TunnelDefinition? = null) {
         val facts = (state.facts as? ApiResult.Success)?.value ?: return
         fun valid() = currentProfile(profile) && owner?.controller == true && !state.editorOpen &&

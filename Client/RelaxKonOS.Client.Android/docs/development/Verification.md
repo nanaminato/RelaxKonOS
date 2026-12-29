@@ -36,6 +36,12 @@ Tailscale 完整偏好与退出登录验证须包含：偏好未变不生成计�
 
 守护观察停止的竞争回归须包含不响应取消的状态/工作负载与详情/日志回调：离页后普通读取不能锁住加载状态，返回后的新读取可完成，旧回调不能恢复旧定义、日志或修改新请求状态。`GuardianViewModelTest` 检查调度竞争；`GuardianCancellationFlowTest` 实际移除并重挂生产页面，并通过 Activity 的 RESUMED → STARTED → RESUMED 转换，验证停止观察、新读取及创建入口恢复。隔离回调不替代真实 Agent 网络、锁屏、进程回收及完整后台生命周期验收。
 
+## 隧道定义和空档案卸载交接
+
+使用只读、可丢弃的手机模拟器和 `-PrelaxkonIsolatedReview=true` 构建的 debug 应用及 androidTest 包。按[系统版隔离验收](../../../../deployment/README.md#在隔离环境验收组件和业务数据卸载)分别选择定义和空档案，调用 `linux_uninstall_clients.py` 并设置 `kind="tunnel"`。驱动通过 `tunnelPipe` 启动 `TunnelUninstallHandoffReviewTest.linuxSystem`，凭据和授权码只经临时私有通道传递。不得打印 UI 树、截图或转存原始仪器测试输出。
+
+核对 PAM 控制者登录，在[隧道详情](../features/Tunnels.md#在系统版-server-卸载时删除一条记录)检查目标与修订、删除范围和令牌去留。首次签发后关闭并确认撤销。重新评审须生成新的操作编号和授权码，默认隐藏，显式显示后不进入无障碍文本。等待服务端卸载后再关闭，确认不再持有授权码且提示撤销结果未知。应用与测试包的安装、清理仅限指定模拟器及隔离包名。
+
 ## 定义备份卸载交接
 
 使用独立、只读的 Android 手机模拟器，确认目标机器是允许清空测试数据的空白 Windows 系统版虚拟机。用 `-PrelaxkonIsolatedReview=true` 构建并安装隔离调试包和 AndroidTest 包。执行 `DeploymentHttpTest`、`BackupRecoveryEditorTest` 和 `BackupRecoveryFlowTest`，核对撤销、过期、迟到的签发响应和切换会话。授权码默认隐藏，显示时不得出现在无障碍文本节点中。
