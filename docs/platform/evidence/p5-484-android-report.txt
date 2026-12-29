@@ -1,0 +1,4 @@
+PASS app.relaxkonos.mobile.core.net.ComposeUninstallTest tests=1 skipped=0 failures=0 errors=0
+PASS app.relaxkonos.mobile.core.net.DeploymentHttpTest tests=17 skipped=0 failures=0 errors=0
+PASS app.relaxkonos.mobile.data.DockerComposeRecoveryTest tests=11 skipped=0 failures=0 errors=0
+PASS app.relaxkonos.mobile.ui.manage.docker.DockerViewModelTest tests=25 skipped=0 failures=0 errors=0

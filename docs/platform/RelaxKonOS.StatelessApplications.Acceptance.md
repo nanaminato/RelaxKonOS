@@ -2,7 +2,7 @@
 
 本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
 
-## 第 308 至 455 轮按安装模式复核
+## 第 308 至 456 轮按安装模式复核
 
 | 模式 | 应用和已验证行为 | 本轮未覆盖 |
 | --- | --- | --- |
@@ -11,7 +11,7 @@
 | WindowsUser | [防火墙共享预检与模拟操作](#firewall-retention-390)、[共享预检与模拟操作](#tailscale-disable-386)、[Tailscale 回执变化的模拟删除](#tailscale-purge-384)、[卸载协调器程序与模拟删除](#purge-revision-382) | 仍需在非管理员桌面确认专属 Helper 的 UAC |
 | LinuxUser | [自定义 Compose 存储](#compose-storage-452)、[主库与写前日志变化](#database-reinstall-450)、[重装身份配对](#linux-identity-pair-449)、[主库目录删除受阻](#database-stop-445)、[备份清单丢失后的重装](#backup-orphans-440)、[程序删除中断](#partial-program-438)、[缓存删除失败与原身份重装](#partial-data-436)、[首项程序删除前续跑](#user-retry-433)、[Nginx 文件保留](#nginx-removal-431)、[隧道授权拒绝](#tunnel-uninstall-429)、[代理授权拒绝](#proxy-uninstall-425)、[书签卸载与重装](#bookmark-uninstall-423)、[隧道接口权限拒绝](#tunnel-profile-415)、[Tailscale 全部路由](#tailscale-routes-406)、[防火墙责任记录保留](#firewall-retention-390)、[Tailscale 禁用启动与恢复](#tailscale-disable-385)、[Tailscale 台账清空检查](#tailscale-purge-384)、[主库原地变更与清空中断重装](#purge-revision-382)、[异常待启动记录与恢复](#guardian-user-370)、[Guardian 独立运行、业务加密恢复与卸载，浏览器和注册表交接](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362) | 未验证整机断电或台账与锁文件一起回滚 |
 
-[桌面浏览器卸载授权专项](#bookmark-desktop-424)只计入客户端自动化。[Compose 单项目源文件删除](#compose-discard-453)使用 Ubuntu 实际引擎与临时 HTTP 宿主，不计入安装模式验收。
+[桌面浏览器卸载授权专项](#bookmark-desktop-424)只计入客户端自动化。[Compose 单项目源文件删除](#compose-discard-453)使用 Ubuntu 实际引擎与临时 HTTP 宿主，不计入安装模式验收。[Compose 卸载授权双端接入](#compose-clients-456)只计入客户端自动化。
 
 ## 安装与卸载
 
@@ -8581,3 +8581,26 @@ P5。协议、Core 和 Linux 卸载器 `edbfc5b05`，停服后故障注入 `56c3
 | p5-483-docker2.log | `662dbea86603455a136adf99131ee704108951c4c06a1b6f80af2b21c25229de` |
 | p5-483-p5-uninstall.log | `27fd0fb1366948ff2ba44d553e8aee781918369b716a2437adcf627abfcc0399` |
 | p5-483-module-boundary-milestones.log | `d9fc9ba16165c708c4a4779c0a9946bb28f6a4175f5a1eb28308c173d0d6eb14` |
+
+<a id="compose-clients-456"></a>
+
+### 第 456 轮 Compose 卸载授权双端接入
+
+P5。桌面 `fd88442a8`，Android `d8fdce4e8`。服务端安装与停服后执行证据见[第 455 轮](#compose-handoff-455)。本轮仅核验客户端代码和模拟 HTTP 交互。
+
+| 环境 | 验收与结果 |
+| --- | --- |
+| Windows 桌面 | `--docker-inventory-only` 通过。模拟传输核对权限、原登录连接、POST 请求体和禁止缓存。视图模型覆盖改名再改回、项目摘要或计划不符、过期、关闭后撤销、签发和撤销响应丢失。 |
+| Android 隔离构建 | `ComposeUninstallTest`、`DockerViewModelTest`、`DockerComposeRecoveryTest`、`DeploymentHttpTest` 合计 54 项通过。回环 HTTP 服务验证授权和撤销参数、响应保护和撤销状态码。视图模型覆盖切换登录、暂停、延迟签发、超时清除和不明结果。仪器测试源码编译通过。 |
+
+下表 desktop-pass 为测试通过行摘录，android-report 由 Gradle 的 JUnit XML 汇总。未计入设备点按、跨机交接或新增安装模式。
+
+| 本地记录 | SHA-256 | 仓库副本 |
+| --- | --- | --- |
+| p5-484-desktop-pass.log | `1b560cf158480c9a190364e7a0177f2c12bd2c4c1b6f9b94251976d1324c6362` | [原始输出](evidence/p5-484-desktop-pass.txt) |
+| p5-484-android-report.log | `a5f935a9c10c40d1ee987e0930ac83476cbdaa9e6827b2aeac3340133481010e` | [原始输出](evidence/p5-484-android-report.txt) |
+
+| 其他本地记录 | SHA-256 |
+| --- | --- |
+| p5-484-docker-desktop.log | `c8eb1a76becdd730a11180195784c49cd4757a435e1249b7c9613e03493edd49` |
+| p5-484-android.log | `7c64878535f8cc7ee2ef6555e6f123c2dd7fe85f6ee188dfc88603c2771501b8` |

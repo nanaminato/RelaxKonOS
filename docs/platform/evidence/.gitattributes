@@ -366,3 +366,5 @@ p5-483-component.txt -text whitespace=cr-at-eol
 p5-483-compose-pass.txt -text whitespace=cr-at-eol
 p5-483-uninstall-pass.txt -text whitespace=cr-at-eol
 p5-483-boundaries-pass.txt -text whitespace=cr-at-eol
+p5-484-desktop-pass.txt -text whitespace=cr-at-eol
+p5-484-android-report.txt -text whitespace=cr-at-eol
