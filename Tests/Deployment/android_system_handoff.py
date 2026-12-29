@@ -45,10 +45,12 @@ def run(args):
 
     backup_case = args.kind == "backup"
     proxy_case = args.kind == "proxy"
-    inbound_case = args.kind in ("inbound", "principal", "subscription", "draft")
+    inbound_case = args.kind in ("inbound", "principal", "subscription", "draft", "retire")
     tls_case = inbound_case or args.kind == "certificate"
     compose_case = args.kind == "compose"
-    scenario = ("-ExerciseInboundAndroidOnly -InboundDraft" if args.kind == "draft" else
+    retirement = args.kind == "retire"
+    scenario = ("-ExerciseInboundAndroidOnly -InboundRetirement" if retirement else
+                "-ExerciseInboundAndroidOnly -InboundDraft" if args.kind == "draft" else
                 "-ExerciseInboundAndroidOnly -InboundSubscription" if args.kind == "subscription" else
                 "-ExerciseInboundAndroidOnly -InboundPrincipal" if args.kind == "principal" else
                 "-ExerciseInboundAndroidOnly" if inbound_case else
@@ -133,10 +135,10 @@ try {""".replace("HELPER", helper), 1)
         send(password)
         ready = until("MOBILE ")
         if tls_case:
-            require(re.fullmatch(r"MOBILE [0-9]{4,5} rkbook[0-9a-f]{12} [A-F0-9]{64} [0-9a-f-]{36}", ready),
+            target_pattern = "retire:1" if retirement else "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+            require(re.fullmatch(r"MOBILE [0-9]{4,5} rkbook[0-9a-f]{12} [A-F0-9]{64} " + target_pattern, ready),
                     "Invalid TLS handoff fixture")
             _, remote, user, owner, record = ready.split()
-            require(re.fullmatch("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", record), "Invalid TLS handoff ID")
         elif compose_case:
             require(re.fullmatch(r"MOBILE [0-9]{4,5} rkbook[0-9a-f]{12} retired", ready), "Invalid Compose target")
             _, remote, user, _ = ready.split()
@@ -227,7 +229,7 @@ try {""".replace("HELPER", helper), 1)
         sock.settimeout(160 if tls_case else 90)
         target = user if compose_case else f"{user} {owner} {record}"
         sock.sendall(f"{port} {target} {password}\n".encode("ascii"))
-        for expected in ("LOGIN", "INVENTORY", "REVOKED"):
+        for expected in ("LOGIN", "INVENTORY", "CANCELLED" if retirement else "REVOKED"):
             if stream.readline(100).strip() != expected.encode("ascii"):
                 if tls_case:
                     # Instrumentation can include UI content. Report only test line numbers.
@@ -239,7 +241,10 @@ try {""".replace("HELPER", helper), 1)
         approval = stream.readline(190 if backup_case else 487 if proxy_case else 244 if tls_case else 242).decode("ascii").strip()
         if not compose_case:
             suffix = record.replace("-", "") + "-[0-9a-f]{64}"
-        if tls_case:
+        if retirement:
+            require(re.fullmatch("uplan-[0-9a-f]{32} uplan-[0-9a-f]{32}", approval) and len(set(approval.split())) == 2,
+                    "Invalid retirement plans")
+        elif tls_case:
             code = ("ind-" if args.kind == "draft" else "ins-" if args.kind == "subscription" else "inp-" if args.kind == "principal" else "inc-" if inbound_case else "crt-") + suffix
             require(re.fullmatch("uplan-[0-9a-f]{32} " + code + " " + code, approval) and len(set(approval.split())) == 3,
                     "Invalid TLS handoff approvals")
@@ -258,14 +263,16 @@ try {""".replace("HELPER", helper), 1)
             require(re.fullmatch(guid + " " + code + " " + code, approval) and len(set(approval.split())) == 3,
                     "Invalid tunnel grant")
         send(approval)
-        require(until("MOBILE ") == "MOBILE REMOVED", "Expected offline removal")
-        sock.sendall(b"REMOVED\n")
-        require(stream.readline(64).strip() == b"CLOSED", "Android did not retire grant")
-        send("CLOSED")
+        if not retirement:
+            require(until("MOBILE ") == "MOBILE REMOVED", "Expected offline removal")
+            sock.sendall(b"REMOVED\n")
+            require(stream.readline(64).strip() == b"CLOSED", "Android did not retire grant")
+            send("CLOSED")
         report = runner.communicate(timeout=25)[0].replace(b"\r", b"")
         require(runner.returncode == 0 and b"OK (1 test)" in report and b"INSTRUMENTATION_CODE: -1" in report
                 and b"FAILURES" not in report, "Android instrumentation failed")
-        print("PASS Android controller closed handoff after shutdown, 1 instrumentation test", flush=True)
+        print("PASS Android confirmed retirement in the workspace, 1 instrumentation test" if retirement else
+              "PASS Android controller closed handoff after shutdown, 1 instrumentation test", flush=True)
         until(None)
         if args.kind == "draft":
             require(any("inbound draft receipt, revision advanced" in line for line in passed),
@@ -276,7 +283,11 @@ try {""".replace("HELPER", helper), 1)
         if args.kind == "principal":
             require(any("inbound principal receipt kept both credentials" in line for line in passed),
                     "Missing principal receipt")
-        checks = (("inbound online delete", "Android inbound manager revoked and superseded codes blocked",
+        checks = (("empty configuration still blocked purge before retirement",
+                   "client cancelled first review then confirmed a distinct retirement plan",
+                   "cancelled plan absent, confirmed receipt present and save returned original operation after reinstall",
+                   "disposed isolated inbound fixtures through product retirement and final platform purge") if retirement else
+                  ("inbound online delete", "Android inbound manager revoked and superseded codes blocked",
                    "stage six selected only the reviewed inbound ID", "inbound same identity, sibling, replay refusal",
                    "disposed isolated inbound fixtures") if inbound_case else
                   ("pinned Kestrel replacement", "Android certificate manager revoked and superseded codes blocked",
@@ -304,6 +315,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     for option in ("device", "host", "ssh-config", "release", "sha256"):
         parser.add_argument("--" + option, required=True)
-    parser.add_argument("--kind", required=True, choices=("backup", "proxy", "compose", "certificate", "inbound", "principal", "subscription", "draft", "tunnel-definition", "tunnel-profile"))
+    parser.add_argument("--kind", required=True, choices=("backup", "proxy", "compose", "certificate", "inbound", "principal", "subscription", "draft", "retire", "tunnel-definition", "tunnel-profile"))
     parser.add_argument("--confirm-machine-changes", action="store_true")
     run(parser.parse_args())

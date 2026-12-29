@@ -16,6 +16,7 @@ param(
     [switch] $InboundPrincipal,
     [switch] $InboundSubscription,
     [switch] $InboundDraft,
+    [switch] $InboundRetirement,
     [switch] $ExerciseCertificateUninstallOnly,
     [switch] $ExerciseCertificateDesktopOnly,
     [switch] $ExerciseCertificateAndroidOnly,
@@ -54,7 +55,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows VM with -ConfirmMachineChanges.' }
 $browserDesktop = $ExerciseBookmarkDesktopOnly -or $ExerciseHistoryDesktopOnly
-$inboundKinds = @($InboundPrincipal,$InboundSubscription,$InboundDraft | Where-Object { $_ })
+$inboundKinds = @($InboundPrincipal,$InboundSubscription,$InboundDraft,$InboundRetirement | Where-Object { $_ })
 if ($inboundKinds.Count -gt 1 -or ($inboundKinds.Count -and
     ($ExerciseInboundUninstallOnly -or !($ExerciseInboundDesktopOnly -xor $ExerciseInboundAndroidOnly)))) {
     throw 'Choose one inbound client and one target type.'
@@ -2051,9 +2052,98 @@ function Test-InboundCredentialUninstall {
         }
         if ($PSBoundParameters.ContainsKey('key')) { return $job.operationId }
     }
+    function Complete-InboundRetirement {
+        function Assert-RetiredPair {
+            $state = Join-Path $data 'Proxy\state\inbound'
+            $authority = Join-Path $data 'Proxy\config\inbound'
+            $archive = Join-Path $state 'proxy-server.receipts'
+            $seal = Join-Path $authority 'proxy-server.receipts.seal'
+            if ((Get-ChildItem -LiteralPath $state -Force -Filter 'proxy-server.protected*') -or
+                (Get-ChildItem -LiteralPath $authority -Force -Filter 'proxy-server.head*') -or
+                [Convert]::ToHexString([IO.File]::ReadAllBytes($seal)) -cne (Get-FileHash -LiteralPath $archive).Hash) {
+                throw 'Wrong scope of retirement.'
+            }
+        }
+        Assert-RetiredPair
+        & $uninstall @options -ExpectedInstallationId $original[0] | Out-Null
+        Assert-Removed
+        Assert-RetiredPair
+        Install-Candidate
+        if ((Read-Record).installationId -ne $original[0]) { throw 'Changed identity after retirement.' }
+        Assert-TestListener
+        $http = [CertificateFixtureClient]::Open($url,$script:certificatePin)
+        try {
+            $null = Connect-CertificateFixture $credential
+            $result = Invoke-CertificateFixtureRequest GET "$retire/receipts/$($retired.planId)"
+            if ($InboundRetirement) {
+                Invoke-CertificateFixtureRequest GET "$retire/receipts/$cancelled" $null 404
+            } else {
+                $previous = Invoke-CertificateFixtureRequest GET "proxy-server/drafts/uninstall/receipts/$($accepted.planId)"
+                if ($previous.draftId -ne $target.id) { throw 'Draft receipt changed.' }
+            }
+            $replay = Invoke-CertificateFixtureRequest PUT proxy-server/configuration $save 202 $saveKey
+            $configuration = (Invoke-CertificateFixtureRequest GET proxy-server/configuration).configuration
+            if ($result.planId -cne $retired.planId -or $result.configurationRevision -ne $retired.configurationRevision -or
+                $result.retainedReceiptCount -ne $retired.retainedReceiptCount -or
+                !$operation -or $operation -ne $replay.operationId -or $configuration.inbounds.Count -or
+                $configuration.revision -ne $retired.configurationRevision -or (Invoke-CertificateFixtureRequest GET $base) -or
+                (Invoke-CertificateFixtureRequest GET proxy-server/principals)) { throw 'Replay or receipt failure after retirement.' }
+            Invoke-CertificateFixtureRequest POST "$retire/review" $null 409
+            if ($InboundRetirement) {
+                Write-Output 'PASS WindowsSystem cancelled plan absent, confirmed receipt present and save returned original operation after reinstall'
+            } else {
+                Write-Output 'PASS WindowsSystem retired receipt, draft receipt and original operation ID survived reinstall without recreating live state'
+            }
+        } finally { $http.Dispose() }
+        Assert-RetiredPair
+        & $uninstall @options -ExpectedInstallationId $original[0] -RemoveData -ConfirmRemoveData | Out-Null
+        Assert-Removed
+        if (Test-Path -LiteralPath $data) { throw 'Unexpected retained data.' }
+        Remove-Item -LiteralPath $outside
+        Write-Output 'PASS WindowsSystem disposed isolated inbound fixtures through product retirement and final platform purge'
+        return
+    }
     Assert-TestListener
     $url = "https://127.0.0.1:$port/api/v1.0/"
     $base = 'proxy-server/credentials'
+    if ($InboundRetirement) {
+        $retire = 'proxy-server/ledger/retirement'
+        $saveKey = [guid]::NewGuid()
+        $save = @{expectedRevision=0; inbounds=@()}
+        $http = [CertificateFixtureClient]::Open($url,$script:certificatePin)
+        try {
+            $null = Connect-CertificateFixture $credential
+            $operation = Invoke-Draft PUT proxy-server/configuration $save -key $saveKey
+        } finally { $http.Dispose() }
+        Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} 'Refusing to remove platform data with unresolved proxy ownership: Proxy\state\inbound\proxy-server.protected'
+        Write-Output 'PASS WindowsSystem empty configuration still blocked purge before retirement'
+        if ($ExerciseInboundAndroidOnly) {
+            Assert-TestListener
+            [Console]::WriteLine("MOBILE $port $accountName $script:certificatePin retire:1")
+            if ([Console]::ReadLine() -cnotmatch '\A(uplan-[0-9a-f]{32}) (uplan-[0-9a-f]{32})\z') {
+                throw 'Invalid Android retirement result.'
+            }
+            $cancelled = $Matches[1]
+            $plan = $Matches[2]
+        } else {
+            $handoff = Start-DesktopHandoff 'inbound' 'retire:1'
+            $child = $handoff.Child
+            try {
+                $cancelled = $handoff.Selection.Cancelled
+                $plan = $handoff.Selection.Plan
+                if (!$child.WaitForExit(15000) -or $child.ExitCode) { throw 'Desktop retirement failed.' }
+            } finally {
+                if (!$child.HasExited) { $child.Kill() }
+                $child.Dispose()
+            }
+        }
+        if ($cancelled -cnotmatch '\Auplan-[0-9a-f]{32}\z' -or $plan -cnotmatch '\Auplan-[0-9a-f]{32}\z' -or
+            $cancelled -ceq $plan) { throw 'Expected two distinct plans.' }
+        Write-Output 'PASS WindowsSystem client cancelled first review then confirmed a distinct retirement plan'
+        $retired = @{planId=$plan; configurationRevision=2; retainedReceiptCount=1}
+        Complete-InboundRetirement
+        return
+    }
     $http = [CertificateFixtureClient]::Open($url,$script:certificatePin)
     try {
         $null = Connect-CertificateFixture $credential
@@ -2557,48 +2647,7 @@ function Test-InboundCredentialUninstall {
             Write-Output 'PASS WindowsSystem subscription receipt isolated, original issuance refused, sibling and previous receipts retained after third reinstall'
         } finally { $http.Dispose() }
     }
-    if ($InboundDraft) {
-        function Assert-RetiredPair {
-            $state = Join-Path $data 'Proxy\state\inbound'
-            $authority = Join-Path $data 'Proxy\config\inbound'
-            $archive = Join-Path $state 'proxy-server.receipts'
-            $seal = Join-Path $authority 'proxy-server.receipts.seal'
-            if ((Get-ChildItem -LiteralPath $state -Force -Filter 'proxy-server.protected*') -or
-                (Get-ChildItem -LiteralPath $authority -Force -Filter 'proxy-server.head*') -or
-                [Convert]::ToHexString([IO.File]::ReadAllBytes($seal)) -cne (Get-FileHash -LiteralPath $archive).Hash) {
-                throw 'Wrong scope of retirement.'
-            }
-        }
-        Assert-RetiredPair
-        & $uninstall @options -ExpectedInstallationId $original[0] | Out-Null
-        Assert-Removed
-        Assert-RetiredPair
-        Install-Candidate
-        if ((Read-Record).installationId -ne $original[0]) { throw 'Changed identity after retirement.' }
-        Assert-TestListener
-        $http = [CertificateFixtureClient]::Open($url,$script:certificatePin)
-        try {
-            $null = Connect-CertificateFixture $credential
-            $result = Invoke-CertificateFixtureRequest GET "$retire/receipts/$($retired.planId)"
-            $previous = Invoke-CertificateFixtureRequest GET "proxy-server/drafts/uninstall/receipts/$($accepted.planId)"
-            $replay = Invoke-CertificateFixtureRequest PUT proxy-server/configuration $save 202 $saveKey
-            $configuration = (Invoke-CertificateFixtureRequest GET proxy-server/configuration).configuration
-            if ($result.planId -cne $retired.planId -or $result.configurationRevision -ne $retired.configurationRevision -or
-                $result.retainedReceiptCount -ne $retired.retainedReceiptCount -or $previous.draftId -ne $target.id -or
-                !$operation -or $operation -ne $replay.operationId -or $configuration.inbounds.Count -or
-                $configuration.revision -ne $retired.configurationRevision -or (Invoke-CertificateFixtureRequest GET $base) -or
-                (Invoke-CertificateFixtureRequest GET proxy-server/principals)) { throw 'Replay or receipt failure after retirement.' }
-            Invoke-CertificateFixtureRequest POST "$retire/review" $null 409
-            Write-Output 'PASS WindowsSystem retired receipt, draft receipt and original operation ID survived reinstall without recreating live state'
-        } finally { $http.Dispose() }
-        Assert-RetiredPair
-        & $uninstall @options -ExpectedInstallationId $original[0] -RemoveData -ConfirmRemoveData | Out-Null
-        Assert-Removed
-        if (Test-Path -LiteralPath $data) { throw 'Unexpected retained data.' }
-        Remove-Item -LiteralPath $outside
-        Write-Output 'PASS WindowsSystem disposed isolated inbound fixtures through product retirement and final platform purge'
-        return
-    }
+    if ($InboundDraft) { Complete-InboundRetirement; return }
     # End product verification before disposing of the isolated, synthetic ledger.
     & $uninstall @options -ExpectedInstallationId $original[0] | Out-Null
     Assert-Removed
