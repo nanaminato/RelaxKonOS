@@ -13,6 +13,7 @@ param(
     [switch] $ExerciseInboundUninstallOnly,
     [switch] $ExerciseInboundDesktopOnly,
     [switch] $ExerciseInboundAndroidOnly,
+    [switch] $InboundPrincipal,
     [switch] $ExerciseCertificateUninstallOnly,
     [switch] $ExerciseCertificateDesktopOnly,
     [switch] $ExerciseCertificateAndroidOnly,
@@ -50,6 +51,9 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows VM with -ConfirmMachineChanges.' }
 $browserDesktop = $ExerciseBookmarkDesktopOnly -or $ExerciseHistoryDesktopOnly
+if ($InboundPrincipal -and ($ExerciseInboundUninstallOnly -or !($ExerciseInboundDesktopOnly -xor $ExerciseInboundAndroidOnly))) {
+    throw 'Choose exactly one inbound client for principal removal.'
+}
 $inboundExercise = $ExerciseInboundUninstallOnly -or $ExerciseInboundDesktopOnly -or $ExerciseInboundAndroidOnly
 $certificateExercise = $inboundExercise -or $ExerciseCertificateUninstallOnly -or $ExerciseCertificateDesktopOnly -or $ExerciseCertificateAndroidOnly
 $desktopRecords = $ExerciseInboundDesktopOnly -or $ExerciseCertificateDesktopOnly -or $ExerciseComposeDesktopOnly -or $browserDesktop -or $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
@@ -2035,6 +2039,17 @@ function Test-InboundCredentialUninstall {
         $hex = ([guid]$target.id).ToString('N')
         if ($accepted.authorizationId -cnotmatch ("\Ainc-" + $hex + "-[a-f0-9]{64}\z") -or
             $accepted.planId -cne $review.planId) { throw 'Mismatch in inbound authorization.' }
+        if ($InboundPrincipal) {
+            $draftId = $target.id
+            Invoke-Draft POST proxy-server/principals @{displayName='Offline';relaxKonOSUserId='linked'}
+            $target = Invoke-CertificateFixtureRequest GET proxy-server/principals | Where-Object id -ne $owner.id
+            if (!$target.id -or $target.credentialCount -ne 0) { throw 'Missing principal.' }
+            $hex = ([guid]$target.id).ToString('N')
+            $route = "proxy-server/principals/$($target.id)/uninstall"
+            $review = Invoke-CertificateFixtureRequest POST "$route/review"
+            $accepted = Invoke-CertificateFixtureRequest POST "$route/authorize" @{review=$review;confirmed=$true}
+            if ($accepted.principalId -ne $target.id -or $accepted.planId -cne $review.planId) { throw 'Wrong principal grant.' }
+        }
         if ($ExerciseInboundUninstallOnly) {
             $selectedLeaf = Offer-Leaf $free
             $certificateOptions = @{CertificateAuthorization=$selectedLeaf.authorizationId}
@@ -2049,11 +2064,12 @@ function Test-InboundCredentialUninstall {
     $child = $null
     try {
         if ($ExerciseInboundDesktopOnly -or $ExerciseInboundAndroidOnly) {
+            $kind = if ($InboundPrincipal) { 'inp' } else { 'inc' }
             if ($ExerciseInboundAndroidOnly) {
                 Assert-TestListener
                 [Console]::WriteLine("MOBILE $port $accountName $script:certificatePin $($target.id)")
                 $raw = [Console]::ReadLine()
-                if ($raw -cnotmatch '\A(uplan-[a-f0-9]{32}) (inc-[a-f0-9]{32}-[a-f0-9]{64}) (inc-[a-f0-9]{32}-[a-f0-9]{64})\z') {
+                if ($raw -cnotmatch "\A(uplan-[a-f0-9]{32}) ($kind-[a-f0-9]{32}-[a-f0-9]{64}) ($kind-[a-f0-9]{32}-[a-f0-9]{64})\z") {
                     throw 'Invalid Android inbound reply.'
                 }
                 $choice = @{Plan=$Matches[1]; Revoked=$Matches[2]; Code=$Matches[3]}
@@ -2062,7 +2078,7 @@ function Test-InboundCredentialUninstall {
                 $child = $handoff.Child
                 $choice = $handoff.Selection
             }
-            $pattern = "\Ainc-$hex-[0-9a-f]{64}\z"
+            $pattern = "\A$kind-$hex-[0-9a-f]{64}\z"
             if ($choice.Code -cnotmatch $pattern -or $choice.Revoked -cnotmatch $pattern -or
                 $choice.Revoked -ceq $choice.Code -or $choice.Plan -cnotmatch '\Auplan-[0-9a-f]{32}\z' -or
                 $choice.Plan -ceq $accepted.planId -or $choice.Code -ceq $accepted.authorizationId) {
@@ -2080,10 +2096,11 @@ function Test-InboundCredentialUninstall {
         $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] @certificateOptions -InboundAuthorization $accepted.authorizationId |
             Where-Object { "$_" -clike 'uninstall-execution *' })
         Assert-Removed
-        if ($lines.Count -ne 1 -or $lines[0] -match 'inc-|crt-') { throw 'Invalid uninstall report.' }
+        if ($lines.Count -ne 1 -or $lines[0] -match 'inc-|inp-|crt-') { throw 'Invalid uninstall report.' }
         $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
         $steps = @($result.completed | Where-Object stage -ceq 'ProcessExplicitBusinessData')
-        if (!$result.succeeded -or $steps.Count -ne (1 + $certificateOptions.Count) -or $steps[-1].targetId -cne "proxy.inbound.$hex") {
+        $expectedTarget = if ($InboundPrincipal) { "proxy.principals.$hex" } else { "proxy.inbound.$hex" }
+        if (!$result.succeeded -or $steps.Count -ne (1 + $certificateOptions.Count) -or $steps[-1].targetId -cne $expectedTarget) {
             throw 'Unexpected inbound uninstall scope.'
         }
         if ($ExerciseInboundUninstallOnly) {
@@ -2128,9 +2145,20 @@ function Test-InboundCredentialUninstall {
             Write-Output "PASS WindowsSystem selected certificate receipt and retained inbound dependency $($audit.planId)"
         }
         $remaining = @(Invoke-CertificateFixtureRequest GET $base)
-        $receipt = Invoke-CertificateFixtureRequest GET "$base/uninstall/receipts/$($accepted.planId)"
-        if ($remaining.Count -ne 1 -or !$remaining[0].enabled -or $remaining[0].applied -or $remaining[0].id -ne $other.id -or
-            $receipt.credentialId -ne $target.id -or $receipt.planId -cne $accepted.planId) { throw 'Incorrect inbound receipt or retained sibling.' }
+        if ($InboundPrincipal) {
+            $receipt = Invoke-CertificateFixtureRequest GET "proxy-server/principals/uninstall/receipts/$($accepted.planId)"
+            Invoke-CertificateFixtureRequest GET "$base/uninstall/receipts/$($accepted.planId)" $null 404
+            $owners = @(Invoke-CertificateFixtureRequest GET proxy-server/principals)
+            if ($receipt.principalId -ne $target.id -or $receipt.planId -cne $accepted.planId -or
+                $owners.Count -ne 1 -or $owners[0].id -ne $owner.id -or $owners[0].credentialCount -ne 2 -or
+                $remaining.Count -ne 2 -or $draftId -notin $remaining.id -or $other.id -notin $remaining.id -or
+                @($remaining | Where-Object principalId -ne $owner.id).Count) { throw 'Incorrect principal handoff.' }
+            Write-Output 'PASS WindowsSystem inbound principal receipt kept both credentials and their owner'
+        } else {
+            $receipt = Invoke-CertificateFixtureRequest GET "$base/uninstall/receipts/$($accepted.planId)"
+            if ($remaining.Count -ne 1 -or !$remaining[0].enabled -or $remaining[0].applied -or $remaining[0].id -ne $other.id -or
+                $receipt.credentialId -ne $target.id -or $receipt.planId -cne $accepted.planId) { throw 'Incorrect inbound receipt or retained sibling.' }
+        }
         Write-Output "PASS WindowsSystem inbound same identity, sibling, replay refusal and scoped receipt $($receipt.planId)"
     } finally { $http.Dispose() }
     if ($ExerciseInboundUninstallOnly) {

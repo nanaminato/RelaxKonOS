@@ -45,10 +45,11 @@ def run(args):
 
     backup_case = args.kind == "backup"
     proxy_case = args.kind == "proxy"
-    inbound_case = args.kind == "inbound"
+    inbound_case = args.kind in ("inbound", "principal")
     tls_case = inbound_case or args.kind == "certificate"
     compose_case = args.kind == "compose"
-    scenario = ("-ExerciseInboundAndroidOnly" if inbound_case else
+    scenario = ("-ExerciseInboundAndroidOnly -InboundPrincipal" if args.kind == "principal" else
+                "-ExerciseInboundAndroidOnly" if inbound_case else
                 "-ExerciseCertificateAndroidOnly" if tls_case else "-ExerciseComposeAndroidOnly" if compose_case else
                 "-ExerciseBackupAndroidOnly" if backup_case else "-ExerciseProxyAndroidOnly" if proxy_case else
                 "-ExerciseTunnelAndroid " + args.kind.split("-")[1])
@@ -118,7 +119,7 @@ try {""".replace("HELPER", helper), 1)
                     print(line, flush=True)
                 if re.fullmatch("FIXTURE ERROR [0-9]+", line):
                     raise RuntimeError(line)
-                if re.fullmatch(r"PASS WindowsSystem [A-Za-z0-9 ,.-]+", line) and not re.search("inc-|crt-|cps-|bdf-|tpf-|tdf-|sub-|prf-", line):
+                if re.fullmatch(r"PASS WindowsSystem [A-Za-z0-9 ,.-]+", line) and not re.search("inc-|inp-|crt-|cps-|bdf-|tpf-|tdf-|sub-|prf-", line):
                     print(line, flush=True)
                     passed.add(line)
 
@@ -237,7 +238,7 @@ try {""".replace("HELPER", helper), 1)
         if not compose_case:
             suffix = record.replace("-", "") + "-[0-9a-f]{64}"
         if tls_case:
-            code = ("inc-" if inbound_case else "crt-") + suffix
+            code = ("inp-" if args.kind == "principal" else "inc-" if inbound_case else "crt-") + suffix
             require(re.fullmatch("uplan-[0-9a-f]{32} " + code + " " + code, approval) and len(set(approval.split())) == 3,
                     "Invalid TLS handoff approvals")
         elif compose_case:
@@ -264,6 +265,9 @@ try {""".replace("HELPER", helper), 1)
                 and b"FAILURES" not in report, "Android instrumentation failed")
         print("PASS Android controller closed handoff after shutdown, 1 instrumentation test", flush=True)
         until(None)
+        if args.kind == "principal":
+            require(any("inbound principal receipt kept both credentials" in line for line in passed),
+                    "Missing principal receipt")
         checks = (("inbound online delete", "Android inbound manager revoked and superseded codes blocked",
                    "stage six selected only the reviewed inbound ID", "inbound same identity, sibling, replay refusal",
                    "disposed isolated inbound fixtures") if inbound_case else
@@ -292,6 +296,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     for option in ("device", "host", "ssh-config", "release", "sha256"):
         parser.add_argument("--" + option, required=True)
-    parser.add_argument("--kind", required=True, choices=("backup", "proxy", "compose", "certificate", "inbound", "tunnel-definition", "tunnel-profile"))
+    parser.add_argument("--kind", required=True, choices=("backup", "proxy", "compose", "certificate", "inbound", "principal", "tunnel-definition", "tunnel-profile"))
     parser.add_argument("--confirm-machine-changes", action="store_true")
     run(parser.parse_args())
