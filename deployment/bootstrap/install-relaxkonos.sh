@@ -272,11 +272,56 @@ publish_payload() { # bundle version
   chmod 0755 "$root/server/Assets/SevenZip/linux-x64/7zz" "$root/server/Assets/SevenZip/linux-arm64/7zz"
 }
 
+# Refuse an interrupted final purge before copying programs or issuing a new
+# installation ID. A retained record and its exact private key file travel together.
+verify_reinstall_identity() {
+  python3 -I - "$DATA_ROOT" <<'PY'
+import hashlib, json, os, re, stat, sys
+root = sys.argv[1]
+record = os.path.join(root, "install-state.json")
+directory = os.path.join(root, "deployment")
+retained = os.path.join(directory, "server.env")
+active = "/etc/relaxkonos/server.env"
+
+def read(path):
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid or info.st_nlink != 1 or info.st_mode & 0o077:
+            raise ValueError()
+        return stream.read()
+
+try:
+    if not os.path.lexists(record):
+        if os.path.lexists(retained):
+            raise ValueError()
+        sys.exit(0)
+    folder = os.lstat(directory)
+    if not stat.S_ISDIR(folder.st_mode) or folder.st_uid or folder.st_mode & 0o022:
+        raise ValueError()
+    state = json.loads(read(record))
+    if state["installed"] is not False or state["mode"] != "linuxSystem" or not re.fullmatch(
+            r"rki-[0-9a-f]{32}", state["installationId"]):
+        raise ValueError()
+    identity = read(retained)
+    if hashlib.sha256(identity).hexdigest() != state["retainedIdentitySha256"]:
+        raise ValueError()
+    # A failed program removal can leave the service configuration in place.
+    if os.path.lexists(active):
+        prefixes = (b"Jwt__Secret=", b"Observability__InstanceId=", b"Observability__AuditHmacKey=")
+        if [line for line in read(active).splitlines() if line.startswith(prefixes)] != identity.splitlines():
+            raise ValueError()
+except (OSError, ValueError, TypeError, KeyError, RecursionError):
+    print("Missing or changed retained identity. Restore the matching installation record and server.env.", file=sys.stderr)
+    sys.exit(65)
+PY
+}
+
 # --- action eligibility --------------------------------------------------------------------------
 RECORDED_VERSION="$(state_field version)"
 RECORDED_PREVIOUS_VERSION="$(state_field previousVersion)"
 if [[ "$ACTION" == install ]]; then
   [[ "$(state_flag installed)" != true ]] || { echo 'RelaxKonOS is already installed on this host; use --action upgrade or --action repair.' >&2; exit 65; }
+  verify_reinstall_identity || exit 65
 else
   [[ "$(state_flag installed)" == true ]] || { echo "RelaxKonOS is not installed on this host; --action $ACTION is not available." >&2; exit 65; }
   [[ "$(state_field installRoot)" == "$INSTALL_ROOT" && "$(state_field dataRoot)" == "$DATA_ROOT" ]] || {

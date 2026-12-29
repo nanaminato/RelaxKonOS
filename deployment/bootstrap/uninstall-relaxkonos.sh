@@ -1123,11 +1123,17 @@ remove_system_programs() {
 
 mark_uninstalled() {
   python3 -I - "$state_file" <<'PY'
-import json, os, sys, tempfile
+import hashlib, json, os, stat, sys, tempfile
 path = sys.argv[1]
 with open(path, encoding="utf-8") as source:
     state = json.load(source)
-state.update(installed=False, previousVersion=None)
+identity = os.path.join(os.path.dirname(path), "deployment", "server.env")
+with os.fdopen(os.open(identity, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as env:
+    info = os.fstat(env.fileno())
+    if not stat.S_ISREG(info.st_mode) or info.st_uid or info.st_nlink != 1 or info.st_mode & 0o077:
+        sys.exit(66)
+    digest = hashlib.sha256(env.read()).hexdigest()
+state.update(installed=False, previousVersion=None, retainedIdentitySha256=digest)
 with tempfile.NamedTemporaryFile(mode="w", dir=os.path.dirname(path), delete=False) as out:
     json.dump(state, out, separators=(",", ":"))
     out.write("\n")

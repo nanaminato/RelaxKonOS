@@ -550,6 +550,32 @@ exec /bin/rm "$@"
         self.assertEqual(len((self.data / "deployment/server.env").read_text().splitlines()), 3)
         self.assertTrue((self.data / "server").is_dir())
 
+    def test_final_record_survives_without_keys_and_cannot_be_reinstalled(self):
+        block = self.root / "rm"
+        block.write_text("""#!/bin/bash
+if [[ $# == 2 && $1 == -- && $2 == /case/data/install-state.json ]]; then
+    exit 1
+fi
+exec /bin/rm "$@"
+""")
+        block.chmod(0o755)
+        self.command[-4:-4] = ["--ro-bind", block, "/usr/bin/rm"]
+        receipt = self.uninstall("--remove-data", expected=70)
+        self.assertEqual(receipt["failed"][0]["stage"], "CleanPlatformData")
+        self.assertFalse(receipt["recoveryMaterialPreserved"])
+        self.assertEqual(list(self.data.iterdir()), [self.record])
+        snapshot = self.record.read_bytes()
+        self.assertFalse(json.loads(snapshot)["installed"])
+        self.assertEqual(json.loads(snapshot)["retainedIdentitySha256"], hashlib.sha256(self.identity.encode()).hexdigest())
+        (self.root / "install").write_text((REPO / "deployment/bootstrap/install-relaxkonos.sh").read_text())
+        result = subprocess.run([*self.command, "/case/install", "--mode", "system", "--install-root", "/case/program",
+            "--data-root", "/case/data", "--non-interactive", "--bundle", "/case/absent"],
+            capture_output=True, text=True, timeout=25)
+        self.assertEqual(result.returncode, 65, result.stderr)
+        self.assertIn("Missing or changed retained identity.", result.stderr)
+        self.assertEqual(self.record.read_bytes(), snapshot)
+        self.assertFalse(self.program.exists())
+
     def test_purge_does_not_select_components(self):
         self.uninstall("--remove-data")
         self.assertFalse(self.program.exists() or self.data.exists() or self.receipt.exists())

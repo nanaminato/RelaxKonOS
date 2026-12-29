@@ -748,6 +748,22 @@ exec /usr/bin/rm "$@"
     assert set(retained.read_text().splitlines()) == keys and retained.stat().st_mode & 0o777 == 0o600
     subprocess.run(['sha256sum', '--status', '-c', hook/'check'], check=True)
     print('PASS LinuxSystem injected server directory removal failure after approval, unconfirmed recovery, original database, retained identity and private keys', stopped['planId'])
+    snapshot = (data/'install-state.json').read_bytes()
+    saved_identity = retained.with_suffix('.original')
+    retained.rename(saved_identity)
+    try:
+        for missing in (True, False):
+            if not missing:
+                with retained.open('xb') as stream:
+                    os.fchmod(stream.fileno(), 0o600)
+                    stream.write(saved_identity.read_bytes() + b'\n')
+            assert 'Missing or changed retained identity.' in install(expect=65)
+            assert not program.exists() and not environment.exists()
+            assert (data/'install-state.json').read_bytes() == snapshot
+            subprocess.run(['sha256sum', '--status', '-c', hook/'check'], check=True)
+    finally:
+        saved_identity.replace(retained)
+    print('PASS LinuxSystem missing and substituted retained identity refused, program absent and record and database unchanged')
     assert install() == identity and keys.issubset(environment.read_text().splitlines())
     remove('--remove-data')
     completed = json.loads(journal.read_bytes())['receipt']
