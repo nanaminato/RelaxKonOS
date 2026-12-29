@@ -1,0 +1,2 @@
+PASS WindowsSystem no services, program, data, test users or profiles, verified staging files
+PASS WindowsSystem staging removed

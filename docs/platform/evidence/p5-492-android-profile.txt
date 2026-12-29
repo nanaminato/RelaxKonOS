@@ -1,0 +1,10 @@
+PASS WindowsSystem fresh fixture ready and prior control session closed
+PASS Android LOGIN
+PASS Android INVENTORY
+PASS Android REVOKED
+PASS WindowsSystem revoked Android code and incomplete purge blocked before stop
+PASS Android controller closed handoff after shutdown, 1 instrumentation test
+PASS WindowsSystem Android profile removed at stage six, retained ciphertext unchanged
+PASS WindowsSystem same identity, receipt and neighbour verified after reinstall, replay refused
+PASS WindowsSystem isolated tunnel cleanup and confirmed purge
+PASS temporary ADB and SSH forwarding closed
