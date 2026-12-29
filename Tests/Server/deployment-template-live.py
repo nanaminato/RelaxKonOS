@@ -1,10 +1,12 @@
 """Single-service catalog retention, only inside the private nspawn Docker fixture."""
+import errno
 import json
 import os
 from pathlib import Path
 import re
 import runpy
 import secrets
+import socket
 import time
 import uuid
 
@@ -166,19 +168,16 @@ def verify(api, docker, restart, data, repository, calls, env, handoff, *, diges
     # Keep the next HTTP worker alive but not ready until the fixture ends.
     (location/'hold-readiness').touch(exist_ok=False)
 
-    def cancel_reinstall(deny_engine):
-        body = dict(revisionId=revision, confirmed=True)
-        operation = api(path+'/catalog-reinstall', body, expected=202, key=uuid.uuid4().hex)
-        query = prefix+'operations/'+operation['operationId']
+    def awaiting_health(query):
         until = time.monotonic()+50
         while (receipt := api(query))['stage'].lower() != 'healthchecking':
             assert receipt['state'].lower() in ('queued', 'running') and time.monotonic() < until
             time.sleep(.2)
         assert receipt['cancellable']
         time.sleep(2)  # Between readiness probes, while the worker is waiting on the volume marker.
-        cid, = docker('ps', '-q', '--no-trunc').splitlines()
-        assert secret.read_text() == value
-        inode = secret.stat().st_ino
+        return receipt
+
+    def cancel(operation, query, deny_engine):
         endpoint = Path('/run/docker.sock')
         assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
         assert endpoint.is_socket() and not endpoint.is_symlink() and endpoint.stat().st_mode & 0o777 == 0o660
@@ -192,6 +191,17 @@ def verify(api, docker, restart, data, repository, calls, env, handoff, *, diges
         finally:
             if deny_engine:
                 endpoint.chmod(0o660)
+        return terminal
+
+    def cancel_reinstall(deny_engine):
+        body = dict(revisionId=revision, confirmed=True)
+        operation = api(path+'/catalog-reinstall', body, expected=202, key=uuid.uuid4().hex)
+        query = prefix+'operations/'+operation['operationId']
+        awaiting_health(query)
+        cid, = docker('ps', '-q', '--no-trunc').splitlines()
+        assert secret.read_text() == value
+        inode = secret.stat().st_ino
+        terminal = cancel(operation, query, deny_engine)
         assert marker.read_bytes() == content
         if not deny_engine:
             assert not docker('ps', '-aq') and not directory.exists()
@@ -213,3 +223,86 @@ def verify(api, docker, restart, data, repository, calls, env, handoff, *, diges
 
     cancel_reinstall(False)
     cancel_reinstall(True)
+
+    # Test normal image deployments separately. Keep the interrupted template untouched.
+    port = 18087
+    config = secrets.token_hex(32)
+    app = api(prefix+'applications', dict(name='recovery-http', sourceKind='image', hostPort=port,
+              volumes=[dict(name='state', containerPath='/state', readOnly=False)],
+              configuration=[dict(name=variable, value=config, isSecret=True)]), key=uuid.uuid4().hex)
+    route = prefix+'applications/'+app['id']
+
+    def deploy():
+        body = dict(confirmed=True, source=dict(imageReference=repository+':stable'),
+                    expectedUpdatedAt=api(route)['application']['updatedAt'])
+        return api(route+'/deploy', body, expected=202, key=uuid.uuid4().hex)
+
+    first = wait(deploy())['targetRevisionId']
+    second = wait(deploy())['targetRevisionId']
+    assert first != second
+    original = api(route)['application']['containerId']
+    item, = json.loads(docker('inspect', '--type', 'container', original))
+    state, = (m for m in item['Mounts'] if m['Type'] == 'volume')
+    volume_root = Path(state['Source']).resolve(strict=True)
+    assert volume_root == Path('/var/lib/rk-docker/volumes')/state['Name']/'_data'
+    inputs = root/'mounts'/uuid.UUID(app['id']).hex
+    original_input = inputs/uuid.UUID(second).hex/variable
+    identity = original_input.stat().st_ino
+    hold = volume_root/'hold-readiness'
+    assert original_input.read_text() == config
+
+    def rollback(expected=202):
+        return api(route+'/rollback', dict(revisionId=first, confirmed=True), expected=expected,
+                   key=uuid.uuid4().hex, expected_problem='application-deployment.resource_conflict' if expected == 409 else None)
+
+    def running_id():
+        return docker('ps', '-q', '--no-trunc', '--filter', 'volume='+state['Name'])
+
+    def recovered(query):
+        receipt = api(query)
+        assert receipt['state'].lower() == 'interrupted'
+        assert receipt['recoveryProblemCode'] == 'application-deployment.previous_instance_restored'
+        assert running_id() == original and original_input.stat().st_ino == identity
+        assert original_input.read_text() == config and api(route)['application']['currentRevisionId'] == second
+
+    for action in (deploy, rollback):
+        hold.touch(exist_ok=False)
+        operation = action()
+        query = prefix+'operations/'+operation['operationId']
+        ready = awaiting_health(query)
+        candidate = running_id()
+        assert len(candidate) == 64 and candidate != original
+        pending = inputs/uuid.UUID(ready['targetRevisionId']).hex
+        assert (pending/variable).read_text() == config and original_input.read_text() == config
+        terminal = cancel(operation, query, True)
+        assert terminal['recoveryProblemCode'] == 'application-deployment.candidate_unverified'
+        assert running_id() == candidate and (pending/variable).read_text() == config
+        rollback(409)
+        hold.unlink()
+        if action is rollback:
+            # The verified worker is stopped. Occupy its port after stopping only this candidate.
+            assert docker('stop', '-t', '1', candidate) == candidate
+            with socket.socket() as block:
+                # Allow TIME_WAIT from the prior HTTP checks, never share an active listener.
+                block.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                until = time.monotonic()+12
+                while True:
+                    try:
+                        block.bind(('127.0.0.1', port))
+                        break
+                    except OSError as error:
+                        if error.errno != errno.EADDRINUSE or time.monotonic() >= until:
+                            raise
+                        time.sleep(.2)
+                block.listen()
+                restart()
+                assert not running_id() and not pending.exists()
+                assert api(query)['recoveryProblemCode'] == 'application-deployment.candidate_unverified'
+                rollback(409)
+                assert original_input.read_text() == config
+            print('PASS blocked port kept original worker fenced after candidate removal', flush=True)
+        restart()
+        recovered(query)
+        assert not pending.exists()
+        print('PASS cancelled '+action.__name__+' reconciled only its candidate and restarted the original worker', flush=True)
+    assert marker.read_bytes() == content and secret.read_text() == value

@@ -193,26 +193,29 @@ internal sealed class ApplicationDeploymentService(
             if (canonical is null)
             {
                 var previous = await runtime.FindBoundContainerAsync(application, cancellationToken, previous: true);
-                if (previous is not null)
+                if (previous is null)
                 {
-                    var restoredName = await runtime.RenameAsync(previous.Id, ApplicationDeploymentValidation.ContainerName(application.Id), cancellationToken);
-                    if (!restoredName.Success)
-                        return new ApplicationDeploymentRecovery(DeploymentOperationState.Failed, ApplicationDeploymentProblemCodes.Interrupted, ApplicationDeploymentProblemCodes.RecoveryFailed);
-                    if (application.DesiredState == ApplicationDesiredState.Running)
-                    {
-                        var started = await runtime.StartAsync(previous.Id, cancellationToken);
-                        if (!started.Success)
-                            return new ApplicationDeploymentRecovery(DeploymentOperationState.Failed, ApplicationDeploymentProblemCodes.Interrupted, ApplicationDeploymentProblemCodes.RecoveryFailed);
-                    }
-                    catalog.BindRuntime(application.Id, ApplicationDeploymentValidation.ContainerName(application.Id), previous.Id, null);
-                    return new ApplicationDeploymentRecovery(DeploymentOperationState.Interrupted, ApplicationDeploymentProblemCodes.Interrupted, ApplicationDeploymentProblemCodes.PreviousInstanceRestored);
+                    if (application.ContainerId is not null) return UnverifiedCandidate;
+                    catalog.BindRuntime(application.Id, null, null, ApplicationDesiredState.Stopped);
+                    return new ApplicationDeploymentRecovery(DeploymentOperationState.Interrupted,
+                        ApplicationDeploymentProblemCodes.Interrupted, ApplicationDeploymentProblemCodes.OrphanedResources);
                 }
-                catalog.BindRuntime(application.Id, null, null, ApplicationDesiredState.Stopped);
-                return new ApplicationDeploymentRecovery(DeploymentOperationState.Interrupted, ApplicationDeploymentProblemCodes.Interrupted, ApplicationDeploymentProblemCodes.OrphanedResources);
+                var renamed = await runtime.RenameAsync(previous.Id, ApplicationDeploymentValidation.ContainerName(application.Id), cancellationToken);
+                if (!renamed.Success) return UnverifiedCandidate;
+                canonical = await runtime.FindBoundContainerAsync(application, cancellationToken);
+                if (canonical?.Id != previous.Id) return UnverifiedCandidate;
             }
 
+            // The original binding is still authoritative. An unsuccessful restart must not lift
+            // the write fence or produce a receipt claiming that the worker was restored.
             if (application.DesiredState == ApplicationDesiredState.Running && !canonical.State.Equals("running", StringComparison.OrdinalIgnoreCase))
-                await runtime.StartAsync(canonical.Id, cancellationToken);
+            {
+                var started = await runtime.StartAsync(canonical.Id, cancellationToken);
+                if (!started.Success) return UnverifiedCandidate;
+                var observed = await runtime.FindBoundContainerAsync(application, cancellationToken);
+                if (observed?.Id != canonical.Id || !observed.State.Equals("running", StringComparison.OrdinalIgnoreCase))
+                    return UnverifiedCandidate;
+            }
 
             catalog.BindRuntime(application.Id, canonical.Names, canonical.Id, null);
             return new ApplicationDeploymentRecovery(DeploymentOperationState.Interrupted, ApplicationDeploymentProblemCodes.Interrupted, ApplicationDeploymentProblemCodes.PreviousInstanceRestored);
