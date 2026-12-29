@@ -1,0 +1,25 @@
+archive bea332cff71b26a0832f9e111b2feac0df5114ea691a6fc4501daabae2dc7a77 279060480
+bundle: OK
+PASS verified systemd runner
+PASS outstanding maintenance blocked before stopping services
+PASS system uninstall uplan-98ceb3794baa48f6bcf5739723414dc1 steps 7 keep False purge False
+PASS retained nested receipts and reinstalled with same identity
+PASS system uninstall uplan-155d033b661e47ec89ffab04a35ed75c steps 8 keep False purge True
+PASS failed archive left no temporary receipt
+PASS failed archive preserved platform, changed selection and altered local receipt refused
+PASS system uninstall uplan-618f72b75ff84592b78b7fd58838507f steps 8 keep False purge True
+PASS same plan and original component operation verified in another process without redispatch
+PASS system uninstall uplan-0ece99e1823b4c22918a797058ab451f steps 8 keep False purge True
+PASS refused first program approval retained Guardian and Core, changed selection denied, same plan resumed with original receipt
+PASS LinuxSystem injected server directory removal failure after approval, unconfirmed recovery, original database, retained identity and private keys uplan-10c5428e31bd4c79a2799408b10d0e44
+PASS LinuxSystem missing and substituted retained identity refused, program absent and record and database unchanged
+PASS system uninstall uplan-0f35192e735a428aa461043ee139dc9e steps 6 keep False purge True
+PASS LinuxSystem same-identity reinstall and fresh confirmed purge uplan-0f35192e735a428aa461043ee139dc9e
+PASS LinuxSystem release detached, injected failure after deleting Server assembly, cleanup skipped and database preserved uplan-6716854df32742088921857722b21bf1
+PASS system uninstall uplan-0a8393780e5c4f78b3ebff8dfb2d3c8c steps 6 keep False purge True
+PASS LinuxSystem same version and identity replaced incomplete release, healthy install and fresh purge
+PASS LinuxSystem staged component uninstall and cleanup
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed

@@ -1,0 +1,8 @@
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS LinuxUser real cache unlink denied after data approval, program gone, recovery unconfirmed, database hash, identity and keys intact uplan-92052dd6aed34eb0a2615660b1f79691
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS LinuxUser same-identity reinstall and fresh confirmed purge uplan-cc1c1c37c0614694900aa015b392daa2
+status 0
+PASS LinuxUser temporary uploads removed

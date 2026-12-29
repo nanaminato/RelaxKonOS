@@ -1,0 +1,4 @@
+Ran 10 tests in 5.712s
+OK
+status 0
+PASS LinuxUser temporary uploads removed
