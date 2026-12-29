@@ -34,11 +34,12 @@ def android_client(stack, device, port, target, password, kind):
     local = android("forward", "tcp:0", "localabstract:" + name)
     require(local.isdigit() and 1024 <= int(local) <= 65535, "No Android control socket")
     stack.callback(android, "forward", "--remove", "tcp:" + local)
-    if kind == "certificate":
+    if kind in ("certificate", "inbound"):
         android("reverse", "--no-rebind", f"tcp:{port}", f"tcp:{port}")
         stack.callback(android, "reverse", "--remove", f"tcp:{port}")
-        case = "app.relaxkonos.mobile.ui.manage.certificates.CertificateHandoffReviewTest#linuxSystem"
-        pipe = "certificatePipe"
+        case = ("app.relaxkonos.mobile.ui.manage.proxyserver.InboundHandoffReviewTest#linuxSystem" if kind == "inbound"
+                else "app.relaxkonos.mobile.ui.manage.certificates.CertificateHandoffReviewTest#linuxSystem")
+        pipe = kind + "Pipe"
         target = b"rktest " + target
     elif kind == "proxy":
         case = "app.relaxkonos.mobile.ui.manage.proxy.ProxyUninstallHandoffReviewTest"
@@ -60,7 +61,7 @@ def android_client(stack, device, port, target, password, kind):
 
     def report_frames(report):
         # A UI failure can include the complete text tree. Emit only source line numbers.
-        frames = re.findall(rb"((?:Backup|Compose|Certificate|ProxyUninstall|TunnelUninstall)HandoffReviewTest|TunnelsViewModel)\.kt:(\d+)", report)
+        frames = re.findall(rb"((?:Backup|Compose|Certificate|Inbound|ProxyUninstall|TunnelUninstall)HandoffReviewTest|TunnelsViewModel)\.kt:(\d+)", report)
         if frames:
             print("FAIL Android test frames", [(name.decode("ascii"), int(line)) for name, line in frames[:6]], flush=True)
 
@@ -94,7 +95,7 @@ def android_client(stack, device, port, target, password, kind):
         raise RuntimeError("Missing private Android test socket")
     stack.callback(sock.close)
     stack.callback(stream.close)
-    sock.settimeout(160 if kind == "certificate" else 90)
+    sock.settimeout(160 if kind in ("certificate", "inbound") else 90)
     sock.sendall(str(port).encode() + b" " + target + b" " + password + b"\n")
 
     def finish():
@@ -113,8 +114,9 @@ def desktop_client(stack, assembly, port, target, password, kind):
             "Missing desktop preview runner")
     scenario = {"backup": "--linux-backup-uninstall-handoff", "bookmark": "--linux-bookmark-uninstall-handoff",
                 "history": "--linux-history-uninstall-handoff", "certificate": "--linux-certificate-uninstall-handoff",
+                "inbound": "--linux-inbound-uninstall-handoff",
                 "proxy": "--linux-proxy-uninstall-handoff", "compose": "--compose-uninstall-handoff"}[kind]
-    scheme = "https" if kind == "certificate" else "http"
+    scheme = "https" if kind in ("certificate", "inbound") else "http"
     process = subprocess.Popen(["dotnet", str(assembly), scenario, scheme + "://127.0.0.1:" + str(port)],
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
     timeout = threading.Timer(160, process.kill)
@@ -138,7 +140,7 @@ def desktop_client(stack, assembly, port, target, password, kind):
     def finish():
         require(process.wait(15) == 0, "Desktop handoff failed")
 
-    if kind == "certificate":
+    if kind in ("certificate", "inbound"):
         send(b"rktest\n" + password + b"\n" + target.replace(b" ", b"\n") + b"\n")
     else:
         send(target + b"\n" + password + b"\n")
@@ -147,7 +149,7 @@ def desktop_client(stack, assembly, port, target, password, kind):
 
 def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
     """boot is the running isolated boot future. The caller owns its private root."""
-    require(kind in ("compose", "backup", "proxy", "certificate") or (kind == "tunnel" and device is not None)
+    require(kind in ("compose", "backup", "proxy", "certificate", "inbound") or (kind == "tunnel" and device is not None)
             or (kind in ("bookmark", "history") and desktop is not None), "Missing handoff type")
     require((device is None) != (desktop is None), "Select a single client")
     stage = "android" if device is not None else "desktop"
@@ -173,11 +175,11 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
             info = wait_for("login", 220)
             require(info.st_uid == directory.st_uid and stat.S_IMODE(info.st_mode) == 0o600, "Unsafe login file")
             with sftp.open(root + "/login", "rb") as login:
-                payload = login.read(146 if kind == "certificate" else 128)
+                payload = login.read(146 if kind in ("certificate", "inbound") else 128)
             sftp.remove(root + "/login")
             identifier = rb"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"
             pattern = identifier + b" " + identifier if kind in ("backup", "tunnel", "proxy") else rb"rkhttp[a-f0-9]{32}"
-            if kind == "certificate":
+            if kind in ("certificate", "inbound"):
                 pattern = rb"[A-F0-9]{64} " + identifier
             elif kind == "bookmark":
                 pattern = rb"browser\.bookmarks"
@@ -194,12 +196,12 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
             for expected in ("LOGIN", "INVENTORY", "REVOKED"):
                 require(stream.readline(100).strip() == expected.encode(), stage + " failed at " + expected)
                 print("PASS", stage, "LinuxSystem", kind, expected, flush=True)
-            pair = stream.readline({"proxy": 487, "tunnel": 242, "bookmark": 178, "history": 211, "certificate": 244}.get(kind, 216)).strip()
-            if kind == "certificate":
+            pair = stream.readline({"proxy": 487, "tunnel": 242, "bookmark": 178, "history": 211, "certificate": 244, "inbound": 244}.get(kind, 216)).strip()
+            if kind in ("certificate", "inbound"):
                 leaf = target.split()[1].replace(b"-", b"")
-                code = b"crt-" + leaf + b"-[a-f0-9]{64}"
+                code = (b"inc-" if kind == "inbound" else b"crt-") + leaf + b"-[a-f0-9]{64}"
                 require(re.fullmatch(b"uplan-[0-9a-f]{32} " + code + b" " + code, pair) and len(set(pair.split())) == 3,
-                        "Invalid certificate grant")
+                        "Invalid single-record grant")
             elif kind == "proxy":
                 profile, orphan = target.split()
                 sub = b"sub-" + orphan.replace(b"-", b"") + b"-[a-f0-9]{64}"

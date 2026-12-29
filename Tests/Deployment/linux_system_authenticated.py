@@ -989,9 +989,12 @@ if sys.argv[3:] in (["--inbound-handoff"], ["--inbound-receipt"], ["--certificat
         approval = api(route + "authorize", dict(review=review, confirmed=True))
         assert approval["credentialId"] == selected and approval["planId"] == review["planId"]
         assert re.fullmatch("inc-" + selected.replace("-", "") + "-[a-f0-9]{64}", approval["authorizationId"])
+        with socket.create_connection(("127.0.0.1", 5000), timeout=6) as channel:
+            with management.wrap_socket(channel, server_hostname="127.0.0.1") as tls:
+                pin = hashlib.sha256(tls.getpeercert(True)).hexdigest().upper()
         with record.open("x") as output:
             os.fchmod(output.fileno(), 0o600)
-            json.dump(dict(plan=review["planId"], removed=selected, retained=other,
+            json.dump(dict(plan=review["planId"], removed=selected, retained=other, pin=pin,
                            grant=approval["authorizationId"], revoked=revoked), output)
         print("PASS LinuxSystem enabled target, altered or unconfirmed review and revoked replay refused", flush=True)
         raise SystemExit(0)

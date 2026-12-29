@@ -484,12 +484,25 @@ if certificate_removal:
         control = Path('/opt/inbound-control')
         approved = json.loads(control.read_bytes())
         option = '--inbound-authorization'
+        client = Path('/opt/test-inbound-client')
+        if client.exists():
+            kind = client.read_text()
+            plan, revoked, grant = receive_approval(kind, f"{password} {approved['pin']} {approved['removed']}", 242, count=3)
+            assert re.fullmatch('uplan-[a-f0-9]{32}', plan) and plan != approved['plan']
+            prefix = 'inc-' + approved['removed'].replace('-', '') + '-'
+            assert all(re.fullmatch(prefix + '[a-f0-9]{64}', code) for code in (revoked, grant))
+            remove(option, approved['grant'], expect=66)
+            approved.update(plan=plan, revoked=revoked, grant=grant)
+            control.write_text(json.dumps(approved))
+            print('PASS LinuxSystem inbound', kind, 'handoff and previous grant refusal')
         remove(option, approved['revoked'], expect=66)
         remove(option, approved['grant'], '--remove-data', expect=64)
         assert original == [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
         print('PASS LinuxSystem inbound revocation and purge blocked before stop')
         remove(option, approved['grant'])
         assert data.exists() and not program.exists()
+        if client.exists():
+            confirm_client_closed()
         first_identity = identity
         identity = install(tls=True)
         assert identity == first_identity
