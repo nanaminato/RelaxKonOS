@@ -1,0 +1,20 @@
+PASS android LinuxSystem certificate LOGIN
+PASS android LinuxSystem certificate INVENTORY
+PASS android LinuxSystem certificate REVOKED
+PASS android held second grant through stage 6 and reported uncertain revoke after shutdown
+PASS temporary client transport and SSH loopback relay closed
+PASS LinuxSystem authenticated self-signed issuance under bootstrap HTTPS
+PASS LinuxSystem certificate metadata and material blocked purge before stop
+PASS LinuxSystem missing grant, missing revision and stale pre-deployment review denied, served TLS leaf unchanged
+PASS LinuxSystem certificate purpose, plan, review tamper, cancellation, repeat and premature receipt checks
+PASS LinuxSystem certificate android handoff and prior session approval refused
+PASS LinuxSystem revoked certificate approval and purge refused before stop
+PASS system uninstall uplan-d323d407714f41788586df18610caade steps 6 keep False purge False
+PASS LinuxSystem certificate stage six removed only the authorized material and retained platform data
+PASS LinuxSystem certificate approval replay refused under original installation identity
+PASS LinuxSystem certificate scoped receipt, retained sibling ID and fingerprint after reinstall uplan-2506c65c30fd4701ac4893fdf49d0ff8
+PASS system uninstall uplan-ce90ecf3197442bfbcbe60676e18068d steps 6 keep False purge True
+PASS LinuxSystem certificate handoff and cleanup
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+PASS verified upload files and temporary directories removed
+PASS private handoff directory removed

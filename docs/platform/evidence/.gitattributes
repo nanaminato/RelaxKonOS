@@ -492,3 +492,5 @@ p5-521-shell.txt -text whitespace=cr-at-eol
 p5-522-live-pass.txt -text whitespace=cr-at-eol
 p5-525-live-pass.txt -text whitespace=cr-at-eol
 p5-526-android-trustlive-pass.txt -text whitespace=cr-at-eol
+p5-527-desktop1-pass.txt -text whitespace=cr-at-eol
+p5-527-android1-pass.txt -text whitespace=cr-at-eol
