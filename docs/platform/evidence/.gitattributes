@@ -689,3 +689,6 @@ p5-665-batch-pass.txt -text whitespace=cr-at-eol
 p5-665-validation-pass.txt -text whitespace=cr-at-eol
 p5-666-batch-pass.txt -text whitespace=cr-at-eol
 p5-666-clean.txt -text whitespace=cr-at-eol
+p5-668-client-pass.txt -text whitespace=cr-at-eol
+p5-670-client-pass.txt -text whitespace=cr-at-eol
+p5-669-validation-pass.txt -text whitespace=cr-at-eol

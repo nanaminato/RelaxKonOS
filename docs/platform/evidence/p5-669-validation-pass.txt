@@ -1,0 +1,15 @@
+PASS Desktop Compose batch dialog reveals codes in order and clears both on hide.
+PASS Desktop Compose grant dialog lists Linux and Windows options with the code hidden.
+PASS Docker Compose receipt lookup, invalid IDs, unresolved operation and late reply.
+PASS Docker Compose draft edits, selected input order, stale evidence, missing inputs and project isolation.
+PASS Desktop Compose uninstall SDK permissions, protected POST bodies and no-store checks.
+PASS Desktop Compose source discard, edited target invalidation and independent confirmation.
+PASS Desktop Compose small clock offset, local five-minute display cap and excessive lifetime refusal.
+PASS Desktop Compose uninstall target edits, project binding, expiry, close and ambiguous issue/revoke.
+PASS Desktop Compose ordered batch, cancel before issue, lost second grant and independent revocations.
+INSTRUMENTATION_STATUS: test=uninstallBatchConfirmsInOrderAndRevokesBothOnPause
+INSTRUMENTATION_STATUS: test=uninstallBatchConfirmsInOrderAndRevokesBothOnPause
+INSTRUMENTATION_STATUS: test=uninstallConfirmsTypedSourceHidesCodeAndRevokesOnPause
+INSTRUMENTATION_STATUS: test=uninstallConfirmsTypedSourceHidesCodeAndRevokesOnPause
+OK (2 tests)
+INSTRUMENTATION_CODE: -1
