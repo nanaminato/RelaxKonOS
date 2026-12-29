@@ -252,7 +252,7 @@ PY
             local result=0
             "$engine" install --bundle "$bundle" --port "$port" --guardian-enabled false > refused 2>&1 || result=$?
             [[ $result == 64 && ! -e $data/server && ! -e $data/bin ]]
-            grep -Fq 'missing or changed retained installation identity' refused
+            grep -Fq "${1:-missing or changed retained installation identity}" refused
             [[ $(sha256sum "$state/install-state.json" "$state/install-manifest.json") == "$record_hash" ]]
         }
         for field in jwt.secret observability.instance-id observability-audit-hmac.key; do
@@ -265,6 +265,24 @@ PY
         done
         [[ $(identity_digest) == "$keys" && $(sha256sum "$db") == "$db_hash" ]]
         echo "PASS LinuxUser missing and substituted JWT, instance and audit files refused, both records and database unchanged"
+        mismatch='database files changed after interrupted purge'
+        mv "$db" "$db.original"
+        verify_refusal "$mismatch"
+        [[ ! -e $db ]]
+        head -c 4096 "$db.original" > "$db"
+        verify_refusal "$mismatch"
+        [[ $(stat -c %s "$db") == 4096 ]]
+        mv -f "$db.original" "$db"
+        for suffix in -wal -journal; do
+            if [[ -e $db$suffix ]]; then mv "$db$suffix" "$db$suffix.original"; fi
+            printf unexpected > "$db$suffix"
+            verify_refusal "$mismatch"
+            [[ $(cat "$db$suffix") == unexpected ]]
+            rm -- "$db$suffix"
+            if [[ -e $db$suffix.original ]]; then mv "$db$suffix.original" "$db$suffix"; fi
+        done
+        [[ $(sha256sum "$db") == "$db_hash" ]]
+        echo "PASS LinuxUser missing or truncated database and changed WAL or rollback journal refused before reinstall"
     else
         echo "PASS LinuxUser real cache unlink denied after data approval, program gone, recovery unconfirmed, database hash, identity and keys intact $plan"
     fi

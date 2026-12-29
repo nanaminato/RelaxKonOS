@@ -1,6 +1,7 @@
 """Run the shipped user engine as an ordinary Linux account in temporary XDG roots."""
 import json
 import os
+import sqlite3
 from pathlib import Path
 import subprocess
 import sys
@@ -204,6 +205,59 @@ echo purge-check-ok
         (self.home / "other-step").touch()
         self.purge(66)
         self.assertTrue((self.home / "refused").exists())
+
+    def test_interrupted_purge_needs_the_original_nonempty_wal(self):
+        folder = self.home / "state/server"
+        folder.mkdir(mode=0o700)
+        main = folder / "relaxkonos.db"
+        wal = folder / "relaxkonos.db-wal"
+        source = self.home / "source"
+        db = sqlite3.connect(source)
+        try:
+            self.assertEqual(db.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
+            db.execute("CREATE TABLE probe(value)")
+            db.execute("INSERT INTO probe VALUES (42)")
+            db.commit()
+            main.write_bytes(source.read_bytes())
+            original = (self.home / "source-wal").read_bytes()
+            self.assertGreater(len(original), 32)
+            wal.write_bytes(original)
+        finally:
+            db.close()
+        locked = self.home / "cache/locked"
+        locked.mkdir()
+        (locked / "item").touch()
+        locked.chmod(0o500)
+        try:
+            failed = subprocess.run(["bash", ENGINE, "uninstall", "--delete-data", "--confirm-delete-data"],
+                                    capture_output=True, env=self.env, timeout=10)
+        finally:
+            locked.chmod(0o700)
+        self.assertEqual(failed.returncode, 66, failed.stderr)
+        self.assertFalse(self.server.exists())
+        saved = self.record.read_bytes()
+        self.assertFalse(json.loads(saved)["installed"])
+        self.assertEqual(wal.read_bytes(), original)
+
+        def try_install(message):
+            result = subprocess.run(["bash", ENGINE, "install", "--bundle", self.home / "missing"],
+                                    capture_output=True, env=self.env, timeout=10)
+            self.assertEqual(result.returncode, 64, result.stderr)
+            self.assertIn(message, result.stderr)
+            self.assertEqual(self.record.read_bytes(), saved)
+            self.assertFalse(self.server.exists())
+
+        wal.unlink()
+        try_install(b"database files changed after interrupted purge")
+        wal.write_bytes(original[:-1])
+        try_install(b"database files changed after interrupted purge")
+        wal.write_bytes(original)
+        try_install(b"complete server bundle")
+        db = sqlite3.connect(main)
+        try:
+            self.assertEqual(db.execute("SELECT value FROM probe").fetchall(), [(42,)])
+        finally:
+            db.close()
 
     def test_clean_private_installation(self):
         self.purge(0)

@@ -207,6 +207,41 @@ def read(path):
             raise ValueError()
         return stream.read()
 
+# Only a confirmed purge can remove part of a stopped SQLite file set.
+# The WAL index is rebuilt by SQLite. Empty sidecars have no recovery data.
+def database_digest():
+    digest = hashlib.sha256()
+    try:
+        root = os.open(state + "/server", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return digest.hexdigest()
+    try:
+        if os.fstat(root).st_uid != os.getuid():
+            raise ValueError()
+        for name in ("relaxkonos.db", "relaxkonos.db-wal", "relaxkonos.db-journal"):
+            try:
+                fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=root)
+            except FileNotFoundError:
+                continue
+            with os.fdopen(fd, "rb") as stream:
+                info = os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+                    raise ValueError()
+                part = hashlib.sha256()
+                for block in iter(lambda: stream.read(1024 * 1024), b""):
+                    part.update(block)
+                after = os.stat(name, dir_fd=root, follow_symlinks=False)
+                if (not os.path.samestat(info, after) or info.st_ctime_ns != after.st_ctime_ns or
+                        stream.tell() != info.st_size or after.st_size != info.st_size):
+                    raise ValueError()
+                if name == "relaxkonos.db" or info.st_size:
+                    digest.update(name.encode("ascii") + b"\0" + part.digest())
+        if not os.path.samestat(os.fstat(root), os.lstat(state + "/server")):
+            raise ValueError()
+    finally:
+        os.close(root)
+    return digest.hexdigest()
+
 try:
     if action == "reinstall" and not os.path.lexists(record):
         if os.path.lexists(manifest) or any(os.path.lexists(directory + "/" + name) for name in names):
@@ -221,7 +256,9 @@ try:
         if not value:
             raise ValueError()
         result.update(hashlib.sha256(value).digest())
-    if action == "capture":
+    if action == "purge":
+        print(result.hexdigest() + ":" + database_digest())
+    elif action == "capture":
         print(result.hexdigest())
     else:
         saved = json.loads(read(record))
@@ -232,6 +269,9 @@ try:
                 type(saved["installed"]) is not bool or
                 (not saved["installed"] and saved["retainedIdentitySha256"] != result.hexdigest())):
             raise ValueError()
+        if not saved["installed"] and saved["purgeDatabaseSha256"] is not None:
+            if saved["purgeDatabaseSha256"] != database_digest():
+                sys.exit(67)
 except (OSError, ValueError, TypeError, KeyError, RecursionError):
     sys.exit(65)
 PY
@@ -243,7 +283,7 @@ write_install_state() {
   local version=$1 previous_version=$2 installed=$3 id temporary binding= digest
   if [[ $installed == false ]]; then
     digest=$(user_identity capture) || return 1
-    printf -v binding ',"retainedIdentitySha256":"%s"' "$digest"
+    printf -v binding ',"retainedIdentitySha256":"%s","purgeDatabaseSha256":null' "$digest"
   fi
   id=$(installation_id)
   ensure_private_dir "$state_root"
@@ -673,7 +713,10 @@ install_or_upgrade() {
   [[ ! -e $state_root/guardian && ! -L $state_root/guardian ]] || fail "hand off dependent Guardian state before installation"
   if [[ $mode == install ]]; then
     [[ $already_installed == false ]] || fail "use upgrade for an installed Server"
-    user_identity reinstall || fail "missing or changed retained installation identity"
+    user_identity reinstall || {
+      [[ $? != 67 ]] || fail "database files changed after interrupted purge; restore the stopped database file set"
+      fail "missing or changed retained installation identity"
+    }
     if guardian_pid_if_live >/dev/null; then
       load_guardian_choice
       [[ $guardian_enabled == true ]] || fail "a retained Guardian is still active"
@@ -894,7 +937,7 @@ PY
 # of the platform stores, including a cache that may be out of space.
 remove_user_data() {
   local digest
-  digest=$(user_identity capture) || return 1
+  digest=$(user_identity purge) || return 1
   python3 -I - "$state_root" "$config_root" "$cache_root" "$data_root" "$choice" "$digest" <<'PY'
 import json, os, shutil, stat, sys, tempfile
 state, config, cache, data, guardian, digest = sys.argv[1:]
@@ -928,7 +971,9 @@ try:
     record = state + "/install-state.json"
     with open(record, encoding="utf-8") as f:
         manifest = json.load(f)
-    manifest.update(installed=False, previousVersion=None, retainedIdentitySha256=digest)
+    identity_hash, database_hash = digest.split(":")
+    manifest.update(installed=False, previousVersion=None, retainedIdentitySha256=identity_hash,
+                    purgeDatabaseSha256=database_hash)
     with tempfile.NamedTemporaryFile(mode="w", dir=state, delete=False) as f:
         json.dump(manifest, f, separators=(",", ":"))
         f.flush()
