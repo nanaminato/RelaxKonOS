@@ -419,6 +419,14 @@ exit 0
             assert db.execute(f'DELETE FROM {table}').rowcount == 1
             db.commit()
             verify(True, 0)
+        db.execute("INSERT INTO history_entries VALUES('private-history')")
+        db.commit()
+        verify(True, 66, 'retained=browser.history')
+        verify(False, 0)
+        assert db.execute("DELETE FROM history_entries WHERE value='private-history'").rowcount == 1
+        db.commit()
+        verify(True, 0)
+        print('PASS retained history blocked Windows data purge and allowed program removal with retention')
         db.execute("INSERT INTO bookmarks VALUES('private-bookmark')")
         db.commit()
         verify(True, 66, 'retained=browser.bookmarks')

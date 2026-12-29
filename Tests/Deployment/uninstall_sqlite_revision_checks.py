@@ -38,6 +38,7 @@ def seed_ledger(db):
         CREATE TABLE smb_windows_ownership_ledger(pending_operation,reconciliation_required);
         CREATE TABLE smb_windows_server_security_ledger(reconciliation_required);
         CREATE TABLE bookmarks(value);
+        CREATE TABLE history_entries(value);
         CREATE TABLE proxy_profiles(value);
         CREATE TABLE proxy_profile_publication(value);
         CREATE TABLE tunnel_server_profiles(value);

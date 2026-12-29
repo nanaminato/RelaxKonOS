@@ -294,7 +294,7 @@ internal static class PurgeSafety
             Migrations, Firewall, "firewall_rule_responsibilities", "application_deployment_roots", "certificate_material_roots", "docker_compose_roots",
             "tunnel_server_profiles", "tunnel_definitions", "tunnel_secrets",
             "smb_share_operations", "smb_windows_ownership_ledger", "smb_windows_server_security_ledger",
-            "bookmarks", "proxy_subscriptions", "proxy_profiles", "proxy_profile_publication", "certificate_operations", "webserver_operations",
+            "bookmarks", "history_entries", "proxy_subscriptions", "proxy_profiles", "proxy_profile_publication", "certificate_operations", "webserver_operations",
             "certificate_records", "certificate_deployment_records", "acme_account_records"
         ];
         if (required.Any(name => tables.GetValueOrDefault(name) != name) ||
@@ -322,7 +322,7 @@ internal static class PurgeSafety
     }
 
     internal static (bool Settled, bool CertificateState, bool Bookmarks, bool Subscriptions, bool ProxyProfiles, bool Tunnels,
-        bool FirewallResponsibilities, string? DeploymentRoots,
+        bool FirewallResponsibilities, bool History, string? DeploymentRoots,
         string? CertificateRoots, string? ComposeRoots) InspectDatabase(string directory)
     {
         try
@@ -368,11 +368,12 @@ internal static class PurgeSafety
                     EXISTS(SELECT 1 FROM tunnel_server_profiles)
                         OR EXISTS(SELECT 1 FROM tunnel_definitions)
                         OR EXISTS(SELECT 1 FROM tunnel_secrets),
-                    EXISTS(SELECT 1 FROM firewall_rule_responsibilities NOT INDEXED)
+                    EXISTS(SELECT 1 FROM firewall_rule_responsibilities NOT INDEXED),
+                    EXISTS(SELECT 1 FROM history_entries NOT INDEXED)
                 """;
             using var retained = check.ExecuteReader();
             return retained.Read() ? (settled, retained.GetBoolean(0), retained.GetBoolean(1), retained.GetBoolean(2),
-                retained.GetBoolean(3), bound || retained.GetBoolean(4), retained.GetBoolean(5), deployments, materials, compose) : default;
+                retained.GetBoolean(3), bound || retained.GetBoolean(4), retained.GetBoolean(5), retained.GetBoolean(6), deployments, materials, compose) : default;
         }
         catch (Exception e) when (e is SqliteException or IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
         {

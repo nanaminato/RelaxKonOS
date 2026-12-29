@@ -192,6 +192,7 @@ public sealed class UninstallPlanCoordinator
             // ownership, external reuse or drift. An operation receipt does
             // not authorize erasing it or changing the native rule.
             if (database.FirewallResponsibilities) Retain("firewall.responsibilities", db, "relaxkonos.firewall");
+            if (database.History) Retain("browser.history", db, "relaxkonos.browser");
             if (database.Bookmarks) Retain("browser.bookmarks", db, "relaxkonos.browser");
 
             inspecting = "tasks.runs";

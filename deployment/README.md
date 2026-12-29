@@ -119,7 +119,7 @@ Linux Mihomo 保留 systemd 策略和 `/etc/relaxkonos/proxy/`，重装不擅自
 | Linux 系统版 `uninstall-relaxkonos.sh`、个人版 `relaxkon uninstall` | `--bookmark-authorization "$approval"` |
 | Windows 系统版、个人版 `Uninstall-RelaxKonOS.ps1` | `-BookmarkAuthorization $approval` |
 
-保留平台数据时，这项操作也会删除获批书签。未提供参数时不会删除书签。清空平台数据还须通过其他业务数据及所有台账的检查。卸载第 6 阶段提交后，即使后续移除程序失败，书签也已删除。核对 `ProcessExplicitBusinessData` 的 `browser.bookmarks` 行。保留平台数据时还可在重装后查询该账号的书签回执。授权不可用于 `--resume-plan` 或 `-ResumePlan`。桌面浏览器 1.0.8 可从书签侧栏的列表菜单获取授权码。图形卸载入口尚未提供传入此码的选项。
+保留平台数据时，这项操作也会删除获批书签。未提供参数时不会删除书签。清空平台数据还须通过其他业务数据及所有台账的检查。卸载第 6 阶段提交后，即使后续移除程序失败，书签也已删除。核对 `ProcessExplicitBusinessData` 的 `browser.bookmarks` 行。保留平台数据时还可在重装后查询该账号的书签回执。授权不可用于 `--resume-plan` 或 `-ResumePlan`。桌面浏览器 1.0.9 可从书签侧栏的列表菜单获取授权码。图形卸载入口尚未提供传入此码的选项。
 
 Windows 个人版带此授权时，从原账号和桌面会话执行。引擎核对进程路径、PID 和创建时间后请求正常停服，等待最多 30 秒。等待超时或停止信号不可用时终止计划，不会强制结束进程来完成授权。系统版由服务管理器请求停服。Core 在请求处理结束后、报告已停止前封存授权，停服取消时不交接。
 
@@ -162,6 +162,7 @@ Linux 系统版和 Windows 两种模式在停服前确认组件选择。私有�
 | `unresolved=platform.modules` | 检查 Core 启动故障、模块或包操作回执。若启动因账号归属检查失败，先用 `auth preflight` 核对身份。恢复正常启动后再检查，保留原始启动标记。 |
 | `unresolved=platform.database` | 检查库和台账完整性及各应用的未决操作，按对应领域的恢复流程结案。 |
 | `retained=firewall.responsibilities` | 请保留数据卸载。防火墙规则归属或引用记录仍在，已完成的操作回执不能授权销毁这些记录。不要手工删表或据此删除系统规则。参见[防火墙归属说明](../docs/applications/RelaxKonOS.Firewall.md#自动规则归属与引用)。 |
+| `retained=browser.history` | 可保留数据卸载。清空平台前，各账号需在浏览器的历史菜单中分别评审并确认清空。关闭历史记录可防止再次写入。书签备份不包含历史。 |
 | `retained=browser.bookmarks` | 可保留数据卸载。确需清空时，各账号先导出需保留的书签，再由该账号的当前控制端评审并确认清空。 |
 | `retained=proxy.subscriptions`、`retained=application-deployments.state` | 先在对应应用核对订阅、部署及其备份。保留这些资源时选择保留平台数据。 |
 

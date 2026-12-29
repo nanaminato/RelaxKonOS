@@ -95,7 +95,25 @@ private static void CheckIncompleteLedgerEvidence(Microsoft.Data.Sqlite.SqliteCo
         TestAssert.Assert(sql.ExecuteNonQuery() == 1, "Review changed a retained bookmark.");
     }
     checkCli?.Invoke(true);
-    foreach (var name in new[] { "bookmarks", "tunnel_server_profiles", "tunnel_definitions", "tunnel_secrets", "docker_volume_operations", "smb_share_operations", "proxy_subscriptions",
+    Run("ALTER TABLE history_entries RENAME TO undisclosed");
+    Deny("missing history");
+    Run("ALTER TABLE undisclosed RENAME TO history_entries");
+    Run("""
+        INSERT INTO history_entries(Id,UserId,Title,Url,VisitCount,FirstVisitedAt,LastVisitedAt)
+        VALUES('visit1','user1','private-title','https://private-url.test/',1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),
+              ('visit2','user2','private-title','https://private-url.test/',1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP);
+        """);
+    foreach (var visit in new[] { "visit1", "visit2" })
+    {
+        var review = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+        TestAssert.Assert(!review.CanExecute && review.Blockers is [{ ResourceId: "browser.history" }] &&
+            !JsonSerializer.Serialize(review).Contains("private-"), "Purge exposed or ignored retained history.");
+        if (checkCli != null) CheckPurgeCli(root, false, "retained=browser.history");
+        sql.CommandText = $"DELETE FROM history_entries WHERE Id='{visit}'";
+        TestAssert.Assert(sql.ExecuteNonQuery() == 1, "Review changed history.");
+    }
+    checkCli?.Invoke(true);
+    foreach (var name in new[] { "bookmarks", "history_entries", "tunnel_server_profiles", "tunnel_definitions", "tunnel_secrets", "docker_volume_operations", "smb_share_operations", "proxy_subscriptions",
         "proxy_profiles", "proxy_profile_publication", "webserver_operations", "certificate_operations", "application_deployment_roots", "certificate_material_roots", "docker_compose_roots", "relaxkonos_host_schema_migrations" })
     {
         Run($"ALTER TABLE {name} RENAME TO original; CREATE VIEW {name} AS SELECT * FROM original;");
