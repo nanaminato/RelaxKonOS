@@ -182,8 +182,8 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
             OnPropertyChanged(nameof(CanHandOffDraft));
         }
         if (e.PropertyName is nameof(HasEditorChanges) or nameof(SelectedInbound)) OnPropertyChanged(nameof(CanHandOffDraft));
-        if (e.PropertyName is nameof(HasEditorChanges) or nameof(CanManage)) OnPropertyChanged(nameof(ShowRetirement));
-        if (e.PropertyName == nameof(ProtocolIndex))
+        if (e.PropertyName == nameof(HasEditorChanges)) OnPropertyChanged(nameof(ShowRetirement));
+        if (e.PropertyName is nameof(ProtocolIndex) or nameof(CanManage))
         {
             NotifyDerived();
         }

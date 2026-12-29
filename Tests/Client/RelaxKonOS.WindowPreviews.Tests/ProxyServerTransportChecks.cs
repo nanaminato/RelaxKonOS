@@ -335,9 +335,19 @@ internal static class ProxyServerTransportChecks
             using var http = new HttpClient(handler);
             var client = new RemoteProxyServerClient(http, session);
             await RejectAsync<ArgumentException>(() => client.ReadRetirementReceiptAsync("../invalid", default));
-            using var model = new ProxyServerViewModel(client, (key, _) => key) { CanManage = true };
+            using var model = new ProxyServerViewModel(client, (key, _) => key);
+            // Package activation fetches the snapshot before it requests management access.
             await model.RefreshCommand.ExecuteAsync(null);
-            if (!model.ShowRetirement) throw new InvalidOperationException("Empty ledger hidden.");
+            if (model.CanEdit || model.ShowRetirement) throw new InvalidOperationException("Read-only ledger action.");
+            var enabled = false;
+            var visible = false;
+            model.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(model.CanEdit)) enabled = model.CanEdit;
+                if (e.PropertyName == nameof(model.ShowRetirement)) visible = model.ShowRetirement;
+            };
+            model.CanManage = true;
+            if (!enabled || !visible) throw new InvalidOperationException("Empty ledger action unavailable after permission grant.");
             model.ConfirmAsync = (_, _) => Task.FromResult(false);
             await model.RetireLedgerCommand.ExecuteAsync(null);
             model.ConfirmAsync = (_, _) => Task.FromResult(true);
@@ -347,7 +357,7 @@ internal static class ProxyServerTransportChecks
             handler.Stale = false;
             model.ConfirmAsync = (_, _) => { model.CanManage = false; return Task.FromResult(true); };
             await model.RetireLedgerCommand.ExecuteAsync(null);
-            if (handler.Submissions != 0) throw new InvalidOperationException("Lost controller retired a ledger.");
+            if (enabled || visible || handler.Submissions != 0) throw new InvalidOperationException("Lost controller retained ledger access.");
             model.CanManage = true;
             model.ConfirmAsync = (_, _) => Task.FromResult(true);
             await model.RetireLedgerCommand.ExecuteAsync(null);
