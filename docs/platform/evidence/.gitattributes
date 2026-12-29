@@ -553,3 +553,6 @@ p5-586-server-pass.txt -text whitespace=cr-at-eol
 p5-587-linux-pass.txt -text whitespace=cr-at-eol
 p5-589-win-pass.txt -text whitespace=cr-at-eol
 p5-590-desktop-pass.txt -text whitespace=cr-at-eol
+p5-591-android-pass.txt -text whitespace=cr-at-eol
+p5-592-center-pass.txt -text whitespace=cr-at-eol
+p5-592-ubuntu-pass.txt -text whitespace=cr-at-eol

@@ -1,0 +1,4 @@
+PASS Ubuntu ordinary account ran all 34 Linux uninstall preview tests without skips
+PASS LinuxUser private directories reported unreadable proxy state as unknown and pending artifacts as blockers
+PASS Linux inbound heads and proxy artifacts detected by name even for dangling links
+PASS Ubuntu temporary preview fixture directory removed

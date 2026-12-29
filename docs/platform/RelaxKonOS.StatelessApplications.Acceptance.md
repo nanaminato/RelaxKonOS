@@ -2,7 +2,7 @@
 
 本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
 
-## 第 308 至 508 轮按安装模式复核
+## 第 308 至 509 轮按安装模式复核
 
 | 模式 | 应用和已验证行为 | 本轮未覆盖 |
 | --- | --- | --- |
@@ -10067,3 +10067,23 @@ Linux 和 Windows Server ZIP 的 SHA-256 分别为 `9e972fd0cae0dcd0be9dce82839e
 | p5-589-win1.log | `8e9f8176bfc50dfab8dc9af36f54755e981698e639e700ccd1e66ef2ebcdeca2` |
 | p5-589-clean.log | `f0d4117b55057f026f3fff100ebb7d7229169b95d3d15f5d48a41ab048c47e7c` |
 | p5-590-desktop1.log | `1e86dbae8bdb3f83d91ade87a8c6b157220c3b71e2818aeaa531d23d2ddfadd7` |
+
+<a id="retirement-preview-509"></a>
+
+### 第 509 轮 空账本客户端确认与预览
+
+[Android 处置流程](../../Client/RelaxKonOS.Client.Android/docs/features/ProxyServer.md)见 `fb346febc`。首次单元测试编译缺少 JSON 测试导入，补齐后 Gradle 离线执行两个专项类共 31 项，零失败、零跳过，并编译设备测试。下表 Android 副本为核对 JUnit XML 的用例名、总数、失败数和 Gradle 构建结果后生成的摘要。未运行设备界面。
+
+桌面卸载预览见 `b3e10e0b1`。在本机 Windows 分别用本地读取器和 SSH 通道使用的 PowerShell 脚本操作临时夹具。单独的回执或校验文件、待写入文件会阻止清空，成对文件即使被独占打开也能按目录项识别。Ubuntu 普通账号执行 34 项检查，无跳过。LinuxUser 夹具使用不可读文件和悬空链接，LinuxSystem 使用模拟目录。两端副本只保留通过行。预览不会验证文件内容或替代[离线清空的配对与摘要检查](#retirement-508)。
+
+| 本地记录 | SHA-256 | 仓库副本 |
+| --- | --- | --- |
+| p5-591-android-pass.log | `922712cec5bd3aba8a6096f1defd0bbc13df165f903416025525ed41d55ac290` | [原始输出](evidence/p5-591-android-pass.txt) |
+| p5-592-center-pass.log | `c168e0f6fe491891ae716fbbd3b1f16079fe9d5602a32b79ce0f337c7d690cd0` | [原始输出](evidence/p5-592-center-pass.txt) |
+| p5-592-ubuntu-pass.log | `264124f449efc3ef67b43717a5a0970af34a28d476ca405404a5e6af6dd6f81a` | [原始输出](evidence/p5-592-ubuntu-pass.txt) |
+
+| 其他本地记录 | SHA-256 |
+| --- | --- |
+| p5-591-android2.log | `8fc24b33886251b49639d1d8542ef04c517fc6d80217d53ea3e271cfdc1cc1fb` |
+| p5-592-center1.log | `273a1cc9b25e6fad2da62bb667cd990f9d94f03b33d8e731efbfce750f064261` |
+| p5-592-ubuntu1.log | `aab1a60a2497f959f653c12e3aca365307317b946d866a9d904207e00f76d67d` |

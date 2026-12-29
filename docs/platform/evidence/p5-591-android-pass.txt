@@ -1,0 +1,3 @@
+PASS Android data.ProxyServerRepositoryTest 14 tests, zero errors, failures or skips, including retirementChecksExactRevisionExpiryCountAndReceipt
+PASS Android ui.manage.proxyserver.ProxyServerViewModelTest 17 tests, zero errors, failures or skips, including emptyRetirementDismissalAndLostResponseNeverResubmit
+PASS Android compileDebugAndroidTestKotlin and build successful
