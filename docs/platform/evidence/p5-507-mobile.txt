@@ -10,5 +10,3 @@ app.relaxkonos.mobile.ui.manage.docker.DockerRefreshFlowTest:.
 Time: 5.52
 
 OK (1 test)
-
-

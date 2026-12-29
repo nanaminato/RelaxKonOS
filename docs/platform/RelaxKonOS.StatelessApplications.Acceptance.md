@@ -9170,7 +9170,7 @@ Windows 11 Home 隔离虚拟机，PowerShell 7，WindowsSystem。改动涉及 Co
 | p5-507-parser.log | `e9a523e68caa84d9d07a788e9309d607fb1c74fd8daf23249d58ac61ddcf08d0` | [原始输出](evidence/p5-507-parser.txt) |
 | p5-507-guard.log | `c0ad6fe66834757c508d90808933e634c23ab499c602017b7e6422b0b74af623` | [原始输出](evidence/p5-507-guard.txt) |
 | p5-507-desktop-pass.log | `5c7b5c3606b7f2c05b6585a1c8edce1c2a01136b73633bea47c0e8e13a9dd2ad` | [原始输出](evidence/p5-507-desktop-pass.txt) |
-| p5-507-mobile.log | `a897729efac3d2038e66b154e15c574934cb8313d6d60046c903bf7b5317f860` | [原始输出](evidence/p5-507-mobile.txt) |
+| p5-507-mobile.log | `1101e8fa9c3f3432785cbe7d64608b873e4a38b78a3348be2ba103d384492846` | [原始输出](evidence/p5-507-mobile.txt) |
 | p5-507-preview-pass.log | `4938e915d9515a9d428b79e3cb55f1c3f0627f99226c0185d3e7c827ac57c808` | [原始输出](evidence/p5-507-preview-pass.txt) |
 
 | 其他本地记录 | SHA-256 |
