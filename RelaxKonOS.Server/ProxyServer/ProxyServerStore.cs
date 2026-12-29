@@ -120,7 +120,11 @@ public sealed partial class ProxyServerStore(IProxyPlatformPaths paths, IDataPro
         try
         {
             if (await ReadArchiveAsync(ct) is { } archive)
-                return ProxyServerState.Empty with { Configuration = new(archive.Revision, []), Receipts = archive.Receipts };
+                return ProxyServerState.Empty with
+                {
+                    Configuration = new(archive.Revision, []), Receipts = archive.Receipts,
+                    QueuedPublicationCompletions = archive.Completions
+                };
             var current = await OpenCurrentAsync(ct);
             if (current is null) return ProxyServerState.Empty;
             await using var stream = current.Value.Stream;

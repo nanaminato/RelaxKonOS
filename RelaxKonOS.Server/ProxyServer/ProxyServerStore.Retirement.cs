@@ -27,7 +27,10 @@ public sealed partial class ProxyServerStore
     internal sealed record EmptyLedger(long Revision, int Count, string Generation);
     private sealed record Files(string? Ledger, string? Head, string? Expiry);
     internal sealed record RetirementOwner(string PlanId, Guid UserId, Guid WorkspaceId);
-    private sealed record ArchiveRecord(RetirementOwner Owner, long Revision, Dictionary<string, ProxyServerReceipt> Receipts, Files Source);
+    private sealed record ArchiveRecord(RetirementOwner Owner, long Revision, Dictionary<string, ProxyServerReceipt> Receipts, Files Source)
+    {
+        public Dictionary<Guid, ProxyServerPublicationOutcome> Completions { get; init; } = [];
+    }
     private readonly IDataProtector? _archiveProtector = instanceId == Guid.Empty ? null :
         protection.CreateProtector("RelaxKonOS.ProxyServer.RetiredReceipts.v1", instanceId.ToString("N"));
 
@@ -79,13 +82,27 @@ public sealed partial class ProxyServerStore
             Exists(StagedPath + ".new") || Exists(HeadPath + ".new")) throw InvalidArchive();
     }
 
+    // Completion rows are outcomes of accepted requests, not pending publications.
+    // Keep them with their original operation IDs for queue recovery after reactivation.
+    private static bool SettledCompletions(Dictionary<string, ProxyServerReceipt> receipts,
+        Dictionary<Guid, ProxyServerPublicationOutcome> completions)
+    {
+        if (completions is null || completions.Count > receipts.Count) return false;
+        if (completions.Count == 0) return true;
+        var accepted = receipts.Values.Select(receipt => receipt.OperationId).ToHashSet();
+        return completions.All(pair => pair.Key != Guid.Empty && accepted.Contains(pair.Key) &&
+            pair.Value is ProxyServerPublicationOutcome.Committed or ProxyServerPublicationOutcome.Compensated
+                or ProxyServerPublicationOutcome.Rejected);
+    }
+
     private static bool Empty(ProxyServerState state) =>
         state.Configuration is { Inbounds.Count: 0, SubscriptionBaseUrl: null, Revision: >= 0 and < long.MaxValue }
         && state.Credentials is [] && state.Keys is [] && state.Principals is [] && state.Subscriptions is []
         && state.Published == null && state.PreviousPublished == null && InboundRecordTransition.Settled(state)
-        && state.LastExpiryClaim == null && state.QueuedPublicationCompletions is { Count: 0 }
+        && state.LastExpiryClaim == null
         && state.Receipts is { Count: <= 10000 } && state.Receipts.All(pair => pair.Value != null &&
-            (pair.Value.OperationId != Guid.Empty || pair.Value.ResourceId is Guid id && id != Guid.Empty));
+            (pair.Value.OperationId != Guid.Empty || pair.Value.ResourceId is Guid id && id != Guid.Empty)) &&
+        SettledCompletions(state.Receipts, state.QueuedPublicationCompletions);
 
     // Callers hold the cross-process publication gate for review, confirmation and recovery.
     private async Task<(EmptyLedger Review, ArchiveRecord Record)?> InspectEmptyAsync(CancellationToken ct)
@@ -107,7 +124,10 @@ public sealed partial class ProxyServerStore
         RequireNoCandidates();
         var review = new EmptyLedger(state.Configuration.Revision, state.Receipts.Count,
             Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(source))));
-        return (review, new(new("", Guid.Empty, Guid.Empty), checked(review.Revision + 1), state.Receipts, source));
+        return (review, new(new("", Guid.Empty, Guid.Empty), checked(review.Revision + 1), state.Receipts, source)
+        {
+            Completions = state.QueuedPublicationCompletions
+        });
     }
 
     internal async Task<EmptyLedger?> ReviewEmptyAsync(CancellationToken ct) => (await InspectEmptyAsync(ct))?.Review;
@@ -144,8 +164,10 @@ public sealed partial class ProxyServerStore
     {
         _ = Authority;
         if (!bytes.AsSpan().StartsWith(ReceiptHeader)) throw InvalidArchive();
-        return JsonSerializer.Deserialize<ArchiveRecord>(_archiveProtector!.Unprotect(bytes[ReceiptHeader.Length..]), Json)
+        var record = JsonSerializer.Deserialize<ArchiveRecord>(_archiveProtector!.Unprotect(bytes[ReceiptHeader.Length..]), Json)
             ?? throw InvalidArchive();
+        if (!SettledCompletions(record.Receipts, record.Completions)) throw InvalidArchive();
+        return record;
     }
 
     private static void FlushParent(string path)
@@ -202,7 +224,9 @@ public sealed partial class ProxyServerStore
 
     private static bool Preserved(ProxyServerState state, ArchiveRecord archive) =>
         state.Configuration.Revision >= archive.Revision &&
-        archive.Receipts.All(pair => state.Receipts.TryGetValue(pair.Key, out var value) && value == pair.Value);
+        archive.Receipts.All(pair => state.Receipts.TryGetValue(pair.Key, out var value) && value == pair.Value) &&
+        archive.Completions.All(pair => state.QueuedPublicationCompletions.TryGetValue(pair.Key, out var outcome) &&
+            outcome == pair.Value);
 
     private async Task<ArchiveRecord?> ReadArchiveAsync(CancellationToken ct)
     {

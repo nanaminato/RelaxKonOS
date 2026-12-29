@@ -45,6 +45,11 @@ internal static class InboundRetirementChecks
             empty with { PendingPublication = material }, empty with { PendingPublicationOperationId = id },
             empty with { PendingQueuedPublication = true }, empty with { PendingRollback = true },
             empty with { PendingPreviousHash = "pending" },
+            empty with { QueuedPublicationCompletions = new() { [id] = ProxyServerPublicationOutcome.InFlight } },
+            empty with { QueuedPublicationCompletions = new() { [id] = (ProxyServerPublicationOutcome)999 } },
+            empty with { QueuedPublicationCompletions = new() { [Guid.NewGuid()] = ProxyServerPublicationOutcome.Rejected } },
+            empty with { QueuedPublicationCompletions = new() { [Guid.Empty] = ProxyServerPublicationOutcome.Committed } },
+            empty with { QueuedPublicationCompletions = null! },
             empty with { Receipts = new() { ["unsettled"] = new("receipt", Guid.Empty, DateTimeOffset.UtcNow) } }
         })
         {
@@ -130,6 +135,25 @@ internal static class InboundRetirementChecks
                 !File.Exists(head) && !File.Exists(ledger) && !File.Exists(index) && !File.Exists(journal));
             await store.WriteAsync(restored, default);
         }
+        foreach (var outcome in new[] { ProxyServerPublicationOutcome.Committed,
+            ProxyServerPublicationOutcome.Compensated, ProxyServerPublicationOutcome.Rejected })
+        {
+            var settled = empty with { QueuedPublicationCompletions = new() { [id] = outcome } };
+            await store.WriteAsync(settled, default);
+            var review = await store.ReviewEmptyAsync(default) ?? throw new Exception();
+            Check(review.Count == 2 && await store.BeginRetirementAsync(review, plan, default));
+            var expected = settled with { Configuration = new(18, []) };
+            Check(await Open().MatchesAsync(expected, default) && !File.Exists(ledger));
+            await Refuse(() => Open().WriteAsync(restored, default));
+            var changed = outcome == ProxyServerPublicationOutcome.Committed
+                ? ProxyServerPublicationOutcome.Rejected : ProxyServerPublicationOutcome.Committed;
+            await Refuse(() => Open().WriteAsync(restored with
+                { QueuedPublicationCompletions = new() { [id] = changed } }, default));
+            Check(await Open().MatchesAsync(expected, default) && !File.Exists(ledger));
+            await store.WriteAsync(expected, default);
+            Check(await Open().MatchesAsync(expected, default) && !File.Exists(archive) && !File.Exists(seal));
+        }
+        Console.WriteLine("PASS terminal publication outcomes survive retirement and reactivation without new receipts, loss or substitution.");
         var last = await store.ReviewEmptyAsync(default) ?? throw new Exception();
         Check(await store.BeginRetirementAsync(last, plan, default));
         File.WriteAllText(head, "replacement");
