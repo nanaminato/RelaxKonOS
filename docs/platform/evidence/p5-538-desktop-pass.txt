@@ -1,0 +1,11 @@
+PASS Windows 538 fresh VM staging and verified desktop, script and Server hashes
+PASS WindowsSystem inbound online delete, bare request and rotated revision refusal
+PASS WindowsSystem enabled draft, unconfirmed request, revocation, reuse and purge blocked before stop
+PASS Windows native inbound manager cancelled review, revoked first code, superseded previous selection and handed off displayed code
+PASS WindowsSystem stage six selected only the reviewed inbound ID uplan-b1859551aeee4c8a8da10c3eddd0d09b
+PASS Windows native inbound manager cleared code and reported uncertain revocation after shutdown
+PASS WindowsSystem inbound same identity, sibling, replay refusal and scoped receipt uplan-f7d108348cad49488ee6c43323f2f926
+PASS WindowsSystem disposed isolated inbound fixtures and performed a fresh clean uninstall
+PASS removed temporary Windows account and profile
+PASS nanami no installed services, data or program after test
+PASS nanami removed verified staging tree

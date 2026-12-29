@@ -1,0 +1,4 @@
+PASS 539 interrupted fixture retained uninstall
+PASS 539 only prepared ledger and authority remained after refused purge
+PASS 539 failed Android fixture disposed and clean uninstall verified
+PASS nanami removed verified staging tree

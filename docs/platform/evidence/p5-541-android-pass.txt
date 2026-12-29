@@ -1,0 +1,14 @@
+PASS Windows 541 fresh VM staging and verified fixture, script and Server hashes
+PASS WindowsSystem inbound online delete, bare request and rotated revision refusal
+PASS WindowsSystem enabled draft, unconfirmed request, revocation, reuse and purge blocked before stop
+PASS WindowsSystem pinned TLS leaf and private Android loopback
+PASS Android LOGIN
+PASS Android INVENTORY
+PASS Android REVOKED
+PASS WindowsSystem Android inbound manager revoked and superseded codes blocked before stop
+PASS WindowsSystem stage six selected only the reviewed inbound ID uplan-470638dd4efd465c9ad2f2151e2f9ea1
+PASS Android controller closed handoff after shutdown, 1 instrumentation test
+PASS WindowsSystem inbound same identity, sibling, replay refusal and scoped receipt uplan-32e8297eede24a99996dc6aaa5a3cd4f
+PASS WindowsSystem disposed isolated inbound fixtures and performed a fresh clean uninstall
+PASS temporary ADB and SSH forwarding closed
+PASS nanami removed verified staging tree

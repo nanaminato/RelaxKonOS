@@ -498,3 +498,6 @@ p5-533-linux3-pass.txt -text whitespace=cr-at-eol
 p5-534-win-pass.txt -text whitespace=cr-at-eol
 p5-537-desktop1-pass.txt -text whitespace=cr-at-eol
 p5-537-android2-pass.txt -text whitespace=cr-at-eol
+p5-538-desktop-pass.txt -text whitespace=cr-at-eol
+p5-541-android-pass.txt -text whitespace=cr-at-eol
+p5-539-cleanup-pass.txt -text whitespace=cr-at-eol
