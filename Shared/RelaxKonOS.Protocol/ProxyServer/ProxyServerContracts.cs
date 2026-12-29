@@ -34,8 +34,12 @@ public static class ProxyServerRoutes
     public const string UninstallRevokePattern = "/uninstall/revoke";
     public const string UninstallReceiptPattern = "/uninstall/receipts/{planId}";
 
-    public static bool IsCredentialAuthorization(string? value) =>
-        value is { Length: 101 } && value.StartsWith("inc-", StringComparison.Ordinal) && value[36] == '-' &&
+    public static bool IsInboundAuthorization(string? value) => IsPrincipalAuthorization(value) || IsCredentialAuthorization(value);
+    public static bool IsPrincipalAuthorization(string? value) => IsAuthorization(value, "inp-");
+    public static bool IsCredentialAuthorization(string? value) => IsAuthorization(value, "inc-");
+
+    private static bool IsAuthorization(string? value, string prefix) =>
+        value is { Length: 101 } && value.StartsWith(prefix, StringComparison.Ordinal) && value[36] == '-' &&
         value[4..36].All(char.IsAsciiHexDigitLower) && value[37..].All(char.IsAsciiHexDigitLower);
 
     public const string CredentialRotatePattern = CredentialPattern + "/rotate";
@@ -151,6 +155,16 @@ public sealed record AuthorizeInboundCredential(InboundCredentialReview Review, 
 public sealed record RevokeInboundCredential(string AuthorizationId);
 public sealed record InboundCredentialReceipt(string PlanId, Guid CredentialId);
 public sealed record InboundCredentialAuthorization(string PlanId, Guid CredentialId, string AuthorizationId, DateTimeOffset ExpiresAt);
+
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+public sealed record InboundPrincipalReview(string PlanId, Guid PrincipalId, string DisplayName, string? RelaxKonOSUserId,
+    string RemovalRevision, long ExpiresUnixSeconds, string Proof);
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+public sealed record AuthorizeInboundPrincipal(InboundPrincipalReview Review, bool Confirmed);
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+public sealed record RevokeInboundPrincipal(string AuthorizationId);
+public sealed record InboundPrincipalReceipt(string PlanId, Guid PrincipalId);
+public sealed record InboundPrincipalAuthorization(string PlanId, Guid PrincipalId, string AuthorizationId, DateTimeOffset ExpiresAt);
 
 public sealed record ProxyServerCredentialRequest(
     Guid? Id,

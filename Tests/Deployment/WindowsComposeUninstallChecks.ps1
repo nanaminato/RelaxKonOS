@@ -81,14 +81,21 @@ $businessTargets = $selection.Targets
 if ($selection.Selection -cne "$code,$inbound" -or ($businessTargets -join ',') -cne "$target,$expected") {
     throw 'Unexpected inbound credential handoff order.'
 }
+$principal = "inp-$index-" + ('e'*64)
+$chosen = & $select -InboundAuthorization $principal
+if ($chosen.Selection -cne $principal -or ($chosen.Targets -join ',') -cne "proxy.principals.$index") {
+    throw 'Unexpected inbound principal selection.'
+}
 foreach ($bad in @(
     @{Mode='windowsUser'}, @{RemoveData=$true}, @{ResumePlan=('uplan-' + ('d'*32))},
+    @{InboundAuthorization=$principal;Mode='windowsUser'}, @{InboundAuthorization=$principal;RemoveData=$true},
+    @{InboundAuthorization=$principal.ToUpperInvariant()}, @{InboundAuthorization="$principal,$inbound"},
     @{InboundAuthorization=$inbound.ToUpperInvariant()}, @{InboundAuthorization="$inbound,$inbound"},
     @{InboundAuthorization=$previous}, @{ProxyAuthorizations=($profiles -join ',')}
 )) {
     if (!$bad.InboundAuthorization) { $bad.InboundAuthorization = $inbound }
     try { & $select @bad | Out-Null; throw 'Invalid selection accepted.' }
-    catch { if ($_.Exception.Message -notin @('Invalid inbound credential approval or uninstall mode.', 'Too many selected records.')) { throw } }
+    catch { if ($_.Exception.Message -notin @('Invalid inbound approval or uninstall mode.', 'Too many selected records.')) { throw } }
 }
 $receipt.completed[0].targetId = $target
 $receipt.completed[1].targetId = $expected

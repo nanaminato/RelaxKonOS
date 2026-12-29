@@ -21,13 +21,18 @@ def main():
     valid = parse(flag, grant, "--certificate-authorization", cert)
     assert valid.returncode == 0, valid.stderr
     assert valid.stdout.splitlines() == [cert + "," + grant, f"certificates.leaves.{key},proxy.inbound.{key}"]
+    principal = f"inp-{key}-" + "d" * 64
+    selected = parse(flag, principal)
+    assert selected.returncode == 0 and selected.stdout.splitlines() == [principal, f"proxy.principals.{key}"]
+    for options in [(flag, grant), ("--remove-data",), ("--resume-plan", "uplan-" + key)]:
+        assert parse(flag, principal, *options).returncode == 64
     profiles = ",".join(f"prf-{i:032x}-" + "b" * 64 for i in range(16))
     for options in [(flag, grant), ("--remove-data",), ("--resume-plan", "uplan-" + key),
                     ("--proxy-authorizations", profiles)]:
         assert parse(flag, grant, *options).returncode == 64
-    for malformed in [grant.upper(), grant + "," + grant, cert, grant[:-1]]:
+    for malformed in [principal.upper(), principal[:-1], grant.upper(), grant + "," + grant, cert, grant[:-1]]:
         assert parse(flag, malformed).returncode == 64
-    print("PASS Linux inbound credential selection, order, grammar, duplicate, shared limit and retention rules.")
+    print("PASS Linux inbound principal and credential selection, order, grammar, duplicate, shared limit and retention rules.")
 
 
 if __name__ == "__main__":

@@ -109,10 +109,11 @@ if ($CertificateAuthorization) {
 }
 if ($InboundAuthorization) {
     if ($Mode -ne 'windowsSystem' -or $ResumePlan -or $RemoveData -or
-        $InboundAuthorization -cnotmatch '\Ainc-[0-9a-f]{32}-[0-9a-f]{64}\z') {
-        throw 'Invalid inbound credential approval or uninstall mode.'
+        $InboundAuthorization -cnotmatch '\A(?:inc|inp)-[0-9a-f]{32}-[0-9a-f]{64}\z') {
+        throw 'Invalid inbound approval or uninstall mode.'
     }
-    $businessTargets += 'proxy.inbound.' + $InboundAuthorization.Substring(4,32)
+    $kind = if ($InboundAuthorization.StartsWith('inp-')) { 'proxy.principals' } else { 'proxy.inbound' }
+    $businessTargets += $kind + '.' + $InboundAuthorization.Substring(4,32)
     $approvalIds += $InboundAuthorization
 }
 if (@($businessTargets | Where-Object { $_ -cnotin 'browser.bookmarks','browser.history' }).Count -gt 16) {

@@ -56,7 +56,9 @@ internal static class InboundCredentialUninstallChecks
             var store = new ProxyServerStore(paths, new EphemeralDataProtectionProvider(), Guid.NewGuid());
             var target = new StoredCredential(Guid.NewGuid(), Guid.NewGuid(), "A", [Guid.NewGuid()], "alpha", false, null);
             var other = target with { Id = Guid.NewGuid(), Name = "B", Value = "beta" };
-            var state = ProxyServerState.Empty with { Credentials = [target, other] };
+            var unused = new StoredPrincipal(target.Id, "Spare", "linked");
+            var owner = new StoredPrincipal(target.PrincipalId, "Owner", null);
+            var state = ProxyServerState.Empty with { Credentials = [target, other], Principals = [unused, owner] };
             await store.WriteAsync(state, default);
 
             var issuer = new BusinessUninstall(factory, validity, NullLogger<BusinessUninstall>.Instance);
@@ -66,13 +68,13 @@ internal static class InboundCredentialUninstallChecks
                 await store.Gate.WaitAsync();
                 try
                 {
-                    var review = InboundCredentialUninstallEndpoints.Review(scope, state, credential.Id)!;
+                    var review = InboundRemovalEndpoints.Review(scope, state, credential.Id)!;
                     var request = new AuthorizeInboundCredential(review, true);
-                    True(InboundCredentialUninstallEndpoints.Verified(scope, credential.Id, request)
-                        && !InboundCredentialUninstallEndpoints.Verified(scope, Guid.NewGuid(), request)
-                        && !InboundCredentialUninstallEndpoints.Verified(scope with { SessionId = Guid.NewGuid() }, credential.Id, request)
-                        && !InboundCredentialUninstallEndpoints.Verified(scope, credential.Id, request with { Confirmed = false })
-                        && !InboundCredentialUninstallEndpoints.Verified(scope, credential.Id, new(review with { Name = "replacement" }, true)),
+                    True(InboundRemovalEndpoints.Verified(scope, credential.Id, request)
+                        && !InboundRemovalEndpoints.Verified(scope, Guid.NewGuid(), request)
+                        && !InboundRemovalEndpoints.Verified(scope with { SessionId = Guid.NewGuid() }, credential.Id, request)
+                        && !InboundRemovalEndpoints.Verified(scope, credential.Id, request with { Confirmed = false })
+                        && !InboundRemovalEndpoints.Verified(scope, credential.Id, new(review with { Name = "replacement" }, true)),
                         "Review failed to bind the original login, target or confirmation.");
                     var pending = await InboundRecordTransition.PrepareAsync(store, InboundRecordKind.Credential, credential.Id, review.RemovalRevision, default);
                     return issuer.AuthorizeInbound(user, review.PlanId, DateTimeOffset.FromUnixTimeSeconds(review.ExpiresUnixSeconds), pending!, default)
@@ -83,8 +85,41 @@ internal static class InboundCredentialUninstallChecks
             OfflineBusinessRemoval Removal(string id) => new(directory, id, false, paths);
             var revoked = (await Issue(target)).AuthorizationId;
             True(issuer.Revoke(scope, user, revoked) && !issuer.Revoke(scope, user, revoked), "Revocation did not consume approval.");
+            async Task<InboundPrincipalAuthorization> IssuePrincipal()
+            {
+                await store.Gate.WaitAsync();
+                try
+                {
+                    var snapshot = await store.ReadAsync(default);
+                    var review = InboundRemovalEndpoints.ReviewPrincipal(scope, snapshot, unused.Id)!;
+                    var request = new AuthorizeInboundPrincipal(review, true);
+                    True(InboundRemovalEndpoints.ReviewPrincipal(scope, snapshot, owner.Id) == null
+                        && InboundRemovalEndpoints.VerifiedPrincipal(scope, unused.Id, request)
+                        && !InboundRemovalEndpoints.VerifiedPrincipal(scope, owner.Id, request)
+                        && !InboundRemovalEndpoints.VerifiedPrincipal(scope with { SessionId = Guid.NewGuid() }, unused.Id, request)
+                        && !InboundRemovalEndpoints.VerifiedPrincipal(scope, unused.Id, request with { Confirmed = false })
+                        && !InboundRemovalEndpoints.VerifiedPrincipal(scope, unused.Id, new(review with { RelaxKonOSUserId = null }, true)),
+                        "Principal review did not bind the account, login, target and consent.");
+                    var pending = await InboundRecordTransition.PrepareAsync(store, InboundRecordKind.Principal, unused.Id,
+                        review.RemovalRevision, default);
+                    var deadline = DateTimeOffset.FromUnixTimeSeconds(review.ExpiresUnixSeconds);
+                    True(issuer.AuthorizeInbound(user, review.PlanId, deadline, pending!, default) == null,
+                        "A principal could be submitted as a credential.");
+                    return issuer.AuthorizePrincipal(user, review.PlanId, deadline, pending!, default)
+                        ?? throw new InvalidOperationException("Principal authorization denied.");
+                }
+                finally { store.Gate.Release(); }
+            }
             var replaced = (await Issue(other)).AuthorizationId;
+            var prior = await IssuePrincipal();
+            True(ProxyServerRoutes.IsPrincipalAuthorization(prior.AuthorizationId) &&
+                !ProxyServerRoutes.IsCredentialAuthorization(prior.AuthorizationId) &&
+                !OfflineBusinessRemoval.ValidSelection(prior.AuthorizationId, false) &&
+                !OfflineBusinessRemoval.ValidSelection(prior.AuthorizationId + "," + replaced, true) &&
+                Removal(replaced).Inspect(false) == null && Removal(prior.AuthorizationId).Inspect(false) != null,
+                "Principal and credential approvals must share one exclusive ledger slot.");
             var grant = await Issue(target);
+            True(Removal(prior.AuthorizationId).Inspect(false) == null, "Credential did not replace principal approval.");
             var id = grant.AuthorizationId;
             var removal = Removal(id);
             True(ProxyServerRoutes.IsCredentialAuthorization(id) && !OfflineBusinessRemoval.ValidSelection(id, false)
@@ -108,11 +143,33 @@ internal static class InboundCredentialUninstallChecks
                 && await store.MatchesAsync(state with { Credentials = [other] }, default)
                 && Removal(id).Inspect(true) == null, "Selective removal or consumption failed.");
             issuer.Initialize(db);
-            True(InboundCredentialReceipts.Find(db, scope, grant.PlanId) == new InboundCredentialReceipt(grant.PlanId, target.Id)
-                && InboundCredentialReceipts.Find(db, scope with { WorkspaceId = Guid.NewGuid() }, grant.PlanId) == null
-                && InboundCredentialReceipts.Find(db, scope with { UserId = Guid.NewGuid() }, grant.PlanId) == null,
+            True(InboundRemovalReceipts.Find(db, scope, grant.PlanId) == new InboundCredentialReceipt(grant.PlanId, target.Id)
+                && InboundRemovalReceipts.Find(db, scope with { WorkspaceId = Guid.NewGuid() }, grant.PlanId) == null
+                && InboundRemovalReceipts.Find(db, scope with { UserId = Guid.NewGuid() }, grant.PlanId) == null,
                 "Receipt not durable or incorrectly scoped.");
             Console.WriteLine("PASS P5 stopped inbound credential handoff, ownership, supersession, isolation and replay.");
+            issuer = new BusinessUninstall(factory, validity, NullLogger<BusinessUninstall>.Instance);
+            var cancelled = await IssuePrincipal();
+            True(issuer.Revoke(scope, user, cancelled.AuthorizationId), "Could not cancel principal handoff.");
+            var selected = await IssuePrincipal();
+            var principalRemoval = Removal(selected.AuthorizationId);
+            True(principalRemoval.Inspect(true) == null, "Principal was ready before shutdown.");
+            await issuer.StoppedAsync(default);
+            var resource = $"proxy.principals.{unused.Id:N}";
+            True(principalRemoval.Inspect(true)?.Single().Resource == resource &&
+                !principalRemoval.Apply(approved.Resource, null, default) &&
+                !principalRemoval.Apply($"proxy.principals.{owner.Id:N}", null, default) &&
+                principalRemoval.Apply(resource, null, default) && !principalRemoval.InboundRemovalUncertain &&
+                await store.MatchesAsync(state with { Credentials = [other], Principals = [owner] }, default) &&
+                Removal(selected.AuthorizationId).Inspect(true) == null, "Principal selection crossed kind or scope.");
+            issuer.Initialize(db);
+            True(InboundRemovalReceipts.FindPrincipal(db, scope, selected.PlanId) == new InboundPrincipalReceipt(selected.PlanId, unused.Id)
+                && InboundRemovalReceipts.FindPrincipal(db, scope with { WorkspaceId = Guid.NewGuid() }, selected.PlanId) == null
+                && InboundRemovalReceipts.Find(db, scope, selected.PlanId) == null
+                && InboundRemovalReceipts.FindPrincipal(db, scope, grant.PlanId) == null
+                && InboundRemovalReceipts.Find(db, scope, grant.PlanId) == new InboundCredentialReceipt(grant.PlanId, target.Id),
+                "Receipt lookup crossed record kind or workspace.");
+            Console.WriteLine("PASS P5 principal review, supersession across kinds, exact offline commit and scoped receipts.");
         }
         finally { SqliteConnection.ClearPool(pool); root.Delete(true); }
     }

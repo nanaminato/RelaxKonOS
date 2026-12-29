@@ -13,7 +13,7 @@ using RelaxKonOS.Server.Storage.Sqlite;
 
 namespace RelaxKonOS.Server.Endpoints;
 
-internal static class InboundCredentialUninstallEndpoints
+internal static class InboundRemovalEndpoints
 {
     private static readonly byte[] Key = RandomNumberGenerator.GetBytes(32);
 
@@ -38,6 +38,27 @@ internal static class InboundCredentialUninstallEndpoints
         return CryptographicOperations.FixedTimeEquals(Proof(scope, review), Convert.FromHexString(review.Proof));
     }
 
+    private static byte[] Proof(BusinessRemovalScope scope, InboundPrincipalReview review) =>
+        HMACSHA256.HashData(Key, JsonSerializer.SerializeToUtf8Bytes(new { Kind = "principal", scope.Binding, Review = review with { Proof = "" } }));
+
+    internal static InboundPrincipalReview? ReviewPrincipal(BusinessRemovalScope scope, ProxyServerState state, Guid id)
+    {
+        if (InboundRecordTransition.EligiblePrincipal(state, id) is not { } principal) return null;
+        var revision = ProxyServerService.PrincipalRevision(principal, []);
+        var review = new InboundPrincipalReview($"uplan-{Guid.NewGuid():N}", id, principal.DisplayName, principal.RelaxKonOSUserId, revision,
+            DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds(), "");
+        return review with { Proof = Convert.ToHexString(Proof(scope, review)) };
+    }
+
+    internal static bool VerifiedPrincipal(BusinessRemovalScope scope, Guid id, AuthorizeInboundPrincipal? request)
+    {
+        if (request is not { Confirmed: true, Review: { Proof.Length: 64 } review } || id == Guid.Empty ||
+            id != review.PrincipalId || !BrowserApiRoutes.IsRemovalPlanId(review.PlanId) ||
+            review.ExpiresUnixSeconds <= DateTimeOffset.UtcNow.ToUnixTimeSeconds() ||
+            !review.Proof.All(char.IsAsciiHexDigitUpper)) return false;
+        return CryptographicOperations.FixedTimeEquals(Proof(scope, review), Convert.FromHexString(review.Proof));
+    }
+
     private static bool Allowed(HttpContext http, out BusinessRemovalScope scope)
     {
         http.Response.Headers.CacheControl = "no-store";
@@ -53,6 +74,7 @@ internal static class InboundCredentialUninstallEndpoints
 
     internal static void Map(IEndpointRouteBuilder app, string policy)
     {
+        MapPrincipals(app, policy);
         var group = app.MapGroup(ProxyServerRoutes.Credentials).RequireAuthorization(policy).WithTags("Proxy Server")
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4096));
 
@@ -90,7 +112,50 @@ internal static class InboundCredentialUninstallEndpoints
             if (!Allowed(http, out var scope)) return Results.Forbid();
             if (!BrowserApiRoutes.IsRemovalPlanId(planId)) return Results.BadRequest();
             var db = http.RequestServices.GetRequiredService<RelaxKonOsDbContext>();
-            return InboundCredentialReceipts.Find(db, scope, planId) is { } receipt ? Results.Ok(receipt) : Results.NotFound();
+            return InboundRemovalReceipts.Find(db, scope, planId) is { } receipt ? Results.Ok(receipt) : Results.NotFound();
+        });
+    }
+
+    private static void MapPrincipals(IEndpointRouteBuilder app, string policy)
+    {
+        var group = app.MapGroup(ProxyServerRoutes.Principals).RequireAuthorization(policy).WithTags("Proxy Server")
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4096));
+
+        group.MapPost(ProxyServerRoutes.UninstallReviewPattern, (Guid id, HttpContext http, ModuleResidencyCoordinator coordinator) =>
+            WithStore(http, coordinator, async (store, scope, ct) =>
+            {
+                var state = await store.ReadAsync(ct);
+                var review = ReviewPrincipal(scope, state, id);
+                return review == null ? Results.Conflict() : Results.Ok(review);
+            }));
+
+        group.MapPost(ProxyServerRoutes.UninstallAuthorizePattern, (Guid id, AuthorizeInboundPrincipal? request,
+            HttpContext http, ModuleResidencyCoordinator coordinator) =>
+            WithStore(http, coordinator, async (store, scope, ct) =>
+            {
+                if (!VerifiedPrincipal(scope, id, request)) return Results.BadRequest();
+                var review = request!.Review;
+                var change = await InboundRecordTransition.PrepareAsync(store, InboundRecordKind.Principal, id, review.RemovalRevision, ct);
+                if (change == null) return Results.Conflict();
+                var approved = http.RequestServices.GetRequiredService<BusinessUninstall>().AuthorizePrincipal(http.User,
+                    review.PlanId, DateTimeOffset.FromUnixTimeSeconds(review.ExpiresUnixSeconds), change, ct);
+                return approved == null ? Results.Conflict() : Results.Ok(approved);
+            }));
+
+        group.MapPost(ProxyServerRoutes.UninstallRevokePattern, (RevokeInboundPrincipal? request, HttpContext http) =>
+        {
+            if (!Allowed(http, out var scope)) return Results.Forbid();
+            if (request == null || !ProxyServerRoutes.IsPrincipalAuthorization(request.AuthorizationId)) return Results.BadRequest();
+            return http.RequestServices.GetRequiredService<BusinessUninstall>().Revoke(scope, http.User, request.AuthorizationId)
+                ? Results.NoContent() : Results.Conflict();
+        });
+
+        group.MapGet(ProxyServerRoutes.UninstallReceiptPattern, (string planId, HttpContext http) =>
+        {
+            if (!Allowed(http, out var scope)) return Results.Forbid();
+            if (!BrowserApiRoutes.IsRemovalPlanId(planId)) return Results.BadRequest();
+            var db = http.RequestServices.GetRequiredService<RelaxKonOsDbContext>();
+            return InboundRemovalReceipts.FindPrincipal(db, scope, planId) is { } receipt ? Results.Ok(receipt) : Results.NotFound();
         });
     }
 

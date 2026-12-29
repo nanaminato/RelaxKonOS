@@ -2044,7 +2044,7 @@ function Test-InboundCredentialUninstall {
         }
     } finally { $http.Dispose() }
     Assert-Blocked @{InboundAuthorization=$revoked.authorizationId} 'Business approval or purge blocked.'
-    Assert-Blocked @{InboundAuthorization=$accepted.authorizationId;RemoveData=$true;ConfirmRemoveData=$true} 'Invalid inbound credential approval or uninstall mode.'
+    Assert-Blocked @{InboundAuthorization=$accepted.authorizationId;RemoveData=$true;ConfirmRemoveData=$true} 'Invalid inbound approval or uninstall mode.'
     Write-Output 'PASS WindowsSystem enabled draft, unconfirmed request, revocation, reuse and purge blocked before stop'
     $child = $null
     try {

@@ -53,8 +53,8 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
         if (offset == items.Length) return true;
         return system && items.Length - offset <= 16 && items.Count(DockerApiRoutes.IsSourceAuthorization) <= 1 &&
             items.Count(BusinessUninstall.BackupId) <= 1 && items.Count(CertificateApiRoutes.IsUninstallAuthorization) <= 1 &&
-            items.Count(ProxyServerRoutes.IsCredentialAuthorization) <= 1 &&
-            items.Skip(offset).All(id => ProxyServerRoutes.IsCredentialAuthorization(id) || CertificateApiRoutes.IsUninstallAuthorization(id) ||
+            items.Count(ProxyServerRoutes.IsInboundAuthorization) <= 1 &&
+            items.Skip(offset).All(id => ProxyServerRoutes.IsInboundAuthorization(id) || CertificateApiRoutes.IsUninstallAuthorization(id) ||
                 (OperatingSystem.IsLinux() || OperatingSystem.IsWindows()) && DockerApiRoutes.IsSourceAuthorization(id) ||
                 BusinessUninstall.BackupId(id) || RelaxKonOS.Protocol.Proxy.ProxyApiRoutes.IsUninstallAuthorizationId(id) ||
                 TunnelApiRoutes.IsUninstallAuthorizationId(id));
@@ -94,7 +94,7 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
 
     private bool Verify(RelaxKonOsDbContext db, bool requireSealed)
     {
-        if (Committed || purge && ids.Any(id => ProxyServerRoutes.IsCredentialAuthorization(id) || CertificateApiRoutes.IsUninstallAuthorization(id) || BusinessUninstall.BackupId(id) || DockerApiRoutes.IsSourceAuthorization(id)) || !CheckSchema(db)) return false;
+        if (Committed || purge && ids.Any(id => ProxyServerRoutes.IsInboundAuthorization(id) || CertificateApiRoutes.IsUninstallAuthorization(id) || BusinessUninstall.BackupId(id) || DockerApiRoutes.IsSourceAuthorization(id)) || !CheckSchema(db)) return false;
         var current = new BusinessUninstall.Grant[ids.Length];
         if (grants != null) grants.CopyTo(current, 0);
         for (var i = next; i < ids.Length; i++)
@@ -203,7 +203,7 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
                 using var tx = db.Database.BeginTransaction();
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 timeout.CancelAfter(TimeSpan.FromSeconds(10));
-                if (!Safe() || !InboundCredentialReceipts.Stage(db, grant) ||
+                if (!Safe() || !InboundRemovalReceipts.Stage(db, grant) ||
                     !inbound.Commit(_paths, StillApproved, () => InboundRemovalUncertain = true, timeout.Token)
                     || !BusinessUninstall.Consume(db, id)) return false;
                 tx.Commit();

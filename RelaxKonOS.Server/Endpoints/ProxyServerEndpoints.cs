@@ -21,7 +21,7 @@ public static class ProxyServerEndpoints
 
     public static IEndpointRouteBuilder MapProxyServerEndpoints(this IEndpointRouteBuilder app)
     {
-        InboundCredentialUninstallEndpoints.Map(app, ManagePolicy);
+        InboundRemovalEndpoints.Map(app, ManagePolicy);
         app.MapGet(ProxyServerRoutes.Capabilities, (HttpContext context, ModuleResidencyCoordinator coordinator) =>
             ExecuteAsync(context, coordinator, static (service, _) => Task.FromResult<IResult>(Results.Ok(service.Capabilities()))))
             .RequireAuthorization(ReadPolicy).WithTags("Proxy Server");

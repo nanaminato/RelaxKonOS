@@ -49,10 +49,11 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
         ProxyRemovalSelection? Proxy, ProxyUninstallEvidence? Evidence, FrpcAccessStore.DraftRemoval? Tunnel,
         BackupUninstallSelection? Backup, ComposeUninstallSelection? Compose, CertificateUninstallSelection? Certificate, InboundRecordTransition? Inbound, long SecurityVersion, string Method, DateTimeOffset GrantedAt, DateTimeOffset ExpiresAt, string DatabaseStamp)
     {
-        internal string Kind => Inbound != null ? "proxy.inbound" : Certificate != null ? CertificateUninstallSelection.Kind : Compose != null ? ComposeUninstallSelection.Kind : Backup != null ? BackupUninstallSelection.Kind : Tunnel?.Target.DataId ?? Proxy?.DataId ?? BrowserDataId ?? throw new InvalidDataException();
+        internal string Kind => Inbound?.Kind == InboundRecordKind.Principal ? "proxy.principals" :
+            Inbound != null ? "proxy.inbound" : Certificate != null ? CertificateUninstallSelection.Kind : Compose != null ? ComposeUninstallSelection.Kind : Backup != null ? BackupUninstallSelection.Kind : Tunnel?.Target.DataId ?? Proxy?.DataId ?? BrowserDataId ?? throw new InvalidDataException();
         internal Guid? RecordId => Inbound?.RecordId ?? Certificate?.CertificateId ?? Compose?.RecordId ?? Backup?.BackupId ?? Tunnel?.Target.RecordId ?? Proxy?.RecordId;
         internal string Resource => RecordId is Guid id ? $"{Kind}.{id:N}" : Kind;
-        internal string Key => Inbound != null ? Kind : RecordId == null ? $"{Kind}.{Scope.UserId:N}" : Resource;
+        internal string Key => Inbound != null ? "proxy.inbound" : RecordId == null ? $"{Kind}.{Scope.UserId:N}" : Resource;
         internal string Revision => Inbound?.Revision ?? Certificate?.Revision ?? Compose?.Revision ?? Backup?.Revision ?? Tunnel?.Digest ?? Proxy?.Revision ?? Inventory!.Revision;
         internal bool Matches(RelaxKonOsDbContext db, Action<string>? bindBackup = null, Action<string>? bindCompose = null,
             Action<string>? bindCertificate = null, IProxyPlatformPaths? paths = null, bool sealedOnly = false)
@@ -60,7 +61,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
             if (Inbound != null)
                 return paths != null && string.Equals(ProxyUninstallEvidence.StateDirectory(DirectoryOf(db)), paths.GetStateDirectory(),
                     OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) &&
-                    Inbound.Matches(paths, sealedOnly) && InboundCredentialReceipts.Unused(db, PlanId);
+                    Inbound.Matches(paths, sealedOnly) && InboundRemovalReceipts.Unused(db, PlanId);
             if (Certificate != null) return paths != null && Certificate.Check(db, DirectoryOf(db), paths, bindCertificate);
             if (Compose != null) return Compose.Matches(db, DirectoryOf(db), bindCompose);
             if (Backup != null) return BackupRecoveryManifestStore.CheckUninstall(db, DirectoryOf(db), Backup, bindPath: bindBackup);
@@ -86,7 +87,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
             {
                 static bool Digest(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigitUpper);
                 if (Inventory != null || Proxy != null || Evidence != null || Tunnel != null || Backup != null || Compose != null ||
-                    Certificate != null || Inbound.Kind != InboundRecordKind.Credential || Inbound.RecordId == Guid.Empty || !Digest(Inbound.Revision) ||
+                    Certificate != null || !Enum.IsDefined(Inbound.Kind) || Inbound.RecordId == Guid.Empty || !Digest(Inbound.Revision) ||
                     !Digest(Inbound.LedgerDigest) || !Digest(Inbound.HeadDigest)) return false;
             }
             else if (Certificate != null)
@@ -193,7 +194,8 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
 
     private static string Id(Grant grant, string json)
     {
-        var prefix = grant.Inbound != null ? $"inc-{grant.Inbound.RecordId:N}-" : grant.Certificate != null ? $"crt-{grant.Certificate.CertificateId:N}-" : grant.Compose != null ? $"cps-{grant.Compose.RecordId:N}-" : grant.Backup != null ? $"bdf-{grant.Backup.BackupId:N}-" : grant.Tunnel != null
+        var prefix = grant.Inbound?.Kind == InboundRecordKind.Principal ? $"inp-{grant.Inbound.RecordId:N}-" :
+            grant.Inbound != null ? $"inc-{grant.Inbound.RecordId:N}-" : grant.Certificate != null ? $"crt-{grant.Certificate.CertificateId:N}-" : grant.Compose != null ? $"cps-{grant.Compose.RecordId:N}-" : grant.Backup != null ? $"bdf-{grant.Backup.BackupId:N}-" : grant.Tunnel != null
             ? (grant.Kind == TunnelRemovalReview.Profile ? "tpf-" : "tdf-") + grant.Tunnel.Target.RecordId.ToString("N") + "-"
             : grant.Proxy == null ? (grant.Kind == HistoryRemovalReview.Target ? "hst-" : "bkm-") :
                 (grant.Kind == RecordRemovalDriver.Profile.Target ? "prf-" : "sub-") + grant.Proxy.RecordId.ToString("N") + "-";
@@ -202,7 +204,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
 
     internal static bool BackupId(string? id) => BackupRecoveryApiRoutes.IsUninstallAuthorizationId(id);
 
-    internal static bool ValidId(string? id) => ProxyServerRoutes.IsCredentialAuthorization(id) || CertificateApiRoutes.IsUninstallAuthorization(id) || DockerApiRoutes.IsSourceAuthorization(id) || BackupId(id) || BrowserApiRoutes.IsUninstallAuthorizationId(id) ||
+    internal static bool ValidId(string? id) => ProxyServerRoutes.IsInboundAuthorization(id) || CertificateApiRoutes.IsUninstallAuthorization(id) || DockerApiRoutes.IsSourceAuthorization(id) || BackupId(id) || BrowserApiRoutes.IsUninstallAuthorizationId(id) ||
         BrowserApiRoutes.IsHistoryUninstallAuthorizationId(id) || ProxyApiRoutes.IsUninstallAuthorizationId(id) || TunnelApiRoutes.IsUninstallAuthorizationId(id);
 
     internal static Grant? Read(RelaxKonOsDbContext db, string id, bool requireSealed)
@@ -253,6 +255,15 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
         InboundRecordTransition.Pending pendingChange, CancellationToken ct)
     {
         if (pendingChange.Selection.Kind != InboundRecordKind.Credential ||
+            BusinessRemovalScope.From(user) is not { } scope || deadline > DateTimeOffset.UtcNow.AddMinutes(5)) return null;
+        var result = Issue(scope, user, plan, deadline, null, null, null, ct, inbound: pendingChange);
+        return result == null ? null : new(plan, pendingChange.Selection.RecordId, result.Value.Id, result.Value.Expiry);
+    }
+
+    internal InboundPrincipalAuthorization? AuthorizePrincipal(ClaimsPrincipal user, string plan, DateTimeOffset deadline,
+        InboundRecordTransition.Pending pendingChange, CancellationToken ct)
+    {
+        if (pendingChange.Selection.Kind != InboundRecordKind.Principal ||
             BusinessRemovalScope.From(user) is not { } scope || deadline > DateTimeOffset.UtcNow.AddMinutes(5)) return null;
         var result = Issue(scope, user, plan, deadline, null, null, null, ct, inbound: pendingChange);
         return result == null ? null : new(plan, pendingChange.Selection.RecordId, result.Value.Id, result.Value.Expiry);
