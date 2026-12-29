@@ -207,9 +207,10 @@ internal sealed partial class ApplicationDeploymentSecretStore
         var inputs = InspectRetained(id);
         if (inputs.Count == 0) return null;
         var next = new Ledger([.. _ledger.Entries.Where(e => e.ApplicationId != id)]);
-        return Seal(new(Guid.NewGuid(), new PinnedDirectoryReader([_root]).IdentifyDirectory(_root),
+        var files = new PinnedDirectoryReader([_root]);
+        return Seal(new(Guid.NewGuid(), files.IdentifyDirectory(_root),
             Hash(JsonSerializer.SerializeToUtf8Bytes(_ledger, Json)), Hash(JsonSerializer.SerializeToUtf8Bytes(next, Json)),
-            catalog, true, id, roots.SecretsDigest));
+            catalog, true, id, roots.SecretsDigest, files.Identify(_path)));
     }
 
     internal static Action? PlanRetirement(string root, Guid id) => PlanRetirement(root, id, null);
@@ -217,7 +218,7 @@ internal sealed partial class ApplicationDeploymentSecretStore
     private static void FinishRetirement(string root, Publication plan)
     {
         if (!plan.Published || plan.Before == null || plan.Retirement is not Guid id || id == Guid.Empty ||
-            plan.RetirementRoot != ApplicationDeploymentValidation.Reference(root))
+            plan.RetirementRoot != ApplicationDeploymentValidation.Reference(root) || plan.RetirementFile is not { Length: 64 })
             throw new InvalidDataException();
         PlanRetirement(root, id, plan)?.Invoke();
     }
@@ -237,7 +238,10 @@ internal sealed partial class ApplicationDeploymentSecretStore
         var after = Hash(JsonSerializer.SerializeToUtf8Bytes(next, Json));
         if (recovery != null && (after != recovery.After || before != recovery.Before && before != after))
             throw new InvalidDataException();
+        // A completed atomic rename has a new file identity. Only the exact
+        // original may be replaced when the protected decision still needs a write.
         if (before == after) return null;
+        if (recovery != null && recovery.RetirementFile != stamp) throw new InvalidDataException();
         return () =>
         {
             DeploymentUninstallRoots.CheckMounts(files, root, id);

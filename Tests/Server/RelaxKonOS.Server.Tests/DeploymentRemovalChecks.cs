@@ -310,8 +310,14 @@ internal static class DeploymentRemovalChecks
             }
             Check(bound == roots && !selection.MatchesRoots(new(server, server)));
             var started = false;
+            var catalogFile = Path.Combine(root, "catalog.json");
+            byte[]? publishedDecision = null;
             bool Commit(bool allowed) => Bind() && ApplicationDeploymentCatalogStore.CommitUninstall(bound!, selection, scope,
-                () => allowed, () => started = true, () => { if (interrupt) throw new OperationCanceledException(); });
+                () => allowed, () => started = true, () =>
+                {
+                    if (interrupt) throw new OperationCanceledException();
+                    publishedDecision = File.ReadAllBytes(catalogFile);
+                });
             Check(!Commit(false) && !started);
             if (separate)
             {
@@ -348,6 +354,23 @@ internal static class DeploymentRemovalChecks
                 _ = new ApplicationDeploymentSecretStore(home, options, new EphemeralDataProtectionProvider(), blocked);
                 Reject(() => blocked.Find(id));
                 Check(secrets.Has(id, "TOKEN", 2));
+                var retained = File.ReadAllBytes(secretFile);
+                var saved = secretFile + ".original";
+                File.Move(secretFile, saved);
+                File.Copy(saved, secretFile);
+                var replacement = new ApplicationDeploymentCatalogStore(home, options);
+                _ = new ApplicationDeploymentSecretStore(home, options, keys, replacement);
+                Check(File.ReadAllBytes(secretFile).SequenceEqual(retained));
+                Reject(() => replacement.Find(id));
+                File.Move(saved, secretFile, true);
+                var pendingMount = Directory.CreateDirectory(Path.Combine(roots.Secrets, "mounts", id.ToString("N")));
+                var input = Path.Combine(pendingMount.FullName, "unknown");
+                File.WriteAllText(input, "unverified");
+                var mounted = new ApplicationDeploymentCatalogStore(home, options);
+                _ = new ApplicationDeploymentSecretStore(home, options, keys, mounted);
+                Reject(() => mounted.Find(id));
+                Check(File.ReadAllBytes(secretFile).SequenceEqual(retained) && File.ReadAllText(input) == "unverified");
+                File.Delete(input);
                 if (separate)
                 {
                     // The same physical directory under another name still has the
@@ -363,14 +386,20 @@ internal static class DeploymentRemovalChecks
                 }
             }
             Check(started && !Commit(true));
+            // Simulate losing only the final ticket-clear write after the atomic rename.
+            var renamed = new RelaxKonOS.Server.Files.PinnedDirectoryReader([roots.Secrets]);
+            var identity = renamed.Identify(secretFile);
+            if (!interrupt) File.WriteAllBytes(catalogFile, publishedDecision!);
             var reopened = new ApplicationDeploymentCatalogStore(home, options);
             var store = new ApplicationDeploymentSecretStore(home, options, keys, reopened);
             Check(reopened.Find(id) == null && reopened.Find(sibling) != null && !store.Has(id, "TOKEN", 2)
                 && store.Reveal(sibling, "TOKEN", 1) == "retained_secret"
                 && reopened.RemovalReceipt(id, review.PlanId, scope) != null);
+            Check((renamed.Identify(secretFile) != identity) == interrupt);
             if (interrupt) RetainedVolumeChecks.Retire(reopened, store,
                 reopened.RemovalReceipt(id, review.PlanId, scope)!, scope, () => new(home, options));
         }
+        Console.WriteLine("PASS interrupted retirement refused identical replacement ciphertext and new mounts, then recovered with the original file.");
         Console.WriteLine("PASS Deployment offline decision checked default and registered catalogs, separate secret roots, drift, mounts, interrupted publication, key and path isolation and scoped receipt.");
     }
 
