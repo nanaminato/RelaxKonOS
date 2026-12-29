@@ -1,0 +1,8 @@
+
+app.relaxkonos.mobile.ui.manage.deployments.BackupRecoveryFlowTest:.....
+
+Time: 12.135
+
+OK (5 tests)
+
+
