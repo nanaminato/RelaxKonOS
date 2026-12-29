@@ -219,7 +219,7 @@ internal static class BackupRecoveryKeyProviderChecks
         finally { CryptographicOperations.ZeroMemory(quotaKey); }
     }
 
-    private static async Task<BackupManifestEntry> CreateVerifiedAsync(BackupRecoveryManifestStore manifests,
+    internal static async Task<BackupManifestEntry> CreateVerifiedAsync(BackupRecoveryManifestStore manifests,
         BackupRecoveryObjectStore store, Guid applicationId, BackupRecoveryOptions options, string requestSuffix)
     {
         var reference = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(requestSuffix)));

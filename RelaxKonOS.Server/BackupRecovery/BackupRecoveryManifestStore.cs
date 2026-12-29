@@ -28,8 +28,11 @@ internal sealed partial class BackupRecoveryManifestStore
     };
 
     public BackupRecoveryManifestStore(IHostEnvironment environment, BackupRecoveryOptions options)
+        : this(options.StorageDirectory(environment.ContentRootPath)) { }
+
+    private BackupRecoveryManifestStore(string storageDirectory)
     {
-        _path = Path.Combine(options.StorageDirectory(environment.ContentRootPath), "manifests.json");
+        _path = Path.Combine(storageDirectory, "manifests.json");
         try
         {
             var loaded = PinnedJsonLedger.Read<Ledger>(_path, Json, out _stamp);

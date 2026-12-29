@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using RelaxKonOS.Protocol.BackupRecovery;
+using RelaxKonOS.Server.BackupRecovery;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -39,15 +41,16 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
 {
     internal sealed record Grant(string PlanId, BusinessRemovalScope Scope, BookmarkInventory? Inventory,
         ProxyRemovalSelection? Proxy, ProxyUninstallEvidence? Evidence, FrpcAccessStore.DraftRemoval? Tunnel,
-        long SecurityVersion, string Method, DateTimeOffset GrantedAt, DateTimeOffset ExpiresAt, string DatabaseStamp)
+        BackupUninstallSelection? Backup, long SecurityVersion, string Method, DateTimeOffset GrantedAt, DateTimeOffset ExpiresAt, string DatabaseStamp)
     {
-        internal string Kind => Tunnel?.Target.DataId ?? Proxy?.DataId ?? BookmarkRemovalReview.Target;
-        internal Guid? RecordId => Tunnel?.Target.RecordId ?? Proxy?.RecordId;
+        internal string Kind => Backup != null ? BackupUninstallSelection.Kind : Tunnel?.Target.DataId ?? Proxy?.DataId ?? BookmarkRemovalReview.Target;
+        internal Guid? RecordId => Backup?.BackupId ?? Tunnel?.Target.RecordId ?? Proxy?.RecordId;
         internal string Resource => RecordId is Guid id ? $"{Kind}.{id:N}" : Kind;
         internal string Key => RecordId == null ? $"{Kind}.{Scope.UserId:N}" : Resource;
-        internal string Revision => Tunnel?.Digest ?? Proxy?.Revision ?? Inventory!.Revision;
+        internal string Revision => Backup?.Revision ?? Tunnel?.Digest ?? Proxy?.Revision ?? Inventory!.Revision;
         internal bool Matches(RelaxKonOsDbContext db)
         {
+            if (Backup != null) return BackupRecoveryManifestStore.CheckUninstall(DirectoryOf(db), Backup);
             if (Tunnel != null)
                 return new FrpcAccessStore(db, TimeProvider.System).MatchesAsync(Tunnel, default).GetAwaiter().GetResult();
             if (Proxy != null)
@@ -61,7 +64,13 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
         {
             var now = DateTimeOffset.UtcNow;
             var owner = Scope.UserId;
-            if (Tunnel != null)
+            if (Backup != null)
+            {
+                if (Inventory != null || Proxy != null || Evidence != null || Tunnel != null ||
+                    Backup.BackupId == Guid.Empty || Backup.PlanId != PlanId || ExpiresAt > Backup.ExpiresAt ||
+                    Backup.Revision is not { Length: 64 } || !Backup.Revision.All(char.IsAsciiHexDigit)) return false;
+            }
+            else if (Tunnel != null)
             {
                 if (Inventory != null || Proxy != null || Evidence != null || Tunnel.SubjectId != owner ||
                     Tunnel.WorkspaceId != Scope.WorkspaceId || Tunnel.OperationId == Guid.Empty ||
@@ -148,7 +157,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
 
     private static string Id(Grant grant, string json)
     {
-        var prefix = grant.Tunnel != null
+        var prefix = grant.Backup != null ? $"bdf-{grant.Backup.BackupId:N}-" : grant.Tunnel != null
             ? (grant.Kind == TunnelRemovalReview.Profile ? "tpf-" : "tdf-") + grant.Tunnel.Target.RecordId.ToString("N") + "-"
             : grant.Proxy == null ? "bkm-" :
                 (grant.Kind == RecordRemovalDriver.Profile.Target ? "prf-" : "sub-") + grant.Proxy.RecordId.ToString("N") + "-";
@@ -163,7 +172,11 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
         (id.StartsWith("tpf-", StringComparison.Ordinal) || id.StartsWith("tdf-", StringComparison.Ordinal)) &&
         id[4..36].All(char.IsAsciiHexDigitLower) && id[37..].All(char.IsAsciiHexDigitLower);
 
-    internal static bool ValidId(string? id) => BrowserApiRoutes.IsUninstallAuthorizationId(id) || ProxyId(id) || TunnelId(id);
+    internal static bool BackupId(string? id) => id is { Length: 101 } && id[36] == '-' &&
+        id.StartsWith("bdf-", StringComparison.Ordinal) && id[4..36].All(char.IsAsciiHexDigitLower)
+        && id[37..].All(char.IsAsciiHexDigitLower);
+
+    internal static bool ValidId(string? id) => BackupId(id) || BrowserApiRoutes.IsUninstallAuthorizationId(id) || ProxyId(id) || TunnelId(id);
 
     internal static Grant? Read(RelaxKonOsDbContext db, string id, bool requireSealed)
     {
@@ -198,6 +211,14 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
         return result == null ? null : new(selection.PlanId, selection.DataId, selection.RecordId, result.Value.Id, result.Value.Expiry);
     }
 
+    internal DefinitionBackupUninstallAuthorization? AuthorizeBackup(ClaimsPrincipal user,
+        BackupUninstallSelection selected, CancellationToken ct)
+    {
+        if (BusinessRemovalScope.From(user) is not { } scope) return null;
+        var result = Issue(scope, user, selected.PlanId, selected.ExpiresAt, null, null, null, ct, backup: selected);
+        return result == null ? null : new(selected.PlanId, selected.BackupId, result.Value.Id, result.Value.Expiry);
+    }
+
     internal TunnelUninstallAuthorization? AuthorizeTunnel(ClaimsPrincipal user, FrpcAccessStore.DraftRemoval tunnel,
         Func<Guid, TunnelRuntimeMode, CancellationToken, Task<IDisposable?>> holdStopped, CancellationToken ct)
     {
@@ -210,7 +231,8 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
 
     private (string Id, DateTimeOffset Expiry)? Issue(BusinessRemovalScope scope, ClaimsPrincipal user,
         string plan, DateTimeOffset deadline, BookmarkInventory? expected, ProxyRemovalSelection? proxy,
-        string? state, CancellationToken ct, FrpcAccessStore.DraftRemoval? tunnel = null, StopProbe? probe = null)
+        string? state, CancellationToken ct, FrpcAccessStore.DraftRemoval? tunnel = null, StopProbe? probe = null,
+        BackupUninstallSelection? backup = null)
     {
         if (BusinessRemovalScope.From(user) != scope || !long.TryParse(user.FindFirstValue("security_version"), out var version) ||
             !long.TryParse(user.FindFirstValue("exp"), out var exp) || exp is <= 0 or > 253402300799) return null;
@@ -229,7 +251,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
             if (proxy != null && !string.Equals(ProxyUninstallEvidence.StateDirectory(directory), state,
                 OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) return null;
             var grant = new Grant(plan, scope, expected, proxy, proxy == null ? null : ProxyUninstallEvidence.Capture(directory),
-                tunnel, version, user.FindFirstValue("amr")!, granted, expiry, Stamp(db));
+                tunnel, backup, version, user.FindFirstValue("amr")!, granted, expiry, Stamp(db));
             if (!grant.Current(db) || !grant.Matches(db)) return null;
             if (!Exists(db)) db.Database.ExecuteSqlRaw(Schema);
             if (!Exists(db)) return null;

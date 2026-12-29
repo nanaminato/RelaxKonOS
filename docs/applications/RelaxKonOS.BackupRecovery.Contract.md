@@ -43,7 +43,13 @@
 2. 核对后向 `POST /removal/apply` 提交原始 `review` 和单独确认的 `confirmedBackupId`。恢复占用、对象变化、错误确认和重复提交均拒绝。第 6 阶段在同一账本提交中撤下清单、登记精确清理范围并持久化回执。对象清理完成返回 200。文件被占用等情况返回 202，`cleanupPending` 为真，`Location` 指向回执。启动或后续备份时重试。
 3. 响应丢失后用同一账号和工作区的当前控制会话请求 `GET /removal/receipts/{planId}`，不重发删除请求。原备份创建幂等键不能复活已移除备份。源应用、其他备份、卷和秘密不在本次授权内。账本和回执仍会阻止平台清空。
 
-本接口用于在线独立删除。桌面端在应用部署的“定义备份”页读取已校验的备份，选定一条并核对完整 ID、时间和大小后提交。响应丢失时只查询原计划回执，待清理时可手动再次查询。未决计划只保存在当前窗口内。移动端见 [Android 任务与恢复说明](../../Client/RelaxKonOS.Client.Android/docs/features/OperationsRecovery.md)。整机卸载授权不包含此项。
+本接口用于在线独立删除。桌面端在应用部署的“定义备份”页读取已校验的备份，选定一条并核对完整 ID、时间和大小后提交。响应丢失时只查询原计划回执，待清理时可手动再次查询。未决计划只保存在当前窗口内。移动端见 [Android 任务与恢复说明](../../Client/RelaxKonOS.Client.Android/docs/features/OperationsRecovery.md)。整机卸载需要另行评审。
+
+### 系统版卸载时移除一份定义备份
+
+默认目录下的已校验备份可在保留平台数据卸载时单独选择。沿用上述备份路径前缀，改用 `POST /uninstall/review` 和 `POST /uninstall/authorize`。请求结构与单份删除相同，凭据分用途，不能互换。返回 `planId`、`backupId`、`authorizationId` 和 `expiresAt`。停服前可由原会话调用 `DELETE /api/v1.0/backup-recovery/uninstall/authorizations/{authorizationId}` 撤销。授权摘要绑定安装主库、账号、设备、控制租约、计划和具体清单修订。正常停服重新核对后才能交接。
+
+每笔授权绑定整个账本的文件身份，一份清单更新后其他评审随即失效。每次卸载限一份定义备份，使用[系统版参数](../../deployment/README.md#在隔离环境验收组件和业务数据卸载)。第 6 阶段先写入待清理范围与持久回执，在目标密文清理完成后消费主库授权。跨文件提交中断时，原修订不再有效。重装后按计划查回执，单独核实仍待清理的对象。不接受个人版、自定义目录、同时清空平台数据或续跑旧计划。
 
 ## 4. 恢复预检与提交
 

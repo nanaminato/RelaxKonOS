@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using RelaxKonOS.Server.Proxy;
 using RelaxKonOS.Server.Domain;
+using RelaxKonOS.Server.BackupRecovery;
 using RelaxKonOS.Server.Observations;
 using RelaxKonOS.Server.Tunnels;
 using RelaxKonOS.Protocol.Tunnels;
@@ -94,6 +95,7 @@ internal static class BookmarkUninstallChecks
                 return offline;
             }
 
+            CheckBackups(db, factory, validity, scope, user, directory).GetAwaiter().GetResult();
             var interrupted = Handoff(false, timeout: true);
             TestAssert.True(interrupted.Inspect(true) == null, "Interrupted shutdown must not seal.");
             var loggedOut = Handoff(true);
@@ -172,6 +174,51 @@ internal static class BookmarkUninstallChecks
             Console.WriteLine("PASS: P5 bookmark handoff, logout, supersession, drift, account isolation and single-use commit.");
         }
         finally { root.Delete(true); }
+    }
+
+    private static async Task CheckBackups(RelaxKonOsDbContext db, IDbContextFactory<RelaxKonOsDbContext> factory,
+        SessionValidityService validity, BusinessRemovalScope owner, ClaimsPrincipal principal, string directory)
+    {
+        var environment = new TestHostEnvironment(directory);
+        var options = new BackupRecoveryOptions
+        {
+            RootDirectory = BackupRecoveryOptions.DefaultDirectoryName,
+            KeyEncryptionKeyBase64 = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32))
+        };
+        var manifests = new BackupRecoveryManifestStore(environment, options);
+        var objects = new BackupRecoveryObjectStore(environment, options, new ConfigurationBackupRecoveryKeyProvider(options));
+        var entry = await BackupRecoveryKeyProviderChecks.CreateVerifiedAsync(manifests, objects, Guid.NewGuid(), options, "offline");
+        var id = entry.Manifest.BackupId;
+        var service = new BusinessUninstall(factory, validity, NullLogger<BusinessUninstall>.Instance);
+        service.Initialize(db);
+        BackupUninstallSelection Select()
+        {
+            var review = manifests.ReviewRemoval(id, owner, objects, uninstall: true);
+            return manifests.UninstallSelection(id, owner, new(review, id), objects);
+        }
+        var revoked = service.AuthorizeBackup(principal, Select(), default)!;
+        TestAssert.True(service.Revoke(owner, principal, revoked.AuthorizationId) &&
+            new OfflineBusinessRemoval(directory, revoked.AuthorizationId, false).Inspect(false) == null, "Revocation lost.");
+        var selection = Select();
+        var approval = service.AuthorizeBackup(principal, selection, default)!;
+        var target = BackupUninstallSelection.Kind + "." + id.ToString("N");
+        var offline = new OfflineBusinessRemoval(directory, approval.AuthorizationId, false);
+        TestAssert.True(!OfflineBusinessRemoval.ValidSelection(approval.AuthorizationId, false) &&
+            new OfflineBusinessRemoval(directory, approval.AuthorizationId, true).Inspect(false) == null &&
+            offline.Inspect(false)?.Single().Resource == target && !offline.Apply(target, null, default),
+            "Personal mode, purge or unsealed approval allowed backup removal.");
+        await service.StoppedAsync(default);
+        var path = selection.PathAt(directory);
+        File.Move(path, path + ".original");
+        File.Copy(path + ".original", path);
+        TestAssert.True(!offline.Apply(target, null, default) && File.Exists(path), "Backup replacement accepted.");
+        File.Delete(path);
+        File.Move(path + ".original", path);
+        TestAssert.True(offline.Apply(target, null, default) && !File.Exists(path) &&
+            new OfflineBusinessRemoval(directory, approval.AuthorizationId, false).Inspect(true) == null &&
+            new BackupRecoveryManifestStore(environment, options).RemovalReceipt(id, selection.PlanId, owner)
+                is { CleanupPending: false }, "Offline removal failed, repeated or lost receipt.");
+        Console.WriteLine("PASS P5 offline definition backup revocation, mode, shutdown seal, replaced object and single-use receipt.");
     }
 
     private static async Task CheckTunnels(RelaxKonOsDbContext db, IDbContextFactory<RelaxKonOsDbContext> factory,

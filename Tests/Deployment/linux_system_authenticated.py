@@ -166,6 +166,11 @@ if sys.argv[3:] == ["--backup-removal"]:
     if control.exists():
         state = json.loads(control.read_text())
         assert api(state["lookup"]) == state["receipt"]
+        removed = api(state["offlineLookup"])
+        assert removed["backupId"] == state["offlineId"] and removed["cleanupPending"] is False
+        assert removed["planId"] == state["offlinePlan"]
+        api("backup-recovery/backups/" + state["offlineId"], expected=404)
+        print("PASS LinuxSystem sealed offline removal receipt available after reinstall")
         assert api(applications + "/" + state["application"])["application"]["name"] == "backup-fixture"
         assert not api("backup-recovery/availability")["available"]
         print("PASS LinuxSystem reinstalled without recovery key, original controller account read receipt and source")
@@ -205,7 +210,28 @@ if sys.argv[3:] == ["--backup-removal"]:
     api(route + "/removal/apply", request, 409)
     api(route, expected=404)
     assert api(base + "/backups") == [] and api(applications + "/" + app_id)["application"]["name"] == "backup-fixture"
-    control.write_text(json.dumps(dict(lookup=lookup, receipt=receipt, application=app_id)))
+    offline = create_backup()
+    draft_key = None
+    base = "backup-recovery/backups/" + offline
+    immediate = api(base + "/removal/review", method="POST")
+    api(base + "/uninstall/authorize", dict(review=immediate, confirmedBackupId=offline), 409)
+    def approve():
+        review = api(base + "/uninstall/review", method="POST")
+        body = dict(review=review, confirmedBackupId=offline)
+        api(base + "/removal/apply", body, 409)
+        granted = api(base + "/uninstall/authorize", body)
+        assert granted["backupId"] == offline and granted["planId"] == review["planId"]
+        assert re.fullmatch("bdf-" + uuid.UUID(offline).hex + "-[0-9a-f]{64}", granted["authorizationId"])
+        api(base + "/uninstall/authorize", body, 409)
+        return granted
+    revoked = approve()["authorizationId"]
+    api("backup-recovery/uninstall/authorizations/" + revoked, method="DELETE", expected=204)
+    grant = approve()
+    assert path(offline).exists()
+    control.write_text(json.dumps(dict(lookup=lookup, receipt=receipt, application=app_id,
+        offlineId=offline, offlineLookup=base + "/removal/receipts/" + grant["planId"], offlinePlan=grant["planId"],
+        revoked=revoked, authorization=grant["authorizationId"])))
+    print("PASS LinuxSystem separate online and uninstall purposes, approval replay refused and authorization revoked")
     print("PASS LinuxSystem preflight, mismatched confirmation rejected, deletion, replay rejected, source preserved")
     sys.exit(0)
 

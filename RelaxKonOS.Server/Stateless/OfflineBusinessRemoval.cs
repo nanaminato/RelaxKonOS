@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using RelaxKonOS.Server.BackupRecovery;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using RelaxKonOS.Server.Proxy;
@@ -28,10 +29,10 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
     {
         if (list.Length > 1700) return false;
         var items = list.Split(',');
-        return items.Length is > 0 and <= 17 && items.Distinct().Count() == items.Length &&
+        return items.Count(BusinessUninstall.BackupId) <= 1 && items.Length is > 0 and <= 17 && items.Distinct().Count() == items.Length &&
             items.Skip(BrowserApiRoutes.IsUninstallAuthorizationId(items[0]) ? 1 : 0).Count() <= 16 &&
             items.Select((id, i) => i == 0 && BrowserApiRoutes.IsUninstallAuthorizationId(id) ||
-                system && (BusinessUninstall.ProxyId(id) || BusinessUninstall.TunnelId(id))).All(ok => ok);
+                system && (BusinessUninstall.BackupId(id) || BusinessUninstall.ProxyId(id) || BusinessUninstall.TunnelId(id))).All(ok => ok);
     }
 
     private RelaxKonOsDbContext Open(bool writable)
@@ -68,7 +69,7 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
 
     private bool Verify(RelaxKonOsDbContext db, bool requireSealed)
     {
-        if (Committed || !CheckSchema(db)) return false;
+        if (Committed || purge && ids.Any(BusinessUninstall.BackupId) || !CheckSchema(db)) return false;
         var current = new BusinessUninstall.Grant[ids.Length];
         if (grants != null) grants.CopyTo(current, 0);
         for (var i = next; i < ids.Length; i++)
@@ -162,6 +163,16 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             bool Safe() => Verify(db, true) && !ct.IsCancellationRequested &&
                 (!purge || expectedRevision != null && ReviewPurge() == expectedRevision);
             var owner = grant.Scope.UserId;
+            if (grant.Backup is { } backup)
+            {
+                using var tx = db.Database.BeginTransaction();
+                if (!Safe() || !BackupRecoveryManifestStore.CheckUninstall(directory, backup, grant.Scope,
+                    StillApproved, () => AuditIncomplete = true) || !BusinessUninstall.Consume(db, id)) return false;
+                tx.Commit();
+                AuditIncomplete = false;
+                next++;
+                return true;
+            }
             if (grant.Tunnel is { } tunnel)
             {
                 using var tx = db.Database.BeginTransaction();

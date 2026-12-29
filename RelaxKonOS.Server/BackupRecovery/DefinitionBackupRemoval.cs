@@ -13,7 +13,7 @@ internal sealed partial class BackupRecoveryManifestStore
     private sealed record Approval(DefinitionBackupRemovalReview Review, string Revision);
     private static readonly IDataProtector Proofs = new EphemeralDataProtectionProvider()
         .CreateProtector("RelaxKonOS.DefinitionBackup.Removal.v1");
-    private static readonly RecordRemovalDriver.Selection Selection = new("application-deployments.definition-backup",
+    private static readonly RecordRemovalDriver.Selection Selection = new(BackupUninstallSelection.Kind,
         "relaxkonos.application-deployments", "Retire the reviewed definition backup only. Preserve the source application.");
     private readonly HashSet<Guid> _restoring = [];
 
@@ -59,24 +59,25 @@ internal sealed partial class BackupRecoveryManifestStore
         var entry = _ledger.Entries.SingleOrDefault(e => e.Manifest.BackupId == id);
         if (_restoring.Contains(id) || entry?.Manifest.State != BackupRecoveryOperationState.Verified ||
             !objects.Matches(id, entry.EncryptedObjects.Single())) throw RemovalConflict();
-        var revision = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { _stamp, entry }, Json)));
-        return (entry, revision);
+        return (entry, RemovalRevision(entry));
     }
 
-    internal DefinitionBackupRemovalReview ReviewRemoval(Guid id, BusinessRemovalScope scope, BackupRecoveryObjectStore objects)
+    internal DefinitionBackupRemovalReview ReviewRemoval(Guid id, BusinessRemovalScope scope, BackupRecoveryObjectStore objects, bool uninstall = false)
     {
         lock (_gate)
         {
             var (entry, revision) = Inspect(id, objects);
             var review = new DefinitionBackupRemovalReview($"uplan-{Guid.NewGuid():N}", id, entry.Manifest.ApplicationId,
                 entry.Manifest.VerifiedAt!.Value, entry.Manifest.Objects.Single().Length, DateTimeOffset.UtcNow.AddMinutes(2), "");
-            return review with { Proof = Proofs.CreateProtector(scope.Binding).Protect(
+            return review with { Proof = Protector(scope, uninstall).Protect(
                 JsonSerializer.Serialize(new Approval(review, revision), Json)) };
         }
     }
 
-    internal async Task<DefinitionBackupRemovalReceipt> ApplyRemovalAsync(Guid id, BusinessRemovalScope scope,
-        DefinitionBackupRemovalRequest request, BackupRecoveryObjectStore objects, Func<bool> authorized, CancellationToken ct)
+    private static IDataProtector Protector(BusinessRemovalScope scope, bool uninstall) =>
+        Proofs.CreateProtector(uninstall ? "uninstall" : "immediate").CreateProtector(scope.Binding);
+
+    private static Approval VerifyRemoval(Guid id, BusinessRemovalScope scope, DefinitionBackupRemovalRequest request, bool uninstall)
     {
         if (request is not { Review: { Proof.Length: > 0 and <= 4096 } review } ||
             request.ConfirmedBackupId != id || review.BackupId != id || review.ExpiresAt <= DateTimeOffset.UtcNow)
@@ -84,11 +85,18 @@ internal sealed partial class BackupRecoveryManifestStore
         Approval? approval;
         try
         {
-            approval = JsonSerializer.Deserialize<Approval>(Proofs.CreateProtector(scope.Binding).Unprotect(review.Proof), Json);
+            approval = JsonSerializer.Deserialize<Approval>(Protector(scope, uninstall).Unprotect(review.Proof), Json);
         }
         catch (Exception error) when (error is CryptographicException or FormatException or JsonException) { throw RemovalConflict(); }
         if (approval?.Review != (review with { Proof = "" })) throw RemovalConflict();
+        return approval;
+    }
 
+    internal async Task<DefinitionBackupRemovalReceipt> ApplyRemovalAsync(Guid id, BusinessRemovalScope scope,
+        DefinitionBackupRemovalRequest request, BackupRecoveryObjectStore objects, Func<bool> authorized, CancellationToken ct)
+    {
+        var approval = VerifyRemoval(id, scope, request, uninstall: false);
+        var review = approval.Review;
         lock (_gate)
         {
             ct.ThrowIfCancellationRequested();
@@ -98,11 +106,7 @@ internal sealed partial class BackupRecoveryManifestStore
             {
                 if (!objects.Matches(id, obj) || !authorized() || DateTimeOffset.UtcNow >= review.ExpiresAt) return 0;
                 ct.ThrowIfCancellationRequested();
-                var record = new RemovalRecord(review.PlanId, id, entry.Manifest.ApplicationId, scope.UserId,
-                    scope.WorkspaceId, entry.IdempotencyReference, DateTimeOffset.UtcNow);
-                Commit(new Ledger([.. _ledger.Entries.Where(e => e.Manifest.BackupId != id)],
-                    [.. _ledger.Retirements, new BackupRetirement(id, obj.PathStamp, obj.CiphertextSha256)],
-                    [.. _ledger.Removals, record]));
+                CommitRemoval(review.PlanId, scope, entry);
                 return 1;
             }
             if (!RecordRemovalDriver.Execute(review.PlanId, review.ExpiresAt, approval.Revision, revision, 1,
@@ -113,6 +117,17 @@ internal sealed partial class BackupRecoveryManifestStore
         // allow a retry to select another object. Do not drain unrelated retirements.
         await objects.ReconcileAsync(this, CancellationToken.None, id);
         return RemovalReceipt(id, review.PlanId, scope) ?? throw RemovalConflict();
+    }
+
+    private void CommitRemoval(string planId, BusinessRemovalScope scope, BackupManifestEntry entry)
+    {
+        var id = entry.Manifest.BackupId;
+        var obj = entry.EncryptedObjects.Single();
+        var record = new RemovalRecord(planId, id, entry.Manifest.ApplicationId, scope.UserId,
+            scope.WorkspaceId, entry.IdempotencyReference, DateTimeOffset.UtcNow);
+        Commit(new Ledger([.. _ledger.Entries.Where(e => e.Manifest.BackupId != id)],
+            [.. _ledger.Retirements, new BackupRetirement(id, obj.PathStamp, obj.CiphertextSha256)],
+            [.. _ledger.Removals, record]));
     }
 
     internal DefinitionBackupRemovalReceipt? RemovalReceipt(Guid id, string planId, BusinessRemovalScope scope)

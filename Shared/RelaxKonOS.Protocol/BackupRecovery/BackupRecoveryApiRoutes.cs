@@ -14,6 +14,9 @@ public static class BackupRecoveryApiRoutes
     public const string DefinitionBackupRequestPattern = "/applications/{applicationId:guid}/definition-backup-request";
     public const string ApplicationBackupsPattern = "/applications/{applicationId:guid}/backups";
     public const string BackupPattern = "/backups/{backupId:guid}";
+    public const string UninstallReviewPattern = BackupPattern + "/uninstall/review";
+    public const string UninstallAuthorizePattern = BackupPattern + "/uninstall/authorize";
+    public const string UninstallRevokePattern = "/uninstall/authorizations/{authorizationId}";
     public const string RemovalReviewPattern = BackupPattern + "/removal/review";
     public const string RemovalApplyPattern = BackupPattern + "/removal/apply";
     public const string RemovalReceiptPattern = BackupPattern + "/removal/receipts/{planId}";

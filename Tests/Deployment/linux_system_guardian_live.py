@@ -87,6 +87,9 @@ def remove(*options, expect=0):
         expected.extend([("ProcessExplicitComponents", target), ("VerifyComponentReceipts", target)])
     if "--bookmark-authorization" in options:
         expected.append(("ProcessExplicitBusinessData", "browser.bookmarks"))
+    if "--backup-authorization" in options:
+        approval = options[options.index("--backup-authorization") + 1]
+        expected.append(("ProcessExplicitBusinessData", "application-deployments.definition-backup." + approval.split("-")[1]))
     if "--proxy-authorizations" in options:
         for code in options[options.index("--proxy-authorizations") + 1].split(","):
             kind, resource, _ = code.split("-")
@@ -456,7 +459,21 @@ if Path('/opt/test-backup-removal').is_file():
     assert 'purge-blocked retained=application-deployments.state. Data was preserved.' in denial.splitlines()
     assert original == [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
     print('PASS LinuxSystem retained application and ledger blocked purge before shutdown')
-    remove()
+    handoff = json.loads(Path('/opt/backup-receipt').read_text())
+    approved = handoff['authorization']
+    ciphertext = data/'server/backup-recovery/objects'/uuid.UUID(handoff['offlineId']).hex/'definition.rkbr'
+    original_bytes = ciphertext.read_bytes()
+    remove('--backup-authorization', handoff['revoked'], expect=66)
+    remove('--backup-authorization', approved, '--remove-data', expect=64)
+    ciphertext.write_bytes(original_bytes + b'changed')
+    remove('--backup-authorization', approved, expect=66)
+    assert ciphertext.read_bytes() == original_bytes + b'changed'
+    assert original == [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
+    ciphertext.write_bytes(original_bytes)
+    print('PASS LinuxSystem revoked, purge combination and ciphertext drift refused before shutdown')
+    remove('--backup-authorization', approved)
+    assert not ciphertext.exists()
+    print('PASS LinuxSystem stage six removed selected definition backup before program removal')
     assert install() == identity
     verify_backup()
     remove()
