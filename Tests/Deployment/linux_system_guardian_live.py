@@ -794,6 +794,90 @@ if Path('/opt/test-tunnel-client').is_file():
     print('PASS LinuxSystem tunnel client uninstall and cleanup')
     sys.exit(0)
 
+
+def seed_proxy_orphan():
+    key = str(uuid.uuid4())
+    # A disconnected definition, never fetched or decrypted. Profile creation and
+    # every approval use the production HTTP pipeline.
+    db = sqlite3.connect((data/'server/relaxkonos.db').as_uri()+'?mode=rw', uri=True)
+    try:
+        db.execute("""INSERT INTO proxy_subscriptions(subscription_id,name,profile_id,protected_url,created_at,updated_at)
+                    VALUES(?,'Disposable orphan',?,'fixture',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""",
+                   (key, str(uuid.uuid4())))
+        db.commit()
+    finally:
+        db.close()
+    return key
+
+
+if Path('/opt/test-proxy-client').is_file():
+    import secrets
+    password = secrets.token_urlsafe(32)
+    subprocess.run(['chpasswd'], input='rktest:' + password + '\n', text=True, check=True, timeout=15)
+    control = Path('/opt/test-proxy-rows')
+
+    def check_proxy():
+        version = Path(f'/proc/{pid("server")}/exe').resolve(strict=True).parent.parent.name
+        subprocess.run([sys.executable, '/opt/recovery-roles.py', version, 'rktest', '--proxy-client'],
+                       input=password + '\n', text=True, check=True, timeout=60)
+
+    control.write_text(json.dumps(dict(orphan=seed_proxy_orphan())))
+    check_proxy()
+    state = json.loads(control.read_text())
+    profile, orphan_id = state['selected'], state['orphan']
+    before = [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
+    assert not (data/'managed-mihomo').exists()
+    fields = receive_approval('android', password + ' ' + profile + ' ' + orphan_id, 485, count=6)
+    plans, revoked, issued = fields[:2], fields[2:4], fields[4:]
+    assert all(re.fullmatch('uplan-[a-f0-9]{32}', plan) for plan in plans)
+    for pair in (revoked, issued):
+        assert re.fullmatch('sub-' + uuid.UUID(orphan_id).hex + '-[a-f0-9]{64}', pair[0])
+        assert re.fullmatch('prf-' + uuid.UUID(profile).hex + '-[a-f0-9]{64}', pair[1])
+    for code in revoked:
+        remove('--proxy-authorizations', code, expect=66)
+    remove('--proxy-authorizations', ','.join(issued), '--remove-data', expect=66)
+    assert before == [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
+    print('PASS LinuxSystem refused both revoked codes and incomplete purge before stopping any service')
+    remove('--proxy-authorizations', ','.join(issued))
+    confirm_client_closed()
+    assert data.exists() and not program.exists()
+    audit = [json.loads(line) for line in (data/'proxy/state/proxy-audit.jsonl').read_text().splitlines()]
+    assert [(e['planId'], e['result']) for e in audit if e.get('planId') in plans] == [
+        (plan, result) for plan in plans for result in ('started', 'succeeded')]
+    print('PASS Android orphan then profile received ordered started and succeeded audits')
+    control.write_text(json.dumps(dict(state, plans=plans)))
+    assert install() == identity
+    running = pid('server')
+    remove('--proxy-authorizations', ','.join(issued), expect=66)
+    assert running and pid('server') == running
+    print('PASS original installation identity and proxy batch replay refused without stopping Core')
+    check_proxy()
+    # A proxy inventory may register a Helper ledger even on an otherwise clean system.
+    # The platform cannot authorize removal of that runtime by deleting two business records.
+    runtime = data/'managed-mihomo'
+    if runtime.exists():
+        import hashlib
+        ledger = runtime/'state/archive-state.json'
+        def fingerprint():
+            assert ledger.is_file() and not ledger.is_symlink()
+            return ledger.stat().st_ino, hashlib.sha256(ledger.read_bytes()).digest()
+        original = fingerprint()
+        denial = remove('--remove-data', expect=66)
+        assert 'Unresolved transaction, workload, mount or retained component dependency.' in denial.splitlines()
+        assert running == pid('server') and original == fingerprint()
+        removal = remove('--remove-components', 'mihomo', '--remove-data', expect=66)
+        assert 'Module recovery, unreadable state or retained runtime files prevent component cleanup.' in removal.splitlines()
+        assert running == pid('server') and original == fingerprint()
+        remove()
+        assert not program.exists() and original == fingerprint()
+        print('PASS managed Mihomo ledger protected from both purge attempts and unchanged after retained uninstall')
+    else:
+        remove('--remove-data')
+        assert not data.exists() and not program.exists()
+        print('PASS LinuxSystem clean proxy fixture purged without runtime remnants')
+    print('PASS LinuxSystem proxy client uninstall and cleanup')
+    sys.exit(0)
+
 if Path('/opt/test-bookmark-uninstall').is_file():
     import secrets
     password = secrets.token_urlsafe(32)
@@ -836,17 +920,7 @@ if Path('/opt/test-bookmark-uninstall').is_file():
     def orphan(previous=None):
         if not proxy_test:
             return
-        key = str(uuid.uuid4())
-        # A disconnected definition, never fetched or decrypted. Profile creation and
-        # every approval use the production HTTP pipeline.
-        db = sqlite3.connect((data/'server/relaxkonos.db').as_uri()+'?mode=rw', uri=True)
-        try:
-            db.execute("""INSERT INTO proxy_subscriptions(subscription_id,name,profile_id,protected_url,created_at,updated_at)
-                        VALUES(?,'Disposable orphan',?,'fixture',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)""",
-                       (key, str(uuid.uuid4())))
-            db.commit()
-        finally:
-            db.close()
+        key = seed_proxy_orphan()
         rows = dict(orphan=key)
         if previous:
             rows['previous'] = {k: {field: v[field] for field in ('planId', 'recordId', 'property')}

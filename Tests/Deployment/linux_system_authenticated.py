@@ -177,6 +177,41 @@ def sign_in(device):
                                   deviceName=device, clientVersion="1.0"))["tokens"]
 
 
+if sys.argv[3:] == ["--proxy-client"]:
+    assert user == "rktest" and Path(__file__) == Path("/opt/recovery-roles.py")
+    assert Path("/run/systemd/container").read_text().strip() == "systemd-nspawn"
+    control = Path("/opt/test-proxy-rows")
+    saved = json.loads(control.read_text())
+    login = sign_in("Proxy handoff verification")
+    token = login["accessToken"]
+    if "plans" not in saved:
+        assert not api("proxy/profiles")
+        for field, name in (("selected", "Selected"), ("keep", "Other")):
+            _, raw = api("proxy/profiles", dict(name=name, engineId="mihomo"), 201, return_wire=True)
+            profile = json.loads(raw)
+            assert not profile["isActive"]
+            saved[field] = profile["id"]
+        assert saved["selected"] != saved["keep"]
+        control.write_text(json.dumps(saved))
+        print("PASS two distinct inactive Mihomo profiles created over HTTP")
+    else:
+        sub, draft = saved["plans"]
+        receipt = api("proxy/subscriptions/removal/receipts/" + sub)
+        assert receipt["planId"] == sub and receipt["subscriptionId"] == saved["orphan"] and receipt["profileMissing"]
+        receipt = api("proxy/profiles/removal/receipts/" + draft)
+        assert receipt["planId"] == draft and receipt["profileId"] == saved["selected"]
+        assert not api("proxy/subscriptions/removal/orphans")
+        keep, = api("proxy/profiles")
+        assert keep["id"] == saved["keep"] and keep["name"] == "Other"
+        path = "proxy/profiles/" + saved["keep"] + "/removal/"
+        review = api(path + "review", method="POST")
+        api(path + "apply", dict(review=review, confirmedProfileId=saved["keep"]))
+        assert not api("proxy/profiles")
+        print("PASS reinstalled LinuxSystem matched both receipts, neighbour retained and removed separately")
+    api("auth/logout", dict(refreshToken=login["refreshToken"]), expected=204)
+    sys.exit(0)
+
+
 if sys.argv[3:] == ["--tunnel-client"]:
     import hashlib
     assert user == "rktest" and Path(__file__) == Path("/opt/recovery-roles.py")

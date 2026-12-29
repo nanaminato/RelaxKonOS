@@ -36,6 +36,12 @@ Tailscale 完整偏好与退出登录验证须包含：偏好未变不生成计�
 
 守护观察停止的竞争回归须包含不响应取消的状态/工作负载与详情/日志回调：离页后普通读取不能锁住加载状态，返回后的新读取可完成，旧回调不能恢复旧定义、日志或修改新请求状态。`GuardianViewModelTest` 检查调度竞争；`GuardianCancellationFlowTest` 实际移除并重挂生产页面，并通过 Activity 的 RESUMED → STARTED → RESUMED 转换，验证停止观察、新读取及创建入口恢复。隔离回调不替代真实 Agent 网络、锁屏、进程回收及完整后台生命周期验收。
 
+## 代理档案和失联订阅卸载交接
+
+在只读手机模拟器安装 `-PrelaxkonIsolatedReview=true` 的 debug 和 androidTest 包。用[系统版隔离验收](../../../../deployment/README.md#在隔离环境验收组件和业务数据卸载)的 `--proxy-android` 和 `kind="proxy"` 运行 `ProxyUninstallHandoffReviewTest.system`。驱动通过 `proxyPipe` 传入一次性登录信息及两条记录 ID。只允许隔离应用和本地 shell 访问，禁止输出截图、UI 树、授权码和原始仪器测试报告。
+
+验证初始无勾选、按顺序评审失联订阅和停用档案、取消、首批签发与关闭撤销、重新签发后显示及无障碍文本遮蔽。保持窗口直到主机完成卸载，关闭时应提示状态未知。宿主需验证撤销码、部分清空、审计顺序、原身份重装、消费后拒绝重放、两份回执及另一档案。核对受管台账的保留边界，只有没有残留时才接受清空成功。
+
 ## 隧道定义和空档案卸载交接
 
 使用只读、可丢弃的手机模拟器和 `-PrelaxkonIsolatedReview=true` 构建的 debug 应用及 androidTest 包。按[系统版隔离验收](../../../../deployment/README.md#在隔离环境验收组件和业务数据卸载)分别选择定义和空档案，调用 `linux_uninstall_clients.py` 并设置 `kind="tunnel"`。驱动通过 `tunnelPipe` 启动 `TunnelUninstallHandoffReviewTest.system`，凭据和授权码只经临时私有通道传递。不得打印 UI 树、截图或转存原始仪器测试输出。

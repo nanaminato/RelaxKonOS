@@ -34,7 +34,11 @@ def android_client(stack, device, port, target, password, kind):
     local = android("forward", "tcp:0", "localabstract:" + name)
     require(local.isdigit() and 1024 <= int(local) <= 65535, "No Android control socket")
     stack.callback(android, "forward", "--remove", "tcp:" + local)
-    if kind == "tunnel":
+    if kind == "proxy":
+        case = "app.relaxkonos.mobile.ui.manage.proxy.ProxyUninstallHandoffReviewTest"
+        pipe = "proxyPipe"
+        target = b"rktest " + target
+    elif kind == "tunnel":
         case = "app.relaxkonos.mobile.ui.manage.tunnels.TunnelUninstallHandoffReviewTest"
         pipe = "tunnelPipe"
         target = b"rktest " + target
@@ -50,7 +54,7 @@ def android_client(stack, device, port, target, password, kind):
 
     def report_frames(report):
         # A UI failure can include the complete text tree. Emit only source line numbers.
-        frames = re.findall(rb"((?:Backup|Compose|TunnelUninstall)HandoffReviewTest|TunnelsViewModel)\.kt:(\d+)", report)
+        frames = re.findall(rb"((?:Backup|Compose|ProxyUninstall|TunnelUninstall)HandoffReviewTest|TunnelsViewModel)\.kt:(\d+)", report)
         if frames:
             print("FAIL Android test frames", [(name.decode("ascii"), int(line)) for name, line in frames[:6]], flush=True)
 
@@ -131,7 +135,7 @@ def desktop_client(stack, assembly, port, target, password, kind):
 
 def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
     """boot is the running isolated boot future. The caller owns its private root."""
-    require(kind in ("compose", "backup") or (kind == "tunnel" and device is not None), "Missing handoff type")
+    require(kind in ("compose", "backup") or (kind in ("proxy", "tunnel") and device is not None), "Missing handoff type")
     require((device is None) != (desktop is None), "Select a single client")
     stage = "android" if device is not None else "desktop"
     require(re.fullmatch(r"/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+", root)
@@ -159,7 +163,7 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
                 payload = login.read(128)
             sftp.remove(root + "/login")
             identifier = rb"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"
-            pattern = identifier + b" " + identifier if kind in ("backup", "tunnel") else rb"rkhttp[a-f0-9]{32}"
+            pattern = identifier + b" " + identifier if kind in ("backup", "tunnel", "proxy") else rb"rkhttp[a-f0-9]{32}"
             require(re.fullmatch(rb"[a-zA-Z0-9_-]{43} " + pattern, payload), "Invalid login file")
             password, target = payload.split(b" ", 1)
             relay = stack.enter_context(socketserver.ThreadingTCPServer(("127.0.0.1", 0), stream_handler(ssh, root)))
@@ -171,8 +175,14 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
             for expected in ("LOGIN", "INVENTORY", "REVOKED"):
                 require(stream.readline(100).strip() == expected.encode(), stage + " failed at " + expected)
                 print("PASS", stage, "LinuxSystem", kind, expected, flush=True)
-            pair = stream.readline(242 if kind == "tunnel" else 216).strip()
-            if kind == "tunnel":
+            pair = stream.readline({"proxy": 487, "tunnel": 242}.get(kind, 216)).strip()
+            if kind == "proxy":
+                profile, orphan = target.split()
+                sub = b"sub-" + orphan.replace(b"-", b"") + b"-[a-f0-9]{64}"
+                draft = b"prf-" + profile.replace(b"-", b"") + b"-[a-f0-9]{64}"
+                pattern = b" ".join([b"uplan-[a-f0-9]{32}"] * 2 + [sub, draft] * 2)
+                require(re.fullmatch(pattern, pair) and len(set(pair.split())) == 6, "Invalid proxy approval")
+            elif kind == "tunnel":
                 profile, record = target.split()
                 code = (b"tpf-" if profile == record else b"tdf-") + record.replace(b"-", b"") + b"-[a-f0-9]{64}"
                 require(re.fullmatch(identifier + b" " + code + b" " + code, pair) and len(set(pair.split())) == 3,
