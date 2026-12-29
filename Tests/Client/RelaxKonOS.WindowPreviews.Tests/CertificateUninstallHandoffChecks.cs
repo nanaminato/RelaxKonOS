@@ -23,7 +23,7 @@ using RelaxKonOS.Protocol.ServerCenter;
 internal static class CertificateUninstallHandoffChecks
 {
     // All secrets and selections travel over inherited private pipes. Return only stage numbers on failure.
-    internal static async Task<int> RunAsync(string address, ShellSettings settings, ISystemLanguage language)
+    internal static async Task<int> RunAsync(string address, ShellSettings settings, ISystemLanguage language, bool linux)
     {
         if (!OperatingSystem.IsWindows() || !Console.IsInputRedirected || !Console.IsOutputRedirected ||
             !Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme != "https" || uri.Port < 1024 ||
@@ -39,9 +39,11 @@ internal static class CertificateUninstallHandoffChecks
             var password = await Console.In.ReadLineAsync(ct);
             var pin = await Console.In.ReadLineAsync(ct);
             var rawId = await Console.In.ReadLineAsync(ct);
-            if (account == null || !Regex.IsMatch(account, @"\Arkbook[a-f0-9]{12}\z") ||
-                password is not { Length: 44 } || !password.StartsWith("Aa1!", StringComparison.Ordinal) ||
-                pin is not { Length: 64 } || !pin.All(char.IsAsciiHexDigitUpper) ||
+            if (account == null || password == null || (linux
+                ? account != "rktest" || !Regex.IsMatch(password, @"\A[A-Za-z0-9_-]{43}\z")
+                : !Regex.IsMatch(account, @"\Arkbook[a-f0-9]{12}\z") ||
+                    password.Length != 44 || !password.StartsWith("Aa1!", StringComparison.Ordinal))) return 64;
+            if (pin is not { Length: 64 } || !pin.All(char.IsAsciiHexDigitUpper) ||
                 !Guid.TryParseExact(rawId, "D", out var id) || id == Guid.Empty) return 64;
             using var http = new HttpClient(new HttpClientHandler
             {
@@ -54,6 +56,7 @@ internal static class CertificateUninstallHandoffChecks
                 new(account, password, ClientPlatformKind.Windows, "certificate-desktop", "1.0.4"), false, false, ct);
             var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", $"certificate-{Guid.NewGuid():N}.json"));
             if (!new ExternalServerConnection(memory.Capture(session)).IsController) return 172;
+            if (linux) Console.WriteLine("LOGIN");
             stage = 173;
             var permissions = new CertificateCapabilityChecks.Permission();
             permissions.Granted.UnionWith([AppPermissions.ServerCertificatesRead, AppPermissions.ServerCertificatesManage]);
@@ -75,6 +78,7 @@ internal static class CertificateUninstallHandoffChecks
                 vm.Certificates.Count != 2) return 176;
             var leaf = vm.Certificates.Single(row => row.Id == id);
             if (leaf.FingerprintSha256?.Replace(":", "") != pin || leaf.PrimaryDomain != "localhost") return 177;
+            if (linux) Console.WriteLine("INVENTORY");
             vm.SelectedCertificate = leaf;
             var count = 0;
             string? plan = null;
@@ -97,6 +101,17 @@ internal static class CertificateUninstallHandoffChecks
                 stage = attempt == 2 ? 180 : 190;
                 var issuing = command.ExecuteAsync(null);
                 while (!issuing.IsCompleted && windows.Windows.Count == 1) await Task.Delay(40, ct);
+                if (linux && !issuing.IsCompleted && windows.Windows.Count == 2 &&
+                    windows.Windows.Single(w => w.IsModalDialog).View.Content is StackPanel prompt &&
+                    prompt.Children.OfType<TextBox>().ToArray() is [var user, var secret] && secret.PasswordChar != '\0')
+                {
+                    user.Text = account;
+                    secret.Text = password;
+                    prompt.Children.OfType<StackPanel>().Single().Children.OfType<Button>().Single(b => b.Classes.Contains("primary"))
+                        .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    while (!issuing.IsCompleted && windows.Windows.All(w => !w.IsModalDialog || w.View.Content is not Grid))
+                        await Task.Delay(40, ct);
+                }
                 if (count != attempt || issuing.IsCompleted || windows.Windows.Count != 2 || vm.DeleteCommand.CanExecute(null)) return stage;
                 stage++;
                 host.UpdateLayout();
@@ -113,7 +128,8 @@ internal static class CertificateUninstallHandoffChecks
                 if (attempt == 3)
                 {
                     if (revoked == null || revoked == code || await context.Certificates.GetUninstallReceiptAsync(plan!, ct) != null) return 193;
-                    Console.WriteLine(JsonSerializer.Serialize(new { Code = code, Revoked = revoked, Plan = plan }));
+                    if (linux) Console.WriteLine($"{plan} {revoked} {code}");
+                    else Console.WriteLine(JsonSerializer.Serialize(new { Code = code, Revoked = revoked, Plan = plan }));
                     Console.Out.Flush();
                     if (await Task.Run(Console.ReadLine, ct).WaitAsync(ct) != "REMOVED") return 194;
                 }
@@ -129,6 +145,7 @@ internal static class CertificateUninstallHandoffChecks
                 {
                     if (await context.Certificates.RevokeUninstallAsync(new(code), ct)) return 187;
                     revoked = code;
+                    if (linux) Console.WriteLine("REVOKED");
                 }
             }
             Console.WriteLine("CLOSED");

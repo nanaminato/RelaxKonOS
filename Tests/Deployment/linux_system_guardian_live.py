@@ -485,6 +485,21 @@ if certificate_removal:
         control = Path('/opt/leaf-control')
         approved = json.loads(control.read_bytes())
         option = '--certificate-authorization'
+        clients = Path('/opt/test-certificate-client')
+        if clients.is_file():
+            kind = clients.read_text()
+            import hashlib
+            import ssl
+            leaf = data/'server/managed-certificates'/approved['leaf']/'nginx-fullchain.pem'
+            pin = hashlib.sha256(ssl.PEM_cert_to_DER_cert(leaf.read_text())).hexdigest().upper()
+            plan, revoked, grant = receive_approval(kind, f"{password} {pin} {approved['leaf']}", 242, count=3)
+            assert re.fullmatch('uplan-[a-f0-9]{32}', plan) and plan != approved['plan']
+            prefix = 'crt-' + approved['leaf'].replace('-', '') + '-'
+            assert all(re.fullmatch(prefix + '[a-f0-9]{64}', code) for code in (revoked, grant))
+            remove(option, approved['grant'], expect=66)
+            approved.update(plan=plan, revoked=revoked, grant=grant)
+            control.write_text(json.dumps(approved))
+            print('PASS LinuxSystem certificate', kind, 'handoff and prior session approval refused')
         remove(option, approved['revoked'], expect=66)
         remove(option, approved['grant'], '--remove-data', expect=64)
         assert original == [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
@@ -495,6 +510,8 @@ if certificate_removal:
         remove(option, approved['grant'])
         assert data.exists() and not program.exists() and not (material/approved['leaf']).exists()
         assert sibling.stat().st_ino == stamp
+        if clients.is_file():
+            confirm_client_closed()
         print('PASS LinuxSystem certificate stage six removed only the authorized material and retained platform data')
         first_identity = identity
         identity = install(tls=True)

@@ -28,7 +28,10 @@ class CertificateHandoffReviewTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private fun action(id: Int) = rule.onNode(hasClickAction() and hasText(rule.activity.getString(id)))
 
-    @Test fun windowsSystem() {
+    @Test fun windowsSystem() = handoff(windows = true)
+    @Test fun linuxSystem() = handoff(windows = false)
+
+    private fun handoff(windows: Boolean) {
         val name = InstrumentationRegistry.getArguments().getString("certificatePipe")
         org.junit.Assume.assumeTrue(name != null)
         require(name != null && name.matches(Regex("rk-certificate-[a-f0-9]{32}")))
@@ -39,20 +42,24 @@ class CertificateHandoffReviewTest {
             socket.accept().use { client ->
                 require(client.peerCredentials.uid in setOf(0, 2000))
                 client.soTimeout = 160_000
-                exercise(app, client, name)
+                exercise(app, client, name, windows)
             }
         } finally { socket.close() }
     }
 
-    private fun exercise(app: RelaxKonApplication, client: LocalSocket, name: String) {
+    private fun exercise(app: RelaxKonApplication, client: LocalSocket, name: String, windows: Boolean) {
         val input = client.inputStream.bufferedReader()
         val output = client.outputStream.bufferedWriter()
         fun send(line: String) { output.write(line); output.newLine(); output.flush() }
         send(name)
         val host = input.readLine().split(' ')
         require(host.size == 5 && host[0].toInt() in 1024..65535 &&
-            host[1].matches(Regex("rkbook[a-f0-9]{12}")) && host[2].matches(Regex("[A-F0-9]{64}")) &&
-            host[3].matches(Regex("[0-9a-f-]{36}")) && host[4].matches(Regex("Aa1![0-9a-f]{60}")))
+            host[2].matches(Regex("[A-F0-9]{64}")) && host[3].matches(Regex("[0-9a-f-]{36}")))
+        if (windows) {
+            require(host[1].matches(Regex("rkbook[a-f0-9]{12}")) && host[4].matches(Regex("Aa1![0-9a-f]{60}")))
+        } else {
+            require(host[1] == "rktest" && host[4].matches(Regex("[A-Za-z0-9_-]{43}")))
+        }
         val session = app.container.session
         val url = "https://127.0.0.1:" + host[0]
         val store = ViewModelStore()
