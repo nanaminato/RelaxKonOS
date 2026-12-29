@@ -123,13 +123,15 @@ def verify_certificate_purge(api, launch, purge_status, data, env):
             process.terminate()
             process.wait(timeout=25)
     with sqlite3.connect(data/'relaxkonos.db') as db:
-        assert db.execute('SELECT MAX(version) FROM relaxkonos_host_schema_migrations').fetchone() == (42,)
+        assert db.execute('SELECT version FROM relaxkonos_host_schema_migrations WHERE version >= 42 ORDER BY version'
+                          ).fetchall() == [(42,), (43,)]
+        assert db.execute('SELECT COUNT(*) FROM docker_compose_roots').fetchone() == (0,)
         for table in ('certificate_records', 'certificate_deployment_records', 'acme_account_records'):
             assert db.execute('SELECT COUNT(*) FROM '+table).fetchone() == (0,)
         assert db.execute('SELECT relative_path FROM certificate_material_roots ORDER BY relative_path').fetchall() == [
             ('data/certificates',), ('data/custom-material',)]
     db.close()
-    print('PASS issued managed leaf', identifier, 'schema 42, empty certificate metadata, retired root registered with module off',
+    print('PASS issued managed leaf', identifier, 'schema 43, empty certificate metadata, retired root registered with module off',
           flush=True)
     assert purge_status() == 66
     managed.rename(held)
@@ -313,3 +315,32 @@ def verify(api, docker, restart, data, repository, calls, env, handoff):
     assert docker('ps', '-aq', '--no-trunc') == rolled[0]
     check_disk()
     print('PASS real rollback to original version 1, same volume, replacement', rolled[0], flush=True)
+
+    # The disposable worker and volume are isolated from the host engine.
+    def remove(key):
+        response = api(path, dict(confirmed=True, deleteVolumes=False), method='DELETE', key=key, expected=202)
+        until = time.monotonic() + 60
+        while True:
+            result = api(prefix+'operations/'+response['operationId'])
+            if result['state'].lower() not in ('queued', 'running'):
+                return result
+            assert time.monotonic() < until
+            time.sleep(.2)
+
+    unknown = rolled[3].parent/'not-a-deployment-input'
+    marker = secrets.token_bytes(32)
+    with unknown.open('xb') as stream:
+        stream.write(marker)
+    rejected = remove(uuid.uuid4().hex)
+    assert rejected['state'].lower() == 'failed' and rejected['problemCode'].endswith('resource_conflict')
+    assert unknown.read_bytes() == marker and check_mount(0, first) == rolled
+    unknown.unlink()
+    print('PASS unrelated file blocked deletion before stop, existing worker and secret remained intact', flush=True)
+    key = uuid.uuid4().hex
+    removed = remove(key)
+    assert removed['state'].lower() == 'succeeded'
+    assert not rolled[3].parent.exists() and not docker('ps', '-aq')
+    assert docker('volume', 'ls', '-q') == rolled[-1]
+    api(path, expected=404)
+    assert remove(key)['operationId'] == removed['operationId']
+    print('PASS verified mount removed after rollback, named volume retained and deletion replayed', flush=True)

@@ -1,0 +1,18 @@
+PASS verified systemd runner
+PASS starting private Docker deployment secret recovery and mount deletion
+PASS retired configuration directory recorded with module disabled
+PASS offline purge gate 66/0/66/66/0, retained ledger unchanged, symlink refused
+PASS issued managed leaf [id] schema 43, empty certificate metadata, retired root registered with module off
+PASS offline certificate purge gate 66/0/66/66/0, linked directory refused, all 6 files unchanged
+PASS created versioned configuration and volume application [id]
+PASS revisions [id] [id] mounted version 2, definition version 3, worker [id] 852
+PASS pre-rotation descriptor, absent file, link, changed value, open permissions and missing ledger refused
+PASS rebind and replay masked values, worker and file unchanged, requests 7
+PASS old session masked all deployment reads and denied export, restore and stop; new controller verified 3 versions
+PASS real rollback to original version 1, same volume, replacement [id]
+PASS unrelated file blocked deletion before stop, existing worker and secret remained intact
+PASS verified mount removed after rollback, named volume retained and deletion replayed
+PASS private deployment secret recovery
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+PASS upload removed

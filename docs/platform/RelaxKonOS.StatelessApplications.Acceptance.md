@@ -2,7 +2,7 @@
 
 本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
 
-## 第 308 至 526 轮按安装模式复核
+## 第 308 至 527 轮按安装模式复核
 
 | 模式 | 应用和已验证行为 | 本轮未覆盖 |
 | --- | --- | --- |
@@ -11,7 +11,7 @@
 | WindowsUser | [564 包跨进程复验](#business-order-502)、[562 包跨进程复验](#personal-browser-501)、[书签与历史停服交接（跨进程测试）](#personal-browser-500)、[防火墙共享预检与模拟操作](#firewall-retention-390)、[共享预检与模拟操作](#tailscale-disable-386)、[Tailscale 回执变化的模拟删除](#tailscale-purge-384)、[卸载协调器程序与模拟删除](#purge-revision-382) | 仍需在非管理员桌面确认专属 Helper 的 UAC |
 | LinuxUser | [563 包浏览器交接复验](#business-order-502)、[历史和书签联合卸载及重装回执](#browser-history-481)、[三库及事务日志恢复](#linux-user-databases-476)、[恢复文件与桌面预览](#sqlite-recovery-preview-471)、[清空中断后的主库与日志恢复](#sqlite-recovery-470)、[书签撤销及代理拒绝](#revocation-post-463)、[隧道卸载权限拒绝](#tunnel-windows-462)、[自定义 Compose 存储](#compose-storage-452)、[主库与写前日志变化](#database-reinstall-450)、[重装身份配对](#linux-identity-pair-449)、[主库目录删除受阻](#database-stop-445)、[备份清单丢失后的重装](#backup-orphans-440)、[程序删除中断](#partial-program-438)、[缓存删除失败与原身份重装](#partial-data-436)、[首项程序删除前续跑](#user-retry-433)、[Nginx 文件保留](#nginx-removal-431)、[隧道授权拒绝](#tunnel-uninstall-429)、[代理授权拒绝](#proxy-uninstall-425)、[书签卸载与重装](#bookmark-uninstall-423)、[隧道接口权限拒绝](#tunnel-profile-415)、[Tailscale 全部路由](#tailscale-routes-406)、[防火墙责任记录保留](#firewall-retention-390)、[Tailscale 禁用启动与恢复](#tailscale-disable-385)、[Tailscale 台账清空检查](#tailscale-purge-384)、[主库原地变更与清空中断重装](#purge-revision-382)、[异常待启动记录与恢复](#guardian-user-370)、[Guardian 独立运行、业务加密恢复与卸载，浏览器和注册表交接](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362) | 未验证整机断电或台账与锁文件一起回滚 |
 
-[桌面浏览器卸载授权专项](#bookmark-desktop-424)只计入客户端自动化。[Compose 单项目源文件删除](#compose-discard-453)使用 Ubuntu 实际引擎与临时 HTTP 宿主，不计入安装模式验收。[Compose 卸载授权双端接入](#compose-clients-456)只计入客户端自动化。[Android 授权弹窗](#compose-android-457)使用模拟器和测试网关。
+[第 527 轮部署挂载清理](#deployment-mount-527)只计 Ubuntu 私有系统与独立 Docker 引擎。[桌面浏览器卸载授权专项](#bookmark-desktop-424)只计入客户端自动化。[Compose 单项目源文件删除](#compose-discard-453)使用 Ubuntu 实际引擎与临时 HTTP 宿主，不计入安装模式验收。[Compose 卸载授权双端接入](#compose-clients-456)只计入客户端自动化。[Android 授权弹窗](#compose-android-457)使用模拟器和测试网关。
 
 ## 安装与卸载
 
@@ -10507,3 +10507,27 @@ Windows 11 Home 虚拟机首次安装 0.3.0-dev.stateless619。清单入口属�
 | p5-619-win1.log | `1ca474b0da0d9bbacf6b064afcdb4ec6edad40d6239746cdcbf3e76dbdb638b5` |
 | p5-619-cache.log | `92b747aa390ac50ef7366d3474950b0a710d474349eab115afdcd9ffd3e1183a` |
 | p5-619-clean.log | `f0d4117b55057f026f3fff100ebb7d7229169b95d3d15f5d48a41ab048c47e7c` |
+
+<a id="deployment-mount-527"></a>
+### 第 527 轮 Ubuntu 独立 Docker 引擎的部署秘密挂载清理
+
+使用 0.3.0-dev.stateless620 linux-x64 完整包。挂载清理和应用部署执行服务编入 Core，需要核对该版本的 Core 和 Helper。沿用 Ubuntu 上的 `systemd-nspawn` 私有系统和 `run-container-interruption-linux.sh --private-deployment-secrets`。不连接宿主 Docker 套接字。本轮只计隔离系统里的实际进程、文件和容器，未对宿主执行平台卸载。
+
+- 新建普通应用，生成三个秘密版本。恢复前后核对真实运行容器、文件身份及只读挂载。旧控制端不能导出、恢复或停止，新控制端核对三个版本。回滚至第一版，容器更换，前一修订的挂载已释放，沿用原命名卷。
+- 在当前修订的挂载目录加入陌生文件，通过部署删除接口提交请求，确认操作以资源冲突结束，容器 PID、启动时间、秘密文件及陌生文件均未改变。移走测试文件后重新申请删除，核对挂载目录和容器均已消失，命名卷仍在，应用查询返回 404。同键重放返回同一操作号。
+- 首次运行在证书预检的旧断言处停止。迁移 42 登记证书目录，迁移 43 已新增 Compose 目录表。修订夹具后重新核对两次迁移、证书登记、目录移动和链接阻断。两次均清理临时环境，宿主 Nginx、Squid、Docker 的主进程号及 smbd 的进程号记录未变。
+- 本机 Windows `--catalog-update-only` 另验陌生文件、子目录、独占文件锁和内容变化，保留其他修订和加密版本，按原修订重新生成挂载输入。仓库副本只含测试结论，真实标识已省略。
+
+仍待实测模板应用的保留式卸载与候选容器清理失败分支。普通应用删除不会授权第 6 阶段销毁部署实例目录。
+
+| 本地记录 | SHA-256 | 仓库副本 |
+| --- | --- | --- |
+| p5-620-private-pass.log | `561b8121a0312177d9bfa356a832d577bbaf4c39c2b5e72674c91da1587da0c2` | [原始输出](evidence/p5-620-private-pass.txt) |
+| p5-620-catalog-pass.log | `7df30950a4938a3be048cf06aa0dd2ab6b7cba976ffea32cfeb46d579d0c4db1` | [原始输出](evidence/p5-620-catalog-pass.txt) |
+
+| 其他本地记录 | SHA-256 |
+| --- | --- |
+| p5-620-private1.log | `925a1cced2838bc9c948bb1ce0e90a53725d0f194d412894efa89654d0bfacc9` |
+| p5-620-private2.log | `81d6423b2e0726783da2fb7d78f7cd0f31b46b446e47745876396bba080f7311` |
+| p5-620-catalog2.log | `5a09be76cd21420072fa2a67573ca0b465ab2d672ac39fba0470c67a59acd9a0` |
+| p5-620-pack.log | `25ad0d42c5baff84550ccc63307b536da9a93a5a81fd7e65da7e27dcec650ae4` |
