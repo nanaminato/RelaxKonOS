@@ -1,0 +1,11 @@
+PASS: zh-CN verified backup tab binds selection to the reviewed ID.
+PASS: zh-CN application switch clears backup selection.
+PASS: en-US verified backup tab binds selection to the reviewed ID.
+PASS: en-US application switch clears backup selection.
+PASS: ja-JP verified backup tab binds selection to the reviewed ID.
+PASS: ja-JP application switch clears backup selection.
+PASS: Changed or cancelled selections must not issue uninstall grants.
+PASS: Closing a verified grant must revoke it without deleting the backup.
+PASS desktop backup uninstall review, control loss, mismatched grants, lost reply, close and revoke
+PASS: Cancelled, changed or revoked approval must not remove backups.
+PASS desktop backup selection, confirmation, control loss, pending cleanup and receipt reconciliation.
