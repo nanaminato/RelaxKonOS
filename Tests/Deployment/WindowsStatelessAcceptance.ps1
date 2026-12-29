@@ -2211,6 +2211,26 @@ function Test-InboundCredentialUninstall {
         } finally { $http.Dispose() }
         Assert-Blocked @{InboundAuthorization=$cancelled.authorizationId} 'Business approval or purge blocked.'
         Assert-Blocked @{InboundAuthorization=$handoff.authorizationId;RemoveData=$true;ConfirmRemoveData=$true} 'Invalid inbound approval or uninstall mode.'
+        Import-AcceptanceSqlite
+        function Set-TestReceiptSchema([string]$sql) {
+            $database = Join-Path $data 'server\relaxkonos.db'
+            $connection = [Microsoft.Data.Sqlite.SqliteConnection]::new("Data Source=$database;Mode=ReadWrite;Pooling=False")
+            try {
+                $connection.Open()
+                $command = $connection.CreateCommand()
+                $command.CommandText = $sql
+                [void]$command.ExecuteNonQuery()
+            } finally { $connection.Dispose() }
+        }
+        foreach ($fixture in @(
+            @{CreateSql='CREATE TRIGGER fixture_receipt AFTER INSERT ON inbound_removal_receipts BEGIN SELECT 1; END';Undo='DROP TRIGGER fixture_receipt'},
+            @{CreateSql='CREATE TABLE fixture_link (ref TEXT REFERENCES inbound_removal_receipts(plan_id))';Undo='DROP TABLE fixture_link'}
+        )) {
+            Set-TestReceiptSchema $fixture.CreateSql
+            try { Assert-Blocked @{InboundAuthorization=$handoff.authorizationId} 'Business approval or purge blocked.' }
+            finally { Set-TestReceiptSchema $fixture.Undo }
+        }
+        Write-Output 'PASS WindowsSystem receipt trigger and foreign key each blocked principal removal before stop'
         $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -InboundAuthorization $handoff.authorizationId |
             Where-Object { "$_" -clike 'uninstall-execution *' })
         Assert-Removed

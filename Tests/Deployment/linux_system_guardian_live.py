@@ -547,6 +547,28 @@ if certificate_removal:
             original = [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
             remove(option, approved['cancelled'], expect=66)
             remove(option, grant, '--remove-data', expect=64)
+            # Only the disposable nspawn database, after the first receipt exists.
+            assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
+            def receipt_schema(sql):
+                db = sqlite3.connect((data/'server/relaxkonos.db').as_uri() + '?mode=rw', uri=True)
+                try:
+                    db.execute(sql)
+                    db.commit()
+                finally:
+                    db.close()
+            for change, undo in [
+                ('CREATE TRIGGER fixture_receipt AFTER INSERT ON inbound_removal_receipts BEGIN SELECT 1; END',
+                 'DROP TRIGGER fixture_receipt'),
+                ('CREATE TABLE fixture_link (ref TEXT REFERENCES inbound_removal_receipts(plan_id))',
+                 'DROP TABLE fixture_link')
+            ]:
+                receipt_schema(change)
+                try:
+                    remove(option, grant, expect=66)
+                    assert original == [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
+                finally:
+                    receipt_schema(undo)
+            print('PASS LinuxSystem receipt trigger and foreign key each blocked principal removal before stop')
             assert original == [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
             remove(option, grant)
             assert data.exists() and not program.exists()
