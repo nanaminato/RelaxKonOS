@@ -175,7 +175,13 @@ internal fun DockerContent(viewModel: DockerViewModel, onBack: (() -> Unit)?, ac
                 TextButton(onClick = viewModel::refresh, enabled = available && !state.loading) { ActionLabel(R.string.common_refresh) } } },
         )
         if (!available) { EmptyHint(stringResource(R.string.error_capability_missing)); return@Column }
-        if (!composer) state.message?.let { message -> ActionFeedback(message, viewModel::refresh, viewModel::dismissMessage) }
+        if (!composer) state.message?.let { message ->
+            val retry = when (message.resId) {
+                R.string.docker_uninstall_closed, R.string.docker_uninstall_uncertain, R.string.docker_uninstall_failed -> null
+                else -> viewModel::refresh
+            }
+            ActionFeedback(message, retry, viewModel::dismissMessage)
+        }
         RefreshProgressIndicator(visible = state.loading || state.busy)
         if (!composer) ComposeRequestRecovery(state, viewModel)
         if (notInstalled) {
@@ -262,7 +268,7 @@ private const val DEFAULT_COMPOSE = "services:\n  app:\n    image: nginx:alpine\
 
 @Composable private fun DockerStacks(state: DockerScreenState, viewModel: DockerViewModel, onDelete: (DockerStack) -> Unit, onCancel: (String) -> Unit) = SectionCard(stringResource(R.string.docker_stacks)) {
     var discardName by remember(state.owner) { mutableStateOf("") }
-    OutlinedTextField(discardName, { viewModel.dismissUninstall(); discardName = it }, label = { Text(stringResource(R.string.docker_stack_name)) },
+    OutlinedTextField(discardName, { viewModel.dismissUninstall(); discardName = it }, label = { Text(stringResource(R.string.docker_uninstall_name)) },
         enabled = !state.busy, singleLine = true, modifier = Modifier.fillMaxWidth())
     TextButton(onClick = { viewModel.reviewUninstall(discardName) },
         enabled = viewModel.canAuthorizeSource && discardName.matches(Regex("[a-z0-9][a-z0-9_-]{0,62}"))) {

@@ -18,6 +18,7 @@
     <string name="docker_confirm_stop_stack">停止项目 %1$s 的全部服务？重新启动前将无法访问。</string>
     <string name="docker_confirm_restart_stack">重启项目 %1$s 的全部服务？连接将短暂中断。</string>
     <string name="docker_project_impact">项目资源共 %1$d 个容器、%2$d 个网络、%3$d 个卷\n修订 %4$s</string>
+    <string name="docker_uninstall_name">已下线的项目名称</string>
     <string name="docker_uninstall_source">授权 Linux 系统版卸载时删除</string>
     <string name="docker_uninstall_confirm">允许 Linux 系统版卸载器永久删除项目“%1$s”的源文件、解析配置和归属回执吗？修订 %2$s。现在不会删除文件，授权范围不含容器、网络和卷。计划 %3$s</string>
     <string name="docker_uninstall_instructions">请保持窗口打开，在 %1$s 前用下方选项向卸载器传入授权码。不可同时使用 --remove-data 或 --resume-plan。请勿将授权码写入日志或命令历史。</string>

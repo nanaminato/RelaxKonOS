@@ -171,7 +171,14 @@ class DockerViewModel(private val session: AuthSession, private val repository: 
                     if (revoked is ApiResult.Success) message = R.string.docker_uninstall_closed
                 }
                 handoff = null
-                if (session.state.value === owner) message?.let { state = state.copy(message = UiMessage(it)) }
+                if (session.state.value === owner) message?.let {
+                    val tone = when (it) {
+                        R.string.docker_uninstall_closed -> StatusTone.Success
+                        R.string.docker_uninstall_uncertain -> StatusTone.Warning
+                        else -> StatusTone.Danger
+                    }
+                    state = state.copy(message = UiMessage(it, tone = tone))
+                }
             }
         }
     }

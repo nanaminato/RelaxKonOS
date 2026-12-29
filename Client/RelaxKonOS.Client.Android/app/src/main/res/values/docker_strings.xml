@@ -18,6 +18,7 @@
     <string name="docker_confirm_stop_stack">Stop all services in %1$s? They will be unavailable until started again.</string>
     <string name="docker_confirm_restart_stack">Restart all services in %1$s? This briefly interrupts connections.</string>
     <string name="docker_project_impact">Project resources · %1$d containers · %2$d networks · %3$d volumes\nRevision %4$s</string>
+    <string name="docker_uninstall_name">Retired project name</string>
     <string name="docker_uninstall_source">Authorize deletion at Linux system uninstall</string>
     <string name="docker_uninstall_confirm">Allow the Linux system uninstaller to permanently delete the saved source, resolved configuration and ownership receipt for “%1$s” (revision %2$s)? Nothing is deleted now. Containers, networks and volumes are excluded. Plan %3$s</string>
     <string name="docker_uninstall_instructions">Keep this window open. Before %1$s, pass the code to the uninstaller with the option below, without --remove-data or --resume-plan. Keep the code out of logs and shell history.</string>

@@ -58,10 +58,25 @@ class DockerRefreshFlowTest {
         override fun write(bytes: ByteArray) { this.bytes = bytes }
     }
     private fun text(id: Int) = rule.activity.getString(id)
-    private fun show() {
+    private var issued = 0
+    private var revoked = 0
+    private fun show(controller: Boolean = false) {
         val app = rule.activity.application as RelaxKonApplication
         journalDirectory = File(app.cacheDir, "compose-recovery-" + UUID.randomUUID())
         val gateway = object : RelaxKonGateway by app.container.gateway {
+            override suspend fun reviewComposeUninstall(serverUrl: String, accessToken: String, name: String) =
+                ApiResult.Success(ComposeUninstallReview(name, "fixture-plan", "A".repeat(64),
+                    java.time.Instant.now().plusSeconds(240), "proof"))
+            override suspend fun authorizeComposeUninstall(serverUrl: String, accessToken: String, review: ComposeUninstallReview): ApiResult<ComposeUninstallGrant> {
+                check(review.project == "retired")
+                issued++
+                return ApiResult.Success(ComposeUninstallGrant(review, "private-fixture-code", review.expiry))
+            }
+            override suspend fun revokeComposeUninstall(serverUrl: String, accessToken: String, grant: ComposeUninstallGrant): ApiResult<Unit> {
+                check(grant.id == "private-fixture-code")
+                revoked++
+                return ApiResult.Success(Unit)
+            }
             override suspend fun dockerStackDeploy(serverUrl: String, accessToken: String, name: String, composeYaml: String, definitionVersion: String, idempotencyKey: String): ApiResult<DockerStackOperation> {
                 deployments++; submittedKey = idempotencyKey
                 check(allowSubmission)
@@ -83,7 +98,7 @@ class DockerRefreshFlowTest {
             }
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
                 LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.DOCKER), true),
-                    AuthTokens("test", "test", null, null), workspaceId = "11111111-1111-1111-1111-111111111111"))
+                    AuthTokens("test", "test", null, null), controller = controller, workspaceId = "11111111-1111-1111-1111-111111111111"))
             override suspend fun dockerStatus(serverUrl: String, accessToken: String): ApiResult<DockerStatus> {
                 reads++
                 if (cancel) throw CancellationException("private cancelled read")
@@ -140,7 +155,7 @@ class DockerRefreshFlowTest {
     private fun verifyPreviewRecovery(cancelled: Boolean, deploying: Boolean = false) {
         show()
         rule.onNodeWithText(text(R.string.docker_new_stack)).performClick()
-        rule.onNodeWithText(text(R.string.docker_stack_name)).performTextInput("unsaved-project")
+        rule.onNode(hasText(text(R.string.docker_stack_name)) and hasAnyAncestor(isDialog())).performTextInput("unsaved-project")
         Espresso.closeSoftKeyboard()
         rule.runOnIdle { cancelPreview = cancelled; failPreview = !cancelled }
         if (deploying) rule.onNodeWithText(text(R.string.docker_deploy)).assertIsNotEnabled()
@@ -156,6 +171,40 @@ class DockerRefreshFlowTest {
         rule.waitUntil(5_000) { previewAttempts == 2 && !model.state.busy }
         rule.runOnIdle { assertNull(model.state.preview); assertNotNull(model.state.message); assertEquals(0, deployments) }
     }
+    @Test fun uninstallConfirmsTypedSourceHidesCodeAndRevokesOnPause() {
+        show(controller = true)
+        val button = rule.onNodeWithText(text(R.string.docker_uninstall_source))
+        button.assertIsNotEnabled()
+        rule.onNodeWithText(text(R.string.docker_uninstall_name)).performScrollTo().performTextInput("retired")
+        Espresso.closeSoftKeyboard()
+        fun request() {
+            button.performScrollTo().assertIsEnabled().performClick()
+            rule.onNodeWithText("fixture-plan", substring = true).assertExists()
+        }
+        request()
+        rule.onNodeWithText(text(R.string.common_cancel)).performClick()
+        rule.runOnIdle { assertEquals(0, issued) }
+        repeat(2) { round ->
+            request()
+            rule.onNodeWithText(text(R.string.docker_uninstall_issue)).performClick()
+            rule.onNodeWithText("--compose-authorization").assertExists()
+            rule.onNodeWithText(text(R.string.docker_uninstall_hide)).assertDoesNotExist()
+            rule.onNodeWithText(text(R.string.docker_uninstall_reveal)).performScrollTo().performClick()
+            rule.onNodeWithText(text(R.string.docker_uninstall_hide)).assertExists()
+            rule.onNodeWithText("private-fixture-code", useUnmergedTree = true).assertDoesNotExist()
+            if (round == 0) rule.onNodeWithText(text(R.string.docker_uninstall_revoke)).performClick()
+            else {
+                rule.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+                rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+            }
+            rule.waitUntil(5000) { revoked == round + 1 }
+            rule.onNodeWithText(text(R.string.docker_uninstall_closed)).assertIsDisplayed()
+            rule.onNodeWithText("--compose-authorization").assertDoesNotExist()
+            rule.onNode(isDialog()).assertDoesNotExist()
+            rule.runOnIdle { assertEquals(round + 1, issued); assertNull(model.uninstallGrant) }
+        }
+    }
+
     @Test fun cancelledPreviewKeepsDraftAndRestoresEditorActions() = verifyPreviewRecovery(true)
     @Test fun retryProjectHistoryPreservesSuccessfulServicesAndDoesNotDeploy() {
         failHistory = true
@@ -273,7 +322,7 @@ class DockerRefreshFlowTest {
         show()
         rule.runOnIdle { allowSubmission = true; cancelSubmission = cancelled }
         rule.onNodeWithText(text(R.string.docker_new_stack)).performClick()
-        rule.onNodeWithText(text(R.string.docker_stack_name)).performTextInput("unsaved-project")
+        rule.onNode(hasText(text(R.string.docker_stack_name)) and hasAnyAncestor(isDialog())).performTextInput("unsaved-project")
         Espresso.closeSoftKeyboard()
         rule.onNodeWithText(text(R.string.docker_preview)).performClick()
         rule.waitUntil(5_000) { model.state.preview != null && !model.state.busy }
@@ -284,7 +333,7 @@ class DockerRefreshFlowTest {
         rule.onNodeWithText(text(R.string.common_dismiss)).performClick()
         rule.onNodeWithText("unsaved-project").assertExists()
         rule.onNodeWithText(text(R.string.docker_deploy)).assertDoesNotExist()
-        rule.onAllNodes(hasSetTextAction())[1].performScrollTo()
+        rule.onAllNodes(hasSetTextAction() and hasAnyAncestor(isDialog()))[1].performScrollTo()
         rule.onNodeWithText(text(R.string.docker_stack_show_pending)).performClick()
         rule.runOnIdle { assertTrue(lookupKeys.isEmpty()); assertEquals(1, deployments) }
         rule.onNodeWithText(text(R.string.docker_stack_verify_request)).assertIsDisplayed().performClick()

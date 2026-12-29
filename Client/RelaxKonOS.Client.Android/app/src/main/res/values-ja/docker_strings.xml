@@ -18,6 +18,7 @@
     <string name="docker_confirm_stop_stack">%1$s の全サービスを停止しますか？再起動するまで利用できません。</string>
     <string name="docker_confirm_restart_stack">%1$s の全サービスを再起動しますか？接続が一時的に切断されます。</string>
     <string name="docker_project_impact">コンテナー %1$d 件、ネットワーク %2$d 件、ボリューム %3$d 件\nリビジョン %4$s</string>
+    <string name="docker_uninstall_name">停止・撤去済みのプロジェクト名</string>
     <string name="docker_uninstall_source">Linux システム版のアンインストール時に削除を許可</string>
     <string name="docker_uninstall_confirm">Linux システム版のアンインストール時に「%1$s」のソース、解決済み設定、所有記録を完全に削除しますか？ リビジョン %2$s。今は削除しません。コンテナ、ネットワーク、ボリュームは対象外です。計画 %3$s</string>
     <string name="docker_uninstall_instructions">この画面を開いたまま %1$s までに下記のオプションでコードを渡してください。--remove-data や --resume-plan との併用はできません。ログや履歴に残さないでください。</string>
