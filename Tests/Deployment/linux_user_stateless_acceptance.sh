@@ -92,6 +92,53 @@ PY
 fi
 ApplicationDeployments__RootDirectory=data/custom/history BackupRecovery__RootDirectory=data/custom/backups install_candidate
 unset ApplicationDeployments__RootDirectory BackupRecovery__RootDirectory
+if [[ ${4:-} == --backup-orphans ]]; then
+    [[ $# == 4 && $guardian == false ]]
+    before=$(installation_id)
+    keys=$(identity_digest)
+    "$engine" stop
+    backup="$state/server/backup-recovery"
+    id=$(cat /proc/sys/kernel/random/uuid)
+    obj="$backup/objects/${id//-/}/definition.rkbr"
+    tmp="$backup/staging/interrupted/definition.tmp"
+    [[ ! -e "$backup/manifests.json" ]]
+    mkdir -p -- "$(dirname "$obj")" "$(dirname "$tmp")"
+    head -c 1024 /dev/urandom > "$work/sample"
+    ( set -C; cp --no-clobber "$work/sample" "$obj"; printf 'incomplete' > "$tmp" )
+    sha256sum "$obj" "$tmp" > "$work/original"
+    check_backup_retained() {
+        [[ ! -e "$backup/manifests.json" && $(installation_id) == "$before" && $(identity_digest) == "$keys" ]]
+        sha256sum --check --status "$work/original"
+        local pid=$(cat "$state/run/server.pid")
+        local url="http://127.0.0.1:$port/api/v1.0/backup-recovery/availability"
+        local code
+        code=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "$url")
+        echo "Anonymous backup availability HTTP $code"
+        [[ $code == 401 ]]
+        if "$engine" uninstall --delete-data --confirm-delete-data 2>refusal; then exit 1; else test "$?" = 66; fi
+        grep -Fx 'purge-blocked retained=application-deployments.state. Data was preserved.' refusal
+        [[ $(cat "$state/run/server.pid") == "$pid" ]]
+        kill -0 "$pid"
+        sha256sum --check --status "$work/original"
+    }
+    "$engine" start
+    curl -fsS --retry 30 --retry-delay 1 --retry-connrefused --max-time 3 "http://127.0.0.1:$port/healthz" >/dev/null
+    check_backup_retained
+    echo 'PASS LinuxUser missing ledger, orphan and staging intact after restart, backup route 401, purge refused before shutdown'
+    "$engine" uninstall --retain-data > retained
+    [[ ! -e "$data/server" && ! -e "$data/bin" ]]
+    sha256sum --check --status "$work/original"
+    install_candidate
+    check_backup_retained
+    echo 'PASS LinuxUser retained uninstall and reinstall preserved orphan, staging, identity and purge blocker'
+    "$engine" stop
+    mv -- "$backup" "$work/independent-backup"
+    "$engine" uninstall --delete-data --confirm-delete-data > purged
+    [[ ! -e "$state" && ! -e "$data/server" ]]
+    cmp "$work/sample" "$work/independent-backup/objects/${id//-/}/definition.rkbr"
+    echo 'PASS LinuxUser confirmed purge after separate fixture transfer left independent copy unchanged'
+    exit 0
+fi
 if [[ ${4:-} == --partial-program ]]; then
     [[ $# == 4 && $guardian == false ]]
     before=$(installation_id)
