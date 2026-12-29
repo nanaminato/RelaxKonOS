@@ -7,6 +7,54 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DeploymentHttpTest {
+    @Test fun uninstallIsBoundToTheReviewAndRequiresPrivateResponses() = runTest {
+        val application = java.util.UUID.randomUUID().toString()
+        val id = java.util.UUID.randomUUID().toString()
+        val plan = "uplan-" + "a".repeat(32)
+        val root = "/api/v1.0/backup-recovery"
+        val base = "$root/backups/$id/uninstall"
+        val code = "bdf-" + id.replace("-", "") + "-" + "d".repeat(64)
+        val review = """{"planId":"$plan","backupId":"$id","applicationId":"$application","verifiedAt":"2026-12-01T08:02:01Z","length":100,"expiresAt":"2026-12-01T08:04:01Z","proof":"opaque"}"""
+        val grant = """{"planId":"$plan","backupId":"$id","authorizationId":"$code","expiresAt":"2026-12-01T08:04:00Z"}"""
+        val seen = mutableListOf<Pair<String, String>>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            seen.add(exchange.requestMethod + " " + exchange.requestURI.path to exchange.requestBody.bufferedReader().readText())
+            val number = seen.size
+            if (number != 4) exchange.responseHeaders.add("Cache-Control", "no-store")
+            if (number != 5) exchange.responseHeaders.add("Referrer-Policy", "no-referrer")
+            val response = (if (number == 2) grant else review).toByteArray()
+            if (number == 3) exchange.sendResponseHeaders(204, -1) else {
+                exchange.sendResponseHeaders(200, response.size.toLong())
+                exchange.responseBody.use { it.write(response) }
+            }
+            exchange.close()
+        }
+        server.start()
+        try {
+            val url = "http://127.0.0.1:" + server.address.port
+            val api = RelaxKonApi("test", "test")
+            val selected = (api.reviewBackupUninstall(url, "token", application, id) as ApiResult.Success).value
+            val issued = (api.authorizeBackupUninstall(url, "token", selected) as ApiResult.Success).value
+            assertEquals(code, issued.authorizationId)
+            assertFalse(issued.toString().contains(code))
+            assertTrue(api.revokeBackupUninstall(url, "token", issued.authorizationId) is ApiResult.Success)
+            repeat(2) { assertTrue(api.reviewBackupUninstall(url, "token", application, id) is ApiResult.Transport) }
+            assertEquals(listOf("POST $base/review", "POST $base/authorize", "DELETE $root/uninstall/authorizations/$code",
+                "POST $base/review", "POST $base/review"), seen.map { it.first })
+            val sent = org.json.JSONObject(seen[1].second)
+            assertEquals(id, sent.getString("confirmedBackupId"))
+            assertEquals("opaque", sent.getJSONObject("review").getString("proof"))
+            for (invalid in listOf(grant.replace(plan, "other"), grant.replace(id, application),
+                grant.replace(code, code.uppercase()), grant.replace(id.replace("-", ""), application.replace("-", "")),
+                grant.replace("08:04:00", "08:04:02"))) {
+                assertTrue(runCatching { BackupRecoveryWire.uninstallGrant(invalid, selected) }.isFailure)
+            }
+            assertTrue(runCatching { api.revokeBackupUninstall(url, "token", "$code/..") }.isFailure)
+            assertEquals(5, seen.size)
+        } finally { server.stop(0) }
+    }
+
     @Test fun removalConfirmsOnlyTheReviewedBackupAndChecksReceiptScope() = runTest {
         val application = java.util.UUID.randomUUID().toString()
         val id = java.util.UUID.randomUUID().toString()

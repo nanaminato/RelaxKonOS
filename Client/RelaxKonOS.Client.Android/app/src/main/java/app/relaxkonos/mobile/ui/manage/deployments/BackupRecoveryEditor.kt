@@ -6,11 +6,18 @@ import app.relaxkonos.mobile.data.BackupRecoveryRepository
 import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.core.net.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import java.time.Instant
+
+internal enum class BackupHandoffResult { Failed, Uncertain, Revoked }
 
 internal data class BackupRecoveryViewState(
     val loading: Boolean = false,
     val removing: Boolean = false,
     val review: BackupRemovalReview? = null,
+    val uninstallReview: BackupRemovalReview? = null,
+    val grant: BackupUninstallGrant? = null,
+    val handoff: BackupHandoffResult? = null,
     val removalResult: ApiResult<BackupRemovalReceipt>? = null,
     val lookup: Pair<String, String>? = null,
     val manifests: ApiResult<List<BackupManifest>>? = null,
@@ -35,6 +42,8 @@ internal class BackupRecoveryEditor(
     private val job = SupervisorJob(parentScope.coroutineContext[Job])
     private val scope = CoroutineScope(parentScope.coroutineContext + job)
     private var preflightJob: Job? = null
+    private var handoffJob: Job? = null
+    private var uninstallReviewJob: Job? = null
     private val current get() = job.isActive && session.state.value === owner
     var state by mutableStateOf(BackupRecoveryViewState())
         private set
@@ -43,10 +52,14 @@ internal class BackupRecoveryEditor(
     var preflightFeedbackVersion by mutableLongStateOf(0L)
         private set
 
-    fun close() { job.cancel() }
+    fun close() {
+        dismissUninstall()
+        state = state.copy(review = null)
+        job.cancel()
+    }
 
     fun load() {
-        if (!current || state.loading || state.creating || state.removing || state.review != null) return
+        if (!current || state.loading || state.creating || state.removing || state.review != null || state.uninstallReview != null) return
         preflightJob?.cancel()
         state = BackupRecoveryViewState(loading = true, lookup = state.lookup, removalResult = state.removalResult,
             pendingRequest = backups.hasPendingDefinitionBackup(owner, applicationId))
@@ -71,7 +84,7 @@ internal class BackupRecoveryEditor(
         catch (_: Exception) { ApiResult.Transport(null) }
 
     fun create() {
-        if (!current || state.loading || state.creating || state.removing || state.review != null) return
+        if (!current || state.loading || state.creating || state.removing || state.review != null || state.uninstallReview != null) return
         creationFeedbackVersion++
         state = state.copy(creating = true, creation = null)
         scope.launch {
@@ -93,20 +106,80 @@ internal class BackupRecoveryEditor(
 
     val canRemove get() = current && backups.canTransfer(owner)
 
-    private fun idle() = canRemove && !state.loading && !state.creating && !state.removing
-    fun reviewRemoval(id: String) {
+    private fun idle() = canRemove && !state.loading && !state.creating && !state.removing && state.uninstallReview == null
+    fun reviewRemoval(id: String) = review(id, false)
+    fun reviewUninstall(id: String) = review(id, true)
+
+    private fun review(id: String, uninstall: Boolean) {
         if (!idle() || state.review != null || state.lookup != null) return
         val list = (state.manifests as? ApiResult.Success)?.value ?: return
         if (list.none { it.backupId == id && it.applicationId == applicationId && it.state.equals("verified", true) }) return
         preflightJob?.cancel()
-        state = state.copy(removing = true, removalResult = null, selectedBackupId = null, preflight = null)
-        scope.launch {
-            val result = readSafely { backups.reviewRemoval(owner, applicationId, id) }
+        state = state.copy(removing = true, removalResult = null, selectedBackupId = null, preflight = null, handoff = null)
+        val request = scope.launch {
+            val result = readSafely {
+                if (uninstall) backups.reviewUninstall(owner, applicationId, id)
+                else backups.reviewRemoval(owner, applicationId, id)
+            }
             if (!canRemove) return@launch
-            state = when (result) {
+            state = if (uninstall) {
+                val selected = (result as? ApiResult.Success)?.value
+                if (selected != null && selected.backupId == id && selected.applicationId == applicationId && valid(selected.expiresAt))
+                    state.copy(removing = false, uninstallReview = selected)
+                else state.copy(removing = false, handoff = BackupHandoffResult.Failed)
+            } else when (result) {
                 is ApiResult.Success -> state.copy(removing = false, review = result.value)
                 is ApiResult.Problem -> state.copy(removing = false, removalResult = result)
                 is ApiResult.Transport -> state.copy(removing = false, removalResult = result)
+            }
+        }
+        if (uninstall) uninstallReviewJob = request
+    }
+
+    private fun valid(expiry: String) = runCatching { Instant.parse(expiry).isAfter(Instant.now()) }.getOrDefault(false)
+
+    fun dismissUninstall() {
+        val reviewing = uninstallReviewJob?.isActive == true
+        uninstallReviewJob?.cancel()
+        state = state.copy(uninstallReview = null, grant = null, removing = state.removing && !reviewing)
+        handoffJob?.cancel()
+    }
+
+    fun confirmUninstall(review: BackupRemovalReview) {
+        if (!canRemove || state.removing || state.uninstallReview !== review) return
+        if (!valid(review.expiresAt)) {
+            state = state.copy(uninstallReview = null, handoff = BackupHandoffResult.Failed)
+            return
+        }
+        state = state.copy(uninstallReview = null, removing = true)
+        handoffJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var issued: BackupUninstallGrant? = null
+            var outcome = BackupHandoffResult.Uncertain
+            try {
+                // Finish a dispatched request even if the window closes, so a late reply can be revoked.
+                withContext(NonCancellable) {
+                    val result = withTimeoutOrNull(40_000) { readSafely { backups.authorizeUninstall(owner, review) } }
+                    issued = (result as? ApiResult.Success)?.value
+                    if (result is ApiResult.Problem && result.status in 400..499) outcome = BackupHandoffResult.Failed
+                }
+                ensureActive()
+                val grant = issued ?: return@launch
+                if (!canRemove || !valid(grant.expiresAt)) return@launch
+                state = state.copy(grant = grant)
+                val remaining = java.time.Duration.between(Instant.now(), Instant.parse(grant.expiresAt)).toMillis()
+                withTimeoutOrNull(remaining.coerceAtMost(120_000)) { session.state.first { it !== owner } }
+            } finally {
+                state = state.copy(grant = null)
+                withContext(NonCancellable) {
+                    val grant = issued
+                    if (grant != null && session.state.value === owner) {
+                        val response = runCatching {
+                            withTimeout(8_000) { backups.revokeUninstall(owner, grant.authorizationId) }
+                        }.getOrNull()
+                        if (response is ApiResult.Success) outcome = BackupHandoffResult.Revoked
+                    }
+                    if (current) state = state.copy(removing = false, handoff = outcome)
+                }
             }
         }
     }
@@ -150,7 +223,7 @@ internal class BackupRecoveryEditor(
     }
 
     fun select(backupId: String) {
-        if (!current || state.loading || state.creating || state.removing || state.review != null) return
+        if (!current || state.loading || state.creating || state.removing || state.review != null || state.uninstallReview != null) return
         preflightJob?.cancel()
         preflightFeedbackVersion++
         state = state.copy(selectedBackupId = backupId, preflight = null)

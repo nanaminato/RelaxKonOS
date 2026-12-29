@@ -21,6 +21,11 @@ data class BackupRemovalReview(val planId: String, val backupId: String, val app
     }
 }
 
+/** Never put an approval in saved state, logs, or the operation index. */
+class BackupUninstallGrant(val planId: String, val backupId: String, val authorizationId: String, val expiresAt: String) {
+    override fun toString() = "BackupUninstallGrant($planId)"
+}
+
 data class BackupRemovalReceipt(val planId: String, val backupId: String, val applicationId: String, val cleanupPending: Boolean)
 
 const val DescriptorLimit = 2 * 1024 * 1024
@@ -60,6 +65,11 @@ object BackupRecoveryRoutes {
     fun definitionBackupRequest(applicationId: String) = "$ROOT/applications/${URLEncoder.encode(applicationId, StandardCharsets.UTF_8.name())}/definition-backup-request"
     fun backups(applicationId: String) = "$ROOT/applications/${URLEncoder.encode(applicationId, StandardCharsets.UTF_8.name())}/backups"
     fun backup(id: String) = "$ROOT/backups/${URLEncoder.encode(id, StandardCharsets.UTF_8.name())}"
+    fun uninstall(id: String) = "${backup(InstallationRoutes.canonicalId(id))}/uninstall"
+    fun revoke(id: String): String {
+        require(Regex("bdf-[0-9a-f]{32}-[0-9a-f]{64}").matches(id))
+        return "$ROOT/uninstall/authorizations/$id"
+    }
     fun removal(id: String) = "${backup(id)}/removal"
     fun preflight(id: String) = "${backup(id)}/restore-preflight"
 }
@@ -75,6 +85,17 @@ internal object BackupRecoveryWire {
         require(java.time.Instant.parse(review.verifiedAt) < java.time.Instant.parse(review.expiresAt))
         return review
     }
+    fun uninstallGrant(payload: String, review: BackupRemovalReview): BackupUninstallGrant {
+        val json = JSONObject(payload)
+        val id = json.getString("authorizationId")
+        BackupRecoveryRoutes.revoke(id)
+        require(id.startsWith("bdf-" + InstallationRoutes.canonicalId(review.backupId).replace("-", "") + "-"))
+        require(json.getString("backupId") == review.backupId && json.getString("planId") == review.planId)
+        val expiry = json.getString("expiresAt")
+        require(java.time.Instant.parse(expiry) <= java.time.Instant.parse(review.expiresAt))
+        return BackupUninstallGrant(review.planId, review.backupId, id, expiry)
+    }
+
     fun removalReceipt(payload: String, planId: String, id: String, application: String): BackupRemovalReceipt {
         val json = JSONObject(payload)
         require(planId.matches(plan) && json.getString("planId") == planId && json.getString("backupId") == id &&

@@ -22,11 +22,31 @@ class BackupRecoveryEditorTest {
     private var reconciliations = 0
     private var sends = 0
     private var onCreate: suspend () -> ApiResult<BackupManifest> = { ApiResult.Transport(null) }
+    private val uninstall = reviewedForUninstall()
+    private fun reviewedForUninstall() = BackupRemovalReview("uplan-" + "2".repeat(32), manifest.backupId, applicationId,
+        "2026-01-01T00:00:00Z", 90, java.time.Instant.now().plusSeconds(115).toString(), "uninstall-proof")
+    private val grant = BackupUninstallGrant(uninstall.planId, manifest.backupId, "private-code", uninstall.expiresAt)
+    private var issues = 0
+    private var revocations = 0
+    private var authorize: suspend () -> ApiResult<BackupUninstallGrant> = { ApiResult.Success(grant) }
+    private var revoke: () -> ApiResult<Unit> = { ApiResult.Success(Unit) }
     private var deletes = 0
     private var lookups = 0
     private val reviewed = BackupRemovalReview("uplan-" + "1".repeat(32), manifest.backupId, applicationId,
         "2026-01-01T00:00:00Z", 90, "2026-01-01T00:02:00Z", "private-proof")
     private val gateway = object : RelaxKonGateway by authentication {
+        override suspend fun reviewBackupUninstall(serverUrl: String, accessToken: String, application: String, id: String) =
+            ApiResult.Success(uninstall)
+        override suspend fun authorizeBackupUninstall(serverUrl: String, accessToken: String, review: BackupRemovalReview): ApiResult<BackupUninstallGrant> {
+            assertSame(uninstall, review)
+            issues++
+            return authorize()
+        }
+        override suspend fun revokeBackupUninstall(serverUrl: String, accessToken: String, authorizationId: String): ApiResult<Unit> {
+            assertEquals(grant.authorizationId, authorizationId)
+            revocations++
+            return revoke()
+        }
         override suspend fun reviewBackupRemoval(serverUrl: String, accessToken: String, application: String, id: String) =
             ApiResult.Success(reviewed)
         override suspend fun applyBackupRemoval(serverUrl: String, accessToken: String, review: BackupRemovalReview): ApiResult<BackupRemovalReceipt> {
@@ -57,6 +77,103 @@ class BackupRecoveryEditorTest {
         override fun read(): ByteArray? = null
         override fun write(bytes: ByteArray) = Unit
     }), journal)
+    private suspend fun TestScope.reviewForUninstall(): BackupRecoveryEditor {
+        authentication.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let {
+            it.copy(controller = true, server = it.server.copy(privilegedOperations = true,
+                capabilities = setOf(ServerCapabilities.APPLICATION_DEPLOYMENTS, ServerCapabilities.BACKUP_RECOVERY)))
+        }) }
+        session.login(ServerConnectionIdentityRules.direct("https://backup-review.invalid"), "review", "test".toCharArray()) {}
+        val editor = BackupRecoveryEditor(session, repository, session.state.value as SessionState.Active, applicationId,
+            this, StandardTestDispatcher(testScheduler))
+        onManifests = { ApiResult.Success(listOf(manifest.copy(state = "verified"))) }
+        editor.load()
+        runCurrent()
+        editor.reviewUninstall(manifest.backupId)
+        runCurrent()
+        assertSame(uninstall, editor.state.uninstallReview)
+        return editor
+    }
+
+    @Test fun handoffCannotApplyOnlineOrAcceptCopiedReviewAndExpires() = runTest {
+        val editor = reviewForUninstall()
+        try {
+            editor.confirmRemoval(uninstall)
+            editor.confirmUninstall(uninstall.copy())
+            runCurrent()
+            assertEquals(0, issues)
+            editor.confirmUninstall(uninstall)
+            editor.confirmUninstall(uninstall)
+            runCurrent()
+            assertSame(grant, editor.state.grant)
+            assertFalse(editor.state.toString().contains("private-code"))
+            editor.reviewRemoval(manifest.backupId)
+            editor.create()
+            assertEquals(0, sends)
+            assertEquals(0, deletes)
+            advanceUntilIdle()
+            assertNull(editor.state.grant)
+            assertEquals(1, issues)
+            assertEquals(1, revocations)
+            assertEquals(BackupHandoffResult.Revoked, editor.state.handoff)
+        } finally { editor.close() }
+    }
+
+    @Test fun handoffRevokesLateReplyAfterLeavingScreen() = runTest {
+        val editor = reviewForUninstall()
+        val reply = kotlinx.coroutines.CompletableDeferred<Unit>()
+        authorize = { reply.await(); ApiResult.Success(grant) }
+        editor.confirmUninstall(uninstall)
+        runCurrent()
+        assertEquals(1, issues)
+        editor.close()
+        reply.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(1, revocations)
+        assertNull(editor.state.grant)
+    }
+
+    @Test fun lostAuthorizationOrRevokeResponseDoesNotRetryOrDelete() = runTest {
+        val editor = reviewForUninstall()
+        try {
+            authorize = { ApiResult.Transport(null) }
+            editor.confirmUninstall(uninstall)
+            advanceUntilIdle()
+            assertNull(editor.state.grant)
+            assertEquals(BackupHandoffResult.Uncertain, editor.state.handoff)
+            assertEquals(1, issues)
+            assertEquals(0, revocations)
+            assertEquals(0, deletes)
+        } finally { editor.close() }
+    }
+
+    @Test fun closeHidesCodeImmediatelyEvenIfRevocationFails() = runTest {
+        val editor = reviewForUninstall()
+        try {
+            revoke = { ApiResult.Problem(404, "", null) }
+            editor.confirmUninstall(uninstall)
+            runCurrent()
+            assertSame(grant, editor.state.grant)
+            editor.dismissUninstall()
+            assertNull(editor.state.grant)
+            advanceUntilIdle()
+            assertEquals(BackupHandoffResult.Uncertain, editor.state.handoff)
+            assertEquals(1, revocations)
+        } finally { editor.close() }
+    }
+
+    @Test fun controllerChangeRetiresGrantWithoutCallingWithNewCredentials() = runTest {
+        val editor = reviewForUninstall()
+        try {
+            editor.confirmUninstall(uninstall)
+            runCurrent()
+            assertSame(grant, editor.state.grant)
+            session.login(ServerConnectionIdentityRules.direct("https://other.invalid"), "other", "test".toCharArray()) {}
+            runCurrent()
+            assertNull(editor.state.grant)
+            assertEquals(0, revocations)
+        } finally { editor.close() }
+    }
+
     @Test fun deletionChecksReceiptWithoutRepeatingTheWrite() = runTest {
         authentication.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let {
             it.copy(controller = true, server = it.server.copy(privilegedOperations = true,

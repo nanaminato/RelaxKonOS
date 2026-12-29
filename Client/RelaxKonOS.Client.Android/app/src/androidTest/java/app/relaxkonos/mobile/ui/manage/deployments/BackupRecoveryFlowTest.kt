@@ -38,6 +38,8 @@ class BackupRecoveryFlowTest {
     private var preflights = 0
     private var deletes = 0
     private var lookupCount = 0
+    private var grants = 0
+    private var revocations = 0
     private fun text(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
     private fun action(id: Int) = rule.onNode(hasClickAction() and hasText(text(id)))
     private fun show() {
@@ -46,6 +48,18 @@ class BackupRecoveryFlowTest {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
                 LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.BACKUP_RECOVERY, ServerCapabilities.APPLICATION_DEPLOYMENTS), privilegedOperations = true),
                     AuthTokens("test-access", "test-refresh", null, null), workspaceId = "11111111-1111-1111-1111-111111111111", controller = true))
+            override suspend fun reviewBackupUninstall(serverUrl: String, accessToken: String, application: String, id: String) =
+                ApiResult.Success(BackupRemovalReview("uplan-" + "7".repeat(32), id, application,
+                    "2026-12-01T00:00:00Z", 128, java.time.Instant.now().plusSeconds(115).toString(), "private-review"))
+            override suspend fun authorizeBackupUninstall(serverUrl: String, accessToken: String, review: BackupRemovalReview): ApiResult<BackupUninstallGrant> {
+                grants++
+                return ApiResult.Success(BackupUninstallGrant(review.planId, review.backupId, "code-not-for-accessibility", review.expiresAt))
+            }
+            override suspend fun revokeBackupUninstall(serverUrl: String, accessToken: String, authorizationId: String): ApiResult<Unit> {
+                assertEquals("code-not-for-accessibility", authorizationId)
+                revocations++
+                return ApiResult.Success(Unit)
+            }
             override suspend fun reviewBackupRemoval(serverUrl: String, accessToken: String, application: String, id: String) =
                 ApiResult.Success(BackupRemovalReview("uplan-" + "1".repeat(32), id, application,
                     "2026-12-01T00:00:00Z", 128, "2026-12-01T00:02:00Z", "private-proof"))
@@ -88,6 +102,32 @@ class BackupRecoveryFlowTest {
         rule.waitUntil(5_000) { !editor.state.loading && reads == 1 }
     }
     @After fun cleanup() { rule.runOnUiThread { scope.cancel() } }
+
+    @Test fun uninstallNeedsSeparateConfirmationAndDoesNotExposeTheCodeInSemantics() {
+        onManifests = { ApiResult.Success(listOf(manifest.copy(state = "verified"))) }
+        onReconcile = { ApiResult.Success(manifest.copy(state = "verified")) }
+        show()
+        action(R.string.backup_uninstall).performScrollTo().performClick()
+        rule.waitUntil(5_000) { editor.state.uninstallReview != null }
+        rule.onNodeWithText(manifest.backupId, substring = true).assertIsDisplayed()
+        action(R.string.common_cancel).performClick()
+        rule.runOnIdle { assertEquals(0, grants) }
+        action(R.string.backup_uninstall).performScrollTo().performClick()
+        rule.waitUntil(5_000) { editor.state.uninstallReview != null }
+        action(R.string.backup_uninstall_issue).performClick()
+        rule.waitUntil(5_000) { editor.state.grant != null }
+        action(R.string.backup_uninstall_show).assertIsDisplayed().performClick()
+        action(R.string.backup_uninstall_hide).assertIsDisplayed()
+        rule.onNodeWithText("code-not-for-accessibility", substring = true).assertDoesNotExist()
+        action(R.string.common_close).performClick()
+        rule.waitUntil(5_000) { editor.state.handoff == BackupHandoffResult.Revoked }
+        rule.runOnIdle {
+            assertEquals(1, grants)
+            assertEquals(1, revocations)
+            assertEquals(0, deletes)
+            assertNull(editor.state.grant)
+        }
+    }
 
     @Test fun confirmSingleBackupAndCheckReceiptAfterDisconnect() {
         onManifests = { ApiResult.Success(listOf(manifest.copy(state = "verified"))) }

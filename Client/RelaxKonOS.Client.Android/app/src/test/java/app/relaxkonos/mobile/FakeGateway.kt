@@ -41,6 +41,12 @@ import java.io.InputStream
  * returned a default.
  */
 class FakeGateway : RelaxKonGateway {
+    override suspend fun reviewBackupUninstall(serverUrl: String, accessToken: String, application: String, id: String): ApiResult<BackupRemovalReview> =
+        error("Unexpected backup uninstall operation")
+    override suspend fun authorizeBackupUninstall(serverUrl: String, accessToken: String, review: BackupRemovalReview): ApiResult<BackupUninstallGrant> =
+        error("Unexpected backup uninstall operation")
+    override suspend fun revokeBackupUninstall(serverUrl: String, accessToken: String, authorizationId: String): ApiResult<Unit> =
+        error("Unexpected backup uninstall operation")
     override suspend fun reviewBackupRemoval(serverUrl: String, accessToken: String, application: String, id: String): ApiResult<BackupRemovalReview> =
         error("Unexpected backup review")
     override suspend fun applyBackupRemoval(serverUrl: String, accessToken: String, review: BackupRemovalReview): ApiResult<BackupRemovalReceipt> =

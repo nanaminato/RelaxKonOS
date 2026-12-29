@@ -23,6 +23,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.text.KeyboardOptions
@@ -907,9 +910,57 @@ private fun BackupRecoveryCard(owner: SessionState.Active?, applicationId: Strin
 }
 
 @Composable
+private fun BackupUninstallDialogs(editor: BackupRecoveryEditor, state: BackupRecoveryViewState) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, editor) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) editor.dismissUninstall()
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            editor.dismissUninstall()
+        }
+    }
+    state.uninstallReview?.let { review ->
+        AlertDialog(
+            onDismissRequest = editor::dismissUninstall,
+            title = { Text(stringResource(R.string.backup_uninstall)) },
+            text = { Text(stringResource(R.string.backup_uninstall_note, review.backupId, review.verifiedAt, review.length),
+                Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = {
+                TextButton(onClick = { editor.confirmUninstall(review) }, enabled = editor.canRemove) {
+                    Text(stringResource(R.string.backup_uninstall_issue))
+                }
+            },
+            dismissButton = { TextButton(onClick = editor::dismissUninstall) { Text(stringResource(R.string.common_cancel)) } },
+        )
+    }
+    state.grant?.takeIf { editor.canRemove }?.let { grant ->
+        var reveal by remember(grant) { mutableStateOf(false) }
+        AlertDialog(
+            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+            onDismissRequest = editor::dismissUninstall,
+            title = { Text(stringResource(R.string.backup_uninstall_code)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(stringResource(R.string.backup_uninstall_instruction, grant.backupId, grant.expiresAt))
+                    TextButton(onClick = { reveal = !reveal }) {
+                        Text(stringResource(if (reveal) R.string.backup_uninstall_hide else R.string.backup_uninstall_show))
+                    }
+                    if (reveal) Text(grant.authorizationId, Modifier.clearAndSetSemantics { }, fontFamily = FontFamily.Monospace)
+                }
+            },
+            confirmButton = { TextButton(onClick = editor::dismissUninstall) { Text(stringResource(R.string.common_close)) } },
+        )
+    }
+}
+
+@Composable
 internal fun BackupRecoveryContent(editor: BackupRecoveryEditor) {
     LaunchedEffect(editor) { editor.load() }
     val state = editor.state
+    BackupUninstallDialogs(editor, state)
     state.review?.let { review ->
         AlertDialog(
             onDismissRequest = editor::dismissRemoval,
@@ -928,6 +979,13 @@ internal fun BackupRecoveryContent(editor: BackupRecoveryEditor) {
             Text(stringResource(R.string.common_refresh))
         }
         RefreshProgressIndicator(visible = state.loading || state.removing)
+        state.handoff?.let {
+            Text(stringResource(when (it) {
+                BackupHandoffResult.Failed -> R.string.backup_uninstall_failed
+                BackupHandoffResult.Uncertain -> R.string.backup_uninstall_uncertain
+                BackupHandoffResult.Revoked -> R.string.backup_uninstall_revoked
+            }))
+        }
         state.removalResult?.let { result ->
             val message = when {
                 result is ApiResult.Success && result.value.cleanupPending -> R.string.backup_remove_pending
@@ -948,11 +1006,16 @@ internal fun BackupRecoveryContent(editor: BackupRecoveryEditor) {
                     HorizontalDivider()
                     Text(stringResource(R.string.backup_recovery_item, manifest.backupId.take(8), manifest.state))
                     if (manifest.objects.isNotEmpty()) Text(stringResource(R.string.backup_recovery_objects, manifest.objects.size))
-                    if (editor.canRemove && manifest.state.equals("verified", true))
+                    if (editor.canRemove && manifest.state.equals("verified", true)) {
                         TextButton(onClick = { editor.reviewRemoval(manifest.backupId) },
                             enabled = state.lookup == null && !state.loading && !state.creating && !state.removing) {
                             Text(stringResource(R.string.backup_remove), color = MaterialTheme.colorScheme.error)
                         }
+                        TextButton(onClick = { editor.reviewUninstall(manifest.backupId) },
+                            enabled = state.lookup == null && !state.loading && !state.creating && !state.removing) {
+                            Text(stringResource(R.string.backup_uninstall))
+                        }
+                    }
                     manifest.problemCode?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     TextButton(onClick = {
                         editor.select(manifest.backupId)

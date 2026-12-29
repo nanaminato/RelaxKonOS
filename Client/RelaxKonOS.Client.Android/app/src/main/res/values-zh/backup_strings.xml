@@ -31,4 +31,14 @@
     <string name="backup_remove_unknown">删除结果尚未确认，请先查询回执。</string>
     <string name="backup_remove_failed">无法评审或删除此备份，请刷新后重试。</string>
     <string name="backup_remove_check">查询删除回执</string>
+    <string name="backup_uninstall">系统版卸载时删除</string>
+    <string name="backup_uninstall_note">允许系统版卸载器删除备份 %1$s 吗？校验时间为 %2$s，大小为 %3$d 字节。现在不会删除。卸载时请保留平台数据。</string>
+    <string name="backup_uninstall_issue">签发授权码</string>
+    <string name="backup_uninstall_code">卸载授权码</string>
+    <string name="backup_uninstall_instruction">备份 %1$s 的授权码仅供本机可信卸载脚本使用，有效期至 %2$s。关闭窗口或离开页面会尝试撤销。</string>
+    <string name="backup_uninstall_show">显示授权码</string>
+    <string name="backup_uninstall_hide">隐藏授权码</string>
+    <string name="backup_uninstall_failed">无法授权。请检查是否为系统版、是否拥有控制权以及备份状态。</string>
+    <string name="backup_uninstall_uncertain">授权状态未知。请等待授权过期，核对卸载回执后再操作。</string>
+    <string name="backup_uninstall_revoked">授权已撤销。</string>
 </resources>

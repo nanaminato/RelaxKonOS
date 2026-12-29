@@ -33,6 +33,18 @@ class BackupRecoveryRepository(
         gateway.restoreDeploymentDescriptor(url, token, file)
     }
 
+    suspend fun reviewUninstall(owner: SessionState.Active, application: String, id: String) = call(owner) { url, token ->
+        require(canTransfer(owner))
+        gateway.reviewBackupUninstall(url, token, application, id)
+    }
+    suspend fun authorizeUninstall(owner: SessionState.Active, review: BackupRemovalReview) = call(owner) { url, token ->
+        require(canTransfer(owner))
+        gateway.authorizeBackupUninstall(url, token, review)
+    }
+    suspend fun revokeUninstall(owner: SessionState.Active, authorizationId: String) = call(owner) { url, token ->
+        gateway.revokeBackupUninstall(url, token, authorizationId)
+    }
+
     suspend fun reviewRemoval(owner: SessionState.Active, application: String, id: String) = call(owner) { url, token ->
         require(canTransfer(owner))
         gateway.reviewBackupRemoval(url, token, application, id)

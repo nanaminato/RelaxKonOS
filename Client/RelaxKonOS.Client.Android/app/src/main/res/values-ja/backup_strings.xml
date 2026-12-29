@@ -31,4 +31,14 @@
     <string name="backup_remove_unknown">削除結果は不明です。処理結果を確認してください。</string>
     <string name="backup_remove_failed">確認または削除に失敗しました。更新後に再試行してください。</string>
     <string name="backup_remove_check">削除結果を確認</string>
+    <string name="backup_uninstall">システム版のアンインストール時に削除</string>
+    <string name="backup_uninstall_note">バックアップ %1$s（検証日時 %2$s、%3$d バイト）の削除を許可しますか？今は削除されません。アンインストール時はプラットフォームのデータを保持してください。</string>
+    <string name="backup_uninstall_issue">コードを発行</string>
+    <string name="backup_uninstall_code">アンインストール認証コード</string>
+    <string name="backup_uninstall_instruction">バックアップ %1$s のコードは対象サーバーの信頼できるアンインストーラーだけに入力してください。有効期限は %2$s です。画面を閉じるか離れると取り消しを試みます。</string>
+    <string name="backup_uninstall_show">コードを表示</string>
+    <string name="backup_uninstall_hide">コードを隠す</string>
+    <string name="backup_uninstall_failed">認証できません。システム版、制御権、バックアップの状態を確認してください。</string>
+    <string name="backup_uninstall_uncertain">認証状態が不明です。期限切れを待ち、アンインストールの記録を確認してください。</string>
+    <string name="backup_uninstall_revoked">認証を取り消しました。</string>
 </resources>
