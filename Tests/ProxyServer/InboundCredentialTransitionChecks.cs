@@ -1,0 +1,76 @@
+using Microsoft.AspNetCore.DataProtection;
+using RelaxKonOS.Protocol.ProxyServer;
+using RelaxKonOS.Server.ProxyServer;
+
+internal static class InboundCredentialTransitionChecks
+{
+    internal static async Task RunAsync(string root)
+    {
+        static void Require(bool ok) { if (!ok) throw new InvalidOperationException("Inbound credential transition failed."); }
+        var paths = new Paths(Path.Combine(root, "credential-handoff"));
+        var keys = new EphemeralDataProtectionProvider();
+        var instance = Guid.NewGuid();
+        var store = new ProxyServerStore(paths, keys, instance);
+        var target = new StoredCredential(Guid.NewGuid(), Guid.NewGuid(), "disabled", [Guid.NewGuid()], "private-alpha", false, null);
+        var other = target with { Id = Guid.NewGuid(), Name = "active", Value = "private-beta", Enabled = true };
+        var publication = new ProxyServerMaterial(new(1, []), [new(target.Id, target.InboundIds, target.Value)], []);
+        var subscription = new StoredSubscription(Guid.NewGuid(), target.Id, "opaque", ["uri"], DateTimeOffset.UtcNow, null, true);
+        var state = ProxyServerState.Empty with { Credentials = [target, other], Subscriptions = [subscription] };
+        async Task<InboundCredentialTransition.Pending?> Prepare(ProxyServerState snapshot)
+        {
+            await store.Gate.WaitAsync();
+            try
+            {
+                await store.WriteAsync(snapshot, default);
+                var review = ProxyServerService.RemovalRevision(snapshot, snapshot.Credentials[0], snapshot.Subscriptions);
+                return await InboundCredentialTransition.PrepareAsync(store, target.Id, review, default);
+            }
+            finally { store.Gate.Release(); }
+        }
+        foreach (var blocked in new[]
+        {
+            state with { Credentials = [target with { Enabled = true }, other] },
+            state with { Credentials = [target, target] },
+            state with { Credentials = [target, other with { Value = target.Value }] },
+            state with { Published = publication }, state with { PreviousPublished = publication },
+            state with { PendingPublication = publication }, state with { PendingQueuedPublication = true },
+            state with { Subscriptions = [subscription with { Revoked = false }] }
+        }) Require(await Prepare(blocked) == null);
+
+        var pending = await Prepare(state) ?? throw new InvalidOperationException();
+        Require(await store.MatchesAsync(state, default));
+        Require(!File.Exists(InboundCredentialTransition.Ledger(paths) + ".uninstall"));
+        await store.WriteAsync(state, default);
+        Require(!await pending.SealAsync(default)); // Even identical content re-encrypted invalidates an approval.
+        pending = await Prepare(state) ?? throw new InvalidOperationException();
+        Require(await pending.SealAsync(default));
+        Require(await store.MatchesAsync(state, default));
+        var prepared = InboundCredentialTransition.Ledger(paths) + ".uninstall";
+        var original = await File.ReadAllBytesAsync(prepared);
+        Require(!System.Text.Encoding.UTF8.GetString(original).Contains("private-", StringComparison.Ordinal));
+        await File.WriteAllBytesAsync(prepared, [1, 2, 3]);
+        var change = pending.Selection;
+        var started = false;
+        bool Execute(Func<bool> valid) => change.Commit(paths, valid, () => started = true, default);
+        Require(!Execute(() => true) && !started && await store.MatchesAsync(state, default));
+        await File.WriteAllBytesAsync(prepared, original);
+        var checks = 0;
+        Require(!Execute(() => ++checks == 1) && !started && await store.MatchesAsync(state, default));
+        Require(Execute(() => true) && started);
+        var reopened = new ProxyServerStore(paths, keys, instance);
+        Require(await reopened.MatchesAsync(state with { Credentials = [other] }, default));
+        Require(!File.Exists(prepared) && !Execute(() => true));
+        Require(await reopened.ReadExpiryScheduleAsync(default) == default);
+        // A host loss between the head commit and ledger promotion must restore
+        // only the sealed candidate. The previous ledger remains on disk here.
+        pending = await Prepare(state) ?? throw new InvalidOperationException();
+        Require(await pending.SealAsync(default));
+        var path = InboundCredentialTransition.Ledger(paths);
+        var head = Path.Combine(ProxyServerStore.AuthorityDirectory(paths), "proxy-server.head");
+        File.Move(prepared, path + ".staged");
+        File.Move(head + ".uninstall", head, true);
+        Require(await reopened.MatchesAsync(state with { Credentials = [other] }, default));
+        Require(!File.Exists(path + ".staged"));
+        Console.WriteLine("PASS inbound credential handoff: references, stale approval, tampering, late cancellation, isolated encrypted commit and replay.");
+    }
+}

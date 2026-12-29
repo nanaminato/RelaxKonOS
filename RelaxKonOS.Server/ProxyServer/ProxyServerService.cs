@@ -195,7 +195,7 @@ public sealed class ProxyServerService(
     // Scope the review to this host process. No secret or reusable secret digest leaves the service.
     private static readonly byte[] RemovalKey = RandomNumberGenerator.GetBytes(32);
 
-    private static string RemovalRevision(ProxyServerState state, StoredCredential credential,
+    internal static string RemovalRevision(ProxyServerState state, StoredCredential credential,
         IEnumerable<StoredSubscription> subscriptions)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new

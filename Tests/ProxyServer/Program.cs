@@ -30,6 +30,7 @@ var root = Path.Combine(Path.GetTempPath(), "relaxkonos-proxy-server-check-" + G
 Directory.CreateDirectory(root);
 try
 {
+    await InboundCredentialTransitionChecks.RunAsync(root);
     var protection = new EphemeralDataProtectionProvider();
     var instance = Guid.NewGuid();
     var store = new ProxyServerStore(new Paths(root), protection, instance);

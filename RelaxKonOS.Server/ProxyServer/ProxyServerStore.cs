@@ -266,23 +266,32 @@ public sealed class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionP
             .SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(expected, Json));
     }
 
+    internal IProxyPlatformPaths PlatformPaths => paths;
+
+    internal (byte[] Ledger, byte[] Head) ProtectTransition(ProxyServerState state)
+    {
+        var bytes = Encoding.UTF8.GetBytes(_protector.Protect(JsonSerializer.Serialize(state, Json)));
+        return (bytes, Authority.Protect(SHA256.HashData(bytes)));
+    }
+
     public async Task WriteAsync(ProxyServerState state, CancellationToken ct)
     {
-        var authority = Authority;
+        _ = Authority;
         // Even a direct writer must not replace a foreign or unverifiable
         // generation. The caller holds the cross-process publication gate.
         if (await OpenCurrentAsync(ct) is { } current)
             await current.Stream.DisposeAsync();
-        var protectedState = Encoding.UTF8.GetBytes(_protector.Protect(JsonSerializer.Serialize(state, Json)));
+        var (protectedState, head) = ProtectTransition(state);
         RuntimeSourceStore.RequireNoLinks(PathName);
         RuntimeSourceStore.RequireNoLinks(HeadPath);
         Directory.CreateDirectory(StateDirectory(paths));
         Directory.CreateDirectory(AuthorityDirectory(paths));
+        InboundCredentialTransition.Discard(paths);
         // Commit at the protected head. Before it changes the old ledger is still current.
         // Afterwards a crash is repaired only from staging with the exact committed digest.
         await WriteAtomicAsync(StagedPath, protectedState, ct);
         var digest = SHA256.HashData(protectedState);
-        await WriteAtomicAsync(HeadPath, authority.Protect(digest), ct);
+        await WriteAtomicAsync(HeadPath, head, ct);
         Promote();
         await TryWriteIndexAsync(new ExpiryIndex(Convert.ToHexString(digest), BuildExpirySchedule(state)), CancellationToken.None);
     }

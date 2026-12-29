@@ -1,0 +1,174 @@
+using System.Security.Cryptography;
+using System.Text;
+using RelaxKonOS.ManagedRuntimes;
+using RelaxKonOS.Protocol.Privileged;
+using RelaxKonOS.Server.Files;
+using RelaxKonOS.Server.Proxy;
+
+namespace RelaxKonOS.Server.ProxyServer;
+
+// Only the service identity can decrypt or issue a ledger. Keep the next head
+// outside the state backup just like the active head. Neither file goes into SQLite.
+internal sealed record InboundCredentialTransition(Guid CredentialId, string Revision, string LedgerDigest, string HeadDigest)
+{
+    private const int MaxLedger = 16 * 1024 * 1024;
+    private const int MaxHead = 4096;
+    private const string Prepared = ".uninstall";
+    private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
+    private static string State(IProxyPlatformPaths paths) => ProxyServerStore.StateDirectory(paths);
+    internal static string Ledger(IProxyPlatformPaths paths) => Path.Combine(State(paths), "proxy-server.protected");
+    private static string Head(IProxyPlatformPaths paths) => Path.Combine(ProxyServerStore.AuthorityDirectory(paths), "proxy-server.head");
+    private static PinnedDirectoryReader Reader(IProxyPlatformPaths paths) =>
+        new(new[] { paths.GetStateDirectory(), ProxyServerStore.AuthorityDirectory(paths) }.Distinct());
+
+    private static void Absent(string path)
+    {
+        RuntimeSourceStore.RequireNoLinks(path);
+        try { File.GetAttributes(path); }
+        catch (FileNotFoundException) { return; }
+        throw new InvalidDataException("Unsettled inbound transition.");
+    }
+
+    private static string Source(IProxyPlatformPaths paths, bool staged = false)
+    {
+        var reader = Reader(paths);
+        var ledger = Ledger(paths);
+        var head = Head(paths);
+        var operations = Path.Combine(paths.GetStateDirectory(), ProxyOperationStore.LedgerFileName);
+        Absent(operations + ".new");
+        if (!staged) Absent(ledger + ".staged");
+        Absent(ledger + ".staged.new");
+        Absent(head + ".new");
+        var present = true;
+        try { File.GetAttributes(operations); }
+        catch (FileNotFoundException) { present = false; }
+        if (present)
+        {
+            var entries = reader.ReadPinned(operations, ProxyOperationStore.MaximumLedgerBytes);
+            if (!ProxyOperationStore.SettledForPurge(entries.Bytes)) throw new InvalidDataException("Proxy operations still active.");
+        }
+        string Bind(string path, int maximum)
+        {
+            var stamp = reader.Identify(path);
+            return stamp + reader.Digest(path, stamp, maximum);
+        }
+        return Hash(Encoding.UTF8.GetBytes(Bind(ledger, MaxLedger) + Bind(head, MaxHead)));
+    }
+
+    // Called under the publication gate. A disabled draft may be removed
+    // only when neither the active nor rollback publication can still use it.
+    internal static async Task<Pending?> PrepareAsync(ProxyServerStore store, Guid id, string reviewed, CancellationToken ct)
+    {
+        var paths = store.PlatformPaths;
+        var before = Source(paths);
+        var state = await store.ReadAsync(ct);
+        if (id == Guid.Empty || state.Credentials.Where(c => c.Id == id).ToArray() is not [{ Enabled: false } credential] ||
+            state.PendingPublication != null || state.PendingPublicationOperationId != null || state.PendingPreviousHash != null ||
+            state.PendingRollback || state.PendingQueuedPublication ||
+            state.Published?.Credentials.Any(c => c.Id == id || c.Value == credential.Value) == true ||
+            state.PreviousPublished?.Credentials.Any(c => c.Id == id || c.Value == credential.Value) == true ||
+            state.Credentials.Any(c => c.Id != id && c.Value == credential.Value) ||
+            state.Subscriptions.Any(s => s.CredentialId == id && !s.Revoked) ||
+            reviewed != ProxyServerService.RemovalRevision(state, credential, state.Subscriptions.Where(s => s.CredentialId == id)) ||
+            Source(paths) != before) return null;
+
+        var (ledger, head) = store.ProtectTransition(state with { Credentials = state.Credentials.Where(c => c.Id != id).ToArray() });
+        if (ledger.Length > MaxLedger || head.Length > MaxHead) return null;
+        return new(new(id, before, Hash(ledger), Hash(head)), paths, ledger, head);
+    }
+
+    internal sealed class Pending(InboundCredentialTransition selection, IProxyPlatformPaths paths, byte[] ledger, byte[] head)
+    {
+        internal InboundCredentialTransition Selection => selection;
+
+        // Until a normal host drain the candidate exists only in memory.
+        internal async Task<bool> SealAsync(CancellationToken ct)
+        {
+            var gate = new ProxyPublicationGate(paths);
+            await gate.WaitAsync(ct);
+            try
+            {
+                if (!Selection.Matches(paths, false)) return false;
+                Discard(paths);
+                await CreateAsync(Ledger(paths) + Prepared, ledger, ct);
+                await CreateAsync(Head(paths) + Prepared, head, ct);
+                return Selection.Matches(paths, true);
+            }
+            finally { gate.Release(); }
+        }
+
+        private static async Task CreateAsync(string path, byte[] bytes, CancellationToken ct)
+        {
+            RuntimeSourceStore.RequireNoLinks(path);
+            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
+            if (OperatingSystem.IsLinux()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            await using var file = new FileStream(path, options);
+            await file.WriteAsync(bytes, ct);
+            file.Flush(true);
+            Sync(path);
+        }
+    }
+
+    // A later ordinary write invalidates any handoff left by a cancelled uninstall.
+    internal static void Discard(IProxyPlatformPaths paths)
+    {
+        foreach (var path in new[] { Head(paths) + Prepared, Ledger(paths) + Prepared })
+        {
+            RuntimeSourceStore.RequireNoLinks(path);
+            try { File.Delete(path); }
+            catch (DirectoryNotFoundException) { }
+        }
+    }
+
+    private static void Sync(string path)
+    {
+        if (OperatingSystem.IsLinux()) LinuxDirectorySync.Flush(Path.GetDirectoryName(path)!);
+    }
+
+    private static bool DigestMatches(IProxyPlatformPaths paths, string file, int limit, string digest)
+    {
+        var reader = Reader(paths);
+        return reader.Digest(file, reader.Identify(file), limit) == digest;
+    }
+
+    internal bool Matches(IProxyPlatformPaths paths, bool sealedOnly) =>
+        Source(paths) == Revision && (!sealedOnly ||
+            DigestMatches(paths, Ledger(paths) + Prepared, MaxLedger, LedgerDigest) &&
+            DigestMatches(paths, Head(paths) + Prepared, MaxHead, HeadDigest));
+
+    // The offline coordinator never opens a key ring. Commit at the same
+    // head rename as WriteAsync. OpenCurrentAsync recovers a lost final promotion.
+    internal bool Commit(IProxyPlatformPaths paths, Func<bool> approved, Action starting, CancellationToken ct)
+    {
+        var gate = new ProxyPublicationGate(paths);
+        gate.WaitAsync(ct).GetAwaiter().GetResult();
+        try
+        {
+            var ledger = Ledger(paths);
+            var head = Head(paths);
+            var staged = ledger + ".staged";
+            if (!Matches(paths, true) || !approved() || ct.IsCancellationRequested) return false;
+            File.Move(ledger + Prepared, staged);
+            var ready = false;
+            try
+            {
+                Sync(staged);
+                if (Source(paths, staged: true) != Revision || !DigestMatches(paths, staged, MaxLedger, LedgerDigest) ||
+                    !DigestMatches(paths, head + Prepared, MaxHead, HeadDigest) || !approved() || ct.IsCancellationRequested)
+                    return false;
+                starting();
+                ready = true;
+            }
+            finally
+            {
+                if (!ready) File.Move(staged, ledger + Prepared);
+            }
+            File.Move(head + Prepared, head, true);
+            Sync(head);
+            File.Move(staged, ledger, true);
+            Sync(ledger);
+            return DigestMatches(paths, ledger, MaxLedger, LedgerDigest) && DigestMatches(paths, head, MaxHead, HeadDigest);
+        }
+        finally { gate.Release(); }
+    }
+}
