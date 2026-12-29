@@ -29,6 +29,7 @@ param(
     [switch] $ExerciseHistoryDesktopOnly,
     [switch] $ExerciseComposeUninstallOnly,
     [switch] $ExerciseComposePipeOnly,
+    [switch] $ExerciseDeploymentUninstallOnly,
     [switch] $ExerciseComposeDesktopOnly,
     [switch] $ExerciseComposeAndroidOnly,
     [switch] $ExerciseBackupUninstallOnly,
@@ -79,7 +80,7 @@ $exerciseBackup = $ExerciseBackupAndroidOnly -or $ExerciseBackupLockedOnly -or $
 $clientCompose = $ExerciseComposeDesktopOnly -or $ExerciseComposeAndroidOnly
 $simulateCompose = $ExerciseComposePipeOnly -or $clientCompose
 $exerciseCompose = $ExerciseComposeUninstallOnly -or $simulateCompose
-if ($exerciseCompose -and $PSVersionTable.PSVersion -lt [version]'7.5') { throw 'Compose checks require PowerShell 7.5 or later.' }
+if (($exerciseCompose -or $ExerciseDeploymentUninstallOnly) -and $PSVersionTable.PSVersion -lt [version]'7.5') { throw 'Compose checks require PowerShell 7.5 or later.' }
 $personalBrowser = $Mode -eq 'windowsUser' -and $ExerciseBookmarkUninstallOnly
 if ($PSBoundParameters.ContainsKey('PersonalOwnerPassword') -and !$personalBrowser) {
     throw 'Owner credentials are only used by the personal browser case.'
@@ -89,7 +90,7 @@ if ($useHttps) {
     if ($PSVersionTable.PSVersion -lt [version]'7.5') { throw 'HTTPS checks require PowerShell 7.5 or later.' }
     . "$PSScriptRoot\WindowsCertificateFixtureClient.ps1"
 }
-$exerciseRecords = $certificateExercise -or $exerciseCompose -or $ExerciseProxyAndroidOnly -or $ExerciseTunnelAndroid -or $exerciseBackup -or $exerciseNginx -or $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
+$exerciseRecords = $certificateExercise -or $ExerciseDeploymentUninstallOnly -or $exerciseCompose -or $ExerciseProxyAndroidOnly -or $ExerciseTunnelAndroid -or $exerciseBackup -or $exerciseNginx -or $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
 $desktopFixture = Join-Path $PSScriptRoot 'desktop\RelaxKonOS.WindowPreviews.Tests.exe'
 if ($desktopRecords -and !(Test-Path -LiteralPath $desktopFixture -PathType Leaf)) { throw 'Missing desktop fixture.' }
 if ($exerciseRecords -and (($Mode -ne 'windowsSystem' -and !$personalBrowser) -or $PSVersionTable.PSVersion.Major -lt 7 -or
@@ -1954,7 +1955,7 @@ function New-ComposeInventoryFixture {
     New-Item -ItemType Directory -Path $dir | Out-Null
     $source = Join-Path $dir 'Inventory.cs'
     $exe = Join-Path $dir 'docker.exe'
-    [IO.File]::WriteAllText($source,@'
+    $code = @'
 using System;
 class Inventory {
     static int Main(string[] args) {
@@ -1976,7 +1977,9 @@ class Inventory {
         }
     }
 }
-'@)
+'@
+    if ($ExerciseDeploymentUninstallOnly) { $code = $code.Replace('\"windows\"','\"linux\"') }
+    [IO.File]::WriteAllText($source,$code)
     try {
         & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /noconfig /target:exe "/out:$exe" $source | Out-Null
         if ($LASTEXITCODE -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Inventory fixture build failed.' }
@@ -1985,7 +1988,7 @@ class Inventory {
 }
 
 function Start-ComposePipeFixture {
-    if (!$simulateCompose -or !$ConfirmMachineChanges -or (Get-Command docker.exe -ErrorAction SilentlyContinue) -or
+    if ((!$simulateCompose -and !$ExerciseDeploymentUninstallOnly) -or !$ConfirmMachineChanges -or (Get-Command docker.exe -ErrorAction SilentlyContinue) -or
         (Get-Service '*docker*' -ErrorAction SilentlyContinue) -or
         ([IO.Directory]::GetFiles('\\.\pipe\') -like '*\docker_engine')) { throw 'Docker already present.' }
     $serviceSid = ([Security.Principal.NTAccount]::new('NT SERVICE','RelaxKonOSServer')).Translate([Security.Principal.SecurityIdentifier])
@@ -2031,7 +2034,7 @@ public static class ComposeFixturePipe
     $handle = [ComposeFixturePipe]::Open($acl.GetSecurityDescriptorBinaryForm())
     try { $pipe = [IO.Pipes.NamedPipeServerStream]::new('InOut',$true,$false,$handle) }
     catch { $handle.Dispose(); throw }
-    $state = [hashtable]::Synchronized(@{ Volume=$false; BusyReads=0; ImageReads=0; Connections=0; Requests=0; Stop=$false })
+    $state = [hashtable]::Synchronized(@{ Changed=$false; ChangedReads=0; Volume=$false; BusyReads=0; ImageReads=0; Connections=0; Requests=0; Stop=$false })
     try {
         $job = Start-ThreadJob -ArgumentList $pipe,$state -ScriptBlock {
             param($pipe,$state)
@@ -2044,7 +2047,10 @@ public static class ComposeFixturePipe
                     while ($line = $inputStream.ReadLine()) {
                         while ($inputStream.ReadLine()) { }
                         $body = switch -CaseSensitive ($line) {
-                            'GET /v1.47/info HTTP/1.1' { '{"ID":"fixture"}' }
+                            'GET /v1.47/info HTTP/1.1' {
+                                if ($state.Changed) { $state.ChangedReads++; '{"ID":"replaced"}' }
+                                else { '{"ID":"fixture"}' }
+                            }
                             'GET /v1.47/containers/json?all=1 HTTP/1.1' { '[]' }
                             'GET /v1.47/images/json?all=1 HTTP/1.1' { $state.ImageReads++; '[]' }
                             'GET /v1.47/networks HTTP/1.1' { '[]' }
@@ -2069,6 +2075,124 @@ public static class ComposeFixturePipe
         }
         return @{Pipe=$pipe; State=$state; Job=$job}
     } catch { $pipe.Dispose(); throw }
+}
+
+function Test-RetainedDeploymentUninstall {
+    # These three test ledgers come from --export-retained-deployment. Only the
+    # Linux catalog service can perform the original template installation.
+    $root = Join-Path $data 'server\application-deployments'
+    $archive = Join-Path $PSScriptRoot 'retained-deployment.zip'
+    $service = 'HKLM:\SYSTEM\CurrentControlSet\Services\RelaxKonOSServer'
+    if ((Get-Item $service).GetValueNames() -contains 'Environment') { throw 'Unexpected service environment.' }
+    $pipe = Start-ComposePipeFixture
+    function Connect-DeploymentFixture {
+        $body = @{identifier=$accountName; password=$secret; deviceName='P5 Deployment'; clientPlatform='windows'; clientVersion='1.0.0'}
+        $login = Invoke-BookmarkTest 'auth/login' ($body | ConvertTo-Json -Compress) | ConvertFrom-Json
+        $headers.Authorization = 'Bearer ' + $login.tokens.accessToken
+    }
+    try {
+        $cli = New-ComposeInventoryFixture
+        Stop-Service RelaxKonOSServer
+        $null = [IO.Directory]::CreateDirectory($root)
+        if ((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected link.' }
+        $zip = [IO.Compression.ZipFile]::OpenRead($archive)
+        try {
+            if ($zip.Entries.Count -ne 3) { throw 'Unexpected deployment input.' }
+            foreach ($leaf in 'catalog.json','operations.json','secrets.json') {
+                $entry = $zip.GetEntry($leaf)
+                if (!$entry -or $entry.Length -gt 65536) { throw 'Missing fixture ledger.' }
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,(Join-Path $root $leaf),$false)
+            }
+        } finally { $zip.Dispose() }
+        $records = [IO.File]::ReadAllText("$root\catalog.json") | ConvertFrom-Json -DateKind String
+        $instance = $records.applications | Where-Object name -CEQ 'retained-site'
+        $other = $records.applications | Where-Object name -CEQ 'upgrade-site'
+        if (!$instance -or !$other -or $instance.desiredState -cne 'Retained' -or $records.applications.Count -ne 2) {
+            throw 'Unexpected deployment inventory.'
+        }
+        $id = [guid]$instance.id
+        $hex = $id.ToString('N')
+        $operations = (Get-FileHash "$root\operations.json").Hash
+        $protected = ([IO.File]::ReadAllText("$root\secrets.json") | ConvertFrom-Json).entries
+        $sibling = ($protected | Where-Object applicationId -EQ $other.id | ConvertTo-Json -Compress)
+        if ($protected.Count -ne 2 -or !$sibling) { throw 'Expected two test secrets.' }
+        $variables = @('DOCKER_HOST=npipe:////./pipe/docker_engine',("Path=$cli;" + [Environment]::GetEnvironmentVariable('Path','Machine')))
+        New-ItemProperty -Path $service -Name Environment -PropertyType MultiString -Value $variables | Out-Null
+        try {
+            Start-Service RelaxKonOSServer
+            for ($i=0; $i -lt 60; $i++) {
+                try { Assert-Health; break } catch { Start-Sleep -Milliseconds 500 }
+            }
+            Assert-Health
+        } finally { Remove-ItemProperty -Path $service -Name Environment }
+        Write-Output 'PASS WindowsSystem loaded synthetic retained deployment with read-only CLI and pipe fixtures'
+        Connect-DeploymentFixture
+        $route = "application-deployments/applications/$id/catalog-removal"
+        function New-DeploymentApproval {
+            $review = Invoke-BookmarkTest "$route/uninstall/review" '' | ConvertFrom-Json -DateKind String
+            if ($review.applicationId -ne $id -or $review.secretVersionCount -ne 1 -or $review.revisionCount -ne 1 -or
+                $review.preservedVolumeCount -ne 1 -or $review.name -cne $instance.name) { throw 'Incorrect deployment review.' }
+            $confirmation = @{review=$review; confirmedName=$instance.name; confirmedApplicationId=$id} | ConvertTo-Json -Depth 5 -Compress
+            Invoke-BookmarkTest "$route/apply" $confirmation 409
+            $grant = Invoke-BookmarkTest "$route/uninstall/authorize" $confirmation | ConvertFrom-Json
+            if ($grant.planId -cne $review.planId -or $grant.authorizationId -cnotmatch "\Adpl-$hex-[a-f0-9]{64}\z") {
+                throw 'Wrong deployment grant.'
+            }
+            return $grant
+        }
+        $old = New-DeploymentApproval
+        $revoke = @{authorizationId=$old.authorizationId} | ConvertTo-Json -Compress
+        Invoke-BookmarkTest 'application-deployments/catalog-removal/uninstall/revoke' $revoke 204
+        Assert-Blocked @{DeploymentAuthorization=$old.authorizationId} 'Business approval or purge blocked.'
+        $grant = New-DeploymentApproval
+        $code = $grant.authorizationId
+        Assert-Blocked @{DeploymentAuthorization=$code;RemoveData=$true;ConfirmRemoveData=$true} 'Invalid retained deployment approval or uninstall mode.'
+        Assert-Blocked @{DeploymentAuthorization=$code;ResumePlan=('uplan-' + ('a'*32))} 'Invalid retained deployment approval or uninstall mode.'
+        $pipe.State.Changed = $true
+        Assert-Blocked @{DeploymentAuthorization=$code} 'Business approval or purge blocked.'
+        if (!$pipe.State.ChangedReads) { throw 'Missing engine observation.' }
+        $pipe.State.Changed = $false
+        Write-Output 'PASS WindowsSystem deployment review, immediate-proof isolation, revoke, purge, resume and changed daemon refused before shutdown'
+        [IO.File]::Delete("$cli\docker.exe")
+        [IO.Directory]::Delete($cli,$false)
+        $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -DeploymentAuthorization $code |
+            Where-Object { "$_" -clike 'uninstall-execution *' })
+        Assert-Removed
+        $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+        if ($lines.Count -ne 1 -or !$result.succeeded -or $result.completed[3].stage -cne 'ProcessExplicitBusinessData' -or
+            $result.completed[3].targetId -cne "application-deployments.instances.$hex" -or
+            $result.completed[4].stage -cne 'RemovePrograms' -or $pipe.Job.State -ne 'Running') { throw 'Unexpected deployment stages.' }
+        $after = [IO.File]::ReadAllText("$root\catalog.json") | ConvertFrom-Json -DateKind String
+        $secrets = ([IO.File]::ReadAllText("$root\secrets.json") | ConvertFrom-Json).entries
+        if ($after.applications.Count -ne 1 -or $after.applications[0].id -ne $other.id -or
+            $after.revisions.Count -ne 2 -or ($after.revisions | Where-Object applicationId -NE $other.id) -or
+            $operations -cne (Get-FileHash "$root\operations.json").Hash -or $secrets.Count -ne 1 -or
+            $sibling -cne ($secrets[0] | ConvertTo-Json -Compress)) { throw 'Unexpected sibling or operation change.' }
+        Write-Output 'PASS WindowsSystem stage six retired one deployment with its revision and secret, preserved sibling ciphertext and operations'
+    } finally {
+        $pipe.State.Stop = $true
+        $pipe.Pipe.Dispose()
+        $pipe.Job | Remove-Job -Force
+    }
+    Install-Candidate
+    if ((Read-Identity)[0] -cne $original[0]) { throw 'Installation identity changed.' }
+    Connect-DeploymentFixture
+    $receipt = Invoke-BookmarkTest "$route/receipts/$($grant.planId)" '' 200 GET | ConvertFrom-Json
+    if ($receipt.applicationId -ne $id -or $receipt.planId -cne $grant.planId) { throw 'Missing deployment receipt.' }
+    Assert-Blocked @{DeploymentAuthorization=$code} 'Business approval or purge blocked.'
+    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*application-deployments.state*'
+    Write-Output 'PASS WindowsSystem same identity, recovered deployment receipt, refused replay and protected remaining data'
+    & $uninstall @options -ExpectedInstallationId $original[0] | Out-Null
+    Assert-Removed
+    $saved = Join-Path $PSScriptRoot 'deployment-sibling'
+    if ((Test-Path $saved) -or (Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected sibling path.' }
+    [IO.Directory]::Move($root,$saved)
+    Install-Candidate
+    & $uninstall @options -ExpectedInstallationId $original[0] -RemoveData -ConfirmRemoveData | Out-Null
+    Assert-Removed
+    if ((Test-Path $data) -or $operations -cne (Get-FileHash "$saved\operations.json").Hash) { throw 'Unexpected final purge.' }
+    Remove-Item -LiteralPath $outside
+    Write-Output 'PASS WindowsSystem detached sibling retained through final test purge'
 }
 
 function Test-ComposeUninstall {
@@ -3382,6 +3506,10 @@ if ($exerciseRecords) {
             Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $account
             if ($inboundExercise) { Test-InboundCredentialUninstall }
             else { Test-CertificateUninstall }
+            return
+        }
+        if ($ExerciseDeploymentUninstallOnly) {
+            Test-RetainedDeploymentUninstall
             return
         }
         if ($exerciseCompose) {
