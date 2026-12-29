@@ -88,6 +88,9 @@ def remove(*options, expect=0):
         expected.extend([("ProcessExplicitComponents", target), ("VerifyComponentReceipts", target)])
     if "--bookmark-authorization" in options:
         expected.append(("ProcessExplicitBusinessData", "browser.bookmarks"))
+    if "--history-authorization" in options:
+        expected.append(("ProcessExplicitBusinessData", "browser.history"))
+        assert not re.search(r"(hst|bkm)-[a-f0-9]{64}", output)
     if "--compose-authorization" in options:
         approval = options[options.index("--compose-authorization") + 1]
         expected.append(("ProcessExplicitBusinessData", "docker.compose-sources." + approval.split("-")[1]))
@@ -952,8 +955,10 @@ if Path('/opt/test-bookmark-uninstall').is_file():
     print('PASS LinuxSystem unmarked Nginx site blocked purge before any service stopped')
     invalid = review_bookmarks('--bookmark-uninstall')
     remove('--remove-data', expect=66)
-    for value in invalid.values():
-        remove('--bookmark-authorization', value, expect=66)
+    for kind, value in invalid.items():
+        remove('--history-authorization' if kind == 'history' else '--bookmark-authorization', value, expect=66)
+    if 'history' in invalid:
+        print('PASS LinuxSystem stale history uninstall grant blocked before stop')
     assert original == [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
     print('PASS unapproved purge, revoked and changed bookmark sets blocked before stop')
     # Reauthenticate after a clean restart to discard the first session.
@@ -977,7 +982,12 @@ if Path('/opt/test-bookmark-uninstall').is_file():
 
     def selections(approved):
         if not proxy_test:
-            return []
+            before = [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
+            remove('--bookmark-authorization', approved['authorizationId'], '--remove-data', expect=66)
+            remove('--history-authorization', approved['history']['authorizationId'], '--remove-data', expect=66)
+            assert before == [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
+            print('PASS LinuxSystem omitted history or bookmarks blocked purge with unchanged service PIDs')
+            return ['--history-authorization', approved['history']['authorizationId']]
         ids = [item['authorizationId'] for item in approved['proxy'].values()]
         base = ['--bookmark-authorization', approved['authorizationId'], '--proxy-authorizations']
         before = [pid(role) for role in ('server', 'guardian', 'privileged-helper')]

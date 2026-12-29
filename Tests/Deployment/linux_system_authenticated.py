@@ -51,7 +51,7 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
                        json.dumps(payload) if payload else None, headers)
         resp = client.getresponse()
         raw = resp.read(8388608)
-        if "/uninstall/" in route and 200 <= resp.status < 300:
+        if ("/uninstall/" in route or route.startswith("browser/history/removal/")) and 200 <= resp.status < 300:
             assert "no-store" in resp.getheader("Cache-Control", "").lower().split(",")
             assert resp.getheader("Referrer-Policy", "").lower() == "no-referrer"
         if (route in ("tailscale/status", "tailscale/control", "tunnels/profiles", "tunnels/frps") or route.startswith(("docker/image-imports/", "webservers/native", "docker/compose/projects/", "docker/container-changes/", "docker/network-removals/", "docker/network-creations/", "docker/volume-changes/", "docker/image-removals/", "docker/image-pulls/", "docker/container-creations/"))) and resp.status == 200:
@@ -463,8 +463,41 @@ def tunnel_approvals():
     return grants
 
 
-def proxy_approvals(bookmark):
+def history_uninstall(state=None):
+    path = "browser/history"
+    endpoint = path + "/uninstall/"
+    visit = dict(title="Visit", url="https://visit.example.test/")
+    if state is not None:
+        assert not api(path)
+        if state:
+            plan = state["history"]["planId"]
+            assert api(path + "/removal/receipts/" + plan) == dict(planId=plan, dataId="browser.history", removed=1)
+            print("PASS LinuxSystem restored identity read history receipt and empty history", flush=True)
+        api(path, visit, 201)
+    else:
+        assert api(path)[0]["visitCount"] == 2
+    api(path, method="DELETE", expected=405)
+    online = dict(review=api(path + "/removal/review", method="POST"), confirmedDataId="browser.history")
+    api(endpoint + "authorize", online, 409)
+    pending = dict(review=api(endpoint + "review", method="POST"), confirmedDataId="browser.history")
+    api(path + "/removal/apply", pending, 409)
+    approval = api(endpoint + "authorize", pending)
+    assert approval["planId"] == pending["review"]["planId"] and approval["count"] == 1
+    assert re.fullmatch("hst-[a-f0-9]{64}", approval["authorizationId"])
+    if state == {}:
+        revoke_grant(path, approval["authorizationId"])
+        api(endpoint + "authorize", pending, 409)
+        pending["review"] = api(endpoint + "review", method="POST")
+        approval = api(endpoint + "authorize", pending)
+        api(path, visit, 201)
+        api(path + "/removal/apply", online, 409)
+        print("PASS LinuxSystem same URL visit invalidated history review, retired DELETE and purpose checks", flush=True)
+    return approval
+
+
+def proxy_approvals(bookmark, previous=None):
     if not Path("/opt/test-proxy-uninstall").is_file():
+        bookmark["history"] = history_uninstall(previous)
         return bookmark
     filename = Path("/opt/test-proxy-rows")
     state = json.loads(filename.read_text())
@@ -545,9 +578,12 @@ if sys.argv[3:] == ["--bookmark-uninstall"]:
     if not previous:
         with control.open("x") as f:
             os.fchmod(f.fileno(), 0o600)
-            json.dump(dict(revoked=revoked, changed=changed), f)
+            invalid = dict(revoked=revoked, changed=changed)
+            if not Path("/opt/test-proxy-uninstall").is_file():
+                invalid["history"] = history_uninstall({})["authorizationId"]
+            json.dump(invalid, f)
     else:
-        control.write_text(json.dumps(proxy_approvals(authorize(review()))))
+        control.write_text(json.dumps(proxy_approvals(authorize(review()), previous)))
     print("PASS wrong purpose, wrong target and cancelled approval replay rejected", flush=True)
     sys.exit(0)
 

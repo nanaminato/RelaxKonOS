@@ -536,9 +536,9 @@ Linux 系统版向 [systemd 隔离引导](../Tests/Deployment/linux_system_guard
 
 复核卸载时删除书签可使用以下专项入口。系统版用空白一次性实例，个人版用全新的普通用户测试目录。均需真实安装、停服和清空。
 
-- Linux 系统版在 [systemd 隔离引导](../Tests/Deployment/linux_system_guardian_boot.sh)的包摘要后追加 `--bookmark-uninstall`。只在隔离环境生成短期 PAM 身份。
+- Linux 系统版在 [systemd 隔离引导](../Tests/Deployment/linux_system_guardian_boot.sh)的包摘要后追加 `--bookmark-uninstall`。只在隔离环境生成短期 PAM 身份。书签场景同时核验历史授权、重复访问后的失效、漏选任一类别时保留原服务进程、保留卸载与重装后的两份回执。
 - Linux 个人版向[个人版验收脚本](../Tests/Deployment/linux_user_stateless_acceptance.sh)传入包、摘要和 `false --bookmark-uninstall`。覆盖历史单项阻止清空、同网址访问导致评审失效、在线清空回执以及书签和历史两项授权。三次就绪提示分别对应注销中止、保留卸载与重装后查询回执并再次授权清空。仅向标准输入提供本机测试账号凭据。
-- Windows 系统版使用下述脚本的 `-ExerciseBookmarkUninstallOnly`，指定 `-Mode windowsSystem`、解压包位置 `-Bundle` 和 `-ConfirmMachineChanges`。脚本在虚拟机内创建限时普通账号，退出时核对并删除该账号和配置目录。
+- Windows 系统版使用下述脚本的 `-ExerciseBookmarkUninstallOnly`，指定 `-Mode windowsSystem`、解压包位置 `-Bundle` 和 `-ConfirmMachineChanges`。脚本在虚拟机内创建限时普通账号，核对历史评审失效、书签和历史两项授权、重装回执与清空顺序，退出时核对并删除该账号和配置目录。
 
 要核对受管 Nginx 的保留和移除，在空白 Windows 系统版虚拟机上使用 PowerShell 7，将 `nginx-1.30.6.zip` 放在验收脚本旁。脚本与数据根须位于同一卷，确保本机没有 Nginx 服务、进程或已有站点。安装包 SHA-256 须等于 `c6ee35edb0a861063323f709192ae50d1eefaf2ea7d00678bd2b22d8542dc61e`。单独运行 `WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <解压目录> -ExerciseNginxOnly -ConfirmMachineChanges`。测试会创建限时本机管理员，经回环接口上传安装包并安装，不启动监听。检查默认保留重装、显式选择、组件内外回执、保留文件阻断清空和转移测试站点后的平台清空。验收工具仅在核实夹具后清理本轮测试站点。将上述选项换为 `-ExerciseRunningNginxOnly` 可核对运行中的独立组件。此项在测试实例中写入只监听 127.0.0.1 临时端口的配置，经授权的生命周期接口启动，核对 SCM 自动启动、主进程、HTTP 站点响应和显式移除后的监听状态。须使用无其他组件的隔离测试机。组件共用的版本化宿主不属于站点或平台程序，验收结束后单独核实。
 

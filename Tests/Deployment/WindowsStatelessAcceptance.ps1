@@ -1941,7 +1941,7 @@ if ($exerciseRecords) {
         if ($Json) { $argsForRequest.ContentType = 'application/json'; $argsForRequest.Body = $Json }
         $response = Invoke-WebRequest @argsForRequest
         if ($response.StatusCode -ne $Expected) { throw "Unexpected $Route status $($response.StatusCode)" }
-        if ($Route -clike '*/uninstall/*' -and $Expected -in 200,204 -and (
+        if (($Route -clike '*/uninstall/*' -or $Route -clike 'browser/history/removal/*') -and $Expected -in 200,204 -and (
                 'no-store' -notin $response.Headers['Cache-Control'] -or 'no-referrer' -notin $response.Headers['Referrer-Policy'])) {
             throw 'Missing private uninstall response headers.'
         }
@@ -2180,6 +2180,7 @@ if ($exerciseRecords) {
             return
         }
         $receiptId = $null
+        $historyReceiptId = $null
         if ($ExerciseProxyUninstallOnly -or $ExerciseProxyAndroidOnly) { Import-AcceptanceSqlite }
         function New-OrphanSubscription {
             $orphan = [guid]::NewGuid().ToString('D')
@@ -2437,6 +2438,45 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
                     (Invoke-BookmarkTest $route '' 200 GET) -cne '[]') { throw 'Bookmark removal not durable.' }
                 Write-Output 'PASS reinstalled Windows Core read the account receipt and empty bookmark set'
             }
+            if ($ExerciseBookmarkUninstallOnly) {
+                $historyPath = 'browser/history'
+                if ($purge) {
+                    $readback = Invoke-BookmarkTest "$historyPath/removal/receipts/$historyReceiptId" '' 200 GET | ConvertFrom-Json
+                    if ($readback.planId -cne $historyReceiptId -or $readback.removed -ne 2 -or
+                        $readback.dataId -cne 'browser.history' -or (Invoke-BookmarkTest $historyPath '' 200 GET) -cne '[]') {
+                        throw 'History removal not durable.'
+                    }
+                    Write-Output 'PASS WindowsSystem reinstalled Core read history receipt and empty history'
+                }
+                $visit = '{"title":"First","url":"https://first.example/"}'
+                Invoke-BookmarkTest $historyPath $visit 201
+                if (!$purge) {
+                    Invoke-BookmarkTest $historyPath '' 405 DELETE
+                    $stale = Invoke-BookmarkTest "$historyPath/removal/review" ''
+                    Invoke-BookmarkTest $historyPath $visit 201
+                    Invoke-BookmarkTest "$historyPath/removal/apply" ('{"review":' + $stale + ',"confirmedDataId":"browser.history"}') 409
+                    $unchanged = Invoke-BookmarkTest $historyPath '' 200 GET | ConvertFrom-Json
+                    if ($unchanged.visitCount -ne 2) { throw 'History drift not preserved.' }
+                    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*browser.history*'
+                    $reviewed = Invoke-BookmarkTest "$historyPath/removal/review" ''
+                    $online = '{"review":' + $reviewed + ',"confirmedDataId":"browser.history"}'
+                    Invoke-BookmarkTest "$historyPath/uninstall/authorize" $online 409
+                    $removed = Invoke-BookmarkTest "$historyPath/removal/apply" $online | ConvertFrom-Json
+                    Invoke-BookmarkTest "$historyPath/removal/apply" $online 409
+                    $lookup = Invoke-BookmarkTest "$historyPath/removal/receipts/$($removed.planId)" '' 200 GET | ConvertFrom-Json
+                    if ($lookup.planId -cne ($reviewed | ConvertFrom-Json).planId -or $lookup.removed -ne 1 -or
+                        $lookup.dataId -cne 'browser.history' -or (Invoke-BookmarkTest $historyPath '' 200 GET) -cne '[]') {
+                        throw 'Online history removal not committed.'
+                    }
+                    Write-Output 'PASS WindowsSystem history blocked purge before stop, retired DELETE, visit drift, wrong purpose, receipt and replay'
+                    Invoke-BookmarkTest $historyPath $visit 201
+                }
+                Invoke-BookmarkTest $historyPath '{"title":"Second","url":"https://second.example/"}' 201
+                $preview = Invoke-BookmarkTest "$historyPath/uninstall/review" ''
+                $confirmation = '{"review":' + $preview + ',"confirmedDataId":"browser.history"}'
+                Invoke-BookmarkTest "$historyPath/removal/apply" $confirmation 409
+                Assert-PrivateRevocation $historyPath "$historyPath/uninstall/authorize" $confirmation
+            }
             Invoke-BookmarkTest $route '{"title":"Test","url":"https://one.example/"}' 201
             $review = Invoke-BookmarkTest "$route/uninstall/review" ''
             $body = '{"review":' + $review + ',"confirmedDataId":"browser.bookmarks"}'
@@ -2452,6 +2492,16 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
             Assert-Blocked @{BookmarkAuthorization=('bkm-' + ('0' * 64))} 'Business approval or purge blocked.'
             Assert-Blocked @{RemoveData=$true; ConfirmRemoveData=$true} '*browser.bookmarks*'
             $request = @{ExpectedInstallationId=(Read-Record).installationId; BookmarkAuthorization=$approval.authorizationId}
+            if ($ExerciseBookmarkUninstallOnly) {
+                Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true;BookmarkAuthorization=$approval.authorizationId} 'Business approval or purge blocked.'
+                $preview = Invoke-BookmarkTest "$historyPath/uninstall/review" ''
+                $confirmation = '{"review":' + $preview + ',"confirmedDataId":"browser.history"}'
+                $historyGrant = Invoke-BookmarkTest "$historyPath/uninstall/authorize" $confirmation | ConvertFrom-Json
+                if ($historyGrant.count -ne 2 -or $historyGrant.planId -cne ($preview | ConvertFrom-Json).planId -or
+                    $historyGrant.authorizationId -cnotmatch '^hst-[a-f0-9]{64}$') { throw 'Missing history approval.' }
+                $historyReceiptId = $historyGrant.planId
+                $request.HistoryAuthorization = $historyGrant.authorizationId
+            }
             if ($ExerciseTunnelUninstallOnly) {
                 if ($purge) {
                     $previousDraft = Invoke-BookmarkTest "tunnels/removals/$($tunnelGrant.operationId)" '' 200 GET | ConvertFrom-Json
@@ -2539,6 +2589,12 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
             $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
             $index = if ($purge) { 5 } else { 3 }
             $programIndex = $index+1
+            if ($ExerciseBookmarkUninstallOnly) {
+                $row = $result.completed[$programIndex++]
+                if ($row.stage -cne 'ProcessExplicitBusinessData' -or $row.targetId -cne 'browser.history' -or
+                    $lines[0] -cmatch '(hst|bkm)-[0-9a-f]{64}') { throw 'Unexpected browser receipt.' }
+                Write-Output "PASS WindowsSystem incomplete purge refused, bookmarks then history, purge $purge plan $($result.planId)"
+            }
             if ($ExerciseTunnelUninstallOnly) {
                 $row = $result.completed[$programIndex++]
                 if ($row.stage -cne 'ProcessExplicitBusinessData' -or $row.targetId -cne ($target.dataId + '.' + $hex)) {
