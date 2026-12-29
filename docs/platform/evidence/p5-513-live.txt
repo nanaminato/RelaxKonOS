@@ -1,0 +1,24 @@
+purge-blocked retained=webserver.nginx. Data was preserved.
+PASS LinuxUser unmarked Nginx file blocked purge before Core stopped
+PASS LinuxUser refused profile review, apply, receipts, five proxy and three tunnel uninstall routes at host mode boundary
+PASS LinuxUser same URL visit invalidated history review at unchanged count
+PASS reviewed history removal, retired bulk DELETE, wrong target, replay and receipt 1
+PASS LinuxUser history alone blocked purge before Core stopped
+PASS LinuxUser history purpose separation, wrong revoke route, revocation and replay refusal
+PASS LinuxUser bookmark POST revoke, query rejected and approval replay refused
+PASS LinuxUser logout blocked the stopped plan before destruction
+PASS LinuxUser refused profile review, apply, receipts, five proxy and three tunnel uninstall routes at host mode boundary
+PASS LinuxUser history purpose separation, wrong revoke route, revocation and replay refusal
+PASS LinuxUser bookmark POST revoke, query rejected and approval replay refused
+PASS LinuxUser stage six committed bookmarks then history
+PASS LinuxUser bookmark-retain uplan-22fffb3a92cd4df9b38176cf8396f95d 6 steps
+PASS LinuxUser refused profile review, apply, receipts, five proxy and three tunnel uninstall routes at host mode boundary
+PASS reinstalled LinuxUser read the account history receipt and empty history
+PASS LinuxUser history purpose separation, wrong revoke route, revocation and replay refusal
+PASS reinstalled LinuxUser read the account bookmark receipt
+PASS LinuxUser bookmark POST revoke, query rejected and approval replay refused
+PASS LinuxUser stage six committed bookmarks then history
+PASS LinuxUser bookmark-purge uplan-2c004a92561947519477b9b30fd626db 7 steps
+PASS LinuxUser bookmark uninstall and cleanup
+status 0
+PASS LinuxUser temporary uploads removed
