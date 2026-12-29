@@ -939,6 +939,7 @@ if sys.argv[3:] in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-rec
         assert Path("/opt/test-inbound-uninstall").is_file()
         base = "proxy-server/"
         credentials = base + "credentials"
+        principals = base + "principals"
         record = Path("/opt/inbound-control")
 
         def mutation(path, body, method="POST", problem=""):
@@ -977,6 +978,57 @@ if sys.argv[3:] in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-rec
                 kept = api("certificates/" + expected["linked"])
                 assert kept["deletionReview"] is None and kept["fingerprintSha256"] == expected["fingerprint"]
                 print("PASS LinuxSystem selected certificate receipt and retained inbound dependency", audit["planId"], flush=True)
+            if "principal" in expected:
+                selected = expected["principal"]
+                handoff = api(principals + "/uninstall/receipts/" + selected["planId"])
+                assert handoff == dict(planId=selected["planId"], principalId=selected["principalId"])
+                api(credentials + "/uninstall/receipts/" + selected["planId"], expected=404)
+                owner, = api(principals)
+                assert owner["id"] == sibling["principalId"] and owner["credentialCount"] == 1
+                print("PASS LinuxSystem principal removal receipt, credential receipt and owner survived second reinstall", flush=True)
+                raise SystemExit(0)
+            if "certificate" in expected:
+                api(principals + "/uninstall/receipts/" + expected["plan"], expected=404)
+                owner, = api(principals)
+                assert owner["id"] == sibling["principalId"]
+                blocked = principals + "/" + owner["id"]
+                api(blocked + "/uninstall/review", expected=409, method="POST")
+                mutation(blocked, dict(confirmed=True, expectedRevision=owner["removalRevision"]),
+                         "DELETE", "proxy_server.principal_has_credentials")
+                mutation(principals, dict(displayName="Unused", relaxKonOSUserId="linked"))
+                def unused():
+                    item, = [row for row in api(principals) if row["id"] != owner["id"]]
+                    return item
+                item = unused()
+                path = principals + "/" + item["id"]
+                route = path + "/uninstall/"
+                review = api(route + "review", method="POST")
+                assert review["principalId"] == item["id"] and review["relaxKonOSUserId"] == "linked"
+                assert review["removalRevision"] == item["removalRevision"]
+                api(route + "authorize", dict(review=review, confirmed=False), 400)
+                api(route + "authorize", dict(review=dict(review, displayName="Changed"), confirmed=True), 400)
+                mutation(path, dict(displayName="Unused", relaxKonOSUserId="other"), "PUT")
+                api(route + "authorize", dict(review=review, confirmed=True), 409)
+                api(path, expected=400, method="DELETE")
+                mutation(path, dict(confirmed=True, expectedRevision=item["removalRevision"]), "DELETE", "proxy_server.principal_changed")
+                mutation(path, dict(confirmed=True, expectedRevision=unused()["removalRevision"]), "DELETE")
+                assert [p["id"] for p in api(principals)] == [owner["id"]]
+                print("PASS LinuxSystem principal in use, absent consent, changed account and stale review refused, fresh deletion confined", flush=True)
+                mutation(principals, dict(displayName="Offline", relaxKonOSUserId="linked"))
+                item = unused()
+                route = principals + "/" + item["id"] + "/uninstall/"
+                def offer():
+                    review = api(route + "review", method="POST")
+                    grant = api(route + "authorize", dict(review=review, confirmed=True))
+                    assert grant["planId"] == review["planId"] and grant["principalId"] == item["id"]
+                    assert re.fullmatch("inp-" + item["id"].replace("-", "") + "-[a-f0-9]{64}", grant["authorizationId"])
+                    return grant
+                cancelled = offer()
+                payload = dict(authorizationId=cancelled["authorizationId"])
+                api(credentials + "/uninstall/revoke", payload, 400)
+                api(principals + "/uninstall/revoke", payload, 204)
+                expected.update(principal=offer(), cancelled=cancelled["authorizationId"])
+                record.write_text(json.dumps(expected))
             print("PASS LinuxSystem scoped inbound receipt and sibling after reinstall", receipt["planId"], flush=True)
             raise SystemExit(0)
 

@@ -113,8 +113,9 @@ def remove(*options, expect=0):
         assert "crt-" not in output
     if "--inbound-authorization" in options:
         approval = options[options.index("--inbound-authorization") + 1]
-        expected.append(("ProcessExplicitBusinessData", "proxy.inbound." + approval.split("-")[1]))
-        assert "inc-" not in output
+        prefix = "proxy.principals." if approval.startswith("inp-") else "proxy.inbound."
+        expected.append(("ProcessExplicitBusinessData", prefix + approval.split("-")[1]))
+        assert "inc-" not in output and "inp-" not in output
     if "--keep-guardian" not in options:
         expected.append(("RemovePrograms","executor.guardian"))
     expected.append(("RemovePrograms","platform.binaries"))
@@ -540,6 +541,20 @@ if certificate_removal:
         if certificate:
             remove(*certificate, expect=66)
         exercise('--inbound-receipt')
+        if certificate:
+            approved = json.loads(control.read_bytes())
+            grant = approved['principal']['authorizationId']
+            original = [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
+            remove(option, approved['cancelled'], expect=66)
+            remove(option, grant, '--remove-data', expect=64)
+            assert original == [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
+            remove(option, grant)
+            assert data.exists() and not program.exists()
+            identity = install(tls=True)
+            assert identity == first_identity
+            remove(option, grant, expect=66)
+            exercise('--inbound-receipt')
+            print('PASS LinuxSystem principal cancellation, purge refusal, stage six identity and replay')
         control.unlink()
         remove()
         assert not program.exists() and data.exists()
