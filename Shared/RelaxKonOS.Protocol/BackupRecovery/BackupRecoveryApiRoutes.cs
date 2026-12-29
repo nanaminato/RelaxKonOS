@@ -17,6 +17,13 @@ public static class BackupRecoveryApiRoutes
     public const string UninstallReviewPattern = BackupPattern + "/uninstall/review";
     public const string UninstallAuthorizePattern = BackupPattern + "/uninstall/authorize";
     public const string UninstallRevokePattern = "/uninstall/authorizations/{authorizationId}";
+    public static string UninstallReview(Guid id) => Backup(id) + "/uninstall/review";
+    public static string UninstallAuthorize(Guid id) => Backup(id) + "/uninstall/authorize";
+    public static bool IsUninstallAuthorizationId(string? id) => id is { Length: 101 } && id[36] == '-' &&
+        id.StartsWith("bdf-", StringComparison.Ordinal) && id[4..36].All(char.IsAsciiHexDigitLower)
+        && id[37..].All(char.IsAsciiHexDigitLower);
+    public static string UninstallRevoke(string id) => IsUninstallAuthorizationId(id)
+        ? Root + "/uninstall/authorizations/" + id : throw new ArgumentException(null, nameof(id));
     public const string RemovalReviewPattern = BackupPattern + "/removal/review";
     public const string RemovalApplyPattern = BackupPattern + "/removal/apply";
     public const string RemovalReceiptPattern = BackupPattern + "/removal/receipts/{planId}";

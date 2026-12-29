@@ -86,7 +86,10 @@ public sealed record DefinitionBackupRemovalReview(
     [property: JsonPropertyName("verifiedAt")] DateTimeOffset VerifiedAt,
     [property: JsonPropertyName("length")] long Length,
     [property: JsonPropertyName("expiresAt")] DateTimeOffset ExpiresAt,
-    [property: JsonPropertyName("proof")] string Proof);
+    [property: JsonPropertyName("proof")] string Proof)
+{
+    public override string ToString() => $"{PlanId} / {BackupId:D}";
+}
 
 public sealed record DefinitionBackupRemovalRequest(
     [property: JsonPropertyName("review")] DefinitionBackupRemovalReview Review,
@@ -105,4 +108,7 @@ public sealed record DefinitionBackupUninstallAuthorization(
     [property: JsonPropertyName("planId")] string PlanId,
     [property: JsonPropertyName("backupId")] Guid BackupId,
     [property: JsonPropertyName("authorizationId")] string AuthorizationId,
-    [property: JsonPropertyName("expiresAt")] DateTimeOffset ExpiresAt);
+    [property: JsonPropertyName("expiresAt")] DateTimeOffset ExpiresAt)
+{
+    public override string ToString() => $"{PlanId} / {BackupId:D}";
+}

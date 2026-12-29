@@ -19,6 +19,9 @@ public interface IServerApplicationDeployments
     Task<IReadOnlyList<ApplicationDto>> ListApplicationsAsync(CancellationToken cancellationToken = default);
     Task<ApplicationDeploymentSnapshotDto?> GetSnapshotAsync(Guid applicationId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<BackupManifestDto>> ListDefinitionBackupsAsync(Guid applicationId, CancellationToken cancellationToken = default);
+    Task<DefinitionBackupRemovalReview> ReviewDefinitionBackupUninstallAsync(Guid backupId, CancellationToken cancellationToken = default);
+    Task<DefinitionBackupUninstallAuthorization> AuthorizeDefinitionBackupUninstallAsync(Guid backupId, DefinitionBackupRemovalRequest request, CancellationToken cancellationToken = default);
+    Task RevokeDefinitionBackupUninstallAsync(string authorizationId, CancellationToken cancellationToken = default);
     Task<DefinitionBackupRemovalReview> ReviewDefinitionBackupRemovalAsync(Guid backupId, CancellationToken cancellationToken = default);
     Task<DefinitionBackupRemovalReceipt> ApplyDefinitionBackupRemovalAsync(Guid backupId, DefinitionBackupRemovalRequest request, CancellationToken cancellationToken = default);
     Task<DefinitionBackupRemovalReceipt> GetDefinitionBackupRemovalReceiptAsync(Guid backupId, string planId, CancellationToken cancellationToken = default);

@@ -41,6 +41,22 @@ public sealed class RemoteApplicationDeploymentClient(HttpClient http, IAuthSess
     public Task<IReadOnlyList<BackupManifestDto>> ListDefinitionBackupsAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
         SendAsync<IReadOnlyList<BackupManifestDto>>(HttpMethod.Get, BackupRecoveryApiRoutes.ApplicationBackups(applicationId), null, null, cancellationToken);
 
+    public Task<DefinitionBackupRemovalReview> ReviewDefinitionBackupUninstallAsync(Guid backupId, CancellationToken cancellationToken = default) =>
+        SendAsync<DefinitionBackupRemovalReview>(HttpMethod.Post, BackupRecoveryApiRoutes.UninstallReview(backupId), null, null, cancellationToken);
+
+    public Task<DefinitionBackupUninstallAuthorization> AuthorizeDefinitionBackupUninstallAsync(Guid backupId, DefinitionBackupRemovalRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync<DefinitionBackupUninstallAuthorization>(HttpMethod.Post, BackupRecoveryApiRoutes.UninstallAuthorize(backupId), request, null, cancellationToken);
+
+    public async Task RevokeDefinitionBackupUninstallAsync(string authorizationId, CancellationToken cancellationToken = default)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(8));
+        using var request = CreateRequest(HttpMethod.Delete, BackupRecoveryApiRoutes.UninstallRevoke(authorizationId));
+        using var response = await http.SendAsync(request, deadline.Token);
+        await ThrowIfProblemAsync(response, deadline.Token);
+        if (response.StatusCode != System.Net.HttpStatusCode.NoContent) throw new InvalidDataException();
+    }
+
     public Task<DefinitionBackupRemovalReview> ReviewDefinitionBackupRemovalAsync(Guid backupId, CancellationToken cancellationToken = default) =>
         SendAsync<DefinitionBackupRemovalReview>(HttpMethod.Post, BackupRecoveryApiRoutes.RemovalReview(backupId), null, null, cancellationToken);
 

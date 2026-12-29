@@ -39,6 +39,19 @@ internal sealed class ServerApplicationDeploymentsCapability(AppId appId, IAppPe
     public Task<IReadOnlyList<BackupManifestDto>> ListDefinitionBackupsAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
         InvokeAsync(token => Client.ListDefinitionBackupsAsync(applicationId, token), manage: true, cancellationToken);
 
+    public Task<DefinitionBackupRemovalReview> ReviewDefinitionBackupUninstallAsync(Guid backupId, CancellationToken cancellationToken = default) =>
+        InvokeAsync(token => Client.ReviewDefinitionBackupUninstallAsync(backupId, token), manage: true, cancellationToken);
+
+    public Task<DefinitionBackupUninstallAuthorization> AuthorizeDefinitionBackupUninstallAsync(Guid backupId, DefinitionBackupRemovalRequest request, CancellationToken cancellationToken = default) =>
+        InvokeAsync(token => Client.AuthorizeDefinitionBackupUninstallAsync(backupId, request, token), manage: true, cancellationToken);
+
+    public Task RevokeDefinitionBackupUninstallAsync(string authorizationId, CancellationToken cancellationToken = default) =>
+        InvokeAsync(async token =>
+        {
+            await Client.RevokeDefinitionBackupUninstallAsync(authorizationId, token);
+            return true;
+        }, manage: true, cancellationToken);
+
     public Task<DefinitionBackupRemovalReview> ReviewDefinitionBackupRemovalAsync(Guid backupId, CancellationToken cancellationToken = default) =>
         InvokeAsync(token => Client.ReviewDefinitionBackupRemovalAsync(backupId, token), manage: true, cancellationToken);
 

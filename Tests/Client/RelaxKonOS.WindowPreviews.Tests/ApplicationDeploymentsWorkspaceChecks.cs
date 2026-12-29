@@ -48,6 +48,9 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         await sdk.ListApplicationsAsync();
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ListDefinitionBackupsAsync(Guid.NewGuid()));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ReviewDefinitionBackupRemovalAsync(Guid.NewGuid()));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.ReviewDefinitionBackupUninstallAsync(Guid.NewGuid()));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.AuthorizeDefinitionBackupUninstallAsync(Guid.NewGuid(), null!));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.RevokeDefinitionBackupUninstallAsync("invalid"));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ApplyDefinitionBackupRemovalAsync(Guid.NewGuid(), null!));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.GetDefinitionBackupRemovalReceiptAsync(Guid.NewGuid(), "plan"));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ExportDescriptorAsync(Guid.NewGuid()));
@@ -67,6 +70,9 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         await sdk.ListApplicationsAsync();
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ListDefinitionBackupsAsync(Guid.NewGuid()));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ReviewDefinitionBackupRemovalAsync(Guid.NewGuid()));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.ReviewDefinitionBackupUninstallAsync(Guid.NewGuid()));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.AuthorizeDefinitionBackupUninstallAsync(Guid.NewGuid(), null!));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.RevokeDefinitionBackupUninstallAsync("invalid"));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ApplyDefinitionBackupRemovalAsync(Guid.NewGuid(), null!));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.GetDefinitionBackupRemovalReceiptAsync(Guid.NewGuid(), "plan"));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ExportDescriptorAsync(Guid.NewGuid()));
@@ -228,6 +234,36 @@ internal static class ApplicationDeploymentsWorkspaceChecks
             model.SelectedBackup = model.DefinitionBackups.Single();
         }
         void Apply() => model.RemoveDefinitionBackupCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        void Authorize() => model.AuthorizeBackupUninstallCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        var shown = 0;
+        model.ShowBackupGrantAsync = (grant, allowed) =>
+        {
+            if (allowed() && grant.BackupId == id && model.IsBusy &&
+                !grant.ToString().Contains(grant.AuthorizationId)) shown++;
+            return Task.CompletedTask;
+        };
+        Load();
+        model.ConfirmAsync = _ => Task.FromResult(false);
+        Authorize();
+        model.ConfirmAsync = _ => { current = false; return Task.FromResult(true); };
+        Authorize();
+        current = true;
+        model.ConfirmAsync = _ => { model.SelectedBackup = null; return Task.FromResult(true); };
+        Authorize();
+        Check(host.Issued == 0 && shown == 0, "Changed or cancelled selections must not issue uninstall grants.");
+        Load();
+        model.ConfirmAsync = m => Task.FromResult(m.Resolve().Contains(id.ToString("D")));
+        foreach (var fault in new[] { "plan", "expiry", "lost", "identity" })
+        {
+            host.GrantFault = fault;
+            Authorize();
+        }
+        Check(shown == 0 && host.Issued == 4 && host.Revoked == 2, "Never show invalid grants or retry an ambiguous issuance.");
+        host.GrantFault = "";
+        Authorize();
+        Check(shown == 1 && host.Issued == 5 && host.Revoked == 3 && host.RemovedBackups == 0 &&
+            !model.IsBusy, "Closing a verified grant must revoke it without deleting the backup.");
+        Console.WriteLine("PASS desktop backup uninstall review, control loss, mismatched grants, lost reply, close and revoke");
         Load();
         model.ConfirmAsync = _ => Task.FromResult(false);
         Apply();
@@ -910,6 +946,31 @@ public class DeploymentHostStub : DispatchProxy
     public List<ApplicationDto> Applications { get; } = [];
     public BackupManifestDto? Backup { get; set; }
     public int RemovedBackups, ReceiptReads;
+    public int Issued, Revoked;
+    public string GrantFault = "";
+    private string? _issuedCode;
+
+    private Task<DefinitionBackupUninstallAuthorization> IssueGrant(Guid id, DefinitionBackupRemovalRequest request)
+    {
+        if (id != Backup!.BackupId || request.ConfirmedBackupId != id || request.Review.PlanId != _backupPlan ||
+            request.Review.Proof != "uninstall-proof" || request.ToString().Contains("uninstall-proof"))
+            throw new InvalidDataException();
+        Issued++;
+        if (GrantFault == "lost") throw new IOException();
+        var target = GrantFault == "identity" ? Guid.NewGuid() : id;
+        _issuedCode = $"bdf-{target:N}-" + new string('a', 64);
+        return Task.FromResult(new DefinitionBackupUninstallAuthorization(GrantFault == "plan" ? "other" : _backupPlan,
+            id, _issuedCode, request.Review.ExpiresAt.AddSeconds(GrantFault == "expiry" ? 1 : -1)));
+    }
+
+    private Task RevokeGrant(string code)
+    {
+        if (code != _issuedCode) throw new InvalidDataException();
+        Revoked++;
+        _issuedCode = null;
+        return Task.CompletedTask;
+    }
+
     private readonly string _backupPlan = $"uplan-{Guid.NewGuid():N}";
     private Task<DefinitionBackupRemovalReceipt> RemoveBackup(Guid id, DefinitionBackupRemovalRequest request)
     {
@@ -1035,6 +1096,10 @@ public class DeploymentHostStub : DispatchProxy
         "PreviewCatalogTopologyAsync" => PreviewTopology((string)args![0]!, (string)args[1]!, (int)args[2]!),
         "InstallCatalogAsync" => Install((InstallCatalogApplicationRequest)args![0]!),
         "ListDefinitionBackupsAsync" => Task.FromResult<IReadOnlyList<BackupManifestDto>>([Backup!]),
+        "ReviewDefinitionBackupUninstallAsync" => Task.FromResult(new DefinitionBackupRemovalReview(_backupPlan,
+            Backup!.BackupId, Backup.ApplicationId, Backup.VerifiedAt!.Value, 128, DateTimeOffset.UtcNow.AddMinutes(2), "uninstall-proof")),
+        "AuthorizeDefinitionBackupUninstallAsync" => IssueGrant((Guid)args![0]!, (DefinitionBackupRemovalRequest)args[1]!),
+        "RevokeDefinitionBackupUninstallAsync" => RevokeGrant((string)args![0]!),
         "ReviewDefinitionBackupRemovalAsync" => Task.FromResult(new DefinitionBackupRemovalReview(_backupPlan,
             Backup!.BackupId, Backup.ApplicationId, Backup.VerifiedAt!.Value, 128, DateTimeOffset.UtcNow.AddMinutes(2), "proof")),
         "ApplyDefinitionBackupRemovalAsync" => RemoveBackup((Guid)args![0]!, (DefinitionBackupRemovalRequest)args[1]!),

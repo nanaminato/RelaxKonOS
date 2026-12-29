@@ -585,6 +585,8 @@
                                             Command="{Binding RefreshDefinitionBackupsCommand}" />
                                     <Button Classes="card-action" Content="{loc:Loc application_deployments.backup_remove}"
                                             IsEnabled="{Binding CanRemoveBackup}" Command="{Binding RemoveDefinitionBackupCommand}" />
+                                    <Button Classes="card-action" Content="{loc:Loc application_deployments.backup_uninstall}"
+                                            IsEnabled="{Binding CanRemoveBackup}" Command="{Binding AuthorizeBackupUninstallCommand}" />
                                     <Button Classes="card-action" Content="{loc:Loc application_deployments.backup_check}"
                                             IsVisible="{Binding HasPendingBackupRemoval}" Command="{Binding CheckBackupReceiptCommand}" />
                                 </WrapPanel>

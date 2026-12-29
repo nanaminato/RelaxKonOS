@@ -172,9 +172,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
         (id.StartsWith("tpf-", StringComparison.Ordinal) || id.StartsWith("tdf-", StringComparison.Ordinal)) &&
         id[4..36].All(char.IsAsciiHexDigitLower) && id[37..].All(char.IsAsciiHexDigitLower);
 
-    internal static bool BackupId(string? id) => id is { Length: 101 } && id[36] == '-' &&
-        id.StartsWith("bdf-", StringComparison.Ordinal) && id[4..36].All(char.IsAsciiHexDigitLower)
-        && id[37..].All(char.IsAsciiHexDigitLower);
+    internal static bool BackupId(string? id) => BackupRecoveryApiRoutes.IsUninstallAuthorizationId(id);
 
     internal static bool ValidId(string? id) => BackupId(id) || BrowserApiRoutes.IsUninstallAuthorizationId(id) || ProxyId(id) || TunnelId(id);
 
