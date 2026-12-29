@@ -1,0 +1,16 @@
+PASS desktop LinuxSystem inbound LOGIN
+PASS desktop LinuxSystem inbound INVENTORY
+PASS desktop LinuxSystem inbound REVOKED
+PASS desktop held second grant through stage 6 and reported uncertain revoke after shutdown
+PASS temporary client transport and SSH loopback relay closed
+PASS LinuxSystem inbound online delete refused bare and rotated reviews then removed one draft
+PASS LinuxSystem enabled target, altered or unconfirmed review and revoked replay refused
+PASS LinuxSystem inbound desktop handoff and previous grant refusal
+PASS LinuxSystem inbound revocation and purge blocked before stop
+PASS system uninstall uplan-1fa624ab37a145bda39e06d05d84ec23 steps 6 keep False purge False
+PASS LinuxSystem scoped inbound receipt and sibling after reinstall uplan-feb20b2e8a924c9c921b3f776221a219
+PASS system uninstall uplan-99a481f80f9740a2a52bb211223fd50b steps 5 keep False purge False
+PASS LinuxSystem inbound handoff, identity, replay and final retained uninstall
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+PASS verified upload files and temporary directories removed
+PASS private handoff directory removed

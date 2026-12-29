@@ -1,0 +1,16 @@
+PASS android LinuxSystem inbound LOGIN
+PASS android LinuxSystem inbound INVENTORY
+PASS android LinuxSystem inbound REVOKED
+PASS android held second grant through stage 6 and reported uncertain revoke after shutdown
+PASS temporary client transport and SSH loopback relay closed
+PASS LinuxSystem inbound online delete refused bare and rotated reviews then removed one draft
+PASS LinuxSystem enabled target, altered or unconfirmed review and revoked replay refused
+PASS LinuxSystem inbound android handoff and previous grant refusal
+PASS LinuxSystem inbound revocation and purge blocked before stop
+PASS system uninstall uplan-21b8a52725ad4725ac72f04fefc24b39 steps 6 keep False purge False
+PASS LinuxSystem scoped inbound receipt and sibling after reinstall uplan-23bfb054eba5414ea78ed1f761d0fe4e
+PASS system uninstall uplan-2fc4025785b8402a941d22596a44bf95 steps 5 keep False purge False
+PASS LinuxSystem inbound handoff, identity, replay and final retained uninstall
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+PASS verified upload files and temporary directories removed
+PASS private handoff directory removed
