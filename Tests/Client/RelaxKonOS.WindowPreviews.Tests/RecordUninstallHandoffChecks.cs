@@ -3,6 +3,8 @@ using System.Text.RegularExpressions;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using RelaxKonOS.App.ApplicationDeployments;
+using RelaxKonOS.Client.Apps.ApplicationDeployments;
 using RelaxKonOS.App.ProxyManager;
 using RelaxKonOS.App.ProxyManager.Views;
 using RelaxKonOS.AppSDK;
@@ -24,7 +26,7 @@ using RelaxKonOS.Protocol.ServerCenter;
 internal static class RecordUninstallHandoffChecks
 {
     private sealed record Prior(Guid Id, string Plan);
-    internal static async Task<int> RunAsync(string address, bool tunnels, ISystemLanguage language, CancellationToken ct)
+    internal static async Task<int> RunAsync(string address, string scenario, ISystemLanguage language, CancellationToken ct)
     {
         if (!OperatingSystem.IsWindows() || !Console.IsOutputRedirected || !Console.IsInputRedirected) return 64;
         var account = await Console.In.ReadLineAsync(ct);
@@ -32,11 +34,14 @@ internal static class RecordUninstallHandoffChecks
         if (account == null || !Regex.IsMatch(account, "^rkbook[a-f0-9]{12}$") ||
             password is not { Length: 44 } || !password.StartsWith("Aa1!", StringComparison.Ordinal)) return 64;
         var prior = JsonSerializer.Deserialize<Prior[]>(await Console.In.ReadLineAsync(ct) ?? "");
-        if (prior is not { Length: 0 or 2 }) return 64;
+        var backups = scenario == "--backup-uninstall-handoff";
+        var tunnels = scenario == "--tunnel-uninstall-handoff";
+        if (backups ? prior is not [{ Plan: "backup" }] : prior is not { Length: 0 or 2 }) return 64;
         using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
         var session = new AuthSession(new RelaxKonOsClient(client), null!, null!);
         await session.LoginAsync(ServerConnectionIdentityRules.Direct(address),
-            new(account, password, ClientPlatformKind.Windows, tunnels ? "tunnels-desktop" : "proxy-desktop", "1.0.1"), false, false, ct);
+            new(account, password, ClientPlatformKind.Windows, backups ? "backup-desktop" : tunnels ? "tunnels-desktop" : "proxy-desktop", "1.0.1"), false, false, ct);
+        if (backups) return await BackupAsync(client, session, language, prior[0].Id, ct);
         if (tunnels) return await TunnelsAsync(client, session, language, prior, ct);
 
         var app = new AppId("relaxkonos.proxy");
@@ -83,6 +88,51 @@ internal static class RecordUninstallHandoffChecks
         await model.PrepareUninstallCommand.ExecuteAsync(null);
         model.InvalidateSession();
         return submitted ? 0 : 113;
+    }
+
+    private static async Task<int> BackupAsync(HttpClient http, AuthSession session, ISystemLanguage language,
+        Guid expected, CancellationToken ct)
+    {
+        var app = new AppId("relaxkonos.application-deployments");
+        var permissions = new CertificateCapabilityChecks.Permission(app.Value);
+        permissions.Granted.Add(AppPermissions.ServerApplicationDeploymentsRead);
+        permissions.Granted.Add(AppPermissions.ServerApplicationDeploymentsManage);
+        var memory = new UsageMemoryStore(Path.Combine(Path.GetTempPath(), $"backup-{Guid.NewGuid():N}.json"));
+        var connection = new ExternalServerConnection(memory.Capture(session));
+        IServerApplicationDeployments sdk = new ServerApplicationDeploymentsCapability(app, permissions, connection,
+            new RemoteApplicationDeploymentClient(http, session), ct);
+        bool Current() => connection.IsCurrent && connection.IsController && !ct.IsCancellationRequested;
+        if (!Current()) return 130;
+        string Label(string key) => ApplicationDeploymentsLocalization.Resolve(language, key, key);
+        var model = new ApplicationDeploymentsViewModel(sdk, new DeploymentTestPermissions(), Label)
+            { CanTransferDescriptor = Current };
+        await model.StartAsync();
+        if (model.SelectedApplication?.Model.Name != "backup-fixture") return 131;
+        await model.RefreshDefinitionBackupsCommand.ExecuteAsync(null);
+        if (model.DefinitionBackups.SingleOrDefault()?.Id != expected) return 132;
+        model.SelectedBackup = model.DefinitionBackups.Single();
+        model.ConfirmAsync = message => Task.FromResult(Current() && message.Resolve().Contains(expected.ToString("D")));
+
+        string? cancelled = null;
+        model.ShowBackupGrantAsync = (grant, _) =>
+        {
+            cancelled = grant.AuthorizationId;
+            return Task.CompletedTask;
+        };
+        await model.AuthorizeBackupUninstallCommand.ExecuteAsync(null);
+        if (cancelled == null) return 133;
+        try { await sdk.RevokeDefinitionBackupUninstallAsync(cancelled, ct); return 134; }
+        catch (ApplicationDeploymentClientException error) when (error.StatusCode == 404) { }
+
+        var submitted = false;
+        model.ShowBackupGrantAsync = async (grant, allowed) =>
+        {
+            if (grant.BackupId != expected || grant.AuthorizationId == cancelled || !allowed()) return;
+            var view = ApplicationDeploymentsPackageApp.BackupGrantDialog(grant, Label, allowed, () => { });
+            submitted = await SubmitAsync(view, [grant.AuthorizationId], [new Prior(expected, grant.PlanId)], ct);
+        };
+        await model.AuthorizeBackupUninstallCommand.ExecuteAsync(null);
+        return submitted ? 0 : 135;
     }
 
     private static async Task<int> TunnelsAsync(HttpClient http, AuthSession session, ISystemLanguage language,

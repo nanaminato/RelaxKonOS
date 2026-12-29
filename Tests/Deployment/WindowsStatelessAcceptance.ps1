@@ -11,6 +11,7 @@ param(
     [switch] $ExerciseComponentRetryOnly,
     [switch] $ExerciseBookmarkUninstallOnly,
     [switch] $ExerciseBackupUninstallOnly,
+    [switch] $ExerciseBackupDesktopOnly,
     [switch] $ExerciseProxyUninstallOnly,
     [switch] $ExerciseTunnelUninstallOnly,
     [switch] $ExerciseProxyDesktopOnly,
@@ -28,7 +29,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows VM with -ConfirmMachineChanges.' }
-$desktopRecords = $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
+$desktopRecords = $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
 $exerciseNginx = $ExerciseNginxOnly -or $ExerciseRunningNginxOnly
 $exerciseRecords = $ExerciseBackupUninstallOnly -or $exerciseNginx -or $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
 $desktopFixture = Join-Path $PSScriptRoot 'desktop\RelaxKonOS.WindowPreviews.Tests.exe'
@@ -1404,6 +1405,37 @@ if ($exerciseRecords) {
             $_.LocalAddress -notin @('127.0.0.1','::1') -or $_.OwningProcess -ne $owner.ProcessId
         }).Count) { throw 'Unexpected local listener.' }
     }
+    function Start-DesktopHandoff([string]$scenario, [string]$previous) {
+        Assert-TestListener
+        $start = [Diagnostics.ProcessStartInfo]::new($desktopFixture)
+        $start.WorkingDirectory = Split-Path -Parent $desktopFixture
+        $start.UseShellExecute = $false
+        $start.CreateNoWindow = $true
+        $start.RedirectStandardInput = $start.RedirectStandardOutput = $start.RedirectStandardError = $true
+        $start.ArgumentList.Add("--$scenario-uninstall-handoff")
+        $start.ArgumentList.Add("http://127.0.0.1:$port/")
+        $child = [Diagnostics.Process]::Start($start)
+        try {
+            $discard = $child.StandardError.ReadToEndAsync()
+            $child.StandardInput.WriteLine($accountName)
+            $child.StandardInput.WriteLine($secret)
+            $child.StandardInput.WriteLine($previous)
+            $pipe = $child.StandardOutput.ReadLineAsync()
+            if (!$pipe.Wait(60000)) { throw 'Desktop handoff timeout.' }
+            if (!$pipe.Result) {
+                [void]$child.WaitForExit(5000)
+                throw "Desktop handoff failed, exit $($child.ExitCode)."
+            }
+            try { $selection = $pipe.Result | ConvertFrom-Json }
+            catch { throw 'Invalid private desktop response.' }
+            return @{Child=$child; Selection=$selection}
+        } catch {
+            $child.StandardInput.Close()
+            if (!$child.WaitForExit(5000)) { $child.Kill() }
+            $child.Dispose()
+            throw
+        }
+    }
     function Invoke-BookmarkTest([string]$Route, [string]$Json, [int]$Expected=200, [string]$Method='POST') {
         Assert-TestListener
         $argsForRequest = @{Uri="http://127.0.0.1:$port/api/v1.0/$Route"; Method=$Method; Headers=$headers
@@ -1411,7 +1443,7 @@ if ($exerciseRecords) {
         if ($Json) { $argsForRequest.ContentType = 'application/json'; $argsForRequest.Body = $Json }
         $response = Invoke-WebRequest @argsForRequest
         if ($response.StatusCode -ne $Expected) { throw "Unexpected $Route status $($response.StatusCode)" }
-        if ($Expected -eq 200 -or ($ExerciseBackupUninstallOnly -and $Expected -eq 202) -or $Route -cin @('proxy/profiles','tunnels/profiles','tunnels')) { return [Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray()) }
+        if ($Expected -eq 200 -or (($ExerciseBackupUninstallOnly -or $ExerciseBackupDesktopOnly) -and $Expected -eq 202) -or $Route -cin @('proxy/profiles','tunnels/profiles','tunnels')) { return [Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray()) }
     }
     try {
         Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $account
@@ -1428,7 +1460,7 @@ if ($exerciseRecords) {
             Remove-Item -LiteralPath $outside
             return
         }
-        if ($ExerciseBackupUninstallOnly) {
+        if ($ExerciseBackupUninstallOnly -or $ExerciseBackupDesktopOnly) {
             $config = Join-Path $program ('versions\' + (Read-Record).version + '\server\appsettings.host.json')
             $binary = [IO.File]::ReadAllBytes($config)
             $settings = [IO.File]::ReadAllText($config) | ConvertFrom-Json -AsHashtable
@@ -1467,12 +1499,42 @@ if ($exerciseRecords) {
             $review = Invoke-BookmarkTest "$route/uninstall/review" '' | ConvertFrom-Json
             $body = @{review=$review; confirmedBackupId=$created.backupId} | ConvertTo-Json -Depth 6 -Compress
             Invoke-BookmarkTest "$route/removal/apply" $body 409
-            $approval = Invoke-BookmarkTest "$route/uninstall/authorize" $body | ConvertFrom-Json
-            if ($approval.authorizationId -cnotmatch "^bdf-$hex-[0-9a-f]{64}$") { throw 'Missing exact backup approval.' }
-            Assert-Blocked @{BackupAuthorization=$approval.authorizationId; RemoveData=$true; ConfirmRemoveData=$true} 'Invalid definition backup approval or uninstall mode.'
-            Assert-Blocked @{BackupAuthorization=("bdf-$hex-" + ('0' * 64))} 'Business approval or purge blocked.'
-            Write-Output 'PASS WindowsSystem definition backup verified, online proof separation, invalid grant and purge combination refused before stop'
-            $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -BackupAuthorization $approval.authorizationId | Where-Object { "$_" -clike 'uninstall-execution *' })
+            $child = $null
+            try {
+                if ($ExerciseBackupDesktopOnly) {
+                    Invoke-BookmarkTest 'auth/logout' '{"refreshToken":null}' 204
+                    $headers.Clear()
+                    $previous = ConvertTo-Json -InputObject @(@{Id=$created.backupId;Plan='backup'}) -Compress
+                    $handoff = Start-DesktopHandoff 'backup' $previous
+                    $child = $handoff.Child
+                    $selection = $handoff.Selection
+                    if ($selection.Rows.Count -ne 1 -or $selection.Rows[0].Id -cne $created.backupId -or
+                        $selection.Rows[0].Plan -cnotmatch '\Auplan-[0-9a-f]{32}\z' -or $selection.Rows[0].Plan -ceq $review.planId) {
+                        throw 'Wrong desktop backup selection or review.'
+                    }
+                    $plan = $selection.Rows[0].Plan
+                    $code = $selection.Codes
+                    Write-Output 'PASS WindowsSystem desktop SDK selected verified backup, closed and revoked first grant, revealed new grant in masked dialog'
+                } else {
+                    $plan = $review.planId
+                    $code = (Invoke-BookmarkTest "$route/uninstall/authorize" $body | ConvertFrom-Json).authorizationId
+                }
+                if ($code -cnotmatch "^bdf-$hex-[0-9a-f]{64}$") { throw 'Missing exact backup approval.' }
+                Assert-Blocked @{BackupAuthorization=$code; RemoveData=$true; ConfirmRemoveData=$true} 'Invalid definition backup approval or uninstall mode.'
+                Assert-Blocked @{BackupAuthorization=("bdf-$hex-" + ('0' * 64))} 'Business approval or purge blocked.'
+                Write-Output 'PASS WindowsSystem definition backup verified, online proof separation, invalid grant and purge combination refused before stop'
+                $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -BackupAuthorization $code | Where-Object { "$_" -clike 'uninstall-execution *' })
+                if ($child) {
+                    $child.StandardInput.WriteLine('completed')
+                    if (!$child.WaitForExit(15000) -or $child.ExitCode -ne 0) { throw 'Desktop backup dialog did not finish.' }
+                }
+            } finally {
+                if ($child) {
+                    $child.StandardInput.Close()
+                    if (!$child.WaitForExit(5000)) { $child.Kill() }
+                    $child.Dispose()
+                }
+            }
             Assert-Removed
             $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
             if (!$result.succeeded -or $result.completed[3].stage -cne 'ProcessExplicitBusinessData' -or
@@ -1484,9 +1546,9 @@ if ($exerciseRecords) {
             Install-Candidate
             if ((Read-Identity)[0] -cne $original[0]) { throw 'Installation identity changed.' }
             Connect-BackupFixture
-            $receipt = Invoke-BookmarkTest "$route/removal/receipts/$($review.planId)" '' 200 GET | ConvertFrom-Json
+            $receipt = Invoke-BookmarkTest "$route/removal/receipts/$plan" '' 200 GET | ConvertFrom-Json
             $detail = Invoke-BookmarkTest "application-deployments/applications/$($source.id)" '' 200 GET | ConvertFrom-Json
-            if ($receipt.backupId -cne $created.backupId -or $receipt.cleanupPending -ne $false -or $detail.application.name -cne 'backup-fixture' -or
+            if ($receipt.planId -cne $plan -or $receipt.backupId -cne $created.backupId -or $receipt.cleanupPending -ne $false -or $detail.application.name -cne 'backup-fixture' -or
                 (Invoke-BookmarkTest 'backup-recovery/availability' '' 200 GET | ConvertFrom-Json).available) { throw 'Unexpected recovery state.' }
             Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*application-deployments.state*'
             Write-Output 'PASS WindowsSystem same identity, receipt and source after reinstall without recovery key, purge still blocked'
@@ -1520,28 +1582,10 @@ if ($exerciseRecords) {
                 $scenario = if ($ExerciseTunnelDesktopOnly) { 'tunnel' } else { 'proxy' }
                 $profileType = if ($ExerciseTunnelDesktopOnly) { 'tunnels.profiles.' } else { 'proxy.profiles.' }
                 $prefix = if ($ExerciseTunnelDesktopOnly) { 'tpf' } else { 'prf' }
-                Assert-TestListener
-                $start = [Diagnostics.ProcessStartInfo]::new($desktopFixture)
-                $start.WorkingDirectory = Split-Path -Parent $desktopFixture
-                $start.UseShellExecute = $false
-                $start.CreateNoWindow = $true
-                $start.RedirectStandardInput = $start.RedirectStandardOutput = $start.RedirectStandardError = $true
-                $start.ArgumentList.Add("--$scenario-uninstall-handoff")
-                $start.ArgumentList.Add("http://127.0.0.1:$port/")
-                $child = [Diagnostics.Process]::Start($start)
+                $handoff = Start-DesktopHandoff $scenario $previous
+                $child = $handoff.Child
                 try {
-                    $discard = $child.StandardError.ReadToEndAsync()
-                    $child.StandardInput.WriteLine($accountName)
-                    $child.StandardInput.WriteLine($secret)
-                    $child.StandardInput.WriteLine($previous)
-                    $pipe = $child.StandardOutput.ReadLineAsync()
-                    if (!$pipe.Wait(60000)) { throw 'Desktop handoff timeout.' }
-                    if (!$pipe.Result) {
-                        [void]$child.WaitForExit(5000)
-                        throw "Desktop handoff failed, exit $($child.ExitCode)."
-                    }
-                    try { $selection = $pipe.Result | ConvertFrom-Json }
-                    catch { throw 'Invalid private desktop response.' }
+                    $selection = $handoff.Selection
                     if ($selection.Rows.Count -ne 2 -or $selection.Rows[0].Id -eq $selection.Rows[1].Id -or
                         $selection.Codes -cnotmatch ("^$prefix-" + '[0-9a-f]{32}-[0-9a-f]{64},' + "$prefix-" + '[0-9a-f]{32}-[0-9a-f]{64}$')) {
                         throw 'Expected two desktop profile approvals.'
