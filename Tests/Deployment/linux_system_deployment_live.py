@@ -22,6 +22,7 @@ import uuid
 template = 'installed-retention-probe'
 variable = 'RK_FIXTURE'
 managed = Path('/opt/test-deployment-managed').is_file()
+batch = Path('/opt/test-deployment-batch').is_file()
 prefix = 'application-deployments/'
 
 
@@ -148,6 +149,13 @@ def exercise(api, params):
         api(path, expected=404)
         receipt = api(route+'receipts/'+params['plan'])
         assert receipt['applicationId'] == aid and receipt['planId'] == params['plan']
+        if batch:
+            for kind in ('bookmarks', 'history'):
+                browser = 'browser/'+kind
+                plan = params['browser_plans'][kind]
+                assert api(browser) == []
+                assert api(browser+'/removal/receipts/'+plan) == dict(
+                    planId=plan, dataId='browser.'+kind, removed=1)
         return dict(recovered=True)
 
     assert api(path)['application']['desiredState'].lower() == 'retained'
@@ -155,7 +163,18 @@ def exercise(api, params):
     assert review['applicationId'] == aid and review['secretVersionCount'] == 1 and review['preservedVolumeCount'] == 1
     result = api(route+'uninstall/authorize', dict(review=review, confirmedApplicationId=aid, confirmedName='probe-template'))
     assert result['planId'] == review['planId'] and result['applicationId'] == aid
-    return dict(code=result['authorizationId'], plan=result['planId'])
+    handoff = dict(code=result['authorizationId'], plan=result['planId'])
+    if batch:
+        for kind, tag in [('bookmarks', 'bkm'), ('history', 'hst')]:
+            browser = 'browser/'+kind
+            assert api(browser) == []
+            api(browser, dict(title=kind, url='https://'+kind+'.example.test/'), expected=201)
+            selection = api(browser+'/uninstall/review', method='POST')
+            approved = api(browser+'/uninstall/authorize', dict(review=selection, confirmedDataId='browser.'+kind))
+            assert approved['count'] == 1 and selection['planId'] == approved['planId']
+            assert re.fullmatch(tag+'-[a-f0-9]{64}', approved['authorizationId'])
+            handoff[kind] = approved
+    return handoff
 
 
 def verify(program, data, identity, pid, remove, install, receive_approval, confirm_client_closed):
@@ -276,13 +295,22 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
         grant = session(aid=aid)
         code, plan = grant['code'], grant['plan']
     assert re.fullmatch('dpl-'+uuid.UUID(aid).hex+'-[0-9a-f]{64}', code)
+    approvals = ['--deployment-authorization', code]
+    browser_plans = {}
+    if batch:
+        assert managed and separate and custom and not flag.is_file()
+        # Supply them in reverse order. The receipt must still follow coordinator order.
+        for kind, option in [('history', '--history-authorization'), ('bookmarks', '--bookmark-authorization')]:
+            approvals.extend([option, grant[kind]['authorizationId']])
+            browser_plans[kind] = grant[kind]['planId']
+        assert len({plan, *browser_plans.values()}) == 3
     before = pid('server')
     for extra in (['--remove-data'], ['--deployment-authorization', code], ['--deployment-authorization', code.upper()]):
         remove('--deployment-authorization', code, *extra, expect=64)
         assert pid('server') == before
     print('PASS production bootstrap rejected purge and duplicate deployment approvals before stop', flush=True)
     def blocked():
-        denied = remove('--deployment-authorization', code, expect=66)
+        denied = remove(*approvals, expect=66)
         assert 'Business approval or purge blocked.' in denied.splitlines()
         assert pid('server') == before
 
@@ -341,7 +369,7 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
         finally:
             db.close()
         print('PASS missing registration blocked before stop and left both identical catalogs untouched', flush=True)
-    remove('--deployment-authorization', code)
+    remove(*approvals)
     assert not program.exists() and data.is_dir() and marker.read_bytes() == content
     current = json.loads((root/'catalog.json').read_bytes())
     assert not current['applications'] and not current['revisions'] and not current['receipts']
@@ -363,7 +391,9 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
         configure_storage()
         restart()
         detach_storage()
-    assert session(aid=aid, plan=plan) == {'recovered': True}
+    assert session(aid=aid, plan=plan, browser_plans=browser_plans) == {'recovered': True}
+    if batch:
+        print('PASS combined stage six order and three scoped receipts for bookmarks, history and retained deployment after reinstall', flush=True)
     if separate:
         assert not (root/'secrets.json').exists() and not json.loads((inputs/'secrets.json').read_bytes())['entries']
         print('PASS receipt recovered using original separate secret store and deployment root after reinstall', flush=True)
@@ -372,8 +402,11 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
         print('PASS managed database marker survived full LinuxSystem removal and original identity reinstall', flush=True)
     assert marker.read_bytes() == content and docker('volume', 'ls', '-q') == volume
     before = pid('server')
-    remove('--deployment-authorization', code, expect=66)
-    assert pid('server') == before
+    for index in range(0, len(approvals), 2):
+        remove(*approvals[index:index+2], expect=66)
+        assert pid('server') == before
+    if batch:
+        print('PASS all three grants individually refused replay before shutdown', flush=True)
     print('PASS restored original installation identity, scoped removal receipt, retained volume and refused replay', flush=True)
     if volume_test:
         removed, = receive_approval(flag.read_text(), password+' '+aid, 38, count=1)

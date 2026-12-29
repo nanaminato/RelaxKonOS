@@ -672,3 +672,4 @@ p5-655-checks-pass.txt -text whitespace=cr-at-eol
 p5-656-split-pass.txt -text whitespace=cr-at-eol
 p5-655-recovery-pass.txt -text whitespace=cr-at-eol
 p5-655-clean.txt -text whitespace=cr-at-eol
+p5-657-batch-pass.txt -text whitespace=cr-at-eol
