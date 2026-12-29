@@ -589,6 +589,7 @@ try:
     require(record["installRoot"] == program and record["dataRoot"] == data)
     # Keep a recovery identity until the data step is actually approved.
     # Its directory must never redirect a privileged write.
+    guard(not os.path.lexists(data+"/.purge-sqlite"))
     deployment = data+"/deployment"
     if os.path.lexists(deployment):
         folder = os.lstat(deployment)
@@ -1139,9 +1140,71 @@ remove_system_programs() {
 }
 
 mark_uninstalled() {
-  python3 -I - "$state_file" <<'PY'
-import hashlib, json, os, stat, sys, tempfile
-path = sys.argv[1]
+  python3 -I - "$state_file" "${1:-mark}" <<'PY'
+import hashlib, json, os, pwd, stat, sys, tempfile
+path, action = sys.argv[1:]
+def snapshot(root, state):
+    # Store one ordered stream in a root-owned directory. No path in the
+    # input or in the resulting receipt can extend this list of members.
+    account = pwd.getpwnam("relaxkonos-server")
+    owner = [account.pw_uid, account.pw_gid]
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    parent = os.open(root, flags)
+    server = os.open("server", flags, dir_fd=parent)
+    folder = os.fstat(server)
+    def check(ok):
+        if not ok:
+            raise ValueError()
+    check(os.fstat(parent).st_uid == 0 and not os.fstat(parent).st_mode & 0o022)
+    check([folder.st_uid, folder.st_gid] == owner and not folder.st_mode & 0o022)
+    def mount(fd):
+        with open("/proc/self/fdinfo/%d" % fd, encoding="ascii") as meta:
+            for line in meta:
+                if line.startswith("mnt_id:"):
+                    return int(line.split()[1])
+        raise ValueError()
+    check(mount(server) == mount(parent))
+    def stamp(name):
+        try:
+            item = os.stat(name, dir_fd=server, follow_symlinks=False)
+        except FileNotFoundError:
+            return None
+        check(stat.S_ISREG(item.st_mode) and item.st_nlink == 1 and item.st_dev == folder.st_dev
+              and [item.st_uid, item.st_gid] == owner and not item.st_mode & 0o022)
+        return item.st_ino, item.st_ctime_ns, item.st_size
+    names = [base + suffix for base in ("relaxkonos.db", "security-audit.db", "event-alerts.db")
+             for suffix in ("", "-wal", "-journal")]
+    entries = {name: stamp(name) for name in names}
+    check(entries["relaxkonos.db"] is not None)
+    fd = os.open(".", os.O_TMPFILE | os.O_RDWR, 0o600, dir_fd=parent)
+    files = {}
+    with os.fdopen(fd, "wb") as output:
+        output.write((state["installationId"] + state["retainedIdentitySha256"]).encode("ascii"))
+        for name, meta in entries.items():
+            if meta is None or (not name.endswith(".db") and not meta[2]):
+                continue
+            check(entries[name.removesuffix("-wal").removesuffix("-journal")] is not None)
+            # Open only a checked regular inode, even if the service directory changes.
+            handle = os.open(name, os.O_PATH | os.O_NOFOLLOW, dir_fd=server)
+            info = os.fstat(handle)
+            check(stat.S_ISREG(info.st_mode) and (info.st_ino, info.st_ctime_ns, info.st_size) == meta
+                  and info.st_dev == folder.st_dev and info.st_nlink == 1 and mount(handle) == mount(server))
+            part = hashlib.sha256()
+            with open("/proc/self/fd/%d" % handle, "rb") as source:
+                for block in iter(lambda: source.read(1024 * 1024), b""):
+                    part.update(block)
+                    output.write(block)
+                check(source.tell() == meta[2])
+            os.close(handle)
+            files[name] = [meta[2], part.hexdigest()]
+        output.flush()
+        os.fsync(fd)
+        check(entries == {name: stamp(name) for name in names})
+        check(os.path.samestat(folder, os.stat("server", dir_fd=parent, follow_symlinks=False)))
+        os.link("/proc/self/fd/%d" % fd, ".purge-sqlite", dst_dir_fd=parent)
+        os.fsync(parent)
+    return dict(owner=owner, files=files)
+
 with open(path, encoding="utf-8") as source:
     state = json.load(source)
 identity = os.path.join(os.path.dirname(path), "deployment", "server.env")
@@ -1150,13 +1213,23 @@ with os.fdopen(os.open(identity, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "
     if not stat.S_ISREG(info.st_mode) or info.st_uid or info.st_nlink != 1 or info.st_mode & 0o077:
         sys.exit(66)
     digest = hashlib.sha256(env.read()).hexdigest()
-state.update(installed=False, previousVersion=None, retainedIdentitySha256=digest)
+root = os.path.dirname(path)
+if action == "stage":
+    if state["installed"] is not False or state["retainedIdentitySha256"] != digest or state["purgeDatabase"] is not None:
+        sys.exit(70)
+    try:
+        state["purgeDatabase"] = snapshot(root, state)
+    except (KeyError, ValueError, OSError):
+        sys.exit("Stopped database files could not be secured. Database removal refused.")
+else:
+    state.update(installed=False, previousVersion=None, retainedIdentitySha256=digest, purgeDatabase=None)
 with tempfile.NamedTemporaryFile(mode="w", dir=os.path.dirname(path), delete=False) as out:
     json.dump(state, out, separators=(",", ":"))
     out.write("\n")
     out.flush()
     os.fsync(out.fileno())
 os.replace(out.name, path)
+os.fsync(os.open(root, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW))
 PY
 }
 
@@ -1176,6 +1249,7 @@ remove_system_data() {
   shopt -s dotglob nullglob
   for entry in "$DATA_ROOT"/*; do
     case "$entry" in
+      "$DATA_ROOT/.purge-sqlite") exit 70 ;;
       "$DATA_ROOT/install-state.json"|"$DATA_ROOT/deployment"|"$DATA_ROOT/server") continue ;;
       "$DATA_ROOT/guardian") if [[ $KEEP_GUARDIAN == true ]]; then continue; fi ;;
     esac
@@ -1185,18 +1259,21 @@ remove_system_data() {
     [[ $entry == "$DATA_ROOT/deployment/server.env" ]] && continue
     rm -rf -- "$entry" || exit 70
   done
+  mark_uninstalled stage || exit 70
   rm -rf -- "$DATA_ROOT/server" || exit 70
+  [[ ! -e $DATA_ROOT/server && ! -L $DATA_ROOT/server ]] || exit 70
   if [[ $KEEP_GUARDIAN == true ]]; then
     [[ -f "$DATA_ROOT/guardian/program/RelaxKonOS.Guardian.Agent" ]] &&
       systemctl is-active --quiet relaxkonos-guardian.service || exit 70
   fi
   for entry in "$DATA_ROOT"/*; do
-    [[ $entry == "$DATA_ROOT/install-state.json" || $entry == "$DATA_ROOT/deployment" ||
+    [[ $entry == "$DATA_ROOT/install-state.json" || $entry == "$DATA_ROOT/deployment" || $entry == "$DATA_ROOT/.purge-sqlite" ||
        ( $KEEP_GUARDIAN == true && $entry == "$DATA_ROOT/guardian" ) ]] || exit 70
   done
   for entry in "$DATA_ROOT/deployment"/*; do
     [[ $entry == "$DATA_ROOT/deployment/server.env" ]] || exit 70
   done
+  rm -- "$DATA_ROOT/.purge-sqlite" || exit 70
   rm -- "$DATA_ROOT/deployment/server.env" || exit 70
   rmdir -- "$DATA_ROOT/deployment" || exit 70
   rm -- "$DATA_ROOT/install-state.json" || exit 70

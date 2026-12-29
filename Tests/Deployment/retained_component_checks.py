@@ -163,7 +163,7 @@ class RetainedComponentChecks(unittest.TestCase):
         for path in ("etc/relaxkonos/proxy", "etc/systemd/system", "data/guardian", "data/server",
                      "program/versions/1/server", "program/versions/1/guardian", "var/lib"):
             (root / path).mkdir(parents=True)
-        (root / "etc/passwd").write_text("root:x:0:0:root:/root:/bin/bash\n")
+        (root / "etc/passwd").write_text("root:x:0:0:root:/root:/bin/bash\nrelaxkonos-server:x:0:0::/case/data:/bin/false\n")
         (root / "etc/group").write_text("root:x:0:\n")
         self.installation = "rki-" + uuid.uuid4().hex
         self.record = self.data / "install-state.json"
@@ -549,6 +549,20 @@ exec /bin/rm "$@"
         self.assertEqual(record["installationId"], self.installation)
         self.assertEqual(len((self.data / "deployment/server.env").read_text().splitlines()), 3)
         self.assertTrue((self.data / "server").is_dir())
+        pending = self.data / ".purge-sqlite"
+        self.assertEqual(pending.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(pending.stat().st_nlink, 1)
+        self.assertTrue(pending.read_bytes().endswith(self.database.read_bytes()))
+        self.assertEqual(record["purgeDatabase"]["files"], {
+            "relaxkonos.db": [len(self.database.read_bytes()), hashlib.sha256(self.database.read_bytes()).hexdigest()]})
+
+    def test_unexpected_purge_snapshot_refused_before_stop(self):
+        pending = self.data / ".purge-sqlite"
+        pending.write_bytes(b"retained")
+        self.uninstall("--remove-data", expected=66)
+        self.assertEqual(pending.read_bytes(), b"retained")
+        self.assertTrue(self.program.exists())
+        self.assertFalse((self.root/"calls").exists() and "stop " in (self.root/"calls").read_text())
 
     def test_final_record_survives_without_keys_and_cannot_be_reinstalled(self):
         block = self.root / "rm"

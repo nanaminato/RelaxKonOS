@@ -292,7 +292,7 @@ def read(path):
 
 try:
     if not os.path.lexists(record):
-        if os.path.lexists(retained):
+        if os.path.lexists(retained) or os.path.lexists(root + "/.purge-sqlite"):
             raise ValueError()
         sys.exit(0)
     folder = os.lstat(directory)
@@ -301,6 +301,8 @@ try:
     state = json.loads(read(record))
     if state["installed"] is not False or state["mode"] != "linuxSystem" or not re.fullmatch(
             r"rki-[0-9a-f]{32}", state["installationId"]):
+        raise ValueError()
+    if state["purgeDatabase"] is None and os.path.lexists(root + "/.purge-sqlite"):
         raise ValueError()
     identity = read(retained)
     if hashlib.sha256(identity).hexdigest() != state["retainedIdentitySha256"]:
@@ -312,6 +314,150 @@ try:
             raise ValueError()
 except (OSError, ValueError, TypeError, KeyError, RecursionError):
     print("Missing or changed retained identity. Restore the matching installation record and server.env.", file=sys.stderr)
+    sys.exit(65)
+PY
+}
+
+# Invoked after release verification and before publishing any binaries.
+# The root-owned uninstall record fixes the service identity, file set and
+# digests. Only fixed leaves can be created, never overwritten.
+restore_purge_databases() {
+  python3 -I - "$DATA_ROOT" "$INSTALL_ROOT" "$INSTALLATION_ID" <<'PY'
+import hashlib, json, os, pwd, re, stat, sys
+root, program, identity = sys.argv[1:]
+name = ".purge-sqlite"
+flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+def require(ok):
+    if not ok:
+        raise ValueError()
+
+def mount(fd):
+    with open("/proc/self/fdinfo/%d" % fd, encoding="ascii") as meta:
+        for line in meta:
+            if line.startswith("mnt_id:"):
+                return int(line.split()[1])
+    raise ValueError()
+
+def transfer(source, size, output=None):
+    digest = hashlib.sha256()
+    while size:
+        block = source.read(min(size, 1024 * 1024))
+        require(block)
+        digest.update(block)
+        if output is not None:
+            output.write(block)
+        size -= len(block)
+    return digest.hexdigest()
+
+def recover():
+    parent = os.open(root, flags)
+    folder = os.fstat(parent)
+    require(folder.st_uid == 0 and not folder.st_mode & 0o022)
+    boundary = mount(parent)
+
+    def private(leaf):
+        fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        info = os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode) and not info.st_uid and info.st_nlink == 1
+                and not info.st_mode & 0o077 and mount(fd) == boundary)
+        return os.fdopen(fd, "rb")
+
+    with private("install-state.json") as record:
+        original = record.read()
+        saved = json.loads(original)
+    require(saved["installed"] is False and saved["mode"] == "linuxSystem"
+            and saved["installationId"] == identity)
+    claim = saved["purgeDatabase"]
+    if claim is None:
+        require(not os.path.lexists(root + "/" + name))
+        return
+    require(saved["dataRoot"] == root and saved["installRoot"] == program)
+    account = pwd.getpwnam("relaxkonos-server")
+    uid, gid = account.pw_uid, account.pw_gid
+    require(uid > 0 and gid > 0 and claim["owner"] == [uid, gid])
+    bases = ("relaxkonos.db", "security-audit.db", "event-alerts.db")
+    names = [base + suffix for base in bases for suffix in ("", "-wal", "-journal")]
+    files = claim["files"]
+    require(isinstance(files, dict) and bases[0] in files and files.keys() <= set(names))
+    for leaf, (size, digest) in files.items():
+        require(type(size) is int and size >= 0 and re.fullmatch("[a-f0-9]{64}", digest))
+        require(leaf.removesuffix("-wal").removesuffix("-journal") in files)
+
+    def inspect(server):
+        folder = os.fstat(server)
+        require(folder.st_uid == uid and folder.st_gid == gid and not folder.st_mode & 0o022
+                and mount(server) == boundary)
+        missing = []
+        for leaf in names:
+            try:
+                fd = os.open(leaf, os.O_PATH | os.O_NOFOLLOW, dir_fd=server)
+            except FileNotFoundError:
+                if leaf in files:
+                    missing.append(leaf)
+                continue
+            info = os.fstat(fd)
+            require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and mount(fd) == boundary
+                    and info.st_uid == uid and info.st_gid == gid and not info.st_mode & 0o022)
+            if leaf not in files:
+                require(not leaf.endswith(".db") and not info.st_size)
+            else:
+                size, digest = files[leaf]
+                require(info.st_size == size)
+                with open("/proc/self/fd/%d" % fd, "rb") as source:
+                    require(transfer(source, size) == digest)
+            os.close(fd)
+            current = os.stat(leaf, dir_fd=server, follow_symlinks=False)
+            require(os.path.samestat(info, current) and info.st_ctime_ns == current.st_ctime_ns)
+        require(os.path.samestat(folder, os.stat("server", dir_fd=parent, follow_symlinks=False)))
+        return missing
+
+    # Without a snapshot, only an independently restored, complete set qualifies.
+    try:
+        source = private(name)
+    except FileNotFoundError:
+        require(not inspect(os.open("server", flags, dir_fd=parent)))
+        return
+    with source:
+        stamp = os.fstat(source.fileno())
+        prefix = (identity + saved["retainedIdentitySha256"]).encode("ascii")
+        require(source.read(len(prefix)) == prefix)
+        offsets = {}
+        for leaf in names:
+            if leaf in files:
+                size, digest = files[leaf]
+                offsets[leaf] = source.tell()
+                require(transfer(source, size) == digest)
+        require(not source.read(1))
+        try:
+            server = os.open("server", flags, dir_fd=parent)
+        except FileNotFoundError:
+            os.mkdir("server", mode=0o750, dir_fd=parent)
+            server = os.open("server", flags, dir_fd=parent)
+            os.fchown(server, uid, gid)
+            os.fsync(parent)
+        for leaf in inspect(server):
+            size, digest = files[leaf]
+            source.seek(offsets[leaf])
+            fd = os.open(".", os.O_TMPFILE | os.O_RDWR, 0o600, dir_fd=server)
+            with os.fdopen(fd, "wb") as output:
+                require(transfer(source, size, output) == digest)
+                output.flush()
+                os.fchown(fd, uid, gid)
+                os.fsync(fd)
+                os.link("/proc/self/fd/%d" % fd, leaf, dst_dir_fd=server)
+        os.fsync(server)
+        require(not inspect(server))
+        with private("install-state.json") as record:
+            require(original == record.read())
+        now = os.stat(name, dir_fd=parent, follow_symlinks=False)
+        require(os.path.samestat(stamp, now) and stamp.st_ctime_ns == now.st_ctime_ns)
+        os.unlink(name, dir_fd=parent)
+        os.fsync(parent)
+
+try:
+    recover()
+except (OSError, ValueError, KeyError, TypeError, RecursionError):
     sys.exit(65)
 PY
 }
@@ -658,6 +804,13 @@ fi
 
 case "$ACTION" in
   install)
+    if [[ -e $(state_file) || -L $(state_file) ]]; then
+      verify_reinstall_identity || exit 65
+      restore_purge_databases || {
+        echo 'Interrupted database purge. Verify the stopped databases and private recovery file before reinstalling.' >&2
+        exit 65
+      }
+    fi
     publish_payload "$BUNDLE_PATH" "$TARGET_VERSION"
     if [[ "$reattach" == true ]]; then
       published="$(version_root "$TARGET_VERSION")"

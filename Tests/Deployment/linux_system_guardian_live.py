@@ -1181,7 +1181,74 @@ exec /usr/bin/rm "$@"
     finally:
         saved_identity.replace(retained)
     print('PASS LinuxSystem missing and substituted retained identity refused, program absent and record and database unchanged')
+    # Only the test rm wrapper failed. Exercise an incomplete deletion
+    # separately, with the real root-owned snapshot and service account.
+    import hashlib
+    import pwd
+    recovery = data/'.purge-sqlite'
+    assert recovery.is_file() and not recovery.is_symlink()
+    meta = recovery.stat()
+    assert meta.st_uid == 0 and meta.st_nlink == 1 and meta.st_mode & 0o777 == 0o600
+    owner = pwd.getpwnam('relaxkonos-server')
+    claim = json.loads(snapshot)['purgeDatabase']
+    assert claim['owner'] == [owner.pw_uid, owner.pw_gid] and owner.pw_uid > 0
+    original = recovery.read_bytes()
+    directory = data/'server'
+    db = directory/'relaxkonos.db'
+    members = claim['files']
+    assert 'relaxkonos.db' in members
+    for leaf, (size, digest) in members.items():
+        path = directory/leaf
+        assert path.stat().st_size == size and hashlib.sha256(path.read_bytes()).hexdigest() == digest
+    print('PASS LinuxSystem private stopped snapshot, matching owner and database digests', sorted(members))
+
+    def refuse():
+        assert 'Interrupted database purge.' in install(expect=65)
+        assert not program.exists() and not environment.exists()
+        assert (data/'install-state.json').read_bytes() == snapshot and not pid('server')
+    db.unlink()
+    recovery.write_bytes(original[:-1])
+    refuse()
+    assert not db.exists()
+    recovery.write_bytes(original)
+    recovery.chmod(0o640)
+    refuse()
+    recovery.chmod(0o600)
+    assert not db.exists()
+    os.link(recovery, data/'.test-purge-alias')
+    refuse()
+    (data/'.test-purge-alias').unlink()
+    recovery.rename(data/'.test-purge-held')
+    refuse()
+    assert not db.exists()
+    (data/'.test-purge-held').rename(recovery)
+    db.symlink_to(hook/'outside')
+    refuse()
+    assert db.is_symlink() and not (hook/'outside').exists()
+    db.unlink()
+    db.write_bytes(b'truncated')
+    os.chown(db, owner.pw_uid, owner.pw_gid)
+    refuse()
+    assert db.read_bytes() == b'truncated'
+    db.unlink()
+    print('PASS LinuxSystem missing, shortened, public or aliased snapshot and redirected or changed database refused before publication')
+    for leaf in members:
+        if leaf != 'relaxkonos.db':
+            (directory/leaf).unlink()
+    assert recovery.read_bytes() == original
     assert install() == identity and keys.issubset(environment.read_text().splitlines())
+    assert not recovery.exists() and pid('server')
+    for leaf in members:
+        if not leaf.endswith('.db'):
+            continue
+        path = directory/leaf
+        info = path.stat()
+        assert info.st_uid == owner.pw_uid and info.st_gid == owner.pw_gid and info.st_mode & 0o777 == 0o600
+        subprocess.run([sys.executable, '-I', '-c',
+            'import sqlite3,sys; con=sqlite3.connect(sys.argv[1], uri=True); '
+            'assert con.execute("pragma quick_check").fetchall()==[("ok",)]; con.close()',
+            path.as_uri()+'?mode=ro'], user=owner.pw_uid, group=owner.pw_gid, extra_groups=[], check=True, timeout=20)
+    print('PASS LinuxSystem missing database set restored for the service account, quick_check and health verified, snapshot removed')
     remove('--remove-data')
     completed = json.loads(journal.read_bytes())['receipt']
     assert completed['planId'] != stopped['planId'] and completed['succeeded'] and not completed['recoveryMaterialPreserved']
