@@ -343,7 +343,8 @@ if sys.argv[3:] == ["--backup-removal"]:
     control = Path("/opt/backup-receipt")
     store = "custom/backups" if Path("/opt/test-backup-custom").is_file() else "backup-recovery"
     api("backup-recovery/backups/" + str(uuid.uuid4()) + "/removal/review", expected=401, method="POST")
-    multiple = Path("/opt/test-backup-custom").is_file() and Path("/opt/test-backup-client").is_file()
+    batch = Path("/opt/test-backup-batch").is_file()
+    multiple = batch or (Path("/opt/test-backup-custom").is_file() and Path("/opt/test-backup-client").is_file())
     backup_session = sign_in("Definition backup")
     token = backup_session["accessToken"]
     applications = "application-deployments/applications"
@@ -354,6 +355,12 @@ if sys.argv[3:] == ["--backup-removal"]:
         assert removed["backupId"] == state["offlineId"] and removed["cleanupPending"] is False
         assert removed["planId"] == state["offlinePlan"]
         api("backup-recovery/backups/" + state["offlineId"], expected=404)
+        if batch:
+            additional = api(state["firstLookup"])
+            assert additional["planId"] == state["firstPlan"] != state["offlinePlan"]
+            assert additional["backupId"] == state["firstId"] and additional["cleanupPending"] is False
+            api("backup-recovery/backups/" + state["firstId"], expected=404)
+            print("PASS two independent backup receipts without pending cleanup after reinstall")
         print("PASS LinuxSystem sealed offline removal receipt available after reinstall")
         assert api(applications + "/" + state["application"])["application"]["name"] == "backup-fixture"
         assert not api("backup-recovery/availability")["available"]
@@ -379,7 +386,7 @@ if sys.argv[3:] == ["--backup-removal"]:
         return Path("/var/lib/relaxkonos/server") / store / "objects" / uuid.UUID(identity).hex / "definition.rkbr"
     first = create_backup()
     assert path(first).read_bytes().startswith(b"RKBR1")
-    interim = [create_backup()] if multiple else []
+    interim = [create_backup() for _ in range(2 if batch else 1)] if multiple else []
     selected = create_backup()
     assert not path(first).exists() and b"backup-fixture" not in path(selected).read_bytes()
     assert sorted(entry["backupId"] for entry in api(base + "/backups")) == sorted([selected] + interim)
@@ -399,40 +406,49 @@ if sys.argv[3:] == ["--backup-removal"]:
     assert api(lookup) == receipt
     api(route + "/removal/apply", request, 409)
     api(route, expected=404)
-    assert [entry["backupId"] for entry in api(base + "/backups")] == interim
+    assert sorted(entry["backupId"] for entry in api(base + "/backups")) == sorted(interim)
     assert api(applications + "/" + app_id)["application"]["name"] == "backup-fixture"
     offline = create_backup()
     sibling = None
     if multiple:
         newer = create_backup()
-        assert not path(interim[0]).exists() and path(offline).exists()
+        extra = create_backup() if batch else None
+        assert not any(path(item).exists() for item in interim) and path(offline).exists()
         sibling = api("backup-recovery/backups/" + newer)
         assert sibling["backupId"] == newer and sibling["applicationId"] == app_id
-        assert sorted(entry["backupId"] for entry in api(base + "/backups")) == sorted([offline, newer])
-        print("PASS LinuxSystem two verified backups for the same application, selected older backup")
+        expected = [offline, newer, extra] if batch else [offline, newer]
+        assert sorted(entry["backupId"] for entry in api(base + "/backups")) == sorted(expected)
+        print("PASS LinuxSystem three verified backups, selecting newest then oldest" if batch else
+              "PASS LinuxSystem two verified backups for the same application, selected older backup")
     draft_key = None
     base = "backup-recovery/backups/" + offline
     immediate = api(base + "/removal/review", method="POST")
     api(base + "/uninstall/authorize", dict(review=immediate, confirmedBackupId=offline), 409)
-    def approve():
+    def approve(identity):
+        base = "backup-recovery/backups/" + identity
         review = api(base + "/uninstall/review", method="POST")
-        body = dict(review=review, confirmedBackupId=offline)
+        body = dict(review=review, confirmedBackupId=identity)
         api(base + "/removal/apply", body, 409)
         granted = api(base + "/uninstall/authorize", body)
-        assert granted["backupId"] == offline and granted["planId"] == review["planId"]
-        assert re.fullmatch("bdf-" + uuid.UUID(offline).hex + "-[0-9a-f]{64}", granted["authorizationId"])
+        assert granted["backupId"] == identity and granted["planId"] == review["planId"]
+        assert re.fullmatch("bdf-" + uuid.UUID(identity).hex + "-[0-9a-f]{64}", granted["authorizationId"])
         api(base + "/uninstall/authorize", body, 409)
         return granted
-    revoked = approve()["authorizationId"]
+    revoked = approve(offline)["authorizationId"]
     revoke_grant("backup-recovery", revoked)
-    grant = approve()
+    grant = approve(offline)
+    additional = {}
+    if batch:
+        first_grant = approve(extra)
+        additional = dict(firstId=extra, firstPlan=first_grant["planId"], firstApproval=first_grant["authorizationId"],
+                          firstLookup="backup-recovery/backups/" + extra + "/removal/receipts/" + first_grant["planId"])
     print("PASS backup uninstall review, authorize and revoke replies disallow storage and referrer disclosure")
     assert path(offline).exists()
     with control.open("x") as saved:
         os.fchmod(saved.fileno(), 0o600)
         json.dump(dict(lookup=lookup, receipt=receipt, application=app_id, otherManifest=sibling,
             offlineId=offline, offlineLookup=base + "/removal/receipts/" + grant["planId"], offlinePlan=grant["planId"],
-            revoked=revoked, authorization=grant["authorizationId"]), saved)
+            revoked=revoked, authorization=grant["authorizationId"], **additional), saved)
     if Path("/opt/test-backup-client").is_file():
         revoke_grant("backup-recovery", grant["authorizationId"])
         api("auth/logout", dict(refreshToken=backup_session["refreshToken"]), expected=204)

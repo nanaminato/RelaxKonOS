@@ -41,14 +41,14 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
     private DeploymentUninstallRoots? _deploymentRoots;
     private DeploymentUninstallRoots DeploymentRoots => _deploymentRoots ?? throw new InvalidDataException();
     private readonly Dictionary<Guid, string> _composePaths = [];
-    private string? _backupPath;
+    private readonly BackupUninstallBatch _backups = new();
     internal string ResourcePath(BusinessUninstall.Grant grant) =>
         grant.Deployment != null ? DeploymentRoots.Catalog :
         grant.Nginx != null ? grant.Nginx.PathOnDisk() :
         grant.Inbound != null ? InboundRecordTransition.Ledger(_paths) :
         grant.Certificate != null ? _certificatePath ?? throw new InvalidDataException() :
         grant.Compose != null ? _composePaths.GetValueOrDefault(grant.Compose.RecordId) ?? throw new InvalidDataException() :
-        grant.Backup == null ? DatabasePath : _backupPath ?? throw new InvalidDataException();
+        grant.Backup == null ? DatabasePath : _backups.PathFor(grant.Backup.BackupId);
     internal string DatabasePath => Path.Combine(directory, "relaxkonos.db");
 
     internal static bool ValidSelection(string list, bool system)
@@ -74,8 +74,8 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             return true;
         }
         if (!ReadBatch(RelaxKonOS.Protocol.Proxy.ProxyApiRoutes.IsUninstallAuthorizationId) ||
-            !ReadBatch(TunnelApiRoutes.IsUninstallAuthorizationId)) return false;
-        if (offset < items.Length && BusinessUninstall.BackupId(items[offset])) offset++;
+            !ReadBatch(TunnelApiRoutes.IsUninstallAuthorizationId) ||
+            !ReadBatch(BusinessUninstall.BackupId)) return false;
         if ((OperatingSystem.IsLinux() || OperatingSystem.IsWindows()) &&
             !ReadBatch(DockerApiRoutes.IsSourceAuthorization)) return false;
         if (offset < items.Length && ApplicationDeploymentApiRoutes.IsCatalogUninstallAuthorization(items[offset])) offset++;
@@ -125,7 +125,7 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
         for (var i = next; i < ids.Length; i++)
         {
             var value = BusinessUninstall.Read(db, ids[i], requireSealed);
-            if (value == null || grants != null && grants[i] != value || !value.Matches(db, path => _backupPath = path,
+            if (value == null || grants != null && grants[i] != value || !value.Matches(db, _backups,
                 path => _composePaths[value.Compose!.RecordId] = path,
                 path => _certificatePath = path, _paths, requireSealed, offline: true, bindDeployment: roots => _deploymentRoots = roots)) return false;
             current[i] = value;
@@ -307,7 +307,7 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             {
                 using var tx = db.Database.BeginTransaction();
                 if (!Safe() || !BackupRecoveryManifestStore.CheckUninstall(db, directory, backup, grant.Scope,
-                    StillApproved, () => AuditIncomplete = true) || !BusinessUninstall.Consume(db, id)) return false;
+                    StillApproved, () => AuditIncomplete = true, _backups) || !BusinessUninstall.Consume(db, id)) return false;
                 tx.Commit();
                 AuditIncomplete = false;
                 next++;

@@ -10,7 +10,7 @@ param(
     [string] $RemoveComponents = '',
     [string] $ProxyAuthorizations = '',
     [string] $TunnelAuthorizations = '',
-    [string] $BackupAuthorization = '',
+    [string] $BackupAuthorizations = '',
     [string] $ComposeAuthorizations = '',
     [string] $DeploymentAuthorization = '',
     [string] $CertificateAuthorization = '',
@@ -85,13 +85,17 @@ if ($TunnelAuthorizations) {
         $approvalIds += $approval
     }
 }
-if ($BackupAuthorization) {
+if ($BackupAuthorizations) {
     if ($Mode -ne 'windowsSystem' -or $ResumePlan -or $RemoveData -or
-        $BackupAuthorization -cnotmatch '\Abdf-[0-9a-f]{32}-[0-9a-f]{64}\z') {
+        $BackupAuthorizations -cnotmatch '\Abdf-[0-9a-f]{32}-[0-9a-f]{64}(,bdf-[0-9a-f]{32}-[0-9a-f]{64}){0,15}\z') {
         throw 'Invalid definition backup approval or uninstall mode.'
     }
-    $businessTargets += 'application-deployments.definition-backup.' + $BackupAuthorization.Substring(4,32)
-    $approvalIds += $BackupAuthorization
+    foreach ($approval in ($BackupAuthorizations -split ',')) {
+        $target = 'application-deployments.definition-backup.' + $approval.Substring(4,32)
+        if ($target -cin $businessTargets) { throw 'Duplicate definition backup.' }
+        $businessTargets += $target
+        $approvalIds += $approval
+    }
 }
 if ($ComposeAuthorizations) {
     if ($Mode -ne 'windowsSystem' -or $ResumePlan -or $RemoveData -or
@@ -189,7 +193,7 @@ if ($Mode -eq 'windowsSystem' -and -not (Test-Administrator)) {
     if ($InboundAuthorization) { $elevationArguments += @('-InboundAuthorization', $InboundAuthorization) }
     if ($DeploymentAuthorization) { $elevationArguments += @('-DeploymentAuthorization', $DeploymentAuthorization) }
     if ($ComposeAuthorizations) { $elevationArguments += @('-ComposeAuthorizations', $ComposeAuthorizations) }
-    if ($BackupAuthorization) { $elevationArguments += @('-BackupAuthorization', $BackupAuthorization) }
+    if ($BackupAuthorizations) { $elevationArguments += @('-BackupAuthorizations', $BackupAuthorizations) }
     if ($TunnelAuthorizations) { $elevationArguments += @('-TunnelAuthorizations', $TunnelAuthorizations) }
     if ($ProxyAuthorizations) { $elevationArguments += @('-ProxyAuthorizations', $ProxyAuthorizations) }
     if ($BookmarkAuthorization) { $elevationArguments += @('-BookmarkAuthorization', $BookmarkAuthorization) }

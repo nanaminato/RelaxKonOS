@@ -8,7 +8,7 @@ bookmark_authorization=none
 history_authorization=none
 proxy_authorizations=
 tunnel_authorizations=
-backup_authorization=
+backup_authorizations=
 compose_authorizations=
 deployment_authorization=
 certificate_authorization=
@@ -24,7 +24,7 @@ EXPECTED_INSTALLATION_ID=
 ORIGINAL_ARGUMENTS=("$@")
 
 usage() {
-  echo 'usage: uninstall-relaxkonos.sh [--install-root PATH] [--data-root PATH] [--remove-components LIST] [--bookmark-authorization bkm-...] [--history-authorization hst-...] [--proxy-authorizations LIST] [--tunnel-authorizations LIST] [--backup-authorization bdf-...] [--compose-authorizations LIST] [--deployment-authorization dpl-...] [--certificate-authorization crt-...] [--inbound-authorization inc-...|inp-...|ins-...|ind-...|inr-...] [--resume-plan uplan-...] [--remove-data] [--keep-guardian] [--expected-installation-id rki-...] [--non-interactive]' >&2
+  echo 'usage: uninstall-relaxkonos.sh [--install-root PATH] [--data-root PATH] [--remove-components LIST] [--bookmark-authorization bkm-...] [--history-authorization hst-...] [--proxy-authorizations LIST] [--tunnel-authorizations LIST] [--backup-authorizations LIST] [--compose-authorizations LIST] [--deployment-authorization dpl-...] [--certificate-authorization crt-...] [--inbound-authorization inc-...|inp-...|ins-...|ind-...|inr-...] [--resume-plan uplan-...] [--remove-data] [--keep-guardian] [--expected-installation-id rki-...] [--non-interactive]' >&2
   exit 64
 }
 
@@ -44,9 +44,9 @@ while [[ $# -gt 0 ]]; do
     --compose-authorizations)
       [[ -z $compose_authorizations && ${2:-} =~ ^cps-[0-9a-f]{32}-[0-9a-f]{64}(,cps-[0-9a-f]{32}-[0-9a-f]{64}){0,15}$ ]] || usage
       compose_authorizations="$2"; shift 2 ;;
-    --backup-authorization)
-      [[ -z $backup_authorization && ${2:-} =~ ^bdf-[0-9a-f]{32}-[0-9a-f]{64}$ ]] || usage
-      backup_authorization="$2"; shift 2 ;;
+    --backup-authorizations)
+      [[ -z $backup_authorizations && ${2:-} =~ ^bdf-[0-9a-f]{32}-[0-9a-f]{64}(,bdf-[0-9a-f]{32}-[0-9a-f]{64}){0,15}$ ]] || usage
+      backup_authorizations="$2"; shift 2 ;;
     --tunnel-authorizations)
       [[ -z $tunnel_authorizations && ${2:-} =~ ^(tpf|tdf)-[0-9a-f]{32}-[0-9a-f]{64}(,(tpf|tdf)-[0-9a-f]{32}-[0-9a-f]{64}){0,15}$ ]] || usage
       tunnel_authorizations="$2"; shift 2 ;;
@@ -76,7 +76,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -z $resume_plan || ( $bookmark_authorization == none && $history_authorization == none && -z $proxy_authorizations && -z $tunnel_authorizations ) ]] || usage
-[[ ( -z $backup_authorization && -z $compose_authorizations && -z $deployment_authorization && -z $certificate_authorization && -z $inbound_authorization ) || ( -z $resume_plan && $REMOVE_DATA == false ) ]] || usage
+[[ ( -z $backup_authorizations && -z $compose_authorizations && -z $deployment_authorization && -z $certificate_authorization && -z $inbound_authorization ) || ( -z $resume_plan && $REMOVE_DATA == false ) ]] || usage
 business_selection=$bookmark_authorization
 business_targets=()
 if [[ $bookmark_authorization != none ]]; then business_targets+=(browser.bookmarks); fi
@@ -86,7 +86,7 @@ if [[ $history_authorization != none ]]; then
   business_targets+=(browser.history)
 fi
 declare -A selected_records=()
-for batch in "$proxy_authorizations" "$tunnel_authorizations" "$backup_authorization" "$compose_authorizations" "$deployment_authorization" "$certificate_authorization" "$inbound_authorization"; do
+for batch in "$proxy_authorizations" "$tunnel_authorizations" "$backup_authorizations" "$compose_authorizations" "$deployment_authorization" "$certificate_authorization" "$inbound_authorization"; do
   [[ -n $batch ]] || continue
   if [[ $business_selection == none ]]; then business_selection=$batch
   else business_selection+=",$batch"; fi
@@ -117,6 +117,21 @@ for batch in "$proxy_authorizations" "$tunnel_authorizations" "$backup_authoriza
 done
 business_csv=$(IFS=,; echo "${business_targets[*]}")
 pending_selection=$business_selection
+# A fresh preflight can check the original manifest only until the first backup
+# is removed. From then on, the live coordinator checks every pending backup
+# against its own committed ledger before each unlink. Keep preflighting all
+# later categories in the separate host process.
+advance_business_preflight() {
+  if [[ $1 == application-deployments.definition-backup.* ]]; then
+    while [[ $pending_selection == bdf-* ]]; do
+      if [[ $pending_selection == *,* ]]; then pending_selection=${pending_selection#*,}; else pending_selection=none; fi
+    done
+  elif [[ $pending_selection == *,* ]]; then
+    pending_selection=${pending_selection#*,}
+  else
+    pending_selection=none
+  fi
+}
 IFS=, read -ra requested_components <<< "$REMOVE_COMPONENTS"
 declare -A selected_components=()
 for component in "${requested_components[@]}"; do
@@ -1621,7 +1636,7 @@ for step in "${steps[@]}"; do
     else
       if [[ $step == bookmarks || $step == browser.history || $step == proxy.* || $step == tunnels.* || $step == application-deployments.definition-backup.* || $step == docker.compose-sources.* || $step == application-deployments.instances.* || $step == certificates.leaves.* ]]; then
         last_business=$step
-        if [[ $pending_selection == *,* ]]; then pending_selection=${pending_selection#*,}; else pending_selection=none; fi
+        advance_business_preflight "$step"
       fi
       printf '%s ok\n' "$step" >&"$writer"
     fi

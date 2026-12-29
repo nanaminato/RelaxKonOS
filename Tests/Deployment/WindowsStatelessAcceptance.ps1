@@ -3837,15 +3837,15 @@ if ($exerciseRecords) {
                     $code = (Invoke-BookmarkTest "$route/uninstall/authorize" $body | ConvertFrom-Json).authorizationId
                 }
                 if ($code -cnotmatch "^bdf-$hex-[0-9a-f]{64}$") { throw 'Missing exact backup approval.' }
-                Assert-Blocked @{BackupAuthorization=$code; RemoveData=$true; ConfirmRemoveData=$true} 'Invalid definition backup approval or uninstall mode.'
-                Assert-Blocked @{BackupAuthorization=("bdf-$hex-" + ('0' * 64))} 'Business approval or purge blocked.'
+                Assert-Blocked @{BackupAuthorizations=$code; RemoveData=$true; ConfirmRemoveData=$true} 'Invalid definition backup approval or uninstall mode.'
+                Assert-Blocked @{BackupAuthorizations=("bdf-$hex-" + ('0' * 64))} 'Business approval or purge blocked.'
                 Write-Output 'PASS WindowsSystem definition backup verified, online proof separation, invalid grant and purge combination refused before stop'
                 if ($ExerciseBackupLockedOnly) {
                     # The read handle allows comparison with the reviewed ciphertext but denies deletion.
                     $lock = [IO.File]::Open($cipher, 'Open', 'Read', 'ReadWrite')
                     $checkpoints = [Collections.Generic.List[string]]::new()
                     try {
-                        & $uninstall @options -ExpectedInstallationId $original[0] -BackupAuthorization $code | ForEach-Object {
+                        & $uninstall @options -ExpectedInstallationId $original[0] -BackupAuthorizations $code | ForEach-Object {
                             if ("$_" -clike 'uninstall-execution *') { $checkpoints.Add($_) }
                         }
                         throw 'Locked object unexpectedly removed.'
@@ -3880,11 +3880,11 @@ if ($exerciseRecords) {
                         (Invoke-BookmarkTest 'backup-recovery/availability' '' 200 GET | ConvertFrom-Json).available) {
                         throw 'Pending object did not reconcile on startup.'
                     }
-                    Assert-Blocked @{BackupAuthorization=$code} 'Business approval or purge blocked.'
+                    Assert-Blocked @{BackupAuthorizations=$code} 'Business approval or purge blocked.'
                     Write-Output 'PASS WindowsSystem startup without key completed original backup receipt, removed pending ciphertext and refused replay'
                     & $uninstall @options -ExpectedInstallationId $original[0] | Out-Null
                 } else {
-                    $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -BackupAuthorization $code | Where-Object { "$_" -clike 'uninstall-execution *' })
+                    $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -BackupAuthorizations $code | Where-Object { "$_" -clike 'uninstall-execution *' })
                 }
                 if ($ExerciseBackupAndroidOnly) {
                     [Console]::WriteLine('MOBILE REMOVED')

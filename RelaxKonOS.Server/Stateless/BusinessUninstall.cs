@@ -62,7 +62,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
         internal string Resource => RecordId is Guid id ? $"{Kind}.{id:N}" : Kind;
         internal string Key => Inbound != null ? "proxy.inbound" : RecordId == null ? $"{Kind}.{Scope.UserId:N}" : Resource;
         internal string Revision => Deployment?.Revision ?? Nginx?.Target.Revision ?? Inbound?.Revision ?? Certificate?.Revision ?? Compose?.Revision ?? Backup?.Revision ?? Tunnel?.Digest ?? Proxy?.Revision ?? Inventory!.Revision;
-        internal bool Matches(RelaxKonOsDbContext db, Action<string>? bindBackup = null, Action<string>? bindCompose = null,
+        internal bool Matches(RelaxKonOsDbContext db, BackupUninstallBatch? backups = null, Action<string>? bindCompose = null,
             Action<string>? bindCertificate = null, IProxyPlatformPaths? paths = null, bool sealedOnly = false, bool offline = false,
             Action<DeploymentUninstallRoots>? bindDeployment = null)
         {
@@ -74,7 +74,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
                     Inbound.Matches(paths, sealedOnly) && InboundRemovalReceipts.Unused(db, PlanId);
             if (Certificate != null) return paths != null && Certificate.Check(db, DirectoryOf(db), paths, bindCertificate);
             if (Compose != null) return Compose.Matches(db, DirectoryOf(db), bindCompose);
-            if (Backup != null) return BackupRecoveryManifestStore.CheckUninstall(db, DirectoryOf(db), Backup, bindPath: bindBackup);
+            if (Backup != null) return BackupRecoveryManifestStore.CheckUninstall(db, DirectoryOf(db), Backup, batch: backups);
             if (Tunnel != null)
                 return new FrpcAccessStore(db, TimeProvider.System).MatchesAsync(Tunnel, default).GetAwaiter().GetResult();
             if (Proxy != null)

@@ -4,6 +4,7 @@ using System.Text.Json;
 using RelaxKonOS.Server.Proxy;
 using RelaxKonOS.Server.Domain;
 using RelaxKonOS.Server.BackupRecovery;
+using RelaxKonOS.Protocol.BackupRecovery;
 using RelaxKonOS.Server.Observations;
 using RelaxKonOS.Server.Tunnels;
 using RelaxKonOS.Protocol.Tunnels;
@@ -126,6 +127,7 @@ internal static class BookmarkUninstallChecks
             CheckBackups(db, factory, validity, scope, user, directory).GetAwaiter().GetResult();
             CheckBackups(db, factory, validity, scope, user, directory, custom: true).GetAwaiter().GetResult();
             CheckBackupInterruption(db, factory, validity, scope, user, directory).GetAwaiter().GetResult();
+            CheckBackupBatch(db, factory, validity, scope, user, directory).GetAwaiter().GetResult();
             var interrupted = Handoff(false, timeout: true);
             TestAssert.True(interrupted.Inspect(true) == null, "Interrupted shutdown must not seal.");
             var loggedOut = Handoff(true);
@@ -355,6 +357,76 @@ internal static class BookmarkUninstallChecks
                 is { CleanupPending: false }, "Offline removal failed, repeated or lost receipt.");
         if (custom) Console.WriteLine("PASS P5 custom backup scope, registration withdrawal, invalid inventory, exact target and receipt.");
         else Console.WriteLine("PASS P5 offline definition backup revocation, mode, shutdown seal, replaced object and single-use receipt.");
+    }
+
+    private static async Task CheckBackupBatch(RelaxKonOsDbContext db, IDbContextFactory<RelaxKonOsDbContext> factory,
+        SessionValidityService validity, BusinessRemovalScope owner, ClaimsPrincipal principal, string directory)
+    {
+        var environment = new TestHostEnvironment(directory);
+        var options = new BackupRecoveryOptions
+        {
+            RootDirectory = BackupRecoveryOptions.DefaultDirectoryName,
+            KeyEncryptionKeyBase64 = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+        };
+        var root = Path.Combine(directory, options.RootDirectory);
+        var manifests = new BackupRecoveryManifestStore(environment, options);
+        var objects = new BackupRecoveryObjectStore(environment, options, new ConfigurationBackupRecoveryKeyProvider(options));
+        async Task<Guid> Create(string key) => (await BackupRecoveryKeyProviderChecks.CreateVerifiedAsync(
+            manifests, objects, Guid.NewGuid(), options, key)).Manifest.BackupId;
+        var last = await Create("last");
+        var sibling = await Create("sibling");
+        var first = await Create("first");
+        var service = new BusinessUninstall(factory, validity, NullLogger<BusinessUninstall>.Instance);
+        service.Initialize(db);
+        DefinitionBackupUninstallAuthorization Issue(Guid id)
+        {
+            var review = manifests.ReviewRemoval(id, owner, objects, uninstall: true);
+            var selected = manifests.UninstallSelection(id, owner, new(review, id), objects);
+            return service.AuthorizeBackup(principal, selected, default)!;
+        }
+        var a = Issue(first);
+        var b = Issue(last);
+        var list = $"{a.AuthorizationId},{b.AuthorizationId}";
+        var removal = new OfflineBusinessRemoval(directory, list, false);
+        string ObjectPath(Guid id) => Path.Combine(root, "objects", id.ToString("N"), "definition.rkbr");
+        var siblingKey = manifests.Get(sibling)!.IdempotencyReference;
+        var siblingBytes = File.ReadAllBytes(ObjectPath(sibling));
+        var before = removal.Inspect(false);
+        TestAssert.True(before is { Length: 2 } && before[0].RecordId == first && before[1].RecordId == last &&
+            removal.ResourcePath(before[0]) == ObjectPath(first) && removal.ResourcePath(before[1]) == ObjectPath(last),
+            "Distinct authorized backups must retain independent paths and caller order.");
+        await service.StoppedAsync(default);
+        var selected = removal.Inspect(true)!;
+        TestAssert.True(!removal.Apply(selected[1].Resource, null, default), "Backup order bypassed.");
+        File.Move(ObjectPath(last), ObjectPath(last) + ".held");
+        TestAssert.True(!removal.Apply(selected[0].Resource, null, default) && File.Exists(ObjectPath(first)),
+            "Missing final backup did not block the first commit.");
+        File.Move(ObjectPath(last) + ".held", ObjectPath(last));
+        TestAssert.True(removal.Apply(selected[0].Resource, null, default) && !File.Exists(ObjectPath(first)) &&
+            File.Exists(ObjectPath(last)) && new OfflineBusinessRemoval(directory, b.AuthorizationId, false).Inspect(true) == null,
+            "First receipt did not invalidate fresh execution with the original second grant.");
+        var ledger = Path.Combine(root, "manifests.json");
+        var expected = File.ReadAllBytes(ledger);
+        File.Move(ledger, ledger + ".held");
+        File.WriteAllBytes(ledger, expected);
+        TestAssert.True(!removal.Apply(selected[1].Resource, null, default), "Replaced backup ledger accepted.");
+        File.Delete(ledger);
+        File.Move(ledger + ".held", ledger);
+        var changed = System.Text.Encoding.UTF8.GetString(expected).Replace(siblingKey,
+            (siblingKey[0] == 'A' ? "B" : "A") + siblingKey[1..], StringComparison.Ordinal);
+        File.WriteAllText(ledger, changed);
+        TestAssert.True(!File.ReadAllBytes(ledger).SequenceEqual(expected) && !removal.Apply(selected[1].Resource, null, default) &&
+            File.Exists(ObjectPath(last)), "In-place sibling change passed the batch revision check.");
+        File.WriteAllBytes(ledger, expected);
+        TestAssert.True(removal.Apply(selected[1].Resource, null, default), "Unchanged second backup could not follow the first.");
+        var reopened = new BackupRecoveryManifestStore(environment, options);
+        TestAssert.True(reopened.RemovalReceipt(first, a.PlanId, owner) is { CleanupPending: false } &&
+            reopened.RemovalReceipt(last, b.PlanId, owner) is { CleanupPending: false } &&
+            !File.Exists(ObjectPath(last)) && reopened.Get(sibling) != null &&
+            File.ReadAllBytes(ObjectPath(sibling)).SequenceEqual(siblingBytes) &&
+            new OfflineBusinessRemoval(directory, list, false).Inspect(true) == null,
+            "Batch lost a receipt, changed the sibling or allowed replay.");
+        Console.WriteLine("PASS P5 ordered backup batch, missing last object, ledger substitution, in-place sibling drift and two receipts.");
     }
 
     private static async Task CheckBackupInterruption(RelaxKonOsDbContext db, IDbContextFactory<RelaxKonOsDbContext> factory,

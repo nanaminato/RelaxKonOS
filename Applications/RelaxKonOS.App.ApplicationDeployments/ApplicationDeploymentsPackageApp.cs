@@ -82,7 +82,7 @@ public sealed class ApplicationDeploymentsPackageApp : IExternalRemoteApplicatio
 
     internal static Control BackupGrantDialog(DefinitionBackupUninstallAuthorization grant,
         Func<string, string> label, Func<bool> current, Action close) =>
-        Shared.UninstallDialogs.Codes(grant.ExpiresAt, "Linux    --backup-authorization\nWindows    -BackupAuthorization",
+        Shared.UninstallDialogs.Codes(grant.ExpiresAt, "Linux    --backup-authorizations\nWindows    -BackupAuthorizations",
             [$"{grant.BackupId:D}\n{grant.PlanId}"], () => grant.AuthorizationId,
             key => label("application_deployments." + key), current, close);
 

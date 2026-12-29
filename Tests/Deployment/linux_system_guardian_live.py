@@ -38,7 +38,7 @@ def run(script, *args, expect=0):
     result = subprocess.run(['bash', bundle/'deployment/bootstrap'/script, '--non-interactive', *args],
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=100, text=True)
     if result.returncode != expect:
-        if Path('/opt/test-inbound-uninstall').is_file() or Path('/opt/test-proxy-uninstall').is_file() or Path('/opt/test-compose-uninstall').is_file() or Path('/opt/test-certificate-uninstall').is_file():
+        if Path('/opt/test-backup-removal').is_file() or Path('/opt/test-inbound-uninstall').is_file() or Path('/opt/test-proxy-uninstall').is_file() or Path('/opt/test-compose-uninstall').is_file() or Path('/opt/test-certificate-uninstall').is_file():
             print('FAIL business uninstall checkpoint', result.returncode, 'expected', expect)
             for line in result.stdout.splitlines():
                 if line.startswith('uninstall-execution '):
@@ -106,9 +106,10 @@ def remove(*options, expect=0):
             kind, resource, _ = code.split("-")
             target = ("tunnels.profiles." if kind == "tpf" else "tunnels.definitions.") + resource
             expected.append(("ProcessExplicitBusinessData", target))
-    if "--backup-authorization" in options:
-        approval = options[options.index("--backup-authorization") + 1]
-        expected.append(("ProcessExplicitBusinessData", "application-deployments.definition-backup." + approval.split("-")[1]))
+    if "--backup-authorizations" in options:
+        assert "bdf-" not in output
+        for approval in options[options.index("--backup-authorizations") + 1].split(","):
+            expected.append(("ProcessExplicitBusinessData", "application-deployments.definition-backup." + approval.split("-")[1]))
     if "--compose-authorizations" in options:
         assert "cps-" not in output
         for approval in options[options.index("--compose-authorizations") + 1].split(","):
@@ -1064,6 +1065,7 @@ if Path('/opt/test-backup-removal').is_file():
     settings = directory/'backup.env'
     override = directory/'backup.conf'
     custom = Path('/opt/test-backup-custom').is_file()
+    batch = Path('/opt/test-backup-batch').is_file()
     store = 'custom/backups' if custom else 'backup-recovery'
     def verify_backup():
         version = Path(f'/proc/{pid("server")}/exe').resolve(strict=True).parent.parent.name
@@ -1075,7 +1077,7 @@ if Path('/opt/test-backup-removal').is_file():
             if custom:
                 config.write('BackupRecovery__RootDirectory=data/custom/backups\n')
             if with_key:
-                limit = 2 if custom and Path('/opt/test-backup-client').is_file() else 1
+                limit = 3 if batch else 2 if custom and Path('/opt/test-backup-client').is_file() else 1
                 config.write(f'BackupRecovery__MaximumVerifiedBackupsPerApplication={limit}\nBackupRecovery__KeyEncryptionKeyBase64=' +
                              base64.b64encode(secrets.token_bytes(32)).decode() + '\n')
         override.write_text(f'[Service]\nEnvironmentFile={settings}\n')
@@ -1118,7 +1120,7 @@ if Path('/opt/test-backup-removal').is_file():
         assert re.fullmatch('uplan-[0-9a-f]{32}', plan) and plan != handoff['offlinePlan']
         assert re.fullmatch('bdf-' + uuid.UUID(backup).hex + '-[a-f0-9]{64}', issued)
         assert issued not in (approved, handoff['revoked'])
-        remove('--backup-authorization', approved, expect=66)
+        remove('--backup-authorizations', approved, expect=66)
         approved = issued
         handoff.update(offlinePlan=plan, offlineLookup='backup-recovery/backups/' + backup + '/removal/receipts/' + plan)
         del handoff['authorization']
@@ -1132,38 +1134,62 @@ if Path('/opt/test-backup-removal').is_file():
         db.close()
         assert not (data/'server/backup-recovery/objects'/uuid.UUID(handoff['offlineId']).hex).exists()
         print('PASS LinuxSystem registered custom backup root, no default copy')
+    if batch:
+        assert custom and not client_flag.exists()
+        first = data/'server'/store/'objects'/uuid.UUID(handoff['firstId']).hex/'definition.rkbr'
+        first_bytes = first.read_bytes()
+        assert first_bytes.startswith(b'RKBR1')
+        remove('--backup-authorizations', approved + ',' + handoff['revoked'], expect=64)
+        remove('--backup-authorizations', handoff['firstApproval'] + ',' + handoff['revoked'], expect=66)
+        approved = handoff['firstApproval'] + ',' + approved
     original_bytes = ciphertext.read_bytes()
-    if custom and client_flag.is_file():
+    if batch or (custom and client_flag.is_file()):
         sibling = data/'server'/store/'objects'/uuid.UUID(handoff['otherManifest']['backupId']).hex/'definition.rkbr'
         assert not sibling.samefile(ciphertext) and not sibling.is_symlink()
         untouched = sibling.read_bytes()
         pinned = sibling.stat().st_ino
         assert untouched.startswith(b'RKBR1') and untouched != original_bytes and b'backup-fixture' not in untouched
-    remove('--backup-authorization', handoff['revoked'], expect=66)
-    remove('--backup-authorization', approved, '--remove-data', expect=64)
+    remove('--backup-authorizations', handoff['revoked'], expect=66)
+    remove('--backup-authorizations', approved, '--remove-data', expect=64)
     ciphertext.write_bytes(original_bytes + b'changed')
-    remove('--backup-authorization', approved, expect=66)
+    remove('--backup-authorizations', approved, expect=66)
     assert ciphertext.read_bytes() == original_bytes + b'changed'
     assert original == [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
+    if batch:
+        assert first.read_bytes() == first_bytes and sibling.read_bytes() == untouched
+        print('PASS backup duplicate, revoked last grant and last ciphertext drift blocked the entire batch')
     ciphertext.write_bytes(original_bytes)
     print('PASS LinuxSystem revoked, purge combination and ciphertext drift refused before shutdown')
-    remove('--backup-authorization', approved)
+    try:
+        remove('--backup-authorizations', approved)
+    except AssertionError:
+        if batch:
+            print('FAIL business backup files and active services', first.is_file(), ciphertext.is_file(),
+                  [bool(pid(role)) for role in ('server','guardian','privileged-helper')], flush=True)
+        raise
     assert not ciphertext.exists()
-    if custom and client_flag.is_file():
+    if batch or (custom and client_flag.is_file()):
         assert not sibling.is_symlink() and sibling.stat().st_ino == pinned and sibling.read_bytes() == untouched
-        print('PASS selected older backup removed and adjacent encrypted object retained byte for byte')
+        if batch:
+            assert not first.exists()
+            print('PASS LinuxSystem removed two authorized backups in order and retained the unselected ciphertext')
+        else:
+            print('PASS selected older backup removed and adjacent encrypted object retained byte for byte')
     print('PASS LinuxSystem stage six removed selected definition backup before program removal')
     if client_flag.is_file():
         confirm_client_closed()
     assert install() == identity
-    if client_flag.is_file():
+    if batch or client_flag.is_file():
         running = pid('server')
-        remove('--backup-authorization', approved, expect=66)
+        remove('--backup-authorizations', approved, expect=66)
+        if batch:
+            for grant in approved.split(','):
+                remove('--backup-authorizations', grant, expect=66)
         assert running and running == pid('server')
         print('PASS LinuxSystem original installation identity and client grant replay refused without stopping Core')
     if custom:
         check_configured_store(False)
-        if client_flag.is_file():
+        if batch or client_flag.is_file():
             assert not ciphertext.exists() and not sibling.is_symlink()
             assert sibling.stat().st_ino == pinned and sibling.read_bytes() == untouched
             print('PASS original adjacent ciphertext and file identity survived reinstall without recovery key')

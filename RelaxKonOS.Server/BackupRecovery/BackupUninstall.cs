@@ -17,10 +17,39 @@ internal sealed record BackupUninstallSelection(string PlanId, Guid BackupId, st
     internal string ObjectPath(string root) => Path.Combine(root, "objects", BackupId.ToString("N"), "definition.rkbr");
 }
 
+// Lives only as long as one offline execution. A new execution must review the current ledger.
+internal sealed class BackupUninstallBatch
+{
+    private readonly Dictionary<string, (string Reviewed, string Current)> _ledgers = [];
+    private readonly Dictionary<Guid, string> _paths = [];
+
+    internal string PathFor(Guid id) => _paths.GetValueOrDefault(id) ?? throw new InvalidDataException();
+
+    internal void Bind(Guid id, string path)
+    {
+        if (!_paths.TryAdd(id, path) && _paths[id] != path) throw new InvalidDataException();
+    }
+
+    internal string Reviewed(string root, string current)
+    {
+        if (!_ledgers.TryGetValue(root, out var version)) return current;
+        if (version.Current != current) throw new InvalidDataException();
+        return version.Reviewed;
+    }
+
+    internal void Advance(string root, string reviewed, string current) => _ledgers[root] = (reviewed, current);
+}
+
 internal sealed partial class BackupRecoveryManifestStore
 {
-    private string RemovalRevision(BackupManifestEntry entry) =>
-        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { _stamp, entry }, Json)));
+    // The file identity alone cannot detect an in-place edit to an unselected sibling.
+    private string LedgerRevision() =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { _stamp, _ledger }, Json)));
+
+    private string RemovalRevision(BackupManifestEntry entry) => RemovalRevision(LedgerRevision(), entry);
+
+    private static string RemovalRevision(string ledger, BackupManifestEntry entry) =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { ledger, entry }, Json)));
 
     internal BackupUninstallSelection UninstallSelection(Guid id, BusinessRemovalScope scope,
         DefinitionBackupRemovalRequest request, BackupRecoveryObjectStore objects)
@@ -36,7 +65,7 @@ internal sealed partial class BackupRecoveryManifestStore
 
     internal static bool CheckUninstall(RelaxKonOsDbContext db, string server, BackupUninstallSelection selected,
         BusinessRemovalScope? commitFor = null, Func<bool>? authorize = null, Action? committed = null,
-        Action<string>? bindPath = null)
+        BackupUninstallBatch? batch = null)
     {
         try
         {
@@ -46,13 +75,15 @@ internal sealed partial class BackupRecoveryManifestStore
             var stamp = pinned.IdentifyDirectory(root);
             var store = new BackupRecoveryManifestStore(root);
             var entry = store.Get(selected.BackupId);
+            var current = store.LedgerRevision();
+            var reviewed = batch?.Reviewed(selected.RootDigest, current) ?? current;
             if (entry?.Manifest.State != BackupRecoveryOperationState.Verified ||
-                store.RemovalRevision(entry) != selected.Revision) return false;
+                RemovalRevision(reviewed, entry) != selected.Revision) return false;
             var obj = entry.EncryptedObjects.Single();
             var path = selected.ObjectPath(root);
             if (pinned.Digest(path, obj.PathStamp, Array.MaxLength) != obj.CiphertextSha256 ||
                 pinned.IdentifyDirectory(root) != stamp || DateTimeOffset.UtcNow >= selected.ExpiresAt) return false;
-            bindPath?.Invoke(path);
+            batch?.Bind(selected.BackupId, path);
             if (commitFor is not { } owner) return true;
             if (authorize?.Invoke() != true) return false;
 
@@ -62,7 +93,10 @@ internal sealed partial class BackupRecoveryManifestStore
             committed?.Invoke();
             var files = new BackupObjectFiles(root);
             store.DrainRetirements(item => files.Retire(item, Array.MaxLength), default, selected.BackupId);
-            return store.RemovalReceipt(selected.BackupId, selected.PlanId, owner) is { CleanupPending: false };
+            if (store.RemovalReceipt(selected.BackupId, selected.PlanId, owner) is not { CleanupPending: false }) return false;
+            // Only advance to the store's own published state, never to a freshly sampled disk value.
+            batch?.Advance(selected.RootDigest, reviewed, store.LedgerRevision());
+            return true;
         }
         catch (Exception error) when (error is BackupRecoveryException or IOException or UnauthorizedAccessException
             or InvalidDataException or SqliteException or ArgumentException)

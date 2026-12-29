@@ -25,7 +25,7 @@ def main():
     ordered = ["bkm-" + "a" * 64, "hst-" + "b" * 64] + [
         f"{kind}-{key}-" + "b" * 64 for kind in ("sub", "prf", "tpf", "tdf", "bdf", "cps", "crt", "inp")]
     combined = parse(flag, ordered[9], "--certificate-authorization", ordered[8],
-                     "--compose-authorizations", ordered[7], "--backup-authorization", ordered[6],
+                     "--compose-authorizations", ordered[7], "--backup-authorizations", ordered[6],
                      "--tunnel-authorizations", ",".join(ordered[4:6]), "--proxy-authorizations", ",".join(ordered[2:4]),
                      "--history-authorization", ordered[1], "--bookmark-authorization", ordered[0])
     assert combined.returncode == 0 and combined.stdout.splitlines()[0] == ",".join(ordered)
@@ -37,8 +37,36 @@ def main():
     for bad in (sources[0] + ",", sources[0] + "," + sources[0][:37] + "b" * 64,
                 ",".join(sources + ["cps-" + key + "-" + "c"*64])):
         assert parse(option, bad).returncode == 64
-    assert parse(option, ",".join(sources), "--backup-authorization", ordered[6]).returncode == 64
+    assert parse(option, ",".join(sources), "--backup-authorizations", ordered[6]).returncode == 64
     print("PASS Linux Compose batch order, duplicate project and shared limit")
+    backups = [f"bdf-{i:032x}-" + "b" * 64 for i in range(16, 0, -1)]
+    option = "--backup-authorizations"
+    batch = parse(option, ",".join(backups))
+    assert batch.returncode == 0 and batch.stdout.splitlines() == [
+        ",".join(backups), ",".join("application-deployments.definition-backup." + s[4:36] for s in backups)]
+    for bad in (backups[0] + ",", backups[0] + "," + backups[0][:37] + "c" * 64, ",".join(backups + [ordered[6]])):
+        assert parse(option, bad).returncode == 64
+    assert parse(option, ",".join(backups), "--compose-authorizations", sources[0]).returncode == 64
+    assert parse(option, backups[0], "--remove-data").returncode == 64
+    assert parse(option, backups[0], "--resume-plan", "uplan-" + key).returncode == 64
+    print("PASS Linux backup batch order, duplicate backup, retain only and shared limit")
+    advance = source.split("pending_selection=$business_selection", 1)[1].split("IFS=, read -ra requested_components", 1)[0]
+    inspect = prefix + 'pending_selection=$business_selection\n' + advance + """
+for target in "${business_targets[@]}"; do
+  echo "$pending_selection"
+  advance_business_preflight "$target"
+done
+echo "$pending_selection"
+"""
+    for later in ([], ["--compose-authorizations", sources[0]]):
+        result = subprocess.run([sys.argv[1] if len(sys.argv) > 1 else "bash", "-s", "--",
+                                 "--bookmark-authorization", ordered[0], option, ",".join(backups[:3]), *later],
+                                input=inspect, capture_output=True, text=True, timeout=10)
+        suffix = [sources[0]] if later else []
+        assert result.returncode == 0 and result.stdout.splitlines() == [
+            ",".join([ordered[0], *backups[:3], *suffix]), ",".join(backups[:3] + suffix),
+            *([sources[0]] * 3 if later else ["none"] * 2), "none"]
+    print("PASS Linux full backup preflight until first deletion and subsequent Compose preflight preserved")
     print("PASS Linux canonical selection across all business categories with caller order within each batch")
     selected = parse(flag, principal)
     assert selected.returncode == 0 and selected.stdout.splitlines() == [principal, f"proxy.principals.{key}"]

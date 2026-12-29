@@ -1,6 +1,11 @@
 #!/bin/bash
 # Requires root on Ubuntu. Run only the supplied release in a disposable private boot.
 set -euo pipefail
+batch_backup=0
+if [[ $# == 4 && $4 == --backup-batch ]]; then
+    batch_backup=1
+    set -- "$1" "$2" "$3" --backup-custom
+fi
 batch_compose=0
 if [[ $# == 4 && $4 == --compose-batch-uninstall ]]; then
     batch_compose=1
@@ -348,6 +353,7 @@ UNIT
         fi
         if [[ $4 == --backup-removal || $4 == --backup-custom ]]; then
             if [[ $4 == --backup-custom ]]; then touch "$root/opt/test-backup-custom"; fi
+            if (( batch_backup )); then touch "$root/opt/test-backup-batch"; fi
             touch "$root/opt/test-backup-removal"
             success='PASS LinuxSystem definition backup retention and removal'
         fi

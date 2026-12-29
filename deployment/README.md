@@ -556,7 +556,7 @@ Linux 系统版在 [systemd 隔离引导](../Tests/Deployment/linux_system_guard
 
 两种系统版可通过 [Compose 项目卸载授权](../docs/applications/RelaxKonOS.DockerManager.md#系统版卸载时删除-compose-项目源文件) 取得一次性授权，Linux 传入 `--compose-authorizations <列表>`，Windows 传入 `-ComposeAuthorizations <列表>`。列表是以半角逗号分隔的单个字符串，每个已下线项目使用单独的授权码。项目不得重复，共用系统版 16 个非浏览器记录名额。预检核对全部目标，第 6 阶段按传入顺序逐项提交。后续项目失败时先核对已完成项，再为剩余项目重新授权。不能合并清空或续跑。Windows 要求服务账号和卸载器均可读本机 Docker 引擎管道。Linux 卸载器核对安装记录、root 管理的 Docker 访问策略和服务账户实际组成员资格，仅向此次业务预检与协调进程保留已获授权的 Docker 组。引擎不可达、出现引用或项目证据变化时停止。授权值不应写入命令历史和日志。
 
-系统版卸载时移除单份已校验定义备份，请先取得[专用卸载授权](../docs/applications/RelaxKonOS.BackupRecovery.Contract.md#系统版卸载时移除一份定义备份)。Linux 系统卸载脚本传入 `--backup-authorization <authorizationId>`，Windows 系统卸载脚本传入 `-BackupAuthorization <authorizationId>`。不要在公开日志里记录授权值。每次仅一份，限默认备份目录和 Server 数据树内已登记的备份目录，不能同时清空数据或续跑旧计划。没有授权时继续保留。重装后可按原计划查询回执。
+系统版卸载时移除已校验定义备份，请逐份取得[专用卸载授权](../docs/applications/RelaxKonOS.BackupRecovery.Contract.md#系统版卸载时移除定义备份)。Linux 系统卸载脚本传入 `--backup-authorizations <列表>`，Windows 系统卸载脚本传入 `-BackupAuthorizations <列表>`。不要在公开日志里记录授权值。按移除顺序用半角逗号连接授权码，不能重复选择同一备份。与其他非浏览器目标共用 16 项上限。限默认备份目录和 Server 数据树内已登记的备份目录，不能同时清空数据或续跑旧计划。没有授权时继续保留。重装后可按原计划查询回执。
 
 要用 Android 控制端交接单份备份或单条隧道记录，先按[隧道交接](../Client/RelaxKonOS.Client.Android/docs/development/Verification.md#隧道定义和空档案卸载交接)或[备份交接](../Client/RelaxKonOS.Client.Android/docs/development/Verification.md#定义备份卸载交接)准备隔离模拟器。仅在已核准安装、重装、清空的空白 Windows 系统版虚拟机上运行。用带已核实主机密钥的 SSH 配置，准备 `C:\rk<编号>`，将本地同一份 `WindowsStatelessAcceptance.ps1` 和已核验的 `server<编号>.zip` 上传到其中，解包到新的 `bundle` 子目录。使用 PowerShell 7 和仅回环转发。不要手工调用内部开关 `-ExerciseBackupAndroidOnly` 或 `-ExerciseTunnelAndroid`，这些分支需要驱动提供的私有管道。在开发机仓库根目录执行以下命令。
 
@@ -594,7 +594,7 @@ Linux 系统版可向 [systemd 隔离引导](../Tests/Deployment/linux_system_gu
 
 客户端从真实项目列表核对项目已下线，评审并撤销一次，重新评审并保持窗口到第 6 阶段结束。Linux 端拒绝已撤销的授权，执行另一次授权后核对删除范围、台账、重装身份、拒绝重放与最终清空。凭据经私有通道传递，不打印管道数据或保存客户端原始错误，禁止将套接字暴露在宿主网络。
 
-Linux 系统版向 [systemd 隔离引导](../Tests/Deployment/linux_system_guardian_boot.sh)追加 `--backup-removal`。改用 `--backup-custom` 时检查 `data/custom/backups` 登记与卸载，重装只保留目录设置。仅在一次性实例生成测试密钥，按一个应用保留一份定义备份，测试主动删除、拒绝重复提交、清空阻断、停服交接、卸载时单份移除及不配置恢复密钥的原身份重装。结束时销毁隔离实例。
+Linux 系统版向 [systemd 隔离引导](../Tests/Deployment/linux_system_guardian_boot.sh)追加 `--backup-removal`。使用 `--backup-batch` 在已登记自定义目录内生成三份已校验备份，先验证重复项、末项撤销和密文变化均阻止整批，再按指定顺序移除最新和最早的两份。重装时不提供恢复密钥，分别查两份回执、重放旧码并复核中间一份的文件身份与内容。改用 `--backup-custom` 时检查 `data/custom/backups` 登记与卸载，重装只保留目录设置。仅在一次性实例生成测试密钥，按一个应用保留一份定义备份，测试主动删除、拒绝重复提交、清空阻断、停服交接、卸载时单份移除及不配置恢复密钥的原身份重装。结束时销毁隔离实例。
 
 客户端交接使用 `--backup-android <私有目录>` 或 `--backup-desktop <私有目录>`。自定义目录改用 `--backup-custom-android` 或 `--backup-custom-desktop`，并传入相同类型的私有目录。这两种客户端场景把同一应用的保留上限设为两份，先确认超限轮换，再让客户端选择其中较早的一份。卸载后及无恢复密钥重装后都要检查另一份密文的文件身份和内容，重装后还核对其清单和应用备份列表。按上文 Compose 的方式调用 [Linux 交接驱动](../Tests/Deployment/linux_uninstall_clients.py)，将 `kind` 设为 `"backup"`。准备数据的脚本先撤销授权并退出登录。客户端须在新控制会话确认同一应用和备份，主动撤销一次后重新签发。卸载时拒绝已撤销授权和密文变化。重装后校验原身份、旧码拒绝重放、目标不存在、原应用仍可读，并按客户端计划号查询删除回执。
 

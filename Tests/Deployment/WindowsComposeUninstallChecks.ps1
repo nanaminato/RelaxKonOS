@@ -19,7 +19,7 @@ $ordered += @('sub','prf','tpf','tdf','bdf','cps','dpl','crt','inp','ngx') | For
 $flags = [ordered]@{
     NginxRetentionAuthorization=$ordered[11]; InboundAuthorization=$ordered[10]; CertificateAuthorization=$ordered[9]
     DeploymentAuthorization=$ordered[8]; ComposeAuthorizations=$ordered[7]
-    BackupAuthorization=$ordered[6]; TunnelAuthorizations=($ordered[4..5] -join ',')
+    BackupAuthorizations=$ordered[6]; TunnelAuthorizations=($ordered[4..5] -join ',')
     ProxyAuthorizations=($ordered[2..3] -join ','); HistoryAuthorization=$ordered[1]; BookmarkAuthorization=$ordered[0]
 }
 $combined = & $select @flags
@@ -29,7 +29,7 @@ $code = "cps-$index-" + ('b'*64)
 $target = "docker.compose-sources.$index"
 $previous = "bdf-$index-" + ('c'*64)
 $prior = "application-deployments.definition-backup.$index"
-$selection = & $select -BackupAuthorization $previous -ComposeAuthorizations $code
+$selection = & $select -BackupAuthorizations $previous -ComposeAuthorizations $code
 $businessTargets = $selection.Targets
 if ($selection.Selection -cne "$previous,$code" -or ($businessTargets -join ',') -cne "$prior,$target") {
     throw 'Approval ordering changed.'
@@ -45,6 +45,21 @@ foreach ($bad in @(
     try { & $select @bad | Out-Null; throw 'Invalid selection accepted.' }
     catch { if ($_.Exception.Message -notin @('Invalid Compose source approval or uninstall mode.', 'Duplicate Compose project.', 'Too many selected records.')) { throw } }
 }
+$backups = 16..1 | ForEach-Object { 'bdf-' + $_.ToString('x32') + '-' + ('f'*64) }
+$backupBatch = & $select -BackupAuthorizations ($backups -join ',')
+if ($backupBatch.Selection -cne ($backups -join ',') -or $backupBatch.Targets.Count -ne 16 -or
+    ($backupBatch.Targets -join ',') -cne (($backups | ForEach-Object { 'application-deployments.definition-backup.' + $_.Substring(4,32) }) -join ',')) {
+    throw 'Wrong definition backup order.'
+}
+foreach ($bad in @(
+    @{BackupAuthorizations="$previous,bdf-$index-$('a'*64)"}, @{BackupAuthorizations="$previous,"},
+    @{BackupAuthorizations=$previous; RemoveData=$true}, @{BackupAuthorizations=$previous; Mode='windowsUser'},
+    @{BackupAuthorizations=($backups -join ','); ComposeAuthorizations=$code}
+)) {
+    try { & $select @bad | Out-Null; throw 'Invalid backup selection accepted.' }
+    catch { if ($_.Exception.Message -notin @('Duplicate definition backup.', 'Invalid definition backup approval or uninstall mode.', 'Too many selected records.')) { throw } }
+}
+Write-Output 'PASS Windows backup batch order, duplicate backup, scope and shared limit'
 $projects = 1..16 | ForEach-Object { 'cps-' + $_.ToString('x32') + '-' + ('a'*64) }
 $many = & $select -ComposeAuthorizations ($projects -join ',')
 if ($many.Selection -cne ($projects -join ',') -or $many.Targets.Count -ne 16 -or

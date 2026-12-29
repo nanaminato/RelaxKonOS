@@ -261,7 +261,7 @@ Server MVC（`AddControllers().AddJsonOptions`）与 SignalR（`AddSignalR().Add
 | --- | --- | --- |
 | [本账号书签](../applications/RelaxKonOS.Browser.md#在平台卸载时删除本账号书签) | `/api/v1.0/browser/bookmarks/uninstall/revoke` | 系统版和个人版 |
 | [代理档案、订阅](../applications/RelaxKonOS.ProxyManager.Design.md#平台卸载时删除指定代理记录) | `/api/v1.0/proxy/uninstall/revoke` | 系统版 |
-| [单份定义备份](../applications/RelaxKonOS.BackupRecovery.Contract.md#系统版卸载时移除一份定义备份) | `/api/v1.0/backup-recovery/uninstall/revoke` | 系统版 |
+| [单份定义备份](../applications/RelaxKonOS.BackupRecovery.Contract.md#系统版卸载时移除定义备份) | `/api/v1.0/backup-recovery/uninstall/revoke` | 系统版 |
 
 ### Workspace Preferences（设置中心偏好）
 
