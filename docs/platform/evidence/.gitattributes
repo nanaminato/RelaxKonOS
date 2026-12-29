@@ -306,3 +306,7 @@ p5-454-boot3.txt -text whitespace=cr-at-eol
 p5-454-pass.txt -text whitespace=cr-at-eol
 p5-457-desktoppass.txt -text whitespace=cr-at-eol
 p5-455-ui.txt -text whitespace=cr-at-eol,-blank-at-eof
+p5-458-boot.txt -text whitespace=cr-at-eol
+p5-459-pass.txt -text whitespace=cr-at-eol
+p5-459-clean.txt -text whitespace=cr-at-eol,-blank-at-eof
+p5-460-pass.txt -text whitespace=cr-at-eol

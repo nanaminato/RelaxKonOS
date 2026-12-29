@@ -1,0 +1,5 @@
+PASS Windows system services, processes, program and platform data absent, original empty audit directory retained
+
+PASS Windows 459 staging removed
+
+
