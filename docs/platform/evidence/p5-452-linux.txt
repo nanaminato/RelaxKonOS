@@ -1,0 +1,9 @@
+archive ec84a1d13e98c242248a33cf99b16e5abe1df1876cda56b8cb27eee170b2db51 122880
+bundle: OK
+Ran 30 tests in 1.453s
+OK
+PASS ordinary Linux user uninstall preview, business directories, unreadable site file, directory access denied and symlink checks
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed
