@@ -427,3 +427,6 @@ p5-496-desktops-pass.txt -text whitespace=cr-at-eol
 p5-498-desktop.txt -text whitespace=cr-at-eol
 p5-496-android-backup-pass.txt -text whitespace=cr-at-eol
 p5-498-builds.txt -text whitespace=cr-at-eol
+p5-499-desktop.txt -text whitespace=cr-at-eol
+p5-499-android.txt -text whitespace=cr-at-eol
+p5-499-builds.txt -text whitespace=cr-at-eol

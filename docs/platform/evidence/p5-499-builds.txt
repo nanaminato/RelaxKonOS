@@ -1,0 +1,5 @@
+PASS Compose custom root desktop test and Android package hashes
+RelaxKonOS.WindowPreviews.Tests.dll db07436feeeb3dc0ac2bfce6b5a4b6d76bbf8cf32cf10a107ace69361f52c3d7
+RelaxKonOS.Client.dll 1bd9bc232f823c9d48fd7916d49fa2e08c2c59808cfd2af7d35402a00c2a6a19
+app-debug.apk b1f8759de0df0088fad7c358b4d1e6eb6b719977efad6bdc91de513472616939
+app-debug-androidTest.apk 8461f05b74d95eacbea21cd08fbd17ad50449534c4e408995c71b1ecf7124744

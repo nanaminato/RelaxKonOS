@@ -1,0 +1,22 @@
+PASS desktop LinuxSystem compose LOGIN
+PASS desktop LinuxSystem compose INVENTORY
+PASS desktop LinuxSystem compose REVOKED
+PASS desktop held second grant through stage 6 and reported uncertain revoke after shutdown
+PASS temporary client transport and SSH loopback relay closed
+PASS isolated Engine with separate state, socket and verified fixture image
+PASS host container IDs and states unchanged, isolated Engine containers and volumes empty
+PASS installed running and stopped discard refused, down retained source and issued separate review
+PASS authenticated draft and four project actions, expired revision after restart, review binding, replay and retired routes
+PASS system uninstall uplan-ab54e9cd044f4c49b3b20eda077c59a7 steps 5 keep False purge False
+PASS installed Compose source and receipt ledger blocked purge before shutdown, survived keep and reinstall
+PASS desktop LinuxSystem reactivated registered custom Compose root after default reinstall
+PASS LinuxSystem refused desktop revoked code, conflicting purge, duplicate, lost Docker policy and new volume
+PASS system uninstall uplan-f381539a699e4af3bda676e6d0ca2a2d steps 6 keep False purge False
+PASS desktop LinuxSystem stage 6 selected source removed, original identity and ledger verified on reinstall
+PASS LinuxSystem stage 6 removed only the authorized Compose source, preserved ledger and refused replay after reinstall
+PASS discard kept only the terminal ledger and empty preview workspace
+PASS system uninstall uplan-282db5028e734fec9f45b644de8385e3 steps 6 keep False purge True
+PASS LinuxSystem Compose discard, reinstall and purge
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+exit 0
+PASS private handoff directory removed
