@@ -580,6 +580,8 @@ Windows 系统版在空白、已配置本地 Docker 管道访问的隔离测试�
 
 在同样的空白虚拟机上验证桌面端交接时，将 Windows x64 自包含的 `RelaxKonOS.WindowPreviews.Tests` 发布目录放在验收脚本同级的 `desktop` 目录，改传 `-ExerciseComposeDesktopOnly`。测试通过 .NET Framework 4 的 C# 编译器生成只响应固定版本和清单查询的模拟 CLI，仅临时加入测试 Server 的服务环境。它在自定义的两级目录创建两个测试项目，检查桌面端首次撤销、再次签发、选中项删除、原身份重装及保留项目阻止清空。
 
+跨机验证两个项目时，使用 `android_system_handoff.py --kind compose-batch`，保留上文的 SSH 别名、测试目录编号、包摘要和整机验收确认参数。传入 `--desktop <RelaxKonOS.WindowPreviews.Tests.dll 路径>` 运行跨机桌面窗口，或传入 `--device <模拟器编号>` 运行 Android。驱动分别选择 `-ExerciseComposeRemoteDesktopBatchOnly`、`-ExerciseComposeAndroidBatchOnly`。两者都使用隔离虚拟机里的只读管道和模拟 CLI。交接前校验两轮授权码与输入项目逐一对应、顺序不变且互不重复。重装恢复默认配置后，保留的第三个项目仍须阻止清空。可单独运行 `python Tests/Deployment/compose_handoff_checks.py` 检查驱动的授权校验。
+
 验证 Android 交接时，在相同条件下使用上面的 `android_system_handoff.py --kind compose`，脚本会选择 `-ExerciseComposeAndroidOnly`。按[移动端验证要求](../Client/RelaxKonOS.Client.Android/docs/development/Verification.md)准备隔离包。账号和授权码仅通过私有管道交接。运行前应校验已解包的 Server 清单。结束时核对两条临时转发均已关闭。
 
 Linux 系统版可向 [systemd 隔离引导](../Tests/Deployment/linux_system_guardian_boot.sh)的三个位置参数后追加 `--compose-discard`。需在允许启动独立 Docker 实例的 Ubuntu 测试机执行，要求本地 `/run/docker.sock`、`docker` 组、Docker CLI、Compose、dockerd 和已缓存且没有隐式卷的 `redis:8-alpine`。验收从宿主导出该镜像，核对配置摘要，在私有网络、PID 和挂载命名空间运行独立引擎。仅将该引擎的套接字绑定到临时系统。安装器开启 `--docker-access`，PAM 用户创建并下线随机项目，确认源文件阻止清空，保留卸载和重装后重新评审删除，再核对平台清空回执。改用 `--compose-uninstall` 时，额外核对撤销、重复、替换、策略撤回及新增卷的拒绝，执行保留数据卸载的第 6 阶段，并在重装后检查拒绝重放。追加选项改为 `--compose-uninstall-custom` 时使用已登记的自定义目录，并在 Core 退出后创建临时项目卷，核对冻结失败、业务步骤未执行及重启后的新授权。验收不会使用宿主的 Server 登录态。工作目录和独立引擎在退出时清理。

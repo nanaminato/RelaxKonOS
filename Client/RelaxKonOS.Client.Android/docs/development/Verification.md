@@ -261,7 +261,7 @@ Docker 安装与容器统计的模型回归须在旧计时器等待期间切换�
 
 Compose 源文件卸载对话框应显示 Linux 参数 `--compose-authorizations` 和 Windows 参数 `-ComposeAuthorizations`。按输入顺序逐项确认，末项取消不得签发。检查第二项签发响应丢失时撤销首项且不展示部分结果，退到后台后逐项撤销。卸载授权须用 `ComposeUninstallTest` 核对单项目、计划号、授权码前缀、有效期、禁止缓存和撤销的 204 响应。`DockerRefreshFlowTest.uninstallBatchConfirmsInOrderAndRevokesBothOnPause` 检查两项确认、取消和后台撤销。`DockerRefreshFlowTest.uninstallConfirmsTypedSourceHidesCodeAndRevokesOnPause` 用隔离网关从编排页输入项目，分别取消评审、显示授权、主动关闭以及退到后台。应看不到授权码的文本语义，撤销成功后显示行内提示，原授权框不能恢复。使用真实 Linux 系统版时另核对卸载回执和保留数据，测试材料不得包含授权码。
 
-通过 `--compose-batch-android` 交接时，核对两次评审均按输入顺序进行，关闭首批后重新签发两个不同的计划，保留第二批至第 6 阶段结束。
+通过 Linux 的 `--compose-batch-android` 或 Windows 的 `android_system_handoff.py --kind compose-batch --device <模拟器编号>` 交接时，核对两次评审均按输入顺序进行，关闭首批后重新签发两个不同的计划，保留第二批至第 6 阶段结束。
 
 `ComposeHandoffReviewTest.linuxSystem` 和 `ComposeHandoffReviewTest.windowsSystem` 要求只读、可丢弃的手机模拟器，安装通过 `-PrelaxkonIsolatedReview=true` 构建的 debug 应用和 androidTest 包。由[隔离引导驱动](../../../../deployment/README.md#在隔离环境验收组件和业务数据卸载)分配控制套接字并调用测试。Linux 使用 PAM 账号，Windows 使用虚拟机的临时普通账号。Windows 测试通过 SSH 访问仅监听回环的服务，清单和引擎管道由只读测试程序提供。检查控制者登录、原生资源清单读取成功、已下线项目不在编排列表、首次签发后主动关闭、再次确认及显示、卸载完成后关闭授权窗口提示结果未知。检查时间边界时同时覆盖服务器快约 2 秒的有效评审、本地五分钟显示限制、超长有效期与已过期响应。
 

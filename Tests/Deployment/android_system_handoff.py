@@ -1,4 +1,4 @@
-"""Run isolated WindowsSystem backup, proxy, certificate, Compose, Nginx or tunnel handoffs from an Android emulator.
+"""Run isolated WindowsSystem backup, proxy, certificate, Compose, Nginx or tunnel handoffs from an Android emulator or a remote Compose desktop test.
 
 Uses a pinned SSH alias and a temporary APK pair in a read-only test AVD.
 Neither test credentials nor live authorization codes belong in argv or logs.
@@ -24,12 +24,32 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
+def validate_compose(approval, projects):
+    names = projects.split(",")
+    code = ",".join("cps-" + hashlib.sha256(name.encode()).hexdigest()[:32] + "-[0-9a-f]{64}" for name in names)
+    require(re.fullmatch(code + " " + code, approval) and
+            len(set(approval.replace(",", " ").split())) == 2 * len(names), "Invalid Compose grants")
+
+
+def compose_checks(batch, desktop):
+    checks = ("nested Compose directory",
+              "remote desktop returned ordered Compose grants" if desktop else "Android queried image inventory",
+              "simulated project volume blocked", "authenticated Compose review",
+              "custom Compose sibling blocked", "same-identity reinstall refused replay")
+    return checks + (("duplicate project and revoked final grant", "removed both Compose sources in order",
+                      "replay of either Compose grant refused") if batch else ("stage 6 removed one Compose source",))
+
+
 def run(args):
-    require(args.confirm_machine_changes and re.fullmatch(r"emulator-[0-9]+", args.device)
+    desktop = args.desktop
+    batch = args.kind == "compose-batch"
+    require(args.confirm_machine_changes and
+            (batch and Path(desktop).is_file() and Path(desktop).name == "RelaxKonOS.WindowPreviews.Tests.dll"
+             if desktop else re.fullmatch(r"emulator-[0-9]+", args.device))
             and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", args.host)
             and re.fullmatch(r"[0-9]{1,6}", args.release)
             and re.fullmatch("[0-9a-fA-F]{64}", args.sha256), "Invalid isolated test configuration")
-    adb = ["adb", "-s", args.device]
+    adb = ["adb", "-s", args.device] if not desktop else None
     ssh = ["ssh", "-F", args.ssh_config, "-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes",
            "-o", "ConnectTimeout=10", "-o", "ExitOnForwardFailure=yes", "-T"]
 
@@ -38,17 +58,18 @@ def run(args):
         require(result.returncode == 0, "ADB operation failed")
         return result.stdout.decode().strip()
 
-    require(android("shell", "getprop", "ro.kernel.qemu") == "1", "Use a disposable emulator")
-    package = "app.relaxkonos.mobile.statelesscheck"
-    require(package + ".test/androidx.test.runner.AndroidJUnitRunner" in android("shell", "pm", "list", "instrumentation"),
-            "Install the isolated debug APK pair first")
+    if not desktop:
+        require(android("shell", "getprop", "ro.kernel.qemu") == "1", "Use a disposable emulator")
+        package = "app.relaxkonos.mobile.statelesscheck"
+        require(package + ".test/androidx.test.runner.AndroidJUnitRunner" in android("shell", "pm", "list", "instrumentation"),
+                "Install the isolated debug APK pair first")
 
     backup_case = args.kind == "backup"
     proxy_case = args.kind == "proxy"
     inbound_case = args.kind in ("inbound", "principal", "subscription", "draft", "retire", "retire-uninstall")
     nginx_case = args.kind == "nginx"
     tls_case = nginx_case or inbound_case or args.kind == "certificate"
-    compose_case = args.kind == "compose"
+    compose_case = args.kind == "compose" or batch
     retirement = args.kind == "retire"
     deferred = args.kind == "retire-uninstall"
     scenario = ("-ExerciseNginxAndroidOnly" if nginx_case else
@@ -61,6 +82,8 @@ def run(args):
                 "-ExerciseCertificateAndroidOnly" if tls_case else "-ExerciseComposeAndroidOnly" if compose_case else
                 "-ExerciseBackupAndroidOnly" if backup_case else "-ExerciseProxyAndroidOnly" if proxy_case else
                 "-ExerciseTunnelAndroid " + args.kind.split("-")[1])
+    if batch:
+        scenario = "-ExerciseComposeRemoteDesktopBatchOnly" if desktop else "-ExerciseComposeAndroidBatchOnly"
     test = Path(__file__).with_name("WindowsStatelessAcceptance.ps1")
     digest = hashlib.sha256(test.read_bytes()).hexdigest()
     # The caller uploads the package, extracts it into bundle and verifies the tree on the test VM.
@@ -144,7 +167,8 @@ try {""".replace("HELPER", helper), 1)
                     "Invalid TLS handoff fixture")
             _, remote, user, owner, record = ready.split()
         elif compose_case:
-            require(re.fullmatch(r"MOBILE [0-9]{4,5} rkbook[0-9a-f]{12} retired", ready), "Invalid Compose target")
+            projects = "second,retired" if batch else "retired"
+            require(re.fullmatch(r"MOBILE [0-9]{4,5} rkbook[0-9a-f]{12} " + projects, ready), "Invalid Compose target")
             _, remote, user, _ = ready.split()
             print("PASS WindowsSystem fresh Compose fixture ready", flush=True)
         else:
@@ -184,6 +208,27 @@ try {""".replace("HELPER", helper), 1)
             time.sleep(.5)
         else:
             raise RuntimeError("No health response")
+
+        if desktop:
+            from linux_uninstall_clients import desktop_client
+            stream, notify, finish = desktop_client(stack, desktop, port, f"{user} {projects}".encode(),
+                                                    password.encode(), "compose")
+            for expected in ("LOGIN", "INVENTORY", "REVOKED"):
+                require(stream.readline(100).strip() == expected.encode(), "Desktop failed at " + expected)
+                print("PASS remote desktop " + expected, flush=True)
+            approval = stream.readline(410).decode("ascii").strip()
+            validate_compose(approval, projects)
+            send(approval)
+            require(until("MOBILE ") == "MOBILE REMOVED", "Expected offline removal")
+            notify(b"REMOVED\n")
+            require(stream.readline(64).strip() == b"CLOSED", "Desktop did not retire grants")
+            send("CLOSED")
+            finish()
+            print("PASS remote desktop closed both grants after shutdown", flush=True)
+            until(None)
+            require(all(any(prefix in line for line in passed) for prefix in compose_checks(True, True)),
+                    "Missing Windows desktop evidence")
+            return
 
         if tls_case:
             android("reverse", "--no-rebind", f"tcp:{port}", f"tcp:{port}")
@@ -234,7 +279,7 @@ try {""".replace("HELPER", helper), 1)
         stack.callback(sock.close)
         stack.callback(stream.close)
         sock.settimeout(160 if tls_case else 90)
-        target = user if compose_case else f"{user} {owner} {record}"
+        target = f"{user} {projects}" if compose_case else f"{user} {owner} {record}"
         sock.sendall(f"{port} {target} {password}\n".encode("ascii"))
         for expected in ("LOGIN", "INVENTORY", "CANCELLED" if retirement else "REVOKED"):
             if stream.readline(100).strip() != expected.encode("ascii"):
@@ -245,7 +290,7 @@ try {""".replace("HELPER", helper), 1)
                     print(args.kind.title(), "test frames", [int(line) for line in frames[:6]], flush=True)
                 raise RuntimeError("Android step failed: " + expected)
             print("PASS Android " + expected, flush=True)
-        approval = stream.readline(190 if backup_case else 487 if proxy_case else 244 if tls_case else 242).decode("ascii").strip()
+        approval = stream.readline(410 if batch else 190 if backup_case else 487 if proxy_case else 244 if tls_case else 242).decode("ascii").strip()
         if not compose_case:
             suffix = record.replace("-", "") + "-[0-9a-f]{64}"
         if retirement:
@@ -259,9 +304,7 @@ try {""".replace("HELPER", helper), 1)
             require(re.fullmatch("uplan-[0-9a-f]{32} " + code + " " + code, approval) and len(set(approval.split())) == 3,
                     "Invalid TLS handoff approvals")
         elif compose_case:
-            code = r"cps-[a-f0-9]{32}-[a-f0-9]{64}"
-            require(re.fullmatch(code + " " + code, approval) and len(set(approval.split())) == 2,
-                    "Invalid Compose grants")
+            validate_compose(approval, projects)
         elif backup_case:
             require(re.fullmatch("uplan-[0-9a-f]{32} bdf-" + suffix, approval), "Invalid backup grant")
         elif proxy_case:
@@ -314,10 +357,7 @@ try {""".replace("HELPER", helper), 1)
                   ("pinned Kestrel replacement", "Android certificate manager revoked and superseded codes blocked",
                    "stage 6 removed only selected Kestrel leaf", "same identity reinstall, bootstrap TLS, replay refused",
                    "online deletion by exact review followed by clean purge") if tls_case else
-                  ("nested Compose directory", "Android queried image inventory",
-                   "simulated project volume blocked", "authenticated Compose review",
-                   "stage 6 removed one Compose source", "custom Compose sibling blocked",
-                   "same-identity reinstall refused replay") if compose_case else
+                  compose_checks(batch, False) if compose_case else
                   ("sealed backup removed at stage six", "same identity, receipt and source",
                    "isolated fixture handoff and confirmed purge") if backup_case else
                   ("both revoked Android codes and incomplete purge blocked before stop",
@@ -334,8 +374,11 @@ try {""".replace("HELPER", helper), 1)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    for option in ("device", "host", "ssh-config", "release", "sha256"):
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--desktop", help="Desktop preview runner DLL for compose-batch")
+    source.add_argument("--device")
+    for option in ("host", "ssh-config", "release", "sha256"):
         parser.add_argument("--" + option, required=True)
-    parser.add_argument("--kind", required=True, choices=("backup", "proxy", "compose", "nginx", "certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall", "tunnel-definition", "tunnel-profile"))
+    parser.add_argument("--kind", required=True, choices=("backup", "proxy", "compose", "compose-batch", "nginx", "certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall", "tunnel-definition", "tunnel-profile"))
     parser.add_argument("--confirm-machine-changes", action="store_true")
     run(parser.parse_args())

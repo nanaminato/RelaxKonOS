@@ -21,16 +21,19 @@ internal static class ComposeUninstallLiveChecks
         var fixture = await Console.In.ReadLineAsync(ct);
         var secret = await Console.In.ReadLineAsync(ct);
         if (fixture == null || secret == null) return 64;
-        var windows = Regex.IsMatch(fixture, @"\Arkbook[a-f0-9]{12}\z");
-        if (windows ? !Regex.IsMatch(secret, @"\AAa1![A-Za-z0-9+/]{40}\z") :
+        var remote = Regex.IsMatch(fixture, @"\Arkbook[a-f0-9]{12} second,retired\z");
+        var local = Regex.IsMatch(fixture, @"\Arkbook[a-f0-9]{12}\z");
+        if (remote ? !Regex.IsMatch(secret, @"\AAa1![a-f0-9]{60}\z") :
+            local ? !Regex.IsMatch(secret, @"\AAa1![A-Za-z0-9+/]{40}\z") :
             !Regex.IsMatch(fixture, @"\Arkhttp[a-f0-9]{32}(?:,rkhttp[a-f0-9]{32})?\z") || !Regex.IsMatch(secret, @"\A[A-Za-z0-9_-]{43}\z")) return 64;
-        var project = windows ? "retired" : fixture;
+        var user = remote ? fixture.Split(' ')[0] : local ? fixture : "rktest";
+        var project = remote ? "second,retired" : local ? "retired" : fixture;
         var projects = project.Split(',');
         if (projects.Distinct().Count() != projects.Length) return 64;
         using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
         var session = new AuthSession(new RelaxKonOsClient(http), null!, null!);
         await session.LoginAsync(ServerConnectionIdentityRules.Direct(address),
-            new(windows ? fixture : "rktest", secret, ClientPlatformKind.Windows, "compose-desktop", "1.0"), false, false, ct);
+            new(user, secret, ClientPlatformKind.Windows, "compose-desktop", "1.0"), false, false, ct);
         var memory = new UsageMemoryStore(Path.Combine(Path.GetTempPath(), $"docker-{Guid.NewGuid():N}.json"));
         var scope = memory.Capture(session);
         var connection = new ExternalServerConnection(scope);

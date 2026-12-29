@@ -52,19 +52,20 @@ class ComposeHandoffReviewTest {
         fun send(line: String) { output.write(line); output.newLine(); output.flush() }
         send(name)
         val host = input.readLine().split(' ')
-        require(host.size == 3 && host[0].toInt() in 1024..65535)
+        require(host.size == (if (windows) 4 else 3) && host[0].toInt() in 1024..65535)
         if (windows) {
-            require(host[1].matches(Regex("rkbook[a-f0-9]{12}")) && host[2].matches(Regex("Aa1![0-9a-f]{60}")))
+            require(host[1].matches(Regex("rkbook[a-f0-9]{12}")) && host[3].matches(Regex("Aa1![0-9a-f]{60}")) &&
+                host[2] in setOf("retired", "second,retired"))
         } else {
             require(host[1].matches(Regex("rkhttp[a-f0-9]{32}(?:,rkhttp[a-f0-9]{32})?")) && host[2].matches(Regex("[A-Za-z0-9_-]{43}")))
         }
-        val project = if (windows) "retired" else host[1]
+        val project = if (windows) host[2] else host[1]
         val projects = project.split(',')
         check(projects.distinct().size == projects.size)
         val user = if (windows) host[1] else "rktest"
         val session = app.container.session
         val logged = runBlocking {
-            session.login(ServerConnectionIdentityRules.direct("http://10.0.2.2:" + host[0]), user, host[2].toCharArray()) {}
+            session.login(ServerConnectionIdentityRules.direct("http://10.0.2.2:" + host[0]), user, host.last().toCharArray()) {}
         }
         check(logged is ApiResult.Success && (session.state.value as? SessionState.Active)?.controller == true)
         send("LOGIN")
