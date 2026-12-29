@@ -10,6 +10,7 @@ param(
     [switch] $ExerciseComponentBatchOnly,
     [switch] $ExerciseComponentRetryOnly,
     [switch] $ExerciseBookmarkUninstallOnly,
+    [switch] $ExerciseBackupUninstallOnly,
     [switch] $ExerciseProxyUninstallOnly,
     [switch] $ExerciseTunnelUninstallOnly,
     [switch] $ExerciseProxyDesktopOnly,
@@ -29,7 +30,7 @@ $ProgressPreference = 'SilentlyContinue'
 if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows VM with -ConfirmMachineChanges.' }
 $desktopRecords = $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
 $exerciseNginx = $ExerciseNginxOnly -or $ExerciseRunningNginxOnly
-$exerciseRecords = $exerciseNginx -or $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
+$exerciseRecords = $ExerciseBackupUninstallOnly -or $exerciseNginx -or $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
 $desktopFixture = Join-Path $PSScriptRoot 'desktop\RelaxKonOS.WindowPreviews.Tests.exe'
 if ($desktopRecords -and !(Test-Path -LiteralPath $desktopFixture -PathType Leaf)) { throw 'Missing desktop fixture.' }
 if ($exerciseRecords -and ($Mode -ne 'windowsSystem' -or $PSVersionTable.PSVersion.Major -lt 7 -or
@@ -1410,7 +1411,7 @@ if ($exerciseRecords) {
         if ($Json) { $argsForRequest.ContentType = 'application/json'; $argsForRequest.Body = $Json }
         $response = Invoke-WebRequest @argsForRequest
         if ($response.StatusCode -ne $Expected) { throw "Unexpected $Route status $($response.StatusCode)" }
-        if ($Expected -eq 200 -or $Route -cin @('proxy/profiles','tunnels/profiles','tunnels')) { return [Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray()) }
+        if ($Expected -eq 200 -or ($ExerciseBackupUninstallOnly -and $Expected -eq 202) -or $Route -cin @('proxy/profiles','tunnels/profiles','tunnels')) { return [Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray()) }
     }
     try {
         Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $account
@@ -1425,6 +1426,90 @@ if ($exerciseRecords) {
             Remove-Item -LiteralPath (Join-Path $receiptRoot 'component-cleanup.json')
             if (!$existingAudit) { [IO.Directory]::Delete($receiptRoot, $false) }
             Remove-Item -LiteralPath $outside
+            return
+        }
+        if ($ExerciseBackupUninstallOnly) {
+            $config = Join-Path $program ('versions\' + (Read-Record).version + '\server\appsettings.host.json')
+            $binary = [IO.File]::ReadAllBytes($config)
+            $settings = [IO.File]::ReadAllText($config) | ConvertFrom-Json -AsHashtable
+            if ($settings.ContainsKey('BackupRecovery')) { throw 'Expected an unconfigured test recovery store.' }
+            $settings.BackupRecovery = @{KeyEncryptionKeyBase64=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))}
+            try {
+                Stop-Service RelaxKonOSServer
+                [IO.File]::WriteAllText($config, ($settings | ConvertTo-Json -Depth 40 -Compress))
+                Start-Service RelaxKonOSServer
+                for ($i=0; $i -lt 60; $i++) {
+                    try { Assert-Health; break } catch { Start-Sleep -Milliseconds 500 }
+                }
+                Assert-Health
+            } finally {
+                [IO.File]::WriteAllBytes($config, $binary)
+            }
+            function Connect-BackupFixture {
+                $headers.Clear()
+                $body = @{identifier=$accountName; password=$secret; deviceName='P5 backup'; clientPlatform='windows'; clientVersion='1.0.0'}
+                $login = Invoke-BookmarkTest 'auth/login' ($body | ConvertTo-Json -Compress) | ConvertFrom-Json
+                $headers.Authorization = 'Bearer ' + $login.tokens.accessToken
+            }
+            Connect-BackupFixture
+            if (!(Invoke-BookmarkTest 'backup-recovery/availability' '' 200 GET | ConvertFrom-Json).available) {
+                throw 'Recovery configuration unavailable.'
+            }
+            $headers['Idempotency-Key'] = [guid]::NewGuid().ToString('N')
+            $source = Invoke-BookmarkTest 'application-deployments/applications' '{"name":"backup-fixture","sourceKind":"image","workloadKind":"worker","readinessLevel":"process","healthCheckPath":null}' | ConvertFrom-Json
+            $headers['Idempotency-Key'] = [guid]::NewGuid().ToString('N')
+            $created = Invoke-BookmarkTest "backup-recovery/applications/$($source.id)/definition-backups" '' 202 | ConvertFrom-Json
+            $headers.Remove('Idempotency-Key')
+            $hex = ([guid]$created.backupId).ToString('N')
+            $cipher = Join-Path $data "server\backup-recovery\objects\$hex\definition.rkbr"
+            if ($created.state -ine 'verified' -or !(Test-Path -LiteralPath $cipher -PathType Leaf)) { throw 'Backup not verified.' }
+            $route = "backup-recovery/backups/$($created.backupId)"
+            $review = Invoke-BookmarkTest "$route/uninstall/review" '' | ConvertFrom-Json
+            $body = @{review=$review; confirmedBackupId=$created.backupId} | ConvertTo-Json -Depth 6 -Compress
+            Invoke-BookmarkTest "$route/removal/apply" $body 409
+            $approval = Invoke-BookmarkTest "$route/uninstall/authorize" $body | ConvertFrom-Json
+            if ($approval.authorizationId -cnotmatch "^bdf-$hex-[0-9a-f]{64}$") { throw 'Missing exact backup approval.' }
+            Assert-Blocked @{BackupAuthorization=$approval.authorizationId; RemoveData=$true; ConfirmRemoveData=$true} 'Invalid definition backup approval or uninstall mode.'
+            Assert-Blocked @{BackupAuthorization=("bdf-$hex-" + ('0' * 64))} 'Business approval or purge blocked.'
+            Write-Output 'PASS WindowsSystem definition backup verified, online proof separation, invalid grant and purge combination refused before stop'
+            $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -BackupAuthorization $approval.authorizationId | Where-Object { "$_" -clike 'uninstall-execution *' })
+            Assert-Removed
+            $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+            if (!$result.succeeded -or $result.completed[3].stage -cne 'ProcessExplicitBusinessData' -or
+                $result.completed[3].targetId -cne "application-deployments.definition-backup.$hex" -or
+                $result.completed[4].stage -cne 'RemovePrograms' -or (Test-Path -LiteralPath $cipher)) {
+                throw 'Wrong stage or surviving backup.'
+            }
+            Write-Output 'PASS WindowsSystem sealed backup removed at stage six, platform data retained'
+            Install-Candidate
+            if ((Read-Identity)[0] -cne $original[0]) { throw 'Installation identity changed.' }
+            Connect-BackupFixture
+            $receipt = Invoke-BookmarkTest "$route/removal/receipts/$($review.planId)" '' 200 GET | ConvertFrom-Json
+            $detail = Invoke-BookmarkTest "application-deployments/applications/$($source.id)" '' 200 GET | ConvertFrom-Json
+            if ($receipt.backupId -cne $created.backupId -or $receipt.cleanupPending -ne $false -or $detail.application.name -cne 'backup-fixture' -or
+                (Invoke-BookmarkTest 'backup-recovery/availability' '' 200 GET | ConvertFrom-Json).available) { throw 'Unexpected recovery state.' }
+            Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*application-deployments.state*'
+            Write-Output 'PASS WindowsSystem same identity, receipt and source after reinstall without recovery key, purge still blocked'
+            & $uninstall @options -ExpectedInstallationId $original[0] | Out-Null
+            Assert-Removed
+            $saved = Join-Path $PSScriptRoot 'backup-fixtures'
+            if (Test-Path -LiteralPath $saved) { throw 'Unexpected handoff directory.' }
+            [void][IO.Directory]::CreateDirectory($saved)
+            foreach ($leaf in 'application-deployments','backup-recovery') {
+                $path = Join-Path $data "server\$leaf"
+                if ((Get-Item -LiteralPath $path).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Redirected fixture.' }
+                [IO.Directory]::Move($path, (Join-Path $saved $leaf))
+            }
+            Install-Candidate
+            & $uninstall @options -ExpectedInstallationId $original[0] -RemoveComponents mihomo -RemoveData -ConfirmRemoveData | Out-Null
+            Assert-Removed
+            if ((Test-Path -LiteralPath $data) -or !(Test-Path -LiteralPath "$saved\backup-recovery\manifests.json")) { throw 'Unexpected purge result.' }
+            if ((Get-Item -LiteralPath $saved).FullName -cne (Join-Path $PSScriptRoot 'backup-fixtures')) { throw 'Unexpected fixture path.' }
+            Remove-Item -LiteralPath $saved -Recurse -Force
+            Remove-Item -LiteralPath (Join-Path $receiptRoot 'component-cleanup.json')
+            if (!$existingAudit) { [IO.Directory]::Delete($receiptRoot, $false) }
+            Remove-Item -LiteralPath $outside
+            Write-Output 'PASS WindowsSystem isolated fixture handoff and confirmed purge'
             return
         }
         $receiptId = $null
