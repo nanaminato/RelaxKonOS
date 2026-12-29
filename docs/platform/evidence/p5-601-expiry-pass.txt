@@ -1,0 +1,13 @@
+PASS Windows 601 fresh VM, verified Server, expiry fixture, script and sing-box
+PASS managed expiry TLS start forwarded=3 rejected=1 revision=2 operation=[redacted] pid=1304
+PASS sealed expiry claim 1 task=[redacted], foreign identity denied read and scheduling
+PASS managed expiry core established stream exchanged data before deadline, both ends closed after expiry pid=1304
+PASS managed expiry TLS core forwarded=2 rejected=2 revision=3 operation=[redacted] pid=1268
+PASS sealed expiry claim 2 task=[redacted], foreign identity denied read and scheduling
+PASS managed expiry verify established stream exchanged data before deadline, both ends closed after expiry pid=1268
+PASS managed expiry TLS verify forwarded=1 rejected=3 revision=4 operation=[redacted] pid=7532
+PASS sealed expiry claim 3 task=[redacted], foreign identity denied read and scheduling
+PASS managed expiry TLS rejoin forwarded=1 rejected=3 revision=4 operation=[redacted] pid=7532
+PASS Windows managed expiry with Core offline and stable worker and Helper after Core rejoin
+PASS temporary Windows installation, service registration and component files removed
+PASS nanami removed verified staging tree
