@@ -1,0 +1,166 @@
+#requires -Version 7.5
+# The apphost below is the test executable, under a fresh TEMP. It runs only
+# the real stop listener, approval lifecycle and a private SQLite fixture.
+[CmdletBinding()]
+param([string]$Bin = (Join-Path $PSScriptRoot '../Server/RelaxKonOS.Server.Tests/bin/Release/net10.0'))
+$ErrorActionPreference = 'Stop'
+if (!$IsWindows -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -ne 'X64') {
+    throw 'Run with Windows x64 PowerShell.'
+}
+$Bin = (Resolve-Path -LiteralPath $Bin).Path
+$runtimeScript = (Resolve-Path (Join-Path $PSScriptRoot '../../deployment/windows/RelaxKonOSPersonalRuntime.ps1')).Path
+. $runtimeScript
+$path = (Resolve-Path (Join-Path $PSScriptRoot '../../deployment/bootstrap/Uninstall-RelaxKonOS.ps1')).Path
+$tokens = $errors = $null
+$ast = [Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
+if ($errors.Count) { throw 'Invalid uninstall script.' }
+foreach ($name in 'Read-PlanLine','Assert-PlanReceipt','Invoke-RemovalPlan') {
+    $definition = $ast.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
+        $node.Name -eq $name},$false)
+    if (!$definition) { throw "Missing $name." }
+    . ([scriptblock]::Create($definition.Extent.Text))
+}
+
+function New-TestProcess([string]$File, [string[]]$Arguments) {
+    $info = [Diagnostics.ProcessStartInfo]::new($File)
+    foreach ($argument in $Arguments) { $info.ArgumentList.Add($argument) }
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardInput = $info.RedirectStandardOutput = $info.RedirectStandardError = $true
+    $info.WorkingDirectory = $root.FullName
+    $info.Environment['TMP'] = $info.Environment['TEMP'] = $root.FullName
+    $child = [Diagnostics.Process]::Start($info)
+    $children.Add($child)
+    $null = $child.StandardError.ReadToEndAsync()
+    return $child
+}
+
+# Substitute only the machine operations. Use the production stop, pipe,
+# plan parser, offline coordinator and database writes.
+function Clear-RetryGrant { }
+function Get-RemovalRevision { return $revision }
+function Stop-PlatformWrites {
+    try {
+        if ($WindowsPowerShell) {
+            & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command {
+                param($runtimeScript,$program,$data)
+                $ErrorActionPreference = 'Stop'
+                . $runtimeScript
+                Stop-PersonalServer $program $data -Drain
+            } -Args $runtimeScript,$program,$data
+            if ($LASTEXITCODE) { throw 'Windows PowerShell stop failed.' }
+        } else {
+            Stop-PersonalServer $program $data -Drain
+        }
+    } catch {
+        if ($core.HasExited) { throw "Drain failed, original handle exit status $($core.ExitCode)." }
+        throw
+    }
+    if (!$core.HasExited -or $core.ExitCode -ne 0 -or (Test-Path -LiteralPath $record)) {
+        throw 'Personal runtime failed to drain.'
+    }
+}
+function Assert-IndependentRemoval { if (!$core.HasExited) { throw 'Core still running.' } }
+function Assert-RemovalScope([string]$Step) {
+    if (!$core.HasExited -or $Step -notin 'bookmarks','browser.history','programs','data') { throw 'Wrong scope.' }
+}
+function Remove-PlatformPrograms { $actions.Add('programs') }
+function Remove-PlatformData { $actions.Add('data') }
+
+function Test-Handoff([bool]$RemoveData, [switch]$FailedExit, [switch]$WindowsPowerShell) {
+    $Mode = 'windowsUser'
+    $ResumePlan = $null
+    $retryEligible = $false
+    $revision = 'a'*64
+    $retention = if ($RemoveData) { 'delete' } else { 'retain' }
+    $choice = 'absent'
+    $componentBatch = 'none'
+    $businessTargets = @('browser.bookmarks','browser.history')
+    $actions = [Collections.Generic.List[string]]::new()
+    $outcome = if ($FailedExit) { 'failure' } else { 'success' }
+    $core = New-TestProcess $exe @('--personal-browser-stop-fixture',$outcome)
+    $line = Read-PlanLine $core
+    try { $fixture = $line | ConvertFrom-Json } catch { throw 'Unexpected fixture response.' }
+    $data = $fixture.root
+    if ([IO.Path]::GetDirectoryName($data) -cne $root.FullName -or
+        [IO.Path]::GetFileName($data) -cnotmatch '^p5bookmarks-[a-zA-Z0-9]{8}\.[a-zA-Z0-9]{3}$' -or
+        $fixture.selection -cnotmatch '\Abkm-[0-9a-f]{64},hst-[0-9a-f]{64}\z') { throw 'Unexpected fixture scope.' }
+    $record = Join-Path $data 'runtime.json'
+    $runtime = @{pid=$core.Id; executable=$exe; startedAtUtc=$core.StartTime.ToUniversalTime().ToString('O')}
+    if ($FailedExit) {
+        $runtime.executable = Join-Path $server 'other.exe'
+        [IO.File]::WriteAllText($record,($runtime | ConvertTo-Json -Compress))
+        try {
+            Stop-PersonalServer $program $data -Drain
+            throw 'Mismatched runtime accepted.'
+        } catch {
+            if ($_.Exception.Message -notlike 'Personal runtime identity changed*' -or
+                $core.HasExited -or !(Test-Path -LiteralPath $record)) { throw }
+        }
+        $runtime.executable = $exe
+    }
+    [IO.File]::WriteAllText($record,($runtime | ConvertTo-Json -Compress))
+    $coordinator = Join-Path $Bin 'RelaxKonOS.Server.exe'
+    $argv = @('coordinate-user-uninstall',$revision,$retention,$choice,$program,$data,$componentBatch,$fixture.selection)
+    $driver = New-TestProcess $coordinator $argv
+    if ($FailedExit) {
+        try {
+            Invoke-RemovalPlan $driver | Out-Null
+            throw 'Failed stop accepted.'
+        } catch {
+            if ($_.Exception.Message -cne 'Drain failed, original handle exit status 7.' -or
+                !(Test-Path -LiteralPath $record) -or $actions.Count -or $driver.ExitCode -ne 66) { throw }
+        }
+        Write-Output 'PASS WindowsUser rejected changed executable and nonzero exit, kept runtime and blocked platform removal'
+        return
+    }
+    $lines = @(Invoke-RemovalPlan $driver)
+    if ($lines.Count -ne 1 -or $lines[0] -cnotlike 'uninstall-execution *' -or $lines[0] -cmatch '(bkm|hst)-') {
+        throw 'Unexpected removal response.'
+    }
+    $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+    $expected = if ($RemoveData) { 'programs,data' } else { 'programs' }
+    if (!$result.succeeded -or $result.recoveryMaterialPreserved -eq $RemoveData -or
+        ($actions -join ',') -cne $expected) { throw 'Unexpected personal removal order.' }
+    $replay = New-TestProcess $coordinator $argv
+    $replay.StandardInput.Close()
+    if (!$replay.WaitForExit(15000) -or $replay.ExitCode -ne 66 -or $replay.StandardOutput.ReadToEnd()) {
+        throw 'Spent browser approvals produced another plan.'
+    }
+    $shell = if ($WindowsPowerShell) { 'Windows PowerShell' } else { 'pwsh' }
+    Write-Output "PASS WindowsUser $retention $shell stop signal, shutdown seal, two SQLite removals, $($result.completed.Count) checkpoints and replay refusal"
+}
+
+$children = [Collections.Generic.List[Diagnostics.Process]]::new()
+$root = [IO.Directory]::CreateTempSubdirectory('rk-browser-host-')
+try {
+    $program = Join-Path $root.FullName 'program'
+    $server = [IO.Directory]::CreateDirectory((Join-Path $program 'versions\fixture\server')).FullName
+    $exe = Join-Path $server 'RelaxKonOS.Server.exe'
+    [IO.File]::Copy((Join-Path $Bin 'RelaxKonOS.Server.Tests.exe'),$exe)
+    foreach ($file in Get-ChildItem -LiteralPath $Bin -File) {
+        if ($file.Extension -eq '.dll' -or $file.Name -in 'RelaxKonOS.Server.Tests.deps.json','RelaxKonOS.Server.Tests.runtimeconfig.json') {
+            $file.CopyTo((Join-Path $server $file.Name)) | Out-Null
+        }
+    }
+    $sqlite = 'runtimes\win-x64\native\e_sqlite3.dll'
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName((Join-Path $server $sqlite)))
+    [IO.File]::Copy((Join-Path $Bin $sqlite),(Join-Path $server $sqlite))
+    Test-Handoff $false
+    Test-Handoff $true
+    Test-Handoff $false -FailedExit
+    Test-Handoff $false -WindowsPowerShell
+} finally {
+    foreach ($child in $children) {
+        if (!$child.HasExited) { $child.Kill(); $child.WaitForExit() }
+        $child.Dispose()
+    }
+    if ($root.Parent.FullName -ne [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetTempPath()) -or
+        $root.Name -cnotmatch '^rk-browser-host-[a-zA-Z0-9]{8}\.[a-zA-Z0-9]{3}$' -or
+        (Resolve-Path -LiteralPath $root.FullName).Path -cne $root.FullName -or
+        ($root.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        (Get-ChildItem -LiteralPath $root.FullName -Force -Recurse -Attributes ReparsePoint)) {
+        throw 'Unexpected test directory.'
+    }
+    $root.Delete($true)
+}

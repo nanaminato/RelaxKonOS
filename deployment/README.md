@@ -118,6 +118,8 @@ Linux Mihomo 保留 systemd 策略和 `/etc/relaxkonos/proxy/`，重装不擅自
 
 ### 随卸载删除当前账号的书签
 
+Windows 个人版在交接书签或历史时，由卸载引擎核对运行记录中的可执行文件和启动时间，保留进程句柄后通知当前用户的 Server 正常退出。30 秒内未确认退出码为 0 时，保留运行记录并中止后续步骤。再次操作前先核对运行状态和删除回执。
+
 先由该账号的当前控制端按[浏览器卸载评审](../docs/applications/RelaxKonOS.Browser.md#在平台卸载时删除本账号书签)单独授权。短期 `authorizationId` 只传给本机卸载引擎，避免写入脚本、历史或日志。直接调用引擎时使用以下选项。
 
 | 模式 | 追加参数 |
@@ -565,6 +567,7 @@ Linux 系统版向 [systemd 隔离引导](../Tests/Deployment/linux_system_guard
 - Windows 两种模式使用 [WindowsStatelessAcceptance.ps1](../Tests/Deployment/WindowsStatelessAcceptance.ps1) 的 `-ExerciseBookmarkUninstallOnly`，指定解压包位置 `-Bundle` 和 `-ConfirmMachineChanges`。在空白隔离虚拟机使用 PowerShell 7.5 或更新版本，将 [WindowsCertificateFixtureClient.ps1](../Tests/Deployment/WindowsCertificateFixtureClient.ps1) 放在脚本旁。脚本核对回环监听进程和自签证书指纹，经 HTTPS 检查旧评审失效、授权撤销、漏选拒绝、保留卸载、重装后两份回执和旧授权重放，再用新计划清空测试安装。
   - 系统版使用管理员窗口和 `-Mode windowsSystem`。脚本创建限时普通账号，退出时核对并删除该账号和配置目录。
   - 个人版使用一次性本地测试账号的非提权交互桌面和 `-Mode windowsUser`。在本机隐藏输入提示中键入当前测试账号密码，或由本地调用方以 SecureString 传入 `-PersonalOwnerPassword`。安装、卸载和重装期间需在桌面确认专属 Helper 的 UAC。脚本核对账号 SID、会话、程序、启动时间、Helper、登录启动项和回执，不创建、提权或删除当前账号。仅运行 [WindowsPersonalBrowserChecks.ps1](../Tests/Deployment/WindowsPersonalBrowserChecks.ps1) 可用临时数据测试异常分支，不会安装任何服务。
+  - 跨进程检查在 Windows x64 仓库根目录执行 `dotnet build Tests/Server/RelaxKonOS.Server.Tests -c Release`，再从 PowerShell 7.5 或更新版本执行 `./Tests/Deployment/WindowsPersonalBrowserHandoffChecks.ps1`。测试宿主使用临时目录、合成控制端会话和 SQLite，实际执行停服脚本与卸载协调器。程序、数据目录移除由测试替身记录，未操作真实安装或专属 Helper。
 
 要核对受管 Nginx 的保留和移除，在空白 Windows 系统版虚拟机上使用 PowerShell 7，将 `nginx-1.30.6.zip` 放在验收脚本旁。脚本与数据根须位于同一卷，确保本机没有 Nginx 服务、进程或已有站点。安装包 SHA-256 须等于 `c6ee35edb0a861063323f709192ae50d1eefaf2ea7d00678bd2b22d8542dc61e`。单独运行 `WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <解压目录> -ExerciseNginxOnly -ConfirmMachineChanges`。测试会创建限时本机管理员，经回环接口上传安装包并安装，不启动监听。检查默认保留重装、显式选择、组件内外回执、保留文件阻断清空和转移测试站点后的平台清空。验收工具仅在核实夹具后清理本轮测试站点。将上述选项换为 `-ExerciseRunningNginxOnly` 可核对运行中的独立组件。此项在测试实例中写入只监听 127.0.0.1 临时端口的配置，经授权的生命周期接口启动，核对 SCM 自动启动、主进程、HTTP 站点响应和显式移除后的监听状态。须使用无其他组件的隔离测试机。组件共用的版本化宿主不属于站点或平台程序，验收结束后单独核实。
 

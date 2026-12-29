@@ -78,6 +78,12 @@ if (args is ["--backup-recovery-only"])
     finally { backupRoot.Delete(recursive: true); }
     return;
 }
+if (args is ["--personal-browser-stop-fixture", "success" or "failure"] && OperatingSystem.IsWindows())
+{
+    BookmarkUninstallChecks.Run(servePersonal: true);
+    if (args[1] == "failure") Environment.ExitCode = 7;
+    return;
+}
 if (args is ["--p5-uninstall-only"])
 {
     await P5UninstallDecouplingChecks.RunAsync();

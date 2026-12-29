@@ -24,9 +24,13 @@ using RelaxKonOS.Server.Storage.Sqlite;
 
 internal static class BookmarkUninstallChecks
 {
-    internal static void Run()
+    internal static void Run(bool servePersonal = false)
     {
-        if (OperatingSystem.IsWindows())
+        if (servePersonal && (!OperatingSystem.IsWindows() || !Console.IsOutputRedirected ||
+            !Console.IsInputRedirected || !Path.GetFileName(Environment.ProcessPath)!.Equals("RelaxKonOS.Server.exe",
+                StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("Expected the isolated personal test host and private pipes.");
+        if (!servePersonal && OperatingSystem.IsWindows())
         {
             using var host = new HostBuilder().Build();
             var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
@@ -73,6 +77,30 @@ internal static class BookmarkUninstallChecks
             }, "test"));
             IBrowserRepository repo = new SqliteBrowserRepository(db);
             repo.UpsertBookmark(scope.UserId, "one", "https://one.example/");
+            if (servePersonal && OperatingSystem.IsWindows())
+            {
+                HostGlobalMigrationRunner.MigrateAsync(db.Database.GetConnectionString()!, default).GetAwaiter().GetResult();
+                HostStorageChecks.SeedModuleState(directory);
+                repo.UpsertHistory(scope.UserId, "two", "https://two.example/");
+                var service = new BusinessUninstall(factory, validity, NullLogger<BusinessUninstall>.Instance);
+                service.Initialize(db);
+                using var host = new HostBuilder().ConfigureServices(services =>
+                    services.AddSingleton<IHostedService>(service)).Build();
+                host.StartAsync().GetAwaiter().GetResult();
+                var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
+                using var stop = new WindowsPersonalStop(lifetime);
+                var bookmark = service.Authorize(scope, user, Review(), default)!;
+                var history = service.AuthorizeHistory(scope, user, new(HistoryRemoval.Review(scope,
+                    repo.InspectHistory(scope.UserId), uninstall: true), HistoryRemovalReview.Target), default)!;
+                Console.WriteLine(JsonSerializer.Serialize(new
+                {
+                    root = root.FullName, selection = $"{bookmark.AuthorizationId},{history.AuthorizationId}"
+                }));
+                if (!lifetime.ApplicationStopping.WaitHandle.WaitOne(TimeSpan.FromSeconds(60)))
+                    throw new TimeoutException("Personal stop did not arrive.");
+                host.StopAsync().GetAwaiter().GetResult();
+                return;
+            }
             repo.UpsertBookmark(foreign, "other", "https://other.example/");
             BookmarkRemovalRequest Review() => new(BookmarkRemoval.Review(scope,
                 repo.InspectBookmarks(scope.UserId), uninstall: true), BookmarkRemovalReview.Target);
@@ -204,7 +232,8 @@ internal static class BookmarkUninstallChecks
             Console.WriteLine("PASS: P5 proxy authorization, exact shared file, replaced audit, ordered commit and later drift.");
             Console.WriteLine("PASS: P5 bookmark handoff, logout, supersession, drift, account isolation and single-use commit.");
         }
-        finally { root.Delete(true); }
+        // The parent owns the isolated TEMP directory through offline verification.
+        finally { if (!servePersonal) root.Delete(true); }
     }
 
     private static void CheckHistory(RelaxKonOsDbContext db, IDbContextFactory<RelaxKonOsDbContext> factory,

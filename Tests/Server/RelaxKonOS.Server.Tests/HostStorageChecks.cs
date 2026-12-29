@@ -561,7 +561,7 @@ private static void CheckPurgeCli(string root, bool allowed, string? expectedBlo
         $"Unexpected purge command response (exit {process.ExitCode}, expected approval {allowed}).");
 }
 
-private static void SeedModuleState(string root)
+internal static void SeedModuleState(string root)
 {
     var modules = Directory.CreateDirectory(Path.Combine(root, "module-management")).FullName;
     var state = new ModuleManagementStore.Document(Guid.NewGuid().ToString("N"), "test", [], new(), [], []);

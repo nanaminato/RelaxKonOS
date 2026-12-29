@@ -8,18 +8,25 @@ function Stop-PersonalServer([string] $InstallRoot, [string] $DataRoot, [switch]
     if ($process) {
         $prefix = [IO.Path]::GetFullPath($InstallRoot).TrimEnd('\') + '\versions\'
         if (-not $process.Path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -or
-            [IO.Path]::GetFileName($process.Path) -ne 'RelaxKonOS.Server.exe' -or
+            $runtime.executable -ne $process.Path -or [IO.Path]::GetFileName($process.Path) -ne 'RelaxKonOS.Server.exe' -or
             $process.StartTime.ToUniversalTime().ToString('O') -ne $recordedStart) {
             throw 'Personal runtime identity changed; refusing to stop this process.'
         }
         if ($Drain) {
-            $name = "RelaxKonOS.Personal.Stop.$($process.Id).$($process.StartTime.ToFileTimeUtc())"
-            $signal = [Threading.EventWaitHandle]::OpenExisting($name)
+            $signal = $null
             try {
+                # Get-Process attaches by PID. Retain a handle before signaling so
+                # ExitCode stays available even when the process exits immediately.
+                $null = $process.Handle
+                $name = "RelaxKonOS.Personal.Stop.$($process.Id).$($process.StartTime.ToFileTimeUtc())"
+                $signal = [Threading.EventWaitHandle]::OpenExisting($name)
                 if (!$signal.Set() -or !$process.WaitForExit(30000) -or $process.ExitCode -ne 0) {
                     throw 'Personal shutdown did not complete.'
                 }
-            } finally { $signal.Dispose() }
+            } finally {
+                if ($signal) { $signal.Dispose() }
+                $process.Dispose()
+            }
         } else {
             Stop-Process -Id $process.Id -ErrorAction Stop
             $process.WaitForExit()
