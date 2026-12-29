@@ -1,0 +1,11 @@
+PASS Windows 607 fresh VM, verified Server, retirement fixture, desktop and script
+PASS WindowsSystem online and uninstall proofs separated, explicit confirmation required, retirement deferred
+PASS WindowsSystem empty configuration still blocked purge before retirement
+PASS Windows desktop cancelled, revoked first code, superseded prior selection and handed off displayed retirement
+PASS WindowsSystem cancelled retirement blocked before stop and exact stage six target committed
+PASS Windows desktop cleared the retirement code and reported uncertain revocation after shutdown
+PASS WindowsSystem retained receipt pair verified and spent retirement grant rejected after reinstall
+PASS WindowsSystem cancelled plan absent, confirmed receipt present and save returned original operation after reinstall
+PASS WindowsSystem disposed isolated inbound fixtures through product retirement and final platform purge
+PASS removed temporary Windows account and profile
+PASS nanami removed verified staging tree

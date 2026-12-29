@@ -583,3 +583,5 @@ p5-606-retire-pass.txt -text whitespace=cr-at-eol
 p5-605-server-pass.txt -text whitespace=cr-at-eol
 p5-605-proxy-pass.txt -text whitespace=cr-at-eol
 p5-605-selection-pass.txt -text whitespace=cr-at-eol
+p5-607-win-pass.txt -text whitespace=cr-at-eol
+p5-607-desktop-pass.txt -text whitespace=cr-at-eol
