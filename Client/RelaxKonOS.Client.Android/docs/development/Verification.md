@@ -36,6 +36,14 @@ Tailscale 完整偏好与退出登录验证须包含：偏好未变不生成计�
 
 守护观察停止的竞争回归须包含不响应取消的状态/工作负载与详情/日志回调：离页后普通读取不能锁住加载状态，返回后的新读取可完成，旧回调不能恢复旧定义、日志或修改新请求状态。`GuardianViewModelTest` 检查调度竞争；`GuardianCancellationFlowTest` 实际移除并重挂生产页面，并通过 Activity 的 RESUMED → STARTED → RESUMED 转换，验证停止观察、新读取及创建入口恢复。隔离回调不替代真实 Agent 网络、锁屏、进程回收及完整后台生命周期验收。
 
+## 定义备份卸载交接
+
+使用独立、只读的 Android 手机模拟器，确认目标机器是允许清空测试数据的空白 Windows 系统版虚拟机。用 `-PrelaxkonIsolatedReview=true` 构建并安装隔离调试包和 AndroidTest 包。执行 `DeploymentHttpTest`、`BackupRecoveryEditorTest` 和 `BackupRecoveryFlowTest`，核对撤销、过期、迟到的签发响应和切换会话。授权码默认隐藏，显示时不得出现在无障碍文本节点中。
+
+按[部署验收说明](../../../../deployment/README.md#在隔离环境验收组件和业务数据卸载)运行 `android_backup_handoff.py`。该驱动仅通过测试包内的 `BackupHandoffReviewTest` 连接模拟器。它使用 Android 模拟器的 `10.0.2.2` 访问开发机回环端口，SSH 再连接测试机回环监听。不要在实体设备上运行此脚本。测试套接字只接受 adb 的 shell 或 root 对端。密码、会话令牌、评审凭据及授权码不得出现在命令行、测试结果或截图中。
+
+核对登录和清单来自真实终端，取消第一份授权，第二份授权与选中的备份一致。卸载期间保持对话框开启。停服后关闭，撤销结果应为未知。最终以目标机重装后的持久回执和来源应用核对结果为准。
+
 ## 出站代理恢复
 
 连续相同错误须分别显示：在同一界面帧内确认关闭旧提示并完成下一次立即失败的只读请求，新提示仍须可见，提交资格保持禁用，写入次数为零。`OutboundProxyEditorTest` 检查反馈标识递增，`OutboundProxyFeedbackFlowTest` 使用生产页面检查实际弹窗重新出现。

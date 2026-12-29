@@ -13,6 +13,7 @@ param(
     [switch] $ExerciseBookmarkUninstallOnly,
     [switch] $ExerciseBackupUninstallOnly,
     [switch] $ExerciseBackupDesktopOnly,
+    [switch] $ExerciseBackupAndroidOnly,
     [switch] $ExerciseBackupCustomOnly,
     [switch] $ExerciseBackupLockedOnly,
     [switch] $ExerciseProxyUninstallOnly,
@@ -34,7 +35,7 @@ $ProgressPreference = 'SilentlyContinue'
 if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows VM with -ConfirmMachineChanges.' }
 $desktopRecords = $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
 $exerciseNginx = $ExerciseNginxOnly -or $ExerciseRunningNginxOnly
-$exerciseBackup = $ExerciseBackupLockedOnly -or $ExerciseBackupUninstallOnly -or $ExerciseBackupDesktopOnly -or $ExerciseBackupCustomOnly
+$exerciseBackup = $ExerciseBackupAndroidOnly -or $ExerciseBackupLockedOnly -or $ExerciseBackupUninstallOnly -or $ExerciseBackupDesktopOnly -or $ExerciseBackupCustomOnly
 $exerciseRecords = $exerciseBackup -or $exerciseNginx -or $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
 $desktopFixture = Join-Path $PSScriptRoot 'desktop\RelaxKonOS.WindowPreviews.Tests.exe'
 if ($desktopRecords -and !(Test-Path -LiteralPath $desktopFixture -PathType Leaf)) { throw 'Missing desktop fixture.' }
@@ -64,6 +65,11 @@ if ($exerciseNginx) {
         (Get-Process nginx -ErrorAction SilentlyContinue) -or (Get-Service '*nginx*' -ErrorAction SilentlyContinue)) {
         throw 'Expected a clean VM and pinned Nginx archive.'
     }
+}
+if ($ExerciseBackupAndroidOnly) {
+    if (![Console]::IsInputRedirected -or ![Console]::IsOutputRedirected) { throw 'Requires the private Android acceptance pipes.' }
+    $mobileSecret = [Console]::ReadLine()
+    if ($mobileSecret -cnotmatch '\AAa1![0-9a-f]{60}\z') { throw 'Expected a one-time test account secret.' }
 }
 $personal = $Mode -eq 'windowsUser'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -1402,6 +1408,7 @@ if ($exerciseRecords) {
     $profilePath = Join-Path "$env:SystemDrive\Users" $accountName
     if (Test-Path -LiteralPath $profilePath) { throw 'Unexpected profile.' }
     $secret = 'Aa1!' + [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(30))
+    if ($ExerciseBackupAndroidOnly) { $secret = $mobileSecret }
     $secure = ConvertTo-SecureString $secret -AsPlainText -Force
     $account = New-LocalUser -Name $accountName -Password $secure -AccountExpires (Get-Date).AddMinutes(15)
     $headers = @{}
@@ -1519,7 +1526,20 @@ if ($exerciseRecords) {
             Invoke-BookmarkTest "$route/removal/apply" $body 409
             $child = $null
             try {
-                if ($ExerciseBackupDesktopOnly) {
+                if ($ExerciseBackupAndroidOnly) {
+                    Invoke-BookmarkTest 'auth/logout' '{"refreshToken":null}' 204
+                    $headers.Clear()
+                    Assert-TestListener
+                    [Console]::WriteLine("MOBILE $port $accountName $($source.id) $($created.backupId)")
+                    $reply = [Console]::ReadLine()
+                    if ($reply -cnotmatch "\A(uplan-[a-f0-9]{32}) (bdf-$hex-[a-f0-9]{64})\z" -or $Matches[1] -ceq $review.planId) {
+                        throw 'Missing Android backup approval.'
+                    }
+                    $plan = $Matches[1]
+                    $code = $Matches[2]
+                    Assert-TestListener
+                    Write-Output 'PASS WindowsSystem accepted Android selection for the exact verified backup and a fresh plan'
+                } elseif ($ExerciseBackupDesktopOnly) {
                     Invoke-BookmarkTest 'auth/logout' '{"refreshToken":null}' 204
                     $headers.Clear()
                     $previous = ConvertTo-Json -InputObject @(@{Id=$created.backupId;Plan='backup'}) -Compress
@@ -1586,6 +1606,10 @@ if ($exerciseRecords) {
                     & $uninstall @options -ExpectedInstallationId $original[0] | Out-Null
                 } else {
                     $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -BackupAuthorization $code | Where-Object { "$_" -clike 'uninstall-execution *' })
+                }
+                if ($ExerciseBackupAndroidOnly) {
+                    [Console]::WriteLine('MOBILE REMOVED')
+                    if ([Console]::ReadLine() -cne 'CLOSED') { throw 'Android backup dialog did not finish.' }
                 }
                 if ($child) {
                     $child.StandardInput.WriteLine('completed')

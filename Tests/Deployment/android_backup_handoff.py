@@ -1,0 +1,189 @@
+"""Run the isolated WindowsSystem backup case from an Android emulator.
+
+Uses a pinned SSH alias and a temporary APK pair in a read-only test AVD.
+Neither test credentials nor live authorization codes belong in argv or logs.
+"""
+import argparse
+import base64
+from contextlib import ExitStack
+import hashlib
+import http.client
+from pathlib import Path
+import queue
+import re
+import secrets
+import socket
+import subprocess
+import threading
+import time
+
+
+def require(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+
+
+def run(args):
+    require(args.confirm_machine_changes and re.fullmatch(r"emulator-[0-9]+", args.device)
+            and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", args.host)
+            and re.fullmatch(r"[0-9]{1,6}", args.release)
+            and re.fullmatch("[0-9a-fA-F]{64}", args.sha256), "Invalid isolated test configuration")
+    adb = ["adb", "-s", args.device]
+    ssh = ["ssh", "-F", args.ssh_config, "-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes",
+           "-o", "ConnectTimeout=10", "-o", "ExitOnForwardFailure=yes", "-T"]
+
+    def android(*commands):
+        result = subprocess.run(adb + list(commands), capture_output=True, timeout=25)
+        require(result.returncode == 0, "ADB operation failed")
+        return result.stdout.decode().strip()
+
+    require(android("shell", "getprop", "ro.kernel.qemu") == "1", "Use a disposable emulator")
+    package = "app.relaxkonos.mobile.statelesscheck"
+    require(package + ".test/androidx.test.runner.AndroidJUnitRunner" in android("shell", "pm", "list", "instrumentation"),
+            "Install the isolated debug APK pair first")
+
+    test = Path(__file__).with_name("WindowsStatelessAcceptance.ps1")
+    digest = hashlib.sha256(test.read_bytes()).hexdigest()
+    # The caller uploads the package, extracts it into bundle and verifies the tree on the test VM.
+    script = r"""
+$ErrorActionPreference='Stop'
+$ProgressPreference='SilentlyContinue'
+$root='C:\rkVERSION'
+if((Get-FileHash "$root\WindowsStatelessAcceptance.ps1").Hash -ne 'SCRIPT' -or
+   (Get-FileHash "$root\serverVERSION.zip").Hash -ne 'ARCHIVE' -or
+   (Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint -or
+   (Get-ChildItem -LiteralPath $root -Recurse -Force -Attributes ReparsePoint)){throw 'Staging changed'}
+try {
+    & "$root\WindowsStatelessAcceptance.ps1" -Mode windowsSystem -Bundle "$root\bundle" -ExerciseBackupAndroidOnly -ConfirmMachineChanges
+} catch {
+    [Console]::WriteLine("FIXTURE ERROR " + $_.InvocationInfo.ScriptLineNumber)
+    exit 1
+}
+""".replace("VERSION", args.release).replace("SCRIPT", digest).replace("ARCHIVE", args.sha256)
+    encoded = base64.b64encode(script.encode("utf-16le")).decode("ascii")
+    with ExitStack() as stack:
+        def child(command):
+            p = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+            def stop():
+                if p.poll() is None:
+                    p.stdin.close()
+                    try:
+                        p.wait(timeout=20 if p is vm else 1)
+                    except subprocess.TimeoutExpired:
+                        p.terminate()
+                        p.wait(timeout=10)
+
+            stack.callback(stop)
+            return p
+
+        vm = child(ssh + [args.host, "pwsh", "-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-EncodedCommand", encoded])
+        events = queue.Queue()
+
+        def capture():
+            for raw in vm.stdout:
+                events.put(raw.decode("ascii", "replace").strip())
+            events.put(None)
+
+        threading.Thread(target=capture, daemon=True).start()
+        passed = set()
+
+        def until(marker):
+            deadline = time.monotonic() + 240
+            while True:
+                line = events.get(timeout=max(1, deadline - time.monotonic()))
+                if line is None:
+                    require(not marker and vm.wait(timeout=10) == 0, "Windows fixture ended prematurely")
+                    return
+                if marker and line.startswith(marker):
+                    return line
+                if re.fullmatch("FIXTURE ERROR [0-9]+", line):
+                    raise RuntimeError(line)
+                if re.fullmatch(r"PASS WindowsSystem [A-Za-z0-9 ,.-]+", line) and "bdf-" not in line:
+                    print(line, flush=True)
+                    passed.add(line)
+
+        def send(value):
+            vm.stdin.write((value + "\n").encode("ascii"))
+            vm.stdin.flush()
+
+        password = "Aa1!" + secrets.token_hex(30)
+        send(password)
+        ready = until("MOBILE ")
+        require(re.fullmatch(r"MOBILE [0-9]{4,5} rkbook[0-9a-f]{12} [0-9a-f-]{36} [0-9a-f-]{36}", ready), "Invalid mobile fixture")
+        _, remote, user, application, backup = ready.split()
+        print("PASS WindowsSystem fresh fixture ready and prior control session closed", flush=True)
+
+        with socket.socket() as temp:
+            temp.bind(("127.0.0.1", 0))
+            port = temp.getsockname()[1]
+        tunnel = child(ssh + ["-N", "-L", f"127.0.0.1:{port}:127.0.0.1:{remote}", args.host])
+        for _ in range(30):
+            require(tunnel.poll() is None, "SSH listener failed")
+            check = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+            try:
+                check.request("GET", "/healthz")
+                if check.getresponse().status == 200:
+                    break
+            except OSError:
+                pass
+            finally:
+                check.close()
+            time.sleep(.5)
+        else:
+            raise RuntimeError("No health response")
+
+        name = "rk-backup-" + secrets.token_hex(16)
+        local = android("forward", "tcp:0", "localabstract:" + name)
+        require(local.isdigit(), "Invalid ADB pipe")
+        stack.callback(android, "forward", "--remove", "tcp:" + local)
+        case = "app.relaxkonos.mobile.ui.manage.deployments.BackupHandoffReviewTest"
+        runner = child(adb + ["shell", "am", "instrument", "-w", "-r", "-e", "class", case, "-e", "backupPipe", name,
+                             package + ".test/androidx.test.runner.AndroidJUnitRunner"])
+        for _ in range(100):
+            if runner.poll() is not None:
+                raise RuntimeError("Mobile runner exited before connecting")
+            sock = socket.create_connection(("127.0.0.1", int(local)), 3)
+            stream = sock.makefile("rb")
+            try:
+                if stream.readline(128).strip() == name.encode("ascii"):
+                    break
+            except OSError:
+                pass
+            stream.close()
+            sock.close()
+            time.sleep(.2)
+        else:
+            raise RuntimeError("Could not verify the Android test socket")
+        stack.callback(sock.close)
+        stack.callback(stream.close)
+        sock.settimeout(90)
+        sock.sendall(f"{port} {user} {application} {backup} {password}\n".encode("ascii"))
+        for expected in ("LOGIN", "INVENTORY", "REVOKED"):
+            require(stream.readline(100).strip() == expected.encode("ascii"), "Android step failed: " + expected)
+            print("PASS Android " + expected, flush=True)
+        approval = stream.readline(190).decode("ascii").strip()
+        require(re.fullmatch("uplan-[0-9a-f]{32} bdf-" + backup.replace("-", "") + "-[0-9a-f]{64}", approval),
+                "Invalid Android grant")
+        send(approval)
+        require(until("MOBILE ") == "MOBILE REMOVED", "Expected offline removal")
+        sock.sendall(b"REMOVED\n")
+        require(stream.readline(64).strip() == b"CLOSED", "Android did not retire grant")
+        send("CLOSED")
+        report = runner.communicate(timeout=25)[0].replace(b"\r", b"")
+        require(runner.returncode == 0 and b"OK (1 test)" in report and b"INSTRUMENTATION_CODE: -1" in report
+                and b"FAILURES" not in report, "Android instrumentation failed")
+        print("PASS Android controller closed handoff after shutdown, 1 instrumentation test", flush=True)
+        until(None)
+        require(all(any(prefix in item for item in passed) for prefix in
+                    ("sealed backup removed at stage six", "same identity, receipt and source", "isolated fixture handoff and confirmed purge")),
+                "Missing Windows execution evidence")
+    print("PASS temporary ADB and SSH forwarding closed")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    for option in ("device", "host", "ssh-config", "release", "sha256"):
+        parser.add_argument("--" + option, required=True)
+    parser.add_argument("--confirm-machine-changes", action="store_true")
+    run(parser.parse_args())
