@@ -19,7 +19,7 @@ class DeploymentHttpTest {
         val seen = mutableListOf<Pair<String, String>>()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { exchange ->
-            seen.add(exchange.requestMethod + " " + exchange.requestURI.path to exchange.requestBody.bufferedReader().readText())
+            seen.add(exchange.requestMethod + " " + exchange.requestURI.toString() to exchange.requestBody.bufferedReader().readText())
             val number = seen.size
             if (number != 4) exchange.responseHeaders.add("Cache-Control", "no-store")
             if (number != 5) exchange.responseHeaders.add("Referrer-Policy", "no-referrer")
@@ -40,8 +40,12 @@ class DeploymentHttpTest {
             assertFalse(issued.toString().contains(code))
             assertTrue(api.revokeBackupUninstall(url, "token", issued.authorizationId) is ApiResult.Success)
             repeat(2) { assertTrue(api.reviewBackupUninstall(url, "token", application, id) is ApiResult.Transport) }
-            assertEquals(listOf("POST $base/review", "POST $base/authorize", "DELETE $root/uninstall/authorizations/$code",
-                "POST $base/review", "POST $base/review"), seen.map { it.first })
+            assertTrue(api.revokeBackupUninstall(url, "token", code) is ApiResult.Transport)
+            assertEquals(listOf("POST $base/review", "POST $base/authorize", "POST $root/uninstall/revoke",
+                "POST $base/review", "POST $base/review", "POST $root/uninstall/revoke"), seen.map { it.first })
+            val revoke = org.json.JSONObject(seen[2].second)
+            assertEquals(1, revoke.length())
+            assertEquals(code, revoke.getString("authorizationId"))
             val sent = org.json.JSONObject(seen[1].second)
             assertEquals(id, sent.getString("confirmedBackupId"))
             assertEquals("opaque", sent.getJSONObject("review").getString("proof"))
@@ -51,7 +55,7 @@ class DeploymentHttpTest {
                 assertTrue(runCatching { BackupRecoveryWire.uninstallGrant(invalid, selected) }.isFailure)
             }
             assertTrue(runCatching { api.revokeBackupUninstall(url, "token", "$code/..") }.isFailure)
-            assertEquals(5, seen.size)
+            assertEquals(6, seen.size)
         } finally { server.stop(0) }
     }
 

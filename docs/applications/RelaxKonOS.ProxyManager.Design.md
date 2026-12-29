@@ -4838,7 +4838,7 @@ Linux 系统版的内置模块已接入[停用草稿定时更新](../proxy/recov
 Linux 和 Windows 系统版支持先在线授权，再由[本机卸载引擎](../../deployment/README.md#随卸载删除指定代理记录)逐条处理。需要持有代理管理权限的当前控制端。个人版不提供这些操作。API 前缀为 `/api/v1.0/proxy`。
 
 1. 对 `profiles/{id}/uninstall/review` 或 `subscriptions/{id}/uninstall/review` 发送 POST。核对记录和有效期。停用档案必须没有订阅或发布引用。订阅不能关联活动档案、待处理草稿、调度计划或未结束任务。可单独选择失联订阅。不能提前授权删除仍被所选订阅引用的档案。
-2. 对同一记录的 `uninstall/authorize` 发送 POST。正文提交原始 `review` 和明确确认的 `confirmedProfileId` 或 `confirmedSubscriptionId`。立即移除和卸载的证明不能混用。响应含 `planId`、`dataId`、`recordId`、`authorizationId` 和 `expiresAt`。同一记录再次授权会作废旧码。停服前可用 `DELETE uninstall/authorizations/{authorizationId}` 撤销，后续需要重新评审。
+2. 对同一记录的 `uninstall/authorize` 发送 POST。正文提交原始 `review` 和明确确认的 `confirmedProfileId` 或 `confirmedSubscriptionId`。立即移除和卸载的证明不能混用。响应含 `planId`、`dataId`、`recordId`、`authorizationId` 和 `expiresAt`。同一记录再次授权会作废旧码。停服前可向 `POST /api/v1.0/proxy/uninstall/revoke` 提交 `{"authorizationId":"…"}` 撤销，成功返回 204，后续需要重新评审。卸载评审、签发和撤销均禁止查询参数。成功响应要求 `Cache-Control: no-store` 和 `Referrer-Policy: no-referrer`。
 3. 只将授权码交给本机引擎。停服时再次核对会话、控制权和记录修订，异常退出不封存，重新启动不继承。每次移除前复核剩余记录、发布和操作台账。删除记录、写入单项回执和消费授权在同一事务中完成。审计文件单独追加开始与结果。若报告 `business_audit_incomplete`，删除已经提交，应核对回执和审计，不要重复执行。
 4. 保留平台数据时，重装后可通过 `GET profiles/removal/receipts/{planId}` 或 `GET subscriptions/removal/receipts/{planId}` 查询对应回执。清空平台数据也会清除这些库内回执和本地审计。
 

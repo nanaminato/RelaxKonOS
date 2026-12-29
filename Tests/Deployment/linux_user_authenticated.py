@@ -42,6 +42,9 @@ def request(path, method="GET", body=None, expected=200, headers=None, raw=False
         content = response.read(4194304)
         if response.status not in (expected if isinstance(expected, tuple) else (expected,)):
             raise RuntimeError(f"{method} {path.split('?')[0]} HTTP {response.status}, expected {expected}")
+        if "/uninstall/" in path and 200 <= response.status < 300:
+            assert "no-store" in response.getheader("Cache-Control", "").lower().split(",")
+            assert response.getheader("Referrer-Policy", "").lower() == "no-referrer"
         if raw or not content or response.status >= 400:
             return content
         return json.loads(content)
@@ -182,7 +185,7 @@ for route, method, payload in (
     ("proxy/profiles/" + str(uuid.uuid4()) + "/uninstall/authorize", "POST", {}),
     ("proxy/subscriptions/" + str(uuid.uuid4()) + "/uninstall/review", "POST", None),
     ("proxy/subscriptions/" + str(uuid.uuid4()) + "/uninstall/authorize", "POST", {}),
-    ("proxy/uninstall/authorizations/prf-" + uuid.uuid4().hex + "-" + "0"*64, "DELETE", None),
+    ("proxy/uninstall/revoke", "POST", {"authorizationId": "prf-" + uuid.uuid4().hex + "-" + "0"*64}),
 ):
     refusal = json.loads(api(route, method, payload, 403))
     assert refusal["type"] == "https://relaxkonos.app/problems/privileged-feature-unavailable"
@@ -202,8 +205,17 @@ if sys.argv[4] in ("bookmark-logout", "bookmark-retain", "bookmark-purge"):
     else:
         assert api(path) == []
         api(path, "POST", dict(title="Test", url="https://one.example/"), 201)
+    cancelled = api(path + "/uninstall/review", "POST")
+    draft = dict(review=cancelled, confirmedDataId="browser.bookmarks")
+    grant = api(path + "/uninstall/authorize", "POST", draft)
+    body = dict(authorizationId=grant["authorizationId"])
+    api(path + "/uninstall/revoke?extra=1", "POST", body, 400)
+    api(path + "/uninstall/revoke", "POST", body, 204)
+    api(path + "/uninstall/revoke", "POST", body, 404)
+    api(path + "/uninstall/authorize", "POST", draft, 409)
+    print("PASS LinuxUser bookmark POST revoke, query rejected and approval replay refused", flush=True)
     review = api(path + "/uninstall/review", "POST")
-    assert review["count"] == 1
+    assert review["count"] == 1 and review["planId"] != cancelled["planId"]
     confirmation = dict(review=review, confirmedDataId="browser.bookmarks")
     approval = api(path + "/uninstall/authorize", "POST", confirmation)
     assert approval["planId"] == review["planId"]

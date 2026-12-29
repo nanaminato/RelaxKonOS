@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.App.ProxyManager;
 using System.Net;
 using System.Net.Http.Json;
@@ -100,21 +101,28 @@ internal static class ProxyScopeChecks
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            var path = request.RequestUri!.AbsolutePath;
+            var path = request.RequestUri!.PathAndQuery;
             var route = "/api/v1.0/proxy/";
             var a = $"sub-{sub.SubscriptionId:N}-" + new string('a', 64);
             var b = $"prf-{profile.ProfileId:N}-" + new string('b', 64);
-            var prefix = route + "uninstall/authorizations/";
-            if (request.Headers.Authorization?.Scheme != "Bearer") throw new InvalidOperationException();
-            if (request.Method == HttpMethod.Delete && path == prefix + (Count == 4 ? a : b) && Count is 4 or 5)
+            static HttpResponseMessage Protect(HttpResponseMessage response)
             {
+                response.Headers.CacheControl = new() { NoStore = true };
+                response.Headers.Add("Referrer-Policy", "no-referrer");
+                return response;
+            }
+            if (request.Headers.Authorization?.Scheme != "Bearer") throw new InvalidOperationException();
+            if (request.Method == HttpMethod.Post && path == route + "uninstall/revoke" && Count is 4 or 5)
+            {
+                var body = await request.Content!.ReadFromJsonAsync<RevokeUninstallRequest>(ct);
+                if (body?.AuthorizationId != (Count == 4 ? a : b)) throw new InvalidOperationException();
                 Count++;
-                return new(HttpStatusCode.NoContent);
+                return Protect(new(HttpStatusCode.NoContent));
             }
             if (request.Method != HttpMethod.Post) throw new InvalidOperationException();
             var s = route + $"subscriptions/{sub.SubscriptionId}/uninstall/";
             var p = route + $"profiles/{profile.ProfileId}/uninstall/";
-            static HttpResponseMessage Ok<T>(T body) => new(HttpStatusCode.OK) { Content = JsonContent.Create(body) };
+            static HttpResponseMessage Ok<T>(T body) => Protect(new(HttpStatusCode.OK) { Content = JsonContent.Create(body) });
             switch (Count++)
             {
                 case 0 when path == s + "review": return Ok(sub);

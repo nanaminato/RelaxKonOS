@@ -1,3 +1,5 @@
+using RelaxKonOS.Protocol.Common;
+using System.Net.Http.Json;
 using System.Reflection;
 using System.Net;
 using RelaxKonOS.Client.Apps.Browser;
@@ -87,12 +89,16 @@ internal static class BrowserCapabilityChecks
         wire.Expect = (HttpMethod.Post, BrowserApiRoutes.UninstallAuthorize, authorization);
         if (await browser.AuthorizeBookmarkUninstallAsync(confirmation) != authorization ||
             authorization.ToString().Contains(selection)) throw new InvalidOperationException();
-        wire.Expect = (HttpMethod.Delete, BrowserApiRoutes.UninstallRevoke.Replace("{authorizationId}", selection), null);
+        wire.Expect = (HttpMethod.Post, BrowserApiRoutes.UninstallRevoke, null);
         await browser.RevokeBookmarkUninstallAsync(selection);
         try { await browser.RevokeBookmarkUninstallAsync(selection + "/other"); throw new InvalidOperationException(); }
         catch (ArgumentException) { }
         if (wire.Requests != 9) throw new InvalidOperationException("Unexpected authorization request count.");
-        Console.WriteLine("PASS Browser uninstall review, authorization and scoped revocation, including observer rejection.");
+        wire.NoReferrer = false;
+        wire.Expect = (HttpMethod.Post, BrowserApiRoutes.UninstallRevoke, null);
+        try { await browser.RevokeBookmarkUninstallAsync(selection); throw new InvalidOperationException(); }
+        catch (InvalidDataException) { }
+        Console.WriteLine("PASS Browser uninstall scoped POST revocation in body only, observer and missing policy rejected.");
         Console.WriteLine("Browser HTTP verified scoped receipt GET, rejected observer access, endpoint drift and stale responses.");
     }
 
@@ -100,11 +106,12 @@ internal static class BrowserCapabilityChecks
     {
         internal (HttpMethod Method, string Route, object? Result)? Expect;
         internal BookmarkRemovalReceipt? Receipt;
+        internal bool NoReferrer = true;
         internal int Requests;
         internal Action? OnSend;
         internal HttpStatusCode Next = HttpStatusCode.OK;
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             if (request.RequestUri!.Host != "fixture.invalid" || request.Headers.Authorization?.Parameter != "fixture-token")
                 throw new Exception("Unexpected browser transport binding.");
@@ -113,24 +120,32 @@ internal static class BrowserCapabilityChecks
             {
                 Expect = null;
                 if (request.Method != step.Method || request.RequestUri.PathAndQuery != step.Route ||
-                    (request.Content != null) != (step.Route == BrowserApiRoutes.UninstallAuthorize))
+                    (request.Content != null) != (step.Route != BrowserApiRoutes.UninstallReview))
                     throw new InvalidOperationException("Unexpected uninstall request.");
-                return Task.FromResult(step.Result == null ? new HttpResponseMessage(HttpStatusCode.NoContent) :
-                    new HttpResponseMessage(HttpStatusCode.OK) { Content = System.Net.Http.Json.JsonContent.Create(step.Result) });
+                if (step.Route == BrowserApiRoutes.UninstallRevoke)
+                {
+                    var body = await request.Content!.ReadFromJsonAsync<RevokeUninstallRequest>(ct);
+                    if (body?.AuthorizationId != "bkm-" + new string('b', 64) || body.ToString().Contains(body.AuthorizationId))
+                        throw new InvalidOperationException("Wrong revocation body.");
+                }
+                var response = step.Result == null ? new HttpResponseMessage(HttpStatusCode.NoContent) :
+                    new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(step.Result) };
+                response.Headers.CacheControl = new() { NoStore = true };
+                if (NoReferrer) response.Headers.Add("Referrer-Policy", "no-referrer");
+                return response;
             }
             if (Receipt is { } receipt)
             {
                 if (request.Method != HttpMethod.Get || request.Content != null ||
                     request.RequestUri.AbsolutePath != BrowserApiRoutes.RemovalReceipt.Replace("{planId}", receipt.PlanId))
                     throw new InvalidOperationException("Unexpected receipt request.");
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-                    { Content = System.Net.Http.Json.JsonContent.Create(receipt) });
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(receipt) };
             }
             var status = Next;
             Next = HttpStatusCode.OK;
             OnSend?.Invoke();
             OnSend = null;
-            return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent("[]") });
+            return new HttpResponseMessage(status) { Content = new StringContent("[]") };
         }
     }
 

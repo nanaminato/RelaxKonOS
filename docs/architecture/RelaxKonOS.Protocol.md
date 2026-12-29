@@ -248,6 +248,16 @@ Server MVC（`AddControllers().AddJsonOptions`）与 SignalR（`AddSignalR().Add
 
 浏览器集合查询统一采用 `BrowserQueryLimits`：`offset < 0` 归一为 0，`limit < 1` 归一为 1，`limit > 500` 归一为 500。书签按标题、ID 排序，历史按访问时间、ID 倒序；响应仍为单页 DTO 数组，少于请求页长表示已到末尾。`limit=0` 不再表示无限返回；旧契约直接替换。并发修改集合可能改变 offset，客户端本地写入后重新加载首屏，追加页按 ID 去重。
 
+### 平台卸载授权撤销
+
+停服前由原控制会话发送 POST，请求正文为 `RevokeUninstallRequest`，只有 `authorizationId` 一个字段。授权码只放在 JSON 正文中。评审、签发和撤销均不接受查询参数。评审与签发成功返回 200，撤销成功返回 204。成功响应要求 `Cache-Control: no-store` 和 `Referrer-Policy: no-referrer`。授权码格式或类型错误返回 400。重复撤销返回 404。
+
+| 范围 | 撤销路径 | 适用安装 |
+| --- | --- | --- |
+| [本账号书签](../applications/RelaxKonOS.Browser.md#在平台卸载时删除本账号书签) | `/api/v1.0/browser/bookmarks/uninstall/revoke` | 系统版和个人版 |
+| [代理档案、订阅](../applications/RelaxKonOS.ProxyManager.Design.md#平台卸载时删除指定代理记录) | `/api/v1.0/proxy/uninstall/revoke` | 系统版 |
+| [单份定义备份](../applications/RelaxKonOS.BackupRecovery.Contract.md#系统版卸载时移除一份定义备份) | `/api/v1.0/backup-recovery/uninstall/revoke` | 系统版 |
+
 ### Workspace Preferences（设置中心偏好）
 
 路由常量见 `WorkspaceApiRoutes.Preferences`。复用 `FindAuthorizedWorkspace` 按 JWT `sub` 校验 Workspace 归属。详见 [`RelaxKonOS.Settings.md`](../desktop/RelaxKonOS.Settings.md)。

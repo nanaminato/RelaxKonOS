@@ -51,10 +51,12 @@ public sealed class RemoteApplicationDeploymentClient(HttpClient http, IAuthSess
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(8));
-        using var request = CreateRequest(HttpMethod.Delete, BackupRecoveryApiRoutes.UninstallRevoke(authorizationId));
+        if (!BackupRecoveryApiRoutes.IsUninstallAuthorizationId(authorizationId)) throw new ArgumentException(nameof(authorizationId));
+        using var request = CreateRequest(HttpMethod.Post, BackupRecoveryApiRoutes.UninstallRevoke);
+        request.Content = JsonContent.Create(new RevokeUninstallRequest(authorizationId), options: RelaxKonOsJsonOptions.Default);
         using var response = await http.SendAsync(request, deadline.Token);
         await ThrowIfProblemAsync(response, deadline.Token);
-        if (response.StatusCode != System.Net.HttpStatusCode.NoContent) throw new InvalidDataException();
+        UninstallResponse.Require(response, System.Net.HttpStatusCode.NoContent);
     }
 
     public Task<DefinitionBackupRemovalReview> ReviewDefinitionBackupRemovalAsync(Guid backupId, CancellationToken cancellationToken = default) =>
@@ -175,6 +177,7 @@ public sealed class RemoteApplicationDeploymentClient(HttpClient http, IAuthSess
         }
         using var response = await http.SendAsync(request, cancellationToken);
         await ThrowIfProblemAsync(response, cancellationToken);
+        if (route.Contains("/uninstall/", StringComparison.Ordinal)) UninstallResponse.Require(response);
         return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, cancellationToken)
             ?? throw new InvalidOperationException(LocalizedText.Get("application_deployments.error.empty_response"));
     }

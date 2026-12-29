@@ -173,13 +173,9 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
         return prefix + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(json)));
     }
 
-    internal static bool ProxyId(string? id) => id is { Length: 101 } && id[36] == '-' &&
-        (id.StartsWith("prf-", StringComparison.Ordinal) || id.StartsWith("sub-", StringComparison.Ordinal)) &&
-        id[4..36].All(char.IsAsciiHexDigitLower) && id[37..].All(char.IsAsciiHexDigitLower);
-
     internal static bool BackupId(string? id) => BackupRecoveryApiRoutes.IsUninstallAuthorizationId(id);
 
-    internal static bool ValidId(string? id) => DockerApiRoutes.IsSourceAuthorization(id) || BackupId(id) || BrowserApiRoutes.IsUninstallAuthorizationId(id) || ProxyId(id) || TunnelApiRoutes.IsUninstallAuthorizationId(id);
+    internal static bool ValidId(string? id) => DockerApiRoutes.IsSourceAuthorization(id) || BackupId(id) || BrowserApiRoutes.IsUninstallAuthorizationId(id) || ProxyApiRoutes.IsUninstallAuthorizationId(id) || TunnelApiRoutes.IsUninstallAuthorizationId(id);
 
     internal static Grant? Read(RelaxKonOsDbContext db, string id, bool requireSealed)
     {

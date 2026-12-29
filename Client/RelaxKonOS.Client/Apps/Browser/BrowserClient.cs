@@ -61,7 +61,13 @@ public sealed class BrowserClient : IBrowserData
     public Task RevokeBookmarkUninstallAsync(string authorizationId, CancellationToken ct = default)
     {
         if (!BrowserApiRoutes.IsUninstallAuthorizationId(authorizationId)) throw new ArgumentException(nameof(authorizationId));
-        return DeleteAsync(BrowserApiRoutes.UninstallRevoke.Replace("{authorizationId}", authorizationId), ct);
+        return SendBoundAsync(HttpMethod.Post, BrowserApiRoutes.UninstallRevoke, new RevokeUninstallRequest(authorizationId),
+            async (response, token) =>
+            {
+                await EnsureSuccessAsync(response, token);
+                UninstallResponse.Require(response, System.Net.HttpStatusCode.NoContent);
+                return true;
+            }, ct);
     }
 
     public Task<BookmarkRemovalReview> ReviewBookmarkRemovalAsync(CancellationToken ct = default) =>
@@ -91,7 +97,12 @@ public sealed class BrowserClient : IBrowserData
         }, ct);
 
     private Task<T> SendAsync<T>(HttpMethod method, string route, object? body = null, CancellationToken ct = default) =>
-        SendBoundAsync(method, route, body, ReadAsync<T>, ct);
+        SendBoundAsync(method, route, body, (response, token) =>
+        {
+            if (response.IsSuccessStatusCode && route is BrowserApiRoutes.UninstallReview or BrowserApiRoutes.UninstallAuthorize)
+                UninstallResponse.Require(response);
+            return ReadAsync<T>(response, token);
+        }, ct);
 
     private Task<T> SendBoundAsync<T>(HttpMethod method, string route, object? body,
         Func<HttpResponseMessage, CancellationToken, Task<T>> read, CancellationToken ct) =>

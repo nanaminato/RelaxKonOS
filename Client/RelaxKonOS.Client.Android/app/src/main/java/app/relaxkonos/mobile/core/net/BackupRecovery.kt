@@ -66,9 +66,13 @@ object BackupRecoveryRoutes {
     fun backups(applicationId: String) = "$ROOT/applications/${URLEncoder.encode(applicationId, StandardCharsets.UTF_8.name())}/backups"
     fun backup(id: String) = "$ROOT/backups/${URLEncoder.encode(id, StandardCharsets.UTF_8.name())}"
     fun uninstall(id: String) = "${backup(InstallationRoutes.canonicalId(id))}/uninstall"
-    fun revoke(id: String): String {
+    const val REVOKE = "$ROOT/uninstall/revoke"
+    fun checkAuthorizationId(id: String) {
         require(Regex("bdf-[0-9a-f]{32}-[0-9a-f]{64}").matches(id))
-        return "$ROOT/uninstall/authorizations/$id"
+    }
+    fun revokeBody(id: String): JsonBody {
+        checkAuthorizationId(id)
+        return JsonBody().string("authorizationId", id)
     }
     fun removal(id: String) = "${backup(id)}/removal"
     fun preflight(id: String) = "${backup(id)}/restore-preflight"
@@ -88,7 +92,7 @@ internal object BackupRecoveryWire {
     fun uninstallGrant(payload: String, review: BackupRemovalReview): BackupUninstallGrant {
         val json = JSONObject(payload)
         val id = json.getString("authorizationId")
-        BackupRecoveryRoutes.revoke(id)
+        BackupRecoveryRoutes.checkAuthorizationId(id)
         require(id.startsWith("bdf-" + InstallationRoutes.canonicalId(review.backupId).replace("-", "") + "-"))
         require(json.getString("backupId") == review.backupId && json.getString("planId") == review.planId)
         val expiry = json.getString("expiresAt")

@@ -101,6 +101,8 @@ public static partial class ProxyEndpoints
         ProxyRequestScopeOwner.ExecuteAsync(context, coordinator, async (services, ct) =>
         {
             context.Response.Headers.CacheControl = "no-store";
+            context.Response.Headers["Referrer-Policy"] = "no-referrer";
+            if (context.Request.QueryString.HasValue) return Results.BadRequest();
             var user = context.User;
             if (!Guid.TryParse(Actor(user), out var actor) || actor == Guid.Empty ||
                 !Guid.TryParse(user.FindFirstValue("sid"), out var session) || session == Guid.Empty ||

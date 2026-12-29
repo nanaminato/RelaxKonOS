@@ -30,7 +30,7 @@ public static class BrowserApiRoutes
 
     public const string UninstallReview = $"{Bookmarks}/uninstall/review";
     public const string UninstallAuthorize = $"{Bookmarks}/uninstall/authorize";
-    public const string UninstallRevoke = $"{Bookmarks}/uninstall/authorizations/{{authorizationId}}";
+    public const string UninstallRevoke = $"{Bookmarks}/uninstall/revoke";
 
     public const string RemovalReceipt = $"{Bookmarks}/removal/receipts/{{planId}}";
 

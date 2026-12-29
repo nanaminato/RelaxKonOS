@@ -43,13 +43,15 @@ public static partial class ProxyEndpoints
                 ProxyRecordRemoval.VerifySubscription(subscriptionId, scope, request)))
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(8192))
             .RequireAuthorization("ProxyManage").WithTags("Proxy");
-        app.MapDelete(Route(ProxyApiRoutes.UninstallRevokePattern), (string authorizationId, HttpContext context,
+        app.MapPost(Route(ProxyApiRoutes.UninstallRevokePattern), (RevokeUninstallRequest request, HttpContext context,
             ModuleResidencyCoordinator coordinator) => RemovalAsync(context, coordinator, ProfilePolicy,
                 (_, _, _, authorized, _, _) => Task.FromResult<IResult>(
-                    BusinessUninstall.ProxyId(authorizationId) && authorized() &&
+                    !ProxyApiRoutes.IsUninstallAuthorizationId(request.AuthorizationId) ? Results.BadRequest() :
+                    authorized() &&
                     BusinessRemovalScope.From(context.User) is { } scope &&
-                    ProxyHandoff(context)?.Revoke(scope, context.User, authorizationId) == true
+                    ProxyHandoff(context)?.Revoke(scope, context.User, request.AuthorizationId) == true
                         ? Results.NoContent() : Results.NotFound())))
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(1024))
             .RequireAuthorization("ProxyManage").WithTags("Proxy");
     }
 

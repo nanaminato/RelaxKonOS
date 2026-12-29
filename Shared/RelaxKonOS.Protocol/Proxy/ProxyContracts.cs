@@ -80,7 +80,10 @@ public static class ProxyApiRoutes
     public const string SubscriptionUninstallAuthorizePattern = SubscriptionPattern + "/uninstall/authorize";
     public const string ProfileUninstallReviewPattern = ProfilePattern + "/uninstall/review";
     public const string ProfileUninstallAuthorizePattern = ProfilePattern + "/uninstall/authorize";
-    public const string UninstallRevokePattern = "/uninstall/authorizations/{authorizationId}";
+    public const string UninstallRevokePattern = "/uninstall/revoke";
+    public static bool IsUninstallAuthorizationId(string? id) => id is { Length: 101 } && id[36] == '-' &&
+        (id.StartsWith("prf-", StringComparison.Ordinal) || id.StartsWith("sub-", StringComparison.Ordinal)) &&
+        id[4..36].All(char.IsAsciiHexDigitLower) && id[37..].All(char.IsAsciiHexDigitLower);
     public const string SubscriptionRemovalReviewPattern = SubscriptionPattern + "/removal/review";
     public const string SubscriptionRemovalApplyPattern = SubscriptionPattern + "/removal/apply";
     public const string SubscriptionRemovalReceipts = Subscriptions + "/removal/receipts";

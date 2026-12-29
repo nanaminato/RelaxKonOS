@@ -58,10 +58,12 @@ internal static class NetworkInspectorChecks
         var sample = SampleEntries().First();
         Check(diagnostics.ShouldCapture(new Uri("https://inspector.test/api/v1.0/backup-recovery/availability")),
             "Ordinary backup traffic remains visible.");
-        foreach (var route in new[] { "uninstall/review", "uninstall/authorize", "uninstall/authorizations/example",
-                     "removal/review", "removal/apply" })
+        foreach (var route in new[] { "backup-recovery/backups/example/uninstall/review",
+                     "backup-recovery/backups/example/uninstall/authorize", "backup-recovery/uninstall/revoke",
+                     "browser/bookmarks/uninstall/revoke", "proxy/uninstall/revoke", "tunnels/uninstall/revoke",
+                     "backup-recovery/backups/example/removal/review", "backup-recovery/backups/example/removal/apply" })
         {
-            var path = "/api/v1.0/backup-recovery/backups/example/" + route;
+            var path = "/api/v1.0/" + route;
             var approvalUrl = "https://inspector.test" + path;
             Check(!diagnostics.ShouldCapture(new Uri(approvalUrl)), "Never capture approval request or response bodies.");
             diagnostics.Record(sample with { PathAndQuery = path });

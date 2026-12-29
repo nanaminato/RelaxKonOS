@@ -165,13 +165,13 @@ internal object RelaxKonDeploymentsApi : RelaxKonDeploymentsGateway {
     override suspend fun backupPreflight(serverUrl: String, accessToken: String, backupId: String): ApiResult<BackupPreflight> = backupCall("GET", serverUrl, BackupRecoveryRoutes.preflight(backupId), accessToken, BackupRecoveryWire::preflight)
     override suspend fun reviewBackupUninstall(serverUrl: String, accessToken: String, application: String, id: String) =
         backupCall("POST", serverUrl, BackupRecoveryRoutes.uninstall(id) + "/review", accessToken,
-            { BackupRecoveryWire.removalReview(it, id, application) }, sensitive = true)
+            { BackupRecoveryWire.removalReview(it, id, application) }, protectedStatus = 200)
     override suspend fun authorizeBackupUninstall(serverUrl: String, accessToken: String, review: BackupRemovalReview) =
         backupCall("POST", serverUrl, BackupRecoveryRoutes.uninstall(review.backupId) + "/authorize", accessToken,
-            { BackupRecoveryWire.uninstallGrant(it, review) }, review.request(), sensitive = true)
+            { BackupRecoveryWire.uninstallGrant(it, review) }, review.request(), protectedStatus = 200)
     override suspend fun revokeBackupUninstall(serverUrl: String, accessToken: String, authorizationId: String) =
-        backupCall("DELETE", serverUrl, BackupRecoveryRoutes.revoke(authorizationId), accessToken,
-            { require(it.isEmpty()) }, sensitive = true)
+        backupCall("POST", serverUrl, BackupRecoveryRoutes.REVOKE, accessToken,
+            { require(it.isEmpty()) }, BackupRecoveryRoutes.revokeBody(authorizationId), protectedStatus = 204)
 
     override suspend fun reviewBackupRemoval(serverUrl: String, accessToken: String, application: String, id: String) =
         backupCall("POST", serverUrl, BackupRecoveryRoutes.removal(id) + "/review", accessToken,
@@ -184,11 +184,12 @@ internal object RelaxKonDeploymentsApi : RelaxKonDeploymentsGateway {
             { BackupRecoveryWire.removalReceipt(it, planId, id, application) })
 
     private suspend fun <T> backupCall(method: String, serverUrl: String, route: String, accessToken: String,
-        parse: (String) -> T, body: JsonBody? = null, sensitive: Boolean = false,
-    ): ApiResult<T> = when (val result = execute(method, serverUrl, route, accessToken, body, sensitive = sensitive)) {
+        parse: (String) -> T, body: JsonBody? = null, protectedStatus: Int? = null,
+    ): ApiResult<T> = when (val result = execute(method, serverUrl, route, accessToken, body,
+        sensitive = protectedStatus != null, expectedStatus = protectedStatus)) {
         is ApiResult.Success -> runCatching { parse(result.value) }.fold({ ApiResult.Success(it) }, { ApiResult.Transport("Malformed backup recovery response.") })
-        is ApiResult.Problem -> if (sensitive) ApiResult.Problem(result.status, "", null) else result
-        is ApiResult.Transport -> if (sensitive) ApiResult.Transport(null) else result
+        is ApiResult.Problem -> if (protectedStatus != null) ApiResult.Problem(result.status, "", null) else result
+        is ApiResult.Transport -> if (protectedStatus != null) ApiResult.Transport(null) else result
     }
     private suspend fun <T> backupMutation(serverUrl: String, route: String, accessToken: String, idempotencyKey: String,
         parse: (String) -> T): ApiResult<T> = when (val result = execute("POST", serverUrl, route, accessToken, JsonBody(),

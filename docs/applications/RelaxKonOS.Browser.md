@@ -49,7 +49,7 @@ RemoteBrowser 只负责网页导航、展示以及书签、历史和主页等浏
 | GET | `/api/v1.0/browser/bookmarks/removal/receipts/{planId}` | 当前控制端查询本账号、本工作区的清空回执 |
 | POST | `/api/v1.0/browser/bookmarks/uninstall/review` | 为下一次平台卸载评审本账号书签 |
 | POST | `/api/v1.0/browser/bookmarks/uninstall/authorize` | 复核书签和控制权，签发一次性卸载授权 |
-| DELETE | `/api/v1.0/browser/bookmarks/uninstall/authorizations/{authorizationId}` | 停服前撤销该账号的待用授权 |
+| POST | `/api/v1.0/browser/bookmarks/uninstall/revoke` | 原控制会话提交 `{"authorizationId":"…"}`，成功返回 204 |
 | DELETE | `/api/v1.0/browser/bookmarks/{id}` | 删除单个书签 |
 | GET / POST / DELETE | `/api/v1.0/browser/history` | 管理当前用户历史 |
 | DELETE | `/api/v1.0/browser/history/{id}` | 删除单条历史 |
@@ -73,6 +73,8 @@ Browser 1.0.8 的设置页可导出或选择本地 `.rkbookmarks` 文件。导�
 - 服务器不会补建丢失的密钥。清空重装后，管理员重新提供原绑定与原密钥，用户重新登录并手动选择原备份。恢复失败不修改现有收藏。
 
 ### 在平台卸载时删除本账号书签
+
+评审、签发和撤销均禁止查询参数，成功响应要求 `Cache-Control: no-store` 和 `Referrer-Policy: no-referrer`。授权码只放在撤销请求正文中，不写入 URL 或诊断日志。
 
 桌面端 Browser 1.0.8 在书签侧栏的列表菜单中提供“卸载时删除书签…”。先核对全账号数量并确认，再在限时窗口查看书签回执查询号和本地到期时间。授权码默认隐藏，需勾选后才显示。应用不会主动写入剪贴板。按目标系统将授权码传给本机卸载脚本，保持窗口打开直到停服。
 

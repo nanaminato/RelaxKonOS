@@ -122,6 +122,8 @@ public static class BrowserEndpoints
         app.MapPost(BrowserApiRoutes.UninstallReview, (HttpContext context, IBrowserRepository repo) =>
         {
             context.Response.Headers.CacheControl = "no-store";
+            context.Response.Headers["Referrer-Policy"] = "no-referrer";
+            if (context.Request.QueryString.HasValue) return Results.BadRequest();
             if (BusinessRemovalScope.From(context.User) is not { } scope) return Results.Forbid();
             if (context.RequestServices.GetService<BusinessUninstall>() == null) return Results.Conflict();
             return Results.Ok(BookmarkRemoval.Review(scope, repo.InspectBookmarks(scope.UserId), uninstall: true));
@@ -130,20 +132,24 @@ public static class BrowserEndpoints
         app.MapPost(BrowserApiRoutes.UninstallAuthorize, (HttpContext context, BookmarkRemovalRequest request) =>
         {
             context.Response.Headers.CacheControl = "no-store";
+            context.Response.Headers["Referrer-Policy"] = "no-referrer";
+            if (context.Request.QueryString.HasValue) return Results.BadRequest();
             if (BusinessRemovalScope.From(context.User) is not { } scope) return Results.Forbid();
             var result = context.RequestServices.GetService<BusinessUninstall>()?
                 .Authorize(scope, context.User, request, context.RequestAborted);
             return result == null ? Results.Conflict() : Results.Ok(result);
         }).WithMetadata(new RequestSizeLimitAttribute(8192)).RequireAuthorization(ManagePolicy).WithTags("Browser");
 
-        app.MapDelete(BrowserApiRoutes.UninstallRevoke, (HttpContext context, string authorizationId) =>
+        app.MapPost(BrowserApiRoutes.UninstallRevoke, (HttpContext context, RelaxKonOS.Protocol.Common.RevokeUninstallRequest request) =>
         {
             context.Response.Headers.CacheControl = "no-store";
+            context.Response.Headers["Referrer-Policy"] = "no-referrer";
+            if (context.Request.QueryString.HasValue) return Results.BadRequest();
             if (BusinessRemovalScope.From(context.User) is not { } scope) return Results.Forbid();
-            return BrowserApiRoutes.IsUninstallAuthorizationId(authorizationId) &&
-                context.RequestServices.GetService<BusinessUninstall>()?.Revoke(scope, context.User, authorizationId) == true
+            if (!BrowserApiRoutes.IsUninstallAuthorizationId(request.AuthorizationId)) return Results.BadRequest();
+            return context.RequestServices.GetService<BusinessUninstall>()?.Revoke(scope, context.User, request.AuthorizationId) == true
                 ? Results.NoContent() : Results.NotFound();
-        }).RequireAuthorization(ManagePolicy).WithTags("Browser");
+        }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(1024)).RequireAuthorization(ManagePolicy).WithTags("Browser");
 
         app.MapPost(BrowserApiRoutes.RemovalReview, (HttpContext context, IBrowserRepository repo) =>
         {

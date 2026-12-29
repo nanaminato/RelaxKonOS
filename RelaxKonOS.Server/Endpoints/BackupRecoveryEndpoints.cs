@@ -84,6 +84,7 @@ public static class BackupRecoveryEndpoints
             {
                 http.Response.Headers.CacheControl = "no-store";
                 http.Response.Headers["Referrer-Policy"] = "no-referrer";
+                if (http.Request.QueryString.HasValue) return Results.BadRequest();
                 if (http.RequestServices.GetService<IServerModeResolver>()?.Mode != RelaxKonOS.Protocol.Common.ServerMode.System ||
                     BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
                 if (http.RequestServices.GetService<BusinessUninstall>() == null) return Results.Conflict();
@@ -97,6 +98,7 @@ public static class BackupRecoveryEndpoints
             {
                 http.Response.Headers.CacheControl = "no-store";
                 http.Response.Headers["Referrer-Policy"] = "no-referrer";
+                if (http.Request.QueryString.HasValue) return Results.BadRequest();
                 if (http.RequestServices.GetService<IServerModeResolver>()?.Mode != RelaxKonOS.Protocol.Common.ServerMode.System ||
                     BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
                 var selected = manifests.UninstallSelection(backupId, scope, request, objects);
@@ -106,16 +108,17 @@ public static class BackupRecoveryEndpoints
                 return approved == null ? Results.Conflict() : Results.Ok(approved);
             })).RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy)
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(8192));
-        group.MapDelete(BackupRecoveryApiRoutes.UninstallRevokePattern, (string authorizationId, HttpContext http) =>
+        group.MapPost(BackupRecoveryApiRoutes.UninstallRevokePattern, (RelaxKonOS.Protocol.Common.RevokeUninstallRequest request, HttpContext http) =>
             {
                 http.Response.Headers.CacheControl = "no-store";
                 http.Response.Headers["Referrer-Policy"] = "no-referrer";
+                if (http.Request.QueryString.HasValue) return Results.BadRequest();
                 if (http.RequestServices.GetService<IServerModeResolver>()?.Mode != RelaxKonOS.Protocol.Common.ServerMode.System ||
                     BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
-                return BusinessUninstall.BackupId(authorizationId) &&
-                    http.RequestServices.GetService<BusinessUninstall>()?.Revoke(scope, http.User, authorizationId) == true
+                if (!BackupRecoveryApiRoutes.IsUninstallAuthorizationId(request.AuthorizationId)) return Results.BadRequest();
+                return http.RequestServices.GetService<BusinessUninstall>()?.Revoke(scope, http.User, request.AuthorizationId) == true
                     ? Results.NoContent() : Results.NotFound();
-            }).RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy);
+            }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(1024)).RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy);
         group.MapPost(BackupRecoveryApiRoutes.RemovalReviewPattern, (Guid backupId, HttpContext http,
             BackupRecoveryManifestStore manifests, BackupRecoveryObjectStore objects) => HandleAsync(async () =>
             {

@@ -51,7 +51,7 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
                        json.dumps(payload) if payload else None, headers)
         resp = client.getresponse()
         raw = resp.read(8388608)
-        if route.startswith(("backup-recovery/", "docker/compose/sources/", "tunnels/uninstall/")) and "/uninstall/" in route and 200 <= resp.status < 300:
+        if "/uninstall/" in route and 200 <= resp.status < 300:
             assert "no-store" in resp.getheader("Cache-Control", "").lower().split(",")
             assert resp.getheader("Referrer-Policy", "").lower() == "no-referrer"
         if (route in ("tailscale/status", "tailscale/control", "tunnels/profiles", "tunnels/frps") or route.startswith(("docker/image-imports/", "webservers/native", "docker/compose/projects/", "docker/container-changes/", "docker/network-removals/", "docker/network-creations/", "docker/volume-changes/", "docker/image-removals/", "docker/image-pulls/", "docker/container-creations/"))) and resp.status == 200:
@@ -158,6 +158,18 @@ if sys.argv[3:] not in (["--certificate-import"], ["--proxy-activation"], ["--ex
     api(subscription_restore, invalid_backup, expected=401)
     print("Ready for private PAM input", flush=True)
 password = sys.stdin.readline().rstrip("\r\n")
+
+
+def revoke_grant(root, code):
+    path = root + "/uninstall/revoke"
+    body = dict(authorizationId=code)
+    api(path, dict(authorizationId="invalid"), 400)
+    api(path, dict(authorizationId="tpf-" + uuid.uuid4().hex + "-" + "a" * 64), 400)
+    api(path + "?extra=1", body, 400)
+    api(path, dict(body, extra=True), 400)
+    api(path, body, 204)
+    api(path, body, 404)
+    print("PASS", root, "private POST revoke, malformed, wrong type, query, extra field and reuse refused", flush=True)
 
 
 def sign_in(device):
@@ -317,7 +329,7 @@ if sys.argv[3:] == ["--backup-removal"]:
         api(base + "/uninstall/authorize", body, 409)
         return granted
     revoked = approve()["authorizationId"]
-    api("backup-recovery/uninstall/authorizations/" + revoked, method="DELETE", expected=204)
+    revoke_grant("backup-recovery", revoked)
     grant = approve()
     print("PASS backup uninstall review, authorize and revoke replies disallow storage and referrer disclosure")
     assert path(offline).exists()
@@ -327,7 +339,7 @@ if sys.argv[3:] == ["--backup-removal"]:
             offlineId=offline, offlineLookup=base + "/removal/receipts/" + grant["planId"], offlinePlan=grant["planId"],
             revoked=revoked, authorization=grant["authorizationId"]), saved)
     if Path("/opt/test-backup-client").is_file():
-        api("backup-recovery/uninstall/authorizations/" + grant["authorizationId"], method="DELETE", expected=204)
+        revoke_grant("backup-recovery", grant["authorizationId"])
         api("auth/logout", dict(refreshToken=backup_session["refreshToken"]), expected=204)
     print("PASS LinuxSystem separate online and uninstall purposes, approval replay refused and authorization revoked")
     print("PASS LinuxSystem preflight, mismatched confirmation rejected, deletion, replay rejected, source preserved")
@@ -432,7 +444,7 @@ def proxy_approvals(bookmark):
         request = confirm("uninstall")
         api(route + "/removal/apply", request, 409)
         revoked = authorize(request)
-        api("proxy/uninstall/authorizations/" + revoked["authorizationId"], method="DELETE", expected=204)
+        revoke_grant("proxy", revoked["authorizationId"])
         api(route + "/uninstall/authorize", request, 409)
         approved[kind] = authorize(confirm("uninstall"))
         approved[kind]["property"] = field[0].lower()+field[1:]
@@ -474,7 +486,7 @@ if sys.argv[3:] == ["--bookmark-uninstall"]:
     api(bookmarks + "/removal/apply", pending, 409)
     api(endpoint + "authorize", dict(pending, confirmedDataId="platform.data"), 409)
     revoked = authorize(pending)["authorizationId"]
-    api(endpoint + "authorizations/" + revoked, method="DELETE", expected=204)
+    revoke_grant(bookmarks, revoked)
     api(endpoint + "authorize", pending, 409)
     changed = authorize(review())["authorizationId"]
     api(bookmarks, dict(title="Second", url="https://second.example.test/"), 201)
