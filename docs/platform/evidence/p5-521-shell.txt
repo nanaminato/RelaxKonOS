@@ -1,0 +1,3 @@
+PASS Windows Compose retain-only selection, system mode, grammar, no retry, order and shared limit
+PASS Windows Compose stage 6 receipt matched and substituted target rejected
+PASS Windows certificate system retain-only selection, order, shared limit and exact stage six receipt
