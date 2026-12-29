@@ -15,6 +15,7 @@ param(
     [switch] $ExerciseInboundAndroidOnly,
     [switch] $InboundPrincipal,
     [switch] $InboundSubscription,
+    [switch] $InboundDraft,
     [switch] $ExerciseCertificateUninstallOnly,
     [switch] $ExerciseCertificateDesktopOnly,
     [switch] $ExerciseCertificateAndroidOnly,
@@ -53,7 +54,8 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows VM with -ConfirmMachineChanges.' }
 $browserDesktop = $ExerciseBookmarkDesktopOnly -or $ExerciseHistoryDesktopOnly
-if (($InboundPrincipal -and $InboundSubscription) -or (($InboundPrincipal -or $InboundSubscription) -and
+$inboundKinds = @($InboundPrincipal,$InboundSubscription,$InboundDraft | Where-Object { $_ })
+if ($inboundKinds.Count -gt 1 -or ($inboundKinds.Count -and
     ($ExerciseInboundUninstallOnly -or !($ExerciseInboundDesktopOnly -xor $ExerciseInboundAndroidOnly)))) {
     throw 'Choose one inbound client and one target type.'
 }
@@ -2124,7 +2126,33 @@ function Test-InboundCredentialUninstall {
         $hex = ([guid]$target.id).ToString('N')
         if ($accepted.authorizationId -cnotmatch ("\Ainc-" + $hex + "-[a-f0-9]{64}\z") -or
             $accepted.planId -cne $review.planId) { throw 'Mismatch in inbound authorization.' }
-        if ($InboundSubscription) {
+        if ($InboundDraft) {
+            $draftId = $target.id
+            $leaf = New-TestCertificate @('retired.example.com')
+            $config = (Invoke-CertificateFixtureRequest GET proxy-server/configuration).configuration
+            $keptInbound = $config.inbounds[0]
+            $target = @{id=[guid]::NewGuid();name='Retired';protocol='trojan';listenAddress='127.0.0.1';listenPort=24444
+                publicHost='retired.example.com';publicPort=24444;serverName='retired.example.com';certificateId=$leaf.id;enabled=$false}
+            $change = @{expectedRevision=$config.revision;subscriptionBaseUrl=$config.subscriptionBaseUrl;inbounds=@($keptInbound,$target)}
+            Invoke-Draft PUT proxy-server/configuration $change
+            if ((Invoke-CertificateFixtureRequest GET "certificates/$($leaf.id)").deletionReview) { throw 'Draft failed to retain certificate.' }
+            Invoke-CertificateFixtureRequest POST "proxy-server/drafts/$inbound/uninstall/review" $null 409
+            $route = "proxy-server/drafts/$($target.id)/uninstall"
+            $review = Invoke-CertificateFixtureRequest POST "$route/review"
+            Invoke-CertificateFixtureRequest POST "$route/authorize" @{review=$review;confirmed=$false} 400
+            $altered = $review.PSObject.Copy()
+            $altered.removesKey = $true
+            Invoke-CertificateFixtureRequest POST "$route/authorize" @{review=$altered;confirmed=$true} 400
+            $change.expectedRevision = $review.configurationRevision
+            Invoke-Draft PUT proxy-server/configuration $change
+            Invoke-CertificateFixtureRequest POST "$route/authorize" @{review=$review;confirmed=$true} 409
+            $review = Invoke-CertificateFixtureRequest POST "$route/review"
+            if ($review.draftId -ne $target.id -or $review.removesKey -or $review.certificateId -ne $leaf.id) { throw 'Wrong draft review.' }
+            $accepted = Invoke-CertificateFixtureRequest POST "$route/authorize" @{review=$review;confirmed=$true}
+            if ($accepted.draftId -ne $target.id -or $accepted.planId -cne $review.planId) { throw 'Wrong draft grant.' }
+            $hex = ([guid]$target.id).ToString('N')
+            Write-Output 'PASS WindowsSystem referenced draft, stale and altered draft review refused with linked certificate protected'
+        } elseif ($InboundSubscription) {
             $draftId = $target.id
             $subscriptions = 'proxy-server/subscriptions'
             $issue = @{credentialId=$other.id;formats=@('uri')}
@@ -2161,7 +2189,7 @@ function Test-InboundCredentialUninstall {
     $child = $null
     try {
         if ($ExerciseInboundDesktopOnly -or $ExerciseInboundAndroidOnly) {
-            $kind = if ($InboundSubscription) { 'ins' } elseif ($InboundPrincipal) { 'inp' } else { 'inc' }
+            $kind = if ($InboundDraft) { 'ind' } elseif ($InboundSubscription) { 'ins' } elseif ($InboundPrincipal) { 'inp' } else { 'inc' }
             if ($ExerciseInboundAndroidOnly) {
                 Assert-TestListener
                 [Console]::WriteLine("MOBILE $port $accountName $script:certificatePin $($target.id)")
@@ -2193,10 +2221,10 @@ function Test-InboundCredentialUninstall {
         $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] @certificateOptions -InboundAuthorization $accepted.authorizationId |
             Where-Object { "$_" -clike 'uninstall-execution *' })
         Assert-Removed
-        if ($lines.Count -ne 1 -or $lines[0] -match 'ins-|inc-|inp-|crt-') { throw 'Invalid uninstall report.' }
+        if ($lines.Count -ne 1 -or $lines[0] -match 'ind-|ins-|inc-|inp-|crt-') { throw 'Invalid uninstall report.' }
         $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
         $steps = @($result.completed | Where-Object stage -ceq 'ProcessExplicitBusinessData')
-        $expectedTarget = if ($InboundSubscription) { "proxy.inbound-subscriptions.$hex" } elseif ($InboundPrincipal) { "proxy.principals.$hex" } else { "proxy.inbound.$hex" }
+        $expectedTarget = if ($InboundDraft) { "proxy.inbound-drafts.$hex" } elseif ($InboundSubscription) { "proxy.inbound-subscriptions.$hex" } elseif ($InboundPrincipal) { "proxy.principals.$hex" } else { "proxy.inbound.$hex" }
         if (!$result.succeeded -or $steps.Count -ne (1 + $certificateOptions.Count) -or $steps[-1].targetId -cne $expectedTarget) {
             throw 'Unexpected inbound uninstall scope.'
         }
@@ -2242,7 +2270,30 @@ function Test-InboundCredentialUninstall {
             Write-Output "PASS WindowsSystem selected certificate receipt and retained inbound dependency $($audit.planId)"
         }
         $remaining = @(Invoke-CertificateFixtureRequest GET $base)
-        if ($InboundSubscription) {
+        if ($InboundDraft) {
+            $receipt = Invoke-CertificateFixtureRequest GET "proxy-server/drafts/uninstall/receipts/$($accepted.planId)"
+            foreach ($collection in 'credentials','principals','subscriptions') {
+                Invoke-CertificateFixtureRequest GET "proxy-server/$collection/uninstall/receipts/$($accepted.planId)" $null 404
+            }
+            $owners = @(Invoke-CertificateFixtureRequest GET proxy-server/principals)
+            $after = (Invoke-CertificateFixtureRequest GET proxy-server/configuration).configuration
+            $keptLeaf = Invoke-CertificateFixtureRequest GET "certificates/$($leaf.id)"
+            if ($receipt.draftId -ne $target.id -or $receipt.planId -cne $accepted.planId -or
+                $owners.Count -ne 1 -or $owners[0].id -ne $owner.id -or $owners[0].credentialCount -ne 2 -or
+                $remaining.Count -ne 2 -or $draftId -notin $remaining.id -or $other.id -notin $remaining.id -or
+                @($remaining | Where-Object { $_.principalId -ne $owner.id -or $_.inboundIds.Count -ne 1 -or $_.inboundIds[0] -ne $keptInbound.id }).Count -or
+                $after.revision -ne ($review.configurationRevision + 1) -or $after.subscriptionBaseUrl -cne $config.subscriptionBaseUrl -or
+                $after.inbounds.Count -ne 1 -or ($after.inbounds[0] | ConvertTo-Json -Compress) -cne ($keptInbound | ConvertTo-Json -Compress) -or
+                !$keptLeaf.deletionReview -or $keptLeaf.fingerprintSha256 -cne $leaf.fingerprintSha256) { throw 'Incorrect draft handoff.' }
+            Write-Output 'PASS WindowsSystem inbound draft receipt, revision advanced, sibling and both credentials preserved, certificate intact and released'
+            $leafRoute = "certificates/$($leaf.id)"
+            $revision = $keptLeaf.deletionReview.revision
+            Grant-Access CertificateDelete "$leafRoute/delete/$revision"
+            $job = Invoke-CertificateFixtureRequest DELETE $leafRoute @{confirmed=$true;expectedRevision=$revision} 202 ([guid]::NewGuid())
+            Wait-CertificateFixtureOperation $leaf.id $job.operationId
+            Invoke-CertificateFixtureRequest GET $leafRoute $null 404
+            Write-Output 'PASS WindowsSystem released test certificate removed only by separate confirmed operation'
+        } elseif ($InboundSubscription) {
             $receipt = Invoke-CertificateFixtureRequest GET "$subscriptions/uninstall/receipts/$($accepted.planId)"
             Invoke-CertificateFixtureRequest GET "$base/uninstall/receipts/$($accepted.planId)" $null 404
             Invoke-CertificateFixtureRequest GET "proxy-server/principals/uninstall/receipts/$($accepted.planId)" $null 404
@@ -2343,7 +2394,7 @@ function Test-InboundCredentialUninstall {
         $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -InboundAuthorization $handoff.authorizationId |
             Where-Object { "$_" -clike 'uninstall-execution *' })
         Assert-Removed
-        if ($lines.Count -ne 1 -or $lines[0] -match 'ins-|inc-|inp-|crt-') { throw 'Invalid principal removal report.' }
+        if ($lines.Count -ne 1 -or $lines[0] -match 'ind-|ins-|inc-|inp-|crt-') { throw 'Invalid principal removal report.' }
         $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
         $steps = @($result.completed | Where-Object stage -ceq 'ProcessExplicitBusinessData')
         if (!$result.succeeded -or $steps.Count -ne 1 -or $steps[0].targetId -cne ('proxy.principals.' + ([guid]$spare.id).ToString('N'))) {
@@ -2415,7 +2466,7 @@ function Test-InboundCredentialUninstall {
         $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -InboundAuthorization $subGrant.authorizationId |
             Where-Object { "$_" -clike 'uninstall-execution *' })
         Assert-Removed
-        if ($lines.Count -ne 1 -or $lines[0] -match 'ins-|inc-|inp-|crt-') { throw 'Invalid subscription removal report.' }
+        if ($lines.Count -ne 1 -or $lines[0] -match 'ind-|ins-|inc-|inp-|crt-') { throw 'Invalid subscription removal report.' }
         $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
         $steps = @($result.completed | Where-Object stage -ceq 'ProcessExplicitBusinessData')
         if (!$result.succeeded -or $steps.Count -ne 1 -or $steps[0].targetId -cne ('proxy.inbound-subscriptions.' + ([guid]$offlineRow.id).ToString('N'))) {

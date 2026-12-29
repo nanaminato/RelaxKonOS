@@ -114,9 +114,9 @@ def remove(*options, expect=0):
     if "--inbound-authorization" in options:
         approval = options[options.index("--inbound-authorization") + 1]
         prefix = {"inp": "proxy.principals.", "inc": "proxy.inbound.",
-                  "ins": "proxy.inbound-subscriptions."}[approval.split("-")[0]]
+                  "ind": "proxy.inbound-drafts.", "ins": "proxy.inbound-subscriptions."}[approval.split("-")[0]]
         expected.append(("ProcessExplicitBusinessData", prefix + approval.split("-")[1]))
-        assert "inc-" not in output and "inp-" not in output and "ins-" not in output
+        assert "inc-" not in output and "inp-" not in output and "ins-" not in output and "ind-" not in output
     if "--keep-guardian" not in options:
         expected.append(("RemovePrograms","executor.guardian"))
     expected.append(("RemovePrograms","platform.binaries"))
@@ -530,7 +530,9 @@ if certificate_removal:
             kind = client.read_text()
             plan, revoked, grant = receive_approval(kind, f"{password} {approved['pin']} {approved['removed']}", 242, count=3)
             assert re.fullmatch('uplan-[a-f0-9]{32}', plan) and plan != approved['plan']
-            prefix = ('ins-' if 'keptSubscription' in approved else 'inp-' if 'retainedDraft' in approved else 'inc-') + approved['removed'].replace('-', '') + '-'
+            kind_code = ('ind' if 'keptInbound' in approved else 'ins' if 'keptSubscription' in approved
+                         else 'inp' if 'retainedDraft' in approved else 'inc')
+            prefix = kind_code + '-' + approved['removed'].replace('-', '') + '-'
             assert all(re.fullmatch(prefix + '[a-f0-9]{64}', code) for code in (revoked, grant))
             remove(option, approved['grant'], expect=66)
             approved.update(plan=plan, revoked=revoked, grant=grant)

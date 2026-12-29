@@ -76,7 +76,18 @@ internal static class InboundUninstallHandoffChecks
                 vm.Credentials.Count != 2) return 176;
             var principal = vm.Principals.SingleOrDefault(row => row.Id == id);
             var subscription = vm.Subscriptions.SingleOrDefault(row => row.Id == id);
-            if (subscription != null)
+            var draft = vm.Inbounds.SingleOrDefault(row => row.Id == id);
+            if (draft != null)
+            {
+                vm.SelectedInbound = draft;
+                host.UpdateLayout();
+                var workspace = (ProxyServerWorkspace)windows.Windows.Single().View.Content!;
+                var action = workspace.FindControl<Button>("DraftHandoff");
+                if (action is not { IsEnabled: true } || action.Command != vm.AuthorizeDraftUninstallCommand ||
+                    !vm.CanHandOffDraft || draft.Name != "Retired" || draft.CertificateId == null ||
+                    vm.Inbounds.Count != 2 || vm.Credentials.Any(c => c.InboundIds.Contains(id))) return 177;
+            }
+            else if (subscription != null)
             {
                 vm.SelectedSubscription = subscription;
                 if (!vm.CanHandOffSubscription || principal != null || vm.Credentials.Any(row => row.Id == id) ||
@@ -100,13 +111,14 @@ internal static class InboundUninstallHandoffChecks
             {
                 var message = prompt.Resolve();
                 plan = Regex.Match(message, "uplan-[0-9a-f]{32}").Value;
-                if (!message.Contains(subscription?.CredentialId.ToString("D") ?? principal?.DisplayName ?? "offline") || !message.Contains(id.ToString("D")) ||
+                if (!message.Contains(draft?.Name ?? subscription?.CredentialId.ToString("D") ?? principal?.DisplayName ?? "offline") || !message.Contains(id.ToString("D")) ||
                     principal != null && !message.Contains("linked") ||
+                    draft != null && !message.Contains(draft.CertificateId!.Value.ToString("D")) ||
                     !BrowserApiRoutes.IsRemovalPlanId(plan)) return Task.FromResult(false);
                 return Task.FromResult(++count > 1);
             };
             stage = 178;
-            var command = subscription != null ? vm.AuthorizeSubscriptionUninstallCommand :
+            var command = draft != null ? vm.AuthorizeDraftUninstallCommand : subscription != null ? vm.AuthorizeSubscriptionUninstallCommand :
                 principal == null ? vm.AuthorizeCredentialUninstallCommand : vm.AuthorizePrincipalUninstallCommand;
             if (!command.CanExecute(null)) return stage;
             await command.ExecuteAsync(null).WaitAsync(ct);
@@ -118,7 +130,7 @@ internal static class InboundUninstallHandoffChecks
                 var issuing = command.ExecuteAsync(null);
                 while (!issuing.IsCompleted && windows.Windows.Count == 1) await Task.Delay(40, ct);
                 if (count != attempt || issuing.IsCompleted || windows.Windows.Count != 2 ||
-                    (vm.CanHandOffSubscription || vm.CanHandOffCredential || vm.CanHandOffPrincipal)) return stage;
+                    (vm.CanHandOffDraft || vm.CanHandOffSubscription || vm.CanHandOffCredential || vm.CanHandOffPrincipal)) return stage;
                 stage++;
                 host.UpdateLayout();
                 var view = (Control)windows.Windows.Single(w => w.IsModalDialog).View.Content!;
@@ -130,7 +142,8 @@ internal static class InboundUninstallHandoffChecks
                 if (field.IsVisible || !string.IsNullOrEmpty(field.Text)) return stage;
                 view.GetVisualDescendants().OfType<CheckBox>().Single().IsChecked = true;
                 var code = field.Text;
-                if (!field.IsVisible || !(subscription != null ? ProxyServerRoutes.IsSubscriptionAuthorization(code)
+                if (!field.IsVisible || !(draft != null ? ProxyServerRoutes.IsDraftAuthorization(code)
+                    : subscription != null ? ProxyServerRoutes.IsSubscriptionAuthorization(code)
                     : principal == null ? ProxyServerRoutes.IsCredentialAuthorization(code)
                     : ProxyServerRoutes.IsPrincipalAuthorization(code)) || code![4..36] != id.ToString("N")) return stage;
                 if (attempt == 3)

@@ -45,10 +45,11 @@ def run(args):
 
     backup_case = args.kind == "backup"
     proxy_case = args.kind == "proxy"
-    inbound_case = args.kind in ("inbound", "principal", "subscription")
+    inbound_case = args.kind in ("inbound", "principal", "subscription", "draft")
     tls_case = inbound_case or args.kind == "certificate"
     compose_case = args.kind == "compose"
-    scenario = ("-ExerciseInboundAndroidOnly -InboundSubscription" if args.kind == "subscription" else
+    scenario = ("-ExerciseInboundAndroidOnly -InboundDraft" if args.kind == "draft" else
+                "-ExerciseInboundAndroidOnly -InboundSubscription" if args.kind == "subscription" else
                 "-ExerciseInboundAndroidOnly -InboundPrincipal" if args.kind == "principal" else
                 "-ExerciseInboundAndroidOnly" if inbound_case else
                 "-ExerciseCertificateAndroidOnly" if tls_case else "-ExerciseComposeAndroidOnly" if compose_case else
@@ -120,7 +121,7 @@ try {""".replace("HELPER", helper), 1)
                     print(line, flush=True)
                 if re.fullmatch("FIXTURE ERROR [0-9]+", line):
                     raise RuntimeError(line)
-                if re.fullmatch(r"PASS WindowsSystem [A-Za-z0-9 ,.-]+", line) and not re.search("inc-|inp-|ins-|crt-|cps-|bdf-|tpf-|tdf-|sub-|prf-", line):
+                if re.fullmatch(r"PASS WindowsSystem [A-Za-z0-9 ,.-]+", line) and not re.search("inc-|inp-|ins-|ind-|crt-|cps-|bdf-|tpf-|tdf-|sub-|prf-", line):
                     print(line, flush=True)
                     passed.add(line)
 
@@ -239,7 +240,7 @@ try {""".replace("HELPER", helper), 1)
         if not compose_case:
             suffix = record.replace("-", "") + "-[0-9a-f]{64}"
         if tls_case:
-            code = ("ins-" if args.kind == "subscription" else "inp-" if args.kind == "principal" else "inc-" if inbound_case else "crt-") + suffix
+            code = ("ind-" if args.kind == "draft" else "ins-" if args.kind == "subscription" else "inp-" if args.kind == "principal" else "inc-" if inbound_case else "crt-") + suffix
             require(re.fullmatch("uplan-[0-9a-f]{32} " + code + " " + code, approval) and len(set(approval.split())) == 3,
                     "Invalid TLS handoff approvals")
         elif compose_case:
@@ -266,6 +267,9 @@ try {""".replace("HELPER", helper), 1)
                 and b"FAILURES" not in report, "Android instrumentation failed")
         print("PASS Android controller closed handoff after shutdown, 1 instrumentation test", flush=True)
         until(None)
+        if args.kind == "draft":
+            require(any("inbound draft receipt, revision advanced" in line for line in passed),
+                    "Missing draft receipt")
         if args.kind == "subscription":
             require(any("inbound subscription receipt kept sibling" in line for line in passed),
                     "Missing subscription receipt")
@@ -300,6 +304,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     for option in ("device", "host", "ssh-config", "release", "sha256"):
         parser.add_argument("--" + option, required=True)
-    parser.add_argument("--kind", required=True, choices=("backup", "proxy", "compose", "certificate", "inbound", "principal", "subscription", "tunnel-definition", "tunnel-profile"))
+    parser.add_argument("--kind", required=True, choices=("backup", "proxy", "compose", "certificate", "inbound", "principal", "subscription", "draft", "tunnel-definition", "tunnel-profile"))
     parser.add_argument("--confirm-machine-changes", action="store_true")
     run(parser.parse_args())

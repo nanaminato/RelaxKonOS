@@ -973,6 +973,20 @@ if sys.argv[3:] in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-rec
                 assert len(rows) == 2 and {row["id"] for row in rows} == {expected["retainedDraft"], expected["retained"]}
                 owner, = api(principals)
                 assert owner["credentialCount"] == 2 and all(row["principalId"] == owner["id"] for row in rows)
+                if "keptInbound" in expected:
+                    receipt = api(base + "drafts/uninstall/receipts/" + expected["plan"])
+                    assert receipt == dict(planId=expected["plan"], draftId=expected["removed"])
+                    for kind in (credentials, principals, base + "subscriptions"):
+                        api(kind + "/uninstall/receipts/" + expected["plan"], expected=404)
+                    config = api(base + "configuration")["configuration"]
+                    assert config["revision"] == expected["revision"] + 1
+                    assert config["subscriptionBaseUrl"] == "https://subs.example.com"
+                    assert config["inbounds"] == [expected["keptInbound"]]
+                    assert all(row["inboundIds"] == [expected["keptInbound"]["id"]] for row in rows)
+                    leaf = api("certificates/" + expected["leaf"])
+                    assert leaf["deletionReview"] and leaf["fingerprintSha256"] == expected["fingerprint"]
+                    print("PASS LinuxSystem client draft receipt, revision advanced, sibling and both access records preserved, certificate intact and released", flush=True)
+                    raise SystemExit(0)
                 if "keptSubscription" in expected:
                     subscriptions = base + "subscriptions"
                     assert api(subscriptions) == [expected["keptSubscription"]]
@@ -1111,7 +1125,8 @@ if sys.argv[3:] in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-rec
         combined = not Path("/opt/test-inbound-client").exists()
         linked_id = str(uuid.uuid4())
         extra = {}
-        if combined:
+        draft_mode = Path("/opt/test-inbound-draft").exists()
+        if combined or draft_mode:
             def elevate(capability, target):
                 assert api("privileged/elevation", dict(capability=capability, target=target, password=password))["elevated"]
 
@@ -1133,6 +1148,7 @@ if sys.argv[3:] in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-rec
                 assert re.fullmatch("crt-" + leaf["id"].replace("-", "") + "-[0-9a-f]{64}", grant["authorizationId"])
                 return grant
 
+        if combined:
             linked = issue_leaf("proxy.example.com")
             free = issue_leaf("free.example.test")
             linked_id = linked["id"]
@@ -1187,7 +1203,35 @@ if sys.argv[3:] in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-rec
         with socket.create_connection(("127.0.0.1", 5000), timeout=6) as channel:
             with management.wrap_socket(channel, server_hostname="127.0.0.1") as tls:
                 pin = hashlib.sha256(tls.getpeercert(True)).hexdigest().upper()
-        if Path("/opt/test-inbound-subscription").exists():
+        if draft_mode:
+            assert not combined
+            extra["retainedDraft"] = selected
+            leaf = issue_leaf("retired.example.com")
+            config = api(base + "configuration")["configuration"]
+            kept, = config["inbounds"]
+            assert kept["id"] == inbound
+            selected = str(uuid.uuid4())
+            change = dict(expectedRevision=config["revision"], subscriptionBaseUrl=config["subscriptionBaseUrl"],
+                          inbounds=[kept, dict(kept, id=selected, name="Retired", listenPort=24444,
+                                    publicHost="retired.example.com", serverName="retired.example.com", certificateId=leaf["id"])])
+            mutation(base + "configuration", change, "PUT")
+            assert api("certificates/" + leaf["id"])["deletionReview"] is None
+            api(base + "drafts/" + inbound + "/uninstall/review", expected=409, method="POST")
+            route = base + "drafts/" + selected + "/uninstall/"
+            review = api(route + "review", method="POST")
+            api(route + "authorize", dict(confirmed=False, review=review), 400)
+            api(route + "authorize", dict(confirmed=True, review=dict(review, removesKey=True)), 400)
+            change["expectedRevision"] = review["configurationRevision"]
+            mutation(base + "configuration", change, "PUT")
+            api(route + "authorize", dict(confirmed=True, review=review), 409)
+            review = api(route + "review", method="POST")
+            assert review["draftId"] == selected and review["certificateId"] == leaf["id"] and review["removesKey"] is False
+            approval = api(route + "authorize", dict(confirmed=True, review=review))
+            assert approval["draftId"] == selected and approval["planId"] == review["planId"]
+            assert re.fullmatch("ind-" + selected.replace("-", "") + "-[a-f0-9]{64}", approval["authorizationId"])
+            extra.update(keptInbound=kept, revision=review["configurationRevision"], leaf=leaf["id"], fingerprint=leaf["fingerprintSha256"])
+            print("PASS LinuxSystem referenced draft, stale and altered draft review refused with linked certificate protected", flush=True)
+        elif Path("/opt/test-inbound-subscription").exists():
             assert not combined
             extra["retainedDraft"] = selected
             subscriptions = base + "subscriptions"
