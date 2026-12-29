@@ -1,0 +1,3 @@
+PASS personal browser installation, account, session, start time, executable and listener checks
+PASS personal browser preflight detects Helper and Core restarts
+PASS personal browser exact keep and purge selections, recovery flag and residual runtime checks

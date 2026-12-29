@@ -1,0 +1,18 @@
+PASS Windows 560 fresh VM staging and verified fixture, script and Server hashes
+PASS WindowsSystem local browser controller on verified HTTPS listener
+PASS WindowsSystem history blocked purge before stop, retired DELETE, visit drift, wrong purpose, receipt and replay
+PASS WindowsSystem browser/history protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsSystem browser/bookmarks protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsSystem incomplete purge refused, bookmarks then history, purge False plan uplan-b16f06cc3cf54b5aa9f506b7ff1710df
+PASS WindowsSystem rejected wrong approval and unapproved purge before stop, removed bookmarks once, purge False steps 7
+PASS WindowsSystem same installation and keys after reinstall, spent browser grants denied before stop
+PASS WindowsSystem local browser controller on verified HTTPS listener
+PASS reinstalled Windows Core read the account receipt and empty bookmark set
+PASS WindowsSystem reinstalled Core read history receipt and empty history
+PASS WindowsSystem browser/history protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsSystem browser/bookmarks protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsSystem incomplete purge refused, bookmarks then history, purge True plan uplan-2b8ea37334af49329006e37fc338a3b3
+PASS WindowsSystem rejected wrong approval and unapproved purge before stop, removed bookmarks once, purge True steps 10
+PASS removed temporary Windows account and profile
+PASS nanami no installed services, data or program after test
+PASS nanami removed verified staging tree
