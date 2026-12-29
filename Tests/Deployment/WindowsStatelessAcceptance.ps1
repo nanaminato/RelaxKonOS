@@ -63,7 +63,6 @@ if ($inboundKinds.Count -gt 1 -or ($inboundKinds.Count -and
     ($ExerciseInboundUninstallOnly -or !($ExerciseInboundDesktopOnly -xor $ExerciseInboundAndroidOnly)))) {
     throw 'Choose one inbound client and one target type.'
 }
-if ($RetirementHandoff -and !$ExerciseInboundDesktopOnly) { throw 'Choose the desktop inbound exercise.' }
 $deferredRetirement = $ExerciseRetirementUninstallOnly -or $RetirementHandoff
 $inboundExercise = $ExerciseRetirementUninstallOnly -or $ExerciseInboundRuntimeOnly -or $ExerciseInboundUninstallOnly -or $ExerciseInboundDesktopOnly -or $ExerciseInboundAndroidOnly
 $certificateExercise = $inboundExercise -or $ExerciseCertificateUninstallOnly -or $ExerciseCertificateDesktopOnly -or $ExerciseCertificateAndroidOnly
@@ -2081,7 +2080,11 @@ function Test-InboundCredentialUninstall {
                 throw 'Incorrect retirement target.'
             }
             Write-Output 'PASS WindowsSystem cancelled retirement blocked before stop and exact stage six target committed'
-            if ($RetirementHandoff) {
+            if ($RetirementHandoff -and $ExerciseInboundAndroidOnly) {
+                [Console]::WriteLine('MOBILE REMOVED')
+                if ([Console]::ReadLine() -cne 'CLOSED') { throw 'Android retirement dialog did not close.' }
+                Write-Output 'PASS Windows Android retirement dialog cleared after shutdown'
+            } elseif ($RetirementHandoff) {
                 $child.StandardInput.WriteLine('REMOVED')
                 if (!$child.WaitForExit(25000) -or $child.ExitCode -ne 0 -or $child.StandardOutput.ReadLine() -cne 'CLOSED') {
                     throw 'Retirement dialog did not clear the code after shutdown.'
@@ -2190,19 +2193,32 @@ function Test-InboundCredentialUninstall {
             $child = $null
             try {
                 if ($RetirementHandoff) {
-                    $handoff = Start-DesktopHandoff 'inbound' 'retire-uninstall:1'
-                    $child = $handoff.Child
-                    $choice = $handoff.Selection
+                    if ($ExerciseInboundAndroidOnly) {
+                        Assert-TestListener
+                        [Console]::WriteLine("MOBILE $port $accountName $script:certificatePin retire-uninstall:1")
+                        if ([Console]::ReadLine() -cnotmatch '\A(uplan-[a-f0-9]{32}) (inr-[a-f0-9]{32}-[a-f0-9]{64}) (inr-[a-f0-9]{32}-[a-f0-9]{64})\z') {
+                            throw 'Invalid Android retirement selection.'
+                        }
+                        $choice = @{Plan=$Matches[1]; Revoked=$Matches[2]; Code=$Matches[3]}
+                    } else {
+                        $handoff = Start-DesktopHandoff 'inbound' 'retire-uninstall:1'
+                        $child = $handoff.Child
+                        $choice = $handoff.Selection
+                    }
                     if ($choice.Plan -cnotmatch '\Auplan-[a-f0-9]{32}\z' -or
                         $choice.Code -cnotmatch ('\Ainr-' + $choice.Plan.Substring(6) + '-[a-f0-9]{64}\z') -or
                         $choice.Revoked -cnotmatch '\Ainr-[a-f0-9]{32}-[a-f0-9]{64}\z' -or
-                        $choice.Code -ceq $choice.Revoked -or $choice.Plan -ceq $accepted.planId) {
+                        $choice.Revoked.Substring(4,32) -ceq $choice.Plan.Substring(6) -or $choice.Plan -ceq $accepted.planId) {
                         throw 'Invalid retirement handoff.'
                     }
                     Assert-Blocked @{InboundAuthorization=$choice.Revoked} 'Business approval or purge blocked.'
                     Assert-Blocked @{InboundAuthorization=$accepted.authorizationId} 'Business approval or purge blocked.'
                     $accepted = @{authorizationId=$choice.Code; planId=$choice.Plan}
-                    Write-Output 'PASS Windows desktop cancelled, revoked first code, superseded prior selection and handed off displayed retirement'
+                    if ($ExerciseInboundAndroidOnly) {
+                        Write-Output 'PASS Windows Android retirement superseded previous selection and revoked first code'
+                    } else {
+                        Write-Output 'PASS Windows desktop cancelled, revoked first code, superseded prior selection and handed off displayed retirement'
+                    }
                 }
                 $retired = @{planId=$accepted.planId; configurationRevision=2; retainedReceiptCount=1}
                 Complete-InboundRetirement

@@ -45,11 +45,13 @@ def run(args):
 
     backup_case = args.kind == "backup"
     proxy_case = args.kind == "proxy"
-    inbound_case = args.kind in ("inbound", "principal", "subscription", "draft", "retire")
+    inbound_case = args.kind in ("inbound", "principal", "subscription", "draft", "retire", "retire-uninstall")
     tls_case = inbound_case or args.kind == "certificate"
     compose_case = args.kind == "compose"
     retirement = args.kind == "retire"
-    scenario = ("-ExerciseInboundAndroidOnly -InboundRetirement" if retirement else
+    deferred = args.kind == "retire-uninstall"
+    scenario = ("-ExerciseInboundAndroidOnly -RetirementHandoff" if deferred else
+                "-ExerciseInboundAndroidOnly -InboundRetirement" if retirement else
                 "-ExerciseInboundAndroidOnly -InboundDraft" if args.kind == "draft" else
                 "-ExerciseInboundAndroidOnly -InboundSubscription" if args.kind == "subscription" else
                 "-ExerciseInboundAndroidOnly -InboundPrincipal" if args.kind == "principal" else
@@ -123,7 +125,7 @@ try {""".replace("HELPER", helper), 1)
                     print(line, flush=True)
                 if re.fullmatch("FIXTURE ERROR [0-9]+", line):
                     raise RuntimeError(line)
-                if re.fullmatch(r"PASS WindowsSystem [A-Za-z0-9 ,.-]+", line) and not re.search("inc-|inp-|ins-|ind-|crt-|cps-|bdf-|tpf-|tdf-|sub-|prf-", line):
+                if re.fullmatch(r"PASS (?:WindowsSystem|Windows Android retirement) [A-Za-z0-9 ,.-]+", line) and not re.search("inr-|inc-|inp-|ins-|ind-|crt-|cps-|bdf-|tpf-|tdf-|sub-|prf-", line):
                     print(line, flush=True)
                     passed.add(line)
 
@@ -135,7 +137,7 @@ try {""".replace("HELPER", helper), 1)
         send(password)
         ready = until("MOBILE ")
         if tls_case:
-            target_pattern = "retire:1" if retirement else "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+            target_pattern = args.kind + ":1" if retirement or deferred else "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
             require(re.fullmatch(r"MOBILE [0-9]{4,5} rkbook[0-9a-f]{12} [A-F0-9]{64} " + target_pattern, ready),
                     "Invalid TLS handoff fixture")
             _, remote, user, owner, record = ready.split()
@@ -244,6 +246,9 @@ try {""".replace("HELPER", helper), 1)
         if retirement:
             require(re.fullmatch("uplan-[0-9a-f]{32} uplan-[0-9a-f]{32}", approval) and len(set(approval.split())) == 2,
                     "Invalid retirement plans")
+        elif deferred:
+            require(re.fullmatch(r"uplan-([0-9a-f]{32}) inr-(?!\1)[0-9a-f]{32}-[0-9a-f]{64} inr-\1-[0-9a-f]{64}", approval),
+                    "Invalid deferred retirement reply")
         elif tls_case:
             code = ("ind-" if args.kind == "draft" else "ins-" if args.kind == "subscription" else "inp-" if args.kind == "principal" else "inc-" if inbound_case else "crt-") + suffix
             require(re.fullmatch("uplan-[0-9a-f]{32} " + code + " " + code, approval) and len(set(approval.split())) == 3,
@@ -284,6 +289,13 @@ try {""".replace("HELPER", helper), 1)
             require(any("inbound principal receipt kept both credentials" in line for line in passed),
                     "Missing principal receipt")
         checks = (("empty configuration still blocked purge before retirement",
+                   "Android retirement superseded previous selection and revoked first code",
+                   "cancelled retirement blocked before stop and exact stage six target committed",
+                   "Android retirement dialog cleared after shutdown",
+                   "spent retirement grant rejected after reinstall",
+                   "cancelled plan absent, confirmed receipt present and save returned original operation after reinstall",
+                   "disposed isolated inbound fixtures through product retirement and final platform purge") if deferred else
+                  ("empty configuration still blocked purge before retirement",
                    "client cancelled first review then confirmed a distinct retirement plan",
                    "cancelled plan absent, confirmed receipt present and save returned original operation after reinstall",
                    "disposed isolated inbound fixtures through product retirement and final platform purge") if retirement else
@@ -315,6 +327,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     for option in ("device", "host", "ssh-config", "release", "sha256"):
         parser.add_argument("--" + option, required=True)
-    parser.add_argument("--kind", required=True, choices=("backup", "proxy", "compose", "certificate", "inbound", "principal", "subscription", "draft", "retire", "tunnel-definition", "tunnel-profile"))
+    parser.add_argument("--kind", required=True, choices=("backup", "proxy", "compose", "certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall", "tunnel-definition", "tunnel-profile"))
     parser.add_argument("--confirm-machine-changes", action="store_true")
     run(parser.parse_args())
