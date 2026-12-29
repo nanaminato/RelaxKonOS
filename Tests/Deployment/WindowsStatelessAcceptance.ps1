@@ -10,6 +10,7 @@ param(
     [switch] $ExercisePartialProgramOnly,
     [switch] $ExerciseComponentBatchOnly,
     [switch] $ExerciseComponentRetryOnly,
+    [switch] $ExerciseInboundRuntimeOnly,
     [switch] $ExerciseInboundUninstallOnly,
     [switch] $ExerciseInboundDesktopOnly,
     [switch] $ExerciseInboundAndroidOnly,
@@ -60,7 +61,7 @@ if ($inboundKinds.Count -gt 1 -or ($inboundKinds.Count -and
     ($ExerciseInboundUninstallOnly -or !($ExerciseInboundDesktopOnly -xor $ExerciseInboundAndroidOnly)))) {
     throw 'Choose one inbound client and one target type.'
 }
-$inboundExercise = $ExerciseInboundUninstallOnly -or $ExerciseInboundDesktopOnly -or $ExerciseInboundAndroidOnly
+$inboundExercise = $ExerciseInboundRuntimeOnly -or $ExerciseInboundUninstallOnly -or $ExerciseInboundDesktopOnly -or $ExerciseInboundAndroidOnly
 $certificateExercise = $inboundExercise -or $ExerciseCertificateUninstallOnly -or $ExerciseCertificateDesktopOnly -or $ExerciseCertificateAndroidOnly
 $desktopRecords = $ExerciseInboundDesktopOnly -or $ExerciseCertificateDesktopOnly -or $ExerciseComposeDesktopOnly -or $browserDesktop -or $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
 $nginxBookmark = $ExerciseNginxBookmarkOnly -or $ExerciseNginxBookmarkConflictOnly
@@ -2077,6 +2078,14 @@ function Test-InboundCredentialUninstall {
             $result = Invoke-CertificateFixtureRequest GET "$retire/receipts/$($retired.planId)"
             if ($InboundRetirement) {
                 Invoke-CertificateFixtureRequest GET "$retire/receipts/$cancelled" $null 404
+            } elseif ($ExerciseInboundRuntimeOnly) {
+                foreach ($item in $requests) {
+                    $job = Invoke-CertificateFixtureRequest POST $item.route $item.body 202 $item.key
+                    if ($job.operationId -ne $item.operation -or
+                        (Invoke-CertificateFixtureRequest GET "proxy-server/operations/$($item.operation)").state -ne 'succeeded') {
+                        throw 'Operation identity or outcome changed after reinstall.'
+                    }
+                }
             } else {
                 $previous = Invoke-CertificateFixtureRequest GET "proxy-server/drafts/uninstall/receipts/$($accepted.planId)"
                 if ($previous.draftId -ne $target.id) { throw 'Draft receipt changed.' }
@@ -2091,6 +2100,8 @@ function Test-InboundCredentialUninstall {
             Invoke-CertificateFixtureRequest POST "$retire/review" $null 409
             if ($InboundRetirement) {
                 Write-Output 'PASS WindowsSystem cancelled plan absent, confirmed receipt present and save returned original operation after reinstall'
+            } elseif ($ExerciseInboundRuntimeOnly) {
+                Write-Output 'PASS WindowsSystem saved draft, both publications and both runtime removals replayed original operations after reinstall'
             } else {
                 Write-Output 'PASS WindowsSystem retired receipt, draft receipt and original operation ID survived reinstall without recreating live state'
             }
@@ -2106,6 +2117,10 @@ function Test-InboundCredentialUninstall {
     Assert-TestListener
     $url = "https://127.0.0.1:$port/api/v1.0/"
     $base = 'proxy-server/credentials'
+    if ($ExerciseInboundRuntimeOnly) {
+        . (Join-Path $PSScriptRoot 'WindowsInboundRuntimeFixture.ps1')
+        return
+    }
     if ($InboundRetirement) {
         $retire = 'proxy-server/ledger/retirement'
         $saveKey = [guid]::NewGuid()

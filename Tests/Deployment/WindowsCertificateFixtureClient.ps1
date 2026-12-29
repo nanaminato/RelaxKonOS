@@ -5,6 +5,14 @@ using System;
 using System.Net.Http;
 using System.Security.Cryptography;
 public static class CertificateFixtureClient {
+    public static void CheckLeaf(int port, string serverName, string fingerprint) {
+        using var client = new System.Net.Sockets.TcpClient { ReceiveTimeout = 5000, SendTimeout = 5000 };
+        client.Connect(System.Net.IPAddress.Loopback, port);
+        using var tls = new System.Net.Security.SslStream(client.GetStream(), false, (_, cert, chain, errors) =>
+            cert != null && cert.GetCertHashString(HashAlgorithmName.SHA256) == fingerprint);
+        tls.AuthenticateAsClient(serverName);
+    }
+
     public static HttpClient Open(string url, string fingerprint, string fallback = null) {
         var handler = new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false };
         handler.ServerCertificateCustomValidationCallback = (_, cert, chain, errors) =>
