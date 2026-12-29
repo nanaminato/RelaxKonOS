@@ -26,7 +26,8 @@ internal sealed partial class ApplicationDeploymentSecretStore
 
     internal bool HasChanges => _draft is not null && _draft != _ledger;
 
-    private sealed record Publication(Guid Id, string Root, string? Before, string After, string Catalog, bool Published, Guid? Retirement = null);
+    private sealed record Publication(Guid Id, string Root, string? Before, string After, string Catalog, bool Published, Guid? Retirement = null,
+        string? RetirementRoot = null);
 
     private string Seal(Publication plan) => _publication.Protect(JsonSerializer.Serialize(plan, Json));
 

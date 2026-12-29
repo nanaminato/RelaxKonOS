@@ -149,7 +149,7 @@ Linux 系统版使用 `--tunnel-authorizations "$codes"`，Windows 系统版使�
 
 在应用部署窗口完成[实例卸载授权](../docs/applications/RelaxKonOS.ApplicationDeployment.Design.md#系统版整机卸载中的实例销毁)，保留窗口到交接结束。Linux 系统版使用 `--deployment-authorization "$code"`，Windows 系统版使用 `-DeploymentAuthorization $code`。仅在可信本机交接，避免记录授权码。此操作要求保留平台数据，不能与旧计划续跑组合。核对第 6 阶段目标 `application-deployments.instances.<实例ID>`，ID 为 32 位小写十六进制。实例定义和加密秘密将被销毁，Docker 命名卷、独立备份及其他实例会保留。
 
-部署、操作与秘密台账须同目录。使用自定义目录时，须在 Server 数据目录下并已登记。卸载器不接收路径。预检拒绝时请核对原登记和实际目录，避免复制台账到默认位置。重装后使用原安装身份与相同的部署根配置查询回执。
+部署和操作台账须同目录。秘密台账可保留在此处，或通过 `ApplicationDeployments:SecretDirectory` 使用预建的独立绝对路径。自定义部署根和独立秘密根都须在 Server 数据目录下并已登记，两个目录不能互相包含。Linux 独立秘密根权限须为 `0700`。卸载器不接收路径。预检拒绝时请核对原登记和实际目录，避免复制台账到默认位置。重装后使用原安装身份、密钥与相同的部署根和秘密根配置查询回执。
 
 ### 清空平台数据和选择组件
 

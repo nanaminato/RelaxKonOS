@@ -38,11 +38,12 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
     internal bool SourceRemovalUncertain { get; private set; }
     internal bool CertificateRemovalUncertain { get; private set; }
     private string? _certificatePath;
-    private string? _deploymentPath;
+    private DeploymentUninstallRoots? _deploymentRoots;
+    private DeploymentUninstallRoots DeploymentRoots => _deploymentRoots ?? throw new InvalidDataException();
     private string? _composePath;
     private string? _backupPath;
     internal string ResourcePath(BusinessUninstall.Grant grant) =>
-        grant.Deployment != null ? _deploymentPath ?? throw new InvalidDataException() :
+        grant.Deployment != null ? DeploymentRoots.Catalog :
         grant.Nginx != null ? grant.Nginx.PathOnDisk() :
         grant.Inbound != null ? InboundRecordTransition.Ledger(_paths) :
         grant.Certificate != null ? _certificatePath ?? throw new InvalidDataException() :
@@ -125,10 +126,14 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
         {
             var value = BusinessUninstall.Read(db, ids[i], requireSealed);
             if (value == null || grants != null && grants[i] != value || !value.Matches(db, path => _backupPath = path, path => _composePath = path,
-                path => _certificatePath = path, _paths, requireSealed, offline: true, bindDeployment: path => _deploymentPath = path)) return false;
+                path => _certificatePath = path, _paths, requireSealed, offline: true, bindDeployment: roots => _deploymentRoots = roots)) return false;
             current[i] = value;
         }
         if (current.Select(g => g.Resource).Distinct().Count() != ids.Length) return false;
+        // The coordinator sees the catalog as the primary target. A separate
+        // secret directory must also be disjoint from every other grant in this batch.
+        if (_deploymentRoots is { Separate: true } roots && current.Any(g => g.Deployment == null &&
+            UninstallPlanCoordinator.MayOverlap(roots.Secrets, ResourcePath(g), OperatingSystem.IsWindows()))) return false;
         if (purge)
         {
             // Membership and cardinality must both match. A different account,
@@ -180,7 +185,7 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             foreach (var grant in grants!.Skip(next))
             {
                 if (grant.Compose is { } selected && !selected.VerifyEngine(ResourcePath(grant), default)) return null;
-                if (grant.Deployment is { } deployment && !deployment.VerifyEngine(ResourcePath(grant), default)) return null;
+                if (grant.Deployment is { } deployment && !deployment.VerifyEngine(DeploymentRoots, default)) return null;
             }
             return grants;
         }
@@ -228,8 +233,8 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             if (grant.Deployment is { } deployment)
             {
                 using var tx = db.Database.BeginTransaction();
-                if (!Safe() || !deployment.VerifyEngine(ResourcePath(grant), ct) ||
-                    !ApplicationDeploymentCatalogStore.CommitUninstall(ResourcePath(grant), deployment, grant.Scope,
+                if (!Safe() || !deployment.VerifyEngine(DeploymentRoots, ct) ||
+                    !ApplicationDeploymentCatalogStore.CommitUninstall(DeploymentRoots, deployment, grant.Scope,
                         StillApproved, () => DeploymentRemovalUncertain = true) ||
                     !BusinessUninstall.Consume(db, id)) return false;
                 tx.Commit();

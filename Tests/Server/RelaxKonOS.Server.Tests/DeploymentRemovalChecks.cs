@@ -248,15 +248,25 @@ internal static class DeploymentRemovalChecks
             && !OfflineBusinessRemoval.ValidSelection(code + "," + compose, true)
             && OfflineBusinessRemoval.ValidSelection(compose + "," + code, true) == (OperatingSystem.IsLinux() || OperatingSystem.IsWindows()));
         var source = ApplicationDeploymentSecretStore.CatalogRoot(original, options);
+        foreach (var separate in new[] { false, true })
         foreach (var custom in new[] { false, true })
         foreach (var interrupt in new[] { false, true })
         {
             var home = new TestHostEnvironment(Directory.CreateDirectory(Path.Combine(original.ContentRootPath,
-                $"offline-{custom}-{interrupt}")).FullName);
+                $"offline-{custom}-{separate}-{interrupt}")).FullName);
             options = custom ? new() { RootDirectory = "data/custom/apps" } : new();
             var server = Path.Combine(home.ContentRootPath, "data");
             var root = Directory.CreateDirectory(ApplicationDeploymentSecretStore.CatalogRoot(home, options)).FullName;
-            foreach (var name in new[] { "catalog.json", "secrets.json", "operations.json" })
+            if (separate)
+            {
+                options.SecretDirectory = Directory.CreateDirectory(Path.Combine(server, "private", "inputs")).FullName;
+                if (!OperatingSystem.IsWindows())
+                    File.SetUnixFileMode(options.SecretDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+            var roots = new DeploymentUninstallRoots(root, options.SecretDirectory ?? root);
+            var secretFile = Path.Combine(roots.Secrets, "secrets.json");
+            File.Copy(Path.Combine(source, "secrets.json"), secretFile);
+            foreach (var name in new[] { "catalog.json", "operations.json" })
                 File.Copy(Path.Combine(source, name), Path.Combine(root, name));
             var keys = DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(original.ContentRootPath, "keys")));
             var catalog = new ApplicationDeploymentCatalogStore(home, options);
@@ -270,14 +280,20 @@ internal static class DeploymentRemovalChecks
                 return app;
             }));
             var selection = captured!;
-            Check(selection.MatchesRoot(root) && selection.Ticket != null);
+            Check(selection.MatchesRoots(roots) && selection.Ticket != null);
             using var db = new RelaxKonOsDbContext(new DbContextOptionsBuilder<RelaxKonOsDbContext>()
                 .UseSqlite("Data Source=:memory:").Options);
             db.Database.OpenConnection();
             using var tx = db.Database.BeginTransaction();
             db.Database.ExecuteSqlRaw("CREATE TABLE application_deployment_roots(relative_path TEXT PRIMARY KEY) STRICT");
-            string? bound = null;
-            bool Bind() => selection.Bind(db, server, path => bound = path);
+            DeploymentUninstallRoots? bound = null;
+            bool Bind() => selection.Bind(db, server, value => bound = value);
+            var secretRelative = Path.GetRelativePath(home.ContentRootPath, roots.Secrets);
+            if (separate)
+            {
+                Check(!Bind() && bound == null && !selection.MatchesRoots(new(root, root)));
+                db.Database.ExecuteSqlInterpolated($"INSERT INTO application_deployment_roots VALUES ({secretRelative})");
+            }
             Check(Bind() == !custom);
             if (custom)
             {
@@ -287,22 +303,44 @@ internal static class DeploymentRemovalChecks
                     { RootDigest = ApplicationDeploymentValidation.Reference(outside) }).Bind(db, server, null));
                 var relative = Path.GetRelativePath(home.ContentRootPath, root);
                 db.Database.ExecuteSqlInterpolated($"INSERT INTO application_deployment_roots VALUES ({relative})");
-                Check(Bind() && bound == root);
+                Check(Bind() && bound == roots);
                 db.Database.ExecuteSqlInterpolated($"DELETE FROM application_deployment_roots WHERE relative_path={relative}");
                 Check(!Bind());
                 db.Database.ExecuteSqlInterpolated($"INSERT INTO application_deployment_roots VALUES ({relative})");
             }
-            Check(bound == root && !selection.MatchesRoot(server));
+            Check(bound == roots && !selection.MatchesRoots(new(server, server)));
             var started = false;
             bool Commit(bool allowed) => Bind() && ApplicationDeploymentCatalogStore.CommitUninstall(bound!, selection, scope,
                 () => allowed, () => started = true, () => { if (interrupt) throw new OperationCanceledException(); });
             Check(!Commit(false) && !started);
+            if (separate)
+            {
+                db.Database.ExecuteSqlInterpolated($"DELETE FROM application_deployment_roots WHERE relative_path={secretRelative}");
+                Check(!Commit(true) && !started);
+                db.Database.ExecuteSqlInterpolated($"INSERT INTO application_deployment_roots VALUES ({secretRelative})");
+                var secretBytes = File.ReadAllBytes(secretFile);
+                File.AppendAllText(secretFile, " ");
+                Check(!Commit(true) && !started);
+                File.WriteAllBytes(secretFile, secretBytes);
+                var other = secretFile + ".original";
+                File.Move(secretFile, other);
+                File.Copy(other, secretFile);
+                Check(!Commit(true) && !started);
+                File.Move(other, secretFile, true);
+                var mounts = Directory.CreateDirectory(Path.Combine(roots.Secrets, "mounts", id.ToString("N")));
+                var marker = Path.Combine(mounts.FullName, "unknown");
+                File.WriteAllText(marker, "unverified");
+                try { Commit(true); throw new InvalidOperationException("Unexpected mount accepted."); }
+                catch (InvalidDataException) { Check(!started && File.ReadAllText(marker) == "unverified"); }
+                File.Delete(marker);
+                Check(Bind() && !File.Exists(Path.Combine(roots.Catalog, "secrets.json")));
+            }
             var operations = Path.Combine(root, "operations.json");
             var bytes = File.ReadAllBytes(operations);
             File.AppendAllText(operations, " ");
             Check(!Commit(true) && !started);
             File.WriteAllBytes(operations, bytes);
-            Check(selection.MatchesRoot(root));
+            Check(selection.MatchesRoots(roots));
             try { Check(Commit(true) && !interrupt); }
             catch (OperationCanceledException) when (interrupt)
             {
@@ -310,6 +348,19 @@ internal static class DeploymentRemovalChecks
                 _ = new ApplicationDeploymentSecretStore(home, options, new EphemeralDataProtectionProvider(), blocked);
                 Reject(() => blocked.Find(id));
                 Check(secrets.Has(id, "TOKEN", 2));
+                if (separate)
+                {
+                    // The same physical directory under another name still has the
+                    // original file identities. Recovery must require the original path.
+                    var moved = roots.Secrets + "-moved";
+                    Directory.Move(roots.Secrets, moved);
+                    options.SecretDirectory = moved;
+                    var switched = new ApplicationDeploymentCatalogStore(home, options);
+                    _ = new ApplicationDeploymentSecretStore(home, options, keys, switched);
+                    Reject(() => switched.Find(id));
+                    Directory.Move(moved, roots.Secrets);
+                    options.SecretDirectory = roots.Secrets;
+                }
             }
             Check(started && !Commit(true));
             var reopened = new ApplicationDeploymentCatalogStore(home, options);
@@ -320,7 +371,7 @@ internal static class DeploymentRemovalChecks
             if (interrupt) RetainedVolumeChecks.Retire(reopened, store,
                 reopened.RemovalReceipt(id, review.PlanId, scope)!, scope, () => new(home, options));
         }
-        Console.WriteLine("Deployment offline decision checked default and registered roots, registration loss, drift, authority loss, interrupted publication, key isolation and scoped receipt.");
+        Console.WriteLine("PASS Deployment offline decision checked default and registered catalogs, separate secret roots, drift, mounts, interrupted publication, key and path isolation and scoped receipt.");
     }
 
     private static void Check(bool condition)

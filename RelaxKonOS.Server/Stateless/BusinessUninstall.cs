@@ -64,7 +64,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
         internal string Revision => Deployment?.Revision ?? Nginx?.Target.Revision ?? Inbound?.Revision ?? Certificate?.Revision ?? Compose?.Revision ?? Backup?.Revision ?? Tunnel?.Digest ?? Proxy?.Revision ?? Inventory!.Revision;
         internal bool Matches(RelaxKonOsDbContext db, Action<string>? bindBackup = null, Action<string>? bindCompose = null,
             Action<string>? bindCertificate = null, IProxyPlatformPaths? paths = null, bool sealedOnly = false, bool offline = false,
-            Action<string>? bindDeployment = null)
+            Action<DeploymentUninstallRoots>? bindDeployment = null)
         {
             if (Deployment != null) return Deployment.Bind(db, DirectoryOf(db), bindDeployment);
             if (Nginx != null) return Nginx.Matches(db, Scope, offline);
@@ -485,11 +485,11 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
                         !leases.TryGetValue(probe.Profile, out var held) || held.Mode != tunnel.Mode)) continue;
                     if (grant.Certificate != null && validateCertificate?.Invoke() != true) continue;
                     if (grant.Inbound != null && (inbound?.Selection != grant.Inbound || !await inbound.SealAsync(ct))) continue;
-                    string? deploymentRoot = null;
+                    DeploymentUninstallRoots? deploymentRoots = null;
                     if (!grant.Matches(db, paths: inbound?.Paths ?? certificatePaths, sealedOnly: true,
-                        bindDeployment: path => deploymentRoot = path)) continue;
-                    if (grant.Deployment is { } deployment && (deploymentRoot == null ||
-                        !deployment.VerifyEngine(deploymentRoot, ct))) continue;
+                        bindDeployment: roots => deploymentRoots = roots)) continue;
+                    if (grant.Deployment is { } deployment && (deploymentRoots == null ||
+                        !deployment.VerifyEngine(deploymentRoots, ct))) continue;
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
                 {
