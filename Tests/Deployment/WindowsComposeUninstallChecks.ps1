@@ -15,14 +15,14 @@ $select = [scriptblock]::Create($body.Substring(0,$end) + [Environment]::NewLine
     '[pscustomobject]@{Targets=$businessTargets; Selection=$businessSelection}')
 $index = 'a'*32
 $ordered = @(('bkm-' + ('a'*64)), ('hst-' + ('b'*64)))
-$ordered += @('sub','prf','tpf','tdf','bdf','cps','crt','inp') | ForEach-Object { "$_-$index-" + ('b'*64) }
+$ordered += @('sub','prf','tpf','tdf','bdf','cps','crt','inp','ngx') | ForEach-Object { "$_-$index-" + ('b'*64) }
 $flags = [ordered]@{
-    InboundAuthorization=$ordered[9]; CertificateAuthorization=$ordered[8]; ComposeAuthorization=$ordered[7]
+    NginxRetentionAuthorization=$ordered[10]; InboundAuthorization=$ordered[9]; CertificateAuthorization=$ordered[8]; ComposeAuthorization=$ordered[7]
     BackupAuthorization=$ordered[6]; TunnelAuthorizations=($ordered[4..5] -join ',')
     ProxyAuthorizations=($ordered[2..3] -join ','); HistoryAuthorization=$ordered[1]; BookmarkAuthorization=$ordered[0]
 }
 $combined = & $select @flags
-if ($combined.Selection -cne ($ordered -join ',') -or $combined.Targets.Count -ne 10) { throw 'Changed business order.' }
+if ($combined.Selection -cne ($ordered -join ',') -or $combined.Targets.Count -ne 11) { throw 'Changed business order.' }
 Write-Output 'PASS Windows canonical selection across all business categories with caller order within each batch'
 $code = "cps-$index-" + ('b'*64)
 $target = "docker.compose-sources.$index"
@@ -141,3 +141,18 @@ try { Assert-PlanReceipt $receipt $plan $steps 3; throw 'Unrelated inbound crede
 catch { if ($_.Exception.Message -ne 'Unexpected uninstall checkpoint.') { throw } }
 Write-Output 'PASS Windows inbound credential system retain-only selection, order, shared limit and exact stage six receipt'
 Write-Output 'PASS Windows empty inbound retirement selection, ordering, retain-only and cross-kind restrictions'
+$nginx = "ngx-$index-" + ('a'*64)
+$chosen = & $select -NginxRetentionAuthorization $nginx -InboundAuthorization $retire
+if ($chosen.Selection -cne "$retire,$nginx" -or $chosen.Targets[1] -cne "webserver.nginx-retained.$index") {
+    throw 'Unexpected Nginx retained data selection.'
+}
+foreach ($bad in @(
+    @{Mode='windowsUser'}, @{RemoveData=$true}, @{ResumePlan=('uplan-' + ('d'*32))},
+    @{NginxRetentionAuthorization=$nginx.ToUpperInvariant()}, @{NginxRetentionAuthorization=$retire},
+    @{NginxRetentionAuthorization="$nginx,$nginx"}, @{ProxyAuthorizations=($profiles -join ',')}
+)) {
+    if (!$bad.NginxRetentionAuthorization) { $bad.NginxRetentionAuthorization = $nginx }
+    try { & $select @bad | Out-Null; throw 'Unsafe retained Nginx selection.' }
+    catch { if ($_.Exception.Message -notin @('Invalid retained Nginx approval or uninstall mode.', 'Too many selected records.')) { throw } }
+}
+Write-Output 'PASS Windows retained Nginx selection, retain-only system mode, ordering, cross-kind rejection and shared limit'

@@ -122,7 +122,7 @@ internal class PinnedDirectoryReader
     }
 
     [DllImport("kernel32.dll")]
-    private static extern bool SetFileInformationByHandle(SafeFileHandle handle, int kind, ref byte value, uint size);
+    private protected static extern bool SetFileInformationByHandle(SafeFileHandle handle, int kind, ref byte value, uint size);
     [DllImport("libc")]
     private static extern int unlinkat(SafeFileHandle parent, string name, int flags);
 
@@ -283,7 +283,7 @@ internal class PinnedDirectoryReader
     }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern SafeFileHandle CreateFileW(string path, uint access, uint share, nint security,
+    private protected static extern SafeFileHandle CreateFileW(string path, uint access, uint share, nint security,
         uint disposition, uint flags, nint template);
     [DllImport("kernel32.dll")]
     private protected static extern bool GetFileInformationByHandle(SafeFileHandle handle, out WinInfo info);

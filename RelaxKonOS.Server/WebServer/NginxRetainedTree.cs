@@ -130,6 +130,72 @@ internal sealed class NginxRetainedTree(string parent) : PinnedDirectoryReader([
         return new(new(top.Stamp, Convert.ToHexString(digest.GetHashAndReset()), files, entries.Count - files, bytes), entries);
     }
 
+    // Reserve every file for deletion before the first irreversible step.
+    // A sharing violation on the last file must not destroy the first one.
+    internal bool Remove(Receipt approved, Func<bool> stillApproved, Action starting, CancellationToken ct)
+    {
+        var root = RetainedPath(approved.Id);
+        if (ReadReceipt(approved.Id) != approved) return false;
+        var snapshot = Capture(root, installed: false, witnessed: true, ct);
+        if (snapshot.Tree != approved.Tree) return false;
+        var pending = new List<Opened>();
+        var buffer = new byte[16384];
+        try
+        {
+            void Reserve(Entry item)
+            {
+                ct.ThrowIfCancellationRequested();
+                var path = Path.Combine(root, item.Relative);
+                RequireProtected(path, item.Digest == null);
+                if (item.Digest == null) return;
+                var leaf = Authorized(path, false, name => CreateFileW(name, 0x80010000, 1, 0, 3, 0x00200000, 0));
+                pending.Add(leaf);
+                RequirePlainStreams(leaf.Handle, false);
+                if (leaf.Stamp != item.Stamp || RandomAccess.GetLength(leaf.Handle) != item.Size)
+                    throw new IOException("Retained file replaced.");
+                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                long offset = 0;
+                while (offset < item.Size)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var count = RandomAccess.Read(leaf.Handle, buffer, offset);
+                    if (count == 0) throw new IOException("Retained file truncated.");
+                    hash.AppendData(buffer.AsSpan(0, count));
+                    offset += count;
+                }
+                if (Convert.ToHexString(hash.GetHashAndReset()) != item.Digest)
+                    throw new IOException("Retained file changed.");
+            }
+
+            foreach (var item in snapshot.Entries) Reserve(item);
+            var document = JsonSerializer.SerializeToUtf8Bytes(approved);
+            Reserve(new(Witness, Identify(Path.Combine(root, Witness)), Convert.ToHexString(SHA256.HashData(document)), document.Length));
+            // Re-enumerate while the original leaves and their ancestors are pinned.
+            var expected = snapshot.Entries.Select(e => e.Relative).Append(Witness).ToHashSet(StringComparer.Ordinal);
+            foreach (var folder in snapshot.Entries.Where(e => e.Digest == null).Prepend(new("", approved.Tree.RootStamp, null, 0)))
+            {
+                var path = folder.Relative == "" ? root : Path.Combine(root, folder.Relative);
+                using var hold = Authorized(path, true);
+                if (hold.Stamp != folder.Stamp) return false;
+                RequirePlainStreams(hold.Handle, true);
+                foreach (var child in Directory.EnumerateFileSystemEntries(path))
+                    if (!expected.Remove(Path.GetRelativePath(root, child))) return false;
+            }
+            if (expected.Count != 0 || !stillApproved()) return false;
+            ct.ThrowIfCancellationRequested();
+            starting();
+            byte delete = 1;
+            foreach (var file in pending)
+                if (!SetFileInformationByHandle(file.Handle, 4, ref delete, 1)) return false;
+        }
+        finally { foreach (var leaf in pending) leaf.Dispose(); }
+
+        foreach (var item in snapshot.Entries.Reverse())
+            if (item.Digest == null && !RemoveEmptyChild(Path.Combine(root, item.Relative), item.Stamp)) return false;
+        return RemoveEmptyChild(root, approved.Tree.RootStamp) &&
+            !Directory.EnumerateFileSystemEntries(parent).Any(p => string.Equals(p, root, StringComparison.OrdinalIgnoreCase));
+    }
+
     internal Receipt ReadReceipt(Guid id)
     {
         var root = RetainedPath(id);

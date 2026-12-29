@@ -14,6 +14,7 @@ param(
     [string] $ComposeAuthorization = '',
     [string] $CertificateAuthorization = '',
     [string] $InboundAuthorization = '',
+    [string] $NginxRetentionAuthorization = '',
     [ValidatePattern('\Abkm-[0-9a-f]{64}\z')][string] $BookmarkAuthorization,
     [ValidatePattern('\Ahst-[0-9a-f]{64}\z')][string] $HistoryAuthorization,
     [ValidatePattern('^uplan-[0-9a-f]{32}$')][string] $ResumePlan,
@@ -122,6 +123,14 @@ if ($InboundAuthorization) {
     $businessTargets += $kind + '.' + $InboundAuthorization.Substring(4,32)
     $approvalIds += $InboundAuthorization
 }
+if ($NginxRetentionAuthorization) {
+    if ($Mode -ne 'windowsSystem' -or $ResumePlan -or $RemoveData -or
+        $NginxRetentionAuthorization -cnotmatch '\Angx-[0-9a-f]{32}-[0-9a-f]{64}\z') {
+        throw 'Invalid retained Nginx approval or uninstall mode.'
+    }
+    $businessTargets += 'webserver.nginx-retained.' + $NginxRetentionAuthorization.Substring(4,32)
+    $approvalIds += $NginxRetentionAuthorization
+}
 if (@($businessTargets | Where-Object { $_ -cnotin 'browser.bookmarks','browser.history' }).Count -gt 16) {
     throw 'Too many selected records.'
 }
@@ -163,6 +172,7 @@ if ($Mode -eq 'windowsSystem' -and -not (Test-Administrator)) {
         '-Mode', $Mode, '-InstallRoot', (Quote-Argument $InstallRoot), '-DataRoot', (Quote-Argument $DataRoot))
     if ($RemoveComponents) { $elevationArguments += @('-RemoveComponents', (Quote-Argument $RemoveComponents)) }
     if ($CertificateAuthorization) { $elevationArguments += @('-CertificateAuthorization', $CertificateAuthorization) }
+    if ($NginxRetentionAuthorization) { $elevationArguments += @('-NginxRetentionAuthorization', $NginxRetentionAuthorization) }
     if ($InboundAuthorization) { $elevationArguments += @('-InboundAuthorization', $InboundAuthorization) }
     if ($ComposeAuthorization) { $elevationArguments += @('-ComposeAuthorization', $ComposeAuthorization) }
     if ($BackupAuthorization) { $elevationArguments += @('-BackupAuthorization', $BackupAuthorization) }

@@ -2,6 +2,11 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text.Json;
 using RelaxKonOS.Server.WebServer;
+using RelaxKonOS.Server.Endpoints;
+using RelaxKonOS.Server.Stateless;
+using RelaxKonOS.Protocol.WebServers;
+using RelaxKonOS.Server.Storage.Sqlite;
+using Microsoft.EntityFrameworkCore;
 
 [SupportedOSPlatform("windows")]
 internal static class NginxRetentionChecks
@@ -23,6 +28,47 @@ internal static class NginxRetentionChecks
 
     internal static void Run()
     {
+        var scope = new BusinessRemovalScope(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var target = new NginxRetainedInventory(Guid.NewGuid(), new string('A', 64), 2, 3, 20);
+        var review = NginxRetainedEndpoints.Review(scope, target);
+        var request = new AuthorizeNginxRetention(review, true);
+        Check(NginxRetainedEndpoints.Verified(scope, target.Id, request));
+        Check(!NginxRetainedEndpoints.Verified(scope, Guid.NewGuid(), request));
+        Check(!NginxRetainedEndpoints.Verified(scope, target.Id, request with { Confirmed = false }));
+        Check(!NginxRetainedEndpoints.Verified(scope with { SessionId = Guid.NewGuid() }, target.Id, request));
+        Check(!NginxRetainedEndpoints.Verified(scope with { WorkspaceId = Guid.NewGuid() }, target.Id, request));
+        Check(!NginxRetainedEndpoints.Verified(scope, target.Id,
+            new(review with { Target = target with { Bytes = 21 } }, true)));
+        var code = $"ngx-{target.Id:N}-" + new string('b', 64);
+        var other = $"inr-{Guid.NewGuid():N}-" + new string('c', 64);
+        Check(OfflineBusinessRemoval.ValidSelection(other + "," + code, true));
+        Check(!OfflineBusinessRemoval.ValidSelection(code, false));
+        Check(!OfflineBusinessRemoval.ValidSelection(code + "," + other, true));
+        Check(!OfflineBusinessRemoval.ValidSelection(code + "," + code, true));
+        Console.WriteLine("PASS Windows Nginx retention review binds exact inventory, scope, explicit confirmation and last system slot.");
+
+        using (var db = new RelaxKonOsDbContext(new DbContextOptionsBuilder<RelaxKonOsDbContext>()
+                   .UseSqlite("Data Source=:memory:").Options))
+        {
+            db.Database.OpenConnection();
+            var selection = new NginxRetainedSelection(review.PlanId, target, DateTimeOffset.FromUnixTimeSeconds(review.ExpiresUnixSeconds));
+            Check(NginxRetainedSelection.Find(db, scope, review.PlanId) == null);
+            using (var tx = db.Database.BeginTransaction())
+            {
+                Check(selection.Stage(db, scope));
+                tx.Rollback();
+            }
+            Check(NginxRetainedSelection.Find(db, scope, review.PlanId) == null);
+            Check(selection.Stage(db, scope));
+            Check(NginxRetainedSelection.Find(db, scope, review.PlanId) ==
+                new NginxRetainedRemovalReceipt(review.PlanId, target.Id, target.Revision));
+            Check(NginxRetainedSelection.Find(db, scope with { UserId = Guid.NewGuid() }, review.PlanId) == null);
+            Check(NginxRetainedSelection.Find(db, scope with { WorkspaceId = Guid.NewGuid() }, review.PlanId) == null);
+            db.Database.ExecuteSqlRaw("ALTER TABLE nginx_retained_removal_receipts ADD COLUMN extra TEXT");
+            Reject(() => NginxRetainedSelection.Find(db, scope, review.PlanId));
+            Console.WriteLine("PASS Windows Nginx receipt requires the original account, workspace and schema, and rolls back with the transaction.");
+        }
+
         var parent = Directory.CreateTempSubdirectory("rk-nginx-retained-").FullName;
         try
         {

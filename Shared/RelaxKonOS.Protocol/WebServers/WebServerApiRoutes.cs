@@ -7,6 +7,15 @@ public static class WebServerApiRoutes
 {
     private const string V1 = RelaxKonOsEndpoints.ApiVersionPrefix;
     public const string WebServers = $"/{V1}/webservers";
+    public const string Retained = "/nginx/retained";
+    public const string RetainedInventory = WebServers + Retained;
+    public const string RetainedReview = Retained + "/{id:guid}/uninstall/review";
+    public const string RetainedAuthorize = Retained + "/{id:guid}/uninstall/authorize";
+    public const string RetainedRevoke = Retained + "/uninstall/revoke";
+    public const string RetainedReceipt = Retained + "/uninstall/receipts/{plan}";
+    public static bool IsRetainedAuthorization(string? id) =>
+        id is { Length: 101 } && id.StartsWith("ngx-", StringComparison.Ordinal) && id[36] == '-' &&
+        id[4..36].All(char.IsAsciiHexDigitLower) && id[37..].All(char.IsAsciiHexDigitLower);
     public const string Native = WebServers + "/native";
     public const string NativeDiscover = Native + DiscoverPattern;
     public const string NativeById = Native + ByIdPattern;
@@ -53,3 +62,10 @@ public static class WebServerApiRoutes
     public const string CancelOperation = $"{WebServers}/operations/{{operationId}}/cancel";
     public const string CancelOperationPattern = "/operations/{operationId:guid}/cancel";
 }
+
+public sealed record NginxRetainedInventory(Guid Id, string Revision, int Files, int Directories, long Bytes);
+public sealed record NginxRetainedReview(string PlanId, NginxRetainedInventory Target, long ExpiresUnixSeconds, string Proof);
+public sealed record AuthorizeNginxRetention(NginxRetainedReview Review, bool Confirmed);
+public sealed record NginxRetainedAuthorization(string PlanId, Guid Id, string AuthorizationId, DateTimeOffset ExpiresAt);
+public sealed record RevokeNginxRetention(string AuthorizationId);
+public sealed record NginxRetainedRemovalReceipt(string PlanId, Guid Id, string Revision);

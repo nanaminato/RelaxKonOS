@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using RelaxKonOS.Protocol.WebServers;
 using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.Protocol.Certificates;
 using RelaxKonOS.Server.BackupRecovery;
@@ -23,6 +24,7 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
     IProxyPlatformPaths? inboundPaths = null)
 {
     private readonly IProxyPlatformPaths _paths = inboundPaths ?? new RelaxKonOS.Server.Proxy.Platform.ProxyPlatformPaths();
+    internal bool NginxRemovalUncertain { get; private set; }
     internal bool InboundRemovalUncertain { get; private set; }
     private readonly string[] ids = authorizations.Split(',');
     private int next;
@@ -36,6 +38,7 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
     private string? _composePath;
     private string? _backupPath;
     internal string ResourcePath(BusinessUninstall.Grant grant) =>
+        grant.Nginx != null ? grant.Nginx.PathOnDisk() :
         grant.Inbound != null ? InboundRecordTransition.Ledger(_paths) :
         grant.Certificate != null ? _certificatePath ?? throw new InvalidDataException() :
         grant.Compose != null ? _composePath ?? throw new InvalidDataException() :
@@ -71,6 +74,7 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             DockerApiRoutes.IsSourceAuthorization(items[offset])) offset++;
         if (offset < items.Length && CertificateApiRoutes.IsUninstallAuthorization(items[offset])) offset++;
         if (offset < items.Length && ProxyServerRoutes.IsInboundAuthorization(items[offset])) offset++;
+        if (offset < items.Length && OperatingSystem.IsWindows() && WebServerApiRoutes.IsRetainedAuthorization(items[offset])) offset++;
         return offset == items.Length;
     }
 
@@ -99,23 +103,23 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
     private static bool CheckSchema(RelaxKonOsDbContext db) =>
         !db.Database.SqlQueryRaw<int>("""
             SELECT 1 AS Value FROM main.sqlite_schema
-            WHERE type='trigger' AND tbl_name COLLATE NOCASE IN ('bookmarks','bookmark_removal_receipts','history_entries','history_removal_receipts','business_uninstall_grants','inbound_removal_receipts','inbound_subscription_removal_receipts','inbound_draft_removal_receipts')
+            WHERE type='trigger' AND tbl_name COLLATE NOCASE IN ('bookmarks','bookmark_removal_receipts','history_entries','history_removal_receipts','business_uninstall_grants','inbound_removal_receipts','inbound_subscription_removal_receipts','inbound_draft_removal_receipts','nginx_retained_removal_receipts')
             """).Any() &&
         !db.Database.SqlQueryRaw<int>("""
             SELECT 1 AS Value FROM main.sqlite_schema AS t, pragma_foreign_key_list(t.name) AS f
-            WHERE t.type='table' AND f."table" COLLATE NOCASE IN ('bookmarks','bookmark_removal_receipts','history_entries','history_removal_receipts','business_uninstall_grants','inbound_removal_receipts','inbound_subscription_removal_receipts','inbound_draft_removal_receipts')
+            WHERE t.type='table' AND f."table" COLLATE NOCASE IN ('bookmarks','bookmark_removal_receipts','history_entries','history_removal_receipts','business_uninstall_grants','inbound_removal_receipts','inbound_subscription_removal_receipts','inbound_draft_removal_receipts','nginx_retained_removal_receipts')
             """).Any();
 
     private bool Verify(RelaxKonOsDbContext db, bool requireSealed)
     {
-        if (Committed || purge && ids.Any(id => ProxyServerRoutes.IsInboundAuthorization(id) || CertificateApiRoutes.IsUninstallAuthorization(id) || BusinessUninstall.BackupId(id) || DockerApiRoutes.IsSourceAuthorization(id)) || !CheckSchema(db)) return false;
+        if (Committed || purge && ids.Any(id => WebServerApiRoutes.IsRetainedAuthorization(id) || ProxyServerRoutes.IsInboundAuthorization(id) || CertificateApiRoutes.IsUninstallAuthorization(id) || BusinessUninstall.BackupId(id) || DockerApiRoutes.IsSourceAuthorization(id)) || !CheckSchema(db)) return false;
         var current = new BusinessUninstall.Grant[ids.Length];
         if (grants != null) grants.CopyTo(current, 0);
         for (var i = next; i < ids.Length; i++)
         {
             var value = BusinessUninstall.Read(db, ids[i], requireSealed);
             if (value == null || grants != null && grants[i] != value || !value.Matches(db, path => _backupPath = path, path => _composePath = path,
-                path => _certificatePath = path, _paths, requireSealed)) return false;
+                path => _certificatePath = path, _paths, requireSealed, offline: true)) return false;
             current[i] = value;
         }
         if (current.Select(g => g.Resource).Distinct().Count() != ids.Length) return false;
@@ -212,6 +216,17 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             bool Safe() => Verify(db, true) && !ct.IsCancellationRequested &&
                 (!purge || expectedRevision != null && ReviewPurge() == expectedRevision);
             var owner = grant.Scope.UserId;
+            if (grant.Nginx is { } nginx)
+            {
+                using var tx = db.Database.BeginTransaction();
+                if (!Safe() || !nginx.Stage(db, grant.Scope) ||
+                    !nginx.Commit(StillApproved, () => NginxRemovalUncertain = true, ct) ||
+                    !BusinessUninstall.Consume(db, id)) return false;
+                tx.Commit();
+                NginxRemovalUncertain = false;
+                next++;
+                return true;
+            }
             if (grant.Inbound is { } inbound)
             {
                 using var tx = db.Database.BeginTransaction();

@@ -514,6 +514,20 @@ frps DTO 必需 `revision/appliedRevision`：首次未配置 revision=0；保存
 
 Windows frps 生命周期另需 `FrpLifecycle + frps` 授权。Profile 与 frps 配置读取均返回保存凭据，客户端直接显示；frps 编辑读取保留独立的审计。日志与审计不返回 TOML、受保护密钥载荷或 dashboard 密码。
 
+### 受管 Nginx 保留目录
+
+Windows 系统版下要求 `WebServersManage` 和当前工作区控制权。下列路径以 `/api/v1.0/webservers/nginx/retained` 为前缀，响应禁止缓存。服务端只接受目录编号，不接收磁盘路径。
+
+| 方法和相对路径 | 行为 |
+| --- | --- |
+| `GET` 根路径 | 读取 Helper 留下的目录编号、修订、文件数、子目录数和字节数。核验不全返回 409 |
+| `POST /{id}/uninstall/review` | 生成五分钟内有效的评审，绑定目标摘要和数量、计划号、账号、设备、工作区与会话 |
+| `POST /{id}/uninstall/authorize` | 原样提交 `review` 和 `confirmed=true`，签发 `ngx-` 开头的单目录授权。未确认或篡改评审返回 400，状态变化或重复提交返回 409 |
+| `POST /uninstall/revoke` | 提交 `authorizationId`，成功 204，未找到可撤销的授权 404 |
+| `GET /uninstall/receipts/{plan}` | 原账号在原工作区读取计划号、目录编号和已移除修订。没有匹配回执返回 404 |
+
+同目录新授权替换旧授权。停服时重验会话与授权，卸载器仍须核实磁盘内容。签发授权本身不删除数据。[处置限制及失败核对](../applications/RelaxKonOS.WebServerManager.Design.md#独立处置-windows-系统版保留目录)。
+
 ### 入站代理凭据管理
 
 固定版本和受管归档的入站发布通过 `POST /api/v1.0/proxy-server/recovery` 对账。Helper 的 `ProxyServerPublicationReceipt` 按原操作号、候选摘要及上次发布摘要匹配。固定版本首次发布或保留文件重装后没有上次发布，`PreviousHash` 可为空，即使目录中已有配置文件。受管归档仍要求已有配置身份。仅凭配置文件存在不能确认发布。固定版本补偿后需重新校验授权并显式启动服务。

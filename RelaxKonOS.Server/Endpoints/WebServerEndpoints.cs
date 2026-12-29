@@ -17,6 +17,7 @@ public static class WebServerEndpoints
         var group = app.MapGroup(WebServerApiRoutes.WebServers).RequireAuthorization(ReadPolicy)
             .WithTags("WebServers").RequireHostFeature(ServerHostFeature.WebServer);
         var manage = group.MapGroup("").RequireAuthorization(ManagePolicy);
+        NginxRetainedEndpoints.Map(manage);
         group.MapGet(WebServerApiRoutes.CurrentNginxPattern, async (RelaxKonOS.Server.WebServer.WebServerMetadataRepository metadata,
             RelaxKonOS.Server.WebServer.IWebServerManager manager, CancellationToken ct) =>
         {
