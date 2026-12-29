@@ -966,6 +966,16 @@ if sys.argv[3:] in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-rec
 
         if sys.argv[3] == "--inbound-receipt":
             expected = json.loads(record.read_bytes())
+            if "retainedDraft" in expected:
+                rows = api(credentials)
+                assert len(rows) == 2 and {row["id"] for row in rows} == {expected["retainedDraft"], expected["retained"]}
+                owner, = api(principals)
+                assert owner["credentialCount"] == 2 and all(row["principalId"] == owner["id"] for row in rows)
+                receipt = api(principals + "/uninstall/receipts/" + expected["plan"])
+                assert receipt == dict(planId=expected["plan"], principalId=expected["removed"])
+                api(credentials + "/uninstall/receipts/" + expected["plan"], expected=404)
+                print("PASS LinuxSystem client principal receipt confirmed, both access records and their owner preserved", flush=True)
+                raise SystemExit(0)
             sibling, = api(credentials)
             assert sibling["id"] == expected["retained"] and sibling["enabled"] and not sibling["applied"]
             receipt = api(credentials + "/uninstall/receipts/" + expected["plan"])
@@ -1111,6 +1121,17 @@ if sys.argv[3:] in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-rec
         with socket.create_connection(("127.0.0.1", 5000), timeout=6) as channel:
             with management.wrap_socket(channel, server_hostname="127.0.0.1") as tls:
                 pin = hashlib.sha256(tls.getpeercert(True)).hexdigest().upper()
+        if Path("/opt/test-inbound-principal").exists():
+            assert not combined
+            extra["retainedDraft"] = selected
+            mutation(principals, dict(displayName="Offline", relaxKonOSUserId="linked"))
+            unused, = [row for row in api(principals) if row["id"] != owner["id"]]
+            selected = unused["id"]
+            route = principals + "/" + selected + "/uninstall/"
+            review = api(route + "review", method="POST")
+            approval = api(route + "authorize", dict(review=review, confirmed=True))
+            assert approval["principalId"] == selected and approval["planId"] == review["planId"]
+            assert re.fullmatch("inp-" + selected.replace("-", "") + "-[a-f0-9]{64}", approval["authorizationId"])
         if combined:
             extra["certificate"] = offer_leaf(free)
         with record.open("x") as output:

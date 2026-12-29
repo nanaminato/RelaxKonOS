@@ -83,15 +83,21 @@ class InboundHandoffReviewTest {
             } }
             rule.waitUntil(25_000) { !model.state.busy && model.state.facts != null }
             val credentials = requireNotNull(model.state.facts).credentials
-            val selected = credentials.single { it.id == host[3] }
-            check(credentials.size == 2 && !selected.enabled && selected.name == "offline")
+            val principal = requireNotNull(model.state.facts).principals.singleOrNull { it.id == host[3] }
+            val selected = principal ?: credentials.single { it.id == host[3] }
+            check(credentials.size == 2 && selected.eligible)
+            if (principal != null) {
+                check(principal.userId == "linked" && principal.displayName == "Offline" && credentials.none { it.id == host[3] })
+            } else check(selected.label == "offline")
             rule.onAllNodesWithText(rule.activity.getString(R.string.proxy_server_access_title))
                 .filter(hasClickAction()).onFirst().performScrollTo().performClick()
             send("INVENTORY")
             fun review() {
-                action(R.string.proxy_server_uninstall_source).performScrollTo().assertIsEnabled().performClick()
+                action(if (principal != null) R.string.proxy_server_uninstall_principal
+                    else R.string.proxy_server_uninstall_source).performScrollTo().assertIsEnabled().performClick()
                 rule.waitUntil(15_000) { model.uninstallReview != null || model.uninstallMessage != null }
                 check(model.uninstallReview?.target == selected)
+                if (principal != null) rule.onNodeWithText("linked", substring = true).assertExists()
                 rule.onNodeWithText(requireNotNull(model.uninstallReview).plan).assertExists()
             }
             fun issue(): InboundUninstallGrant {
