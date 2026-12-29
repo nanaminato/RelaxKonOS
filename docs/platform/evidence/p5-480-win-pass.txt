@@ -1,0 +1,8 @@
+PASS Windows 480 bundle and script verified, private test directory
+PASS WindowsSystem clean loopback installation with Guardian disabled
+PASS Compose storage changed and restored across two Core starts
+PASS docker.custom-compose.sources survived configuration reset, blocked purge before shutdown, Core 8332 Helper 2200
+PASS retained uninstall uplan-0d7d6960c9b14417bafcbb22edeafa41
+PASS stable identity and preserved docker.custom-compose.sources still blocked purge after reinstall
+PASS empty custom storage cleared docker.custom-compose.sources
+PASS WindowsSystem confirmed purge after verified custom Compose sample cleanup uplan-dfd517dca25641b99a18c7dfd499295e

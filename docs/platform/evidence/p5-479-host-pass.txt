@@ -1,0 +1,8 @@
+PASS firewall responsibilities retained independently of operation settlement, missing, view and case checks.
+PASS SMB protected operations, durable replay, target exclusion and conditional transitions.
+PASS Firewall event chronology, exact before-state, probe failure and one-shot removal confirmation.
+PASS Firewall policy elevation, shared exclusion, isolated receipts, replay and guarded recovery.
+PASS Firewall durable dispatch, host exclusion, receipt recovery, three path checks and guarded restore.
+PASS Firewall linked-family approval invalidated after dependency acquire and release.
+PASS Firewall ownership witness, shared release, external reuse, drift and protected restart.
+Host storage migrations, profile repository and subscription receipts passed.

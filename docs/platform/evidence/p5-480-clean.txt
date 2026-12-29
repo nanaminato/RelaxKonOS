@@ -1,0 +1,3 @@
+PASS no temporary test account or profile
+PASS Windows system services, processes, program and platform data absent, original empty audit directory retained
+PASS Windows 480 staging removed

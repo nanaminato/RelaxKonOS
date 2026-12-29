@@ -1,0 +1,62 @@
+archive 689dec013f697e0c3bbbd73351a7e47519bf30b5c1a01de64951a23e9810a0c7 279060480
+bundle: OK
+PASS verified systemd runner
+PASS Core registered custom deployment root, retained after config reset, rejected purge before stop
+PASS LinuxSystem previous Compose source after reset blocked purge before Core and Guardian shutdown
+PASS default and previous backup roots independently blocked purge before Core and Guardian shutdown
+PASS competing install and purge rejected under system deployment lock
+PASS release installation and independent systemd Agent
+PASS ambient, omitted, empty, malformed and repeated cleanup selections rejected before host startup
+PASS unverifiable SMB retain and purge rejected before stop, detach or cleanup
+PASS managed ACME directory and dangling certificate root both refused before stop
+PASS control-only database records preserved before stop, detach and purge
+PASS explicit Mihomo selection did not bypass six runtime data guards
+PASS reverse bind alias blocked before stop, detach or purge
+PASS interrupted component transactions blocked both retention and purge before shutdown
+PASS pending module startup rejected before stop and preserved for Core
+PASS explicit Guardian health input excludes inherited environment and refuses disabled endpoint
+PASS Compose source, temporary project, ambiguous receipts and linked ledgers blocked before shutdown
+PASS retained deployment catalog blocked before either service stopped
+PASS published purge check rejected redirected ancestor and database, module state and lock aliases
+PASS proxy profile, running operation, TUN staging and publication independently blocked purge before shutdown
+PASS expired FRPC publication blocked component and data removal until restored
+PASS all twelve pending Docker operations blocked system purge before shutdown
+PASS firewall responsibility alone blocked system purge, Server and Guardian unchanged
+PASS tailscale.operations pending index blocked system purge before shutdown, settled index allowed review
+PASS tailscale.login pending index blocked system purge before shutdown, settled index allowed review
+PASS orphan draft and settled subscription blocked before either service stopped
+PASS pending subscription and PostgreSQL backup claims blocked purge before shutdown
+PASS script queue SIGKILL takeover, one interrupted execution, changed command refused, successor ran once 4bbae383-1ab6-4c6b-9d8f-deaffd79bb8d 1 2 a59eb29c-1569-45d5-88aa-61029312acc0
+PASS equivalent workload IDs blocked before launch, same script receipt and Core through repair 5e8e448e-0bcb-4a52-9964-9a793dab2818 639
+PASS LinuxSystem controller restart 7622 7662 7650a912f6704e8a852631400fa44377 3 4 same run False children [7654, 7694]
+PASS LinuxSystem controller SIGKILL 7662 7750 7650a912f6704e8a852631400fa44377 4 5 same run False children [7654, 7694, 7782]
+PASS Guardian event takeover during Core outage, exact replay, two committed events and one resolved alert 6ce7ba9915ea4bc999131238d20451cc bf82df79-a7f5-4f19-bc60-eb06e0799a17 7750 7820 6 7 0 2
+PASS Guardian blocked hidden and changed live workload before stopping services
+PASS dependent workload, implicit stop and mixed removal blocked before service stop
+PASS changed systemd unit blocked before service stop
+PASS system uninstall uplan-ae75815bb2e3432aa2f1c2bed82a3620 steps 4 keep True purge False
+PASS workload continued across three watchdog intervals
+PASS reattach running workload and Agent, purge = False
+PASS system uninstall uplan-ca922d5e0e3e48fa87c3b020c9a5c7f2 steps 5 keep True purge True
+PASS changed endpoint rejected before activation
+PASS reattach running workload and Agent, purge = True
+PASS pending package blocked renewal, PostgreSQL backup, subscription refresh and both key commands
+PASS unprivileged offline renewal rejected dangling package files and aliased lock and policy without a scan
+PASS installed certificate service wrote one protected scan through the data link while Core stayed offline
+PASS late dangling runtime link blocked all mixed cleanup before dispatch
+PASS substituted component checkpoint blocked completion and retained both files
+PASS real maintenance SIGKILL, preserved intent, same and different selection and purge refused before stop
+PASS system uninstall uplan-3f2d75aeebe34b5fa13a30a9c1ac3e75 steps 7 keep False purge False
+PASS retained component check preserved module state, ownership and restart
+PASS system uninstall uplan-9eecea313a0e4138b291aa7e0075c7b0 steps 8 keep False purge True
+PASS explicit Mihomo footprint check only, no ambient FRP or data root override
+PASS late system purge refused and identity recovered operation uplan-43b58a79d49a4b1c8da40182225fc30c
+PASS late system purge refused and identity recovered directory uplan-72b1b013811940c5a0d2f1a48808cd17
+PASS late system purge refused and identity recovered content uplan-62b68f8d20bb4c8591aac5797b4ebdff
+PASS late system purge refused and identity recovered sqlite uplan-78213cf49b1449fcadba04b1c4dd30b4
+PASS system uninstall uplan-a0bd3b8848e847f0b19009700236bbe7 steps 6 keep False purge True
+PASS independent system Guardian
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed

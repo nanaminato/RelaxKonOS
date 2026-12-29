@@ -1,0 +1,11 @@
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+purge-blocked retained=docker.custom-compose.sources. Data was preserved.
+PASS LinuxUser custom Compose source retained before stopping Core after switching to default directory
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+purge-blocked retained=docker.custom-compose.sources. Data was preserved.
+PASS LinuxUser original registered Compose root blocked purge after same-identity reinstall
+PASS LinuxUser confirmed purge after transferring custom Compose source, external copy intact
+status 0
+PASS LinuxUser temporary uploads removed
