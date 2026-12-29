@@ -1,4 +1,4 @@
-"""Run isolated WindowsSystem backup, proxy, certificate, Compose or tunnel handoffs from an Android emulator.
+"""Run isolated WindowsSystem backup, proxy, certificate, Compose, Nginx or tunnel handoffs from an Android emulator.
 
 Uses a pinned SSH alias and a temporary APK pair in a read-only test AVD.
 Neither test credentials nor live authorization codes belong in argv or logs.
@@ -46,11 +46,13 @@ def run(args):
     backup_case = args.kind == "backup"
     proxy_case = args.kind == "proxy"
     inbound_case = args.kind in ("inbound", "principal", "subscription", "draft", "retire", "retire-uninstall")
-    tls_case = inbound_case or args.kind == "certificate"
+    nginx_case = args.kind == "nginx"
+    tls_case = nginx_case or inbound_case or args.kind == "certificate"
     compose_case = args.kind == "compose"
     retirement = args.kind == "retire"
     deferred = args.kind == "retire-uninstall"
-    scenario = ("-ExerciseInboundAndroidOnly -RetirementHandoff" if deferred else
+    scenario = ("-ExerciseNginxAndroidOnly" if nginx_case else
+                "-ExerciseInboundAndroidOnly -RetirementHandoff" if deferred else
                 "-ExerciseInboundAndroidOnly -InboundRetirement" if retirement else
                 "-ExerciseInboundAndroidOnly -InboundDraft" if args.kind == "draft" else
                 "-ExerciseInboundAndroidOnly -InboundSubscription" if args.kind == "subscription" else
@@ -125,7 +127,7 @@ try {""".replace("HELPER", helper), 1)
                     print(line, flush=True)
                 if re.fullmatch("FIXTURE ERROR [0-9]+", line):
                     raise RuntimeError(line)
-                if re.fullmatch(r"PASS (?:WindowsSystem|Windows Android retirement) [A-Za-z0-9 ,.-]+", line) and not re.search("inr-|inc-|inp-|ins-|ind-|crt-|cps-|bdf-|tpf-|tdf-|sub-|prf-", line):
+                if re.fullmatch(r"PASS (?:WindowsSystem|Windows Android retirement) [A-Za-z0-9 ,.-]+", line) and not re.search("ngx-|uplan-|inr-|inc-|inp-|ins-|ind-|crt-|cps-|bdf-|tpf-|tdf-|sub-|prf-", line):
                     print(line, flush=True)
                     passed.add(line)
 
@@ -187,11 +189,14 @@ try {""".replace("HELPER", helper), 1)
             android("reverse", "--no-rebind", f"tcp:{port}", f"tcp:{port}")
             stack.callback(android, "reverse", "--remove", f"tcp:{port}")
             print("PASS WindowsSystem pinned TLS leaf and private Android loopback", flush=True)
-        name = ("rk-inbound-" if inbound_case else "rk-certificate-" if tls_case else "rk-compose-" if compose_case else "rk-backup-" if backup_case else "rk-proxy-" if proxy_case else "rk-tunnel-") + secrets.token_hex(16)
+        name = ("rk-nginx-" if nginx_case else "rk-inbound-" if inbound_case else "rk-certificate-" if tls_case else "rk-compose-" if compose_case else "rk-backup-" if backup_case else "rk-proxy-" if proxy_case else "rk-tunnel-") + secrets.token_hex(16)
         local = android("forward", "tcp:0", "localabstract:" + name)
         require(local.isdigit(), "Invalid ADB pipe")
         stack.callback(android, "forward", "--remove", "tcp:" + local)
-        if inbound_case:
+        if nginx_case:
+            case = "app.relaxkonos.mobile.ui.manage.websites.NginxRetentionHandoffTest#windowsSystem"
+            pipe = "nginxPipe"
+        elif inbound_case:
             case = "app.relaxkonos.mobile.ui.manage.proxyserver.InboundHandoffReviewTest#windowsSystem"
             pipe = "inboundPipe"
         elif tls_case:
@@ -236,7 +241,7 @@ try {""".replace("HELPER", helper), 1)
                 if tls_case:
                     # Instrumentation can include UI content. Report only test line numbers.
                     report = runner.communicate(timeout=20)[0]
-                    frames = re.findall(rb"(?:Inbound|Certificate)HandoffReviewTest\.kt:(\d+)", report)
+                    frames = re.findall(rb"(?:NginxRetentionHandoffTest|(?:Inbound|Certificate)HandoffReviewTest)\.kt:(\d+)", report)
                     print(args.kind.title(), "test frames", [int(line) for line in frames[:6]], flush=True)
                 raise RuntimeError("Android step failed: " + expected)
             print("PASS Android " + expected, flush=True)
@@ -250,7 +255,7 @@ try {""".replace("HELPER", helper), 1)
             require(re.fullmatch(r"uplan-([0-9a-f]{32}) inr-(?!\1)[0-9a-f]{32}-[0-9a-f]{64} inr-\1-[0-9a-f]{64}", approval),
                     "Invalid deferred retirement reply")
         elif tls_case:
-            code = ("ind-" if args.kind == "draft" else "ins-" if args.kind == "subscription" else "inp-" if args.kind == "principal" else "inc-" if inbound_case else "crt-") + suffix
+            code = ("ngx-" if nginx_case else "ind-" if args.kind == "draft" else "ins-" if args.kind == "subscription" else "inp-" if args.kind == "principal" else "inc-" if inbound_case else "crt-") + suffix
             require(re.fullmatch("uplan-[0-9a-f]{32} " + code + " " + code, approval) and len(set(approval.split())) == 3,
                     "Invalid TLS handoff approvals")
         elif compose_case:
@@ -288,7 +293,11 @@ try {""".replace("HELPER", helper), 1)
         if args.kind == "principal":
             require(any("inbound principal receipt kept both credentials" in line for line in passed),
                     "Missing principal receipt")
-        checks = (("empty configuration still blocked purge before retirement",
+        checks = (("Android Nginx cancelled, revoked first grant and superseded previous selection",
+                   "Android cleared displayed Nginx authorization after offline removal",
+                   "only approved retained Nginx tree removed by stage six",
+                   "Nginx removal receipt retained after reinstall, cancelled plan absent, spent code refused and final purge complete") if nginx_case else
+                  ("empty configuration still blocked purge before retirement",
                    "Android retirement superseded previous selection and revoked first code",
                    "cancelled retirement blocked before stop and exact stage six target committed",
                    "Android retirement dialog cleared after shutdown",
@@ -327,6 +336,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     for option in ("device", "host", "ssh-config", "release", "sha256"):
         parser.add_argument("--" + option, required=True)
-    parser.add_argument("--kind", required=True, choices=("backup", "proxy", "compose", "certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall", "tunnel-definition", "tunnel-profile"))
+    parser.add_argument("--kind", required=True, choices=("backup", "proxy", "compose", "nginx", "certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall", "tunnel-definition", "tunnel-profile"))
     parser.add_argument("--confirm-machine-changes", action="store_true")
     run(parser.parse_args())

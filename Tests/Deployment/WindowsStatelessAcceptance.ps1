@@ -47,6 +47,7 @@ param(
     [switch] $ExerciseNginxRetentionOnly,
     [switch] $ExerciseNginxRecoveryOnly,
     [switch] $ExerciseNginxDesktopOnly,
+    [switch] $ExerciseNginxAndroidOnly,
     [switch] $ExerciseNginxBookmarkOnly,
     [switch] $ExerciseNginxBookmarkConflictOnly,
     [ValidatePattern('^[a-fA-F0-9]{64}$')][string] $GuardianTreeSha256,
@@ -71,7 +72,7 @@ $inboundExercise = $ExerciseRetirementUninstallOnly -or $ExerciseInboundRuntimeO
 $certificateExercise = $inboundExercise -or $ExerciseCertificateUninstallOnly -or $ExerciseCertificateDesktopOnly -or $ExerciseCertificateAndroidOnly
 $desktopRecords = $ExerciseNginxDesktopOnly -or $ExerciseInboundDesktopOnly -or $ExerciseCertificateDesktopOnly -or $ExerciseComposeDesktopOnly -or $browserDesktop -or $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
 $nginxBookmark = $ExerciseNginxBookmarkOnly -or $ExerciseNginxBookmarkConflictOnly
-$nginxClient = $ExerciseNginxDesktopOnly
+$nginxClient = $ExerciseNginxDesktopOnly -or $ExerciseNginxAndroidOnly
 $runningNginx = $nginxClient -or $ExerciseRunningNginxOnly -or $nginxBookmark -or $ExerciseNginxRetentionOnly -or $ExerciseNginxRecoveryOnly
 $exerciseNginx = $ExerciseNginxOnly -or $runningNginx
 $exerciseBackup = $ExerciseBackupAndroidOnly -or $ExerciseBackupLockedOnly -or $ExerciseBackupUninstallOnly -or $ExerciseBackupDesktopOnly -or $ExerciseBackupCustomOnly
@@ -118,7 +119,7 @@ if ($exerciseNginx) {
         throw 'Expected a clean VM and pinned Nginx archive.'
     }
 }
-if ($ExerciseInboundAndroidOnly -or $ExerciseCertificateAndroidOnly -or $ExerciseComposeAndroidOnly -or $ExerciseProxyAndroidOnly -or $ExerciseBackupAndroidOnly -or $ExerciseTunnelAndroid) {
+if ($ExerciseNginxAndroidOnly -or $ExerciseInboundAndroidOnly -or $ExerciseCertificateAndroidOnly -or $ExerciseComposeAndroidOnly -or $ExerciseProxyAndroidOnly -or $ExerciseBackupAndroidOnly -or $ExerciseTunnelAndroid) {
     if (![Console]::IsInputRedirected -or ![Console]::IsOutputRedirected) { throw 'Requires the private Android acceptance pipes.' }
     $mobileSecret = [Console]::ReadLine()
     if ($mobileSecret -cnotmatch '\AAa1![0-9a-f]{60}\z') { throw 'Expected a one-time test account secret.' }
@@ -246,7 +247,7 @@ function Read-Identity {
 function Install-Candidate {
     $tls = if ($useHttps) { 'self-signed' } else { 'none' }
     # The app validates the IP SAN even after reviewing the self-signed leaf.
-    $identities = if ($ExerciseInboundAndroidOnly -or $ExerciseBookmarkUninstallOnly) { @{SelfSignedIdentities='localhost,127.0.0.1'} } else { @{} }
+    $identities = if ($ExerciseNginxAndroidOnly -or $ExerciseInboundAndroidOnly -or $ExerciseBookmarkUninstallOnly) { @{SelfSignedIdentities='localhost,127.0.0.1'} } else { @{} }
     & $install @options -BundlePath $Bundle -ServerPort $port -NetworkProfile local -CertificateMode $tls @identities
     if ($useHttps) {
         $config = Join-Path $program ('versions\' + (Read-Record).version + '\server\appsettings.host.json')
@@ -1847,32 +1848,54 @@ public static class RetainedTreeLock {
             Write-Output 'PASS WindowsSystem journal lock preserved original Nginx receipt, refused replay and blocked purge before reconciliation'
         }
         if ($nginxClient) {
-            $handoff = Start-DesktopHandoff 'nginx' $id.ToString('D')
-            $child = $handoff.Child
-            try {
+            $child = $null
+            if ($ExerciseNginxAndroidOnly) {
+                Assert-TestListener
+                [Console]::WriteLine("MOBILE $port $accountName $script:certificatePin $($id.ToString('D'))")
+                if ([Console]::ReadLine() -cnotmatch '\A(uplan-[a-f0-9]{32}) (ngx-[a-f0-9]{32}-[a-f0-9]{64}) (ngx-[a-f0-9]{32}-[a-f0-9]{64})\z') {
+                    throw 'Invalid Android Nginx selection.'
+                }
+                $selection = @{Plan=$Matches[1];Revoked=$Matches[2];Code=$Matches[3]}
+            } else {
+                $handoff = Start-DesktopHandoff 'nginx' $id.ToString('D')
+                $child = $handoff.Child
                 $selection = $handoff.Selection
+            }
+            try {
                 $pattern = '\Angx-' + $id.ToString('N') + '-[a-f0-9]{64}\z'
                 if ($selection.Code -cnotmatch $pattern -or $selection.Revoked -cnotmatch $pattern -or
                     $selection.Code -ceq $selection.Revoked -or $selection.Plan -cnotmatch '\Auplan-[a-f0-9]{32}\z' -or
-                    $selection.Plan -ceq $accepted.planId -or $selection.Revision -cne $witness.Tree.Revision) {
-                    throw 'Invalid desktop Nginx selection.'
+                    $selection.Plan -ceq $accepted.planId -or ($child -and $selection.Revision -cne $witness.Tree.Revision)) {
+                    throw 'Invalid Nginx selection.'
                 }
                 Assert-Blocked @{NginxRetentionAuthorization=$selection.Revoked} $denied
                 Assert-Blocked $flags $denied
                 $flags = @{NginxRetentionAuthorization=$selection.Code}
                 $accepted = @{planId=$selection.Plan}
-                Write-Output 'PASS Windows desktop Nginx HWND, matching inventory, cancellation, hidden code, revocation and supersession'
-                $result = Invoke-Removal $flags
-                $child.StandardInput.WriteLine('REMOVED')
-                $reply = $child.StandardOutput.ReadLineAsync()
-                if (!$reply.Wait(30000) -or $reply.Result -cne 'CLOSED' -or !$child.WaitForExit(10000) -or $child.ExitCode) {
-                    throw 'Desktop Nginx handoff did not close.'
+                if ($child) {
+                    Write-Output 'PASS Windows desktop Nginx HWND, matching inventory, cancellation, hidden code, revocation and supersession'
+                } else {
+                    Write-Output 'PASS WindowsSystem Android Nginx cancelled, revoked first grant and superseded previous selection'
                 }
-                Write-Output 'PASS Windows desktop cleared displayed Nginx authorization after offline removal'
+                $result = Invoke-Removal $flags
+                if ($child) {
+                    $child.StandardInput.WriteLine('REMOVED')
+                    $reply = $child.StandardOutput.ReadLineAsync()
+                    if (!$reply.Wait(30000) -or $reply.Result -cne 'CLOSED' -or !$child.WaitForExit(10000) -or $child.ExitCode) {
+                        throw 'Desktop Nginx handoff did not close.'
+                    }
+                    Write-Output 'PASS Windows desktop cleared displayed Nginx authorization after offline removal'
+                } else {
+                    [Console]::WriteLine('MOBILE REMOVED')
+                    if ([Console]::ReadLine() -cne 'CLOSED') { throw 'Android Nginx handoff did not close.' }
+                    Write-Output 'PASS WindowsSystem Android cleared displayed Nginx authorization after offline removal'
+                }
             } finally {
-                $child.StandardInput.Close()
-                if (!$child.WaitForExit(5000)) { $child.Kill() }
-                $child.Dispose()
+                if ($child) {
+                    $child.StandardInput.Close()
+                    if (!$child.WaitForExit(5000)) { $child.Kill() }
+                    $child.Dispose()
+                }
             }
         } else { $result = Invoke-Removal $flags }
         $stage = @($result.completed | Where-Object stage -ceq 'ProcessExplicitBusinessData')
@@ -1890,7 +1913,7 @@ public static class RetainedTreeLock {
         $receipt = Invoke-BookmarkTest "$api/uninstall/receipts/$($accepted.planId)" '' 200 GET | ConvertFrom-Json
         if ($receipt.id -ne $id -or $receipt.revision -cne $witness.Tree.Revision -or $receipt.planId -cne $accepted.planId -or
             (Invoke-BookmarkTest $api '' 200 GET) -cne '[]') { throw 'Missing Nginx removal receipt.' }
-        if ($nginxClient) {
+        if ($ExerciseNginxDesktopOnly) {
             $proof = $id.ToString('D') + '|' + $accepted.planId + '|' + $witness.Tree.Revision
             $handoff = Start-DesktopHandoff 'nginx' $proof
             $child = $handoff.Child
@@ -3226,7 +3249,7 @@ if ($exerciseRecords) {
         $profilePath = Join-Path "$env:SystemDrive\Users" $accountName
         if (Test-Path -LiteralPath $profilePath) { throw 'Unexpected profile.' }
         $secret = 'Aa1!' + [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(30))
-        if ($ExerciseInboundAndroidOnly -or $ExerciseCertificateAndroidOnly -or $ExerciseComposeAndroidOnly -or $ExerciseProxyAndroidOnly -or $ExerciseBackupAndroidOnly -or $ExerciseTunnelAndroid) { $secret = $mobileSecret }
+        if ($ExerciseNginxAndroidOnly -or $ExerciseInboundAndroidOnly -or $ExerciseCertificateAndroidOnly -or $ExerciseComposeAndroidOnly -or $ExerciseProxyAndroidOnly -or $ExerciseBackupAndroidOnly -or $ExerciseTunnelAndroid) { $secret = $mobileSecret }
         $secure = ConvertTo-SecureString $secret -AsPlainText -Force
         $account = New-LocalUser -Name $accountName -Password $secure -AccountExpires (Get-Date).AddMinutes(15)
     }
