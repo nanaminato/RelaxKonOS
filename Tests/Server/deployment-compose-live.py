@@ -180,14 +180,14 @@ def verify(api, docker, restart, data, repository, calls, env, handoff, *, diges
         return value
 
     def before_completion():
-        # Reopen only the application ledger at the activation boundary. The Docker
+        # Reopen only the application ledger just before completion. The Docker
         # receipt, verified catalog and actual resources remain as installed.
         ledger = root/'operations.json'
         state = json.loads(ledger.read_bytes())
         item, = (entry for entry in state['entries'] if entry['operation']['operationId'] == operation['operationId'])
         op = item['operation']
         assert op['state'].lower() == 'succeeded' and item['compose']['receiptId']
-        op.update(state='running', stage='activating')
+        op.update(state='running', stage='deactivating' if op['kind'].lower() == 'delete' else 'activating')
         if 'completedAt' in op:
             op['completedAt'] = None
         ledger.write_text(json.dumps(state))
@@ -197,6 +197,52 @@ def verify(api, docker, restart, data, repository, calls, env, handoff, *, diges
     assert wait(operation)['targetRevisionId'] == revision and proof() == original
     assert sorted(ids) == sorted(docker('ps', '-q', '--no-trunc').splitlines()) and visit(18089) == marker
     print('PASS managed activation replay confirmed original engine resources and kept encrypted proof', flush=True)
+
+    def retain(key, expected='succeeded'):
+        return wait(api(path, dict(confirmed=True, deleteVolumes=False), method='DELETE',
+                        key=key, expected=202), expected)
+
+    def reinstall(expected='succeeded'):
+        return wait(api(path+'/catalog-reinstall', dict(revisionId=revision, confirmed=True),
+                        expected=202, key=uuid.uuid4().hex), expected)
+
+    network, = docker('network', 'ls', '-q', '--no-trunc', '--filter',
+                      'label=relaxkonos.application-id='+operation['applicationId']).splitlines()
+    db, = (row for row in json.loads(docker('inspect', *ids)) if row['Config']['Labels']['com.docker.compose.service'] == 'db')
+    location = db['Mounts'][0]['Source']
+    assert Path(location) == Path('/var/lib/rk-docker/volumes')/volume/'_data'
+    assert (Path(location)/'marker.db').is_file()
+    secrets_file = root/'secrets.json'
+    before = secrets_file.read_bytes()
+    other = docker('create', '--network', 'none', '--volume', volume+':/test:ro', image)
+    assert retain(uuid.uuid4().hex, 'failed')['problemCode'] == 'application-deployment.resource_conflict'
+    assert sorted(ids) == sorted(docker('ps', '-q', '--no-trunc').splitlines()) and visit(18089) == marker
+    assert docker('rm', other) == other
+    print('PASS stopped third container referencing the volume prevented any service shutdown', flush=True)
+
+    key = uuid.uuid4().hex
+    operation = retain(key)
+    assert not docker('ps', '-aq') and network not in docker('network', 'ls', '-q', '--no-trunc').splitlines()
+    assert docker('volume', 'ls', '-q') == volume and (Path(location)/'marker.db').is_file()
+    assert api(path)['application']['desiredState'].lower() == 'retained'
+    assert proof() == original and secrets_file.read_bytes() == before
+    restart(offline=before_completion)
+    assert retain(key)['operationId'] == operation['operationId'] and proof() == original
+    assert api(path)['application']['currentRevisionId'] == revision and not docker('ps', '-aq')
+    print('PASS managed retention removed only original services and network and recovered its receipt with volume and secrets intact', flush=True)
+
+    other = docker('create', '--network', 'none', '--volume', location+':/test:ro', image)
+    assert reinstall('failed')['problemCode'] == 'application-deployment.resource_conflict'
+    assert docker('rm', other) == other and not docker('ps', '-aq') and proof() == original
+    operation = reinstall()
+    assert operation['targetRevisionId'] == revision and visit(18089) == marker and secrets_file.read_bytes() == before
+    fresh = docker('ps', '-q', '--no-trunc').splitlines()
+    assert len(fresh) == 2 and not set(fresh).intersection(ids)
+    assert docker('volume', 'ls', '-q') == volume and proof() != original
+    ids, original = fresh, proof()
+    restart(offline=before_completion)
+    assert wait(operation)['targetRevisionId'] == revision and proof() == original and visit(18089) == marker
+    print('PASS managed reinstall refused a bind consumer then restored the original revision and business marker with new containers', flush=True)
 
     def replace_database():
         before_completion()
