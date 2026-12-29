@@ -1,0 +1,4 @@
+PASS app.relaxkonos.mobile.core.net.OutboundProxyHttpTest tests=2 skipped=0 failures=0 errors=0
+PASS app.relaxkonos.mobile.core.net.ProxyHttpTest tests=10 skipped=0 failures=0 errors=0
+PASS app.relaxkonos.mobile.data.ProxyRepositoryTest tests=14 skipped=0 failures=0 errors=0
+PASS app.relaxkonos.mobile.ui.manage.proxy.ProxyViewModelTest tests=37 skipped=0 failures=0 errors=0

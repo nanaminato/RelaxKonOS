@@ -410,3 +410,6 @@ p5-493-mobile.txt -text whitespace=cr-at-eol
 p5-493-checks.txt -text whitespace=cr-at-eol
 p5-493-android-report.txt -text whitespace=cr-at-eol
 p5-493-builds.txt -text whitespace=cr-at-eol
+p5-494-retention.txt -text whitespace=cr-at-eol
+p5-494-android-report.txt -text whitespace=cr-at-eol
+p5-494-builds.txt -text whitespace=cr-at-eol

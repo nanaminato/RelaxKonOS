@@ -1,0 +1,3 @@
+PASS binary hashes for the isolated proxy handoff
+app-debug.apk b1f8759de0df0088fad7c358b4d1e6eb6b719977efad6bdc91de513472616939
+app-debug-androidTest.apk a3c3479bbf72f8a3e37945fa7fcb46dc909a9802dc7252a0fdd0b373e32410d6
