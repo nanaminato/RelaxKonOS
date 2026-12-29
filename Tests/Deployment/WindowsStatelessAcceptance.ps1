@@ -11,6 +11,7 @@ param(
     [switch] $ExerciseComponentBatchOnly,
     [switch] $ExerciseComponentRetryOnly,
     [switch] $ExerciseCertificateUninstallOnly,
+    [switch] $ExerciseCertificateDesktopOnly,
     [switch] $ExerciseBookmarkUninstallOnly,
     [switch] $ExerciseBookmarkDesktopOnly,
     [switch] $ExerciseHistoryDesktopOnly,
@@ -45,7 +46,8 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows VM with -ConfirmMachineChanges.' }
 $browserDesktop = $ExerciseBookmarkDesktopOnly -or $ExerciseHistoryDesktopOnly
-$desktopRecords = $ExerciseComposeDesktopOnly -or $browserDesktop -or $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
+$certificateExercise = $ExerciseCertificateUninstallOnly -or $ExerciseCertificateDesktopOnly
+$desktopRecords = $ExerciseCertificateDesktopOnly -or $ExerciseComposeDesktopOnly -or $browserDesktop -or $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
 $nginxBookmark = $ExerciseNginxBookmarkOnly -or $ExerciseNginxBookmarkConflictOnly
 $runningNginx = $ExerciseRunningNginxOnly -or $nginxBookmark
 $exerciseNginx = $ExerciseNginxOnly -or $runningNginx
@@ -54,11 +56,11 @@ $clientCompose = $ExerciseComposeDesktopOnly -or $ExerciseComposeAndroidOnly
 $simulateCompose = $ExerciseComposePipeOnly -or $clientCompose
 $exerciseCompose = $ExerciseComposeUninstallOnly -or $simulateCompose
 if ($exerciseCompose -and $PSVersionTable.PSVersion -lt [version]'7.5') { throw 'Compose checks require PowerShell 7.5 or later.' }
-if ($ExerciseCertificateUninstallOnly) {
+if ($certificateExercise) {
     if ($PSVersionTable.PSVersion -lt [version]'7.5') { throw 'Certificate checks require PowerShell 7.5 or later.' }
     . "$PSScriptRoot\WindowsCertificateFixtureClient.ps1"
 }
-$exerciseRecords = $ExerciseCertificateUninstallOnly -or $exerciseCompose -or $ExerciseProxyAndroidOnly -or $ExerciseTunnelAndroid -or $exerciseBackup -or $exerciseNginx -or $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
+$exerciseRecords = $certificateExercise -or $exerciseCompose -or $ExerciseProxyAndroidOnly -or $ExerciseTunnelAndroid -or $exerciseBackup -or $exerciseNginx -or $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
 $desktopFixture = Join-Path $PSScriptRoot 'desktop\RelaxKonOS.WindowPreviews.Tests.exe'
 if ($desktopRecords -and !(Test-Path -LiteralPath $desktopFixture -PathType Leaf)) { throw 'Missing desktop fixture.' }
 if ($exerciseRecords -and ($Mode -ne 'windowsSystem' -or $PSVersionTable.PSVersion.Major -lt 7 -or
@@ -146,7 +148,7 @@ if ($ExerciseCleanupRetry -and (Test-Path -LiteralPath $receiptRoot)) {
 }
 function Read-Record { return ([IO.File]::ReadAllText($stateFile) | ConvertFrom-Json) }
 function Assert-Health {
-    if ($ExerciseCertificateUninstallOnly) {
+    if ($certificateExercise) {
         $http = [CertificateFixtureClient]::Open("https://127.0.0.1:$port/",$script:certificatePin)
         try {
             if ((Invoke-CertificateFixtureRequest GET healthz).status -ne 'healthy') { throw 'HTTPS health failed.' }
@@ -214,9 +216,9 @@ function Read-Identity {
     return $identity
 }
 function Install-Candidate {
-    $tls = if ($ExerciseCertificateUninstallOnly) { 'self-signed' } else { 'none' }
+    $tls = if ($certificateExercise) { 'self-signed' } else { 'none' }
     & $install @options -BundlePath $Bundle -ServerPort $port -NetworkProfile local -CertificateMode $tls
-    if ($ExerciseCertificateUninstallOnly) {
+    if ($certificateExercise) {
         $config = Join-Path $program ('versions\' + (Read-Record).version + '\server\appsettings.host.json')
         $bootstrap = ([IO.File]::ReadAllText($config) | ConvertFrom-Json).Kestrel.Certificates.Default
         if ($bootstrap.Path -ne "$data\server\certificates\bootstrap.pfx") { throw 'Unexpected bootstrap certificate.' }
@@ -1978,18 +1980,50 @@ function Test-CertificateUninstall {
         Write-Output 'PASS WindowsSystem review tamper, purpose, revoke, reuse, premature receipt and purge checks with services unchanged'
     } finally { $http.Dispose() }
 
-    $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -CertificateAuthorization $accepted.authorizationId |
-        Where-Object { "$_" -clike 'uninstall-execution *' })
-    Assert-Removed
-    if ($lines.Count -ne 1) { throw 'Missing uninstall result.' }
-    $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
-    $steps = @($result.completed | Where-Object stage -ceq 'ProcessExplicitBusinessData')
-    if (!$result.succeeded -or $steps.Count -ne 1 -or $steps[0].targetId -cne "certificates.leaves.$hex" -or
-        (Test-Path -LiteralPath $selected) -or
-        (Compare-Object $saved @(Get-ChildItem -LiteralPath $untouched -File -Recurse -Force | Get-FileHash | ForEach-Object Hash))) {
-        throw 'Unexpected certificate uninstall scope.'
+    $child = $null
+    try {
+        if ($ExerciseCertificateDesktopOnly) {
+            $handoff = Start-DesktopHandoff 'certificate' $leaf.id
+            $child = $handoff.Child
+            $choice = $handoff.Selection
+            $pattern = "\Acrt-$hex-[0-9a-f]{64}\z"
+            if ($choice.Code -cnotmatch $pattern -or $choice.Revoked -cnotmatch $pattern -or
+                $choice.Revoked -ceq $choice.Code -or $choice.Plan -cnotmatch '\Auplan-[0-9a-f]{32}\z' -or
+                $choice.Plan -ceq $accepted.planId -or $choice.Code -ceq $accepted.authorizationId) {
+                throw 'Invalid desktop certificate selection.'
+            }
+            Assert-Blocked @{CertificateAuthorization=$accepted.authorizationId} 'Business approval or purge blocked.'
+            Assert-Blocked @{CertificateAuthorization=$choice.Revoked} 'Business approval or purge blocked.'
+            $accepted = @{authorizationId=$choice.Code; planId=$choice.Plan}
+            $receiptRoute = "certificates/uninstall/receipts/$($accepted.planId)"
+            Write-Output 'PASS Windows native certificate manager cancelled review, revoked first code, superseded previous selection and handed off displayed code'
+        }
+        $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -CertificateAuthorization $accepted.authorizationId |
+            Where-Object { "$_" -clike 'uninstall-execution *' })
+        Assert-Removed
+        if ($lines.Count -ne 1) { throw 'Missing uninstall result.' }
+        $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+        $steps = @($result.completed | Where-Object stage -ceq 'ProcessExplicitBusinessData')
+        if (!$result.succeeded -or $steps.Count -ne 1 -or $steps[0].targetId -cne "certificates.leaves.$hex" -or
+            (Test-Path -LiteralPath $selected) -or
+            (Compare-Object $saved @(Get-ChildItem -LiteralPath $untouched -File -Recurse -Force | Get-FileHash | ForEach-Object Hash))) {
+            throw 'Unexpected certificate uninstall scope.'
+        }
+        Write-Output "PASS WindowsSystem stage 6 removed only selected Kestrel leaf, sibling file hashes intact $($result.planId)"
+        if ($child) {
+            $child.StandardInput.WriteLine('REMOVED')
+            if (!$child.WaitForExit(25000) -or $child.ExitCode -ne 0 -or $child.StandardOutput.ReadLine() -cne 'CLOSED') {
+                throw 'Certificate dialog did not clear the code after shutdown.'
+            }
+            Write-Output 'PASS Windows native certificate manager cleared code and reported uncertain revocation after shutdown'
+        }
+    } finally {
+        if ($child) {
+            $child.StandardInput.Close()
+            if (!$child.WaitForExit(5000)) { $child.Kill() }
+            $child.Dispose()
+        }
     }
-    Write-Output "PASS WindowsSystem stage 6 removed only selected Kestrel leaf, sibling file hashes intact $($result.planId)"
     Install-Candidate
     if ((Read-Identity)[0] -cne $original[0]) { throw 'Installation identity changed.' }
     Assert-Blocked @{CertificateAuthorization=$accepted.authorizationId} 'Business approval or purge blocked.'
@@ -2045,7 +2079,8 @@ if ($exerciseRecords) {
         $start.CreateNoWindow = $true
         $start.RedirectStandardInput = $start.RedirectStandardOutput = $start.RedirectStandardError = $true
         $start.ArgumentList.Add("--$scenario-uninstall-handoff")
-        $start.ArgumentList.Add("http://127.0.0.1:$port/")
+        $scheme = if ($scenario -ceq 'certificate') { 'https' } else { 'http' }
+        $start.ArgumentList.Add("$scheme" + "://127.0.0.1:$port/")
         $child = [Diagnostics.Process]::Start($start)
         try {
             $discard = $child.StandardError.ReadToEndAsync()
@@ -2063,6 +2098,7 @@ if ($exerciseRecords) {
                     if ($line.Result -cne $stage) { throw "Compose desktop failed at $stage." }
                 }
             }
+            if ($scenario -ceq 'certificate') { $child.StandardInput.WriteLine($script:certificatePin) }
             $child.StandardInput.WriteLine($previous)
             $pipe = $child.StandardOutput.ReadLineAsync()
             if (!$pipe.Wait(60000)) { throw 'Desktop handoff timeout.' }
@@ -2125,7 +2161,7 @@ if ($exerciseRecords) {
             Remove-Item -LiteralPath $outside
             return
         }
-        if ($ExerciseCertificateUninstallOnly) {
+        if ($certificateExercise) {
             Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $account
             Test-CertificateUninstall
             return

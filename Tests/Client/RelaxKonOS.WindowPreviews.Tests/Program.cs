@@ -90,7 +90,7 @@ if (args is ["--example-packages-only", ..])
     throw new ArgumentException("Use --example-packages-only <image.roapp> <monitor.roapp> <help.roapp>.");
 LanguageSwitchDiagnostics.Initialize(Path.Combine(AppContext.BaseDirectory, "preview-qa", "logs"));
 TaskbarPreviewDiagnostics.Initialize(Path.Combine(AppContext.BaseDirectory, "preview-qa", "logs"));
-if (args is ["--history-uninstall-handoff" or "--linux-history-uninstall-handoff", var historyServer])
+if (args is ["--certificate-uninstall-handoff" or "--history-uninstall-handoff" or "--linux-history-uninstall-handoff", var historyServer])
 {
     Environment.ExitCode = 64;
     if (!Console.IsInputRedirected || !Console.IsOutputRedirected) return;
@@ -101,7 +101,9 @@ if (args is ["--history-uninstall-handoff" or "--linux-history-uninstall-handoff
         var nativeLanguage = new LocalizationService(nativeSettings, new SshDesktopSession(null!, nativeSettings));
         using var nativeServices = new ServiceCollection().AddSingleton(nativeLanguage).BuildServiceProvider();
         typeof(RelaxKonOS.Client.App).GetProperty(nameof(RelaxKonOS.Client.App.Services))!.SetValue(null, nativeServices);
-        Environment.ExitCode = await RecordUninstallHandoffChecks.NativeHistoryAsync(historyServer, args[0], nativeLanguage);
+        Environment.ExitCode = args[0] == "--certificate-uninstall-handoff"
+            ? await CertificateUninstallHandoffChecks.RunAsync(historyServer, nativeSettings, nativeLanguage)
+            : await RecordUninstallHandoffChecks.NativeHistoryAsync(historyServer, args[0], nativeLanguage);
     });
     return;
 }
