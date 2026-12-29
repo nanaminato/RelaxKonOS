@@ -160,6 +160,7 @@ def sign_in(device):
 if sys.argv[3:] == ["--backup-removal"]:
     assert user == "rktest" and Path("/opt/test-backup-removal").is_file()
     control = Path("/opt/backup-receipt")
+    store = "custom/backups" if Path("/opt/test-backup-custom").is_file() else "backup-recovery"
     api("backup-recovery/backups/" + str(uuid.uuid4()) + "/removal/review", expected=401, method="POST")
     token = sign_in("Definition backup")["accessToken"]
     applications = "application-deployments/applications"
@@ -187,7 +188,7 @@ if sys.argv[3:] == ["--backup-removal"]:
         assert item["state"].lower() == "verified"
         return str(uuid.UUID(item["backupId"]))
     def path(identity):
-        return Path("/var/lib/relaxkonos/server/backup-recovery/objects") / uuid.UUID(identity).hex / "definition.rkbr"
+        return Path("/var/lib/relaxkonos/server") / store / "objects" / uuid.UUID(identity).hex / "definition.rkbr"
     first = create_backup()
     assert path(first).read_bytes().startswith(b"RKBR1")
     selected = create_backup()

@@ -13,6 +13,7 @@ param(
     [switch] $ExerciseBookmarkUninstallOnly,
     [switch] $ExerciseBackupUninstallOnly,
     [switch] $ExerciseBackupDesktopOnly,
+    [switch] $ExerciseBackupCustomOnly,
     [switch] $ExerciseProxyUninstallOnly,
     [switch] $ExerciseTunnelUninstallOnly,
     [switch] $ExerciseProxyDesktopOnly,
@@ -32,7 +33,8 @@ $ProgressPreference = 'SilentlyContinue'
 if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows VM with -ConfirmMachineChanges.' }
 $desktopRecords = $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
 $exerciseNginx = $ExerciseNginxOnly -or $ExerciseRunningNginxOnly
-$exerciseRecords = $ExerciseBackupUninstallOnly -or $exerciseNginx -or $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
+$exerciseBackup = $ExerciseBackupUninstallOnly -or $ExerciseBackupDesktopOnly -or $ExerciseBackupCustomOnly
+$exerciseRecords = $exerciseBackup -or $exerciseNginx -or $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
 $desktopFixture = Join-Path $PSScriptRoot 'desktop\RelaxKonOS.WindowPreviews.Tests.exe'
 if ($desktopRecords -and !(Test-Path -LiteralPath $desktopFixture -PathType Leaf)) { throw 'Missing desktop fixture.' }
 if ($exerciseRecords -and ($Mode -ne 'windowsSystem' -or $PSVersionTable.PSVersion.Major -lt 7 -or
@@ -1447,7 +1449,7 @@ if ($exerciseRecords) {
         if ($Json) { $argsForRequest.ContentType = 'application/json'; $argsForRequest.Body = $Json }
         $response = Invoke-WebRequest @argsForRequest
         if ($response.StatusCode -ne $Expected) { throw "Unexpected $Route status $($response.StatusCode)" }
-        if ($Expected -eq 200 -or (($ExerciseBackupUninstallOnly -or $ExerciseBackupDesktopOnly) -and $Expected -eq 202) -or $Route -cin @('proxy/profiles','tunnels/profiles','tunnels')) { return [Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray()) }
+        if ($Expected -eq 200 -or ($exerciseBackup -and $Expected -eq 202) -or $Route -cin @('proxy/profiles','tunnels/profiles','tunnels')) { return [Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray()) }
     }
     try {
         Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $account
@@ -1464,23 +1466,31 @@ if ($exerciseRecords) {
             Remove-Item -LiteralPath $outside
             return
         }
-        if ($ExerciseBackupUninstallOnly -or $ExerciseBackupDesktopOnly) {
-            $config = Join-Path $program ('versions\' + (Read-Record).version + '\server\appsettings.host.json')
-            $binary = [IO.File]::ReadAllBytes($config)
-            $settings = [IO.File]::ReadAllText($config) | ConvertFrom-Json -AsHashtable
-            if ($settings.ContainsKey('BackupRecovery')) { throw 'Expected an unconfigured test recovery store.' }
-            $settings.BackupRecovery = @{KeyEncryptionKeyBase64=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))}
-            try {
-                Stop-Service RelaxKonOSServer
-                [IO.File]::WriteAllText($config, ($settings | ConvertTo-Json -Depth 40 -Compress))
-                Start-Service RelaxKonOSServer
-                for ($i=0; $i -lt 60; $i++) {
-                    try { Assert-Health; break } catch { Start-Sleep -Milliseconds 500 }
+        if ($exerciseBackup) {
+            $backupLeaf = if ($ExerciseBackupCustomOnly) { 'custom-backups' } else { 'backup-recovery' }
+            function Start-BackupFixture([switch]$WithKey) {
+                $config = Join-Path $program ('versions\' + (Read-Record).version + '\server\appsettings.host.json')
+                $binary = [IO.File]::ReadAllBytes($config)
+                $settings = [IO.File]::ReadAllText($config) | ConvertFrom-Json -AsHashtable
+                if ($settings.ContainsKey('BackupRecovery')) { throw 'Expected an unconfigured test recovery store.' }
+                $settings.BackupRecovery = @{}
+                if ($WithKey) {
+                    $settings.BackupRecovery.KeyEncryptionKeyBase64 = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
                 }
-                Assert-Health
-            } finally {
-                [IO.File]::WriteAllBytes($config, $binary)
+                if ($ExerciseBackupCustomOnly) { $settings.BackupRecovery.RootDirectory = "data/$backupLeaf" }
+                try {
+                    Stop-Service RelaxKonOSServer
+                    [IO.File]::WriteAllText($config, ($settings | ConvertTo-Json -Depth 40 -Compress))
+                    Start-Service RelaxKonOSServer
+                    for ($i=0; $i -lt 60; $i++) {
+                        try { Assert-Health; break } catch { Start-Sleep -Milliseconds 500 }
+                    }
+                    Assert-Health
+                } finally {
+                    [IO.File]::WriteAllBytes($config, $binary)
+                }
             }
+            Start-BackupFixture -WithKey
             function Connect-BackupFixture {
                 $headers.Clear()
                 $body = @{identifier=$accountName; password=$secret; deviceName='P5 backup'; clientPlatform='windows'; clientVersion='1.0.0'}
@@ -1497,7 +1507,10 @@ if ($exerciseRecords) {
             $created = Invoke-BookmarkTest "backup-recovery/applications/$($source.id)/definition-backups" '' 202 | ConvertFrom-Json
             $headers.Remove('Idempotency-Key')
             $hex = ([guid]$created.backupId).ToString('N')
-            $cipher = Join-Path $data "server\backup-recovery\objects\$hex\definition.rkbr"
+            $cipher = Join-Path $data "server\$backupLeaf\objects\$hex\definition.rkbr"
+            if ($ExerciseBackupCustomOnly -and (Test-Path -LiteralPath "$data\server\backup-recovery\objects\$hex")) {
+                throw 'Unexpected default copy.'
+            }
             if ($created.state -ine 'verified' -or !(Test-Path -LiteralPath $cipher -PathType Leaf)) { throw 'Backup not verified.' }
             $route = "backup-recovery/backups/$($created.backupId)"
             $review = Invoke-BookmarkTest "$route/uninstall/review" '' | ConvertFrom-Json
@@ -1549,6 +1562,7 @@ if ($exerciseRecords) {
             Write-Output 'PASS WindowsSystem sealed backup removed at stage six, platform data retained'
             Install-Candidate
             if ((Read-Identity)[0] -cne $original[0]) { throw 'Installation identity changed.' }
+            if ($ExerciseBackupCustomOnly) { Start-BackupFixture }
             Connect-BackupFixture
             $receipt = Invoke-BookmarkTest "$route/removal/receipts/$plan" '' 200 GET | ConvertFrom-Json
             $detail = Invoke-BookmarkTest "application-deployments/applications/$($source.id)" '' 200 GET | ConvertFrom-Json
@@ -1561,7 +1575,10 @@ if ($exerciseRecords) {
             $saved = Join-Path $PSScriptRoot 'backup-fixtures'
             if (Test-Path -LiteralPath $saved) { throw 'Unexpected handoff directory.' }
             [void][IO.Directory]::CreateDirectory($saved)
-            foreach ($leaf in 'application-deployments','backup-recovery') {
+            if ($ExerciseBackupCustomOnly) {
+                Write-Output 'PASS WindowsSystem custom backup outside default store, same directory receipt without recovery key'
+            }
+            foreach ($leaf in 'application-deployments',$backupLeaf) {
                 $path = Join-Path $data "server\$leaf"
                 if ((Get-Item -LiteralPath $path).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Redirected fixture.' }
                 [IO.Directory]::Move($path, (Join-Path $saved $leaf))
@@ -1569,7 +1586,7 @@ if ($exerciseRecords) {
             Install-Candidate
             & $uninstall @options -ExpectedInstallationId $original[0] -RemoveComponents mihomo -RemoveData -ConfirmRemoveData | Out-Null
             Assert-Removed
-            if ((Test-Path -LiteralPath $data) -or !(Test-Path -LiteralPath "$saved\backup-recovery\manifests.json")) { throw 'Unexpected purge result.' }
+            if ((Test-Path -LiteralPath $data) -or !(Test-Path -LiteralPath "$saved\$backupLeaf\manifests.json")) { throw 'Unexpected purge result.' }
             if ((Get-Item -LiteralPath $saved).FullName -cne (Join-Path $PSScriptRoot 'backup-fixtures')) { throw 'Unexpected fixture path.' }
             Remove-Item -LiteralPath $saved -Recurse -Force
             Remove-Item -LiteralPath (Join-Path $receiptRoot 'component-cleanup.json')

@@ -424,36 +424,43 @@ if Path('/opt/test-backup-removal').is_file():
     directory.mkdir(parents=True, exist_ok=True)
     settings = directory/'backup.env'
     override = directory/'backup.conf'
-    with settings.open('x') as config:
-        os.fchmod(config.fileno(), 0o600)
-        config.write('BackupRecovery__MaximumVerifiedBackupsPerApplication=1\nBackupRecovery__KeyEncryptionKeyBase64=' +
-                     base64.b64encode(secrets.token_bytes(32)).decode() + '\n')
-    override.write_text(f'[Service]\nEnvironmentFile={settings}\n')
+    custom = Path('/opt/test-backup-custom').is_file()
+    store = 'custom/backups' if custom else 'backup-recovery'
     def verify_backup():
         version = Path(f'/proc/{pid("server")}/exe').resolve(strict=True).parent.parent.name
         subprocess.run([sys.executable, '/opt/recovery-roles.py', version, 'rktest', '--backup-removal'],
                        input=password + '\n', text=True, check=True, timeout=80)
-    try:
-        subprocess.run(['systemctl', 'daemon-reload'], check=True)
-        subprocess.run(['systemctl', 'restart', 'relaxkonos-server'], check=True, timeout=45)
-        for _ in range(200):
-            health = http.client.HTTPConnection('127.0.0.1', 5000, timeout=2)
-            try:
-                health.request('GET', '/healthz')
-                if health.getresponse().status == 200:
-                    break
-            except OSError:
-                pass
-            finally:
-                health.close()
-            time.sleep(.15)
-        else:
-            raise AssertionError('Server startup timeout')
-        verify_backup()
-    finally:
-        override.unlink()
-        settings.unlink()
-        subprocess.run(['systemctl', 'daemon-reload'], check=True)
+    def check_configured_store(with_key):
+        with settings.open('x') as config:
+            os.fchmod(config.fileno(), 0o600)
+            if custom:
+                config.write('BackupRecovery__RootDirectory=data/custom/backups\n')
+            if with_key:
+                config.write('BackupRecovery__MaximumVerifiedBackupsPerApplication=1\nBackupRecovery__KeyEncryptionKeyBase64=' +
+                             base64.b64encode(secrets.token_bytes(32)).decode() + '\n')
+        override.write_text(f'[Service]\nEnvironmentFile={settings}\n')
+        try:
+            subprocess.run(['systemctl', 'daemon-reload'], check=True)
+            subprocess.run(['systemctl', 'restart', 'relaxkonos-server'], check=True, timeout=45)
+            for _ in range(200):
+                health = http.client.HTTPConnection('127.0.0.1', 5000, timeout=2)
+                try:
+                    health.request('GET', '/healthz')
+                    if health.getresponse().status == 200:
+                        break
+                except OSError:
+                    pass
+                finally:
+                    health.close()
+                time.sleep(.15)
+            else:
+                raise AssertionError('Server startup timeout')
+            verify_backup()
+        finally:
+            override.unlink()
+            settings.unlink()
+            subprocess.run(['systemctl', 'daemon-reload'], check=True)
+    check_configured_store(True)
     original = [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
     denial = remove('--remove-data', expect=66)
     assert 'purge-blocked retained=application-deployments.state. Data was preserved.' in denial.splitlines()
@@ -461,7 +468,14 @@ if Path('/opt/test-backup-removal').is_file():
     print('PASS LinuxSystem retained application and ledger blocked purge before shutdown')
     handoff = json.loads(Path('/opt/backup-receipt').read_text())
     approved = handoff['authorization']
-    ciphertext = data/'server/backup-recovery/objects'/uuid.UUID(handoff['offlineId']).hex/'definition.rkbr'
+    ciphertext = data/'server'/store/'objects'/uuid.UUID(handoff['offlineId']).hex/'definition.rkbr'
+    if custom:
+        import sqlite3
+        with sqlite3.connect((data/'server/relaxkonos.db').as_uri() + '?mode=ro', uri=True) as db:
+            assert db.execute("SELECT COUNT(*) FROM application_deployment_roots WHERE relative_path='server/custom/backups'").fetchone() == (1,)
+        db.close()
+        assert not (data/'server/backup-recovery/objects'/uuid.UUID(handoff['offlineId']).hex).exists()
+        print('PASS LinuxSystem registered custom backup root, no default copy')
     original_bytes = ciphertext.read_bytes()
     remove('--backup-authorization', handoff['revoked'], expect=66)
     remove('--backup-authorization', approved, '--remove-data', expect=64)
@@ -475,8 +489,13 @@ if Path('/opt/test-backup-removal').is_file():
     assert not ciphertext.exists()
     print('PASS LinuxSystem stage six removed selected definition backup before program removal')
     assert install() == identity
-    verify_backup()
+    if custom:
+        check_configured_store(False)
+    else:
+        verify_backup()
     remove()
+    if custom:
+        print('PASS LinuxSystem custom backup receipt from original directory without recovery key')
     print('PASS LinuxSystem definition backup retention and removal')
     sys.exit(0)
 
