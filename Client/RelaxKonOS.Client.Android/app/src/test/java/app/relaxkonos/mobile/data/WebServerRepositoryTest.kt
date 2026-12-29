@@ -37,6 +37,63 @@ class WebServerRepositoryTest {
         session.login(ServerConnectionIdentityRules.direct("https://example.test"), "alice", "pw".toCharArray()) {}
         return session.state.value as SessionState.Active
     }
+    @Test fun `retention is controller scoped and revokes late replies without revealing them`() = runTest {
+        suspend fun connect(controller: Boolean): SessionState.Active {
+            val login = loginSession(capabilities = setOf(ServerCapabilities.WEB_SERVER)).let {
+                it.copy(controller = controller, server = it.server.copy(platform = "windows", privilegedOperations = true))
+            }
+            gateway.onLogin = { _, _, _ -> ApiResult.Success(login) }
+            session.login(ServerConnectionIdentityRules.direct("https://example.test"), "alice", "pw".toCharArray()) {}
+            return session.state.value as SessionState.Active
+        }
+        val observer = connect(false)
+        assertFalse(repository.canUseRetention(observer))
+        val owner = connect(true)
+        assertTrue(repository.canUseRetention(owner))
+        val retention = app.relaxkonos.mobile.ui.manage.websites.RetentionSession(owner, repository, this)
+        val original = "uplan-" + "1".repeat(32)
+        val target = RetainedNginx(java.util.UUID.randomUUID().toString(), "A".repeat(64), 2, 3, 10,
+            NginxRecovery(original, "B".repeat(64), false))
+        val expires = java.time.Instant.now().plusSeconds(150)
+        val review = NginxRetentionReview(target, "uplan-" + "2".repeat(32), expires, "{}")
+        val issued = NginxRetentionGrant(review, "fixture", expires)
+        val ready = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var revoked = 0
+        gateway.onRetainedNginx = { ApiResult.Success(listOf(target)) }
+        gateway.onReviewRetainedNginx = { assertSame(target, it); ApiResult.Success(review) }
+        gateway.onAuthorizeRetainedNginx = { assertSame(review, it); ready.await(); ApiResult.Success(issued) }
+        gateway.onRevokeRetainedNginx = { assertSame(issued, it); revoked++; ApiResult.Success(Unit) }
+        gateway.onRetainedNginxReceipt = {
+            assertEquals(original, it)
+            ApiResult.Success(NginxRemovalReceipt(it, target.id, target.revision))
+        }
+        retention.load()
+        testScheduler.runCurrent()
+        retention.select(retention.rows.single())
+        testScheduler.runCurrent()
+        retention.authorize(requireNotNull(retention.review))
+        testScheduler.runCurrent()
+        retention.dismiss()
+        ready.complete(Unit)
+        testScheduler.runCurrent()
+        assertNull(retention.grant)
+        assertEquals(1, revoked)
+        retention.select(target)
+        testScheduler.runCurrent()
+        retention.authorize(requireNotNull(retention.review))
+        testScheduler.runCurrent()
+        assertSame(issued, retention.grant)
+        retention.dismiss()
+        testScheduler.runCurrent()
+        assertEquals(2, revoked)
+        retention.checkReceipt()
+        testScheduler.runCurrent()
+        assertEquals(original, retention.receipt?.plan)
+        assertNull(storage.bytes)
+        connect(true)
+        assertFalse(retention.allowed)
+    }
+
     @Test fun `new operations require matching live state before dispatch`() = runTest {
         val owner = signIn()
         gateway.onWebLifecycle = { _, _, _ -> error("Unexpected submission") }

@@ -93,6 +93,10 @@ internal fun NginxManager(onChanged: () -> Unit, section: String, onRecords: () 
         }
     }
     LaunchedEffect(state.siteGeneration) { if (state.siteGeneration > 0) onChanged() }
+    if (section == "instances" && owner != null) {
+        val retention = remember(model, owner, sessionEpoch) { model.retention(owner) }
+        NginxRetentionPanel(retention, resumed)
+    }
     TextButton(onClick = { diagnostics = NginxDiagnostics.snapshot() }) { Text(stringResource(R.string.nginx_diagnostics)) }
     diagnostics?.let { trace ->
         AlertDialog(onDismissRequest = { diagnostics = null }, title = { Text(stringResource(R.string.nginx_diagnostics)) },

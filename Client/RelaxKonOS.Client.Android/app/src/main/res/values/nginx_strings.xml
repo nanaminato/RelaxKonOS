@@ -66,4 +66,21 @@
     <string name="nginx_version">Version (for example 1.31.3)</string>
     <string name="nginx_windows_install">Windows installs an official Nginx ZIP. Select a release version matching the archive, or download on the server.</string>
     <string name="nginx_runtime_unverified">Nginx status changed or could not be verified. No action was submitted. Refresh and try again.</string>
+    <string name="ngx_ret_title">Windows system edition retained folders</string>
+    <string name="ngx_ret_help">After removing Nginx, select a folder by ID. Back up the site, keys, logs and configuration first and check that no other service uses them.</string>
+    <string name="ngx_ret_list">List retained folders</string>
+    <string name="ngx_ret_plan">Original plan ID</string>
+    <string name="ngx_ret_check">Check removal receipt</string>
+    <string name="ngx_ret_done">Removed %1$s\nRevision %2$s</string>
+    <string name="ngx_ret_issue">Authorize removal</string>
+    <string name="ngx_ret_size">Original inventory · %1$d files, %2$d folders, %3$d bytes</string>
+    <string name="ngx_ret_cleanup">Removal already recorded. Only the pending recovery record will be cleared.</string>
+    <string name="ngx_ret_recover">Resume only for matching items in the original inventory.</string>
+    <string name="ngx_ret_confirm">Plan %1$s\nSave this receipt lookup ID  %2$s\nDeletion is irreversible. Confirm the backup and continue with platform data retained?</string>
+    <string name="ngx_ret_use">Keep this dialog open. Pass the code to the Windows uninstaller before %1$s.</string>
+    <string name="ngx_ret_revoked">Unused authorization revoked.</string>
+    <string name="ngx_ret_uncertain">Authorization status unknown. Check the folder and original receipt.</string>
+    <string name="ngx_ret_empty">No retained folders.</string>
+    <string name="ngx_ret_error">Could not verify the operation. Check host mode, access and retained data.</string>
+    <string name="ngx_ret_missing">No matching receipt. Check the original plan, account and workspace.</string>
 </resources>

@@ -37,6 +37,12 @@ interface RelaxKonWebPublishingGateway {
     suspend fun certificate(serverUrl: String, accessToken: String, id: String): ApiResult<ManagedCertificate>
     suspend fun kestrelCertificateDeployment(serverUrl: String, accessToken: String, id: String): ApiResult<KestrelCertificateDeployment>
     suspend fun certificatePreflight(serverUrl: String, accessToken: String, domains: List<String>, challenge: CertificateChallenge): ApiResult<CertificatePreflight>
+    suspend fun retainedNginx(serverUrl: String, accessToken: String): ApiResult<List<RetainedNginx>>
+    suspend fun reviewRetainedNginx(serverUrl: String, accessToken: String, target: RetainedNginx): ApiResult<NginxRetentionReview>
+    suspend fun authorizeRetainedNginx(serverUrl: String, accessToken: String, review: NginxRetentionReview): ApiResult<NginxRetentionGrant>
+    suspend fun revokeRetainedNginx(serverUrl: String, accessToken: String, grant: NginxRetentionGrant): ApiResult<Unit>
+    suspend fun retainedNginxReceipt(serverUrl: String, accessToken: String, plan: String): ApiResult<NginxRemovalReceipt>
+
     suspend fun reviewCertificateUninstall(serverUrl: String, accessToken: String, certificate: ManagedCertificate): ApiResult<CertificateUninstallReview>
     suspend fun authorizeCertificateUninstall(serverUrl: String, accessToken: String, review: CertificateUninstallReview): ApiResult<CertificateUninstallGrant>
     suspend fun revokeCertificateUninstall(serverUrl: String, accessToken: String, grant: CertificateUninstallGrant): ApiResult<Unit>
@@ -71,6 +77,29 @@ internal object RelaxKonWebPublishingApi : RelaxKonWebPublishingGateway {
         is ApiResult.Problem -> ApiResult.Problem(result.status, result.code, null)
         else -> ApiResult.Transport(null)
     }
+
+    private suspend fun <T> getRetention(url: String, token: String, path: String, parse: (String) -> T): ApiResult<T> =
+        when (val result = execute("GET", url, path, token, null, sensitive = true, expectedStatus = 200)) {
+            is ApiResult.Success -> runCatching { ApiResult.Success(parse(result.value)) }.getOrElse { ApiResult.Transport(null) }
+            is ApiResult.Problem -> ApiResult.Problem(result.status, result.code, null)
+            else -> ApiResult.Transport(null)
+        }
+
+    override suspend fun retainedNginx(serverUrl: String, accessToken: String): ApiResult<List<RetainedNginx>> =
+        getRetention(serverUrl, accessToken, NginxRetentionWire.root, NginxRetentionWire::inventory)
+    override suspend fun reviewRetainedNginx(serverUrl: String, accessToken: String, target: RetainedNginx): ApiResult<NginxRetentionReview> =
+        uninstall(serverUrl, accessToken, NginxRetentionWire.targetPath(target) + "/review", null, 200) {
+            NginxRetentionWire.review(it, target)
+        }
+    override suspend fun authorizeRetainedNginx(serverUrl: String, accessToken: String, review: NginxRetentionReview): ApiResult<NginxRetentionGrant> =
+        uninstall(serverUrl, accessToken, NginxRetentionWire.targetPath(review.target) + "/authorize", review.request(), 200) {
+            NginxRetentionWire.grant(it, review)
+        }
+    override suspend fun revokeRetainedNginx(serverUrl: String, accessToken: String, grant: NginxRetentionGrant): ApiResult<Unit> =
+        uninstall(serverUrl, accessToken, NginxRetentionWire.root + "/uninstall/revoke",
+            JsonBody().string("authorizationId", grant.code), 204) { require(it.isEmpty()) }
+    override suspend fun retainedNginxReceipt(serverUrl: String, accessToken: String, plan: String): ApiResult<NginxRemovalReceipt> =
+        getRetention(serverUrl, accessToken, NginxRetentionWire.receiptPath(plan)) { NginxRetentionWire.receipt(it, plan) }
 
     override suspend fun reviewCertificateUninstall(serverUrl: String, accessToken: String, certificate: ManagedCertificate) =
         uninstall(serverUrl, accessToken, CertificateRoutes.certificate(certificate.id) + "/uninstall/review", null, 200) {

@@ -43,6 +43,7 @@ internal class NginxViewModel(private val session: AuthSession, private val gate
     private val installations: InstallationRepository, private val operationIndex: OperationIndex,
     private val elevationAnswers: ElevationAnswerProvider, private val uploadDocuments: UploadDocumentOpener) : ViewModel() {
     private val activeSession get() = session.state.value as? SessionState.Active
+    fun retention(owner: SessionState.Active) = RetentionSession(owner, webServers, viewModelScope)
     private var workGeneration = 0L
     var cancellation by mutableStateOf<NginxCancellation?>(null); private set
     fun dismissCancellation() { cancellation = null }

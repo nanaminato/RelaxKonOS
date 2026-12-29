@@ -12,6 +12,32 @@ class WebServerRepository(private val gateway: RelaxKonGateway, private val sess
     private val elevations: ElevationRepository, private val index: OperationIndex,
     private val journal: WebServerRequestJournal) {
     private val mutations = Mutex()
+    fun canUseRetention(owner: SessionState.Active): Boolean =
+        session.state.value === owner && owner.controller && owner.privilegedOperations &&
+            ServerCapabilities.WEB_SERVER in owner.capabilities && owner.serverPlatform.equals("windows", true) &&
+            owner.effectiveBaseUrl.startsWith("https://", true)
+
+    private suspend fun <T> retention(owner: SessionState.Active, call: suspend (String, String) -> ApiResult<T>) =
+        read(owner) { url, token ->
+            require(canUseRetention(owner) && url.startsWith("https://", true))
+            call(url, token)
+        }
+
+    suspend fun retained(owner: SessionState.Active) = retention(owner, gateway::retainedNginx)
+    suspend fun reviewRetained(owner: SessionState.Active, target: RetainedNginx) =
+        retention(owner) { url, token -> gateway.reviewRetainedNginx(url, token, target) }
+    suspend fun authorizeRetained(owner: SessionState.Active, review: NginxRetentionReview, current: () -> Boolean) =
+        mutations.withLock {
+            retention(owner) { url, token ->
+                require(current() && review.expiry > java.time.Instant.now())
+                gateway.authorizeRetainedNginx(url, token, review)
+            }
+        }
+    suspend fun revokeRetained(owner: SessionState.Active, grant: NginxRetentionGrant) =
+        retention(owner) { url, token -> gateway.revokeRetainedNginx(url, token, grant) }
+    suspend fun retentionReceipt(owner: SessionState.Active, plan: String) =
+        retention(owner) { url, token -> gateway.retainedNginxReceipt(url, token, plan) }
+
     suspend fun nativeNginx(owner: SessionState.Active) = read(owner) { url, token ->
         require(ServerCapabilities.WEB_SERVER in owner.capabilities)
         gateway.nativeNginx(url, token)

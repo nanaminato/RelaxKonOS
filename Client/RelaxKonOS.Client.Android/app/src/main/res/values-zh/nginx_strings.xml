@@ -66,4 +66,21 @@
     <string name="nginx_version">版本（例如 1.31.3）</string>
     <string name="nginx_windows_install">Windows 安装官方 Nginx ZIP。选择与包匹配的版本，或由服务器下载。</string>
     <string name="nginx_runtime_unverified">Nginx 状态已变化或无法确认，操作未提交。请刷新后重试。</string>
+    <string name="ngx_ret_title">Windows 系统版保留目录</string>
+    <string name="ngx_ret_help">移除 Nginx 后按编号选择目录。请先备份站点、密钥、日志和配置，确认没有其他服务使用。</string>
+    <string name="ngx_ret_list">查看保留目录</string>
+    <string name="ngx_ret_plan">原计划号</string>
+    <string name="ngx_ret_check">查询删除回执</string>
+    <string name="ngx_ret_done">已删除目录 %1$s\n修订 %2$s</string>
+    <string name="ngx_ret_issue">授权移除</string>
+    <string name="ngx_ret_size">原清单含 %1$d 个文件、%2$d 个子目录，共 %3$d 字节</string>
+    <string name="ngx_ret_cleanup">已有删除回执。仅清理未结的恢复记录。</string>
+    <string name="ngx_ret_recover">中断后仅移除原清单中仍匹配的剩余内容。</string>
+    <string name="ngx_ret_confirm">当前计划 %1$s\n请保存回执查询号 %2$s\n删除不可撤销。确认已备份并在保留平台数据的卸载中继续吗？</string>
+    <string name="ngx_ret_use">请保持此窗口打开，在 %1$s 前将授权码交给 Windows 卸载器。</string>
+    <string name="ngx_ret_revoked">已撤销未使用的授权。</string>
+    <string name="ngx_ret_uncertain">授权状态不明，请核对目录和原计划回执。</string>
+    <string name="ngx_ret_empty">没有保留目录。</string>
+    <string name="ngx_ret_error">无法核验操作，请检查主机模式、权限和保留数据。</string>
+    <string name="ngx_ret_missing">未找到回执，请核对原计划号、账号和工作区。</string>
 </resources>

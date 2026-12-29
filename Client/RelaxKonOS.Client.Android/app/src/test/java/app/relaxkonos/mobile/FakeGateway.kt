@@ -482,6 +482,22 @@ class FakeGateway : RelaxKonGateway {
     override suspend fun certificate(serverUrl: String, accessToken: String, id: String) = onCertificate(id)
     override suspend fun certificatePreflight(serverUrl: String, accessToken: String, domains: List<String>, challenge: CertificateChallenge) = onCertificatePreflight(domains, challenge)
     var onReviewCertificateUninstall: suspend (ManagedCertificate) -> ApiResult<CertificateUninstallReview> = { error("Unexpected certificate uninstall") }
+    var onRetainedNginx: suspend () -> ApiResult<List<RetainedNginx>> = { error("Not configured.") }
+    override suspend fun retainedNginx(serverUrl: String, accessToken: String): ApiResult<List<RetainedNginx>> =
+        onRetainedNginx()
+    var onReviewRetainedNginx: suspend (RetainedNginx) -> ApiResult<NginxRetentionReview> = { error("Not configured.") }
+    override suspend fun reviewRetainedNginx(serverUrl: String, accessToken: String, target: RetainedNginx): ApiResult<NginxRetentionReview> =
+        onReviewRetainedNginx(target)
+    var onAuthorizeRetainedNginx: suspend (NginxRetentionReview) -> ApiResult<NginxRetentionGrant> = { error("Not configured.") }
+    override suspend fun authorizeRetainedNginx(serverUrl: String, accessToken: String, review: NginxRetentionReview): ApiResult<NginxRetentionGrant> =
+        onAuthorizeRetainedNginx(review)
+    var onRevokeRetainedNginx: suspend (NginxRetentionGrant) -> ApiResult<Unit> = { error("Not configured.") }
+    override suspend fun revokeRetainedNginx(serverUrl: String, accessToken: String, grant: NginxRetentionGrant): ApiResult<Unit> =
+        onRevokeRetainedNginx(grant)
+    var onRetainedNginxReceipt: suspend (String) -> ApiResult<NginxRemovalReceipt> = { error("Not configured.") }
+    override suspend fun retainedNginxReceipt(serverUrl: String, accessToken: String, plan: String): ApiResult<NginxRemovalReceipt> =
+        onRetainedNginxReceipt(plan)
+
     override suspend fun reviewCertificateUninstall(serverUrl: String, accessToken: String, certificate: ManagedCertificate) = onReviewCertificateUninstall(certificate)
     var onAuthorizeCertificateUninstall: suspend (CertificateUninstallReview) -> ApiResult<CertificateUninstallGrant> = { error("Unexpected certificate uninstall") }
     override suspend fun authorizeCertificateUninstall(serverUrl: String, accessToken: String, review: CertificateUninstallReview) = onAuthorizeCertificateUninstall(review)
