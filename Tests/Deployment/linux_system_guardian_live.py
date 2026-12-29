@@ -520,6 +520,36 @@ if certificate_removal:
                     assert os.path.samestat(stamp, orphan.lstat()) and orphan.read_bytes() == evidence
                     orphan.unlink()
                 print('PASS LinuxSystem isolated', orphan.name, 'blocked purge before stop')
+        if Path('/opt/test-inbound-retire').is_file():
+            import hashlib
+            client = Path('/opt/test-inbound-client').read_text()
+            control = Path('/opt/inbound-control')
+            exercise('--inbound-retire-start')
+            saved = json.loads(control.read_bytes())
+            denied = remove('--remove-data', expect=66)
+            assert 'retained=proxy.inbound' in denied and pid('server')
+            cancelled, plan = receive_approval(client, f"{password} {saved['pin']} retire:1", 77)
+            assert all(re.fullmatch('uplan-[0-9a-f]{32}', value) for value in (cancelled, plan))
+            control.write_text(json.dumps(dict(saved, cancelled=cancelled, plan=plan)))
+            def verify_pair():
+                state = data/'proxy/state'
+                assert not list(state.glob('proxy-server.protected*'))
+                assert not list(Path('/etc/relaxkonos/proxy').glob('proxy-server.head*'))
+                assert (data/'proxy/config/proxy-server.receipts.seal').read_bytes() == hashlib.sha256(
+                    (state/'proxy-server.receipts').read_bytes()).digest()
+            verify_pair()
+            print('PASS LinuxSystem', client, 'cancelled first review then confirmed a distinct retirement plan')
+            remove()
+            assert not program.exists() and data.exists()
+            verify_pair()
+            assert identity == install(tls=True)
+            exercise('--inbound-retire-check')
+            verify_pair()
+            control.unlink()
+            remove('--remove-data')
+            assert not program.exists() and not data.exists()
+            print('PASS LinuxSystem client retirement, retained replay protection and final purge')
+            raise SystemExit(0)
         exercise('--inbound-handoff')
         original = [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
         control = Path('/opt/inbound-control')

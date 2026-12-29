@@ -42,8 +42,10 @@ internal static class InboundUninstallHandoffChecks
                 ? account != "rktest" || !Regex.IsMatch(password, @"\A[A-Za-z0-9_-]{43}\z")
                 : !Regex.IsMatch(account, @"\Arkbook[a-f0-9]{12}\z") ||
                     password.Length != 44 || !password.StartsWith("Aa1!", StringComparison.Ordinal))) return 64;
+            var retirement = rawId == "retire:1";
+            var id = Guid.Empty;
             if (pin is not { Length: 64 } || !pin.All(char.IsAsciiHexDigitUpper) ||
-                !Guid.TryParseExact(rawId, "D", out var id) || id == Guid.Empty) return 64;
+                !retirement && (!Guid.TryParseExact(rawId, "D", out id) || id == Guid.Empty)) return 64;
             using var http = new HttpClient(new HttpClientHandler
             {
                 UseProxy = false, AllowAutoRedirect = false,
@@ -72,8 +74,60 @@ internal static class InboundUninstallHandoffChecks
             stage = 175;
             await entry.ActivateAsync(context, ct);
             host.UpdateLayout();
-            if (windows.Windows.Single().View.Content is not ProxyServerWorkspace { DataContext: ProxyServerViewModel vm } ||
-                vm.Credentials.Count != 2) return 176;
+            if (windows.Windows.Single().View.Content is not ProxyServerWorkspace { DataContext: ProxyServerViewModel vm }) return 176;
+            if (retirement)
+            {
+                var workspace = (ProxyServerWorkspace)windows.Windows.Single().View.Content!;
+                var action = workspace.FindControl<Button>("RetireLedger");
+                if (vm.Snapshot?.Configuration.Revision != 1) return 210;
+                if (!vm.IsSupported || vm.IsRecoveryRequired) return 211;
+                if (!vm.CanManage || vm.HasEditorConflict || vm.HasEditorChanges) return 212;
+                if (!vm.ShowRetirement) return 213;
+                if (action is null || action.Command != vm.RetireLedgerCommand) return 214;
+                if (!action.IsVisible) return 215;
+                if (!action.IsEnabled) return 216;
+                if (linux) Console.WriteLine("INVENTORY");
+                string? cancelled = null;
+                foreach (var accept in new[] { false, true })
+                {
+                    stage = accept ? 204 : 197;
+                    if (!action.Command!.CanExecute(null)) return stage;
+                    action.Command.Execute(null);
+                    while (vm.IsBusy && windows.Windows.Count == 1) await Task.Delay(40, ct);
+                    if (windows.Windows.Count != 2 || !vm.IsBusy) return stage;
+                    host.UpdateLayout();
+                    stage++;
+                    var dialog = windows.Windows.Single(w => w.IsModalDialog).View.Content as UserControl;
+                    var message = dialog!.GetVisualDescendants().OfType<SelectableTextBlock>().Single().Text!;
+                    var reviewed = Regex.Match(message, @"uplan-[a-f0-9]{32}").Value;
+                    var template = ProxyServerLocalization.Resolve(language, "proxy_server.retire_confirm", "");
+                    if (!BrowserApiRoutes.IsRemovalPlanId(reviewed) || reviewed == cancelled ||
+                        message != string.Format(template, 1, 1, reviewed)) return stage;
+                    stage++;
+                    var button = dialog.FindControl<Button>(accept ? "Confirm" : "Cancel")!;
+                    if (!button.IsVisible || button.Command?.CanExecute(null) != true) return stage;
+                    button.Command.Execute(null);
+                    while (vm.IsBusy) await Task.Delay(40, ct);
+                    if (windows.Windows.Count != 1) return stage;
+                    stage++;
+                    if (!accept)
+                    {
+                        if (vm.Snapshot?.Configuration.Revision != 1 || !vm.ShowRetirement || !action.IsEnabled) return stage;
+                        cancelled = reviewed;
+                        if (linux) Console.WriteLine("CANCELLED");
+                    }
+                    else
+                    {
+                        var done = ProxyServerLocalization.Resolve(language, "proxy_server.retire_done", "");
+                        if (vm.Snapshot?.Configuration.Revision != 2 || vm.ShowRetirement ||
+                            vm.OutcomeText.Resolve() != string.Format(done, 2, 1)) return stage;
+                        Console.WriteLine(linux ? $"{cancelled} {reviewed}" : JsonSerializer.Serialize(new { Cancelled = cancelled, Plan = reviewed }));
+                        Console.Out.Flush();
+                    }
+                }
+                return 0;
+            }
+            if (vm.Credentials.Count != 2) return 176;
             var principal = vm.Principals.SingleOrDefault(row => row.Id == id);
             var subscription = vm.Subscriptions.SingleOrDefault(row => row.Id == id);
             var draft = vm.Inbounds.SingleOrDefault(row => row.Id == id);

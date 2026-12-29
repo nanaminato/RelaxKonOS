@@ -53,7 +53,7 @@ class InboundHandoffReviewTest {
         send(name)
         val host = input.readLine().split(' ')
         require(host.size == 5 && host[0].toInt() in 1024..65535 &&
-            host[2].matches(Regex("[A-F0-9]{64}")) && host[3].matches(Regex("[0-9a-f-]{36}")))
+            host[2].matches(Regex("[A-F0-9]{64}")) && (host[3] == "retire:1" || host[3].matches(Regex("[0-9a-f-]{36}"))))
         if (windows) {
             require(host[1].matches(Regex("rkbook[a-f0-9]{12}")) && host[4].matches(Regex("Aa1![0-9a-f]{60}")))
         } else {
@@ -83,6 +83,34 @@ class InboundHandoffReviewTest {
                 MaterialTheme { ProxyServerContent(model, owner, {}) }
             } }
             rule.waitUntil(25_000) { !model.state.busy && model.state.facts != null }
+            if (host[3] == "retire:1") {
+                check(model.showRetirement && model.state.facts?.configuration?.revision == 1L)
+                rule.onAllNodesWithText(rule.activity.getString(R.string.proxy_server_inbounds_title))
+                    .filter(hasClickAction()).onFirst().performScrollTo().performClick()
+                send("INVENTORY")
+                fun openReview(): String {
+                    action(R.string.proxy_server_retire).performScrollTo().performClick()
+                    rule.waitUntil(15_000) { model.retirementReview != null }
+                    val item = requireNotNull(model.retirementReview)
+                    check(item.revision == 1L && item.count == 1)
+                    rule.onNodeWithText(rule.activity.getString(R.string.proxy_server_retire_confirm, 1L, 1)).assertExists()
+                    rule.onNodeWithText(item.plan).assertExists()
+                    return item.plan
+                }
+                val cancelled = openReview()
+                action(R.string.common_cancel).performClick()
+                rule.waitUntil(5_000) { !model.state.busy && model.retirementReview == null }
+                check(model.showRetirement && model.state.facts?.configuration?.revision == 1L)
+                send("CANCELLED")
+                val plan = openReview()
+                check(plan != cancelled)
+                rule.onNode(hasClickAction() and hasText(rule.activity.getString(R.string.proxy_server_retire)) and
+                    hasAnyAncestor(isDialog())).performClick()
+                rule.waitUntil(20_000) { !model.state.busy && model.uninstallMessage == R.string.proxy_server_retire_done }
+                check(model.state.facts?.configuration?.revision == 2L && !model.showRetirement && model.retirementReview == null)
+                send("$cancelled $plan")
+                return
+            }
             val credentials = requireNotNull(model.state.facts).credentials
             val principal = requireNotNull(model.state.facts).principals.singleOrNull { it.id == host[3] }
             val subscription = requireNotNull(model.state.facts).subscriptions.singleOrNull { it.id == host[3] }

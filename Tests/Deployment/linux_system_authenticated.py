@@ -137,7 +137,7 @@ if sys.argv[3:] in (["--tailscale-disabled"], ["--tailscale-reviewed"]):
     raise SystemExit(0)
 
 
-if sys.argv[3:] not in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-receipt"], ["--inbound-retired"], ["--certificate-create"], ["--certificate-handoff"], ["--certificate-receipt"], ["--certificate-remove"], ["--certificate-import"], ["--proxy-activation"], ["--external-mihomo"], ["--foreign-ledger"], ["--empty-ledger"]):
+if sys.argv[3:] not in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-receipt"], ["--inbound-retired"], ["--inbound-retire-start"], ["--inbound-retire-check"], ["--certificate-create"], ["--certificate-handoff"], ["--certificate-receipt"], ["--certificate-remove"], ["--certificate-import"], ["--proxy-activation"], ["--external-mihomo"], ["--foreign-ledger"], ["--empty-ledger"]):
     squid_listener = "gateway-proxy/squid/native/listener/"
     squid_unknown = dict(operationId="00000000-0000-0000-0000-000000000001")
     api(squid_listener + "apply", {"confirmed": False}, 401)
@@ -910,7 +910,7 @@ if sys.argv[3:] == ["--certificate-import"]:
     raise SystemExit(0)
 
 
-if sys.argv[3:] in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-receipt"], ["--inbound-retired"], ["--certificate-create"], ["--certificate-handoff"], ["--certificate-receipt"], ["--certificate-remove"]):
+if sys.argv[3:] in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-receipt"], ["--inbound-retired"], ["--inbound-retire-start"], ["--inbound-retire-check"], ["--certificate-create"], ["--certificate-handoff"], ["--certificate-receipt"], ["--certificate-remove"]):
     import hashlib
     import socket
     import ssl
@@ -968,6 +968,33 @@ if sys.argv[3:] in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-rec
             raise SystemExit(0)
 
         retirement = base + "ledger/retirement/"
+        if sys.argv[3] in ("--inbound-retire-start", "--inbound-retire-check"):
+            assert Path("/opt/test-inbound-retire").is_file()
+            if sys.argv[3] == "--inbound-retire-start":
+                assert api(base + "configuration")["configuration"]["revision"] == 0
+                save = dict(expectedRevision=0, inbounds=[])
+                operation = mutation(base + "configuration", save, "PUT")
+                with socket.create_connection(("127.0.0.1", 5000), timeout=6) as channel:
+                    with management.wrap_socket(channel, server_hostname="127.0.0.1") as tls:
+                        pin = hashlib.sha256(tls.getpeercert(True)).hexdigest().upper()
+                with record.open("x") as output:
+                    os.fchmod(output.fileno(), 0o600)
+                    json.dump(dict(pin=pin, key=draft_key, operation=operation), output)
+                print("PASS LinuxSystem isolated empty configuration has one original operation", flush=True)
+            else:
+                expected = json.loads(record.read_bytes())
+                api(retirement + "receipts/" + expected["cancelled"], expected=404)
+                receipt = api(retirement + "receipts/" + expected["plan"])
+                assert receipt == dict(planId=expected["plan"], configurationRevision=2, retainedReceiptCount=1)
+                draft_key = expected["key"]
+                replay = api(base + "configuration", dict(expectedRevision=0, inbounds=[]), 202, "PUT")
+                assert replay["operationId"] == expected["operation"]
+                config = api(base + "configuration")["configuration"]
+                assert not config["inbounds"] and config["revision"] == 2
+                api(retirement + "review", expected=409, method="POST")
+                print("PASS LinuxSystem cancelled plan absent, confirmed receipt present and save returned original operation after reinstall", flush=True)
+            raise SystemExit(0)
+
         if sys.argv[3] == "--inbound-retired":
             expected = json.loads(record.read_bytes())
             receipt = expected["retirement"]

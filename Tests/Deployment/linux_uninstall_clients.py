@@ -30,16 +30,16 @@ def android_client(stack, device, port, target, password, kind):
 
     require(android("shell", "getprop", "ro.kernel.qemu") == "1" and
             runner in android("shell", "pm", "list", "instrumentation"), "Use the isolated emulator APK pair")
-    name = "rk-" + ("inbound" if kind in ("principal", "subscription", "draft") else kind) + "-" + secrets.token_hex(16)
+    name = "rk-" + ("inbound" if kind in ("principal", "subscription", "draft", "retire") else kind) + "-" + secrets.token_hex(16)
     local = android("forward", "tcp:0", "localabstract:" + name)
     require(local.isdigit() and 1024 <= int(local) <= 65535, "No Android control socket")
     stack.callback(android, "forward", "--remove", "tcp:" + local)
-    if kind in ("certificate", "inbound", "principal", "subscription", "draft"):
+    if kind in ("certificate", "inbound", "principal", "subscription", "draft", "retire"):
         android("reverse", "--no-rebind", f"tcp:{port}", f"tcp:{port}")
         stack.callback(android, "reverse", "--remove", f"tcp:{port}")
-        case = ("app.relaxkonos.mobile.ui.manage.proxyserver.InboundHandoffReviewTest#linuxSystem" if kind in ("inbound", "principal", "subscription", "draft")
+        case = ("app.relaxkonos.mobile.ui.manage.proxyserver.InboundHandoffReviewTest#linuxSystem" if kind in ("inbound", "principal", "subscription", "draft", "retire")
                 else "app.relaxkonos.mobile.ui.manage.certificates.CertificateHandoffReviewTest#linuxSystem")
-        pipe = ("inbound" if kind in ("principal", "subscription", "draft") else kind) + "Pipe"
+        pipe = ("inbound" if kind in ("principal", "subscription", "draft", "retire") else kind) + "Pipe"
         target = b"rktest " + target
     elif kind == "proxy":
         case = "app.relaxkonos.mobile.ui.manage.proxy.ProxyUninstallHandoffReviewTest"
@@ -95,7 +95,7 @@ def android_client(stack, device, port, target, password, kind):
         raise RuntimeError("Missing private Android test socket")
     stack.callback(sock.close)
     stack.callback(stream.close)
-    sock.settimeout(160 if kind in ("certificate", "inbound", "principal", "subscription", "draft") else 90)
+    sock.settimeout(160 if kind in ("certificate", "inbound", "principal", "subscription", "draft", "retire") else 90)
     sock.sendall(str(port).encode() + b" " + target + b" " + password + b"\n")
 
     def finish():
@@ -117,9 +117,10 @@ def desktop_client(stack, assembly, port, target, password, kind):
                 "inbound": "--linux-inbound-uninstall-handoff",
                 "principal": "--linux-inbound-uninstall-handoff",
                 "subscription": "--linux-inbound-uninstall-handoff",
+                "retire": "--linux-inbound-uninstall-handoff",
                 "draft": "--linux-inbound-uninstall-handoff",
                 "proxy": "--linux-proxy-uninstall-handoff", "compose": "--compose-uninstall-handoff"}[kind]
-    scheme = "https" if kind in ("certificate", "inbound", "principal", "subscription", "draft") else "http"
+    scheme = "https" if kind in ("certificate", "inbound", "principal", "subscription", "draft", "retire") else "http"
     process = subprocess.Popen(["dotnet", str(assembly), scenario, scheme + "://127.0.0.1:" + str(port)],
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
     timeout = threading.Timer(160, process.kill)
@@ -143,7 +144,7 @@ def desktop_client(stack, assembly, port, target, password, kind):
     def finish():
         require(process.wait(15) == 0, "Desktop handoff failed")
 
-    if kind in ("certificate", "inbound", "principal", "subscription", "draft"):
+    if kind in ("certificate", "inbound", "principal", "subscription", "draft", "retire"):
         send(b"rktest\n" + password + b"\n" + target.replace(b" ", b"\n") + b"\n")
     else:
         send(target + b"\n" + password + b"\n")
@@ -152,7 +153,7 @@ def desktop_client(stack, assembly, port, target, password, kind):
 
 def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
     """boot is the running isolated boot future. The caller owns its private root."""
-    require(kind in ("compose", "backup", "proxy", "certificate", "inbound", "principal", "subscription", "draft") or (kind == "tunnel" and device is not None)
+    require(kind in ("compose", "backup", "proxy", "certificate", "inbound", "principal", "subscription", "draft", "retire") or (kind == "tunnel" and device is not None)
             or (kind in ("bookmark", "history") and desktop is not None), "Missing handoff type")
     require((device is None) != (desktop is None), "Select a single client")
     stage = "android" if device is not None else "desktop"
@@ -178,12 +179,12 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
             info = wait_for("login", 220)
             require(info.st_uid == directory.st_uid and stat.S_IMODE(info.st_mode) == 0o600, "Unsafe login file")
             with sftp.open(root + "/login", "rb") as login:
-                payload = login.read(146 if kind in ("certificate", "inbound", "principal", "subscription", "draft") else 128)
+                payload = login.read(146 if kind in ("certificate", "inbound", "principal", "subscription", "draft", "retire") else 128)
             sftp.remove(root + "/login")
             identifier = rb"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"
             pattern = identifier + b" " + identifier if kind in ("backup", "tunnel", "proxy") else rb"rkhttp[a-f0-9]{32}"
-            if kind in ("certificate", "inbound", "principal", "subscription", "draft"):
-                pattern = rb"[A-F0-9]{64} " + identifier
+            if kind in ("certificate", "inbound", "principal", "subscription", "draft", "retire"):
+                pattern = rb"[A-F0-9]{64} " + (b"retire:1" if kind == "retire" else identifier)
             elif kind == "bookmark":
                 pattern = rb"browser\.bookmarks"
             elif kind == "history":
@@ -196,11 +197,14 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
             stack.callback(relay.shutdown)
             client = android_client if device else desktop_client
             stream, send, finish = client(stack, device or desktop, relay.server_address[1], target, password, kind)
-            for expected in ("LOGIN", "INVENTORY", "REVOKED"):
+            for expected in ("LOGIN", "INVENTORY", "CANCELLED" if kind == "retire" else "REVOKED"):
                 require(stream.readline(100).strip() == expected.encode(), stage + " failed at " + expected)
                 print("PASS", stage, "LinuxSystem", kind, expected, flush=True)
             pair = stream.readline({"proxy": 487, "tunnel": 242, "bookmark": 178, "history": 211, "certificate": 244, "inbound": 244, "principal": 244, "subscription": 244, "draft": 244}.get(kind, 216)).strip()
-            if kind in ("certificate", "inbound", "principal", "subscription", "draft"):
+            if kind == "retire":
+                require(re.fullmatch(rb"uplan-[0-9a-f]{32} uplan-[0-9a-f]{32}", pair) and len(set(pair.split())) == 2,
+                        "Missing distinct retirement plans")
+            elif kind in ("certificate", "inbound", "principal", "subscription", "draft"):
                 leaf = target.split()[1].replace(b"-", b"")
                 code = {"inbound": b"inc-", "principal": b"inp-", "subscription": b"ins-", "draft": b"ind-", "certificate": b"crt-"}[kind] + leaf + b"-[a-f0-9]{64}"
                 require(re.fullmatch(b"uplan-[0-9a-f]{32} " + code + b" " + code, pair) and len(set(pair.split())) == 3,
@@ -237,6 +241,10 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
             sftp.rename(root + "/pending", root + "/" + stage)
             wait_for(stage + ".verified", 15)
             sftp.remove(root + "/" + stage)
+            if kind == "retire":
+                finish()
+                print("PASS", stage, "confirmed empty ledger retirement from the production workspace", flush=True)
+                return
             wait_for("removed", 100)
             send(b"REMOVED\n")
             require(stream.readline(64).strip() == b"CLOSED", "Grant remained visible after removal")
