@@ -468,6 +468,13 @@ def main():
             return ""
 
     def manifest():
+        # The user engine refuses any stale database recovery entry while
+        # installed, including a broken link. Never open it or expose its path.
+        try:
+            inspect(state + "/.purge-sqlite", "ledger")
+            return False
+        except FileNotFoundError:
+            pass
         try:
             manifest_doc = metadata(state + "/install-manifest.json", uid)
         except FileNotFoundError:

@@ -21,7 +21,7 @@ class PreviewTests(unittest.TestCase):
                 drift=False, state_fields=None, pam=b"local", private=False, database_error=None, count=1,
                 guardian=None, pending=False, db_control=None, sing_box=None, proxy_state=False, pg=None, running=None, ledger=None,
                 subscription_policy=False, override=None, missing_active=False, runtime_path=None, certificates=False,
-                changed_job=None, compose=False, samba=None, nginx=False, retained=None):
+                changed_job=None, compose=False, samba=None, nginx=False, retained=None, recovery=None):
         main = runpy.run_path(str(SOURCE))["main"]
         world = main.__globals__
         request = dict(mode="LinuxUser" if user else "LinuxSystem", id="rki-" + "1" * 32, version="v1")
@@ -41,6 +41,14 @@ class PreviewTests(unittest.TestCase):
 
         def inspect(path, operation="stat", *, owner=None, limit=262144):
             observed.append((path, operation))
+            if path == "/state/.purge-sqlite":
+                self.assertTrue(user)
+                self.assertEqual(operation, "ledger")
+                if recovery is PermissionError:
+                    raise PermissionError()
+                if recovery is None or (recovery == "drift" and observed.count((path, operation)) == 1):
+                    raise FileNotFoundError()
+                return SimpleNamespace(st_mode=recovery)
             if path == "/usr/sbin/smbd":
                 if samba == "denied":
                     raise PermissionError()
@@ -279,13 +287,29 @@ class PreviewTests(unittest.TestCase):
             database = state / "server/relaxkonos.db"
             database.parent.mkdir()
 
-            def check(expected):
+            manifest = state / "install-manifest.json"
+            manifest.write_text(json.dumps(dict(schemaVersion=1, mode="user", installationId=request["id"],
+                version=request["version"], programRoot=str(program), configurationRoot=roots["Config"],
+                databaseRoot=str(database.parent), secretsRoot=roots["Config"] + "/secrets", logsRoot=str(state / "logs"),
+                cacheRoot=roots["Cache"], stateRoot=str(state))))
+            manifest.chmod(0o600)
+
+            def check(expected, in_scope=True):
                 result = io.StringIO()
                 with patch.object(sys, "stdin", io.StringIO(json.dumps(request))), contextlib.redirect_stdout(result):
                     main()
                 self.assertIs(json.loads(result.getvalue())["dataBlocked"], expected)
+                self.assertIs(json.loads(result.getvalue())["manifest"], in_scope)
+                self.assertNotIn(".purge-sqlite", result.getvalue())
 
             check(True)
+            recovery = state / ".purge-sqlite"
+            recovery.touch(mode=0)
+            check(True, False)
+            recovery.unlink()
+            recovery.symlink_to("missing")
+            check(True, False)
+            recovery.unlink()
             database.touch(mode=0)
             check(False)
             web = state / "webserver"
@@ -575,6 +599,15 @@ class PreviewTests(unittest.TestCase):
         for fields in (dict(schemaVersion=True), dict(installRoot="/other")):
             with self.subTest(fields=fields), self.assertRaises(ValueError):
                 self.collect(True, state_fields=fields)
+
+    def test_user_recovery_entry_is_never_read_or_reused(self):
+        for kind in (stat.S_IFREG, stat.S_IFDIR, stat.S_IFLNK, stat.S_IFIFO, PermissionError):
+            result, requests = self.collect(True, recovery=kind)
+            self.assertIs(result["manifest"], None if kind is PermissionError else False)
+            self.assertEqual(requests.count(("/state/.purge-sqlite", "ledger")), 2)
+            self.assertNotIn(".purge-sqlite", json.dumps(result))
+        with self.assertRaises(ValueError):
+            self.collect(True, recovery="drift")
 
     def test_user_manifest(self):
         for override in (dict(secretsRoot="/state/secrets"), dict(databaseRoot="/state/../outside"),
