@@ -46,6 +46,7 @@ param(
     [switch] $ExerciseRunningNginxOnly,
     [switch] $ExerciseNginxRetentionOnly,
     [switch] $ExerciseNginxRecoveryOnly,
+    [switch] $ExerciseNginxDesktopOnly,
     [switch] $ExerciseNginxBookmarkOnly,
     [switch] $ExerciseNginxBookmarkConflictOnly,
     [ValidatePattern('^[a-fA-F0-9]{64}$')][string] $GuardianTreeSha256,
@@ -68,9 +69,10 @@ if ($inboundKinds.Count -gt 1 -or ($inboundKinds.Count -and
 $deferredRetirement = $ExerciseRetirementUninstallOnly -or $RetirementHandoff
 $inboundExercise = $ExerciseRetirementUninstallOnly -or $ExerciseInboundRuntimeOnly -or $ExerciseInboundUninstallOnly -or $ExerciseInboundDesktopOnly -or $ExerciseInboundAndroidOnly
 $certificateExercise = $inboundExercise -or $ExerciseCertificateUninstallOnly -or $ExerciseCertificateDesktopOnly -or $ExerciseCertificateAndroidOnly
-$desktopRecords = $ExerciseInboundDesktopOnly -or $ExerciseCertificateDesktopOnly -or $ExerciseComposeDesktopOnly -or $browserDesktop -or $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
+$desktopRecords = $ExerciseNginxDesktopOnly -or $ExerciseInboundDesktopOnly -or $ExerciseCertificateDesktopOnly -or $ExerciseComposeDesktopOnly -or $browserDesktop -or $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
 $nginxBookmark = $ExerciseNginxBookmarkOnly -or $ExerciseNginxBookmarkConflictOnly
-$runningNginx = $ExerciseRunningNginxOnly -or $nginxBookmark -or $ExerciseNginxRetentionOnly -or $ExerciseNginxRecoveryOnly
+$nginxClient = $ExerciseNginxDesktopOnly
+$runningNginx = $nginxClient -or $ExerciseRunningNginxOnly -or $nginxBookmark -or $ExerciseNginxRetentionOnly -or $ExerciseNginxRecoveryOnly
 $exerciseNginx = $ExerciseNginxOnly -or $runningNginx
 $exerciseBackup = $ExerciseBackupAndroidOnly -or $ExerciseBackupLockedOnly -or $ExerciseBackupUninstallOnly -or $ExerciseBackupDesktopOnly -or $ExerciseBackupCustomOnly
 $clientCompose = $ExerciseComposeDesktopOnly -or $ExerciseComposeAndroidOnly
@@ -81,7 +83,7 @@ $personalBrowser = $Mode -eq 'windowsUser' -and $ExerciseBookmarkUninstallOnly
 if ($PSBoundParameters.ContainsKey('PersonalOwnerPassword') -and !$personalBrowser) {
     throw 'Owner credentials are only used by the personal browser case.'
 }
-$useHttps = $certificateExercise -or $ExerciseBookmarkUninstallOnly
+$useHttps = $nginxClient -or $certificateExercise -or $ExerciseBookmarkUninstallOnly
 if ($useHttps) {
     if ($PSVersionTable.PSVersion -lt [version]'7.5') { throw 'HTTPS checks require PowerShell 7.5 or later.' }
     . "$PSScriptRoot\WindowsCertificateFixtureClient.ps1"
@@ -1419,6 +1421,11 @@ function Test-ManagedNginxUninstall {
             } finally { $tx.Dispose() }
         } finally { $db.Dispose() }
     }
+    function Open-NginxClient {
+        $client = [CertificateFixtureClient]::Open("https://127.0.0.1:$port/api/v1.0/", $script:certificatePin)
+        foreach ($key in $headers.Keys) { $client.DefaultRequestHeaders.Add($key, [string]$headers[$key]) }
+        return $client
+    }
     function Connect-NginxTest {
         $headers.Clear()
         $body = @{identifier=$accountName; password=$secret; deviceName='P5-Nginx'; clientPlatform='windows'; clientVersion='1.0.0'}
@@ -1437,15 +1444,31 @@ function Test-ManagedNginxUninstall {
     Assert-TestListener
     $http = @{Headers=$headers;TimeoutSec=60;MaximumRedirection=0;NoProxy=$true;SkipHttpErrorCheck=$true;Method='POST'}
     $base = "http://127.0.0.1:$port/api/v1.0/installations"
-    $upload = Invoke-WebRequest @http -Uri "$base/Nginx/package" -Form @{package=Get-Item -LiteralPath $nginxArchive}
-    if ($upload.StatusCode -ne 200) { throw "Nginx upload status $($upload.StatusCode)" }
-    $reference = $upload.Content | ConvertFrom-Json
-    $headers['Idempotency-Key'] = [guid]::NewGuid().ToString('N')
-    $request = @{confirmed=$true; version='1.30.6'; fileReferenceId=$reference.id} | ConvertTo-Json -Compress
-    Assert-TestListener
-    $started = Invoke-WebRequest @http -Uri "$base/Nginx/Install" -Body $request -ContentType 'application/json'
-    if ($started.StatusCode -ne 202) { throw "Nginx start status $($started.StatusCode)" }
-    $operation = [guid]($started.Content | ConvertFrom-Json).operationId
+    if ($nginxClient) {
+        $client = Open-NginxClient
+        $form = [Net.Http.MultipartFormDataContent]::new()
+        try {
+            $form.Add([Net.Http.ByteArrayContent]::new([IO.File]::ReadAllBytes($nginxArchive)), 'package', 'nginx-1.30.6.zip')
+            $response = $client.PostAsync('installations/Nginx/package',$form).GetAwaiter().GetResult()
+            try {
+                if ([int]$response.StatusCode -ne 200) { throw 'Pinned upload failed.' }
+                $reference = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+            } finally { $response.Dispose() }
+        } finally { $form.Dispose(); $client.Dispose() }
+        $headers['Idempotency-Key'] = [guid]::NewGuid().ToString('N')
+        $request = @{confirmed=$true; version='1.30.6'; fileReferenceId=$reference.id} | ConvertTo-Json -Compress
+        $operation = [guid](Invoke-BookmarkTest 'installations/Nginx/Install' $request 202 | ConvertFrom-Json).operationId
+    } else {
+        $upload = Invoke-WebRequest @http -Uri "$base/Nginx/package" -Form @{package=Get-Item -LiteralPath $nginxArchive}
+        if ($upload.StatusCode -ne 200) { throw "Nginx upload status $($upload.StatusCode)" }
+        $reference = $upload.Content | ConvertFrom-Json
+        $headers['Idempotency-Key'] = [guid]::NewGuid().ToString('N')
+        $request = @{confirmed=$true; version='1.30.6'; fileReferenceId=$reference.id} | ConvertTo-Json -Compress
+        Assert-TestListener
+        $started = Invoke-WebRequest @http -Uri "$base/Nginx/Install" -Body $request -ContentType 'application/json'
+        if ($started.StatusCode -ne 202) { throw "Nginx start status $($started.StatusCode)" }
+        $operation = [guid]($started.Content | ConvertFrom-Json).operationId
+    }
     $headers.Remove('Idempotency-Key')
     $limit = [DateTime]::UtcNow.AddSeconds(100)
     do {
@@ -1488,9 +1511,13 @@ function Test-ManagedNginxUninstall {
         } finally { $lease.Stop() }
         $headers['Idempotency-Key'] = [guid]::NewGuid().ToString('N')
         Assert-TestListener
-        $started = Invoke-WebRequest @http -Uri "http://127.0.0.1:$port/api/v1.0/webservers/$instance/lifecycle/start"
-        if ($started.StatusCode -ne 202) { throw "Lifecycle status $($started.StatusCode)" }
-        $operation = [guid]($started.Content | ConvertFrom-Json).operationId
+        if ($nginxClient) {
+            $operation = [guid](Invoke-BookmarkTest "webservers/$instance/lifecycle/start" '' 202 | ConvertFrom-Json).operationId
+        } else {
+            $started = Invoke-WebRequest @http -Uri "http://127.0.0.1:$port/api/v1.0/webservers/$instance/lifecycle/start"
+            if ($started.StatusCode -ne 202) { throw "Lifecycle status $($started.StatusCode)" }
+            $operation = [guid]($started.Content | ConvertFrom-Json).operationId
+        }
         $headers.Remove('Idempotency-Key')
         $limit = [DateTime]::UtcNow.AddSeconds(60)
         do {
@@ -1667,7 +1694,7 @@ function Test-ManagedNginxUninstall {
     }
     Check-PurgeRefused
     Check-Site $retained $false
-    if ($ExerciseNginxRetentionOnly -or $ExerciseNginxRecoveryOnly) {
+    if ($nginxClient -or $ExerciseNginxRetentionOnly -or $ExerciseNginxRecoveryOnly) {
         $id = [guid]::ParseExact($folders[0].Name.Substring('nginx-retained-'.Length),'N')
         $witness = Get-Content -Raw -LiteralPath (Join-Path $retained '.helper-retained.json') | ConvertFrom-Json
         if ($witness.Id -ne $id -or $witness.Tree.Files -lt 2 -or $witness.Tree.Directories -lt 2 -or
@@ -1819,7 +1846,35 @@ public static class RetainedTreeLock {
             Check-PurgeRefused
             Write-Output 'PASS WindowsSystem journal lock preserved original Nginx receipt, refused replay and blocked purge before reconciliation'
         }
-        $result = Invoke-Removal $flags
+        if ($nginxClient) {
+            $handoff = Start-DesktopHandoff 'nginx' $id.ToString('D')
+            $child = $handoff.Child
+            try {
+                $selection = $handoff.Selection
+                $pattern = '\Angx-' + $id.ToString('N') + '-[a-f0-9]{64}\z'
+                if ($selection.Code -cnotmatch $pattern -or $selection.Revoked -cnotmatch $pattern -or
+                    $selection.Code -ceq $selection.Revoked -or $selection.Plan -cnotmatch '\Auplan-[a-f0-9]{32}\z' -or
+                    $selection.Plan -ceq $accepted.planId -or $selection.Revision -cne $witness.Tree.Revision) {
+                    throw 'Invalid desktop Nginx selection.'
+                }
+                Assert-Blocked @{NginxRetentionAuthorization=$selection.Revoked} $denied
+                Assert-Blocked $flags $denied
+                $flags = @{NginxRetentionAuthorization=$selection.Code}
+                $accepted = @{planId=$selection.Plan}
+                Write-Output 'PASS Windows desktop Nginx HWND, matching inventory, cancellation, hidden code, revocation and supersession'
+                $result = Invoke-Removal $flags
+                $child.StandardInput.WriteLine('REMOVED')
+                $reply = $child.StandardOutput.ReadLineAsync()
+                if (!$reply.Wait(30000) -or $reply.Result -cne 'CLOSED' -or !$child.WaitForExit(10000) -or $child.ExitCode) {
+                    throw 'Desktop Nginx handoff did not close.'
+                }
+                Write-Output 'PASS Windows desktop cleared displayed Nginx authorization after offline removal'
+            } finally {
+                $child.StandardInput.Close()
+                if (!$child.WaitForExit(5000)) { $child.Kill() }
+                $child.Dispose()
+            }
+        } else { $result = Invoke-Removal $flags }
         $stage = @($result.completed | Where-Object stage -ceq 'ProcessExplicitBusinessData')
         if ($stage.Count -ne 1 -or $stage[0].targetId -cne ('webserver.nginx-retained.' + $id.ToString('N')) -or
             (Test-Path -LiteralPath $retained)) { throw 'Wrong retained deletion.' }
@@ -1835,6 +1890,21 @@ public static class RetainedTreeLock {
         $receipt = Invoke-BookmarkTest "$api/uninstall/receipts/$($accepted.planId)" '' 200 GET | ConvertFrom-Json
         if ($receipt.id -ne $id -or $receipt.revision -cne $witness.Tree.Revision -or $receipt.planId -cne $accepted.planId -or
             (Invoke-BookmarkTest $api '' 200 GET) -cne '[]') { throw 'Missing Nginx removal receipt.' }
+        if ($nginxClient) {
+            $proof = $id.ToString('D') + '|' + $accepted.planId + '|' + $witness.Tree.Revision
+            $handoff = Start-DesktopHandoff 'nginx' $proof
+            $child = $handoff.Child
+            try {
+                if ($handoff.Selection.Verified -ne $true -or !$child.WaitForExit(10000) -or $child.ExitCode) {
+                    throw 'Desktop receipt lookup failed.'
+                }
+            } finally {
+                $child.StandardInput.Close()
+                if (!$child.WaitForExit(5000)) { $child.Kill() }
+                $child.Dispose()
+            }
+            Write-Output 'PASS Windows desktop reopened empty Nginx inventory and matched original receipt ID and revision after reinstall'
+        }
         $last = Invoke-Removal @{RemoveData=$true;ConfirmRemoveData=$true}
         if ($last.completed[-1].stage -cne 'CleanPlatformData' -or (Test-Path -LiteralPath $data)) { throw 'Purge incomplete.' }
         Write-Output 'PASS WindowsSystem Nginx removal receipt retained after reinstall, cancelled plan absent, spent code refused and final purge complete'
@@ -3183,7 +3253,7 @@ if ($exerciseRecords) {
         $start.CreateNoWindow = $true
         $start.RedirectStandardInput = $start.RedirectStandardOutput = $start.RedirectStandardError = $true
         $start.ArgumentList.Add("--$scenario-uninstall-handoff")
-        $scheme = if ($scenario -cin 'certificate','inbound') { 'https' } else { 'http' }
+        $scheme = if ($scenario -cin 'certificate','inbound','nginx') { 'https' } else { 'http' }
         $start.ArgumentList.Add("$scheme" + "://127.0.0.1:$port/")
         $child = [Diagnostics.Process]::Start($start)
         try {
@@ -3202,7 +3272,7 @@ if ($exerciseRecords) {
                     if ($line.Result -cne $stage) { throw "Compose desktop failed at $stage." }
                 }
             }
-            if ($scenario -cin 'certificate','inbound') { $child.StandardInput.WriteLine($script:certificatePin) }
+            if ($scenario -cin 'certificate','inbound','nginx') { $child.StandardInput.WriteLine($script:certificatePin) }
             $child.StandardInput.WriteLine($previous)
             $pipe = $child.StandardOutput.ReadLineAsync()
             if (!$pipe.Wait(60000)) { throw 'Desktop handoff timeout.' }
@@ -3222,6 +3292,13 @@ if ($exerciseRecords) {
     }
     function Invoke-BookmarkTest([string]$Route, [string]$Json, [int]$Expected=200, [string]$Method='POST') {
         Assert-TestListener
+        if ($nginxClient) {
+            $http = Open-NginxClient
+            try {
+                $payload = if ($Json) { $Json } else { $null }
+                return Invoke-CertificateFixtureRequest $Method $Route $payload $Expected -RawJson
+            } finally { $http.Dispose() }
+        }
         if ($ExerciseBookmarkUninstallOnly) {
             $http = $browserClient
             $payload = if ($Json) { $Json } else { $null }
