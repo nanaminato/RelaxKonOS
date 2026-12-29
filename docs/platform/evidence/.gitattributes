@@ -602,3 +602,4 @@ p5-619-selection-pass.txt -text whitespace=cr-at-eol
 p5-619-win-pass.txt -text whitespace=cr-at-eol
 p5-620-private-pass.txt -text whitespace=cr-at-eol
 p5-620-catalog-pass.txt -text whitespace=cr-at-eol
+p5-621-private-pass.txt -text whitespace=cr-at-eol

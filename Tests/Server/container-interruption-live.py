@@ -594,6 +594,8 @@ def image_pull(deployment=None):
                 check(True)
 
             try:
+                if deployment.get('catalog_fixture'):
+                    deployment['verification_args'] = dict(digest=digest(manifest))
                 deployment['verify'](api, docker, restart, data, repository, calls, env, handoff,
                                      **deployment.get('verification_args', {}))
             finally:
@@ -1691,6 +1693,7 @@ try:
         volumes = Path('/opt/deployment-volume-live.py')
         success = 'PASS private deployment alert recovery'
         for script, feature in ((volumes, 'volume'), (Path('/opt/deployment-secret-live.py'), 'secret'),
+                                (Path('/opt/deployment-template-live.py'), 'template'),
                                 (Path('/opt/deployment-site-live.py'), 'site')):
             if script.is_file():
                 recovery = runpy.run_path(str(script))
@@ -1705,6 +1708,8 @@ try:
                         runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients'](
                             password + '\n' + descriptor, stage, by_stage=True, android_only=True, android_takeover=True)
                     fixture['verification_args'] = dict(mobile=mobile)
+                if feature == 'template':
+                    fixture['catalog_fixture'] = True
                 if feature == 'site':
                     def grant(instance):
                         result = api('privileged/elevation', dict(capability='NginxConfigurationWrite',
