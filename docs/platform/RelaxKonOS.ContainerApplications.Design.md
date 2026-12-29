@@ -21,6 +21,8 @@
 
 应用部署文档拥有现有单容器行为与已验收记录。受管运行时文档拥有宿主组件安装约束。原生与 Docker 双模式规划拥有内置管理器如何选择后端。本设计拥有通用容器应用包与多服务实例的架构。 [应用部署](../applications/RelaxKonOS.ApplicationDeployment.Design.md) · [Docker 管理器](../applications/RelaxKonOS.DockerManager.md) · [受管运行时](RelaxKonOS.ManagedRuntimes.Design.md) · [包商店](RelaxKonOS.PackageStore.Design.md) · [原生与 Docker 双模式](../application-ideas/NativeAndDocker.md)
 
+受管 Compose 预览默认关闭。Linux x64 本地引擎已接入目录首次安装、双账本派发、服务观察和业务探针。[第 543 轮](RelaxKonOS.StatelessApplications.Acceptance.md#deployment-compose-543)验证了临时双服务模板及 Core 重启后的业务读回。第 6 节卸载与重装仍待接入。
+
 ### 2.1 1Panel 源码对照
 
 1Panel `dev-v2` 将包版本、安装实例和运维任务分别记录。安装服务解析该版本的表单与 Compose，保存实例后再由任务准备数据、按条件运行初始化步骤并启动服务。RelaxKonOS 对应使用独立的包发布、实例和持久操作，并将允许的初始化动作纳入包能力校验。 [1Panel 安装源码](https://github.com/1Panel-dev/1Panel/blob/dev-v2/agent/app/service/app.go) · [官方应用包格式](https://github.com/1Panel-dev/1Panel-appstore-skills/blob/main/references/appstore-format.md)

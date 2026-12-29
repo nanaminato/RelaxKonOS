@@ -2,7 +2,7 @@
 
 本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
 
-## 第 308 至 542 轮按安装模式复核
+## 第 308 至 543 轮按安装模式复核
 
 | 模式 | 应用和已验证行为 | 本轮未覆盖 |
 | --- | --- | --- |
@@ -11,7 +11,7 @@
 | WindowsUser | [564 包跨进程复验](#business-order-502)、[562 包跨进程复验](#personal-browser-501)、[书签与历史停服交接（跨进程测试）](#personal-browser-500)、[防火墙共享预检与模拟操作](#firewall-retention-390)、[共享预检与模拟操作](#tailscale-disable-386)、[Tailscale 回执变化的模拟删除](#tailscale-purge-384)、[卸载协调器程序与模拟删除](#purge-revision-382) | 仍需在非管理员桌面确认专属 Helper 的 UAC |
 | LinuxUser | [563 包浏览器交接复验](#business-order-502)、[历史和书签联合卸载及重装回执](#browser-history-481)、[三库及事务日志恢复](#linux-user-databases-476)、[恢复文件与桌面预览](#sqlite-recovery-preview-471)、[清空中断后的主库与日志恢复](#sqlite-recovery-470)、[书签撤销及代理拒绝](#revocation-post-463)、[隧道卸载权限拒绝](#tunnel-windows-462)、[自定义 Compose 存储](#compose-storage-452)、[主库与写前日志变化](#database-reinstall-450)、[重装身份配对](#linux-identity-pair-449)、[主库目录删除受阻](#database-stop-445)、[备份清单丢失后的重装](#backup-orphans-440)、[程序删除中断](#partial-program-438)、[缓存删除失败与原身份重装](#partial-data-436)、[首项程序删除前续跑](#user-retry-433)、[Nginx 文件保留](#nginx-removal-431)、[隧道授权拒绝](#tunnel-uninstall-429)、[代理授权拒绝](#proxy-uninstall-425)、[书签卸载与重装](#bookmark-uninstall-423)、[隧道接口权限拒绝](#tunnel-profile-415)、[Tailscale 全部路由](#tailscale-routes-406)、[防火墙责任记录保留](#firewall-retention-390)、[Tailscale 禁用启动与恢复](#tailscale-disable-385)、[Tailscale 台账清空检查](#tailscale-purge-384)、[主库原地变更与清空中断重装](#purge-revision-382)、[异常待启动记录与恢复](#guardian-user-370)、[Guardian 独立运行、业务加密恢复与卸载，浏览器和注册表交接](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362) | 未验证整机断电或台账与锁文件一起回滚 |
 
-[第 539 轮单卷独立销毁](#deployment-volume-539)在 Ubuntu 私有 Docker 引擎验证删除、回执和同名替换。[第 535 轮保留实例离线授权](#deployment-uninstall-535)在 Ubuntu 私有系统验证至第 6 阶段，后续程序移除刻意拒绝。[第 534 轮 Android 保留实例确认](#deployment-android-534)只计自动化和模拟器。[第 527 轮部署挂载清理](#deployment-mount-527)、[第 528 轮模板重装](#deployment-template-528)、[第 529 轮重装冲突](#deployment-input-529)、[第 530 轮取消清理](#deployment-cancel-530)、[第 531 轮原容器恢复](#deployment-restart-531)、[第 532 轮独立销毁](#deployment-removal-532)与[第 533 轮响应保护](#deployment-desktop-533)中的容器测试只计 Ubuntu 私有系统与独立 Docker 引擎。[桌面浏览器卸载授权专项](#bookmark-desktop-424)只计入客户端自动化。[Compose 单项目源文件删除](#compose-discard-453)使用 Ubuntu 实际引擎与临时 HTTP 宿主，不计入安装模式验收。[Compose 卸载授权双端接入](#compose-clients-456)只计入客户端自动化。[Android 授权弹窗](#compose-android-457)使用模拟器和测试网关。
+[第 543 轮双服务模板](#deployment-compose-543)在 Ubuntu 私有引擎验证首次安装及 Core 重启。[第 539 轮单卷独立销毁](#deployment-volume-539)在 Ubuntu 私有 Docker 引擎验证删除、回执和同名替换。[第 535 轮保留实例离线授权](#deployment-uninstall-535)在 Ubuntu 私有系统验证至第 6 阶段，后续程序移除刻意拒绝。[第 534 轮 Android 保留实例确认](#deployment-android-534)只计自动化和模拟器。[第 527 轮部署挂载清理](#deployment-mount-527)、[第 528 轮模板重装](#deployment-template-528)、[第 529 轮重装冲突](#deployment-input-529)、[第 530 轮取消清理](#deployment-cancel-530)、[第 531 轮原容器恢复](#deployment-restart-531)、[第 532 轮独立销毁](#deployment-removal-532)与[第 533 轮响应保护](#deployment-desktop-533)中的容器测试只计 Ubuntu 私有系统与独立 Docker 引擎。[桌面浏览器卸载授权专项](#bookmark-desktop-424)只计入客户端自动化。[Compose 单项目源文件删除](#compose-discard-453)使用 Ubuntu 实际引擎与临时 HTTP 宿主，不计入安装模式验收。[Compose 卸载授权双端接入](#compose-clients-456)只计入客户端自动化。[Android 授权弹窗](#compose-android-457)使用模拟器和测试网关。
 
 ## 安装与卸载
 
@@ -10876,3 +10876,22 @@ Android 代码见 `69a8e3269`，功能说明由 [Android 应用部署](../../Cli
 | p5-636-catalog1.log | `1ed08af4c8b436c1d2b2521f973215dd110e293491049d8ae7f2b90b384b9b3d` |
 | p5-636-selection.log | `9b371a9ef91c57aef3facbd29c80664cd42f71079e351ca1cb74a0b146b36c00` |
 | p5-636-clean.log | `2c65624c01ced3a7110eaeb52f9304be6400939f330f845ad85c4eae009673ae` |
+
+<a id="deployment-compose-543"></a>
+### 第 543 轮 双服务模板首次安装与 Core 重启
+
+使用第 539 轮 633 完整包，Ubuntu 私有 systemd-nspawn 系统中运行独立 Docker 29.8.2 和 Compose 5.6.0。执行 `run-container-interruption-linux.sh <解压包> <nspawn> --private-deployment-compose`，只在临时系统启用受管 Compose 预览。测试目录发布包含 Web 和数据库两个服务，共用按摘要固定的临时 Python 镜像。Web 通过服务名连接私网内的 SQLite 测试进程，两个进程用同一秘密的不同环境变量名校验请求。
+
+- 前几次运行先后暴露临时 Compose 目录、测试镜像依赖和私有系统 DNS 缺项。第 7 次 Docker 已报告成功，Web 无法解析数据库服务名，应用操作保持待核验。补全私有系统内 iptables 的符号链接后通过。
+- 最终运行从目录安装，核对数据库没有发布端口，Web 回环入口写入并读回随机标记，秘密账本不含该明文。重启 Core 后核对原修订、两个运行容器的完整 ID、卷名和业务标记。宿主服务状态见输出。
+- 只覆盖 Linux x64 隔离引擎上的预览安装和 Core 重启。未运行多服务卸载、重装、卷销毁或系统安装器。
+
+| 本地记录 | SHA-256 | 仓库副本 |
+| --- | --- | --- |
+| p5-637-private-pass.log | `d62d8958bdcbe5843062d5a10bdd1d6f6d838381d5968ef849c5ae6d0710049a` | [原始输出](evidence/p5-637-private-pass.txt) |
+
+| 其他本地记录 | SHA-256 |
+| --- | --- |
+| p5-637-private7.log | `e51360681f48ba3dd6d99bf07a437c1daab79959685b70dd4734f48b9840d117` |
+| p5-637-private8.log | `927da17466fbc1b3281760962e3984e13935a972f256498230bc9ee693193c74` |
+| p5-637-private9.log | `ae0d14902624e5479f86fb016a576ce5549ac25c953cdf51212e268b1bb2b845` |

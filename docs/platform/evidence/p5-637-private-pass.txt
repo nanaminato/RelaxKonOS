@@ -1,0 +1,9 @@
+PASS verified systemd runner
+PASS starting private managed deployment
+PASS private managed engine 29.8.2 Compose 5.6.0 image sha256:278e6084a9918ea84cb76ee4e43c320b38b4141f28d29985a90d4a22e30022e1
+PASS managed two-service template stored a marker through HTTP in an unpublished database
+PASS managed database marker and original revision recovered after Core restart
+PASS private deployment compose recovery
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+PASS upload removed
