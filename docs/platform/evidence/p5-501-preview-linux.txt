@@ -1,0 +1,38 @@
+test_agent_and_core_journals_are_distinct_metadata_only (__main__.PreviewTests.test_agent_and_core_journals_are_distinct_metadata_only) ... ok
+test_bind_sources_are_reported_only_by_affected_role (__main__.PreviewTests.test_bind_sources_are_reported_only_by_affected_role) ... ok
+test_certificate_material_without_reading_keys (__main__.PreviewTests.test_certificate_material_without_reading_keys) ... ok
+test_compose_metadata_only (__main__.PreviewTests.test_compose_metadata_only) ... ok
+test_database_control_artifacts_only_block_system_data_purge (__main__.PreviewTests.test_database_control_artifacts_only_block_system_data_purge) ... ok
+test_database_coverage (__main__.PreviewTests.test_database_coverage) ... ok
+test_database_metadata_without_opening_ledger (__main__.PreviewTests.test_database_metadata_without_opening_ledger) ... ok
+test_deployment (__main__.PreviewTests.test_deployment) ... ok
+test_directory_snapshot (__main__.PreviewTests.test_directory_snapshot) ... ok
+test_guardian_and_data_preflight (__main__.PreviewTests.test_guardian_and_data_preflight) ... ok
+test_incomplete (__main__.PreviewTests.test_incomplete) ... ok
+test_integrations (__main__.PreviewTests.test_integrations) ... ok
+test_metadata_handle_binding (__main__.PreviewTests.test_metadata_handle_binding) ... ok
+test_nested_mihomo_ledger_alone_blocks_purge (__main__.PreviewTests.test_nested_mihomo_ledger_alone_blocks_purge) ... ok
+test_nested_mounts (__main__.PreviewTests.test_nested_mounts) ... ok
+test_nginx_metadata_only (__main__.PreviewTests.test_nginx_metadata_only) ... ok
+test_offline_integrations (__main__.PreviewTests.test_offline_integrations) ... ok
+test_offline_job_blockers (__main__.PreviewTests.test_offline_job_blockers) ... ok
+test_only_active_cleanup_executable_counts (__main__.PreviewTests.test_only_active_cleanup_executable_counts) ... ok
+test_private_home_ledger_paths (__main__.PreviewTests.test_private_home_ledger_paths) ... ok
+test_proxy_service_registration (__main__.PreviewTests.test_proxy_service_registration) ... ok
+test_retained_business_directories (__main__.PreviewTests.test_retained_business_directories) ... ok
+test_samba_absence_needs_service_binary_and_process_checks (__main__.PreviewTests.test_samba_absence_needs_service_binary_and_process_checks) ... ok
+test_system (__main__.PreviewTests.test_system) ... ok
+test_user (__main__.PreviewTests.test_user) ... ok
+test_user_manifest (__main__.PreviewTests.test_user_manifest) ... ok
+test_user_recovery_entry_is_never_read_or_reused (__main__.PreviewTests.test_user_recovery_entry_is_never_read_or_reused) ... ok
+test_user_state (__main__.PreviewTests.test_user_state) ... ok
+test_visible_smbd_and_hidden_process_table (__main__.PreviewTests.test_visible_smbd_and_hidden_process_table) ... ok
+test_worker_drift_invalidates_preview (__main__.PreviewTests.test_worker_drift_invalidates_preview) ... ok
+test_worker_registration_and_process_must_match (__main__.PreviewTests.test_worker_registration_and_process_must_match) ... ok
+
+----------------------------------------------------------------------
+Ran 31 tests in 1.061s
+
+OK
+status 0
+PASS LinuxUser temporary test files removed
