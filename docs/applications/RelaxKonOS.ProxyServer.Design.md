@@ -238,7 +238,7 @@ UI 先选择目标：VLESS/Trojan/Hysteria2 分享 URI、sing-box 配置、Mihom
 
 加密账本支持逐条删除已撤销的订阅。当前服务进程用临时密钥绑定整条记录的修订。删除在发布锁内复核明确确认、撤销状态、目标唯一性、令牌摘要无重复、没有待处理发布以及当前修订一致。删除仅移除该订阅记录，保留凭据、其他订阅和原签发回执。相同签发键的重试不能生成新链接。过期但未撤销的记录仍须先撤销。存储层测试见 [ProxyServer](../../Tests/ProxyServer/Program.cs)。桌面端代理服务端 1.0.5 选择已撤销的订阅后，核对订阅 ID 和凭据 ID，再确认删除。切换选择后需重新确认。服务端通过[订阅移除接口](../architecture/RelaxKonOS.Protocol.md)受理操作，按操作号查询结果。删除会释放一条订阅名额，签发回执仍计入操作限额。
 
-系统版控制端还可通过[卸载接口](../architecture/RelaxKonOS.Protocol.md#入站代理凭据管理)评审订阅及其凭据，明确确认后向保留数据的卸载器交接。第 6 阶段只处理 `proxy.inbound-subscriptions.<订阅ID>`，复核加密账本与评审时一致。重装后按原账号、工作区和计划查询订阅回执。凭据、代理用户和订阅合计只能交接一项。桌面端代理服务端 1.0.6 和 [Android](../../Client/RelaxKonOS.Client.Android/docs/features/ProxyServer.md) 在订阅列表提供“卸载时删除订阅”。对照订阅 ID、凭据 ID 和计划签发授权，关闭窗口时尝试撤销未使用的授权。
+系统版控制端还可通过[卸载接口](../architecture/RelaxKonOS.Protocol.md#入站代理凭据管理)评审订阅及其凭据，明确确认后向保留数据的卸载器交接。第 6 阶段只处理 `proxy.inbound-subscriptions.<订阅ID>`，复核加密账本与评审时一致。重装后按原账号、工作区和计划查询订阅回执。凭据、代理用户和订阅合计只能交接一项。桌面端代理服务端 1.0.6 和 [Android](../../Client/RelaxKonOS.Client.Android/docs/features/ProxyServer.md) 在订阅列表提供“卸载时删除订阅”。对照订阅 ID、凭据 ID 和计划签发授权，关闭窗口时尝试撤销未使用的授权。[第 503 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#inbound-subscription-503)已验两种系统版的在线删除和保留数据卸载。[第 504 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#inbound-subscription-504)已验原生桌面和 Android 模拟器分别交接给两种系统版。
 
 #### 停服后的单条代理用户交接
 

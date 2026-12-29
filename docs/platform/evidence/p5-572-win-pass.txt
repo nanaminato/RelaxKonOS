@@ -1,0 +1,12 @@
+PASS Windows 572 fresh VM staging and verified desktop, fixture, script and Server hashes
+PASS WindowsSystem inbound online delete, bare request and rotated revision refusal
+PASS WindowsSystem enabled draft, unconfirmed request, revocation, reuse and purge blocked before stop
+PASS Windows native inbound manager cancelled review, revoked first code, superseded previous selection and handed off displayed code
+PASS WindowsSystem stage six selected only the reviewed inbound ID uplan-a7c6376f893d4c13abe4895d796cc0c7
+PASS Windows native inbound manager cleared code and reported uncertain revocation after shutdown
+PASS WindowsSystem inbound subscription receipt kept sibling, both credentials and their owner
+PASS WindowsSystem inbound same identity, sibling, replay refusal and scoped receipt uplan-92a92581a7854fe4a16c296130f2ebe3
+PASS WindowsSystem disposed isolated inbound fixtures and performed a fresh clean uninstall
+PASS removed temporary Windows account and profile
+PASS nanami no installed services, data or program after test
+PASS nanami removed verified staging tree
