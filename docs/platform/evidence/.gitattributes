@@ -490,3 +490,4 @@ p5-520-restart-pass.txt -text whitespace=cr-at-eol
 p5-521-first-pass.txt -text whitespace=cr-at-eol
 p5-521-shell.txt -text whitespace=cr-at-eol
 p5-522-live-pass.txt -text whitespace=cr-at-eol
+p5-525-live-pass.txt -text whitespace=cr-at-eol
