@@ -16,6 +16,21 @@ internal sealed partial class ApplicationDeploymentSecretStore
     internal string ProtectCompose(ManagedComposeBinding value) =>
         ComposeProtection(value.ApplicationId, value.RevisionId).Protect(JsonSerializer.Serialize(value, Json));
 
+    internal ManagedComposeBinding? ReadCompose(ApplicationRecord app, RevisionRecord revision)
+    {
+        if (app.CurrentRevisionId != revision.Id || app.Id != revision.ApplicationId ||
+            app.ManagedComposeProof is not { } proof) return null;
+        try
+        {
+            var value = JsonSerializer.Deserialize<ManagedComposeBinding>(
+                ComposeProtection(app.Id, revision.Id).Unprotect(proof), Json);
+            return value?.ApplicationId == app.Id && value.RevisionId == revision.Id &&
+                value.Definition == revision.InputReference && value.Containers is not null && value.Volumes is not null
+                ? value : null;
+        }
+        catch (Exception error) when (error is CryptographicException or JsonException) { return null; }
+    }
+
     internal bool MatchesCompose(string? proof, ManagedComposeBinding observed)
     {
         if (string.IsNullOrEmpty(proof)) return false;

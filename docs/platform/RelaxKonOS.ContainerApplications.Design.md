@@ -21,7 +21,7 @@
 
 应用部署文档拥有现有单容器行为与已验收记录。受管运行时文档拥有宿主组件安装约束。原生与 Docker 双模式规划拥有内置管理器如何选择后端。本设计拥有通用容器应用包与多服务实例的架构。 [应用部署](../applications/RelaxKonOS.ApplicationDeployment.Design.md) · [Docker 管理器](../applications/RelaxKonOS.DockerManager.md) · [受管运行时](RelaxKonOS.ManagedRuntimes.Design.md) · [包商店](RelaxKonOS.PackageStore.Design.md) · [原生与 Docker 双模式](../application-ideas/NativeAndDocker.md)
 
-受管 Compose 预览默认关闭。Linux x64 本地引擎已接入目录首次安装、双账本派发、服务观察和业务探针。[第 543 轮](RelaxKonOS.StatelessApplications.Acceptance.md#deployment-compose-543)验证了临时双服务模板及 Core 重启后的业务读回。Core 已在确认安装时将引擎、网络、容器和命名卷身份加密绑定到原修订。重启核对已激活的操作时拒绝自动改绑。第 6 节卸载与重装仍待接入。
+受管 Compose 预览默认关闭。Linux x64 本地引擎已接入目录首次安装、双账本派发、服务观察和业务探针。[第 543 轮](RelaxKonOS.StatelessApplications.Acceptance.md#deployment-compose-543)验证了临时双服务模板及 Core 重启后的业务读回。Core 已在确认安装时将引擎、网络、容器和命名卷身份加密绑定到原修订。重启核对已激活的操作时拒绝自动改绑。受管预览已接入第 6 节的保留式卸载，尚待实机复核及重装接入。
 
 ### 2.1 1Panel 源码对照
 

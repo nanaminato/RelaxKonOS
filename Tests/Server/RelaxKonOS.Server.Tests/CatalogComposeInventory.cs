@@ -27,26 +27,53 @@ internal sealed class CatalogComposeInventory(CatalogUpdateEngine engine)
     internal void Map(WebApplication app)
     {
         host = app;
+        var stopped = new HashSet<string>();
+        var networkId = new string('c', 64);
+        var detached = false;
+        app.MapPost("/v1.47/containers/{id}/stop", (string id) =>
+        {
+            engine.ComposeCommands.Add("stop " + id);
+            return stopped.Add(id) ? Results.NoContent() : Results.Conflict();
+        });
+        app.MapDelete("/v1.47/containers/{id}", (string id, HttpContext context) =>
+        {
+            engine.ComposeCommands.Add("remove " + id);
+            var row = engine.Containers.Values.Single(c => c.Id == id);
+            return !context.Request.Query.Any() && stopped.Remove(id) && engine.Containers.Remove(row.Name)
+                ? Results.NoContent() : Results.Conflict();
+        });
+        app.MapDelete("/v1.47/networks/{id}", (string id) =>
+        {
+            engine.ComposeCommands.Add("network " + id);
+            detached = id == networkId && engine.Containers.Count == 0;
+            return detached ? Results.NoContent() : Results.Conflict();
+        });
         app.MapGet("/v1.47/{**path}", (string path) =>
         {
             var network = engine.Network!;
             var volume = engine.Volume!;
-            var networkId = new string('c', 64);
             var containers = engine.Containers.Values;
             object result;
             if (path == "info") result = new { ID = "fixture-daemon" };
+            else if (path == "networks")
+                result = detached ? System.Array.Empty<object>() : new object[] { new { Id = networkId, network.Name, network.Labels } };
+            else if (path == "containers/json")
+                result = containers.Select(c => new { c.Id, Names = new[] { "/" + c.Name }, c.Labels, Mounts = System.Array.Empty<object>() });
             else if (path == "networks/" + network.Name)
                 result = new
                 {
                     Id = networkId, network.Name, network.Driver, network.Scope, network.Labels,
                     Containers = containers.ToDictionary(x => x.Id, x => new { x.Name })
                 };
-            else if (path == "volumes/" + volume.Name)
-                result = new
+            else if (path == "volumes" || path == "volumes/" + volume.Name)
+            {
+                var item = new
                 {
                     volume.Name, volume.Driver, volume.Labels, volume.Mountpoint, Scope = "local",
                     Options = (object?)null, CreatedAt = engine.ComposeCreated
                 };
+                result = path == "volumes" ? new { Volumes = new[] { item } } : item;
+            }
             else
             {
                 var row = containers.Single(x => path == $"containers/{x.Id}/json");

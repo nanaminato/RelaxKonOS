@@ -87,6 +87,19 @@ internal sealed class DockerStackOperationCoordinator(
             ct, new ManagedDeployment(plan, values));
     }
 
+    internal Task<DockerStackOperationDto> RetainManagedAsync(ManagedComposeRetention target,
+        Guid applicationOperationId, string proofReference, CancellationToken ct) =>
+        StartOperationAsync(DockerStackOperationKind.Delete, target.Plan.Project, null, ManagedActor(target.Plan.InstanceId),
+            applicationOperationId.ToString("N"), RetentionReference(target.Revision.InputReference, proofReference),
+            ct, new ManagedDeployment(target.Plan, null, target));
+
+    internal DockerStackOperationDto? GetRetentionByRequest(Guid instanceId, Guid applicationOperationId, string planReference,
+        string proofReference) => operations.FindIdempotent(DockerStackOperationKind.Delete, ManagedActor(instanceId),
+            applicationOperationId.ToString("N"), RetentionReference(planReference, proofReference))?.Operation;
+
+    private static string RetentionReference(string planReference, string proofReference) =>
+        DockerStackValidation.Reference($"managed-retain|{planReference}|{proofReference}");
+
     internal DockerStackOperationDto? GetManagedByRequest(Guid instanceId, Guid applicationOperationId, string planReference,
         string credentialReference) => operations.FindIdempotent(DockerStackOperationKind.Deploy, ManagedActor(instanceId),
             applicationOperationId.ToString("N"), ManagedRequestReference(planReference, credentialReference))?.Operation;
@@ -97,7 +110,7 @@ internal sealed class DockerStackOperationCoordinator(
     private static string ManagedActor(Guid instanceId) => $"container-application:{instanceId:N}";
 
     private sealed record ManagedDeployment(ManagedComposePlan Plan,
-        IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Environment);
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? Environment, ManagedComposeRetention? Retention = null);
 
     /// <summary>Queues a whole-project lifecycle action.</summary>
     public async Task<DockerStackOperationDto> ApplyActionAsync(string name, DockerStackOperationKind kind, string expectedRevision, bool confirmed, string actor, string key, CancellationToken ct = default)
@@ -310,8 +323,10 @@ internal sealed class DockerStackOperationCoordinator(
             operations.Update(id, current => current with { Stage = DockerStackOperationStage.Applying }, "stage");
             cancellation.Token.ThrowIfCancellationRequested();
             mutationMayHaveStarted = true;
-            var result = managed is not null
-                ? await compose.DeployManagedAsync(managed.Plan, managed.Environment, cancellation.Token)
+            var result = managed?.Retention is { } retention
+                ? await retention.DetachAsync(cancellation.Token)
+                : managed is not null
+                ? await compose.DeployManagedAsync(managed.Plan, managed.Environment!, cancellation.Token)
                 : kind == DockerStackOperationKind.Deploy
                 ? await compose.DeployAsync(draft!, cancellation.Token)
                 : await compose.ApplyActionAsync(project, kind, actionRevision!, cancellation.Token);

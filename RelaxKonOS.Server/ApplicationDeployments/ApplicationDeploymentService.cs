@@ -78,8 +78,11 @@ internal sealed class ApplicationDeploymentService(
         if (request.Kind == DeploymentOperationKind.Delete && !request.DeleteConfirmed
             && (request.DeleteVolumes || application.CatalogTemplateId is not null))
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ConfirmationRequired, 400);
-        if (application.ManagedCompose != request.ManagedComposeInstall
-            || application.ManagedCompose && (request.Kind != DeploymentOperationKind.Deploy || request.CatalogUpdate is not null))
+        var retainingCompose = application.ManagedCompose && request.Kind == DeploymentOperationKind.Delete
+            && !request.ManagedComposeInstall && request.CatalogUpdate is null && application.CurrentRevisionId is not null
+            && application.ManagedComposeProof is not null;
+        if (!retainingCompose && (application.ManagedCompose != request.ManagedComposeInstall
+            || application.ManagedCompose && (request.Kind != DeploymentOperationKind.Deploy || request.CatalogUpdate is not null)))
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.NotSupported, 409);
         if (request.Kind == DeploymentOperationKind.Reinstall)
         {
@@ -115,7 +118,10 @@ internal sealed class ApplicationDeploymentService(
         {
             if (managedCompose is null || !options.EnableManagedComposePreview)
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.NotSupported, 409);
-            await managedCompose.DeployAsync(application, operationId, actor, progress, cancellationToken);
+            if (request.Kind == DeploymentOperationKind.Delete)
+                await managedCompose.RetainAsync(application, operationId, progress, cancellationToken);
+            else
+                await managedCompose.DeployAsync(application, operationId, actor, progress, cancellationToken);
             return;
         }
         if (request.CatalogUpdate is { } update)

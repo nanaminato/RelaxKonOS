@@ -5,7 +5,7 @@ using RelaxKonOS.ServerModule.Docker.Contracts;
 
 namespace RelaxKonOS.Server.ApplicationDeployments;
 
-internal sealed class ApplicationManagedComposeInstall(ApplicationDeploymentCatalogStore catalog,
+internal sealed partial class ApplicationManagedComposeInstall(ApplicationDeploymentCatalogStore catalog,
     ApplicationDeploymentSecretStore secrets, ApplicationDeploymentRuntime runtime,
     ApplicationManagedComposeDispatch dispatch, ApplicationDeploymentOptions options)
 {
@@ -95,10 +95,15 @@ internal sealed class ApplicationManagedComposeInstall(ApplicationDeploymentCata
         var release = ApplicationCatalog.Require(revision.CatalogTemplateId, revision.CatalogTemplateVersion);
         await runtime.PreflightManagedComposeAsync(ct);
         var plan = Compile(release, application.Id, port, revision.Configuration);
-        var shape = plan.Services.ToDictionary(service => service.Id, service => (IReadOnlyDictionary<string, string>)
-            service.EnvironmentNames.ToDictionary(name => name, _ => "", StringComparer.Ordinal), StringComparer.Ordinal);
-        var definition = plan.RenderDeployment(out _, shape);
-        if (DockerStackValidation.DefinitionVersion(definition.Name, definition.ComposeYaml) != revision.InputReference) return false;
+        if (DefinitionReference(plan) != revision.InputReference) return false;
+        if (entry.Operation.Kind == DeploymentOperationKind.Delete)
+        {
+            if (application.ManagedComposeProof is not { } proof ||
+                DockerStackValidation.Reference(proof) != entry.Compose?.CredentialReference) return false;
+            await FinishRetentionAsync(application, RequireRetention(application, revision, plan), receipt, ct);
+            return true;
+        }
+        if (receipt.Kind != DockerStackOperationKind.Deploy || entry.Operation.Kind != DeploymentOperationKind.Deploy) return false;
         var observation = await VerifyAsync(application, revision, plan, receipt, ct);
         if (observation is not { } verified) return false;
         if (application.CurrentRevisionId == revision.Id)

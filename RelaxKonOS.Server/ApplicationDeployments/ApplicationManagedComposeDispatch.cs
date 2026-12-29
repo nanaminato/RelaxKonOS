@@ -40,12 +40,28 @@ internal sealed class ApplicationManagedComposeDispatch(ApplicationDeploymentOpe
         return accepted;
     }
 
+    internal async Task<DockerStackOperationDto> RetainAsync(Guid operationId, ManagedComposeRetention target,
+        string proof, CancellationToken ct)
+    {
+        if (docker is null) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.NotSupported, 503);
+        ct.ThrowIfCancellationRequested();
+        var intent = new ManagedComposeIntent(target.Revision.InputReference, DockerStackValidation.Reference(proof));
+        if (!operations.PrepareComposeDispatch(operationId, target.Plan.InstanceId, target.Revision.Id, intent, DeploymentOperationKind.Delete))
+            return ObserveOriginal(operationId) ?? throw new ApplicationDeploymentException(OutcomeUnknown);
+        var accepted = await docker.RetainManagedAsync(target, operationId, intent.CredentialReference, ct);
+        operations.BindComposeReceipt(operationId, accepted.OperationId);
+        return accepted;
+    }
+
     internal DockerStackOperationDto? ObserveOriginal(DeploymentEntry entry)
     {
         if (entry.Compose is not { } intent || docker is null) return null;
         var operation = entry.Operation;
-        var receipt = docker.GetManagedByRequest(operation.ApplicationId, operation.OperationId, intent.PlanReference, intent.CredentialReference);
-        if (receipt is null || receipt.Kind != DockerStackOperationKind.Deploy
+        var retaining = operation.Kind == DeploymentOperationKind.Delete;
+        var receipt = retaining
+            ? docker.GetRetentionByRequest(operation.ApplicationId, operation.OperationId, intent.PlanReference, intent.CredentialReference)
+            : docker.GetManagedByRequest(operation.ApplicationId, operation.OperationId, intent.PlanReference, intent.CredentialReference);
+        if (receipt is null || receipt.Kind != (retaining ? DockerStackOperationKind.Delete : DockerStackOperationKind.Deploy)
             || receipt.ProjectName != DockerStackValidation.ApplicationComposeProjectPrefix + operation.ApplicationId.ToString("N")
             || intent.ReceiptId is { } savedId && receipt.OperationId != savedId)
             return null;

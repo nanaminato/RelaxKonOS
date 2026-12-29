@@ -32,6 +32,9 @@ public sealed record ApplicationDeploymentProgress(DeploymentStage Stage, int? P
             Target = (revision.ApplicationId, revision.Id, revision.Number)
         };
 
+    internal static ApplicationDeploymentProgress Deactivating(RevisionRecord revision) =>
+        new(DeploymentStage.Deactivating) { Target = (revision.ApplicationId, revision.Id, revision.Number) };
+
     internal DeploymentOperationDto ApplyTo(DeploymentOperationDto operation)
     {
         if (Target is { } target && (target.ApplicationId != operation.ApplicationId || target.Id == Guid.Empty

@@ -501,6 +501,41 @@ internal static class CatalogUpdateChecks
             && catalog.Find(application.Id)?.CurrentRevisionId == application.CurrentRevisionId && !secrets.Has(application.Id, "password", 2),
             "Reconciliation must restore the original activation without another project or secret version.");
         Console.WriteLine($"Managed catalog install activated and recovered original app {original.Operation.OperationId} and Compose {original.Compose!.ReceiptId}.");
+
+        var delete = new DeploymentRequest(application.Id, DeploymentOperationKind.Delete, DeleteConfirmed: true);
+        Expect(() => coordinator.Start(delete with { DeleteConfirmed = false }, "catalog-test", "no-confirmation"),
+            ApplicationDeploymentProblemCodes.ConfirmationRequired);
+        Expect(() => coordinator.Start(delete with { DeleteVolumes = true }, "catalog-test", "no-volume-purge"),
+            ApplicationDeploymentProblemCodes.NotSupported);
+
+        async Task<DeploymentEntry> RunDelete(string key)
+        {
+            var op = coordinator.Start(delete, "catalog-test", key);
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+            while (coordinator.Get(op.OperationId)?.State is DeploymentOperationState.Queued or DeploymentOperationState.Running)
+                await Task.Delay(20, deadline.Token);
+            return operations.Get(op.OperationId)!;
+        }
+
+        engine.ComposeCreated = "2026-03-02T12:00:00Z";
+        var driftedRemoval = await RunDelete("compose-drifted");
+        Check(driftedRemoval.Operation.State == DeploymentOperationState.Failed && driftedRemoval.Compose is null && engine.ComposeCommands.Count == 0,
+            "Native ownership drift must fail before any Docker command or dispatch.");
+        engine.ComposeCreated = created;
+        compose.Observed = [];
+        var retained = await RunDelete("compose-retain");
+        var after = catalog.Find(application.Id)!;
+        var child = dispatch.ObserveOriginal(retained);
+        Check(retained.Operation.State == DeploymentOperationState.Succeeded && retained.Compose?.ReceiptId is not null &&
+            child?.Kind == DockerStackOperationKind.Delete && after.DesiredState == ApplicationDesiredState.Retained &&
+            after.ManagedComposeProof is not null && after.ContainerId is null && after.CurrentRevisionId == application.CurrentRevisionId &&
+            secrets.Has(application.Id, "password", 1) && engine.ComposeCommands.SequenceEqual([
+                "stop " + application.ContainerId, "remove " + application.ContainerId, "stop " + db.Id, "remove " + db.Id,
+                "network " + new string('c', 64)]), $"Unexpected retention result {retained.Operation.State} {retained.Operation.ProblemCode}.");
+        Check((await RunDelete("compose-retain")).Operation.OperationId == retained.Operation.OperationId &&
+            await install.RecoverAsync(retained, child!, default) && engine.ComposeCommands.Count == 5,
+            "Restoring a completed retention must not run another native command.");
+        Console.WriteLine("PASS managed Compose retains original revision and volumes, checks drift before dispatch and replays without writes.");
     }
 
     private static async Task VerifyManagedComposeRecoveryAsync(string root)
@@ -778,6 +813,7 @@ public class CatalogUpdateEngine : DispatchProxy
     public Dictionary<string, DockerImageIdentity> Images { get; set; } = [];
     public Dictionary<string, DockerContainerDetailsDto> Containers { get; set; } = [];
     public bool LocalCompose { get; set; }
+    public List<string> ComposeCommands { get; } = [];
     public bool ComposeWritable { get; set; } = true;
     public string ComposeCreated { get; set; } = "2026-01-01T00:00:00Z";
     public DockerVolumeDetailsDto? Volume { get; set; }

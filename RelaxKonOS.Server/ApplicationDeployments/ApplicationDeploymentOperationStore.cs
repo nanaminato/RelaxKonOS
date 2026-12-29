@@ -200,13 +200,15 @@ internal sealed class ApplicationDeploymentOperationStore
         }
     }
 
-    internal bool PrepareComposeDispatch(Guid operationId, Guid applicationId, Guid revisionId, ManagedComposeIntent intent)
+    internal bool PrepareComposeDispatch(Guid operationId, Guid applicationId, Guid revisionId, ManagedComposeIntent intent,
+        DeploymentOperationKind kind = DeploymentOperationKind.Deploy)
     {
         lock (_gate)
         {
             EnsureAvailable();
             var entry = RequireEntry(operationId);
-            if (entry.Operation.ApplicationId != applicationId || entry.Operation.Kind != DeploymentOperationKind.Deploy
+            if (entry.Operation.ApplicationId != applicationId || entry.Operation.Kind != kind
+                || kind is not (DeploymentOperationKind.Deploy or DeploymentOperationKind.Delete)
                 || revisionId == Guid.Empty || intent.ReceiptId is not null)
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 500);
             if (entry.Operation.TargetRevisionId != revisionId || entry.Operation.TargetRevisionNumber is not > 0)
@@ -219,7 +221,7 @@ internal sealed class ApplicationDeploymentOperationStore
                 return false;
             }
             if (entry.Operation.State != DeploymentOperationState.Running || entry.Operation.Cancellable
-                || entry.Operation.Stage != DeploymentStage.Creating)
+                || entry.Operation.Stage != (kind == DeploymentOperationKind.Delete ? DeploymentStage.Deactivating : DeploymentStage.Creating))
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
             SaveComposeEntry(entry with { Compose = intent }, "compose-dispatch-intent");
             return true;
@@ -354,7 +356,7 @@ internal sealed class ApplicationDeploymentOperationStore
             && entry.CandidateContainerId.All(char.IsAsciiHexDigitLower)
             && operation.Kind is DeploymentOperationKind.Deploy or DeploymentOperationKind.Rollback or DeploymentOperationKind.Reinstall
             && operation.TargetRevisionId is not null && operation.TargetRevisionNumber is > 0)
-        && (entry.Compose is null || operation.Kind == DeploymentOperationKind.Deploy
+        && (entry.Compose is null || operation.Kind is (DeploymentOperationKind.Deploy or DeploymentOperationKind.Delete)
             && operation.TargetRevisionId is not null && !operation.Cancellable
             && ApplicationDeploymentValidation.IsValidReference(entry.Compose.PlanReference, 64)
             && ApplicationDeploymentValidation.IsValidReference(entry.Compose.CredentialReference, 64)
