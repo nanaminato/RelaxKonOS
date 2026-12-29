@@ -50,7 +50,7 @@ internal readonly record struct ProxyServerExpirySchedule(bool PendingPublicatio
     internal bool RequiresPass(DateTimeOffset now) => PendingPublication || DueAt <= now;
 }
 
-public sealed class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionProvider protection, Guid instanceId)
+public sealed partial class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionProvider protection, Guid instanceId)
 {
     internal static ProxyServerStore ForHost(IServiceProvider services)
     {
@@ -93,15 +93,10 @@ public sealed class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionP
     // A disabled module and an idle scheduler must not create a publication lock or
     // directories on a machine that has never hosted an inbound. Check both roots:
     // a missing ledger with an existing authorization head is an error, not an empty store.
-    internal static bool HasPublicationFiles(IProxyPlatformPaths paths)
+    internal static bool HasPublicationFiles(IProxyPlatformPaths paths) => HasActiveFiles(paths) || HasRetirement(paths);
+
+    private static bool HasActiveFiles(IProxyPlatformPaths paths)
     {
-        static bool Exists(string path)
-        {
-            RuntimeSourceStore.RequireNoLinks(path);
-            try { _ = File.GetAttributes(path); return true; }
-            catch (FileNotFoundException) { return false; }
-            catch (DirectoryNotFoundException) { return false; }
-        }
         var ledger = InboundRecordTransition.Ledger(paths);
         var head = Path.Combine(AuthorityDirectory(paths), "proxy-server.head");
         // Unlike staging during the first write, these sidecars are produced
@@ -124,6 +119,8 @@ public sealed class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionP
     {
         try
         {
+            if (await ReadArchiveAsync(ct) is { } archive)
+                return ProxyServerState.Empty with { Configuration = new(archive.Revision, []), Receipts = archive.Receipts };
             var current = await OpenCurrentAsync(ct);
             if (current is null) return ProxyServerState.Empty;
             await using var stream = current.Value.Stream;
@@ -151,7 +148,7 @@ public sealed class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionP
         await using var head = OpenOptional(HeadPath);
         if (head is null)
         {
-            if (!HasPublicationFiles(paths)) return null;
+            if (!HasActiveFiles(paths)) return null;
             throw new InvalidDataException("proxy_server.authorization_head_missing");
         }
         if (head.Length is <= 0 or > MaximumIndexBytes) throw new InvalidDataException("proxy_server.authorization_head_invalid");
@@ -201,6 +198,7 @@ public sealed class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionP
         await Gate.WaitAsync(ct);
         try
         {
+            if (HasRetirement(paths)) return BuildExpirySchedule(await ReadAsync(ct));
             var current = await OpenCurrentAsync(ct);
             if (current is null) return default;
             var (stream, digest) = current.Value;
@@ -282,6 +280,8 @@ public sealed class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionP
         _ = Authority;
         // Even a direct writer must not replace a foreign or unverifiable
         // generation. The caller holds the cross-process publication gate.
+        var archive = await ReadArchiveAsync(ct);
+        if (archive != null && !Preserved(state, archive)) throw InvalidArchive();
         if (await OpenCurrentAsync(ct) is { } current)
             await current.Stream.DisposeAsync();
         var (protectedState, head) = ProtectTransition(state);
@@ -296,6 +296,7 @@ public sealed class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionP
         var digest = SHA256.HashData(protectedState);
         await WriteAtomicAsync(HeadPath, head, ct);
         Promote();
+        if (archive != null) await ReadArchiveAsync(CancellationToken.None);
         await TryWriteIndexAsync(new ExpiryIndex(Convert.ToHexString(digest), BuildExpirySchedule(state)), CancellationToken.None);
     }
 

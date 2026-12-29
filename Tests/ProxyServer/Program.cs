@@ -31,6 +31,7 @@ Directory.CreateDirectory(root);
 try
 {
     await InboundCredentialTransitionChecks.RunAsync(root);
+    await InboundRetirementChecks.RunAsync(root);
     var protection = new EphemeralDataProtectionProvider();
     var instance = Guid.NewGuid();
     var store = new ProxyServerStore(new Paths(root), protection, instance);

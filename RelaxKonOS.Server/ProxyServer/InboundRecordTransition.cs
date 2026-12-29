@@ -33,7 +33,7 @@ internal sealed record InboundRecordTransition(InboundRecordKind Kind, Guid Reco
         throw new InvalidDataException("Unsettled inbound transition.");
     }
 
-    private static string Source(IProxyPlatformPaths paths, bool staged = false)
+    internal static string Source(IProxyPlatformPaths paths, bool staged = false)
     {
         var reader = Reader(paths);
         var ledger = Ledger(paths);
@@ -59,6 +59,7 @@ internal sealed record InboundRecordTransition(InboundRecordKind Kind, Guid Reco
     internal static string Generation(IProxyPlatformPaths paths)
     {
         if (!ProxyServerStore.HasPublicationFiles(paths)) return Hash("no-inbound"u8.ToArray());
+        if (ProxyServerStore.RetiredGeneration(paths) is { } archive) return archive;
         var ledger = Ledger(paths);
         var head = Head(paths);
         var reader = Reader(paths);

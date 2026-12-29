@@ -1,6 +1,8 @@
 using System.Text.Json;
 using RelaxKonOS.Protocol.Proxy;
 using RelaxKonOS.Server.Proxy;
+using RelaxKonOS.Server.ProxyServer;
+using System.Security.Cryptography;
 using RelaxKonOS.Server.Stateless;
 
 internal static class ProxyPurgeChecks
@@ -49,6 +51,30 @@ internal static class ProxyPurgeChecks
         Reject(Path.Combine(config, "profiles", ".draft-private-profile"), "private-draft", "proxy.configuration", true);
         Reject(Path.Combine(config, "active.yaml"), "private-config", "proxy.configuration");
         Reject(Path.Combine(config, "private-id.publication"), "private-staging", "proxy.configuration");
+
+        Reject(Path.Combine(state, "proxy-server.protected.retiring"), "private-pending", "proxy.inbound", true);
+        Reject(Path.Combine(config, ProxyServerStore.ReceiptSeal + ".new"), "private-seal", "proxy.inbound");
+        var active = OperatingSystem.IsWindows() ? Path.Combine(state, "inbound") : state;
+        var authority = OperatingSystem.IsWindows() ? Path.Combine(config, "inbound") : config;
+        var archive = Path.Combine(active, ProxyServerStore.ReceiptFile);
+        var seal = Path.Combine(authority, ProxyServerStore.ReceiptSeal);
+        Reject(archive, "private-receipts", "proxy.inbound", true);
+        Reject(seal, "private-seal", "proxy.inbound");
+        byte[] bytes = [.. ProxyServerStore.ReceiptHeader, .. RandomNumberGenerator.GetBytes(128)];
+        File.WriteAllBytes(archive, bytes);
+        File.WriteAllBytes(seal, SHA256.HashData(bytes));
+        checkCli(true);
+        var first = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+        bytes[^1] ^= 1;
+        File.WriteAllBytes(archive, bytes);
+        checkCli(false);
+        File.WriteAllBytes(seal, SHA256.HashData(bytes));
+        var second = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+        TestAssert.Assert(first.CanExecute && second.CanExecute && first.PlanRevision != second.PlanRevision,
+            "Platform purge ignored encrypted receipt changes.");
+        File.Delete(archive);
+        File.Delete(seal);
+        Console.WriteLine("PASS platform purge binds both receipt files and refuses incomplete, changed or pending inbound retirement.");
 
         File.WriteAllText(Path.Combine(state, "proxy-publication.lock"), "");
         File.WriteAllText(ledger, settled);
