@@ -977,13 +977,14 @@ if sys.argv[3:] in (["--inbound-runtime"], ["--inbound-runtime-replay"], ["--inb
             if sys.argv[3] == "--inbound-runtime-replay":
                 expected = json.loads(record.read_bytes())
                 assert api(retirement + "receipts/" + expected["receipt"]["planId"]) == expected["receipt"]
-                for path, body, key, operation in expected["requests"]:
+                for path, body, key, operation, problem in expected["requests"]:
                     draft_key = key
                     assert api(path, body, 202, "POST")["operationId"] == operation
-                    assert api(base + "operations/" + operation)["state"] == "succeeded"
+                    row = api(base + "operations/" + operation)
+                    assert row["state"] == ("failed" if problem else "succeeded") and row["problemCode"] == problem
                 assert api(base + "configuration")["configuration"]["revision"] == 3 and not unit.exists()
                 assert not api(credentials) and not api(principals)
-                print("PASS LinuxSystem publication and both uninstall requests replayed original operation IDs after platform reinstall")
+                print("PASS LinuxSystem committed, rejected and compensated operations and both removals replayed original outcomes after platform reinstall")
                 raise SystemExit(0)
 
             assert not unit.exists() and not api(credentials) and not api(principals)
@@ -1005,26 +1006,118 @@ if sys.argv[3:] in (["--inbound-runtime"], ["--inbound-runtime-replay"], ["--inb
             grant, = api(credentials)
             original = api(base + "configuration")["configuration"]
             requests = []
+            journal = runtime / "publication.json"
+
+            def publication(operation, outcome):
+                for _ in range(500):
+                    if journal.is_file():
+                        item = json.loads(journal.read_bytes())
+                        if item["OperationId"] == operation and item["Outcome"] == outcome:
+                            assert journal.stat().st_uid == 0 and journal.stat().st_mode & 0o777 == 0o600
+                            return item
+                    time.sleep(.02)
+                raise AssertionError("Expected fixed publication evidence " + outcome)
+
+            def recover(operation, problem):
+                global draft_key
+                draft_key = str(uuid.uuid4())
+                assert api(base + "recovery", None, 202, "POST")["operationId"] == operation
+                for _ in range(200):
+                    row = api(base + "operations/" + operation)
+                    if row["state"] == ("failed" if problem else "succeeded") and row["problemCode"] == problem:
+                        requests.append((base + "recovery", None, draft_key, operation, problem))
+                        return
+                    time.sleep(.1)
+                raise AssertionError("Original publication did not settle")
+
+            def service_pid(name):
+                return int(subprocess.check_output(["systemctl", "show", "relaxkonos-" + name, "-p", "MainPID", "--value"]))
+
+            def reconnect():
+                global pid, token
+                old_core = pid
+                subprocess.run(["systemctl", "start", "relaxkonos-server"], check=True, timeout=25)
+                token = None
+                for _ in range(100):
+                    time.sleep(.25)
+                    try:
+                        pid = service_pid("server")
+                        if not pid or pid == old_core or not Path(f"/proc/{pid}/exe").samefile(
+                                f"/opt/relaxkonos/versions/{version}/server/RelaxKonOS.Server"):
+                            continue
+                        api("proxy-server/status", expected=401)
+                        break
+                    except (OSError, http.client.HTTPException):
+                        continue
+                else:
+                    raise AssertionError("Core listener did not rejoin")
+                token = sign_in("Runtime recovery")["accessToken"]
+
+            failed = "proxy_server.config_apply_failed"
+
+            def interrupt_core():
+                global draft_key
+                import signal
+                fd = os.pidfd_open(pid)
+                try:
+                    assert service_pid("server") == pid and Path(f"/proc/{pid}/exe").samefile(
+                        f"/opt/relaxkonos/versions/{version}/server/RelaxKonOS.Server")
+                    native = service_pid("sing-box")
+                    draft_key = str(uuid.uuid4())
+                    operation = api(apply, None, 202, "POST")["operationId"]
+                    requests.append((apply, None, draft_key, operation, ""))
+                    publication(operation, "InFlight")
+                    signal.pidfd_send_signal(fd, signal.SIGKILL)
+                finally:
+                    os.close(fd)
+                assert publication(operation, "Committed")["CandidateHash"] == hashlib.sha256(
+                    (runtime / "config.json").read_bytes()).hexdigest().upper()
+                new_native = service_pid("sing-box")
+                assert new_native and native and new_native != native
+                reconnect()
+                recover(operation, "")
+                assert service_pid("sing-box") == new_native and api(base + "status")["running"]
+                print("PASS LinuxSystem Core killed during fixed publication, Helper committed and original operation recovered without republishing", flush=True)
+
+            def fail_publication(filename, outcome):
+                barrier = runtime / filename
+                barrier.mkdir(mode=0o700)
+                try:
+                    operation = mutation(apply, None, problem="proxy.operation_interrupted")
+                    requests.append((apply, None, draft_key, operation, failed))
+                    publication(operation, outcome)
+                finally:
+                    barrier.rmdir()
+                recover(operation, failed)
+                receipt = publication(operation, "Rejected" if outcome == "Rejected" else "Compensated")
+                if outcome == "Rejected":
+                    assert receipt["PreviousHash"] is None and not (runtime / "config.json").exists()
+                    print("PASS LinuxSystem initial publication rejected, no prior hash, original failure recovered", flush=True)
+                else:
+                    assert receipt["PreviousHash"] != receipt["CandidateHash"]
+                    assert receipt["PreviousHash"] == hashlib.sha256((runtime / "config.json").read_bytes()).hexdigest().upper()
+                    status = api(base + "status")
+                    assert not status["running"] and status["bootEnabled"] is False and not status["recoveryRequired"]
+                    print("PASS LinuxSystem interrupted fixed switch compensated by original ID, prior bytes restored with service and boot stopped", flush=True)
+
             for keep in (True, False):
                 mutation(base + "runtime/install", None)
                 assert api(base + "status")["installed"] and unit.is_file()
                 if keep:
+                    fail_publication("candidate.json.new", "Rejected")
                     from datetime import datetime, timedelta, timezone
                     due = datetime.now(timezone.utc) + timedelta(seconds=15)
                     mutation(credentials, dict(principalId=owner["id"], name="Temporary grant", inboundIds=[inbound],
                                                enabled=True, expiresAt=due.isoformat()))
                     temporary, = [c for c in api(credentials) if c["id"] != grant["id"]]
                 operation = mutation(apply, None)
-                requests.append((apply, None, draft_key, operation))
+                requests.append((apply, None, draft_key, operation, ""))
                 mutation(base + "runtime/actions/start", None)
                 assert api(base + "status")["running"]
                 with socket.create_connection(("127.0.0.1", 24443), timeout=5) as test:
                     with ssl._create_unverified_context().wrap_socket(test, server_hostname=leaf_name) as channel:
                         assert hashlib.sha256(channel.getpeercert(True)).hexdigest().upper() == api(leaf_route)["fingerprintSha256"].replace(":", "")
                 if keep:
-                    def service_pid(name):
-                        return int(subprocess.check_output(["systemctl", "show", "relaxkonos-" + name, "-p", "MainPID", "--value"]))
-
                     def grants():
                         return json.loads((runtime/"config.json").read_bytes())["inbounds"][0]["users"]
 
@@ -1042,34 +1135,22 @@ if sys.argv[3:] in (["--inbound-runtime"], ["--inbound-runtime-replay"], ["--inb
                         raise AssertionError("No native expiry while Core was offline")
                     assert service_pid("proxy-expiry") == worker and not service_pid("server")
                     renewed = service_pid("sing-box")
-                    old_core = pid
-                    subprocess.run(["systemctl", "start", "relaxkonos-server"], check=True, timeout=25)
-                    token = None
-                    for _ in range(100):
-                        time.sleep(.25)
-                        try:
-                            pid = service_pid("server")
-                            if not pid or pid == old_core or not Path(f"/proc/{pid}/exe").samefile(
-                                    f"/opt/relaxkonos/versions/{version}/server/RelaxKonOS.Server"):
-                                continue
-                            # Verify the new process owns the connected socket before sending credentials.
-                            api("proxy-server/status", expected=401)
-                            break
-                        except (OSError, http.client.HTTPException):
-                            continue
-                    else:
-                        raise AssertionError("Core listener did not rejoin")
-                    token = sign_in("Runtime removal after expiry")["accessToken"]
+                    reconnect()
                     assert service_pid("sing-box") == renewed and len(grants()) == 1
                     print("PASS LinuxSystem Core stopped before expiry, worker removed one native grant, Core rejoined without restarting sing-box", flush=True)
                 applied = {row["id"]: row["applied"] for row in api(credentials)}
                 assert applied == {grant["id"]: True, temporary["id"]: False} and api(leaf_route)["deletionReview"] is None
                 api(retirement + "review", method="POST", expected=409)
+                if not keep:
+                    interrupt_core()
+                    mutation(credentials + "/" + temporary["id"] + "/rotate", dict(clearExpiry=True))
+                    fail_publication("published.txt.new", "InFlight")
                 body = dict(keepData=keep)
                 operation = mutation(uninstall, body)
-                requests.append((uninstall, body, draft_key, operation))
+                requests.append((uninstall, body, draft_key, operation, ""))
                 assert api(uninstall, body, 202)["operationId"] == operation
                 assert not api(base + "status")["installed"] and not unit.exists()
+                assert not journal.exists()
                 assert not (runtime / "sing-box").exists() and not (runtime / "installed.json").exists()
                 assert (runtime / "config.json").exists() == keep and (runtime / "runtime.archive").exists() == keep
                 assert api(base + "configuration")["configuration"] == original
