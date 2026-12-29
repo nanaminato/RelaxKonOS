@@ -1,7 +1,7 @@
 #!/bin/bash
 # Requires root on Ubuntu. Run only the supplied release in a disposable private boot.
 set -euo pipefail
-[[ $# == 3 || ( $# == 5 && $4 == --docker-watch ) || ( $# == 4 && ( $4 == --recovery-roles || $4 == --guardian-reboot || $4 == --certificate-removal || $4 == --certificate-uninstall || $4 == --tailscale-disable || $4 == --tunnel-uninstall || $4 == --proxy-uninstall || $4 == --bookmark-uninstall || $4 == --backup-removal || $4 == --backup-custom || $4 == --compose-discard || $4 == --compose-uninstall || $4 == --compose-uninstall-custom || $4 == --component-uninstall || $4 == --database-recovery || $4 == --guardian-watch || $4 == --docker-watch ) ) || ( $# == 5 && ( $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --external-mihomo || $4 == --samba || $4 == --task-purge || $4 == --guardian-mobile || $4 == --compose-android || $4 == --compose-desktop || $4 == --compose-custom-android || $4 == --compose-custom-desktop || $4 == --backup-android || $4 == --backup-desktop || $4 == --backup-custom-android || $4 == --backup-custom-desktop || $4 == --bookmark-desktop || $4 == --history-desktop || $4 == --certificate-desktop || $4 == --certificate-android || $4 == --proxy-desktop || $4 == --proxy-android || $4 == --proxy-retained-android || $4 == --tunnel-definition-android || $4 == --tunnel-profile-android ) ) || ( $# == 7 && $4 == --managed-expiry ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --expiry-replay || $4 == --guardian-mismatch || $4 == --docker-watch-rollback ) ) ]] || exit 64
+[[ $# == 3 || ( $# == 5 && $4 == --docker-watch ) || ( $# == 4 && ( $4 == --recovery-roles || $4 == --guardian-reboot || $4 == --certificate-removal || $4 == --certificate-uninstall || $4 == --inbound-uninstall || $4 == --tailscale-disable || $4 == --tunnel-uninstall || $4 == --proxy-uninstall || $4 == --bookmark-uninstall || $4 == --backup-removal || $4 == --backup-custom || $4 == --compose-discard || $4 == --compose-uninstall || $4 == --compose-uninstall-custom || $4 == --component-uninstall || $4 == --database-recovery || $4 == --guardian-watch || $4 == --docker-watch ) ) || ( $# == 5 && ( $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --external-mihomo || $4 == --samba || $4 == --task-purge || $4 == --guardian-mobile || $4 == --compose-android || $4 == --compose-desktop || $4 == --compose-custom-android || $4 == --compose-custom-desktop || $4 == --backup-android || $4 == --backup-desktop || $4 == --backup-custom-android || $4 == --backup-custom-desktop || $4 == --bookmark-desktop || $4 == --history-desktop || $4 == --certificate-desktop || $4 == --certificate-android || $4 == --proxy-desktop || $4 == --proxy-android || $4 == --proxy-retained-android || $4 == --tunnel-definition-android || $4 == --tunnel-profile-android ) ) || ( $# == 7 && $4 == --managed-expiry ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --expiry-replay || $4 == --guardian-mismatch || $4 == --docker-watch-rollback ) ) ]] || exit 64
 nspawn=$(realpath -- "$1")
 bundle=$(realpath -- "$2")
 [[ $(id -u) == 0 && -x $nspawn && -f $bundle && $3 =~ ^[0-9a-f]{64}$ ]]
@@ -144,6 +144,9 @@ else
         printf '%s' "${4##*-}" >"$root/opt/test-certificate-client"
         touch "$root/opt/test-certificate-uninstall"
         set -- "$1" "$2" "$3" --certificate-removal "$5"
+    elif [[ ${4:-} == --inbound-uninstall ]]; then
+        touch "$root/opt/test-inbound-uninstall"
+        set -- "$1" "$2" "$3" --certificate-removal
     elif [[ ${4:-} == --certificate-uninstall ]]; then
         touch "$root/opt/test-certificate-uninstall"
         set -- "$1" "$2" "$3" --certificate-removal
@@ -275,6 +278,7 @@ else
             install -m 0644 /etc/ssl/openssl.cnf "$root/etc/ssl/openssl.cnf"
             touch "$root/opt/test-certificate-removal"
             success='PASS LinuxSystem certificate removal and final purge'
+            if [[ -f $root/opt/test-inbound-uninstall ]]; then success='PASS LinuxSystem inbound handoff, identity, replay and final retained uninstall'; fi
             if [[ -f $root/opt/test-certificate-uninstall ]]; then success='PASS LinuxSystem certificate handoff and cleanup'; fi
         fi
         if [[ $4 == --tailscale-disable ]]; then

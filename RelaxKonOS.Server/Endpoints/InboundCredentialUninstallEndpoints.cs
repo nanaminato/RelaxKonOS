@@ -41,6 +41,7 @@ internal static class InboundCredentialUninstallEndpoints
     private static bool Allowed(HttpContext http, out BusinessRemovalScope scope)
     {
         http.Response.Headers.CacheControl = "no-store";
+        http.Response.Headers["Referrer-Policy"] = "no-referrer";
         scope = default;
         if (http.Request.QueryString.HasValue || BusinessRemovalScope.From(http.User) is not { } owner ||
             http.RequestServices.GetService<IServerModeResolver>()?.Mode != ServerMode.System ||

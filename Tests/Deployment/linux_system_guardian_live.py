@@ -35,7 +35,7 @@ def run(script, *args, expect=0):
     result = subprocess.run(['bash', bundle/'deployment/bootstrap'/script, '--non-interactive', *args],
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=100, text=True)
     if result.returncode != expect:
-        if Path('/opt/test-proxy-uninstall').is_file() or Path('/opt/test-compose-uninstall').is_file() or Path('/opt/test-certificate-uninstall').is_file():
+        if Path('/opt/test-inbound-uninstall').is_file() or Path('/opt/test-proxy-uninstall').is_file() or Path('/opt/test-compose-uninstall').is_file() or Path('/opt/test-certificate-uninstall').is_file():
             print('FAIL business uninstall checkpoint', result.returncode, 'expected', expect)
             for line in result.stdout.splitlines():
                 if line.startswith('uninstall-execution '):
@@ -91,6 +91,10 @@ def remove(*options, expect=0):
     if "--history-authorization" in options:
         expected.append(("ProcessExplicitBusinessData", "browser.history"))
         assert not re.search(r"(hst|bkm)-[a-f0-9]{64}", output)
+    if "--inbound-authorization" in options:
+        approval = options[options.index("--inbound-authorization") + 1]
+        expected.append(("ProcessExplicitBusinessData", "proxy.inbound." + approval.split("-")[1]))
+        assert "inc-" not in output
     if "--certificate-authorization" in options:
         approval = options[options.index("--certificate-authorization") + 1]
         expected.append(("ProcessExplicitBusinessData", "certificates.leaves." + approval.split("-")[1]))
@@ -474,6 +478,28 @@ if certificate_removal:
         subprocess.run([sys.executable, '/opt/recovery-roles.py', version, 'rktest', action],
                        input=password + '\n', text=True, check=True, timeout=100)
 
+    if Path('/opt/test-inbound-uninstall').is_file():
+        exercise('--inbound-handoff')
+        original = [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
+        control = Path('/opt/inbound-control')
+        approved = json.loads(control.read_bytes())
+        option = '--inbound-authorization'
+        remove(option, approved['revoked'], expect=66)
+        remove(option, approved['grant'], '--remove-data', expect=64)
+        assert original == [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
+        print('PASS LinuxSystem inbound revocation and purge blocked before stop')
+        remove(option, approved['grant'])
+        assert data.exists() and not program.exists()
+        first_identity = identity
+        identity = install(tls=True)
+        assert identity == first_identity
+        remove(option, approved['grant'], expect=66)
+        exercise('--inbound-receipt')
+        control.unlink()
+        remove()
+        assert not program.exists() and data.exists()
+        print('PASS LinuxSystem inbound handoff, identity, replay and final retained uninstall')
+        raise SystemExit(0)
     exercise('--certificate-create')
     original = [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
     denied = remove('--remove-data', expect=66)

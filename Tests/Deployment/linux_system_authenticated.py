@@ -135,7 +135,7 @@ if sys.argv[3:] in (["--tailscale-disabled"], ["--tailscale-reviewed"]):
     raise SystemExit(0)
 
 
-if sys.argv[3:] not in (["--certificate-create"], ["--certificate-handoff"], ["--certificate-receipt"], ["--certificate-remove"], ["--certificate-import"], ["--proxy-activation"], ["--external-mihomo"], ["--foreign-ledger"], ["--empty-ledger"]):
+if sys.argv[3:] not in (["--inbound-handoff"], ["--inbound-receipt"], ["--certificate-create"], ["--certificate-handoff"], ["--certificate-receipt"], ["--certificate-remove"], ["--certificate-import"], ["--proxy-activation"], ["--external-mihomo"], ["--foreign-ledger"], ["--empty-ledger"]):
     squid_listener = "gateway-proxy/squid/native/listener/"
     squid_unknown = dict(operationId="00000000-0000-0000-0000-000000000001")
     api(squid_listener + "apply", {"confirmed": False}, 401)
@@ -908,7 +908,7 @@ if sys.argv[3:] == ["--certificate-import"]:
     raise SystemExit(0)
 
 
-if sys.argv[3:] in (["--certificate-create"], ["--certificate-handoff"], ["--certificate-receipt"], ["--certificate-remove"]):
+if sys.argv[3:] in (["--inbound-handoff"], ["--inbound-receipt"], ["--certificate-create"], ["--certificate-handoff"], ["--certificate-receipt"], ["--certificate-remove"]):
     import hashlib
     import socket
     import ssl
@@ -922,7 +922,80 @@ if sys.argv[3:] in (["--certificate-create"], ["--certificate-handoff"], ["--cer
                                 "-nokeys", "-clcerts", "-passin", "stdin"], check=True, capture_output=True,
                                input=cfg["Kestrel__Certificates__Default__Password"] + "\n", text=True).stdout
     management = ssl.create_default_context(cadata=bootstrap[bootstrap.index("-----BEGIN CERTIFICATE-----"):])
-    token = sign_in("Certificate deletion review")["accessToken"]
+    token = sign_in("Inbound review" if sys.argv[3].startswith("--inbound-") else "Certificate deletion review")["accessToken"]
+    if sys.argv[3].startswith("--inbound-"):
+        assert Path("/opt/test-inbound-uninstall").is_file()
+        base = "proxy-server/"
+        credentials = base + "credentials"
+        record = Path("/opt/inbound-control")
+
+        def mutation(path, body, method="POST", problem=""):
+            global draft_key
+            draft_key = str(uuid.uuid4())
+            operation = api(path, body, 202, method)["operationId"]
+            for _ in range(200):
+                row = api(base + "operations/" + operation)
+                if row["state"].lower() not in ("running", "queued"):
+                    break
+                time.sleep(.1)
+            if row["state"].lower() != ("failed" if problem else "succeeded") or problem and row["problemCode"] != problem:
+                code = row.get("problemCode") or "none"
+                print("FAIL inbound", method, path.split("/")[-1] if method != "DELETE" else "reviewed",
+                      code if re.fullmatch(r"[a-z0-9_.]{1,80}", code) else "unknown", flush=True)
+                raise AssertionError("Unexpected inbound operation outcome")
+
+        if sys.argv[3] == "--inbound-receipt":
+            expected = json.loads(record.read_bytes())
+            sibling, = api(credentials)
+            assert sibling["id"] == expected["retained"] and sibling["enabled"] and not sibling["applied"]
+            receipt = api(credentials + "/uninstall/receipts/" + expected["plan"])
+            assert receipt == dict(planId=expected["plan"], credentialId=expected["removed"])
+            print("PASS LinuxSystem scoped inbound receipt and sibling after reinstall", receipt["planId"], flush=True)
+            raise SystemExit(0)
+
+        assert not api(credentials)
+        inbound = str(uuid.uuid4())
+        mutation(base + "configuration", dict(expectedRevision=0, inbounds=[dict(id=inbound, name="Draft",
+                 protocol="trojan", listenAddress="127.0.0.1", listenPort=24443, publicHost="proxy.example.com",
+                 publicPort=24443, serverName="proxy.example.com", certificateId=str(uuid.uuid4()), enabled=False)]), "PUT")
+        mutation(base + "principals", dict(displayName="P5 review"))
+        owner, = api(base + "principals")
+        for name in ("retained", "offline", "online"):
+            mutation(credentials, dict(principalId=owner["id"], name=name, inboundIds=[inbound], enabled=name == "retained"))
+        rows = {item["name"]: item for item in api(credentials)}
+        assert len(rows) == 3 and all(item["subscriptionsToRevoke"] == 0 for item in rows.values())
+        live = credentials + "/" + rows["online"]["id"]
+        api(live, expected=400, method="DELETE")
+        mutation(live + "/rotate", dict(enabled=False))
+        mutation(live, dict(confirmed=True, expectedRevision=rows["online"]["removalRevision"]),
+                 "DELETE", "proxy_server.credential_changed")
+        changed, = [item for item in api(credentials) if item["name"] == "online"]
+        mutation(live, dict(confirmed=True, expectedRevision=changed["removalRevision"]), "DELETE")
+        assert len(api(credentials)) == 2
+        print("PASS LinuxSystem inbound online delete refused bare and rotated reviews then removed one draft", flush=True)
+        selected = rows["offline"]["id"]
+        other = rows["retained"]["id"]
+        route = credentials + "/" + selected + "/uninstall/"
+        api(credentials + "/" + other + "/uninstall/review", expected=409, method="POST")
+        review = api(route + "review", method="POST")
+        assert review["credentialId"] == selected and review["name"] == "offline"
+        api(route + "authorize", dict(review=review, confirmed=False), 400)
+        api(route + "authorize", dict(review=dict(review, name="changed"), confirmed=True), 400)
+        body = dict(review=review, confirmed=True)
+        revoked = api(route + "authorize", body)["authorizationId"]
+        api(credentials + "/uninstall/revoke", dict(authorizationId=revoked), 204)
+        api(route + "authorize", body, 409)
+        review = api(route + "review", method="POST")
+        approval = api(route + "authorize", dict(review=review, confirmed=True))
+        assert approval["credentialId"] == selected and approval["planId"] == review["planId"]
+        assert re.fullmatch("inc-" + selected.replace("-", "") + "-[a-f0-9]{64}", approval["authorizationId"])
+        with record.open("x") as output:
+            os.fchmod(output.fileno(), 0o600)
+            json.dump(dict(plan=review["planId"], removed=selected, retained=other,
+                           grant=approval["authorizationId"], revoked=revoked), output)
+        print("PASS LinuxSystem enabled target, altered or unconfirmed review and revoked replay refused", flush=True)
+        raise SystemExit(0)
+
 
     def handshake():
         with socket.create_connection(("127.0.0.1", 5000), timeout=6) as channel:
