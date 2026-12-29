@@ -411,6 +411,58 @@ if Path('/opt/test-docker-watch-rollback').is_file():
     raise SystemExit(0)
 
 identity = install(tls=receiving)
+if Path('/opt/test-backup-removal').is_file():
+    import base64
+    import secrets
+    import http.client
+    password = secrets.token_urlsafe(32)
+    subprocess.run(['chpasswd'], input='rktest:' + password + '\n', text=True, check=True, timeout=15)
+    directory = Path('/run/systemd/system/relaxkonos-server.service.d')
+    directory.mkdir(parents=True, exist_ok=True)
+    settings = directory/'backup.env'
+    override = directory/'backup.conf'
+    with settings.open('x') as config:
+        os.fchmod(config.fileno(), 0o600)
+        config.write('BackupRecovery__MaximumVerifiedBackupsPerApplication=1\nBackupRecovery__KeyEncryptionKeyBase64=' +
+                     base64.b64encode(secrets.token_bytes(32)).decode() + '\n')
+    override.write_text(f'[Service]\nEnvironmentFile={settings}\n')
+    def verify_backup():
+        version = Path(f'/proc/{pid("server")}/exe').resolve(strict=True).parent.parent.name
+        subprocess.run([sys.executable, '/opt/recovery-roles.py', version, 'rktest', '--backup-removal'],
+                       input=password + '\n', text=True, check=True, timeout=80)
+    try:
+        subprocess.run(['systemctl', 'daemon-reload'], check=True)
+        subprocess.run(['systemctl', 'restart', 'relaxkonos-server'], check=True, timeout=45)
+        for _ in range(200):
+            health = http.client.HTTPConnection('127.0.0.1', 5000, timeout=2)
+            try:
+                health.request('GET', '/healthz')
+                if health.getresponse().status == 200:
+                    break
+            except OSError:
+                pass
+            finally:
+                health.close()
+            time.sleep(.15)
+        else:
+            raise AssertionError('Server startup timeout')
+        verify_backup()
+    finally:
+        override.unlink()
+        settings.unlink()
+        subprocess.run(['systemctl', 'daemon-reload'], check=True)
+    original = [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
+    denial = remove('--remove-data', expect=66)
+    assert 'purge-blocked retained=application-deployments.state. Data was preserved.' in denial.splitlines()
+    assert original == [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
+    print('PASS LinuxSystem retained application and ledger blocked purge before shutdown')
+    remove()
+    assert install() == identity
+    verify_backup()
+    remove()
+    print('PASS LinuxSystem definition backup retention and removal')
+    sys.exit(0)
+
 if Path('/opt/test-bookmark-uninstall').is_file():
     import secrets
     password = secrets.token_urlsafe(32)

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Requires root on Ubuntu. Run only the supplied release in a disposable private boot.
 set -euo pipefail
-[[ $# == 3 || ( $# == 5 && $4 == --docker-watch ) || ( $# == 4 && ( $4 == --recovery-roles || $4 == --guardian-reboot || $4 == --tailscale-disable || $4 == --tunnel-uninstall || $4 == --proxy-uninstall || $4 == --bookmark-uninstall || $4 == --component-uninstall || $4 == --guardian-watch || $4 == --docker-watch ) ) || ( $# == 5 && ( $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --external-mihomo || $4 == --samba || $4 == --task-purge || $4 == --guardian-mobile ) ) || ( $# == 7 && $4 == --managed-expiry ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --expiry-replay || $4 == --guardian-mismatch || $4 == --docker-watch-rollback ) ) ]] || exit 64
+[[ $# == 3 || ( $# == 5 && $4 == --docker-watch ) || ( $# == 4 && ( $4 == --recovery-roles || $4 == --guardian-reboot || $4 == --tailscale-disable || $4 == --tunnel-uninstall || $4 == --proxy-uninstall || $4 == --bookmark-uninstall || $4 == --backup-removal || $4 == --component-uninstall || $4 == --guardian-watch || $4 == --docker-watch ) ) || ( $# == 5 && ( $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --external-mihomo || $4 == --samba || $4 == --task-purge || $4 == --guardian-mobile ) ) || ( $# == 7 && $4 == --managed-expiry ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --expiry-replay || $4 == --guardian-mismatch || $4 == --docker-watch-rollback ) ) ]] || exit 64
 nspawn=$(realpath -- "$1")
 bundle=$(realpath -- "$2")
 [[ $(id -u) == 0 && -x $nspawn && -f $bundle && $3 =~ ^[0-9a-f]{64}$ ]]
@@ -136,7 +136,7 @@ elif [[ ${4:-} == --managed-expiry || ${4:-} == --expiry-replay ]]; then
     fi
     success='PASS independent managed expiry'
 else
-    if [[ ${4:-} == --tunnel-uninstall || ${4:-} == --proxy-uninstall || ${4:-} == --bookmark-uninstall || ${4:-} == --tailscale-disable || ${4:-} == --recovery-roles || ${4:-} == --guardian-mobile || ${4:-} == --certificate-transfer || ${4:-} == --certificate-import ]]; then
+    if [[ ${4:-} == --tunnel-uninstall || ${4:-} == --proxy-uninstall || ${4:-} == --bookmark-uninstall || ${4:-} == --backup-removal || ${4:-} == --tailscale-disable || ${4:-} == --recovery-roles || ${4:-} == --guardian-mobile || ${4:-} == --certificate-transfer || ${4:-} == --certificate-import ]]; then
         # The installed PAM service includes these files. Only the private
         # boot's rktest account gets a password. No host accounts are mounted.
         echo 'auth required pam_unix.so' >"$root/etc/pam.d/common-auth"
@@ -144,6 +144,10 @@ else
         echo 'password required pam_unix.so' >"$root/etc/pam.d/chpasswd"
         cp "$(dirname "$0")/linux_system_authenticated.py" "$root/opt/recovery-roles.py"
         success='PASS isolated recovery roles'
+        if [[ $4 == --backup-removal ]]; then
+            touch "$root/opt/test-backup-removal"
+            success='PASS LinuxSystem definition backup retention and removal'
+        fi
         if [[ $4 == --tunnel-uninstall || $4 == --proxy-uninstall || $4 == --bookmark-uninstall ]]; then
             if [[ $4 == --tunnel-uninstall ]]; then touch "$root/opt/test-tunnel-uninstall"; fi
             if [[ $4 != --bookmark-uninstall ]]; then touch "$root/opt/test-proxy-uninstall"; fi

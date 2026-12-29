@@ -43,7 +43,7 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
                 raise RuntimeError("Could not verify Core socket")
             time.sleep(.01)
         headers = {"Content-Type": "application/json"}
-        if draft_key and (expected == 202 or route in ("proxy-server/runtime/actions/restart", "proxy-server/subscriptions") or route.endswith("/apply") or route.startswith("certificates/")):
+        if draft_key and (route == "application-deployments/applications" or expected == 202 or route in ("proxy-server/runtime/actions/restart", "proxy-server/subscriptions") or route.endswith("/apply") or route.startswith("certificates/")):
             headers["Idempotency-Key"] = draft_key
         if token:
             headers["Authorization"] = "Bearer " + token
@@ -54,6 +54,10 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
         if (route in ("tailscale/status", "tailscale/control", "tunnels/profiles", "tunnels/frps") or route.startswith(("docker/image-imports/", "webservers/native", "docker/compose/projects/", "docker/container-changes/", "docker/network-removals/", "docker/network-creations/", "docker/volume-changes/", "docker/image-removals/", "docker/image-pulls/", "docker/container-creations/"))) and resp.status == 200:
             assert "no-store" in resp.getheader("Cache-Control", "").lower()
         if resp.status not in (expected if isinstance(expected, tuple) else (expected,)):
+            if sys.argv[3:] == ["--backup-removal"]:
+                code = json.loads(raw or b"{}").get("problemCode")
+                if code and re.fullmatch("[a-z0-9_.-]{1,80}", code):
+                    print("FAIL backup check", code)
             if route == "privileged/elevation":
                 raise RuntimeError(f"Elevation failed: {json.loads(raw).get('problemCode')}")
             raise RuntimeError(f"{route} status {resp.status}, expected {expected}")
@@ -151,6 +155,59 @@ password = sys.stdin.readline().rstrip("\r\n")
 def sign_in(device):
     return api("auth/login", dict(identifier=user, password=password, clientPlatform="linux",
                                   deviceName=device, clientVersion="1.0"))["tokens"]
+
+
+if sys.argv[3:] == ["--backup-removal"]:
+    assert user == "rktest" and Path("/opt/test-backup-removal").is_file()
+    control = Path("/opt/backup-receipt")
+    api("backup-recovery/backups/" + str(uuid.uuid4()) + "/removal/review", expected=401, method="POST")
+    token = sign_in("Definition backup")["accessToken"]
+    applications = "application-deployments/applications"
+    if control.exists():
+        state = json.loads(control.read_text())
+        assert api(state["lookup"]) == state["receipt"]
+        assert api(applications + "/" + state["application"])["application"]["name"] == "backup-fixture"
+        assert not api("backup-recovery/availability")["available"]
+        print("PASS LinuxSystem reinstalled without recovery key, original controller account read receipt and source")
+        sys.exit(0)
+    assert api("backup-recovery/availability")["available"]
+    draft_key = str(uuid.uuid4())
+    app_id = api(applications, dict(name="backup-fixture", sourceKind="image", workloadKind="worker",
+                                    readinessLevel="process", healthCheckPath=None))["id"]
+    base = "backup-recovery/applications/" + app_id
+    def create_backup():
+        global draft_key
+        draft_key = str(uuid.uuid4())
+        item = api(base + "/definition-backups", expected=202, method="POST")
+        assert item["state"].lower() == "verified"
+        return str(uuid.UUID(item["backupId"]))
+    def path(identity):
+        return Path("/var/lib/relaxkonos/server/backup-recovery/objects") / uuid.UUID(identity).hex / "definition.rkbr"
+    first = create_backup()
+    assert path(first).read_bytes().startswith(b"RKBR1")
+    selected = create_backup()
+    assert not path(first).exists() and b"backup-fixture" not in path(selected).read_bytes()
+    assert [entry["backupId"] for entry in api(base + "/backups")] == [selected]
+    print("PASS LinuxSystem encrypted backup creation and automatic single-object retention")
+    draft_key = None
+    route = "backup-recovery/backups/" + selected
+    assert api(route + "/restore-preflight")["canRestore"]
+    review = api(route + "/removal/review", method="POST")
+    assert review["backupId"] == selected and review["applicationId"] == app_id
+    request = dict(confirmedBackupId=selected, review=review)
+    api(route + "/removal/apply", dict(request, confirmedBackupId=first), 409)
+    assert path(selected).is_file()
+    receipt = api(route + "/removal/apply", request)
+    assert receipt["cleanupPending"] is False and receipt["backupId"] == selected and not path(selected).exists()
+    assert receipt["planId"] == review["planId"]
+    lookup = route + "/removal/receipts/" + receipt["planId"]
+    assert api(lookup) == receipt
+    api(route + "/removal/apply", request, 409)
+    api(route, expected=404)
+    assert api(base + "/backups") == [] and api(applications + "/" + app_id)["application"]["name"] == "backup-fixture"
+    control.write_text(json.dumps(dict(lookup=lookup, receipt=receipt, application=app_id)))
+    print("PASS LinuxSystem preflight, mismatched confirmation rejected, deletion, replay rejected, source preserved")
+    sys.exit(0)
 
 
 if sys.argv[3:] in (["--guardian-mobile"], ["--guardian-reinstall"], ["--guardian-restart"]):

@@ -467,6 +467,8 @@ Windows 两种模式在命名互斥锁内启动独立的卸载协调进程。系
 
 Linux 个人版使用[个人版验收脚本](../Tests/Deployment/linux_user_stateless_acceptance.sh)，在包和 SHA-256 后传入 `false --backup-orphans`。脚本使用独立临时 HOME，停服后写入无清单的模拟密文和暂存文件，重启与保留数据重装后检查摘要、原身份及清空阻断，最后移出测试夹具并清空安装。该场景不要求恢复密钥，也不验证解密。
 
+Linux 系统版向 [systemd 隔离引导](../Tests/Deployment/linux_system_guardian_boot.sh)追加 `--backup-removal`。仅在一次性实例生成测试密钥，按一个应用保留一份定义备份，测试主动删除、拒绝重复提交、清空阻断和不配置恢复密钥的原身份重装。结束时销毁隔离实例。
+
 复核卸载时删除书签可使用以下专项入口。系统版用空白一次性实例，个人版用全新的普通用户测试目录。均需真实安装、停服和清空。
 
 - Linux 系统版在 [systemd 隔离引导](../Tests/Deployment/linux_system_guardian_boot.sh)的包摘要后追加 `--bookmark-uninstall`。只在隔离环境生成短期 PAM 身份。
