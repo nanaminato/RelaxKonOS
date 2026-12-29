@@ -328,3 +328,6 @@ p5-470-workspace.txt -text whitespace=cr-at-eol
 p5-469-partial.txt -text whitespace=cr-at-eol
 p5-469-removed.txt -text whitespace=cr-at-eol
 p5-472-interrupt.txt -text whitespace=cr-at-eol
+p5-473-idpass.txt -text whitespace=cr-at-eol
+p5-473-removed.txt -text whitespace=cr-at-eol
+p5-473-local.txt -text whitespace=cr-at-eol
