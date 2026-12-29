@@ -43,6 +43,7 @@ param(
     [switch] $ExerciseBackupDesktopOnly,
     [switch] $ExerciseBackupAndroidOnly,
     [switch] $ExerciseBackupCustomOnly,
+    [switch] $ExerciseBackupBatchOnly,
     [switch] $ExerciseBackupLockedOnly,
     [switch] $ExerciseProxyUninstallOnly,
     [switch] $ExerciseProxyAndroidOnly,
@@ -83,7 +84,7 @@ $nginxBookmark = $ExerciseNginxBookmarkOnly -or $ExerciseNginxBookmarkConflictOn
 $nginxClient = $ExerciseNginxDesktopOnly -or $ExerciseNginxAndroidOnly
 $runningNginx = $nginxClient -or $ExerciseRunningNginxOnly -or $nginxBookmark -or $ExerciseNginxRetentionOnly -or $ExerciseNginxRecoveryOnly
 $exerciseNginx = $ExerciseNginxOnly -or $runningNginx
-$exerciseBackup = $ExerciseBackupAndroidOnly -or $ExerciseBackupLockedOnly -or $ExerciseBackupUninstallOnly -or $ExerciseBackupDesktopOnly -or $ExerciseBackupCustomOnly
+$exerciseBackup = $ExerciseBackupBatchOnly -or $ExerciseBackupAndroidOnly -or $ExerciseBackupLockedOnly -or $ExerciseBackupUninstallOnly -or $ExerciseBackupDesktopOnly -or $ExerciseBackupCustomOnly
 $composeAndroid = $ExerciseComposeAndroidOnly -or $ExerciseComposeAndroidBatchOnly
 $remoteCompose = $ExerciseComposeRemoteDesktopBatchOnly -or $composeAndroid
 $composeBatch = $ExerciseComposeBatchOnly -or $ExerciseComposeRemoteDesktopBatchOnly -or $ExerciseComposeAndroidBatchOnly
@@ -3751,17 +3752,19 @@ if ($exerciseRecords) {
             return
         }
         if ($exerciseBackup) {
-            $backupLeaf = if ($ExerciseBackupCustomOnly) { 'custom-backups' } else { 'backup-recovery' }
+            $customBackup = $ExerciseBackupCustomOnly -or $ExerciseBackupBatchOnly
+            $backupLeaf = if ($customBackup) { 'custom-backups' } else { 'backup-recovery' }
             function Start-BackupFixture([switch]$WithKey) {
                 $config = Join-Path $program ('versions\' + (Read-Record).version + '\server\appsettings.host.json')
                 $binary = [IO.File]::ReadAllBytes($config)
                 $settings = [IO.File]::ReadAllText($config) | ConvertFrom-Json -AsHashtable
                 if ($settings.ContainsKey('BackupRecovery')) { throw 'Expected an unconfigured test recovery store.' }
                 $settings.BackupRecovery = @{}
+                if ($ExerciseBackupBatchOnly) { $settings.BackupRecovery.MaximumVerifiedBackupsPerApplication = 3 }
                 if ($WithKey) {
                     $settings.BackupRecovery.KeyEncryptionKeyBase64 = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
                 }
-                if ($ExerciseBackupCustomOnly) { $settings.BackupRecovery.RootDirectory = "data/$backupLeaf" }
+                if ($customBackup) { $settings.BackupRecovery.RootDirectory = "data/$backupLeaf" }
                 try {
                     Stop-Service RelaxKonOSServer
                     [IO.File]::WriteAllText($config, ($settings | ConvertTo-Json -Depth 40 -Compress))
@@ -3792,10 +3795,34 @@ if ($exerciseRecords) {
             $headers.Remove('Idempotency-Key')
             $hex = ([guid]$created.backupId).ToString('N')
             $cipher = Join-Path $data "server\$backupLeaf\objects\$hex\definition.rkbr"
-            if ($ExerciseBackupCustomOnly -and (Test-Path -LiteralPath "$data\server\backup-recovery\objects\$hex")) {
+            if ($customBackup -and (Test-Path -LiteralPath "$data\server\backup-recovery\objects\$hex")) {
                 throw 'Unexpected default copy.'
             }
             if ($created.state -ine 'verified' -or !(Test-Path -LiteralPath $cipher -PathType Leaf)) { throw 'Backup not verified.' }
+            if ($ExerciseBackupBatchOnly) {
+                $additional = @(1..2 | ForEach-Object {
+                    $headers['Idempotency-Key'] = [guid]::NewGuid().ToString('N')
+                    $item = Invoke-BookmarkTest "backup-recovery/applications/$($source.id)/definition-backups" '' 202 | ConvertFrom-Json
+                    if ($item.state -ine 'verified') { throw 'Unverified additional backup.' }
+                    $item
+                })
+                $headers.Remove('Idempotency-Key')
+                $siblingHex = ([guid]$additional[0].backupId).ToString('N')
+                $firstHex = ([guid]$additional[1].backupId).ToString('N')
+                if (@(@($siblingHex,$firstHex,$hex) | Sort-Object -Unique).Count -ne 3) { throw 'Repeated backup ID.' }
+                $siblingCipher = Join-Path $data "server\$backupLeaf\objects\$siblingHex\definition.rkbr"
+                $firstCipher = Join-Path $data "server\$backupLeaf\objects\$firstHex\definition.rkbr"
+                $siblingHash = (Get-FileHash -LiteralPath $siblingCipher).Hash
+                $firstHash = (Get-FileHash -LiteralPath $firstCipher).Hash
+                $firstRoute = "backup-recovery/backups/$($additional[1].backupId)"
+                $firstReview = Invoke-BookmarkTest "$firstRoute/uninstall/review" '' | ConvertFrom-Json -DateKind String
+                $firstBody = @{review=$firstReview; confirmedBackupId=$additional[1].backupId} | ConvertTo-Json -Depth 6 -Compress
+                $firstGrant = Invoke-BookmarkTest "$firstRoute/uninstall/authorize" $firstBody | ConvertFrom-Json
+                if ($firstGrant.planId -cne $firstReview.planId -or $firstGrant.authorizationId -cnotmatch "\Abdf-$firstHex-[a-f0-9]{64}\z") {
+                    throw 'Invalid additional backup grant.'
+                }
+                Write-Output 'PASS WindowsSystem three verified backups under a registered custom root'
+            }
             $route = "backup-recovery/backups/$($created.backupId)"
             $review = Invoke-BookmarkTest "$route/uninstall/review" '' | ConvertFrom-Json
             $body = @{review=$review; confirmedBackupId=$created.backupId} | ConvertTo-Json -Depth 6 -Compress
@@ -3840,6 +3867,20 @@ if ($exerciseRecords) {
                 Assert-Blocked @{BackupAuthorizations=$code; RemoveData=$true; ConfirmRemoveData=$true} 'Invalid definition backup approval or uninstall mode.'
                 Assert-Blocked @{BackupAuthorizations=("bdf-$hex-" + ('0' * 64))} 'Business approval or purge blocked.'
                 Write-Output 'PASS WindowsSystem definition backup verified, online proof separation, invalid grant and purge combination refused before stop'
+                if ($ExerciseBackupBatchOnly) {
+                    $lastCode = $code
+                    $code = "$($firstGrant.authorizationId),$lastCode"
+                    Assert-Blocked @{BackupAuthorizations="$lastCode,bdf-$hex-$('f'*64)"} 'Duplicate definition backup.'
+                    Assert-Blocked @{BackupAuthorizations="$($firstGrant.authorizationId),bdf-$hex-$('f'*64)"} 'Business approval or purge blocked.'
+                    $originalBytes = [IO.File]::ReadAllBytes($cipher)
+                    try {
+                        [IO.File]::WriteAllBytes($cipher, [byte[]]($originalBytes + 1))
+                        Assert-Blocked @{BackupAuthorizations=$code} 'Business approval or purge blocked.'
+                        if ((Get-FileHash -LiteralPath $firstCipher).Hash -cne $firstHash -or
+                            (Get-FileHash -LiteralPath $siblingCipher).Hash -cne $siblingHash) { throw 'Earlier or unselected object changed.' }
+                    } finally { [IO.File]::WriteAllBytes($cipher,$originalBytes) }
+                    Write-Output 'PASS WindowsSystem duplicate backup, invalid last grant and changed last ciphertext blocked before stop'
+                }
                 if ($ExerciseBackupLockedOnly) {
                     # The read handle allows comparison with the reviewed ciphertext but denies deletion.
                     $lock = [IO.File]::Open($cipher, 'Open', 'Read', 'ReadWrite')
@@ -3904,16 +3945,24 @@ if ($exerciseRecords) {
             Assert-Removed
             if (!$ExerciseBackupLockedOnly) {
                 $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
-                if (!$result.succeeded -or $result.completed[3].stage -cne 'ProcessExplicitBusinessData' -or
-                    $result.completed[3].targetId -cne "application-deployments.definition-backup.$hex" -or
-                    $result.completed[4].stage -cne 'RemovePrograms' -or (Test-Path -LiteralPath $cipher)) {
+                $targets = @("application-deployments.definition-backup.$hex")
+                if ($ExerciseBackupBatchOnly) {
+                    $targets = @("application-deployments.definition-backup.$firstHex") + $targets
+                    if ((Test-Path -LiteralPath $firstCipher) -or (Get-FileHash -LiteralPath $siblingCipher).Hash -cne $siblingHash) {
+                        throw 'Unexpected backup removal scope.'
+                    }
+                }
+                $business = @($result.completed | Where-Object stage -CEQ 'ProcessExplicitBusinessData')
+                if ($lines.Count -ne 1 -or $lines[0] -cmatch 'bdf-' -or !$result.succeeded -or
+                    ($business.targetId -join ',') -cne ($targets -join ',') -or
+                    $result.completed[3 + $targets.Count].stage -cne 'RemovePrograms' -or (Test-Path -LiteralPath $cipher)) {
                     throw 'Wrong stage or surviving backup.'
                 }
                 Write-Output 'PASS WindowsSystem sealed backup removed at stage six, platform data retained'
             }
             Install-Candidate
             if ((Read-Identity)[0] -cne $original[0]) { throw 'Installation identity changed.' }
-            if ($ExerciseBackupCustomOnly) { Start-BackupFixture }
+            if ($customBackup) { Start-BackupFixture }
             Connect-BackupFixture
             $receipt = Invoke-BookmarkTest "$route/removal/receipts/$plan" '' 200 GET | ConvertFrom-Json
             $detail = Invoke-BookmarkTest "application-deployments/applications/$($source.id)" '' 200 GET | ConvertFrom-Json
@@ -3921,12 +3970,23 @@ if ($exerciseRecords) {
                 (Invoke-BookmarkTest 'backup-recovery/availability' '' 200 GET | ConvertFrom-Json).available) { throw 'Unexpected recovery state.' }
             Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*application-deployments.state*'
             Write-Output 'PASS WindowsSystem same identity, receipt and source after reinstall without recovery key, purge still blocked'
+            if ($ExerciseBackupBatchOnly) {
+                $firstReceipt = Invoke-BookmarkTest "$firstRoute/removal/receipts/$($firstGrant.planId)" '' 200 GET | ConvertFrom-Json
+                $remaining = @(Invoke-BookmarkTest "backup-recovery/applications/$($source.id)/backups" '' 200 GET | ConvertFrom-Json)
+                if ($firstReceipt.backupId -cne $additional[1].backupId -or $firstReceipt.planId -cne $firstGrant.planId -or
+                    $firstReceipt.cleanupPending -ne $false -or $remaining.Count -ne 1 -or $remaining[0].backupId -cne $additional[0].backupId -or
+                    (Get-FileHash -LiteralPath $siblingCipher).Hash -cne $siblingHash) { throw 'Missing second receipt or unselected backup.' }
+                foreach ($spent in @($code,$firstGrant.authorizationId,$lastCode)) {
+                    Assert-Blocked @{BackupAuthorizations=$spent} 'Business approval or purge blocked.'
+                }
+                Write-Output 'PASS WindowsSystem two ordered backup receipts, unselected ciphertext unchanged and all replays refused'
+            }
             & $uninstall @options -ExpectedInstallationId $original[0] | Out-Null
             Assert-Removed
             $saved = Join-Path $PSScriptRoot 'backup-fixtures'
             if (Test-Path -LiteralPath $saved) { throw 'Unexpected handoff directory.' }
             [void][IO.Directory]::CreateDirectory($saved)
-            if ($ExerciseBackupCustomOnly) {
+            if ($customBackup) {
                 Write-Output 'PASS WindowsSystem custom backup outside default store, same directory receipt without recovery key'
             }
             foreach ($leaf in 'application-deployments',$backupLeaf) {
