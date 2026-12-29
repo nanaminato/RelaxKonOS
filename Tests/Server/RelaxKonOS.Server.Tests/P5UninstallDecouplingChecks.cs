@@ -338,24 +338,30 @@ internal static class P5UninstallDecouplingChecks
         var bookmarks = "bkm-" + new string('a', 64);
         var history = "hst-" + new string('b', 64);
         string[] selection = [bookmarks, history, Code("sub"), Code("prf"), Code("tpf"), Code("tdf"),
-            Code("bdf"), Code("cps"), Code("crt"), Code("inp")];
+            Code("bdf"), Code("cps"), Code("dpl"), Code("crt"), Code("inp")];
+        if (OperatingSystem.IsWindows()) selection = [..selection, Code("ngx")];
         TestAssert.Assert(Accepted(selection) && Accepted(Code("prf"), Code("sub"), Code("tdf"), Code("tpf")) &&
             Accepted(Code("bdf"), Code("crt"), Code("inc")), "Canonical or sparse selection rejected.");
-        foreach (var index in new[] { 0, 1, 3, 5, 6, 7, 8 })
+        // Only the two proxy records and the two tunnel records can trade places.
+        for (var index = 0; index + 1 < selection.Length; index++)
         {
+            if (index is 2 or 4) continue;
             var changed = selection.ToArray();
             (changed[index], changed[index + 1]) = (changed[index + 1], changed[index]);
             TestAssert.Assert(!Accepted(changed), "Coordinator accepted an out-of-order business category.");
         }
         foreach (var kind in new[] { "prf", "sub", "tdf", "tpf" })
             TestAssert.Assert(!Accepted(Code(kind), Code(kind, nonce: 'b')), "Two grants selected the same record.");
-        foreach (var kind in new[] { "bdf", "cps", "crt", "inc", "inp", "ins" })
+        foreach (var kind in new[] { "bdf", "cps", "dpl", "crt", "inc", "inp", "ins", "ind", "inr" })
             TestAssert.Assert(!Accepted(Code(kind), Code(kind, 2)), "Singleton target accepted twice.");
         var full = Enumerable.Range(1, 16).Select(i => Code("sub", i)).ToArray();
+        TestAssert.Assert(Accepted([bookmarks, history, ..full[..15], Code("dpl")]) &&
+            !Accepted([..full, Code("dpl")]) && !OfflineBusinessRemoval.ValidSelection(Code("dpl"), false),
+            "Deployment selection must consume one system-only record slot.");
         TestAssert.Assert(Accepted([bookmarks, history, ..full]) && !Accepted([..full, Code("crt")]) &&
             !Accepted(Code("inc"), Code("inp", 2)) && !Accepted(Code("inp"), Code("ins", 2)) && !Accepted(Code("prf"), "") &&
             !OfflineBusinessRemoval.ValidSelection(Code("sub"), false), "Incorrect record count or installation mode.");
-        Console.WriteLine("PASS P5 business selection order, repeated targets, system-only limits and both browser slots.");
+        Console.WriteLine("PASS P5 business selection order including deployment, repeated targets, system-only limits and both browser slots.");
     }
 
     private static async Task VerifyPlatformDriverAsync()
