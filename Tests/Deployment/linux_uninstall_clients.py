@@ -116,7 +116,7 @@ def android_client(stack, device, port, target, password, kind):
 def desktop_client(stack, assembly, port, target, password, kind):
     require(Path(assembly).name == "RelaxKonOS.WindowPreviews.Tests.dll" and Path(assembly).is_file(),
             "Missing desktop preview runner")
-    scenario = {"deployment": "--linux-deployment-uninstall-handoff", "backup": "--linux-backup-uninstall-handoff", "bookmark": "--linux-bookmark-uninstall-handoff",
+    scenario = {"volume": "--linux-retained-volume", "deployment": "--linux-deployment-uninstall-handoff", "backup": "--linux-backup-uninstall-handoff", "bookmark": "--linux-bookmark-uninstall-handoff",
                 "history": "--linux-history-uninstall-handoff", "certificate": "--linux-certificate-uninstall-handoff",
                 "inbound": "--linux-inbound-uninstall-handoff",
                 "principal": "--linux-inbound-uninstall-handoff",
@@ -159,7 +159,7 @@ def desktop_client(stack, assembly, port, target, password, kind):
 def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
     """boot is the running isolated boot future. The caller owns its private root."""
     require(kind in ("compose", "deployment", "backup", "proxy", "certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall") or (kind == "tunnel" and device is not None)
-            or (kind in ("bookmark", "history") and desktop is not None), "Missing handoff type")
+            or (kind in ("bookmark", "history", "volume") and desktop is not None), "Missing handoff type")
     require((device is None) != (desktop is None), "Select a single client")
     stage = "android" if device is not None else "desktop"
     require(re.fullmatch(r"/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+", root)
@@ -190,7 +190,7 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
             pattern = identifier + b" " + identifier if kind in ("backup", "tunnel", "proxy") else rb"rkhttp[a-f0-9]{32}"
             if kind in ("certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall"):
                 pattern = rb"[A-F0-9]{64} " + (kind.encode() + b":1" if kind in ("retire", "retire-uninstall") else identifier)
-            elif kind == "deployment":
+            elif kind in ("deployment", "volume"):
                 pattern = identifier
             elif kind == "bookmark":
                 pattern = rb"browser\.bookmarks"
@@ -204,11 +204,13 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
             stack.callback(relay.shutdown)
             client = android_client if device else desktop_client
             stream, send, finish = client(stack, device or desktop, relay.server_address[1], target, password, kind)
-            for expected in ("LOGIN", "INVENTORY", "CANCELLED" if kind == "retire" else "REVOKED"):
+            for expected in ("LOGIN", "INVENTORY", "CANCELLED" if kind in ("retire", "volume") else "REVOKED"):
                 require(stream.readline(100).strip() == expected.encode(), stage + " failed at " + expected)
                 print("PASS", stage, "LinuxSystem", kind, expected, flush=True)
             pair = stream.readline({"proxy": 487, "tunnel": 242, "bookmark": 178, "history": 211, "certificate": 244, "inbound": 244, "principal": 244, "subscription": 244, "draft": 244, "retire-uninstall": 244}.get(kind, 216)).strip()
-            if kind == "retire":
+            if kind == "volume":
+                require(re.fullmatch(rb"uplan-[0-9a-f]{32}", pair), "Missing confirmed volume plan")
+            elif kind == "retire":
                 require(re.fullmatch(rb"uplan-[0-9a-f]{32} uplan-[0-9a-f]{32}", pair) and len(set(pair.split())) == 2,
                         "Missing distinct retirement plans")
             elif kind == "retire-uninstall":
@@ -254,6 +256,10 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
             sftp.rename(root + "/pending", root + "/" + stage)
             wait_for(stage + ".verified", 15)
             sftp.remove(root + "/" + stage)
+            if kind == "volume":
+                finish()
+                print("PASS", stage, "confirmed retained volume removal from the production workspace", flush=True)
+                return
             if kind == "retire":
                 finish()
                 print("PASS", stage, "confirmed empty ledger retirement from the production workspace", flush=True)

@@ -632,3 +632,6 @@ p5-632-handoff-pass.txt -text whitespace=cr-at-eol
 p5-633-private-pass.txt -text whitespace=cr-at-eol
 p5-633-catalog-pass.txt -text whitespace=cr-at-eol
 p5-633-server-pass.txt -text whitespace=cr-at-eol
+p5-634-desktop-pass.txt -text whitespace=cr-at-eol
+p5-634-inspector-pass.txt -text whitespace=cr-at-eol
+p5-634-handoff-pass.txt -text whitespace=cr-at-eol

@@ -12,6 +12,7 @@ using RelaxKonOS.App.Browser.ViewModels;
 using RelaxKonOS.App.Browser.Views;
 using RelaxKonOS.Client.Apps.Browser;
 using RelaxKonOS.Protocol.Browser;
+using RelaxKonOS.Protocol.ApplicationDeployments;
 using RelaxKonOS.App.Tunnels;
 using RelaxKonOS.App.Tunnels.Views;
 using RelaxKonOS.Client.Apps.Tunnels;
@@ -318,7 +319,7 @@ internal static class RecordUninstallHandoffChecks
         return submitted ? 0 : 146;
     }
 
-    internal static async Task<int> LinuxDeploymentAsync(string address, ISystemLanguage language, CancellationToken ct)
+    internal static async Task<int> LinuxDeploymentAsync(string address, ISystemLanguage language, CancellationToken ct, bool volumes)
     {
         if (!Console.IsOutputRedirected || !Console.IsInputRedirected || !new Uri(address).IsLoopback) return 64;
         if (!Guid.TryParseExact(await Console.In.ReadLineAsync(ct), "D", out var expected)) return 64;
@@ -342,6 +343,46 @@ internal static class RecordUninstallHandoffChecks
         var model = new ApplicationDeploymentsViewModel(sdk, new DeploymentTestPermissions(), Label)
             { CanTransferDescriptor = Current };
         await model.StartAsync();
+        if (volumes)
+        {
+            if (!Current() || model.SelectedApplication != null || model.Applications.Count != 0) return 146;
+            var name = "relaxkonos-ad-" + expected.ToString("N")[..12] + "-content";
+            var choices = 0;
+            model.SelectRetainedVolumeAsync = rows =>
+            {
+                var row = rows.Single();
+                if (row.ApplicationId != expected || row.Name != name || row.LastAttempt != null) throw new InvalidDataException();
+                RetainedVolumeDto? picked = null;
+                var view = ApplicationDeploymentsPackageApp.VolumeDialog(rows, Label, item => picked = item);
+                var window = new Window { Width = 620, Height = 456, Content = view };
+                window.Show();
+                try
+                {
+                    window.UpdateLayout();
+                    var items = view.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToArray();
+                    if (!items.Contains(name) || !items.Contains(expected.ToString("D"))) throw new InvalidDataException();
+                    view.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, Label("application_deployments.volumes.review")))
+                        .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }
+                finally { window.Close(); }
+                if (picked != row) throw new InvalidDataException();
+                if (++choices == 1) Console.WriteLine("INVENTORY");
+                return Task.FromResult<RetainedVolumeDto?>(picked);
+            };
+            var prompts = 0;
+            model.ConfirmAsync = message => Task.FromResult(Current() && message.Resolve().Contains(expected.ToString("D"))
+                && message.Resolve().Contains(name) && ++prompts == 2);
+            await model.ManageRetainedVolumesCommand.ExecuteAsync(null);
+            if (model.HasError || prompts != 1 || (await sdk.ListRetainedVolumesAsync(ct)).Single().LastAttempt != null) return 147;
+            Console.WriteLine("CANCELLED");
+            await model.ManageRetainedVolumesCommand.ExecuteAsync(null);
+            if (model.HasError || prompts != 2 || !model.StatusText.Resolve().Contains(name)) return 148;
+            var result = (await sdk.ListRetainedVolumesAsync(ct)).Single().LastAttempt;
+            if (result?.Outcome != RetainedVolumeOutcome.Removed || result.ApplicationId != expected ||
+                result != await sdk.GetRetainedVolumeReceiptAsync(expected, "content", result.PlanId, ct)) return 149;
+            Console.WriteLine(result.PlanId);
+            return 0;
+        }
         if (!Current() || model.SelectedApplication?.Id != expected || !model.ShowReinstallAction ||
             model.SelectedApplication.Name != "probe-template") return 141;
         Console.WriteLine("INVENTORY");

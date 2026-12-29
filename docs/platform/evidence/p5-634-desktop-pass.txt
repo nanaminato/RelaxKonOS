@@ -1,0 +1,10 @@
+Application deployment SDK scope checks passed.
+PASS zh-CN desktop deployment uninstall grant checked scope, cancellation, stale review, lost reply and revocation.
+PASS zh-CN desktop retained removal checked review, selection and control changes, lost response and matching receipt.
+PASS zh-CN desktop retained volume checked detached selection, control change, review drift, lost reply and replay.
+PASS en-US desktop deployment uninstall grant checked scope, cancellation, stale review, lost reply and revocation.
+PASS en-US desktop retained removal checked review, selection and control changes, lost response and matching receipt.
+PASS en-US desktop retained volume checked detached selection, control change, review drift, lost reply and replay.
+PASS ja-JP desktop deployment uninstall grant checked scope, cancellation, stale review, lost reply and revocation.
+PASS ja-JP desktop retained removal checked review, selection and control changes, lost response and matching receipt.
+PASS ja-JP desktop retained volume checked detached selection, control change, review drift, lost reply and replay.

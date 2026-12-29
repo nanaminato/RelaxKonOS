@@ -54,10 +54,10 @@ internal static class NativeSiteHandoffChecks
                 phase = "Linux account bookmark uninstall";
                 return await RecordUninstallHandoffChecks.LinuxBrowserAsync(address, language, ct, history: false);
             }
-            if (scenario == "--linux-deployment-uninstall-handoff")
+            if (scenario is "--linux-deployment-uninstall-handoff" or "--linux-retained-volume")
             {
                 phase = "Linux retained deployment uninstall";
-                return await RecordUninstallHandoffChecks.LinuxDeploymentAsync(address, language, ct);
+                return await RecordUninstallHandoffChecks.LinuxDeploymentAsync(address, language, ct, scenario == "--linux-retained-volume");
             }
             if (scenario == "--linux-backup-uninstall-handoff")
             {

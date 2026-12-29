@@ -1,0 +1,13 @@
+PASS desktop LinuxSystem volume LOGIN
+PASS desktop LinuxSystem volume INVENTORY
+PASS desktop LinuxSystem volume CANCELLED
+PASS desktop confirmed retained volume removal from the production workspace
+PASS installed service retained a real single-service template and named volume
+PASS production bootstrap rejected purge and duplicate deployment approvals before stop
+PASS system uninstall uplan[id] steps 6 keep False purge False
+PASS restored original installation identity, scoped removal receipt, retained volume and refused replay
+PASS LinuxSystem retained volume deleted independently after reinstall and matched scoped receipt after restart
+PASS LinuxSystem retained deployment uninstall and reinstall
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+PASS verified upload files and temporary directories removed
+PASS private handoff directory removed

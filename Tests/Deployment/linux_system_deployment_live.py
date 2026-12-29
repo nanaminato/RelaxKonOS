@@ -112,6 +112,14 @@ def exercise(api, params):
     aid = params['aid']
     path = prefix+'applications/'+aid
     route = path+'/catalog-removal/'
+    if 'volume_plan' in params:
+        volumes = prefix+'catalog-removal/volumes'
+        row, = api(volumes)
+        assert row['applicationId'] == aid and row['instanceRemovalPlanId'] == params['plan']
+        receipt = api(volumes+'/'+aid+'/content/receipts/'+params['volume_plan'])
+        assert row['lastAttempt'] == receipt and receipt['outcome'].lower() == 'removed'
+        assert receipt['planId'] == params['volume_plan'] and receipt['key'] == 'content'
+        return dict(verified=True)
     if 'plan' in params:
         api(path, expected=404)
         receipt = api(route+'receipts/'+params['plan'])
@@ -190,7 +198,8 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
     print('PASS installed service retained a real single-service template and named volume', flush=True)
 
     flag = Path('/opt/test-deployment-client')
-    if flag.is_file():
+    volume_test = Path('/opt/test-deployment-volume').is_file()
+    if flag.is_file() and not volume_test:
         plan, code = receive_approval(flag.read_text(), password+' '+aid, 140)
         assert re.fullmatch('uplan-[a-f0-9]{32}', plan)
     else:
@@ -209,7 +218,7 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
     assert not current['applications'] and not current['revisions'] and not current['receipts']
     assert not json.loads((root/'secrets.json').read_bytes())['entries']
     assert (root/'operations.json').is_file()
-    if flag.is_file():
+    if flag.is_file() and not volume_test:
         confirm_client_closed()
     assert install() == identity
     assert session(aid=aid, plan=plan) == {'recovered': True}
@@ -218,4 +227,11 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
     remove('--deployment-authorization', code, expect=66)
     assert pid('server') == before
     print('PASS restored original installation identity, scoped removal receipt, retained volume and refused replay', flush=True)
+    if volume_test:
+        removed, = receive_approval(flag.read_text(), password+' '+aid, 38, count=1)
+        assert re.fullmatch('uplan-[a-f0-9]{32}', removed) and removed != plan
+        assert not location.exists() and not docker('volume', 'ls', '-q')
+        restart()
+        assert session(aid=aid, plan=plan, volume_plan=removed) == {'verified': True}
+        print('PASS LinuxSystem retained volume deleted independently after reinstall and matched scoped receipt after restart', flush=True)
     print('PASS LinuxSystem retained deployment uninstall and reinstall', flush=True)
