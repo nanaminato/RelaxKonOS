@@ -564,3 +564,5 @@ p5-595-win-pass.txt -text whitespace=cr-at-eol
 p5-596-proxy-pass.txt -text whitespace=cr-at-eol
 p5-596-server-pass.txt -text whitespace=cr-at-eol
 p5-596-purge-pass.txt -text whitespace=cr-at-eol
+p5-597-proxy-pass.txt -text whitespace=cr-at-eol
+p5-597-cert-pass.txt -text whitespace=cr-at-eol

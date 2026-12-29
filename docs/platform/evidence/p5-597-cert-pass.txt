@@ -1,0 +1,3 @@
+PASS SQLite certificate version, metadata, Nginx binding, retention and exact multi-version removal
+PASS certificate unknown entries, hard link, Nginx key and chain drift retained Kestrel and material
+PASS certificate removal retained draft, live, rollback and pending inbound dependencies.
