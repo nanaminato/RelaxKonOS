@@ -1,0 +1,9 @@
+PASS Windows 534 fresh VM staging and verified fixture, script and Server hashes
+PASS WindowsSystem inbound online delete, bare request and rotated revision refusal
+PASS WindowsSystem enabled draft, unconfirmed request, revocation, reuse and purge blocked before stop
+PASS WindowsSystem stage six selected only the reviewed inbound ID uplan-7d7605ec9a34478b90e68e600c855e5d
+PASS WindowsSystem inbound same identity, sibling, replay refusal and scoped receipt uplan-c9b6b32964b44a3faffbd48decf36587
+PASS WindowsSystem disposed isolated inbound fixtures and performed a fresh clean uninstall
+PASS removed temporary Windows account and profile
+PASS nanami no installed services, data or program after test
+PASS nanami removed verified staging tree
