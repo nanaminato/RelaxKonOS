@@ -64,7 +64,7 @@ internal static class RecordUninstallHandoffChecks
         await session.LoginAsync(ServerConnectionIdentityRules.Direct(address),
             new(account, password, ClientPlatformKind.Windows, browser ? "browser-desktop" : backups ? "backup-desktop" : tunnels ? "tunnels-desktop" : "proxy-desktop", "1.0.1"), false, false, ct);
         if (browser) return await BrowserAsync(session, language, prior, ct, history);
-        if (backups) return await BackupAsync(client, session, language, prior[0].Id, ct);
+        if (backups) return await BackupAsync(client, session, language, [prior[0].Id], ct);
         if (tunnels) return await TunnelsAsync(client, session, language, prior, ct);
 
         return await ProxyAsync(client, session, language, prior, ct);
@@ -408,7 +408,7 @@ internal static class RecordUninstallHandoffChecks
             if (grant.ApplicationId != expected || grant.AuthorizationId == cancelled || !allowed()) return;
             var view = ApplicationDeploymentsPackageApp.CatalogGrantDialog(grant, Label, allowed, () => { });
             submitted = await SubmitAsync(view, [grant.AuthorizationId], [new Prior(expected, grant.PlanId)], ct,
-                singleLinuxPlan: true);
+                includeLinuxPlans: true);
         };
         await model.AuthorizeCatalogUninstallCommand.ExecuteAsync(null);
         if (!submitted) return 144;
@@ -423,18 +423,22 @@ internal static class RecordUninstallHandoffChecks
         var target = (await Console.In.ReadLineAsync(ct))?.Split(' ');
         var secret = await Console.In.ReadLineAsync(ct);
         if (target is not { Length: 2 } || !Guid.TryParseExact(target[0], "D", out var application) ||
-            !Guid.TryParseExact(target[1], "D", out var backup) || secret == null ||
+            secret == null ||
             !Regex.IsMatch(secret, "^[A-Za-z0-9_-]{43}$")) return 64;
+        var ids = target[1].Split(',');
+        if (ids.Length is not (1 or 2) || ids.Any(id => !Guid.TryParseExact(id, "D", out _))) return 64;
+        var backups = ids.Select(Guid.Parse).ToArray();
+        if (backups.Distinct().Count() != backups.Length) return 64;
         using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
         var session = new AuthSession(new RelaxKonOsClient(http), null!, null!);
         await session.LoginAsync(ServerConnectionIdentityRules.Direct(address),
             new("rktest", secret, ClientPlatformKind.Windows, "backup-desktop", "1.0.1"), false, false, ct);
         Console.WriteLine("LOGIN");
-        return await BackupAsync(http, session, language, backup, ct, application);
+        return await BackupAsync(http, session, language, backups, ct, application);
     }
 
     private static async Task<int> BackupAsync(HttpClient http, AuthSession session, ISystemLanguage language,
-        Guid expected, CancellationToken ct, Guid? linuxApplication = null)
+        Guid[] expected, CancellationToken ct, Guid? linuxApplication = null)
     {
         var app = new AppId("relaxkonos.application-deployments");
         var permissions = new CertificateCapabilityChecks.Permission(app.Value);
@@ -452,35 +456,51 @@ internal static class RecordUninstallHandoffChecks
         await model.StartAsync();
         if (model.SelectedApplication?.Model.Name != "backup-fixture") return 131;
         await model.RefreshDefinitionBackupsCommand.ExecuteAsync(null);
-        var selected = model.DefinitionBackups.SingleOrDefault(item => item.Id == expected);
-        if (selected == null || !linuxApplication.HasValue && model.DefinitionBackups.Count != 1) return 132;
+        if (expected.Any(id => model.DefinitionBackups.Count(item => item.Id == id) != 1) ||
+            !linuxApplication.HasValue && model.DefinitionBackups.Count != 1 ||
+            expected.Length == 2 && model.DefinitionBackups.Count != 3) return 132;
         if (linuxApplication.HasValue)
         {
             if (model.SelectedApplication.Id != linuxApplication.Value) return 136;
             Console.WriteLine("INVENTORY");
         }
-        model.SelectedBackup = selected;
-        model.ConfirmAsync = message => Task.FromResult(Current() && message.Resolve().Contains(expected.ToString("D")));
-
-        string? cancelled = null;
-        model.ShowBackupGrantAsync = (grant, _) =>
+        if (model.DefinitionBackups.Count == 1) model.SelectedBackup = model.DefinitionBackups.Single();
+        model.PickBackupsAsync = (items, current) =>
         {
-            cancelled = grant.AuthorizationId;
+            DefinitionBackupRow[]? selection = null;
+            var picker = ApplicationDeploymentsPackageApp.BackupPicker(items, Label, current, rows => selection = rows, () => { });
+            Choose(picker, expected.Select(id => Array.FindIndex(items, row => row.Id == id)).ToArray(), items.Length);
+            return Task.FromResult(selection);
+        };
+        var reviewed = 0;
+        model.ConfirmAsync = message => Task.FromResult(Current() && reviewed < expected.Length &&
+            message.Resolve().Contains(expected[reviewed++].ToString("D")));
+
+        string[]? cancelled = null;
+        model.ShowBackupGrantAsync = (grants, allowed) =>
+        {
+            if (allowed() && grants.Select(g => g.BackupId).SequenceEqual(expected))
+                cancelled = grants.Select(g => g.AuthorizationId).ToArray();
             return Task.CompletedTask;
         };
         await model.AuthorizeBackupUninstallCommand.ExecuteAsync(null);
-        if (cancelled == null) return 133;
-        try { await sdk.RevokeDefinitionBackupUninstallAsync(cancelled, ct); return 134; }
-        catch (ApplicationDeploymentClientException error) when (error.StatusCode == 404) { }
+        if (cancelled == null || reviewed != expected.Length) return 133;
+        foreach (var code in cancelled)
+        {
+            try { await sdk.RevokeDefinitionBackupUninstallAsync(code, ct); return 134; }
+            catch (ApplicationDeploymentClientException error) when (error.StatusCode == 404) { }
+        }
         if (linuxApplication.HasValue) Console.WriteLine("REVOKED");
 
         var submitted = false;
-        model.ShowBackupGrantAsync = async (grant, allowed) =>
+        reviewed = 0;
+        model.ShowBackupGrantAsync = async (grants, allowed) =>
         {
-            if (grant.BackupId != expected || grant.AuthorizationId == cancelled || !allowed()) return;
-            var view = ApplicationDeploymentsPackageApp.BackupGrantDialog(grant, Label, allowed, () => { });
-            submitted = await SubmitAsync(view, [grant.AuthorizationId], [new Prior(expected, grant.PlanId)], ct,
-                linuxApplication.HasValue);
+            if (reviewed != expected.Length || !grants.Select(g => g.BackupId).SequenceEqual(expected) ||
+                grants.Any(g => cancelled.Contains(g.AuthorizationId)) || !allowed()) return;
+            var view = ApplicationDeploymentsPackageApp.BackupGrantDialog(grants, Label, allowed, () => { });
+            submitted = await SubmitAsync(view, grants.Select(g => g.AuthorizationId).ToArray(),
+                grants.Select(g => new Prior(g.BackupId, g.PlanId)).ToArray(), ct, linuxApplication.HasValue);
         };
         await model.AuthorizeBackupUninstallCommand.ExecuteAsync(null);
         if (!submitted) return 135;
@@ -556,7 +576,7 @@ internal static class RecordUninstallHandoffChecks
         return stage;
     }
 
-    private static void Choose(Control picker, int[]? selected = null)
+    private static void Choose(Control picker, int[]? selected = null, int? expectedCount = null)
     {
         var window = new Window { Width = 610, Height = 460, Content = picker };
         window.Show();
@@ -564,7 +584,7 @@ internal static class RecordUninstallHandoffChecks
         {
             window.UpdateLayout();
             var boxes = picker.GetVisualDescendants().OfType<CheckBox>().ToArray();
-            if (boxes.Length != (selected == null ? 2 : 3) || boxes.Any(box => box.IsChecked == true)) throw new InvalidDataException();
+            if (boxes.Length != (expectedCount ?? (selected == null ? 2 : 3)) || boxes.Any(box => box.IsChecked == true)) throw new InvalidDataException();
             foreach (var index in selected ?? [1, 0]) boxes[index].IsChecked = true;
             picker.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("primary"))
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -573,7 +593,7 @@ internal static class RecordUninstallHandoffChecks
     }
 
     private static async Task<bool> SubmitAsync(Control view, IEnumerable<string> codes, IEnumerable<Prior> rows, CancellationToken ct,
-        bool singleLinuxPlan = false, string[]? linuxProxyRevoked = null)
+        bool includeLinuxPlans = false, string[]? linuxProxyRevoked = null)
     {
         var window = new Window { Width = 610, Height = 472, Content = view };
         window.Show();
@@ -593,9 +613,9 @@ internal static class RecordUninstallHandoffChecks
                 Console.Out.Flush();
                 return await Task.Run(() => Console.ReadLine(), ct).WaitAsync(ct) == "REMOVED";
             }
-            if (singleLinuxPlan)
+            if (includeLinuxPlans)
             {
-                Console.WriteLine(rows.Single().Plan + " " + field.Text);
+                Console.WriteLine(string.Join(",", rows.Select(row => row.Plan)) + " " + field.Text);
                 Console.Out.Flush();
                 return await Task.Run(() => Console.ReadLine(), ct).WaitAsync(ct) == "REMOVED";
             }

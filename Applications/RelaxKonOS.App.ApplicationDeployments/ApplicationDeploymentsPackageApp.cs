@@ -80,10 +80,16 @@ public sealed class ApplicationDeploymentsPackageApp : IExternalRemoteApplicatio
         });
     }
 
-    internal static Control BackupGrantDialog(DefinitionBackupUninstallAuthorization grant,
+    internal static Control BackupPicker(DefinitionBackupRow[] rows, Func<string, string> label, Func<bool> current,
+        Action<DefinitionBackupRow[]> submit, Action cancel) =>
+        Shared.UninstallDialogs.Picker(rows, row => row.ToString(),
+            key => label("application_deployments." + key), current, submit, cancel);
+
+    internal static Control BackupGrantDialog(IReadOnlyList<DefinitionBackupUninstallAuthorization> grants,
         Func<string, string> label, Func<bool> current, Action close) =>
-        Shared.UninstallDialogs.Codes(grant.ExpiresAt, "Linux    --backup-authorizations\nWindows    -BackupAuthorizations",
-            [$"{grant.BackupId:D}\n{grant.PlanId}"], () => grant.AuthorizationId,
+        Shared.UninstallDialogs.Codes(grants.Min(g => g.ExpiresAt), "Linux    --backup-authorizations\nWindows    -BackupAuthorizations",
+            grants.Select((g, i) => $"{i + 1}.  {g.BackupId:D}\n{g.PlanId}"),
+            () => string.Join(",", grants.Select(g => g.AuthorizationId)),
             key => label("application_deployments." + key), current, close);
 
     internal static Control VolumeDialog(IReadOnlyList<RetainedVolumeDto> rows, Func<string, string> label,
@@ -163,11 +169,14 @@ public sealed class ApplicationDeploymentsPackageApp : IExternalRemoteApplicatio
             await window.ShowDialogAsync<bool>(Label("application_deployments.catalog.uninstall_grant"), dialog =>
                 CatalogGrantDialog(grant, Label, current, () => dialog.Close(false)), new Size(610, 472));
         };
-        model.ShowBackupGrantAsync = async (grant, current) =>
+        model.PickBackupsAsync = (rows, current) => window.ShowDialogAsync<DefinitionBackupRow[]>(
+            Label("application_deployments.backup_uninstall"), dialog =>
+                BackupPicker(rows, Label, current, dialog.Close, dialog.Cancel), new Size(620, 490));
+        model.ShowBackupGrantAsync = async (grants, current) =>
         {
             if (!current()) throw new OperationCanceledException();
             await window.ShowDialogAsync<bool>(Label("application_deployments.backup_uninstall"), dialog =>
-                BackupGrantDialog(grant, Label, current, () => dialog.Close(false)), new Size(610, 472));
+                BackupGrantDialog(grants, Label, current, () => dialog.Close(false)), new Size(610, 472));
         };
         var descriptor = new FilePickerFileType("RelaxKonOS") { Patterns = ["*.rkdeploy"] };
         model.SaveDescriptorFile = async (id, data) =>

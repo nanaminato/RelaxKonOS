@@ -256,8 +256,9 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         void Apply() => model.RemoveDefinitionBackupCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         void Authorize() => model.AuthorizeBackupUninstallCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         var shown = 0;
-        model.ShowBackupGrantAsync = (grant, allowed) =>
+        model.ShowBackupGrantAsync = (grants, allowed) =>
         {
+            var grant = grants.Single();
             if (allowed() && grant.BackupId == id && model.IsBusy &&
                 !grant.ToString().Contains(grant.AuthorizationId)) shown++;
             return Task.CompletedTask;
@@ -284,6 +285,57 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         Check(shown == 1 && host.Issued == 5 && host.Revoked == 3 && host.RemovedBackups == 0 &&
             !model.IsBusy, "Closing a verified grant must revoke it without deleting the backup.");
         Console.WriteLine("PASS desktop backup uninstall review, control loss, mismatched grants, lost reply, close and revoke");
+
+        var other = Guid.NewGuid();
+        host.SecondBackup = host.Backup with { BackupId = other };
+        model.RefreshDefinitionBackupsCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(model.CanAuthorizeBackups && !model.CanRemoveBackup, "Batch authorization must not enable immediate removal.");
+        model.PickBackupsAsync = (rows, _) => Task.FromResult<DefinitionBackupRow[]?>([rows[1], rows[1]]);
+        Authorize();
+        Check(host.Issued == 5, "Reject duplicate targets.");
+        model.PickBackupsAsync = (rows, _) => Task.FromResult<DefinitionBackupRow[]?>(
+            [rows.Single(row => row.Id == other), rows.Single(row => row.Id == id)]);
+        var reviewed = new List<Guid>();
+        var cancelLast = true;
+        model.ConfirmAsync = message =>
+        {
+            reviewed.Add(message.Resolve().Contains(other.ToString("D")) ? other : id);
+            return Task.FromResult(!cancelLast || reviewed.Count == 1);
+        };
+        Authorize();
+        Check(host.Issued == 5 && reviewed.SequenceEqual([other, id]), "Confirm the whole batch in order before signing.");
+        cancelLast = false;
+        model.PickBackupsAsync = (rows, _) =>
+        {
+            model.SelectedBackup = rows[0];
+            model.SelectedBackup = null;
+            return Task.FromResult<DefinitionBackupRow[]?>(rows);
+        };
+        Authorize();
+        Check(host.Issued == 5 && reviewed.Count == 2, "Restoring the prior selection must invalidate the picker.");
+        model.PickBackupsAsync = (rows, _) => Task.FromResult<DefinitionBackupRow[]?>(
+            [rows.Single(row => row.Id == other), rows.Single(row => row.Id == id)]);
+        model.ShowBackupGrantAsync = (grants, allowed) =>
+        {
+            shown++;
+            if (allowed() && grants.Select(g => g.BackupId).SequenceEqual([other, id])) shown++;
+            return Task.CompletedTask;
+        };
+        host.GrantFault = "lost-last";
+        Authorize();
+        Check(host.Issued == 7 && shown == 1 && host.Revoked == 4 &&
+            host.RevokedBackupCodes.Last().StartsWith($"bdf-{other:N}-") &&
+            model.ErrorText.Resolve() == DeploymentLabel("application_deployments.uninstall_uncertain"),
+            "A lost final reply must revoke the known prefix and never disclose a partial batch.");
+        host.GrantFault = "revoke-first";
+        Authorize();
+        Check(host.Issued == 9 && shown == 3 && host.Revoked == 6 && host.RemovedBackups == 0 &&
+            host.RevokedBackupCodes.Last().StartsWith($"bdf-{id:N}-") &&
+            model.ErrorText.Resolve() == DeploymentLabel("application_deployments.uninstall_uncertain"),
+            "Revocation failure must not skip the other authorization.");
+        Console.WriteLine("PASS desktop backup ordered batch, cancel, duplicate, changed selection, lost final reply and independent revoke");
+        host.SecondBackup = null;
+        host.GrantFault = "";
         Load();
         model.ConfirmAsync = _ => Task.FromResult(false);
         Apply();
@@ -1117,15 +1169,33 @@ public class DeploymentHostStub : DispatchProxy
 
     private Task<DefinitionBackupUninstallAuthorization> IssueGrant(Guid id, DefinitionBackupRemovalRequest request)
     {
-        if (id != Backup!.BackupId || request.ConfirmedBackupId != id || request.Review.PlanId != _backupPlan ||
+        var plan = BackupPlan(id);
+        if (request.ConfirmedBackupId != id || request.Review.PlanId != plan ||
             request.Review.Proof != "uninstall-proof" || request.ToString().Contains("uninstall-proof"))
             throw new InvalidDataException();
         Issued++;
-        if (GrantFault == "lost") throw new IOException();
+        if (GrantFault == "lost" || GrantFault == "lost-last" && id == Backup!.BackupId) throw new IOException();
         var target = GrantFault == "identity" ? Guid.NewGuid() : id;
-        _issuedCode = $"bdf-{target:N}-" + new string('a', 64);
-        return Task.FromResult(new DefinitionBackupUninstallAuthorization(GrantFault == "plan" ? "other" : _backupPlan,
-            id, _issuedCode, request.Review.ExpiresAt.AddSeconds(GrantFault == "expiry" ? 1 : -1)));
+        var code = $"bdf-{target:N}-{Guid.NewGuid():N}{Guid.NewGuid():N}";
+        _backupCodes.Add(code);
+        return Task.FromResult(new DefinitionBackupUninstallAuthorization(GrantFault == "plan" ? "other" : plan,
+            id, code, request.Review.ExpiresAt.AddSeconds(GrantFault == "expiry" ? 1 : -1)));
+    }
+
+    public BackupManifestDto? SecondBackup { get; set; }
+    private readonly string _secondBackupPlan = $"uplan-{Guid.NewGuid():N}";
+    private readonly HashSet<string> _backupCodes = [];
+    public List<string> RevokedBackupCodes { get; } = [];
+    private string BackupPlan(Guid id) => id == Backup!.BackupId ? _backupPlan :
+        id == SecondBackup?.BackupId ? _secondBackupPlan : throw new InvalidDataException();
+
+    private Task RevokeBackupGrant(string code)
+    {
+        if (!_backupCodes.Remove(code)) throw new InvalidDataException();
+        Revoked++;
+        RevokedBackupCodes.Add(code);
+        if (GrantFault == "revoke-first" && code.StartsWith($"bdf-{SecondBackup!.BackupId:N}-")) throw new IOException();
+        return Task.CompletedTask;
     }
 
     private Task RevokeGrant(string code)
@@ -1278,11 +1348,11 @@ public class DeploymentHostStub : DispatchProxy
         "ListCatalogAsync" => Task.FromResult(Catalog),
         "PreviewCatalogTopologyAsync" => PreviewTopology((string)args![0]!, (string)args[1]!, (int)args[2]!),
         "InstallCatalogAsync" => Install((InstallCatalogApplicationRequest)args![0]!),
-        "ListDefinitionBackupsAsync" => Task.FromResult<IReadOnlyList<BackupManifestDto>>([Backup!]),
-        "ReviewDefinitionBackupUninstallAsync" => Task.FromResult(new DefinitionBackupRemovalReview(_backupPlan,
-            Backup!.BackupId, Backup.ApplicationId, Backup.VerifiedAt!.Value, 128, DateTimeOffset.UtcNow.AddMinutes(2), "uninstall-proof")),
+        "ListDefinitionBackupsAsync" => Task.FromResult<IReadOnlyList<BackupManifestDto>>(SecondBackup is { } second ? [Backup!, second] : [Backup!]),
+        "ReviewDefinitionBackupUninstallAsync" => Task.FromResult(new DefinitionBackupRemovalReview(BackupPlan((Guid)args![0]!),
+            (Guid)args[0]!, Backup!.ApplicationId, Backup.VerifiedAt!.Value, 128, DateTimeOffset.UtcNow.AddMinutes(2), "uninstall-proof")),
         "AuthorizeDefinitionBackupUninstallAsync" => IssueGrant((Guid)args![0]!, (DefinitionBackupRemovalRequest)args[1]!),
-        "RevokeDefinitionBackupUninstallAsync" => RevokeGrant((string)args![0]!),
+        "RevokeDefinitionBackupUninstallAsync" => RevokeBackupGrant((string)args![0]!),
         "ReviewDefinitionBackupRemovalAsync" => Task.FromResult(new DefinitionBackupRemovalReview(_backupPlan,
             Backup!.BackupId, Backup.ApplicationId, Backup.VerifiedAt!.Value, 128, DateTimeOffset.UtcNow.AddMinutes(2), "proof")),
         "ApplyDefinitionBackupRemovalAsync" => RemoveBackup((Guid)args![0]!, (DefinitionBackupRemovalRequest)args[1]!),

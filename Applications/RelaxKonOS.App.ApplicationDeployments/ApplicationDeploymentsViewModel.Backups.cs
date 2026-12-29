@@ -12,9 +12,12 @@ public sealed record DefinitionBackupRow(Guid Id, DateTimeOffset VerifiedAt, lon
 
 public sealed partial class ApplicationDeploymentsViewModel
 {
-    [ObservableProperty] private IReadOnlyList<DefinitionBackupRow> _definitionBackups = [];
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanRemoveBackup))] private DefinitionBackupRow? _selectedBackup;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanRemoveBackup))] private bool _hasPendingBackupRemoval;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanAuthorizeBackups))] private IReadOnlyList<DefinitionBackupRow> _definitionBackups = [];
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanRemoveBackup), nameof(CanAuthorizeBackups))] private DefinitionBackupRow? _selectedBackup;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanRemoveBackup), nameof(CanAuthorizeBackups))] private bool _hasPendingBackupRemoval;
+    public bool CanAuthorizeBackups => !HasPendingBackupRemoval && (DefinitionBackups.Count > 1 || SelectedBackup != null);
+    private long _backupSelectionVersion;
+    partial void OnSelectedBackupChanged(DefinitionBackupRow? value) => _backupSelectionVersion++;
     public bool CanRemoveBackup => SelectedBackup != null && !HasPendingBackupRemoval;
     private readonly Dictionary<Guid, (Guid Backup, string Plan)> _pendingRemovals = [];
 
@@ -56,55 +59,89 @@ public sealed partial class ApplicationDeploymentsViewModel
             review.Proof is not { Length: > 0 and <= 4096 }) throw new InvalidDataException();
     }
 
-    public Func<DefinitionBackupUninstallAuthorization, Func<bool>, Task>? ShowBackupGrantAsync { get; set; }
+    public Func<DefinitionBackupRow[], Func<bool>, Task<DefinitionBackupRow[]?>>? PickBackupsAsync { get; set; }
+    public Func<IReadOnlyList<DefinitionBackupUninstallAuthorization>, Func<bool>, Task>? ShowBackupGrantAsync { get; set; }
 
     [RelayCommand]
     private async Task AuthorizeBackupUninstallAsync()
     {
-        if (!CanAct || !CanTransfer || !CanRemoveBackup || ConfirmAsync == null || ShowBackupGrantAsync == null ||
-            SelectedApplication is not { } app || SelectedBackup is not { } selected ||
-            !DefinitionBackups.Contains(selected) || _pendingRemovals.ContainsKey(app.Id)) return;
-        bool Current() => CanTransfer && app == SelectedApplication && ReferenceEquals(selected, SelectedBackup);
+        if (!CanAct || !CanTransfer || !CanAuthorizeBackups || ConfirmAsync is not { } confirm ||
+            ShowBackupGrantAsync is not { } show || SelectedApplication is not { } app ||
+            _pendingRemovals.ContainsKey(app.Id)) return;
+        var rows = DefinitionBackups;
+        var version = _backupSelectionVersion;
+        bool Current() => CanTransfer && ReferenceEquals(app, SelectedApplication) &&
+            ReferenceEquals(rows, DefinitionBackups) && version == _backupSelectionVersion && !HasPendingBackupRemoval;
         IsBusy = true;
         ErrorText = StatusText = DeploymentMessage.Literal(string.Empty);
-        DefinitionBackupUninstallAuthorization? issued = null;
+        var issued = new List<DefinitionBackupUninstallAuthorization>();
         var uncertain = false;
         try
         {
-            var review = await _client.ReviewDefinitionBackupUninstallAsync(selected.Id);
+            DefinitionBackupRow[]? selection;
+            if (rows.Count > 1)
+            {
+                if (PickBackupsAsync == null) return;
+                selection = await PickBackupsAsync(rows.ToArray(), Current);
+            }
+            else selection = SelectedBackup is { } single ? [single] : null;
+            if (!Current() || selection is not { Length: > 0 and <= 16 } ||
+                selection.DistinctBy(item => item.Id).Count() != selection.Length ||
+                selection.Any(item => !rows.Contains(item))) return;
+
+            // Confirm the complete ordered selection before issuing a single authorization.
+            var reviews = new List<DefinitionBackupRemovalReview>();
+            var expiry = DateTimeOffset.MaxValue;
+            foreach (var selected in selection)
+            {
+                if (!Current() || expiry <= DateTimeOffset.UtcNow) return;
+                var review = await _client.ReviewDefinitionBackupUninstallAsync(selected.Id);
+                if (!Current()) return;
+                ValidateReview(review, app.Id, selected);
+                if (reviews.Any(r => r.PlanId == review.PlanId)) throw new InvalidDataException();
+                if (review.ExpiresAt < expiry) expiry = review.ExpiresAt;
+                if (expiry <= DateTimeOffset.UtcNow) throw new InvalidDataException();
+                if (!await confirm(Message(DeploymentText.Prefix + ".backup_uninstall_confirm", selected.Id.ToString("D"),
+                        selected.VerifiedAt.ToLocalTime().ToString("g"), selected.Length))) return;
+                reviews.Add(review);
+            }
+            foreach (var review in reviews)
+            {
+                if (!Current()) return;
+                if (expiry <= DateTimeOffset.UtcNow) throw new InvalidDataException();
+                var id = review.BackupId;
+                uncertain = true;
+                var grant = await _client.AuthorizeDefinitionBackupUninstallAsync(id, new(review, id));
+                if (!BackupRecoveryApiRoutes.IsUninstallAuthorizationId(grant.AuthorizationId) ||
+                    !grant.AuthorizationId.StartsWith($"bdf-{id:N}-", StringComparison.Ordinal))
+                    throw new InvalidDataException();
+                issued.Add(grant);
+                uncertain = false;
+                if (grant.ExpiresAt < expiry) expiry = grant.ExpiresAt;
+                if (grant.BackupId != id || grant.PlanId != review.PlanId ||
+                    grant.ExpiresAt > review.ExpiresAt || expiry <= DateTimeOffset.UtcNow)
+                    throw new InvalidDataException();
+            }
             if (!Current()) return;
-            ValidateReview(review, app.Id, selected);
-            if (!await ConfirmAsync(Message(DeploymentText.Prefix + ".backup_uninstall_confirm", selected.Id.ToString("D"),
-                    selected.VerifiedAt.ToLocalTime().ToString("g"), selected.Length)) || !Current()) return;
-            ValidateReview(review, app.Id, selected);
-            uncertain = true;
-            var grant = await _client.AuthorizeDefinitionBackupUninstallAsync(selected.Id, new(review, selected.Id));
-            if (!BackupRecoveryApiRoutes.IsUninstallAuthorizationId(grant.AuthorizationId) ||
-                !grant.AuthorizationId.StartsWith($"bdf-{selected.Id:N}-", StringComparison.Ordinal))
-                throw new InvalidDataException();
-            issued = grant;
-            if (grant.BackupId != selected.Id || grant.PlanId != review.PlanId ||
-                grant.ExpiresAt > review.ExpiresAt || grant.ExpiresAt <= DateTimeOffset.UtcNow)
-                throw new InvalidDataException();
-            uncertain = false;
-            if (!Current()) return;
-            await ShowBackupGrantAsync(grant, Current);
+            await show(issued.ToArray(), () => Current() && expiry > DateTimeOffset.UtcNow);
             if (Current()) StatusText = Message(DeploymentText.Prefix + ".uninstall_closed");
         }
         catch (Exception) { if (Current()) ErrorText = Message(DeploymentText.Prefix + ".backup_uninstall_failed"); }
         finally
         {
-            if (issued != null)
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            async Task<bool> RevokeAsync(DefinitionBackupUninstallAuthorization grant)
             {
-                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
                 try
                 {
-                    await _client.RevokeDefinitionBackupUninstallAsync(issued.AuthorizationId, deadline.Token);
-                    uncertain = false;
+                    await _client.RevokeDefinitionBackupUninstallAsync(grant.AuthorizationId, deadline.Token);
+                    return true;
                 }
-                catch (Exception) { uncertain = true; }
+                catch (Exception) { return false; }
             }
-            if (uncertain && CanTransfer && SelectedApplication == app)
+            // Always attempt every known revocation, including after an ambiguous later issuance.
+            var revoked = await Task.WhenAll(issued.Select(RevokeAsync));
+            if ((uncertain || revoked.Contains(false)) && CanTransfer && SelectedApplication == app)
             {
                 StatusText = DeploymentMessage.Literal(string.Empty);
                 ErrorText = Message(DeploymentText.Prefix + ".uninstall_uncertain");
