@@ -7,6 +7,7 @@
         <NoWarn>$(NoWarn);AVLN3001</NoWarn>
     </PropertyGroup>
     <ItemGroup>
+        <InternalsVisibleTo Include="RelaxKonOS.WindowPreviews.Tests" />
         <Compile Include="../../Framework/Shared/UninstallDialogs.cs" Link="Views/UninstallDialogs.cs" />
         <ProjectReference Include="../../Framework/RelaxKonOS.App.SDK/RelaxKonOS.App.SDK.csproj" />
         <PackageReference Include="CommunityToolkit.Mvvm" />

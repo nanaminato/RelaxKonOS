@@ -44,6 +44,11 @@ internal static class NativeSiteHandoffChecks
                 || !Console.IsInputRedirected) return 64;
             if (scenario is "--proxy-uninstall-handoff" or "--tunnel-uninstall-handoff" or "--backup-uninstall-handoff")
                 return await RecordUninstallHandoffChecks.RunAsync(address, scenario, language, ct);
+            if (scenario == "--compose-uninstall-handoff")
+            {
+                phase = "Compose source uninstall";
+                return await ComposeUninstallLiveChecks.RunAsync(address, language, ct);
+            }
             var secret = await Console.In.ReadLineAsync(ct);
             if (secret is not { Length: 64 } || !secret.All(char.IsAsciiHexDigitLower)) return 64;
             using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });

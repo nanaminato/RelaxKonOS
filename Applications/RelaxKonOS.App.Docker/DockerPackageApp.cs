@@ -20,6 +20,12 @@ public sealed class DockerPackageApp : IExternalRemoteApplication
         ServerRequirements: new ApplicationServerRequirements(Capabilities: [ServerCapabilities.Docker]),
         InstancePolicy: ApplicationInstancePolicy.SingleWindow);
 
+    internal static Control SourceGrantDialog(DockerSourceUninstallAuthorization grant, DockerText text,
+        Func<bool> current, Action close) =>
+        Shared.UninstallDialogs.Codes(grant.ExpiresAt, "Linux    --compose-authorization",
+            [$"{grant.ProjectName}\n{grant.PlanId}"], () => grant.AuthorizationId,
+            key => text.Get("docker." + key), current, close);
+
     public Task ActivateAsync(IExternalAppContext context, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -105,9 +111,7 @@ public sealed class DockerPackageApp : IExternalRemoteApplication
         {
             if (!current()) throw new OperationCanceledException();
             await owner.ShowDialogAsync<bool>(text.Get("docker.uninstall_source"), dialog =>
-                Shared.UninstallDialogs.Codes(grant.ExpiresAt, "Linux    --compose-authorization",
-                    [$"{grant.ProjectName}\n{grant.PlanId}"], () => grant.AuthorizationId,
-                    key => text.Get("docker." + key), current, () => dialog.Close(false)), new Size(610, 472));
+                SourceGrantDialog(grant, text, current, () => dialog.Close(false)), new Size(610, 472));
         };
         model.RequestResolutionConfirmationAsync = (message, action) =>
             owner.ConfirmAsync(text.Get("docker.resolution.review"), message, action);
