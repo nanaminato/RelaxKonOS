@@ -14,6 +14,7 @@ param(
     [switch] $ExerciseBackupUninstallOnly,
     [switch] $ExerciseBackupDesktopOnly,
     [switch] $ExerciseBackupCustomOnly,
+    [switch] $ExerciseBackupLockedOnly,
     [switch] $ExerciseProxyUninstallOnly,
     [switch] $ExerciseTunnelUninstallOnly,
     [switch] $ExerciseProxyDesktopOnly,
@@ -33,7 +34,7 @@ $ProgressPreference = 'SilentlyContinue'
 if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows VM with -ConfirmMachineChanges.' }
 $desktopRecords = $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
 $exerciseNginx = $ExerciseNginxOnly -or $ExerciseRunningNginxOnly
-$exerciseBackup = $ExerciseBackupUninstallOnly -or $ExerciseBackupDesktopOnly -or $ExerciseBackupCustomOnly
+$exerciseBackup = $ExerciseBackupLockedOnly -or $ExerciseBackupUninstallOnly -or $ExerciseBackupDesktopOnly -or $ExerciseBackupCustomOnly
 $exerciseRecords = $exerciseBackup -or $exerciseNginx -or $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
 $desktopFixture = Join-Path $PSScriptRoot 'desktop\RelaxKonOS.WindowPreviews.Tests.exe'
 if ($desktopRecords -and !(Test-Path -LiteralPath $desktopFixture -PathType Leaf)) { throw 'Missing desktop fixture.' }
@@ -1540,7 +1541,52 @@ if ($exerciseRecords) {
                 Assert-Blocked @{BackupAuthorization=$code; RemoveData=$true; ConfirmRemoveData=$true} 'Invalid definition backup approval or uninstall mode.'
                 Assert-Blocked @{BackupAuthorization=("bdf-$hex-" + ('0' * 64))} 'Business approval or purge blocked.'
                 Write-Output 'PASS WindowsSystem definition backup verified, online proof separation, invalid grant and purge combination refused before stop'
-                $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -BackupAuthorization $code | Where-Object { "$_" -clike 'uninstall-execution *' })
+                if ($ExerciseBackupLockedOnly) {
+                    # The read handle allows comparison with the reviewed ciphertext but denies deletion.
+                    $lock = [IO.File]::Open($cipher, 'Open', 'Read', 'ReadWrite')
+                    $checkpoints = [Collections.Generic.List[string]]::new()
+                    try {
+                        & $uninstall @options -ExpectedInstallationId $original[0] -BackupAuthorization $code | ForEach-Object {
+                            if ("$_" -clike 'uninstall-execution *') { $checkpoints.Add($_) }
+                        }
+                        throw 'Locked object unexpectedly removed.'
+                    } catch {
+                        if ($_.Exception.Message -cne 'Business removal failed. Check the execution and record receipts.') { throw }
+                    } finally { $lock.Dispose() }
+                    if ($checkpoints.Count -ne 1) { throw 'Expected a single partial receipt.' }
+                    $failure = $checkpoints[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+                    $ledger = Get-Content -Raw -LiteralPath "$data\server\$backupLeaf\manifests.json" | ConvertFrom-Json
+                    if ($failure.succeeded -ne $false -or $failure.failed.Count -ne 1 -or
+                        $failure.failed[0].targetId -cne "application-deployments.definition-backup.$hex" -or
+                        $failure.failed[0].stage -cne 'ProcessExplicitBusinessData' -or
+                        $failure.failed[0].errorCode -cne 'uninstall.system_business_audit_incomplete' -or
+                        $failure.notExecuted[0].stage -cne 'RemovePrograms' -or $ledger.entries.Count -ne 0 -or
+                        $ledger.removals.Count -ne 1 -or $ledger.removals[0].planId -cne $plan -or
+                        $ledger.retirements.Count -ne 1 -or $ledger.retirements[0].backupId -cne $created.backupId -or
+                        !(Test-Path -LiteralPath $cipher) -or !(Read-Record).installed -or
+                        (Test-Path -LiteralPath "$program\uninstall-retry.dpapi")) { throw 'Unexpected pending backup receipt.' }
+                    Write-Output 'PASS WindowsSystem locked ciphertext stopped at stage six with one committed retirement and no program removal'
+                    foreach ($name in 'RelaxKonOSPrivilegedHelper','RelaxKonOSGuardian','RelaxKonOSProxyExpiry',
+                        'RelaxKonOSCertificateRenewal','RelaxKonOSSubscriptionRefresh','RelaxKonOSServer') {
+                        Start-Service -Name $name
+                    }
+                    for ($i=0; $i -lt 60; $i++) {
+                        try { Assert-Health; break } catch { Start-Sleep -Milliseconds 500 }
+                    }
+                    Assert-Health
+                    Connect-BackupFixture
+                    $finished = Invoke-BookmarkTest "$route/removal/receipts/$plan" '' 200 GET | ConvertFrom-Json
+                    if ($finished.planId -cne $plan -or $finished.backupId -cne $created.backupId -or
+                        $finished.cleanupPending -ne $false -or (Test-Path -LiteralPath $cipher) -or
+                        (Invoke-BookmarkTest 'backup-recovery/availability' '' 200 GET | ConvertFrom-Json).available) {
+                        throw 'Pending object did not reconcile on startup.'
+                    }
+                    Assert-Blocked @{BackupAuthorization=$code} 'Business approval or purge blocked.'
+                    Write-Output 'PASS WindowsSystem startup without key completed original backup receipt, removed pending ciphertext and refused replay'
+                    & $uninstall @options -ExpectedInstallationId $original[0] | Out-Null
+                } else {
+                    $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -BackupAuthorization $code | Where-Object { "$_" -clike 'uninstall-execution *' })
+                }
                 if ($child) {
                     $child.StandardInput.WriteLine('completed')
                     if (!$child.WaitForExit(15000) -or $child.ExitCode -ne 0) { throw 'Desktop backup dialog did not finish.' }
@@ -1553,13 +1599,15 @@ if ($exerciseRecords) {
                 }
             }
             Assert-Removed
-            $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
-            if (!$result.succeeded -or $result.completed[3].stage -cne 'ProcessExplicitBusinessData' -or
-                $result.completed[3].targetId -cne "application-deployments.definition-backup.$hex" -or
-                $result.completed[4].stage -cne 'RemovePrograms' -or (Test-Path -LiteralPath $cipher)) {
-                throw 'Wrong stage or surviving backup.'
+            if (!$ExerciseBackupLockedOnly) {
+                $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+                if (!$result.succeeded -or $result.completed[3].stage -cne 'ProcessExplicitBusinessData' -or
+                    $result.completed[3].targetId -cne "application-deployments.definition-backup.$hex" -or
+                    $result.completed[4].stage -cne 'RemovePrograms' -or (Test-Path -LiteralPath $cipher)) {
+                    throw 'Wrong stage or surviving backup.'
+                }
+                Write-Output 'PASS WindowsSystem sealed backup removed at stage six, platform data retained'
             }
-            Write-Output 'PASS WindowsSystem sealed backup removed at stage six, platform data retained'
             Install-Candidate
             if ((Read-Identity)[0] -cne $original[0]) { throw 'Installation identity changed.' }
             if ($ExerciseBackupCustomOnly) { Start-BackupFixture }

@@ -469,7 +469,7 @@ Linux 个人版使用[个人版验收脚本](../Tests/Deployment/linux_user_stat
 
 系统版卸载时移除单份已校验定义备份，请先取得[专用卸载授权](../docs/applications/RelaxKonOS.BackupRecovery.Contract.md#系统版卸载时移除一份定义备份)。Linux 系统卸载脚本传入 `--backup-authorization <authorizationId>`，Windows 系统卸载脚本传入 `-BackupAuthorization <authorizationId>`。不要在公开日志里记录授权值。每次仅一份，限默认备份目录和 Server 数据树内已登记的备份目录，不能同时清空数据或续跑旧计划。没有授权时继续保留。重装后可按原计划查询回执。
 
-Windows 系统版可在空白隔离虚拟机通过 PowerShell 7 运行 `WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <解压目录> -ExerciseBackupUninstallOnly -ConfirmMachineChanges`。脚本与数据根须在同一卷。改用 `-ExerciseBackupCustomOnly` 时使用 `data/custom-backups` 并在重装后仅配置目录。改用 `-ExerciseBackupDesktopOnly` 时，在脚本旁的 `desktop` 目录放置 win-x64 自包含的 `RelaxKonOS.WindowPreviews.Tests` 发布输出，使用同一套隔离流程。该场景通过生产 SDK 读回目标、关闭并撤销第一笔授权，再从默认隐藏的 Avalonia 授权窗口读取第二笔，经私有管道交给卸载器。使用限时本地账号和临时密钥，核对错误授权拒绝、停服时移除指定备份、保留重装和回执。最终移出两个测试目录再独立清空平台，清理测试账号和夹具。
+Windows 系统版可在空白隔离虚拟机通过 PowerShell 7 运行 `WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <解压目录> -ExerciseBackupUninstallOnly -ConfirmMachineChanges`。脚本与数据根须在同一卷。使用 `-ExerciseBackupLockedOnly` 会占用已评审的密文，检查清单已提交而文件未删除时第 6 阶段停止、程序保留、无密钥启动清理和旧授权拒绝。改用 `-ExerciseBackupCustomOnly` 时使用 `data/custom-backups` 并在重装后仅配置目录。改用 `-ExerciseBackupDesktopOnly` 时，在脚本旁的 `desktop` 目录放置 win-x64 自包含的 `RelaxKonOS.WindowPreviews.Tests` 发布输出，使用同一套隔离流程。该场景通过生产 SDK 读回目标、关闭并撤销第一笔授权，再从默认隐藏的 Avalonia 授权窗口读取第二笔，经私有管道交给卸载器。使用限时本地账号和临时密钥，核对错误授权拒绝、停服时移除指定备份、保留重装和回执。最终移出两个测试目录再独立清空平台，清理测试账号和夹具。
 
 Linux 系统版向 [systemd 隔离引导](../Tests/Deployment/linux_system_guardian_boot.sh)追加 `--backup-removal`。改用 `--backup-custom` 时检查 `data/custom/backups` 登记与卸载，重装只保留目录设置。仅在一次性实例生成测试密钥，按一个应用保留一份定义备份，测试主动删除、拒绝重复提交、清空阻断、停服交接、卸载时单份移除及不配置恢复密钥的原身份重装。结束时销毁隔离实例。
 
