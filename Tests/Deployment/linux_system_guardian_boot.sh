@@ -1,6 +1,13 @@
 #!/bin/bash
 # Requires root on Ubuntu. Run only the supplied release in a disposable private boot.
 set -euo pipefail
+split_deployment=0
+case ${4:-} in
+    --deployment-split-uninstall|--deployment-split-managed-uninstall|--deployment-split-custom-uninstall|--deployment-split-custom-managed-uninstall)
+        split_deployment=1
+        set -- "$1" "$2" "$3" "--deployment-${4#--deployment-split-}" "${@:5}"
+        ;;
+esac
 custom_deployment=0
 case ${4:-} in
     --deployment-custom-uninstall|--deployment-custom-managed-uninstall)
@@ -228,6 +235,9 @@ else
             capabilities=(--capability=CAP_SYS_PTRACE,CAP_NET_ADMIN,CAP_BPF)
             # Create a daemon and registry entirely inside the boot's private network.
             cp "$(dirname "$0")/linux_system_deployment_live.py" "$root/opt/"
+            if [[ $split_deployment == 1 ]]; then
+                touch "$root/opt/test-deployment-split"
+            fi
             if [[ $custom_deployment == 1 ]]; then
                 touch "$root/opt/test-deployment-custom"
             fi

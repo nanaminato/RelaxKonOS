@@ -1,0 +1,13 @@
+PASS verified systemd runner
+PASS starting private LinuxSystem installation and deployment handoff
+PASS installed service retained a real single-service template and named volume
+PASS production bootstrap rejected purge and duplicate deployment approvals before stop
+PASS separate secret registration loss, directory mode change and identical ciphertext replacement blocked before stop
+PASS system uninstall uplan[id] steps 6 keep False purge False
+PASS stage six retired selected ciphertext in the registered separate secret store
+PASS receipt recovered using original separate secret store and deployment root after reinstall
+PASS restored original installation identity, scoped removal receipt, retained volume and refused replay
+PASS LinuxSystem retained deployment uninstall and reinstall
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+PASS upload removed

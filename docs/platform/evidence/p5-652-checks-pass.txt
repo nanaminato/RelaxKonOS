@@ -1,0 +1,39 @@
+PASS Deployment offline decision checked default and registered catalogs, separate secret roots, drift, mounts, interrupted publication, key and path isolation and scoped receipt.
+PASS incomplete install verifies existing operation, refuses missing operation and reopens without dispatch.
+PASS managed Compose recovery rejects replaced database, recreated volume, changed access and corrupt proof.
+PASS managed Compose retains original revision and volumes, checks drift before dispatch and replays without writes.
+PASS managed database volume survived catalog reopen and rejected a changed owner kind or incomplete set.
+PASS managed Compose reinstall checks original volume and image identities, preserves one revision and rejects stale receipts.
+PASS managed instance retirement counts the database, pins offline claims, rejects drift and retains scoped volume evidence.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+PASS missing, stale and duplicate ledgers, replacement identity, collision, restart and failed-write cleanup.
+PASS backup recovery, retention and orphan preservation
+PASS P5 business selection order including deployment, repeated targets, system-only limits and both browser slots.
+PASS all four platform modes report uncertain recovery after approved data cleanup fails.
+PASS LinuxSystem and LinuxUser pre-approval refusal retry with and without Guardian and verified checks.
+PASS: P5 decoupled uninstall planning, mandatory blockers, fail-stop execution, and retry receipt reconciliation.
+PASS: Windows personal stop signal shuts down the current user's test host.
+PASS P5 offline definition backup revocation, mode, shutdown seal, replaced object and single-use receipt.
+PASS P5 custom backup scope, registration withdrawal, invalid inventory, exact target and receipt.
+PASS P5 interruption after ledger commit, SQLite rollback, replay denial, replacement retained and keyless recovery.
+PASS: P5 bookmark receipt conflict rolled back, isolated both accounts and required fresh authority after restart.
+PASS P5 history purpose, cancellation, ordered bookmark commit, visit drift, fresh approval and account isolation.
+PASS tunnel uninstall purpose, cancellation, one stop check per profile, two drafts, late rotation and single-use token removal.
+PASS: P5 proxy authorization, exact shared file, replaced audit, ordered commit and later drift.
+PASS: P5 bookmark handoff, logout, supersession, drift, account isolation and single-use commit.
+PASS P5 certificate handoff, revalidation, single-use and scoped receipt, custom root False
+PASS P5 certificate handoff, revalidation, single-use and scoped receipt, custom root True
+PASS P5 stopped inbound credential handoff, ownership, supersession, isolation and replay.
+PASS P5 principal review, supersession across kinds, exact offline commit and scoped receipts.
+PASS P5 revoked subscription review, retain-only shutdown, scoped receipt and sibling preservation.
+PASS P5 subscription receipt trigger and foreign key blocked after preflight, both receipts retained.
+PASS P5 disabled draft review, exact stage six revision, scoped receipt and replay.
+PASS P5 empty inbound retirement binds revision, count, generation, controller, plan and expiry.
+PASS P5 stage six empty retirement, separate online proof, cancellation, stale generation, seal drift, retained replay metadata.
+PASS Windows Nginx retention review binds exact inventory, scope, explicit confirmation and last system slot.
+PASS Windows Nginx recovery binds the first plan, requires new consent and cannot substitute a committed receipt.
+PASS Windows Nginx receipt requires the original account, workspace and schema, and rolls back with the transaction.
+PASS Windows Nginx missing parent returns empty inventory, a conflicting file or active root remains blocked.
+PASS Windows Nginx recovery accepts only original remaining members and stores no entry names.
+PASS Windows retained Nginx bound root, empty folders, bytes and same-content replacement.
+PASS Windows retained Nginx refused hard links, open writers, file and directory streams and binary reappearance.

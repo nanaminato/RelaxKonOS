@@ -204,17 +204,29 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
     custom = Path('/opt/test-deployment-custom').is_file()
     default = data/'server/application-deployments'
     root = data/'server/custom/retained-apps' if custom else default
+    separate = Path('/opt/test-deployment-split').is_file()
+    inputs = data/'server/retained-inputs' if separate else root
+    if separate:
+        owner = Path(f'/proc/{pid("server")}').stat()
+        assert owner.st_uid > 0
+        inputs.mkdir(mode=0o700)
+        os.chown(inputs, owner.st_uid, owner.st_gid)
+        inputs.chmod(0o700)
     storage = drop/'storage.conf'
 
     def configure_storage():
         with storage.open('x') as stream:
-            stream.write('[Service]\nEnvironment=ApplicationDeployments__RootDirectory=data/custom/retained-apps\n')
+            stream.write('[Service]\n')
+            if custom:
+                stream.write('Environment=ApplicationDeployments__RootDirectory=data/custom/retained-apps\n')
+            if separate:
+                stream.write(f'Environment=ApplicationDeployments__SecretDirectory={inputs}\n')
 
     def detach_storage():
         storage.unlink()
         subprocess.run(['systemctl', 'daemon-reload'], check=True, timeout=15)
 
-    if custom:
+    if custom or separate:
         configure_storage()
     override = drop/'fixture.conf'
     with release() as test_release:
@@ -228,7 +240,7 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
         result = session()
     override.unlink()
     restart()
-    if custom:
+    if custom or separate:
         # The running Core keeps its configured root. Require the installer to
         # verify the original unit, with no drop-in or dependency on its config.
         detach_storage()
@@ -269,6 +281,42 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
         remove('--deployment-authorization', code, *extra, expect=64)
         assert pid('server') == before
     print('PASS production bootstrap rejected purge and duplicate deployment approvals before stop', flush=True)
+    def blocked():
+        denied = remove('--deployment-authorization', code, expect=66)
+        assert 'Business approval or purge blocked.' in denied.splitlines()
+        assert pid('server') == before
+
+    if separate:
+        secret_file = inputs/'secrets.json'
+        assert not (root/'secrets.json').exists() and not secret_file.is_symlink()
+        encrypted = secret_file.read_bytes()
+        assert len(json.loads(encrypted)['entries']) == 1
+        definition = (root/'catalog.json').read_bytes()
+        registration = inputs.relative_to(data).as_posix()
+        db = sqlite3.connect((data/'server/relaxkonos.db').as_uri()+'?mode=rw', uri=True)
+        try:
+            with db:
+                assert db.execute('DELETE FROM application_deployment_roots WHERE relative_path=?',
+                                  (registration,)).rowcount == 1
+            blocked()
+            with db:
+                db.execute('INSERT INTO application_deployment_roots(relative_path) VALUES (?)', (registration,))
+        finally:
+            db.close()
+        inputs.chmod(0o750)
+        blocked()
+        inputs.chmod(0o700)
+        saved = inputs/'original'
+        secret_file.rename(saved)
+        with secret_file.open('xb') as stream:
+            os.fchmod(stream.fileno(), saved.stat().st_mode & 0o777)
+            os.fchown(stream.fileno(), saved.stat().st_uid, saved.stat().st_gid)
+            stream.write(encrypted)
+        blocked()
+        assert secret_file.read_bytes() == saved.read_bytes() == encrypted
+        saved.replace(secret_file)
+        assert (root/'catalog.json').read_bytes() == definition
+        print('PASS separate secret registration loss, directory mode change and identical ciphertext replacement blocked before stop', flush=True)
     if custom:
         # Give the default location exactly the same ledgers. Only the registered
         # service root can receive a removal, even when the registration disappears.
@@ -276,7 +324,7 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
         default.mkdir(exist_ok=True)
         copies = {}
         for name in ('catalog.json', 'secrets.json', 'operations.json'):
-            copies[name] = (root/name).read_bytes()
+            copies[name] = ((inputs if name == 'secrets.json' else root)/name).read_bytes()
             with (default/name).open('xb') as stream:
                 stream.write(copies[name])
         db = sqlite3.connect((data/'server/relaxkonos.db').as_uri()+'?mode=rw', uri=True)
@@ -285,10 +333,9 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
             with db:
                 assert db.execute('DELETE FROM application_deployment_roots WHERE relative_path=?',
                                   (registration,)).rowcount == 1
-            denied = remove('--deployment-authorization', code, expect=66)
-            assert 'Business approval or purge blocked.' in denied.splitlines()
-            assert pid('server') == before
-            assert all((root/k).read_bytes() == v == (default/k).read_bytes() for k, v in copies.items())
+            blocked()
+            assert all(((inputs if k == 'secrets.json' else root)/k).read_bytes() == v == (default/k).read_bytes()
+                       for k, v in copies.items())
             with db:
                 db.execute('INSERT INTO application_deployment_roots(relative_path) VALUES (?)', (registration,))
         finally:
@@ -298,7 +345,10 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
     assert not program.exists() and data.is_dir() and marker.read_bytes() == content
     current = json.loads((root/'catalog.json').read_bytes())
     assert not current['applications'] and not current['revisions'] and not current['receipts']
-    assert not json.loads((root/'secrets.json').read_bytes())['entries']
+    assert not json.loads((inputs/'secrets.json').read_bytes())['entries']
+    if separate:
+        assert not (root/'secrets.json').exists() and (inputs/'secrets.json').stat().st_mode & 0o777 == 0o600
+        print('PASS stage six retired selected ciphertext in the registered separate secret store', flush=True)
     assert (root/'operations.json').is_file()
     if flag.is_file() and not volume_test:
         confirm_client_closed()
@@ -309,11 +359,14 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
             (default/name).unlink()
         print('PASS custom deployment root retired only the selected instance and preserved default ledgers', flush=True)
     assert install() == identity
-    if custom:
+    if custom or separate:
         configure_storage()
         restart()
         detach_storage()
     assert session(aid=aid, plan=plan) == {'recovered': True}
+    if separate:
+        assert not (root/'secrets.json').exists() and not json.loads((inputs/'secrets.json').read_bytes())['entries']
+        print('PASS receipt recovered using original separate secret store and deployment root after reinstall', flush=True)
     if managed:
         verify_database()
         print('PASS managed database marker survived full LinuxSystem removal and original identity reinstall', flush=True)
