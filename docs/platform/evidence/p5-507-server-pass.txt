@@ -1,0 +1,6 @@
+PASS DOCKER COMPOSE HTTP DRAIN: authorization, task, response, scope and unconfirmed native cleanup
+PASS Compose uninstall proof binds the settled ledger, target, host mode and authorization grammar.
+PASS Compose discard locked second file reports partial failure and refuses a new review.
+PASS Compose discard ownership, engine, file identity, extra entry, content drift and ledger isolation.
+PASS Windows Compose private pipe fixture, repeated read-only inventory, 12 refusals and verified unlink.
+PASS DOCKER COMPOSE COLLECTIBLE: five idle generations collected with retained tasks, unknown cleanup pins its generation

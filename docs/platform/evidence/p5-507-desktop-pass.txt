@@ -1,0 +1,12 @@
+PASS Desktop Compose grant dialog lists Linux and Windows options with the code hidden.
+PASS Docker native inventory wide and compact layouts.
+PASS Docker Compose receipt lookup, invalid IDs, unresolved operation and late reply.
+PASS Docker Compose draft edits, selected input order, stale evidence, missing inputs and project isolation.
+PASS Docker native inventory partial, missing source, empty, denied, late and retired states.
+PASS Desktop Compose uninstall SDK permissions, protected POST bodies and no-store checks.
+PASS build upload consent, target, RUN warning, cancellation and original receipt.
+PASS archive selection, upload consent, redacted review, revocation and receipt recovery
+PASS Docker resolution rejection, revocation and single original receipt lookup.
+PASS Desktop Compose source discard, edited target invalidation and independent confirmation.
+PASS Desktop Compose small clock offset, local five-minute display cap and excessive lifetime refusal.
+PASS Desktop Compose uninstall target edits, project binding, expiry, close and ambiguous issue/revoke.

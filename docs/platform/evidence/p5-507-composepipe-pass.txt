@@ -1,0 +1,8 @@
+PASS WindowsSystem stateless507 bundle, acceptance script and 1434 manifest files verified
+PASS WindowsSystem disposable read-only pipe fixture active, no real Docker engine
+PASS WindowsSystem simulated project volume blocked uninstall before service stop
+PASS WindowsSystem authenticated Compose review, revoke, purge and resume refusal with unchanged service PIDs
+PASS WindowsSystem stage 6 removed one Compose source, sibling and ledger intact uplan-74e54b601df14d90a93c79a418230f55
+PASS read-only fixture observed 12 connections and 92 GETs
+PASS WindowsSystem same-identity reinstall refused replay, fresh purge preserved independent sibling
+PASS removed temporary Windows account and profile

@@ -12,6 +12,8 @@ param(
     [switch] $ExerciseComponentRetryOnly,
     [switch] $ExerciseBookmarkUninstallOnly,
     [switch] $ExerciseBookmarkDesktopOnly,
+    [switch] $ExerciseComposeUninstallOnly,
+    [switch] $ExerciseComposePipeOnly,
     [switch] $ExerciseBackupUninstallOnly,
     [switch] $ExerciseBackupDesktopOnly,
     [switch] $ExerciseBackupAndroidOnly,
@@ -39,7 +41,9 @@ if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows 
 $desktopRecords = $ExerciseBookmarkDesktopOnly -or $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
 $exerciseNginx = $ExerciseNginxOnly -or $ExerciseRunningNginxOnly
 $exerciseBackup = $ExerciseBackupAndroidOnly -or $ExerciseBackupLockedOnly -or $ExerciseBackupUninstallOnly -or $ExerciseBackupDesktopOnly -or $ExerciseBackupCustomOnly
-$exerciseRecords = $ExerciseProxyAndroidOnly -or $ExerciseTunnelAndroid -or $exerciseBackup -or $exerciseNginx -or $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
+$exerciseCompose = $ExerciseComposeUninstallOnly -or $ExerciseComposePipeOnly
+if ($exerciseCompose -and $PSVersionTable.PSVersion -lt [version]'7.5') { throw 'Compose checks require PowerShell 7.5 or later.' }
+$exerciseRecords = $exerciseCompose -or $ExerciseProxyAndroidOnly -or $ExerciseTunnelAndroid -or $exerciseBackup -or $exerciseNginx -or $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
 $desktopFixture = Join-Path $PSScriptRoot 'desktop\RelaxKonOS.WindowPreviews.Tests.exe'
 if ($desktopRecords -and !(Test-Path -LiteralPath $desktopFixture -PathType Leaf)) { throw 'Missing desktop fixture.' }
 if ($exerciseRecords -and ($Mode -ne 'windowsSystem' -or $PSVersionTable.PSVersion.Major -lt 7 -or
@@ -1404,6 +1408,196 @@ function Test-ManagedNginxUninstall {
     Write-Output 'PASS retained Nginx data blocked purge after reinstall, isolated fixture handoff survived final platform purge'
     Remove-Item -LiteralPath $saved -Recurse -Force
 }
+# Private empty VM only. No executable Docker commands, daemon changes or
+# platform registration. Serve a fixed read-only inventory while the test runs.
+function Start-ComposePipeFixture {
+    if (!$ExerciseComposePipeOnly -or !$ConfirmMachineChanges -or (Get-Command docker.exe -ErrorAction SilentlyContinue) -or
+        (Get-Service '*docker*' -ErrorAction SilentlyContinue) -or
+        ([IO.Directory]::GetFiles('\\.\pipe\') -like '*\docker_engine')) { throw 'Docker already present.' }
+    $serviceSid = ([Security.Principal.NTAccount]::new('NT SERVICE','RelaxKonOSServer')).Translate([Security.Principal.SecurityIdentifier])
+    $acl = [IO.Pipes.PipeSecurity]::new()
+    $acl.SetAccessRuleProtection($true,$false)
+    foreach ($sid in @('S-1-5-32-544',$serviceSid.Value)) {
+        $acl.AddAccessRule([IO.Pipes.PipeAccessRule]::new([Security.Principal.SecurityIdentifier]::new($sid),'ReadWrite, CreateNewInstance','Allow'))
+    }
+    # An SSH administrator also carries the Network SID on local calls.
+    # Enforce locality at the pipe boundary and restrict access by SID.
+    if (-not ('ComposeFixturePipe' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
+public static class ComposeFixturePipe
+{
+    [StructLayout(LayoutKind.Sequential)]
+    struct Security { public int Size; public IntPtr Descriptor; public int Inherit; }
+
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+    static extern SafePipeHandle CreateNamedPipe(string name, uint flags, uint mode,
+        uint instances, uint output, uint input, uint timeout, ref Security security);
+
+    public static SafePipeHandle Open(byte[] descriptor)
+    {
+        var pin = GCHandle.Alloc(descriptor, GCHandleType.Pinned);
+        try
+        {
+            var security = new Security { Size = Marshal.SizeOf<Security>(), Descriptor = pin.AddrOfPinnedObject() };
+            // Duplex, overlapped, first instance only, reject remote clients.
+            var handle = CreateNamedPipe(@"\\.\pipe\docker_engine", 0x40080003, 8, 1, 4096, 4096, 0, ref security);
+            if (handle.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
+            return handle;
+        }
+        finally { pin.Free(); }
+    }
+}
+'@
+    }
+    $handle = [ComposeFixturePipe]::Open($acl.GetSecurityDescriptorBinaryForm())
+    try { $pipe = [IO.Pipes.NamedPipeServerStream]::new('InOut',$true,$false,$handle) }
+    catch { $handle.Dispose(); throw }
+    $state = [hashtable]::Synchronized(@{ Volume=$false; BusyReads=0; Connections=0; Requests=0; Stop=$false })
+    try {
+        $job = Start-ThreadJob -ArgumentList $pipe,$state -ScriptBlock {
+            param($pipe,$state)
+            $ErrorActionPreference = 'Stop'
+            while (!$state.Stop) {
+                $pipe.WaitForConnection()
+                $state.Connections++
+                $inputStream = [IO.StreamReader]::new($pipe,[Text.Encoding]::ASCII,$false,4096,$true)
+                try {
+                    while ($line = $inputStream.ReadLine()) {
+                        while ($inputStream.ReadLine()) { }
+                        $body = switch -CaseSensitive ($line) {
+                            'GET /v1.47/info HTTP/1.1' { '{"ID":"fixture"}' }
+                            'GET /v1.47/containers/json?all=1 HTTP/1.1' { '[]' }
+                            'GET /v1.47/networks HTTP/1.1' { '[]' }
+                            'GET /v1.47/volumes HTTP/1.1' {
+                                if ($state.Volume) {
+                                    $state.BusyReads++
+                                    '{"Volumes":[{"Name":"busy","Labels":{"com.docker.compose.project":"retired"},"Driver":"local","Options":null}],"Warnings":null}'
+                                } else { '{"Volumes":[],"Warnings":null}' }
+                            }
+                            default { throw 'Unexpected engine request.' }
+                        }
+                        $state.Requests++
+                        $nl = [Environment]::NewLine
+                        $bytes = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK$nl" + "Content-Length: $($body.Length)$nl$nl$body")
+                        $pipe.Write($bytes)
+                    }
+                } finally {
+                    $inputStream.Dispose()
+                    if (!$state.Stop) { $pipe.Disconnect() }
+                }
+            }
+        }
+        return @{Pipe=$pipe; State=$state; Job=$job}
+    } catch { $pipe.Dispose(); throw }
+}
+
+function Test-ComposeUninstall {
+    $version = (Read-Record).version
+    $config = Join-Path $program "versions\$version\server\appsettings.host.json"
+    $root = Join-Path $data 'docker-compose'
+    if (([IO.File]::ReadAllText($config) | ConvertFrom-Json).DockerCompose.DataDirectory -ne $root -or
+        (Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unverified Compose root.' }
+    $ledger = Join-Path $root 'stack-operations.json'
+    if (!(Test-Path -LiteralPath $ledger)) { [IO.File]::WriteAllText($ledger,'{"entries":[],"audit":[]}') }
+    $before = (Get-FileHash -LiteralPath $ledger).Hash
+    function Digest([string]$text) { [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($text))) }
+    foreach ($name in 'retired','untouched') {
+        $folder = Join-Path $root $name
+        New-Item -ItemType Directory -Path $folder | Out-Null
+        $source = 'services: {}'
+        $resolved = '{"services":{}}'
+        [IO.File]::WriteAllText("$folder\compose.source.yaml",$source)
+        [IO.File]::WriteAllText("$folder\compose.resolved.yaml",$resolved)
+        [IO.File]::WriteAllText("$folder\compose.receipt",(Digest ((Digest ($name + [char]10 + $source)) + (Digest $resolved))))
+    }
+    $saved = @(Get-ChildItem "$root\untouched" -File | Get-FileHash | ForEach-Object Hash)
+    $fixture = $null
+    try {
+        if ($ExerciseComposePipeOnly) {
+            $fixture = Start-ComposePipeFixture
+            $service = 'HKLM:\SYSTEM\CurrentControlSet\Services\RelaxKonOSServer'
+            if ((Get-Item $service).GetValueNames() -contains 'Environment') { throw 'Unexpected service environment.' }
+            Stop-Service RelaxKonOSServer
+            New-ItemProperty -Path $service -Name Environment -PropertyType MultiString -Value @('DOCKER_HOST=npipe:////./pipe/docker_engine') | Out-Null
+            try {
+                Start-Service RelaxKonOSServer
+                for ($i=0; $i -lt 60; $i++) {
+                    try { Assert-Health; break } catch { Start-Sleep -Milliseconds 500 }
+                }
+                Assert-Health
+            } finally { Remove-ItemProperty -Path $service -Name Environment }
+            Write-Output 'PASS WindowsSystem disposable read-only pipe fixture active, no real Docker engine'
+        }
+        $body = @{identifier=$accountName; password=$secret; deviceName='P5 Compose'; clientPlatform='windows'; clientVersion='1.0.0'}
+        $login = Invoke-BookmarkTest 'auth/login' ($body | ConvertTo-Json -Compress) | ConvertFrom-Json
+        $headers.Authorization = 'Bearer ' + $login.tokens.accessToken
+        function New-ComposeGrant {
+            $review = Invoke-BookmarkTest 'docker/compose/sources/retired/uninstall/review' '' | ConvertFrom-Json -DateKind String
+            $confirmation = @{review=$review; confirmed=$true} | ConvertTo-Json -Depth 5 -Compress
+            $grant = Invoke-BookmarkTest 'docker/compose/sources/retired/uninstall/authorize' $confirmation | ConvertFrom-Json
+            if ($grant.planId -cne $review.planId -or $grant.projectName -cne 'retired' -or
+                $grant.authorizationId -cnotmatch '\Acps-[a-f0-9]{32}-[a-f0-9]{64}\z') { throw 'Wrong Compose grant.' }
+            return $grant.authorizationId
+        }
+        $revoked = New-ComposeGrant
+        Invoke-BookmarkTest 'docker/compose/sources/uninstall/revoke' (@{authorizationId=$revoked} | ConvertTo-Json -Compress) 204
+        Assert-Blocked @{ComposeAuthorization=$revoked} 'Business approval or purge blocked.'
+        $code = New-ComposeGrant
+        Assert-Blocked @{ComposeAuthorization=$code; RemoveData=$true; ConfirmRemoveData=$true} 'Invalid Compose source approval or uninstall mode.'
+        Assert-Blocked @{ComposeAuthorization=$code; ResumePlan=('uplan-' + ('a'*32))} 'Invalid Compose source approval or uninstall mode.'
+        if ($fixture) {
+            $fixture.State.Volume = $true
+            Assert-Blocked @{ComposeAuthorization=$code} 'Business approval or purge blocked.'
+            if (!$fixture.State.BusyReads) { throw 'Offline preflight never queried the busy volume.' }
+            $fixture.State.Volume = $false
+            Write-Output 'PASS WindowsSystem simulated project volume blocked uninstall before service stop'
+        }
+        Write-Output 'PASS WindowsSystem authenticated Compose review, revoke, purge and resume refusal with unchanged service PIDs'
+        $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -ComposeAuthorization $code |
+            Where-Object { "$_" -clike 'uninstall-execution *' })
+        Assert-Removed
+        $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+        $expected = 'docker.compose-sources.' + (Digest 'retired').Substring(0,32).ToLowerInvariant()
+        if ($lines.Count -ne 1 -or !$result.succeeded -or $result.completed[3].stage -cne 'ProcessExplicitBusinessData' -or
+            $result.completed[3].targetId -cne $expected -or $result.completed[4].stage -cne 'RemovePrograms' -or
+            (Test-Path "$root\retired") -or $before -cne (Get-FileHash -LiteralPath $ledger).Hash -or
+            (Compare-Object $saved @(Get-ChildItem "$root\untouched" -File | Get-FileHash | ForEach-Object Hash))) {
+            throw 'Unexpected Compose removal scope.'
+        }
+        Write-Output "PASS WindowsSystem stage 6 removed one Compose source, sibling and ledger intact $($result.planId)"
+        if ($fixture) {
+            if ($fixture.Job.State -ne 'Running' -or $fixture.State.Connections -lt 7) { throw 'Missing pipe observation.' }
+            Write-Output "PASS read-only fixture observed $($fixture.State.Connections) connections and $($fixture.State.Requests) GETs"
+        }
+    } finally {
+        if ($fixture) {
+            $fixture.State.Stop = $true
+            $fixture.Pipe.Dispose()
+            $fixture.Job | Remove-Job -Force
+        }
+    }
+    Install-Candidate
+    if ((Read-Identity)[0] -cne $original[0]) { throw 'Installation identity changed.' }
+    Assert-Blocked @{ComposeAuthorization=$code} 'Business approval or purge blocked.'
+    $savedFolder = Join-Path $PSScriptRoot 'compose-sibling'
+    if (Test-Path $savedFolder) { throw 'Unexpected sibling.' }
+    [IO.Directory]::Move("$root\untouched",$savedFolder)
+    & $uninstall @options -ExpectedInstallationId $original[0] -RemoveData -ConfirmRemoveData | Out-Null
+    Assert-Removed
+    if ((Test-Path $data) -or (Compare-Object $saved @(Get-ChildItem $savedFolder -File | Get-FileHash | ForEach-Object Hash))) {
+        throw 'Unexpected final purge.'
+    }
+    foreach ($leaf in 'compose.source.yaml','compose.resolved.yaml','compose.receipt') { [IO.File]::Delete((Join-Path $savedFolder $leaf)) }
+    [IO.Directory]::Delete($savedFolder,$false)
+    Remove-Item -LiteralPath $outside
+    Write-Output 'PASS WindowsSystem same-identity reinstall refused replay, fresh purge preserved independent sibling'
+}
+
 Install-Candidate
 $original = Read-Identity
 if ($exerciseRecords) {
@@ -1496,6 +1690,10 @@ if ($exerciseRecords) {
             Remove-Item -LiteralPath (Join-Path $receiptRoot 'component-cleanup.json')
             if (!$existingAudit) { [IO.Directory]::Delete($receiptRoot, $false) }
             Remove-Item -LiteralPath $outside
+            return
+        }
+        if ($exerciseCompose) {
+            Test-ComposeUninstall
             return
         }
         if ($exerciseBackup) {

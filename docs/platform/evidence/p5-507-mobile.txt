@@ -1,0 +1,14 @@
+PASS app.relaxkonos.mobile.core.net.ComposeUninstallTest tests=2 failures=0 errors=0 skipped=0
+PASS app.relaxkonos.mobile.ui.manage.docker.DockerLabelsTest tests=5 failures=0 errors=0 skipped=0
+PASS app.relaxkonos.mobile.ui.manage.docker.DockerViewModelTest tests=25 failures=0 errors=0 skipped=0
+app-debug-androidTest.apk b19c52f37e3771fe824c716a661dd7641cd5ceda0f5901656ec5723d06da9896
+app-debug.apk 6ab35ee2c25b07572afc234b73adf52f3c38253a4674625015e7672f376d3073
+Medium_Phone API 37, uninstallConfirmsTypedSourceHidesCodeAndRevokesOnPause
+
+app.relaxkonos.mobile.ui.manage.docker.DockerRefreshFlowTest:.
+
+Time: 5.52
+
+OK (1 test)
+
+
