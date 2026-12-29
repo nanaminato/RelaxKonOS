@@ -2133,6 +2133,85 @@ function Test-InboundCredentialUninstall {
             $receipt.credentialId -ne $target.id -or $receipt.planId -cne $accepted.planId) { throw 'Incorrect inbound receipt or retained sibling.' }
         Write-Output "PASS WindowsSystem inbound same identity, sibling, replay refusal and scoped receipt $($receipt.planId)"
     } finally { $http.Dispose() }
+    if ($ExerciseInboundUninstallOnly) {
+        $principals = 'proxy-server/principals'
+        function Get-SparePrincipal {
+            $spare = @(Invoke-CertificateFixtureRequest GET $principals | Where-Object id -ne $owner.id)
+            if ($spare.Count -ne 1 -or $spare[0].credentialCount -ne 0) { throw 'Unexpected unused principal.' }
+            return $spare[0]
+        }
+        function Request-PrincipalGrant($candidate) {
+            $route = "$principals/$($candidate.id)/uninstall"
+            $review = Invoke-CertificateFixtureRequest POST "$route/review"
+            if ($review.principalId -ne $candidate.id -or $review.displayName -cne $candidate.displayName -or
+                $review.relaxKonOSUserId -cne $candidate.relaxKonOSUserId -or $review.removalRevision -cne $candidate.removalRevision) {
+                throw 'Incorrect principal review.'
+            }
+            $grant = Invoke-CertificateFixtureRequest POST "$route/authorize" @{review=$review;confirmed=$true}
+            $identityHex = ([guid]$candidate.id).ToString('N')
+            if ($grant.planId -cne $review.planId -or $grant.principalId -ne $candidate.id -or
+                $grant.authorizationId -cnotmatch "\Ainp-$identityHex-[a-f0-9]{64}\z") { throw 'Incorrect principal grant.' }
+            return $grant
+        }
+        $http = [CertificateFixtureClient]::Open($url,$script:certificatePin)
+        try {
+            $null = Connect-CertificateFixture $credential
+            Invoke-CertificateFixtureRequest GET "$principals/uninstall/receipts/$($accepted.planId)" $null 404
+            $used = Invoke-CertificateFixtureRequest GET $principals
+            if ($used.id -ne $owner.id -or $used.credentialCount -ne 1) { throw 'Owner changed.' }
+            Invoke-CertificateFixtureRequest POST "$principals/$($owner.id)/uninstall/review" $null 409
+            Invoke-Draft DELETE "$principals/$($owner.id)" @{confirmed=$true;expectedRevision=$used.removalRevision} proxy_server.principal_has_credentials
+            Invoke-Draft POST $principals @{displayName='Unused';relaxKonOSUserId='linked'}
+            $spare = Get-SparePrincipal
+            $path = "$principals/$($spare.id)"
+            $review = Invoke-CertificateFixtureRequest POST "$path/uninstall/review"
+            Invoke-CertificateFixtureRequest POST "$path/uninstall/authorize" @{review=$review;confirmed=$false} 400
+            Invoke-Draft PUT $path @{displayName='Unused';relaxKonOSUserId='other'}
+            Invoke-CertificateFixtureRequest POST "$path/uninstall/authorize" @{review=$review;confirmed=$true} 409
+            Invoke-CertificateFixtureRequest DELETE $path $null 400
+            Invoke-Draft DELETE $path @{confirmed=$true;expectedRevision=$spare.removalRevision} proxy_server.principal_changed
+            Invoke-Draft DELETE $path @{confirmed=$true;expectedRevision=(Get-SparePrincipal).removalRevision}
+            $kept = @(Invoke-CertificateFixtureRequest GET $principals)
+            if ($kept.Count -ne 1 -or $kept[0].id -ne $owner.id) { throw 'Online deletion escaped scope.' }
+            Write-Output 'PASS WindowsSystem principal in use, absent consent, changed account and stale review refused, fresh deletion confined'
+            Invoke-Draft POST $principals @{displayName='Offline';relaxKonOSUserId='linked'}
+            $spare = Get-SparePrincipal
+            $cancelled = Request-PrincipalGrant $spare
+            Invoke-CertificateFixtureRequest POST "$base/uninstall/revoke" @{authorizationId=$cancelled.authorizationId} 400
+            Invoke-CertificateFixtureRequest POST "$principals/uninstall/revoke" @{authorizationId=$cancelled.authorizationId} 204
+            $handoff = Request-PrincipalGrant $spare
+        } finally { $http.Dispose() }
+        Assert-Blocked @{InboundAuthorization=$cancelled.authorizationId} 'Business approval or purge blocked.'
+        Assert-Blocked @{InboundAuthorization=$handoff.authorizationId;RemoveData=$true;ConfirmRemoveData=$true} 'Invalid inbound approval or uninstall mode.'
+        $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -InboundAuthorization $handoff.authorizationId |
+            Where-Object { "$_" -clike 'uninstall-execution *' })
+        Assert-Removed
+        if ($lines.Count -ne 1 -or $lines[0] -match 'inc-|inp-|crt-') { throw 'Invalid principal removal report.' }
+        $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+        $steps = @($result.completed | Where-Object stage -ceq 'ProcessExplicitBusinessData')
+        if (!$result.succeeded -or $steps.Count -ne 1 -or $steps[0].targetId -cne ('proxy.principals.' + ([guid]$spare.id).ToString('N'))) {
+            throw 'Incorrect principal target.'
+        }
+        Install-Candidate
+        if ((Read-Identity)[0] -cne $original[0]) { throw 'Identity changed after principal removal.' }
+        Assert-Blocked @{InboundAuthorization=$handoff.authorizationId} 'Business approval or purge blocked.'
+        Write-Output 'PASS WindowsSystem principal cancellation, purge refusal, stage six identity and replay'
+        Assert-TestListener
+        $http = [CertificateFixtureClient]::Open($url,$script:certificatePin)
+        try {
+            $null = Connect-CertificateFixture $credential
+            $saved = Invoke-CertificateFixtureRequest GET "$principals/uninstall/receipts/$($handoff.planId)"
+            Invoke-CertificateFixtureRequest GET "$base/uninstall/receipts/$($handoff.planId)" $null 404
+            $prior = Invoke-CertificateFixtureRequest GET "$base/uninstall/receipts/$($accepted.planId)"
+            $owners = @(Invoke-CertificateFixtureRequest GET $principals)
+            $siblings = @(Invoke-CertificateFixtureRequest GET $base)
+            if ($owners.Count -ne 1 -or $owners[0].id -ne $owner.id -or $owners[0].credentialCount -ne 1 -or
+                $siblings.Count -ne 1 -or $siblings[0].id -ne $other.id -or $siblings[0].principalId -ne $owner.id -or
+                $saved.planId -cne $handoff.planId -or $saved.principalId -ne $spare.id -or
+                $prior.planId -cne $accepted.planId -or $prior.credentialId -ne $target.id) { throw 'Lost principal evidence.' }
+            Write-Output 'PASS WindowsSystem principal removal receipt, credential receipt and owner survived second reinstall'
+        } finally { $http.Dispose() }
+    }
     # End product verification before disposing of the isolated, synthetic ledger.
     & $uninstall @options -ExpectedInstallationId $original[0] | Out-Null
     Assert-Removed
