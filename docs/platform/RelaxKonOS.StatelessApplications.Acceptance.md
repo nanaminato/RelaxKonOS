@@ -2,7 +2,7 @@
 
 本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
 
-## 第 308 至 546 轮按安装模式复核
+## 第 308 至 547 轮按安装模式复核
 
 | 模式 | 应用和已验证行为 | 本轮未覆盖 |
 | --- | --- | --- |
@@ -11,7 +11,7 @@
 | WindowsUser | [564 包跨进程复验](#business-order-502)、[562 包跨进程复验](#personal-browser-501)、[书签与历史停服交接（跨进程测试）](#personal-browser-500)、[防火墙共享预检与模拟操作](#firewall-retention-390)、[共享预检与模拟操作](#tailscale-disable-386)、[Tailscale 回执变化的模拟删除](#tailscale-purge-384)、[卸载协调器程序与模拟删除](#purge-revision-382) | 仍需在非管理员桌面确认专属 Helper 的 UAC |
 | LinuxUser | [563 包浏览器交接复验](#business-order-502)、[历史和书签联合卸载及重装回执](#browser-history-481)、[三库及事务日志恢复](#linux-user-databases-476)、[恢复文件与桌面预览](#sqlite-recovery-preview-471)、[清空中断后的主库与日志恢复](#sqlite-recovery-470)、[书签撤销及代理拒绝](#revocation-post-463)、[隧道卸载权限拒绝](#tunnel-windows-462)、[自定义 Compose 存储](#compose-storage-452)、[主库与写前日志变化](#database-reinstall-450)、[重装身份配对](#linux-identity-pair-449)、[主库目录删除受阻](#database-stop-445)、[备份清单丢失后的重装](#backup-orphans-440)、[程序删除中断](#partial-program-438)、[缓存删除失败与原身份重装](#partial-data-436)、[首项程序删除前续跑](#user-retry-433)、[Nginx 文件保留](#nginx-removal-431)、[隧道授权拒绝](#tunnel-uninstall-429)、[代理授权拒绝](#proxy-uninstall-425)、[书签卸载与重装](#bookmark-uninstall-423)、[隧道接口权限拒绝](#tunnel-profile-415)、[Tailscale 全部路由](#tailscale-routes-406)、[防火墙责任记录保留](#firewall-retention-390)、[Tailscale 禁用启动与恢复](#tailscale-disable-385)、[Tailscale 台账清空检查](#tailscale-purge-384)、[主库原地变更与清空中断重装](#purge-revision-382)、[异常待启动记录与恢复](#guardian-user-370)、[Guardian 独立运行、业务加密恢复与卸载，浏览器和注册表交接](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362) | 未验证整机断电或台账与锁文件一起回滚 |
 
-[第 546 轮双服务实例和单卷销毁](#deployment-compose-546)覆盖在线与第 6 阶段交接。[第 545 轮双服务保留式卸载与重装](#deployment-compose-545)在 Ubuntu 私有引擎验证原卷和修订恢复。[第 544 轮多服务激活核对](#deployment-compose-544)覆盖原数据库容器被替换的情形。[第 543 轮双服务模板](#deployment-compose-543)在 Ubuntu 私有引擎验证首次安装及 Core 重启。[第 539 轮单卷独立销毁](#deployment-volume-539)在 Ubuntu 私有 Docker 引擎验证删除、回执和同名替换。[第 535 轮保留实例离线授权](#deployment-uninstall-535)在 Ubuntu 私有系统验证至第 6 阶段，后续程序移除刻意拒绝。[第 534 轮 Android 保留实例确认](#deployment-android-534)只计自动化和模拟器。[第 527 轮部署挂载清理](#deployment-mount-527)、[第 528 轮模板重装](#deployment-template-528)、[第 529 轮重装冲突](#deployment-input-529)、[第 530 轮取消清理](#deployment-cancel-530)、[第 531 轮原容器恢复](#deployment-restart-531)、[第 532 轮独立销毁](#deployment-removal-532)与[第 533 轮响应保护](#deployment-desktop-533)中的容器测试只计 Ubuntu 私有系统与独立 Docker 引擎。[桌面浏览器卸载授权专项](#bookmark-desktop-424)只计入客户端自动化。[Compose 单项目源文件删除](#compose-discard-453)使用 Ubuntu 实际引擎与临时 HTTP 宿主，不计入安装模式验收。[Compose 卸载授权双端接入](#compose-clients-456)只计入客户端自动化。[Android 授权弹窗](#compose-android-457)使用模拟器和测试网关。
+[第 547 轮多服务桌面授权与重装后单卷处置](#deployment-managed-desktop-547)。[第 546 轮双服务实例和单卷销毁](#deployment-compose-546)覆盖在线与第 6 阶段交接。[第 545 轮双服务保留式卸载与重装](#deployment-compose-545)在 Ubuntu 私有引擎验证原卷和修订恢复。[第 544 轮多服务激活核对](#deployment-compose-544)覆盖原数据库容器被替换的情形。[第 543 轮双服务模板](#deployment-compose-543)在 Ubuntu 私有引擎验证首次安装及 Core 重启。[第 539 轮单卷独立销毁](#deployment-volume-539)在 Ubuntu 私有 Docker 引擎验证删除、回执和同名替换。[第 535 轮保留实例离线授权](#deployment-uninstall-535)在 Ubuntu 私有系统验证至第 6 阶段，后续程序移除刻意拒绝。[第 534 轮 Android 保留实例确认](#deployment-android-534)只计自动化和模拟器。[第 527 轮部署挂载清理](#deployment-mount-527)、[第 528 轮模板重装](#deployment-template-528)、[第 529 轮重装冲突](#deployment-input-529)、[第 530 轮取消清理](#deployment-cancel-530)、[第 531 轮原容器恢复](#deployment-restart-531)、[第 532 轮独立销毁](#deployment-removal-532)与[第 533 轮响应保护](#deployment-desktop-533)中的容器测试只计 Ubuntu 私有系统与独立 Docker 引擎。[桌面浏览器卸载授权专项](#bookmark-desktop-424)只计入客户端自动化。[Compose 单项目源文件删除](#compose-discard-453)使用 Ubuntu 实际引擎与临时 HTTP 宿主，不计入安装模式验收。[Compose 卸载授权双端接入](#compose-clients-456)只计入客户端自动化。[Android 授权弹窗](#compose-android-457)使用模拟器和测试网关。
 
 ## 安装与卸载
 
@@ -10967,3 +10967,23 @@ Android 代码见 `69a8e3269`，功能说明由 [Android 应用部署](../../Cli
 | p5-642-server.log | `a229aa3768f455b148d554c8846559dac9d6c6c7ca75c8707d00b6a5bbe77100` |
 | p5-642-desktop1.log | `ee7c5572685376a1472cb624a546350fb0598855a594d5079a783a3364b7ade6` |
 | p5-642-android1.log | `66acac52789ba7f9b6231f08fca3fe5c14c488b97227fe266b1020f5735ba25c` |
+
+<a id="deployment-managed-desktop-547"></a>
+### 第 547 轮 多服务桌面授权与重装后单卷处置
+
+复用第 546 轮 642 完整 Server 包。在 Ubuntu 的独立 systemd-nspawn 系统中使用真实 LinuxSystem 安装器和私有 Docker 引擎，临时开启多服务预览。从 Web 入口把随机标记写入未对外发布的数据库，再保留式卸载，移除临时目录和开关。重启服务后进行以下核验。
+
+- `--deployment-managed-desktop` 使用桌面测试窗口登录、核对实例并撤销首次授权。第二次授权保持到第 6 阶段，服务停机后撤销结果显示为不确定。安装器拒绝整库清空与重复授权参数，按确认目标销毁实例，移除程序后重装。核对原安装身份、原回执、秘密和修订清空、卷内 SQLite 标记、拒绝重放。
+- `--deployment-managed-volume-desktop` 单独运行一次，实例交接由 API 授权。原身份重装后从桌面工作区打开保留卷，核对名称与实例 ID，先取消再确认。核对原卷已移除，Core 重启后同一计划回执仍可查。
+- 两轮使用 Windows 上的 Avalonia 测试窗口、生产客户端与隔离 LinuxSystem。仅在测试服务挂载命名空间加载临时模板。宿主服务和临时上传目录检查见输出。未涉及 Windows 安装器或实体移动设备。
+
+| 本地记录 | SHA-256 | 仓库副本 |
+| --- | --- | --- |
+| p5-643-handoff-pass.log | `276eab0fb382a7e2a05dacaad90b5c115fe596b1c2a3e041c668815a8dfeb41d` | [原始输出](evidence/p5-643-handoff-pass.txt) |
+| p5-644-handoff-pass.log | `5597a24d2d225734c1373a81bd5e4d5973304b737682aa25d619d1fa9d103c4e` | [原始输出](evidence/p5-644-handoff-pass.txt) |
+
+| 其他本地记录 | SHA-256 |
+| --- | --- |
+| p5-643-linux1.log | `b5eca1977e0c6bae3f04440fac390fe21fe65cc693c5f0e9d492ef96379520da` |
+| p5-644-linux1.log | `3118674cc00723966f751cd74ba542c185a5bd339740a6f20a137b44475dba22` |
+| p5-643-desktop1.log | `8ac5a7f104c71bd716401f4feefda7dc52dc75538b8e593f4396b02956b56ff7` |

@@ -20,6 +20,7 @@ import uuid
 
 template = 'installed-retention-probe'
 variable = 'RK_FIXTURE'
+managed = Path('/opt/test-deployment-managed').is_file()
 prefix = 'application-deployments/'
 
 
@@ -29,8 +30,8 @@ def docker(*args):
 
 @contextmanager
 def release():
-    """A local registry with one digest-pinned, single-service template."""
-    worker = runpy.run_path('/opt/template-worker.py')
+    """Private registry and digest-pinned service images for the installed Core."""
+    worker = runpy.run_path('/opt/managed-worker.py' if managed else '/opt/template-worker.py')
     raw = worker['worker_layer']()
     layer = gzip.compress(raw, mtime=0)
 
@@ -81,8 +82,13 @@ def release():
             field = dict(id=variable, type='secret', required=True,
                          bindings=[dict(service='web', environmentName=variable)],
                          labels=dict(en='Input', zh='输入', ja='入力'))
+            services = [web]
+            if managed:
+                services.append(dict(id='db', imageReference=image, containerPort=5432, dependsOn=[], volumes=web['volumes']))
+                web.update(dependsOn=['db'], volumes=[])
+                field['bindings'] = [dict(service='web', environmentName='WEB_KEY'), dict(service='db', environmentName='DB_KEY')]
             yield dict(schemaVersion='3', release=dict(id=template, version='1.0.0', purpose='Test',
-                       description='Retention test', webService='web', healthPath='/', services=[web], fields=[field]))
+                       description='Retention test', webService='web', healthPath='/', services=services, fields=[field]))
         finally:
             registry.shutdown()
 
@@ -104,9 +110,26 @@ def exercise(api, params):
         path = prefix+'applications/'+aid
         cid = api(path)['application']['containerId']
         details, = json.loads(docker('inspect', '--type', 'container', cid))
+        if managed:
+            assert details['Config']['Labels']['com.docker.compose.service'] == 'web'
+            db, = docker('ps', '--no-trunc', '-q', '--filter', 'label=relaxkonos.application-id='+aid,
+                         '--filter', 'label=com.docker.compose.service=db').splitlines()
+            details, = json.loads(docker('inspect', '--type', 'container', db))
+            assert not details['HostConfig']['PortBindings']
+            value = secrets.token_hex(32)
+            with_payload = http.client.HTTPConnection('127.0.0.1', 18089, timeout=5)
+            try:
+                with_payload.request('GET', '/write/'+value)
+                reply = with_payload.getresponse()
+                assert reply.status == 200 and reply.read().decode() == value
+            finally:
+                with_payload.close()
         volume, = [v['Name'] for v in details['Mounts'] if v['Type'] == 'volume' and v['Destination'] == '/state']
         wait(api(path, dict(confirmed=True, deleteVolumes=False), method='DELETE', expected=202))
         assert not docker('ps', '-aq')
+        if managed:
+            assert volume == 'relaxkonos-ca-'+uuid.UUID(aid).hex+'_content'
+            return dict(aid=aid, volume=volume, value=value)
         return dict(aid=aid, volume=volume)
 
     aid = params['aid']
@@ -183,6 +206,8 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
             json.dump(test_release, stream)
         with override.open('x') as stream:
             stream.write(f'[Service]\nBindReadOnlyPaths={catalog}:{original}\n')
+            if managed:
+                stream.write('Environment=ApplicationDeployments__EnableManagedComposePreview=true\n')
         restart()
         result = session()
     override.unlink()
@@ -195,7 +220,21 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
     content = secrets.token_bytes(32)
     with marker.open('xb') as stream:
         stream.write(content)
-    print('PASS installed service retained a real single-service template and named volume', flush=True)
+    def verify_database():
+        import sqlite3
+        database = location/'marker.db'
+        assert database.is_file() and not database.is_symlink()
+        connection = sqlite3.connect(database.as_uri()+'?mode=ro&immutable=1', uri=True)
+        try:
+            assert connection.execute('SELECT marker FROM state WHERE id=1').fetchone() == (result['value'],)
+        finally:
+            connection.close()
+
+    if managed:
+        verify_database()
+        print('PASS installed managed services retained the unpublished database and HTTP marker after the preview was disabled', flush=True)
+    else:
+        print('PASS installed service retained a real single-service template and named volume', flush=True)
 
     flag = Path('/opt/test-deployment-client')
     volume_test = Path('/opt/test-deployment-volume').is_file()
@@ -222,6 +261,9 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
         confirm_client_closed()
     assert install() == identity
     assert session(aid=aid, plan=plan) == {'recovered': True}
+    if managed:
+        verify_database()
+        print('PASS managed database marker survived full LinuxSystem removal and original identity reinstall', flush=True)
     assert marker.read_bytes() == content and docker('volume', 'ls', '-q') == volume
     before = pid('server')
     remove('--deployment-authorization', code, expect=66)

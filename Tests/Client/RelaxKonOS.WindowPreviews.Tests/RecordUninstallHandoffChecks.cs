@@ -346,12 +346,14 @@ internal static class RecordUninstallHandoffChecks
         if (volumes)
         {
             if (!Current() || model.SelectedApplication != null || model.Applications.Count != 0) return 146;
-            var name = "relaxkonos-ad-" + expected.ToString("N")[..12] + "-content";
+            var name = (await sdk.ListRetainedVolumesAsync(ct)).Single().Name;
+            if (name != "relaxkonos-ad-" + expected.ToString("N")[..12] + "-content" &&
+                name != $"relaxkonos-ca-{expected:N}_content") return 146;
             var choices = 0;
             model.SelectRetainedVolumeAsync = rows =>
             {
                 var row = rows.Single();
-                if (row.ApplicationId != expected || row.Name != name || row.LastAttempt != null) throw new InvalidDataException();
+                if (row.ApplicationId != expected || row.Key != "content" || row.Name != name || row.LastAttempt != null) throw new InvalidDataException();
                 RetainedVolumeDto? picked = null;
                 var view = ApplicationDeploymentsPackageApp.VolumeDialog(rows, Label, item => picked = item);
                 var window = new Window { Width = 620, Height = 456, Content = view };
