@@ -133,6 +133,12 @@
     <string name="catalog_preview_topology">サービストポロジーを確認</string>
     <string name="catalog_preview_failed">トポロジーを確認できませんでした。再確認してからインストールしてください。</string>
     <string name="catalog_topology_dependencies">依存先 %1$s</string>
+    <string name="catalog_remove">インスタンスを完全に削除</string>
+    <string name="catalog_removal_confirm">%1$s（%2$s）とリビジョン %3$d 件、シークレットのバージョン %4$d 件を完全に削除しますか？元に戻せません。Docker ボリューム %5$d 個と個別のバックアップは保持されます。</string>
+    <string name="catalog_removal_receipt">削除結果を照会</string>
+    <string name="catalog_removal_unknown">削除を確認できません。先に削除結果を照会してください。</string>
+    <string name="catalog_removal_refused">削除が拒否されたか、確認期限が切れました。更新して再確認してください。</string>
+    <string name="catalog_removal_done">削除しました。Docker ボリュームと個別のバックアップは保持されています。</string>
     <string name="catalog_reinstall">保持データで再インストール</string>
     <string name="catalog_reinstall_confirm">保持されたボリュームを使ってリビジョン %1$s を再インストールしますか？</string>
     <string name="nginx_compensate">元の操作を補償</string>

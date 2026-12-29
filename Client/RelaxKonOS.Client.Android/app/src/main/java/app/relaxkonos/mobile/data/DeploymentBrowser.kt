@@ -14,7 +14,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import java.util.UUID
 
+data class PendingCatalogRemoval(val id: String, val plan: String)
+
 data class DeploymentBrowserState(
+    val pendingRemoval: PendingCatalogRemoval? = null,
+    val removalOutcome: Boolean? = null,
     val owner: SessionState.Active? = null,
     val loading: Boolean = false,
     val applications: ApiResult<List<DeploymentApplication>>? = null,
@@ -43,7 +47,8 @@ data class DeploymentBrowserState(
     val controlStorageUnavailable: Boolean = false,
     val submissionVersion: Long = 0,
 ) {
-    val controlBlocked get() = pendingControl != null || controlStorageUnavailable
+    val controlBlocked get() = pendingControl != null || controlStorageUnavailable ||
+        (pendingRemoval != null && pendingRemoval.id == selectedId)
 }
 
 /** A session-scoped, read-only browser. Failed refreshes discard old runtime claims. */
@@ -340,6 +345,75 @@ class DeploymentBrowser(
         refresh()
         observeOperation(owner, operation)
     }
+
+    private fun retained(owner: SessionState.Active, id: String, revision: String): DeploymentApplication? {
+        val state = mutableState.value
+        val snapshot = (state.detail as? ApiResult.Success)?.value ?: return null
+        if (!current(owner) || !owner.controller || ServerCapabilities.APPLICATION_DEPLOYMENTS !in owner.capabilities ||
+            state.selectedId != id || state.submitting || state.controlBlocked || state.pendingRemoval != null ||
+            state.detailLoading || snapshot.activeOperation != null || snapshot.revisions.singleOrNull { it.isCurrent }?.id != revision)
+            return null
+        return snapshot.application.takeIf { it.id == id && it.desiredState == "retained" && it.catalogTemplateId != null }
+    }
+
+    suspend fun reviewRemoval(owner: SessionState.Active, id: String, revision: String): CatalogRemovalReview? {
+        val app = retained(owner, id, revision) ?: return null
+        return try {
+            val result = repository.reviewRemoval(owner, id)
+            (result as? ApiResult.Success)?.value?.takeIf {
+                retained(owner, id, revision) === app && it.applicationId == id && it.name == app.name &&
+                    it.revisionId == revision && it.valid()
+            }
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (_: Exception) { null }
+    }
+
+    fun removeRetained(owner: SessionState.Active, review: CatalogRemovalReview, foreground: () -> Boolean) {
+        val app = retained(owner, review.applicationId, review.revisionId) ?: return
+        if (!foreground() || !review.valid() || app.name != review.name) return
+        val pending = PendingCatalogRemoval(app.id, review.planId)
+        mutableState.update { it.copy(submitting = true, pendingRemoval = pending, removalOutcome = null) }
+        scope.launch {
+            try {
+                val result = repository.removeRetained(owner, review) {
+                    current(owner) && foreground() && mutableState.value.selectedId == app.id
+                }
+                if (!current(owner)) return@launch
+                if (result is ApiResult.Problem && result.status in setOf(400, 403, 409)) {
+                    mutableState.update { it.copy(pendingRemoval = null, removalOutcome = false) }
+                    return@launch
+                }
+                val receipt = if (result is ApiResult.Transport) repository.removalReceipt(owner, app.id, pending.plan)
+                    else result
+                acceptRemoval(owner, pending, receipt)
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { /* Leave the plan available for a receipt query. */ }
+            finally { if (current(owner)) mutableState.update { it.copy(submitting = false) } }
+        }
+    }
+
+    fun checkRemoval() {
+        val owner = mutableState.value.owner ?: return
+        val pending = mutableState.value.pendingRemoval ?: return
+        if (!current(owner) || !owner.controller || mutableState.value.submitting) return
+        mutableState.update { it.copy(submitting = true) }
+        scope.launch {
+            try { acceptRemoval(owner, pending, repository.removalReceipt(owner, pending.id, pending.plan)) }
+            catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { /* No second apply on an uncertain response. */ }
+            finally { if (current(owner)) mutableState.update { it.copy(submitting = false) } }
+        }
+    }
+
+    private fun acceptRemoval(owner: SessionState.Active, pending: PendingCatalogRemoval, result: ApiResult<CatalogRemovalReceipt>) {
+        if (!current(owner) || mutableState.value.pendingRemoval != pending ||
+            (result as? ApiResult.Success)?.value != CatalogRemovalReceipt(pending.id, pending.plan)) return
+        mutableState.update { it.copy(submitting = false, pendingRemoval = null, removalOutcome = true) }
+        if (mutableState.value.selectedId == pending.id) select(null)
+        refresh()
+    }
+
+    fun dismissRemovalOutcome() { mutableState.update { it.copy(removalOutcome = null) } }
 
     fun reinstallCatalog(owner: SessionState.Active, applicationId: String, revisionId: String) {
         val state = mutableState.value

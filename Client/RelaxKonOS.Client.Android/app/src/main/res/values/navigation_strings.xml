@@ -135,6 +135,12 @@
     <string name="catalog_preview_topology">Preview service topology</string>
     <string name="catalog_preview_failed">Could not verify the topology. Preview again to install.</string>
     <string name="catalog_topology_dependencies">Depends on %1$s</string>
+    <string name="catalog_remove">Permanently remove instance</string>
+    <string name="catalog_removal_confirm">Remove %1$s (%2$s), including %3$d revisions and %4$d secret versions? This cannot be undone. Docker volumes (%5$d) and separate backups will be kept.</string>
+    <string name="catalog_removal_receipt">Check removal receipt</string>
+    <string name="catalog_removal_unknown">Removal is unverified. Check the receipt before trying again.</string>
+    <string name="catalog_removal_refused">Removal was refused or the review expired. Refresh and review again.</string>
+    <string name="catalog_removal_done">Instance removed. Docker volumes and separate backups were kept.</string>
     <string name="catalog_reinstall">Reinstall with retained data</string>
     <string name="catalog_reinstall_confirm">Reinstall revision %1$s using its retained volumes?</string>
     <string name="nginx_compensate">Compensate original operation</string>

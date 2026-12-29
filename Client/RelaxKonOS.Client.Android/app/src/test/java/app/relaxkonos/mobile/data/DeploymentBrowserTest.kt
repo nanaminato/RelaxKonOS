@@ -34,6 +34,49 @@ class DeploymentBrowserTest {
         gateway.onDeploymentSnapshot = { _, _, _ -> ApiResult.Success(DeploymentSnapshot(app, emptyList(), emptyList(), null)) }
     }
 
+    @Test fun `retained removal checks foreground and selection then recovers only the original receipt`() = runTest {
+        reads()
+        gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession(capabilities = capabilities).copy(controller = true)) }
+        session.login(ServerConnectionIdentityRules.direct("https://server.local"), "test", charArrayOf('p')) {}
+        val owner = session.state.value as SessionState.Active
+        val retained = app.copy(desiredState = "retained", catalogTemplateId = "site", currentRevisionNumber = 1)
+        val revision = DeploymentRevision("rev", 1, "site", true, "site", "1.0")
+        gateway.onDeploymentSnapshot = { _, _, _ ->
+            ApiResult.Success(DeploymentSnapshot(retained, listOf(revision), emptyList(), null))
+        }
+        val browser = DeploymentBrowser(repository, session, backgroundScope)
+        runCurrent(); browser.select(app.id); runCurrent()
+        val review = CatalogRemovalReview(app.id, "rev", app.name, "plan", 1, 1, 1, "2099-04-01T00:00:00Z", "private")
+        gateway.onCatalogReview = { ApiResult.Success(review) }
+        var applies = 0
+        var receipts = 0
+        gateway.onCatalogRemoval = { applies++; ApiResult.Transport(null) }
+        gateway.onCatalogReceipt = { id, plan ->
+            receipts++
+            ApiResult.Success(CatalogRemovalReceipt(id, if (receipts == 1) "other" else plan))
+        }
+        assertSame(review, browser.reviewRemoval(owner, app.id, "rev"))
+        assertNull(browser.reviewRemoval(owner, app.id, "new"))
+        browser.removeRetained(owner, review) { false }
+        browser.select(null)
+        browser.removeRetained(owner, review) { true }
+        runCurrent()
+        assertEquals(0, applies)
+        browser.select(app.id); runCurrent()
+        browser.removeRetained(owner, review) { true }
+        runCurrent()
+        assertEquals(1, applies)
+        assertTrue(browser.state.value.controlBlocked)
+        assertFalse(browser.state.value.toString().contains("private"))
+        browser.removeRetained(owner, review) { true }
+        browser.checkRemoval(); runCurrent()
+        assertEquals(1, applies)
+        assertEquals(2, receipts)
+        assertNull(browser.state.value.pendingRemoval)
+        assertNull(browser.state.value.selectedId)
+        assertEquals(true, browser.state.value.removalOutcome)
+    }
+
     @Test fun `absent deployment capability performs no network reads`() = runTest {
         signIn(caps = emptySet())
         val browser = DeploymentBrowser(repository, session, backgroundScope)

@@ -5,7 +5,7 @@ import org.json.JSONObject
 import java.util.UUID
 import java.util.Locale
 
-/** Current definition and runtime facts. Secret bodies are rejected in every response. */
+/** Current definition and runtime facts. Configuration values depend on the current control grant. */
 data class DeploymentApplication(
     val id: String,
     val name: String,
@@ -253,6 +253,7 @@ object ApplicationDeploymentRoutes {
     const val FILE_REFERENCES = "/api/v1.0/application-deployments/file-references"
     fun application(id: String): String = "$APPLICATIONS/${UUID.fromString(id)}"
     fun deploy(id: String): String = "${application(id)}/deploy"
+    fun catalogRemoval(id: String): String = "${application(id)}/catalog-removal"
     fun catalogReinstall(id: String): String = "${application(id)}/catalog-reinstall"
     fun catalogUpdate(id: String): String = "${application(id)}/catalog-update"
     fun rollback(id: String): String = "${application(id)}/rollback"

@@ -14,18 +14,50 @@ class MobileRecoveryHttpTest {
 
     private data class Request(val method: String, val route: String, val key: String?, val body: String)
 
-    private suspend fun serve(response: String, call: suspend (String, List<Request>) -> Unit) {
+    private suspend fun serve(response: String, privateHeaders: Boolean = false, call: suspend (String, List<Request>) -> Unit) {
         val requests = mutableListOf<Request>()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { exchange ->
             requests += Request(exchange.requestMethod, exchange.requestURI.toString(),
                 exchange.requestHeaders.getFirst("Idempotency-Key"), exchange.requestBody.readBytes().decodeToString())
             val bytes = response.toByteArray()
+            if (privateHeaders) {
+                exchange.responseHeaders.add("Cache-Control", "no-store")
+                exchange.responseHeaders.add("Referrer-Policy", "no-referrer")
+            }
             exchange.sendResponseHeaders(200, bytes.size.toLong())
             exchange.responseBody.use { it.write(bytes) }
         }
         server.start()
         try { call("http://127.0.0.1:${server.address.port}", requests) } finally { server.stop(0) }
+    }
+
+    @Test fun `retained removal protects proof and only accepts the exact receipt`() = runTest {
+        val plan = "uplan-" + "a".repeat(32)
+        val raw = """{"planId":"$plan","applicationId":"$targetId","name":"site","revisionId":"$operationId",
+            "revisionCount":2,"secretVersionCount":3,"preservedVolumeCount":1,"expiresAt":"2099-04-01T00:00:00+00:00","proof":"private-proof"}"""
+        val route = "/api/v1.0/application-deployments/applications/$targetId/catalog-removal"
+        serve(raw) { url, _ -> assertTrue(api.reviewCatalogRemoval(url, "test", targetId) is ApiResult.Transport) }
+        val review = CatalogRemovalWire.review(raw, targetId)
+        assertFalse(review.toString().contains("private-proof"))
+        serve(raw, true) { url, calls ->
+            assertEquals(plan, (api.reviewCatalogRemoval(url, "test", targetId) as ApiResult.Success).value.planId)
+            assertEquals(Request("POST", "$route/review", null, ""), calls.single())
+        }
+        val receipt = """{"planId":"$plan","applicationId":"$targetId","committedAt":"2026-12-01T00:00:00Z"}"""
+        serve(receipt, true) { url, calls ->
+            assertEquals(CatalogRemovalReceipt(targetId, plan), (api.applyCatalogRemoval(url, "test", review) as ApiResult.Success).value)
+            assertEquals("$route/apply", calls.single().route)
+            val body = JSONObject(calls.single().body)
+            assertEquals(targetId, body.getString("confirmedApplicationId"))
+            assertEquals("site", body.getString("confirmedName"))
+            assertEquals("private-proof", body.getJSONObject("review").getString("proof"))
+            assertTrue(api.catalogRemovalReceipt(url, "test", targetId, plan) is ApiResult.Success)
+            assertEquals(Request("GET", "$route/receipts/$plan", null, ""), calls.last())
+        }
+        serve(receipt.replace(targetId, operationId), true) { url, _ ->
+            assertTrue(api.catalogRemovalReceipt(url, "test", targetId, plan) is ApiResult.Transport)
+        }
     }
 
     @Test fun `topology is read for an exact template version and port`() = runTest {

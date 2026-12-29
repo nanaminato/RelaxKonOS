@@ -41,6 +41,13 @@ import java.io.InputStream
  * returned a default.
  */
 class FakeGateway : RelaxKonGateway {
+    var onCatalogReview: suspend (String) -> ApiResult<CatalogRemovalReview> = { error("Unexpected catalog review") }
+    var onCatalogRemoval: suspend (CatalogRemovalReview) -> ApiResult<CatalogRemovalReceipt> = { error("Unexpected catalog removal") }
+    var onCatalogReceipt: suspend (String, String) -> ApiResult<CatalogRemovalReceipt> = { _, _ -> error("Unexpected catalog receipt") }
+    override suspend fun reviewCatalogRemoval(serverUrl: String, accessToken: String, id: String) = onCatalogReview(id)
+    override suspend fun applyCatalogRemoval(serverUrl: String, accessToken: String, review: CatalogRemovalReview) = onCatalogRemoval(review)
+    override suspend fun catalogRemovalReceipt(serverUrl: String, accessToken: String, id: String, planId: String) =
+        onCatalogReceipt(id, planId)
     override suspend fun reviewComposeUninstall(serverUrl: String, accessToken: String, name: String): ApiResult<ComposeUninstallReview> = ApiResult.Transport(null)
     override suspend fun authorizeComposeUninstall(serverUrl: String, accessToken: String, review: ComposeUninstallReview): ApiResult<ComposeUninstallGrant> = ApiResult.Transport(null)
     override suspend fun revokeComposeUninstall(serverUrl: String, accessToken: String, grant: ComposeUninstallGrant): ApiResult<Unit> = ApiResult.Transport(null)

@@ -239,6 +239,25 @@ class DeploymentRepository(
         }
     }
 
+    suspend fun reviewRemoval(owner: SessionState.Active, id: String) = read(owner) { url, token ->
+        check(owner.controller)
+        gateway.reviewCatalogRemoval(url, token, id)
+    }
+
+    suspend fun removeRetained(owner: SessionState.Active, review: CatalogRemovalReview, foreground: () -> Boolean) =
+        controlWrites.withLock {
+            read(owner) { url, token ->
+                if (!owner.controller || !foreground() || !review.valid() || pendingControl(owner, review.applicationId) != null)
+                    ApiResult.Problem(409, "", null)
+                else gateway.applyCatalogRemoval(url, token, review)
+            }
+        }
+
+    suspend fun removalReceipt(owner: SessionState.Active, id: String, plan: String) = read(owner) { url, token ->
+        check(owner.controller)
+        gateway.catalogRemovalReceipt(url, token, id, plan)
+    }
+
     suspend fun reinstallCatalog(owner: SessionState.Active, applicationId: String, revisionId: String, idempotencyKey: String): ApiResult<DeploymentOperation> =
         control(owner, applicationId, DeploymentControlKind.Reinstall, revisionId, idempotencyKey)
 

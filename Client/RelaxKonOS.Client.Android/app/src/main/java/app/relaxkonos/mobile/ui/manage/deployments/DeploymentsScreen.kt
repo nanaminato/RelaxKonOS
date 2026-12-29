@@ -105,6 +105,15 @@ fun DeploymentsScreen(
                 else -> OperationMessageDialog(result.deploymentFailure().text(), eventKey = state.submissionVersion to result)
             }
         }
+        if (state.pendingRemoval != null && !state.submitting) {
+            Text(stringResource(R.string.catalog_removal_unknown), color = MaterialTheme.colorScheme.error)
+            TextButton(onClick = browser::checkRemoval) { Text(stringResource(R.string.catalog_removal_receipt)) }
+        }
+        state.removalOutcome?.let { removed ->
+            AlertDialog(onDismissRequest = browser::dismissRemovalOutcome,
+                text = { Text(stringResource(if (removed) R.string.catalog_removal_done else R.string.catalog_removal_refused)) },
+                confirmButton = { TextButton(onClick = browser::dismissRemovalOutcome) { Text(stringResource(R.string.deployments_confirm)) } })
+        }
         DeploymentControlRecovery(state, browser::retryControl)
         if (expanded) {
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
@@ -682,6 +691,68 @@ internal fun DeploymentList(state: DeploymentBrowserState, onSelect: (String) ->
 }
 
 @Composable
+internal fun RetainedRemoval(browser: DeploymentBrowser, owner: SessionState.Active, app: DeploymentApplication,
+    revision: String, enabled: Boolean) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val stage by lifecycle.currentStateAsState()
+    if (!stage.isAtLeast(Lifecycle.State.RESUMED) || !owner.controller) return
+    key(owner.sessionInstanceId, app.id, revision, app.updatedAt) {
+        var reviewing by remember { mutableStateOf(false) }
+        var review by remember { mutableStateOf<CatalogRemovalReview?>(null) }
+        var failed by remember { mutableStateOf(false) }
+        var visible by remember { mutableStateOf(true) }
+        var epoch by remember { mutableIntStateOf(0) }
+        DisposableEffect(lifecycle) {
+            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_PAUSE) {
+                    epoch++
+                    review = null
+                    reviewing = false
+                }
+            }
+            lifecycle.addObserver(observer)
+            onDispose { visible = false; lifecycle.removeObserver(observer) }
+        }
+        val issued = epoch
+        fun foreground() = visible && epoch == issued && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        TextButton(onClick = { reviewing = true; failed = false }, enabled = enabled && !reviewing) {
+            Text(stringResource(R.string.catalog_remove), color = MaterialTheme.colorScheme.error)
+        }
+        if (reviewing) {
+            LinearProgressIndicator()
+            LaunchedEffect(Unit) {
+                val result = browser.reviewRemoval(owner, app.id, revision)
+                if (foreground()) {
+                    review = result
+                    failed = result == null
+                    reviewing = false
+                }
+            }
+        }
+        if (failed) Text(stringResource(R.string.catalog_removal_refused), color = MaterialTheme.colorScheme.error)
+        review?.let { plan ->
+            AlertDialog(
+                onDismissRequest = { review = null },
+                properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+                title = { Text(stringResource(R.string.catalog_remove)) },
+                text = { Text(stringResource(R.string.catalog_removal_confirm, plan.name, plan.applicationId,
+                    plan.revisionCount, plan.secretVersionCount, plan.preservedVolumeCount)) },
+                confirmButton = {
+                    TextButton(enabled = enabled, onClick = {
+                        review = null
+                        if (!plan.valid()) failed = true
+                        else if (foreground()) browser.removeRetained(owner, plan, ::foreground)
+                    }) { Text(stringResource(R.string.catalog_remove), color = MaterialTheme.colorScheme.error) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { review = null }) { Text(stringResource(R.string.common_cancel)) }
+                },
+            )
+        }
+    }
+}
+
+@Composable
 private fun DeploymentDetail(state: DeploymentBrowserState, browser: DeploymentBrowser, viewModel: DeploymentsViewModel, modifier: Modifier) {
     val ownerKey = DeploymentOwnerKey(state.owner)
     var actionToConfirm by remember(ownerKey, state.selectedId) { mutableStateOf<DeploymentLifecycleAction?>(null) }
@@ -763,6 +834,11 @@ private fun DeploymentDetail(state: DeploymentBrowserState, browser: DeploymentB
                                                     onClick = { reinstallConfirmation = app.id to retainedRevision.id },
                                                     enabled = !state.submitting && !state.controlBlocked && snapshot.activeOperation == null,
                                                 ) { Text(stringResource(R.string.catalog_reinstall)) }
+                                                state.owner?.let { owner ->
+                                                    RetainedRemoval(browser, owner, app, retainedRevision.id,
+                                                        !state.submitting && !state.controlBlocked && snapshot.activeOperation == null
+                                                            && state.pendingRemoval == null && section == "overview")
+                                                }
                                             }
                                             if (!retained) TextButton(onClick = { deleteConfirmation = true }, enabled = !state.submitting && !state.controlBlocked) {
                                                 Text(stringResource(R.string.deployment_delete), color = MaterialTheme.colorScheme.error)

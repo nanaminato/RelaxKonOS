@@ -133,6 +133,12 @@
     <string name="catalog_preview_topology">预览服务拓扑</string>
     <string name="catalog_preview_failed">无法核实拓扑。请重新预览后再安装。</string>
     <string name="catalog_topology_dependencies">依赖 %1$s</string>
+    <string name="catalog_remove">永久删除实例</string>
+    <string name="catalog_removal_confirm">永久删除 %1$s（%2$s）及其 %3$d 个修订、%4$d 个密钥版本？此操作无法撤销。保留 %5$d 个 Docker 命名卷和独立备份。</string>
+    <string name="catalog_removal_receipt">查询删除回执</string>
+    <string name="catalog_removal_unknown">尚未核实删除结果，请先查询回执。</string>
+    <string name="catalog_removal_refused">删除被拒绝或评审已过期，请刷新后重新评审。</string>
+    <string name="catalog_removal_done">已删除实例，保留了 Docker 命名卷和独立备份。</string>
     <string name="catalog_reinstall">使用保留数据重装</string>
     <string name="catalog_reinstall_confirm">使用原保留卷重装修订 %1$s？</string>
     <string name="nginx_compensate">补偿原操作</string>
