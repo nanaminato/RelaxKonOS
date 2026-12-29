@@ -47,10 +47,10 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
 {
     internal sealed record Grant(string PlanId, BusinessRemovalScope Scope, string? BrowserDataId, BrowserInventory? Inventory,
         ProxyRemovalSelection? Proxy, ProxyUninstallEvidence? Evidence, FrpcAccessStore.DraftRemoval? Tunnel,
-        BackupUninstallSelection? Backup, ComposeUninstallSelection? Compose, CertificateUninstallSelection? Certificate, InboundCredentialTransition? Inbound, long SecurityVersion, string Method, DateTimeOffset GrantedAt, DateTimeOffset ExpiresAt, string DatabaseStamp)
+        BackupUninstallSelection? Backup, ComposeUninstallSelection? Compose, CertificateUninstallSelection? Certificate, InboundRecordTransition? Inbound, long SecurityVersion, string Method, DateTimeOffset GrantedAt, DateTimeOffset ExpiresAt, string DatabaseStamp)
     {
         internal string Kind => Inbound != null ? "proxy.inbound" : Certificate != null ? CertificateUninstallSelection.Kind : Compose != null ? ComposeUninstallSelection.Kind : Backup != null ? BackupUninstallSelection.Kind : Tunnel?.Target.DataId ?? Proxy?.DataId ?? BrowserDataId ?? throw new InvalidDataException();
-        internal Guid? RecordId => Inbound?.CredentialId ?? Certificate?.CertificateId ?? Compose?.RecordId ?? Backup?.BackupId ?? Tunnel?.Target.RecordId ?? Proxy?.RecordId;
+        internal Guid? RecordId => Inbound?.RecordId ?? Certificate?.CertificateId ?? Compose?.RecordId ?? Backup?.BackupId ?? Tunnel?.Target.RecordId ?? Proxy?.RecordId;
         internal string Resource => RecordId is Guid id ? $"{Kind}.{id:N}" : Kind;
         internal string Key => Inbound != null ? Kind : RecordId == null ? $"{Kind}.{Scope.UserId:N}" : Resource;
         internal string Revision => Inbound?.Revision ?? Certificate?.Revision ?? Compose?.Revision ?? Backup?.Revision ?? Tunnel?.Digest ?? Proxy?.Revision ?? Inventory!.Revision;
@@ -86,7 +86,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
             {
                 static bool Digest(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigitUpper);
                 if (Inventory != null || Proxy != null || Evidence != null || Tunnel != null || Backup != null || Compose != null ||
-                    Certificate != null || Inbound.CredentialId == Guid.Empty || !Digest(Inbound.Revision) ||
+                    Certificate != null || Inbound.Kind != InboundRecordKind.Credential || Inbound.RecordId == Guid.Empty || !Digest(Inbound.Revision) ||
                     !Digest(Inbound.LedgerDigest) || !Digest(Inbound.HeadDigest)) return false;
             }
             else if (Certificate != null)
@@ -135,7 +135,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
     // Keep only claims needed to recheck control. No bearer tokens, URLs or titles.
     private sealed record StopProbe(Guid Profile, TunnelRuntimeMode Mode,
         Func<Guid, TunnelRuntimeMode, CancellationToken, Task<IDisposable?>> Acquire);
-    private sealed record Pending(ClaimsPrincipal Principal, string Id, StopProbe? Probe, Func<bool>? ValidateCertificate, IProxyPlatformPaths? CertificatePaths, InboundCredentialTransition.Pending? Inbound);
+    private sealed record Pending(ClaimsPrincipal Principal, string Id, StopProbe? Probe, Func<bool>? ValidateCertificate, IProxyPlatformPaths? CertificatePaths, InboundRecordTransition.Pending? Inbound);
     private readonly Dictionary<string, Pending> pending = [];
     private readonly Lock gate = new();
     private bool stopping;
@@ -193,7 +193,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
 
     private static string Id(Grant grant, string json)
     {
-        var prefix = grant.Inbound != null ? $"inc-{grant.Inbound.CredentialId:N}-" : grant.Certificate != null ? $"crt-{grant.Certificate.CertificateId:N}-" : grant.Compose != null ? $"cps-{grant.Compose.RecordId:N}-" : grant.Backup != null ? $"bdf-{grant.Backup.BackupId:N}-" : grant.Tunnel != null
+        var prefix = grant.Inbound != null ? $"inc-{grant.Inbound.RecordId:N}-" : grant.Certificate != null ? $"crt-{grant.Certificate.CertificateId:N}-" : grant.Compose != null ? $"cps-{grant.Compose.RecordId:N}-" : grant.Backup != null ? $"bdf-{grant.Backup.BackupId:N}-" : grant.Tunnel != null
             ? (grant.Kind == TunnelRemovalReview.Profile ? "tpf-" : "tdf-") + grant.Tunnel.Target.RecordId.ToString("N") + "-"
             : grant.Proxy == null ? (grant.Kind == HistoryRemovalReview.Target ? "hst-" : "bkm-") :
                 (grant.Kind == RecordRemovalDriver.Profile.Target ? "prf-" : "sub-") + grant.Proxy.RecordId.ToString("N") + "-";
@@ -250,11 +250,12 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
     }
 
     internal InboundCredentialAuthorization? AuthorizeInbound(ClaimsPrincipal user, string plan, DateTimeOffset deadline,
-        InboundCredentialTransition.Pending pendingChange, CancellationToken ct)
+        InboundRecordTransition.Pending pendingChange, CancellationToken ct)
     {
-        if (BusinessRemovalScope.From(user) is not { } scope || deadline > DateTimeOffset.UtcNow.AddMinutes(5)) return null;
+        if (pendingChange.Selection.Kind != InboundRecordKind.Credential ||
+            BusinessRemovalScope.From(user) is not { } scope || deadline > DateTimeOffset.UtcNow.AddMinutes(5)) return null;
         var result = Issue(scope, user, plan, deadline, null, null, null, ct, inbound: pendingChange);
-        return result == null ? null : new(plan, pendingChange.Selection.CredentialId, result.Value.Id, result.Value.Expiry);
+        return result == null ? null : new(plan, pendingChange.Selection.RecordId, result.Value.Id, result.Value.Expiry);
     }
 
     internal CertificateUninstallAuthorization? AuthorizeCertificate(ClaimsPrincipal user, CertificateUninstallSelection selected,
@@ -297,7 +298,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
         string? state, CancellationToken ct, FrpcAccessStore.DraftRemoval? tunnel = null, StopProbe? probe = null,
         BackupUninstallSelection? backup = null, ComposeUninstallSelection? compose = null, string? browserDataId = null,
         CertificateUninstallSelection? certificate = null, Func<bool>? validateCertificate = null, IProxyPlatformPaths? certificatePaths = null,
-        InboundCredentialTransition.Pending? inbound = null)
+        InboundRecordTransition.Pending? inbound = null)
     {
         if (BusinessRemovalScope.From(user) != scope || !long.TryParse(user.FindFirstValue("security_version"), out var version) ||
             !long.TryParse(user.FindFirstValue("exp"), out var exp) || exp is <= 0 or > 253402300799) return null;

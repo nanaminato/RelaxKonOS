@@ -7,9 +7,11 @@ using RelaxKonOS.Server.Proxy;
 
 namespace RelaxKonOS.Server.ProxyServer;
 
+internal enum InboundRecordKind { Credential = 1, Principal = 2 }
+
 // Only the service identity can decrypt or issue a ledger. Keep the next head
 // outside the state backup just like the active head. Neither file goes into SQLite.
-internal sealed record InboundCredentialTransition(Guid CredentialId, string Revision, string LedgerDigest, string HeadDigest)
+internal sealed record InboundRecordTransition(InboundRecordKind Kind, Guid RecordId, string Revision, string LedgerDigest, string HeadDigest)
 {
     private const int MaxLedger = 16 * 1024 * 1024;
     private const int MaxHead = 4096;
@@ -66,11 +68,20 @@ internal sealed record InboundCredentialTransition(Guid CredentialId, string Rev
         return Hash(Encoding.UTF8.GetBytes(Bind(ledger, MaxLedger) + Bind(head, MaxHead)));
     }
 
+    private static bool Settled(ProxyServerState state) =>
+        state.PendingPublication == null && state.PendingPublicationOperationId == null && state.PendingPreviousHash == null &&
+        !state.PendingRollback && !state.PendingQueuedPublication;
+
+    internal static StoredPrincipal? EligiblePrincipal(ProxyServerState state, Guid id)
+    {
+        if (id == Guid.Empty || !Settled(state) || state.Credentials.Any(c => c.PrincipalId == id)) return null;
+        return state.Principals.Where(p => p.Id == id).ToArray() is [var principal] ? principal : null;
+    }
+
     internal static StoredCredential? Eligible(ProxyServerState state, Guid id)
     {
         if (id == Guid.Empty || state.Credentials.Where(c => c.Id == id).ToArray() is not [{ Enabled: false } credential] ||
-            state.PendingPublication != null || state.PendingPublicationOperationId != null || state.PendingPreviousHash != null ||
-            state.PendingRollback || state.PendingQueuedPublication ||
+            !Settled(state) ||
             state.Published?.Credentials.Any(c => c.Id == id || c.Value == credential.Value) == true ||
             state.PreviousPublished?.Credentials.Any(c => c.Id == id || c.Value == credential.Value) == true ||
             state.Credentials.Any(c => c.Id != id && c.Value == credential.Value) ||
@@ -78,25 +89,39 @@ internal sealed record InboundCredentialTransition(Guid CredentialId, string Rev
         return credential;
     }
 
-    // Called under the publication gate. A disabled draft may be removed
-    // only when neither the active nor rollback publication can still use it.
-    internal static async Task<Pending?> PrepareAsync(ProxyServerStore store, Guid id, string reviewed, CancellationToken ct)
+    // Called under the publication gate. Build one complete successor for this ledger generation.
+    internal static async Task<Pending?> PrepareAsync(ProxyServerStore store, InboundRecordKind kind, Guid id,
+        string reviewed, CancellationToken ct)
     {
         var paths = store.PlatformPaths;
         var before = Source(paths);
         var state = await store.ReadAsync(ct);
-        if (Eligible(state, id) is not { } credential ||
-            reviewed != ProxyServerService.RemovalRevision(state, credential, state.Subscriptions.Where(s => s.CredentialId == id)) ||
-            Source(paths) != before) return null;
-
-        var (ledger, head) = store.ProtectTransition(state with { Credentials = state.Credentials.Where(c => c.Id != id).ToArray() });
+        ProxyServerState next;
+        switch (kind)
+        {
+            case InboundRecordKind.Credential:
+                if (Eligible(state, id) is not { } credential ||
+                    reviewed != ProxyServerService.RemovalRevision(state, credential, state.Subscriptions.Where(s => s.CredentialId == id)))
+                    return null;
+                next = state with { Credentials = state.Credentials.Where(c => c.Id != id).ToArray() };
+                break;
+            case InboundRecordKind.Principal:
+                if (EligiblePrincipal(state, id) is not { } principal ||
+                    reviewed != ProxyServerService.PrincipalRevision(principal, [])) return null;
+                next = state with { Principals = state.Principals.Where(p => p.Id != id).ToArray() };
+                break;
+            default:
+                return null;
+        }
+        if (Source(paths) != before) return null;
+        var (ledger, head) = store.ProtectTransition(next);
         if (ledger.Length > MaxLedger || head.Length > MaxHead) return null;
-        return new(new(id, before, Hash(ledger), Hash(head)), paths, ledger, head);
+        return new(new(kind, id, before, Hash(ledger), Hash(head)), paths, ledger, head);
     }
 
-    internal sealed class Pending(InboundCredentialTransition selection, IProxyPlatformPaths paths, byte[] ledger, byte[] head)
+    internal sealed class Pending(InboundRecordTransition selection, IProxyPlatformPaths paths, byte[] ledger, byte[] head)
     {
-        internal InboundCredentialTransition Selection => selection;
+        internal InboundRecordTransition Selection => selection;
         internal IProxyPlatformPaths Paths => paths;
 
         // Until a normal host drain the candidate exists only in memory.

@@ -42,9 +42,9 @@ internal sealed class CertificateInboundGuard(ServerMode? mode, ProxyServerStore
             if (reviewOnly && !ProxyServerStore.HasPublicationFiles(paths)) return new(null, null, null);
             await store.Gate.WaitAsync(timeout.Token);
             held = true;
-            var before = reviewOnly ? null : InboundCredentialTransition.Generation(paths);
+            var before = reviewOnly ? null : InboundRecordTransition.Generation(paths);
             var state = await store.ReadAsync(timeout.Token);
-            if (References(state, id) || !reviewOnly && before != InboundCredentialTransition.Generation(paths)) return null;
+            if (References(state, id) || !reviewOnly && before != InboundRecordTransition.Generation(paths)) return null;
             held = false;
             return new(store.Gate, paths, before);
         }

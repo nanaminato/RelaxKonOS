@@ -102,12 +102,12 @@ public sealed class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionP
             catch (FileNotFoundException) { return false; }
             catch (DirectoryNotFoundException) { return false; }
         }
-        var ledger = InboundCredentialTransition.Ledger(paths);
+        var ledger = InboundRecordTransition.Ledger(paths);
         var head = Path.Combine(AuthorityDirectory(paths), "proxy-server.head");
         // Unlike staging during the first write, these sidecars are produced
         // only after a committed generation. Never reset a partial restore.
         return Exists(ledger) || Exists(head) || Exists(ledger + ".expiry") || Exists(ledger + ".expiry.new") ||
-            Exists(ledger + InboundCredentialTransition.Prepared) || Exists(head + InboundCredentialTransition.Prepared);
+            Exists(ledger + InboundRecordTransition.Prepared) || Exists(head + InboundRecordTransition.Prepared);
     }
 
     // Keep loss of the protected ledger distinguishable from other failures
@@ -289,7 +289,7 @@ public sealed class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionP
         RuntimeSourceStore.RequireNoLinks(HeadPath);
         Directory.CreateDirectory(StateDirectory(paths));
         Directory.CreateDirectory(AuthorityDirectory(paths));
-        InboundCredentialTransition.Discard(paths);
+        InboundRecordTransition.Discard(paths);
         // Commit at the protected head. Before it changes the old ledger is still current.
         // Afterwards a crash is repaired only from staging with the exact committed digest.
         await WriteAtomicAsync(StagedPath, protectedState, ct);

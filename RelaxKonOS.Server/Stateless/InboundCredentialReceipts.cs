@@ -34,7 +34,7 @@ internal static class InboundCredentialReceipts
         if (!Exists(db)) db.Database.ExecuteSqlRaw(Schema);
         return Exists(db) && db.Database.ExecuteSqlInterpolated($"""
             INSERT INTO main.inbound_credential_removal_receipts VALUES
-                ({grant.PlanId},{grant.Inbound!.CredentialId},{grant.Scope.UserId},{grant.Scope.WorkspaceId})
+                ({grant.PlanId},{grant.Inbound!.RecordId},{grant.Scope.UserId},{grant.Scope.WorkspaceId})
             """) == 1;
     }
 

@@ -95,7 +95,7 @@ internal sealed record CertificateUninstallSelection(string PlanId, Guid Certifi
             if (!Valid || DateTimeOffset.UtcNow >= ExpiresAt || !Settled(db, server) ||
                 !string.Equals(ProxyUninstallEvidence.StateDirectory(server), paths.GetStateDirectory(),
                     OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) ||
-                InboundCredentialTransition.Generation(paths) != InboundGeneration) return false;
+                InboundRecordTransition.Generation(paths) != InboundGeneration) return false;
             var receipts = ReceiptsExist(db);
             if (receipts && db.Database.SqlQuery<int>($"""
                 SELECT 1 AS Value FROM main.certificate_removal_receipts WHERE plan_id={PlanId}
@@ -131,7 +131,7 @@ internal sealed record CertificateUninstallSelection(string PlanId, Guid Certifi
                 """) != 1) return false;
             CertificateMetadataRepository.RemoveRecords(command, CertificateId);
             if (approved?.Invoke() != true || DateTimeOffset.UtcNow >= ExpiresAt ||
-                InboundCredentialTransition.Generation(paths) != InboundGeneration) return false;
+                InboundRecordTransition.Generation(paths) != InboundGeneration) return false;
             starting!();
             files.Remove();
             return true;

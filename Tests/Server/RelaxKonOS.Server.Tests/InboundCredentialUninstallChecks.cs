@@ -74,7 +74,7 @@ internal static class InboundCredentialUninstallChecks
                         && !InboundCredentialUninstallEndpoints.Verified(scope, credential.Id, request with { Confirmed = false })
                         && !InboundCredentialUninstallEndpoints.Verified(scope, credential.Id, new(review with { Name = "replacement" }, true)),
                         "Review failed to bind the original login, target or confirmation.");
-                    var pending = await InboundCredentialTransition.PrepareAsync(store, credential.Id, review.RemovalRevision, default);
+                    var pending = await InboundRecordTransition.PrepareAsync(store, InboundRecordKind.Credential, credential.Id, review.RemovalRevision, default);
                     return issuer.AuthorizeInbound(user, review.PlanId, DateTimeOffset.FromUnixTimeSeconds(review.ExpiresUnixSeconds), pending!, default)
                         ?? throw new InvalidOperationException("Authorization denied.");
                 }
@@ -94,7 +94,7 @@ internal static class InboundCredentialUninstallChecks
                 && removal.Inspect(true) == null, "An unsealed, superseded, personal or purge plan was executable.");
             await issuer.StoppedAsync(default);
             var approved = removal.Inspect(true)!.Single();
-            True(removal.ResourcePath(approved) == InboundCredentialTransition.Ledger(paths)
+            True(removal.ResourcePath(approved) == InboundRecordTransition.Ledger(paths)
                 && approved.Resource == $"proxy.inbound.{target.Id:N}", "Wrong inbound target.");
             True(!removal.Apply($"proxy.inbound.{other.Id:N}", null, default), "Wrong credential was selected.");
             var workspace = db.Workspaces.Single();

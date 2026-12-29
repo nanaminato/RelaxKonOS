@@ -36,7 +36,7 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
     private string? _composePath;
     private string? _backupPath;
     internal string ResourcePath(BusinessUninstall.Grant grant) =>
-        grant.Inbound != null ? InboundCredentialTransition.Ledger(_paths) :
+        grant.Inbound != null ? InboundRecordTransition.Ledger(_paths) :
         grant.Certificate != null ? _certificatePath ?? throw new InvalidDataException() :
         grant.Compose != null ? _composePath ?? throw new InvalidDataException() :
         grant.Backup == null ? DatabasePath : _backupPath ?? throw new InvalidDataException();

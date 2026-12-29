@@ -73,7 +73,7 @@ internal static class CertificateUninstallChecks
                 var snapshot = registry.Snapshot(id);
                 var review = (await store.ReviewDeletionAsync(leaf, snapshot, default))!;
                 CertificateUninstallSelection Select() => new($"uplan-{Guid.NewGuid():N}", id, review.Revision,
-                    CertificateUninstallSelection.Digest(storage), FileCertificateStore.SelectorRevision(snapshot), InboundCredentialTransition.Generation(paths), now.AddMinutes(3));
+                    CertificateUninstallSelection.Digest(storage), FileCertificateStore.SelectorRevision(snapshot), InboundRecordTransition.Generation(paths), now.AddMinutes(3));
                 BusinessUninstall Service()
                 {
                     var service = new BusinessUninstall(factory, validity, NullLogger<BusinessUninstall>.Instance);
@@ -110,7 +110,7 @@ internal static class CertificateUninstallChecks
                 await issuer.StoppedAsync(default);
                 var target = removal.Inspect(true)!.Single();
                 True(removal.ResourcePath(target) == folder && target.Resource == $"certificates.leaves.{id:N}", "Wrong target.");
-                var orphan = InboundCredentialTransition.Ledger(paths) + ".uninstall";
+                var orphan = InboundRecordTransition.Ledger(paths) + ".uninstall";
                 Directory.CreateDirectory(Path.GetDirectoryName(orphan)!);
                 File.WriteAllText(orphan, "retained");
                 True(removal.Inspect(true) == null && !removal.Apply(target.Resource, null, default) &&

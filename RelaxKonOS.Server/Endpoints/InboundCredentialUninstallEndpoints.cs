@@ -22,7 +22,7 @@ internal static class InboundCredentialUninstallEndpoints
 
     internal static InboundCredentialReview? Review(BusinessRemovalScope scope, ProxyServerState state, Guid id)
     {
-        if (InboundCredentialTransition.Eligible(state, id) is not { } credential) return null;
+        if (InboundRecordTransition.Eligible(state, id) is not { } credential) return null;
         var revision = ProxyServerService.RemovalRevision(state, credential, state.Subscriptions.Where(s => s.CredentialId == id));
         var review = new InboundCredentialReview($"uplan-{Guid.NewGuid():N}", id, credential.Name, revision,
             DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds(), "");
@@ -70,7 +70,7 @@ internal static class InboundCredentialUninstallEndpoints
             {
                 if (!Verified(scope, id, request)) return Results.BadRequest();
                 var review = request!.Review;
-                var change = await InboundCredentialTransition.PrepareAsync(store, id, review.RemovalRevision, ct);
+                var change = await InboundRecordTransition.PrepareAsync(store, InboundRecordKind.Credential, id, review.RemovalRevision, ct);
                 if (change == null) return Results.Conflict();
                 var approved = http.RequestServices.GetRequiredService<BusinessUninstall>().AuthorizeInbound(http.User,
                     review.PlanId, DateTimeOffset.FromUnixTimeSeconds(review.ExpiresUnixSeconds), change, ct);

@@ -15,7 +15,7 @@ internal static class InboundCredentialTransitionChecks
         // Do not treat it as a new installation or discard it on the first write.
         var orphanPaths = new Paths(Path.Combine(root, "orphaned-inbound"));
         var orphanStore = new ProxyServerStore(orphanPaths, keys, instance);
-        var ledger = InboundCredentialTransition.Ledger(orphanPaths);
+        var ledger = InboundRecordTransition.Ledger(orphanPaths);
         var authority = Path.Combine(ProxyServerStore.AuthorityDirectory(orphanPaths), "proxy-server.head");
         foreach (var orphan in new[] { ledger + ".uninstall", authority + ".uninstall", ledger + ".expiry", ledger + ".expiry.new" })
         {
@@ -39,14 +39,14 @@ internal static class InboundCredentialTransitionChecks
         var publication = new ProxyServerMaterial(new(1, []), [new(target.Id, target.InboundIds, target.Value)], []);
         var subscription = new StoredSubscription(Guid.NewGuid(), target.Id, "opaque", ["uri"], DateTimeOffset.UtcNow, null, true);
         var state = ProxyServerState.Empty with { Credentials = [target, other], Subscriptions = [subscription] };
-        async Task<InboundCredentialTransition.Pending?> Prepare(ProxyServerState snapshot)
+        async Task<InboundRecordTransition.Pending?> Prepare(ProxyServerState snapshot)
         {
             await store.Gate.WaitAsync();
             try
             {
                 await store.WriteAsync(snapshot, default);
                 var review = ProxyServerService.RemovalRevision(snapshot, snapshot.Credentials[0], snapshot.Subscriptions);
-                return await InboundCredentialTransition.PrepareAsync(store, target.Id, review, default);
+                return await InboundRecordTransition.PrepareAsync(store, InboundRecordKind.Credential, target.Id, review, default);
             }
             finally { store.Gate.Release(); }
         }
@@ -60,15 +60,46 @@ internal static class InboundCredentialTransitionChecks
             state with { Subscriptions = [subscription with { Revoked = false }] }
         }) Require(await Prepare(blocked) == null);
 
+        // Give the two record kinds the same ID to catch cross-kind mistakes.
+        var principal = new StoredPrincipal(target.Id, "spare", "linked");
+        var sibling = new StoredPrincipal(target.PrincipalId, "in use", null);
+        var directory = state with { Principals = [principal, sibling] };
+        var revision = ProxyServerService.PrincipalRevision(principal, []);
+        async Task<InboundRecordTransition.Pending?> Select(ProxyServerState candidate, InboundRecordKind kind)
+        {
+            await store.Gate.WaitAsync();
+            try
+            {
+                await store.WriteAsync(candidate, default);
+                return await InboundRecordTransition.PrepareAsync(store, kind, principal.Id, revision, default);
+            }
+            finally { store.Gate.Release(); }
+        }
+        foreach (var blocked in new[]
+        {
+            directory with { Principals = [principal, principal] },
+            directory with { Principals = [principal with { RelaxKonOSUserId = null }] },
+            directory with { Principals = [principal with { DisplayName = "renamed" }] },
+            directory with { Credentials = [target with { PrincipalId = principal.Id }] },
+            directory with { PendingRollback = true },
+            directory with { PendingPublication = publication }
+        }) Require(await Select(blocked, InboundRecordKind.Principal) == null);
+        Require(await Select(directory, InboundRecordKind.Credential) == null);
+        Require(await Select(directory, (InboundRecordKind)0) == null);
+        var unused = await Select(directory, InboundRecordKind.Principal) ?? throw new InvalidOperationException();
+        Require(await unused.SealAsync(default) && unused.Selection.Commit(paths, () => true, () => { }, default));
+        Require(await store.MatchesAsync(directory with { Principals = [sibling] }, default));
+        Console.WriteLine("PASS unused principal handoff retains sibling, credential with matching ID and subscription.");
+
         var pending = await Prepare(state) ?? throw new InvalidOperationException();
         Require(await store.MatchesAsync(state, default));
-        Require(!File.Exists(InboundCredentialTransition.Ledger(paths) + ".uninstall"));
+        Require(!File.Exists(InboundRecordTransition.Ledger(paths) + ".uninstall"));
         await store.WriteAsync(state, default);
         Require(!await pending.SealAsync(default)); // Even identical content re-encrypted invalidates an approval.
         pending = await Prepare(state) ?? throw new InvalidOperationException();
         Require(await pending.SealAsync(default));
         Require(await store.MatchesAsync(state, default));
-        var prepared = InboundCredentialTransition.Ledger(paths) + ".uninstall";
+        var prepared = InboundRecordTransition.Ledger(paths) + ".uninstall";
         var original = await File.ReadAllBytesAsync(prepared);
         Require(!System.Text.Encoding.UTF8.GetString(original).Contains("private-", StringComparison.Ordinal));
         await File.WriteAllBytesAsync(prepared, [1, 2, 3]);
@@ -88,7 +119,7 @@ internal static class InboundCredentialTransitionChecks
         // only the sealed candidate. The previous ledger remains on disk here.
         pending = await Prepare(state) ?? throw new InvalidOperationException();
         Require(await pending.SealAsync(default));
-        var path = InboundCredentialTransition.Ledger(paths);
+        var path = InboundRecordTransition.Ledger(paths);
         var head = Path.Combine(ProxyServerStore.AuthorityDirectory(paths), "proxy-server.head");
         File.Move(prepared, path + ".staged");
         File.Move(head + ".uninstall", head, true);
