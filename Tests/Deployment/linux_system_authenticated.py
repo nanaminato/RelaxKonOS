@@ -135,7 +135,7 @@ if sys.argv[3:] in (["--tailscale-disabled"], ["--tailscale-reviewed"]):
     raise SystemExit(0)
 
 
-if sys.argv[3:] not in (["--certificate-create"], ["--certificate-remove"], ["--certificate-import"], ["--proxy-activation"], ["--external-mihomo"], ["--foreign-ledger"], ["--empty-ledger"]):
+if sys.argv[3:] not in (["--certificate-create"], ["--certificate-handoff"], ["--certificate-receipt"], ["--certificate-remove"], ["--certificate-import"], ["--proxy-activation"], ["--external-mihomo"], ["--foreign-ledger"], ["--empty-ledger"]):
     squid_listener = "gateway-proxy/squid/native/listener/"
     squid_unknown = dict(operationId="00000000-0000-0000-0000-000000000001")
     api(squid_listener + "apply", {"confirmed": False}, 401)
@@ -908,7 +908,7 @@ if sys.argv[3:] == ["--certificate-import"]:
     raise SystemExit(0)
 
 
-if sys.argv[3:] in (["--certificate-create"], ["--certificate-remove"]):
+if sys.argv[3:] in (["--certificate-create"], ["--certificate-handoff"], ["--certificate-receipt"], ["--certificate-remove"]):
     import hashlib
     import socket
     import ssl
@@ -941,6 +941,27 @@ if sys.argv[3:] in (["--certificate-create"], ["--certificate-remove"]):
         return operation
 
     baseline = handshake()
+    control = Path("/opt/leaf-control")
+    if sys.argv[3] == "--certificate-receipt":
+        expected = json.loads(control.read_bytes())
+        cid = expected["leaf"]
+        row, = api("certificates")
+        assert row["id"] == expected["retained"] and row["fingerprintSha256"] == expected["fingerprint"]
+        api("certificates/" + cid, expected=404)
+        receipt = api("certificates/uninstall/receipts/" + expected["plan"])
+        assert receipt == dict(planId=expected["plan"], certificateId=cid, removedVersions=1)
+        assert not api("certificates/" + cid + "/deployments/kestrel")["registered"]
+        print("PASS LinuxSystem certificate scoped receipt, retained sibling ID and fingerprint after reinstall", receipt["planId"], flush=True)
+        # Explicitly remove only the sibling created in this private boot.
+        route = "certificates/" + row["id"]
+        revision = api(route)["deletionReview"]["revision"]
+        assert api("privileged/elevation", dict(capability="CertificateDelete",
+                   target=route + "/delete/" + revision, password=password))["elevated"]
+        draft_key = str(uuid.uuid4())
+        terminal(api(route, dict(confirmed=True, expectedRevision=revision), 202, "DELETE"))
+        assert not api("certificates")
+        raise SystemExit(0)
+
     if sys.argv[3] == "--certificate-create":
         assert not api("certificates")
         assert api("privileged/elevation", dict(capability="CertificateCreateSelfSigned",
@@ -981,6 +1002,47 @@ if sys.argv[3:] in (["--certificate-create"], ["--certificate-remove"]):
     assert handshake() == fingerprint and api(route)["deletionReview"] == after
     print("PASS LinuxSystem missing grant, missing revision and stale pre-deployment review denied, served TLS leaf unchanged", flush=True)
 
+    if sys.argv[3] == "--certificate-handoff":
+        assert api("privileged/elevation", dict(capability="CertificateCreateSelfSigned",
+                   target="certificates/self-signed", password=password))["elevated"]
+        draft_key = str(uuid.uuid4())
+        issued = api("certificates/self-signed", dict(domains=["retained.example.test"], validityDays=7), 202)
+        terminal(issued)
+        sibling = api("certificates/" + issued["certificateId"])
+        control_route = route + "/uninstall/"
+
+        def offer():
+            review = api(control_route + "review", method="POST")
+            assert review["material"] == after and review["primaryDomain"] == record["primaryDomain"]
+            assert review["fingerprintSha256"] == record["fingerprintSha256"]
+            assert re.fullmatch("uplan-[a-f0-9]{32}", review["planId"])
+            body = dict(review=review, confirmed=True)
+            endpoint = control_route + "authorize"
+            api(endpoint, dict(body, confirmed=False), 400)
+            api(endpoint, dict(body, review=dict(review, primaryDomain="different.example.test")), 409)
+            api(endpoint, body, 403)
+            target = route + "/uninstall/" + review["planId"] + "/" + after["revision"]
+            assert api("privileged/elevation", dict(capability="CertificateDelete", target=target, password=password))["elevated"]
+            result = api(endpoint, body)
+            assert result["planId"] == review["planId"] and result["certificateId"] == cid
+            code = result["authorizationId"]
+            assert re.fullmatch("crt-" + cid.replace("-", "") + "-[a-f0-9]{64}", code)
+            api(endpoint, body, 409)
+            return result
+
+        first = offer()
+        revoke = "certificates/uninstall/revoke"
+        api(revoke, dict(authorizationId=first["authorizationId"]), 204)
+        api(revoke, dict(authorizationId=first["authorizationId"]), 404)
+        accepted = offer()
+        api("certificates/uninstall/receipts/" + accepted["planId"], expected=404)
+        assert handshake() == fingerprint
+        with control.open("xb") as output:
+            os.fchmod(output.fileno(), 0o600)
+            output.write(json.dumps(dict(leaf=cid, retained=sibling["id"], fingerprint=sibling["fingerprintSha256"],
+                revoked=first["authorizationId"], grant=accepted["authorizationId"], plan=accepted["planId"])).encode())
+        print("PASS LinuxSystem certificate purpose, plan, review tamper, cancellation, repeat and premature receipt checks", flush=True)
+        raise SystemExit(0)
     marker = root / "retain.txt"
     with marker.open("xb") as out:
         out.write(b"not certificate material")

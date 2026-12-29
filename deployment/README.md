@@ -541,6 +541,7 @@ Linux 系统版向 [systemd 隔离引导](../Tests/Deployment/linux_system_guard
 复核卸载时删除书签可使用以下专项入口。系统版用空白一次性实例，个人版用全新的普通用户测试目录。均需真实安装、停服和清空。
 
 - Linux 系统版在 [systemd 隔离引导](../Tests/Deployment/linux_system_guardian_boot.sh)的包摘要后追加 `--certificate-removal`。只在一次性私有系统内安装，使用 PAM 及专属 Helper 完成自签名证书签发、保留预检、Kestrel 换绑、按评审授权删除、TLS 握手、重启 Core 后按原请求键恢复回执和清空卸载。该模式不访问公共 CA。
+- 同一隔离引导追加 `--certificate-uninstall` 可验收第 6 阶段。创建两张本地证书，在默认 HTTPS 绑定上签发独立的单张卸载授权。保留卸载后核对材料和另一张证书，重装后复核安装身份、拒绝旧授权并按原计划读取回执，最后单独清理另一张证书并清空实例。
 - Linux 系统版在 [systemd 隔离引导](../Tests/Deployment/linux_system_guardian_boot.sh)的包摘要后追加 `--bookmark-uninstall`。只在隔离环境生成短期 PAM 身份。书签场景同时核验历史授权、重复访问后的失效、漏选任一类别时保留原服务进程、保留卸载与重装后的两份回执。
 - Linux 个人版向[个人版验收脚本](../Tests/Deployment/linux_user_stateless_acceptance.sh)传入包、摘要和 `false --bookmark-uninstall`。覆盖历史单项阻止清空、同网址访问导致评审失效、在线清空回执以及书签和历史两项授权。三次就绪提示分别对应注销中止、保留卸载与重装后查询回执并再次授权清空。仅向标准输入提供本机测试账号凭据。
 - Windows 系统版使用下述脚本的 `-ExerciseBookmarkUninstallOnly`，指定 `-Mode windowsSystem`、解压包位置 `-Bundle` 和 `-ConfirmMachineChanges`。脚本在虚拟机内创建限时普通账号，核对历史评审失效、书签和历史两项授权、重装回执与清空顺序，退出时核对并删除该账号和配置目录。

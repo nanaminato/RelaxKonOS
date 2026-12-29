@@ -35,7 +35,7 @@ def run(script, *args, expect=0):
     result = subprocess.run(['bash', bundle/'deployment/bootstrap'/script, '--non-interactive', *args],
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=100, text=True)
     if result.returncode != expect:
-        if Path('/opt/test-proxy-uninstall').is_file() or Path('/opt/test-compose-uninstall').is_file():
+        if Path('/opt/test-proxy-uninstall').is_file() or Path('/opt/test-compose-uninstall').is_file() or Path('/opt/test-certificate-uninstall').is_file():
             print('FAIL business uninstall checkpoint', result.returncode, 'expected', expect)
             for line in result.stdout.splitlines():
                 if line.startswith('uninstall-execution '):
@@ -91,6 +91,10 @@ def remove(*options, expect=0):
     if "--history-authorization" in options:
         expected.append(("ProcessExplicitBusinessData", "browser.history"))
         assert not re.search(r"(hst|bkm)-[a-f0-9]{64}", output)
+    if "--certificate-authorization" in options:
+        approval = options[options.index("--certificate-authorization") + 1]
+        expected.append(("ProcessExplicitBusinessData", "certificates.leaves." + approval.split("-")[1]))
+        assert "crt-" not in output
     if "--compose-authorization" in options:
         approval = options[options.index("--compose-authorization") + 1]
         expected.append(("ProcessExplicitBusinessData", "docker.compose-sources." + approval.split("-")[1]))
@@ -476,6 +480,33 @@ if certificate_removal:
     assert 'certificates.metadata' in denied and 'certificates.material' in denied
     assert original == [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
     print('PASS LinuxSystem certificate metadata and material blocked purge before stop')
+    if Path('/opt/test-certificate-uninstall').exists():
+        exercise('--certificate-handoff')
+        control = Path('/opt/leaf-control')
+        approved = json.loads(control.read_bytes())
+        option = '--certificate-authorization'
+        remove(option, approved['revoked'], expect=66)
+        remove(option, approved['grant'], '--remove-data', expect=64)
+        assert original == [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
+        print('PASS LinuxSystem revoked certificate approval and purge refused before stop')
+        material = data/'server/managed-certificates'
+        sibling = material/approved['retained']/'nginx-private.key'
+        stamp = sibling.stat().st_ino
+        remove(option, approved['grant'])
+        assert data.exists() and not program.exists() and not (material/approved['leaf']).exists()
+        assert sibling.stat().st_ino == stamp
+        print('PASS LinuxSystem certificate stage six removed only the authorized material and retained platform data')
+        first_identity = identity
+        identity = install(tls=True)
+        assert identity == first_identity
+        remove(option, approved['grant'], expect=66)
+        print('PASS LinuxSystem certificate approval replay refused under original installation identity')
+        exercise('--certificate-receipt')
+        control.unlink()
+        remove('--remove-data')
+        assert not data.exists() and not program.exists()
+        print('PASS LinuxSystem certificate handoff and cleanup')
+        raise SystemExit(0)
     exercise('--certificate-remove')
     assert pid('server') != original[0] and original[1:] == [pid(role) for role in ('guardian', 'privileged-helper')]
     remove('--remove-data')
