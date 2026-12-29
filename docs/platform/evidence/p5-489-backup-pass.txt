@@ -1,0 +1,5 @@
+PASS: zh-CN verified backup tab binds selection to the reviewed ID.
+PASS: en-US verified backup tab binds selection to the reviewed ID.
+PASS: ja-JP verified backup tab binds selection to the reviewed ID.
+PASS desktop backup uninstall review, control loss, mismatched grants, lost reply, close and revoke
+PASS desktop backup selection, confirmation, control loss, pending cleanup and receipt reconciliation.

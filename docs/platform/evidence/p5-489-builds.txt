@@ -1,0 +1,7 @@
+PASS app.relaxkonos.mobile.core.net.DeploymentHttpTest tests=17 skipped=0 failures=0 errors=0
+PASS app.relaxkonos.mobile.ui.manage.deployments.BackupRecoveryEditorTest tests=15 skipped=0 failures=0 errors=0
+PASS binary hashes for the isolated client handoff checks
+debug/app-debug.apk ed968b96a895079b1537253a4d29a57fad8983a268d2eb9973a59c30f59762c0
+androidTest/debug/app-debug-androidTest.apk 3deb42540f21f67299f6be598f562ceca4e78cb5a4aa721c9e4d0b65ef68f806
+RelaxKonOS.WindowPreviews.Tests.dll ae765e574c0a135e62576b1fa4223e8cde1303127b25ff9620469969d05e4c87
+RelaxKonOS.App.ApplicationDeployments.dll 84f130be5f8c745f2ea586954625e8071fc7f2e0a89265a28f89b50ee92da530

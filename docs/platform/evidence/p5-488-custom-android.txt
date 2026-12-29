@@ -1,0 +1,27 @@
+PASS android LinuxSystem backup LOGIN
+PASS android LinuxSystem backup INVENTORY
+PASS android LinuxSystem backup REVOKED
+PASS android held second grant through stage 6 and reported uncertain revoke after shutdown
+PASS temporary client transport and SSH loopback relay closed
+PASS LinuxSystem encrypted backup creation and automatic retention, limit 2
+PASS LinuxSystem two verified backups for the same application, selected older backup
+PASS backup uninstall review, authorize and revoke replies disallow storage and referrer disclosure
+PASS LinuxSystem preflight, mismatched confirmation rejected, deletion, replay rejected, source preserved
+PASS LinuxSystem retained application and ledger blocked purge before shutdown
+PASS android backup handoff replaced revoked fixture grant with a new plan for the retained object
+PASS LinuxSystem registered custom backup root, no default copy
+PASS LinuxSystem revoked, purge combination and ciphertext drift refused before shutdown
+PASS system uninstall uplan-bc7caae4aebd4c3aa408b39d952cdf7a steps 6 keep False purge False
+PASS selected older backup removed and adjacent encrypted object retained byte for byte
+PASS LinuxSystem stage six removed selected definition backup before program removal
+PASS LinuxSystem original installation identity and client grant replay refused without stopping Core
+PASS LinuxSystem sealed offline removal receipt available after reinstall
+PASS original secondary manifest remained intact and listed alone without the recovery key
+PASS LinuxSystem reinstalled without recovery key, original controller account read receipt and source
+PASS original adjacent ciphertext and file identity survived reinstall without recovery key
+PASS system uninstall uplan-4fab5ef530024192b4342b6354520eb4 steps 5 keep False purge False
+PASS LinuxSystem custom backup receipt from original directory without recovery key
+PASS LinuxSystem definition backup retention and removal
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+exit 0
+PASS private handoff directory removed

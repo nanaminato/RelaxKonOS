@@ -1,0 +1,21 @@
+PASS android LinuxSystem backup LOGIN
+PASS android LinuxSystem backup INVENTORY
+PASS android LinuxSystem backup REVOKED
+PASS android held second grant through stage 6 and reported uncertain revoke after shutdown
+PASS temporary client transport and SSH loopback relay closed
+PASS LinuxSystem encrypted backup creation and automatic single-object retention
+PASS backup uninstall review, authorize and revoke replies disallow storage and referrer disclosure
+PASS LinuxSystem preflight, mismatched confirmation rejected, deletion, replay rejected, source preserved
+PASS LinuxSystem retained application and ledger blocked purge before shutdown
+PASS android backup handoff replaced revoked fixture grant with a new plan for the retained object
+PASS LinuxSystem revoked, purge combination and ciphertext drift refused before shutdown
+PASS system uninstall uplan-ecf4f3fa1fd94aceb70b52ca971cde24 steps 6 keep False purge False
+PASS LinuxSystem stage six removed selected definition backup before program removal
+PASS LinuxSystem original installation identity and client grant replay refused without stopping Core
+PASS LinuxSystem sealed offline removal receipt available after reinstall
+PASS LinuxSystem reinstalled without recovery key, original controller account read receipt and source
+PASS system uninstall uplan-9b93124688f54ff9bd806eecc2499595 steps 5 keep False purge False
+PASS LinuxSystem definition backup retention and removal
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+exit 0
+PASS private handoff directory removed
