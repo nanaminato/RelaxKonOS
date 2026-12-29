@@ -55,6 +55,18 @@ internal static class NetworkInspectorChecks
             "Recording updates the action tooltip to Stop.");
         Check(view.FindControl<TextBlock>("EmptyTitle")!.Text == "正在等待请求…" && !reset.IsEffectivelyVisible,
             "Recording waits for requests without offering to clear an empty catalog.");
+        var sample = SampleEntries().First();
+        Check(diagnostics.ShouldCapture(new Uri("https://inspector.test/api/v1.0/backup-recovery/availability")),
+            "Ordinary backup traffic remains visible.");
+        foreach (var route in new[] { "uninstall/review", "uninstall/authorize", "uninstall/authorizations/example",
+                     "removal/review", "removal/apply" })
+        {
+            var path = "/api/v1.0/backup-recovery/backups/example/" + route;
+            var approvalUrl = "https://inspector.test" + path;
+            Check(!diagnostics.ShouldCapture(new Uri(approvalUrl)), "Never capture approval request or response bodies.");
+            diagnostics.Record(sample with { PathAndQuery = path });
+            diagnostics.Record(sample with { RequestUrl = approvalUrl });
+        }
         foreach (var entry in SampleEntries())
             diagnostics.Record(entry);
         Dispatcher.UIThread.RunJobs();

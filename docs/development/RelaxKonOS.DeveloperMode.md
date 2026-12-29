@@ -219,7 +219,7 @@ dotnet run --project Tools/RelaxKonOS.DevCli -- --profile default pack .\example
 
 ## 网络检查器
 
-`网络检查器` 是一个 RelaxKonOS 系统诊断窗口，不是开发包。通过 **设置 → 开发者 → 网络检查器** 或 `Ctrl+Shift+I` 打开。默认为关闭状态；关闭开发者模式或退出登录会立即停止录制并清除其内存日志。它仅显示经过脱敏处理的 RelaxKonOS REST 和 SignalR 摘要，从不显示令牌、cookie、媒体正文、终端数据或任意设备流量。
+`网络检查器` 是一个 RelaxKonOS 系统诊断窗口，不是开发包。通过 **设置 → 开发者 → 网络检查器** 或 `Ctrl+Shift+I` 打开。默认为关闭状态；关闭开发者模式或退出登录会立即停止录制并清除其内存日志。它仅显示经过脱敏处理的 RelaxKonOS REST 和 SignalR 摘要，从不显示令牌、cookie、媒体正文、终端数据或任意设备流量。桌面录制器在读取正文前跳过含 `/uninstall/` 或 `/removal/` 的路径，直接写入的记录也按路径及请求 URL 过滤，避免保存评审凭据和一次性授权码。
 
 ## 安全模型
 
