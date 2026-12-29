@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.WebServers;
@@ -10,8 +12,12 @@ namespace RelaxKonOS.Server.WebServer;
 internal sealed record NginxRetainedSelection(string PlanId, NginxRetainedInventory Target, DateTimeOffset ExpiresAt)
 {
     internal const string Kind = "webserver.nginx-retained";
+    private string ReceiptPlan => Target.Recovery?.OriginalPlanId ?? PlanId;
     internal bool Valid => OperatingSystem.IsWindows() && Target is { Id: var id, Revision.Length: 64, Files: > 0,
-        Directories: >= 0, Bytes: > 0 } && id != Guid.Empty && Target.Revision.All(char.IsAsciiHexDigitUpper);
+        Directories: >= 0, Bytes: > 0 } && id != Guid.Empty && Target.Revision.All(char.IsAsciiHexDigitUpper) &&
+        (Target.Recovery is not { } recovery || (recovery.OriginalPlanId != PlanId &&
+         RelaxKonOS.Protocol.Browser.BrowserApiRoutes.IsRemovalPlanId(recovery.OriginalPlanId) &&
+         recovery.Digest is { Length: 64 } && recovery.Digest.All(char.IsAsciiHexDigitUpper)));
 
     private const string Schema = """
         CREATE TABLE nginx_retained_removal_receipts (
@@ -39,10 +45,12 @@ internal sealed record NginxRetainedSelection(string PlanId, NginxRetainedInvent
 
     internal bool Stage(RelaxKonOsDbContext db, BusinessRemovalScope scope)
     {
+        if (Target.Recovery?.ReceiptCommitted == true)
+            return Find(db, scope, ReceiptPlan) == new NginxRetainedRemovalReceipt(ReceiptPlan, Target.Id, Target.Revision);
         if (!Exists(db)) db.Database.ExecuteSqlRaw(Schema);
         return Exists(db) && db.Database.ExecuteSqlInterpolated($"""
             INSERT INTO main.nginx_retained_removal_receipts(plan_id,retained_id,revision,user_id,workspace_id)
-            VALUES({PlanId},{Target.Id},{Target.Revision},{scope.UserId},{scope.WorkspaceId})
+            VALUES({ReceiptPlan},{Target.Id},{Target.Revision},{scope.UserId},{scope.WorkspaceId})
             """) == 1;
     }
 
@@ -59,11 +67,7 @@ internal sealed record NginxRetainedSelection(string PlanId, NginxRetainedInvent
                 Path.Combine(server, "webserver-operations.json"), out _)) return false;
         // An active instance or installation staging area can acquire new
         // references. Only detached retained siblings may coexist.
-        if (Directory.EnumerateFileSystemEntries(Parent).Any(p =>
-                !Path.GetFileName(p).StartsWith(NginxRetainedTree.Prefix, StringComparison.Ordinal) ||
-                !Guid.TryParseExact(Path.GetFileName(p)[NginxRetainedTree.Prefix.Length..], "N", out _) ||
-                (File.GetAttributes(p) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory))
-            return false;
+        _ = new NginxRetainedTree(Parent).Targets();
         if (db.Database.SqlQueryRaw<int>("""
             SELECT 1 AS Value FROM main.webserver_sites
             UNION ALL SELECT 1 FROM main.certificate_deployment_records
@@ -84,31 +88,58 @@ internal sealed record NginxRetainedSelection(string PlanId, NginxRetainedInvent
         return true;
     }
 
-    internal static NginxRetainedInventory Inventory(Guid id)
+    private static string Binding(BusinessRemovalScope scope, string databaseStamp) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+            $"{scope.UserId:N}/{scope.WorkspaceId:N}/{databaseStamp}")));
+
+    internal static NginxRetainedInventory Inventory(RelaxKonOsDbContext db, BusinessRemovalScope scope, Guid id)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         var tree = new NginxRetainedTree(Parent);
-        var summary = tree.ReadReceipt(id).Tree;
-        return new(id, summary.Revision, summary.Files, summary.Directories, summary.Bytes);
+        var pending = tree.ReadIntent(id, Binding(scope, BusinessUninstall.Stamp(db)));
+        var summary = (pending?.Intent.Original ?? tree.ReadReceipt(id)).Tree;
+        NginxRetainedRecovery? recovery = null;
+        if (pending != null)
+        {
+            var original = pending.Intent.PlanId;
+            var receipt = Find(db, scope, original);
+            if (receipt != null && (receipt.Id != id || receipt.Revision != summary.Revision))
+                throw new InvalidDataException();
+            recovery = new(original, pending.Revision, receipt != null);
+        }
+        return new(id, summary.Revision, summary.Files, summary.Directories, summary.Bytes, recovery);
     }
 
-    internal bool Matches(RelaxKonOsDbContext db, bool offline)
+    internal bool Matches(RelaxKonOsDbContext db, BusinessRemovalScope scope, bool offline)
     {
-        if (!OperatingSystem.IsWindows() || !Valid || !Detached(db) || Inventory(Target.Id) != Target) return false;
-        if (Exists(db) && db.Database.SqlQuery<int>($"""
-            SELECT 1 AS Value FROM main.nginx_retained_removal_receipts WHERE plan_id={PlanId} OR retained_id={Target.Id}
+        if (!OperatingSystem.IsWindows() || !Valid || !Detached(db) || Inventory(db, scope, Target.Id) != Target)
+            return false;
+        if (Target.Recovery?.ReceiptCommitted != true && Exists(db) && db.Database.SqlQuery<int>($"""
+            SELECT 1 AS Value FROM main.nginx_retained_removal_receipts
+            WHERE plan_id={PlanId} OR plan_id={ReceiptPlan} OR retained_id={Target.Id}
             """).Any()) return false;
-        return !offline || new NginxRetainedTree(Parent).Capture(PathOnDisk(), false, true).Tree.Revision == Target.Revision;
+        if (!offline) return true;
+        var tree = new NginxRetainedTree(Parent);
+        if (Target.Recovery is not { } recovery)
+            return tree.Capture(PathOnDisk(), false, true).Tree.Revision == Target.Revision;
+        var pending = tree.ReadIntent(Target.Id, Binding(scope, BusinessUninstall.Stamp(db)));
+        return pending?.Revision == recovery.Digest && tree.CanResume(pending, recovery.ReceiptCommitted);
     }
 
     internal string PathOnDisk() => OperatingSystem.IsWindows() && Valid
         ? new NginxRetainedTree(Parent).RetainedPath(Target.Id) : throw new InvalidDataException();
 
-    internal bool Commit(Func<bool> current, Action starting, CancellationToken ct)
+    // The transaction owns the receipt, while the protected journal survives
+    // rollback. Delete that journal only after the receipt is durable.
+    internal bool Commit(BusinessRemovalScope scope, string databaseStamp, Func<bool> current,
+        Action starting, Func<bool> commitReceipt, CancellationToken ct)
     {
         if (!OperatingSystem.IsWindows() || !Valid) return false;
         var tree = new NginxRetainedTree(Parent);
-        var witness = tree.ReadReceipt(Target.Id);
-        return witness.Tree.Revision == Target.Revision && tree.Remove(witness, current, starting, ct);
+        var pending = tree.Remove(Target.Id, Target.Revision, PlanId, Binding(scope, databaseStamp),
+            Target.Recovery?.Digest, Target.Recovery?.ReceiptCommitted == true, current, starting, ct);
+        if (pending == null || pending.Intent.PlanId != ReceiptPlan) return false;
+        starting();
+        return commitReceipt() && tree.Finish(pending);
     }
 }

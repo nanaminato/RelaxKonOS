@@ -29,7 +29,7 @@ internal static class NginxRetentionChecks
     internal static void Run()
     {
         var scope = new BusinessRemovalScope(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
-        var target = new NginxRetainedInventory(Guid.NewGuid(), new string('A', 64), 2, 3, 20);
+        var target = new NginxRetainedInventory(Guid.NewGuid(), new string('A', 64), 2, 3, 20, null);
         var review = NginxRetainedEndpoints.Review(scope, target);
         var request = new AuthorizeNginxRetention(review, true);
         Check(NginxRetainedEndpoints.Verified(scope, target.Id, request));
@@ -59,7 +59,20 @@ internal static class NginxRetentionChecks
                 tx.Rollback();
             }
             Check(NginxRetainedSelection.Find(db, scope, review.PlanId) == null);
-            Check(selection.Stage(db, scope));
+            var recovery = new NginxRetainedRecovery(review.PlanId, new string('B', 64), false);
+            var retryReview = NginxRetainedEndpoints.Review(scope, target with { Recovery = recovery });
+            var retry = new NginxRetainedSelection(retryReview.PlanId, retryReview.Target, selection.ExpiresAt);
+            Check(retry.Valid && !NginxRetainedEndpoints.Verified(scope, target.Id,
+                new(retryReview with { Target = target }, true)));
+            Check(!NginxRetainedEndpoints.Verified(scope, target.Id, new(retryReview with
+                { Target = target with { Recovery = recovery with { ReceiptCommitted = true } } }, true)));
+            Check(retry.Stage(db, scope));
+            Check(NginxRetainedSelection.Find(db, scope, retry.PlanId) == null);
+            var cleanup = retry with { Target = target with { Recovery = recovery with { ReceiptCommitted = true } } };
+            Check(cleanup.Stage(db, scope));
+            Check(!cleanup.Stage(db, scope with { WorkspaceId = Guid.NewGuid() }));
+            Check(!(cleanup with { Target = cleanup.Target with { Revision = new string('C', 64) } }).Stage(db, scope));
+            Console.WriteLine("PASS Windows Nginx recovery binds the first plan, requires new consent and cannot substitute a committed receipt.");
             Check(NginxRetainedSelection.Find(db, scope, review.PlanId) ==
                 new NginxRetainedRemovalReceipt(review.PlanId, target.Id, target.Revision));
             Check(NginxRetainedSelection.Find(db, scope with { UserId = Guid.NewGuid() }, review.PlanId) == null);
@@ -90,14 +103,23 @@ internal static class NginxRetentionChecks
             Reject(() => tree.Capture(retained, false, false));
             NginxRetainedTree.Summary Inspect() => tree.Capture(retained, false, true).Tree;
             Check(Inspect() == original);
+            var full = tree.Capture(retained, false, true);
+            var intent = new NginxRetainedTree.Intent(new(id, original), review.PlanId, "test", tree.Identify(marker),
+                full.Entries.Select(NginxRetainedTree.Intent.Fingerprint).ToArray());
+            Check(intent.Covers(full));
             var sample = Path.Combine(retained, "html", "sample");
             File.WriteAllText(sample, "edit");
+            Check(!intent.Covers(tree.Capture(retained, false, true)));
             Check(Inspect() != original);
             File.WriteAllText(sample, "site");
             Check(Inspect() == original);
             var saved = Path.Combine(parent, "previous");
             File.Move(sample, saved);
+            Check(intent.Covers(tree.Capture(retained, false, true)));
             File.Copy(saved, sample);
+            Check(!intent.Covers(tree.Capture(retained, false, true)));
+            Check(!JsonSerializer.Serialize(intent).Contains("sample", StringComparison.Ordinal));
+            Console.WriteLine("PASS Windows Nginx recovery accepts only original remaining members and stores no entry names.");
             Check(Inspect() != original);
             File.Delete(sample);
             File.Move(saved, sample);

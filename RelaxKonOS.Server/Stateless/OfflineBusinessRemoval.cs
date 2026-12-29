@@ -220,9 +220,12 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             {
                 using var tx = db.Database.BeginTransaction();
                 if (!Safe() || !nginx.Stage(db, grant.Scope) ||
-                    !nginx.Commit(StillApproved, () => NginxRemovalUncertain = true, ct) ||
-                    !BusinessUninstall.Consume(db, id)) return false;
-                tx.Commit();
+                    !nginx.Commit(grant.Scope, grant.DatabaseStamp, StillApproved, () => NginxRemovalUncertain = true, () =>
+                    {
+                        if (!BusinessUninstall.Consume(db, id)) return false;
+                        tx.Commit();
+                        return true;
+                    }, ct)) return false;
                 NginxRemovalUncertain = false;
                 next++;
                 return true;

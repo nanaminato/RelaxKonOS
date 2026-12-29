@@ -19,7 +19,7 @@ internal static class NginxRetainedEndpoints
 
     internal static void Map(RouteGroupBuilder manage)
     {
-        manage.MapGet(WebServerApiRoutes.Retained, (HttpContext http) => Access(http, (db, _, _) =>
+        manage.MapGet(WebServerApiRoutes.Retained, (HttpContext http) => Access(http, (db, scope, _) =>
         {
             if (!OperatingSystem.IsWindows() || !NginxRetainedSelection.Detached(db)) return Results.Conflict();
             var parent = NginxRetainedSelection.Parent;
@@ -30,17 +30,13 @@ internal static class NginxRetainedEndpoints
             var reader = new NginxRetainedTree(parent);
             var stamp = reader.IdentifyDirectory(parent);
             NginxRetainedTree.RequireProtected(parent, true);
-            foreach (var path in Directory.EnumerateFileSystemEntries(parent, NginxRetainedTree.Prefix + "*"))
-            {
-                if (results.Count >= 128 || !Guid.TryParseExact(Path.GetFileName(path)[NginxRetainedTree.Prefix.Length..], "N", out var id)
-                    || reader.RetainedPath(id) != path) return Results.Conflict();
-                results.Add(NginxRetainedSelection.Inventory(id));
-            }
+            foreach (var id in reader.Targets())
+                results.Add(NginxRetainedSelection.Inventory(db, scope, id));
             return reader.IdentifyDirectory(parent) == stamp ? Results.Ok(results.OrderBy(i => i.Id)) : Results.Conflict();
         }));
         manage.MapPost(WebServerApiRoutes.RetainedReview, (Guid id, HttpContext http) => Access(http, (db, scope, _) =>
             id != Guid.Empty && NginxRetainedSelection.Detached(db)
-                ? Results.Ok(Review(scope, NginxRetainedSelection.Inventory(id))) : Results.Conflict()));
+                ? Results.Ok(Review(scope, NginxRetainedSelection.Inventory(db, scope, id))) : Results.Conflict()));
         manage.MapPost(WebServerApiRoutes.RetainedAuthorize, (Guid id, AuthorizeNginxRetention request, HttpContext http) =>
             Access(http, (_, scope, business) =>
             {

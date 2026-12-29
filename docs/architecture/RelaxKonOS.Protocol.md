@@ -526,6 +526,8 @@ Windows 系统版下要求 `WebServersManage` 和当前工作区控制权。下�
 | `POST /uninstall/revoke` | 提交 `authorizationId`，成功 204，未找到可撤销的授权 404 |
 | `GET /uninstall/receipts/{plan}` | 原账号在原工作区读取计划号、目录编号和已移除修订。没有匹配回执返回 404 |
 
+清单和评审目标的 `recovery` 在正常情况下为空。中断后，`originalPlanId` 标识唯一的业务回执，`digest` 绑定受保护记录的身份和内容，`receiptCommitted` 表示该账号和工作区的原回执是否已经提交。数量与修订对应移除前的原清单。恢复须重新评审并签发新计划的授权，不得重放中断前的授权。已提交时只核对目录缺失并清理恢复记录，不再写第二份业务回执。
+
 同目录新授权替换旧授权。停服时重验会话与授权，卸载器仍须核实磁盘内容。签发授权本身不删除数据。[处置限制及失败核对](../applications/RelaxKonOS.WebServerManager.Design.md#独立处置-windows-系统版保留目录)。
 
 ### 入站代理凭据管理

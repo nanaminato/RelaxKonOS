@@ -63,7 +63,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
         internal bool Matches(RelaxKonOsDbContext db, Action<string>? bindBackup = null, Action<string>? bindCompose = null,
             Action<string>? bindCertificate = null, IProxyPlatformPaths? paths = null, bool sealedOnly = false, bool offline = false)
         {
-            if (Nginx != null) return Nginx.Matches(db, offline);
+            if (Nginx != null) return Nginx.Matches(db, Scope, offline);
             if (Inbound != null)
                 return paths != null && string.Equals(ProxyUninstallEvidence.StateDirectory(DirectoryOf(db)), paths.GetStateDirectory(),
                     OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) &&

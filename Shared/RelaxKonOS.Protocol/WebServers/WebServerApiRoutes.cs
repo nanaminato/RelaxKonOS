@@ -63,7 +63,9 @@ public static class WebServerApiRoutes
     public const string CancelOperationPattern = "/operations/{operationId:guid}/cancel";
 }
 
-public sealed record NginxRetainedInventory(Guid Id, string Revision, int Files, int Directories, long Bytes);
+public sealed record NginxRetainedRecovery(string OriginalPlanId, string Digest, bool ReceiptCommitted);
+public sealed record NginxRetainedInventory(Guid Id, string Revision, int Files, int Directories, long Bytes,
+    NginxRetainedRecovery? Recovery);
 public sealed record NginxRetainedReview(string PlanId, NginxRetainedInventory Target, long ExpiresUnixSeconds, string Proof);
 public sealed record AuthorizeNginxRetention(NginxRetainedReview Review, bool Confirmed);
 public sealed record NginxRetainedAuthorization(string PlanId, Guid Id, string AuthorizationId, DateTimeOffset ExpiresAt);
