@@ -327,6 +327,73 @@ internal static class InboundCredentialUninstallChecks
                 emptyReview with { Generation = new string('B', 64) }, emptyReview with { Proof = "" }
             }) True(!InboundRemovalEndpoints.VerifiedRetirement(scope, new(altered, true)), "Retirement proof ignored reviewed state.");
             Console.WriteLine("PASS P5 empty inbound retirement binds revision, count, generation, controller, plan and expiry.");
+            True(await store.ReviewEmptyAsync(default) == null, "A live inbound could be retired at uninstall.");
+            var preserved = new ProxyServerReceipt("accepted", Guid.NewGuid(), DateTimeOffset.UtcNow);
+            var empty = ProxyServerState.Empty with
+            {
+                Configuration = new(6, []),
+                Receipts = new() { ["receipt"] = preserved }
+            };
+            await store.WriteAsync(empty, default);
+            issuer = new BusinessUninstall(factory, validity, NullLogger<BusinessUninstall>.Instance);
+            async Task<InboundRetirementAuthorization> IssueRetirement()
+            {
+                await store.Gate.WaitAsync();
+                try
+                {
+                    var ledger = await store.ReviewEmptyAsync(default) ?? throw new InvalidOperationException("Missing empty ledger.");
+                    var review = InboundRemovalEndpoints.ReviewRetirement(scope, ledger, uninstall: true);
+                    var request = new ConfirmInboundRetirement(review, true);
+                    True(InboundRemovalEndpoints.VerifiedRetirement(scope, request, uninstall: true)
+                        && !InboundRemovalEndpoints.VerifiedRetirement(scope, request)
+                        && !InboundRemovalEndpoints.VerifiedRetirement(scope, retireRequest, uninstall: true)
+                        && !InboundRemovalEndpoints.VerifiedRetirement(scope with { SessionId = Guid.NewGuid() }, request, uninstall: true)
+                        && !InboundRemovalEndpoints.VerifiedRetirement(scope, request with { Confirmed = false }, uninstall: true),
+                        "Online and offline retirement proofs crossed scope.");
+                    var pending = await store.PrepareRetirementAsync(ledger,
+                        new(review.PlanId, scope.UserId, scope.WorkspaceId), default);
+                    var deadline = DateTimeOffset.FromUnixTimeSeconds(review.ExpiresUnixSeconds);
+                    True(pending != null && issuer.AuthorizeDraft(user, review.PlanId, deadline, pending, default) == null,
+                        "Retirement accepted as a draft.");
+                    return issuer.AuthorizeRetirement(user, review.PlanId, deadline, pending!, default)
+                        ?? throw new InvalidOperationException("Retirement authorization denied.");
+                }
+                finally { store.Gate.Release(); }
+            }
+
+            var cancelledRetirement = await IssueRetirement();
+            True(issuer.Revoke(scope, user, cancelledRetirement.AuthorizationId) && Removal(cancelledRetirement.AuthorizationId).Inspect(false) == null,
+                "Cancelled retirement still available.");
+            var changed = await IssueRetirement();
+            await store.WriteAsync(empty, default);
+            True(Removal(changed.AuthorizationId).Inspect(false) == null, "Retirement ignored a new file generation.");
+            var selectedRetirement = await IssueRetirement();
+            var codeId = selectedRetirement.AuthorizationId;
+            var targetId = "proxy.inbound-retirement." + selectedRetirement.PlanId[6..];
+            var retirement = Removal(codeId);
+            True(ProxyServerRoutes.IsRetirementAuthorization(codeId) && !ProxyServerRoutes.IsDraftAuthorization(codeId) &&
+                !OfflineBusinessRemoval.ValidSelection(codeId, false) && !OfflineBusinessRemoval.ValidSelection(codeId + "," + code, true) &&
+                new OfflineBusinessRemoval(directory, codeId, true, paths).Inspect(false) == null &&
+                retirement.Inspect(false)?.Single().Resource == targetId && retirement.Inspect(true) == null,
+                "Unexpected retirement selection or early handoff.");
+            await issuer.StoppedAsync(default);
+            var seal = ProxyServerStore.PreparedSeal(paths);
+            var bytes = File.ReadAllBytes(seal);
+            File.WriteAllBytes(seal, new byte[32]);
+            True(!retirement.Apply(targetId, null, default) && File.Exists(InboundRecordTransition.Ledger(paths)),
+                "Altered seal committed.");
+            File.WriteAllBytes(seal, bytes);
+            True(!retirement.Apply(draftTarget, null, default) && retirement.Apply(targetId, null, default) &&
+                Removal(codeId).Inspect(true) == null && ProxyServerStore.RetiredGeneration(paths) != null &&
+                !File.Exists(InboundRecordTransition.Ledger(paths)) && !File.Exists(seal),
+                "Retirement handoff failed or replayed.");
+            var retiredOwner = new ProxyServerStore.RetirementOwner(selectedRetirement.PlanId, scope.UserId, scope.WorkspaceId);
+            True(await store.RetirementReceiptAsync(retiredOwner, default) == new InboundRetirementReceipt(selectedRetirement.PlanId, 7, 1) &&
+                await store.RetirementReceiptAsync(retiredOwner with { WorkspaceId = Guid.NewGuid() }, default) == null &&
+                (await store.ReadAsync(default)).Receipts["receipt"] == preserved,
+                "Retirement lost the original receipt or crossed workspace.");
+            Console.WriteLine("PASS P5 stage six empty retirement, separate online proof, cancellation, stale generation, seal drift, retained replay metadata.");
+
         }
         finally { SqliteConnection.ClearPool(pool); root.Delete(true); }
     }

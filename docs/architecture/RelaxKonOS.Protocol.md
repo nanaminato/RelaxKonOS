@@ -526,9 +526,12 @@ Windows frps 生命周期另需 `FrpLifecycle + frps` 授权。Profile 与 frps 
 |---|---|---|---|
 | POST | `/api/v1.0/proxy-server/ledger/retirement/review` | 无 | 200，`InboundRetirementReview` 包含计划 ID、当前配置修订、保留的幂等回执数、文件代次、截止时间和校验值 |
 | POST | `/api/v1.0/proxy-server/ledger/retirement/confirm` | `ConfirmInboundRetirement`，完整评审与 `confirmed=true` | 200，`InboundRetirementReceipt` 返回计划 ID、新配置修订和保留回执数 |
+| POST | `/api/v1.0/proxy-server/ledger/retirement/uninstall/review` | 无 | 200，卸载专用 `InboundRetirementReview` |
+| POST | `/api/v1.0/proxy-server/ledger/retirement/uninstall/authorize` | `ConfirmInboundRetirement`，卸载评审与 `confirmed=true` | 200，`InboundRetirementAuthorization` 含计划号、一次性授权和到期时间 |
+| POST | `/api/v1.0/proxy-server/ledger/retirement/uninstall/revoke` | `RevokeInboundRetirement`，仅传 `authorizationId` | 204，撤销当前会话的待交接授权 |
 | GET | `/api/v1.0/proxy-server/ledger/retirement/receipts/{planId}` | 无 | 200，仅原账号及工作区可查当前处置回执。重新启用入站账本后返回 404 |
 
-评审有效期五分钟，绑定账号、设备、会话和工作区。确认缺失、内容变更、重启后旧评审或已过期返回 400。没有账本、业务数据尚存、文件代次改变、已处置或无法确认状态返回 409。确认成功将配置修订加一。响应丢失时用原计划 ID 查回执。重装保留原操作和订阅签发的幂等记录。处置不会替用户删除剩余业务对象，也不签发卸载授权码。见[空账本处置边界](../applications/RelaxKonOS.ProxyServer.Design.md#空入站账本的处置)。
+评审有效期五分钟，绑定账号、设备、会话和工作区。确认缺失、内容变更、重启后旧评审或已过期返回 400。没有账本、业务数据尚存、文件代次改变、已处置或无法确认状态返回 409。确认成功将配置修订加一。响应丢失时用原计划 ID 查回执。重装保留原操作和订阅签发的幂等记录。在线确认不会删除剩余业务对象，也不签发卸载授权码。卸载评审与在线评审不能混用。仅保留数据的系统版卸载接受 `inr-` 授权，第 6 阶段完成后复用原计划的处置回执。见[空账本处置边界](../applications/RelaxKonOS.ProxyServer.Design.md#空入站账本的处置)。
 
 `DELETE /api/v1.0/proxy-server/principals/{id}` 需要 `ProxyManage`、幂等键和 `DeleteProxyServerRecord`。与删除单条凭据相同，必须提交 `confirmed=true` 和当前记录的 `removalRevision` 作为 `expectedRevision`（64 位大写十六进制）。缺失或无效请求返回 400。202 表示已入队，执行时复核 ID、名称和关联账户，拒绝重复 ID 和任何仍有凭据的代理用户。
 

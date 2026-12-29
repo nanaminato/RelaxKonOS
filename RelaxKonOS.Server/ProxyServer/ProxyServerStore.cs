@@ -102,7 +102,7 @@ public sealed partial class ProxyServerStore(IProxyPlatformPaths paths, IDataPro
         // Unlike staging during the first write, these sidecars are produced
         // only after a committed generation. Never reset a partial restore.
         return Exists(ledger) || Exists(head) || Exists(ledger + ".expiry") || Exists(ledger + ".expiry.new") ||
-            Exists(ledger + InboundRecordTransition.Prepared) || Exists(head + InboundRecordTransition.Prepared);
+            Exists(ledger + InboundRecordTransition.Prepared) || Exists(head + InboundRecordTransition.Prepared) || Exists(PreparedSeal(paths));
     }
 
     // Keep loss of the protected ledger distinguishable from other failures

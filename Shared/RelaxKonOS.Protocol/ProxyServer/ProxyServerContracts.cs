@@ -27,6 +27,9 @@ public static class ProxyServerRoutes
     public const string Retirement = Root + "/ledger/retirement";
     public const string RetirementReview = Retirement + "/review";
     public const string RetirementConfirm = Retirement + "/confirm";
+    public const string RetirementUninstallReview = Retirement + "/uninstall/review";
+    public const string RetirementUninstallAuthorize = Retirement + "/uninstall/authorize";
+    public const string RetirementUninstallRevoke = Retirement + "/uninstall/revoke";
     public const string RetirementReceipt = Retirement + "/receipts/{planId}";
     public const string Drafts = Root + "/drafts";
     public const string Principals = Root + "/principals";
@@ -39,7 +42,8 @@ public static class ProxyServerRoutes
     public const string UninstallRevokePattern = "/uninstall/revoke";
     public const string UninstallReceiptPattern = "/uninstall/receipts/{planId}";
 
-    public static bool IsInboundAuthorization(string? value) => IsPrincipalAuthorization(value) || IsCredentialAuthorization(value) || IsSubscriptionAuthorization(value) || IsDraftAuthorization(value);
+    public static bool IsInboundAuthorization(string? value) => IsPrincipalAuthorization(value) || IsCredentialAuthorization(value) || IsSubscriptionAuthorization(value) || IsDraftAuthorization(value) || IsRetirementAuthorization(value);
+    public static bool IsRetirementAuthorization(string? value) => IsAuthorization(value, "inr-");
     public static bool IsDraftAuthorization(string? value) => IsAuthorization(value, "ind-");
     public static bool IsSubscriptionAuthorization(string? value) => IsAuthorization(value, "ins-");
     public static bool IsPrincipalAuthorization(string? value) => IsAuthorization(value, "inp-");
@@ -200,6 +204,9 @@ public sealed record InboundRetirementReview(string PlanId, long ConfigurationRe
     string Generation, long ExpiresUnixSeconds, string Proof);
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed record ConfirmInboundRetirement(InboundRetirementReview Review, bool Confirmed);
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+public sealed record RevokeInboundRetirement(string AuthorizationId);
+public sealed record InboundRetirementAuthorization(string PlanId, string AuthorizationId, DateTimeOffset ExpiresAt);
 public sealed record InboundRetirementReceipt(string PlanId, long ConfigurationRevision, int RetainedReceiptCount);
 
 public sealed record ProxyServerCredentialRequest(

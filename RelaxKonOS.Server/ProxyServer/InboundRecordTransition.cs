@@ -9,7 +9,7 @@ using RelaxKonOS.Server.Proxy;
 
 namespace RelaxKonOS.Server.ProxyServer;
 
-internal enum InboundRecordKind { Credential = 1, Principal = 2, Subscription = 3, Draft = 4 }
+internal enum InboundRecordKind { Credential = 1, Principal = 2, Subscription = 3, Draft = 4, Retirement = 5 }
 
 // Only the service identity can decrypt or issue a ledger. Keep the next head
 // outside the state backup just like the active head. Neither file goes into SQLite.
@@ -191,7 +191,12 @@ internal sealed record InboundRecordTransition(InboundRecordKind Kind, Guid Reco
                 if (!Selection.Matches(paths, false)) return false;
                 Discard(paths);
                 await CreateAsync(Ledger(paths) + Prepared, ledger, ct);
-                await CreateAsync(Head(paths) + Prepared, head, ct);
+                if (Selection.Kind == InboundRecordKind.Retirement)
+                {
+                    ProxyServerStore.PrepareSealDirectory(paths);
+                    await CreateAsync(ProxyServerStore.PreparedSeal(paths), head, ct);
+                }
+                else await CreateAsync(Head(paths) + Prepared, head, ct);
                 return Selection.Matches(paths, true);
             }
             finally { gate.Release(); }
@@ -212,7 +217,7 @@ internal sealed record InboundRecordTransition(InboundRecordKind Kind, Guid Reco
     // A later ordinary write invalidates any handoff left by a cancelled uninstall.
     internal static void Discard(IProxyPlatformPaths paths)
     {
-        foreach (var path in new[] { Head(paths) + Prepared, Ledger(paths) + Prepared })
+        foreach (var path in new[] { Head(paths) + Prepared, Ledger(paths) + Prepared, ProxyServerStore.PreparedSeal(paths) })
         {
             RuntimeSourceStore.RequireNoLinks(path);
             try { File.Delete(path); }
@@ -232,6 +237,7 @@ internal sealed record InboundRecordTransition(InboundRecordKind Kind, Guid Reco
     }
 
     internal bool Matches(IProxyPlatformPaths paths, bool sealedOnly) =>
+        Kind == InboundRecordKind.Retirement ? ProxyServerStore.RetirementMatches(paths, this, sealedOnly) :
         Source(paths) == Revision && (!sealedOnly ||
             DigestMatches(paths, Ledger(paths) + Prepared, MaxLedger, LedgerDigest) &&
             DigestMatches(paths, Head(paths) + Prepared, MaxHead, HeadDigest));
@@ -244,6 +250,8 @@ internal sealed record InboundRecordTransition(InboundRecordKind Kind, Guid Reco
         gate.WaitAsync(ct).GetAwaiter().GetResult();
         try
         {
+            if (Kind == InboundRecordKind.Retirement)
+                return ProxyServerStore.CommitRetirement(paths, this, approved, starting, ct);
             var ledger = Ledger(paths);
             var head = Head(paths);
             var staged = ledger + ".staged";

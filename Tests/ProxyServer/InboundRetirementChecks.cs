@@ -185,6 +185,28 @@ internal static class InboundRetirementChecks
             Check(await Open().MatchesAsync(expected, default) && !File.Exists(archive));
         }
         Console.WriteLine("PASS expiry admission alone blocks retirement, terminal executor history survives recovery and reactivation.");
+        var handoff = await store.ReviewEmptyAsync(default) ?? throw new Exception();
+        var pending = await store.PrepareRetirementAsync(handoff, plan, default) ?? throw new Exception();
+        Check(await pending.SealAsync(default) && pending.Selection.Matches(paths, true));
+        var prepared = ledger + InboundRecordTransition.Prepared;
+        var preparedSeal = ProxyServerStore.PreparedSeal(paths);
+        var fingerprint = File.ReadAllBytes(preparedSeal);
+        await Refuse(() => store.ReviewEmptyAsync(default));
+        Check(!File.Exists(journal));
+        Check(!pending.Selection.Commit(paths, () => false, () => throw new Exception(), default) &&
+            File.Exists(prepared) && File.Exists(ledger));
+        // A stopped coordinator died after the durable intent rename but before
+        // promoting the pre-sealed digest. Resume only this exact pair.
+        File.Move(prepared, journal);
+        File.WriteAllBytes(preparedSeal, new byte[32]);
+        await Refuse(() => Open().ReadAsync(default));
+        Check(File.Exists(ledger) && File.Exists(index) && File.Exists(head) && File.Exists(journal) && !File.Exists(seal));
+        File.WriteAllBytes(preparedSeal, fingerprint);
+        var recovered = await Open().ReadAsync(default);
+        Check(recovered.Configuration.Revision == handoff.Revision + 1 && recovered.Receipts.Count == handoff.Count &&
+            !File.Exists(preparedSeal) && !File.Exists(journal) && ProxyServerStore.RetiredGeneration(paths) != null);
+        await store.WriteAsync(recovered, default);
+        Console.WriteLine("PASS offline retirement intent recovered after restart, refused mismatched prepared seal before deletion.");
         var last = await store.ReviewEmptyAsync(default) ?? throw new Exception();
         Check(await store.BeginRetirementAsync(last, plan, default));
         File.WriteAllText(head, "replacement");

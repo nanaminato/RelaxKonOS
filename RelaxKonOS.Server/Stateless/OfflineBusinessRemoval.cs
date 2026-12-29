@@ -217,7 +217,8 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
                 using var tx = db.Database.BeginTransaction();
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 timeout.CancelAfter(TimeSpan.FromSeconds(10));
-                if (!Safe() || !InboundRemovalReceipts.Stage(db, grant) ||
+                // Retirement carries its scoped receipt in the sealed archive itself.
+                if (!Safe() || (inbound.Kind != InboundRecordKind.Retirement && !InboundRemovalReceipts.Stage(db, grant)) ||
                     !inbound.Commit(_paths, StillApproved, () => InboundRemovalUncertain = true, timeout.Token)
                     || !BusinessUninstall.Consume(db, id)) return false;
                 tx.Commit();

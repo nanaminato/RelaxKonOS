@@ -106,8 +106,16 @@ $chosen = & $select -InboundAuthorization $draft -ComposeAuthorization $code
 if ($chosen.Selection -cne "$code,$draft" -or ($chosen.Targets -join ',') -cne "$target,proxy.inbound-drafts.$index") {
     throw 'Unexpected inbound draft selection.'
 }
+$retire = "inr-$index-" + ('b'*64)
+$chosen = & $select -InboundAuthorization $retire -ComposeAuthorization $code
+if ($chosen.Selection -cne "$code,$retire" -or ($chosen.Targets -join ',') -cne "$target,proxy.inbound-retirement.$index") {
+    throw 'Unexpected inbound retirement selection.'
+}
 foreach ($bad in @(
     @{Mode='windowsUser'}, @{RemoveData=$true}, @{ResumePlan=('uplan-' + ('d'*32))},
+    @{InboundAuthorization=$retire;Mode='windowsUser'}, @{InboundAuthorization=$retire;RemoveData=$true},
+    @{InboundAuthorization=$retire;ResumePlan=('uplan-' + ('d'*32))},
+    @{InboundAuthorization=$retire.ToUpperInvariant()}, @{InboundAuthorization="$retire,$draft"},
     @{InboundAuthorization=$draft;Mode='windowsUser'}, @{InboundAuthorization=$draft;RemoveData=$true},
     @{InboundAuthorization=$draft;ResumePlan=('uplan-' + ('d'*32))},
     @{InboundAuthorization=$draft.ToUpperInvariant()}, @{InboundAuthorization="$draft,$subscription"},
@@ -132,3 +140,4 @@ $receipt.completed[1].targetId = $target
 try { Assert-PlanReceipt $receipt $plan $steps 3; throw 'Unrelated inbound credential accepted.' }
 catch { if ($_.Exception.Message -ne 'Unexpected uninstall checkpoint.') { throw } }
 Write-Output 'PASS Windows inbound credential system retain-only selection, order, shared limit and exact stage six receipt'
+Write-Output 'PASS Windows empty inbound retirement selection, ordering, retain-only and cross-kind restrictions'

@@ -290,25 +290,25 @@ internal static class InboundRemovalEndpoints
         });
     }
 
-    private static byte[] Proof(BusinessRemovalScope scope, InboundRetirementReview review) =>
+    private static byte[] Proof(BusinessRemovalScope scope, InboundRetirementReview review, bool uninstall) =>
         HMACSHA256.HashData(Key, JsonSerializer.SerializeToUtf8Bytes(new
         {
-            Kind = "retirement", scope.Binding, Review = review with { Proof = "" }
+            Kind = uninstall ? "retirement-uninstall" : "retirement", scope.Binding, Review = review with { Proof = "" }
         }));
 
-    internal static InboundRetirementReview ReviewRetirement(BusinessRemovalScope scope, ProxyServerStore.EmptyLedger ledger)
+    internal static InboundRetirementReview ReviewRetirement(BusinessRemovalScope scope, ProxyServerStore.EmptyLedger ledger, bool uninstall = false)
     {
         var review = new InboundRetirementReview($"uplan-{Guid.NewGuid():N}", ledger.Revision, ledger.Count,
             ledger.Generation, DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds(), "");
-        return review with { Proof = Convert.ToHexString(Proof(scope, review)) };
+        return review with { Proof = Convert.ToHexString(Proof(scope, review, uninstall)) };
     }
 
-    internal static bool VerifiedRetirement(BusinessRemovalScope scope, ConfirmInboundRetirement? request)
+    internal static bool VerifiedRetirement(BusinessRemovalScope scope, ConfirmInboundRetirement? request, bool uninstall = false)
     {
         if (request is not { Confirmed: true, Review: { Proof.Length: 64, Generation.Length: 64 } review } ||
             !BrowserApiRoutes.IsRemovalPlanId(review.PlanId) || !review.Proof.All(char.IsAsciiHexDigitUpper) ||
             review.ExpiresUnixSeconds <= DateTimeOffset.UtcNow.ToUnixTimeSeconds()) return false;
-        return CryptographicOperations.FixedTimeEquals(Proof(scope, review), Convert.FromHexString(review.Proof));
+        return CryptographicOperations.FixedTimeEquals(Proof(scope, review, uninstall), Convert.FromHexString(review.Proof));
     }
 
     private static void MapRetirement(IEndpointRouteBuilder app, string policy)
@@ -320,6 +320,32 @@ internal static class InboundRemovalEndpoints
             WithStore(http, coordinator, async (store, scope, ct) =>
                 await store.ReviewEmptyAsync(ct) is { } ledger
                     ? Results.Ok(ReviewRetirement(scope, ledger)) : Results.Conflict()));
+
+        group.MapPost(ProxyServerRoutes.RetirementUninstallReview, (HttpContext http, ModuleResidencyCoordinator coordinator) =>
+            WithStore(http, coordinator, async (store, scope, ct) =>
+                await store.ReviewEmptyAsync(ct) is { } ledger
+                    ? Results.Ok(ReviewRetirement(scope, ledger, uninstall: true)) : Results.Conflict()));
+
+        group.MapPost(ProxyServerRoutes.RetirementUninstallAuthorize, (ConfirmInboundRetirement? request, HttpContext http,
+            ModuleResidencyCoordinator coordinator) => WithStore(http, coordinator, async (store, scope, ct) =>
+        {
+            if (!VerifiedRetirement(scope, request, uninstall: true)) return Results.BadRequest();
+            var review = request!.Review;
+            var change = await store.PrepareRetirementAsync(new(review.ConfigurationRevision, review.RetainedReceiptCount,
+                review.Generation), new(review.PlanId, scope.UserId, scope.WorkspaceId), ct);
+            if (change == null) return Results.Conflict();
+            var approved = http.RequestServices.GetRequiredService<BusinessUninstall>().AuthorizeRetirement(http.User,
+                review.PlanId, DateTimeOffset.FromUnixTimeSeconds(review.ExpiresUnixSeconds), change, ct);
+            return approved == null ? Results.Conflict() : Results.Ok(approved);
+        }));
+
+        group.MapPost(ProxyServerRoutes.RetirementUninstallRevoke, (RevokeInboundRetirement? request, HttpContext http) =>
+        {
+            if (!Allowed(http, out var scope)) return Results.Forbid();
+            if (request == null || !ProxyServerRoutes.IsRetirementAuthorization(request.AuthorizationId)) return Results.BadRequest();
+            return http.RequestServices.GetRequiredService<BusinessUninstall>().Revoke(scope, http.User, request.AuthorizationId)
+                ? Results.NoContent() : Results.Conflict();
+        });
 
         group.MapPost(ProxyServerRoutes.RetirementConfirm, (ConfirmInboundRetirement? request, HttpContext http,
             ModuleResidencyCoordinator coordinator) => WithStore(http, coordinator, async (store, scope, ct) =>

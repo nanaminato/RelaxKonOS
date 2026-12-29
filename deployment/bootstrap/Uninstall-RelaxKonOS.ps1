@@ -109,12 +109,13 @@ if ($CertificateAuthorization) {
 }
 if ($InboundAuthorization) {
     if ($Mode -ne 'windowsSystem' -or $ResumePlan -or $RemoveData -or
-        $InboundAuthorization -cnotmatch '\A(?:inc|inp|ins|ind)-[0-9a-f]{32}-[0-9a-f]{64}\z') {
+        $InboundAuthorization -cnotmatch '\A(?:inc|inp|ins|ind|inr)-[0-9a-f]{32}-[0-9a-f]{64}\z') {
         throw 'Invalid inbound approval or uninstall mode.'
     }
     $kind = switch -CaseSensitive ($InboundAuthorization.Substring(0,3)) {
         'inp' { 'proxy.principals' }
         'ind' { 'proxy.inbound-drafts' }
+        'inr' { 'proxy.inbound-retirement' }
         'ins' { 'proxy.inbound-subscriptions' }
         'inc' { 'proxy.inbound' }
     }

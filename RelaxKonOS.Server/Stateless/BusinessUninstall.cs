@@ -49,7 +49,8 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
         ProxyRemovalSelection? Proxy, ProxyUninstallEvidence? Evidence, FrpcAccessStore.DraftRemoval? Tunnel,
         BackupUninstallSelection? Backup, ComposeUninstallSelection? Compose, CertificateUninstallSelection? Certificate, InboundRecordTransition? Inbound, long SecurityVersion, string Method, DateTimeOffset GrantedAt, DateTimeOffset ExpiresAt, string DatabaseStamp)
     {
-        internal string Kind => Inbound?.Kind == InboundRecordKind.Draft ? "proxy.inbound-drafts" :
+        internal string Kind => Inbound?.Kind == InboundRecordKind.Retirement ? "proxy.inbound-retirement" :
+            Inbound?.Kind == InboundRecordKind.Draft ? "proxy.inbound-drafts" :
             Inbound?.Kind == InboundRecordKind.Subscription ? "proxy.inbound-subscriptions" :
             Inbound?.Kind == InboundRecordKind.Principal ? "proxy.principals" :
             Inbound != null ? "proxy.inbound" : Certificate != null ? CertificateUninstallSelection.Kind : Compose != null ? ComposeUninstallSelection.Kind : Backup != null ? BackupUninstallSelection.Kind : Tunnel?.Target.DataId ?? Proxy?.DataId ?? BrowserDataId ?? throw new InvalidDataException();
@@ -90,7 +91,8 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
                 static bool Digest(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigitUpper);
                 if (Inventory != null || Proxy != null || Evidence != null || Tunnel != null || Backup != null || Compose != null ||
                     Certificate != null || !Enum.IsDefined(Inbound.Kind) || Inbound.RecordId == Guid.Empty || !Digest(Inbound.Revision) ||
-                    !Digest(Inbound.LedgerDigest) || !Digest(Inbound.HeadDigest)) return false;
+                    !Digest(Inbound.LedgerDigest) || !Digest(Inbound.HeadDigest) ||
+                    Inbound.Kind == InboundRecordKind.Retirement && PlanId != $"uplan-{Inbound.RecordId:N}") return false;
             }
             else if (Certificate != null)
             {
@@ -196,7 +198,8 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
 
     private static string Id(Grant grant, string json)
     {
-        var prefix = grant.Inbound?.Kind == InboundRecordKind.Draft ? $"ind-{grant.Inbound.RecordId:N}-" :
+        var prefix = grant.Inbound?.Kind == InboundRecordKind.Retirement ? $"inr-{grant.Inbound.RecordId:N}-" :
+            grant.Inbound?.Kind == InboundRecordKind.Draft ? $"ind-{grant.Inbound.RecordId:N}-" :
             grant.Inbound?.Kind == InboundRecordKind.Subscription ? $"ins-{grant.Inbound.RecordId:N}-" :
             grant.Inbound?.Kind == InboundRecordKind.Principal ? $"inp-{grant.Inbound.RecordId:N}-" :
             grant.Inbound != null ? $"inc-{grant.Inbound.RecordId:N}-" : grant.Certificate != null ? $"crt-{grant.Certificate.CertificateId:N}-" : grant.Compose != null ? $"cps-{grant.Compose.RecordId:N}-" : grant.Backup != null ? $"bdf-{grant.Backup.BackupId:N}-" : grant.Tunnel != null
@@ -280,6 +283,15 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
             BusinessRemovalScope.From(user) is not { } scope || deadline > DateTimeOffset.UtcNow.AddMinutes(5)) return null;
         var result = Issue(scope, user, plan, deadline, null, null, null, ct, inbound: pendingChange);
         return result == null ? null : new(plan, pendingChange.Selection.RecordId, result.Value.Id, result.Value.Expiry);
+    }
+
+    internal InboundRetirementAuthorization? AuthorizeRetirement(ClaimsPrincipal user, string plan, DateTimeOffset deadline,
+        InboundRecordTransition.Pending pendingChange, CancellationToken ct)
+    {
+        if (pendingChange.Selection.Kind != InboundRecordKind.Retirement ||
+            BusinessRemovalScope.From(user) is not { } scope || deadline > DateTimeOffset.UtcNow.AddMinutes(5)) return null;
+        var result = Issue(scope, user, plan, deadline, null, null, null, ct, inbound: pendingChange);
+        return result == null ? null : new(plan, result.Value.Id, result.Value.Expiry);
     }
 
     internal InboundDraftAuthorization? AuthorizeDraft(ClaimsPrincipal user, string plan, DateTimeOffset deadline,

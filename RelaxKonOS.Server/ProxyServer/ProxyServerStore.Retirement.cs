@@ -73,11 +73,18 @@ public sealed partial class ProxyServerStore
         return stamp + ":" + pinned.Digest(path, stamp, maximum);
     }
 
-    private Files Capture() => new(Snapshot(PathName, MaxReceipts), Snapshot(HeadPath, MaximumIndexBytes),
-        Snapshot(ExpiryPath, MaximumIndexBytes));
+    private static string Head(IProxyPlatformPaths paths) => Path.Combine(AuthorityDirectory(paths), "proxy-server.head");
 
-    private void RequireNoCandidates()
+    private static Files Capture(IProxyPlatformPaths paths)
     {
+        var ledger = InboundRecordTransition.Ledger(paths);
+        return new(Snapshot(ledger, MaxReceipts), Snapshot(Head(paths), MaximumIndexBytes),
+            Snapshot(ledger + ".expiry", MaximumIndexBytes));
+    }
+
+    private void RequireNoCandidates(bool allowPreparedSeal = false)
+    {
+        if (!allowPreparedSeal && Exists(PreparedSeal(paths))) throw InvalidArchive();
         if (Exists(ExpiryPath + ".new") || Exists(PathName + InboundRecordTransition.Prepared) ||
             Exists(HeadPath + InboundRecordTransition.Prepared) || Exists(StagedPath) ||
             Exists(StagedPath + ".new") || Exists(HeadPath + ".new")) throw InvalidArchive();
@@ -120,7 +127,7 @@ public sealed partial class ProxyServerStore
         if (HasRetirement(paths) || !HasPublicationFiles(paths)) return null;
         RequireNoCandidates();
         var before = InboundRecordTransition.Source(paths);
-        var source = Capture();
+        var source = Capture(paths);
         var current = await OpenCurrentAsync(ct) ?? throw InvalidArchive();
         await using var stream = current.Stream;
         using var reader = new StreamReader(stream);
@@ -130,10 +137,10 @@ public sealed partial class ProxyServerStore
         // as empty by projecting it onto today's model.
         if (!Empty(state) || raw != JsonSerializer.Serialize(state, Json)) return null;
         if (source.Expiry != null && await ReadIndexAsync(ct) != new ExpiryIndex(current.Digest, default)) return null;
-        if (source != Capture() || before != InboundRecordTransition.Source(paths)) return null;
+        if (source != Capture(paths) || before != InboundRecordTransition.Source(paths)) return null;
         RequireNoCandidates();
         var review = new EmptyLedger(state.Configuration.Revision, state.Receipts.Count,
-            Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(source))));
+            Generation(source));
         return (review, new(new("", Guid.Empty, Guid.Empty), checked(review.Revision + 1), state.Receipts, source)
         {
             LastExpiryClaim = state.LastExpiryClaim,
@@ -143,14 +150,79 @@ public sealed partial class ProxyServerStore
 
     internal async Task<EmptyLedger?> ReviewEmptyAsync(CancellationToken ct) => (await InspectEmptyAsync(ct))?.Review;
 
+    private byte[] ProtectRetirement(ArchiveRecord record, RetirementOwner owner)
+    {
+        var payload = _archiveProtector!.Protect(JsonSerializer.SerializeToUtf8Bytes(record with { Owner = owner }, Json));
+        byte[] bytes = [.. ReceiptHeader, .. payload];
+        if (bytes.Length > MaxReceipts) throw InvalidArchive();
+        return bytes;
+    }
+
+    internal async Task<InboundRecordTransition.Pending?> PrepareRetirementAsync(EmptyLedger expected,
+        RetirementOwner owner, CancellationToken ct)
+    {
+        if (await InspectEmptyAsync(ct) is not { } inspected || inspected.Review != expected) return null;
+        var bytes = ProtectRetirement(inspected.Record, owner);
+        var digest = SHA256.HashData(bytes);
+        var plan = Guid.ParseExact(owner.PlanId.AsSpan(6), "N");
+        return new(new(InboundRecordKind.Retirement, plan, expected.Generation,
+            Convert.ToHexString(digest), Convert.ToHexString(SHA256.HashData(digest))), paths, bytes, digest);
+    }
+
+    internal static string PreparedSeal(IProxyPlatformPaths paths) => Seal(paths) + InboundRecordTransition.Prepared;
+
+    internal static void PrepareSealDirectory(IProxyPlatformPaths paths)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var directory = Path.GetDirectoryName(Seal(paths))!;
+        RuntimeSourceStore.RequireNoLinks(directory);
+        Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        FlushParent(directory);
+    }
+
+    private static string Generation(Files files) =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(files)));
+
+    internal static bool RetirementMatches(IProxyPlatformPaths paths, InboundRecordTransition selection, bool sealedOnly)
+    {
+        if (HasRetirement(paths) || Exists(Head(paths) + InboundRecordTransition.Prepared)
+            || Exists(InboundRecordTransition.Ledger(paths) + ".expiry.new")) return false;
+        _ = InboundRecordTransition.Source(paths);
+        var files = Capture(paths);
+        if (files.Ledger == null || files.Head == null || Generation(files) != selection.Revision) return false;
+        if (!sealedOnly) return true;
+        var staged = Pinned(InboundRecordTransition.Ledger(paths) + InboundRecordTransition.Prepared, MaxReceipts);
+        var digest = SHA256.HashData(staged);
+        return staged.AsSpan().StartsWith(ReceiptHeader) && Convert.ToHexString(digest) == selection.LedgerDigest
+            && Convert.ToHexString(SHA256.HashData(digest)) == selection.HeadDigest
+            && digest.AsSpan().SequenceEqual(Pinned(PreparedSeal(paths), 32));
+    }
+
+    // The stopped coordinator has no key ring. Only the exact protected intent
+    // prepared by the authorized Core can become a recoverable retirement.
+    internal static bool CommitRetirement(IProxyPlatformPaths paths, InboundRecordTransition selection,
+        Func<bool> approved, Action starting, CancellationToken ct)
+    {
+        var original = Capture(paths);
+        if (Generation(original) != selection.Revision || !RetirementMatches(paths, selection, true)
+            || !approved() || ct.IsCancellationRequested) return false;
+        var ledger = InboundRecordTransition.Ledger(paths);
+        var journal = ledger + Retiring;
+        starting();
+        File.Move(ledger + InboundRecordTransition.Prepared, journal);
+        FlushParent(journal);
+        var bytes = Pinned(journal, MaxReceipts);
+        if (Convert.ToHexString(SHA256.HashData(bytes)) != selection.LedgerDigest) throw InvalidArchive();
+        FinishRetirement(paths, original, bytes, journal);
+        return RetiredGeneration(paths) != null;
+    }
+
     // The durable intent is the point of no return. After it is written,
     // recovery must be possible without the original HTTP client or its session.
     internal async Task<bool> BeginRetirementAsync(EmptyLedger expected, RetirementOwner owner, CancellationToken ct)
     {
         if (await InspectEmptyAsync(ct) is not { } inspected || inspected.Review != expected) return false;
-        var payload = _archiveProtector!.Protect(JsonSerializer.SerializeToUtf8Bytes(inspected.Record with { Owner = owner }, Json));
-        byte[] bytes = [.. ReceiptHeader, .. payload];
-        if (bytes.Length > MaxReceipts) throw InvalidArchive();
+        var bytes = ProtectRetirement(inspected.Record, owner);
         await WriteAtomicAsync(Journal, bytes, ct);
         return true;
     }
@@ -196,28 +268,33 @@ public sealed partial class ProxyServerStore
 
     private async Task RecoverRetirementAsync(CancellationToken ct)
     {
-        RequireNoCandidates();
+        RequireNoCandidates(allowPreparedSeal: true);
         if (Exists(Archive(paths)) || Exists(Journal + ".new")) throw InvalidArchive();
         var bytes = Pinned(Journal, MaxReceipts);
         var record = Unseal(bytes);
+        if (!Exists(Seal(paths)) && !Exists(PreparedSeal(paths)))
+        {
+            if (Capture(paths) != record.Source) throw InvalidArchive();
+            PrepareSealDirectory(paths);
+            await WriteAtomicAsync(Seal(paths), SHA256.HashData(bytes), ct);
+        }
+        FinishRetirement(paths, record.Source, bytes, Journal);
+    }
+
+    private static void FinishRetirement(IProxyPlatformPaths paths, Files original, byte[] bytes, string journal)
+    {
         var digest = SHA256.HashData(bytes);
         var seal = Seal(paths);
-        var original = record.Source;
-        var now = Capture();
-        // A restart can only finish a prefix of expiry -> ledger -> authority.
-        // Verify every remaining file before touching any of them.
+        var now = Capture(paths);
+        // Only a prefix of expiry -> ledger -> authority can have completed.
         if (now != original && now != (original with { Expiry = null }) &&
             now != new Files(null, original.Head, null) && now != new Files(null, null, null)) throw InvalidArchive();
-        if (!Exists(seal))
+        if (Exists(PreparedSeal(paths)))
         {
-            if (now != original) throw InvalidArchive();
-            if (OperatingSystem.IsLinux())
-            {
-                var directory = Path.GetDirectoryName(seal)!;
-                Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-                FlushParent(directory);
-            }
-            await WriteAtomicAsync(seal, digest, ct);
+            if (now != original || Exists(seal) || !digest.AsSpan().SequenceEqual(Pinned(PreparedSeal(paths), 32)))
+                throw InvalidArchive();
+            File.Move(PreparedSeal(paths), seal);
+            FlushParent(seal);
         }
         if (!digest.AsSpan().SequenceEqual(Pinned(seal, 32)) || Exists(seal + ".new")) throw InvalidArchive();
         void Finish(string path, string? expected, int maximum)
@@ -225,13 +302,14 @@ public sealed partial class ProxyServerStore
             if (Snapshot(path, maximum) != expected) throw InvalidArchive();
             if (expected != null) Remove(path);
         }
-        Finish(ExpiryPath, now.Expiry, MaximumIndexBytes);
-        Finish(PathName, now.Ledger, MaxReceipts);
-        Finish(HeadPath, now.Head, MaximumIndexBytes);
-        if (Capture() != new Files(null, null, null) || !bytes.AsSpan().SequenceEqual(Pinned(Journal, MaxReceipts)))
+        var ledger = InboundRecordTransition.Ledger(paths);
+        Finish(ledger + ".expiry", now.Expiry, MaximumIndexBytes);
+        Finish(ledger, now.Ledger, MaxReceipts);
+        Finish(Head(paths), now.Head, MaximumIndexBytes);
+        if (Capture(paths) != new Files(null, null, null) || !bytes.AsSpan().SequenceEqual(Pinned(journal, MaxReceipts)))
             throw InvalidArchive();
-        File.Move(Journal, Archive(paths));
-        FlushParent(Journal);
+        File.Move(journal, Archive(paths));
+        FlushParent(journal);
     }
 
     private static bool Preserved(ProxyServerState state, ArchiveRecord archive) =>
