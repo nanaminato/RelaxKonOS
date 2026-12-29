@@ -423,8 +423,43 @@ if Path('/opt/test-compose-discard').is_file():
     import hashlib
     password = secrets.token_urlsafe(32)
     subprocess.run(['chpasswd'], input='rktest:' + password + '\n', text=True, check=True, timeout=15)
-    root = data/'docker-compose'
+    custom = Path('/opt/test-compose-custom').is_file()
+    root = data/('server/custom-compose' if custom else 'docker-compose')
+    def configure_root():
+        if not custom:
+            return
+        import http.client
+        drop = Path('/run/systemd/system/relaxkonos-server.service.d')
+        drop.mkdir(parents=True, exist_ok=True)
+        settings = drop/'source.env'
+        override = drop/'source.conf'
+        settings.write_text(f'DockerCompose__DataDirectory={root}\n')
+        override.write_text(f'[Service]\nEnvironmentFile={settings}\n')
+        try:
+            subprocess.run(['systemctl', 'daemon-reload'], check=True)
+            subprocess.run(['systemctl', 'restart', 'relaxkonos-server'], check=True, timeout=45)
+            for _ in range(200):
+                health = http.client.HTTPConnection('127.0.0.1', 5000, timeout=2)
+                try:
+                    health.request('GET', '/healthz')
+                    if health.getresponse().status == 200:
+                        break
+                except OSError:
+                    pass
+                finally:
+                    health.close()
+                time.sleep(.15)
+            else:
+                raise AssertionError('Server startup timeout')
+        finally:
+            override.unlink()
+            settings.unlink()
+            subprocess.run(['systemctl', 'daemon-reload'], check=True)
+        with sqlite3.connect(f'file:{data}/server/relaxkonos.db?mode=ro', uri=True) as db:
+            assert db.execute("SELECT count(*) FROM docker_compose_roots WHERE relative_path='server/custom-compose'").fetchone() == (1,)
+        db.close()
     def session(flag):
+        configure_root()
         current = Path(f'/proc/{pid("server")}/exe').resolve(strict=True)
         assert (program/'current/server/RelaxKonOS.Server').samefile(current)
         assert json.loads((data/'install-state.json').read_bytes())['dockerAccess'] is True
@@ -437,7 +472,7 @@ if Path('/opt/test-compose-discard').is_file():
         before = [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
         assert all(before)
         denial = remove('--remove-data', expect=66)
-        assert 'retained=docker.docker-compose.sources' in denial
+        assert ('retained=docker.custom-compose.sources' if custom else 'retained=docker.docker-compose.sources') in denial
         assert [pid(role) for role in ('server', 'guardian', 'privileged-helper')] == before
         assert snapshot() == saved
     session('--compose-retain')
@@ -476,6 +511,39 @@ if Path('/opt/test-compose-discard').is_file():
         finally:
             subprocess.run(['docker', 'volume', 'rm', volume], check=True, stdout=subprocess.DEVNULL, timeout=10)
         print('PASS before freeze refused cancelled and superseded approvals, conflicting purge, duplicate, lost Docker policy and new volume')
+        if custom:
+            # Alter the Engine only after the installed Core has drained and
+            # exited. The first post-stop verification must abort the freeze.
+            hook = Path('/opt/late-compose-volume')
+            hook.mkdir(mode=0o700)
+            wrapper = hook/'systemctl'
+            wrapper.write_text("""#!/bin/bash
+set -eu
+/usr/bin/systemctl "$@"
+if [[ $# == 2 && $1 == stop && $2 == relaxkonos-server.service ]]; then
+    [[ $(/usr/bin/systemctl show "$2" -p MainPID --value) == 0 ]]
+    /usr/bin/docker volume create --label com.docker.compose.project="$TEST_PROJECT" "fixture-$TEST_PROJECT" >/dev/null
+fi
+""")
+            wrapper.chmod(0o700)
+            refusal = subprocess.run(['bash', bundle/'deployment/bootstrap/uninstall-relaxkonos.sh',
+                '--non-interactive', '--expected-installation-id', identity, '--compose-authorization', active],
+                env=dict(os.environ, PATH=str(hook)+':'+os.environ['PATH'], TEST_PROJECT=project),
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=110)
+            assert refusal.returncode == 66 and not pid('server') and snapshot() == saved
+            assert subprocess.check_output(['docker', 'volume', 'ls', '-q'], text=True).splitlines() == [volume]
+            failed, = [json.loads(row.removeprefix('uninstall-execution ')) for row in refusal.stdout.splitlines()
+                       if row.startswith('uninstall-execution ')]
+            assert not failed['completed'] and failed['failed'][0]['stage'] == 'FreezeConflictingWrites'
+            assert any(row['stage'] == 'ProcessExplicitBusinessData' for row in failed['notExecuted'])
+            assert program.exists() and (guardian/'program').exists()
+            subprocess.run(['docker', 'volume', 'rm', volume], check=True, stdout=subprocess.DEVNULL, timeout=10)
+            Path('/opt/compose-handoff').unlink()
+            old = active
+            session('--compose-handoff')
+            _, _, active = json.loads(Path('/opt/compose-handoff').read_bytes())
+            deny(old)
+            print('PASS registered custom root, new volume after Core stop blocked stage 6 and preserved programs, old grant refused on restart')
         remove('--compose-authorization', active)
         assert not program.exists() and data.is_dir() and snapshot() == {
             Path('stack-operations.json'): saved[Path('stack-operations.json')]}

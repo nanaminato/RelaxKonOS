@@ -1386,6 +1386,8 @@ if sys.argv[3:] in (["--draft-live"], ["--compose-retain"], ["--compose-discard"
     name = previous["name"] if discard else "rkhttp" + uuid.uuid4().hex
     assert re.fullmatch("rkhttp[a-f0-9]{32}", name)
     root = Path("/var/lib/relaxkonos/docker-compose")
+    if (retain or discard) and Path("/opt/test-compose-custom").is_file():
+        root = root.parent/"server/custom-compose"
     directory = root / name
     assert directory.exists() == discard and not directory.is_symlink() and not root.is_symlink()
     source = directory / "compose.source.yaml"
