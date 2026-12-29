@@ -1,4 +1,4 @@
-"""Run isolated WindowsSystem backup, proxy, Compose or tunnel handoffs from an Android emulator.
+"""Run isolated WindowsSystem backup, proxy, certificate, Compose or tunnel handoffs from an Android emulator.
 
 Uses a pinned SSH alias and a temporary APK pair in a read-only test AVD.
 Neither test credentials nor live authorization codes belong in argv or logs.
@@ -13,6 +13,7 @@ import queue
 import re
 import secrets
 import socket
+import ssl
 import subprocess
 import threading
 import time
@@ -44,8 +45,9 @@ def run(args):
 
     backup_case = args.kind == "backup"
     proxy_case = args.kind == "proxy"
+    certificate_case = args.kind == "certificate"
     compose_case = args.kind == "compose"
-    scenario = ("-ExerciseComposeAndroidOnly" if compose_case else
+    scenario = ("-ExerciseCertificateAndroidOnly" if certificate_case else "-ExerciseComposeAndroidOnly" if compose_case else
                 "-ExerciseBackupAndroidOnly" if backup_case else "-ExerciseProxyAndroidOnly" if proxy_case else
                 "-ExerciseTunnelAndroid " + args.kind.split("-")[1])
     test = Path(__file__).with_name("WindowsStatelessAcceptance.ps1")
@@ -69,6 +71,10 @@ try {
     exit 1
 }
 """.replace("VERSION", args.release).replace("SCRIPT", digest).replace("ARCHIVE", args.sha256).replace("SCENARIO", scenario)
+    if certificate_case:
+        helper = hashlib.sha256(test.with_name("WindowsCertificateFixtureClient.ps1").read_bytes()).hexdigest()
+        script = script.replace("try {", r"""if ((Get-FileHash -LiteralPath "$root\WindowsCertificateFixtureClient.ps1").Hash -ne 'HELPER') {throw 'HTTPS fixture changed'}
+try {""".replace("HELPER", helper), 1)
     encoded = base64.b64encode(script.encode("utf-16le")).decode("ascii")
     with ExitStack() as stack:
         def child(command):
@@ -110,7 +116,7 @@ try {
                     print(line, flush=True)
                 if re.fullmatch("FIXTURE ERROR [0-9]+", line):
                     raise RuntimeError(line)
-                if re.fullmatch(r"PASS WindowsSystem [A-Za-z0-9 ,.-]+", line) and not re.search("cps-|bdf-|tpf-|tdf-|sub-|prf-", line):
+                if re.fullmatch(r"PASS WindowsSystem [A-Za-z0-9 ,.-]+", line) and not re.search("crt-|cps-|bdf-|tpf-|tdf-|sub-|prf-", line):
                     print(line, flush=True)
                     passed.add(line)
 
@@ -121,7 +127,12 @@ try {
         password = "Aa1!" + secrets.token_hex(30)
         send(password)
         ready = until("MOBILE ")
-        if compose_case:
+        if certificate_case:
+            require(re.fullmatch(r"MOBILE [0-9]{4,5} rkbook[0-9a-f]{12} [A-F0-9]{64} [0-9a-f-]{36}", ready),
+                    "Invalid certificate fixture")
+            _, remote, user, owner, record = ready.split()
+            require(re.fullmatch("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", record), "Invalid certificate ID")
+        elif compose_case:
             require(re.fullmatch(r"MOBILE [0-9]{4,5} rkbook[0-9a-f]{12} retired", ready), "Invalid Compose target")
             _, remote, user, _ = ready.split()
             print("PASS WindowsSystem fresh Compose fixture ready", flush=True)
@@ -140,8 +151,18 @@ try {
         tunnel = child(ssh + ["-N", "-L", f"127.0.0.1:{port}:127.0.0.1:{remote}", args.host])
         for _ in range(30):
             require(tunnel.poll() is None, "SSH listener failed")
-            check = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+            if certificate_case:
+                # The VM reports the exact leaf digest over the pinned SSH channel.
+                context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                context.check_hostname = False
+                context.verify_mode = ssl.CERT_NONE
+                check = http.client.HTTPSConnection("127.0.0.1", port, timeout=3, context=context)
+            else:
+                check = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
             try:
+                if certificate_case:
+                    check.connect()
+                    require(hashlib.sha256(check.sock.getpeercert(True)).hexdigest().upper() == owner, "Unexpected TLS leaf")
                 check.request("GET", "/healthz")
                 if check.getresponse().status == 200:
                     break
@@ -153,11 +174,18 @@ try {
         else:
             raise RuntimeError("No health response")
 
-        name = ("rk-compose-" if compose_case else "rk-backup-" if backup_case else "rk-proxy-" if proxy_case else "rk-tunnel-") + secrets.token_hex(16)
+        if certificate_case:
+            android("reverse", "--no-rebind", f"tcp:{port}", f"tcp:{port}")
+            stack.callback(android, "reverse", "--remove", f"tcp:{port}")
+            print("PASS WindowsSystem pinned TLS leaf and private Android loopback", flush=True)
+        name = ("rk-certificate-" if certificate_case else "rk-compose-" if compose_case else "rk-backup-" if backup_case else "rk-proxy-" if proxy_case else "rk-tunnel-") + secrets.token_hex(16)
         local = android("forward", "tcp:0", "localabstract:" + name)
         require(local.isdigit(), "Invalid ADB pipe")
         stack.callback(android, "forward", "--remove", "tcp:" + local)
-        if compose_case:
+        if certificate_case:
+            case = "app.relaxkonos.mobile.ui.manage.certificates.CertificateHandoffReviewTest#windowsSystem"
+            pipe = "certificatePipe"
+        elif compose_case:
             case = "app.relaxkonos.mobile.ui.manage.docker.ComposeHandoffReviewTest#windowsSystem"
             pipe = "windowsComposePipe"
         elif backup_case:
@@ -188,16 +216,26 @@ try {
             raise RuntimeError("Could not verify the Android test socket")
         stack.callback(sock.close)
         stack.callback(stream.close)
-        sock.settimeout(90)
+        sock.settimeout(160 if certificate_case else 90)
         target = user if compose_case else f"{user} {owner} {record}"
         sock.sendall(f"{port} {target} {password}\n".encode("ascii"))
         for expected in ("LOGIN", "INVENTORY", "REVOKED"):
-            require(stream.readline(100).strip() == expected.encode("ascii"), "Android step failed: " + expected)
+            if stream.readline(100).strip() != expected.encode("ascii"):
+                if certificate_case:
+                    # Instrumentation can include UI content. Report only test line numbers.
+                    report = runner.communicate(timeout=20)[0]
+                    frames = re.findall(rb"CertificateHandoffReviewTest\.kt:(\d+)", report)
+                    print("Certificate test frames", [int(line) for line in frames[:6]], flush=True)
+                raise RuntimeError("Android step failed: " + expected)
             print("PASS Android " + expected, flush=True)
-        approval = stream.readline(190 if backup_case else 487 if proxy_case else 242).decode("ascii").strip()
+        approval = stream.readline(190 if backup_case else 487 if proxy_case else 244 if certificate_case else 242).decode("ascii").strip()
         if not compose_case:
             suffix = record.replace("-", "") + "-[0-9a-f]{64}"
-        if compose_case:
+        if certificate_case:
+            code = "crt-" + suffix
+            require(re.fullmatch("uplan-[0-9a-f]{32} " + code + " " + code, approval) and len(set(approval.split())) == 3,
+                    "Invalid certificate approvals")
+        elif compose_case:
             code = r"cps-[a-f0-9]{32}-[a-f0-9]{64}"
             require(re.fullmatch(code + " " + code, approval) and len(set(approval.split())) == 2,
                     "Invalid Compose grants")
@@ -221,7 +259,10 @@ try {
                 and b"FAILURES" not in report, "Android instrumentation failed")
         print("PASS Android controller closed handoff after shutdown, 1 instrumentation test", flush=True)
         until(None)
-        checks = (("nested Compose directory", "Android queried image inventory",
+        checks = (("pinned Kestrel replacement", "Android certificate manager revoked and superseded codes blocked",
+                   "stage 6 removed only selected Kestrel leaf", "same identity reinstall, bootstrap TLS, replay refused",
+                   "online deletion by exact review followed by clean purge") if certificate_case else
+                  ("nested Compose directory", "Android queried image inventory",
                    "simulated project volume blocked", "authenticated Compose review",
                    "stage 6 removed one Compose source", "custom Compose sibling blocked",
                    "same-identity reinstall refused replay") if compose_case else
@@ -243,6 +284,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     for option in ("device", "host", "ssh-config", "release", "sha256"):
         parser.add_argument("--" + option, required=True)
-    parser.add_argument("--kind", required=True, choices=("backup", "proxy", "compose", "tunnel-definition", "tunnel-profile"))
+    parser.add_argument("--kind", required=True, choices=("backup", "proxy", "compose", "certificate", "tunnel-definition", "tunnel-profile"))
     parser.add_argument("--confirm-machine-changes", action="store_true")
     run(parser.parse_args())

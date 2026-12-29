@@ -510,6 +510,8 @@ Windows 系统版证书专项在空白隔离虚拟机用 PowerShell 7.5 或更�
 
 桌面证书交接改用 `-ExerciseCertificateDesktopOnly`，其他参数不变。将同一仓库的 Windows x64 自包含 `RelaxKonOS.WindowPreviews.Tests` 发布到脚本同目录下的 `desktop` 子目录。测试在原生 HWND 内启动证书管理器，通过回调确认评审，使用真实提权流程和授权弹窗。授权码从显示控件经私有管道交接。脚本检查已撤销和已替换授权在停服前失效，卸载后关闭弹窗并检查码已清空，再重装验证业务回执。
 
+Windows 系统版证书与 Android 联测使用 [Android 系统版驱动](../Tests/Deployment/android_system_handoff.py) 的 `--kind certificate`，调用 `-ExerciseCertificateAndroidOnly`。暂存目录需同时提供上文的 HTTPS 客户端、系统验收脚本、完整安装包及解压目录。驱动使用已核验的 SSH 别名、私有回环转发和临时 ADB 通道，核对 Kestrel 叶指纹后交接。详见[Android 证书验收要求](../Client/RelaxKonOS.Client.Android/docs/features/Certificates.md#系统版卸载授权)。
+
 两种系统版可通过 [Compose 项目卸载授权](../docs/applications/RelaxKonOS.DockerManager.md#系统版卸载时删除一份-compose-源文件) 取得一次性授权，Linux 传入 `--compose-authorization <authorizationId>`，Windows 传入 `-ComposeAuthorization <authorizationId>`。每次只选一个已下线项目。不能合并清空或续跑。Windows 要求服务账号和卸载器均可读本机 Docker 引擎管道。Linux 卸载器核对安装记录、root 管理的 Docker 访问策略和服务账户实际组成员资格，仅向此次业务预检与协调进程保留已获授权的 Docker 组。引擎不可达、出现引用或项目证据变化时停止。授权值不应写入命令历史和日志。
 
 系统版卸载时移除单份已校验定义备份，请先取得[专用卸载授权](../docs/applications/RelaxKonOS.BackupRecovery.Contract.md#系统版卸载时移除一份定义备份)。Linux 系统卸载脚本传入 `--backup-authorization <authorizationId>`，Windows 系统卸载脚本传入 `-BackupAuthorization <authorizationId>`。不要在公开日志里记录授权值。每次仅一份，限默认备份目录和 Server 数据树内已登记的备份目录，不能同时清空数据或续跑旧计划。没有授权时继续保留。重装后可按原计划查询回执。

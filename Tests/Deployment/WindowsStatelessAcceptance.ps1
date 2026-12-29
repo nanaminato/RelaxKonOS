@@ -12,6 +12,7 @@ param(
     [switch] $ExerciseComponentRetryOnly,
     [switch] $ExerciseCertificateUninstallOnly,
     [switch] $ExerciseCertificateDesktopOnly,
+    [switch] $ExerciseCertificateAndroidOnly,
     [switch] $ExerciseBookmarkUninstallOnly,
     [switch] $ExerciseBookmarkDesktopOnly,
     [switch] $ExerciseHistoryDesktopOnly,
@@ -46,7 +47,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows VM with -ConfirmMachineChanges.' }
 $browserDesktop = $ExerciseBookmarkDesktopOnly -or $ExerciseHistoryDesktopOnly
-$certificateExercise = $ExerciseCertificateUninstallOnly -or $ExerciseCertificateDesktopOnly
+$certificateExercise = $ExerciseCertificateUninstallOnly -or $ExerciseCertificateDesktopOnly -or $ExerciseCertificateAndroidOnly
 $desktopRecords = $ExerciseCertificateDesktopOnly -or $ExerciseComposeDesktopOnly -or $browserDesktop -or $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
 $nginxBookmark = $ExerciseNginxBookmarkOnly -or $ExerciseNginxBookmarkConflictOnly
 $runningNginx = $ExerciseRunningNginxOnly -or $nginxBookmark
@@ -90,7 +91,7 @@ if ($exerciseNginx) {
         throw 'Expected a clean VM and pinned Nginx archive.'
     }
 }
-if ($ExerciseComposeAndroidOnly -or $ExerciseProxyAndroidOnly -or $ExerciseBackupAndroidOnly -or $ExerciseTunnelAndroid) {
+if ($ExerciseCertificateAndroidOnly -or $ExerciseComposeAndroidOnly -or $ExerciseProxyAndroidOnly -or $ExerciseBackupAndroidOnly -or $ExerciseTunnelAndroid) {
     if (![Console]::IsInputRedirected -or ![Console]::IsOutputRedirected) { throw 'Requires the private Android acceptance pipes.' }
     $mobileSecret = [Console]::ReadLine()
     if ($mobileSecret -cnotmatch '\AAa1![0-9a-f]{60}\z') { throw 'Expected a one-time test account secret.' }
@@ -1982,21 +1983,35 @@ function Test-CertificateUninstall {
 
     $child = $null
     try {
-        if ($ExerciseCertificateDesktopOnly) {
-            $handoff = Start-DesktopHandoff 'certificate' $leaf.id
-            $child = $handoff.Child
-            $choice = $handoff.Selection
+        if ($ExerciseCertificateDesktopOnly -or $ExerciseCertificateAndroidOnly) {
+            if ($ExerciseCertificateAndroidOnly) {
+                Assert-TestListener
+                [Console]::WriteLine("MOBILE $port $accountName $pin $($leaf.id)")
+                $raw = [Console]::ReadLine()
+                if ($raw -cnotmatch '\A(uplan-[a-f0-9]{32}) (crt-[a-f0-9]{32}-[a-f0-9]{64}) (crt-[a-f0-9]{32}-[a-f0-9]{64})\z') {
+                    throw 'Invalid Android certificate reply.'
+                }
+                $choice = @{Plan=$Matches[1]; Revoked=$Matches[2]; Code=$Matches[3]}
+            } else {
+                $handoff = Start-DesktopHandoff 'certificate' $leaf.id
+                $child = $handoff.Child
+                $choice = $handoff.Selection
+            }
             $pattern = "\Acrt-$hex-[0-9a-f]{64}\z"
             if ($choice.Code -cnotmatch $pattern -or $choice.Revoked -cnotmatch $pattern -or
                 $choice.Revoked -ceq $choice.Code -or $choice.Plan -cnotmatch '\Auplan-[0-9a-f]{32}\z' -or
                 $choice.Plan -ceq $accepted.planId -or $choice.Code -ceq $accepted.authorizationId) {
-                throw 'Invalid desktop certificate selection.'
+                throw 'Invalid client certificate selection.'
             }
             Assert-Blocked @{CertificateAuthorization=$accepted.authorizationId} 'Business approval or purge blocked.'
             Assert-Blocked @{CertificateAuthorization=$choice.Revoked} 'Business approval or purge blocked.'
             $accepted = @{authorizationId=$choice.Code; planId=$choice.Plan}
             $receiptRoute = "certificates/uninstall/receipts/$($accepted.planId)"
-            Write-Output 'PASS Windows native certificate manager cancelled review, revoked first code, superseded previous selection and handed off displayed code'
+            if ($ExerciseCertificateAndroidOnly) {
+                Write-Output 'PASS WindowsSystem Android certificate manager revoked and superseded codes blocked before stop'
+            } else {
+                Write-Output 'PASS Windows native certificate manager cancelled review, revoked first code, superseded previous selection and handed off displayed code'
+            }
         }
         $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -CertificateAuthorization $accepted.authorizationId |
             Where-Object { "$_" -clike 'uninstall-execution *' })
@@ -2010,7 +2025,10 @@ function Test-CertificateUninstall {
             throw 'Unexpected certificate uninstall scope.'
         }
         Write-Output "PASS WindowsSystem stage 6 removed only selected Kestrel leaf, sibling file hashes intact $($result.planId)"
-        if ($child) {
+        if ($ExerciseCertificateAndroidOnly) {
+            [Console]::WriteLine('MOBILE REMOVED')
+            if ([Console]::ReadLine() -cne 'CLOSED') { throw 'Android certificate dialog did not close.' }
+        } elseif ($child) {
             $child.StandardInput.WriteLine('REMOVED')
             if (!$child.WaitForExit(25000) -or $child.ExitCode -ne 0 -or $child.StandardOutput.ReadLine() -cne 'CLOSED') {
                 throw 'Certificate dialog did not clear the code after shutdown.'
@@ -2060,7 +2078,7 @@ if ($exerciseRecords) {
     $profilePath = Join-Path "$env:SystemDrive\Users" $accountName
     if (Test-Path -LiteralPath $profilePath) { throw 'Unexpected profile.' }
     $secret = 'Aa1!' + [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(30))
-    if ($ExerciseComposeAndroidOnly -or $ExerciseProxyAndroidOnly -or $ExerciseBackupAndroidOnly -or $ExerciseTunnelAndroid) { $secret = $mobileSecret }
+    if ($ExerciseCertificateAndroidOnly -or $ExerciseComposeAndroidOnly -or $ExerciseProxyAndroidOnly -or $ExerciseBackupAndroidOnly -or $ExerciseTunnelAndroid) { $secret = $mobileSecret }
     $secure = ConvertTo-SecureString $secret -AsPlainText -Force
     $account = New-LocalUser -Name $accountName -Password $secure -AccountExpires (Get-Date).AddMinutes(15)
     $headers = @{}
