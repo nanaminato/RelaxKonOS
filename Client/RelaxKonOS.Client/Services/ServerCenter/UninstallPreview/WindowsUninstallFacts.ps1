@@ -223,6 +223,14 @@ function Get-Blockers {
     try {
         $blocked = (Test-RetainedDirectory "$data\server\managed-certificates") -or
             (Test-RetainedDirectory "$data\webserver") -or
+            (Test-RetainedDirectory "$data\server\application-deployments") -or
+            (Test-RetainedDirectory "$data\server\backup-recovery") -or
+            (Test-RetainedDirectory "$data\server\tunnels\frp") -or
+            (Test-RetainedDirectory "$data\server\tunnels\recovery") -or
+            (Test-RetainedDirectory "$data\server\runtimes\frp\frps") -or
+            (Test-RetainedDirectory "$data\privileged-runtimes\frp") -or
+            (Test-RetainedDirectory "$data\runtimes\frp") -or
+            (Test-RetainedDirectory "$data\Proxy\config\profiles") -or
             $null -ne (Get-Entry "$data\databases" $true) -or
             $null -ne (Get-Entry "$data\server\databases" $true) -or
             $null -ne (Get-Entry "$data\managed-mihomo") -or

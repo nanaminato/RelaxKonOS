@@ -21,7 +21,7 @@ class PreviewTests(unittest.TestCase):
                 drift=False, state_fields=None, pam=b"local", private=False, database_error=None, count=1,
                 guardian=None, pending=False, db_control=None, sing_box=None, proxy_state=False, pg=None, running=None, ledger=None,
                 subscription_policy=False, override=None, missing_active=False, runtime_path=None, certificates=False,
-                changed_job=None, compose=False, samba=None, nginx=False):
+                changed_job=None, compose=False, samba=None, nginx=False, retained=None):
         main = runpy.run_path(str(SOURCE))["main"]
         world = main.__globals__
         request = dict(mode="LinuxUser" if user else "LinuxSystem", id="rki-" + "1" * 32, version="v1")
@@ -56,6 +56,10 @@ class PreviewTests(unittest.TestCase):
                 if nginx == "absent":
                     raise FileNotFoundError()
                 return nginx
+            if operation == "nonempty":
+                if path == retained:
+                    return True
+                raise FileNotFoundError()
             if operation == "compose":
                 if compose is None:
                     raise PermissionError()
@@ -219,6 +223,17 @@ class PreviewTests(unittest.TestCase):
                 facts, observed = self.collect(user, nginx=present)
                 self.assertIs(facts["dataBlocked"], False if present == "absent" else present)
                 target = ("/state" if user else "/data") + "/webserver/nginx"
+                self.assertIn((target, "nonempty"), observed)
+                self.assertFalse(any(path.startswith(target + "/") for path, operation in observed))
+
+    def test_retained_business_directories(self):
+        for user in (True, False):
+            for name in ("server/application-deployments", "server/backup-recovery",
+                         "server/tunnels/frp", "server/tunnels/recovery", "server/runtimes/frp/frps",
+                         "privileged-runtimes/frp", "runtimes/frp", "proxy/config/profiles"):
+                target = ("/state/" if user else "/data/") + name
+                facts, observed = self.collect(user, retained=target)
+                self.assertIs(facts["dataBlocked"], True)
                 self.assertIn((target, "nonempty"), observed)
                 self.assertFalse(any(path.startswith(target + "/") for path, operation in observed))
 

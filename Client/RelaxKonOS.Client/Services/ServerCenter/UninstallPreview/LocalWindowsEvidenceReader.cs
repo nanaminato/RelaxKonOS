@@ -275,6 +275,10 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
         }
         Finding DataBlocker() => Observe("uninstall.ownership.unknown", () =>
             RetainedDirectory(@"server\managed-certificates") || RetainedDirectory("webserver") ||
+            RetainedDirectory(@"server\application-deployments") || RetainedDirectory(@"server\backup-recovery") ||
+            RetainedDirectory(@"server\tunnels\frp") || RetainedDirectory(@"server\tunnels\recovery") ||
+            RetainedDirectory(@"server\runtimes\frp\frps") || RetainedDirectory(@"privileged-runtimes\frp") ||
+            RetainedDirectory(@"runtimes\frp") || RetainedDirectory(@"Proxy\config\profiles") ||
             ComposeMaterial("docker-compose") || ComposeMaterial("compose") ||
             Attributes(Path.Combine(data, "databases"), allowLeafLink: true) != null ||
             Attributes(Path.Combine(data, @"server\databases"), allowLeafLink: true) != null ||

@@ -92,6 +92,17 @@ internal static class LocalUninstallEvidenceChecks
         File.WriteAllText(webRoot, "unexpected");
         Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Present);
         File.Delete(webRoot);
+        foreach (var location in new[] { @"server\application-deployments", @"server\backup-recovery",
+            @"server\tunnels\frp", @"server\tunnels\recovery", @"server\runtimes\frp\frps",
+            @"privileged-runtimes\frp", @"runtimes\frp", @"Proxy\config\profiles" })
+        {
+            var retainedRoot = Directory.CreateDirectory(Path.Combine(data, location));
+            var privateFile = Path.Combine(retainedRoot.FullName, ".private");
+            using (File.Open(privateFile, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+                Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Present);
+            File.Delete(privateFile);
+        }
+        Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Absent);
         foreach (var composeFolder in new[] { "compose", "docker-compose" })
         {
             var stacks = Path.Combine(data, composeFolder);
@@ -252,7 +263,7 @@ internal static class LocalUninstallEvidenceChecks
         await view.RefreshAsync(new(target, UninstallSelection.Local(ServerDataRetention.Delete), 1));
         Check(view.Status == PreviewStatus.Unavailable && view.Result!.Report.Issues.Any(i => i.Code == "uninstall.invalid"));
         view.Dispose();
-        Console.WriteLine("PASS: Local Windows metadata, locked database, Nginx storage, read-only snapshots, identity isolation and bounded state.");
+        Console.WriteLine("PASS: Local Windows metadata, locked database, Nginx, deployment, backup, tunnel and proxy storage, read-only snapshots, identity isolation and bounded state.");
     }
 
     private static void Check(bool ok, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)

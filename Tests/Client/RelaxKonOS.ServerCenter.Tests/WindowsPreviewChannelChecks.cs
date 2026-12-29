@@ -115,6 +115,17 @@ internal static class WindowsPreviewChannelChecks
         File.WriteAllText(webRoot, "unexpected");
         Check((await Probe(binding))?.DataBlocked == Finding.Present);
         File.Delete(webRoot);
+        foreach (var location in new[] { @"server\application-deployments", @"server\backup-recovery",
+            @"server\tunnels\frp", @"server\tunnels\recovery", @"server\runtimes\frp\frps",
+            @"privileged-runtimes\frp", @"runtimes\frp", @"Proxy\config\profiles" })
+        {
+            var retainedRoot = Directory.CreateDirectory(Path.Combine(dataRoot, location));
+            var privateFile = Path.Combine(retainedRoot.FullName, ".private");
+            using (File.Open(privateFile, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+                Check((await Probe(binding))?.DataBlocked == Finding.Present);
+            File.Delete(privateFile);
+        }
+        Check((await Probe(binding))?.DataBlocked == Finding.Absent);
         foreach (var composeFolder in new[] { "compose", "docker-compose" })
         {
             var stacks = Path.Combine(dataRoot, composeFolder);
@@ -179,7 +190,7 @@ internal static class WindowsPreviewChannelChecks
         Check(await Probe(binding with { InstallationId = ServerInstallationId.NewId() }) is null);
         File.WriteAllText(config, "{\"dataRoot\":\"x\",\"dataRoot\":\"y\"}");
         Check(await Probe(binding) is null);
-        Console.WriteLine("PASS: Windows PowerShell stdin probe, relocated roots, locked database, Nginx storage, invalid actor, ID and duplicate locator.");
+        Console.WriteLine("PASS: Windows PowerShell stdin probe, relocated roots, locked database, Nginx, deployment, backup, tunnel and proxy storage, invalid actor, ID and duplicate locator.");
     }
 
     private static void Check(bool ok, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)

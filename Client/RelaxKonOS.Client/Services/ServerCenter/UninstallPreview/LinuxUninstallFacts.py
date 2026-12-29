@@ -530,7 +530,10 @@ def main():
         return False
 
     def data_blocked():
-        for name in ("server/managed-certificates", "webserver/nginx"):
+        for name in ("server/managed-certificates", "webserver/nginx",
+                     "server/application-deployments", "server/backup-recovery",
+                     "server/tunnels/frp", "server/tunnels/recovery", "server/runtimes/frp/frps",
+                     "privileged-runtimes/frp", "runtimes/frp", "proxy/config/profiles"):
             try:
                 if inspect(state + "/" + name, "nonempty"):
                     return True
