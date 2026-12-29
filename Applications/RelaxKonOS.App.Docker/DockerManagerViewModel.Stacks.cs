@@ -237,10 +237,12 @@ public sealed partial class DockerManagerViewModel
         StartStackCommand.NotifyCanExecuteChanged(); StopStackCommand.NotifyCanExecuteChanged(); RestartStackCommand.NotifyCanExecuteChanged();
         EditStackCommand.NotifyCanExecuteChanged(); OpenSelectedStackSourceCommand.NotifyCanExecuteChanged();
         DeleteStackCommand.NotifyCanExecuteChanged();
+        AuthorizeSourceUninstallCommand.NotifyCanExecuteChanged();
         DiscardSourceCommand.NotifyCanExecuteChanged();
     }
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(AuthorizeSourceUninstallCommand))]
     [NotifyCanExecuteChangedFor(nameof(DiscardSourceCommand))]
     private string _discardProject = string.Empty;
 
@@ -257,7 +259,8 @@ public sealed partial class DockerManagerViewModel
 
     private async Task ReviewProjectAsync(string name, DockerStackOperationKind kind, DockerStackDto? stack)
     {
-        bool Current() => stack == null ? DiscardProject == name : SelectedStack == stack;
+        var edit = _sourceEdit;
+        bool Current() => stack == null ? edit == _sourceEdit && DiscardProject == name : SelectedStack == stack;
         var action = DockerStackActionRoutes.Segment(kind);
         var label = OperationText(action);
         if (RequestStackConfirmationAsync is not { } confirm) return;

@@ -37,6 +37,9 @@ public interface IServerDockerResources
     Task<DockerStackPreviewDto> PreviewStackAsync(DockerStackDefinitionDto definition, CancellationToken cancellationToken = default);
     /// <summary>Submits a deployment. The server answers with a durable operation, not with the result.</summary>
     Task<DockerStackOperationDto> DeployStackAsync(DockerStackDeployRequest request, string idempotencyKey, CancellationToken cancellationToken = default);
+    Task<DockerSourceUninstallReview> ReviewSourceUninstallAsync(string name, CancellationToken cancellationToken = default);
+    Task<DockerSourceUninstallAuthorization> AuthorizeSourceUninstallAsync(string name, DockerSourceUninstallRequest request, CancellationToken cancellationToken = default);
+    Task RevokeSourceUninstallAsync(string authorizationId, CancellationToken cancellationToken = default);
     Task<DockerStackActionReview> ReviewStackActionAsync(string name, DockerStackOperationKind action, CancellationToken cancellationToken = default);
     Task<DockerStackOperationDto> ApplyStackActionAsync(string name, DockerStackOperationKind action, DockerStackActionRequest request, string idempotencyKey, CancellationToken cancellationToken = default);
     Task<DockerStackOperationDto?> GetStackOperationAsync(Guid operationId, CancellationToken cancellationToken = default);

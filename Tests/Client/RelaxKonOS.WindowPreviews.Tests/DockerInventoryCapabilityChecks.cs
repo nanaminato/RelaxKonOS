@@ -156,17 +156,28 @@ internal static class DockerInventoryCapabilityChecks
         await RejectAsync<UnauthorizedAccessException>(() => mirrors.SelectAsync(customMirror.Id));
         Check(transport.Requests == 18, "A stale Docker operation was retried.");
         Check((await capability.GetStatusAsync()).IsAvailable, "Changing manage permission invalidated a read-only request.");
+        transport.BeforeResponse = null;
+        grants.Manage = false;
+        await RejectAsync<UnauthorizedAccessException>(() => capability.ReviewSourceUninstallAsync("other"));
+        grants.Manage = true;
+        var selection = await capability.ReviewSourceUninstallAsync("other");
+        var grant = await capability.AuthorizeSourceUninstallAsync("other", new(selection, true));
+        await capability.RevokeSourceUninstallAsync(grant.AuthorizationId);
+        transport.Protect = false;
+        await RejectAsync<InvalidDataException>(() => capability.ReviewSourceUninstallAsync("other"));
+        Check(transport.Requests == 23, "Unexpected uninstall dispatch count.");
+        Console.WriteLine("PASS Desktop Compose uninstall SDK permissions, protected POST bodies and no-store checks.");
         transport.BeforeResponse = () => session.ServiceId = "https://replacement.invalid";
         await RejectAsync<InvalidOperationException>(() => capability.ObserveInventoryAsync());
         await RejectAsync<InvalidOperationException>(() => capability.GetStatusAsync());
         await RejectAsync<InvalidOperationException>(() => capability.ApplyContainerChangeAsync(commit));
         await RejectAsync<InvalidOperationException>(() => mirrors.SelectAsync(null));
         await mirrorModel.SelectCommand.ExecuteAsync(mirrorModel.Mirrors.Single(item => item.IsDefault));
-        Check(transport.Requests == 20 && customMirror.IsSelected && !mirrorModel.IsLoading
+        Check(transport.Requests == 24 && customMirror.IsSelected && !mirrorModel.IsLoading
             && mirrorModel.StatusText.StartsWith("docker.mirrors.select_failed", StringComparison.Ordinal),
             "A stale mirror workspace contacted the replacement server or lost its observed selection.");
         await proxyModel.LoadAsync();
-        Check(transport.Requests == 20 && proxyModel.HasProblem && !proxyModel.HasDesktopProxy
+        Check(transport.Requests == 24 && proxyModel.HasProblem && !proxyModel.HasDesktopProxy
             && proxyModel.DesktopProxyHttp.Length == 0, "A stale proxy workspace retained data or contacted the replacement server.");
         Console.WriteLine("Docker inventory SDK permission checks and connection binding passed.");
     }
@@ -202,6 +213,9 @@ internal static class DockerInventoryCapabilityChecks
         private ComposeReceipt? _receipt;
         private readonly Guid _mirrorId = Guid.NewGuid();
         public int Requests { get; private set; }
+        public bool Protect = true;
+        private readonly DockerSourceUninstallReview _source = new("other", "uplan-" + new string('a', 32),
+            new string('A', 64), "proof", DateTimeOffset.UtcNow.AddMinutes(4));
         public Action? BeforeResponse { get; set; }
         public Guid? SelectedMirror { get; private set; }
 
@@ -211,6 +225,30 @@ internal static class DockerInventoryCapabilityChecks
                 "The Docker capability did not use the captured authenticated connection.");
             Requests++;
             BeforeResponse?.Invoke();
+            if (request.RequestUri!.AbsolutePath.Contains("/sources/"))
+            {
+                Check(request.Method == HttpMethod.Post && request.RequestUri.Query == "", "Expected body-only POST.");
+                var response = new HttpResponseMessage(HttpStatusCode.OK);
+                response.Headers.Add("Referrer-Policy", "no-referrer");
+                if (Protect) response.Headers.Add("Cache-Control", "no-store");
+                var route = request.RequestUri.AbsolutePath;
+                if (route == DockerApiRoutes.SourceUninstallReview.Replace("{name}", "other"))
+                    response.Content = JsonContent.Create(_source, options: RelaxKonOsJsonOptions.Default);
+                else if (route == DockerApiRoutes.SourceUninstallAuthorize.Replace("{name}", "other"))
+                {
+                    var body = await request.Content!.ReadFromJsonAsync<DockerSourceUninstallRequest>(RelaxKonOsJsonOptions.Default, cancellationToken);
+                    Check(body == new DockerSourceUninstallRequest(_source, true), "Review changed before issue.");
+                    response.Content = JsonContent.Create(new DockerSourceUninstallAuthorization(_source.PlanId, "other",
+                        DockerSubmissionStub.SourceId, _source.ExpiresAt), options: RelaxKonOsJsonOptions.Default);
+                }
+                else
+                {
+                    var body = await request.Content!.ReadFromJsonAsync<DockerSourceUninstallRevoke>(RelaxKonOsJsonOptions.Default, cancellationToken);
+                    Check(route == DockerApiRoutes.SourceUninstallRevoke && body?.AuthorizationId == DockerSubmissionStub.SourceId, "Bad revoke.");
+                    response.StatusCode = HttpStatusCode.NoContent;
+                }
+                return response;
+            }
             if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == DockerApiRoutes.ComposeApply)
             {
                 var apply = await request.Content!.ReadFromJsonAsync<ApplyReviewedCompose>(RelaxKonOsJsonOptions.Default, cancellationToken);

@@ -149,6 +149,19 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
     public Task<DockerStackOperationDto> DeployStackAsync(DockerStackDeployRequest request, string idempotencyKey, CancellationToken cancellationToken) =>
         ExecuteAsync(() => client.DeployStackAsync(request, idempotencyKey, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
 
+    public Task<DockerSourceUninstallReview> ReviewSourceUninstallAsync(string name, CancellationToken cancellationToken) =>
+        WithDockerAccessAsync(() => client.ReviewSourceUninstallAsync(name, cancellationToken), cancellationToken, files: false);
+
+    public Task<DockerSourceUninstallAuthorization> AuthorizeSourceUninstallAsync(string name, DockerSourceUninstallRequest request, CancellationToken cancellationToken) =>
+        WithDockerAccessAsync(() => client.AuthorizeSourceUninstallAsync(name, request, cancellationToken), cancellationToken, files: false);
+
+    public Task RevokeSourceUninstallAsync(string authorizationId, CancellationToken cancellationToken) =>
+        WithDockerAccessAsync(async () =>
+        {
+            await client.RevokeSourceUninstallAsync(authorizationId, cancellationToken);
+            return true;
+        }, cancellationToken, files: false);
+
     public Task<DockerStackActionReview> ReviewStackActionAsync(string name, DockerStackOperationKind action, CancellationToken cancellationToken) =>
         ExecuteAsync(() => client.ReviewStackActionAsync(name, action, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
 

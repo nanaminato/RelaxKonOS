@@ -75,6 +75,7 @@
             <WrapPanel Grid.Row="6">
                 <TextBox Text="{Binding DiscardProject, Mode=TwoWay}" Watermark="{loc:Loc docker.stack.name}" MaxLength="63" Width="220" Margin="0,0,8,4" />
                 <Button Content="{loc:Loc docker.action.discard}" Command="{Binding DiscardSourceCommand}" Foreground="{DynamicResource DangerBrush}" />
+                <Button Content="{loc:Loc docker.uninstall_source}" Command="{Binding AuthorizeSourceUninstallCommand}" Margin="8,0,0,4" />
             </WrapPanel>
         </Grid>
     </Border>

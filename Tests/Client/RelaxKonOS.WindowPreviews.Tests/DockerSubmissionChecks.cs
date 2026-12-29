@@ -129,6 +129,44 @@ internal static class DockerSubmissionChecks
         Check(reviews.Last().Message.Contains("other") && reviews.Last().Label == vm.Labels.Get("docker.action.discard")
             && restartStub.StackConfirmations.Count == 4, "Discard must target the typed name independently of live projects.");
         Console.WriteLine("PASS Desktop Compose source discard, edited target invalidation and independent confirmation.");
+        restartModel.ManagementAccess = () => true;
+        var shown = 0;
+        restartModel.ShowSourceAuthorizationAsync = (grant, current) =>
+        {
+            if (current() && grant.AuthorizationId == DockerSubmissionStub.SourceId) shown++;
+            restartModel.DiscardProject = "changed";
+            if (!current()) restartStub.Invalidated = true;
+            restartModel.DiscardProject = "other";
+            return Task.CompletedTask;
+        };
+        Task Authorize() => restartModel.AuthorizeSourceUninstallCommand.ExecuteAsync(null);
+        decision = new();
+        var pendingGrant = Authorize();
+        restartModel.DiscardProject = "changed";
+        restartModel.DiscardProject = "other";
+        decision.SetResult(true);
+        pendingGrant.GetAwaiter().GetResult();
+        Check(restartStub.Authorizations == 0, "Editing then restoring a name must invalidate a pending review.");
+        Authorize().GetAwaiter().GetResult();
+        Check(shown == 1 && restartStub.Invalidated && restartStub.Revocations == 1 &&
+            reviews.Last().Message.Contains("other") && reviews.Last().Message.Contains("uplan-") &&
+            restartModel.StatusText.Resolve() == vm.Labels.Get("docker.uninstall_closed"), "Grant binding or close failed.");
+        restartStub.GrantFault = "plan";
+        Authorize().GetAwaiter().GetResult();
+        restartStub.GrantFault = "expired";
+        Authorize().GetAwaiter().GetResult();
+        restartStub.GrantFault = "project";
+        Authorize().GetAwaiter().GetResult();
+        Check(shown == 1 && restartStub.Revocations == 3, "A mismatched or expired grant was shown or a foreign grant revoked.");
+        restartStub.GrantFault = "lost";
+        Authorize().GetAwaiter().GetResult();
+        Check(shown == 1 && restartStub.Authorizations == 5 && restartStub.Revocations == 3 &&
+            restartModel.StatusText.Resolve() == vm.Labels.Get("docker.uninstall_uncertain"), "Ambiguous issue retried or disclosed.");
+        restartStub.GrantFault = "revoke";
+        Authorize().GetAwaiter().GetResult();
+        Check(shown == 2 && restartStub.Authorizations == 6 && restartStub.Revocations == 4 &&
+            restartModel.StatusText.Resolve() == vm.Labels.Get("docker.uninstall_uncertain"), "Lost revoke was retried or misreported.");
+        Console.WriteLine("PASS Desktop Compose uninstall target edits, project binding, expiry, close and ambiguous issue/revoke.");
         Console.WriteLine("Compose project review, cancellation, refresh invalidation and independent restarts passed.");
         var actions = new DockerManagerViewModel(client, vm.Labels)
         {
@@ -599,6 +637,11 @@ internal static class DockerSubmissionChecks
 
 public class DockerSubmissionStub : DispatchProxy
 {
+    public static readonly string SourceId = "cps-" + Convert.ToHexStringLower(
+        System.Security.Cryptography.SHA256.HashData("other"u8))[..32] + "-" + new string('b', 64);
+    public int Authorizations, Revocations;
+    public bool Invalidated;
+    public string GrantFault = "";
     public TaskCompletionSource<DockerStackOperationDto> Pending = new();
     public DockerStackDeployRequest? Request;
     public string? DeploymentKey;
@@ -707,6 +750,27 @@ public class DockerSubmissionStub : DispatchProxy
         if (method.Name == "ApplyVolumeAsync")
             return FinishVolumeAsync((DockerChangeCommit<DockerVolumeChange>)args![0]!);
         if (method.Name == "ListStacksAsync") return Task.FromResult(Stacks);
+        if (method.Name == "ReviewSourceUninstallAsync")
+        {
+            var expiry = DateTimeOffset.UtcNow.AddMinutes(4).ToUnixTimeSeconds();
+            return Task.FromResult(new DockerSourceUninstallReview("other", "uplan-" + new string('a', 32),
+                new string('A', 64), expiry + "." + new string('B', 64), DateTimeOffset.FromUnixTimeSeconds(expiry)));
+        }
+        if (method.Name == "AuthorizeSourceUninstallAsync")
+        {
+            Authorizations++;
+            var request = (DockerSourceUninstallRequest)args![1]!;
+            if (!request.Confirmed || GrantFault == "lost") throw new IOException(SourceId);
+            return Task.FromResult(new DockerSourceUninstallAuthorization(GrantFault == "plan" ? "" : request.Review.PlanId,
+                "other", GrantFault == "project" ? "cps-" + new string('0', 32) + SourceId[36..] : SourceId,
+                GrantFault == "expired" ? DateTimeOffset.UtcNow.AddSeconds(-1) : request.Review.ExpiresAt));
+        }
+        if (method.Name == "RevokeSourceUninstallAsync")
+        {
+            Revocations++;
+            if ((string)args![0]! != SourceId || GrantFault == "revoke") throw new IOException(SourceId);
+            return Task.CompletedTask;
+        }
         if (method.Name == "ReviewStackActionAsync")
         {
             var kind = (DockerStackOperationKind)args![1]!;

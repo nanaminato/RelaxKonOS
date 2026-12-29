@@ -90,6 +90,40 @@ public sealed class RemoteDockerClient(HttpClient http, IAuthSession session) : 
         SendAsync<DockerStackPreviewDto>(HttpMethod.Post, DockerApiRoutes.StackPreview, definition, cancellationToken);
     public Task<DockerStackOperationDto> DeployStackAsync(DockerStackDeployRequest request, string idempotencyKey, CancellationToken cancellationToken = default) =>
         SendAsync<DockerStackOperationDto>(HttpMethod.Post, DockerApiRoutes.StackDeploy, request, idempotencyKey, cancellationToken);
+    public Task<DockerSourceUninstallReview> ReviewSourceUninstallAsync(string name, CancellationToken cancellationToken = default) =>
+        PostUninstallAsync<DockerSourceUninstallReview>(DockerApiRoutes.SourceUninstallReview.Replace("{name}", Uri.EscapeDataString(name)), null, cancellationToken);
+
+    public Task<DockerSourceUninstallAuthorization> AuthorizeSourceUninstallAsync(string name, DockerSourceUninstallRequest request, CancellationToken cancellationToken = default) =>
+        PostUninstallAsync<DockerSourceUninstallAuthorization>(DockerApiRoutes.SourceUninstallAuthorize.Replace("{name}", Uri.EscapeDataString(name)), request, cancellationToken);
+
+    public async Task RevokeSourceUninstallAsync(string authorizationId, CancellationToken cancellationToken = default)
+    {
+        if (!DockerApiRoutes.IsSourceAuthorization(authorizationId)) throw new InvalidDataException();
+        using var response = await PostProtectedAsync(DockerApiRoutes.SourceUninstallRevoke,
+            new DockerSourceUninstallRevoke(authorizationId), System.Net.HttpStatusCode.NoContent, cancellationToken);
+    }
+
+    private async Task<T> PostUninstallAsync<T>(string route, object? body, CancellationToken ct)
+    {
+        using var response = await PostProtectedAsync(route, body, System.Net.HttpStatusCode.OK, ct);
+        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, ct) ?? throw new InvalidDataException();
+    }
+
+    private async Task<HttpResponseMessage> PostProtectedAsync(string route, object? body, System.Net.HttpStatusCode status, CancellationToken ct)
+    {
+        if (session.State != AuthSessionState.Authenticated || session.EffectiveBaseUrl is not { } server || session.Tokens is not { } tokens)
+            throw new UnauthorizedAccessException();
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(new Uri(server), route.TrimStart('/')));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
+        if (body != null) request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
+        var response = await http.SendAsync(request, ct);
+        if (response.StatusCode == status && response.Headers.CacheControl?.NoStore == true &&
+            response.Headers.TryGetValues("Referrer-Policy", out var policy) && policy.SequenceEqual(["no-referrer"]))
+            return response;
+        response.Dispose();
+        throw new InvalidDataException();
+    }
+
     public Task<DockerStackActionReview> ReviewStackActionAsync(string name, DockerStackOperationKind action, CancellationToken cancellationToken = default) =>
         SendAsync<DockerStackActionReview>(HttpMethod.Post,
             DockerApiRoutes.StackActionReview.Replace("{name}", Uri.EscapeDataString(name)).Replace("{action}", DockerStackActionRoutes.Segment(action)),

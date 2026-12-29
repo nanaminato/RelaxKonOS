@@ -309,6 +309,8 @@ Docker Engine 仍是容器、镜像、卷、网络和运行状态的数据来源
 
 在启用 Docker 访问且服务账户仍有 Docker 权限的 Linux 系统安装中，控制者可选择一份已下线项目的源文件，明确授权在保留平台数据卸载时一并移除。项目容器、网络、卷必须已由操作者单独处理。此操作不调用 `down`。支持平台数据树内的 `docker-compose`、`compose` 和主库登记的自定义 Compose 根目录。整个操作台账必须可核实且全部已结案。台账、目录和文件身份以及内容修订都会参与评审。
 
+桌面 Docker 管理的 Compose 页可输入已下线的项目名，选择“授权 Linux 系统版卸载时删除”。确认框列出项目、修订摘要和计划号。改名或刷新后须重新评审。一次性授权码默认隐藏，只在原控制者仍具备读取和管理权限时按需显示。关闭后尝试撤销未用授权。签发或撤销结果不明时，先查卸载回执并等待到期，客户端不会自动重试。
+
 1. `POST /api/v1.0/docker/compose/sources/{name}/uninstall/review` 返回项目名、计划号、修订、评审凭据和有效期。凭据绑定原登录会话和卸载用途，有效期五分钟。
 2. 确认后向同目录的 `authorize` POST 原始 `review` 和 `confirmed: true`。返回的 `authorizationId` 仅用于 [Linux 系统卸载器](../../deployment/README.md#在隔离环境验收组件和业务数据卸载)的 `--compose-authorization`。实际到期时间还受登录及控制租约约束。新授权覆盖同一项目旧授权。撤销时向 `POST /api/v1.0/docker/compose/sources/uninstall/revoke` 提交 `authorizationId`。避免把授权值放入日志或 URL。
 3. [卸载协调器](../../RelaxKonOS.Server/Stateless/OfflineBusinessRemoval.cs)先验证选择、主库归属和引擎状态。Core 排空后复查控制权并封存授权。停服后必须重新取得本机 Engine 状态，核对同一引擎、零引用及文件、操作账本证据。第 6 阶段回执目标为 `docker.compose-sources.` 加项目名 SHA-256 的前 32 位小写十六进制字符。授权仅允许使用一次。删除中断时应先核实文件和回执，不能推定已回滚。重新启动 Server 会撤销未用授权。
