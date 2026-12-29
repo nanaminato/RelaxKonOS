@@ -10,6 +10,7 @@ param(
     [switch] $ExercisePartialProgramOnly,
     [switch] $ExerciseComponentBatchOnly,
     [switch] $ExerciseComponentRetryOnly,
+    [switch] $ExerciseRetirementUninstallOnly,
     [switch] $ExerciseInboundRuntimeOnly,
     [switch] $ExerciseInboundUninstallOnly,
     [switch] $ExerciseInboundDesktopOnly,
@@ -61,7 +62,7 @@ if ($inboundKinds.Count -gt 1 -or ($inboundKinds.Count -and
     ($ExerciseInboundUninstallOnly -or !($ExerciseInboundDesktopOnly -xor $ExerciseInboundAndroidOnly)))) {
     throw 'Choose one inbound client and one target type.'
 }
-$inboundExercise = $ExerciseInboundRuntimeOnly -or $ExerciseInboundUninstallOnly -or $ExerciseInboundDesktopOnly -or $ExerciseInboundAndroidOnly
+$inboundExercise = $ExerciseRetirementUninstallOnly -or $ExerciseInboundRuntimeOnly -or $ExerciseInboundUninstallOnly -or $ExerciseInboundDesktopOnly -or $ExerciseInboundAndroidOnly
 $certificateExercise = $inboundExercise -or $ExerciseCertificateUninstallOnly -or $ExerciseCertificateDesktopOnly -or $ExerciseCertificateAndroidOnly
 $desktopRecords = $ExerciseInboundDesktopOnly -or $ExerciseCertificateDesktopOnly -or $ExerciseComposeDesktopOnly -or $browserDesktop -or $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
 $nginxBookmark = $ExerciseNginxBookmarkOnly -or $ExerciseNginxBookmarkConflictOnly
@@ -2065,18 +2066,36 @@ function Test-InboundCredentialUninstall {
                 throw 'Wrong scope of retirement.'
             }
         }
-        Assert-RetiredPair
-        & $uninstall @options -ExpectedInstallationId $original[0] | Out-Null
+        if ($ExerciseRetirementUninstallOnly) {
+            Assert-Blocked @{InboundAuthorization=$cancelledCode} 'Business approval or purge blocked.'
+            $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -InboundAuthorization $accepted.authorizationId |
+                Where-Object { "$_" -clike 'uninstall-execution *' })
+            if ($lines.Count -ne 1 -or $lines[0] -match 'inr-') { throw 'Invalid retirement report.' }
+            $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+            $steps = @($result.completed | Where-Object stage -ceq 'ProcessExplicitBusinessData')
+            if (!$result.succeeded -or $steps.Count -ne 1 -or
+                $steps[0].targetId -cne ('proxy.inbound-retirement.' + $retired.planId.Substring(6))) {
+                throw 'Incorrect retirement target.'
+            }
+            Write-Output 'PASS WindowsSystem cancelled retirement blocked before stop and exact stage six target committed'
+        } else {
+            Assert-RetiredPair
+            & $uninstall @options -ExpectedInstallationId $original[0] | Out-Null
+        }
         Assert-Removed
         Assert-RetiredPair
         Install-Candidate
         if ((Read-Record).installationId -ne $original[0]) { throw 'Changed identity after retirement.' }
+        if ($ExerciseRetirementUninstallOnly) {
+            Assert-Blocked @{InboundAuthorization=$accepted.authorizationId} 'Business approval or purge blocked.'
+            Write-Output 'PASS WindowsSystem retained receipt pair verified and spent retirement grant rejected after reinstall'
+        }
         Assert-TestListener
         $http = [CertificateFixtureClient]::Open($url,$script:certificatePin)
         try {
             $null = Connect-CertificateFixture $credential
             $result = Invoke-CertificateFixtureRequest GET "$retire/receipts/$($retired.planId)"
-            if ($InboundRetirement) {
+            if ($InboundRetirement -or $ExerciseRetirementUninstallOnly) {
                 Invoke-CertificateFixtureRequest GET "$retire/receipts/$cancelled" $null 404
             } elseif ($ExerciseInboundRuntimeOnly) {
                 foreach ($item in $requests) {
@@ -2100,7 +2119,7 @@ function Test-InboundCredentialUninstall {
                 $configuration.revision -ne $retired.configurationRevision -or (Invoke-CertificateFixtureRequest GET $base) -or
                 (Invoke-CertificateFixtureRequest GET proxy-server/principals)) { throw 'Replay or receipt failure after retirement.' }
             Invoke-CertificateFixtureRequest POST "$retire/review" $null 409
-            if ($InboundRetirement) {
+            if ($InboundRetirement -or $ExerciseRetirementUninstallOnly) {
                 Write-Output 'PASS WindowsSystem cancelled plan absent, confirmed receipt present and save returned original operation after reinstall'
             } elseif ($ExerciseInboundRuntimeOnly) {
                 Write-Output 'PASS WindowsSystem draft, committed, rejected and compensated publications and both removals replayed original outcomes after reinstall'
@@ -2123,7 +2142,7 @@ function Test-InboundCredentialUninstall {
         . (Join-Path $PSScriptRoot 'WindowsInboundRuntimeFixture.ps1')
         return
     }
-    if ($InboundRetirement) {
+    if ($InboundRetirement -or $ExerciseRetirementUninstallOnly) {
         $retire = 'proxy-server/ledger/retirement'
         $saveKey = [guid]::NewGuid()
         $save = @{expectedRevision=0; inbounds=@()}
@@ -2131,9 +2150,37 @@ function Test-InboundCredentialUninstall {
         try {
             $null = Connect-CertificateFixture $credential
             $operation = Invoke-Draft PUT proxy-server/configuration $save -key $saveKey
+            if ($ExerciseRetirementUninstallOnly) {
+                $offline = "$retire/uninstall"
+                $online = Invoke-CertificateFixtureRequest POST "$retire/review"
+                Invoke-CertificateFixtureRequest POST "$offline/authorize" @{review=$online;confirmed=$true} 400
+                function New-RetirementGrant {
+                    $review = Invoke-CertificateFixtureRequest POST "$offline/review"
+                    if ($review.configurationRevision -ne 1 -or $review.retainedReceiptCount -ne 1 -or
+                        $review.planId -cnotmatch '\Auplan-[a-f0-9]{32}\z') { throw 'Wrong retirement review.' }
+                    Invoke-CertificateFixtureRequest POST "$retire/confirm" @{review=$review;confirmed=$true} 400
+                    Invoke-CertificateFixtureRequest POST "$offline/authorize" @{review=$review;confirmed=$false} 400
+                    $approved = Invoke-CertificateFixtureRequest POST "$offline/authorize" @{review=$review;confirmed=$true}
+                    if ($approved.planId -cne $review.planId -or $approved.authorizationId -cnotmatch
+                        ('\Ainr-' + $review.planId.Substring(6) + '-[0-9a-f]{64}\z')) { throw 'Wrong retirement authorization.' }
+                    return $approved
+                }
+                $first = New-RetirementGrant
+                $cancelled = $first.planId
+                $cancelledCode = $first.authorizationId
+                Invoke-CertificateFixtureRequest POST "$offline/revoke" @{authorizationId=$cancelledCode} 204
+                $accepted = New-RetirementGrant
+                Invoke-CertificateFixtureRequest GET "$retire/receipts/$($accepted.planId)" $null 404
+                Write-Output 'PASS WindowsSystem online and uninstall proofs separated, explicit confirmation required, retirement deferred'
+            }
         } finally { $http.Dispose() }
         Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} 'Refusing to remove platform data with unresolved proxy ownership: Proxy\state\inbound\proxy-server.protected'
         Write-Output 'PASS WindowsSystem empty configuration still blocked purge before retirement'
+        if ($ExerciseRetirementUninstallOnly) {
+            $retired = @{planId=$accepted.planId; configurationRevision=2; retainedReceiptCount=1}
+            Complete-InboundRetirement
+            return
+        }
         if ($ExerciseInboundAndroidOnly) {
             Assert-TestListener
             [Console]::WriteLine("MOBILE $port $accountName $script:certificatePin retire:1")

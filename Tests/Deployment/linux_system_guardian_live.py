@@ -114,9 +114,10 @@ def remove(*options, expect=0):
     if "--inbound-authorization" in options:
         approval = options[options.index("--inbound-authorization") + 1]
         prefix = {"inp": "proxy.principals.", "inc": "proxy.inbound.",
-                  "ind": "proxy.inbound-drafts.", "ins": "proxy.inbound-subscriptions."}[approval.split("-")[0]]
+                  "ind": "proxy.inbound-drafts.", "ins": "proxy.inbound-subscriptions.",
+                  "inr": "proxy.inbound-retirement."}[approval.split("-")[0]]
         expected.append(("ProcessExplicitBusinessData", prefix + approval.split("-")[1]))
-        assert "inc-" not in output and "inp-" not in output and "ins-" not in output and "ind-" not in output
+        assert "inc-" not in output and "inp-" not in output and "ins-" not in output and "ind-" not in output and "inr-" not in output
     if "--keep-guardian" not in options:
         expected.append(("RemovePrograms","executor.guardian"))
     expected.append(("RemovePrograms","platform.binaries"))
@@ -548,7 +549,7 @@ if certificate_removal:
             assert not program.exists() and not data.exists()
             print('PASS LinuxSystem published ledger retirement, identity, retained replay history and platform purge')
             raise SystemExit(0)
-        if not Path('/opt/test-inbound-client').exists():
+        if not Path('/opt/test-inbound-client').exists() and not Path('/opt/test-retire-uninstall').exists():
             roles = ('server', 'guardian', 'privileged-helper', 'proxy-expiry')
             before = [pid(role) for role in roles]
             assert all(before)
@@ -589,15 +590,28 @@ if certificate_removal:
                 print('PASS LinuxSystem isolated', orphan.name, 'blocked purge before stop')
         if Path('/opt/test-inbound-retire').is_file():
             import hashlib
-            client = Path('/opt/test-inbound-client').read_text()
+            offline = Path('/opt/test-retire-uninstall').is_file()
             control = Path('/opt/inbound-control')
             exercise('--inbound-retire-start')
             saved = json.loads(control.read_bytes())
             denied = remove('--remove-data', expect=66)
             assert 'retained=proxy.inbound' in denied and pid('server')
-            cancelled, plan = receive_approval(client, f"{password} {saved['pin']} retire:1", 77)
-            assert all(re.fullmatch('uplan-[0-9a-f]{32}', value) for value in (cancelled, plan))
-            control.write_text(json.dumps(dict(saved, cancelled=cancelled, plan=plan)))
+            option = '--inbound-authorization'
+            if offline:
+                roles = ('server', 'guardian', 'privileged-helper', 'proxy-expiry')
+                before = [pid(role) for role in roles]
+                assert all(before)
+                remove(option, saved['revoked'], expect=66)
+                remove(option, saved['grant'], '--remove-data', expect=64)
+                assert before == [pid(role) for role in roles]
+                assert (data/'proxy/state/proxy-server.protected').is_file()
+                print('PASS LinuxSystem cancelled retirement and combined purge blocked before stop, live ledger retained')
+                remove(option, saved['grant'])
+            else:
+                client = Path('/opt/test-inbound-client').read_text()
+                cancelled, plan = receive_approval(client, f"{password} {saved['pin']} retire:1", 77)
+                assert all(re.fullmatch('uplan-[0-9a-f]{32}', value) for value in (cancelled, plan))
+                control.write_text(json.dumps(dict(saved, cancelled=cancelled, plan=plan)))
             def verify_pair():
                 state = data/'proxy/state'
                 assert not list(state.glob('proxy-server.protected*'))
@@ -605,17 +619,21 @@ if certificate_removal:
                 assert (data/'proxy/config/proxy-server.receipts.seal').read_bytes() == hashlib.sha256(
                     (state/'proxy-server.receipts').read_bytes()).digest()
             verify_pair()
-            print('PASS LinuxSystem', client, 'cancelled first review then confirmed a distinct retirement plan')
-            remove()
+            if not offline:
+                print('PASS LinuxSystem', client, 'cancelled first review then confirmed a distinct retirement plan')
+                remove()
             assert not program.exists() and data.exists()
             verify_pair()
             assert identity == install(tls=True)
+            if offline:
+                remove(option, saved['grant'], expect=66)
+                print('PASS LinuxSystem stage six retirement sealed receipt verified, spent grant rejected after reinstall')
             exercise('--inbound-retire-check')
             verify_pair()
             control.unlink()
             remove('--remove-data')
             assert not program.exists() and not data.exists()
-            print('PASS LinuxSystem client retirement, retained replay protection and final purge')
+            print('PASS LinuxSystem', 'stage six' if offline else 'client', 'retirement, retained replay protection and final purge')
             raise SystemExit(0)
         exercise('--inbound-handoff')
         original = [pid(role) for role in ('server', 'guardian', 'privileged-helper')]

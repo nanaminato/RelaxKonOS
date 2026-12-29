@@ -1196,7 +1196,29 @@ if sys.argv[3:] in (["--inbound-runtime"], ["--inbound-runtime-replay"], ["--inb
                         pin = hashlib.sha256(tls.getpeercert(True)).hexdigest().upper()
                 with record.open("x") as output:
                     os.fchmod(output.fileno(), 0o600)
-                    json.dump(dict(pin=pin, key=draft_key, operation=operation), output)
+                    saved = dict(pin=pin, key=draft_key, operation=operation)
+                    if Path("/opt/test-retire-uninstall").is_file():
+                        offline = retirement + "uninstall/"
+                        now = api(retirement + "review", method="POST")
+                        api(offline + "authorize", dict(review=now, confirmed=True), 400)
+
+                        def issue():
+                            review = api(offline + "review", method="POST")
+                            assert review["configurationRevision"] == 1 and review["retainedReceiptCount"] == 1
+                            approval = dict(review=review, confirmed=True)
+                            api(retirement + "confirm", approval, 400)
+                            api(offline + "authorize", dict(review=review, confirmed=False), 400)
+                            result = api(offline + "authorize", approval)
+                            assert result["planId"] == review["planId"]
+                            assert re.fullmatch("inr-" + review["planId"][6:] + "-[a-f0-9]{64}", result["authorizationId"])
+                            return result["planId"], result["authorizationId"]
+
+                        saved["cancelled"], saved["revoked"] = issue()
+                        api(offline + "revoke", dict(authorizationId=saved["revoked"]), 204)
+                        saved["plan"], saved["grant"] = issue()
+                        api(retirement + "receipts/" + saved["plan"], expected=404)
+                        print("PASS LinuxSystem distinct online and uninstall proofs, cancellation and deferred empty retirement", flush=True)
+                    json.dump(saved, output)
                 print("PASS LinuxSystem isolated empty configuration has one original operation", flush=True)
             else:
                 expected = json.loads(record.read_bytes())
