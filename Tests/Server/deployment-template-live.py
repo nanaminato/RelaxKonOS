@@ -7,6 +7,7 @@ import re
 import runpy
 import secrets
 import socket
+import subprocess
 import time
 import uuid
 
@@ -18,7 +19,8 @@ entrypoint[-1] = '''import os, time
 while os.path.exists('/state/hold-readiness'):
     time.sleep(1)
 ''' + entrypoint[-1]
-root = Path('/opt/template-secrets')
+offline_test = Path('/opt/test-catalog-handoff').is_file()
+root = Path('/opt/state/server/application-deployments') if offline_test else Path('/opt/template-secrets')
 variable = 'RK_FIXTURE'
 
 
@@ -28,12 +30,15 @@ def configure(env):
     for directory in (profile, root):
         directory.mkdir(mode=0o700)
         os.chown(directory, 1101, 1101)
-    env.update(HOME=str(profile), ApplicationDeployments__SecretDirectory=str(root),
-               ApplicationDeployments__HealthCheckIntervalSeconds='10')
+    env.update(HOME=str(profile), ApplicationDeployments__HealthCheckIntervalSeconds='10')
+    if offline_test:
+        env.update(Storage__DatabasePath='/opt/state/server/relaxkonos.db')
+    else:
+        env.update(ApplicationDeployments__SecretDirectory=str(root))
 
 
 def verify(api, docker, restart, data, repository, calls, env, handoff, *, digest):
-    assert data.resolve() == Path('/opt/server/data')
+    assert data.resolve() == Path('/opt/state/server' if offline_test else '/opt/server/data')
     assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
     assert not docker('ps', '-aq') and not docker('volume', 'ls', '-q')
     assert re.fullmatch(r'127\.0\.0\.1:\d+/demo', repository)
@@ -169,9 +174,12 @@ def verify(api, docker, restart, data, repository, calls, env, handoff, *, diges
         assert api(path)['application']['currentRevisionId'] == revision
         print('PASS stopped container under another name blocked retained instance removal', flush=True)
 
-        receipt = api(route+'apply', approved)
-        assert receipt['applicationId'] == aid and receipt['planId'] == approved['review']['planId']
-        assert api(route+'apply', approved) == receipt
+        if offline_test:
+            receipt = verify_handoff(api, docker, restart, route, approved, aid, repository+'@'+digest)
+        else:
+            receipt = api(route+'apply', approved)
+            assert receipt['applicationId'] == aid and receipt['planId'] == approved['review']['planId']
+            assert api(route+'apply', approved) == receipt
         query = route+'receipts/'+receipt['planId']
         assert api(query) == receipt
         api(path, expected=404)
@@ -367,3 +375,78 @@ def verify(api, docker, restart, data, repository, calls, env, handoff, *, diges
         assert not pending.exists()
         print('PASS cancelled '+action.__name__+' reconciled only its candidate and restarted the original worker', flush=True)
     assert marker.read_bytes() == content and secret.read_text() == value
+
+
+def verify_handoff(api, docker, restart, route, immediate, aid, image):
+    assert offline_test and root.parent == Path('/opt/state/server')
+    authorize = route+'uninstall/authorize'
+    revoke = 'application-deployments/catalog-removal/uninstall/revoke'
+    api(authorize, immediate, expected=409)
+
+    def grant():
+        body = dict(immediate, review=api(route+'uninstall/review', method='POST'))
+        api(route+'apply', body, expected=409)
+        result = api(authorize, body)
+        assert result['applicationId'] == aid and result['planId'] == body['review']['planId']
+        code = result['authorizationId']
+        assert re.fullmatch('dpl-'+uuid.UUID(aid).hex+'-[0-9a-f]{64}', code)
+        return code, result['planId']
+
+    server = Path('/opt/server/RelaxKonOS.Server')
+    settings = dict(user=1101, group=1101, extra_groups=[os.stat('/run/docker.sock').st_gid],
+                    cwd='/', env={'PATH': '/usr/bin:/bin'}, capture_output=True, text=True)
+
+    def check(code, allowed, retention='retain'):
+        result = subprocess.run([server, 'check-business-uninstall', root.parent, code, retention], timeout=20, **settings)
+        assert result.returncode == (0 if allowed else 66)
+        assert result.stdout.strip() == ('business-check-ok' if allowed else 'business-check-blocked')
+
+    prior, _ = grant()
+    check(prior, True)
+    api(revoke, dict(authorizationId=prior), expected=204)
+    check(prior, False)
+    code, plan = grant()
+    check(code, False, 'delete')
+    check(code, True)
+    restart(stop_only=True)
+    restart()
+    check(code, False)
+    print('PASS uninstall proofs isolated from online apply, revocation, purge refusal and crash restart invalidation', flush=True)
+
+    code, plan = grant()
+    restart(stop_only=True, graceful=True)
+    check(code, True)
+    drift = docker('create', '--name=worker-renamed', '--network=none', '--pull=never',
+                   '--label', 'relaxkonos.application-id='+aid, image)
+    check(code, False)
+    assert docker('rm', drift) == drift
+    ledger = root/'operations.json'
+    original = ledger.read_bytes()
+    ledger.write_bytes(original+b' ')
+    check(code, False)
+    ledger.write_bytes(original)
+    check(code, True)
+    print('PASS stopped Core rejected a renamed labeled container and mutation of the operation ledger', flush=True)
+
+    target = 'application-deployments.instances.'+uuid.UUID(aid).hex
+    revision = secrets.token_hex(32)
+    # Exercise the production coordinator. The fixture deliberately refuses program
+    # removal so we can restart this exact package and verify its committed receipt.
+    result = subprocess.run([server, 'coordinate-system-uninstall', revision, 'retain', 'absent',
+                             '/opt/server', '/opt/state', 'none', code], timeout=45, **settings,
+                            input=f'freeze ok\nrevision {revision}\nindependence ok\n{target} ok\nprograms denied\n')
+    lines = result.stdout.splitlines()
+    assert result.returncode == 66 and len(lines) == 7, (result.returncode, len(lines))
+    assert lines[0].startswith('plan ') and json.loads(lines[0][5:])['businessTargets'] == [target]
+    assert lines[1:6] == ['freeze', 'revision', 'independence', target, 'programs']
+    assert lines[6].startswith('receipt ') and code not in result.stdout
+    receipt = json.loads(lines[6][8:])
+    assert not receipt['succeeded'] and [r['targetId'] for r in receipt['failed']] == ['platform.binaries']
+    assert [(r['targetId'], r['status']) for r in receipt['completed']
+            if r['stage'] == 'ProcessExplicitBusinessData'] == [(target, 'Completed')]
+    check(code, False)
+    restart()
+    receipt = api(route+'receipts/'+plan)
+    assert receipt['applicationId'] == aid and receipt['planId'] == plan
+    print('PASS sealed stage six committed once before deliberate program refusal, receipt recovered after restart', flush=True)
+    return receipt

@@ -2,7 +2,7 @@
 
 本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
 
-## 第 308 至 534 轮按安装模式复核
+## 第 308 至 535 轮按安装模式复核
 
 | 模式 | 应用和已验证行为 | 本轮未覆盖 |
 | --- | --- | --- |
@@ -11,7 +11,7 @@
 | WindowsUser | [564 包跨进程复验](#business-order-502)、[562 包跨进程复验](#personal-browser-501)、[书签与历史停服交接（跨进程测试）](#personal-browser-500)、[防火墙共享预检与模拟操作](#firewall-retention-390)、[共享预检与模拟操作](#tailscale-disable-386)、[Tailscale 回执变化的模拟删除](#tailscale-purge-384)、[卸载协调器程序与模拟删除](#purge-revision-382) | 仍需在非管理员桌面确认专属 Helper 的 UAC |
 | LinuxUser | [563 包浏览器交接复验](#business-order-502)、[历史和书签联合卸载及重装回执](#browser-history-481)、[三库及事务日志恢复](#linux-user-databases-476)、[恢复文件与桌面预览](#sqlite-recovery-preview-471)、[清空中断后的主库与日志恢复](#sqlite-recovery-470)、[书签撤销及代理拒绝](#revocation-post-463)、[隧道卸载权限拒绝](#tunnel-windows-462)、[自定义 Compose 存储](#compose-storage-452)、[主库与写前日志变化](#database-reinstall-450)、[重装身份配对](#linux-identity-pair-449)、[主库目录删除受阻](#database-stop-445)、[备份清单丢失后的重装](#backup-orphans-440)、[程序删除中断](#partial-program-438)、[缓存删除失败与原身份重装](#partial-data-436)、[首项程序删除前续跑](#user-retry-433)、[Nginx 文件保留](#nginx-removal-431)、[隧道授权拒绝](#tunnel-uninstall-429)、[代理授权拒绝](#proxy-uninstall-425)、[书签卸载与重装](#bookmark-uninstall-423)、[隧道接口权限拒绝](#tunnel-profile-415)、[Tailscale 全部路由](#tailscale-routes-406)、[防火墙责任记录保留](#firewall-retention-390)、[Tailscale 禁用启动与恢复](#tailscale-disable-385)、[Tailscale 台账清空检查](#tailscale-purge-384)、[主库原地变更与清空中断重装](#purge-revision-382)、[异常待启动记录与恢复](#guardian-user-370)、[Guardian 独立运行、业务加密恢复与卸载，浏览器和注册表交接](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362) | 未验证整机断电或台账与锁文件一起回滚 |
 
-[第 534 轮 Android 保留实例确认](#deployment-android-534)只计自动化和模拟器。[第 527 轮部署挂载清理](#deployment-mount-527)、[第 528 轮模板重装](#deployment-template-528)、[第 529 轮重装冲突](#deployment-input-529)、[第 530 轮取消清理](#deployment-cancel-530)、[第 531 轮原容器恢复](#deployment-restart-531)、[第 532 轮独立销毁](#deployment-removal-532)与[第 533 轮响应保护](#deployment-desktop-533)中的容器测试只计 Ubuntu 私有系统与独立 Docker 引擎。[桌面浏览器卸载授权专项](#bookmark-desktop-424)只计入客户端自动化。[Compose 单项目源文件删除](#compose-discard-453)使用 Ubuntu 实际引擎与临时 HTTP 宿主，不计入安装模式验收。[Compose 卸载授权双端接入](#compose-clients-456)只计入客户端自动化。[Android 授权弹窗](#compose-android-457)使用模拟器和测试网关。
+[第 535 轮保留实例离线授权](#deployment-uninstall-535)在 Ubuntu 私有系统验证至第 6 阶段，后续程序移除刻意拒绝。[第 534 轮 Android 保留实例确认](#deployment-android-534)只计自动化和模拟器。[第 527 轮部署挂载清理](#deployment-mount-527)、[第 528 轮模板重装](#deployment-template-528)、[第 529 轮重装冲突](#deployment-input-529)、[第 530 轮取消清理](#deployment-cancel-530)、[第 531 轮原容器恢复](#deployment-restart-531)、[第 532 轮独立销毁](#deployment-removal-532)与[第 533 轮响应保护](#deployment-desktop-533)中的容器测试只计 Ubuntu 私有系统与独立 Docker 引擎。[桌面浏览器卸载授权专项](#bookmark-desktop-424)只计入客户端自动化。[Compose 单项目源文件删除](#compose-discard-453)使用 Ubuntu 实际引擎与临时 HTTP 宿主，不计入安装模式验收。[Compose 卸载授权双端接入](#compose-clients-456)只计入客户端自动化。[Android 授权弹窗](#compose-android-457)使用模拟器和测试网关。
 
 ## 安装与卸载
 
@@ -10690,3 +10690,29 @@ Windows 11 Home 虚拟机首次安装 0.3.0-dev.stateless619。清单入口属�
 | p5-628-android2.log | `95f659082931dbc1e8e640c4027fc26bc3e12caf2327165abad30c30be12901b` |
 | p5-628-instrument1.log | `4f845e3e2792438f7fdcbaedfee10e6fdd2b85cd52b13d136e0053afb7566489` |
 | p5-628-clean.log | `3e54e7b44e395cc6100c9553272abee979e2aa2c35b36f5a7c5281207c006932` |
+
+<a id="deployment-uninstall-535"></a>
+### 第 535 轮 系统版保留实例授权与停服后销毁
+
+代码见 `01a1d9ce9` 和 `27036a09c`。变更跨 Core、协议、发布恢复和安装脚本，构建 0.3.0-dev.stateless629 linux-x64 完整 Server 包，SHA-256 为 `596c0882af46fa1f061977584698e641ab14ad6c0f0064d1ada8ccaea952757b`。Ubuntu 运行 `run-container-interruption-linux.sh --private-deployment-handoff`，使用私有 systemd、真实 Core、Helper、Docker 引擎和临时模板。部署目录通过版本目录下的 data 链接接入，秘密台账使用默认位置。
+
+- 交接与立即销毁的评审互用均返回 409。签发后撤销、合并清空平台、强杀 Core 后重启，原授权均未通过离线检查。再次授权并正常停服。添加名称无关但带实例标签的停止容器、在操作台账末尾追加空格分别阻止执行，恢复后检查通过。
+- 调用发布包的 `coordinate-system-uninstall`，测试驱动回应冻结、版本和独立性检查。第 6 阶段只完成选中的实例。驱动刻意拒绝后续程序移除，整机结果为失败，失败对象仅为程序文件。原授权不能重放。重启后核对实例回执、原安装键失效、实例和秘密台账、保留卷标记，第二个容器 PID 和秘密不变。宿主 Nginx、Squid、Docker 主进程未变。
+- Windows 本机部署专项覆盖目录决策写入后中断、错误密钥拒绝、正确密钥恢复、控制权丢失及授权顺序。P5 卸载专项 29 项通过。Windows 脚本另验系统版限定、参数排序、上限和回执，未安装服务。
+
+本轮计入私有系统中的离线执行器和授权验证。未通过整机安装器执行卸载重装，未验收 Windows 系统版实装、外置秘密、桌面和 Android 交接、多服务模板或独立卷销毁。
+
+| 本地记录 | SHA-256 | 仓库副本 |
+| --- | --- | --- |
+| p5-629-private-pass.log | `a1af1f8e3b46ba11aa8d4c813e8dcae5c58b0de4fff35db9313e1983494c7264` | [原始输出](evidence/p5-629-private-pass.txt) |
+| p5-629-catalog-pass.log | `ffc2906387c378501226c6753d647e91bb923c75170b0b84f8c2043e2c28bba5` | [原始输出](evidence/p5-629-catalog-pass.txt) |
+| p5-629-server-pass.log | `a229aa3768f455b148d554c8846559dac9d6c6c7ca75c8707d00b6a5bbe77100` | [原始输出](evidence/p5-629-server-pass.txt) |
+| p5-629-win-pass.log | `9b371a9ef91c57aef3facbd29c80664cd42f71079e351ca1cb74a0b146b36c00` | [原始输出](evidence/p5-629-win-pass.txt) |
+
+| 其他本地记录 | SHA-256 |
+| --- | --- |
+| p5-629-private1.log | `a291f1d0ed8fad72acf461f8894e21d27be9af8f6daf38ef377136243a027478` |
+| p5-629-pack.log | `5b44d38672f92739af09026cdd37c4bd3ed49d279f152a1783f23eb47a314452` |
+| p5-629-catalog4.log | `afa4ca5ae4f9af87d68e85023d1a8946132077251dd30b3d9cdad5607151c285` |
+| p5-629-server.log | `a229aa3768f455b148d554c8846559dac9d6c6c7ca75c8707d00b6a5bbe77100` |
+| p5-629-win.log | `9b371a9ef91c57aef3facbd29c80664cd42f71079e351ca1cb74a0b146b36c00` |

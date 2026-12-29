@@ -1,0 +1,15 @@
+PASS verified systemd runner
+PASS starting private retained instance removal
+PASS pinned private template installed with read-only secret and a named volume
+PASS foreign file and same-size secret drift independently blocked removal before stop
+PASS retained template replayed after Core restart without recreating the secret mount
+PASS active instance, altered confirmation, former controller and transferred proof refused
+PASS stopped container under another name blocked retained instance removal
+PASS uninstall proofs isolated from online apply, revocation, purge refusal and crash restart invalidation
+PASS stopped Core rejected a renamed labeled container and mutation of the operation ledger
+PASS sealed stage six committed once before deliberate program refusal, receipt recovered after restart
+PASS instance, revisions and encrypted versions retired, replay fenced after restart, neighbor and volume unchanged
+PASS private deployment template recovery
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+PASS upload removed

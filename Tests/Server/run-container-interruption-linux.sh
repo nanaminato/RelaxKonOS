@@ -8,7 +8,7 @@ nspawn=$(realpath -- "$2")
 case ${3:-} in
     --private-ledgers) engine_args=(--setenv=RK_PRIVATE_LEDGERS=1) ;;
     --private-engine) [[ -x /usr/bin/dockerd ]]; engine_args=(--capability=CAP_NET_ADMIN,CAP_SYS_PTRACE) ;;
-    --private-resources|--private-volumes|--private-builds|--private-storage|--private-deployment-alerts|--private-deployment-volumes|--private-deployment-secrets|--private-deployment-template|--private-deployment-removal|--private-deployment-sites|--private-deployment-detach|--private-deployment-tls)
+    --private-resources|--private-volumes|--private-builds|--private-storage|--private-deployment-alerts|--private-deployment-volumes|--private-deployment-secrets|--private-deployment-template|--private-deployment-removal|--private-deployment-handoff|--private-deployment-sites|--private-deployment-detach|--private-deployment-tls)
         [[ -x /usr/bin/dockerd ]]
         engine_args=(--capability=CAP_NET_ADMIN --setenv=RK_PRIVATE_RESOURCES=1) ;;
     '') [[ -S /run/docker.sock ]]; engine_args=(--bind=/run/docker.sock) ;;
@@ -27,7 +27,7 @@ for dir in server privileged-helper; do
     tar -C "$release/$dir" --exclude='./data' -cf - . | tar --warning=no-timestamp -C "$work/opt/$dir" -xf -
 done
 cp "$(dirname "$0")/container-interruption-live.py" "$work/opt/"
-if [[ ${3:-} == --private-deployment-@(alerts|volumes|secrets|template|removal|sites|detach|tls) ]]; then
+if [[ ${3:-} == --private-deployment-@(alerts|volumes|secrets|template|removal|handoff|sites|detach|tls) ]]; then
     # No host socket. Only volume recovery can accept an SSH-only client bridge.
     [[ $# == 3 || ( $# == 4 && $3 == --private-deployment-volumes ) ]]
     cp "$(dirname "$0")/deployment-alert-live.py" "$work/opt/"
@@ -37,8 +37,9 @@ if [[ ${3:-} == --private-deployment-@(alerts|volumes|secrets|template|removal|s
     if [[ $3 == --private-deployment-secrets ]]; then
         cp "$(dirname "$0")/deployment-secret-live.py" "$work/opt/"
     fi
-    if [[ $3 == --private-deployment-@(template|removal) ]]; then
-        if [[ $3 == --private-deployment-removal ]]; then touch "$work/opt/test-catalog-removal"; fi
+    if [[ $3 == --private-deployment-@(template|removal|handoff) ]]; then
+        if [[ $3 == --private-deployment-handoff ]]; then touch "$work/opt/test-catalog-handoff"; fi
+        if [[ $3 == --private-deployment-@(removal|handoff) ]]; then touch "$work/opt/test-catalog-removal"; fi
         cp "$(dirname "$0")/deployment-template-live.py" "$work/opt/"
         cp "$(dirname "$0")/deployment-site-live.py" "$work/opt/template-worker.py"
     fi
@@ -100,7 +101,7 @@ openssl rand -hex 16 >"$work/etc/machine-id"
 cp /usr/lib/os-release "$work/etc/os-release"
 ln -s /run "$work/var/run"
 for dir in lib lib64 bin sbin; do ln -s "usr/$dir" "$work/$dir"; done
-if [[ ${3:-} == --private-engine || ${3:-} == --private-deployment-@(alerts|volumes|secrets|template|removal|sites|detach|tls) ]]; then
+if [[ ${3:-} == --private-engine || ${3:-} == --private-deployment-@(alerts|volumes|secrets|template|removal|handoff|sites|detach|tls) ]]; then
     mkdir -p "$work/etc/systemd/system"
     for target in sysinit basic sockets; do
         printf '[Unit]\nDescription=Private %s\nDefaultDependencies=no\n' "$target" >"$work/etc/systemd/system/$target.target"
@@ -128,7 +129,7 @@ TimeoutStartSec=30
 TimeoutStopSec=20
 ExecStart=/usr/bin/dockerd --host=fd:// --group=rkserver --data-root=/var/lib/rk-docker --storage-driver=vfs --bridge=none --iptables=false --ip6tables=false --ip-forward=false --ip-masq=false
 UNIT
-    if [[ $3 == --private-deployment-@(alerts|volumes|secrets|template|removal|sites|detach|tls) ]]; then
+    if [[ $3 == --private-deployment-@(alerts|volumes|secrets|template|removal|handoff|sites|detach|tls) ]]; then
         sed -i 's/ --bridge=none / /' "$work/etc/systemd/system/docker.service"
     fi
     cat >"$work/etc/systemd/system/rkengine.service" <<'UNIT'
@@ -146,7 +147,7 @@ StandardOutput=append:/opt/verify.log
 StandardError=inherit
 UNIT
     boot_limit=220
-    if [[ $3 == --private-deployment-@(alerts|volumes|secrets|template|removal|sites|detach|tls) ]]; then
+    if [[ $3 == --private-deployment-@(alerts|volumes|secrets|template|removal|handoff|sites|detach|tls) ]]; then
         # Multiple complete Core boots and PAM logins in one Engine lifetime.
         sed -i 's/^TimeoutStartSec=180$/TimeoutStartSec=260/' "$work/etc/systemd/system/rkengine.service"
         boot_limit=300
@@ -158,8 +159,11 @@ UNIT
     tail -42 "$work/opt/verify.log"
     if [[ $3 == --private-deployment-secrets ]]; then
         grep -qx 'PASS private deployment secret recovery' "$work/opt/verify.log"
-    elif [[ $3 == --private-deployment-@(template|removal) ]]; then
-        if [[ $3 == --private-deployment-removal ]]; then
+    elif [[ $3 == --private-deployment-@(template|removal|handoff) ]]; then
+        if [[ $3 == --private-deployment-handoff ]]; then
+            grep -q '^PASS sealed stage six' "$work/opt/verify.log"
+        fi
+        if [[ $3 == --private-deployment-@(removal|handoff) ]]; then
             grep -q '^PASS instance, revisions and encrypted versions retired' "$work/opt/verify.log"
         fi
         grep -qx 'PASS private deployment template recovery' "$work/opt/verify.log"

@@ -26,7 +26,13 @@ else:
 server = Path('/opt/server')
 helper = Path('/opt/privileged-helper/RelaxKonOS.PrivilegedHelper')
 data = server / 'data'
-data.mkdir(mode=0o700)
+if Path('/opt/test-catalog-handoff').is_file():
+    assert engine_test
+    storage = Path('/opt/state/server')
+    storage.mkdir(mode=0o700, parents=True)
+    data.symlink_to(storage, target_is_directory=True)
+else:
+    data.mkdir(mode=0o700)
 os.chown(data, 1101, 1101)
 password = secrets.token_hex(32)
 hashed = subprocess.check_output(['openssl', 'passwd', '-6', '-stdin'], input=password + '\n', text=True).strip()
@@ -568,16 +574,20 @@ def image_pull(deployment=None):
         if deployment:
             missing_layer = False
 
-            def restart(offline=None, *, stop_only=False, current_pid=False):
+            def restart(offline=None, *, stop_only=False, current_pid=False, graceful=False):
                 global core
                 if current_pid:
                     assert core.poll() is None
                     return core.pid
                 if core.poll() is None:
-                    core.kill()
-                    core.wait(timeout=10)
+                    if graceful:
+                        core.terminate()
+                        assert core.wait(timeout=25) == 0
+                    else:
+                        core.kill()
+                        core.wait(timeout=10)
                 if stop_only:
-                    assert core.returncode == -9
+                    assert core.returncode == (0 if graceful else -9)
                     return
                 if offline:
                     offline()
